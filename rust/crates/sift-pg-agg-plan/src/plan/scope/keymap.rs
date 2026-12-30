@@ -315,6 +315,20 @@ pub unsafe extern "C" fn sift_keymap_collect_end(
         out
     }
 }
+fn intern_bytes(
+    dict: *mut sift_abi::handles::SiftCDict,
+    s: *const c_char,
+    len: u32,
+) -> Result<u32, SiftError> {
+    sift_pg_base::guard::host_out(0, |id, err| {
+        *id = unsafe { sift_rs_cdict_intern(dict, s, len, err) };
+        if *id == u32::MAX {
+            sift_abi::SiftStatus::from_u32(err.status)
+        } else {
+            sift_abi::SiftStatus::Ok
+        }
+    })
+}
 fn km_code_bytes(m: &mut CSiftKeyMap, s: *const c_char, len: u32) -> Result<i64, SiftError> {
     unsafe {
         let mut c = -1i64;
@@ -327,25 +341,11 @@ fn km_code_bytes(m: &mut CSiftKeyMap, s: *const c_char, len: u32) -> Result<i64,
             }
             km_store_close(m, vs)?;
             if c < 0 && !m.pending.is_null() {
-                let mut eb = sift_abi::SiftErrBuf::default();
-                let id = sift_rs_cdict_intern(m.pending.cast(), s, len, &mut eb);
-                if id == u32::MAX && eb.status != sift_abi::SiftStatus::Ok as u32 {
-                    return Err(crate::guard::err_from_buf(
-                        sift_abi::SiftStatus::from_u32(eb.status),
-                        &eb,
-                    ));
-                }
+                let id = intern_bytes(m.pending.cast(), s, len)?;
                 c = -1 - i64::from(id);
             } else if c < 0 && m.write {
                 let one = sift_cdict_create(cur_mcxt());
-                let mut eb = sift_abi::SiftErrBuf::default();
-                let id = sift_rs_cdict_intern(one, s, len, &mut eb);
-                if id == u32::MAX && eb.status != sift_abi::SiftStatus::Ok as u32 {
-                    return Err(crate::guard::err_from_buf(
-                        sift_abi::SiftStatus::from_u32(eb.status),
-                        &eb,
-                    ));
-                }
+                intern_bytes(one, s, len)?;
                 let mut nc = 0u32;
                 km_intern_batch(m, one.cast(), &mut nc)?;
                 c = i64::from(nc);
@@ -362,14 +362,7 @@ fn km_code_bytes(m: &mut CSiftKeyMap, s: *const c_char, len: u32) -> Result<i64,
             if m.extra.is_null() {
                 m.extra = sift_cdict_create(m.extra_cx).cast();
             }
-            let mut eb = sift_abi::SiftErrBuf::default();
-            let id = sift_rs_cdict_intern(m.extra.cast(), s, len, &mut eb);
-            if id == u32::MAX && eb.status != sift_abi::SiftStatus::Ok as u32 {
-                return Err(crate::guard::err_from_buf(
-                    sift_abi::SiftStatus::from_u32(eb.status),
-                    &eb,
-                ));
-            }
+            let id = intern_bytes(m.extra.cast(), s, len)?;
             c = -1 - i64::from(id);
         }
         Ok(c)
@@ -482,33 +475,37 @@ pub unsafe extern "C" fn sift_keymap_batch_codes(
 ) {
     unsafe {
         crate::plan::bridge::support::pg_call(|| {
-            let (km, dn) = (&mut *m, (*dict).n as usize);
+            let dn = (&*dict).n as usize;
+            let rows = nrows as usize;
+            let codes = crate::guard::opt_slice(key, rows);
+            let output = crate::guard::opt_slice_mut(out, rows);
+            let null_words = crate::guard::opt_slice(nulls, rows.div_ceil(64));
             let none = i64::MIN + 1;
             let mut memo = vec![none; dn.max(1)];
-            for r in 0..(nrows as usize) {
-                *out.add(r) = i64::MIN;
+            for (r, result) in output.iter_mut().enumerate() {
+                *result = i64::MIN;
                 if !nulls.is_null() {
-                    let w = *nulls.add(r >> 6);
+                    let w = null_words[r >> 6];
                     if ((w >> (r & 63)) & 1) != 0 {
                         continue;
                     }
                 }
-                let k = (*key.add(r)) as usize;
+                let k = codes[r] as usize;
                 if memo[k] == none {
                     let mut len = 0u32;
                     let s = sift_cdict_str(dict.cast(), k as u32, &mut len);
                     if intern {
-                        memo[k] = km_code_bytes(km, s, len)?;
+                        memo[k] = km_code_bytes(&mut *m, s, len)?;
                     } else {
                         let mut c = 0i64;
-                        if sift_keymap_find_bytes(km, s, len, &mut c) {
+                        if sift_keymap_find_bytes(m, s, len, &mut c) {
                             memo[k] = c;
                         } else {
                             memo[k] = i64::MIN;
                         }
                     }
                 }
-                *out.add(r) = memo[k];
+                *result = memo[k];
             }
             Ok(())
         });

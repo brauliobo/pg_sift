@@ -13,8 +13,8 @@ use crate::hooks::{
     sift_rs_un_filter_dist_only_notnull, sift_rs_un_raw_elem_cols, sift_rs_un_two_key_dim_input,
 };
 use crate::plan::abi::unnest::{
-    CSiftAggPgItem, PARAM_EXEC, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ELEM, SIFT_AGG_MAX_COLS,
-    SIFT_STAR_MAX_PAY, SPO_NOT_NULL, SVD_PG_EXPR,
+    PARAM_EXEC, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ELEM, SIFT_STAR_MAX_PAY, SPO_NOT_NULL,
+    SVD_PG_EXPR,
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SIFT_AGG_PGX_RELID;
@@ -42,7 +42,6 @@ use sift_pg_agg_abi::agg::{
     CSiftAggExt, CSiftAggSpec, SIFT_AGG_XELEM_COLS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
 };
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_agg_abi::core_filter_eval::CSiftClause;
 pub unsafe fn sift_agg_raw_elem_cols(
     spec: *const CSiftAggSpec,
     eev: *const sift_abi::handles::SiftAggElemEval,
@@ -81,13 +80,7 @@ pub unsafe fn derive_dims(
             }
             return col_dims(spec, &d.src, dims);
         }
-        let mut it = CSiftAggPgItem {
-            expr: ptr::null_mut(),
-            restype: 0,
-            nin: 0,
-            col: [CSiftAggCol::default(); SIFT_AGG_MAX_COLS],
-        };
-        pgexpr_item(spec, d, &mut it)?;
+        let it = pgexpr_item(spec, d)?;
         for c in 0..it.nin as usize {
             if !col_dims(spec, &it.col[c], dims)? {
                 return Ok(false);
@@ -105,16 +98,17 @@ pub unsafe fn dist_notnull_elem_inner(
         if fclause <= 0 || fclause > spec.nfilters {
             return Ok(-1);
         }
-        let mut cl: CSiftClause = sift_pg_base::zero::FromZeros::new_zeroed();
+
         let cx = mcxt_current()?;
-        if !clause_bind(
+        let Some(cl) = clause_bind(
             cx,
             list_nth(spec.filter.cast(), fclause - 1)?.cast(),
             spec_ptr,
-            &mut cl,
-        )? || cl.npred != 1
-            || cl.pred[0].op != SPO_NOT_NULL
-        {
+        )?
+        else {
+            return Ok(-1);
+        };
+        if cl.npred != 1 || cl.pred[0].op != SPO_NOT_NULL {
             return Ok(-1);
         }
         let col = &spec.fcol[cl.pred[0].vec as usize];
@@ -139,17 +133,16 @@ pub unsafe fn filter_cols(
             .take(spec.nfilters.max(0) as usize)
             .enumerate()
         {
-            let mut cl: CSiftClause = sift_pg_base::zero::FromZeros::new_zeroed();
-            let bound = clause_bind(cx, filt.cast(), spec_ptr, &mut cl)?;
+            let bound = clause_bind(cx, filt.cast(), spec_ptr)?;
             if skip_dist_nn && filter_dist_only_notnull(spec_ptr, f as c_int)? {
                 continue;
             }
-            if !bound {
+            let Some(cl) = bound else {
                 return Err(SiftError::invariant(format!(
                     "the FILTER clause {} of the aggregate scan of relation {} is not compiled",
                     f, spec.relid
                 )));
-            }
+            };
             for p in 0..cl.npred as usize {
                 cols |= 1u64 << (cl.pred[p].vec as u32);
             }
@@ -229,25 +222,26 @@ fn safe_subplan_walk(
     }
     Ok(false)
 }
+fn strip_subplans_node(n: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    if n.is_null() {
+        return Ok(ptr::null_mut());
+    }
+    if node_inspect(n.cast())?.tag == TAG_SUBPLAN {
+        return make_bool_const(true, false);
+    }
+    mutator_recurse(
+        n.cast(),
+        (strip_subplans_cb as *mut u8).cast(),
+        ptr::null_mut(),
+    )
+}
 unsafe extern "C" fn strip_subplans_cb(
     n: *mut sift_abi::PgNode,
     _ctx: *mut c_void,
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
-        if n.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        if node_inspect(n.cast())?.tag == TAG_SUBPLAN {
-            return make_bool_const(true, false);
-        }
-        mutator_recurse(
-            n.cast(),
-            (strip_subplans_cb as *mut u8).cast(),
-            ptr::null_mut(),
-        )
-    })();
+    let res = strip_subplans_node(n.cast());
     unsafe { cb_finish((res).map(|p| p.cast()), n.cast(), st, err) }
 }
 pub fn cells_pgexpr_ok_inner(e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
@@ -265,12 +259,7 @@ pub fn cells_pgexpr_ok_inner(e: *const sift_abi::PgNode) -> Result<bool, SiftErr
     if bad {
         return Ok(false);
     }
-    let mut st = SiftStatus::Ok;
-    let mut eb = SiftErrBuf::zero();
-    let stripped = unsafe { strip_subplans_cb(e.cast_mut(), ptr::null_mut(), &mut st, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(crate::guard::err_from_buf(st, &eb));
-    }
+    let stripped = strip_subplans_node(e.cast_mut())?;
     Ok(!agg_node_may_raise(stripped.cast())?)
 }
 pub unsafe extern "C" fn sift_agg_cells_pgexpr_ok(e: *const sift_abi::PgNode) -> bool {

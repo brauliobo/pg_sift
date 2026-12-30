@@ -149,7 +149,10 @@ pub(crate) fn detach_summary_paths_impl(
 ) -> Result<(*mut sift_abi::PgNode, (*const sift_abi::PgNode, f64)), SiftError> {
     let h = PgScopeHost::new(&path_ext);
     let (det, prev) = run_detach_summary_paths(&h, out as usize as u64)?;
-    Ok((u2p(det), (u2p::<sift_abi::PgNode>(prev.0).cast_const(), prev.1)))
+    Ok((
+        u2p(det),
+        (u2p::<sift_abi::PgNode>(prev.0).cast_const(), prev.1),
+    ))
 }
 pub(crate) fn reattach_summary_paths_impl(
     root: *mut sift_abi::PgNode,
@@ -572,12 +575,10 @@ pub unsafe extern "C" fn sift_rs_scope_plan_path(
                 qual_raw
             };
             let exprs = list_nth(bp4.1, 3)?;
-            let mut lay = CSiftScopeInputLayout::default();
             input_layout(
                 sp_ptr.cast(),
                 list_len((custom_plans) as usize as u64)?,
                 list_len(exprs)?,
-                &mut lay,
             )?;
             let methods = if spec.scan {
                 (&raw const sift_agg_scope_scan_methods).cast_mut()

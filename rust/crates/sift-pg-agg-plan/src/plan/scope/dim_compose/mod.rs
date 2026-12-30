@@ -114,7 +114,7 @@ pub fn dim_fk_col(p: *const CScopePlan, k: i32) -> Result<i32, SiftError> {
         let pl = &*p;
         (
             scope_pg::relation_base(pl.fact.cast())?.0,
-            (*pl.dim_rels.add(k as usize)).fk_att,
+            crate::plan::views::ScopePlanView::new(pl).dim_rels()[k as usize].fk_att,
         )
     };
     let fv = cat::make_var(fact_id, 0, 0, 0, fk_att as u64)?;
@@ -555,7 +555,8 @@ pub fn dim_build_join_path(p: *mut CScopePlan, k: i32) -> Result<*mut sift_abi::
     let pt = cat::empty_target()?;
     let _ = cat::add_column(pt, v)?;
     for item in crate::plan::scope::pg_leaf::list_ptrs(out_exprs) {
-        let e = rewrite_lookup_subplans(root.cast(), crate::pg::node_ptr(strip_nullingrels(item)?))?;
+        let e =
+            rewrite_lookup_subplans(root.cast(), crate::pg::node_ptr(strip_nullingrels(item)?))?;
         let _ = cat::add_column(pt, e)?;
     }
     for item in crate::plan::scope::pg_leaf::list_ptrs(flt_exprs) {
@@ -665,7 +666,7 @@ pub fn add_dim_rel(
         }
         {
             let slot = pl.ndim_rels as usize;
-            *pl.dim_rels.add(slot) = CScopeDimRel {
+            crate::guard::opt_slice_mut(pl.dim_rels, slot + 1)[slot] = CScopeDimRel {
                 rel: drel.cast(),
                 pk_att,
                 fk_att,

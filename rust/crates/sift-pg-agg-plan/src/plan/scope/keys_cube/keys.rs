@@ -7,8 +7,9 @@ use sift_vec::scope_plan::keys_engine::KeyCountOkPureArgs;
 /* ---- Keys engine (`agg_plan_scope_b.c`) ---- */
 pub fn refuse_plan(p: *mut CScopePlan, why: *const c_char) {
     unsafe {
-        if (*p).why.is_null() {
-            (*p).why = why;
+        let plan = &mut *p;
+        if plan.why.is_null() {
+            plan.why = why;
         }
     }
 }
@@ -801,6 +802,8 @@ pub fn route_members(
             }
         }
         let (mut n, cap_u) = (0usize, cap as usize);
+        let ords = crate::guard::opt_slice_mut(ords, cap_u);
+        let summaries = crate::guard::opt_slice_mut(summaries, cap_u);
         let mut p: CScopePlan = sift_pg_base::zero::FromZeros::new_zeroed();
         p.scope = scope.cast();
         p.root = root;
@@ -815,8 +818,8 @@ pub fn route_members(
             )? != 0
             && route_member_matches(&mut p, dim, fact_att, &mut o_val)?
         {
-            *ords.add(n) = o_val;
-            *summaries.add(n) = 0;
+            ords[n] = o_val;
+            summaries[n] = 0;
             n += 1;
             if n >= cap_u {
                 return Ok(n as i32);
@@ -849,8 +852,8 @@ pub fn route_members(
                 && cp.index == ix.cast()
                 && route_member_matches(&mut cp, dim, fact_att, &mut o_val)?
             {
-                *ords.add(n) = o_val;
-                *summaries.add(n) = ci.0 as u32;
+                ords[n] = o_val;
+                summaries[n] = ci.0 as u32;
                 n += 1;
                 if n >= cap_u {
                     break;

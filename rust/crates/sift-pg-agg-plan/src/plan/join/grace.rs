@@ -16,7 +16,7 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_ht::hash::hash_bytes;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::{check_interrupts, err_from_buf};
+use sift_pg_base::pg::check_interrupts;
 pub use sift_plan_ir::join_grace_abi_types::{CSiftGraceStats, GJ_ACT_EMIT, GJ_ACT_ERR, GJ_ACT_EVAL_MATCH, GJ_ACT_NONE, GjRecHdr, GjStep, SGJ_ANTI, SGJ_FULL, SGJ_INNER, SGJ_LEFT, SGJ_RIGHT, SGJ_SEMI, SIFT_GJOIN_MAX_LEVEL};
 pub const GJ_NO_PART: u32 = u32::MAX;
 const GJ_MIN_BUDGET: u64 = 32 * 1024;
@@ -243,17 +243,21 @@ pub unsafe fn alloc_huge_checked(
     bytes: usize,
     zero: bool,
 ) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let p = unsafe { sift_host_alloc_huge(cx, bytes, 8, zero, &mut eb) };
-    if p.is_null() {
-        let st = if eb.status != 0 {
-            SiftStatus::from_u32(eb.status)
+    huge_allocation(|err| unsafe { sift_host_alloc_huge(cx, bytes, 8, zero, err) })
+}
+fn huge_allocation(
+    allocate: impl FnOnce(&mut SiftErrBuf) -> *mut u8,
+) -> Result<*mut u8, SiftError> {
+    sift_pg_base::guard::host_out(ptr::null_mut(), |p, err| {
+        *p = allocate(err);
+        if !p.is_null() {
+            SiftStatus::Ok
+        } else if err.status != 0 {
+            SiftStatus::from_u32(err.status)
         } else {
             SiftStatus::ErrOom
-        };
-        return Err(err_from_buf(st, &eb));
-    }
-    Ok(p)
+        }
+    })
 }
 fn gj_check_row(klen: u32, plen: u32) -> Result<(), SiftError> {
     let hdr_max = size_of::<GjChunkHdr>().max(size_of::<GjRecHdr>()) as u64;
@@ -270,8 +274,8 @@ impl GjTab {
     pub unsafe fn free_all(&mut self) {
         unsafe {
             let mut c = self.chunks;
-            while !c.is_null() {
-                let next = (*c).next;
+            while let Some(chunk) = c.as_ref() {
+                let next = chunk.next;
                 sift_host_free(c);
                 c = next;
             }
@@ -301,6 +305,7 @@ impl GjTab {
             }
             let h = alloc_huge_checked(cx, (hcap as usize) * 4, true)?.cast::<u32>();
             let mask = hcap - 1;
+            let buckets = crate::guard::opt_slice_mut(h, hcap as usize);
             for i in 0..self.nrows {
                 if (i & 1023) == 0
                     && let Err(e) = check_interrupt()
@@ -308,10 +313,10 @@ impl GjTab {
                     sift_host_free(h);
                     return Err(e);
                 }
-                let r = &mut *self.rows.add(i as usize);
+                let r =
+                    &mut crate::guard::opt_slice_mut(self.rows, self.nrows as usize)[i as usize];
                 let b = (r.hash as u32) & mask;
-                r.next = *h.add(b as usize);
-                *h.add(b as usize) = i + 1;
+                r.next = core::mem::replace(&mut buckets[b as usize], i + 1);
             }
             self.head = h;
             self.hcap = hcap;
@@ -335,17 +340,7 @@ impl GjTab {
                 let nr = if self.rows.is_null() {
                     alloc_huge_checked(cx, bytes, false)?
                 } else {
-                    let mut eb = SiftErrBuf::default();
-                    let p = sift_host_realloc_huge(self.rows.cast(), bytes, &mut eb);
-                    if p.is_null() {
-                        let st = if eb.status != 0 {
-                            SiftStatus::from_u32(eb.status)
-                        } else {
-                            SiftStatus::ErrOom
-                        };
-                        return Err(err_from_buf(st, &eb));
-                    }
-                    p
+                    huge_allocation(|err| sift_host_realloc_huge(self.rows.cast(), bytes, err))?
                 }
                 .cast::<GjRow>();
                 self.rows = nr;
@@ -355,38 +350,50 @@ impl GjTab {
                 self.rehash(cx, self.rcap)?;
             }
             let mut c = self.chunks;
-            let need_chunk = c.is_null() || (((*c).size - (*c).used) as usize) < len;
+            let need_chunk = c
+                .as_ref()
+                .is_none_or(|chunk| ((chunk.size - chunk.used) as usize) < len);
             if need_chunk {
                 let sz = (self.chunk_size as usize).max(size_of::<GjChunkHdr>() + len);
                 let nc = alloc_huge_checked(cx, sz, false)?.cast::<GjChunkHdr>();
-                (*nc).size = (sz - size_of::<GjChunkHdr>()) as u32;
-                (*nc).used = 0;
-                (*nc).next = self.chunks;
+                nc.write(GjChunkHdr {
+                    size: (sz - size_of::<GjChunkHdr>()) as u32,
+                    used: 0,
+                    next: self.chunks,
+                });
                 self.chunks = nc;
                 self.arena_bytes += sz as u64;
                 c = nc;
             }
             let dst = {
-                let base = c.add(1).cast::<u8>().add((*c).used as usize);
+                let payload_base = c.add(1).cast::<u8>();
+                let chunk = &mut *c;
+                let base = payload_base.add(chunk.used as usize);
                 if klen > 0 {
                     sift_pg_base::guard::copy_opt(key, base, klen as usize);
                 }
                 if plen > 0 {
                     sift_pg_base::guard::copy_opt(payload, base.add(klen as usize), plen as usize);
                 }
-                (*c).used += len as u32;
+                chunk.used += len as u32;
                 base
             };
             let b = ((hash as u32) & (self.hcap - 1)) as usize;
-            let r = &mut *self.rows.add(self.nrows as usize);
-            r.hash = hash;
-            r.data = dst;
-            r.klen = klen;
-            r.plen = plen;
-            r.matched = 0;
-            r.next = *self.head.add(b);
+            let buckets = crate::guard::opt_slice_mut(self.head, self.hcap as usize);
+            let rows = crate::guard::opt_slice_mut(
+                self.rows.cast::<core::mem::MaybeUninit<GjRow>>(),
+                self.rcap as usize,
+            );
+            rows[self.nrows as usize].write(GjRow {
+                hash,
+                data: dst,
+                klen,
+                plen,
+                matched: 0,
+                next: buckets[b],
+            });
             self.nrows += 1;
-            *self.head.add(b) = self.nrows;
+            buckets[b] = self.nrows;
             Ok(())
         }
     }
@@ -488,7 +495,8 @@ impl GraceJoin {
         unsafe {
             while self.cursor.next != 0 {
                 check_interrupt()?;
-                let r_ptr = (*self.cursor.tab).rows.add((self.cursor.next - 1) as usize);
+                let tab = &*self.cursor.tab;
+                let r_ptr = tab.rows.add((self.cursor.next - 1) as usize);
                 let r = *r_ptr;
                 self.cursor.next = r.next;
                 if r.hash != self.cursor.hash || r.klen != self.cursor.klen {
@@ -627,7 +635,8 @@ pub unsafe fn sift_rs_gjoin_build(
     plen: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let j = &mut *(*h).inner;
+        let handle = &mut *h;
+        let j = handle.inner.as_mut();
         if j.probing {
             return Err(SiftError::invariant(
                 "hash join: build row after the probe began",
@@ -670,7 +679,8 @@ pub unsafe fn sift_rs_gjoin_build(
 }
 pub unsafe fn sift_rs_gjoin_build_done(h: *mut GraceJoinHandle) -> Result<(), SiftError> {
     unsafe {
-        let j = &mut *(*h).inner;
+        let handle = &mut *h;
+        let j = handle.inner.as_mut();
         j.probing = true;
         if !j.bset.is_null() {
             let nparts = sift_spill_nparts_of(j.bset.cast());
@@ -688,7 +698,8 @@ pub unsafe fn sift_rs_gjoin_probe(
     plen: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let j = &mut *(*h).inner;
+        let handle = &mut *h;
+        let j = handle.inner.as_mut();
         if !j.probing {
             return Err(SiftError::invariant(
                 "hash join: probe row before the build side is done",

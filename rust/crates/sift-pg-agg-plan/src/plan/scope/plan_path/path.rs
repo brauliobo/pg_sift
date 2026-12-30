@@ -435,8 +435,7 @@ pub fn input_layout(
     sp: *const CScopeSpec,
     n_ps: i32,
     n_exprs: i32,
-    out: *mut CSiftScopeInputLayout,
-) -> Result<(), SiftError> {
+) -> Result<CSiftScopeInputLayout, SiftError> {
     unsafe {
         let (s, mut n_sets) = (&*sp, 0i32);
         let sv = ScopeSpecView::new(s);
@@ -492,27 +491,24 @@ pub fn input_layout(
             n_ps,
             n_exprs,
         }) {
-            Ok(l) => {
-                *out = CSiftScopeInputLayout {
-                    ps_dim_joins: [l.ps_dim_joins.0, l.ps_dim_joins.1],
-                    ps_key_rel: l.ps_key_rel,
-                    ps_member_rel: l.ps_member_rel,
-                    ps_lookups: [l.ps_lookups.0, l.ps_lookups.1],
-                    expr_key: l.expr_key,
-                    expr_lo: [l.expr_lo.0, l.expr_lo.1],
-                    expr_hi: [l.expr_hi.0, l.expr_hi.1],
-                    expr_dim_sets: [l.expr_dim_sets.0, l.expr_dim_sets.1],
-                    expr_dim_nulls: [l.expr_dim_nulls.0, l.expr_dim_nulls.1],
-                    expr_dim_flt_nulls: [l.expr_dim_flt_nulls.0, l.expr_dim_flt_nulls.1],
-                    expr_lookup_nulls: [l.expr_lookup_nulls.0, l.expr_lookup_nulls.1],
-                    expr_limit: l.expr_limit,
-                    expr_offset: l.expr_offset,
-                    expr_member_cover: l.expr_member_cover,
-                    expr_scan_params: [l.expr_scan_params.0, l.expr_scan_params.1],
-                    n_exprs: l.n_exprs,
-                };
-                Ok(())
-            }
+            Ok(l) => Ok(CSiftScopeInputLayout {
+                ps_dim_joins: [l.ps_dim_joins.0, l.ps_dim_joins.1],
+                ps_key_rel: l.ps_key_rel,
+                ps_member_rel: l.ps_member_rel,
+                ps_lookups: [l.ps_lookups.0, l.ps_lookups.1],
+                expr_key: l.expr_key,
+                expr_lo: [l.expr_lo.0, l.expr_lo.1],
+                expr_hi: [l.expr_hi.0, l.expr_hi.1],
+                expr_dim_sets: [l.expr_dim_sets.0, l.expr_dim_sets.1],
+                expr_dim_nulls: [l.expr_dim_nulls.0, l.expr_dim_nulls.1],
+                expr_dim_flt_nulls: [l.expr_dim_flt_nulls.0, l.expr_dim_flt_nulls.1],
+                expr_lookup_nulls: [l.expr_lookup_nulls.0, l.expr_lookup_nulls.1],
+                expr_limit: l.expr_limit,
+                expr_offset: l.expr_offset,
+                expr_member_cover: l.expr_member_cover,
+                expr_scan_params: [l.expr_scan_params.0, l.expr_scan_params.1],
+                n_exprs: l.n_exprs,
+            }),
             Err(InputLayoutError::PsMismatch { actual, expected }) => Err(SiftError::invariant(
                 format!("scope custom_ps count {actual} does not match layout {expected}"),
             )),
@@ -533,7 +529,12 @@ pub unsafe extern "C" fn sift_agg_scope_input_layout(
     n_exprs: c_int,
     out: *mut CSiftScopeInputLayout,
 ) {
-    unsafe { scope_pg_call((), || input_layout(sp, n_ps, n_exprs, out)) }
+    unsafe {
+        scope_pg_call((), || {
+            *out = input_layout(sp, n_ps, n_exprs)?;
+            Ok(())
+        })
+    }
 }
 pub fn read_price(p: &CScopePlan) -> Result<(f64, f64), SiftError> {
     let src = if !p.summary_index.is_null() {

@@ -123,7 +123,10 @@ fn collect_alt_subplan_rewrites(
 }
 
 /// Replaces any `AlternativeSubPlan` in `expr` with its `lut_subplan_ok` `SubPlan`.
-pub fn rewrite_lookup_subplans(root: *mut PgNode, expr: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+pub fn rewrite_lookup_subplans(
+    root: *mut PgNode,
+    expr: *mut PgNode,
+) -> Result<*mut PgNode, SiftError> {
     if expr.is_null() || root.is_null() || host_pg::ast_subplans(expr)? == 0 {
         return Ok(expr);
     }
@@ -345,8 +348,7 @@ pub fn attach_member_2hop_jrel(
     for item in crate::plan::scope::pg_leaf::list_ptrs(p_ji) {
         let req0 = nodes::restrict_info_fields(item)?.2;
         let req = bms_intersect(req0, all_base)?;
-        let ok = crate::plan::scope::pg_leaf::bms_members(req)
-            .all(|r| allowed_pairs.contains(&r));
+        let ok = crate::plan::scope::pg_leaf::bms_members(req).all(|r| allowed_pairs.contains(&r));
         bms_free(req)?;
         if !ok {
             return Ok(false);
@@ -370,7 +372,9 @@ pub fn attach_member_2hop_jrel(
     }
     let _ = host_pg::bms_free(jids);
     unsafe {
-        *pl.lookup_rels.add(pl.nlookup_rels as usize) = empty_lookup_rel(outer, false);
+        let slot = pl.nlookup_rels as usize;
+        crate::guard::opt_slice_mut(pl.lookup_rels, slot + 1)[slot] =
+            empty_lookup_rel(outer, false);
         pl.nlookup_rels += 1;
     }
     Ok(true)
@@ -423,4 +427,3 @@ pub(crate) fn make_lookup_key_var(
         key.pk_att as u64,
     )
 }
-

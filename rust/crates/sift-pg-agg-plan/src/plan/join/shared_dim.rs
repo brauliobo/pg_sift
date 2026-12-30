@@ -99,9 +99,9 @@ pub fn shared_dim_forget(arg: *mut CSiftAggSharedDim) {
 #[repr(C)]
 pub(crate) struct RewriteCtx {
     hdr: ExprCbHeader,
-    params: *mut c_void,
-    tlist: *mut c_void,
-    inner: *mut c_void,
+    params: *mut sift_abi::PgNode,
+    tlist: *mut sift_abi::PgNode,
+    inner: *mut sift_abi::PgNode,
     rti: u32,
     mode: u8,
     ok: bool,
@@ -118,9 +118,9 @@ impl RewriteCtx {
             hdr: ExprCbHeader {
                 step: cb_mutate_rewrite_expr,
             },
-            params: params.cast(),
-            tlist: tlist.cast(),
-            inner: inner.cast(),
+            params,
+            tlist,
+            inner,
             rti,
             mode,
             ok: true,
@@ -155,7 +155,7 @@ pub(crate) fn cb_mutate_rewrite_expr(ctx: *mut sift_abi::PgNode, n: u64) -> Resu
                 c.ok = false;
                 return Ok(0);
             }
-            let te = list_nth(tl.cast(), (va.1 - 1) as usize)?.cast::<c_void>();
+            let te = list_nth(tl.cast(), (va.1 - 1) as usize)?.cast::<sift_abi::PgNode>();
             let res = join_host::structs::target_fields(te.cast()).0;
             if c.mode == 3 {
                 return pg_copy_object(res);
@@ -754,7 +754,7 @@ pub fn sift_agg_shared_dim_open(
         ];
         for (s, cols) in slices.iter().enumerate() {
             for &col in *cols {
-                let te = list_nth(tl.cast(), (col - 1) as usize)?.cast::<c_void>();
+                let te = list_nth(tl.cast(), (col - 1) as usize)?.cast::<sift_abi::PgNode>();
                 let expr = join_host::structs::target_fields(te.cast()).0;
                 let (re, b) = resolve_subquery(ps.cast(), expr)?;
                 if re.is_null() || (!base_ps.is_null() && b != base_ps.cast()) {

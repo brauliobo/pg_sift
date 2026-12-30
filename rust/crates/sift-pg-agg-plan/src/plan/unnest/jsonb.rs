@@ -284,6 +284,31 @@ struct OuterTermsCtx {
     args: *mut c_void,
     ok: bool,
 }
+fn outer_terms_node(
+    n: *mut sift_abi::PgNode,
+    ctx: *mut OuterTermsCtx,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    unsafe {
+        if n.is_null() {
+            return Ok(ptr::null_mut());
+        }
+
+        let c = &mut *ctx;
+        let ni = node_inspect(n.cast())?;
+        if ni.tag == TAG_PARAM {
+            for (id, arg) in crate::plan::unnest::host::list_ints(c.par_param.cast())
+                .zip(crate::plan::unnest::host::list_ptrs(c.args.cast()))
+            {
+                if ni.i32s[0] == PARAM_EXEC && ni.i32s[1] == id {
+                    return pg_copy(arg);
+                }
+            }
+            c.ok = false;
+            return Ok(n.cast());
+        }
+        mutator_recurse(n.cast(), (outer_terms_cb as *mut u8).cast(), ctx.cast())
+    }
+}
 unsafe extern "C" fn outer_terms_cb(
     n: *mut sift_abi::PgNode,
     ctx: *mut c_void,
@@ -291,25 +316,7 @@ unsafe extern "C" fn outer_terms_cb(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), unsafe {
-        if n.is_null() {
-            return ptr::null_mut();
-        }
-        let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
-            let c = &mut *ctx.cast::<OuterTermsCtx>();
-            let ni = node_inspect(n.cast())?;
-            if ni.tag == TAG_PARAM {
-                for (id, arg) in crate::plan::unnest::host::list_ints(c.par_param.cast())
-                    .zip(crate::plan::unnest::host::list_ptrs(c.args.cast()))
-                {
-                    if ni.i32s[0] == PARAM_EXEC && ni.i32s[1] == id {
-                        return pg_copy(arg);
-                    }
-                }
-                c.ok = false;
-                return Ok(n.cast());
-            }
-            mutator_recurse(n.cast(), (outer_terms_cb as *mut u8).cast(), ctx.cast())
-        })();
+        let res = outer_terms_node(n.cast(), ctx.cast());
         cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
     })
 }
@@ -335,13 +342,7 @@ pub fn unnest_exists_rte_inner(
         args: sp.ptrs[2],
         ok: true,
     };
-    let mut st = SiftStatus::Ok;
-    let mut eb = SiftErrBuf::default();
-    let arg0 = list_first(fe.ptrs[0].cast())?;
-    let array = unsafe { outer_terms_cb(arg0.cast(), (&raw mut ctx).cast(), &mut st, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(crate::guard::err_from_buf(st, &eb));
-    }
+    let array = outer_terms_node(list_first(fe.ptrs[0].cast())?, &mut ctx)?;
     Ok(ctx.ok && unnest_rte_function_inner(rtf_ptr.cast(), array.cast_const().cast(), out)?)
 }
 pub unsafe extern "C" fn sift_agg_unnest_exists_rte(
@@ -364,18 +365,19 @@ pub unsafe fn seed_recordset(
     let pv = agg_plan_view(p);
     unsafe {
         let r = &*pv.leaves;
-        if !*r.json.add(att as usize) {
+        let len = *pv.sch_natts as usize + 1;
+        if !crate::guard::opt_slice(r.json, len)[att as usize] {
             return Ok(false);
         }
         e.group_leaf = sift_agg_unnest_group_of(pv.leaves, att, key);
         if e.group_leaf < 0 {
             return Ok(false);
         }
-        let first = *r.first.add(att as usize);
-        let nleaves = *r.nleaves.add(att as usize);
-        let cols = (*r.schema).cols;
-        for i in first..first + nleaves {
-            let d = &*cols.add(i as usize);
+        let first = crate::guard::opt_slice(r.first, len)[att as usize];
+        let nleaves = crate::guard::opt_slice(r.nleaves, len)[att as usize];
+        let schema = &*r.schema;
+        let cols = schema.cols;
+        for d in crate::guard::opt_slice(cols.add(first as usize), nleaves as usize) {
             if i32::from(d.attno) == att && i32::from(d.parent) == e.group_leaf && !d.path.is_null()
             {
                 if CStr::from_ptr(d.path)
@@ -422,15 +424,15 @@ fn array_column(
     let indexprs = info.arg1;
     let an = node_inspect(array.cast())?;
     let mut k = 0;
-    for i in 0..ncols {
-        let ik = unsafe { *keys.add(i as usize) };
+    let keys = unsafe { crate::guard::opt_slice(keys, ncols as usize) };
+    for (i, &ik) in keys.iter().enumerate() {
         let matched = if ik != 0 {
             an.tag == TAG_VAR && ik == an.i32s[1]
         } else {
             exprs && an.tag != TAG_VAR && pg_equal(array.cast(), list_nth(indexprs.cast(), k)?)?
         };
         if matched {
-            return Ok(i);
+            return Ok(i as i32);
         }
         if ik == 0 {
             k += 1;

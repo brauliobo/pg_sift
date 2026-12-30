@@ -150,10 +150,11 @@ fn init_pair_plan(
     }
     let p = scratch.acquire_zeroed()?;
     unsafe {
-        (*p).scope = scope.cast();
-        (*p).root = root;
-        (*p).fact = fact.cast();
-        (*p).pairs = pairs.cast();
+        let plan = &mut *p;
+        plan.scope = scope.cast();
+        plan.root = root;
+        plan.fact = fact.cast();
+        plan.pairs = pairs.cast();
     }
     Ok(Some((p, fact, pairs)))
 }
@@ -176,8 +177,7 @@ fn init_semi_pair_plan(
     )>,
     SiftError,
 > {
-    let Some((p, fact, pairs)) =
-        init_pair_plan(scratch, scope, root, rs, fi, pi, !check_outer)?
+    let Some((p, fact, pairs)) = init_pair_plan(scratch, scope, root, rs, fi, pi, !check_outer)?
     else {
         return Ok(None);
     };
@@ -187,13 +187,14 @@ fn init_semi_pair_plan(
         false
     };
     unsafe {
+        let plan = &mut *p;
         if check_outer {
-            (*p).outer = is_outer;
+            plan.outer = is_outer;
         }
-        (*p).folded = semi.folded;
-        (*p).folded_member_att = semi.folded_att;
-        (*p).period_rel = period_rel.cast();
-        (*p).map_rel = map_rel.cast();
+        plan.folded = semi.folded;
+        plan.folded_member_att = semi.folded_att;
+        plan.period_rel = period_rel.cast();
+        plan.map_rel = map_rel.cast();
         if !sift_agg_scope_pairs_ok(p) || !sift_agg_scope_pairs_joined(p) || (*p).outer {
             return Ok(None);
         }

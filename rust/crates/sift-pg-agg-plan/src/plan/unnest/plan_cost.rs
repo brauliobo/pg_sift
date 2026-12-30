@@ -48,7 +48,9 @@ unsafe fn lengths_leaf(p: *mut sift_abi::PgNode) -> Result<c_int, SiftError> {
     unsafe {
         let e = &(*(*pv.xseed)).elem;
         if e.image != 0 {
-            let d = &*(*(*pv.leaves).schema).cols.add(e.group_leaf as usize);
+            let schema = &*(*pv.leaves).schema;
+            let d =
+                &crate::guard::opt_slice(schema.cols, schema.ncols as usize)[e.group_leaf as usize];
             let is_head = d.col_type == SIFT_COLT_VARLENA
                 && d.lanes == SIFT_COL_ARRLEN_LANES
                 && (d.flags & SIFT_COLD_SHAPE) == 0;
@@ -72,7 +74,8 @@ unsafe fn elems_per_row(p: *mut sift_abi::PgNode) -> Result<f64, SiftError> {
         if let Some(ensure) = (*v).ensure_col {
             ensure(v, gl as u32);
         }
-        let cs = &*(*v).cols.add(gl as usize);
+        let view = &*v;
+        let cs = &crate::guard::opt_slice(view.cols, view.ncols as usize)[gl as usize];
         if cs.total_rows > 0 {
             Ok(sift_card_mean(cs) * (1.0 - (cs.null_rows as f64) / (cs.total_rows as f64)))
         } else {
@@ -98,7 +101,7 @@ pub unsafe fn unnest_rows_inner(
         if etuples <= 0.0 {
             return Ok(input_rows);
         }
-        let semi = !(*pv.xseed).is_null() && (*(*pv.xseed)).elem.semi;
+        let semi = (*pv.xseed).as_ref().is_some_and(|x| x.elem.semi);
         let raw = (if semi {
             input_rows
         } else {
@@ -144,8 +147,10 @@ pub(crate) fn unnest_floor_groups_impl(
             0
         };
         let mut nd = 1.0f64;
-        for j in 0..(*pv.spec).nkeys as usize {
-            let k = &*(*pv.spec).key.add(j);
+        let spec = &*pv.spec;
+        let view = &*v;
+        let stats = crate::guard::opt_slice(view.cols, view.ncols as usize);
+        for k in crate::guard::opt_slice(spec.key, spec.nkeys as usize) {
             let idx_leaf = if k.src == SAGG_SRC_ATTR && ix_oid != 0 {
                 let mut lr = requests::PlanOutput::default();
                 lr.i32s[0] = 10;
@@ -156,10 +161,9 @@ pub(crate) fn unnest_floor_groups_impl(
                 -1
             };
             let leaf = sift_rs_un_key_leaf(k, &(*(*pv.xseed)).elem, idx_leaf);
-            if leaf < 0 || (leaf as u32) >= (*v).ncols {
+            let Some(cs) = stats.get(leaf as usize) else {
                 return Ok(-1.0);
-            }
-            let cs = &*(*v).cols.add(leaf as usize);
+            };
             if (cs.flags & SIFT_CSTAT_HAS_NDV) == 0 {
                 return Ok(-1.0);
             }
@@ -174,21 +178,20 @@ unsafe fn unheld_rows(p: *mut sift_abi::PgNode) -> Result<f64, SiftError> {
         let v = rel_card_view(*pv.relid, *pv.is_table)?;
         let e = &(*(*pv.xseed)).elem;
         let mut rows = 0.0f64;
-        if !v.is_null() {
+        if let Some(view) = v.as_ref() {
+            let stats = crate::guard::opt_slice(view.cols, view.ncols as usize);
             for c in -1..e.ncols {
                 let leaf = if c < 0 {
                     e.group_leaf
                 } else {
                     e.col_leaf[c as usize]
                 };
-                if leaf >= 0 && (leaf as u32) < (*v).ncols {
-                    rows = rows.max((*(*v).cols.add(leaf as usize)).unheld_rows as f64);
+                if let Some(stat) = stats.get(leaf as usize) {
+                    rows = rows.max(stat.unheld_rows as f64);
                 }
             }
         }
-        let mut rr = requests::RelationPaths::default();
-        rr.arg0 = *pv.rel;
-        Ok(rows.min(rr.execute()?.f64s[0]))
+        Ok(rows.min(super::host::rel_paths(*pv.rel)?.f64s[0]))
     }
 }
 pub unsafe fn unnest_read_share_inner(
@@ -239,11 +242,11 @@ pub unsafe fn unnest_pairs_cost_inner(
         let mut heavy = 0i32;
         let mut fused_cols = 0i32;
         if spec.nkeys > 0 {
-            for j in 0..spec.naggs as usize {
-                let a = &*spec.agg.add(j);
+            let aggs = crate::guard::opt_slice(spec.agg, spec.naggs as usize);
+            for (j, a) in aggs.iter().enumerate() {
                 if distinct_fusable(a) {
                     let mut same = 0i32;
-                    for pa in sift_pg_base::guard::opt_slice(spec.agg, j) {
+                    for pa in &aggs[..j] {
                         if distinct_fusable(pa) && agg_col_same(&pa.arg, &a.arg) {
                             same += 1;
                         }
@@ -296,7 +299,7 @@ pub unsafe fn unnest_pairs_cost_inner(
             has_elem_rel: has_elem,
             elem_tuples,
             input_rows: in_rows,
-            has_dims: !(*pv.xseed).is_null() && (*(*pv.xseed)).ndims > 0,
+            has_dims: (*pv.xseed).as_ref().is_some_and(|x| x.ndims > 0),
             rel_rows: rel_i.f64s[0],
             rel_tuples: rel_i.f64s[1],
             guess,
@@ -316,9 +319,9 @@ pub(crate) fn unnest_native_wins_impl(
     let mp = p.cast_mut();
     let pv = agg_plan_view(mp.cast());
     unsafe {
-        let map = !(*pv.xseed).is_null()
-            && ((*(*pv.xseed)).elem.r#fn == SAGG_E_EACH
-                || (*(*pv.xseed)).elem.r#fn == SAGG_E_EACH_TEXT);
+        let map = (*pv.xseed)
+            .as_ref()
+            .is_some_and(|x| matches!(x.elem.r#fn, SAGG_E_EACH | SAGG_E_EACH_TEXT));
         let per_row = if map { elems_per_row(mp)? } else { -1.0 };
         if per_row < 0.0 {
             return Ok(false);

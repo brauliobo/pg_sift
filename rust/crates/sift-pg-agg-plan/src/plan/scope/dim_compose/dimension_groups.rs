@@ -214,10 +214,7 @@ pub fn check_dim_output_usage(
             continue;
         }
         let gp = crate::pg::node_ptr(g);
-        if cnt != 1
-            || !expr_quiet_or_lookup_subplan(root, gp)?
-            || !expr_hashable_det(gp)?
-        {
+        if cnt != 1 || !expr_quiet_or_lookup_subplan(root, gp)? || !expr_hashable_det(gp)? {
             return Ok(false);
         }
         grp_exprs = lappend(grp_exprs, g)?;
@@ -674,7 +671,8 @@ pub fn register_dim_out_expr(
             (dr.left, dr.rel)
         };
         let nout_list = {
-            let dj = &mut *pl.spec.dim_joins.add(k as usize);
+            let dj = &mut crate::guard::opt_slice_mut(pl.spec.dim_joins, pl.ndim_rels as usize)
+                [k as usize];
             let nl = lappend((dj.out_exprs) as usize as u64, (e) as usize as u64)?;
             dj.out_exprs = u2p(nl);
             list_len(nl)?
@@ -689,7 +687,8 @@ pub fn register_dim_out_expr(
             pl.spec.ngroup_key_dims += 1;
         }
         let (ty, _, coll) = expr_type_mod_coll((e) as usize as u64)?;
-        *pl.spec.dim_groups.add(slot as usize) = CScopeDimGroup {
+        crate::guard::opt_slice_mut(pl.spec.dim_groups, pl.spec.ngroup_dims as usize)
+            [slot as usize] = CScopeDimGroup {
             expr: e.cast(),
             dim: d,
             r#type: ty,
@@ -858,8 +857,9 @@ pub fn pext_collect_topk_quals(p: *mut CScopePlan, k: i32) -> Result<(), SiftErr
         quals = lappend(quals, q)?;
     }
     unsafe {
-        let td = (*p).spec.topk_dims.cast::<CScopeTopkDim>().add(k as usize);
-        (*td).quals = u2p(quals);
+        let spec = &(*p).spec;
+        let dims = spec.topk_dims.cast::<CScopeTopkDim>();
+        crate::guard::opt_slice_mut(dims, spec.ntopk_dims as usize)[k as usize].quals = u2p(quals);
     }
     Ok(())
 }

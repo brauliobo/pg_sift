@@ -3,9 +3,9 @@ use crate::hooks::{
     sift_rs_un_matches_native, sift_rs_un_rows_from_heap,
 };
 use crate::plan::abi::unnest::{
-    AGG_REFUSE_NONE, CSiftAggInCol, CSiftAggPgItem, JOIN_LEFT, PVC_RECURSE_PLACEHOLDERS,
-    SAGG_SRC_ATTR, SIFT_AGG_MAX_COLS, SVD_PG_EXPR, col_class, col_is_flag, spec_nvec, unnest_class,
-    vatt_col, vatt_is_json, xdim_key_is_col,
+    AGG_REFUSE_NONE, CSiftAggInCol, JOIN_LEFT, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ATTR,
+    SVD_PG_EXPR, col_class, col_is_flag, spec_nvec, unnest_class, vatt_col, vatt_is_json,
+    xdim_key_is_col,
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::{AGG_REFUSE_WHERE, SAGG_E_EACH};
@@ -89,8 +89,8 @@ unsafe fn table_rows_ok(p: *mut crate::plan::abi::rewrite::CAggPlan) -> Result<b
         if s.nbins > 0 && !pv.jb_exact_values() {
             return Ok(false);
         }
-        for i in 0..s.nkeys as usize {
-            if table_datum(&*s.key.add(i)) {
+        for key in crate::guard::opt_slice(s.key, s.nkeys as usize) {
+            if table_datum(key) {
                 return Ok(false);
             }
         }
@@ -111,8 +111,8 @@ unsafe fn any_col(
     let read_passes = |c: &CSiftAggCol| c.derive == 0 && test(&pv, c);
     unsafe {
         let s = &*pv.spec;
-        for i in 0..s.nkeys as usize {
-            if read_passes(&*s.key.add(i)) {
+        for key in crate::guard::opt_slice(s.key, s.nkeys as usize) {
+            if read_passes(key) {
                 return Ok(true);
             }
         }
@@ -159,13 +159,7 @@ unsafe fn any_col(
                 }
                 continue;
             }
-            let mut it = CSiftAggPgItem {
-                expr: ptr::null_mut(),
-                restype: 0,
-                nin: 0,
-                col: [CSiftAggCol::default(); SIFT_AGG_MAX_COLS],
-            };
-            pgexpr_item(pv.spec, d, &mut it)?;
+            let it = pgexpr_item(pv.spec, d)?;
             for c in 0..it.nin as usize {
                 if test(&pv, &it.col[c]) {
                     return Ok(true);

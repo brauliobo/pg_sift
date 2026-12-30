@@ -32,13 +32,13 @@ pub fn push_plan_path(
         let bp = join_host::ext::tail::custom_path(best)?;
         let cpriv = crate::pg::node_ptr(bp[2]);
         let flags = bp[3];
-        let spec_pack = list_first(cpriv.cast())?.cast::<c_void>();
-        let scan_tlist = list_nth(cpriv.cast(), 1)?.cast::<c_void>();
-        let having = list_nth(cpriv.cast(), 2)?.cast::<c_void>();
-        let join = list_nth(cpriv.cast(), 3)?.cast::<c_void>();
+        let spec_pack = list_first(cpriv.cast())?.cast::<sift_abi::PgNode>();
+        let scan_tlist = list_nth(cpriv.cast(), 1)?.cast::<sift_abi::PgNode>();
+        let having = list_nth(cpriv.cast(), 2)?.cast::<sift_abi::PgNode>();
+        let join = list_nth(cpriv.cast(), 3)?.cast::<sift_abi::PgNode>();
         let spec_ptr = join_host::ext::spec_unpack(spec_pack.cast(), ptr::null_mut())?;
-        let dim_var = list_nth(join.cast(), 1)?.cast::<c_void>();
-        let child_plan = list_first(custom_plans.cast())?.cast::<c_void>();
+        let dim_var = list_nth(join.cast(), 1)?.cast::<sift_abi::PgNode>();
+        let child_plan = list_first(custom_plans.cast())?.cast::<sift_abi::PgNode>();
         let child_tl = u64_p(join_host::structs::tail::plan(child_plan.cast())?.1);
         let resno = child_resno(child_tl, dim_var as usize as u64)?;
         if resno == 0 {
@@ -123,8 +123,8 @@ fn push_begin(
         let param_info = e86.2;
         let spec = join_host::ext::spec_unpack(list_first(cpriv.cast())?.cast(), param_info)?;
         join_host::ext::tail::exec_begin(spec, node)?;
-        let join = list_nth(cpriv.cast(), 1)?.cast::<c_void>();
-        let key = list_first(join.cast())?.cast::<c_void>();
+        let join = list_nth(cpriv.cast(), 1)?.cast::<sift_abi::PgNode>();
+        let key = list_first(join.cast())?.cast::<sift_abi::PgNode>();
         let resno = join_host::integer_value(list_nth(join.cast(), 1)?.cast())? as i64 as i32;
         let elemtype = join_host::integer_value(list_nth(join.cast(), 2)?.cast())? as u32;
         let semi = join_host::boolean_value(list_nth(cpriv.cast(), 2)?.cast())? != 0;
@@ -202,7 +202,7 @@ fn small_side(
     budget: u64,
 ) -> Result<(u64, i32, u64), SiftError> {
     let cps = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?[1];
-    let child = list_first((cps).cast())?.cast::<c_void>();
+    let child = list_first((cps).cast())?.cast::<sift_abi::PgNode>();
     let mut coll = PushKeyCollector::new(budget);
     join_host::ext::tail::check_interrupts()?;
     loop {

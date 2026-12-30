@@ -353,11 +353,9 @@ pub fn target_list_add(a: *mut sift_abi::PgNode, value0: u64) -> Result<(), Sift
     Ok(())
 }
 pub fn relation_info(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-
-    let relation_info = inspect::relation_info(a);
-    out[0] = relation_info.oid;
-    Ok(out)
+    let info = unsafe { sift_pg_base::pg::rel::rel_info(a.cast()) }
+        .ok_or_else(|| SiftError::invariant("missing scope relation"))?;
+    Ok([u64::from(info.oid), 0, 0, 0])
 }
 pub fn plan_cost_op(
     a: *mut sift_abi::PgNode,
@@ -533,7 +531,8 @@ pub fn array_sort_keys(
         let mut ks = value0.cast::<i64>();
         let mut cap = value1 as usize;
         let mut n = 0usize;
-        for (idx, &is_null) in guard::opt_slice(nulls, ne).iter().enumerate() {
+        let values = guard::opt_slice(elems, ne);
+        for (&d, &is_null) in values.iter().zip(guard::opt_slice(nulls, ne)) {
             if !is_null {
                 if n == cap {
                     cap = nitems.max(n + 1);
@@ -541,7 +540,7 @@ pub fn array_sort_keys(
                     sift_pg_base::guard::copy_opt(value0.cast::<i64>(), new_ks, n);
                     ks = new_ks;
                 }
-                let d = *elems.add(idx);
+
                 let mut ka = crate::plan::host::operations::ApScopeCatalog::default();
                 let k_in = [d];
                 host_op!(
@@ -551,7 +550,7 @@ pub fn array_sort_keys(
                     i = [5],
                     p[2] = [k_in.as_ptr() as *mut sift_abi::PgNode]
                 )?;
-                *ks.add(n) = ka.action as i64;
+                guard::opt_slice_mut(ks, cap)[n] = ka.action as i64;
                 n += 1;
             }
         }

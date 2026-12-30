@@ -426,7 +426,7 @@ pub fn list_make_ptrs(items: &[u64]) -> Result<*mut PgNode, SiftError> {
     join_host::complex::make_list(items).map(|v| v[0])
 }
 pub fn pg_strip_relabel(n: u64) -> Result<u64, SiftError> {
-    join_host::ext::strip_relabel_const(n).map(|v| v[0])
+    Ok(unsafe { sift_pg_base::pg::ast::strip_relabel(crate::pg::u64_ptr(n)) } as u64)
 }
 pub fn list_len(l: *mut sift_abi::PgList) -> Result<usize, SiftError> {
     Ok(client::list_length(l.cast_const()) as usize)

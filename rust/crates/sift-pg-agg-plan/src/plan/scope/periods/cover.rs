@@ -325,7 +325,10 @@ pub fn cover_ext(
                     out[3] = (p.hi_exprs) as usize as u64;
                 } else if c > 0 {
                     let idx = (p.spec.nlo + c - 1) as usize;
-                    out[0] = (*p.spec.bound_strat.add(idx)) as i64 as u64;
+                    out[0] = crate::guard::opt_slice(
+                        p.spec.bound_strat,
+                        (p.spec.nlo + p.spec.nhi) as usize,
+                    )[idx] as i64 as u64;
                 } else {
                     let kc = scope_pg::constant((p.key_expr) as usize as u64, 0)?;
                     let mut stack = [0i64; 64];
@@ -461,8 +464,7 @@ pub fn resolve_semi(
     scope: *const sift_abi::PgNode,
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *const sift_abi::HostRelOptInfo,
-    out: *mut CSiftScopeSemi,
-) -> Result<(), SiftError> {
+) -> Result<CSiftScopeSemi, SiftError> {
     let base = bms_intersect(
         scope_pg::relation_shape(input_rel as *mut sift_abi::PgNode)?.1,
         scope_pg::planner_query(root.cast())?.1,
@@ -477,13 +479,12 @@ pub fn resolve_semi(
         folded_att = att;
     }
     let rels = crate::pg::node_ptr(bms_del(bms_copy(base)?, folded as i32)?);
-    unsafe {
-        (*out).base = u2p(base);
-        (*out).rels = rels.cast();
-        (*out).folded = folded;
-        (*out).folded_att = folded_att;
-    }
-    Ok(())
+    Ok(CSiftScopeSemi {
+        base: u2p(base),
+        rels: rels.cast(),
+        folded,
+        folded_att,
+    })
 }
 pub fn attach_cover_semi(p: *mut CScopePlan) -> Result<bool, SiftError> {
     unsafe {

@@ -498,16 +498,12 @@ unsafe fn object_clauses(
         }
         let ov = jb_iter_next(it, v_buf.as_mut_ptr().cast(), true)?;
         it = ov.arg0;
-        let mut lit = CLit {
-            kind: 0,
-            s: ptr::null(),
-            len: 0,
-            num: ptr::null_mut(),
-            b: false,
-        };
-        if ov.i32s[0] != WJB_VALUE || !jb_lit(v_buf.as_ptr().cast(), &mut lit)? {
+        if ov.i32s[0] != WJB_VALUE {
             return Ok(ptr::null_mut());
         }
+        let Some(lit) = jb_lit(v_buf.as_ptr().cast())? else {
+            return Ok(ptr::null_mut());
+        };
         let mut dr = requests::Datum::default();
         dr.i32s[0] = 4;
         dr.i32s[1] = ok.i32s[2];
@@ -585,11 +581,14 @@ fn exists_keys(e: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgList, Sift
     let ainfo = ar.execute()?;
     let (dec, _, _) = deconstruct_array_datum(ainfo.arg0, TEXTOID)?;
     let n = dec.i32s[0];
-    let el = dec.arg0.cast::<u64>();
-    let nl = dec.arg1.cast::<bool>();
+    let (el, nl) = unsafe {
+        (
+            crate::guard::opt_slice::<u64>(dec.arg0.cast(), n as usize),
+            crate::guard::opt_slice(dec.arg1.cast::<bool>(), n as usize),
+        )
+    };
     let mut keys = ptr::null_mut();
-    for i in 0..n as usize {
-        let (is_null, val) = unsafe { (*nl.add(i), *el.add(i)) };
+    for (&is_null, &val) in nl.iter().zip(el) {
         if is_null {
             return Ok(ptr::null_mut());
         }

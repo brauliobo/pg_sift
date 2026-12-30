@@ -2,8 +2,7 @@
 pub mod tail;
 use super::cat_ops;
 use super::cat_walk::{
-    ReadsRelCtx, SublinkIdCtx, VarMutCtx, match_lax_jsonpath_filter, reads_rel_cb, sublink_id_cb,
-    var_mut_cb,
+    ReadsRelCtx, SublinkIdCtx, VarMutCtx, match_lax_jsonpath_filter, reads_rel, sublink_id, var_mut,
 };
 use super::u2p;
 use crate::plan::host::client::{fd_set, fd_set_ptr, field_pointer};
@@ -13,7 +12,7 @@ use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::host::scope::summary;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+
 use sift_host::SiftError;
 pub fn rewrite_expr_pairs(
     expr: *mut sift_abi::PgNode,
@@ -29,17 +28,12 @@ pub fn rewrite_expr_pairs(
         attno: 0,
         repl: ptr::null_mut(),
         row: ptr::null(),
-        origs: origs.as_ptr().cast_mut().cast(),
-        vals: vals.as_ptr().cast_mut().cast(),
+        origs: origs.as_ptr().cast(),
+        vals: vals.as_ptr().cast(),
         npairs: origs.len() as i32,
         ok: true,
     };
-    let mut st = SiftStatus::Ok;
-    let mut eb = SiftErrBuf::default();
-    let res = unsafe { var_mut_cb(expr.cast(), (&raw mut mcx).cast(), &mut st, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(SiftError::from_err_buf(st, &eb));
-    }
+    let res = var_mut(expr, &mut mcx)?;
     Ok(res.cast())
 }
 pub fn cat_ap_var_mut_cb(
@@ -64,12 +58,7 @@ pub fn cat_ap_var_mut_cb(
         npairs: value6 as i32,
         ok: true,
     };
-    let mut st = SiftStatus::Ok;
-    let mut eb = SiftErrBuf::default();
-    let res = unsafe { var_mut_cb(u2p(a).cast(), (&raw mut mcx).cast(), &mut st, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(SiftError::from_err_buf(st, &eb));
-    }
+    let res = var_mut(u2p(a), &mut mcx)?;
     Ok(((res) as usize as u64, u64::from(mcx.ok)))
 }
 pub fn make_var(
@@ -120,12 +109,7 @@ pub fn nulltest_arg_fields(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::Pg
 }
 pub fn cat_ap_reads_rel_cb(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, SiftError> {
     let mut rcx = ReadsRelCtx { rel: b as u32 };
-    let mut st = SiftStatus::Ok;
-    let mut eb = SiftErrBuf::default();
-    let hit = unsafe { reads_rel_cb(a.cast(), (&raw mut rcx).cast(), &mut st, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(SiftError::from_err_buf(st, &eb));
-    }
+    let hit = reads_rel(a, &mut rcx)?;
     Ok(u64::from(hit))
 }
 pub fn set_path_startup_cost_fields(
@@ -241,12 +225,7 @@ pub fn cat_ap_sublink_id_cb(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, Sif
         target_id: b as i32,
         found_type: -1,
     };
-    let mut st = SiftStatus::Ok;
-    let mut eb = SiftErrBuf::default();
-    let hit = unsafe { sublink_id_cb(a.cast(), (&raw mut scx).cast(), &mut st, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(SiftError::from_err_buf(st, &eb));
-    }
+    let hit = sublink_id(a, &mut scx)?;
     Ok(if hit {
         i64::from(scx.found_type) as u64
     } else {

@@ -48,22 +48,21 @@ pub unsafe fn sift_rs_un_gather_dict_strview(
     unsafe {
         let s = &*src;
         let gd = &*s.dict.cast::<CSiftGranuleDict>();
-        let codes = s.data.cast::<u32>();
-        let dst = out_data.cast::<CSiftStrView>();
-        sift_pg_base::guard::opt_slice_mut(out_valid, SIFT_VEC_WORDS).fill(0);
+        let codes = crate::guard::opt_slice::<u32>(s.data.cast(), s.len as usize);
+        let dst = crate::guard::opt_slice_mut::<CSiftStrView>(out_data.cast(), n as usize);
+        let valid = crate::guard::opt_slice_mut(out_valid, SIFT_VEC_WORDS);
+        valid.fill(0);
         for (i, &r) in sift_pg_base::guard::opt_slice(idx, n as usize)
             .iter()
             .enumerate()
         {
             let ok = r != SIFT_GATHER_NONE && s.valid_at(r as usize);
             if ok {
-                let c = *codes.add(r as usize) as usize;
-                let off0 = *gd.off.add(c);
-                let off1 = *gd.off.add(c + 1);
-                *dst.add(i) = strview_from_ptr(gd.bytes.add(off0 as usize), off1 - off0);
-                *out_valid.add(i >> 6) |= 1u64 << (i & 63);
+                let bytes = gd.value(codes[r as usize]);
+                dst[i] = strview_from_ptr(bytes.as_ptr().cast(), bytes.len() as u32);
+                valid[i >> 6] |= 1u64 << (i & 63);
             } else {
-                *dst.add(i) = CSiftStrView::empty();
+                dst[i] = CSiftStrView::empty();
             }
         }
         *out = CSiftVec {
@@ -91,9 +90,12 @@ pub unsafe fn sift_rs_un_emit_row_numbers(
     m: u32,
 ) {
     unsafe {
-        let rows = out_data.cast::<i64>();
-        for i in 0..m as usize {
-            *rows.add(i) = i64::from(*pidx.add(i));
+        let rows = crate::guard::opt_slice_mut::<i64>(out_data.cast(), m as usize);
+        for (row, &idx) in rows
+            .iter_mut()
+            .zip(crate::guard::opt_slice(pidx, m as usize))
+        {
+            *row = i64::from(idx);
         }
         sift_pg_base::guard::opt_slice_mut(out_valid, SIFT_VEC_WORDS).fill(u64::MAX);
         *outv = CSiftVec {

@@ -103,6 +103,29 @@ fn lookup_var(
     }
     Ok(v)
 }
+fn resolve_ios_vars_node(
+    node: *mut sift_abi::PgNode,
+    ctx: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    if node.is_null() {
+        return Ok(ptr::null_mut());
+    }
+    let ni = node_inspect(node.cast())?;
+    if ni.tag == TAG_VAR {
+        if ni.i32s[0] == INDEX_VAR && ni.i32s[2] == 0 {
+            let te = get_tle_by_resno(ctx.cast(), ni.i32s[1])?;
+            if !te.is_null() {
+                return pg_copy(node_inspect(te.cast())?.ptrs[0].cast_const().cast());
+            }
+        }
+        return pg_copy(node.cast());
+    }
+    mutator_recurse(
+        node.cast(),
+        (resolve_ios_vars_cb as *mut u8).cast(),
+        ctx.cast(),
+    )
+}
 unsafe extern "C" fn resolve_ios_vars_cb(
     node: *mut sift_abi::PgNode,
     ctx: *mut c_void,
@@ -110,26 +133,7 @@ unsafe extern "C" fn resolve_ios_vars_cb(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
-        let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
-            if node.is_null() {
-                return Ok(ptr::null_mut());
-            }
-            let ni = node_inspect(node.cast())?;
-            if ni.tag == TAG_VAR {
-                if ni.i32s[0] == INDEX_VAR && ni.i32s[2] == 0 {
-                    let te = get_tle_by_resno(ctx.cast(), ni.i32s[1])?;
-                    if !te.is_null() {
-                        return pg_copy(node_inspect(te.cast())?.ptrs[0].cast_const().cast());
-                    }
-                }
-                return pg_copy(node.cast());
-            }
-            mutator_recurse(
-                node.cast(),
-                (resolve_ios_vars_cb as *mut u8).cast(),
-                ctx.cast(),
-            )
-        })();
+        let res = resolve_ios_vars_node(node.cast(), ctx.cast());
         unsafe { cb_finish((res).map(|p| p.cast()), node.cast(), st, err) }
     })
 }
@@ -137,13 +141,7 @@ fn resolve_ios_vars(
     qual: *mut sift_abi::PgList,
     indextlist: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut st = SiftStatus::Ok;
-    let mut eb = SiftErrBuf::default();
-    let out = unsafe { resolve_ios_vars_cb(qual.cast(), indextlist.cast(), &mut st, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(crate::guard::err_from_buf(st, &eb));
-    }
-    Ok(out.cast())
+    resolve_ios_vars_node(qual.cast(), indextlist)
 }
 fn foreign_qual(expr: *const sift_abi::PgNode, rel: u32) -> Result<bool, SiftError> {
     if expr.is_null() {
@@ -372,8 +370,16 @@ fn inspect_dead_dim_plan(
         }
         let dchild = lookup_child(distinct_ps)?;
         let (nkey, katt, keq, kcoll) = info.keys();
-        for k in 0..nkey as usize {
-            let (att, eqop, coll) = unsafe { (*katt.add(k), *keq.add(k), *kcoll.add(k)) };
+        let len = nkey as usize;
+        let (atts, ops, colls) = unsafe {
+            (
+                crate::guard::opt_slice(katt, len),
+                crate::guard::opt_slice(keq, len),
+                crate::guard::opt_slice(kcoll, len),
+            )
+        };
+        for k in 0..len {
+            let (att, eqop, coll) = (atts[k], ops[k], colls[k]);
             let Some(v) = lookup_var(dchild, inner.cast(), i32::from(att))? else {
                 return Ok(false);
             };
@@ -539,57 +545,55 @@ pub unsafe fn jexpr_injective_dim_pay_inner(
     x_ptr: *const CSiftAggExt,
     jslot: c_int,
     lookup_dims: u32,
-    dim_out: &mut c_int,
-    pay_out: &mut c_int,
-) -> Result<bool, SiftError> {
+) -> Result<Option<(c_int, c_int)>, SiftError> {
     if x_ptr.is_null() {
-        return Ok(false);
+        return Ok(None);
     }
     unsafe {
         let x = &*x_ptr;
         if jslot < 0 || jslot >= list_len(x.jexpr.cast())? {
-            return Ok(false);
+            return Ok(None);
         }
         let expr = strip_relabel_const(list_nth(x.jexpr.cast(), jslot)?.cast())?;
         let en = node_inspect(expr.cast())?;
         if en.tag == 0 {
-            return Ok(false);
+            return Ok(None);
         }
         let rcol = if en.tag == TAG_CASEEXPR {
             if !en.ptrs[0].is_null() || list_len(en.ptrs[1].cast())? != 1 {
-                return Ok(false);
+                return Ok(None);
             }
             let w = node_inspect(list_first(en.ptrs[1].cast())?)?;
             let cond = node_inspect(strip_relabel_const(w.ptrs[0].cast())?.cast())?;
             if cond.tag != TAG_NULLTEST || cond.i32s[1] != 0 {
-                return Ok(false);
+                return Ok(None);
             }
             let var = node_inspect(strip_relabel_const(cond.ptrs[0].cast())?.cast())?;
             if var.tag != TAG_VAR || var.i32s[2] != 0 || var.i32s[1] < 1 || var.i32s[1] > x.nrcol {
-                return Ok(false);
+                return Ok(None);
             }
             let cond_rcol = var.i32s[1] - 1;
             if cond.i32s[0] == IS_NULL {
                 if !is_null_const(w.ptrs[1].cast())?
                     || jexpr_build_obj_rcol(x, en.ptrs[2].cast())? != cond_rcol
                 {
-                    return Ok(false);
+                    return Ok(None);
                 }
             } else if cond.i32s[0] == IS_NOT_NULL {
                 if (!en.ptrs[2].is_null() && !is_null_const(en.ptrs[2].cast())?)
                     || jexpr_build_obj_rcol(x, w.ptrs[1].cast())? != cond_rcol
                 {
-                    return Ok(false);
+                    return Ok(None);
                 }
             } else {
-                return Ok(false);
+                return Ok(None);
             }
             cond_rcol
         } else {
             jexpr_build_obj_rcol(x, expr.cast_const().cast())?
         };
         if rcol < 0 || rcol >= x.nrcol {
-            return Ok(false);
+            return Ok(None);
         }
         let rc = &x.rcol[rcol as usize];
         if !jexpr_injective_col_ok(
@@ -601,11 +605,9 @@ pub unsafe fn jexpr_injective_dim_pay_inner(
             lookup_dims,
             SIFT_STAR_MAX_PAY as c_int,
         ) {
-            return Ok(false);
+            return Ok(None);
         }
-        *dim_out = rc.dim;
-        *pay_out = rc.slot;
-        Ok(true)
+        Ok(Some((rc.dim, rc.slot)))
     }
 }
 fn elem_var_slot(n: *const sift_abi::PgNode, vt: &mut u32) -> Result<c_int, SiftError> {

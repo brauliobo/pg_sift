@@ -4,10 +4,9 @@ use crate::hooks::{
     sift_rs_un_slot_holds, sift_rs_un_slot_raising, sift_un_derive_clear,
 };
 use crate::plan::abi::unnest::{
-    CSiftAggPgIn, CSiftAggPgItem, CSiftUnArith, CSiftUnLayout, PVC_RECURSE_PLACEHOLDERS,
-    SAGG_SRC_DIM, SIFT_AGG_MAX_COLS, SIFT_DATEBIN_MONTH, SIFT_UN_BATCH, SIFT_UN_SLOTS,
-    SIFT_VEC_ALIGN, SIFT_VEC_PAD, SVD_PG_EXPR, key_bin_idx, sift_vec_dense, spec_fvec, spec_nvec,
-    xdim_key_is_col,
+    CSiftAggPgIn, CSiftUnArith, CSiftUnLayout, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_DIM,
+    SIFT_AGG_MAX_COLS, SIFT_DATEBIN_MONTH, SIFT_UN_BATCH, SIFT_UN_SLOTS, SIFT_VEC_ALIGN,
+    SIFT_VEC_PAD, SVD_PG_EXPR, key_bin_idx, sift_vec_dense, spec_fvec, spec_nvec, xdim_key_is_col,
 };
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::MONTH_CACHE_LEN;
@@ -85,27 +84,27 @@ fn month_buffer(em: &mut CSiftUnEmit, i: usize) -> Result<(), SiftError> {
     unsafe {
         if em.months.is_null() {
             let sz = size_of::<SiftUnMonths>() + (em.ncols as usize) * size_of::<SiftUnMonthVec>();
-            let m = mcxt_alloc(ptr::null_mut(), sz, true)?.cast::<SiftUnMonths>();
-            (*m).unit = cstr_to_text_datum(c"month")?;
-            (*m).cache_stride = SIFT_DATEBIN_MONTH;
-            em.months = m.cast();
+            let m = &mut *mcxt_alloc(ptr::null_mut(), sz, true)?.cast::<SiftUnMonths>();
+            m.unit = cstr_to_text_datum(c"month")?;
+            m.cache_stride = SIFT_DATEBIN_MONTH;
+            em.months = ptr::from_mut(m).cast();
         }
         let m = em.months.cast::<SiftUnMonths>();
         {
-            let col = SiftUnMonths::col_ptr(m, i);
-            (*col).data = mcxt_alloc_aligned(
+            let col = &mut *SiftUnMonths::col_ptr(m, i);
+            col.data = mcxt_alloc_aligned(
                 ptr::null_mut(),
                 VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD,
                 SIFT_VEC_ALIGN,
                 0,
             )?
             .cast();
-            (*col).valid =
+            col.valid =
                 mcxt_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), true)?.cast();
-            (*col).stride = SIFT_DATEBIN_MONTH;
-            (*col).typid = DATEOID;
-            (*col).date_source = true;
-            (*col).unit = (*m).unit;
+            col.stride = SIFT_DATEBIN_MONTH;
+            col.typid = DATEOID;
+            col.date_source = true;
+            col.unit = (&*m).unit;
         }
         Ok(())
     }
@@ -134,61 +133,58 @@ pub unsafe extern "C" fn sift_un_month_column(
         typbyval: false,
     };
     pg_call_ret(empty, || unsafe {
-        let m = (*em).months.cast::<SiftUnMonths>();
-        let v = SiftUnMonths::col_ptr(m, i as usize);
+        let m = (&*em).months.cast::<SiftUnMonths>();
+        let v = &*SiftUnMonths::col_ptr(m, i as usize);
+        let m = &mut *m;
+        let src = &*src;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<CSiftVec, SiftError> {
-            sift_pg_base::guard::opt_slice_mut((*v).valid, SIFT_VEC_WORDS).fill(0);
+            let valid = crate::guard::opt_slice_mut(v.valid, SIFT_VEC_WORDS);
+            valid.fill(0);
+            let data = crate::guard::opt_slice_mut(v.data, n as usize);
+            let values = crate::guard::opt_slice::<i64>(src.data.cast(), n as usize);
             let nwords = ((n + 63) / 64).max(0) as usize;
+            let src_valid = opt_slice(src.valid, nwords);
             for (w, &mw) in sift_pg_base::guard::opt_slice(mask, nwords)
                 .iter()
                 .enumerate()
             {
-                let vw = if (*src).all_valid {
-                    mw
-                } else {
-                    mw & *(*src).valid.add(w)
-                };
-                *(*v).valid.add(w) = vw;
+                let vw = if src.all_valid { mw } else { mw & src_valid[w] };
+                valid[w] = vw;
                 let mut bits = vw;
                 while bits != 0 {
                     let r = (w * 64) + bits.trailing_zeros() as usize;
                     bits &= bits - 1;
-                    let mut value = *(*src).data.cast::<i64>().add(r);
-                    if (*v).typid != DATEOID {
-                        if (*v).date_source
+                    let mut value = values[r];
+                    if v.typid != DATEOID {
+                        if v.date_source
                             && let Some(ts) = calendar_date_to_ts(value)
                         {
                             value = ts;
                         }
-                        *(*v).data.add(r) = calendar_trunc(value, (*v).stride).0;
+                        data[r] = calendar_trunc(value, v.stride).0;
                         continue;
                     }
                     let day = value as i32;
                     let at = unnest_month_hash_slot(day);
-                    if (*m).cache_stride != (*v).stride {
-                        (*m).key = [0; MONTH_CACHE_LEN];
-                        (*m).key[0] = -1;
-                        (*m).cache_stride = (*v).stride;
+                    if m.cache_stride != v.stride {
+                        m.key = [0; MONTH_CACHE_LEN];
+                        m.key[0] = -1;
+                        m.cache_stride = v.stride;
                     }
-                    if (*m).key[at] != day {
+                    if m.key[at] != day {
                         let mut dr = requests::Datum::default();
                         dr.i32s[0] = 9;
                         dr.i32s[1] = day;
-                        dr.u64s[0] = (*v).unit;
+                        dr.u64s[0] = v.unit;
                         let d = dr.execute()?.i32s[0];
-                        (*m).value[at] = d;
-                        (*m).key[at] = day;
+                        m.value[at] = d;
+                        m.key[at] = day;
                     }
-                    *(*v).data.add(r) = i64::from((*m).value[at]);
+                    data[r] = i64::from(m.value[at]);
                 }
             }
-            Ok(sift_vec_dense(
-                (*v).data.cast(),
-                (*v).valid,
-                n as u16,
-                SVEC_I64,
-            ))
+            Ok(sift_vec_dense(v.data.cast(), v.valid, n as u16, SVEC_I64))
         })();
         drop(_old_mcxt);
         res
@@ -240,13 +236,13 @@ pub unsafe extern "C" fn sift_un_setup(
         em.nan_refused = mcxt_alloc(
             ptr::null_mut(),
             (em.ncols as usize) * size_of::<bool>(),
-            false,
+            true,
         )?
         .cast();
         em.out_nan = mcxt_alloc(
             ptr::null_mut(),
             (em.ncols as usize) * size_of::<*mut u64>(),
-            false,
+            true,
         )?
         .cast();
         for (i, col) in opt_slice(layout.cols, em.ncols.max(0) as usize)
@@ -254,16 +250,15 @@ pub unsafe extern "C" fn sift_un_setup(
             .enumerate()
         {
             types[i] = col.r#type;
-            *em.nan_refused.add(i) = col.nan_refused;
-            *em.out_nan.add(i) =
+            opt_slice_mut(em.nan_refused, em.ncols as usize)[i] = col.nan_refused;
+            opt_slice_mut(em.out_nan, em.ncols as usize)[i] =
                 mcxt_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), true)?.cast();
             if col.month {
                 month_buffer(em, i)?;
             }
         }
-        for c in 0..em.nel as usize {
-            types[em.ncols as usize + c] = *layout.etype.add(c);
-        }
+        types[em.ncols as usize..derived as usize]
+            .copy_from_slice(opt_slice(layout.etype, em.nel as usize));
         for k in 0..spec.nderive as usize {
             let d = &spec.derive[k];
             types[derived as usize + k] = if d.kind == SVD_PG_EXPR {
@@ -303,11 +298,13 @@ pub unsafe extern "C" fn sift_un_setup(
             ar.execute()?;
         }
         let pipe = &mut *em.pipe.cast::<CSiftAggPipe>();
-        for i in 0..spec.nkeys as usize {
-            *pipe.key_slot.add(i) = un_slot_of(
+        let keys = opt_slice(spec.key, spec.nkeys as usize);
+        let key_slots = opt_slice_mut(pipe.key_slot, keys.len());
+        for (i, slot) in key_slots.iter_mut().enumerate() {
+            *slot = un_slot_of(
                 em,
                 layout,
-                &*spec.key.add(i),
+                &keys[i],
                 key_bin_idx(spec, i as c_int).is_some(),
             )?;
         }
@@ -324,9 +321,10 @@ pub unsafe extern "C" fn sift_un_setup(
                 pipe.fslot[d][k] = un_slot_of(em, layout, &key, false)?;
             }
         }
-        for v in 0..spec_nvec(spec) {
-            let c = sift_agg_vec_col(em.spec, v);
-            *pipe.arg_slot.add(v as usize) = if c.is_null() {
+        let arg_slots = opt_slice_mut(pipe.arg_slot, spec_nvec(spec) as usize);
+        for (v, slot) in arg_slots.iter_mut().enumerate() {
+            let c = sift_agg_vec_col(em.spec, v as c_int);
+            *slot = if c.is_null() {
                 -1
             } else {
                 un_slot_of(em, layout, &*c, false)?
@@ -346,23 +344,18 @@ pub unsafe extern "C" fn sift_un_setup(
             for k in 0..nd {
                 let d = &spec.derive[k];
                 if d.kind == SVD_PG_EXPR {
-                    let mut it = CSiftAggPgItem {
-                        expr: ptr::null_mut(),
-                        restype: 0,
-                        nin: 0,
-                        col: [CSiftAggCol::default(); SIFT_AGG_MAX_COLS],
-                    };
                     let mut pin = [CSiftAggPgIn::default(); SIFT_AGG_MAX_COLS];
-                    pgexpr_item(em.spec, d, &mut it)?;
+                    let it = pgexpr_item(em.spec, d)?;
                     let slots = mcxt_alloc(
                         ptr::null_mut(),
                         (it.nin as usize) * size_of::<c_int>(),
                         false,
                     )?
                     .cast::<c_int>();
-                    *em.pgslot.add(k) = slots;
-                    for c in 0..it.nin as usize {
-                        *slots.add(c) = un_slot_of(em, layout, &it.col[c], false)?;
+                    opt_slice_mut(em.pgslot, nd)[k] = slots;
+                    let slots = opt_slice_mut(slots, it.nin as usize);
+                    for (c, slot) in slots.iter_mut().enumerate() {
+                        *slot = un_slot_of(em, layout, &it.col[c], false)?;
                         pin[c] = CSiftAggPgIn {
                             typid: it.col[c].typid,
                             scale: it.col[c].scale,
@@ -375,10 +368,10 @@ pub unsafe extern "C" fn sift_un_setup(
                     ofr.arg2 = (d as *const CSiftAggDerive) as *mut sift_abi::PgNode;
                     ofr.arg3 = (&raw const it) as *mut sift_abi::PgNode;
                     ofr.arg4 = pin.as_ptr() as *mut sift_abi::PgNode;
-                    *em.pg.add(k) = ofr.execute()?.arg0.cast();
+                    opt_slice_mut(em.pg, nd)[k] = ofr.execute()?.arg0.cast();
                     crate::hooks::sift_vx_out_init(em.pgout.cast::<CSiftVxOut>().add(k), cur_cx);
                 } else {
-                    let ar = &mut *em.arith.cast::<CSiftUnArith>().add(k);
+                    let ar = &mut opt_slice_mut::<CSiftUnArith>(em.arith.cast(), nd)[k];
                     ar.nin = d.ncond + 1;
                     for c in 0..ar.nin as usize {
                         let col = if c == 0 { &d.src } else { &d.cond[c - 1] };
@@ -392,15 +385,15 @@ pub unsafe extern "C" fn sift_un_setup(
             let m = em.months.cast::<SiftUnMonths>();
             for b in 0..spec.nbins as usize {
                 let k = spec.bin[b].key as usize;
-                let slot = *pipe.key_slot.add(k);
+                let slot = opt_slice(pipe.key_slot, spec.nkeys as usize)[k];
                 if slot >= 0 && slot < em.ncols {
-                    let col = SiftUnMonths::col_ptr(m, slot as usize);
-                    if !(*col).data.is_null() {
-                        (*col).stride = spec.bin[b].stride_us;
-                        (*col).typid = (*spec.key.add(k)).typid;
-                        (*col).date_source = spec.bin[b].date_source;
-                        if (*spec.key.add(k)).typid == DATEOID {
-                            (*col).unit =
+                    let col = &mut *SiftUnMonths::col_ptr(m, slot as usize);
+                    if !col.data.is_null() {
+                        col.stride = spec.bin[b].stride_us;
+                        col.typid = keys[k].typid;
+                        col.date_source = spec.bin[b].date_source;
+                        if col.typid == DATEOID {
+                            col.unit =
                                 cstr_to_text_datum(calendar_unit_name(spec.bin[b].stride_us))?;
                         }
                     }
@@ -408,27 +401,27 @@ pub unsafe extern "C" fn sift_un_setup(
             }
         }
         let ns = nslots as usize;
-        em.out = mcxt_alloc(ptr::null_mut(), ns * size_of::<*mut CSiftVec>(), false)?.cast();
-        em.out_valid = mcxt_alloc(ptr::null_mut(), ns * size_of::<*mut u64>(), false)?.cast();
+        em.out = mcxt_alloc(ptr::null_mut(), ns * size_of::<*mut CSiftVec>(), true)?.cast();
+        em.out_valid = mcxt_alloc(ptr::null_mut(), ns * size_of::<*mut u64>(), true)?.cast();
         em.out_data = mcxt_alloc(
             ptr::null_mut(),
             ns * size_of::<*mut sift_abi::PgNode>(),
-            false,
+            true,
         )?
         .cast();
         em.outv = mcxt_alloc(ptr::null_mut(), ns * size_of::<CSiftVec>(), true)?.cast();
         for s in 0..ns {
             let w = sift_gather_width(types[s]);
-            *em.out_data.add(s) = mcxt_alloc_aligned(
+            opt_slice_mut(em.out_data, ns)[s] = mcxt_alloc_aligned(
                 ptr::null_mut(),
                 VEC_LEN * w + SIFT_VEC_PAD,
                 SIFT_VEC_ALIGN,
                 0,
             )?
             .cast();
-            *em.out_valid.add(s) =
+            opt_slice_mut(em.out_valid, ns)[s] =
                 mcxt_alloc(ptr::null_mut(), SIFT_VEC_WORDS * size_of::<u64>(), true)?.cast();
-            *em.out.add(s) = em.outv.add(s);
+            opt_slice_mut(em.out, ns)[s] = em.outv.add(s);
         }
         Ok(())
     });
@@ -441,25 +434,28 @@ pub unsafe extern "C" fn sift_un_pairs_new(
     eused: u32,
 ) -> *mut sift_abi::handles::SiftUnPairs {
     pg_call_ret(ptr::null_mut(), || unsafe {
-        let p = mcxt_alloc_aligned(
+        let p = &mut *mcxt_alloc_aligned(
             cx,
             size_of::<SiftUnPairs>(),
             align_of::<SiftUnPairs>(),
             crate::plan::abi::unnest::MCXT_ALLOC_ZERO,
         )?
         .cast::<SiftUnPairs>();
-        (*p).pipe = pipe;
-        (*p).ncols = ncols;
-        (*p).nel = nel;
-        (*p).eused = eused;
-        for s in 0..(ncols + nel) as usize {
-            let w = sift_gather_width(*(*pipe).r#type.add(s));
-            (*p).out_data[s] =
+        p.pipe = pipe;
+        p.ncols = ncols;
+        p.nel = nel;
+        p.eused = eused;
+        for (s, &typ) in opt_slice((*pipe).r#type, (ncols + nel) as usize)
+            .iter()
+            .enumerate()
+        {
+            let w = sift_gather_width(typ);
+            p.out_data[s] =
                 mcxt_alloc_aligned(cx, SIFT_UN_BATCH * w + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0)?.cast();
-            (*p).out_valid[s] = mcxt_alloc(cx, SIFT_VEC_WORDS * size_of::<u64>(), true)?.cast();
-            (*p).out[s] = (&raw mut (*p).outv[s]);
+            p.out_valid[s] = mcxt_alloc(cx, SIFT_VEC_WORDS * size_of::<u64>(), true)?.cast();
+            p.out[s] = (&raw mut p.outv[s]);
         }
-        Ok(p.cast())
+        Ok(ptr::from_mut(p).cast())
     })
 }
 pub unsafe fn un_pairs_emit(
@@ -492,7 +488,7 @@ pub unsafe fn un_pairs_emit(
 fn mark_slot(di: &CSiftUnDeriveIns, on: *mut bool, slot: c_int) {
     let k = slot - di.ncols - di.nel;
     if k >= 0 && k < di.nderive {
-        unsafe { *on.add(k as usize) = true };
+        unsafe { opt_slice_mut(on, di.nderive as usize)[k as usize] = true };
     }
 }
 unsafe fn vars_raising(
@@ -559,7 +555,7 @@ pub unsafe fn join_reads(
             )?;
             let col = vars_raising(pipe, di, pair, read)?;
             if col >= 0 {
-                throw_errdata(*read.add(col as usize))?;
+                throw_errdata(opt_slice(read, di.ncols as usize + 1)[col as usize])?;
             }
         }
         for d in 0..x.ndims as usize {
@@ -626,8 +622,9 @@ pub unsafe fn late_row_gate_inner(
             mark_slot(di, on, pipe.rslot[(vn.i32s[1] - 1) as usize]);
         }
         let fvec = spec_fvec(spec);
+        let args = opt_slice(pipe.arg_slot, spec_nvec(spec) as usize);
         for i in 0..spec.nfcols {
-            let sl = *pipe.arg_slot.add((fvec + i) as usize);
+            let sl = args[(fvec + i) as usize];
             if sl >= 0 {
                 mark_slot(di, on, sl);
             }
@@ -651,7 +648,7 @@ pub unsafe fn late_row_gate_inner(
             if rc < 0 {
                 continue;
             }
-            if lazy.is_null() || slot != rc || !*lazy.add(rc as usize) {
+            if lazy.is_null() || slot != rc || !opt_slice(lazy, di.ncols as usize)[rc as usize] {
                 col = rc;
                 break;
             }
@@ -661,14 +658,14 @@ pub unsafe fn late_row_gate_inner(
             if col >= 0 {
                 break;
             }
-            col = slot_raising(di, *pipe.key_slot.add(k), read);
+            col = slot_raising(di, opt_slice(pipe.key_slot, spec.nkeys as usize)[k], read);
         }
         for j in 0..fvec {
             if col >= 0 {
                 break;
             }
-            if sift_agg_vec_fclause(pipe.spec, j) == 0 && *pipe.arg_slot.add(j as usize) >= 0 {
-                col = slot_raising(di, *pipe.arg_slot.add(j as usize), read);
+            if sift_agg_vec_fclause(pipe.spec, j) == 0 && args[j as usize] >= 0 {
+                col = slot_raising(di, args[j as usize], read);
             }
         }
         if !pipe.rows.is_null() {
@@ -676,7 +673,7 @@ pub unsafe fn late_row_gate_inner(
                 if col >= 0 {
                     break;
                 }
-                if !(*read.add(c as usize)).is_null() {
+                if !opt_slice(read, di.ncols as usize)[c as usize].is_null() {
                     col = c;
                 }
             }

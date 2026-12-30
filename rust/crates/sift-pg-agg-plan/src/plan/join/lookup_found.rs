@@ -107,12 +107,14 @@ pub unsafe fn sift_agg_lookup_unmatched(
 ) -> u32 {
     unsafe {
         let (dim, cur) = (d, &mut *next);
+        let rows = opt_slice_mut(dim_row, cap as usize);
+        let matched = opt_slice(d.matched, (d.nrows as usize).div_ceil(64));
         let mut n = 0u32;
         while *cur < dim.nrows && n < cap {
             let idx = *cur as usize;
-            let word = *dim.matched.add(idx >> 6);
+            let word = matched[idx >> 6];
             if ((word >> (idx & 63)) & 1) == 0 {
-                *dim_row.add(n as usize) = *cur + 1;
+                rows[n as usize] = *cur + 1;
                 n += 1;
             }
             *cur += 1;
@@ -161,12 +163,13 @@ pub unsafe fn sift_agg_found_flat_map(
             .cast::<i64>()
             .cast_mut();
         let f = host_alloc_in(cx, size_of::<CSiftAggFound>(), true).cast::<CSiftAggFound>();
-        (*f).conn = h.conn;
-        (*f).mode = h.mode;
-        (*f).changed.keys = keys;
-        (*f).changed.n = h.nchanged;
-        (*f).present.keys = keys.add(h.nchanged as usize);
-        (*f).present.n = h.npresent;
+        let f = &mut *f;
+        f.conn = h.conn;
+        f.mode = h.mode;
+        f.changed.keys = keys;
+        f.changed.n = h.nchanged;
+        f.present.keys = keys.add(h.nchanged as usize);
+        f.present.n = h.npresent;
         f
     }
 }
@@ -255,7 +258,7 @@ pub fn sift_agg_resid_new(cx: *mut sift_abi::PgNode, x: *const CSiftAggExt) -> *
             r.econtext = u64_p(join_host::expr_context(crate::pg::node_ptr(r.estate))?);
             let desc = join_host::template_desc(r.ncols as u64)?;
             for i in 0..r.ncols.max(0) as usize {
-                let typid = (*r.col.add(i)).typid;
+                let typid = crate::guard::opt_slice(r.col, r.ncols as usize)[i].typid;
                 join_host::init_attribute(desc, (i + 1) as u64, u64::from(typid))?;
             }
             join_host::tupdesc_finalize(desc)?;
@@ -289,6 +292,9 @@ fn run_resid_filter(
 ) -> Result<(), SiftError> {
     unsafe {
         let used_cols = bms_members(crate::pg::node_ptr(q.used))?;
+        let len = r.ncols.max(0) as usize;
+        let cols = opt_slice(cols, len);
+        let metadata = opt_slice(r.col, len);
         let nwords = usize::from(bs.n_raw).div_ceil(64);
         let per_tuple = join_host::exprcontext_ecxt_per_tuple_memory(r.econtext)?;
         let sl = join_host::complex::tail::slot_values(crate::pg::node_ptr(r.slot), 0)?;
@@ -304,11 +310,13 @@ fn run_resid_filter(
                 let keep = {
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast());
                     join_host::clear_slot(crate::pg::node_ptr(r.slot))?;
+                    let vals = opt_slice_mut(vals, len);
+                    let nulls = opt_slice_mut(nulls, len);
                     for &ci in &used_cols {
                         let idx = ci as usize;
                         let (vptr, typid, scale) = {
-                            let c = &*r.col.add(idx);
-                            (*cols.add(idx), c.typid, c.scale)
+                            let c = &metadata[idx];
+                            (cols[idx], c.typid, c.scale)
                         };
                         let d = join_host::complex::tail::vec_datum_res(
                             vptr.cast(),
@@ -316,8 +324,8 @@ fn run_resid_filter(
                             u64::from(typid),
                             i64::from(scale) as u64,
                         )?;
-                        *vals.add(idx) = d.0 as usize;
-                        *nulls.add(idx) = d.1 != 0;
+                        vals[idx] = d.0 as usize;
+                        nulls[idx] = d.1 != 0;
                     }
                     join_host::store_virtual(crate::pg::node_ptr(r.slot))?[0];
                     join_host::eval_qual(crate::pg::node_ptr(q.qual), r.econtext)? != 0
@@ -369,7 +377,8 @@ pub unsafe fn sift_agg_resid_filter_head(
                 res.head[idx] =
                     join_host::context_zero(qcx, (len * size_of::<ResidQual>()) as u64)?.cast();
             }
-            let slot_q = &mut *res.head[idx].add((n - 1) as usize);
+            let slot_q =
+                &mut crate::guard::opt_slice_mut(res.head[idx], n as usize)[(n - 1) as usize];
             if slot_q.qual == 0 {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast());
                 let head_l = join_host::copy_head(crate::pg::node_ptr(res.quals[idx]), n as i64)?;

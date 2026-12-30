@@ -129,7 +129,7 @@ pub fn weight_entry(
         };
         let mut i = hash & wt.mask;
         loop {
-            let e = &*wt.entries.add(i as usize);
+            let e = &crate::guard::opt_slice(wt.entries, wt.mask as usize + 1)[i as usize];
             if e.count == 0 {
                 break;
             }
@@ -169,7 +169,7 @@ fn vec_valid_at(v: &CSiftVec, row: u16) -> bool {
         return true;
     }
     let idx = (row >> 6) as usize;
-    unsafe { ((*v.valid.add(idx) >> (row & 63)) & 1) != 0 }
+    unsafe { ((guard::opt_slice(v.valid, idx + 1)[idx] >> (row & 63)) & 1) != 0 }
 }
 fn vec_int_at(v: &CSiftVec, row: u16) -> i64 {
     unsafe { v.int_at(row as usize) }
@@ -213,11 +213,12 @@ pub fn scan_weigh_rows(
 ) -> Result<u32, SiftError> {
     unsafe {
         let (wt, mv, bsel) = (&*w, &*member, &*bs);
+        let active = &mut *active;
         *active = FromZeros::new_zeroed();
-        (*active).n_raw = bsel.n_raw;
+        active.n_raw = bsel.n_raw;
         let n_raw = bsel.n_raw as usize;
         let w_sl = guard::opt_slice_mut(weight, n_raw);
-        let a_mask = &mut (*active).mask;
+        let a_mask = &mut active.mask;
         if !wt.sorted.is_null() && (mv.r#type == SVEC_I64 || mv.r#type == SVEC_I32) {
             let sorted = guard::opt_slice(wt.sorted, wt.nsorted as usize);
             let mv_valid = if mv.all_valid {
@@ -258,7 +259,7 @@ pub fn scan_weigh_rows(
                     a_mask,
                 )
             };
-            (*active).n_active = na;
+            active.n_active = na;
             return Ok(mx);
         }
         let (mut max_w, mut n_act) = (0u32, 0u16);
@@ -273,7 +274,7 @@ pub fn scan_weigh_rows(
                 }
             }
         }
-        (*active).n_active = n_act;
+        active.n_active = n_act;
         Ok(max_w)
     }
 }
@@ -403,6 +404,8 @@ pub fn scan_fold_scaled(
         let total_cells = (usize::from(last_row) + 1) * naggs;
         let mut cells: Vec<CAggAcc> = vec![FromZeros::new_zeroed(); total_cells.max(1)];
         let ebs = &*extra_bs;
+        let weight = crate::guard::opt_slice(weight, usize::from(ebs.n_raw));
+        let arguments = crate::guard::opt_slice(args, naggs);
         let nblocks = (usize::from(ebs.n_raw) + 63) / 64;
         for block in 0..nblocks {
             let mut rem = ebs.mask[block];
@@ -410,13 +413,13 @@ pub fn scan_fold_scaled(
                 let r = (block * 64 + rem.trailing_zeros() as usize) as u16;
                 rem &= rem - 1;
                 let row_base = usize::from(r) * naggs;
-                let w_extra = (*weight.add(usize::from(r))) - 1;
+                let w_extra = weight[usize::from(r)] - 1;
                 for j in 0..naggs {
                     let agg_ptr = spec.agg.add(j);
                     let agg = &*agg_ptr;
                     let is_f64 = nodes::type_class(u64::from(agg.arg.typid))?[0] == 3;
                     if scan_weight_mode(agg.kind, is_f64, exact_fl) as u8 == 1 {
-                        let arg_v = *args.add(j);
+                        let arg_v = arguments[j];
                         scale_agg_cell(agg_ptr, &mut cells[row_base + j], arg_v, r, w_extra)?;
                     }
                 }

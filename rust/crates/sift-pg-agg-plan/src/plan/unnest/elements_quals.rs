@@ -259,6 +259,28 @@ pub unsafe extern "C" fn sift_agg_unnest_elem_qual(
         elem_qual_inner(p.cast_mut(), clause.cast(), false).map(|p| p.cast())
     })
 }
+fn elem_cols_mut_node(
+    n: *mut sift_abi::PgNode,
+    ctx: *mut crate::plan::abi::rewrite::CAggPlan,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    unsafe {
+        if n.is_null() {
+            return Ok(ptr::null_mut());
+        }
+        let e = if node_inspect(n.cast())?.tag == TAG_VAR {
+            ptr::null_mut()
+        } else {
+            elem_var(ctx.cast(), n.cast(), false)?
+        };
+        if !e.is_null() {
+            let en = node_inspect(e.cast())?;
+            let pv = agg_plan_view(ctx.cast());
+            let relid = rel_info((*pv.elem_rel).cast())?.i32s[0] as u32;
+            return make_var(relid, en.i32s[1], en.u32s[0], en.i32s[3], en.u32s[1], 0);
+        }
+        mutator_recurse(n.cast(), (elem_cols_mut_cb as *mut u8).cast(), ctx.cast())
+    }
+}
 unsafe extern "C" fn elem_cols_mut_cb(
     n: *mut sift_abi::PgNode,
     ctx: *mut c_void,
@@ -267,23 +289,7 @@ unsafe extern "C" fn elem_cols_mut_cb(
 ) -> *mut c_void {
     sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
         unsafe {
-            let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
-                if n.is_null() {
-                    return Ok(ptr::null_mut());
-                }
-                let e = if node_inspect(n.cast())?.tag == TAG_VAR {
-                    ptr::null_mut()
-                } else {
-                    elem_var(ctx.cast(), n.cast(), false)?
-                };
-                if !e.is_null() {
-                    let en = node_inspect(e.cast())?;
-                    let pv = agg_plan_view(ctx.cast());
-                    let relid = rel_info((*pv.elem_rel).cast())?.i32s[0] as u32;
-                    return make_var(relid, en.i32s[1], en.u32s[0], en.i32s[3], en.u32s[1], 0);
-                }
-                mutator_recurse(n.cast(), (elem_cols_mut_cb as *mut u8).cast(), ctx.cast())
-            })();
+            let res = elem_cols_mut_node(n.cast(), ctx.cast());
             cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
         }
     })
@@ -292,12 +298,7 @@ unsafe fn elem_pg_step(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
     clause: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut st = SiftStatus::Ok;
-    let mut eb = SiftErrBuf::zero();
-    let mut_clause = unsafe { elem_cols_mut_cb(clause, p.cast(), &mut st, &mut eb) };
-    if st != SiftStatus::Ok {
-        return Err(crate::guard::err_from_buf(st, &eb));
-    }
+    let mut_clause = elem_cols_mut_node(clause, p)?;
     let pv = agg_plan_view(p);
     unsafe {
         let mut r1 = requests::VectorExpr::default();
@@ -340,36 +341,32 @@ unsafe fn elem_pg_step(
         list_make2(renum, ints).map(|p| p.cast())
     }
 }
-pub unsafe fn unnest_elem_clause_exec_inner(
+pub fn unnest_elem_clause_exec_inner(
     cx: *mut sift_abi::HostMemCtx,
     quals: *const sift_abi::PgList,
     params: *mut sift_abi::PgNode,
     estate: *mut sift_abi::PgExecutorState,
     allow_unbound: bool,
-    out: *mut CSiftClause,
-    col: *mut c_int,
-    nvec: &mut c_int,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let mut tmp: CSiftAggSpec = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut r = requests::TupleExec::default();
-        r.i32s[0] = 1;
-        r.i32s[1] = i32::from(allow_unbound);
-        r.arg0 = cx.cast();
-        r.arg1 = quals as *mut sift_abi::PgNode;
-        r.arg2 = (&raw mut tmp).cast();
-        r.arg3 = params;
-        r.arg4 = estate.cast();
-        r.arg5 = out.cast();
-        if r.execute()?.u64s[0] == 0 {
-            return Ok(false);
-        }
-        for i in 0..tmp.nfcols as usize {
-            *col.add(i) = tmp.fcol[i].attno - SIFT_AGG_ELEM_VATT;
-        }
-        *nvec = tmp.nfcols;
-        Ok(true)
+) -> Result<Option<(CSiftClause, [c_int; SIFT_AGG_MAX_FCOLS], c_int)>, SiftError> {
+    let mut clause: CSiftClause = sift_pg_base::zero::FromZeros::new_zeroed();
+    let mut cols = [0; SIFT_AGG_MAX_FCOLS];
+    let mut tmp: CSiftAggSpec = sift_pg_base::zero::FromZeros::new_zeroed();
+    let mut r = requests::TupleExec::default();
+    r.i32s[0] = 1;
+    r.i32s[1] = i32::from(allow_unbound);
+    r.arg0 = cx.cast();
+    r.arg1 = quals as *mut sift_abi::PgNode;
+    r.arg2 = (&raw mut tmp).cast();
+    r.arg3 = params;
+    r.arg4 = estate.cast();
+    r.arg5 = (&raw mut clause).cast();
+    if r.execute()?.u64s[0] == 0 {
+        return Ok(None);
     }
+    for (slot, field) in cols[..tmp.nfcols as usize].iter_mut().zip(&tmp.fcol) {
+        *slot = field.attno - SIFT_AGG_ELEM_VATT;
+    }
+    Ok(Some((clause, cols, tmp.nfcols)))
 }
 unsafe fn elem_native_step(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
@@ -381,22 +378,16 @@ unsafe fn elem_native_step(
         if q.is_null() {
             return Ok(ptr::null_mut());
         }
-        let mut compiled: CSiftClause = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut col = [0; SIFT_AGG_MAX_FCOLS];
-        let mut nvec = 0;
-        let cx = mcxt_current()?;
-        if !unnest_elem_clause_exec_inner(
-            cx,
+        let Some((_, col, nvec)) = unnest_elem_clause_exec_inner(
+            mcxt_current()?,
             list_make1(q)?.cast(),
             ptr::null_mut(),
             ptr::null_mut(),
             false,
-            &mut compiled,
-            col.as_mut_ptr(),
-            &mut nvec,
-        )? {
+        )?
+        else {
             return Ok(ptr::null_mut());
-        }
+        };
         for i in 0..nvec as usize {
             *late |= col_late(p, col[i])?;
         }

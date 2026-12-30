@@ -32,6 +32,14 @@ struct DirectTopkHost {
     plan: *mut CScopePlan,
     why: *const c_char,
 }
+impl DirectTopkHost {
+    fn plan(&self) -> &CScopePlan {
+        unsafe { &*self.plan }
+    }
+    fn plan_mut(&mut self) -> &mut CScopePlan {
+        unsafe { &mut *self.plan }
+    }
+}
 impl ScopeTopkHost for DirectTopkHost {
     fn topk_precheck(&mut self) -> (bool, i32, i32, i32) {
         match plan_topk_precheck(self.root, self.input_rel.cast()) {
@@ -72,16 +80,16 @@ impl ScopeTopkHost for DirectTopkHost {
         plan_topk_pair_ok(p, self.brels, self.target, nr).unwrap_or(false)
     }
     fn n_fact_indexes(&self) -> i32 {
-        let fact = unsafe { (*self.plan).fact };
+        let fact = self.plan().fact;
         scope_pg::relation_size(fact.cast())
             .and_then(|r| list_len(r[2]))
             .unwrap_or(0)
     }
     fn clear_table_opfamily(&mut self) {
-        unsafe { (*self.plan).table_opfamily = ptr::null() };
+        self.plan_mut().table_opfamily = ptr::null();
     }
     fn try_fact_index_cand(&mut self, idx: i32) -> bool {
-        let fact = unsafe { (*self.plan).fact };
+        let fact = self.plan().fact;
         scope_pg::relation_size(fact.cast())
             .and_then(|r| list_nth(r[2], idx))
             .and_then(|ix| {
@@ -102,8 +110,9 @@ impl ScopeTopkHost for DirectTopkHost {
     fn reset_topk_spec(&mut self, ord: i32) {
         unsafe {
             reset_plan_spec(self.plan, ord);
-            (*self.plan).spec.topk = true;
-            (*self.plan).fact_tlist = ptr::null_mut();
+            let plan = &mut *self.plan;
+            plan.spec.topk = true;
+            plan.fact_tlist = ptr::null_mut();
         }
     }
     fn match_and_key_bound(&mut self, ord: i32) -> bool {
@@ -113,23 +122,21 @@ impl ScopeTopkHost for DirectTopkHost {
     }
     fn set_why_if_unset(&mut self, why: &'static str) {
         let code = (0..6u8).find(|&c| topk_refusal_why(c) == why).unwrap_or(5);
-        unsafe {
-            if (*self.plan).why.is_null() {
-                (*self.plan).why = sift_rs_scope_plan_topk_why(code);
-            }
+        let plan = self.plan_mut();
+        if plan.why.is_null() {
+            plan.why = sift_rs_scope_plan_topk_why(code);
         }
     }
     fn finish_compile_topk(&mut self, ok: bool, limit: i32, offset: i32) {
-        unsafe {
-            (*self.plan).spec.topk = ok;
-            (*self.plan).spec.limit = limit;
-            (*self.plan).spec.offset = offset;
-            (*self.plan).spec.ncols = (*self.plan).scan_spec.nkeys;
-        }
+        let plan = self.plan_mut();
+        plan.spec.topk = ok;
+        plan.spec.limit = limit;
+        plan.spec.offset = offset;
+        plan.spec.ncols = plan.scan_spec.nkeys;
     }
     fn capture_why(&mut self) {
         if self.why.is_null() {
-            self.why = unsafe { (*self.plan).why };
+            self.why = self.plan().why;
         }
     }
     fn refuse_why(&mut self) {

@@ -701,8 +701,8 @@ pub fn cb_mutate_strip_safe_now(ctx: *mut sift_abi::PgNode, n: u64) -> Result<u6
     };
     let kind = push_now_ts_op_kind(fid, list_len(args.cast())? as i32);
     if kind != 0 {
-        let mut ts_arg = list_nth(args.cast(), usize::from(kind == 3))?.cast::<c_void>();
-        let iv_arg = list_nth(args.cast(), usize::from(kind != 3))?.cast::<c_void>();
+        let mut ts_arg = list_nth(args.cast(), usize::from(kind == 3))?.cast::<sift_abi::PgNode>();
+        let iv_arg = list_nth(args.cast(), usize::from(kind != 3))?.cast::<sift_abi::PgNode>();
         while !ts_arg.is_null() && pg_node_tag(ts_arg.cast())? == 6 {
             ts_arg = crate::pg::node_ptr(join_host::relabeltype_arg(ts_arg.cast())?).cast();
         }
@@ -763,15 +763,10 @@ fn fact_rinfos_may_raise(
 pub(crate) fn join_push_paths_impl(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
-    out: *mut c_void,
-    extra: *mut c_void,
+    out: *mut sift_abi::HostRelOptInfo,
+    extra: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    let (r, irel, orel, ex) = (
-        root.cast::<c_void>(),
-        input_rel.cast::<c_void>(),
-        out,
-        extra,
-    );
+    let (r, irel, orel, ex) = (root, input_rel, out, extra);
     let parse = join_host::structs::planner(r.cast())?[0];
     let q42 = join_host::structs::query_flags(parse)?[0];
     let gsets = join_host::structs::query_clauses(parse)?[3];

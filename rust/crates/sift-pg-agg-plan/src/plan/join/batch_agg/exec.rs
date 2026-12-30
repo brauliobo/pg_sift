@@ -249,7 +249,8 @@ fn eval_batch_col(
                 };
                 if !isnull {
                     let ri = usize::from(r);
-                    *ce.valid.add(ri >> 6) |= 1u64 << (ri & 63);
+                    crate::guard::opt_slice_mut(ce.valid, SIFT_VEC_WORDS)[ri >> 6] |=
+                        1u64 << (ri & 63);
                     batch_put_value(
                         ce.vtype,
                         ce.data,
@@ -307,7 +308,7 @@ fn bagg_run(st: &mut BaggState) -> Result<(), SiftError> {
                 st.keyvec[k] = eval_batch_col(st, false, k)?;
             }
             for j in 0..st.naggs {
-                let kind = (*st.spec.agg.add(j)).kind;
+                let kind = crate::guard::opt_slice(st.spec.agg, st.naggs)[j].kind;
                 st.argvec[j] = if kind == SAGG_COUNT_STAR {
                     ptr::null_mut()
                 } else {
@@ -448,7 +449,7 @@ pub fn bagg_cscan_exec(
                     false,
                 )?;
                 unsafe {
-                    *st.spec.key.add(k) = CSiftAggCol {
+                    crate::guard::opt_slice_mut(st.spec.key, nkeys)[k] = CSiftAggCol {
                         attno: i32::from(attno),
                         typid,
                         scale: i32::from(scale),
@@ -483,7 +484,7 @@ pub fn bagg_cscan_exec(
                     is_gen,
                 )?;
                 unsafe {
-                    *st.spec.agg.add(j) = CSiftAggCall {
+                    crate::guard::opt_slice_mut(st.spec.agg, naggs)[j] = CSiftAggCall {
                         kind,
                         arg: CSiftAggCol {
                             attno: i32::from(attno),

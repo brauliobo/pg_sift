@@ -341,12 +341,20 @@ pub fn cstr_to_text_datum(s: &CStr) -> Result<u64, SiftError> {
     r.arg0 = s.as_ptr() as *mut sift_abi::PgNode;
     Ok(r.execute()?.u64s[0])
 }
-pub fn jb_lit(jbv: *const sift_abi::PgNode, out: *mut CLit) -> Result<bool, SiftError> {
+pub fn jb_lit(jbv: *const sift_abi::PgNode) -> Result<Option<CLit>, SiftError> {
+    let mut lit = CLit {
+        kind: 0,
+        s: ptr::null(),
+        len: 0,
+        num: ptr::null_mut(),
+        b: false,
+    };
+
     let mut r = requests::JsonValue::default();
     r.i32s[0] = 6;
     r.arg0 = jbv.cast_mut();
-    r.arg1 = out.cast();
-    Ok(r.execute()?.u64s[0] != 0)
+    r.arg1 = (&raw mut lit).cast();
+    Ok((r.execute()?.u64s[0] != 0).then_some(lit))
 }
 pub fn rs_own(
     cx: *mut HostMemCtx,
@@ -455,7 +463,7 @@ pub fn pg_copy(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, Sift
     pg::ast_copy(n.cast_mut())
 }
 pub fn expr_type(n: *const sift_abi::PgNode) -> Result<u32, SiftError> {
-    Ok(pg::expression_info(n.cast_mut())?.ty as u32)
+    Ok(unsafe { sift_pg_base::pg::ast::expr_type(n.cast()) })
 }
 pub fn expr_typmod(n: *const sift_abi::PgNode) -> Result<i32, SiftError> {
     Ok(pg::expression_info(n.cast_mut())?.typmod as i32)
@@ -467,10 +475,12 @@ pub fn expr_input_collation(n: *const sift_abi::PgNode) -> Result<u32, SiftError
     Ok(pg::expression_info(n.cast_mut())?.input_collation as u32)
 }
 pub fn strip_relabel(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::ast_strip_relabel(n.cast_mut()))
+    Ok(unsafe {
+        sift_pg_base::pg::ast::strip_relabel(n.cast::<sift_pg_sys::Expr>().cast_mut()).cast()
+    })
 }
 pub fn strip_relabel_const(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::ast_strip_relabel(n.cast_mut()))
+    strip_relabel(n)
 }
 pub fn func_args(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::ast_func_args(n.cast_mut())
@@ -540,7 +550,11 @@ pub fn get_tle_by_resno(
     Ok(pg::ast_tle_by_resno(tlist.cast_mut(), resno.into()))
 }
 pub fn contain_volatile(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(pg::ast_volatile(n.cast_mut())? != 0)
+    Ok(
+        unsafe {
+            sift_pg_base::pg::ast::contain_volatile(n.cast::<sift_pg_sys::Node>().cast_mut())
+        },
+    )
 }
 pub fn contain_subplans(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(pg::ast_subplans(n.cast_mut())? != 0)
@@ -594,7 +608,7 @@ pub fn list_insert_nth(
     pg::insert(l, pos.into(), x)
 }
 pub fn list_free(l: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    pg::free_list(l)?;
+    unsafe { sift_pg_base::pg::ast::list_free(l.cast()) };
     Ok(())
 }
 pub fn bms_add_member(

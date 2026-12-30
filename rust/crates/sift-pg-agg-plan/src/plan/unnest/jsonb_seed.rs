@@ -204,17 +204,18 @@ pub unsafe fn unnest_seed_inner(
             .execute(24)?
             .arg0
             .cast::<sift_pg_agg_abi::agg::CSiftAggExt>();
+        let seed = &mut *x;
         if !unnest_elem_seed_inner(
             p,
             rte,
             left,
-            &mut *(&raw mut (*x).elem).cast(),
-            &mut *(&raw mut (*x).elem_names).cast(),
+            &mut *(&raw mut seed.elem).cast(),
+            &mut *(&raw mut seed.elem_names).cast(),
         )? {
             return Ok(false);
         }
-        (*x).unnest = true;
-        (*x).elem_array = if node_inspect(rte.array.cast())?.tag == TAG_VAR {
+        seed.unnest = true;
+        seed.elem_array = if node_inspect(rte.array.cast())?.tag == TAG_VAR {
             ptr::null_mut()
         } else {
             list_make1(pg_copy(rte.array.cast())?)?.cast()
@@ -388,12 +389,11 @@ fn value_read(
 }
 fn present_column(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
-    out: &mut CSiftAggCol,
-) -> Result<bool, SiftError> {
+) -> Result<Option<CSiftAggCol>, SiftError> {
     let pv = agg_plan_view(p);
     unsafe {
         let Some(x) = (*pv.xseed).as_mut() else {
-            return Ok(false);
+            return Ok(None);
         };
         let stream = *pv.elem_stream;
         let names_ptr: *mut *mut sift_abi::PgNode = if stream == 0 {
@@ -403,7 +403,7 @@ fn present_column(
         };
         let el = ext_stream_mut(x, stream);
         if el.r#fn != SAGG_E_RECORDSET || el.group_leaf < 0 || el.ncols == 0 {
-            return Ok(false);
+            return Ok(None);
         }
         let mut at = 0usize;
         while (at as i32) < el.ncols && !el.col_kind[at] {
@@ -411,7 +411,7 @@ fn present_column(
         }
         if at as i32 == el.ncols {
             if el.ncols as usize == SIFT_AGG_XELEM_COLS {
-                return Ok(false);
+                return Ok(None);
             }
             el.col_leaf[at] = el.col_leaf[0];
             el.col_type[at] = INT8OID;
@@ -420,8 +420,9 @@ fn present_column(
             let n0 = node_inspect(list_first((*names_ptr).cast())?)?.cstr;
             *names_ptr = lappend(*names_ptr, make_string_cstr(n0)?)?;
         }
-        *out = crate::plan::unnest::host::elem_col(el.attno, INT8OID, at as i32);
-        Ok(true)
+        Ok(Some(crate::plan::unnest::host::elem_col(
+            el.attno, INT8OID, at as i32,
+        )))
     }
 }
 pub unsafe fn each_value_inner(
@@ -474,26 +475,25 @@ pub unsafe fn each_kind_slot_inner(
 fn value_column(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
     e: *const sift_abi::handles::Expr,
-    out: &mut CSiftAggCol,
-) -> Result<bool, SiftError> {
+) -> Result<Option<CSiftAggCol>, SiftError> {
     let pv = agg_plan_view(p);
     unsafe {
         let Some(x) = (*pv.xseed).as_mut() else {
-            return Ok(false);
+            return Ok(None);
         };
         let el = ext_stream_mut(x, *pv.elem_stream);
         let read = value_read(p, el, e.cast())?;
         if read == SAGG_V_NONE || (el.vread != SAGG_V_NONE && el.vread != read) {
-            return Ok(false);
+            return Ok(None);
         }
         let typ = expr_type(e.cast())?;
         if el.vread != SAGG_V_NONE && el.col_type[1] != typ {
-            return Ok(false);
+            return Ok(None);
         }
         if typ == NUMERICOID && read == SAGG_V_TEXT && pv.jb_exact_values() {
             *pv.heap_rows = true;
         } else if read < SAGG_V_INT2 && typ != el.col_type[1] {
-            return Ok(false);
+            return Ok(None);
         }
         el.vread = read;
         el.col_type[1] = typ;
@@ -509,31 +509,30 @@ fn value_column(
         };
         col.src = SAGG_SRC_ELEM;
         col.slot = 1;
-        *out = col;
-        Ok(true)
+        Ok(Some(col))
     }
 }
 pub unsafe fn unnest_column_inner(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
     e: *const sift_abi::PgNode,
-    out: *mut CSiftAggCol,
-) -> Result<bool, SiftError> {
+) -> Result<Option<CSiftAggCol>, SiftError> {
     let pv = agg_plan_view(p);
     unsafe {
         if (*pv.elem_rel).is_null() || (*pv.xseed).is_null() {
-            return Ok(false);
+            return Ok(None);
         }
         let el = ext_stream(&*(*pv.xseed), *pv.elem_stream);
         let elem_relid = crate::plan::unnest::host::rel_paths((*pv.elem_rel).cast())?.i32s[0];
         let en = node_inspect(e.cast())?;
         if en.tag == TAG_VAR && en.i32s[0] == elem_relid && en.i32s[1] == SIFT_AGG_ELEM_PRESENT {
-            return present_column(p, &mut *(out));
+            return present_column(p);
         }
         if en.tag == TAG_VAR && en.i32s[0] == elem_relid && en.i32s[1] >= SIFT_AGG_ELEM_VATT {
-            *out = sift_agg_elem_vatt_col(en.i32s[1], en.u32s[0]);
-            return Ok((*out).src == SAGG_SRC_ELEM
-                && (*out).slot < el.ncols
-                && el.col_type[(*out).slot as usize] == en.u32s[0]);
+            let col = sift_agg_elem_vatt_col(en.i32s[1], en.u32s[0]);
+            return Ok((col.src == SAGG_SRC_ELEM
+                && col.slot < el.ncols
+                && el.col_type[col.slot as usize] == en.u32s[0])
+                .then_some(col));
         }
         if *pv.elem_stream == 0
             && *pv.elem_ord_attno > 0
@@ -543,11 +542,13 @@ pub unsafe fn unnest_column_inner(
             && en.i32s[1] == *pv.elem_ord_attno
             && en.u32s[0] == INT8OID
         {
+            let attno = el.attno;
             let mut slot = elem_ord_slot(el);
             if slot < 0 {
-                let mut_el = &mut (*(*pv.xseed)).elem;
+                let seed = &mut **pv.xseed;
+                let mut_el = &mut seed.elem;
                 if mut_el.ncols as usize == SIFT_AGG_XELEM_COLS {
-                    return Ok(false);
+                    return Ok(None);
                 }
                 slot = mut_el.ncols;
                 mut_el.ncols += 1;
@@ -555,21 +556,19 @@ pub unsafe fn unnest_column_inner(
                 mut_el.col_type[slot as usize] = INT8OID;
                 mut_el.col_kind[slot as usize] = false;
                 if mut_el.r#fn < SAGG_E_EACH {
-                    (*(*pv.xseed)).elem_names = lappend(
-                        (*(*pv.xseed)).elem_names.cast(),
-                        make_string_cstr(c"".as_ptr())?,
-                    )?
-                    .cast();
+                    seed.elem_names =
+                        lappend(seed.elem_names.cast(), make_string_cstr(c"".as_ptr())?)?.cast();
                 }
             }
-            *out = crate::plan::unnest::host::elem_col(el.attno, INT8OID, slot);
-            return Ok(true);
+            return Ok(Some(crate::plan::unnest::host::elem_col(
+                attno, INT8OID, slot,
+            )));
         }
         if el.r#fn == SAGG_E_MEMBERS {
-            return members_column_inner(p.cast(), e, out);
+            return members_column_inner(p.cast(), e);
         }
         if el.r#fn >= SAGG_E_EACH && (en.tag != TAG_VAR || en.i32s[1] == 2) {
-            return value_column(p, e.cast(), &mut *(out));
+            return value_column(p, e.cast());
         }
         if en.tag != TAG_VAR
             || en.i32s[0] != elem_relid
@@ -578,27 +577,28 @@ pub unsafe fn unnest_column_inner(
             || en.i32s[1] > el.ncols
             || (el.r#fn >= SAGG_E_EACH && en.i32s[1] != 1)
         {
-            return Ok(false);
+            return Ok(None);
         }
         let cls = agg_class_of_oid(en.u32s[0]);
         if !matches!(
             cls,
             SAGG_C_I32 | SAGG_C_I64 | SAGG_C_BOOL | SAGG_C_TEXT | SAGG_C_F64
         ) {
-            return Ok(false);
+            return Ok(None);
         }
         let slot = if !(*pv.elem_map).is_null() {
-            *(*pv.elem_map).add((en.i32s[1] - 1) as usize)
+            crate::guard::opt_slice(*pv.elem_map, el.ncols as usize)[(en.i32s[1] - 1) as usize]
         } else {
             en.i32s[1] - 1
         };
         if agg_class_of_oid(el.col_type[slot as usize]) != cls
             || (cls == SAGG_C_I32 && el.col_type[slot as usize] != en.u32s[0])
         {
-            return Ok(false);
+            return Ok(None);
         }
-        *out = crate::plan::unnest::host::elem_col(el.attno, en.u32s[0], slot);
-        Ok(true)
+        Ok(Some(crate::plan::unnest::host::elem_col(
+            el.attno, en.u32s[0], slot,
+        )))
     }
 }
 pub unsafe extern "C" fn sift_agg_unnest_column(
@@ -607,6 +607,10 @@ pub unsafe extern "C" fn sift_agg_unnest_column(
     out: *mut CSiftAggCol,
 ) -> bool {
     pg_call_ret(false, || unsafe {
-        unnest_column_inner(p.cast(), e.cast(), out)
+        let Some(col) = unnest_column_inner(p.cast(), e.cast())? else {
+            return Ok(false);
+        };
+        *out = col;
+        Ok(true)
     })
 }

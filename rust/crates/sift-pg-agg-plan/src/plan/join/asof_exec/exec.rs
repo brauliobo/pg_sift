@@ -25,6 +25,7 @@ struct DimFeed {
     kslot: usize,
     tslot: usize,
     nvalues: usize,
+    ncols: usize,
     at: [usize; SIFT_AGG_MAX_COLS],
     b: CSiftAggBatch,
     retained: *mut sift_abi::PgNode,
@@ -101,8 +102,9 @@ pub fn cb_dim_next(
             let n_raw = f.b.n;
             let nr = n_raw as usize;
             let iw = n_raw.div_ceil(64) as usize;
-            let (kcol, kval) = vec_int_slice(&*f.b.col.add(f.kslot), nr, iw);
-            let (tcol, tval) = vec_int_slice(&*f.b.col.add(f.tslot), nr, iw);
+            let cols = opt_slice(f.b.col, f.ncols);
+            let (kcol, kval) = vec_int_slice(&cols[f.kslot], nr, iw);
+            let (tcol, tval) = vec_int_slice(&cols[f.tslot], nr, iw);
             let mask_opt = if f.b.mask.is_null() {
                 None
             } else {
@@ -143,8 +145,9 @@ fn dim_values(
     nulls: &mut [bool],
     retain: bool,
 ) -> Result<(), SiftError> {
+    let cols = unsafe { opt_slice(f.b.col, f.ncols) };
     for i in 0..f.nvalues {
-        let v = unsafe { &*f.b.col.add(f.at[i]) };
+        let v = &cols[f.at[i]];
         let d = join_host::complex::tail::vec_datum_res(
             ptr::from_ref(v).cast(),
             u64::from(row),
@@ -184,8 +187,14 @@ fn extract_kt(
     let nulls = sl.1.cast::<bool>();
     let ki = (st.hdr[8] - 1) as usize;
     let ti = (st.hdr[9] - 1) as usize;
-    let (kn, tn, kv, tv) =
-        unsafe { (*nulls.add(ki), *nulls.add(ti), *vals.add(ki), *vals.add(ti)) };
+    let len = ki.max(ti) + 1;
+    let (nulls, vals) = unsafe {
+        (
+            crate::guard::opt_slice(nulls, len),
+            crate::guard::opt_slice(vals, len),
+        )
+    };
+    let (kn, tn, kv, tv) = (nulls[ki], nulls[ti], vals[ki], vals[ti]);
     let k = if kn {
         0
     } else if kt == OID_INT4 || kt == OID_DATE {
@@ -254,6 +263,7 @@ fn merge_open(st: &mut AggAsofState, estate: *mut sift_abi::PgNode) -> Result<()
         join_host::close_table(dim, sift_pg_base::pg::LockMode::NO_LOCK)?;
         feed.retained = mcxt_create_small(st.cx.cast(), c"sift asof candidate")?;
     }
+    feed.ncols = inp.ncols as usize;
     feed.src = join_host::ext::rel_open(estate, (&raw mut inp).cast())?;
     let fptr = (&raw mut *feed).cast::<c_void>();
     st.stream = join_host::ext::run_parallel_join(

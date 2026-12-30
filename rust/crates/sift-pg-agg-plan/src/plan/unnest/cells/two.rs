@@ -4,12 +4,11 @@ use crate::hooks::{
     sift_rs_two_inner_header_ok,
 };
 use crate::plan::abi::unnest::{
-    AND_EXPR, COERCE_IMPLICIT_CAST, CSiftAggPgItem, CSiftTwoBinPred, CSiftTwoExtPlan, INDEX_VAR,
-    INNER_VAR, IS_NOT_NULL, IS_NULL, OR_EXPR, OUTER_VAR, PVC_RECURSE_AGGREGATES,
-    PVC_RECURSE_PLACEHOLDERS, PVC_RECURSE_WINDOWFUNCS, SAGG_SRC_ATTR, SAGG_SRC_DIM, SAGG_SRC_ELEM,
-    SIFT_AGG_ELEM_VATT, SIFT_AGG_MAX_COLS, SIFT_AGG_SCALE_DATUM, SIFT_MUNIT_MONTH,
-    SIFT_TWO_BIN_MAX_CLAUSES, SPK_INT, SPK_STR, STWO_PRED_IS_NULL, STWO_PRED_NOT_NULL, SVD_PG_EXPR,
-    key_bin_idx,
+    AND_EXPR, COERCE_IMPLICIT_CAST, CSiftTwoBinPred, CSiftTwoExtPlan, INDEX_VAR, INNER_VAR,
+    IS_NOT_NULL, IS_NULL, OR_EXPR, OUTER_VAR, PVC_RECURSE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS,
+    PVC_RECURSE_WINDOWFUNCS, SAGG_SRC_ATTR, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_ELEM_VATT,
+    SIFT_AGG_SCALE_DATUM, SIFT_MUNIT_MONTH, SIFT_TWO_BIN_MAX_CLAUSES, SPK_INT, SPK_STR,
+    STWO_PRED_IS_NULL, STWO_PRED_NOT_NULL, SVD_PG_EXPR, key_bin_idx,
 };
 use crate::plan::consts::{SIFT_AGG_JOINED_DIM, SPO_EQ};
 use crate::plan::unnest::cells::two_bind::elem_single_eq_slot_inner;
@@ -44,7 +43,6 @@ use sift_abi::pg::{DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_XELEM_COLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_agg_abi::core_filter_eval::CSiftClause;
 use sift_pg_agg_abi::exec_unnest_leaf::CPgInterval;
 fn unwrap_num_cast(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut cur = strip_relabel_const(n.cast())?;
@@ -193,13 +191,7 @@ fn two_inner_raises(inner: &CSiftAggSpec, skip_derive_mask: u32) -> Result<bool,
             if inner.derive[k].kind != SVD_PG_EXPR || ((skip_derive_mask >> k) & 1) != 0 {
                 continue;
             }
-            let mut it = CSiftAggPgItem {
-                expr: ptr::null_mut(),
-                restype: 0,
-                nin: 0,
-                col: [CSiftAggCol::default(); SIFT_AGG_MAX_COLS],
-            };
-            pgexpr_item(inner, &inner.derive[k], &mut it)?;
+            let it = pgexpr_item(inner, &inner.derive[k])?;
             if !cells_pgexpr_ok_inner(it.expr.cast())? {
                 return Ok(true);
             }
@@ -333,7 +325,7 @@ unsafe fn two_bin_atom(
     if is_key {
         return Ok(false);
     }
-    let ia = unsafe { &*inner.agg.add(idx as usize) };
+    let ia = unsafe { &crate::guard::opt_slice(inner.agg, inner.naggs as usize)[idx as usize] };
     if ia.fclause != 0
         || ia.nxcols != 0
         || ia.arg.derive != 0
@@ -408,7 +400,9 @@ pub unsafe fn two_bin_pred(
         if ia_idx < 0 {
             return Ok(false);
         }
-        bp.ecol = (*inner.agg.add(ia_idx as usize)).arg.slot;
+        bp.ecol = (crate::guard::opt_slice(inner.agg, inner.naggs as usize)[ia_idx as usize])
+            .arg
+            .slot;
         if let Some(o) = inner_agg_out {
             *o = ia_idx;
         }
@@ -505,7 +499,7 @@ pub unsafe fn two_inner_ok(
         let mut jexpr_keys: *mut sift_abi::PgNode = ptr::null_mut();
         let mut covered_jexprs: *mut sift_abi::PgNode = ptr::null_mut();
         for i in 0..inner.nkeys {
-            let k = &*inner.key.add(i as usize);
+            let k = &crate::guard::opt_slice(inner.key, inner.nkeys as usize)[i as usize];
             if k.derive != 0 {
                 if !allow_ext || k.derive > inner.nderive || k.derive > 32 {
                     return Ok(false);
@@ -596,17 +590,18 @@ pub unsafe fn two_inner_ok(
                     continue;
                 }
                 let je = list_nth(x.jexpr.cast(), k.slot)?;
-                let mut elem_slot = -1;
                 if !ext_ptr.is_null()
                     && dead_left_dim >= 0
                     && mapped_rcol >= 0
-                    && dead_jexpr_elem_inner(&*x_ptr, mapped_rcol, je.cast(), &mut elem_slot)?
+                    && let Some(elem_slot) = dead_jexpr_elem_inner(&*x_ptr, mapped_rcol, je.cast())?
                 {
                     if agg_key_generic(inner_ptr, k)? {
                         return Ok(false);
                     }
                     *elem_dims |= 1u64 << (elem_slot as u32);
-                    *(*ext_ptr).jexpr_elem_slot.add(k.slot as usize) = elem_slot as i8;
+                    let ext = &*ext_ptr;
+                    crate::guard::opt_slice_mut(ext.jexpr_elem_slot, ext.njexpr as usize)
+                        [k.slot as usize] = elem_slot as i8;
                     covered_jexprs = bms_add_member(covered_jexprs.cast(), k.slot)?.cast();
                     continue;
                 }
@@ -679,11 +674,11 @@ pub unsafe fn two_inner_ok(
             }
         }
         let jlen = list_len(x.jexpr.cast())?;
-        for j in 0..inner.naggs as usize {
+        for a in crate::guard::opt_slice(inner.agg, inner.naggs as usize) {
             if bms_num_members(covered_jexprs.cast())? >= jlen {
                 break;
             }
-            let a = &*inner.agg.add(j);
+
             let c = &a.arg;
             if a.kind == SAGG_COUNT
                 && a.fclause == 0
@@ -745,12 +740,12 @@ pub unsafe fn two_filter_eq_ok(
     if fclause < 1 || fclause > inner.nfilters {
         return Ok(false);
     }
-    let mut cl: CSiftClause = sift_pg_base::zero::FromZeros::new_zeroed();
+
     let cx = mcxt_current()?;
     let quals = list_nth(inner.filter.cast(), fclause - 1)?;
-    if !clause_bind(cx, quals.cast(), inner, &mut cl)? {
+    let Some(cl) = clause_bind(cx, quals.cast(), inner)? else {
         return Ok(false);
-    }
+    };
     if cl.npred != 1
         || cl.pred[0].op != SPO_EQ
         || (cl.pred[0].kind != SPK_STR && cl.pred[0].kind != SPK_INT)
@@ -793,7 +788,9 @@ pub fn inner_id_col(
     if !is_key {
         return Ok(None);
     }
-    Ok(Some(unsafe { *inner.key.add(idx as usize) }))
+    Ok(Some(unsafe {
+        crate::guard::opt_slice(inner.key, inner.nkeys as usize)[idx as usize]
+    }))
 }
 pub fn case_count_pred(
     expr: *const sift_abi::PgNode,

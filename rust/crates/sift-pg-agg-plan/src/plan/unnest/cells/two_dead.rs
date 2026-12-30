@@ -287,14 +287,9 @@ pub unsafe fn dead_jexpr_elem_inner(
     x_ptr: &CSiftAggExt,
     mapped_rcol: c_int,
     expr: *const sift_abi::PgNode,
-    elem_slot_out: &mut c_int,
-) -> Result<bool, SiftError> {
+) -> Result<Option<c_int>, SiftError> {
     let mut other = ptr::null_mut();
-    let Some(col) = (unsafe { mapped_elem(x_ptr, mapped_rcol, expr, &mut other, false)? }) else {
-        return Ok(false);
-    };
-    *elem_slot_out = col.slot;
-    Ok(true)
+    Ok(unsafe { mapped_elem(x_ptr, mapped_rcol, expr, &mut other, false)? }.map(|col| col.slot))
 }
 pub fn coll_det(collid: u32) -> Result<bool, SiftError> {
     if collid == 0 {
@@ -388,7 +383,8 @@ fn build_dead_lookup(
                 && col.src == SAGG_SRC_DIM
                 && col.dim == d
             {
-                *out.jexpr_dead_pay.add(s) = col.slot as i8;
+                crate::guard::opt_slice_mut(out.jexpr_dead_pay, njexpr as usize)[s] =
+                    col.slot as i8;
             }
         }
         for q in crate::plan::unnest::host::list_ptrs(x.resid.cast()) {
@@ -431,18 +427,19 @@ fn dead_resid_ok(
         if arg.is_null() {
             return Ok(false);
         }
-        let mut slot = -1;
-        if !unsafe { dead_jexpr_elem_inner(x, mapped_rcol, arg.cast(), &mut slot)? } {
-            let qn = node_inspect(q.cast())?;
+        let qn = node_inspect(q.cast())?;
+        let slot = if let Some(slot) = unsafe { dead_jexpr_elem_inner(x, mapped_rcol, arg.cast())? }
+        {
+            slot
+        } else {
             let Some(col) = direct_col(x, arg.cast())? else {
                 return Ok(false);
             };
             if qn.tag != TAG_NULLTEST || col.src != SAGG_SRC_ELEM {
                 return Ok(false);
             }
-            slot = col.slot;
-        }
-        let qn = node_inspect(q.cast())?;
+            col.slot
+        };
         if qn.tag == TAG_NULLTEST {
             if qn.i32s[0] == IS_NOT_NULL {
                 ext.mapped_notnull_elem_mask |= 1u64 << (slot as u32);
@@ -563,7 +560,11 @@ pub unsafe fn sift_agg_two_dead_jexpr_elem(
     elem_slot_out: *mut c_int,
 ) -> bool {
     pg_call_ret(false, || unsafe {
-        dead_jexpr_elem_inner(&*x, mapped_rcol, expr, &mut *elem_slot_out)
+        let Some(slot) = dead_jexpr_elem_inner(&*x, mapped_rcol, expr)? else {
+            return Ok(false);
+        };
+        *elem_slot_out = slot;
+        Ok(true)
     })
 }
 pub unsafe fn sift_agg_two_filter_dims_ok(

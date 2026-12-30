@@ -307,15 +307,20 @@ impl ScopeCandidateHost for DirectCandHost {
     }
     fn reset_spec(&mut self, ord: i32) {
         unsafe {
-            (*self.cand).nlookup_rels = (*self.base).nlookup_rels;
-            (*self.cand).lookup_rels = (*self.base).lookup_rels;
+            let base = &*self.base;
+            let cand = &mut *self.cand;
+            cand.nlookup_rels = base.nlookup_rels;
+            cand.lookup_rels = base.lookup_rels;
             reset_plan_spec(self.cand, ord);
         }
     }
     fn has_exec(&self) -> bool {
         unsafe {
-            let s = (*self.cand).scope.cast::<CSiftScopeOpsPrefix>();
-            !s.is_null() && !(*s).exec.is_null()
+            let cand = &*self.cand;
+            cand.scope
+                .cast::<CSiftScopeOpsPrefix>()
+                .as_ref()
+                .is_some_and(|s| !s.exec.is_null())
         }
     }
     fn record_derived_refusal(&mut self) {
@@ -326,8 +331,10 @@ impl ScopeCandidateHost for DirectCandHost {
     }
     fn propagate_cand_why(&mut self) {
         unsafe {
-            if !(*self.cand).why.is_null() && (*self.p).why.is_null() {
-                (*self.p).why = (*self.cand).why;
+            let why = (&*self.cand).why;
+            let plan = &mut *self.p;
+            if !why.is_null() && plan.why.is_null() {
+                plan.why = why;
             }
         }
     }
@@ -369,9 +376,8 @@ impl ScopeCandidateHost for DirectCandHost {
     }
     fn has_member_cover_or_rel(&self) -> bool {
         unsafe {
-            (*self.cand).spec.has_member_rel
-                || (*self.cand).spec.has_cover_probe
-                || (*self.cand).pairs_member_att != 0
+            let cand = &*self.cand;
+            cand.spec.has_member_rel || cand.spec.has_cover_probe || cand.pairs_member_att != 0
         }
     }
     fn scope_matches(&mut self, ord: i32) -> bool {
@@ -415,7 +421,9 @@ struct DirectUpperHost {
 }
 impl ScopePlanHost for DirectUpperHost {
     fn resolve_semi(&mut self) -> (i32, i32, bool) {
-        let _ = resolve_semi(self.scope, self.root, self.input_rel, &mut self.semi);
+        if let Ok(semi) = resolve_semi(self.scope, self.root, self.input_rel) {
+            self.semi = semi;
+        }
         let nji = scope_pg::join_summary(self.root.cast()).map_or(0, |r| r[0] as i32);
         let nrels = bms_count((self.semi.rels) as usize as u64).unwrap_or(0);
         (nji, nrels, self.semi.folded != 0)

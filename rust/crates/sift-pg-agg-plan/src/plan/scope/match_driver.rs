@@ -29,6 +29,14 @@ struct DirectMatchHost {
     p: *mut CScopePlan,
     legs: [CSiftScopeLeg; 2],
 }
+impl DirectMatchHost {
+    fn plan(&self) -> &CScopePlan {
+        unsafe { &*self.p }
+    }
+    fn plan_mut(&mut self) -> &mut CScopePlan {
+        unsafe { &mut *self.p }
+    }
+}
 impl ScopeMatchHost for DirectMatchHost {
     fn load_legs_and_reset(&mut self, ord: i32) -> (i32, bool, bool) {
         unsafe {
@@ -73,56 +81,52 @@ impl ScopeMatchHost for DirectMatchHost {
         }
     }
     fn shape_inputs(&self) -> (bool, bool, bool, bool, i32) {
-        unsafe {
-            let pl = &*self.p;
-            let pairs_tbl = match_pairs_table_oid(&*self.p).unwrap_or(0);
-            let raw_len = if pl.pairs_raw.is_null() {
-                0
-            } else {
-                scope_pg::query_shape(pl.pairs_raw.cast())
-                    .and_then(|r| list_len(r[3]))
-                    .unwrap_or(0)
-            };
-            (
-                !pl.pairs_query.is_null(),
-                pl.spec.has_member_rel || pl.pairs_member_att != 0,
-                self.legs[0].rel == pairs_tbl,
-                pl.outer,
-                raw_len,
-            )
-        }
+        let pl = self.plan();
+        let pairs_tbl = match_pairs_table_oid(pl).unwrap_or(0);
+        let raw_len = if pl.pairs_raw.is_null() {
+            0
+        } else {
+            scope_pg::query_shape(pl.pairs_raw.cast())
+                .and_then(|r| list_len(r[3]))
+                .unwrap_or(0)
+        };
+        (
+            !pl.pairs_query.is_null(),
+            pl.spec.has_member_rel || pl.pairs_member_att != 0,
+            self.legs[0].rel == pairs_tbl,
+            pl.outer,
+            raw_len,
+        )
     }
     fn set_once(&mut self, once: bool) {
-        unsafe { (*self.p).once = once };
+        self.plan_mut().once = once;
     }
     fn set_outer_refusal(&mut self) {
-        unsafe {
-            if (*self.p).why.is_null() {
-                (*self.p).why = sift_rs_scope_match_why(6);
-            }
+        let plan = self.plan_mut();
+        if plan.why.is_null() {
+            plan.why = sift_rs_scope_match_why(6);
         }
     }
     fn refuse_form_inputs(&self) -> (bool, bool, bool) {
         let rel = self.legs[0].rel;
         let (rel_eq, only_bad) = match_refuse_flags(self.p, rel).unwrap_or((false, false));
-        let raw = unsafe { (*self.p).pairs_raw };
+        let raw = self.plan().pairs_raw;
         let reads = !raw.is_null() && reads_rel(raw.cast(), rel).unwrap_or(false);
         (rel_eq, only_bad, reads)
     }
     fn set_refuse_form(&mut self, code: u8) {
-        unsafe {
-            if !(*self.p).why.is_null() {
-                return;
-            }
-            if code == 1 {
-                (*self.p).why = sift_rs_scope_match_why(4);
-            } else if code == 2 {
-                (*self.p).why = sift_rs_scope_match_why(5);
-            } else if code == 3 {
-                (*self.p).why = crate::plan::host::scope::summary::why_subselect()
-                    .map_or(core::ptr::null_mut::<sift_abi::PgNode>(), |r| r.cast())
-                    .cast();
-            }
+        let plan = self.plan_mut();
+        if !plan.why.is_null() {
+            return;
+        }
+        if code == 1 {
+            plan.why = sift_rs_scope_match_why(4);
+        } else if code == 2 {
+            plan.why = sift_rs_scope_match_why(5);
+        } else if code == 3 {
+            plan.why = crate::plan::host::scope::summary::why_subselect()
+                .map_or(core::ptr::null_mut::<sift_abi::PgNode>(), |r| r.cast())
+                .cast();
         }
     }
     fn check_layout_and_key_codes(&mut self, ord: i32) -> bool {
@@ -161,7 +165,7 @@ impl ScopeMatchHost for DirectMatchHost {
         }
     }
     fn check_joined_and_cover(&mut self) -> bool {
-        let mc = unsafe { (*self.p).layout.member_col };
+        let mc = self.plan().layout.member_col;
         let Ok(fk) = fact_attno(self.p, mc) else {
             return false;
         };
@@ -179,7 +183,7 @@ impl ScopeMatchHost for DirectMatchHost {
         true
     }
     fn set_join_mismatch_why(&mut self) {
-        let mc = unsafe { (*self.p).layout.member_col };
+        let mc = self.plan().layout.member_col;
         if let Ok(fk) = fact_attno(self.p, mc) {
             let _ = match_set_join_why(self.p, fk);
         }
@@ -350,16 +354,16 @@ pub unsafe fn sift_agg_scope_match_two_paths(
             if let Some(wslot) = why.as_mut() {
                 *wslot = ptr::null();
             }
-            let legs_arr = [*legs, *legs.add(1)];
+            let legs_arr = &*legs.cast::<[CSiftScopeLeg; 2]>();
             if scope_pg::query_clauses(q as *mut sift_abi::PgNode)?
                 .0
                 .is_null()
             {
-                res = match_left_paths(q as *mut sift_abi::PgNode, &legs_arr)?;
+                res = match_left_paths(q as *mut sift_abi::PgNode, legs_arr)?;
                 return Ok(());
             }
             let (ok_u, both_rt, no_ex, is_all, mut arm_ctx, pa, pb, af, bf, a2, b2) =
-                match_union_inspect(q as *mut sift_abi::PgNode, &legs_arr)?;
+                match_union_inspect(q as *mut sift_abi::PgNode, legs_arr)?;
             if let Some(w) = check_union_header_why(ok_u, both_rt, no_ex, is_all, once) {
                 if let Some(wslot) = why.as_mut() {
                     *wslot = match_why_cstr(w);
@@ -383,7 +387,7 @@ pub unsafe fn sift_agg_scope_match_two_paths(
             );
             if !match_union_eval_arms(
                 &mut arm_ctx,
-                &legs_arr,
+                legs_arr,
                 dec.swapped,
                 dec.nested,
                 &mut ra,
@@ -416,7 +420,7 @@ pub unsafe fn sift_agg_scope_match_two_paths(
                 }
                 return Ok(());
             }
-            res = match_union_build_one_path(&arm_ctx, &legs_arr)?;
+            res = match_union_build_one_path(&arm_ctx, legs_arr)?;
             Ok(())
         })();
         res.cast()

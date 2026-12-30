@@ -293,12 +293,13 @@ unsafe fn build_tests(
                 false
             };
             let b = mcxt_alloc(ptr::null_mut(), size_of::<TestBuilt>(), true)?.cast::<TestBuilt>();
-            (*b).cand = c_ptr;
-            (*b).index = list_len((*pv.tests).cast())?;
-            (*b).test = CSiftAggXTest::zero();
-            (*b).test.need = sift_rs_un_exists_test_need(!c.r#where.is_null(), c.negated);
-            (*b).test.joined = !c.bind.is_null() || defer_td;
-            (*b).test.stage = if !c.td.is_null() { (*c.td).stage } else { -1 };
+            let built = &mut *b;
+            built.cand = c_ptr;
+            built.index = list_len((*pv.tests).cast())?;
+            built.test = CSiftAggXTest::zero();
+            built.test.need = sift_rs_un_exists_test_need(!c.r#where.is_null(), c.negated);
+            built.test.joined = !c.bind.is_null() || defer_td;
+            built.test.stage = if !c.td.is_null() { (*c.td).stage } else { -1 };
             let ok = if !c.sp.is_null() {
                 build_exists(p, st, &mut *b)?
             } else {
@@ -384,21 +385,33 @@ unsafe fn store_tests(p: *mut crate::plan::abi::rewrite::CAggPlan) -> Result<boo
         Ok(true)
     }
 }
+#[derive(Debug)]
+pub struct TestInfo {
+    pub elem_rel: *mut sift_abi::HostRelOptInfo,
+    pub elem_map: *const c_int,
+    pub stream: c_int,
+    pub td: *const crate::plan::abi::join::CSiftAggExistsTestDim,
+    index: c_int,
+}
+impl TestInfo {
+    pub(in crate::plan::unnest) fn qual_slot(
+        &self,
+        seed: &sift_pg_agg_abi::agg::CSiftAggExt,
+    ) -> Result<*mut *mut sift_abi::PgNode, SiftError> {
+        list_nth_cell_ptr_addr(seed.test_quals.cast(), self.index)
+    }
+}
 pub unsafe fn unnest_test_info_inner(
     p: *const crate::plan::abi::rewrite::CAggPlan,
     at: c_int,
     by_dim: bool,
-    elem_rel: *mut *mut sift_abi::PgNode,
-    elem_map: *mut *const c_int,
-    stream: *mut c_int,
-    td: *mut *const sift_abi::PgNode,
-    tq: *mut *mut *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
-    let pv = agg_plan_view(p.cast_mut());
+) -> Result<Option<TestInfo>, SiftError> {
     unsafe {
+        let plan = &*p;
+        let tests = plan.tests;
         let mut dims = [0i32; SIFT_AGG_XTESTS];
         let mut ndims = [0i32; SIFT_AGG_XTESTS];
-        let tests_iter = crate::plan::unnest::host::list_ptrs((*pv.tests).cast());
+        let tests_iter = crate::plan::unnest::host::list_ptrs(tests.cast());
         let n = tests_iter.len();
         for (i, item) in tests_iter.enumerate() {
             let b = &*item.cast::<TestBuilt>();
@@ -407,25 +420,17 @@ pub unsafe fn unnest_test_info_inner(
         }
         let hit = sift_rs_un_exists_find_test_idx(&dims[..n], &ndims[..n], at, by_dim);
         if hit < 0 {
-            return Ok(false);
+            return Ok(None);
         }
-        let b = &*list_nth((*pv.tests).cast(), hit)?.cast::<TestBuilt>();
-        if !elem_rel.is_null() {
-            *elem_rel = b.elem_rel.cast();
-        }
-        if !elem_map.is_null() {
-            *elem_map = b.map.as_ptr();
-        }
-        if !stream.is_null() {
-            *stream = b.test.stream;
-        }
-        if !td.is_null() {
-            *td = (*b.cand).td.cast();
-        }
-        if !tq.is_null() {
-            *tq = list_nth_cell_ptr_addr((*(*pv.xseed)).test_quals.cast(), hit)?;
-        }
-        Ok(true)
+        let b = &*list_nth(tests.cast(), hit)?.cast::<TestBuilt>();
+        let cand = &*b.cand;
+        Ok(Some(TestInfo {
+            elem_rel: b.elem_rel,
+            elem_map: b.map.as_ptr(),
+            stream: b.test.stream,
+            td: cand.td,
+            index: hit,
+        }))
     }
 }
 pub unsafe extern "C" fn sift_agg_unnest_test_info(
@@ -439,16 +444,18 @@ pub unsafe extern "C" fn sift_agg_unnest_test_info(
     tq: *mut *mut *mut sift_abi::PgList,
 ) -> bool {
     pg_call_ret(false, || unsafe {
-        unnest_test_info_inner(
-            p,
-            at,
-            by_dim,
-            elem_rel.cast(),
-            elem_map,
-            stream,
-            td.cast(),
-            tq.cast(),
-        )
+        let Some(info) = unnest_test_info_inner(p, at, by_dim)? else {
+            return Ok(false);
+        };
+        crate::guard::write_opt(elem_rel, info.elem_rel);
+        crate::guard::write_opt(elem_map, info.elem_map);
+        crate::guard::write_opt(stream, info.stream);
+        crate::guard::write_opt(td, info.td.cast());
+        if let Some(slot) = tq.as_mut() {
+            let plan = &*p;
+            *slot = info.qual_slot(&*plan.xseed)?.cast();
+        }
+        Ok(true)
     })
 }
 pub unsafe fn unnest_tests_beside_inner(
@@ -531,7 +538,8 @@ unsafe fn test_flag(
     unsafe {
         for i_item in list_iter_ptr::<sift_abi::PgNode>((*pv.tests).cast()) {
             let b = &*i_item.cast::<TestBuilt>();
-            if (*b.cand).r#where.is_null() && pg_equal((*b.cand).node.cast(), node.cast())? {
+            let cand = &*b.cand;
+            if cand.r#where.is_null() && pg_equal(cand.node.cast(), node.cast())? {
                 return Ok(b.index);
             }
         }
@@ -644,10 +652,10 @@ pub unsafe fn unnest_exists_cost_inner(p: *mut sift_abi::PgNode) -> Result<f64, 
         let n = tests_iter.len();
         for (i, item) in tests_iter.enumerate() {
             let b = &*item.cast::<TestBuilt>();
-            let array_test =
-                (*b.cand).sp.is_null() && array_test_call_inner((*b.cand).node.cast())?;
+            let cand = &*b.cand;
+            let array_test = cand.sp.is_null() && array_test_call_inner(cand.node.cast())?;
             test_ops[i] = if array_test {
-                array_test_ops_inner(*pv.root, (*b.cand).node.cast())?
+                array_test_ops_inner(*pv.root, cand.node.cast())?
             } else if !b.parts.is_null() && !*pv.heap_rows {
                 VECTOR_TEST_ROW_OPERATORS
             } else {
@@ -811,7 +819,7 @@ pub(crate) fn unnest_exists_paths_impl(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRel,
     out: *mut sift_abi::HostRelOptInfo,
-    extra: *mut c_void,
+    extra: *mut sift_abi::PgNode,
     group_exprs: *mut sift_abi::PgList,
 ) -> Result<(), SiftError> {
     let subplans = root_info(root)?.arg2;

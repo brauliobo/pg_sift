@@ -260,7 +260,9 @@ pub unsafe extern "C" fn sift_agg_scope_route_begin(
         scope_pg_call((), || {
             let sp = tail::spec_route_fields(spec.cast())?;
             let head = u2p::<CSiftAggScopeRoute>(sp.0);
-            if head.is_null() || (*head).keys.is_null() || (eflags & EXEC_FLAG_EXPLAIN_ONLY) != 0 {
+            if head.as_ref().is_none_or(|r| r.keys.is_null())
+                || (eflags & EXEC_FLAG_EXPLAIN_ONLY) != 0
+            {
                 return Ok(());
             }
             let relid = sp.2 as u32;
@@ -310,8 +312,9 @@ pub unsafe extern "C" fn sift_agg_scope_route_begin(
                     3,
                     [(combined) as usize as u64],
                 )?;
-                (*head).kept = cnts[0] as i64;
-                (*head).total = cnts[1] as i64;
+                let route = &mut *head;
+                route.kept = cnts[0] as i64;
+                route.total = cnts[1] as i64;
             }
             let _ = cat::source_close(index, u64::from(is_table))?;
             Ok(())
@@ -355,7 +358,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
             }
             let sp = tail::spec_route_fields(spec.cast())?;
             let head = u2p::<CSiftAggScopeRoute>(sp.0);
-            if head.is_null() || !(*head).keys.is_null() {
+            if head.as_ref().is_none_or(|r| !r.keys.is_null()) {
                 return Ok(());
             }
             sift_agg_scope_route_clear_star(spec, sources, nsources);
@@ -406,10 +409,12 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
                 cur = r.next;
             }
             if !combined.is_null() {
-                (*head).router = combined.cast_const().cast();
+                let route = &mut *head;
+                route.router = combined.cast_const().cast();
                 if !winner.is_null() && winner != head {
-                    (*head).active_summary_oid = (*winner).summary_oid;
-                    (*head).active_ord = (*winner).ord;
+                    let winner = &*winner;
+                    route.active_summary_oid = winner.summary_oid;
+                    route.active_ord = winner.ord;
                 }
                 let cnts = exec::host_operation(
                     exec::HostOperation::Store,
@@ -417,8 +422,9 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
                     3,
                     [(combined) as usize as u64],
                 )?;
-                (*head).kept = cnts[0] as i64;
-                (*head).total = cnts[1] as i64;
+                let route = &mut *head;
+                route.kept = cnts[0] as i64;
+                route.total = cnts[1] as i64;
                 let rt = scope_router_inner(spec.cast_const().cast())?;
                 let _ = tail::scan_source_router(sources.cast(), 1, 0, rt)?;
             }

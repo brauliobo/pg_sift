@@ -18,8 +18,8 @@ sift_pg_base::pg_backend_local! {
 }
 pub unsafe extern "C" fn sift_agg_scope_route_free(mut r: *mut CSiftAggScopeRoute) {
     unsafe {
-        while !r.is_null() {
-            let next = (*r).next;
+        while let Some(route) = r.as_ref() {
+            let next = route.next;
             host_free_ptr(r);
             r = next;
         }
@@ -83,17 +83,17 @@ pub fn scope_route_cache_clear_cx(cx: usize) {
 }
 pub unsafe fn scope_route_clear_star_list(head: *mut CSiftAggScopeRoute) -> bool {
     unsafe {
-        if head.is_null() || !(*head).keys.is_null() {
+        if head.as_ref().is_none_or(|r| !r.keys.is_null()) {
             return false;
         }
         let mut cur = head;
-        while !cur.is_null() {
-            (*cur).router = ptr::null();
-            (*cur).active_summary_oid = 0;
-            (*cur).active_ord = 0;
-            (*cur).kept = 0;
-            (*cur).total = 0;
-            cur = (*cur).next;
+        while let Some(route) = cur.as_mut() {
+            route.router = ptr::null();
+            route.active_summary_oid = 0;
+            route.active_ord = 0;
+            route.kept = 0;
+            route.total = 0;
+            cur = route.next;
         }
         true
     }

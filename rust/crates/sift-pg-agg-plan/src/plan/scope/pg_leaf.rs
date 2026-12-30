@@ -457,7 +457,7 @@ pub(crate) fn list_ints(l: u64) -> sift_pg_base::pg::ast::PgListIntIter {
 #[inline]
 pub(crate) fn list_oids(l: u64) -> sift_pg_base::pg::ast::PgListOidIter {
     // SAFETY: Caller guarantees `l` is 0 or a live PostgreSQL `OidList`.
-    unsafe { sift_pg_base::pg::ast::list_iter_oid(crate::pg::u64_const::<sift_pg_sys::List>(l)) }
+    unsafe { sift_pg_base::pg::ast::list_oids(crate::pg::u64_const(l)) }
 }
 #[inline]
 pub(crate) fn bms_members<'a>(b: u64) -> sift_pg_base::pg::ast::PgBmsIter<'a> {

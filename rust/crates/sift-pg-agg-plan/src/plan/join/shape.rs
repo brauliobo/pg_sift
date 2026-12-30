@@ -11,7 +11,6 @@ use crate::plan::join::pg::{
     pg_node_tag, pg_plain_var, pg_pull_varnos, pg_var_info,
 };
 use crate::plan::join::push;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -143,8 +142,8 @@ pub fn join_make_dims(
     }
     for st in &res.left_func_steps {
         let dim_ids = st.pre_rels.as_slice();
-        let dim = bms_from_u32s(dim_ids)?.cast::<c_void>();
-        let sj = list_nth(sj_list.cast(), st.sj_idx as usize)?.cast::<c_void>();
+        let dim = bms_from_u32s(dim_ids)?.cast::<sift_abi::PgNode>();
+        let sj = list_nth(sj_list.cast(), st.sj_idx as usize)?.cast::<sift_abi::PgNode>();
         let s0 = join_host::structs::tail::special_join(sj.cast())?;
         let outer = if dim_ids.len() == 1 {
             join_host::structs::planner_relation(root, u64::from(dim_ids[0]))?[0]
@@ -597,7 +596,7 @@ pub fn join_chain_dims(
                 if !is_semi_pure {
                     sh.dim[d].key_relid = 0;
                 }
-                let chosen = list_nth(cands.cast(), pick as usize)?.cast::<c_void>();
+                let chosen = list_nth(cands.cast(), pick as usize)?.cast::<sift_abi::PgNode>();
                 let parent =
                     crate::pg::node_ptr(join_host::complex::tail::path_info(chosen.cast())?[2]);
                 sh.dim[d].path = chosen.cast();
@@ -629,8 +628,11 @@ pub fn join_elem_keys_late(root: *mut PgNode, sh: &mut CSiftAggJoinShape) -> Res
     let nd = sh.nd.max(0) as usize;
     for i in 0..nd {
         let mut non_elem = false;
-        let lists = [sh.dim[i].on.cast::<c_void>(), sh.resid.cast::<c_void>()];
-        let drels = sh.dim[i].rels.cast::<c_void>();
+        let lists = [
+            sh.dim[i].on.cast::<sift_abi::PgNode>(),
+            sh.resid.cast::<sift_abi::PgNode>(),
+        ];
+        let drels = sh.dim[i].rels.cast::<sift_abi::PgNode>();
         for &lst in &lists {
             if non_elem {
                 break;

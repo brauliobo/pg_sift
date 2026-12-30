@@ -168,13 +168,15 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                     tr.i32s[1] = slen;
                     tr.arg0 = s as *mut sift_abi::PgNode;
                     let txt = tr.execute()?.arg0;
-                    *rv.member.add(c as usize) = txt;
+                    crate::guard::opt_slice_mut(rv.member, e.ncols as usize)[c as usize] = txt;
                     let mut dr = requests::Datum::default();
                     dr.i32s[0] = 5;
                     dr.u64s[0] = (txt) as usize as u64;
                     let det = dr.execute()?;
-                    *rv.mkey.add(c as usize) = det.arg0.cast();
-                    *rv.mkeylen.add(c as usize) = det.u32s[0] as c_int;
+                    crate::guard::opt_slice_mut(rv.mkey, e.ncols as usize)[c as usize] =
+                        det.arg0.cast();
+                    crate::guard::opt_slice_mut(rv.mkeylen, e.ncols as usize)[c as usize] =
+                        det.u32s[0] as c_int;
                 } else {
                     let typ = if e.col_kind[c as usize] {
                         JSONBOID
@@ -193,13 +195,13 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
             }
             for ci in 0..e.ncols as usize {
                 let t = e.col_type[ci];
-                *rv.r#type.add(ci) = t;
+                crate::guard::opt_slice_mut(rv.r#type, e.ncols as usize)[ci] = t;
                 if t != 0 {
                     let (len, bv, _) = get_typlenbyvalalign(t)?;
-                    *rv.typlen.add(ci) = len;
-                    *rv.typbyval.add(ci) = bv;
+                    crate::guard::opt_slice_mut(rv.typlen, e.ncols as usize)[ci] = len;
+                    crate::guard::opt_slice_mut(rv.typbyval, e.ncols as usize)[ci] = bv;
                 }
-                *rv.present.add(ci) = e.col_kind[ci];
+                crate::guard::opt_slice_mut(rv.present, e.ncols as usize)[ci] = e.col_kind[ci];
                 if sift_agg_elem_late(e_ptr, ci as c_int) {
                     let mut ir = requests::RecordFunction::default();
                     ir.i32s[0] = 2;
@@ -214,7 +216,7 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
             fr.arg0 = f;
             if e.r#fn >= SAGG_E_EACH {
                 fr.u32s[0] = if e.vread >= SAGG_V_CAST {
-                    sift_rs_un_recfn_cast_fn(e.vread, *rv.r#type.add(1))
+                    sift_rs_un_recfn_cast_fn(e.vread, e.col_type[1])
                 } else {
                     F_JSONB_EXTRACT_PATH_TEXT
                 };
@@ -245,7 +247,7 @@ unsafe fn put_cell(
     }
     let ku = k as usize;
     unsafe {
-        *v.valid.add(ku >> 6) |= 1u64 << (ku & 63);
+        crate::guard::opt_slice_mut(v.valid, (ku >> 6) + 1)[ku >> 6] |= 1u64 << (ku & 63);
         match typid {
             TEXTOID | VARCHAROID => {
                 let mut dr = requests::Datum::default();
@@ -257,7 +259,7 @@ unsafe fn put_cell(
                 if len > 0 {
                     sift_pg_base::guard::copy_opt(det.arg0.cast::<u8>(), copy, len);
                 }
-                *v.data.cast::<CSiftStrView>().add(ku) =
+                crate::guard::opt_slice_mut::<CSiftStrView>(v.data.cast(), ku + 1)[ku] =
                     make_strview(crate::guard::opt_slice(copy, len));
             }
             NUMERICOID => ptr::write_unaligned(v.data.cast::<u64>().add(ku), d),
@@ -326,6 +328,8 @@ unsafe fn recfn_next_inner(
         let rv = recfn_view(f)?;
         let fn_kind = *rv.r#fn;
         let (ncols, ord_slot, kind_slot) = (*rv.ncols as usize, *rv.ord_slot, *rv.kind_slot);
+        let ev = crate::guard::opt_slice_mut(ev, ncols);
+        let types = crate::guard::opt_slice(rv.r#type, ncols);
         let mut tsr = requests::RecordFunction::default();
         tsr.i32s[0] = 5;
         tsr.arg0 = f;
@@ -342,17 +346,17 @@ unsafe fn recfn_next_inner(
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<u32, SiftError> {
             for c in 0..ncols {
-                let ct = *rv.r#type.add(c);
+                let ct = types[c];
                 let vtype = sift_rs_un_recfn_col_type(ct);
-                let e = &mut *ev.add(c);
+                let e = &mut ev[c];
                 e.r#type = vtype;
                 e.typid = if vtype == SVEC_DATUM { ct } else { 0 };
                 e.typlen = if vtype == SVEC_DATUM {
-                    *rv.typlen.add(c)
+                    crate::guard::opt_slice(rv.typlen, ncols)[c]
                 } else {
                     0
                 };
-                e.typbyval = vtype == SVEC_DATUM && *rv.typbyval.add(c);
+                e.typbyval = vtype == SVEC_DATUM && crate::guard::opt_slice(rv.typbyval, ncols)[c];
                 let w = sift_gather_width(vtype);
                 e.data = (mcxt_alloc_aligned(
                     cx,
@@ -409,38 +413,35 @@ unsafe fn recfn_next_inner(
                     }
                     *rv.ord += 1;
                     if ord_slot >= 0 {
-                        put_cell(
-                            cx,
-                            &mut *ev.add(ord_slot as usize),
-                            INT8OID,
-                            idx,
-                            *rv.ord,
-                            false,
-                        )?;
+                        put_cell(cx, &mut ev[ord_slot as usize], INT8OID, idx, *rv.ord, false)?;
                     }
                     if nout.i32s[1] == JBV_BINARY && (nout.u32s[0] & 1) != 0 {
                         let cont = nout.arg1;
                         for c in 0..ncols {
-                            if c as c_int != ord_slot && *rv.r#type.add(c) == TEXTOID {
+                            if c as c_int != ord_slot && types[c] == TEXTOID {
                                 let mut kr = requests::JsonValue::default();
                                 kr.i32s[0] = 3;
-                                kr.i32s[1] = *rv.mkeylen.add(c);
+                                kr.i32s[1] = crate::guard::opt_slice(rv.mkeylen, ncols)[c];
                                 kr.arg0 = cont;
-                                kr.arg1 = (*rv.mkey.add(c)) as *mut sift_abi::PgNode;
+                                kr.arg1 = (crate::guard::opt_slice(rv.mkey, ncols)[c])
+                                    as *mut sift_abi::PgNode;
                                 let kout = kr.execute()?;
                                 let ftype = kout.i32s[0];
                                 if ftype >= 0 && ftype != JBV_NULL {
-                                    let v = &mut *ev.add(c);
+                                    let v = &mut ev[c];
                                     let ku = idx as usize;
-                                    *v.valid.add(ku >> 6) |= 1u64 << (ku & 63);
+                                    crate::guard::opt_slice_mut(v.valid, (ku >> 6) + 1)[ku >> 6] |=
+                                        1u64 << (ku & 63);
                                     match ftype {
                                         JBV_STRING => {
                                             let sl = sift_pg_base::guard::opt_slice(
                                                 kout.arg0.cast::<u8>(),
                                                 kout.i32s[1].max(0) as usize,
                                             );
-                                            *v.data.cast::<CSiftStrView>().add(ku) =
-                                                make_strview(sl);
+                                            crate::guard::opt_slice_mut::<CSiftStrView>(
+                                                v.data.cast(),
+                                                ku + 1,
+                                            )[ku] = make_strview(sl);
                                         }
                                         JBV_BOOL => {
                                             let b = if kout.i32s[1] != 0 {
@@ -448,20 +449,25 @@ unsafe fn recfn_next_inner(
                                             } else {
                                                 b"false".as_slice()
                                             };
-                                            *v.data.cast::<CSiftStrView>().add(ku) =
-                                                make_strview(b);
+                                            crate::guard::opt_slice_mut::<CSiftStrView>(
+                                                v.data.cast(),
+                                                ku + 1,
+                                            )[ku] = make_strview(b);
                                         }
                                         JBV_NUMERIC | JBV_BINARY => {
                                             let sptr = kout.arg0.cast::<c_char>();
                                             let sl = sift_pg_base::cstr::cstr_bytes(sptr);
-                                            *v.data.cast::<CSiftStrView>().add(ku) =
-                                                make_strview(sl);
+                                            crate::guard::opt_slice_mut::<CSiftStrView>(
+                                                v.data.cast(),
+                                                ku + 1,
+                                            )[ku] = make_strview(sl);
                                             if sl.len() <= 12 {
                                                 mcxt_pfree(kout.arg0.cast())?;
                                             }
                                         }
                                         _ => {
-                                            *v.valid.add(ku >> 6) &= !(1u64 << (ku & 63));
+                                            crate::guard::opt_slice_mut(v.valid, (ku >> 6) + 1)
+                                                [ku >> 6] &= !(1u64 << (ku & 63));
                                         }
                                     }
                                 }
@@ -485,41 +491,41 @@ unsafe fn recfn_next_inner(
                         break;
                     }
                     k = idx + 1;
-                    let vals = gout.arg0.cast::<u64>();
-                    let nulls = gout.arg1.cast::<bool>();
+                    let width = if fn_kind >= SAGG_E_EACH {
+                        2
+                    } else {
+                        ncols - usize::from(ord_slot >= 0)
+                    };
+                    let vals = crate::guard::opt_slice::<u64>(gout.arg0.cast(), width);
+                    let nulls = crate::guard::opt_slice(gout.arg1.cast::<bool>(), width);
                     *rv.ord += 1;
                     if ord_slot >= 0 {
-                        put_cell(
-                            cx,
-                            &mut *ev.add(ord_slot as usize),
-                            INT8OID,
-                            idx,
-                            *rv.ord,
-                            false,
-                        )?;
+                        put_cell(cx, &mut ev[ord_slot as usize], INT8OID, idx, *rv.ord, false)?;
                     }
                     if fn_kind >= SAGG_E_EACH {
-                        put_cell(cx, &mut *ev, TEXTOID, idx, *vals, *nulls)?;
+                        put_cell(cx, &mut ev[0], TEXTOID, idx, vals[0], nulls[0])?;
                         let mut cr = requests::Datum::default();
                         cr.i32s[0] = 0;
-                        cr.u64s[0] = *vals;
+                        cr.u64s[0] = vals[0];
                         cr.i32s[1] = 0;
                         cr.i32s[2] = -1;
-                        *(*rv.key).add(idx as usize) = cr.execute()?.u64s[0];
-                        let vn = *nulls.add(1);
-                        *(*rv.val_null).add(idx as usize) = vn;
-                        *(*rv.val).add(idx as usize) = if vn {
+                        crate::guard::opt_slice_mut(*rv.key, room as usize)[idx as usize] =
+                            cr.execute()?.u64s[0];
+                        let vn = nulls[1];
+                        crate::guard::opt_slice_mut(*rv.val_null, room as usize)[idx as usize] = vn;
+                        let val = if vn {
                             0
                         } else {
                             let mut vr = requests::Datum::default();
                             vr.i32s[0] = 0;
-                            vr.u64s[0] = *vals.add(1);
+                            vr.u64s[0] = vals[1];
                             vr.i32s[1] = 0;
                             vr.i32s[2] = -1;
                             vr.execute()?.u64s[0]
                         };
+                        crate::guard::opt_slice_mut(*rv.val, room as usize)[idx as usize] = val;
                         if kind_slot >= 0 {
-                            let jt = json_type_inner(*(*rv.val).add(idx as usize))?;
+                            let jt = json_type_inner(val)?;
                             let kd = if jt == JBV_NULL {
                                 SIFT_ELEM_KIND_JNULL
                             } else {
@@ -527,7 +533,7 @@ unsafe fn recfn_next_inner(
                             };
                             put_cell(
                                 cx,
-                                &mut *ev.add(kind_slot as usize),
+                                &mut ev[kind_slot as usize],
                                 INT8OID,
                                 idx,
                                 kd as u64,
@@ -541,16 +547,16 @@ unsafe fn recfn_next_inner(
                         if c as c_int == ord_slot {
                             continue;
                         }
-                        let is_pres = *rv.present.add(c);
-                        let val_d = if is_pres { 1u64 } else { *vals.add(dc) };
-                        let val_n = if is_pres { false } else { *nulls.add(dc) };
-                        put_cell(cx, &mut *ev.add(c), *rv.r#type.add(c), idx, val_d, val_n)?;
+                        let is_pres = crate::guard::opt_slice(rv.present, ncols)[c];
+                        let val_d = if is_pres { 1u64 } else { vals[dc] };
+                        let val_n = if is_pres { false } else { nulls[dc] };
+                        put_cell(cx, &mut ev[c], types[c], idx, val_d, val_n)?;
                         dc += 1;
                     }
                 }
             }
-            for c in 0..ncols {
-                (*ev.add(c)).len = k.min(u32::from(u16::MAX)) as u16;
+            for col in ev {
+                col.len = k.min(u32::from(u16::MAX)) as u16;
             }
             if k < max {
                 let mut er = requests::RecordFunction::default();
@@ -629,7 +635,7 @@ unsafe fn put_cstr_cast(
     c: usize,
     k: u32,
     cx: *mut sift_abi::HostMemCtx,
-    ev: *mut CSiftVec,
+    ev: &mut [CSiftVec],
     cstr: *const c_char,
     error: &mut *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
@@ -641,14 +647,8 @@ unsafe fn put_cstr_cast(
     let out = r.execute()?;
     if out.u64s[0] != 0 {
         unsafe {
-            put_cell(
-                cx,
-                &mut *ev.add(c),
-                *rv.r#type.add(c),
-                k,
-                out.u64s[1],
-                false,
-            )?
+            let typ = crate::guard::opt_slice(rv.r#type, ev.len())[c];
+            put_cell(cx, &mut ev[c], typ, k, out.u64s[1], false)?
         };
     } else if (*error).is_null() {
         *error = out.arg0;
@@ -659,9 +659,10 @@ unsafe fn member_casts(
     f: *mut sift_abi::PgNode,
     rv: &RecFnView,
     jbv_sz: usize,
+    n: usize,
     k: u32,
     cx: *mut sift_abi::HostMemCtx,
-    ev: *mut CSiftVec,
+    ev: &mut [CSiftVec],
     error: &mut *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -682,14 +683,17 @@ unsafe fn member_casts(
             if (info.u32s[0] & 2) != 0 {
                 let (cont, ncols, ord_slot) = (info.arg0, *rv.ncols as usize, *rv.ord_slot);
                 for c in 0..ncols {
-                    if c as c_int == ord_slot || *rv.r#type.add(c) == TEXTOID {
+                    if c as c_int == ord_slot
+                        || crate::guard::opt_slice(rv.r#type, ev.len())[c] == TEXTOID
+                    {
                         continue;
                     }
                     let mut kr = requests::JsonValue::default();
                     kr.i32s[0] = 3;
-                    kr.i32s[1] = *rv.mkeylen.add(c);
+                    kr.i32s[1] = crate::guard::opt_slice(rv.mkeylen, ev.len())[c];
                     kr.arg0 = cont;
-                    kr.arg1 = (*rv.mkey.add(c)) as *mut sift_abi::PgNode;
+                    kr.arg1 =
+                        (crate::guard::opt_slice(rv.mkey, ev.len())[c]) as *mut sift_abi::PgNode;
                     let kout = kr.execute()?;
                     let ftype = kout.i32s[0];
                     if ftype < 0 || ftype == JBV_NULL {
@@ -741,8 +745,8 @@ unsafe fn member_casts(
                 }
             }
             if (*rv.need_val || !(*error).is_null()) && !(*rv.val).is_null() {
-                *(*rv.val).add(k as usize) = jb_datum;
-                *(*rv.val_null).add(k as usize) = false;
+                crate::guard::opt_slice_mut(*rv.val, n)[k as usize] = jb_datum;
+                crate::guard::opt_slice_mut(*rv.val_null, n)[k as usize] = false;
             }
         }
         Ok(())
@@ -752,21 +756,23 @@ unsafe fn each_value(
     f: *mut sift_abi::PgNode,
     rv: &RecFnView,
     null_cast_raises: bool,
+    n: usize,
     k: u32,
     cx: *mut sift_abi::HostMemCtx,
-    ev: *mut CSiftVec,
+    ev: &mut [CSiftVec],
     error: &mut *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut d = *(*rv.val).add(k as usize);
+        let typ = crate::guard::opt_slice(rv.r#type, ev.len())[1];
+        let mut d = crate::guard::opt_slice(*rv.val, n)[k as usize];
         let vread = *rv.vread;
-        if *(*rv.val_null).add(k as usize)
+        if crate::guard::opt_slice(*rv.val_null, n)[k as usize]
             || (vread == SAGG_V_NUMBER && json_type_inner(d)? != JBV_NUMERIC)
         {
             return Ok(());
         }
         if vread == SAGG_V_RAW {
-            put_cell(cx, &mut *ev.add(1), *rv.r#type.add(1), k, d, false)?;
+            put_cell(cx, &mut ev[1], typ, k, d, false)?;
         } else if vread == SAGG_V_NUMERIC {
             let mut ir = requests::JsonValue::default();
             ir.i32s[0] = 0;
@@ -798,14 +804,7 @@ unsafe fn each_value(
                     let cmp = cr.execute()?.i32s[0];
                     fv = sift_rs_un_numeric_f8_tiebreak(fv, cmp);
                 }
-                put_cell(
-                    cx,
-                    &mut *ev.add(1),
-                    *rv.r#type.add(1),
-                    k,
-                    fv.to_bits(),
-                    false,
-                )?;
+                put_cell(cx, &mut ev[1], typ, k, fv.to_bits(), false)?;
             }
         } else if vread >= SAGG_V_CAST {
             let mut xr = requests::RecordFunction::default();
@@ -815,14 +814,7 @@ unsafe fn each_value(
             xr.u64s[0] = d;
             let xout = xr.execute()?;
             if xout.u32s[0] == SAGG_JX_VALUE {
-                put_cell(
-                    cx,
-                    &mut *ev.add(1),
-                    *rv.r#type.add(1),
-                    k,
-                    xout.u64s[0],
-                    false,
-                )?;
+                put_cell(cx, &mut ev[1], typ, k, xout.u64s[0], false)?;
             } else if xout.u32s[0] == SAGG_JX_RAISES || null_cast_raises {
                 *error = json_cast_error(f.cast(), d, cx)?.cast();
             }
@@ -868,15 +860,18 @@ pub unsafe fn recfn_values_inner(
         };
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<(), SiftError> {
+            let ev = crate::guard::opt_slice_mut(ev, *rv.ncols as usize);
+            let words = crate::guard::opt_slice(keep, n.div_ceil(64) as usize);
+            let errors = crate::guard::opt_slice_mut(late, n as usize);
             for k in 0..n {
-                if !keep.is_null() && ((*keep.add((k >> 6) as usize) >> (k & 63)) & 1) == 0 {
+                if !keep.is_null() && ((words[(k >> 6) as usize] >> (k & 63)) & 1) == 0 {
                     continue;
                 }
-                let err_slot = &mut *late.add(k as usize);
+                let err_slot = &mut errors[k as usize];
                 if fn_kind == SAGG_E_MEMBERS {
-                    member_casts(f, &rv, jbv_sz, k, cx, ev, err_slot)?;
+                    member_casts(f, &rv, jbv_sz, n as usize, k, cx, ev, err_slot)?;
                 } else {
-                    each_value(f, &rv, null_cast_raises, k, cx, ev, err_slot)?;
+                    each_value(f, &rv, null_cast_raises, n as usize, k, cx, ev, err_slot)?;
                 }
             }
             Ok(())

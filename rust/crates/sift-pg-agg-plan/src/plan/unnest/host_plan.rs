@@ -75,15 +75,14 @@ impl AggPlanView {
 }
 pub fn agg_plan_view(p: *mut crate::plan::abi::rewrite::CAggPlan) -> AggPlanView {
     unsafe {
-        let ops = (*p)
+        let plan = &*p;
+        let ops = plan
             .ops
             .cast::<sift_pg_agg_exec::abi::win_topn::CSiftStoreOps>();
         let jf = crate::plan::host::inspect::features(ops.cast()).json as u32;
-        let (jb, zn) = if ops.is_null() {
-            (ptr::null(), ptr::null())
-        } else {
-            ((*ops).jsonb, (*ops).zone)
-        };
+        let (jb, zn) = ops
+            .as_ref()
+            .map_or((ptr::null(), ptr::null()), |ops| (ops.jsonb, ops.zone));
         let ops_flags = u32::from(!ops.is_null())
             | (u32::from(!jb.is_null()) << 1)
             | (((jf >> 10) & 1) << 2)
@@ -128,14 +127,10 @@ pub fn agg_plan_view(p: *mut crate::plan::abi::rewrite::CAggPlan) -> AggPlanView
 pub(crate) fn root_info(
     root: *mut sift_abi::HostPlannerInfo,
 ) -> Result<requests::PlannerInfo, SiftError> {
-    let mut r = requests::PlannerInfo::default();
-    r.arg0 = root.cast();
-    r.execute()
+    super::host::planner_info(root.cast())
 }
 pub(crate) fn rel_info(rel: *mut sift_abi::HostRel) -> Result<requests::RelationPaths, SiftError> {
-    let mut r = requests::RelationPaths::default();
-    r.arg0 = rel.cast();
-    r.execute()
+    super::host::rel_paths(rel.cast())
 }
 pub fn simple_rel(
     root: *mut sift_abi::HostPlannerInfo,
@@ -309,8 +304,7 @@ pub unsafe fn load_derive_pgexpr(
         if check_list_bounds && (d.aux < 0 || d.aux >= i64::from(list_len(spec.pgexpr.cast())?)) {
             return Ok(None);
         }
-        let mut it = pgexpr_item_zero();
-        pgexpr_item(spec_ptr, d, &mut it)?;
+        let it = pgexpr_item(spec_ptr, d)?;
         Ok(Some(it))
     }
 }
@@ -324,15 +318,15 @@ pub fn throw_errdata(ed: *mut sift_abi::PgNode) -> Result<(), SiftError> {
 pub fn pgexpr_item(
     spec: *const CSiftAggSpec,
     d: *const CSiftAggDerive,
-    out: *mut CSiftAggPgItem,
-) -> Result<(), SiftError> {
+) -> Result<CSiftAggPgItem, SiftError> {
+    let mut item = pgexpr_item_zero();
     let mut r = requests::VectorExpr::default();
     r.i32s[0] = 1;
     r.arg0 = spec as *mut sift_abi::PgNode;
     r.arg1 = d as *mut sift_abi::PgNode;
-    r.arg2 = out.cast();
+    r.arg2 = (&raw mut item).cast();
     r.execute()?;
-    Ok(())
+    Ok(item)
 }
 pub fn pgexpr_vars(
     e: *const sift_abi::PgNode,
@@ -424,15 +418,15 @@ pub fn clause_bind(
     cx: *mut sift_abi::HostMemCtx,
     quals: *const sift_abi::PgList,
     spec: *const CSiftAggSpec,
-    out: *mut CSiftClause,
-) -> Result<bool, SiftError> {
+) -> Result<Option<CSiftClause>, SiftError> {
+    let mut clause: CSiftClause = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut r = requests::TupleExec::default();
     r.i32s[0] = 0;
     r.arg0 = cx.cast();
     r.arg1 = quals as *mut sift_abi::PgNode;
     r.arg2 = spec as *mut sift_abi::PgNode;
-    r.arg3 = out.cast();
-    Ok(r.execute()?.u64s[0] != 0)
+    r.arg3 = (&raw mut clause).cast();
+    Ok((r.execute()?.u64s[0] != 0).then_some(clause))
 }
 pub fn xdim_key_col(d: *const CSiftAggXDim, k: i32) -> Result<CSiftAggCol, SiftError> {
     let mut col = CSiftAggCol::default();

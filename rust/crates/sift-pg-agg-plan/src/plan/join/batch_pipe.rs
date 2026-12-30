@@ -332,7 +332,8 @@ pub fn batch_put_value(
                     ptr: copy.cast::<c_char>(),
                 };
             }
-            *data.cast::<CSiftStrView>().add(idx) = sv;
+            let views = data.cast::<core::mem::MaybeUninit<CSiftStrView>>();
+            crate::guard::opt_slice_mut(views, SIFT_VEC_LEN)[idx].write(sv);
         } else {
             join_host::ext::tail::result_put(u64::from(typid), data, u64::from(r), d)?;
         }
@@ -349,13 +350,15 @@ pub fn pipe_batch_append_slot(
             return Err(SiftError::invariant("pipe batch overflow"));
         }
         let sl = join_host::complex::tail::slot_values(slot, 1)?;
-        let vals = sl.0.cast::<usize>();
-        let nulls = sl.1.cast::<bool>();
+        let len = b.ncols.max(0) as usize;
+        let vals = crate::guard::opt_slice::<usize>(sl.0.cast(), len);
+        let nulls = crate::guard::opt_slice(sl.1.cast::<bool>(), len);
         let ri = usize::from(r);
         for c in 0..b.ncols.max(0) as usize {
-            let (is_null, val) = (*nulls.add(c), *vals.add(c) as u64);
+            let (is_null, val) = (nulls[c], vals[c] as u64);
             if !is_null {
-                *b.col[c].valid.add(ri >> 6) |= 1u64 << (ri & 63);
+                crate::guard::opt_slice_mut(b.col[c].valid, SIFT_VEC_WORDS)[ri >> 6] |=
+                    1u64 << (ri & 63);
                 batch_put_value(
                     b.col[c].r#type,
                     b.col[c].data.cast(),
@@ -379,35 +382,43 @@ pub unsafe extern "C" fn sift_pipe_batch_append_slot(
 ) {
     pg_call(|| pipe_batch_append_slot(unsafe { &mut *b }, slot.cast()));
 }
-fn fill_slot_col(
-    b: &CSiftPipeBatch,
-    row: u16,
-    c: usize,
-    vals: *mut usize,
-    nulls: *mut bool,
-) -> Result<(), SiftError> {
+fn slot_col(b: &CSiftPipeBatch, row: u16, c: usize) -> Result<(usize, bool), SiftError> {
     let d = join_host::complex::tail::vec_datum_res(
         (&raw const b.col[c]).cast(),
         u64::from(row),
         u64::from(b.typid[c]),
         0,
     )?;
-    unsafe {
-        *vals.add(c) = d.0 as usize;
-        *nulls.add(c) = d.1 != 0;
-    }
-    Ok(())
+    Ok((d.0 as usize, d.1 != 0))
 }
 pub fn pipe_batch_slot_at(
     b: &CSiftPipeBatch,
     row: u16,
     slot: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
+    write_slot(b, row, slot, 0..b.ncols.max(0) as usize, false)
+}
+fn write_slot(
+    b: &CSiftPipeBatch,
+    row: u16,
+    slot: *mut sift_abi::PgNode,
+    cols: impl Iterator<Item = usize>,
+    clear: bool,
+) -> Result<(), SiftError> {
     join_host::clear_slot(slot)?;
     let sl = join_host::complex::tail::slot_values(slot, 0)?;
-    let (vals, nulls) = (sl.0.cast::<usize>(), sl.1.cast::<bool>());
-    for c in 0..b.ncols.max(0) as usize {
-        fill_slot_col(b, row, c, vals, nulls)?;
+    let len = b.ncols.max(0) as usize;
+    let (vals, nulls) = unsafe {
+        (
+            crate::guard::opt_slice_mut::<usize>(sl.0.cast(), len),
+            crate::guard::opt_slice_mut(sl.1.cast::<bool>(), len),
+        )
+    };
+    if clear {
+        nulls.fill(true);
+    }
+    for c in cols {
+        (vals[c], nulls[c]) = slot_col(b, row, c)?;
     }
     join_host::store_virtual(slot)?[0];
     Ok(())
@@ -418,17 +429,13 @@ pub fn pipe_batch_slot_cols(
     cols: *mut sift_abi::PgNode,
     slot: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    join_host::clear_slot(slot)?;
-    let sl = join_host::complex::tail::slot_values(slot, 0)?;
-    let (vals, nulls) = (sl.0.cast::<usize>(), sl.1.cast::<bool>());
-    if b.ncols > 0 {
-        unsafe { sift_pg_base::guard::opt_slice_mut(nulls, b.ncols.max(0) as usize).fill(true) };
-    }
-    for ci in bms_members(cols)? {
-        fill_slot_col(b, row, ci as usize, vals, nulls)?;
-    }
-    join_host::store_virtual(slot)?[0];
-    Ok(())
+    write_slot(
+        b,
+        row,
+        slot,
+        bms_members(cols)?.into_iter().map(|i| i as usize),
+        true,
+    )
 }
 #[repr(C)]
 struct OuterColsCtx {
@@ -530,10 +537,8 @@ pub fn batch_puller_init(
                 for i in 0..nplans {
                     let ap: *mut CSiftBatchPuller =
                         join_host::context_zero(cx, size_of::<CSiftBatchPuller>() as u64)?.cast();
-                    let arm_ps = {
-                        *p.arm_pullers.add(i) = ap;
-                        *p.union_arms.add(i)
-                    };
+                    crate::guard::opt_slice_mut(p.arm_pullers, nplans)[i] = ap;
+                    let arm_ps = crate::guard::opt_slice(p.union_arms, nplans)[i];
                     batch_puller_init(&mut *ap, estate, arm_ps.cast(), cx)?;
                 }
             }
@@ -564,7 +569,8 @@ pub fn batch_pull(p: &mut CSiftBatchPuller, out: &mut CSiftPipeBatch) -> Result<
         }
         if !p.arm_pullers.is_null() {
             while p.cur_arm < p.narms {
-                let arm = &mut **p.arm_pullers.add(p.cur_arm as usize);
+                let arm = &mut *crate::guard::opt_slice(p.arm_pullers, p.narms as usize)
+                    [p.cur_arm as usize];
                 if batch_pull(arm, out)? {
                     if !arm.prod.is_null() {
                         p.batches_direct += 1;
@@ -610,8 +616,8 @@ pub fn batch_puller_reset(p: &mut CSiftBatchPuller) -> Result<(), SiftError> {
             }
         }
         if !p.arm_pullers.is_null() {
-            for i in 0..p.narms.max(0) as usize {
-                batch_puller_reset(&mut **p.arm_pullers.add(i))?;
+            for &arm in crate::guard::opt_slice(p.arm_pullers, p.narms.max(0) as usize) {
+                batch_puller_reset(&mut *arm)?;
             }
         }
         Ok(())

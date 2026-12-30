@@ -4,9 +4,9 @@ use crate::hooks::{
     sift_rs_un_cells_vqual_oid_ok, sift_rs_un_ext_elem_slots,
 };
 use crate::plan::abi::unnest::{
-    AND_EXPR, CSiftAggPgItem, NOT_EXPR, OR_EXPR, PARAM_EXEC, SAGG_SRC_ELEM, SIFT_AGG_BQ_RELID,
-    SIFT_AGG_JPRES_VATT, SIFT_AGG_MAX_COLS, SIFT_DATEBIN_MONTH_DAY_MAX, SIFT_DATEBIN_MONTH_DAY_MIN,
-    SVD_PG_EXPR, key_bin_idx, vatt_is_presence,
+    AND_EXPR, NOT_EXPR, OR_EXPR, PARAM_EXEC, SAGG_SRC_ELEM, SIFT_AGG_BQ_RELID, SIFT_AGG_JPRES_VATT,
+    SIFT_DATEBIN_MONTH_DAY_MAX, SIFT_DATEBIN_MONTH_DAY_MIN, SVD_PG_EXPR, key_bin_idx,
+    vatt_is_presence,
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::unnest::cells::{
@@ -38,7 +38,6 @@ use sift_abi::pg::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
-use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
 use sift_pg_base::pg::ast::list_iter_ptr;
 fn vqual_atom_ok(
@@ -322,13 +321,7 @@ pub unsafe fn cells_may_raise_inner(spec_ptr: *const CSiftAggSpec) -> Result<boo
             {
                 continue;
             }
-            let mut it = CSiftAggPgItem {
-                expr: ptr::null_mut(),
-                restype: 0,
-                nin: 0,
-                col: [CSiftAggCol::default(); SIFT_AGG_MAX_COLS],
-            };
-            pgexpr_item(spec_ptr, &spec.derive[k as usize], &mut it)?;
+            let it = pgexpr_item(spec_ptr, &spec.derive[k as usize])?;
             if !cells_pgexpr_ok_inner(it.expr.cast())? {
                 return Ok(true);
             }
@@ -370,8 +363,8 @@ pub unsafe fn sift_agg_elem_filter_only(
         let spec = &*spec_ptr;
         let mut other = elem_eval_cols_inner(ee.cast())?;
         let mut only = 0u64;
-        for i in 0..spec.nkeys as usize {
-            let _ = col_dims(spec, &*spec.key.add(i), &mut other)?;
+        for key in crate::guard::opt_slice(spec.key, spec.nkeys as usize) {
+            col_dims(spec, key, &mut other)?;
         }
         for k in 0..spec.nderive as usize {
             let _ = derive_dims(spec, k, &mut other)?;
@@ -421,7 +414,7 @@ pub unsafe fn elem_cells_ok_f2_inner(
             if !ok {
                 break;
             }
-            let k = &*spec.key.add(i as usize);
+            let k = &crate::guard::opt_slice(spec.key, spec.nkeys as usize)[i as usize];
             let act = sift_rs_un_cells_classify_key(SiftRsUnCellsClassifyKeyArgs {
                 k,
                 allow_month,

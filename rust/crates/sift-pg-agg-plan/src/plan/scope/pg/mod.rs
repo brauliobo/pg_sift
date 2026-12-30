@@ -129,9 +129,7 @@ pub fn node_tag(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
 }
 #[inline]
 pub fn list_free(l: u64) -> Result<(), SiftError> {
-    if l != 0 {
-        pg::free_list(u2p(l))?;
-    }
+    unsafe { sift_pg_base::pg::ast::list_free(u2p(l).cast()) };
     Ok(())
 }
 #[inline]

@@ -42,15 +42,15 @@ pub fn join_plan_path(
 ) -> Result<*mut PgNode, SiftError> {
     let cp = join_host::ext::tail::custom_path(best)?;
     let priv_l = crate::pg::node_ptr(cp[2]);
-    let op = list_first(custom_plans.cast())?.cast::<c_void>();
-    let ip = list_nth(custom_plans.cast(), 1)?.cast::<c_void>();
+    let op = list_first(custom_plans.cast())?.cast::<sift_abi::PgNode>();
+    let ip = list_nth(custom_plans.cast(), 1)?.cast::<sift_abi::PgNode>();
     let otl = u64_p(join_host::structs::tail::plan(op.cast())?.1);
     let itl = u64_p(join_host::structs::tail::plan(ip.cast())?.1);
-    let head = list_first(priv_l.cast())?.cast::<c_void>();
-    let okeys = list_nth(priv_l.cast(), 1)?.cast::<c_void>();
-    let ikeys = list_nth(priv_l.cast(), 2)?.cast::<c_void>();
-    let resid_in = list_nth(priv_l.cast(), 3)?.cast::<c_void>();
-    let post_in = list_nth(priv_l.cast(), 4)?.cast::<c_void>();
+    let head = list_first(priv_l.cast())?.cast::<sift_abi::PgNode>();
+    let okeys = list_nth(priv_l.cast(), 1)?.cast::<sift_abi::PgNode>();
+    let ikeys = list_nth(priv_l.cast(), 2)?.cast::<sift_abi::PgNode>();
+    let resid_in = list_nth(priv_l.cast(), 3)?.cast::<sift_abi::PgNode>();
+    let post_in = list_nth(priv_l.cast(), 4)?.cast::<sift_abi::PgNode>();
     let nkeys = list_len(okeys.cast())?;
     let mut ints = list_make_ints(&[
         list_nth_int(head.cast(), 0)?,
@@ -280,8 +280,12 @@ fn project_pair_to_slot(
     }
     join_host::clear_slot(out_slot)?;
     let osl = join_host::complex::tail::slot_values(out_slot, 0)?;
-    let vals = osl.0.cast::<usize>();
-    let nulls = osl.1.cast::<bool>();
+    let (vals, nulls) = unsafe {
+        (
+            crate::guard::opt_slice_mut::<usize>(osl.0.cast(), st.nout),
+            crate::guard::opt_slice_mut(osl.1.cast::<bool>(), st.nout),
+        )
+    };
     for i in 0..st.nout {
         let (v, n) = if st.inner[i] {
             if pair.build.is_null() {
@@ -297,10 +301,8 @@ fn project_pair_to_slot(
             let g = join_host::complex::tail::slot_attr(outer, i64::from(st.resno[i]) as u64)?;
             (g.0 as usize, g.1 != 0)
         };
-        unsafe {
-            *vals.add(i) = v;
-            *nulls.add(i) = n;
-        }
+        vals[i] = v;
+        nulls[i] = n;
     }
     join_host::store_virtual(out_slot)?[0];
     Ok(())
@@ -667,11 +669,11 @@ pub fn join_cscan_exec(
                 let plan = join_host::structs::tail::plan_state(node)?.1;
                 let p2 = join_host::structs::tail::scan(plan)?;
                 let priv_l = p2.3;
-                let ints = list_first(priv_l.cast())?.cast::<c_void>();
-                let oexprs = list_nth(priv_l.cast(), 1)?.cast::<c_void>();
-                let iexprs = list_nth(priv_l.cast(), 2)?.cast::<c_void>();
-                let resid = list_nth(priv_l.cast(), 3)?.cast::<c_void>();
-                let post = list_nth(priv_l.cast(), 4)?.cast::<c_void>();
+                let ints = list_first(priv_l.cast())?.cast::<sift_abi::PgNode>();
+                let oexprs = list_nth(priv_l.cast(), 1)?.cast::<sift_abi::PgNode>();
+                let iexprs = list_nth(priv_l.cast(), 2)?.cast::<sift_abi::PgNode>();
+                let resid = list_nth(priv_l.cast(), 3)?.cast::<sift_abi::PgNode>();
+                let post = list_nth(priv_l.cast(), 4)?.cast::<sift_abi::PgNode>();
                 let ia: Vec<i32> = sift_pg_base::pg::ast::list_iter_int(ints.cast()).collect();
                 let ops = join_host::init_node(
                     list_first(p2.2.cast())?.cast(),

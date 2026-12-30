@@ -46,7 +46,7 @@ unsafe fn two_map_agg(
     ext: Option<&mut CSiftTwoExtPlan>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let oa = &*outer.agg.add(j);
+        let oa = &crate::guard::opt_slice(outer.agg, outer.naggs as usize)[j];
         let am = &mut out.agg[j];
         if oa.nxcols != 0 || oa.fclause != 0 || oa.arg.derive != 0 {
             return Ok(false);
@@ -111,7 +111,7 @@ unsafe fn two_map_agg(
                 return Ok(true);
             }
             if is_key {
-                let ik = &*inner.key.add(idx as usize);
+                let ik = &crate::guard::opt_slice(inner.key, inner.nkeys as usize)[idx as usize];
                 if ik.src == SAGG_SRC_ELEM {
                     am.src = STWO_AGG_DIM_COUNT;
                     am.ecol = ik.slot;
@@ -119,7 +119,7 @@ unsafe fn two_map_agg(
                 }
                 return Ok(false);
             }
-            let ia = &*inner.agg.add(idx as usize);
+            let ia = &crate::guard::opt_slice(inner.agg, inner.naggs as usize)[idx as usize];
             if ia.fclause != 0 || ia.nxcols != 0 || ia.arg.derive != 0 {
                 return Ok(false);
             }
@@ -170,7 +170,7 @@ unsafe fn two_map_agg(
                 }
                 return Ok(true);
             }
-            let ik = &*inner.key.add(idx as usize);
+            let ik = &crate::guard::opt_slice(inner.key, inner.nkeys as usize)[idx as usize];
             if !is_key
                 || ik.src != SAGG_SRC_ATTR
                 || !matches!(cls, SAGG_C_I32 | SAGG_C_I64 | SAGG_C_TEXT)
@@ -212,7 +212,7 @@ unsafe fn two_map_agg(
             if is_key {
                 return Ok(false);
             }
-            let ia = &*inner.agg.add(idx as usize);
+            let ia = &crate::guard::opt_slice(inner.agg, inner.naggs as usize)[idx as usize];
             if ia.nxcols != 0 || ia.arg.derive != 0 {
                 return Ok(false);
             }
@@ -288,12 +288,9 @@ unsafe fn two_map_key(
 ) -> Result<bool, SiftError> {
     unsafe {
         let inner = &*inner_ptr;
-        let ok = if outer_ptr.is_null() {
-            None
-        } else {
-            Some(&*(*outer_ptr).key.add(key_idx as usize))
-        };
-        let has_bin = !outer_ptr.is_null() && key_bin_idx(&*outer_ptr, key_idx).is_some();
+        let outer = outer_ptr.as_ref();
+        let ok = outer.map(|s| &crate::guard::opt_slice(s.key, s.nkeys as usize)[key_idx as usize]);
+        let has_bin = outer.is_some_and(|s| key_bin_idx(s, key_idx).is_some());
         *kp = CSiftTwoKeyPlan::default();
         if allow_ext && allow_spine_var && is_spine_only_expr(in_expr)? {
             *kp = CSiftTwoKeyPlan {
@@ -344,16 +341,18 @@ unsafe fn two_map_key(
             return Ok(false);
         }
         kp.attno = sub_attno as i16;
-        let ik = &*inner.key.add(idx as usize);
+        let ik = &crate::guard::opt_slice(inner.key, inner.nkeys as usize)[idx as usize];
         let is_generic = ok.is_some_and(|o| o.scale == SIFT_AGG_SCALE_DATUM)
             || ok.map_or(Ok(false), |o| agg_key_generic(outer_ptr, o))?
             || agg_key_generic(inner_ptr, ik)?;
-        let is_shifted = allow_ext
-            && !ext_ptr.is_null()
-            && (*ext_ptr).has_month
-            && (*ext_ptr).month_shifted
-            && ((ik.derive > 0
-                && (((*ext_ptr).derive_mask >> ((ik.derive - 1) as u32)) & 1) == 0
+        let ext = ext_ptr.as_ref();
+        let is_shifted = if let Some(ext) = ext
+            && allow_ext
+            && ext.has_month
+            && ext.month_shifted
+        {
+            (ik.derive > 0
+                && ((ext.derive_mask >> ((ik.derive - 1) as u32)) & 1) == 0
                 && month_expr_derive_inner(
                     inner_ptr,
                     ik.derive - 1,
@@ -375,7 +374,10 @@ unsafe fn two_map_key(
                         ptr::null_mut(),
                         ptr::null_mut(),
                         ptr::null_mut(),
-                    )?));
+                    )?)
+        } else {
+            false
+        };
         if allow_month && (month_key_ok(inner_ptr, idx)? || is_shifted) {
             if is_generic || ok.is_some_and(|o| o.scale != 0 || o.typid != ik.typid) || has_bin {
                 return Ok(false);
@@ -392,10 +394,10 @@ unsafe fn two_map_key(
             return Ok(true);
         }
         if allow_ext
-            && !ext_ptr.is_null()
+            && let Some(ext) = ext
             && !has_bin
             && ik.derive > 0
-            && (((*ext_ptr).derive_mask >> ((ik.derive - 1) as u32)) & 1) != 0
+            && ((ext.derive_mask >> ((ik.derive - 1) as u32)) & 1) != 0
         {
             *kp = CSiftTwoKeyPlan {
                 kind: STWO_KEY_DERIVE,
@@ -408,14 +410,15 @@ unsafe fn two_map_key(
             return Ok(true);
         }
         if allow_ext
-            && !ext_ptr.is_null()
+            && let Some(ext) = ext
             && !has_bin
             && ik.derive == 0
             && ik.src == SAGG_SRC_DIM
             && ik.dim == SIFT_AGG_JOINED_DIM
-            && *(*ext_ptr).jexpr_elem_slot.add(ik.slot as usize) >= 0
+            && let slot @ 0.. =
+                crate::guard::opt_slice(ext.jexpr_elem_slot, ext.njexpr as usize)[ik.slot as usize]
         {
-            let slot = i32::from(*(*ext_ptr).jexpr_elem_slot.add(ik.slot as usize));
+            let slot = i32::from(slot);
             *kp = CSiftTwoKeyPlan {
                 kind: STWO_KEY_ELEM,
                 idx: slot,
@@ -428,21 +431,16 @@ unsafe fn two_map_key(
             return Ok(true);
         }
         if allow_ext
-            && !ext_ptr.is_null()
+            && let Some(ext) = ext
             && !has_bin
             && ik.derive == 0
             && ik.src == SAGG_SRC_DIM
             && ik.dim == SIFT_AGG_JOINED_DIM
-            && bms_is_member(ik.slot, (*ext_ptr).jexpr_keys.cast())?
+            && bms_is_member(ik.slot, ext.jexpr_keys.cast())?
         {
-            let (mut dim, mut pay) = (0, 0);
-            if jexpr_injective_dim_pay_inner(
-                inner.ext,
-                ik.slot,
-                (*ext_ptr).lookup_dims,
-                &mut dim,
-                &mut pay,
-            )? {
+            if let Some((dim, pay)) =
+                jexpr_injective_dim_pay_inner(inner.ext, ik.slot, ext.lookup_dims)?
+            {
                 cov.lookup[dim as usize] |= 1u32 << (pay as u32);
             }
             *kp = CSiftTwoKeyPlan {
@@ -455,10 +453,10 @@ unsafe fn two_map_key(
             *key_ecol_out = -1;
             return Ok(true);
         }
-        if !ext_ptr.is_null()
+        if let Some(ext) = ext
             && ik.derive == 0
             && ik.src == SAGG_SRC_DIM
-            && (((*ext_ptr).lookup_dims >> (ik.dim as u32)) & 1) != 0
+            && ((ext.lookup_dims >> (ik.dim as u32)) & 1) != 0
         {
             let native = agg_type_native(ik.typid)?;
             let datum_ok = allow_ext && ik.scale == SIFT_AGG_SCALE_DATUM && !native;
@@ -550,8 +548,9 @@ fn spine_key_in_outer(
         return Ok(-1);
     }
     let olen = list_len(outer_inputs.cast())?;
-    for i in 0..outer.nkeys {
-        let attno = unsafe { (*outer.key.add(i as usize)).attno };
+    let keys = unsafe { crate::guard::opt_slice(outer.key, outer.nkeys as usize) };
+    for (i, key) in keys.iter().enumerate() {
+        let attno = key.attno;
         if attno >= 1
             && attno <= olen
             && pg_equal(
@@ -559,7 +558,7 @@ fn spine_key_in_outer(
                 strip_relabel_const(list_nth(outer_inputs.cast(), attno - 1)?.cast())?.cast(),
             )?
         {
-            return Ok(i);
+            return Ok(i as i32);
         }
     }
     Ok(-1)
@@ -623,8 +622,8 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
         }
         ext.base.inner_elem_dims = inner_elem_dims;
         let mut common_mask = !0u32;
-        for s in 0..outer.nsets as usize {
-            common_mask &= *outer.set_mask.add(s);
+        for &mask in crate::guard::opt_slice(outer.set_mask, outer.nsets as usize) {
+            common_mask &= mask;
         }
         let mut inner_cov = TwoCover {
             elem: inner_elem_dims,
@@ -633,7 +632,7 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
         let (mut outer_cov, mut common_outer_cov) = (TwoCover::default(), TwoCover::default());
         let rdim = sift_agg_cells_range_dim(inner.ext);
         for i in 0..inner.nkeys {
-            let ik = &*inner.key.add(i as usize);
+            let ik = &crate::guard::opt_slice(inner.key, inner.nkeys as usize)[i as usize];
             if rdim >= 0 && ik.src == SAGG_SRC_DIM && ik.dim == rdim {
                 inner_cov.rdim |= 1u32 << (ik.slot as u32);
             } else if ik.derive == 0
@@ -648,14 +647,9 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
                 && ik.dim == SIFT_AGG_JOINED_DIM
                 && bms_is_member(ik.slot, ext.jexpr_keys.cast())?
             {
-                let (mut dim, mut pay) = (0, 0);
-                if jexpr_injective_dim_pay_inner(
-                    inner.ext,
-                    ik.slot,
-                    ext.lookup_dims,
-                    &mut dim,
-                    &mut pay,
-                )? {
+                if let Some((dim, pay)) =
+                    jexpr_injective_dim_pay_inner(inner.ext, ik.slot, ext.lookup_dims)?
+                {
                     ext.lookup_group_pay[dim as usize] |= 1u32 << (pay as u32);
                 }
             } else if allow_month
@@ -674,7 +668,7 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
         let olen = list_len(outer_inputs.cast())?;
         let mut outer_month_idx = -1;
         for i in 0..outer.nkeys {
-            let ok = &*outer.key.add(i as usize);
+            let ok = &crate::guard::opt_slice(outer.key, outer.nkeys as usize)[i as usize];
             if ok.attno < 1 || ok.attno > olen {
                 return Ok(false);
             }

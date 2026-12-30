@@ -401,12 +401,16 @@ pub fn scan_members(st: &mut ScopeScanRt, si: usize, snap: u64) -> Result<(), Si
             let bytes = cap as usize * mem::size_of::<CSiftScopeMemberWeight>();
             weights.entries = exec::huge_zero(cur_cx, bytes as u64)?.cast();
             weights.mask = (cap - 1) as u32;
-            for i in 0..src.members.n as usize {
-                let mv = (*src.members.member.add(i)) as u64;
+            let n = src.members.n as usize;
+            for (i, &member) in crate::guard::opt_slice(src.members.member, n)
+                .iter()
+                .enumerate()
+            {
+                let mv = member as u64;
                 let cnt = if sp.once || src.members.nkeys.is_null() {
                     1
                 } else {
-                    *src.members.nkeys.add(i)
+                    crate::guard::opt_slice(src.members.nkeys, n)[i]
                 };
                 let slot = weight_entry(&weights, mv)?;
                 *slot = CSiftScopeMemberWeight {
@@ -622,7 +626,7 @@ pub fn scan_run_groups(
                     )?[0],
                 );
                 if by_key {
-                    *st.groups.add(g) = st.group;
+                    crate::guard::opt_slice_mut(st.groups, ng)[g] = st.group;
                 }
                 for i in 0..ns {
                     let idx = i * ng + g;
@@ -705,13 +709,16 @@ pub fn scan_next(node: *mut PgNode, st: &mut ScopeScanRt) -> Result<*mut PgNode,
         }
         let natts = sl.1 as usize;
         while st.key_at < st.nscope_keys {
-            let grp = *st.groups.add(st.key_at as usize);
+            let grp =
+                crate::guard::opt_slice(st.groups, st.nscope_keys as usize)[st.key_at as usize];
             if grp.is_null() {
                 break;
             }
             if exec::host_operation(exec::HostOperation::Group, grp, 3, [sl.2, sl.3])?[0] != 0 {
-                *u2p::<u64>(sl.2).add(natts - 1) = *st.scope_keys.add(st.key_at as usize);
-                *u2p::<bool>(sl.3).add(natts - 1) = false;
+                crate::guard::opt_slice_mut(u2p::<u64>(sl.2), natts)[natts - 1] =
+                    crate::guard::opt_slice(st.scope_keys, st.nscope_keys as usize)
+                        [st.key_at as usize];
+                crate::guard::opt_slice_mut(u2p::<bool>(sl.3), natts)[natts - 1] = false;
                 return Ok(exec::store_virtual(slot)?);
             }
             st.key_at += 1;

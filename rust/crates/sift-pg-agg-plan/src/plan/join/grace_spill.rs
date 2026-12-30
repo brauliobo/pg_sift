@@ -79,7 +79,7 @@ impl GraceJoin {
                     if (i & 1023) == 0 {
                         check_interrupt()?;
                     }
-                    let r = *old.rows.add(i as usize);
+                    let r = crate::guard::opt_slice(old.rows, old.nrows as usize)[i as usize];
                     let part = spill_part_of(r.hash, nparts);
                     let pay = r.data.add(r.klen as usize);
                     if part == keep {
@@ -119,7 +119,8 @@ impl GraceJoin {
                         false
                     };
                     if !skip_semi {
-                        next = *(*tab).head.add(((hash as u32) & (hcap - 1)) as usize);
+                        next = crate::guard::opt_slice((*tab).head, hcap as usize)
+                            [((hash as u32) & (hcap - 1)) as usize];
                     }
                 }
             }
@@ -176,7 +177,7 @@ impl GraceJoin {
     unsafe fn unmatched_build(t: &GjTab, bord: &mut u32, pair_out: *mut CSiftJoinPair) -> bool {
         unsafe {
             while *bord < t.nrows {
-                let r = &*t.rows.add(*bord as usize);
+                let r = &crate::guard::opt_slice(t.rows, t.nrows as usize)[*bord as usize];
                 *bord += 1;
                 if r.matched == 0 {
                     *pair_out = CSiftJoinPair {
@@ -399,7 +400,8 @@ pub unsafe fn sift_rs_gjoin_next_step(
     pair_out: *mut CSiftJoinPair,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let j = &mut *(*h).inner;
+        let handle = &mut *h;
+        let j = handle.inner.as_mut();
         if !j.probing {
             return Err(SiftError::invariant(
                 "hash join: finished before the build side was done",
@@ -539,7 +541,8 @@ pub unsafe fn sift_rs_gjoin_probe_confirm(
     pair_out: *mut CSiftJoinPair,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let j = &mut *(*h).inner;
+        let handle = &mut *h;
+        let j = handle.inner.as_mut();
         let (r_ptr, cand) = (j.cursor.pending_row, j.cursor.pending_cand);
         j.cursor.pending_row = ptr::null_mut();
         if matched && !r_ptr.is_null() {

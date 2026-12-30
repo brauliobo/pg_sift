@@ -408,8 +408,7 @@ pub fn plan_pairs_groups_ok(p: *mut CScopePlan) -> Result<bool, SiftError> {
         let pl = &mut *p;
         let pid = scope_pg::relation_base(pl.pairs.cast())?.0 as i32;
         for lr in ScopePlanView::new(pl).lookup_rels() {
-            if lr.rel == pl.pairs
-                || bms_is_member(pid, scope_pg::relation_shape(lr.rel.cast())?.1)?
+            if lr.rel == pl.pairs || bms_is_member(pid, scope_pg::relation_shape(lr.rel.cast())?.1)?
             {
                 return Ok(true);
             }
@@ -704,7 +703,8 @@ fn topk_output(p: *mut CScopePlan, target: *mut sift_abi::PgNode) -> Result<bool
         pl.scan_spec = FromZeros::new_zeroed();
         let _ = exec::set_aggspec_relid((&raw mut pl.scan_spec).cast(), relid)?;
         pl.scan_spec.is_table = pl.index.is_null();
-        pl.scan_spec.key = pg_alloc_typed::<CSiftAggCol>(exprs_iter.len().max(1), false)?;
+        let capacity = exprs_iter.len().max(1);
+        pl.scan_spec.key = pg_alloc_typed::<CSiftAggCol>(capacity, true)?;
         for e in exprs_iter {
             let is_key = key_var(p, u2p(e))?;
             let is_var = tag(e)? == 1;
@@ -753,8 +753,8 @@ fn topk_output(p: *mut CScopePlan, target: *mut sift_abi::PgNode) -> Result<bool
                 return Ok(false);
             }
             let ety = expr_type_mod_coll(e)?.0;
-            *(pl.scan_spec.key.cast_mut()).add(pl.scan_spec.nkeys as usize) =
-                plain_agg_col(what, ety, 0);
+            crate::guard::opt_slice_mut(pl.scan_spec.key.cast_mut(), capacity)
+                [pl.scan_spec.nkeys as usize] = plain_agg_col(what, ety, 0);
             pl.scan_spec.nkeys += 1;
             let _ = tail::target_list_add((&raw mut pl.fact_tlist).cast(), copy_obj(e)?)?;
         }
@@ -762,7 +762,7 @@ fn topk_output(p: *mut CScopePlan, target: *mut sift_abi::PgNode) -> Result<bool
         let tds = pg_alloc_typed::<CScopeTopkDim>(pl.ndim_rels.max(0) as usize, true)?;
         pl.spec.topk_dims = tds.cast();
         for (k, dr) in ScopePlanView::new(pl).dim_rels().iter().enumerate() {
-            let td = &mut *tds.add(k);
+            let td = &mut crate::guard::opt_slice_mut(tds, pl.ndim_rels as usize)[k];
             td.left = dr.left;
             td.pk_index = if dim_needed[k] { dr.pk_index } else { 0 };
             if dim_needed[k] {

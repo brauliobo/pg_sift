@@ -42,11 +42,10 @@ use core::ptr;
 use sift_abi::{HostPlannerInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{
-    CSiftAggXCmp, CSiftAggXTest, SIFT_AGG_MAX_FCOLS, SIFT_AGG_XCMPS, SIFT_AGG_XELEM_COLS,
-    SIFT_AGG_XSTREAMS, SIFT_AGG_XTESTS,
+    CSiftAggXCmp, CSiftAggXTest, SIFT_AGG_XCMPS, SIFT_AGG_XELEM_COLS, SIFT_AGG_XSTREAMS,
+    SIFT_AGG_XTESTS,
 };
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_agg_abi::core_filter_eval::CSiftClause;
 pub const EXISTS_ROW_OPERATORS: f64 = 50.0;
 pub const VECTOR_TEST_ROW_OPERATORS: f64 = 8.0;
 #[repr(C)]
@@ -192,54 +191,56 @@ fn cand_of(
 ) -> Result<*mut TestCand, SiftError> {
     let c = mcxt_alloc(ptr::null_mut(), size_of::<TestCand>(), true)?.cast::<TestCand>();
     unsafe {
-        (*c).node = test_node(root, clause.cast(), table, &mut (*c).negated)?.cast();
-        (*c).r#where = r#where.cast();
+        let c = &mut *c;
+        c.node = test_node(root, clause.cast(), table, &mut c.negated)?.cast();
+        c.r#where = r#where.cast();
         let td = if !r#where.is_null() {
             let mut r = requests::PlanAction::default();
             r.arg0 = test_dims as *mut sift_abi::PgNode;
             r.arg1 = r#where as *mut sift_abi::PgNode;
             r.execute(41)?.arg0.cast::<CSiftAggExistsTestDim>()
-        } else if !(*c).node.is_null() && node_inspect((*c).node.cast())?.tag == TAG_SUBPLAN {
+        } else if !c.node.is_null() && node_inspect(c.node.cast())?.tag == TAG_SUBPLAN {
             let r = requests::PlanAction {
                 arg0: test_dims as *mut sift_abi::PgNode,
-                arg1: (*c).node.cast_mut(),
+                arg1: c.node.cast_mut(),
                 ..Default::default()
             };
             r.execute(42)?.arg0.cast::<CSiftAggExistsTestDim>()
         } else {
             ptr::null()
         };
-        (*c).td = td;
+        c.td = td;
         if !td.is_null() {
-            let ri = (*td).ri;
+            let td = &*td;
+            let ri = td.ri;
             let bad_ri = if !ri.is_null() {
                 let rin = node_inspect(ri.cast())?;
                 rin.i32s[1] == 0
                     || rin.i32s[2] != 0
-                    || ((*c).negated && !bms_is_empty(rin.ptrs[1].cast())?)
+                    || (c.negated && !bms_is_empty(rin.ptrs[1].cast())?)
             } else {
                 false
             };
-            if bad_ri || (*c).node.is_null() || node_inspect((*c).node.cast())?.tag != TAG_SUBPLAN {
+            if bad_ri || c.node.is_null() || node_inspect(c.node.cast())?.tag != TAG_SUBPLAN {
                 return Ok(ptr::null_mut());
             }
-            (*c).sp = (*td).sp;
-            (*c).sub = (*td).sub;
+            c.sp = td.sp;
+            c.sub = td.sub;
             return Ok(c);
         }
-        if (*c).node.is_null() {
+        if c.node.is_null() {
             return Ok(ptr::null_mut());
         }
-        if node_inspect((*c).node.cast())?.tag == TAG_SUBPLAN {
-            (*c).sp = exists_subplan(root, (*c).node.cast(), &mut (*c).sub)?.cast();
-            if (*c).sp.is_null() {
+        if node_inspect(c.node.cast())?.tag == TAG_SUBPLAN {
+            c.sp = exists_subplan(root, c.node.cast(), &mut c.sub)?.cast();
+            if c.sp.is_null() {
                 return Ok(ptr::null_mut());
             }
         }
-        if !aggplan_for_pres.is_null() && (*c).sp.is_null() {
+        if !aggplan_for_pres.is_null() && c.sp.is_null() {
             let pr = requests::PlanTarget {
                 arg0: aggplan_for_pres as *mut sift_abi::PgNode,
-                arg1: (*c).node.cast_mut(),
+                arg1: c.node.cast_mut(),
                 ..Default::default()
             };
             if pr.execute(46)?.i32s[0] != 0 {
@@ -783,21 +784,14 @@ unsafe fn outer_cmp(
     Ok(true)
 }
 fn elem_clause_ok(q: *mut sift_abi::handles::Expr) -> Result<bool, SiftError> {
-    unsafe {
-        let mut clause: CSiftClause = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut col = [0; SIFT_AGG_MAX_FCOLS];
-        let mut nvec = 0;
-        unnest_elem_clause_exec_inner(
-            mcxt_current()?,
-            list_make1(q.cast())?.cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            true,
-            &mut clause,
-            col.as_mut_ptr(),
-            &mut nvec,
-        )
-    }
+    Ok(unnest_elem_clause_exec_inner(
+        mcxt_current()?,
+        list_make1(q.cast())?.cast(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        true,
+    )?
+    .is_some())
 }
 unsafe fn add_cmp(
     p: *mut crate::plan::abi::rewrite::CAggPlan,
@@ -861,6 +855,21 @@ unsafe fn add_or(
         Ok(arms.is_null() || elem_clause_ok(unnest_or_arms_inner(arms.cast())?.cast())?)
     }
 }
+fn bind_case_node(
+    n: *mut sift_abi::PgNode,
+    ctx: *mut TestCand,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    unsafe {
+        if n.is_null() {
+            return Ok(ptr::null_mut());
+        }
+        let c = &*ctx;
+        if pg_equal(n.cast_const().cast(), c.bind.cast())? {
+            return pg_copy(c.value.cast());
+        }
+        mutator_recurse(n.cast(), (bind_case_cb as *mut u8).cast(), ctx.cast())
+    }
+}
 unsafe extern "C" fn bind_case_cb(
     n: *mut c_void,
     ctx: *mut c_void,
@@ -868,16 +877,7 @@ unsafe extern "C" fn bind_case_cb(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     unsafe {
-        let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
-            if n.is_null() {
-                return Ok(ptr::null_mut());
-            }
-            let c = &*ctx.cast::<TestCand>();
-            if pg_equal(n.cast_const().cast(), c.bind.cast())? {
-                return pg_copy(c.value.cast());
-            }
-            mutator_recurse(n.cast(), (bind_case_cb as *mut u8).cast(), ctx.cast())
-        })();
+        let res = bind_case_node(n.cast(), ctx.cast());
         cb_finish((res).map(|p| p.cast()), n, st, err)
     }
 }
@@ -897,11 +897,7 @@ pub unsafe fn exists_quals(
             let clause = if cand.bind.is_null() {
                 ri.ptrs[0]
             } else {
-                let mut st = SiftStatus::Ok;
-                let mut eb = SiftErrBuf::default();
-                let res = bind_case_cb(ri.ptrs[0], b.cand as *mut _, &mut st, &mut eb);
-                sift_pg_base::pg::error::check_status(st, &eb)?;
-                res
+                bind_case_node(ri.ptrs[0].cast(), b.cand.cast_mut())?.cast()
             };
             if exists_has_subplan_param_inner(clause.cast_const().cast(), cand.sp.cast())? {
                 let cn = node_inspect(clause.cast_const().cast())?;

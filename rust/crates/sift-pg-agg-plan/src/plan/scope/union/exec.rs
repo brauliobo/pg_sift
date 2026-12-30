@@ -699,8 +699,10 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                                     st.outer_natts,
                                 );
                             }
-                            *dst_vals.add(st.outer_natts) = 0;
-                            *u2p::<bool>(sc_sl.3).add(st.outer_natts) = true;
+                            crate::guard::opt_slice_mut(dst_vals, st.outer_natts + 1)
+                                [st.outer_natts] = 0;
+                            crate::guard::opt_slice_mut(u2p::<bool>(sc_sl.3), st.outer_natts + 1)
+                                [st.outer_natts] = true;
                             let _ = exec::store_virtual(scan_slot)?;
                         } else {
                             let _ = exec::copy_slot(scan_slot, slot)?;
@@ -740,8 +742,10 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                         }
                         if st.has_inner_col {
                             let sc_sl = exec::slot_cells(scan_slot)?;
-                            *u2p::<u64>(sc_sl.2).add(st.outer_natts) = ev.0;
-                            *u2p::<bool>(sc_sl.3).add(st.outer_natts) = false;
+                            crate::guard::opt_slice_mut(u2p::<u64>(sc_sl.2), sc_sl.1 as usize)
+                                [st.outer_natts] = ev.0;
+                            crate::guard::opt_slice_mut(u2p::<bool>(sc_sl.3), sc_sl.1 as usize)
+                                [st.outer_natts] = false;
                         }
                         res_slot = if !proj_info.is_null() {
                             exec::project(proj_info)?.cast()

@@ -864,14 +864,15 @@ pub fn route_unpack_inner(l: u64) -> Result<*mut CSiftAggScopeRoute, SiftError> 
         ptr::null_mut()
     };
     unsafe {
-        (*r).ord = ord;
-        (*r).keys = keys.cast();
-        (*r).once = once;
-        (*r).dim = dim;
-        (*r).joined = joined;
-        (*r).summary_oid = summary_oid;
-        (*r).share = share;
-        (*r).next = next;
+        let route = &mut *r;
+        route.ord = ord;
+        route.keys = keys.cast();
+        route.once = once;
+        route.dim = dim;
+        route.joined = joined;
+        route.summary_oid = summary_oid;
+        route.share = share;
+        route.next = next;
     }
     Ok(r)
 }
