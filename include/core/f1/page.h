@@ -481,7 +481,7 @@ sift_extlist_init(SiftExtentList *l)
 	l->n = 0;
 	l->cap = 8;
 	l->max = SIFT_MAX_EXTENTS;
-	l->ext = palloc(l->cap * sizeof(SiftExtent));
+	l->ext = palloc_array(SiftExtent, l->cap);
 }
 static inline void
 sift_extlist_add(SiftExtentList *l, BlockNumber blk)
@@ -500,7 +500,7 @@ sift_extlist_add(SiftExtentList *l, BlockNumber blk)
 	if (l->n == l->cap)
 	{
 		l->cap *= 2;
-		l->ext = repalloc(l->ext, l->cap * sizeof(SiftExtent));
+		l->ext = repalloc_array(l->ext, SiftExtent, l->cap);
 	}
 	l->ext[l->n++] = (SiftExtent) {blk, 1};
 }

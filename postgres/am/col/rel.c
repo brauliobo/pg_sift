@@ -76,8 +76,8 @@ void sift_col_make_row(SiftColRel *r, ItemPointer tid, const Datum *values, cons
 	int			ncols = sc->ncols;
 	row->tid = *tid;
 	row->ncols = ncols;
-	row->val = palloc0(ncols * sizeof(SiftColValue));
-	row->elem = palloc0(ncols * sizeof(SiftColValue *));
+	row->val = palloc0_array(SiftColValue, ncols);
+	row->elem = palloc0_array(SiftColValue *, ncols);
 	for (int a = 1; a <= r->natts; a++) {
 		const SiftColDef *def = &sc->cols[r->first[a]];
 		if (r->json[a])
@@ -599,7 +599,9 @@ SIFT_PG_LEAF(sift_root_pg_verify,
 		info->ii_Concurrent = true;
 		table_index_build_scan(arg_p0, (*arg_p1), info, true, false, f1a3_vfy_heap_cb, (*arg_p3), table_beginscan_strat(arg_p0, (*arg_p2), 0, NULL, true, false));
 	} else if (k == 4) {
-		void	   *copy = memcpy(palloc((Size) arg_u640), (*arg_p2), (Size) arg_u640);
+		void	   *copy = palloc(Max((Size) arg_u640, 1));
+		if (arg_u640 > 0)
+			memcpy(copy, (*arg_p2), (Size) arg_u640);
 		sift_col_shape_values(arg_p0, PointerGetDatum(copy), (*arg_p1));
 		pfree(copy);
 	} else if (k == 5) {

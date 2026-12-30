@@ -70,7 +70,7 @@ typedef struct R3RowsPrefix {
 static Datum r3_text_datum_raw(const uint8 *p, uint32 len, char *sbuf) {
 	return len > SHORT_TEXT_MAX ? PointerGetDatum(cstring_to_text_with_len((const char *)p, (int)len))
 								: (SET_VARSIZE_SHORT(sbuf, len + VARHDRSZ_SHORT),
-								   memcpy(sbuf + VARHDRSZ_SHORT, p, len), PointerGetDatum(sbuf));
+								   (len > 0 ? memcpy(sbuf + VARHDRSZ_SHORT, p, len) : NULL), PointerGetDatum(sbuf));
 }
 static Datum r3_key_datum_raw(const SiftAggSpec *spec, Oid base_typid, int k, const SiftVec *v, uint16 row, bool *isnull, char *sbuf) {
 	const SiftAggCol *c = &spec->key[k];
@@ -343,7 +343,7 @@ SiftStatus sift_pg_gtopk_init(int64 num0, int64 *num1, void *ptr0, void *ptr1, v
 {
 	SIFT_LEAF_TRY(
 		const SiftAggTopKItem *it = ptr2;
-		SortSupportData *ss = MemoryContextAllocZero(ptr0, Max((int)num0, 1) * sizeof(SortSupportData));
+		SortSupportData *ss = MemoryContextAllocZero(ptr0, mul_size((Size) Max((int)num0, 1), sizeof(SortSupportData)));
 		for (int i = 0; i < (int)num0; i++) {
 			ss[i] = (SortSupportData){.ssup_cxt = ptr0,
 									  .ssup_collation = it[i].collid,
@@ -697,7 +697,7 @@ SiftStatus sift_rank_begin_pg(RankPgState *pg, EState *estate, int flags, CRankK
 		pg->tupcxt = BumpContextCreate(pcxt, "sift rank sort tuples", ALLOCSET_DEFAULT_MINSIZE, SIFT_MEM_INIT_BLOCK, SIFT_MEM_MAX_BLOCK);
 		pg->rowcxt = AllocSetContextCreate(pcxt, "sift rank sort row", ALLOCSET_SMALL_SIZES);
 		pg->nkeys = list_length(att);
-		pg->ssup = palloc0((Size) pg->nkeys * sizeof(SortSupportData));
+		pg->ssup = palloc0_array(SortSupportData, pg->nkeys);
 		outerPlanState(&pg->css) = ExecInitNode(outerPlan(cs), estate, flags & ~(EXEC_FLAG_REWIND | EXEC_FLAG_BACKWARD | EXEC_FLAG_MARK));
 		for (int k = 0; k < pg->nkeys; k++) {
 			AttrNumber	a = (AttrNumber) list_nth_int(att, k);

@@ -578,8 +578,8 @@ SiftStatus sift_f2s3_pin_win_take_check_try(F2Scan *s, SiftF2PartPin *pin, const
 SiftStatus sift_f2s3_pin_win_table_preds_try(MemoryContext cx, const SiftColSchema *schema, const SiftColPred *preds, int npreds, SiftCfiltPred **tcf_out, bool **tcf_ok_out, bool *ok_out, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
-		SiftCfiltPred *compiled = MemoryContextAlloc(cx, Max(npreds, 1) * sizeof(*compiled));
-		bool *valid = MemoryContextAllocZero(cx, Max(npreds, 1) * sizeof(bool));
+		SiftCfiltPred *compiled = MemoryContextAlloc(cx, mul_size((Size) Max(npreds, 1), sizeof(*compiled)));
+		bool *valid = MemoryContextAllocZero(cx, mul_size((Size) Max(npreds, 1), sizeof(bool)));
 		bool ok = true;
 		for (int k = 0; ok && k < npreds; k++) {
 			valid[k] = sift_cfilt_compile(&compiled[k], &schema->cols[preds[k].col], &preds[k]);
@@ -604,8 +604,8 @@ SiftStatus f2e_pin_predicates(MemoryContext cx, Relation rel, const SiftColSchem
 				pp->cf = filters;
 			else if (count > 0) {
 				MemoryContext old = MemoryContextSwitchTo(cx);
-				pp->cf =
-					memcpy(palloc(count * sizeof(*filters)), filters, count * sizeof(*filters));
+				Size cf_bytes = mul_size((Size) count, sizeof(*filters));
+				pp->cf = memcpy(palloc(cf_bytes), filters, cf_bytes);
 				sift_f2_part_cfilt(rel, pin->part, schema, pp->exc, nexc, preds, count, valid,
 								   pp->cf);
 				MemoryContextSwitchTo(old);

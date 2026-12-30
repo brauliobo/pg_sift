@@ -546,6 +546,7 @@ sift_pg_f2_du_fast_sift(uint32 op, DeleteMetadata *r) {
 		if (k == 3) {
 			sift_part_gen_idx_free(DU_M(SiftPartGenIndex, r->relation));
 			pfree(r->relation);
+			r->relation = NULL;
 		}
 		else if (k == 4)
 			r->value = sift_part_appends(&((Relation) r->relation)->rd_locator, (uint32) r->value);
@@ -841,8 +842,10 @@ du_op_uniq(uint32 op, UniqueIndex *r) {
 		else if (k == 1) {
 			TupleTableSlot *put = DU_M(TupleTableSlot, r->heap);
 			ExecClearTuple(put);
-			memcpy(put->tts_values, r->key, (Size) r->mode * sizeof(Datum));
-			memcpy(put->tts_isnull, r->slot, (Size) r->mode * sizeof(bool));
+			if (r->mode > 0) {
+				memcpy(put->tts_values, r->key, (Size) r->mode * sizeof(Datum));
+				memcpy(put->tts_isnull, r->slot, (Size) r->mode * sizeof(bool));
+			}
 			ExecStoreVirtualTuple(put);
 			tuplesort_puttupleslot(DU_M(Tuplesortstate, r->index), put);
 		}

@@ -469,7 +469,7 @@ SIFT_PG_LEAF(sift_root_pg_column, (int32 arg_i320, void **arg_p1, int32 *arg_i32
 			rel->f1 = palloc0(sizeof(SiftColF1Rel));
 			(*arg_i322) = sift_conn_leaves((*arg_p0), (*arg_p2), arg_i323, arg_i324, rel->f1->conn_found, &rel->f1->nconn);
 		} else {
-			rel->f1->policy = palloc(rel->schema->ncols * sizeof(SiftCcPolicy));
+			rel->f1->policy = palloc_array(SiftCcPolicy, rel->schema->ncols);
 			sift_col_parse_compression((*arg_p0), (*arg_p2), rel->schema->ncols, rel->f1->policy);
 		}
 	} else if (k == 2)
@@ -530,7 +530,7 @@ SIFT_PG_LEAF(sift_root_pg_query, (int32 arg_i320, void *arg_p0, void **arg_p1, v
 	} else if (k == 2) {
 		PlannedStmt *ps = arg_p0;
 		int			n = sift_result_rel_count(ps);
-		Oid		   *arr = n > 0 ? palloc(n * sizeof(Oid)) : NULL;
+		Oid		   *arr = n > 0 ? palloc_array(Oid, n) : NULL;
 		int			i = 0;
 		if (n > 0)
 			sift_result_rel_collect(ps, arr, i);

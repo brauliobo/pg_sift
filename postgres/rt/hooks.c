@@ -759,13 +759,14 @@ jb_fill(JbCache *c, MemoryContext cx, int n, const Oid *types) {
 			if (c->slot[i].pre)
 				pfree(c->slot[i].pre);
 		pfree(c->types);
-		pfree(c->slot);
+		if (c->slot)
+			pfree(c->slot);
 		c->types = NULL;
 		c->slot = NULL;
 		c->n = 0;
 	}
-	c->types = MemoryContextAlloc(cx, Max(n, 1) * sizeof(Oid));
-	c->slot = MemoryContextAllocZero(cx, Max(n, 1) * sizeof(JbSlot));
+	c->types = MemoryContextAlloc(cx, mul_size((Size) Max(n, 1), sizeof(Oid)));
+	c->slot = MemoryContextAllocZero(cx, mul_size((Size) Max(n, 1), sizeof(JbSlot)));
 	c->n = 0;
 	for (int i = 0; i < n; i++) {
 		JbSlot *s = &c->slot[i];

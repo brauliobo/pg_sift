@@ -301,7 +301,7 @@ BM25_RUNTIME_LEAF(sift_bm25_pg_regex, (int64 arg_i0, int64 *arg_i1, void *arg_p0
 	if (sub == 0 || sub == 2) {
 		pg_wchar	wstack[WBUF_LEN];
 		int			len = (int) (*arg_i1);
-		pg_wchar   *w = len < WBUF_LEN ? wstack : palloc((Size) (len + 1) * sizeof(pg_wchar));
+		pg_wchar   *w = len < WBUF_LEN ? wstack : palloc_array(pg_wchar, (Size) len + 1);
 		int			wl = pg_mb2wchar_with_len((const char *) (sub == 0 ? arg_p0 : (*arg_p1)), w, len);
 		regex_t    *re = sub == 0 ? palloc0(sizeof(regex_t)) : (regex_t *) arg_p0;
 		int			rc = sub == 0 ? pg_regcomp(re, w, wl, REG_ADVANCED | REG_NOSUB, C_COLLATION_OID) : pg_regexec(re, w, wl, 0, NULL, 0, NULL, 0);
@@ -324,7 +324,7 @@ BM25_RUNTIME_LEAF(sift_bm25_pg_regex, (int64 arg_i0, int64 *arg_i1, void *arg_p0
 		int			rc = pg_regprefix((regex_t *) arg_p0, &w, &n);
 		(*arg_b0) = (rc == REG_PREFIX || rc == REG_EXACT);
 		if ((*arg_b0)) {
-			char	   *buf = palloc(n * (size_t) pg_database_encoding_max_length() + 1);
+			char	   *buf = palloc(add_size(mul_size((Size) n, (Size) pg_database_encoding_max_length()), 1));
 			int			mlen = pg_wchar2mb_with_len(w, buf, (int) n);
 			pfree(w);
 			(*arg_p1) = buf;

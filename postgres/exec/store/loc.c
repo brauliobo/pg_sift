@@ -591,7 +591,7 @@ SiftStatus f2e_slab_visible(Snapshot snap, const TransactionId *xmin, const Comm
 SiftStatus f2e_slab_part(Relation rel, const SiftPartSpec *spec, SiftRowBuf *buffer, SiftPartDesc *desc, uint32 part_id, SiftPart **part, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
-		SiftColIn *cols = palloc(Max(spec->ncols, 1) * sizeof(*cols));
+		SiftColIn *cols = palloc_array(SiftColIn, Max(spec->ncols, 1));
 		SiftRows rows = sift_rowbuf_rows(buffer, cols, spec);
 		*part = sift_part_rows_in_memory(rel, part_id, SIFT_TIER_HOT_L0, &rows, desc);
 	); }

@@ -71,7 +71,8 @@ SiftStatus sift_vx_index(SiftAggInput *in, const IndexOptInfo *ix)
 SiftStatus sift_vx_relation(SiftAggInput *in, Relation idx) {
 	in->indexoid = RelationGetRelid(idx);
 	in->nkeys = idx->rd_index->indnatts;
-	memcpy(in->keys, idx->rd_index->indkey.values, in->nkeys * sizeof(AttrNumber));
+	if (in->nkeys > 0)
+		memcpy(in->keys, idx->rd_index->indkey.values, (Size) in->nkeys * sizeof(AttrNumber));
 	return SIFT_STATUS_OK;
 }
 SiftStatus sift_vx_table(SiftAggInput *in, Relation rel) {
@@ -332,8 +333,10 @@ SiftStatus sift_vx_step(MemoryContext ctx, TupleTableSlot *src, TupleTableSlot *
 		(*result) = got;
 		if (got) { {
 				ExecClearTuple(in);
-				memcpy(in->tts_values, slot->tts_values, natts * sizeof(Datum));
-				memcpy(in->tts_isnull, slot->tts_isnull, natts * sizeof(bool));
+				if (natts > 0) {
+					memcpy(in->tts_values, slot->tts_values, (Size) natts * sizeof(Datum));
+					memcpy(in->tts_isnull, slot->tts_isnull, (Size) natts * sizeof(bool));
+				}
 				memset(in->tts_isnull + natts, true, (in->tts_tupleDescriptor->natts - natts) * sizeof(bool));
 				ExecStoreVirtualTuple(in);
 				ec->ecxt_scantuple = in;
@@ -349,8 +352,10 @@ SiftStatus sift_vx_step(MemoryContext ctx, TupleTableSlot *src, TupleTableSlot *
 	); }
 SiftStatus sift_vx_slot(TupleTableSlot *src, TupleTableSlot *dest, int64 count, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		slot_getsomeattrs(src, count);
-		memcpy(dest->tts_values, src->tts_values, count * sizeof(Datum));
-		memcpy(dest->tts_isnull, src->tts_isnull, count * sizeof(bool));
+		if (count > 0) {
+			memcpy(dest->tts_values, src->tts_values, (Size) count * sizeof(Datum));
+			memcpy(dest->tts_isnull, src->tts_isnull, (Size) count * sizeof(bool));
+		}
 	); }
 SiftStatus sift_vx_end(SiftAggSweep *sweep, TupleTableSlot *input, TupleTableSlot *output, ExprContext *ctx, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		if (sweep)
@@ -580,7 +585,8 @@ SiftStatus sift_ca_index(bool *flag0, bool *flag1, bool *flag2, bool *flag3, voi
 				oidvector *ic = (oidvector *)DatumGetPointer(
 					SysCacheGetAttrNotNull(INDEXRELID, it, Anum_pg_index_indclass));
 				*index2 = Min(ic->dim1, *index2);
-				memcpy(arg0, ic->values, (size_t)*index2 * sizeof(Oid));
+				if (*index2 > 0)
+					memcpy(arg0, ic->values, (size_t)*index2 * sizeof(Oid));
 			}
 			((*oid0) = 0, (*oid1) = 0, (*oid2) = am, (*index0) = ((Form_pg_index)GETSTRUCT(it))->indnkeyatts,
 			 (*index1) = ((Form_pg_index)GETSTRUCT(it))->indnatts, (*flag0) = true,

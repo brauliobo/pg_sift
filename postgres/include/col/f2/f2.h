@@ -680,8 +680,9 @@ typedef struct SiftF2Spans
 static inline void
 sift_f2_spans_release(SiftF2Spans *spans)
 {
-	if (spans->items != spans->local)
+	if (spans->items != NULL && spans->items != spans->local)
 		pfree(spans->items);
+	spans->items = spans->local;
 }
 extern int	sift_f2_granule_spans(Relation rel, const SiftPart *part, const SiftF2Rel *f, const SiftF2KeySet *ks, const struct SiftKeyPlan *plan, SiftF2Spans *out, MemoryContext cx);
 struct SiftPendDelIndex;

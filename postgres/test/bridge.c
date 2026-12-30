@@ -153,8 +153,8 @@ static TestCore * core_new(EState *estate, Oid indexoid, bool sorted, const Sift
 		c->valid[i] = palloc_aligned(SIFT_VEC_WORDS * sizeof(uint64), SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
 	}
 	for (int m = 0; m < in->nmasks; m++) {
-		c->mbits[m] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
-		c->mvalid[m] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
+		c->mbits[m] = palloc0_array(uint64, SIFT_VEC_WORDS);
+		c->mvalid[m] = palloc0_array(uint64, SIFT_VEC_WORDS);
 		c->masks[m] = (SiftVexprMaskIn) {.bits = c->mbits[m],.valid = c->mvalid[m]};
 	}
 	MemoryContextSwitchTo(old);
@@ -516,10 +516,10 @@ SiftTestTable * sift_test_load_rows(MemoryContext cx, EState *estate, Oid indexo
 	for (int i = 0; i < t->nkeys; i++)
 		t->keys[i] = index->rd_index->indkey.values[i];
 	t->desc = CreateTupleDescCopy(RelationGetDescr(heap));
-	t->rows = palloc(cap * sizeof(HeapTuple));
+	t->rows = palloc_array(HeapTuple, cap);
 	while (table_scan_getnextslot(scan, ForwardScanDirection, slot)) {
 		if (t->nrows == cap)
-			t->rows = repalloc(t->rows, (cap *= 2) * sizeof(HeapTuple));
+			t->rows = repalloc_array(t->rows, HeapTuple, (cap *= 2));
 		t->rows[t->nrows++] = ExecCopySlotHeapTuple(slot);
 	}
 	ExecDropSingleTupleTableSlot(slot);

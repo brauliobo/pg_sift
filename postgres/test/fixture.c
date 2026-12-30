@@ -159,7 +159,8 @@ sift_check_launch(int workers, uint64 coord_size, uint64 bytes, uint64 chunks, i
 			ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("no shared memory for the parallel test")));
 		sh_p = (void *)TYPEALIGN(SIFT_PAR_SHM_ALIGN,
 								 (uintptr_t)shm_toc_allocate(pcxt->toc, (Size)bytes + SIFT_PAR_SHM_ALIGN));
-		memcpy(sh_p, data, (Size)bytes);
+		if (bytes > 0)
+			memcpy(sh_p, data, (Size)bytes);
 		coord = sift_par_coord_init(shm_toc_allocate(pcxt->toc, (Size)coord_size), pcxt->seg, (uint32)chunks,
 									workers, (uint32)parts, (uint32)batch);
 		shm_toc_insert(pcxt->toc, UINT64CONST(0x5200000000000001), coord);

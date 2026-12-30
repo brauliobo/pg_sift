@@ -277,8 +277,8 @@ void sift_scope_journal_fill(Oid heapid, const List *journals, Snapshot snap)
 		int n = list_length(journals), launched = 0;
 		int32 nattrs = 0, workers = 0, work_kb = 0;
 		JournalIndex *indexes = palloc0_array(JournalIndex, n);
-		int16(*indkeys)[2] = palloc(sizeof(*indkeys) * Max(n, 1)),
-		(*lanes)[2] = palloc(sizeof(*lanes) * Max(n, 1)),
+		int16(*indkeys)[2] = palloc(mul_size((Size) Max(n, 1), sizeof(*indkeys))),
+		(*lanes)[2] = palloc(mul_size((Size) Max(n, 1), sizeof(*lanes))),
 		*attrs = palloc_array(int16, Max((Size) n * 2, (Size) 1));
 		BlockNumber blocks = RelationGetNumberOfBlocks(heap), first = 0;
 		uint64 rows = 0;
@@ -468,7 +468,7 @@ SiftStatus sift_sc_managed_journals(Oid **journals, int *count, SiftErrBuf *eb)
 			    heap_getattr(tup, Anum_pg_description_description, RelationGetDescr(drel), &nl);
 			if (!nl && sift_rs_f2b_managed_journal_comment(TextDatumGetCString(ds)) && get_rel_relkind(d->objoid) == RELKIND_INDEX) {
 				if (n == cap)
-					SIFT_REGROW(arr, (cap = Max(8, cap * 2)) * sizeof(Oid));
+					SIFT_REGROW(arr, mul_size((Size) (cap = Max(8, cap * 2)), sizeof(Oid)));
 				arr[n++] = d->objoid;
 			}
 		}
@@ -634,7 +634,7 @@ SiftStatus sift_table_pg_vacuum_indexes(Relation in_relation, int *out_count, Re
 		vac_open_indexes(in_relation, RowExclusiveLock, &ni, &ir);
 		*out_count = ni;
 		*out_indexes = ir;
-		*out_stats = palloc0(Max(ni, 1) * sizeof(IndexBulkDeleteResult *));
+		*out_stats = palloc0_array(IndexBulkDeleteResult *, Max(ni, 1));
 	); }
 SiftStatus sift_table_pg_bulk_delete(Relation in_relation, Relation *in_relation2,
                           IndexBulkDeleteResult **indexbulkdeleteresult,

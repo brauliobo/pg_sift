@@ -710,7 +710,7 @@ F2_LEAF(SiftStatus, sift_f2_pg_c_op_try, (int op, SiftF2PgIo *io, SiftErrBuf *er
 			vac_open_indexes(rel, RowExclusiveLock, &ni, &idxs);
 			io->a = (uint32) ni;
 			io->p1 = idxs;
-			io->p2 = palloc0(sizeof(IndexBulkDeleteResult *) * Max(ni, 1));
+			io->p2 = palloc0_array(IndexBulkDeleteResult *, Max(ni, 1));
 		} else if (op == 213)
 			vac_close_indexes((int) io->a, (Relation *) io->p1, NoLock);
 		else if (op == 214) {

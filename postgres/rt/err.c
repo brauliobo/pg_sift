@@ -439,8 +439,8 @@ SiftStatus sift_host_buf_read_slices(HostRel *rel, const SiftHostSliceCopy *copi
 		}
 	}
 	SIFT_HOST_TRY(err, st) {
-		SiftBlockReq *reqs = (SiftBlockReq *) palloc(sizeof(SiftBlockReq) * ncopies);
-		SiftCopySlice *slices = (SiftCopySlice *) palloc(sizeof(SiftCopySlice) * ncopies);
+		SiftBlockReq *reqs = palloc_array(SiftBlockReq, ncopies);
+		SiftCopySlice *slices = palloc_array(SiftCopySlice, ncopies);
 		uint32_t	nreqs = 0;
 		SiftIoMode	mode = io_mode <= (uint8_t) SIFT_IOS_SELECTIVE
 			? (SiftIoMode) io_mode

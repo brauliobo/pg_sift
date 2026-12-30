@@ -329,7 +329,8 @@ SiftStatus sift_f2t_bulk_write(F2tBulkWrite *c, SiftErrBuf *err)
 		sift_bulk_begin(&w, rel);
 		Page		pg = sift_bulk_page(&w, ((const SiftExtent *) c->extents)[0].start);
 		sift_page_init_part(pg, SIFT_PT_DATA, c->generation, 0);
-		memcpy(SiftPageGetData(pg), c->data, (Size) c->length);
+		if (c->length > 0)
+			memcpy(SiftPageGetData(pg), c->data, (Size) c->length);
 		SiftPageSetUsed(pg, (uint16) c->length);
 		sift_bulk_end(&w);
 	);

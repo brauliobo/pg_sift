@@ -739,8 +739,8 @@ void sift_plan_limit(LimitPath *limit, CustomPath *pushed, List *private_data, N
 		limit->subpath = &pushed->path;
 }
 int32 sift_plan_width(const PlannerInfo *root, Index relid, AttrNumber att, int32 width) {
-	const RelOptInfo *rel = relid > 0 && (int) relid < root->simple_rel_array_size ? root->simple_rel_array[relid] : NULL;
-	if (rel && att >= rel->min_attr && att <= rel->max_attr && rel->attr_widths[att - rel->min_attr] > 0)
+	const RelOptInfo *rel = root->simple_rel_array != NULL && relid > 0 && (int) relid < root->simple_rel_array_size ? root->simple_rel_array[relid] : NULL;
+	if (rel && rel->attr_widths != NULL && att >= rel->min_attr && att <= rel->max_attr && rel->attr_widths[att - rel->min_attr] > 0)
 		return Max(width, rel->attr_widths[att - rel->min_attr]);
 	return width;
 }

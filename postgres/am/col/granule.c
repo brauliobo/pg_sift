@@ -60,7 +60,7 @@ int sift_shm_notes_snapshot(void *dst) {
 	int n = 0;
 	if (notes) {
 		SpinLockAcquire(&notes->mutex);
-		(void) ((n = notes->n), memcpy(dst, notes->note, n * sizeof(notes->note[0])));
+		(void) ((n = notes->n), (n > 0 ? memcpy(dst, notes->note, (Size) n * sizeof(notes->note[0])) : NULL));
 		SpinLockRelease(&notes->mutex);
 	}
 	return n;
@@ -571,7 +571,7 @@ SiftStatus sift_r3_recheck_init_fmgr(void *mcxt, void *spec, void **err_cx_out, 
 	CF_TRY(
 		err, MemoryContext old = MemoryContextSwitchTo(mcxt);
 		const SiftShredSpec *sp = spec;
-		FmgrInfo *fns = palloc0(Max(sp->ncols, 1) * sizeof(FmgrInfo));
+		FmgrInfo *fns = palloc0_array(FmgrInfo, Max(sp->ncols, 1));
 		*err_cx_out = AllocSetContextCreate(mcxt, "sift shred recheck errors", ALLOCSET_SMALL_SIZES);
 		for (int i = 0; i < sp->ncols; i++) if (OidIsValid(sift_rs_shred_recheck_input_fn((int) sp->cols[i].type)))
 			fmgr_info(sift_rs_shred_recheck_input_fn((int) sp->cols[i].type), &fns[i]);
@@ -740,7 +740,7 @@ SiftStatus sift_cm_dc_rel_exists(uint64 spc_oid, uint64 rel_number, bool *result
 SiftStatus sift_cm_shape_decide(void *p2, void *p0, int64 i1, bool unary, void *fn_info, uint64 operand, bool negate, SiftErrBuf *eb) {
 	CF_TRY(eb, SiftColSel *rows = p2;
 	SiftColVec v;
-	uint32 *idx = palloc((rows->count + SIFT_COL_IDXPAD) * sizeof(uint32)); /* check-memory: allow bounded by unit, granule, plan, or directory size */
+	uint32 *idx = palloc_array(uint32, (Size) rows->count + SIFT_COL_IDXPAD); /* check-memory: allow bounded by unit, granule, plan, or directory size */
 	sift_col_read(p0, (int) i1, rows, &v), sift_col_sel_idx(rows, idx);
 	for (uint32 k = 0; k < rows->count; k++) {
 	uint32 len = SIFT_COL_DICT_LEN(v.dict, v.codes[k]);

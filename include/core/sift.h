@@ -36,7 +36,7 @@ extern PGDLLIMPORT bool sift_test_no_roots;	/* testing: write as before the flag
 #define SIFT_PAGEMASK_WORDS		((SIFT_SB_PAGES + 63) / 64)
 #define SIFT_OFFMASK_WORDS		8
 #define SIFT_SIMD_ALIGN			64
-#define sift_palloc0_aligned(T, n) ((T *) palloc_aligned(sizeof(T) * (n), _Alignof(T), MCXT_ALLOC_ZERO))
+#define sift_palloc0_aligned(T, n) ((T *) palloc_aligned(mul_size(sizeof(T), (Size) (n)), _Alignof(T), MCXT_ALLOC_ZERO))
 #define SIFT_MAX_TERM_BYTES		255
 #define SIFT_MAX_TF				255
 #define SIFT_MAX_DL				PG_UINT16_MAX
@@ -769,7 +769,8 @@ static inline void
 sift_sb_append(StringInfo s, const void *src, int n)
 {
 	sift_sb_need(s, n);
-	memcpy(s->data + s->len, src, n);
+	if (n > 0)
+		memcpy(s->data + s->len, src, n);
 	s->len += n;
 	s->data[s->len] = '\0';
 }
@@ -828,7 +829,8 @@ sift_radix_put(SiftRadixOut *o, uint32 p, const void *rec, uint32 len)
 	void	   *dst = sift_radix_reserve(o, p, len);
 	if (dst == NULL)
 		return false;
-	memcpy(dst, rec, len);
+	if (len > 0)
+		memcpy(dst, rec, len);
 	return true;
 }
 typedef bool (*SiftRadixChunkFn) (void *arg, const uint8 *data, uint32 len);

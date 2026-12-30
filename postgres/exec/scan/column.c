@@ -292,9 +292,11 @@ SiftStatus sift_pg_f2scan_agg_vet_end(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TR
 SiftStatus sift_pg_f2scan_agg_vet_mask(void *p_0, void *p_1, void *p_2, uint32 *u32_0, int32 i32_1, int32 i32_2, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		SiftBatchSel bs = {0};
 		const int	w = (i32_1 + 63) / 64;
-		memcpy(bs.mask, p_2, (size_t) w * sizeof(uint64));
+		if (w > 0)
+			memcpy(bs.mask, p_2, (size_t) w * sizeof(uint64));
 		(*u32_0) = sift_agg_vet_mask(p_0, p_1, 0, (SiftVetWhy) i32_2, i32_1, &bs);
-		memcpy(p_2, bs.mask, (size_t) w * sizeof(uint64));
+		if (w > 0)
+			memcpy(p_2, bs.mask, (size_t) w * sizeof(uint64));
 	); }
 SiftStatus sift_pg_f2scan_agg_vet_fetch(void *p_0, bool *b_0, uint64 u64_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*b_0) = sift_agg_vet_fetch(p_0, u64_0)); }
 SiftStatus sift_pg_f2scan_f2_agg_batch_begin(void *p_0, void *p_1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_f2_agg_batch_begin(p_0, p_1)); }

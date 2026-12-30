@@ -336,7 +336,7 @@ static void spi_read_all(void *arg)
 {
 	SpiReadBox *r = arg;
 	/* check-memory: allow bounded by tier policy catalog rows */
-	SiftTierPolicyRow *rows = MemoryContextAlloc(r->cx, Max((int) SPI_processed, 1) * sizeof(*rows));
+	SiftTierPolicyRow *rows = MemoryContextAlloc(r->cx, mul_size((Size) Max((int) SPI_processed, 1), sizeof(*rows)));
 	r->n = (int) SPI_processed;
 	for (int i = 0; i < r->n; i++) {
 		bool n;

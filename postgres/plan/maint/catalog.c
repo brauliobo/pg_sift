@@ -664,7 +664,7 @@ static Oid * sift_cm_dep_scan(Oid cid, Oid oid, bool rev, uint8 deptype, bool zs
 		if ((deptype == 0 || e.deptype == deptype) && (!zsub || e.subid == 0) && (!zrsub || e.rel_subid == 0)) {
 			if (n == cap) {
 				cap = Max(8, cap * 2);
-				SIFT_REGROW(arr, cap * sizeof(Oid));
+				SIFT_REGROW(arr, mul_size((Size) cap, sizeof(Oid)));
 			}
 			arr[n++] = e.rel;
 		}

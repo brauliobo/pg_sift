@@ -75,7 +75,8 @@ static inline void sift_tslot_set(SiftTextArena *ar, SiftTextSlot *s, const char
 		s->v0 = (uintptr_t) dst;
 		s->pad = (int64) Max(room, len) << 8;
 	}
-	memcpy(dst, p, len);
+	if (len > 0)
+		memcpy(dst, p, len);
 	s->v1 = len;
 }
 

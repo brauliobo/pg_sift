@@ -539,7 +539,7 @@ sift_preagg_gran_unpack(const SiftPreaggCubeDesc *cd, const void *wire, uint64 w
 	if (!sift_span_try_read_varint32(&sp, &ncells) || ncells == 0 ||
 		(uint64) ncells > wlen || !AllocSizeIsValid((uint64) ncells * csize))
 		return false;
-	cells = palloc((Size) ncells * csize);
+	cells = palloc(mul_size((Size) ncells, csize));
 	for (uint32 i = 0; i < ncells; i++)
 		if (!sift_preagg_cell_unpack_compact(cd, &sp, cells + (uint64) i * csize))
 		{

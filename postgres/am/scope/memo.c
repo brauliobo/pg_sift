@@ -228,7 +228,7 @@ SIFT_PG_LEAF(sift_store_pg_tomb, (uint32 arg_n0, void **arg_p0, void **arg_p1, u
 		HASH_SEQ_STATUS sc;
 		HotLink    *l;
 		uint32		n = 0;
-		HotLink    *links = palloc(hash_get_num_entries(hm) * sizeof(HotLink));
+		HotLink    *links = palloc_array(HotLink, hash_get_num_entries(hm));
 		hash_seq_init(&sc, hm);
 		while ((l = hash_seq_search(&sc)) != NULL)
 			links[n++] = *l;
@@ -247,7 +247,7 @@ SIFT_PG_LEAF(sift_store_pg_tomb, (uint32 arg_n0, void **arg_p0, void **arg_p1, u
 		sc->bcx = AllocSetContextCreate(CurrentMemoryContext, "sift tomb sync batch", ALLOCSET_SMALL_SIZES);
 		sift_mem_init_sub(&sc->mt, "tomb_sync_batch", sc->bcx, true, (Size) ((*arg_u0) + 16 * 1024));
 		MemoryContextSwitchTo(sc->bcx);
-		(*arg_p1) = palloc((Size) (*arg_n1) * sizeof(SiftTomb));
+		(*arg_p1) = palloc_array(SiftTomb, (Size) (*arg_n1));
 		MemoryContextSwitchTo(old);
 		(*arg_p0) = sc;
 	} else if (arg_n0 == 5)
@@ -487,7 +487,7 @@ SIFT_PG_LEAF(sift_store_pg_column,
 		} else {
 			uint32		ndead;
 			/* check-memory: allow bounded to one F1 unit */
-			cu->live = MemoryContextAllocZero(cu->src->arena, SIFT_COL_NWORDS(u->nrows) * sizeof(uint64));
+			cu->live = MemoryContextAllocZero(cu->src->arena, mul_size((Size) SIFT_COL_NWORDS(u->nrows), sizeof(uint64)));
 			ndead = sift_cseg_live_dead(cu->seg, cu->u, cu->live);
 			if (sift_cseg_net_has(cu->seg, cu->u, ndead))
 				cu->net_dead = ndead;
@@ -551,7 +551,7 @@ static bool member_of_group(void *arg, TupleTableSlot *slot)
 	if (sift_conn_slot_word(slot, buf->member, &m)) {
 		if (buf->n == buf->space) {
 			buf->space = Max(64U, buf->space * 2);
-			SIFT_REGROW(buf->m, buf->space * sizeof(int64));
+			SIFT_REGROW(buf->m, mul_size((Size) buf->space, sizeof(int64)));
 		}
 		buf->m[buf->n++] = m;
 	}

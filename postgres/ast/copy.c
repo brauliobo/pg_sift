@@ -530,7 +530,7 @@ SiftStatus sift_row_like(MemoryContext ctx, const char *data, uint32 length, tex
 		char sb[128];
 		const uint32 sl = (uint32)length;
 		text *t = sl <= 126 ? (SET_VARSIZE_SHORT(sb, sl + VARHDRSZ_SHORT),
-							   memcpy(sb + VARHDRSZ_SHORT, data, sl), (text *)sb)
+							   (sl > 0 ? memcpy(sb + VARHDRSZ_SHORT, data, sl) : NULL), (text *)sb)
 							: cstring_to_text_with_len((const char *)data, (int)sl);
 		*hit = DatumGetBool(DirectFunctionCall2Coll(icase ? texticlike : textlike, (Oid)coll,
 													PointerGetDatum(t), PointerGetDatum(pattern)));
@@ -543,7 +543,7 @@ SiftStatus sift_row_regex(MemoryContext ctx, const char *data, uint32 length, te
 {
 	ROW_TRY(ctx) {
 		const uint32 sl = (uint32)length;
-		pg_wchar ws[512], *wb = sl < 512 ? ws : palloc((size_t)(sl + 1) * sizeof(pg_wchar));
+		pg_wchar ws[512], *wb = sl < 512 ? ws : palloc_array(pg_wchar, (Size) sl + 1);
 		int wl = pg_mb2wchar_with_len((const char *)data, wb, (int)sl), rc;
 		regex_t *re =
 			*cached ? (regex_t *)*cached : RE_compile_and_cache((text *)pattern, (int)flags, (Oid)coll);
@@ -566,7 +566,7 @@ SiftStatus sift_row_json(MemoryContext ctx, Datum doc, const char *key, uint32 l
 		const uint32 kl = (uint32)length;
 		char kb[128];
 		Datum kd = kl <= 126 ? (SET_VARSIZE_SHORT(kb, kl + VARHDRSZ_SHORT),
-								memcpy(kb + VARHDRSZ_SHORT, key, kl), PointerGetDatum(kb))
+								(kl > 0 ? memcpy(kb + VARHDRSZ_SHORT, key, kl) : NULL), PointerGetDatum(kb))
 							 : PointerGetDatum(cstring_to_text_with_len((const char *)key, (int)kl));
 		FmgrInfo fl;
 		Datum res;

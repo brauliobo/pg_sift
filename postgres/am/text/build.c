@@ -428,10 +428,10 @@ BM25_REQUEST_BEGIN(bm25_pg_open_text, Bm25PgOpenText)
 					  .settle = a->snapshot && sift_tbl_is_table(h) && sift_tbl_ops(h)->stages_rows &&
 								!TransactionIdIsValid(GetTopTransactionIdIfAny()),
 					  .wcx = win ? sift_mem_allocset_create(CurrentMemoryContext, "sift doctext window") : NULL,
-					  .wkey = win ? palloc(16384 * sizeof(SiftKey)) : NULL,
-					  .wtext = win ? palloc(16384 * sizeof(text *)) : NULL,
-					  .wukey = win ? palloc(16384 * sizeof(uint64)) : NULL,
-					  .whas_ukey = win ? palloc(16384 * sizeof(bool)) : NULL,
+					  .wkey = win ? palloc_array(SiftKey, 16384) : NULL,
+					  .wtext = win ? palloc_array(text *, 16384) : NULL,
+					  .wukey = win ? palloc_array(uint64, 16384) : NULL,
+					  .whas_ukey = win ? palloc_array(bool, 16384) : NULL,
 					  .wmax = win ? 256 : 0};
 		a->slot = d;
 		a->info = &d->keys;

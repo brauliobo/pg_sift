@@ -134,7 +134,7 @@ static inline uint64 p4(uint64 *o, uint64 a, uint64 b, uint64 c, uint64 d) { ret
 static inline uint64 p5(uint64 *o, uint64 a, uint64 b, uint64 c, uint64 d, uint64 e) { return (o[4] = e), p4(o, a, b, c, d); }
 static inline uint64 p6(uint64 *o, uint64 a, uint64 b, uint64 c, uint64 d, uint64 e, uint64 f) { return (o[4] = e), (o[5] = f), p4(o, a, b, c, d); }
 static inline uint64 p8(uint64 *o, uint64 a, uint64 b, uint64 c, uint64 d, uint64 e, uint64 f, uint64 g, uint64 h) { return (o[4] = e), (o[5] = f), (o[6] = g), (o[7] = h), p4(o, a, b, c, d); }
-static inline void *ile_nd(Size sz, const void *src) { return memcpy(palloc(sz), src, sz); }
+static inline void *ile_nd(Size sz, const void *src) { void *p = palloc(sz); if (sz > 0) memcpy(p, src, sz); return p; }
 typedef struct SiftTestTable
 {
 	TupleDesc	desc;

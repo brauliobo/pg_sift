@@ -625,7 +625,7 @@ static void load_i64_col(ArrayType *a, int expected_n, int64 **vals_out, bool **
 	deconstruct_array(a, INT8OID, 8, true, 'd', &d, &nl, &n);
 	if (n != expected_n)
 		ereport(ERROR, (errmsg("the column arrays differ in length")));
-	vals = palloc(sizeof(int64) * Max(n, 1));
+	vals = palloc_array(int64, Max(n, 1));
 	for (int i = 0; i < n; i++)
 		vals[i] = nl[i] ? 0 : DatumGetInt64(d[i]);
 	*vals_out = vals;
@@ -652,7 +652,7 @@ Datum sift_test_card_est(PG_FUNCTION_ARGS) {
 	load_i64_col(PG_GETARG_ARRAYTYPE_P(2), n, &cols[2], &nulls[2]);
 	deconstruct_array(PG_GETARG_ARRAYTYPE_P(3), BOOLOID, 1, true, 'c', &dd, &dn, &n2);
 	deconstruct_array(PG_GETARG_ARRAYTYPE_P(4), BOOLOID, 1, true, 'c', &pd, &pn, &n2);
-	present = palloc(sizeof(bool) * Max(n, 1));
+	present = palloc_array(bool, Max(n, 1));
 	for (int i = 0; i < n; i++)
 		present[i] = !pn[i] && DatumGetBool(pd[i]);
 	if (get_call_result_type(fcinfo, NULL, &tupdesc) != TYPEFUNC_COMPOSITE)

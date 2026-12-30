@@ -136,7 +136,7 @@ SiftStatus f2r_track_target(MemoryContext cx, Relation idx, Relation heap, AttrN
 		bool			  direct = RelationGetIndexPredicate(idx) == NIL;
 		out->index_oid = RelationGetRelid(idx);
 		out->spec = &f->spec;
-		out->cells = MemoryContextAllocZero(cx, f->ncols * sizeof(SiftCell));
+		out->cells = MemoryContextAllocZero(cx, mul_size((Size) f->ncols, sizeof(SiftCell)));
 		if (sift_f2_journal_on(idx))
 			(void) sift_f2_journal_key(heap, idx, &out->journal_att);
 		for (int k = 0; k < f->nkey; k++) {

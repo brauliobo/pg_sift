@@ -420,7 +420,7 @@ SiftStatus sift_two_pg_bind(bool *flag0, int64 index1, int64 index2, TwoState *a
 					ist->nsources == 1 ? &ist->sources[0] : NULL, &pl->dead_lookup, st_p->gcx);
 			if (pl->njexpr > 0 && !st_p->jexpr_cache[(int)index1])
 				st_p->jexpr_cache[(int)index1] = MemoryContextAllocZero(
-					((EState *)arg1)->es_query_cxt, pl->njexpr * sizeof(*st_p->jexpr_cache[(int)index1]));
+					((EState *)arg1)->es_query_cxt, mul_size((Size) pl->njexpr, sizeof(*st_p->jexpr_cache[(int)index1])));
 			pl->jexpr_cache = st_p->jexpr_cache[(int)index1];
 		}
 		(*flag0) = ok;

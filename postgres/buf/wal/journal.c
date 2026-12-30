@@ -685,8 +685,8 @@ bl_op_l0_stage(uint32 op, StageRows *r) {
 			*c = (BlHrefCur){.heap = table_open(rel->rd_index->indrelid, AccessShareLock),
 							 .iinfo = BuildIndexInfo(rel),
 							 .estate = CreateExecutorState(),
-							 .values = palloc(rel->rd_index->indnatts * sizeof(Datum)),
-							 .isnull = palloc(rel->rd_index->indnatts * sizeof(bool)),
+							 .values = palloc_array(Datum, rel->rd_index->indnatts),
+							 .isnull = palloc_array(bool, rel->rd_index->indnatts),
 							 .held = InvalidBuffer,
 							 .pruned = r->count != 0};
 			c->snap = r->result_code ? SnapshotAny : (sn ? sn : (InitNonVacuumableSnapshot(c->nonvac, GlobalVisTestFor(c->heap)), &c->nonvac));

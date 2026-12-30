@@ -742,7 +742,7 @@ SiftStatus sift_crt_pg_index_list(Relation p0, void **out_p0, uint64 *out_ret, S
 {
 	CRT_TRY List *ix = RelationGetIndexList(p0);
 		int n = list_length(ix), j = 0;
-		Oid *out = n > 0 ? palloc(sizeof(Oid) * (size_t) n) : NULL;
+		Oid *out = n > 0 ? palloc_array(Oid, n) : NULL;
 		foreach_oid(id, ix)
 			out[j++] = id;
 		*out_ret = (list_free(ix), *out_p0 = out, (uint64) n); CRT_FINISH
@@ -825,7 +825,7 @@ uint64 sift_crt_pg_take_refusals(void **p0)
 {
 	List *ns = agg_explain_take();
 		int n = list_length(ns), k = 0;
-		SiftRefusalNote *out = n > 0 ? palloc(sizeof(SiftRefusalNote) * (size_t) n) : NULL;
+		SiftRefusalNote *out = n > 0 ? palloc_array(SiftRefusalNote, n) : NULL;
 		foreach_ptr(SiftRefusalNote, p, ns)
 			out[k++] = *p;
 		return (*p0 = out, (uint64) n);

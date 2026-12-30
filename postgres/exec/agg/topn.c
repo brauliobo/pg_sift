@@ -167,7 +167,7 @@ static bool tgv_expr_nn(PlannerInfo *sub, Node *e)
 		return !((const Const *)s)->constisnull;
 	if (IsA(s, Var)) {
 		const Var *v = (const Var *)s;
-		if (v->varlevelsup == 0 && v->varattno > 0 && bms_is_empty(v->varnullingrels) && v->varno >= 1 && v->varno < sub->simple_rel_array_size) {
+		if (v->varlevelsup == 0 && v->varattno > 0 && bms_is_empty(v->varnullingrels) && sub->simple_rel_array != NULL && v->varno >= 1 && v->varno < sub->simple_rel_array_size) {
 			const RelOptInfo *r = sub->simple_rel_array[v->varno];
 			if (r && r->reloptkind == RELOPT_BASEREL && tgv_var_notnull(r, v))
 				return true;
@@ -296,7 +296,7 @@ SiftStatus sift_two_pg_groups(PlannerInfo *arg0, void **arg1, SiftErrBuf *err)
 		List *grps = NIL, *best = NIL;
 		foreach_node (SortGroupClause, sgc, q->groupClause)
 			grps = lappend(grps, get_sortgroupclause_expr(sgc, q->targetList));
-		for (int i = 1; i < sub->simple_rel_array_size; i++) {
+		for (int i = 1; sub->simple_rel_array != NULL && i < sub->simple_rel_array_size; i++) {
 			const RelOptInfo *rel = sub->simple_rel_array[i];
 			if (!rel || rel->reloptkind != RELOPT_BASEREL)
 				continue;
@@ -409,7 +409,7 @@ SiftStatus sift_two_pg_append(bool *flag0, bool *flag1, bool *flag2, int64 index
 		List *pvars = (List *)arg2, *cv = NIL;
 		(*flag0) = ai->parent_relid == (Index)value0;
 		if ((*flag0)) {
-			bool ok = ai->child_relid >= 1 && ai->child_relid < (Index)r->simple_rel_array_size;
+			bool ok = r->simple_rel_array != NULL && ai->child_relid >= 1 && ai->child_relid < (Index)r->simple_rel_array_size;
 			const RangeTblEntry *cr = ok ? planner_rt_fetch(ai->child_relid, r) : NULL;
 			RelOptInfo *ch = ok ? r->simple_rel_array[ai->child_relid] : NULL;
 			ok = ok && cr->rtekind == RTE_SUBQUERY && ch && !IS_DUMMY_REL(ch) && !ch->lateral_relids;
@@ -492,7 +492,7 @@ SiftStatus sift_two_pg_notnull(bool *flag0, PlannerInfo *arg0, Node *arg1, SiftE
 		PlannerInfo *sub = (PlannerInfo *)arg0;
 		const Var *v = tgv_row_col((Node *)arg1);
 		*flag0 = false;
-		if (v && v->varno >= 1 && v->varno < sub->simple_rel_array_size) {
+		if (v && sub->simple_rel_array != NULL && v->varno >= 1 && v->varno < sub->simple_rel_array_size) {
 			const RelOptInfo *rel = sub->simple_rel_array[v->varno];
 			*flag0 = rel != NULL && rel->reloptkind == RELOPT_BASEREL && tgv_var_notnull(rel, v);
 		}

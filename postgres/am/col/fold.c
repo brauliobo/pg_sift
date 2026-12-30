@@ -174,7 +174,7 @@ static void fold_bind_cols(SiftSrcFold *f) {
 	for (int i = 0; x && i < x->nrcol; i++)
 		if (x->rcol[i].src == SAGG_SRC_ATTR && x->rcol[i].derive == 0)
 			fold_col_for(f, x->rcol[i], false, 0);
-	(void) (spec->scope_weights ? (f->scope_member = &f->vec[fold_col_for(f, spec->scope_weights->col, false, 0)]) : NULL, (f->derived = palloc0(Max(spec->nderive, 1) * sizeof(SiftAggDerived))), (f->nderived = spec->nderive));
+	(void) (spec->scope_weights ? (f->scope_member = &f->vec[fold_col_for(f, spec->scope_weights->col, false, 0)]) : NULL, (f->derived = palloc0_array(SiftAggDerived, Max(spec->nderive, 1))), (f->nderived = spec->nderive));
 	for (int k = 0; k < spec->nderive; k++) {
 		SiftAggDerived *dv = &f->derived[k];
 		const SiftAggDerive *sd = &spec->derive[k];
@@ -214,7 +214,7 @@ static void fold_bind_cols(SiftSrcFold *f) {
 	for (int k = 0; k < f->nderived; k++)
 		if (f->derived[k].d->kind == SVD_PG_EXPR)
 			f->derived[k].pg = sift_agg_pgexpr_bind(f->cx, spec, f->derived[k].d, fold_bq_col, f, f->derived[k].pgin);
-	f->bins = palloc0(Max(spec->nbins, 1) * sizeof(FoldBin));
+	f->bins = palloc0_array(FoldBin, Max(spec->nbins, 1));
 	for (int b = 0; b < spec->nbins; b++)
 		(void) ((f->bins[f->nbins] =
 					 (FoldBin){.key = spec->bin[b].key,
@@ -225,8 +225,8 @@ static void fold_bind_cols(SiftSrcFold *f) {
 				(f->keyvec[spec->bin[b].key] = &f->bins[f->nbins++].vec));
 	if (sift_agg_ext_piped(x)) {
 		int nbin = f->in.ncols + f->nderived, nfact = nbin + f->nbins + (f->a.rows != NULL);
-		SiftVecType *type = palloc(Max(nfact, 1) * sizeof(SiftVecType));
-		f->fact = palloc(Max(nfact, 1) * sizeof(SiftVec *));
+		SiftVecType *type = palloc_array(SiftVecType, Max(nfact, 1));
+		f->fact = palloc_array(SiftVec *, Max(nfact, 1));
 		for (int i = 0; i < f->in.ncols; i++)
 			(void) ((type[i] = f->in.col[i].type), (f->fact[i] = &f->vec[i]));
 		for (int k = 0; k < f->nderived; k++)
@@ -264,6 +264,7 @@ static void fold_bind_cols(SiftSrcFold *f) {
 	}
 }
 static Var *fold_heap_var(Relation index, int att) {
+	SIFT_INVARIANT(att >= 1 && att <= index->rd_index->indnatts, "fold_heap_var: index attno %d out of range", att);
 	AttrNumber ha = index->rd_index->indkey.values[att - 1];
 	Oid tid, coll;
 	int32 tm;
@@ -502,7 +503,7 @@ SiftStatus sift_cm_fold_gate(void *p0, void *allowed, SiftErrBuf *eb) {
 }
 SiftStatus sift_cm_fold_gates(void *fold, SiftErrBuf *eb) {
 	CF_TRY(eb, SiftSrcFold *f = fold;
-	f->gate_clause = palloc(sizeof(SiftClause) * f->a.spec->nfilters); /* check-memory: allow bounded by unit, granule, plan, or directory size */
+	f->gate_clause = palloc_array(SiftClause, f->a.spec->nfilters); /* check-memory: allow bounded by unit, granule, plan, or directory size */
 	for (int g = 0; g < f->a.spec->nfilters; g++)
 	if (!sift_agg_clause_bind(f->cx, list_nth(f->a.spec->filter, g), f->a.spec, &f->gate_clause[g]))
 	SIFT_INVARIANT(false, "the FILTER clause %d of the aggregate scan of %s is not compiled", g, sift_rel_label(f->a.spec->relid)));
@@ -762,6 +763,7 @@ BM25_REQUEST_BEGIN(bm25_pg_facet_recheck, Bm25PgFacetRecheck)
 		} else if (sub == 1) {
 			sift_facet_recheck_end(a->heap);
 			pfree(a->heap);
+			a->heap = NULL;
 		} else if (sub == 2) {
 			Snapshot sn = GetActiveSnapshot();
 			PredicateLockRelation(a->heap, sn);

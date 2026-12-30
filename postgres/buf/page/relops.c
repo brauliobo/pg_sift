@@ -247,7 +247,7 @@ SiftStatus f2r_make_row(Relation rel, const SiftF2Rel *f, MemoryContext rowcxt, 
 	SIFT_LEAF_TRY(
 		MemoryContext old = MemoryContextSwitchTo(rowcxt);
 		SiftColRel *r = sift_col_rel(rel); /* check-memory: allow no lock or catalog read before last use */
-		Datum	   *detoasted = palloc(Max(r->natts, 1) * sizeof(Datum));
+		Datum	   *detoasted = palloc_array(Datum, Max(r->natts, 1));
 		SiftColRow	row;
 		uint64		det = 0;
 #ifdef SIFT_TESTING

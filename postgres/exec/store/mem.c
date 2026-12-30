@@ -754,7 +754,7 @@ SiftStatus sift_ile_rank(uint64 arg0, void *arg1, void *arg2, uint64 arg3, uint6
 			float4 sc = 0;
 			if (arg0 == 2) {
 				List *qs = P(List, arg2);
-				SiftQuery **q = palloc(Max(list_length(qs), 1) * sizeof(SiftQuery *));
+				SiftQuery **q = palloc_array(SiftQuery *, Max(list_length(qs), 1));
 				int n = 0;
 				foreach_node (Const, c, qs) {
 					if (c->constisnull) {

@@ -157,7 +157,7 @@ Datum sift_test_syn_lexize(PG_FUNCTION_ARGS) {
 	int vlen = 0;
 	if (!sift_rs_bm25a_test_syn_lookup(d->map, (const char *) PG_GETARG_POINTER(1), PG_GETARG_INT32(2), &val, &vlen))
 		PG_RETURN_POINTER(NULL);
-	TSLexeme *res = palloc0(2 * sizeof(TSLexeme));
+	TSLexeme *res = palloc0_array(TSLexeme, 2);
 	res[0] = (TSLexeme) {.lexeme = pnstrdup(val, vlen), .flags = d->filter ? TSL_FILTER : 0};
 	PG_RETURN_POINTER(res);
 }
@@ -165,7 +165,7 @@ Datum sift_test_syn_lexize(PG_FUNCTION_ARGS) {
 void bm25a_csc_init_cols(CScanPg *h, CustomScan *cs, int mode) {
 	int i = 0;
 	h->hd.ncols = list_length(cs->custom_scan_tlist);
-	h->col = palloc0(Max(h->hd.ncols, 1) * sizeof(SiftCol));
+	h->col = palloc0_array(SiftCol, Max(h->hd.ncols, 1));
 	foreach_node(TargetEntry, te, cs->custom_scan_tlist) {
 		Node *e = (Node *) te->expr;
 		bool is_max;
@@ -336,7 +336,7 @@ BM25_REQUEST_BEGIN(bm25_pg_init_scan, Bm25PgInitScan)
 			.secure = list_length(cs->custom_exprs) > SIFT_EXPR_SECURE,
 			.explain_only = (ef & EXEC_FLAG_EXPLAIN_ONLY) != 0};
 		h->queries = ExecInitExprList(linitial_node(List, cs->custom_exprs), &n->ss.ps);
-		h->query_any = palloc(Max(list_length(h->queries), 1) * sizeof(bool));
+		h->query_any = palloc_array(bool, Max(list_length(h->queries), 1));
 		foreach_ptr(Node, qn, linitial_node(List, cs->custom_exprs))
 			h->query_any[foreach_current_index(qn)] = OidIsValid(get_element_type(exprType(qn)));
 		h->hd.quals = o->mode == SIFT_MODE_COUNT ? ExecPrepareQual(list_nth_node(List, cs->custom_private, SIFT_NPRIV), es) : ExecInitQual(lsecond_node(List, cs->custom_exprs), &n->ss.ps);
@@ -344,9 +344,9 @@ BM25_REQUEST_BEGIN(bm25_pg_init_scan, Bm25PgInitScan)
 		if (flat != NIL) {
 			int nt = list_length(flat) / 5;
 			bool hp = false;
-			SiftAttrTest *at = h->hd.attr_ptr = palloc0(nt * sizeof(SiftAttrTest));
-			h->attr_param = ap != NIL ? palloc0(nt * sizeof(ExprState *)) : NULL;
-			h->attr_ptype = ap != NIL ? palloc0(nt * sizeof(Oid)) : NULL;
+			SiftAttrTest *at = h->hd.attr_ptr = palloc0_array(SiftAttrTest, nt);
+			h->attr_param = ap != NIL ? palloc0_array(ExprState *, nt) : NULL;
+			h->attr_ptype = ap != NIL ? palloc0_array(Oid, nt) : NULL;
 			for (int na = 0; na < nt; na++) {
 				Const *bl = list_nth_node(Const, flat, 5 * na + 3);
 				int pi = (int) DatumGetInt64(list_nth_node(Const, flat, 5 * na + 4)->constvalue);
@@ -408,12 +408,12 @@ BM25_REQUEST_BEGIN(bm25_pg_init_scan, Bm25PgInitScan)
 		h->hd.nkeys = list_length(keys);
 		if (h->hd.nkeys > 0) {
 			int nk = IndexRelationGetNumberOfKeyAttributes(h->hd.index), ni = Min(IndexRelationGetNumberOfAttributes(h->hd.index) - nk, SIFT_ATTR_MAXCOLS), i = 0;
-			h->keyexpr = palloc(h->hd.nkeys * sizeof(ExprState *));
-			h->keysort = palloc0(h->hd.nkeys * sizeof(SortSupportData));
-			h->keylen = palloc(h->hd.nkeys * sizeof(int16));
-			h->keytype = palloc(h->hd.nkeys * sizeof(Oid));
-			h->keyinclude = palloc(h->hd.nkeys * sizeof(int));
-			h->keybyval = palloc(h->hd.nkeys * sizeof(bool));
+			h->keyexpr = palloc_array(ExprState *, h->hd.nkeys);
+			h->keysort = palloc0_array(SortSupportData, h->hd.nkeys);
+			h->keylen = palloc_array(int16, h->hd.nkeys);
+			h->keytype = palloc_array(Oid, h->hd.nkeys);
+			h->keyinclude = palloc_array(int, h->hd.nkeys);
+			h->keybyval = palloc_array(bool, h->hd.nkeys);
 			foreach_ptr(Expr, ke, keys) {
 				Var *v = IsA(ke, Var) ? (Var *) ke : NULL;
 				SortSupport ss = &h->keysort[i];
@@ -649,7 +649,7 @@ BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_append_attribute, Bm25PgAppendAttribute)
 		CScanPg *h = a->scan;
 		SiftAttrTest *at = h->hd.attr_ptr;
-		SIFT_REGROW_IN(h->node->ss.ps.state->es_query_cxt, at, (h->hd.nattr + 1) * sizeof(SiftAttrTest));
+		SIFT_REGROW_IN(h->node->ss.ps.state->es_query_cxt, at, mul_size((Size) (h->hd.nattr + 1), sizeof(SiftAttrTest)));
 		h->hd.attr_ptr = at;
 		at[h->hd.nattr++] = (SiftAttrTest) {.col = (int) a->column, .op = SIFT_AT_IN, .set = a->data, .nset = (int) a->kind};
 BM25_REQUEST_END
@@ -657,8 +657,8 @@ BM25_REQUEST_BEGIN(bm25_pg_key_action, Bm25PgKeyAction)
 		int sub = (int) a->action;
 		CScanPg *h = a->scan;
 		if (sub == 0) {
-			h->kkey = palloc(h->hd.nkeys * sizeof(Datum));
-			h->knull = palloc(h->hd.nkeys * sizeof(bool));
+			h->kkey = palloc_array(Datum, h->hd.nkeys);
+			h->knull = palloc_array(bool, h->hd.nkeys);
 			h->hd.kincluded = false;
 			h->kbytes = 0;
 			for (int i = 0; i < h->hd.nkeys; i++)
@@ -677,7 +677,7 @@ BM25_REQUEST_BEGIN(bm25_pg_key_action, Bm25PgKeyAction)
 			MemoryContextSwitchTo(old);
 		} else if (sub == 3) {
 			MemoryContext old = MemoryContextSwitchTo(h->hd.kcx);
-			KeyRow *r = palloc(sizeof(KeyRow) + h->hd.nkeys * (sizeof(Datum) + sizeof(bool)));
+			KeyRow *r = palloc(add_size(sizeof(KeyRow), mul_size((Size) h->hd.nkeys, sizeof(Datum) + sizeof(bool))));
 			sift_key_to_tid(a->value, &r->tid);
 			r->key = (Datum *) (r + 1);
 			r->isnull = (bool *) (r->key + h->hd.nkeys);
@@ -731,12 +731,12 @@ BM25_REQUEST_BEGIN(bm25_pg_fallback_init, Bm25PgFallbackInit)
 				.secure_expr = ExecInitQual(sec, &n->ss.ps),
 				.cuts = ExecInitQual(list_nth_node(List, cs->custom_exprs, 4), &n->ss.ps),
 				.nclause = list_length(ds),
-				.fb_doc = palloc0(nc * sizeof(ExprState *)),
-				.fb_query = palloc0(nc * sizeof(ExprState *)),
-				.fb_any = palloc0(nc * sizeof(bool)),
-				.fb_index = palloc0(nc * sizeof(Oid)),
-				.fb_an = palloc0(nc * sizeof(SiftAnalyzer *)),
-				.fb_q = palloc0(nc * sizeof(SiftQuery *))};
+				.fb_doc = palloc0_array(ExprState *, nc),
+				.fb_query = palloc0_array(ExprState *, nc),
+				.fb_any = palloc0_array(bool, nc),
+				.fb_index = palloc0_array(Oid, nc),
+				.fb_an = palloc0_array(SiftAnalyzer *, nc),
+				.fb_q = palloc0_array(SiftQuery *, nc)};
 			for (int i = 0; i < h->nclause; i++) {
 				h->fb_doc[i] = list_nth(ds, i);
 				h->fb_query[i] = list_nth(qs, i);
@@ -862,8 +862,8 @@ BM25_REQUEST_BEGIN(bm25_pg_inspect_clause, Bm25PgInspectClause)
 		int k = 0;
 		if (m && !OidIsValid(ix) && list_length(rel->indexlist) > 0) {
 			int cap = list_length(rel->indexlist);
-			os = palloc(cap * sizeof(Oid));
-			fs = palloc(cap * sizeof(bool));
+			os = palloc_array(Oid, cap);
+			fs = palloc_array(bool, cap);
 			foreach_node(IndexOptInfo, ii, rel->indexlist)
 				if (!ii->hypothetical && (ii->indpred == NIL || ii->predOK) && sift_index_matches_key(ii, doc)) {
 					os[k] = ii->indexoid;

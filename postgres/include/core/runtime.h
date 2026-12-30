@@ -587,9 +587,9 @@ sift_u64set_alloc(SiftU64Set *s, uint64 cap)
 	else
 	{
 		/* check-memory: allow table of keys bounded by caller */
-		s->key = MemoryContextAllocHuge(s->cxt, (Size) cap * sizeof(uint64));
+		s->key = MemoryContextAllocHuge(s->cxt, mul_size((Size) cap, sizeof(uint64)));
 		/* check-memory: allow table of keys bounded by caller */
-		s->used = MemoryContextAllocHuge(s->cxt, (Size) (cap / 64) * sizeof(uint64));
+		s->used = MemoryContextAllocHuge(s->cxt, mul_size((Size) (cap / 64), sizeof(uint64)));
 	}
 	memset(s->used, 0, (Size) (cap / 64) * sizeof(uint64));
 }
@@ -630,6 +630,8 @@ sift_u64set_free(SiftU64Set *s)
 	{
 		pfree(s->key);
 		pfree(s->used);
+		s->key = s->stack_key;
+		s->used = s->stack_used;
 	}
 }
 static inline void

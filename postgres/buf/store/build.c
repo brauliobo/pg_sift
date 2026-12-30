@@ -549,7 +549,8 @@ bl_op_build_par_val(uint32 op, BuildIndex *r) {
 			if (s == 7) {
 				Page		pg = r->heap ? sift_bulk_run_page(BL_M(SiftBulkRun, r->heap)) : sift_bulk_page(BL_M(SiftPartBulkWriter, r->index), r->oid);
 				sift_page_init_part(pg, SIFT_PT_DATA, r->value, r->block);
-				memcpy(SiftPageGetData(pg), r->info, r->part_id);
+				if (r->part_id > 0)
+					memcpy(SiftPageGetData(pg), r->info, r->part_id);
 				if (r->part_id < SIFT_PAGE_PAYLOAD)
 					memset(SiftPageGetData(pg) + r->part_id, 0, SIFT_PAGE_PAYLOAD - r->part_id);
 				SiftPageSetUsed(pg, r->part_id);

@@ -405,7 +405,8 @@ sift_tbm_next(SiftTbmIter *it, BlockNumber *blockno, bool *lossy, OffsetNumber *
 	*blockno = res->blockno;
 	*lossy = res->ntuples < 0;
 	*n = Max(res->ntuples, 0);
-	memcpy(offs, res->offsets, *n * sizeof(OffsetNumber));
+	if (*n > 0)
+		memcpy(offs, res->offsets, (Size) *n * sizeof(OffsetNumber));
 	return true;
 }
 typedef struct EquivalenceMemberIterator

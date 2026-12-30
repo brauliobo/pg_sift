@@ -270,7 +270,8 @@ SiftStatus sift_f2s3_chk_par_run_try(Relation rel, const void *units, uint32 nun
 			sh->common = (SiftParCommon){.indexrelid = RelationGetRelid(rel)};
 			sh->nunits = nunits;
 			pg_atomic_init_u32(&sh->next, 0);
-			memcpy(sh->units, units, bytes);
+			if (bytes > 0)
+				memcpy(sh->units, units, bytes);
 			PG_TRY();
 			{
 				int			 launched = sift_par_launch_workers(leader);

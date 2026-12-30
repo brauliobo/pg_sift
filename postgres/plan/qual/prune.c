@@ -48,7 +48,7 @@ static bool exec_value_w(Node *n, void *ctx) { return n && ((IsA(n, Param) && ((
 static Node * elem_as_const(Node *n, Const *elem) { return !n ? NULL : is_elem_param(n) ? (Node *)elem : expression_tree_mutator(n, elem_as_const, elem); }
 static bool part_key_eq(PlannerInfo *root, RelOptInfo *parent, Node *e, Oid opno, Oid collid)
 {
-	for (int r = 1; r < root->simple_rel_array_size; r++) {
+	for (int r = 1; root->simple_rel_array != NULL && r < root->simple_rel_array_size; r++) {
 		RelOptInfo *rel = root->simple_rel_array[r];
 		Node *x;
 		if (!rel || !rel->part_scheme || (rel != parent && !bms_equal(rel->top_parent_relids, parent->relids)))
@@ -185,7 +185,7 @@ SiftStatus sift_prune_levels(PruneKeepCx *kc, PartitionPruneInfo *pr, List *rels
 		MemoryContext old = MemoryContextSwitchTo(kc->prune_cxt);
 		List *levels = list_nth(pr->prune_infos, (int)group);
 		const int nlv = list_length(levels);
-		PruneLevel *lv = palloc(nlv * sizeof(PruneLevel));
+		PruneLevel *lv = palloc_array(PruneLevel, nlv);
 		int ri = (int)*offset;
 		for (int j = 0; j < nlv; j++, ri++) {
 			Relation r = table_open(list_nth_oid(rels, ri), AccessShareLock);
@@ -195,7 +195,7 @@ SiftStatus sift_prune_levels(PruneKeepCx *kc, PartitionPruneInfo *pr, List *rels
 				ps->state->es_partition_directory = CreatePartitionDirectory(ps->state->es_query_cxt, false);
 			desc = PartitionDirectoryLookup(ps->state->es_partition_directory, r);
 			lv[j] = (PruneLevel){.pi = pi, .key = RelationGetPartitionKey(r)};
-			if (pi->initial_pruning_steps != NIL && desc->nparts == pi->nparts && memcmp(desc->oids, pi->relid_map, sizeof(Oid) * pi->nparts) == 0)
+			if (pi->initial_pruning_steps != NIL && desc->nparts == pi->nparts && (pi->nparts == 0 || memcmp(desc->oids, pi->relid_map, sizeof(Oid) * pi->nparts) == 0))
 				lv[j].desc = desc;
 			table_close(r, NoLock);
 		}
@@ -221,11 +221,11 @@ SiftStatus sift_prune_init(PruneKeepCx *kc, PruneLevel *levels, PlanState *ps, i
 											 lv->desc->boundinfo,
 											 lv->key->partcollation,
 											 lv->key->partsupfunc,
-											 palloc0(sizeof(FmgrInfo) * nn),
+											 palloc0_array(FmgrInfo, nn),
 											 kc->prune_cxt,
 											 ps,
 											 ps->ps_ExprContext,
-											 palloc0(sizeof(ExprState *) * nn)};
+											 palloc0_array(ExprState *, nn)};
 			lv->reinit_exprs = false;
 			SIFT_LINEAR_WALK(step_w, list_length(lv->steps));
 			foreach_ptr(PartitionPruneStep, step, lv->steps) {

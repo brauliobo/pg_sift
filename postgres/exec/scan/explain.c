@@ -454,7 +454,7 @@ SiftStatus sift_ca_sources(SiftAggState *arg0, void **arg1, int32 index1, SiftEr
 {
 	SIFT_LEAF_TRY(
 		SiftAggState *st = (SiftAggState *)arg0;
-		(st->nsources = index1, st->sources = palloc0(sizeof(SiftAggScanSrc) * Max(st->nsources, 1)),
+		(st->nsources = index1, st->sources = palloc0_array(SiftAggScanSrc, Max(st->nsources, 1)),
 		 (void)((*arg1) = st->spec));
 	); }
 SiftStatus sift_ca_entered(SiftAggState *arg0) {

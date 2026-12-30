@@ -174,7 +174,7 @@ sift_cm_th_list_to_ptr_array(void *p0, void **out_p1, int64 *out_i0, SiftErrBuf 
 {
 	CF_TRY(eb, int n = list_length(p0);
 	int i = 0;
-	void **arr = n > 0 ? palloc(n * sizeof(void *)) : NULL;
+	void **arr = n > 0 ? palloc_array(void *, n) : NULL;
 		   foreach_ptr(void, p, (const List *) p0) arr[i++] = p;
 		   (*out_p1 = (void *) arr), (*out_i0 = n));
 }
@@ -301,7 +301,7 @@ SiftStatus sift_cm_names_positions(uint64 indexoid, int64 attno, void *p0, void 
 	HeapTuple tp = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(ioid));
 	SIFT_INVARIANT(HeapTupleIsValid(tp), "sift: cache lookup failed for index %u", ioid);
 	Form_pg_index ix = (Form_pg_index) GETSTRUCT(tp);
-	int *pa = palloc(Max(ix->indnatts, 1) * sizeof(int)), np = 0;
+	int *pa = palloc_array(int, Max(ix->indnatts, 1)), np = 0;
 	for (int pos = 0; pos < ix->indnatts; pos++)
 	if (ix->indkey.values[pos] == (AttrNumber) attno && strcmp(get_attname(ioid, pos + 1, false), p0) != 0)
 	pa[np++] = pos;
@@ -325,7 +325,7 @@ sift_cm_names_spi_oids(void *sql, void *err_msg, void **out_p2, int64 *out_i0, S
 {
 	CF_TRY(
 		eb, SIFT_INVARIANT(SPI_execute(sql, true, 0) == SPI_OK_SELECT, "%s", (const char *) err_msg);
-		Oid *rels = SPI_processed > 0 ? palloc((Size) SPI_processed * sizeof(Oid)) : NULL;
+		Oid *rels = SPI_processed > 0 ? palloc_array(Oid, (Size) SPI_processed) : NULL;
 		for (uint64 i = 0; i < SPI_processed; i++) {
 			bool nl;
 			rels[i] = DatumGetObjectId(SPI_getbinval(SPI_tuptable->vals[i], SPI_tuptable->tupdesc, 1, &nl));
@@ -340,15 +340,15 @@ SiftStatus sift_cm_names_suggest_info(void *p0, void *col, int64 *out_i0, uint64
 	ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("\"%s\" has row-level security", RelationGetRelationName(rel)), errhint("Declare the paths by hand: the documents are not read past a policy.")));
 	AttrNumber attno = get_attnum(relid, col);
 	*out_i0 = attno;
-	if (attno != InvalidAttrNumber) {
+	if (attno > 0 && attno <= RelationGetDescr(rel)->natts) {
 	Form_pg_attribute a = TupleDescAttr(RelationGetDescr(rel), attno - 1);
 	(*out_u0 = a->atttypid), (*out_b0 = sift_attr_is_virtual(a));
 	});
 }
 SiftStatus sift_cm_names_table_options(void **out_p0, void **out_p1, void **out_p2, int64 *out_i0, SiftErrBuf *eb) {
 	CF_TRY(eb, SIFT_INVARIANT(SPI_execute("SELECT rel::pg_catalog.oid, name, value FROM sift.table_option_values WHERE name IN ('connect', 'scope') ORDER BY 1, 2", true, 0) == SPI_OK_SELECT, "%s", "sift: table options failed");
-	Oid *rels = SPI_processed > 0 ? palloc((Size) SPI_processed * sizeof(Oid)) : NULL;
-	char **names = SPI_processed > 0 ? palloc((Size) SPI_processed * sizeof(char *)) : NULL, **vals = SPI_processed > 0 ? palloc((Size) SPI_processed * sizeof(char *)) : NULL;
+	Oid *rels = SPI_processed > 0 ? palloc_array(Oid, (Size) SPI_processed) : NULL;
+	char **names = SPI_processed > 0 ? palloc_array(char *, (Size) SPI_processed) : NULL, **vals = SPI_processed > 0 ? palloc_array(char *, (Size) SPI_processed) : NULL;
 	for (uint64 i = 0; i < SPI_processed; i++) {
 	bool nl;
 	rels[i] = DatumGetObjectId(SPI_getbinval(SPI_tuptable->vals[i], SPI_tuptable->tupdesc, 1, &nl));
@@ -498,6 +498,7 @@ BM25_REQUEST_BEGIN(bm25_pg_release_stats, Bm25PgReleaseStats)
 		if (a->stats) {
 		ReleaseVariableStats(*(VariableStatData *) a->stats);
 		pfree(a->stats);
+		a->stats = NULL;
 		}
 BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_inspect_support, Bm25PgInspectSupport)

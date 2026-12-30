@@ -181,7 +181,7 @@ static IndexStmt *proj_parse_stmt(const char *sql, int nleaves, bool with, bool 
 }
 static Oid *oids_from_list(List *lst, int *n_out) {
 	int n = list_length(lst), i = 0;
-	Oid *arr = n > 0 ? palloc(n * sizeof(Oid)) : NULL;
+	Oid *arr = n > 0 ? palloc_array(Oid, n) : NULL;
 	foreach_oid(o, lst)
 		arr[i++] = o;
 	(void) (list_free(lst), (*n_out = n));
@@ -319,6 +319,7 @@ typedef struct AttributeInfo {
 	bool by_value, not_null;
 } AttributeInfo;
 AttributeInfo attribute_info(TupleDesc desc, AttrNumber attno) {
+	SIFT_INVARIANT(attno >= 1 && attno <= desc->natts, "attribute_info: attno %d out of range", attno);
 	Form_pg_attribute a = TupleDescAttr(desc, attno - 1);
 	return (AttributeInfo) {a, NameStr(a->attname), a->atttypid, a->attcollation,
 		a->attlen, a->atttypmod, a->attbyval, a->attnotnull};
@@ -596,7 +597,7 @@ SiftStatus sift_cm_option_pairs(uint64 rc, void **out_p0, int64 *out_i1, SiftErr
 	CF_TRY(eb, List *l = untransformRelOptions((Datum) rc);
 	int n = list_length(l);
 	int i = 0;
-		   CDefPair *arr = n > 0 ? palloc(n * sizeof(CDefPair)) : NULL;
+		   CDefPair *arr = n > 0 ? palloc_array(CDefPair, n) : NULL;
 		   foreach_ptr(DefElem, def, l) arr[i++] = (CDefPair){def->defname, defGetString(def)};
 		   (*out_p0 = arr), (*out_i1 = n));
 }
@@ -618,6 +619,7 @@ SiftStatus sift_cm_register_option(bool b1, uint64 u0, int64 i1, void *p0, void 
 }
 SiftStatus sift_r3_pred_extract_scankey_try(void *keys, int idx, void *idesc, void *out, SiftErrBuf *err) {
 	CF_TRY(err, const ScanKeyData *k = &((const ScanKeyData *) keys)[(int) idx];
+	SIFT_INVARIANT(k->sk_attno >= 1 && k->sk_attno <= ((TupleDesc) idesc)->natts, "extract_scankey: attno %d out of range", k->sk_attno);
 	Form_pg_attribute att = TupleDescAttr((TupleDesc) idesc, k->sk_attno - 1);
 	int32 tm = att->atttypmod;
 	const TypeCacheEntry *ty = key_base_type_c(att->atttypid, &tm);
@@ -764,7 +766,7 @@ static bool collect_expr_refs(Node *node, void *context) {
 		Node *last = llast(((ColumnRef *) node)->fields);
 		if (IsA(last, String) && strcmp(strVal(last), refs->from) == 0) {
 			if (refs->n == refs->cap)
-				refs->locs = refs->locs ? repalloc(refs->locs, (refs->cap *= 2) * sizeof(int)) : palloc((refs->cap = 16) * sizeof(int));
+				refs->locs = refs->locs ? repalloc_array(refs->locs, int, (refs->cap *= 2)) : palloc_array(int, (refs->cap = 16));
 			refs->locs[refs->n++] = ((ColumnRef *) node)->location;
 		}
 		return false;

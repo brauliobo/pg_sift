@@ -94,7 +94,7 @@ SiftStatus sift_crt_pg_invalidations(void **out_p0, uint64 *out_ret, SiftErrBuf 
 	CRT_TRY SharedInvalidationMessage *ms = NULL;
 		bool init_f = false;
 		int nm = xactGetCommittedInvalidationMessages(&ms, &init_f), k = 0;
-		Oid *out = nm > 0 ? palloc(sizeof(Oid) * (size_t) nm) : NULL;
+		Oid *out = nm > 0 ? palloc_array(Oid, nm) : NULL;
 		for (int j = 0; j < nm; j++)
 			if (ms[j].id == SHAREDINVALRELCACHE_ID && ms[j].rc.dbId == MyDatabaseId && OidIsValid(ms[j].rc.relId))
 				out[k++] = ms[j].rc.relId;

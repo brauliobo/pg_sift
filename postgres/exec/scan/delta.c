@@ -79,12 +79,17 @@ bool sift_f2_inval_hits(uint32 relhash, uint32 hv) { return hv == 0 || relhash =
 Datum sift_f2_bare_datum_of(Oid typid, const char *bytes, uint32 len, MemoryContext cx)
 {
 	struct varlena *v;
-	if (typid == NAMEOID)
-		return NameGetDatum(memcpy(MemoryContextAllocZero(cx, NAMEDATALEN), bytes, len));
-	v = MemoryContextAlloc(cx, len + (len < VARATT_SHORT_MAX ? 1 : VARHDRSZ));
+	if (typid == NAMEOID) {
+		Name nm = MemoryContextAllocZero(cx, NAMEDATALEN);
+		if (len > 0)
+			memcpy(NameStr(*nm), bytes, Min(len, NAMEDATALEN - 1));
+		return NameGetDatum(nm);
+	}
+	v = MemoryContextAlloc(cx, (Size) len + (len < VARATT_SHORT_MAX ? 1 : VARHDRSZ));
 	if (len < VARATT_SHORT_MAX) {
 		SET_VARSIZE_SHORT(v, len + 1);
-		memcpy(VARDATA_SHORT(v), bytes, len);
+		if (len > 0)
+			memcpy(VARDATA_SHORT(v), bytes, len);
 	} else {
 		SET_VARSIZE(v, len + VARHDRSZ);
 		memcpy(VARDATA(v), bytes, len);
@@ -210,7 +215,7 @@ void sift_store_row(Relation rel, SiftF2Store *store, MemoryContext cx, const It
 void sift_store_shred(const SiftF2Store *st, MemoryContext cx, const Datum *values, const bool *nulls, SiftCell *cells, SiftCell **elem)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
-	SiftColRow row = {.ncols = st->ncols, .val = palloc0(st->ncols * sizeof(SiftColValue)), .elem = palloc0(st->ncols * sizeof(SiftColValue *))};
+	SiftColRow row = {.ncols = st->ncols, .val = palloc0_array(SiftColValue, st->ncols), .elem = palloc0_array(SiftColValue *, st->ncols)};
 	sift_col_shred_row(st->paths, values, nulls, &row, st->path_first, cx);
 	for (int c = 0; c < st->ncols; c++)
 		if (sift_f2_leaf_is_path(st, c) && st->parent[c] < 0)
@@ -222,7 +227,7 @@ void sift_store_shred(const SiftF2Store *st, MemoryContext cx, const Datum *valu
 		int64 n = g < 0 || cells[g].isnull ? 0 : cells[g].i;
 		if (g < 0)
 			continue;
-		elem[c] = n > 0 ? palloc(n * sizeof(SiftCell)) : NULL;
+		elem[c] = n > 0 ? palloc_array(SiftCell, n) : NULL;
 		for (int64 j = 0; j < n; j++)
 			elem[c][j] = sift_f2_value_cell(st->kinds[c], &row.elem[c][j]);
 	}
@@ -291,7 +296,9 @@ bool sift_store_join_stats(Relation owner, int ord, double *pages, double *rows,
 void sift_store_count_scan(Relation rel) { pgstat_count_index_scan(rel); }
 void sift_store_sort(List *list) { list_sort(list, part_rank_cmp); }
 void *sift_store_wide(const SiftF2Store *st, Relation rel, const char *ref, MemoryContext cx, int attno, uint64 len, uint64 *size) {
-	Form_pg_attribute att = TupleDescAttr(RelationGetDescr(rel), attno - 1);
+	TupleDesc desc = RelationGetDescr(rel);
+	SIFT_INVARIANT(attno >= 1 && attno <= desc->natts, "sift_store_wide: attno %d out of range", attno);
+	Form_pg_attribute att = TupleDescAttr(desc, attno - 1);
 	void *value = DatumGetPointer(st->host->read_wide_blob(rel, ref, len, att->atttypid, att->attlen, cx));
 	*size = VARSIZE_ANY(value);
 	return value;
@@ -327,7 +334,7 @@ SiftStatus sift_cd_pg_restore_open_try(Relation index, SiftCdRestoreCtx **out, S
 		rc->estate = CreateExecutorState();
 		rc->econtext = GetPerTupleExprContext(rc->estate);
 		rc->slot = table_slot_create(rc->heap, NULL);
-		rc->cells = palloc(sizeof(SiftCell) * Max(rc->f->ncols, 1));
+		rc->cells = palloc_array(SiftCell, Max(rc->f->ncols, 1));
 		rc->econtext->ecxt_scantuple = rc->slot;
 		*out = rc;
 	); }

@@ -272,7 +272,7 @@ static bool dyn_jsonb_eq_cb(const uint8 *orig, const uint8 *got, size_t got_len)
 static void damage_switch(SiftMetaPageData *m, SiftDirectoryData *d, Page x, void *arg) { sift_dir_part_replace(&((PartDamage *) arg)->gen, 1, &((PartDamage *) arg)->entry, 1, &((PartDamage *) arg)->lo); }
 static void shift_partition(SiftMetaPageData *m, SiftDirectoryData *d, Page x, void *arg) {
 	const PartShift *ps = arg;
-	uint64 *gens = palloc(ps->n * sizeof(uint64));
+	uint64 *gens = palloc_array(uint64, ps->n);
 	for (uint32 i = 0; i < ps->n; i++)
 		gens[i] = d->segs[ps->first + i].gen;
 	sift_dir_part_replace(gens, ps->n, &d->segs[ps->first], ps->n, (const uint8(*)[SIFT_BOUND_BYTES]) ps->lo);
@@ -289,7 +289,7 @@ static SiftAggSpec *par_make_spec(const ParQuery *q) {
 								   .nkeys = 1,
 								   .key = palloc0(sizeof(SiftAggCol)),
 								   .naggs = q->sum_att > 0 ? 2 : 1,
-								   .agg = palloc0((q->sum_att > 0 ? 2 : 1) * sizeof(SiftAggCall))}),
+								   .agg = palloc0_array(SiftAggCall, q->sum_att > 0 ? 2 : 1)}),
 			(spec->key[0] = (SiftAggCol){.attno = q->key_att, .typid = sc.atts[q->key_att - 1].typid}),
 			(spec->agg[0] = (SiftAggCall){.kind = SAGG_COUNT_STAR, .restype = INT8OID}),
 			(q->sum_att > 0 ? ((spec->agg[1] = (SiftAggCall){.kind = SAGG_SUM,
@@ -482,8 +482,8 @@ SiftStatus sift_cm_test_json_array(void *p0, void **out_p1, void **out_p2, void 
 	ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("set-valued function called in context that cannot accept a set")));
 	InitMaterializedSRF(fcinfo, 0);
 	deconstruct_array(PG_GETARG_ARRAYTYPE_P(0), JSONBOID, -1, false, TYPALIGN_INT, &elems, &nulls, &nelems);
-	const uint8 **jbs = palloc0(Max(nelems, 1) * sizeof(uint8 *));
-	size_t *jblens = palloc0(Max(nelems, 1) * sizeof(size_t));
+	const uint8 **jbs = palloc0_array(const uint8 *, Max(nelems, 1));
+	size_t *jblens = palloc0_array(size_t, Max(nelems, 1));
 	for (int i = 0; i < nelems; i++)
 	if (!nulls[i]) {
 	Jsonb *jb = DatumGetJsonbP(elems[i]);

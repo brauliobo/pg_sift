@@ -347,7 +347,9 @@ SiftStatus sift_ca_register(PlannerInfo *arg0, RelOptInfo *arg1, Plan *arg2, Sif
 								 : NULL;
 			Index orig = dim->relid, rti = orig;
 			RangeTblEntry *rte;
-			if (!orig || dim->rtekind != RTE_SUBQUERY || (sl && sl->subroot == dim->subroot))
+			if (!orig || r->simple_rel_array == NULL || r->simple_rte_array == NULL ||
+				(int) orig >= r->simple_rel_array_size || dim->rtekind != RTE_SUBQUERY ||
+				(sl && sl->subroot == dim->subroot))
 				goto done;
 			rte = planner_rt_fetch(rti, r);
 			if (sl) {

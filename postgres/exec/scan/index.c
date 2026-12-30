@@ -116,7 +116,8 @@ static void f1a1_scan_add(int leaf, int kind, const SiftCcScanSum *chosen, const
 static void f1a1_publish_cb(SiftMetaPageData *meta, SiftDirectoryData *dir, Page extra pg_attribute_unused(), void *arg)
 {
 	F1A1Publish *p = arg;
-	memcpy(dir->segs, p->segs, p->nsegs * sizeof(SiftSegEntry));
+	if (p->nsegs > 0)
+		memcpy(dir->segs, p->segs, (Size) p->nsegs * sizeof(SiftSegEntry));
 	dir->nsegs = p->nsegs;
 	for (int i = 0; i < p->nsegs; i++) {
 		meta->ndocs += (p->segs[i].flags & SIFT_SEG_SCOPE) ? 0 : p->segs[i].ndocs;

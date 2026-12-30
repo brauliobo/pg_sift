@@ -409,7 +409,7 @@ SiftStatus sift_pdl_pg_read_links(void *p0, void *p1, int64 *out_i2, void **out_
 	BufFileReadExact(f, &rows, sizeof(rows));
 	BufFileReadExact(f, &n, sizeof(n));
 	if (n > 0) {
-		recs = palloc((Size) n * sizeof(SiftDerivedRecord));
+		recs = palloc_array(SiftDerivedRecord, n);
 		BufFileReadExact(f, recs, (Size) n * sizeof(SiftDerivedRecord));
 	}
 	BufFileClose(f);

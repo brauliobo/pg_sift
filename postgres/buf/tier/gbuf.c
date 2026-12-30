@@ -525,7 +525,7 @@ st_op_core(uint32 op, StorageAccess *r) {
 					sift_deconstruct_float8_array(a, (Datum **) &r->context, &r->count);
 			}
 			else if (r->mode == 2) {
-				Datum	   *d = palloc(Max(r->result_code, 1) * sizeof(Datum));
+				Datum	   *d = palloc_array(Datum, Max(r->result_code, 1));
 				for (int i = 0; i < r->result_code; i++)
 					d[i] = Float8GetDatum(ST_C(double, r->context)[i]);
 				r->value = (uint64) PointerGetDatum(r->result_code == 0 ? construct_empty_array(FLOAT8OID) : sift_construct_float8_array(d, r->result_code));
@@ -675,7 +675,7 @@ st_op_gbuf_gpu_kll_proj(uint32 op, ColumnProjection *r) {
 			s == 2 ? relation_close(rel, AccessShareLock) : s == 4 ? table_close(rel, NoLock) : index_close(rel, AccessShareLock);
 		else if (s == 7) {
 			List	   *l = RelationGetIndexList(rel);
-			Oid		   *arr = palloc(Max(list_length(l), 1) * sizeof(Oid));
+			Oid		   *arr = palloc_array(Oid, Max(list_length(l), 1));
 			int			n = 0;
 			foreach_oid(oid, l)
 				arr[n++] = oid;

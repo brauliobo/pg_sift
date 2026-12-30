@@ -626,7 +626,8 @@ SiftStatus sift_gpu_pg_register(const void *extra, uint64 bytes, bool *started, 
 							   .bgw_type = "sift gpu"};
 		BackgroundWorkerHandle *h;
 		pid_t pid;
-		memcpy(bw.bgw_extra, extra, bytes);
+		if (bytes > 0)
+			memcpy(bw.bgw_extra, extra, Min((Size) bytes, (Size) BGW_EXTRALEN));
 		sift_bgw_stamp_build(&bw);
 		*started = RegisterDynamicBackgroundWorker(&bw, &h) &&
 				   WaitForBackgroundWorkerStartup(h, &pid) == BGWH_STARTED;
@@ -664,7 +665,8 @@ SiftStatus sift_gpu_pg_pid(uint64 *pid) {
 }
 SiftStatus sift_gpu_pg_worker(void *extra, uint64 bytes, uint64 *pid, int64 *number, MemoryContext *ctx, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		sift_bgw_check_build();
-		memcpy(extra, MyBgworkerEntry->bgw_extra, bytes);
+		if (bytes > 0)
+			memcpy(extra, MyBgworkerEntry->bgw_extra, Min((Size) bytes, (Size) BGW_EXTRALEN));
 		pqsignal(SIGTERM, die);
 		BackgroundWorkerUnblockSignals();
 		*pid = MyProcPid;

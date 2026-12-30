@@ -746,7 +746,7 @@ SiftStatus sift_pg_f1_host_oid_scan_begin(uint64 value, uint64 heapoid_filter, b
 		{
 			int n = list_length(l), i = 0;
 			TrackTriggerC *arr = n > 0 ? MemoryContextAlloc(wcx ? (MemoryContext) wcx : CurrentMemoryContext,
-															(size_t) n * sizeof(TrackTriggerC))
+															mul_size((Size) n, sizeof(TrackTriggerC)))
 									   : NULL;
 			foreach_ptr(TrackTriggerC, t, l) arr[i++] = *t;
 			{

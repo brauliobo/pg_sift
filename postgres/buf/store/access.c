@@ -78,7 +78,7 @@ static void copy_extents_out(MemoryContext old, MemoryContext open_cx, const Sif
 	Assert(old != open_cx);	/* the copy must outlive the reset below */
 	MemoryContextSwitchTo(old);
 	if (n > 0 && src != NULL) {
-		*out_p = palloc((Size) n * sizeof(SiftExtent));
+		*out_p = palloc_array(SiftExtent, n);
 		memcpy(*out_p, src, (Size) n * sizeof(SiftExtent));
 		*out_n = n;
 	}
@@ -290,7 +290,7 @@ SIFT_PG_LEAF(sift_cf2_pg_extend, (int64 *arg_i0, void *arg_p0, uint32 arg_n0, Si
 	(*arg_i0) = sift_extend_zeroed_to(arg_p0, arg_n0);
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_aligned_blocks, (void **arg_p0, int64 arg_i0, SiftErrBuf *err)) {
-	(*arg_p0) = palloc_aligned(sizeof(PGIOAlignedBlock) * (Size) arg_i0, PG_IO_ALIGN_SIZE, 0);
+	(*arg_p0) = palloc_aligned(mul_size(sizeof(PGIOAlignedBlock), (Size) arg_i0), PG_IO_ALIGN_SIZE, 0);
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_log_pages, (void *arg_p0, void *arg_p1, void *arg_p2, int64 arg_i0, SiftErrBuf *err)) {
 	sift_log_pages(arg_p0, arg_p1, arg_p2, (int) arg_i0);

@@ -80,9 +80,9 @@ SiftStatus sift_bsort_tuple_init(MemoryContext mcx, TupleDesc desc, int nk, cons
 		tc->nkeys = nk;
 		if (nk > 0) {
 			SortSupport ss;
-			tc->attnos = palloc((Size)nk * sizeof(AttrNumber));
-			tc->fast_key = palloc0((Size)nk * sizeof(uint8));
-			tc->ssup = palloc0((Size)nk * sizeof(SortSupportData));
+			tc->attnos = palloc_array(AttrNumber, nk);
+			tc->fast_key = palloc0_array(uint8, nk);
+			tc->ssup = palloc0_array(SortSupportData, nk);
 			for (int k = 0; k < nk; k++) {
 				tc->attnos[k] = atts[k];
 				ss = &tc->ssup[k];
@@ -123,7 +123,7 @@ SiftStatus sift_bsort_tuple_init(MemoryContext mcx, TupleDesc desc, int nk, cons
 				tc->direct = key->i32_key || key->i64_key || key->unsigned_key;
 			}
 			tc->first = tc->k0_byval && !tc->k0_abbrev ? 1 : 0;
-			tc->byval = palloc(nk * sizeof(bool));
+			tc->byval = palloc_array(bool, nk);
 			tc->all_byval_rest = !tc->k0_abbrev;
 			for (int k = tc->first; k < nk; k++) {
 				tc->maxatt = Max(tc->maxatt, atts[k]);

@@ -259,7 +259,7 @@ SiftStatus sift_ks_read_run_try(Relation rel, const SiftSegEntry *e, MemoryConte
 	SiftStreamReader sr = {0};
 	SiftStatus status = SIFT_STATUS_OK;
 	SIFT_HOST_TRY(eb, status) {
-		SiftExtent *ext = palloc(SIFT_MAX_EXTENTS * sizeof(SiftExtent));
+		SiftExtent *ext = palloc_array(SiftExtent, SIFT_MAX_EXTENTS);
 		char sh[32];
 		uint32 sc[4], nc;
 		Size bytes = e->bytes - 32, used;

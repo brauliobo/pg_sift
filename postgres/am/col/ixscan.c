@@ -210,7 +210,7 @@ SiftStatus sift_cm_auto_parents(uint64 u0, void *stmt, void **out_p1, int64 *out
 	if (fk->contype == CONSTRAINT_FOREIGN && fk->convalidated && fk->confrelid != child) {
 	DeconstructFkConstraintRow(tup, &nf, from, to, NULL, NULL, NULL, NULL, NULL);
 	if (nf == 1 && bms_is_member(from[0], cols) && sift_conn_integer_type(get_atttype(fk->confrelid, to[0])))
-	(arr = !arr ? palloc(cap * sizeof(uint64)) : n >= cap ? repalloc(arr, (cap *= 2) * sizeof(uint64)) : arr), (arr[n++] = ((uint64) fk->confrelid << 16) | (uint16) to[0]);
+	(arr = !arr ? palloc_array(uint64, cap) : n >= cap ? repalloc_array(arr, uint64, (cap *= 2)) : arr), (arr[n++] = ((uint64) fk->confrelid << 16) | (uint16) to[0]);
 	}
 	}
 	systable_endscan(scan), table_close(cat, AccessShareLock), bms_free(cols);

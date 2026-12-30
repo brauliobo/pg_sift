@@ -181,8 +181,8 @@ SiftStatus sift_pg_f1_keycols_info(Relation index, KeycolsRelInfoC *o, SiftErrBu
 								  .ncut = f1 ? f1->ncut : 0,
 								  .indnatts = index->rd_index->indnatts,
 								  .indnkeyatts = IndexRelationGetNumberOfKeyAttributes(index)};
-		   if (f1)
-			memcpy(o->cut, f1->cut, Min(f1->ncut, 8) * sizeof(int)));
+		   if (f1 && f1->ncut > 0)
+			memcpy(o->cut, f1->cut, (Size) Min(f1->ncut, 8) * sizeof(int)));
 }
 SiftStatus sift_pg_f1_attribute_stats(void *ptr, int64 hatt, uint64 *out_result, int64 *out_num, bool *out_flag,
 						   bool *out_flag2, bool *out_flag3, double *out_value, int64 *out_num2, double *out_value2,
@@ -305,7 +305,7 @@ SiftStatus sift_pg_f1_search_sys_cache1(uint64 oid, uint64 *out_result, int64 *o
 	}
 	*out_result = ok);
 }
-SiftStatus sift_pg_f1_varstr_cmp(void *ptr, int64 attno, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = varstr_cmp("a", 1, "B", 1, TupleDescAttr(RelationGetDescr((Relation) ptr), (int) attno - 1)->attcollation) < 0); }
+SiftStatus sift_pg_f1_varstr_cmp(void *ptr, int64 attno, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, TupleDesc desc = RelationGetDescr((Relation) ptr); SIFT_INVARIANT(attno >= 1 && attno <= desc->natts, "varstr_cmp: attno %lld out of range", (long long) attno); *out_result = varstr_cmp("a", 1, "B", 1, TupleDescAttr(desc, (int) attno - 1)->attcollation) < 0); }
 SiftStatus sift_pg_f1_col_is_array_type(uint64 value, void *ptr, uint64 *out_result, bool *out_flag, bool *out_flag2, bool *out_flag3, SiftErrBuf *err) {
 	CF_TRY(err, Oid ty = (Oid) value, elem = sift_col_is_array_type(ty) ? get_element_type(ty) : InvalidOid;
 		   *out_result = (*out_flag = sift_col_is_array_type(ty),
@@ -823,7 +823,7 @@ SiftStatus sift_pg_f1_dead_cache_create(void **out_result, SiftErrBuf *err) {
 }
 SiftStatus sift_pg_f1_dead_entry_create(void *parent, uint64 value, uint64 *out_result, void **out_ptr, SiftErrBuf *err) {
 	CF_TRY(err, MemoryContext cx = AllocSetContextCreate(parent, "sift cache dead rows entry", ALLOCSET_SMALL_SIZES);
-	*out_result = (*out_ptr = MemoryContextAlloc(cx, Max((uint32) value, 1) * sizeof(SiftKey)), (uint64) (uintptr_t) cx));
+	*out_result = (*out_ptr = MemoryContextAlloc(cx, mul_size((Size) Max((uint32) value, 1), sizeof(SiftKey))), (uint64) (uintptr_t) cx));
 }
 SiftStatus sift_pg_f1_cseg_dict_cached(void *seg, int64 col, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_cseg_dict_cached(seg, (int) col, r3_dict_load)); }
 SiftStatus sift_pg_f1_relation_get(uint64 hrel, int64 hatt, uint64 *out_result, void **out_ptr, bool *out_flag, int64 *out_num, bool *out_flag2, uint64 *out_value, SiftErrBuf *err) {

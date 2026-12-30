@@ -610,24 +610,24 @@ SiftStatus sift_pg_th_init(void *ptr0, void *ptr1, void *ptr2, void *ptr3, void 
 			h->nkeys = nk;
 			h->pg_keys = pg;
 			pg->econtext = ptr2;
-			pg->cell_key = palloc(nk * sizeof(ExprState *));
-			pg->spine_key = palloc(nk * sizeof(ExprState *));
-			pg->eq = palloc0(nk * sizeof(FmgrInfo));
-			pg->spine_eq = palloc0(nk * sizeof(FmgrInfo));
-			pg->cell_hash = palloc(nk * sizeof(FmgrInfo));
-			pg->spine_hash = palloc(nk * sizeof(FmgrInfo));
+			pg->cell_key = palloc_array(ExprState *, nk);
+			pg->spine_key = palloc_array(ExprState *, nk);
+			pg->eq = palloc0_array(FmgrInfo, nk);
+			pg->spine_eq = palloc0_array(FmgrInfo, nk);
+			pg->cell_hash = palloc_array(FmgrInfo, nk);
+			pg->spine_hash = palloc_array(FmgrInfo, nk);
 		} {
-			h->coll = palloc(nk * sizeof(Oid));
-			h->null_safe = palloc(nk * sizeof(bool));
-			h->key_len = palloc(nk * sizeof(int16));
-			h->key_byval = palloc(nk * sizeof(bool));
-			h->spine_typid = palloc(nk * sizeof(Oid));
-			h->cell_len = palloc(nk * sizeof(int16));
-			h->cell_byval = palloc(nk * sizeof(bool));
-			h->probe = palloc(nk * sizeof(Datum));
-			h->probe_null = palloc(nk * sizeof(bool));
-			h->keys = palloc0(nk * sizeof(Datum));
-			h->key_nulls = palloc(nk * sizeof(bool));
+			h->coll = palloc_array(Oid, nk);
+			h->null_safe = palloc_array(bool, nk);
+			h->key_len = palloc_array(int16, nk);
+			h->key_byval = palloc_array(bool, nk);
+			h->spine_typid = palloc_array(Oid, nk);
+			h->cell_len = palloc_array(int16, nk);
+			h->cell_byval = palloc_array(bool, nk);
+			h->probe = palloc_array(Datum, nk);
+			h->probe_null = palloc_array(bool, nk);
+			h->keys = palloc0_array(Datum, nk);
+			h->key_nulls = palloc_array(bool, nk);
 		}
 		for (int k = 0; k < nk; k++) {
 			const Oid o = list_nth_oid(ops, k);
@@ -786,8 +786,8 @@ SiftStatus sift_pg_th_save_row(void *ptr0, void *ptr1, void *ptr2, uint64 value0
 			MemoryContextSwitchTo(h->rows_cx);
 			dst->tuple = palloc(tlen);
 			memcpy(dst->tuple, ptr1, tlen);
-			dst->key = palloc(h->nkeys * sizeof(Datum));
-			dst->isnull = palloc(h->nkeys * sizeof(bool));
+			dst->key = palloc_array(Datum, h->nkeys);
+			dst->isnull = palloc_array(bool, h->nkeys);
 		}
 		memcpy(dst->isnull, h->key_nulls, h->nkeys * sizeof(bool));
 		for (int k = 0; k < h->nkeys; k++)
@@ -810,8 +810,8 @@ SiftStatus sift_pg_th_restore_row(void *ptr0, void *ptr1, uint64 value0, SiftErr
 			MemoryContextSwitchTo(h->rows_cx);
 			dst->tuple = palloc(tlen);
 			memcpy(dst->tuple, h->buf, tlen);
-			dst->key = palloc(h->nkeys * sizeof(Datum));
-			dst->isnull = palloc(h->nkeys * sizeof(bool));
+			dst->key = palloc_array(Datum, h->nkeys);
+			dst->isnull = palloc_array(bool, h->nkeys);
 		} {
 			dst->hash = value0;
 			dst->matched = false;

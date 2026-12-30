@@ -442,7 +442,7 @@ sift_agg_pipe_filter_raising(const SiftAggPipe *p, int (*slot_fn) (void *, int),
 			continue;
 		if (fcol == NULL)
 		{
-			fcol = palloc(nvec * sizeof(int));
+			fcol = palloc_array(int, nvec);
 			for (int k = 0; k < nvec; k++)
 				fcol[k] = -1;
 		}

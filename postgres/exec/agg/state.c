@@ -498,7 +498,7 @@ sift_ca_shape(SiftAggGroup *arg0, AggSet *arg1, SiftErrBuf *err)
 									  .ctx = g,
 									  .init = ca_shape_init,
 									  .merge = sift_ca_shape_merge},
-		set->nk == 0 ? (void)(set->plain = palloc0(Max(g->spec->naggs, 1) * sizeof(AggAcc)))
+		set->nk == 0 ? (void)(set->plain = palloc0_array(AggAcc, Max(g->spec->naggs, 1)))
 					 : sift_rec_table_init(&set->ht, 64, &set->shape);
 	); }
 

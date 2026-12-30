@@ -854,8 +854,8 @@ ap_d_pb_plan_refuse(ApPlanHooks *a)
 		Form_pg_class rd = HeapTupleIsValid(tp) ? (Form_pg_class) GETSTRUCT(tp) : NULL;
 		double		rt = rd ? Max((double) rd->reltuples, 0.0) : 0.0;
 		RelOptInfo	ro = {.type = T_RelOptInfo, .reloptkind = RELOPT_BASEREL, .relid = sri, .relids = bms_make_singleton((int) sri), .rtekind = RTE_RELATION, .tuples = rt, .rows = rt, .pages = (BlockNumber) Max(rd ? rd->relpages : 1, 1)};
-		RangeTblEntry **rtes = palloc0(sizeof(*rtes) * pr.simple_rel_array_size);
-		RelOptInfo **rels = palloc0(sizeof(*rels) * pr.simple_rel_array_size);
+		RangeTblEntry **rtes = palloc0_array(RangeTblEntry *, pr.simple_rel_array_size);
+		RelOptInfo **rels = palloc0_array(RelOptInfo *, pr.simple_rel_array_size);
 
 		if (HeapTupleIsValid(tp))
 			ReleaseSysCache(tp);

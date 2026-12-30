@@ -503,7 +503,7 @@ sift_part_gen_idx_init(SiftPartGenIndex *ix, const SiftPartDesc *parts, int npar
 	if (nparts <= SIFT_PART_IDX_MIN_PARTS)
 		return;
 	ix->mask = pg_nextpower2_32(2 * (uint32) nparts) - 1;
-	ix->slots = palloc0((ix->mask + 1) * sizeof(uint32));
+	ix->slots = palloc0_array(uint32, (Size) ix->mask + 1);
 	for (int i = 0; i < nparts; i++)
 	{
 		uint32		h = (uint32) (sift_fmix64(parts[i].part_gen) & ix->mask);

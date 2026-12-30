@@ -160,7 +160,7 @@ SiftStatus sift_pg_f1_tuplesort_getdatum(void *ts, uint64 *out_result, void **ou
 		bytea *rec = (bytea *) DatumGetPointer(d);
 	Size		l = VARSIZE_ANY_EXHDR(rec);
 	uint8	   *copy = palloc(Max(l, 1));
-	*out_result = (memcpy(copy, VARDATA_ANY(rec), l), pfree(rec), (*out_ptr = copy, *out_value = l, 1));
+	*out_result = ((l > 0 ? memcpy(copy, VARDATA_ANY(rec), l) : NULL), pfree(rec), (*out_ptr = copy, *out_value = l, 1));
 	});
 }
 SiftStatus sift_pg_f1_tuplesort_rescan(void *ts, SiftErrBuf *err) { CF_TRY(err, tuplesort_rescan(ts)); }
