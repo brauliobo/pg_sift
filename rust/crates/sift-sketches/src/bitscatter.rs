@@ -7,11 +7,7 @@
 //! otherwise), clearing all bits `>= nrows`. [`gather_valid`] is its exact inverse.
 
 use sift_abi::bits::words_for;
-use sift_host::SiftError;
-
-fn invalid_param(msg: &'static str) -> SiftError {
-    SiftError::invalid(msg.to_owned())
-}
+use sift_host::{SiftError, invalid_param};
 
 /// Bitmask for the final 64-bit word of an `nrows`-bit bitmap
 /// (exact parity with `last_mask` in `src/core/f2/bitscatter.c`).

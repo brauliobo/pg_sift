@@ -120,27 +120,11 @@ pub(crate) trait PgAstExt: PgAstHost {
     }
 
     fn list_items(&self, l: u64) -> Result<sift_host::StackVec<u64, 16>, Self::Error> {
-        let n = self.list_len(l)?;
-        let mut out = sift_host::StackVec::with_capacity(n.max(0) as usize);
-        for i in 0..n {
-            out.push(self.list_nth(l, i)?);
-        }
-        Ok(out)
+        let n = self.list_len(l)?.max(0) as usize;
+        sift_host::StackVec::try_from_fn(n, |i| self.list_nth(l, i as i32))
     }
 
-    fn list_single(&self, l: u64) -> Result<Option<u64>, Self::Error> {
-        if self.list_len(l)? != 1 {
-            return Ok(None);
-        }
-        Ok(Some(self.list_nth(l, 0)?))
-    }
-
-    fn list_pair(&self, l: u64) -> Result<Option<(u64, u64)>, Self::Error> {
-        if self.list_len(l)? != 2 {
-            return Ok(None);
-        }
-        Ok(Some((self.list_nth(l, 0)?, self.list_nth(l, 1)?)))
-    }
+    sift_host::pg_list_default_methods!(ref_single_pair Self::Error, u64);
 
     fn list_append(&self, l: u64, p: u64) -> Result<u64, Self::Error> {
         self.ast().append(l, p)
@@ -206,21 +190,7 @@ pub(crate) trait PgAstExt: PgAstHost {
         Ok((r[0] != 0).then_some(r[1]))
     }
 
-    fn ext0(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error> {
-        self.ext(op, a, b, c, &[], &[], &mut [])
-    }
-
-    fn ext1(&self, op: u32, a: u64) -> Result<u64, Self::Error> {
-        Ok(self.ext0(op, a, 0, 0)?[0])
-    }
-
-    fn ext2(&self, op: u32, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(self.ext0(op, a, b, 0)?[0])
-    }
-
-    fn ext_u64(&self, op: u32, a: u64, b: u64, c: i32) -> Result<u64, Self::Error> {
-        Ok(self.ext0(op, a, b, c)?[0])
-    }
+    sift_host::pg_list_default_methods!(ext_methods);
 }
 
 impl<T: PgAstHost> PgAstExt for T {}

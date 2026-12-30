@@ -292,38 +292,16 @@ pub trait ScopeHostExt: ScopeHost {
         self.equivalence(ec, which)
     }
 
-    fn ext0(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error> {
-        self.ext(op, a, b, c, &[], &[], &mut [])
-    }
-
-    fn ext1(&self, op: u32, a: u64) -> Result<u64, Self::Error> {
-        Ok(self.ext0(op, a, 0, 0)?[0])
-    }
-
-    fn ext2(&self, op: u32, a: u64, b: u64) -> Result<u64, Self::Error> {
-        Ok(self.ext0(op, a, b, 0)?[0])
-    }
-
-    fn ext_u64(&self, op: u32, a: u64, b: u64, c: i32) -> Result<u64, Self::Error> {
-        Ok(self.ext0(op, a, b, c)?[0])
-    }
+    sift_host::pg_list_default_methods!(ext_methods);
 
     fn slist_items(&self, l: u64) -> Result<sift_host::StackVec<u64, 16>, Self::Error> {
-        let n = self.slist_len(l)?;
-        let mut out = sift_host::StackVec::with_capacity(n.max(0) as usize);
-        for i in 0..n {
-            out.push(self.slist_nth(l, i)?);
-        }
-        Ok(out)
+        let n = self.slist_len(l)?.max(0) as usize;
+        sift_host::StackVec::try_from_fn(n, |i| self.slist_nth(l, i as i32))
     }
 
     fn slist_ints(&self, l: u64) -> Result<sift_host::StackVec<i32, 16>, Self::Error> {
-        let n = self.slist_len(l)?;
-        let mut out = sift_host::StackVec::with_capacity(n.max(0) as usize);
-        for i in 0..n {
-            out.push(self.slist_nth_int(l, i)?);
-        }
-        Ok(out)
+        let n = self.slist_len(l)?.max(0) as usize;
+        sift_host::StackVec::try_from_fn(n, |i| self.slist_nth_int(l, i as i32))
     }
 
     fn slist_single(&self, l: u64) -> Result<Option<u64>, Self::Error> {

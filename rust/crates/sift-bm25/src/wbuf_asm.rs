@@ -17,10 +17,7 @@ use crate::wbuf_read::{
 
 const SIFT_WBUFPAGE_SPANS: u16 = 0x0002;
 
-#[inline]
-fn corrupt(msg: String) -> SiftError {
-    SiftError::corrupt_index(msg)
-}
+use sift_host::corrupt_index as corrupt;
 
 /// Host page-advancement callback for `WbufReaderDriver`.
 pub trait WbufPageHost {

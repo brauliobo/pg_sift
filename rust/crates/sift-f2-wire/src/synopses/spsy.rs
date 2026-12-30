@@ -257,15 +257,7 @@ crate::impl_wire_codec!(
     ]
 );
 
-/// MurmurHash3 `fmix64` matching `sift_fmix64` in `src/core/cpu.h`.
-#[inline]
-pub(crate) const fn sift_fmix64(mut x: u64) -> u64 {
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xC4CE_B9FE_1A85_EC53);
-    x ^ (x >> 33)
-}
+pub(crate) use sift_abi::hash::fmix64 as sift_fmix64;
 
 /// Adds `key` to a 512-bit SPSY key Bloom filter (`bloom_add` in `plan_synopsis.c`).
 #[inline]

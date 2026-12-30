@@ -16,14 +16,7 @@ pub const SIFT_PSTREAM_MERGE_ONLY: u32 = 1 << 2;
 
 const SIFT_DERIVED_RETAINED: u32 = 1 << 10;
 
-#[inline]
-pub(crate) const fn mix_u64(mut x: u64) -> u64 {
-    x ^= x >> 30;
-    x = x.wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    x ^= x >> 27;
-    x = x.wrapping_mul(0x94d0_49bb_1331_11eb);
-    x ^ (x >> 31)
-}
+pub(crate) use sift_abi::hash::splitmix64_mix as mix_u64;
 
 /// Deterministic child-set hash matching `contrib_children_hash` in `contrib_tree.c`.
 pub fn contrib_children_hash(pairs: &[(u64, u64)]) -> u64 {

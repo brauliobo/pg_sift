@@ -34,13 +34,34 @@ pub const fn fmix32(mut h: u32) -> u32 {
     h ^ (h >> 16)
 }
 
-/// SplitMix64 output of state `x` (`sift_mix64`).
+/// SplitMix64 finalizer without the golden-ratio offset.
 #[inline]
-pub const fn splitmix64(mut x: u64) -> u64 {
-    x = x.wrapping_add(SIFT_FIB64);
+pub const fn splitmix64_mix(mut x: u64) -> u64 {
     x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     x ^ (x >> 31)
+}
+
+/// SplitMix64 output of state `x` (`sift_mix64`).
+#[inline]
+pub const fn splitmix64(x: u64) -> u64 {
+    splitmix64_mix(x.wrapping_add(SIFT_FIB64))
+}
+
+/// Distinct-u64 mixer matching `sift_du64_mix` in `src/agg/accumulator.h`.
+#[inline]
+pub const fn du64_mix(mut x: u64) -> u64 {
+    x ^= x >> 32;
+    x = x.wrapping_mul(SIFT_FOLD64);
+    x ^= x >> 32;
+    x = x.wrapping_mul(SIFT_FOLD64);
+    x ^ (x >> 32)
+}
+
+/// Distinct `(gid, val)` pair hash matching `sift_du64_pair_hash`.
+#[inline]
+pub const fn du64_pair_hash(val: u64, gid: u32) -> u64 {
+    du64_mix(val ^ ((gid as u64).wrapping_add(1).wrapping_mul(SIFT_FIB64)))
 }
 
 /// Order-dependent combine of `v` into `h` with the golden-ratio offset.

@@ -138,13 +138,7 @@ pub fn fpr(n_keys: u64, nblocks: u32) -> f64 {
     sum.min(1.0)
 }
 
-fn corrupt(msg: &'static str) -> SiftError {
-    SiftError::corrupt_data(msg.to_owned())
-}
-
-fn invalid_param(msg: &'static str) -> SiftError {
-    SiftError::invalid(msg.to_owned())
-}
+use sift_host::{corrupt_data as corrupt, invalid_param};
 
 /// Owned Split-Block Bloom Filter.
 #[derive(Clone, Debug, Eq, PartialEq)]

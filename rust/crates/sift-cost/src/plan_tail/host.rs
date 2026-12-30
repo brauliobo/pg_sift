@@ -525,38 +525,16 @@ pub(crate) trait PlanTailExt: PlanTailHost {
     #[inline]
     fn list_ints(&self, l: u64) -> Result<sift_host::StackVec<i32, 16>, Self::Error> {
         let n = self.list_len(l)?;
-        let mut out = sift_host::StackVec::with_capacity(n);
-        for i in 0..n {
-            out.push(self.list_nth_int(l, i)?);
-        }
-        Ok(out)
+        sift_host::StackVec::try_from_fn(n, |i| self.list_nth_int(l, i))
     }
 
     #[inline]
     fn list_oids(&self, l: u64) -> Result<sift_host::StackVec<u64, 16>, Self::Error> {
         let n = self.list_len(l)?;
-        let mut out = sift_host::StackVec::with_capacity(n);
-        for i in 0..n {
-            out.push(self.list_nth_oid(l, i)?);
-        }
-        Ok(out)
+        sift_host::StackVec::try_from_fn(n, |i| self.list_nth_oid(l, i))
     }
 
-    #[inline]
-    fn list_single(&self, l: u64) -> Result<Option<u64>, Self::Error> {
-        if self.list_len(l)? != 1 {
-            return Ok(None);
-        }
-        Ok(Some(self.list_nth(l, 0)?))
-    }
-
-    #[inline]
-    fn list_pair(&self, l: u64) -> Result<Option<(u64, u64)>, Self::Error> {
-        if self.list_len(l)? != 2 {
-            return Ok(None);
-        }
-        Ok(Some((self.list_nth(l, 0)?, self.list_nth(l, 1)?)))
-    }
+    sift_host::pg_list_default_methods!(ref_single_pair Self::Error, u64);
 
     #[inline]
     fn list_member(&self, l: u64, datum: u64) -> Result<bool, Self::Error> {

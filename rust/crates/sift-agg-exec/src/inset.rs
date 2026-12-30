@@ -9,10 +9,7 @@ pub const INSET_PLAIN_LIMIT: i32 = 16;
 
 #[inline(always)]
 const fn inset_mix(v: i64) -> u64 {
-    let mut z = (v as u64).wrapping_add(0x9e37_79b9_7f4a_7c15);
-    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    z ^ (z >> 31)
+    sift_abi::hash::splitmix64(v as u64)
 }
 
 #[inline(always)]

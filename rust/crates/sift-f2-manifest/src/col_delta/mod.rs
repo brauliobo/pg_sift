@@ -517,25 +517,14 @@ pub const fn unzigzag_u64(v: u64) -> i64 {
 
 /// Encoded LEB128 varint byte length for `v`.
 #[inline]
-pub const fn varint_len_u64(mut v: u64) -> u32 {
-    let mut n = 1u32;
-    while v >= 0x80 {
-        v >>= 7;
-        n += 1;
-    }
-    n
+pub const fn varint_len_u64(v: u64) -> u32 {
+    sift_abi::varint::varint_len(v) as u32
 }
 
 /// Writes LEB128 varint `v` into `dst[*pos..]`, advancing `*pos`.
 #[inline]
-pub fn put_varint_u64(mut v: u64, dst: &mut [u8], pos: &mut usize) {
-    while v >= 0x80 {
-        dst[*pos] = ((v as u8) & 0x7F) | 0x80;
-        *pos += 1;
-        v >>= 7;
-    }
-    dst[*pos] = v as u8;
-    *pos += 1;
+pub fn put_varint_u64(v: u64, dst: &mut [u8], pos: &mut usize) {
+    *pos += sift_abi::varint::write_varint(&mut dst[*pos..], v);
 }
 
 /// Decodes a bounded LEB128 `u64` varint from `src`, returning `(bytes_consumed, value)`.

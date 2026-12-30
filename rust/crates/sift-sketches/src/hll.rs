@@ -110,9 +110,7 @@ fn unpack6_group(p: &[u8], g: usize) -> [u8; 4] {
     ]
 }
 
-fn corrupt(msg: &'static str) -> SiftError {
-    SiftError::corrupt_data(msg.to_owned())
-}
+use sift_host::corrupt_data as corrupt;
 
 #[derive(Clone, Debug)]
 enum Repr {

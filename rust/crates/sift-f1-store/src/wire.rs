@@ -3,7 +3,7 @@
 //! Format 1 core on-disk wire structures, page types, bounds, and byte cursors
 //! (`dir_substrate` layer — strictly independent of `tomb` and F1 columnar modules).
 
-use sift_host::{SIFT_PAGE_PAYLOAD, SiftError};
+use sift_host::SIFT_PAGE_PAYLOAD;
 
 /// F1 metapage magic (`"SIFT"`).
 pub const SIFT_MAGIC: u32 = 0x5349_4654;
@@ -121,11 +121,7 @@ impl SiftSegKind {
     }
 }
 
-/// Helper to build a `SiftError::CorruptData`.
-#[inline]
-pub(crate) fn corrupt_data(msg: impl Into<String>) -> SiftError {
-    SiftError::corrupt_data(msg)
-}
+pub(crate) use sift_host::corrupt_data;
 
 pub use crate::wire_cursor::WireCursor;
 

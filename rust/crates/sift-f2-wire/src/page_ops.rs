@@ -6,14 +6,7 @@ use crate::page::{
 };
 use sift_abi::hash::SIFT_FIB64;
 
-#[inline]
-pub const fn sift_fmix64(mut x: u64) -> u64 {
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xC4CE_B9FE_1A85_EC53);
-    x ^ (x >> 33)
-}
+pub use sift_abi::hash::fmix64 as sift_fmix64;
 
 #[inline]
 pub const fn sift_tid_block_bit(tid: u64) -> u64 {

@@ -3,7 +3,7 @@
 //! Safe LRU + memoization state machine for Format 2 pending-delete and
 //! column-delta log chain caches.
 
-use std::collections::{HashMap, VecDeque};
+use sift_host::lru_cache::LruOrderMap;
 
 pub(crate) const CHAIN_BLCKSZ: u64 = 8192;
 pub const CHAIN_INVALID_BLOCK: u32 = 0xFFFF_FFFF;
@@ -112,8 +112,7 @@ pub const fn eval_chain_fits_rows(npages: u16, rows: u64, budget: u64) -> bool {
 #[derive(Clone, Debug)]
 pub struct ChainCacheCore<Cx, Log> {
     pub initialized: bool,
-    slots: HashMap<ChainKey, ChainSlot<Cx, Log>>,
-    lru: VecDeque<ChainKey>,
+    slots: LruOrderMap<ChainKey, ChainSlot<Cx, Log>>,
     pub uncached_pd: Option<ChainSlot<Cx, Log>>,
     pub uncached_cd: Option<ChainSlot<Cx, Log>>,
     pd_memo: [PdHeadMemo; 64],
@@ -139,8 +138,7 @@ impl<Cx, Log> ChainCacheCore<Cx, Log> {
     pub fn new() -> Self {
         Self {
             initialized: false,
-            slots: HashMap::new(),
-            lru: VecDeque::new(),
+            slots: LruOrderMap::new(),
             uncached_pd: None,
             uncached_cd: None,
             pd_memo: [PdHeadMemo::default(); 64],
@@ -171,17 +169,12 @@ impl<Cx, Log> ChainCacheCore<Cx, Log> {
     /// Removes `key` from `slots` and `lru`, returning the removed slot (if any)
     /// so the caller can free its host context outside borrow guards.
     pub fn remove_slot(&mut self, key: &ChainKey) -> Option<ChainSlot<Cx, Log>> {
-        self.lru.retain(|k| k != key);
         self.slots.remove(key)
     }
 
     /// Inserts or replaces `slot` at the MRU end of `lru`, returning any displaced slot.
     pub fn insert_slot(&mut self, slot: ChainSlot<Cx, Log>) -> Option<ChainSlot<Cx, Log>> {
-        let key = slot.key;
-        let displaced = self.remove_slot(&key);
-        self.slots.insert(key, slot);
-        self.lru.push_back(key);
-        displaced
+        self.slots.insert(slot.key, slot)
     }
 
     /// Updates `tick` on `key` and moves `key` to the MRU end of `lru`.
@@ -189,10 +182,7 @@ impl<Cx, Log> ChainCacheCore<Cx, Log> {
         if let Some(s) = self.slots.get_mut(key) {
             s.tick = tick;
         }
-        if self.lru.back() != Some(key) {
-            self.lru.retain(|k| k != key);
-            self.lru.push_back(*key);
-        }
+        self.slots.touch(key);
     }
 
     /// Takes the uncached PD or CD slot (if present) for cleanup.
@@ -269,15 +259,8 @@ impl<Cx, Log> ChainCacheCore<Cx, Log> {
         &self,
         used_in_xact: impl Fn(u64) -> bool,
     ) -> Option<ChainKey> {
-        for k in &self.lru {
-            if let Some(s) = self.slots.get(k)
-                && s.ready
-                && !used_in_xact(s.tick)
-            {
-                return Some(*k);
-            }
-        }
-        None
+        self.slots
+            .oldest_key_matching(|s| s.ready && !used_in_xact(s.tick))
     }
 
     /// Returns the tick of the oldest evictable slot, or `u64::MAX` if none.
@@ -300,18 +283,7 @@ impl<Cx, Log> ChainCacheCore<Cx, Log> {
                 m.valid = false;
             }
         }
-        let victims: Vec<ChainKey> = self
-            .slots
-            .iter()
-            .filter_map(|(&k, s)| hits(s.relhash).then_some(k))
-            .collect();
-        let mut removed = Vec::with_capacity(victims.len());
-        for k in victims {
-            if let Some(s) = self.remove_slot(&k) {
-                removed.push(s);
-            }
-        }
-        removed
+        self.slots.remove_where(|s| hits(s.relhash))
     }
 
     #[inline]

@@ -180,25 +180,7 @@ pub(crate) const fn rup8_u64(n: u64) -> u64 {
 
 pub(crate) use sift_abi::bytes::range_within;
 
-#[inline]
-pub(crate) fn corrupt(msg: impl Into<String>) -> SiftError {
-    SiftError::corrupt_index(msg)
-}
-
-#[inline]
-pub(crate) fn corrupt_data(msg: impl Into<String>) -> SiftError {
-    SiftError::corrupt_data(msg)
-}
-
-#[inline]
-pub(crate) fn invalid(msg: impl Into<String>) -> SiftError {
-    SiftError::invalid(msg)
-}
-
-#[inline]
-pub(crate) fn unsupported(msg: impl Into<String>, hint: impl Into<String>) -> SiftError {
-    SiftError::unsupported(msg, hint)
-}
+pub(crate) use sift_host::{corrupt_data, corrupt_index as corrupt, invalid_param as invalid, unsupported};
 
 /// Writes full-image pages through `PartHost` GenericXLog batches (at most 4 pages
 /// per WAL record matching `MAX_GENERIC_XLOG_PAGES`), validating every page

@@ -12,15 +12,7 @@ use sift_host::SiftError;
 
 use crate::le;
 
-#[inline]
-fn corrupt(msg: &str) -> SiftError {
-    SiftError::corrupt_index(msg)
-}
-
-#[inline]
-fn invalid(msg: &str) -> SiftError {
-    SiftError::invalid(msg)
-}
+use sift_host::{corrupt_index as corrupt, invalid_param as invalid};
 
 #[inline]
 const fn rup8(n: usize) -> usize {

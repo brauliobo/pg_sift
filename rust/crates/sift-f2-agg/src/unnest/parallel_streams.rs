@@ -2,25 +2,8 @@
 //!
 //! 100% safe Rust (`#![forbid(unsafe_code)]`), zero `mul_add`, zero host callbacks.
 
-use sift_f2_agg_helpers::fmix64;
-
-/// Re-export helper module internally without extra crates.
-mod sift_f2_agg_helpers {
-    pub use sift_abi::hash::SIFT_FIB64;
-
-    #[inline]
-    pub const fn fmix64(mut x: u64) -> u64 {
-        x ^= x >> 30;
-        x = x.wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        x ^= x >> 27;
-        x = x.wrapping_mul(0x94d0_49bb_1331_11eb);
-        x ^ (x >> 31)
-    }
-
-    pub use sift_abi::hash::hash_combine64 as fold64;
-}
-
-pub use sift_f2_agg_helpers::{SIFT_FIB64, fold64};
+pub use sift_abi::hash::{SIFT_FIB64, hash_combine64 as fold64};
+use sift_abi::hash::splitmix64_mix as fmix64;
 
 /// SplitMix64 step matching `sift_two_stream_mix64` (`two_stream_par.h`).
 #[inline]

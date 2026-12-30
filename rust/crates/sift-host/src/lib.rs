@@ -13,6 +13,7 @@ use sift_alloc::{ArenaFull, BudgetClass, MemPressure};
 
 pub mod agg_abi_types;
 pub mod engine_abi_types;
+pub mod lru_cache;
 pub mod page_guard;
 pub mod pg_consts;
 pub mod pg_consts_shared;
@@ -329,6 +330,34 @@ impl SiftError {
             hint,
         })
     }
+}
+
+/// Free-function shorthand for [`SiftError::corrupt_index`] so crates can
+/// `use sift_host::corrupt_index as corrupt;` without duplicating local wrappers.
+#[inline]
+pub fn corrupt_index(msg: impl Into<String>) -> SiftError {
+    SiftError::corrupt_index(msg)
+}
+
+/// Free-function shorthand for [`SiftError::corrupt_data`].
+#[inline]
+pub fn corrupt_data(msg: impl Into<String>) -> SiftError {
+    SiftError::corrupt_data(msg)
+}
+
+/// Free-function shorthand for [`SiftError::invalid`].
+#[inline]
+pub fn invalid_param(msg: impl Into<String>) -> SiftError {
+    SiftError::invalid(msg)
+}
+
+/// Free-function shorthand for [`SiftError::unsupported`].
+#[inline]
+pub fn unsupported(msg: impl Into<String>, hint: impl Into<String>) -> SiftError {
+    SiftError::unsupported(msg, hint)
+}
+
+impl SiftError {
 
     pub fn status(&self) -> SiftStatus {
         match self.kind() {

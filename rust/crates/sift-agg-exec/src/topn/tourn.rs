@@ -7,16 +7,7 @@ pub const TOURN_MAX_KEYS: usize = 4;
 pub const TOURN_MAX_K: usize = 100_000;
 pub const TOURN_NO_TIE: u8 = 3;
 
-/// Converts `f64` to order-preserving `i64` matching PostgreSQL (`-Inf < x < +Inf < NaN`, `-0.0 == +0.0`).
-#[inline]
-pub fn f64_order_i64(d: f64) -> i64 {
-    if d.is_nan() {
-        return i64::MAX;
-    }
-    let norm = if d == 0.0 { 0.0 } else { d };
-    let s = norm.to_bits() as i64;
-    if s < 0 { s ^ i64::MAX } else { s }
-}
+pub use sift_abi::float::f64_order_i64;
 
 /// Unit kind in the zone-pruned scheduler priority queue (`SiftTournKind`).
 #[repr(u8)]

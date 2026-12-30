@@ -476,16 +476,7 @@ pub const fn lc_bucket_of_ex(time_b: i32, grain: u32, is_day: bool) -> i32 {
     lc_bucket_of(month, grain)
 }
 
-#[inline]
-pub(crate) fn lc_kahan_add(sum: &mut f64, comp: &mut f64, v: f64) {
-    let t = *sum + v;
-    if sum.abs() >= v.abs() {
-        *comp += (*sum - t) + v;
-    } else {
-        *comp += (v - t) + *sum;
-    }
-    *sum = t;
-}
+pub(crate) use sift_abi::float::kahan_add as lc_kahan_add;
 
 /// Safe Rust grouped hash-table for `run_list_cube.c`.
 #[derive(Clone, Debug)]

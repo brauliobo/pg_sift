@@ -55,15 +55,7 @@ pub const SCOPE_COL_PERIOD: i32 = 4;
 pub const SCOPE_COL_LOOKUP: i32 = 5;
 pub(crate) const SCOPE_COL_KIND_COUNT: i32 = 8;
 
-/// SplitMix64 finalizer matching `sift_fmix64` (`src/core/cpu.h`).
-#[inline]
-pub const fn fmix64(mut x: u64) -> u64 {
-    x ^= x >> 30;
-    x = x.wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    x ^= x >> 27;
-    x = x.wrapping_mul(0x94d0_49bb_1331_11eb);
-    x ^ (x >> 31)
-}
+pub use sift_abi::hash::splitmix64_mix as fmix64;
 
 /// Decodes negative `ScopeSpec.col[i]` slot into `(kind, idx)` matching `scope_col_idx`.
 #[inline]

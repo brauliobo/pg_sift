@@ -136,16 +136,7 @@ pub(crate) fn term_hash(data: &[u8]) -> u32 {
 }
 
 pub(crate) use sift_abi::align::pad8;
-
-#[inline]
-pub(crate) fn put_u32_le(out: &mut Vec<u8>, x: u32) {
-    out.extend_from_slice(&x.to_le_bytes());
-}
-
-#[inline]
-pub(crate) fn put_i64_le(out: &mut Vec<u8>, x: i64) {
-    out.extend_from_slice(&x.to_le_bytes());
-}
+pub(crate) use sift_abi::bytes::{push_i64_le as put_i64_le, push_u32_le as put_u32_le};
 
 #[inline]
 pub(crate) fn read_u16_le(buf: &[u8], off: usize) -> Result<u16, SiftError> {
@@ -168,7 +159,7 @@ pub(crate) fn corrupt(msg: impl Into<String>) -> SiftError {
 }
 
 #[inline]
-pub(crate) fn colz_bound(alg: CcAlg, n: usize) -> usize {
+pub fn colz_bound(alg: CcAlg, n: usize) -> usize {
     match alg {
         CcAlg::Lz4 => n.saturating_add(n / 255).saturating_add(16),
         CcAlg::Zstd => {
@@ -185,7 +176,7 @@ pub(crate) fn colz_bound(alg: CcAlg, n: usize) -> usize {
     }
 }
 
-pub(crate) fn colz_available<H: Host>(host: &H, alg: CcAlg) -> bool {
+pub fn colz_available<H: Host>(host: &H, alg: CcAlg) -> bool {
     let probe = [0u8; 16];
     let mut dst = [0u8; 96];
     let res = match alg {
@@ -265,12 +256,4 @@ pub(crate) fn colz_decompress<H: Host>(
     }
 }
 
-/// MurmurHash3 64-bit finalizer (`sift_fmix64`).
-#[inline]
-pub const fn fmix64(mut x: u64) -> u64 {
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
-    x ^= x >> 33;
-    x = x.wrapping_mul(0xC4CE_B9FE_1A85_EC53);
-    x ^ (x >> 33)
-}
+pub use sift_abi::hash::fmix64;

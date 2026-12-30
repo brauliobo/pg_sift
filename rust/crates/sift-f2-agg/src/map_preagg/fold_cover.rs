@@ -60,14 +60,7 @@ impl<L: Clone> MapSpecRingCache<L> {
     }
 }
 
-/// Exact SplitMix64 mixer matching `sift_star_mix64`.
-#[inline]
-pub const fn star_mix64(mut x: u64) -> u64 {
-    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    x ^ (x >> 31)
-}
+pub use sift_abi::hash::splitmix64 as star_mix64;
 
 /// Probes a hash-based `SiftStarDim` for an `i64` key (`map_preagg_dim.c:ldim_lookup`).
 #[inline]

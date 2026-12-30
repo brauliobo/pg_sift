@@ -93,16 +93,7 @@ pub(crate) const fn bit_words(n: usize) -> usize {
 }
 
 pub use sift_abi::align::pad8;
-
-#[inline]
-pub(crate) fn put_u16_le(out: &mut Vec<u8>, x: u16) {
-    out.extend_from_slice(&x.to_le_bytes());
-}
-
-#[inline]
-pub(crate) fn put_u32_le(out: &mut Vec<u8>, x: u32) {
-    out.extend_from_slice(&x.to_le_bytes());
-}
+pub(crate) use sift_abi::bytes::{push_u16_le as put_u16_le, push_u32_le as put_u32_le};
 
 #[inline]
 pub(crate) fn read_u16_le(buf: &[u8], off: usize) -> Result<u16, SiftError> {
@@ -154,28 +145,9 @@ pub(crate) fn cc_policy_tier(tier: CompressTier, alg: Option<CcAlg>) -> CcPolicy
     pol
 }
 
-pub(crate) fn host_alg_available<H: Host>(host: &H, alg: CcAlg) -> bool {
-    let probe = [0u8; 16];
-    let mut dst = [0u8; 96];
-    let res = match alg {
-        CcAlg::Lz4 => host.lz4_compress(&probe, &mut dst),
-        CcAlg::Zstd => host.zstd_compress(&probe, 0, &mut dst),
-        _ => return false,
-    };
-    !matches!(res, Err(e) if e.status() == SiftStatus::ErrUnsupported)
-}
-
-pub(crate) fn host_compress_bound(alg: CcAlg, n: usize) -> usize {
-    const ZSTD_SMALL: usize = 128 * 1024;
-    match alg {
-        CcAlg::Lz4 => n.saturating_add(n / 255).saturating_add(16),
-        CcAlg::Zstd => n
-            .saturating_add(n >> 8)
-            .saturating_add(ZSTD_SMALL.saturating_sub(n) >> 11)
-            .saturating_add(64),
-        _ => 0,
-    }
-}
+pub(crate) use sift_codec::{
+    colz_available as host_alg_available, colz_bound as host_compress_bound,
+};
 
 pub(crate) fn host_compress<H: Host>(host: &H, alg: CcAlg, src: &[u8]) -> Option<Vec<u8>> {
     let cap = host_compress_bound(alg, src.len());

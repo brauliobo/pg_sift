@@ -164,8 +164,6 @@ pub mod compress {
     }
 }
 
-pub(crate) fn corrupt(msg: impl Into<String>) -> sift_host::SiftError {
-    sift_host::SiftError::corrupt_index(msg)
-}
+pub(crate) use sift_host::corrupt_index as corrupt;
 
 pub(crate) use sift_abi::bytes::range_within;

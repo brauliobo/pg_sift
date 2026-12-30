@@ -5,6 +5,8 @@
 
 use std::collections::HashMap;
 
+use sift_host::lru_cache::{LruByteCache, LruEntry};
+
 use crate::xform_wire::{ParsedRootLayout, parse_root_bytes_layout};
 
 /// Stable relation key matching PG `RelFileLocator`.
@@ -41,6 +43,20 @@ pub(crate) struct RootCacheEntry {
     pub retired: bool,
 }
 
+impl LruEntry for RootCacheEntry {
+    fn used(&self) -> u64 {
+        self.used
+    }
+
+    fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    fn evictable(&self) -> bool {
+        self.pins == 0 && !self.retired
+    }
+}
+
 /// Result of a cache hit/pin operation.
 #[derive(Copy, Clone, Debug)]
 pub struct PinnedRootRef<'a> {
@@ -55,10 +71,9 @@ pub struct PinnedRootRef<'a> {
 #[derive(Debug, Default)]
 pub struct RootCache {
     next_id: u64,
-    active: HashMap<RelLocator, RootCacheEntry>,
+    active: LruByteCache<RelLocator, RootCacheEntry>,
     retired: HashMap<u64, RootCacheEntry>,
     pin_index: HashMap<u64, RelLocator>,
-    total_bytes: usize,
 }
 
 impl RootCache {
@@ -67,28 +82,17 @@ impl RootCache {
     }
 
     pub fn total_bytes(&self) -> usize {
-        self.total_bytes
+        self.active.total_bytes
     }
 
     /// Oldest `used` tick among unpinned (`pins == 0`) active entries, or `u64::MAX`.
     pub fn oldest_evictable_tick(&self) -> u64 {
-        self.active
-            .values()
-            .filter(|e| e.pins == 0 && !e.retired)
-            .map(|e| e.used)
-            .min()
-            .unwrap_or(u64::MAX)
+        self.active.oldest_tick()
     }
 
     /// Evicts the least-recently-used unpinned active entry.
     pub fn evict_one(&mut self) -> bool {
-        let victim = self
-            .active
-            .iter()
-            .filter(|(_, e)| e.pins == 0 && !e.retired)
-            .min_by_key(|(_, e)| e.used)
-            .map(|(&loc, _)| loc);
-        if let Some(loc) = victim {
+        if let Some(loc) = self.active.oldest_evictable_key() {
             self.retire_by_locator(loc);
             true
         } else {
@@ -102,8 +106,7 @@ impl RootCache {
     }
 
     fn retire_by_locator(&mut self, locator: RelLocator) {
-        if let Some(mut e) = self.active.remove(&locator) {
-            self.total_bytes = self.total_bytes.saturating_sub(e.bytes);
+        if let Some(mut e) = self.active.remove_entry(&locator) {
             e.retired = true;
             if e.pins == 0 {
                 self.pin_index.remove(&e.id);
@@ -236,9 +239,8 @@ impl RootCache {
         };
 
         if bytes <= limit_bytes {
-            self.total_bytes = self.total_bytes.saturating_add(bytes);
             self.pin_index.insert(id, locator);
-            self.active.insert(locator, entry);
+            self.active.insert_entry(locator, entry);
             if pin {
                 return Ok(self.active.get(&locator).map(Self::pinned_ref));
             }
@@ -284,7 +286,7 @@ impl RootCache {
             e.pins = e.pins.saturating_sub(1);
             if e.pins == 0 {
                 if e.retired {
-                    self.active.remove(&loc);
+                    self.active.remove_entry(&loc);
                     self.pin_index.remove(&id);
                 } else {
                     e.used = tick;

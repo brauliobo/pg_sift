@@ -5,24 +5,8 @@ use core::mem::size_of;
 
 pub const DU64_FIRST_CAP: usize = 64;
 const DU64_WIDE_FROM: usize = 1 << 17;
-const DU64_MIX_MUL: u64 = 0xD6E8_FEB8_6659_FD93;
-const FIB64: u64 = 0x9E37_79B9_7F4A_7C15;
 
-/// Distinct-u64 mixer matching `sift_du64_mix`.
-#[inline]
-pub const fn du64_mix(mut x: u64) -> u64 {
-    x ^= x >> 32;
-    x = x.wrapping_mul(DU64_MIX_MUL);
-    x ^= x >> 32;
-    x = x.wrapping_mul(DU64_MIX_MUL);
-    x ^ (x >> 32)
-}
-
-/// Distinct `(gid, val)` pair hash matching `sift_du64_pair_hash`.
-#[inline]
-pub const fn du64_pair_hash(val: u64, gid: u32) -> u64 {
-    du64_mix(val ^ ((gid as u64).wrapping_add(1).wrapping_mul(FIB64)))
-}
+pub use sift_abi::hash::{du64_mix, du64_pair_hash};
 
 /// C-ABI mirror of `SiftDuPair` (`src/agg/accumulator.h`, 16 bytes).
 #[repr(C)]

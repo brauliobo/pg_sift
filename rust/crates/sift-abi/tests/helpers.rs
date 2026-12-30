@@ -12,9 +12,10 @@ use sift_abi::calendar::{
     DAYS_1970_TO_2000, civil_from_days, date_month, days_from_civil, floor_div, month_first_day,
     timestamp_month,
 };
-use sift_abi::float::{f8_cmp, f8_order};
+use sift_abi::float::{f8_cmp, f8_order, f64_order_i64, kahan_add};
 use sift_abi::hash::{
-    crc32c, crc32c_extend, crc32c_update, fmix32, fmix64, fold64, hash_combine64, splitmix64,
+    crc32c, crc32c_extend, crc32c_update, du64_mix, du64_pair_hash, fmix32, fmix64, fold64,
+    hash_combine64, splitmix64, splitmix64_mix,
 };
 use sift_abi::pg::{FROZEN_XID, USECS_PER_DAY};
 use sift_abi::varint::{get_varint_upto, put_varint, unzigzag, varint_len, zigzag};
@@ -45,6 +46,9 @@ fn hashes_match_c() {
     assert_eq!(fmix64(u64::MAX), 0x64b5_720b_4b82_5f21);
     assert_eq!(fold64(7, 11), 0x12eb_f0a4_cc37_e2e4);
     assert_eq!(splitmix64(0), 0xe220_a839_7b1d_cdaf);
+    assert_eq!(splitmix64_mix(sift_abi::hash::SIFT_FIB64), splitmix64(0));
+    assert_ne!(du64_mix(1), du64_mix(2));
+    assert_ne!(du64_pair_hash(1, 0), du64_pair_hash(1, 1));
     assert_eq!(fmix32(0), 0);
     assert_eq!(fmix32(1), 0x514e_28b7);
     assert_ne!(hash_combine64(1, 2), hash_combine64(2, 1));
@@ -158,6 +162,18 @@ fn float_order_is_postgres_float8() {
     }
     assert_eq!(f8_order(-0.0, 0.0), Ordering::Equal);
     assert_eq!(f8_cmp(f64::NAN, -f64::NAN), 0);
+
+    let ordered = [f64::NEG_INFINITY, -10.0, -0.0, 0.0, 1.5, f64::INFINITY, f64::NAN];
+    assert_eq!(f64_order_i64(-0.0), f64_order_i64(0.0));
+    for w in ordered.windows(2) {
+        assert!(f64_order_i64(w[0]) <= f64_order_i64(w[1]));
+    }
+    assert!(f64_order_i64(f64::INFINITY) < f64_order_i64(f64::NAN));
+
+    let (mut sum, mut comp) = (1.0e16f64, 0.0f64);
+    kahan_add(&mut sum, &mut comp, 1.0);
+    kahan_add(&mut sum, &mut comp, -1.0e16);
+    assert_eq!(sum + comp, 1.0);
 }
 
 #[test]

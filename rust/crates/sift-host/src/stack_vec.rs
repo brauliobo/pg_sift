@@ -54,6 +54,88 @@ impl<T: Copy + Default, const N: usize> StackVec<T, N> {
             Self(Storage::Heap(src.to_vec()))
         }
     }
+
+    /// Builds a `StackVec` of `len` elements by invoking `f(i)` for `0..len`.
+    #[inline]
+    pub fn from_fn(len: usize, mut f: impl FnMut(usize) -> T) -> Self {
+        let mut out = Self::with_capacity(len);
+        for i in 0..len {
+            out.push(f(i));
+        }
+        out
+    }
+
+    /// Fallibly builds a `StackVec` of `len` elements by invoking `f(i)` for `0..len`.
+    #[inline]
+    pub fn try_from_fn<E>(
+        len: usize,
+        mut f: impl FnMut(usize) -> Result<T, E>,
+    ) -> Result<Self, E> {
+        let mut out = Self::with_capacity(len);
+        for i in 0..len {
+            out.push(f(i)?);
+        }
+        Ok(out)
+    }
+}
+
+/// Emits standard PostgreSQL `List` default helper methods (`list_items`, `list_pair`,
+/// and optionally `list_single` / `list_ints` / `list_oids`) inside an AST host trait.
+#[macro_export]
+macro_rules! pg_list_default_methods {
+    (ref_items_pair $err:ty, $ptr:ty) => {
+        #[inline]
+        fn list_items(&self, l: $ptr) -> Result<$crate::StackVec<$ptr, 16>, $err> {
+            let n = self.list_len(l)?;
+            $crate::StackVec::try_from_fn(n, |i| self.list_nth(l, i))
+        }
+
+        #[inline]
+        fn list_pair(&self, l: $ptr) -> Result<Option<($ptr, $ptr)>, $err> {
+            if self.list_len(l)? != 2 {
+                return Ok(None);
+            }
+            Ok(Some((self.list_nth(l, 0)?, self.list_nth(l, 1)?)))
+        }
+    };
+    (ref_single_pair $err:ty, $ptr:ty) => {
+        #[inline]
+        fn list_single(&self, l: $ptr) -> Result<Option<$ptr>, $err> {
+            if self.list_len(l)? != 1 {
+                return Ok(None);
+            }
+            Ok(Some(self.list_nth(l, 0)?))
+        }
+
+        #[inline]
+        fn list_pair(&self, l: $ptr) -> Result<Option<($ptr, $ptr)>, $err> {
+            if self.list_len(l)? != 2 {
+                return Ok(None);
+            }
+            Ok(Some((self.list_nth(l, 0)?, self.list_nth(l, 1)?)))
+        }
+    };
+    (ext_methods) => {
+        #[inline]
+        fn ext0(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error> {
+            self.ext(op, a, b, c, &[], &[], &mut [])
+        }
+
+        #[inline]
+        fn ext1(&self, op: u32, a: u64) -> Result<u64, Self::Error> {
+            Ok(self.ext0(op, a, 0, 0)?[0])
+        }
+
+        #[inline]
+        fn ext2(&self, op: u32, a: u64, b: u64) -> Result<u64, Self::Error> {
+            Ok(self.ext0(op, a, b, 0)?[0])
+        }
+
+        #[inline]
+        fn ext_u64(&self, op: u32, a: u64, b: u64, c: i32) -> Result<u64, Self::Error> {
+            Ok(self.ext0(op, a, b, c)?[0])
+        }
+    };
 }
 
 impl<T, const N: usize> StackVec<T, N> {

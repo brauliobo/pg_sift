@@ -3,13 +3,15 @@
 //! `*_at` / `put_*_at` (and their `read_*_le` / `write_*_le` aliases) panic when the field
 //! ends past the slice; `try_*_at` returns `None` on out-of-bounds offsets.
 
+use alloc::vec::Vec;
+
 #[inline]
 pub const fn range_within(off: u64, len: u64, total: u64) -> bool {
     off <= total && len <= total - off
 }
 
 macro_rules! le_access {
-    ($($ty:ty: $get:ident, $try_get:ident, $put:ident;)*) => {
+    ($($ty:ty: $get:ident, $try_get:ident, $put:ident, $push:ident;)*) => {
         $(
             #[inline]
             pub fn $get(b: &[u8], off: usize) -> $ty {
@@ -31,17 +33,22 @@ macro_rules! le_access {
             pub fn $put(b: &mut [u8], off: usize, v: $ty) {
                 b[off..off + size_of::<$ty>()].copy_from_slice(&v.to_le_bytes());
             }
+
+            #[inline]
+            pub fn $push(out: &mut Vec<u8>, v: $ty) {
+                out.extend_from_slice(&v.to_le_bytes());
+            }
         )*
     };
 }
 
 le_access!(
-    u16: u16_at, try_u16_at, put_u16_at;
-    u32: u32_at, try_u32_at, put_u32_at;
-    u64: u64_at, try_u64_at, put_u64_at;
-    i16: i16_at, try_i16_at, put_i16_at;
-    i32: i32_at, try_i32_at, put_i32_at;
-    i64: i64_at, try_i64_at, put_i64_at;
+    u16: u16_at, try_u16_at, put_u16_at, push_u16_le;
+    u32: u32_at, try_u32_at, put_u32_at, push_u32_le;
+    u64: u64_at, try_u64_at, put_u64_at, push_u64_le;
+    i16: i16_at, try_i16_at, put_i16_at, push_i16_le;
+    i32: i32_at, try_i32_at, put_i32_at, push_i32_le;
+    i64: i64_at, try_i64_at, put_i64_at, push_i64_le;
 );
 
 pub use self::put_u16_at as write_u16_le;

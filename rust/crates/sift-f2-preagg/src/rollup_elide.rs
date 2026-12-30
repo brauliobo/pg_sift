@@ -8,19 +8,7 @@ pub const fn projected_mask(mask: u16, ndims: usize) -> u16 {
     mask & (((1u32 << ndims) - 1) as u16)
 }
 
-#[inline]
-fn read_u64_le(buf: &[u8], off: usize) -> u64 {
-    u64::from_le_bytes([
-        buf[off],
-        buf[off + 1],
-        buf[off + 2],
-        buf[off + 3],
-        buf[off + 4],
-        buf[off + 5],
-        buf[off + 6],
-        buf[off + 7],
-    ])
-}
+use sift_abi::bytes::read_u64_le;
 
 #[inline]
 pub fn read_cell_hdr(cell: &[u8]) -> (u16, [i64; SIFT_PREAGG_MAX_DIMS]) {

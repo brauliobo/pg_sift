@@ -291,16 +291,7 @@ pub(crate) fn assemble_slc_section(
     out
 }
 
-#[inline]
-pub(crate) fn kahan_add(sum: &mut f64, comp: &mut f64, v: f64) {
-    let t = *sum + v;
-    if sum.abs() >= v.abs() {
-        *comp += (*sum - t) + v;
-    } else {
-        *comp += (v - t) + *sum;
-    }
-    *sum = t;
-}
+pub(crate) use sift_abi::float::kahan_add;
 
 #[inline]
 pub(crate) fn fold_val_sample(

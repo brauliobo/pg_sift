@@ -38,9 +38,4 @@ pub use row::{
 };
 pub use vm::VmClearRange;
 
-use sift_host::SiftError;
-
-#[inline]
-pub(crate) fn corrupt_data(msg: impl Into<String>) -> SiftError {
-    SiftError::corrupt_data(msg)
-}
+pub(crate) use sift_host::corrupt_data;

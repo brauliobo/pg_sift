@@ -19,17 +19,7 @@ pub const ZONE_FLAG_FLOAT: u32 = 1 << 1;
 pub const ZONE_FLAG_HAS_NAN: u32 = 1 << 2;
 pub(crate) const ZONE_FLAG_PROMO: u32 = 1 << 3;
 
-/// Maps an IEEE 754 `f64` to an `i64` in PostgreSQL sort order:
-/// `-Infinity < finite numbers < +Infinity < NaN`, with `-0.0 == +0.0`.
-#[inline]
-pub fn f64_order_i64(d: f64) -> i64 {
-    if d.is_nan() {
-        return i64::MAX;
-    }
-    let norm = if d == 0.0 { 0.0 } else { d };
-    let s = norm.to_bits() as i64;
-    if s < 0 { s ^ i64::MAX } else { s }
-}
+pub use sift_abi::float::f64_order_i64;
 
 /// Extracts ordered `(lo, hi)` `i64` bounds from raw zone fields, or `None`
 /// if the zone is absent or promoted.

@@ -9,14 +9,7 @@ pub(crate) const UDM_PAIR_HT_MAXLOAD: u32 = 3072;
 /// `SVEC_BOOL` (`0`) and `SVEC_I32` (`1`) from `src/agg/vec.h`.
 pub use sift_abi::agg::{SVEC_BOOL, SVEC_I32};
 
-/// SplitMix64 finalizer (`pg_dict_spine.c:mix64`).
-#[inline]
-pub(crate) const fn mix64(mut x: u64) -> u64 {
-    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    x ^ (x >> 31)
-}
+pub(crate) use sift_abi::hash::splitmix64 as mix64;
 
 /// Safe mirror of `UnDictPairSlot` (`dict_int.h`).
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]

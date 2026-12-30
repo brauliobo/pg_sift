@@ -3,7 +3,7 @@
 //! Replaces the C `HTAB`, intrusive `dlist_head lru`/`own_list`, `RemapWriters` dynamic arrays,
 //! Bloom filter, and LRU eviction/invalidation state machine in `remap_cache.c`.
 
-use std::collections::{HashMap, VecDeque};
+use sift_host::lru_cache::LruOrderMap;
 
 use sift_shred::sift_fmix64;
 
@@ -103,8 +103,7 @@ pub struct CdRemapEntry {
 /// Bounded 64-slot LRU cache of per-partition TID remap maps.
 #[derive(Debug, Default)]
 pub struct CdRemapCache {
-    slots: HashMap<CdRemapKey, CdRemapEntry>,
-    lru: VecDeque<CdRemapKey>,
+    entries: LruOrderMap<CdRemapKey, CdRemapEntry>,
 }
 
 impl CdRemapCache {
@@ -114,19 +113,12 @@ impl CdRemapCache {
 
     #[inline]
     pub fn len(&self) -> usize {
-        self.slots.len()
+        self.entries.len()
     }
 
     #[inline]
     pub fn is_empty(&self) -> bool {
-        self.slots.is_empty()
-    }
-
-    fn move_to_tail(&mut self, key: CdRemapKey) {
-        if let Some(pos) = self.lru.iter().position(|&k| k == key) {
-            self.lru.remove(pos);
-        }
-        self.lru.push_back(key);
+        self.entries.is_empty()
     }
 
     /// Finds an up-to-date cached entry matching `(manifest_gen, cd_appends)` and open writers.
@@ -139,7 +131,7 @@ impl CdRemapCache {
         new_tick: u64,
         writer_check: impl FnMut(u32) -> bool,
     ) -> Option<&CdRemapEntry> {
-        let s = self.slots.get_mut(&key)?;
+        let s = self.entries.get_mut(&key)?;
         if s.manifest_gen != manifest_gen
             || s.cd_appends != cd_appends
             || !s.writers.holds(writer_check)
@@ -147,35 +139,25 @@ impl CdRemapCache {
             return None;
         }
         s.tick = new_tick;
-        if self.lru.back() != Some(&key) {
-            self.move_to_tail(key);
-        }
-        self.slots.get(&key)
+        self.entries.touch(&key);
+        self.entries.get(&key)
     }
 
     /// Returns the oldest LRU entry's tick, or `u64::MAX` when empty.
     #[inline]
     pub fn oldest_tick(&self) -> u64 {
-        self.lru
-            .front()
-            .and_then(|k| self.slots.get(k))
-            .map_or(u64::MAX, |s| s.tick)
+        self.entries.oldest().map_or(u64::MAX, |s| s.tick)
     }
 
     /// Evicts the least-recently-used entry, returning `Some(cx_addr)` (`0` if contextless)
     /// or `None` if the cache is empty.
     pub fn evict_one(&mut self) -> Option<usize> {
-        let key = self.lru.pop_front()?;
-        self.slots.remove(&key).map(|s| s.cx_addr)
+        self.entries.pop_oldest().map(|s| s.cx_addr)
     }
 
     /// Removes `key` if present, returning its `cx_addr` (if non-zero).
     pub fn drop_key(&mut self, key: CdRemapKey) -> Option<usize> {
-        let entry = self.slots.remove(&key)?;
-        if let Some(pos) = self.lru.iter().position(|&k| k == key) {
-            self.lru.remove(pos);
-        }
-        Some(entry.cx_addr)
+        self.entries.remove(&key).map(|e| e.cx_addr)
     }
 
     /// Inserts or replaces `entry`, enforcing `CD_REMAP_CACHE_MAX`, and returns all displaced
@@ -188,59 +170,40 @@ impl CdRemapCache {
         {
             to_delete.push(old_cx);
         }
-        while self.slots.len() >= CD_REMAP_CACHE_MAX {
+        while self.entries.len() >= CD_REMAP_CACHE_MAX {
             match self.evict_one() {
                 Some(cx) if cx != 0 => to_delete.push(cx),
                 Some(_) => {}
                 None => break,
             }
         }
-        self.slots.insert(key, entry);
-        self.lru.push_back(key);
+        self.entries.insert(key, entry);
         to_delete
     }
 
     /// Handles transaction end (`commit = true` clears `own` markers; `commit = false` drops
     /// all entries built with current-transaction writes and returns their non-zero `cx_addr`s).
     pub fn on_xact_end(&mut self, commit: bool) -> Vec<usize> {
-        let mut to_delete = Vec::new();
         if commit {
-            for s in self.slots.values_mut() {
+            for s in self.entries.values_mut() {
                 s.own = false;
             }
-            return to_delete;
+            return Vec::new();
         }
-        let own_keys: Vec<CdRemapKey> = self
-            .slots
-            .iter()
-            .filter_map(|(&k, s)| s.own.then_some(k))
-            .collect();
-        for k in own_keys {
-            if let Some(cx) = self.drop_key(k)
-                && cx != 0
-            {
-                to_delete.push(cx);
-            }
-        }
-        to_delete
+        self.entries
+            .remove_where(|s| s.own)
+            .into_iter()
+            .filter_map(|e| (e.cx_addr != 0).then_some(e.cx_addr))
+            .collect()
     }
 
     /// Invalidates all entries whose `relhash` matches `hits(relhash, hashvalue)`, returning
     /// their non-zero `cx_addr`s for host cleanup.
     pub fn invalidate(&mut self, hashvalue: u32, hits: impl Fn(u32, u32) -> bool) -> Vec<usize> {
-        let drop_keys: Vec<CdRemapKey> = self
-            .slots
-            .iter()
-            .filter_map(|(&k, s)| hits(s.relhash, hashvalue).then_some(k))
-            .collect();
-        let mut to_delete = Vec::new();
-        for k in drop_keys {
-            if let Some(cx) = self.drop_key(k)
-                && cx != 0
-            {
-                to_delete.push(cx);
-            }
-        }
-        to_delete
+        self.entries
+            .remove_where(|s| hits(s.relhash, hashvalue))
+            .into_iter()
+            .filter_map(|e| (e.cx_addr != 0).then_some(e.cx_addr))
+            .collect()
     }
 }

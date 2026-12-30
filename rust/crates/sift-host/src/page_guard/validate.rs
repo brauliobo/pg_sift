@@ -62,17 +62,7 @@ impl PageValidator for SiftPageValidator {
     }
 }
 
-#[inline]
-fn read_u16_le(page: &[u8; SIFT_RS_BLCKSZ], off: usize) -> u16 {
-    u16::from_le_bytes([page[off], page[off + 1]])
-}
-
-#[inline]
-fn write_u16_le(page: &mut [u8; SIFT_RS_BLCKSZ], off: usize, val: u16) {
-    let bytes = val.to_le_bytes();
-    page[off] = bytes[0];
-    page[off + 1] = bytes[1];
-}
+use sift_abi::bytes::{read_u16_le, write_u16_le};
 
 #[inline]
 pub(crate) fn page_pd_lower(page: &[u8; SIFT_RS_BLCKSZ]) -> u16 {
