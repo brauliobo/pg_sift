@@ -641,8 +641,8 @@ awk -F'\n' 'NR == FNR {w[n++] = $0; next} {for (i = 0; i < n; i++) print $0 "\t"
 	"$W/words.txt" "$W/pats.txt" >"$W/pairs.tsv"
 
 ROOT=$(cd "$HERE/.." && pwd)
-SIFT_RS="$ROOT/rust/target/sift-opt/libsift_rs.a"
-[ -f "$SIFT_RS" ] || cargo build --manifest-path "$ROOT/rust/Cargo.toml" -p sift-ffi --lib --locked --profile sift-opt --no-default-features --features host-embed
+SIFT_RS="$ROOT/rust/target/sift-bench/libsift_rs.a"
+[ -f "$SIFT_RS" ] || cargo build --manifest-path "$ROOT/rust/Cargo.toml" -p sift-ffi --lib --locked --profile sift-bench --no-default-features --features host-embed
 nice gcc -O2 -fPIC -shared -I"$PG_INC" -o "$W/rx_oracle.so" "$HERE/tests/rx_oracle.c"
 nice gcc -O2 -g -std=gnu11 -fwrapv -fno-strict-aliasing -D_GNU_SOURCE -Wall -Wno-declaration-after-statement \
 	-I"$HERE/host" -I"$ROOT/include" -Wl,--gc-sections -o "$W/regex_test" "$HERE/tests/regex.c" "$SIFT_RS" -lm -lpthread

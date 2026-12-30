@@ -229,14 +229,14 @@ debug = "line-tables-only"
 panic = "unwind"
 overflow-checks = true
 
-# Standard testing/CI profile (SIFT_TESTING=1, default Makefile build without SIFT_LTO)
+# The test library (SIFT_TESTING=1): lto = "off" also stops the LTO between the codegen units of a crate, which false keeps, so that an edit compiles in a quarter of the time
 # Inherits from dev (not release) so per-package opt-level = "s" overrides stay release-only.
 [profile.sift-opt]
 inherits = "dev"
 opt-level = 2
 debug = "line-tables-only"
 debug-assertions = false
-lto = false
+lto = "off"
 codegen-units = 16
 incremental = true
 panic = "unwind"
@@ -248,6 +248,11 @@ opt-level = "s"
 opt-level = "s"
 [profile.sift-opt.package.sift-pg-f2-scope-maint]
 opt-level = "s"
+
+# The library without SIFT_TESTING and SIFT_LTO: benchmarks and the performance gate compare it between commits, so its code generation does not follow the test library
+[profile.sift-bench]
+inherits = "sift-opt"
+lto = false
 
 # Release LTO profile (SIFT_LTO=1, packaging/PKGBUILD, pg_sift.spec, debian/rules)
 [profile.release]

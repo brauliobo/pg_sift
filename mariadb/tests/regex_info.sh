@@ -7,8 +7,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 ROOT=$(cd "$HERE/../.." && pwd)
-SIFT_RS="$ROOT/rust/target/sift-opt/libsift_rs.a"
-[ -f "$SIFT_RS" ] || cargo build --manifest-path "$ROOT/rust/Cargo.toml" -p sift-ffi --lib --locked --profile sift-opt --no-default-features --features host-embed
+SIFT_RS="$ROOT/rust/target/sift-bench/libsift_rs.a"
+[ -f "$SIFT_RS" ] || cargo build --manifest-path "$ROOT/rust/Cargo.toml" -p sift-ffi --lib --locked --profile sift-bench --no-default-features --features host-embed
 gcc -O2 -g -std=gnu11 -fwrapv -fno-strict-aliasing -D_GNU_SOURCE -Wall -Wno-declaration-after-statement \
 	-I"$HERE/../host" -I"$ROOT/include" -Wl,--gc-sections -o "$W/regex_test" "$HERE/regex.c" "$SIFT_RS" -lm -lpthread
 got=$(printf '%s\n' '^w.nd$' 'a+b' '(a)(b)' '(a)\1' '(a|b)x\1' '[' | "$W/regex_test" info | tr '\n' ' ')

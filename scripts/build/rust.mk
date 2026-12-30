@@ -8,8 +8,10 @@ ifeq ($(SIFT_LTO),1)
   SIFT_CARGO_PROFILE := release
 else ifeq ($(SIFT_HARDEN),1)
   SIFT_CARGO_PROFILE := sift-harden
-else
+else ifdef SIFT_TESTING
   SIFT_CARGO_PROFILE := sift-opt
+else
+  SIFT_CARGO_PROFILE := sift-bench
 endif
 
 # Feature flags mirror C preprocessor flags.

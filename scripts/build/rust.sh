@@ -241,7 +241,7 @@ incremental_selftest() {
 		awk '/^\[/ { on = /^\[profile\.[a-z-]+\]/ } on' "$repo/rust/Cargo.toml"
 	} >"$ws/rust/Cargo.toml"
 	printf '[package]\nname = "deep"\nversion = "0.0.0"\nedition = "2024"\n' >"$ws/rust/crates/deep/Cargo.toml"
-	printf '[package]\nname = "sift-ffi"\nversion = "0.0.0"\nedition = "2024"\n[lib]\nname = "sift_rs"\ncrate-type = ["staticlib"]\n[features]\nhost-pg = []\n[dependencies]\ndeep = { path = "../deep" }\n' >"$ws/rust/crates/sift-ffi/Cargo.toml"
+	printf '[package]\nname = "sift-ffi"\nversion = "0.0.0"\nedition = "2024"\n[lib]\nname = "sift_rs"\ncrate-type = ["staticlib"]\n[features]\nhost-pg = []\ntesting = []\n[dependencies]\ndeep = { path = "../deep" }\n' >"$ws/rust/crates/sift-ffi/Cargo.toml"
 	echo 'pub mod a { pub mod b { pub mod c { pub mod leaf; } } }' >"$ws/rust/crates/deep/src/lib.rs"
 	printf '#[unsafe(no_mangle)]\npub extern "C" fn sift_value() -> i32 {\n    deep::a::b::c::leaf::value()\n}\n' >"$ws/rust/crates/sift-ffi/src/lib.rs"
 	printf 'include scripts/build/flags.mk\nSIFT_RUST_HOST_FEATURE := host-pg\ninclude scripts/build/rust.mk\nrust-lib: $(SIFT_RS_LIB)\nFORCE:\n' >"$ws/Makefile"
@@ -249,8 +249,8 @@ incremental_selftest() {
 	(cd "$ws/rust" && cargo generate-lockfile --offline --quiet)
 	for value in 1 2; do
 		printf '#[inline(never)]\npub fn value() -> i32 {\n    %s\n}\n' "$value" >"$ws/rust/crates/deep/src/a/b/c/leaf.rs"
-		make -C "$ws" rust-lib >"$ws/log" 2>&1 && (cd "$ws/rust" && cargo build --offline) >>"$ws/log" 2>&1 || { cat "$ws/log" >&2; return 1; }
-		for profile in sift-opt debug; do
+		make -C "$ws" SIFT_TESTING=1 rust-lib >"$ws/log" 2>&1 && make -C "$ws" SIFT_TESTING= rust-lib >>"$ws/log" 2>&1 && (cd "$ws/rust" && cargo build --offline) >>"$ws/log" 2>&1 || { cat "$ws/log" >&2; return 1; }
+		for profile in sift-opt sift-bench debug; do
 			lib=$ws/rust/target/$profile/libsift_rs.a
 			"${CC:-cc}" "$ws/main.c" "$lib" -lpthread -ldl -lm -o "$ws/main"
 			[[ $("$ws/main") == "$value" ]] || { echo "rust-build: an edit deep in a crate did not reach the $profile library" >&2; return 1; }
