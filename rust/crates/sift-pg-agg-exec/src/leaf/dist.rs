@@ -136,15 +136,16 @@ pub unsafe fn dkey_append_row(
     r: u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        dkey_append_vec(&raw mut (*g).dkey, *argvec.add(j as usize), r)?;
+        let g = &mut *g;
+        dkey_append_vec(&raw mut g.dkey, *argvec.add(j as usize), r)?;
         let nx = (*a).nxcols;
         if nx > 0 {
-            let mut base = 2 * (*(*g).spec).naggs;
+            let mut base = 2 * (*g.spec).naggs;
             for ii in 0..j as usize {
-                base += (*(*(*g).spec).agg.add(ii)).nxcols;
+                base += (*(*g.spec).agg.add(ii)).nxcols;
             }
             for c in 0..nx {
-                dkey_append_vec(&raw mut (*g).dkey, *argvec.add((base + c) as usize), r)?;
+                dkey_append_vec(&raw mut g.dkey, *argvec.add((base + c) as usize), r)?;
             }
         }
         Ok(())
@@ -170,17 +171,10 @@ pub(crate) unsafe fn try_call_dist_put(
         if let Some(put_fn) = (*g).dist_put {
             let set_idx = set.offset_from((*g).set) as u32;
             return super::direct::try_pg(|| {
-                put_fn(
-                    (*g).dist_arg,
-                    u64::from(set_idx) as u32,
-                    slot,
-                    buf.cast_mut().cast(),
-                    len,
-                );
+                put_fn((*g).dist_arg, set_idx, slot, buf.cast(), len);
             });
         }
-        let mut d = ptr::null_mut();
-        crate::group::dist::group_dist_dist_of(g, set, &mut d)?;
+        let d = crate::group::dist::group_dist_dist_of(g, set)?;
         dist_add_raw(d.cast(), slot, buf.cast(), len)
     }
 }
@@ -198,9 +192,10 @@ pub(crate) unsafe fn dist_group_state(
 ) -> Result<(), sift_host::SiftError> {
     use crate::hash::table::{InsertKey, ht_probe_insert, reserve, upsert_batch};
     unsafe {
-        let g = (*set).owner;
+        let set = &mut *set;
+        let g = set.owner;
         let nulls = prefix.cast::<u64>().read_unaligned();
-        let ht = &raw mut (*set).ht;
+        let ht = &raw mut set.ht;
         let mut slot = ptr::null_mut();
         if !(*g).gkeys.is_null() {
             let mut keys = prefix.add(16).cast::<c_char>();
@@ -208,15 +203,15 @@ pub(crate) unsafe fn dist_group_state(
         } else {
             reserve(&mut *ht, 1)?;
             let data = prefix.add(8);
-            if (*set).wide {
+            if set.wide {
                 let len = plen - 8;
                 let hash = sift_ht::hash1(
                     sift_ht::hash_bytes(crate::guard::opt_slice(data, len as usize)) ^ nulls,
                 );
                 let key = InsertKey::Wide(data, len, ptr::null(), 0, nulls);
-                ht_probe_insert(&mut *ht, hash, key, false, &mut false, &mut slot)?;
+                (slot, _) = ht_probe_insert(&mut *ht, hash, key, false)?;
             } else {
-                let (key, hash) = if (*set).packed {
+                let (key, hash) = if set.packed {
                     let key = data.cast::<CSiftInlineKey16>().read_unaligned();
                     (key.u64s, pack_hash(&key))
                 } else {
@@ -239,29 +234,30 @@ pub(crate) unsafe fn dist_create_for_set(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let grouped = (*set).nk > 0;
-        let rs = sift_rs_distinct_create((*g).cx, budget, grouped);
+        let g = &*g;
+        let rs = sift_rs_distinct_create(g.cx, budget, grouped);
         if rs.is_null() {
             return Err(sift_host::SiftError::oom(
                 "out of memory creating distinct set",
                 String::new(),
             ));
         }
-        if grouped && !(*g).gkeys.is_null() {
+        if grouped && !g.gkeys.is_null() {
             (*rs.cast::<crate::distinct::exact::RsDistinct>()).key_set = set;
         }
-        let has_visit = !(*g).dvalued.is_null();
+        let has_visit = !g.dvalued.is_null();
         if has_visit {
-            sift_rs_distinct_visit_values(rs, (*g).dvalued, (*g).dvalued_words, true);
+            sift_rs_distinct_visit_values(rs, g.dvalued, g.dvalued_words, true);
         }
         let wrap = Box::into_raw(Box::new(DistinctWrap {
-            cx: (*g).cx,
+            cx: g.cx,
             own: ptr::null_mut(),
             rs,
             set,
             grouped,
             has_visit,
         }));
-        (*wrap).own = register_owned_wrap((*g).cx, wrap.cast(), distinct_wrap_drop)?.cast();
+        (*wrap).own = register_owned_wrap(g.cx, wrap.cast(), distinct_wrap_drop)?.cast();
         *out = wrap.cast();
         Ok(())
     }
@@ -438,9 +434,9 @@ pub unsafe fn sift_r3_dist_flat_move(
     slot: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut d = ptr::null_mut();
-        sift_rs_group_dist_dist_of(g, set, &mut d)?;
-        let flat_p = (*set).dstate.flat.add(slot as usize);
+        let d = sift_rs_group_dist_dist_of(g, set)?;
+        let set = &*set;
+        let flat_p = set.dstate.flat.add(slot as usize);
         let mut ctx = FlatMoveCtx {
             d: d.cast(),
             slot,
@@ -461,7 +457,7 @@ pub unsafe fn sift_r3_dist_flat_move(
             crate::pipe::pg_exec::sift_du64_free((*flat_p).cast());
         });
         *flat_p = ptr::null_mut();
-        *(*set).dstate.flat_moved.add(slot as usize) = true;
+        *set.dstate.flat_moved.add(slot as usize) = true;
         res
     }
 }

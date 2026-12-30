@@ -162,7 +162,8 @@ pub unsafe extern "C" fn group_filter_use(
         if g.nfilters == 0 {
             return;
         }
-        let (n_raw, bs_mask) = ((*bs).n_raw, &(*bs).mask);
+        let bs = &*bs;
+        let (n_raw, bs_mask) = (bs.n_raw, &bs.mask);
         if g.filter_cached && n_raw == g.filter_n_raw {
             match filter_mask_subset_consume(n_raw, bs_mask, &mut g.filter_mask) {
                 CachedMaskMatch::Miss => {}
@@ -210,9 +211,9 @@ pub unsafe fn group_filter_take(
         }
     }
 }
-pub unsafe fn group_filter_free(g_raw: *mut c_void) {
+pub unsafe fn group_filter_free(g_raw: *mut CSiftAggGroup) {
     unsafe {
-        let g = &mut *g_raw.cast::<CSiftAggGroup>();
+        let g = &mut *g_raw;
         if !g.fmasks.is_null() {
             sift_fmasks_free(g.fmasks);
         }
@@ -288,38 +289,39 @@ pub unsafe extern "C" fn sift_agg_derived_eval(dv: *mut CSiftAggDerived, bs: *co
     use crate::shared::plan::consts::SVD_NUM_EXPR;
     use sift_pg_base::abi::consts::SVD_PG_EXPR;
     unsafe {
-        let d = &*(*dv).d;
+        let dv = &mut *dv;
+        let d = &*dv.d;
         if d.kind == SVD_PG_EXPR {
             crate::host::sift_agg_pgexpr_derive(
-                (*dv).pg.cast(),
-                (*dv).pgin.as_ptr().cast(),
+                dv.pg.cast(),
+                dv.pgin.as_ptr().cast(),
                 bs.cast(),
-                (&raw mut (*dv).out).cast(),
+                (&raw mut dv.out).cast(),
             );
         } else if d.kind == SVD_NUM_EXPR {
-            let (pv, pn) = if (*dv).prefix.is_null() {
+            let (pv, pn) = if dv.prefix.is_null() {
                 (ptr::null(), 0)
             } else {
                 (
-                    (&raw const (*(*dv).prefix).out.vec).cast(),
-                    (*(*(*dv).prefix).d).ncond,
+                    (&raw const (*dv.prefix).out.vec).cast(),
+                    (*(*dv.prefix).d).ncond,
                 )
             };
             crate::host::sift_vn_derive(
-                (*dv).d.cast(),
-                (*dv).cond.as_ptr().cast(),
+                dv.d.cast(),
+                dv.cond.as_ptr().cast(),
                 pv,
                 pn,
                 bs.cast(),
-                (&raw mut (*dv).out).cast(),
+                (&raw mut dv.out).cast(),
             );
         } else {
             crate::vexpr::expr_str::sift_vx_derive(
-                (*dv).d,
-                (*dv).src,
-                (*dv).cond.as_ptr(),
+                dv.d,
+                dv.src,
+                dv.cond.as_ptr(),
                 bs,
-                &raw mut (*dv).out,
+                &raw mut dv.out,
             );
         }
     }

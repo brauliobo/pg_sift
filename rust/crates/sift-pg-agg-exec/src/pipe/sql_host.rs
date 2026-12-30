@@ -268,8 +268,9 @@ pub fn approx_hash_extended(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
             fn_off: u8,
         }
         let ah = a.p0.cast::<CApproxHashHead>();
-        let collid = (*ah).collid;
-        let finfo = (&raw mut (*ah).fn_off).cast::<c_void>();
+        let ah = &mut *ah;
+        let collid = ah.collid;
+        let finfo = (&raw mut ah.fn_off).cast::<c_void>();
         a.u0 = c_try(|| FunctionCall2Coll(finfo.cast(), collid, a.u0, 0))?;
         Ok(())
     }

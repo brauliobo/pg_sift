@@ -5,14 +5,14 @@ use crate::consts::{SAGG_AVG, SAGG_SUM};
 use crate::group::cmp::{CSiftCompact, cmp_bytes, cmp_free_all};
 use crate::group::compact::{cmp_count, state_words};
 use crate::group::fast::{CSiftInlineKey16, sift_pack_get};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_agg_group::keytab::{
     compact_inline_upsert_key, compact_next_occupied_slot, compact_strk_slot_key,
 };
-pub unsafe fn group_compact_count(set_raw: *const c_void, slot: *const u64) -> u64 {
+pub unsafe fn group_compact_count(set_raw: *const CAggSet, slot: *const u64) -> u64 {
     unsafe {
-        let c = &*(*set_raw.cast::<CAggSet>()).cmp;
+        let c = &*(*set_raw).cmp;
         cmp_count(c, slot)
     }
 }
@@ -137,7 +137,8 @@ pub(crate) unsafe fn compact_upsert(
 ) -> Result<*mut CSiftAggSlot64, sift_host::SiftError> {
     use crate::hash::table::{reserve, upsert_batch};
     unsafe {
-        let ht = &mut (*set).ht;
+        let set = &mut *set;
+        let ht = &mut set.ht;
         reserve(ht, 1)?;
         if c.strk < 0 {
             let second = if c.kw > 1 { *slot.add(1) } else { 0 };
@@ -155,7 +156,7 @@ pub(crate) unsafe fn compact_upsert(
         let buf = &raw mut (*g).kbuf;
         (*buf).len = 0;
         let mut nulls = 0;
-        for i in 0..(*set).nk {
+        for i in 0..set.nk {
             let mut value = 0;
             if !sift_rs_compact_slot_key(c, slot, i, &mut value) {
                 nulls |= 1u64 << i;
@@ -176,9 +177,9 @@ pub unsafe fn group_compact_bytes(set_raw: *const CAggSet) -> u64 {
         if c.is_null() { 0 } else { cmp_bytes(&*c) }
     }
 }
-pub unsafe fn group_compact_free(set_raw: *mut c_void) {
+pub unsafe fn group_compact_free(set_raw: *mut CAggSet) {
     unsafe {
-        let set = &mut *set_raw.cast::<CAggSet>();
+        let set = &mut *set_raw;
         let c_ptr = set.cmp;
         if c_ptr.is_null() {
             return;

@@ -198,9 +198,10 @@ pub unsafe fn pgk_layout(proto: *mut CSiftCompact, s: &CSiftParGroupSpec, rows_b
         let alone = s.nk == 1 && s.strs == 1 && s.nsum == 0 && rows_bound < ROWS_HALF_SLOT_MAX;
         let key1_u32 = s.key1_u32 || (s.nk == 2 && is_str(s, 1));
         sift_pg_base::guard::opt_slice_mut(proto.cast::<u8>(), size_of::<CSiftCompact>()).fill(0);
-        (*proto).kw = c_int::from(s.nk);
-        (*proto).strk = if alone { 0 } else { -1 };
-        (*proto).nsum = c_int::from(s.nsum);
+        let proto = &mut *proto;
+        proto.kw = c_int::from(s.nk);
+        proto.strk = if alone { 0 } else { -1 };
+        proto.nsum = c_int::from(s.nsum);
         cmp_layout(
             &mut *proto,
             key1_u32 && rows_bound < ROWS_HALF_SLOT_MAX,

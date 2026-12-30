@@ -801,18 +801,19 @@ pub unsafe fn sift_rs_vexpr_finish_out(
 ) {
     unsafe {
         let idx = p.out as usize;
-        (*out).is_bool = p.out_is_bool;
-        (*out).vec = if p.out_is_bool {
+        let out = &mut *out;
+        out.is_bool = p.out_is_bool;
+        out.vec = if p.out_is_bool {
             ptr::null()
         } else {
             &ctx.regs[idx]
         };
-        (*out).true_bits = if p.out_is_bool {
+        out.true_bits = if p.out_is_bool {
             ctx.m[idx].v.as_ptr()
         } else {
             ptr::null()
         };
-        (*out).known_bits = if p.out_is_bool {
+        out.known_bits = if p.out_is_bool {
             ctx.m[idx].k.as_ptr()
         } else {
             ptr::null()

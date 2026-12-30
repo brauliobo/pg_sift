@@ -296,23 +296,19 @@ unsafe fn upsert_strview_pass(
             if is_null && let Some(nh) = null_hash {
                 hash[k] = nh;
             }
-            let mut found = false;
-            let mut slot = ptr::null_mut();
             let hk = hash[k];
-            if is_null {
+            let (slot, _) = if is_null {
                 ht_probe_insert(
                     &mut *ht,
                     hk,
                     InsertKey::Wide(ptr::null(), 0, ptr::null(), 0, 1),
                     true,
-                    &mut found,
-                    &mut slot,
-                )
+                )?
             } else {
                 let sv = &views[r];
                 let bytes = sv.as_bytes();
-                upsert_lenpfx_lazy(ht, hk, bytes.as_ptr().cast(), sv.len, &mut found, &mut slot)
-            }?;
+                upsert_lenpfx_lazy(ht, hk, bytes.as_ptr().cast(), sv.len)?
+            };
             slots[k] = slot;
         }
         Ok(())
@@ -531,19 +527,17 @@ unsafe fn wide_batch_upsert_loop<const USE_SIMD: bool>(
                     crate::hash::table::prefetch_wide_key(ht, hashes[k + PREFETCH_KEY_AHEAD]);
                 }
             }
-            let mut found = false;
-            let mut slot = ptr::null_mut();
-            let h = hashes[k];
-            let off = offs[k] as usize;
-            let len = lens[k];
-            let nulls = null_s[k];
-            ht_probe_insert_with::<false, USE_SIMD>(
+            let (slot, _) = ht_probe_insert_with::<false, USE_SIMD>(
                 ht,
-                h,
-                InsertKey::Wide(b.buf.add(off), len, ptr::null(), 0, nulls),
+                hashes[k],
+                InsertKey::Wide(
+                    b.buf.add(offs[k] as usize),
+                    lens[k],
+                    ptr::null(),
+                    0,
+                    null_s[k],
+                ),
                 true,
-                &mut found,
-                &mut slot,
             )?;
             slots_s[k] = slot;
         }
@@ -774,15 +768,11 @@ pub(crate) unsafe fn wide_dict_upsert(
                 }
             }
             let gh = hash1(hash_bytes(crate::guard::opt_slice(b.buf, at)) ^ nulls);
-            let mut found = false;
-            let mut slot = ptr::null_mut();
-            ht_probe_insert(
+            let (slot, _) = ht_probe_insert(
                 &mut *ht,
                 gh,
                 InsertKey::Wide(b.buf, at as u32, ptr::null(), 0, nulls),
                 true,
-                &mut found,
-                &mut slot,
             )?;
             let target = hit_idx.unwrap_or(home);
             dc.ent[target] = WideDictEnt {

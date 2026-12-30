@@ -32,6 +32,7 @@ use core::mem::{align_of, size_of};
 use core::ptr;
 use sift_abi::handles::{SiftAggPipe, SiftUnSlot};
 use sift_abi::{HostMemCtx, HostRel, HostSnap};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub const PQK_INT: u32 = 0;
 pub const PQK_TEXT: u32 = 1;
@@ -91,49 +92,51 @@ pub unsafe extern "C" fn sift_par_star_new(
 ) -> *mut CSiftParStar {
     unsafe {
         pwt_pg_entry(|| {
-            let st = mcxt_alloc0(cx, size_of::<CSiftParStar>())?.cast::<CSiftParStar>();
-            (*st).nthreads = nthreads;
+            let st = &mut *mcxt_alloc0(cx, size_of::<CSiftParStar>())?.cast::<CSiftParStar>();
+            st.nthreads = nthreads;
             let nf = (*pipe.cast::<crate::abi::spec::CSiftAggPipe>()).nfact;
+            let nf_u = nf.max(0) as usize;
             let nf_alloc = nf.max(1) as usize;
             for t in 0..(nthreads as usize) {
-                let w = mcxt_alloc0(cx, size_of::<StarW>())?.cast::<StarW>();
-                (*w).nfact = nf;
-                (*w).words =
+                let w = &mut *mcxt_alloc0(cx, size_of::<StarW>())?.cast::<StarW>();
+                w.nfact = nf;
+                w.words =
                     c_try(|| sift_par_words_new(cx, sh.cast(), SIFT_GRANULE_ROWS as u32))?.cast();
-                let words = (*w).words;
-                (*w).pipe = c_try(|| {
+                w.pipe = c_try(|| {
                     sift_agg_pipe_clone(
                         cx.cast(),
                         pipe.cast(),
                         (sift_par_words_sink as *const u8).cast(),
-                        words,
+                        w.words,
                     )
                 })?
                 .cast();
-                (*w).fact = mcxt_alloc(cx, nf_alloc * size_of::<*mut CSiftVec>())?.cast();
-                (*w).vec = mcxt_alloc0(cx, nf_alloc * size_of::<CSiftVec>())?.cast();
-                (*w).data = mcxt_alloc(cx, nf_alloc * size_of::<*mut i64>())?.cast();
-                (*w).valid = mcxt_alloc0(cx, nf_alloc * VEC_WORDS * size_of::<u64>())?.cast();
-                (*w).bs = mcxt_alloc_aligned(
+                w.fact = mcxt_alloc(cx, nf_alloc * size_of::<*mut CSiftVec>())?.cast();
+                w.vec = mcxt_alloc0(cx, nf_alloc * size_of::<CSiftVec>())?.cast();
+                w.data = mcxt_alloc(cx, nf_alloc * size_of::<*mut i64>())?.cast();
+                w.valid = mcxt_alloc0(cx, nf_alloc * VEC_WORDS * size_of::<u64>())?.cast();
+                w.bs = mcxt_alloc_aligned(
                     cx,
                     size_of::<CSiftBatchSel>(),
                     align_of::<CSiftBatchSel>(),
                     true,
                 )?
                 .cast();
-                for i in 0..(nf as usize) {
-                    *(*w).data.add(i) = mcxt_alloc_aligned(
+                let datas = opt_slice_mut(w.data, nf_u);
+                let facts = opt_slice_mut(w.fact, nf_u);
+                for i in 0..nf_u {
+                    datas[i] = mcxt_alloc_aligned(
                         cx,
                         VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD,
                         SIFT_VEC_ALIGN,
                         false,
                     )?
                     .cast();
-                    *(*w).fact.add(i) = (*w).vec.add(i);
+                    facts[i] = w.vec.add(i);
                 }
-                (*st).w[t] = w;
+                st.w[t] = ptr::from_mut(w);
             }
-            Ok(st)
+            Ok(ptr::from_mut(st))
         })
     }
 }
@@ -212,34 +215,33 @@ pub unsafe fn sift_agg_star_pin_begin(
             if pipe.is_null() || nc > 32 {
                 return Ok(ptr::null_mut());
             }
-            for i in 0..(nc as usize) {
-                if !(*cols.add(i)).plain_int {
-                    return Ok(ptr::null_mut());
-                }
-            }
-            let r = palloc0(size_of::<StarRun>())?.cast::<StarRun>();
-            if !sift_par_star_shape(spec, &raw mut (*r).sh) {
-                c_try(|| pfree(r.cast()))?;
+            let cols_s = opt_slice(cols, nc.max(0) as usize);
+            if cols_s.iter().any(|c| !c.plain_int) {
                 return Ok(ptr::null_mut());
             }
-            (*r).spec = spec;
-            (*r).g = g;
-            (*r).pipe = pipe.cast();
-            (*r).nfact = nc;
-            for i in 0..(nc as usize) {
-                (*r).leaf[i] = (*cols.add(i)).leaf;
+            let r = &mut *palloc0(size_of::<StarRun>())?.cast::<StarRun>();
+            if !sift_par_star_shape(spec, &raw mut r.sh) {
+                c_try(|| pfree(ptr::from_mut(r).cast()))?;
+                return Ok(ptr::null_mut());
+            }
+            r.spec = spec;
+            r.g = g;
+            r.pipe = pipe.cast();
+            r.nfact = nc;
+            for (dst, c) in r.leaf.iter_mut().zip(cols_s) {
+                *dst = c.leaf;
             }
             let d = CSiftAggPinDesc {
                 name: c"star".as_ptr(),
-                gs: (*r).sh.gs,
-                leaf: (*r).leaf.as_ptr(),
+                gs: r.sh.gs,
+                leaf: r.leaf.as_ptr(),
                 nleaves: nc,
                 _pad: 0,
                 scratch_bytes: 8usize << 20,
                 prepare: Some(star_prep_cb),
                 fill: Some(star_fill_cb),
                 fold: Some(star_fold_cb),
-                arg: r.cast(),
+                arg: ptr::from_mut(r).cast(),
                 bulk: ptr::null_mut(),
             };
             pinrun_new_inner(&raw const d, spec, stats, idx, snap, ok.cast(), parg.cast())
@@ -271,10 +273,10 @@ pub unsafe extern "C" fn sift_par_unnest_new(
 ) -> *mut CSiftParUnnest {
     unsafe {
         pwt_pg_entry(|| {
-            let un = mcxt_alloc0(cx, size_of::<CSiftParUnnest>())?.cast::<CSiftParUnnest>();
-            (*un).left = left;
-            (*un).nthreads = nt;
-            for t in 0..(nt as usize) {
+            let un = &mut *mcxt_alloc0(cx, size_of::<CSiftParUnnest>())?.cast::<CSiftParUnnest>();
+            un.left = left;
+            un.nthreads = nt;
+            for slot in &mut un.w[..nt.max(0) as usize] {
                 let words = c_try(|| sift_par_words_new(cx, sh.cast(), SIFT_UN_PAIRS_MAX))?;
                 let cloned = c_try(|| {
                     sift_agg_pipe_clone(
@@ -285,12 +287,12 @@ pub unsafe extern "C" fn sift_par_unnest_new(
                     )
                 })?;
                 let pairs = c_try(|| sift_un_pairs_new(cx, cloned, ncols, nel, eused))?;
-                (*un).w[t] = UnnestSlot {
+                *slot = UnnestSlot {
                     words: words.cast(),
                     pairs: pairs.cast(),
                 };
             }
-            Ok(un)
+            Ok(ptr::from_mut(un))
         })
     }
 }
@@ -302,9 +304,10 @@ pub unsafe extern "C" fn sift_par_unnest_batch(
     out: *mut CSiftParGroupBatch,
 ) -> bool {
     unsafe {
-        let slot = &(*un).w[w as usize];
+        let un = &*un;
+        let slot = &un.w[w as usize];
         sift_par_words_reset(slot.words.cast());
-        sift_un_slot_pairs(slot.pairs.cast(), sl.cast(), (*un).left, slot.words.cast());
+        sift_un_slot_pairs(slot.pairs.cast(), sl.cast(), un.left, slot.words.cast());
         if sift_par_words_refused(slot.words.cast(), err.cast()) {
             return false;
         }
@@ -343,23 +346,20 @@ unsafe extern "C" fn ts_fill_cb(
     }
 }
 #[inline]
-fn tseries_key_value(raw: u64, out: &mut i64) -> bool {
-    if raw == u64::MAX {
-        return false;
-    }
-    *out = (raw ^ (1u64 << 63)) as i64;
-    true
+fn tseries_key_value(raw: u64) -> Option<i64> {
+    (raw != u64::MAX).then_some((raw ^ (1u64 << 63)) as i64)
 }
 unsafe extern "C" fn ts_fold_cb(arg: *mut c_void, row: *const CSiftParGroupRow) {
     sift_pg_base::ffi_catch_or!((), {
         unsafe {
-            let t = &*arg.cast::<TsRun>();
+            let (t, row_r) = (&*arg.cast::<TsRun>(), &*row);
             let nk = ptr::read_unaligned(t.sh.as_ptr().cast::<c_int>());
             let mut key = [0i64; SIFT_AGG_MAX_KEYS];
             let mut nl = 0u64;
             for i in 0..(nk as usize) {
-                if !tseries_key_value((*row).key[i], &mut key[i]) {
-                    nl |= 1u64 << i;
+                match tseries_key_value(row_r.key[i]) {
+                    Some(v) => key[i] = v,
+                    None => nl |= 1u64 << i,
                 }
             }
             sift_agg_pin_fold_row(t.g, t.spec, row, key.as_ptr(), ptr::null(), nl, ptr::null());
@@ -378,20 +378,20 @@ pub unsafe fn sift_agg_tseries_begin(
 ) -> *mut CSiftAggPinRun {
     unsafe {
         pwt_pg_entry(|| {
-            let t = palloc0(size_of::<TsRun>())?.cast::<TsRun>();
-            (*t).spec = sp;
+            let t = &mut *palloc0(size_of::<TsRun>())?.cast::<TsRun>();
+            t.spec = sp;
             if !sift_rs_par_ts_shape(
                 sp,
                 first,
-                (*t).sh.as_mut_ptr().cast(),
-                (*t).leaf.as_mut_ptr(),
-                &raw mut (*t).nleaves,
+                t.sh.as_mut_ptr().cast(),
+                t.leaf.as_mut_ptr(),
+                &raw mut t.nleaves,
             ) {
-                c_try(|| pfree(t.cast()))?;
+                c_try(|| pfree(ptr::from_mut(t).cast()))?;
                 return Ok(ptr::null_mut());
             }
-            (*t).g = g;
-            let gs = *(*t)
+            t.g = g;
+            let gs = *t
                 .sh
                 .as_ptr()
                 .add(SIFT_TS_SHAPE_GS_OFF)
@@ -399,14 +399,14 @@ pub unsafe fn sift_agg_tseries_begin(
             let d = CSiftAggPinDesc {
                 name: c"tseries".as_ptr(),
                 gs,
-                leaf: (*t).leaf.as_ptr(),
-                nleaves: (*t).nleaves,
+                leaf: t.leaf.as_ptr(),
+                nleaves: t.nleaves,
                 _pad: 0,
                 scratch_bytes: 2usize << 20,
                 prepare: None,
                 fill: Some(ts_fill_cb),
                 fold: Some(ts_fold_cb),
-                arg: t.cast(),
+                arg: ptr::from_mut(t).cast(),
                 bulk: g,
             };
             pinrun_new_inner(&raw const d, sp, st, idx, snap, ok.cast(), parg.cast())

@@ -42,6 +42,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 /* ---- Executor (WindowState) ---- */
 struct WindowState {
     node: *mut u8,
@@ -114,18 +115,16 @@ fn window_put(
         )?;
         let mut tsf = [0u64; 4];
         fast_tuple(opaque(slot), opaque(tsf.as_mut_ptr()));
-        let vals: *mut u64 = u64_p(tsf[0]);
-        let nulls: *mut bool = u64_p(tsf[1]);
-        let td_natts = tsf[3] as usize;
-        for i in 0..td_natts {
-            let e = st.entry[i];
+        let vals = opt_slice_mut(u64_p::<u64>(tsf[0]), tsf[3] as usize);
+        let nulls = opt_slice_mut(u64_p::<bool>(tsf[1]), tsf[3] as usize);
+        for (i, &e) in st.entry.iter().take(tsf[3] as usize).enumerate() {
             if e >= 0 {
-                *vals.add(i) = st.fetched[e as usize];
-                *nulls.add(i) = st.fnull[e as usize];
+                vals[i] = st.fetched[e as usize];
+                nulls[i] = st.fnull[e as usize];
             } else {
                 let f = (-1 - e) as usize;
-                *nulls.add(i) = res_null[f];
-                *vals.add(i) = res[f];
+                nulls[i] = res_null[f];
+                vals[i] = res[f];
             }
         }
         fast_store(opaque(slot));
@@ -142,15 +141,20 @@ unsafe fn emit_res(
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx);
         let nf = (*st.spec).win.n_funcs as usize;
+        let (nulls_s, nans_s, vals_s) = (
+            opt_slice(nulls, nf),
+            opt_slice(nans, nf),
+            opt_slice(val, nf),
+        );
         for f in 0..nf {
-            st.res_null[f] = *nulls.add(f);
+            st.res_null[f] = nulls_s[f];
             st.res[f] = if st.res_null[f] {
                 0
-            } else if !nans.is_null() && *nans.add(f) {
+            } else if !nans_s.is_empty() && nans_s[f] {
                 c_try(|| sift_agg_numeric_nan())? as u64
             } else {
-                let sp = st.spec;
-                c_try(|| sift_agg_window_datum(sp.cast(), f as i32, val.add(f).cast_mut().cast()))?
+                let mut vf = vals_s[f];
+                c_try(|| sift_agg_window_datum(st.spec.cast(), f as i32, (&raw mut vf).cast()))?
             };
         }
         let res_copy = st.res.clone();
@@ -196,8 +200,9 @@ unsafe extern "C" fn winx_emit_cb(arg: *mut c_void, tag: u64, vals: *const CSift
             let nf = (*st.spec).win.n_funcs as usize;
             for f in 0..nf {
                 let vf = vals.add(f);
-                st.res_null[f] = (*vf).null;
-                st.res[f] = if (*vf).null {
+                let vf = &*vf;
+                st.res_null[f] = vf.null;
+                st.res[f] = if vf.null {
                     0
                 } else {
                     let wx = (*st.spec).winx;
@@ -235,113 +240,116 @@ fn window_release(st: &mut WindowState) -> Result<(), SiftError> {
     }
 }
 unsafe fn window_start(
-    st: &mut WindowState,
+    st_ptr: *mut WindowState,
     estate: *mut sift_abi::PgExecutorState,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut csf = [0u64; 9];
-        fast_scan(opaque(st.node), opaque(csf.as_mut_ptr()));
-        let qcx: *mut HostMemCtx = u64_p(csf[5]);
-        let snap: *mut sift_abi::HostSnap = u64_p(csf[6]);
-        let params: *mut u8 = u64_p(csf[7]);
-        let ints = list_nth_ptr(st.priv_, 0);
-        let is_table = list_nth_i32(ints.cast(), 6) != 0;
-        let oid = list_nth_i32(ints.cast(), 0) as u32;
         let mut inp: CSiftAggInput = sift_pg_base::zero::FromZeros::new_zeroed();
-        let source = c_try(|| sift_agg_source_open(oid, is_table, 1, (&raw mut inp).cast()))?;
-        c_try(|| sift_agg_source_enter(source, is_table, snap))?;
-        st.cx = c_try(|| sift_mem_allocset_create(qcx, c"sift agg run".as_ptr()))?.cast();
-        st.started = true;
-        sift_agg_input_bind(&raw mut inp, estate);
-        c_try(|| sift_agg_source_close(source, is_table, 0))?;
         let mut quals: CSiftAggSplitQuals = sift_pg_base::zero::FromZeros::new_zeroed();
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx);
-        let comp = (|| -> Result<bool, SiftError> {
-            if !build_window_spec(st.priv_, &raw mut inp, params.cast(), st.spec)? {
-                return Ok(false);
-            }
-            let (rti, cx) = ((*st.spec).rti, st.cx);
-            if !c_try(|| {
-                sift_agg_split_quals(
-                    cx.cast(),
-                    ptr::null_mut(),
-                    st.quals,
-                    rti,
-                    params.cast(),
-                    (&raw mut inp).cast(),
-                    (&raw mut quals).cast(),
-                )
-            })? {
-                return Ok(false);
-            }
-            if !(*st.spec).winx.is_null() {
-                let nf = (*(*st.spec).winx).spec.nfilters.max(0) as usize;
-                st.filters = palloc0(nf.max(1) * 41616)?.cast();
-                if !sift_agg_winx_filters(
-                    cx,
-                    list_nth_ptr(st.priv_, PRIV_FUNCS).cast(),
-                    rti,
-                    params.cast(),
-                    &raw mut inp,
-                    st.filters.cast(),
-                ) {
+        let cx = {
+            let st = &mut *st_ptr;
+            let mut csf = [0u64; 9];
+            fast_scan(opaque(st.node), opaque(csf.as_mut_ptr()));
+            let qcx: *mut HostMemCtx = u64_p(csf[5]);
+            let snap: *mut sift_abi::HostSnap = u64_p(csf[6]);
+            let params: *mut u8 = u64_p(csf[7]);
+            let ints = list_nth_ptr(st.priv_, 0);
+            let is_table = list_nth_i32(ints.cast(), 6) != 0;
+            let oid = list_nth_i32(ints.cast(), 0) as u32;
+            let source = c_try(|| sift_agg_source_open(oid, is_table, 1, (&raw mut inp).cast()))?;
+            c_try(|| sift_agg_source_enter(source, is_table, snap))?;
+            st.cx = c_try(|| sift_mem_allocset_create(qcx, c"sift agg run".as_ptr()))?.cast();
+            st.started = true;
+            sift_agg_input_bind(&raw mut inp, estate);
+            c_try(|| sift_agg_source_close(source, is_table, 0))?;
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx);
+            let comp = (|| -> Result<bool, SiftError> {
+                if !build_window_spec(st.priv_, &raw mut inp, params.cast(), st.spec)? {
                     return Ok(false);
                 }
+                let (rti, cx) = ((*st.spec).rti, st.cx);
+                if !c_try(|| {
+                    sift_agg_split_quals(
+                        cx.cast(),
+                        ptr::null_mut(),
+                        st.quals,
+                        rti,
+                        params.cast(),
+                        (&raw mut inp).cast(),
+                        (&raw mut quals).cast(),
+                    )
+                })? {
+                    return Ok(false);
+                }
+                if !(*st.spec).winx.is_null() {
+                    let nf = (*(*st.spec).winx).spec.nfilters.max(0) as usize;
+                    st.filters = palloc0(nf.max(1) * 41616)?.cast();
+                    if !sift_agg_winx_filters(
+                        cx,
+                        list_nth_ptr(st.priv_, PRIV_FUNCS).cast(),
+                        rti,
+                        params.cast(),
+                        &raw mut inp,
+                        st.filters.cast(),
+                    ) {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            })();
+            drop(_old_mcxt);
+            let compiled = comp?;
+            invariant_check(
+                compiled,
+                &format!(
+                    "the window scan of relation {} is not compiled",
+                    (*st.spec).indexoid
+                ),
+            )?;
+            if (*st.spec).empty {
+                st.done = true;
+                return Ok(());
             }
-            Ok(true)
-        })();
-        drop(_old_mcxt);
-        let compiled = comp?;
-        invariant_check(
-            compiled,
-            &format!(
-                "the window scan of relation {} is not compiled",
-                (*st.spec).indexoid
-            ),
-        )?;
-        if (*st.spec).empty {
-            st.done = true;
-            return Ok(());
-        }
-        st.carry = if !(*st.spec).winx.is_null() {
-            ptr::null_mut()
-        } else {
+            st.carry = if !(*st.spec).winx.is_null() {
+                ptr::null_mut()
+            } else {
+                let cx = st.cx;
+                let bgt = sift_work_budget() / 4;
+                let (av, na) = (st.attvar.as_ptr(), st.attvar.len() as i32);
+                c_try(|| sift_win_carry_open(cx, (&raw mut inp).cast(), av.cast(), na, bgt))?
+            };
+            let mut open_in = inp;
+            c_try(|| {
+                sift_agg_split_quals_columns((&raw mut open_in).cast(), (&raw const quals).cast())
+            })?;
+            let sorted = !(*st.spec).partsort || (!(*st.spec).regroup && (*st.spec).win.n_part > 0);
+            let qm = if quals.has_machine {
+                quals.machine.as_ptr().cast::<c_void>()
+            } else {
+                ptr::null()
+            };
+            let raw_src =
+                c_try(|| sift_agg_rel_open(estate, (&raw const open_in).cast(), qm.cast(), sorted))?;
             let cx = st.cx;
-            let bgt = sift_work_budget() / 4;
-            let (av, na) = (st.attvar.as_ptr(), st.attvar.len() as i32);
-            c_try(|| sift_win_carry_open(cx, (&raw mut inp).cast(), av.cast(), na, bgt))?
+            st.src = c_try(|| {
+                sift_agg_source_over_quals(
+                    cx.cast(),
+                    raw_src,
+                    (&raw const open_in).cast(),
+                    (&raw const quals).cast(),
+                )
+            })?
+            .cast();
+            if (*st.spec).regroup {
+                let (src, sp) = (st.src, st.spec);
+                let bgt = sift_work_budget() / 2;
+                st.src = c_try(|| sift_win_regroup_over(cx, src, &raw mut inp, sp, bgt))?;
+            }
+            cx
         };
-        let mut open_in = inp;
-        c_try(|| {
-            sift_agg_split_quals_columns((&raw mut open_in).cast(), (&raw const quals).cast())
-        })?;
-        let sorted = !(*st.spec).partsort || (!(*st.spec).regroup && (*st.spec).win.n_part > 0);
-        let qm = if quals.has_machine {
-            quals.machine.as_ptr().cast::<c_void>()
-        } else {
-            ptr::null()
-        };
-        let raw_src =
-            c_try(|| sift_agg_rel_open(estate, (&raw const open_in).cast(), qm.cast(), sorted))?;
-        let cx = st.cx;
-        st.src = c_try(|| {
-            sift_agg_source_over_quals(
-                cx.cast(),
-                raw_src,
-                (&raw const open_in).cast(),
-                (&raw const quals).cast(),
-            )
-        })?
-        .cast();
-        if (*st.spec).regroup {
-            let (src, sp) = (st.src, st.spec);
-            let bgt = sift_work_budget() / 2;
-            st.src = c_try(|| sift_win_regroup_over(cx, src, &raw mut inp, sp, bgt))?;
-        }
-        if sift_agg_par_win_wanted(st.spec, &raw const inp) {
-            let (src, sp, ca) = (st.src, st.spec, st.carry);
-            let st_ptr: *mut u8 = core::ptr::from_mut(st).cast();
-            st.parallel = c_try(|| {
+        if sift_agg_par_win_wanted((*st_ptr).spec, &raw const inp) {
+            let (src, sp, ca) = ((*st_ptr).src, (*st_ptr).spec, (*st_ptr).carry);
+            (*st_ptr).parallel = c_try(|| {
                 sift_agg_par_win_open(
                     cx,
                     sp,
@@ -354,18 +362,17 @@ unsafe fn window_start(
             })?;
             return Ok(());
         }
-        if (*st.spec).partsort {
-            sift_agg_window_partsort(st.spec, &raw const inp);
-            let src = st.src;
-            let ps = &raw const (*st.spec).ps;
-            st.src = sift_win_partsort_open(cx, src, ps)?;
+        if (*(*st_ptr).spec).partsort {
+            sift_agg_window_partsort((*st_ptr).spec, &raw const inp);
+            let src = (*st_ptr).src;
+            let ps = &raw const (*(*st_ptr).spec).ps;
+            (*st_ptr).src = sift_win_partsort_open(cx, src, ps)?;
         }
-        let src = st.src;
-        let st_ptr: *mut u8 = core::ptr::from_mut(st).cast();
-        if !(*st.spec).winx.is_null() {
-            let (wx, pslot) = ((*st.spec).winx, (*st.spec).part_slot);
-            let (oslot, filt) = ((*st.spec).ord_slot, st.filters);
-            st.winx = c_try(|| {
+        let src = (*st_ptr).src;
+        if !(*(*st_ptr).spec).winx.is_null() {
+            let (wx, pslot) = ((*(*st_ptr).spec).winx, (*(*st_ptr).spec).part_slot);
+            let (oslot, filt) = ((*(*st_ptr).spec).ord_slot, (*st_ptr).filters);
+            (*st_ptr).winx = c_try(|| {
                 sift_agg_winx_open(
                     cx,
                     wx,
@@ -378,8 +385,8 @@ unsafe fn window_start(
                 )
             })?;
         } else {
-            let (sp, ca) = (st.spec, st.carry);
-            st.run = (c_try(|| {
+            let (sp, ca) = ((*st_ptr).spec, (*st_ptr).carry);
+            (*st_ptr).run = (c_try(|| {
                 sift_agg_window_open(
                     cx.cast(),
                     sp.cast(),
@@ -478,33 +485,33 @@ pub unsafe extern "C" fn sift_rs_pwt_win_next(
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let st = &mut *u64_p::<WindowState>(fast_state(opaque(ss)));
+            let st: *mut WindowState = u64_p(fast_state(opaque(ss)));
             check_interrupts()?;
             let mut csf = [0u64; 9];
             fast_scan(opaque(ss), opaque(csf.as_mut_ptr()));
-            if !st.started {
+            if !(*st).started {
                 window_start(st, u64_p(csf[2]))?;
             }
             let slot: *mut u8 = u64_p(csf[1]);
             fast_clear(opaque(slot));
-            c_try(|| MemoryContextReset(st.row_cx))?;
-            if st.done {
+            c_try(|| MemoryContextReset((*st).row_cx))?;
+            if (*st).done {
                 *slot_out = ptr::null_mut();
                 return Ok(());
             }
-            let more = if !st.winx.is_null() {
-                let wx = st.winx;
-                let stp = &raw mut st.stats;
+            let more = if !(*st).winx.is_null() {
+                let wx = (*st).winx;
+                let stp = &raw mut (*st).stats;
                 c_try(|| sift_agg_winx_step(wx, stp))?
-            } else if !st.parallel.is_null() {
-                let pw = st.parallel;
+            } else if !(*st).parallel.is_null() {
+                let pw = (*st).parallel;
                 c_try(|| sift_agg_par_win_step(pw))?
             } else {
-                let run = st.run;
+                let run = (*st).run;
                 c_try(|| sift_agg_window_step(run.cast()))?
             };
-            st.done = !more;
-            *slot_out = if st.done {
+            (*st).done = !more;
+            *slot_out = if (*st).done {
                 ptr::null_mut()
             } else {
                 slot.cast()

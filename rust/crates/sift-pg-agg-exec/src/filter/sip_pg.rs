@@ -86,8 +86,10 @@ pub unsafe fn sift_rs_sip_filter_batch(
         }
         let kept = sift_sip_probe_vec_adapt(sip.cast(), ps, b.col.add(key_slot as usize), mask);
         if !stats.is_null() {
-            (*stats).rows_in = (*ps).stats.rows_in;
-            (*stats).rows_out = (*ps).stats.rows_out;
+            let stats = &mut *stats;
+            let ps = &*ps;
+            stats.rows_in = ps.stats.rows_in;
+            stats.rows_out = ps.stats.rows_out;
         }
         if kept == 0 {
             return false;

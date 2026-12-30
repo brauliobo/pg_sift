@@ -111,14 +111,15 @@ pub unsafe fn par_src_of(
             ptr::null()
         };
         sift_pg_base::guard::opt_slice_mut(s.cast::<u8>(), size_of::<CParSrc>()).fill(0);
-        (*s).d = d;
+        let s = &mut *s;
+        s.d = d;
         if d.is_null() {
             let at = if par_plain_col(c) {
                 par_add_leaf(sh, par_leaf_of(first, col), text)
             } else {
                 -1
             };
-            (*s).at = at;
+            s.at = at;
             return at >= 0;
         }
         let drv = &*d;
@@ -131,16 +132,16 @@ pub unsafe fn par_src_of(
         {
             return false;
         }
-        (*s).at = par_add_leaf(sh, par_leaf_of(first, &drv.src), true);
-        if (*s).at < 0 {
+        s.at = par_add_leaf(sh, par_leaf_of(first, &drv.src), true);
+        if s.at < 0 {
             return false;
         }
         for i in 0..(drv.ncond.max(0) as usize) {
             if !par_plain_col(&drv.cond[i]) {
                 return false;
             }
-            (*s).cond[i] = par_add_leaf(sh, par_leaf_of(first, &drv.cond[i]), false);
-            if (*s).cond[i] < 0 {
+            s.cond[i] = par_add_leaf(sh, par_leaf_of(first, &drv.cond[i]), false);
+            if s.cond[i] < 0 {
                 return false;
             }
         }
@@ -154,8 +155,7 @@ pub unsafe fn par_keys_of(
 ) -> bool {
     unsafe {
         let spec = &*sp;
-        let shape = &mut *sh;
-        shape.nk = spec.nkeys;
+        (*sh).nk = spec.nkeys;
         let max_keys =
             sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) as i32;
         if spec.nkeys > max_keys {
@@ -164,10 +164,11 @@ pub unsafe fn par_keys_of(
         let keys = opt_slice(spec.key, spec.nkeys.max(0) as usize);
         for (i, k) in keys.iter().enumerate() {
             let cls = agg_class_of_oid(k.typid);
-            shape.ktext[i] = cls == SAGG_C_TEXT;
-            if !(shape.ktext[i] || cls == SAGG_C_I32 || cls == SAGG_C_I64)
+            let is_text = cls == SAGG_C_TEXT;
+            (*sh).ktext[i] = is_text;
+            if !(is_text || cls == SAGG_C_I32 || cls == SAGG_C_I64)
                 || sift_agg_key_generic(sp, k)
-                || !par_src_of(sh, &*sp, first, k, ptr::addr_of_mut!(shape.key_src[i]))
+                || !par_src_of(sh, &*sp, first, k, &raw mut (*sh).key_src[i])
             {
                 return false;
             }
@@ -352,7 +353,6 @@ pub unsafe fn sift_rs_par_grp_shape_core(
 ) -> bool {
     unsafe {
         let spec = &*sp;
-        let shape = &mut *sh;
         if !par_spec_base_ok(spec)
             || spec.naggs < 1
             || spec.nkeys < 1
@@ -361,13 +361,13 @@ pub unsafe fn sift_rs_par_grp_shape_core(
             return false;
         }
         let (mut has_int, mut has_ovf) = (false, false);
-        for i in 0..(shape.nk.max(0) as usize) {
-            shape.gs.strs |= u32::from(shape.ktext[i]) << i;
-            has_int |= !shape.ktext[i];
+        for i in 0..((*sh).nk.max(0) as usize) {
+            (*sh).gs.strs |= u32::from((*sh).ktext[i]) << i;
+            has_int |= !(*sh).ktext[i];
         }
-        shape.gs.has_knulls = has_int;
-        shape.gs.nk = (if has_int { shape.nk + 1 } else { shape.nk }) as u8;
-        shape.gs.str_nulls_last = true;
+        (*sh).gs.has_knulls = has_int;
+        (*sh).gs.nk = (if has_int { (*sh).nk + 1 } else { (*sh).nk }) as u8;
+        (*sh).gs.str_nulls_last = true;
         let max_sums =
             sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as i32;
         let aggs = opt_slice(spec.agg, spec.naggs.max(0) as usize);
@@ -381,7 +381,7 @@ pub unsafe fn sift_rs_par_grp_shape_core(
                 a.arg.derive != 0,
                 exact_f,
             );
-            let m = shape.nsum;
+            let m = (*sh).nsum;
             has_ovf |= agg_folds_overflow(a);
             if w < 0 || m + w > max_sums {
                 return false;
@@ -394,22 +394,16 @@ pub unsafe fn sift_rs_par_grp_shape_core(
                     return false;
                 }
             } else if a.kind == SAGG_SUM || a.kind == SAGG_AVG {
-                if !par_src_of(
-                    sh,
-                    &*sp,
-                    first,
-                    &a.arg,
-                    ptr::addr_of_mut!(shape.sum_src[m as usize]),
-                ) {
+                if !par_src_of(sh, &*sp, first, &a.arg, &raw mut (*sh).sum_src[m as usize]) {
                     return false;
                 }
                 if a.arg.typid == FLOAT8OID {
-                    shape.gs.float_sums |= 1u64 << (m as u32);
+                    (*sh).gs.float_sums |= 1u64 << (m as u32);
                     if a.kind == SAGG_AVG {
-                        shape.gs.avg_sums |= 1u64 << (m as u32);
+                        (*sh).gs.avg_sums |= 1u64 << (m as u32);
                     }
                 } else if a.arg.typid == INT8OID {
-                    shape.gs.wide_sums |= 1u64 << (m as u32);
+                    (*sh).gs.wide_sums |= 1u64 << (m as u32);
                 }
             } else {
                 if !add_plain_sum_src(sh, first, &a.arg, m as usize) {
@@ -417,17 +411,17 @@ pub unsafe fn sift_rs_par_grp_shape_core(
                 }
                 if a.arg.typid == FLOAT8OID {
                     if a.kind == SAGG_MIN {
-                        shape.gs.min_f64 |= 1u64 << (m as u32);
+                        (*sh).gs.min_f64 |= 1u64 << (m as u32);
                     } else {
-                        shape.gs.max_f64 |= 1u64 << (m as u32);
+                        (*sh).gs.max_f64 |= 1u64 << (m as u32);
                     }
                 } else if a.kind == SAGG_MIN {
-                    shape.gs.min_i64 |= 1u64 << (m as u32);
+                    (*sh).gs.min_i64 |= 1u64 << (m as u32);
                 } else {
-                    shape.gs.max_i64 |= 1u64 << (m as u32);
+                    (*sh).gs.max_i64 |= 1u64 << (m as u32);
                 }
             }
-            shape.nsum += w;
+            (*sh).nsum += w;
         }
         *has_ovf_out = has_ovf;
         true
@@ -441,17 +435,16 @@ pub unsafe fn sift_rs_par_dist_shape(
 ) -> bool {
     unsafe {
         let spec = &*sp;
-        let shape = &mut *sh;
         if !par_spec_base_ok(spec) || spec.affine || !par_keys_of(sp, first, sh) {
             return false;
         }
-        for i in 0..(shape.nk.max(0) as usize) {
-            shape.ds.kstr |= shape.ktext[i];
-            if !shape.ktext[i] {
-                shape.ds.kw += 1;
+        for i in 0..((*sh).nk.max(0) as usize) {
+            (*sh).ds.kstr |= (*sh).ktext[i];
+            if !(*sh).ktext[i] {
+                (*sh).ds.kw += 1;
             }
         }
-        if shape.nk - (shape.ds.kw as i32) > 1 {
+        if (*sh).nk - ((*sh).ds.kw as i32) > 1 {
             return false;
         }
         let max_sums =
@@ -471,13 +464,13 @@ pub unsafe fn sift_rs_par_dist_shape(
                 if !is_int && !is_txt {
                     return false;
                 }
-                shape.ds.vstr = is_txt;
-                shape.val_at = par_add_leaf(sh, par_leaf_of(first, &a.arg), is_txt);
-                if shape.val_at < 0 {
+                (*sh).ds.vstr = is_txt;
+                (*sh).val_at = par_add_leaf(sh, par_leaf_of(first, &a.arg), is_txt);
+                if (*sh).val_at < 0 {
                     return false;
                 }
             } else if a.kind == SAGG_MIN || a.kind == SAGG_MAX {
-                if !is_txt || (shape.ds.nmm as usize) == SIFT_PAR_DISTINCT_MM_MAX {
+                if !is_txt || ((*sh).ds.nmm as usize) == SIFT_PAR_DISTINCT_MM_MAX {
                     return false;
                 }
                 let at = par_add_leaf(sh, par_leaf_of(first, &a.arg), true);
@@ -485,37 +478,38 @@ pub unsafe fn sift_rs_par_dist_shape(
                     return false;
                 }
                 if a.kind == SAGG_MAX {
-                    shape.ds.mm_max |= 1u8 << shape.ds.nmm;
+                    (*sh).ds.mm_max |= 1u8 << (*sh).ds.nmm;
                 }
-                shape.mm_at[shape.ds.nmm as usize] = at;
-                shape.ds.nmm += 1;
+                let nmm = (*sh).ds.nmm as usize;
+                (*sh).mm_at[nmm] = at;
+                (*sh).ds.nmm += 1;
             } else if a.kind == SAGG_COUNT_STAR {
                 continue;
             } else if a.kind == SAGG_COUNT {
-                if shape.nsum + 1 > max_sums
-                    || !add_plain_sum_src(sh, first, &a.arg, shape.nsum as usize)
+                if (*sh).nsum + 1 > max_sums
+                    || !add_plain_sum_src(sh, first, &a.arg, (*sh).nsum as usize)
                 {
                     return false;
                 }
-                shape.nsum += 1;
+                (*sh).nsum += 1;
             } else if (a.kind == SAGG_SUM || a.kind == SAGG_AVG)
                 && (a.arg.typid == INT2OID || a.arg.typid == INT4OID)
-                && shape.nsum + 2 <= max_sums
+                && (*sh).nsum + 2 <= max_sums
                 && par_src_of(
                     sh,
                     &*sp,
                     first,
                     &a.arg,
-                    ptr::addr_of_mut!(shape.sum_src[shape.nsum as usize]),
+                    &raw mut (*sh).sum_src[(*sh).nsum as usize],
                 )
             {
-                shape.nsum += 2;
+                (*sh).nsum += 2;
             } else {
                 return false;
             }
         }
-        shape.ds.nsum = shape.nsum as u8;
-        shape.ds.novalue = nd == 0;
-        nd == 1 || (nd == 0 && shape.nk > 0 && shape.ds.nmm > 0)
+        (*sh).ds.nsum = (*sh).nsum as u8;
+        (*sh).ds.novalue = nd == 0;
+        nd == 1 || (nd == 0 && (*sh).nk > 0 && (*sh).ds.nmm > 0)
     }
 }

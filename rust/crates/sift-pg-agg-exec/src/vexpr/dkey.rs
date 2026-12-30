@@ -289,8 +289,9 @@ pub unsafe extern "C" fn sift_vexpr_eval(
     out: *mut CSiftVexprOut,
 ) {
     pg_run_void(|| unsafe {
-        if !(*c).batch_cxt.is_null() {
-            sift_pg_base::pg::mcxt::host_mcxt_reset((*c).batch_cxt)?;
+        let c = &mut *c;
+        if !c.batch_cxt.is_null() {
+            sift_pg_base::pg::mcxt::host_mcxt_reset(c.batch_cxt)?;
         }
         let mut run = begin(&mut *c, &*prog, active, n)?;
         loop {
@@ -308,16 +309,17 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                 ));
             }
             let op = &(*prog).ops[usize::from(run.pc) - 1];
-            let d = &mut (*c).regs[usize::from((*op).dst)];
+            let op = &*op;
+            let d = &mut c.regs[usize::from(op.dst)];
             match act {
                 VX_ACT_EXT_ARITH_I16 => {
                     vx_ext_arith_i16(
                         d.data.cast::<i32>(),
                         run.src_a.data.cast::<i32>(),
                         run.src_b.data.cast::<i32>(),
-                        (*op).imm.imm_i64 as i32,
-                        ((*op).flags & VEXPR_FLAG_CONST_B) != 0,
-                        u32::from((*op).op),
+                        op.imm.imm_i64 as i32,
+                        (op.flags & VEXPR_FLAG_CONST_B) != 0,
+                        u32::from(op.op),
                         run.chk.as_ptr(),
                         n,
                         &mut run.fail,
@@ -328,9 +330,9 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                         d.data.cast::<f64>(),
                         run.src_a.data.cast::<f64>(),
                         run.src_b.data.cast::<f64>(),
-                        (*op).imm.imm_f64,
-                        ((*op).flags & VEXPR_FLAG_CONST_B) != 0,
-                        u32::from((*op).op),
+                        op.imm.imm_f64,
+                        (op.flags & VEXPR_FLAG_CONST_B) != 0,
+                        u32::from(op.op),
                         run.chk.as_ptr(),
                         n,
                         &mut run.fail,
@@ -338,11 +340,11 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                 }
                 VX_ACT_EXT_LOAD_STR_COL => vx_ext_load_str_col(d, &run.src_a, n),
                 VX_ACT_EXT_LOAD_STR_CONST => {
-                    vx_ext_load_str_const(d, (*op).imm.ext.cast::<CSiftStrView>(), n)
+                    vx_ext_load_str_const(d, op.imm.ext.cast::<CSiftStrView>(), n)
                 }
                 VX_ACT_CALENDAR => {
-                    let trunc = (*op).op == VEXPR_DATE_TRUNC;
-                    let is_date = u32::from((*op).r#type) == SVEC_I32;
+                    let trunc = op.op == VEXPR_DATE_TRUNC;
+                    let is_date = u32::from(op.r#type) == SVEC_I32;
                     let zone = (*op)
                         .zone
                         .cast::<crate::shared::sys::root_zoneoff::ZoneOff>();
@@ -368,7 +370,7 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                             d.data.cast::<i64>(),
                             src,
                             n,
-                            c_int::from((*op).aux),
+                            c_int::from(op.aux),
                             zone,
                             run.chk.as_ptr(),
                         );
@@ -383,7 +385,7 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                             run.cal_src,
                             is_date,
                             n,
-                            c_int::from((*op).aux),
+                            c_int::from(op.aux),
                             zone,
                             run.chk.as_ptr(),
                             special.as_mut_ptr(),
@@ -396,30 +398,30 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                     }
                 }
                 _ => {
-                    let b_reg = if ((*op).flags & VEXPR_FLAG_CONST_B) != 0 {
-                        usize::from((*op).a)
+                    let b_reg = if (op.flags & VEXPR_FLAG_CONST_B) != 0 {
+                        usize::from(op.a)
                     } else {
-                        usize::from((*op).b)
+                        usize::from(op.b)
                     };
                     let mut req = VexprExtReq {
-                        cxt: (*c).cxt.cast(),
-                        batch_cxt: (&raw mut (*c).batch_cxt as *mut *mut c_void).cast(),
-                        d: (&raw mut (*c).regs[usize::from((*op).dst)]).cast(),
-                        valid: (*c).valid[usize::from((*op).dst)].as_mut_ptr(),
+                        cxt: c.cxt.cast(),
+                        batch_cxt: (&raw mut c.batch_cxt as *mut *mut c_void).cast(),
+                        d: (&raw mut c.regs[usize::from(op.dst)]).cast(),
+                        valid: c.valid[usize::from(op.dst)].as_mut_ptr(),
                         src_a: (&raw const run.src_a).cast(),
                         src_b: (&raw const run.src_b).cast(),
-                        reg_a: (&raw const (*c).regs[usize::from((*op).a)]).cast(),
-                        reg_b: (&raw const (*c).regs[b_reg]).cast(),
-                        regs: (*c).regs.as_mut_ptr().cast(),
-                        own: (*c).own.as_mut_ptr(),
-                        valid_all: (*c).valid.as_mut_ptr().cast(),
-                        bufs: (*c).bufs,
-                        scratch: (*c).scratch,
-                        reg_bytes: (*c).reg_bytes,
+                        reg_a: (&raw const c.regs[usize::from(op.a)]).cast(),
+                        reg_b: (&raw const c.regs[b_reg]).cast(),
+                        regs: c.regs.as_mut_ptr().cast(),
+                        own: c.own.as_mut_ptr(),
+                        valid_all: c.valid.as_mut_ptr().cast(),
+                        bufs: c.bufs,
+                        scratch: c.scratch,
+                        reg_bytes: c.reg_bytes,
                         op: ((op as *const crate::vexpr::types::CSiftVecOp).cast::<u8>()).cast(),
-                        act_v: (*c).m[usize::from((*op).act)].v.as_ptr(),
-                        dst_v: (*c).m[usize::from((*op).dst)].v.as_mut_ptr(),
-                        dst_k: (*c).m[usize::from((*op).dst)].k.as_mut_ptr(),
+                        act_v: c.m[usize::from(op.act)].v.as_ptr(),
+                        dst_v: c.m[usize::from(op.dst)].v.as_mut_ptr(),
+                        dst_k: c.m[usize::from(op.dst)].k.as_mut_ptr(),
                         chk: run.chk.as_ptr(),
                         fail: (&raw mut run.fail).cast(),
                         act,

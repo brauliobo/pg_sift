@@ -446,87 +446,92 @@ pub unsafe extern "C" fn sift_stream_begin_rs(
         Ok(())
     });
 }
-fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
-    let mut ast = PgAstBridge;
-    let priv_u = st.priv_list as usize as u64;
-    let ints = ast.list_nth(priv_u, PRIV_INTS)?;
-    let oid = ast.list_nth_int(ints, 0)? as u32;
-    let is_tbl = ast.list_nth_int(ints, 2)? != 0;
-    let where_list = crate::abi::pg_leaves::u64_p::<u8>(ast.list_nth(priv_u, PRIV_QUALS)?);
-    let mut in_data: CSiftAggInput = sift_pg_base::zero::FromZeros::new_zeroed();
-    let mut op_a = SiftCoreBArgs {
-        p0: st.node,
-        p1: (&raw mut in_data).cast::<c_void>(),
-        u0: 3,
-        u1: u64::from(oid),
-        b0: is_tbl,
-        ..SiftCoreBArgs::default()
-    };
-    stream_open_context(&mut op_a)?;
-    st.cx = op_a.p0;
-    let estate = op_a.p1;
-    let old_mcxt = unsafe { sift_pg_base::pg::mcxt_current() };
-    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(st.cx.cast()) };
-    unsafe { sift_agg_input_bind(&mut in_data, estate.cast()) };
-    let mut spec_cx = StreamPlanCxRs {
-        root: ptr::null_mut(),
-        stage: 0,
-        rel: ptr::null_mut(),
-        out: ptr::null_mut(),
-        extra: ptr::null_mut(),
-        srcs: ptr::null_mut(),
-        nsrc: 0,
-        priv_list: st.priv_list,
-        in_data: &raw mut in_data,
-        spec: &raw mut st.spec,
-    };
-    let mut built = false;
-    unsafe { sift_rs_stream_build_spec((&raw mut spec_cx).cast::<c_void>(), &mut built) }?;
-    if !built {
-        return Err(SiftError::invariant(format!(
-            "the stream spec of relation {} is invalid",
-            st.spec.indexoid
-        )));
-    }
-    let mut fin = SiftCoreBArgs {
-        p0: st.cx,
-        p1: estate,
-        p2: (&raw mut st.spec).cast::<c_void>(),
-        p3: (&raw mut in_data).cast::<c_void>(),
-        p4: where_list.cast(),
-        u0: 4,
-        u1: old_mcxt as usize as u64,
-        ..SiftCoreBArgs::default()
-    };
-    stream_open_source(&mut fin)?;
-    drop(_mcxt);
-    st.src = fin.p0;
-    let filters = fin.p1;
+unsafe fn stream_start_rs(st_ptr: *mut StreamStateRs) -> Result<(), SiftError> {
     unsafe {
+        let mut ast = PgAstBridge;
+        let priv_u = (*st_ptr).priv_list as usize as u64;
+        let ints = ast.list_nth(priv_u, PRIV_INTS)?;
+        let oid = ast.list_nth_int(ints, 0)? as u32;
+        let is_tbl = ast.list_nth_int(ints, 2)? != 0;
+        let where_list = crate::abi::pg_leaves::u64_p::<u8>(ast.list_nth(priv_u, PRIV_QUALS)?);
+        let mut in_data: CSiftAggInput = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut op_a = SiftCoreBArgs {
+            p0: (*st_ptr).node,
+            p1: (&raw mut in_data).cast::<c_void>(),
+            u0: 3,
+            u1: u64::from(oid),
+            b0: is_tbl,
+            ..SiftCoreBArgs::default()
+        };
+        stream_open_context(&mut op_a)?;
+        (*st_ptr).cx = op_a.p0;
+        let estate = op_a.p1;
+        let old_mcxt = sift_pg_base::pg::mcxt_current();
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*st_ptr).cx.cast());
+        sift_agg_input_bind(&mut in_data, estate.cast());
+        let mut spec_cx = StreamPlanCxRs {
+            root: ptr::null_mut(),
+            stage: 0,
+            rel: ptr::null_mut(),
+            out: ptr::null_mut(),
+            extra: ptr::null_mut(),
+            srcs: ptr::null_mut(),
+            nsrc: 0,
+            priv_list: (*st_ptr).priv_list,
+            in_data: &raw mut in_data,
+            spec: &raw mut (*st_ptr).spec,
+        };
+        let mut built = false;
+        sift_rs_stream_build_spec((&raw mut spec_cx).cast::<c_void>(), &mut built)?;
+        if !built {
+            return Err(SiftError::invariant(format!(
+                "the stream spec of relation {} is invalid",
+                (*st_ptr).spec.indexoid
+            )));
+        }
+        let mut fin = SiftCoreBArgs {
+            p0: (*st_ptr).cx,
+            p1: estate,
+            p2: (&raw mut (*st_ptr).spec).cast::<c_void>(),
+            p3: (&raw mut in_data).cast::<c_void>(),
+            p4: where_list.cast(),
+            u0: 4,
+            u1: old_mcxt as usize as u64,
+            ..SiftCoreBArgs::default()
+        };
+        stream_open_source(&mut fin)?;
+        drop(_mcxt);
+        (*st_ptr).src = fin.p0;
+        let filters = fin.p1;
         let r = pg_alloc_in::<StreamRunRs>(
-            st.cx.cast(),
+            (*st_ptr).cx.cast(),
             1,
             core::mem::align_of::<StreamRunRs>(),
             true,
         )?;
-        let fd = pg_alloc_in::<FeedRs>(st.cx.cast(), 1, core::mem::align_of::<FeedRs>(), true)?;
+        let fd = pg_alloc_in::<FeedRs>(
+            (*st_ptr).cx.cast(),
+            1,
+            core::mem::align_of::<FeedRs>(),
+            true,
+        )?;
         let f = &mut *fd;
-        f.src = st.src;
-        f.spec = &raw const st.spec;
+        f.src = (*st_ptr).src;
+        f.spec = &raw const (*st_ptr).spec;
         f.filters = filters;
-        f.vctx = crate::vexpr::eval::new_context(st.cx.cast())?.cast();
-        let nb = st.spec.nbins.max(0) as usize;
-        let nk = st.spec.nkeys.max(0) as usize;
-        let nf = st.spec.nfilters.max(0) as usize;
-        let nv = st.spec.nvals.max(0) as usize;
-        f.bin = pg_alloc_in::<CSiftDateBin>(st.cx.cast(), nb, 0, false)?;
-        f.binvec = pg_alloc_in::<CSiftVec>(st.cx.cast(), nb, 0, false)?;
-        f.binout = pg_alloc_in::<*mut i64>(st.cx.cast(), nb, 0, false)?;
-        f.keyvec = pg_alloc_in::<*const CSiftVec>(st.cx.cast(), nk, 0, false)?;
-        f.fbits = pg_alloc_in::<[u64; VEC_WORDS]>(st.cx.cast(), nf, 0, false)?;
-        f.valvec = pg_alloc_in::<*const CSiftVec>(st.cx.cast(), nv, 0, false)?;
-        f.valfilter = pg_alloc_in::<*const u64>(st.cx.cast(), nv, 0, false)?;
-        for (k, b) in sift_pg_base::guard::opt_slice(st.spec.bin, nb)
+        f.vctx = crate::vexpr::eval::new_context((*st_ptr).cx.cast())?.cast();
+        let nb = (*st_ptr).spec.nbins.max(0) as usize;
+        let nk = (*st_ptr).spec.nkeys.max(0) as usize;
+        let nf = (*st_ptr).spec.nfilters.max(0) as usize;
+        let nv = (*st_ptr).spec.nvals.max(0) as usize;
+        f.bin = pg_alloc_in::<CSiftDateBin>((*st_ptr).cx.cast(), nb, 0, false)?;
+        f.binvec = pg_alloc_in::<CSiftVec>((*st_ptr).cx.cast(), nb, 0, false)?;
+        f.binout = pg_alloc_in::<*mut i64>((*st_ptr).cx.cast(), nb, 0, false)?;
+        f.keyvec = pg_alloc_in::<*const CSiftVec>((*st_ptr).cx.cast(), nk, 0, false)?;
+        f.fbits = pg_alloc_in::<[u64; VEC_WORDS]>((*st_ptr).cx.cast(), nf, 0, false)?;
+        f.valvec = pg_alloc_in::<*const CSiftVec>((*st_ptr).cx.cast(), nv, 0, false)?;
+        f.valfilter = pg_alloc_in::<*const u64>((*st_ptr).cx.cast(), nv, 0, false)?;
+        for (k, b) in sift_pg_base::guard::opt_slice((*st_ptr).spec.bin, nb)
             .iter()
             .enumerate()
         {
@@ -538,25 +543,25 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
                 stride_status: 0,
             };
             *f.binout.add(k) =
-                pg_alloc_in::<i64>(st.cx.cast(), VEC_LEN + VEC_PAD / 8, VEC_ALIGN, false)?;
+                pg_alloc_in::<i64>((*st_ptr).cx.cast(), VEC_LEN + VEC_PAD / 8, VEC_ALIGN, false)?;
         }
         (*r).fd = fd;
         let mut init_se = SiftCoreBArgs {
             p0: (&raw mut (*r).se).cast::<c_void>(),
             p1: (sift_stream_emit_rs as *const () as *mut u8).cast(),
             p2: (sift_stream_feed_next_rs as *const () as *mut u8).cast(),
-            p3: core::ptr::from_mut(st).cast::<c_void>(),
+            p3: st_ptr.cast::<c_void>(),
             p4: fd.cast::<c_void>(),
-            i0: i64::from(st.spec.nkeys),
-            i1: i64::from(st.spec.nvals),
+            i0: i64::from((*st_ptr).spec.nkeys),
+            i1: i64::from((*st_ptr).spec.nvals),
             u0: 6,
             u1: old_mcxt as usize as u64,
             ..SiftCoreBArgs::default()
         };
         stream_begin_run(&mut init_se)?;
-        st.run = r;
-        st.groups = 0;
-        st.started = true;
+        (*st_ptr).run = r;
+        (*st_ptr).groups = 0;
+        (*st_ptr).started = true;
     }
     Ok(())
 }
@@ -566,30 +571,30 @@ pub unsafe extern "C" fn sift_stream_next_rs(
     let ss = ss.cast::<c_void>();
     let mut out = ptr::null_mut();
     pg_run_void(|| unsafe {
-        let st = &mut *get_stream_rs(ss.cast())?;
-        if !st.started {
+        let st = get_stream_rs(ss.cast())?;
+        if !(*st).started {
             stream_start_rs(st)?;
         }
         loop {
             let mut ga = SiftCoreBArgs {
                 p0: ss,
-                p1: (&raw mut st.fifo).cast::<c_void>(),
+                p1: (&raw mut (*st).fifo).cast::<c_void>(),
                 b0: false,
                 ..SiftCoreBArgs::default()
             };
             stream_fifo_next(&mut ga)?;
-            if !ga.p0.is_null() || st.done {
+            if !ga.p0.is_null() || (*st).done {
                 out = ga.p0;
                 return Ok(());
             }
             check_interrupts()?;
             let mut sa = SiftCoreBArgs {
-                p0: (&raw mut (*st.run).se).cast::<c_void>(),
+                p0: (&raw mut (*(*st).run).se).cast::<c_void>(),
                 b0: true,
                 ..SiftCoreBArgs::default()
             };
             stream_advance(&mut sa)?;
-            st.done = !sa.b0;
+            (*st).done = !sa.b0;
         }
     });
     out.cast()

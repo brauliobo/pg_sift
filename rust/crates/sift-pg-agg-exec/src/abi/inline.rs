@@ -161,8 +161,9 @@ pub fn sift_hbytes_reset(b: &mut CSiftHugeBytes) {
 #[inline]
 pub unsafe fn sift_hbytes_room(b: *mut CSiftHugeBytes, more: usize) -> *mut u8 {
     unsafe {
-        let need = (*b).len.wrapping_add(more);
-        if need < (*b).len {
+        let b = &mut *b;
+        let need = b.len.wrapping_add(more);
+        if need < b.len {
             pwt_pg_entry::<()>(|| {
                 Err(ereport_err(
                     0,
@@ -172,26 +173,24 @@ pub unsafe fn sift_hbytes_room(b: *mut CSiftHugeBytes, more: usize) -> *mut u8 {
                 ))
             });
         }
-        if need > (*b).cap {
-            let base = (*b).cap.max(1024);
+        if need > b.cap {
+            let base = b.cap.max(1024);
             let ncap = core::iter::successors(Some(base), |&c| {
                 Some(if c <= usize::MAX / 2 { c * 2 } else { need })
             })
             .find(|&c| c >= need)
             .unwrap_or(need);
-            (*b).cap = ncap;
-            (*b).buf = if (*b).buf.is_null() {
-                MemoryContextAllocExtended((*b).cx, (*b).cap, MCXT_ALLOC_HUGE).cast()
+            b.cap = ncap;
+            b.buf = if b.buf.is_null() {
+                MemoryContextAllocExtended(b.cx, b.cap, MCXT_ALLOC_HUGE).cast()
             } else {
-                crate::common::pg_run(ptr::null_mut(), || {
-                    repalloc_huge_try((*b).buf.cast(), (*b).cap)
-                })
+                crate::common::pg_run(ptr::null_mut(), || repalloc_huge_try(b.buf.cast(), b.cap))
             };
         }
-        let at = if (*b).buf.is_null() {
+        let at = if b.buf.is_null() {
             ptr::null_mut()
         } else {
-            (*b).buf.add((*b).len)
+            b.buf.add(b.len)
         };
         at
     }
@@ -220,8 +219,9 @@ pub fn sift_bytes_reset(b: &mut CSiftBytes) {
 #[inline]
 pub unsafe fn sift_bytes_room(b: *mut CSiftBytes, more: u32) -> *mut u8 {
     unsafe {
-        let need = u64::from((*b).len) + u64::from(more);
-        if need > u64::from((*b).cap) {
+        let b = &mut *b;
+        let need = u64::from(b.len) + u64::from(more);
+        if need > u64::from(b.cap) {
             if need > (PG_MAX_ALLOC_SIZE as u64) {
                 let msg = format!("a key of {} bytes is over 1 GB", need);
                 pwt_pg_entry::<()>(|| {
@@ -233,20 +233,18 @@ pub unsafe fn sift_bytes_room(b: *mut CSiftBytes, more: u32) -> *mut u8 {
                     ))
                 });
             }
-            let cap = (u64::from((*b).cap) * 2)
+            let cap = (u64::from(b.cap) * 2)
                 .max(need)
                 .max(64)
                 .min(PG_MAX_ALLOC_SIZE as u64) as u32;
-            (*b).cap = cap;
-            (*b).buf = if (*b).buf.is_null() {
-                MemoryContextAlloc((*b).cx, cap as usize).cast()
+            b.cap = cap;
+            b.buf = if b.buf.is_null() {
+                MemoryContextAlloc(b.cx, cap as usize).cast()
             } else {
-                crate::common::pg_run(ptr::null_mut(), || {
-                    pg_realloc((*b).buf.cast(), cap as usize)
-                })
+                crate::common::pg_run(ptr::null_mut(), || pg_realloc(b.buf.cast(), cap as usize))
             };
         }
-        (*b).buf.add((*b).len as usize)
+        b.buf.add(b.len as usize)
     }
 }
 #[inline]
@@ -260,9 +258,9 @@ pub unsafe fn sift_bytes_put(b: *mut CSiftBytes, p: *const c_void, n: u32) {
     }
 }
 #[inline]
-pub unsafe fn sift_tslot_bytes(ts: *const c_void, len: *mut u32) -> *const c_char {
+pub unsafe fn sift_tslot_bytes(ts: *const CSiftTextSlot, len: *mut u32) -> *const c_char {
     unsafe {
-        let s = &*ts.cast::<CSiftTextSlot>();
+        let s = &*ts;
         *len = s.v1 as u32;
         if (s.pad & SIFT_TSLOT_INLINE) != 0 {
             (&raw const s.v0).cast::<c_char>()
@@ -435,7 +433,8 @@ pub unsafe fn group_dist_live_bytes(g: *const CSiftAggGroup) -> u64 {
 pub unsafe fn group_dist_valued(g: *const CSiftAggGroup, slot: u32) -> bool {
     unsafe {
         let w = (slot >> 6) as usize;
-        w < ((*g).dvalued_words as usize) && ((*(*g).dvalued.add(w) >> (slot & 63)) & 1) != 0
+        let g = &*g;
+        w < (g.dvalued_words as usize) && ((*g.dvalued.add(w) >> (slot & 63)) & 1) != 0
     }
 }
 #[inline]
@@ -513,9 +512,9 @@ pub unsafe fn sift_card_col(v: *const CSiftCardStatsView, col: u32) -> *const CS
     }
 }
 #[inline]
-pub unsafe fn sift_agg_ext_piped(ext: *const c_void) -> bool {
+pub unsafe fn sift_agg_ext_piped(ext: *const CSiftAggExt) -> bool {
     unsafe {
-        let Some(x) = ext.cast::<CSiftAggExt>().as_ref() else {
+        let Some(x) = ext.as_ref() else {
             return false;
         };
         x.ndims > 0 || x.series.lo > 0

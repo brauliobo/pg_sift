@@ -467,9 +467,10 @@ pub unsafe fn sift_rs_stream_add_source(
         s.cursors = ptr.cast();
         let slot = s.cursors.add(s.n_parts as usize);
         sift_pg_base::guard::opt_slice_mut(slot.cast::<u8>(), size_of::<CSiftPartCursor>()).fill(0);
-        (*slot).next = next;
-        (*slot).src = src.cast();
-        (*slot).live = true;
+        let slot = &mut *slot;
+        slot.next = next;
+        slot.src = src.cast();
+        slot.live = true;
         s.n_parts += 1;
     }
     SiftStatus::Ok

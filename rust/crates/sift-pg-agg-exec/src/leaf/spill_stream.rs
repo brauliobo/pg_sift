@@ -75,21 +75,11 @@ pub unsafe fn sift_r3_sp_agg_gen_state_take(
     dst: *mut u8,
     src: *const u8,
     at: *const c_char,
-    out_at: &mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*const c_char, sift_host::SiftError> {
     unsafe {
-        super::direct::try_out(
-            || {
-                crate::generic::exports::agg_gen_state_take(
-                    agen.cast(),
-                    j,
-                    dst.cast(),
-                    src.cast(),
-                    at,
-                )
-            },
-            |value| *out_at = value,
-        )
+        super::direct::try_pg(|| {
+            crate::generic::exports::agg_gen_state_take(agen.cast(), j, dst.cast(), src.cast(), at)
+        })
     }
 }
 pub unsafe fn sift_r3_sp_own_put_cb(
@@ -103,7 +93,7 @@ pub unsafe fn sift_r3_sp_own_put_cb(
         super::direct::try_pg(|| {
             let f: unsafe extern "C" fn(*mut c_void, u64, *const c_void, u32) =
                 crate::abi::pg_leaves::fn_ptr(put_fn);
-            f(arg.cast(), hash, buf.cast_mut().cast(), len);
+            f(arg.cast(), hash, buf.cast(), len);
         })
     }
 }
@@ -332,8 +322,8 @@ pub(crate) unsafe fn sift_r3_sp_ht_any_overflow(
     g: *const crate::group::abi::CSiftAggGroup,
     mask: u32,
     ht: *const crate::abi::vec::CSiftSaltedHT,
-    out_any: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
+    let mut any = false;
     unsafe {
         crate::leaf::grp_rec_out::native_group_ht_any(
             g,
@@ -342,9 +332,10 @@ pub(crate) unsafe fn sift_r3_sp_ht_any_overflow(
             (crate::group::out::group_acc_may_overflow as *const ())
                 .cast_mut()
                 .cast(),
-            out_any,
-        )
+            &mut any,
+        )?;
     }
+    Ok(any)
 }
 pub(crate) unsafe fn sift_r3_sp_gspill_put_ht(
     spill: *mut u8,
@@ -359,25 +350,18 @@ pub(crate) unsafe fn sift_r3_sp_gspill_put_ht(
 pub unsafe fn sift_r3_sp_gspill_iter_begin(
     spill: *mut u8,
     budget: u64,
-    out_it: &mut *mut u8,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*mut u8, sift_host::SiftError> {
     unsafe {
-        super::direct::try_out(
-            || crate::host::sift_gspill_iter_begin(spill.cast(), budget, true),
-            |it| *out_it = it.cast(),
-        )
+        super::direct::try_pg(|| {
+            crate::host::sift_gspill_iter_begin(spill.cast(), budget, true).cast()
+        })
     }
 }
-pub unsafe fn sift_r3_sp_datum_size(
-    d: usize,
-    typlen: i16,
-    out_sz: &mut u64,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_sp_datum_size(d: usize, typlen: i16) -> Result<u64, sift_host::SiftError> {
     unsafe {
-        super::direct::try_out(
-            || crate::abi::pg_sys::datumGetSize(d as u64, false, typlen as core::ffi::c_int) as u64,
-            |sz| *out_sz = sz,
-        )
+        super::direct::try_pg(|| {
+            crate::abi::pg_sys::datumGetSize(d as u64, false, typlen as core::ffi::c_int) as u64
+        })
     }
 }
 pub unsafe fn sift_r3_rw_gpu_mode() -> c_int {
@@ -443,15 +427,13 @@ pub(crate) unsafe fn sift_r3_rw_init_slot(
     cx: *mut sift_abi::HostMemCtx,
     vec_bytes: usize,
     hb: *mut u8,
-    out_data: &mut *mut u8,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*mut u8, sift_host::SiftError> {
     let mut slot_data = core::ptr::null_mut();
     unsafe {
         crate::guard::call_host(|eb| {
             super::leaves::sift_pg_rw_init_slot(cx, hb.cast(), &mut slot_data, vec_bytes as u64, eb)
         })?;
-        *out_data = slot_data.cast();
-        Ok(())
+        Ok(slot_data)
     }
 }
 pub(crate) unsafe fn sift_r3_rw_hbytes_init(
@@ -463,11 +445,12 @@ pub(crate) unsafe fn sift_r3_rw_hbytes_init(
 pub unsafe fn sift_r3_rw_hbytes_align(hb: *mut u8) -> Result<(), sift_host::SiftError> {
     super::direct::try_pg(|| unsafe {
         let hb = hb.cast::<crate::abi::agg::CSiftHugeBytes>();
-        let pad = (((*hb).len + 7) & !7) - (*hb).len;
+        let hb = &mut *hb;
+        let pad = ((hb.len + 7) & !7) - hb.len;
         if pad > 0 {
             sift_pg_base::guard::opt_slice_mut(crate::abi::inline::sift_hbytes_room(hb, pad), pad)
                 .fill(0);
-            (*hb).len += pad;
+            hb.len += pad;
         }
     })
 }
@@ -485,41 +468,26 @@ pub unsafe fn sift_r3_rw_put_datum_byref(
 pub unsafe fn sift_r3_rw_buffile_read_rec(
     file: *mut u8,
     hb: *mut u8,
-    out_got: &mut bool,
-    out_len: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<Option<u32>, sift_host::SiftError> {
     unsafe {
-        super::direct::try_out(
-            || {
-                let got: u64;
-                let result_len: u64;
-                let hb = hb.cast::<crate::abi::agg::CSiftHugeBytes>();
-                let mut len = 0u32;
-                if super::direct::BufFileReadMaybeEOF(file.cast(), (&raw mut len).cast(), 4, true)
-                    == 0
-                {
-                    got = 0;
-                    result_len = 0;
-                } else {
-                    (*hb).len = 0;
-                    crate::abi::inline::sift_hbytes_room(hb, len as usize);
-                    sift_pg_base::guard::copy_opt((&raw const len).cast::<u8>(), (*hb).buf, 4);
-                    crate::abi::pg_sys::BufFileReadExact(
-                        file.cast(),
-                        (*hb).buf.add(4).cast(),
-                        (len as usize) - 4,
-                    );
-                    (*hb).len = len as usize;
-                    got = 1;
-                    result_len = u64::from(len);
-                };
-                (got, result_len)
-            },
-            |(got, result_len)| {
-                *out_got = got != 0;
-                *out_len = result_len as u32;
-            },
-        )
+        super::direct::try_pg(|| {
+            let hb = &mut *hb.cast::<crate::abi::agg::CSiftHugeBytes>();
+            let mut len = 0u32;
+            if super::direct::BufFileReadMaybeEOF(file.cast(), (&raw mut len).cast(), 4, true) == 0
+            {
+                return None;
+            }
+            hb.len = 0;
+            crate::abi::inline::sift_hbytes_room(hb, len as usize);
+            sift_pg_base::guard::copy_opt((&raw const len).cast::<u8>(), hb.buf, 4);
+            crate::abi::pg_sys::BufFileReadExact(
+                file.cast(),
+                hb.buf.add(4).cast(),
+                (len as usize) - 4,
+            );
+            hb.len = len as usize;
+            Some(len)
+        })
     }
 }
 pub unsafe fn sift_r3_rw_row_prepare(
@@ -550,18 +518,14 @@ pub unsafe fn sift_r3_rw_update_set(
 pub unsafe fn sift_r3_rw_sort_begin(
     cx: *mut sift_abi::HostMemCtx,
     work_kb: c_int,
-    out_sort: &mut *mut u8,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*mut u8, sift_host::SiftError> {
     let mut sort_state = core::ptr::null_mut();
-    let st = unsafe {
+    unsafe {
         crate::guard::call_host(|eb| {
             super::leaves::sift_pg_rw_sort_begin(i64::from(work_kb), cx, &mut sort_state, eb)
-        })
-    };
-    if st.is_ok() {
-        *out_sort = sort_state.cast();
+        })?;
     }
-    st
+    Ok(sort_state.cast())
 }
 pub unsafe fn sift_r3_rw_sort_put_bytea(
     sort: *mut u8,
@@ -581,20 +545,14 @@ pub unsafe fn sift_r3_rw_sort_perform(sort: *mut u8) -> Result<(), sift_host::Si
         })
     }
 }
-pub unsafe fn sift_r3_rw_sort_get_bytea(
-    sort: *mut u8,
-    out_ptr: &mut *const u8,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_rw_sort_get_bytea(sort: *mut u8) -> Result<*const u8, sift_host::SiftError> {
     let mut payload = core::ptr::null_mut();
-    let st = unsafe {
+    unsafe {
         crate::guard::call_host(|eb| {
             super::leaves::sift_pg_rw_sort_get(sort.cast(), &mut payload, eb)
-        })
-    };
-    if st.is_ok() {
-        *out_ptr = payload.cast();
+        })?;
     }
-    st
+    Ok(payload.cast())
 }
 pub unsafe fn sift_r3_rw_sort_end(sort: *mut u8) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -833,7 +791,7 @@ pub unsafe fn sift_r3_gpu_call_sink(
 ) -> SiftStatus {
     unsafe {
         super::direct::try_pg_err(err, || {
-            sink(part, data.cast_mut().cast(), nrec, rec_idx, arg.cast());
+            sink(part, data.cast(), nrec, rec_idx, arg.cast());
         })
     }
 }

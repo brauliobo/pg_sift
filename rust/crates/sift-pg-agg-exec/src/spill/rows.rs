@@ -6,15 +6,12 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::hash::{SIFT_FIB64, fmix64};
 use sift_abi::{SiftErrBuf, SiftStatus};
-unsafe fn rows_of(
-    g: *mut CSiftAggGroup,
-    out_rs: &mut *mut AggRows,
-) -> Result<(), sift_host::SiftError> {
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+unsafe fn rows_of(g: *mut CSiftAggGroup) -> Result<*mut AggRows, sift_host::SiftError> {
     unsafe {
         let existing: *mut AggRows = (*g).rows.cast();
         if !existing.is_null() {
-            *out_rs = existing;
-            return Ok(());
+            return Ok(existing);
         }
         let nsets = (*g).nsets;
         if nsets > u16::MAX as i32 {
@@ -46,42 +43,35 @@ unsafe fn rows_of(
             &mut keyvec_p,
             &mut argvec_p,
         )?;
-        let rs = rs_void.cast::<AggRows>();
-        (*g).rows = rs.cast();
-        (*rs).cx = cx.cast();
+        let rs_ptr = rs_void.cast::<AggRows>();
+        let rs = &mut *rs_ptr;
+        rs.cx = cx.cast();
         let budget = (*g).budget;
         let stage_bytes = (budget / (4 * ROW_PARTS as u64)).clamp(ROW_STAGE_MIN, ROW_STAGE) as u32;
-        (*rs).stage_bytes = stage_bytes;
-        (*rs).nparts = if budget == u64::MAX {
+        rs.stage_bytes = stage_bytes;
+        rs.nparts = if budget == u64::MAX {
             ROW_PARTS as u32
         } else {
             let denom = stage_bytes as u64 + (BLCKSZ as u64);
             let raw = ((budget / 2) / denom).min(ROW_PARTS as u64).max(2) as u32;
             prevpower2_32(raw)
         };
-        (*rs).nslots = nslots;
-        (*rs).slot = slot_p.cast();
-        (*rs).input = input_p.cast();
-        (*rs).keyvec = keyvec_p.cast();
-        (*rs).argvec = argvec_p.cast();
-        crate::leaf::spill_stream::sift_r3_rw_hbytes_init(cx.cast(), (&raw mut (*rs).rec).cast())?;
-        crate::leaf::spill_stream::sift_r3_rw_hbytes_init(
-            cx.cast(),
-            (&raw mut (*rs).in_buf).cast(),
-        )?;
-        for i in 0..nslots {
-            let sl = &mut *(*rs).slot.add(i as usize);
-            let mut data_p = ptr::null_mut();
-            crate::leaf::spill_stream::sift_r3_rw_init_slot(
+        rs.nslots = nslots;
+        rs.slot = slot_p.cast();
+        rs.input = input_p.cast();
+        rs.keyvec = keyvec_p.cast();
+        rs.argvec = argvec_p.cast();
+        crate::leaf::spill_stream::sift_r3_rw_hbytes_init(cx.cast(), (&raw mut rs.rec).cast())?;
+        crate::leaf::spill_stream::sift_r3_rw_hbytes_init(cx.cast(), (&raw mut rs.in_buf).cast())?;
+        for sl in opt_slice_mut(rs.slot, nslots.max(0) as usize) {
+            sl.data = crate::leaf::spill_stream::sift_r3_rw_init_slot(
                 cx.cast(),
                 VEC_BYTES,
                 (&raw mut sl.bytes).cast(),
-                &mut data_p,
             )?;
-            sl.data = data_p;
         }
-        *out_rs = rs;
-        Ok(())
+        (*g).rows = rs_ptr.cast();
+        Ok(rs_ptr)
     }
 }
 unsafe fn put_bytes(b: *mut SiftHugeBytes, bytes: &[u8]) -> Result<(), sift_host::SiftError> {
@@ -152,16 +142,16 @@ pub unsafe fn stage_flush(rs: &mut AggRows, part: usize) -> Result<(), sift_host
     }
 }
 unsafe fn row_write(
-    rs: *mut AggRows,
+    rs: &mut AggRows,
     part: usize,
     rec: *const u8,
     len: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if (*rs).out[part].file.is_null() {
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*rs).cx.cast());
+        if rs.out[part].file.is_null() {
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rs.cx.cast());
             let res = crate::leaf::direct::buffile_create_temp(false).and_then(|f| {
-                crate::common::pg_alloc_bytes((*rs).cx.cast(), (*rs).stage_bytes as usize, 0, false)
+                crate::common::pg_alloc_bytes(rs.cx.cast(), rs.stage_bytes as usize, 0, false)
                     .map(|stg| (f, stg))
                     .map_err(|e| {
                         sift_host_buffile_close(f);
@@ -170,29 +160,29 @@ unsafe fn row_write(
             });
             drop(_old_mcxt);
             let (f, stg) = res?;
-            (*rs).out[part].file = f.cast();
-            (*rs).stage[part] = stg;
+            rs.out[part].file = f.cast();
+            rs.stage[part] = stg;
         }
-        if (*rs).used[part] as u64 + len as u64 > (*rs).stage_bytes as u64 {
-            stage_flush(&mut *rs, part)?;
+        if rs.used[part] as u64 + len as u64 > rs.stage_bytes as u64 {
+            stage_flush(rs, part)?;
         }
-        if len > (*rs).stage_bytes {
-            crate::leaf::direct::buffile_write((*rs).out[part].file.cast(), rec, len as usize)?;
+        if len > rs.stage_bytes {
+            crate::leaf::direct::buffile_write(rs.out[part].file.cast(), rec, len as usize)?;
         } else {
             sift_pg_base::guard::copy_opt(
                 rec,
-                (*rs).stage[part].add((*rs).used[part] as usize),
+                rs.stage[part].add(rs.used[part] as usize),
                 len as usize,
             );
-            (*rs).used[part] += len;
+            rs.used[part] += len;
         }
-        (*rs).out[part].rows += 1;
+        rs.out[part].rows += 1;
         Ok(())
     }
 }
 unsafe fn put_row(
     g: &mut CSiftAggGroup,
-    rs: *mut AggRows,
+    rs: &mut AggRows,
     set: *mut CAggSet,
     keyvec: *const *const c_void,
     argvec: *const *const c_void,
@@ -201,14 +191,15 @@ unsafe fn put_row(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = set.offset_from(g.set) as u16;
-        let part = part_of(hash, (*rs).level, (*rs).nparts);
-        let rec = &raw mut (*rs).rec;
-        (*rec).len = 0;
+        let part = part_of(hash, rs.level, rs.nparts);
+        let rec = &raw mut rs.rec;
+        let rec = &mut *rec;
+        rec.len = 0;
         put_bytes(rec, &0u32.to_ne_bytes())?;
         put_bytes(rec, &s.to_ne_bytes())?;
         put_bytes(rec, &hash.to_ne_bytes())?;
         let nkeys = (*g.spec).nkeys;
-        for i in 0..(*rs).nslots {
+        for i in 0..rs.nslots {
             let v = if i < nkeys {
                 *keyvec.add(i as usize)
             } else {
@@ -220,27 +211,26 @@ unsafe fn put_row(
                 put_slot(rec, v.cast(), r)?;
             }
         }
-        if (*rec).len > u32::MAX as usize {
+        if rec.len > u32::MAX as usize {
             return Err(sift_host::SiftError::limit(
-                format!("a spilled row of {} bytes is over 4 GB", (*rec).len),
+                format!("a spilled row of {} bytes is over 4 GB", rec.len),
                 "Use shorter or fewer key and value columns.",
             ));
         }
-        let len = (*rec).len as u32;
-        sift_pg_base::guard::copy_opt((&raw const len).cast::<u8>(), (*rec).buf, 4);
-        row_write(rs, part, (*rec).buf, len)?;
-        (*rs).puts += 1;
-        (*rs).bytes += len as u64;
+        let len = rec.len as u32;
+        sift_pg_base::guard::copy_opt((&raw const len).cast::<u8>(), rec.buf, 4);
+        let buf = rec.buf;
+        row_write(rs, part, buf, len)?;
+        rs.puts += 1;
+        rs.bytes += len as u64;
         Ok(())
     }
 }
 pub unsafe fn sift_rs_group_rows_stats(g: *const CSiftAggGroup, puts: *mut u64, bytes: *mut u64) {
-    let g = g.cast::<CSiftAggGroup>();
     unsafe {
-        let rs: *const AggRows = (*g).rows.cast();
-        if !rs.is_null() {
-            *puts += (*rs).puts;
-            *bytes += (*rs).bytes;
+        if let Some(rs) = (*g).rows.cast::<AggRows>().as_ref() {
+            *puts += rs.puts;
+            *bytes += rs.bytes;
         }
     }
 }
@@ -251,9 +241,8 @@ unsafe fn rows_key_hash(
     r: u16,
 ) -> u64 {
     unsafe {
-        let (mut nulls, nk, kidx, gkeys) = (0u64, set.nk, set.kidx.as_ptr(), g.gkeys);
-        for i in 0..nk {
-            let k = *kidx.add(i as usize);
+        let (mut nulls, kidx, gkeys) = (0u64, &set.kidx[..set.nk.max(0) as usize], g.gkeys);
+        for (i, &k) in kidx.iter().enumerate() {
             let v = (*keyvec.add(k as usize)).cast::<SiftVec>();
             let is_gkey_nan =
                 !gkeys.is_null() && sift_agg_genkeys_is(gkeys.cast(), k) && vec_nan_at(v, r);
@@ -262,8 +251,7 @@ unsafe fn rows_key_hash(
             }
         }
         let mut hash = aggk_hash1(nulls);
-        for i in 0..nk {
-            let k = *kidx.add(i as usize);
+        for (i, &k) in kidx.iter().enumerate() {
             if ((nulls >> i) & 1) != 0 {
                 continue;
             }
@@ -308,27 +296,29 @@ pub unsafe fn sift_rs_group_rows_split(
     unsafe {
         crate::common::status(
             (|| -> Result<(), sift_host::SiftError> {
-                let (mut kept, slots, sel) = (0u16, (*g).slots.as_mut_ptr(), (*g).sel.as_mut_ptr());
-                let gkeys = (*g).gkeys;
-                let rs: *mut AggRows = (*g).rows.cast();
+                let g_r = &mut *g;
+                let mut kept = 0u16;
+                let gkeys = g_r.gkeys;
+                let rs = &mut *g_r.rows.cast::<AggRows>();
+                let hashes = opt_slice(hash, n as usize);
                 for k in 0..n as usize {
-                    if (*slots.add(k)).is_null() {
-                        let prep = (*g).row_prepare.cast_mut();
+                    if g_r.slots[k].is_null() {
+                        let prep = g_r.row_prepare.cast_mut();
                         if !prep.is_null() {
-                            let arg = (*g).row_prepare_arg;
-                            (*g).row_prepare = ptr::null_mut();
+                            let arg = g_r.row_prepare_arg;
+                            g_r.row_prepare = ptr::null_mut();
                             sift_r3_rw_row_prepare(prep.cast(), arg.cast())?;
                         }
-                        let row_idx = *sel.add(k);
-                        let h = if !gkeys.is_null() || hash.is_null() {
-                            rows_key_hash(&mut *g, &*(set.cast()), keyvec, row_idx)
+                        let row_idx = g_r.sel[k];
+                        let h = if !gkeys.is_null() || hashes.is_empty() {
+                            rows_key_hash(g_r, &*set.cast(), keyvec, row_idx)
                         } else {
-                            *hash.add(k)
+                            hashes[k]
                         };
-                        put_row(&mut *g, rs, set.cast(), keyvec, argvec, h, row_idx)?;
+                        put_row(g_r, rs, set.cast(), keyvec, argvec, h, row_idx)?;
                     } else {
-                        *sel.add(kept as usize) = *sel.add(k);
-                        *slots.add(kept as usize) = *slots.add(k);
+                        g_r.sel[kept as usize] = g_r.sel[k];
+                        g_r.slots[kept as usize] = g_r.slots[k];
                         kept += 1;
                     }
                 }
@@ -340,45 +330,38 @@ pub unsafe fn sift_rs_group_rows_split(
     }
 }
 pub unsafe fn group_can_freeze(g: *const CSiftAggGroup) -> bool {
-    let g = g.cast::<CSiftAggGroup>();
     unsafe {
-        let nsets = (*g).nsets;
-        for s in 0..nsets {
-            if (*set_at(g, s)).nk > 0 {
-                return true;
-            }
-        }
-        false
+        let g = &*g;
+        opt_slice(g.set, g.nsets.max(0) as usize)
+            .iter()
+            .any(|s| s.nk > 0)
     }
 }
 pub unsafe fn group_rows_cheaper(g: *const CSiftAggGroup) -> bool {
-    let g = g.cast::<CSiftAggGroup>();
     unsafe {
-        let set0 = set_at(g, 0);
-        let mut slots = (*g).r#gen.is_null()
-            && (*g).gkeys.is_null()
-            && !((*g).may_overflow && group_states_spill(g.cast()))
-            && (*g).ndist == 0
-            && !(*g).spilled
-            && (*g).fold < 0
-            && (*set0).tlht.is_null();
-        let (mut row_order, spec) = (false, (*g).spec);
-        let (naggs, aggs) = ((*spec).naggs, (*spec).agg);
-        for j in 0..naggs {
+        let g_r = &*g;
+        let mut slots = g_r.r#gen.is_null()
+            && g_r.gkeys.is_null()
+            && !(g_r.may_overflow && group_states_spill(g.cast()))
+            && g_r.ndist == 0
+            && !g_r.spilled
+            && g_r.fold < 0
+            && (*set_at(g, 0)).tlht.is_null();
+        let (mut row_order, spec) = (false, &*g_r.spec);
+        for call in opt_slice(spec.agg, spec.naggs.max(0) as usize) {
             if !slots {
                 break;
             }
-            let call = aggs.add(j as usize);
-            let kind: i32 = (*call).kind as i32;
+            let kind: i32 = call.kind as i32;
             let is_text_mm = (kind == (SAGG_MIN as i32) || kind == (SAGG_MAX as i32))
-                && sift_r3_sp_agg_class((*call).arg.typid) == (SAGG_C_TEXT as i32);
+                && sift_r3_sp_agg_class(call.arg.typid) == (SAGG_C_TEXT as i32);
             slots = !is_text_mm;
-            row_order |= sift_r3_rw_acc_op(call.cast()) == AGGA_SUM_F64_ROW;
+            row_order |= sift_r3_rw_acc_op(ptr::from_ref(call).cast()) == AGGA_SUM_F64_ROW;
         }
-        let rows_only = (*spec).ext.is_null()
+        let rows_only = spec.ext.is_null()
             && sift_r3_rw_gpu_mode() == SIFT_GPU_OFF
             && (row_order || sift_par_pool_threads() < 2);
-        slots && !(*g).merge_cells && rows_only && group_can_freeze(g.cast())
+        slots && !g_r.merge_cells && rows_only && group_can_freeze(g)
     }
 }
 pub(crate) unsafe fn native_group_freeze(
@@ -386,17 +369,14 @@ pub(crate) unsafe fn native_group_freeze(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::leaf::grp_compact::group_sets_unfold_rs(g)?;
-        let mut rs = ptr::null_mut();
-        rows_of(g, &mut rs)?;
-        let nsets = (*g).nsets;
+        let rs = rows_of(g)?;
+        let nsets = (*g).nsets.max(0) as usize;
         for s in 0..nsets {
-            let set = set_at_mut(g, s);
+            let set = (*g).set.add(s);
             if (*set).nk > 0 {
                 crate::leaf::grp_compact::native_group_compact_flush(g, set, false)?;
                 (*set).frozen = true;
-                let ht = &raw mut (*set).ht;
-                let cnt = (*ht).count;
-                (*ht).lock_at = cnt.max(1);
+                (*set).ht.lock_at = (*set).ht.count.max(1);
             }
         }
         (*rs).frozen_text_cap = (*g).tx.cap;
@@ -406,25 +386,22 @@ pub(crate) unsafe fn native_group_freeze(
 }
 pub unsafe fn rows_unlock(g: *mut CSiftAggGroup) {
     unsafe {
-        let nsets = (*g).nsets;
-        for s in 0..nsets {
-            let set = set_at_mut(g, s);
-            (*set).frozen = false;
-            let ht = &raw mut (*set).ht;
-            (*ht).lock_at = 0;
+        let g_r = &mut *g;
+        for set in opt_slice_mut(g_r.set, g_r.nsets.max(0) as usize) {
+            set.frozen = false;
+            set.ht.lock_at = 0;
         }
-        (*g).frozen = false;
+        g_r.frozen = false;
     }
 }
 pub unsafe fn sift_rs_group_rows_spill_if_grown(
     g: *mut CSiftAggGroup,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let g = g.cast::<CSiftAggGroup>();
     unsafe {
-        let rs: *const AggRows = (*g).rows.cast();
-        let tx_cap = (*g).tx.cap;
-        if (*g).own_recs && tx_cap > (*rs).frozen_text_cap {
+        let g_r = &*g;
+        let rs: &AggRows = &*g_r.rows.cast();
+        if g_r.own_recs && g_r.tx.cap > rs.frozen_text_cap {
             rows_unlock(g);
             return crate::common::status(sift_rs_group_spill_all(g.cast()), err);
         }

@@ -176,15 +176,8 @@ pub unsafe fn sv_cmp(
 ) -> Result<i32, sift_host::SiftError> {
     unsafe {
         if collid != 0 && !sift_r3_ps_collate_is_c(collid) {
-            let mut c = 0i32;
-            sift_r3_ps_varstr_cmp(
-                a.as_ptr(),
-                a.len as i32,
-                b.as_ptr(),
-                b.len as i32,
-                collid,
-                &mut c,
-            )?;
+            let c =
+                sift_r3_ps_varstr_cmp(a.as_ptr(), a.len as i32, b.as_ptr(), b.len as i32, collid)?;
             return Ok(i32::from(c > 0) - i32::from(c < 0));
         }
         Ok(a.as_bytes().cmp(b.as_bytes()) as i32)
@@ -226,8 +219,7 @@ pub unsafe fn cell_cmp(
             }
             SVEC_DATUM => {
                 let p = c.data.cast::<u64>();
-                let mut r = 0i32;
-                sift_r3_ps_datum_cmp(c.cmp_fn.cast(), collid, *p.add(i), *p.add(j), &mut r)?;
+                let r = sift_r3_ps_datum_cmp(c.cmp_fn.cast(), collid, *p.add(i), *p.add(j))?;
                 Ok(i32::from(r > 0) - i32::from(r < 0))
             }
             _ => {

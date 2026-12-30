@@ -196,12 +196,13 @@ pub unsafe fn sift_winx_step(w: *mut CSiftWinx) -> bool {
     unsafe {
         pwt_pg_entry(|| {
             loop {
-                let state = &mut *(*w).rs.cast::<RsWinx>();
+                let w = &*w;
+                let state = &mut *w.rs.cast::<RsWinx>();
                 match step(state)? {
                     Step::Done => return Ok(false),
                     Step::Emit(tag, values) => {
-                        if let Some(emit) = (*w).emit {
-                            c_try(|| emit((*w).emit_arg, tag, values.as_ptr()))?;
+                        if let Some(emit) = w.emit {
+                            c_try(|| emit(w.emit_arg, tag, values.as_ptr()))?;
                         }
                         return Ok(true);
                     }
@@ -209,8 +210,8 @@ pub unsafe fn sift_winx_step(w: *mut CSiftWinx) -> bool {
                         state.batch.n = 0;
                         state.pos = 0;
                         check_interrupts()?;
-                        state.eof = match (*w).next {
-                            Some(next) => !c_try(|| next((*w).src.cast(), &mut state.batch))?,
+                        state.eof = match w.next {
+                            Some(next) => !c_try(|| next(w.src.cast(), &mut state.batch))?,
                             None => true,
                         };
                     }
@@ -313,11 +314,12 @@ pub unsafe extern "C" fn sift_agg_gsink_new(
 }
 pub unsafe fn sift_agg_gsink_emit(k: *mut CSiftAggGSink, worker: c_int, row: *const c_void) {
     unsafe {
-        let st = (*k).s[worker as usize];
+        let k = &*k;
+        let st = k.s[worker as usize];
         sift_rs_gsink_emit(
-            &raw const (*k).gs,
+            &raw const k.gs,
             (&raw mut (*st).out).cast(),
-            &raw const (*k).full,
+            &raw const k.full,
             row,
         );
     }
@@ -328,10 +330,11 @@ pub unsafe extern "C" fn sift_agg_gsink_full(k: *const CSiftAggGSink) -> bool {
 pub unsafe fn sift_agg_gsink_records(k: *const CSiftAggGSink) -> u64 {
     unsafe {
         let mut outs = [ptr::null(); SIFT_PAR_MAX_THREADS];
-        for t in 0..((*k).nthreads as usize) {
-            outs[t] = (&raw const (*(*k).s[t]).out).cast();
+        let k = &*k;
+        for t in 0..(k.nthreads as usize) {
+            outs[t] = (&raw const (*k.s[t]).out).cast();
         }
-        sift_rs_gsink_records(outs.as_ptr(), (*k).nthreads)
+        sift_rs_gsink_records(outs.as_ptr(), k.nthreads)
     }
 }
 type GSinkFoldFn = unsafe extern "C" fn(*mut c_void, *const CSiftParGroupRow);
@@ -412,10 +415,11 @@ pub(crate) unsafe fn resize_text(
 pub unsafe fn sift_tarena_reset(ar: *mut CSiftTextArena) {
     unsafe {
         pwt_pg_entry(|| {
-            if !(*ar).chunks.is_null() {
-                c_try(|| MemoryContextReset((*ar).chunks))?;
+            let ar = &mut *ar;
+            if !ar.chunks.is_null() {
+                c_try(|| MemoryContextReset(ar.chunks))?;
             }
-            (*ar).cap = 0;
+            ar.cap = 0;
             Ok(())
         });
     }
@@ -561,8 +565,9 @@ pub unsafe fn sift_win_carry_open(
                 max_bytes,
             };
             let c = mcxt_alloc(cx, size_of::<CSiftWinCarry>())?.cast::<CSiftWinCarry>();
-            (*c).rs = sift_rs_win_carry_create(&cs);
-            (*c).own = c_try(|| sift_rs_own(cx, (*c).rs, sift_rs_win_carry_drop))?;
+            let c = &mut *c;
+            c.rs = sift_rs_win_carry_create(&cs);
+            c.own = c_try(|| sift_rs_own(cx, c.rs, sift_rs_win_carry_drop))?;
             Ok(c)
         })
     }

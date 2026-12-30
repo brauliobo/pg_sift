@@ -192,32 +192,32 @@ unsafe extern "C" fn tbl_expand_cb(_vsrc: *mut c_void, _t: *mut c_void, _tok: *c
 unsafe extern "C" fn tbl_scan_cb(vsrc: *mut c_void, t: *mut c_void, _tok: *const c_void) {
     unsafe {
         pwt_pg_entry(|| {
-            let s = vsrc.cast::<TblTopSrc>();
-            let spec = &(*s).spec;
-            if !(*s).ops.is_null() {
+            let s = &mut *vsrc.cast::<TblTopSrc>();
+            if !s.ops.is_null() {
                 return tbl_scan_pruned_exec(s, t);
             }
+            let spec = &s.spec;
             let allow_tie = spec.nkeys > 1 || spec.with_ties;
+            let nkeys = spec.nkeys.max(0) as usize;
             let mut ktyps = [0u32; SIFT_TOURN_MAX_KEYS];
-            for k in 0..(spec.nkeys as usize) {
+            for k in 0..nkeys {
                 ktyps[k] = spec.key[k].typid;
             }
             let mut b: CSiftAggBatch = FromZeros::new_zeroed();
-            let src = (*s).src;
-            let next_fn = sift_pg_base::guard::require_cb((*src).next, "next")?;
-            while c_try(|| next_fn(src, &raw mut b))? {
+            let next_fn = sift_pg_base::guard::require_cb((*s.src).next, "next")?;
+            while c_try(|| next_fn(s.src, &raw mut b))? {
                 check_interrupts()?;
                 let mut kvecs = [ptr::null::<CSiftVec>(); SIFT_TOURN_MAX_KEYS];
-                for k in 0..(spec.nkeys as usize) {
-                    kvecs[k] = b.col.add((*s).key_slot[k] as usize);
+                for k in 0..nkeys {
+                    kvecs[k] = b.col.add(s.key_slot[k] as usize);
                 }
                 super::scan::scan_batch(
                     u32::from(b.n),
                     b.mask,
                     opt_slice(b.tag, u32::from(b.n) as usize),
                     spec.nkeys,
-                    opt_slice(kvecs.as_ptr(), spec.nkeys.max(0) as usize),
-                    opt_slice(ktyps.as_ptr(), spec.nkeys.max(0) as usize),
+                    &kvecs[..nkeys],
+                    &ktyps[..nkeys],
                     spec.order[0].desc,
                     spec.order[0].nulls_first,
                     allow_tie,
@@ -228,18 +228,19 @@ unsafe extern "C" fn tbl_scan_cb(vsrc: *mut c_void, t: *mut c_void, _tok: *const
         });
     }
 }
-unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), SiftError> {
+unsafe fn tbl_scan_pruned_exec(s: &mut TblTopSrc, t: *mut c_void) -> Result<(), SiftError> {
     unsafe {
-        let spec = &(*s).spec;
-        let scx = c_try(|| sift_mem_allocset_create((*s).cx, c"sift topn tbl scan".as_ptr()))?;
+        let spec = &s.spec;
+        let ops = &*s.ops;
+        let scx = c_try(|| sift_mem_allocset_create(s.cx, c"sift topn tbl scan".as_ptr()))?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx.cast());
         let res = (|| -> Result<(), SiftError> {
             let mut schema = CSiftStoreSchema::default();
-            let schema_fn = sift_pg_base::guard::require_cb((*(*s).ops).schema, "schema")?;
+            let schema_fn = sift_pg_base::guard::require_cb(ops.schema, "schema")?;
             let _ = c_try(|| schema_fn(spec.indexoid, true, &raw mut schema))?;
             let mut indexqual: *mut c_void = ptr::null_mut();
             let mut vqual: *mut c_void = ptr::null_mut();
-            for clause in list_iter_ptr::<u8>((*s).clauses.cast()) {
+            for clause in list_iter_ptr::<u8>(s.clauses.cast()) {
                 let iq = clause_to_indexqual(clause.cast(), spec.rti, &schema)?;
                 if !iq.is_null() {
                     indexqual = c_try(|| lappend(indexqual.cast(), iq))?.cast();
@@ -274,32 +275,29 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
             agg_spec.vqual = vqual;
             agg_spec.vqual_prune_n = list_len(vqual.cast());
             let mut ef = [0u64; 4];
-            fast_estate(opaque((*s).estate), opaque(ef.as_mut_ptr()));
+            fast_estate(opaque(s.estate), opaque(ef.as_mut_ptr()));
             let snap: *mut sift_abi::HostSnap = u64_p(ef[0]);
             let params: *mut u8 = u64_p(ef[1]);
             c_try(|| sift_agg_bind_params(&raw mut agg_spec, params.cast()))?;
-            let zone = &*(*(*s).ops).zone;
+            let zone = &*ops.zone;
             let comp_fn = sift_pg_base::guard::require_cb(zone.compile_quals, "compile_quals")?;
             let bind_fn = sift_pg_base::guard::require_cb(zone.bind_quals, "bind_quals")?;
-            let rel = (*s).rel;
-            let sq = c_try(|| comp_fn(rel.cast(), indexqual, ptr::null_mut(), scx.cast()))?;
-            let est = (*s).estate;
-            let ec = c_try(|| CreateExprContext(est))?;
+            let sq = c_try(|| comp_fn(s.rel.cast(), indexqual, ptr::null_mut(), scx.cast()))?;
+            let ec = c_try(|| CreateExprContext(s.estate))?;
             c_try(|| {
-                bind_fn(rel.cast(), sq, ec.cast());
+                bind_fn(s.rel.cast(), sq, ec.cast());
                 FreeExprContext(ec, false);
             })?;
             let rows = c_try(|| sift_agg_rows_new(scx.cast(), &raw const agg_spec))?;
             let mut stats: CSiftAggScanStats = FromZeros::new_zeroed();
-            let scan_fn =
-                sift_pg_base::guard::require_cb((*(*(*s).ops).order).scan_rows, "scan_rows")?;
+            let scan_fn = sift_pg_base::guard::require_cb((*ops.order).scan_rows, "scan_rows")?;
             c_try(|| {
                 scan_fn(
                     &raw const agg_spec,
                     rows.cast(),
                     ptr::null_mut(),
                     ptr::null_mut(),
-                    rel.cast(),
+                    s.rel.cast(),
                     ptr::null_mut(),
                     ptr::null_mut(),
                     0,
@@ -331,7 +329,7 @@ unsafe fn tbl_scan_pruned_exec(s: *mut TblTopSrc, t: *mut c_void) -> Result<(), 
                 let _ = c_try(|| sift_tourn_offer(t.cast(), (&raw const row).cast()))?;
             }
             sift_agg_rows_end(rows);
-            (*s).skips.granules =
+            s.skips.granules =
                 stats.grans_pruned_zone + stats.grans_pruned_skip + stats.grans_pruned_dict;
             Ok(())
         })();
@@ -364,13 +362,12 @@ unsafe extern "C" fn tbl_close_cb(vsrc: *mut c_void) {
     unsafe {
         pwt_pg_entry(|| {
             let s = vsrc.cast::<TblTopSrc>();
-            if !(*s).src.is_null() {
-                let src = (*s).src;
+            let (src, rel) = ((*s).src, (*s).rel);
+            if !src.is_null() {
                 let close_fn = sift_pg_base::guard::require_cb((*src).close, "close")?;
                 c_try(|| close_fn(src))?;
             }
-            if !(*s).rel.is_null() {
-                let rel = (*s).rel;
+            if !rel.is_null() {
                 c_try(|| table_close(rel, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw()))?;
             }
             c_try(|| pfree(s.cast()))
@@ -387,15 +384,16 @@ pub unsafe extern "C" fn sift_agg_topn_table_open(
 ) -> bool {
     unsafe {
         pwt_pg_entry(|| {
-            let ops = sift_store_ops_for_oid((*spec).indexoid, true)
+            let sp = &*spec;
+            let ops = sift_store_ops_for_oid(sp.indexoid, true)
                 .cast::<crate::abi::win_topn::CSiftStoreOps>();
-            let mut use_pruned = !ops.is_null()
-                && (*ops).schema.is_some()
-                && !(*ops).zone.is_null()
-                && (*(*ops).zone).compile_quals.is_some()
-                && (*(*ops).zone).bind_quals.is_some()
-                && !(*ops).order.is_null()
-                && (*(*ops).order).scan_rows.is_some();
+            let mut use_pruned = ops.as_ref().is_some_and(|o| {
+                o.schema.is_some()
+                    && o.zone
+                        .as_ref()
+                        .is_some_and(|z| z.compile_quals.is_some() && z.bind_quals.is_some())
+                    && o.order.as_ref().is_some_and(|ord| ord.scan_rows.is_some())
+            });
             if use_pruned {
                 for cl in list_iter_ptr::<u8>(clauses.cast()) {
                     if c_try(|| sift_agg_pgexpr_exec(cl.cast()))? {
@@ -406,19 +404,16 @@ pub unsafe extern "C" fn sift_agg_topn_table_open(
             }
             let mut kin = *inp;
             let mut slots = [0i32; SIFT_TOURN_MAX_KEYS];
-            for k in 0..((*spec).nkeys as usize) {
+            for k in 0..(sp.nkeys as usize) {
                 let mut col: CSiftAggInCol = FromZeros::new_zeroed();
-                if !sift_agg_vec_type((*spec).key[k].typid, -1, &raw mut col) {
+                if !sift_agg_vec_type(sp.key[k].typid, -1, &raw mut col) {
                     return Ok(false);
                 }
-                col.attno = (*spec).key[k].attno as i16;
-                let mut found = -1i32;
-                for c in 0..(kin.ncols as usize) {
-                    if kin.col[c].attno == col.attno {
-                        found = c as i32;
-                        break;
-                    }
-                }
+                col.attno = sp.key[k].attno as i16;
+                let mut found = kin.col[..kin.ncols as usize]
+                    .iter()
+                    .position(|c| c.attno == col.attno)
+                    .map_or(-1i32, |c| c as i32);
                 if found < 0 {
                     if (kin.ncols as usize) >= SIFT_AGG_MAX_COLS
                         || !c_try(|| {
@@ -437,25 +432,23 @@ pub unsafe extern "C" fn sift_agg_topn_table_open(
                 }
                 slots[k] = found;
             }
-            let s = palloc0(size_of::<TblTopSrc>())?.cast::<TblTopSrc>();
-            (*s).spec = *spec;
-            (*s).estate = estate;
-            (*s).cx = mcxt_cur();
-            (*s).clauses = clauses;
-            for k in 0..((*spec).nkeys as usize) {
-                (*s).key_slot[k] = slots[k];
-            }
+            let s = &mut *palloc0(size_of::<TblTopSrc>())?.cast::<TblTopSrc>();
+            s.spec = *sp;
+            s.estate = estate;
+            s.cx = mcxt_cur();
+            s.clauses = clauses;
+            s.key_slot[..sp.nkeys as usize].copy_from_slice(&slots[..sp.nkeys as usize]);
             if use_pruned {
-                (*s).ops = ops;
-                (*s).rel = c_try(|| {
+                s.ops = ops;
+                s.rel = c_try(|| {
                     table_open(
-                        (*spec).indexoid,
+                        sp.indexoid,
                         sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw(),
                     )
                 })?;
             }
             let qptr = if use_pruned { ptr::null() } else { quals };
-            (*s).src =
+            s.src =
                 c_try(|| sift_agg_rel_open(estate, (&raw const kin).cast(), qptr.cast(), false))?
                     .cast();
             *dst = CSiftAggTopNSource {
@@ -464,14 +457,14 @@ pub unsafe extern "C" fn sift_agg_topn_table_open(
                     frontier_next: None,
                     scan: Some(tbl_scan_cb),
                 },
-                src: s.cast(),
+                src: ptr::from_mut(s).cast(),
                 device: None,
                 seed: Some(tbl_seed_cb),
                 fetch: Some(tbl_fetch_cb),
                 close: Some(tbl_close_cb),
                 fetches: Some(tbl_fetches_cb),
                 skips: if use_pruned {
-                    &raw const (*s).skips
+                    &raw const s.skips
                 } else {
                     ptr::null()
                 },

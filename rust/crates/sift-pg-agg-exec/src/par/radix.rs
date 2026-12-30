@@ -195,12 +195,13 @@ pub unsafe extern "C" fn sift_par_coord_reset(c: *mut CSiftParCoord) {
     unsafe {
         pwt_pg_entry(|| {
             let one = 1u32;
-            let sfs = (*c).spill_files.as_mut_ptr().cast::<c_void>();
+            let c = &mut *c;
+            let sfs = c.spill_files.as_mut_ptr().cast::<c_void>();
             c_try(|| SharedFileSetDeleteAll(sfs.cast()))?;
-            (*c).rescan_gen = (*c).rescan_gen.wrapping_add(1);
+            c.rescan_gen = c.rescan_gen.wrapping_add(1);
             coord_reset_parts(&mut *(c))?;
             let mq = morsel_of(c);
-            let np = (*c).n_participants;
+            let np = c.n_participants;
             c_try(|| sift_morsel_init(mq.cast(), 1, &raw const one, np))?;
             Ok(())
         });
@@ -209,8 +210,9 @@ pub unsafe extern "C" fn sift_par_coord_reset(c: *mut CSiftParCoord) {
 pub unsafe fn sift_par_coord_parts_spilled(c: *mut CSiftParCoord) -> u32 {
     unsafe {
         let mut n = 0u32;
-        for p in 0..((*c).n_parts as usize) {
-            if (*c).parts[p].spilled.load(Ordering::Relaxed) != 0 {
+        let c = &*c;
+        for p in 0..(c.n_parts as usize) {
+            if c.parts[p].spilled.load(Ordering::Relaxed) != 0 {
                 n += 1;
             }
         }
@@ -314,9 +316,10 @@ pub unsafe fn sift_radix_leave(c: *mut CSiftParCoord) {
 }
 pub unsafe fn sift_par_next_part(c: *mut CSiftParCoord, part: *mut u32) -> bool {
     unsafe {
-        let p = (*c).next_part.fetch_add(1, Ordering::AcqRel);
+        let c = &*c;
+        let p = c.next_part.fetch_add(1, Ordering::AcqRel);
         *part = p;
-        p < (*c).n_parts
+        p < c.n_parts
     }
 }
 pub use crate::par::radix_io::*;

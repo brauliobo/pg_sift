@@ -179,9 +179,9 @@ pub unsafe fn group_bulk_bytes(g_raw: *const c_void) -> u64 {
         }
     }
 }
-pub unsafe fn group_bulk_free(g_raw: *mut c_void) {
+pub unsafe fn group_bulk_free(g_raw: *mut CSiftAggGroup) {
     unsafe {
-        let g = &mut *g_raw.cast::<CSiftAggGroup>();
+        let g = &mut *g_raw;
         let b = g.bulk.cast::<RsAggBulk>();
         if !b.is_null() {
             sift_pg_base::guard::drop_raw_box(b);

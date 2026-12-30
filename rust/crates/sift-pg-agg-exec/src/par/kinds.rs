@@ -64,8 +64,8 @@ impl CSiftAggParScan {
         self.w[t].rows
     }
     #[inline]
-    pub fn worker_rows_mut(&mut self, t: usize) -> *mut u64 {
-        &raw mut self.w[t].rows
+    pub unsafe fn worker_rows_ptr(this: *mut Self, t: usize) -> *mut u64 {
+        unsafe { &raw mut (*this).w[t].rows }
     }
 }
 /// C-ABI mirror of `ParKind` (`src/agg/par/ffi.h`).
@@ -153,15 +153,15 @@ unsafe fn dist_fill(
     err: *mut CSiftErr,
 ) -> bool {
     unsafe {
-        let p = &mut *arg.cast::<CSiftAggParScan>();
+        let p = arg.cast::<CSiftAggParScan>();
         sift_rs_par_dist_fill(
-            p.spec,
-            &p.sh,
-            p.win,
+            (*p).spec,
+            &raw const (*p).sh,
+            (*p).win,
             lo,
             sc,
             b,
-            &mut p.w[worker as usize].rows,
+            &raw mut (*p).w[worker as usize].rows,
             err,
         )
     }
@@ -182,23 +182,22 @@ unsafe fn dist_create(
     err: *mut CSiftErr,
 ) -> *mut c_void {
     unsafe {
-        let p_ref = &mut *p;
         let hk = CSiftParDistinctHooks {
             fill: Some(dist_fill),
             overflow: None,
             arg: p.cast(),
         };
-        let ds: *mut CSiftParDistinctSpec = &mut p_ref.sh.ds;
+        let ds: *mut CSiftParDistinctSpec = &raw mut (*p).sh.ds;
         let (mut lo, mut hi, mut has_null) = (0i64, 0i64, false);
         if (*ds).kw == 1
             && !(*ds).kstr
-            && p_ref.sh.key_src[0].d.is_null()
-            && sift_pin_win_zone_range(p_ref.win, &mut lo, &mut hi)
+            && (*p).sh.key_src[0].d.is_null()
+            && sift_pin_win_zone_range((*p).win, &mut lo, &mut hi)
         {
-            let items = sift_pin_win_items(p_ref.win.cast());
+            let items = sift_pin_win_items((*p).win.cast());
             for j in 0..items {
                 let (mut a, mut b, mut hn) = (0i64, 0i64, true);
-                if !sift_pin_win_job_zone(p_ref.win, j, &mut a, &mut b, &mut hn) || hn {
+                if !sift_pin_win_job_zone((*p).win, j, &mut a, &mut b, &mut hn) || hn {
                     has_null = true;
                     break;
                 }
@@ -211,14 +210,14 @@ unsafe fn dist_create(
                 SIFT_KEY_HEAD as u64,
                 u32::from((*ds).nsum),
                 u32::from((*ds).nmm),
-                &mut (*ds).direct_n,
+                &raw mut (*ds).direct_n,
             ) {
                 (*ds).direct_lo = lo;
                 return sift_par_distinct_create(ar.cast(), ds, &hk, err).cast();
             }
         }
         if (*ds).kw > 0 {
-            p_ref.sh.dist_knulls = true;
+            (*p).sh.dist_knulls = true;
             (*ds).kw += 1;
         }
         sift_par_distinct_create(ar.cast(), ds, &hk, err).cast()
@@ -328,7 +327,6 @@ pub static PAR_KIND_DISTINCT: CParKind = CParKind {
 unsafe fn rows_shape(sp: *const CSiftAggSpec, first: *const c_int, sh: *mut CParShape) -> bool {
     unsafe {
         let spec = &*sp;
-        let shape = &mut *sh;
         let max_keys =
             sift_host_limit_get(c"par_rows_keys".as_ptr(), SIFT_PAR_ROWS_MAX_KEYS as i64) as c_int;
         let max_k = sift_host_limit_get(c"par_rows_k".as_ptr(), SIFT_PAR_ROWS_K_MAX as i64) as u32;
@@ -355,7 +353,7 @@ unsafe fn rows_shape(sp: *const CSiftAggSpec, first: *const c_int, sh: *mut CPar
             let it = &spec.topk_item[i];
             let cl = agg_class_of_oid(c.typid);
             let is_str = cl == SAGG_C_TEXT;
-            shape.rs.is_str[i] = is_str;
+            (*sh).rs.is_str[i] = is_str;
             if !par_plain_col(c)
                 || it.pos != i as c_int
                 || !(cl == SAGG_C_I32
@@ -364,16 +362,16 @@ unsafe fn rows_shape(sp: *const CSiftAggSpec, first: *const c_int, sh: *mut CPar
             {
                 return false;
             }
-            shape.rs.desc[i] = sift_par_host_ordering_desc(it.sortop);
-            shape.rs.nulls_first[i] = it.nulls_first;
+            (*sh).rs.desc[i] = sift_par_host_ordering_desc(it.sortop);
+            (*sh).rs.nulls_first[i] = it.nulls_first;
             let at = par_add_leaf(sh, par_leaf_of(first, c), false);
             if at < 0 {
                 return false;
             }
-            shape.rkey_at[i] = at;
+            (*sh).rkey_at[i] = at;
         }
-        shape.rs.nkeys = spec.nkeys as u8;
-        shape.rs.k = spec.topk as u16;
+        (*sh).rs.nkeys = spec.nkeys as u8;
+        (*sh).rs.k = spec.topk as u16;
         true
     }
 }
@@ -409,14 +407,14 @@ unsafe fn rows_fill(
     err: *mut CSiftErr,
 ) -> bool {
     unsafe {
-        let p = &mut *arg.cast::<CSiftAggParScan>();
+        let p = arg.cast::<CSiftAggParScan>();
         sift_rs_par_rows_fill(
-            &p.sh,
-            p.win,
+            &raw const (*p).sh,
+            (*p).win,
             lo,
             sc,
             out,
-            &mut p.w[worker as usize].rows,
+            &raw mut (*p).w[worker as usize].rows,
             err,
         )
     }

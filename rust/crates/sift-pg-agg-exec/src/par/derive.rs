@@ -215,19 +215,18 @@ pub unsafe extern "C" fn par_src_strs(
         );
     }
 }
-pub unsafe fn par_fill_str_src(s_raw: *const c_void, ld_raw: *const c_void, out: *mut CSiftStrRef) {
+pub unsafe fn par_fill_str_src(
+    s_raw: *const CParSrc,
+    ld_raw: *const CParLoad,
+    out: *mut CSiftStrRef,
+) {
     unsafe {
-        fill_strs_impl(
-            &*s_raw.cast::<CParSrc>(),
-            &*ld_raw.cast::<CParLoad>(),
-            out,
-            true,
-        );
+        fill_strs_impl(&*s_raw, &*ld_raw, out, true);
     }
 }
 pub unsafe fn par_fill_int_src(
-    s_raw: *const c_void,
-    ld_raw: *const c_void,
+    s_raw: *const CParSrc,
+    ld_raw: *const CParLoad,
     xor_mask: u64,
     out: *mut u64,
     knulls: *mut u64,
@@ -237,8 +236,8 @@ pub unsafe fn par_fill_int_src(
 ) -> bool {
     unsafe {
         let (s, ld, cv, active, isnull_s, out_s, mut kn_s, mut nc_s) = {
-            let s = &*s_raw.cast::<CParSrc>();
-            let ld = &*ld_raw.cast::<CParLoad>();
+            let s = &*s_raw;
+            let ld = &*ld_raw;
             let cv = &*ld.cv.add(s.at as usize);
             let (n, nact) = (ld.n as usize, ld.nact as usize);
             let active = crate::guard::opt_slice(ld.active, n.div_ceil(64));

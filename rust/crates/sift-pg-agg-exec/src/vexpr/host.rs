@@ -247,7 +247,8 @@ pub unsafe extern "C" fn sift_ht_reserve(ht: *mut CSiftSaltedHT, n: u32) {
 }
 pub unsafe fn sift_ht_reserve_batch(ht: *mut CSiftSaltedHT, n: u32) {
     pg_run_void(|| unsafe {
-        if (*ht).lock_at != 0 && (*ht).count > (*ht).lock_at {
+        let ht = &mut *ht;
+        if ht.lock_at != 0 && ht.count > ht.lock_at {
             return Err(SiftError::invariant(
                 "a locked group table holds more groups than its lock",
             ));
@@ -265,8 +266,8 @@ pub unsafe extern "C" fn sift_ht_upsert(
     found: *mut bool,
 ) -> *mut CSiftAggSlot64 {
     pg_run(ptr::null_mut(), || unsafe {
-        let mut out = ptr::null_mut();
-        table::upsert_inline(ht, hash, key, found, &mut out)?;
+        let (out, f) = table::upsert_inline(ht, hash, key)?;
+        *found = f;
         Ok(out)
     })
 }
@@ -279,8 +280,8 @@ pub unsafe fn sift_ht_upsert_wide(
     found: *mut bool,
 ) -> *mut CSiftAggSlot64 {
     pg_run(ptr::null_mut(), || unsafe {
-        let mut out = ptr::null_mut();
-        table::upsert_wide(ht, hash, key.cast(), len, nulls, false, found, &mut out)?;
+        let (out, f) = table::upsert_wide(ht, hash, key.cast(), len, nulls, false)?;
+        *found = f;
         Ok(out)
     })
 }
@@ -293,8 +294,8 @@ pub unsafe fn sift_ht_upsert_wide_lazy(
     found: *mut bool,
 ) -> *mut CSiftAggSlot64 {
     pg_run(ptr::null_mut(), || unsafe {
-        let mut out = ptr::null_mut();
-        table::upsert_wide(ht, hash, key.cast(), len, nulls, true, found, &mut out)?;
+        let (out, f) = table::upsert_wide(ht, hash, key.cast(), len, nulls, true)?;
+        *found = f;
         Ok(out)
     })
 }
@@ -303,16 +304,16 @@ pub unsafe fn sift_ht_upsert_str(
     v: *const CSiftStrView,
     found: *mut bool,
 ) -> *mut CSiftAggSlot64 {
-    let mut out = ptr::null_mut();
-    pg_run_void(|| unsafe {
+    pg_run(ptr::null_mut(), || unsafe {
         if !(*ht).key_is_text {
             return Err(SiftError::invariant(
                 "sift: sift_ht_upsert_str on a table not made by sift_ht_init_str",
             ));
         }
-        table::upsert_str(&mut *ht, &*v, found, &mut out)
-    });
-    out
+        let (out, f) = table::upsert_str(&mut *ht, &*v)?;
+        *found = f;
+        Ok(out)
+    })
 }
 pub unsafe fn sift_ht_upsert_batch(
     ht: *mut CSiftSaltedHT,

@@ -45,7 +45,7 @@ unsafe fn granule_location(plan: *const CSiftGpuPlan, index: u32) -> Result<(u64
     let (mut pid, mut generation, mut group) = (0, 0, 0);
     crate::guard::call_host(|eb| unsafe {
         crate::shared::externs::sift_gpu_pg_locate(
-            plan.cast_mut().cast(),
+            plan.cast(),
             index.into(),
             &mut pid,
             &mut generation,
@@ -95,7 +95,7 @@ unsafe fn covered_rows(gpu: &mut CSiftAggGpu, cx: *mut HostMemCtx) -> Result<(),
             crate::shared::externs::sift_gpu_pg_own(
                 cx.cast(),
                 handle.cast(),
-                (sift_rs_gpu_drop_cpu_rows as *mut u8).cast(),
+                sift_rs_gpu_drop_cpu_rows as *mut u8,
                 eb,
             )
         }) {
@@ -329,7 +329,7 @@ unsafe fn top_order(spec: *const sift_abi::handles::SiftAggSpec) -> TopOrder {
     let mut order = TopOrder::default();
     unsafe {
         crate::shared::externs::sift_gpu_pg_topn(
-            spec.cast_mut().cast(),
+            spec.cast(),
             &mut order.keys,
             &mut order.att,
             &mut order.ties,
@@ -477,7 +477,8 @@ pub unsafe extern "C" fn sift_agg_gpu_explain(
         if run.is_null() {
             return;
         }
-        if !(*run).used && (*run).why[0] == 0 {
+        let run = &*run;
+        if !run.used && run.why[0] == 0 {
             return;
         }
         crate::common::pg_run_void(|| {
@@ -486,13 +487,13 @@ pub unsafe extern "C" fn sift_agg_gpu_explain(
                 vector::sift_vx_explain(es, &mut analyze, &mut false, &mut false)
             })?;
             sift_rs_gpu_explain(run, analyze, es, gpu_explain_emit_cb)?;
-            if analyze && (*run).used && (*run).partial_jobs != 0 {
+            if analyze && run.used && run.partial_jobs != 0 {
                 crate::guard::call_host(|eb| {
                     explain_int(
                         es,
                         c"GPU Partial Hash Jobs".as_ptr(),
                         ptr::null(),
-                        i64::from((*run).partial_jobs),
+                        i64::from(run.partial_jobs),
                         eb,
                     )
                 })?;

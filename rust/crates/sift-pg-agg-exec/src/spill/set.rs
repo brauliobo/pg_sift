@@ -316,8 +316,7 @@ pub(crate) unsafe fn spill_get(
             return Ok(());
         }
         let mut first = 0u8;
-        let mut nread = 0usize;
-        buffile_read_maybe_eof(bf, &mut first, 1, true, &mut nread)?;
+        let nread = buffile_read_maybe_eof(bf, &mut first, 1, true)?;
         if nread == 0 {
             return Ok(());
         }

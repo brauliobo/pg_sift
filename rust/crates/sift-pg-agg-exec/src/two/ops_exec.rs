@@ -681,14 +681,16 @@ pub(super) unsafe fn compile_grouping(
             let sp = &mut *t.spec;
             let fi = sp.nfuncs as usize;
             let func_ptr = sp.func.cast::<crate::abi::agg::CSiftAggFunc>().add(fi);
-            (*func_ptr).nargs = nargs;
-            (*func_ptr).key = keys;
+            let func_ptr = &mut *func_ptr;
+            func_ptr.nargs = nargs;
+            func_ptr.key = keys;
             let ai = sp.naggs as usize;
             let call = sp.agg.add(ai);
             *call = sift_pg_base::zero::FromZeros::new_zeroed();
-            (*call).kind = SAGG_GROUPING;
-            (*call).arg.attno = sp.nfuncs;
-            (*call).restype = INT4OID;
+            let call = &mut *call;
+            call.kind = SAGG_GROUPING;
+            call.arg.attno = sp.nfuncs;
+            call.restype = INT4OID;
             sp.nfuncs += 1;
             sp.naggs += 1;
         }

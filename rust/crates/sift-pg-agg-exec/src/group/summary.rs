@@ -171,7 +171,8 @@ pub unsafe fn sift_rs_group_tlht_next_slot(
             if tlht.bucket_init[bucket as usize] {
                 let cand: *const CSiftSaltedHT = &tlht.buckets[bucket as usize];
                 let found = {
-                    let ctrl = crate::guard::opt_slice((*cand).ctrl, (*cand).capacity as usize);
+                    let cand = &*cand;
+                    let ctrl = crate::guard::opt_slice(cand.ctrl, cand.capacity as usize);
                     next_occupied_ctrl(ctrl, emit_at as usize)
                 };
                 if let Some(next) = found {

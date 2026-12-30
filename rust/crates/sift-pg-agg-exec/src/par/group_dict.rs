@@ -8,6 +8,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_agg_exec::par::threads_pack::fsum_of_double;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 pub const DICT_FAST_MAX_N: u32 = 65_536;
 pub const DICT_SLOTS: usize = 4;
@@ -73,13 +74,14 @@ fn promote_fexact(w: &mut GroupWorker, slot_idx: usize, slots: usize) -> bool {
             return false;
         }
         let acc = &mut w.dict.slots[slot_idx];
-        for (i, &c) in sift_pg_base::guard::opt_slice(acc.fcnt, slots)
-            .iter()
-            .enumerate()
-        {
-            if c != 0 {
-                let s = *acc.fsum.add(i);
-                *ptr.add(i) = fsum_words_of(s, c);
+        let (fcnts, fsums, fexacts) = (
+            opt_slice(acc.fcnt, slots),
+            opt_slice(acc.fsum, slots),
+            opt_slice_mut(ptr, slots),
+        );
+        for i in 0..slots {
+            if fcnts[i] != 0 {
+                fexacts[i] = fsum_words_of(fsums[i], fcnts[i]);
             }
         }
         acc.fexact = ptr;
@@ -285,26 +287,28 @@ pub unsafe fn fold_dict_batch(
         }
         if let Some(si) = found_slot {
             let nw = (dh.n as usize).div_ceil(64);
-            let active = crate::guard::opt_slice(dh.active, nw);
+            let n_rows = dh.n as usize;
+            let active = opt_slice(dh.active, nw);
             let is_avg = (g.sp.avg_sums & 1) != 0;
             let has_knull = !dh.key_isnull.is_null();
             let has_fnull = !dh.f_isnull.is_null();
             let cnt_p = w.dict.slots[si].cnt;
             let fcnt_p = w.dict.slots[si].fcnt;
             let fsum_p = w.dict.slots[si].fsum;
+            let cnt_s = opt_slice_mut(cnt_p, slots);
             if !dh.has_fsum {
                 for (wi, &word) in active.iter().enumerate() {
                     let (mut bits, base) = (word, wi * 64);
                     while bits != 0 {
                         let r = base + bits.trailing_zeros() as usize;
                         bits &= bits - 1;
-                        let idx = row_dict_idx(dh, has_knull, r, dn);
-                        *cnt_p.add(idx) += 1;
+                        cnt_s[row_dict_idx(dh, has_knull, r, dn)] += 1;
                     }
                 }
                 return true;
             }
-            let n_rows = dh.n as usize;
+            let fcnt_s = opt_slice_mut(fcnt_p, slots);
+            let fsum_s = opt_slice_mut(fsum_p, slots);
             let all_active = if n_rows == 0 {
                 false
             } else {
@@ -313,29 +317,21 @@ pub unsafe fn fold_dict_batch(
                 tail_ok && active[..full].iter().all(|&w| w == u64::MAX)
             };
             if all_active && w.dict.slots[si].fexact.is_null() {
-                let no_knull = !has_knull
-                    || crate::guard::opt_slice(dh.key_isnull, n_rows)
-                        .iter()
-                        .all(|&b| b == 0);
-                let no_fnull = !has_fnull
-                    || crate::guard::opt_slice(dh.f_isnull, n_rows)
-                        .iter()
-                        .all(|&b| b == 0);
+                let no_knull =
+                    !has_knull || opt_slice(dh.key_isnull, n_rows).iter().all(|&b| b == 0);
+                let no_fnull = !has_fnull || opt_slice(dh.f_isnull, n_rows).iter().all(|&b| b == 0);
                 if no_knull && no_fnull {
-                    let (dcodes, fvals) = (
-                        crate::guard::opt_slice(dh.dcode, n_rows),
-                        crate::guard::opt_slice(dh.fvals, n_rows),
-                    );
+                    let (dcodes, fvals) =
+                        (opt_slice(dh.dcode, n_rows), opt_slice(dh.fvals, n_rows));
                     let mut fallback_r: Option<usize> = None;
                     for r in 0..n_rows {
                         let idx = (dcodes[r] as usize).min(dn);
                         let v = fvals[r];
-                        let cur = *fsum_p.add(idx);
-                        let next = cur + v;
+                        let next = fsum_s[idx] + v;
                         if v.is_finite() && next.is_finite() {
-                            *cnt_p.add(idx) += 1;
-                            *fsum_p.add(idx) = next;
-                            *fcnt_p.add(idx) += 1;
+                            cnt_s[idx] += 1;
+                            fsum_s[idx] = next;
+                            fcnt_s[idx] += 1;
                         } else {
                             fallback_r = Some(r);
                             break;
@@ -351,33 +347,34 @@ pub unsafe fn fold_dict_batch(
                         g.radix.store(true, Ordering::Relaxed);
                         return spill_dict_batch_from(g, t, dh, start_r / 64, start_r, err);
                     }
+                    let fexact_s = opt_slice_mut(w.dict.slots[si].fexact, slots);
                     for r in start_r..n_rows {
                         let idx = (dcodes[r] as usize).min(dn);
-                        let v = fvals[r];
-                        *cnt_p.add(idx) += 1;
-                        let src = fsum_words_of(v, 1);
-                        fsum_combine_words(&mut *w.dict.slots[si].fexact.add(idx), &src, is_avg);
+                        cnt_s[idx] += 1;
+                        let src = fsum_words_of(fvals[r], 1);
+                        fsum_combine_words(&mut fexact_s[idx], &src, is_avg);
                     }
                     return true;
                 }
             }
+            let f_isnulls = opt_slice(dh.f_isnull, n_rows);
+            let fvals = opt_slice(dh.fvals, n_rows);
             for (wi, &word) in active.iter().enumerate() {
                 let (mut bits, base) = (word, wi * 64);
                 while bits != 0 {
                     let r = base + bits.trailing_zeros() as usize;
                     bits &= bits - 1;
                     let idx = row_dict_idx(dh, has_knull, r, dn);
-                    *cnt_p.add(idx) += 1;
-                    if has_fnull && *dh.f_isnull.add(r) != 0 {
+                    cnt_s[idx] += 1;
+                    if has_fnull && f_isnulls[r] != 0 {
                         continue;
                     }
-                    let v = *dh.fvals.add(r);
+                    let v = fvals[r];
                     if w.dict.slots[si].fexact.is_null() {
-                        let cur = *fsum_p.add(idx);
-                        let next = cur + v;
+                        let next = fsum_s[idx] + v;
                         if v.is_finite() && next.is_finite() {
-                            *fsum_p.add(idx) = next;
-                            *fcnt_p.add(idx) += 1;
+                            fsum_s[idx] = next;
+                            fcnt_s[idx] += 1;
                             continue;
                         }
                         if !promote_fexact(w, si, slots) {

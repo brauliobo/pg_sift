@@ -18,7 +18,6 @@ use crate::group::cmp::{
 use crate::group::fast::{CSiftInlineKey16, sift_pack_batch};
 use crate::group::str_keys::sstr_batch;
 use crate::shared::exec_abi_vec::CSiftVec;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::NUMERICOID;
@@ -190,15 +189,9 @@ unsafe fn compact_plan(g: &CSiftAggGroup, set: &CAggSet, c: &mut CSiftCompact) -
     let slot_bytes = (c.sw as u64) * 8;
     CMP_FIRST_CAP * slot_bytes <= avail && groups_est * slot_bytes * 12 / 5 <= avail
 }
-pub unsafe fn group_compact_eligible(g_raw: *const c_void, set_raw: *const c_void) -> bool {
+pub unsafe fn group_compact_eligible(g_raw: *const CSiftAggGroup, set_raw: *const CAggSet) -> bool {
     let mut c: CSiftCompact = sift_pg_base::zero::FromZeros::new_zeroed();
-    unsafe {
-        compact_plan(
-            &*g_raw.cast::<CSiftAggGroup>(),
-            &*set_raw.cast::<CAggSet>(),
-            &mut c,
-        )
-    }
+    unsafe { compact_plan(&*g_raw, &*set_raw, &mut c) }
 }
 unsafe fn cap_for(g: &CSiftAggGroup, sw: i32) -> u64 {
     let slot_bytes = (sw as u64) * 8;
@@ -461,7 +454,8 @@ pub unsafe fn sift_rs_group_compact_batch(
     }
     let c = unsafe { &mut *c_ptr };
     let n = unsafe {
-        (crate::common::aggk().mask_to_sel16)(g.sel.as_mut_ptr(), (*bs).mask.as_ptr(), (*bs).n_raw)
+        let bs = &*bs;
+        (crate::common::aggk().mask_to_sel16)(g.sel.as_mut_ptr(), bs.mask.as_ptr(), bs.n_raw)
     };
     if (c.sum32 || c.cnt_hi) && c.rows + u64::from(n) >= CMP_ROWS_MAX {
         return Ok((0, 2));

@@ -226,8 +226,9 @@ pub unsafe fn sift_f2_stream_rewind(s_raw: *mut CF2Scan) {
     unsafe {
         let st_p = (*s_raw.cast::<CF2Scan>()).stream;
         if !st_p.is_null() {
-            (*st_p).pos = 0;
-            (*st_p).started = false;
+            let st_p = &mut *st_p;
+            st_p.pos = 0;
+            st_p.started = false;
         }
     }
 }

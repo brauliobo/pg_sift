@@ -266,40 +266,40 @@ pub unsafe fn sift_agg_topn_spec_unpack(l: *const PgList) -> *mut CSiftAggTopNSp
             let ints = list_nth_ptr(l, 0);
             let rest = list_nth_ptr(l, 1);
             let exprs = list_nth_ptr(rest.cast(), 6);
-            let s = palloc0(size_of::<CSiftAggTopNSpec>())?.cast::<CSiftAggTopNSpec>();
-            (*s).indexoid = list_nth_i32(ints.cast(), 0) as u32;
-            (*s).rti = list_nth_i32(ints.cast(), 1) as u32;
-            (*s).nkeys = list_nth_i32(ints.cast(), 2);
-            (*s).is_table = list_nth_i32(ints.cast(), 3) != 0;
+            let s = &mut *palloc0(size_of::<CSiftAggTopNSpec>())?.cast::<CSiftAggTopNSpec>();
+            s.indexoid = list_nth_i32(ints.cast(), 0) as u32;
+            s.rti = list_nth_i32(ints.cast(), 1) as u32;
+            s.nkeys = list_nth_i32(ints.cast(), 2);
+            s.is_table = list_nth_i32(ints.cast(), 3) != 0;
             let mut int_it = list_iter_int(ints.cast()).skip(4);
             for (i, expr) in list_iter_ptr::<u8>(exprs.cast())
-                .take((*s).nkeys as usize)
+                .take(s.nkeys as usize)
                 .enumerate()
             {
-                (*s).key[i].attno = int_it.next().unwrap_or(0);
-                (*s).key[i].typid = int_it.next().unwrap_or(0) as u32;
-                (*s).key[i].scale = int_it.next().unwrap_or(0);
+                s.key[i].attno = int_it.next().unwrap_or(0);
+                s.key[i].typid = int_it.next().unwrap_or(0) as u32;
+                s.key[i].scale = int_it.next().unwrap_or(0);
                 let ob = int_it.next().unwrap_or(0);
-                (*s).order[i] = CSiftTournKey {
+                s.order[i] = CSiftTournKey {
                     desc: (ob & 1) != 0,
                     nulls_first: ((ob >> 1) & 1) != 0,
                 };
-                (*s).sortop[i] = int_it.next().unwrap_or(0) as u32;
-                (*s).collation[i] = int_it.next().unwrap_or(0) as u32;
-                (*s).keyexpr[i] = expr.cast();
+                s.sortop[i] = int_it.next().unwrap_or(0) as u32;
+                s.collation[i] = int_it.next().unwrap_or(0) as u32;
+                s.keyexpr[i] = expr.cast();
             }
-            (*s).limit = list_nth_ptr(rest.cast(), 0).cast();
-            (*s).offset = list_nth_ptr(rest.cast(), 1).cast();
-            (*s).with_ties = (node_fields(1, list_nth_ptr(rest.cast(), 2))?[2] & 0xff) != 0;
-            (*s).desc = list_nth_ptr(rest.cast(), 3).cast();
+            s.limit = list_nth_ptr(rest.cast(), 0).cast();
+            s.offset = list_nth_ptr(rest.cast(), 1).cast();
+            s.with_ties = (node_fields(1, list_nth_ptr(rest.cast(), 2))?[2] & 0xff) != 0;
+            s.desc = list_nth_ptr(rest.cast(), 3).cast();
             let ser = list_nth_ptr(rest.cast(), 4);
-            (*s).serial_because = if !ser.is_null() {
+            s.serial_because = if !ser.is_null() {
                 u64_p(fast_string(opaque(ser)))
             } else {
                 ptr::null()
             };
-            (*s).skips_offset = (node_fields(1, list_nth_ptr(rest.cast(), 5))?[2] & 0xff) != 0;
-            Ok(s)
+            s.skips_offset = (node_fields(1, list_nth_ptr(rest.cast(), 5))?[2] & 0xff) != 0;
+            Ok(ptr::from_mut(s))
         })
     }
 }
@@ -380,16 +380,18 @@ unsafe fn offset_spec(cp: *const u8, offset: *mut u8) -> Result<*mut PgList, Sif
     unsafe {
         if ptr::eq(mth, topn_path_methods()) {
             let topn = c_try(|| sift_agg_topn_spec_unpack(list_nth_ptr(priv_, 0).cast()))?;
-            (*topn).skips_offset = true;
-            return if (*topn).with_ties {
+            let topn = &mut *topn;
+            topn.skips_offset = true;
+            return if topn.with_ties {
                 Ok(ptr::null_mut())
             } else {
                 topn_spec_pack(topn)
             };
         }
         let rows = c_try(|| sift_agg_spec_unpack(list_nth_ptr(priv_, 0).cast(), ptr::null_mut()))?;
-        (*rows).skip = offset.cast();
-        if (*rows).rows {
+        let rows = &mut *rows;
+        rows.skip = offset.cast();
+        if rows.rows {
             c_try(|| sift_agg_spec_pack(rows).cast())
         } else {
             Ok(ptr::null_mut())

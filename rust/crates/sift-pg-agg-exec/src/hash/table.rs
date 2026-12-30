@@ -62,7 +62,8 @@ pub unsafe extern "C" fn sift_ht_next_occupied_avx2(ht: *const CSiftSaltedHT, mu
         _mm256_movemask_epi8,
     };
     unsafe {
-        let (ctrl, cap) = ((*ht).ctrl, (*ht).capacity);
+        let ht = &*ht;
+        let (ctrl, cap) = (ht.ctrl, ht.capacity);
         let ctrl_end = cap + SIFT_HT_GROUP_WIDTH as u32;
         while pos + 32 <= ctrl_end {
             let m =
@@ -434,10 +435,8 @@ unsafe fn ht_upsert_inline_slow(
     ht: &mut CSiftSaltedHT,
     hash: u64,
     key: *const [u64; 2],
-    found: *mut bool,
-    out: *mut *mut CSiftAggSlot64,
-) -> Result<(), SiftError> {
-    unsafe { ht_probe_insert(ht, hash, InsertKey::Inline(*key), false, found, out) }
+) -> Result<(*mut CSiftAggSlot64, bool), SiftError> {
+    unsafe { ht_probe_insert(ht, hash, InsertKey::Inline(*key), false) }
 }
 #[cold]
 #[inline(never)]
@@ -446,12 +445,10 @@ unsafe fn ht_upsert_lenpfx_slow(
     hash: u64,
     p: *const c_void,
     len: u32,
-    found: &mut bool,
-    out: &mut *mut CSiftAggSlot64,
-) -> Result<(), SiftError> {
+) -> Result<(*mut CSiftAggSlot64, bool), SiftError> {
     let len_bytes = len.to_ne_bytes();
     let k = InsertKey::Wide(len_bytes.as_ptr(), 4, p.cast::<u8>(), len, 0);
-    unsafe { ht_probe_insert(&mut *ht, hash, k, true, found, out) }
+    unsafe { ht_probe_insert(&mut *ht, hash, k, true) }
 }
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
@@ -471,9 +468,7 @@ pub(crate) unsafe fn ht_probe_insert_with<const CHECK_GROW: bool, const USE_SIMD
     hash: u64,
     k: InsertKey,
     lazy: bool,
-    found: *mut bool,
-    out: *mut *mut CSiftAggSlot64,
-) -> Result<(), SiftError> {
+) -> Result<(*mut CSiftAggSlot64, bool), SiftError> {
     unsafe {
         if CHECK_GROW && !lazy && ht.count >= ht.grow_at {
             reserve(ht, 1)?;
@@ -513,14 +508,15 @@ pub(crate) unsafe fn ht_probe_insert_with<const CHECK_GROW: bool, const USE_SIMD
             while m != 0 {
                 let s = slots.add((pos.wrapping_add(m.trailing_zeros()) & mask) as usize);
                 m &= m - 1;
-                let hit = (*s).hash64 == hash
+                let s_r = &*s;
+                let hit = s_r.hash64 == hash
                     && match k {
-                        InsertKey::Inline(inl) => (*s).key == inl,
+                        InsertKey::Inline(inl) => s_r.key == inl,
                         InsertKey::Wide(bytes, len, tail, tail_len, nulls) => {
-                            if (*s).key[1] != nulls {
+                            if s_r.key[1] != nulls {
                                 false
                             } else {
-                                let wk = crate::abi::pg_leaves::u64_p::<WideKeyHdr>((*s).key[0])
+                                let wk = crate::abi::pg_leaves::u64_p::<WideKeyHdr>(s_r.key[0])
                                     .cast_const();
                                 let at = wk.cast::<u8>().add(WIDE_KEY_BYTES_OFF);
                                 (*wk).len == len + tail_len
@@ -531,9 +527,7 @@ pub(crate) unsafe fn ht_probe_insert_with<const CHECK_GROW: bool, const USE_SIMD
                         }
                     };
                 if hit {
-                    *found = true;
-                    *out = s;
-                    return Ok(());
+                    return Ok((s, true));
                 }
             }
             if e != 0 {
@@ -543,9 +537,8 @@ pub(crate) unsafe fn ht_probe_insert_with<const CHECK_GROW: bool, const USE_SIMD
             step += SIFT_HT_GROUP_WIDTH as u32;
         };
         let lock_at = if lazy { ht.lock_at } else { 0 };
-        *out = ht_insert_miss(ht, at, hash, k, lazy, lock_at)?;
-        *found = false;
-        Ok(())
+        let s = ht_insert_miss(ht, at, hash, k, lazy, lock_at)?;
+        Ok((s, false))
     }
 }
 
@@ -555,13 +548,11 @@ pub(crate) unsafe fn ht_probe_insert(
     hash: u64,
     k: InsertKey,
     lazy: bool,
-    found: *mut bool,
-    out: *mut *mut CSiftAggSlot64,
-) -> Result<(), SiftError> {
+) -> Result<(*mut CSiftAggSlot64, bool), SiftError> {
     if sift_ht_use_simd.load(Ordering::Relaxed) {
-        unsafe { ht_probe_insert_with::<true, true>(ht, hash, k, lazy, found, out) }
+        unsafe { ht_probe_insert_with::<true, true>(ht, hash, k, lazy) }
     } else {
-        unsafe { ht_probe_insert_with::<true, false>(ht, hash, k, lazy, found, out) }
+        unsafe { ht_probe_insert_with::<true, false>(ht, hash, k, lazy) }
     }
 }
 pub(crate) unsafe fn init(
@@ -642,7 +633,7 @@ pub(crate) fn reserve_batch(t: &mut CSiftSaltedHT, mut n: u32) -> Result<(), Sif
 }
 #[cfg(target_arch = "x86_64")]
 macro_rules! sse2_first_group_hit {
-    ($t:expr, $hash:expr, $found:expr, $out:expr, $hit:expr, |$s:ident| $eq:expr) => {{
+    ($t:expr, $hash:expr, |$s:ident| $eq:expr) => {{
         let mask = $t.mask;
         let pos = ($hash as u32) & mask;
         let mut m = sse2_first_group_mask($t.ctrl, pos, $hash);
@@ -652,9 +643,7 @@ macro_rules! sse2_first_group_hit {
                 .add((pos.wrapping_add(m.trailing_zeros()) & mask) as usize);
             m &= m - 1;
             if (*$s).hash64 == $hash && $eq {
-                *$found = true;
-                *$out = $s;
-                return $hit;
+                return Ok(($s, true));
             }
         }
     }};
@@ -664,16 +653,14 @@ pub(crate) unsafe fn upsert_inline(
     ht: *mut CSiftSaltedHT,
     hash: u64,
     key: *const [u64; 2],
-    found: *mut bool,
-    out: *mut *mut CSiftAggSlot64,
-) -> Result<(), SiftError> {
+) -> Result<(*mut CSiftAggSlot64, bool), SiftError> {
     unsafe {
         #[cfg(target_arch = "x86_64")]
         if (*ht).count < (*ht).grow_at && sift_ht_use_simd.load(Ordering::Relaxed) {
             let key_v = *key;
-            sse2_first_group_hit!(&*ht, hash, found, out, Ok(()), |s| (*s).key == key_v);
+            sse2_first_group_hit!(&*ht, hash, |s| (*s).key == key_v);
         }
-        ht_upsert_inline_slow(&mut *ht, hash, key, found, out)
+        ht_upsert_inline_slow(&mut *ht, hash, key)
     }
 }
 pub(crate) unsafe fn upsert_wide(
@@ -683,29 +670,26 @@ pub(crate) unsafe fn upsert_wide(
     len: u32,
     nulls: u64,
     lazy: bool,
-    found: *mut bool,
-    out: &mut *mut CSiftAggSlot64,
-) -> Result<(), SiftError> {
+) -> Result<(*mut CSiftAggSlot64, bool), SiftError> {
     let k = InsertKey::Wide(key, len, ptr::null(), 0, nulls);
-    unsafe { ht_probe_insert(&mut *ht, hash, k, lazy, found, out) }
+    unsafe { ht_probe_insert(&mut *ht, hash, k, lazy) }
 }
 pub(crate) unsafe fn upsert_lenpfx_lazy(
     ht: *mut CSiftSaltedHT,
     hash: u64,
     p: *const c_void,
     len: u32,
-    found: &mut bool,
-    out: &mut *mut CSiftAggSlot64,
-) -> Result<(), SiftError> {
+) -> Result<(*mut CSiftAggSlot64, bool), SiftError> {
     unsafe {
         #[cfg(target_arch = "x86_64")]
         if len <= 32 && sift_ht_use_simd.load(Ordering::Relaxed) {
             let pp = p.cast::<u8>();
-            sse2_first_group_hit!(&*ht, hash, found, out, Ok(()), |s| {
-                if (*s).key[1] != 0 {
+            sse2_first_group_hit!(&*ht, hash, |s| {
+                let s = &*s;
+                if s.key[1] != 0 {
                     false
                 } else {
-                    let wk = crate::abi::pg_leaves::u64_p::<WideKeyHdr>((*s).key[0]).cast_const();
+                    let wk = crate::abi::pg_leaves::u64_p::<WideKeyHdr>(s.key[0]).cast_const();
                     let at = wk.cast::<u8>().add(WIDE_KEY_BYTES_OFF);
                     (*wk).len == len + 4
                         && ptr::read_unaligned(at.cast::<u32>()) == len
@@ -713,19 +697,17 @@ pub(crate) unsafe fn upsert_lenpfx_lazy(
                 }
             });
         }
-        ht_upsert_lenpfx_slow(ht, hash, p, len, found, out)
+        ht_upsert_lenpfx_slow(ht, hash, p, len)
     }
 }
 pub(crate) unsafe fn upsert_str(
     t: &mut CSiftSaltedHT,
     v: &CSiftStrView,
-    found: *mut bool,
-    out: &mut *mut CSiftAggSlot64,
-) -> Result<(), SiftError> {
+) -> Result<(*mut CSiftAggSlot64, bool), SiftError> {
     unsafe {
         let bytes = v.as_bytes();
         let key = InsertKey::Wide(bytes.as_ptr(), v.len, ptr::null(), 0, 0);
-        ht_probe_insert(t, hash_bytes(bytes), key, false, found, out)
+        ht_probe_insert(t, hash_bytes(bytes), key, false)
     }
 }
 #[inline(always)]

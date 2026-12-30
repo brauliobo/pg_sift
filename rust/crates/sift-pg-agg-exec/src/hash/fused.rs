@@ -401,7 +401,8 @@ fn table_put_fast_in(
     unsafe {
         loop {
             let slot = tab.add(pos);
-            let sg = (*slot).gid1;
+            let slot = &mut *slot;
+            let sg = slot.gid1;
             if sg == 0 {
                 if f.count >= grow_limit {
                     return if table_grow_or_convert(f, gid, val, mask, h) {
@@ -419,8 +420,8 @@ fn table_put_fast_in(
                 f.count += 1;
                 return TABLE_PUT_OK;
             }
-            if sg == gid1 && (*slot).val == val {
-                (*slot).mask |= mask;
+            if sg == gid1 && slot.val == val {
+                slot.mask |= mask;
                 return TABLE_PUT_OK;
             }
             pos = (pos + 1) & mask_cap;

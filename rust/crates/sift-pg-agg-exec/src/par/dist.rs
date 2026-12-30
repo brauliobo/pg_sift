@@ -28,6 +28,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_agg_exec::par::radix_buf::{DistSlotBatch, ParDistBatcher};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_vec::VEC_LEN;
 const DIST_OUT_FLUSH_MAX: u64 = 32 << 20;
 #[inline]
@@ -42,8 +43,9 @@ const fn maxalign(n: usize) -> usize {
 }
 pub unsafe fn sift_agg_par_dist_lean(spec: *const CSiftAggSpec) -> bool {
     unsafe {
-        for k in 0..((*spec).nkeys as usize) {
-            if sift_agg_key_generic(spec, (*spec).key.add(k)) {
+        let sp = &*spec;
+        for k in opt_slice(sp.key, sp.nkeys.max(0) as usize) {
+            if sift_agg_key_generic(spec, k) {
                 return false;
             }
         }
@@ -98,9 +100,10 @@ unsafe extern "C" fn fused_sink(
                 sift_aggk_hash1(val)
             } else {
                 let g = o.g;
-                group_dist_put_slot_prefix(g, set, &raw mut (*g).dkey, s)?;
-                pl = (*g).dkey.len - 4;
-                pref_hash(set, (*g).dkey.buf.add(4), pl)
+                let g = &mut *g;
+                group_dist_put_slot_prefix(g, set, &raw mut g.dkey, s)?;
+                pl = g.dkey.len - 4;
+                pref_hash(set, g.dkey.buf.add(4), pl)
             };
             let sz = maxalign((sift_rs_dist_value_head(fl, pl) + pl) as usize);
             check_record_size(sz)?;
@@ -203,36 +206,34 @@ unsafe extern "C" fn plain_sink(
 ) {
     unsafe {
         pwt_pg_entry(|| {
-            let o = arg.cast::<CSiftAggParDistOut>();
+            let o = &mut *arg.cast::<CSiftAggParDistOut>();
             let mut v = 0u64;
             sift_pg_base::guard::copy_opt(
                 bytes.cast::<u8>().add((len - 8) as usize),
                 (&raw mut v).cast(),
                 8,
             );
-            let g = (*o).g;
-            if !(*g).dfused.is_null() && *(*g).dfused.add(slot as usize) >= 0 {
+            let g = &*o.g;
+            if !g.dfused.is_null() && *g.dfused.add(slot as usize) >= 0 {
                 let mut s = PlainSink {
-                    put: (*o).put,
-                    arg: (*o).put_arg,
+                    put: o.put,
+                    arg: o.put_arg,
                     slot,
                 };
                 return c_try(|| put_plain_cb((&raw mut s).cast(), v));
             }
-            let fp = (*o).flat.add(slot as usize);
+            let fp = o.flat.add(slot as usize);
             if (*fp).is_null() {
-                let bgt = (*o).flush_bytes / ((*g).ndist as u64);
-                let cx = (*g).cx;
-                *fp = c_try(|| sift_du64_create(cx.cast(), bgt))?.cast();
+                let bgt = o.flush_bytes / (g.ndist as u64);
+                *fp = c_try(|| sift_du64_create(g.cx.cast(), bgt))?.cast();
             }
-            let fset = *fp;
-            if c_try(|| sift_du64_add(fset.cast(), &raw const v, 1))? == 0 {
+            if c_try(|| sift_du64_add((*fp).cast(), &raw const v, 1))? == 0 {
                 let mut s = PlainSink {
-                    put: (*o).put,
-                    arg: (*o).put_arg,
+                    put: o.put,
+                    arg: o.put_arg,
                     slot,
                 };
-                flush_plain(&mut *(o), &mut s)?;
+                flush_plain(o, &mut s)?;
                 c_try(|| put_plain_cb((&raw mut s).cast(), v))?;
             }
             Ok(())
@@ -249,32 +250,33 @@ pub unsafe fn sift_agg_par_dist_out_new(
         pwt_pg_entry(|| {
             phase_visit(14);
             let cx = (*g).cx;
-            let o = mcxt_alloc0(cx, size_of::<CSiftAggParDistOut>())?.cast::<CSiftAggParDistOut>();
-            (*o).g = g;
-            (*o).put = put;
-            (*o).put_arg = arg;
-            (*o).flush_bytes = (share / 4).min(DIST_OUT_FLUSH_MAX);
-            c_try(|| sift_bytes_init(&raw mut (*o).recs, cx))?;
+            let o_ptr = mcxt_alloc0(cx, size_of::<CSiftAggParDistOut>())?
+                .cast::<CSiftAggParDistOut>();
+            (*o_ptr).g = g;
+            (*o_ptr).put = put;
+            (*o_ptr).put_arg = arg;
+            (*o_ptr).flush_bytes = (share / 4).min(DIST_OUT_FLUSH_MAX);
+            c_try(|| sift_bytes_init(&raw mut (*o_ptr).recs, cx))?;
             if (*(*g).set).nk > 0 {
-                (*o).cache =
+                (*o_ptr).cache =
                     mcxt_alloc0(cx, SIFT_DIST_CACHE_SLOTS * SIFT_DIST_CACHE_ENTRY_BYTES)?.cast();
-                c_try(|| sift_agg_group_scan_sink(g, row_sink, o.cast()))?;
+                c_try(|| sift_agg_group_scan_sink(g, row_sink, o_ptr.cast()))?;
             } else {
-                (*o).flat =
+                (*o_ptr).flat =
                     mcxt_alloc0(cx, size_of::<*mut c_void>() * ((*g).ndist as usize))?.cast();
-                c_try(|| sift_agg_group_scan_sink(g, plain_sink, o.cast()))?;
+                c_try(|| sift_agg_group_scan_sink(g, plain_sink, o_ptr.cast()))?;
             }
             (*g).dist_fused_put = Some(fused_sink);
-            Ok(o)
+            Ok(o_ptr)
         })
     }
 }
 pub unsafe fn sift_agg_par_dist_load(o: *const CSiftAggParDistOut) -> u64 {
     unsafe {
-        let mut b = u64::from((*o).recs.cap);
-        if !(*o).flat.is_null() {
-            for k in 0..((*(*o).g).ndist as usize) {
-                let f = *(*o).flat.add(k);
+        let o = &*o;
+        let mut b = u64::from(o.recs.cap);
+        if !o.flat.is_null() {
+            for &f in opt_slice(o.flat, (*o.g).ndist.max(0) as usize) {
                 if !f.is_null() {
                     b = b.wrapping_add(sift_du64_bytes_after(f.cast(), VEC_LEN as u32));
                 }
@@ -291,15 +293,16 @@ pub unsafe fn sift_agg_par_dist_export(
     unsafe {
         pwt_pg_entry(|| {
             phase_visit(15);
-            if !(*o).flat.is_null() {
-                for k in 0..((*(*o).g).ndist as usize) {
-                    if !(*(*o).flat.add(k)).is_null() {
+            let o = &mut *o;
+            if !o.flat.is_null() {
+                for k in 0..((*o.g).ndist as usize) {
+                    if !(*o.flat.add(k)).is_null() {
                         let mut s = PlainSink {
                             put,
                             arg,
                             slot: k as u32,
                         };
-                        flush_plain(&mut *(o), &mut s)?;
+                        flush_plain(o, &mut s)?;
                     }
                 }
             }
@@ -318,38 +321,39 @@ pub struct CSiftAggParDist {
 pub unsafe fn sift_agg_par_dist_new(g: *mut CSiftAggGroup) -> *mut CSiftAggParDist {
     unsafe {
         pwt_pg_entry(|| {
-            let cx = (*g).cx;
-            let d = mcxt_alloc0(cx, size_of::<CSiftAggParDist>())?.cast::<CSiftAggParDist>();
-            (*d).g = g;
+            let g_r = &*g;
+            let cx = g_r.cx;
+            let d = &mut *mcxt_alloc0(cx, size_of::<CSiftAggParDist>())?.cast::<CSiftAggParDist>();
+            d.g = g;
             let (rs, _) = sift_pg_base::pg::mcxt::pg_own_box(
                 cx,
-                ParDistBatcher::new((*g).ndist.max(0) as usize, (*g).nfused.max(0) as usize),
+                ParDistBatcher::new(g_r.ndist.max(0) as usize, g_r.nfused.max(0) as usize),
             )?;
-            (*d).rs = rs;
-            c_try(|| sift_bytes_init(&raw mut (*d).key, cx))?;
-            Ok(d)
+            d.rs = rs;
+            c_try(|| sift_bytes_init(&raw mut d.key, cx))?;
+            Ok(ptr::from_mut(d))
         })
     }
 }
 unsafe fn add_gen(
-    d: *mut CSiftAggParDist,
+    d: &mut CSiftAggParDist,
     sl: u32,
     p: *const u8,
     pl: u32,
     v: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let g = (*d).g;
+        let g = d.g;
         let set = (*g).set;
         c_try(|| {
-            sift_bytes_reset(&mut (*d).key);
+            sift_bytes_reset(&mut d.key);
             if (*set).nk > 0 {
-                sift_bytes_put(&raw mut (*d).key, (&raw const pl).cast(), 4);
-                sift_bytes_put(&raw mut (*d).key, p.cast(), pl);
+                sift_bytes_put(&raw mut d.key, (&raw const pl).cast(), 4);
+                sift_bytes_put(&raw mut d.key, p.cast(), pl);
             }
-            sift_dkey_i64(&raw mut (*d).key, v as i64);
+            sift_dkey_i64(&raw mut d.key, v as i64);
         })?;
-        group_dist_add_dkey(g, set, sl, &raw const (*d).key)
+        group_dist_add_dkey(g, set, sl, &raw const d.key)
     }
 }
 #[repr(C)]
@@ -361,19 +365,19 @@ unsafe extern "C" fn mv_val_cb(arg: *mut c_void, v: u64) {
     unsafe {
         pwt_pg_entry(|| {
             let t = &*arg.cast::<MvCtx>();
-            add_gen(t.d, t.sl, ptr::null(), 0, v)
+            add_gen(&mut *t.d, t.sl, ptr::null(), 0, v)
         });
     }
 }
-unsafe fn grp_gid(set: *mut CAggSet, h: u64, p: *const u8, pl: u32) -> Result<u32, SiftError> {
+unsafe fn grp_gid(set: &mut CAggSet, h: u64, p: *const u8, pl: u32) -> Result<u32, SiftError> {
     unsafe {
         let mut nl = 0u64;
         sift_pg_base::guard::copy_opt(p, (&raw mut nl).cast(), 8);
         let mut found = false;
-        let slot = if (*set).wide {
+        let slot = if set.wide {
             c_try(|| {
                 sift_ht_upsert_wide(
-                    &raw mut (*set).ht,
+                    &raw mut set.ht,
                     h,
                     p.add(8).cast(),
                     pl - 8,
@@ -383,7 +387,7 @@ unsafe fn grp_gid(set: *mut CAggSet, h: u64, p: *const u8, pl: u32) -> Result<u3
             })?
         } else {
             let mut ik = CSiftInlineKey16::default();
-            if (*set).packed {
+            if set.packed {
                 sift_pg_base::guard::copy_opt(
                     p.add(8),
                     (&raw mut ik).cast(),
@@ -393,14 +397,7 @@ unsafe fn grp_gid(set: *mut CAggSet, h: u64, p: *const u8, pl: u32) -> Result<u3
                 sift_pg_base::guard::copy_opt(p.add(8), (&raw mut ik.u64s[0]).cast(), 8);
                 ik.u64s[1] = nl;
             }
-            c_try(|| {
-                sift_ht_upsert(
-                    &raw mut (*set).ht,
-                    h,
-                    (&raw const ik).cast(),
-                    &raw mut found,
-                )
-            })?
+            c_try(|| sift_ht_upsert(&raw mut set.ht, h, (&raw const ik).cast(), &raw mut found))?
         };
         Ok((*slot).ext_idx)
     }
@@ -412,54 +409,55 @@ unsafe fn flush_slot_impl(
 ) -> Result<(), SiftError> {
     let (sl32, n) = (sl as u32, b.len() as u32);
     unsafe {
-        let g = (*d).g;
-        let (set, mut done) = ((*g).set, 0u32);
-        let can_fast = if (*set).nk == 0 {
-            !(!(*set).dstate.flat_moved.is_null() && *(*set).dstate.flat_moved.add(sl))
+        let g_ptr = (*d).g;
+        let set_ptr = (*g_ptr).set;
+        let nk = (*set_ptr).nk;
+        let mut done = 0u32;
+        let can_fast = if nk == 0 {
+            !(!(*set_ptr).dstate.flat_moved.is_null() && *(*set_ptr).dstate.flat_moved.add(sl))
         } else {
-            group_dist_fast(set, sl32)
+            group_dist_fast(set_ptr, sl32)
         };
         if can_fast {
-            let bgt = (*g).dist_budget / (((*g).nsets as u64) * ((*g).ndist as u64));
-            if (*set).nk == 0 {
-                if (*set).dstate.flat.is_null() {
-                    (*set).dstate.flat =
-                        mcxt_alloc0((*g).cx, ((*g).ndist as usize) * size_of::<*mut c_void>())?
-                            .cast();
-                    (*set).dstate.flat_moved = mcxt_alloc0((*g).cx, (*g).ndist as usize)?.cast();
+            let bgt =
+                (*g_ptr).dist_budget / (((*g_ptr).nsets as u64) * ((*g_ptr).ndist as u64));
+            let cx = (*g_ptr).cx;
+            let ndist = (*g_ptr).ndist as usize;
+            if nk == 0 {
+                if (*set_ptr).dstate.flat.is_null() {
+                    (*set_ptr).dstate.flat =
+                        mcxt_alloc0(cx, ndist * size_of::<*mut c_void>())?.cast();
+                    (*set_ptr).dstate.flat_moved = mcxt_alloc0(cx, ndist)?.cast();
                 }
-                let fp = (*set).dstate.flat.add(sl);
+                let fp = (*set_ptr).dstate.flat.add(sl);
                 if (*fp).is_null() {
-                    let cx = (*g).cx;
                     *fp = c_try(|| sift_du64_create(cx.cast(), bgt))?.cast();
                 }
-                let (fset, vals) = (*fp, b.val.as_ptr());
-                done = c_try(|| sift_du64_add(fset.cast(), vals, n))?;
+                done = c_try(|| sift_du64_add((*fp).cast(), b.val.as_ptr(), n))?;
             } else {
-                if (*set).dstate.gflat.is_null() {
-                    (*set).dstate.gflat =
-                        mcxt_alloc0((*g).cx, ((*g).ndist as usize) * size_of::<*mut c_void>())?
-                            .cast();
-                    (*set).dstate.tier =
-                        mcxt_alloc0((*g).cx, ((*g).ndist as usize) * size_of::<u32>())?.cast();
+                if (*set_ptr).dstate.gflat.is_null() {
+                    (*set_ptr).dstate.gflat =
+                        mcxt_alloc0(cx, ndist * size_of::<*mut c_void>())?.cast();
+                    (*set_ptr).dstate.tier = mcxt_alloc0(cx, ndist * size_of::<u32>())?.cast();
                 }
-                let gfp = (*set).dstate.gflat.add(sl);
+                let gfp = (*set_ptr).dstate.gflat.add(sl);
                 if (*gfp).is_null() {
-                    let cx = (*g).cx;
                     *gfp = c_try(|| sift_du64g_create(cx.cast(), bgt))?.cast();
                 }
                 for i in 0..(n as usize) {
                     let off = b.off[i] as usize;
-                    b.gid[i] = grp_gid(set, b.hash[i], b.prefix.as_ptr().add(off), b.plen[i])?;
+                    b.gid[i] =
+                        grp_gid(&mut *set_ptr, b.hash[i], b.prefix.as_ptr().add(off), b.plen[i])?;
                 }
-                let (gf, gp, vp) = (*gfp, b.gid.as_ptr(), b.val.as_ptr());
-                done = c_try(|| sift_du64g_add_batch(gf.cast(), gp, vp, n))?;
-                group_spill_if_over(g)?;
+                done = c_try(|| {
+                    sift_du64g_add_batch((*gfp).cast(), b.gid.as_ptr(), b.val.as_ptr(), n)
+                })?;
+                group_spill_if_over(g_ptr)?;
             }
             if done < n {
-                if (*set).nk == 0 {
+                if nk == 0 {
                     let mut to = MvCtx { d, sl: sl32 };
-                    let fset = *(*set).dstate.flat.add(sl);
+                    let fset = *(*set_ptr).dstate.flat.add(sl);
                     c_try(|| {
                         sift_du64_each(
                             fset.cast(),
@@ -468,16 +466,16 @@ unsafe fn flush_slot_impl(
                         );
                         sift_du64_free(fset.cast());
                     })?;
-                    *(*set).dstate.flat.add(sl) = ptr::null_mut();
-                    *(*set).dstate.flat_moved.add(sl) = true;
+                    *(*set_ptr).dstate.flat.add(sl) = ptr::null_mut();
+                    *(*set_ptr).dstate.flat_moved.add(sl) = true;
                 } else {
-                    group_dist_gflat_flush(g, set)?;
+                    group_dist_gflat_flush(g_ptr, set_ptr)?;
                 }
             }
         }
         for i in (done as usize)..(n as usize) {
             let off = b.off[i] as usize;
-            add_gen(d, sl32, b.prefix.as_ptr().add(off), b.plen[i], b.val[i])?;
+            add_gen(&mut *d, sl32, b.prefix.as_ptr().add(off), b.plen[i], b.val[i])?;
         }
     }
     Ok(())
@@ -490,9 +488,9 @@ fn flush_fused_impl(
     let n = b.base.len() as u32;
     unsafe {
         let g = d.g;
-        let set = (*g).set;
+        let set = &mut *(*g).set;
         for i in 0..(n as usize) {
-            b.base.gid[i] = if (*set).nk > 0 {
+            b.base.gid[i] = if set.nk > 0 {
                 let off = b.base.off[i] as usize;
                 grp_gid(
                     set,
@@ -504,13 +502,18 @@ fn flush_fused_impl(
                 0
             };
         }
-        let (gp, vp, mp) = (b.base.gid.as_ptr(), b.base.val.as_ptr(), b.mask.as_ptr());
-        let (pp, op, plp) = (
+        group_dist_fused_merge_batch(
+            g,
+            set,
+            f as i32,
+            b.base.gid.as_ptr(),
+            b.base.val.as_ptr(),
+            b.mask.as_ptr(),
             b.base.prefix.as_ptr(),
             b.base.off.as_ptr(),
             b.base.plen.as_ptr(),
-        );
-        group_dist_fused_merge_batch(g, set, f as i32, gp, vp, mp, pp, op, plp, n)
+            n,
+        )
     }
 }
 pub unsafe fn sift_agg_par_dist_add(d: *mut CSiftAggParDist, rec: *const u8) {
@@ -521,7 +524,7 @@ pub unsafe fn sift_agg_par_dist_add(d: *mut CSiftAggParDist, rec: *const u8) {
             (&mut *(*d).rs).add_rec(
                 bytes,
                 |sl, b| flush_slot_impl(d, sl as usize, b),
-                |f, b| flush_fused_impl(&mut *(d), f as usize, b),
+                |f, b| flush_fused_impl(&mut *d, f as usize, b),
             )
         });
     }
@@ -533,7 +536,7 @@ pub unsafe fn sift_agg_par_dist_flush(d: *mut CSiftAggParDist) {
             (&mut *(*d).rs).flush_all(
                 ndist,
                 |sl, b| flush_slot_impl(d, sl as usize, b),
-                |f, b| flush_fused_impl(&mut *(d), f as usize, b),
+                |f, b| flush_fused_impl(&mut *d, f as usize, b),
             )
         });
     }
@@ -541,32 +544,29 @@ pub unsafe fn sift_agg_par_dist_flush(d: *mut CSiftAggParDist) {
 pub unsafe fn sift_agg_par_dist_count(d: *mut CSiftAggParDist, sl: u32) -> u64 {
     unsafe {
         pwt_pg_entry(|| {
-            let g = (*d).g;
-            let set = (*g).set;
-            let ndist = (*g).ndist.max(0) as usize;
+            let g_ptr = (*d).g;
+            let (g, set) = (&*g_ptr, &mut *(*g_ptr).set);
             (&mut *(*d).rs).flush_all(
-                ndist,
+                g.ndist.max(0) as usize,
                 |slot, b| flush_slot_impl(d, slot as usize, b),
-                |f, b| flush_fused_impl(&mut *(d), f as usize, b),
+                |f, b| flush_fused_impl(&mut *d, f as usize, b),
             )?;
-            if (*set).nk == 0 && !(*g).dfused.is_null() && *(*g).dfused.add(sl as usize) >= 0 {
-                let dagg = *(*g).dagg.add(sl as usize) as usize;
-                let off = *(*g).off.add(dagg) as usize;
-                let acc = (*set).plain.byte_add(off);
-                group_dist_tiered_finish(g, set)?;
-                let c = (*acc).v0;
-                (*acc).v0 = 0;
+            if set.nk == 0 && !g.dfused.is_null() && *g.dfused.add(sl as usize) >= 0 {
+                let dagg = *g.dagg.add(sl as usize) as usize;
+                let off = *g.off.add(dagg) as usize;
+                let acc = &mut *set.plain.byte_add(off);
+                group_dist_tiered_finish(g_ptr, set)?;
+                let c = acc.v0;
+                acc.v0 = 0;
                 return Ok(c);
             }
-            if (*set).nk == 0
-                && !(*set).dstate.flat.is_null()
-                && !(*(*set).dstate.flat.add(sl as usize)).is_null()
+            if set.nk == 0
+                && !set.dstate.flat.is_null()
+                && !(*set.dstate.flat.add(sl as usize)).is_null()
             {
-                return Ok(sift_du64_count(
-                    (*(*set).dstate.flat.add(sl as usize)).cast(),
-                ));
+                return Ok(sift_du64_count((*set.dstate.flat.add(sl as usize)).cast()));
             }
-            group_dist_count(g, sl)
+            group_dist_count(g_ptr, sl)
         })
     }
 }

@@ -80,9 +80,7 @@ unsafe fn spill_next_rec(
     buf: &mut *mut u8,
     cap: &mut u32,
 ) -> Result<Option<(u64, u32)>, SiftError> {
-    let (mut hash, mut len, mut got) = (0u64, 0u32, false);
-    unsafe { sift_r3_th_spill_get(sp, p, &mut hash, buf, cap, &mut len, &mut got)? };
-    Ok(got.then_some((hash, len)))
+    unsafe { sift_r3_th_spill_get(sp, p, buf, cap) }
 }
 
 unsafe fn repartition_stream(
@@ -201,13 +199,15 @@ unsafe fn repartition_spilled_part(
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
     let nsub = two_spill_nparts(est, h.budget);
-    let (mut sp_sub, mut cell_sub) = (ptr::null_mut(), ptr::null_mut());
     unsafe {
-        sift_r3_th_spill_create(h.cx, nsub, &mut sp_sub)?;
-        if let Err(e) = sift_r3_th_spill_create(h.cx, nsub, &mut cell_sub) {
-            sift_spill_free(sp_sub.cast());
-            return Err(e);
-        }
+        let sp_sub = sift_r3_th_spill_create(h.cx, nsub)?;
+        let cell_sub = match sift_r3_th_spill_create(h.cx, nsub) {
+            Ok(p) => p,
+            Err(e) => {
+                sift_spill_free(sp_sub.cast());
+                return Err(e);
+            }
+        };
         let res = (|| -> Result<(), SiftError> {
             repartition_stream(
                 sp.cast(),

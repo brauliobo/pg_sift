@@ -11,45 +11,36 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub unsafe fn group_group_bytes(g: *const c_void) -> u64 {
-    let g = g.cast::<CSiftAggGroup>();
     unsafe {
-        let chunk = batch_chunk_cap_impl(&*g) as u32;
-        let (tx_cap, code_cap, gkeys) = ((*g).tx.cap, (*g).code_cap, (*g).gkeys);
-        let wb_cap = (*g).wb.cap as u64;
-        let agen = (*g).r#gen;
-        let mut bytes = tx_cap
-            + (code_cap as u64) * (SIZEOF_CODE_SLOT + SIZEOF_CODE_EPOCH)
-            + if !gkeys.is_null() {
-                sift_agg_genkeys_bytes(gkeys)
+        let g = &*g.cast::<CSiftAggGroup>();
+        let chunk = batch_chunk_cap_impl(g) as u32;
+        let mut bytes = g.tx.cap
+            + (g.code_cap as u64) * (SIZEOF_CODE_SLOT + SIZEOF_CODE_EPOCH)
+            + if !g.gkeys.is_null() {
+                sift_agg_genkeys_bytes(g.gkeys)
             } else {
                 0
             }
-            + wb_cap;
-        if !agen.is_null() {
-            bytes += agg_gen_bytes(agen.cast_const().cast());
+            + g.wb.cap as u64;
+        if !g.r#gen.is_null() {
+            bytes += agg_gen_bytes(g.r#gen.cast_const().cast());
         }
-        let nsets = (*g).nsets;
-        for s in 0..nsets {
-            let set = set_at(g, s);
-            let nk = (*set).nk;
-            if nk == 0 {
+        for set in opt_slice(g.set, g.nsets.max(0) as usize) {
+            if set.nk == 0 {
                 continue;
             }
-            let tlht = (*set).tlht;
-            if !tlht.is_null() {
-                bytes += sift_tlht_bytes(tlht.cast());
+            if !set.tlht.is_null() {
+                bytes += sift_tlht_bytes(set.tlht.cast());
             } else {
-                let ht = &raw const (*set).ht;
-                bytes += ht_bytes(&*ht);
-                let (count, grow_at, capacity) = ((*ht).count, (*ht).grow_at, (*ht).capacity);
-                let (inline_ext, ext_cap) = ((*ht).inline_ext, (*ht).ext_cap);
-                let ext_stride = (*ht).ext_stride;
-                if count + chunk > grow_at {
-                    bytes += 2 * (capacity as u64) * (SIZEOF_SLOT64 + 1);
+                let ht = &set.ht;
+                bytes += ht_bytes(ht);
+                if ht.count + chunk > ht.grow_at {
+                    bytes += 2 * (ht.capacity as u64) * (SIZEOF_SLOT64 + 1);
                 }
-                if !inline_ext && count + chunk > ext_cap {
-                    bytes += 2 * (ext_cap as u64) * (ext_stride as u64);
+                if !ht.inline_ext && ht.count + chunk > ht.ext_cap {
+                    bytes += 2 * (ht.ext_cap as u64) * (ht.ext_stride as u64);
                 }
             }
         }
@@ -57,33 +48,27 @@ pub unsafe fn group_group_bytes(g: *const c_void) -> u64 {
     }
 }
 pub unsafe fn sift_rs_group_dist_live_bytes(g: *const CSiftAggGroup) -> u64 {
-    let g = g.cast::<CSiftAggGroup>();
     unsafe {
+        let g_r = &*g;
         let mut bytes = 0u64;
-        let (nsets, ndist) = ((*g).nsets, (*g).ndist);
-        for s in 0..nsets {
-            let set = set_at(g, s);
-            let dist = (*set).dstate.dist;
-            if !dist.is_null() {
-                bytes += sift_distinct_bytes(dist.cast());
+        let ndist = g_r.ndist.max(0) as usize;
+        for set in opt_slice(g_r.set, g_r.nsets.max(0) as usize) {
+            if !set.dstate.dist.is_null() {
+                bytes += sift_distinct_bytes(set.dstate.dist.cast());
             }
             bytes += crate::group::dist_ops::sum_ptr_table_bytes(
-                (*set).dstate.flat.cast(),
-                ndist as usize,
+                set.dstate.flat.cast(),
+                ndist,
                 sift_du64_bytes,
             );
             bytes += crate::group::dist_ops::sum_ptr_table_bytes(
-                (*set).dstate.gflat.cast(),
-                ndist as usize,
+                set.dstate.gflat.cast(),
+                ndist,
                 sift_du64g_bytes,
             );
-            let dict = (*set).dstate.dict;
-            if !dict.is_null() {
-                for k in 0..ndist {
-                    let seen = (*dict.add(k as usize)).seen;
-                    if !seen.is_null() {
-                        bytes += sift_dictseen_bytes(seen);
-                    }
+            for d in opt_slice(set.dstate.dict, ndist) {
+                if !d.seen.is_null() {
+                    bytes += sift_dictseen_bytes(d.seen);
                 }
             }
             bytes += group_dist_tiered_live_bytes(g, set);
@@ -92,12 +77,7 @@ pub unsafe fn sift_rs_group_dist_live_bytes(g: *const CSiftAggGroup) -> u64 {
     }
 }
 pub unsafe fn sift_rs_group_dist_bytes(g: *const CSiftAggGroup) -> u64 {
-    let g = g.cast::<CSiftAggGroup>();
-    unsafe {
-        let cur = sift_rs_group_dist_live_bytes(g.cast());
-        let peak = (*g).dist_peak_bytes;
-        peak.max(cur)
-    }
+    unsafe { (*g).dist_peak_bytes.max(sift_rs_group_dist_live_bytes(g)) }
 }
 pub unsafe fn group_slot_keys(
     g: *const CSiftAggGroup,
@@ -108,44 +88,37 @@ pub unsafe fn group_slot_keys(
     str_in: *mut SiftAggStrIn,
     nulls: *mut u64,
 ) {
-    let set = set.cast::<CAggSet>();
-    let g = g.cast::<CSiftAggGroup>();
     unsafe {
+        let (set, g, s) = (&*set, &*g, &*s);
         *nulls = 0;
-        let (nk, kidx) = ((*set).nk, (*set).kidx.as_ptr());
-        for i in 0..nk {
-            let k = *kidx.add(i as usize);
+        let nk = set.nk.max(0) as usize;
+        let kidx = &set.kidx[..nk];
+        for &k in kidx {
             *str_in.add(k as usize) = SiftAggStrIn::default();
         }
-        let (packed, wide) = ((*set).packed, (*set).wide);
-        if packed {
-            let pack: *const u8 = (&raw const (*set).pack).cast();
-            let skey: *const u8 = (&raw const (*s).key).cast();
-            for i in 0..nk {
+        if set.packed {
+            let pack: *const u8 = (&raw const set.pack).cast();
+            let skey: *const u8 = (&raw const s.key).cast();
+            for (i, &k) in kidx.iter().enumerate() {
                 let mut x = 0i64;
-                if !sift_pack_get(pack.cast(), skey.cast(), i, &mut x) {
+                if !sift_pack_get(pack.cast(), skey.cast(), i as i32, &mut x) {
                     *nulls |= 1u64 << i;
                 }
-                let k = *kidx.add(i as usize);
                 *key.add(k as usize) = x;
             }
-        } else if !wide {
-            let skey = (&raw const (*s).key).cast::<i64>();
-            let k0 = *kidx;
-            *key.add(k0 as usize) = *skey;
-            *nulls = u64::from(*skey.add(1) != 0);
+        } else if !set.wide {
+            *key.add(kidx[0] as usize) = s.key[0] as i64;
+            *nulls = u64::from(s.key[1] != 0);
         } else {
             let mut wlen = 0u32;
             let mut p = ht_wide_key(s, &mut wlen);
-            let key_nulls: u64 = (*s).key[1];
+            let key_nulls = s.key[1];
             *nulls = key_nulls;
-            let spec = (*g).spec;
-            for i in 0..nk {
-                let k = *kidx.add(i as usize);
+            for (i, &k) in kidx.iter().enumerate() {
                 if ((key_nulls >> i) & 1) != 0 {
                     continue;
                 }
-                if sift_r3_sp_agg_class(key_typid(spec, k)) == (SAGG_C_TEXT as i32) {
+                if sift_r3_sp_agg_class(key_typid(g.spec, k)) == (SAGG_C_TEXT as i32) {
                     let mut n = 0u32;
                     sift_pg_base::guard::copy_opt(p, (&raw mut n).cast::<u8>(), 4);
                     *str_in.add(k as usize) = SiftAggStrIn {
@@ -170,22 +143,22 @@ pub(crate) unsafe fn prepare_inline_key(
     nulls: u64,
 ) {
     unsafe {
-        let nk = (*set).nk as usize;
-        let indices = &(&(*set).kidx)[..nk];
-        if (*set).packed {
+        let (g, set) = (&mut *g, &*set);
+        let indices = &set.kidx[..set.nk as usize];
+        if set.packed {
             let mut values = [0i64; SIFT_PACK_MAX_KEYS];
             for (dst, &k) in values.iter_mut().zip(indices) {
                 *dst = *key.add(k as usize);
             }
-            (*g).hash[0] = sift_pack_key(&(*set).pack, values.as_ptr(), nulls, &mut (*g).ikey[0]);
+            g.hash[0] = sift_pack_key(&set.pack, values.as_ptr(), nulls, &mut g.ikey[0]);
         } else {
             let value = if nulls & 1 != 0 {
                 0
             } else {
                 *key.add(indices[0] as usize) as u64
             };
-            (*g).ikey[0].u64s = [value, nulls & 1];
-            (*g).hash[0] = aggk_hash1(value);
+            g.ikey[0].u64s = [value, nulls & 1];
+            g.hash[0] = aggk_hash1(value);
         }
     }
 }
@@ -203,8 +176,7 @@ pub(crate) fn insert_wide(
         };
         let hash = aggk_hash1(sift_aggk_hash_bytes(data.cast(), len) ^ nulls);
         let wide = InsertKey::Wide(data, len, ptr::null(), 0, nulls);
-        let mut slot = ptr::null_mut();
-        ht_probe_insert(ht, hash, wide, false, &mut false, &mut slot)?;
+        let (slot, _) = ht_probe_insert(ht, hash, wide, false)?;
         Ok(slot)
     }
 }
@@ -217,10 +189,10 @@ pub(crate) unsafe fn group_slot_of(
     nulls: u64,
 ) -> Result<*mut CSiftAggSlot64, SiftError> {
     unsafe {
-        reserve(&mut *ht, 1)?;
-        let nk = (*set).nk as usize;
-        let indices = &(&(*set).kidx)[..nk];
-        if (*set).wide && !(*set).packed {
+        let (set_r, ht_r) = (&*set, &mut *ht);
+        reserve(ht_r, 1)?;
+        let indices = &set_r.kidx[..set_r.nk as usize];
+        if set_r.wide && !set_r.packed {
             let buf = &raw mut (*g).kbuf;
             (*buf).len = 0;
             for (i, &k) in indices.iter().enumerate() {
@@ -235,17 +207,18 @@ pub(crate) unsafe fn group_slot_of(
                     crate::leaf::append_bytes(buf, &(*key.add(k)).to_ne_bytes())?;
                 }
             }
-            return insert_wide(&mut *ht, &*buf, nulls);
+            return insert_wide(ht_r, &*buf, nulls);
         }
         prepare_inline_key(g, set, key, nulls);
+        let g_r = &mut *g;
         upsert_batch(
-            &mut *ht,
-            (*g).hash.as_ptr(),
-            (*g).ikey.as_ptr().cast(),
+            ht_r,
+            g_r.hash.as_ptr(),
+            g_r.ikey.as_ptr().cast(),
             1,
-            (*g).slots.as_mut_ptr(),
+            g_r.slots.as_mut_ptr(),
         )?;
-        Ok((*g).slots[0])
+        Ok(g_r.slots[0])
     }
 }
 pub(crate) unsafe fn group_keys_put(
@@ -299,7 +272,8 @@ pub(crate) unsafe fn group_keys_take(
         let mut at = *p;
         let mut key = [0i64; SIFT_AGG_MAX_KEYS];
         let mut strings = [SiftAggStrIn::default(); SIFT_AGG_MAX_KEYS];
-        let indices = &(&(*set).kidx)[..(*set).nk as usize];
+        let set = &*set;
+        let indices = &(&set.kidx)[..set.nk as usize];
         for (i, &k) in indices.iter().enumerate() {
             if nulls & (1 << i) != 0 {
                 continue;
@@ -323,25 +297,15 @@ pub(crate) unsafe fn group_keys_take(
 }
 unsafe fn same_text(g: &CSiftAggGroup, ext: *const u8, j: i32) -> i32 {
     unsafe {
-        let spec = g.spec;
-        let off: *const u32 = g.off;
-        let a = ptr::read_unaligned(
-            ext.add(*off.add(j as usize) as usize)
-                .cast::<SiftTextSlot>(),
-        );
-        for (i, call) in calls(&*spec)[..j as usize].iter().enumerate() {
-            let b_ptr = ext.add(*off.add(i) as usize);
-            let b = ptr::read_unaligned(b_ptr.cast::<SiftTextSlot>());
+        let calls_s = calls(&*g.spec);
+        let offs = opt_slice(g.off, calls_s.len());
+        let a = ptr::read_unaligned(ext.add(offs[j as usize] as usize).cast::<SiftTextSlot>());
+        for (i, call) in calls_s[..j as usize].iter().enumerate() {
+            let b = ptr::read_unaligned(ext.add(offs[i] as usize).cast::<SiftTextSlot>());
             if is_text_slot(call) && tx_external(&b) && b.v1 == a.v1 {
                 let n = a.v1 as usize;
-                let s1 = crate::guard::opt_slice(
-                    crate::abi::pg_leaves::u64_p::<u8>(b.v0).cast_const(),
-                    n,
-                );
-                let s2 = crate::guard::opt_slice(
-                    crate::abi::pg_leaves::u64_p::<u8>(a.v0).cast_const(),
-                    n,
-                );
+                let s1 = opt_slice(crate::abi::pg_leaves::u64_p::<u8>(b.v0).cast_const(), n);
+                let s2 = opt_slice(crate::abi::pg_leaves::u64_p::<u8>(a.v0).cast_const(), n);
                 if s1 == s2 {
                     return i as i32;
                 }
@@ -357,10 +321,10 @@ unsafe fn record_text(
     i: i32,
 ) -> *const c_char {
     unsafe {
-        let spec = g.spec;
-        let off: *const u32 = g.off;
-        for (j, call) in calls(&*spec)[..i as usize].iter().enumerate() {
-            let t = ptr::read_unaligned(states.add(*off.add(j) as usize).cast::<SiftTextSlot>());
+        let calls_s = calls(&*g.spec);
+        let offs = opt_slice(g.off, calls_s.len());
+        for (j, call) in calls_s[..i as usize].iter().enumerate() {
+            let t = ptr::read_unaligned(states.add(offs[j] as usize).cast::<SiftTextSlot>());
             if is_text_slot(call) && tx_external(&t) && (t.pad >> TSLOT_SAME_SHIFT) == 0 {
                 base = base.add((t.v1 as u32) as usize);
             }
@@ -372,8 +336,8 @@ unsafe fn set_from_shape(shape: *const c_void) -> *mut CAggSet {
     unsafe {
         shape
             .byte_sub(core::mem::offset_of!(CAggSet, shape))
+            .cast::<CAggSet>()
             .cast_mut()
-            .cast()
     }
 }
 pub unsafe extern "C" fn sift_rs_group_own_flush(
@@ -388,83 +352,90 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
         unsafe {
             let set = set_from_shape(sh);
             let owner = (*set).owner;
-            let (g, spec, stride, off) = (owner, (*owner).spec, (*owner).stride, (*owner).off);
-            let agen = (*owner).r#gen;
-            let naggs = (*(*owner).spec).naggs;
+            let owner_r = &*owner;
+            let (spec, stride) = (&*owner_r.spec, owner_r.stride);
+            let agen = owner_r.r#gen;
+            let calls_s = calls(spec);
+            let offs = opt_slice(owner_r.off, calls_s.len());
             let mut out_hb = core::mem::MaybeUninit::<CSiftHugeBytes>::uninit();
             let out_ptr = out_hb.as_mut_ptr();
             sift_r3_sp_hbytes_init_cur(out_ptr.cast())?;
+            let out_r = &mut *out_ptr;
             let mut key = [0i64; SIFT_AGG_MAX_KEYS];
             let mut str_in = [SiftAggStrIn::default(); SIFT_AGG_MAX_KEYS];
             let slots = (*ht).slots;
+            let gen_agg = if !agen.is_null() {
+                opt_slice(
+                    (*agen.cast::<crate::generic::eval::CAggGen>()).agg,
+                    calls_s.len(),
+                )
+            } else {
+                &[]
+            };
             for idx in crate::common::ht_occupied_iter(&*ht) {
                 crate::guard::call_host(|eb| sift_host_check_interrupts(eb))?;
-                let s: *mut u8 = slots.add(idx as usize).cast();
-                let ext = ht_ext(ht, s.cast());
+                let s = slots.add(idx as usize);
+                let ext = ht_ext(ht, s);
                 let mut nulls = 0u64;
                 group_slot_keys(
-                    g.cast(),
-                    set.cast(),
+                    owner,
+                    set,
                     ht.cast(),
-                    s.cast(),
+                    s,
                     key.as_mut_ptr(),
                     str_in.as_mut_ptr(),
                     &mut nulls,
                 );
-                (*out_ptr.cast::<CSiftHugeBytes>()).len = 0;
-                sift_r3_sp_hbytes_room_zero(out_ptr.cast(), OWN_HDR)?;
-                (*out_ptr.cast::<CSiftHugeBytes>()).len = OWN_HDR;
-                sift_r3_sp_hbytes_put(out_ptr.cast(), ext.cast(), stride as usize)?;
+                out_r.len = 0;
+                sift_r3_sp_hbytes_room_zero(ptr::from_mut(out_r).cast(), OWN_HDR)?;
+                out_r.len = OWN_HDR;
+                sift_r3_sp_hbytes_put(ptr::from_mut(out_r).cast(), ext.cast(), stride as usize)?;
                 let hash = group_keys_put(
                     owner,
                     set,
                     key.as_ptr(),
                     str_in.as_ptr().cast(),
                     nulls,
-                    out_ptr.cast(),
+                    out_r,
                 )?;
-                for (j, call) in calls(&*spec).iter().enumerate() {
+                for (j, call) in calls_s.iter().enumerate() {
                     if !is_text_slot(call) {
                         continue;
                     }
-                    let ts = ptr::read(ext.add(*off.add(j) as usize).cast::<SiftTextSlot>());
+                    let ts = ptr::read(ext.add(offs[j] as usize).cast::<SiftTextSlot>());
                     if !tx_external(&ts) {
                         continue;
                     }
-                    let same = same_text(&*g, ext, j as i32);
-                    let out_buf: *mut u8 = (*out_ptr.cast::<CSiftHugeBytes>()).buf;
-                    let dst_ts = out_buf
-                        .add(OWN_HDR + (*off.add(j) as usize))
+                    let same = same_text(owner_r, ext, j as i32);
+                    let dst_ts = &mut *out_r
+                        .buf
+                        .add(OWN_HDR + (offs[j] as usize))
                         .cast::<SiftTextSlot>();
-                    (*dst_ts).pad = ((same + 1) as i64) << TSLOT_SAME_SHIFT;
-                    (*dst_ts).v0 = 0;
+                    dst_ts.pad = ((same + 1) as i64) << TSLOT_SAME_SHIFT;
+                    dst_ts.v0 = 0;
                     if same < 0 {
                         sift_r3_sp_hbytes_put(
-                            out_ptr.cast(),
+                            ptr::from_mut(out_r).cast(),
                             core::ptr::with_exposed_provenance(ts.v0 as usize),
                             (ts.v1 as u32) as usize,
                         )?;
                     }
                 }
-                if !agen.is_null() {
-                    let gen_agg: *const *const c_void =
-                        (*agen.cast::<crate::generic::eval::CAggGen>()).agg.cast();
-                    for j in 0..naggs {
-                        if !(*gen_agg.add(j as usize)).is_null() {
-                            let acc = ext.add(*off.add(j as usize) as usize);
-                            sift_r3_sp_agg_gen_state_put(
-                                agen.cast(),
-                                j,
-                                acc.cast(),
-                                out_ptr.cast(),
-                            )?;
-                        }
+                for (j, &ga) in gen_agg.iter().enumerate() {
+                    if !ga.is_null() {
+                        let acc = ext.add(offs[j] as usize);
+                        sift_r3_sp_agg_gen_state_put(
+                            agen.cast(),
+                            j as i32,
+                            acc.cast(),
+                            ptr::from_mut(out_r).cast(),
+                        )?;
                     }
                 }
-                while !(*out_ptr.cast::<CSiftHugeBytes>()).len.is_multiple_of(8) {
-                    sift_r3_sp_hbytes_put1(out_ptr.cast(), 0)?;
+                while !out_r.len.is_multiple_of(8) {
+                    sift_r3_sp_hbytes_put1(ptr::from_mut(out_r).cast(), 0)?;
                 }
-                let out_len: usize = (*out_ptr.cast::<CSiftHugeBytes>()).len;
+                let out_len = out_r.len;
                 if out_len > u32::MAX as usize {
                     return Err(SiftError::new(sift_host::SiftErrorKind::Limit {
                         msg: format!("a group record of {out_len} bytes is over 4 GB"),
@@ -472,18 +443,15 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
                         hint: "Use shorter or fewer key and aggregate columns.".into(),
                     }));
                 }
-                let out_buf: *mut u8 = (*out_ptr.cast::<CSiftHugeBytes>()).buf;
                 let len32 = out_len as u32;
-                let mut hdr = crate::common::ByteCursor::new(sift_pg_base::guard::opt_slice_mut(
-                    out_buf, OWN_HDR,
-                ));
+                let mut hdr = crate::common::ByteCursor::new(opt_slice_mut(out_r.buf, OWN_HDR));
                 hdr.put_u32(len32);
                 hdr.put_u32(SIFT_REC_OWN);
                 hdr.put_u64(hash);
                 hdr.put_u64(nulls);
-                sift_r3_sp_own_put_cb(put_fn.cast(), arg.cast(), hash, out_buf, len32)?;
+                sift_r3_sp_own_put_cb(put_fn.cast(), arg.cast(), hash, out_r.buf, len32)?;
             }
-            sift_r3_sp_hbytes_free(out_ptr.cast())
+            sift_r3_sp_hbytes_free(ptr::from_mut(out_r).cast())
         }
     })();
     unsafe { crate::common::status(res, err) }
@@ -498,47 +466,41 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
         unsafe {
             let set = set_from_shape(sh);
             let owner = (*set).owner;
-            let stride = (*owner).stride;
-            let agen = (*owner).r#gen;
-            let naggs = (*(*owner).spec).naggs;
-            let nulls = u64::from_ne_bytes(
-                sift_pg_base::guard::opt_slice(rec.add(16), 8)
-                    .try_into()
-                    .unwrap_or([0; 8]),
-            );
+            let owner_r = &*owner;
+            let (stride, agen) = (owner_r.stride, owner_r.r#gen);
+            let calls_s = calls(&*owner_r.spec);
+            let offs = opt_slice(owner_r.off, calls_s.len());
+            let nulls = u64::from_ne_bytes(opt_slice(rec.add(16), 8).try_into().unwrap_or([0; 8]));
             let merge = &mut *m;
-            let m_ht = merge.ht;
             let mut ext_copy: *mut u8 = merge.ext_copy.cast();
             if ext_copy.is_null() {
-                ext_copy = crate::common::pg_alloc_bytes((*m_ht).cxt, stride as usize, 16, false)?;
+                ext_copy =
+                    crate::common::pg_alloc_bytes((*merge.ht).cxt, stride as usize, 16, false)?;
                 merge.ext_copy = ext_copy.cast();
             }
-            sift_pg_base::guard::opt_slice_mut(ext_copy, stride as usize).copy_from_slice(
-                sift_pg_base::guard::opt_slice(rec.add(OWN_HDR), stride as usize),
-            );
+            opt_slice_mut(ext_copy, stride as usize)
+                .copy_from_slice(opt_slice(rec.add(OWN_HDR), stride as usize));
             let mut at = rec.add(OWN_HDR + stride as usize).cast::<c_char>();
             let slot = group_keys_take(owner, set, merge.ht, nulls, &mut at)?;
             let dst = ht_ext(merge.ht, slot);
             let first = at;
-            let src_bytes = ext_copy.cast::<u8>();
-            for j in 0..naggs {
-                let call = (*(*owner).spec).agg.add(j as usize);
-                let s_acc = src_bytes.add((j as usize) * SIZEOF_AGG_ACC);
+            for (j, call) in calls_s.iter().enumerate() {
+                let s_acc = ext_copy.add(j * SIZEOF_AGG_ACC);
                 let ts = ptr::read_unaligned(s_acc.cast::<SiftTextSlot>());
-                if is_text_slot(&*call) && ts.n > 0 {
+                if is_text_slot(call) && ts.n > 0 {
                     let inl = (ts.pad & SIFT_TSLOT_INLINE as i64) != 0;
                     let same = ts.pad >> TSLOT_SAME_SHIFT;
                     let bytes = if inl {
                         s_acc.add(8).cast::<c_char>()
                     } else if same > 0 {
-                        record_text(&*owner, rec.add(OWN_HDR), first, (same - 1) as i32)
+                        record_text(owner_r, rec.add(OWN_HDR), first, (same - 1) as i32)
                     } else {
                         at
                     };
-                    let d_acc = dst.add(*(*owner).off.add(j as usize) as usize);
+                    let d_acc = dst.add(offs[j] as usize);
                     crate::group::ext::group_ext_merge_text(
                         owner,
-                        &*call,
+                        call,
                         d_acc.cast(),
                         s_acc.cast(),
                         bytes,
@@ -548,35 +510,32 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
                     }
                 }
             }
-            let gen_agg: *const *const c_void = if !agen.is_null() {
-                (*agen.cast::<crate::generic::eval::CAggGen>()).agg.cast()
+            let gen_agg = if !agen.is_null() {
+                opt_slice(
+                    (*agen.cast::<crate::generic::eval::CAggGen>()).agg,
+                    calls_s.len(),
+                )
             } else {
-                ptr::null()
+                &[]
             };
-            for j in 0..naggs {
-                let d_acc = dst.add(*(*owner).off.add(j as usize) as usize);
-                let s_acc = src_bytes.add((j as usize) * SIZEOF_AGG_ACC);
-                if !gen_agg.is_null() && !(*gen_agg.add(j as usize)).is_null() {
-                    let mut next_at = ptr::null();
-                    sift_r3_sp_agg_gen_state_take(
+            for (j, call) in calls_s.iter().enumerate() {
+                let d_acc = dst.add(offs[j] as usize);
+                let s_acc = ext_copy.add(j * SIZEOF_AGG_ACC);
+                if !gen_agg.is_empty() && !gen_agg[j].is_null() {
+                    at = sift_r3_sp_agg_gen_state_take(
                         agen.cast(),
-                        j,
+                        j as i32,
                         d_acc.cast(),
                         s_acc.cast(),
                         at,
-                        &mut next_at,
                     )?;
-                    at = next_at;
-                } else {
-                    let call = (*(*owner).spec).agg.add(j as usize);
-                    if !is_text_slot(&*call) {
-                        sift_r3_sp_merge_acc(
-                            owner.cast(),
-                            call.cast(),
-                            d_acc.cast(),
-                            s_acc.cast(),
-                        )?;
-                    }
+                } else if !is_text_slot(call) {
+                    sift_r3_sp_merge_acc(
+                        owner.cast(),
+                        ptr::from_ref(call).cast(),
+                        d_acc.cast(),
+                        s_acc.cast(),
+                    )?;
                 }
             }
             sift_rs_group_mem_check(owner.cast(), false)
@@ -586,42 +545,40 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
 }
 pub(crate) unsafe fn recycle_sets(g: *mut CSiftAggGroup) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if (*g).spilled {
+        let g_r = &mut *g;
+        if g_r.spilled {
             return Err(sift_host::SiftError::new(
                 sift_host::SiftErrorKind::Invariant {
                     msg: "a state whose tables went to the spill was recycled".into(),
                 },
             ));
         }
-        if (*g).fold_owed {
+        if g_r.fold_owed {
             return Err(sift_host::SiftError::new(
                 sift_host::SiftErrorKind::Invariant {
                     msg: "a state was recycled before its grouping sets were summed".into(),
                 },
             ));
         }
-        let (nsets, spec) = ((*g).nsets, (*g).spec);
-        let naggs = (*spec).naggs;
-        for s in 0..nsets {
-            let set = set_at_mut(g, s);
-            crate::group::compact_emit::group_compact_free(set.cast());
-            if (*set).nk == 0 {
-                let plain: *mut u8 = (*set).plain.cast();
-                sift_pg_base::guard::opt_slice_mut(
-                    plain.cast::<u8>(),
-                    (naggs.max(1).max(0) as usize) * SIZEOF_AGG_ACC,
+        let naggs = (*g_r.spec).naggs;
+        for set in opt_slice_mut(g_r.set, g_r.nsets.max(0) as usize) {
+            crate::group::compact_emit::group_compact_free(ptr::from_mut(set).cast());
+            if set.nk == 0 {
+                opt_slice_mut(
+                    set.plain.cast::<u8>(),
+                    (naggs.max(1) as usize) * SIZEOF_AGG_ACC,
                 )
                 .fill(0);
             } else {
-                crate::hash::table::sift_ht_clear(&raw mut (*set).ht);
+                crate::hash::table::sift_ht_clear(&raw mut set.ht);
             }
-            (*set).plain_row = false;
-            (*set).emitted = false;
-            (*set).last_ng = 0;
-            (*set).last_n = 0;
-            (*set).gid_skip = 0;
+            set.plain_row = false;
+            set.emitted = false;
+            set.last_ng = 0;
+            set.last_n = 0;
+            set.gid_skip = 0;
         }
-        (*g).fold_off = false;
+        g_r.fold_off = false;
         crate::group::dist_ops::group_dist_recycle(g);
         crate::group::rec::group_bulk_free(g.cast());
         Ok(())
@@ -650,40 +607,38 @@ pub(crate) unsafe fn native_group_reset_state(
         if mode == AGG_RESET_RECYCLE as i32 {
             recycle_sets(g)?;
         } else if mode == AGG_RESET_EXPORT as i32 {
-            let (fold, fold_off) = ((*g).fold, (*g).fold_off);
-            let folded = fold >= 0 && !fold_off;
-            let (budget, dist_budget) = ((*g).budget, (*g).dist_budget);
-            let avail = budget.saturating_sub(dist_budget);
-            let nsets = (*g).nsets;
-            let div = if folded { 1 } else { nsets.max(1) } as u64;
-            let (room, stride) = (avail / div / 2, (*g).stride);
+            let g_r = &mut *g;
+            let folded = g_r.fold >= 0 && !g_r.fold_off;
+            let avail = g_r.budget.saturating_sub(g_r.dist_budget);
+            let div = if folded { 1 } else { g_r.nsets.max(1) } as u64;
+            let room = avail / div / 2;
             let cap = prevpower2_32(
                 (SIFT_HT_MIN_SLOTS as u64)
-                    .max((room / (SIZEOF_SLOT64 + 1 + stride as u64)).min(SIFT_SPILL_LOCAL_CAP))
+                    .max((room / (SIZEOF_SLOT64 + 1 + g_r.stride as u64)).min(SIFT_SPILL_LOCAL_CAP))
                     as u32,
             );
-            for s in 0..nsets {
-                let set = set_at_mut(g, s);
-                if (*set).nk > 0 {
-                    let target = if folded && s != fold {
+            for (s, set) in opt_slice_mut(g_r.set, g_r.nsets.max(0) as usize)
+                .iter_mut()
+                .enumerate()
+            {
+                if set.nk > 0 {
+                    let target = if folded && s as i32 != g_r.fold {
                         SIFT_HT_MIN_SLOTS
                     } else {
                         cap
                     };
-                    crate::hash::table::shrink_to(&mut (*set).ht, target)?;
+                    crate::hash::table::shrink_to(&mut set.ht, target)?;
                 }
             }
         }
-        let gkeys = (*g).gkeys;
-        if !gkeys.is_null() && !codes_in_flight {
-            sift_agg_genkeys_reset(gkeys);
+        if !(*g).gkeys.is_null() && !codes_in_flight {
+            sift_agg_genkeys_reset((*g).gkeys);
         }
-        let agen = (*g).r#gen;
-        if !agen.is_null() {
+        if !(*g).r#gen.is_null() {
             (if mode == AGG_RESET_RECYCLE as i32 {
-                crate::leaf::spill_stream::sift_r3_sp_agg_gen_restart(agen.cast())
+                crate::leaf::spill_stream::sift_r3_sp_agg_gen_restart((*g).r#gen.cast())
             } else {
-                crate::leaf::spill_stream::sift_r3_sp_agg_gen_release(agen.cast())
+                crate::leaf::spill_stream::sift_r3_sp_agg_gen_release((*g).r#gen.cast())
             })?;
         }
         if mode == AGG_RESET_SPILL {
@@ -700,14 +655,12 @@ pub(crate) unsafe fn native_values_reset(
     g: *mut CSiftAggGroup,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let nsets = (*g).nsets;
-        for s in 0..nsets {
-            let set = set_at(g, s);
-            let cmp: *const c_void = (*set).cmp.cast();
-            let (nk, cnt) = ((*set).nk, (*set).ht.count);
-            if !cmp.is_null() || (nk > 0 && cnt > 0) {
-                return Ok(());
-            }
+        let g_r = &*g;
+        if opt_slice(g_r.set, g_r.nsets.max(0) as usize)
+            .iter()
+            .any(|set| !set.cmp.is_null() || (set.nk > 0 && set.ht.count > 0))
+        {
+            return Ok(());
         }
         native_group_reset_state(g, AGG_RESET_SPILL)
     }

@@ -27,8 +27,7 @@ pub unsafe fn sift_r3_tf_datum_copy(
     typbyval: bool,
     typlen: i16,
 ) -> Result<usize, SiftError> {
-    let mut res = 0u64;
-    unsafe { sift_r3_datum_copy_in(ptr::null_mut(), d as u64, typbyval, typlen, &mut res)? };
+    let res = unsafe { sift_r3_datum_copy_in(ptr::null_mut(), d as u64, typbyval, typlen)? };
     Ok(res as usize)
 }
 pub unsafe fn sift_r3_tf_flush(
@@ -92,13 +91,10 @@ pub(crate) unsafe fn eval_fold_expr(
 pub unsafe fn sift_r3_tf_slot_getattr(
     slot: *mut HostSlot,
     attno: c_int,
-    out_val: *mut usize,
-    out_null: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(usize, bool), sift_host::SiftError> {
     unsafe {
-        let mut datum = 0;
-        let mut null_flag = 0;
-        let st = crate::guard::call_host(|eb| {
+        let (mut datum, mut null_flag) = (0, 0);
+        crate::guard::call_host(|eb| {
             super::leaves::sift_pg_tf_slot_getattr(
                 i64::from(attno),
                 slot.cast(),
@@ -106,12 +102,8 @@ pub unsafe fn sift_r3_tf_slot_getattr(
                 &mut null_flag,
                 eb,
             )
-        });
-        if st.is_ok() {
-            *out_val = datum as usize;
-            *out_null = null_flag != 0;
-        }
-        st
+        })?;
+        Ok((datum as usize, null_flag != 0))
     }
 }
 pub unsafe fn sift_r3_tf_set_outer_tuple(econtext: *mut PgExprContext, spine: *mut u8) {
@@ -171,44 +163,31 @@ pub unsafe fn sift_r3_tf_group_finish(group: *mut u8) -> Result<(), sift_host::S
 pub unsafe fn sift_r3_tf_alloc_outer_spec(
     spec: *const sift_abi::handles::SiftAggSpec,
     cx: *mut sift_abi::HostMemCtx,
-    out_spec: *mut *mut u8,
-    out_aggs: *mut *mut u8,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(*mut u8, *mut u8), sift_host::SiftError> {
     unsafe {
-        super::direct::try_out(
-            || {
-                let result_spec: *mut u8;
-                let result_aggs: *mut u8;
-                let spec = &*spec.cast_mut().cast::<crate::abi::spec::CSiftAggSpec>();
-                let os = crate::abi::pg_sys::MemoryContextAlloc(
-                    cx.cast(),
-                    core::mem::size_of::<crate::abi::spec::CSiftAggSpec>(),
-                )
-                .cast::<crate::abi::spec::CSiftAggSpec>();
-                let naggs = spec.naggs.max(1) as usize;
-                let oa = crate::abi::pg_sys::MemoryContextAlloc(
-                    cx.cast(),
-                    naggs * core::mem::size_of::<crate::abi::spec::CSiftAggCall>(),
-                )
-                .cast::<crate::abi::spec::CSiftAggCall>();
-                sift_pg_base::guard::copy_opt(spec, os, 1);
-                sift_pg_base::guard::copy_opt(spec.agg, oa, naggs);
-                result_spec = os.cast();
-                result_aggs = oa.cast();
-                (result_spec, result_aggs)
-            },
-            |(result_spec, result_aggs)| {
-                *out_spec = result_spec;
-                *out_aggs = result_aggs;
-            },
-        )
+        super::direct::try_pg(|| {
+            let spec = &*spec.cast::<crate::abi::spec::CSiftAggSpec>();
+            let os = crate::abi::pg_sys::MemoryContextAlloc(
+                cx.cast(),
+                core::mem::size_of::<crate::abi::spec::CSiftAggSpec>(),
+            )
+            .cast::<crate::abi::spec::CSiftAggSpec>();
+            let naggs = spec.naggs.max(1) as usize;
+            let oa = crate::abi::pg_sys::MemoryContextAlloc(
+                cx.cast(),
+                naggs * core::mem::size_of::<crate::abi::spec::CSiftAggCall>(),
+            )
+            .cast::<crate::abi::spec::CSiftAggCall>();
+            sift_pg_base::guard::copy_opt(spec, os, 1);
+            sift_pg_base::guard::copy_opt(spec.agg, oa, naggs);
+            (os.cast(), oa.cast())
+        })
     }
 }
 pub unsafe fn sift_r3_tf_exec_arm_next(
     arm: *mut u8,
-    out_slot: &mut *mut HostSlot,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::leaf::rows_th::sift_r3_th_exec_proc_node(arm.cast(), out_slot) }
+) -> Result<*mut HostSlot, sift_host::SiftError> {
+    unsafe { crate::leaf::rows_th::sift_r3_th_exec_proc_node(arm.cast()) }
 }
 pub unsafe fn sift_r3_tf_run_raw(
     ist: *mut u8,
@@ -275,21 +254,17 @@ pub unsafe fn sift_r3_ps_varstr_cmp(
     vb: *const u8,
     blen: i32,
     collid: u32,
-    cmp_out: &mut i32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<i32, sift_host::SiftError> {
     unsafe {
-        super::direct::try_out(
-            || {
-                i64::from(crate::abi::pg_sys::varstr_cmp(
-                    va.cast_mut().cast(),
-                    i64::from(alen) as core::ffi::c_int,
-                    vb.cast_mut().cast(),
-                    i64::from(blen) as core::ffi::c_int,
-                    collid,
-                ))
-            },
-            |value| *cmp_out = value as i32,
-        )
+        super::direct::try_pg(|| {
+            crate::abi::pg_sys::varstr_cmp(
+                va.cast(),
+                alen as core::ffi::c_int,
+                vb.cast(),
+                blen as core::ffi::c_int,
+                collid,
+            )
+        })
     }
 }
 pub unsafe fn sift_r3_ps_datum_cmp(
@@ -297,17 +272,11 @@ pub unsafe fn sift_r3_ps_datum_cmp(
     collid: u32,
     va: u64,
     vb: u64,
-    cmp_out: &mut i32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<i32, sift_host::SiftError> {
     unsafe {
-        super::direct::try_out(
-            || {
-                i64::from(
-                    crate::abi::pg_sys::FunctionCall2Coll(cmp_fn.cast(), collid, va, vb) as i32,
-                )
-            },
-            |value| *cmp_out = value as i32,
-        )
+        super::direct::try_pg(|| {
+            crate::abi::pg_sys::FunctionCall2Coll(cmp_fn.cast(), collid, va, vb) as i32
+        })
     }
 }
 pub(crate) unsafe fn datum_column(
@@ -334,17 +303,13 @@ pub(crate) unsafe fn datum_column(
 pub unsafe fn sift_r3_ps_src_next(
     s: *mut CSiftAggSource,
     out: *mut CSiftAggBatch,
-    got_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        super::direct::try_out(
-            || {
-                let next_fn: unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool =
-                    *s.cast::<unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool>();
-                u64::from(next_fn(s.cast(), out.cast()))
-            },
-            |got| *got_out = got != 0,
-        )
+        super::direct::try_pg(|| {
+            let next_fn: unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool =
+                *s.cast::<unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool>();
+            next_fn(s.cast(), out.cast())
+        })
     }
 }
 pub unsafe fn sift_r3_ps_src_close(s: *mut CSiftAggSource) {
@@ -354,13 +319,11 @@ pub unsafe fn sift_r3_ps_spill_begin(
     cx: *mut HostMemCtx,
     spec: *const CSiftWinPsSpec,
     max_bytes: u64,
-    out: &mut *mut u8,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*mut u8, sift_host::SiftError> {
     unsafe {
-        super::direct::try_out(
-            || crate::win::spill_run::sift_win_spill_begin(cx, spec.cast_mut(), max_bytes).cast(),
-            |value| *out = value,
-        )
+        super::direct::try_pg(|| {
+            crate::win::spill_run::sift_win_spill_begin(cx, spec, max_bytes).cast()
+        })
     }
 }
 pub unsafe fn sift_r3_ps_spill_put(
@@ -384,13 +347,9 @@ pub unsafe fn sift_r3_ps_spill_read(
     sp: *mut sift_abi::handles::SiftAggSpec,
     m: u16,
     out: *mut CSiftWinSpillOut,
-    got_out: &mut u16,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u16, sift_host::SiftError> {
     unsafe {
-        super::direct::try_out(
-            || crate::win::spill_run::sift_win_spill_read(sp.cast(), m, out),
-            |got| *got_out = got,
-        )
+        super::direct::try_pg(|| crate::win::spill_run::sift_win_spill_read(sp.cast(), m, out))
     }
 }
 pub unsafe fn sift_r3_ps_spill_end(sp: *mut sift_abi::handles::SiftAggSpec) {
@@ -432,7 +391,7 @@ pub unsafe fn sift_r3_gtopk_init_pg(
                 &mut attributes,
                 cx.cast(),
                 desc,
-                items.cast_mut().cast(),
+                items.cast(),
                 &mut support,
                 eb,
             )
@@ -474,7 +433,7 @@ pub unsafe fn sift_r3_gtopk_cmp_item(
 }
 unsafe fn gtopk_cmp_cb(
     sub_op: u64,
-    cb: *mut u8,
+    cb: *const u8,
     ctx: *mut u8,
     i: i32,
     worst: u64,
@@ -512,7 +471,7 @@ pub unsafe fn sift_r3_gtopk_call_compare(
     unsafe {
         gtopk_cmp_cb(
             1,
-            (compare as *const ()).cast_mut().cast(),
+            (compare as *const ()).cast(),
             ctx,
             i,
             worst,
@@ -532,7 +491,7 @@ pub unsafe fn sift_r3_gtopk_call_value_cmp(
     unsafe {
         gtopk_cmp_cb(
             2,
-            (value as *const ()).cast_mut().cast(),
+            (value as *const ()).cast(),
             ctx,
             i,
             worst,
@@ -551,8 +510,8 @@ pub unsafe fn sift_r3_gtopk_row_bytes(
         crate::guard::call_host(|eb| {
             super::leaves::sift_pg_gtopk_row(
                 desc,
-                values.cast_mut().cast(),
-                isnull.cast_mut().cast(),
+                values,
+                isnull,
                 core::ptr::null_mut(),
                 core::ptr::null_mut(),
                 core::ptr::null_mut(),
@@ -562,8 +521,7 @@ pub unsafe fn sift_r3_gtopk_row_bytes(
             )
         })?
     };
-    let size = gtopk_row_value1;
-    Ok(size)
+    Ok(gtopk_row_value1)
 }
 pub unsafe fn sift_r3_gtopk_pack_row(
     desc: *mut sift_abi::PgTupleDesc,
@@ -578,11 +536,11 @@ pub unsafe fn sift_r3_gtopk_pack_row(
         crate::guard::call_host(|eb| {
             super::leaves::sift_pg_gtopk_row(
                 desc,
-                values.cast_mut().cast(),
-                isnull.cast_mut().cast(),
-                dst_values.cast(),
-                dst_isnull.cast(),
-                vbuf.cast(),
+                values,
+                isnull,
+                dst_values,
+                dst_isnull,
+                vbuf,
                 1,
                 &mut gtopk_row_value1,
                 eb,
@@ -608,7 +566,7 @@ pub unsafe fn sift_r3_gtopk_sort_begin(
                 i64::from(nitems),
                 cx.cast(),
                 desc,
-                items.cast_mut().cast(),
+                items.cast(),
                 &mut sort,
                 &mut input,
                 &mut output,
@@ -633,8 +591,8 @@ pub unsafe fn sift_r3_gtopk_sort_put(
                 i64::from(natts),
                 sort.cast(),
                 in_slot.cast(),
-                values.cast_mut().cast(),
-                isnull.cast_mut().cast(),
+                values,
+                isnull,
                 eb,
             )
         })?;
@@ -721,8 +679,8 @@ pub unsafe fn sift_r3_topk_having(
                 qual.cast(),
                 ec.cast(),
                 slot,
-                values.cast_mut().cast(),
-                isnull.cast_mut().cast(),
+                values,
+                isnull,
                 &mut ok,
                 eb,
             )

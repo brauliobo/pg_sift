@@ -27,9 +27,10 @@ unsafe fn table_init_in_ctx(
             shape.ext_stride,
             shape.ext_dist_off,
         )?;
-        (*ht).inline_ext = shape.inline_ext;
+        let ht = &mut *ht;
+        ht.inline_ext = shape.inline_ext;
         if !cxt.is_null() {
-            (*ht).cxt = cxt;
+            ht.cxt = cxt;
         }
         Ok(())
     }
@@ -53,21 +54,21 @@ unsafe fn copy_slot_into(
     src: &CSiftSaltedHT,
     s: *const CSiftAggSlot64,
 ) -> Result<(), SiftError> {
-    let (mut ns, mut found) = (ptr::null_mut(), false);
     unsafe {
         let slot_ref = &*s;
-        if src.key_is_wide {
+        let (ns, _) = if src.key_is_wide {
             let wk = crate::abi::pg_leaves::u64_p::<u32>(slot_ref.key[0]).cast_const();
             let key =
                 table::InsertKey::Wide(wk.add(1).cast(), *wk, ptr::null(), 0, slot_ref.key[1]);
-            table::ht_probe_insert(&mut *dst, slot_ref.hash64, key, false, &mut found, &mut ns)?;
+            table::ht_probe_insert(&mut *dst, slot_ref.hash64, key, false)?
         } else {
-            table::upsert_inline(dst, slot_ref.hash64, &slot_ref.key, &mut found, &mut ns)?;
-        }
-        (*ns).flags = slot_ref.flags;
+            table::upsert_inline(dst, slot_ref.hash64, &slot_ref.key)?
+        };
+        let ns = &mut *ns;
+        ns.flags = slot_ref.flags;
         let dst_ref = &*dst;
         if dst_ref.inline_ext || dst_ref.ext_stride == 0 {
-            (*ns).agg_raw = slot_ref.agg_raw;
+            ns.agg_raw = slot_ref.agg_raw;
         } else {
             sift_pg_base::guard::copy_opt(
                 ht_ext_ptr(src, s),
@@ -91,10 +92,11 @@ pub(crate) unsafe fn init(
 ) -> Result<(), SiftError> {
     unsafe {
         sift_pg_base::guard::opt_slice_mut(tl.cast::<u8>(), size_of::<CSiftTwoLevelHT>()).fill(0);
-        (*tl).shape = *shape;
-        (*tl).cxt = sift_host_current_mcxt();
-        let (sh, cxt) = ((*tl).shape, (*tl).cxt);
-        table_init_in_ctx(&mut (*tl).single, min_slots, &sh, cxt)
+        let tl = &mut *tl;
+        tl.shape = *shape;
+        tl.cxt = sift_host_current_mcxt();
+        let (sh, cxt) = (tl.shape, tl.cxt);
+        table_init_in_ctx(&mut tl.single, min_slots, &sh, cxt)
     }
 }
 pub(crate) fn convert(t: &mut CSiftTwoLevelHT) -> Result<(), SiftError> {
@@ -158,16 +160,19 @@ pub(crate) unsafe fn upsert(
         if !t.two_level && t.single.count >= SIFT_TWOLEVEL_THRESHOLD {
             convert(t)?;
         }
-        if t.two_level {
+        let (slot, f) = if t.two_level {
             let b = tlht_bucket_of(hash);
             let bucket = ensure_bucket(t, b, SIFT_HT_MIN_SLOTS)?;
-            table::upsert_inline(bucket, hash, key, found, out)?;
+            let res = table::upsert_inline(bucket, hash, key)?;
             t.epoch += 1;
             t.bucket_epoch[b] = t.epoch;
+            res
         } else {
-            table::upsert_inline(&mut t.single, hash, key, found, out)?;
-        }
-        t.count += u64::from(!*found);
+            table::upsert_inline(&mut t.single, hash, key)?
+        };
+        *out = slot;
+        *found = f;
+        t.count += u64::from(!f);
     }
     Ok(())
 }
@@ -192,8 +197,9 @@ pub(crate) unsafe fn upsert_batch(
             let hash = *hashes.add(i);
             let b = tlht_bucket_of(hash);
             let bucket = ensure_bucket(t, b, SIFT_HT_MIN_SLOTS)?;
-            let (generation, mut found) = ((*bucket).gen_id, false);
-            table::upsert_inline(bucket, hash, keys.add(i), &mut found, slots.add(i))?;
+            let generation = (*bucket).gen_id;
+            let (slot, found) = table::upsert_inline(bucket, hash, keys.add(i))?;
+            *slots.add(i) = slot;
             if (*bucket).gen_id != generation {
                 for (j, &prev) in sift_pg_base::guard::opt_slice(hashes, i).iter().enumerate() {
                     if tlht_bucket_of(prev) == b {

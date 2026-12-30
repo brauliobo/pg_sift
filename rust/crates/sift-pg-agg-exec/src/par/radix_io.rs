@@ -56,20 +56,20 @@ unsafe fn local_alloc(
 ) -> Result<*mut CSiftRadixLocal, SiftError> {
     let l = palloc0(size_of::<CSiftRadixLocal>())?.cast::<CSiftRadixLocal>();
     unsafe {
-        (*l).coord = c;
-        (*l).shape = sh;
-        (*l).has_ht = has_ht;
+        let (l_r, c_r) = (&mut *l, &*c);
+        l_r.coord = c;
+        l_r.shape = sh;
+        l_r.has_ht = has_ht;
         if has_ht {
-            let lcap = (*c).local_cap;
-            c_try(|| sift_rec_table_init(&raw mut (*l).ht, lcap, &*sh))?;
+            c_try(|| sift_rec_table_init(&raw mut l_r.ht, c_r.local_cap, &*sh))?;
         }
         let cx = mcxt_cur();
         let (stage, stage_own) = sift_pg_base::pg::mcxt::pg_own_box(
             cx,
-            RadixStageBuf::new((*c).n_parts, (*c).radix_bits, (*c).stage_cap),
+            RadixStageBuf::new(c_r.n_parts, c_r.radix_bits, c_r.stage_cap),
         )?;
-        (*l).stage = stage;
-        (*l).stage_own = stage_own.cast();
+        l_r.stage = stage;
+        l_r.stage_own = stage_own.cast();
     }
     Ok(l)
 }
@@ -83,51 +83,48 @@ pub unsafe fn sift_radix_local_new_raw(c: *mut CSiftParCoord) -> *mut CSiftRadix
     unsafe { pwt_pg_entry(|| local_alloc(c, ptr::null(), false)) }
 }
 unsafe fn reserve_chunk(
-    l: *mut CSiftRadixLocal,
-    part: *mut CSiftRadixPart,
+    l: &mut CSiftRadixLocal,
+    part: &mut CSiftRadixPart,
     len: u32,
-    chunk_out: *mut u32,
-    at_out: *mut u32,
-) -> bool {
+) -> Option<(u32, u32)> {
     unsafe {
-        let c = (*l).coord;
+        let c = l.coord;
+        let c_r = &*c;
         loop {
-            let mut cur = 0u32;
+            let (mut chunk, mut at, mut cur) = (0u32, 0u32, 0u32);
             if sift_rs_radix_reserve_fast(
-                (&raw const (*part).head),
+                &raw const part.head,
                 len,
                 SIFT_RADIX_PAYLOAD,
-                chunk_out,
-                at_out,
+                &raw mut chunk,
+                &raw mut at,
                 &raw mut cur,
             ) {
-                return true;
+                return Some((chunk, at));
             }
-            fast_lock_acquire(opaque(&raw mut (*part).rollover));
-            if (((*part).head.load(Ordering::Acquire) >> 32) as u32) != cur {
-                fast_lock_release(opaque(&raw mut (*part).rollover));
+            fast_lock_acquire(opaque(&raw mut part.rollover));
+            if ((part.head.load(Ordering::Acquire) >> 32) as u32) != cur {
+                fast_lock_release(opaque(&raw mut part.rollover));
                 continue;
             }
             let idx = sift_rs_radix_take_chunk(
-                (&raw const (*c).next_free_chunk),
-                (*c).max_chunks,
-                (*c).n_participants,
-                &raw mut (*l).pool_next,
-                &raw mut (*l).pool_end,
+                &raw const c_r.next_free_chunk,
+                c_r.max_chunks,
+                c_r.n_participants,
+                &raw mut l.pool_next,
+                &raw mut l.pool_end,
             );
             if idx == SIFT_RADIX_NO_CHUNK {
-                fast_lock_release(opaque(&raw mut (*part).rollover));
-                return false;
+                fast_lock_release(opaque(&raw mut part.rollover));
+                return None;
             }
-            let ch = chunk_at(c, idx);
-            (*ch).committed.store(0, Ordering::Relaxed);
-            (*ch).next_chunk = cur;
+            let ch = &mut *chunk_at(c, idx);
+            ch.committed.store(0, Ordering::Relaxed);
+            ch.next_chunk = cur;
             let new_head = (u64::from(idx) << 32) | u64::from(len);
-            let _ = (*part).head.swap(new_head, Ordering::AcqRel);
-            fast_lock_release(opaque(&raw mut (*part).rollover));
-            *chunk_out = idx;
-            *at_out = 0;
-            return true;
+            let _ = part.head.swap(new_head, Ordering::AcqRel);
+            fast_lock_release(opaque(&raw mut part.rollover));
+            return Some((idx, 0));
         }
     }
 }
@@ -146,41 +143,43 @@ fn spill_close(l: &mut CSiftRadixLocal) -> Result<(), SiftError> {
     }
     Ok(())
 }
-unsafe fn append_block(l: *mut CSiftRadixLocal, p: u32, blk: &[u8]) -> Result<(), SiftError> {
+unsafe fn append_block(l: &mut CSiftRadixLocal, p: u32, blk: &[u8]) -> Result<(), SiftError> {
     let len = blk.len() as u32;
     unsafe {
-        let c = (*l).coord;
-        let part = &raw mut (*c).parts[p as usize];
-        let (mut idx, mut at) = (0u32, 0u32);
-        if len <= SIFT_RADIX_PAYLOAD && reserve_chunk(l, part, len, &raw mut idx, &raw mut at) {
+        let c = l.coord;
+        let part = &mut (*c).parts[p as usize];
+        if len <= SIFT_RADIX_PAYLOAD
+            && let Some((idx, at)) = reserve_chunk(l, part, len)
+        {
             let ch = chunk_at(c, idx);
             let dst = ch.add(1).cast::<u8>().add(at as usize);
             sift_pg_base::guard::copy_opt(blk.as_ptr(), dst, len as usize);
             (*ch).committed.fetch_add(len, Ordering::AcqRel);
             return Ok(());
         }
-        if !(*l).spill_file.is_null() && (*l).spill_part != p {
-            spill_close(&mut *(l))?;
+        if !l.spill_file.is_null() && l.spill_part != p {
+            spill_close(l)?;
         }
-        if (*l).spill_file.is_null() {
+        if l.spill_file.is_null() {
+            let c_r = &mut *c;
             let w = par_worker_num() + 1;
             invariant_check(
-                w >= 0 && (w as u32) < (*c).n_participants,
+                w >= 0 && (w as u32) < c_r.n_participants,
                 "parallel radix participant index fits the coordinator",
             )?;
-            let name = std::ffi::CString::new(format!("g{}_w{}_p{}", (*c).rescan_gen, w as u32, p))
+            let name = std::ffi::CString::new(format!("g{}_w{}_p{}", c_r.rescan_gen, w as u32, p))
                 .unwrap_or_default();
             let scx = mcxt_create_small(mcxt_cur(), c"sift radix spill")?;
-            (*l).spill_cx = scx;
+            l.spill_cx = scx;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx);
-            let fs = (*c)
+            let fs = c_r
                 .spill_files
                 .as_mut_ptr()
                 .cast::<sift_abi::handles::FileSet>();
-            let bf_res = if !(*l).spill_created[p as usize] {
+            let bf_res = if !l.spill_created[p as usize] {
                 let r = c_try(|| BufFileCreateFileSet(fs, name.as_ptr()));
                 if r.is_ok() {
-                    (*l).spill_created[p as usize] = true;
+                    l.spill_created[p as usize] = true;
                 }
                 r
             } else {
@@ -191,16 +190,16 @@ unsafe fn append_block(l: *mut CSiftRadixLocal, p: u32, blk: &[u8]) -> Result<()
                 })
             };
             drop(_old_mcxt);
-            (*l).spill_file = bf_res?;
-            (*l).spill_part = p;
+            l.spill_file = bf_res?;
+            l.spill_part = p;
         }
-        let sf = (*l).spill_file;
+        let sf = l.spill_file;
         c_try(|| {
             BufFileWrite(sf, (&raw const len).cast(), size_of::<u32>());
             BufFileWrite(sf, blk.as_ptr().cast(), len as usize);
         })?;
-        if (*part).spilled.load(Ordering::Relaxed) == 0 {
-            (*part).spilled.store(1, Ordering::Release);
+        if part.spilled.load(Ordering::Relaxed) == 0 {
+            part.spilled.store(1, Ordering::Release);
         }
     }
     Ok(())
@@ -211,7 +210,8 @@ pub unsafe fn radix_put_inner(
     rec: &[u8],
 ) -> Result<(), SiftError> {
     unsafe {
-        let stage = &mut *(*l).stage;
+        let l = &mut *l;
+        let stage = &mut *l.stage;
         stage.put_rec(hash, rec, |part, blk, _n_items| append_block(l, part, blk))
     }
 }
@@ -221,7 +221,8 @@ pub unsafe fn radix_stage_slot_inner(
     len: u32,
 ) -> Result<*mut u8, SiftError> {
     unsafe {
-        let stage = &mut *(*l).stage;
+        let l = &mut *l;
+        let stage = &mut *l.stage;
         match stage.reserve_slot(hash, len as usize, |part, blk, _n_items| {
             append_block(l, part, blk)
         })? {
@@ -249,23 +250,31 @@ unsafe extern "C" fn local_put_cb(arg: *mut c_void, hash: u64, rec: *const u8, l
 }
 unsafe fn local_flush(l: *mut CSiftRadixLocal) -> Result<(), SiftError> {
     unsafe {
-        let ht = &raw mut (*l).ht;
-        let sh = (*l).shape;
-        let rb = &raw mut (*l).rec;
-        c_try(|| sift_rec_flush_ht(ht, sh, rb, (local_put_cb as *const u8).cast(), l.cast()))?;
-        sift_ht_clear(ht);
+        c_try(|| {
+            sift_rec_flush_ht(
+                &raw mut (*l).ht,
+                (*l).shape,
+                &raw mut (*l).rec,
+                (local_put_cb as *const u8).cast(),
+                l.cast(),
+            )
+        })?;
+        sift_ht_clear(&raw mut (*l).ht);
         (*l).dist_elems = 0;
     }
     Ok(())
 }
 unsafe fn local_room(l: *mut CSiftRadixLocal, kl: u32) -> Result<(), SiftError> {
     unsafe {
-        let ht = &(*l).ht;
-        if ht.count >= ht.grow_at
+        let count = (*l).ht.count;
+        let grow_at = (*l).ht.grow_at;
+        let arena_used = (*l).ht.arena_used;
+        let local_cap = (*(*l).coord).local_cap;
+        if count >= grow_at
             || (*l).dist_elems >= SIFT_PAR_LOCAL_DIST_MAX
-            || (ht.arena_used > 0
-                && (ht.arena_used as usize) + (kl as usize)
-                    > ((*(*l).coord).local_cap as usize) * size_of::<CSiftAggSlot64>())
+            || (arena_used > 0
+                && (arena_used as usize) + (kl as usize)
+                    > (local_cap as usize) * size_of::<CSiftAggSlot64>())
         {
             local_flush(l)?;
         }
@@ -281,9 +290,9 @@ pub unsafe fn sift_radix_local_upsert(
     unsafe {
         pwt_pg_entry(|| {
             local_room(l, 0)?;
-            let ht = &raw mut (*l).ht;
-            let s = c_try(|| sift_ht_upsert(ht, h, k.cast(), f))?;
-            if !*f && !(*(*l).shape).init.is_null() {
+            let l = &mut *l;
+            let s = c_try(|| sift_ht_upsert(&raw mut l.ht, h, k.cast(), f))?;
+            if !*f && !(*l.shape).init.is_null() {
                 call_shape_init(l, s)?;
             }
             Ok(s)
@@ -301,9 +310,9 @@ pub unsafe fn sift_radix_local_upsert_wide(
     unsafe {
         pwt_pg_entry(|| {
             local_room(l, len)?;
-            let ht = &raw mut (*l).ht;
-            let s = c_try(|| sift_ht_upsert_wide(ht, h, k.cast(), len, nl, f))?;
-            if !*f && !(*(*l).shape).init.is_null() {
+            let l = &mut *l;
+            let s = c_try(|| sift_ht_upsert_wide(&raw mut l.ht, h, k.cast(), len, nl, f))?;
+            if !*f && !(*l.shape).init.is_null() {
                 call_shape_init(l, s)?;
             }
             Ok(s)
@@ -315,20 +324,16 @@ struct ShapeInitView {
     _pad: [u8; 24],
     init: Option<unsafe extern "C" fn(*const CSiftRadixShape, *mut CSiftAggSlot64, *mut u8)>,
 }
-unsafe fn call_shape_init(
-    l: *mut CSiftRadixLocal,
-    s: *mut CSiftAggSlot64,
-) -> Result<(), SiftError> {
+unsafe fn call_shape_init(l: &CSiftRadixLocal, s: *mut CSiftAggSlot64) -> Result<(), SiftError> {
     unsafe {
-        let view = &*(*l).shape.cast::<ShapeInitView>();
+        let view = &*l.shape.cast::<ShapeInitView>();
         if let Some(init_fn) = view.init {
-            let ext = if (*l).ht.ext_stride != 0 {
-                sift_ht_ext(&raw const (*l).ht, s)
+            let ext = if l.ht.ext_stride != 0 {
+                sift_ht_ext(&raw const l.ht, s)
             } else {
                 ptr::null_mut()
             };
-            let sh = (*l).shape;
-            c_try(|| init_fn(sh, s, ext))?;
+            c_try(|| init_fn(l.shape, s, ext))?;
         }
     }
     Ok(())
@@ -339,34 +344,31 @@ pub unsafe fn sift_radix_local_ext(l: *mut CSiftRadixLocal, s: *mut CSiftAggSlot
 pub unsafe fn sift_radix_local_dist_add(l: *mut CSiftRadixLocal, s: *mut CSiftAggSlot64, v: u64) {
     unsafe {
         pwt_pg_entry(|| {
-            let ext = sift_ht_ext(&raw const (*l).ht, s);
-            let setp = ext
-                .add((*(*l).shape).ext_dist_off as usize)
-                .cast::<*mut u8>();
+            let l = &mut *l;
+            let ext = sift_ht_ext(&raw const l.ht, s);
+            let setp = ext.add((*l.shape).ext_dist_off as usize).cast::<*mut u8>();
             if (*setp).is_null() {
-                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*l).ht.cxt);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(l.ht.cxt);
                 let r = c_try(|| sift_dist_new());
                 drop(_old_mcxt);
                 *setp = r?.cast();
             }
-            let set = *setp;
-            let added = c_try(|| sift_dist_add(set.cast(), v))?;
-            (*l).dist_elems = (*l).dist_elems.wrapping_add(u32::from(added));
+            let added = c_try(|| sift_dist_add((*setp).cast(), v))?;
+            l.dist_elems = l.dist_elems.wrapping_add(u32::from(added));
             Ok(())
         });
     }
 }
 unsafe fn local_free(l: *mut CSiftRadixLocal) -> Result<(), SiftError> {
     unsafe {
-        spill_close(&mut *(l))?;
-        if (*l).has_ht {
-            sift_ht_destroy(&raw mut (*l).ht);
+        let l_r = &mut *l;
+        spill_close(l_r)?;
+        if l_r.has_ht {
+            sift_ht_destroy(&raw mut l_r.ht);
         }
-        let own = (*l).stage_own;
-        c_try(|| sift_rs_owned_drop(own.cast()))?;
-        if !(*l).rec.p.is_null() {
-            let rp: *mut u8 = (*l).rec.p.cast();
-            c_try(|| pfree(rp.cast()))?;
+        c_try(|| sift_rs_owned_drop(l_r.stage_own.cast()))?;
+        if !l_r.rec.p.is_null() {
+            c_try(|| pfree(l_r.rec.p.cast()))?;
         }
         c_try(|| pfree(l.cast()))?;
     }
@@ -378,13 +380,20 @@ pub unsafe fn sift_radix_local_finish(l: *mut CSiftRadixLocal) {
             if (*l).has_ht {
                 local_flush(l)?;
             }
-            let stage = &mut *(*l).stage;
-            stage.flush_all(|part, blk, _n_items| append_block(l, part, blk))?;
-            let pi = stage.part_items();
-            let c = (*l).coord;
-            for (p, &cnt) in pi.iter().enumerate().take((*c).n_parts as usize) {
-                if cnt != 0 {
-                    (*c).parts[p].est_rows.fetch_add(cnt, Ordering::Relaxed);
+            {
+                let l_r = &mut *l;
+                let stage = &mut *l_r.stage;
+                stage.flush_all(|part, blk, _n_items| append_block(l_r, part, blk))?;
+                let c = &*l_r.coord;
+                for (p, &cnt) in stage
+                    .part_items()
+                    .iter()
+                    .enumerate()
+                    .take(c.n_parts as usize)
+                {
+                    if cnt != 0 {
+                        c.parts[p].est_rows.fetch_add(cnt, Ordering::Relaxed);
+                    }
                 }
             }
             local_free(l)
@@ -419,9 +428,9 @@ pub unsafe fn sift_radix_spill_reader_free(sr: *mut CSiftRadixSpillReader) {
     }
     unsafe {
         pwt_pg_entry(|| {
-            if !(*sr).buf.is_null() {
-                let b: *mut u8 = (*sr).buf.cast();
-                c_try(|| pfree(b.cast()))?;
+            let buf = (*sr).buf;
+            if !buf.is_null() {
+                c_try(|| pfree(buf.cast()))?;
             }
             c_try(|| pfree(sr.cast()))
         });
@@ -436,7 +445,8 @@ pub unsafe fn radix_scan_part_inner(
     arg: *mut u8,
 ) -> Result<(), SiftError> {
     unsafe {
-        let pt = &(*c).parts[part as usize];
+        let c_r = &mut *c;
+        let pt = &c_r.parts[part as usize];
         let mut i = (pt.head.load(Ordering::Acquire) >> 32) as u32;
         while i != SIFT_RADIX_NO_CHUNK {
             let ch = chunk_at(c, i);
@@ -455,23 +465,23 @@ pub unsafe fn radix_scan_part_inner(
                 buf: ptr::null_mut(),
             };
             let pooled = !sr_in.is_null();
-            let sr = if pooled { sr_in } else { &raw mut loc };
-            if pooled && ((*sr).rescan_gen != (*c).rescan_gen || (*sr).n_parts != (*c).n_parts) {
-                (*sr).rescan_gen = (*c).rescan_gen;
-                (*sr).n_parts = (*c).n_parts;
+            let sr = if pooled { &mut *sr_in } else { &mut loc };
+            if pooled && (sr.rescan_gen != c_r.rescan_gen || sr.n_parts != c_r.n_parts) {
+                sr.rescan_gen = c_r.rescan_gen;
+                sr.n_parts = c_r.n_parts;
             }
-            if (*sr).buf.is_null() {
-                (*sr).cap = SIFT_RADIX_PAYLOAD;
-                (*sr).buf = mcxt_alloc((*sr).cx, (*sr).cap as usize)?.cast();
+            if sr.buf.is_null() {
+                sr.cap = SIFT_RADIX_PAYLOAD;
+                sr.buf = mcxt_alloc(sr.cx, sr.cap as usize)?.cast();
             }
             fast_barrier();
-            let nw = (*c).n_participants.min(SIFT_RADIX_MAX_WORKERS as u32);
-            let fs = (*c)
+            let nw = c_r.n_participants.min(SIFT_RADIX_MAX_WORKERS as u32);
+            let fs = c_r
                 .spill_files
                 .as_mut_ptr()
                 .cast::<sift_abi::handles::FileSet>();
             for w in 0..nw {
-                let name = std::ffi::CString::new(format!("g{}_w{}_p{}", (*c).rescan_gen, w, part))
+                let name = std::ffi::CString::new(format!("g{}_w{}_p{}", c_r.rescan_gen, w, part))
                     .unwrap_or_default();
                 let f = c_try(|| BufFileOpenFileSet(fs, name.as_ptr(), PG_O_RDONLY, true))?;
                 if f.is_null() {
@@ -493,27 +503,24 @@ pub unsafe fn radix_scan_part_inner(
                             None,
                         ));
                     }
-                    if len > (*sr).cap {
-                        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*sr).cx);
-                        let nb = if !(*sr).buf.is_null() {
-                            let oldb = (*sr).buf.cast::<u8>();
-                            repalloc_huge_try(oldb, len as usize)
+                    if len > sr.cap {
+                        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.cx);
+                        let nb = if !sr.buf.is_null() {
+                            repalloc_huge_try(sr.buf, len as usize)
                         } else {
-                            mcxt_alloc_huge((*sr).cx, len as usize, false)
+                            mcxt_alloc_huge(sr.cx, len as usize, false)
                         };
                         drop(_old_mcxt);
-                        (*sr).buf = nb?.cast();
-                        (*sr).cap = len;
+                        sr.buf = nb?.cast();
+                        sr.cap = len;
                     }
-                    let bp = (*sr).buf;
-                    c_try(|| BufFileReadExact(f, bp.cast(), len as usize))?;
-                    c_try(|| fn_cb(arg.cast(), bp, len))?;
+                    c_try(|| BufFileReadExact(f, sr.buf.cast(), len as usize))?;
+                    c_try(|| fn_cb(arg.cast(), sr.buf, len))?;
                 }
                 c_try(|| BufFileClose(f))?;
             }
-            if !pooled && !(*sr).buf.is_null() {
-                let bp: *mut u8 = (*sr).buf.cast();
-                c_try(|| pfree(bp.cast()))?;
+            if !pooled && !sr.buf.is_null() {
+                c_try(|| pfree(sr.buf.cast()))?;
             }
         }
     }
@@ -567,33 +574,32 @@ pub unsafe extern "C" fn sift_radix_sink_new(
 ) -> *mut CSiftRadixSink {
     unsafe {
         pwt_pg_entry(|| {
-            let s = palloc0(size_of::<CSiftRadixSink>())?.cast::<CSiftRadixSink>();
-            (*s).mqh = mqh;
-            (*s).consume = consume;
-            (*s).arg = arg;
+            let s = &mut *palloc0(size_of::<CSiftRadixSink>())?.cast::<CSiftRadixSink>();
+            s.mqh = mqh;
+            s.consume = consume;
+            s.arg = arg;
             if !mqh.is_null() {
                 let cx = mcxt_cur();
                 let (rs, own) = sift_pg_base::pg::mcxt::pg_own_box(
                     cx,
                     RadixSinkBuf::new(SIFT_RADIX_PAYLOAD as usize),
                 )?;
-                (*s).rs = rs;
-                (*s).own = own.cast();
+                s.rs = rs;
+                s.own = own.cast();
             }
-            Ok(s)
+            Ok(ptr::from_mut(s))
         })
     }
 }
 pub unsafe extern "C" fn sift_radix_sink_put(s: *mut CSiftRadixSink, rec: *const c_void, len: u32) {
     unsafe {
         pwt_pg_entry(|| {
-            if (*s).mqh.is_null() {
-                let (cb, a) = ((*s).consume, (*s).arg);
-                c_try(|| cb(a, rec, len))
+            let s = &*s;
+            if s.mqh.is_null() {
+                c_try(|| (s.consume)(s.arg, rec, len))
             } else {
                 let bytes = crate::guard::opt_slice(rec.cast::<u8>(), len as usize);
-                let mqh = (*s).mqh;
-                (&mut *(*s).rs).put(bytes, |chunk| sink_send(mqh, chunk))
+                (&mut *s.rs).put(bytes, |chunk| sink_send(s.mqh, chunk))
             }
         });
     }
@@ -601,10 +607,12 @@ pub unsafe extern "C" fn sift_radix_sink_put(s: *mut CSiftRadixSink, rec: *const
 pub unsafe extern "C" fn sift_radix_sink_finish(s: *mut CSiftRadixSink) {
     unsafe {
         pwt_pg_entry(|| {
-            if !(*s).mqh.is_null() {
-                let mqh = (*s).mqh;
-                (&mut *(*s).rs).finish(|chunk| sink_send(mqh, chunk))?;
-                let own = (*s).own;
+            let (mqh, rs, own) = {
+                let s = &*s;
+                (s.mqh, s.rs, s.own)
+            };
+            if !mqh.is_null() {
+                (&mut *rs).finish(|chunk| sink_send(mqh, chunk))?;
                 c_try(|| sift_rs_owned_drop(own.cast()))?;
             }
             c_try(|| pfree(s.cast()))

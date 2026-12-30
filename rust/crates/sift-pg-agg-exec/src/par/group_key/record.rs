@@ -52,13 +52,14 @@ unsafe fn radix_reserve_local(o: *mut CRadixOut, part: u32, len: u32) -> *mut u8
     let ro = o.cast::<CRadixOut>();
     let pi = part as usize;
     unsafe {
-        let fill = u32::from((*ro).fill[pi]);
+        let ro = &mut *ro;
+        let fill = u32::from(ro.fill[pi]);
         if len > SIFT_RADIX_LINE as u32 - fill {
             return sift_radix_reserve_flush(ro, part, len).cast::<u8>();
         }
-        (*ro).fill[pi] = (fill + len) as u8;
-        (*ro).st[pi].nrec += 1;
-        (*ro).line[pi].0.as_mut_ptr().add(fill as usize)
+        ro.fill[pi] = (fill + len) as u8;
+        ro.st[pi].nrec += 1;
+        ro.line[pi].0.as_mut_ptr().add(fill as usize)
     }
 }
 unsafe fn put_words(

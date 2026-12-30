@@ -66,18 +66,17 @@ const _: () = assert!(core::mem::size_of::<PipeSeriesCur>() <= 16 * 8);
 pub unsafe fn pipe_series_begin(a: &mut CPipePgArgs) -> Result<(), SiftError> {
     let p = a.pipe.cast::<CSiftAggPipe>();
     unsafe {
-        let pr = &mut *p;
-        let xs = &(*(*pr.spec).ext).series;
+        let xs = &(*(*(*p).spec).ext).series;
         let b = a.ptr_a.cast::<CSiftAggPipeBatch>();
         let sc = &mut *a.ptr_b.cast::<PipeSeriesCur>();
-        if pr.series_b.is_null() {
-            pr.series_b = crate::pipe::payload::batch_new(p, 0)?;
+        if (*p).series_b.is_null() {
+            (*p).series_b = crate::pipe::payload::batch_new(p, 0)?;
         }
-        sc.nb = pr.series_b;
+        sc.nb = (*p).series_b;
         sc.cur = CSiftSeriesCursor::default();
         sc.r#in = sift_series_in(xs.r#type, xs.step, xs.left);
-        sc.r#in.lo = direct::key_expr_derive(p, pr.series_lo.cast(), b, (*b).bs)?;
-        sc.r#in.hi = direct::key_expr_derive(p, pr.series_hi.cast(), b, (*b).bs)?;
+        sc.r#in.lo = direct::key_expr_derive(p, (*p).series_lo.cast(), b, (*b).bs)?;
+        sc.r#in.hi = direct::key_expr_derive(p, (*p).series_hi.cast(), b, (*b).bs)?;
         sc.r#in.active = (*(*b).bs).mask.as_ptr();
         sc.r#in.n = (*(*b).bs).n_raw;
         Ok(())
@@ -103,16 +102,15 @@ pub unsafe fn pipe_series_next(a: &mut CPipePgArgs) -> Result<(), SiftError> {
     let p = a.pipe.cast::<CSiftAggPipe>();
     unsafe {
         {
-            let pr = &mut *p;
             let b = a.ptr_a.cast::<CSiftAggPipeBatch>();
             let sc = &mut *a.ptr_b.cast::<PipeSeriesCur>();
-            let s = pr.pay_slot[PIPE_SERIES_DIM] as usize;
+            let s = (*p).pay_slot[PIPE_SERIES_DIM] as usize;
             let nb = &mut *sc.nb;
             let valid_ptr = nb.valid.add(s * VEC_WORDS);
             let m = sift_series_expand(
                 &sc.r#in,
                 &mut sc.cur,
-                pr.series_row,
+                (*p).series_row,
                 (*nb.data.add(s)).cast::<i64>(),
                 valid_ptr,
                 VEC_LEN as u32,
@@ -120,7 +118,7 @@ pub unsafe fn pipe_series_next(a: &mut CPipePgArgs) -> Result<(), SiftError> {
             a.ptr_c = ptr::null_mut();
             if m > 0 {
                 check_interrupts()?;
-                sift_agg_pipe_pairs_of(p, nb, b, pr.nfact, pr.series_row, m);
+                sift_agg_pipe_pairs_of(p, nb, b, (*p).nfact, (*p).series_row, m);
                 *nb.vec.add(s) = CSiftVec {
                     data: (*nb.data.add(s)).cast(),
                     valid: valid_ptr,
@@ -155,10 +153,11 @@ pub unsafe fn pipe_filter_residual_head(a: &mut CPipePgArgs) -> Result<(), SiftE
             (*b).bs
         };
         direct::resid_filter(p, b, target, a.i32_a, a.i32_b, true)?;
-        let (act, all) = sift_agg_vexpr::pipe::count_active(&(*target).mask, (*target).n_raw);
-        (*target).n_active = act;
-        (*target).all_active = all;
-        (*target).has_sel = false;
+        let target = &mut *target;
+        let (act, all) = sift_agg_vexpr::pipe::count_active(&target.mask, target.n_raw);
+        target.n_active = act;
+        target.all_active = all;
+        target.has_sel = false;
         a.u32_a = u32::from(act);
         Ok(())
     }
@@ -169,10 +168,11 @@ pub unsafe fn pipe_filter_residual(a: &mut CPipePgArgs) -> Result<(), SiftError>
         let b = a.ptr_a.cast::<CSiftAggPipeBatch>();
         let target = (*b).bs;
         direct::resid_filter(p, b, target, a.i32_a, a.i32_b, false)?;
-        let (act, all) = sift_agg_vexpr::pipe::count_active(&(*target).mask, (*target).n_raw);
-        (*target).n_active = act;
-        (*target).all_active = all;
-        (*target).has_sel = false;
+        let target = &mut *target;
+        let (act, all) = sift_agg_vexpr::pipe::count_active(&target.mask, target.n_raw);
+        target.n_active = act;
+        target.all_active = all;
+        target.has_sel = false;
         a.u32_a = u32::from(act);
         Ok(())
     }
@@ -281,10 +281,7 @@ pub unsafe fn pg_check_filter_raises_rs(
     b: *mut CSiftAggPipeBatch,
 ) -> Result<(), SiftError> {
     unsafe {
-        let pr = &mut *p;
-        let br = &mut *b;
-        let pv = PipeView::new(pr);
-        let Some(sp) = pv.spec() else {
+        let Some(sp) = (*p).spec.as_ref() else {
             return Ok(());
         };
         if sp.nfilters == 0 {
@@ -294,34 +291,34 @@ pub unsafe fn pg_check_filter_raises_rs(
         if clauses.is_null() {
             return Ok(());
         }
-        let Some(gate) = pv.gate() else {
+        let Some(gate) = (*p).gate.as_ref() else {
             return Ok(());
         };
-        let njoined = pr.njoined.max(0) as usize;
+        let njoined = (*p).njoined.max(0) as usize;
         let joined_off = opt_slice(gate.joined_off, njoined);
-        let joined_s = opt_slice(pr.joined, njoined);
-        let vec_s = opt_slice_mut(br.vec, pv.nslots());
+        let joined_s = opt_slice((*p).joined, njoined);
+        let jbase = (*p).pay_slot[SIFT_AGG_JOINED_DIM] as usize;
         for j in 0..njoined {
             let off = joined_off.get(j).copied().unwrap_or(false);
             if !off {
-                let dst_slot = pr.pay_slot[SIFT_AGG_JOINED_DIM] as usize + j;
-                vec_s[dst_slot] = *direct::key_expr_derive(p, joined_s[j].cast(), b, br.bs)?;
+                let dst_slot = jbase + j;
+                *(*b).vec.add(dst_slot) = *direct::key_expr_derive(p, joined_s[j].cast(), b, (*b).bs)?;
             }
         }
         let fvec = spec_fvec(sp);
         let nfcols = (sp.nfcols.max(0) as usize).min(SIFT_AGG_MAX_FCOLS);
-        let arg_slots = pv.arg_slots(fvec + nfcols);
+        let arg_slots = opt_slice((*p).arg_slot, fvec + nfcols);
         let filter_cols = opt_slice(gate.filter_col, fvec + nfcols);
         let mut fvecs = [ptr::null_mut::<CSiftVec>(); SIFT_AGG_MAX_FCOLS];
         for (i, fv) in fvecs.iter_mut().enumerate().take(nfcols) {
             let sl = arg_slots[fvec + i];
             *fv = if sl >= 0 {
-                br.vec.add(sl as usize)
+                (*b).vec.add(sl as usize)
             } else {
                 ptr::null_mut()
             };
         }
-        let bs = &*br.bs;
+        let bs = &*(*b).bs;
         let clauses_s = opt_slice(clauses, sp.nfilters.max(0) as usize);
         let mut bits = [0u64; VEC_WORDS];
         for (f, cl) in clauses_s.iter().enumerate() {
@@ -348,7 +345,7 @@ pub unsafe fn pg_check_filter_raises_rs(
                 }
             }
             for (v, &fcol) in filter_cols.iter().enumerate().take(fvec) {
-                if sift_agg_vec_fclause(pr.spec, v as i32) == (f as i32 + 1) && fcol >= 0 {
+                if sift_agg_vec_fclause((*p).spec, v as i32) == (f as i32 + 1) && fcol >= 0 {
                     bits = [0u64; VEC_WORDS];
                     sift_clause_eval(
                         cl,
@@ -372,29 +369,25 @@ pub unsafe fn pg_reach_groups_rs(
     rowwise: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let pr = &mut *p;
-        let br = &mut *b;
-        let bs = &*br.bs;
+        let bs = &*(*b).bs;
         let sel = SelView::new(bs);
-        let pv = PipeView::new(pr);
-        let nslots = pv.nslots();
-        let njoined = pr.njoined.max(0) as usize;
-        let joined_off = pv
-            .gate()
+        let njoined = (*p).njoined.max(0) as usize;
+        let joined_off = (*p)
+            .gate
+            .as_ref()
             .map_or(&[][..], |g| opt_slice(g.joined_off, njoined));
-        let joined_s = opt_slice(pr.joined, njoined);
-        let jbase = pr.pay_slot[SIFT_AGG_JOINED_DIM] as usize;
+        let joined_s = opt_slice((*p).joined, njoined);
+        let jbase = (*p).pay_slot[SIFT_AGG_JOINED_DIM] as usize;
         if rowwise {
-            let joined_valid = opt_slice_mut(pr.joined_valid, njoined);
             for j in 0..njoined {
                 let s = jbase + j;
                 let off = joined_off.get(j).copied().unwrap_or(false);
                 if off {
-                    init_null_joined_vec(pr, br, bs, j, s)?;
-                    joined_valid[j] = false;
+                    init_null_joined_vec(&mut *p, &mut *b, bs, j, s)?;
+                    *(*p).joined_valid.add(j) = false;
                 } else {
                     direct::derive_row_begin(joined_s[j].cast())?;
-                    joined_valid[j] = sel.all_active();
+                    *(*p).joined_valid.add(j) = sel.all_active();
                 }
             }
             for r_u in sel.iter_active() {
@@ -404,16 +397,21 @@ pub unsafe fn pg_reach_groups_rs(
                     if off {
                         continue;
                     }
-                    direct::derive_row_step(p, joined_s[j].cast(), b, &mut joined_valid[j], r)?;
+                    direct::derive_row_step(
+                        p,
+                        joined_s[j].cast(),
+                        b,
+                        &mut *(*p).joined_valid.add(j),
+                        r,
+                    )?;
                 }
             }
-            let vec_s = opt_slice_mut(br.vec, nslots);
             for j in 0..njoined {
                 let off = joined_off.get(j).copied().unwrap_or(false);
                 if !off {
                     let derived =
-                        direct::derive_row_end(joined_s[j].cast(), br.bs, joined_valid[j])?;
-                    vec_s[jbase + j] = *derived;
+                        direct::derive_row_end(joined_s[j].cast(), (*b).bs, *(*p).joined_valid.add(j))?;
+                    *(*b).vec.add(jbase + j) = *derived;
                 }
             }
         } else {
@@ -421,16 +419,16 @@ pub unsafe fn pg_reach_groups_rs(
                 let s = jbase + j;
                 let off = joined_off.get(j).copied().unwrap_or(false);
                 if off {
-                    init_null_joined_vec(pr, br, bs, j, s)?;
+                    init_null_joined_vec(&mut *p, &mut *b, bs, j, s)?;
                 } else {
-                    let derived = *direct::key_expr_derive(p, joined_s[j].cast(), b, br.bs)?;
-                    opt_slice_mut(br.vec, nslots)[s] = derived;
+                    let derived = *direct::key_expr_derive(p, joined_s[j].cast(), b, (*b).bs)?;
+                    *(*b).vec.add(s) = derived;
                 }
             }
         }
-        bind_batch_vecs(pr, br);
+        bind_batch_vecs(&mut *p, &mut *b);
         direct::reach_sink_group(p, b)?;
-        pr.rows_out += u64::from(bs.n_active);
+        (*p).rows_out += u64::from(bs.n_active);
         Ok(())
     }
 }

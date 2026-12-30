@@ -70,15 +70,16 @@ impl GpuQueryBox {
         let n = unsafe { pg_alloc_cx(self.cx, size_of::<CSiftVexprNode>(), true) }?
             .cast::<CSiftVexprNode>();
         unsafe {
-            (*n).kind = kind;
-            (*n).r#type = ty;
+            let n = &mut *n;
+            n.kind = kind;
+            n.r#type = ty;
             if !a.is_null() {
-                (*n).args[(*n).nargs as usize] = a;
-                (*n).nargs += 1;
+                n.args[n.nargs as usize] = a;
+                n.nargs += 1;
             }
             if !b.is_null() {
-                (*n).args[(*n).nargs as usize] = b;
-                (*n).nargs += 1;
+                n.args[n.nargs as usize] = b;
+                n.nargs += 1;
             }
         }
         Ok(n)
@@ -360,13 +361,13 @@ impl GpuQueryBox {
         self.zones = scan;
         let mut qual_count = 0;
         crate::guard::call_host(|_| unsafe {
-            vector::sift_vx_length(quals.cast_mut().cast(), &mut qual_count)
+            vector::sift_vx_length(quals.cast_mut(), &mut qual_count)
         })?;
         let nq = qual_count as c_int;
         for i in 0..nq {
             let mut qual = ptr::null_mut();
             crate::guard::call_host(|_| unsafe {
-                vector::sift_vx_nth(quals.cast_mut().cast(), i64::from(i), &mut qual)
+                vector::sift_vx_nth(quals.cast_mut(), i64::from(i), &mut qual)
             })?;
             let mut tag = 0;
             unsafe { crate::shared::externs::sift_gpu_pg_tag(qual.cast(), &mut tag) };

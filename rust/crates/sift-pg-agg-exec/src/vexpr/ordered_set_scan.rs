@@ -556,8 +556,9 @@ pub unsafe fn open_scan_run_inner(
                     };
                     open_scan_filter(&mut fa)?;
                 }
-                (*stats).batches += 1;
-                (*stats).rows += u64::from(bs.n_active);
+                let stats = &mut *stats;
+                stats.batches += 1;
+                stats.rows += u64::from(bs.n_active);
                 pipe_run_inner(pipe, os.fact.as_ptr(), &mut bs)?;
             }
             Ok(())

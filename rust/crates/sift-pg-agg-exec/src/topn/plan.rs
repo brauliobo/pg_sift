@@ -137,16 +137,17 @@ pub unsafe extern "C" fn sift_agg_topn_explain(
 }
 pub unsafe fn sift_agg_topn_tournament_keys_ok(spec: *const CSiftAggTopNSpec) -> bool {
     unsafe {
-        if (*spec).is_table {
-            let ops = sift_store_ops_for_oid((*spec).indexoid, true)
+        let spec = &*spec;
+        if spec.is_table {
+            let ops = sift_store_ops_for_oid(spec.indexoid, true)
                 .cast::<crate::abi::win_topn::CSiftStoreOps>();
             if ops.is_null() || cstr_from_ptr((*ops).name) != "f2" {
                 return false;
             }
         }
-        for k in 0..((*spec).nkeys as usize) {
-            if !(*spec).keyexpr[k].is_null()
-                || !sift_agg_exec::win::plan::topn_int_order_type((*spec).key[k].typid)
+        for k in 0..(spec.nkeys as usize) {
+            if !spec.keyexpr[k].is_null()
+                || !sift_agg_exec::win::plan::topn_int_order_type(spec.key[k].typid)
             {
                 return false;
             }
@@ -297,10 +298,11 @@ pub unsafe fn shape_ok(
             }
         }
         let lopt = ((fl >> 16) & 0xffff) as u32;
-        (*spec).limit = lc.cast();
-        (*spec).offset = lo.cast();
-        (*spec).with_ties = lopt == PG_LIMIT_WITH_TIES;
-        Ok(lopt == PG_LIMIT_COUNT || (*spec).with_ties)
+        let spec = &mut *spec;
+        spec.limit = lc.cast();
+        spec.offset = lo.cast();
+        spec.with_ties = lopt == PG_LIMIT_WITH_TIES;
+        Ok(lopt == PG_LIMIT_COUNT || spec.with_ties)
     }
 }
 #[derive(Debug)]
@@ -560,18 +562,14 @@ pub unsafe fn compile_quals(p: &mut TopNPlan) -> Result<bool, SiftError> {
 pub unsafe fn sift_agg_topn_leading_key_ordered(spec: *const CSiftAggTopNSpec) -> bool {
     unsafe {
         pwt_pg_entry(|| {
-            let att = i32::from((*spec).key[0].attno);
+            let spec = &*spec;
+            let att = i32::from(spec.key[0].attno);
             Ok(
-                c_try(|| sift_agg_col_order_ok((*spec).key[0].typid, (*spec).collation[0], true))?
+                c_try(|| sift_agg_col_order_ok(spec.key[0].typid, spec.collation[0], true))?
                     && c_try(|| {
-                        sift_agg_rel_sorted_by(
-                            (*spec).indexoid,
-                            (*spec).is_table,
-                            &raw const att,
-                            1,
-                        )
+                        sift_agg_rel_sorted_by(spec.indexoid, spec.is_table, &raw const att, 1)
                     })?
-                    && (*spec).order[0].desc == (*spec).order[0].nulls_first,
+                    && spec.order[0].desc == spec.order[0].nulls_first,
             )
         })
     }

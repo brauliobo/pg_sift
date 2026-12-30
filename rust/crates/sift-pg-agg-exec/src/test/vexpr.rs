@@ -78,9 +78,10 @@ impl<'a> VxParser<'a> {
     ) -> TestResult<*mut CSiftVexprNode> {
         let n = self.alloc(SVX_COL, ty)?;
         unsafe {
-            (*n).aux = aux;
-            (*n).scale = scale;
-            (*n).prec = prec;
+            let n = &mut *n;
+            n.aux = aux;
+            n.scale = scale;
+            n.prec = prec;
         }
         Ok(n)
     }
@@ -177,7 +178,8 @@ impl<'a> VxParser<'a> {
                 (*n).scale = i16::from(op.as_bytes()[6] - b'0');
                 (*n).args[0] = arg0;
                 (*n).nargs = 1;
-                (*n).r#type = if (*arg0).r#type == SVEC_I32 || (*arg0).r#type == SVEC_NUM64 {
+                let arg0 = &*arg0;
+                (*n).r#type = if arg0.r#type == SVEC_I32 || arg0.r#type == SVEC_NUM64 {
                     SVEC_NUM64
                 } else {
                     SVEC_NUM128
@@ -337,8 +339,9 @@ fn compile_vx_text(text: &str, prog: &mut CSiftVexprProg) -> TestResult<(bool, i
             zone: check_zone()?.cast(),
         };
         let root = parser.parse_expr()?;
-        let ts_kind = if (*root).kind == SVX_DATE_TRUNC {
-            if (*root).zone.is_null() { 1 } else { 2 }
+        let root = &*root;
+        let ts_kind = if root.kind == SVX_DATE_TRUNC {
+            if root.zone.is_null() { 1 } else { 2 }
         } else {
             0
         };

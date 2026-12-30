@@ -60,15 +60,16 @@ unsafe fn unsafe_wk(
 pub unsafe extern "C" fn sift_agg_par_distinct_why(sp: *const CSiftAggSpec) -> *const c_char {
     unsafe {
         let (mut nd, mut ht) = (0u32, false);
-        for j in 0..((*sp).naggs as usize) {
-            let a = (*sp).agg.add(j);
+        let sp = &*sp;
+        for j in 0..(sp.naggs as usize) {
+            let a = sp.agg.add(j);
             if is_distinct_kind((*a).kind) {
                 nd += 1;
             }
             ht |= agg_has_record_tail(&*a);
         }
         let max_d = sift_host_limit_get(c"par_dist".as_ptr(), u16::MAX as i64) as u32;
-        sift_rs_par_distinct_why(nd, ht, (*sp).nkeys, (*sp).nsets, max_d)
+        sift_rs_par_distinct_why(nd, ht, sp.nkeys, sp.nsets, max_d)
     }
 }
 unsafe fn stmt_ser_why(
@@ -308,9 +309,10 @@ unsafe fn lk_ser_why(
 }
 unsafe fn sources_par(sp: *const CSiftAggSpec) -> Result<bool, SiftError> {
     unsafe {
-        let n = (*sp).nparts.max(1);
+        let sp = &*sp;
+        let n = sp.nparts.max(1);
         let mut str_mode = false;
-        let bgt = sift_mem_raw_bytes(if (*sp).rows {
+        let bgt = sift_mem_raw_bytes(if sp.rows {
             SIFT_BUDGET_WORK_MEM
         } else {
             SIFT_BUDGET_HASH_MEM
@@ -571,10 +573,11 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                         tl = false;
                         break;
                     }
-                    if !(*ops).jsonb.is_null() && !(*(*ops).jsonb).two_stream_specs.is_null() {
+                    let ops = &*ops;
+                    if !ops.jsonb.is_null() && !(*ops.jsonb).two_stream_specs.is_null() {
                         continue;
                     }
-                    if (*ops).preagg.is_null()
+                    if ops.preagg.is_null()
                         || (ans <= 0.0 && sp.derived_list_preagg == 0 && sp.derived_preagg == 0)
                     {
                         tl = false;
@@ -635,7 +638,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                 let a = &*sp.agg.add(j);
                 pk.values |= is_distinct_kind(a.kind);
                 if a.kind == SAGG_OSA {
-                    let nd = key_dist(root, rel.cast(), &raw const sp, &raw const a.arg)?;
+                    let nd = key_dist(root, rel.cast(), &sp, &a.arg)?;
                     pk.pairs += pk.rows.min(pk.groups * if nd > 0.0 { nd } else { pk.rows });
                 }
             }

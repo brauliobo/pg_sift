@@ -77,9 +77,10 @@ unsafe fn topn_tournament(
         let t =
             c_try(|| sift_tourn_create(cxt.cast(), (&raw const ts).cast(), bgt, ptr::null_mut()))?;
         if spec.rows != 0 {
-            let seed_fn = sift_pg_base::guard::require_cb((*src).seed, "seed")?;
-            let s = (*src).src;
-            let ops = &raw const (*src).ops;
+            let src = &*src;
+            let seed_fn = sift_pg_base::guard::require_cb(src.seed, "seed")?;
+            let s = src.src;
+            let ops = &raw const src.ops;
             c_try(|| {
                 seed_fn(s.cast(), t.cast());
                 sift_tourn_run(t, ops.cast(), s);

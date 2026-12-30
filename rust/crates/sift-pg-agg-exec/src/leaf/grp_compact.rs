@@ -33,6 +33,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INT8OID;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 use sift_vec::VEC_LEN;
 pub unsafe fn group_dist_dict_rows_rs(
@@ -87,20 +88,21 @@ pub(crate) unsafe fn sets_fold_into_rs(
     unsafe {
         let arena_mark = (*g).tx.cap;
         let naggs = (*(*g).spec).naggs as usize;
+        let aggs = opt_slice((*(*g).spec).agg, naggs);
         if (*from).nk == 0 {
+            let (dsts, srcs) = (
+                opt_slice_mut((*to).plain, naggs),
+                opt_slice((*from).plain, naggs),
+            );
             for j in 0..naggs {
-                host_result!(sift_rs_group_merge_acc(
-                    g,
-                    (*(*g).spec).agg.add(j),
-                    (*to).plain.add(j),
-                    (*from).plain.add(j)
-                ))?;
+                host_result!(sift_rs_group_merge_acc(g, &aggs[j], &mut dsts[j], &srcs[j]))?;
             }
             return Ok(());
         }
         let mut pos = [0i32; SIFT_AGG_MAX_KEYS];
         sift_rs_group_sets_pos(from.cast(), to.cast(), pos.as_mut_ptr());
         let h = &*ht;
+        let to_nk = (*to).nk;
         let mut n = 0u32;
         for i in ht_occupied_iter(h) {
             let mut key = [0i64; SIFT_AGG_MAX_KEYS];
@@ -111,20 +113,21 @@ pub(crate) unsafe fn sets_fold_into_rs(
             let mut nulls = 0u64;
             let s = h.slots.add(i as usize);
             group_slot_keys(
-                g.cast(),
-                from.cast(),
+                g,
+                from,
                 ht.cast(),
-                s.cast(),
+                s,
                 key.as_mut_ptr(),
                 str_in.as_mut_ptr().cast(),
                 &mut nulls,
             );
             let mut to_nulls = 0u64;
-            for k in 0..(*to).nk as usize {
-                to_nulls |= ((nulls >> (pos[k] as u32)) & 1) << k;
+            for (k, &pk) in pos[..to_nk as usize].iter().enumerate() {
+                to_nulls |= ((nulls >> (pk as u32)) & 1) << k;
             }
-            let src = sift_ht_ext_ptr(ht, s).cast::<CAggAcc>();
-            let dst = if (*to).nk == 0 {
+            let src_ptr: *const CAggAcc = sift_ht_ext_ptr(ht, s).cast();
+            let srcs = opt_slice(src_ptr, naggs);
+            let dst_ptr = if to_nk == 0 {
                 (*to).plain
             } else {
                 let slot = group_slot_of(
@@ -135,20 +138,21 @@ pub(crate) unsafe fn sets_fold_into_rs(
                     str_in.as_ptr().cast(),
                     to_nulls,
                 )?;
-                sift_ht_ext_ptr(&(*to).ht, slot).cast::<CAggAcc>()
+                sift_ht_ext_ptr(&raw const (*to).ht, slot).cast::<CAggAcc>()
             };
+            let dsts = opt_slice_mut(dst_ptr, naggs);
             for j in 0..naggs {
                 sift_pg_base::host_result!(sift_rs_group_merge_acc(
                     g,
-                    (*(*g).spec).agg.add(j),
-                    dst.add(j),
-                    src.add(j)
+                    &aggs[j],
+                    &mut dsts[j],
+                    &srcs[j]
                 ))?;
             }
             n = n.wrapping_add(1);
             if (n & 31) == 0 {
                 crate::abi::pg_leaves::check_interrupts()?;
-                if (*to).nk > 0
+                if to_nk > 0
                     && ht_bytes(&(*to).ht) + ((*g).tx.cap - (*g).tx.cap.min(arena_mark)) > limit
                 {
                     sets_fold_spill_rs(g, to)?;
@@ -159,11 +163,11 @@ pub(crate) unsafe fn sets_fold_into_rs(
     }
 }
 fn in_group_context(
-    g: &mut CSiftAggGroup,
+    cx: *mut sift_abi::HostMemCtx,
     run: impl FnOnce() -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.cx);
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let result = run();
         drop(_old_mcxt);
         result
@@ -178,13 +182,14 @@ pub(crate) unsafe fn group_sets_settle_rs(
             return Ok(());
         }
         (*g).fold_owed = false;
-        in_group_context(&mut *(g), || {
-            let fine = (*g).set.add((*g).fold as usize);
+        in_group_context((*g).cx, || {
+            let fold = (*g).fold as usize;
+            let fine = (*g).set.add(fold);
             let nsets = (*g).nsets as usize;
             let mut limit = u64::MAX;
             if !sift_rs_group_sets_plan(g.cast(), &mut limit) {
                 let mut done = vec![false; nsets];
-                done[(*g).fold as usize] = true;
+                done[fold] = true;
                 for nk in (0..=(*fine).nk).rev() {
                     for t in 0..nsets {
                         let to = (*g).set.add(t);
@@ -200,7 +205,7 @@ pub(crate) unsafe fn group_sets_settle_rs(
                             ));
                         }
                         let from = (*g).set.add(parent as usize);
-                        sets_fold_into_rs(g, from, &(*from).ht, to, u64::MAX)?;
+                        sets_fold_into_rs(g, from, &raw const (*from).ht, to, u64::MAX)?;
                         done[t] = true;
                     }
                 }
@@ -260,27 +265,27 @@ pub(crate) unsafe fn native_group_compact_flush(
             return Ok(());
         }
         let spill_at = (((*g).budget - (*g).dist_budget) / 4).min(sift_r3_sp_arena_limit());
-        in_group_context(&mut *(g), || {
-            let c = (*set).cmp;
+        in_group_context((*g).cx, || {
+            let c = &*(*set).cmp;
             let cap = if spill {
                 let denom = u64::from((*g).stride) + size_of::<CSiftAggSlot64>() as u64 + 1;
-                (*c).count.min((spill_at / denom).max(1024)) as u32
+                c.count.min((spill_at / denom).max(1024)) as u32
             } else {
-                (*c).count.min(u64::from(u32::MAX)) as u32
+                c.count.min(u64::from(u32::MAX)) as u32
             };
             crate::hash::table::reserve(&mut (*set).ht, cap)?;
             let mut at = 0u64;
             loop {
-                let slot = sift_rs_compact_next_slot(&*c, &mut at);
+                let slot = sift_rs_compact_next_slot(c, &mut at);
                 if slot.is_null() {
                     break;
                 }
-                let ht_slot = compact_upsert(g, set, &*c, slot)?;
+                let ht_slot = compact_upsert(g, set, c, slot)?;
                 group_compact_acc(
                     g.cast(),
                     set.cast(),
                     slot,
-                    sift_ht_ext_ptr(&(*set).ht, ht_slot).cast(),
+                    sift_ht_ext_ptr(&raw const (*set).ht, ht_slot).cast(),
                 );
                 if spill && sift_agg_group_bytes(g.cast()) >= spill_at {
                     crate::spill::group_ops::native_group_spill_sets(g)?;
@@ -301,7 +306,8 @@ unsafe fn compact_state_fold_rs(
     r: u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if (*v).r#type == SVEC_F64 && ((*a).kind == SAGG_SUM || (*a).kind == SAGG_AVG) {
+        let (a_r, v_r) = (&*a, &*v);
+        if v_r.r#type == SVEC_F64 && (a_r.kind == SAGG_SUM || a_r.kind == SAGG_AVG) {
             return host_result!(sift_rs_group_fold_row(
                 g,
                 a,
@@ -311,10 +317,10 @@ unsafe fn compact_state_fold_rs(
                 r
             ));
         }
-        if vec_is_valid(&*v, usize::from(r)) {
-            if (*a).kind == SAGG_SUM || (*a).kind == SAGG_AVG {
-                let x = vec_int_at(&*v, usize::from(r));
-                if (*a).arg.typid == INT8OID {
+        if vec_is_valid(v_r, usize::from(r)) {
+            if a_r.kind == SAGG_SUM || a_r.kind == SAGG_AVG {
+                let x = vec_int_at(v_r, usize::from(r));
+                if a_r.arg.typid == INT8OID {
                     let s = ((i128::from(*state.add(2) as i64)) << 64) | i128::from(*state.add(1));
                     let sum = s.wrapping_add(i128::from(x));
                     *state.add(1) = sum as u64;
@@ -322,7 +328,7 @@ unsafe fn compact_state_fold_rs(
                 } else {
                     *state.add(1) = (*state.add(1)).wrapping_add(x as u64);
                 }
-            } else if (*a).kind == SAGG_MIN || (*a).kind == SAGG_MAX {
+            } else if a_r.kind == SAGG_MIN || a_r.kind == SAGG_MAX {
                 return fold_two_word_acc(g, a, state, v, r);
             }
             *state = (*state).wrapping_add(1);
@@ -419,27 +425,28 @@ pub unsafe fn group_compact_key_datums_rs(
     want: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let c = (*set).cmp;
-        for i in 0..(*set).nk as usize {
-            let k = (*set).kidx[i] as usize;
+        let (g_r, set_r) = (&*g, &*set);
+        let c = &*set_r.cmp;
+        let keys = opt_slice((*g_r.spec).key, (*g_r.spec).nkeys.max(0) as usize);
+        for (i, &ki) in set_r.kidx[..set_r.nk as usize].iter().enumerate() {
+            let k = ki as usize;
             if ((want >> k) & 1) == 0 {
                 continue;
             }
             let mut x = 0i64;
-            let valid = sift_rs_compact_slot_key(&*c, slot, i as i32, &mut x);
+            let valid = sift_rs_compact_slot_key(c, slot, i as i32, &mut x);
             *isnull.add(k) = !valid;
             if !valid {
                 *values.add(k) = 0;
-            } else if i as i32 == (*c).strk {
+            } else if i as i32 == c.strk {
                 let (mut p, mut len) = (ptr::null(), 0u32);
-                sift_rs_compact_slot_text(&*c, slot, x, &mut p, &mut len);
+                sift_rs_compact_slot_text(c, slot, x, &mut p, &mut len);
                 *values.add(k) = text_datum(p.cast(), len)?;
             } else {
-                let typid = (*(*(*g).spec).key.add(k)).typid;
-                *values.add(k) = int_datum(typid, x)?;
+                *values.add(k) = int_datum(keys[k].typid, x)?;
             }
         }
-        crate::leaf::resolve_genkeys_if_any((*g).gkeys, values, isnull, want)
+        crate::leaf::resolve_genkeys_if_any(g_r.gkeys, values, isnull, want)
     }
 }
 pub(crate) unsafe fn sift_rs_group_compact_flush(
@@ -608,13 +615,14 @@ pub unsafe fn sift_rs_group_compact_next(
                     *acc_out = ptr::null();
                     return Ok(());
                 }
-                if (*c).emit_acc.is_null() {
+                let c = &mut *c;
+                if c.emit_acc.is_null() {
                     let bytes = ((*(*g).spec).naggs as usize).max(1) * size_of::<CAggAcc>();
-                    (*c).emit_acc = crate::common::pg_alloc_bytes((*g).cx, bytes, 8, false)?.cast();
+                    c.emit_acc = crate::common::pg_alloc_bytes((*g).cx, bytes, 8, false)?.cast();
                 }
                 group_compact_key_datums_rs(g, set, slot, values, isnull, AGG_KEYS_ALL)?;
-                group_compact_acc(g.cast(), set.cast(), slot, (*c).emit_acc.cast());
-                *acc_out = (*c).emit_acc.cast();
+                group_compact_acc(g.cast(), set.cast(), slot, c.emit_acc.cast());
+                *acc_out = c.emit_acc.cast();
                 Ok(())
             })(),
             err,

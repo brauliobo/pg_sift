@@ -423,13 +423,15 @@ pub unsafe extern "C" fn sift_agg_rows_totals_new(
         pwt_pg_entry(|| {
             let totals = mcxt_alloc0(cx, size_of::<CSiftAggSpec>())?.cast::<CSiftAggSpec>();
             sift_pg_base::guard::copy_opt(spec, totals, 1);
-            (*totals).nkeys = 0;
-            (*totals).rows = false;
-            (*totals).topk = 0;
-            let naggs = (*spec).naggs;
+            let totals = &mut *totals;
+            totals.nkeys = 0;
+            totals.rows = false;
+            totals.topk = 0;
+            let spec = &*spec;
+            let naggs = spec.naggs;
             let desc = c_try(|| CreateTemplateTupleDesc(naggs))?;
             for j in 0..naggs {
-                let rty = (*(*spec).agg.add(j as usize)).restype;
+                let rty = (*spec.agg.add(j as usize)).restype;
                 c_try(|| TupleDescInitEntry(desc, (j + 1) as i16, ptr::null(), rty, -1, 0))?;
             }
             c_try(|| sift_pwt_finalize(desc))?;
@@ -669,16 +671,17 @@ pub(super) unsafe fn new_fold(
             let f = mcxt_alloc0(cx, size_of::<TwoFold>())?.cast::<TwoFold>();
             let sp = &*spec;
             let ninputs = fast_length(opaque(inputs)) as i32;
-            (*f).group = c_try(|| crate::host::sift_agg_group_new(spec, cx, desc.cast()))?.cast();
-            (*f).econtext = econtext;
-            (*f).bcx = c_try(|| sift_mem_allocset_create(cx, c"sift agg two cells".as_ptr()))?;
-            (*f).ninputs = ninputs;
+            let f = &mut *f;
+            f.group = c_try(|| crate::host::sift_agg_group_new(spec, cx, desc.cast()))?.cast();
+            f.econtext = econtext;
+            f.bcx = c_try(|| sift_mem_allocset_create(cx, c"sift agg two cells".as_ptr()))?;
+            f.ninputs = ninputs;
             let nin = ninputs.max(1) as usize;
-            (*f).inp = mcxt_alloc0(cx, nin * size_of::<TwoIn>())?.cast::<TwoIn>();
-            (*f).vec = mcxt_alloc0(cx, nin * size_of::<SiftVec>())?.cast::<SiftVec>();
+            f.inp = mcxt_alloc0(cx, nin * size_of::<TwoIn>())?.cast::<TwoIn>();
+            f.vec = mcxt_alloc0(cx, nin * size_of::<SiftVec>())?.cast::<SiftVec>();
             for idx in 0..(ninputs.max(0) as usize) {
                 let e = u64_p::<c_void>(fast_item(opaque(inputs), idx as u64));
-                let inp = &mut *(*f).inp.add(idx);
+                let inp = &mut *f.inp.add(idx);
                 let typid = c_try(|| getBaseType(exprType(e.cast())))?;
                 let vtype = crate::host::sift_agg_vec_type_of(typid);
                 inp.typid = typid;
@@ -696,19 +699,19 @@ pub(super) unsafe fn new_fold(
             }
             let nk = sp.nkeys.max(1) as usize;
             let nv = spec_nvec(sp).max(1) as usize;
-            (*f).keyvec = mcxt_alloc0(cx, nk * size_of::<*mut u8>())?.cast();
-            (*f).argvec = mcxt_alloc0(cx, nv * size_of::<*mut u8>())?.cast();
+            f.keyvec = mcxt_alloc0(cx, nk * size_of::<*mut u8>())?.cast();
+            f.argvec = mcxt_alloc0(cx, nv * size_of::<*mut u8>())?.cast();
             for i in 0..(sp.nkeys.max(0) as usize) {
                 let att = (*sp.key.add(i)).attno;
-                *(*f).keyvec.add(i) = (*f).vec.add((att - 1) as usize).cast();
+                *f.keyvec.add(i) = f.vec.add((att - 1) as usize).cast();
             }
             for j in 0..(sp.naggs.max(0) as usize) {
                 let a = &*sp.agg.add(j);
                 if a.kind != SAGG_COUNT_STAR && a.kind != SAGG_GROUPING {
-                    *(*f).argvec.add(j) = (*f).vec.add((a.arg.attno - 1) as usize).cast();
+                    *f.argvec.add(j) = f.vec.add((a.arg.attno - 1) as usize).cast();
                 }
             }
-            (*f).bs = mcxt_alloc_aligned(cx, size_of::<CSiftBatchSel>(), 64, true)?.cast();
+            f.bs = mcxt_alloc_aligned(cx, size_of::<CSiftBatchSel>(), 64, true)?.cast();
             Ok(f)
         })();
         drop(_old_mcxt);

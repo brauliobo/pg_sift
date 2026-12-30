@@ -165,9 +165,10 @@ pub fn open_scan_inputs(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                 sift_agg_input_bind(inp, a.p0.cast());
             })?;
             a.p0 = inp.cast();
-            a.p1 = (*inp).col.as_mut_ptr().cast();
-            a.u0 = u64::from((*inp).indexoid);
-            a.i0 = i64::from((*inp).ncols);
+            let inp = &mut *inp;
+            a.p1 = inp.col.as_mut_ptr().cast();
+            a.u0 = u64::from(inp.indexoid);
+            a.i0 = i64::from(inp.ncols);
             Ok(())
         }
     }

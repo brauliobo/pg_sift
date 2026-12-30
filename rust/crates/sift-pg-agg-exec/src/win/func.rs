@@ -146,11 +146,12 @@ pub unsafe fn sift_agg_win_func_spec(
 ) -> bool {
     unsafe {
         pwt_pg_entry(|| {
+            let (s, fr) = (&mut *s, &*fr);
             let fu = f as usize;
-            let fs = (*s).win.funcs.add(fu);
+            let fs = &mut *s.win.funcs.add(fu);
             *fs = FromZeros::new_zeroed();
-            *(*s).arg_slot.add(fu) = -1;
-            *(*s).arg2_slot.add(fu) = -1;
+            *s.arg_slot.add(fu) = -1;
+            *s.arg2_slot.add(fu) = -1;
             let wff = node_fields(9, wf.cast())?;
             let wintype = wff[1] as u32;
             let winstar = wff[3] != 0;
@@ -165,32 +166,32 @@ pub unsafe fn sift_agg_win_func_spec(
             if kind == SWIN_COUNT && winstar {
                 kind = SWIN_COUNT_STAR;
             }
-            (*fs).kind = kind;
+            fs.kind = kind;
             if kind >= SWIN_COUNT_STAR
                 || matches!(kind, SWIN_FIRST_VALUE | SWIN_LAST_VALUE | SWIN_NTH_VALUE)
             {
-                (*fs).range_frame = (*fr).range;
-                (*fs).rows_frame = (*fr).rows_frame;
-                (*fs).frame_start = (*fr).frame_start;
-                (*fs).frame_end = (*fr).frame_end;
+                fs.range_frame = fr.range;
+                fs.rows_frame = fr.rows_frame;
+                fs.frame_start = fr.frame_start;
+                fs.frame_end = fr.frame_end;
             }
             if kind == SWIN_NTILE {
                 if nargs != 1
                     || !int4_arg(
                         inp,
                         list_nth_ptr(args, 0).cast(),
-                        &mut *(fs),
-                        &mut *((*s).arg_slot.add(fu)),
+                        fs,
+                        &mut *s.arg_slot.add(fu),
                     )?
                 {
                     return Ok(false);
                 }
-                if !(*fs).nth_const {
-                    *(*s).arg_typid.add(fu) = INT4OID;
-                    (*fs).arg_type = SVEC_I32;
-                    (*fs).arg_typid = INT4OID;
+                if !fs.nth_const {
+                    *s.arg_typid.add(fu) = INT4OID;
+                    fs.arg_type = SVEC_I32;
+                    fs.arg_typid = INT4OID;
                 }
-                *(*s).res_typid.add(fu) = INT4OID;
+                *s.res_typid.add(fu) = INT4OID;
                 return Ok(wintype == INT4OID);
             }
             let no_arg_kind = nargs == 0 || winstar;
@@ -207,7 +208,7 @@ pub unsafe fn sift_agg_win_func_spec(
                     return Ok(false);
                 }
                 let rt = sift_rs_win_func_result_oid(kind, 0);
-                *(*s).res_typid.add(fu) = rt;
+                *s.res_typid.add(fu) = rt;
                 return Ok(wintype == rt);
             }
             let expected_bad = if kind == SWIN_NTH_VALUE {
@@ -232,12 +233,12 @@ pub unsafe fn sift_agg_win_func_spec(
                 return Ok(false);
             }
             let col = &(*inp).col[slot as usize];
-            *(*s).arg_slot.add(fu) = slot;
-            *(*s).arg_typid.add(fu) = col.typid;
-            *(*s).arg_scale.add(fu) = col.scale;
-            (*fs).arg_type = col.r#type;
-            (*fs).arg_typid = col.typid;
-            (*fs).arg_scale = col.scale;
+            *s.arg_slot.add(fu) = slot;
+            *s.arg_typid.add(fu) = col.typid;
+            *s.arg_scale.add(fu) = col.scale;
+            fs.arg_type = col.r#type;
+            fs.arg_typid = col.typid;
+            fs.arg_scale = col.scale;
             if !sift_agg_exec::win::frame_math::win_func_arg_type_ok(kind, col.typid) {
                 return Ok(false);
             }
@@ -245,14 +246,14 @@ pub unsafe fn sift_agg_win_func_spec(
                 && !int4_arg(
                     inp,
                     list_nth_ptr(args, 1).cast(),
-                    &mut *(fs),
-                    &mut *((*s).arg2_slot.add(fu)),
+                    fs,
+                    &mut *s.arg2_slot.add(fu),
                 )?
             {
                 return Ok(false);
             }
             if kind == SWIN_LAG || kind == SWIN_LEAD {
-                (*fs).offset = 1;
+                fs.offset = 1;
                 if nargs > 1 {
                     let off = list_nth_ptr(args, 1);
                     if node_tag(off.cast()) != PWT_TAG_CONST {
@@ -265,21 +266,21 @@ pub unsafe fn sift_agg_win_func_spec(
                     if cf[1] != 0 || (cf[0] as u32) != INT4OID || ov < 0 || ov > max_off {
                         return Ok(false);
                     }
-                    (*fs).offset = ov as u32;
+                    fs.offset = ov as u32;
                 }
                 if nargs > 2
                     && !lag_value(
                         list_nth_ptr(args, 2).cast(),
-                        *(*s).arg_typid.add(fu),
-                        (*fs).arg_type,
-                        &mut *(fs),
+                        *s.arg_typid.add(fu),
+                        fs.arg_type,
+                        fs,
                     )?
                 {
                     return Ok(false);
                 }
             }
-            let rt = sift_rs_win_func_result_oid(kind, *(*s).arg_typid.add(fu));
-            *(*s).res_typid.add(fu) = rt;
+            let rt = sift_rs_win_func_result_oid(kind, *s.arg_typid.add(fu));
+            *s.res_typid.add(fu) = rt;
             Ok(wintype == rt)
         })
     }

@@ -162,9 +162,10 @@ pub(crate) unsafe fn new_set(
         let set = allocate(cxt, size_of::<CSiftDistSet>(), 8, true)?.cast::<CSiftDistSet>();
         let bytes = DIST_MIN_CELLS as usize * size_of::<u64>();
         let cells = allocate(cxt, bytes, 8, true).inspect_err(|_| sift_host_free(set))?;
-        (*set).cxt = cxt;
-        (*set).cap = DIST_MIN_CELLS;
-        (*set).cells = cells.cast();
+        let set = &mut *set;
+        set.cxt = cxt;
+        set.cap = DIST_MIN_CELLS;
+        set.cells = cells.cast();
         Ok(set)
     }
 }

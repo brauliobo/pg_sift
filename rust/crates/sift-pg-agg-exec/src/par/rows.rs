@@ -1,6 +1,10 @@
 use crate::abi::agg::CSiftParArenas;
+use crate::abi::par::SIFT_PAR_RING;
+use crate::abi::pg_leaves::c_try;
+use crate::abi::win_topn::CSiftParCfg;
 use crate::c::sift_host_limit_get;
 use crate::group::cmp::CSiftArena;
+use crate::host::sift_par_run;
 use crate::par::derive::CSiftStrRef;
 use crate::par::distinct::SIFT_ERR_WORK_MEM;
 use crate::par::group::{SIFT_ARENA_ALIGN, SIFT_ERR_INVALID_PARAM};
@@ -8,7 +12,10 @@ use crate::par::tseries::CSiftErr;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::agg::SIFT_STR_NULL;
+use sift_abi::handles::SiftParArenas;
+use sift_host::SiftError;
 use sift_pg_core::sys::runtime::shm_par::{
     sift_bound_init, sift_bound_key_i64, sift_bound_load, sift_bound_raise, sift_err_fill,
     sift_par_topk_init, sift_par_topk_offer,
@@ -28,6 +35,32 @@ type FillFn = unsafe fn(
 type EmitFn = unsafe fn(arg: *mut c_void, row: *const CSiftParRowsRow);
 type TopKBetterFn = unsafe extern "C" fn(*const c_void, *const c_void, *const c_void) -> bool;
 type TopKStoreFn = unsafe extern "C" fn(*mut c_void, *const c_void, *mut CSiftParTopK) -> bool;
+pub(crate) unsafe fn par_run_ring<T>(
+    nthreads: u32,
+    ring_slots: u32,
+    ops: &CSiftParOps,
+    ctx: *mut T,
+    arenas: *mut SiftParArenas,
+    rel: *mut HostRel,
+) -> Result<bool, SiftError> {
+    let cfg = CSiftParCfg {
+        mode: SIFT_PAR_RING,
+        nthreads,
+        items: 0,
+        ring_slots,
+    };
+    unsafe {
+        c_try(|| {
+            sift_par_run(
+                (&raw const cfg).cast(),
+                ptr::from_ref(ops).cast(),
+                ctx.cast(),
+                arenas,
+                rel,
+            )
+        })
+    }
+}
 /// C-ABI mirror of `SiftParTopK` (`src/core/sift.h`, size 80).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

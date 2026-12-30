@@ -17,21 +17,13 @@ pub unsafe fn sift_r3_first_init_pg(
     cx: *mut HostMemCtx,
     desc: *mut sift_abi::PgTupleDesc,
     keys: *const CSiftAggFirstKeys,
-    pg_out: *mut *mut u8,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*mut u8, sift_host::SiftError> {
     let mut value = core::ptr::null_mut();
     unsafe {
         crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_first_init(
-                cx.cast(),
-                desc.cast(),
-                keys.cast_mut().cast(),
-                &mut value,
-                eb,
-            )
+            super::leaves::sift_pg_first_init(cx.cast(), desc.cast(), keys.cast(), &mut value, eb)
         })?;
-        *pg_out = value.cast();
-        Ok(())
+        Ok(value.cast())
     }
 }
 pub unsafe fn sift_r3_first_free_pg(pg_state: *mut u8) {
@@ -43,9 +35,7 @@ pub unsafe fn sift_r3_first_pass_new_pg(
     keys: *const CSiftAggFirstKeys,
     budget: u64,
     make_sort: bool,
-    cx_out: &mut *mut HostMemCtx,
-    sort_out: &mut *mut u8,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(*mut HostMemCtx, *mut u8), sift_host::SiftError> {
     let mut context = core::ptr::null_mut();
     let mut sort_state = core::ptr::null_mut();
     unsafe {
@@ -53,7 +43,7 @@ pub unsafe fn sift_r3_first_pass_new_pg(
             super::leaves::sift_pg_first_pass_new(
                 parent_cx.cast(),
                 pg_state.cast(),
-                keys.cast_mut().cast(),
+                keys.cast(),
                 &mut context,
                 &mut sort_state,
                 budget,
@@ -61,9 +51,7 @@ pub unsafe fn sift_r3_first_pass_new_pg(
                 eb,
             )
         })?;
-        *cx_out = context.cast();
-        *sort_out = sort_state.cast();
-        Ok(())
+        Ok((context.cast(), sort_state.cast()))
     }
 }
 pub unsafe fn sift_r3_first_pass_free_pg(cx: *mut HostMemCtx, sort: *mut u8) {
@@ -86,7 +74,7 @@ pub unsafe fn sift_r3_first_row_hash(
             super::leaves::sift_pg_first_row_hash(
                 i64::from(level),
                 pg_state.cast(),
-                keys.cast_mut().cast(),
+                keys.cast(),
                 slot.cast(),
                 &mut row_hash,
                 eb,
@@ -100,43 +88,39 @@ pub unsafe fn sift_r3_first_same_group_held(
     keys: *const CSiftAggFirstKeys,
     slot: *mut sift_abi::HostSlot,
     held_tup: *mut sift_abi::handles::MinimalTupleData,
-    same_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     let mut value = 0;
     unsafe {
         crate::guard::call_host(|eb| {
             super::leaves::sift_pg_first_same_held(
                 pg_state.cast(),
-                keys.cast_mut().cast(),
+                keys.cast(),
                 slot.cast(),
                 held_tup.cast(),
                 &mut value,
                 eb,
             )
         })?;
-        *same_out = value != 0;
-        Ok(())
+        Ok(value != 0)
     }
 }
 pub unsafe fn sift_r3_first_sorts_before_held(
     pg_state: *mut u8,
     keys: *const CSiftAggFirstKeys,
     slot: *mut sift_abi::HostSlot,
-    before_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     let mut value = 0;
     unsafe {
         crate::guard::call_host(|eb| {
             super::leaves::sift_pg_first_before_held(
                 pg_state.cast(),
-                keys.cast_mut().cast(),
+                keys.cast(),
                 slot.cast(),
                 &mut value,
                 eb,
             )
         })?;
-        *before_out = value != 0;
-        Ok(())
+        Ok(value != 0)
     }
 }
 pub unsafe fn sift_r3_first_copy_min_tup(
@@ -206,38 +190,32 @@ pub unsafe fn sift_r3_first_sort_next(
     first_call: bool,
     last_io: *mut *mut sift_abi::handles::MinimalTupleData,
     slot: *mut sift_abi::HostSlot,
-    got_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     let mut has_row = 0;
-    let st = unsafe {
+    unsafe {
         crate::guard::call_host(|eb| {
             super::leaves::sift_pg_first_sort_next(
                 pg_state.cast(),
-                keys.cast_mut().cast(),
+                keys.cast(),
                 pass_cx.cast(),
                 sort.cast(),
-                last_io.cast(),
+                last_io,
                 slot.cast(),
                 u64::from(first_call),
                 &mut has_row,
                 eb,
             )
-        })
-    };
-    if st.is_ok() {
-        *got_out = has_row != 0;
+        })?;
     }
-    st
+    Ok(has_row != 0)
 }
 pub unsafe fn sift_r3_first_tstore_get(
     pg_state: *mut u8,
     tstore: *mut sift_abi::handles::Tuplestorestate,
-    slot_out: &mut *mut HostSlot,
-    got_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<Option<*mut HostSlot>, sift_host::SiftError> {
     let mut tuple_slot = core::ptr::null_mut();
     let mut has_row = 0;
-    let st = unsafe {
+    unsafe {
         crate::guard::call_host(|eb| {
             super::leaves::sift_pg_first_tstore_get(
                 pg_state.cast(),
@@ -246,13 +224,9 @@ pub unsafe fn sift_r3_first_tstore_get(
                 &mut has_row,
                 eb,
             )
-        })
-    };
-    if st.is_ok() {
-        *slot_out = tuple_slot.cast();
-        *got_out = has_row != 0;
+        })?;
     }
-    st
+    Ok((has_row != 0).then_some(tuple_slot.cast()))
 }
 pub unsafe fn sift_r3_first_tstore_end(tstore: *mut sift_abi::handles::Tuplestorestate) {
     unsafe { crate::shared::externs::tuplestore_end(tstore) };
@@ -335,9 +309,9 @@ pub unsafe fn sift_r3_cells_enter_pg(
         crate::guard::call_host(|eb| {
             super::leaves::sift_pg_cells_enter(
                 g.cast(),
-                bs.cast_mut().cast(),
+                bs.cast(),
                 &mut cells_enter_ptr2,
-                argvec.cast_mut().cast(),
+                argvec.cast(),
                 &mut value,
                 eval_fclause_mask,
                 u64::from(eval_filters),
@@ -410,14 +384,8 @@ pub unsafe fn sift_r3_win_call_next(
     next_fn: WinNextFn,
     src: *mut u8,
     batch: *mut CSiftWinBatch,
-    got_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        super::direct::try_out(
-            || u64::from(next_fn(src.cast(), batch)),
-            |value| *got_out = value != 0,
-        )
-    }
+) -> Result<bool, sift_host::SiftError> {
+    unsafe { super::direct::try_pg(|| next_fn(src.cast(), batch)) }
 }
 pub unsafe fn sift_r3_win_call_skip(
     skip_fn: WinSkipFn,
@@ -447,10 +415,9 @@ pub unsafe fn sift_r3_win_f8_add_slow(
     is_f4: bool,
     va: f64,
     vb: f64,
-    out: &mut f64,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<f64, sift_host::SiftError> {
     let mut sum_bits = 0;
-    let st = unsafe {
+    unsafe {
         crate::guard::call_host(|eb| {
             super::leaves::sift_pg_win_cb(
                 u64::from(is_avg),
@@ -460,12 +427,9 @@ pub unsafe fn sift_r3_win_f8_add_slow(
                 &mut sum_bits,
                 eb,
             )
-        })
-    };
-    if st.is_ok() {
-        *out = f64::from_bits(sum_bits);
+        })?;
     }
-    st
+    Ok(f64::from_bits(sum_bits))
 }
 pub(crate) unsafe fn create_allocset(
     parent: *mut HostMemCtx,
@@ -488,27 +452,13 @@ pub(crate) unsafe fn create_allocset(
     };
     Ok(context.cast())
 }
-pub unsafe fn sift_r3_get_typlenbyval(
-    typid: u32,
-    len_out: *mut i16,
-    byval_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_r3_get_typlenbyval(typid: u32) -> Result<(i16, bool), sift_host::SiftError> {
     unsafe {
-        super::direct::try_out(
-            || {
-                let result_len: i64;
-                let byval: u64;
-                let (mut tl, mut bv) = (0i16, false);
-                crate::abi::pg_sys::get_typlenbyval(typid, &raw mut tl, &raw mut bv);
-                result_len = i64::from(tl);
-                byval = u64::from(bv);
-                (result_len, byval)
-            },
-            |(result_len, byval)| {
-                *len_out = result_len as i16;
-                *byval_out = byval != 0;
-            },
-        )
+        super::direct::try_pg(|| {
+            let (mut tl, mut bv) = (0i16, false);
+            crate::abi::pg_sys::get_typlenbyval(typid, &raw mut tl, &raw mut bv);
+            (tl, bv)
+        })
     }
 }
 pub unsafe fn sift_r3_win_dict_intern(
@@ -516,19 +466,14 @@ pub unsafe fn sift_r3_win_dict_intern(
     cx: *mut HostMemCtx,
     p: *const u8,
     len: u32,
-    added: &mut u64,
-    code_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(u64, u32), sift_host::SiftError> {
     unsafe {
         let (code, inc, found) = sift_rs_win_dict_intern_prep(&mut *d, cx, p, len)?;
-        *added = inc;
         if !found {
-            let mut txt = 0u64;
-            (sift_r3_cstring_to_text_in(cx, p, len, &mut txt))?;
+            let txt = sift_r3_cstring_to_text_in(cx, p, len)?;
             *(*d).vals.add(code as usize) = core::ptr::with_exposed_provenance_mut(txt as usize);
         }
-        *code_out = code;
-        Ok(())
+        Ok((inc, code))
     }
 }
 pub unsafe fn sift_r3_win_var_write(
@@ -540,56 +485,46 @@ pub unsafe fn sift_r3_win_var_write(
     typlen: i16,
     d: u64,
     seek: bool,
-    loc_out: &mut CSiftWinVarLoc,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<CSiftWinVarLoc, sift_host::SiftError> {
     unsafe {
-        super::direct::try_out(
-            || {
-                let offset: i64;
-                let length: u64;
-                let sp = var_spill.cast::<*mut sift_abi::HostBufFile>();
-                let (off, is_s) = (var_off, is_str);
-                if (*sp).is_null() {
-                    let old = crate::pg::externs::CurrentMemoryContext;
-                    crate::pg::externs::CurrentMemoryContext = cxt;
-                    *sp = crate::shared::externs::BufFileCreateTemp(false);
-                    crate::pg::externs::CurrentMemoryContext = old;
-                }
-                let (buf, sz) = if is_s {
-                    let p = core::ptr::with_exposed_provenance_mut(d as usize);
-                    let sz = crate::abi::pg_sys::datumGetSize(d, false, -1);
-                    (p, sz)
-                } else {
-                    let (tl, bv) = (i32::from(typlen), typbyval);
-                    let est = crate::abi::pg_sys::datumEstimateSpace(d, false, bv, tl);
-                    let b = crate::abi::pg_sys::MemoryContextAlloc(
-                        crate::pg::externs::CurrentMemoryContext,
-                        est,
-                    );
-                    let mut at = b.cast::<core::ffi::c_char>();
-                    crate::abi::pg_sys::datumSerialize(d, false, bv, tl, &raw mut at);
-                    let real_sz = (at as usize) - (b as usize);
-                    (b, real_sz)
-                };
-                if seek {
-                    crate::abi::pg_sys::BufFileSeek(*sp, 0, *off, 0);
-                }
-                crate::abi::pg_sys::BufFileWrite(*sp, buf, sz);
-                if !is_s {
-                    crate::pg::externs::pfree(buf);
-                }
-                offset = *off;
-                length = sz as u64;
-                *off += sz as i64;
-                (offset, length)
-            },
-            |(offset, length)| {
-                *loc_out = CSiftWinVarLoc {
-                    off: offset,
-                    len: length as u32,
-                };
-            },
-        )
+        super::direct::try_pg(|| {
+            let sp = var_spill.cast::<*mut sift_abi::HostBufFile>();
+            if (*sp).is_null() {
+                let old = crate::pg::externs::CurrentMemoryContext;
+                crate::pg::externs::CurrentMemoryContext = cxt;
+                *sp = crate::shared::externs::BufFileCreateTemp(false);
+                crate::pg::externs::CurrentMemoryContext = old;
+            }
+            let (buf, sz) = if is_str {
+                let p = core::ptr::with_exposed_provenance_mut(d as usize);
+                let sz = crate::abi::pg_sys::datumGetSize(d, false, -1);
+                (p, sz)
+            } else {
+                let (tl, bv) = (i32::from(typlen), typbyval);
+                let est = crate::abi::pg_sys::datumEstimateSpace(d, false, bv, tl);
+                let b = crate::abi::pg_sys::MemoryContextAlloc(
+                    crate::pg::externs::CurrentMemoryContext,
+                    est,
+                );
+                let mut at = b.cast::<core::ffi::c_char>();
+                crate::abi::pg_sys::datumSerialize(d, false, bv, tl, &raw mut at);
+                let real_sz = (at as usize) - (b as usize);
+                (b, real_sz)
+            };
+            if seek {
+                crate::abi::pg_sys::BufFileSeek(*sp, 0, *var_off, 0);
+            }
+            crate::abi::pg_sys::BufFileWrite(*sp, buf, sz);
+            if !is_str {
+                crate::pg::externs::pfree(buf);
+            }
+            let off = *var_off;
+            *var_off += sz as i64;
+            CSiftWinVarLoc {
+                off,
+                len: sz as u32,
+            }
+        })
     }
 }
 pub unsafe fn sift_r3_win_var_read(
@@ -597,67 +532,48 @@ pub unsafe fn sift_r3_win_var_read(
     loc: *const CSiftWinVarLoc,
     is_str: bool,
     tmp_cx: *mut HostMemCtx,
-    out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u64, sift_host::SiftError> {
     unsafe {
-        super::direct::try_out(
-            || {
-                let result_out: u64;
-                let rc = crate::abi::pg_sys::BufFileSeek(
-                    var_spill.cast::<sift_abi::HostBufFile>(),
-                    0,
-                    (*loc).off,
-                    0,
+        super::direct::try_pg(|| {
+            let loc = &*loc;
+            let rc = crate::abi::pg_sys::BufFileSeek(var_spill, 0, loc.off, 0);
+            if rc != 0 {
+                let _ = crate::abi::pg_leaves::invariant_check(
+                    false,
+                    "window: could not seek frame varlena spill",
                 );
-                if rc != 0 {
-                    let _ = crate::abi::pg_leaves::invariant_check(
-                        false,
-                        "window: could not seek frame varlena spill",
-                    );
-                }
-                crate::pg::externs::CurrentMemoryContext = tmp_cx;
-                let buf = crate::abi::pg_sys::MemoryContextAlloc(
-                    crate::pg::externs::CurrentMemoryContext,
-                    (u64::from((*loc).len)) as usize,
-                );
-                crate::abi::pg_sys::BufFileReadExact(
-                    var_spill.cast::<sift_abi::HostBufFile>(),
-                    buf,
-                    (u64::from((*loc).len)) as usize,
-                );
-                if is_str {
-                    result_out = buf as usize as u64;
-                } else {
-                    let mut p = buf.cast::<core::ffi::c_char>();
-                    let mut nl = false;
-                    result_out = crate::abi::pg_sys::datumRestore(&raw mut p, &raw mut nl);
-                    crate::pg::externs::pfree(buf);
-                };
-                result_out
-            },
-            |result_out| *out = result_out,
-        )
+            }
+            crate::pg::externs::CurrentMemoryContext = tmp_cx;
+            let buf = crate::abi::pg_sys::MemoryContextAlloc(
+                crate::pg::externs::CurrentMemoryContext,
+                loc.len as usize,
+            );
+            crate::abi::pg_sys::BufFileReadExact(var_spill, buf, loc.len as usize);
+            if is_str {
+                buf as usize as u64
+            } else {
+                let mut p = buf.cast::<core::ffi::c_char>();
+                let mut nl = false;
+                let res = crate::abi::pg_sys::datumRestore(&raw mut p, &raw mut nl);
+                crate::pg::externs::pfree(buf);
+                res
+            }
+        })
     }
 }
 pub unsafe fn sift_r3_cstring_to_text_in(
     cx: *mut HostMemCtx,
     p: *const u8,
     len: u32,
-    out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u64, sift_host::SiftError> {
     unsafe {
-        super::direct::try_out(
-            || {
-                if !cx.cast::<u8>().is_null() {
-                    crate::pg::externs::CurrentMemoryContext = cx;
-                }
-                crate::abi::pg_sys::cstring_to_text_with_len(
-                    p.cast_mut().cast(),
-                    u64::from(len) as core::ffi::c_int,
-                ) as usize as u64
-            },
-            |result_out| *out = result_out,
-        )
+        super::direct::try_pg(|| {
+            if !cx.is_null() {
+                crate::pg::externs::CurrentMemoryContext = cx;
+            }
+            crate::abi::pg_sys::cstring_to_text_with_len(p.cast(), len as core::ffi::c_int) as usize
+                as u64
+        })
     }
 }
 pub unsafe fn sift_r3_datum_copy_in(
@@ -665,26 +581,22 @@ pub unsafe fn sift_r3_datum_copy_in(
     d: u64,
     typbyval: bool,
     typlen: i16,
-    out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u64, sift_host::SiftError> {
     unsafe {
-        if !cx.cast::<u8>().is_null() {
+        if !cx.is_null() {
             crate::pg::externs::CurrentMemoryContext = cx;
         }
-        *out = crate::abi::pg_sys::datum_copy_try(d, typbyval, typlen as core::ffi::c_int)?;
-        Ok(())
+        crate::abi::pg_sys::datum_copy_try(d, typbyval, typlen as core::ffi::c_int)
     }
 }
 pub unsafe fn sift_r3_datum_size(
     d: u64,
     typbyval: bool,
     typlen: i16,
-    out: &mut usize,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<usize, sift_host::SiftError> {
     unsafe {
-        super::direct::try_out(
-            || crate::abi::pg_sys::datumGetSize(d, typbyval, typlen as core::ffi::c_int) as u64,
-            |result_out| *out = result_out as usize,
-        )
+        super::direct::try_pg(|| {
+            crate::abi::pg_sys::datumGetSize(d, typbyval, typlen as core::ffi::c_int)
+        })
     }
 }

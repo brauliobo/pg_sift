@@ -186,13 +186,14 @@ pub unsafe fn build_window_spec(
         let fbits = list_nth_i32(ints.cast(), 7);
         let ps = mode != WIN_EXACT;
         let rg = mode == WIN_REGROUP;
-        *out = FromZeros::new_zeroed();
-        (*out).indexoid = list_nth_i32(ints.cast(), 0) as u32;
-        (*out).rti = list_nth_i32(ints.cast(), 1) as u32;
-        (*out).partsort = ps;
-        (*out).regroup = rg;
-        (*out).win.mode = list_nth_i32(ints.cast(), 2) as u32;
-        (*out).win.limit = SIFT_WIN_NO_LIMIT;
+        let out_r = &mut *out;
+        *out_r = FromZeros::new_zeroed();
+        out_r.indexoid = list_nth_i32(ints.cast(), 0) as u32;
+        out_r.rti = list_nth_i32(ints.cast(), 1) as u32;
+        out_r.partsort = ps;
+        out_r.regroup = rg;
+        out_r.win.mode = list_nth_i32(ints.cast(), 2) as u32;
+        out_r.win.limit = SIFT_WIN_NO_LIMIT;
         let (so, eo) = if !flist.is_null() {
             let f0 = node_fields(1, list_nth_ptr(flist.cast(), 0))?;
             let f1 = node_fields(1, list_nth_ptr(flist.cast(), 1))?;
@@ -200,53 +201,53 @@ pub unsafe fn build_window_spec(
         } else {
             (0, 0)
         };
-        (*out).win.has_frame = sift_rs_win_decode_frame_bits(fbits, so, eo, &mut (*out).win.frame);
-        if sift_agg_winx_wanted(funcs.cast(), (*out).win.has_frame || !frames.is_null()) {
-            (*out).winx = palloc0(size_of::<CSiftAggWinx>())?.cast();
+        out_r.win.has_frame = sift_rs_win_decode_frame_bits(fbits, so, eo, &mut out_r.win.frame);
+        if sift_agg_winx_wanted(funcs.cast(), out_r.win.has_frame || !frames.is_null()) {
+            out_r.winx = palloc0(size_of::<CSiftAggWinx>())?.cast();
         }
         let npart = list_len(part.cast());
         let nord = list_len(ord.cast());
         let nfuncs = list_len(funcs.cast());
-        c_try(|| sift_agg_window_alloc(out.cast(), npart, nord, nfuncs))?;
+        c_try(|| sift_agg_window_alloc(core::ptr::from_mut(out_r).cast(), npart, nord, nfuncs))?;
         if !add_keys(
             inp,
             part.cast(),
-            (*out).part_slot,
-            &mut (*out).win.n_part,
-            (*out).part_collid,
+            out_r.part_slot,
+            &mut out_r.win.n_part,
+            out_r.part_collid,
             ps,
             rg,
         )? || !add_keys(
             inp,
             ord.cast(),
-            (*out).ord_slot,
-            &mut (*out).win.n_ord,
-            (*out).ord_collid,
+            out_r.ord_slot,
+            &mut out_r.win.n_ord,
+            out_r.ord_collid,
             ps,
             false,
         )? {
             return Ok(false);
         }
-        if !(*out).winx.is_null() {
-            if (*out).win.mode != SWIN_MODE_WINDOW
+        if !out_r.winx.is_null() {
+            if out_r.win.mode != SWIN_MODE_WINDOW
                 || topk_func >= 0
                 || !sift_agg_winx_spec(
                     funcs.cast(),
                     list_nth_i32(ints.cast(), 4) != 0,
                     inp,
-                    (*out).winx,
+                    out_r.winx,
                 )
             {
                 return Ok(false);
             }
-            let wx = &mut *(*out).winx;
-            (*out).win.n_funcs = wx.spec.nfuncs;
-            wx.spec.n_part = (*out).win.n_part;
-            wx.spec.n_ord = (*out).win.n_ord;
-            ps_order(ints.cast(), &mut *(out));
+            let wx = &mut *out_r.winx;
+            out_r.win.n_funcs = wx.spec.nfuncs;
+            wx.spec.n_part = out_r.win.n_part;
+            wx.spec.n_ord = out_r.win.n_ord;
+            ps_order(ints.cast(), out_r);
             return Ok(true);
         }
-        ps_order(ints.cast(), &mut *(out));
+        ps_order(ints.cast(), out_r);
         let default_range = list_nth_i32(ints.cast(), 4) != 0;
         let mut fr_it = list_iter_int(frames.cast());
         for (f, wf) in list_iter_ptr::<u8>(funcs.cast())
@@ -265,28 +266,28 @@ pub unsafe fn build_window_spec(
                 fr.frame_start = fs;
                 fr.frame_end = fe;
             }
-            if !sift_agg_win_func_spec(inp, wf.cast(), &raw const fr, out, f as i32) {
+            if !sift_agg_win_func_spec(inp, wf.cast(), &raw const fr, out_r, f as i32) {
                 return Ok(false);
             }
         }
-        (*out).win.n_funcs = nfuncs;
+        out_r.win.n_funcs = nfuncs;
         if topk_func >= 0 {
-            let k = (*(*out).win.funcs.add(topk_func as usize)).kind;
+            let k = (*out_r.win.funcs.add(topk_func as usize)).kind;
             if bound.is_null()
                 || !frames.is_null()
-                || sift_win_needs_frame_buf(&raw const (*out).win)
+                || sift_win_needs_frame_buf(&raw const out_r.win)
                 || !matches!(k, SWIN_ROW_NUMBER | SWIN_RANK | SWIN_DENSE_RANK)
             {
                 return Ok(false);
             }
             let bv = bound_value(bound.cast(), params)?;
-            (*out).win.topk = CSiftWinTopK {
+            out_r.win.topk = CSiftWinTopK {
                 active: true,
                 _pad: [0; 3],
                 func: topk_func,
                 k: bv.max(1),
             };
-            (*out).empty = bv < 1;
+            out_r.empty = bv < 1;
         }
         Ok(true)
     }

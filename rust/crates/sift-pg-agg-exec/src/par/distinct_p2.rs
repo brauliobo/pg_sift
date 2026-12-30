@@ -352,8 +352,9 @@ fn keys_out(p: &P2) -> bool {
         }
         let o = o_raw.cast::<DistOut>();
         {
-            (*o).next = ptr::null_mut();
-            (*o).n = p.k2.count;
+            let o = &mut *o;
+            o.next = ptr::null_mut();
+            o.n = p.k2.count;
             sift_pg_base::guard::copy_opt(
                 p.k2.ent.cast::<u8>(),
                 o_raw.cast::<u8>().add(size_of::<DistOut>()),

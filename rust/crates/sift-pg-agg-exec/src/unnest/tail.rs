@@ -179,8 +179,9 @@ pub unsafe fn sift_un_emit_derive_ins(em: *const CSiftUnEmit) -> CSiftUnDeriveIn
                 di.r#in[k] = *e.pgslot.add(k);
             } else {
                 let ar = e.arith.cast::<CSiftUnArithHdr>().add(k);
-                di.nin[k] = (*ar).nin;
-                di.r#in[k] = (*ar).r#in.as_ptr();
+                let ar = &*ar;
+                di.nin[k] = ar.nin;
+                di.r#in[k] = ar.r#in.as_ptr();
             }
         }
     }

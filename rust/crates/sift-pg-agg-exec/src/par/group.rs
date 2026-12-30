@@ -645,7 +645,8 @@ pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut
                 return true;
             }
             let work = &raw mut (*g.ar).w[crate::abi::agg::CSiftParArenas::LEADER].work;
-            let mark = (*work).used;
+            let work = &mut *work;
+            let mark = work.used;
             let mut groups = 0u64;
             for t in 0..(g.nw as usize) {
                 groups = groups.max((*g.w.add(t)).local.count);
@@ -676,7 +677,7 @@ pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut
                 ok = deliver_table(&wk);
             }
 
-            (*work).used = mark;
+            work.used = mark;
             ok || fail_mem(err, c"parallel aggregation: the arena of the merge is full")
         }
     })

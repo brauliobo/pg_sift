@@ -84,13 +84,13 @@ pub unsafe fn sift_rs_gj_bits_open(out: &mut *mut c_void, err: &mut SiftErrBuf) 
 }
 
 pub unsafe fn sift_rs_gj_bits_get(
-    b: *mut c_void,
+    b: *mut RsGjBits,
     ord: u64,
     val_out: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let gb = &mut *b.cast::<RsGjBits>();
+        let gb = &mut *b;
         crate::common::status(
             gb.select_window(ord).map(|()| {
                 let idx = ((ord % GB_WINDOW_BITS) >> 3) as usize;
@@ -101,8 +101,8 @@ pub unsafe fn sift_rs_gj_bits_get(
     }
 }
 
-pub unsafe fn sift_rs_gj_bits_set(b: *mut c_void, ord: u64, err: &mut SiftErrBuf) -> SiftStatus {
-    let gb = unsafe { &mut *b.cast::<RsGjBits>() };
+pub unsafe fn sift_rs_gj_bits_set(b: *mut RsGjBits, ord: u64, err: &mut SiftErrBuf) -> SiftStatus {
+    let gb = unsafe { &mut *b };
     unsafe {
         crate::common::status(
             gb.select_window(ord).map(|()| {
@@ -115,9 +115,9 @@ pub unsafe fn sift_rs_gj_bits_set(b: *mut c_void, ord: u64, err: &mut SiftErrBuf
     }
 }
 
-pub unsafe fn sift_rs_gj_bits_close(b: *mut c_void) {
+pub unsafe fn sift_rs_gj_bits_close(b: *mut RsGjBits) {
     unsafe {
-        let Some(gb) = sift_pg_base::guard::take_raw_box(b.cast::<RsGjBits>()) else {
+        let Some(gb) = sift_pg_base::guard::take_raw_box(b) else {
             return;
         };
         if !gb.file.is_null() {

@@ -8,7 +8,7 @@ use crate::consts::{
 };
 use crate::group::ext::SIFT_MOM_OVERFLOW;
 use crate::group::fast::sift_pack_get;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::agg::{SAGG_STDDEV_POP, SAGG_VAR_SAMP};
 const SIFT_AGG_FSUM_HI_SHIFT: u32 = 48;
@@ -24,8 +24,8 @@ const fn kind_base(kind: u32) -> u32 {
         kind
     }
 }
-pub unsafe fn group_call_may_overflow(a_raw: *const c_void) -> bool {
-    let a = unsafe { &*a_raw.cast::<CSiftAggCall>() };
+pub unsafe fn group_call_may_overflow(a_raw: *const CSiftAggCall) -> bool {
+    let a = unsafe { &*a_raw };
     let (kind, typid) = (a.kind, a.arg.typid);
     let base = kind_base(kind);
     let folds_ovf =

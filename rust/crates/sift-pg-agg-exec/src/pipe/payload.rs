@@ -30,18 +30,19 @@ pub(crate) unsafe fn batch_new(
             true,
         )?
         .cast::<CSiftAggPipeBatch>();
-        (*b).vec = zero(n * size_of::<CSiftVec>())?.cast();
+        let b = &mut *b;
+        b.vec = zero(n * size_of::<CSiftVec>())?.cast();
         let bitmap = n * VEC_WORDS * size_of::<u64>();
-        (*b).valid = zero(bitmap)?.cast();
-        (*b).nan = zero(bitmap)?.cast();
-        (*b).data = zero(n * size_of::<*mut u8>())?.cast();
-        let data_s = opt_slice_mut((*b).data, n);
+        b.valid = zero(bitmap)?.cast();
+        b.nan = zero(bitmap)?.cast();
+        b.data = zero(n * size_of::<*mut u8>())?.cast();
+        let data_s = opt_slice_mut(b.data, n);
         for slot in own_from.max(0) as usize..n {
             let width = sift_gather_width(slot_types[slot]);
             data_s[slot] =
                 allocate(cx, VEC_LEN * width + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?.cast();
         }
-        (*b).bs = &raw mut (*b).own;
+        b.bs = &raw mut b.own;
         Ok(b)
     }
 }
@@ -51,10 +52,11 @@ pub(crate) unsafe fn level_of(
 ) -> Result<*mut CSiftAggPipeBatch, SiftError> {
     unsafe {
         let idx = l as usize;
-        if (*p).lvl[idx].is_null() {
-            (*p).lvl[idx] = batch_new(p, if l == 0 { (*p).nfact } else { 0 })?;
+        let p = &mut *p;
+        if p.lvl[idx].is_null() {
+            p.lvl[idx] = batch_new(p, if l == 0 { p.nfact } else { 0 })?;
         }
-        Ok((*p).lvl[idx])
+        Ok(p.lvl[idx])
     }
 }
 pub unsafe fn sift_rs_agg_pipe_level_of(

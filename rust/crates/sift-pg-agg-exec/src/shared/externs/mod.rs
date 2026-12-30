@@ -1,6 +1,6 @@
 //! C-ABI data shared by aggregate execution and `sift-ffi` (externs).
 #[cfg(feature = "host-pg")]
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 #[cfg(feature = "host-pg")]
 use sift_abi::{SiftErrBuf, SiftStatus};
 #[cfg(feature = "host-pg")]
@@ -19,15 +19,15 @@ unsafe extern "C" {
     pub fn sift_gpu_pg_pid(pid: *mut u64) -> SiftStatus;
     pub fn sift_gpu_pg_serve(
         ctx: *mut sift_abi::HostMemCtx,
-        callback: *mut c_void,
-        arg: *mut c_void,
-        error: *mut c_void,
+        callback: *mut u8,
+        arg: *mut u8,
+        error: *mut SiftErrBuf,
         message: *mut *mut core::ffi::c_char,
         failed: *mut bool,
     ) -> SiftStatus;
     pub fn sift_gpu_pg_exit(code: i64) -> SiftStatus;
     pub fn sift_gpu_pg_topn(
-        spec: *mut sift_abi::handles::SiftAggTopNSpec,
+        spec: *const sift_abi::handles::SiftAggTopNSpec,
         keys: *mut i64,
         att: *mut i64,
         ties: *mut bool,
@@ -63,7 +63,7 @@ unsafe extern "C" {
     ) -> SiftStatus;
     pub fn sift_gpu_pg_tag(node: *mut sift_abi::PgNode, tag: *mut i64) -> SiftStatus;
     pub fn sift_gpu_pg_cursor(es: *const sift_abi::handles::EState, eflags: c_int) -> u32;
-    pub fn sift_tgv_two_state_tail(st: *mut sift_abi::PgCustomScanState) -> *mut c_void;
+    pub fn sift_tgv_two_state_tail(st: *mut sift_abi::PgCustomScanState) -> *mut u8;
 }
 #[cfg(feature = "host-pg")]
 sift_pg_base::pg_status! {
@@ -71,29 +71,29 @@ sift_pg_base::pg_status! {
     pub fn sift_gpu_pg_format(rel: *mut sift_abi::HostRel, table: bool, schema: *mut sift_abi::handles::SiftStoreSchema, supported: *mut bool, gpu: *mut *mut sift_abi::handles::SiftGpuOps, rows: *mut f64);
     pub fn sift_gpu_pg_strategy(op: u64, family: u64, strategy: *mut i64, negated: *mut i64);
     pub fn sift_gpu_pg_order(op: u64, collation: u64, valid: *mut bool, binary: *mut bool, strategy: *mut i64);
-    pub fn sift_gpu_pg_plan(q: *mut sift_abi::handles::SiftGpuQuery, ctx: *mut sift_abi::HostMemCtx, plan: *mut *mut sift_abi::handles::SiftGpuPlan);
+    pub fn sift_gpu_pg_plan(q: *const sift_abi::handles::SiftGpuQuery, ctx: *mut sift_abi::HostMemCtx, plan: *mut *mut sift_abi::handles::SiftGpuPlan);
     pub fn sift_gpu_pg_free(plan: *mut sift_abi::handles::SiftGpuPlan);
     pub fn sift_gpu_pg_keys(plan: *mut sift_abi::handles::SiftGpuPlan, keys: *mut sift_abi::handles::SiftVkKey);
     pub fn sift_gpu_pg_load(plan: *mut sift_abi::handles::SiftGpuPlan, start: u64, max_group: u64, limit: u64, resident: *mut u8, ok: *mut bool, end: *mut u64, reason: *mut *mut core::ffi::c_char);
     pub fn sift_gpu_pg_tab_key(plan: *mut sift_abi::handles::SiftGpuPlan, first: u64, last: u64, key: *mut sift_abi::handles::SiftVkTabKey);
     pub fn sift_gpu_pg_unload(plan: *mut sift_abi::handles::SiftGpuPlan);
-    pub fn sift_gpu_pg_locate(plan: *mut sift_abi::handles::SiftGpuPlan, index: u64, pid: *mut u64, generation: *mut u64, group: *mut u64);
-    pub fn sift_gpu_pg_units(q: *mut sift_abi::handles::SiftGpuQuery, plan: *mut sift_abi::handles::SiftGpuPlan, ctx: *mut sift_abi::HostMemCtx, units: *mut *mut sift_abi::handles::SiftGpuUnits, reason: *mut *mut core::ffi::c_char);
-    pub fn sift_gpu_pg_fold(q: *mut sift_abi::handles::SiftGpuQuery, plan: *mut sift_abi::handles::SiftGpuPlan, units: *mut sift_abi::handles::SiftGpuUnits, unit: *mut sift_abi::handles::SiftGpuUnit, keys: *mut i64, accs: *mut sift_abi::handles::CGpuAccSlot, nulls: u64, count: u32, row: u32, emit: *mut sift_abi::handles::SiftGpuEmit, ctx: *mut sift_abi::HostMemCtx, desc: *mut sift_abi::PgTupleDesc, group: *mut *mut sift_abi::handles::SiftAggGroup, interrupts: bool);
-    pub fn sift_gpu_pg_group_new(spec: *mut sift_abi::handles::SiftAggSpec, ctx: *mut sift_abi::HostMemCtx, desc: *mut sift_abi::PgTupleDesc, group: *mut *mut sift_abi::handles::SiftAggGroup);
+    pub fn sift_gpu_pg_locate(plan: *const sift_abi::handles::SiftGpuPlan, index: u64, pid: *mut u64, generation: *mut u64, group: *mut u64);
+    pub fn sift_gpu_pg_units(q: *const sift_abi::handles::SiftGpuQuery, plan: *mut sift_abi::handles::SiftGpuPlan, ctx: *mut sift_abi::HostMemCtx, units: *mut *mut sift_abi::handles::SiftGpuUnits, reason: *mut *mut core::ffi::c_char);
+    pub fn sift_gpu_pg_fold(q: *const sift_abi::handles::SiftGpuQuery, plan: *mut sift_abi::handles::SiftGpuPlan, units: *mut sift_abi::handles::SiftGpuUnits, unit: *const sift_abi::handles::SiftGpuUnit, keys: *const i64, accs: *const sift_abi::handles::CGpuAccSlot, nulls: u64, count: u32, row: u32, emit: *mut sift_abi::handles::SiftGpuEmit, ctx: *mut sift_abi::HostMemCtx, desc: *mut sift_abi::PgTupleDesc, group: *mut *mut sift_abi::handles::SiftAggGroup, interrupts: bool);
+    pub fn sift_gpu_pg_group_new(spec: *const sift_abi::handles::SiftAggSpec, ctx: *mut sift_abi::HostMemCtx, desc: *mut sift_abi::PgTupleDesc, group: *mut *mut sift_abi::handles::SiftAggGroup);
     pub fn sift_gpu_pg_group_free(group: *mut sift_abi::handles::SiftAggGroup);
-    pub fn sift_gpu_pg_warn(message: *mut core::ffi::c_char);
-    pub fn sift_gpu_pg_error(message: *mut core::ffi::c_char, code: u64);
-    pub fn sift_gpu_pg_log(message: *mut core::ffi::c_char);
-    pub fn sift_gpu_pg_attach(init: *mut c_void, shm: *mut *mut c_void);
-    pub fn sift_gpu_pg_find(shm: *mut *mut c_void);
-    pub fn sift_gpu_pg_register(extra: *mut c_void, bytes: u64, started: *mut bool);
+    pub fn sift_gpu_pg_warn(message: *const core::ffi::c_char);
+    pub fn sift_gpu_pg_error(message: *const core::ffi::c_char, code: u64);
+    pub fn sift_gpu_pg_log(message: *const core::ffi::c_char);
+    pub fn sift_gpu_pg_attach(init: *mut u8, shm: *mut *mut sift_abi::handles::SiftGpuShm);
+    pub fn sift_gpu_pg_find(shm: *mut *mut sift_abi::handles::SiftGpuShm);
+    pub fn sift_gpu_pg_register(extra: *const u8, bytes: u64, started: *mut bool);
     pub fn sift_gpu_pg_wait(timeout: i64);
     pub fn sift_gpu_pg_wait_reset(timeout: i64);
-    pub fn sift_gpu_pg_worker(extra: *mut c_void, bytes: u64, pid: *mut u64, number: *mut i64, ctx: *mut *mut sift_abi::HostMemCtx);
-    pub fn sift_gpu_pg_on_exit(callback: *mut c_void, arg: *mut c_void);
+    pub fn sift_gpu_pg_worker(extra: *mut u8, bytes: u64, pid: *mut u64, number: *mut i64, ctx: *mut *mut sift_abi::HostMemCtx);
+    pub fn sift_gpu_pg_on_exit(callback: *mut u8, arg: *mut sift_abi::handles::SiftGpuShm);
     pub fn sift_gpu_pg_release(old: *mut sift_abi::HostMemCtx, ctx: *mut sift_abi::HostMemCtx, trim: bool);
-    pub fn sift_gpu_pg_own(ctx: *mut sift_abi::HostMemCtx, ptr: *mut u8, release: *mut c_void);
+    pub fn sift_gpu_pg_own(ctx: *mut sift_abi::HostMemCtx, ptr: *mut u8, release: *mut u8);
     pub fn sift_gpu_pg_elements(value: u64, typid: *mut u64, elems: *mut *mut u64, nulls: *mut *mut bool, count: *mut i64);
 }
 unsafe extern "C" {
@@ -116,10 +116,10 @@ unsafe extern "C" {
         out: *mut u64,
     ) -> SiftStatus;
     pub(crate) fn sift_ile_state(
-        node: *mut c_void,
+        node: *mut sift_abi::PgNode,
         field: u64,
         arg2: u64,
-        arg3: *mut c_void,
+        arg3: *mut u8,
         arg4: u64,
         out: *mut u64,
         err: *mut SiftErrBuf,

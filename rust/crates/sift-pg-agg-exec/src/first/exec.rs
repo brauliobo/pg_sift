@@ -110,17 +110,21 @@ unsafe fn pass_new(f: &mut CSiftAggFirst, level: i32) -> Result<*mut FirstPass, 
         let p_ptr = pg_alloc_bytes(f.cx, size_of::<FirstPass>(), 8, true)?.cast::<FirstPass>();
         let p = &mut *p_ptr;
         p.level = level;
-        if let Err(e) = sift_r3_first_pass_new_pg(
+        match sift_r3_first_pass_new_pg(
             f.cx,
             f.pg_state.cast(),
             &f.k,
             f.budget,
             level == FIRST_MAX_LEVEL,
-            &mut p.cx,
-            &mut *(&raw mut p.sort).cast(),
         ) {
-            sift_host_free(p_ptr);
-            return Err(e);
+            Ok((cx, sort)) => {
+                p.cx = cx;
+                p.sort = sort.cast();
+            }
+            Err(e) => {
+                sift_host_free(p_ptr);
+                return Err(e);
+            }
         }
         f.st.passes += 1;
         Ok(p_ptr)
@@ -181,21 +185,17 @@ unsafe fn hash_offer(
                 if e.tup.is_null() {
                     break;
                 }
-                if e.hash == hash {
-                    let mut same = false;
-                    sift_r3_first_same_group_held(f.pg_state.cast(), &f.k, slot, e.tup, &mut same)?;
-                    if same {
-                        found_idx = Some(i as usize);
-                        break;
-                    }
+                if e.hash == hash
+                    && sift_r3_first_same_group_held(f.pg_state.cast(), &f.k, slot, e.tup)?
+                {
+                    found_idx = Some(i as usize);
+                    break;
                 }
                 i = (i + 1) & mask;
             }
         }
         if let Some(idx) = found_idx {
-            let mut before = false;
-            sift_r3_first_sorts_before_held(f.pg_state.cast(), &f.k, slot, &mut before)?;
-            if !before {
+            if !sift_r3_first_sorts_before_held(f.pg_state.cast(), &f.k, slot)? {
                 return Ok(());
             }
             let new_tup = sift_r3_first_copy_min_tup(p.cx, slot)?;
@@ -284,7 +284,7 @@ pub unsafe fn sift_rs_agg_first_new(
         f.desc = tupdesc.cast();
         f.k = *keys;
         f.budget = budget;
-        sift_r3_first_init_pg(cx, tupdesc.cast(), keys, (&raw mut f.pg_state).cast())?;
+        f.pg_state = sift_r3_first_init_pg(cx, tupdesc.cast(), keys)?.cast();
         Ok(f_ptr)
     }
 }
@@ -324,8 +324,7 @@ pub unsafe fn sift_rs_agg_first_next(
             if !p.sort.is_null() {
                 let first_call = p.emit_at == 0;
                 p.emit_at = p.emit_at.wrapping_add(1);
-                let mut got = false;
-                sift_r3_first_sort_next(
+                if sift_r3_first_sort_next(
                     f.pg_state.cast(),
                     &f.k,
                     p.cx,
@@ -333,9 +332,7 @@ pub unsafe fn sift_rs_agg_first_next(
                     first_call,
                     &mut p.last,
                     slot,
-                    &mut got,
-                )?;
-                if got {
+                )? {
                     f.st.groups += 1;
                     return Ok(true);
                 }
@@ -364,17 +361,8 @@ pub unsafe fn sift_rs_agg_first_next(
                     }
                 };
                 let replay = (|| -> Result<(), SiftError> {
-                    loop {
-                        let (mut sp_slot, mut got) = (ptr::null_mut(), false);
-                        sift_r3_first_tstore_get(
-                            f.pg_state.cast(),
-                            sp.rows,
-                            &mut sp_slot,
-                            &mut got,
-                        )?;
-                        if !got {
-                            break;
-                        }
+                    while let Some(sp_slot) = sift_r3_first_tstore_get(f.pg_state.cast(), sp.rows)?
+                    {
                         check_interrupts()?;
                         pass_offer(f, &mut *next_p, sp_slot.cast())?;
                     }

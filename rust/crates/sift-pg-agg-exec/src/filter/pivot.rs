@@ -51,10 +51,11 @@ pub unsafe fn sift_fmasks_create(cx: *mut HostMemCtx, nfilters: c_int) -> *mut C
             sift_host_free(m);
             return ptr::null_mut();
         }
-        (*m).cx = cx;
-        (*m).nfilters = nf;
-        (*m).bits = bits;
-        (*m).rows = rows;
+        let m = &mut *m;
+        m.cx = cx;
+        m.nfilters = nf;
+        m.bits = bits;
+        m.rows = rows;
         m
     }
 }

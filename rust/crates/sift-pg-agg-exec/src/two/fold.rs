@@ -340,7 +340,7 @@ unsafe fn eval_spine_slot(
                 reset_ecxt,
             )?;
         } else if inp.has_var && inp.varno == pg_layout().outer_var {
-            sift_r3_tf_slot_getattr(spine.cast(), inp.varattno, &mut d, &mut isnull)?;
+            (d, isnull) = sift_r3_tf_slot_getattr(spine.cast(), inp.varattno)?;
         }
         Ok((d, !isnull))
     }
@@ -423,19 +423,20 @@ unsafe fn fold_row_in_bcx(
     eval_input: impl Fn(usize) -> Result<(usize, bool), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*f).bcx.cast());
+        let f = &mut *f;
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(f.bcx.cast());
         let res = (|| -> Result<(), sift_host::SiftError> {
-            for i in 0..(*f).ninputs as usize {
+            for i in 0..f.ninputs as usize {
                 let (d, isnull) = eval_input(i)?;
-                put_input(&mut *(*f).inp.add(i), (*f).n, d, isnull)?;
+                put_input(&mut *f.inp.add(i), f.n, d, isnull)?;
             }
             Ok(())
         })();
         drop(_old_mcxt);
         res?;
-        (*f).cells += 1;
-        (*f).n += 1;
-        if (*f).n as usize == SIFT_VEC_LEN {
+        f.cells += 1;
+        f.n += 1;
+        if f.n as usize == SIFT_VEC_LEN {
             return flush_fold(&mut *f);
         }
         Ok(())
@@ -509,8 +510,9 @@ pub unsafe fn sift_rs_two_fold_finish(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         (flush_fold(&mut *(f)))?;
-        (sift_r3_tf_group_finish((*f).group.cast()))?;
-        *out_group = (*f).group;
+        let f = &*f;
+        (sift_r3_tf_group_finish(f.group.cast()))?;
+        *out_group = f.group;
         Ok(())
     }
 }
@@ -534,8 +536,7 @@ pub unsafe fn sift_rs_two_fold_outer_spec(
     out_spec: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mut outer_spec, mut outer_aggs) = (ptr::null_mut(), ptr::null_mut());
-        (sift_r3_tf_alloc_outer_spec(spec, cx, &mut outer_spec, &mut outer_aggs))?;
+        let (outer_spec, outer_aggs) = sift_r3_tf_alloc_outer_spec(spec, cx)?;
         let naggs: i32 = (*outer_spec.cast::<CSiftAggSpec>()).naggs;
         let rewrite_dist_id: u64 = rd(plan.cast(), PLAN_REWRITE_DIST_ID);
         let plan_aggs = plan.cast::<u8>().add(PLAN_AGG);
@@ -562,8 +563,7 @@ pub(crate) unsafe fn two_fold_arm(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         loop {
-            let mut cell = ptr::null_mut();
-            sift_r3_tf_exec_arm_next(arm.cast(), &mut cell)?;
+            let cell = sift_r3_tf_exec_arm_next(arm.cast())?;
             if cell.is_null() {
                 return Ok(());
             }

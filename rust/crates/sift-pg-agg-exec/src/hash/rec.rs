@@ -146,14 +146,15 @@ pub(crate) unsafe fn flush(
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        if !(*sh).flush.is_null() {
+        let sh = &*sh;
+        if !sh.flush.is_null() {
             let flush: unsafe extern "C" fn(
                 *const CSiftRadixShape,
                 *const CSiftSaltedHT,
                 *mut CSiftRecBuf,
                 *const c_void,
                 *mut c_void,
-            ) = fn_ptr((*sh).flush.cast());
+            ) = fn_ptr(sh.flush.cast());
             return c_try(|| flush(sh, ht, buf, put, arg));
         }
         let (t, shape, b) = (&*ht, &*sh, &mut *buf);
@@ -280,15 +281,14 @@ unsafe fn upsert(
     key: &[u64; 2],
     bytes: *const u8,
 ) -> Result<(*mut CSiftAggSlot64, *mut u8, bool), SiftError> {
-    let (mut found, mut slot) = (false, ptr::null_mut());
     unsafe {
         let ht = &mut *m.ht;
-        if (*m.shape).wide_key {
+        let (slot, found) = if (*m.shape).wide_key {
             let key = table::InsertKey::Wide(bytes, key[0] as u32, ptr::null(), 0, key[1]);
-            table::ht_probe_insert(ht, hash, key, false, &mut found, &mut slot)?;
+            table::ht_probe_insert(ht, hash, key, false)?
         } else {
-            table::upsert_inline(ht, hash, key, &mut found, &mut slot)?;
-        }
+            table::upsert_inline(ht, hash, key)?
+        };
         let dst = if ht.ext_stride == 0 {
             ptr::null_mut()
         } else {

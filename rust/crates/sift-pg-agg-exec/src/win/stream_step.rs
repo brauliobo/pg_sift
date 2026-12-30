@@ -24,6 +24,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::check_interrupts;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 fn norm_col(w: &mut CSiftWindowExec, c: usize, v: &CSiftVec) {
@@ -82,11 +83,11 @@ unsafe fn key_differs(
     cur: *const i64,
     cur_nulls: *const bool,
 ) -> bool {
-    for k in 0..n {
-        unsafe {
+    unsafe {
+        let (curs, cnulls) = (opt_slice(cur, n), opt_slice(cur_nulls, n));
+        for k in 0..n {
             let isnull = !bit_at(colv_ptr(w, c0 + k), i);
-            if isnull != *cur_nulls.add(k) || (!isnull && *col_ptr(w, c0 + k).add(i) != *cur.add(k))
-            {
+            if isnull != cnulls[k] || (!isnull && *col_ptr(w, c0 + k).add(i) != curs[k]) {
                 return true;
             }
         }
@@ -280,22 +281,28 @@ unsafe fn take_row(w: &mut CSiftWindowExec, i: usize, peer_start: bool) -> Resul
 fn reset_partition(w: &mut CSiftWindowExec, i: usize) {
     let (np, nf) = (w.spec.n_part as usize, w.spec.n_funcs as usize);
     unsafe {
+        let (cur_part, cur_pnull) = (
+            opt_slice_mut(w.cur_part, np),
+            opt_slice_mut(w.cur_pnull, np),
+        );
         for k in 0..np {
-            *w.cur_part.add(k) = *col_ptr(w, k).add(i);
-            *w.cur_pnull.add(k) = !bit_at(colv_ptr(w, k), i);
+            cur_part[k] = *col_ptr(w, k).add(i);
+            cur_pnull[k] = !bit_at(colv_ptr(w, k), i);
         }
         w.has_cur = true;
         w.part_finalized = false;
         w.skipping = false;
-        for f in 0..nf {
-            let s = &mut *w.fs.add(f);
+        for (s, fn_spec) in opt_slice_mut(w.fs, nf)
+            .iter_mut()
+            .zip(opt_slice(w.spec.funcs, nf))
+        {
             s.count = 0;
             s.sum_i = 0;
             s.sum_f = 0.0;
             s.mm = CSiftWinVal::default();
             s.rank = 0;
             s.dense = 0;
-            if (*w.spec.funcs.add(f)).rows_frame {
+            if fn_spec.rows_frame {
                 rolling_reset(&mut s.roll);
             }
         }
@@ -332,9 +339,11 @@ unsafe fn row_step(
         }
         if peer_start {
             let (np, no) = (w.spec.n_part as usize, w.spec.n_ord as usize);
+            let (cur_ord, cur_onull) =
+                (opt_slice_mut(w.cur_ord, no), opt_slice_mut(w.cur_onull, no));
             for k in 0..no {
-                *w.cur_ord.add(k) = *col_ptr(w, np + k).add(i);
-                *w.cur_onull.add(k) = !bit_at(colv_ptr(w, np + k), i);
+                cur_ord[k] = *col_ptr(w, np + k).add(i);
+                cur_onull[k] = !bit_at(colv_ptr(w, np + k), i);
             }
         }
         w.st.rows_looked += 1;
@@ -347,9 +356,7 @@ unsafe fn row_step(
                 .cast::<CSiftWinVal>()
                 .add(nf)
                 .cast::<bool>();
-            for f in 0..nf {
-                *flags.add(f) = true;
-            }
+            opt_slice_mut(flags, nf).fill(true);
             if w.spec.mode == SWIN_MODE_DISTINCT_FIRST {
                 emit_row(w, w.distinct_row)?;
                 skip_partition(w)?;
@@ -659,10 +666,11 @@ pub unsafe fn sift_rs_window_step(w: &mut CSiftWindowExec) -> Result<bool, SiftE
                 check_interrupts()?;
                 w.batch.n = 0;
                 w.pos = 0;
-                let mut got = false;
-                if let Some(next_fn) = w.next {
-                    sift_r3_win_call_next(next_fn, w.src, &mut w.batch, &mut got)?;
-                }
+                let got = if let Some(next_fn) = w.next {
+                    sift_r3_win_call_next(next_fn, w.src, &mut w.batch)?
+                } else {
+                    false
+                };
                 w.eof = !got;
                 prepare_batch(w);
             }

@@ -25,6 +25,7 @@ use core::ptr;
 use sift_abi::float::f8_cmp;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::check_interrupts;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
@@ -112,9 +113,7 @@ unsafe fn same_partition(ps: &CPartSort, r: usize) -> Result<bool, SiftError> {
                 SVEC_DATUM => {
                     let a = vv.u64s()[r];
                     let b = ptr::read_unaligned(c.data.cast::<u64>());
-                    let mut cmp = 0i32;
-                    sift_r3_ps_datum_cmp(c.cmp_fn.cast(), c.collid, a, b, &mut cmp)?;
-                    if cmp != 0 {
+                    if sift_r3_ps_datum_cmp(c.cmp_fn.cast(), c.collid, a, b)? != 0 {
                         return Ok(false);
                     }
                 }
@@ -190,9 +189,7 @@ unsafe fn retain(ps: &mut CPartSort, take: &[u8]) -> Result<(), SiftError> {
                         }
                     } else if ct == SVEC_DATUM && !byval && vstate == SIFT_CELL_STATE_VALUE {
                         let d = ptr::read_unaligned(data.cast::<u64>().add(o));
-                        let mut sz = 0usize;
-                        sift_r3_datum_size(d, byval, typlen, &mut sz)?;
-                        strings += sz as u64;
+                        strings += sift_r3_datum_size(d, byval, typlen)? as u64;
                     }
                 }
                 *ps.tag.add(o) = *ps.tag.add(i);
@@ -212,12 +209,7 @@ unsafe fn start_spill(ps: &mut CPartSort) -> Result<(), SiftError> {
     unsafe {
         let take = pg_alloc_bytes(ps.cx, ps.n as usize, 1, true)?;
         let res = (|| -> Result<(), SiftError> {
-            sift_r3_ps_spill_begin(
-                ps.cx,
-                &ps.spec,
-                ps.spec.max_bytes,
-                &mut *(&raw mut ps.sp).cast(),
-            )?;
+            ps.sp = sift_r3_ps_spill_begin(ps.cx, &ps.spec, ps.spec.max_bytes)?.cast();
             for i in 0..(ps.n as usize) {
                 check_interrupts()?;
                 put_held_row(ps, i)?;
@@ -263,12 +255,9 @@ unsafe fn add_row(ps: &mut CPartSort, r: usize) -> Result<(), SiftError> {
             }
             if ct == SVEC_DATUM && !byval {
                 let d_in = vv.u64s()[r];
-                let mut copied = 0u64;
-                sift_r3_datum_copy_in(ps.part_mem, d_in, byval, typlen, &mut copied)?;
+                let copied = sift_r3_datum_copy_in(ps.part_mem, d_in, byval, typlen)?;
                 ptr::write_unaligned(data.cast::<u64>().add(idx), copied);
-                let mut sz = 0usize;
-                sift_r3_datum_size(copied, byval, typlen, &mut sz)?;
-                ps.bytes += sz as u64;
+                ps.bytes += sift_r3_datum_size(copied, byval, typlen)? as u64;
                 continue;
             }
             sift_pg_base::guard::copy_opt(
@@ -385,11 +374,11 @@ unsafe fn fill_partition(ps: &mut CPartSort) -> Result<bool, SiftError> {
         loop {
             check_interrupts()?;
             if !ps.ib_live || ps.ipos >= ps.ib.n {
-                let mut got = false;
-                if !ps.eof {
-                    sift_r3_ps_src_next(ps.in_src, &mut ps.ib, &mut got)?;
-                }
-                ps.ib_live = got;
+                ps.ib_live = if !ps.eof {
+                    sift_r3_ps_src_next(ps.in_src, &mut ps.ib)?
+                } else {
+                    false
+                };
                 ps.ipos = 0;
                 if !ps.ib_live {
                     ps.eof = true;
@@ -417,18 +406,18 @@ unsafe fn fill_partition(ps: &mut CPartSort) -> Result<bool, SiftError> {
 unsafe fn peers_of(ps: &mut CPartSort) -> Result<(), SiftError> {
     let (n_ord, n) = (ps.spec.n_ord as usize, ps.n as usize);
     unsafe {
-        for k in 0..n_ord {
+        let perm = opt_slice(ps.perm, n);
+        let peers_arr = opt_slice(ps.peer, n_ord);
+        for (k, key) in opt_slice(ps.spec.ord, n_ord).iter().enumerate() {
             let mut no = 0i64;
-            let key = *ps.spec.ord.add(k);
-            let slot = key.slot as usize;
-            let peer_k = *ps.peer.add(k);
+            let c = &ps.col[key.slot as usize];
+            let valids = opt_slice(c.valid, n);
+            let peer_k = opt_slice_mut(peers_arr[k], n);
             for i in 0..n {
                 check_interrupts()?;
                 if i > 0 {
-                    let a = *ps.perm.add(i - 1) as usize;
-                    let b = *ps.perm.add(i) as usize;
-                    let c = &ps.col[slot];
-                    let (sa, sb) = (*c.valid.add(a), *c.valid.add(b));
+                    let (a, b) = (perm[i - 1] as usize, perm[i] as usize);
+                    let (sa, sb) = (valids[a], valids[b]);
                     let differs = if sa != sb {
                         true
                     } else if sa == SIFT_CELL_STATE_VALUE {
@@ -440,7 +429,7 @@ unsafe fn peers_of(ps: &mut CPartSort) -> Result<(), SiftError> {
                         no += 1;
                     }
                 }
-                *peer_k.add(i) = no;
+                peer_k[i] = no;
             }
         }
     }
@@ -460,8 +449,7 @@ fn seal_column(ps: &mut CPartSort, c: usize, m: u16) {
             .cast::<core::mem::MaybeUninit<[u64; VEC_WORDS]>>())
             .write([0; VEC_WORDS]);
         let mut has_nan = false;
-        let states = sift_pg_base::guard::opt_slice(ps.ostate[c], m as usize);
-        for (i, &st) in states.iter().enumerate() {
+        for (i, &st) in opt_slice(ps.ostate[c], m as usize).iter().enumerate() {
             if st == SIFT_CELL_STATE_VALUE {
                 valid[i >> 6] |= 1u64 << (i & 63);
             } else if st == SIFT_CELL_STATE_NAN {
@@ -490,16 +478,16 @@ fn seal_column(ps: &mut CPartSort, c: usize, m: u16) {
 
 unsafe fn synthetic_column(ps: &mut CPartSort, slot: usize, m: u16, peers: *const i64) {
     unsafe {
-        let out = (*ps.obuf.add(slot)).cast::<i64>();
-        for i in 0..(m as usize) {
-            *out.add(i) = if peers.is_null() {
-                ps.part_no
-            } else {
-                *peers.add(i)
-            };
+        let mu = m as usize;
+        let out_ptr: *mut i64 = (*ps.obuf.add(slot)).cast();
+        let out = opt_slice_mut(out_ptr, mu);
+        if peers.is_null() {
+            out.fill(ps.part_no);
+        } else {
+            out.copy_from_slice(opt_slice(peers, mu));
         }
         let mut v = CSiftVec {
-            data: out.cast(),
+            data: out_ptr.cast(),
             valid: ptr::null_mut(),
             len: m,
             all_valid: true,
@@ -513,31 +501,34 @@ unsafe fn synthetic_column(ps: &mut CPartSort, slot: usize, m: u16, peers: *cons
 
 fn memory_batch(ps: &mut CPartSort) -> u16 {
     let m = (ps.n - ps.opos).min(VEC_LEN as u32) as u16;
-    let (nc, no, opos) = (
+    let (nc, no, opos, mu) = (
         ps.spec.ncols as usize,
         ps.spec.n_ord as usize,
         ps.opos as usize,
+        m as usize,
     );
     unsafe {
+        let perm = opt_slice(ps.perm.add(opos), mu);
         for c in 0..nc {
             let esz = ps.col[c].esz;
             let src_data = ps.col[c].data;
             let src_valid = ps.col[c].valid;
             let dst_data = *ps.obuf.add(c);
-            let dst_state = ps.ostate[c];
-            for i in 0..(m as usize) {
-                let row = *ps.perm.add(opos + i) as usize;
+            let dst_state = opt_slice_mut(ps.ostate[c], mu);
+            for (i, &r32) in perm.iter().enumerate() {
+                let row = r32 as usize;
                 sift_pg_base::guard::copy_opt(src_data.add(row * esz), dst_data.add(i * esz), esz);
-                *dst_state.add(i) = *src_valid.add(row);
+                dst_state[i] = *src_valid.add(row);
             }
             seal_column(ps, c, m);
         }
-        for k in 0..no {
-            let slot = nc + 1 + k;
-            synthetic_column(ps, slot, m, (*ps.peer.add(k)).add(opos));
+        let peers_arr = opt_slice(ps.peer, no);
+        for (k, &p) in peers_arr.iter().enumerate() {
+            synthetic_column(ps, nc + 1 + k, m, p.add(opos));
         }
-        for i in 0..(m as usize) {
-            ps.otag[i] = *ps.tag.add(*ps.perm.add(opos + i) as usize);
+        let tags = opt_slice(ps.tag, ps.n as usize);
+        for (dst, &r32) in ps.otag[..mu].iter_mut().zip(perm) {
+            *dst = tags[r32 as usize];
         }
         ps.opos += u32::from(m);
     }
@@ -555,20 +546,20 @@ unsafe fn spill_batch(ps: &mut CPartSort) -> Result<u16, SiftError> {
             tag: ps.otag.as_mut_ptr(),
             peer: ps.spill_peer,
         };
-        for c in 0..nc {
-            o.col[c] = *ps.obuf.add(c);
-            o.state[c] = ps.ostate[c];
+        o.col[..nc].copy_from_slice(opt_slice(ps.obuf, nc));
+        o.state[..nc].copy_from_slice(&ps.ostate[..nc]);
+        for (dst, src) in opt_slice_mut(o.peer, no)
+            .iter_mut()
+            .zip(opt_slice_mut(ps.speer, no))
+        {
+            *dst = src.as_mut_ptr();
         }
-        for k in 0..no {
-            *o.peer.add(k) = (*ps.speer.add(k)).as_mut_ptr();
-        }
-        let mut m = 0u16;
-        sift_r3_ps_spill_read(ps.sp.cast(), VEC_LEN as u16, &mut o, &mut m)?;
+        let m = sift_r3_ps_spill_read(ps.sp.cast(), VEC_LEN as u16, &mut o)?;
         for c in 0..nc {
             seal_column(ps, c, m);
         }
-        for k in 0..no {
-            synthetic_column(ps, nc + 1 + k, m, (*ps.speer.add(k)).as_ptr());
+        for (k, src) in opt_slice(ps.speer, no).iter().enumerate() {
+            synthetic_column(ps, nc + 1 + k, m, src.as_ptr());
         }
         Ok(m)
     }

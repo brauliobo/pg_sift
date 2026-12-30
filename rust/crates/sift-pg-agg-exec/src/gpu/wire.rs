@@ -234,8 +234,9 @@ pub unsafe fn sift_gpu_wire_layout(wj: &mut CSiftGpuWireJob, job: *const CSiftVk
                 let ch = sg.col[c];
                 if !ch.is_null() {
                     nchunks += 1;
-                    if !(*ch).bytes.is_null() {
-                        data += align8_u64(u64::from((*ch).len));
+                    let ch = &*ch;
+                    if !ch.bytes.is_null() {
+                        data += align8_u64(u64::from(ch.len));
                     }
                 }
             }

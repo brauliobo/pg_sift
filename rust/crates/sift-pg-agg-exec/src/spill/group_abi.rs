@@ -246,8 +246,9 @@ pub(super) fn tx_external(ts: &SiftTextSlot) -> bool {
 #[inline]
 pub unsafe fn values_held(g: *const CSiftAggGroup) -> u64 {
     unsafe {
-        let (tx_cap, gkeys) = ((*g).tx.cap, (*g).gkeys);
-        let agen = (*g).r#gen;
+        let g = &*g;
+        let (tx_cap, gkeys) = (g.tx.cap, g.gkeys);
+        let agen = g.r#gen;
         tx_cap
             + if !gkeys.is_null() {
                 sift_agg_genkeys_bytes(gkeys)
@@ -267,7 +268,8 @@ pub unsafe fn all_keyed(g: *const CSiftAggGroup) -> bool {
         let nsets = (*g).nsets;
         for s in 0..nsets {
             let set = set_at(g, s);
-            let (nk, lock_at) = ((*set).nk, (*set).ht.lock_at);
+            let set = &*set;
+            let (nk, lock_at) = (set.nk, set.ht.lock_at);
             if nk == 0 || lock_at != 0 {
                 return false;
             }

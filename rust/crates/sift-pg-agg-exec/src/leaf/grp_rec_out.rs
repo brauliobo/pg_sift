@@ -72,8 +72,9 @@ pub unsafe fn group_key_datums_rs(
                 }
             })?;
         }
-        if !(*g).gkeys.is_null() {
-            crate::leaf::resolve_genkeys_if_any((*g).gkeys, values, isnull, want)?;
+        let g = &*g;
+        if !g.gkeys.is_null() {
+            crate::leaf::resolve_genkeys_if_any(g.gkeys, values, isnull, want)?;
         }
         Ok(())
     }
@@ -254,9 +255,9 @@ unsafe fn finish_scalar_agg_datum(
                 let (mut val, mut null_flag) = (0u64, 0u64);
                 crate::guard::call_host(|eb| {
                     super::leaves::sift_pg_group_datum(
-                        g.cast_mut().cast(),
-                        a.cast_mut().cast(),
-                        acc.cast_mut().cast(),
+                        g.cast(),
+                        a.cast(),
+                        acc.cast(),
                         &mut val,
                         &mut null_flag,
                         eb,
@@ -521,7 +522,7 @@ pub unsafe fn sift_rs_group_fold_rec(
                 let st = super::leaves::sift_pg_dist_callback(
                     (&raw mut (*g).tx).cast(),
                     dst.cast(),
-                    ai.str_ptr.cast_mut().cast(),
+                    ai.str_ptr.cast(),
                     u64::from((*a).kind == SAGG_MIN),
                     u64::from(ai.len),
                     err,

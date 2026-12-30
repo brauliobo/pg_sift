@@ -272,17 +272,14 @@ pub unsafe fn win_f8_add(
             return Ok(sum);
         }
     }
-    let mut out = 0.0f64;
     unsafe {
         sift_r3_win_f8_add_slow(
             fn_spec.kind == SWIN_AVG,
             fn_spec.arg_typid == FLOAT4OID,
             a,
             b,
-            &mut out,
-        )?;
+        )
     }
-    Ok(out)
 }
 pub unsafe fn sift_win_avg_integer(sum: CWinI128, count: u64, out: *mut CSiftWinNum) -> bool {
     let s = ((sum.hi as i128) << 64) | i128::from(sum.lo);

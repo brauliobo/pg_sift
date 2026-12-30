@@ -8,20 +8,23 @@ pub use group_batch_chunk_cap as sift_rs_group_batch_chunk_cap;
 pub use group_presize_room as sift_rs_group_presize_room;
 pub use group_spill_own as sift_rs_group_spill_own;
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub unsafe fn group_states_spill(g: *const c_void) -> bool {
     unsafe { states_spill_impl(g.cast()) }
 }
 pub unsafe fn group_presize_room(g: *const c_void, set: *const c_void, max_presize: u64) -> u64 {
-    let set = set.cast::<CAggSet>();
-    let g = g.cast::<CSiftAggGroup>();
     unsafe {
+        let (set, g) = (&*set.cast::<CAggSet>(), &*g.cast::<CSiftAggGroup>());
         let sbytes = SIZEOF_SLOT64 + 1;
-        let (inline_ext, stride) = ((*set).ht.inline_ext, (*g).stride);
-        let per_group = sbytes + if inline_ext { 0 } else { stride as u64 };
-        let (budget, dist_budget) = ((*g).budget, (*g).dist_budget);
-        let avail = budget.saturating_sub(dist_budget);
-        let nsets = ((*g).nsets as u64).max(1);
-        let cap_bytes = if budget == u64::MAX {
+        let per_group = sbytes
+            + if set.ht.inline_ext {
+                0
+            } else {
+                g.stride as u64
+            };
+        let avail = g.budget.saturating_sub(g.dist_budget);
+        let nsets = (g.nsets as u64).max(1);
+        let cap_bytes = if g.budget == u64::MAX {
             u64::MAX
         } else if states_spill_impl(g) && avail >= 1024 * 1024 {
             (avail * 9 / 16) / nsets
@@ -52,40 +55,42 @@ pub(crate) unsafe fn native_group_mem_check(
     exact: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if (*g).dist_put.is_some() {
+        let g = &mut *g;
+        if g.dist_put.is_some() {
             return Ok(());
         }
-        crate::leaf::spill_stream::sift_r3_sp_mem_check((&raw mut (*g).mt).cast(), exact)
+        crate::leaf::spill_stream::sift_r3_sp_mem_check((&raw mut g.mt).cast(), exact)
     }
 }
 pub unsafe fn group_spill_own(g: *mut c_void) {
-    let g = g.cast::<CSiftAggGroup>();
     unsafe {
-        let (spec, gkeys) = ((*g).spec, (*g).gkeys);
-        let agen = (*g).r#gen;
-        let values = !gkeys.is_null() || !agen.is_null() || calls(&*spec).iter().any(is_text_slot);
-        if !values || (!agen.is_null() && !states_spill_impl(g)) {
+        let g = &mut *g.cast::<CSiftAggGroup>();
+        let values =
+            !g.gkeys.is_null() || !g.r#gen.is_null() || calls(&*g.spec).iter().any(is_text_slot);
+        if !values || (!g.r#gen.is_null() && !states_spill_impl(g)) {
             return;
         }
-        (*g).own_recs = true;
-        let nsets = (*g).nsets;
-        for s in 0..nsets {
-            sift_r3_sp_install_own_cbs(set_at_mut(g, s).cast());
+        g.own_recs = true;
+        for set in opt_slice_mut(g.set, g.nsets.max(0) as usize) {
+            sift_r3_sp_install_own_cbs(ptr::from_mut(set).cast());
         }
     }
 }
-pub unsafe fn group_batch_chunk_cap(g: *const c_void) -> u16 {
-    unsafe { batch_chunk_cap_impl(&*g.cast::<CSiftAggGroup>()) }
+pub unsafe fn group_batch_chunk_cap(g: *const CSiftAggGroup) -> u16 {
+    unsafe { batch_chunk_cap_impl(&*g) }
 }
 unsafe fn tlht_eligible(g: &CSiftAggGroup, set: &CAggSet) -> bool {
     unsafe {
-        let (budget, dist_budget) = (g.budget, g.dist_budget);
-        let avail = budget.saturating_sub(dist_budget);
-        let (inline_ext, stride) = (set.shape.inline_ext, g.stride);
-        let per_slot = SIZEOF_SLOT64 + 1 + if inline_ext { 0 } else { stride as u64 };
+        let avail = g.budget.saturating_sub(g.dist_budget);
+        let per_slot = SIZEOF_SLOT64
+            + 1
+            + if set.shape.inline_ext {
+                0
+            } else {
+                g.stride as u64
+            };
         let min_bytes =
             SIFT_TWOLEVEL_BUCKETS as u64 * SIFT_HT_MIN_SLOTS as u64 * per_slot + SIZEOF_TLHT;
-        let spec = g.spec;
         g.nsets == 1
             && set.nk > 0
             && !set.wide
@@ -98,9 +103,9 @@ unsafe fn tlht_eligible(g: &CSiftAggGroup, set: &CAggSet) -> bool {
             && g.gkeys.is_null()
             && !g.may_overflow
             && !g.merge_raises
-            && (*spec).par_strategy == 0
+            && (*g.spec).par_strategy == 0
             && set.shape.flush.is_null()
-            && budget != u64::MAX
+            && g.budget != u64::MAX
             && avail >= min_bytes * 2
     }
 }
@@ -115,17 +120,19 @@ pub(crate) unsafe fn native_group_try_twolevel(
     set: *mut CAggSet,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (budget, dist_budget) = ((*g).budget, (*g).dist_budget);
-        let avail = budget.saturating_sub(dist_budget);
-        if !(*set).tlht.is_null() || !tlht_eligible(&*g, &*set) {
-            return Ok(());
-        }
-        let ht = &raw const (*set).ht;
-        let count = (*ht).count;
-        if count < 4096 {
-            return Ok(());
-        }
-        if (count as u64) < SIFT_TWOLEVEL_THRESHOLD as u64 && ht_bytes(&*ht) < avail / 3 {
+        let eligible = {
+            let (g_r, set_r) = (&*g, &*set);
+            let avail = g_r.budget.saturating_sub(g_r.dist_budget);
+            if !set_r.tlht.is_null() || !tlht_eligible(g_r, set_r) {
+                false
+            } else {
+                let ht = &set_r.ht;
+                ht.count >= 4096
+                    && ((ht.count as u64) >= SIFT_TWOLEVEL_THRESHOLD as u64
+                        || ht_bytes(ht) >= avail / 3)
+            }
+        };
+        if !eligible {
             return Ok(());
         }
         crate::leaf::spill_stream::sift_r3_sp_tlht_promote(g, set)?;
@@ -139,10 +146,13 @@ pub(crate) unsafe fn group_spill_twolevel(
     set: *mut CAggSet,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let target = spill_cache_budget(&*g) / 2;
+        let (target, io_bgt) = {
+            let g_r = &*g;
+            (spill_cache_budget(g_r) / 2, spill_io_budget(g_r))
+        };
         group_note_peak(g.cast());
         if (*set).spill.is_null() {
-            crate::leaf::spill_stream::sift_r3_sp_gspill_ensure(g, set, spill_io_budget(&*g))?;
+            crate::leaf::spill_stream::sift_r3_sp_gspill_ensure(g, set, io_bgt)?;
         }
         crate::leaf::spill_stream::sift_r3_sp_tlht_evict(set, target)?;
         (*g).spilled = true;
@@ -154,19 +164,19 @@ pub(crate) unsafe fn release_set_text(
     ht: *const CSiftSaltedHT,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let spec = (*g).spec;
-        let calls = calls(&*spec);
-        let offsets = sift_pg_base::guard::opt_slice((*g).off, calls.len());
+        let g_r = &mut *g;
+        let calls = calls(&*g_r.spec);
+        let offsets = opt_slice(g_r.off, calls.len());
         let slots = (*ht).slots;
-        let tx = (&raw mut (*g).tx).cast();
+        let tx = (&raw mut g_r.tx).cast();
         for (call, &offset) in calls.iter().zip(offsets) {
             if !is_text_slot(call) {
                 continue;
             }
             let jo = offset as usize;
             for i in crate::common::ht_occupied_iter(&*ht) {
-                let s: *mut u8 = slots.add(i as usize).cast();
-                let ts = ptr::read(ht_ext(ht, s.cast()).add(jo).cast::<SiftTextSlot>());
+                let s = slots.add(i as usize);
+                let ts = ptr::read(ht_ext(ht, s).add(jo).cast::<SiftTextSlot>());
                 if ts.n > 0 && (ts.pad & SIFT_TSLOT_INLINE as i64) == 0 {
                     crate::leaf::spill_stream::sift_r3_sp_tarena_resize(
                         tx,
@@ -185,49 +195,43 @@ pub(crate) unsafe fn native_group_spill_set(
     set: *mut CAggSet,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let cap = spill_local_cap(&*g);
+        let (cap, io_bgt) = {
+            let g_r = &*g;
+            (spill_local_cap(g_r), spill_io_budget(g_r))
+        };
         group_note_peak(g.cast());
-        let tlht = (*set).tlht;
-        if !tlht.is_null() {
-            if (*tlht.cast::<crate::abi::vec::CSiftTwoLevelHT>()).count == 0 {
+        if !(*set).tlht.is_null() {
+            if (*(*set).tlht.cast::<crate::abi::vec::CSiftTwoLevelHT>()).count == 0 {
                 return Ok(());
             }
             if (*set).spill.is_null() {
-                crate::leaf::spill_stream::sift_r3_sp_gspill_ensure(g, set, spill_io_budget(&*g))?;
+                crate::leaf::spill_stream::sift_r3_sp_gspill_ensure(g, set, io_bgt)?;
             }
             crate::leaf::spill_stream::sift_r3_sp_tlht_flush(set)?;
             (*g).spilled = true;
             return Ok(());
         }
-        let ht = &raw mut (*set).ht;
-        if (*set).nk == 0 || (*ht).lock_at != 0 {
+        if (*set).nk == 0 || (*set).ht.lock_at != 0 {
             return Ok(());
         }
-        if (*ht).count == 0 {
-            if (*ht).capacity > cap {
-                return crate::hash::table::shrink_to(&mut *ht, cap);
+        if (*set).ht.count == 0 {
+            if (*set).ht.capacity > cap {
+                return crate::hash::table::shrink_to(&mut (*set).ht, cap);
             }
             return Ok(());
         }
         crate::group::dist_ops::group_dist_enter_spill(g, set)?;
+        let ht: *mut CSiftSaltedHT = &raw mut (*set).ht;
         if !group_dist_groups_in_pairs(g, set) {
             if (*set).spill.is_null() {
-                crate::leaf::spill_stream::sift_r3_sp_gspill_ensure(g, set, spill_io_budget(&*g))?;
+                crate::leaf::spill_stream::sift_r3_sp_gspill_ensure(g, set, io_bgt)?;
             }
-            if (*g).may_overflow {
-                let mut any = false;
-                crate::leaf::spill_stream::sift_r3_sp_ht_any_overflow(
-                    g,
-                    (*set).mask,
-                    ht,
-                    &mut any,
-                )?;
-                if any {
-                    (*g).spill_overflow = true;
-                }
+            if (*g).may_overflow
+                && crate::leaf::spill_stream::sift_r3_sp_ht_any_overflow(g, (*set).mask, ht)?
+            {
+                (*g).spill_overflow = true;
             }
-            let spill = (*set).spill;
-            crate::leaf::spill_stream::sift_r3_sp_gspill_put_ht(spill.cast(), ht)?;
+            crate::leaf::spill_stream::sift_r3_sp_gspill_put_ht((*set).spill.cast(), ht)?;
         }
         release_set_text(g, ht)?;
         crate::hash::table::sift_ht_clear(ht);
@@ -240,19 +244,21 @@ pub(crate) unsafe fn native_group_spill_sets(
     g: *mut CSiftAggGroup,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (fold_owed, fold_off, nsets) = ((*g).fold_owed, (*g).fold_off, (*g).nsets);
-        if fold_owed && !fold_off {
+        let nsets = (*g).nsets;
+        if (*g).fold_owed && !(*g).fold_off {
             let cap = spill_local_cap(&*g);
             let fold = (*g).fold;
             native_group_spill_set(g, set_at_mut(g, fold))?;
-            for s in 0..nsets {
-                if s == fold {
+            for (s, set) in opt_slice_mut((*g).set, nsets.max(0) as usize)
+                .iter_mut()
+                .enumerate()
+            {
+                if s as i32 == fold {
                     continue;
                 }
-                let set = set_at_mut(g, s);
-                let ht = &raw mut (*set).ht;
-                if (*set).nk > 0 && (*ht).lock_at == 0 && (*ht).count == 0 && (*ht).capacity > cap {
-                    crate::hash::table::shrink_to(&mut *ht, cap)?;
+                let ht = &mut set.ht;
+                if set.nk > 0 && ht.lock_at == 0 && ht.count == 0 && ht.capacity > cap {
+                    crate::hash::table::shrink_to(ht, cap)?;
                 }
             }
             Ok(())
@@ -278,61 +284,46 @@ pub(crate) unsafe fn native_group_spill_all(
         Ok(())
     }
 }
-unsafe fn group_payload(g: *const CSiftAggGroup) -> u64 {
+unsafe fn group_payload(g: &CSiftAggGroup) -> u64 {
     unsafe {
-        let mut bytes = if (*g).own_recs { values_held(g) } else { 0 };
-        let nsets = (*g).nsets;
-        for s in 0..nsets {
-            let set = set_at(g, s);
-            if (*set).nk > 0 {
-                let ht = &raw const (*set).ht;
-                let (ext_cap, ext_stride) = ((*ht).ext_cap, (*ht).ext_stride);
-                let arena_cap = (*ht).arena_cap;
-                bytes += (ext_cap as u64) * (ext_stride as u64) + arena_cap;
+        let mut bytes = if g.own_recs { values_held(g) } else { 0 };
+        for set in opt_slice(g.set, g.nsets.max(0) as usize) {
+            if set.nk > 0 {
+                bytes += (set.ht.ext_cap as u64) * (set.ht.ext_stride as u64) + set.ht.arena_cap;
             }
         }
         bytes
     }
 }
-unsafe fn arena_full(g: *const CSiftAggGroup) -> bool {
+unsafe fn arena_full(g: &CSiftAggGroup) -> bool {
     unsafe {
         let limit = sift_r3_sp_arena_limit();
-        if limit < MAX_ALLOC_SIZE as u64 / 2 {
-            let nsets = (*g).nsets;
-            for s in 0..nsets {
-                let set = set_at(g, s);
-                if (*set).nk > 0 && (*set).ht.arena_cap >= limit {
-                    return true;
-                }
-            }
-        }
-        false
+        limit < MAX_ALLOC_SIZE as u64 / 2
+            && opt_slice(g.set, g.nsets.max(0) as usize)
+                .iter()
+                .any(|set| set.nk > 0 && set.ht.arena_cap >= limit)
     }
 }
-unsafe fn in_local_tables(g: *const CSiftAggGroup) -> bool {
+unsafe fn in_local_tables(g: &CSiftAggGroup) -> bool {
     unsafe {
-        let cap = spill_local_cap(&*g);
-        let chunk = batch_chunk_cap_impl(&*g) as u32;
-        let nsets = (*g).nsets;
-        for s in 0..nsets {
-            let set = set_at(g, s);
-            if (*set).nk == 0 {
+        let cap = spill_local_cap(g);
+        let chunk = batch_chunk_cap_impl(g) as u32;
+        for set in opt_slice(g.set, g.nsets.max(0) as usize) {
+            if set.nk == 0 {
                 continue;
             }
-            let tlht = (*set).tlht;
-            if !tlht.is_null() {
-                if sift_tlht_bytes(tlht.cast()) > spill_cache_budget(&*g) {
+            if !set.tlht.is_null() {
+                if sift_tlht_bytes(set.tlht.cast()) > spill_cache_budget(g) {
                     return false;
                 }
                 continue;
             }
-            let ht = &raw const (*set).ht;
-            let (hcap, hcnt, grow) = ((*ht).capacity, (*ht).count, (*ht).grow_at);
-            if hcap > cap || (hcap >= cap && hcnt + chunk > grow) {
+            let ht = &set.ht;
+            if ht.capacity > cap || (ht.capacity >= cap && ht.count + chunk > ht.grow_at) {
                 return false;
             }
         }
-        group_payload(g) <= spill_cache_budget(&*g) && !arena_full(g)
+        group_payload(g) <= spill_cache_budget(g) && !arena_full(g)
     }
 }
 pub unsafe fn sift_rs_group_spill_if_over(g: *mut c_void) -> Result<(), SiftError> {
@@ -347,25 +338,21 @@ pub(crate) unsafe fn native_group_spill_if_over(
         if (*g).dist_put.is_some() || (*g).frozen || group_rows_sorting(g) {
             return Ok(());
         }
-        let nsets = (*g).nsets;
-        if nsets == 1 {
-            native_group_try_twolevel(g, set_at_mut(g, 0))?;
-        }
-        if nsets == 1 {
+        if (*g).nsets == 1 {
             let set0 = set_at_mut(g, 0);
-            let tlht = (*set0).tlht;
-            if !tlht.is_null() {
-                if sift_tlht_bytes(tlht.cast()) > spill_cache_budget(&*g) {
+            native_group_try_twolevel(g, set0)?;
+            if !(*set0).tlht.is_null() {
+                if sift_tlht_bytes((*set0).tlht.cast()) > spill_cache_budget(&*g) {
                     return group_spill_twolevel(g, set0);
                 }
                 return Ok(());
             }
         }
         if (*g).spilled {
-            if in_local_tables(g) {
+            if in_local_tables(&*g) {
                 return Ok(());
             }
-        } else if !(arena_full(g) || group_group_bytes(g.cast()) > spill_avail(&*g)) {
+        } else if !(arena_full(&*g) || group_group_bytes(g.cast()) > spill_avail(&*g)) {
             return Ok(());
         }
         if !group_can_freeze(g) {
@@ -375,8 +362,7 @@ pub(crate) unsafe fn native_group_spill_if_over(
             return crate::spill::group_abi::native_sp_group_freeze(g);
         }
         if (*g).fold_owed && !(*g).fold_off {
-            let fold = (*g).fold;
-            native_group_spill_set(g, set_at_mut(g, fold))
+            native_group_spill_set(g, set_at_mut(g, (*g).fold))
         } else {
             native_group_spill_all(g)
         }
@@ -398,14 +384,12 @@ pub unsafe fn sift_rs_group_rows_if_over(g: *mut c_void, arena_cap: u64) -> Resu
         }
         group_note_peak(g.cast());
         let bytes = group_group_bytes(g.cast());
-        let tx_cap = (*g).tx.cap;
-        let growth = tx_cap - tx_cap.min(arena_cap);
-        let set0 = set_at(g, 0);
+        let growth = (*g).tx.cap - (*g).tx.cap.min(arena_cap);
         if !group_rows_sorting(g)
-            && (*set0).tlht.is_null()
+            && (*set_at(g, 0)).tlht.is_null()
             && bytes.wrapping_sub(growth) > lim
             && bytes <= lim.saturating_add(lim / 2)
-            && !arena_full(g)
+            && !arena_full(&*g)
             && group_rows_cheaper(g)
         {
             sift_r3_sp_group_freeze(g.cast())
@@ -418,20 +402,16 @@ pub unsafe fn sift_rs_group_spill_open(g: *mut c_void) -> Result<(), SiftError> 
     let g = g.cast::<CSiftAggGroup>();
     unsafe {
         group_note_peak(g.cast());
-        let (nsets, iter_budget) = ((*g).nsets, (*g).budget / 4 * 3);
-        for s in 0..nsets {
-            let set = set_at_mut(g, s);
-            if (*set).nk > 0 {
-                if !(*set).tlht.is_null() {
-                    sift_r3_sp_tlht_free(set.cast())?;
+        let iter_budget = (*g).budget / 4 * 3;
+        for set in opt_slice_mut((*g).set, (*g).nsets.max(0) as usize) {
+            if set.nk > 0 {
+                if !set.tlht.is_null() {
+                    sift_r3_sp_tlht_free(ptr::from_mut(set).cast())?;
                 } else {
-                    sift_r3_sp_ht_destroy((&raw mut (*set).ht).cast())?;
+                    sift_r3_sp_ht_destroy((&raw mut set.ht).cast())?;
                 }
-                let spill = (*set).spill;
-                if !spill.is_null() {
-                    let mut it = ptr::null_mut();
-                    sift_r3_sp_gspill_iter_begin(spill.cast(), iter_budget, &mut it)?;
-                    (*set).it = it.cast();
+                if !set.spill.is_null() {
+                    set.it = sift_r3_sp_gspill_iter_begin(set.spill.cast(), iter_budget)?.cast();
                 }
             }
         }
@@ -441,45 +421,30 @@ pub unsafe fn sift_rs_group_spill_open(g: *mut c_void) -> Result<(), SiftError> 
 unsafe fn vec_row_bytes(
     v: *const crate::spill::rows_abi::SiftVec,
     r: u16,
-    out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u64, sift_host::SiftError> {
     unsafe {
-        if v.is_null() {
-            *out = 0;
-            return Ok(());
-        }
-        let all_valid: bool = (*v).all_valid;
-        let valid = if all_valid {
-            true
-        } else {
-            let vp: *const u64 = (*v).valid;
-            ((*vp.add((r >> 6) as usize) >> (r & 63)) & 1) != 0
+        let Some(v) = v.as_ref() else {
+            return Ok(0);
         };
+        let valid = v.all_valid || ((*v.valid.add((r >> 6) as usize) >> (r & 63)) & 1) != 0;
         if !valid {
-            *out = 0;
-            return Ok(());
+            return Ok(0);
         }
-        let vtype: i32 = (*v).vtype;
-        let data: *const u8 = (*v).data.cast();
-        if vtype == (SVEC_STRVIEW as i32) {
+        let data: *const u8 = v.data.cast();
+        if v.vtype == (SVEC_STRVIEW as i32) {
             let len: u32 = ptr::read(data.add((r as usize) * 16).cast::<u32>());
-            *out = 4 + len as u64;
-            return Ok(());
+            return Ok(4 + len as u64);
         }
-        if vtype == (SVEC_DICT32 as i32) {
-            let dict = (*v).dict;
-            let off: *const u32 = (*dict.cast::<crate::abi::vec::CSiftGranuleDict>()).off;
+        if v.vtype == (SVEC_DICT32 as i32) {
+            let off: *const u32 = (*v.dict.cast::<crate::abi::vec::CSiftGranuleDict>()).off;
             let c: u32 = ptr::read(data.add((r as usize) * 4).cast::<u32>());
-            *out = 4 + (*off.add(c as usize + 1) - *off.add(c as usize)) as u64;
-            return Ok(());
+            return Ok(4 + (*off.add(c as usize + 1) - *off.add(c as usize)) as u64);
         }
-        if vtype == (SVEC_DATUM as i32) && !(*v).typbyval {
+        if v.vtype == (SVEC_DATUM as i32) && !v.typbyval {
             let d: usize = ptr::read(data.add((r as usize) * 8).cast::<usize>());
-            let typlen: i16 = (*v).typlen;
-            return sift_r3_sp_datum_size(d, typlen, out);
+            return sift_r3_sp_datum_size(d, v.typlen);
         }
-        *out = 8;
-        Ok(())
+        Ok(8)
     }
 }
 pub unsafe fn sift_rs_group_wide_row_bytes(
@@ -489,28 +454,18 @@ pub unsafe fn sift_rs_group_wide_row_bytes(
     argvec: *const *const c_void,
     r: u16,
 ) -> Result<u64, SiftError> {
-    let set = set.cast::<CAggSet>();
-    let g = g.cast::<CSiftAggGroup>();
     unsafe {
+        let (set, g) = (&*set.cast::<CAggSet>(), &*g.cast::<CSiftAggGroup>());
         let mut bytes: u64 = 0;
-        if (*set).wide {
-            let kidx = (*set).kidx.as_ptr();
-            for i in 0..(*set).nk {
-                let mut b = 0u64;
-                vec_row_bytes(
-                    (*keyvec.add(*kidx.add(i as usize) as usize)).cast(),
-                    r,
-                    &mut b,
-                )?;
-                bytes += b;
+        if set.wide {
+            for &k in &set.kidx[..set.nk.max(0) as usize] {
+                bytes += vec_row_bytes((*keyvec.add(k as usize)).cast(), r)?;
             }
         }
-        if (*g).own_recs {
-            for (j, call) in calls(&*(*g).spec).iter().enumerate() {
+        if g.own_recs {
+            for (j, call) in calls(&*g.spec).iter().enumerate() {
                 if is_text_slot(call) || is_gen_call(call) {
-                    let mut b = 0u64;
-                    vec_row_bytes((*argvec.add(j)).cast(), r, &mut b)?;
-                    bytes += b;
+                    bytes += vec_row_bytes((*argvec.add(j)).cast(), r)?;
                 }
             }
         }
@@ -524,13 +479,13 @@ pub(crate) unsafe fn spill_next(
     set: *mut CAggSet,
 ) -> Result<*const CSiftSaltedHT, sift_host::SiftError> {
     unsafe {
-        (*set).emit_at = 0;
-        let it = (*set).it;
-        (*set).out = if it.is_null() {
+        let set = &mut *set;
+        set.emit_at = 0;
+        set.out = if set.it.is_null() {
             ptr::null()
         } else {
-            crate::abi::pg_leaves::c_try(|| crate::host::sift_gspill_iter_next(it.cast()))?
+            crate::abi::pg_leaves::c_try(|| crate::host::sift_gspill_iter_next(set.it.cast()))?
         };
-        Ok((*set).out)
+        Ok(set.out)
     }
 }

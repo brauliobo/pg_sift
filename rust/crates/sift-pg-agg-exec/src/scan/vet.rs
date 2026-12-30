@@ -51,8 +51,9 @@ pub unsafe fn sift_agg_vet_fence(
     arg: *mut c_void,
 ) {
     unsafe {
-        (*v).vm_trusted = trusted;
-        (*v).vm_arg = arg;
+        let v = &mut *v;
+        v.vm_trusted = trusted;
+        v.vm_arg = arg;
     }
 }
 unsafe fn row_visible(v: &mut CSiftAggVet, addr: u64) -> Result<bool, sift_host::SiftError> {

@@ -42,13 +42,13 @@ pub unsafe fn sift_topn_win_batch_init(b: *mut CSiftTopNWinBatch, parent: *mut H
 pub unsafe fn sift_topn_win_batch_reset(b: *mut CSiftTopNWinBatch) {
     unsafe {
         pwt_pg_entry(|| {
-            if !(*b).mcx.is_null() {
-                let cx = (*b).mcx;
-                c_try(|| MemoryContextReset(cx))?;
+            let b = &mut *b;
+            if !b.mcx.is_null() {
+                c_try(|| MemoryContextReset(b.mcx))?;
             }
-            (*b).count = 0;
-            (*b).at = 0;
-            (*b).eof = false;
+            b.count = 0;
+            b.at = 0;
+            b.eof = false;
             Ok(())
         });
     }
@@ -56,12 +56,11 @@ pub unsafe fn sift_topn_win_batch_reset(b: *mut CSiftTopNWinBatch) {
 pub unsafe fn sift_topn_win_batch_end(b: *mut CSiftTopNWinBatch) {
     unsafe {
         pwt_pg_entry(|| {
-            if !(*b).min_slot.is_null() {
-                let ms = (*b).min_slot;
+            let (ms, cx) = ((*b).min_slot, (*b).mcx);
+            if !ms.is_null() {
                 c_try(|| ExecDropSingleTupleTableSlot(ms.cast()))?;
             }
-            if !(*b).mcx.is_null() {
-                let cx = (*b).mcx;
+            if !cx.is_null() {
                 c_try(|| MemoryContextDelete(cx))?;
             }
             sift_pg_base::guard::opt_slice_mut(b.cast::<u8>(), size_of::<CSiftTopNWinBatch>())
@@ -81,13 +80,14 @@ pub unsafe fn sift_topn_win_batch_next(
 ) -> bool {
     unsafe {
         pwt_pg_entry(|| {
-            if (*b).at >= (*b).count {
-                if (*b).eof {
+            let (b, src) = (&mut *b, &*src);
+            if b.at >= b.count {
+                if b.eof {
                     return Ok(false);
                 }
-                c_try(|| MemoryContextReset((*b).mcx))?;
-                (*b).count = 0;
-                (*b).at = 0;
+                c_try(|| MemoryContextReset(b.mcx))?;
+                b.count = 0;
+                b.at = 0;
                 let mut wins = [CSiftTopNWinRow::default(); SIFT_WIN_BATCH_CAP];
                 let mut ord = [WinOrdItem::default(); SIFT_WIN_BATCH_CAP];
                 let mut n = 0usize;
@@ -103,21 +103,20 @@ pub unsafe fn sift_topn_win_batch_next(
                     n = idx + 1;
                 }
                 if n < SIFT_WIN_BATCH_CAP {
-                    (*b).eof = true;
+                    b.eof = true;
                 }
                 if n == 0 {
                     return Ok(false);
                 }
                 let mut tsf = [0u64; 4];
                 fast_tuple(opaque(slot), opaque(tsf.as_mut_ptr()));
-                let vals: *mut u64 = u64_p(tsf[0]);
-                let nulls: *mut bool = u64_p(tsf[1]);
-                let td: *mut u8 = u64_p(tsf[2]);
-                let fetch_fn = sift_pg_base::guard::require_cb((*src).fetch, "fetch")?;
+                let (vals, nulls, td): (*mut u64, *mut bool, *mut u8) =
+                    (u64_p(tsf[0]), u64_p(tsf[1]), u64_p(tsf[2]));
+                let fetch_fn = sift_pg_base::guard::require_cb(src.fetch, "fetch")?;
                 if n == 1 {
                     let fetched = c_try(|| {
                         fetch_fn(
-                            (*src).src.cast(),
+                            src.src.cast(),
                             &raw const wins[0],
                             attnos,
                             nattrs,
@@ -135,24 +134,24 @@ pub unsafe fn sift_topn_win_batch_next(
                     fast_store(opaque(slot));
                     return Ok(true);
                 }
-                if (*b).min_slot.is_null() {
-                    let parent = mcxt_parent((*b).mcx);
+                if b.min_slot.is_null() {
+                    let parent = mcxt_parent(b.mcx);
                     let _oldp_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(parent);
                     let ms = c_try(|| {
                         MakeSingleTupleTableSlot(td.cast(), &raw const TTSOpsMinimalTuple)
                     });
                     drop(_oldp_mcxt);
-                    (*b).min_slot = ms?.cast();
+                    b.min_slot = ms?.cast();
                 }
                 let _ = sift_rs_topn_sort_win_ord(ord.as_mut_ptr(), n as i32);
-                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*b).mcx);
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.mcx);
                 let fill_res = (|| -> Result<(), SiftError> {
                     for item in ord.iter().take(n) {
                         let p = item.pos as usize;
                         fast_clear(opaque(slot));
                         let fetched = c_try(|| {
                             fetch_fn(
-                                (*src).src.cast(),
+                                src.src.cast(),
                                 &raw const wins[p],
                                 attnos,
                                 nattrs,
@@ -168,22 +167,20 @@ pub unsafe fn sift_topn_win_batch_next(
                             ),
                         )?;
                         fast_store(opaque(slot));
-                        (*b).tups[p] = c_try(|| sift_pwt_minimal(slot.cast()))?.cast();
+                        b.tups[p] = c_try(|| sift_pwt_minimal(slot.cast()))?.cast();
                     }
                     Ok(())
                 })();
                 drop(_old_mcxt);
                 fill_res?;
-                (*b).count = n as i32;
+                b.count = n as i32;
             }
-            let at = (*b).at as usize;
-            (*b).at += 1;
-            let tup = (*b).tups[at];
-            let ms = (*b).min_slot;
+            let tup = b.tups[b.at as usize];
+            b.at += 1;
             c_try(|| {
-                let _ = ExecStoreMinimalTuple(tup.cast(), ms.cast(), false);
+                let _ = ExecStoreMinimalTuple(tup.cast(), b.min_slot.cast(), false);
             })?;
-            c_try(|| sift_pwt_copy(slot.cast(), ms.cast()))?;
+            c_try(|| sift_pwt_copy(slot.cast(), b.min_slot.cast()))?;
             Ok(true)
         })
     }
@@ -236,9 +233,10 @@ pub unsafe extern "C" fn sift_agg_row_batch_new(
             let res = (|| -> Result<*mut CSiftAggRowBatch, SiftError> {
                 let mcx =
                     c_try(|| sift_mem_allocset_create(parent, c"sift agg row batch".as_ptr()))?;
-                let nout = (*spec).nout.max(0) as usize;
-                let ndims = if !(*spec).ext.is_null() {
-                    (*(*spec).ext).ndims.max(0) as usize
+                let spec = &*spec;
+                let nout = spec.nout.max(0) as usize;
+                let ndims = if !spec.ext.is_null() {
+                    (*spec.ext).ndims.max(0) as usize
                 } else {
                     0
                 };
@@ -254,13 +252,13 @@ pub unsafe extern "C" fn sift_agg_row_batch_new(
                     let (tl, bv) = pg_type_len_byval(et)?;
                     typlen[i] = tl;
                     typbyval[i] = bv;
-                    let out = &*(*spec).out.add(i);
+                    let out = &*spec.out.add(i);
                     if out.from == SAGG_OUT_HEAP {
                         has_fact_heap = true;
                         attno[i] = node_fields(0, expr.cast())?[1] as i64 as i16;
                     } else if out.from == SAGG_OUT_DIM_HEAP {
                         let vf = node_fields(0, expr.cast())?;
-                        let d = (*(*spec).key.add(out.at as usize)).dim as usize;
+                        let d = (*spec.key.add(out.at as usize)).dim as usize;
                         has_dim_heap = true;
                         attno[i] = vf[1] as i64 as i16;
                         dim_of_out[i] = d as i32;

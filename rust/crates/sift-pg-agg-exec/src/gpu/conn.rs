@@ -78,7 +78,7 @@ unsafe fn register_worker(shm: *mut CSiftGpuShm) -> Result<bool, SiftError> {
         let mut started_value = false;
         if let Err(e) = crate::guard::call_host(|err| {
             crate::shared::externs::sift_gpu_pg_register(
-                (&raw const extra).cast_mut().cast(),
+                (&raw const extra).cast(),
                 size_of::<WorkerExtra>() as u64,
                 &raw mut started_value,
                 err,
@@ -369,8 +369,9 @@ unsafe fn remote_run_impl(
             return Ok(SIFT_VK_FAIL);
         };
 
-        sift_gpu_wire_layout(&mut (*s).job, job);
-        if (*s).job.wire_bytes > MAX_ALLOC_SIZE as u64 {
+        let s = &mut *s;
+        sift_gpu_wire_layout(&mut s.job, job);
+        if s.job.wire_bytes > MAX_ALLOC_SIZE as u64 {
             write_cstr(
                 c.error.as_mut_ptr(),
                 c.error.len(),
@@ -384,14 +385,14 @@ unsafe fn remote_run_impl(
         let mut vk_st = SIFT_VK_LOST;
         if answered {
             mcxt_reset(c.rcx.cast());
-            let s_st = (*s).status;
+            let s_st = s.status;
             if status_has_data(s_st) {
                 let fits = sift_rs_gpu_result_fits_budget(
                     sink.is_some(),
                     (*job).host_budget,
-                    (*s).acc_bytes,
-                    (*s).cand_bytes,
-                    (*s).res.retry_words,
+                    s.acc_bytes,
+                    s.cand_bytes,
+                    s.res.retry_words,
                 );
                 if !fits {
                     vk_st = SIFT_VK_FAIL;
@@ -438,16 +439,17 @@ unsafe fn remote_run_impl(
                     answered = ok;
                 }
             } else {
-                *res = (*s).res;
-                (*res).acc = ptr::null_mut();
-                (*res).cand = ptr::null_mut();
-                (*res).retry = ptr::null_mut();
+                *res = s.res;
+                let res = &mut *res;
+                res.acc = ptr::null_mut();
+                res.cand = ptr::null_mut();
+                res.retry = ptr::null_mut();
             }
         }
         if answered {
-            vk_st = (*s).status;
+            vk_st = s.status;
             if !status_has_data(vk_st) {
-                copy_cstr(c.error.as_mut_ptr(), c.error.len(), (*s).error.as_ptr());
+                copy_cstr(c.error.as_mut_ptr(), c.error.len(), s.error.as_ptr());
             }
             sift_gpu_slot_set(s, gen_id, SIFT_GPU_S_FREE);
         } else {
@@ -504,8 +506,9 @@ unsafe fn resident_remote(
             return Ok(());
         };
 
-        (*s).nkeys = m;
-        (*s).tables = tables;
+        let s = &mut *s;
+        s.nkeys = m;
+        s.tables = tables;
         sift_pg_base::guard::copy_opt(
             keys.cast::<u8>(),
             stage.cast::<u8>(),
@@ -514,7 +517,7 @@ unsafe fn resident_remote(
 
         let ok = submit_or_abandon(shm, s, slot_idx, gen_id, ptr::null(), c)?;
         if ok {
-            if (*s).status == SIFT_VK_OK {
+            if s.status == SIFT_VK_OK {
                 let off = sift_rs_gpu_resident_out_off(m, size_of::<SiftVkKey>());
                 sift_pg_base::guard::copy_opt(stage.cast::<u8>().add(off), out, m as usize);
             }

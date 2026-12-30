@@ -33,6 +33,7 @@ use core::ptr;
 use sift_abi::handles::{ParallelContext, SiftAggStarRun};
 use sift_abi::{HostMemCtx, HostSnap};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_morsel::{
     sift_morsel_lane_plan_add, sift_morsel_lane_plan_finish, sift_morsel_lane_plan_init,
@@ -77,84 +78,85 @@ pub unsafe extern "C" fn sift_agg_par_node_begin(
     unsafe {
         pwt_pg_entry(|| {
             phase_visit(4);
-            let pn = mcxt_alloc0(mcx, size_of::<CSiftAggParNode>())?.cast::<CSiftAggParNode>();
+            let pn =
+                &mut *mcxt_alloc0(mcx, size_of::<CSiftAggParNode>())?.cast::<CSiftAggParNode>();
             let srcs_copy = mcxt_alloc(mcx, (ns as usize) * size_of::<CSiftAggScanSrc>())?
                 .cast::<CSiftAggScanSrc>();
             sift_pg_base::guard::copy_opt(srcs, srcs_copy, ns.max(0) as usize);
-            (*pn).spec = sp;
-            (*pn).desc = desc.cast();
-            (*pn).base = srcs;
-            (*pn).sources = srcs_copy;
-            (*pn).nsources = ns;
-            (*pn).star = star.cast();
-            (*pn).snap = snap;
-            (*pn).mcx = mcx;
-            (*pn).tuple_cx = tcx;
-            for k in 0..(ns as usize) {
-                let s = srcs.add(k);
-                let ops = sift_agg_src_par(s);
-                if (*ops).plan_stream.is_some() {
-                    let rel = if !(*s).index.is_null() {
-                        (*s).index
-                    } else {
-                        (*s).heap
-                    };
+            pn.spec = sp;
+            pn.desc = desc.cast();
+            pn.base = srcs;
+            pn.sources = srcs_copy;
+            pn.nsources = ns;
+            pn.star = star.cast();
+            pn.snap = snap;
+            pn.mcx = mcx;
+            pn.tuple_cx = tcx;
+            for s in opt_slice(srcs, ns.max(0) as usize) {
+                let ops = &*sift_agg_src_par(s);
+                if ops.plan_stream.is_some() {
+                    let rel = if !s.index.is_null() { s.index } else { s.heap };
                     if !is_parallel_worker() && !rel.is_null() {
                         let _ = c_try(|| sift_struct_epoch_hold(rel, mcx))?;
                     }
-                    if let Some(pw) = (*ops).plan_window {
+                    if let Some(pw) = ops.plan_window {
                         let w = c_try(|| pw())?;
-                        (*pn).plan_window = (*pn).plan_window.max(w);
+                        pn.plan_window = pn.plan_window.max(w);
                     }
                 }
             }
-            Ok(pn)
+            Ok(ptr::from_mut(pn))
         })
     }
 }
 pub unsafe fn sift_agg_par_node_attached(pn: *const CSiftAggParNode) -> bool {
-    unsafe { !(*pn).hdr.is_null() && !((*(*pn).hdr).alone && !is_parallel_worker()) }
+    unsafe {
+        let pn = &*pn;
+        !pn.hdr.is_null() && !((*pn.hdr).alone && !is_parallel_worker())
+    }
 }
 pub unsafe fn sift_agg_par_node_set_alone(pn: *mut CSiftAggParNode, a: bool) {
     unsafe {
-        (*pn).force_alone = a;
-        (*pn).alone = a;
+        let pn = &mut *pn;
+        pn.force_alone = a;
+        pn.alone = a;
     }
 }
 pub unsafe extern "C" fn sift_agg_par_node_lookup_rows(pn: *const CSiftAggParNode) -> u64 {
-    unsafe { if (*pn).alone { 0 } else { (*pn).lookup_rows } }
+    unsafe {
+        let pn = &*pn;
+        if pn.alone { 0 } else { pn.lookup_rows }
+    }
 }
 fn keys_reset(pn: &mut CSiftAggParNode, k: usize) -> Result<(), SiftError> {
     unsafe {
-        let s = pn.sources.add(k);
-        let b = pn.base.add(k);
-        if (*s).keys != (*b).keys {
-            let old_k = (*s).keys;
-            c_try(|| pfree(old_k.cast()))?;
+        let s = &mut *pn.sources.add(k);
+        let b = &*pn.base.add(k);
+        if s.keys != b.keys {
+            c_try(|| pfree(s.keys.cast()))?;
         }
-        (*s).keys = (*b).keys;
-        (*s).nkeys = (*b).nkeys;
+        s.keys = b.keys;
+        s.nkeys = b.nkeys;
     }
     Ok(())
 }
-pub unsafe fn lookup_keys(pn: *mut CSiftAggParNode) -> Result<(), SiftError> {
+pub unsafe fn lookup_keys(pn: &mut CSiftAggParNode) -> Result<(), SiftError> {
     unsafe {
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*pn).mcx);
-        for k in 0..((*pn).nsources as usize) {
-            let b = (*pn).base.add(k);
-            if !(*b).index.is_null() {
-                keys_reset(&mut *pn, k)?;
-                let s = (*pn).sources.add(k);
-                let st = (*pn).star;
-                let max_in = (*(*(*b).ops).zone).in_keys_max;
-                (*s).keys = c_try(|| {
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pn.mcx);
+        for k in 0..(pn.nsources as usize) {
+            let b = &*pn.base.add(k);
+            if !b.index.is_null() {
+                keys_reset(pn, k)?;
+                let s = &mut *pn.sources.add(k);
+                let max_in = (*(*b.ops).zone).in_keys_max;
+                s.keys = c_try(|| {
                     sift_agg_star_scan_keys(
-                        st.cast(),
-                        (*b).index.cast(),
-                        (*b).keys.cast(),
-                        (*b).nkeys,
+                        pn.star.cast(),
+                        b.index.cast(),
+                        b.keys.cast(),
+                        b.nkeys,
                         max_in,
-                        (&raw mut (*s).nkeys).cast(),
+                        (&raw mut s.nkeys).cast(),
                     )
                 })?
                 .cast();
@@ -163,68 +165,73 @@ pub unsafe fn lookup_keys(pn: *mut CSiftAggParNode) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub unsafe fn lookup_read(pn: *mut CSiftAggParNode) -> Result<usize, SiftError> {
+pub unsafe fn lookup_read(pn: &mut CSiftAggParNode) -> Result<usize, SiftError> {
     unsafe {
-        let st = (*pn).star;
-        let ns = (*pn).nsources as u32;
-        let rc = c_try(|| sift_agg_star_open(st.cast(), 0, ns))?;
-        (*pn).alone = rc != SSO_SCAN as u32 || !sift_agg_star_one_pass(st.cast());
-        if (*pn).alone {
-            let sp = (*pn).spec as *mut CSiftAggSpec;
-            let srcs = (*pn).sources;
-            let n = (*pn).nsources;
-            c_try(|| sift_agg_scope_route_clear_star(sp.cast(), srcs.cast(), n))?;
+        let st = pn.star;
+        let rc = c_try(|| sift_agg_star_open(st.cast(), 0, pn.nsources as u32))?;
+        pn.alone = rc != SSO_SCAN as u32 || !sift_agg_star_one_pass(st.cast());
+        if pn.alone {
+            let n = pn.nsources;
+            c_try(|| {
+                sift_agg_scope_route_clear_star(
+                    pn.spec.cast::<c_void>().cast_mut(),
+                    pn.sources.cast(),
+                    n,
+                )
+            })?;
             for k in 0..(n as usize) {
-                keys_reset(&mut *(pn), k)?;
+                keys_reset(pn, k)?;
             }
             return Ok(0);
         }
-        let sp = (*pn).spec as *mut CSiftAggSpec;
-        let srcs = (*pn).sources;
-        let n = (*pn).nsources;
-        let snap = (*pn).snap;
-        let mcx = (*pn).mcx;
         c_try(|| {
-            sift_agg_scope_route_bind_star(sp.cast(), srcs.cast(), n, st.cast(), snap, mcx.cast())
+            sift_agg_scope_route_bind_star(
+                pn.spec.cast::<c_void>().cast_mut(),
+                pn.sources.cast(),
+                pn.nsources,
+                st.cast(),
+                pn.snap,
+                pn.mcx.cast(),
+            )
         })?;
         lookup_keys(pn)?;
         Ok(sift_agg_star_flat_bytes(st.cast()) as usize)
     }
 }
 pub unsafe fn set_alone(
-    pn: *mut CSiftAggParNode,
+    pn: &mut CSiftAggParNode,
     pcxt: *mut sift_abi::handles::ParallelContext,
-    h: *mut CSiftAggParDsmHdr,
+    h: &mut CSiftAggParDsmHdr,
     a: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        if a != (*h).alone {
+        if a != h.alone {
             let mut info = [0u64; 4];
             fast_workers(opaque(pcxt), opaque(info.as_mut_ptr()));
             let nw = if a { 0 } else { info[0] as i32 };
             c_try(|| ReinitializeParallelWorkers(pcxt.cast(), nw))?;
         }
-        (*h).alone = a;
-        (*pn).alone = a;
+        h.alone = a;
+        pn.alone = a;
     }
     Ok(())
 }
 pub unsafe fn lookup_share(
-    pn: *mut CSiftAggParNode,
+    pn: &mut CSiftAggParNode,
     pcxt: *mut sift_abi::handles::ParallelContext,
-    h: *mut CSiftAggParDsmHdr,
+    h: &mut CSiftAggParDsmHdr,
     bytes: usize,
 ) -> Result<(), SiftError> {
     unsafe {
-        set_alone(pn, pcxt, h, (*pn).alone || bytes > (*h).lookup_bytes)?;
-        if !(*h).alone {
-            let lk = h.cast::<c_char>().add((*h).lookup_off);
-            let st = (*pn).star;
-            (*pn).lookup_rows = sift_agg_star_flat_write(st.cast(), lk);
+        set_alone(pn, pcxt, h, pn.alone || bytes > h.lookup_bytes)?;
+        if !h.alone {
+            let lk = ptr::from_mut(h).cast::<c_char>().add(h.lookup_off);
+            let st = pn.star;
+            pn.lookup_rows = sift_agg_star_flat_write(st.cast(), lk);
             c_try(|| sift_agg_star_map(st.cast(), lk))?;
-            (*pn).lookup_valid = sift_agg_star_immutable(st);
+            pn.lookup_valid = sift_agg_star_immutable(st);
         } else {
-            (*pn).lookup_valid = false;
+            pn.lookup_valid = false;
         }
     }
     Ok(())
@@ -234,15 +241,16 @@ pub unsafe extern "C" fn sift_agg_par_node_summary(
     o: *mut CSiftAggParSummary,
 ) {
     unsafe {
-        let name = sift_agg_par_strategy_name((*(*pn).spec).par_strategy);
+        let pn = &*pn;
+        let name = sift_agg_par_strategy_name((*pn.spec).par_strategy);
         sift_rs_par_worker_to_summary(
             name,
-            (*pn).have_total,
-            (*pn).escalated,
-            u64::from((*pn).radix_parts),
-            (*pn).ring_recs,
-            (*pn).ring_bytes,
-            &raw const (*pn).total,
+            pn.have_total,
+            pn.escalated,
+            u64::from(pn.radix_parts),
+            pn.ring_recs,
+            pn.ring_bytes,
+            &raw const pn.total,
             o,
         );
     }
@@ -289,15 +297,16 @@ pub unsafe extern "C" fn sift_agg_par_shape_fill(
 }
 pub unsafe fn sift_agg_par_leader_bytes(pn: *mut CSiftAggParNode) -> usize {
     unsafe {
-        let mut b = GetMemoryChunkSpace(pn.cast()) + GetMemoryChunkSpace((*pn).sources.cast());
-        if !(*pn).plan.refs.is_null() {
-            b += GetMemoryChunkSpace((*pn).plan.refs);
+        let pn_r = &*pn;
+        let mut b = GetMemoryChunkSpace(pn.cast()) + GetMemoryChunkSpace(pn_r.sources.cast());
+        if !pn_r.plan.refs.is_null() {
+            b += GetMemoryChunkSpace(pn_r.plan.refs);
         }
-        if !(*pn).plan.staged_dead.is_null() {
-            b += GetMemoryChunkSpace((*pn).plan.staged_dead.cast());
+        if !pn_r.plan.staged_dead.is_null() {
+            b += GetMemoryChunkSpace(pn_r.plan.staged_dead.cast());
         }
-        if !(*pn).staged_start.is_null() {
-            b += GetMemoryChunkSpace((*pn).staged_start.cast());
+        if !pn_r.staged_start.is_null() {
+            b += GetMemoryChunkSpace(pn_r.staged_start.cast());
         }
         b
     }
@@ -308,18 +317,19 @@ pub unsafe fn par_src_begin(
     snap: *mut HostSnap,
     st: *mut CSiftAggScanStats,
     star: *mut c_void,
-    rows: *mut c_void,
+    rows: *mut sift_abi::handles::SiftAggRows,
 ) -> Result<*mut sift_abi::handles::SiftAggScan, SiftError> {
     unsafe {
-        let begin_fn = sift_pg_base::guard::require_cb((*ops).begin, "begin")?;
+        let (ops, src) = (&*ops, &*src);
+        let begin_fn = sift_pg_base::guard::require_cb(ops.begin, "begin")?;
         c_try(|| {
             begin_fn(
-                (*src).spec,
-                (*src).heap,
-                (*src).index,
-                (*src).keys,
-                (*src).nkeys,
-                (*src).quals,
+                src.spec,
+                src.heap,
+                src.index,
+                src.keys,
+                src.nkeys,
+                src.quals,
                 snap,
                 st,
                 star.cast(),
@@ -330,26 +340,27 @@ pub unsafe fn par_src_begin(
         })
     }
 }
-pub unsafe fn list_units(pn: *mut CSiftAggParNode) -> Result<u64, SiftError> {
+pub unsafe fn list_units(pn_ptr: *mut CSiftAggParNode) -> Result<u64, SiftError> {
     unsafe {
-        let cls = if (*(*pn).spec).rows {
+        let cls = if (*(*pn_ptr).spec).rows {
             SIFT_BUDGET_WORK_MEM
         } else {
             SIFT_BUDGET_HASH_MEM
         };
         let raw = sift_mem_budget_bytes(cls, 1, 1);
-        let ldr = sift_agg_par_leader_bytes(pn);
-        let bgt = raw.max(ldr.saturating_add((*pn).plan_window));
-        let grant: *mut u8 = (*pn).owner.grant.as_mut_ptr().cast();
-        let mcx = (*pn).mcx;
-        c_try(|| sift_mem_commit(grant.cast(), mcx, bgt))?;
-        if !(*pn).staged_start.is_null() {
-            if let Some(clean_fn) = (*pn).cleanup.func {
-                c_try(|| clean_fn(pn.cast()))?;
+        let ldr = sift_agg_par_leader_bytes(pn_ptr);
+        let bgt = raw.max(ldr.saturating_add((*pn_ptr).plan_window));
+        let grant: *mut u8 = (*pn_ptr).owner.grant.as_mut_ptr().cast();
+        c_try(|| sift_mem_commit(grant.cast(), (*pn_ptr).mcx, bgt))?;
+        if !(*pn_ptr).staged_start.is_null() {
+            if let Some(clean_fn) = (*pn_ptr).cleanup.func {
+                c_try(|| clean_fn(pn_ptr.cast()))?;
             }
-            let r = (*pn).plan.refs;
-            let sd = (*pn).plan.staged_dead;
-            let ss = (*pn).staged_start;
+            let (r, sd, ss) = (
+                (*pn_ptr).plan.refs,
+                (*pn_ptr).plan.staged_dead,
+                (*pn_ptr).staged_start,
+            );
             c_try(|| {
                 pfree(r.cast());
                 if !sd.is_null() {
@@ -357,14 +368,15 @@ pub unsafe fn list_units(pn: *mut CSiftAggParNode) -> Result<u64, SiftError> {
                 }
                 pfree(ss.cast());
             })?;
-            (*pn).plan.refs = ptr::null_mut();
-            (*pn).plan.staged_dead = ptr::null_mut();
-            (*pn).staged_start = ptr::null_mut();
+            (*pn_ptr).plan.refs = ptr::null_mut();
+            (*pn_ptr).plan.staged_dead = ptr::null_mut();
+            (*pn_ptr).staged_start = ptr::null_mut();
         }
-        if (*pn).plan_window != 0 {
-            return c_try(|| sift_agg_par_stream_units(pn, bgt));
+        if (*pn_ptr).plan_window != 0 {
+            return c_try(|| sift_agg_par_stream_units(pn_ptr, bgt));
         }
-        let ns = (*pn).nsources as usize;
+        let pn = &mut *pn_ptr;
+        let ns = pn.nsources as usize;
         let mut st: CSiftAggScanStats = FromZeros::new_zeroed();
         let mut each = vec![
             CSiftParPlan {
@@ -384,28 +396,21 @@ pub unsafe fn list_units(pn: *mut CSiftAggParNode) -> Result<u64, SiftError> {
         let mut rb = 0usize;
         let mut nr = 0u32;
         let mut nsd = 0u32;
+        let sources = opt_slice(pn.sources, ns);
         for k in 0..ns {
-            let src = (*pn).sources.add(k);
+            let src = &sources[k];
             let ops = sift_agg_src_par(src);
             let plan_fn = sift_pg_base::guard::require_cb((*ops).plan, "plan")?;
-            sc[k] = par_src_begin(
-                ops,
-                src,
-                (*pn).snap,
-                &raw mut st,
-                (*pn).star,
-                ptr::null_mut(),
-            )?;
+            sc[k] = par_src_begin(ops, src, pn.snap, &raw mut st, pn.star, ptr::null_mut())?;
             let sck = sc[k];
-            let rtr = (*src).router;
             let ep = &raw mut each[k];
-            c_try(|| plan_fn(sck, rtr, ep))?;
+            c_try(|| plan_fn(sck, src.router, ep))?;
             rb = rb.max(each[k].ref_bytes);
             nr += each[k].nrefs;
             nsd += each[k].nstaged;
         }
         rb = maxalign(rb);
-        (*pn).plan = CSiftParPlan {
+        pn.plan = CSiftParPlan {
             refs: palloc0((nr.max(1) as usize) * rb)?.cast(),
             ref_bytes: rb,
             nrefs: 0,
@@ -416,47 +421,44 @@ pub unsafe fn list_units(pn: *mut CSiftAggParNode) -> Result<u64, SiftError> {
             cdview: ptr::null_mut(),
             cdview_bytes: 0,
         };
-        (*pn).staged_start = palloc((ns + 1) * 8)?.cast();
+        pn.staged_start = palloc((ns + 1) * 8)?.cast();
+        let staged = opt_slice_mut(pn.staged_start, ns + 1);
         let mut gr = 0u64;
         for k in 0..ns {
-            *(*pn).staged_start.add(k) = u64::from((*pn).plan.nstaged);
+            staged[k] = u64::from(pn.plan.nstaged);
             for i in 0..each[k].nrefs {
-                let dst = (*pn)
+                let dst = &mut *pn
                     .plan
                     .refs
-                    .byte_add(((*pn).plan.nrefs as usize) * rb)
+                    .byte_add((pn.plan.nrefs as usize) * rb)
                     .cast::<CSiftParPartHdr>();
-                (*pn).plan.nrefs += 1;
+                pn.plan.nrefs += 1;
                 sift_pg_base::guard::copy_opt(
                     par_ref(each[k].refs, each[k].ref_bytes, i).cast::<u8>(),
-                    dst.cast::<u8>(),
+                    ptr::from_mut(dst).cast::<u8>(),
                     each[k].ref_bytes,
                 );
-                (*dst).child_idx = k as u16;
-                gr += u64::from((*dst).ngranules);
+                dst.child_idx = k as u16;
+                gr += u64::from(dst.ngranules);
             }
             if each[k].nstaged != 0 {
                 sift_pg_base::guard::copy_opt(
                     each[k].staged_dead,
-                    (*pn).plan.staged_dead.add((*pn).plan.nstaged as usize),
+                    pn.plan.staged_dead.add(pn.plan.nstaged as usize),
                     each[k].nstaged as usize,
                 );
             }
-            (*pn).plan.nstaged += each[k].nstaged;
+            pn.plan.nstaged += each[k].nstaged;
             if !each[k].staged_dead.is_null() {
-                let sd: *mut u8 = each[k].staged_dead.cast();
-                c_try(|| pfree(sd.cast()))?;
+                c_try(|| pfree(each[k].staged_dead.cast()))?;
             }
-            let rf = each[k].refs;
-            c_try(|| pfree(rf.cast()))?;
-            let end_fn = sift_pg_base::guard::require_cb(
-                (*sift_agg_src_par((*pn).sources.add(k))).end,
-                "end",
-            )?;
+            c_try(|| pfree(each[k].refs.cast()))?;
+            let end_fn =
+                sift_pg_base::guard::require_cb((*sift_agg_src_par(&sources[k])).end, "end")?;
             let sck = sc[k];
             c_try(|| end_fn(sck))?;
         }
-        *(*pn).staged_start.add(ns) = u64::from((*pn).plan.nstaged);
+        staged[ns] = u64::from(pn.plan.nstaged);
         Ok(gr)
     }
 }
@@ -469,102 +471,97 @@ pub unsafe fn sift_agg_par_node_list_units(pn: *mut CSiftAggParNode) -> u64 {
     }
 }
 unsafe fn estimate_shape(
-    pn: *mut CSiftAggParNode,
+    pn: &mut CSiftAggParNode,
     pcxt: *mut sift_abi::handles::ParallelContext,
     lkb: usize,
 ) -> Result<usize, SiftError> {
     unsafe {
-        let sp = (*pn).spec;
-        let ldr = sift_agg_par_leader_bytes(pn);
+        let sp = &*pn.spec;
+        let ldr = sift_agg_par_leader_bytes(ptr::from_mut(pn));
         let mut pinfo = [0u64; 4];
         fast_workers(opaque(pcxt), opaque(pinfo.as_mut_ptr()));
         let nw = pinfo[0] as i32;
-        if (*sp).rows || (*pn).alone {
-            (*pn).shape = CSiftAggParShape {
+        if sp.rows || pn.alone {
+            pn.shape = CSiftAggParShape {
                 strategy: SAGG_P_ROWS,
-                nworkers: if (*pn).alone { 0 } else { nw },
-                n_parts: (*pn).plan.nrefs,
+                nworkers: if pn.alone { 0 } else { nw },
+                n_parts: pn.plan.nrefs,
                 _pad0: 0,
-                part_ref_bytes: (*pn).plan.ref_bytes,
-                n_children: (*pn).nsources as u32,
-                n_staged_dead: (*pn).plan.nstaged,
+                part_ref_bytes: pn.plan.ref_bytes,
+                n_children: pn.nsources as u32,
+                n_staged_dead: pn.plan.nstaged,
                 lookup_bytes: lkb,
                 leader_bytes: ldr,
                 mem_budget: sift_mem_raw_bytes(SIFT_BUDGET_WORK_MEM) as u64,
                 ..Default::default()
             };
-            if !(*pn).alone
-                && sift_agg_par_admit_fits((&raw const (*pn).shape).cast(), (*pn).plan_window)
-            {
-                return c_try(|| {
-                    sift_agg_par_admit((&raw mut (*pn).shape).cast(), (*pn).plan_window)
-                });
+            if !pn.alone && sift_agg_par_admit_fits((&raw const pn.shape).cast(), pn.plan_window) {
+                return c_try(|| sift_agg_par_admit((&raw mut pn.shape).cast(), pn.plan_window));
             }
-            (*pn).alone = true;
-            (*pn).shape.nworkers = 0;
-            (*pn).shape.consumers = 0;
-            (*pn).shape.max_chunks = 0;
-            return Ok(sift_agg_par_dsm_size((&raw const (*pn).shape).cast()));
+            pn.alone = true;
+            pn.shape.nworkers = 0;
+            pn.shape.consumers = 0;
+            pn.shape.max_chunks = 0;
+            return Ok(sift_agg_par_dsm_size((&raw const pn.shape).cast()));
         }
-        let st = (*sp).par_strategy as u32;
+        let st = sp.par_strategy as u32;
         let rn = sift_agg_par_radix_parts(st, nw);
         let np = (nw + i32::from(parallel_leader_participation)).max(1);
         let mut rows = 0.0f64;
         let gr_rows = f64::from(sift_f2_granule_rows());
-        for i in 0..(*pn).plan.nrefs {
-            rows +=
-                f64::from((*par_ref((*pn).plan.refs, (*pn).plan.ref_bytes, i)).ngranules) * gr_rows;
+        for i in 0..pn.plan.nrefs {
+            rows += f64::from((*par_ref(pn.plan.refs, pn.plan.ref_bytes, i)).ngranules) * gr_rows;
         }
         let bgt = sift_rs_par_chunk_budget(
             rows,
-            f64::from((*sp).groups_est),
+            f64::from(sp.groups_est),
             np,
             rn,
-            (*sp).naggs,
-            (*sp).nkeys,
-            sift_agg_par_count_distinct(sp.cast()),
-            sift_agg_par_dist_lean(sp),
+            sp.naggs,
+            sp.nkeys,
+            sift_agg_par_count_distinct(pn.spec.cast()),
+            sift_agg_par_dist_lean(pn.spec),
             size_of::<CSiftAggRecHdr>(),
             size_of::<CSiftAggDistRec>(),
             size_of::<CAggAcc>(),
             get_hash_memory_limit() as u64,
         );
         sift_agg_par_shape_fill(
-            &raw mut (*pn).shape,
-            sp,
+            &raw mut pn.shape,
+            pn.spec,
             st,
             nw,
-            (*pn).plan.nrefs,
-            (*pn).plan.ref_bytes,
-            (*pn).nsources as u32,
-            (*pn).plan.nstaged,
+            pn.plan.nrefs,
+            pn.plan.ref_bytes,
+            pn.nsources as u32,
+            pn.plan.nstaged,
             bgt,
             lkb,
         );
-        (*pn).shape.leader_bytes = ldr;
-        if !sift_agg_par_admit_fits((&raw const (*pn).shape).cast(), (*pn).plan_window) {
-            (*pn).alone = true;
-            (*pn).shape = CSiftAggParShape {
+        pn.shape.leader_bytes = ldr;
+        if !sift_agg_par_admit_fits((&raw const pn.shape).cast(), pn.plan_window) {
+            pn.alone = true;
+            pn.shape = CSiftAggParShape {
                 strategy: SAGG_P_ROWS,
-                n_parts: (*pn).plan.nrefs,
-                part_ref_bytes: (*pn).plan.ref_bytes,
-                n_children: (*pn).nsources as u32,
-                n_staged_dead: (*pn).plan.nstaged,
+                n_parts: pn.plan.nrefs,
+                part_ref_bytes: pn.plan.ref_bytes,
+                n_children: pn.nsources as u32,
+                n_staged_dead: pn.plan.nstaged,
                 lookup_bytes: lkb,
                 leader_bytes: ldr,
                 mem_budget: sift_mem_raw_bytes(SIFT_BUDGET_HASH_MEM) as u64,
                 ..Default::default()
             };
-            return Ok(sift_agg_par_dsm_size((&raw const (*pn).shape).cast()));
+            return Ok(sift_agg_par_dsm_size((&raw const pn.shape).cast()));
         }
-        c_try(|| sift_agg_par_admit((&raw mut (*pn).shape).cast(), (*pn).plan_window))
+        c_try(|| sift_agg_par_admit((&raw mut pn.shape).cast(), pn.plan_window))
     }
 }
 pub unsafe fn sift_agg_par_node_estimate_planned(
     pn: *mut CSiftAggParNode,
     pcxt: *mut sift_abi::handles::ParallelContext,
 ) -> usize {
-    unsafe { pwt_pg_entry(|| estimate_shape(pn, pcxt, 0)) }
+    unsafe { pwt_pg_entry(|| estimate_shape(&mut *pn, pcxt, 0)) }
 }
 pub unsafe extern "C" fn sift_agg_par_node_estimate(
     pn: *mut CSiftAggParNode,
@@ -572,26 +569,31 @@ pub unsafe extern "C" fn sift_agg_par_node_estimate(
 ) -> usize {
     unsafe {
         pwt_pg_entry(|| {
+            let pn = &mut *pn;
             let lkb = {
-                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*pn).mcx);
-                let lkb = if !(*pn).star.is_null() && !(*pn).force_alone {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pn.mcx);
+                let lkb = if !pn.star.is_null() && !pn.force_alone {
                     lookup_read(pn)?
                 } else {
                     0
                 };
-                let cls = if (*(*pn).spec).rows {
+                let cls = if (*pn.spec).rows {
                     SIFT_BUDGET_WORK_MEM
                 } else {
                     SIFT_BUDGET_HASH_MEM
                 };
                 let raw = sift_mem_raw_bytes(cls);
-                if !(*pn).alone
-                    && (*pn).plan_window != 0
-                    && !sift_mem_fits(raw, sift_agg_par_leader_bytes(pn), (*pn).plan_window)
+                if !pn.alone
+                    && pn.plan_window != 0
+                    && !sift_mem_fits(
+                        raw,
+                        sift_agg_par_leader_bytes(ptr::from_mut(pn)),
+                        pn.plan_window,
+                    )
                 {
-                    (*pn).alone = true;
+                    pn.alone = true;
                 }
-                if !(*pn).alone {
+                if !pn.alone {
                     let _ = list_units(pn)?;
                 }
                 lkb
@@ -600,12 +602,12 @@ pub unsafe extern "C" fn sift_agg_par_node_estimate(
         })
     }
 }
-pub unsafe fn granules_of(pn: *const CSiftAggParNode) -> Vec<u32> {
+pub unsafe fn granules_of(pn: &CSiftAggParNode) -> Vec<u32> {
     unsafe {
-        let n = (*pn).plan.nrefs as usize;
+        let n = pn.plan.nrefs as usize;
         let mut g = Vec::with_capacity(n.max(1));
         for i in 0..n {
-            g.push((*par_ref((*pn).plan.refs, (*pn).plan.ref_bytes, i as u32)).ngranules);
+            g.push((*par_ref(pn.plan.refs, pn.plan.ref_bytes, i as u32)).ngranules);
         }
         if g.is_empty() {
             g.push(0);
@@ -613,55 +615,54 @@ pub unsafe fn granules_of(pn: *const CSiftAggParNode) -> Vec<u32> {
         g
     }
 }
-pub unsafe fn units_share(pn: *mut CSiftAggParNode, h: *mut CSiftAggParDsmHdr) -> bool {
+pub unsafe fn units_share(pn: &CSiftAggParNode, h: &mut CSiftAggParDsmHdr) -> bool {
     unsafe {
-        if (*pn).alone {
+        if pn.alone {
             return true;
         }
-        if (*pn).plan.nrefs > (*pn).shape.n_parts
-            || (*pn).plan.ref_bytes > (*h).part_ref_bytes
-            || (*pn).plan.nstaged > (*pn).shape.n_staged_dead
+        if pn.plan.nrefs > pn.shape.n_parts
+            || pn.plan.ref_bytes > h.part_ref_bytes
+            || pn.plan.nstaged > pn.shape.n_staged_dead
         {
             return false;
         }
-        for i in 0..(*pn).plan.nrefs {
-            let dst = h
-                .cast::<u8>()
-                .add((*h).parts_off + (i as usize) * (*h).part_ref_bytes);
-            let src = par_ref((*pn).plan.refs, (*pn).plan.ref_bytes, i).cast::<u8>();
-            sift_pg_base::guard::copy_opt(src, dst, (*pn).plan.ref_bytes);
+        let h_bytes = ptr::from_mut(h).cast::<u8>();
+        for i in 0..pn.plan.nrefs {
+            let dst = h_bytes.add(h.parts_off + (i as usize) * h.part_ref_bytes);
+            let src = par_ref(pn.plan.refs, pn.plan.ref_bytes, i).cast::<u8>();
+            sift_pg_base::guard::copy_opt(src, dst, pn.plan.ref_bytes);
         }
-        let ss = (*h).staged_starts();
-        let ns = (*pn).nsources as usize;
-        sift_pg_base::guard::copy_opt((*pn).staged_start, ss, ns + 1);
-        if (*pn).plan.nstaged != 0 {
+        let ss = h.staged_starts();
+        let ns = pn.nsources as usize;
+        sift_pg_base::guard::copy_opt(pn.staged_start, ss, ns + 1);
+        if pn.plan.nstaged != 0 {
             sift_pg_base::guard::copy_opt(
-                (*pn).plan.staged_dead,
+                pn.plan.staged_dead,
                 ss.add(ns + 1),
-                (*pn).plan.nstaged as usize,
+                pn.plan.nstaged as usize,
             );
         }
-        (*h).streamed = (*pn).cleanup.func.is_some();
-        (*h).n_parts = (*pn).plan.nrefs;
-        (*h).n_staged_dead = (*pn).plan.nstaged;
+        h.streamed = pn.cleanup.func.is_some();
+        h.n_parts = pn.plan.nrefs;
+        h.n_staged_dead = pn.plan.nstaged;
         true
     }
 }
 pub unsafe fn rebal_morsels(
-    pn: *const CSiftAggParNode,
-    h: *mut CSiftAggParDsmHdr,
+    pn: &CSiftAggParNode,
+    h: &mut CSiftAggParDsmHdr,
 ) -> Result<(), SiftError> {
     unsafe {
-        let q = (*h).morsels();
-        if (*pn).alone || (*q).n_lanes <= 1 || (*q).total == 0 {
+        let q = &mut *h.morsels();
+        if pn.alone || q.n_lanes <= 1 || q.total == 0 {
             return Ok(());
         }
-        if (*h).streamed {
-            return c_try(|| sift_agg_par_stream_rebalance(h, q));
+        if h.streamed {
+            return c_try(|| sift_agg_par_stream_rebalance(ptr::from_mut(h), ptr::from_mut(q)));
         }
         let mut tw = 0u64;
-        for i in 0..(*pn).plan.nrefs {
-            let r = &*par_ref((*pn).plan.refs, (*pn).plan.ref_bytes, i);
+        for i in 0..pn.plan.nrefs {
+            let r = &*par_ref(pn.plan.refs, pn.plan.ref_bytes, i);
             if r.ngranules != 0 {
                 tw += if r.est_work != 0 {
                     r.est_work
@@ -674,12 +675,12 @@ pub unsafe fn rebal_morsels(
             return Ok(());
         }
         let mut pl = CSiftMorselLanePlan::default();
-        sift_morsel_lane_plan_init((&raw mut pl).cast(), (*q).n_lanes, (*q).total, tw);
-        for i in 0..(*pn).plan.nrefs {
-            let r = &*par_ref((*pn).plan.refs, (*pn).plan.ref_bytes, i);
+        sift_morsel_lane_plan_init((&raw mut pl).cast(), q.n_lanes, q.total, tw);
+        for i in 0..pn.plan.nrefs {
+            let r = &*par_ref(pn.plan.refs, pn.plan.ref_bytes, i);
             sift_morsel_lane_plan_add((&raw mut pl).cast(), r.ngranules, r.est_work);
         }
-        sift_morsel_lane_plan_finish((&raw mut pl).cast(), q.cast());
+        sift_morsel_lane_plan_finish((&raw mut pl).cast(), ptr::from_mut(q).cast());
     }
     Ok(())
 }

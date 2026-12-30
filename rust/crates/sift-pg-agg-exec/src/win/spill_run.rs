@@ -38,8 +38,7 @@ use sift_agg_exec::win::regroup::{CELL_VALUE, VEC_STRVIEW};
 use sift_agg_exec::win::spill_codec::{INLINE_STR_MAX, WinSpillCodec};
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
-use sift_pg_base::guard::copy_opt;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 const KEY_TEXT: u8 = 2;
 const KEY_NUMERIC: u8 = 3;
@@ -181,11 +180,12 @@ pub unsafe fn sift_win_spill_begin(
 ) -> *mut CSiftWinSpill {
     unsafe {
         pwt_pg_entry(|| {
+            let spec = &*spec;
             let cx = c_try(|| sift_mem_allocset_create(parent, c"sift window spill".as_ptr()))?;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
             let res = (|| -> Result<*mut CSiftWinSpill, SiftError> {
-                let sp = palloc0(size_of::<CSiftWinSpill>())?.cast::<CSiftWinSpill>();
-                let n_ord = (*spec).n_ord as usize;
+                let sp = &mut *palloc0(size_of::<CSiftWinSpill>())?.cast::<CSiftWinSpill>();
+                let n_ord = spec.n_ord.max(0) as usize;
                 let nkeys = 2 * n_ord + 1;
                 let mut att = vec![0i16; nkeys];
                 let mut op = vec![0u32; nkeys];
@@ -195,26 +195,31 @@ pub unsafe fn sift_win_spill_begin(
                 let mut oslots = [0i32; SIFT_AGG_MAX_COLS];
                 let mut odesc = [false; SIFT_AGG_MAX_COLS];
                 let mut onf = [false; SIFT_AGG_MAX_COLS];
-                (*sp).cx = cx.cast();
-                (*sp).spec = *spec;
-                (*sp).keq = palloc0(n_ord.max(1) * FMGR_INFO_SIZE)?.cast();
-                (*sp).kgt = palloc0(n_ord.max(1) * size_of::<u32>())?.cast();
-                (*sp).klt = palloc0(n_ord.max(1) * size_of::<u32>())?.cast();
-                (*sp).ktype = palloc0(n_ord.max(1) * size_of::<u32>())?.cast();
-                (*sp).row_cx = mcxt_create_small(cx.cast(), c"sift window spill row")?;
-                (*sp).prev_cx = mcxt_create_small(cx.cast(), c"sift window spill peer")?;
-                for c in 0..((*spec).ncols as usize) {
-                    types[c] = (*spec).r#type[c];
-                    (*sp).esz[c] = sift_win_ps_elem_size((*spec).r#type[c]);
-                    if (*spec).r#type[c] == SVEC_DATUM && (*spec).typid[c] != 0 {
-                        let (tl, bv) = pg_type_len_byval((*spec).typid[c])?;
-                        (*sp).typlen[c] = tl;
-                        (*sp).typbyval[c] = bv;
+                sp.cx = cx.cast();
+                sp.spec = *spec;
+                sp.keq = palloc0(n_ord.max(1) * FMGR_INFO_SIZE)?.cast();
+                sp.kgt = palloc0(n_ord.max(1) * size_of::<u32>())?.cast();
+                sp.klt = palloc0(n_ord.max(1) * size_of::<u32>())?.cast();
+                sp.ktype = palloc0(n_ord.max(1) * size_of::<u32>())?.cast();
+                sp.row_cx = mcxt_create_small(cx.cast(), c"sift window spill row")?;
+                sp.prev_cx = mcxt_create_small(cx.cast(), c"sift window spill peer")?;
+                for c in 0..(spec.ncols as usize) {
+                    types[c] = spec.r#type[c];
+                    sp.esz[c] = sift_win_ps_elem_size(spec.r#type[c]);
+                    if spec.r#type[c] == SVEC_DATUM && spec.typid[c] != 0 {
+                        let (tl, bv) = pg_type_len_byval(spec.typid[c])?;
+                        sp.typlen[c] = tl;
+                        sp.typbyval[c] = bv;
                     }
                 }
-                for k in 0..n_ord {
-                    let ok = &*(*spec).ord.add(k);
-                    let kind = sift_rs_win_spill_key_kind((*spec).r#type[ok.slot as usize]);
+                let (ktypes, klts, kgts) = (
+                    opt_slice_mut(sp.ktype, n_ord),
+                    opt_slice_mut(sp.klt, n_ord),
+                    opt_slice_mut(sp.kgt, n_ord),
+                );
+                let spec_ords = opt_slice(spec.ord, n_ord);
+                for (k, ok) in spec_ords.iter().enumerate() {
+                    let kind = sift_rs_win_spill_key_kind(spec.r#type[ok.slot as usize]);
                     let typid = if kind == KEY_DATUM {
                         c_try(|| getBaseType(ok.typid))?
                     } else {
@@ -223,9 +228,9 @@ pub unsafe fn sift_win_spill_begin(
                     oslots[k] = ok.slot;
                     odesc[k] = ok.desc;
                     onf[k] = ok.nulls_first;
-                    *(*sp).ktype.add(k) = typid;
+                    ktypes[k] = typid;
                     if kind == KEY_TEXT || kind == KEY_NUMERIC || kind == KEY_DATUM {
-                        let fdst = (*sp).keq.add(k * FMGR_INFO_SIZE);
+                        let fdst = sp.keq.add(k * FMGR_INFO_SIZE);
                         let tc = pwt_type(
                             typid,
                             PG_TC_LT_OPR | PG_TC_GT_OPR | PG_TC_EQ_OPR_FINFO,
@@ -233,31 +238,30 @@ pub unsafe fn sift_win_spill_begin(
                             cx,
                             true,
                         )?;
-                        *(*sp).klt.add(k) = tc[2] as u32;
-                        *(*sp).kgt.add(k) = tc[3] as u32;
+                        klts[k] = tc[2] as u32;
+                        kgts[k] = tc[3] as u32;
                     }
                 }
-                (*sp).codec = sift_rs_win_spill_codec_new(
-                    (*spec).ncols,
+                sp.codec = sift_rs_win_spill_codec_new(
+                    spec.ncols,
                     types.as_ptr(),
-                    (*sp).esz.as_ptr(),
-                    (*sp).typbyval.as_ptr(),
-                    (*spec).n_ord,
-                    opt_slice(oslots.as_ptr(), (*spec).n_ord.max(0) as usize),
+                    sp.esz.as_ptr(),
+                    sp.typbyval.as_ptr(),
+                    spec.n_ord,
+                    &oslots[..n_ord],
                     odesc.as_ptr(),
                     onf.as_ptr(),
                     true,
-                    &raw mut (*sp).raw_keys,
+                    &raw mut sp.raw_keys,
                 );
-                let cp = (*sp).codec;
-                (*sp).codec_own =
-                    c_try(|| sift_rs_own(cx.cast(), cp.cast(), sift_rs_win_spill_codec_drop))?;
+                sp.codec_own = c_try(|| {
+                    sift_rs_own(cx.cast(), sp.codec.cast(), sift_rs_win_spill_codec_drop)
+                })?;
                 let td = c_try(|| CreateTemplateTupleDesc((2 * n_ord + 2) as i32))?;
-                (*sp).desc = td.cast();
-                for k in 0..n_ord {
-                    let kind = ord_kind(&*(sp), k);
-                    let ok = &*(*spec).ord.add(k);
-                    let vtype = sift_rs_win_spill_value_type(kind, *(*sp).ktype.add(k));
+                sp.desc = td.cast();
+                for (k, ok) in spec_ords.iter().enumerate() {
+                    let kind = ord_kind(sp, k);
+                    let vtype = sift_rs_win_spill_value_type(kind, ktypes[k]);
                     c_try(|| {
                         TupleDescInitEntry(td, (2 * k + 1) as i16, ptr::null(), INT2OID, -1, 0);
                         TupleDescInitEntry(td, (2 * k + 2) as i16, ptr::null(), vtype, -1, 0);
@@ -266,12 +270,7 @@ pub unsafe fn sift_win_spill_begin(
                     op[2 * k] = PG_INT2_LT;
                     coll[2 * k] = 0;
                     att[2 * k + 1] = (2 * k + 2) as i16;
-                    op[2 * k + 1] = sift_rs_win_spill_value_op(
-                        kind,
-                        ok.desc,
-                        *(*sp).klt.add(k),
-                        *(*sp).kgt.add(k),
-                    );
+                    op[2 * k + 1] = sift_rs_win_spill_value_op(kind, ok.desc, klts[k], kgts[k]);
                     coll[2 * k + 1] = ok.collid;
                 }
                 c_try(|| {
@@ -282,12 +281,10 @@ pub unsafe fn sift_win_spill_begin(
                 att[nkeys - 1] = (2 * n_ord + 1) as i16;
                 op[nkeys - 1] = PG_INT8_LT;
                 coll[nkeys - 1] = 0;
-                let bound = if (*spec).keep > 0 {
-                    (*spec).keep as i64
-                } else {
-                    -1
-                };
-                (*sp).ts = if (*sp).raw_keys {
+                let bound = if spec.keep > 0 { spec.keep as i64 } else { -1 };
+                let raw_keys = sp.raw_keys;
+                let sp_ptr = ptr::from_mut(sp);
+                let ts = if raw_keys {
                     c_try(|| {
                         sift_bsort_begin_raw(
                             cx.cast(),
@@ -296,7 +293,7 @@ pub unsafe fn sift_win_spill_begin(
                             false,
                             true,
                             Some(compare_fixed_row_cb),
-                            sp.cast(),
+                            sp_ptr.cast(),
                         )
                     })?
                     .cast()
@@ -317,15 +314,16 @@ pub unsafe fn sift_win_spill_begin(
                     })?
                     .cast()
                 };
-                (*sp).slot_in =
+                (*sp_ptr).ts = ts;
+                (*sp_ptr).slot_in =
                     c_try(|| MakeSingleTupleTableSlot(td, &raw const TTSOpsVirtual))?.cast();
-                let out_ops = if (*sp).raw_keys {
+                let out_ops = if raw_keys {
                     &raw const TTSOpsVirtual
                 } else {
                     &raw const TTSOpsMinimalTuple
                 };
-                (*sp).slot_out = c_try(|| MakeSingleTupleTableSlot(td, out_ops))?.cast();
-                Ok(sp)
+                (*sp_ptr).slot_out = c_try(|| MakeSingleTupleTableSlot(td, out_ops))?.cast();
+                Ok(sp_ptr)
             })();
             drop(_old_mcxt);
             res
@@ -387,63 +385,61 @@ pub unsafe fn sift_win_spill_put(
     cell: *const *const c_char,
 ) -> Result<(), SiftError> {
     unsafe {
-        let n = (*sp).spec.n_ord as usize;
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*sp).row_cx);
+        let sp = &mut *sp;
+        let n = sp.spec.n_ord.max(0) as usize;
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sp.row_cx);
         let res = (|| -> Result<(), SiftError> {
             check_interrupts()?;
-            let sl_in = (*sp).slot_in;
-            fast_clear(opaque(sl_in));
+            fast_clear(opaque(sp.slot_in));
             let mut tsf = [0u64; 4];
-            fast_tuple(opaque(sl_in), opaque(tsf.as_mut_ptr()));
-            let vals: *mut u64 = u64_p(tsf[0]);
-            let nulls: *mut bool = u64_p(tsf[1]);
-            sift_pg_base::guard::opt_slice_mut(nulls, 2 * n + 2).fill(false);
-            for k in 0..n {
-                let key = &*(*sp).spec.ord.add(k);
+            fast_tuple(opaque(sp.slot_in), opaque(tsf.as_mut_ptr()));
+            let vals_p: *mut u64 = u64_p(tsf[0]);
+            let nulls_p: *mut bool = u64_p(tsf[1]);
+            let vals = opt_slice_mut(vals_p, 2 * n + 2);
+            let nulls = opt_slice_mut(nulls_p, 2 * n + 2);
+            nulls.fill(false);
+            let nc = sp.spec.ncols.max(0) as usize;
+            let states = opt_slice(state, nc);
+            let cells = opt_slice(cell, nc);
+            for (k, key) in opt_slice(sp.spec.ord, n).iter().enumerate() {
                 let sl = key.slot as usize;
-                let st = *state.add(sl);
-                *vals.add(2 * k) = i64::from(sift_agg_exec::win::frame_math::spill_state_code(
+                let st = states[sl];
+                vals[2 * k] = i64::from(sift_agg_exec::win::frame_math::spill_state_code(
                     key.desc,
                     key.nulls_first,
                     st,
                 )) as u64;
                 if st == SIFT_CELL_STATE_VALUE {
-                    *vals.add(2 * k + 1) =
-                        key_datum((*sp).spec.r#type[sl], (*sp).spec.scale[sl], *cell.add(sl))?;
-                } else if ord_kind(&*(sp), k) == KEY_DATUM {
-                    *vals.add(2 * k + 1) = 0;
-                    *nulls.add(2 * k + 1) = true;
+                    vals[2 * k + 1] = key_datum(sp.spec.r#type[sl], sp.spec.scale[sl], cells[sl])?;
+                } else if ord_kind(sp, k) == KEY_DATUM {
+                    vals[2 * k + 1] = 0;
+                    nulls[2 * k + 1] = true;
                 } else {
-                    *vals.add(2 * k + 1) = empty_key(ord_kind(&*(sp), k))?;
+                    vals[2 * k + 1] = empty_key(ord_kind(sp, k))?;
                 }
             }
-            let seq = (*sp).seq;
-            (*sp).seq += 1;
-            *vals.add(2 * n) = seq as u64;
-            let payload = encode_row(&mut *(*sp).codec, &(*sp).typlen, tag, state, cell)?;
+            let seq = sp.seq;
+            sp.seq += 1;
+            vals[2 * n] = seq as u64;
+            let payload = encode_row(&mut *sp.codec, &sp.typlen, tag, state, cell)?;
             let (pl_ptr, pl_len) = (payload.as_ptr(), payload.len());
-            if (*sp).raw_keys {
+            if sp.raw_keys {
                 let key_bytes = 2 * n * size_of::<u64>();
                 let len = key_bytes + VARHDR_BYTES + pl_len;
                 let grow =
                     c_try(|| sift_alloc_grow(0, len, c"a row of a window that spills".as_ptr()))?;
                 let row = palloc(grow)?.cast::<u8>();
-                sift_pg_base::guard::copy_opt(vals.cast::<u8>(), row, key_bytes);
+                copy_opt(vals.as_ptr().cast::<u8>(), row, key_bytes);
                 let hdr = ((VARHDR_BYTES + pl_len) as u32) << 2;
-                sift_pg_base::guard::copy_opt(
+                copy_opt(
                     (&raw const hdr).cast::<u8>(),
                     row.add(key_bytes),
                     VARHDR_BYTES,
                 );
                 if pl_len > 0 {
-                    sift_pg_base::guard::copy_opt(
-                        pl_ptr,
-                        row.add(key_bytes + VARHDR_BYTES),
-                        pl_len,
-                    );
+                    copy_opt(pl_ptr, row.add(key_bytes + VARHDR_BYTES), pl_len);
                 }
-                let ts = (*sp).ts;
-                c_try(|| sift_bsort_put_raw(ts.cast(), seq as u64, row.cast(), len as u32))?;
+                c_try(|| sift_bsort_put_raw(sp.ts.cast(), seq as u64, row.cast(), len as u32))?;
             } else {
                 let _ = c_try(|| {
                     sift_alloc_grow(
@@ -452,16 +448,14 @@ pub unsafe fn sift_win_spill_put(
                         c"a row of a window that spills".as_ptr(),
                     )
                 })?;
-                let b = bytes_datum(pl_ptr, pl_len)?;
-                *vals.add(2 * n + 1) = b;
-                fast_store(opaque(sl_in));
-                let ts = (*sp).ts;
-                c_try(|| sift_bsort_put_slot(ts.cast(), sl_in.cast()))?;
+                vals[2 * n + 1] = bytes_datum(pl_ptr, pl_len)?;
+                fast_store(opaque(sp.slot_in));
+                c_try(|| sift_bsort_put_slot(sp.ts.cast(), sp.slot_in.cast()))?;
             }
             Ok(())
         })();
         drop(_old_mcxt);
-        let reset = c_try(|| MemoryContextReset((*sp).row_cx));
+        let reset = c_try(|| MemoryContextReset(sp.row_cx));
         res.and(reset)
     }
 }
@@ -560,7 +554,7 @@ unsafe fn step_peers(
     }
     Ok(())
 }
-fn next_payload(sp: &mut CSiftWinSpill, len_out: &mut usize) -> Result<*const u8, SiftError> {
+fn next_payload(sp: &mut CSiftWinSpill) -> Result<Option<(*const u8, usize)>, SiftError> {
     unsafe {
         let keys = 2 * (sp.spec.n_ord as usize);
         let sl_out = sp.slot_out;
@@ -569,27 +563,24 @@ fn next_payload(sp: &mut CSiftWinSpill, len_out: &mut usize) -> Result<*const u8
         let vals: *mut u64 = u64_p(tsf[0]);
         let nulls: *mut bool = u64_p(tsf[1]);
         if sp.raw_keys {
-            let mut row = ptr::null();
-            let mut len = 0u32;
-            let ts = sp.ts;
-            if !c_try(|| sift_bsort_next_raw(ts.cast(), &raw mut row, &raw mut len))? {
-                return Ok(ptr::null());
+            let (mut row, mut len) = (ptr::null(), 0u32);
+            if !c_try(|| sift_bsort_next_raw(sp.ts.cast(), &raw mut row, &raw mut len))? {
+                return Ok(None);
             }
             let key_bytes = keys * size_of::<u64>();
-            sift_pg_base::guard::copy_opt(row, vals.cast::<u8>(), key_bytes);
-            sift_pg_base::guard::opt_slice_mut(nulls, keys).fill(false);
-            *len_out = (len as usize) - key_bytes - VARHDR_BYTES;
-            return Ok(row.add(key_bytes + VARHDR_BYTES));
+            copy_opt(row, vals.cast::<u8>(), key_bytes);
+            opt_slice_mut(nulls, keys).fill(false);
+            return Ok(Some((
+                row.add(key_bytes + VARHDR_BYTES),
+                (len as usize) - key_bytes - VARHDR_BYTES,
+            )));
         }
-        let ts = sp.ts;
-        if !c_try(|| sift_bsort_get_slot(ts.cast(), true, sl_out.cast()))? {
-            return Ok(ptr::null());
+        if !c_try(|| sift_bsort_get_slot(sp.ts.cast(), true, sl_out.cast()))? {
+            return Ok(None);
         }
         pwt_slot_getallattrs(sl_out.cast())?;
-        let d = *vals.add(keys + 1);
-        let r = pwt_unpack(d)?;
-        *len_out = r[1] as usize;
-        Ok(u64_p(r[0]))
+        let r = pwt_unpack(*vals.add(keys + 1))?;
+        Ok(Some((u64_p(r[0]), r[1] as usize)))
     }
 }
 pub unsafe fn sift_win_spill_read(
@@ -599,41 +590,35 @@ pub unsafe fn sift_win_spill_read(
 ) -> u16 {
     unsafe {
         pwt_pg_entry(|| {
-            let n = (*sp).spec.n_ord as usize;
-            let peers = crate::common::opt_slice((*out).peer, n);
+            let (sp, out) = (&mut *sp, &*out);
+            let n = sp.spec.n_ord.max(0) as usize;
+            let peers = opt_slice(out.peer, n);
             let mut codes = [0i16; SIFT_AGG_MAX_COLS];
             let mut vals = [0u64; SIFT_AGG_MAX_COLS];
             let mut nulls = [false; SIFT_AGG_MAX_COLS];
             let mut i = 0u16;
-            let mut plen = 0usize;
             let mut tsf = [0u64; 4];
-            fast_tuple(opaque((*sp).slot_out), opaque(tsf.as_mut_ptr()));
-            let out_vals: *const u64 = u64_p(tsf[0]);
-            let out_nulls: *const bool = u64_p(tsf[1]);
+            fast_tuple(opaque(sp.slot_out), opaque(tsf.as_mut_ptr()));
+            let out_vals = opt_slice(u64_p::<u64>(tsf[0]), 2 * n);
+            let out_nulls = opt_slice(u64_p::<bool>(tsf[1]), 2 * n);
             for idx in 0..m {
-                let payload = next_payload(&mut *(sp), &mut plen)?;
-                if payload.is_null() {
+                let Some((payload, plen)) = next_payload(sp)? else {
                     break;
-                }
+                };
                 for k in 0..n {
-                    codes[k] = *out_vals.add(2 * k) as i16;
-                    vals[k] = *out_vals.add(2 * k + 1);
-                    nulls[k] = *out_nulls.add(2 * k + 1);
+                    codes[k] = out_vals[2 * k] as i16;
+                    vals[k] = out_vals[2 * k + 1];
+                    nulls[k] = out_nulls[2 * k + 1];
                 }
                 step_peers(
-                    &*sp,
+                    sp,
                     idx as usize,
                     &codes[..n],
                     &vals[..n],
                     &nulls[..n],
                     peers,
                 )?;
-                decode_row(
-                    &*(*sp).codec,
-                    crate::guard::opt_slice(payload, plen),
-                    &*out,
-                    idx as usize,
-                )?;
+                decode_row(&*sp.codec, opt_slice(payload, plen), out, idx as usize)?;
                 i = idx + 1;
             }
             Ok(i)
@@ -643,14 +628,15 @@ pub unsafe fn sift_win_spill_read(
 pub unsafe fn sift_win_spill_end(sp: *mut CSiftWinSpill) {
     unsafe {
         pwt_pg_entry(|| {
+            let sp = &*sp;
             c_try(|| {
-                ExecDropSingleTupleTableSlot((*sp).slot_in.cast());
-                ExecDropSingleTupleTableSlot((*sp).slot_out.cast());
+                ExecDropSingleTupleTableSlot(sp.slot_in.cast());
+                ExecDropSingleTupleTableSlot(sp.slot_out.cast());
             })?;
-            sift_bsort_end((*sp).ts.cast());
+            sift_bsort_end(sp.ts.cast());
             c_try(|| {
-                sift_rs_owned_drop((*sp).codec_own.cast());
-                MemoryContextDelete((*sp).cx);
+                sift_rs_owned_drop(sp.codec_own.cast());
+                MemoryContextDelete(sp.cx);
             })
         });
     }

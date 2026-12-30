@@ -165,7 +165,7 @@ pub unsafe fn attach_shm() -> Result<*mut CSiftGpuShm, sift_host::SiftError> {
     let mut shared_memory = ptr::null_mut();
     crate::guard::call_host(|err| unsafe {
         crate::shared::externs::sift_gpu_pg_attach(
-            (shm_init_cb as *mut u8).cast(),
+            shm_init_cb as *mut u8,
             &raw mut shared_memory,
             err,
         )
@@ -232,21 +232,21 @@ unsafe fn serve_run(
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let sr = &mut *s;
         let mut buf = stage;
-        if sr.job.wire_bytes > SIFT_GPU_STAGE_BYTES as u64 {
+        let wire_bytes = (*s).job.wire_bytes;
+        if wire_bytes > SIFT_GPU_STAGE_BYTES as u64 {
             let limit = sift_gpu::worker_proto::worker_wire_limit(
-                sr.job.host_budget,
+                (*s).job.host_budget,
                 MAX_ALLOC_SIZE as u64,
             );
-            if sr.job.wire_bytes > limit {
+            if wire_bytes > limit {
                 sift_rs_gpu_slot_fail_wire_limit(s);
                 return SiftStatus::Ok;
             }
             let raw = sift_host_alloc(
                 ptr::null_mut(),
                 ptr::null_mut(),
-                sr.job.wire_bytes as usize,
+                wire_bytes as usize,
                 0,
                 false,
                 eb,
@@ -264,8 +264,8 @@ unsafe fn serve_run(
                 return st;
             }
         }
-        let nchunks = sr.job.nchunks.max(1) as usize;
-        let ngran = sr.job.ngran.max(1) as usize;
+        let nchunks = (*s).job.nchunks.max(1) as usize;
+        let ngran = (*s).job.ngran.max(1) as usize;
         let chunks_raw = sift_host_alloc(
             ptr::null_mut(),
             ptr::null_mut(),
@@ -292,7 +292,7 @@ unsafe fn serve_run(
 
         sift_rs_gpu_wire_unpack(
             buf,
-            &sr.job,
+            &(*s).job,
             chunks_raw.cast::<CSiftVkChunk>(),
             grans_raw.cast::<CSiftVkGranule>(),
             &mut job,
@@ -408,36 +408,33 @@ unsafe fn serve(w: &mut WorkerState, s: *mut CSiftGpuSlot, gen_id: u32, stage: *
         )
         .fill(0);
 
+        let jobcx = w.jobcx;
         let mut tup = (w as *mut WorkerState, s, stage);
         let mut eb = SiftErrBuf::zero();
         let mut error_message = ptr::null_mut();
         let mut failed = false;
         let _ = crate::shared::externs::sift_gpu_pg_serve(
-            w.jobcx.cast(),
-            (serve_body_cb as *mut u8).cast(),
+            jobcx.cast(),
+            serve_body_cb as *mut u8,
             (&raw mut tup).cast(),
-            (&raw mut eb).cast(),
+            &raw mut eb,
             &raw mut error_message,
             &raw mut failed,
         );
         if failed {
-            {
-                let _ = sift_gpu_slot_move(s, gen_id, SIFT_GPU_S_REQ_PAGE, SIFT_GPU_S_RUNNING);
-                let _ = sift_gpu_slot_move(s, gen_id, SIFT_GPU_S_PAGE, SIFT_GPU_S_RUNNING);
-                (*s).status = SIFT_VK_FAIL;
-                let msg_ptr = if !error_message.is_null() {
-                    error_message.cast::<c_char>().cast_const()
-                } else {
-                    eb.msg.as_ptr().cast::<c_char>()
-                };
-                copy_cstr((*s).error.as_mut_ptr(), (*s).error.len(), msg_ptr);
-                let cancelled = (*s).cancelled.load(Ordering::Acquire) == gen_id;
-                if !cancelled {
-                    let _ = crate::shared::externs::sift_gpu_pg_log(
-                        (*s).error.as_ptr().cast_mut().cast(),
-                        ptr::null_mut(),
-                    );
-                }
+            let _ = sift_gpu_slot_move(s, gen_id, SIFT_GPU_S_REQ_PAGE, SIFT_GPU_S_RUNNING);
+            let _ = sift_gpu_slot_move(s, gen_id, SIFT_GPU_S_PAGE, SIFT_GPU_S_RUNNING);
+            let sr = &mut *s;
+            sr.status = SIFT_VK_FAIL;
+            let msg_ptr = if !error_message.is_null() {
+                error_message.cast::<c_char>().cast_const()
+            } else {
+                eb.msg.as_ptr().cast::<c_char>()
+            };
+            copy_cstr(sr.error.as_mut_ptr(), sr.error.len(), msg_ptr);
+            let cancelled = sr.cancelled.load(Ordering::Acquire) == gen_id;
+            if !cancelled {
+                let _ = crate::shared::externs::sift_gpu_pg_log(sr.error.as_ptr(), ptr::null_mut());
             }
         }
         let _ = crate::shared::externs::sift_gpu_pg_release(
@@ -571,7 +568,7 @@ pub unsafe extern "C" fn sift_tgv_gpu_worker_main() {
             return;
         }
         let _ = crate::shared::externs::sift_gpu_pg_on_exit(
-            (worker_exit_cb as *mut u8).cast(),
+            worker_exit_cb as *mut u8,
             shm.cast(),
             ptr::null_mut(),
         );

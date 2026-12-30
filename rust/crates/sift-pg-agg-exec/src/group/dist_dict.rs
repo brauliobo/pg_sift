@@ -4,7 +4,7 @@ use crate::c::sift_host_free;
 use crate::common::{pg_alloc_bytes, vec_is_valid};
 use crate::filter::pivot::sift_fmasks_bits;
 use crate::shared::exec_abi_vec::CSiftVec;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
@@ -124,12 +124,9 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
         Ok(nm as u16)
     }
 }
-pub unsafe fn group_dist_dict_pairs_free(g_raw: *mut c_void, set_raw: *mut c_void) {
+pub unsafe fn group_dist_dict_pairs_free(g_raw: *mut CSiftAggGroup, set_raw: *mut CAggSet) {
     unsafe {
-        let (g, set) = (
-            &*g_raw.cast::<CSiftAggGroup>(),
-            &mut *set_raw.cast::<CAggSet>(),
-        );
+        let (g, set) = (&*g_raw, &mut *set_raw);
         let dpairs = set.dstate.dpairs.cast::<*mut AggDictPairs>();
         if dpairs.is_null() {
             return;

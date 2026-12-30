@@ -245,21 +245,22 @@ impl GroupOffer {
         unsafe {
             refresh_count_bar(r, &mut self.bar);
             let set = (*self.g).set;
-            if (*self.g).spilled || (*self.g).frozen || (*set).nk == 0 || !(*set).tlht.is_null() {
+            let set = &*set;
+            if (*self.g).spilled || (*self.g).frozen || set.nk == 0 || !set.tlht.is_null() {
                 while c_try(|| crate::host::sift_agg_group_next(self.g, r.values.cast(), r.isnull))?
                 {
                     check_interrupts()?;
                     self.whole(r)?;
                     sift_r3_topk_tmp_release(r.tmp, &mut r.tmp_uses);
                 }
-            } else if !(*set).cmp.is_null() {
+            } else if !set.cmp.is_null() {
                 let n = (*(*self.g).spec).naggs.max(1) as usize;
                 let acc = allocate((*self.g).cx, n * size_of::<CAggAcc>(), 8, false)?.cast();
                 let result = self.compact(r, acc);
                 sift_host_free(acc);
                 result?;
             } else {
-                let ht = &(*set).ht;
+                let ht = &set.ht;
                 let mut iter = crate::common::ht_occupied_iter(ht).peekable();
                 while iter.peek().is_some() {
                     check_interrupts()?;

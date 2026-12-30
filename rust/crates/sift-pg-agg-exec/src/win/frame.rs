@@ -176,7 +176,7 @@ pub unsafe fn sift_rs_win_frame_create(
         {
             let ff = &mut *fb.func.add(f);
             if fn_spec.arg_type == SVEC_DATUM && fn_spec.arg_typid != 0 {
-                sift_r3_get_typlenbyval(fn_spec.arg_typid, &mut ff.typlen, &mut ff.typbyval)?;
+                (ff.typlen, ff.typbyval) = sift_r3_get_typlenbyval(fn_spec.arg_typid)?;
             }
             ff.is_varlena = fn_spec.arg_type == SVEC_STRVIEW
                 || (fn_spec.arg_type == SVEC_DATUM && !ff.typbyval);
@@ -288,7 +288,6 @@ unsafe fn spill_start(fb: &mut CSiftWinFrameBuf) -> Result<(), SiftError> {
                     let loc = if ff.use_dict {
                         *(*dlocs.add(f)).add(cell.arg.as_i64() as u32 as usize)
                     } else {
-                        let mut loc = CSiftWinVarLoc::default();
                         sift_r3_win_var_write(
                             fb.cxt,
                             &mut fb.var_spill,
@@ -298,9 +297,7 @@ unsafe fn spill_start(fb: &mut CSiftWinFrameBuf) -> Result<(), SiftError> {
                             ff.typlen,
                             cell.arg.as_i64() as u64,
                             false,
-                            &mut loc,
-                        )?;
-                        loc
+                        )?
                     };
                     sift_pg_base::guard::copy_opt(
                         (&raw const loc).cast::<u8>(),
@@ -370,21 +367,13 @@ unsafe fn read_arg_cell(
                 let p = sv.as_ptr();
                 let ff = &mut *fb.func.add(f);
                 if !fb.spilled && ff.use_dict {
-                    let (mut added, mut code) = (0u64, 0u32);
-                    (sift_r3_win_dict_intern(
-                        &mut ff.dict,
-                        fb.part_cx,
-                        p,
-                        sv.len,
-                        &mut added,
-                        &mut code,
-                    ))?;
+                    let (added, code) =
+                        sift_r3_win_dict_intern(&mut ff.dict, fb.part_cx, p, sv.len)?;
                     cell.arg = CSiftWinVal::from_i64(i64::from(code));
                     fb.mem_bytes += added;
                 } else {
                     let dst_cx = if fb.spilled { fb.emit_cx } else { fb.part_cx };
-                    let mut d = 0u64;
-                    (sift_r3_cstring_to_text_in(dst_cx, p, sv.len, &mut d))?;
+                    let d = sift_r3_cstring_to_text_in(dst_cx, p, sv.len)?;
                     cell.arg = CSiftWinVal::from_i64(d as i64);
                     if !fb.spilled {
                         fb.mem_bytes += (VARHDRSZ as u64) + u64::from(sv.len);
@@ -395,13 +384,10 @@ unsafe fn read_arg_cell(
                 let d = v.u64s()[r];
                 let ff = &*fb.func.add(f);
                 let dst_cx = if fb.spilled { fb.emit_cx } else { fb.part_cx };
-                let mut copied = 0u64;
-                (sift_r3_datum_copy_in(dst_cx, d, ff.typbyval, ff.typlen, &mut copied))?;
+                let copied = sift_r3_datum_copy_in(dst_cx, d, ff.typbyval, ff.typlen)?;
                 cell.arg = CSiftWinVal::from_i64(copied as i64);
                 if !fb.spilled && !ff.typbyval {
-                    let mut sz = 0usize;
-                    (sift_r3_datum_size(d, ff.typbyval, ff.typlen, &mut sz))?;
-                    fb.mem_bytes += sz as u64;
+                    fb.mem_bytes += sift_r3_datum_size(d, ff.typbyval, ff.typlen)? as u64;
                 }
             }
             _ => {}
@@ -435,10 +421,7 @@ unsafe fn arg_cell_bytes(
             });
         }
         if v.ty() == SVEC_DATUM && !ff.typbyval {
-            let d = v.u64s()[r];
-            let mut sz = 0usize;
-            sift_r3_datum_size(d, ff.typbyval, ff.typlen, &mut sz)?;
-            return Ok(sz as u64);
+            return Ok(sift_r3_datum_size(v.u64s()[r], ff.typbyval, ff.typlen)? as u64);
         }
         Ok(0)
     }
@@ -529,8 +512,7 @@ pub unsafe fn sift_rs_win_frame_push(
             {
                 let cell = &mut *frame_row_cell_ptr_mut(fr, f);
                 if ff.is_varlena && !(cell.null || cell.nan) {
-                    let mut loc = CSiftWinVarLoc::default();
-                    sift_r3_win_var_write(
+                    let loc = sift_r3_win_var_write(
                         fb.cxt,
                         &mut fb.var_spill,
                         &mut fb.var_off,
@@ -539,7 +521,6 @@ pub unsafe fn sift_rs_win_frame_push(
                         ff.typlen,
                         cell.arg.as_i64() as u64,
                         true,
-                        &mut loc,
                     )?;
                     cell.arg = CSiftWinVal::default();
                     sift_pg_base::guard::copy_opt(
@@ -622,14 +603,12 @@ pub unsafe fn load_row(
                 (&raw mut loc).cast::<u8>(),
                 size_of::<CSiftWinVarLoc>(),
             );
-            let mut d = 0u64;
-            (sift_r3_win_var_read(
+            let d = sift_r3_win_var_read(
                 fb.var_spill,
                 &loc,
                 (*fb.spec.funcs.add(f)).arg_type == SVEC_STRVIEW,
                 tmp_cx,
-                &mut d,
-            ))?;
+            )?;
             cell.arg = CSiftWinVal::from_i64(d as i64);
         }
     }

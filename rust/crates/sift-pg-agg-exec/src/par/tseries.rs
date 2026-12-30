@@ -301,11 +301,12 @@ pub unsafe extern "C" fn sift_tseries_batch(
                 }
             }
         }
-        (*out).n = nact;
-        for (dst, &src_p) in (*out).key.iter_mut().zip(key.iter()).take(nk) {
+        let out = &mut *out;
+        out.n = nact;
+        for (dst, &src_p) in out.key.iter_mut().zip(key.iter()).take(nk) {
             *dst = src_p.cast_const();
         }
-        for (dst, &src_p) in (*out).arg.iter_mut().zip(sum.iter()).take(nsum) {
+        for (dst, &src_p) in out.arg.iter_mut().zip(sum.iter()).take(nsum) {
             *dst = src_p.cast_const();
         }
         true

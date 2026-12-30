@@ -87,17 +87,18 @@ pub unsafe extern "C" fn sift_tourn_push(
     k1: *const SiftTournBound,
 ) -> bool {
     unsafe {
-        let shared = if (*t).queue.is_null() {
+        let t = &*t;
+        let shared = if t.queue.is_null() {
             0
         } else {
-            sift_morsel_theta_load((*t).queue)
+            sift_morsel_theta_load(t.queue)
         };
         let mut accepted = false;
         let mut tokens = 0u32;
         sift_tourn_note_push();
         pg_global::result(|| {
             sift_rs_tourn_push(
-                (*t).rs,
+                t.rs,
                 kind as u8,
                 part_slot,
                 local_g,
