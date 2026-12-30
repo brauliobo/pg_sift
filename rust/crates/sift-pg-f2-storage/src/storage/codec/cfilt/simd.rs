@@ -4,6 +4,7 @@ use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use sift_abi::{SIFT_CPU_AVX2, SIFT_CPU_AVX512, SIFT_SIMD_AVX2, SIFT_SIMD_AVX512};
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use sift_abi::{SIFT_CPU_NEON, SIFT_SIMD_NEON};
+use sift_codec::kernels::{filter_vertical_rows, pack_stride};
 use sift_pg_base::cpu::sift_cpu_register;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use sift_pg_core::sys::simd::cfilt_kern::{
@@ -116,73 +117,6 @@ unsafe extern "C" fn cf_hpack_set_scalar(
 ) -> u32 {
     0
 }
-#[inline]
-unsafe fn vblock_lane(a: *const u8, l: usize, sh: u32, cross: bool, mask: u32) -> u32 {
-    unsafe {
-        let mut b0 = [0u8; 4];
-        sift_pg_base::guard::copy_opt(a.add(4 * l), b0.as_mut_ptr(), 4);
-        let x = u32::from_le_bytes(b0);
-        if !cross {
-            return (x >> sh) & mask;
-        }
-        let mut b1 = [0u8; 4];
-        sift_pg_base::guard::copy_opt(a.add(128 + 4 * l), b1.as_mut_ptr(), 4);
-        let y = u32::from_le_bytes(b1);
-        ((x >> sh) | (y << (32 - sh))) & mask
-    }
-}
-unsafe fn vblock_scan_scalar(
-    src: *const u8,
-    w: u32,
-    rows: u32,
-    vals: Option<&[u32]>,
-    bm: *const u64,
-    lim: u64,
-    out: &mut [u64],
-) {
-    unsafe {
-        if rows == 0 || src.is_null() || out.is_empty() {
-            return;
-        }
-        let mask = if w >= 32 { u32::MAX } else { (1u32 << w) - 1 };
-        let bitmap = crate::guard::opt_slice(bm, (lim >> 6) as usize + 1);
-        let mut lanes = [0u32; 32];
-        for r in 0..rows {
-            let bp = r * w;
-            let sh = bp & 31;
-            let a = src.add(((bp >> 5) as usize) * 128);
-            let cross = sh + w > 32;
-            for (l, slot) in lanes.iter_mut().enumerate() {
-                *slot = vblock_lane(a, l, sh, cross, mask);
-            }
-            let mut rmask = 0u32;
-            if let Some(vs) = vals {
-                for (l, &lv) in lanes.iter().enumerate() {
-                    if vs.contains(&lv) {
-                        rmask |= 1u32 << l;
-                    }
-                }
-            } else if !bitmap.is_empty() {
-                for (l, &lv) in lanes.iter().enumerate() {
-                    if u64::from(lv) <= lim {
-                        let word = bitmap[(lv >> 6) as usize];
-                        if ((word >> (lv & 63)) & 1) != 0 {
-                            rmask |= 1u32 << l;
-                        }
-                    }
-                }
-            }
-            {
-                let slot = &mut out[(r >> 1) as usize];
-                if (r & 1) == 0 {
-                    *slot = u64::from(rmask);
-                } else {
-                    *slot |= u64::from(rmask) << 32;
-                }
-            }
-        }
-    }
-}
 unsafe extern "C" fn vblock_set_scalar(
     src: *const u8,
     w: u32,
@@ -192,16 +126,13 @@ unsafe extern "C" fn vblock_set_scalar(
     out: *mut u64,
 ) {
     unsafe {
-        let vs = crate::guard::opt_slice(vals, nset as usize);
-        vblock_scan_scalar(
-            src,
-            w,
-            rows,
-            Some(vs),
-            core::ptr::null(),
-            0,
-            crate::guard::opt_slice_mut(out, rows.div_ceil(2) as usize),
-        );
+        if rows == 0 || src.is_null() || out.is_null() {
+            return;
+        }
+        let values = crate::guard::opt_slice(vals, nset as usize);
+        let bytes = crate::guard::opt_slice(src, pack_stride(rows, w) * 4);
+        let mask = crate::guard::opt_slice_mut(out, rows.div_ceil(2) as usize);
+        filter_vertical_rows(bytes, w, rows, mask, |value| values.contains(&value));
     }
 }
 unsafe extern "C" fn vblock_bitmap_scalar(
@@ -213,16 +144,18 @@ unsafe extern "C" fn vblock_bitmap_scalar(
     out: *mut u64,
 ) {
     unsafe {
-        vblock_scan_scalar(
-            src,
-            w,
-            rows,
-            None,
-            bm,
-            lim,
-            crate::guard::opt_slice_mut(out, rows.div_ceil(2) as usize),
-        )
-    };
+        if rows == 0 || src.is_null() || out.is_null() {
+            return;
+        }
+        let bitmap = crate::guard::opt_slice(bm, (lim >> 6) as usize + 1);
+        let bytes = crate::guard::opt_slice(src, pack_stride(rows, w) * 4);
+        let mask = crate::guard::opt_slice_mut(out, rows.div_ceil(2) as usize);
+        filter_vertical_rows(bytes, w, rows, mask, |value| {
+            !bitmap.is_empty()
+                && u64::from(value) <= lim
+                && bitmap[(value >> 6) as usize] & (1u64 << (value & 63)) != 0
+        });
+    }
 }
 static CF_SIMD_SCALAR: SiftCfSimdOps = SiftCfSimdOps {
     range_w8: cf_range_w8_scalar,
@@ -260,7 +193,7 @@ static CF_SIMD_NEON: SiftCfSimdOps = SiftCfSimdOps {
     vblock_bitmap: sift_cf_vblock_bitmap_neon,
 };
 #[unsafe(no_mangle)]
-pub static sift_cf_simd: AtomicPtr<SiftCfSimdOps> =
+pub(super) static sift_cf_simd: AtomicPtr<SiftCfSimdOps> =
     AtomicPtr::new((&raw const CF_SIMD_SCALAR).cast_mut());
 pub extern "C" fn sift_cf_simd_for(level: i32) -> *const SiftCfSimdOps {
     let (detected, flags) = unsafe { (sift_cpu.detected, sift_cpu.flags) };

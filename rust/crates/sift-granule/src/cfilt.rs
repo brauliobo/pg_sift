@@ -128,7 +128,7 @@ impl<'a> CfTest<'a> {
 
 /// Known `[vmin, vmax]` chunk bounds (`SiftCfBounds`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct CfBounds {
+pub struct CfBounds {
     pub known: bool,
     pub vmin: i64,
     pub vmax: i64,
@@ -154,7 +154,7 @@ pub(crate) fn invert_slice(words: &mut [u64], n: usize) {
     clear_tail_slice(words, n);
 }
 
-pub(crate) fn finish_live(out: &mut [u64], live: Option<&[u64]>, n: usize) -> CfResult {
+pub fn finish_live(out: &mut [u64], live: Option<&[u64]>, n: usize) -> CfResult {
     if n == 0 {
         return CfResult::False;
     }
@@ -185,7 +185,7 @@ pub(crate) fn finish_live(out: &mut [u64], live: Option<&[u64]>, n: usize) -> Cf
 }
 
 /// Evaluates `t` against known chunk bounds `[vmin, vmax]` (`bounds_verdict`).
-pub(crate) fn bounds_verdict(t: &CfTest<'_>, b: CfBounds) -> CfResult {
+pub fn bounds_verdict(t: &CfTest<'_>, b: CfBounds) -> CfResult {
     match t.kind {
         CfKind::None => return CfResult::False,
         CfKind::All => return CfResult::True,

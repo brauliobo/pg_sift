@@ -3,7 +3,7 @@ use core::cell::Cell;
 #[cfg(feature = "testing")]
 use core::sync::atomic::AtomicU64;
 use core::sync::atomic::Ordering;
-use sift_granule::cfilt::{CfKind, CfResult, CfTest};
+use sift_granule::cfilt::{self, CfBounds, CfKind, CfResult, CfTest};
 #[cfg(feature = "testing")]
 use std::sync::Mutex;
 pub(crate) const BLOCK: u32 = 64;
@@ -168,11 +168,11 @@ pub(crate) const fn width_mask(bits: u32) -> u64 {
     }
 }
 #[inline]
-pub(crate) const fn is_range(t: &SiftCfTest) -> bool {
-    matches!(t.kind, SiftCfKind::Range | SiftCfKind::NRange)
+pub(crate) const fn is_range(t: &CfTest<'_>) -> bool {
+    matches!(t.kind, CfKind::Range | CfKind::NotRange)
 }
 #[inline]
-pub(crate) fn test_to_rust<'a>(t: &'a SiftCfTest) -> CfTest<'a> {
+pub(crate) unsafe fn test_to_rust<'a>(t: &'a SiftCfTest) -> CfTest<'a> {
     unsafe {
         let kind = match t.kind {
             SiftCfKind::None => CfKind::None,
@@ -183,16 +183,15 @@ pub(crate) fn test_to_rust<'a>(t: &'a SiftCfTest) -> CfTest<'a> {
             SiftCfKind::NSet => CfKind::NotSet,
             SiftCfKind::Member => CfKind::Member,
         };
-        let set = if t.nset == 0 || t.set.is_null() {
-            &[][..]
+        let set = if matches!(kind, CfKind::Set | CfKind::NotSet) {
+            crate::guard::opt_slice(t.set, t.nset as usize)
         } else {
-            sift_pg_base::guard::opt_slice(t.set, t.nset as usize)
+            &[]
         };
-        let member_words = (t.nmember as usize).div_ceil(64);
-        let member = if member_words == 0 || t.member.is_null() {
-            &[][..]
+        let member = if kind == CfKind::Member {
+            crate::guard::opt_slice(t.member, words_of(t.nmember))
         } else {
-            sift_pg_base::guard::opt_slice(t.member, member_words)
+            &[]
         };
         CfTest {
             kind,
@@ -204,83 +203,20 @@ pub(crate) fn test_to_rust<'a>(t: &'a SiftCfTest) -> CfTest<'a> {
         }
     }
 }
-pub(crate) fn bounds_verdict(t: &SiftCfTest, b: &SiftCfBounds) -> SiftCfResult {
-    if t.kind == SiftCfKind::None {
-        return SiftCfResult::False;
-    }
-    if t.kind == SiftCfKind::All {
-        return SiftCfResult::True;
-    }
-    if !b.known || t.kind == SiftCfKind::Member {
-        return SiftCfResult::Bits;
-    }
-    let (may_in, all_in) = if is_range(t) {
-        (
-            t.lo <= t.hi && t.hi >= b.vmin && t.lo <= b.vmax,
-            t.lo <= t.hi && t.lo <= b.vmin && t.hi >= b.vmax,
-        )
-    } else {
-        let set = if t.nset == 0 || t.set.is_null() {
-            &[][..]
-        } else {
-            unsafe { sift_pg_base::guard::opt_slice(t.set, t.nset as usize) }
-        };
-        let idx = set.partition_point(|&v| v < b.vmin);
-        let may = idx < set.len() && set[idx] <= b.vmax;
-        (may, b.vmin == b.vmax && may)
-    };
-    if matches!(t.kind, SiftCfKind::Range | SiftCfKind::Set) {
-        if !may_in {
-            SiftCfResult::False
-        } else if all_in {
-            SiftCfResult::True
-        } else {
-            SiftCfResult::Bits
-        }
-    } else if !may_in {
-        SiftCfResult::True
-    } else if all_in {
-        SiftCfResult::False
-    } else {
-        SiftCfResult::Bits
-    }
+pub(crate) fn bounds_verdict(t: &CfTest<'_>, b: &SiftCfBounds) -> SiftCfResult {
+    cfilt::bounds_verdict(
+        t,
+        CfBounds {
+            known: b.known,
+            vmin: b.vmin,
+            vmax: b.vmax,
+        },
+    )
+    .into()
 }
 #[inline]
 pub(crate) fn finish_live(out: &mut [u64], live: Option<&[u64]>, n: u32) -> SiftCfResult {
-    if n == 0 {
-        return SiftCfResult::False;
-    }
-    let nw = words_of(n);
-    let rem = n & 63;
-    let tail_mask = if rem != 0 {
-        (1u64 << rem) - 1
-    } else {
-        u64::MAX
-    };
-    if rem != 0 {
-        out[nw - 1] &= tail_mask;
-    }
-    let (mut cnt, mut lcnt) = (0u32, 0u32);
-    for w in 0..nw {
-        if let Some(lv) = live {
-            let lw = if w + 1 == nw {
-                lv[w] & tail_mask
-            } else {
-                lv[w]
-            };
-            out[w] &= lw;
-            lcnt += lw.count_ones();
-        }
-        cnt += out[w].count_ones();
-    }
-    let total = if live.is_some() { lcnt } else { n };
-    if cnt == 0 {
-        SiftCfResult::False
-    } else if cnt == total {
-        SiftCfResult::True
-    } else {
-        SiftCfResult::Bits
-    }
+    cfilt::finish_live(out, live, n as usize).into()
 }
 #[inline]
 pub(crate) fn invert_bits(out: &mut [u64], n: u32) {
@@ -290,13 +226,13 @@ pub(crate) fn invert_bits(out: &mut [u64], n: u32) {
 }
 #[inline]
 pub(crate) fn offset_window(
-    t: &SiftCfTest,
+    t: &CfTest<'_>,
     base: i64,
     maxoff: u64,
 ) -> Result<(u64, u64), SiftCfResult> {
     let mut lo = i128::from(t.lo) - i128::from(base);
     let mut hi = i128::from(t.hi) - i128::from(base);
-    let is_in = t.kind == SiftCfKind::Range;
+    let is_in = t.kind == CfKind::Range;
     if lo < 0 {
         lo = 0;
     }
@@ -320,12 +256,12 @@ pub(crate) fn offset_window(
     Ok((lo as u64, (hi - lo) as u64))
 }
 pub(crate) fn set_bitmap(
-    t: &SiftCfTest,
+    t: &CfTest<'_>,
     base: i64,
     maxoff: u64,
     range: &SiftCfBounds,
 ) -> Option<(Vec<u64>, u64)> {
-    if t.kind != SiftCfKind::Set && t.kind != SiftCfKind::NSet {
+    if t.kind != CfKind::Set && t.kind != CfKind::NotSet {
         return None;
     }
     let span = (range.vmax as u64).wrapping_sub(base as u64);
@@ -339,12 +275,7 @@ pub(crate) fn set_bitmap(
     }
     let words = (top / 64 + 1) as usize;
     let mut bm = vec![0u64; words];
-    let set = if t.nset == 0 || t.set.is_null() {
-        &[][..]
-    } else {
-        unsafe { sift_pg_base::guard::opt_slice(t.set, t.nset as usize) }
-    };
-    for &v in set {
+    for &v in t.set {
         let off = (v as u64).wrapping_sub(base as u64);
         if off <= top {
             bm[(off >> 6) as usize] |= 1u64 << (off & 63);
@@ -357,19 +288,14 @@ pub(crate) fn bitmap_has(bm: &[u64], lim: u64, o: u64) -> bool {
     o <= lim && ((bm[(o >> 6) as usize] >> (o & 63)) & 1) != 0
 }
 pub(crate) fn collect_set_offsets(
-    t: &SiftCfTest,
+    t: &CfTest<'_>,
     base: i64,
     bits: u32,
     vals: &mut [u32; 16],
 ) -> u32 {
     let wmask = width_mask(bits);
-    let set = if t.nset == 0 || t.set.is_null() {
-        &[][..]
-    } else {
-        unsafe { sift_pg_base::guard::opt_slice(t.set, t.nset as usize) }
-    };
     let mut nvals = 0u32;
-    for &v in set {
+    for &v in t.set {
         let off = (v as u64).wrapping_sub(base as u64);
         if off <= wmask && (nvals as usize) < vals.len() {
             vals[nvals as usize] = off as u32;
@@ -415,58 +341,13 @@ pub(crate) unsafe fn prepare_out_and_live<'a>(
     unsafe {
         cfstat_add(0, 1);
         let nw = words_of(n);
+        out.write_bytes(0, nw);
         let out_slice = sift_pg_base::guard::opt_slice_mut(out, nw);
-        out_slice.fill(0);
         let live_slice = if live.is_null() {
             None
         } else {
             Some(sift_pg_base::guard::opt_slice(live, nw))
         };
         (out_slice, live_slice)
-    }
-}
-pub(crate) enum DictPreflight<'a> {
-    Done(SiftCfResult),
-    Scan {
-        match_slice: &'a [u64],
-        k: u32,
-        first: u32,
-        last: u32,
-    },
-}
-pub(crate) unsafe fn dict_preflight<'a>(
-    dict_n: u32,
-    bits: u32,
-    n: u32,
-    match_bits: *const u64,
-    allow_zero_bits: bool,
-) -> DictPreflight<'a> {
-    let min_bits = u32::from(!allow_zero_bits);
-    if bits < min_bits
-        || bits > 32
-        || (dict_n == 0 && (n > 0 || !allow_zero_bits))
-        || (bits < 32 && u64::from(dict_n) > (1u64 << bits))
-    {
-        return DictPreflight::Done(SiftCfResult::Unsupported);
-    }
-    if n == 0 {
-        return DictPreflight::Done(SiftCfResult::False);
-    }
-    if match_bits.is_null() {
-        return DictPreflight::Done(SiftCfResult::Unsupported);
-    }
-    let match_slice = unsafe { sift_pg_base::guard::opt_slice(match_bits, words_of(dict_n)) };
-    let (k, first, last) = match_summary(match_slice, dict_n);
-    if k == 0 {
-        return DictPreflight::Done(SiftCfResult::False);
-    }
-    if k == dict_n && bits < 32 && u64::from(dict_n) >= (1u64 << bits) {
-        return DictPreflight::Done(SiftCfResult::True);
-    }
-    DictPreflight::Scan {
-        match_slice,
-        k,
-        first,
-        last,
     }
 }

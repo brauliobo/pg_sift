@@ -1,10 +1,10 @@
-use crate::f2::storage::codec::cfilt::kern::range_width_u32;
 use crate::f2::storage::codec::cfilt::types::{
-    SiftCfBounds, SiftCfKind, SiftCfResult, SiftCfTest, active_cf_simd, bitmap_has, bounds_verdict,
-    cfstat_add, collect_set_offsets, finish_live, invert_bits, is_range, offset_window,
-    prepare_out_and_live, set_bitmap, test_to_rust, width_mask, words_of,
+    SiftCfBounds, SiftCfResult, SiftCfTest, active_cf_simd, bitmap_has, bounds_verdict, cfstat_add,
+    collect_set_offsets, finish_live, invert_bits, is_range, offset_window, prepare_out_and_live,
+    set_bitmap, test_to_rust, width_mask, words_of,
 };
-use core::ptr;
+use sift_codec::kernels::{cc_words, pack_stride, unpack_range32_bytes, unpack32_bytes_u32};
+use sift_granule::cfilt::{CfKind, CfTest};
 const VROWS: u32 = 32;
 const VBLOCK: u32 = VROWS * 32;
 const VBLOCK_WORDS: usize = (VBLOCK / 64) as usize;
@@ -32,32 +32,6 @@ pub struct SiftCfDeltaVert {
     pub range: SiftCfBounds,
     pub live: *const u64,
 }
-unsafe fn cf_unpack_rows(src: *const u8, w: u32, rows: u32, dst: &mut [u32; VBLOCK as usize]) {
-    unsafe {
-        let mask = if w >= 32 { u32::MAX } else { (1u32 << w) - 1 };
-        for r in 0..rows {
-            let bp = r * w;
-            let sh = bp & 31;
-            let a = src.add(((bp >> 5) as usize) * 128);
-            let d = &mut dst[(r as usize) * 32..(r as usize) * 32 + 32];
-            if sh + w > 32 {
-                let b = a.add(128);
-                for (l, slot) in d.iter_mut().enumerate() {
-                    let (x, y) = (
-                        u32::from_le(ptr::read_unaligned(a.add(4 * l).cast::<u32>())),
-                        u32::from_le(ptr::read_unaligned(b.add(4 * l).cast::<u32>())),
-                    );
-                    *slot = ((x >> sh) | (y << (32 - sh))) & mask;
-                }
-            } else {
-                for (l, slot) in d.iter_mut().enumerate() {
-                    let x = u32::from_le(ptr::read_unaligned(a.add(4 * l).cast::<u32>()));
-                    *slot = (x >> sh) & mask;
-                }
-            }
-        }
-    }
-}
 #[inline]
 fn vblock_is_live(live: Option<&[u64]>, blk: u32, n: u32) -> bool {
     let Some(lv) = live else {
@@ -84,6 +58,7 @@ pub unsafe fn sift_cf_for_vert(
         if cf.n == 0 {
             return SiftCfResult::False;
         }
+        let test = &test_to_rust(test);
         let bv = bounds_verdict(test, &cf.range);
         if bv != SiftCfResult::Bits {
             return bv;
@@ -100,12 +75,12 @@ pub unsafe fn sift_cf_for_vert(
         let mut vals = [0u32; 16];
         let mut nvals = 0u32;
         if bm.is_none()
-            && (test.kind == SiftCfKind::Set || test.kind == SiftCfKind::NSet)
-            && test.nset <= 16
+            && (test.kind == CfKind::Set || test.kind == CfKind::NotSet)
+            && test.set.len() <= 16
         {
             nvals = collect_set_offsets(test, cf.base, bits, &mut vals);
             if nvals == 0 {
-                return if test.kind == SiftCfKind::Set {
+                return if test.kind == CfKind::Set {
                     SiftCfResult::False
                 } else {
                     SiftCfResult::True
@@ -116,7 +91,6 @@ pub unsafe fn sift_cf_for_vert(
             return SiftCfResult::Unsupported;
         }
         let (out_slice, live) = prepare_out_and_live(out, cf.live, cf.n);
-        let rt = test_to_rust(test);
         let mut tmp = [0u32; VBLOCK as usize];
         let nblks = cf.n.div_ceil(VBLOCK);
         for blk in 0..nblks {
@@ -134,17 +108,15 @@ pub unsafe fn sift_cf_for_vert(
             let w0 = (blk as usize) * VBLOCK_WORDS;
             let bout_nw = words_of(cnt);
             let bout = &mut out_slice[w0..w0 + bout_nw];
+            let bytes = crate::guard::opt_slice(bsrc, pack_stride(rows, bits) * 4);
             if is_range(test) {
-                cf_unpack_rows(bsrc, bits, rows, &mut tmp);
-                let tmp_bytes =
-                    sift_pg_base::guard::opt_slice(tmp.as_ptr().cast::<u8>(), (cnt as usize) * 4);
-                range_width_u32(tmp_bytes, cnt, a as u32, span as u32, bout);
+                unpack_range32_bytes(bytes, bits, rows, a as u32, span as u32, bout);
             } else if bm.is_some()
-                || (test.kind == SiftCfKind::Member && cf.base == 0 && test.nmember > 0)
+                || (test.kind == CfKind::Member && cf.base == 0 && !test.member.is_empty())
             {
                 let (mb_ptr, mlim) = match bm {
                     Some((ref b, lim)) => (b.as_ptr(), lim),
-                    None => (test.member, u64::from(test.nmember - 1)),
+                    None => (test.member.as_ptr(), u64::from(test.nmember - 1)),
                 };
                 cfstat_add(8, 1);
                 (active_cf_simd().vblock_bitmap)(bsrc, bits, rows, mb_ptr, mlim, bout.as_mut_ptr());
@@ -159,15 +131,15 @@ pub unsafe fn sift_cf_for_vert(
                     bout.as_mut_ptr(),
                 );
             } else {
-                cf_unpack_rows(bsrc, bits, rows, &mut tmp);
+                unpack32_bytes_u32(bytes, bits, 0, &mut tmp[..cnt as usize]);
                 for (j, &off) in tmp.iter().take(cnt as usize).enumerate() {
                     let v = (cf.base as u64).wrapping_add(u64::from(off)) as i64;
-                    bout[j >> 6] |= u64::from(rt.test_value(v)) << (j & 63);
+                    bout[j >> 6] |= u64::from(test.test_value(v)) << (j & 63);
                 }
             }
         }
-        if test.kind == SiftCfKind::NRange
-            || ((bm.is_some() || nvals > 0) && test.kind == SiftCfKind::NSet)
+        if test.kind == CfKind::NotRange
+            || ((bm.is_some() || nvals > 0) && test.kind == CfKind::NotSet)
         {
             invert_bits(out_slice, cf.n);
         }
@@ -180,14 +152,12 @@ pub unsafe extern "C" fn sift_cf_delta_vert(
     out: *mut u64,
 ) -> SiftCfResult {
     unsafe {
-        let (dv, test, bits) = match super::kern::preflight_cf_header(c, t, 32, |v| (v.bits, v.n)) {
-            Ok(v) => v,
-            Err(r) => return r,
-        };
-        let min_step = i128::from(dv.step);
-        let max_step = min_step + i128::from((1u64 << bits) - 1);
-        let asc = min_step >= 0;
-        let desc = max_step <= 0;
+        let (dv, test, bits) =
+            match super::kern::preflight_cf_header(c.as_ref(), t.as_ref(), 32, |v| (v.bits, v.n)) {
+                Ok(v) => v,
+                Err(r) => return r,
+            };
+        let test = &test_to_rust(test);
         let bv = bounds_verdict(test, &dv.range);
         if bv != SiftCfResult::Bits {
             return bv;
@@ -195,107 +165,111 @@ pub unsafe extern "C" fn sift_cf_delta_vert(
         if out.is_null() || (bits > 0 && dv.words.is_null()) {
             return SiftCfResult::Unsupported;
         }
-        let nblks = dv.n.div_ceil(VBLOCK);
-        let mut first = Vec::with_capacity(nblks as usize);
-        first.push(dv.first);
-        let mut directed = asc || desc;
-        for b in 1..nblks {
-            let v = i64::from_le(ptr::read_unaligned(
-                dv.check.add(((b - 1) as usize) * 8).cast::<i64>(),
-            ));
-            let prev = first[(b - 1) as usize];
-            directed = directed && if asc { v >= prev } else { v <= prev };
-            first.push(v);
-        }
-        let bm = if dv.range.known && test.kind == SiftCfKind::Set {
-            let span = (dv.range.vmax as u64).wrapping_sub(dv.range.vmin as u64);
-            set_bitmap(test, dv.range.vmin, span, &dv.range)
-        } else {
-            None
-        };
-        let (out_slice, live) = prepare_out_and_live(out, dv.live, dv.n);
-        let rt = test_to_rust(test);
-        let fast = is_range(test) && test.lo <= test.hi;
-        let span = (test.hi as u64).wrapping_sub(test.lo as u64);
-        let mut tmp = [0u32; VBLOCK as usize];
-        for b in 0..nblks {
-            let from = b * VBLOCK;
-            let cnt = VBLOCK.min(dv.n - from);
-            let is_last = b + 1 == nblks;
-            if !vblock_is_live(live, b, dv.n) {
-                cfstat_add(4, 1);
-                continue;
-            }
-            let fb = first[b as usize];
-            let steps = if is_last { cnt - 1 } else { cnt };
-            let end = i128::from(fb) + i128::from(steps) * if asc { max_step } else { min_step };
-            let bounded = directed && end >= i128::from(i64::MIN) && end <= i128::from(i64::MAX);
-            if bounded {
-                let (lo_end, hi_end) = if asc {
-                    (
-                        fb,
-                        if is_last {
-                            end as i64
-                        } else {
-                            first[(b + 1) as usize]
-                        },
-                    )
-                } else {
-                    (
-                        if is_last {
-                            end as i64
-                        } else {
-                            first[(b + 1) as usize]
-                        },
-                        fb,
-                    )
-                };
-                let blk_bounds = SiftCfBounds {
-                    known: true,
-                    vmin: lo_end,
-                    vmax: hi_end,
-                };
-                match bounds_verdict(test, &blk_bounds) {
-                    SiftCfResult::False => continue,
-                    SiftCfResult::True => {
-                        for j in 0..cnt {
-                            let idx = (from + j) as usize;
-                            out_slice[idx >> 6] |= 1u64 << (idx & 63);
-                        }
-                        continue;
-                    }
-                    _ => {}
-                }
-            }
-            cfstat_add(2, 1);
-            cfstat_add(3, 1);
-            if bits > 0 {
-                let rows = cnt.div_ceil(32);
-                let bsrc = dv
-                    .words
-                    .add((b as usize) * (VROWS as usize) * (bits as usize) * 4);
-                cf_unpack_rows(bsrc, bits, rows, &mut tmp);
-            } else {
-                tmp[..cnt as usize].fill(0);
-            }
-            let mut run = fb as u64;
-            for (j, &delta) in tmp.iter().take(cnt as usize).enumerate() {
-                if j > 0 {
-                    run = run
-                        .wrapping_add(dv.step as u64)
-                        .wrapping_add(u64::from(delta));
-                }
-                let hit = if fast {
-                    (run.wrapping_sub(test.lo as u64) <= span) == (test.kind == SiftCfKind::Range)
-                } else if let Some((ref bm_words, lim)) = bm {
-                    bitmap_has(bm_words, lim, run.wrapping_sub(dv.range.vmin as u64))
-                } else {
-                    rt.test_value(run as i64)
-                };
-                let idx = (from as usize) + j;
-                out_slice[idx >> 6] |= u64::from(hit) << (idx & 63);
-            }
-        }
-        finish_live(out_slice, live, dv.n)
+        let checks = crate::guard::opt_slice(dv.check, (dv.n.div_ceil(VBLOCK) as usize - 1) * 8);
+        let words = crate::guard::opt_slice(dv.words, cc_words(dv.n, bits) * 4);
+        let (out, live) = prepare_out_and_live(out, dv.live, dv.n);
+        filter_delta(
+            dv.first, dv.step, bits, dv.n, &dv.range, checks, words, test, live, out,
+        )
     }
+}
+
+fn filter_delta(
+    initial: i64,
+    step: i64,
+    bits: u32,
+    n: u32,
+    range: &SiftCfBounds,
+    checks: &[u8],
+    words: &[u8],
+    test: &CfTest<'_>,
+    live: Option<&[u64]>,
+    out_slice: &mut [u64],
+) -> SiftCfResult {
+    let min_step = i128::from(step);
+    let max_step = min_step + i128::from((1u64 << bits) - 1);
+    let asc = min_step >= 0;
+    let desc = max_step <= 0;
+    let nblks = n.div_ceil(VBLOCK);
+    let checkpoints = checks.as_chunks::<8>().0;
+    let first = |b: u32| {
+        if b == 0 {
+            initial
+        } else {
+            i64::from_le_bytes(checkpoints[b as usize - 1])
+        }
+    };
+    let directed = (asc || desc)
+        && (1..nblks).all(|b| {
+            if asc {
+                first(b) >= first(b - 1)
+            } else {
+                first(b) <= first(b - 1)
+            }
+        });
+    let bm = if range.known && test.kind == CfKind::Set {
+        let span = (range.vmax as u64).wrapping_sub(range.vmin as u64);
+        set_bitmap(test, range.vmin, span, range)
+    } else {
+        None
+    };
+    let fast = is_range(test) && test.lo <= test.hi;
+    let span = (test.hi as u64).wrapping_sub(test.lo as u64);
+    let mut tmp = [0u32; VBLOCK as usize];
+    for b in 0..nblks {
+        let from = b * VBLOCK;
+        let cnt = VBLOCK.min(n - from);
+        let is_last = b + 1 == nblks;
+        if !vblock_is_live(live, b, n) {
+            cfstat_add(4, 1);
+            continue;
+        }
+        let fb = first(b);
+        let steps = if is_last { cnt - 1 } else { cnt };
+        let end = i128::from(fb) + i128::from(steps) * if asc { max_step } else { min_step };
+        let bounded = directed && end >= i128::from(i64::MIN) && end <= i128::from(i64::MAX);
+        if bounded {
+            let (lo_end, hi_end) = if asc {
+                (fb, if is_last { end as i64 } else { first(b + 1) })
+            } else {
+                (if is_last { end as i64 } else { first(b + 1) }, fb)
+            };
+            let blk_bounds = SiftCfBounds {
+                known: true,
+                vmin: lo_end,
+                vmax: hi_end,
+            };
+            match bounds_verdict(test, &blk_bounds) {
+                SiftCfResult::False => continue,
+                SiftCfResult::True => {
+                    for j in 0..cnt {
+                        let idx = (from + j) as usize;
+                        out_slice[idx >> 6] |= 1u64 << (idx & 63);
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        cfstat_add(2, 1);
+        cfstat_add(3, 1);
+        let offset = b as usize * pack_stride(VROWS, bits) * 4;
+        unpack32_bytes_u32(&words[offset..], bits, 0, &mut tmp[..cnt as usize]);
+        let mut run = fb as u64;
+        for (j, &delta) in tmp.iter().take(cnt as usize).enumerate() {
+            if j > 0 {
+                run = run.wrapping_add(step as u64).wrapping_add(u64::from(delta));
+            }
+            let hit = if fast {
+                (run.wrapping_sub(test.lo as u64) <= span) == (test.kind == CfKind::Range)
+            } else if let Some((ref bm_words, lim)) = bm {
+                bitmap_has(bm_words, lim, run.wrapping_sub(range.vmin as u64))
+            } else {
+                test.test_value(run as i64)
+            };
+            let idx = (from as usize) + j;
+            out_slice[idx >> 6] |= u64::from(hit) << (idx & 63);
+        }
+    }
+    finish_live(out_slice, live, n)
 }
