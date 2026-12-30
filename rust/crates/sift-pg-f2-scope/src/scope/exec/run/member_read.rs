@@ -284,25 +284,24 @@ where
             *inexact = true;
             return Ok(false);
         };
+        let has_em = (meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && meta.entity_month.len > 0;
         let is_whole = whole_month_range(w);
-        let dp_partial = if !is_whole {
-            dist_window_split(false, Some(w), 0, 0)
-        } else {
-            None
-        };
-        let need_em = is_whole || dp_partial.as_ref().is_some_and(|dp| dp.has_whole);
-        if !sp.key_given
-            || sp.key_array
-            || sv.need_summary_excl()
-            || (need_em
-                && ((meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) == 0
-                    || meta.entity_month.len == 0))
-            || (sp.by_month && grain != GRAIN_MONTH)
-            || (!is_whole
-                && (dp_partial.is_none()
-                    || sv.any_dirty()
-                    || sv.has_added()
-                    || !sv.has_members_cubes()))
+        let mut dp_partial = if !is_whole { dist_window_split(false, Some(w), 0, 0) } else { None };
+        let can_edge = !has_em && !sp.by_month && w.ranged && w.has_lo && !w.hi_max
+            && !sv.any_dirty() && !sv.has_added() && sv.has_members_cubes();
+        if can_edge && (is_whole || dp_partial.as_ref().is_some_and(|dp| dp.has_whole)) {
+            let e0 = ScopeSpanC { all: false, hi_open: false, lo: w.lo, hi: w.hi };
+            dp_partial = Some(DistWindowPartsC {
+                has_whole: false, whole_lo: 0, whole_hi: -1, nedges: 1,
+                edges: [e0, ScopeSpanC::default()],
+            });
+        }
+        let need_em = (is_whole && dp_partial.is_none())
+            || dp_partial.as_ref().is_some_and(|dp| dp.has_whole);
+        if !sp.key_given || sp.key_array || sv.need_summary_excl()
+            || (need_em && !has_em) || (sp.by_month && grain != GRAIN_MONTH)
+            || (dp_partial.is_some() && (sv.any_dirty() || sv.has_added() || !sv.has_members_cubes()))
+            || (!is_whole && dp_partial.is_none())
         {
             *inexact = true;
             return Ok(false);

@@ -339,7 +339,7 @@ pub(crate) unsafe fn resolve_dist_member_ids(
             return Ok(None);
         }
         let sp_ref = &*sp.cast::<CScopeSpec>();
-        if !sp_ref.key_given || sp_ref.key_array || sp_ref.key_rel {
+        if !sp_ref.key_given || sp_ref.key_rel {
             return Ok(None);
         }
         let st = state_tail(arg);
@@ -347,6 +347,11 @@ pub(crate) unsafe fn resolve_dist_member_ids(
             return Ok(None);
         }
         let cm = css_meta(arg);
+        if sp_ref.key_array {
+            return crate::f2::scope::exec::map_dim::resolve_array_dist_members(
+                sc, sp_ref, arg, max_members,
+            );
+        }
         let (kd, isnull) = eval_expr(st.key.cast(), cm.ec)?;
         if isnull {
             return Ok(None);

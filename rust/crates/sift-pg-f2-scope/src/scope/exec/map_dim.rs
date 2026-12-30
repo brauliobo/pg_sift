@@ -92,6 +92,54 @@ pub(super) fn setup_dim_view(
 ) -> Option<(*const SiftScopeDimC, u32, [i32; SIFT_SCOPE_DIMS_CAP], bool)> {
     unsafe { sift_f2_scope_dim_setup(sp, ext, cube) }
 }
+pub(super) unsafe fn resolve_array_dist_members(
+    sc: *mut HostScope,
+    sp_ref: &crate::shared::CScopeSpec,
+    arg: *mut PgCustomScanState,
+    max_members: u32,
+) -> Result<Option<DistMemberIds>, sift_host::SiftError> {
+    let (st, cm) = unsafe {
+        (
+            crate::scope::exec::run::pg::state_tail(arg),
+            crate::scope::exec::run::pg::css_meta(arg),
+        )
+    };
+    let Some(kl) = (unsafe {
+        crate::scope::exec::run::core::scope_key_list(
+            st.key.cast(),
+            st.key_type,
+            true,
+            core::ptr::null_mut(),
+            st.km,
+            cm.ec,
+            0,
+        )
+    })?
+    else {
+        return Ok(None);
+    };
+    let mut merged: Vec<i64> = Vec::new();
+    for &k in &kl.keys {
+        let Some(live) = (unsafe {
+            crate::f2::scope::exec::map_each::fetch_scope_live_members(
+                sc,
+                sp_ref,
+                k,
+                st.km.cast(),
+            )
+        })?
+        else {
+            return Ok(None);
+        };
+        merged.extend_from_slice(&live);
+        let u = sift_f2_agg::scope::exec::sort_dedup_i64(&mut merged);
+        merged.truncate(u);
+        if merged.len() > max_members as usize {
+            return Ok(None);
+        }
+    }
+    Ok(Some(DistMemberIds::Owned(merged)))
+}
 pub(super) struct EntMonthDistPrep {
     pub(super) mo_lo: i32,
     pub(super) mo_hi: i32,
@@ -142,12 +190,91 @@ pub(super) fn query_ent_month_dist(
     }
     let mut info = ScopeSpecInfo::default();
     unsafe { read_spec_info(sp.cast(), sc, &mut info) };
-    let Some(dp) = dist_window_split(info.by_month, unsafe { w.as_ref() }, grain, bucket) else {
+    let Some(mut dp) = dist_window_split(info.by_month, unsafe { w.as_ref() }, grain, bucket)
+    else {
         return Ok(None);
     };
-    if dp.nedges == 0
-        || !em.has_entity
-        || (dp.has_whole && !em.has_em)
+    if dp.nedges == 0 && !dp.has_whole {
+        return Ok(Some(EntMonthDistPrep {
+            mo_lo: SIFT_SCOPE_NO_MONTH,
+            mo_hi: SIFT_SCOPE_NO_MONTH,
+            span: ScopeSpanC::ALL,
+            ids: DistMemberIds::Owned(Vec::new()),
+            dp,
+            has_live_changes: false,
+        }));
+    }
+    if dp.nedges == 0 && dp.has_whole {
+        if em.has_entity && em.has_em && !em.need_summary_excl {
+            let cap = if em.has_live_changes {
+                crate::f2::scope::common::DIST_FALLBACK_MAX_MEMBERS
+            } else {
+                EM_DIST_MAX_MEMBERS
+            };
+            let Some(ids) = (unsafe { resolve_dist_member_ids(sp, sc, cube, arg, cap) })? else {
+                return Ok(None);
+            };
+            let span = if dp.whole_lo == SIFT_SCOPE_NO_MONTH {
+                ScopeSpanC::ALL
+            } else {
+                ScopeSpanC {
+                    all: false,
+                    hi_open: false,
+                    lo: sift_f2_cube::shape::scope_month_first(dp.whole_lo),
+                    hi: sift_f2_cube::shape::scope_month_end(dp.whole_hi),
+                }
+            };
+            return Ok(Some(EntMonthDistPrep {
+                mo_lo: dp.whole_lo,
+                mo_hi: dp.whole_hi,
+                span,
+                ids,
+                dp,
+                has_live_changes: em.has_live_changes,
+            }));
+        }
+        if !em.has_entity
+            || em.need_summary_excl
+            || em.has_live_changes
+            || !unsafe { scope_has_members_cubes(sc) }
+            || dp.whole_lo <= SIFT_SCOPE_NO_MONTH
+            || dp.whole_hi >= i32::MAX
+        {
+            return Ok(None);
+        }
+        dp.edges[0] = ScopeSpanC {
+            all: false,
+            hi_open: false,
+            lo: sift_f2_cube::shape::scope_month_first(dp.whole_lo),
+            hi: sift_f2_cube::shape::scope_month_end(dp.whole_hi),
+        };
+        dp.nedges = 1;
+        dp.has_whole = false;
+    } else if dp.has_whole && !em.has_em {
+        if !em.has_entity
+            || em.need_summary_excl
+            || em.has_live_changes
+            || !unsafe { scope_has_members_cubes(sc) }
+            || dp.whole_lo <= SIFT_SCOPE_NO_MONTH
+            || dp.whole_hi >= i32::MAX
+        {
+            return Ok(None);
+        }
+        let mut lo = sift_f2_cube::shape::scope_month_first(dp.whole_lo);
+        let mut hi = sift_f2_cube::shape::scope_month_end(dp.whole_hi);
+        for e in 0..(dp.nedges as usize) {
+            lo = lo.min(dp.edges[e].lo);
+            hi = hi.max(dp.edges[e].hi);
+        }
+        dp.edges[0] = ScopeSpanC {
+            all: false,
+            hi_open: false,
+            lo,
+            hi,
+        };
+        dp.nedges = 1;
+        dp.has_whole = false;
+    } else if !em.has_entity
         || em.need_summary_excl
         || em.has_live_changes
         || !unsafe { scope_has_members_cubes(sc) }

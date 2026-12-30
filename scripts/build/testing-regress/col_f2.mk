@@ -387,6 +387,7 @@ TESTING_REGRESS += col/f2/scope_summary_dim_partial_and_overflow
 TESTING_REGRESS += col/f2/scope_summary_em_daymask_exec
 TESTING_REGRESS += col/f2/scope_summary_grouping_sets_bands
 TESTING_REGRESS += col/f2/scope_summary_member_filter_subset
+TESTING_REGRESS += col/f2/scope_summary_partial_dim_stored
 TESTING_REGRESS += col/f2/scope_summary_post_oj_lookup_filter
 TESTING_REGRESS += col/f2/scope_summary_r_last10_unlock
 TESTING_REGRESS += col/f2/scope_summary_shifted_month_map

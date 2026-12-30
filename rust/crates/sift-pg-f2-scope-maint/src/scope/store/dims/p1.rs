@@ -6,6 +6,7 @@ use core::ptr;
 const SIFT_F2S_DIM_STR_MAX: u32 = 63;
 const SIFT_F2S_DIM_CELL_BUDGET: u32 = 128;
 const SIFT_F2S_ROLLUP_MAX_PROD: u64 = 128;
+const SIFT_F2S_EXPLICIT_ROLLUP_MAX_PROD: u64 = (SIFT_SCOPE_DIM_GROUPS as u64) * 2;
 const SIFT_F2S_AUTO_ROLLUPS_CAP: usize = 3;
 const SIFT_F2S_CUBE_CELL_BUDGET: u32 = 320;
 const SIFT_F2S_DIM_DICT_MEM_MAX: u64 = 4_194_304;
@@ -434,16 +435,20 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
             }
         }
         let mut rcands: Vec<(i32, u32, u8, u8)> = Vec::new();
+        let max_prod = if explicit {
+            SIFT_F2S_EXPLICIT_ROLLUP_MAX_PROD
+        } else {
+            SIFT_F2S_ROLLUP_MAX_PROD
+        };
         for a in 0..cands.len() {
             for b in (a + 1)..cands.len() {
                 let prod = u64::from(cands[a].card) * u64::from(cands[b].card);
-                if cands[a].desc.wide_dict == 0
-                    && cands[b].desc.wide_dict == 0
-                    && prod <= SIFT_F2S_ROLLUP_MAX_PROD
+                if (explicit || (cands[a].desc.wide_dict == 0 && cands[b].desc.wide_dict == 0))
+                    && prod <= max_prod
                 {
                     rcands.push((
                         rollup_pair_score(cands[a].desc.kind, cands[b].desc.kind),
-                        prod as u32,
+                        prod.min(u64::from(u32::MAX)) as u32,
                         a as u8,
                         b as u8,
                     ));
@@ -461,9 +466,9 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
             if rollups.len() >= SIFT_F2S_AUTO_ROLLUPS_CAP {
                 break;
             }
-            if total_cells + prod <= SIFT_F2S_CUBE_CELL_BUDGET {
+            if explicit || total_cells + prod <= SIFT_F2S_CUBE_CELL_BUDGET {
                 rollups.push([a, b]);
-                total_cells += prod;
+                total_cells = total_cells.saturating_add(prod);
             }
         }
         sift_f2b_hook_dims_finalize_apply(
