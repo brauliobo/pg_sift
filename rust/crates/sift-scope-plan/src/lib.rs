@@ -20,6 +20,7 @@ pub mod map_each;
 pub mod match_core;
 pub mod matcher;
 pub mod memo_selection;
+pub mod or_keys;
 pub mod plan;
 pub mod plan_core;
 pub mod predicate_map;

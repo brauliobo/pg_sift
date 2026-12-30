@@ -347,21 +347,19 @@ pub(crate) unsafe fn bind_index_quals(
         first: sm.arg2.cast(),
         key_leaf: sm.arg4.cast(),
     };
-    let mut qstate = 0u32;
-    let mut npo = 0i32;
-    unsafe {
-        crate::f2::scope::unnest::where_eval::sift_rs_unnest_parse_quals(
+    let parsed = unsafe {
+        let star = crate::guard::opt_slice((*p_arr.add(3)).cast(), i0.max(0) as usize);
+        let quals = crate::f2::scope::unnest::where_eval::parse_quals_ctx(
             a0.cast(),
+            None,
             &r,
             where_l.cast(),
-            (*p_arr.add(3)).cast(),
-            i0,
-            p_arr.cast(),
-            &mut npo,
-            &mut qstate,
+            star,
         )?;
-    }
-    let mut ok = qstate == crate::f2::scope::unnest::run::abi::UN_QUALS_EXACT;
+        *p_arr = quals.preds.cast_mut().cast();
+        quals
+    };
+    let mut ok = parsed.state == crate::f2::scope::unnest::run::abi::UN_QUALS_EXACT;
     let vq = if ok && !ispec.vqual.is_null() {
         let mut offer: crate::shared::CSiftF2GranOffer = FromZeros::new_zeroed();
         offer.rel = a0.cast();
@@ -373,7 +371,7 @@ pub(crate) unsafe fn bind_index_quals(
     };
     unsafe { *p_arr.add(1) = vq.cast() };
     ok = ok && (ispec.vqual.is_null() || !vq.is_null());
-    Ok((i64::from(npo), ok))
+    Ok((i64::from(parsed.count), ok))
 }
 pub(crate) unsafe fn storage_read_step(
     a0: *mut u8,

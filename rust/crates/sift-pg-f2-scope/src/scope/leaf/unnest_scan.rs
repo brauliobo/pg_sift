@@ -1,4 +1,8 @@
-use crate::f2::scope::unnest::run::abi::{CSiftParPlan, CSiftStarPush, CUHeapIter, CUnRun};
+use super::unnest_plan::u_pg_node_unpack;
+use crate::f2::scope::unnest::run::abi::{
+    CSiftParPlan, CSiftStarPush, CUHeapIter, CUNodeInfo, CUnRun, UN_BQ_RELID, UN_NODE_CONST,
+    UN_NODE_PARAM, UN_NODE_VAR,
+};
 use crate::scope::leaf::call_host_init;
 use crate::shared::{
     CSiftAggExt, CSiftAggPipe, CSiftAggPipeGate, CSiftAggXElem, CSiftStrView, CSiftVec, SiftColPred,
@@ -319,34 +323,34 @@ pub(crate) unsafe fn u_pg_row_test_one(
         st
     })
 }
-pub(crate) unsafe fn u_pg_eval_param(
-    es: *mut sift_abi::PgExplainState,
+pub(crate) unsafe fn u_pg_eval_rhs(
+    es: *mut sift_abi::PgExecutorState,
     rhs: *const c_void,
-    typid: &mut u32,
-    val: &mut usize,
-    isnull: &mut bool,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut a = leaf::custom_scan::ExecEvalExpr::new(2, es.cast(), rhs as *mut _);
-        let st = unsafe { a.call(err) };
-        if st == SiftStatus::Ok {
-            *ok_out = a.flag0;
-            if a.flag0 {
-                *typid = a.oid0;
-                *val = a.value0 as usize;
-                *isnull = a.flag1;
-            }
-        }
-        st
-    })
+) -> Result<Option<(u32, usize, bool)>, sift_host::SiftError> {
+    let mut ni = CUNodeInfo::default();
+    unsafe { u_pg_node_unpack(rhs, true, &mut ni) };
+    if ni.kind == UN_NODE_CONST {
+        return Ok(Some((ni.oid, ni.val, ni.b1)));
+    }
+    if ni.kind != UN_NODE_PARAM || es.is_null() {
+        return Ok(None);
+    }
+    let req = leaf::custom_scan::ExecEvalExpr::new(2, es.cast(), rhs as *mut _);
+    let a = call_host_init(req, |r, e| unsafe { r.call(e) })?;
+    Ok(a.flag0.then_some((a.oid0, a.value0 as usize, a.flag1)))
 }
 pub(crate) unsafe fn u_pg_att_map(
-    host: *mut c_void,
+    host: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
-    varattno: c_int,
+    node: *const c_void,
     bq: bool,
 ) -> i16 {
+    let mut var = CUNodeInfo::default();
+    unsafe { u_pg_node_unpack(node, true, &mut var) };
+    if var.kind != UN_NODE_VAR || var.i2 < 1 || (bq && (var.i1 != UN_BQ_RELID || !var.b1)) {
+        return 0;
+    }
+    let varattno = var.i2;
     let rm = unsafe { leaf::primitives::RelationGetDescr::new(host.cast()).query() };
     let natts = if !store.is_null() {
         rm.index0
@@ -354,57 +358,32 @@ pub(crate) unsafe fn u_pg_att_map(
         rm.index2
     };
     if !store.is_null() {
-        if varattno < 1 || varattno > natts {
+        if varattno > natts {
             return 0;
         }
         let at = unsafe { leaf::primitives::TupleDescAttr::new(9, varattno, rm.arg1).query() };
         return if !at.flag2 { varattno as i16 } else { 0 };
     }
     if !bq {
-        return if varattno >= 1 && varattno <= natts {
+        return if varattno <= natts {
             varattno as i16
         } else {
             0
         };
     }
-    let indkeys: *const i16 = rm.arg3.cast();
-    for i in 0..natts {
-        if i32::from(unsafe { *indkeys.add(i as usize) }) == varattno {
-            return (i + 1) as i16;
-        }
-    }
-    0
+    let index_keys: *const i16 = rm.arg3.cast();
+    let indkeys = unsafe { crate::guard::opt_slice(index_keys, natts.max(0) as usize) };
+    indkeys
+        .iter()
+        .position(|&key| i32::from(key) == varattno)
+        .map_or(0, |i| (i + 1) as i16)
 }
 pub(crate) unsafe fn u_pg_op_strategy(
-    host: *mut c_void,
+    host: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
     att: i16,
     opno: u32,
-    text_def: bool,
-    comm_out: *mut u32,
-    strat_out: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    if !comm_out.is_null() {
-        let cm = call_host_init(
-            leaf::primitives::GetCommutator::new(8, opno),
-            |r, e| unsafe { r.call(e) },
-        )?;
-        unsafe { *comm_out = cm.oid0 };
-    }
-    if text_def {
-        let query = call_host_init(
-            leaf::primitives::AggQualPrivateStrategy {
-                oid0: 10,
-                oid1: TEXTOID,
-                oid2: opno,
-                flag0: true,
-                ..Default::default()
-            },
-            |r, e| unsafe { r.call(e) },
-        )?;
-        *strat_out = query.index0;
-        return Ok(());
-    }
+) -> Result<c_int, sift_host::SiftError> {
     let mut req = leaf::primitives::OidIsValid3013::new(13, opno, i32::from(att), host.cast());
     req.arg1 = store as *mut _;
     let query = call_host_init(req, |r, e| unsafe { r.call(e) })?;
@@ -417,8 +396,21 @@ pub(crate) unsafe fn u_pg_op_strategy(
         )?;
         strat = pr.index0;
     }
-    *strat_out = strat;
-    Ok(())
+    Ok(strat)
+}
+pub(crate) fn u_pg_text_strategy(opno: u32) -> Result<c_int, sift_host::SiftError> {
+    let req = leaf::primitives::AggQualPrivateStrategy {
+        oid0: 10,
+        oid1: TEXTOID,
+        oid2: opno,
+        flag0: true,
+        ..Default::default()
+    };
+    Ok(call_host_init(req, |r, e| unsafe { r.call(e) })?.index0)
+}
+pub(crate) fn u_pg_commutator(opno: u32) -> Result<u32, sift_host::SiftError> {
+    let req = leaf::primitives::GetCommutator::new(8, opno);
+    Ok(call_host_init(req, |r, e| unsafe { r.call(e) })?.oid0)
 }
 pub(crate) fn u_pg_get_opcode(opno: u32) -> u32 {
     let a = unsafe { leaf::primitives::GetOpcode::new(9, opno).query() };
@@ -436,55 +428,44 @@ pub(crate) unsafe fn u_pg_key_value_text(
         })
     }
 }
-pub(crate) unsafe fn u_pg_where_array_ops(
-    mode: c_int,
-    arr_in: usize,
+pub(crate) unsafe fn u_pg_array_len(datum: usize) -> Result<usize, sift_host::SiftError> {
+    let mut req = leaf::primitives::ArrayGetNitems::default();
+    req.value0 = datum as u64;
+    Ok(call_host_init(req, |r, e| unsafe { r.call(e) })?.index0 as usize)
+}
+pub(crate) unsafe fn u_pg_array_values(
+    datum: usize,
+) -> Result<(u32, Vec<usize>), sift_host::SiftError> {
+    let mut req = leaf::primitives::DatumGetArrayTypeP::default();
+    req.value0 = datum as u64;
+    let a = call_host_init(req, |r, e| unsafe { r.call(e) })?;
+    let n = a.index0.max(0) as usize;
+    let datums: *const usize = a.arg0.cast();
+    let is_null: *const bool = a.arg1.cast();
+    let elems = unsafe { crate::guard::opt_slice(datums, n) };
+    let nulls = unsafe { crate::guard::opt_slice(is_null, n) };
+    let values = elems
+        .iter()
+        .zip(nulls)
+        .filter_map(|(&v, &null)| (!null).then_some(v))
+        .collect();
+    Ok((a.oid0, values))
+}
+pub(crate) unsafe fn u_pg_make_array(
     elemtype: u32,
-    vals_in: *mut usize,
-    nvals_in: c_int,
-    et_out: &mut u32,
-    vals_out: &mut *mut usize,
-    nulls_out: &mut *mut bool,
-    n_out: &mut c_int,
-    arr_out: &mut usize,
-    at_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    match mode {
-        2 => {
-            let mut a = leaf::primitives::ArrayGetNitems::default();
-            a.value0 = arr_in as u64;
-            let a = call_host_init(a, |r, e| unsafe { r.call(e) })?;
-            *n_out = a.index0;
-            Ok(())
-        }
-        0 => {
-            let mut a = leaf::primitives::DatumGetArrayTypeP::default();
-            a.value0 = arr_in as u64;
-            let a = call_host_init(a, |r, e| unsafe { r.call(e) })?;
-            *vals_out = a.arg0.cast();
-            *nulls_out = a.arg1.cast();
-            *n_out = a.index0;
-            *et_out = a.oid0;
-            Ok(())
-        }
-        _ => {
-            let at = call_host_init(
-                leaf::primitives::GetArrayType::new(2, elemtype),
-                |r, e| unsafe { r.call(e) },
-            )?;
-            *at_out = at.oid0;
-            if at.oid0 == 0 {
-                return Ok(());
-            }
-            let mut a = leaf::primitives::ConstructArray::default();
-            a.oid1 = elemtype;
-            a.index0 = nvals_in;
-            a.arg0 = vals_in.cast();
-            let a = call_host_init(a, |r, e| unsafe { r.call(e) })?;
-            *arr_out = a.value0 as usize;
-            Ok(())
-        }
+    vals: &mut [usize],
+) -> Result<Option<(u32, usize)>, sift_host::SiftError> {
+    let req = leaf::primitives::GetArrayType::new(2, elemtype);
+    let at = call_host_init(req, |r, e| unsafe { r.call(e) })?.oid0;
+    if at == 0 {
+        return Ok(None);
     }
+    let mut req = leaf::primitives::ConstructArray::default();
+    req.oid1 = elemtype;
+    req.index0 = vals.len() as c_int;
+    req.arg0 = vals.as_mut_ptr().cast();
+    let a = call_host_init(req, |r, e| unsafe { r.call(e) })?;
+    Ok(Some((at, a.value0 as usize)))
 }
 pub(crate) unsafe fn u_pg_rel_meta(
     host: *mut HostRel,
@@ -530,9 +511,9 @@ pub(crate) unsafe fn u_pg_rel_desc(
         if has_store { rm.index0 } else { rm.index2 },
     ))
 }
-pub(crate) unsafe fn u_pg_where_estate(u: *const CUnRun) -> *mut c_void {
+pub(crate) unsafe fn u_pg_where_estate(u: *const CUnRun) -> *mut sift_abi::PgExecutorState {
     let a = unsafe { leaf::custom_scan::AggMemberPath::new(true, u as *mut _).query() };
-    a.arg0
+    a.arg0.cast()
 }
 pub(crate) unsafe fn u_pg_elem_pushes<D>(
     x: *const CSiftAggExt,
