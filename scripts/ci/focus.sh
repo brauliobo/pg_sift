@@ -6,6 +6,10 @@ focus_tables() {
 	if [[ -n ${FOCUS_TABLES_FILE:-} ]]; then printf '%s\0' "$FOCUS_TABLES_FILE"; return; fi
 	find "$REPO/scripts/focus" -name '*.tsv' -print0 | LC_ALL=C sort -z
 }
+# focus_unmeasured: the regression tests without a table yet. What they execute is unknown, so every selection has them; scripts/ci/focus-gen.sh --missing makes their tables
+focus_unmeasured() {
+	LC_ALL=C comm -23 <(cd "$REPO/test/sql" && find . -name '*.sql' | sed 's|^\./||; s|\.sql$||' | LC_ALL=C sort) <(focus_tables | xargs -0 cut -f1 | LC_ALL=C sort -u)
+}
 # focus_expand_pairs TOKEN...: expands FILE or FILE:FUNCTION through scripts/ci/moved-sources.tsv (moves, dir splits with prefix, old=new renames, transitively); emits ORIG_FILE<TAB>EXPANDED_TOKEN
 focus_expand_pairs() {
 	(( $# )) || return 0
@@ -104,6 +108,7 @@ focus_select() {
 				next
 			}
 			{ m = split($2, h, " "); for (i = 1; i <= m; i++) if (h[i] in want) { print "T " $1; break } }'
+		focus_unmeasured | sed 's/^/T /'
 	} | awk '!seen[$0]++'
 }
 # focus_file_tests FILE...: the regression tests that execute any function of each file (or its moved aliases), the pinned ones first
@@ -115,6 +120,7 @@ focus_file_tests() {
 	{
 		focus_pins "$@" | awk '{ print "0 " $0 }'
 		(( ! ${#pat[@]} )) || { focus_tables | xargs -0 grep -hF ${pat[@]+"${pat[@]}"} || true; } | awk -F'\t' '$1 != "=hot" { print "1 " $1 }'
+		focus_unmeasured | sed 's/^/2 /'
 	} | LC_ALL=C sort -k1,1n -k2,2 | cut -d' ' -f2 | awk '!seen[$0]++'
 }
 # focus_tokens BASE: FILE:FUNCTION of every hunk of the diff against BASE in src/; the function is the last line at column 0 that starts like a definition before the hunk

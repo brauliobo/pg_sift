@@ -112,13 +112,13 @@ if [[ $MODE == --selftest ]]; then
 			done <<<"$PLAN_OUT"
 		done
 		[[ $(areas_regex docs/ANALYTICS.md CHANGELOG.md README.md bench/README.md) == '^$' ]] || { echo "FAIL: areas: a change of documentation or benchmarks selects jobs"; bad=1; }
-		# the focus table (one file scripts/focus/NAME.tsv for each test, made by scripts/ci/focus-gen.sh): a row for every regression test and none for a test that is gone; the lookup selects the
+		# the focus table (one file scripts/focus/NAME.tsv for each test, made by scripts/ci/focus-gen.sh): no row for a test that is gone; the lookup selects the tests without a row, the
 		# tests that execute a function, the tests of the area for a hot function or a change outside functions
 		find "$REPO/scripts/focus" -name '*.tsv' -print0 | LC_ALL=C sort -z | xargs -0 cat >"$ST/focus.all"
 		focus_rows=$(cut -f1 "$ST/focus.all" | grep -v '^=' | sort)
 		sql_test_names=$((cd "$REPO/test/sql" && find . -name "*.sql" | sed "s|^\./||; s/\.sql$//") | sort)
 		focus_missing=$(comm -23 <(echo "$sql_test_names") <(echo "$focus_rows"))
-		[[ -z $focus_missing ]] || { echo "FAIL: focus: no scripts/focus/NAME.tsv for $(echo $focus_missing) (scripts/ci/focus-gen.sh NAME...)"; bad=1; }
+		[[ -z $focus_missing ]] || echo "note: focus: every selection runs $(echo $focus_missing), which have no scripts/focus/NAME.tsv yet (scripts/ci/focus-gen.sh --missing)"
 		focus_stale=$(comm -13 <(echo "$sql_test_names") <(echo "$focus_rows"))
 		[[ -z $focus_stale ]] || { echo "FAIL: focus: scripts/focus has files for $(echo $focus_stale), which are not tests"; bad=1; }
 		read -r focus_t focus_tok _ < <(awk -F'\t' '$1 != "=hot" && $2 != "" { split($2, a, " "); print $1, a[1]; exit }' "$ST/focus.all")
@@ -129,9 +129,10 @@ if [[ $MODE == --selftest ]]; then
 		read -r mv_new mv_old mv_pre < <(awk -F'\t' '!/^#/ && NF >= 2 { print $1, $2, $3; exit }' "$REPO/scripts/ci/moved-sources.tsv")
 		mv_fn=$(grep -o "$mv_old:[A-Za-z_0-9]*" "$ST/focus.all" | head -1 | cut -d: -f2)
 		[[ -z $mv_fn || ( $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex "${mv_new}x.c:${mv_pre}${mv_fn}") == "$(FOCUS_TABLES_FILE=$ST/focus.all focus_regex "$mv_old:$mv_fn")" && $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex "$mv_old:$mv_fn") != '^(coverage|isolation-emulated)$' ) ]] || { echo "FAIL: focus: a function of a file split into a folder does not select the tests of the row of the old file ($mv_old:$mv_fn)"; bad=1; }
-		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex src/agg/accumulator.h:no_such_function) == '^(coverage|isolation-emulated)$' ]] || { echo "FAIL: focus: a function no row has selects tests"; bad=1; }
+		focus_want='^(coverage|isolation-emulated)$'${focus_missing:+"|^installcheck-($(paste -sd'|' - <<<"$focus_missing"))\$"}
+		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex src/agg/accumulator.h:no_such_function) == "$focus_want" ]] || { echo "FAIL: focus: a function no row has selects tests that have a row"; bad=1; }
 		# shared focus move/split/rename/hot/pin contract in a fixture repo and on real moved/hot tokens
-		mkdir -p "$ST/focus-fix/scripts/focus" "$ST/focus-fix/scripts/ci"
+		mkdir -p "$ST/focus-fix/scripts/focus" "$ST/focus-fix/scripts/ci" "$ST/focus-fix/test/sql"
 		printf 'src/x/new_move.c\tsrc/x/old_move.c\n' >"$ST/focus-fix/scripts/ci/moved-sources.tsv"
 		printf 'src/x/split/\tsrc/x/old_split.c\tsift_sp_\n' >>"$ST/focus-fix/scripts/ci/moved-sources.tsv"
 		printf 'src/x/ren.c\tsrc/x/old_ren.c\told_fn=new_fn\n' >>"$ST/focus-fix/scripts/ci/moved-sources.tsv"
@@ -150,6 +151,12 @@ if [[ $MODE == --selftest ]]; then
 		[[ $got_fx == 'T t_pin|H src/x/new_move.c' ]] || { echo "FAIL: focus_select hot maps back to orig file: got '$got_fx'"; bad=1; }
 		got_fx=$(REPO=$ST/focus-fix focus_file_tests src/x/new_move.c src/x/split/part.c src/x/ren.c | paste -sd'|' -)
 		[[ $got_fx == 't_pin|t_old|t_rename|t_split' ]] || { echo "FAIL: focus_file_tests move/split/rename/pin order: got '$got_fx'"; bad=1; }
+		# a test without a table is in every selection, after the tests that are known to execute the code
+		touch "$ST/focus-fix/test/sql/t_old.sql" "$ST/focus-fix/test/sql/a_new.sql"
+		got_fx=$(REPO=$ST/focus-fix focus_select src/x/new_move.c:fn_a | paste -sd'|' -)
+		[[ $got_fx == 'T t_pin|T t_old|T a_new' ]] || { echo "FAIL: focus_select leaves out a test without a table: got '$got_fx'"; bad=1; }
+		got_fx=$(REPO=$ST/focus-fix focus_file_tests src/x/new_move.c | paste -sd'|' -)
+		[[ $got_fx == 't_pin|t_old|a_new' ]] || { echo "FAIL: focus_file_tests leaves out a test without a table: got '$got_fx'"; bad=1; }
 		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_select src/agg/plan/cte_read_body.c:sift_cte_body_may_raise) == *'T agg/preagg_zero_copy_cells'* ]] || { echo "FAIL: focus_select misses renamed/moved CTE token"; bad=1; }
 		[[ installcheck-agg/preagg_zero_copy_cells =~ $(FOCUS_TABLES_FILE=$ST/focus.all focus_regex src/agg/plan/cte_read_body.c:sift_cte_body_may_raise) ]] || { echo "FAIL: focus_regex misses moved CTE token"; bad=1; }
 		[[ $(FOCUS_TABLES_FILE=$ST/focus.all focus_select src/host_pg/plan_bridge_refuse.c:sift_agg_refuse_init) == *'H src/host_pg/plan_bridge_refuse.c'* ]] || { echo "FAIL: focus_select misses hot marker for src/host_pg/plan_bridge_refuse.c:sift_agg_refuse_init"; bad=1; }

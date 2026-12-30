@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # scripts/focus/NAME.tsv, the table of `scripts/ci.sh affected --focus` (one file for each regression test, and _hot.tsv): for each regression test, the functions of src/ it executes, measured with gcov.
 #
+#   scripts/ci/focus-gen.sh --missing    the tests that have no table yet (every selection runs them until they have one)
 #   scripts/ci/focus-gen.sh [TEST...]    PostgreSQL 18 (SIFT_TMP, SIFT_PORT as scripts/pgtest.sh); no names: every test of test/sql and the hot list is made again
 #
 # A coverage build in a private copy of the tracked sources and one cluster life for each test (started with no counters, stopped when the test ends: a process
 # writes its counters when it exits, and the first test after a start runs the shared state a feature sets up on first use, so a row would depend on the order
 # of the tests otherwise). What the library executes on load (CREATE EXTENSION) is left out, and so is every function that more than HOT_PCT (10) percent of the tests execute: a change
 # there can break any of them, `affected --focus` runs the tests of the area for it. With names, only their rows are replaced, and a file is written only when its bytes
-# change (a new test registers with `scripts/ci/focus-gen.sh NAME`; scripts/ci.sh --selftest fails on a test without a row); the hot list stays as it is.
+# change (a new test registers with `scripts/ci/focus-gen.sh NAME`); the hot list stays as it is.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
@@ -22,6 +23,12 @@ if (( TEST_TIMEOUT_SECS > 0 )); then
 			break
 		fi
 	done
+fi
+if [[ ${1:-} == --missing ]]; then
+	source "$REPO/scripts/ci/focus.sh"
+	mapfile -t missing < <(focus_unmeasured)
+	(( ${#missing[@]} )) || { echo "focus-gen: every test has a table"; exit 0; }
+	set -- "${missing[@]}"
 fi
 TESTS=("$@")
 ALL=0
