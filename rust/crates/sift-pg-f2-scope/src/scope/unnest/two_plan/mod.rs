@@ -8,11 +8,10 @@ pub use crate::f2::scope::common::{
     STREAM_OUTER_KEY_SPINE,
 };
 pub(crate) use crate::f2::scope::leaf::unnest_pairs::{
-    t_pg_arm_unwrap, t_pg_ast_meta, t_pg_date_in_range, t_pg_detoast_str, t_pg_explain,
-    t_pg_fold_direct_inputs, t_pg_fold_new, t_pg_genkeys_intern, t_pg_genkeys_new,
+    new_probe, probe_values, t_pg_arm_unwrap, t_pg_ast_meta, t_pg_date_in_range, t_pg_detoast_str,
+    t_pg_explain, t_pg_fold_direct_inputs, t_pg_fold_new, t_pg_genkeys_intern, t_pg_genkeys_new,
     t_pg_genkeys_slice_apply, t_pg_node_natts, t_pg_same_expr, t_pg_same_resid,
-    t_pg_same_scan_exprs, t_pg_slot_ops, t_pg_spine_rescan, t_pg_star_open_route, t_pg_tle_expr,
-    t_pg_unique_id,
+    t_pg_same_scan_exprs, t_pg_spine_rescan, t_pg_star_open_route, t_pg_tle_expr, t_pg_unique_id,
 };
 use crate::f2::scope::unnest::core::{
     sift_rs_two_stream_date_bounds, sift_rs_two_stream_trunc_unit_ok,

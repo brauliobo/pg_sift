@@ -641,11 +641,11 @@ pub fn manifest_commit_rs(
 ) -> Result<u64, SiftError> {
     let c = requests::CommitManifest {
         relation: rel.cast(),
-        key: key_lo.cast_mut().cast(),
-        drop_gens: drop_gens.cast_mut().cast(),
-        parts: add_parts.cast_mut().cast(),
-        release: release.cast_mut().cast(),
-        scopes: update_scopes.cast_mut().cast(),
+        key: key_lo as *mut _,
+        drop_gens: drop_gens as *mut _,
+        parts: add_parts as *mut _,
+        release: release as *mut _,
+        scopes: update_scopes as *mut _,
         part_id,
         signature: u64::from(key_sig),
         drop_count: i64::from(ndrop),

@@ -218,7 +218,7 @@ pub(super) unsafe fn check_inner_joins_common(
                             let oa = rng_ord[a as usize] as i32;
                             let ob = rng_ord[b as usize] as i32;
                             if dimension_predicates_match(
-                                t.rdim.cast_mut().cast(),
+                                t.rdim as *mut _,
                                 oa,
                                 ob,
                                 i64::from(mask),
@@ -404,7 +404,7 @@ pub(super) unsafe fn bind_list_and_aggs(tp: &mut TwoScopePlan) -> Result<bool, S
                         return Ok(false);
                     }
                     let Some((sp_bytes, sp_len)) =
-                        clause_text_equality(tp.inner_spec.cast_mut().cast(), ext.agg_fclause[j])?
+                        clause_text_equality(tp.inner_spec as *mut _, ext.agg_fclause[j])?
                     else {
                         return Ok(false);
                     };
@@ -505,7 +505,7 @@ pub(super) unsafe fn bind_quals_and_dims(
         let (npred_i, ok_q) = bind_index_quals(
             tp.index.cast(),
             heap.cast(),
-            tp.inner_spec.cast_mut().cast(),
+            tp.inner_spec as *mut _,
             nkeys,
             p_arr.as_mut_ptr().cast(),
         )?;

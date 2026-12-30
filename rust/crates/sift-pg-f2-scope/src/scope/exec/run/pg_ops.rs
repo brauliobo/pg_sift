@@ -228,7 +228,7 @@ unsafe fn scope_open_entity_op(
             nkeys,
             span,
             args.as_mut_ptr().cast(),
-            keys.cast_mut().cast(),
+            keys as *mut _,
             ptr::from_mut(out_sc).cast(),
             ptr::null_mut(),
             ptr::null_mut(),
@@ -276,10 +276,10 @@ pub unsafe fn scope_open_storage(
 ) -> Result<*mut HostScope, SiftError> {
     let mut meas = measures;
     let mut args = [
-        storage.cast_mut().cast::<u8>(),
+        storage as *mut u8,
         snap.cast(),
         (&raw mut meas).cast(),
-        dim_mask as usize as *mut u8,
+        ptr::without_provenance_mut(dim_mask as usize),
     ];
     let packed = ((ord as i64) << 32)
         | (((excl_col as i64) & 0xFFFF) << 8)

@@ -154,8 +154,8 @@ pub fn sql_f2_slab_flush(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         ..Default::default()
     };
     c.generation = part_id;
-    c.key = lo.as_ptr().cast_mut().cast();
-    c.spec = (&raw const spec).cast_mut().cast();
+    c.key = lo.as_ptr() as *mut _;
+    c.spec = (&raw const spec) as *mut _;
     c.call()?;
     Ok(SqlRet::bool(c.flushed))
 }
@@ -475,7 +475,7 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             ..Default::default()
         };
         wc.schema = store_schema.cast();
-        wc.predicates = preds.as_ptr().cast_mut().cast();
+        wc.predicates = preds.as_ptr() as *mut _;
         wc.count = preds.len() as i64;
         wc.call()?;
         let win = wc.window;

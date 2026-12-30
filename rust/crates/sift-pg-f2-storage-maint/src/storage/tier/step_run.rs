@@ -18,7 +18,7 @@ use crate::f2::storage::tier::step::{
     warn_store,
 };
 use crate::f2::storage::tier::sweep::{CTierSweepGate, CTierSweepTally, sift_tier_named};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::USECS_PER_SEC;
 use sift_f2_tier::fc_shm::estimate_tier_backlog;
@@ -64,13 +64,13 @@ fn delete_due(s: &Step) -> Result<(), SiftError> {
                     ..Default::default()
                 };
                 tier_op(11, &mut lop)?;
-                let _plg = TierPartLockGuard(s.rel.cast(), e0.part_id);
+                let _plg = TierPartLockGuard(s.rel, e0.part_id);
                 let mut cop = CTierPgOp {
                     rel: s.rel,
                     u0: e0.part_id,
-                    p0: e0.key_lo.as_ptr().cast_mut().cast(),
+                    p0: e0.key_lo.as_ptr() as *mut _,
                     b1: true,
-                    p3: due.as_ptr().cast_mut().cast(),
+                    p3: due.as_ptr() as *mut _,
                     n2: nd,
                     ..Default::default()
                 };
@@ -428,13 +428,13 @@ pub unsafe fn sift_f2_tier_maintain(
                         cutoff: 0,
                     };
                     let complete = {
-                        struct MaintLockGuard(*mut c_void);
+                        struct MaintLockGuard(*mut sift_abi::HostRel);
                         impl Drop for MaintLockGuard {
                             fn drop(&mut self) {
-                                unlock_op(self.0.cast(), 3, 0);
+                                unlock_op(self.0, 3, 0);
                             }
                         }
-                        let _mlg = MaintLockGuard(rel.cast());
+                        let _mlg = MaintLockGuard(rel);
                         tier_step(&s, &mut t)?
                     };
                     if complete {

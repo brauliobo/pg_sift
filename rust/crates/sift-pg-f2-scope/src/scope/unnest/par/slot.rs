@@ -220,7 +220,7 @@ pub(super) unsafe fn own_strings(
             let len = sv.len as usize;
             if len > *left {
                 let alloc_sz = len.max(STRING_BLOCK);
-                let p = u_pg_alloc_rs(cx, ptr::null_mut(), 0, alloc_sz, 0, false)?;
+                let p = pg_alloc_rs(cx, ptr::null_mut(), 0, alloc_sz, 0, false)?;
                 *at = p.cast();
                 *left = alloc_sz;
             }
@@ -281,7 +281,7 @@ pub(super) unsafe fn alloc_slot(
         })?;
         for i in 0..ncols {
             let w = sift_gather_width(types[i]);
-            sl.base.data[i] = u_pg_alloc_rs(
+            sl.base.data[i] = pg_alloc_rs(
                 cx,
                 ptr::null_mut(),
                 0,
@@ -290,7 +290,7 @@ pub(super) unsafe fn alloc_slot(
                 false,
             )?
             .cast();
-            sl.base.valid[i] = u_pg_alloc_rs(
+            sl.base.valid[i] = pg_alloc_rs(
                 cx,
                 ptr::null_mut(),
                 0,
@@ -301,12 +301,11 @@ pub(super) unsafe fn alloc_slot(
             .cast();
         }
         let ew = (SIFT_UN_CHUNK_ELEMS as usize).div_ceil(64) + 1;
-        sl.base.ebits =
-            u_pg_alloc_rs(cx, ptr::null_mut(), 0, ew * size_of::<u64>(), 0, true)?.cast();
+        sl.base.ebits = pg_alloc_rs(cx, ptr::null_mut(), 0, ew * size_of::<u64>(), 0, true)?.cast();
         for c in 0..nel {
             if ((eused >> c) & 1) != 0 {
                 let w = sift_gather_width(types[ncols + c]);
-                sl.base.edata[c] = u_pg_alloc_rs(
+                sl.base.edata[c] = pg_alloc_rs(
                     cx,
                     ptr::null_mut(),
                     0,
@@ -316,7 +315,7 @@ pub(super) unsafe fn alloc_slot(
                 )?
                 .cast();
                 sl.base.evalid[c] =
-                    u_pg_alloc_rs(cx, ptr::null_mut(), 0, ew * size_of::<u64>(), 0, true)?.cast();
+                    pg_alloc_rs(cx, ptr::null_mut(), 0, ew * size_of::<u64>(), 0, true)?.cast();
             }
         }
         Ok(sl)

@@ -193,9 +193,9 @@ pub(crate) unsafe fn u_pg_emit_late(
             index2: estg,
             oid1: row,
             arg0: u.cast(),
-            arg1: fact.cast_mut().cast(),
-            arg2: ev.cast_mut().cast(),
-            arg3: read.cast_mut().cast(),
+            arg1: fact as *mut _,
+            arg2: ev as *mut _,
+            arg3: read as *mut _,
             arg4: ferr.cast(),
         };
         unsafe { a.call(err) }
@@ -216,7 +216,7 @@ pub(crate) unsafe fn u_pg_pipe_gated(
                 set_raise,
                 u.cast(),
                 g.cast(),
-                read.cast_mut().cast(),
+                read as *mut _,
                 core::ptr::with_exposed_provenance_mut(run_fn as usize),
                 run_arg,
             );
@@ -306,10 +306,10 @@ pub(crate) unsafe fn u_pg_row_test_one(
             oid2: row,
             flag0: catch_err,
             arg0: tests.cast(),
-            arg1: ev.cast_mut().cast(),
-            arg2: outer.cast_mut().cast(),
-            arg3: fv.cast_mut().cast(),
-            arg4: late.cast_mut().cast(),
+            arg1: ev as *mut _,
+            arg2: outer as *mut _,
+            arg3: fv as *mut _,
+            arg4: late as *mut _,
             arg5: ferr.cast(),
         };
         let st = unsafe { a.call(err) };
@@ -328,7 +328,7 @@ pub(crate) unsafe fn u_pg_eval_param(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| {
-        let mut a = leaf::custom_scan::ExecEvalExpr::new(2, es.cast(), rhs.cast_mut().cast());
+        let mut a = leaf::custom_scan::ExecEvalExpr::new(2, es.cast(), rhs as *mut _);
         let st = unsafe { a.call(err) };
         if st == SiftStatus::Ok {
             *ok_out = a.flag0;
@@ -406,7 +406,7 @@ pub(crate) unsafe fn u_pg_op_strategy(
         return Ok(());
     }
     let mut req = leaf::primitives::OidIsValid3013::new(13, opno, i32::from(att), host.cast());
-    req.arg1 = store.cast_mut().cast();
+    req.arg1 = store as *mut _;
     let query = call_host_init(req, |r, e| unsafe { r.call(e) })?;
     let fam = query.oid0;
     let mut strat = query.index1;
@@ -487,49 +487,51 @@ pub(crate) unsafe fn u_pg_where_array_ops(
     }
 }
 pub(crate) unsafe fn u_pg_rel_meta(
-    host: *mut c_void,
-    store_io: &mut *const sift_pg_table::types::CSiftF2Store,
+    host: *mut HostRel,
+    store: *const sift_pg_table::types::CSiftF2Store,
     open_store: bool,
-    td_out: *mut *mut sift_pg_table::types::CSiftF2Store,
-    hdrless_out: *mut bool,
-    natts_out: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    if open_store {
+) -> Result<
+    (
+        *const sift_pg_table::types::CSiftF2Store,
+        *mut sift_pg_table::types::CSiftF2Store,
+        bool,
+        c_int,
+    ),
+    sift_host::SiftError,
+> {
+    let (store, hdrless) = if open_store {
         let sm = call_host_init(
             leaf::primitives::F2StoreOpen::new(host.cast(), true),
             |r, e| unsafe { r.call(e) },
         )?;
-        *store_io = sm.arg3.cast();
-        unsafe { sift_pg_base::guard::write_opt(hdrless_out, sm.flag2) };
-    } else if !hdrless_out.is_null() {
-        let st_p = *store_io;
-        if st_p.is_null() {
-            unsafe { *hdrless_out = false };
-        } else {
-            let sm = unsafe { leaf::primitives::F2StoreOpen::new(host.cast(), true).query() };
-            unsafe { *hdrless_out = sm.flag2 };
-        }
-    }
+        (sm.arg3.cast_const().cast(), sm.flag2)
+    } else {
+        let hdrless = !store.is_null()
+            && unsafe {
+                leaf::primitives::F2StoreOpen::new(host.cast(), true)
+                    .query()
+                    .flag2
+            };
+        (store, hdrless)
+    };
+    let (desc, natts) = unsafe { u_pg_rel_desc(host, !store.is_null()) }?;
+    Ok((store, desc, hdrless, natts))
+}
+pub(crate) unsafe fn u_pg_rel_desc(
+    host: *mut HostRel,
+    has_store: bool,
+) -> Result<(*mut sift_pg_table::types::CSiftF2Store, c_int), sift_host::SiftError> {
     let rm = call_host_init(
         leaf::primitives::RelationGetDescr::new(host.cast()),
         |r, e| unsafe { r.call(e) },
     )?;
-    unsafe {
-        if !td_out.is_null() {
-            *td_out = rm.arg1.cast();
-        }
-        if !natts_out.is_null() {
-            *natts_out = if !(*store_io).is_null() {
-                rm.index0
-            } else {
-                rm.index2
-            };
-        }
-    }
-    Ok(())
+    Ok((
+        rm.arg1.cast(),
+        if has_store { rm.index0 } else { rm.index2 },
+    ))
 }
 pub(crate) unsafe fn u_pg_where_estate(u: *const CUnRun) -> *mut c_void {
-    let a = unsafe { leaf::custom_scan::AggMemberPath::new(true, u.cast_mut().cast()).query() };
+    let a = unsafe { leaf::custom_scan::AggMemberPath::new(true, u as *mut _).query() };
     a.arg0
 }
 pub(crate) unsafe fn u_pg_elem_pushes<D>(
@@ -544,7 +546,7 @@ pub(crate) unsafe fn u_pg_elem_pushes<D>(
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| {
         let mut a = leaf::custom_scan::AggStarElemPushes::new(
-            x.cast_mut().cast(),
+            x as *mut _,
             star.cast(),
             elem.cast(),
             dim.cast(),
@@ -570,8 +572,8 @@ pub(crate) unsafe fn u_pg_elem_leaf_pred(
     unsafe {
         crate::call_host_ptr(|err| {
             let mut a = leaf::custom_scan::AggElemLeafPred::new(
-                el.cast_mut().cast(),
-                o.cast_mut().cast(),
+                el as *mut _,
+                o as *mut _,
                 p.cast(),
                 v.cast(),
             );
@@ -604,8 +606,8 @@ pub(crate) unsafe fn u_pg_par_setup(
         let unnest = call_host_init(
             scan::NewUnnest::new(
                 cx.cast(),
-                sh.cast_mut().cast(),
-                pipe.cast_mut().cast(),
+                sh as *mut _,
+                pipe as *mut _,
                 eused,
                 nthreads,
                 ncols,
@@ -617,7 +619,7 @@ pub(crate) unsafe fn u_pg_par_setup(
         *un_out = unnest.state.cast();
     }
     let sink = call_host_init(
-        scan::NewGroupSink::new(cx.cast(), sh.cast_mut().cast(), sink_bytes as u64, nthreads),
+        scan::NewGroupSink::new(cx.cast(), sh as *mut _, sink_bytes as u64, nthreads),
         |r, e| unsafe { r.call(e) },
     )?;
     *sink_out = sink.sink.cast();
@@ -693,7 +695,7 @@ pub(crate) unsafe fn u_pg_par_plan_scan(
             leaf::custom_scan::F2ScanSetScopeRouter {
                 value0: bytes as u64,
                 arg0: scan.cast(),
-                arg1: r.cast_mut().cast(),
+                arg1: r as *mut _,
                 arg2: out.cast(),
                 arg3: emit.cast_mut(),
                 arg4: arg,

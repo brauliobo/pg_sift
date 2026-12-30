@@ -41,13 +41,9 @@ pub(crate) unsafe fn f2s_pg_scope_view(
     ints: *mut i32,
 ) {
     unsafe {
-        let _a = leaf::custom_scan::Entity::new(
-            sc.cast_mut().cast(),
-            ptrs.cast(),
-            shape.cast(),
-            ints.cast(),
-        )
-        .query();
+        let _a =
+            leaf::custom_scan::Entity::new(sc as *mut _, ptrs.cast(), shape.cast(), ints.cast())
+                .query();
     }
 }
 pub(crate) fn f2s_pg_phase_visit(id: u32) {
@@ -269,7 +265,7 @@ pub(crate) unsafe fn f2s_pg_merge_op(
                     index1: c,
                     index2: -1,
                     arg0: r.desc.cast(),
-                    arg1: name.as_ptr().cast_mut().cast(),
+                    arg1: name.as_ptr() as *mut _,
                 }
                 .query()
             };
@@ -286,10 +282,10 @@ pub(crate) unsafe fn f2s_pg_merge_op(
                 index1: if flag { 2 } else { 1 },
                 index2: wm,
                 arg0: r.desc.cast(),
-                arg1: cols.as_ptr().cast_mut().cast(),
-                arg2: ops.as_ptr().cast_mut().cast(),
-                arg3: coll.as_ptr().cast_mut().cast(),
-                arg4: nf.as_ptr().cast_mut().cast(),
+                arg1: cols.as_ptr() as *mut _,
+                arg2: ops.as_ptr() as *mut _,
+                arg3: coll.as_ptr() as *mut _,
+                arg4: nf.as_ptr() as *mut _,
             },
             |req, e| unsafe { req.call(e) },
         )?;

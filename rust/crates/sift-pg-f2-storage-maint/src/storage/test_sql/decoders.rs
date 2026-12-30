@@ -255,7 +255,7 @@ fn blob_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     };
     bc.count = next as i64;
     bc.generation = hdr.generation;
-    bc.data = page_bytes.as_ptr().cast_mut().cast();
+    bc.data = page_bytes.as_ptr() as *mut _;
     bc.length = u64::from(stored_len);
     bc.call()?;
     let mut unaligned = Vec::with_capacity(ref_bytes.len() + 1);

@@ -27,25 +27,6 @@ pub fn status_from_err(err: *const SiftErrBuf) -> SiftStatus {
     SiftStatus::ErrOom
 }
 #[inline]
-pub(crate) unsafe fn u_pg_alloc_rs(
-    cx: *mut sift_abi::HostMemCtx,
-    old: *mut u8,
-    ob: usize,
-    nb: usize,
-    align: usize,
-    zero: bool,
-) -> Result<*mut u8, sift_host::SiftError> {
-    crate::scope::leaf::call_host_init(core::ptr::null_mut(), |out, err| {
-        let p = unsafe { u_pg_alloc(cx, old.cast(), ob, nb, align, zero, err) };
-        if p.is_null() {
-            status_from_err(err)
-        } else {
-            *out = p.cast();
-            SiftStatus::Ok
-        }
-    })
-}
-#[inline]
 pub(crate) unsafe fn u_pg_mcxt_create_rs(
     parent: *mut sift_abi::HostMemCtx,
     name: &'static core::ffi::CStr,
@@ -490,13 +471,13 @@ pub fn xdim_key_col(xd: &crate::shared::CSiftAggXDim, k: usize) -> CSiftAggCol {
     c
 }
 #[inline]
+pub(crate) fn first_filter_vec(s: &CSiftAggSpec) -> i32 {
+    let aggs = unsafe { crate::guard::opt_slice(s.agg, s.naggs.max(0) as usize) };
+    2 * s.naggs + aggs.iter().map(|a| a.nxcols).sum::<i32>()
+}
+#[inline]
 pub fn spec_nvec(s: &CSiftAggSpec) -> usize {
-    let mut at = 2 * s.naggs;
-    for i in 0..(s.naggs.max(0) as usize) {
-        at += unsafe { (*s.agg.add(i)).nxcols };
-    }
-    let f = if s.nfcols > 0 { s.nfcols } else { 0 };
-    (at + f).max(0) as usize
+    (first_filter_vec(s) + s.nfcols.max(0)).max(0) as usize
 }
 #[inline]
 pub fn spec_key_bin(s: &CSiftAggSpec, k: c_int) -> Option<&crate::shared::CSiftAggBin> {
@@ -578,7 +559,13 @@ pub unsafe fn pg_alloc_rs(
     zero: bool,
 ) -> Result<*mut u8, sift_host::SiftError> {
     crate::scope::leaf::call_host_init(core::ptr::null_mut(), |out, err| {
-        let p = unsafe { u_pg_alloc(cx, old.cast(), old_sz, sz, align, zero, err) };
+        let p = unsafe {
+            if old.is_null() {
+                crate::host::pg_mcxt_alloc(cx, sz, align, zero, err)
+            } else {
+                crate::host::pg_repalloc0(old.cast(), old_sz, sz, err)
+            }
+        };
         if p.is_null() {
             status_from_err(err)
         } else {
@@ -601,7 +588,7 @@ pub unsafe fn pg_alloc_slice<T>(
 #[inline]
 pub unsafe fn pg_rel_meta_query(
     host: *mut c_void,
-    mut store: *const sift_pg_table::types::CSiftF2Store,
+    store: *const sift_pg_table::types::CSiftF2Store,
     open_store: bool,
 ) -> Result<
     (
@@ -612,18 +599,7 @@ pub unsafe fn pg_rel_meta_query(
     ),
     sift_host::SiftError,
 > {
-    let (mut td, mut hdrless, mut natts) = (core::ptr::null_mut(), false, 0i32);
-    unsafe {
-        u_pg_rel_meta(
-            host,
-            &mut store,
-            open_store,
-            &mut td,
-            &mut hdrless,
-            &mut natts,
-        )
-    }?;
-    Ok((store, td, hdrless, natts))
+    unsafe { u_pg_rel_meta(host.cast(), store, open_store) }
 }
 #[inline]
 pub fn opt_ptr<T>(s: &[T]) -> *const T {

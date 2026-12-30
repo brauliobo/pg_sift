@@ -35,7 +35,7 @@ pub(crate) unsafe fn u_pg_estate_open(
         )?;
         ur.hrow = sl.arg0.cast();
         let ec = crate::scope::leaf::call_host_init(
-            leaf::custom_scan::AggExecContext::new(ur.spec.cast_mut().cast()),
+            leaf::custom_scan::AggExecContext::new(ur.spec as *mut _),
             |r, e| r.call(e),
         )?;
         ur.econtext = ec.arg0.cast();
@@ -134,8 +134,7 @@ pub(crate) unsafe fn u_pg_row_tests_eval(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::call_host_ptr(|err| {
-            let mut a =
-                leaf::custom_scan::AggRowTestsEvalMask::new(rem, u.cast(), in_p.cast_mut().cast());
+            let mut a = leaf::custom_scan::AggRowTestsEvalMask::new(rem, u.cast(), in_p as *mut _);
             a.call(err)
         })
     }
@@ -226,8 +225,8 @@ pub(crate) unsafe fn u_pg_pgexpr_derive(
         crate::call_host_ptr(|err| {
             let mut a = leaf::preaggregate::AggPgexprDerive::new(
                 pg.cast(),
-                in_p.cast_mut().cast(),
-                bs.cast_mut().cast(),
+                in_p as *mut _,
+                bs as *mut _,
                 out.cast(),
             );
             a.call(err)
@@ -250,7 +249,7 @@ pub(crate) unsafe fn u_pg_json_exc(
     tlen: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| unsafe {
-        let payload = pay.cast_mut().cast();
+        let payload = pay as *mut _;
         match mode {
             1 => {
                 return scan::AggJsonExceptionRaise::new(typid, len, jcast, payload, cx.cast())
@@ -317,7 +316,7 @@ pub(crate) unsafe fn u_pg_member_meta(
     unsafe {
         let a = leaf::custom_scan::AggMemberPath {
             index0: jmember,
-            arg0: spec.cast_mut().cast(),
+            arg0: spec as *mut _,
             ..Default::default()
         }
         .query();
@@ -417,7 +416,7 @@ pub(crate) unsafe fn u_pg_json_arr_len(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| {
-        let payload = pay.cast_mut().cast();
+        let payload = pay as *mut _;
         if raise {
             return unsafe {
                 scan::AggJsonArrayLengthRaise::new(len, payload, cx.cast()).call(err)

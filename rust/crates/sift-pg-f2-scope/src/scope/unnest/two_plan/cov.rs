@@ -2,10 +2,10 @@ use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::two::outer::SIFT_AGG_MAX_KEYS;
 use crate::f2::scope::unnest::two_plan::bind::two_stream_bind_inner;
 use crate::f2::scope::unnest::two_plan::{
-    STREAM_MAX_AGGS, StreamArm, StreamPlan, sift_agg_fuse_detach, sift_agg_group_free,
+    STREAM_MAX_AGGS, StreamArm, StreamPlan, new_probe, sift_agg_fuse_detach, sift_agg_group_free,
     sift_agg_scope_routers_equal, sift_agg_star_close, stream_rank, t_pg_fold_direct_inputs,
-    t_pg_fold_new, t_pg_node_natts, t_pg_slot_ops, t_pg_spine_rescan, t_pg_star_open_route,
-    two_stream_arm_inner, two_stream_match_inner,
+    t_pg_fold_new, t_pg_node_natts, t_pg_spine_rescan, t_pg_star_open_route, two_stream_arm_inner,
+    two_stream_match_inner,
 };
 use crate::host::{
     sift_rs_two_fold_arm, sift_rs_two_fold_values, sift_rs_two_hash_new,
@@ -198,8 +198,7 @@ pub(crate) unsafe fn ts_cov_inner(
             {
                 return Ok(false);
             }
-            let mut d_inputs = ptr::null_mut();
-            t_pg_fold_direct_inputs(inputs, natts, &mut d_inputs)?;
+            let d_inputs = t_pg_fold_direct_inputs(inputs.cast(), natts)?;
             if d_inputs.is_null() {
                 return Ok(false);
             }
@@ -213,8 +212,7 @@ pub(crate) unsafe fn ts_cov_inner(
             let b_ast_ref = &*b_ast;
             if !b_ast_ref.star.is_null() {
                 opened[bi] = b_ast_ref.star;
-                let mut rok = false;
-                t_pg_star_open_route(b_ast, prefer_lazy, &mut rok)?;
+                let rok = t_pg_star_open_route(b_ast, prefer_lazy)?;
                 if !rok {
                     plan.arms.clear();
                 }
@@ -224,8 +222,7 @@ pub(crate) unsafe fn ts_cov_inner(
                 let ast_ref = &*ast;
                 if a != bi && !ast_ref.star.is_null() {
                     opened[a] = ast_ref.star;
-                    let mut rok = false;
-                    t_pg_star_open_route(ast, prefer_lazy, &mut rok)?;
+                    let rok = t_pg_star_open_route(ast, prefer_lazy)?;
                     if !rok || !sift_agg_scope_routers_equal(b_ast_ref.sources, ast_ref.sources) {
                         plan.arms.truncate(a);
                         break;
@@ -258,33 +255,19 @@ pub(crate) unsafe fn ts_cov_inner(
                 .cast();
             }
             if !hash.is_null() {
-                t_pg_slot_ops(
-                    ad,
-                    ptr::null_mut(),
-                    3,
-                    &mut probe,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                )?;
+                probe = new_probe(ad.cast())?.cast();
             }
             if !hash.is_null() && sift_two_hash_spilled(hash.cast()) {
                 return Ok(false);
             }
             if fold.is_null() {
-                t_pg_fold_new(
-                    spec.cast(),
-                    inputs,
-                    fold_cx.cast(),
-                    pcx,
-                    desc.cast(),
-                    &mut fold,
-                )?;
+                fold = t_pg_fold_new(spec.cast(), inputs.cast(), fold_cx, pcx, desc.cast())?;
             }
             let complete = existing_fold.is_null() && plan.arms.len() == n as usize;
             let scan_ok = scan_fn(
                 (&raw const plan).cast(),
                 fold.cast(),
-                d_inputs,
+                d_inputs.cast(),
                 hash.cast(),
                 probe,
                 spine_keys.cast(),
@@ -332,15 +315,10 @@ pub(crate) unsafe fn ts_cov_inner(
             sift_two_hash_close(hash.cast());
         }
         if !probe.is_null() {
-            let mut mk = ptr::null_mut();
-            let _ = t_pg_slot_ops(
-                ptr::null_mut(),
-                probe,
-                2,
-                &mut mk,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            );
+            sift_pg_f2_storage::storage::leaf::custom_scan::ExecDropSingleTupleTableSlot::new(
+                probe.cast(),
+            )
+            .query();
         }
         close_stars(&mut opened);
         if !ok && existing_fold.is_null() && !fold.is_null() {

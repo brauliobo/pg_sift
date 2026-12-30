@@ -139,18 +139,7 @@ pub(crate) unsafe fn pre_vet_add(
             pre_vet_add_isnull(u, r, first_leaf);
             return Ok(());
         }
-        let mut store = ptr::null();
-        let mut td = ptr::null_mut();
-        let mut hdrless = false;
-        let mut natts = 0i32;
-        u_pg_rel_meta(
-            u.host.cast(),
-            &mut store,
-            false,
-            &mut td,
-            &mut hdrless,
-            &mut natts,
-        )?;
+        let (td, _) = u_pg_rel_desc(u.host.cast(), false)?;
         let sch = &*r.schema;
         let mut ck = make_col_keys(sch, r.first, td, false, false);
         let mut pred: SiftColPred = FromZeros::new_zeroed();

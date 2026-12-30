@@ -220,16 +220,7 @@ pub(super) unsafe fn where_or_keys(
         if let Some(ex) = exact_out.as_deref_mut() {
             *ex = false;
         }
-        let mut store_io = store;
-        let mut natts = 0i32;
-        u_pg_rel_meta(
-            host,
-            &mut store_io,
-            false,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut natts,
-        )?;
+        let (_, natts) = u_pg_rel_desc(host.cast(), !store.is_null())?;
         let lim = crate::c::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES)
             .max(1) as usize;
         let mut oi = CUNodeInfo::default();
@@ -324,12 +315,14 @@ pub(super) unsafe fn where_or_keys(
                             &mut ao,
                             &mut at,
                         )?;
-                        let mut vals = Vec::new();
-                        for j in 0..(n_el.max(0) as usize) {
-                            if !*nl_p.add(j) {
-                                vals.push(*el_p.add(j));
-                            }
-                        }
+                        let n = n_el.max(0) as usize;
+                        let elems = crate::guard::opt_slice(el_p, n);
+                        let nulls = crate::guard::opt_slice(nl_p, n);
+                        let vals: Vec<_> = elems
+                            .iter()
+                            .zip(nulls)
+                            .filter_map(|(&v, &null)| (!null).then_some(v))
+                            .collect();
                         if vals.is_empty() || (s.active && s.allow_null) {
                             a_empty = true;
                         } else if vals.len() <= lim && (!s.active || vals.len() < s.vals.len()) {
@@ -488,29 +481,24 @@ pub(super) unsafe fn where_or_keys(
         Ok(())
     }
 }
-pub(super) unsafe fn or_empty_zone(
+pub(super) fn or_empty_zone(
     sch: &CSiftColSchema,
-    out: *mut CSiftColPrune,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<Option<CSiftColPrune>, sift_host::SiftError> {
     for (i, d) in unsafe { sift_pg_base::guard::opt_slice(sch.cols, sch.ncols as usize) }
         .iter()
         .enumerate()
     {
         let is_wide = d.r#type == UN_COLT_NUMERIC && d.scale > 18;
         if d.parent < 0 && d.lane == 0 && d.store == UN_COLS_INT && !is_wide {
-            let p = unsafe { pg_alloc_slice::<SiftColPred>(ptr::null_mut(), 1, true) }?;
-            unsafe {
-                (*p).col = i as c_int;
-                (*p).op = SIFT_COL_CMP_IN;
-                *out = FromZeros::new_zeroed();
-                (*out).preds = p.cast();
-                (*out).npreds = 1;
-            }
-            *ok_out = true;
-            return Ok(());
+            let p = unsafe { &mut *pg_alloc_slice::<SiftColPred>(ptr::null_mut(), 1, true)? };
+            p.col = i as c_int;
+            p.op = SIFT_COL_CMP_IN;
+            return Ok(Some(CSiftColPrune {
+                preds: ptr::from_mut(p).cast(),
+                npreds: 1,
+                ..FromZeros::new_zeroed()
+            }));
         }
     }
-    *ok_out = false;
-    Ok(())
+    Ok(None)
 }

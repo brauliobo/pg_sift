@@ -69,12 +69,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
         u.rows = rows;
         u.budget = sift_agg_group_exec_budget(g.cast()).cast();
         u.cov_date_col = -1;
-        let mut r = CUnLeaves {
-            schema: ptr::null(),
-            first: ptr::null(),
-            key_leaf: ptr::null(),
-        };
-        u_pg_host_leaves(u.host.cast(), u.table, &mut r)?;
+        let r = u_pg_host_leaves(u.host.cast(), u.table)?;
         u.spec = spec_p;
         let spec = &*spec_p;
         let x = &*spec.ext;
@@ -337,11 +332,16 @@ pub(crate) unsafe fn unnest_open_run_inner(
         u.jdata = pg_alloc_slice::<*mut c_void>(ptr::null_mut(), nc, true)?;
         u.jvalid = pg_alloc_slice::<*mut u64>(ptr::null_mut(), nc, true)?;
         u.pcol = pg_alloc_slice::<c_int>(ptr::null_mut(), nc, true)?;
-        for i in 0..(u.ncols as usize) {
-            *u.pcol.add(i) = i as c_int;
-            let c = *u.cols.add(i);
+        let pcol = crate::guard::opt_slice_mut(u.pcol, nc);
+        let jdata = crate::guard::opt_slice_mut(u.jdata, nc);
+        let jvalid = crate::guard::opt_slice_mut(u.jvalid, nc);
+        for (i, c) in crate::guard::opt_slice(u.cols, u.ncols as usize)
+            .iter()
+            .enumerate()
+        {
+            pcol[i] = i as c_int;
             if c.json || c.mask > 0 {
-                *u.jdata.add(i) = pg_alloc_rs(
+                jdata[i] = pg_alloc_rs(
                     ptr::null_mut(),
                     ptr::null_mut(),
                     0,
@@ -350,7 +350,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                     false,
                 )?
                 .cast();
-                *u.jvalid.add(i) = pg_alloc_slice::<u64>(ptr::null_mut(), VEC_WORDS, true)?;
+                jvalid[i] = pg_alloc_slice::<u64>(ptr::null_mut(), VEC_WORDS, true)?;
             }
         }
         u_pg_vet_begin((&raw mut u.vet).cast(), heap, snap, stats)?;
@@ -382,7 +382,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 } else {
                     SVEC_F64
                 };
-                *ps.col.add(i) = CSiftF2PullCol {
+                crate::guard::opt_slice_mut(ps.col, u.ncols as usize)[i] = CSiftF2PullCol {
                     leaf: c.leaf,
                     vec_type: vt,
                     scale: 0,
@@ -394,7 +394,9 @@ pub(crate) unsafe fn unnest_open_run_inner(
                     nan: nan_col(&c),
                 };
                 if c.mask > 0 {
-                    (*ps.mask.add((c.mask - 1) as usize)).leaf = c.leaf;
+                    crate::guard::opt_slice_mut(ps.mask, u.nmasks as usize)
+                        [(c.mask - 1) as usize]
+                        .leaf = c.leaf;
                 }
             }
             for s in 0..(u.nst as usize) {
@@ -419,7 +421,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                         nan: false,
                     };
                 }
-                *ps.group.add(s) = grp;
+                crate::guard::opt_slice_mut(ps.group, tot_g)[s] = grp;
             }
             for &mp in sift_pg_base::guard::opt_slice(u.map, u.nmaps as usize) {
                 let mut grp: CSiftF2PullGroup = FromZeros::new_zeroed();
@@ -431,7 +433,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 grp.child[1].vec_type = SVEC_F64;
                 let idx = ps.ngroups as usize;
                 ps.ngroups += 1;
-                *ps.group.add(idx) = grp;
+                crate::guard::opt_slice_mut(ps.group, tot_g)[idx] = grp;
             }
             u.ps = ps;
         }

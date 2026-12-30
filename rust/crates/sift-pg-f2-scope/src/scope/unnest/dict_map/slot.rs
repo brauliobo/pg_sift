@@ -16,7 +16,7 @@ unsafe fn alloc_vbuf(
     let total = nb
         .checked_add(UN_VEC_PAD)
         .ok_or_else(|| sift_host::SiftError::oom("vector buffer size overflow", ""))?;
-    let p = unsafe { u_pg_alloc_rs(cx, ptr::null_mut(), 0, total, UN_VEC_ALIGN, true) }?;
+    let p = unsafe { pg_alloc_rs(cx, ptr::null_mut(), 0, total, UN_VEC_ALIGN, true) }?;
     if !old.is_null() {
         if ob > 0 {
             unsafe { sift_pg_base::guard::copy_opt(old.cast::<u8>(), p.cast::<u8>(), ob) };
@@ -42,12 +42,10 @@ pub(crate) unsafe fn dict_fill_slot_inner(
             sl.kexpr[d].active = false;
         }
         sl.ndrv = nderive as i32;
-        let es = b.elem.cast::<CSiftF2ElemStream>();
-        if u.dict_map.is_null()
-            || es.is_null()
-            || (*es).child_type[0] != SVEC_DICT32
-            || (*es).child_dict[0].is_null()
-        {
+        let stream = b.elem.cast::<CSiftF2ElemStream>().as_ref().filter(|es| {
+            !u.dict_map.is_null() && es.child_type[0] == SVEC_DICT32 && !es.child_dict[0].is_null()
+        });
+        let Some(es) = stream else {
             let mut ak = false;
             if !u.dict_map.is_null() {
                 let dm = &*u.dict_map.cast::<UnDictMapState>();
@@ -62,15 +60,15 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                 sl.serial_only = true;
             }
             return Ok(());
-        }
+        };
         let dm = &mut *u.dict_map.cast::<UnDictMapState>();
-        let dict = (*es).child_dict[0];
+        let (dict, codes, valid) = (es.child_dict[0], es.child_data[0], es.child_valid[0]);
         if !use_dict_inner(u, dm, dict)? {
             return Ok(());
         }
         dm.dict = dict;
-        dm.codes = (*es).child_data[0].cast::<u32>();
-        dm.valid0 = (*es).child_valid[0];
+        dm.codes = codes.cast::<u32>();
+        dm.valid0 = valid;
         let dn = (*dict).n;
         let cap = (dn as usize)
             .checked_add(1)
@@ -79,7 +77,7 @@ pub(crate) unsafe fn dict_fill_slot_inner(
         sl.dict_n = dn;
         if sl.dict_codes.is_null() {
             sl.dict_codes =
-                u_pg_alloc_rs(dm.cx, ptr::null_mut(), 0, 8192 * size_of::<u32>(), 0, false)?.cast();
+                pg_alloc_rs(dm.cx, ptr::null_mut(), 0, 8192 * size_of::<u32>(), 0, false)?.cast();
         }
         if cap > sl.dict_cap as usize {
             let nc = cap.max((sl.dict_cap as usize).saturating_mul(2));
@@ -97,7 +95,7 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                     let dim_row_bytes = nc.checked_mul(size_of::<u32>()).ok_or_else(|| {
                         sift_host::SiftError::oom("dictionary row size overflow", "")
                     })?;
-                    sl.dim_row[d] = u_pg_alloc_rs(
+                    sl.dim_row[d] = pg_alloc_rs(
                         dm.cx,
                         sl.dim_row[d].cast(),
                         (sl.dict_cap as usize) * size_of::<u32>(),
@@ -106,7 +104,7 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                         true,
                     )?
                     .cast();
-                    sl.dim_multi[d] = u_pg_alloc_rs(
+                    sl.dim_multi[d] = pg_alloc_rs(
                         dm.cx,
                         sl.dim_multi[d].cast(),
                         sl.dict_cap as usize,
@@ -127,7 +125,7 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                         kexpr_bytes,
                     )?
                     .cast();
-                    sl.kexpr[d].valid = u_pg_alloc_rs(
+                    sl.kexpr[d].valid = pg_alloc_rs(
                         dm.cx,
                         sl.kexpr[d].valid.cast(),
                         ow * size_of::<u64>(),
@@ -149,7 +147,7 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                         (sl.dict_cap as usize) * dm.drv[k].width,
                         drv_bytes,
                     )?;
-                    sl.drv_valid[k] = u_pg_alloc_rs(
+                    sl.drv_valid[k] = pg_alloc_rs(
                         dm.cx,
                         sl.drv_valid[k].cast(),
                         ow * size_of::<u64>(),
@@ -165,14 +163,17 @@ pub(crate) unsafe fn dict_fill_slot_inner(
         }
         let ne = nelems as usize;
         let scodes = crate::guard::opt_slice_mut(sl.dict_codes, ne);
+        let end = first as usize + ne;
+        let valid = crate::guard::opt_slice(dm.valid0, end.div_ceil(64));
+        let codes = crate::guard::opt_slice(dm.codes, end);
         for (e, slot) in scodes.iter_mut().enumerate() {
             let idx = (first as usize) + e;
-            let is_v = dm.valid0.is_null() || ((*dm.valid0.add(idx >> 6) >> (idx & 63)) & 1) != 0;
-            *slot = if is_v { *dm.codes.add(idx) } else { dn };
+            let is_v = valid.is_empty() || ((valid[idx >> 6] >> (idx & 63)) & 1) != 0;
+            *slot = if is_v { codes[idx] } else { dn };
         }
         let mut ntodo = 0usize;
         for code in scodes.iter().copied().chain(core::iter::once(dn)) {
-            let sslot = &mut *dm.seen.add(code as usize);
+            let sslot = &mut crate::guard::opt_slice_mut(dm.seen, cap)[code as usize];
             if *sslot == 0 {
                 *sslot = 1;
                 dm.todo[ntodo] = code;
@@ -194,7 +195,7 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                 sl.drv_type[k] = dr.vtype;
                 sift_pg_base::guard::copy_opt(dr.valid, sl.drv_valid[k], words);
                 for c in 0..cap {
-                    if ((*dr.valid.add(c >> 6) >> (c & 63)) & 1) != 0 {
+                    if ((crate::guard::opt_slice(dr.valid, words)[c >> 6] >> (c & 63)) & 1) != 0 {
                         copy_cell(
                             sl.base.strings.cast(),
                             dr.vtype,
@@ -223,7 +224,9 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                 sl.kexpr[d].typbyval = dd.dim_ktypbyval;
                 sift_pg_base::guard::copy_opt(dd.kexpr_valid, sl.kexpr[d].valid, words);
                 for c in 0..cap {
-                    if ((*dd.kexpr_valid.add(c >> 6) >> (c & 63)) & 1) != 0 {
+                    if ((crate::guard::opt_slice(dd.kexpr_valid, words)[c >> 6] >> (c & 63)) & 1)
+                        != 0
+                    {
                         copy_cell(
                             sl.base.strings.cast(),
                             dd.dim_ktype,

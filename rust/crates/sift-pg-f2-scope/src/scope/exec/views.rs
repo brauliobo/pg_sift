@@ -375,8 +375,8 @@ impl<'a> ScopeViewBorrowed<'a> {
             Self {
                 meta: raw.meta.as_ref(),
                 entity: raw.entity.as_ref(),
-                gone: NonNull::new(raw.gone.cast_mut().cast()),
-                added: NonNull::new(raw.added.cast_mut().cast()),
+                gone: NonNull::new(raw.gone as *mut _),
+                added: NonNull::new(raw.added as *mut _),
                 added_rows: raw.added_rows.cast::<SiftScopeRowsC>().as_ref(),
                 raw,
             }

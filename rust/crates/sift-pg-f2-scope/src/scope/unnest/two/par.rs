@@ -361,7 +361,7 @@ pub(crate) unsafe fn sift_two_stream_par_close(par: *mut StreamParState) {
             return;
         };
         if state.started {
-            stream_stop_cb((&raw const *state).cast_mut().cast());
+            stream_stop_cb((&raw const *state) as *mut _);
             crate::f2::scope::unnest::two_plan::helpers::two_par_pool_drain();
         }
         for b in &state.pool {

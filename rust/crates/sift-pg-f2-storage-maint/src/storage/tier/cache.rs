@@ -16,7 +16,6 @@ pub(crate) use crate::f2::storage::tier::fc_api::{
 use crate::f2::storage::tier::nvmeseg::{CFcLoc, nvme_recover_incremental_rs};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
 use sift_f2_tier::cache::{
     chunk_hash, format_chunk_path, parse_chk_filename, parse_hex_shard, quota_evict_local_cap,
 };
@@ -521,14 +520,10 @@ pub(crate) unsafe fn sift_rs_tier_cache_init(
     }
 }
 pub(crate) unsafe fn tier_cache_destroy_rs(c: *mut CSiftTierCache) {
-    if c.is_null() {
-        return;
-    }
     unsafe {
-        let eng = (*c).engine;
-        if !eng.is_null() {
-            (*c).engine = ptr::null_mut();
-            sift_pg_base::guard::drop_raw_box(eng.cast::<TierCacheHost>());
+        if let Some(cache) = c.as_mut() {
+            let engine = core::mem::take(&mut cache.engine);
+            sift_pg_base::guard::drop_raw_box(engine.cast::<TierCacheHost>());
         }
     }
 }

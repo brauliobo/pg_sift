@@ -137,7 +137,7 @@ pub(super) unsafe fn copy_cell(
         if t == SVEC_STRVIEW {
             let mut sv = *sa.add(si);
             if sv.len > 12 {
-                let buf = u_pg_alloc_rs(cx, ptr::null_mut(), 0, sv.len as usize, 0, false)?;
+                let buf = pg_alloc_rs(cx, ptr::null_mut(), 0, sv.len as usize, 0, false)?;
                 let src_bytes = sv.as_bytes();
                 sift_pg_base::guard::write_slice(buf.cast::<u8>(), src_bytes.as_ref());
                 sv = make_str_view(buf.cast::<u8>(), sv.len);
@@ -498,7 +498,7 @@ pub(crate) unsafe fn use_dict_inner(
         dm.keep_gen = 0;
         dm.dict_keep = ptr::null_mut();
         let dsv_sz = (dref.n.max(1) as usize) * size_of::<CSiftStrView>() + UN_VEC_PAD;
-        dm.dict_sv = u_pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, dsv_sz, UN_VEC_ALIGN, false)?.cast();
+        dm.dict_sv = pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, dsv_sz, UN_VEC_ALIGN, false)?.cast();
         let dn = dref.n as usize;
         let doff = sift_pg_base::guard::opt_slice(dref.off, dn + 1);
         let dict_sv = sift_pg_base::guard::opt_slice_mut(dm.dict_sv, dn);
@@ -506,10 +506,10 @@ pub(crate) unsafe fn use_dict_inner(
             let (o0, o1) = (doff[c], doff[c + 1]);
             *slot = make_str_view(dref.bytes.cast::<u8>().byte_add(o0 as usize), o1 - o0);
         }
-        dm.seen = u_pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, cap, 0, true)?.cast();
+        dm.seen = pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, cap, 0, true)?.cast();
         for k in 0..nd {
             if dm.drv[k].active {
-                dm.drv[k].data = u_pg_alloc_rs(
+                dm.drv[k].data = pg_alloc_rs(
                     dm.gcx,
                     ptr::null_mut(),
                     0,
@@ -518,7 +518,7 @@ pub(crate) unsafe fn use_dict_inner(
                     true,
                 )?
                 .cast();
-                dm.drv[k].valid = u_pg_alloc_rs(
+                dm.drv[k].valid = pg_alloc_rs(
                     dm.gcx,
                     ptr::null_mut(),
                     0,
@@ -535,7 +535,7 @@ pub(crate) unsafe fn use_dict_inner(
             bm &= bm - 1;
             let dd = &mut dm.dims[d];
             if !dd.dim_kexpr.is_null() {
-                dd.kexpr_data = u_pg_alloc_rs(
+                dd.kexpr_data = pg_alloc_rs(
                     dm.gcx,
                     ptr::null_mut(),
                     0,
@@ -544,7 +544,7 @@ pub(crate) unsafe fn use_dict_inner(
                     true,
                 )?
                 .cast();
-                dd.kexpr_valid = u_pg_alloc_rs(
+                dd.kexpr_valid = pg_alloc_rs(
                     dm.gcx,
                     ptr::null_mut(),
                     0,
@@ -556,11 +556,11 @@ pub(crate) unsafe fn use_dict_inner(
             }
             if dd.dim_1key {
                 dd.dim_row =
-                    u_pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, cap * size_of::<u32>(), 0, true)?
+                    pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, cap * size_of::<u32>(), 0, true)?
                         .cast();
-                dd.dim_multi = u_pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, cap, 0, true)?.cast();
+                dd.dim_multi = pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, cap, 0, true)?.cast();
             } else {
-                dd.pair_ht = u_pg_alloc_rs(
+                dd.pair_ht = pg_alloc_rs(
                     dm.gcx,
                     ptr::null_mut(),
                     0,

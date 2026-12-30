@@ -172,8 +172,9 @@ pub fn sql_scan_owns_cddir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
     let plan = unsafe { &*c.plan.cast::<CPlanSnap>() };
     let mut indexed = false;
     let mut complete = true;
-    for i in 0..plan.npartitions as usize {
-        let tail = unsafe { &*plan.tails.cast::<CSiftPartTailView>().add(i) };
+    let tails = plan.tails.cast::<CSiftPartTailView>();
+    let tails = unsafe { crate::guard::opt_slice(tails, plan.npartitions as usize) };
+    for tail in tails {
         if (tail.col_delta.flags & SIFT_CDLA_INDEXED_DIR) == 0 {
             continue;
         }
@@ -194,10 +195,8 @@ pub fn sql_plan_snapshot(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
     }
     .run()?;
     let snap = unsafe { &*c.plan.cast::<CPlanSnap>() };
-    let mut nparts = 0i64;
-    for i in 0..snap.npartitions as usize {
-        nparts += i64::from(unsafe { (*snap.partlists.add(i)).nparts });
-    }
+    let lists = unsafe { crate::guard::opt_slice(snap.partlists, snap.npartitions as usize) };
+    let nparts = lists.iter().map(|list| i64::from(list.nparts)).sum();
     let v = [
         d_i32(snap.npartitions),
         d_i64(nparts),
@@ -539,8 +538,8 @@ pub fn sql_f2_split(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
         ..Default::default()
     };
     c.part_id = arg_i64(fcinfo, 1)? as u64;
-    c.low = lo.as_ptr().cast_mut().cast();
-    c.high = sp.as_ptr().cast_mut().cast();
+    c.low = lo.as_ptr() as *mut _;
+    c.high = sp.as_ptr() as *mut _;
     c.call()?;
     Ok(SqlRet::i64(c.part_id as i64))
 }
@@ -557,8 +556,8 @@ pub fn sql_f2_split_many(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
             ..Default::default()
         };
         c.part_id = id;
-        c.low = lo.as_ptr().cast_mut().cast();
-        c.high = sp.as_ptr().cast_mut().cast();
+        c.low = lo.as_ptr() as *mut _;
+        c.high = sp.as_ptr() as *mut _;
         c.call()?;
         id = c.part_id;
         lo = sp;
@@ -574,9 +573,9 @@ pub fn sql_f2_merge(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
         ..Default::default()
     };
     c.left_id = arg_i64(fcinfo, 1)? as u64;
-    c.left_key = a.as_ptr().cast_mut().cast();
+    c.left_key = a.as_ptr() as *mut _;
     c.right_id = arg_i64(fcinfo, 3)? as u64;
-    c.right_key = b.as_ptr().cast_mut().cast();
+    c.right_key = b.as_ptr() as *mut _;
     c.call()?;
     Ok(SqlRet::Void)
 }

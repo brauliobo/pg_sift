@@ -61,7 +61,7 @@ fn multipart_complete(
     let src = BufTierSrc {
         len: xml_b.len() as u64,
         read: read_buffer,
-        arg: xml_b.as_ptr().cast_mut().cast(),
+        arg: xml_b.as_ptr() as *mut _,
     };
     let hex = sha256_hex(xml_b);
     let mut body_ptr = ptr::null_mut();

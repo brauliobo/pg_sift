@@ -11,7 +11,7 @@ use core::ptr;
 use sift_abi::agg::{SVEC_F64, SVEC_I64};
 use sift_abi::handles::UnRun;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 #[inline]
 pub(crate) fn nan_col(c: &CUnCol) -> bool {
@@ -24,11 +24,7 @@ fn col_def_arrlen_lane(d: &CColDef) -> bool {
 #[inline]
 fn vec_takes_nan(spec: &crate::shared::CSiftAggSpec, v: c_int) -> bool {
     unsafe {
-        let mut fvec = 2 * spec.naggs;
-        for i in 0..(spec.naggs.max(0) as usize) {
-            fvec += (*spec.agg.add(i)).nxcols;
-        }
-        let f = v - fvec;
+        let f = v - first_filter_vec(spec);
         if f >= 0 && f < spec.nfcols {
             return spec.fcol[f as usize].typid == UN_OID_NUMERIC
                 && spec.fcol[f as usize].derive == 0;
@@ -37,7 +33,7 @@ fn vec_takes_nan(spec: &crate::shared::CSiftAggSpec, v: c_int) -> bool {
             return true;
         }
         if v >= 0 && v < spec.naggs {
-            let a = &*spec.agg.add(v as usize);
+            let a = &opt_slice(spec.agg, spec.naggs as usize)[v as usize];
             let k = a.kind;
             if k != sift_abi::agg::SAGG_COUNT_STAR && k != sift_abi::agg::SAGG_GROUPING {
                 let takes = k == sift_abi::agg::SAGG_COUNT
@@ -87,16 +83,19 @@ pub(crate) fn path_recheck(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
 }
 pub(crate) fn presence_column(u: &mut CUnRun, i: usize, b: &CSiftF2ExtBatch) {
     unsafe {
-        let mask_idx = ((*u.cols.add(i)).mask - 1) as usize;
-        let (bits, dst) = (
-            (*b.masks.add(mask_idx)).bits,
-            (*u.jdata.add(i)).cast::<i64>(),
-        );
-        for r in 0..(b.n as usize) {
-            *dst.add(r) = ((*bits.add(r >> 6) >> (r & 63)) & 1) as i64;
+        let nc = u.ncols as usize;
+        let mask_idx = (opt_slice(u.cols, nc)[i].mask - 1) as usize;
+        let mask = &opt_slice(b.masks, u.nmasks as usize)[mask_idx];
+        let dst = opt_slice(u.jdata, nc)[i];
+        let n = b.n as usize;
+        let bits = opt_slice(mask.bits, n.div_ceil(64));
+        let uninit = dst.cast::<core::mem::MaybeUninit<i64>>();
+        let data = opt_slice_mut(uninit, n);
+        for (r, value) in data.iter_mut().enumerate() {
+            value.write(((bits[r >> 6] >> (r & 63)) & 1) as i64);
         }
         {
-            let fv = &mut *u.fv.add(i);
+            let fv = &mut opt_slice_mut(u.fv, nc)[i];
             *fv = FromZeros::new_zeroed();
             fv.data = dst.cast();
             fv.len = b.n;
@@ -127,7 +126,7 @@ fn leaf_of(r: &CUnLeaves, c: &CSiftAggCol) -> c_int {
         if c.typid == UN_OID_JSONB {
             let sch = &*r.schema;
             for i in first..sch.ncols {
-                let d = &*sch.cols.add(i as usize);
+                let d = &opt_slice(sch.cols, sch.ncols as usize)[i as usize];
                 if i32::from(d.attno) != c.attno {
                     break;
                 }
@@ -167,7 +166,7 @@ pub(crate) unsafe fn col_index(
             let idx = u.ncols;
             u.ncols += 1;
             u.nmasks += 1;
-            let st = (*sch.cols.add(leaf as usize)).store;
+            let st = opt_slice(sch.cols, sch.ncols as usize)[leaf as usize].store;
             let cls = if st == UN_COLS_STR {
                 UN_CLS_TEXT
             } else if st == UN_COLS_F8 {
@@ -199,7 +198,7 @@ pub(crate) unsafe fn col_index(
         grow_cols(u)?;
         let idx = u.ncols;
         u.ncols += 1;
-        let d = &*sch.cols.add(leaf as usize);
+        let d = &opt_slice(sch.cols, sch.ncols as usize)[leaf as usize];
         if jtype {
             *u.cols.add(idx as usize) = CUnCol {
                 leaf,
@@ -229,7 +228,9 @@ pub(crate) unsafe fn col_index(
             ..Default::default()
         };
         let (mut key, mut klen) = (ptr::null(), 0i32);
-        if *r.key_leaf.add(leaf as usize) && sift_f2_def_top_key(d, &mut key, &mut klen) {
+        if opt_slice(r.key_leaf, sch.ncols as usize)[leaf as usize]
+            && sift_f2_def_top_key(d, &mut key, &mut klen)
+        {
             uc.json = true;
             uc.key = key;
             uc.keylen = klen;

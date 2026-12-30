@@ -201,14 +201,11 @@ pub unsafe fn sift_rs_xtest_item_commit(ptr: *mut XTestEngine, k: i32, active: b
     }
 }
 pub unsafe fn sift_rs_xtest_nactive(ptr: *const XTestEngine) -> i32 {
-    if ptr.is_null() {
-        return 0;
-    }
-    unsafe { (*ptr).nactive as i32 }
+    unsafe { ptr.as_ref() }.map_or(0, |engine| engine.nactive as i32)
 }
 pub unsafe fn sift_rs_xtest_finalize(ptr: *mut XTestEngine) {
-    if !ptr.is_null() {
-        unsafe { (*ptr).finalize_plans() };
+    if let Some(engine) = unsafe { ptr.as_mut() } {
+        engine.finalize_plans();
     }
 }
 pub unsafe fn sift_rs_xtest_plan(ptr: *const XTestEngine, k: i32) -> XTestExecPlan {
@@ -462,8 +459,8 @@ pub unsafe fn sift_rs_xtest_eval_item(
                 prior = *yes;
             }
         }
-        if !elems_tested_out.is_null() {
-            *elems_tested_out = (*elems_tested_out).wrapping_add(tested);
+        if let Some(total) = elems_tested_out.as_mut() {
+            *total = total.wrapping_add(tested);
         }
         true
     }
@@ -547,8 +544,8 @@ pub unsafe fn sift_rs_xtest_eval_pair(
         unnest_any_parents_pair_based(
             offs_in, base, np, &eng.keep, &eng.keep2, held_sl, dv_sl, yes1, yes2, known1, known2,
         );
-        if !elems_tested_out.is_null() {
-            *elems_tested_out = (*elems_tested_out).wrapping_add(tested);
+        if let Some(total) = elems_tested_out.as_mut() {
+            *total = total.wrapping_add(tested);
         }
         true
     }

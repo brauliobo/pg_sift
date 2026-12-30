@@ -163,7 +163,7 @@ unsafe fn prepare_set(
             let _owned = PfreeGuard(owned);
             let result = call_host_init(
                 sift_pg_f2_storage::storage::leaf::primitives::TransformText::new(
-                    s_ptr.cast_mut().cast(),
+                    s_ptr as *mut _,
                     funcid,
                     collid,
                     len as i32,

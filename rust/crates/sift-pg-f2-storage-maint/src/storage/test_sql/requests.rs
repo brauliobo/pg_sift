@@ -166,7 +166,7 @@ local_request!(TrySeal, relation: *mut HostRel, part: *mut u8, flags: u64, seale
 local_request!(OpenPreagg, relation: *mut HostRel, part: *mut u8 => |c| { let _ = crate::host::sift_preagg_part_open(c.relation, c.part.cast()); });
 request!(Visibility, sift_f2t_visibility, relation: *mut HostRel, guard: *mut u8, visibility: *mut u8, generation: u64, heap_pages_offset: u64);
 request!(Storage, sift_f2t_storage, relation: *mut HostRel, store: *mut u8, schema: *mut u8, first: *mut u8, leaves: *mut c_void, kind: i64);
-local_request!(PlanCache, relation: *mut HostRel, context: *mut HostMemCtx, plan: *mut u8 => |c| c.plan = root::cache::sift_plan_cache_get(c.relation, c.context).cast_mut().cast());
+local_request!(PlanCache, relation: *mut HostRel, context: *mut HostMemCtx, plan: *mut u8 => |c| c.plan = root::cache::sift_plan_cache_get(c.relation, c.context) as *mut _);
 local_request!(HasLevelZero, relation: *mut HostRel, plan: *mut u8, context: *mut HostMemCtx, found: bool => |c| c.found = mf::rt_tail::sift_plan_has_l0(c.relation, (&raw mut c.plan).cast(), c.context));
 local_request!(EvictPlans => root::cache::sift_plan_cache_evict_all());
 request!(ScanPlan, sift_f2t_scan_plan, relation: *mut HostRel, plan: *mut u8);

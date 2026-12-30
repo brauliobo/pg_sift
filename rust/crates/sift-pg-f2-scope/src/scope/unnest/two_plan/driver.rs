@@ -16,9 +16,9 @@ use crate::f2::scope::unnest::two_plan::spine::{
     two_stream_word_datum,
 };
 use crate::f2::scope::unnest::two_plan::{
-    STREAM_MAX_AGGS, StreamPlan, get_typbyval, sift_agg_genkeys_datum, sift_agg_genkeys_is,
-    sift_agg_native_datum, t_pg_ast_meta, t_pg_genkeys_new, t_pg_genkeys_slice_apply,
-    t_pg_slot_ops,
+    STREAM_MAX_AGGS, StreamPlan, get_typbyval, probe_values, sift_agg_genkeys_datum,
+    sift_agg_genkeys_is, sift_agg_native_datum, t_pg_ast_meta, t_pg_genkeys_new,
+    t_pg_genkeys_slice_apply,
 };
 use crate::host::sift_two_fold_set_stream_parallel_batches as sift_rs_two_fold_set_stream_parallel_batches;
 use crate::host::{
@@ -32,6 +32,7 @@ use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
 use sift_pg_base::abi::sift_types::CAggAcc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_f2_storage::storage::leaf::custom_scan::{ExecClearTuple, ExecStoreVirtualTuple};
 use sift_vec::VEC_WORDS;
 pub(crate) unsafe fn ts_fold_output(
     plan_raw: *const StreamPlan,
@@ -87,10 +88,8 @@ pub(crate) unsafe fn ts_fold_output(
                 )
             });
         }
-        let (mut pvals, mut pnulls) = (ptr::null_mut(), ptr::null_mut());
         if *probed_spine {
-            let mut mk = ptr::null_mut();
-            t_pg_slot_ops(ptr::null_mut(), probe, -1, &mut mk, &mut pvals, &mut pnulls)?;
+            let (pvals, pnulls) = probe_values(probe.cast());
             let pvals_s = opt_slice(pvals, plan.nout);
             let pnulls_s = opt_slice(pnulls, plan.nout);
             let mut same = true;
@@ -120,8 +119,8 @@ pub(crate) unsafe fn ts_fold_output(
                 return Ok(());
             }
         }
-        let mut mk = ptr::null_mut();
-        t_pg_slot_ops(ptr::null_mut(), probe, 0, &mut mk, &mut pvals, &mut pnulls)?;
+        ExecClearTuple::new(probe.cast()).query();
+        let (pvals, pnulls) = probe_values(probe.cast());
         let pvals_s = opt_slice_mut(pvals, plan.nout);
         let pnulls_s = opt_slice_mut(pnulls, plan.nout);
         for vn in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(spine_keys.cast()) {
@@ -131,14 +130,7 @@ pub(crate) unsafe fn ts_fold_output(
             pvals_s[i] = values[i];
             pnulls_s[i] = nulls[i];
         }
-        t_pg_slot_ops(
-            ptr::null_mut(),
-            probe,
-            1,
-            &mut mk,
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )?;
+        ExecStoreVirtualTuple::new(probe.cast()).query();
         crate::call_host_ptr(|err| sift_rs_two_hash_probe(spine.cast(), probe.cast(), err))?;
         let mut sp = crate::scope::leaf::call_host_init(ptr::null_mut(), |sp_out, err| {
             sift_rs_two_hash_next(spine.cast(), sp_out, err)
@@ -525,8 +517,7 @@ pub(crate) unsafe fn ts_scan_driver(
         let scan_cx = u_pg_mcxt_create_rs(cx, c"sift two streaming scan")?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scan_cx);
         let run_res = (|| -> Result<(), sift_host::SiftError> {
-            let mut codes = ptr::null_mut();
-            t_pg_genkeys_new(scan_cx, ast.spec, &mut codes)?;
+            let codes = t_pg_genkeys_new(scan_cx, ast.spec)?;
             let mut coded = 0u32;
             let base_nkeys = (&*ast.spec).nkeys.max(0) as usize;
             if !codes.is_null() {
@@ -553,7 +544,7 @@ pub(crate) unsafe fn ts_scan_driver(
                     &mut nkeys,
                 )?;
             }
-            let u_raw = u_pg_alloc_rs(scan_cx, ptr::null_mut(), 0, size_of::<CUnRun>(), 64, true)?;
+            let u_raw = pg_alloc_rs(scan_cx, ptr::null_mut(), 0, size_of::<CUnRun>(), 64, true)?;
             let u = &mut *u_raw.cast::<CUnRun>();
             unnest_open_run_inner(
                 u,
@@ -595,7 +586,7 @@ pub(crate) unsafe fn ts_scan_driver(
                     }
                 }
                 u.ps.gran_sink = Some(stream_cov_gran_skip);
-                u.ps.gran_arg = cov.cast_mut().cast();
+                u.ps.gran_arg = cov as *mut _;
             }
             let mut inner_res = Ok(());
             if !*rejected_ptr && !u.where_empty {
@@ -621,7 +612,7 @@ pub(crate) unsafe fn ts_scan_driver(
                     let cov_ref = cov.as_ref();
                     let allow_par = cov_ref.is_none_or(|c| !c.partial_arms);
                     let disj = complete && src.router.is_null();
-                    if setup_par(ctx, codes, coded, reuse, allow_par, disj) {
+                    if setup_par(ctx, codes.cast(), coded, reuse, allow_par, disj) {
                         while inner_res.is_ok() && !*rejected_ptr {
                             let b_ptr =
                                 match crate::scope::leaf::call_host_init(ptr::null(), |bp, err| {

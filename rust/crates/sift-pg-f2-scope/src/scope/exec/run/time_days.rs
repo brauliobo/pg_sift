@@ -629,7 +629,7 @@ pub unsafe fn dist_check(
                             0,
                             nb as u32,
                             dp.edges[e],
-                            batch.as_ptr().cast_mut().cast(),
+                            batch.as_ptr() as *mut _,
                             cubes.as_mut_ptr().cast(),
                             has.as_mut_ptr().cast(),
                             ptr::null_mut(),

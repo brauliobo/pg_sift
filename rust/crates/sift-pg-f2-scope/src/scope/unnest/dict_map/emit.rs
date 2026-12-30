@@ -74,7 +74,7 @@ pub(crate) unsafe fn dict_elem_keep(
             }
             let nent = (dref.n + 1) as usize;
             let kw = nent.div_ceil(64) + 1;
-            let sv = u_pg_alloc_rs(
+            let sv = pg_alloc_rs(
                 u.bcx,
                 ptr::null_mut(),
                 0,
@@ -83,12 +83,10 @@ pub(crate) unsafe fn dict_elem_keep(
                 true,
             )?
             .cast::<CSiftStrView>();
-            let sv_valid =
-                u_pg_alloc_rs(u.bcx, ptr::null_mut(), 0, kw * size_of::<u64>(), 0, true)?
-                    .cast::<u64>();
-            dm.dict_keep =
-                u_pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, kw * size_of::<u64>(), 0, true)?
-                    .cast::<u64>();
+            let sv_valid = pg_alloc_rs(u.bcx, ptr::null_mut(), 0, kw * size_of::<u64>(), 0, true)?
+                .cast::<u64>();
+            dm.dict_keep = pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, kw * size_of::<u64>(), 0, true)?
+                .cast::<u64>();
             let sv_s = opt_slice_mut(sv, nent);
             let sv_valid_s = opt_slice_mut(sv_valid, kw);
             let dict_sv_s = opt_slice(dm.dict_sv, dref.n as usize);
@@ -107,7 +105,7 @@ pub(crate) unsafe fn dict_elem_keep(
         }
         let words = ((es.n_elems as usize).div_ceil(64) + 1) as u32;
         if words > dm.batch_keep_cap {
-            dm.batch_keep = u_pg_alloc_rs(
+            dm.batch_keep = pg_alloc_rs(
                 dm.cx,
                 ptr::null_mut(),
                 0,

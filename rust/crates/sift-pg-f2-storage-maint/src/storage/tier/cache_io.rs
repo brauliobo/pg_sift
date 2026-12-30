@@ -320,30 +320,24 @@ pub(crate) fn lookup_chunk(
     Ok(adopt_peer(c, host, hi, lo, idx, cb))
 }
 pub(crate) unsafe fn stage_push(stage: *mut CTierReadStage, idx: u32, piece: &[u8]) {
-    if stage.is_null() {
-        return;
-    }
     unsafe {
-        let rs_ptr = if (*stage)._a == 0 {
-            let b = Box::into_raw(Box::new(StagedChunks::default()));
-            (*stage)._a = b as usize as u64;
-            b
-        } else {
-            (*stage)._a as usize as *mut StagedChunks
-        };
-        (*rs_ptr).push(idx, piece);
-        (*stage).had_miss = true;
+        let Some(stage) = stage.as_mut() else { return };
+        let chunks = staged_chunks(stage).as_mut().unwrap_or_else(|| {
+            let raw = Box::into_raw(Box::<StagedChunks>::default());
+            stage._a = raw as usize as u64;
+            &mut *raw
+        });
+        chunks.push(idx, piece);
+        stage.had_miss = true;
     }
 }
+fn staged_chunks(stage: &CTierReadStage) -> *mut StagedChunks {
+    core::ptr::with_exposed_provenance_mut(stage._a as usize)
+}
 unsafe fn stage_take(stage: *mut CTierReadStage) -> Option<Box<StagedChunks>> {
-    if stage.is_null() {
-        return None;
-    }
-    unsafe {
-        let raw = (*stage)._a as usize as *mut StagedChunks;
-        *stage = CTierReadStage::default();
-        sift_pg_base::guard::take_raw_box(raw)
-    }
+    let stage = unsafe { stage.as_mut()? };
+    let raw = staged_chunks(&core::mem::take(stage));
+    unsafe { sift_pg_base::guard::take_raw_box(raw) }
 }
 pub(crate) fn be_get(
     be: *mut CTierBackend,
@@ -437,43 +431,37 @@ pub(crate) unsafe fn sift_rs_tier_cache_slot_gen(
     ref_p: &SiftTierPartRefC,
     off: u64,
     len: u64,
-    gen_out: *mut u64,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (host, r) = (host_mut(core::ptr::from_ref(c)), ref_p);
-        let fp = host
-            .engine
-            .slot_gen(r.obj_hash[0], r.obj_hash[1], r.byte_len, off, len);
-        gen_out.write(fp);
-        Ok(())
-    }
+) -> u64 {
+    let host = unsafe { host_mut(core::ptr::from_ref(c)) };
+    host.engine.slot_gen(
+        ref_p.obj_hash[0],
+        ref_p.obj_hash[1],
+        ref_p.byte_len,
+        off,
+        len,
+    )
 }
 pub(crate) unsafe fn sift_rs_tier_cache_has_range(
     c: *mut CSiftTierCache,
     ref_p: *const SiftTierPartRefC,
     off: u64,
     len: u64,
-    has_out: *mut bool,
-) -> Result<(), SiftError> {
+) -> Result<bool, SiftError> {
     unsafe {
         if len == 0 {
-            has_out.write(true);
-            return Ok(());
+            return Ok(true);
         }
         let host = host_mut(c);
         let (cache, r) = (&mut *c, &*ref_p);
         let cb = u64::from(cache.chunk_bytes);
         if cb == 0 {
-            has_out.write(false);
-            return Ok(());
+            return Ok(false);
         }
         let Some(end) = off.checked_add(len) else {
-            has_out.write(false);
-            return Ok(());
+            return Ok(false);
         };
         let first = off / cb;
         let count = (end - 1) / cb - first + 1;
-        let mut all = true;
         for k in 0..count {
             if !lookup_chunk(
                 cache,
@@ -483,12 +471,10 @@ pub(crate) unsafe fn sift_rs_tier_cache_has_range(
                 r.byte_len,
                 (first + k) as u32,
             )? {
-                all = false;
-                break;
+                return Ok(false);
             }
         }
-        has_out.write(all);
-        Ok(())
+        Ok(true)
     }
 }
 

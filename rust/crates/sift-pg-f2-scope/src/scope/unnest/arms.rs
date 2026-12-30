@@ -346,7 +346,7 @@ unsafe fn agg_unnest_run_arms_impl(
         let n = (&*cohort.cast::<CSiftAggFuseCohort>()).narms.max(0) as usize;
         let arms_p: *const CSiftAggScanArm = arms.cast();
         let arms_sl = opt_slice(arms_p, n);
-        let u_raw = u_pg_alloc_rs(
+        let u_raw = pg_alloc_rs(
             ptr::null_mut(),
             ptr::null_mut(),
             0,
@@ -369,12 +369,7 @@ unsafe fn agg_unnest_run_arms_impl(
         };
         let mut sch: *const CSiftColSchema = ptr::null();
         if !index.is_null() {
-            let mut lv = CUnLeaves {
-                schema: ptr::null(),
-                first: ptr::null(),
-                key_leaf: ptr::null(),
-            };
-            u_pg_host_leaves(index.cast(), false, &mut lv)?;
+            let lv = u_pg_host_leaves(index.cast(), false)?;
             sch = lv.schema;
         }
         let mut first_shared: c_int = -1;
@@ -410,7 +405,7 @@ unsafe fn agg_unnest_run_arms_impl(
                 continue;
             }
             xtest_open_inner(ui);
-            u_pg_map_begin(ui, &mut maps[i])?;
+            maps[i] = u_pg_map_begin(ui)?;
             if first_shared < 0 && ui.ps.npred > 0 && !ui.ps.pred.is_null() {
                 let p: *const SiftColPred = ui.ps.pred.cast();
                 sh.preds = opt_slice(p, ui.ps.npred as usize).to_vec();

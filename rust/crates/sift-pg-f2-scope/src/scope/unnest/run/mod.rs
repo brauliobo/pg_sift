@@ -82,7 +82,7 @@ pub(crate) unsafe fn elem_vecs(
                 u.elem_kdict[s][c].gen_id = 0;
                 ev[c] = CSiftVec {
                     r#type: SVEC_DICT32,
-                    data: es.child_data[pc].cast_mut().cast(),
+                    data: es.child_data[pc] as *mut _,
                     valid: es.child_valid[pc].cast_mut(),
                     len: es.n_elems.min(u32::from(u16::MAX)) as u16,
                     dict: (&raw const u.elem_kdict[s][c].d).cast(),
@@ -115,11 +115,14 @@ pub(crate) unsafe fn elem_vecs(
             let valid = pg_alloc_slice::<u64>(u.bcx, vw, true)?;
             let ord = ord_p.cast::<i64>();
             let lay = &es.layout;
-            for p in 0..(lay.n_parents as usize) {
-                let (lo, hi) = (*lay.offsets.add(p), *lay.offsets.add(p + 1));
+            let offsets = crate::guard::opt_slice(lay.offsets, lay.n_parents as usize + 1);
+            let ordinals = crate::guard::opt_slice_mut(ord, ne);
+            let validity = crate::guard::opt_slice_mut(valid, vw);
+            for pair in offsets.windows(2) {
+                let (lo, hi) = (pair[0], pair[1]);
                 for e in lo..hi {
-                    *ord.add(e as usize) = i64::from(e - lo + 1);
-                    *valid.add((e >> 6) as usize) |= 1u64 << (e & 63);
+                    ordinals[e as usize] = i64::from(e - lo + 1);
+                    validity[(e >> 6) as usize] |= 1u64 << (e & 63);
                 }
             }
             ev[ord_slot as usize] = CSiftVec {
@@ -143,16 +146,13 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
     mut hi: u32,
     v: &mut CSiftVec,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if v.r#type != SVEC_DICT32 || v.dict.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if u.mat_cx.is_null() {
             let parent = u_pg_mcxt_ctx(u.bcx, 0);
-            u.mat_cx = sift_f2agg_mcxt_create(parent, c"sift f2 unnest dict mat".as_ptr(), err);
-            if u.mat_cx.is_null() {
-                return status_from_err(err);
-            }
+            u.mat_cx = u_pg_mcxt_create_rs(parent, c"sift f2 unnest dict mat")?;
         }
         if u.mat_gen != es.gcx_gen {
             MemoryContextReset(u.mat_cx);
@@ -191,26 +191,17 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
             u.mat_reserved += need;
         }
         if u.mat[su][cu].dict_sv.is_null() {
-            let mut dsv: *mut crate::shared::CSiftStrView = ptr::null_mut();
-            let st = sift_r3_granule_dict_views(
-                v.dict.cast(),
-                u.mat_cx.cast(),
-                (&raw mut dsv).cast(),
-                err,
-            );
-            if st != SiftStatus::Ok {
-                return st;
-            }
-            u.mat[su][cu].dict_sv = dsv;
+            u.mat[su][cu].dict_sv =
+                crate::scope::leaf::call_host_init(ptr::null_mut(), |out, err| {
+                    sift_r3_granule_dict_views(v.dict.cast(), u.mat_cx.cast(), out, err)
+                })?
+                .cast();
         }
         if u.mat[su][cu].out.is_null() {
             let sz = ((es.n_elems as usize) * size_of::<crate::shared::CSiftStrView>()).max(1)
                 + UN_VEC_PAD;
-            let op = u_pg_alloc(u.mat_cx, ptr::null_mut(), 0, sz, UN_VEC_ALIGN, false, err);
-            if op.is_null() {
-                return status_from_err(err);
-            }
-            u.mat[su][cu].out = op.cast();
+            u.mat[su][cu].out =
+                pg_alloc_rs(u.mat_cx, ptr::null_mut(), 0, sz, UN_VEC_ALIGN, false)?.cast();
         }
         if hi > es.n_elems {
             hi = es.n_elems;
@@ -232,13 +223,13 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
             m.lo = lo;
             m.hi = hi;
             m.has_range = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if lo >= m.lo && hi <= m.hi {
             v.r#type = SVEC_STRVIEW;
             v.data = m.out.cast();
             v.dict = ptr::null();
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut mat_span = |a: u32, b_end: u32| {
             let mut tmp = *v;
@@ -262,8 +253,8 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
         v.r#type = SVEC_STRVIEW;
         v.data = m.out.cast();
         v.dict = ptr::null();
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(super) unsafe fn expand_unnest_loop(
     u: &mut CUnRun,
@@ -343,7 +334,7 @@ pub(crate) unsafe fn unnest_batch_inner(
         if !u.rows.is_null() {
             u.tidv = CSiftVec {
                 r#type: SVEC_I64,
-                data: b.tid.cast_mut().cast(),
+                data: b.tid as *mut _,
                 len: n,
                 all_valid: true,
                 dense: true,
@@ -788,8 +779,7 @@ unsafe fn agg_unnest_run_impl(
         )?;
         let res = if active {
             (|| -> Result<(), sift_host::SiftError> {
-                let mut map = ptr::null_mut();
-                u_pg_map_begin(u, &mut map)?;
+                let map = u_pg_map_begin(u)?;
                 unnest_pull_begin_inner(u, map, snap)?;
                 if map.is_null() && !star.is_null() {
                     u_pg_star_attach(star.cast(), u.pipe.cast(), true)?;

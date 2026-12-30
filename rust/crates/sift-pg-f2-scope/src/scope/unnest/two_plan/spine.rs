@@ -249,7 +249,7 @@ pub(crate) unsafe fn outer_add_lit(
                     return Ok(());
                 }
             }
-            let copy = u_pg_alloc_rs(
+            let copy = pg_alloc_rs(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 0,
@@ -397,12 +397,8 @@ unsafe fn spine_build(
                         let mut ci = CUNodeInfo::default();
                         u_pg_node_unpack(arm.out[att].constant.cast(), false, &mut ci);
                         if var_key[s] >= 0 {
-                            t_pg_genkeys_intern(
-                                codes,
-                                var_key[s],
-                                ci.val,
-                                &mut sm.src_const[a][s],
-                            )?;
+                            sm.src_const[a][s] =
+                                t_pg_genkeys_intern(codes.cast(), var_key[s], ci.val)?;
                         } else {
                             outer_add_lit(out, ct, ci.val, &mut sm.src_const[a][s])?;
                         }
@@ -445,12 +441,8 @@ unsafe fn spine_build(
                         if is_outer_fixed_type(st) {
                             sm.join_keys[jbase + s] = outer_datum_word(st, rk);
                         } else if var_key[s] >= 0 {
-                            t_pg_genkeys_intern(
-                                codes,
-                                var_key[s],
-                                rk,
-                                &mut sm.join_keys[jbase + s],
-                            )?;
+                            sm.join_keys[jbase + s] =
+                                t_pg_genkeys_intern(codes.cast(), var_key[s], rk)?;
                         } else {
                             outer_add_lit(out, st, rk, &mut sm.join_keys[jbase + s])?;
                         }

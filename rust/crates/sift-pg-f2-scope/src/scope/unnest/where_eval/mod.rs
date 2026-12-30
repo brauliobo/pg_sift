@@ -317,15 +317,7 @@ pub(crate) unsafe fn where_preds_inner(
 ) -> Result<(), SiftError> {
     unsafe {
         if u.table {
-            let mut store = ptr::null();
-            u_pg_rel_meta(
-                u.host.cast(),
-                &mut store,
-                true,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )?;
+            let (store, ..) = u_pg_rel_meta(u.host.cast(), ptr::null(), true)?;
             let cur_cx = u_pg_mcxt_ctx(ptr::null_mut(), 1);
             let mut q = CSiftStoreQuals::default();
             let (x_where, jsonqual) = ((*u.x).r#where, (*u.spec).jsonqual);
@@ -527,12 +519,9 @@ unsafe fn agg_or_zone_test_impl(
     first: *const i32,
     estate: *mut sift_abi::PgExecutorState,
     or_expr: *const c_void,
-    out: *mut CSiftColPrune,
-    ok_out: &mut bool,
-) -> Result<(), SiftError> {
+) -> Result<Option<CSiftColPrune>, SiftError> {
     unsafe {
         let sch = &*schema.cast::<CSiftColSchema>();
-        let out_p = out.cast::<CSiftColPrune>();
         let mut keys: [CScanKeyData; INDEX_MAX_KEYS] = FromZeros::new_zeroed();
         let mut oe = false;
         let mut n = 0usize;
@@ -549,11 +538,10 @@ unsafe fn agg_or_zone_test_impl(
             &mut n,
         )?;
         if oe {
-            return or_empty_zone(sch, out_p, ok_out);
+            return or_empty_zone(sch);
         }
         if n == 0 {
-            *ok_out = false;
-            return Ok(());
+            return Ok(None);
         }
         let preds = pg_alloc_slice::<SiftColPred>(ptr::null_mut(), n, false)?;
         let (_store_io, td, hdrless, _natts) = pg_rel_meta_query(host, store, false)?;
@@ -576,18 +564,17 @@ unsafe fn agg_or_zone_test_impl(
             )
         })?;
         if !kp_ok {
-            return or_empty_zone(sch, out_p, ok_out);
+            return or_empty_zone(sch);
         }
         let kept = sift_col_preds_keep(preds, n as c_int);
         if kept == 0 {
-            *ok_out = false;
-            return Ok(());
+            return Ok(None);
         }
-        *out_p = FromZeros::new_zeroed();
-        (*out_p).preds = preds.cast();
-        (*out_p).npreds = kept;
-        *ok_out = true;
-        Ok(())
+        Ok(Some(CSiftColPrune {
+            preds: preds.cast(),
+            npreds: kept,
+            ..FromZeros::new_zeroed()
+        }))
     }
 }
 
@@ -605,7 +592,12 @@ pub unsafe fn sift_rs_agg_or_zone_test(
     }: SiftRsAggOrZoneTestArgs<'_, '_>,
 ) -> SiftStatus {
     sift_pg_base::ffi_guard!(err, {
-        unsafe { agg_or_zone_test_impl(host, store, schema, first, estate, or_expr, out, ok_out) }
+        let zone = unsafe { agg_or_zone_test_impl(host, store, schema, first, estate, or_expr) }?;
+        *ok_out = zone.is_some();
+        if let Some(zone) = zone {
+            unsafe { *out = zone };
+        }
+        Ok(())
     })
 }
 

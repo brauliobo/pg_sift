@@ -102,7 +102,7 @@ impl UnParState {
                 continue;
             }
             let v = CSiftVec {
-                data: es.child_data[c].cast_mut().cast(),
+                data: es.child_data[c] as *mut _,
                 valid: es.child_valid[c].cast_mut(),
                 sel: ptr::null_mut(),
                 len: 0,

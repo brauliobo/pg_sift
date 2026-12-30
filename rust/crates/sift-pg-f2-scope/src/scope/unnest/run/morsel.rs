@@ -36,7 +36,10 @@ unsafe extern "C" fn um_try_granule(
         if !p.map_tried {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
             p.map_tried = true;
-            let st = sift_pg_base::guard::run_ffi(err, || u_pg_map_begin(&mut p.u, &mut p.map));
+            let st = sift_pg_base::guard::run_ffi(err, || {
+                p.map = u_pg_map_begin(&mut p.u)?;
+                Ok(())
+            });
             drop(_mcxt);
             if st != SiftStatus::Ok {
                 return false;
@@ -72,15 +75,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
             return status_from_err(err);
         }
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let p_raw = u_pg_alloc(
-            cx,
-            ptr::null_mut(),
-            0,
-            size_of::<UMorselState>(),
-            64,
-            true,
-            err,
-        );
+        let p_raw = crate::host::pg_mcxt_alloc(cx, size_of::<UMorselState>(), 64, true, err);
         if p_raw.is_null() {
             return status_from_err(err);
         }
@@ -133,7 +128,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_plan(
         }
         if p.u.where_empty {
             if let Some(o) = out.as_mut() {
-                let rbuf = u_pg_alloc(ptr::null_mut(), ptr::null_mut(), 0, 456, 0, false, err);
+                let rbuf = crate::host::pg_mcxt_alloc(ptr::null_mut(), 456, 0, false, err);
                 if rbuf.is_null() {
                     return status_from_err(err);
                 }

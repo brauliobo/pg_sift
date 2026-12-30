@@ -662,7 +662,7 @@ pub(crate) unsafe fn fetch_edge_cubes(
             0,
             nb as u32,
             span,
-            members.as_ptr().cast_mut().cast(),
+            members.as_ptr() as *mut _,
             out.as_mut_ptr().cast(),
             has.as_mut_ptr().cast(),
             ptr::null_mut(),

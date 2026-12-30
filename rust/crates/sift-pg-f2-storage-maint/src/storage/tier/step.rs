@@ -133,11 +133,14 @@ impl TierManifestWalk {
             guard: core::cell::Cell::new(None),
         })
     }
-    fn enter(&self, i: usize) -> *const CSiftPartitionEntry {
+    fn entries(&self) -> &[CSiftPartitionEntry] {
+        unsafe { sift_pg_base::guard::opt_slice(self.all.entries, self.all.n.max(0) as usize) }
+    }
+    fn enter(&self, i: usize) -> CSiftPartitionEntry {
         unsafe {
             self.guard
                 .set(Some(sift_pg_base::pg::PgMcxtGuard::switch(self.cx)));
-            self.all.entries.add(i)
+            self.entries()[i]
         }
     }
     fn leave(&self) -> Result<(), SiftError> {
@@ -191,16 +194,16 @@ fn time_dirty(
     tier_op(12, &mut op)?;
     Ok(op.b0)
 }
-pub(crate) struct TierPartLockGuard(pub(crate) *mut c_void, pub(crate) u64);
+pub(crate) struct TierPartLockGuard(pub(crate) *mut sift_abi::HostRel, pub(crate) u64);
 impl Drop for TierPartLockGuard {
     fn drop(&mut self) {
-        unlock_op(self.0.cast(), 1, self.1);
+        unlock_op(self.0, 1, self.1);
     }
 }
-struct CompLockGuard(*mut c_void, u64);
+struct CompLockGuard(*mut sift_abi::HostRel, u64);
 impl Drop for CompLockGuard {
     fn drop(&mut self) {
-        unlock_op(self.0.cast(), 2, self.1);
+        unlock_op(self.0, 2, self.1);
     }
 }
 fn ttl_commit(
@@ -242,15 +245,15 @@ fn ttl_commit(
                 plan.ndrop = 0;
             }
         }
-        struct RelExclGuard(*mut c_void, bool);
+        struct RelExclGuard(*mut sift_abi::HostRel, bool);
         impl Drop for RelExclGuard {
             fn drop(&mut self) {
                 if self.1 {
-                    unlock_op(self.0.cast(), 0, 0);
+                    unlock_op(self.0, 0, 0);
                 }
             }
         }
-        let _rg = RelExclGuard(s.rel.cast(), locked_rel);
+        let _rg = RelExclGuard(s.rel, locked_rel);
         let by_gen: HashMap<u64, &CSiftPartDesc> = parts.iter().map(|p| (p.part_gen, p)).collect();
         let mut upd = Vec::with_capacity((plan.nmark + plan.nunmark).max(0) as usize);
         for &g in opt_slice(plan.mark_gens, plan.nmark.max(0) as usize) {
@@ -295,10 +298,10 @@ fn ttl_commit(
             let mut cop = CTierPgOp {
                 rel: s.rel,
                 u0: e.part_id,
-                p0: e.key_lo.as_ptr().cast_mut().cast(),
+                p0: e.key_lo.as_ptr() as *mut _,
                 p1: plan.drop_gens.cast(),
                 n0: plan.ndrop,
-                p2: upd.as_ptr().cast_mut().cast(),
+                p2: upd.as_ptr() as *mut _,
                 n1: upd.len() as i32,
                 s0: rop.p2.cast(),
                 i0: i64::from(rop.n2),
@@ -339,7 +342,7 @@ pub(crate) fn ttl_cut(
                 ..Default::default()
             };
             tier_op(11, &mut lop)?;
-            let _plg = TierPartLockGuard(s.rel.cast(), listed.part_id);
+            let _plg = TierPartLockGuard(s.rel, listed.part_id);
             let eopt = entry_locked(s.rel, listed)?;
             if let Some(ref e) = eopt
                 && !time_dirty(s.rel, e, slot)?
@@ -365,7 +368,7 @@ pub(crate) fn ttl_cut(
                 rel: s.rel,
                 store: s.store,
                 e: &e,
-                p0: gens.as_ptr().cast_mut().cast(),
+                p0: gens.as_ptr() as *mut _,
                 n0: gens.len() as i32,
                 n1: slot,
                 i0: cutoff,
@@ -386,14 +389,14 @@ pub(crate) struct TtlRunner {
 }
 impl TtlPartitions for TtlRunner {
     fn count(&mut self) -> Result<usize, SiftError> {
-        Ok(self.walk.all.n.max(0) as usize)
+        Ok(self.walk.entries().len())
     }
     fn cut(&mut self, partition: usize) -> Result<(), SiftError> {
-        let listed = unsafe { *self.walk.enter(partition) };
+        let listed = self.walk.enter(partition);
         ttl_cut(&self.s, self.slot, self.cutoff, &listed)
     }
     fn lock(&mut self, partition: usize) -> Result<bool, SiftError> {
-        let pid = unsafe { (*self.walk.all.entries.add(partition)).part_id };
+        let pid = self.walk.entries()[partition].part_id;
         let mut op = CTierPgOp {
             rel: self.s.rel,
             n0: 1,
@@ -404,7 +407,7 @@ impl TtlPartitions for TtlRunner {
         Ok(op.b0)
     }
     fn expire(&mut self, partition: usize) -> Result<(), SiftError> {
-        let listed = unsafe { *self.walk.all.entries.add(partition) };
+        let listed = self.walk.entries()[partition];
         let mut lop = CTierPgOp {
             rel: self.s.rel,
             n0: 0,
@@ -412,14 +415,14 @@ impl TtlPartitions for TtlRunner {
             ..Default::default()
         };
         tier_op(11, &mut lop)?;
-        let _plg = TierPartLockGuard(self.s.rel.cast(), listed.part_id);
+        let _plg = TierPartLockGuard(self.s.rel, listed.part_id);
         if let Some(e) = entry_locked(self.s.rel, &listed)? {
             ttl_commit(&self.s, self.slot, self.cutoff, &e)?;
         }
         Ok(())
     }
     fn unlock(&mut self, partition: usize) -> Result<(), SiftError> {
-        let pid = unsafe { (*self.walk.all.entries.add(partition)).part_id };
+        let pid = self.walk.entries()[partition].part_id;
         unlock_op(self.s.rel, 2, pid);
         Ok(())
     }
@@ -463,7 +466,7 @@ fn commit_tiered(
         if !lop.b0 {
             return Ok(());
         }
-        let _clg = CompLockGuard(s.rel.cast(), listed.part_id);
+        let _clg = CompLockGuard(s.rel, listed.part_id);
         let mut plop = CTierPgOp {
             rel: s.rel,
             n0: 0,
@@ -471,7 +474,7 @@ fn commit_tiered(
             ..Default::default()
         };
         tier_op(11, &mut plop)?;
-        let _plg = TierPartLockGuard(s.rel.cast(), listed.part_id);
+        let _plg = TierPartLockGuard(s.rel, listed.part_id);
         let Some(e) = mf_find_entry(s.rel, listed.part_id, listed.key_lo.as_ptr())? else {
             return Ok(());
         };
@@ -517,7 +520,7 @@ fn commit_tiered(
                 e: &e,
                 p0: parts_raw.cast(),
                 n0: np,
-                p1: gens.as_ptr().cast_mut().cast(),
+                p1: gens.as_ptr() as *mut _,
                 n1: gens.len() as i32,
                 b0: false,
                 ..Default::default()
@@ -526,11 +529,11 @@ fn commit_tiered(
             let mut cop = CTierPgOp {
                 rel: s.rel,
                 u0: e.part_id,
-                p0: e.key_lo.as_ptr().cast_mut().cast(),
-                p2: remote.as_ptr().cast_mut().cast(),
+                p0: e.key_lo.as_ptr() as *mut _,
+                p2: remote.as_ptr() as *mut _,
                 n1: remote.len() as i32,
                 b0: true,
-                p3: kept_refs.as_ptr().cast_mut().cast(),
+                p3: kept_refs.as_ptr() as *mut _,
                 n2: kept_refs.len() as i32,
                 s0: rop.p2.cast(),
                 i0: i64::from(rop.n2),
@@ -695,11 +698,11 @@ pub(crate) struct TierOutRunner<'a> {
 }
 impl TierPartitions for TierOutRunner<'_> {
     fn count(&mut self) -> Result<usize, SiftError> {
-        Ok(self.walk.all.n.max(0) as usize)
+        Ok(self.walk.entries().len())
     }
     fn enter(&mut self, partition: usize, budget: usize) -> Result<Option<usize>, SiftError> {
         unsafe {
-            let listed = *self.walk.enter(partition);
+            let listed = self.walk.enter(partition);
             self.uploaded.clear();
             self.refs.clear();
             self.parts.clear();

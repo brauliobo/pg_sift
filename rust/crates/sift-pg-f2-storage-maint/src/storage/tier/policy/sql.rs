@@ -123,7 +123,7 @@ fn require_superuser(what: &str) -> Result<(), SiftError> {
 }
 fn interval_us(iv: *const sift_abi::handles::Interval) -> Result<i64, SiftError> {
     let mut op = CTierPgOp {
-        p0: iv.cast_mut().cast(),
+        p0: iv as *mut _,
         ..Default::default()
     };
     unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(7, &mut op) };

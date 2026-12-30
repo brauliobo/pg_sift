@@ -162,7 +162,7 @@ pub unsafe fn key_months(
                             0,
                             nb as u32,
                             ScopeSpanC::ALL,
-                            batch.as_ptr().cast_mut().cast(),
+                            batch.as_ptr() as *mut _,
                             cubes.as_mut_ptr().cast(),
                             has.as_mut_ptr().cast(),
                             ptr::null_mut(),

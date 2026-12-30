@@ -146,7 +146,7 @@ unsafe fn heap_next_chunk(
         let st = &*h.st;
         if st.rec.is_null() {
             let w = sift_gather_width(st.etype[0]);
-            let dp = u_pg_alloc_rs(
+            let dp = pg_alloc_rs(
                 u.ccx,
                 ptr::null_mut(),
                 0,
@@ -154,7 +154,7 @@ unsafe fn heap_next_chunk(
                 UN_VEC_ALIGN,
                 true,
             )?;
-            let vp = u_pg_alloc_rs(
+            let vp = pg_alloc_rs(
                 u.ccx,
                 ptr::null_mut(),
                 0,
@@ -569,7 +569,7 @@ unsafe fn heap_flags(
                     break;
                 }
                 let late = if !u.st[s].rec.is_null() {
-                    let lp = u_pg_alloc_rs(
+                    let lp = pg_alloc_rs(
                         u.ccx,
                         ptr::null_mut(),
                         0,

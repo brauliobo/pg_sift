@@ -227,11 +227,12 @@ pub(crate) unsafe fn sift_tier_cache_slot_gen(
     off: u64,
     len: u64,
 ) -> u64 {
-    let mut gen_out = 0u64;
     unsafe {
-        pg_global::result(|| sift_rs_tier_cache_slot_gen(&*c, &*ref_p, off, len, &mut gen_out));
+        pg_global::result_out(0, |generation| {
+            *generation = sift_rs_tier_cache_slot_gen(&*c, &*ref_p, off, len);
+            Ok(())
+        })
     }
-    gen_out
 }
 pub(crate) unsafe fn sift_tier_cache_has_range(
     c: *mut CSiftTierCache,
@@ -239,11 +240,12 @@ pub(crate) unsafe fn sift_tier_cache_has_range(
     off: u64,
     len: u64,
 ) -> bool {
-    let mut has = false;
     unsafe {
-        pg_global::result(|| sift_rs_tier_cache_has_range(c, ref_p, off, len, &mut has));
+        pg_global::result_out(false, |has| {
+            *has = sift_rs_tier_cache_has_range(c, ref_p, off, len)?;
+            Ok(())
+        })
     }
-    has
 }
 pub unsafe extern "C" fn sift_tier_cache_read_staged(
     c: *mut CSiftTierCache,

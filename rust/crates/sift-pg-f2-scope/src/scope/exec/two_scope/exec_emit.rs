@@ -442,7 +442,7 @@ unsafe fn emit_one_target(
                 outer_group.cast(),
                 (&raw mut bs).cast(),
                 keyvec.as_mut_ptr().cast(),
-                acc.as_ptr().cast_mut().cast(),
+                acc.as_ptr() as *mut _,
                 0,
             )
         } else {
