@@ -1,6 +1,6 @@
 use crate::abi::agg::{CAggAcc, CSiftKeyDict};
 use crate::abi::spec::CSiftAggCall;
-use crate::abi::vec::SVEC_DICT32;
+use crate::abi::svec_typed::SvecPtr;
 use crate::common::{agg_class_of_oid, agg_col_class, agg_kind_distinct, vec_int_at, vec_is_valid};
 use crate::consts::{
     SAGG_AVG_DISTINCT, SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT_DISTINCT, SAGG_SUM_DISTINCT,
@@ -9,6 +9,7 @@ pub use crate::distinct::dict_seen::sift_dictseen_fits;
 pub use crate::distinct::key::{sift_dkey_free, sift_dkey_init};
 use crate::group::abi::{CAggDictSlot, CAggFusedGroup, CAggSet, CSiftAggGroup};
 use crate::group::dist_tiered::{DIST_PHASE_FINISHED, group_dist_live_bytes, sift_rs_group_dist_fused_init};
+use crate::leaf::{sift_r3_dist_dict_batch, sift_r3_dist_dict_part};
 use crate::shared::exec_abi_vec::CSiftVec;
 pub use GroupDictSrc as CSiftDictSrc;
 use core::ffi::c_void;
@@ -37,12 +38,11 @@ struct DistKeyHdr {
 pub type AggDistKeyFn = unsafe extern "C" fn(*mut c_void, u32, u32, *const c_void, u32);
 pub use crate::leaf::{
     sift_distinct_bytes, sift_distinct_count, sift_distinct_free, sift_distinct_reset, sift_distinct_set_budget,
-    sift_distinct_stats, sift_r3_dist_add_dkey, sift_r3_dist_add_raw, sift_r3_dist_add_u64, sift_r3_dist_dict_batch,
-    sift_r3_dist_dict_create, sift_r3_dist_dict_exact, sift_r3_dist_dict_part, sift_r3_dist_dict_rows,
-    sift_r3_dist_finish_add_fn, sift_r3_dist_finish_d, sift_r3_dist_flat_add_u64, sift_r3_dist_flat_create,
-    sift_r3_dist_flat_move, sift_r3_dist_fold_value_pg, sift_r3_dist_genkeys_is, sift_r3_dist_gflat_add_batch,
-    sift_r3_dist_gflat_create, sift_r3_dist_gflat_move, sift_r3_dist_hash_budget, sift_r3_dist_plain_row,
-    sift_r3_dist_row_to_dist_pg,
+    sift_distinct_stats, sift_r3_dist_add_dkey, sift_r3_dist_add_raw, sift_r3_dist_add_u64, sift_r3_dist_dict_create,
+    sift_r3_dist_dict_rows, sift_r3_dist_finish_add_fn, sift_r3_dist_finish_d, sift_r3_dist_flat_add_u64,
+    sift_r3_dist_flat_create, sift_r3_dist_flat_move, sift_r3_dist_fold_value_pg, sift_r3_dist_genkeys_is,
+    sift_r3_dist_gflat_add_batch, sift_r3_dist_gflat_create, sift_r3_dist_gflat_move, sift_r3_dist_hash_budget,
+    sift_r3_dist_plain_row, sift_r3_dist_row_to_dist_pg,
 };
 #[inline]
 pub unsafe fn sift_du64_count(d: *const u8) -> u64 {
@@ -445,14 +445,14 @@ pub unsafe fn sift_rs_group_dist_plain(
                 }
                 let d = if !has_put { group_dist_dist_of(g, set)? } else { ptr::null_mut() };
                 let nxcols = a.nxcols;
-                if v.r#type == SVEC_DICT32 && nxcols == 0 {
+                if let Some(SvecPtr::Dict32(codes)) = SvecPtr::from_vec(v)
+                    && nxcols == 0
+                {
                     let ds = dict_slot(g, set, slot)?;
                     let kd = &*v.dict.cast::<CSiftKeyDict>();
                     let src = CSiftDictSrc { r#gen: kd.gen_id, n: kd.d.n, off: kd.d.off, bytes: kd.d.bytes.cast() };
-                    let mut handled = false;
                     let valid_p = if v.all_valid { ptr::null() } else { v.valid };
-                    sift_r3_dist_dict_batch(ds, &src, v.data.cast(), take, valid_p, n_raw, &mut handled)?;
-                    if handled {
+                    if sift_r3_dist_dict_batch(ds, &src, codes, take, valid_p, n_raw)? {
                         return Ok(());
                     }
                 }

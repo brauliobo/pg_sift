@@ -95,95 +95,42 @@ unsafe fn try_with_dict<T: Copy>(
     fn_cb: Option<AggDistKeyFn>,
     arg: *mut c_void,
     run: impl FnOnce(*mut crate::vexpr::host::CSiftDictSeen, *const c_void, *mut c_void) -> T,
-    write: impl FnOnce(T),
-) -> Result<(), sift_host::SiftError> {
+) -> Result<T, sift_host::SiftError> {
     let mut ctx = DictEmitCtx { ds, fn_cb, arg, st: Ok(()) };
     let emit = if fn_cb.is_some() { drain_emit_cb } else { dict_emit_cb };
     let value =
         unsafe { super::direct::try_pg(|| run((*ds).seen.cast(), (emit as *const ()).cast(), (&raw mut ctx).cast()))? };
     ctx.st?;
-    write(value);
-    Ok(())
+    Ok(value)
 }
-pub unsafe fn sift_r3_dist_dict_batch(
+pub(crate) unsafe fn sift_r3_dist_dict_batch(
     ds: *mut CAggDictSlot,
     src: &CSiftDictSrc,
-    codes: *const c_void,
+    codes: *const u32,
     take: *const u64,
     valid: *const u64,
     n_raw: u16,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { dist_dict_batch(ds, src, codes, take, valid, n_raw, ok_out) }
-}
-pub(crate) unsafe fn dist_dict_batch(
-    ds: *mut CAggDictSlot,
-    src: *const CSiftDictSrc,
-    codes: *const c_void,
-    take: *const u64,
-    valid: *const u64,
-    n_raw: u16,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, SiftError> {
     unsafe {
-        try_with_dict(
-            ds,
-            None,
-            ptr::null_mut(),
-            |d, emit, arg| {
-                crate::vexpr::host::sift_dictseen_batch(d, src.cast(), codes.cast(), take, valid, n_raw, emit, arg)
-            },
-            |ok| *ok_out = ok,
-        )
+        try_with_dict(ds, None, ptr::null_mut(), |d, emit, arg| {
+            crate::vexpr::host::sift_dictseen_batch(d, ptr::from_ref(src).cast(), codes, take, valid, n_raw, emit, arg)
+        })
     }
 }
-pub unsafe fn sift_r3_dist_dict_part(
-    ds: *mut CAggDictSlot,
-    src: *const CSiftDictSrc,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { dist_dict_part(ds, src) }
-}
-pub(crate) unsafe fn dist_dict_part(
-    ds: *mut CAggDictSlot,
-    src: *const CSiftDictSrc,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_r3_dist_dict_part(ds: *mut CAggDictSlot, src: *const CSiftDictSrc) -> Result<(), SiftError> {
     unsafe {
-        try_with_dict(
-            ds,
-            None,
-            ptr::null_mut(),
-            |d, emit, arg| crate::vexpr::host::sift_dictseen_part(d, src.cast(), emit, arg),
-            |_| {},
-        )
+        try_with_dict(ds, None, ptr::null_mut(), |d, emit, arg| {
+            crate::vexpr::host::sift_dictseen_part(d, src.cast(), emit, arg)
+        })
     }
 }
-pub unsafe fn sift_r3_dist_dict_exact(
-    ds: *mut CAggDictSlot,
-    ok_out: &mut bool,
-    n_out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { dist_dict_exact(ds, ok_out, n_out) }
-}
-pub(crate) unsafe fn dist_dict_exact(
-    ds: *mut CAggDictSlot,
-    ok_out: &mut bool,
-    n_out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_r3_dist_dict_exact(ds: *mut CAggDictSlot) -> Result<(bool, u64), SiftError> {
     unsafe {
-        try_with_dict(
-            ds,
-            None,
-            ptr::null_mut(),
-            |d, emit, arg| {
-                let mut n = 0;
-                let ok = crate::vexpr::host::sift_dictseen_exact(d, emit, arg, &mut n);
-                (ok, n)
-            },
-            |(ok, n)| {
-                *ok_out = ok;
-                *n_out = n;
-            },
-        )
+        try_with_dict(ds, None, ptr::null_mut(), |d, emit, arg| {
+            let mut n = 0;
+            let ok = crate::vexpr::host::sift_dictseen_exact(d, emit, arg, &mut n);
+            (ok, n)
+        })
     }
 }
 pub(crate) unsafe fn dist_dict_drain_one(
@@ -191,15 +138,7 @@ pub(crate) unsafe fn dist_dict_drain_one(
     fn_cb: AggDistKeyFn,
     arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        try_with_dict(
-            ds,
-            Some(fn_cb),
-            arg,
-            |d, emit, ctx| crate::vexpr::host::sift_dictseen_drain(d, emit, ctx),
-            |_| {},
-        )
-    }
+    unsafe { try_with_dict(ds, Some(fn_cb), arg, |d, emit, ctx| crate::vexpr::host::sift_dictseen_drain(d, emit, ctx)) }
 }
 pub unsafe fn sift_r3_dist_plain_row(
     g: *mut CSiftAggGroup,

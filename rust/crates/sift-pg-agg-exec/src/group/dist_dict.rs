@@ -1,4 +1,5 @@
 use crate::abi::agg::{CAggSet, CSiftAggGroup, CSiftKeyDict};
+use crate::abi::svec_typed::SvecSlice;
 use crate::abi::vec::CSiftAggSlot64;
 use crate::c::sift_host_free;
 use crate::common::{pg_alloc_bytes, vec_is_valid};
@@ -67,7 +68,6 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
         let fclause = (*spec.agg.add(j as usize)).fclause;
         let fbits = if fclause > 0 && g.filters_active { sift_fmasks_bits(g.fmasks, fclause - 1) } else { ptr::null() };
         let v = &*(*argvec.add(j as usize));
-        let codes = v.data.cast::<u32>();
         let kd = &*v.dict.cast::<CSiftKeyDict>();
         let src_bytes = *kd.d.off.add(kd.d.n as usize);
         let slot_idx = (*g.dslot.add(j as usize)) as usize;
@@ -96,8 +96,8 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
             pairs.bytes = src_bytes;
             pairs.ht_gen = ht_gen;
         }
-        let (sel, gslots, mut nm) = (g.sel.as_ptr(), g.slots.as_ptr(), 0usize);
-        for (k, &r) in sift_pg_base::guard::opt_slice(sel, usize::from(n)).iter().enumerate() {
+        let mut nm = 0usize;
+        for (&r, &slot) in g.sel[..usize::from(n)].iter().zip(&g.slots) {
             let ru = usize::from(r);
             if !fbits.is_null() && (((*fbits.add(ru >> 6)) >> (ru & 63)) & 1) == 0 {
                 continue;
@@ -105,8 +105,10 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
             if !vec_is_valid(v, ru) {
                 continue;
             }
-            let slot = *gslots.add(k);
-            let pair = (u64::from((*slot).ext_idx) << 32) | u64::from(*codes.add(ru));
+            let Some(SvecSlice::Dict32(codes)) = SvecSlice::selected(v, ru) else {
+                return Err(SiftError::invariant("invalid distinct dictionary vector"));
+            };
+            let pair = (u64::from((*slot).ext_idx) << 32) | u64::from(codes[0]);
             if pairs.seen(pair) {
                 continue;
             }

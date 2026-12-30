@@ -1,8 +1,7 @@
 use crate::abi::agg::{CAggSet, CSiftAggGroup, CSiftKeyDict};
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
-use crate::abi::vec::{
-    CSiftBatchSel, CSiftGranuleDict, CSiftStrView, PG_MAX_ALLOC_SIZE, SVEC_DICT32, SVEC_I32, SVEC_I64,
-};
+use crate::abi::svec_typed::SvecSlice;
+use crate::abi::vec::{CSiftBatchSel, CSiftGranuleDict, PG_MAX_ALLOC_SIZE, SVEC_DICT32, SVEC_I32, SVEC_I64};
 use crate::c::{sift_host_free, sift_host_limit_get};
 use crate::common::{agg_class_of_oid, agg_col_class, int_width_of_oid, pg_alloc_bytes, vec_int_at, vec_is_valid};
 use crate::consts::{
@@ -13,6 +12,7 @@ use crate::group::cmp::{CSiftCompact, cmp_grow_peak, cmp_init, cmp_intern_h, cmp
 use crate::group::fast::{CSiftInlineKey16, sift_pack_batch};
 use crate::group::str_keys::sstr_batch;
 use crate::shared::exec_abi_vec::CSiftVec;
+use crate::views::DictView;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::NUMERICOID;
@@ -246,30 +246,28 @@ unsafe fn codes_of_part(c: &mut CSiftCompact, g: &CSiftAggGroup, kd: &CSiftKeyDi
     c.map_filled = 0;
     Ok(())
 }
-unsafe fn text_id(c: &mut CSiftCompact, kv: &CSiftVec, r: usize) -> u32 {
-    if kv.r#type == SVEC_DICT32 {
-        let d = unsafe { &*kv.dict.cast::<CSiftGranuleDict>() };
-        let code = unsafe { ptr::read_unaligned(kv.data.cast::<u32>().add(r)) } as usize;
-        let cur = unsafe { *c.code_id.add(code) };
-        if cur == CMP_NO_ID {
-            let id = unsafe {
-                let off0 = *d.off.add(code) as usize;
-                let off1 = *d.off.add(code + 1) as usize;
-                let len = (off1 - off0) as u32;
-                let p = d.bytes.add(off0);
-                let h = hash_bytes(crate::guard::opt_slice(p.cast::<u8>(), len as usize));
-                cmp_intern_h(c, h, p, len)
-            };
-            unsafe { *c.code_id.add(code) = id };
+unsafe fn text_id(c: &mut CSiftCompact, kv: &CSiftVec, r: usize) -> Result<u32, SiftError> {
+    unsafe {
+        let (code, bytes) = match SvecSlice::selected(kv, r) {
+            Some(SvecSlice::Dict32(codes)) => {
+                let code = codes[0] as usize;
+                let cached = *c.code_id.add(code);
+                if cached != CMP_NO_ID {
+                    return Ok(cached);
+                }
+                let dict = DictView::new(&*kv.dict.cast::<CSiftGranuleDict>());
+                (Some(code), dict.entry(code))
+            }
+            Some(SvecSlice::StrView(views)) => (None, views[0].as_bytes()),
+            _ => return Err(SiftError::invariant("invalid compact text vector")),
+        };
+        let id = cmp_intern_h(c, hash_bytes(bytes), bytes.as_ptr().cast(), bytes.len() as u32);
+        if let Some(code) = code {
+            *c.code_id.add(code) = id;
             c.map_filled += 1;
-            return id;
         }
-        return cur;
+        Ok(id)
     }
-    let sv = unsafe { &*kv.data.cast::<CSiftStrView>().add(r) };
-    let bytes = unsafe { sv.as_bytes() };
-    let h = hash_bytes(bytes);
-    unsafe { cmp_intern_h(c, h, bytes.as_ptr().cast(), sv.len) }
 }
 unsafe fn compact_str_fits(
     c: &mut CSiftCompact,
@@ -293,32 +291,40 @@ unsafe fn compact_str_fits(
     }
     let mut added = 0usize;
     let mut nstr = 0u32;
-    for k in 0..n {
-        let r = usize::from(g.sel[k]);
+    for &row in &g.sel[..n] {
+        let r = usize::from(row);
         if !unsafe { vec_is_valid(kv, r) } {
             continue;
         }
-        if !d_ptr.is_null() {
-            let code = unsafe { ptr::read_unaligned(kv.data.cast::<u32>().add(r)) } as usize;
-            let seen = if c.strm {
-                (unsafe { *c.code_ent.add(code) } >> 32) != 0
-            } else {
-                (unsafe { *c.code_id.add(code) }) != CMP_NO_ID
-            };
-            if seen {
-                continue;
+        match unsafe { SvecSlice::selected(kv, r) } {
+            Some(SvecSlice::Dict32(codes)) => {
+                let code = codes[0] as usize;
+                let seen = if c.strm {
+                    (unsafe { *c.code_ent.add(code) } >> 32) != 0
+                } else {
+                    (unsafe { *c.code_id.add(code) }) != CMP_NO_ID
+                };
+                if seen {
+                    continue;
+                }
+                let kd = unsafe { &*d_ptr };
+                added += unsafe { (*kd.d.off.add(code + 1) - *kd.d.off.add(code)) as usize };
             }
-            let kd = unsafe { &*d_ptr };
-            added += unsafe { (*kd.d.off.add(code + 1) - *kd.d.off.add(code)) as usize };
-        } else {
-            added += unsafe { (*kv.data.cast::<CSiftStrView>().add(r)).len } as usize;
+            Some(SvecSlice::StrView(views)) => added += views[0].len as usize,
+            _ => return Err(SiftError::invariant("invalid compact text vector")),
         }
         nstr += 1;
     }
     let peak = unsafe { cmp_grow_peak(c, added, if c.strm { 0 } else { nstr }) } as u64;
     Ok(peak <= budget)
 }
-unsafe fn key_rows(c: &mut CSiftCompact, g: &mut CSiftAggGroup, set: &CAggSet, keyvec: *const *mut CSiftVec, n: u16) {
+unsafe fn key_rows(
+    c: &mut CSiftCompact,
+    g: &mut CSiftAggGroup,
+    set: &CAggSet,
+    keyvec: *const *mut CSiftVec,
+    n: u16,
+) -> Result<(), SiftError> {
     if c.kw == 1 {
         let kv = unsafe { &*(*keyvec.add(set.kidx[0] as usize)) };
         for k in 0..usize::from(n) {
@@ -327,14 +333,14 @@ unsafe fn key_rows(c: &mut CSiftCompact, g: &mut CSiftAggGroup, set: &CAggSet, k
             let x = if !valid {
                 0i64
             } else if c.strk == 0 {
-                i64::from(unsafe { text_id(c, kv, r) })
+                i64::from(unsafe { text_id(c, kv, r)? })
             } else {
                 unsafe { vec_int_at(kv, r) }
             };
             g.ikey[k] = CSiftInlineKey16 { u64s: [x as u64, u64::from(!valid)] };
             g.hash[k] = hash1(x as u64);
         }
-        return;
+        return Ok(());
     }
     let nk = set.nk as usize;
     let mut kvs = [ptr::null_mut::<CSiftVec>(); 12];
@@ -343,7 +349,7 @@ unsafe fn key_rows(c: &mut CSiftCompact, g: &mut CSiftAggGroup, set: &CAggSet, k
     }
     if c.strk < 0 {
         unsafe { sift_pack_batch(&c.pack, kvs.as_ptr(), g.sel.as_ptr(), n, g.hash.as_mut_ptr(), g.ikey.as_mut_ptr()) };
-        return;
+        return Ok(());
     }
     let kw = c.kw as usize;
     let strk = c.strk as usize;
@@ -358,7 +364,7 @@ unsafe fn key_rows(c: &mut CSiftCompact, g: &mut CSiftAggGroup, set: &CAggSet, k
             let val = if !valid {
                 0u64
             } else if i == strk {
-                u64::from(unsafe { text_id(c, kv, r) })
+                u64::from(unsafe { text_id(c, kv, r)? })
             } else {
                 unsafe { vec_int_at(kv, r) as u64 }
             };
@@ -369,6 +375,7 @@ unsafe fn key_rows(c: &mut CSiftCompact, g: &mut CSiftAggGroup, set: &CAggSet, k
             g.hash[k] = cmp_key_hash(c, w);
         }
     }
+    Ok(())
 }
 pub unsafe fn sift_rs_group_compact_batch(
     g_raw: *mut CSiftAggGroup,
@@ -461,7 +468,7 @@ pub unsafe fn sift_rs_group_compact_batch(
             }
         }
     } else {
-        unsafe { key_rows(c, g, set, keyvec, n) };
+        unsafe { key_rows(c, g, set, keyvec, n)? };
         let kw = c.kw as usize;
         for k in 0..usize::from(n) {
             let key_ptr = if !c.rowk.is_null() { unsafe { c.rowk.add(k * kw) } } else { g.ikey[k].u64s.as_ptr() };

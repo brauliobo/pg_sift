@@ -5,9 +5,9 @@ use crate::group::abi::{CAggDistBatch, CAggSet, CSiftAggGroup, CSiftBytes, group
 use crate::group::dist::{
     dict_slot_of, dist_by_row, dist_set_budget, dist_valued, flat_add, sift_dictseen_free, sift_distinct_count,
     sift_distinct_free, sift_distinct_reset, sift_distinct_set_budget, sift_distinct_stats, sift_dkey_free,
-    sift_du64_count, sift_du64_free, sift_r3_dist_dict_exact, sift_r3_dist_dict_rows, sift_r3_dist_finish_add_fn,
-    sift_r3_dist_finish_d, sift_r3_dist_fold_value_pg, sift_r3_dist_gflat_add_batch, sift_r3_dist_gflat_create,
-    sift_r3_dist_gflat_move, sift_r3_dist_row_to_dist_pg, sift_rs_group_dist_dict_drain,
+    sift_du64_count, sift_du64_free, sift_r3_dist_dict_rows, sift_r3_dist_finish_add_fn, sift_r3_dist_finish_d,
+    sift_r3_dist_fold_value_pg, sift_r3_dist_gflat_add_batch, sift_r3_dist_gflat_create, sift_r3_dist_gflat_move,
+    sift_r3_dist_row_to_dist_pg, sift_rs_group_dist_dict_drain,
 };
 use crate::group::dist_dict::group_dist_dict_pairs_free;
 use crate::group::dist_fused::sift_rs_group_dist_fused_single;
@@ -17,6 +17,7 @@ use crate::group::dist_tiered::{
     sift_rs_group_dist_tiered_finish, sift_rs_group_dist_tiered_rows,
 };
 use crate::leaf::group_dist_put_slot_prefix;
+use crate::leaf::sift_r3_dist_dict_exact;
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::c_void;
 use core::mem::{align_of, size_of};
@@ -395,8 +396,7 @@ pub unsafe fn sift_rs_group_dist_finish(g: *mut CSiftAggGroup, err: &mut SiftErr
                         }
                         for ent in opt_slice_mut((*set).dstate.dict, nd) {
                             if !ent.seen.is_null() && !ent.mixed {
-                                let (mut ok, mut cnt) = (false, 0u64);
-                                sift_r3_dist_dict_exact(ent, &mut ok, &mut cnt)?;
+                                let (ok, cnt) = sift_r3_dist_dict_exact(ent)?;
                                 ent.direct = ok && !ent.mixed;
                                 ent.direct_n = cnt;
                             } else {
