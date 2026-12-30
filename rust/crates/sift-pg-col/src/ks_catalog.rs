@@ -364,7 +364,7 @@ pub unsafe extern "C" fn sift_keystore_word_codes(
         })
     }
 }
-pub unsafe extern "C" fn sift_keystore_intern(
+pub unsafe fn sift_keystore_intern(
     ks: *mut SiftKeyStore,
     batch: *const SiftCDict,
     pol: *const SiftCcPolicy,
@@ -377,7 +377,7 @@ pub unsafe extern "C" fn sift_keystore_find(heap: *mut HostRel, attno: i16) -> u
         sift_pg_base::pg::frame::pg_result_out(heap, 0, |out| sift_rs_ks_find(sift_cpg_rel_oid(heap), attno, out))
     }
 }
-pub unsafe extern "C" fn sift_keystore_need(
+pub unsafe fn sift_keystore_need(
     needs: *mut sift_abi::PgList,
     heap: *mut HostRel,
     attno: i16,

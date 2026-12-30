@@ -138,9 +138,9 @@ typedef struct F2AsDpredCtx
 	int32		typmod;
 } F2AsDpredCtx;
 
-#define sift_r3_rs_sort_part_next ((SiftStatus (*)(void *arg, uint64 *tid, const SiftCell **row, bool *r, SiftErrBuf *err)) sift_vtbl_f2_agg_host[63])
+#define sift_r3_rs_sort_part_next ((SiftStatus (*)(void *arg, uint64 *tid, const SiftCell **row, bool *r, SiftErrBuf *err)) sift_vtbl_f2_agg_host[54])
 extern void sift_r3_rs_cb_dispatch(uint32 id, void *a, void *b, void *c, void *d, uint64 u);
-#define sift_f2_agg_text_view ((SiftStrView (*)(const ColView *cv, int r, bool copy)) sift_vtbl_f2_agg_host[33])
+#define sift_f2_agg_text_view ((SiftStrView (*)(const ColView *cv, int r, bool copy)) sift_vtbl_f2_agg_host[24])
 extern bool sift_f2_agg_eval_const_or_runtime(const SiftAggSpec *spec, const Node *r, Datum *out, bool *isnull);
 extern bool sift_text_bytes_equal(Oid collid);
 

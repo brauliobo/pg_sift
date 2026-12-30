@@ -178,7 +178,7 @@ pub unsafe extern "C" fn sift_col_alter_reconcile(index: *mut HostRel) {
         });
     }
 }
-pub unsafe extern "C" fn sift_col_check(ck: *mut SiftCheck, indexoid: u32, heapallindexed: bool) {
+pub unsafe fn sift_col_check(ck: *mut SiftCheck, indexoid: u32, heapallindexed: bool) {
     unsafe {
         pg_global::call(|eb| {
             access::sift_cm_check_relation(
@@ -192,7 +192,7 @@ pub unsafe extern "C" fn sift_col_check(ck: *mut SiftCheck, indexoid: u32, heapa
         });
     }
 }
-pub unsafe extern "C" fn sift_col_track_reconcile(index: *mut HostRel) {
+pub unsafe fn sift_col_track_reconcile(index: *mut HostRel) {
     unsafe {
         pg_result(index, || {
             let ops = cm_col_ops(index)?;

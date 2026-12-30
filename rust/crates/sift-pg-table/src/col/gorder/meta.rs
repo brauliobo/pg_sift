@@ -220,13 +220,7 @@ fn cmp_bytes(a: &[u8], b: &[u8]) -> c_int {
         Ordering::Greater => 1,
     }
 }
-pub unsafe extern "C" fn sift_cgord_str_order(
-    a: *const c_char,
-    la: u32,
-    b: *const c_char,
-    lb: u32,
-    collid: u32,
-) -> c_int {
+pub unsafe fn sift_cgord_str_order(a: *const c_char, la: u32, b: *const c_char, lb: u32, collid: u32) -> c_int {
     unsafe {
         if let Some(compare) = load_cgord_strcmp() {
             let result = compare(a, la, b, lb, collid);

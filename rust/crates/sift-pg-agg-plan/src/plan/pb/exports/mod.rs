@@ -42,7 +42,7 @@ pub unsafe extern "C" fn sift_agg_plan_shape(
 ) -> bool {
     planner_entry(|| crate::plan::pb::core::plan_shape_rs(r.cast(), i.cast(), o.cast()))
 }
-pub unsafe extern "C" fn sift_agg_group_exprs_of(r: *mut sift_abi::HostPlannerInfo) -> *mut sift_abi::PgList {
+pub unsafe fn sift_agg_group_exprs_of(r: *mut sift_abi::HostPlannerInfo) -> *mut sift_abi::PgList {
     let r: *mut sift_abi::PgNode = r.cast();
     planner_entry(|| crate::plan::pb::core::group_exprs_of_rs(r.cast())).cast()
 }

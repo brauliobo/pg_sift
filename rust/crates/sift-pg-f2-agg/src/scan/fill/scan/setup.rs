@@ -662,7 +662,7 @@ pub(crate) unsafe fn scan_end_impl(s: *mut CAggScan) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_f2_agg_scan_end(s: *mut CAggScan) {
+pub unsafe fn sift_f2_agg_scan_end(s: *mut CAggScan) {
     unsafe {
         pg_global::result(|| scan_end_impl(s));
     }

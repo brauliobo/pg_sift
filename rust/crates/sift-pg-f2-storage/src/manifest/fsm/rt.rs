@@ -336,7 +336,7 @@ pub(crate) fn alloc_inner(rel: *mut sift_abi::HostRel, nblocks: u32) -> Result<C
         sift_rs_fsm_alloc_locked((&raw mut cg.0).cast(), nblocks)
     }
 }
-pub unsafe extern "C" fn sift_fsm_alloc(rel: *mut sift_abi::HostRel, nblocks: u32) -> CSiftExtent {
+pub unsafe fn sift_fsm_alloc(rel: *mut sift_abi::HostRel, nblocks: u32) -> CSiftExtent {
     pg_call_res(rel, || alloc_inner(rel, nblocks))
 }
 pub(crate) unsafe fn alloc_reused_locked_inner(

@@ -440,7 +440,7 @@ pub unsafe extern "C" fn sift_f2_key_marks_finish(s: *mut F2KeyMarksStream, ng: 
         sift_f2d_key_marks_sound(blob.cast(), *len, &sb.spec, ng)
     }
 }
-pub unsafe extern "C" fn sift_part_key_marks(
+pub unsafe fn sift_part_key_marks(
     p_0: *mut HostRel,
     p_1: *const sift_pg_col::host::types::CSiftPart,
     p_2: *const SiftF2Rel,

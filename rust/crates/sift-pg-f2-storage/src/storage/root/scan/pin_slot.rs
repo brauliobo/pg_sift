@@ -64,7 +64,7 @@ pub unsafe extern "C" fn sift_pin_win_json(
         ptr::null_mut()
     }
 }
-pub unsafe extern "C" fn sift_pin_win_drain(w: *mut PinWin, granules: *mut u64, parts: *mut u64, batches: *mut u64) {
+pub unsafe fn sift_pin_win_drain(w: *mut PinWin, granules: *mut u64, parts: *mut u64, batches: *mut u64) {
     unsafe {
         let wr = &mut *w;
         let (njobs, nparts, cx) = (wr.jobs.len() as u64, wr.parts.len() as u64, wr.cx);
@@ -139,7 +139,7 @@ pub unsafe extern "C" fn sift_pin_win_drain(w: *mut PinWin, granules: *mut u64, 
         pg_mcxt_delete(cx);
     }
 }
-pub unsafe extern "C" fn sift_pin_win_end(w: *mut PinWin) {
+pub unsafe fn sift_pin_win_end(w: *mut PinWin) {
     unsafe {
         let cx = (*w).cx;
         pg_mcxt_delete(cx);

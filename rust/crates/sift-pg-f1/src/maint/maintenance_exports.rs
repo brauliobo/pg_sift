@@ -108,7 +108,7 @@ pub unsafe extern "C" fn sift_col_amvacuumcleanup(
         })
     }
 }
-pub unsafe extern "C" fn sift_col_f1_track_step(index: *mut HostRel) -> c_int {
+pub unsafe fn sift_col_f1_track_step(index: *mut HostRel) -> c_int {
     unsafe { pg_global::result_out(0, |o| sift_rs_col_f1_track_step(index, o)) }
 }
 pub unsafe extern "C" fn sift_col_maint_worker_main(arg: usize) {
@@ -174,7 +174,7 @@ pub unsafe extern "C" fn sift_col_reads_flush(index: *mut HostRel) {
 pub unsafe extern "C" fn sift_col_promote_tick(index: *mut HostRel) -> bool {
     unsafe { col_maint_tick_kind(index, 3, sift_rs_maint_wbuf_read_due_idx) }
 }
-pub unsafe extern "C" fn sift_col_merge_writer_budget(np: c_int) -> usize {
+pub unsafe fn sift_col_merge_writer_budget(np: c_int) -> usize {
     unsafe { sift_cpg_mem_budget(2, np, 1) * 2 / 5 }
 }
 #[allow(clippy::too_many_arguments)]
@@ -259,7 +259,7 @@ unsafe fn merge_segments_slice(idx: *mut HostRel, in_segs: *const SiftSegEntry, 
         });
     }
 }
-pub unsafe extern "C" fn sift_col_merge_from(
+pub unsafe fn sift_col_merge_from(
     idx: *mut HostRel,
     from: *mut sift_abi::HostRel,
     in_segs: *const SiftSegEntry,
@@ -285,7 +285,7 @@ pub unsafe extern "C" fn sift_col_merge_from(
     made
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn sift_col_merge_switch(
+pub unsafe fn sift_col_merge_switch(
     index: *mut HostRel,
     in_segs: *const SiftSegEntry,
     n: c_int,

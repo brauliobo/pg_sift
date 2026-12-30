@@ -662,7 +662,7 @@ pub(crate) unsafe fn preagg_cover_inner(
         Ok(plan)
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_cover(
+pub unsafe fn sift_agg_preagg_cover(
     pa: *mut CSiftAggPreagg,
     heap: *mut HostRel,
     base: *mut sift_abi::HostRel,

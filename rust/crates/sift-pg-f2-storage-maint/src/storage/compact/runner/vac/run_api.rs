@@ -227,7 +227,7 @@ pub unsafe fn sift_f2_vac_can_rewrite(output: u64, nparts: c_int) -> bool {
         )
     }
 }
-pub unsafe extern "C" fn sift_f2_fold_due(rel: *mut HostRel, anchor: CSiftColDeltaAnchor, bytes: u64) -> bool {
+pub unsafe fn sift_f2_fold_due(rel: *mut HostRel, anchor: CSiftColDeltaAnchor, bytes: u64) -> bool {
     unsafe { sift_f2_fold_due_raw(rel, u32::from(anchor.npages), anchor.flags, bytes) }
 }
 pub unsafe fn sift_f2_vac_stage_chunk(

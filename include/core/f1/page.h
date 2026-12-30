@@ -320,9 +320,7 @@ typedef struct SiftDirSnapshot
 	int			nchain;
 	SiftSegEntry segs[FLEXIBLE_ARRAY_MEMBER];
 } SiftDirSnapshot;
-#define sift_dir_cap ((int (*)(const SiftMetaPageData *meta)) sift_vtbl_f1_host_pg[33])
-#define sift_dir_part_inherit ((void (*)(const uint64 *old, int nold, const SiftSegEntry *neu, int nneu)) sift_vtbl_f1_host[21])
-#define sift_dir_part_replace ((void (*)(const uint64 *old, int nold, const SiftSegEntry *neu, int nneu, const uint8 (*lo)[SIFT_BOUND_BYTES])) sift_vtbl_f1_host[22])
+#define sift_dir_part_replace ((void (*)(const uint64 *old, int nold, const SiftSegEntry *neu, int nneu, const uint8 (*lo)[SIFT_BOUND_BYTES])) sift_vtbl_f1_host[21])
 static inline bool
 sift_dir_layout_differs(const SiftDirSnapshot *snap, uint32 hash)
 {
@@ -342,7 +340,6 @@ sift_dir_bytes(const SiftDirSnapshot *dir)
 	return offsetof(SiftDirSnapshot, segs) + dir->nsegs * sizeof(SiftSegEntry);
 }
 extern uint32 sift_store_meta_flags(Relation index);
-extern bool sift_store_meta_has_flag(Relation index, uint32 flag);
 extern SiftDirSnapshot *sift_dir_read(Relation index);
 extern SiftDirSnapshot *sift_dir_read_range(Relation index, const SiftKeyRange *keys);
 extern SiftDirSnapshot *sift_dir_read_segs(Relation index);
@@ -356,7 +353,6 @@ extern void sift_store_rekey_layout(Relation index, uint32 hash);
 extern Buffer sift_dir_pin(Relation index);
 extern uint32 sift_dir_version_peek(Buffer dirbuf);
 extern SiftDirSnapshot *sift_dir_read_memo(Relation index);
-extern uint32 sift_dir_version(Relation index);
 typedef void (*SiftDirMutator) (SiftMetaPageData *meta, SiftDirectoryData *dir, Page extra,
 								void *arg);
 typedef enum SiftChainBelowMode
@@ -380,12 +376,10 @@ typedef struct SiftDirChange
 } SiftDirChange;
 typedef struct SiftWriteTarget SiftWriteTarget;
 extern void sift_dir_update(Relation index, const SiftDirChange *chg);
-extern void sift_dir_publish(Relation index, const SiftDirChange *chg, SiftWriteTarget *wt);
 extern void sift_wt_publish(SiftWriteTarget *wt, const SiftDirChange *chg);
 typedef bool (*SiftMetaMutator) (SiftMetaPageData *meta, void *arg);
-#define sift_meta_update ((void (*)(Relation index, SiftMetaMutator fn, void *arg)) sift_vtbl_f1_host_pg[43])
+#define sift_meta_update ((void (*)(Relation index, SiftMetaMutator fn, void *arg)) sift_vtbl_f1_host_pg[30])
 extern uint64 sift_store_new_gen(Relation index);
-extern bool sift_store_removable(Relation index, FullTransactionId xid);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_space_crash;
 extern PGDLLIMPORT bool sift_test_space_error;
@@ -450,9 +444,9 @@ typedef struct SiftFreeStats
 	int64		largest;		/* largest free extent in blocks */
 } SiftFreeStats;
 extern SiftFreeStats sift_store_free_stats(Relation index);
-#define sift_store_init_meta ((void (*)(SiftWriteTarget *wt, const SiftOptions *opts, uint32 analyzer_hash, const char *analyzer_config)) sift_vtbl_runtime_crt_host[14])
+#define sift_store_init_meta ((void (*)(SiftWriteTarget *wt, const SiftOptions *opts, uint32 analyzer_hash, const char *analyzer_config)) sift_vtbl_runtime_crt_host[11])
 extern void sift_store_init_meta_ex(SiftWriteTarget *wt, float4 k1, float4 b, uint32 analyzer_hash, uint32 flags);
-#define sift_recycle ((int (*)(Relation index)) sift_vtbl_f1_host_pg[44])
+#define sift_recycle ((int (*)(Relation index)) sift_vtbl_f1_host_pg[31])
 typedef enum SiftWriteMode
 {
 	SIFT_WRITE_BULK,
@@ -594,7 +588,7 @@ typedef struct SiftMultiRange
 	uint64		len;
 } SiftMultiRange;
 extern uint64 sift_sr_prefetch_multi(const SiftMultiRange *ranges, int n);
-#define sift_sr_ahead ((void (*)(SiftStreamReader *sr, SiftSrAheadFn next, void *arg, uint64 upto)) sift_vtbl_runtime_host_pg[117])
+#define sift_sr_ahead ((void (*)(SiftStreamReader *sr, SiftSrAheadFn next, void *arg, uint64 upto)) sift_vtbl_runtime_host_pg[116])
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT bool sift_test_ahead_cold;
 extern uint64 sift_test_sr_demand;
@@ -604,7 +598,7 @@ extern void sift_sr_release(SiftStreamReader *sr);
 extern void sift_sr_unlock(SiftStreamReader *sr);
 extern void sift_sr_point(SiftStreamReader *sr);
 extern SiftExtent *sift_store_immutable_extents(Relation index, const SiftSegEntry *s, int *nextents);
-#define sift_store_verify ((void (*)(Relation index)) sift_vtbl_runtime_crt_host[13])
+#define sift_store_verify ((void (*)(Relation index)) sift_vtbl_runtime_crt_host[10])
 #ifdef SIFT_TESTING
 #if !defined(SIFT_RS_SHIM_HOST_PG) || defined(POSTGRES_H)
 #define sift_test_open_index_am ((Relation (*)(Oid relid, LOCKMODE mode, const char *want)) sift_vtbl_runtime_host_pg_testing[19])

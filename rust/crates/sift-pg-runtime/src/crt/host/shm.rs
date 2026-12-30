@@ -149,7 +149,7 @@ pub unsafe fn sift_struct_epoch_advance(persisted: u64) -> u64 {
     let info = epoch_info();
     unsafe { sift_rs_struct_epoch_advance(&*info.clock, persisted) }
 }
-pub unsafe extern "C" fn sift_struct_epoch_floor(rel: *mut HostRel) -> u64 {
+pub unsafe fn sift_struct_epoch_floor(rel: *mut HostRel) -> u64 {
     unsafe {
         let info = epoch_info();
         let loc = rel_locator(rel);

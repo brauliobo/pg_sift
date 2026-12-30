@@ -133,7 +133,7 @@ pub unsafe fn sift_part_take_preferred(rel: *mut HostRel, want: &mut u64, chunk:
         })
     }
 }
-pub unsafe extern "C" fn sift_part_take_preferred_page(rel: *mut HostRel, blk: *mut u32) -> bool {
+pub unsafe fn sift_part_take_preferred_page(rel: *mut HostRel, blk: *mut u32) -> bool {
     unsafe {
         if blk.is_null() {
             return false;

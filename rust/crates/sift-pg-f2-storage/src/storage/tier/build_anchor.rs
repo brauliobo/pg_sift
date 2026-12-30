@@ -268,10 +268,7 @@ pub unsafe fn sift_rs_tier_host_prime(
     unsafe { sift_f2d_tier_host_prime_try(rel, parts, n) }?;
     Ok(())
 }
-pub unsafe extern "C" fn sift_tier_host_pf_open(
-    p_0: *mut HostRel,
-    p_1: *mut sift_abi::handles::SiftTierRemote,
-) -> *mut c_void {
+pub unsafe fn sift_tier_host_pf_open(p_0: *mut HostRel, p_1: *mut sift_abi::handles::SiftTierRemote) -> *mut c_void {
     unsafe { pg_result_out(p_0, core::ptr::null_mut(), |out| sift_rs_tier_host_pf_open(p_0, p_1.cast(), out)) }
 }
 pub unsafe fn sift_rs_tier_host_pf_open(

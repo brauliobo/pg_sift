@@ -324,7 +324,7 @@ pub unsafe fn suggest_spec_try(
     let _ = (sift_cpg_check_interrupts, sift_cpg_mcxt_create, sift_keystore_follow_names);
     res
 }
-pub unsafe extern "C" fn sift_col_suggest_spec(
+pub unsafe fn sift_col_suggest_spec(
     rel: *mut HostRel,
     attno: i16,
     col: *const c_char,

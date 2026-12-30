@@ -210,9 +210,8 @@ pub(crate) fn cd_serial_err(rel: *mut HostRel, recycled: bool, part_id: u64) -> 
     err_from_buf(st, &eb)
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_col_delta: sift_pg_base::FnTable<10> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_storage_col_delta: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([
     srv_scan::sift_cdi_map_granule as *const (),
-    srv_scan::sift_cdi_map_patch as *const (),
     srv_scan::sift_cdi_map_remap_tids as *const (),
     srv_scan::sift_cdi_read_tids as *const (),
     srv_scan::sift_cdi_remap_load as *const (),

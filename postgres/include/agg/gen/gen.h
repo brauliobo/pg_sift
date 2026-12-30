@@ -292,7 +292,7 @@ typedef bool (*GroupAccFn) (const SiftAggGroup *g, uint32 mask, const AggAcc *ac
 #define group_raise_overflow ((bool (*)(const SiftAggGroup *g, uint32 mask, const AggAcc *acc)) sift_vtbl_agg_exec_host_pg[11])
 extern bool group_ht_any(const SiftAggGroup *g, uint32 mask, const SiftSaltedHT *ht, GroupAccFn fn);
 extern bool group_bulk_any(const SiftAggGroup *g, GroupAccFn fn);
-#define group_tables_next ((bool (*)(SiftAggGroup *g, Datum *values, bool *isnull)) sift_vtbl_agg_plan_host_pg[14])
+#define group_tables_next ((bool (*)(SiftAggGroup *g, Datum *values, bool *isnull)) sift_vtbl_agg_plan_host_pg[12])
 #define sift_rs_rows_text_at ((void (*)(const SiftVec *v, uint16 row, const uint8 **ptr_out, uint32 *len_out)) sift_vtbl_agg_exec_host_pg[168])
 static inline bool
 is_valid(const SiftVec *v, uint16 r)
@@ -560,8 +560,8 @@ typedef struct SiftTDigest
 #define sift_tdigest_encode ((size_t (*)(SiftTDigest *td, uint8 *dst, size_t cap)) sift_vtbl_agg_plan_host[5])
 #define sift_tdigest_decode ((bool (*)(SiftTDigest *td, const uint8 *src, size_t len)) sift_vtbl_agg_plan_host[3])
 #define sift_agg_osa_eligible ((bool (*)(const Aggref *a)) sift_vtbl_agg_exec_host_pg[36])
-#define agg_osa_hold ((void (*)(AggGen *gen, AggGenAgg *ga)) sift_vtbl_agg_plan_host_pg[7])
-#define agg_osa_release ((void (*)(AggGenAgg *ga)) sift_vtbl_agg_plan_host_pg[8])
+#define agg_osa_hold ((void (*)(AggGen *gen, AggGenAgg *ga)) sift_vtbl_agg_plan_host_pg[6])
+#define agg_osa_release ((void (*)(AggGenAgg *ga)) sift_vtbl_agg_plan_host_pg[7])
 #include "access/parallel.h"
 #include "port/atomics.h"
 #include "storage/barrier.h"

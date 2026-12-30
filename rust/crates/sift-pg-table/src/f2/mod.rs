@@ -25,9 +25,8 @@ pub mod vac_dml_scan;
 pub mod vacuum;
 pub mod vm;
 #[unsafe(no_mangle)]
-pub static sift_vtbl_table_f2: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([
+pub static sift_vtbl_table_f2: sift_pg_base::FnTable<6> = sift_pg_base::FnTable([
     api_ddl::sift_tbl_f2_flush_all_slabs as *const (),
-    api_ddl::sift_tbl_f2_paths_ready as *const (),
     api_ddl::sift_tbl_v2_init as *const (),
     api_cache::sift_tbl_f2_pending_index_head as *const (),
     api_cache::sift_tbl_f2_vis_begin as *const (),

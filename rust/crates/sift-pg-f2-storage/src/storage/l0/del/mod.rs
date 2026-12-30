@@ -198,12 +198,7 @@ pub(crate) unsafe fn sift_l0_slab_due(rel: *mut HostRel, entry: *const CPartitio
         })
     }
 }
-pub unsafe extern "C" fn sift_pend_del_read_live(
-    rel: *mut HostRel,
-    part_id: u64,
-    head: u32,
-    n: *mut c_int,
-) -> *mut CPendDelRec {
+pub unsafe fn sift_pend_del_read_live(rel: *mut HostRel, part_id: u64, head: u32, n: *mut c_int) -> *mut CPendDelRec {
     let mut s = sift_abi::pg::INVALID_BLOCK_NUMBER;
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(rel, core::ptr::null_mut(), |r, eb| {

@@ -235,7 +235,7 @@ pub fn rebind_rebuilt(items: &[RebuiltIndex]) -> Result<(), SiftError> {
 pub extern "C" fn sift_tbl_track_reindex_build(oid: u32, concurrent: bool) {
     sift_rs_util_reindex_track(oid, concurrent);
 }
-pub extern "C" fn sift_tbl_defer_derived_build(oid: u32) -> bool {
+pub fn sift_tbl_defer_derived_build(oid: u32) -> bool {
     sift_rs_util_defer_add(oid)
 }
 pub unsafe extern "C" fn sift_tbl_wake_reindexed_cb(event: c_int) {

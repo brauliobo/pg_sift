@@ -219,9 +219,8 @@ pub unsafe extern "C" fn sift_rs_f2_test_subxact(
     }
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_test_sql: sift_pg_base::FnTable<8> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_storage_test_sql: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([
     common_capi::f2t_arg_bound as *const (),
-    common_capi::f2t_open_col_index as *const (),
     common_capi::f2t_open_index as *const (),
     stats::sift_f2_build_add_derived_temp as *const (),
     stats::sift_f2_build_set_stats as *const (),

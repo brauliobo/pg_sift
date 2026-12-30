@@ -610,47 +610,47 @@ typedef struct SiftMaintHost
 typedef SiftMaintStep (*SiftMaintStepFn) (const SiftMaintClaim *claim, void *arg);
 extern Size sift_maint_shmem_size(void);
 extern void sift_maint_shmem_init(SiftMaintShmem *m, int tranche_id, uint32 max_workers, uint32 naptime_ms);
-#define sift_maint_set_limits ((void (*)(SiftMaintShmem *m, uint32 max_workers, uint32 naptime_ms)) sift_vtbl_runtime_host_pg[70])
-#define sift_maint_kind_of_name ((SiftMaintKind (*)(const char *job)) sift_vtbl_runtime_host_pg[53])
-#define sift_maint_aged_score ((uint32 (*)(uint32 score, SiftPacerTier tier, TimestampTz enqueued_at, TimestampTz now)) sift_vtbl_runtime_host_pg[39])
-#define sift_maint_enqueue ((SiftMaintEnq (*)(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMaintReq *req)) sift_vtbl_runtime_host_pg[49])
-#define sift_maint_claim ((bool (*)(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold, SiftMaintClaim *out)) sift_vtbl_runtime_host_pg[40])
-#define sift_maint_complete ((bool (*)(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMaintClaim *claim, SiftMaintStep result)) sift_vtbl_runtime_host_pg[43])
-#define sift_maint_progress ((void (*)(SiftMaintShmem *m, const SiftMaintClaim *claim, SiftMaintPhase phase, uint64 done, uint64 total, uint64 bytes, const SiftMaintLive *live)) sift_vtbl_runtime_host_pg[56])
-#define sift_maint_run ((int (*)(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, int max_steps, SiftMaintStepFn step, void *arg, bool *yielded)) sift_vtbl_runtime_host_pg[69])
-#define sift_maint_has_work ((bool (*)(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold)) sift_vtbl_runtime_host_pg[50])
-#define sift_maint_due_soon ((bool (*)(SiftMaintShmem *m, const SiftMaintHost *host, Oid db)) sift_vtbl_runtime_host_pg[47])
-#define sift_maint_rel_has_other ((bool (*)(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind, uint64 skip_part_id)) sift_vtbl_runtime_host_pg[59])
-#define sift_maint_reap ((int (*)(SiftMaintShmem *m, const SiftMaintHost *host)) sift_vtbl_runtime_host_pg[57])
-#define sift_maint_release_pid ((int (*)(SiftMaintShmem *m, const SiftMaintHost *host, int pid, bool failed)) sift_vtbl_runtime_host_pg[65])
-#define sift_maint_effective_max ((int (*)(int configured, int max_worker_processes, int bgworkers_other)) sift_vtbl_runtime_host_pg[48])
-#define sift_maint_mode ((SiftMaintMode (*)(bool async_maintenance, bool preloaded, bool table_ok, int worker_limit)) sift_vtbl_runtime_host_pg[54])
-#define sift_maint_worker_reserve ((SiftMaintTicket (*)(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, SiftPacerTier tier)) sift_vtbl_runtime_host_pg[76])
-#define sift_maint_worker_started ((bool (*)(SiftMaintShmem *m, SiftMaintTicket t, Oid db, int pid, int procno)) sift_vtbl_runtime_host_pg[78])
+#define sift_maint_set_limits ((void (*)(SiftMaintShmem *m, uint32 max_workers, uint32 naptime_ms)) sift_vtbl_runtime_host_pg[69])
+#define sift_maint_kind_of_name ((SiftMaintKind (*)(const char *job)) sift_vtbl_runtime_host_pg[52])
+#define sift_maint_aged_score ((uint32 (*)(uint32 score, SiftPacerTier tier, TimestampTz enqueued_at, TimestampTz now)) sift_vtbl_runtime_host_pg[38])
+#define sift_maint_enqueue ((SiftMaintEnq (*)(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMaintReq *req)) sift_vtbl_runtime_host_pg[48])
+#define sift_maint_claim ((bool (*)(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold, SiftMaintClaim *out)) sift_vtbl_runtime_host_pg[39])
+#define sift_maint_complete ((bool (*)(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMaintClaim *claim, SiftMaintStep result)) sift_vtbl_runtime_host_pg[42])
+#define sift_maint_progress ((void (*)(SiftMaintShmem *m, const SiftMaintClaim *claim, SiftMaintPhase phase, uint64 done, uint64 total, uint64 bytes, const SiftMaintLive *live)) sift_vtbl_runtime_host_pg[55])
+#define sift_maint_run ((int (*)(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, int max_steps, SiftMaintStepFn step, void *arg, bool *yielded)) sift_vtbl_runtime_host_pg[68])
+#define sift_maint_has_work ((bool (*)(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold)) sift_vtbl_runtime_host_pg[49])
+#define sift_maint_due_soon ((bool (*)(SiftMaintShmem *m, const SiftMaintHost *host, Oid db)) sift_vtbl_runtime_host_pg[46])
+#define sift_maint_rel_has_other ((bool (*)(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind, uint64 skip_part_id)) sift_vtbl_runtime_host_pg[58])
+#define sift_maint_reap ((int (*)(SiftMaintShmem *m, const SiftMaintHost *host)) sift_vtbl_runtime_host_pg[56])
+#define sift_maint_release_pid ((int (*)(SiftMaintShmem *m, const SiftMaintHost *host, int pid, bool failed)) sift_vtbl_runtime_host_pg[64])
+#define sift_maint_effective_max ((int (*)(int configured, int max_worker_processes, int bgworkers_other)) sift_vtbl_runtime_host_pg[47])
+#define sift_maint_mode ((SiftMaintMode (*)(bool async_maintenance, bool preloaded, bool table_ok, int worker_limit)) sift_vtbl_runtime_host_pg[53])
+#define sift_maint_worker_reserve ((SiftMaintTicket (*)(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, SiftPacerTier tier)) sift_vtbl_runtime_host_pg[75])
+#define sift_maint_worker_started ((bool (*)(SiftMaintShmem *m, SiftMaintTicket t, Oid db, int pid, int procno)) sift_vtbl_runtime_host_pg[77])
 #define sift_maint_worker_exit ((void (*)(SiftMaintShmem *m, int worker, int pid)) sift_vtbl_runtime_maint[46])
-#define sift_maint_worker_has_earlier ((bool (*)(SiftMaintShmem *m, int worker, Oid db)) sift_vtbl_runtime_host_pg[75])
-#define sift_maint_worker_retire_throttled ((bool (*)(SiftMaintShmem *m, int worker, int pid)) sift_vtbl_runtime_host_pg[77])
-#define sift_maint_worker_handoff ((bool (*)(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket *ticket, Oid db, int pid, int procno, bool yielded)) sift_vtbl_runtime_host_pg[74])
-#define sift_maint_db_workers ((int (*)(SiftMaintShmem *m, Oid db)) sift_vtbl_runtime_host_pg[45])
-#define sift_maint_rel_purge ((void (*)(SiftMaintShmem *m, Oid db, Oid rel)) sift_vtbl_runtime_host_pg[61])
-#define sift_maint_request_seq ((uint64 (*)(SiftMaintShmem *m)) sift_vtbl_runtime_host_pg[68])
+#define sift_maint_worker_has_earlier ((bool (*)(SiftMaintShmem *m, int worker, Oid db)) sift_vtbl_runtime_host_pg[74])
+#define sift_maint_worker_retire_throttled ((bool (*)(SiftMaintShmem *m, int worker, int pid)) sift_vtbl_runtime_host_pg[76])
+#define sift_maint_worker_handoff ((bool (*)(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintTicket *ticket, Oid db, int pid, int procno, bool yielded)) sift_vtbl_runtime_host_pg[73])
+#define sift_maint_db_workers ((int (*)(SiftMaintShmem *m, Oid db)) sift_vtbl_runtime_host_pg[44])
+#define sift_maint_rel_purge ((void (*)(SiftMaintShmem *m, Oid db, Oid rel)) sift_vtbl_runtime_host_pg[60])
+#define sift_maint_request_seq ((uint64 (*)(SiftMaintShmem *m)) sift_vtbl_runtime_host_pg[67])
 struct SiftU64Set;
-#define sift_maint_rel_purge_vacuum ((void (*)(SiftMaintShmem *m, Oid db, Oid rel, uint64 settled_seq)) sift_vtbl_runtime_host_pg[62])
-#define sift_maint_rel_hold ((bool (*)(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, Oid rel, int procno)) sift_vtbl_runtime_host_pg[60])
-#define sift_maint_rel_release ((void (*)(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, Oid rel)) sift_vtbl_runtime_host_pg[63])
+#define sift_maint_rel_purge_vacuum ((void (*)(SiftMaintShmem *m, Oid db, Oid rel, uint64 settled_seq)) sift_vtbl_runtime_host_pg[61])
+#define sift_maint_rel_hold ((bool (*)(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, Oid rel, int procno)) sift_vtbl_runtime_host_pg[59])
+#define sift_maint_rel_release ((void (*)(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, Oid rel)) sift_vtbl_runtime_host_pg[62])
 extern bool sift_maint_rel_claimed(SiftMaintShmem *m, Oid db, Oid rel);
-#define sift_maint_db_mark_rescan ((void (*)(SiftMaintShmem *m, Oid db)) sift_vtbl_runtime_host_pg[44])
-#define sift_maint_kick ((SiftMaintKick (*)(SiftMaintShmem *m, const SiftMaintHost *host)) sift_vtbl_runtime_host_pg[51])
-#define sift_maint_dispatch ((void (*)(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintMode mode, Oid skip)) sift_vtbl_runtime_host_pg[46])
+#define sift_maint_db_mark_rescan ((void (*)(SiftMaintShmem *m, Oid db)) sift_vtbl_runtime_host_pg[43])
+#define sift_maint_kick ((SiftMaintKick (*)(SiftMaintShmem *m, const SiftMaintHost *host)) sift_vtbl_runtime_host_pg[50])
+#define sift_maint_dispatch ((void (*)(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintMode mode, Oid skip)) sift_vtbl_runtime_host_pg[45])
 #define sift_maint_begin ((void (*)(SiftMaintShmem *m)) sift_vtbl_runtime_maint[40])
 #define sift_maint_end ((void (*)(SiftMaintShmem *m)) sift_vtbl_runtime_maint[41])
-#define sift_maint_kind_backoff_us ((TimestampTz (*)(const SiftMaintShmem *m, SiftMaintKind kind, uint32 failures)) sift_vtbl_runtime_host_pg[52])
-#define sift_maint_request ((SiftMaintEnq (*)(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintMode mode, const SiftMaintReq *req)) sift_vtbl_runtime_host_pg[67])
+#define sift_maint_kind_backoff_us ((TimestampTz (*)(const SiftMaintShmem *m, SiftMaintKind kind, uint32 failures)) sift_vtbl_runtime_host_pg[51])
+#define sift_maint_request ((SiftMaintEnq (*)(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintMode mode, const SiftMaintReq *req)) sift_vtbl_runtime_host_pg[66])
 #define sift_maint_heat_note ((void (*)(SiftMaintShmem *m, Oid rel)) sift_vtbl_runtime_maint[42])
-#define sift_maint_snapshot ((int (*)(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintRow *rows, SiftMaintStatus *status)) sift_vtbl_runtime_host_pg[71])
+#define sift_maint_snapshot ((int (*)(SiftMaintShmem *m, const SiftMaintHost *host, SiftMaintRow *rows, SiftMaintStatus *status)) sift_vtbl_runtime_host_pg[70])
 extern SiftMaintRelState sift_maint_rel_state(SiftMaintShmem *m, Oid db, Oid rel);
 extern void sift_maint_clear_job_err(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind);
-#define sift_maint_step_interrupted ((bool (*)(const SiftMaintShmem *m, SiftPacerTier tier, bool progressed, TimestampTz now)) sift_vtbl_runtime_host_pg[73])
+#define sift_maint_step_interrupted ((bool (*)(const SiftMaintShmem *m, SiftPacerTier tier, bool progressed, TimestampTz now)) sift_vtbl_runtime_host_pg[72])
 #ifndef SIFT_SHM_STANDALONE
 #include "storage/lockdefs.h"
 #include "utils/relcache.h"
@@ -664,8 +664,8 @@ extern bool sift_maint_here_available(void);
 extern bool sift_maint_workers_disabled(void);
 extern bool sift_maint_async_enabled(void);
 extern void sift_maint_stage(SiftMaintPhase phase, uint64 done, uint64 total);
-#define sift_maint_written ((void (*)(uint64 bytes)) sift_vtbl_runtime_host_pg[79])
-#define sift_maint_note_tail_deferred ((void (*)(Oid db)) sift_vtbl_runtime_host_pg[55])
+#define sift_maint_written ((void (*)(uint64 bytes)) sift_vtbl_runtime_host_pg[78])
+#define sift_maint_note_tail_deferred ((void (*)(Oid db)) sift_vtbl_runtime_host_pg[54])
 extern void sift_maint_aux_workers(int change);
 #define sift_maint_step_begin ((bool (*)(void)) sift_vtbl_runtime_maint[34])
 #define sift_maint_step_end ((void (*)(void)) sift_vtbl_runtime_maint[38])
@@ -680,21 +680,18 @@ typedef struct SiftMaintDiag
 	bool		async_on;
 } SiftMaintDiag;
 extern SiftMaintDiag sift_maint_diag(void);
-#define sift_maint_collect_blockers ((int (*)(Relation rel, Datum *out)) sift_vtbl_runtime_host_pg[42])
+#define sift_maint_collect_blockers ((int (*)(Relation rel, Datum *out)) sift_vtbl_runtime_host_pg[41])
 #define sift_maint_active_workers ((int (*)(void)) sift_vtbl_runtime_maint[26])
 extern PGDLLEXPORT void sift_maint_sched_worker_main(Datum main_arg);
 extern PGDLLEXPORT void sift_maint_sched_launcher_main(Datum main_arg);
 #define sift_maint_relation_step ((SiftMaintStep (*)(Relation rel, const SiftMaintClaim *claim)) sift_vtbl_runtime_maint[47])
-extern SiftMaintStep sift_maint_storage_step(Relation rel, const SiftMaintClaim *claim);
-extern SiftMaintStep sift_col_f1_track_step(Relation index);
-extern void sift_maint_storage_failed(Relation rel, const ErrorData *err);
 extern void sift_maint_step_failed(const SiftMaintClaim *claim, const ErrorData *err);
 extern SiftTailCursor sift_maint_tail_cursor(Oid rel);
 extern void sift_maint_tail_cursor_set(Oid rel, const SiftTailCursor *cursor);
 extern void sift_maint_rescan_db(void);
 #define sift_pacer_wal_rate_kbps ((int (*)(void)) sift_vtbl_runtime_maint[25])
 struct SiftRssReleaseReport;
-#define sift_maint_worker_rss_check ((bool (*)(SiftMaintShmem *m, struct SiftRssReleaseReport *report_out)) sift_vtbl_agg_plan_host_pg[363])
+#define sift_maint_worker_rss_check ((bool (*)(SiftMaintShmem *m, struct SiftRssReleaseReport *report_out)) sift_vtbl_agg_plan_host_pg[351])
 extern bool sift_maint_step_lock_waiter(void);
 #define sift_maint_step_spent ((bool (*)(uint64 budget)) sift_vtbl_runtime_maint[39])
 extern bool sift_maint_step_active(void);
@@ -759,10 +756,10 @@ typedef struct SiftMaintInputs
 } SiftMaintInputs;
 extern SiftMaintInputs sift_maint_inputs(Relation index, const SiftSegEntry *in, int n);
 extern void sift_maint_replace(Relation index, SiftWriteTarget *wt, const uint64 *old, int nold, const SiftSegEntry *neu, SiftExtent *release, int nrelease, const char *what, TimestampTz start, int64 docs);
-#define sift_maint_replace_partitions ((void (*)(Relation index, const uint64 *old, int nold, const SiftSegEntry *neu, int nneu, SiftExtent *release, int nrelease, const char *what, TimestampTz start, int64 docs, int part_first, int part_n, const uint8 (*part_lo)[SIFT_BOUND_BYTES])) sift_vtbl_runtime_host_pg[66])
+#define sift_maint_replace_partitions ((void (*)(Relation index, const uint64 *old, int nold, const SiftSegEntry *neu, int nneu, SiftExtent *release, int nrelease, const char *what, TimestampTz start, int64 docs, int part_first, int part_n, const uint8 (*part_lo)[SIFT_BOUND_BYTES])) sift_vtbl_runtime_host_pg[65])
 extern BlockNumber sift_maint_space_budget(Relation rel, int elevel, uint64 budget);
 extern void sift_maint_space_rounds(Relation rel, int elevel, uint64 budget);
-#define sift_maint_rescan_database ((void (*)(SiftMaintShmem *m, Oid db)) sift_vtbl_agg_plan_host_pg[362])
+#define sift_maint_rescan_database ((void (*)(SiftMaintShmem *m, Oid db)) sift_vtbl_agg_plan_host_pg[350])
 extern PGDLLEXPORT void sift_maint_startup_rescan_main(Datum main_arg);
 #define SIFT_MAINT_DEFER_DBS_MAX 64
 extern void sift_maint_idx_init(SiftMaintShmem *m);

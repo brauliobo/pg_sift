@@ -8,7 +8,7 @@ use crate::store::ops::{
 };
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
-pub unsafe extern "C" fn sift_dir_publish(
+pub unsafe fn sift_dir_publish(
     index: *mut sift_abi::HostRel,
     chg: *const CSiftDirChange,
     wt: *mut sift_abi::HostWriteTarget,
@@ -56,7 +56,7 @@ pub unsafe extern "C" fn sift_store_meta_flags(index: *mut sift_abi::HostRel) ->
         })
     }
 }
-pub unsafe extern "C" fn sift_store_meta_has_flag(index: *mut sift_abi::HostRel, flag: u32) -> bool {
+pub unsafe fn sift_store_meta_has_flag(index: *mut sift_abi::HostRel, flag: u32) -> bool {
     unsafe {
         pg_result_out(index, false, |out| {
             if try_rel_nblocks(index)? == 0 {
@@ -142,7 +142,7 @@ pub unsafe fn sift_store_space_exclusive(index: *mut sift_abi::HostRel, on: bool
         SPACE_LIMIT.store(INVALID_BLOCK_NUMBER, Ordering::Relaxed);
     }
 }
-pub unsafe extern "C" fn sift_store_removable(index: *mut sift_abi::HostRel, xid: u64) -> bool {
+pub unsafe fn sift_store_removable(index: *mut sift_abi::HostRel, xid: u64) -> bool {
     store_removable_rs(index, xid)
 }
 #[cfg(feature = "testing")]

@@ -264,11 +264,7 @@ pub unsafe extern "C" fn sift_scope_base_bins_write(
         append_and_free(f2e_append_string, out.cast(), ptr, len, cap, true);
     }
 }
-pub unsafe extern "C" fn sift_scope_base_bins_read(
-    bins: *mut CBaseBins,
-    maps: *mut CMapMeasures,
-    sec: *const c_void,
-) -> bool {
+pub unsafe fn sift_scope_base_bins_read(bins: *mut CBaseBins, maps: *mut CMapMeasures, sec: *const c_void) -> bool {
     unsafe {
         let (buf, len) = read_scope_sec_bytes(sec.cast());
         let ok = !buf.is_null() && sift_rs_scope_base_bins_read(bins, maps, buf, len);
@@ -278,10 +274,7 @@ pub unsafe extern "C" fn sift_scope_base_bins_read(
         ok
     }
 }
-pub unsafe extern "C" fn sift_scope_list_meas_write(
-    out: *mut sift_abi::handles::StringInfoData,
-    lists: *const CListMeasures,
-) {
+pub unsafe fn sift_scope_list_meas_write(out: *mut sift_abi::handles::StringInfoData, lists: *const CListMeasures) {
     let mut ptr = ptr::null_mut();
     let mut len = 0usize;
     let mut cap = 0usize;
@@ -290,7 +283,7 @@ pub unsafe extern "C" fn sift_scope_list_meas_write(
         append_and_free(f2e_append_string, out.cast(), ptr, len, cap, true);
     }
 }
-pub unsafe extern "C" fn sift_scope_list_meas_read(meta: *mut c_void, sec: *const c_void) -> bool {
+pub unsafe fn sift_scope_list_meas_read(meta: *mut c_void, sec: *const c_void) -> bool {
     unsafe {
         let (mut lists, mut maps, mut bins) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         f2e_scope_measures(meta.cast(), &mut lists, &mut maps, &mut bins);
@@ -349,11 +342,7 @@ pub unsafe extern "C" fn sift_prefix_get_head(
     check_granule_st(st, &eb);
     consumed
 }
-pub unsafe extern "C" fn sift_opt_dir_read_footer(
-    opt_dir: *const c_void,
-    expect_magic: u32,
-    ft: *mut COptStreamFooter,
-) -> bool {
+pub unsafe fn sift_opt_dir_read_footer(opt_dir: *const c_void, expect_magic: u32, ft: *mut COptStreamFooter) -> bool {
     unsafe {
         let mut hdr = [0u8; size_of::<COptDirHdr>()];
         let (mut size_out, mut valid_out) = (0, false);
@@ -374,7 +363,7 @@ pub unsafe extern "C" fn sift_opt_dir_read_footer(
         sift_rs_opt_dir_read_footer(hdr.as_ptr(), hdr.len(), size_out, expect_magic, ft)
     }
 }
-pub unsafe extern "C" fn sift_opt_stream_verify_ranges(
+pub unsafe fn sift_opt_stream_verify_ranges(
     dir_sec: *const c_void,
     ft: *const COptStreamFooter,
     pay_end: u64,
@@ -457,14 +446,9 @@ sift_pg_base::pg_status! {
     fn f2e_append_part(dst: *mut u8, data: *const u8, len: usize);
 }
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_2_scope_api: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([
+pub static sift_fn_tbl_2_scope_api: sift_pg_base::FnTable<4> = sift_pg_base::FnTable([
     sift_slc_merge as *const (),
     sift_scope_map_meas_write as *const (),
     sift_scope_map_meas_read as *const (),
     sift_scope_base_bins_write as *const (),
-    sift_scope_base_bins_read as *const (),
-    sift_scope_list_meas_write as *const (),
-    sift_scope_list_meas_read as *const (),
-    sift_opt_dir_read_footer as *const (),
-    sift_opt_stream_verify_ranges as *const (),
 ]);

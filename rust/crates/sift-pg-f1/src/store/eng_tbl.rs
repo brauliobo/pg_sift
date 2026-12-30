@@ -310,7 +310,7 @@ pub unsafe extern "C" fn sift_col_key_range(
     let pk = PredKeys { index, preds, npreds };
     unsafe { sift_col_key_range_by(index, pred_keys_cb, ptr::from_ref(&pk).cast(), out.cast()) }
 }
-pub unsafe extern "C" fn sift_f1_src_bridge_begin(s_ptr: *mut SiftF1SrcC, bridge: *const SiftTidBridge) {
+pub unsafe fn sift_f1_src_bridge_begin(s_ptr: *mut SiftF1SrcC, bridge: *const SiftTidBridge) {
     let s = unsafe { &mut *s_ptr };
     s.bridge = bridge.cast();
     if !bridge.is_null() && s.r#in.is_table {
@@ -328,7 +328,7 @@ pub unsafe extern "C" fn sift_f1_src_bridge_begin(s_ptr: *mut SiftF1SrcC, bridge
         s.hot = ptr::null_mut();
     }
 }
-pub unsafe extern "C" fn sift_f1_src_bridge_unit(s_ptr: *mut SiftF1SrcC) -> bool {
+pub unsafe fn sift_f1_src_bridge_unit(s_ptr: *mut SiftF1SrcC) -> bool {
     let mut ok = true;
     unsafe {
         pg_global::call(|eb| {

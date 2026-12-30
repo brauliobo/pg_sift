@@ -158,10 +158,7 @@ pub unsafe fn sift_col_delta_scan_reset(ds: *mut SiftColDeltaScanRs) {
         sp.valid = false;
     }
 }
-pub unsafe extern "C" fn sift_col_delta_scan_set_view(
-    ds: *mut SiftColDeltaScanRs,
-    view: *const c_void,
-) -> *const c_void {
+pub unsafe fn sift_col_delta_scan_set_view(ds: *mut SiftColDeltaScanRs, view: *const c_void) -> *const c_void {
     if !ds.is_null() {
         let s = unsafe { &mut *ds };
         if s.view != view {

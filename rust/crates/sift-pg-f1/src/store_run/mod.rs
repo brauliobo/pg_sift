@@ -87,7 +87,7 @@ fn doc_leaf(lay: &SiftSrcLayoutC, att: c_int) -> *const SiftSrcLeafC {
     }
     unsafe { lay.leaf.add(idx as usize) }
 }
-pub unsafe extern "C" fn sift_f1_att_leaf(lay: *const SiftSrcLayoutC, att: c_int) -> *const SiftSrcLeafC {
+pub unsafe fn sift_f1_att_leaf(lay: *const SiftSrcLayoutC, att: c_int) -> *const SiftSrcLeafC {
     unsafe {
         let lay_ref = &*lay;
         if att >= JSON_LEAF_ATTR_BASE {

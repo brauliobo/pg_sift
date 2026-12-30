@@ -243,7 +243,7 @@ pub unsafe extern "C" fn sift_f2_l0_backlog_due(rel: *mut sift_abi::HostRel) -> 
         Ok(due)
     })
 }
-pub unsafe extern "C" fn sift_f2_quarantine_info(
+pub unsafe fn sift_f2_quarantine_info(
     index: *mut sift_abi::HostRel,
     sqlerrcode: *mut c_int,
     reason: *mut c_char,

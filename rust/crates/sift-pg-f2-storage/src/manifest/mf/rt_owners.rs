@@ -283,12 +283,7 @@ pub(crate) fn rehome_owners_inner(
         Ok(!found)
     }
 }
-pub unsafe extern "C" fn sift_manifest_rehome_owners(
-    rel: *mut HostRel,
-    cut: u32,
-    cursor: *mut u64,
-    moved: *mut c_int,
-) -> bool {
+pub unsafe fn sift_manifest_rehome_owners(rel: *mut HostRel, cut: u32, cursor: *mut u64, moved: *mut c_int) -> bool {
     pg_call_res(rel, || rehome_owners_inner(rel, cut, cursor, moved))
 }
 /* ---- Commit Combiner (`combine.c`) ---- */
@@ -543,10 +538,7 @@ fn batch_rel(b: *mut c_void) -> *mut c_void {
     }
     rel.cast()
 }
-pub unsafe extern "C" fn sift_manifest_batch_put(
-    b: *mut sift_abi::handles::SiftManifestBatch,
-    part: *const SiftPartDesc,
-) {
+pub unsafe fn sift_manifest_batch_put(b: *mut sift_abi::handles::SiftManifestBatch, part: *const SiftPartDesc) {
     pg_call_res(batch_rel(b.cast()).cast(), || unsafe { sift_rs_mf_batch_put(b.cast(), part) });
 }
 pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Result<bool, SiftError> {
@@ -672,10 +664,7 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
         Ok(comm)
     }
 }
-pub unsafe extern "C" fn sift_manifest_batch_publish(
-    b: *mut sift_abi::handles::SiftManifestBatch,
-    committed: *mut bool,
-) -> bool {
+pub unsafe fn sift_manifest_batch_publish(b: *mut sift_abi::handles::SiftManifestBatch, committed: *mut bool) -> bool {
     let rel = batch_rel(b.cast());
     pg_call_res(rel.cast(), || batch_publish_inner(b.cast(), committed))
 }

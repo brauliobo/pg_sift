@@ -344,7 +344,7 @@ pub unsafe extern "C" fn sift_blk_cover(rel: *mut sift_abi::HostRel, blks: *cons
         Ok(())
     });
 }
-pub unsafe extern "C" fn sift_blk_extend_logged(rel: *mut sift_abi::HostRel, nblocks: u32) {
+pub unsafe fn sift_blk_extend_logged(rel: *mut sift_abi::HostRel, nblocks: u32) {
     pg_call_res(rel, || {
         if rel_nblocks(rel)? >= nblocks {
             return Ok(());

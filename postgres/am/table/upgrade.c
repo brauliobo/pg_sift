@@ -116,12 +116,12 @@ int sift_test_esc_buckets = 0;
 uint64 sift_test_cddir_v2_neg_hits = 0;
 uint64 sift_test_cddir_dsm_hits = 0;
 #endif
-#define sift_tbl_f2_fetch_cost_eval ((double (*)(bool is_index_only, double rows, int attrs, bool follows_storage)) sift_vtbl_table_host_pg[32])
+#define sift_tbl_f2_fetch_cost_eval ((double (*)(bool is_index_only, double rows, int attrs, bool follows_storage)) sift_vtbl_table_host_pg[29])
 extern bool sift_tbl_f2_options_unapplied_c(Relation rel);
 extern bool sift_tbl_f2_row_ends_c(Relation rel, uint64 tid, TransactionId *xmin, CommandId *cmin, TransactionId *xmax, CommandId *cmax);
-#define sift_tbl_f2_upgrade_run ((bool (*)(Oid relid)) sift_vtbl_table_host_pg[57])
-#define sift_tbl_f2_copy_for_cluster_rs ((void (*)(Relation o, Relation n, TransactionId ox, TransactionId *xc, MultiXactId *mc, double *nt, double *tv, double *td)) sift_vtbl_table_host_pg[31])
-#define sift_tbl_f2_scan_analyze_next_tuple_rs ((bool (*)(TableScanDesc sc, double *lv, double *dd, TupleTableSlot *sl)) sift_vtbl_table_host_pg[42])
+#define sift_tbl_f2_upgrade_run ((bool (*)(Oid relid)) sift_vtbl_table_host_pg[54])
+#define sift_tbl_f2_copy_for_cluster_rs ((void (*)(Relation o, Relation n, TransactionId ox, TransactionId *xc, MultiXactId *mc, double *nt, double *tv, double *td)) sift_vtbl_table_host_pg[28])
+#define sift_tbl_f2_scan_analyze_next_tuple_rs ((bool (*)(TableScanDesc sc, double *lv, double *dd, TupleTableSlot *sl)) sift_vtbl_table_host_pg[39])
 extern void sift_rs_f2_sl_init(TupleTableSlot *s);
 extern void sift_rs_f2_sl_release(TupleTableSlot *s);
 extern void sift_rs_f2_sl_clear(TupleTableSlot *s);
@@ -130,14 +130,14 @@ extern Datum sift_rs_f2_sl_getsys(TupleTableSlot *s, int a, bool *isn);
 extern bool sift_rs_f2_sl_is_cur(TupleTableSlot *s);
 extern void sift_rs_f2_sl_mat(TupleTableSlot *s);
 extern void sift_rs_f2_sl_fill_all(TupleTableSlot *s);
-#define sift_tbl_f2_index_fetch_begin_rs ((struct IndexFetchTableData *(*)(Relation r)) sift_vtbl_table_host_pg[37])
+#define sift_tbl_f2_index_fetch_begin_rs ((struct IndexFetchTableData *(*)(Relation r)) sift_vtbl_table_host_pg[34])
 extern void sift_rs_f2_vacuum_entry(Relation r, const struct VacuumParams *params, BufferAccessStrategy bs, bool em);
-#define sift_rs_mx_lower_filter ((bool (*)(const SiftMxMembers *s, TransactionId xid, int keep_mode, MultiXactMember *dst, int *out_n)) sift_vtbl_table_host_pg[21])
-#define sift_rs_epq_reset_xact ((void (*)(void)) sift_vtbl_table_host_pg[15])
-#define sift_rs_epq_scope_leave ((void (*)(uint64 scope_id, uint64 prev_scope_id)) sift_vtbl_table_host_pg[17])
-#define sift_rs_epq_scope_alloc ((uint64 (*)(void)) sift_vtbl_table_host_pg[16])
-#define sift_rs_f2_par_reg_gone ((void (*)(void *ps)) sift_vtbl_table_host_pg[18])
-#define sift_rs_epq_reg_gone ((void (*)(void *ps)) sift_vtbl_table_host_pg[14])
+#define sift_rs_mx_lower_filter ((bool (*)(const SiftMxMembers *s, TransactionId xid, int keep_mode, MultiXactMember *dst, int *out_n)) sift_vtbl_table_host_pg[18])
+#define sift_rs_epq_reset_xact ((void (*)(void)) sift_vtbl_table_host_pg[12])
+#define sift_rs_epq_scope_leave ((void (*)(uint64 scope_id, uint64 prev_scope_id)) sift_vtbl_table_host_pg[14])
+#define sift_rs_epq_scope_alloc ((uint64 (*)(void)) sift_vtbl_table_host_pg[13])
+#define sift_rs_f2_par_reg_gone ((void (*)(void *ps)) sift_vtbl_table_host_pg[15])
+#define sift_rs_epq_reg_gone ((void (*)(void *ps)) sift_vtbl_table_host_pg[11])
 void sift_tbl_v2_check_diagnostic_c(struct SiftCheck *ck, Relation rel) {
 	SiftErrCtx ctx;
 	sift_errctx_push_diagnostic(&ctx, RelationGetRelid(rel));

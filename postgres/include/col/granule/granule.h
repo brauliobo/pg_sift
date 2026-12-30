@@ -222,9 +222,9 @@ typedef struct SiftGranuleIn
 	bool		framed_large;	/* Format 2.5 sift_col: frame large (>= 16 KB) string, float, and integer chunks for partial frame I/O */
 } SiftGranuleIn;
 extern FullTransactionId sift_xid_to_fxid(TransactionId xid);
-#define sift_colin_slice ((SiftColIn (*)(const SiftColIn *c, int from)) sift_vtbl_f2_storage_host_pg[39])
-#define sift_granule_encode ((SiftGranuleDesc (*)(StringInfo out, const SiftGranuleIn *in)) sift_vtbl_col_host_pg[35])
-#define sift_granule_encode_buf ((SiftGranuleDesc (*)(SiftPartBuf *out, const SiftGranuleIn *in)) sift_vtbl_col_host_pg[36])
+#define sift_colin_slice ((SiftColIn (*)(const SiftColIn *c, int from)) sift_vtbl_f2_storage_host_pg[38])
+#define sift_granule_encode ((SiftGranuleDesc (*)(StringInfo out, const SiftGranuleIn *in)) sift_vtbl_col_host_pg[33])
+#define sift_granule_encode_buf ((SiftGranuleDesc (*)(SiftPartBuf *out, const SiftGranuleIn *in)) sift_vtbl_col_host_pg[34])
 typedef enum SiftDictKind
 {
 	SIFT_DICT_KIND_STR = 0,
@@ -242,23 +242,23 @@ typedef struct SiftGranuleView
 	const SiftPart *dict_part;
 	const struct SiftPartDict *(*load_dict) (Relation rel, const SiftPart *part, int col, SiftDictKind kind);
 } SiftGranuleView;
-#define sift_granule_open ((SiftGranuleView (*)(Relation rel, const char *rec, uint32 len, const SiftGranuleDesc *desc)) sift_vtbl_col_host_pg[43])
+#define sift_granule_open ((SiftGranuleView (*)(Relation rel, const char *rec, uint32 len, const SiftGranuleDesc *desc)) sift_vtbl_col_host_pg[41])
 #define sift_granule_open_part ((SiftGranuleView (*)(Relation rel, const SiftPart *part, const char *rec, uint32 len, const SiftGranuleDesc *desc)) sift_vtbl_col_gran[0])
-#define sift_granule_tids ((void (*)(const SiftGranuleView *v, uint64 *out)) sift_vtbl_col_host_pg[54])
-#define sift_granule_ints ((void (*)(const SiftGranuleView *v, int col, int64 *out, bool *isnull)) sift_vtbl_col_host_pg[41])
-#define sift_granule_point_ints ((void (*)(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, int64 *out, bool *isnull)) sift_vtbl_col_host_pg[45])
-#define sift_granule_point_f8 ((void (*)(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, double *out, bool *isnull)) sift_vtbl_col_host_pg[44])
-#define sift_granule_f8 ((void (*)(const SiftGranuleView *v, int col, double *out, bool *isnull)) sift_vtbl_col_host_pg[38])
-#define sift_granule_point_str ((bool (*)(const SiftGranuleView *v, int col, uint16 row, const char **p, uint32 *len)) sift_vtbl_col_host_pg[46])
-#define sift_granule_point_tag ((uint8 (*)(const SiftGranuleView *v, int col, uint16 row)) sift_vtbl_col_host_pg[49])
-#define sift_granule_tags ((int (*)(const SiftGranuleView *v, int col, uint8 *tag)) sift_vtbl_col_host_pg[53])
+#define sift_granule_tids ((void (*)(const SiftGranuleView *v, uint64 *out)) sift_vtbl_col_host_pg[51])
+#define sift_granule_ints ((void (*)(const SiftGranuleView *v, int col, int64 *out, bool *isnull)) sift_vtbl_col_host_pg[39])
+#define sift_granule_point_ints ((void (*)(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, int64 *out, bool *isnull)) sift_vtbl_col_host_pg[43])
+#define sift_granule_point_f8 ((void (*)(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, double *out, bool *isnull)) sift_vtbl_col_host_pg[42])
+#define sift_granule_f8 ((void (*)(const SiftGranuleView *v, int col, double *out, bool *isnull)) sift_vtbl_col_host_pg[36])
+#define sift_granule_point_str ((bool (*)(const SiftGranuleView *v, int col, uint16 row, const char **p, uint32 *len)) sift_vtbl_col_host_pg[44])
+#define sift_granule_point_tag ((uint8 (*)(const SiftGranuleView *v, int col, uint16 row)) sift_vtbl_col_host_pg[47])
+#define sift_granule_tags ((int (*)(const SiftGranuleView *v, int col, uint8 *tag)) sift_vtbl_col_host_pg[50])
 typedef bool (*SiftGranuleWideVisit) (const SiftGranuleView *v, int col, uint16 row, const char *ref, uint32 len, void *arg);
-#define sift_granule_visit_wide ((bool (*)(const SiftGranuleView *v, int c0, int c1, const bool *cols, int r0, int r1, SiftGranuleWideVisit visit, void *arg)) sift_vtbl_col_host_pg[55])
+#define sift_granule_visit_wide ((bool (*)(const SiftGranuleView *v, int c0, int c1, const bool *cols, int r0, int r1, SiftGranuleWideVisit visit, void *arg)) sift_vtbl_col_host_pg[52])
 extern bool sift_key_row_present(bool isnull, uint8 tag);
-#define sift_granule_nonnull_rows ((uint16 (*)(const SiftGranuleView *v, int col, uint16 *out, uint16 cap)) sift_vtbl_col_host_pg[42])
+#define sift_granule_nonnull_rows ((uint16 (*)(const SiftGranuleView *v, int col, uint16 *out, uint16 cap)) sift_vtbl_col_host_pg[40])
 extern uint16 sift_part_read_nonnull_rows(Relation rel, const SiftPart *part, const SiftGranuleDesc *gdesc, int col, uint16 *out, uint16 cap);
-#define sift_granule_chunk_len ((int (*)(const SiftGranuleView *v, int col)) sift_vtbl_col_host_pg[32])
-#define sift_granule_decode_vec ((void (*)(const SiftGranuleView *v, int col, uint16 row_off, uint16 nrows, SiftVec *dst, const SiftVariantExcStream **exc_out)) sift_vtbl_col_host_pg[33])
+#define sift_granule_chunk_len ((int (*)(const SiftGranuleView *v, int col)) sift_vtbl_col_host_pg[30])
+#define sift_granule_decode_vec ((void (*)(const SiftGranuleView *v, int col, uint16 row_off, uint16 nrows, SiftVec *dst, const SiftVariantExcStream **exc_out)) sift_vtbl_col_host_pg[31])
 typedef enum SiftMaskState
 {
 	SIFT_MASK_ALL_ZERO,
@@ -294,7 +294,7 @@ typedef struct SiftChunk
 	int			nnonnull;
 } SiftChunk;
 #define SIFT_CHUNK_OWN_EXC		UINT8_C(4)		/* exc is the block made of packed kinds */
-#define sift_granule_exc_payload ((const char *(*)(const SiftGranuleView *v, int col, int i, uint32 *len)) sift_vtbl_col_host_pg[37])
+#define sift_granule_exc_payload ((const char *(*)(const SiftGranuleView *v, int col, int i, uint32 *len)) sift_vtbl_col_host_pg[35])
 typedef struct SiftStrOwn
 {
 	void	   *a[3];
@@ -325,10 +325,10 @@ typedef struct SiftGranVecCursor
 	const char **batch_p;
 	uint32	   *batch_len;
 } SiftGranVecCursor;
-#define sift_vec_cursor_open_key_present ((void (*)(const SiftGranuleView *v, int col, SiftGranVecCursor *cur)) sift_vtbl_col_host_pg[23])
-#define sift_vec_cursor_key_present ((SiftMaskState (*)(SiftGranVecCursor *cur, uint16 row_off, uint16 nrows, uint64 *out_mask)) sift_vtbl_col_host_pg[93])
-#define sift_vec_cursor_close ((void (*)(SiftGranVecCursor *cur)) sift_vtbl_f2_storage_host_pg[418])
-#define sift_granule_array_layout ((bool (*)(const SiftGranuleView *v, int col, SiftArrayLayout *out)) sift_vtbl_col_host_pg[31])
+#define sift_vec_cursor_open_key_present ((void (*)(const SiftGranuleView *v, int col, SiftGranVecCursor *cur)) sift_vtbl_col_host_pg[22])
+#define sift_vec_cursor_key_present ((SiftMaskState (*)(SiftGranVecCursor *cur, uint16 row_off, uint16 nrows, uint64 *out_mask)) sift_vtbl_col_host_pg[88])
+#define sift_vec_cursor_close ((void (*)(SiftGranVecCursor *cur)) sift_vtbl_f2_storage_host_pg[378])
+#define sift_granule_array_layout ((bool (*)(const SiftGranuleView *v, int col, SiftArrayLayout *out)) sift_vtbl_col_host_pg[29])
 #define sift_array_layout_from_lengths ((void (*)(const int64 *len, const bool *isnull, uint32 n, SiftArrayLayout *out)) sift_vtbl_col_host_pg[0])
 typedef struct SiftStrCell
 {
@@ -336,12 +336,11 @@ typedef struct SiftStrCell
 	uint32		len;
 	bool		isnull;
 } SiftStrCell;
-#define sift_granule_strs ((void (*)(const SiftGranuleView *v, int col, SiftStrCell *out)) sift_vtbl_col_host_pg[52])
-#define sift_granule_point_strs ((void (*)(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, SiftStrCell *out)) sift_vtbl_col_host_pg[48])
-#define sift_granule_point_str_codes ((bool (*)(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, uint32 *codes, bool *isnull, SiftGranuleDict *dict)) sift_vtbl_col_host_pg[47])
-#define sift_granule_dict_code ((uint32 (*)(int64 v, const SiftGranuleDict *d)) sift_vtbl_col_host_pg[34])
-#define sift_granule_str_codes ((bool (*)(const SiftGranuleView *v, int col, uint32 *codes, bool *isnull, SiftGranuleDict *dict)) sift_vtbl_col_host_pg[50])
-#define sift_granule_str_codes_runs ((bool (*)(const SiftGranuleView *v, int col, const uint32 (*runs)[2], int nruns, uint32 *codes, uint64 *valid, SiftGranuleDict *dict)) sift_vtbl_col_host_pg[51])
+#define sift_granule_strs ((void (*)(const SiftGranuleView *v, int col, SiftStrCell *out)) sift_vtbl_col_host_pg[49])
+#define sift_granule_point_strs ((void (*)(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, SiftStrCell *out)) sift_vtbl_col_host_pg[46])
+#define sift_granule_point_str_codes ((bool (*)(const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, uint32 *codes, bool *isnull, SiftGranuleDict *dict)) sift_vtbl_col_host_pg[45])
+#define sift_granule_dict_code ((uint32 (*)(int64 v, const SiftGranuleDict *d)) sift_vtbl_col_host_pg[32])
+#define sift_granule_str_codes ((bool (*)(const SiftGranuleView *v, int col, uint32 *codes, bool *isnull, SiftGranuleDict *dict)) sift_vtbl_col_host_pg[48])
 struct SiftF2KllCols;
 typedef struct SiftGranuleSource SiftGranuleSource;
 typedef struct SiftRows
@@ -416,10 +415,10 @@ typedef struct SiftPartDicts
 	SiftPartDict *d;
 	struct SiftDictsEntry *dir;
 } SiftPartDicts;
-#define sift_granule_part_dict ((const SiftPartDict *(*)(const SiftGranuleView *v, int col, SiftDictKind kind)) sift_vtbl_f2_storage_host_pg[219])
+#define sift_granule_part_dict ((const SiftPartDict *(*)(const SiftGranuleView *v, int col, SiftDictKind kind)) sift_vtbl_f2_storage_host_pg[198])
 extern const SiftPartDict *sift_part_dict_load(Relation rel, const SiftPart *part, int col, SiftDictKind kind);
-#define sift_granule_prepare_dicts ((void (*)(SiftGranuleView *v, const bool *want)) sift_vtbl_f2_storage_host_pg[226])
-#define sift_part_write_rows ((SiftPartDesc (*)(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftCompressTier tier, const SiftRows *rows)) sift_vtbl_col_host_pg[70])
+#define sift_granule_prepare_dicts ((void (*)(SiftGranuleView *v, const bool *want)) sift_vtbl_f2_storage_host_pg[205])
+#define sift_part_write_rows ((SiftPartDesc (*)(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftCompressTier tier, const SiftRows *rows)) sift_vtbl_col_host_pg[65])
 extern SiftPart *sift_part_rows_in_memory(Relation rel, uint32 part_id, SiftCompressTier tier, const SiftRows *rows, SiftPartDesc *d);
 extern char *sift_part_read_granule(Relation rel, const SiftPart *part, uint32 g, SiftGranuleDesc *desc);
 extern char *sift_part_read_granule_cols(Relation rel, const SiftPart *part, uint32 g, const bool *want, SiftGranuleDesc *desc);
@@ -516,5 +515,5 @@ sift_part_zones_time_bounds(const SiftZone *zones, uint32 ng, size_t cstride, si
 	}
 	return flags;
 }
-#define sift_promo_literal ((bool (*)(uint32 zone_flags, const char *s, uint32 len, int64 *v)) sift_vtbl_col_host_pg[71])
+#define sift_promo_literal ((bool (*)(uint32 zone_flags, const char *s, uint32 len, int64 *v)) sift_vtbl_col_host_pg[66])
 #endif	/* SIFT_GRANULE_H */

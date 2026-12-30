@@ -98,7 +98,7 @@ pub unsafe extern "C" fn sift_f2_progress_heap(heap: *mut HostRel) {
         }
     }
 }
-pub unsafe extern "C" fn sift_f2_progress_parts(index: *mut HostRel, rows: u64, parts: c_int) {
+pub unsafe fn sift_f2_progress_parts(index: *mut HostRel, rows: u64, parts: c_int) {
     unsafe {
         if rows != 0 {
             sift_progress_build_phase(c"scan".as_ptr(), rows);

@@ -45,7 +45,7 @@ macro_rules! ile_pg_entry {
     };
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_ile: sift_pg_base::FnTable<58> = sift_pg_base::FnTable([
+pub static sift_vtbl_agg_plan_ile: sift_pg_base::FnTable<52> = sift_pg_base::FnTable([
     bounds_exists::agg_date_in_range as *const (),
     bounds_exists::agg_int_const_in as *const (),
     bounds_exists::agg_interval_day_bounds as *const (),
@@ -61,8 +61,6 @@ pub static sift_vtbl_agg_plan_ile: sift_pg_base::FnTable<58> = sift_pg_base::FnT
     inset::sift_agg_text_cost as *const (),
     keys_src::sift_agg_base_rel_ok as *const (),
     keys_src::sift_agg_plan_scan_quals as *const (),
-    keys_src::sift_agg_rel_sources_alloc as *const (),
-    keys_src::sift_agg_source_usable as *const (),
     keys_src::sift_agg_table_lead as *const (),
     keys_src::sift_agg_table_spec_cost as *const (),
     safety::agg_aggref_raises as *const (),
@@ -100,10 +98,6 @@ pub static sift_vtbl_agg_plan_ile: sift_pg_base::FnTable<58> = sift_pg_base::FnT
     util::sift_agg_rel_open as *const (),
     util::sift_agg_rel_owned as *const (),
     util::sift_agg_session_dependent as *const (),
-    util::sift_gj_bits_close as *const (),
-    util::sift_gj_bits_get as *const (),
-    util::sift_gj_bits_open as *const (),
-    util::sift_gj_bits_set as *const (),
 ]);
 
 pub(crate) fn make_subquery_scan_path(

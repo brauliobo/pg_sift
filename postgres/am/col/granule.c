@@ -204,7 +204,7 @@ static BlockNumber r3_visit_stream_cb(ReadStream *s pg_attribute_unused(), void 
 	*(SiftIoBufMeta *) p = (SiftIoBufMeta) {.req_idx = st->cursor, .blkno = st->reqs[st->cursor].blkno};
 	return st->reqs[st->cursor++].blkno;
 }
-#define sift_r3_join_fill ((SiftStatus (*)(void *arg, uint64 off, uint64 n, char *out, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[309])
+#define sift_r3_join_fill ((SiftStatus (*)(void *arg, uint64 off, uint64 n, char *out, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[270])
 static void r3_join_fill_cb(void *arg, uint64 off, uint64 n, char *out) { CF_CALL(*(Relation *) arg, sift_r3_join_fill(arg, off, n, out, &_sift_eb)); }
 static void gran_read_stream_blocks(Relation rel, const SiftPart *part, const SiftBlockReq *reqs, uint32 nreqs, const SiftCopySlice *slices, char *dst_base) {
 #ifdef SIFT_TESTING

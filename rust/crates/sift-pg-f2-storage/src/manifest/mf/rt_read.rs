@@ -124,7 +124,7 @@ pub(crate) fn recheck_version_inner(r: &CSiftStructRead) -> Result<u64, SiftErro
         Ok(unsafe { (*page.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>()).manifest_version })
     }
 }
-pub unsafe extern "C" fn sift_mf_recheck_version(read: *const CSiftStructRead) -> u64 {
+pub unsafe fn sift_mf_recheck_version(read: *const CSiftStructRead) -> u64 {
     let r = unsafe { &*read };
     pg_call_res(r.rel, || recheck_version_inner(r))
 }
@@ -355,11 +355,7 @@ pub(crate) unsafe fn sift_manifest_find_key_ver(
         Ok(ver)
     })
 }
-pub unsafe extern "C" fn sift_manifest_find_key(
-    rel: *mut sift_abi::HostRel,
-    key: *const u8,
-    out: *mut SiftPartitionEntry,
-) {
+pub unsafe fn sift_manifest_find_key(rel: *mut sift_abi::HostRel, key: *const u8, out: *mut SiftPartitionEntry) {
     let _ = unsafe { sift_manifest_find_key_ver(rel, key, out) };
 }
 pub unsafe extern "C" fn sift_manifest_route(

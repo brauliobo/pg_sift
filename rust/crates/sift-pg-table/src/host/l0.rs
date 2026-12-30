@@ -61,14 +61,14 @@ rs_unsafe fn sift_l0_lock_range(
     key_hi: *const u8,
     e: *mut c_void,
 ) -> bool;
-c_unsafe fn sift_l0_slab_flush(
+rs_unsafe fn sift_l0_slab_flush(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> bool;
 rs_unsafe fn sift_l0_slab_is_dir(rel: *mut HostRel, part_id: u64, blk: u32) -> bool;
-c_unsafe fn sift_l0_slab_rows(p_0: *mut HostRel, p_1: u64, p_2: u32) -> u64;
+rs_unsafe fn sift_l0_slab_rows(p_0: *mut HostRel, p_1: u64, p_2: u32) -> u64;
 c_unsafe fn sift_part_spec_stamp(spec: *mut sift_abi::handles::SiftAggSpec);
 rs_unsafe fn sift_pdel_idx_free(px: *mut c_void);
 rs_unsafe fn sift_pend_del_stamp(

@@ -146,7 +146,7 @@ pub(crate) fn tomb_set_format_rs(rel: *mut sift_abi::HostRel, mut fmt: u8) -> Re
     };
     try_dir_update(rel, &chg)
 }
-pub unsafe extern "C" fn sift_tomb_set_format(rel: *mut sift_abi::HostRel, fmt: u8) {
+pub unsafe fn sift_tomb_set_format(rel: *mut sift_abi::HostRel, fmt: u8) {
     unsafe { pg_result(rel, || tomb_set_format_rs(rel, fmt)) };
 }
 pub(crate) unsafe fn tomb_peek_keys_rs(

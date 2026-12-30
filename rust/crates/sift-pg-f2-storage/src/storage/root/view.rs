@@ -180,11 +180,7 @@ fn cell_kind_of(store: u8) -> u32 {
         SIFT_CELL_F8
     }
 }
-pub unsafe extern "C" fn sift_f2_decode_payloads(
-    v: *const sift_pg_col::host::types::CGranuleView,
-    c: c_int,
-    cv: *mut CColView,
-) {
+pub unsafe fn sift_f2_decode_payloads(v: *const sift_pg_col::host::types::CGranuleView, c: c_int, cv: *mut CColView) {
     unsafe {
         let n = sift_granule_chunk_len(v, c);
         let rows = if n > 0 { sift_alloc((n as usize) * size_of::<u32>()).cast::<u32>() } else { ptr::null_mut() };
@@ -592,11 +588,7 @@ pub unsafe extern "C" fn sift_f2_decode_view_a(
     let mut args = DecodeViewArgs { memo: memo.cast(), d, v, c, n, codes, rows, nrows, out };
     unsafe { sift_f2d_arena_try_call(a.cast(), err.cast(), decode_view_a_cb, (&raw mut args).cast()) }
 }
-pub unsafe extern "C" fn sift_f2_decode_keyp(
-    v: *const sift_abi::handles::SiftGranuleView,
-    c: c_int,
-    n: c_int,
-) -> *mut bool {
+pub unsafe fn sift_f2_decode_keyp(v: *const sift_abi::handles::SiftGranuleView, c: c_int, n: c_int) -> *mut bool {
     unsafe {
         let kp = sift_alloc0(n.max(0) as usize).cast::<bool>();
         let mut cur: CGranVecCursor = FromZeros::new_zeroed();
@@ -611,7 +603,7 @@ pub unsafe extern "C" fn sift_f2_decode_keyp(
         kp
     }
 }
-pub unsafe extern "C" fn sift_f2_rowbuf_view(rb: *const CSiftRowBuf, col: c_int) -> CColView {
+pub unsafe fn sift_f2_rowbuf_view(rb: *const CSiftRowBuf, col: c_int) -> CColView {
     unsafe {
         let rb = &*rb;
         let ncols = rb.ncols as usize;

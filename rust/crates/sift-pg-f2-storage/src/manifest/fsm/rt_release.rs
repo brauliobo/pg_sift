@@ -319,7 +319,7 @@ pub(crate) fn meta_pool_drain_inner(rel: *mut sift_abi::HostRel) -> Result<(), S
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_fsm_meta_pool_drain(rel: *mut sift_abi::HostRel) {
+pub unsafe fn sift_fsm_meta_pool_drain(rel: *mut sift_abi::HostRel) {
     pg_call_res(rel, || meta_pool_drain_inner(rel));
 }
 pub(crate) fn alloc_meta_page_top_inner(rel: *mut sift_abi::HostRel) -> Result<u32, SiftError> {
@@ -432,7 +432,7 @@ pub(crate) fn reclaim_rel_inner(
     ctx_lock_inner(&mut cg.0)?;
     reclaim_locked_inner(&mut cg.0, ptr::null_mut())
 }
-pub unsafe extern "C" fn sift_fsm_reclaim(rel: *mut sift_abi::HostRel) -> u64 {
+pub unsafe fn sift_fsm_reclaim(rel: *mut sift_abi::HostRel) -> u64 {
     pg_call_res(rel, || reclaim_rel_inner(rel, false, false))
 }
 pub unsafe fn sift_fsm_reclaim_exclusive(rel: *mut sift_abi::HostRel, keep_empty: bool) -> u64 {

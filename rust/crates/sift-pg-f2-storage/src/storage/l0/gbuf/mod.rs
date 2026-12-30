@@ -106,8 +106,7 @@ pub use crate::f2::storage::root::stor::{
 };
 pub use crate::pg::externs::sift_r3_host_cache_create_child;
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_l0_gbuf: sift_pg_base::FnTable<4> = sift_pg_base::FnTable([
-    dv::sift_f2_pin_dv as *const (),
+pub static sift_vtbl_f2_storage_storage_l0_gbuf: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
     dv::sift_f2_pin_dv_granule as *const (),
     pin_cache::sift_f2_pin_release as *const (),
     pin_cache::sift_f2_pin_uncache as *const (),

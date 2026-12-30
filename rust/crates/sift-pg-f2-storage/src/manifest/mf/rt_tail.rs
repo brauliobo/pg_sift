@@ -236,7 +236,7 @@ pub unsafe fn sift_part_tail_read_chain(
 ) -> bool {
     unsafe { pg_call_res(rel, || part_tail_read_chain_inner(rel, &*entry, snap_manifest_ver, part_gen, &mut *out)) }
 }
-pub unsafe extern "C" fn sift_part_tail_read_ver(
+pub unsafe fn sift_part_tail_read_ver(
     rel: *mut sift_abi::HostRel,
     entry: *const SiftPartitionEntry,
     snap_manifest_ver: u64,
@@ -511,8 +511,7 @@ fn plan_tails_inner(
         Ok(tails)
     }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_plan_hydrate_tails(
+pub unsafe fn sift_plan_hydrate_tails(
     rel: *mut sift_abi::HostRel,
     plan_p: *mut *const SiftPlanSnapshot,
     mcxt: *mut sift_abi::HostMemCtx,
@@ -539,7 +538,7 @@ fn plan_manifest_matches_shm(rel: *mut sift_abi::HostRel, ver: u64) -> Result<bo
     })?;
     Ok(m.manifest_version == ver)
 }
-pub unsafe extern "C" fn sift_plan_tail_stats(
+pub unsafe fn sift_plan_tail_stats(
     rel: *mut sift_abi::HostRel,
     plan_p: *mut *const SiftPlanSnapshot,
     mcxt: *mut sift_abi::HostMemCtx,
@@ -580,7 +579,7 @@ pub unsafe extern "C" fn sift_plan_tail_stats(
         Ok(stats)
     })
 }
-pub unsafe extern "C" fn sift_plan_has_l0(
+pub unsafe fn sift_plan_has_l0(
     rel: *mut sift_abi::HostRel,
     plan_p: *mut *const SiftPlanSnapshot,
     mcxt: *mut sift_abi::HostMemCtx,

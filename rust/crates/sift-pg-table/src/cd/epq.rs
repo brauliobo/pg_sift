@@ -42,7 +42,7 @@ pub unsafe fn sift_rs_epq_ack_record(
     };
     EPQ.with(|cell| cell.borrow_mut().record(l, tid, cid, s.into()))
 }
-pub unsafe extern "C" fn sift_epq_ack_matches(
+pub unsafe fn sift_epq_ack_matches(
     loc: *const RelFileLocator,
     tid: u64,
     cid: u32,

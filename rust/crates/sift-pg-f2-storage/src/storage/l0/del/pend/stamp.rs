@@ -45,12 +45,12 @@ pub unsafe fn sift_pdel_idx_free(px: *mut CPendDelIndex) {
         scope_free(px);
     }
 }
-pub unsafe extern "C" fn sift_pdel_idx_release(px: *mut CPendDelIndex, parent: *const CPendDelIndex) {
+pub unsafe fn sift_pdel_idx_release(px: *mut CPendDelIndex, parent: *const CPendDelIndex) {
     if !core::ptr::eq(px.cast_const(), parent) {
         unsafe { sift_pdel_idx_free(px) };
     }
 }
-pub unsafe extern "C" fn sift_pdel_idx_build(p_0: *const u64, p_1: c_int) -> *mut CPendDelIndex {
+pub unsafe fn sift_pdel_idx_build(p_0: *const u64, p_1: c_int) -> *mut CPendDelIndex {
     unsafe { pg_global::result_out(core::ptr::null_mut(), |out| sift_r3_pdel_idx_build(p_0, p_1, out)) }
 }
 pub unsafe fn sift_r3_pdel_idx_build(
@@ -126,7 +126,7 @@ pub unsafe fn sift_r3_pend_del_unpair(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_pend_del_read(
+pub unsafe fn sift_pend_del_read(
     p_0: *mut sift_abi::HostRel,
     p_1: u64,
     p_2: u32,

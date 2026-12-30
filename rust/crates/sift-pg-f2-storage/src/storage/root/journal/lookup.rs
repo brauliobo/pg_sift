@@ -357,7 +357,7 @@ pub unsafe extern "C" fn sift_f2_journal_added(
         });
     }
 }
-pub unsafe extern "C" fn sift_f2_journal_dirty(
+pub unsafe fn sift_f2_journal_dirty(
     heap: *mut HostRel,
     index: *mut HostRel,
     stamp: *const CConnStamp,

@@ -386,7 +386,7 @@ pub unsafe fn sift_r3_dv_write_delta(
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || sift_r3_dv_write_delta_try(rel, d, append)) }
 }
-pub unsafe extern "C" fn sift_dv_stream_untailed(p_0: *mut HostRel, p_1: u32, p_2: *mut u32) -> bool {
+pub unsafe fn sift_dv_stream_untailed(p_0: *mut HostRel, p_1: u32, p_2: *mut u32) -> bool {
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(p_0, false, |out, eb| {
             sift_r3_dv_stream_untailed(p_0, p_1, p_2, out, eb)

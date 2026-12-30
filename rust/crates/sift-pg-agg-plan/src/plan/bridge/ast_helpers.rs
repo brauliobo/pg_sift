@@ -589,7 +589,7 @@ pub(super) fn collect_node_tag(
     Ok(())
 }
 
-pub unsafe extern "C" fn sift_agg_plain_var(n: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
+pub unsafe fn sift_agg_plain_var(n: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     plain_var_impl(n.cast_mut())
 }
 

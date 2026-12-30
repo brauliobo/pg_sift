@@ -12,7 +12,7 @@ pub static sift_vtbl_f1_kernels: sift_pg_base::FnTable<2> = sift_pg_base::FnTabl
     crate::core::col_kern_scalar::sift_col_kernels_init as *const (),
 ]);
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_host: sift_pg_base::FnTable<55> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_host: sift_pg_base::FnTable<54> = sift_pg_base::FnTable([
     crate::core::unit_find::sift_addr_idx_make as *const (),
     crate::core::batch::sift_cbatch_create as *const (),
     crate::core::batch_dead::sift_cbatch_mark_dead as *const (),
@@ -34,7 +34,6 @@ pub static sift_vtbl_f1_host: sift_pg_base::FnTable<55> = sift_pg_base::FnTable(
     crate::core::unit_read::sift_cunit_parse_head as *const (),
     crate::core::ver::sift_cver_decode as *const (),
     crate::core::ver::sift_cver_encode as *const (),
-    crate::core::dirpart::sift_dir_part_inherit as *const (),
     crate::core::dirpart::sift_dir_part_replace as *const (),
     crate::core::dirpart::sift_dirpart_leave as *const (),
     crate::dml::tomb_dv::sift_dv_decode as *const (),
@@ -71,7 +70,7 @@ pub static sift_vtbl_f1_host: sift_pg_base::FnTable<55> = sift_pg_base::FnTable(
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_host_pg: sift_pg_base::FnTable<122> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_host_pg: sift_pg_base::FnTable<109> = sift_pg_base::FnTable([
     crate::keycols::pg_sample::keycols_col_stats as *const (),
     crate::leaf::reader_vtables::sift_b3_f1_close as *const (),
     crate::leaf::reader_vtables::sift_b3_f1_granules as *const (),
@@ -80,9 +79,6 @@ pub static sift_vtbl_f1_host_pg: sift_pg_base::FnTable<122> = sift_pg_base::FnTa
     crate::build::pg::btree::sift_col_build_define_gucs as *const (),
     crate::leaf::rollup_callbacks::sift_col_caps as *const (),
     crate::scan::source::ops::sift_col_def as *const (),
-    crate::keycols::sift_col_list_has as *const (),
-    crate::maint::maintenance_exports::sift_col_merge_switch as *const (),
-    crate::root::rel::sift_col_pagg_hash as *const (),
     crate::engine::pg::pagg_rc::sift_col_pagg_spec as *const (),
     crate::amscan::cost_ranges::sift_col_scan_init as *const (),
     crate::scan::source::ops::sift_col_sel_count as *const (),
@@ -90,23 +86,13 @@ pub static sift_vtbl_f1_host_pg: sift_pg_base::FnTable<122> = sift_pg_base::FnTa
     crate::scan::source::ops::sift_col_source_meta as *const (),
     crate::root::supersede::sift_col_tomb_hold_tid as *const (),
     crate::root::rowkey::sift_col_track_on as *const (),
-    crate::scan::filter::sift_col_unit_bridge_may as *const (),
-    crate::scan::source::ops::sift_col_unit_split as *const (),
-    crate::build::pg::par_build::sift_colp_merge as *const (),
-    crate::conn::pg::walk::sift_conn_changed as *const (),
-    crate::conn::sift_conn_keys_free as *const (),
-    crate::conn::keys_probe::sift_conn_keyset_has_one as *const (),
     crate::conn::sift_conn_tags_lazy as *const (),
     crate::leaf::segment_exports::sift_cseg_close as *const (),
-    crate::seg::core_exports::sift_cseg_dir_units as *const (),
-    crate::seg::verify::sift_cseg_mirror_for as *const (),
     crate::leaf::segment_exports::sift_cseg_open as *const (),
     crate::seg::core::sift_cseg_units_len as *const (),
     crate::leaf::segment_exports::sift_cseg_verify as *const (),
     crate::leaf::segment_exports::sift_cseg_verify_super as *const (),
     crate::wbuf::arena::ops::sift_cwbuf_arena_gc_wanted as *const (),
-    crate::store::store::sift_dir_cap as *const (),
-    crate::store_run::sift_f1_att_leaf as *const (),
     crate::reader::sift_f1_idx_colsource as *const (),
     crate::store_run::sift_f1_reader_of as *const (),
     crate::store_run::elem::sift_f1_source_elems as *const (),

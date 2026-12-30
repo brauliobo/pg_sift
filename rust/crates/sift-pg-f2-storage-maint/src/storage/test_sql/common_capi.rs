@@ -39,11 +39,7 @@ pub unsafe extern "C" fn f2t_open_index(
 ) -> *mut sift_abi::HostRel {
     unsafe { open_rel_capi(fcinfo, lockmode, REL_OPEN_INDEX).cast() }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn f2t_open_col_index(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    lockmode: c_int,
-) -> *mut sift_abi::HostRel {
+pub unsafe fn f2t_open_col_index(fcinfo: *mut sift_abi::HostCallInfo, lockmode: c_int) -> *mut sift_abi::HostRel {
     unsafe { open_rel_capi(fcinfo, lockmode, REL_OPEN_COL_INDEX).cast() }
 }
 #[unsafe(no_mangle)]

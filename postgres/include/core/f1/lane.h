@@ -45,7 +45,7 @@ extern void sift_lane_init_page(Page page, Size hdrsize);
 extern uint32 sift_lane_npages(const SiftWbufHeaderData *hdr);
 extern Buffer sift_lane_read_locked(Relation index, BlockNumber blk, int mode);
 extern void sift_lane_read_header(Relation index, const SiftSegEntry *e, SiftWbufHeaderData *hdr);
-#define sift_lane_seal ((uint64 (*)(Relation index, bool force, Size hdrsize, uint16 format, uint16 flags, uint32 limit, bool (*has_records) (Relation, const SiftSegEntry *))) sift_vtbl_f1_host_pg[42])
+#define sift_lane_seal ((uint64 (*)(Relation index, bool force, Size hdrsize, uint16 format, uint16 flags, uint32 limit, bool (*has_records) (Relation, const SiftSegEntry *))) sift_vtbl_f1_host_pg[29])
 extern uint64 sift_lane_rotate(Relation index, Size hdrsize, uint16 format, uint16 flags);
 extern Buffer sift_lane_lock_tail(Relation index, uint64 gen, const BlockNumber *tail, int nlanes, int *lane);
 typedef void (*SiftLaneFill) (Page cur, Page np, Page hp, void *arg);
@@ -102,7 +102,7 @@ typedef struct SiftDirParts
 	int			max;
 } SiftDirParts;
 extern void sift_dirpart_mutate(SiftDirParts *e, const SiftDirChange *chg, SiftMetaPageData *meta, SiftDirectoryData *dir, Page extra);
-#define sift_dirpart_leave ((void (*)(SiftDirParts *e)) sift_vtbl_f1_host[23])
+#define sift_dirpart_leave ((void (*)(SiftDirParts *e)) sift_vtbl_f1_host[22])
 extern int	sift_dir_parts_read(Relation index, const SiftDirSnapshot *snap, SiftSegEntry **segs, SiftDirPart **parts);
 #include "access/transam.h"
 #include "datatype/timestamp.h"

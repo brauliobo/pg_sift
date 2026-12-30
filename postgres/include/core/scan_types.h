@@ -162,7 +162,7 @@ typedef void (*SiftDerivedPartFn)(Relation rel, uint64 part_id, const struct Sif
 extern int sift_derived_inspect_parts(Relation index, const struct SiftColMetaPageData *meta, SiftDerivedPartFn visit, void *arg);
 extern bool sift_am_oid_is_derived(Oid am);
 extern bool sift_derived_predicate_ok(List *predicate, bool require_leakproof);
-#define sift_derived_check ((void (*)(struct SiftCheck *ck, Oid indexoid)) sift_vtbl_f2_scope_host_pg[7])
+#define sift_derived_check ((void (*)(struct SiftCheck *ck, Oid indexoid)) sift_vtbl_f2_scope_host_pg[6])
 extern Oid sift_derived_base_oid(Relation heap, Oid indexoid);
 extern Oid sift_derived_plan_base_oid(Relation heap, Oid indexoid);
 extern void sift_derived_status(struct StatusRow *row, Relation heap, Relation base, Relation index);
@@ -186,7 +186,7 @@ extern void sift_derived_request_for_base_part(Relation base, SiftBaseChange cha
 extern void sift_derived_queue_change(Relation base, SiftBaseChange change, SubTransactionId sub, uint64 rows, bool journal);
 #define sift_derived_step ((SiftMaintStep (*)(Oid indexoid)) sift_vtbl_f2_scope_preagg_derived_maint_api[4])
 extern void sift_derived_refresh_now(Relation heap, Relation index);
-#define sift_derived_reclaim ((SiftMaintStep (*)(Relation index, const SiftMaintClaim *claim)) sift_vtbl_f2_scope_host_pg[18])
+#define sift_derived_reclaim ((SiftMaintStep (*)(Relation index, const SiftMaintClaim *claim)) sift_vtbl_f2_scope_host_pg[17])
 extern void sift_derived_maintain(Oid indexoid, struct MaintainResult *res);
 #define PROGRESS_PARTICIPANTS 5
 #define PROGRESS_CELLS 5
@@ -281,7 +281,7 @@ extern bool sift_par_setup(SiftParLeader *ldr, const char *worker, int nworkers,
 extern PGDLLIMPORT int sift_test_par_workers;
 extern int sift_par_launch_workers(SiftParLeader *ldr);
 extern double sift_par_divisor(int nworkers);
-#define sift_par_wait ((void (*)(SiftParLeader *ldr)) sift_vtbl_runtime_host_pg[92])
+#define sift_par_wait ((void (*)(SiftParLeader *ldr)) sift_vtbl_runtime_host_pg[91])
 extern void sift_par_end(SiftParLeader *ldr);
 typedef struct SiftParWorker
 {
@@ -307,13 +307,13 @@ typedef struct SiftParBarrier
 } SiftParBarrier;
 typedef struct SiftParMember SiftParMember;
 extern bool sift_par_launch(SiftParLeader *ldr, const char *what, Relation index, int nworkers, SiftParMember *phase);
-#define sift_par_barrier_init ((void (*)(SiftParBarrier *b)) sift_vtbl_runtime_crt_host[105])
-#define sift_par_barrier_join ((void (*)(SiftParMember *m, SiftParBarrier *b, ParallelContext *pcxt)) sift_vtbl_runtime_crt[38])
-#define sift_par_barrier_await ((void (*)(SiftParMember *m, int nparticipants, uint32 wait_event)) sift_vtbl_runtime_host_pg[85])
-#define sift_par_barrier_arrive ((bool (*)(SiftParMember *m, uint32 wait_event)) sift_vtbl_runtime_crt_host[104])
-#define sift_par_barrier_lead ((void (*)(SiftParMember *m, uint32 wait_event)) sift_vtbl_runtime_host_pg[87])
-#define sift_par_barrier_finish ((void (*)(SiftParMember *m)) sift_vtbl_runtime_host_pg[86])
-#define sift_par_barrier_leave ((void (*)(SiftParMember *m)) sift_vtbl_runtime_host_pg[88])
+#define sift_par_barrier_init ((void (*)(SiftParBarrier *b)) sift_vtbl_runtime_crt_host[100])
+#define sift_par_barrier_join ((void (*)(SiftParMember *m, SiftParBarrier *b, ParallelContext *pcxt)) sift_vtbl_runtime_crt[37])
+#define sift_par_barrier_await ((void (*)(SiftParMember *m, int nparticipants, uint32 wait_event)) sift_vtbl_runtime_host_pg[84])
+#define sift_par_barrier_arrive ((bool (*)(SiftParMember *m, uint32 wait_event)) sift_vtbl_runtime_crt_host[99])
+#define sift_par_barrier_lead ((void (*)(SiftParMember *m, uint32 wait_event)) sift_vtbl_runtime_host_pg[86])
+#define sift_par_barrier_finish ((void (*)(SiftParMember *m)) sift_vtbl_runtime_host_pg[85])
+#define sift_par_barrier_leave ((void (*)(SiftParMember *m)) sift_vtbl_runtime_host_pg[87])
 #include "utils/snapshot.h"
 #include "core/host.h"
 #include "storage/spin.h"
@@ -324,8 +324,8 @@ extern bool sift_par_pool_usable(void);
 extern int	sift_par_pool_threads(void);
 extern void sift_par_pool_start(int nthreads, SiftParJobFn fn, SiftParStopFn stop, void *ctx);
 extern void sift_par_pool_wait(void);
-#define sift_par_pool_drain ((void (*)(void)) sift_vtbl_runtime_host_pg[90])
-#define sift_par_pool_busy ((bool (*)(void)) sift_vtbl_runtime_host_pg[89])
+#define sift_par_pool_drain ((void (*)(void)) sift_vtbl_runtime_host_pg[89])
+#define sift_par_pool_busy ((bool (*)(void)) sift_vtbl_runtime_host_pg[88])
 #ifdef SIFT_TESTING
 #define sift_par_pool_live ((int (*)(void)) sift_vtbl_runtime_host_pg_testing[12])
 #endif
@@ -358,9 +358,9 @@ typedef struct SiftMorselQueue
 StaticAssertDecl(_Alignof(SiftMorselQueue) == SIFT_PAR_SHM_ALIGN, "a queue is placed at the alignment of its type");
 StaticAssertDecl(sizeof(SiftMorselLane) == PG_CACHE_LINE_SIZE && offsetof(SiftMorselQueue, lanes) == PG_CACHE_LINE_SIZE,
 				 "every lane of the morsel queue is alone on its cache line");
-#define sift_morsel_size ((Size (*)(uint32 n_parts)) sift_vtbl_runtime_host_pg[83])
-#define sift_morsel_init ((void (*)(SiftMorselQueue *q, uint32 n_parts, const uint32 *granules, uint32 n_participants)) sift_vtbl_runtime_host_pg[81])
-#define sift_morsel_init_weighted ((void (*)(SiftMorselQueue *q, uint32 n_parts, const uint32 *granules, const uint64 *work, uint32 n_participants)) sift_vtbl_runtime_host_pg[82])
+#define sift_morsel_size ((Size (*)(uint32 n_parts)) sift_vtbl_runtime_host_pg[82])
+#define sift_morsel_init ((void (*)(SiftMorselQueue *q, uint32 n_parts, const uint32 *granules, uint32 n_participants)) sift_vtbl_runtime_host_pg[80])
+#define sift_morsel_init_weighted ((void (*)(SiftMorselQueue *q, uint32 n_parts, const uint32 *granules, const uint64 *work, uint32 n_participants)) sift_vtbl_runtime_host_pg[81])
 #define sift_morsel_claim ((bool (*)(SiftMorselQueue *q, uint32 participant, SiftMorsel *m)) sift_vtbl_core_host[75])
 typedef struct SiftParThreadArenas
 {
@@ -374,7 +374,7 @@ typedef struct SiftParArenas
 	uint32		n;
 	SiftParThreadArenas w[SIFT_PAR_MAX_THREADS];
 } SiftParArenas;
-#define sift_par_arenas_create ((SiftParArenas *(*)(MemoryContext cx, uint32 nthreads, size_t scratch_bytes, size_t state_bytes, size_t work_bytes)) sift_vtbl_runtime_host_pg[84])
+#define sift_par_arenas_create ((SiftParArenas *(*)(MemoryContext cx, uint32 nthreads, size_t scratch_bytes, size_t state_bytes, size_t work_bytes)) sift_vtbl_runtime_host_pg[83])
 typedef struct SiftParRange
 {
 	uint32		lo;
@@ -407,15 +407,14 @@ typedef struct SiftParOps
 	void		(*finish) (void *ctx);
 	void		(*overflow_drain) (void *ctx, const SiftParRange *left, uint32 nleft);
 } SiftParOps;
-#define sift_par_run ((bool (*)(const SiftParCfg *cfg, const SiftParOps *ops, void *ctx, SiftParArenas *arenas, Relation rel)) sift_vtbl_runtime_host_pg[91])
+#define sift_par_run ((bool (*)(const SiftParCfg *cfg, const SiftParOps *ops, void *ctx, SiftParArenas *arenas, Relation rel)) sift_vtbl_runtime_host_pg[90])
 struct SiftStrMemo;
 typedef struct SiftPinWin SiftPinWin;
 typedef struct SiftPinSlot SiftPinSlot;
 typedef bool (*SiftPinPartOk) (void *arg, const struct SiftPartDesc *d);
 extern bool sift_pin_win_feed(SiftPinWin *w, uint32 item, uint32 job);
 extern void sift_pin_win_release(SiftPinWin *w, uint32 item);
-#define sift_pin_win_end ((void (*)(SiftPinWin *w)) sift_vtbl_f2_storage_storage_root_scan[8])
-#define sift_pin_slot_filter_a ((bool (*)(const SiftPinSlot *sl, SiftArena *a, SiftErr *err, struct SiftStrMemo *memo, uint64 *active, uint32 *nactive)) sift_vtbl_f2_storage_storage_root_scan[6])
+#define sift_pin_slot_filter_a ((bool (*)(const SiftPinSlot *sl, SiftArena *a, SiftErr *err, struct SiftStrMemo *memo, uint64 *active, uint32 *nactive)) sift_vtbl_f2_storage_storage_root_scan[2])
 #define SIFT_PAR_BUDGET_MIN_SLICE	((uint64) 64 * 1024)
 typedef struct SiftParMemBudget
 {
@@ -486,7 +485,7 @@ sift_api_am_is_derived(SiftApiAm am)
 extern bool sift_api_am_of(Relation rel, SiftApiAm *am);
 extern bool sift_api_am_by_oid(Oid amoid, SiftApiAm *am);
 extern void sift_api_check_desc(TupleDesc desc, const Oid *types, int nmin, int ncols);
-#define sift_api_percent ((Datum (*)(uint64 part, uint64 whole)) sift_vtbl_runtime_host_pg[11])
+#define sift_api_percent ((Datum (*)(uint64 part, uint64 whole)) sift_vtbl_runtime_host_pg[10])
 extern Datum sift_api_ratio(uint64 num, uint64 den);
 extern const char *sift_api_shrink_blocked_by(uint16 shrink_blocked);
 typedef struct SiftApiSpace SiftApiSpace;

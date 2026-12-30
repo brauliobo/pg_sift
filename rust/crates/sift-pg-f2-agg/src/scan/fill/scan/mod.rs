@@ -578,7 +578,7 @@ pub(crate) unsafe fn configure_scan_impl(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_f2_agg_configure_scan(
+pub unsafe fn sift_f2_agg_configure_scan(
     s: *mut CAggScan,
     scan: *mut sift_abi::HostIndexScan,
     index: *mut HostRel,

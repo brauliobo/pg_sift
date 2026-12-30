@@ -6,7 +6,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_arm_priced(ar: *mut core::ffi::c_void, sc: f64, nm: f64);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_arm_refused_by(ar: *mut core::ffi::c_void, w: u32, dt: *mut core::ffi::c_void);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_arm_used(lv: core::ffi::c_int, ar: *mut core::ffi::c_char);
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_group_exprs_of(r: *mut sift_abi::HostPlannerInfo) -> *mut sift_abi::PgList;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_group_exprs_of(r: *mut sift_abi::HostPlannerInfo) -> *mut sift_abi::PgList;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_group_spill_cost(s: *mut sift_abi::handles::SiftAggSpec, g: f64, r: f64, nb: *mut f64) -> f64;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_kind_takes(k: u32, t: u32) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_normal_cost(l: *mut sift_abi::HostRelOptInfo, k: f64) -> f64;

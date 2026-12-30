@@ -482,7 +482,7 @@ pub unsafe extern "C" fn sift_rs_col_vet(
 ) -> SiftStatus {
     unsafe { vet_pg_try(unit, sel, out, err) }
 }
-pub unsafe extern "C" fn sift_col_unit_bridge_may(unit: *const SiftColUnitC, bridge: *const SiftTidBridge) -> bool {
+pub unsafe fn sift_col_unit_bridge_may(unit: *const SiftColUnitC, bridge: *const SiftTidBridge) -> bool {
     unsafe {
         let cu = (*unit).priv_ptr as *const ColUnitC;
         (*cu).v.keyed || tidbridge_probe_sb(bridge.cast(), (*cu).sb)

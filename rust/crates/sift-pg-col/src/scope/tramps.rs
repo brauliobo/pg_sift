@@ -87,7 +87,7 @@ pub unsafe extern "C" fn sift_scope_resolve(heap: *mut HostRel, index: *mut Host
 pub unsafe extern "C" fn sift_scope_stamp_key_of(index: *mut HostRel, ord: c_int) -> bool {
     unsafe { pg_result_out(index, false, |out| sift_rs_scope_stamp_key_of(index, ord, out)) }
 }
-pub unsafe extern "C" fn sift_scope_stamp_key(index: *mut HostRel) -> bool {
+pub unsafe fn sift_scope_stamp_key(index: *mut HostRel) -> bool {
     unsafe { pg_result_out(index, false, |out| sift_rs_scope_stamp_key(index, out)) }
 }
 pub unsafe fn sift_scope_legs_find(index: *mut HostRel, scope: c_int, legs: *mut SiftScopeLegC) -> c_int {
@@ -136,24 +136,21 @@ pub unsafe extern "C" fn sift_scope_changed(
 pub unsafe extern "C" fn sift_scope_start(_heap: *mut HostRel, index: *mut HostRel, read_after: bool) {
     unsafe { pg_result(index, || sift_rs_scope_start(index, read_after)) };
 }
-pub unsafe extern "C" fn sift_scope_stale_begin(index: *mut HostRel, mcxt: *mut HostMemCtx) -> *mut SiftScopeStale {
+pub unsafe fn sift_scope_stale_begin(index: *mut HostRel, mcxt: *mut HostMemCtx) -> *mut SiftScopeStale {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |out| {
             sift_rs_scope_stale_begin(index, mcxt, core::ptr::from_mut(out).cast())
         })
     }
 }
-pub unsafe extern "C" fn sift_scope_floor_stale(st: *mut SiftScopeStale) -> bool {
+pub unsafe fn sift_scope_floor_stale(st: *mut SiftScopeStale) -> bool {
     unsafe { pg_result_out(ptr::null_mut(), false, |out| sift_rs_scope_floor_stale(st.cast(), out)) }
 }
-pub unsafe extern "C" fn sift_scope_stale(
-    st: *mut SiftScopeStale,
-    seg: *const crate::host::types::SiftColSegmentC,
-) -> bool {
+pub unsafe fn sift_scope_stale(st: *mut SiftScopeStale, seg: *const crate::host::types::SiftColSegmentC) -> bool {
     let flags = unsafe { (*seg).entry.flags };
     (flags & SIFT_SEG_SCOPE) != 0 && unsafe { sift_scope_floor_stale(st) }
 }
-pub unsafe extern "C" fn sift_scope_stale_end(st: *mut SiftScopeStale) {
+pub unsafe fn sift_scope_stale_end(st: *mut SiftScopeStale) {
     unsafe { pg_global::result(|| sift_rs_scope_stale_end(st.cast())) };
 }
 pub unsafe extern "C" fn sift_scope_journal_drop_unused() {

@@ -486,7 +486,7 @@ pub unsafe extern "C" fn sift_scope_refuse(
         pg_global::result(|| sift_rs_scope_refuse(what, limit, entries, rows, estimated, before, added));
     }
 }
-pub unsafe extern "C" fn sift_scope_report(
+pub unsafe fn sift_scope_report(
     index: *mut HostRel,
     r: *const SiftColRel,
     s: c_int,

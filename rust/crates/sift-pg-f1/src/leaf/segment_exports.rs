@@ -93,13 +93,13 @@ unsafe fn col_dir_read_mode(index: *mut HostRel, mode: c_int, scope: bool) -> *m
         })
     }
 }
-pub unsafe extern "C" fn sift_col_dir_read(index: *mut HostRel, scope: bool) -> *mut SiftDirSnapshot {
+pub unsafe fn sift_col_dir_read(index: *mut HostRel, scope: bool) -> *mut SiftDirSnapshot {
     unsafe { col_dir_read_mode(index, 0, scope).cast() }
 }
-pub unsafe extern "C" fn sift_col_dir_read_segs(index: *mut HostRel, scope: bool) -> *mut SiftDirSnapshot {
+pub unsafe fn sift_col_dir_read_segs(index: *mut HostRel, scope: bool) -> *mut SiftDirSnapshot {
     unsafe { col_dir_read_mode(index, 1, scope).cast() }
 }
-pub unsafe extern "C" fn sift_col_dir_read_families(
+pub unsafe fn sift_col_dir_read_families(
     index: *mut HostRel,
     entity: *mut *mut SiftDirSnapshot,
     scope: *mut *mut SiftDirSnapshot,

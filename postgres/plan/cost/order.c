@@ -1,6 +1,6 @@
 #include "postgres/pg_storage.h"
 #include "postgres/callbacks/plan.h"
-#define sift_agg_in_lists_cost ((Cost (*)(const IndexOptInfo *ix, const List *clauses)) sift_vtbl_agg_plan_host_pg[125])
+#define sift_agg_in_lists_cost ((Cost (*)(const IndexOptInfo *ix, const List *clauses)) sift_vtbl_agg_plan_host_pg[120])
 extern void						  sift_f2s3_ord_withhold_rs(PlannerInfo *root, RelOptInfo *rel);
 extern void						  sift_f2s3_ord_pathlist_rs(PlannerInfo *root, RelOptInfo *rel);
 static set_rel_pathlist_hook_type prev_pathlist_hook;
@@ -414,8 +414,8 @@ typedef struct PAutoCandInfo {
 	bool	   is_time, is_fk, is_unique;
 	char	   name[68];
 } PAutoCandInfo;
-#define sift_f2s3_index_choices_rs ((void (*)(Relation rel, void *rsi, const char *qname, bool is_index)) sift_vtbl_f2_storage_host_pg[196])
-#define sift_f2s3_col_clustering_sql_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid, double width)) sift_vtbl_f2_storage_host_pg[193])
+#define sift_f2s3_index_choices_rs ((void (*)(Relation rel, void *rsi, const char *qname, bool is_index)) sift_vtbl_f2_storage_host_pg[176])
+#define sift_f2s3_col_clustering_sql_rs ((Datum (*)(FunctionCallInfo fcinfo, Oid relid, double width)) sift_vtbl_f2_storage_host_pg[173])
 Datum sift_f2_col_clustering(PG_FUNCTION_ARGS) { return sift_f2s3_col_clustering_sql_rs(fcinfo, PG_GETARG_OID(0), PG_GETARG_FLOAT8(1) / 100.0); }
 Datum sift_f2_index_choices(PG_FUNCTION_ARGS) {
 	SiftApiRel r = sift_api_open(PG_GETARG_OID(0), AccessShareLock);

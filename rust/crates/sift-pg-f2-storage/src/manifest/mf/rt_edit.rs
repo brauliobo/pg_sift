@@ -479,7 +479,7 @@ fn entry_unsettled(rel: *mut sift_abi::HostRel, e: &SiftPartitionEntry) -> Resul
         || e.pend_del_blk != INVALID_BLOCK_NUMBER
         || (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 }
-pub unsafe extern "C" fn sift_manifest_split(
+pub unsafe fn sift_manifest_split(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,

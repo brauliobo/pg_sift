@@ -22,7 +22,7 @@ pub static sift_vtbl_col_host: sift_pg_base::FnTable<14> = sift_pg_base::FnTable
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_col_host_pg: sift_pg_base::FnTable<94> = sift_pg_base::FnTable([
+pub static sift_vtbl_col_host_pg: sift_pg_base::FnTable<89> = sift_pg_base::FnTable([
     crate::gran::chunk_api::sift_array_layout_from_lengths as *const (),
     crate::gran::tramps::sift_cfilt_compile as *const (),
     crate::gran::tramps::sift_cfstr_bits_live as *const (),
@@ -44,13 +44,11 @@ pub static sift_vtbl_col_host_pg: sift_pg_base::FnTable<94> = sift_pg_base::FnTa
     crate::shred::jsonb_values::sift_col_shred_create_for as *const (),
     crate::shred::jsonb_values::sift_col_shred_row as *const (),
     crate::shred::jsonb_values::sift_col_shred_row_rc as *const (),
-    crate::names::sift_col_suggest_spec as *const (),
     crate::track::host::sift_col_track_deaf as *const (),
     crate::gran::chunk_api::sift_vec_cursor_open_key_present as *const (),
     crate::gran::tramps::sift_dict_enc_build as *const (),
     crate::f2::kll::sift_f2_kll_columns as *const (),
     crate::f2::kll::sift_f2_kll_validate as *const (),
-    crate::f2::prefetch::sift_f2_prefetch_cols as *const (),
     crate::gran::tramps::sift_fsst_chunk_open as *const (),
     crate::gran::tramps::sift_fsst_chunk_range as *const (),
     crate::f2::gpu_chunk::sift_gpu_part_eligible as *const (),
@@ -74,7 +72,6 @@ pub static sift_vtbl_col_host_pg: sift_pg_base::FnTable<94> = sift_pg_base::FnTa
     crate::gran::chunk_api::sift_granule_point_strs as *const (),
     crate::gran::tramps::sift_granule_point_tag as *const (),
     crate::gran::chunk_api::sift_granule_str_codes as *const (),
-    crate::gran::tramps::sift_granule_str_codes_runs as *const (),
     crate::gran::chunk_api::sift_granule_strs as *const (),
     crate::gran::chunk_api::sift_granule_tags as *const (),
     crate::gran::tramps::sift_granule_tids as *const (),
@@ -84,9 +81,7 @@ pub static sift_vtbl_col_host_pg: sift_pg_base::FnTable<94> = sift_pg_base::FnTa
     crate::ks_catalog::sift_keystore_find as *const (),
     crate::ks_catalog::sift_keystore_find_code as *const (),
     crate::ks_catalog::sift_keystore_finish_drops as *const (),
-    crate::ks_catalog::sift_keystore_intern as *const (),
     crate::ks_catalog::sift_keystore_is_store as *const (),
-    crate::ks_catalog::sift_keystore_need as *const (),
     crate::ks_catalog::sift_keystore_note_drop as *const (),
     crate::ks_catalog::sift_keystore_open as *const (),
     crate::ks_catalog::sift_keystore_refresh as *const (),

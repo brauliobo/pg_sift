@@ -217,13 +217,10 @@ pub unsafe extern "C" fn sift_meta_resolve_minor(rel: *mut HostRel) -> u16 {
         })
     }
 }
-pub unsafe extern "C" fn sift_maint_storage_failed(rel: *mut HostRel, ed: *const sift_abi::PgErrorData) {
+pub unsafe fn sift_maint_storage_failed(rel: *mut HostRel, ed: *const sift_abi::PgErrorData) {
     unsafe { pg_result(rel, || sift_rs_r3_maint_storage_failed(rel, ed.cast())) };
 }
-pub unsafe extern "C" fn sift_maint_storage_step(
-    rel: *mut HostRel,
-    claim: *const sift_abi::handles::SiftMaintClaim,
-) -> c_int {
+pub unsafe fn sift_maint_storage_step(rel: *mut HostRel, claim: *const sift_abi::handles::SiftMaintClaim) -> c_int {
     let is_ts = unsafe { pg::sift_crt_pg_track_seal(claim.cast()) };
     unsafe {
         pg_result_out(rel, 0, |out| {

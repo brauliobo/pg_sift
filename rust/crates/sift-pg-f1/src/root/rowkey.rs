@@ -422,7 +422,7 @@ pub unsafe extern "C" fn sift_col_row_key_attno(index: *mut sift_abi::HostRel, r
     }
     out
 }
-pub unsafe extern "C" fn sift_col_track_old_keys(
+pub unsafe fn sift_col_track_old_keys(
     index: *mut sift_abi::HostRel,
     heap: *mut sift_abi::HostRel,
     old_rel: *mut sift_abi::HostRel,

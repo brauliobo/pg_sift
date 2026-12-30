@@ -405,7 +405,7 @@ pub unsafe extern "C" fn sift_agg_outputs_as_written(p: *const CAggPlan, having:
 pub unsafe extern "C" fn sift_agg_compile_head(p: *mut CAggPlan, extra: *mut c_void, group_exprs: *mut PgList) -> bool {
     unsafe { run_pg(false, || compile_head_impl(p, extra.cast(), group_exprs.cast())) }
 }
-pub unsafe extern "C" fn sift_agg_compile_on(p: *mut CAggPlan, extra: *mut c_void, group_exprs: *mut PgList) -> bool {
+pub unsafe fn sift_agg_compile_on(p: *mut CAggPlan, extra: *mut c_void, group_exprs: *mut PgList) -> bool {
     unsafe { run_pg(false, || compile_on_impl(p, extra.cast(), group_exprs.cast())) }
 }
 pub unsafe extern "C" fn sift_agg_add_group_path(
@@ -421,7 +421,7 @@ pub unsafe extern "C" fn sift_agg_add_group_path(
 pub unsafe extern "C" fn sift_agg_group_methods() -> *const c_void {
     snapshot::plan_methods().group
 }
-pub unsafe extern "C" fn sift_agg_scan_paths(
+pub unsafe fn sift_agg_scan_paths(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,

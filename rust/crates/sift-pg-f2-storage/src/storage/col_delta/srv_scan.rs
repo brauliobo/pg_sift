@@ -504,7 +504,7 @@ pub unsafe extern "C" fn sift_cdi_map_granule(map: *const CSiftColDeltaPartMap, 
 pub unsafe fn sift_cdi_map_remaps(map: *const CSiftColDeltaPartMap, g: u32) -> bool {
     unsafe { gran_remaps(sift_cdi_map_granule(map, g)) }
 }
-pub unsafe extern "C" fn sift_cdi_map_patch(
+pub unsafe fn sift_cdi_map_patch(
     map: *const CSiftColDeltaPartMap,
     schema: *const CSiftColSchema,
     g: u32,

@@ -245,7 +245,7 @@ pub unsafe extern "C" fn sift_col_drain_writers(relid: u32, mode: c_int) {
 pub unsafe extern "C" fn sift_ix_att_pos(ix: *mut sift_abi::HostRel, att: i16) -> c_int {
     unsafe { pg_result_out(ix.cast(), 0, |out| sift_rs_ix_att_pos(ix, att, out)) }
 }
-pub unsafe extern "C" fn sift_ixscan_init(
+pub unsafe fn sift_ixscan_init(
     s: *mut CSiftIxScan,
     rel: *mut sift_abi::HostRel,
     ix: *mut sift_abi::HostRel,

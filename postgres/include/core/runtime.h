@@ -187,7 +187,7 @@ typedef struct SiftXidCache
 	uint8		last_status;
 	SiftXidSlot slots[SIFT_XID_CACHE_SIZE];
 } SiftXidCache;
-#define sift_xid_cache_init ((void (*)(SiftXidCache *c, Snapshot snap)) sift_vtbl_runtime_host_pg[124])
+#define sift_xid_cache_init ((void (*)(SiftXidCache *c, Snapshot snap)) sift_vtbl_runtime_host_pg[123])
 extern SiftXidStatus sift_xid_cache_status(SiftXidCache *c, TransactionId xid);
 typedef enum SiftHorizonStatus
 {
@@ -203,8 +203,8 @@ typedef struct SiftXidHorizonCache
 	FullTransactionId horizon;
 	SiftXidSlot slots[SIFT_XID_CACHE_SIZE];
 } SiftXidHorizonCache;
-#define sift_xid_horizon_init ((void (*)(SiftXidHorizonCache *c, FullTransactionId horizon)) sift_vtbl_runtime_crt[64])
-#define sift_xid_horizon_status ((SiftHorizonStatus (*)(SiftXidHorizonCache *c, TransactionId xid)) sift_vtbl_runtime_host_pg[125])
+#define sift_xid_horizon_init ((void (*)(SiftXidHorizonCache *c, FullTransactionId horizon)) sift_vtbl_runtime_crt[63])
+#define sift_xid_horizon_status ((SiftHorizonStatus (*)(SiftXidHorizonCache *c, TransactionId xid)) sift_vtbl_runtime_host_pg[124])
 typedef struct SiftMetaPageData SiftMetaPageData;
 typedef struct SiftMetaReads SiftMetaReads;
 extern void sift_cwbuf_decoded_note(Relation index, uint64 gen, uint64 rows);
@@ -480,7 +480,6 @@ typedef enum SiftJob
 	SIFT_NJOBS
 } SiftJob;
 extern const char *sift_job_name(int job);
-extern char *sift_worker_subject(Relation index);
 extern char *sift_worker_subject_db(void);
 typedef void (*SiftWorkerMain) (Datum main_arg);
 extern PGDLLEXPORT void sift_worker_main(Datum main_arg);
@@ -489,12 +488,12 @@ extern Oid	sift_maint_worker_connect(Datum main_arg, ErrorContextCallback *errct
 extern Relation sift_try_open_index(Oid indexoid, LOCKMODE lock);
 extern Relation sift_try_open_index_under(Oid indexoid, LOCKMODE table_lock, LOCKMODE index_lock);
 extern bool sift_maint_register_worker_oid(Oid indexoid, SiftWorkerKind kind, const char *subject);
-#define sift_worker_legacy_active ((int (*)(void)) sift_vtbl_runtime_crt[59])
+#define sift_worker_legacy_active ((int (*)(void)) sift_vtbl_runtime_crt[58])
 #ifdef SIFT_TESTING
 #define sift_worker_test_hold ((int (*)(int n)) sift_vtbl_runtime_host_pg_testing[21])
 #endif
 extern bool sift_worker_paced(void);
-#define sift_worker_queue_tier ((void (*)(SiftPacerTier tier)) sift_vtbl_runtime_crt[62])
+#define sift_worker_queue_tier ((void (*)(SiftPacerTier tier)) sift_vtbl_runtime_crt[61])
 #ifdef SIFT_TESTING
 #define sift_worker_queue_leave ((void (*)(void)) sift_vtbl_runtime_host_pg_testing[20])
 #endif
@@ -687,11 +686,11 @@ typedef void (*SiftDsmInit) (SIFT_DSM_INIT_ARGS);
 extern int	sift_tranche_shared(const char *name);
 extern void *sift_dsm_try(const char *name, Size size, SiftDsmInit init);
 extern void *sift_dsm_try_warm(const char *name, Size size, SiftDsmInit init, bool area);
-#define sift_dsm_why ((const char *(*)(void)) sift_vtbl_runtime_host_pg[29])
+#define sift_dsm_why ((const char *(*)(void)) sift_vtbl_runtime_host_pg[28])
 #define sift_dsm_join ((void * (*)(const char *name, Size size, SiftDsmInit init)) sift_vtbl_runtime_csys[3])
 extern void *sift_dsm_find(const char *name, Size *size);
 #define SIFT_DSM_CODE_ID_BYTES 16
-#define sift_dsm_code_id ((const char *(*)(void)) sift_vtbl_runtime_host_pg[28])
+#define sift_dsm_code_id ((const char *(*)(void)) sift_vtbl_runtime_host_pg[27])
 extern const char *sift_library_build(void);
 #define SIFT_DSM_NAME_LEN	40
 extern bool sift_shm_first(const char *name, const char *reason);
@@ -822,7 +821,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftShmTidLease
 } SiftShmTidLease;
 StaticAssertDecl(sizeof(SiftShmTidLease) == PG_CACHE_LINE_SIZE, "a vblock lease is a cache line of its own");
 StaticAssertDecl(offsetof(SiftShmTidLease, lo) == 16, "lo of a vblock lease sits at byte 16");
-#define sift_shm_manifest_invalidate ((void (*)(const RelFileLocator *locator)) sift_vtbl_runtime_host_pg[116])
+#define sift_shm_manifest_invalidate ((void (*)(const RelFileLocator *locator)) sift_vtbl_runtime_host_pg[115])
 #ifdef SIFT_TESTING
 #define sift_shm_manifest_test_postwal_fault ((void (*)(void)) sift_vtbl_runtime_host_pg_testing[15])
 #endif
@@ -862,7 +861,7 @@ typedef struct Table
 	pg_atomic_uint32 unleased[SIFT_SHM_TID_UNLEASED];
 	SiftShmTidLease lease[SIFT_SHM_TID_LEASES];
 } Table;
-#define sift_shm_registry ((Table * (*)(void)) sift_vtbl_runtime_crt_host[68])
+#define sift_shm_registry ((Table * (*)(void)) sift_vtbl_runtime_crt_host[65])
 typedef struct SiftStructEpochStats
 {
 	uint64 samples;
@@ -875,10 +874,9 @@ typedef struct SiftStructEpochStats
 	uint64 overflows;
 } SiftStructEpochStats;
 extern SiftStructEpochStats sift_struct_epoch_stats;
-#define sift_struct_epoch_enter ((bool (*)(Relation rel)) sift_vtbl_runtime_host_pg[119])
+#define sift_struct_epoch_enter ((bool (*)(Relation rel)) sift_vtbl_runtime_host_pg[118])
 extern bool sift_struct_epoch_hold(Relation rel, MemoryContext owner);
-#define sift_struct_epoch_leave ((void (*)(Relation rel)) sift_vtbl_runtime_host_pg[120])
-#define sift_struct_epoch_floor ((uint64 (*)(Relation rel)) sift_vtbl_runtime_crt_host[69])
+#define sift_struct_epoch_leave ((void (*)(Relation rel)) sift_vtbl_runtime_host_pg[119])
 #define SIFT_DHASH_SHARDS			64U
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftShmDHashShard
 {

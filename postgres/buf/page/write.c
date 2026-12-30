@@ -63,8 +63,8 @@ typedef struct HpStreamState {
 	const SiftProbeEntry *entries;
 	int n, pos;
 } HpStreamState;
-#define sift_f2s3_hp_stream_next_rs ((uint32 (*)(const SiftProbeEntry *e, int n, int *pos, int *s, int *cnt)) sift_vtbl_f2_storage_host_pg[195])
-#define sift_f2s3_hp_same_tid_end_rs ((int (*)(const SiftProbeEntry *e, int i, int end)) sift_vtbl_f2_storage_host_pg[194])
+#define sift_f2s3_hp_stream_next_rs ((uint32 (*)(const SiftProbeEntry *e, int n, int *pos, int *s, int *cnt)) sift_vtbl_f2_storage_host_pg[175])
+#define sift_f2s3_hp_same_tid_end_rs ((int (*)(const SiftProbeEntry *e, int i, int end)) sift_vtbl_f2_storage_host_pg[174])
 void sift_hot_walk_begin(SiftHotWalk *w, Page page, OffsetNumber root) {
 	*w = (SiftHotWalk){.page = page, .next = root, .prior = InvalidTransactionId};
 }

@@ -169,7 +169,7 @@ pub unsafe fn sift_preagg_bind_save_layout(layout: *mut CSiftPreaggBindLayout, p
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_visible_parts(
+pub unsafe fn sift_agg_preagg_visible_parts(
     heap: *mut HostRel,
     base: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,

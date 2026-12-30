@@ -67,7 +67,7 @@ rs_safe fn sift_f2_vacuum_progress_end();
 rs_safe fn sift_f2_vacuum_progress_indexes(nindexes: c_int, processed: c_int);
 rs_safe fn sift_f2_vacuum_progress_phase(phase: c_int);
 rs_safe fn sift_f2_vacuum_progress_scanned(done: c_int, nunits: c_int);
-c_unsafe fn sift_fsm_alloc(rel: *mut HostRel, nblocks: u32) -> CSiftExtent;
+rs_unsafe fn sift_fsm_alloc(rel: *mut HostRel, nblocks: u32) -> CSiftExtent;
 c_unsafe fn sift_fsm_alloc_meta_page(rel: *mut HostRel) -> u32;
 c_unsafe fn sift_fsm_alloc_stream(
     rel: *mut HostRel,
@@ -78,7 +78,7 @@ c_unsafe fn sift_fsm_alloc_stream(
 rs_unsafe fn sift_fsm_cache_discard_rel(rel: *mut HostRel);
 rs_unsafe fn sift_fsm_meta_has_spare(rel: *mut HostRel) -> bool;
 c_unsafe fn sift_fsm_note_orphans(loc: *const CRelFileLocator);
-c_unsafe fn sift_fsm_reclaim(rel: *mut HostRel) -> u64;
+rs_unsafe fn sift_fsm_reclaim(rel: *mut HostRel) -> u64;
 rs_unsafe fn sift_fsm_reclaim_exclusive(rel: *mut HostRel, keep_empty: bool) -> u64;
 rs_unsafe fn sift_fsm_release_quiet(
     rel: *mut HostRel,
@@ -88,15 +88,15 @@ rs_unsafe fn sift_fsm_release_quiet(
 );
 rs_unsafe fn sift_fsm_stats_fast(rel: *mut HostRel) -> CSiftFsmStats;
 rs_unsafe fn sift_fsm_tail_shrink(rel: *mut HostRel, relocated: bool) -> CSiftTailShrinkResult;
-c_unsafe fn sift_manifest_batch_expect(
+rs_unsafe fn sift_manifest_batch_expect(
     batch: *mut SiftManifestBatch,
     input: *const sift_f2_manifest::wire::SiftPartDesc,
     dv_len: u32,
 );
-c_unsafe fn sift_manifest_batch_put(b: *mut sift_abi::handles::SiftManifestBatch, part: *const sift_f2_manifest::wire::SiftPartDesc);
-c_unsafe fn sift_manifest_batch_retire(batch: *mut SiftManifestBatch, ext: *const CSiftExtent, n: i32);
+rs_unsafe fn sift_manifest_batch_put(b: *mut sift_abi::handles::SiftManifestBatch, part: *const sift_f2_manifest::wire::SiftPartDesc);
+rs_unsafe fn sift_manifest_batch_retire(batch: *mut SiftManifestBatch, ext: *const CSiftExtent, n: i32);
 c_unsafe fn sift_manifest_commit(rel: *mut HostRel, edit: *const CSiftManifestEdit) -> u64;
-c_unsafe fn sift_manifest_read_col_delta(
+rs_unsafe fn sift_manifest_read_col_delta(
     rel: *mut HostRel,
     entry: *const sift_f2_manifest::wire::SiftPartitionEntry,
 ) -> sift_f2_manifest::wire::SiftColDeltaAnchor;
@@ -207,11 +207,11 @@ rs_unsafe fn sift_rs_col_delta_stage_by_part(
     out_ord: *mut *mut c_int) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_rs_col_delta_stage_release(st: *mut CSiftColDeltaStage,
     i: c_int) -> Result<(), sift_host::SiftError>;
-c_unsafe fn sift_source_begin(
+rs_unsafe fn sift_source_begin(
     cursor: *mut CSiftSourceCursor,
     entry: *const sift_f2_manifest::wire::SiftPartitionEntry,
 );
-c_unsafe fn sift_source_close(cursor: *mut CSiftSourceCursor);
+rs_unsafe fn sift_source_close(cursor: *mut CSiftSourceCursor);
 c_unsafe fn sift_source_next(
     rel: *mut HostRel,
     entry: *const sift_f2_manifest::wire::SiftPartitionEntry,

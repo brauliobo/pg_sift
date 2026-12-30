@@ -186,8 +186,7 @@ extern void sift_cache_resync_context(MemoryContext cx);
 #define sift_cache_delete_context(cx) MemoryContextDelete(cx)
 #define sift_cache_free(ptr) pfree(ptr)
 #else
-#define sift_cache_delete_context ((void (*)(MemoryContext cx)) sift_vtbl_runtime_host_pg[12])
-extern void sift_cache_retire_context(MemoryContext cx);
+#define sift_cache_delete_context ((void (*)(MemoryContext cx)) sift_vtbl_runtime_host_pg[11])
 extern void sift_cache_free(void *ptr);
 #endif
 struct HTAB;

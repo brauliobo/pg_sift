@@ -195,11 +195,11 @@ c_unsafe fn sift_dir_free(snap: *mut CSiftDirSnapshot);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_store_free_stats(index: *mut sift_abi::HostRel) -> CFreeStats;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_store_meta_has_flag(index: *mut sift_abi::HostRel, flag: u32) -> bool;
+rs_unsafe fn sift_store_meta_has_flag(index: *mut sift_abi::HostRel, flag: u32) -> bool;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_dir_read(index: *mut sift_abi::HostRel) -> *mut CSiftDirSnapshot;
 #[cfg(feature = "host-pg")]
-c_unsafe fn sift_dir_version(index: *mut sift_abi::HostRel) -> u32;
+rs_unsafe fn sift_dir_version(index: *mut sift_abi::HostRel) -> u32;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_dir_corpus_stats(
     index: *mut sift_abi::HostRel,

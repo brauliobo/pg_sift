@@ -160,11 +160,7 @@ pub unsafe extern "C" fn sift_col_delta_gran_map(
 pub unsafe extern "C" fn sift_col_delta_patches_all(it: *mut CSiftColDeltaPatchIter, gm: *const CSiftColDeltaGranMap) {
     unsafe { iter_init(&mut *it, gm, SIFT_COL_DELTA_MAP_LAYERS, 0, true) };
 }
-pub unsafe extern "C" fn sift_col_delta_patches_of(
-    it: *mut CSiftColDeltaPatchIter,
-    gm: *const CSiftColDeltaGranMap,
-    attnum: i16,
-) {
+pub unsafe fn sift_col_delta_patches_of(it: *mut CSiftColDeltaPatchIter, gm: *const CSiftColDeltaGranMap, attnum: i16) {
     unsafe { iter_init(&mut *it, gm, SIFT_COL_DELTA_MAP_LAYERS, attnum, false) };
 }
 pub unsafe fn sift_col_delta_find_row(

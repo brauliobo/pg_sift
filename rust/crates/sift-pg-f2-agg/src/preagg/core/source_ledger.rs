@@ -38,7 +38,7 @@ use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_dv_granule;
 use sift_pg_f2_storage::storage::part::base::format_exports::sift_r3_part_open_desc;
 use sift_pg_f2_storage::storage::part::base::read::sift_r3_part_read_section;
 use sift_pg_table::col::api::SiftColSchema;
-pub unsafe extern "C" fn sift_preagg_stored_note_open(stored: *mut CSiftPreaggStored) {
+pub unsafe fn sift_preagg_stored_note_open(stored: *mut CSiftPreaggStored) {
     let Some(sr) = (unsafe { stored.as_mut() }) else {
         return;
     };

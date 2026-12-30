@@ -331,7 +331,7 @@ pub unsafe fn sift_f2_prefetch_spans(
         })
     }
 }
-pub unsafe extern "C" fn sift_f2_prefetch_cols(
+pub unsafe fn sift_f2_prefetch_cols(
     rel: *mut HostRel,
     part: *const SiftPart,
     dir: *const CGranuleDesc,

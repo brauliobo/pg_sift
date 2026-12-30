@@ -209,7 +209,7 @@ unsafe fn heap_types(s: &mut SiftF1SrcC, l: &SiftSrcLeafC, bits: *mut u64, tags:
         fetch_types(s, l, &rows[..k], bits, tags)
     }
 }
-pub unsafe extern "C" fn sift_f1_src_filter_types(
+pub unsafe fn sift_f1_src_filter_types(
     s_p: *mut SiftF1SrcC,
     l_p: *const SiftSrcLeafC,
     types: u32,
@@ -242,7 +242,7 @@ pub unsafe extern "C" fn sift_f1_src_filter_types(
     }
     out
 }
-pub unsafe extern "C" fn sift_f1_src_read_types(s_p: *mut SiftF1SrcC, i: c_int) {
+pub unsafe fn sift_f1_src_read_types(s_p: *mut SiftF1SrcC, i: c_int) {
     unsafe {
         pg_global::result(|| {
             let s = &mut *s_p;
@@ -384,7 +384,7 @@ unsafe fn put_exception(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_f1_src_put_num_match(s_p: *mut SiftF1SrcC, i: c_int, r: u32, n: c_int) {
+pub unsafe fn sift_f1_src_put_num_match(s_p: *mut SiftF1SrcC, i: c_int, r: u32, n: c_int) {
     unsafe {
         if s_p.is_null() {
             return;
@@ -412,7 +412,7 @@ pub unsafe extern "C" fn sift_f1_src_put_num_match(s_p: *mut SiftF1SrcC, i: c_in
         opt_slice_mut(s.valid[idx], (nu >> 6) + 1)[nu >> 6] |= 1u64 << (nu & 63);
     }
 }
-pub unsafe extern "C" fn sift_f1_src_put_f8_int(s_p: *mut SiftF1SrcC, i: c_int, n: c_int, f: f64) {
+pub unsafe fn sift_f1_src_put_f8_int(s_p: *mut SiftF1SrcC, i: c_int, n: c_int, f: f64) {
     unsafe {
         if s_p.is_null() {
             return;
@@ -462,7 +462,7 @@ pub unsafe extern "C" fn sift_f1_src_raise(base: *mut sift_abi::handles::SiftAgg
         });
     }
 }
-pub unsafe extern "C" fn sift_f1_src_fill_docs(s: *mut SiftF1SrcC, b: *const SiftAggBatchC) {
+pub unsafe fn sift_f1_src_fill_docs(s: *mut SiftF1SrcC, b: *const SiftAggBatchC) {
     if s.is_null() || b.is_null() {
         return;
     }

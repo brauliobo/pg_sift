@@ -454,7 +454,7 @@ pub unsafe extern "C" fn sift_agg_make_parallel_path(
     }
 }
 
-pub unsafe extern "C" fn sift_agg_stage_target(
+pub unsafe fn sift_agg_stage_target(
     root: *mut sift_abi::HostPlannerInfo,
     stage: u32,
     output_rel: *mut sift_abi::HostRelOptInfo,

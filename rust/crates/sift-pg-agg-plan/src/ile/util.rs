@@ -29,7 +29,7 @@ struct CSiftGjBits {
     own: *mut sift_abi::PgNode,
     rs: *mut sift_abi::PgNode,
 }
-pub unsafe extern "C" fn sift_gj_bits_open(cx: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
+pub unsafe fn sift_gj_bits_open(cx: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
     unsafe {
         ile_pg_entry!(ptr::null_mut(), {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
@@ -52,7 +52,7 @@ pub unsafe extern "C" fn sift_gj_bits_open(cx: *mut sift_abi::PgNode) -> *mut si
         })
     }
 }
-pub unsafe extern "C" fn sift_gj_bits_get(b: *mut sift_abi::PgNode, ord: u64) -> bool {
+pub unsafe fn sift_gj_bits_get(b: *mut sift_abi::PgNode, ord: u64) -> bool {
     unsafe {
         ile_pg_entry!(false, {
             let rs = (*b.cast::<CSiftGjBits>()).rs;
@@ -60,7 +60,7 @@ pub unsafe extern "C" fn sift_gj_bits_get(b: *mut sift_abi::PgNode, ord: u64) ->
         })
     }
 }
-pub unsafe extern "C" fn sift_gj_bits_set(b: *mut sift_abi::PgNode, ord: u64) {
+pub unsafe fn sift_gj_bits_set(b: *mut sift_abi::PgNode, ord: u64) {
     unsafe {
         ile_pg_entry!((), {
             let rs = (*b.cast::<CSiftGjBits>()).rs;
@@ -68,7 +68,7 @@ pub unsafe extern "C" fn sift_gj_bits_set(b: *mut sift_abi::PgNode, ord: u64) {
         })
     }
 }
-pub unsafe extern "C" fn sift_gj_bits_close(b: *mut sift_abi::PgNode) {
+pub unsafe fn sift_gj_bits_close(b: *mut sift_abi::PgNode) {
     unsafe {
         ile_pg_entry!((), {
             let (own, rs) = {

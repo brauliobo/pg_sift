@@ -350,7 +350,7 @@ pub unsafe fn sift_plan_card_replace(s: *mut CSiftPlanSnapshot, card_cx: *mut si
         apply_plan_actions(&acts[..n], more);
     }
 }
-pub unsafe extern "C" fn sift_plan_cache_evict_all() {
+pub unsafe fn sift_plan_cache_evict_all() {
     unsafe {
         loop {
             let s = find_victim(true, false);
@@ -394,7 +394,7 @@ pub unsafe extern "C" fn sift_plan_cache_forget(locator: *const CRelFileLocator)
         }
     }
 }
-pub unsafe extern "C" fn sift_f2_manifest_meta(rel: *mut HostRel) -> CShmIndexMeta {
+pub unsafe fn sift_f2_manifest_meta(rel: *mut HostRel) -> CShmIndexMeta {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, CShmIndexMeta::default(), |out| {
             *out = cache_meta_shm(rel)?;
@@ -489,13 +489,13 @@ pub unsafe fn sift_plan_cache_l0_count(rel: *mut HostRel, npartitions: &mut u32)
         meta.l0_count_plus_one - 1
     }
 }
-pub unsafe extern "C" fn sift_plan_cache_open_cached(rel: *mut HostRel) -> bool {
+pub unsafe fn sift_plan_cache_open_cached(rel: *mut HostRel) -> bool {
     unsafe {
         let meta = sift_f2_manifest_meta_plan(rel);
         sift_plan_cache_matches(rel, &meta)
     }
 }
-pub unsafe extern "C" fn sift_plan_cache_matches(rel: *mut HostRel, meta: *const CShmIndexMeta) -> bool {
+pub unsafe fn sift_plan_cache_matches(rel: *mut HostRel, meta: *const CShmIndexMeta) -> bool {
     unsafe {
         let env = cache_env(rel);
         let key = LocKey::of(env.locator);
@@ -570,7 +570,7 @@ pub unsafe fn sift_plan_cache_nparts(rel: *mut HostRel, version: u64, out: &mut 
         true
     }
 }
-pub unsafe extern "C" fn sift_plan_cache_get_meta(
+pub unsafe fn sift_plan_cache_get_meta(
     rel: *mut HostRel,
     meta: *const CShmIndexMeta,
     mcxt: *mut sift_abi::HostMemCtx,
@@ -614,7 +614,7 @@ pub unsafe extern "C" fn sift_plan_cache_get(
         sift_plan_cache_get_meta(rel, &meta, mcxt)
     }
 }
-pub unsafe extern "C" fn sift_plan_cache_get_plan(rel: *mut HostRel) -> *const CSiftPlanSnapshot {
+pub unsafe fn sift_plan_cache_get_plan(rel: *mut HostRel) -> *const CSiftPlanSnapshot {
     unsafe {
         let env = cache_env(rel);
         if env.memo_cx.is_null() {

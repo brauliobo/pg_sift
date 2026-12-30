@@ -150,7 +150,7 @@ pub fn read_col_delta_inner(
     }
     Ok(a)
 }
-pub unsafe extern "C" fn sift_manifest_read_col_delta(
+pub unsafe fn sift_manifest_read_col_delta(
     rel: *mut sift_abi::HostRel,
     entry: *const SiftPartitionEntry,
 ) -> SiftColDeltaAnchor {
@@ -327,7 +327,7 @@ pub unsafe extern "C" fn sift_rs_manifest_new_gen_impl(rel: *mut sift_abi::HostR
     pg_call_res(rel, || new_gen_inner(rel, n))
 }
 /* ---- Streaming SourceCursor (`source.h`) ---- */
-pub unsafe extern "C" fn sift_source_begin(cursor: *mut CSiftSourceCursor, entry: *const SiftPartitionEntry) {
+pub unsafe fn sift_source_begin(cursor: *mut CSiftSourceCursor, entry: *const SiftPartitionEntry) {
     unsafe {
         let e = &*entry;
         {
@@ -344,7 +344,7 @@ pub unsafe extern "C" fn sift_source_begin(cursor: *mut CSiftSourceCursor, entry
         }
     }
 }
-pub unsafe extern "C" fn sift_source_close(cursor: *mut CSiftSourceCursor) {
+pub unsafe fn sift_source_close(cursor: *mut CSiftSourceCursor) {
     unsafe {
         if !cursor.is_null() {
             let c = &mut *cursor;

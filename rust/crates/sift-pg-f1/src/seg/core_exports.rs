@@ -143,7 +143,7 @@ pub unsafe extern "C" fn sift_rs_cseg_unit_view(
         sift_pg_base::guard::run_ffi(err, _f)
     }
 }
-pub unsafe extern "C" fn sift_cseg_dir_units(dir: *const SiftDirSnapshot) -> u64 {
+pub unsafe fn sift_cseg_dir_units(dir: *const SiftDirSnapshot) -> u64 {
     let mut nsegs: c_int = 0;
     let segs_ptr = unsafe { sift_r3_dir_segs(dir.cast(), &mut nsegs) };
     let n = nsegs.max(0) as usize;

@@ -77,11 +77,7 @@ pub unsafe extern "C" fn sift_agg_vis_fence(
 ) {
     let _ = unsafe { sift_f2e_pg_vis_fence(m.cast(), index, snap, manifest_ver) };
 }
-pub unsafe extern "C" fn sift_agg_vis_open(
-    m: *mut AggVisMap,
-    v: *mut sift_abi::handles::SiftAggVet,
-    index: *mut HostRel,
-) {
+pub unsafe fn sift_agg_vis_open(m: *mut AggVisMap, v: *mut sift_abi::handles::SiftAggVet, index: *mut HostRel) {
     unsafe {
         let (heap, snap, cur_cx) = sift_f2e_pg_vis_open_fields(v.cast());
         sift_agg_vis_init(m, cur_cx);
@@ -97,7 +93,7 @@ pub unsafe extern "C" fn sift_agg_vis_open(
         );
     }
 }
-pub unsafe extern "C" fn sift_agg_vis_part(m: *mut AggVisMap, d: *const CSiftPartDesc) {
+pub unsafe fn sift_agg_vis_part(m: *mut AggVisMap, d: *const CSiftPartDesc) {
     let _ = unsafe { sift_f2e_pg_vis_part(m.cast(), d.cast()) };
 }
 pub unsafe extern "C" fn sift_agg_vis_trusted(arg: *mut c_void) -> bool {
@@ -118,7 +114,7 @@ pub unsafe extern "C" fn sift_agg_vis_part_settled(
 ) -> bool {
     unsafe { sift_f2e_pg_vis_part_settled(v.cast(), d.cast()) }
 }
-pub unsafe extern "C" fn sift_agg_vet_f2_row(
+pub unsafe fn sift_agg_vet_f2_row(
     v: *mut sift_abi::handles::SiftAggVet,
     guard: *mut sift_abi::handles::SiftVisF2Guard,
     vm_blk: *mut u32,
@@ -138,11 +134,7 @@ pub unsafe extern "C" fn sift_agg_vis_range_all_visible(
     unsafe { sift_f2e_pg_vis_range_all_visible(m.cast(), heap, d.cast(), tid_min, tid_max, sparse_max) }
         .unwrap_or(false)
 }
-pub unsafe extern "C" fn sift_agg_vis_part_all_visible(
-    m: *mut AggVisMap,
-    heap: *mut HostRel,
-    d: *const CSiftPartDesc,
-) -> bool {
+pub unsafe fn sift_agg_vis_part_all_visible(m: *mut AggVisMap, heap: *mut HostRel, d: *const CSiftPartDesc) -> bool {
     unsafe {
         let pd = &*d.cast::<sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc>();
         sift_agg_vis_range_all_visible(m, heap, d, pd.tid_min, pd.tid_max, 256)

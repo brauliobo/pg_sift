@@ -285,11 +285,7 @@ pub unsafe extern "C" fn sift_colk_rows_within(
     (lo.is_null() || unsafe { sift_bound_cmp(&first, lo) } >= 0)
         && if ncut <= SIFT_BOUND_COMPS as c_int { c < 0 } else { c <= 0 }
 }
-pub unsafe extern "C" fn sift_colk_first_unit(
-    ctx: *const OrderCtxC,
-    seg: *mut SiftColSegment,
-    lo: *const BoundKeyC,
-) -> u32 {
+pub unsafe fn sift_colk_first_unit(ctx: *const OrderCtxC, seg: *mut SiftColSegment, lo: *const BoundKeyC) -> u32 {
     let (_, _, nsb, _, _) = cseg_meta_query(seg.cast());
     let (leaf0, lo_nul0, lo_k0) = unsafe {
         let (ctx_r, lo_r) = (&*ctx, &*lo);
@@ -314,7 +310,7 @@ pub unsafe extern "C" fn sift_colk_first_unit(
         })
     }
 }
-pub unsafe extern "C" fn sift_colk_slice_bounds(
+pub unsafe fn sift_colk_slice_bounds(
     ctx: *const OrderCtxC,
     segs: *const *mut SiftColSegment,
     nseg: c_int,
@@ -403,12 +399,7 @@ pub unsafe extern "C" fn sift_colk_slice_bounds(
         })
     }
 }
-pub unsafe extern "C" fn sift_colk_unit_head(
-    ctx: *const OrderCtxC,
-    seg: *mut SiftColSegment,
-    u: u32,
-    bk: *mut BoundKeyC,
-) {
+pub unsafe fn sift_colk_unit_head(ctx: *const OrderCtxC, seg: *mut SiftColSegment, u: u32, bk: *mut BoundKeyC) {
     let (schema, _, _, _, _) = cseg_meta_query(seg.cast());
     let ctx_r = unsafe { &*ctx };
     let zl = (ctx_r.nleaf.max(0) as usize).min(2);
@@ -434,7 +425,7 @@ pub unsafe extern "C" fn sift_colk_unit_head(
         });
     }
 }
-pub unsafe extern "C" fn sift_colk_aim_rows(index: *mut sift_abi::HostRel) -> u32 {
+pub unsafe fn sift_colk_aim_rows(index: *mut sift_abi::HostRel) -> u32 {
     unsafe {
         let mut qa = InspectLimits::default();
         qa.read();
@@ -457,7 +448,7 @@ pub unsafe extern "C" fn sift_colk_aim_rows(index: *mut sift_abi::HostRel) -> u3
         n
     }
 }
-pub unsafe extern "C" fn sift_colk_heap_sbs(index: *mut sift_abi::HostRel) -> u64 {
+pub unsafe fn sift_colk_heap_sbs(index: *mut sift_abi::HostRel) -> u64 {
     unsafe {
         let mut qa = InspectLimits::default();
         qa.read();
@@ -499,7 +490,7 @@ pub fn sift_scope_paid_pending(_index: u32) -> bool {
     false
 }
 pub fn sift_scope_paid_flush(_index: *mut sift_abi::HostRel) {}
-pub unsafe extern "C" fn sift_col_unit_net_rows(unit: *const SiftColUnitC) -> c_int {
+pub unsafe fn sift_col_unit_net_rows(unit: *const SiftColUnitC) -> c_int {
     unsafe {
         pg_global::result_out(-1, |res| {
             let a = pg_leaf!(StoreColumn; n0: 11, p0: unit.cast_mut(), b2: false).try_run()?;

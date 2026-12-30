@@ -334,7 +334,7 @@ pub(crate) unsafe fn preagg_end_inner(pa: *mut CSiftAggPreagg) -> Result<(), Sif
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_end(pa: *mut CSiftAggPreagg) {
+pub unsafe fn sift_agg_preagg_end(pa: *mut CSiftAggPreagg) {
     unsafe { run_pg_res((), || preagg_end_inner(pa)) }
 }
 pub unsafe extern "C" fn sift_agg_preagg_finish(
@@ -566,19 +566,17 @@ pub(crate) unsafe fn bind_cube(
     }
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_agg_preagg_core: sift_pg_base::FnTable<22> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_agg_preagg_core: sift_pg_base::FnTable<19> = sift_pg_base::FnTable([
     plan::sift_agg_preagg_base_scan_rows as *const (),
     plan::sift_agg_preagg_choose as *const (),
     pred_vqual::sift_agg_preagg_map_vqual_bind as *const (),
     pred_vqual::sift_agg_preagg_vqual_absence as *const (),
-    source::sift_agg_preagg_visible_parts as *const (),
     source::sift_preagg_stored_can_open as *const (),
     source::sift_preagg_stored_candidates as *const (),
     source::sift_preagg_stored_open as *const (),
     source::sift_preagg_stored_open_shared as *const (),
     source_ledger::sift_preagg_stored_close as *const (),
     source_ledger::sift_preagg_stored_close_list as *const (),
-    source_ledger::sift_preagg_stored_note_open as *const (),
     source_ledger::sift_preagg_stored_part as *const (),
     source_ledger::sift_preagg_stored_sort as *const (),
     source_live::sift_preagg_elem_granule as *const (),
@@ -586,7 +584,6 @@ pub static sift_vtbl_f2_agg_preagg_core: sift_pg_base::FnTable<22> = sift_pg_bas
     source_live::sift_preagg_record_open as *const (),
     source_live::sift_preagg_stored_scan as *const (),
     stored::sift_agg_preagg_attach as *const (),
-    stored::sift_agg_preagg_cover as *const (),
     stored::sift_agg_preagg_index_cover as *const (),
     stored::sift_agg_preagg_try_part as *const (),
 ]);

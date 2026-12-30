@@ -274,8 +274,10 @@ gran_tramps! {
     pub unsafe extern "C" fn sift_dict_pred_prepare(p: *const SiftColPred, n: u32, off: *const u32, b: *const c_char) -> *mut SiftDictPredCache => ret(ptr::null_mut(), ptr::null_mut(), |go, eb| { let mut out = ptr::null_mut(); let st = sift_r3_dict_pred_prepare(p.cast(), n, off, b, &mut out, eb); *go = out.cast(); st });
     pub unsafe extern "C" fn sift_cfilt_compile(cp: *mut SiftCfiltPred, def: *const sift_abi::ffi::CSiftColDef, p: *const SiftColPred) -> bool => ret(ptr::null_mut(), false, |go, eb| { sift_r3_cfilt_compile(cp.cast(), def.cast(), p.cast(), go, eb) });
     pub unsafe extern "C" fn sift_granule_filter_compressed_live(v: *const SiftGranuleView, cp: *const SiftCfiltPred, l: *const u64, om: *mut u64) -> c_int => ret(ptr::null_mut(), 0, |go, eb| { sift_r3_granule_filter_compressed_live(v.cast(), cp.cast(), l, om, go, eb) });
-    pub unsafe extern "C" fn sift_granule_str_codes_runs(v: *const SiftGranuleView, c: c_int, runs: *const [u32; 2], nr: c_int, co: *mut u32, va: *mut u64, d: *mut sift_pg_base::abi::SiftGranuleDict) -> bool => ret(ptr::null_mut(), false, |go, eb| { sift_rs_granule_str_codes_runs(v.cast(), c, runs, nr, co, va, d.cast(), go, eb) });
     pub unsafe extern "C" fn sift_granule_encode(o: *mut c_void, in_: *const c_void) -> CGranuleDesc => ret(ptr::null_mut(), CGranuleDesc::default(), |go, eb| { sift_rs_granule_encode(o.cast(), in_.cast(), go, eb) });
     pub unsafe extern "C" fn sift_fsst_chunk_open(c: *const SiftChunk, f: *mut SiftFsstChunk) -> bool => ret(ptr::null_mut(), false, |go, eb| { sift_rs_fsst_chunk_open(c.cast(), f.cast(), go, eb) });
     pub unsafe extern "C" fn sift_granule_filter_compressed_live_ex(v: *const SiftGranuleView, cp: *const SiftCfiltPred, l: *const u64, om: *mut u64, rm: *mut u64, hr: *mut bool) -> c_int => ret(ptr::null_mut(), 0, |go, eb| { sift_r3_granule_filter_compressed_live_ex(v.cast(), cp.cast(), l, om, rm, hr, go, eb) });
+}
+gran_tramps! {
+    pub unsafe fn sift_granule_str_codes_runs(v: *const SiftGranuleView, c: c_int, runs: *const [u32; 2], nr: c_int, co: *mut u32, va: *mut u64, d: *mut sift_pg_base::abi::SiftGranuleDict) -> bool => ret(ptr::null_mut(), false, |go, eb| { sift_rs_granule_str_codes_runs(v.cast(), c, runs, nr, co, va, d.cast(), go, eb) });
 }

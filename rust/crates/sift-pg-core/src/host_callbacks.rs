@@ -1,5 +1,5 @@
 #[unsafe(no_mangle)]
-pub static sift_vtbl_core_host: sift_pg_base::FnTable<138> = sift_pg_base::FnTable([
+pub static sift_vtbl_core_host: sift_pg_base::FnTable<137> = sift_pg_base::FnTable([
     crate::sys::runtime::arena::sift_alloc as *const (),
     crate::sys::runtime::arena::sift_alloc0 as *const (),
     crate::sys::runtime::arena::sift_alloc_aligned as *const (),
@@ -103,7 +103,6 @@ pub static sift_vtbl_core_host: sift_pg_base::FnTable<138> = sift_pg_base::FnTab
     crate::sketches::sift_sbbf_probe_scalar as *const (),
     crate::shred_dec::sift_shred_dec_float as *const (),
     crate::shred_dec::sift_shred_dec_parse as *const (),
-    crate::sys::runtime::spool::sift_spool_arena_init as *const (),
     crate::sys::runtime::spool::sift_spool_arena_size as *const (),
     crate::sys::runtime::spool::sift_spool_arena_used as *const (),
     crate::sys::runtime::spool::sift_spool_begin as *const (),

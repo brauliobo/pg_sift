@@ -139,7 +139,7 @@ pub fn row_pack_read_block_rs(
         )
     }
 }
-pub unsafe extern "C" fn sift_row_pack_read_block(
+pub unsafe fn sift_row_pack_read_block(
     rel: *mut sift_abi::HostRel,
     part: *const sift_abi::handles::SiftPart,
     blk: u32,

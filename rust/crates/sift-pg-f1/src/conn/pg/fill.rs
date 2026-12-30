@@ -389,11 +389,7 @@ pub unsafe extern "C" fn sift_conn_rows_of(rel: *mut HostRel) -> f64 {
         })
     }
 }
-pub unsafe extern "C" fn sift_conn_fill_begin(
-    index: *mut HostRel,
-    mcxt: *mut HostMemCtx,
-    rows: u64,
-) -> *mut SiftColFillC {
+pub unsafe fn sift_conn_fill_begin(index: *mut HostRel, mcxt: *mut HostMemCtx, rows: u64) -> *mut SiftColFillC {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |out| {
             *out = conn_fill_begin_rs(index, mcxt, rows)?;
@@ -401,7 +397,7 @@ pub unsafe extern "C" fn sift_conn_fill_begin(
         })
     }
 }
-pub unsafe extern "C" fn sift_conn_fill_end(fill: *mut SiftColFillC) {
+pub unsafe fn sift_conn_fill_end(fill: *mut SiftColFillC) {
     unsafe {
         if !fill.is_null() {
             if let Some(end) = (*fill).end {

@@ -108,7 +108,7 @@ pub unsafe extern "C" fn sift_col_index_stale(oid: u32) -> bool {
         })
     }
 }
-pub unsafe extern "C" fn sift_col_rel_file_view(idx: *mut HostRel, loc: *const c_void) -> *mut sift_abi::HostRel {
+pub unsafe fn sift_col_rel_file_view(idx: *mut HostRel, loc: *const c_void) -> *mut sift_abi::HostRel {
     unsafe {
         pg_rs_call_out(idx, ptr::null_mut(), |out, eb| {
             let mut c_res = ptr::null_mut();
@@ -120,7 +120,7 @@ pub unsafe extern "C" fn sift_col_rel_file_view(idx: *mut HostRel, loc: *const c
         })
     }
 }
-pub unsafe extern "C" fn sift_col_rel_file_view_close(v: *mut sift_abi::HostRel) {
+pub unsafe fn sift_col_rel_file_view_close(v: *mut sift_abi::HostRel) {
     unsafe { pg_global::call(|eb| access::sift_cm_free_view(v.cast(), eb)) };
 }
 pub unsafe extern "C" fn sift_col_rel_rowcxt(r_ptr: *mut sift_abi::handles::SiftColRel) -> *mut HostMemCtx {
@@ -181,7 +181,7 @@ pub unsafe extern "C" fn sift_col_leaf_name(idx: *mut HostRel, def: *const SiftC
         aq.name
     }
 }
-pub unsafe extern "C" fn sift_col_att_expr(idx: *mut HostRel, attno: c_int) -> *mut sift_abi::PgNode {
+pub unsafe fn sift_col_att_expr(idx: *mut HostRel, attno: c_int) -> *mut sift_abi::PgNode {
     let info = unsafe { cm_rel_info(idx) };
     let indkeys = info.keys;
     let ha = unsafe { *indkeys.add((attno - 1) as usize) };
@@ -286,7 +286,7 @@ pub unsafe extern "C" fn scan_preds(
         sift_col_key_preds(scan_keys.keys.cast(), scan_keys.count as c_int, k, preds)
     }
 }
-pub unsafe extern "C" fn sift_jrnl_on(idx: *mut HostRel) -> bool {
+pub unsafe fn sift_jrnl_on(idx: *mut HostRel) -> bool {
     unsafe { sift_pg_base::pg::frame::pg_result_out(idx, false, |out| sift_rs_jrnl_on(idx, out)) }
 }
 pub unsafe extern "C" fn sift_jrnl_covers_rows(h: *mut sift_abi::HostRel, idx: *mut HostRel) -> bool {

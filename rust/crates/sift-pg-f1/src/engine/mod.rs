@@ -213,22 +213,13 @@ pub(crate) unsafe fn sift_agg_unnest_cardinality_input(
         && i32::from(cr.attno) == SIFT_AGG_JHELD_VATT + er.group_leaf
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_engine: sift_pg_base::FnTable<17> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_engine: sift_pg_base::FnTable<8> = sift_pg_base::FnTable([
     pg::cube::sift_f1_cube_begin as *const (),
     pg::cube::sift_f1_cube_set_group as *const (),
     pg::cube::sift_f1_dict_count_begin as *const (),
     pg::cube::sift_f1_ktab_begin as *const (),
     pg::cube::sift_f1_range_count_begin as *const (),
     pg::src_docs::sift_f1_src_fetch_row as *const (),
-    pg::src_docs::sift_f1_src_fill_docs as *const (),
-    pg::src_docs::sift_f1_src_filter_types as *const (),
-    pg::src_docs::sift_f1_src_put_f8_int as *const (),
-    pg::src_docs::sift_f1_src_put_num_match as *const (),
-    pg::src_docs::sift_f1_src_read_types as *const (),
     pg::src_jsonb::sift_f1_src_bind_tests as *const (),
-    pg::src_jsonb::sift_f1_src_filter_key as *const (),
-    pg::src_jsonb::sift_f1_src_read_presence as *const (),
-    pg::src_jsonb::sift_f1_src_text_pass as *const (),
-    pg::src_jsonb::sift_f1_src_tid_narrow as *const (),
     pg::src_jsonb::sift_f1_src_tid_pages as *const (),
 ]);

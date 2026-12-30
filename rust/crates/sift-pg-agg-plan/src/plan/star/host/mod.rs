@@ -502,11 +502,7 @@ pub fn first_row_open(x_u64: *mut sift_abi::PgNode, f_u64: *mut sift_abi::PgNode
         Ok(SSO_EMPTY)
     }
 }
-pub unsafe extern "C" fn sift_star_lazy_probe(
-    d: *mut CSiftStarDim,
-    p: *const CSiftStarProbe,
-    match_out: *mut u32,
-) -> u32 {
+pub unsafe fn sift_star_lazy_probe(d: *mut CSiftStarDim, p: *const CSiftStarProbe, match_out: *mut u32) -> u32 {
     unsafe { s1_pg_call(0u32, || lazy_probe(d, p, match_out)) }
 }
 pub unsafe fn sift_star_host_run_view(r: *const CSiftAggStarRun, out: *mut S1StarRunParView) {

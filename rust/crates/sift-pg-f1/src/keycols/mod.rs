@@ -292,7 +292,7 @@ pub(crate) unsafe fn set_chosen(index: *mut HostRel, list: &str) -> Result<(), S
     }
 }
 /* ---------- FFI entrypoints ---------- */
-pub unsafe extern "C" fn sift_col_list_has(list: *const c_char, name: *const c_char) -> bool {
+pub unsafe fn sift_col_list_has(list: *const c_char, name: *const c_char) -> bool {
     unsafe {
         if list.is_null() || name.is_null() {
             return false;

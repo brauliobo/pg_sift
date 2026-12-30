@@ -164,14 +164,14 @@ pub unsafe extern "C" fn sift_handoff_write(arg: *mut c_void, bytes: *const u8, 
         pg_global::result(|| sift_rs_f2b_handoff_write(arg.cast::<CSiftHandoffWriter>(), bytes.cast(), len));
     }
 }
-pub unsafe extern "C" fn sift_handoff_finish(w: *mut CSiftHandoffWriter) -> CSiftHandoffLen {
+pub unsafe fn sift_handoff_finish(w: *mut CSiftHandoffWriter) -> CSiftHandoffLen {
     let mut out = CSiftHandoffLen::default();
     unsafe {
         pg_global::result(|| sift_rs_f2b_handoff_finish(&mut *w, &raw mut out));
         out
     }
 }
-pub unsafe extern "C" fn sift_handoff_reader_open(
+pub unsafe fn sift_handoff_reader_open(
     r: *mut CSiftHandoffReader,
     shm: *mut c_char,
     len: CSiftHandoffLen,

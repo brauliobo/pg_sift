@@ -88,7 +88,7 @@ fn col_plain(c: &SiftColIn) -> bool {
         && c.hint != SIFT_CHINT_KEY_PRESENT
         && c.hint != SIFT_CHINT_DOC_PRESENT
 }
-pub unsafe extern "C" fn sift_pag_sample_distinct(col: *const SiftColIn, n: c_int, cap: u32) -> u32 {
+pub unsafe fn sift_pag_sample_distinct(col: *const SiftColIn, n: c_int, cap: u32) -> u32 {
     unsafe {
         if col.is_null() || n <= 0 {
             return 0;

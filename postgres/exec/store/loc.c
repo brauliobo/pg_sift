@@ -38,13 +38,13 @@ static inline bool sift_part_has_col_delta(Relation rel, const SiftPartitionEntr
 	sift_part_tail_read(rel, e, &tv);
 	return tv.has_col_delta;
 }
-#define sift_rs_map_preagg_try_granule ((SiftStatus (*)(SiftAggMapPreagg *m, const SiftF2GranOffer *o, bool *out, SiftErrBuf *err)) sift_vtbl_f2_agg_host[76])
-#define sift_rs_map_dim_open_rcol_expr ((SiftStatus (*)(SiftAggMapPreagg *m, Expr *e, List *vars, uint8 *src_kind, int *pay, int *nin_out, bool *uses_elem0, SiftAggPgExpr ***cache_slot, int ncache, int idx, bool *owned_out, SiftAggPgExpr **out, SiftErrBuf *err)) sift_vtbl_f2_agg_host[75])
-#define sift_rs_agg_scan_run_ext ((SiftStatus (*)(const SiftAggSpec *, SiftAggGroup *, Relation, Relation, ScanKey, int, Snapshot, const uint64 *, int, const SiftScopeRouter *, SiftAggScanStats *, SiftAggStarRun *, SiftAggChunkFn, void *, SiftErrBuf *)) sift_vtbl_f2_agg_host[67])
-#define sift_rs_agg_scan_begin ((SiftStatus (*)(const SiftAggSpec *, Relation, Relation, ScanKey, int, const SiftStoreQuals *, Snapshot, SiftAggScanStats *, SiftAggStarRun *, SiftAggRows *, SiftAggBatchFn, void *, SiftAggScan **, SiftErrBuf *)) sift_vtbl_f2_agg_host[64])
-#define sift_rs_agg_scan_morsel ((SiftStatus (*)(SiftAggScan *, SiftAggGroup *, const SiftParPartHdr *, uint32, uint32, SiftErrBuf *)) sift_vtbl_f2_agg_host[66])
-#define sift_rs_agg_scan_end ((SiftStatus (*)(SiftAggScan *, SiftErrBuf *)) sift_vtbl_f2_agg_host[65])
-#define sift_rs_agg_source_par_plan ((SiftStatus (*)(EState *, const SiftAggInput *, SiftParPlan *, SiftErrBuf *)) sift_vtbl_f2_agg_host[68])
+#define sift_rs_map_preagg_try_granule ((SiftStatus (*)(SiftAggMapPreagg *m, const SiftF2GranOffer *o, bool *out, SiftErrBuf *err)) sift_vtbl_f2_agg_host[67])
+#define sift_rs_map_dim_open_rcol_expr ((SiftStatus (*)(SiftAggMapPreagg *m, Expr *e, List *vars, uint8 *src_kind, int *pay, int *nin_out, bool *uses_elem0, SiftAggPgExpr ***cache_slot, int ncache, int idx, bool *owned_out, SiftAggPgExpr **out, SiftErrBuf *err)) sift_vtbl_f2_agg_host[66])
+#define sift_rs_agg_scan_run_ext ((SiftStatus (*)(const SiftAggSpec *, SiftAggGroup *, Relation, Relation, ScanKey, int, Snapshot, const uint64 *, int, const SiftScopeRouter *, SiftAggScanStats *, SiftAggStarRun *, SiftAggChunkFn, void *, SiftErrBuf *)) sift_vtbl_f2_agg_host[58])
+#define sift_rs_agg_scan_begin ((SiftStatus (*)(const SiftAggSpec *, Relation, Relation, ScanKey, int, const SiftStoreQuals *, Snapshot, SiftAggScanStats *, SiftAggStarRun *, SiftAggRows *, SiftAggBatchFn, void *, SiftAggScan **, SiftErrBuf *)) sift_vtbl_f2_agg_host[55])
+#define sift_rs_agg_scan_morsel ((SiftStatus (*)(SiftAggScan *, SiftAggGroup *, const SiftParPartHdr *, uint32, uint32, SiftErrBuf *)) sift_vtbl_f2_agg_host[57])
+#define sift_rs_agg_scan_end ((SiftStatus (*)(SiftAggScan *, SiftErrBuf *)) sift_vtbl_f2_agg_host[56])
+#define sift_rs_agg_source_par_plan ((SiftStatus (*)(EState *, const SiftAggInput *, SiftParPlan *, SiftErrBuf *)) sift_vtbl_f2_agg_host[59])
 #define F2B_BOOL_TRAMP(rel, call) do { bool _ok = false; SIFT_RS_CALL((rel), (call)); return _ok; } while (0)
 #define F2B_PTR_TRAMP(ty, rel, call) do { ty _r = NULL; SIFT_RS_CALL((rel), (call)); return _r; } while (0)
 SiftStatus sift_pg_f2store_changes(void **p_0, uint64 u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_f2_delta_ops.changes(((SiftDeltaReader *) (*p_0))->source, (uint32) u_0))); }

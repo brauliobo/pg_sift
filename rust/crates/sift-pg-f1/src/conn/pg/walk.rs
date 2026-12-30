@@ -467,11 +467,7 @@ pub unsafe extern "C" fn sift_rs_f1_cops_proof(
 ) -> *const c_char {
     unsafe { pg_result_out(index, ptr::null(), |out| sift_rs_conn_found_proof(index, c, oldest, clean, out)) }
 }
-pub unsafe extern "C" fn sift_f1_found_leaf(
-    index: *mut HostRel,
-    lay: *const SiftSrcLayoutC,
-    attno: c_int,
-) -> *const SiftSrcLeafC {
+pub unsafe fn sift_f1_found_leaf(index: *mut HostRel, lay: *const SiftSrcLayoutC, attno: c_int) -> *const SiftSrcLeafC {
     let mut out = ptr::null();
     unsafe {
         pg_result(index, || {

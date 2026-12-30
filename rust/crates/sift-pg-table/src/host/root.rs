@@ -46,7 +46,7 @@ c_unsafe fn sift_f2_def_top_key(
 ) -> bool;
 c_unsafe fn sift_f2_gbuf_hold(gb: *mut SiftF2GranuleBuf) -> *mut SiftF2GranuleBuf;
 rs_unsafe fn sift_f2_gbuf_track_xact(gb: *mut c_void);
-c_unsafe fn sift_f2_gbuf_unhold(gb: *mut SiftF2GranuleBuf);
+rs_unsafe fn sift_f2_gbuf_unhold(gb: *mut SiftF2GranuleBuf);
 rs_unsafe fn sift_f2_gbuf_untrack_xact(gb: *mut c_void);
 rs_unsafe fn sift_f2_locate_checked(
     rel: *mut HostRel,
@@ -58,14 +58,14 @@ rs_unsafe fn sift_f2_locate_checked(
     version: *mut u64,
 ) -> bool;
 rs_unsafe fn sift_f2_locate_order(rel: *mut HostRel, store: *mut crate::types::CSiftF2Store, tid: u64) -> u64;
-c_unsafe fn sift_f2_manifest_meta(rel: *mut HostRel) -> CShmIndexMeta;
+rs_unsafe fn sift_f2_manifest_meta(rel: *mut HostRel) -> CShmIndexMeta;
 c_unsafe fn sift_f2_par_plan_stream(
     scan: *mut sift_abi::HostIndexScan,
     bytes: usize,
     emit: *const c_void,
     arg: *mut c_void,
 ) -> usize;
-c_unsafe fn sift_f2_parallel_view(
+rs_unsafe fn sift_f2_parallel_view(
     rel: *mut HostRel,
     store: *const crate::types::CSiftF2Store,
     mcxt: *mut HostMemCtx,
@@ -78,9 +78,9 @@ c_unsafe fn sift_f2_pin_exc(
 ) -> *const CVariantExcSummary;
 rs_unsafe fn sift_f2_pin_hold_ref(pin: *mut sift_abi::handles::SiftF2PartPin) -> *mut core::ffi::c_void;
 c_unsafe fn sift_f2_pin_unhold(pin: *mut SiftF2PartPin);
-c_unsafe fn sift_f2_pin_zones(rel: *mut HostRel, pin: *mut SiftF2PartPin, leaf: c_int) -> *const SiftZone;
-c_unsafe fn sift_f2_scan_morsel(scan: *mut sift_abi::HostIndexScan, r: *const SiftParPartRef, first: u32, n: u32);
-c_unsafe fn sift_f2_scan_morsel_begin(
+rs_unsafe fn sift_f2_pin_zones(rel: *mut HostRel, pin: *mut SiftF2PartPin, leaf: c_int) -> *const SiftZone;
+rs_unsafe fn sift_f2_scan_morsel(scan: *mut sift_abi::HostIndexScan, r: *const SiftParPartRef, first: u32, n: u32);
+rs_unsafe fn sift_f2_scan_morsel_begin(
     scan: *mut sift_abi::HostIndexScan,
     sink: *const c_void,
     arg: *mut c_void,
@@ -88,7 +88,7 @@ c_unsafe fn sift_f2_scan_morsel_begin(
     nleaves: c_int,
     staged: *const SiftPendDelIndex,
 );
-c_unsafe fn sift_f2_slab_desc_read(
+rs_unsafe fn sift_f2_slab_desc_read(
     rel: *mut HostRel,
     store: *const crate::types::CSiftF2Store,
     e: *const CSiftPartitionEntry,
@@ -118,7 +118,7 @@ rs_unsafe fn sift_f2s3_jrnl_check_drop_nn_try(
     att: i16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-c_unsafe fn sift_part_try_seal(
+rs_unsafe fn sift_part_try_seal(
     rel: *mut HostRel,
     part_id: u32,
     d: *mut CPartDesc,

@@ -264,7 +264,7 @@ fn pin_dv_cov_clean(
         Ok(false)
     }
 }
-pub unsafe extern "C" fn sift_f2_pin_dv(p_0: *mut HostRel, p_1: *mut SiftF2PartPin) -> *const CDv {
+pub unsafe fn sift_f2_pin_dv(p_0: *mut HostRel, p_1: *mut SiftF2PartPin) -> *const CDv {
     unsafe { pg_result_out(p_0, core::ptr::null(), |out| sift_r3_pin_dv(p_0, p_1.cast(), out)) }
 }
 pub unsafe fn sift_r3_pin_dv(rel: *mut HostRel, pin_p: *mut c_void, out: *mut *const CDv) -> Result<(), SiftError> {

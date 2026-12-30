@@ -299,7 +299,7 @@ pub unsafe extern "C" fn sift_col_stmt_finish(qd: *mut sift_abi::handles::QueryD
         });
     }
 }
-pub unsafe extern "C" fn sift_col_stmt_cid() -> u32 {
+pub unsafe fn sift_col_stmt_cid() -> u32 {
     let mut cid = 0u32;
     unsafe {
         pg_global::result(|| {

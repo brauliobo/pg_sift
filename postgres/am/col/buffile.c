@@ -142,9 +142,9 @@ SiftStatus sift_cpg_tomb_append(Relation rel, SiftTombLog *log, uint64 key, Tran
 }
 SiftStatus sift_cpg_tomb_set_chan(Relation rel, SiftTombLog *log, const SiftTombChan *ch, SiftErrBuf *err) { CF_TRY(err, sift_tomb_set_chan(rel, log, ch)); }
 #define ARENA_NAME "sift_col_wbuf_arena_4"
-#define sift_rs_b3_rollup_counters_sql ((SiftStatus (*)(FunctionCallInfo fcinfo, Datum *out, SiftErrBuf *eb)) sift_vtbl_f1_host_pg[55])
-#define sift_rs_b3_rollup_queue_sql ((SiftStatus (*)(FunctionCallInfo fcinfo, SiftErrBuf *eb)) sift_vtbl_f1_host_pg[56])
-#define sift_rs_b3_arena_status_sql ((SiftStatus (*)(FunctionCallInfo fcinfo, Datum *out, SiftErrBuf *eb)) sift_vtbl_f1_host_pg[52])
+#define sift_rs_b3_rollup_counters_sql ((SiftStatus (*)(FunctionCallInfo fcinfo, Datum *out, SiftErrBuf *eb)) sift_vtbl_f1_host_pg[42])
+#define sift_rs_b3_rollup_queue_sql ((SiftStatus (*)(FunctionCallInfo fcinfo, SiftErrBuf *eb)) sift_vtbl_f1_host_pg[43])
+#define sift_rs_b3_arena_status_sql ((SiftStatus (*)(FunctionCallInfo fcinfo, Datum *out, SiftErrBuf *eb)) sift_vtbl_f1_host_pg[39])
 SiftStatus sift_pg_f1_sort_datum_put(uint64 len, void *rec, void *ts, SiftErrBuf *err) {
 	CF_TRY(err, bytea	   *d = palloc(VARHDRSZ + (Size) len);
 	SET_VARSIZE(d, VARHDRSZ + (Size) len);

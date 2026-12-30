@@ -95,7 +95,7 @@ pub unsafe extern "C" fn sift_log_maint(index: *mut HostRel, what: *const c_char
         sift_r3_host_ops_emit_log(cbuf.as_ptr(), core::ptr::null());
     }
 }
-pub unsafe extern "C" fn sift_log_stall(index: *mut HostRel, start: i64) {
+pub unsafe fn sift_log_stall(index: *mut HostRel, start: i64) {
     unsafe {
         let (min_ms, now) = (sift_r3_host_ops_log_min_duration(), sift_r3_host_now_us());
         let ms = (now - start) / 1000;

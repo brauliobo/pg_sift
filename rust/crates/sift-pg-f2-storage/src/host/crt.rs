@@ -47,7 +47,7 @@ c_unsafe fn sift_cache_commit() -> bool;
 c_unsafe fn sift_cache_create_context(name: *const c_char) -> *mut sift_abi::HostMemCtx;
 c_unsafe fn sift_cache_create_context_in(parent: *mut sift_abi::HostMemCtx, name: *const c_char) -> *mut sift_abi::HostMemCtx;
 c_unsafe fn sift_cache_resync_context(cx: *mut sift_abi::HostMemCtx);
-c_unsafe fn sift_cache_retire_context(cx: *mut sift_abi::HostMemCtx);
+rs_unsafe fn sift_cache_retire_context(cx: *mut sift_abi::HostMemCtx);
 c_unsafe fn sift_cache_room(need: usize) -> bool;
 c_unsafe fn sift_meta_is_f2(rel: *mut sift_abi::HostRel) -> bool;
 c_unsafe fn sift_meta_resolve_minor(rel: *mut sift_abi::HostRel) -> u16;
@@ -79,7 +79,7 @@ c_unsafe fn sift_shm_dhash_ctrl_init(ctrl: *mut sift_abi::handles::SiftShmDHashC
 rs_unsafe fn sift_struct_epoch_advance(persisted: u64) -> u64;
 rs_unsafe fn sift_struct_epoch_attach() -> bool;
 c_unsafe fn sift_struct_epoch_enter(rel: *mut sift_abi::HostRel) -> bool;
-c_unsafe fn sift_struct_epoch_floor(rel: *mut sift_abi::HostRel) -> u64;
+rs_unsafe fn sift_struct_epoch_floor(rel: *mut sift_abi::HostRel) -> u64;
 c_unsafe fn sift_struct_epoch_leave(rel: *mut sift_abi::HostRel);
 rs_unsafe fn sift_tier_quota_dsm_get(lock_out: *mut *mut c_void, slots_out: *mut *mut c_void) -> bool;
 c_unsafe fn sift_try_index_open_nowait(relid: u32, lock: c_int, busy: *mut bool) -> *mut sift_abi::HostRel;

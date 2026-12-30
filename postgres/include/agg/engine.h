@@ -454,7 +454,7 @@ extern SiftAggJsonExc sift_agg_json_exception_read(Oid typid, bool jsonb_cast, c
 extern void sift_agg_json_exception_raise(Oid typid, bool jsonb_cast, const char *payload, uint32 len, MemoryContext cx);
 extern SiftAggJsonExc sift_agg_json_float_int(Oid typid, double f, Datum *out);
 extern void sift_agg_json_float_int_raise(Oid typid, double f);
-#define sift_agg_json_payload_member ((bool (*)(const char *payload, uint32 len, const List *keys, MemoryContext cx, const char **out, uint32 *outlen)) sift_vtbl_agg_plan_host_pg[153])
+#define sift_agg_json_payload_member ((bool (*)(const char *payload, uint32 len, const List *keys, MemoryContext cx, const char **out, uint32 *outlen)) sift_vtbl_agg_plan_host_pg[148])
 extern bool sift_agg_json_array_length(const char *payload, uint32 len, MemoryContext cx, int64 *n);
 extern void sift_agg_json_array_length_raise(const char *payload, uint32 len, MemoryContext cx);
 extern int	sift_agg_json_presence(const SiftAggRel *rel, const Expr *clause);
@@ -462,7 +462,6 @@ extern PGDLLIMPORT const CustomScanMethods sift_agg_plan_methods;
 extern PGDLLIMPORT const CustomScanMethods sift_agg_ordered_plan_methods;
 extern void sift_agg_exec_begin(SiftAggSpec *spec, struct PlanState *ps);
 extern bool sift_agg_compile_aggregate(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, IndexOptInfo *ix, Relation irel, const SiftStoreSchema *table, void *extra, SiftAggSpec *spec, List **scan_tlist, List **group_exprs);
-extern bool sift_agg_plan_shape(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
 #define sift_agg_vec_of_gen ((bool (*)(const SiftAggSpec *spec, int v)) sift_vtbl_agg_exec_host_pg[96])
 static inline bool
 sift_agg_vec_takes_nan(const SiftAggSpec *spec, int v)
@@ -475,10 +474,10 @@ sift_agg_vec_takes_nan(const SiftAggSpec *spec, int v)
 	return (v < spec->naggs && sift_agg_kind_reads_column(spec->agg[v].kind) && (sift_agg_agg_takes_nan(&spec->agg[v]) || spec->agg[v].nxcols > 0)) ||
 		sift_agg_vec_of_gen(spec, v);
 }
-#define sift_agg_agg_kind ((bool (*)(const Aggref *a, SiftAggKind *kind)) sift_vtbl_agg_plan_host_pg[18])
+#define sift_agg_agg_kind ((bool (*)(const Aggref *a, SiftAggKind *kind)) sift_vtbl_agg_plan_host_pg[16])
 extern const CustomPathMethods *sift_agg_group_methods(void);
 extern SiftAggSpec *sift_agg_spec_unpack(const List *l, ParamListInfo params);
-#define sift_agg_scope_route_free ((void (*)(struct SiftAggScopeRoute *r)) sift_vtbl_agg_plan_host_pg[258])
+#define sift_agg_scope_route_free ((void (*)(struct SiftAggScopeRoute *r)) sift_vtbl_agg_plan_host_pg[247])
 extern const SiftAggSpec *sift_agg_spec_of_source(const SiftAggSpec *spec, int source);
 typedef struct SiftAggGroup SiftAggGroup;
 extern SiftAggGroup *sift_agg_group_new(const SiftAggSpec *spec, MemoryContext cx, TupleDesc desc);
@@ -563,7 +562,7 @@ typedef bool (*SiftAggChunkFn) (void *arg, const SiftTidBridge **bridge);
 #define SIFT_AGG_TEXT_MAX_ARMS	16
 extern double sift_agg_text_cost(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *text, List *quals, List *arms, double *touch);
 typedef struct SiftAggText SiftAggText;
-#define sift_agg_text_chunk ((bool (*)(void *text, const SiftTidBridge **bridge)) sift_vtbl_agg_plan_host_pg[294])
+#define sift_agg_text_chunk ((bool (*)(void *text, const SiftTidBridge **bridge)) sift_vtbl_agg_plan_host_pg[282])
 typedef bool (*SiftAggRecheck) (void *arg, uint64 key);
 typedef struct SiftAggFoldCol
 {
@@ -589,33 +588,33 @@ struct PlanState;
 struct SiftAggScanSrc;
 extern bool agg_rte_has_rls(PlannerInfo *root, const RangeTblEntry *rte);
 extern bool agg_rel_security_ok(PlannerInfo *root, RelOptInfo *rel);
-#define agg_query_has_rls ((bool (*)(PlannerInfo *root)) sift_vtbl_agg_plan_ile[20])
+#define agg_query_has_rls ((bool (*)(PlannerInfo *root)) sift_vtbl_agg_plan_ile[18])
 extern bool agg_relid_has_rls(Oid relid);
 static inline bool
 agg_coll_det(Oid coll)
 {
 	return !OidIsValid(coll) || get_collation_isdeterministic(coll);
 }
-#define agg_type_equal_image ((bool (*)(Oid typid, Oid coll)) sift_vtbl_agg_plan_host_pg[11])
+#define agg_type_equal_image ((bool (*)(Oid typid, Oid coll)) sift_vtbl_agg_plan_host_pg[10])
 extern int	agg_op_strategy(Oid opno, Oid type);
-#define agg_node_has_extern_param ((bool (*)(const Node *node)) sift_vtbl_agg_plan_ile[31])
-#define agg_query_has_extern_param ((bool (*)(const Node *node)) sift_vtbl_agg_plan_host_pg[9])
+#define agg_node_has_extern_param ((bool (*)(const Node *node)) sift_vtbl_agg_plan_ile[29])
+#define agg_query_has_extern_param ((bool (*)(const Node *node)) sift_vtbl_agg_plan_host_pg[8])
 extern bool agg_node_alone(Node *node);
 extern bool agg_node_has_exec_param(const Node *node);
 extern bool agg_node_has_param(const Node *node);
-#define agg_node_may_raise ((bool (*)(Node *n)) sift_vtbl_agg_plan_host_pg[5])
+#define agg_node_may_raise ((bool (*)(Node *n)) sift_vtbl_agg_plan_host_pg[4])
 extern bool agg_unplanned_node_may_raise(Node *n);
-#define agg_node_quiet ((bool (*)(Node *n)) sift_vtbl_agg_plan_host_pg[6])
+#define agg_node_quiet ((bool (*)(Node *n)) sift_vtbl_agg_plan_host_pg[5])
 extern bool agg_lookup_skip_unsafe(const struct PlanState *state, bool probed, const struct SiftAggScanSrc *fact);
 extern bool agg_planned_expr_may_raise(PlannerInfo *root, Node *n);
 extern bool agg_planned_qual_may_raise(PlannerInfo *root, Node *n);
-#define agg_planned_virtual_expr_may_raise_opt ((bool (*)(PlannerInfo *root, Node *n, bool ignore_bc_trunc)) sift_vtbl_agg_plan_ile[36])
+#define agg_planned_virtual_expr_may_raise_opt ((bool (*)(PlannerInfo *root, Node *n, bool ignore_bc_trunc)) sift_vtbl_agg_plan_ile[34])
 extern bool agg_planned_query_may_raise(PlannerInfo *root);
 extern bool agg_rinfos_may_raise(const List *rinfos);
 extern bool agg_node_null_on_null(Node *n);
 #define agg_eflags_rescannable ((bool (*)(int eflags)) sift_vtbl_agg_exec_host_pg[0])
-#define agg_index_complete ((bool (*)(const IndexOptInfo *ii)) sift_vtbl_agg_plan_ile[28])
-#define agg_index_col ((int (*)(const IndexOptInfo *ii, AttrNumber attno)) sift_vtbl_agg_plan_ile[27])
+#define agg_index_complete ((bool (*)(const IndexOptInfo *ii)) sift_vtbl_agg_plan_ile[26])
+#define agg_index_col ((int (*)(const IndexOptInfo *ii, AttrNumber attno)) sift_vtbl_agg_plan_ile[25])
 #define SIFT_STAR_MAX_DIMS		16
 #define SIFT_STAR_MAX_KEYS		8
 #define SIFT_STAR_MAX_PAY		16
@@ -724,11 +723,11 @@ typedef struct SiftStarDim
 	uint32	   *dlen[SIFT_STAR_MAX_PAY];	/* the length of each string of an SSC_STR column */
 	struct SiftStarLazy *lazy;	/* on-demand B-tree point probing (agg/star/ffi.h); NULL for eager hash */
 } SiftStarDim;
-#define sift_star_dim_init ((void (*)(SiftStarDim *d, const SiftStarShape *shape)) sift_vtbl_agg_plan_host_pg[422])
-#define sift_star_dim_add ((bool (*)(SiftStarDim *d, const SiftStarRow *row)) sift_vtbl_agg_plan_host_pg[419])
-#define sift_star_dim_finish ((void (*)(SiftStarDim *d)) sift_vtbl_agg_plan_host_pg[420])
-#define sift_star_dim_free ((void (*)(SiftStarDim *d)) sift_vtbl_agg_plan_host_pg[421])
-#define sift_star_dim_view ((void (*)(SiftStarDim *view, const SiftStarDim *table, const SiftStarShape *sh, const int *pay_of)) sift_vtbl_agg_plan_host_pg[423])
+#define sift_star_dim_init ((void (*)(SiftStarDim *d, const SiftStarShape *shape)) sift_vtbl_agg_plan_host_pg[410])
+#define sift_star_dim_add ((bool (*)(SiftStarDim *d, const SiftStarRow *row)) sift_vtbl_agg_plan_host_pg[407])
+#define sift_star_dim_finish ((void (*)(SiftStarDim *d)) sift_vtbl_agg_plan_host_pg[408])
+#define sift_star_dim_free ((void (*)(SiftStarDim *d)) sift_vtbl_agg_plan_host_pg[409])
+#define sift_star_dim_view ((void (*)(SiftStarDim *view, const SiftStarDim *table, const SiftStarShape *sh, const int *pay_of)) sift_vtbl_agg_plan_host_pg[411])
 typedef struct SiftStarProbe
 {
 	const SiftVec *key[SIFT_STAR_MAX_KEYS];
@@ -774,5 +773,5 @@ typedef struct SiftStarPush
 	SiftStarRange *ranges;		/* palloc'd in the current context when nranges > 0 */
 	bool		empty;			/* the join keeps no fact row: the scan need not run */
 } SiftStarPush;
-#define sift_star_push ((SiftStarPush (*)(const SiftStarDim *d, int k)) sift_vtbl_agg_plan_host_pg[427])
+#define sift_star_push ((SiftStarPush (*)(const SiftStarDim *d, int k)) sift_vtbl_agg_plan_host_pg[414])
 #endif /* SIFT_AGG_ENGINE_H */

@@ -385,7 +385,7 @@ pub(crate) unsafe fn sift_rs_f1_check_dir_payload(
     }
     Ok(())
 }
-pub unsafe extern "C" fn sift_dir_cap(meta: *const SiftMetaPageData) -> i32 {
+pub unsafe fn sift_dir_cap(meta: *const SiftMetaPageData) -> i32 {
     let mp = meta.cast::<crate::store::types::CSiftF1MetaPage>();
     let flags = unsafe { ptr::read_unaligned(&raw const (*mp).flags) };
     if (flags & SIFT_COL_META_FLAG) != 0 {

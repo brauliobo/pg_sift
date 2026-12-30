@@ -230,7 +230,7 @@ pub unsafe fn spool_read_try(sp: *mut CSiftSpool, dst: *mut u8, len: usize) -> R
 pub extern "C" fn sift_spool_arena_size(budget: usize) -> usize {
     spool_arena_size(unsafe { sift_util_spool_arena_data_off() }, budget)
 }
-pub unsafe extern "C" fn sift_spool_arena_init(arena: *mut SiftSpoolArena, budget: usize) {
+pub unsafe fn sift_spool_arena_init(arena: *mut SiftSpoolArena, budget: usize) {
     unsafe {
         sift_util_spool_spin_init(arena.cast());
         let tail = arena_tail(arena.cast());

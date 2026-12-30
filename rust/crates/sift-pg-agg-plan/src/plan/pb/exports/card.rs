@@ -130,17 +130,6 @@ pub unsafe extern "C" fn sift_agg_read_cost(
 pub unsafe extern "C" fn cte_runs_agg_scan(s: *mut sift_abi::PgNode) -> bool {
     planner_entry(|| crate::plan::pb::cte::cte_runs_agg_scan_rs(s))
 }
-pub unsafe extern "C" fn cte_prepare_cte_variant(
-    ps: *mut sift_abi::PgNode,
-    ca: *mut sift_abi::PgNode,
-    nm: *mut sift_abi::PgNode,
-    hc: bool,
-    md: bool,
-    w: *mut sift_abi::PgNode,
-    cxo: *mut sift_abi::PgNode,
-) -> *mut sift_abi::PgNode {
-    planner_entry(|| crate::plan::pb::cte::cte_prepare_variant_rs(ps, ca.cast(), nm, hc, md, w, cxo.cast()))
-}
 pub unsafe extern "C" fn sift_agg_index_advice(
     b: *mut sift_abi::PgNode,
     s: *mut sift_abi::PgNode,

@@ -90,14 +90,14 @@ typedef struct TombSyncBatchScope {
 	MemoryContext bcx;
 	SiftMemTracker mt;
 } TombSyncBatchScope;
-#define sift_rs_f1_edit_regions ((int (*)(const uint8 *page, const uint8 *before, size_t headlen, uint16 old_lower, uint16 new_lower, size_t extra_off, size_t extra_len, const uint8 *extra, uint16 (*frag_out)[2])) sift_vtbl_f1_host_pg[69])
-#define sift_rs_f1_dirchain_memo_oldest ((uint64 (*)(void)) sift_vtbl_f1_host_pg[68])
-#define sift_rs_f1_dirchain_memo_evict ((bool (*)(void)) sift_vtbl_f1_host_pg[67])
-#define sift_rs_f1_dir_memo_oldest ((uint64 (*)(void)) sift_vtbl_f1_host_pg[66])
-#define sift_rs_f1_dir_memo_evict ((bool (*)(void)) sift_vtbl_f1_host_pg[65])
-#define sift_rs_dirpart_set_cur ((void (*)(SiftDirParts *e)) sift_vtbl_f1_host[50])
+#define sift_rs_f1_edit_regions ((int (*)(const uint8 *page, const uint8 *before, size_t headlen, uint16 old_lower, uint16 new_lower, size_t extra_off, size_t extra_len, const uint8 *extra, uint16 (*frag_out)[2])) sift_vtbl_f1_host_pg[56])
+#define sift_rs_f1_dirchain_memo_oldest ((uint64 (*)(void)) sift_vtbl_f1_host_pg[55])
+#define sift_rs_f1_dirchain_memo_evict ((bool (*)(void)) sift_vtbl_f1_host_pg[54])
+#define sift_rs_f1_dir_memo_oldest ((uint64 (*)(void)) sift_vtbl_f1_host_pg[53])
+#define sift_rs_f1_dir_memo_evict ((bool (*)(void)) sift_vtbl_f1_host_pg[52])
+#define sift_rs_dirpart_set_cur ((void (*)(SiftDirParts *e)) sift_vtbl_f1_host[49])
 extern int64 sift_rs_f1_pg_cb(uint32 id, void *p0, void *p1, void *p2, int64 i0, bool b0);
-#define sift_rs_f1_tbl_cost_cb ((double (*)(uint32 id, double a, double b, double c, double d, double e, double f, bool flag)) sift_vtbl_f1_host_pg[84])
+#define sift_rs_f1_tbl_cost_cb ((double (*)(uint32 id, double a, double b, double c, double d, double e, double f, bool flag)) sift_vtbl_f1_host_pg[71])
 extern PGDLLEXPORT Datum sift_col_index_choices(PG_FUNCTION_ARGS);
 extern const SiftColJournalOps sift_f1_journal_ops;
 void		sift_f1_page_edit_begin_raw(SiftPageEdit *e, Buffer buf, char *before, Size headlen);

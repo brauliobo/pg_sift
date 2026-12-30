@@ -58,7 +58,7 @@ pub(crate) fn sift_r3_host_worker_nap_io(ms: i64) {
         pg_global::result(|| crate::crt::small::sift_rs_r3_wait(0, ms));
     }
 }
-pub unsafe extern "C" fn sift_worker_subject(index: *mut HostRel) -> *mut c_char {
+pub unsafe fn sift_worker_subject(index: *mut HostRel) -> *mut c_char {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |out| {
             *out = pg::sift_crt_pg_quote_ident(index.cast())?;

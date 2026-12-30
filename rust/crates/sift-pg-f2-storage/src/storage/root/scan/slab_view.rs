@@ -168,7 +168,7 @@ unsafe fn slab_desc_read_impl(
         Ok(true)
     }
 }
-pub unsafe extern "C" fn sift_f2_slab_desc_read(
+pub unsafe fn sift_f2_slab_desc_read(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
     e: *const CSiftPartitionEntry,
@@ -252,7 +252,7 @@ unsafe fn slab_view_impl(
         Ok(if !view.is_null() { view } else { snap })
     }
 }
-pub unsafe extern "C" fn sift_f2_slab_view(
+pub unsafe fn sift_f2_slab_view(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
     snap: *const CSiftPlanSnapshot,
@@ -306,7 +306,7 @@ pub unsafe fn sift_f2_view(
 ) -> *const CSiftPlanSnapshot {
     unsafe { sift_f2_view_matching(rel, store, ptr::null(), ptr::null_mut(), mcxt) }
 }
-pub unsafe extern "C" fn sift_f2_parallel_view(
+pub unsafe fn sift_f2_parallel_view(
     rel: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
     mcxt: *mut sift_abi::HostMemCtx,

@@ -43,10 +43,7 @@ ddl_tramp! { void
     sift_tbl_f2_ddl_after(rel: *mut sift_abi::HostRel, parsetree: *mut sift_abi::PgNode) [rel = rel] => crate::leaf::ddl::ddl_after_try(rel, parsetree.cast());
 }
 
-pub unsafe extern "C" fn sift_tbl_f2_paths_ready(
-    rel: *mut sift_abi::HostRel,
-    store: *mut crate::types::CSiftF2Store,
-) -> bool {
+pub unsafe fn sift_tbl_f2_paths_ready(rel: *mut sift_abi::HostRel, store: *mut crate::types::CSiftF2Store) -> bool {
     // SAFETY: caller passes valid relation and store pointers.
     unsafe { crate::common::tbl_pg_out(rel, false, |out| crate::leaf::aux::pth_ready_try(rel, store, out)) }
 }

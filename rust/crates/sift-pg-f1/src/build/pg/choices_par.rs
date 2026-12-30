@@ -468,7 +468,7 @@ pub(crate) unsafe fn explain_options_srf(
 }
 
 /// Public C entrypoint `sift_col_choices_say`.
-pub unsafe extern "C" fn sift_col_choices_say(heap: *mut HostRel, index: *mut HostRel, kinds: c_int, build: bool) {
+pub unsafe fn sift_col_choices_say(heap: *mut HostRel, index: *mut HostRel, kinds: c_int, build: bool) {
     unsafe {
         pg_global::result(|| sift_rs_col_choices_say(heap, index, kinds, build));
     }

@@ -379,38 +379,6 @@ fn builtin_fid_raises_core(
     ca::procedure_quals(fid, result, inputcollid, args, quals, rtable.cast(), queries_ptr, ignore_bc_trunc)
 }
 
-pub unsafe extern "C" fn agg_builtin_fid_raises(
-    fid: u32,
-    args: *mut c_void,
-    result: u32,
-    inputcollid: u32,
-    unfolded: bool,
-    in_body: c_int,
-    unrun: bool,
-    unplanned: bool,
-    quals: *mut c_void,
-    rtable: *mut PgList,
-    queries: *mut PgList,
-    ignore_bc_trunc: bool,
-) -> bool {
-    rs_out(|| {
-        builtin_fid_raises_impl(
-            fid,
-            args.cast(),
-            result,
-            inputcollid,
-            unfolded,
-            in_body,
-            unrun,
-            unplanned,
-            quals.cast(),
-            rtable,
-            queries,
-            ignore_bc_trunc,
-        )
-    })
-}
-
 /* ---- 6. Cube / Linear / Numeric Paths (agg/ffi.h) ---- */
 
 pub unsafe extern "C" fn sift_agg_preagg_star_ok(spec: *const CSiftAggSpec) -> bool {
@@ -561,36 +529,6 @@ pub(crate) fn builtin_fid_raises_slice(
         rtable,
         ptr::null_mut(),
         Some(queries_slice),
-        ignore_bc_trunc,
-    )
-}
-pub(crate) fn builtin_fid_raises_impl(
-    fid: u32,
-    args: *mut sift_abi::PgNode,
-    result: u32,
-    inputcollid: u32,
-    unfolded: bool,
-    in_body: c_int,
-    unrun: bool,
-    unplanned: bool,
-    quals: *mut sift_abi::PgNode,
-    rtable: *mut PgList,
-    queries: *mut PgList,
-    ignore_bc_trunc: bool,
-) -> Result<bool, SiftError> {
-    builtin_fid_raises_core(
-        fid,
-        args,
-        result,
-        inputcollid,
-        unfolded,
-        in_body,
-        unrun,
-        unplanned,
-        quals,
-        rtable,
-        queries,
-        None,
         ignore_bc_trunc,
     )
 }

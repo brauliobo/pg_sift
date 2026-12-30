@@ -114,10 +114,10 @@ pub unsafe extern "C" fn sift_store_new_gen(index: *mut HostRel) -> u64 {
 pub unsafe extern "C" fn sift_maint_orphan_sweep(index: *mut HostRel) -> i64 {
     unsafe { pg_rs_call_out(index, 0, |f, eb| sift_rs_f1_orphan_sweep(index, f, eb)) }
 }
-pub unsafe extern "C" fn sift_maint_report_fallback(index: *mut HostRel, elevel: c_int, moved: u64, freed: u32) {
+pub unsafe fn sift_maint_report_fallback(index: *mut HostRel, elevel: c_int, moved: u64, freed: u32) {
     unsafe { pg_result(index, || sift_rs_f1_report_fallback(index, elevel, moved, freed)) };
 }
-pub unsafe extern "C" fn sift_maint_shrink_target(rel: *mut HostRel, movable: *mut i64) -> u32 {
+pub unsafe fn sift_maint_shrink_target(rel: *mut HostRel, movable: *mut i64) -> u32 {
     unsafe { pg_result_out(rel, 0, |k| sift_rs_f1_shrink_target(rel, movable, k)) }
 }
 pub unsafe extern "C" fn sift_maint_buffer_above_shrink(rel: *mut HostRel) -> bool {
@@ -129,7 +129,7 @@ pub unsafe extern "C" fn sift_maint_shrink(rel: *mut HostRel, elevel: c_int) -> 
 pub unsafe extern "C" fn sift_maint_space_budget(rel: *mut HostRel, elevel: c_int, budget: u64) -> u32 {
     unsafe { sift_pg_base::pg::frame::pg_result_out(rel, 0, |f| sift_rs_f1_space_budget(rel, elevel, budget, f)) }
 }
-pub unsafe extern "C" fn sift_maint_cut_released(rel: *mut HostRel, elevel: c_int) -> u32 {
+pub unsafe fn sift_maint_cut_released(rel: *mut HostRel, elevel: c_int) -> u32 {
     unsafe { pg_result_out(rel, 0, |f| sift_rs_f1_cut_released(rel, elevel, f)) }
 }
 pub unsafe extern "C" fn sift_maint_space_rounds(rel: *mut HostRel, elevel: c_int, budget: u64) {

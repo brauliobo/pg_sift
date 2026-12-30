@@ -29,7 +29,7 @@ pub unsafe fn sift_l0_slab_flush_at(
         })
     }
 }
-pub unsafe extern "C" fn sift_l0_slab_flush(
+pub unsafe fn sift_l0_slab_flush(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,

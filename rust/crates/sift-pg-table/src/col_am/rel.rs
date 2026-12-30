@@ -81,7 +81,7 @@ use sift_pg_col::am::relation_schema::{
 };
 #[unsafe(no_mangle)]
 pub static am_leaf_plan: AtomicU64 = AtomicU64::new(0);
-pub unsafe extern "C" fn sift_cschema_same_leaves(
+pub unsafe fn sift_cschema_same_leaves(
     old: *const SiftColSchema,
     cur: *const SiftColSchema,
     desc: *mut sift_abi::PgTupleDesc,

@@ -359,7 +359,7 @@ pub(crate) unsafe fn synopsis_load_view_impl(
         )
     }
 }
-pub unsafe extern "C" fn sift_col_plan_synopsis_stats(rel: *mut HostRel, live_rows_out: *mut u64) -> bool {
+pub unsafe fn sift_col_plan_synopsis_stats(rel: *mut HostRel, live_rows_out: *mut u64) -> bool {
     unsafe {
         let Some(inl) = load_inline_col_synopsis(rel, 0, 0, true, true, false) else {
             return false;

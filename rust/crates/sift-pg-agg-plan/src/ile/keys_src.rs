@@ -99,7 +99,7 @@ pub unsafe extern "C" fn sift_agg_base_rel_ok(
 ) -> bool {
     ile_pg_entry!(false, { base_rel_ok_impl(root, rel) })
 }
-pub unsafe extern "C" fn sift_agg_source_usable(s: *const CSiftAggRelSource) -> bool {
+pub unsafe fn sift_agg_source_usable(s: *const CSiftAggRelSource) -> bool {
     ile_pg_entry!(false, { source_usable(unsafe { &*s }) })
 }
 fn qual_cols(rel: *mut sift_abi::PgNode, key: i16) -> Result<*mut sift_abi::PgNode, SiftError> {

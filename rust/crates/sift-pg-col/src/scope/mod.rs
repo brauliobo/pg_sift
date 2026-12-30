@@ -11,7 +11,7 @@ pub mod make;
 pub mod stale;
 pub mod tramps;
 #[unsafe(no_mangle)]
-pub static sift_vtbl_col_scope: sift_pg_base::FnTable<26> = sift_pg_base::FnTable([
+pub static sift_vtbl_col_scope: sift_pg_base::FnTable<21> = sift_pg_base::FnTable([
     journal::sift_rs_scope_probe_arm as *const (),
     journal::sift_rs_scope_probe_open_close as *const (),
     journal::sift_rs_sj_groups_evict_all as *const (),
@@ -20,7 +20,6 @@ pub static sift_vtbl_col_scope: sift_pg_base::FnTable<26> = sift_pg_base::FnTabl
     journal::sift_rs_sj_groups_oldest as *const (),
     tramps::sift_scope_changed as *const (),
     tramps::sift_scope_fact_oid as *const (),
-    tramps::sift_scope_floor_stale as *const (),
     tramps::sift_scope_has_journal as *const (),
     tramps::sift_scope_hop_index as *const (),
     tramps::sift_scope_is_journal as *const (),
@@ -28,10 +27,6 @@ pub static sift_vtbl_col_scope: sift_pg_base::FnTable<26> = sift_pg_base::FnTabl
     tramps::sift_scope_journals_validate as *const (),
     tramps::sift_scope_relation_index as *const (),
     tramps::sift_scope_resolve as *const (),
-    tramps::sift_scope_stale as *const (),
-    tramps::sift_scope_stale_begin as *const (),
-    tramps::sift_scope_stale_end as *const (),
-    tramps::sift_scope_stamp_key as *const (),
     tramps::sift_scope_stamp_key_of as *const (),
     tramps::sift_scope_start as *const (),
     tramps::sift_scope_take as *const (),

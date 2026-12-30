@@ -256,7 +256,7 @@ pub unsafe extern "C" fn sift_tomb_walk_begin(w: *mut CSiftTombWalk, t: *mut CSi
     // SAFETY: caller passes valid walk state and tomb log.
     unsafe { pg_global::result(|| sift_rs_f1_tomb_walk_begin(w, t)) };
 }
-pub unsafe extern "C" fn sift_tomb_walk_next(w: *mut CSiftTombWalk) -> *mut CSiftTomb {
+pub unsafe fn sift_tomb_walk_next(w: *mut CSiftTombWalk) -> *mut CSiftTomb {
     // SAFETY: caller passes valid walk state.
     unsafe { pg_global::result_out(ptr::null_mut(), |out| sift_rs_f1_tomb_walk_next(w, out)) }
 }
@@ -297,7 +297,7 @@ pub unsafe fn sift_tomb_sync_at(rel: *mut sift_abi::HostRel, t: *mut CSiftTombLo
     // SAFETY: caller passes valid relation, tomb log, and dir snapshot.
     unsafe { pg_result(rel, || sift_rs_f1_tomb_sync(rel, t, dir, false)) };
 }
-pub unsafe extern "C" fn sift_tomb_sync_all(rel: *mut sift_abi::HostRel, t: *mut CSiftTombLog) {
+pub unsafe fn sift_tomb_sync_all(rel: *mut sift_abi::HostRel, t: *mut CSiftTombLog) {
     // SAFETY: `t` and `*(*t).dir` are valid pointers.
     let dir = unsafe { *(*t).dir };
     // SAFETY: caller passes valid relation and tomb log.
@@ -327,7 +327,7 @@ pub unsafe extern "C" fn sift_xid_state(xid: u32) -> u32 {
     unsafe { pg_global::result(|| sift_rs_f1_xid_state(xid, &mut out)) };
     out as u32
 }
-pub unsafe extern "C" fn sift_tomb_verdict(snap: *const sift_abi::HostSnap, e: *const CSiftTomb) -> u32 {
+pub unsafe fn sift_tomb_verdict(snap: *const sift_abi::HostSnap, e: *const CSiftTomb) -> u32 {
     let mut out = 0;
     // SAFETY: caller passes valid snapshot and tomb entry.
     unsafe { pg_global::result(|| sift_rs_f1_tomb_verdict(snap, e, &mut out)) };

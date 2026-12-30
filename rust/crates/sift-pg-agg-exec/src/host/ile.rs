@@ -12,7 +12,7 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_source_enter(source: *mut sift_abi::HostRel, is_table: bool, snap: *mut sift_abi::HostSnap);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_source_open(reloid: u32, is_table: bool, lm: core::ffi::c_int, in_out: *mut crate::shared::f1_abi_src::SiftAggInputC) -> *mut sift_abi::HostRel;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_source_scan_price(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, s: *const crate::shared::ile_keys_src::CSiftAggRelSource, key: i16, open: *mut f64, total: *mut f64);
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_source_usable(s: *const crate::shared::ile_keys_src::CSiftAggRelSource) -> bool;
+    #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_source_usable(s: *const crate::shared::ile_keys_src::CSiftAggRelSource) -> bool;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_agg_table_lead(relid: u32) -> i16;
     #[cfg(feature = "host-pg")] [unsafe] unsafe fn sift_agg_text_close(ptr: *mut core::ffi::c_void);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn agg_planned_rinfos_may_raise(root: *mut sift_abi::HostPlannerInfo, rinfos: *const sift_abi::PgList) -> bool;

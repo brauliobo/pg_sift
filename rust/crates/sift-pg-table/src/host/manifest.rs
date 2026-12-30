@@ -187,7 +187,7 @@ c_unsafe fn sift_col_delta_patches_all(
     it: *mut CSiftColDeltaPatchIter,
     gm: *const CSiftColDeltaGranMap,
 );
-c_unsafe fn sift_col_delta_patches_of(
+rs_unsafe fn sift_col_delta_patches_of(
     it: *mut CSiftColDeltaPatchIter,
     gm: *const CSiftColDeltaGranMap,
     attnum: i16,

@@ -614,17 +614,17 @@ sift_tid_bloom_bit(BlockNumber blk)
 {
 	return UINT64CONST(1) << (((uint64) blk * UINT64CONST(0x9E3779B97F4A7C15)) >> 58);
 }
-#define sift_tidbridge_create ((SiftTidBridge *(*)(MemoryContext mcxt, Size mem_budget_bytes, uint32 flags)) sift_vtbl_core_host[122])
-#define sift_tidbridge_reset ((void (*)(SiftTidBridge *br)) sift_vtbl_core_host[129])
-#define sift_tidbridge_add_tid ((void (*)(SiftTidBridge *br, SiftKey key)) sift_vtbl_core_host[119])
-#define sift_tidbridge_add_score ((void (*)(SiftTidBridge *br, SiftKey key, float4 score)) sift_vtbl_core_host[118])
-#define sift_tidbridge_add_rowloc ((void (*)(SiftTidBridge *br, SiftKey key, SiftTidRowLoc loc)) sift_vtbl_core_host[117])
-#define sift_tidbridge_finalize ((void (*)(SiftTidBridge *br)) sift_vtbl_core_host[123])
-#define sift_tidbridge_bytes ((Size (*)(const SiftTidBridge *br)) sift_vtbl_core_host[121])
-#define sift_tidbridge_probe_sb ((const SiftTidBridgeSB *(*)(const SiftTidBridge *br, uint32 sb)) sift_vtbl_core_host[126])
-#define sift_tidbridge_probe_tid ((SiftTidProbe (*)(const SiftTidBridge *br, SiftKey key, float4 *score)) sift_vtbl_core_host[127])
-#define sift_tidbridge_rowloc ((bool (*)(const SiftTidBridge *br, SiftKey key, SiftTidRowLoc *out)) sift_vtbl_core_host[130])
-#define sift_tidbridge_block_mask ((uint64 (*)(const SiftTidBridge *br, const SiftTidBridgeSB *bsb, int b, uint64 (*out)[SIFT_OFFMASK_WORDS], uint64 *out_lossy_pages)) sift_vtbl_core_host[120])
+#define sift_tidbridge_create ((SiftTidBridge *(*)(MemoryContext mcxt, Size mem_budget_bytes, uint32 flags)) sift_vtbl_core_host[121])
+#define sift_tidbridge_reset ((void (*)(SiftTidBridge *br)) sift_vtbl_core_host[128])
+#define sift_tidbridge_add_tid ((void (*)(SiftTidBridge *br, SiftKey key)) sift_vtbl_core_host[118])
+#define sift_tidbridge_add_score ((void (*)(SiftTidBridge *br, SiftKey key, float4 score)) sift_vtbl_core_host[117])
+#define sift_tidbridge_add_rowloc ((void (*)(SiftTidBridge *br, SiftKey key, SiftTidRowLoc loc)) sift_vtbl_core_host[116])
+#define sift_tidbridge_finalize ((void (*)(SiftTidBridge *br)) sift_vtbl_core_host[122])
+#define sift_tidbridge_bytes ((Size (*)(const SiftTidBridge *br)) sift_vtbl_core_host[120])
+#define sift_tidbridge_probe_sb ((const SiftTidBridgeSB *(*)(const SiftTidBridge *br, uint32 sb)) sift_vtbl_core_host[125])
+#define sift_tidbridge_probe_tid ((SiftTidProbe (*)(const SiftTidBridge *br, SiftKey key, float4 *score)) sift_vtbl_core_host[126])
+#define sift_tidbridge_rowloc ((bool (*)(const SiftTidBridge *br, SiftKey key, SiftTidRowLoc *out)) sift_vtbl_core_host[129])
+#define sift_tidbridge_block_mask ((uint64 (*)(const SiftTidBridge *br, const SiftTidBridgeSB *bsb, int b, uint64 (*out)[SIFT_OFFMASK_WORDS], uint64 *out_lossy_pages)) sift_vtbl_core_host[119])
 static inline bool
 sift_tidbridge_intersect_pages(const SiftTidBridgeSB *bsb, const uint64 *pages, uint64 *out)
 {
@@ -638,9 +638,9 @@ sift_tidbridge_is_point(const SiftTidBridge *br)
 {
 	return !(br->flags & SIFT_TBR_HAS_LOSSY) && br->ntids <= SIFT_TIDB_POINT_MAX;
 }
-#define sift_tidbridge_from_docids ((SiftTidBridge *(*)(MemoryContext mcxt, const uint64 *docids, int64 n, uint32 dpp)) sift_vtbl_core_host[124])
-#define sift_tidbridge_granule_may_match ((bool (*)(const SiftTidBridge *br, uint64 tid_min, uint64 tid_max, uint64 blk_bloom)) sift_vtbl_core_host[125])
-#define sift_tidbridge_probe_vec ((int (*)(const SiftTidBridge *br, const uint64 *tid, const uint64 *live, int n, uint64 *live_out, float4 *score_out)) sift_vtbl_core_host[128])
+#define sift_tidbridge_from_docids ((SiftTidBridge *(*)(MemoryContext mcxt, const uint64 *docids, int64 n, uint32 dpp)) sift_vtbl_core_host[123])
+#define sift_tidbridge_granule_may_match ((bool (*)(const SiftTidBridge *br, uint64 tid_min, uint64 tid_max, uint64 blk_bloom)) sift_vtbl_core_host[124])
+#define sift_tidbridge_probe_vec ((int (*)(const SiftTidBridge *br, const uint64 *tid, const uint64 *live, int n, uint64 *live_out, float4 *score_out)) sift_vtbl_core_host[127])
 typedef BlockNumber (*SiftVisNext) (void *arg);
 typedef struct SiftVis
 {

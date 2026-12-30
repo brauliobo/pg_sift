@@ -82,9 +82,9 @@ typedef struct ExprRefs {
 	int *locs, n, cap;
 } ExprRefs;
 extern int sift_shm_notes_snapshot(void *dst);
-#define sift_rs_col_am_sql_dispatch ((SiftStatus (*)(int32 id, FunctionCallInfo fcinfo, Datum *out, bool *isnull, SiftErrBuf *eb)) sift_vtbl_col_host_pg[75])
-#define sift_rs_col_am_fns ((void (*)(void **fns)) sift_vtbl_col_host_pg[74])
-#define sift_rs_col_opt_validator_fn ((validate_string_relopt (*)(int id)) sift_vtbl_col_host_pg[76])
+#define sift_rs_col_am_sql_dispatch ((SiftStatus (*)(int32 id, FunctionCallInfo fcinfo, Datum *out, bool *isnull, SiftErrBuf *eb)) sift_vtbl_col_host_pg[70])
+#define sift_rs_col_am_fns ((void (*)(void **fns)) sift_vtbl_col_host_pg[69])
+#define sift_rs_col_opt_validator_fn ((validate_string_relopt (*)(int id)) sift_vtbl_col_host_pg[71])
 static const Oid cache_types[8] = {TEXTOID, TEXTOID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID, INT8OID};
 static relopt_enum_elt_def arrlen_names[] = {{"auto", SIFT_COL_ARRLEN_AUTO}, {"on", SIFT_COL_ARRLEN_ON}, {"true", SIFT_COL_ARRLEN_ON}, {"off", SIFT_COL_ARRLEN_OFF}, {"false", SIFT_COL_ARRLEN_OFF}, {NULL}};
 static relopt_enum_elt_def dictlk_names[] = {{"auto", SIFT_COL_DICT_AUTO}, {"on", SIFT_COL_DICT_ON}, {"true", SIFT_COL_DICT_ON}, {"off", SIFT_COL_DICT_OFF}, {"false", SIFT_COL_DICT_OFF}, {NULL}};

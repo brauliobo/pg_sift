@@ -419,10 +419,7 @@ pub unsafe fn sift_rs_f2_pending_dead(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_f2_staged_index(
-    mut staged: *const u64,
-    mut nstaged: c_int,
-) -> *mut sift_abi::HostPendingIndex {
+pub unsafe fn sift_f2_staged_index(mut staged: *const u64, mut nstaged: c_int) -> *mut sift_abi::HostPendingIndex {
     unsafe {
         if nstaged >= 2 && !staged.is_null() {
             if *staged == SIFT_PAR_VIEW_MAGIC {
@@ -536,7 +533,7 @@ pub unsafe fn sift_rs_walk_grow(wr: &mut CWalk, blk: u32) -> Result<(), sift_hos
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_mf_write_image(rel: *mut HostRel, blk: u32, image: *const c_char) {
+pub unsafe fn sift_mf_write_image(rel: *mut HostRel, blk: u32, image: *const c_char) {
     unsafe { sift_pg_base::pg::frame::pg_result(rel, || sift_rs_mf_write_image(rel, blk, image)) };
 }
 pub unsafe fn sift_rs_mf_write_image(

@@ -2,7 +2,7 @@ use sift_pg_agg_plan::hooks::F1Hooks;
 pub const PLAN_F1: F1Hooks = F1Hooks {
     pg_alloc_u8: crate::f1::common::pg_alloc_u8,
     sift_conn_keys_free: {
-        unsafe extern "C" fn sift_conn_keys_free(a0: *mut sift_abi::handles::SiftConnKeys) {
+        unsafe fn sift_conn_keys_free(a0: *mut sift_abi::handles::SiftConnKeys) {
             unsafe { crate::f1::conn::sift_conn_keys_free(a0.cast()) }
         }
         sift_conn_keys_free

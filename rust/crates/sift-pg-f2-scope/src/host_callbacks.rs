@@ -1,7 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<211> = sift_pg_base::FnTable([
-    crate::scope::exec::two_scope::exec_plan::sift_agg_two_scope_eligible as *const (),
+pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<208> = sift_pg_base::FnTable([
     crate::scope::exec::two_scope::exec_plan::sift_agg_two_scope_level as *const (),
     crate::cube::api::sift_dayblock_pack_month as *const (),
     crate::cube::api::sift_dayblock_unpack_to_table as *const (),
@@ -44,7 +43,6 @@ pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<211> = sift_pg_base
     crate::scope::store::ops_api::sift_f2_scope_request_refresh as *const (),
     crate::scope::store::scope_open_rt::scope_handle::sift_f2_scope_ring_of as *const (),
     crate::scope::store::scope_open_rt::scope_handle::sift_f2_scope_rings as *const (),
-    crate::scope::unnest::run::cols::sift_f2_unnest_close as *const (),
     crate::cube::pair_ckpt_cow::write::sift_f2a_cow_add_key_cb as *const (),
     crate::cube::pair_ckpt_cow::write::sift_f2a_cow_node_ent_cb as *const (),
     crate::cube::pair_ckpt_cow::write::sift_f2a_cow_touched_member_cb as *const (),
@@ -72,7 +70,6 @@ pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<211> = sift_pg_base
     crate::cube::api::sift_mpost_merge_sources as *const (),
     crate::cube::api::sift_mpost_note as *const (),
     crate::cube::api::sift_mpost_refresh_merge as *const (),
-    crate::preagg::plan::sift_pag_sample_distinct as *const (),
     crate::preagg::decl::sift_preagg_buckets_parse as *const (),
     crate::preagg::api::cd_stamp::sift_preagg_cd_granule_digest as *const (),
     crate::preagg::api::cd_stamp::sift_preagg_cd_prior_granule as *const (),

@@ -71,8 +71,7 @@ impl Default for SiftLeafClustC {
 const _: () = assert!(size_of::<SiftClusterZoneC>() == 24);
 const _: () = assert!(size_of::<SiftLeafClustC>() == 72);
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_root: sift_pg_base::FnTable<21> = sift_pg_base::FnTable([
-    am::sift_col_stmt_cid as *const (),
+pub static sift_vtbl_f1_root: sift_pg_base::FnTable<16> = sift_pg_base::FnTable([
     am::sift_col_stmt_finish as *const (),
     am::sift_col_stmt_loaded as *const (),
     am::sift_col_stmt_start as *const (),
@@ -86,11 +85,7 @@ pub static sift_vtbl_f1_root: sift_pg_base::FnTable<21> = sift_pg_base::FnTable(
     rowkey::sift_col_row_key_notnull as *const (),
     rowkey::sift_col_row_key_on as *const (),
     rowkey::sift_col_row_key_unique as *const (),
-    rowkey::sift_col_track_old_keys as *const (),
     rowkey::sift_col_unique_key_att as *const (),
     tomblog::maint_bulkdelete_tomb as *const (),
-    tomblog::sift_col_log as *const (),
     tomblog::sift_col_log_appender as *const (),
-    tomblog::sift_col_log_create as *const (),
-    tomblog::sift_col_log_header as *const (),
 ]);

@@ -310,7 +310,7 @@ fn encode_leaf_blob(l: &KtLeaf, nm: c_int) -> Vec<u8> {
         out
     }
 }
-pub unsafe extern "C" fn sift_ktab_spec(s: *const SiftColSchema, spec: *mut SiftCPaggSpecHeadC) {
+pub unsafe fn sift_ktab_spec(s: *const SiftColSchema, spec: *mut SiftCPaggSpecHeadC) {
     unsafe {
         if s.is_null() || spec.is_null() {
             return;

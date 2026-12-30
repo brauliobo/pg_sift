@@ -168,7 +168,7 @@ pub unsafe extern "C" fn sift_dir_part_replace(
         part_sort(e);
     }
 }
-pub unsafe extern "C" fn sift_dir_part_inherit(old: *const u64, nold: c_int, neu: *const SiftSegEntryC, nneu: c_int) {
+pub unsafe fn sift_dir_part_inherit(old: *const u64, nold: c_int, neu: *const SiftSegEntryC, nneu: c_int) {
     unsafe {
         let e_ptr = CUR_PARTS.with(Cell::get);
         if e_ptr.is_null() || nold <= 0 || old.is_null() || nneu <= 0 || neu.is_null() {

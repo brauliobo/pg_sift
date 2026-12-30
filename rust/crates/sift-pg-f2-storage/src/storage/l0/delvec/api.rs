@@ -20,7 +20,7 @@ pub unsafe fn sift_dv_row_deleted(g: *const CDvGran, row: u16, xc: *mut CXidCach
 pub unsafe extern "C" fn sift_dv_mask64(g: *const CDvGran, snap: *mut sift_abi::HostSnap, words128: *mut u64) -> u16 {
     unsafe { pg_global::call_out(0u16, |out, eb| sift_r3_dv_mask64(g, snap, words128, out, eb)) }
 }
-pub unsafe extern "C" fn sift_dv_visible_rows(
+pub unsafe fn sift_dv_visible_rows(
     g: *const CDvGran,
     snap: *mut sift_abi::HostSnap,
     out_rows: *mut u16,
@@ -36,11 +36,7 @@ pub unsafe fn sift_dv_settle(dv: *const CDv, horizon: u64, stripped: &mut u64) -
         out
     }
 }
-pub unsafe extern "C" fn sift_dv_extents(
-    rel: *mut sift_abi::HostRel,
-    d: *const CPartDesc,
-    out_ext: *mut *mut CExtent,
-) -> c_int {
+pub unsafe fn sift_dv_extents(rel: *mut sift_abi::HostRel, d: *const CPartDesc, out_ext: *mut *mut CExtent) -> c_int {
     unsafe { pg_result_out(rel, 0, |n| sift_r3_dv_extents(rel, d, out_ext, n)) }
 }
 pub unsafe fn sift_dv_extents_push(
@@ -76,7 +72,7 @@ pub unsafe fn sift_dv_read_stream(
         })
     }
 }
-pub unsafe extern "C" fn sift_dv_read(
+pub unsafe fn sift_dv_read(
     rel: *mut sift_abi::HostRel,
     desc: *const CPartDesc,
     part_id: u32,
@@ -172,16 +168,16 @@ pub unsafe extern "C" fn sift_dvd_deserialize_packed(
 pub unsafe fn sift_dv_stamp(rel: *mut sift_abi::HostRel, dv_blk: u32) -> CChainStamp {
     unsafe { pg_result_out(rel, FromZeros::new_zeroed(), |c| sift_r3_dv_stamp(rel, dv_blk, c)) }
 }
-pub unsafe extern "C" fn sift_dv_stream_len(rel: *mut sift_abi::HostRel, dv_blk: u32) -> u32 {
+pub unsafe fn sift_dv_stream_len(rel: *mut sift_abi::HostRel, dv_blk: u32) -> u32 {
     unsafe { sift_dv_stamp(rel, dv_blk).pages }
 }
 pub unsafe extern "C" fn sift_dv_part_ndead(rel: *mut sift_abi::HostRel, d: *const CPartDesc) -> u64 {
     unsafe { pg_result_out(rel, 0u64, |n| sift_r3_dv_part_ndead(rel, d, n)) }
 }
-pub unsafe extern "C" fn sift_dv_refresh_desc(rel: *mut sift_abi::HostRel, d: *mut CPartDesc) -> u32 {
+pub unsafe fn sift_dv_refresh_desc(rel: *mut sift_abi::HostRel, d: *mut CPartDesc) -> u32 {
     unsafe { sift_pg_base::pg::frame::pg_result_out(rel, 0u32, |l| sift_r3_dv_refresh_desc(rel, d, l)) }
 }
-pub unsafe extern "C" fn sift_dv_dirty_granules(
+pub unsafe fn sift_dv_dirty_granules(
     rel: *mut sift_abi::HostRel,
     d: *const CPartDesc,
     granule_rows: *const u16,

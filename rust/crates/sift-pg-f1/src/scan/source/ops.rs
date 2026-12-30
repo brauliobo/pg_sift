@@ -354,7 +354,7 @@ pub unsafe fn sift_col_super(src: *mut crate::abi::src::SiftColSourceC, on: bool
         (*src).super_flag = on && ((*src).flags & COLO_TABLE) == 0;
     }
 }
-pub unsafe extern "C" fn sift_col_unit_split(src: *mut crate::abi::src::SiftColSourceC, unit: *const SiftColUnitC) {
+pub unsafe fn sift_col_unit_split(src: *mut crate::abi::src::SiftColSourceC, unit: *const SiftColUnitC) {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let nseg: c_int = (*src).nseg;

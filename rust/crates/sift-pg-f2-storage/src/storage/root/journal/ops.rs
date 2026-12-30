@@ -175,7 +175,7 @@ pub unsafe extern "C" fn sift_f2_journal_on(index: *mut HostRel) -> bool {
         })
     }
 }
-pub unsafe extern "C" fn sift_f2_journal_take(
+pub unsafe fn sift_f2_journal_take(
     heap: *mut HostRel,
     index: *mut HostRel,
     snap: *mut HostSnap,
@@ -508,7 +508,7 @@ pub unsafe extern "C" fn sift_f2_journal_ready(heap: *mut HostRel, index: *mut H
         })
     }
 }
-pub unsafe extern "C" fn sift_f2_journal_enable(heap: *mut HostRel, index: *mut HostRel, referenced_key: i16) {
+pub unsafe fn sift_f2_journal_enable(heap: *mut HostRel, index: *mut HostRel, referenced_key: i16) {
     unsafe {
         pg_rs_call(index, |eb| run_ffi(eb, || journal_enable_inner(heap, index, referenced_key)));
     }

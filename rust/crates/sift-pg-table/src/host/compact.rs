@@ -25,7 +25,7 @@ c_unsafe fn sift_epoch_parse(
     mult: *mut u32,
 ) -> *const c_char;
 c_unsafe fn sift_f2_compact_policy(rel: *mut HostRel) -> CSiftCompactPolicy;
-c_unsafe fn sift_f2_fold_due(
+rs_unsafe fn sift_f2_fold_due(
     rel: *mut HostRel,
     anchor: crate::cd::xlog::CSiftColDeltaAnchor,
     bytes: u64,

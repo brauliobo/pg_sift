@@ -219,7 +219,7 @@ pub(crate) unsafe fn sift_f2_agg_scan_leaves(s: *const c_void, nleaves: *mut c_i
         leaves
     }
 }
-pub unsafe extern "C" fn sift_f2_agg_flush_grans(s: *mut SiftAggScan) {
+pub unsafe fn sift_f2_agg_flush_grans(s: *mut SiftAggScan) {
     if s.is_null() {
         return;
     }

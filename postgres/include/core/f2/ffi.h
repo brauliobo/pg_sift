@@ -124,7 +124,7 @@ sift_col_delta_hdr_tid(const SiftColDeltaEntryHdr *h)
 }
 #define sift_col_delta_encode ((uint32 (*)(uint8 *dst, uint32 cap, const SiftColDeltaTarget *t, TransactionId xmin, CommandId cid, uint8 flags, const SiftColDeltaCol *cols, int ncols)) sift_vtbl_f2_storage_host_pg[22])
 #define sift_col_delta_decode_col ((const uint8 *(*)(const uint8 *p, const uint8 *end, SiftColDeltaPatch *out)) sift_vtbl_f2_storage_host_pg[20])
-#define sift_col_delta_rec_check ((const char *(*)(const uint8 *rec, uint32 avail)) sift_vtbl_f2_storage_host_pg[28])
+#define sift_col_delta_rec_check ((const char *(*)(const uint8 *rec, uint32 avail)) sift_vtbl_f2_storage_host_pg[27])
 typedef struct SiftColDeltaBatch
 {
 	uint8	   *bytes;
@@ -243,7 +243,6 @@ typedef struct SiftColDeltaPatchIter
 	const SiftColDeltaPatch *at[SIFT_COL_DELTA_MAP_LAYERS];	/* the newest layer first */
 	const SiftColDeltaPatch *end[SIFT_COL_DELTA_MAP_LAYERS];
 } SiftColDeltaPatchIter;
-#define sift_col_delta_patches_of ((void (*)(SiftColDeltaPatchIter *it, const SiftColDeltaGranMap *gm, int16 attnum)) sift_vtbl_f2_storage_host_pg[27])
 extern void sift_col_delta_patches_all(SiftColDeltaPatchIter *it, const SiftColDeltaGranMap *gm);
 static inline int
 sift_col_delta_cell_cmp(const SiftColDeltaPatch *a, const SiftColDeltaPatch *b)
@@ -272,7 +271,6 @@ typedef struct SiftColDeltaLast
 	TransactionId xid;
 	CommandId	cid;
 } SiftColDeltaLast;
-#define sift_epq_ack_matches ((bool (*)(const RelFileLocator *loc, uint64 tid, CommandId cid, const SiftColDeltaLast *last)) sift_vtbl_table_host_pg[10])
 extern void sift_epq_init(void);
 #define sift_col_delta_merge_records ((uint32 (*)(uint8 *dst, uint32 cap, const uint8 *first, const uint8 *second)) sift_vtbl_f2_storage_host_pg[24])
 #define sift_col_delta_patch_bits ((int64 (*)(const SiftColDeltaPatch *p)) sift_vtbl_table_host_pg[8])
@@ -298,8 +296,8 @@ typedef struct SiftColDeltaRecs
 	bool		hdrs_only;		/* the rows of a batch come as their headers, with no record */
 	uint8		buf[SIFT_COL_DELTA_MAX_REC_BYTES];	/* the record of a row of a batch, until the next */
 } SiftColDeltaRecs;
-#define sift_col_delta_recs_init ((void (*)(SiftColDeltaRecs *it, const uint8 *p, const uint8 *end)) sift_vtbl_f2_storage_host_pg[30])
-#define sift_col_delta_recs_init_hdrs ((void (*)(SiftColDeltaRecs *it, const uint8 *p, const uint8 *end)) sift_vtbl_f2_storage_host_pg[31])
+#define sift_col_delta_recs_init ((void (*)(SiftColDeltaRecs *it, const uint8 *p, const uint8 *end)) sift_vtbl_f2_storage_host_pg[29])
+#define sift_col_delta_recs_init_hdrs ((void (*)(SiftColDeltaRecs *it, const uint8 *p, const uint8 *end)) sift_vtbl_f2_storage_host_pg[30])
 typedef struct SiftColDeltaMove
 {
 	uint64		part_gen;
@@ -308,8 +306,8 @@ typedef struct SiftColDeltaMove
 	uint16		row_ordinal;
 } SiftColDeltaMove;
 #define sift_col_delta_decode_move ((bool (*)(const SiftColDeltaRecs *it, const uint8 *rec, const SiftColDeltaEntryHdr *h, SiftColDeltaMove *out)) sift_vtbl_f2_storage_host_pg[21])
-#define sift_col_delta_recs_next ((bool (*)(SiftColDeltaRecs *it, const uint8 **rec, SiftColDeltaEntryHdr *h)) sift_vtbl_f2_storage_host_pg[32])
-#define sift_col_delta_rec_rows ((uint32 (*)(const uint8 *rec)) sift_vtbl_f2_storage_host_pg[29])
+#define sift_col_delta_recs_next ((bool (*)(SiftColDeltaRecs *it, const uint8 **rec, SiftColDeltaEntryHdr *h)) sift_vtbl_f2_storage_host_pg[31])
+#define sift_col_delta_rec_rows ((uint32 (*)(const uint8 *rec)) sift_vtbl_f2_storage_host_pg[28])
 #define sift_col_delta_batch_check ((const char *(*)(const uint8 *rec, uint32 avail, SiftColDeltaBatch *summary)) sift_vtbl_f2_storage_host_pg[15])
 typedef struct SiftColDeltaRun
 {
@@ -326,8 +324,8 @@ typedef struct SiftColDeltaRun
 	uint8		rows[SIFT_COL_DELTA_MAX_REC_BYTES];
 	uint8		single[SIFT_COL_DELTA_MAX_REC_BYTES];	/* the first record as it came, for a run of one */
 } SiftColDeltaRun;
-#define sift_col_delta_run_init ((void (*)(SiftColDeltaRun *r)) sift_vtbl_f2_storage_host_pg[34])
-#define sift_col_delta_run_feed ((uint32 (*)(SiftColDeltaRun *r, const uint8 *rec, uint8 *out)) sift_vtbl_f2_storage_host_pg[33])
+#define sift_col_delta_run_init ((void (*)(SiftColDeltaRun *r)) sift_vtbl_f2_storage_host_pg[33])
+#define sift_col_delta_run_feed ((uint32 (*)(SiftColDeltaRun *r, const uint8 *rec, uint8 *out)) sift_vtbl_f2_storage_host_pg[32])
 #define SIFT_COL_DELTA_RUN_OUT_BYTES	(2 * SIFT_COL_DELTA_MAX_REC_BYTES)
 #include <stdbool.h>
 #include <stddef.h>
@@ -386,7 +384,6 @@ typedef struct SiftF2Counts
 } SiftF2Counts;
 typedef bool (*SiftF2PartitionFn) (Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail, const SiftPartDesc *parts, int nparts, void *arg);
 extern bool sift_f2_maintenance_busy(Relation rel);
-#define sift_f2_quarantine_info ((bool (*)(Relation index, int *sqlerrcode, char *reason, Size reason_len)) sift_vtbl_f2_storage_host_pg[150])
 typedef enum SiftF2BlockKind
 {
 	SIFT_BLK_META,
@@ -469,11 +466,11 @@ typedef struct SiftVisF2Guard
 	bool		moved;			/* the part is no longer current (or a delta tail it had may be newer than the vector the scan read): the map is not trusted for the rest of it */
 	bool		remapped;		/* a column delta moved rows of the part off its range of addresses (sift_vis_f2_desc): the map of that range says nothing of them */
 } SiftVisF2Guard;
-#define sift_vis_f2_begin ((void (*)(SiftVisF2Guard *g, Relation index, uint64 manifest_ver)) sift_vtbl_f2_storage_host_pg[426])
-#define sift_vis_f2_manifest_now ((uint64 (*)(Relation index)) sift_vtbl_f2_storage_manifest[12])
+#define sift_vis_f2_begin ((void (*)(SiftVisF2Guard *g, Relation index, uint64 manifest_ver)) sift_vtbl_f2_storage_host_pg[386])
+#define sift_vis_f2_manifest_now ((uint64 (*)(Relation index)) sift_vtbl_f2_storage_manifest[8])
 extern void sift_vis_f2_part(SiftVisF2Guard *g, const SiftPartitionEntry *e, const SiftPartDesc *d);
-#define sift_vis_f2_desc ((void (*)(SiftVisF2Guard *g, const SiftPartDesc *d)) sift_vtbl_f2_storage_manifest[11])
-#define sift_vis_f2_current ((bool (*)(SiftVisF2Guard *g)) sift_vtbl_f2_storage_manifest[10])
+#define sift_vis_f2_desc ((void (*)(SiftVisF2Guard *g, const SiftPartDesc *d)) sift_vtbl_f2_storage_manifest[7])
+#define sift_vis_f2_current ((bool (*)(SiftVisF2Guard *g)) sift_vtbl_f2_storage_manifest[6])
 typedef struct SiftParPartRef
 {
 	SiftParPartHdr hdr;
@@ -561,7 +558,7 @@ extern void sift_vm_apply_clear_words(Relation rel, Buffer vmbuf, const uint64 *
 struct XLogReaderState;
 extern void sift_l0_xlog_redo(struct XLogReaderState *r);
 extern void sift_l0_xlog_desc(StringInfo buf, struct XLogReaderState *r);
-#define sift_pd_xlog_redo ((void (*)(struct XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[274])
+#define sift_pd_xlog_redo ((void (*)(struct XLogReaderState *r)) sift_vtbl_f2_storage_host_pg[248])
 extern void sift_pd_xlog_desc(StringInfo buf, struct XLogReaderState *r);
 extern void sift_fsm_struct_reuse_redo(struct XLogReaderState *r);
 extern void sift_cddir_xlog_append_redo(struct XLogReaderState *r);
@@ -572,11 +569,10 @@ extern void sift_vm_redo_test(XLogReaderState *r);
 #endif
 #define SIFT_F2_PHASE_SCAN		11	/* scanning table */
 #define SIFT_F2_PHASE_TRACK		14	/* installing change tracking */
-#define sift_f2_ambuildphasename ((char *(*)(int64 phase)) sift_vtbl_f2_storage_host_pg[98])
+#define sift_f2_ambuildphasename ((char *(*)(int64 phase)) sift_vtbl_f2_storage_host_pg[89])
 extern SiftF2Choices sift_f2_choices(Relation index);
 extern void sift_f2_progress_phase(int phase);
 extern void sift_f2_progress_heap(Relation heap);
-extern void sift_f2_progress_parts(Relation index, uint64 rows, int parts);
 #ifdef SIFT_TESTING
 extern void sift_f2_build_add_derived_temp(uint64 bytes);
 #endif
@@ -584,7 +580,7 @@ typedef struct SiftF2RowTicker
 {
 	uint32		pending;
 } SiftF2RowTicker;
-#define sift_f2_progress_rows_flush ((void (*)(SiftF2RowTicker *t)) sift_vtbl_f2_storage_host_pg[149])
+#define sift_f2_progress_rows_flush ((void (*)(SiftF2RowTicker *t)) sift_vtbl_f2_storage_host_pg[137])
 extern void sift_f2_progress_scopes(Relation heap, Relation index);
 extern void sift_f2_progress_scopes_done(Relation heap, Relation index);
 extern void sift_f2_say_build(Relation heap, Relation index, TimestampTz start, uint64 rows, SiftF2Choices choices);
@@ -637,9 +633,9 @@ typedef struct FsmCtx
 	FullTransactionId standby_lag;	/* the standby-safe horizon taken with it while a physical standby streams (invalid: none streams) */
 	bool		vacuum_reading;	/* a VACUUM read lock-free when horizon was taken */
 } FsmCtx;
-#define sift_fsm_ctx_horizon ((void (*)(FsmCtx *c)) sift_vtbl_f2_storage_manifest[32])
-#define sift_fsm_ctx_try ((void (*)(FsmCtx *c, void (*fn)(FsmCtx *, void *), void *arg, uint32 holdoff)) sift_vtbl_f2_storage_host_pg[211])
-#define sift_fsm_reclaim_batch ((void (*)(FsmCtx *c)) sift_vtbl_f2_storage_manifest[33])
+#define sift_fsm_ctx_horizon ((void (*)(FsmCtx *c)) sift_vtbl_f2_storage_manifest[28])
+#define sift_fsm_ctx_try ((void (*)(FsmCtx *c, void (*fn)(FsmCtx *, void *), void *arg, uint32 holdoff)) sift_vtbl_f2_storage_host_pg[190])
+#define sift_fsm_reclaim_batch ((void (*)(FsmCtx *c)) sift_vtbl_f2_storage_manifest[29])
 #define SIFT_UNCOMMITTED_EXT_INLINE		8
 #define SIFT_UNCOMMITTED_PART_INLINE	4
 typedef struct SiftUncommittedPart
@@ -695,15 +691,10 @@ typedef struct SiftOwnerStats
 	uint64		peak;
 } SiftOwnerStats;
 extern SiftOwnerStats sift_owner_stats;
-#define sift_manifest_rehome_owners ((bool (*)(Relation rel, BlockNumber cut, uint64 *cursor, int *moved)) sift_vtbl_f2_storage_manifest[55])
-#define sift_manifest_require_owners ((void (*)(Relation rel)) sift_vtbl_f2_storage_host_pg[248])
+#define sift_manifest_require_owners ((void (*)(Relation rel)) sift_vtbl_f2_storage_host_pg[224])
 typedef struct SiftManifestBatch SiftManifestBatch;
-#define sift_manifest_batch_begin ((SiftManifestBatch * (*)(Relation rel, const SiftPartitionEntry *before, uint64 version, uint32 key_sig)) sift_vtbl_f2_storage_manifest[51])
-#define sift_manifest_batch_put ((void (*)(SiftManifestBatch *batch, const SiftPartDesc *part)) sift_vtbl_f2_storage_manifest[54])
-#define sift_manifest_batch_expect ((void (*)(SiftManifestBatch *batch, const SiftPartDesc *input, uint32 dv_len)) sift_vtbl_f2_storage_manifest[0])
-#define sift_manifest_batch_retire ((void (*)(SiftManifestBatch *batch, const SiftExtent *ext, int n)) sift_vtbl_f2_storage_manifest[1])
-#define sift_manifest_batch_publish ((bool (*)(SiftManifestBatch *batch, volatile bool *committed)) sift_vtbl_f2_storage_manifest[53])
-#define sift_manifest_batch_end ((void (*)(SiftManifestBatch *batch)) sift_vtbl_f2_storage_manifest[52])
+#define sift_manifest_batch_begin ((SiftManifestBatch * (*)(Relation rel, const SiftPartitionEntry *before, uint64 version, uint32 key_sig)) sift_vtbl_f2_storage_manifest[41])
+#define sift_manifest_batch_end ((void (*)(SiftManifestBatch *batch)) sift_vtbl_f2_storage_manifest[42])
 typedef struct SiftManifestWalk
 {
 	Relation	rel;
@@ -750,14 +741,10 @@ typedef struct SiftSourcePage
 	uint32		n;
 	SiftPartDesc parts[SIFT_SOURCE_PAGE_PARTS];
 } SiftSourcePage;
-#define sift_source_begin ((void (*)(SiftSourceCursor *cursor, const SiftPartitionEntry *entry)) sift_vtbl_f2_storage_manifest[46])
-#define sift_source_next ((bool (*)(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor *cursor, SiftSourcePage *page)) sift_vtbl_f2_storage_manifest[48])
-#define sift_source_close ((void (*)(SiftSourceCursor *cursor)) sift_vtbl_f2_storage_manifest[47])
+#define sift_source_next ((bool (*)(Relation rel, const SiftPartitionEntry *entry, SiftSourceCursor *cursor, SiftSourcePage *page)) sift_vtbl_f2_storage_manifest[39])
 #ifdef SIFT_TESTING
 extern uint64 sift_test_manifest_partlist_reads;
 #endif
 static const uint8 sift_mf_zero_bound[SIFT_BOUND_BYTES];
-#define sift_mf_recheck_version ((uint64 (*)(const SiftStructRead *read)) sift_vtbl_f2_storage_manifest[66])
 extern void sift_mf_xlog_init_page(Relation rel, BlockNumber blk, const char *image);
-extern void sift_mf_write_image(Relation rel, BlockNumber blk, const char *image);
 #endif /* SIFT_CORE_F2_FFI_H */

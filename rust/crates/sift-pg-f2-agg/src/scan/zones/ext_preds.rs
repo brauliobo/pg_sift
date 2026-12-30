@@ -552,7 +552,7 @@ unsafe fn agg_ext_preds(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_f2_agg_ext_preds(
+pub unsafe fn sift_f2_agg_ext_preds(
     spec: *const CSiftAggSpec,
     rel: *mut HostRel,
     schema: *const SiftColSchema,

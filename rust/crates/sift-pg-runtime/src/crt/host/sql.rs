@@ -361,7 +361,7 @@ pub unsafe extern "C" fn sift_inspect_lock_busy(tag: *const c_void, mode: c_int)
 pub unsafe extern "C" fn sift_inspect_maintain_table_acl(rel: *mut HostRel) {
     unsafe { pg_result(rel, || op_sql::sql_maint_tbl_acl(rel.cast())) };
 }
-pub unsafe extern "C" fn sift_maintain_f2(
+pub unsafe fn sift_maintain_f2(
     relid: u32,
     what: *const c_char,
     force: bool,

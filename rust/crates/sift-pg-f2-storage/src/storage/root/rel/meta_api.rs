@@ -92,17 +92,17 @@ pub unsafe extern "C" fn sift_col_meta_shm(rel: *mut HostRel, m: *const SiftColM
         }
     }
 }
-pub unsafe extern "C" fn sift_col_meta_recheck_version(rel: *mut sift_abi::HostRel) -> u64 {
+pub unsafe fn sift_col_meta_recheck_version(rel: *mut sift_abi::HostRel) -> u64 {
     let mut c = 0;
     let mut eb = SiftErrBuf::default();
     let st = unsafe { leaf::f2r_manifest_version(rel, &mut c, &mut eb) };
     check_pg(st, &eb);
     c
 }
-pub unsafe extern "C" fn sift_col_meta_set_probed(rel: *mut HostRel, witness: u32, xid: u32) {
+pub unsafe fn sift_col_meta_set_probed(rel: *mut HostRel, witness: u32, xid: u32) {
     crate::f2::manifest::pg_io::pg_call_res(rel, || unsafe { meta_edit_inner(rel, MetaEdit::Probed { witness, xid }) });
 }
-pub unsafe extern "C" fn sift_col_meta_note_failure(rel: *mut HostRel, err: *const sift_abi::PgErrorData) {
+pub unsafe fn sift_col_meta_note_failure(rel: *mut HostRel, err: *const sift_abi::PgErrorData) {
     let mut msg = [0u8; SIFT_COL_MAINT_ERR_LEN];
     let mut c = leaf::RootErrorNote::default();
     unsafe {

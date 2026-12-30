@@ -211,23 +211,23 @@ typedef struct SiftScopeRows
 	const void *first_owners_pm;
 	uint64 first_owners_pos, first_owners_end;
 } SiftScopeRows;
-#define sift_scope_month_start ((int64 (*)(int32 month_id)) sift_vtbl_f2_scope_host_pg[180])
-#define sift_scope_day_of ((int32 (*)(int64 pg_timestamp)) sift_vtbl_f2_scope_host_pg[171])
-#define sift_scube_init ((void (*)(SiftScopeCubeAcc *a, SiftScopeShape shape)) sift_vtbl_f2_scope_host_pg[195])
-#define sift_scube_free ((void (*)(SiftScopeCubeAcc *a)) sift_vtbl_f2_scope_host_pg[193])
-#define sift_scube_add_rows ((void (*)(SiftScopeCubeAcc *a, const SiftScopeRows *r, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map, const double (*bin_cut)[2])) sift_vtbl_f2_scope_host_pg[192])
-#define sift_scube_write ((void (*)(StringInfo out, const SiftScopeCubeAcc *a)) sift_vtbl_f2_scope_host_pg[198])
-#define sift_scube_read ((bool (*)(const char *p, uint32 len, SiftScopeCubeAcc *a)) sift_vtbl_f2_scope_host_pg[196])
-#define sift_scube_group ((const SiftScopeGroup *(*)(const SiftScopeCubeAcc *a, uint32 dim, int64 key)) sift_vtbl_f2_scope_host_pg[194])
-#define sift_smonth_init ((void (*)(SiftScopeMonthTable *t)) sift_vtbl_f2_scope_host_pg[206])
-#define sift_smonth_free ((void (*)(SiftScopeMonthTable *t)) sift_vtbl_f2_scope_host_pg[204])
-#define sift_smonth_get ((SiftScopeCubeAcc *(*)(SiftScopeMonthTable *t, int32 month_id, SiftScopeShape shape)) sift_vtbl_f2_scope_host_pg[205])
-#define sift_smonth_find ((const SiftScopeCubeAcc *(*)(const SiftScopeMonthTable *t, int32 month_id)) sift_vtbl_f2_scope_host_pg[203])
-#define sift_smonth_merge_cube ((void (*)(SiftScopeMonthTable *t, SiftScopeShape shape, int32 month_id, const SiftScopeCubeAcc *src, const SiftScopeDictMap *map)) sift_vtbl_f2_scope_host_pg[207])
-#define sift_sday_init ((void (*)(SiftScopeDayTable *t)) sift_vtbl_f2_scope_host_pg[200])
-#define sift_sday_free ((void (*)(SiftScopeDayTable *t)) sift_vtbl_f2_scope_host_pg[199])
-#define sift_sday_sort ((void (*)(const SiftScopeDayTable *t)) sift_vtbl_f2_scope_host_pg[202])
-#define sift_sday_merge_cube ((void (*)(SiftScopeDayTable *t, SiftScopeShape shape, int32 day_id, const SiftScopeCubeAcc *src, const SiftScopeDictMap *map)) sift_vtbl_f2_scope_host_pg[201])
+#define sift_scope_month_start ((int64 (*)(int32 month_id)) sift_vtbl_f2_scope_host_pg[177])
+#define sift_scope_day_of ((int32 (*)(int64 pg_timestamp)) sift_vtbl_f2_scope_host_pg[168])
+#define sift_scube_init ((void (*)(SiftScopeCubeAcc *a, SiftScopeShape shape)) sift_vtbl_f2_scope_host_pg[192])
+#define sift_scube_free ((void (*)(SiftScopeCubeAcc *a)) sift_vtbl_f2_scope_host_pg[190])
+#define sift_scube_add_rows ((void (*)(SiftScopeCubeAcc *a, const SiftScopeRows *r, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map, const double (*bin_cut)[2])) sift_vtbl_f2_scope_host_pg[189])
+#define sift_scube_write ((void (*)(StringInfo out, const SiftScopeCubeAcc *a)) sift_vtbl_f2_scope_host_pg[195])
+#define sift_scube_read ((bool (*)(const char *p, uint32 len, SiftScopeCubeAcc *a)) sift_vtbl_f2_scope_host_pg[193])
+#define sift_scube_group ((const SiftScopeGroup *(*)(const SiftScopeCubeAcc *a, uint32 dim, int64 key)) sift_vtbl_f2_scope_host_pg[191])
+#define sift_smonth_init ((void (*)(SiftScopeMonthTable *t)) sift_vtbl_f2_scope_host_pg[203])
+#define sift_smonth_free ((void (*)(SiftScopeMonthTable *t)) sift_vtbl_f2_scope_host_pg[201])
+#define sift_smonth_get ((SiftScopeCubeAcc *(*)(SiftScopeMonthTable *t, int32 month_id, SiftScopeShape shape)) sift_vtbl_f2_scope_host_pg[202])
+#define sift_smonth_find ((const SiftScopeCubeAcc *(*)(const SiftScopeMonthTable *t, int32 month_id)) sift_vtbl_f2_scope_host_pg[200])
+#define sift_smonth_merge_cube ((void (*)(SiftScopeMonthTable *t, SiftScopeShape shape, int32 month_id, const SiftScopeCubeAcc *src, const SiftScopeDictMap *map)) sift_vtbl_f2_scope_host_pg[204])
+#define sift_sday_init ((void (*)(SiftScopeDayTable *t)) sift_vtbl_f2_scope_host_pg[197])
+#define sift_sday_free ((void (*)(SiftScopeDayTable *t)) sift_vtbl_f2_scope_host_pg[196])
+#define sift_sday_sort ((void (*)(const SiftScopeDayTable *t)) sift_vtbl_f2_scope_host_pg[199])
+#define sift_sday_merge_cube ((void (*)(SiftScopeDayTable *t, SiftScopeShape shape, int32 day_id, const SiftScopeCubeAcc *src, const SiftScopeDictMap *map)) sift_vtbl_f2_scope_host_pg[198])
 extern uint64 sift_scope_inline_pool_cap(uint64 maint_eighth);
 typedef struct SiftScopeMemberKey
 {
@@ -260,7 +260,7 @@ typedef struct SiftScopeOwners
 	uint64		end;
 } SiftScopeOwners;
 extern int64 sift_spm_key_of(const SiftScopePairMap *pm, uint32 ord);
-#define sift_spm_range_hits ((bool (*)(const SiftScopePairMap *pm, int64 lo, int64 hi)) sift_vtbl_f2_scope_host_pg[209])
+#define sift_spm_range_hits ((bool (*)(const SiftScopePairMap *pm, int64 lo, int64 hi)) sift_vtbl_f2_scope_host_pg[206])
 typedef struct SiftScopeDirty
 {
 	int64		key;
@@ -561,16 +561,16 @@ sift_scope_root_at(const SiftScopeMeta *m, uint32 i, SiftScopeL2Root *out)
 	return out;
 }
 typedef struct SiftScopeWrite SiftScopeWrite;
-#define sift_scope_meta_open ((bool (*)(SiftScopeMeta *m, const char *base, uint64 len)) sift_vtbl_f2_scope_host_pg[179])
+#define sift_scope_meta_open ((bool (*)(SiftScopeMeta *m, const char *base, uint64 len)) sift_vtbl_f2_scope_host_pg[176])
 #define SIFT_SMETA_OPEN_LAZY_TOPK	1
-#define sift_scope_meta_close ((void (*)(SiftScopeMeta *m)) sift_vtbl_f2_scope_host_pg[178])
-#define sift_scope_l2_find ((const SiftScopeL2Root *(*)(const SiftScopeMeta *m, int64 scope_key, SiftScopeL2Root *out)) sift_vtbl_f2_scope_host_pg[177])
-#define sift_scope_gidx_part ((bool (*)(const SiftScopeMeta *m, uint32 gidx, uint64 *part_gen, uint32 *granule_id)) sift_vtbl_f2_scope_host_pg[173])
-#define sift_scope_node_refs ((uint32 (*)(const SiftScopeMeta *m, const SiftScopeL1Node *n, SiftScopeGranRef *out)) sift_vtbl_f2_scope_host_pg[182])
-#define sift_scope_key_refs ((uint32 (*)(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeGranRef *out)) sift_vtbl_f2_scope_host_pg[176])
-#define sift_scope_key_cube ((bool (*)(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, SiftScopeCubeAcc *out)) sift_vtbl_f2_scope_host_pg[175])
-#define sift_scope_entity_month_cube ((bool (*)(const SiftScopeMeta *m, int64 entity_id, int32 month_lo, int32 month_hi, bool include_live, bool include_excl, SiftScopeShape shape, SiftScopeCubeAcc *out)) sift_vtbl_f2_scope_host_pg[172])
-#define sift_scope_node_cube ((bool (*)(const SiftScopeMeta *m, const SiftScopeL1Node *n, int32 month, SiftScopeCubeAcc *out)) sift_vtbl_f2_scope_host_pg[181])
+#define sift_scope_meta_close ((void (*)(SiftScopeMeta *m)) sift_vtbl_f2_scope_host_pg[175])
+#define sift_scope_l2_find ((const SiftScopeL2Root *(*)(const SiftScopeMeta *m, int64 scope_key, SiftScopeL2Root *out)) sift_vtbl_f2_scope_host_pg[174])
+#define sift_scope_gidx_part ((bool (*)(const SiftScopeMeta *m, uint32 gidx, uint64 *part_gen, uint32 *granule_id)) sift_vtbl_f2_scope_host_pg[170])
+#define sift_scope_node_refs ((uint32 (*)(const SiftScopeMeta *m, const SiftScopeL1Node *n, SiftScopeGranRef *out)) sift_vtbl_f2_scope_host_pg[179])
+#define sift_scope_key_refs ((uint32 (*)(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeGranRef *out)) sift_vtbl_f2_scope_host_pg[173])
+#define sift_scope_key_cube ((bool (*)(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, SiftScopeCubeAcc *out)) sift_vtbl_f2_scope_host_pg[172])
+#define sift_scope_entity_month_cube ((bool (*)(const SiftScopeMeta *m, int64 entity_id, int32 month_lo, int32 month_hi, bool include_live, bool include_excl, SiftScopeShape shape, SiftScopeCubeAcc *out)) sift_vtbl_f2_scope_host_pg[169])
+#define sift_scope_node_cube ((bool (*)(const SiftScopeMeta *m, const SiftScopeL1Node *n, int32 month, SiftScopeCubeAcc *out)) sift_vtbl_f2_scope_host_pg[178])
 typedef struct SiftScopeNewest
 {
 	int64 time;
@@ -610,7 +610,7 @@ typedef struct SiftScopeEntity
 	bool		(*any_dirty) (void *arg);
 	bool		meta_excl_covered;
 } SiftScopeEntity;
-#define sift_tstride_write ((void (*)(StringInfo out, uint32 ngranules, const uint32 *nstrides, const SiftTimeStride *const *strides)) sift_vtbl_f2_storage_host_pg[417])
+#define sift_tstride_write ((void (*)(StringInfo out, uint32 ngranules, const uint32 *nstrides, const SiftTimeStride *const *strides)) sift_vtbl_f2_storage_host_pg[377])
 #define sift_tstride_read ((bool (*)(const char *p, uint64 len, uint32 gidx, SiftTimeStride *out, uint32 *n)) sift_vtbl_f2_storage_host[14])
 typedef struct SiftScopeQueryNeeds
 {
@@ -767,8 +767,6 @@ typedef struct SiftMetaNew
 	BlockNumber blk;
 	uint64		gen;
 } SiftMetaNew;
-#define sift_pend_del_read ((SiftPendDelRec * (*)(Relation rel, uint64 part_id, BlockNumber head, int *n, BlockNumber **pages, int *npages)) sift_vtbl_f2_storage_host_pg[277])
-extern SiftPendDelRec *sift_pend_del_read_live(Relation rel, uint64 part_id, BlockNumber head, int *n);
 extern uint16 sift_pend_del_wait_reason(Relation rel, bool slab_busy);
 extern void sift_pend_del_request_ready(Relation rel, uint64 part_id, const uint8 *key_lo);
 extern void sift_pend_del_request_ready_at(Relation rel, const SiftPartitionEntry *e, const SiftPartTailView *tv, bool head_ready);
@@ -799,8 +797,6 @@ sift_pdel_lookup(bool (*lookup) (void *, uint64), void *arg)
 	px->tid_max = px->blk_bloom = PG_UINT64_MAX;
 	return px;
 }
-extern SiftPendDelIndex *sift_pdel_idx_build(const uint64 *tids, int n);
-extern void sift_pdel_idx_release(SiftPendDelIndex *px, const SiftPendDelIndex *parent);
 static inline bool
 sift_pdel_idx_may_hit_granule(const SiftPendDelIndex *px, const SiftTidIndexEntry *ix)
 {

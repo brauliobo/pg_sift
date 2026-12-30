@@ -421,7 +421,7 @@ pub(crate) unsafe fn map_dim_gran_ok_rs(
         finish_out(out, err, ok)
     }
 }
-pub unsafe extern "C" fn sift_agg_map_month_start_of_cell(
+pub unsafe fn sift_agg_map_month_start_of_cell(
     m: *const CMapPreagg,
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,

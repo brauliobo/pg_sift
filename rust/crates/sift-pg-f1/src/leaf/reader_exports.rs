@@ -100,7 +100,7 @@ pub unsafe fn sift_col_begin_zones(
         })
     };
 }
-pub unsafe extern "C" fn sift_col_begin(
+pub unsafe fn sift_col_begin(
     s: *mut crate::abi::src::SiftColSourceC,
     p: *const SiftColPredC,
     np: c_int,

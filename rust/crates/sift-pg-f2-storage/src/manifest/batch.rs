@@ -128,11 +128,7 @@ pub unsafe fn sift_rs_mf_batch_state(
         h.state.created.as_ptr()
     }
 }
-pub unsafe extern "C" fn sift_manifest_batch_expect(
-    batch: *mut SiftManifestBatch,
-    input: *const SiftPartDesc,
-    dv_len: u32,
-) {
+pub unsafe fn sift_manifest_batch_expect(batch: *mut SiftManifestBatch, input: *const SiftPartDesc, dv_len: u32) {
     unsafe {
         if let (Some(h), Some(inp)) = (batch.cast::<ManifestBatchHandle>().as_mut(), input.as_ref()) {
             h.state.expect_input(inp, dv_len);
@@ -170,7 +166,7 @@ pub(crate) unsafe fn sift_manifest_batch_packed_next(
         true
     }
 }
-pub unsafe extern "C" fn sift_manifest_batch_retire(batch: *mut SiftManifestBatch, ext: *const CSiftExtent, n: i32) {
+pub unsafe fn sift_manifest_batch_retire(batch: *mut SiftManifestBatch, ext: *const CSiftExtent, n: i32) {
     if n <= 0 {
         return;
     }

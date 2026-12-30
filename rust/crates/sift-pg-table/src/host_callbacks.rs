@@ -5,11 +5,10 @@ pub static sift_vtbl_table_gquant: sift_pg_base::FnTable<3> = sift_pg_base::FnTa
     crate::col::gquant::sift_gq_kmax as *const (),
 ]);
 #[unsafe(no_mangle)]
-pub static sift_vtbl_table_host: sift_pg_base::FnTable<15> = sift_pg_base::FnTable([
+pub static sift_vtbl_table_host: sift_pg_base::FnTable<13> = sift_pg_base::FnTable([
     crate::col::dict_ser::sift_cdict_serialize as *const (),
     crate::col::dict_order::sift_cdict_str as *const (),
     crate::col::dict::sift_cdict_view as *const (),
-    crate::col::gorder::meta::sift_cgord_str_order as *const (),
     crate::col::api::sift_cschema_parse as *const (),
     crate::col::api::sift_cschema_serialize as *const (),
     crate::col::setsum::sift_cset_build as *const (),
@@ -17,14 +16,13 @@ pub static sift_vtbl_table_host: sift_pg_base::FnTable<15> = sift_pg_base::FnTab
     crate::col::setsum_query::sift_cset_matches as *const (),
     crate::col::setsum_query::sift_cset_open as *const (),
     crate::col::dict_order::sift_cstr_cmp as *const (),
-    crate::col::ktab::sift_ktab_spec as *const (),
     crate::col::dict_parse::sift_rs_cdict_parse as *const (),
     crate::col::api::sift_rs_cschema_create as *const (),
     crate::col::api::sift_rs_ident_take as *const (),
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_table_host_pg: sift_pg_base::FnTable<75> = sift_pg_base::FnTable([
+pub static sift_vtbl_table_host_pg: sift_pg_base::FnTable<72> = sift_pg_base::FnTable([
     crate::cd::api::sift_cddir_chain_entries as *const (),
     crate::cd::dir_cov_pg::sift_cddir_page_append_batch as *const (),
     crate::cd::dir_cov_pg::sift_cddir_page_check as *const (),
@@ -34,9 +32,6 @@ pub static sift_vtbl_table_host_pg: sift_pg_base::FnTable<75> = sift_pg_base::Fn
     crate::am::utility_pg::sift_check_alter_table_deps as *const (),
     crate::cd::api::sift_col_delta_chain_extents as *const (),
     crate::cd::fold_idx::sift_col_delta_patch_bits as *const (),
-    crate::cd::scan::sift_col_delta_scan_set_view as *const (),
-    crate::cd::epq::sift_epq_ack_matches as *const (),
-    crate::row::orch::sift_row_pack_read_block as *const (),
     crate::lock::api::sift_rowlock_spill_reset as *const (),
     crate::col_am::options::sift_rs_col_init_relopts as *const (),
     crate::leaf::scan_prune::sift_rs_epq_reg_gone as *const (),

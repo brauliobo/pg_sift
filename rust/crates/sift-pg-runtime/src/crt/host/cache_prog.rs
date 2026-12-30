@@ -176,7 +176,7 @@ pub unsafe extern "C" fn sift_cache_adopt(cx: *mut HostMemCtx) {
         sift_cache_adopt_in(cx, root);
     }
 }
-pub unsafe extern "C" fn sift_cache_retire_context(cx: *mut HostMemCtx) {
+pub unsafe fn sift_cache_retire_context(cx: *mut HostMemCtx) {
     unsafe { pg_global::result(|| sift_rs_r3_cache_retire_context(cx)) };
 }
 pub unsafe extern "C" fn sift_cache_resync_context(cx: *mut HostMemCtx) {

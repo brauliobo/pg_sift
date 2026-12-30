@@ -126,13 +126,11 @@ extern void sift_tomb_init(SiftTombLog *t, MemoryContext cxt, SiftDirSnapshot **
 extern const SiftSegEntry *sift_tomb_find_seg(const SiftDirSnapshot *dir);
 extern SiftSegEntry sift_tomb_new_segment(Relation rel, SiftSegKind kind, uint8 format);
 extern void sift_tomb_forget(SiftTombLog *t);
-#define sift_tomb_sync ((void (*)(Relation rel, SiftTombLog *t)) sift_vtbl_f1_host_pg[119])
-#define sift_tomb_sync_header ((void (*)(Relation rel, SiftTombLog *t)) sift_vtbl_f1_host_pg[120])
-extern void sift_tomb_sync_all(Relation rel, SiftTombLog *t);
+#define sift_tomb_sync ((void (*)(Relation rel, SiftTombLog *t)) sift_vtbl_f1_host_pg[106])
+#define sift_tomb_sync_header ((void (*)(Relation rel, SiftTombLog *t)) sift_vtbl_f1_host_pg[107])
 extern uint64 sift_tomb_entries(Relation rel, const SiftDirSnapshot *dir);
 extern void sift_tomb_set_chan(Relation rel, SiftTombLog *t, const SiftTombChan *c);
 extern void sift_tomb_set_keys(Relation rel, SiftTombLog *t, const SiftTombKeys *k);
-extern void sift_tomb_set_format(Relation rel, uint8 format);
 typedef struct SiftTombAppend
 {
 	Buffer		head;
@@ -162,7 +160,6 @@ typedef struct SiftTombWalk
 	uint32		nheap;
 } SiftTombWalk;
 extern void sift_tomb_walk_begin(SiftTombWalk *w, SiftTombLog *t);
-extern SiftTomb *sift_tomb_walk_next(SiftTombWalk *w);
 extern void sift_tomb_walk_end(SiftTombWalk *w);
 extern SiftTomb *sift_tomb_walk_next_rec(SiftTombWalk *w, SiftTomb *buf, uint32 *n);
 /*
@@ -196,7 +193,7 @@ typedef struct SiftTombKeyWalk
 extern void sift_tomb_key_begin(SiftTombKeyWalk *w, const SiftTombLog *t, uint64 key, MemoryContext cxt);
 extern const SiftTomb *sift_tomb_key_next(SiftTombKeyWalk *w);
 extern void sift_tomb_key_end(SiftTombKeyWalk *w);
-#define sift_tomb_hot_pred ((bool (*)(const SiftTombLog *t, uint64 key, uint64 *pred)) sift_vtbl_f1_host_pg[118])
+#define sift_tomb_hot_pred ((bool (*)(const SiftTombLog *t, uint64 key, uint64 *pred)) sift_vtbl_f1_host_pg[105])
 static inline const uint64 *
 sift_tomb_hot_roots(const SiftTombLog *t, const uint64 *tag, int n, uint64 *out)
 {
@@ -222,7 +219,6 @@ typedef enum SiftTombVerdict
 	SIFT_TOMB_DELETES,
 	SIFT_TOMB_UNKNOWN
 } SiftTombVerdict;
-extern SiftTombVerdict sift_tomb_verdict(Snapshot snapshot, const SiftTomb *e);
 #define SIFT_TOMB_MEMO 4
 typedef struct SiftTombMemo
 {
@@ -255,6 +251,6 @@ typedef struct SiftDvRec
 	bool		bitmap;
 	uint8		data[SIFT_DV_DATA_MAX];
 } SiftDvRec;
-#define sift_dv_slots_of ((uint32 (*)(const SiftTomb *e, uint32 avail)) sift_vtbl_f1_host[25])
-#define sift_dv_decode ((void (*)(const SiftTomb *e, uint32 nslots, SiftDvRec *r)) sift_vtbl_f1_host[24])
+#define sift_dv_slots_of ((uint32 (*)(const SiftTomb *e, uint32 avail)) sift_vtbl_f1_host[24])
+#define sift_dv_decode ((void (*)(const SiftTomb *e, uint32 nslots, SiftDvRec *r)) sift_vtbl_f1_host[23])
 #endif	/* SIFT_CORE_TOMB_H */

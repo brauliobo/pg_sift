@@ -390,7 +390,7 @@ void sift_sql_pg_rescan(CustomScanState *cs, SiftAggFifo *fifo) {
 	sift_agg_fifo_clear(fifo);
 	sift_cscan_rescan(cs);
 }
-#define sift_agg_explain_stream_keys ((void (*)(const List *h, const List *k, ExplainState *es)) sift_vtbl_agg_plan_host_pg[84])
+#define sift_agg_explain_stream_keys ((void (*)(const List *h, const List *k, ExplainState *es)) sift_vtbl_agg_plan_host_pg[81])
 void sift_sql_pg_explain(List *list, ExplainState *es, bool analyze, uint64 groups) {
 	sift_agg_explain_index(es, (Oid)linitial_int(linitial(list)), list_nth_int(linitial(list), 2));
 	sift_agg_explain_stream_keys(linitial(list), list_nth(list, 2), es);

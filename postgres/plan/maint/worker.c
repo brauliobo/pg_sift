@@ -41,8 +41,8 @@ static inline void sift_bytes_init(SiftBytes *b, MemoryContext cx) {
 	memset(b, 0, sizeof(*b));
 	b->cx = cx;
 }
-#define sift_rs_pl_rest_ds_add_var ((void (*)(AggPlan *p, Expr *e)) sift_vtbl_agg_plan_host_pg[388])
-#define sift_rs_pl_rest_ds_has_var ((bool (*)(const AggPlan *p, const Expr *e)) sift_vtbl_agg_plan_host_pg[389])
+#define sift_rs_pl_rest_ds_add_var ((void (*)(AggPlan *p, Expr *e)) sift_vtbl_agg_plan_host_pg[376])
+#define sift_rs_pl_rest_ds_has_var ((bool (*)(const AggPlan *p, const Expr *e)) sift_vtbl_agg_plan_host_pg[377])
 static SiftAggInput ap_input(const AggPlan *plan) {
 const AggPlan *p = plan;
 				SiftAggInput bi = {.indexoid = p->relid, .is_table = p->is_table, .nkeys = p->is_table ? p->sch.natts : 0, .part_att = p->tab_att};
@@ -433,9 +433,9 @@ AP_PG_CALL(sift_ap_invoke_ptr_u32_bool_int_ptr, (void * fn_ptr, uint32 x0, bool 
 AP_PG_CALL(sift_ap_invoke_void_ptr_bool_int, (void * fn_ptr, void * x0, bool x1, int x2, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, bool, int)) fn_ptr)(x0, x1, x2)))
 AP_PG_CALL(sift_ap_invoke_ptr_ptr_ptr_u32_ptr,
 		   (void * fn_ptr, void * x0, void * x1, uint32 x2, void * x3, void **out, SiftErrBuf *err), *out = ((void *(*) (void *, void *, uint32, void *)) fn_ptr)(x0, x1, x2, x3))
-#define sift_rs_maint_vaccleanup_body_cb ((void (*)(void *arg)) sift_vtbl_runtime_host_pg[112])
-#define sift_rs_maint_online_fallback_body ((void (*)(const SiftMaintOps *ops, Relation index, int elevel)) sift_vtbl_runtime_host_pg[101])
-#define sift_rs_maint_rel_vac_wait_body ((void (*)(SiftMaintShmem *m, Oid relid)) sift_vtbl_runtime_host_pg[107])
+#define sift_rs_maint_vaccleanup_body_cb ((void (*)(void *arg)) sift_vtbl_runtime_host_pg[111])
+#define sift_rs_maint_online_fallback_body ((void (*)(const SiftMaintOps *ops, Relation index, int elevel)) sift_vtbl_runtime_host_pg[100])
+#define sift_rs_maint_rel_vac_wait_body ((void (*)(SiftMaintShmem *m, Oid relid)) sift_vtbl_runtime_host_pg[106])
 SiftStatus sift_pg_maint_index_get_relation(int64 i_1, uint64 u_1, uint64 *u_2, uint64 *u_3, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Oid			heap = IndexGetRelation((Oid) u_1, true);
 		LOCKMODE	mode = (LOCKMODE) i_1;

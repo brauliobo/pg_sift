@@ -106,7 +106,7 @@ pub unsafe fn sift_rs_conn_keyset_load(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_conn_keyset_has_one(set: *const sift_abi::handles::SiftConnKeySet, k: i64) -> bool {
+pub unsafe fn sift_conn_keyset_has_one(set: *const sift_abi::handles::SiftConnKeySet, k: i64) -> bool {
     let st = unsafe { &*set.cast::<KeySetState>() };
     match &st.data {
         KeySetData::Dense { lo, slots, bits, twice } => {

@@ -453,7 +453,7 @@ pub unsafe extern "C" fn sift_f2_rel_invalidate(relid: u32) {
 pub fn sift_f2_store_cached(relid: u32) -> *mut CSiftF2Store {
     STORE_CACHE.with(|c| c.borrow().cached_handle(relid) as *mut CSiftF2Store)
 }
-pub unsafe extern "C" fn sift_f2_store_from_oid(relid: u32) -> *mut CSiftF2Store {
+pub unsafe fn sift_f2_store_from_oid(relid: u32) -> *mut CSiftF2Store {
     run_store(ptr::null_mut(), ptr::null_mut(), || store_from_oid_impl(relid))
 }
 pub unsafe extern "C" fn sift_f2_cell_of_datum(

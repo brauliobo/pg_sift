@@ -117,7 +117,7 @@ pub unsafe extern "C" fn sift_tbl_open_verifiable(relid: u32) -> *mut sift_abi::
         })
     }
 }
-pub unsafe extern "C" fn sift_tbl_check(ck: *mut sift_abi::handles::SiftCheck, relid: u32) {
+pub unsafe fn sift_tbl_check(ck: *mut sift_abi::handles::SiftCheck, relid: u32) {
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             let r = crate::f2::pg::open_verifiable(relid)?;

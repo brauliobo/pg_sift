@@ -418,7 +418,7 @@ pub unsafe extern "C" fn sift_f2s3_inspect_granules_rs(fcinfo: *mut sift_abi::Ho
         })
     }
 }
-pub unsafe extern "C" fn sift_f2_index_stats(index: *mut HostRel, st: *mut CSiftIndexStats) {
+pub unsafe fn sift_f2_index_stats(index: *mut HostRel, st: *mut CSiftIndexStats) {
     unsafe {
         let cx = sift_f2s3_tail_mcxt_current();
         let v: *const CSiftPlanSnapshot = sift_plan_cache_get(index, cx);

@@ -68,7 +68,7 @@ pub unsafe extern "C" fn sift_f1_src_tid_pages(s_p: *mut SiftF1SrcC) -> *const S
     }
     out.cast()
 }
-pub unsafe extern "C" fn sift_f1_src_tid_narrow(s_p: *mut SiftF1SrcC, b_p: *mut SiftAggBatchC) -> bool {
+pub unsafe fn sift_f1_src_tid_narrow(s_p: *mut SiftF1SrcC, b_p: *mut SiftAggBatchC) -> bool {
     unsafe {
         let (s, b) = (&mut *s_p, &mut *b_p);
         if b.mask != s.mask.as_ptr() {
@@ -145,7 +145,7 @@ unsafe fn src_filter_key_impl(s: &mut SiftF1SrcC, t: &SiftF1TypeTestC, bits: *mu
         res
     }
 }
-pub unsafe extern "C" fn sift_f1_src_filter_key(s: *mut SiftF1SrcC, t: *const SiftF1TypeTestC, bits: *mut u64) -> bool {
+pub unsafe fn sift_f1_src_filter_key(s: *mut SiftF1SrcC, t: *const SiftF1TypeTestC, bits: *mut u64) -> bool {
     let mut out = false;
     unsafe {
         pg_global::result(|| {
@@ -155,7 +155,7 @@ pub unsafe extern "C" fn sift_f1_src_filter_key(s: *mut SiftF1SrcC, t: *const Si
     }
     out
 }
-pub unsafe extern "C" fn sift_f1_src_read_presence(s_p: *mut SiftF1SrcC, i: c_int) {
+pub unsafe fn sift_f1_src_read_presence(s_p: *mut SiftF1SrcC, i: c_int) {
     unsafe {
         pg_global::result(|| {
             let s = &mut *s_p;
@@ -236,7 +236,7 @@ fn text_op(q: &SiftTextQualC) -> c_int {
         SIFT_COL_CMP_SUFFIX
     }) as c_int
 }
-pub unsafe extern "C" fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
+pub unsafe fn sift_f1_src_text_pass(s_p: *mut SiftF1SrcC) -> bool {
     let mut out = true;
     unsafe {
         pg_global::result(|| {

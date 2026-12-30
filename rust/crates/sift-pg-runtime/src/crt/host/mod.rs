@@ -128,14 +128,11 @@ pub(crate) unsafe fn crt_pg_void3_explain_prop_text(
     }
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_runtime_crt_host: sift_pg_base::FnTable<117> = sift_pg_base::FnTable([
+pub static sift_vtbl_runtime_crt_host: sift_pg_base::FnTable<111> = sift_pg_base::FnTable([
     cache_prog::sift_cache_discard_all as *const (),
     cache_prog::sift_cache_free as *const (),
     cache_prog::sift_cache_resync_context as *const (),
-    cache_prog::sift_cache_retire_context as *const (),
     io_meta::sift_maint_rescan_db as *const (),
-    io_meta::sift_maint_storage_failed as *const (),
-    io_meta::sift_maint_storage_step as *const (),
     io_meta::sift_meta_is_f2 as *const (),
     io_meta::sift_meta_peek_format as *const (),
     io_meta::sift_meta_resolve_major as *const (),
@@ -198,7 +195,6 @@ pub static sift_vtbl_runtime_crt_host: sift_pg_base::FnTable<117> = sift_pg_base
     shm::sift_shm_dhash_attach as *const (),
     shm::sift_shm_dhash_ctrl_init as *const (),
     shm::sift_shm_registry as *const (),
-    shm::sift_struct_epoch_floor as *const (),
     shm::sift_struct_epoch_hold as *const (),
     sql::sift_api_check_desc as *const (),
     sql::sift_api_close as *const (),
@@ -206,7 +202,6 @@ pub static sift_vtbl_runtime_crt_host: sift_pg_base::FnTable<117> = sift_pg_base
     sql::sift_api_ratio as *const (),
     sql::sift_inspect_lock_busy as *const (),
     sql::sift_inspect_maintain_table_acl as *const (),
-    sql::sift_maintain_f2 as *const (),
     sql_inspect::sift_check_catalog_trigger as *const (),
     sql_inspect::sift_check_inspect as *const (),
     sql_inspect::sift_facet_recheck_begin as *const (),
@@ -244,6 +239,5 @@ pub static sift_vtbl_runtime_crt_host: sift_pg_base::FnTable<117> = sift_pg_base
     worker_par::sift_par_worker_end as *const (),
     worker_par::sift_worker_ok as *const (),
     worker_par::sift_worker_register as *const (),
-    worker_par::sift_worker_subject as *const (),
     worker_par::sift_worker_subject_db as *const (),
 ]);

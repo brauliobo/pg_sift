@@ -103,7 +103,7 @@ pub(crate) fn read_meta_inline_inner(
 pub unsafe extern "C" fn sift_col_meta_read(rel: *mut HostRel) -> SiftColMetaPageData {
     pg_call_res(rel, || read_meta_inner(rel))
 }
-pub unsafe extern "C" fn sift_col_meta_read_now(rel: *mut HostRel, meta: *mut SiftColMetaPageData) -> bool {
+pub unsafe fn sift_col_meta_read_now(rel: *mut HostRel, meta: *mut SiftColMetaPageData) -> bool {
     pg_call_res(rel, || read_meta_now_inner(rel, meta))
 }
 pub unsafe extern "C" fn sift_col_meta_read_inline(

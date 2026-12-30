@@ -652,7 +652,7 @@ pub unsafe extern "C" fn sift_agg_distinct_tests(d: *const c_void) -> *mut c_voi
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_normalize_or_membership(q: *mut c_void) {
+pub unsafe fn sift_agg_normalize_or_membership(q: *mut c_void) {
     if !unsafe { crate::plan::bridge::ast_helpers::sift_agg_query_has_or(q.cast_const().cast()) } {
         return;
     }

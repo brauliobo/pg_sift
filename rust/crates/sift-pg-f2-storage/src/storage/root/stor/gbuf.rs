@@ -236,7 +236,7 @@ pub unsafe extern "C" fn sift_f2_gbuf_hold_ref(gb: *mut SiftF2GranuleBuf) -> *mu
         sift_f2_gbuf_hold(g.cast())
     }
 }
-pub unsafe extern "C" fn sift_f2_gbuf_unhold(gb: *mut SiftF2GranuleBuf) {
+pub unsafe fn sift_f2_gbuf_unhold(gb: *mut SiftF2GranuleBuf) {
     unsafe {
         (*gb.cast::<GbufFull>()).ext_holds -= 1;
         resowner_op(gb.cast(), true, 1);

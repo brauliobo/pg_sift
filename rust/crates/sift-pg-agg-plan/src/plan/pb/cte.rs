@@ -260,19 +260,6 @@ pub(crate) fn cte_prepare_variant_guard(
     }
     Ok((q, guard))
 }
-pub fn cte_prepare_variant_rs(
-    parse: *const sift_abi::PgNode,
-    caller: *mut sift_abi::HostMemCtx,
-    cx_name: *const sift_abi::PgNode,
-    has_cte: bool,
-    mark_dimensions: bool,
-    w: *mut sift_abi::PgNode,
-    cx_out: *mut *mut sift_abi::HostMemCtx,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let (q, guard) = cte_prepare_variant_guard(parse, caller, cx_name, has_cte, mark_dimensions, w, cx_out)?;
-    core::mem::forget(guard);
-    Ok(q)
-}
 fn collect_inner_join_quals(n: *const sift_abi::PgNode, quals: &mut *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if n.is_null() {
         return Ok(());

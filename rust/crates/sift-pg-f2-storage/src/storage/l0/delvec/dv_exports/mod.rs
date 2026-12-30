@@ -199,7 +199,7 @@ pub unsafe fn sift_r3_dv_visible_rows(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_dv_conflict_out(p_0: *const CDvGran, p_1: *mut sift_abi::HostRel, p_2: *mut HostSnap) {
+pub unsafe fn sift_dv_conflict_out(p_0: *const CDvGran, p_1: *mut sift_abi::HostRel, p_2: *mut HostSnap) {
     unsafe { pg_result(p_1.cast(), || sift_r3_dv_conflict_out(p_0, p_1, p_2)) };
 }
 pub unsafe fn sift_r3_dv_conflict_out(

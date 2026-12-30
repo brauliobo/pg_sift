@@ -388,7 +388,7 @@ pub unsafe extern "C" fn lock_meta(index: *mut sift_abi::HostRel, mode: c_int) -
         })
     }
 }
-pub unsafe extern "C" fn sift_dir_version(index: *mut sift_abi::HostRel) -> u32 {
+pub unsafe fn sift_dir_version(index: *mut sift_abi::HostRel) -> u32 {
     unsafe {
         pg_result_out(index, 0u32, |v| {
             let b = LockedBuf::new(try_lock_dir_alone(index, PG_BUF_SHARE as i32)?, ptr::null_mut());

@@ -379,10 +379,10 @@ pub unsafe fn sift_f2_store_zones_exclude(
         })
     }
 }
-pub unsafe extern "C" fn sift_f2_store_part_next(p: *mut CSiftStorePart, b: *mut CScanBatchView) -> bool {
+pub unsafe fn sift_f2_store_part_next(p: *mut CSiftStorePart, b: *mut CScanBatchView) -> bool {
     run_store(ptr::null_mut(), false, || store_part_next_impl(p, b))
 }
-pub unsafe extern "C" fn sift_f2_store_scan_next_run(s: *mut CSiftStoreScan, ordered: bool) -> *mut sift_abi::PgList {
+pub unsafe fn sift_f2_store_scan_next_run(s: *mut CSiftStoreScan, ordered: bool) -> *mut sift_abi::PgList {
     unsafe {
         run_store(ptr::null_mut(), ptr::null_mut(), || {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*s).cx);
@@ -422,7 +422,7 @@ pub unsafe extern "C" fn sift_f2_store_scan_next_run(s: *mut CSiftStoreScan, ord
         })
     }
 }
-pub unsafe extern "C" fn sift_f2_store_scan_open(o: *const CSiftStoreScanOpts) -> *mut CSiftStoreScan {
+pub unsafe fn sift_f2_store_scan_open(o: *const CSiftStoreScanOpts) -> *mut CSiftStoreScan {
     run_store(ptr::null_mut(), ptr::null_mut(), || store_scan_open_impl(o))
 }
 pub unsafe extern "C" fn sift_f2_store_scan_close(s: *mut CSiftStoreScan) {
@@ -437,11 +437,7 @@ pub unsafe extern "C" fn sift_f2_store_scan_close(s: *mut CSiftStoreScan) {
         });
     }
 }
-pub unsafe extern "C" fn sift_f2_store_scan_sink(
-    o: *const CSiftStoreScanOpts,
-    sink: *mut c_void,
-    sink_arg: *mut c_void,
-) {
+pub unsafe fn sift_f2_store_scan_sink(o: *const CSiftStoreScanOpts, sink: *mut c_void, sink_arg: *mut c_void) {
     unsafe {
         run_store(ptr::null_mut(), (), || {
             let (oref, is_table) = (&*o, (*(*(*o).store).host).host_kind == SIFT_F2_HOST_TABLE);
@@ -510,7 +506,7 @@ pub unsafe extern "C" fn sift_f2_store_morsel_stream(s: *mut CSiftStoreScan, loo
         });
     }
 }
-pub unsafe extern "C" fn sift_f2_store_scan_morsel_begin(s: *mut CSiftStoreScan, view: *const u64) {
+pub unsafe fn sift_f2_store_scan_morsel_begin(s: *mut CSiftStoreScan, view: *const u64) {
     unsafe {
         run_store(ptr::null_mut(), (), || {
             let (cnt, tids) = (*view as i32, view.add(1));
@@ -523,7 +519,7 @@ pub unsafe extern "C" fn sift_f2_store_scan_morsel_begin(s: *mut CSiftStoreScan,
         });
     }
 }
-pub unsafe extern "C" fn sift_f2_store_scan_morsel(
+pub unsafe fn sift_f2_store_scan_morsel(
     s: *mut CSiftStoreScan,
     refp: *const CSiftParPartRef,
     first: u32,

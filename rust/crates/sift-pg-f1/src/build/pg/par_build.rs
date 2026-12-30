@@ -362,7 +362,7 @@ pub(crate) unsafe fn sift_colp_build_impl(
         build_result(heap_tuples, index_tuples)
     }
 }
-pub unsafe extern "C" fn sift_colp_merge(
+pub unsafe fn sift_colp_merge(
     index: *mut HostRel,
     in_segs: *const SiftSegEntry,
     n: c_int,

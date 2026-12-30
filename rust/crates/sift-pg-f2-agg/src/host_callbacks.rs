@@ -1,12 +1,9 @@
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<93> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<85> = sift_pg_base::FnTable([
     crate::scan::ord_cursor::ord_row_cmp as *const (),
     crate::preagg::core::cost_memo::sift_agg_derived_preagg_catalog_def as *const (),
-    crate::map::dim::sift_agg_map_month_start_of_cell as *const (),
     crate::preagg::core::sift_agg_preagg_begin as *const (),
     crate::preagg::filter::stream::sift_agg_preagg_cells_to as *const (),
-    crate::two::core::comp::sift_two_payload_equal as *const (),
-    crate::preagg::core::sift_agg_preagg_end as *const (),
     crate::preagg::core::sift_agg_preagg_finish as *const (),
     crate::preagg::elem::range::sift_agg_preagg_range_month_aligned as *const (),
     crate::preagg::scope::sift_agg_preagg_scope_cell_mult as *const (),
@@ -22,13 +19,7 @@ pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<93> = sift_pg_base::FnTa
     crate::two::fill::derived::sift_derived_list_gran_ok as *const (),
     crate::scan::fill::scan::filter::sift_f2_agg_batch_prove_filters as *const (),
     crate::stats::card_mstats::card::sift_f2_agg_card_view as *const (),
-    crate::scan::fill::scan::sift_f2_agg_configure_scan as *const (),
-    crate::scan::fill::sift_f2_agg_dict_leaves as *const (),
     crate::scan::fill::member::sift_f2_agg_doc_cache_get as *const (),
-    crate::scan::fill::sift_f2_agg_ensure_col_leaves as *const (),
-    crate::scan::zones::ext_preds::sift_f2_agg_ext_preds as *const (),
-    crate::scan::fill::sift_f2_agg_fill_one_col as *const (),
-    crate::source::datum_sink::sift_f2_agg_flush_grans as *const (),
     crate::scan::batch::bridge::sift_f2_agg_index_open as *const (),
     crate::scan::fill::scan::sift_f2_agg_part_dict_offer as *const (),
     crate::leaf::trampolines::sift_f2_agg_sink as *const (),
@@ -93,6 +84,7 @@ pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<93> = sift_pg_base::FnTa
     crate::two::shared::run_multi::sift_rs_two_shared_try_gran_cb as *const (),
     crate::two::shared::run::sift_rs_two_shared_try_whole_cb as *const (),
     crate::map::cohort_kmap::sift_rs_two_whole_month_days as *const (),
+    crate::two::core::comp::sift_two_payload_equal as *const (),
 ]);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]

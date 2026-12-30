@@ -227,7 +227,7 @@ pub unsafe extern "C" fn sift_cddir_chain_entries_cov(
         })
     }
 }
-pub unsafe extern "C" fn sift_cddir_chain_read(
+pub unsafe fn sift_cddir_chain_read(
     a: *const CSiftColDeltaAnchor,
     r: *const CSiftColDeltaPageReader,
     p: *const CSiftColDeltaPrune,

@@ -248,7 +248,7 @@ pub unsafe fn sift_conn_has(k: *const SiftConnKeysC, key: i64) -> bool {
     let sl = unsafe { crate::guard::opt_slice(kr.keys, kr.n as usize) };
     sl.binary_search(&key).is_ok()
 }
-pub unsafe extern "C" fn sift_conn_keys_free(k: *mut SiftConnKeysC) {
+pub unsafe fn sift_conn_keys_free(k: *mut SiftConnKeysC) {
     let kr = unsafe { &mut *k };
     unsafe {
         if !kr.keys.is_null() {
@@ -383,7 +383,7 @@ pub unsafe fn sift_rs_conn_changed(
     }
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_conn: sift_pg_base::FnTable<37> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_conn: sift_pg_base::FnTable<34> = sift_pg_base::FnTable([
     decl::sift_conn_integer_type as *const (),
     decl::sift_conn_specs_free as *const (),
     pg::cpg::sift_conn_connect as *const (),
@@ -410,9 +410,6 @@ pub static sift_vtbl_f1_conn: sift_pg_base::FnTable<37> = sift_pg_base::FnTable(
     pg::walk::sift_conn_tags as *const (),
     pg::walk::sift_conn_take as *const (),
     pg::walk::sift_conn_vouches as *const (),
-    pg::walk::sift_f1_found_leaf as *const (),
-    pg::fill::sift_conn_fill_begin as *const (),
-    pg::fill::sift_conn_fill_end as *const (),
     pg::fill::sift_conn_probe_begin_on as *const (),
     pg::fill::sift_conn_probe_close as *const (),
     pg::fill::sift_conn_probe_key as *const (),

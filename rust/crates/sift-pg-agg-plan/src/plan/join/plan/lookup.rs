@@ -534,7 +534,7 @@ pub(crate) fn lookup_paths_impl(
     }
     Ok(())
 }
-pub extern "C" fn sift_agg_lookup_paths(
+pub fn sift_agg_lookup_paths(
     root: *mut sift_abi::HostPlannerInfo,
     input_rel: *mut sift_abi::HostRelOptInfo,
     output_rel: *mut sift_abi::HostRelOptInfo,

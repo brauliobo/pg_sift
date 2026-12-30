@@ -153,7 +153,7 @@ fn cmp_col_val(a: &CColValue, b: &CColValue, is_str: bool) -> Ordering {
         a.i64_val().cmp(&b.i64_val())
     }
 }
-pub unsafe extern "C" fn sift_point_dir_cands(
+pub unsafe fn sift_point_dir_cands(
     p_0: *mut sift_abi::HostRel,
     p_1: *const sift_pg_col::host::types::CSiftPart,
     p_2: *const CPointDir,

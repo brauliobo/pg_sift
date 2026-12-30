@@ -19,14 +19,14 @@ fn scope_position(s: &CSiftPlanSnapshot, ord: c_int) -> c_int {
         pos
     }
 }
-pub unsafe extern "C" fn sift_plan_card_built(snap: *const CSiftPlanSnapshot, schema_hash: u32) -> bool {
+pub unsafe fn sift_plan_card_built(snap: *const CSiftPlanSnapshot, schema_hash: u32) -> bool {
     let s = unsafe { &*snap };
     s.card_built && s.card_schema_hash == schema_hash
 }
-pub unsafe extern "C" fn sift_plan_card_get(snap: *const CSiftPlanSnapshot) -> *const SiftCardStatsView {
+pub unsafe fn sift_plan_card_get(snap: *const CSiftPlanSnapshot) -> *const SiftCardStatsView {
     unsafe { (*snap).card_view.cast() }
 }
-pub unsafe extern "C" fn sift_plan_card_put(
+pub unsafe fn sift_plan_card_put(
     snap: *const CSiftPlanSnapshot,
     view: *mut SiftCardStatsView,
     card_cx: *mut sift_abi::HostMemCtx,

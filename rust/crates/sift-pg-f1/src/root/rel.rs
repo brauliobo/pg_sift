@@ -311,7 +311,7 @@ pub unsafe extern "C" fn sift_f1_check_build_features(heap: *mut HostRel, index:
         pg_global::result(|| relops_check_build_features_rs(heap, index));
     }
 }
-pub unsafe extern "C" fn sift_col_pagg_hash(index: *mut HostRel) -> u32 {
+pub unsafe fn sift_col_pagg_hash(index: *mut HostRel) -> u32 {
     let mut h = 0u32;
     unsafe {
         pg_global::result(|| {

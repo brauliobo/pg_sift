@@ -292,7 +292,7 @@ pub unsafe fn sift_r3_l0_page_batch_at(
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_l0_slab_rows(p_0: *mut HostRel, p_1: u64, p_2: u32) -> u64 {
+pub unsafe fn sift_l0_slab_rows(p_0: *mut HostRel, p_1: u64, p_2: u32) -> u64 {
     unsafe { pg_result_out(p_0, 0, |out| sift_r3_l0_slab_rows(p_0, p_1, p_2, out)) }
 }
 pub unsafe fn sift_r3_l0_slab_rows(rel: *mut HostRel, part_id: u64, head: u32, out: *mut u64) -> Result<(), SiftError> {
@@ -313,7 +313,7 @@ pub unsafe fn sift_r3_l0_slab_rows(rel: *mut HostRel, part_id: u64, head: u32, o
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_l0_slab_stamp(rel: *mut HostRel, part_id: u64, head: u32) -> CChainStamp {
+pub unsafe fn sift_l0_slab_stamp(rel: *mut HostRel, part_id: u64, head: u32) -> CChainStamp {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, CChainStamp::default(), |out| {
             sift_r3_l0_slab_stamp(rel, part_id, head, out)

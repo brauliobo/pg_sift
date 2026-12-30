@@ -408,9 +408,8 @@ sift_pg_base::ptr_field_accessors! { val;
     pub fn st_row_source(st: *const sift_abi::HostTransactionStage) -> c_int = @600;
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_l0_ops: sift_pg_base::FnTable<10> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_storage_l0_ops: sift_pg_base::FnTable<9> = sift_pg_base::FnTable([
     l0_api::sift_l0_scan as *const (),
-    l0_api::sift_l0_slab_flush as *const (),
     l0_api::sift_l0_xlog_desc as *const (),
     l0_api::sift_l0_xlog_redo as *const (),
     stage::api::sift_stage_dead as *const (),

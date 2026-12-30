@@ -159,20 +159,17 @@ pub(crate) fn sift_rs_maint_overlay_worth(
     spared > 0.0 && scans * (spared * unit + f64::from(n - 1) * SEG_PRICE) >= MAINT_HALF * ROW_PRICE * (rows as f64)
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_maint: sift_pg_base::FnTable<21> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_maint: sift_pg_base::FnTable<18> = sift_pg_base::FnTable([
     fold_hooks::sift_col_dv_record_keys as *const (),
     fold_hooks::sift_col_dv_settle_begin as *const (),
     fold_hooks::sift_col_dv_settle_end as *const (),
     fold_hooks::sift_col_dv_settled as *const (),
     fold_hooks::sift_col_net_write as *const (),
     maintenance_exports::sift_col_dv_fold as *const (),
-    maintenance_exports::sift_col_f1_track_step as *const (),
     maintenance_exports::sift_col_fold_tick as *const (),
     maintenance_exports::sift_col_maint_after_seal as *const (),
-    maintenance_exports::sift_col_merge_from as *const (),
     maintenance_exports::sift_col_merge_segments as *const (),
     maintenance_exports::sift_col_merge_slice as *const (),
-    maintenance_exports::sift_col_merge_writer_budget as *const (),
     maintenance_exports::sift_col_open_index as *const (),
     maintenance_exports::sift_col_open_inspect as *const (),
     maintenance_exports::sift_col_promote_tick as *const (),

@@ -20,7 +20,7 @@ use core::ptr;
 use sift_abi::PgList;
 use sift_cost::plan_tail::date_shift;
 use sift_host::SiftError;
-pub extern "C" fn sift_is_agg_path(cp: *const c_void) -> bool {
+pub fn sift_is_agg_path(cp: *const c_void) -> bool {
     is_agg_path_rs(cp.cast())
 }
 pub extern "C" fn sift_is_scope_scan(cs: *const c_void) -> bool {

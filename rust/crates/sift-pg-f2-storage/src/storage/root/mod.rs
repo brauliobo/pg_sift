@@ -18,7 +18,7 @@ pub mod tail;
 pub mod trampolines;
 pub mod view;
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_root: sift_pg_base::FnTable<33> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_storage_root: sift_pg_base::FnTable<23> = sift_pg_base::FnTable([
     api::sift_alp_put as *const (),
     api::sift_dyn_builder_add_jsonb as *const (),
     api::sift_dyn_builder_put_jbv as *const (),
@@ -27,8 +27,6 @@ pub static sift_vtbl_f2_storage_storage_root: sift_pg_base::FnTable<33> = sift_p
     entry::sift_f2_key_trusted_gen as *const (),
     entry::sift_f2_pending_index_head as *const (),
     entry::sift_f2_spec_key_sig as *const (),
-    entry::sift_f2_staged_index as *const (),
-    entry::sift_mf_write_image as *const (),
     scope_api::sift_chunk_put_tids as *const (),
     scope_api::sift_chunk_tids_head as *const (),
     scope_api::sift_opt_stream_verify_v2 as *const (),
@@ -38,18 +36,10 @@ pub static sift_vtbl_f2_storage_storage_root: sift_pg_base::FnTable<33> = sift_p
     scope_api::sift_slc_read_dict as *const (),
     scope_api::sift_slc_read_header as *const (),
     scope_api::sift_slc_read_key as *const (),
-    trampolines::sift_f2_pin_daymask as *const (),
     trampolines::sift_f2_pin_exc as *const (),
-    trampolines::sift_f2_pin_point as *const (),
     trampolines::sift_f2_pin_range_zone as *const (),
-    trampolines::sift_f2_pin_zones as *const (),
     trampolines::sift_f2_scan_pin as *const (),
-    trampolines::sift_part_inserts_visible as *const (),
     trampolines::sift_part_prefer_extents as *const (),
     trampolines::sift_part_release_preferred as *const (),
-    trampolines::sift_part_try_seal as *const (),
-    view::sift_f2_decode_keyp as *const (),
-    view::sift_f2_decode_payloads as *const (),
-    view::sift_f2_rowbuf_view as *const (),
     view::sift_f2_view_numeric_exception as *const (),
 ]);

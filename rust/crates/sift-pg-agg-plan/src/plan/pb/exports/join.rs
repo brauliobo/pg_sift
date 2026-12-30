@@ -20,7 +20,7 @@ pub unsafe extern "C" fn sift_agg_fuse_describe(
 ) {
     planner_entry(|| crate::plan::pb::fuse::fuse_describe_rs(ar.cast(), rl, tb, s.cast()))
 }
-pub unsafe extern "C" fn sift_agg_fuse_gates_fit(c: *mut sift_abi::handles::SiftAggFuseCohort) -> bool {
+pub unsafe fn sift_agg_fuse_gates_fit(c: *mut sift_abi::handles::SiftAggFuseCohort) -> bool {
     planner_entry(|| crate::plan::pb::fuse::fuse_gates_fit_rs(c.cast()))
 }
 pub unsafe extern "C" fn sift_agg_fuse_prep_pass(

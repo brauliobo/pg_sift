@@ -405,7 +405,6 @@ typedef struct SiftColUnit
 	int			except;			/* sift_col_unit_except: the leaf whose NULL rows the histograms and rollups of the unit answer for; -1: the unit's own rows */
 	void	   *priv;
 } SiftColUnit;
-extern void sift_col_unit_split(SiftColSource *src, const SiftColUnit *unit);
 extern bool sift_col_key_range(Relation index, const SiftColPred *preds, int npreds, SiftKeyRange *out);
 typedef bool (*SiftColLeafKeys) (int leaf, const void *arg, int64 *lo, int64 *hi, bool *null);
 extern bool sift_col_key_range_by(Relation index, SiftColLeafKeys leaf_keys, const void *arg, SiftKeyRange *out);
@@ -430,7 +429,6 @@ extern const SiftColDef *sift_col_def(const SiftColSource *src, int col);
  * Starts (or restarts) the iteration over the units of superblocks [sb_lo, sb_hi) (sb_hi exclusive, PG_UINT32_MAX = to the end). Units whose
  * zone maps exclude the predicates (all ANDed) are skipped and counted. preds are copied; may be NULL.
  */
-extern void sift_col_begin(SiftColSource *src, const SiftColPred *preds, int npreds, uint32 sb_lo, uint32 sb_hi);
 struct SiftSipFilter;
 struct SiftSipStats;
 typedef struct SiftColPrune
@@ -507,7 +505,6 @@ extern void sift_col_shape_test(const SiftColDef *def, Oid typid, int op, Datum 
 extern bool sift_col_shape_apply(const SiftColUnit *unit, const SiftColWTest *t, SiftColSel *sel);
 /* A TID of the bridge may be one of a row of the unit: a unit of one superblock (not key-cut) holds one only when the bridge has a TID in that superblock */
 struct SiftTidBridge;
-#define sift_col_unit_bridge_may ((bool (*)(const SiftColUnit *unit, const struct SiftTidBridge *bridge)) sift_vtbl_f1_host_pg[18])
 extern void sift_col_read(const SiftColUnit *unit, int col, const SiftColSel *sel, SiftColVec *vec);
 /* One entry of the head of a sorted run (col/f1/portable.h): the key of a row and its heap address (block << 16 | offset) */
 typedef struct SiftCHeadEnt
@@ -741,7 +738,7 @@ sift_cdict_intern(SiftCDict *d, const char *s, uint32 len)
 }
 extern int64 sift_cdict_find(SiftCDict *d, const char *s, uint32 len);
 extern uint32 sift_cdict_match(SiftCDict *d, SiftColOp op, const SiftColValue *c, int nvals, uint64 *lut);
-#define sift_cstr_cmp ((int (*)(const char *a, uint32 alen, const char *b, uint32 blen)) sift_vtbl_table_host[10])
+#define sift_cstr_cmp ((int (*)(const char *a, uint32 alen, const char *b, uint32 blen)) sift_vtbl_table_host[9])
 #define sift_cdict_str ((const char *(*)(const SiftCDict *d, uint32 code, uint32 *len)) sift_vtbl_table_host[1])
 #define sift_cdict_view ((void (*)(const SiftCDict *d, uint64 id, SiftColDict *view)) sift_vtbl_table_host[2])
 typedef uint32 SiftCTestKind;
@@ -798,7 +795,7 @@ typedef struct SiftColSchema
 	int16	   *children;		/* [ncols - ngroups] */
 	uint32		hash;			/* of ids, kinds, stores, type OIDs, attnos, parents, paths (not flags) */
 } SiftColSchema;
-#define sift_rs_cschema_create ((SiftColSchema *(*)(MemoryContext mcxt, const SiftColDef *defs, int n, SiftErrBuf *err)) sift_vtbl_table_host[13])
+#define sift_rs_cschema_create ((SiftColSchema *(*)(MemoryContext mcxt, const SiftColDef *defs, int n, SiftErrBuf *err)) sift_vtbl_table_host[11])
 static inline SiftColSchema *
 sift_cschema_create(MemoryContext mcxt, const SiftColDef *defs, int n)
 {
@@ -808,9 +805,9 @@ sift_cschema_create(MemoryContext mcxt, const SiftColDef *defs, int n)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("%s", eb.msg)));
 	return s;
 }
-#define sift_cschema_serialize ((void (*)(const SiftColSchema *s, StringInfo out)) sift_vtbl_table_host[5])
-#define sift_cschema_parse ((SiftColSchema *(*)(MemoryContext mcxt, const void *data, Size len)) sift_vtbl_table_host[4])
-#define sift_rs_ident_take ((char *(*)(const char **pp, const char *stops, SiftErrBuf *err)) sift_vtbl_table_host[14])
+#define sift_cschema_serialize ((void (*)(const SiftColSchema *s, StringInfo out)) sift_vtbl_table_host[4])
+#define sift_cschema_parse ((SiftColSchema *(*)(MemoryContext mcxt, const void *data, Size len)) sift_vtbl_table_host[3])
+#define sift_rs_ident_take ((char *(*)(const char **pp, const char *stops, SiftErrBuf *err)) sift_vtbl_table_host[12])
 static inline char *
 sift_ident_take(const char **pp, const char *stops)
 {

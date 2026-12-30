@@ -414,10 +414,10 @@ struct SiftAggPipe
 #define sift_agg_pipe_new ((SiftAggPipe *(*)(MemoryContext cx, const SiftAggSpec *spec, SiftAggGroup *group, SiftAggRows *rows, int nfact, const SiftVecType *ftype)) sift_vtbl_agg_exec_host_pg[64])
 extern void sift_agg_pipe_take_emit(SiftAggPipe *p, SiftAggBatchFn *emit, void **emit_arg);
 #define sift_agg_pipe_clone ((SiftAggPipe *(*)(MemoryContext cx, const SiftAggPipe *p, SiftAggBatchFn sink, void *sink_arg)) sift_vtbl_agg_exec_host_pg[61])
-#define sift_agg_vec_col ((const SiftAggCol *(*)(const SiftAggSpec *spec, int v)) sift_vtbl_agg_plan_host_pg[305])
+#define sift_agg_vec_col ((const SiftAggCol *(*)(const SiftAggSpec *spec, int v)) sift_vtbl_agg_plan_host_pg[293])
 extern bool sift_agg_key_takes_nan(const SiftAggSpec *spec, int i);
-#define sift_agg_vec_fclause ((int (*)(const SiftAggSpec *spec, int v)) sift_vtbl_agg_plan_host_pg[306])
-#define sift_agg_pipe_dim_slot ((int (*)(const SiftAggPipe *p, int dim, int pay)) sift_vtbl_agg_plan_host_pg[200])
+#define sift_agg_vec_fclause ((int (*)(const SiftAggSpec *spec, int v)) sift_vtbl_agg_plan_host_pg[294])
+#define sift_agg_pipe_dim_slot ((int (*)(const SiftAggPipe *p, int dim, int pay)) sift_vtbl_agg_plan_host_pg[192])
 extern void sift_agg_pipe_semi_reset(SiftAggPipe *p);
 #define sift_agg_pipe_run ((void (*)(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs)) sift_vtbl_agg_exec_host_pg[65])
 extern void sift_agg_pipe_gated(SiftAggPipe *p, const SiftAggPipeGate *g, void (*run) (void *), void *arg);
@@ -635,5 +635,4 @@ extern bool sift_agg_fuse_cursor_exec(const EState *estate, int eflags);
 extern bool sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const struct SiftAggScanSrc *sources, int nsources, PlanState *arm, int eflags, uint8 *raise_mask_out);
 extern void sift_agg_fuse_describe(SiftAggFuseArm *arm, Relation rel, bool is_table, const SiftAggSpec *spec);
 extern ScanKey sift_agg_fuse_prep_pass(SiftAggFuseCohort *c, SiftAggScanArm *arms, PlanState *ps, MemoryContext cx, const struct SiftAggScanSrc *src, bool is_part, int *nkeys);
-extern bool sift_agg_fuse_gates_fit(const SiftAggFuseCohort *cohort);
 #endif /* SIFT_AGG_ACCUMULATOR_H */

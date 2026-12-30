@@ -158,7 +158,7 @@ pub unsafe fn l0_threshold(rel: *mut HostRel) -> u32 {
     let t = unsafe { sift_f2_compact_policy(rel).l0_threshold };
     if t > 0 { t as u32 } else { SIFT_COMPACT_L0_FANOUT }
 }
-pub unsafe extern "C" fn sift_f2_l0_crowded(rel: *mut HostRel) -> bool {
+pub unsafe fn sift_f2_l0_crowded(rel: *mut HostRel) -> bool {
     unsafe {
         let mut n = 0u32;
         let l0 = sift_plan_cache_l0_count(rel, &mut n);

@@ -216,7 +216,7 @@ pub unsafe extern "C" fn sift_cdi_walk_group(
 ) {
     unsafe { pg_global::result(|| sift_rs_cdi_walk_group(&*p, fn_ptr, ctx)) };
 }
-pub unsafe extern "C" fn sift_cdi_remap_tids(gm: *const CSiftColDeltaGranMap, tids: *mut u64, n: c_int) {
+pub unsafe fn sift_cdi_remap_tids(gm: *const CSiftColDeltaGranMap, tids: *mut u64, n: c_int) {
     unsafe { pg_global::result(|| sift_rs_cdi_remap_tids(gm, tids, n)) };
 }
 pub unsafe fn sift_cdi_resize_elem_arr(
@@ -256,7 +256,7 @@ pub(crate) unsafe fn sift_cdi_patch_granule_att(
         })
     };
 }
-pub unsafe extern "C" fn sift_cdi_patch_granule(
+pub unsafe fn sift_cdi_patch_granule(
     gm: *const CSiftColDeltaGranMap,
     ncols: c_int,
     parent: *const i16,

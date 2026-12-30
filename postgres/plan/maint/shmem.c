@@ -108,24 +108,24 @@ static ProcessUtility_hook_type prev_utility;
 static volatile sig_atomic_t worker_terminated;
 static int	worker_connect_sqlstate;
 static LOCKTAG stay_held;
-#define sift_rs_maint_sql ((Datum (*)(FunctionCallInfo fcinfo, int32 which)) sift_vtbl_runtime_host_pg[108])
-#define sift_rs_maint_startup_rescan_main ((void (*)(void)) sift_vtbl_runtime_host_pg[109])
-#define sift_rs_maint_switch_segments_cb ((void (*)(SiftMetaPageData *meta, SiftDirectoryData *dir, void *arg)) sift_vtbl_runtime_host_pg[110])
-#define sift_rs_maint_bulkdelete_cb ((void (*)(void *arg)) sift_vtbl_runtime_host_pg[97])
-#define sift_rs_maint_vaccleanup_cb ((void (*)(void *arg)) sift_vtbl_runtime_host_pg[113])
-#define sift_rs_maint_owed_space_cb ((void (*)(void *arg)) sift_vtbl_runtime_host_pg[102])
-#define sift_rs_maint_owed_xact_cb ((void (*)(int event)) sift_vtbl_runtime_host_pg[103])
-#define sift_rs_maint_pacer_tel_init_cb ((void (*)(void *ptr)) sift_vtbl_runtime_host_pg[105])
-#define sift_rs_maint_table_init_cb ((void (*)(void *ptr)) sift_vtbl_runtime_host_pg[111])
-#define sift_rs_maint_helper_exit_cb ((void (*)(void)) sift_vtbl_runtime_host_pg[100])
-#define sift_rs_maint_rel_hold_xact_cb ((void (*)(int kind, SubTransactionId my_sub, SubTransactionId parent_sub)) sift_vtbl_runtime_host_pg[106])
-#define sift_rs_maint_drain_exit_cb ((void (*)(void)) sift_vtbl_runtime_host_pg[98])
-#define sift_rs_maint_drain_utility_cb ((void (*)(void *uargs)) sift_vtbl_runtime_host_pg[99])
+#define sift_rs_maint_sql ((Datum (*)(FunctionCallInfo fcinfo, int32 which)) sift_vtbl_runtime_host_pg[107])
+#define sift_rs_maint_startup_rescan_main ((void (*)(void)) sift_vtbl_runtime_host_pg[108])
+#define sift_rs_maint_switch_segments_cb ((void (*)(SiftMetaPageData *meta, SiftDirectoryData *dir, void *arg)) sift_vtbl_runtime_host_pg[109])
+#define sift_rs_maint_bulkdelete_cb ((void (*)(void *arg)) sift_vtbl_runtime_host_pg[96])
+#define sift_rs_maint_vaccleanup_cb ((void (*)(void *arg)) sift_vtbl_runtime_host_pg[112])
+#define sift_rs_maint_owed_space_cb ((void (*)(void *arg)) sift_vtbl_runtime_host_pg[101])
+#define sift_rs_maint_owed_xact_cb ((void (*)(int event)) sift_vtbl_runtime_host_pg[102])
+#define sift_rs_maint_pacer_tel_init_cb ((void (*)(void *ptr)) sift_vtbl_runtime_host_pg[104])
+#define sift_rs_maint_table_init_cb ((void (*)(void *ptr)) sift_vtbl_runtime_host_pg[110])
+#define sift_rs_maint_helper_exit_cb ((void (*)(void)) sift_vtbl_runtime_host_pg[99])
+#define sift_rs_maint_rel_hold_xact_cb ((void (*)(int kind, SubTransactionId my_sub, SubTransactionId parent_sub)) sift_vtbl_runtime_host_pg[105])
+#define sift_rs_maint_drain_exit_cb ((void (*)(void)) sift_vtbl_runtime_host_pg[97])
+#define sift_rs_maint_drain_utility_cb ((void (*)(void *uargs)) sift_vtbl_runtime_host_pg[98])
 extern bool sift_rs_maint_host_spawn(Oid db, SiftMaintTicket t);
 extern bool sift_rs_maint_host_should_yield(SiftPacerTier tier, TimestampTz now);
 extern void sift_rs_maint_host_pace(SiftPacerTier tier);
 extern int	sift_rs_maint_server_effective_max(SiftMaintShmem *m);
-#define sift_rs_maint_paced_step ((SiftMaintStep (*)(const SiftMaintClaim *claim, void *arg)) sift_vtbl_runtime_host_pg[104])
+#define sift_rs_maint_paced_step ((SiftMaintStep (*)(const SiftMaintClaim *claim, void *arg)) sift_vtbl_runtime_host_pg[103])
 Size sift_maint_shmem_size(void) { return sizeof(SiftMaintShmem); }
 void sift_maint_shmem_init(SiftMaintShmem *m, int tranche_id, uint32 max_workers, uint32 naptime_ms) {
 	memset(m, 0, sizeof(*m));

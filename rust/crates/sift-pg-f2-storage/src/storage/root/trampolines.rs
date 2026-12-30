@@ -79,7 +79,7 @@ pub unsafe extern "C" fn sift_part_prefer_extents(rel: *mut HostRel, ext: *const
 pub unsafe extern "C" fn sift_part_release_preferred(rel: *mut HostRel) {
     unsafe { pg_result(rel, || sift_rs_part_release_preferred(rel)) };
 }
-pub unsafe extern "C" fn sift_part_inserts_visible(
+pub unsafe fn sift_part_inserts_visible(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     snap: *const sift_abi::HostSnap,
@@ -88,7 +88,7 @@ pub unsafe extern "C" fn sift_part_inserts_visible(
         sift_pg_base::pg::frame::pg_result_out(rel, false, |out| sift_rs_part_inserts_visible(rel, part, snap, out))
     }
 }
-pub unsafe extern "C" fn sift_part_try_seal(
+pub unsafe fn sift_part_try_seal(
     rel: *mut HostRel,
     part_id: u32,
     d: *mut CPartDesc,
@@ -128,14 +128,14 @@ pub unsafe extern "C" fn sift_f2_pin_exc(
 ) -> *const CVariantExcSummary {
     unsafe { pg_result_out(rel, ptr::null(), |out| sift_rs_f2_pin_exc(rel, pin.cast(), nexc, out)) }
 }
-pub unsafe extern "C" fn sift_f2_pin_zones(rel: *mut HostRel, pin: *mut SiftF2PartPin, leaf: c_int) -> *const SiftZone {
+pub unsafe fn sift_f2_pin_zones(rel: *mut HostRel, pin: *mut SiftF2PartPin, leaf: c_int) -> *const SiftZone {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, ptr::null(), |out| {
             sift_rs_f2_pin_zones(rel, pin.cast(), leaf, core::ptr::from_mut(out).cast())
         })
     }
 }
-pub unsafe extern "C" fn sift_f2_pin_point(rel: *mut HostRel, pin: *mut SiftF2PartPin) -> *const SiftPointDir {
+pub unsafe fn sift_f2_pin_point(rel: *mut HostRel, pin: *mut SiftF2PartPin) -> *const SiftPointDir {
     unsafe {
         pg_result_out(rel, ptr::null(), |out| sift_rs_f2_pin_point(rel, pin.cast(), core::ptr::from_mut(out).cast()))
     }
@@ -152,8 +152,7 @@ pub unsafe extern "C" fn sift_f2_pin_range_zone(
 pub unsafe fn sift_f2_pin_dyn(rel: *mut HostRel, pin: *mut c_void) -> *const c_void {
     unsafe { pg_result_out(rel, ptr::null(), |out| sift_rs_f2_pin_dyn(rel, pin.cast(), out)) }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_f2_pin_daymask(rel: *mut HostRel, pin: *mut SiftF2PartPin) -> *const SiftDaymask {
+pub unsafe fn sift_f2_pin_daymask(rel: *mut HostRel, pin: *mut SiftF2PartPin) -> *const SiftDaymask {
     unsafe {
         pg_result_out(rel, ptr::null(), |out| sift_rs_f2_pin_daymask(rel, pin.cast(), core::ptr::from_mut(out).cast()))
     }
