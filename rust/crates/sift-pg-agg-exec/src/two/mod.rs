@@ -1,6 +1,5 @@
 #[cfg(feature = "host-pg")]
 pub mod abi;
-pub mod bridge;
 #[cfg(feature = "host-pg")]
 pub mod cohort;
 #[cfg(feature = "host-pg")]

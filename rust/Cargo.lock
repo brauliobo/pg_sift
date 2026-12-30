@@ -26,7 +26,6 @@ dependencies = [
  "sift-abi",
  "sift-host",
  "sift-ht",
- "sift-vec",
 ]
 
 [[package]]
@@ -34,8 +33,6 @@ name = "sift-agg-two"
 version = "6.0.0"
 dependencies = [
  "sift-abi",
- "sift-agg-exec",
- "sift-agg-group",
  "sift-host",
  "sift-ht",
  "sift-vec",

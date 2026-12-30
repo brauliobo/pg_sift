@@ -8,5 +8,3 @@ pub mod cohort_exec;
 pub mod exec_plan;
 pub mod plan;
 pub mod plan_cost;
-
-pub use cohort::{ArmExecMode, CohortArmMeta, partition_cohorts};

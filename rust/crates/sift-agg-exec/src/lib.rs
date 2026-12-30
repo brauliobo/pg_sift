@@ -37,7 +37,6 @@ pub mod test_suites_records;
 pub mod topn;
 pub mod topn_scan;
 pub mod tseries_fast;
-pub mod two_bridge_wire_types;
 pub mod two_plan_bridges_wire_types;
 pub mod unnest;
 pub mod unnest_join_wire_types;
@@ -54,8 +53,6 @@ pub use sip::{
     SIP_ADAPT_WARMUP_BATCHES, SIP_DISABLE_HIT_RATE, SIP_EXACT_MAX, SIP_REENABLE_HIT_RATE, SIP_REPROBE_GRANULES,
     SipFilter,
 };
-/// Child input identifier for multi-input plans.
-pub type ChildId = u32;
 pub use topn::tourn::{TOURN_MAX_K, TOURN_MAX_KEYS, TournUnitKind, f64_order_i64};
 pub use tseries_fast::{DateBinStatus, datebin_row};
 pub use win::datebin::numavg_exact_pg;

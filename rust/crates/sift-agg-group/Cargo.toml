@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 sift-abi = { workspace = true }
 sift-host = { workspace = true }
-sift-vec = { workspace = true }
 sift-ht = { workspace = true }
 
 [lints]

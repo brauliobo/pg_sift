@@ -25,7 +25,6 @@ use sift_pg_agg_exec::hash::fused::{
     CSiftFusedIter, sift_fused_add, sift_fused_add_batch, sift_fused_bytes, sift_fused_create_ex, sift_fused_free,
     sift_fused_iter_init, sift_fused_iter_init_ex, sift_fused_iter_next, sift_fused_set_stats,
 };
-use sift_pg_agg_exec::two::bridge::{CTwoArmMeta, CTwoCohortAssign, sift_rs_two_partition_cohorts};
 use sift_pg_agg_exec::vexpr::expr_str::{
     sift_vx_fold_ascii_upper, sift_vx_strview, sift_vx_url_host, sift_vx_utf8_len,
 };
@@ -384,7 +383,7 @@ fn ht_fused_radix_dedup_and_drain() {
 }
 
 #[test]
-fn f2_proj_gpu_and_two_bridge() {
+fn f2_proj_and_gpu() {
     // f2_proj sort_use + in_seek + pred + lead_range
     let mut order = CSiftProjSpec {
         nkeys: 2,
@@ -482,34 +481,4 @@ fn f2_proj_gpu_and_two_bridge() {
     dead[127] = 0b11;
     // SAFETY: 128-word slice.
     assert_eq!(unsafe { sift_gpu_dead_count(dead.as_ptr()) }, 5);
-
-    // Two-level cohort bridge
-    let arms = [
-        CTwoArmMeta {
-            arm_idx: 0,
-            source_rel_id: 99,
-            eligible_preagg: true,
-            stored_preagg: true,
-            disjoint: false,
-            has_id_col: false,
-            has_inner_distinct: false,
-            key_mask: 0b11,
-        },
-        CTwoArmMeta {
-            arm_idx: 1,
-            source_rel_id: 99,
-            eligible_preagg: true,
-            stored_preagg: true,
-            disjoint: false,
-            has_id_col: false,
-            has_inner_distinct: false,
-            key_mask: 0b01,
-        },
-    ];
-    let mut assign = [CTwoCohortAssign::default(); 2];
-    // SAFETY: valid slices of length 2.
-    let ncoh = unsafe { sift_rs_two_partition_cohorts(arms.as_ptr(), 2, true, true, assign.as_mut_ptr()) };
-    assert_eq!(ncoh, 1);
-    assert_eq!(assign[0].paired_partner, 1);
-    assert_eq!(assign[1].paired_partner, 0);
 }
