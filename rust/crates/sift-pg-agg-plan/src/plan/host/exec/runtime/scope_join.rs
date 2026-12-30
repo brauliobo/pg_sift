@@ -642,8 +642,8 @@ pub fn scope_exec(a: &mut ApScopeExec) -> Result<bool, SiftError> {
         3 => {
             if b == 4 {
                 a.action = fd_get(a.scope.cast_const().cast(), FD_SIFTAGGGROUP_SPEC);
-                a.mode =
-                    unsafe { pg_try_call(|| u64::from(sift_agg_group_takes_cells(p0.cast()))) }?;
+                // Keep indirect C-ABI dispatch for group hooks mocked by unit tests (agg/scope/fold_weight).
+                a.mode = invoke::bool_ptr(sift_agg_group_takes_cells as *mut PgNode, p0.cast())?;
             } else {
                 a.action = match b {
                     0 => {
@@ -677,31 +677,25 @@ pub fn scope_exec(a: &mut ApScopeExec) -> Result<bool, SiftError> {
                     }?,
                     5 => {
                         let in_p = |k| in_u(k) as usize as *mut PgNode;
-                        unsafe {
-                            pg_try_call(|| {
-                                sift_agg_group_update(
-                                    p0.cast(),
-                                    (in_p(0)).cast(),
-                                    (in_p(1)).cast(),
-                                    (in_p(2)).cast(),
-                                )
-                            })
-                        }?;
+                        invoke::void_ptr_ptr_ptr_ptr(
+                            sift_agg_group_update as *mut PgNode,
+                            p0.cast(),
+                            in_p(0),
+                            in_p(1),
+                            in_p(2),
+                        )?;
                         0
                     }
                     6 => {
                         let in_p = |k| in_u(k) as usize as *mut PgNode;
-                        unsafe {
-                            pg_try_call(|| {
-                                sift_agg_group_update_cells(
-                                    p0.cast(),
-                                    (in_p(0)).cast(),
-                                    (in_p(1)).cast(),
-                                    (in_p(2)).cast(),
-                                    (in_p(3)).cast(),
-                                )
-                            })
-                        }?;
+                        invoke::void_ptr_ptr_ptr_ptr_ptr(
+                            sift_agg_group_update_cells as *mut PgNode,
+                            p0.cast(),
+                            in_p(0),
+                            in_p(1),
+                            in_p(2),
+                            in_p(3),
+                        )?;
                         0
                     }
                     7 => {

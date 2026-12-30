@@ -459,6 +459,10 @@ pub(super) fn crc32c_hw<S: Copy>(
 }
 
 /// Processes a `< 8`-byte tail at `p` in little-endian 4/2/1-byte chunks.
+#[cfg(all(
+    not(feature = "simd-none"),
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[inline(always)]
 pub(crate) unsafe fn tail_lt8<A>(
     mut acc: A,
