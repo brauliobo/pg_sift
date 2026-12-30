@@ -636,20 +636,21 @@ pub unsafe fn sift_rs_two_preagg_spine_close(
                 return Ok(());
             }
             let cr = &mut *ctx;
+            let mut res = Ok(());
             for j in 0..(cr.sp.njexpr.max(0) as usize) {
                 let je = &cr.sp.jexpr[j];
                 if je.pg_owned && !je.pg.is_null() {
-                    let _ = sift_f2pg_two_drop_slot_cx(ptr::null_mut(), ptr::null_mut(), je.pg);
+                    res = res.and(sift_f2pg_two_drop_slot_cx(ptr::null_mut(), ptr::null_mut(), je.pg));
                 }
             }
-            let _ = sift_f2pg_two_drop_slot_cx(cr.sp.probe_slot, cr.sp.spine_cx, ptr::null_mut());
+            res = res.and(sift_f2pg_two_drop_slot_cx(cr.sp.probe_slot, cr.sp.spine_cx, ptr::null_mut()));
             if !cr.sp.batch_cx.is_null() {
-                let _ = pg_try(|eb| sift_host_pg_mcxt_delete(cr.sp.batch_cx, eb));
+                res = res.and(pg_try(|eb| sift_host_pg_mcxt_delete(cr.sp.batch_cx, eb)));
             }
             if !cr.sp.probe_cache_cx.is_null() {
-                let _ = pg_try(|eb| sift_host_pg_mcxt_delete(cr.sp.probe_cache_cx, eb));
+                res = res.and(pg_try(|eb| sift_host_pg_mcxt_delete(cr.sp.probe_cache_cx, eb)));
             }
-            Ok(())
+            res
         })
     }
 }

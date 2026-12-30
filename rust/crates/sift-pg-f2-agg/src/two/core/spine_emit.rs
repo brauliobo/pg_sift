@@ -600,7 +600,7 @@ pub(crate) unsafe fn two_preagg_probe_spine(
     grp: &CSiftPreaggGroupHdr,
 ) -> Result<(), SiftError> {
     unsafe {
-        let old = two_slot_begin(ctx);
+        let old = two_slot_begin(ctx)?;
         let ext_p = ctx.ext;
         let ext = &*ext_p;
         let body_res = (|| -> Result<(), SiftError> {
@@ -613,7 +613,7 @@ pub(crate) unsafe fn two_preagg_probe_spine(
                 }
                 if kp.kind == TWO_KEY_CONST {
                     let c = ext.consts[kp.idx as usize];
-                    two_slot_set_const(ctx, att, c);
+                    two_slot_set_const(ctx, att, c)?;
                     continue;
                 }
                 if kp.kind == TWO_KEY_JEXPR || kp.kind == TWO_KEY_DERIVE {
@@ -630,7 +630,7 @@ pub(crate) unsafe fn two_preagg_probe_spine(
                         0,
                         &mut isnull,
                     )?;
-                    two_slot_set_datum(ctx, att, d, isnull);
+                    two_slot_set_datum(ctx, att, d, isnull)?;
                     continue;
                 }
                 let typid = sift_f2pg_two_tupdesc_atttypid(ext.arm_desc.cast(), att);
@@ -646,10 +646,10 @@ pub(crate) unsafe fn two_preagg_probe_spine(
                 let (mut val, mut ok) = (CTwoKeyValue::default(), 0u64);
                 if extract_spine_key(ctx, o, grp, s, vt, &mut val, &mut ok) {
                     if ok == 0 {
-                        two_slot_set_datum(ctx, att, 0, true);
+                        two_slot_set_datum(ctx, att, 0, true)?;
                     } else if vt == TWO_SVEC_STRVIEW {
                         let (bp, blen) = vstr_bytes(&val);
-                        two_slot_set_str(ctx, att, bp.cast(), blen);
+                        two_slot_set_str(ctx, att, bp.cast(), blen)?;
                     } else {
                         let datum = match vt {
                             TWO_SVEC_I32 => {
@@ -670,15 +670,15 @@ pub(crate) unsafe fn two_preagg_probe_spine(
                             }
                             _ => val.words[0],
                         };
-                        two_slot_set_datum(ctx, att, datum, false);
+                        two_slot_set_datum(ctx, att, datum, false)?;
                     }
                 }
             }
-            two_slot_store_virtual(ctx);
+            two_slot_store_virtual(ctx)?;
             pg_try(|eb| sift_rs_two_hash_probe(ctx.sp.hash.cast::<CTwoHash>(), ctx.sp.probe_slot.cast(), eb))
         })();
-        two_slot_end(ctx, old);
-        body_res
+        let end_res = two_slot_end(ctx, old);
+        body_res.and(end_res)
     }
 }
 pub(crate) unsafe fn two_preagg_probe_spine_cached(
