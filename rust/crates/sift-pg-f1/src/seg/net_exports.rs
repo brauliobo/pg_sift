@@ -379,7 +379,7 @@ pub unsafe fn sift_rs_cseg_net_verify(seg: *mut SiftColSegmentC) -> Result<(), S
                         }
                         continue;
                     }
-                    if !got || put_agg(&have) != put_agg(uac) {
+                    if !got || !put_agg(&have).same_sums(&put_agg(uac)) {
                         return Err(seg_corrupt(format!(
                             "The net sums of leaf {c} in unit {u} differ from its live rows."
                         )));

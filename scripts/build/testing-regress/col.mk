@@ -84,6 +84,7 @@ TESTING_REGRESS += col/extent_map
 TESTING_REGRESS += col/f1/enc_batch_summary_opt_parity
 TESTING_REGRESS += col/f1/f2_compact_refusal
 TESTING_REGRESS += col/f1/gmem_extend_evict
+TESTING_REGRESS += col/f1/net_sums_nan
 TESTING_REGRESS += col/f1/par_morsel_reuse
 TESTING_REGRESS += col/f1/star_part_preserved
 TESTING_REGRESS += col/f2/derived_base_errors
