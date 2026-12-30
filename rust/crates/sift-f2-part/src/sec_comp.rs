@@ -16,7 +16,7 @@ use sift_f2_wire::tags::{
 use sift_host::SiftError;
 
 use crate::container::SecInput;
-use crate::{PartHost, corrupt, invalid, le, range_within, unsupported};
+use crate::{Codecs, corrupt, invalid, le, range_within, unsupported};
 
 /// Maximum decompressed section size (matches `SIFT_SEC_DECOMP_MAX` in `src/core/limits.h`).
 pub const SIFT_SEC_DECOMP_MAX: u64 = 135_266_304;
@@ -180,7 +180,7 @@ impl SecBlockDir {
 
     /// Reads logical bytes `[off, off + dst.len())` from the blocked section,
     /// decompressing only the 64 KiB blocks that overlap the requested slice.
-    pub fn read_slice<H: PartHost>(
+    pub fn read_slice<H: Codecs>(
         &mut self,
         host: &H,
         sec: &SiftSecDirEntry,
@@ -214,7 +214,7 @@ impl SecBlockDir {
     }
 
     /// Decompresses all blocks of the section into a single `Vec<u8>`.
-    pub(crate) fn decompress_all<H: PartHost>(
+    pub(crate) fn decompress_all<H: Codecs>(
         &mut self,
         host: &H,
         sec: &SiftSecDirEntry,
@@ -251,7 +251,7 @@ impl SecBlockDir {
         self.cache.iter().position(|slot| slot.as_ref().is_some_and(|e| e.blk == blk))
     }
 
-    fn load_cached_block<H: PartHost>(
+    fn load_cached_block<H: Codecs>(
         &mut self,
         host: &H,
         sec: &SiftSecDirEntry,
@@ -316,7 +316,7 @@ pub(crate) fn validate_blocked_hdr(sec: &SiftSecDirEntry, hdr: &SiftSecBlockHdr)
     validate_blocked_hdr_fields(sec.tag, sec.len, hdr)
 }
 
-fn decode_one_block<H: PartHost>(
+fn decode_one_block<H: Codecs>(
     host: &H,
     sec: &SiftSecDirEntry,
     blk: u32,
@@ -347,7 +347,7 @@ fn decode_one_block<H: PartHost>(
 /// Compresses `raw` into a `SiftSecCompression`-prefixed whole-section payload.
 /// Returns `Ok(None)` when compression does not shrink the section or the codec
 /// is unavailable on `host`.
-pub(crate) fn compress_section_whole<H: PartHost>(
+pub(crate) fn compress_section_whole<H: Codecs>(
     host: &H,
     alg: SecCompAlg,
     raw: &[u8],
@@ -370,7 +370,7 @@ pub(crate) fn compress_section_whole<H: PartHost>(
 }
 
 /// Validates and decompresses a whole-section compressed payload (`SIFT_SEC_FLAG_COMPRESSED`).
-pub(crate) fn decompress_section_whole<H: PartHost>(
+pub(crate) fn decompress_section_whole<H: Codecs>(
     host: &H,
     sec: &SiftSecDirEntry,
     stored: &[u8],
@@ -395,11 +395,7 @@ pub(crate) fn decompress_section_whole<H: PartHost>(
 }
 
 /// Compresses `raw` into an `SFBS` v1 64 KiB blocked section.
-pub(crate) fn compress_section_blocked<H: PartHost>(
-    host: &H,
-    alg: SecCompAlg,
-    raw: &[u8],
-) -> Result<Vec<u8>, SiftError> {
+pub(crate) fn compress_section_blocked<H: Codecs>(host: &H, alg: SecCompAlg, raw: &[u8]) -> Result<Vec<u8>, SiftError> {
     if raw.is_empty() || (raw.len() as u64) > SIFT_SEC_DECOMP_MAX {
         return Err(invalid("blocked section raw length out of range"));
     }
@@ -457,7 +453,7 @@ pub(crate) fn compress_section_blocked<H: PartHost>(
 
 /// Canonicalizes, validates, derives required capability bits, and optionally
 /// compresses eligible sections before part assembly (`sift_part_prepare_sections`).
-pub(crate) fn prepare_sections<H: PartHost>(
+pub(crate) fn prepare_sections<H: Codecs>(
     host: &H,
     secs: &mut [SecInput],
     hdr_ver: u16,
@@ -557,7 +553,7 @@ fn preagg_compat_from_raw(s: &SecInput) -> u64 {
     }
 }
 
-pub(crate) fn host_alg_available<H: PartHost>(host: &H, alg: SecCompAlg) -> bool {
+pub(crate) fn host_alg_available<H: Codecs>(host: &H, alg: SecCompAlg) -> bool {
     let probe = [0u8; 16];
     let mut dst = [0u8; 96];
     let res = match alg {
@@ -568,7 +564,7 @@ pub(crate) fn host_alg_available<H: PartHost>(host: &H, alg: SecCompAlg) -> bool
     !matches!(res, Err(e) if e.status() == SiftStatus::ErrUnsupported)
 }
 
-pub(crate) fn pick_host_alg<H: PartHost>(host: &H) -> Option<SecCompAlg> {
+pub(crate) fn pick_host_alg<H: Codecs>(host: &H) -> Option<SecCompAlg> {
     if host_alg_available(host, SecCompAlg::Zstd) {
         Some(SecCompAlg::Zstd)
     } else if host_alg_available(host, SecCompAlg::Lz4) {
@@ -589,7 +585,7 @@ pub(crate) fn compress_bound(alg: SecCompAlg, n: usize) -> usize {
     }
 }
 
-pub(crate) fn host_compress<H: PartHost>(host: &H, alg: SecCompAlg, src: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn host_compress<H: Codecs>(host: &H, alg: SecCompAlg, src: &[u8]) -> Option<Vec<u8>> {
     let cap = compress_bound(alg, src.len());
     if cap == 0 {
         return None;
@@ -609,7 +605,7 @@ pub(crate) fn host_compress<H: PartHost>(host: &H, alg: SecCompAlg, src: &[u8]) 
     }
 }
 
-pub(crate) fn host_decompress<H: PartHost>(
+pub(crate) fn host_decompress<H: Codecs>(
     host: &H,
     alg: SecCompAlg,
     src: &[u8],

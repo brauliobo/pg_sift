@@ -1,19 +1,18 @@
-//! Format 2.0–2.5 part writer, greedy metadata inlining, and tail relocation
-//! (`src/col/f2/part/format.c`).
+//! Writes a part: small sections go in the header page, the rest in the stream.
 
-use sift_abi::SIFT_RS_BLCKSZ;
-use sift_f2_wire::page::{BLCKSZ, PageWriter, SIFT_PAGE_PAYLOAD, SiftPageType, crc32c, payload_bytes, payload_pages};
+use sift_f2_wire::page::{PageWriter, SIFT_PAGE_PAYLOAD, SiftPageType, crc32c, payload_pages};
 use sift_f2_wire::tags::{
     SIFT_INLINE_EXTENT_RESERVE, SIFT_PART_FLAG_INLINE_STREAM, SIFT_PARTHDR_MAGIC, SIFT_PARTHDR_VERSION_2_0,
     SIFT_PARTHDR_VERSION_2_4, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_NO_CRC, SiftPartHeaderData, SiftSecDirEntry,
     SiftSectionTag,
 };
-use sift_host::{CommitProof, RelHandle, SiftError};
+use sift_host::SiftError;
+use sift_page::{ByteSink, Extent, PageBytes, PageId, PageSink, StreamWriter};
 
 use super::{PartWriteOpts, PartWriteResult, SecInput};
-use crate::extlist::{PageAlloc, SiftExtent, alloc_stream_extents, write_extlist};
+use crate::extlist::{EXTENT_SIZE, put_extents, write_extlist, write_page};
 use crate::sec_comp::prepare_sections;
-use crate::{INVALID_BLOCK_NUMBER, PartHost, invalid, rup8, rup8_u64, write_pages_xlog};
+use crate::{Codecs, invalid, rup8, rup8_u64};
 
 pub(crate) fn section_inlinable(tag: u16) -> bool {
     matches!(
@@ -66,7 +65,7 @@ fn extent_reserve(secs: &[SecInput]) -> usize {
         }
     }
     let pages = payload_pages(stream);
-    let max_bytes = pages.saturating_mul(SiftExtent::WIRE_SIZE as u64);
+    let max_bytes = pages.saturating_mul(EXTENT_SIZE as u64);
     (max_bytes as usize).min(SIFT_INLINE_EXTENT_RESERVE)
 }
 
@@ -94,86 +93,40 @@ pub(crate) fn inline_small_sections(secs: &mut [SecInput], extent_reserve_bytes:
     }
 }
 
-pub(crate) fn build_header_page(
-    opts: &PartWriteOpts,
-    hdr_ver: u16,
-    fmt21_flags: u32,
+fn fill_header_page(
+    page: &mut PageBytes,
+    hdr: &SiftPartHeaderData,
     secs: &[SecInput],
-    dir: &mut [SiftSecDirEntry],
-    stream_bytes: u64,
-    extents: &[SiftExtent],
-    ninline: u32,
-    extlist_blk: u32,
-    inline_bytes: u32,
-    inline_stream: bool,
-) -> Result<[u8; BLCKSZ], SiftError> {
-    let fixed = (SiftPartHeaderData::WIRE_SIZE + secs.len() * SiftSecDirEntry::WIRE_SIZE) as u32;
-    let inline_meta_off = if inline_bytes > 0 { fixed + ninline * (SiftExtent::WIRE_SIZE as u32) } else { 0 };
-    let hdr = SiftPartHeaderData {
-        magic: SIFT_PARTHDR_MAGIC,
-        version: hdr_ver,
-        nsec: secs.len() as u16,
-        crc32c: 0,
-        flags: opts.flags | if inline_stream { SIFT_PART_FLAG_INLINE_STREAM } else { 0 },
-        part_gen: opts.part_gen,
-        part_id: opts.part_id,
-        level: opts.level,
-        ncols: opts.ncols,
-        nrows: opts.nrows,
-        stream_bytes,
-        ngranules: opts.ngranules,
-        granule_rows: opts.granule_rows,
-        min_xid: opts.min_xid,
-        max_xid: opts.max_xid,
-        total_extents: extents.len() as u32,
-        ninline_extents: ninline,
-        extlist_blk,
-        inline_meta_off,
-        inline_meta_len: inline_bytes,
-        secdir_off: SiftPartHeaderData::WIRE_SIZE as u32,
-        extents_off: fixed,
-        fmt21_flags,
-    };
-
-    let used = (fixed + ninline * (SiftExtent::WIRE_SIZE as u32) + inline_bytes) as usize;
+    dir: &[SiftSecDirEntry],
+    extents: &[Extent],
+) -> Result<(), SiftError> {
+    let meta_at = hdr.extents_off as usize + extents.len() * EXTENT_SIZE;
+    let used = meta_at + hdr.inline_meta_len as usize;
     if used > SIFT_PAGE_PAYLOAD {
         return Err(SiftError::limit(
             format!("part header page payload {used} exceeds {SIFT_PAGE_PAYLOAD}"),
             "Move large sections out of the header page into data extents.",
         ));
     }
-
-    let mut page = [0u8; BLCKSZ];
-    let mut pw = PageWriter::init(&mut page, SiftPageType::PartHdr, opts.part_gen, opts.part_id);
-    {
-        let area = pw.payload_area_mut();
-        hdr.encode(&mut area[..SiftPartHeaderData::WIRE_SIZE])?;
-        for (i, ext) in extents.iter().take(ninline as usize).enumerate() {
-            let off = hdr.extents_off as usize + i * SiftExtent::WIRE_SIZE;
-            ext.encode(&mut area[off..off + SiftExtent::WIRE_SIZE])?;
-        }
-        for (i, s) in secs.iter().enumerate() {
-            if s.inline_in_header {
-                dir[i].off += u64::from(inline_meta_off);
-                let off = dir[i].off as usize;
-                area[off..off + s.data.len()].copy_from_slice(&s.data);
-            }
-        }
-        for (i, d) in dir.iter().enumerate() {
-            let off = hdr.secdir_off as usize + i * SiftSecDirEntry::WIRE_SIZE;
-            d.encode(&mut area[off..off + SiftSecDirEntry::WIRE_SIZE])?;
-        }
+    let mut pw = PageWriter::init(page, SiftPageType::PartHdr, hdr.part_gen, hdr.part_id);
+    let area = &mut pw.payload_area_mut()[..used];
+    hdr.encode(&mut area[..SiftPartHeaderData::WIRE_SIZE])?;
+    let entries = area[hdr.secdir_off as usize..].as_chunks_mut::<{ SiftSecDirEntry::WIRE_SIZE }>().0;
+    for (d, dst) in dir.iter().zip(entries) {
+        d.encode(dst)?;
+    }
+    put_extents(&mut area[hdr.extents_off as usize..meta_at], extents);
+    for (s, d) in secs.iter().zip(dir).filter(|(s, _)| s.inline_in_header) {
+        area[d.off as usize..][..s.data.len()].copy_from_slice(&s.data);
     }
     pw.set_used(used)?;
-    pw.seal()?;
-    Ok(page)
+    pw.seal().map(drop)
 }
 
-/// Writes an immutable `PHD2` v1..v4 part to `host` using `alloc`.
-pub fn write_part<H: PartHost, A: PageAlloc>(
-    host: &H,
-    rel: RelHandle,
-    alloc: &mut A,
+/// Writes a part: its stream, the extents that do not fit the header, then the header page.
+pub fn write_part<K: PageSink, C: Codecs>(
+    sink: &mut K,
+    codecs: &C,
     opts: &PartWriteOpts,
     sections: Vec<SecInput>,
 ) -> Result<PartWriteResult, SiftError> {
@@ -187,7 +140,7 @@ pub fn write_part<H: PartHost, A: PageAlloc>(
     let mut secs = sections;
     let mut fmt21_flags = opts.fmt21_flags;
     let req_compat = prepare_sections(
-        host,
+        codecs,
         &mut secs,
         opts.version,
         opts.compress_sections,
@@ -215,86 +168,63 @@ pub fn write_part<H: PartHost, A: PageAlloc>(
     }
 
     let npages = payload_pages(stream_bytes);
-    let max_inline_ext = ((SIFT_PAGE_PAYLOAD - (fixed + inline_bytes) as usize) / SiftExtent::WIRE_SIZE) as u32;
+    let max_inline_ext = ((SIFT_PAGE_PAYLOAD - (fixed + inline_bytes) as usize) / EXTENT_SIZE) as u32;
     let inline_cap = opts.inline_extent_cap.map_or(max_inline_ext, |c| c.min(max_inline_ext));
 
-    let extents = if npages > 0 { alloc_stream_extents(alloc, npages, opts.max_extent_blocks)? } else { Vec::new() };
-    let ninline = inline_cap.min(extents.len() as u32);
-    let (extlist_blk, extlist_pages) = if (ninline as usize) < extents.len() {
-        write_extlist(host, rel, alloc, opts.part_gen, opts.part_id, &extents[ninline as usize..])?
-    } else {
-        (INVALID_BLOCK_NUMBER, Vec::new())
-    };
-
-    // Write data pages.
-    if npages > 0 {
-        let mut staged: Vec<(u32, [u8; SIFT_RS_BLCKSZ])> = Vec::with_capacity(npages as usize);
-        let mut g = 0u64;
-        for ext in &extents {
-            for b in 0..ext.nblocks {
-                if g >= npages {
-                    break;
-                }
-                let blk = ext.start + b;
-                let from = payload_bytes(g);
-                let n = (stream_bytes - from).min(SIFT_PAGE_PAYLOAD as u64) as usize;
-                let mut page = [0u8; BLCKSZ];
-                let mut pw = PageWriter::init(&mut page, SiftPageType::Data, opts.part_gen, opts.part_id);
-                {
-                    let area = pw.payload_area_mut();
-                    for (s, d) in secs.iter().zip(dir.iter()) {
-                        if s.inline_in_header {
-                            continue;
-                        }
-                        let lo = from.max(d.off);
-                        let hi = (from + n as u64).min(d.off + d.len);
-                        if lo < hi {
-                            let dst_start = (lo - from) as usize;
-                            let src_start = (lo - d.off) as usize;
-                            let copy_len = (hi - lo) as usize;
-                            area[dst_start..dst_start + copy_len]
-                                .copy_from_slice(&s.data[src_start..src_start + copy_len]);
-                        }
-                    }
-                }
-                pw.set_used(n)?;
-                staged.push((blk, page));
-                g += 1;
-            }
-        }
-        write_pages_xlog(host, rel, &staged)?;
+    let id = PageId::new(SiftPageType::Data as u16, opts.part_gen).in_part(opts.part_id);
+    let mut stream = StreamWriter::new(&mut *sink, id);
+    for (s, d) in secs.iter().zip(&dir).filter(|(s, _)| !s.inline_in_header) {
+        stream.write(&[0; 8][..(d.off - stream.tell()) as usize])?;
+        stream.write(&s.data)?;
     }
-
-    let hdr_blk = alloc.alloc_meta_page()?;
-    let hdr_page = build_header_page(
-        opts,
-        opts.version,
-        fmt21_flags,
-        &secs,
-        &mut dir,
+    let extents = stream.finish()?;
+    let ninline = inline_cap.min(extents.len() as u32);
+    let (extlist_blk, extlist_pages) = write_extlist(sink, opts.part_gen, opts.part_id, &extents[ninline as usize..])?;
+    let inline_meta_off = if inline_bytes > 0 { fixed + ninline * (EXTENT_SIZE as u32) } else { 0 };
+    for (d, _) in dir.iter_mut().zip(&secs).filter(|(_, s)| s.inline_in_header) {
+        d.off += u64::from(inline_meta_off);
+    }
+    let inline_flag = if inline_stream { SIFT_PART_FLAG_INLINE_STREAM } else { 0 };
+    let hdr = SiftPartHeaderData {
+        magic: SIFT_PARTHDR_MAGIC,
+        version: opts.version,
+        nsec: secs.len() as u16,
+        crc32c: 0,
+        flags: opts.flags | inline_flag,
+        part_gen: opts.part_gen,
+        part_id: opts.part_id,
+        level: opts.level,
+        ncols: opts.ncols,
+        nrows: opts.nrows,
         stream_bytes,
-        &extents,
-        ninline,
+        ngranules: opts.ngranules,
+        granule_rows: opts.granule_rows,
+        min_xid: opts.min_xid,
+        max_xid: opts.max_xid,
+        total_extents: extents.len() as u32,
+        ninline_extents: ninline,
         extlist_blk,
-        inline_bytes,
-        inline_stream,
-    )?;
-    let commit_proof = write_pages_xlog(host, rel, &[(hdr_blk, hdr_page)])?;
-    let last_lsn = commit_proof.as_ref().map_or(0, CommitProof::lsn);
+        inline_meta_off,
+        inline_meta_len: inline_bytes,
+        secdir_off: SiftPartHeaderData::WIRE_SIZE as u32,
+        extents_off: fixed,
+        fmt21_flags,
+    };
+    let header_extents = &extents[..ninline as usize];
+    let header_blk = write_page(sink, |page| fill_header_page(page, &hdr, &secs, &dir, header_extents))?;
+    sink.flush()?;
 
     let nbytes = if inline_stream { u64::from(fixed + inline_bytes) } else { stream_bytes + u64::from(inline_bytes) };
     Ok(PartWriteResult {
-        header_blk: hdr_blk,
+        header_blk,
         hdr_version: opts.version,
         fmt21_flags,
         req_compat,
         inline_stream,
         total_extents: extents.len() as u32,
-        extlist_pages: extlist_pages.len() as u32,
+        extlist_pages,
         data_pages: npages,
         nbytes,
-        last_lsn,
-        commit_proof,
     })
 }
 

@@ -12,6 +12,7 @@ sift-host = { workspace = true }
 sift-codec = { workspace = true }
 sift-f2-wire = { workspace = true }
 sift-granule = { workspace = true }
+sift-page = { workspace = true }
 
 [lints]
 workspace = true

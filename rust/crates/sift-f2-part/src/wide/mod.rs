@@ -397,7 +397,14 @@ macro_rules! impl_wide_item {
     };
 }
 
-impl_wide_item!(SiftWideStreamLoc, SiftWideNonGranSeg, SiftWideGranIdx, SiftWideChunkLoc, SiftWideAdaptiveMark,);
+impl_wide_item!(
+    SiftWideStreamLoc,
+    SiftWideNonGranSeg,
+    SiftWideGranIdx,
+    SiftWideChunkLoc,
+    SiftWideAdaptiveMark,
+    SiftWideBlockDesc,
+);
 
 pub(crate) fn decode_wide_items<T: WideWireItem>(
     blob: &[u8],

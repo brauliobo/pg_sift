@@ -1,40 +1,42 @@
 //! Format 2.1 wide column-stream part reader (`src/col/f2/part/wide.c`).
 
-use std::cell::RefCell;
-
-use sift_f2_wire::page::{Crc32cHasher, crc32c, payload_bytes};
-use sift_f2_wire::tags::{SIFT_SEC_FLAG_INLINE, SiftSectionTag};
-use sift_host::{RelHandle, SiftError};
+use sift_f2_wire::page::{Crc32cHasher, crc32c};
+use sift_f2_wire::tags::SiftSectionTag;
+use sift_host::SiftError;
+use sift_page::ByteSource;
 
 use super::{
     SIFT_WIDE_BLOCK_SIZE, SIFT_WIDE_FORMAT_VER, SIFT_WIDE_FORMAT_VER_1, SIFT_WIDE_IDX_MAGIC, SIFT_WIDE_META_MAGIC,
     SIFT_WIDE_STREAM_HDR, SIFT_WIDE_STREAM_MAGIC, SiftWideAdaptiveMark, SiftWideBlockDesc, SiftWideChunkLoc,
     SiftWideGranIdx, SiftWideMeta, SiftWideNonGranSeg, SiftWideStreamHdr, SiftWideStreamLoc, WideIdxHdr,
 };
-use crate::container::Part;
 use crate::sec_comp::{SecCompAlg, host_decompress};
-use crate::{PartHost, corrupt, range_within};
+use crate::{Codecs, corrupt, range_within};
 
-#[derive(Clone, Debug, Default)]
-struct WideStreamDir {
-    loaded: bool,
+#[derive(Debug)]
+struct StreamDir {
     hdr: SiftWideStreamHdr,
     blocks: Vec<SiftWideBlockDesc>,
 }
 
-/// Runtime opened Format 2.1 wide column-stream part (`SiftWidePart`).
-///
-/// Loads per-column stream directories strictly on demand so reading a subset
-/// of columns touches ZERO blocks of unprojected columns.
-#[derive(Clone, Debug)]
-pub struct WidePart {
-    pub meta: SiftWideMeta,
-    pub streams: Vec<SiftWideStreamLoc>,
-    dirs: RefCell<Vec<WideStreamDir>>,
-    pub nongran: Vec<SiftWideNonGranSeg>,
-    pub granules: Vec<SiftWideGranIdx>,
-    pub chunks: Vec<SiftWideChunkLoc>,
-    pub marks: Vec<SiftWideAdaptiveMark>,
+#[derive(Debug)]
+struct DecodedBlock {
+    slot: usize,
+    index: usize,
+    bytes: Vec<u8>,
+}
+
+/// The body of a wide part: one stream of blocks per column. The directory of a stream is read
+/// when the stream is first used, so columns that are not read cost nothing.
+#[derive(Debug)]
+pub(crate) struct WidePart {
+    meta: SiftWideMeta,
+    streams: Vec<SiftWideStreamLoc>,
+    dirs: Vec<Option<StreamDir>>,
+    recent: Option<DecodedBlock>,
+    nongran: Vec<SiftWideNonGranSeg>,
+    granules: Vec<SiftWideGranIdx>,
+    chunks: Vec<SiftWideChunkLoc>,
 }
 
 #[inline]
@@ -43,17 +45,9 @@ fn stream_slot_of(stream_id: u32) -> usize {
 }
 
 impl WidePart {
-    /// Opens a Format 2.1 wide part from its inline `SEC_WIDE_STREAMS` metadata
-    /// and its `SFWI` footer index stored in the part's extents.
-    pub fn open<H: PartHost>(host: &H, rel: RelHandle, part: &Part) -> Result<Self, SiftError> {
-        let sec = part
-            .section_tag(SiftSectionTag::SecWideStreams)
-            .ok_or_else(|| corrupt("wide part is missing SEC_WIDE_STREAMS"))?;
-        if sec.len as usize != SiftWideMeta::WIRE_SIZE || (sec.flags & SIFT_SEC_FLAG_INLINE) == 0 {
-            return Err(corrupt("wide part SEC_WIDE_STREAMS must be inline 80 bytes"));
-        }
-        let m_off = sec.off as usize;
-        let m = SiftWideMeta::decode(&part.inline_payload[m_off..m_off + SiftWideMeta::WIRE_SIZE])?;
+    /// `meta` is the section that describes the streams, `phys` the pages of the part.
+    pub(crate) fn open(meta: &[u8], phys: &mut dyn ByteSource) -> Result<Self, SiftError> {
+        let m = SiftWideMeta::decode(meta)?;
         let mut check = m;
         check.crc32c = 0;
         let mut cbuf = [0u8; SiftWideMeta::WIRE_SIZE];
@@ -66,8 +60,7 @@ impl WidePart {
             return Err(corrupt("wide part SEC_WIDE_STREAMS metadata is corrupted"));
         }
 
-        let total_pages: u64 = part.extents.iter().map(|e| u64::from(e.nblocks)).sum();
-        if payload_bytes(total_pages) < m.phys_bytes
+        if phys.len() < m.phys_bytes
             || (m.idx_phys_len as usize) < WideIdxHdr::WIRE_SIZE
             || !range_within(m.idx_phys_off, m.idx_phys_len, m.phys_bytes)
         {
@@ -75,7 +68,7 @@ impl WidePart {
         }
 
         let mut blob = vec![0u8; m.idx_phys_len as usize];
-        part.read_phys_bytes(host, rel, m.idx_phys_off, &mut blob)?;
+        phys.read(m.idx_phys_off, &mut blob)?;
         let ih = WideIdxHdr::decode(&blob)?;
         if ih.magic != SIFT_WIDE_IDX_MAGIC
             || ih.version != m.version
@@ -113,30 +106,20 @@ impl WidePart {
         let nongran = super::decode_wide_items(&blob, &mut pos, ih.n_nongran as usize)?;
         let granules = super::decode_wide_items(&blob, &mut pos, ih.ngranules as usize)?;
         let chunks = super::decode_wide_items(&blob, &mut pos, ih.n_chunks as usize)?;
-        let marks = super::decode_wide_items(&blob, &mut pos, ih.n_marks as usize)?;
+        let _marks: Vec<SiftWideAdaptiveMark> = super::decode_wide_items(&blob, &mut pos, ih.n_marks as usize)?;
 
-        let dirs = vec![WideStreamDir::default(); ih.nstreams as usize + 1];
-        Ok(Self { meta: m, streams, dirs: RefCell::new(dirs), nongran, granules, chunks, marks })
+        let dirs = streams.iter().map(|_| None).collect();
+        Ok(Self { meta: m, streams, dirs, recent: None, nongran, granules, chunks })
     }
 
-    fn ensure_stream_dir<H: PartHost>(
-        &self,
-        host: &H,
-        rel: RelHandle,
-        part: &Part,
-        stream_id: u32,
-    ) -> Result<(SiftWideStreamHdr, Vec<SiftWideBlockDesc>), SiftError> {
+    /// Loads the directory of a stream and returns its slot.
+    fn load_dir(&mut self, phys: &mut dyn ByteSource, stream_id: u32) -> Result<usize, SiftError> {
         let slot = stream_slot_of(stream_id);
-        if slot >= self.streams.len() {
-            return Err(corrupt(format!("wide stream id {stream_id} out of range")));
+        match self.dirs.get(slot) {
+            None => return Err(corrupt(format!("wide stream id {stream_id} out of range"))),
+            Some(Some(_)) => return Ok(slot),
+            Some(None) => {}
         }
-        {
-            let dirs = self.dirs.borrow();
-            if dirs[slot].loaded {
-                return Ok((dirs[slot].hdr, dirs[slot].blocks.clone()));
-            }
-        }
-
         let loc = self.streams[slot];
         if (loc.phys_len as usize) < SiftWideStreamHdr::WIRE_SIZE
             || !range_within(loc.phys_off, loc.phys_len, self.meta.phys_bytes)
@@ -144,7 +127,7 @@ impl WidePart {
             return Err(corrupt(format!("wide stream {stream_id} extent range invalid")));
         }
         let mut hbuf = [0u8; SiftWideStreamHdr::WIRE_SIZE];
-        part.read_phys_bytes(host, rel, loc.phys_off, &mut hbuf)?;
+        phys.read(loc.phys_off, &mut hbuf)?;
         let hdr = SiftWideStreamHdr::decode(&hbuf)?;
         if hdr.magic != SIFT_WIDE_STREAM_MAGIC || hdr.version != self.meta.version || hdr.stream_id != stream_id {
             return Err(corrupt(format!("wide stream {stream_id} has invalid header")));
@@ -156,9 +139,7 @@ impl WidePart {
             return Err(corrupt(format!("wide stream {stream_id} block directory invalid")));
         }
         let mut dbuf = vec![0u8; dir_bytes];
-        if dir_bytes > 0 {
-            part.read_phys_bytes(host, rel, loc.phys_off + SiftWideStreamHdr::WIRE_SIZE as u64, &mut dbuf)?;
-        }
+        phys.read(loc.phys_off + SiftWideStreamHdr::WIRE_SIZE as u64, &mut dbuf)?;
 
         let mut hcheck = hdr;
         hcheck.crc32c = 0;
@@ -173,37 +154,37 @@ impl WidePart {
             return Err(corrupt(format!("wide stream {stream_id} header checksum mismatch")));
         }
 
-        let mut blocks = Vec::with_capacity(hdr.nblocks as usize);
-        for i in 0..(hdr.nblocks as usize) {
-            let off = i * SiftWideBlockDesc::WIRE_SIZE;
-            blocks.push(SiftWideBlockDesc::decode(&dbuf[off..off + SiftWideBlockDesc::WIRE_SIZE])?);
-        }
-
-        let mut dirs = self.dirs.borrow_mut();
-        dirs[slot] = WideStreamDir { loaded: true, hdr, blocks: blocks.clone() };
-        Ok((hdr, blocks))
+        let blocks = super::decode_wide_items(&dbuf, &mut 0, hdr.nblocks as usize)?;
+        self.dirs[slot] = Some(StreamDir { hdr, blocks });
+        Ok(slot)
     }
 
-    fn load_block<H: PartHost>(
+    fn dir(&self, slot: usize) -> Result<&StreamDir, SiftError> {
+        let dir = self.dirs.get(slot).and_then(Option::as_ref);
+        dir.ok_or_else(|| corrupt(format!("wide stream slot {slot} is not loaded")))
+    }
+
+    fn load_block<C: Codecs>(
         &self,
-        host: &H,
-        rel: RelHandle,
-        part: &Part,
-        loc: SiftWideStreamLoc,
-        bd: &SiftWideBlockDesc,
-        block_idx: u32,
+        codecs: &C,
+        phys: &mut dyn ByteSource,
+        slot: usize,
+        block_idx: usize,
     ) -> Result<Vec<u8>, SiftError> {
-        let phys_off = loc.phys_off + bd.file_off;
+        let loc = self.streams[slot];
+        let bd = self.dir(slot)?.blocks.get(block_idx);
+        let bd = bd.ok_or_else(|| corrupt("wide block index out of range"))?;
         if bd.raw_len > self.meta.block_size || !range_within(bd.file_off, u64::from(bd.comp_len), loc.phys_len) {
             return Err(corrupt(format!("wide block {block_idx} bounds invalid")));
         }
+        let phys_off = loc.phys_off + bd.file_off;
         let mut out = vec![0u8; bd.raw_len as usize];
         match SecCompAlg::from_u16(bd.alg) {
             Some(SecCompAlg::None) => {
                 if bd.comp_len != bd.raw_len {
                     return Err(corrupt(format!("wide block {block_idx} uncompressed length mismatch")));
                 }
-                part.read_phys_bytes(host, rel, phys_off, &mut out)?;
+                phys.read(phys_off, &mut out)?;
                 if crc32c(&out) != bd.crc32c {
                     return Err(corrupt(format!("wide block {block_idx} CRC mismatch")));
                 }
@@ -211,58 +192,71 @@ impl WidePart {
             }
             Some(alg @ (SecCompAlg::Lz4 | SecCompAlg::Zstd)) => {
                 let mut comp = vec![0u8; bd.comp_len as usize];
-                part.read_phys_bytes(host, rel, phys_off, &mut comp)?;
+                phys.read(phys_off, &mut comp)?;
                 if crc32c(&comp) != bd.crc32c {
                     return Err(corrupt(format!("wide block {block_idx} compressed CRC mismatch")));
                 }
-                host_decompress(host, alg, &comp, &mut out, SiftSectionTag::SecWideStreams as u16, Some(block_idx))?;
+                host_decompress(
+                    codecs,
+                    alg,
+                    &comp,
+                    &mut out,
+                    SiftSectionTag::SecWideStreams as u16,
+                    Some(block_idx as u32),
+                )?;
                 Ok(out)
             }
             None => Err(corrupt(format!("wide block {block_idx} has unknown compression alg {}", bd.alg))),
         }
     }
 
-    fn read_stream_span<H: PartHost>(
-        &self,
-        host: &H,
-        rel: RelHandle,
-        part: &Part,
+    fn read_stream<C: Codecs>(
+        &mut self,
+        codecs: &C,
+        phys: &mut dyn ByteSource,
         stream_id: u32,
-        mut raw_off: u64,
+        raw_off: u64,
         dst: &mut [u8],
     ) -> Result<(), SiftError> {
-        if dst.is_empty() {
-            return Ok(());
+        let slot = self.load_dir(phys, stream_id)?;
+        let raw_bytes = self.dir(slot)?.hdr.raw_bytes;
+        if !range_within(raw_off, dst.len() as u64, raw_bytes) {
+            return Err(corrupt(format!("wide stream {stream_id} read past {raw_bytes} bytes")));
         }
-        let (hdr, blocks) = self.ensure_stream_dir(host, rel, part, stream_id)?;
-        if !range_within(raw_off, dst.len() as u64, hdr.raw_bytes) {
-            return Err(corrupt(format!("wide stream {stream_id} read past {} bytes", hdr.raw_bytes)));
-        }
-        let loc = self.streams[stream_slot_of(stream_id)];
-        let bs = u64::from(self.meta.block_size);
-        let mut out_pos = 0usize;
-        let mut rem = dst.len();
-        while rem > 0 {
-            let bidx = (raw_off / bs) as u32;
-            let boff = (raw_off % bs) as usize;
-            let take = rem.min(self.meta.block_size as usize - boff);
-            let bd = blocks.get(bidx as usize).ok_or_else(|| corrupt("wide block index out of range"))?;
-            let decoded = self.load_block(host, rel, part, loc, bd, bidx)?;
-            dst[out_pos..out_pos + take].copy_from_slice(&decoded[boff..boff + take]);
-            raw_off += take as u64;
-            out_pos += take;
-            rem -= take;
+        let size = self.meta.block_size as usize;
+        let (mut index, mut at) = ((raw_off / size as u64) as usize, (raw_off % size as u64) as usize);
+        let mut rest = dst;
+        while !rest.is_empty() {
+            let (part, later) = rest.split_at_mut(rest.len().min(size - at));
+            let bytes = self.block(codecs, phys, slot, index)?.get(at..at + part.len());
+            part.copy_from_slice(bytes.ok_or_else(|| corrupt(format!("wide block {index} is short")))?);
+            (index, at, rest) = (index + 1, 0, later);
         }
         Ok(())
     }
 
+    /// The decoded bytes of a block. The last one is kept, as neighbouring chunks share blocks.
+    fn block<C: Codecs>(
+        &mut self,
+        codecs: &C,
+        phys: &mut dyn ByteSource,
+        slot: usize,
+        index: usize,
+    ) -> Result<&[u8], SiftError> {
+        let kept = self.recent.take().filter(|block| (block.slot, block.index) == (slot, index));
+        let block = match kept {
+            Some(block) => block,
+            None => DecodedBlock { slot, index, bytes: self.load_block(codecs, phys, slot, index)? },
+        };
+        Ok(&self.recent.insert(block).bytes)
+    }
+
     /// Reads logical bytes `[off, off + dst.len())` by touching ONLY the streams
     /// whose chunks overlap the requested byte interval.
-    pub fn read_bytes<H: PartHost>(
-        &self,
-        host: &H,
-        rel: RelHandle,
-        part: &Part,
+    pub(crate) fn read<C: Codecs>(
+        &mut self,
+        codecs: &C,
+        phys: &mut dyn ByteSource,
         off: u64,
         dst: &mut [u8],
     ) -> Result<(), SiftError> {
@@ -271,16 +265,16 @@ impl WidePart {
         }
         dst.fill(0);
         let end = off + dst.len() as u64;
-        for ng in &self.nongran {
+        for i in 0..self.nongran.len() {
+            let ng = self.nongran[i];
             let s_lo = off.max(ng.virt_off);
             let s_hi = end.min(ng.virt_off + ng.len);
             if s_lo < s_hi {
                 let d0 = (s_lo - off) as usize;
                 let dlen = (s_hi - s_lo) as usize;
-                self.read_stream_span(
-                    host,
-                    rel,
-                    part,
+                self.read_stream(
+                    codecs,
+                    phys,
                     SIFT_WIDE_STREAM_HDR,
                     ng.hdr_raw_off + (s_lo - ng.virt_off),
                     &mut dst[d0..d0 + dlen],
@@ -294,7 +288,8 @@ impl WidePart {
             return Ok(());
         }
         let lo = self.granules.partition_point(|gi| gi.virt_off + u64::from(gi.data_len) <= off);
-        for gi in &self.granules[lo..] {
+        for g in lo..self.granules.len() {
+            let gi = self.granules[g];
             if gi.virt_off >= end {
                 break;
             }
@@ -309,10 +304,9 @@ impl WidePart {
                 let h_hi = rel_hi.min(gi.hdr_len);
                 let d0 = (g_lo - off) as usize;
                 let dlen = (h_hi - rel_lo) as usize;
-                self.read_stream_span(
-                    host,
-                    rel,
-                    part,
+                self.read_stream(
+                    codecs,
+                    phys,
                     SIFT_WIDE_STREAM_HDR,
                     gi.hdr_raw_off + u64::from(rel_lo),
                     &mut dst[d0..d0 + dlen],
@@ -322,9 +316,13 @@ impl WidePart {
                 continue;
             }
             let cbase = gi.chunk_base as usize;
-            let cs = &self.chunks[cbase..cbase + gi.nchunks_stored as usize];
-            let first = cs.partition_point(|c| c.virt_off + c.len <= rel_lo);
-            for cl in &cs[first..] {
+            let end_chunk = cbase + gi.nchunks_stored as usize;
+            let Some(cs) = self.chunks.get(cbase..end_chunk) else {
+                return Err(corrupt(format!("wide granule {g} names chunks past the index")));
+            };
+            let first = cbase + cs.partition_point(|c| c.virt_off + c.len <= rel_lo);
+            for c in first..end_chunk {
+                let cl = self.chunks[c];
                 if cl.virt_off >= rel_hi {
                     break;
                 }
@@ -333,10 +331,9 @@ impl WidePart {
                 if c_lo < c_hi {
                     let d0 = ((gi.virt_off + u64::from(c_lo)) - off) as usize;
                     let dlen = (c_hi - c_lo) as usize;
-                    self.read_stream_span(
-                        host,
-                        rel,
-                        part,
+                    self.read_stream(
+                        codecs,
+                        phys,
                         u32::from(cl.stream_id),
                         cl.raw_off + u64::from(c_lo - cl.virt_off),
                         &mut dst[d0..d0 + dlen],
@@ -347,45 +344,42 @@ impl WidePart {
         Ok(())
     }
 
-    /// Full `sift.check()` verification of every wide stream, block checksum,
-    /// decompression, and chunk reference (`sift_wide_check`).
-    pub fn check<H: PartHost>(&self, host: &H, rel: RelHandle, part: &Part) -> Result<(), SiftError> {
+    /// Reads every block of every stream and checks that each chunk lies in its stream.
+    pub(crate) fn check<C: Codecs>(&mut self, codecs: &C, phys: &mut dyn ByteSource) -> Result<(), SiftError> {
         if self.meta.block_size != SIFT_WIDE_BLOCK_SIZE {
             return Err(corrupt("wide part block size must be 65536"));
         }
         for slot in 0..self.streams.len() {
-            if self.streams[slot].phys_len == 0 {
-                continue;
-            }
-            let sid = if slot == 0 { SIFT_WIDE_STREAM_HDR } else { (slot - 1) as u32 };
-            let (hdr, blocks) = self.ensure_stream_dir(host, rel, part, sid)?;
-            let data_base =
-                (SiftWideStreamHdr::WIRE_SIZE + (hdr.nblocks as usize) * SiftWideBlockDesc::WIRE_SIZE) as u64;
-            let mut raw_total = 0u64;
-            for (bidx, bd) in blocks.iter().enumerate() {
-                let bidx_u32 = bidx as u32;
-                if bd.file_off < data_base || (bidx_u32 + 1 < hdr.nblocks && bd.raw_len != self.meta.block_size) {
-                    return Err(corrupt(format!("wide stream {sid} block {bidx} invalid offset or length")));
-                }
-                let decoded = self.load_block(host, rel, part, self.streams[slot], bd, bidx_u32)?;
-                raw_total += decoded.len() as u64;
-            }
-            if raw_total != hdr.raw_bytes {
-                return Err(corrupt(format!("wide stream {sid} raw bytes mismatch: {raw_total} vs {}", hdr.raw_bytes)));
+            if self.streams[slot].phys_len > 0 {
+                self.check_stream(codecs, phys, slot)?;
             }
         }
-        let dirs = self.dirs.borrow();
-        for (i, cl) in self.chunks.iter().enumerate() {
-            if cl.len == 0 {
-                continue;
-            }
-            let slot = stream_slot_of(u32::from(cl.stream_id));
-            if slot >= dirs.len()
-                || !dirs[slot].loaded
-                || !range_within(cl.raw_off, u64::from(cl.len), dirs[slot].hdr.raw_bytes)
-            {
+        for (i, cl) in self.chunks.iter().enumerate().filter(|(_, cl)| cl.len > 0) {
+            let dir = self.dir(stream_slot_of(u32::from(cl.stream_id)))?;
+            if !range_within(cl.raw_off, u64::from(cl.len), dir.hdr.raw_bytes) {
                 return Err(corrupt(format!("wide chunk {i} exceeds stream {} raw bytes", cl.stream_id)));
             }
+        }
+        Ok(())
+    }
+
+    fn check_stream<C: Codecs>(&mut self, codecs: &C, phys: &mut dyn ByteSource, slot: usize) -> Result<(), SiftError> {
+        let stream_id = slot.checked_sub(1).map_or(SIFT_WIDE_STREAM_HDR, |id| id as u32);
+        self.load_dir(phys, stream_id)?;
+        let dir = self.dir(slot)?;
+        let (last, raw_bytes) = (dir.blocks.len().saturating_sub(1), dir.hdr.raw_bytes);
+        let data = (SiftWideStreamHdr::WIRE_SIZE + dir.blocks.len() * SiftWideBlockDesc::WIRE_SIZE) as u64;
+        let whole = self.meta.block_size;
+        let fits = |(i, bd): (usize, &SiftWideBlockDesc)| bd.file_off >= data && (i == last || bd.raw_len == whole);
+        if let Some(bad) = dir.blocks.iter().enumerate().position(|block| !fits(block)) {
+            return Err(corrupt(format!("wide stream {stream_id} block {bad} invalid offset or length")));
+        }
+        let mut total = 0;
+        for index in 0..dir.blocks.len() {
+            total += self.load_block(codecs, phys, slot, index)?.len() as u64;
+        }
+        if total != raw_bytes {
+            return Err(corrupt(format!("wide stream {stream_id} raw bytes mismatch: {total} vs {raw_bytes}")));
         }
         Ok(())
     }

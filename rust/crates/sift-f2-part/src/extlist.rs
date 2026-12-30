@@ -1,50 +1,29 @@
-//! Indirect extent lists (`SIFT_PT_EXTLIST`, `EXT2`), block allocation traits,
-//! `ShadowDisk` adapter, and preferred extent placement (`preferred.c`).
+//! Indirect extent lists (`SIFT_PT_EXTLIST`, `EXT2`).
 
-use sift_abi::SIFT_RS_BLCKSZ;
-use sift_f2_wire::page::{BLCKSZ, PageReader, PageWriter, SIFT_PAGE_PAYLOAD, SiftPageType};
-use sift_host::{RelHandle, SiftError};
+use sift_f2_wire::page::{PageWriter, SIFT_PAGE_PAYLOAD, SiftPageType};
+use sift_host::{BlockNo, SiftError};
+use sift_page::{Extent, PageBytes, PageSink, PageSource};
 
-use crate::{INVALID_BLOCK_NUMBER, PartHost, corrupt, invalid, le, write_pages_xlog};
+use crate::container::on_page;
+use crate::{INVALID_BLOCK_NUMBER, corrupt, invalid, le};
 
 /// Magic word for `SIFT_PT_EXTLIST` pages (`"EXT2"`).
 pub(crate) const SIFT_EXTLIST_MAGIC: u32 = 0x4558_5432;
 
 /// Maximum extents stored per `SIFT_PT_EXTLIST` page (`(8152 - 24) / 8 == 1016`).
-pub const SIFT_EXTLIST_CAP: usize = (SIFT_PAGE_PAYLOAD - SiftExtentListPageData::HDR_SIZE) / SiftExtent::WIRE_SIZE;
+pub const SIFT_EXTLIST_CAP: usize = (SIFT_PAGE_PAYLOAD - SiftExtentListPageData::HDR_SIZE) / EXTENT_SIZE;
 
-/// 8-byte contiguous extent descriptor (`SiftExtent`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftExtent {
-    pub start: u32,
-    pub nblocks: u32,
+pub(crate) const EXTENT_SIZE: usize = 8;
+
+pub(crate) fn extents_at(bytes: &[u8]) -> impl Iterator<Item = Extent> + '_ {
+    let at = |b: &[u8; EXTENT_SIZE]| Extent { start: le::u32_at(b, 0), nblocks: le::u32_at(b, 4) };
+    bytes.as_chunks().0.iter().map(at)
 }
 
-const _: () = assert!(core::mem::size_of::<SiftExtent>() == 8);
-
-impl SiftExtent {
-    pub const WIRE_SIZE: usize = 8;
-
-    #[inline]
-    pub const fn new(start: u32, nblocks: u32) -> Self {
-        Self { start, nblocks }
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        if bytes.len() < Self::WIRE_SIZE {
-            return Err(corrupt("SiftExtent truncated"));
-        }
-        Ok(Self { start: le::u32_at(bytes, 0), nblocks: le::u32_at(bytes, 4) })
-    }
-
-    pub fn encode(self, dst: &mut [u8]) -> Result<(), SiftError> {
-        if dst.len() < Self::WIRE_SIZE {
-            return Err(invalid("SiftExtent output buffer too short"));
-        }
-        le::put_u32_at(dst, 0, self.start);
-        le::put_u32_at(dst, 4, self.nblocks);
-        Ok(())
+pub(crate) fn put_extents(dst: &mut [u8], extents: &[Extent]) {
+    for (cell, e) in dst.as_chunks_mut::<EXTENT_SIZE>().0.iter_mut().zip(extents) {
+        le::put_u32_at(cell, 0, e.start);
+        le::put_u32_at(cell, 4, e.nblocks);
     }
 }
 
@@ -93,75 +72,31 @@ impl SiftExtentListPageData {
     }
 }
 
-/// Block allocator abstraction for writing immutable parts and extent lists.
-pub trait PageAlloc {
-    /// Allocates a contiguous run of `nblocks` blocks (`nblocks >= 1`).
-    fn alloc_extent(&mut self, nblocks: u32) -> Result<SiftExtent, SiftError>;
-
-    /// Allocates a single metadata page (header, extlist, or packed page).
-    fn alloc_meta_page(&mut self) -> Result<u32, SiftError> {
-        Ok(self.alloc_extent(1)?.start)
-    }
+/// Fills one new page with `fill` and writes it to a block of its own.
+pub(crate) fn write_page<K: PageSink>(
+    sink: &mut K,
+    fill: impl FnOnce(&mut PageBytes) -> Result<(), SiftError>,
+) -> Result<u32, SiftError> {
+    let block = sink.reserve(1, 1)?.start;
+    let mut page = sink.new_page()?;
+    page.fill(0);
+    fill(&mut page)?;
+    sink.write(BlockNo::new(block), page)?;
+    Ok(block)
 }
 
-impl<A: PageAlloc + ?Sized> PageAlloc for &mut A {
-    fn alloc_extent(&mut self, nblocks: u32) -> Result<SiftExtent, SiftError> {
-        (**self).alloc_extent(nblocks)
-    }
-
-    fn alloc_meta_page(&mut self) -> Result<u32, SiftError> {
-        (**self).alloc_meta_page()
-    }
-}
-
-/// Allocates `npages` stream blocks in chunks of at most `max_chunk`, preferring
-/// `preferred` extents when wrapped.
-pub(crate) fn alloc_stream_extents<A: PageAlloc>(
-    alloc: &mut A,
-    mut npages: u64,
-    max_chunk: u32,
-) -> Result<Vec<SiftExtent>, SiftError> {
-    let chunk = max_chunk.max(1);
-    let mut out: Vec<SiftExtent> = Vec::new();
-    while npages > 0 {
-        let want = npages.min(u64::from(chunk)) as u32;
-        let ext = alloc.alloc_extent(want)?;
-        if ext.nblocks == 0 {
-            return Err(invalid("allocator returned 0-block extent"));
-        }
-        npages = npages.saturating_sub(u64::from(ext.nblocks));
-        if let Some(last) = out.last_mut()
-            && last.start.checked_add(last.nblocks) == Some(ext.start)
-            && u64::from(last.nblocks) + u64::from(ext.nblocks) <= u64::from(chunk)
-        {
-            last.nblocks += ext.nblocks;
-        } else {
-            out.push(ext);
-        }
-    }
-    Ok(out)
-}
-
-/// Writes an indirect extent list chain (`SIFT_PT_EXTLIST`, `EXT2`) for `extents`
-/// and returns `(head_blk, chain_page_blks)`.
-pub(crate) fn write_extlist<H: PartHost, A: PageAlloc>(
-    host: &H,
-    rel: RelHandle,
-    alloc: &mut A,
+/// Writes the extents that do not fit the part header, last page first, and returns the first
+/// page of the chain and how many it has.
+pub(crate) fn write_extlist<K: PageSink>(
+    sink: &mut K,
     part_gen: u64,
     part_id: u32,
-    extents: &[SiftExtent],
-) -> Result<(u32, Vec<u32>), SiftError> {
-    if extents.is_empty() {
-        return Ok((INVALID_BLOCK_NUMBER, Vec::new()));
-    }
-    let npages = extents.len().div_ceil(SIFT_EXTLIST_CAP);
-    let blks: Vec<_> = (0..npages).map(|_| alloc.alloc_meta_page()).collect::<Result<_, _>>()?;
-    let mut staged: Vec<(u32, [u8; SIFT_RS_BLCKSZ])> = Vec::with_capacity(npages);
-    for (p, chunk) in extents.chunks(SIFT_EXTLIST_CAP).enumerate() {
-        let mut page = [0u8; BLCKSZ];
-        let mut pw = PageWriter::init(&mut page, SiftPageType::ExtList, part_gen, part_id);
-        let next_blk = if p + 1 < npages { blks[p + 1] } else { INVALID_BLOCK_NUMBER };
+    extents: &[Extent],
+) -> Result<(u32, u32), SiftError> {
+    let mut next_blk = INVALID_BLOCK_NUMBER;
+    let pages = extents.chunks(SIFT_EXTLIST_CAP);
+    let npages = pages.len() as u32;
+    for chunk in pages.rev() {
         let hdr = SiftExtentListPageData {
             magic: SIFT_EXTLIST_MAGIC,
             nentries: chunk.len() as u16,
@@ -170,78 +105,57 @@ pub(crate) fn write_extlist<H: PartHost, A: PageAlloc>(
             next_blk,
             part_gen,
         };
-        let used = SiftExtentListPageData::HDR_SIZE + chunk.len() * SiftExtent::WIRE_SIZE;
-        {
-            let area = pw.payload_area_mut();
-            hdr.encode(&mut area[..SiftExtentListPageData::HDR_SIZE])?;
-            for (i, ext) in chunk.iter().enumerate() {
-                let off = SiftExtentListPageData::HDR_SIZE + i * SiftExtent::WIRE_SIZE;
-                ext.encode(&mut area[off..off + SiftExtent::WIRE_SIZE])?;
-            }
-        }
-        pw.set_used(used)?;
-        pw.seal()?;
-        staged.push((blks[p], page));
+        next_blk = write_page(sink, |page| {
+            let mut pw = PageWriter::init(page, SiftPageType::ExtList, part_gen, part_id);
+            let used = SiftExtentListPageData::HDR_SIZE + chunk.len() * EXTENT_SIZE;
+            let (head, entries) = pw.payload_area_mut()[..used].split_at_mut(SiftExtentListPageData::HDR_SIZE);
+            hdr.encode(head)?;
+            put_extents(entries, chunk);
+            pw.set_used(used)?;
+            pw.seal().map(drop)
+        })?;
     }
-    write_pages_xlog(host, rel, &staged)?;
-    Ok((blks[0], blks))
+    Ok((next_blk, npages))
 }
 
-/// Reads and validates an indirect extent list chain (`SIFT_PT_EXTLIST`, `EXT2`),
-/// returning `(extents, chain_page_blks)`.
-pub(crate) fn read_extlist<H: PartHost>(
-    host: &H,
-    rel: RelHandle,
-    head_blk: u32,
+/// Reads the `expected` extents of the chain that starts at `head`.
+pub(crate) fn read_extlist<S: PageSource>(
+    source: &S,
+    head: u32,
     part_gen: u64,
     part_id: u32,
-    expected_count: usize,
-) -> Result<(Vec<SiftExtent>, Vec<u32>), SiftError> {
-    if expected_count == 0 {
-        return Ok((Vec::new(), Vec::new()));
-    }
-    let mut out = Vec::with_capacity(expected_count);
-    let mut pages = Vec::new();
-    let mut blk = head_blk;
-    let mut raw = [0u8; BLCKSZ];
-    let max_hops = expected_count.div_ceil(SIFT_EXTLIST_CAP).saturating_add(16);
-
+    expected: usize,
+) -> Result<Vec<Extent>, SiftError> {
+    let mut out = Vec::with_capacity(expected);
+    let mut blk = head;
     while blk != INVALID_BLOCK_NUMBER {
-        if pages.len() >= max_hops {
-            return Err(corrupt("extent list chain exceeds expected length (cycle?)"));
-        }
-        host.read_page(rel, blk, &mut raw)?;
-        let pr = PageReader::open(&raw)?;
-        pr.expect(SiftPageType::ExtList, part_gen, part_id)?;
-        pr.verify_sum()?;
-        let payload = pr.payload();
-        let hdr = SiftExtentListPageData::decode(payload)?;
-        if hdr.magic != SIFT_EXTLIST_MAGIC
-            || hdr.flags != 0
-            || hdr.part_gen != part_gen
-            || hdr.nentries == 0
-            || usize::from(hdr.nentries) > SIFT_EXTLIST_CAP
-        {
-            return Err(corrupt(format!("block {blk}: extent list header is invalid for part {part_gen}")));
-        }
-        let n = usize::from(hdr.nentries);
-        let need = SiftExtentListPageData::HDR_SIZE + n * SiftExtent::WIRE_SIZE;
-        if payload.len() < need || out.len() + n > expected_count {
-            return Err(corrupt(format!("block {blk}: extent list entry count overflows part {part_gen}")));
-        }
-        for i in 0..n {
-            let off = SiftExtentListPageData::HDR_SIZE + i * SiftExtent::WIRE_SIZE;
-            out.push(SiftExtent::decode(&payload[off..off + SiftExtent::WIRE_SIZE])?);
-        }
-        pages.push(blk);
-        blk = hdr.next_blk;
+        blk = on_page(source, blk, SiftPageType::ExtList, part_gen, part_id, |pr| {
+            pr.expect(SiftPageType::ExtList, part_gen, part_id)?;
+            pr.verify_sum()?;
+            let payload = pr.payload();
+            let hdr = SiftExtentListPageData::decode(payload)?;
+            let n = usize::from(hdr.nentries);
+            if hdr.magic != SIFT_EXTLIST_MAGIC
+                || hdr.flags != 0
+                || hdr.part_gen != part_gen
+                || n == 0
+                || n > SIFT_EXTLIST_CAP
+            {
+                return Err(corrupt(format!("block {blk}: extent list header is invalid for part {part_gen}")));
+            }
+            let entries = payload[SiftExtentListPageData::HDR_SIZE..].get(..n * EXTENT_SIZE);
+            let Some(entries) = entries.filter(|_| out.len() + n <= expected) else {
+                return Err(corrupt(format!("block {blk}: extent list entry count overflows part {part_gen}")));
+            };
+            out.extend(extents_at(entries));
+            Ok(hdr.next_blk)
+        })?;
     }
-
-    if out.len() != expected_count {
+    if out.len() != expected {
         return Err(corrupt(format!(
-            "extent list of part {part_gen} holds {} extents, header says {expected_count}",
+            "extent list of part {part_gen} holds {} extents, header says {expected}",
             out.len()
         )));
     }
-    Ok((out, pages))
+    Ok(out)
 }

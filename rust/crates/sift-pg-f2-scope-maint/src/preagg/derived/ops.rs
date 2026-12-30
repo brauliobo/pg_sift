@@ -3,13 +3,13 @@ use crate::preagg::derived::abi::{DerivedBranchEntry, SiftDerivedRecord};
 use crate::preagg::derived::epochs::SiftDerivedEpoch;
 use core::ffi::c_int;
 use core::mem::size_of;
+pub use sift_abi::ffi::CSiftExtent as SiftExtentC;
 use sift_f2_derived::dir_codec::{
     BatchTailMetaNeedArgs, TailExtent, batch_tail_meta_need, claim_worker_cap, compute_tree_shape_levels,
     compute_unchanged_source_gens, fence_compare, filter_retained_previous_gens, least_loaded_worker,
     next_tail_shrink_cut, part_hi_block, plan_split_claims, take_tail_extents, v3_branch_bsearch,
 };
 use sift_f2_derived::record::DerivedRecord;
-pub use sift_f2_part::extlist::SiftExtent as SiftExtentC;
 use sift_f2_wire::epoch_wire::{DerivedBranchEntry as WireBranchEntry, SiftDerivedEpoch as WireEpoch};
 use sift_host::SiftError;
 const _: () = assert!(size_of::<SiftExtentC>() == 8);

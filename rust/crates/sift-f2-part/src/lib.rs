@@ -59,8 +59,8 @@ pub use agg_totals::{
     AggTotalsCol, AggTotalsHdr, GranSum, SIFT_AGG_TOTALS_MAGIC, SIFT_AGG_TOTALS_VERSION, SIFT_AGGTOT_F_HAS_EXC,
     SIFT_AGGTOT_F_HAS_MINMAX, SIFT_AGGTOT_F_OVERFLOW, i128_add_checked,
 };
-pub use container::{Part, PartWriteOpts, PartWriteResult, SecInput, open_part, write_part};
-pub use extlist::{PageAlloc, SIFT_EXTLIST_CAP, SiftExtent};
+pub use container::{Part, PartWriteOpts, PartWriteResult, SecInput, write_part};
+pub use extlist::SIFT_EXTLIST_CAP;
 pub use granule_state::{
     GranuleColDigest, GranuleState, GranuleStateHeader, SIFT_GRANULE_STATE_MAGIC, SIFT_GRANULE_STATE_VERSION,
     SIFT_GRANULE_STATE_VERSION_LEGACY, SIFT_GSTATE_DV_SETTLED, SIFT_GSTATE_EXACT_DIGEST, SIFT_GSTATE_HAS_DELTA,
@@ -96,40 +96,17 @@ pub use tid::{
 };
 pub use wide::SiftWideMeta;
 
-use sift_abi::SIFT_RS_BLCKSZ;
-use sift_host::{BlockNo, CommitProof, Host, RelHandle, SiftError, SiftPageValidator, XlogTx};
+use sift_host::{Host, SiftError};
 
-/// Storage, WAL, hashing, and compression host interface for `sift-f2-part`.
-///
-/// Blanket-implemented for every `sift_host::Host` (`ShadowDisk`, `MemHost`,
-/// `CAbiHost`) and for [`PinWin`] so bounded page-pin caching plugs directly
-/// into every part reader, verifier, and `PartView`.
-pub trait PartHost {
-    fn read_page(&self, rel: RelHandle, blkno: u32, dst: &mut [u8; SIFT_RS_BLCKSZ]) -> Result<(), SiftError>;
-
-    fn hash_bytes_ext(&self, data: &[u8], seed: u64) -> u64;
-
+/// The compression libraries that sections and wide blocks can use.
+pub trait Codecs {
     fn lz4_compress(&self, src: &[u8], dst: &mut [u8]) -> Result<usize, SiftError>;
     fn lz4_decompress(&self, src: &[u8], dst: &mut [u8]) -> Result<(), SiftError>;
     fn zstd_compress(&self, src: &[u8], level: i32, dst: &mut [u8]) -> Result<usize, SiftError>;
     fn zstd_decompress(&self, src: &[u8], dst: &mut [u8]) -> Result<(), SiftError>;
-
-    fn xlog_write_full_pages(
-        &self,
-        rel: RelHandle,
-        pages: &[(u32, [u8; SIFT_RS_BLCKSZ])],
-    ) -> Result<Option<CommitProof>, SiftError>;
 }
 
-impl<H: Host> PartHost for H {
-    fn read_page(&self, rel: RelHandle, blkno: u32, dst: &mut [u8; SIFT_RS_BLCKSZ]) -> Result<(), SiftError> {
-        Host::read_page(self, rel, blkno, dst)
-    }
-
-    fn hash_bytes_ext(&self, data: &[u8], seed: u64) -> u64 {
-        Host::hash_bytes_ext(self, data, seed)
-    }
-
+impl<H: Host> Codecs for H {
     fn lz4_compress(&self, src: &[u8], dst: &mut [u8]) -> Result<usize, SiftError> {
         Host::lz4_compress(self, src, dst)
     }
@@ -144,23 +121,6 @@ impl<H: Host> PartHost for H {
 
     fn zstd_decompress(&self, src: &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
         Host::zstd_decompress(self, src, dst)
-    }
-
-    fn xlog_write_full_pages(
-        &self,
-        rel: RelHandle,
-        pages: &[(u32, [u8; SIFT_RS_BLCKSZ])],
-    ) -> Result<Option<CommitProof>, SiftError> {
-        let mut last_proof = None;
-        for chunk in pages.chunks(sift_host::MAX_GENERIC_XLOG_PAGES) {
-            let mut tx = XlogTx::start(self, rel)?;
-            for &(blkno, ref page) in chunk {
-                let slot = tx.register_full(BlockNo::new(blkno))?;
-                tx.page_mut(slot).copy_from_slice(page);
-            }
-            last_proof = Some(tx.commit(&SiftPageValidator)?);
-        }
-        Ok(last_proof)
     }
 }
 
@@ -179,17 +139,6 @@ pub(crate) const fn rup8_u64(n: u64) -> u64 {
 pub(crate) use sift_abi::bytes::range_within;
 
 pub(crate) use sift_host::{corrupt_data, corrupt_index as corrupt, invalid_param as invalid, unsupported};
-
-/// Writes full-image pages through `PartHost` GenericXLog batches (at most 4 pages
-/// per WAL record matching `MAX_GENERIC_XLOG_PAGES`), validating every page
-/// layout before commit and returning the final [`CommitProof`].
-pub(crate) fn write_pages_xlog<H: PartHost>(
-    host: &H,
-    rel: RelHandle,
-    pages: &[(u32, [u8; SIFT_RS_BLCKSZ])],
-) -> Result<Option<CommitProof>, SiftError> {
-    host.xlog_write_full_pages(rel, pages)
-}
 
 pub(crate) mod le {
     pub(crate) use sift_abi::bytes::{

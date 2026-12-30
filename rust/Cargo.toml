@@ -161,6 +161,7 @@ sift-abi = { path = "crates/sift-abi" }
 sift-alloc = { path = "crates/sift-alloc" }
 sift-simd = { path = "crates/sift-simd" }
 sift-host = { path = "crates/sift-host" }
+sift-page = { path = "crates/sift-page" }
 sift-pg-sys = { path = "crates/sift-pg-sys" }
 sift-pg-base = { path = "crates/sift-pg-base" }
 sift-pg-core = { path = "crates/sift-pg-core" }
