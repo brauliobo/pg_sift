@@ -74,13 +74,13 @@ pub(crate) unsafe fn sift_r3_pg_proj_ctx_choose_env(
     c: &crate::proj::ctx_key::CSiftAggProjCtx,
     cost_out: &mut sift_pg_agg_exec::f2_proj::CSiftAggProjCost,
     base_order_out: &mut sift_pg_agg_exec::f2_proj::CSiftProjSpec,
-) -> c_int {
+) -> Result<c_int, SiftError> {
     unsafe {
         let h = &*c.h.cast::<CSiftAggProjHost>();
         let store = &*h.store;
         let ce = cbs_ext();
         let mut icr = expr::F2AsIndexCost::default();
-        let _ = pg_try(|eb| sift_f2as_index_cost(&mut icr, eb));
+        pg_try(|eb| sift_f2as_index_cost(&mut icr, eb))?;
         cost_out.seq_page = ce.sequential_page;
         cost_out.random_page = ce.random_page;
         cost_out.cpu_tuple = ce.cpu_tuple;
@@ -95,7 +95,7 @@ pub(crate) unsafe fn sift_r3_pg_proj_ctx_choose_env(
             kp.desc = (u32::from(sf) & SIFT_KEY_DESC) != 0;
             kp.nulls_first = (u32::from(sf) & SIFT_KEY_NULLS_FIRST) != 0;
         }
-        store.ncols
+        Ok(store.ncols)
     }
 }
 pub(crate) unsafe fn sift_r3_pg_proj_rest_stage_and_slabs(

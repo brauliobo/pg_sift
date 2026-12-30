@@ -404,10 +404,8 @@ unsafe fn two_preagg_try_cube(
             }
             Ok(true)
         })();
-        if !sync && !queued {
-            two_preagg_batch_return_cx(ctx, gran_cx);
-        }
-        let done = run_res?;
+        let returned = if !sync && !queued { two_preagg_batch_return_cx(ctx, gran_cx) } else { Ok(()) };
+        let done = crate::common::closed(run_res, returned)?;
         if done && !dry_run {
             ctx.gran_partial = ctx.mplan.partial && ctx.mplan.any_boundary;
             two_preagg_pair_note_gran(ctx, o);

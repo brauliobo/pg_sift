@@ -1,4 +1,4 @@
-use crate::common::{MemoryContextReset, call_eb};
+use crate::common::{MemoryContextReset, call_eb, closed};
 use crate::consts::SIFT_KEY_PLAN_FULL;
 use crate::leaf::pg_req::{
     expr, f2_attr_info, f2_palloc_in, f2_slot_op, scan, sift_f2as_build_keys, sift_f2as_cursor_close,
@@ -495,12 +495,8 @@ pub(crate) unsafe fn sift_r3_pg_sort_cursor_on_seek(
         MemoryContextReset(seek_cx);
         match seek_res {
             Ok(seeked) => Ok((cur.cast(), seeked)),
-            Err(e) => {
-                if !cur.is_null() {
-                    let _ = sift_r3_pg_sort_cursor_close(cur.cast());
-                }
-                Err(e)
-            }
+            Err(e) if cur.is_null() => Err(e),
+            Err(e) => closed(Err(e), sift_r3_pg_sort_cursor_close(cur.cast())),
         }
     }
 }

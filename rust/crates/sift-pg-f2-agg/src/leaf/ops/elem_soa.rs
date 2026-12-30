@@ -161,12 +161,10 @@ pub(crate) unsafe fn sift_f2e_pg_pin_zones(
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.arg0.cast())
 }
-pub(crate) unsafe fn sift_f2e_pg_topk_mem_new() -> *mut c_void {
+pub(crate) fn sift_f2e_pg_topk_mem_new() -> Result<*mut c_void, SiftError> {
     let mut a = leaf::primitives::MemInit38::default();
-    if pg_try(|eb| unsafe { a.call(eb) }).is_err() {
-        return ptr::null_mut();
-    }
-    a.arg0.cast()
+    pg_try(|eb| unsafe { a.call(eb) })?;
+    Ok(a.arg0.cast())
 }
 pub(crate) unsafe fn sift_f2e_pg_topk_mem_end(mem: *mut u8) {
     let _a = unsafe { leaf::primitives::MemEnd39::new(mem.cast()).query() };
@@ -175,12 +173,10 @@ pub(crate) unsafe fn sift_f2e_pg_topk_mem_would_exceed(mem: *mut u8, extra: usiz
     let a = unsafe { leaf::primitives::MemWouldExceed::new(mem.cast(), extra as u64).query() };
     a.flag0
 }
-pub(crate) unsafe fn sift_f2e_pg_topk_mem_alloc(mem: *mut u8, bytes: usize) -> *mut c_void {
+pub(crate) unsafe fn sift_f2e_pg_topk_mem_alloc(mem: *mut u8, bytes: usize) -> Result<*mut c_void, SiftError> {
     let mut a = leaf::primitives::MemAlloc::new(mem.cast(), bytes as u64);
-    if pg_try(|eb| unsafe { a.call(eb) }).is_err() {
-        return ptr::null_mut();
-    }
-    a.arg0.cast()
+    pg_try(|eb| unsafe { a.call(eb) })?;
+    Ok(a.arg0.cast())
 }
 pub(crate) unsafe fn sift_f2e_pg_topk_mem_pressure(mem: *mut u8, exact: bool) -> u32 {
     let a = unsafe { leaf::primitives::MemPressure::new(4, mem.cast(), exact).query() };

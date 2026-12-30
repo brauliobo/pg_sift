@@ -11,6 +11,7 @@ use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID,
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
+use sift_pg_base::pg::error::pg_try;
 use sift_pg_col::host::types::CVariantExcSummary;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
@@ -174,7 +175,7 @@ pub unsafe fn sift_agg_totals_begin(
             || want_scale.is_null()
             || accs.is_null()
         {
-            sift_agg_totals_end(t);
+            sift_agg_totals_end(t)?;
             return Ok(ptr::null_mut());
         }
         for (j, (info, kind, scale)) in infos.iter().enumerate() {
@@ -185,7 +186,7 @@ pub unsafe fn sift_agg_totals_begin(
             }
             let lf = *first.add(info.attno as usize);
             if lf < 0 {
-                sift_agg_totals_end(t);
+                sift_agg_totals_end(t)?;
                 return Ok(ptr::null_mut());
             }
             let k = sift_pg_base::guard::opt_slice(leaf, tr.nleaf.max(0) as usize)
@@ -200,7 +201,7 @@ pub unsafe fn sift_agg_totals_begin(
             } else {
                 let same = *want_kind.add(k) == *kind && *want_scale.add(k) == *scale;
                 if !same {
-                    sift_agg_totals_end(t);
+                    sift_agg_totals_end(t)?;
                     return Ok(ptr::null_mut());
                 }
             }
@@ -211,7 +212,7 @@ pub unsafe fn sift_agg_totals_begin(
         tr.pcx =
             crate::common::call_eb(|eb| sift_f2agg_mcxt_create(ptr::null_mut(), c"sift agg totals part".as_ptr(), eb))?;
         if tr.bind.is_null() || tr.pcx.is_null() {
-            sift_agg_totals_end(t);
+            sift_agg_totals_end(t)?;
             return Ok(ptr::null_mut());
         }
         Ok(t)
@@ -442,15 +443,14 @@ pub unsafe fn sift_agg_totals_try_granule(
         Ok(true)
     }
 }
-pub(crate) unsafe fn sift_agg_totals_end(t: *mut SiftAggTotals) {
+pub(crate) unsafe fn sift_agg_totals_end(t: *mut SiftAggTotals) -> Result<(), SiftError> {
     unsafe {
         if t.is_null() {
-            return;
+            return Ok(());
         }
         let tr = &*t;
-        if !tr.pcx.is_null() {
-            let _ = crate::common::sift_host_pg_mcxt_delete(tr.pcx, SiftErrBuf::uninit_header().as_mut_ptr());
-        }
+        let deleted =
+            if tr.pcx.is_null() { Ok(()) } else { pg_try(|eb| crate::common::sift_host_pg_mcxt_delete(tr.pcx, eb)) };
         host_free_ptr(tr.agg_kinds);
         host_free_ptr(tr.leaf);
         host_free_ptr(tr.at);
@@ -459,5 +459,6 @@ pub(crate) unsafe fn sift_agg_totals_end(t: *mut SiftAggTotals) {
         host_free_ptr(tr.accs);
         host_free_ptr(tr.bind);
         host_free_ptr(t);
+        deleted
     }
 }

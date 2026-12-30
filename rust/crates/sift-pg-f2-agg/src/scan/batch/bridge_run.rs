@@ -719,13 +719,11 @@ pub(super) unsafe extern "C" fn bridge_fetch_cb(
 pub(super) unsafe extern "C" fn bridge_close_cb(base: *mut CSiftAggSource) {
     unsafe {
         let s = &mut *base.cast::<CF2Src>();
-        pg_global::call(|eb| {
-            if !s.par.is_null() {
-                let _ = par_run_close(s);
-            }
-            sift_r3_rs_f2agg_end(s.c.cast(), eb);
-            let _ = sift_host_pg_mcxt_delete(s.cx, eb);
-            err_status(eb)
+        crate::preagg::core::host::run_pg_res((), || {
+            let run = if s.par.is_null() { Ok(()) } else { par_run_close(s) };
+            let ended = call_eb(|eb| sift_r3_rs_f2agg_end(s.c.cast(), &mut *eb));
+            let deleted = pg_try(|eb| sift_host_pg_mcxt_delete(s.cx, eb));
+            run.and(ended.map(drop)).and(deleted)
         });
     }
 }

@@ -29,6 +29,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 pub(super) use sift_pg_base::abi::consts::SAGG_J_RANGE_SMALL;
 pub(super) use sift_pg_base::abi::{SAGG_J_INNER_EQUI, SAGG_SRC_ATTR};
+use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedLinkHeader;
 use sift_pg_f2_scope::preagg::derived::demand::sift_derived_same_base;
 use sift_pg_f2_scope::preagg::derived::v4_api::sift_derived_quarantine_guard;
@@ -468,10 +469,10 @@ unsafe fn read_cost_facts(facts: &mut PreaggCostMemo, heap: *mut HostRel, index:
         reset_facts(facts);
     }
 }
-fn plan_memo_ctx() -> (*mut c_void, u64) {
+fn plan_memo_ctx() -> Result<(*mut c_void, u64), SiftError> {
     let (mut plan, mut cx) = (0u64, ptr::null_mut());
-    let _ = call_eb(|eb| unsafe { sift_rs_col_plan_cache_memo(&mut plan, &mut cx, eb) });
-    (cx.cast(), plan)
+    pg_try(|eb| unsafe { sift_rs_col_plan_cache_memo(&mut plan, &mut cx, eb) })?;
+    Ok((cx.cast(), plan))
 }
 pub(super) unsafe fn catalog_definition(
     heap: *mut HostRel,
@@ -482,7 +483,7 @@ pub(super) unsafe fn catalog_definition(
 ) -> Result<(*const CSiftPreaggIndexSpec, bool), SiftError> {
     unsafe {
         let env = pg_env();
-        let (cx, plan) = plan_memo_ctx();
+        let (cx, plan) = plan_memo_ctx()?;
         let ix_oid = rel_info(index, false)?.oid;
         let base_oid = rel_info(base.cast(), false)?.oid;
         let mut entry = memo_load_or_init(ix_oid, base_oid, env.inval, env.cid, cx.cast(), plan, local);
@@ -528,7 +529,7 @@ pub(crate) unsafe fn cost_facts(
 ) -> Result<PreaggCostMemo, SiftError> {
     unsafe {
         let env = pg_env();
-        let (cx, plan) = plan_memo_ctx();
+        let (cx, plan) = plan_memo_ctx()?;
         let ix_oid = rel_info(index, false)?.oid;
         let base_oid = rel_info(base, false)?.oid;
         let mut entry = memo_load_or_init(ix_oid, base_oid, env.inval, env.cid, cx.cast(), plan, local);

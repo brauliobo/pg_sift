@@ -1,5 +1,5 @@
 use super::plan_compile::{pack_sort_spec, rel_descr};
-use crate::common::call_eb;
+use crate::common::{call_eb, closed};
 pub(super) use crate::consts::SAGG_P_MAX;
 pub(crate) use crate::leaf::ops::{
     ps_collect_varattnos, ps_expr_type_check, ps_make_scan_key, ps_op_strategy, ps_pred_implied_by,
@@ -123,8 +123,13 @@ pub(super) unsafe fn store_fields(
     }
 }
 #[inline]
-unsafe fn refuse_proj_cand(cand: &CSiftRefusalCandidate, why: u32, relname: *const c_char, is_shape: bool) {
-    let _ = pg_try(|eb| unsafe {
+unsafe fn refuse_proj_cand(
+    cand: &CSiftRefusalCandidate,
+    why: u32,
+    relname: *const c_char,
+    is_shape: bool,
+) -> Result<(), SiftError> {
+    pg_try(|eb| unsafe {
         leaf::preaggregate::agg_arm_candidate_refused(
             core::ptr::without_provenance_mut(1usize),
             crate::common::host_arg(ptr::from_ref(cand)),
@@ -133,7 +138,7 @@ unsafe fn refuse_proj_cand(cand: &CSiftRefusalCandidate, why: u32, relname: *con
             if is_shape { 1.0 } else { 0.0 },
             eb,
         )
-    });
+    })
 }
 #[inline]
 const fn new_refusal_cand(indexoid: u32, amoid: u32) -> CSiftRefusalCandidate {
@@ -475,7 +480,7 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
                         let (oid, am, _, _, _) = pg_ix_info(ix);
                         let cand = new_refusal_cand(oid, am);
                         let nm = pp_get_rel_name(oid)?;
-                        refuse_proj_cand(&cand, AGG_REFUSE_DERIVED_SHAPE, nm.cast(), true);
+                        refuse_proj_cand(&cand, AGG_REFUSE_DERIVED_SHAPE, nm.cast(), true)?;
                     }
                 }
                 return Ok(());
@@ -550,25 +555,24 @@ pub unsafe extern "C" fn sift_rs_projsort_pathlist(
                         }
                         let dri = rel_info(ctx.derived.cast(), false)?;
                         if ctx.owner.is_null() {
-                            refuse_proj_cand(&cand, AGG_REFUSE_DETACHED, dri.relname, false);
+                            refuse_proj_cand(&cand, AGG_REFUSE_DETACHED, dri.relname, false)?;
                         } else if ctx.owner != heap.cast() && ctx.ix.is_null() {
-                            refuse_proj_cand(&cand, AGG_REFUSE_PREDICATE, dri.relname, false);
+                            refuse_proj_cand(&cand, AGG_REFUSE_PREDICATE, dri.relname, false)?;
                         } else if ctx.compile_on()? {
                             ctx.add_sort_path()?;
                         } else {
-                            refuse_proj_cand(&cand, AGG_REFUSE_DERIVED_SHAPE, dri.relname, true);
+                            refuse_proj_cand(&cand, AGG_REFUSE_DERIVED_SHAPE, dri.relname, true)?;
                         }
                         Ok(())
                     })();
-                    let _ = pp_derived_base_close(ptr::addr_of_mut!(ctx.binding).cast(), heap.cast());
-                    let _ = pp_index_close(ctx.derived.cast(), NO_LOCK);
+                    let base = pp_derived_base_close(ptr::addr_of_mut!(ctx.binding).cast(), heap.cast());
+                    let iter_res = closed(closed(iter_res, base), pp_index_close(ctx.derived.cast(), NO_LOCK));
                     if let Err(e) = iter_res {
                         loop_res = Err(e);
                         break;
                     }
                 }
-                let _ = pp_table_close(heap.cast(), NO_LOCK);
-                loop_res?;
+                closed(loop_res, pp_table_close(heap.cast(), NO_LOCK))?;
             }
             if !sift_agg_proj_sort_offered(rel.cast()) {
                 call_eb(|eb| sift_r3_rs_proj_index_advice(root.cast(), rel.cast(), sh.rte_relid, &mut *eb))?;

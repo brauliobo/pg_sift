@@ -148,9 +148,9 @@ pub unsafe fn sift_preagg_note_miss(
         }
     }
 }
-pub unsafe fn sift_preagg_report_misses(ms: *const CSiftPreaggMisses) {
+pub unsafe fn sift_preagg_report_misses(ms: *const CSiftPreaggMisses) -> Result<(), SiftError> {
     if ms.is_null() {
-        return;
+        return Ok(());
     }
     unsafe {
         let m = &*ms;
@@ -161,8 +161,9 @@ pub unsafe fn sift_preagg_report_misses(ms: *const CSiftPreaggMisses) {
             total += e.units;
         }
         if total > 0 {
-            let _ = pp_stat_add(SIFT_STAT_UNITS_NO_ROLLUP as c_int, total as u64);
+            pp_stat_add(SIFT_STAT_UNITS_NO_ROLLUP as c_int, total as u64)?;
         }
+        Ok(())
     }
 }
 pub(crate) unsafe fn preagg_begin_inner(
@@ -298,10 +299,9 @@ pub unsafe extern "C" fn sift_agg_preagg_set_group(pa: *mut CSiftAggPreagg, g: *
 pub unsafe extern "C" fn sift_agg_preagg_set_star(pa: *mut CSiftAggPreagg, star: *const SiftAggStarRun) {
     unsafe { (*pa).star = star.cast() };
 }
-pub(crate) unsafe fn preagg_end_inner(pa: *mut CSiftAggPreagg) -> Result<(), SiftError> {
+unsafe fn report_and_advise(par: &CSiftAggPreagg) -> Result<(), SiftError> {
     unsafe {
-        let par = &mut *pa;
-        sift_preagg_report_misses(&par.misses);
+        sift_preagg_report_misses(&par.misses)?;
         let n = par.misses.n.clamp(0, 8) as usize;
         for i in 0..n {
             let e = par.misses.at[i];
@@ -310,16 +310,22 @@ pub(crate) unsafe fn preagg_end_inner(pa: *mut CSiftAggPreagg) -> Result<(), Sif
                 if (b == b"no_preagg" || b == b"no_matching_cube")
                     && sift_rs_stats_rollup_needs_advice(par.misses.relid, e.slug)
                 {
-                    if let Ok((adv_p, tbl)) = pp_index_advice(par.misses.relid, crate::common::host_arg(par.spec)) {
-                        let adv: *const c_char = adv_p.cast();
-                        sift_rs_stats_rollup_advice(par.misses.relid, e.slug, tbl, adv);
-                    }
+                    let (adv, tbl) = pp_index_advice(par.misses.relid, crate::common::host_arg(par.spec))?;
+                    sift_rs_stats_rollup_advice(par.misses.relid, e.slug, tbl, adv.cast());
                 }
             }
         }
-        sift_agg_totals_end(par.totals.cast());
+        Ok(())
+    }
+}
+pub(crate) unsafe fn preagg_end_inner(pa: *mut CSiftAggPreagg) -> Result<(), SiftError> {
+    unsafe {
+        let par = &mut *pa;
+        let reported = report_and_advise(par);
+        let totals = sift_agg_totals_end(par.totals.cast());
         par.totals = ptr::null_mut();
-        let mut first_err = close_stored_inner(pa).err();
+        let stored = close_stored_inner(pa);
+        let mut first_err = reported.and(totals).and(stored).err();
         for cx in [par.pcx_alt, par.pcx, par.gcx] {
             if !cx.is_null()
                 && let Err(e) = pg_try(|eb| sift_host_pg_mcxt_delete(cx, eb))

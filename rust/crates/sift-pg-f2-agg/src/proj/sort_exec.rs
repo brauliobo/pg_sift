@@ -1,4 +1,4 @@
-use crate::common::{host_alloc_in, host_free_ptr};
+use crate::common::{closed, host_alloc_in, host_free_ptr};
 pub(crate) use crate::consts::SAGG_P_MAX;
 pub(crate) use crate::proj::merge::{CSiftProjStream, SiftProjMerge, SiftProjTopK};
 use core::ffi::{c_char, c_int, c_void};
@@ -201,14 +201,7 @@ pub(crate) unsafe fn sort_part_next_rs(
         })();
         match step_res {
             Ok(Some(hit)) => Ok(Some(hit)),
-            Ok(None) => {
-                stream_close(p)?;
-                Ok(None)
-            }
-            Err(e) => {
-                let _ = stream_close(p);
-                Err(e)
-            }
+            ended => closed(ended, stream_close(p)),
         }
     }
 }
@@ -257,8 +250,12 @@ pub unsafe extern "C" fn sift_r3_rs_sort_rest_row(arg: *mut c_void, tid: u64, ro
                 }
             }
         }
-        if !sift_proj_topk_add(s.rest, tid, row, false) {
-            s.rest_over = true;
+        match sift_proj_topk_add(s.rest, tid, row, false) {
+            Ok(kept) => s.rest_over |= !kept,
+            Err(e) => {
+                sink.err = Some(e);
+                return;
+            }
         }
         s.nrest_rows += 1;
     }
@@ -451,19 +448,11 @@ pub(crate) unsafe fn sift_r3_rs_proj_sort_begin(
                 drop(old_mcxt);
                 Ok(s_ptr)
             }
-            Ok(false) => {
-                let end_res = sift_r3_rs_proj_sort_end(s_ptr);
+            unopened => {
+                let ended = closed(unopened, sift_r3_rs_proj_sort_end(s_ptr));
                 drop(old_mcxt);
-                let del_res = pg_try(|eb| sift_host_pg_mcxt_delete(scan_cx, eb));
-                end_res?;
-                del_res?;
+                closed(ended, pg_try(|eb| sift_host_pg_mcxt_delete(scan_cx, eb)))?;
                 Ok(ptr::null_mut())
-            }
-            Err(e) => {
-                let _ = sift_r3_rs_proj_sort_end(s_ptr);
-                drop(old_mcxt);
-                let _ = pg_try(|eb| sift_host_pg_mcxt_delete(scan_cx, eb));
-                Err(e)
             }
         }
     }

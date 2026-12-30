@@ -75,7 +75,7 @@ pub(super) unsafe fn sample_unheld(
             let scale = (p.rows as f64) / ((*p.d).nrows.max(1) as f64);
             for ((&col, &leaf), &nent) in matched_cols.iter().zip(matched_leaves.iter()).zip(matched_entries.iter()) {
                 let mut ov = leaf::preaggregate::Chunks::new(i32::from(col), hdr.cast());
-                let _ = sift_pg_base::pg::error::pg_try(|eb| ov.call(eb));
+                sift_pg_base::pg::error::pg_try(|eb| ov.call(eb))?;
                 if ov.flag0 {
                     unheld[leaf] += f64::from(nent) * scale;
                 }

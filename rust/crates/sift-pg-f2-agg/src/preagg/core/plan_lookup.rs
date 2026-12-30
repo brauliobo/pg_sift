@@ -6,7 +6,7 @@ use super::host::{
     sift_pg_pp_collect_query_rels, sift_pg_pp_node_view, sift_pg_pp_note_stat,
 };
 use super::pred::{vatt_is_json, vatt_leaf};
-use crate::common::call_eb;
+use crate::common::{call_eb, closed};
 use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SVD_PG_EXPR};
 use crate::map::kmap::sift_agg_pgexpr_item;
 use crate::preagg::elem_month::CSiftPreaggCubeDesc;
@@ -613,8 +613,7 @@ pub(super) unsafe fn plan_cand_get(
             }
             Ok(())
         })();
-        let _ = pp_index_close(index.cast(), ACCESS_SHARE_LOCK);
-        inspect?;
+        closed(inspect, pp_index_close(index.cast(), ACCESS_SHARE_LOCK))?;
         save_cand(use_memo, plan_epoch, slot_opt, key, &entry);
         Ok((entry, slot_opt, key, use_memo, plan_epoch))
     }

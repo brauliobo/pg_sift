@@ -1,6 +1,6 @@
 use super::par::*;
 use super::try_gran::{two_preagg_emit_reduced, two_preagg_fold_dist};
-use crate::common::{call_eb, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
+use crate::common::{call_eb, closed, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::source::totals::CAggAcc;
 use crate::two::core::abi::{
@@ -172,24 +172,24 @@ pub(crate) unsafe fn two_preagg_batch_acquire_cx(ctx: &mut CTwoPreaggCtx) -> Res
         call_eb(|eb| sift_f2agg_mcxt_create(ctx.gcx, c"sift agg two preagg granule".as_ptr(), eb))
     }
 }
-pub(crate) unsafe fn two_preagg_batch_return_cx(ctx: &mut CTwoPreaggCtx, cx: *mut HostMemCtx) {
+pub(crate) unsafe fn two_preagg_batch_return_cx(ctx: &mut CTwoPreaggCtx, cx: *mut HostMemCtx) -> Result<(), SiftError> {
     if cx.is_null() {
-        return;
+        return Ok(());
     }
     unsafe {
         if !ctx.batch.is_null() {
             let batch = &mut *ctx.batch.cast::<TwoPreaggBatchBox>();
             if batch.cx_pool.len() < TWO_FOLD_GRANULES + 1 {
                 batch.cx_pool.push(cx);
-                return;
+                return Ok(());
             }
         }
-        let _ = sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_delete(cx, eb));
+        sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_delete(cx, eb))
     }
 }
-unsafe fn release_gran(batch: &mut TwoPreaggBatchBox, f_ptr: *mut TwoFoldGran) {
+unsafe fn release_gran(batch: &mut TwoPreaggBatchBox, f_ptr: *mut TwoFoldGran) -> Result<(), SiftError> {
     let Some(f) = (unsafe { sift_pg_base::guard::take_raw_box(f_ptr) }) else {
-        return;
+        return Ok(());
     };
     unsafe {
         preagg_span_unref(f.gran.span);
@@ -205,13 +205,14 @@ unsafe fn release_gran(batch: &mut TwoPreaggBatchBox, f_ptr: *mut TwoFoldGran) {
         for k in 0..(f.nsets.max(0) as usize) {
             two_shared_dist_unref(f.shared_dist[k]);
         }
-        if !f.cx.is_null() {
-            if batch.cx_pool.len() < TWO_FOLD_GRANULES + 1 {
-                batch.cx_pool.push(f.cx);
-            } else {
-                let _ = sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_delete(f.cx, eb));
-            }
+        if f.cx.is_null() {
+            return Ok(());
         }
+        if batch.cx_pool.len() < TWO_FOLD_GRANULES + 1 {
+            batch.cx_pool.push(f.cx);
+            return Ok(());
+        }
+        sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_delete(f.cx, eb))
     }
 }
 unsafe fn merge_gran(
@@ -228,8 +229,7 @@ unsafe fn merge_gran(
             })
             .and_then(|()| call_eb(|eb| fold_gran(ctx, fr, eb)))
         };
-        release_gran(batch, f_ptr);
-        res
+        closed(res, release_gran(batch, f_ptr))
     }
 }
 unsafe fn run_batch(batch: &mut TwoPreaggBatchBox) -> Result<(), SiftError> {
@@ -289,12 +289,11 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox) -> Result<(), SiftError> {
                                 call_eb(|eb| two_preagg_fold_dist(ctx, &o, cd, fr, false, eb))
                             })
                         };
-                        if let Err(e) = res {
-                            release_gran(batch, f);
-                            return Err(e);
+                        if res.is_err() {
+                            return closed(res, release_gran(batch, f));
                         }
                     }
-                    release_gran(batch, f);
+                    release_gran(batch, f)?;
                 }
             }
             return Ok(());
@@ -336,7 +335,7 @@ pub(crate) unsafe fn two_preagg_batch_flush_rs(ctx: &mut CTwoPreaggCtx) -> Resul
         }
         let (bind, comp, use_month_cells) = (ctx.pb, ctx.comp_ix, ctx.use_month_cells);
         let (has_const_month, const_month) = (ctx.has_const_month, ctx.const_month);
-        let res = run_batch(batch);
+        let mut res = run_batch(batch);
         if (crate::host().sift_par_pool_busy)() {
             batch_stop(core::ptr::from_mut(batch).cast());
             (crate::host().sift_par_pool_drain)();
@@ -345,7 +344,7 @@ pub(crate) unsafe fn two_preagg_batch_flush_rs(ctx: &mut CTwoPreaggCtx) -> Resul
             if !batch.gran[i].is_null() {
                 let f = batch.gran[i];
                 batch.gran[i] = ptr::null_mut();
-                release_gran(batch, f);
+                res = closed(res, release_gran(batch, f));
             }
         }
         ctx.pb = bind;
@@ -589,8 +588,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
         if let Err(e) = alloc_res {
             // Caller owns `gran_cx` while it is active and returns it after restoring `CurrentMemoryContext`.
             f.cx = ptr::null_mut();
-            release_gran(&mut *batch_ptr, Box::into_raw(f));
-            return Err(e);
+            return closed(Err(e), release_gran(&mut *batch_ptr, Box::into_raw(f)));
         }
         let batch = &mut *batch_ptr;
         batch.gran[batch.n as usize] = Box::into_raw(f);

@@ -11,7 +11,7 @@ use super::host::{
     pred_implied, rel_base_ok_rs, rel_info, run_pg_res, sift_derived_kind, sift_host_current_mcxt,
     sift_index_quarantined, sift_preagg_stored_oid_allowed, store_open,
 };
-use crate::common::{call_eb, host_free_ptr};
+use crate::common::{call_eb, closed, host_free_ptr};
 use crate::preagg::source_preds::CSiftPreaggBindLayout;
 use crate::proj::host_store::sift_r3_rs_agg_host_base;
 use core::ffi::{c_int, c_void};
@@ -372,10 +372,10 @@ pub(crate) unsafe fn stored_open_inner(
             sr.ledger_ready = false;
             Ok(true)
         })();
-        if !matches!(res, Ok(true)) {
-            let _ = pp_index_close(derived.cast(), ACCESS_SHARE_LOCK);
+        if matches!(res, Ok(true)) {
+            return res;
         }
-        res
+        closed(res, pp_index_close(derived.cast(), ACCESS_SHARE_LOCK))
     }
 }
 pub unsafe extern "C" fn sift_preagg_stored_open(
@@ -421,7 +421,7 @@ pub unsafe extern "C" fn sift_preagg_stored_open_shared(
             })();
             pg_list_free(oids.cast());
             if res.is_err() {
-                let _ = stored_close_list_inner(out.cast());
+                return closed(res, stored_close_list_inner(out.cast()));
             }
             res
         })

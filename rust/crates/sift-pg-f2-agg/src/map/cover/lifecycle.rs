@@ -237,17 +237,15 @@ pub unsafe fn sift_rs_map_preagg_end(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
             }
             unsafe {
                 let mr = &mut *m;
-                crate::preagg::core::sift_preagg_report_misses(mr.misses.as_ptr().cast());
+                let mut res = crate::preagg::core::sift_preagg_report_misses(mr.misses.as_ptr().cast());
                 sift_pg_map_derived_list_release(&mut mr.cur_derived);
                 for i in 0..(mr.part_cache_n.max(0) as usize) {
                     let ce = &mut *mr.part_cache.add(i);
                     sift_pg_map_derived_list_release(&mut ce.derived);
                 }
                 if !mr.list_ext.is_null() {
-                    let _ = crate::two::fill::derived::sift_rs_derived_list_close_validations(
-                        mr.list_bind.validations.cast(),
-                        err,
-                    );
+                    let closing = crate::two::fill::derived::close_validations_rs(mr.list_bind.validations.cast());
+                    res = crate::common::closed(res, closing);
                     sift_derived_list_close_mvcc_cache(mr.list_bind.mvcc_cache.cast());
                     (crate::host().sift_mem_end)(mr.validation_mem.as_mut_ptr().cast());
                 }
@@ -259,8 +257,8 @@ pub unsafe fn sift_rs_map_preagg_end(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
                 MemoryContextDelete(mr.bcx);
                 MemoryContextDelete(mr.payload_cx);
                 MemoryContextDelete(mr.gcx.cast());
+                res
             }
-            Ok(())
         };
         unsafe { crate::guard::run_ffi(err, _f) }
     };

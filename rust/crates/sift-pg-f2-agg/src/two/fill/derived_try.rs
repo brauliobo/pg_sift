@@ -71,7 +71,7 @@ unsafe fn bind_payload(
         } else {
             two_preagg_batch_flush_rs(ctx)?;
         }
-        let _ = detach_derived_cubes(ctx, false);
+        detach_derived_cubes(ctx, false)?;
         pg_try(|eb| sift_host_pg_mcxt_reset(ctx.payload_cx, eb))?;
         let offer = &*o;
         let rel = stored.as_ref().map_or(offer.rel, |s| s.index);
@@ -212,7 +212,7 @@ unsafe fn bind_payload(
             ctx.pb = *ctx.derived_cubes;
         } else if !derived.is_null() {
             if !ctx.derived_shared {
-                let _ = pg_try(|eb| derived_list_release((&raw mut derived).cast(), eb));
+                pg_try(|eb| derived_list_release((&raw mut derived).cast(), eb))?;
             }
             ctx.derived_shared = false;
             pp = ptr::null();

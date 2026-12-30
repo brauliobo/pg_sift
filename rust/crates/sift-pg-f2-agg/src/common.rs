@@ -132,6 +132,15 @@ pub(crate) fn call_eb<T>(f: impl FnOnce(*mut SiftErrBuf) -> T) -> Result<T, sift
     out.ok_or_else(|| sift_host::SiftError::invariant("call_eb completed without output"))
 }
 #[inline]
+pub(crate) fn closed<T>(
+    body: Result<T, sift_host::SiftError>,
+    close: Result<(), sift_host::SiftError>,
+) -> Result<T, sift_host::SiftError> {
+    let value = body?;
+    close?;
+    Ok(value)
+}
+#[inline]
 pub(crate) unsafe fn result_to_status(err: *mut SiftErrBuf, res: Result<(), sift_host::SiftError>) -> SiftStatus {
     match res {
         Ok(()) => SiftStatus::Ok,

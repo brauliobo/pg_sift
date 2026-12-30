@@ -1,5 +1,5 @@
 use super::derived_keys::two_preagg_derived_keys_match;
-use crate::common::{call_eb, finish_out};
+use crate::common::{call_eb, closed, finish_out};
 pub(super) use crate::consts::SIFT_PART_READ_PAGE_SZ;
 use crate::guard::run_ffi;
 use crate::preagg::elem::CSiftPreaggPredBind;
@@ -256,7 +256,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_open_stored(ctx: *mut CTwoPreaggCtx,
         })
     }
 }
-unsafe fn close_validations_rs(validations: *mut PgList) -> Result<(), SiftError> {
+pub(crate) unsafe fn close_validations_rs(validations: *mut PgList) -> Result<(), SiftError> {
     if validations.is_null() {
         return Ok(());
     }
@@ -267,9 +267,6 @@ unsafe fn close_validations_rs(validations: *mut PgList) -> Result<(), SiftError
         }
         Ok(())
     }
-}
-pub unsafe fn sift_rs_derived_list_close_validations(validations: *mut PgList, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { run_ffi(err, || close_validations_rs(validations)) }
 }
 pub(super) unsafe fn detach_derived_cubes(ctx: &mut CTwoPreaggCtx, clear_list: bool) -> Result<(), SiftError> {
     unsafe {
@@ -305,22 +302,25 @@ pub unsafe extern "C" fn sift_rs_two_preagg_close_stored(ctx: *mut CTwoPreaggCtx
                 return Ok(());
             }
             let cr = &mut *ctx;
-            if let Some(lb) = cr.list_bind.as_ref() {
-                let _ = close_validations_rs(lb.validations);
-            }
-            let _ = detach_derived_cubes(cr, true);
+            let mut res = match cr.list_bind.as_ref() {
+                Some(lb) => close_validations_rs(lb.validations),
+                None => Ok(()),
+            };
+            res = closed(res, detach_derived_cubes(cr, true));
             if let Some(lb) = cr.list_bind.as_mut() {
-                let _ = call_eb(|eb| sift_r3_rs_derived_list_close_mvcc_cache(lb.mvcc_cache, eb));
+                let freed = call_eb(|eb| sift_r3_rs_derived_list_close_mvcc_cache(lb.mvcc_cache, eb));
+                res = closed(res, freed.map(drop));
                 lb.mvcc_cache = ptr::null_mut();
             }
             if !cr.stored_shared && !cr.stored.is_null() {
                 for &st in &pg_list_ptrs(cr.stored) {
-                    let _ = sift_pg_base::pg::error::pg_try(|eb| {
+                    let freed = sift_pg_base::pg::error::pg_try(|eb| {
                         sift_pg_f2_storage::storage::leaf::custom_scan::preagg_stored_close(st, eb)
                     });
+                    res = closed(res, freed);
                 }
             }
-            Ok(())
+            res
         })
     }
 }

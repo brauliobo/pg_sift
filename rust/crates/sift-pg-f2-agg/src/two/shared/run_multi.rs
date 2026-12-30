@@ -3,7 +3,7 @@ use super::cache::{
     two_preagg_shared_reset_cache,
 };
 use super::run::*;
-use crate::common::{call_eb, finish_out, sift_host_pg_mcxt_delete};
+use crate::common::{call_eb, closed, finish_out, sift_host_pg_mcxt_delete};
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::sink::core::sift_r3_rs_pull_begin;
 use crate::sink::granule::sift_r3_rs_pull_next;
@@ -336,10 +336,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                 Ok((runs, ctxs, cache_cx, span_cx, part_mem))
             })() {
                 Ok(v) => v,
-                Err(e) => {
-                    let _ = pg_try(|eb| sift_host_pg_mcxt_delete(sh_cx, eb));
-                    return Err(e);
-                }
+                Err(e) => return closed(Err(e), pg_try(|eb| sift_host_pg_mcxt_delete(sh_cx, eb))),
             };
             let mut allow_bail_all = true;
             let mut served = Vec::with_capacity(n);
@@ -611,7 +608,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                         sh.lead_idx as usize,
                         !b.part.is_null() && !sh.cov.is_null() && sh.allow_bail_all,
                     ) {
-                        let _ = pg_try(|eb| sift_rs_unnest_pull_end(lead.cast(), eb));
+                        pg_try(|eb| sift_rs_unnest_pull_end(lead.cast(), eb))?;
                         for (&act, a) in sh.active.iter().zip(opt_slice_mut(arms, n)) {
                             if act && a.allow_bail {
                                 a.bailed = true;
@@ -657,7 +654,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                     }
                 }
                 if run_ok && sh.bailed_all {
-                    let _ = pg_try(|eb| sift_rs_unnest_pull_end(lead.cast(), eb));
+                    pg_try(|eb| sift_rs_unnest_pull_end(lead.cast(), eb))?;
                     for a in opt_slice_mut(arms, n) {
                         a.bailed = true;
                     }
@@ -751,7 +748,8 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                     cl_res = r;
                 }
             });
-            let _ = call_eb(|eb| sift_r3_rs_derived_list_close_mvcc_cache(sh.mvcc_cache, eb));
+            let freed = call_eb(|eb| sift_r3_rs_derived_list_close_mvcc_cache(sh.mvcc_cache, eb));
+            cl_res = closed(cl_res, freed.map(drop));
             if !cohort_stored.is_null() {
                 let r = pg_try(|eb| preagg_stored_close_list(cohort_stored.cast(), eb));
                 if cl_res.is_ok() {

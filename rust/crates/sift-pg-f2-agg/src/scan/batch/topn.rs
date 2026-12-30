@@ -524,8 +524,7 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
                         {
                             call_eb(|e| sift_r3_rs_f2agg_end(s.c.cast(), &mut *e))?;
                             drop(_old_mcxt);
-                            let _ = sift_pg_base::pg::error::pg_try(|e| sift_host_pg_mcxt_delete(cx, e));
-                            return Ok(());
+                            return pg_try(|e| sift_host_pg_mcxt_delete(cx, e));
                         }
                         let did = c_int::from(d.id);
                         s.key_leaf[k] = did;

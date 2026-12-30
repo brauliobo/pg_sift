@@ -176,7 +176,9 @@ pub unsafe extern "C" fn sift_agg_proj_ctx_choose(
             ninclude: 0,
             include: [0; SIFT_PROJ_MAX_COLS],
         };
-        let ncols = sift_r3_pg_proj_ctx_choose_env(ctx, &mut cost, &mut base_order);
+        let ncols = crate::preagg::core::host::run_pg_res(0, || {
+            sift_r3_pg_proj_ctx_choose_env(ctx, &mut cost, &mut base_order)
+        });
         let inp = CSiftAggProjInput {
             q,
             cost,

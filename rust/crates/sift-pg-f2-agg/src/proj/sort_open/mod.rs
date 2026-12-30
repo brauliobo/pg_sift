@@ -216,7 +216,7 @@ unsafe fn drain_parts_topk(
                                     if !sift_proj_topk_accepts(s.rest, tid, row) {
                                         break;
                                     }
-                                    if !sift_proj_topk_add(s.rest, tid, row, ps.stale) {
+                                    if !sift_proj_topk_add(s.rest, tid, row, ps.stale)? {
                                         return Ok(false);
                                     }
                                 }
@@ -410,7 +410,7 @@ pub(crate) unsafe fn open_streams(s: &mut SiftAggSortScan, q: &CSiftAggProjQuery
             return Ok(false);
         }
         sift_r3_pg_sort_pps_fill_want(s.pps, &leaves[..nleaves.max(0) as usize], s.want);
-        s.rest = sift_proj_topk_new(&s.order, s.cv.cols, s.hv.store_ncols, q.limit);
+        s.rest = sift_proj_topk_new(&s.order, s.cv.cols, s.hv.store_ncols, q.limit)?;
         s.nbase = s.cv.nbase - nskip;
         if drain_topk {
             s.merge = sift_proj_merge_new(&s.order, s.cv.cols, q.limit, 1);

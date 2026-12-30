@@ -20,7 +20,7 @@ use super::source::{
 };
 use super::stored_live::{fill_live_checks, fold_derived};
 use crate::common::DateBounds;
-use crate::common::{call_eb, host_free_ptr, sift_host_pg_mcxt_reset};
+use crate::common::{call_eb, closed, host_free_ptr, sift_host_pg_mcxt_reset};
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, sift_agg_preagg_cube_is_day_for_leaf, sift_agg_preagg_cube_is_month_for_leaf,
     sift_agg_preagg_find_date_span,
@@ -327,10 +327,10 @@ unsafe fn row_open_month_partner(
             pg_list_free(indexes.cast());
             search
         })();
-        if heap != o.rel {
-            let _ = pp_table_close(heap, 0);
+        if heap == o.rel {
+            return body;
         }
-        body
+        closed(body, pp_table_close(heap, 0))
     }
 }
 unsafe fn row_try_combine_month_day(pa: *mut CSiftAggPreagg, o: *const CSiftF2GranOffer) -> Result<bool, SiftError> {

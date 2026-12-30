@@ -230,7 +230,7 @@ pub(super) unsafe fn two_preagg_pull(
                         if ctx.gran_data_rejected {
                             note_data_bailed(ext);
                         }
-                        let _ = pg_try(|eb| sift_rs_unnest_pull_end(u.cast(), eb));
+                        pg_try(|eb| sift_rs_unnest_pull_end(u.cast(), eb))?;
                         return Ok(false);
                     }
                     if !star.is_null() {
@@ -245,7 +245,7 @@ pub(super) unsafe fn two_preagg_pull(
                 if ctx.gran_data_rejected {
                     note_data_bailed(ext);
                 }
-                let _ = pg_try(|eb| sift_rs_unnest_pull_end(u.cast(), eb));
+                pg_try(|eb| sift_rs_unnest_pull_end(u.cast(), eb))?;
                 return Ok(false);
             }
             two_preagg_batch_flush_rs(ctx)?;

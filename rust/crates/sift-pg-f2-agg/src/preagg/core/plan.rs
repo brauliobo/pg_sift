@@ -15,7 +15,7 @@ use super::plan_lookup::{
     CSiftAggAggPrice, CSiftAggScopeRoute, load_cand_lookup, lookup_dims_cover, lookup_rels_match, plan_cand_get,
     save_cand, spec_uses_no_lookup_elem_keys,
 };
-use crate::common::{call_eb, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
+use crate::common::{call_eb, closed, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_f2_agg::preagg::source_rank::{preagg_base_scan_rows, preagg_cand_beats_best, preagg_cand_matches_query};
@@ -162,9 +162,8 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 if elem_unnest {
                     for &(_, ix_oid, _, _) in &ix_vec {
                         let idx = pp_index_open(ix_oid, ACCESS_SHARE_LOCK)?;
-                        let info_res = rel_info(idx.cast(), false);
-                        let _ = pp_index_close(idx.cast(), ACCESS_SHARE_LOCK);
-                        if info_res?.has_list_lookup {
+                        let info = rel_info(idx.cast(), false);
+                        if closed(info, pp_index_close(idx.cast(), ACCESS_SHARE_LOCK))?.has_list_lookup {
                             sr.derived_list_veto =
                                 veto_append(sr.derived_list_veto, ix_oid, c"derived_shape".as_ptr())?;
                         }
@@ -192,14 +191,11 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
             } else {
                 match pp_index_open(baserel, NO_LOCK) {
                     Ok(b) => b,
-                    Err(e) => {
-                        let _ = pp_table_close(heap.cast(), NO_LOCK);
-                        return Err(e);
-                    }
+                    Err(e) => return closed(Err(e), pp_table_close(heap.cast(), NO_LOCK)),
                 }
             };
             let mut scratch: *mut sift_abi::HostMemCtx = ptr::null_mut();
-            let body = (|| -> Result<f64, SiftError> {
+            let mut body = (|| -> Result<f64, SiftError> {
                 let mut best = CSiftDerivedPreaggCost {
                     rows,
                     rank: 0.0,
@@ -329,7 +325,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                                 }
                                 Ok(None)
                             })();
-                            let _ = pp_index_close(index.cast(), ACCESS_SHARE_LOCK);
+                            let list_res = closed(list_res, pp_index_close(index.cast(), ACCESS_SHARE_LOCK));
                             drop(scratch_mcxt.take());
                             if let Some(cost) = list_res? {
                                 let cscale = if rows > 0.0 { cost.rows / rows } else { 1.0 };
@@ -435,7 +431,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                         Ok(Some(cost))
                     })();
                     drop(scratch_mcxt.take());
-                    let _ = pp_index_close(index.cast(), ACCESS_SHARE_LOCK);
+                    let eval_res = closed(eval_res, pp_index_close(index.cast(), ACCESS_SHARE_LOCK));
                     let Some(mut cost) = eval_res? else {
                         refuse_month_only_cand(sr, elem_unnest, ix_oid, &cand, pc.relname)?;
                         continue;
@@ -501,13 +497,12 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 Ok(best.rows)
             })();
             if !scratch.is_null() {
-                let _ = pg_try(|eb| sift_host_pg_mcxt_delete(scratch, eb));
+                body = closed(body, pg_try(|eb| sift_host_pg_mcxt_delete(scratch, eb)));
             }
             if base != heap {
-                let _ = pp_index_close(base.cast(), NO_LOCK);
+                body = closed(body, pp_index_close(base.cast(), NO_LOCK));
             }
-            let _ = pp_table_close(heap.cast(), NO_LOCK);
-            let best_rows = body?;
+            let best_rows = closed(body, pp_table_close(heap.cast(), NO_LOCK))?;
             for &oid in &[sr.derived_preagg, sr.derived_list_preagg] {
                 if oid != 0 {
                     plan_op_note_oid(root, oid)?;

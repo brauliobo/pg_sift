@@ -21,10 +21,11 @@ use super::source_live::{
     sift_preagg_record_section, stored_granule_why_inner, stored_scan_inner,
 };
 use super::stored::{merge_delta_stats, note_preagg_fallback};
-use crate::common::{call_eb, sift_host_pg_mcxt_reset};
+use crate::common::{call_eb, closed, sift_host_pg_mcxt_reset};
 use crate::preagg::cells::sift_agg_preagg_fold_cells;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::filter::zone::sift_agg_preagg_residual_empty;
+use crate::preagg::live::elem::free_prior_cd;
 use crate::preagg::live::{agg_preagg_live_inner, sift_col_delta_patch_next, sift_col_delta_patches_all};
 use crate::preagg::time::sift_agg_preagg_quals_safe;
 use crate::source::pred::CSiftPredSet;
@@ -42,7 +43,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
-use sift_pg_f2_storage::manifest::col_delta_overlay::iter::{sift_col_delta_gran_map, sift_rs_col_delta_part_map_free};
+use sift_pg_f2_storage::manifest::col_delta_overlay::iter::sift_col_delta_gran_map;
 use sift_pg_f2_storage::storage::abi::base;
 use sift_pg_f2_storage::storage::compact::exec::CSiftDvGran;
 use sift_pg_f2_storage::storage::l0::delvec::dv_exports::sift_dv_granule;
@@ -346,9 +347,7 @@ unsafe fn adjust_part(
                     work_cap,
                     cost,
                 );
-                if !prior_cd.is_null() {
-                    let _ = call_eb(|eb| sift_rs_col_delta_part_map_free(prior_cd.cast(), eb));
-                }
+                let ev_res = closed(ev_res, free_prior_cd(prior_cd.cast()));
                 reason = ev_res?.0;
             }
             if before != cost.granules {
@@ -356,7 +355,7 @@ unsafe fn adjust_part(
             }
             Ok(reason)
         })();
-        let _ = pp_delta_close(reader.as_mut_ptr().cast());
+        let body = closed(body, pp_delta_close(reader.as_mut_ptr().cast()));
         sift_f2_pin_unhold(pin.cast());
         body
     }
@@ -455,9 +454,7 @@ pub(super) unsafe fn prepare_live(
                 ptr::null_mut(),
                 cost,
             );
-            if !prior_cd.is_null() {
-                let _ = call_eb(|eb| sift_rs_col_delta_part_map_free(prior_cd.cast(), eb));
-            }
+            let ev_res = closed(ev_res, free_prior_cd(prior_cd.cast()));
             let (ev_reason, direct) = ev_res?;
             if direct {
                 return Ok(true);
