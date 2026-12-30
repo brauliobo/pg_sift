@@ -853,9 +853,10 @@ pgshim_shmem_alloc(size_t size)
 	size_t		at = atomic_load(&pgshim_shmem->used);
 
 	do
+	{
 		if (size > PGSHIM_SHMEM_BYTES - PGSHIM_SHMEM_PAGE - at)
 			return NULL;
-	while (!atomic_compare_exchange_weak(&pgshim_shmem->used, &at, at + TYPEALIGN(PGSHIM_SHMEM_PAGE, size)));
+	} while (!atomic_compare_exchange_weak(&pgshim_shmem->used, &at, at + TYPEALIGN(PGSHIM_SHMEM_PAGE, size)));
 	return (char *) pgshim_shmem + at;
 }
 
