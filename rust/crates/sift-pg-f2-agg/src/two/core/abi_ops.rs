@@ -238,21 +238,11 @@ pub fn record_unit(
     0
 }
 #[inline]
-pub(crate) unsafe fn offer_read_gen(
-    record: *const SiftDerivedRecord,
-    offer: &CSiftF2GranOffer,
+pub(crate) fn offer_read_gen(
+    record: Option<&SiftDerivedRecord>,
+    offer: &crate::views::OfferView<'_>,
 ) -> u64 {
-    unsafe {
-        if let Some(rec) = record.as_ref() {
-            rec.link.derived_gen
-        } else {
-            offer
-                .desc
-                .cast::<CSiftPartDesc>()
-                .as_ref()
-                .map_or(0, |d| d.part_gen)
-        }
-    }
+    record.map_or_else(|| offer.read_gen(), |rec| rec.link.derived_gen)
 }
 #[inline]
 pub fn offer_reads_partials(
@@ -260,10 +250,14 @@ pub fn offer_reads_partials(
     record: *const SiftDerivedRecord,
     o: &CSiftF2GranOffer,
 ) -> bool {
-    if o.gd.is_null() || o.desc.is_null() || stored.is_null() || record.is_null() {
+    if stored.is_null() || record.is_null() {
         return false;
     }
-    let (st, rec, d) = unsafe { (&*stored, &*record, &*o.desc.cast::<CSiftPartDesc>()) };
+    let offer = unsafe { crate::views::OfferView::from_ref(o) };
+    let (Some(_), Some(d)) = (offer.gd(), offer.desc()) else {
+        return false;
+    };
+    let (st, rec) = unsafe { (&*stored, &*record) };
     if st.has_lookup || (rec.link.flags & TWO_DERIVED_PART_PARTIALS) == 0 {
         return false;
     }

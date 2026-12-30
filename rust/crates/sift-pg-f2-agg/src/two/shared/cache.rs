@@ -351,7 +351,7 @@ pub(crate) unsafe fn two_preagg_bind_part(
         } else {
             (len / 12) as c_int
         };
-        ctx.part_gen = (*offer.desc.cast::<CSiftPartDesc>()).part_gen;
+        ctx.part_gen = crate::views::OfferView::from_ref(offer).read_gen();
         ctx.bound = false;
     }
 }

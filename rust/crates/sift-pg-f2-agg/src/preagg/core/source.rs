@@ -116,41 +116,45 @@ pub(crate) fn preagg_record_unit(
     SIFT_PREAGG_UNIT_NONE
 }
 #[inline]
-pub(crate) unsafe fn preagg_offer_reads_partials(
+pub(crate) fn preagg_offer_reads_partials(
     stored: &CSiftPreaggStored,
     record: &SiftDerivedRecord,
-    o: &CSiftF2GranOffer,
+    offer: &crate::views::OfferView<'_>,
 ) -> bool {
-    unsafe {
-        let (sr, rr, or) = (stored, record, o);
-        if or.gd.is_null() || sr.has_lookup || (rr.link.flags & SIFT_DERIVED_PART_PARTIALS) == 0 {
-            return false;
-        }
-        if derived_is_slice(rr) {
-            return true;
-        }
-        preagg_record_unit(stored, record, or.desc.cast()) == SIFT_PREAGG_UNIT_WHOLE_PART as u32
-            && (sr.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS
-                || !preagg_dv_current(rr, &*or.desc.cast::<SiftPartDesc>())
-                || (rr.link.flags & SIFT_DERIVED_BATCH_CD) != 0)
+    if offer.gd().is_none()
+        || stored.has_lookup
+        || (record.link.flags & SIFT_DERIVED_PART_PARTIALS) == 0
+    {
+        return false;
     }
+    if derived_is_slice(record) {
+        return true;
+    }
+    let Some(desc) = offer.desc() else {
+        return false;
+    };
+    preagg_record_unit(stored, record, desc) == SIFT_PREAGG_UNIT_WHOLE_PART as u32
+        && (stored.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS
+            || !preagg_dv_current(record, desc)
+            || (record.link.flags & SIFT_DERIVED_BATCH_CD) != 0)
 }
 #[inline]
-pub(super) unsafe fn preagg_record_covers_offer(
+pub(super) fn preagg_record_covers_offer(
     stored: &CSiftPreaggStored,
     record: &SiftDerivedRecord,
-    o: &CSiftF2GranOffer,
+    offer: &crate::views::OfferView<'_>,
 ) -> bool {
-    unsafe {
-        let unit = preagg_record_unit(stored, record, o.desc.cast());
-        if o.gd.is_null() {
-            unit == SIFT_PREAGG_UNIT_WHOLE_PART as u32
-                || unit == SIFT_PREAGG_UNIT_SINGLE_GRAN as u32
-        } else {
-            unit == SIFT_PREAGG_UNIT_PER_GRANULE
-                || unit == SIFT_PREAGG_UNIT_SINGLE_GRAN as u32
-                || preagg_offer_reads_partials(stored, record, o)
-        }
+    let unit = preagg_record_unit(
+        stored,
+        record,
+        offer.desc().map_or(ptr::null(), ptr::from_ref),
+    );
+    if offer.gd().is_none() {
+        unit == SIFT_PREAGG_UNIT_WHOLE_PART as u32 || unit == SIFT_PREAGG_UNIT_SINGLE_GRAN as u32
+    } else {
+        unit == SIFT_PREAGG_UNIT_PER_GRANULE
+            || unit == SIFT_PREAGG_UNIT_SINGLE_GRAN as u32
+            || preagg_offer_reads_partials(stored, record, offer)
     }
 }
 pub unsafe fn sift_preagg_bind_same_layout(

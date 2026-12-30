@@ -83,11 +83,13 @@ pub unsafe fn sift_agg_preagg_patch_answerable(
     o: *const CSiftF2GranOffer,
 ) -> bool {
     unsafe {
-        let oref = &*o;
-        if oref.patch.is_null() {
+        let Some(offer) = crate::views::OfferView::from_raw(o) else {
+            return true;
+        };
+        if !offer.has_patch() {
             return true;
         }
-        if oref.patch_attno.is_null() {
+        if offer.raw().patch_attno.is_null() {
             return false;
         }
         let mut v = CPatchCheckView::default();
@@ -106,12 +108,8 @@ pub unsafe fn sift_agg_preagg_patch_answerable(
                 return false;
             }
         }
-        for k in 0..oref.npreds {
-            let patched = {
-                let col = (*oref.preds.add(k as usize)).col;
-                leaf_patched(v.patch_attnum_bloom, v.patch_attno, col)
-            };
-            if patched {
+        for pred in offer.preds() {
+            if leaf_patched(v.patch_attnum_bloom, v.patch_attno, pred.col) {
                 return false;
             }
         }

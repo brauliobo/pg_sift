@@ -47,12 +47,10 @@ unsafe fn ord_row_at(cursor: &OrderedCursor, stride: usize, idx: c_int) -> *cons
 unsafe fn ord_plan_nparts(os: *const c_void, part_idx: c_int) -> c_int {
     let ordered = os.cast::<OrderedScan>();
     unsafe {
-        let Some(plan) = (*ordered).plan.as_ref() else {
+        let Some(plan) = crate::views::PlanView::from_raw((*ordered).plan) else {
             return 0;
         };
-        sift_pg_base::guard::opt_slice(plan.partlists, plan.npartitions.max(0) as usize)
-            .get(part_idx as usize)
-            .map_or(0, |pl| pl.nparts)
+        plan.partlist(part_idx as usize).map_or(0, |pl| pl.nparts)
     }
 }
 #[inline]

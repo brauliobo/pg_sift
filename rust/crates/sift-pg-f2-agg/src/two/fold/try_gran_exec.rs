@@ -211,9 +211,11 @@ unsafe fn two_preagg_try_cube(
             return true;
         }
         let sync = two_preagg_batch_is_sync(ctx);
+        let offer_view = crate::views::OfferView::from_ref(offer);
         let read_rel = two_preagg_read_rel(&ctx.pb, offer);
-        let read_gen = crate::two::core::abi_ops::offer_read_gen(ctx.pb.record, offer);
-        let read_slot = stored_slot(ctx.pb.record, offer.g);
+        let read_gen =
+            crate::two::core::abi_ops::offer_read_gen(ctx.pb.record.as_ref(), &offer_view);
+        let read_slot = stored_slot(ctx.pb.record, offer_view.g());
         let subtract = !ctx.pb.stored.is_null()
             && (*ctx.pb.stored).live
             && crate::preagg::core::source_live::elem_gran_live_ok(
@@ -221,14 +223,11 @@ unsafe fn two_preagg_try_cube(
                     .pb
                     .stored
                     .cast::<crate::preagg::core::abi::CSiftPreaggStored>(),
-                offer,
+                &offer_view,
             )
             && (!offer.dead.is_null()
-                || offer.pend_hit
-                || (!offer.patch.is_null()
-                    && ((*offer.patch.cast::<crate::preagg::live::CLiveGranMap>()).attnum_bloom
-                        & (*ctx.pb.stored).att_bloom)
-                        != 0)
+                || offer_view.pend_hit()
+                || (offer_view.patch_attnum_bloom() & (*ctx.pb.stored).att_bloom) != 0
                 || (!ctx.pb.record.is_null()
                     && ((*ctx.pb.record).link.src_ndead > 0
                         || ((*ctx.pb.record).link.flags & TWO_DERIVED_BATCH_CD) != 0)));
@@ -573,15 +572,17 @@ pub(crate) unsafe fn two_preagg_try_granule_rs(
         if !sift_agg_group_takes_cells(ctx.outer_group.cast()) || !two_preagg_pair_gran_ok(ctx, o) {
             return false;
         }
-        let offer = &*o;
-        let Some(desc) = offer.desc.cast::<CSiftPartDesc>().as_ref() else {
+        let Some(offer) = crate::views::OfferView::from_raw(o) else {
+            return false;
+        };
+        let Some(desc) = offer.desc() else {
             return false;
         };
         if ctx.stored.is_null()
             && (desc.ext_flags & SIFT_PART_EXT_PREAGG) == 0
-            && sift_part_section(offer.part, TWO_SEC_DERIVED_LIST).is_null()
+            && sift_part_section(offer.part(), TWO_SEC_DERIVED_LIST).is_null()
         {
-            if desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(offer.rel) {
+            if desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(offer.rel()) {
                 ctx.permanent_no_cube = true;
             }
             return false;
@@ -589,13 +590,13 @@ pub(crate) unsafe fn two_preagg_try_granule_rs(
         let need_bind = !ctx.bound
             || ctx.part_gen != desc.part_gen
             || !ctx.stored.is_null()
-            || offer.gd.is_null();
+            || offer.gd().is_none();
         let ok = if need_bind {
             two_preagg_bind_or_try_granule(ctx, o, Some(two_preagg_try_bound), err)
         } else {
             two_preagg_try_bound(ctx, o, err)
         };
-        if !err_failed(err) && !ok && !offer.gd.is_null() {
+        if !err_failed(err) && !ok && offer.gd().is_some() {
             let untouched = !ctx.progress.used_fallback
                 && (*(*ctx.u).stats).grans_preagg == ctx.progress.grans0;
             let can_bail = !ctx.ext.is_null()

@@ -134,11 +134,13 @@ pub(crate) unsafe fn cd_matches_offer_inner(
     }
 }
 #[inline]
-pub(crate) unsafe fn elem_gran_live_ok(sr: &CSiftPreaggStored, o: &CSiftF2GranOffer) -> bool {
+pub(crate) fn elem_gran_live_ok(
+    sr: &CSiftPreaggStored,
+    offer: &crate::views::OfferView<'_>,
+) -> bool {
     sift_f2_agg::preagg::is_per_granule(sr.granularity, sr.has_lookup)
         || (sr.granularity == super::abi::SIFT_PREAGG_PART
-            && !o.desc.is_null()
-            && unsafe { (*o.desc.cast::<SiftPartDesc>()).ngranules == 1 })
+            && offer.desc().is_some_and(|d| d.ngranules == 1))
 }
 pub unsafe extern "C" fn sift_preagg_gran_live_dirty(
     stored: *mut CSiftPreaggStored,
@@ -149,12 +151,14 @@ pub unsafe extern "C" fn sift_preagg_gran_live_dirty(
 ) -> bool {
     unsafe {
         run_pg_ret(ptr::null_mut(), false, |err| {
+            let Some(offer) = crate::views::OfferView::from_raw(o) else {
+                return false;
+            };
             let has_src_dead = !record.is_null() && (*record).link.src_ndead > 0;
-            if stored.is_null() || !(*stored).live || !elem_gran_live_ok(&*stored, &*o) {
+            if stored.is_null() || !(*stored).live || !elem_gran_live_ok(&*stored, &offer) {
                 return false;
             }
-            let or = &*o;
-            if or.pend_hit
+            if offer.pend_hit()
                 || !cd_matches_offer_inner(
                     stored,
                     record,
@@ -293,7 +297,13 @@ pub(crate) unsafe fn stored_granule_why_inner(
             set_why(SIFT_PREAGG_FB_PART_NOT_STORED);
             return ptr::null();
         }
-        let desc = &*or.desc.cast::<SiftPartDesc>();
+        let offer = crate::views::OfferView::from_ref(or);
+        let Some(desc) = offer.desc() else {
+            return ptr::null();
+        };
+        let patch_touches_stored = offer
+            .patch()
+            .is_some_and(|p| (p.attnum_bloom & sr.att_bloom) != 0);
         let rec = if sr.granularity != SIFT_PREAGG_GRANULE
             && sr.ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS
         {
@@ -302,19 +312,15 @@ pub(crate) unsafe fn stored_granule_why_inner(
                 set_why(SIFT_PREAGG_FB_PART_NOT_STORED);
                 return ptr::null();
             }
-            if !preagg_record_covers_offer(&*stored, &*r, &*o) {
+            if !preagg_record_covers_offer(&*stored, &*r, &offer) {
                 set_why(SIFT_PREAGG_FB_RECORD_UNCOVERED);
                 return ptr::null();
             }
-            if or.gd.is_null()
+            if offer.gd().is_none()
                 || !(((*r).link.flags & SIFT_DERIVED_BATCH_DV) != 0
-                    || preagg_offer_reads_partials(&*stored, &*r, &*o))
+                    || preagg_offer_reads_partials(&*stored, &*r, &offer))
             {
-                if !or.patch.is_null()
-                    && ((*or.patch.cast::<crate::preagg::live::CLiveGranMap>()).attnum_bloom
-                        & sr.att_bloom)
-                        != 0
-                {
+                if patch_touches_stored {
                     set_why(SIFT_PREAGG_FB_COL_DELTA_UNAPPLIED);
                     return ptr::null();
                 }
@@ -326,7 +332,7 @@ pub(crate) unsafe fn stored_granule_why_inner(
             }
             r
         } else {
-            let r = stored_record(stored, desc.part_gen, or.g, false, err);
+            let r = stored_record(stored, desc.part_gen, offer.g(), false, err);
             if r.is_null() || has_err(err) || (*r).link.derived_gen == 0 {
                 set_why(SIFT_PREAGG_FB_GRANULE_NOT_STORED);
                 return ptr::null();
@@ -334,12 +340,7 @@ pub(crate) unsafe fn stored_granule_why_inner(
             r
         };
         let rr = &*rec;
-        if (rr.link.flags & SIFT_DERIVED_BATCH_CD) != 0
-            || (!or.patch.is_null()
-                && ((*or.patch.cast::<crate::preagg::live::CLiveGranMap>()).attnum_bloom
-                    & sr.att_bloom)
-                    != 0)
-        {
+        if (rr.link.flags & SIFT_DERIVED_BATCH_CD) != 0 || patch_touches_stored {
             let cur = cd_granule_digest(
                 or.patch.cast(),
                 sr.att_bloom,
@@ -349,7 +350,7 @@ pub(crate) unsafe fn stored_granule_why_inner(
             );
             let cd = stored_cd_inner(stored, rec, err);
             return_on_error!(err, ptr::null());
-            let applied = cd_slot_digest(cd.cast(), derived_payload_slot(rr, or.g));
+            let applied = cd_slot_digest(cd.cast(), derived_payload_slot(rr, offer.g()));
             if !cd_equal(cur, applied) {
                 set_why(SIFT_PREAGG_FB_COL_DELTA_MISMATCH);
                 return ptr::null();
@@ -382,7 +383,12 @@ pub unsafe fn sift_preagg_record_section(
     record: *const SiftDerivedRecord,
     o: *const CSiftF2GranOffer,
 ) -> u16 {
-    if !record.is_null() && unsafe { preagg_offer_reads_partials(&*stored, &*record, &*o) } {
+    if let (Some(st), Some(rec), Some(offer)) = (
+        unsafe { stored.as_ref() },
+        unsafe { record.as_ref() },
+        unsafe { crate::views::OfferView::from_raw(o) },
+    ) && preagg_offer_reads_partials(st, rec, &offer)
+    {
         SEC_PREAGG_ROLLUP
     } else {
         SEC_PREAGG
@@ -420,22 +426,20 @@ pub unsafe extern "C" fn sift_preagg_elem_granule(
     unsafe {
         run_pg_ret(ptr::null_mut(), ptr::null(), |err| {
             let (sr, or) = (&*stored, &*o);
-            let rel_patch = !or.patch.is_null()
-                && ((*or.patch.cast::<crate::preagg::live::CLiveGranMap>()).attnum_bloom
-                    & sr.att_bloom)
-                    != 0;
+            let offer = crate::views::OfferView::from_ref(or);
+            let rel_patch = (offer.patch_attnum_bloom() & sr.att_bloom) != 0;
             let cov = sift_derived_classify_leaf(&CSiftDerivedLeafInput {
                 pruned: false,
                 has_derived: true,
                 live_enabled: sr.live
-                    && elem_gran_live_ok(sr, or)
+                    && elem_gran_live_ok(sr, &offer)
                     && !pg_env().serializable
-                    && pg_snapshot_is_mvcc(or.snap),
+                    && pg_snapshot_is_mvcc(offer.snap()),
                 has_prior_cd: false,
                 cd_matches: false,
                 prior_cd_ready: false,
                 has_col_delta: rel_patch,
-                has_dv_delta: !or.dead.is_null() || or.pend_hit,
+                has_dv_delta: !or.dead.is_null() || offer.pend_hit(),
                 baseline_valid: true,
                 has_rel_edit: false,
                 delta_bounded: true,

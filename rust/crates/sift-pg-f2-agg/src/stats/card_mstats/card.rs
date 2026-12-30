@@ -240,7 +240,7 @@ pub(super) unsafe fn choose_parts(
     index: *mut HostRel,
     locator: CRelFileLocator,
     store: *const sift_pg_table::types::CSiftF2Store,
-    plan: &CSiftPlanSnapshot,
+    plan: &crate::views::PlanView<'_>,
     out: &mut [CardPart; SIFT_AGG_CARD_PARTS],
     total: u32,
     read_rows: &mut u64,
@@ -249,10 +249,9 @@ pub(super) unsafe fn choose_parts(
 ) -> usize {
     unsafe {
         let mut nrows = Vec::with_capacity(total as usize);
-        for i in 0..(plan.npartitions.max(0) as usize) {
-            let pl = &*plan.partlists.add(i);
-            for j in 0..(pl.nparts.max(0) as usize) {
-                nrows.push((*pl.parts.add(j)).nrows);
+        for i in 0..plan.npartitions() {
+            for desc in plan.part_descs(i) {
+                nrows.push(desc.nrows);
             }
         }
         let mut picks = [StratifiedPartPick::default(); SIFT_AGG_CARD_PARTS];
@@ -263,19 +262,18 @@ pub(super) unsafe fn choose_parts(
             &mut picks,
         );
         let (mut seq, mut k) = (0u32, 0usize);
-        for i in 0..(plan.npartitions.max(0) as usize) {
+        for (i, part_e) in plan.partitions().iter().enumerate() {
             if k >= n {
                 break;
             }
-            let pl = &*plan.partlists.add(i);
-            for j in 0..(pl.nparts.max(0) as usize) {
+            for desc in plan.part_descs(i) {
                 if k >= n {
                     break;
                 }
                 if seq == picks[k].part_seq {
                     out[k].pi = i as c_int;
-                    out[k].d = pl.parts.add(j).cast_const();
-                    out[k].part_id = (*plan.partitions.add(i)).part_id;
+                    out[k].d = ptr::from_ref(desc);
+                    out[k].part_id = part_e.part_id;
                     out[k].parts = picks[k].parts_in_stratum;
                     out[k].rows = picks[k].rows;
                     out[k].min_granules = picks[k].min_granules;
@@ -389,11 +387,12 @@ unsafe fn build_view(
         let old = mcxt_switch(work);
         let live = plan.total_rows.saturating_sub(plan.total_dead);
         let mut chosen = [CardPart::default(); SIFT_AGG_CARD_PARTS];
+        let plan_view = crate::views::PlanView::from_ref(plan);
         let (total_parts, nchosen, read_rows) = count_and_choose_parts(
             index,
             meta.locator,
             meta.store,
-            plan,
+            &plan_view,
             &mut chosen,
             true,
             &mut *err,

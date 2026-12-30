@@ -64,31 +64,37 @@ pub(crate) unsafe fn gran_set_contains(
     s: *const TwoGranSetBox,
     o: *const CSiftF2GranOffer,
 ) -> bool {
-    if s.is_null() || o.is_null() || unsafe { (*o).desc.is_null() } {
-        return false;
-    }
     unsafe {
-        let gs = &*s.cast::<TwoGranSetBox>();
-        let offer = &*o;
-        let desc = &*offer.desc.cast::<CSiftPartDesc>();
-        let relid = sift_f2pg_two_rel_id(offer.rel);
+        let (Some(gs), Some(offer)) = (
+            s.cast::<TwoGranSetBox>().as_ref(),
+            crate::views::OfferView::from_raw(o),
+        ) else {
+            return false;
+        };
+        let Some(desc) = offer.desc() else {
+            return false;
+        };
+        let relid = sift_f2pg_two_rel_id(offer.rel());
         gs.inner
-            .contains(relid, desc.part_gen, offer.gd.is_null(), offer.g)
+            .contains(relid, desc.part_gen, offer.gd().is_none(), offer.g())
     }
 }
 pub(crate) unsafe fn two_preagg_gran_set_add(s: *mut TwoGranSetBox, o: *const CSiftF2GranOffer) {
-    if s.is_null() || o.is_null() || unsafe { (*o).desc.is_null() } {
-        return;
-    }
     unsafe {
-        let gs = &mut *s.cast::<TwoGranSetBox>();
-        let offer = &*o;
-        let desc = &*offer.desc.cast::<CSiftPartDesc>();
-        let relid = sift_f2pg_two_rel_id(offer.rel);
-        let g = if offer.gd.is_null() {
+        let (Some(gs), Some(offer)) = (
+            s.cast::<TwoGranSetBox>().as_mut(),
+            crate::views::OfferView::from_raw(o),
+        ) else {
+            return;
+        };
+        let Some(desc) = offer.desc() else {
+            return;
+        };
+        let relid = sift_f2pg_two_rel_id(offer.rel());
+        let g = if offer.gd().is_none() {
             u32::MAX
         } else {
-            offer.g
+            offer.g()
         };
         gs.inner.add(relid, desc.part_gen, g);
     }

@@ -461,26 +461,23 @@ pub(crate) unsafe fn preagg_bind_part_inner(
     }
 }
 unsafe fn paths_exact(
-    pa: *const CSiftAggPreagg,
+    par: &crate::views::ParView<'_>,
     pb: *const CPartBind,
-    o: *const CSiftF2GranOffer,
+    offer: &crate::views::OfferView<'_>,
     err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
         if (*pb).nexc == 0 {
             return true;
         }
-        let (mut hdr, par) = (ptr::null(), &*pa);
-        let sr = &*par.spec;
-        for i in 0..(sr.nkeys.max(0) as usize) {
-            if par.key_leaf[i] >= 0
-                && !sift_agg_preagg_leaf_exact(pb, o, par.key_leaf[i], &mut hdr, err)
-            {
+        let mut hdr = ptr::null();
+        let o = offer.as_ptr();
+        for &kl in par.key_leaves() {
+            if kl >= 0 && !sift_agg_preagg_leaf_exact(pb, o, kl, &mut hdr, err) {
                 return false;
             }
         }
-        for j in 0..(sr.naggs.max(0) as usize) {
-            let al = *par.agg_leaf.add(j);
+        for (j, &al) in par.agg_leaves().iter().enumerate() {
             if (*(*pb).agg.add(j)).src != ASRC_RESIDUAL
                 && al >= 0
                 && !sift_agg_preagg_leaf_exact(pb, o, al, &mut hdr, err)
@@ -488,9 +485,8 @@ unsafe fn paths_exact(
                 return false;
             }
         }
-        let or = &*o;
-        for k in 0..(or.npreds.max(0) as usize) {
-            if !sift_agg_preagg_leaf_exact(pb, o, (*or.preds.add(k)).col, &mut hdr, err) {
+        for pred in offer.preds() {
+            if !sift_agg_preagg_leaf_exact(pb, o, pred.col, &mut hdr, err) {
                 return false;
             }
         }
@@ -498,18 +494,18 @@ unsafe fn paths_exact(
     }
 }
 unsafe fn correct_cells(
-    pa: &CSiftAggPreagg,
+    par: &crate::views::ParView<'_>,
     pb: *const CPartBind,
-    o: *const CSiftF2GranOffer,
+    offer: &crate::views::OfferView<'_>,
     gran: *mut CSiftPreaggGran,
     excl: *const u16,
     nexcl: c_int,
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let (pbr, or) = (&*pb, &*o);
+        let pbr = &*pb;
         let cd = &(*pbr.pp).cube[pbr.cube as usize];
-        let (ncols, _) = part_hdr_dims(or.part.cast());
+        let (ncols, _) = part_hdr_dims(offer.part().cast());
         let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
         crate::guard::run_ffi(err, || {
             sift_rs_preagg_v2_subtract_cols(
@@ -519,12 +515,14 @@ unsafe fn correct_cells(
             )
         });
         return_on_error!(err, false);
-        if pbr.map_dim >= 0 {
-            let (sr, cols) = (&*pa.spec, (*or.schema).cols);
-            for j in 0..(sr.naggs.max(0) as usize) {
-                let al = *pa.agg_leaf.add(j);
+        if pbr.map_dim >= 0
+            && let Some(schema) = offer.schema()
+        {
+            let cols = schema.cols;
+            for &al in par.agg_leaves() {
                 if al >= 0 && (*cols.add(al as usize)).parent >= 0 {
-                    let ll = offer_leaf_of(or, c_int::from((*cols.add(al as usize)).parent));
+                    let ll =
+                        offer_leaf_of(offer.raw(), c_int::from((*cols.add(al as usize)).parent));
                     if ll >= 0 {
                         *want.add(ll as usize) = true;
                     }
@@ -535,7 +533,7 @@ unsafe fn correct_cells(
         let mut view = [0u64; 32];
         sift_pg_pp_call_c(
             6,
-            o.cast_mut().cast(),
+            offer.as_ptr().cast_mut().cast(),
             want.cast(),
             view.as_mut_ptr().cast(),
             ptr::null_mut(),
@@ -563,23 +561,25 @@ pub(crate) unsafe fn preagg_granule_visible_inner(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let or = &*o;
-        if or.vis == SIFT_GVIS_HEAP as u32 {
+        let Some(offer) = crate::views::OfferView::from_raw(o) else {
+            return false;
+        };
+        if offer.vis() == SIFT_GVIS_HEAP as u32 {
             return sift_pg_pp_call_c(
                 0,
                 (*pa).vet.cast(),
                 (*pa).vis,
-                o.cast_mut().cast(),
+                offer.as_ptr().cast_mut().cast(),
                 ptr::null_mut(),
                 0,
                 0,
                 err,
             );
         }
-        if or.vis == SIFT_GVIS_SETTLED {
+        if offer.vis() == SIFT_GVIS_SETTLED {
             return true;
         }
-        if !pg_snapshot_is_mvcc(or.snap) {
+        if !pg_snapshot_is_mvcc(offer.snap()) {
             return false;
         }
         if !pg_env().serializable {
@@ -587,8 +587,8 @@ pub(crate) unsafe fn preagg_granule_visible_inner(
         }
         let conflict = sift_pg_pp_call_c(
             1,
-            or.rel.cast(),
-            or.snap.cast(),
+            offer.rel().cast(),
+            offer.snap().cast(),
             ptr::null_mut(),
             ptr::null_mut(),
             0,
@@ -657,6 +657,8 @@ unsafe fn read_and_fold_inner(
                 err,
             );
         }
+        let par_view = crate::views::ParView::from_ref(par);
+        let offer_view = crate::views::OfferView::from_ref(or);
         let done = if has_err(err) {
             false
         } else if gran.pruned_all {
@@ -669,7 +671,7 @@ unsafe fn read_and_fold_inner(
                 false,
             );
             false
-        } else if !paths_exact(pa, pb_ptr, o, &mut *err) {
+        } else if !paths_exact(&par_view, pb_ptr, &offer_view, &mut *err) {
             if !has_err(err) {
                 sift_preagg_note_miss(
                     &mut par.misses,
@@ -679,9 +681,10 @@ unsafe fn read_and_fold_inner(
                 );
             }
             false
-        } else if (nexcl == 0 || correct_cells(&*(pa), pb_ptr, o, &mut gran, excl, nexcl, err))
+        } else if (nexcl == 0
+            || correct_cells(&par_view, pb_ptr, &offer_view, &mut gran, excl, nexcl, err))
             && !has_err(err)
-            && (or.patch.is_null()
+            && (!offer_view.has_patch()
                 || sift_agg_preagg_repatch_cells(
                     pa.cast(),
                     pb_ptr.cast(),

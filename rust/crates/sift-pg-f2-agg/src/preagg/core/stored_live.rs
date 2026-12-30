@@ -186,56 +186,61 @@ pub(crate) unsafe fn prior_cd_for_offer_stored(
         return ptr::null_mut();
     }
     unsafe {
-        let or = &*o;
-        if or.rel.is_null() || or.desc.is_null() || or.snap.is_null() {
+        let Some(offer) = crate::views::OfferView::from_raw(o) else {
+            return ptr::null_mut();
+        };
+        let Some(desc) = offer.desc() else {
+            return ptr::null_mut();
+        };
+        if offer.rel().is_null() || offer.snap().is_null() {
             return ptr::null_mut();
         }
-        let mut plan: *const CSiftPlanSnapshot = ptr::null();
+        let mut plan_ptr: *const CSiftPlanSnapshot = ptr::null();
         sift_pg_pp_call_c(
             23,
-            or.rel.cast(),
+            offer.rel().cast(),
             ptr::null_mut(),
-            ptr::addr_of_mut!(plan).cast(),
+            ptr::addr_of_mut!(plan_ptr).cast(),
             ptr::null_mut(),
             0,
             0,
             err,
         );
-        if has_err(err)
-            || plan.is_null()
-            || (*plan).tails.is_null()
-            || (*plan).partlists.is_null()
-            || (*plan).partitions.is_null()
-            || or.desc.is_null()
-        {
+        if has_err(err) {
             return ptr::null_mut();
         }
-        let desc = &*or.desc.cast::<SiftPartDesc>();
-        let pl = &*plan;
-        let nparts = pl.npartitions.max(0) as usize;
-        let tails = opt_slice(pl.tails, nparts);
-        let partlists = opt_slice(pl.partlists, nparts);
-        for (k, (tail, plist)) in tails.iter().zip(partlists.iter()).enumerate() {
+        let Some(plan) = crate::views::PlanView::from_raw(plan_ptr) else {
+            return ptr::null_mut();
+        };
+        if !plan.has_tails() || plan.partlists().is_empty() || plan.partitions().is_empty() {
+            return ptr::null_mut();
+        }
+        for (k, (tail, part_e)) in plan
+            .tails()
+            .iter()
+            .zip(plan.partitions().iter())
+            .enumerate()
+        {
             if !tail.has_col_delta {
                 continue;
             }
-            for lp in opt_slice(plist.parts, plist.nparts.max(0) as usize) {
+            for lp in plan.part_descs(k) {
                 if lp.part_gen == desc.part_gen {
                     let mut out: *mut sift_abi::handles::SiftColDeltaPartMap = ptr::null_mut();
                     let dg = [
                         applied[0],
                         applied[1],
                         applied[2],
-                        pl.manifest_version,
+                        plan.manifest_version(),
                         desc.part_gen,
-                        (or.snap) as usize as u64,
-                        (pl.partitions.add(k).cast::<c_void>()) as usize as u64,
+                        (offer.snap()) as usize as u64,
+                        (ptr::from_ref(part_e).cast::<c_void>()) as usize as u64,
                     ];
-                    let u1 = (u64::from(desc.ngranules) << 32) | u64::from(or.g);
+                    let u1 = (u64::from(desc.ngranules) << 32) | u64::from(offer.g());
                     sift_pg_pp_call_c(
                         35,
                         ptr::addr_of_mut!(out).cast(),
-                        or.rel.cast(),
+                        offer.rel().cast(),
                         stored.cast_mut().cast(),
                         dg.as_ptr().cast_mut().cast(),
                         (core::ptr::from_ref(tail).cast_mut().cast::<c_void>()) as usize as u64,

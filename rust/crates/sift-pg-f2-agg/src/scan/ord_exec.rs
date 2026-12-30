@@ -42,14 +42,12 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
         let os = (*cursor).os;
         let ordered = os.cast::<OrderedScan>();
         let (s, b) = ((*ordered).s, &*b_ptr);
+        let bv = crate::views::ScanBatchView::from_cf2_with_cols(b, 0);
         let state = s.cast::<ScanState>();
         let (sort_ptr, slab_sorting) = ((*state).sort, (*cursor).slab_sorting);
         let to_sort = !sort_ptr.is_null() || slab_sorting;
         let cur_nrows = (*cursor).nrows;
-        let words = (b.n.max(0) as usize).div_ceil(64);
-        let live = opt_slice(b.live, words);
-        let maybe = opt_slice(b.maybe, words);
-        let masks = live.iter().zip(maybe);
+        let masks = bv.live().iter().zip(bv.maybe());
         let nlive = if to_sort {
             1
         } else {
@@ -90,7 +88,7 @@ pub(crate) unsafe fn ord_sink_impl(arg: *mut c_void, b_ptr: *const CF2Batch, err
                 (*cursor).nrows = idx + 1;
                 let o_ptr = rows_base.add((idx as usize) * stride);
                 let o = o_ptr.cast::<COrdRow>();
-                (*o).tid = *b.tid.add(r);
+                (*o).tid = bv.tid(r).unwrap_or(0);
                 let mb = (maybe_word >> (r & 63)) & 1;
                 (*o).maybe = u8::from(mb != 0 || recheck_all);
                 (*o).row_idx = r as u32;
@@ -406,23 +404,19 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         (*ordered).last = -1i32;
         let s = (*ordered).s;
         let state = s.cast::<ScanState>();
-        let Some(plan) = (*ordered).plan.as_ref() else {
+        let Some(plan) = crate::views::PlanView::from_raw((*ordered).plan) else {
             return;
         };
         let iu = idx as usize;
-        let nparts = plan.npartitions.max(0) as usize;
-        let (Some(e_ref), Some(list), Some(tv_ref)) = (
-            sift_pg_base::guard::opt_slice(plan.partitions, nparts).get(iu),
-            sift_pg_base::guard::opt_slice(plan.partlists.cast::<CSiftPlanPartList>(), nparts)
-                .get(iu),
-            sift_pg_base::guard::opt_slice(plan.tails, nparts).get(iu),
-        ) else {
+        let (Some(e_ref), Some(list), Some(tv_ref)) =
+            (plan.partition(iu), plan.partlist(iu), plan.tail(iu))
+        else {
             return;
         };
         let e = core::ptr::from_ref(e_ref);
         let (tv, mver, keys) = (
             core::ptr::from_ref(tv_ref),
-            plan.manifest_version,
+            plan.manifest_version(),
             (&raw mut (*state).keys).cast::<c_void>(),
         );
         if !sift_f2_entry_overlaps(e.cast(), keys.cast()) {

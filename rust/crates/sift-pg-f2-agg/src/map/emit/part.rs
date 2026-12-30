@@ -425,7 +425,7 @@ pub(crate) unsafe fn map_bind_part_rs(
         mr.part_no_cube = false;
         mr.emb_checked = false;
         mr.emb_unusable = false;
-        mr.part_gen = (*(*o).desc).part_gen;
+        mr.part_gen = crate::views::OfferView::from_raw(o).map_or(0, |v| v.read_gen());
         mr.part_preds = FromZeros::new_zeroed();
         mr.part_preds.nf_dim = -1;
         mr.part_preds.nf_want = 2;
@@ -438,9 +438,10 @@ pub(crate) unsafe fn map_note_miss_rs(
     miss_fixable: bool,
 ) {
     unsafe {
+        let offer = crate::views::OfferView::from_ref(or);
         let mut why = if !miss_reason.is_null() {
             miss_reason
-        } else if !or.patch.is_null() {
+        } else if offer.has_patch() {
             SLUG_COL_DELTA.as_ptr().cast::<c_char>()
         } else {
             SLUG_NO_MATCHING_CUBE.as_ptr().cast::<c_char>()
@@ -448,7 +449,7 @@ pub(crate) unsafe fn map_note_miss_rs(
         let fixable = if !miss_reason.is_null() {
             miss_fixable
         } else {
-            or.patch.is_null()
+            !offer.has_patch()
         };
         let has_stored =
             !mr.stored.is_null() || !mr.lazy_stored.is_null() || (*mr.spec).derived_preagg != 0;

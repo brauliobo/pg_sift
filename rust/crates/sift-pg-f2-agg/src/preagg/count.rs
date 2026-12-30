@@ -10,16 +10,20 @@ pub(crate) unsafe fn sift_agg_preagg_count(
     o: *const CSiftF2GranOffer,
 ) -> bool {
     unsafe {
-        if spec.is_null() || group.is_null() || o.is_null() {
+        if spec.is_null() || group.is_null() {
             return false;
         }
-        let or = &*o;
-        if or.gd.is_null()
-            || or.vis != SIFT_GVIS_SETTLED
-            || !or.dead.is_null()
-            || or.pend_hit
-            || !or.patch.is_null()
-            || or.npreds > 1
+        let Some(offer) = crate::views::OfferView::from_raw(o) else {
+            return false;
+        };
+        let Some(gd) = offer.gd() else {
+            return false;
+        };
+        if offer.vis() != SIFT_GVIS_SETTLED
+            || !offer.raw().dead.is_null()
+            || offer.pend_hit()
+            || offer.has_patch()
+            || offer.preds().len() > 1
         {
             return false;
         }
@@ -27,19 +31,17 @@ pub(crate) unsafe fn sift_agg_preagg_count(
         if !crate::abi_readers::spec_count_star_simple(spec.cast(), &mut constant_groups) {
             return false;
         }
-        let total = crate::abi_readers::gd_nrows(or.gd.cast());
+        let total = u32::from(gd.nrows);
         let mut count = total;
-        if or.npreds == 1 {
-            let decided0 = if or.decided.is_null() {
-                false
-            } else {
-                *or.decided
-            };
+        if let Some(pred0) = offer.preds().first() {
+            let decided0 = offer.decided().first().copied().unwrap_or(false);
             if !decided0 {
-                if or.zones.is_null() || or.preds.is_null() || or.exceptions.is_null() {
+                let (Some(&zone), Some(&exc0)) =
+                    (offer.zones().first(), offer.exceptions().first())
+                else {
                     return false;
-                }
-                let (zone, exc0, op) = (*or.zones, *or.exceptions, (*or.preds).op);
+                };
+                let op = pred0.op;
                 if zone.is_null()
                     || exc0
                     || (op != SIFT_COL_CMP_ISNULL && op != SIFT_COL_CMP_NOTNULL)

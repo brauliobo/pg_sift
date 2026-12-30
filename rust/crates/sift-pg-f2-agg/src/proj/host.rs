@@ -220,25 +220,18 @@ pub unsafe fn sift_r3_pg_host_base_build(
             {
                 return;
             }
-            let plan = *plan_p;
-            let nseg: c_int = (*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>()).npartitions;
-            let parts_arr: *const CSiftPartitionEntry =
-                (*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>())
-                    .partitions
-                    .cast();
-            let plists = (*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>()).partlists;
-            let tails: *const CSiftPartTailView = (*plan
-                .cast::<sift_pg_table::types::CSiftPlanSnapshot>())
-            .tails
-            .cast();
-            let mver: u64 =
-                (*plan.cast::<sift_pg_table::types::CSiftPlanSnapshot>()).manifest_version;
-            let mut total = 0usize;
-            for i in 0..nseg.max(0) as usize {
-                total += (*plists.add(i)).nparts.max(0) as usize;
-            }
+            let Some(plan_view) = crate::views::PlanView::from_raw((*plan_p).cast()) else {
+                return;
+            };
+            let nseg: c_int = plan_view.npartitions() as c_int;
+            let mver: u64 = plan_view.manifest_version();
+            let total: usize = plan_view
+                .partlists()
+                .iter()
+                .map(|pl| pl.nparts.max(0) as usize)
+                .sum();
             let cap = total.max(1);
-            let nseg_u = nseg.max(0) as usize;
+            let nseg_u = plan_view.npartitions();
             {
                 let b_ref = &mut *bp;
                 b_ref.nseg = nseg;
@@ -290,9 +283,12 @@ pub unsafe fn sift_r3_pg_host_base_build(
             }
             let b_ref = &mut *bp;
             for i in 0..nseg_u {
-                let (e, tv, plist) = (parts_arr.add(i), tails.add(i), plists.add(i));
-                let nparts: c_int = (*plist).nparts;
-                let lparts: *const CSiftPartDesc = (*plist).parts;
+                let (Some(e_ref), Some(tv_ref)) = (plan_view.partition(i), plan_view.tail(i))
+                else {
+                    continue;
+                };
+                let (e, tv) = (ptr::from_ref(e_ref), ptr::from_ref(tv_ref));
+                let lparts = plan_view.part_descs(i);
                 let mut win = [0u8; 40];
 
                 *b_ref.seg_start.add(i) = b_ref.n;
@@ -309,8 +305,8 @@ pub unsafe fn sift_r3_pg_host_base_build(
                         Ok(true) => {}
                     }
                 }
-                for k in 0..nparts.max(0) as usize {
-                    let lp = lparts.add(k);
+                for lp_ref in lparts {
+                    let lp = ptr::from_ref(lp_ref);
                     if !h.filter.is_null() {
                         let matches = expr::part_matches(
                             lp.cast_mut().cast(),
@@ -579,22 +575,19 @@ pub(crate) unsafe fn f2as_excl_rest_sink_rs(arg: *mut F2AsRestScan, b_p: *mut CF
     unsafe {
         let s = &mut *arg;
         let (h, b) = (&*s.h, &*b_p);
+        let bv = crate::views::ScanBatchView::from_cf2_with_cols(b, 0);
         if !h.heap.is_null() {
             let g_pgen: u64 = s.guard.part_gen;
-            if b.part.is_null() || g_pgen != (*b.part).part_gen {
+            if bv.part().is_none() || g_pgen != bv.part_gen() {
                 sift_vis_f2_desc((&raw mut s.guard), b.part.cast());
                 s.vm_blk = INVALID_BLOCK_NUMBER;
             }
         }
-        for r in 0..b.n.max(0) as usize {
-            let w = r >> 6;
-            let bit = 1u64 << (r & 63);
-            let live = (*b.live.add(w) & bit) != 0;
-            let maybe = (*b.maybe.add(w) & bit) != 0;
-            if !(live || maybe) {
+        for r in 0..bv.n() {
+            if !(bv.is_live(r) || bv.is_maybe(r)) {
                 continue;
             }
-            let tid = *b.tid.add(r);
+            let tid = bv.tid(r).unwrap_or(0);
             if !h.heap.is_null()
                 && !crate::stats::colstat::sift_agg_vet_f2_row(
                     s.vet.as_mut_ptr().cast(),

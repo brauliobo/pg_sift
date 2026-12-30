@@ -238,7 +238,8 @@ unsafe fn elem_cd_check(
             }
         }
         if ok && !has_err(err) && !record.is_null() && (*record).link.src_ndead > 0 {
-            if !crate::preagg::core::source_live::elem_gran_live_ok(sr, or)
+            let offer = crate::views::OfferView::from_ref(or);
+            if !crate::preagg::core::source_live::elem_gran_live_ok(sr, &offer)
                 || ((*record).link.flags
                     & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_UNSETTLED_DV))
                     != 0

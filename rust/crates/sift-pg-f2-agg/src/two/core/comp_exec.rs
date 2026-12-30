@@ -371,9 +371,11 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
             return false;
         }
         if ctx.pb.comp_cube >= 0 {
+            let offer_view = crate::views::OfferView::from_ref(offer);
             let read_rel = crate::two::fill::derived::two_preagg_read_rel(&ctx.pb, offer);
-            let read_gen = crate::two::core::abi_ops::offer_read_gen(ctx.pb.record, offer);
-            let read_slot = stored_slot(ctx.pb.record, offer.g);
+            let read_gen =
+                crate::two::core::abi_ops::offer_read_gen(ctx.pb.record.as_ref(), &offer_view);
+            let read_slot = stored_slot(ctx.pb.record, offer_view.g());
             if !ctx.shared.is_null() {
                 let sc = two_preagg_shared_comp_get(
                     ctx,

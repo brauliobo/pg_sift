@@ -359,8 +359,7 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
             failed = true;
         }
     }
-    if !failed && !plan_ptr.is_null() {
-        let plan = unsafe { &*plan_ptr.cast::<CSiftPlanSnapshot>() };
+    if !failed && let Some(plan) = unsafe { crate::views::PlanView::from_raw(plan_ptr.cast()) } {
         let mut sm = leaf::primitives::F2StoreOpen {
             flag0: true,
             arg0: base.cast(),
@@ -371,17 +370,15 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
         } else {
             ptr::null_mut()
         };
-        for p in 0..plan.npartitions.max(0) as usize {
+        for (p, part_e) in plan.partitions().iter().enumerate() {
             if sampled >= 64 || failed {
                 break;
             }
-            let (pl, part_id) =
-                unsafe { (&*plan.partlists.add(p), (*plan.partitions.add(p)).part_id) };
-            for j in 0..pl.nparts as usize {
+            let part_id = part_e.part_id;
+            for desc in unsafe { plan.part_descs(p) } {
                 if sampled >= 64 || failed {
                     break;
                 }
-                let desc = unsafe { &*pl.parts.add(j) };
                 if desc.ngranules == 0 || desc.header_blk == INVALID_BLOCK_NUMBER {
                     continue;
                 }

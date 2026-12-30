@@ -180,18 +180,15 @@ unsafe fn run_open(
 }
 unsafe fn partition_open(s: *mut CF2Src, err: *mut SiftErrBuf) -> bool {
     unsafe {
-        let Some(plan) = (*(*s).c).plan.as_ref() else {
+        let Some(plan) = crate::views::PlanView::from_raw((*(*s).c).plan) else {
             return false;
         };
-        let nparts = plan.npartitions.max(0) as usize;
-        let parts_sl = sift_pg_base::guard::opt_slice(plan.partitions, nparts);
-        let plists_sl = sift_pg_base::guard::opt_slice(plan.partlists, nparts);
-        let tails_sl = sift_pg_base::guard::opt_slice(plan.tails, nparts);
-        while (*s).pi < plan.npartitions {
+        let nparts = plan.npartitions() as c_int;
+        while (*s).pi < nparts {
             let pi = (*s).pi as usize;
             (*s).pi += 1;
             let (Some(e_ref), Some(list), Some(tv_ref)) =
-                (parts_sl.get(pi), plists_sl.get(pi), tails_sl.get(pi))
+                (plan.partition(pi), plan.partlist(pi), plan.tail(pi))
             else {
                 continue;
             };

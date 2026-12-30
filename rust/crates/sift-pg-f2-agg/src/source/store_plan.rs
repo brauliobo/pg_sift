@@ -349,17 +349,19 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: &
         }
         let possible: bool = (*scan).possible;
         if possible
-            && !(*view).partitions.is_null()
-            && !(*view).partlists.is_null()
-            && !(*view).tails.is_null()
+            && let Some(plan) = crate::views::PlanView::from_raw(view.cast())
+            && !plan.partitions().is_empty()
+            && !plan.partlists().is_empty()
+            && plan.has_tails()
         {
-            let npart: c_int = (*view).npartitions;
-            let parts_arr: *const CSiftPartitionEntry = (*view).partitions;
-            let plists = (*view).partlists;
-            let tails: *const CSiftPartTailView = (*view).tails;
-            let mver: u64 = (*view).manifest_version;
-            for i in 0..npart.max(0) as usize {
-                let (e, tv) = (parts_arr.add(i), tails.add(i));
+            let mver = plan.manifest_version();
+            for (i, (e_ref, tv_ref)) in plan
+                .partitions()
+                .iter()
+                .zip(plan.tails().iter())
+                .enumerate()
+            {
+                let (e, tv) = (ptr::from_ref(e_ref), ptr::from_ref(tv_ref));
                 let mut dirty = [false; 2];
                 sift_store_partition_dirty(tv, dirty.as_mut_ptr());
                 if !sift_store_partition_in_window(
@@ -371,13 +373,10 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: &
                     continue;
                 }
                 let mut cd_view_off = 0u32;
-                let plist = plists.add(i);
-                let np: c_int = (*plist).nparts;
-                let lparts: *const CSiftPartDesc = (*plist).parts;
-                let hcd = (*tv).has_col_delta;
-                let ncd: c_int = (*tv).ncd_entries;
-                for j in 0..np.max(0) as usize {
-                    let lp = lparts.add(j);
+                let hcd = tv_ref.has_col_delta;
+                let ncd: c_int = tv_ref.ncd_entries;
+                for lp_ref in plan.part_descs(i) {
+                    let lp = ptr::from_ref(lp_ref);
                     if sift_store_part_wanted(s.cast(), hcd, lp, dirty.as_ptr()) {
                         if cd_view_off == 0 && ncd > 0 {
                             let mut cr_oid0: u32 = Default::default();

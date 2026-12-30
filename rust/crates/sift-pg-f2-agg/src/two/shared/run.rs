@@ -123,9 +123,11 @@ pub unsafe extern "C" fn sift_rs_two_solo_probe_cb(
     unsafe {
         let _ = {
             let _f = || {
-                if !arg.is_null() && !o.is_null() && !(*o).desc.is_null() {
-                    let desc = &*(*o).desc.cast::<CSiftPartDesc>();
-                    let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg((*o).rel);
+                if !arg.is_null()
+                    && let Some(offer) = crate::views::OfferView::from_raw(o)
+                    && let Some(desc) = offer.desc()
+                {
+                    let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(offer.rel());
                     probe_one(&mut *arg.cast::<CTwoPreaggCtx>(), o, no_emb, &mut *err);
                 }
                 Ok(())
@@ -535,7 +537,10 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_whole_cb(
                 }
                 two_preagg_shared_reset_cache(sh, err);
                 return_on_error!(err, Ok(()));
-                let part_gen = (*(*o).desc.cast::<CSiftPartDesc>()).part_gen;
+                let Some(offer) = crate::views::OfferView::from_raw(o) else {
+                    return Ok(());
+                };
+                let part_gen = offer.read_gen();
                 let mut all_ok = true;
                 let mut same_cov = true;
                 let mut any_partial = false;

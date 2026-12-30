@@ -321,17 +321,21 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
             let mut g = CF2AggGran::default();
             let mut pass: *mut u64 = ptr::null_mut();
             if c_int::from(tk.kind) == TOPN_L0_SLAB {
-                let plan = &*(*(*s).c).plan;
-                let l0_head = if !plan.tails.is_null() {
-                    (*plan.tails.add(tk.part_slot as usize)).l0_head
-                } else {
-                    INVALID_BLOCK_NUMBER
+                let Some(plan) = crate::views::PlanView::from_raw((*(*s).c).plan) else {
+                    mcxt_switch(old);
+                    return Ok(());
                 };
-                let px = pending(&*s, tk.part_slot as usize, eb);
-                if !err_failed(eb) {
+                let slot = tk.part_slot as usize;
+                let l0_head = plan
+                    .tail(slot)
+                    .map_or(INVALID_BLOCK_NUMBER, |tv| tv.l0_head);
+                let px = pending(&*s, slot, eb);
+                if !err_failed(eb)
+                    && let Some(part_e) = plan.partition(slot)
+                {
                     let _ = sift_r3_rs_f2agg_slab(
                         (*s).c.cast(),
-                        plan.partitions.add(tk.part_slot as usize),
+                        ptr::from_ref(part_e),
                         l0_head,
                         px,
                         false,

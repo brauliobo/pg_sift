@@ -304,24 +304,18 @@ unsafe fn classify_pred(
                 }
             }
         }
-        if or.gd.is_null() {
+        let offer = crate::views::OfferView::from_ref(or);
+        let Some(gd) = offer.gd() else {
             return SIFT_PPRED_UNRESOLVED;
-        }
-        if !or.preds.is_null() && or.preds.add(k) == p && (k as i32) < or.npreds {
-            if !or.decided.is_null() {
-                if *or.decided.add(k) {
-                    return SIFT_PPRED_ZONE;
-                }
+        };
+        if !offer.preds().is_empty() && ptr::eq(or.preds.add(k), p) && k < offer.preds().len() {
+            if offer.decided().get(k).copied().unwrap_or(false) {
+                return SIFT_PPRED_ZONE;
             }
-            if !or.zones.is_null() {
-                let zexc = if or.exceptions.is_null() {
-                    exc
-                } else {
-                    *or.exceptions.add(k)
-                };
-                let z = *or.zones.add(k);
+            if let Some(&z) = offer.zones().get(k) {
+                let zexc = offer.exceptions().get(k).copied().unwrap_or(exc);
                 if !z.is_null() {
-                    let nrows = crate::abi_readers::gd_nrows(or.gd.cast());
+                    let nrows = u32::from(gd.nrows);
                     let d = (*or.schema).cols.add(pr.col as usize);
                     if sift_f2_zone_verdict(d, p, z, nrows, zexc, ps.cast()) == ZoneVerdict::ZAll {
                         return SIFT_PPRED_ZONE;

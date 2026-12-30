@@ -401,16 +401,17 @@ pub(super) unsafe fn count_and_choose_parts(
     rel: *mut HostRel,
     locator: CRelFileLocator,
     store: *const sift_pg_table::types::CSiftF2Store,
-    plan: &CSiftPlanSnapshot,
+    plan: &crate::views::PlanView<'_>,
     chosen: &mut [CardPart; SIFT_AGG_CARD_PARTS],
     need_stats: bool,
     err: &mut SiftErrBuf,
 ) -> (u32, usize, u64) {
     unsafe {
-        let mut total_parts = 0u32;
-        for i in 0..(plan.npartitions.max(0) as usize) {
-            total_parts += (*plan.partlists.add(i)).nparts as u32;
-        }
+        let total_parts: u32 = plan
+            .partlists()
+            .iter()
+            .map(|pl| pl.nparts.max(0) as u32)
+            .sum();
         let mut read_rows = 0u64;
         let nchosen = choose_parts(
             rel,
@@ -460,13 +461,13 @@ unsafe fn hydrate_chosen(
             (*fv).sample_stale = true;
             return;
         }
-        let plan = &*plan_p;
+        let plan = crate::views::PlanView::from_ref(&*plan_p);
         let mut chosen = [CardPart::default(); SIFT_AGG_CARD_PARTS];
         let (total_parts, nchosen, _) = count_and_choose_parts(
             rel,
             meta.locator,
             meta.store,
-            plan,
+            &plan,
             &mut chosen,
             false,
             &mut *err,
@@ -474,12 +475,12 @@ unsafe fn hydrate_chosen(
         return_on_error!(err);
         let granules = copy_chosen_parts(fv, &chosen[..nchosen], meta.ncols.max(0) as usize);
         if (*fv).has_shm_key
-            && (plan.manifest_version != (*fv).shm_key.manifest_version
+            && (plan.manifest_version() != (*fv).shm_key.manifest_version
                 || granules != u64::from((*fv).granules))
         {
             (*fv).has_shm_key = false;
             (*fv).sample_stale = true;
-            (*fv).live = plan.total_rows.saturating_sub(plan.total_dead);
+            (*fv).live = plan.raw().total_rows.saturating_sub(plan.raw().total_dead);
             (*fv).all_parts = (nchosen as u32) == total_parts && !(*fv).view.has_l0;
         }
         (*fv).nchosen = nchosen as u32;

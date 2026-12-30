@@ -600,31 +600,16 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
                 if !cand.known {
                     let mut best_val = 0i64;
                     let ok = (|| -> bool {
-                        let Some(pl) = wv
-                            .plan_hydrated
-                            .cast::<sift_pg_table::types::CPlanSnapshot>()
-                            .as_ref()
+                        let Some(plan) = crate::views::PlanView::from_raw(wv.plan_hydrated.cast())
                         else {
                             return false;
                         };
-                        let nparts = pl.npartitions.max(0) as usize;
-                        let (Some(e_ref), Some(tv_ref), Some(plist)) = (
-                            sift_pg_base::guard::opt_slice(pl.partitions, nparts)
-                                .get(cand.pi as usize),
-                            sift_pg_base::guard::opt_slice(pl.tails, nparts).get(cand.pi as usize),
-                            sift_pg_base::guard::opt_slice(
-                                pl.partlists.cast::<CSiftPlanPartList>(),
-                                nparts,
-                            )
-                            .get(cand.pi as usize),
+                        let pi = cand.pi as usize;
+                        let (Some(e_ref), Some(tv_ref), Some(d_ref)) = (
+                            plan.partition(pi),
+                            plan.tail(pi),
+                            plan.part_descs(pi).get(cand.pj as usize),
                         ) else {
-                            return false;
-                        };
-                        let Some(d_ref) = sift_pg_base::guard::opt_slice(
-                            plist.parts,
-                            plist.nparts.max(0) as usize,
-                        )
-                        .get(cand.pj as usize) else {
                             return false;
                         };
                         let e = core::ptr::from_ref(e_ref);
@@ -736,20 +721,20 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
                 }
                 break;
             }
-            let pl = wv
-                .plan_hydrated
-                .cast::<sift_pg_table::types::CPlanSnapshot>();
-            let e_arr = (*pl).partitions;
-            let l_arr = (*pl).partlists.cast::<CSiftPlanPartList>();
-            let e = e_arr.add(cands[k].pi as usize);
-            let tv = wv
-                .tails
-                .cast::<CSiftPartTailView>()
-                .add(cands[k].pi as usize);
-            let d = (*l_arr.add(cands[k].pi as usize))
-                .parts
-                .add(cands[k].pj as usize);
-            let mver = (*pl).manifest_version;
+            let Some(plan) = crate::views::PlanView::from_raw(wv.plan_hydrated.cast()) else {
+                continue;
+            };
+            let pi = cands[k].pi as usize;
+            let (Some(e_ref), Some(d_ref)) = (
+                plan.partition(pi),
+                plan.part_descs(pi).get(cands[k].pj as usize),
+            ) else {
+                continue;
+            };
+            let e = core::ptr::from_ref(e_ref);
+            let tv = wv.tails.cast::<CSiftPartTailView>().add(pi);
+            let d = core::ptr::from_ref(d_ref);
+            let mver = plan.manifest_version();
             let px = sift_f2as_pg_pending_head(
                 rel,
                 (*e).part_id,

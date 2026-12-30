@@ -324,16 +324,14 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_sink(
             }
             return err_status(err);
         }
-        let has_part = !b.part.is_null();
-        let why = if !visible
-            && has_part
-            && (b.batch_flags & crate::scan::fill::SIFT_BATCH_HAS_COL_DELTA) != 0
-        {
+        let bv = crate::views::ScanBatchView::from_cf2_with_cols(b, 0);
+        let has_part = bv.part().is_some();
+        let why = if !visible && has_part && bv.has_col_delta() {
             5
         } else {
             sift_pg_agg_exec::scan::vet::vet_why(visible, has_part) as i32
         };
-        let pgen: u64 = if has_part { (*b.part).part_gen } else { 0 };
+        let pgen: u64 = bv.part_gen();
         let mut off = 0i32;
         while off < b.n {
             let n = (VEC_LEN as i32).min(b.n - off);

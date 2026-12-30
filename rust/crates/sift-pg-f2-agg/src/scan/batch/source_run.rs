@@ -26,12 +26,10 @@ use sift_pg_f2_storage::storage::leaf;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 unsafe fn vet_row(v: *mut HeapVet, c: *mut Cursor, err: *mut SiftErrBuf) -> bool {
     unsafe {
-        let addr = *(*c).b.tid.add((*c).row as usize);
+        let bv = crate::views::ScanBatchView::from_ref(&(*c).b);
+        let addr = bv.tid((*c).row as usize).unwrap_or(0);
         let blk = (addr >> 16) as u32;
-        if blk != (*c).vm_blk
-            && ((*c).b.part.is_null()
-                || (*c).guard.part_gen != (*(*c).b.part.cast::<CSiftPartDesc>()).part_gen)
-        {
+        if blk != (*c).vm_blk && (bv.part().is_none() || (*c).guard.part_gen != bv.part_gen()) {
             let _ = crate::guard::run_ffi(err, || {
                 sift_rs_vis_f2_desc(ptr::addr_of_mut!((*c).guard), (*c).b.part)
             });
@@ -49,10 +47,10 @@ unsafe fn vet_row(v: *mut HeapVet, c: *mut Cursor, err: *mut SiftErrBuf) -> bool
 unsafe fn cursor_advance(c: *mut Cursor, err: &mut SiftErrBuf) -> bool {
     unsafe {
         loop {
+            let bv = crate::views::ScanBatchView::from_ref(&(*c).b);
             (*c).row += 1;
-            while (*c).row < (*c).b.n {
-                let r = (*c).row as usize;
-                if ((*(*c).b.live.add(r >> 6) >> (r & 63)) & 1) != 0 {
+            while ((*c).row as usize) < bv.n() {
+                if bv.is_live((*c).row as usize) {
                     return true;
                 }
                 (*c).row += 1;
@@ -423,8 +421,11 @@ pub(super) unsafe fn batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_int 
 unsafe extern "C" fn par_gran_sink_cb(arg: *mut c_void, b: *const F2ScanBatch) {
     unsafe {
         pg_global::call(|eb| {
+            let Some(bv) = crate::views::ScanBatchView::from_raw(b) else {
+                return SiftStatus::Ok;
+            };
             let s = arg.cast::<JoinSrc>();
-            let bn = (*b).n.max(0) as usize;
+            let bn = bv.n();
             let words = bn.div_ceil(64).max(1);
             let gcx = (*s).gran.cx;
             (*s).par_tag = host_alloc_in(gcx, bn.max(1) * size_of::<u64>(), 8, false).cast::<u64>();
@@ -442,13 +443,13 @@ unsafe extern "C" fn par_gran_sink_cb(arg: *mut c_void, b: *const F2ScanBatch) {
             }
             let mut n = 0usize;
             for r in 0..bn {
-                if ((*(*b).live.add(r >> 6) >> (r & 63)) & 1) == 0 {
+                if !bv.is_live(r) {
                     continue;
                 }
-                if !put_row_cols(s, ptr::addr_of_mut!((*s).gran), (*b).views, r, n, eb) {
+                if !put_row_cols(s, ptr::addr_of_mut!((*s).gran), bv.views_ptr(), r, n, eb) {
                     return err_status(eb);
                 }
-                *(*s).par_tag.add(n) = *(*b).tid.add(r);
+                *(*s).par_tag.add(n) = bv.tid(r).unwrap_or(0);
                 n += 1;
             }
             (*s).par_nrows = n as c_int;

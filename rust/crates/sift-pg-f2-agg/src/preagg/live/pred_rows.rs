@@ -105,8 +105,8 @@ unsafe fn eval_pred_row_once(
     }
 }
 unsafe fn eval_predicate_rows(
-    pa: *const CSiftAggPreagg,
-    o: &CSiftF2GranOffer,
+    par: &crate::views::ParView<'_>,
+    offer: &crate::views::OfferView<'_>,
     prior_patch: *const CLiveGranMap,
     view: *const c_void,
     rows: &[u16],
@@ -119,11 +119,10 @@ unsafe fn eval_predicate_rows(
 ) -> bool {
     unsafe {
         sift_pg_pp_note_stat(108);
-        let par = &*pa;
-        let base = &par.stored.binding;
-        let ri = pg_rel_info(par.stored.index, false, err);
+        let base = &par.stored().binding;
+        let ri = pg_rel_info(par.stored().index, false, err);
         return_on_error!(err, false);
-        let heap = par.vet.as_ref().map_or(par.stored.heap, |v| v.heap);
+        let heap = par.heap_rel();
         let mut pred = CSiftDerivedPredicate::default();
         sift_pg_pp_pred_ctx_op(
             0,
@@ -153,7 +152,7 @@ unsafe fn eval_predicate_rows(
                     break;
                 }
                 let pmap = if after == 1 {
-                    o.patch.cast::<CLiveGranMap>()
+                    offer.patch().map_or(ptr::null(), ptr::from_ref)
                 } else {
                     prior_patch
                 };
@@ -195,6 +194,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
     unsafe {
         sift_pg_pp_note_stat(107);
         let (par, or) = (&*pa, &*o);
+        let offer_view = crate::views::OfferView::from_ref(or);
         let gr = &mut *gran;
         let cr = &mut *cost;
         let cd = &*par
@@ -212,7 +212,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
         }
         live_changed_rows(
             &par.stored,
-            or.patch.cast::<CLiveGranMap>(),
+            offer_view.patch().map_or(ptr::null(), ptr::from_ref),
             &mut changed,
             &mut ignored,
         );
@@ -220,8 +220,11 @@ pub(crate) unsafe fn agg_preagg_live_inner(
             let mut prior_ign = [0u64; SIFT_DV_MASK_WORDS];
             live_changed_rows(&par.stored, prior_patch, &mut changed, &mut prior_ign);
         }
-        let gd_nrows = u32::from((*or.gd).nrows);
-        let gd_data_len = (*or.gd).data_len as usize;
+        let Some(gd_ref) = offer_view.gd() else {
+            return SLUG_ROW_LIMIT.as_ptr().cast();
+        };
+        let gd_nrows = u32::from(gd_ref.nrows);
+        let gd_data_len = gd_ref.data_len as usize;
         let mut rows = [0u16; SIFT_PREAGG_DEAD_MAX];
         let collect_res = if prior_patch.is_null() {
             collect_live_delta_masks(
@@ -342,9 +345,12 @@ pub(crate) unsafe fn agg_preagg_live_inner(
         let mut ni: c_int = 0;
         let remove_ptr: *const u16;
         if partial {
+            let Some(par_view) = crate::views::ParView::from_raw(pa.cast()) else {
+                return SLUG_UNSUPPORTED_PRED.as_ptr().cast();
+            };
             if !eval_predicate_rows(
-                pa.cast(),
-                &*(o),
+                &par_view,
+                &offer_view,
                 prior_patch,
                 view_buf.as_ptr().cast(),
                 &rows[..usize::from(n)],

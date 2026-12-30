@@ -166,18 +166,16 @@ unsafe fn pre_checks_rs(
         if !rk {
             return 4;
         }
+        let offer_view = crate::views::OfferView::from_raw(o);
         let check_dead = if pb.stored.is_null() {
             true
         } else {
             let st = &*pb.stored.cast::<CMapPreaggStored>();
             if st.granularity == SIFT_PREAGG_GRANULE
                 || (st.granularity == crate::preagg::core::abi::SIFT_PREAGG_PART
-                    && !(*o).desc.is_null()
-                    && (*(*o)
-                        .desc
-                        .cast::<sift_pg_f2_storage::storage::abi::SiftPartDesc>())
-                    .ngranules
-                        == 1)
+                    && offer_view
+                        .and_then(|v| v.desc())
+                        .is_some_and(|d| d.ngranules == 1))
             {
                 false
             } else {
@@ -504,7 +502,7 @@ pub(crate) unsafe fn map_try_bound_rs(
                 }
                 {
                     let mr = &mut *m;
-                    let or = &*o;
+                    let offer = crate::views::OfferView::from_ref(&*o);
                     if !sp.is_null() {
                         sift_pg_base::guard::opt_slice_mut(
                             sp.cast::<u8>(),
@@ -512,12 +510,12 @@ pub(crate) unsafe fn map_try_bound_rs(
                         )
                         .fill(0);
                     }
-                    if !or.patch.is_null() && mr.pb.stored.is_null() {
+                    if offer.has_patch() && mr.pb.stored.is_null() {
                         set_miss(miss_reason, miss_fixable, SLUG_COL_DELTA, false);
                         return Ok(());
                     }
                     if !mr.pb.usable
-                        || (!mr.pb.stored.is_null() && or.vis == SIFT_GVIS_PER_ROW as u32)
+                        || (!mr.pb.stored.is_null() && offer.vis() == SIFT_GVIS_PER_ROW as u32)
                     {
                         return Ok(());
                     }

@@ -187,17 +187,15 @@ pub(super) unsafe fn pending(
     err: *mut SiftErrBuf,
 ) -> *const sift_abi::HostPendingIndex {
     unsafe {
-        let Some(plan) = (*s.c).plan.as_ref() else {
+        let Some(plan) = crate::views::PlanView::from_raw((*s.c).plan) else {
             return ptr::null();
         };
-        let nparts = plan.npartitions.max(0) as usize;
-        let Some(part_entry) = sift_pg_base::guard::opt_slice(plan.partitions, nparts).get(pi)
-        else {
+        let Some(part_entry) = plan.partition(pi) else {
             return ptr::null();
         };
         let part_id = part_entry.part_id;
-        let pd_head = sift_pg_base::guard::opt_slice(plan.tails, nparts)
-            .get(pi)
+        let pd_head = plan
+            .tail(pi)
             .map_or(sift_abi::pg::INVALID_BLOCK_NUMBER, |t| t.pd_head);
         let mut px = ptr::null();
         sift_r3_rs_f2agg_pending(s.c.cast(), part_id, pd_head, &mut px, &mut *err);
@@ -213,13 +211,21 @@ pub(super) unsafe fn part_of(
     unsafe {
         let _ = sift_pg_topn_phase_and_cap(1);
         let p = ptr::addr_of_mut!((*s).current);
-        let plan = &*(*(*s).c).plan;
+        let Some(plan) = crate::views::PlanView::from_raw((*(*s).c).plan) else {
+            return p;
+        };
+        let Some(part_e) = plan.partition(pi as usize) else {
+            return p;
+        };
+        let Some(part_d) = plan.part_descs(pi as usize).get(pj as usize) else {
+            return p;
+        };
         let old = mcxt_switch((*s).pcx);
         let mut part_out = ptr::null_mut();
         let _ = sift_r3_rs_f2agg_part_open(
             (*s).c.cast(),
-            plan.partitions.add(pi as usize),
-            (*plan.partlists.add(pi as usize)).parts.add(pj as usize),
+            ptr::from_ref(part_e),
+            ptr::from_ref(part_d),
             (*s).px,
             &mut part_out,
             err,
@@ -365,12 +371,13 @@ unsafe fn offer_device(s: *mut TopSrc, t: *mut c_void, err: *mut SiftErrBuf) {
         if ncand == 0 {
             return;
         }
-        let plan = &*(*(*s).c).plan;
+        let Some(plan) = crate::views::PlanView::from_raw((*(*s).c).plan) else {
+            return;
+        };
         let mut parts = Vec::with_capacity((*s).dev.nskip.max(1) as usize);
-        for i in 0..(plan.npartitions.max(0) as usize) {
-            let pl = &*plan.partlists.add(i);
-            for j in 0..(pl.nparts.max(0) as usize) {
-                let gen_id = (*pl.parts.add(j)).part_gen;
+        for i in 0..plan.npartitions() {
+            for (j, desc) in plan.part_descs(i).iter().enumerate() {
+                let gen_id = desc.part_gen;
                 if sift_store_gen_skipped((*s).dev.skip, (*s).dev.nskip, gen_id) {
                     parts.push(TopNDevPart {
                         gen_id,
@@ -458,7 +465,9 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
     unsafe {
         pg_global::call(|eb| {
             let s = src.cast::<TopSrc>();
-            let plan = &*(*(*s).c).plan;
+            let Some(plan) = crate::views::PlanView::from_raw((*(*s).c).plan) else {
+                return Ok(());
+            };
             let skips = ptr::addr_of_mut!((*(*s).ev).skips);
             let cap = sift_pg_topn_phase_and_cap(0);
             let _ = leaf::preaggregate::tourn_page_frontier(t, cap, eb);
@@ -469,15 +478,15 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
             (*s).granules = gr;
             offer_device(s, t, eb);
             sift_pg_base::try_status!(err_status(eb));
-            let nparts = plan.npartitions.max(0) as usize;
-            for i in 0..nparts {
+            let nparts = plan.npartitions();
+            for (i, part_e) in plan.partitions().iter().enumerate() {
                 let mut tv_local: CSiftPartTailView = FromZeros::new_zeroed();
-                let tvp = if !plan.tails.is_null() {
-                    plan.tails.add(i)
+                let tvp = if let Some(tv) = plan.tail(i) {
+                    ptr::from_ref(tv)
                 } else {
                     let _ = leaf::preaggregate::part_tail_read(
                         (*(*s).c).index.cast(),
-                        plan.partitions.add(i).cast(),
+                        ptr::from_ref(part_e).cast(),
                         ptr::addr_of_mut!(tv_local).cast(),
                         eb,
                     );
@@ -485,7 +494,7 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
                     ptr::addr_of!(tv_local)
                 };
                 if eval_slab_wanted((*s).ev, tvp)
-                    && eval_entry_meets_keys((*s).ev, plan.partitions.add(i))
+                    && eval_entry_meets_keys((*s).ev, ptr::from_ref(part_e))
                 {
                     let _ = tourn_push(
                         t,
@@ -513,8 +522,10 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
                 leaf::preaggregate::tourn_run(t, ptr::addr_of!(TOP_OPS).cast_mut().cast(), src, eb);
             sift_pg_base::try_status!(err_status(eb));
             for i in 0..nparts {
-                let e = plan.partitions.add(i);
-                let list = &*plan.partlists.add(i);
+                let (Some(part_e), Some(list)) = (plan.partition(i), plan.partlist(i)) else {
+                    continue;
+                };
+                let e = ptr::from_ref(part_e);
                 let mut flags = time_flags(&*s, e, eb);
                 sift_pg_base::try_status!(err_status(eb));
                 if i > 0 && i % ((*s).partition_page as usize) == 0 {
@@ -593,9 +604,14 @@ pub(super) unsafe fn expand_partition(
 ) {
     unsafe {
         let _ = sift_pg_topn_phase_and_cap(2);
-        let plan = &*(*(*s).c).plan;
-        let list = &*plan.partlists.add(pi as usize);
-        let e = plan.partitions.add(pi as usize);
+        let Some(plan) = crate::views::PlanView::from_raw((*(*s).c).plan) else {
+            return;
+        };
+        let (Some(list), Some(part_e)) = (plan.partlist(pi as usize), plan.partition(pi as usize))
+        else {
+            return;
+        };
+        let e = ptr::from_ref(part_e);
         let clean = time_flags(&*s, e, &mut *err);
         return_on_error!(err);
         let nparts = list.nparts.max(0) as u32;

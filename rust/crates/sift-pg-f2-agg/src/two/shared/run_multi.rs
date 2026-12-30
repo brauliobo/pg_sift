@@ -60,7 +60,10 @@ pub unsafe extern "C" fn sift_rs_two_shared_try_gran_cb(
                 let sh = &mut *arg.cast::<TwoSharedScanState>();
                 two_preagg_shared_reset_cache(sh, err);
                 return_on_error!(err, Ok(()));
-                let part_gen = (*(*o).desc.cast::<CSiftPartDesc>()).part_gen;
+                let Some(offer) = crate::views::OfferView::from_raw(o) else {
+                    return Ok(());
+                };
+                let part_gen = offer.read_gen();
                 let mut lead_ok = false;
                 let mut same_cov = true;
                 let mut any_partial = false;
@@ -222,15 +225,20 @@ pub unsafe extern "C" fn sift_rs_two_shared_probe_cb(
     unsafe {
         let _ = {
             let _f = || {
-                if arg.is_null() || o.is_null() || (*o).desc.is_null() {
+                if arg.is_null() {
                     return Ok(());
                 }
+                let Some(offer) = crate::views::OfferView::from_raw(o) else {
+                    return Ok(());
+                };
+                let Some(desc) = offer.desc() else {
+                    return Ok(());
+                };
                 {
                     let pa = &*arg.cast::<SharedProbeArg>();
                     let sh = &mut *pa.sh;
                     let arms = pa.arms;
-                    let desc = &*(*o).desc.cast::<CSiftPartDesc>();
-                    let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg((*o).rel);
+                    let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(offer.rel());
                     for i in 0..sh.active.len() {
                         if !sh.active[i] {
                             continue;
