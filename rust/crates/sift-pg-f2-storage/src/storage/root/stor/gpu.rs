@@ -782,14 +782,14 @@ pub unsafe fn sift_r3_gpu_part_spans(
             let q = &*q_raw.cast::<CSiftGpuQueryFull>();
             let rel = q.rel;
             let kp = &*kp_p.cast::<KeyPrune>();
-            let mut sp = [0u8; 136];
+            let mut sp = core::mem::MaybeUninit::<crate::f2::storage::part::prune::CF2Spans>::uninit();
             let n = crate::f2::storage::part::prune::sift_f2_granule_spans(
                 rel,
                 part,
                 (&raw const kp.f).cast(),
                 (&raw const kp.ks),
                 kp.plan.as_ptr().cast(),
-                sp.as_mut_ptr().cast(),
+                sp.as_mut_ptr(),
                 plan_cx,
             );
             *nspans_out = n;
@@ -797,7 +797,7 @@ pub unsafe fn sift_r3_gpu_part_spans(
                 let bytes = (n as usize) * size_of::<[u32; 2]>();
                 let arr = stor_mcxt_alloc_zero(plan_cx, bytes)?;
                 {
-                    sift_pg_base::guard::copy_opt(sp.as_ptr(), arr.cast::<u8>(), bytes);
+                    sift_pg_base::guard::copy_opt((*sp.as_ptr()).items.cast::<u8>(), arr.cast::<u8>(), bytes);
                     *spans_out = arr.cast();
                 }
             }
