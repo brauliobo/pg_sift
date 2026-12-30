@@ -2,7 +2,6 @@ use crate::abi::consts::{
     MAX_ALLOC_SIZE, SCV_CODE, SCV_I32, SCV_I64, SIFT_PAGEMASK_WORDS, SIFT_TBL_VER_ALL,
 };
 use crate::abi::ws::{SiftSrcDictC, SiftSrcLeafBufC, SiftSrcVecC};
-use crate::common::host_out;
 use crate::core::store_card::SiftSrcLayoutC;
 use crate::dml::aux_bulk::path_stats_rs;
 use crate::dml::c_prims::{
@@ -14,10 +13,6 @@ use crate::dml::core_orch::{sift_tbl_vers_sb, tbl_rel_impl};
 use crate::dml::leaf::{CSiftTblSeg, SIFT_COL_MAX_COLS, SIFT_SB_PAGES, SIFT_SRC_CAL, SIFT_SRC_PAD};
 use crate::dml::reader_exec::{SiftF1TblRs, TblPartRs};
 use crate::dml::scan::exec::filter_page_vers_rs;
-use crate::dml::scan::reader::{
-    RsWideDict, sift_rs_f1_reader_exact_share, sift_rs_f1_wide_dict_drop,
-    sift_rs_f1_wide_dict_intern, sift_rs_f1_wide_dict_new, sift_rs_f1_wide_dict_view,
-};
 use crate::dml::seg_layout::{layout_of_rs, pagg_spec_rs};
 use crate::pagg::reader_preagg::sift_src_preagg_spec;
 use crate::scan::unit::seg::sift_col_unit_stored;
@@ -39,17 +34,12 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_col::host::types::SiftColVecC;
+use sift_table_f1::read_plan::{WideDict, exact_share};
 #[repr(C)]
 struct CSiftSrcBuf {
     data: *mut u8,
     isnull: *mut bool,
     ovf: *mut u64,
-}
-struct WideDictGuard(*mut RsWideDict);
-impl Drop for WideDictGuard {
-    fn drop(&mut self) {
-        unsafe { sift_rs_f1_wide_dict_drop(self.0) };
-    }
 }
 pub(crate) unsafe extern "C" fn rdr_vis_sb_cb(arg: *mut c_void, sb: u32, pm: *mut u64) {
     let t = unsafe { &*arg.cast::<SiftF1TblRs>() };
@@ -100,7 +90,11 @@ fn rdr_wide_read_rs(
         crate::c::sift_host_limit_get(c"wide_dict_bytes".as_ptr(), MAX_ALLOC_SIZE as i64).max(1)
             as usize
     };
-    let wd = WideDictGuard(sift_rs_f1_wide_dict_new(wd_cap));
+    let mut wd = WideDict::new(wd_cap, crate::consts::SIFT_COL_UNIT_MAX_ROWS);
+    // SAFETY: the name of a live attribute is a C string.
+    let column = unsafe { core::ffi::CStr::from_ptr(attname) }
+        .to_str()
+        .unwrap_or("?");
     let lbuf = unsafe { &*b_ptr.cast::<SiftSrcLeafBufC>() };
     let b_data: *mut u32 = lbuf.data.cast();
     let b_isnull = lbuf.isnull;
@@ -137,30 +131,17 @@ fn rdr_wide_read_rs(
                 dflt
             };
             let det = crate::table::f2::pg::datum_bytes(desc.cast(), d as usize, attno)?;
-            let code = host_out(0u32, |output, err| unsafe {
-                sift_rs_f1_wide_dict_intern(
-                    &mut *wd.0,
-                    det.data.cast(),
-                    det.length as u32,
-                    attname,
-                    output,
-                    err,
-                )
-            })?;
-            b_data_sl[i] = code;
+            // SAFETY: `datum_bytes` gave out `length` readable bytes.
+            let value = unsafe { opt_slice(det.data.cast::<u8>(), det.length) };
+            b_data_sl[i] = wd.intern(value, column)?;
         }
-        let (mut nd, mut roff, mut rbytes, mut nbytes) = (0u32, ptr::null(), ptr::null(), 0usize);
-        unsafe { sift_rs_f1_wide_dict_view(&*wd.0, &mut nd, &mut roff, &mut rbytes, &mut nbytes) };
-        let off = pg_alloc_in(
-            ptr::null_mut(),
-            ((nd as usize) + 1) * size_of::<u32>(),
-            false,
-        )?
-        .cast::<u32>();
-        unsafe { sift_pg_base::guard::copy_opt(roff, off, (nd as usize) + 1) };
-        let bytes = pg_alloc_in(ptr::null_mut(), nbytes.max(1), false)?.cast::<u8>();
-        if nbytes > 0 {
-            unsafe { sift_pg_base::guard::copy_opt(rbytes, bytes, nbytes) };
+        let (nd, offsets, values) = (wd.len(), wd.offsets(), wd.bytes());
+        let off = pg_alloc_in(ptr::null_mut(), size_of_val(offsets), false)?.cast::<u32>();
+        let bytes = pg_alloc_in(ptr::null_mut(), values.len().max(1), false)?.cast::<u8>();
+        // SAFETY: both buffers were just allocated with the size of what is copied into them.
+        unsafe {
+            sift_pg_base::guard::copy_opt(offsets.as_ptr(), off, offsets.len());
+            sift_pg_base::guard::copy_opt(values.as_ptr(), bytes, values.len());
         }
         (nd, off, bytes)
     };
@@ -679,7 +660,6 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_stats(
             let cur = (&*l).schema;
             let nwbuf = rd_at::<c_int>(tr, rel_off::NWBUF).max(0) as usize;
             let wbuf: *mut CSiftTblSeg = rd_at(tr, rel_off::WBUF);
-            let vcaps: Vec<u32> = opt_slice(wbuf, nwbuf).iter().map(|s| s.vcap).collect();
             let dir: *const c_void = rd_at(tr, rel_off::DIR);
             let next_vb: u64 = rd_at(dir, dir_off::META_NEXT_VB);
             let nunits = (next_vb / u64::from(SIFT_SB_PAGES) + 1) as f64;
@@ -691,17 +671,8 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_stats(
             wr_at::<f64>(out_st, src_off::STATS_NROWS, nrows);
             wr_at::<f64>(out_st, src_off::STATS_NUNITS, nunits);
             wr_at::<f64>(out_st, src_off::STATS_ALLVIS, 1.0);
-            let exact_frac = sift_rs_f1_reader_exact_share(
-                if vcaps.is_empty() {
-                    ptr::null()
-                } else {
-                    vcaps.as_ptr()
-                },
-                nwbuf as c_int,
-                dead,
-                nunits,
-                u64::from(SIFT_SB_PAGES),
-            );
+            let vcaps = opt_slice(wbuf, nwbuf).iter().map(|s| s.vcap);
+            let exact_frac = exact_share(vcaps, dead, nunits, u64::from(SIFT_SB_PAGES));
             refresh_rs(rel, tr.cast())?;
             let nwbuf2 = rd_at::<c_int>(tr, rel_off::NWBUF).max(0) as usize;
             let wbuf2: *mut CSiftTblSeg = rd_at(tr, rel_off::WBUF);

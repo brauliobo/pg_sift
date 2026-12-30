@@ -16,8 +16,7 @@ use crate::dml::promote_gscan::{
 use crate::dml::scan::CSiftTblBlockRow;
 use crate::dml::scan::exec::sift_tbl_filter_page_vers;
 use crate::dml::scan::reader::{
-    CItemPointer, sift_rs_f1_gscan_block_start, sift_rs_f1_gscan_exc_find,
-    sift_rs_f1_gscan_win_rows,
+    CItemPointer, sift_rs_f1_gscan_block_start, sift_rs_f1_gscan_win_rows,
 };
 use crate::host::sift_mem_budget_bytes;
 use crate::scan::read::ops::sift_col_unit_ref;
@@ -31,6 +30,7 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_table_f1::read_plan::find_exception;
 const SB_KEYS: u64 = (SIFT_SB_PAGES as u64) << 16;
 #[repr(C)]
 struct VisArg {
@@ -196,20 +196,16 @@ fn fill_attr_rs(g: &mut GscanState, pos: u32, a: usize) -> Result<(u64, bool), S
                 let voff: *const u64 = rd_at(&raw const g.vec[exc], col_off::VEC_VOFF);
                 let voff_sl = opt_slice(voff, eat + 2);
                 let (off0, off1) = (voff_sl[eat], voff_sl[eat + 1]);
-                let (mut ep, mut elen) = (ptr::null::<u8>(), 0u32);
-                let found = sift_rs_f1_gscan_exc_find(
+                let row = opt_slice(
                     vbytes.add(off0 as usize),
-                    (off1 - off0) as u32,
-                    a as c_int,
-                    &mut ep,
-                    &mut elen,
+                    off1.saturating_sub(off0) as usize,
                 );
-                if found {
+                if let Some(image) = find_exception(row, a as c_int) {
                     let d = crate::dml::datum_io::image_datum_rs(
                         ai.byval != 0,
                         ai.length as i16,
-                        ep,
-                        elen,
+                        image.as_ptr(),
+                        image.len() as u32,
                     )?;
                     return Ok((d, false));
                 }

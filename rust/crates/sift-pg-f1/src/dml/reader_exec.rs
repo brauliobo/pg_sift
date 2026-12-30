@@ -12,9 +12,6 @@ use crate::dml::core_gscan::sift_rs_f1_reader_pick_part;
 use crate::dml::core_orch::{sift_tbl_vers_build, tbl_rel_impl};
 use crate::dml::leaf::{CSiftTblSeg, SIFT_SB_PAGES, SIFT_SEG_IMMUTABLE, SIFT_SRC_MAX_RDIMS};
 use crate::dml::reader_io::{rdr_vis_pg_cb, rdr_vis_sb_cb, unit_part_col};
-use crate::dml::scan::reader::{
-    CSiftWbufSpan, sift_rs_f1_reader_wbuf_has, sift_rs_f1_reader_wbuf_window,
-};
 use crate::dml::seg_layout::{layout_of_rs, schema_of_rs};
 use crate::dml::vac_exec::{auto_defrag_tick_rs, scan_note_rs};
 use crate::host::sift_col_def_typid;
@@ -41,8 +38,10 @@ use sift_abi::pg::{
     BOOLOID, DATEOID, INT2OID, INT4OID, INT8OID, INTERVALOID, INVALID_OID, JSONBOID, NUMERICOID,
     TIMEOID, TIMESTAMPOID, TIMESTAMPTZOID,
 };
+use sift_f1_store::dml_scan_reader_abi_types::CSiftWbufSpan;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_table_f1::read_plan::{wbuf_has, wbuf_window};
 use std::ffi::CString;
 const SIFT_COL_PRED_SIZE: usize = 32;
 #[repr(C)]
@@ -577,28 +576,8 @@ fn begin_window_rs(t: &mut SiftF1TblRs, sb_lo: u32) -> Result<(), SiftError> {
             _pad: 0,
         })
         .collect();
-    let sp_ptr = if spans.is_empty() {
-        ptr::null()
-    } else {
-        spans.as_ptr()
-    };
-    let sb_hi = unsafe {
-        sift_rs_f1_reader_wbuf_window(
-            sp_ptr,
-            spans.len() as c_int,
-            sb_lo,
-            t.range_hi,
-            u64::from(SIFT_SB_PAGES),
-        )
-    };
-    let has_wb = unsafe {
-        sift_rs_f1_reader_wbuf_has(
-            sp_ptr,
-            spans.len() as c_int,
-            sb_lo,
-            u64::from(SIFT_SB_PAGES),
-        )
-    };
+    let sb_hi = wbuf_window(&spans, sb_lo, t.range_hi, u64::from(SIFT_SB_PAGES));
+    let has_wb = wbuf_has(&spans, sb_lo, u64::from(SIFT_SB_PAGES));
     crate::dml::stor_direct::col_drop_batches(t.parts[0].src, u64::from(sb_lo), u64::from(sb_hi))?;
     let mut kept = Vec::with_capacity(t.wb.len());
     for (sb, cx) in t.wb.drain(..) {

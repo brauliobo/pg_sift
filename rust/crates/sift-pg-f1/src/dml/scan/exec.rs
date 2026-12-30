@@ -25,7 +25,6 @@ use crate::dml::mvcc::{
     CSiftTblDel, CSiftTblRowVer, sift_tbl_chain_skip, sift_tbl_del_state, sift_tbl_deleted_by_self,
     sift_tbl_hot_next, sift_tbl_inserted_visible, sift_tbl_visible, sift_tbl_xid_removable,
 };
-use crate::dml::scan::reader::{sift_rs_f1_offmask_andnot_count, sift_rs_f1_offmask_popcount};
 use crate::dml::scan::{
     sift_rs_f1_scan_close_state, sift_rs_f1_scan_free, sift_rs_f1_scan_in_groups,
     sift_rs_f1_scan_new, sift_rs_f1_scan_next_ver, sift_rs_f1_scan_open_state,
@@ -48,6 +47,7 @@ use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 use sift_maint::tomb::SNAPSHOT_MVCC;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_table_f1::read_plan::{offmask_count, offmask_subtract};
 use std::cell::RefCell;
 const SIFT_TBL_VER_ROWS: c_int = 2;
 const SIFT_TBL_DEL_DELETED: c_int = 3;
@@ -800,7 +800,7 @@ pub(crate) fn filter_page_vers_rs(
                 && rd_at::<c_int>(s.snapshot, 0) == SNAPSHOT_MVCC
                 && !isolation_is_serializable()
             {
-                let want = sift_rs_f1_offmask_popcount(offmask);
+                let want = offmask_count(opt_slice(offmask, SIFT_OFFMASK_WORDS));
                 if want >= 16 {
                     let mut deleted = [0u64; SIFT_OFFMASK_WORDS];
                     let tomb_ptr = ptr_at(s.st.cast(), rel_off::TOMB);
@@ -814,7 +814,8 @@ pub(crate) fn filter_page_vers_rs(
                         ptr::null_mut(),
                     );
                     if fast {
-                        return Ok(sift_rs_f1_offmask_andnot_count(offmask, deleted.as_ptr()));
+                        let rows = opt_slice_mut(offmask, SIFT_OFFMASK_WORDS);
+                        return Ok(offmask_subtract(rows, &deleted));
                     }
                 }
             }

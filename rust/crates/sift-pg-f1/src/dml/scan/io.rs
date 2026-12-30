@@ -23,9 +23,8 @@ use crate::dml::scan::orch::{
     CF1ScanHostOp, sift_tbl_gscan_next, sift_tbl_gscan_prev, sift_tbl_gscan_seek_end,
 };
 use crate::dml::scan::reader::{
-    sift_rs_f1_analyze_group_block, sift_rs_f1_analyze_group_vblock, sift_rs_f1_analyze_plan,
-    sift_rs_f1_analyze_thin_mask, sift_rs_f1_build_verdict, sift_rs_f1_fetch_chain_dead,
-    sift_rs_f1_scan_find_vblock_seg, sift_rs_f1_scan_resolve_ordinal,
+    sift_rs_f1_analyze_group_block, sift_rs_f1_analyze_group_vblock, sift_rs_f1_build_verdict,
+    sift_rs_f1_fetch_chain_dead, sift_rs_f1_scan_find_vblock_seg, sift_rs_f1_scan_resolve_ordinal,
 };
 use crate::dml::scan::sift_rs_f1_scan_in_range;
 use crate::host::{sift_errctx_pop, sift_errctx_push};
@@ -45,6 +44,7 @@ use sift_host::SiftError;
 use sift_maint::tomb::{SNAPSHOT_DIRTY, SNAPSHOT_SELF};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_table_f1::read_plan::{analyze_plan, analyze_thin_mask};
 const SIFT_TBL_DEL_NONE: c_int = 0;
 unsafe extern "C" {
     static default_statistics_target: c_int;
@@ -428,35 +428,26 @@ pub(crate) fn scan_io_impl(
             let dst = unsafe { default_statistics_target };
             let an_p = crate::table::f2::pg::blocks(rel)? as u64;
             let an_m = an_p.min(300 * (dst as u64));
-            let ranges = pg_alloc_in(
-                ptr::null_mut(),
-                ((nseg.max(0) as usize) + 1) * 2 * size_of::<u64>(),
-                false,
-            )?
-            .cast::<u64>();
-            let mut nranges: c_int = 0;
-            let mut an_v: u64 = 0;
-            let mut an_keep: u32 = 0;
             let next_vb: u64 = unsafe { rd_at(dir, dir_off::META_NEXT_VB) };
             let ndocs: u64 = unsafe { rd_at(dir, dir_off::META_NDOCS) };
+            // SAFETY: the scan holds `nseg` segments.
+            let segs = unsafe { opt_slice(segs, nseg.max(0) as usize) };
+            let plan = analyze_plan(segs, next_vb, ndocs, dst);
+            let (an_v, an_keep) = (plan.total, plan.keep);
+            let ranges = pg_alloc_in(ptr::null_mut(), size_of_val(&plan.ranges[..]).max(1), false)?
+                .cast::<[u64; 2]>();
             unsafe {
-                sift_rs_f1_analyze_plan(
-                    segs,
-                    nseg,
-                    next_vb,
-                    ndocs,
-                    dst,
-                    opt_slice_mut(ranges, ((nseg.max(0) as usize) + 1) * 2),
-                    &mut nranges,
-                    &mut an_v,
-                    &mut an_keep,
-                );
+                sift_pg_base::guard::copy_opt(plan.ranges.as_ptr(), ranges, plan.ranges.len());
                 wr_at(ctx, scan_off::scan(scan_off::SCAN_AN_P), an_p);
                 wr_at(ctx, scan_off::scan(scan_off::SCAN_AN_M), an_m);
                 wr_at(ctx, scan_off::scan(scan_off::SCAN_AN_V), an_v);
                 wr_at(ctx, scan_off::scan(scan_off::SCAN_AN_KEEP), an_keep);
                 wr_at(ctx, scan_off::scan(scan_off::SCAN_AN_RANGES), ranges);
-                wr_at(ctx, scan_off::scan(scan_off::SCAN_AN_NRANGES), nranges);
+                wr_at(
+                    ctx,
+                    scan_off::scan(scan_off::SCAN_AN_NRANGES),
+                    plan.ranges.len() as c_int,
+                );
             }
             io.a = an_p;
             io.b = an_m;
@@ -510,7 +501,11 @@ pub(crate) fn scan_io_impl(
                 let mask = unsafe {
                     ptr_at(ctx.cast(), scan_off::scan(scan_off::SCAN_AN_MASK)).cast::<u64>()
                 };
-                unsafe { sift_rs_f1_analyze_thin_mask(vb, an_keep, SIFT_TBL_MAX_OFF, mask) };
+                let words = (SIFT_TBL_MAX_OFF as usize).div_ceil(64);
+                // SAFETY: the scan embeds a mask of one bit for each row of a page.
+                analyze_thin_mask(vb, an_keep, SIFT_TBL_MAX_OFF, unsafe {
+                    opt_slice_mut(mask, words)
+                });
                 mask.cast_const()
             } else {
                 ptr::null()

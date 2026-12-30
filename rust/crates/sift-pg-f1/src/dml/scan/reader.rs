@@ -1,35 +1,23 @@
 use crate::abi::consts::SIFT_TBL_REC_DEAD;
-use crate::common::limit_err;
 use crate::dml::mvcc::{
     CSiftTblDel, CSiftTblRowVer, sift_tbl_del_state, sift_tbl_visible, sift_tbl_xid_removable,
 };
-use core::ffi::c_char;
-use core::ptr;
-use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::hash::SIFT_FIB64;
+use sift_abi::HostRel;
 use sift_abi::pg::FIRST_NORMAL_XID;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_table_f1::mvcc::DelState;
-use std::collections::HashMap;
-const ANALYZE_ROWS_PER_TARGET: f64 = 4.0;
 const WIN_MIN_ROWS: u32 = 256;
 const WIN_SHARE: u64 = 2;
 const WIN_ROW_BYTES: u64 = 24;
 pub(crate) use crate::consts::SIFT_COL_UNIT_MAX_ROWS;
-pub use sift_f1_store::dml_scan_reader_abi_types::{BUILD_LIVE, BUILD_RECENTLY_DEAD, BUILD_SKIP, CSiftTblCursor, CSiftTblScanSeg, CSiftWbufSpan};
-pub use crate::table::lock::row::CItemPointer;
 use crate::dml::leaf::{
     t1_xact_wait_try as sift_t1_xact_wait_try, t1_xid_did_commit as sift_t1_xid_did_commit,
     t1_xid_follows as sift_t1_xid_follows, t1_xid_in_progress as sift_t1_xid_in_progress,
     t1_xid_is_current as sift_t1_xid_is_current, t1_xid_precedes as sift_t1_xid_precedes,
 };
-#[inline]
-fn popcnt_u64(mut x: u64) -> u32 {
-    x = x - ((x >> 1) & 0x5555_5555_5555_5555);
-    x = (x & 0x3333_3333_3333_3333) + ((x >> 2) & 0x3333_3333_3333_3333);
-    x = (x + (x >> 4)) & 0x0F0F_0F0F_0F0F_0F0F;
-    ((x.wrapping_mul(0x0101_0101_0101_0101)) >> 56) as u32
-}
+pub use crate::table::lock::row::CItemPointer;
+pub use sift_f1_store::dml_scan_reader_abi_types::{
+    BUILD_LIVE, BUILD_RECENTLY_DEAD, BUILD_SKIP, CSiftTblCursor, CSiftTblScanSeg,
+};
 pub(crate) unsafe fn sift_rs_f1_scan_resolve_ordinal(
     segs: &[CSiftTblScanSeg],
     nseg: i32,
@@ -89,50 +77,6 @@ pub(crate) fn sift_rs_f1_scan_find_vblock_seg(
     })
     .map_or(-1, |mid| mid as i32)
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_f1_analyze_plan(
-    segs: *const CSiftTblScanSeg,
-    nseg: i32,
-    next_vblock: u64,
-    ndocs: u64,
-    stat_target: i32,
-    ranges_out: &mut [u64],
-    nranges_out: &mut i32,
-    total_v_out: &mut u64,
-    keep_out: &mut u32,
-) {
-    unsafe {
-        let n = nseg.max(0) as usize;
-        let seg_slice = if n > 0 {
-            crate::guard::opt_slice(segs, n)
-        } else {
-            &[]
-        };
-        let ranges = ranges_out;
-        let (mut at, mut nranges, mut total_v) = (0u64, 0usize, 0u64);
-        for seg in seg_slice.iter().take(n) {
-            let end = seg.vbase;
-            if end > at {
-                ranges[2 * nranges] = at;
-                ranges[2 * nranges + 1] = end;
-                nranges += 1;
-                total_v += end - at;
-            }
-            at = seg.vbase + seg.vcap as u64;
-        }
-        if next_vblock > at {
-            ranges[2 * nranges] = at;
-            ranges[2 * nranges + 1] = next_vblock;
-            nranges += 1;
-            total_v += next_vblock - at;
-        }
-        let denom = ANALYZE_ROWS_PER_TARGET * 300.0 * (stat_target.max(1) as f64);
-        let keep = ((ndocs as f64) / denom) as u64;
-        *nranges_out = nranges as i32;
-        *total_v_out = total_v;
-        *keep_out = keep.max(1) as u32;
-    }
-}
 pub(crate) fn sift_rs_f1_analyze_group_vblock(
     ranges: &[u64],
     nranges: i32,
@@ -178,51 +122,6 @@ pub(crate) fn sift_rs_f1_analyze_group_block(
     *cur_out = cur;
     *end_out = end;
     *weight_out = weight;
-}
-pub(crate) unsafe fn sift_rs_f1_analyze_thin_mask(
-    vblock: u32,
-    keep: u32,
-    max_off: u32,
-    mask_out: *mut u64,
-) {
-    let nwords = (max_off as usize).div_ceil(64);
-    let mask = unsafe { crate::guard::opt_slice_mut(mask_out, nwords) };
-    mask.fill(0);
-    let k = keep.max(1) as u64;
-    let vb = vblock as u64;
-    for o in 0..(max_off as usize) {
-        let mix = ((o as u64 + 1).wrapping_mul(2_654_435_761))
-            .wrapping_add(vb.wrapping_mul(40_503))
-            .wrapping_mul(SIFT_FIB64);
-        if (mix >> 40).is_multiple_of(k) {
-            mask[o / 64] |= 1u64 << (o % 64);
-        }
-    }
-}
-pub(crate) unsafe fn sift_rs_f1_offmask_popcount(offmask: *const u64) -> i32 {
-    let m = unsafe { crate::guard::opt_slice(offmask, SIFT_OFFMASK_WORDS) };
-    let mut sum = 0u32;
-    for &w in m {
-        sum += popcnt_u64(w);
-    }
-    sum as i32
-}
-pub(crate) unsafe fn sift_rs_f1_offmask_andnot_count(
-    offmask: *mut u64,
-    deleted: *const u64,
-) -> i32 {
-    let (m, d) = unsafe {
-        (
-            crate::guard::opt_slice_mut(offmask, SIFT_OFFMASK_WORDS),
-            crate::guard::opt_slice(deleted, SIFT_OFFMASK_WORDS),
-        )
-    };
-    let mut left = 0u32;
-    for i in 0..SIFT_OFFMASK_WORDS {
-        m[i] &= !d[i];
-        left += popcnt_u64(m[i]);
-    }
-    left as i32
 }
 pub(crate) unsafe fn sift_rs_f1_fetch_chain_dead(
     rel: *mut HostRel,
@@ -320,37 +219,6 @@ pub(crate) fn sift_rs_f1_gscan_block_start(tids: &[CItemPointer], n: u32, vblock
     }
     tids.partition_point(|t| t.block() < vblock) as u32
 }
-pub(crate) unsafe fn sift_rs_f1_gscan_exc_find(
-    base: *const u8,
-    total_len: u32,
-    attno: i32,
-    ptr_out: &mut *const u8,
-    len_out: &mut u32,
-) -> bool {
-    unsafe {
-        if base.is_null() || total_len < 6 {
-            return false;
-        }
-        let buf = crate::guard::opt_slice(base, total_len as usize);
-        let mut off = 0usize;
-        while off + 6 <= buf.len() {
-            let a = u16::from_ne_bytes([buf[off], buf[off + 1]]);
-            let l = u32::from_ne_bytes([buf[off + 2], buf[off + 3], buf[off + 4], buf[off + 5]]);
-            off += 6;
-            let len = l as usize;
-            if off + len > buf.len() {
-                return false;
-            }
-            if a as i32 == attno {
-                *ptr_out = base.add(off);
-                *len_out = l;
-                return true;
-            }
-            off += len;
-        }
-        false
-    }
-}
 pub(crate) fn sift_rs_f1_gscan_win_rows(point: bool, work_mem_bytes: u64, natts: i32) -> u32 {
     if point {
         return WIN_MIN_ROWS;
@@ -361,162 +229,4 @@ pub(crate) fn sift_rs_f1_gscan_win_rows(point: bool, work_mem_bytes: u64, natts:
         .max(WIN_MIN_ROWS as u64)
         .min(SIFT_COL_UNIT_MAX_ROWS as u64) as u32;
     clamped & !63u32
-}
-pub(crate) unsafe fn sift_rs_f1_reader_wbuf_window(
-    spans: *const CSiftWbufSpan,
-    nwbuf: i32,
-    sb: u32,
-    range_hi: u32,
-    sb_pages: u64,
-) -> u32 {
-    let n = nwbuf.max(0) as usize;
-    let sl = if n > 0 {
-        unsafe { crate::guard::opt_slice(spans, n) }
-    } else {
-        &[]
-    };
-    let (mut next, sb64) = (range_hi, sb as u64);
-    let sbp = sb_pages.max(1);
-    for sp in sl {
-        if sp.count == 0 {
-            continue;
-        }
-        let first = sp.vbase / sbp;
-        let last = (sp.vbase + sp.count as u64 - 1) / sbp;
-        if sb64 >= first && sb64 <= last {
-            return range_hi.min(sb.saturating_add(1));
-        }
-        if first > sb64 {
-            next = next.min(first as u32);
-        }
-    }
-    next
-}
-pub(crate) unsafe fn sift_rs_f1_reader_wbuf_has(
-    spans: *const CSiftWbufSpan,
-    nwbuf: i32,
-    sb: u32,
-    sb_pages: u64,
-) -> bool {
-    let n = nwbuf.max(0) as usize;
-    let sl = if n > 0 {
-        unsafe { crate::guard::opt_slice(spans, n) }
-    } else {
-        &[]
-    };
-    let sb64 = sb as u64;
-    let sbp = sb_pages.max(1);
-    for sp in sl {
-        if sp.count == 0 {
-            continue;
-        }
-        let first = sp.vbase / sbp;
-        let last = (sp.vbase + sp.count as u64 - 1) / sbp;
-        if sb64 >= first && sb64 <= last {
-            return true;
-        }
-    }
-    false
-}
-pub(crate) unsafe fn sift_rs_f1_reader_exact_share(
-    vcaps: *const u32,
-    nwbuf: i32,
-    dead: f64,
-    nsb: f64,
-    sb_pages: u64,
-) -> f64 {
-    let n = nwbuf.max(0) as usize;
-    let sl = if n > 0 {
-        unsafe { crate::guard::opt_slice(vcaps, n) }
-    } else {
-        &[]
-    };
-    let sbp = sb_pages.max(1) as f64;
-    let mut wbuf = 0.0f64;
-    for &vc in sl {
-        wbuf += (vc as f64 / sbp).ceil();
-    }
-    let dirty = wbuf + nsb * (1.0 - (-dead / nsb).exp());
-    (1.0 - dirty / nsb).max(0.0)
-}
-#[derive(Debug)]
-pub struct RsWideDict {
-    limit: usize,
-    map: HashMap<Vec<u8>, u32>,
-    offsets: Vec<u32>,
-    bytes: Vec<u8>,
-}
-pub(crate) fn sift_rs_f1_wide_dict_new(limit: usize) -> *mut RsWideDict {
-    Box::into_raw(Box::new(RsWideDict {
-        limit,
-        map: HashMap::with_capacity(64),
-        offsets: vec![0u32],
-        bytes: Vec::with_capacity(4096),
-    }))
-}
-pub(crate) unsafe fn sift_rs_f1_wide_dict_intern(
-    d: &mut RsWideDict,
-    img: *const u8,
-    len: u32,
-    col_name: *const c_char,
-    code_out: *mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let data = if len == 0 {
-            &[]
-        } else {
-            crate::guard::opt_slice(img, len as usize)
-        };
-        if let Some(&code) = d.map.get(data) {
-            *code_out = code;
-            return SiftStatus::Ok;
-        }
-        let aligned = (data.len().max(1) + 7) & !7;
-        let end = d.bytes.len().saturating_add(aligned);
-        if end > d.limit {
-            let col = if col_name.is_null() {
-                "?"
-            } else {
-                core::ffi::CStr::from_ptr(col_name).to_str().unwrap_or("?")
-            };
-            let e = limit_err(
-                format!(
-                    "the distinct values of column \"{col}\" in the rows of one unit take more than {} bytes",
-                    d.limit
-                ),
-                "",
-                format!(
-                    "A unit holds up to {SIFT_COL_UNIT_MAX_ROWS} rows: values of a wide column that are that large and distinct cannot be read together."
-                ),
-            );
-            return crate::guard::run_ffi(err, || Err(e));
-        }
-        let code = (d.offsets.len() - 1) as u32;
-        d.bytes.extend_from_slice(data);
-        d.bytes.resize(end, 0);
-        d.offsets.push(end as u32);
-        d.map.insert(data.to_vec(), code);
-        *code_out = code;
-        SiftStatus::Ok
-    }
-}
-pub(crate) fn sift_rs_f1_wide_dict_view(
-    d: &RsWideDict,
-    nd_out: &mut u32,
-    off_ptr_out: &mut *const u32,
-    bytes_ptr_out: &mut *const u8,
-    nbytes_out: &mut usize,
-) {
-    *nd_out = (d.offsets.len() - 1) as u32;
-    *off_ptr_out = d.offsets.as_ptr();
-    *bytes_ptr_out = if d.bytes.is_empty() {
-        ptr::null()
-    } else {
-        d.bytes.as_ptr()
-    };
-    *nbytes_out = d.bytes.len();
-}
-pub(crate) unsafe fn sift_rs_f1_wide_dict_drop(dict: *mut RsWideDict) {
-    unsafe { sift_pg_base::guard::drop_raw_box(dict) };
 }

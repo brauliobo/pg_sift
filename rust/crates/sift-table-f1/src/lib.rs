@@ -6,6 +6,7 @@ pub mod gcache_engine;
 pub mod mvcc;
 pub mod options;
 pub mod promote_gscan_engine;
+pub mod read_plan;
 pub mod relcache;
 pub mod scan_engine;
 pub mod vac_engine;
