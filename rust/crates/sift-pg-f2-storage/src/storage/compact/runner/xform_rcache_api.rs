@@ -544,16 +544,14 @@ pub unsafe extern "C" fn sift_transform_read_root(
     }
 }
 pub unsafe extern "C" fn sift_transform_root_free(v: *mut CSiftTransformRootView) {
-    if v.is_null() {
+    let Some(vr) = (unsafe { v.as_mut() }) else {
         return;
+    };
+    if !vr.cache_pin.is_null() {
+        unsafe { sift_transform_root_pin_release(vr.cache_pin) };
     }
-    unsafe {
-        if !(*v).cache_pin.is_null() {
-            sift_transform_root_pin_release((*v).cache_pin);
-        }
-        if !(*v).backing.is_null() {
-            pg_free((*v).backing);
-        }
-        *v = sift_pg_base::zero::FromZeros::new_zeroed();
+    if !vr.backing.is_null() {
+        unsafe { pg_free(vr.backing) };
     }
+    *vr = sift_pg_base::zero::FromZeros::new_zeroed();
 }

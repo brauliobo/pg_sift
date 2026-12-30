@@ -932,7 +932,6 @@ def run_selftest():
 
 
 def check_ratchets(root, audit):
-    """Return list of ratchet violation strings for (e1)-(e3)."""
     violations = []
     if (root / "postgres").is_dir() and audit["c_hooks_checked"] == 0:
         violations.append("(e2) postgres/ exists but 0 C definitions were checked; check scanner paths")
@@ -945,35 +944,29 @@ def check_ratchets(root, audit):
 
 def main():
     ap = argparse.ArgumentParser(description="Static FFI-boundary memory-safety verifier and UB audit.")
-    ap.add_argument("--selftest", action="store_true", help="run self-test suite")
-    ap.add_argument("--audit", action="store_true", help="print full audit report (exits 0)")
-    ap.add_argument("--json", action="store_true", help="emit JSON report")
-    ap.add_argument("--update-cvoid-baseline", action="store_true", help="write current per-crate *c_void counts to baseline")
-    ap.add_argument("--root", default=None, help="repository root (default: auto-detect)")
+    ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--audit", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--update-cvoid-baseline", action="store_true")
+    ap.add_argument("--root", default=None)
     args = ap.parse_args()
     if args.selftest:
         return run_selftest()
-
     t0 = time.monotonic()
     root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parents[2]
     gates, audit = scan_rust_safety(root)
     if args.update_cvoid_baseline:
-        rows = ["# Permanent per-crate *c_void ratchet baseline (only lower; never raise)."]
-        for k, v in sorted(audit["c_void_by_crate"].items()):
-            rows.append(f"{k}\t{v}")
+        rows = ["# Permanent per-crate *c_void ratchet baseline (only lower; never raise)."] + [f"{k}\t{v}" for k, v in sorted(audit["c_void_by_crate"].items())]
         (root / CVOID_BASELINE_REL).write_text("\n".join(rows) + "\n", encoding="utf-8")
         print(f"Updated {CVOID_BASELINE_REL}: {audit['c_void_total']} total *c_void across {len(audit['c_void_by_crate'])} crates")
         return 0
-    ratchet_errs = check_ratchets(root, audit)
-    elapsed = time.monotonic() - t0
-
+    ratchet_errs, elapsed = check_ratchets(root, audit), time.monotonic() - t0
     if args.json:
         print(json.dumps({"gates": gates, "audit": audit, "ratchet_violations": ratchet_errs, "elapsed": round(elapsed, 3)}, indent=2))
         return 0 if args.audit else (1 if (any(gates.values()) or ratchet_errs) else 0)
     if args.audit:
         print_audit(gates, audit, elapsed)
         return 0
-
     total = sum(len(v) for v in gates.values())
     for key, items in gates.items():
         for it in items:
