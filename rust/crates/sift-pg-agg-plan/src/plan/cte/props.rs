@@ -481,7 +481,7 @@ impl CtePropsHost for PgCteHost {
         else {
             return Ok(false);
         };
-        let (fok, rem_f) = run_fold_consts(self, PgPtr::new(rem), 2, 0)?;
+        let (fok, rem_f) = run_fold_consts(self, rem, 2, 0)?;
         if !fok {
             return Ok(false);
         }
@@ -581,7 +581,7 @@ impl CtePropsHost for PgCteHost {
         fn_val: PgPtr,
         row: PgPtr,
     ) -> Result<Option<PgPtr>, SiftError> {
-        Ok(series_subst_mutator(
+        series_subst_mutator(
             expr.raw.cast(),
             varno,
             keep_varno,
@@ -589,8 +589,7 @@ impl CtePropsHost for PgCteHost {
             fn_ptr.raw.cast(),
             fn_val.raw,
             row.raw.cast(),
-        )?
-        .map(|p| PgPtr::new(p.cast())))
+        )
     }
     fn fold_values_expr(&mut self, expr: PgPtr) -> Result<Option<PgPtr>, SiftError> {
         Ok(fold_values_expr(expr.raw)?.map(|p| PgPtr::new(p.cast())))

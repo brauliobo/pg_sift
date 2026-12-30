@@ -567,20 +567,43 @@ pub fn child_cols_read(
     Ok((st.cols, st.all))
 }
 
+enum ExprSubst {
+    Keep,
+    Replace(*mut PgNode),
+    Refuse,
+}
+
+fn substitute_expr(
+    expr: *mut PgNode,
+    mut subst: impl FnMut(*mut PgNode) -> Result<ExprSubst, SiftError>,
+) -> Result<Option<PgPtr>, SiftError> {
+    let mut ok = true;
+    let out = mutate_expr(expr, &mut |n| {
+        if !ok {
+            return Ok(Some(ptr::null_mut()));
+        }
+        match subst(n)? {
+            ExprSubst::Replace(node) => return Ok(Some(node)),
+            ExprSubst::Keep if !matches!(node_tags(n).1, NK_PARAM | NK_SUBLINK | NK_QUERY) => {
+                return Ok(None);
+            }
+            ExprSubst::Keep | ExprSubst::Refuse => ok = false,
+        }
+        Ok(Some(ptr::null_mut()))
+    })?;
+    Ok(ok.then_some(PgPtr::new(out)))
+}
+
 pub fn remap_reader_expr(
     expr: *mut PgNode,
     body: *mut PgNode,
     rti: u32,
     depth: i32,
     plain_cols: bool,
-) -> Result<Option<*mut PgNode>, SiftError> {
-    let mut ok = true;
+) -> Result<Option<PgPtr>, SiftError> {
     let body_tlist = read::query_target_list(body).cast::<PgNode>();
     let body_rt = read::query_rtable(body).cast::<PgNode>();
-    let out = mutate_expr(expr, &mut |n| {
-        if !ok {
-            return Ok(Some(ptr::null_mut()));
-        }
+    substitute_expr(expr, |n| {
         let (_, k, _) = node_tags(n);
         if k == NK_VAR {
             let vlvl = read::var_levelsup(n) as i32;
@@ -592,8 +615,7 @@ pub fn remap_reader_expr(
                 ptr::null_mut()
             };
             if te.is_null() || read::tle_resjunk(te) != 0 {
-                ok = false;
-                return Ok(Some(ptr::null_mut()));
+                return Ok(ExprSubst::Refuse);
             }
             let e = read::tle_expr(te);
             if plain_cols {
@@ -605,19 +627,15 @@ pub fn remap_reader_expr(
                         FD_RTE_KIND,
                     ) == PG_RTE_RELATION;
                 if !valid_bv {
-                    ok = false;
-                    return Ok(Some(ptr::null_mut()));
+                    return Ok(ExprSubst::Refuse);
                 }
             }
-            return Ok(Some(expressions::copy_node(PgPtr::new(e))?.raw));
+            return Ok(ExprSubst::Replace(
+                expressions::copy_node(PgPtr::new(e))?.raw,
+            ));
         }
-        if matches!(k, NK_PARAM | NK_SUBLINK | NK_QUERY) {
-            ok = false;
-            return Ok(Some(ptr::null_mut()));
-        }
-        Ok(None)
-    })?;
-    Ok((ok && !out.is_null()).then_some(out))
+        Ok(ExprSubst::Keep)
+    })
 }
 
 pub fn postagg_raises(
@@ -736,19 +754,16 @@ pub fn series_subst_mutator(
     fn_ptr: *mut PgNode,
     fn_val: *mut PgNode,
     row: *mut PgNode,
-) -> Result<Option<*mut PgNode>, SiftError> {
-    let mut ok = true;
+) -> Result<Option<PgPtr>, SiftError> {
     let rlen = p_list_len(row) as i32;
-    let out = mutate_expr(expr, &mut |n| {
-        if !ok {
-            return Ok(Some(ptr::null_mut()));
-        }
+    substitute_expr(expr, |n| {
         if !fn_ptr.is_null() && n == fn_ptr {
             if !fn_val.is_null() {
-                return Ok(Some(expressions::copy_node(PgPtr::new(fn_val))?.raw));
+                return Ok(ExprSubst::Replace(
+                    expressions::copy_node(PgPtr::new(fn_val))?.raw,
+                ));
             }
-            ok = false;
-            return Ok(Some(ptr::null_mut()));
+            return Ok(ExprSubst::Refuse);
         }
         let (_, k, _) = node_tags(n);
         if k == NK_VAR {
@@ -757,29 +772,26 @@ pub fn series_subst_mutator(
             let vatt = read::var_attno(n) as i32;
             if vlvl == 0 && fn_varno != 0 && vno == fn_varno {
                 if vatt != 1 || fn_val.is_null() {
-                    ok = false;
-                    return Ok(Some(ptr::null_mut()));
+                    return Ok(ExprSubst::Refuse);
                 }
-                return Ok(Some(expressions::copy_node(PgPtr::new(fn_val))?.raw));
+                return Ok(ExprSubst::Replace(
+                    expressions::copy_node(PgPtr::new(fn_val))?.raw,
+                ));
             }
             if vlvl == 0 && keep_varno != 0 && vno == keep_varno {
-                return Ok(Some(expressions::copy_node(PgPtr::new(n))?.raw));
+                return Ok(ExprSubst::Replace(
+                    expressions::copy_node(PgPtr::new(n))?.raw,
+                ));
             }
             if vlvl != 0 || vno != varno || vatt < 1 || vatt > rlen {
-                ok = false;
-                return Ok(Some(ptr::null_mut()));
+                return Ok(ExprSubst::Refuse);
             }
-            return Ok(Some(
+            return Ok(ExprSubst::Replace(
                 expressions::copy_node(PgPtr::new(p_list_nth(row, (vatt - 1) as usize)))?.raw,
             ));
         }
-        if matches!(k, NK_PARAM | NK_SUBLINK | NK_QUERY) {
-            ok = false;
-            return Ok(Some(ptr::null_mut()));
-        }
-        Ok(None)
-    })?;
-    Ok((ok && !out.is_null()).then_some(out))
+        Ok(ExprSubst::Keep)
+    })
 }
 
 pub fn fold_values_expr(n: *mut PgNode) -> Result<Option<*mut PgNode>, SiftError> {

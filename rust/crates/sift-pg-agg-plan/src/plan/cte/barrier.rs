@@ -193,9 +193,6 @@ impl CteBarrierHost for PgCteHost {
         q: PgPtr,
         rti: u32,
     ) -> Result<Option<PgPtr>, SiftError> {
-        Ok(
-            remap_reader_expr(clause.raw.cast(), q.raw.cast(), rti, 0, false)?
-                .map(|p| PgPtr::new(p.cast())),
-        )
+        remap_reader_expr(clause.raw.cast(), q.raw.cast(), rti, 0, false)
     }
 }

@@ -422,7 +422,7 @@ impl PgAstHost for SeriesHost {
                     };
                     let keep_v = in_u64.first().copied().unwrap_or(0) as u32;
                     let expr = if row.is_null() {
-                        Some(read::tle_expr(a_ptr))
+                        Some(PgPtr::new(read::tle_expr(a_ptr)))
                     } else {
                         series_subst_mutator(
                             read::tle_expr(a_ptr),
@@ -436,7 +436,7 @@ impl PgAstHost for SeriesHost {
                     };
                     if let Some(ex) = expr {
                         let mut host = PgCteHost;
-                        let (ok, f) = run_fold_consts(&mut host, PgPtr::new(ex), 2, 0)?;
+                        let (ok, f) = run_fold_consts(&mut host, ex, 2, 0)?;
                         out[0] = u64::from(ok);
                         out[1] = u64_p(f.raw);
                     }

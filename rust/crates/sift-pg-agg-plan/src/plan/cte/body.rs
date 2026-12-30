@@ -439,7 +439,7 @@ impl CteBodyHost for PgCteHost {
             return Ok(true);
         }
         if let Some(input) = remap_reader_expr(key.raw, body.raw, rti, 0, true)? {
-            return Ok(checks::query_expr_raises(body, PgPtr::new(input))? == 0);
+            return Ok(checks::query_expr_raises(body, input)? == 0);
         }
         Ok(false)
     }
