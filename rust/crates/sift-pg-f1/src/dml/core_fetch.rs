@@ -10,7 +10,7 @@ use crate::dml::core::{
     extend_wbuf_rs, find_open_wbuf, nvblocks_rs, refresh_full_rs, refresh_rs, set_wide_fmt_cb,
     st_opts, wbuf_page_rs, wbuf_vcap_rs,
 };
-use crate::dml::core_orch::{sift_tbl_ovf_piece, sift_tbl_page_rec};
+use crate::dml::core_orch::sift_tbl_page_rec;
 use crate::dml::gscan_exec::{group_fetch_rs, group_locate_rs};
 use crate::dml::leaf::{
     BLCKSZ, CSiftTblRec, CSiftTblSeg, SIFT_COL_FORMAT_WIDE_ROWS, SIFT_PT_WBUFDATA,
@@ -19,7 +19,7 @@ use crate::dml::leaf::{
 };
 use crate::dml::load_ring::CDirChange;
 use crate::dml::mvcc::CSiftTblRowVer;
-use crate::store::entry::sift_store_check_page;
+use crate::store::store::sift_rs_f1_store_check_page;
 use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_int_rs};
 use crate::table::common::{
     TABLE_ERR_DATA_CORRUPTED, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, TABLE_ERR_SERIALIZATION_FAILURE,
@@ -31,7 +31,9 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
-use sift_table_f1::relcache::{F1OverflowPlan, check_minimal_tuple, plan_overflow_write};
+use sift_table_f1::relcache::{
+    F1OverflowPlan, check_minimal_tuple, overflow_piece, plan_overflow_write,
+};
 pub(crate) fn write_overflow_rs(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTableState,
@@ -142,20 +144,16 @@ pub(crate) fn rec_tuple_rs(
         while blk != INVALID_BLOCK_NUMBER && got < r.len {
             let b = crate::table::f2::pg::read_locked(rel, blk, BUFFER_LOCK_SHARE)?;
             let step = (|| -> Result<u32, SiftError> {
-                unsafe { sift_store_check_page(rel, b, u32::from(SIFT_PT_WBUFDATA), gen_id) };
+                unsafe { sift_rs_f1_store_check_page(rel, b, SIFT_PT_WBUFDATA, gen_id)? };
                 let p = crate::table::f2::pg::buffer_page(b)?.page as *const u8;
-                let piece = unsafe { sift_tbl_ovf_piece(p.cast(), gen_id) };
-                let n = piece.min(r.len - got);
-                unsafe {
-                    sift_pg_base::guard::copy_opt(
-                        p.cast::<u8>()
-                            .add(SIFT_PAGE_DATA_OFFSET + TBL_PAGE_INIT as usize),
-                        mt.as_mut_ptr().add(got as usize),
-                        n as usize,
-                    );
-                }
-                got += n;
-                Ok(unsafe { rd_at::<u32>(p, SIFT_PAGE_DATA_OFFSET + 12) })
+                // SAFETY: the pinned, share-locked buffer holds a complete, validated page.
+                let page = unsafe { &*p.cast::<[u8; BLCKSZ]>() };
+                let (piece, next) = overflow_piece(page, gen_id)?;
+                let dst = &mut mt[got as usize..];
+                let n = piece.len().min(dst.len());
+                dst[..n].copy_from_slice(&piece[..n]);
+                got += n as u32;
+                Ok(next)
             })();
             unsafe { UnlockReleaseBuffer(b) };
             blk = step?;
@@ -256,7 +254,7 @@ pub(crate) fn fetch_row_impl(
                 }
                 let buf = crate::table::f2::pg::read_locked(rel, blk, BUFFER_LOCK_SHARE)?;
                 let got = (|| -> Result<bool, SiftError> {
-                    sift_store_check_page(rel, buf, u32::from(SIFT_PT_WBUFDATA), seg.gen_id);
+                    sift_rs_f1_store_check_page(rel, buf, SIFT_PT_WBUFDATA, seg.gen_id)?;
                     let pg = crate::table::f2::pg::buffer_page(buf)?.page as *const u8;
                     let rec = sift_tbl_page_rec(pg.cast(), seg.gen_id, off).cast::<CSiftTblRec>();
                     if rec.is_null() {
@@ -337,7 +335,7 @@ pub(crate) fn read_wbuf_page_copy_rs(
     unsafe {
         let b = crate::table::f2::pg::read_locked(rel, blk, BUFFER_LOCK_SHARE)?;
         let res = (|| -> Result<bool, SiftError> {
-            sift_store_check_page(rel, b, u32::from(SIFT_PT_WBUFDATA), gen_id);
+            sift_rs_f1_store_check_page(rel, b, SIFT_PT_WBUFDATA, gen_id)?;
             let pg = crate::table::f2::pg::buffer_page(b)?.page as *const u8;
             sift_pg_base::guard::copy_opt(pg, dst, BLCKSZ);
             let fl: u16 = rd_at(dst, SIFT_PAGE_DATA_OFFSET + 6);

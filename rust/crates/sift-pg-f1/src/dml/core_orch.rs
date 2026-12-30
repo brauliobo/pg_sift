@@ -20,7 +20,6 @@ use crate::dml::table::{
     sift_rs_f1_relcache_oldest, sift_rs_f1_relcache_pop_delete, sift_rs_f1_relcache_pop_keep,
     sift_rs_f1_relcache_xact_begin, sift_rs_f1_tbl_page_rec,
 };
-use crate::dml::wbuf::sift_rs_f1_tbl_ovf_piece;
 use crate::host::{sift_cache_delete_context, sift_cache_tick};
 use crate::pg::externs::{sift_r3_host_rel_name, sift_r3_host_rel_oid};
 use crate::table::common::{
@@ -125,13 +124,6 @@ pub extern "C" fn sift_f1_tbl_cache_evict_cb(_ctx: *mut c_void) -> bool {
     true
 }
 /* ---- Direct C-ABI page/record helpers ---- */
-pub unsafe fn sift_tbl_ovf_piece(page: *const u8, gen_id: u64) -> u32 {
-    unsafe {
-        rs_out(ptr::null_mut(), 0u32, |out, eb| {
-            crate::guard::run_ffi(eb, || sift_rs_f1_tbl_ovf_piece(page, gen_id, out))
-        })
-    }
-}
 pub unsafe extern "C" fn sift_tbl_page_rec(
     page: *const u8,
     gen_id: u64,

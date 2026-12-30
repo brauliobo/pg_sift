@@ -621,12 +621,12 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
     out_ptr: *mut *mut c_void,
 ) {
     use crate::dml::c_prims::{col_off, dir_off, mcxt_delete, mcxt_reset};
-    use crate::dml::core_orch::sift_tbl_ovf_piece;
     use crate::dml::leaf::{SIFT_PT_WBUFDATA, SIFT_SEG_IMMUTABLE};
     use crate::dml::maint_orch::sift_tbl_promote;
     use crate::dml::seg_layout::seg_is_unfrozen;
     use crate::pagg::read::sift_cpagg_decode;
     use crate::store::types::CSiftSegEntry;
+    use sift_table_f1::relcache::overflow_piece;
     unsafe {
         tbl_pg_void(ptr::null_mut(), || {
             match which {
@@ -813,9 +813,9 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                         page.as_mut_ptr().cast(),
                         (600 + iarg0) as u64,
                     )?;
-                    let r = sift_tbl_ovf_piece(page.as_ptr(), 7);
+                    let (piece, _) = overflow_piece(&page, 7)?;
                     if !out_i64.is_null() {
-                        *out_i64 = i64::from(r);
+                        *out_i64 = piece.len() as i64;
                     }
                 }
                 _ => {}

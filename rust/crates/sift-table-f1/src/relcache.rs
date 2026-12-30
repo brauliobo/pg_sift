@@ -9,12 +9,14 @@
 //! `#![forbid(unsafe_code)]` Rust.
 
 pub use crate::core_gscan_engine::{SIFT_TBL_DEL_DELETED, SIFT_TBL_DEL_SELF, SIFT_TBL_DEL_UPDATED};
+use core::mem::offset_of;
 use sift_abi::align::align8;
 use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use std::collections::HashMap;
 
 use sift_abi::SIFT_RS_BLCKSZ;
+use sift_f1_store::dml_leaf_abi_types::CSiftTblRec;
 use sift_f1_store::enc::{
     SIFT_TBL_PAGE_OVFDATA, SIFT_TBL_REC_DEAD, SIFT_TBL_REC_OVF, SIFT_TBL_REC_SPEC,
     SIFT_TBL_ROW_MAX_INLINE,
@@ -33,8 +35,9 @@ const TBL_HDR_NROWS_OFF: usize = 4;
 const TBL_HDR_FLAGS_OFF: usize = 6;
 const TBL_HDR_SLOT_OFF: usize = 16;
 const TBL_REC_ALIGN: usize = 4;
-const TBL_REC_FLAGS_OFF: usize = 12;
-const TBL_REC_INLINE_LEN_OFF: usize = 14;
+const TBL_REC_LEN_OFF: usize = offset_of!(CSiftTblRec, len);
+const TBL_REC_FLAGS_OFF: usize = offset_of!(CSiftTblRec, flags);
+const TBL_REC_INLINE_LEN_OFF: usize = offset_of!(CSiftTblRec, inline_len);
 const MINIMAL_TUPLE_HDR_SIZE: usize = 15;
 
 // ============================================================================
@@ -225,6 +228,37 @@ impl<S, C> F1RelCache<S, C> {
 // 3. Write-buffer page_rec, vers rank, directory refresh, overflow & append
 // ============================================================================
 
+pub fn overflow_piece(page: &[u8], generation: u64) -> Result<(&[u8], u32), SiftError> {
+    let invalid = || {
+        SiftError::corrupt_other_data(
+            "sift_table write buffer page is not a continuation page of an overflow row",
+        )
+    };
+    if page.len() < SIFT_RS_BLCKSZ || u16_at(page, PG_PD_UPPER_OFF) == 0 {
+        return Err(invalid());
+    }
+    let lower = usize::from(u16_at(page, 12));
+    let special = usize::from(u16_at(page, PG_PD_SPECIAL_OFF));
+    if special + 16 > SIFT_RS_BLCKSZ || lower < PG_PAGE_HDR_SIZE {
+        return Err(invalid());
+    }
+    let op = &page[special..special + 16];
+    let data = &page[PG_PAGE_HDR_SIZE..];
+    if u16_at(op, SIFT_OPAQUE_TYPE_OFF) != SiftPageType::WbufData as u16
+        || u64_at(op, SIFT_OPAQUE_GEN_OFF) != generation
+        || u16_at(data, TBL_HDR_FLAGS_OFF) & SIFT_TBL_PAGE_OVFDATA == 0
+    {
+        return Err(invalid());
+    }
+    let used = lower - PG_PAGE_HDR_SIZE;
+    if used <= TBL_PAGE_INIT || used > sift_abi::format::SIFT_PAGE_PAYLOAD {
+        return Err(SiftError::corrupt_other_data(format!(
+            "sift_table write buffer continuation page holds {used} bytes"
+        )));
+    }
+    Ok((&data[TBL_PAGE_INIT..used], u32_at(data, 12)))
+}
+
 /// Validates and locates the byte offset of `SiftTblRec` for 1-based TID offset
 /// `off` inside an 8 KiB Format 1 write-buffer data page (`sift_tbl_page_rec`).
 ///
@@ -284,7 +318,7 @@ pub fn find_page_rec_offset(
         ));
     }
     let inline_len = usize::from(u16_at(data, slot + TBL_REC_INLINE_LEN_OFF));
-    let row_len = u32_at(data, slot) as usize;
+    let row_len = u32_at(data, slot + TBL_REC_LEN_OFF) as usize;
     let overflow = u16_at(data, slot + TBL_REC_FLAGS_OFF) & SIFT_TBL_REC_OVF != 0;
     if inline_len > room - slot - TBL_REC_HDR_SIZE || (!overflow && row_len > inline_len) {
         return Err(SiftError::corrupt_other_data(

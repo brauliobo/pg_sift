@@ -18,7 +18,6 @@ use crate::dml::leaf::{
 use crate::dml::load_ring::{CDirChange, SIFT_ACTIVE_LOCK_BLKNO};
 use crate::dml::maint_orch::settle_rs;
 use crate::dml::vac_exec::{auto_defrag_tick_rs, settle_async_rs};
-use crate::dml::wbuf::sift_rs_f1_tbl_wbuf_vcap;
 use crate::host::{sift_cdict_retire, sift_extension_unlock};
 use crate::lane::lane::{sift_lane_init_header, sift_lane_init_page, sift_lane_swap_active};
 use crate::store::entry::{
@@ -42,6 +41,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_table_f1::relcache::{match_wbuf_gens, plan_append_rec};
+use sift_table_f1::wbuf::write_buffer_capacity;
 const TBL_WBUF_HDR_USED: u32 = 4224;
 use crate::store::host::SIFT_DIRECTORY_BLKNO;
 const REL_TGT_GEN: usize = 440;
@@ -149,7 +149,7 @@ pub(crate) fn st_opts(
 }
 #[inline]
 pub(super) fn wbuf_vcap_rs(st: *const sift_abi::HostTableState) -> u32 {
-    sift_rs_f1_tbl_wbuf_vcap(
+    write_buffer_capacity(
         f1_opt_int_rs(st_opts(st), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT),
         SIFT_TBL_VBLOCKS_SB,
     )

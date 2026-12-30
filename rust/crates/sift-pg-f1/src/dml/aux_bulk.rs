@@ -26,7 +26,6 @@ use crate::dml::leaf::{
 use crate::dml::mvcc::sift_rs_f1_tbl_key_ooo_pct;
 use crate::dml::seg_layout::{layout_of_rs, schema_of_rs, seg_is_unfrozen};
 use crate::dml::vac_exec::maintain_rs;
-use crate::dml::wbuf::sift_rs_f1_tbl_path_zones_key;
 use crate::host::{sift_errctx_pop, sift_errctx_push_diagnostic};
 use crate::seg::zone_prune::sift_col_leaf_stats_init;
 use crate::store::types::CSiftSegEntry;
@@ -48,6 +47,7 @@ use sift_abi::pg::INVALID_OID;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_table_f1::wbuf::path_zones_key;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -703,13 +703,7 @@ pub(crate) fn path_stats_rs(
     refresh_rs(rel, st)?;
     let dir: *const c_void = unsafe { rd_at(st, rel_off::DIR) };
     let metas = dir_seg_metas_vec(dir);
-    let gs: Vec<u64> = metas.iter().map(|m| m.gen_id).collect();
-    let im: Vec<u8> = metas
-        .iter()
-        .map(|m| u8::from(m.kind == SIFT_SEG_IMMUTABLE))
-        .collect();
-    let key =
-        unsafe { sift_rs_f1_tbl_path_zones_key(gs.as_ptr(), im.as_ptr(), metas.len() as c_int) };
+    let key = path_zones_key(&metas);
     let total_bytes = nc * col_off::LEAF_STATS_SIZE;
     let cached = PLS_CACHE.with(|m| {
         let map = m.borrow();
