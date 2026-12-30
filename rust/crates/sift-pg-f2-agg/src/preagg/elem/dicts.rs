@@ -140,6 +140,10 @@ pub unsafe fn sift_agg_preagg_dict_str_vec(
         put_dict_vals(vr, dict, &[code_key], n as usize)
     }
 }
+#[cold]
+fn code_past_dictionary() -> SiftError {
+    SiftError::corrupt_data("sift: a dictionary code is past its dictionary")
+}
 #[inline]
 pub(crate) unsafe fn put_dict_vals(
     v: &CSiftVec,
@@ -152,15 +156,18 @@ pub(crate) unsafe fn put_dict_vals(
             SvecMut::I64(xs) => xs[row..].iter_mut().zip(vals).for_each(|(x, &val)| _ = x.write(val)),
             SvecMut::I32(xs) => xs[row..].iter_mut().zip(vals).for_each(|(x, &val)| _ = x.write(val as i32)),
             SvecMut::StrView(xs) => {
-                let Some(d) = dict.as_ref().map(|kd| &kd.d).filter(|d| !d.off.is_null() && !d.bytes.is_null()) else {
-                    return Ok(());
-                };
+                let d = dict
+                    .as_ref()
+                    .map(|kd| &kd.d)
+                    .filter(|d| !d.off.is_null() && !d.bytes.is_null())
+                    .ok_or_else(code_past_dictionary)?;
                 let offs = opt_slice(d.off, d.n as usize + 1);
                 for (x, &val) in xs[row..].iter_mut().zip(vals) {
-                    if (0..i64::from(d.n)).contains(&val) {
-                        let (start, end) = (offs[val as usize], offs[val as usize + 1]);
-                        x.write(make_strview(d.bytes.add(start as usize), end - start));
+                    if !(0..i64::from(d.n)).contains(&val) {
+                        return Err(code_past_dictionary());
                     }
+                    let (start, end) = (offs[val as usize], offs[val as usize + 1]);
+                    x.write(make_strview(d.bytes.add(start as usize), end - start));
                 }
             }
             mut dst => {

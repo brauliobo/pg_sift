@@ -141,3 +141,37 @@ fn preagg_dict_str_vec_rejects_layouts_it_cannot_write() {
     }
     assert_eq!(words, [0; 4]);
 }
+
+#[cfg(feature = "host-pg")]
+#[test]
+fn preagg_text_codes_outside_the_dictionary_are_corruption() {
+    use sift_abi::SiftStatus;
+    use sift_pg_agg_exec::abi::vec::CSiftStrView;
+    use sift_pg_agg_exec::{CSiftGranuleDict, SVEC_STRVIEW};
+    use sift_pg_f2_agg::preagg::elem::dicts::sift_agg_preagg_dict_str_vec;
+    use sift_pg_f2_agg::preagg::scope::CSiftKeyDict;
+
+    let (offsets, bytes) = ([0u32, 3, 5], *b"onetw");
+    let mut dict = CSiftKeyDict::zero();
+    dict.d = CSiftGranuleDict {
+        n: 2,
+        off: offsets.as_ptr().cast_mut(),
+        bytes: bytes.as_ptr().cast_mut().cast(),
+        part: true,
+        gcx_gen: 0,
+    };
+    let empty = CSiftKeyDict::zero();
+    let mut lanes = [CSiftStrView::empty(); 2];
+    let mut v = CSiftVec { data: lanes.as_mut_ptr().cast(), len: 2, r#type: SVEC_STRVIEW, ..CSiftVec::default() };
+    // SAFETY: `v` covers two text lanes, and every dictionary outlives the calls.
+    unsafe {
+        for (keys, code) in [(&raw const dict, 2), (&raw const dict, -1), (&raw const empty, 0), (ptr::null(), 0)] {
+            let error = sift_agg_preagg_dict_str_vec(&mut v, keys, code, 1).unwrap_err();
+            assert_eq!(error.status(), SiftStatus::ErrCorruptData);
+            assert!(error.to_string().contains("a dictionary code is past its dictionary"));
+        }
+        sift_agg_preagg_dict_str_vec(&mut v, &raw const dict, 0, 0).unwrap();
+        sift_agg_preagg_dict_str_vec(&mut v, &raw const dict, 1, 1).unwrap();
+    }
+    assert_eq!(lanes.map(|lane| lane.len), [3, 2]);
+}
