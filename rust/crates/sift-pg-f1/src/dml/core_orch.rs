@@ -21,7 +21,7 @@ use crate::dml::table::{
     sift_rs_f1_relcache_xact_begin, sift_rs_f1_tbl_page_rec,
 };
 use crate::dml::wbuf::sift_rs_f1_tbl_ovf_piece;
-use crate::host::{sift_cache_delete_context, sift_cache_tick, sift_cache_used_in_xact};
+use crate::host::{sift_cache_delete_context, sift_cache_tick};
 use crate::pg::externs::{sift_r3_host_rel_name, sift_r3_host_rel_oid};
 use crate::table::common::{
     LOCK_TUPLE_EXCLUSIVE, LOCK_WAIT_BLOCK, TABLE_ERR_FEATURE_NOT_SUPPORTED,
@@ -86,11 +86,9 @@ pub(super) fn zero_row_ver() -> CSiftTblRowVer {
 pub(super) use crate::dml::core_dml::core_op_impl as core_op;
 static TBL_CACHE_REG: AtomicBool = AtomicBool::new(false);
 fn drain_f1_delete_queue() {
-    let mut p = ptr::null_mut();
-
-    while sift_rs_f1_relcache_pop_delete(&mut p) {
+    while let Some(p) = sift_rs_f1_relcache_pop_delete() {
         let mut io = CF1CoreOp {
-            p0: p,
+            p0: p.cast(),
             ..Default::default()
         };
         let _ = core_op(1, &mut io);
@@ -101,12 +99,10 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_cache_xact_cb(ev: c_int, _arg: *mut 
         return;
     }
     sift_rs_f1_relcache_xact_begin();
-    let mut p = ptr::null_mut();
-
     drain_f1_delete_queue();
-    while sift_rs_f1_relcache_pop_keep(&mut p) {
+    while let Some(p) = sift_rs_f1_relcache_pop_keep() {
         let mut io = CF1CoreOp {
-            p0: p,
+            p0: p.cast(),
             ..Default::default()
         };
         let _ = core_op(2, &mut io);
@@ -118,17 +114,14 @@ pub(crate) extern "C" fn sift_f1_tbl_cache_exit_cb(_code: c_int, _arg: usize) {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f1_tbl_cache_oldest_cb(_ctx: *mut c_void) -> u64 {
-    sift_rs_f1_relcache_oldest(Some(sift_cache_used_in_xact))
+    sift_rs_f1_relcache_oldest()
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_f1_tbl_cache_evict_cb(_ctx: *mut c_void) -> bool {
-    let mut cxt = ptr::null_mut();
-    unsafe {
-        if !sift_rs_f1_relcache_evict(Some(sift_cache_used_in_xact), &mut cxt) {
-            return false;
-        }
-        sift_cache_delete_context(cxt);
-    }
+    let Some(cxt) = sift_rs_f1_relcache_evict() else {
+        return false;
+    };
+    unsafe { sift_cache_delete_context(cxt) };
     true
 }
 /* ---- Direct C-ABI page/record helpers ---- */
@@ -190,9 +183,9 @@ pub(super) fn tbl_rel_impl(rel: *mut HostRel) -> Result<*mut c_void, SiftError> 
             core_op(5, &mut reg_io)?;
         }
         let tick = sift_cache_tick();
-        let (relid, relnumber, had_amcache, mut stp) = (io.u32_0, io.u32_1, io.b1, ptr::null_mut());
-        if sift_rs_f1_relcache_lookup(relid, relnumber, had_amcache, tick, &mut stp) {
-            return Ok(stp);
+        let (relid, relnumber) = (io.u32_0, io.u32_1);
+        if let Some(st) = sift_rs_f1_relcache_lookup(relid, relnumber, io.b1, tick) {
+            return Ok(st.cast());
         }
         let mut alloc_io = CF1CoreOp {
             p0: rel.cast(),
@@ -201,7 +194,13 @@ pub(super) fn tbl_rel_impl(rel: *mut HostRel) -> Result<*mut c_void, SiftError> 
             ..Default::default()
         };
         core_op(6, &mut alloc_io)?;
-        sift_rs_f1_relcache_install(relid, relnumber, tick, alloc_io.p1, alloc_io.p2.cast());
+        sift_rs_f1_relcache_install(
+            relid,
+            relnumber,
+            tick,
+            alloc_io.p1.cast(),
+            alloc_io.p2.cast(),
+        );
         Ok(alloc_io.p1)
     }
 }

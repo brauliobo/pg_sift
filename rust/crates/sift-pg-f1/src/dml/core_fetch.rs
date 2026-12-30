@@ -19,7 +19,6 @@ use crate::dml::leaf::{
 };
 use crate::dml::load_ring::CDirChange;
 use crate::dml::mvcc::CSiftTblRowVer;
-use crate::dml::table::sift_rs_f1_plan_overflow;
 use crate::store::entry::sift_store_check_page;
 use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_int_rs};
 use crate::table::common::{
@@ -32,6 +31,7 @@ use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
+use sift_table_f1::relcache::{F1OverflowPlan, plan_overflow_write};
 pub(crate) fn write_overflow_rs(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTableState,
@@ -40,8 +40,8 @@ pub(crate) fn write_overflow_rs(
 ) -> Result<u32, SiftError> {
     unsafe {
         let t_len = tbl_q(crate::table::f2::leaf::Q_WAL_NEWLEN, mtup, ptr::null(), 0) as u32;
-        let (mut npg, mut wide) = (0u32, false);
-        sift_rs_f1_plan_overflow(t_len, OVF_PAYLOAD, wbuf_vcap_rs(st), &mut npg, &mut wide);
+        let F1OverflowPlan { npg, wide } =
+            plan_overflow_write(t_len, OVF_PAYLOAD, wbuf_vcap_rs(st));
         if wide && !f1_opt_bool_rs(st_opts(st), SIFT_TBL_OPT_WIDE_ROWS) {
             let rname = cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0));
             let lkb = f1_opt_int_rs(st_opts(st), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);

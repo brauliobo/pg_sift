@@ -1,17 +1,14 @@
 #[cfg(feature = "host-pg")]
 use core::cell::RefCell;
-#[cfg(feature = "host-pg")]
-use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
+#[cfg(feature = "host-pg")]
+use sift_abi::{HostMemCtx, HostTableState};
 use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f1_store::wire::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
 #[cfg(feature = "host-pg")]
-use sift_table_f1::relcache::{
-    F1AutoDefragTickInput, F1AutoDefragWatermark, F1RelCache, F1RelXactPlan, eval_auto_defrag_tick,
-    match_wbuf_gens, plan_append_rec, plan_overflow_write,
-};
+use sift_table_f1::relcache::{F1RelCache, F1RelXactPlan};
 use sift_table_f1::relcache::{find_page_rec_offset, vers_offmask_rank};
 /// C-ABI `SiftTblVerPage` matching `src/table/f1/ffi.h` (88 bytes).
 #[repr(C)]
@@ -31,8 +28,8 @@ const _: () = assert!(offset_of!(CSiftTblVerPage, offmask) == 24);
 #[cfg(feature = "host-pg")]
 #[derive(Default)]
 struct F1HostRelCache {
-    cache: F1RelCache<usize, usize>,
-    drain: F1RelXactPlan<usize, usize>,
+    cache: F1RelCache<*mut HostTableState, *mut HostMemCtx>,
+    drain: F1RelXactPlan<*mut HostTableState, *mut HostMemCtx>,
 }
 #[cfg(feature = "host-pg")]
 sift_pg_base::pg_backend_local! {
@@ -44,36 +41,25 @@ pub(crate) fn sift_rs_f1_relcache_lookup(
     relnumber: u32,
     has_amcache: bool,
     tick: u64,
-    st_out: &mut *mut c_void,
-) -> bool {
-    let found = F1_REL_CACHE.with(|c| {
+) -> Option<*mut HostTableState> {
+    F1_REL_CACHE.with(|c| {
         c.borrow_mut()
             .cache
             .lookup_or_retire(relid, relnumber, has_amcache, tick)
-    });
-    match found {
-        Some(addr) => {
-            *st_out = addr as *mut c_void;
-            true
-        }
-        None => {
-            *st_out = ptr::null_mut();
-            false
-        }
-    }
+    })
 }
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_rs_f1_relcache_install(
     relid: u32,
     relnumber: u32,
     tick: u64,
-    st: *mut c_void,
-    cxt: *mut sift_abi::HostMemCtx,
+    st: *mut HostTableState,
+    cxt: *mut HostMemCtx,
 ) {
     F1_REL_CACHE.with(|c| {
         c.borrow_mut()
             .cache
-            .install(relid, relnumber, tick, st as usize, cxt as usize);
+            .install(relid, relnumber, tick, st, cxt);
     });
 }
 #[cfg(feature = "host-pg")]
@@ -101,57 +87,28 @@ pub(crate) fn sift_rs_f1_relcache_exit_begin() {
     });
 }
 #[cfg(feature = "host-pg")]
-#[inline]
-fn write_opt_ptr(next: Option<usize>, out: &mut *mut c_void) -> bool {
-    match next {
-        Some(addr) => {
-            *out = (addr as *mut u8).cast();
-            true
-        }
-        None => false,
-    }
+pub(crate) fn sift_rs_f1_relcache_pop_delete() -> Option<*mut HostMemCtx> {
+    F1_REL_CACHE.with(|c| c.borrow_mut().drain.delete_cxts.pop())
 }
 #[cfg(feature = "host-pg")]
-pub(crate) fn sift_rs_f1_relcache_pop_delete(cxt_out: &mut *mut c_void) -> bool {
-    let next = F1_REL_CACHE.with(|c| c.borrow_mut().drain.delete_cxts.pop());
-    write_opt_ptr(next, cxt_out)
+pub(crate) fn sift_rs_f1_relcache_pop_keep() -> Option<*mut HostTableState> {
+    F1_REL_CACHE.with(|c| c.borrow_mut().drain.keep_states.pop())
 }
 #[cfg(feature = "host-pg")]
-pub(crate) fn sift_rs_f1_relcache_pop_keep(st_out: &mut *mut c_void) -> bool {
-    let next = F1_REL_CACHE.with(|c| c.borrow_mut().drain.keep_states.pop());
-    write_opt_ptr(next, st_out)
-}
-#[cfg(feature = "host-pg")]
-pub(crate) fn sift_rs_f1_relcache_oldest(
-    used_in_xact: Option<unsafe extern "C" fn(u64) -> bool>,
-) -> u64 {
-    let Some(pred) = used_in_xact else {
-        return u64::MAX;
-    };
+pub(crate) fn sift_rs_f1_relcache_oldest() -> u64 {
     F1_REL_CACHE.with(|c| {
         c.borrow()
             .cache
-            .oldest_evictable_tick(|t| unsafe { pred(t) })
+            .oldest_evictable_tick(|t| crate::host::sift_cache_used_in_xact(t))
     })
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_rs_f1_relcache_evict(
-    used_in_xact: Option<unsafe extern "C" fn(u64) -> bool>,
-    cxt_out: &mut *mut sift_abi::HostMemCtx,
-) -> bool {
-    unsafe {
-        let Some(pred) = used_in_xact else {
-            return false;
-        };
-        let evicted = F1_REL_CACHE.with(|c| c.borrow_mut().cache.evict_oldest(|t| pred(t)));
-        match evicted {
-            Some(addr) => {
-                *cxt_out = addr as *mut sift_abi::HostMemCtx;
-                true
-            }
-            None => false,
-        }
-    }
+pub(crate) fn sift_rs_f1_relcache_evict() -> Option<*mut HostMemCtx> {
+    F1_REL_CACHE.with(|c| {
+        c.borrow_mut()
+            .cache
+            .evict_oldest(|t| crate::host::sift_cache_used_in_xact(t))
+    })
 }
 pub unsafe fn sift_rs_f1_tbl_page_rec(
     page: *const u8,
@@ -201,88 +158,4 @@ pub unsafe fn sift_rs_f1_vers_rowver(
             *cmin_out = *v.cmin.add(idx);
         }
     }
-}
-#[cfg(feature = "host-pg")]
-pub(crate) fn sift_rs_f1_match_wbuf_gens(
-    old_gens: &[u64],
-
-    new_gens: &[u64],
-
-    match_out: &mut [i32],
-) {
-    let (old_s, new_s, out_s) = (old_gens, new_gens, match_out);
-    if out_s.len() < new_s.len() {
-        return;
-    }
-    let matched = match_wbuf_gens(old_s, new_s);
-    out_s[..matched.len()].copy_from_slice(&matched);
-}
-#[cfg(feature = "host-pg")]
-pub(crate) fn sift_rs_f1_plan_overflow(
-    tuple_len: u32,
-    ovf_payload: u32,
-    wbuf_vcap: u32,
-    npg_out: &mut u32,
-    wide_out: &mut bool,
-) {
-    let plan = plan_overflow_write(tuple_len, ovf_payload.max(1), wbuf_vcap);
-    *npg_out = plan.npg;
-    *wide_out = plan.wide;
-}
-#[cfg(feature = "host-pg")]
-pub(crate) fn sift_rs_f1_plan_append_rec(
-    tuple_len: u32,
-    token: u32,
-    flags_out: &mut u16,
-    inline_len_out: &mut u16,
-    need_out: &mut usize,
-) {
-    let plan = plan_append_rec(tuple_len, token);
-    *flags_out = plan.flags;
-    *inline_len_out = plan.inline_len;
-    *need_out = plan.need;
-}
-#[cfg(feature = "host-pg")]
-#[cfg(feature = "host-pg")]
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn sift_rs_f1_auto_defrag_eval(
-    wm_tombs: &mut u64,
-    wm_free: &mut i64,
-    wm_vblock: &mut u64,
-    next_vblock: u64,
-    entries: u64,
-    tombs: u64,
-    scans: u64,
-    nblocks: u32,
-    free_blocks: i64,
-    free_pct: i32,
-    tomb_pressure: bool,
-    dead_over: bool,
-    space_worth: bool,
-) -> bool {
-    let prev = F1AutoDefragWatermark {
-        defrag_tombs: *wm_tombs,
-        defrag_scans: 0,
-        defrag_free: *wm_free,
-        defrag_vblock: *wm_vblock,
-    };
-    let out = eval_auto_defrag_tick(
-        prev,
-        F1AutoDefragTickInput {
-            next_vblock,
-            entries,
-            tombs,
-            scans,
-            nblocks,
-            free_blocks,
-            free_pct,
-            tomb_pressure,
-            dead_over,
-            space_worth,
-        },
-    );
-    *wm_tombs = out.watermark.defrag_tombs;
-    *wm_free = out.watermark.defrag_free;
-    *wm_vblock = out.watermark.defrag_vblock;
-    out.request_maint
 }

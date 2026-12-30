@@ -17,7 +17,6 @@ use crate::dml::leaf::{
 };
 use crate::dml::load_ring::{CDirChange, SIFT_ACTIVE_LOCK_BLKNO};
 use crate::dml::maint_orch::settle_rs;
-use crate::dml::table::{sift_rs_f1_match_wbuf_gens, sift_rs_f1_plan_append_rec};
 use crate::dml::vac_exec::{auto_defrag_tick_rs, settle_async_rs};
 use crate::dml::wbuf::sift_rs_f1_tbl_wbuf_vcap;
 use crate::host::{sift_cdict_retire, sift_extension_unlock};
@@ -42,6 +41,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_table_f1::relcache::{match_wbuf_gens, plan_append_rec};
 const TBL_WBUF_HDR_USED: u32 = 4224;
 use crate::store::host::SIFT_DIRECTORY_BLKNO;
 const REL_TGT_GEN: usize = 440;
@@ -300,8 +300,7 @@ pub(crate) fn refresh_full_rs(
     if n > 0 {
         let old_sl = unsafe { opt_slice(old_wbuf, nold) };
         let old_gens: Vec<u64> = old_sl.iter().map(|s| s.gen_id).collect();
-        let mut matched = vec![-1i32; n];
-        sift_rs_f1_match_wbuf_gens(&old_gens, &new_gens, &mut matched);
+        let matched = match_wbuf_gens(&old_gens, &new_gens);
         let segs_sl = unsafe { opt_slice(segs_p, nsegs) };
         for (s, (&seg_idx, &m_idx)) in unsafe { opt_slice_mut(wbuf, n) }
             .iter_mut()
@@ -746,17 +745,17 @@ pub(crate) fn append_rs(
     update: *mut c_void,
 ) -> Result<(), SiftError> {
     let t_len = tbl_q(crate::table::f2::leaf::Q_WAL_NEWLEN, mtup, ptr::null(), 0) as u32;
+    let plan = plan_append_rec(t_len, token);
     let mut rec = CSiftTblRec {
         len: t_len,
         xmin,
         cmin,
-        flags: 0,
-        inline_len: 0,
+        flags: plan.flags,
+        inline_len: plan.inline_len,
         aux: 0,
         token,
     };
-    let mut need: usize = 0;
-    sift_rs_f1_plan_append_rec(t_len, token, &mut rec.flags, &mut rec.inline_len, &mut need);
+    let need = plan.need;
     let mut ovf_gen = 0u64;
     let mut wide = false;
     loop {

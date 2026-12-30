@@ -24,7 +24,6 @@ use crate::dml::seg_layout::{
     group_live_rows_rs, merge_rs, seg_is_unfrozen,
 };
 use crate::dml::seg_maint::dir_segs;
-use crate::dml::table::sift_rs_f1_auto_defrag_eval;
 use crate::dml::vac::{
     CF1TombCtx, CF1VacSummary, CF1WbufSpan, sift_rs_f1_maint_get_flag, sift_rs_f1_maint_merge_done,
     sift_rs_f1_maint_pass_worked, sift_rs_f1_maint_set_flag, sift_rs_f1_maint_worker_idle,
@@ -52,6 +51,9 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_table_f1::relcache::{
+    F1AutoDefragTickInput, F1AutoDefragWatermark, eval_auto_defrag_tick,
+};
 use std::ffi::CString;
 const SIFT_WORKER_LOCK_BLKNO: u64 = 3;
 const SIFT_WK_TBL_MAINT: i64 = 7;
@@ -715,31 +717,36 @@ pub(crate) fn auto_defrag_tick_rs(
     crate::table::f2::pg::free_stats(rel, fs.as_mut_ptr().cast())?;
     let free_blocks = fs[2] as i64;
     let space_worth = sift_maint_space_worth(free_blocks, nblocks);
-    let mut wm_tombs: u64 = unsafe { rd_at(st, rel_off::DEFRAG_TOMBS) };
-    let mut wm_free: i64 = unsafe { rd_at(st, rel_off::DEFRAG_FREE) };
-    let mut wm_vblock: u64 = unsafe { rd_at(st, rel_off::DEFRAG_VBLOCK) };
+    let previous = unsafe {
+        F1AutoDefragWatermark {
+            defrag_tombs: rd_at(st, rel_off::DEFRAG_TOMBS),
+            defrag_scans: 0,
+            defrag_free: rd_at(st, rel_off::DEFRAG_FREE),
+            defrag_vblock: rd_at(st, rel_off::DEFRAG_VBLOCK),
+        }
+    };
     let dead_over = sift_rs_f1_vac_dead_over(next_vb, u64::from(SIFT_SB_PAGES), tombs, d_scans);
     let free_pct = f1_opt_int_rs(st_opts(st), SIFT_TBL_OPT_AUTO_DEFRAG_FREE_PCT);
-    let fire = sift_rs_f1_auto_defrag_eval(
-        &mut wm_tombs,
-        &mut wm_free,
-        &mut wm_vblock,
-        next_vb,
-        entries,
-        tombs,
-        scans,
-        nblocks,
-        free_blocks,
-        free_pct,
-        tomb_press,
-        dead_over,
-        space_worth,
+    let decision = eval_auto_defrag_tick(
+        previous,
+        F1AutoDefragTickInput {
+            next_vblock: next_vb,
+            entries,
+            tombs,
+            scans,
+            nblocks,
+            free_blocks,
+            free_pct,
+            tomb_pressure: tomb_press,
+            dead_over,
+            space_worth,
+        },
     );
     unsafe {
-        wr_at(st, rel_off::DEFRAG_TOMBS, wm_tombs);
-        wr_at(st, rel_off::DEFRAG_FREE, wm_free);
-        wr_at(st, rel_off::DEFRAG_VBLOCK, wm_vblock);
-        if !fire {
+        wr_at(st, rel_off::DEFRAG_TOMBS, decision.watermark.defrag_tombs);
+        wr_at(st, rel_off::DEFRAG_FREE, decision.watermark.defrag_free);
+        wr_at(st, rel_off::DEFRAG_VBLOCK, decision.watermark.defrag_vblock);
+        if !decision.request_maint {
             let nsegs = rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize;
             let segs: *const CSiftSegEntry = ptr_at(dir.cast(), dir_off::SEGS).cast();
             let mut due = false;
