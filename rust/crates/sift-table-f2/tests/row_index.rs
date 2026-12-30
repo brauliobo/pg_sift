@@ -76,7 +76,7 @@ fn probe_keeps_the_successor_of_the_selected_version() {
             7,
             |p, _, _| {
                 p.load(&records);
-                true
+                Ok(())
             },
             |x, _| Ok::<_, ()>(x < limit),
         );
@@ -89,4 +89,22 @@ fn probe_keeps_the_successor_of_the_selected_version() {
             }))
         );
     }
+}
+
+#[test]
+fn probe_reports_a_page_that_cannot_be_read() {
+    use sift_table_f2::pending_probe::{PendDelRec, PendingProbe};
+    use sift_table_f2::row_index::probe_delete;
+    let record = PendDelRec {
+        tid: 7,
+        xmax: 11,
+        cmax: 1,
+    };
+    let mut probe = PendingProbe::default();
+    assert_eq!(probe.push_page(1, &[record], 1), Ok(()));
+    probe.seal(false);
+    assert_eq!(
+        probe_delete(&mut probe, 7, |_, _, _| Err("read"), |_, _| Ok(true)),
+        Err("read")
+    );
 }

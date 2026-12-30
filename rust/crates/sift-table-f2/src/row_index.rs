@@ -65,7 +65,7 @@ impl Delete {
 pub fn probe_delete<E>(
     probe: &mut PendingProbe,
     tid: u64,
-    mut load: impl FnMut(&mut PendingProbe, u32, usize) -> bool,
+    mut load: impl FnMut(&mut PendingProbe, u32, usize) -> Result<(), E>,
     mut accept: impl FnMut(u32, u32) -> Result<bool, E>,
 ) -> Result<Option<Delete>, E> {
     probe.start(tid);
@@ -78,11 +78,7 @@ pub fn probe_delete<E>(
                     return Ok(Some(Delete::new(rec.tid, rec.xmax, rec.cmax, next)));
                 }
             }
-            Step::Load { blk, held } => {
-                if !load(probe, blk, usize::from(held)) {
-                    return Ok(None);
-                }
-            }
+            Step::Load { blk, held } => load(probe, blk, usize::from(held))?,
             Step::Done => return Ok(None),
         }
     }

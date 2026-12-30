@@ -187,9 +187,7 @@ pub(crate) unsafe fn find_pending_delete(
             &mut p.probe,
             tid,
             |probe, blk, held| {
-                let Ok(buf) = pd_lock_page(p.rel, blk, p.part_id) else {
-                    return false;
-                };
+                let buf = pd_lock_page(p.rel, blk, p.part_id)?;
                 unsafe {
                     let page = sift_f2_pg_buf_page(buf);
                     let recs = page
@@ -198,7 +196,7 @@ pub(crate) unsafe fn find_pending_delete(
                     probe.load(sift_pg_base::guard::opt_slice(recs, held));
                     sift_f2_pg_buf_unlock_release(buf);
                 }
-                true
+                Ok(())
             },
             |xmax, cmax| {
                 let found = accept(xmax, cmax)?;
@@ -522,8 +520,8 @@ pub unsafe fn cc_pd_load_try(
                         used.saturating_sub(size_of::<PendDelPageHdr>()) / size_of::<CPendDelRec>();
                     let recs = page
                         .add(SIFT_PAGE_HDR_SIZE + size_of::<PendDelPageHdr>())
-                        .cast::<CPendDelRec>();
-                    let records = sift_pg_base::guard::opt_slice(recs.cast::<PendDelRec>(), held);
+                        .cast::<PendDelRec>();
+                    let records = sift_pg_base::guard::opt_slice(recs, held);
                     let result = probe.probe.push_page(blk, records, pd.nrecs);
                     let flags = pd.flags;
                     let next = pd.next_blk;
