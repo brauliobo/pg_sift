@@ -1,4 +1,3 @@
-use crate::common::err_from_buf;
 use crate::common::pg_alloc_u8 as pg_alloc;
 use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_SIZE};
 use crate::guard::opt_slice;
@@ -61,9 +60,9 @@ pub(crate) fn rel_name(index: *mut HostRel) -> String {
     String::from_utf8_lossy(&buf[..end]).into_owned()
 }
 pub(crate) fn store_corrupt(index: *mut HostRel, detail: String) -> SiftError {
-    let mut eb = SiftErrBuf::default();
-    let st = crate::store::host::raise_store_corrupt(index, &detail, &mut eb);
-    err_from_buf(st, &eb)
+    crate::store::host::try_raise_store_corrupt(index, &detail)
+        .err()
+        .unwrap_or_else(|| crate::common::corrupt_err(detail))
 }
 fn page_corrupt(index: *mut HostRel, ptype: u16, detail: String) -> SiftError {
     if ptype == SiftPageType::Live as u16 {
@@ -259,13 +258,13 @@ pub(crate) unsafe fn sift_rs_f1_dir_shared_sbs(
         sift_host::sort::sort_unstable_by_key(&mut edges[..], |&(sb, _)| sb);
         let mut ranges: Vec<CSiftSbRange> = Vec::new();
         let (mut cover, mut shared, mut listed, mut i) = (0i32, 0u64, 0u64, 0usize);
-        while i < edges.len() {
-            let sb = edges[i].0;
+        for grp in edges.chunk_by(|a, b| a.0 == b.0) {
+            let sb = grp[0].0;
             let before = cover;
-            while i < edges.len() && edges[i].0 == sb {
-                cover += edges[i].1;
-                i += 1;
+            for &(_, delta) in grp {
+                cover += delta;
             }
+            i += grp.len();
             if !ranges_out.is_null() {
                 if before < 2 && cover >= 2 {
                     ranges.push(CSiftSbRange {

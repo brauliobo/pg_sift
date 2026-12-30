@@ -205,19 +205,20 @@ pub(crate) unsafe fn sift_rs_eng_group_tids_by_block(
 ) {
     unsafe {
         let n = nt.max(0) as usize;
+        let blks_s = sift_pg_base::guard::opt_slice(blks, n);
+        let offs_s = sift_pg_base::guard::opt_slice(offs, n);
         let mut offmask = vec![0u64; offmask_words];
         let mut i = 0usize;
-        while i < n {
+        for grp in blks_s.chunk_by(|a, b| a == b) {
             offmask.fill(0);
-            let blk = *blks.add(i);
-            while i < n && *blks.add(i) == blk {
-                let bit = usize::from((*offs.add(i)).saturating_sub(1));
+            for &o in &offs_s[i..i + grp.len()] {
+                let bit = usize::from(o.saturating_sub(1));
                 if (bit >> 6) < offmask_words {
                     offmask[bit >> 6] |= 1u64 << (bit & 63);
                 }
-                i += 1;
             }
-            add_page_cb(ctx, blk, offmask.as_ptr());
+            add_page_cb(ctx, grp[0], offmask.as_ptr());
+            i += grp.len();
         }
     }
 }

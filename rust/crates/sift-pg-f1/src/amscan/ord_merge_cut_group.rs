@@ -660,11 +660,11 @@ pub unsafe fn sift_rs_ordm_skip(
                         let c = *(*g).cur.add(i);
                         let mut n = *done.add(i);
                         let target = *clo.add(i);
-                        while n < target {
+                        for step in n..target {
                             let p = if (*g).desc {
-                                (*c).ve - 1 - n
+                                (*c).ve - 1 - step
                             } else {
-                                (*c).vs + n
+                                (*c).vs + step
                             };
                             if !cur_addr_ok(&*(*c).buf.cast::<SiftCGOrdBufC>(), p) {
                                 check_status(sift_rs_col_gorder_head(
@@ -698,7 +698,7 @@ pub unsafe fn sift_rs_ordm_skip(
                                 let kv = if gb.compact { 0 } else { gb.key[idx] };
                                 pend_push(&mut *(g), a, kv, i as c_int, !gb.compact, err)?;
                             }
-                            n += 1;
+                            n = step + 1;
                         }
                         stuck |= n < target;
                         *done.add(i) = n;

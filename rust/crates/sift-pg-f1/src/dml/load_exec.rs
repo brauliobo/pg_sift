@@ -129,7 +129,10 @@ fn load_publish_all_rs(
 ) -> Result<(), SiftError> {
     let n = segs.len() as c_int;
     let mut done = 0;
-    while done < n {
+    loop {
+        if done >= n {
+            break;
+        }
         let want = n - done;
         let mut room = 0;
         for tries in 0..=LOAD_ROOM_TRIES {

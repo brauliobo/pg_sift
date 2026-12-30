@@ -38,11 +38,17 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(
         match id {
             0 => {
                 let arg = &*c.cast::<DirMutArg>();
-                pg_global::call(|eb| match arg.kind {
-                    0 => maint_adopt_switch_rs(b, arg.data.cast(), eb),
-                    1 => maint_stamp_settled_rs(b, arg.data.cast()),
-                    2 => maint_refill_switch_rs(a, b, arg.data.cast(), eb),
-                    _ => maint_set_roots_rs(b, arg.data.cast()),
+                pg_global::result(|| match arg.kind {
+                    0 => maint_adopt_switch_rs(b, arg.data.cast()),
+                    1 => {
+                        maint_stamp_settled_rs(b, arg.data.cast());
+                        Ok(())
+                    }
+                    2 => maint_refill_switch_rs(a, b, arg.data.cast()),
+                    _ => {
+                        maint_set_roots_rs(b, arg.data.cast());
+                        Ok(())
+                    }
                 });
             }
             1 => {
@@ -86,8 +92,8 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(
                 });
             }
             _ => {
-                pg_global::call(|eb| {
-                    run_worker_body_rs(a.cast(), b.cast(), c, u0 as u32, u1 as c_int, eb)
+                pg_global::result(|| {
+                    run_worker_body_rs(a.cast(), b.cast(), c, u0 as u32, u1 as c_int)
                 });
             }
         }
@@ -103,13 +109,10 @@ pub unsafe extern "C" fn sift_rs_b2_cb_u64(
 ) -> u64 {
     unsafe {
         match id {
-            0 => {
-                let mut o = false;
-                pg_rs_call(a.cast(), |eb| {
-                    mrg_mostly_dead_rs(a.cast(), b.cast(), &mut o, eb)
-                });
-                u64::from(o)
-            }
+            0 => u64::from(pg_result_out(a.cast(), false, |o| {
+                *o = mrg_mostly_dead_rs(a.cast(), b.cast())?;
+                Ok(())
+            })),
             1 => {
                 let mut o = false;
                 sift_pg_base::pg::frame::pg_result(a.cast(), || {
@@ -235,7 +238,10 @@ pub unsafe extern "C" fn sift_rs_b2_mops_bd_imm(
             if pg::test_mutant() {
                 return SiftStatus::Ok;
             }
-            let cxc = crate::pg_value!(pg::raw::maint_segment_cx(eb));
+            let (status, cxc) = pg::raw::maint_segment_cx(eb);
+            if status != SiftStatus::Ok {
+                return status;
+            }
             let (scx, mut seg) = (cxc as *mut sift_abi::HostMemCtx, ptr::null_mut());
             let s = sift_rs_cseg_open(index, e, scx, &mut seg, eb);
             if s != SiftStatus::Ok {
@@ -339,7 +345,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_rewrite_all(why: *const c_char) -> bool
     unsafe { crate::maint::sift_rs_maint_rewrite_all(why) }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_vac_done(index: *mut HostRel) {
-    unsafe { pg_rs_call(index, |eb| maint_buffer_request_rs(index, eb)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(index, || maint_buffer_request_rs(index)) };
 }
 #[inline]
 pub(crate) fn seg_xstamp_get(e: &SiftSegEntry) -> Option<u32> {
@@ -375,10 +381,15 @@ pub unsafe extern "C" fn sift_rs_col_stamps_sql(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut rsi = ptr::null_mut();
-    crate::try_status!(unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, err) });
+    let st = unsafe { sift_cpg_srf_init(fcinfo, &mut rsi, err) };
+    if st != SiftStatus::Ok {
+        return st;
+    }
     let relid = unsafe { sift_cpg_arg_oid(fcinfo, 0) };
     let (st, oc) = unsafe { pg::raw::inspect_expect(u64::from(relid), core::ptr::null_mut(), err) };
-    sift_pg_base::try_status!(st);
+    if st != SiftStatus::Ok {
+        return st;
+    }
     let index = core::ptr::with_exposed_provenance_mut::<c_void>(oc as usize);
     let CpgDirRead {
         snap, segs, nsegs, ..

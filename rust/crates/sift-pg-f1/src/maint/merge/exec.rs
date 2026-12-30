@@ -213,9 +213,7 @@ pub(crate) fn merge_segments_rs(
         let old = sift_cpg_mcxt_current();
         let work = (|| -> Result<c_int, SiftError> {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-            let info = host_out(MergeRelInfoC::default(), |output, err| {
-                sift_cpg_mrg_rel_info(index, cx, output, err)
-            })?;
+            let info = sift_cpg_mrg_rel_info(index, cx)?;
             let (schema, policy, mut pagg_ptr) = if info.is_index && schema_in.is_null() {
                 (info.schema, info.policy, info.pagg)
             } else {
@@ -394,10 +392,9 @@ pub(crate) fn merge_segments_rs(
             } else if build && lr > 0 {
                 let pcx = create_context(cx, c"sift_col merge row probe", false)?;
                 let b = sift_cbatch_create(pcx, (*seg[0]).schema);
-                let mut ii = 0usize;
-                while ii + 1 < (n as usize) && (*seg[ii]).nsb == 0 {
-                    ii += 1;
-                }
+                let ii = (0..(n as usize).saturating_sub(1))
+                    .find(|&k| (*seg[k]).nsb != 0)
+                    .unwrap_or((n as usize).saturating_sub(1));
                 if (*seg[ii]).nsb > 0 {
                     sift_rs_cseg_decode_unit(
                         seg[ii],

@@ -233,15 +233,15 @@ fn scope_cut(ctx: &OrderCtxC, refs: &[RowRefC], end: usize, want: usize) -> usiz
         if n >= limit {
             return n;
         }
-        let mut hsize = 16usize;
-        while hsize < 2 * limit {
-            hsize *= 2;
-        }
+        let hsize = (2 * limit).next_power_of_two().max(16);
         let mut seen = vec![0u64; hsize];
         for r in &refs[..n] {
             scope_seen(&mut seen, *(*r.b).keys.add(r.r as usize));
         }
-        while n < limit {
+        loop {
+            if n >= limit {
+                break;
+            }
             let run = key_run(ctx, &refs[n..avail]);
             let mut clash = n + run > limit || (n + run == avail && avail >= want);
             for i in 0..run {

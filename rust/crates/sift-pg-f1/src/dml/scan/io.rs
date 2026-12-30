@@ -1,5 +1,4 @@
 use crate::abi::consts::{SIFT_PAGE_DATA_OFFSET, SIFT_TOMB_UPDATE};
-use crate::common::host_out;
 use crate::dml::am_slot::{slot_is_lazy_rs, slot_store_group_rs, slot_store_tuple_rs};
 use crate::dml::c_prims::{dir_off, mcxt_reset, ptr_at, rd_at, rel_off, scan_off, wr_at};
 use crate::dml::core::{
@@ -668,19 +667,17 @@ pub(crate) fn scan_io_impl(
                 true
             };
             if have {
-                let v = host_out(0, |output, err| unsafe {
+                let v = unsafe {
                     sift_rs_f1_build_verdict(
                         bc.rel,
                         bc.st,
-                        (&raw const cur),
+                        &raw const cur,
                         bc.oldest,
                         bc.anyvisible,
                         bc.mvcc,
                         bc.snap,
-                        output,
-                        err,
                     )
-                })?;
+                }?;
                 if !io.b1 {
                     free_row_rs(&mut cur);
                 }

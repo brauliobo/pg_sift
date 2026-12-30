@@ -487,15 +487,20 @@ pub(crate) unsafe fn sift_rs_cseg_prune(
         }
         let zones = Zones::new(z, nsb as usize);
         let mut w = w0;
-        while w < w1 {
+        loop {
+            if w >= w1 {
+                break;
+            }
             if keep[w] == 0 && tr.kind != COL_TEST_NONE {
                 w += 1;
                 continue;
             }
-            let mut e = w + 1;
-            while e < w1 && (keep[e] != 0 || tr.kind == COL_TEST_NONE) {
-                e += 1;
-            }
+            let e = w
+                + 1
+                + keep[w + 1..w1]
+                    .iter()
+                    .take_while(|&&kv| kv != 0 || tr.kind == COL_TEST_NONE)
+                    .count();
             prune_words(
                 seg,
                 col,

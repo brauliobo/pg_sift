@@ -685,7 +685,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                                 }
                                 let seg = crate::dml::stor_direct::cseg_open(
                                     rel.cast(),
-                                    (e as *const CSiftSegEntry).cast_mut().cast(),
+                                    (e as *const CSiftSegEntry).cast(),
                                     ptr::null_mut(),
                                 )?;
                                 let step = f(seg);

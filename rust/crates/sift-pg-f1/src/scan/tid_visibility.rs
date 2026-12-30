@@ -431,7 +431,10 @@ pub(crate) unsafe fn vet_pg_try(
                 let mut offmask = [0u64; SIFT_OFFMASK_WORDS];
                 let mut n = 0u64;
                 let mut q = sel_next(sr.bits, sr.nwords, lo);
-                while q < hi {
+                loop {
+                    if q >= hi {
+                        break;
+                    }
                     let off = if dense {
                         q - lo + 1
                     } else {
@@ -463,7 +466,10 @@ pub(crate) unsafe fn vet_pg_try(
                     vis_filter_page_try(vis, blk, offmask.as_mut_ptr())?;
                 }
                 let mut q = sel_next(sr.bits, sr.nwords, lo);
-                while q < hi {
+                loop {
+                    if q >= hi {
+                        break;
+                    }
                     let off = if dense {
                         q - lo + 1
                     } else {

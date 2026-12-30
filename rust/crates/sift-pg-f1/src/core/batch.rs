@@ -269,7 +269,7 @@ pub(crate) fn bitmap_set_range(
     mcxt: *mut HostMemCtx,
     bits: &mut *mut u64,
     cap: u32,
-    mut i: u32,
+    i: u32,
     n: u32,
 ) {
     unsafe {
@@ -277,16 +277,16 @@ pub(crate) fn bitmap_set_range(
             *bits = host_alloc(mcxt, words_of(cap) * size_of::<u64>(), 8, true).cast::<u64>();
         }
         let end = i + n;
-        while i < end {
-            let upto = end.min((i | 63) + 1);
-            let len = upto - i;
+        for word in (i >> 6)..end.div_ceil(64) {
+            let lo = i.max(word << 6);
+            let hi = end.min((word + 1) << 6);
+            let len = hi - lo;
             let mask = (if len == 64 {
                 u64::MAX
             } else {
                 (1u64 << len) - 1
-            }) << (i & 63);
-            *(*bits).add((i >> 6) as usize) |= mask;
-            i = upto;
+            }) << (lo & 63);
+            *(*bits).add(word as usize) |= mask;
         }
     }
 }

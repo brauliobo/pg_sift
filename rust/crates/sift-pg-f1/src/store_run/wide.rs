@@ -31,11 +31,11 @@ fn rows_room(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
 }
 fn wide_reset(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
     unsafe {
-        let mut nslot = 64u32;
         let target = 2u32.saturating_mul(n.max(1));
-        while nslot < target {
-            nslot = nslot.saturating_mul(2);
-        }
+        let nslot = target
+            .checked_next_power_of_two()
+            .unwrap_or(u32::MAX)
+            .max(64);
         if w.nslot < nslot {
             pg_free(w.slot);
             w.nslot = nslot;

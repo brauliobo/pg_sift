@@ -129,12 +129,10 @@ pub(crate) unsafe fn unit_chunk_sel_impl(
             }
             let inl = (*cu).istr.add(col as usize);
             if !(*inl).dict.is_null() && !(*inl).have.is_null() {
-                let mut all = !idx.is_null();
-                let mut k = 0u32;
-                while all && k < m {
-                    all = bit_test((*inl).have, *idx.add(k as usize));
-                    k += 1;
-                }
+                let all = !idx.is_null()
+                    && crate::guard::opt_slice(idx, m as usize)
+                        .iter()
+                        .all(|&x| bit_test((*inl).have, x));
                 if !all {
                     (*inl).dict = ptr::null_mut();
                 }
@@ -246,18 +244,11 @@ pub(crate) unsafe fn segments_current_impl(
             let now_b = now as *const u8;
             let now_nsegs = ptr::read(now_b.add(DIR_OFF_NSEGS) as *const c_int);
             let now_segs = now_b.add(DIR_OFF_SEGS) as *const SiftSegEntryC;
-            let (mut cur, mut i) = (true, 0);
-            while i < nsegs && cur {
-                let s = &*segs.add(i as usize);
-                let mut found = s.kind != SIFT_SEG_IMMUTABLE;
-                let mut j = 0;
-                while j < now_nsegs && !found {
-                    found = (*now_segs.add(j as usize)).r#gen == s.r#gen;
-                    j += 1;
-                }
-                cur = found;
-                i += 1;
-            }
+            let seg_s = crate::guard::opt_slice(segs, nsegs.max(0) as usize);
+            let now_s = crate::guard::opt_slice(now_segs, now_nsegs.max(0) as usize);
+            let cur = seg_s
+                .iter()
+                .all(|s| s.kind != SIFT_SEG_IMMUTABLE || now_s.iter().any(|n| n.r#gen == s.r#gen));
             crate::execution_kernels::sift_dir_free(now.cast());
             (*src).dir_current = cur;
             (*src).dir_checked = v;

@@ -335,10 +335,9 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
                 work[pu] |= d;
             }
         }
-        let mut at = 0usize;
-        while at < np && (newest[at] > pass || !(all || work[at])) {
-            at += 1;
-        }
+        let at = (0..np)
+            .position(|a| newest[a] <= pass && (all || work[a]))
+            .unwrap_or(np);
         if at == np {
             MAINT_PASS_GEN.store(0, Ordering::Relaxed);
             *out_ok = false;

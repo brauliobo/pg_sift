@@ -389,17 +389,11 @@ pub unsafe extern "C" fn sift_rs_ctest_run(
             } else if tr.kind == COL_TEST_SET && !tr.chain && tr.nset <= SET_RANGES_MAX {
                 let set = crate::guard::opt_slice(tr.set, tr.nset as usize);
                 let mut one = vec![0u64; nw];
-                let mut i = 0usize;
-                while i < set.len() {
-                    let mut j = i;
-                    while j + 1 < set.len() && set[j] != i64::MAX && set[j + 1] == set[j] + 1 {
-                        j += 1;
-                    }
-                    chunk_range_inner(cr, set[i], set[j], &mut one)?;
+                for run in set.chunk_by(|&a, &b| a != i64::MAX && b == a + 1) {
+                    chunk_range_inner(cr, run[0], run[run.len() - 1], &mut one)?;
                     for w in 0..nw {
                         tmp[w] |= one[w];
                     }
-                    i = j + 1;
                 }
             } else {
                 let mut keys = vec![0i64; cr.n as usize];

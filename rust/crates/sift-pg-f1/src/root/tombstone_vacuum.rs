@@ -3,8 +3,8 @@ use crate::abi::pg_req::{RootCache, RootDescriptor, RootOptions, RootPage};
 use crate::conn::{SIFT_TOMB_KEYADD, SIFT_TOMB_KEYCHG};
 use crate::root::am::stmt_cid_impl;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, dir_read_snap, list_free, list_len, list_member_oid, list_nth_oid,
-    rel_meta_info, test_flag, xid_op,
+    ACCESS_SHARE_LOCK, NO_LOCK, dir_read_snap, list_free, list_member_oid, rel_meta_info,
+    test_flag, xid_op,
 };
 use crate::root::rowkey::{row_key_notnull_impl, row_key_unique_impl};
 use crate::root::supersede::{SupPrepC, is_speculative_impl, tomb_hold_impl};
@@ -66,15 +66,8 @@ unsafe fn journal_horizon_rs(
             list_free(children.cast());
             return Ok(fb);
         }
-        let nch = list_len(children.cast());
-        let mut all_in = true;
-        for i in 0..nch {
-            let c = list_nth_oid(children.cast(), i);
-            if !list_member_oid(users.cast(), c) {
-                all_in = false;
-                break;
-            }
-        }
+        let all_in = sift_pg_base::pg::ast::list_iter_oid(children.cast())
+            .all(|c| list_member_oid(users.cast(), c));
         list_free(children.cast());
         if !all_in {
             list_free(users.cast());
@@ -82,10 +75,8 @@ unsafe fn journal_horizon_rs(
         }
         let mut min_xmin = 0u32;
         let mut found = false;
-        let nu = list_len(users.cast());
         let mut ok_all = true;
-        for i in 0..nu {
-            let uoid = list_nth_oid(users.cast(), i);
+        for uoid in sift_pg_base::pg::ast::list_iter_oid(users.cast()) {
             let u = match super::pg_callbacks::index_open(uoid, ACCESS_SHARE_LOCK) {
                 Ok(u) => u,
                 Err(e) => {

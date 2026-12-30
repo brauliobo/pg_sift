@@ -391,8 +391,7 @@ pub unsafe fn sift_rs_f1_hyb_fold_batch(
     unsafe {
         let vf = &mut *state.cast::<HybFoldState>();
         let tot = total.max(0) as usize;
-        let mut off = 0usize;
-        while off < tot {
+        for off in (0..tot).step_by(SIFT_VEC_LEN) {
             let n = SIFT_VEC_LEN.min(tot - off);
             let mut mask = [0u64; SIFT_VEC_WORDS];
             sift_rs_eng_hyb_fold_mask(
@@ -472,7 +471,6 @@ pub unsafe fn sift_rs_f1_hyb_fold_batch(
                 mask.as_ptr(),
                 tid.add(off)
             ))?;
-            off += SIFT_VEC_LEN;
         }
         Ok(())
     }

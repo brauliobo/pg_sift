@@ -6,7 +6,7 @@ pub(crate) use crate::store::shims::sift_store_space_exclusive;
 pub(crate) use crate::store::shims::{
     sift_cut_say_relocated, sift_cut_say_truncated, sift_f1s_check_interrupts_try,
     sift_f1s_cut_lock_try, sift_f1s_dir_free, sift_f1s_dir_read_try, sift_f1s_free_below_try,
-    sift_f1s_free_profile_try, sift_f1s_free_stats_try, sift_f1s_imm_extents_try,
+    sift_f1s_free_profile_try, sift_f1s_free_stats_try, sift_f1s_imm_extents_rs,
     sift_f1s_lane_extents_try, sift_f1s_lock_for_cut_try, sift_f1s_note_shrink_try,
     sift_f1s_online_fallback_possible, sift_f1s_orphan_sweep_try, sift_f1s_recycle_try,
     sift_f1s_rel_file_is_new, sift_f1s_rel_is_index, sift_f1s_run_chain_step_try,
@@ -22,7 +22,7 @@ use crate::store::types::{CSiftExtent, CSiftSegEntry};
 use core::cell::Cell;
 use core::ffi::{c_char, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_f1_store::dir_substrate::space::{TRUNCATE_FRACTION, TRUNCATE_MIN_BLOCKS, space_worth};
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
 use sift_host::SiftError;
@@ -191,14 +191,11 @@ pub(crate) fn seg_extents(
     e: &CSiftSegEntry,
 ) -> Result<(Vec<CSiftExtent>, *mut CSiftExtent, i32), SiftError> {
     unsafe {
-        let (mut ext_p, mut n) = (ptr::null_mut(), 0i32);
-        let mut eb = SiftErrBuf::default();
-        let st = if e.kind == SiftSegKind::Immutable as u8 {
-            sift_f1s_imm_extents_try(rel, e, &mut ext_p, &mut n, &mut eb)
+        let (ext_p, n) = if e.kind == SiftSegKind::Immutable as u8 {
+            sift_f1s_imm_extents_rs(rel, e)?
         } else {
-            sift_f1s_lane_extents_try(rel, e, &mut ext_p, &mut n, &mut eb)
+            sift_f1s_lane_extents_try(rel, e)?
         };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
         let v = if n > 0 && !ext_p.is_null() {
             crate::guard::opt_slice(ext_p, n.max(0) as usize).to_vec()
         } else {
@@ -320,27 +317,13 @@ impl Drop for DirSnapGuard {
 }
 pub(crate) fn dir_read_snap(rel: *mut HostRel) -> Result<DirSnapGuard, SiftError> {
     unsafe {
-        let (mut snap, mut hwm, mut backoff) = (ptr::null_mut(), 0u32, false);
-        let (mut sp, mut ns, mut cp) = (ptr::null(), 0i32, ptr::null());
-        let nc = host_out(0i32, |output, err| {
-            sift_f1s_dir_read_try(
-                rel,
-                &mut snap,
-                &mut hwm,
-                &mut backoff,
-                &mut sp,
-                &mut ns,
-                &mut cp,
-                output,
-                err,
-            )
-        })?;
-        let segs = crate::guard::opt_slice(sp, ns.max(0) as usize).to_vec();
-        let chain = crate::guard::opt_slice(cp, nc.max(0) as usize).to_vec();
+        let d = sift_f1s_dir_read_try(rel)?;
+        let segs = crate::guard::opt_slice(d.segs, d.nsegs.max(0) as usize).to_vec();
+        let chain = crate::guard::opt_slice(d.chain, d.nchain.max(0) as usize).to_vec();
         Ok(DirSnapGuard {
-            snap,
-            hwm,
-            backoff,
+            snap: d.snap,
+            hwm: d.hwm,
+            backoff: d.in_backoff,
             segs,
             chain,
         })

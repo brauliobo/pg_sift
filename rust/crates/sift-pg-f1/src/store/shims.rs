@@ -20,7 +20,6 @@ pub(crate) mod prelude {
         sift_f1c_recovery_in_progress, sift_f1c_unlock_release_buf, with_buffer_unlocked,
     };
     pub(crate) use crate::store::ops::CSiftDirSnapshot;
-    pub(crate) use crate::store::ops::dir_read_rs;
     pub(crate) use crate::store::ops::f1c_apply_free_page;
     pub(crate) use crate::store::ops::f1c_dir_has_page_rs;
     pub(crate) use crate::store::ops::f1c_err_format_newer_rs;
@@ -155,10 +154,8 @@ pub(crate) use crate::store::host::try_rel_nblocks as sift_f1c_rel_nblocks_try;
 pub(crate) use crate::store::shims::prelude::f1c_lock_meta_rs as sift_f1c_lock_meta_try;
 pub(crate) unsafe fn sift_f1c_horizon_try(
     index: *mut sift_abi::HostRel,
-    horizon_out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
-    *horizon_out = unsafe { pg_leaf!(StoreLock; n0: 12, p0: index).try_run()? }.u0;
-    Ok(())
+) -> Result<u64, sift_host::SiftError> {
+    Ok(unsafe { pg_leaf!(StoreLock; n0: 12, p0: index).try_run()? }.u0)
 }
 pub(crate) fn sift_f1c_wal_conflict_try(
     index: *mut sift_abi::HostRel,
@@ -264,35 +261,20 @@ pub(crate) use crate::store::store::sift_rs_f1_store_new_gen as sift_f1s_new_gen
 pub(crate) unsafe fn sift_f1s_wt_reserve_try(
     wt: *mut c_void,
     nblocks: u32,
-    blk_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut a = pg_leaf!(StoreLock; n0: 5, p0: wt, n2: nblocks);
-        let st = a.try_call();
-        if st.is_ok() {
-            *blk_out = a.n1;
-        }
-        st
-    }
+) -> Result<u32, sift_host::SiftError> {
+    Ok(unsafe { pg_leaf!(StoreLock; n0: 5, p0: wt, n2: nblocks).try_run()? }.n1)
 }
 pub(crate) unsafe fn sift_f1s_wt_reserve_below_try(
     wt: *mut c_void,
     want: u32,
     min_blocks: u32,
     limit: u32,
-    got_out: &mut u32,
-    blk_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut a =
-            pg_leaf!(StoreLock; n0: 6, p0: wt, n2: want, n3: min_blocks, u0: u64::from(limit));
-        let st = a.try_call();
-        if st.is_ok() {
-            *got_out = a.n0;
-            *blk_out = a.n1;
-        }
-        st
-    }
+) -> Result<(u32, u32), sift_host::SiftError> {
+    let a = unsafe {
+        pg_leaf!(StoreLock; n0: 6, p0: wt, n2: want, n3: min_blocks, u0: u64::from(limit))
+            .try_run()?
+    };
+    Ok((a.n0, a.n1))
 }
 pub(crate) fn sift_f1s_wt_release_try(
     wt: *mut c_void,
@@ -334,20 +316,28 @@ pub unsafe fn sift_f1s_imm_extents_try(
     }
     st
 }
+pub(crate) unsafe fn sift_f1s_imm_extents_rs(
+    rel: *mut sift_abi::HostRel,
+    e: *const CSiftSegEntry,
+) -> Result<(*mut CSiftExtent, i32), sift_host::SiftError> {
+    let (mut raw, mut n) = (ptr::null_mut(), 0i32);
+    sift_pg_base::guard::call_host(|eb| unsafe {
+        sift_rs_r3_store_immutable_extents(rel, e.cast(), &mut n, &mut raw, eb)
+    })?;
+    Ok((raw, n))
+}
 pub(crate) unsafe fn sift_f1s_lane_extents_try(
     rel: *mut sift_abi::HostRel,
     e: *const CSiftSegEntry,
-    ext_out: &mut *mut CSiftExtent,
-    n_out: &mut i32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(*mut CSiftExtent, i32), sift_host::SiftError> {
     unsafe {
-        let (mut nb, mut blks) = (0, ptr::null_mut());
+        let (mut nb, mut blks, mut ext, mut n) = (0, ptr::null_mut(), ptr::null_mut(), 0i32);
         let hdr = (*e).header_blk;
-        crate::try_status!(sift_rs_f1_lane_blocks(rel, e, &mut nb, &mut blks, err));
-        crate::guard::run_ffi(err, || {
-            sift_rs_f1_blocks_to_extents(blks, nb, hdr, n_out, ext_out)
-        })
+        sift_pg_base::guard::call_host(|eb| {
+            sift_rs_f1_lane_blocks(rel, e, &mut nb, &mut blks, eb)
+        })?;
+        sift_rs_f1_blocks_to_extents(blks, nb, hdr, &mut n, &mut ext)?;
+        Ok((ext, n))
     }
 }
 pub(crate) unsafe fn sift_f1s_dir_snap_chain_segs(
@@ -365,37 +355,33 @@ pub(crate) unsafe fn sift_f1s_dir_snap_chain_segs(
         *nchain_out = s.nchain;
     }
 }
-#[allow(clippy::too_many_arguments)]
+pub(crate) struct F1sDirRead {
+    pub(crate) snap: *mut c_void,
+    pub(crate) hwm: u32,
+    pub(crate) in_backoff: bool,
+    pub(crate) segs: *const CSiftSegEntry,
+    pub(crate) nsegs: i32,
+    pub(crate) chain: *const u32,
+    pub(crate) nchain: i32,
+}
 pub(crate) unsafe fn sift_f1s_dir_read_try(
     rel: *mut sift_abi::HostRel,
-    snap_out: &mut *mut c_void,
-    hwm_out: &mut u32,
-    in_backoff_out: &mut bool,
-    segs_out: &mut *const CSiftSegEntry,
-    nsegs_out: &mut i32,
-    chain_out: &mut *const u32,
-    nchain_out: *mut i32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<F1sDirRead, sift_host::SiftError> {
     unsafe {
-        let mut s = ptr::null_mut();
-        let st = dir_read_rs(rel, true, ptr::null(), &mut s, err);
-        if st.is_ok() {
-            let mut ba = pg_leaf!(InspectRuntime; n0: 13);
-            ba.p0 = (*s).meta.as_ptr().cast_mut().cast();
-            {
-                ba.read();
-                let sr = &*s;
-                *snap_out = s.cast();
-                *hwm_out = sr.meta_u32(52);
-                *in_backoff_out = ba.b0;
-                *segs_out = sr.segs_ptr();
-                *nsegs_out = sr.nsegs;
-                *chain_out = sr.chain;
-                *nchain_out = sr.nchain;
-            }
-        }
-        st
+        let s = crate::store::ops::try_dir_read(rel, true, ptr::null())?;
+        let mut ba = pg_leaf!(InspectRuntime; n0: 13);
+        ba.p0 = (*s).meta.as_ptr().cast_mut().cast();
+        ba.read();
+        let sr = &*s;
+        Ok(F1sDirRead {
+            snap: s.cast(),
+            hwm: sr.meta_u32(52),
+            in_backoff: ba.b0,
+            segs: sr.segs_ptr(),
+            nsegs: sr.nsegs,
+            chain: sr.chain,
+            nchain: sr.nchain,
+        })
     }
 }
 pub(crate) unsafe fn sift_f1s_dir_free(snap: *mut sift_abi::HostSnap) {

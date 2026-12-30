@@ -97,14 +97,19 @@ pub(crate) unsafe fn sb_append_try(
     let sl = slen as usize;
     let need = cur_len + sl + 1;
     if need > cur_cap {
-        let mut ncap = if cur_cap != 0 { cur_cap * 2 } else { 256 };
-        while ncap < need {
-            ncap *= 2;
-        }
+        let base = if cur_cap != 0 { cur_cap * 2 } else { 256 };
+        let ncap = if base >= need {
+            base
+        } else {
+            base << need.div_ceil(base).next_power_of_two().trailing_zeros()
+        };
         let cur_buf = *buf;
         let new_p = if cur_buf.is_null() {
             let mut raw = ptr::null_mut();
-            crate::try_status!(unsafe { sift_cpg_palloc(cx, ncap, false, &mut raw, err) });
+            let st = unsafe { sift_cpg_palloc(cx, ncap, false, &mut raw, err) };
+            if st != SiftStatus::Ok {
+                return st;
+            }
             raw
         } else {
             let p =

@@ -21,7 +21,7 @@ use crate::host::{
     sift_unnest_count_bits,
 };
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{cur_mcxt, list_len, list_nth_ptr, mcxt_reset, palloc_cur};
+use crate::root::pg_callbacks::{cur_mcxt, mcxt_reset, palloc_cur};
 use crate::store_run::elem::sift_f1_source_units;
 use crate::store_run::zone::sift_f1_spec_scan;
 use core::ffi::{c_int, c_void};
@@ -282,9 +282,8 @@ pub(crate) unsafe fn evaluate_tests(
             for w in 0..words {
                 u.held[w] = u.bs.mask[w] & !u.poison[w];
             }
-            let npb = list_len(u.path_bounds.cast());
-            for bi in 0..npb {
-                let bound = &*list_nth_ptr(u.path_bounds.cast(), bi).cast::<PathBound>();
+            for bp in sift_pg_base::pg::ast::list_iter_ptr::<PathBound>(u.path_bounds.cast()) {
+                let bound = &*bp;
                 let sidx = bound.stream as usize;
                 let slot = bound.slot as usize;
                 if bound.slot >= 0

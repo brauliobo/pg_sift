@@ -27,7 +27,7 @@ use crate::execution_kernels::agg_abi::{CSiftAggCall, CSiftAggScanStats, CSiftAg
 use crate::host::sift_agg_class;
 use crate::leaf::pg;
 use crate::pagg::reader_preagg::SiftSrcPreaggC;
-use crate::root::pg_callbacks::{cur_mcxt, list_len, list_nth_ptr, palloc_cur};
+use crate::root::pg_callbacks::{cur_mcxt, list_at, list_len, list_pair, palloc_cur};
 use crate::root::scan_sample_exports::sift_rs_eng_dc_cmp_op;
 use crate::shred::sift_like_parse;
 use crate::store_run::{sift_f1_att_leaf, sift_f1_reader_of};
@@ -198,7 +198,7 @@ unsafe fn cube_extract_body(
                 }
                 dst.linear = sift_agg_agg_linear(a.spec.cast(), ac, lin_p.cast());
                 if ac.fclause > 0 {
-                    let clause = list_nth_ptr(spec.filter.cast(), ac.fclause - 1);
+                    let clause = list_at(spec.filter.cast(), ac.fclause - 1);
                     let rce =
                     pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 2, p0: clause, p1: a.host).try_run()?
                 ;
@@ -212,8 +212,9 @@ unsafe fn cube_extract_body(
                     let nq = list_len(quals.cast()) as usize;
                     let fp = (palloc_cur(nq.max(1) * size_of::<SiftF1PredC>(), true)?)
                         .cast::<SiftF1PredC>();
-                    for qi in 0..nq {
-                        let q = list_nth_ptr(quals.cast(), qi as i32);
+                    for (qi, q) in
+                        sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()).enumerate()
+                    {
                         if !(pred_of_impl(a.host.cast(), &*lay, q.cast(), &mut *fp.add(qi))?) {
                             return Ok(false);
                         }
@@ -273,12 +274,9 @@ unsafe fn cube_extract_body(
             let preds = (palloc_cur((n1 + n2).max(1) * size_of::<SiftF1PredC>(), true)?)
                 .cast::<SiftF1PredC>();
             out.nprune = n1 as i32 + spec.vqual_prune_n;
-            for idx in 0..(n1 + n2) {
-                let q = if idx < n1 {
-                    list_nth_ptr(a.quals, idx as i32)
-                } else {
-                    list_nth_ptr(spec.vqual.cast(), (idx - n1) as i32)
-                };
+            for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(a.quals.cast()).chain(
+                sift_pg_base::pg::ast::list_iter_ptr::<c_void>(spec.vqual.cast()),
+            ) {
                 let p = &mut *preds.add(out.npred as usize);
                 out.npred += 1;
                 if !pred_of_impl(a.host.cast(), &*lay, q.cast(), p)?
@@ -322,7 +320,7 @@ unsafe fn dc_bind_one(
     if ni.0 != TAG_OPER_EXPR || unsafe { list_len(ni.3.cast()) } != 2 {
         return Ok(false);
     }
-    let (a0, a1) = unsafe { (list_nth_ptr(ni.3.cast(), 0), list_nth_ptr(ni.3.cast(), 1)) };
+    let (a0, a1) = unsafe { list_pair(ni.3.cast()) };
     let mut vi = unsafe { pg::inspect_node(a0.cast()) }.unwrap_or_default();
     if vi.0 == TAG_RELABEL && vi.1 == TEXTOID {
         vi = unsafe { pg::inspect_node(vi.3.cast()) }.unwrap_or_default();
@@ -412,15 +410,15 @@ pub(crate) unsafe fn sift_cpg_f1_dc_extract(
             let rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: a.host, b0: a.is_table).try_run()?;
             let lay = rlay.p3.cast::<SiftSrcLayoutC>();
             let mut bound = true;
-            for idx in 0..(n1 + n2) {
+            for (idx, t) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(spec.vqual.cast())
+                .chain(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(
+                    a.quals.cast(),
+                ))
+                .enumerate()
+            {
                 if !bound {
                     break;
                 }
-                let t = if idx < n1 {
-                    list_nth_ptr(spec.vqual.cast(), idx as i32)
-                } else {
-                    list_nth_ptr(a.quals, (idx - n1) as i32)
-                };
                 if idx == 0 {
                     bound = dc_bind_one(
                         a.host,

@@ -94,9 +94,8 @@ pub unsafe fn sift_rs_look_match(
         let (from, to) = sorted_range(l, op, &*c)?;
         let lr = &*l;
         let mut codes = [0u32; 1024];
-        let mut pos = from;
-        while pos < to {
-            let k = (to - pos).min(1024);
+        for pos in (from..to).step_by(codes.len()) {
+            let k = (to - pos).min(codes.len() as u32);
             cseg_dict_perm_read_impl(&*l, pos, k, codes.as_mut_ptr())?;
             for &code in codes.iter().take(k as usize) {
                 if code >= lr.n {
@@ -107,7 +106,6 @@ pub unsafe fn sift_rs_look_match(
                 }
                 *lut.add((code >> 6) as usize) |= 1u64 << (code & 63);
             }
-            pos += k;
         }
         *out = to - from;
         Ok(())

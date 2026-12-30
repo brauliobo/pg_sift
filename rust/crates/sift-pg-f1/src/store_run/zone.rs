@@ -4,7 +4,7 @@ use crate::abi::ws::{
     SIFT_F1_MAX_TYPE_TESTS, SIFT_SRC_JT_ALL, SIFT_SRC_JT_NONE, SIFT_STAR_MAX_DIMS,
     SIFT_STAR_MAX_KEYS, SK_ISNULL, SK_SEARCHARRAY, SSP_RANGE_LIST, SiftF1ScanC, SiftF1TypeTestC,
     SiftStarPushC, collation_is_det_try, deconstruct_text_array_try, f1_idx_reader_ptr,
-    jsonb_key_leaf_try, list_nth, rd_layout_try, shape_qual_try, star_attr_pushes_try,
+    jsonb_key_leaf_try, rd_layout_try, shape_qual_try, star_attr_pushes_try,
     text_datum_cstring_try, text_datum_slice_try, zone_bind_quals, zone_compile_quals_try,
     zone_fold_run_try, zone_scan_arms_try, zone_scankey_quals_try, zone_table_quals,
 };
@@ -192,8 +192,9 @@ pub(crate) unsafe fn f1_key_scan_impl(
         }
         if nprune > 0 {
             let vqual = (*(spec as *const SiftAggSpecC)).vqual as *const u8;
-            for i in 0..nprune {
-                let q = list_nth(vqual.cast(), i);
+            for q in
+                sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vqual.cast()).take(nprune as usize)
+            {
                 let ok = host_out(false, |output, err| {
                     shape_qual_try(
                         index,

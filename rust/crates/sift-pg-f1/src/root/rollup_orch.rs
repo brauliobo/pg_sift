@@ -274,17 +274,14 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
             let mut flat = vec![0u8; need.max(1)];
             call_fmt(flat.as_mut_ptr().cast(), flat.len());
             let mut pos = 0usize;
-            while pos < flat.len() && flat[pos] != 0 {
+            loop {
+                if pos >= flat.len() || flat[pos] == 0 {
+                    break;
+                }
                 let id_start = pos;
-                while pos < flat.len() && flat[pos] != 0 {
-                    pos += 1;
-                }
-                pos += 1;
+                pos += flat[pos..].iter().take_while(|&&b| b != 0).count() + 1;
                 let val_start = pos;
-                while pos < flat.len() && flat[pos] != 0 {
-                    pos += 1;
-                }
-                pos += 1;
+                pos += flat[pos..].iter().take_while(|&&b| b != 0).count() + 1;
                 add_fn(
                     ctx,
                     flat.as_ptr().add(id_start).cast(),

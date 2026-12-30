@@ -564,10 +564,8 @@ pub(crate) unsafe fn pos_resolve(
         let pg = plain_leaf(seg, col)?;
         let pcol = col - (*(*seg).schema).ncols;
         let mut pos = [0i64; SIFT_CGORD_CAP];
-        let mut b = e0 / SIFT_CGORD_SUB as u32;
-        while b * (SIFT_CGORD_SUB as u32) < e1 {
+        for b in (e0 / SIFT_CGORD_SUB as u32)..e1.div_ceil(SIFT_CGORD_SUB as u32) {
             sift_cgord_pos_decode(s, b, pos.as_mut_ptr());
-            b += 1;
         }
         for i in e0..e1 {
             let (k, a) = plain_get(seg, pg, pcol, pos[i as usize] as u64)?;

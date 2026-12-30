@@ -442,7 +442,10 @@ pub unsafe fn sift_rs_col_amendscan(
             };
         fetch_end_pg(so);
         if !(*so).src.is_null() {
-            crate::try_status!(sift_rs_col_close((*so).src.cast(), err));
+            let st = sift_rs_col_close((*so).src.cast(), err);
+            if st != SiftStatus::Ok {
+                return st;
+            }
         }
         crate::guard::run_ffi(err, || amendscan_finish_pg_try(scan, so, dirty))
     }

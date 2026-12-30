@@ -573,7 +573,10 @@ pub(crate) unsafe fn cseg_unit_head_impl(
         let buf = (*pv).unitbuf;
         seg_read_impl(seg, off, avail as usize, buf)?;
         let ncols = (*s.schema).ncols;
-        while avail < r.len {
+        loop {
+            if avail >= r.len {
+                break;
+            }
             let need = sift_cunit_head_need(buf, avail, r.len, ncols);
             if need == 0 {
                 break;

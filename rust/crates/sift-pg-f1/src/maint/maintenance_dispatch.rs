@@ -451,58 +451,52 @@ pub(crate) unsafe fn run_worker_body_rs(
     name_slot: *mut c_void,
     indexoid: u32,
     mode: c_int,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let cx = cx.cast::<HostMemCtx>();
         let name = name_slot.cast::<*const c_char>();
+        let open_rx = || -> Result<*mut c_void, SiftError> {
+            pg::run(|eb| pg::raw::set_current_statement_start_timestamp(eb))?;
+            Ok(pg::run(|eb| {
+                pg::raw::try_open_index(u64::from(indexoid), i64::from(ROW_EXCLUSIVE_LOCK), eb)
+            })?
+            .cast())
+        };
         if mode == 2 || mode == 0 || mode == 1 {
-            let mut r = false;
-            crate::try_status!(rebaseline_step_rs(indexoid, cx, name, &mut r, &mut *eb));
-            if r {
-                crate::try_status!(rebaseline_step_rs(indexoid, cx, name, &mut r, &mut *eb));
+            if rebaseline_step_rs(indexoid, cx, name)? {
+                let _ = rebaseline_step_rs(indexoid, cx, name)?;
             }
             if mode == 2 {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             let start_pass = if mode == 1 { 0 } else { 1 };
             for pass in start_pass..2 {
-                let idx = crate::f1_b2_xact_open_rx!(indexoid, eb);
+                let idx = open_rx()?;
                 if !idx.is_null() {
                     let qc = pg::index_state(idx.cast());
-                    let (_, dup) = pg::raw::memory_context_strdup(cx.cast(), qc.3, eb);
+                    let mut eb = SiftErrBuf::default();
+                    let (_, dup) = pg::raw::memory_context_strdup(cx.cast(), qc.3, &mut eb);
                     *name = dup as *const c_char;
                     if qc.1 {
                         if pass == 0 {
                             let (mut rd, mut sd) = (false, false);
-                            let _ = crate::guard::run_ffi(eb, || {
-                                sift_rs_maint_wbuf_read_due_idx(idx.cast(), &mut rd)
-                            });
+                            let _ = sift_rs_maint_wbuf_read_due_idx(idx.cast(), &mut rd);
                             if !rd {
-                                let _ = crate::guard::run_ffi(eb, || {
-                                    sift_rs_maint_wbuf_share_due_idx(idx.cast(), &mut sd)
-                                });
+                                let _ = sift_rs_maint_wbuf_share_due_idx(idx.cast(), &mut sd);
                             }
                             if rd || sd {
                                 let mut sg = 0u64;
-                                let _ = crate::guard::run_ffi(eb, || {
-                                    sift_rs_cwbuf_seal(idx.cast(), true, &mut sg)
-                                });
+                                let _ = sift_rs_cwbuf_seal(idx.cast(), true, &mut sg);
                             }
                         } else {
                             let mut fd = false;
-                            let _ = crate::guard::run_ffi(eb, || {
-                                sift_rs_col_fold_due(idx.cast(), &mut fd)
-                            });
+                            let _ = sift_rs_col_fold_due(idx.cast(), &mut fd);
                             if fd {
                                 let fs = sift_cpg_now_ts();
                                 let mut rem = 0u64;
-                                let st = crate::guard::run_ffi(eb, || {
-                                    sift_rs_col_fold_marks(idx.cast(), &mut rem)
-                                });
-                                if st != SiftStatus::Ok {
+                                if let Err(e) = sift_rs_col_fold_marks(idx.cast(), &mut rem) {
                                     sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
-                                    return st;
+                                    return Err(e);
                                 }
                                 if rem > 0 {
                                     let _ = sift_cpg_log_maint(
@@ -511,65 +505,68 @@ pub(crate) unsafe fn run_worker_body_rs(
                                         fs,
                                         rem as i64,
                                         -1,
-                                        eb,
+                                        &mut eb,
                                     );
-                                    pg::raw::worker_ok(idx.cast(), 3, fs, eb);
+                                    pg::raw::worker_ok(idx.cast(), 3, fs, &mut eb);
                                 }
                             }
                         }
                     }
                     sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
                 }
-                crate::pg_value!(pg::raw::commit_transaction_command(eb));
+                pg::run(|eb| pg::raw::commit_transaction_command(eb))?;
             }
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let ws = &mut *arg;
-        let idx = crate::f1_b2_xact_open_rx!(indexoid, eb);
+        let idx = open_rx()?;
         if !idx.is_null() {
             let qc = pg::index_state(idx.cast());
+            let mut eb = SiftErrBuf::default();
             if qc.1 {
                 let began = sift_cpg_now_ts();
-                let (_, dup) = pg::raw::memory_context_strdup(cx.cast(), qc.3, eb);
+                let (_, dup) = pg::raw::memory_context_strdup(cx.cast(), qc.3, &mut eb);
                 *name = dup as *const c_char;
-                let (st, pc) = pg::raw::mops_promote(idx.cast(), eb);
-                if st != SiftStatus::Ok {
-                    sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
-                    return st;
-                }
+                let pc = match pg::run(|eb| pg::raw::mops_promote(idx.cast(), eb)) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
+                        return Err(e);
+                    }
+                };
                 if (pc as i64) > 0 {
                     ws.res = 1;
-
                     pg::raw::worker_ok(
                         idx.cast(),
                         crate::bm25::pg_b::maint::SIFT_JOB_PROMOTE.into(),
                         began,
-                        eb,
+                        &mut eb,
                     );
                 } else {
-                    let (st, mc) = pg::raw::mops_merge_step(idx.cast(), eb);
-                    if st != SiftStatus::Ok {
-                        sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
-                        return st;
-                    }
+                    let mc = match pg::run(|eb| pg::raw::mops_merge_step(idx.cast(), eb)) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
+                            return Err(e);
+                        }
+                    };
                     if mc != 0 {
                         ws.res = 1;
-
                         pg::raw::worker_ok(
                             idx.cast(),
                             sift_abi::engine::JOB_MERGE.into(),
                             began,
-                            eb,
+                            &mut eb,
                         );
                     } else {
                         let mut got = false;
-                        let st_lk = sift_cpg_maint_lock(idx.cast(), false, &mut got, eb);
+                        let st_lk = sift_cpg_maint_lock(idx.cast(), false, &mut got, &mut eb);
                         if st_lk != SiftStatus::Ok || !got {
                             ws.res = 3;
                         } else {
-                            let _ = sift_cpg_maint_unlock(idx.cast(), eb);
+                            let _ = sift_cpg_maint_unlock(idx.cast(), &mut eb);
                             if ws.last && ws.worked {
-                                pg::raw::mops_cut_free_end(idx.cast(), eb);
+                                pg::raw::mops_cut_free_end(idx.cast(), &mut eb);
                             }
                         }
                     }
@@ -577,6 +574,6 @@ pub(crate) unsafe fn run_worker_body_rs(
             }
             sift_cpg_index_close(idx.cast(), ROW_EXCLUSIVE_LOCK);
         }
-        pg::raw::commit_transaction_command(eb).0
+        pg::run(|eb| pg::raw::commit_transaction_command(eb))
     }
 }

@@ -312,10 +312,9 @@ pub(crate) fn ckeyed_get(buf: &[u8], bit: usize, bits: u32) -> u32 {
         return 0;
     }
     let (byte, sh) = (bit / 8, bit % 8);
-    let (mut w, mut i) = (0u64, 0usize);
-    while i < 8 && byte + i < buf.len() {
-        w |= (buf[byte + i] as u64) << (i * 8);
-        i += 1;
+    let mut w = 0u64;
+    for (i, &b) in buf[byte..buf.len().min(byte + 8)].iter().enumerate() {
+        w |= (b as u64) << (i * 8);
     }
     let mask = if bits == 32 {
         u64::from(u32::MAX)

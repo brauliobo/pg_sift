@@ -3,9 +3,7 @@ use crate::abi::pg_req::{
     RootCallbacks, RootCatalog, RootDescriptor, RootFormat, RootOptions, RootWriteBuffer,
 };
 use crate::root::am::{sift_col_format_minor, stmt_cid_impl};
-use crate::root::pg_callbacks::{
-    NO_LOCK, list_free, list_len, list_nth_oid, opt_str, pg_notice, rel_meta_info, xid_op,
-};
+use crate::root::pg_callbacks::{NO_LOCK, list_free, opt_str, pg_notice, rel_meta_info, xid_op};
 use crate::root::tombstone_vacuum::{DeadKeysReq, rk_add_point_tid_rs, rk_check_column_rs};
 use crate::track::{INVALID_OID, sift_col_track_ctid};
 use core::cell::UnsafeCell;
@@ -88,11 +86,9 @@ pub(crate) unsafe fn unique_on_impl(
     unsafe {
         let r_il = pg_leaf!(RootFormat; i32s_0: 7, p0: heap).try_run()?;
         let oids = r_il.p1;
-        let n = list_len(oids.cast());
         let mut found = INVALID_OID;
         let res = (|| -> Result<(), SiftError> {
-            for i in 0..n {
-                let ioid = list_nth_oid(oids.cast(), i);
+            for ioid in sift_pg_base::pg::ast::list_iter_oid(oids.cast()) {
                 let (key, primary) = unique_key_att_impl(ioid)?;
                 if key == 0 || (primary_only && !primary) {
                     continue;

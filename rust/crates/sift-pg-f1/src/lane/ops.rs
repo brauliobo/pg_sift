@@ -381,8 +381,7 @@ pub(crate) fn new_wbuf_seg_rs(
         }
         let hdr_blk = buf_page_info(bufs[0]).blk;
         let write_res = (|| -> Result<(), SiftError> {
-            let mut i = 0usize;
-            while i <= SIFT_LANES {
+            for i in (0..=SIFT_LANES).step_by(MAX_GENERIC_XLOG_PAGES) {
                 let n = MAX_GENERIC_XLOG_PAGES.min(SIFT_LANES + 1 - i);
                 let mut xs = try_xlog_start(index)?;
                 for j in 0..n {
@@ -411,7 +410,6 @@ pub(crate) fn new_wbuf_seg_rs(
                     }
                 }
                 try_xlog_finish(&mut xs)?;
-                i += MAX_GENERIC_XLOG_PAGES;
             }
             Ok(())
         })();

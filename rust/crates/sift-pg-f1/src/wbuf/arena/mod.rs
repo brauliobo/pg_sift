@@ -225,17 +225,15 @@ unsafe fn arena_sync(a: *mut ArenaC) -> Result<bool, SiftError> {
             arena_spin_release(a.cast());
             (n, g)
         };
-        let mut cur_mapped = mapped;
-        while cur_mapped < n {
+        for cur_mapped in mapped..n {
             if seg_map(cur_mapped)?.is_null() {
                 let why = sift_pg_base::cstr::cstr_lossy(crate::host::sift_dsm_why());
                 return Err(limit_err(format!("sift: {why}")));
             }
-            cur_mapped += 1;
-            ALOCAL.with(|c| c.borrow_mut().nmapped = cur_mapped);
+            ALOCAL.with(|c| c.borrow_mut().nmapped = cur_mapped + 1);
         }
         if !grow {
-            return Ok(cur_mapped > mapped);
+            return Ok(n > mapped);
         }
         if seg_map(n)?.is_null() {
             if refused_at == 0 {
@@ -248,7 +246,7 @@ unsafe fn arena_sync(a: *mut ArenaC) -> Result<bool, SiftError> {
                 (*a).want_grow = false;
                 arena_spin_release(a.cast());
             }
-            return Ok(cur_mapped > mapped);
+            return Ok(n > mapped);
         }
         ALOCAL.with(|c| {
             let mut st = c.borrow_mut();
@@ -482,17 +480,16 @@ fn dir_grow(a: &mut ArenaC, si: usize) -> bool {
         }
         let mut now = [0u32; ARENA_DIR_PAGES];
         let mut n = 0usize;
-        while n < next_ndir {
+        for slot in &mut now[..next_ndir] {
             let Some(pg) = page_alloc(a) else {
                 break;
             };
-            now[n] = pg;
+            *slot = pg;
             n += 1;
         }
         if n < next_ndir {
-            while n > 0 {
-                n -= 1;
-                page_free(a, now[n]);
+            for &pg in now[..n].iter().rev() {
+                page_free(a, pg);
             }
             return false;
         }

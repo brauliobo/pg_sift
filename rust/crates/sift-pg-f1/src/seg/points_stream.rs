@@ -359,7 +359,10 @@ pub unsafe fn sift_rs_cseg_point_stream_next(
         let s = &mut *stream.cast::<SiftPointStreamC>();
         let mut n = 0u32;
         if s.nkeys > 0 {
-            while n < max && (s.pbuf < s.nbuf || stream_chunk(s)?) {
+            loop {
+                if n >= max || !(s.pbuf < s.nbuf || stream_chunk(s)?) {
+                    break;
+                }
                 let take = (max - n).min(s.nbuf - s.pbuf);
                 sift_pg_base::guard::copy_opt(
                     s.buf.add(s.pbuf as usize),
@@ -372,7 +375,10 @@ pub unsafe fn sift_rs_cseg_point_stream_next(
             *out_n = n;
             return Ok(());
         }
-        while n < max {
+        loop {
+            if n >= max {
+                break;
+            }
             let mut best: Option<usize> = None;
             let mut head = if s.pone < s.none {
                 *s.one.add(s.pone as usize)
@@ -428,13 +434,12 @@ pub unsafe fn sift_rs_cseg_point_check_tids(
             }
         }
         e.sort_unstable();
-        let (mut ok, mut i) = (true, 0usize);
-        while i < e.len() && ok {
-            let k0 = e[i].0;
-            let mut j = i;
-            while j < e.len() && e[j].0 == k0 {
-                j += 1;
+        let mut ok = true;
+        for grp in e.chunk_by(|a, b| a.0 == b.0) {
+            if !ok {
+                break;
             }
+            let k0 = grp[0].0;
             let mut a = TidAccC {
                 seg,
                 col,
@@ -468,10 +473,8 @@ pub unsafe fn sift_rs_cseg_point_check_tids(
                 let sl = crate::guard::opt_slice_mut(a.t, a.n as usize);
                 sl.sort_unstable();
                 let mut idx = 0usize;
-                for &(_, want_tid) in &e[i..j] {
-                    while idx < sl.len() && sl[idx] < want_tid {
-                        idx += 1;
-                    }
+                for &(_, want_tid) in grp {
+                    idx += sl[idx..].iter().take_while(|&&t| t < want_tid).count();
                     if idx >= sl.len() || sl[idx] != want_tid {
                         ok = false;
                         break;
@@ -483,7 +486,6 @@ pub unsafe fn sift_rs_cseg_point_check_tids(
             if !a.t.is_null() {
                 host_free(a.t);
             }
-            i = j;
         }
         *listed += e.len() as u64;
         *out = ok;

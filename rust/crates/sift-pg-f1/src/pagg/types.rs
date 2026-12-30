@@ -183,8 +183,7 @@ impl<'a> Rd<'a> {
     #[inline]
     fn get_varint(&mut self, max_sh: u32) -> u128 {
         let mut u = 0u128;
-        let mut sh = 0u32;
-        while sh < max_sh {
+        for sh in (0..max_sh).step_by(7) {
             if self.pos >= self.data.len() {
                 self.bad = true;
                 return 0;
@@ -195,7 +194,6 @@ impl<'a> Rd<'a> {
             if (b & 0x80) == 0 {
                 return u;
             }
-            sh += 7;
         }
         self.bad = true;
         0

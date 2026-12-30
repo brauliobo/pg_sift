@@ -108,14 +108,17 @@ fn write_run(
         return write_one_run(ks, src, from, lo, n, pol, old);
     }
     let mut pos = 0u32;
-    while pos < n {
+    loop {
+        if pos >= n {
+            break;
+        }
         let (mut cnt, mut str_bytes) = (0u32, 0u64);
-        while pos + cnt < n {
+        for k in pos..n {
             let mut len = 0u32;
             if !src.is_null() {
-                let _ = unsafe { sift_cdict_str(src.cast(), from + pos + cnt, &mut len) };
+                let _ = unsafe { sift_cdict_str(src.cast(), from + k, &mut len) };
             } else {
-                let _ = get_string(ks, from + pos + cnt, &mut len)?;
+                let _ = get_string(ks, from + k, &mut len)?;
             }
             if cnt > 0
                 && vrun_est_bytes(u64::from(cnt) + 1, str_bytes + u64::from(len)) > VRUN_MAX_BYTES

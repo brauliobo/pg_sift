@@ -21,7 +21,7 @@ use crate::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
 use crate::root::am::{batch_hook_impl, sift_col_format_minor, stmt_note_impl};
 use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, cstr_of,
-    dir_read_snap, list_len, list_nth_ptr, opt_str, pg_error, pg_option_err, rel_meta_info, xid_op,
+    dir_read_snap, opt_str, pg_error, pg_option_err, rel_meta_info, xid_op,
 };
 use crate::root::rel::F1RelOptViewC;
 use crate::root::supersede::{is_speculative_impl, supersede_impl};
@@ -663,9 +663,7 @@ pub(crate) unsafe fn stmt_note_pg_rs(qd: *mut c_void, late: bool) -> Result<(), 
         let wrt = r_qd.b0;
         let r_pt = pg_leaf!(RootQuery; i32s_0: 1, p0: plan_tree, p1: ps).try_run()?;
         let (mut spec, mut upd) = (r_pt.b0, r_pt.b1);
-        let nsub = list_len(subplans.cast());
-        for i in 0..nsub {
-            let sp = list_nth_ptr(subplans.cast(), i);
+        for sp in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(subplans.cast()) {
             let r_sp = pg_leaf!(RootQuery; i32s_0: 1, p0: sp, p1: ps).try_run()?;
             spec |= r_sp.b0;
             upd |= r_sp.b1;
@@ -687,8 +685,7 @@ pub(crate) unsafe fn stmt_note_pg_rs(qd: *mut c_void, late: bool) -> Result<(), 
             if r_pt.u32s_0 != INVALID_OID {
                 roots.push(r_pt.u32s_0);
             }
-            for i in 0..nsub {
-                let sp = list_nth_ptr(subplans.cast(), i);
+            for sp in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(subplans.cast()) {
                 let r_sp = pg_leaf!(RootQuery; i32s_0: 1, p0: sp, p1: ps).try_run()?;
                 if r_sp.u32s_0 != INVALID_OID {
                     roots.push(r_sp.u32s_0);

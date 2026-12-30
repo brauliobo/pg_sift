@@ -228,7 +228,10 @@ fn merge_drops(set: &mut DropSet) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_ks_visit(REL_VISIT_MERGE_DROPS);
         let (count, mut run) = (set.written, set.width as u64);
-        while run < count {
+        loop {
+            if run >= count {
+                break;
+            }
             let (src, mut new_fd) = (set.file, -1i32);
             let mut eb = SiftErrBuf::default();
             let st = sift_ks_drop_file_open_try(&mut new_fd, &mut eb);
@@ -239,9 +242,8 @@ fn merge_drops(set: &mut DropSet) -> Result<(), sift_host::SiftError> {
             }
             set.file = new_fd;
             set.written = 0;
-            let mut base = 0u64;
             let res = (|| -> Result<(), sift_host::SiftError> {
-                while base < count {
+                for base in (0..count).step_by((2 * run) as usize) {
                     merge_pair(
                         set,
                         src,
@@ -249,7 +251,6 @@ fn merge_drops(set: &mut DropSet) -> Result<(), sift_host::SiftError> {
                         (base + run).min(count),
                         (base + 2 * run).min(count),
                     )?;
-                    base += 2 * run;
                 }
                 if set.n > 0 {
                     set.write_page()?;
@@ -274,8 +275,7 @@ fn clean_heaps(set: &mut DropSet) -> Result<bool, sift_host::SiftError> {
             set.spill_page()?;
             merge_drops(set)?;
         }
-        let mut pos = 0u64;
-        while pos < count {
+        for pos in (0..count).step_by(set.width) {
             if set.file >= 0 {
                 let mut tmp = vec![0u64; set.width];
                 let n = read_page(set.file, &mut tmp, pos, count, set.width)?;
@@ -302,7 +302,6 @@ fn clean_heaps(set: &mut DropSet) -> Result<bool, sift_host::SiftError> {
                     sift_drop_stats.cleanups.fetch_add(1, Ordering::Relaxed);
                 }
             }
-            pos += set.width as u64;
         }
         set.close_file();
         Ok(last != INVALID_OID)

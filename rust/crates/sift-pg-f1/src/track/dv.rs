@@ -139,12 +139,10 @@ impl SiftColDeadRs {
         }
         let chunk_len = keys.len().min(MARKS_CHUNK);
         let mut buf = vec![SiftTombC::default(); chunk_len];
-        let mut done = 0usize;
-        while done < keys.len() {
-            let k = (keys.len() - done).min(MARKS_CHUNK);
-            for i in 0..k {
-                buf[i] = SiftTombC {
-                    key: keys[done + i],
+        for chunk in keys.chunks(MARKS_CHUNK) {
+            for (slot, &key) in buf.iter_mut().zip(chunk) {
+                *slot = SiftTombC {
+                    key,
                     xid: self.xid,
                     cid: self.cid,
                     succ: 0,
@@ -153,8 +151,9 @@ impl SiftColDeadRs {
                     seq: 0,
                 };
             }
-            unsafe { sift_r3_dv_append_many(self.index, self.log, buf.as_ptr(), k as i32) }?;
-            done += k;
+            unsafe {
+                sift_r3_dv_append_many(self.index, self.log, buf.as_ptr(), chunk.len() as i32)
+            }?;
         }
         Ok(())
     }

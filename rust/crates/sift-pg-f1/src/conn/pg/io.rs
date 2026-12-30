@@ -20,8 +20,8 @@ use crate::host::{
 use crate::leaf::pg;
 use crate::root::am::sift_col_stmt_cid;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, cstr_of, dir_read_snap, index_close, index_open, list_free,
-    list_len, list_nth_oid, pfree, pg_error, pstrdup, rel_meta_info, xid_op,
+    ACCESS_SHARE_LOCK, NO_LOCK, cstr_of, dir_read_snap, index_close, index_open, list_free, pfree,
+    pg_error, pstrdup, rel_meta_info, xid_op,
 };
 use crate::root::rowkey::sift_col_track_on;
 use crate::root::supersede::tomb_hold_impl;
@@ -470,9 +470,7 @@ pub(crate) unsafe fn conn_relation_oid_impl(
                 .try_run()?
         };
         let ancs = ranc.p1;
-        let nanc = unsafe { list_len(ancs.cast()) };
-        for i in 0..nanc {
-            let anc = unsafe { list_nth_oid(ancs.cast(), i) };
+        for anc in unsafe { sift_pg_base::pg::ast::list_iter_oid(ancs.cast()) } {
             let rns = unsafe {
                 pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 3, u32s_0: anc).try_run()?
             };
@@ -519,11 +517,8 @@ pub(crate) fn conn_text_impl(s: &SiftConnSpecC) -> Result<*mut c_char, SiftError
 }
 pub(super) unsafe fn has_sift_index(table: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     let ril = unsafe { pg_leaf!(RootFormat; i32s_0: 7, p0: table).try_run()? };
-    let ilist = ril.p1;
-    let n = unsafe { list_len(ilist.cast()) };
     let mut found = false;
-    for i in 0..n {
-        let oid = unsafe { list_nth_oid(ilist.cast(), i) };
+    for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid(ril.p1.cast()) } {
         let idx = unsafe { index_open(oid, ACCESS_SHARE_LOCK)? };
         let is_col = unsafe { rel_meta_info(idx) }.map(|m| m.is_col_index);
         let _ = unsafe { index_close(idx, ACCESS_SHARE_LOCK) };

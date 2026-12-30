@@ -110,8 +110,8 @@ pub fn emit_pg_msg(
 /* ---- Verified raw offset accessors for C-ABI F1 structs ---- */
 pub(crate) use sift_pg_table::types::{rd_at, wr_at};
 #[inline]
-pub unsafe fn ptr_at(base: *mut u8, off: usize) -> *mut c_void {
-    unsafe { base.byte_add(off).cast() }
+pub unsafe fn ptr_at(base: *const u8, off: usize) -> *mut c_void {
+    unsafe { base.byte_add(off).cast_mut().cast() }
 }
 pub mod rel_off {
     pub use sift_pg_table::types::CXT;

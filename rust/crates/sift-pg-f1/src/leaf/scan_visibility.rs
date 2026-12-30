@@ -110,26 +110,19 @@ pub(crate) fn test_no_roots() -> bool {
 }
 #[inline]
 pub(crate) unsafe fn bits_count(bits: *const u64, nw: u32) -> u32 {
-    unsafe { pg::bits_count(bits.cast_mut().cast(), u64::from(nw)) as u32 }
+    unsafe { pg::bits_count(bits, u64::from(nw)) as u32 }
 }
 #[inline]
 pub(crate) unsafe fn bits_to_idx(bits: *const u64, nw: u32, base: u32, idx: *mut u32) -> u32 {
-    unsafe {
-        pg::bits_to_idx(
-            bits.cast_mut().cast(),
-            u64::from(nw),
-            u64::from(base),
-            idx.cast(),
-        ) as u32
-    }
+    unsafe { pg::bits_to_idx(bits, u64::from(nw), u64::from(base), idx.cast()) as u32 }
 }
 #[inline]
 pub(crate) unsafe fn bits_to_flags(nulls: *const u64, n: u32, dst: *mut u8) {
-    unsafe { pg::bits_to_flags(nulls.cast_mut().cast(), u64::from(n), dst.cast()) };
+    unsafe { pg::bits_to_flags(nulls, u64::from(n), dst.cast()) };
 }
 #[inline]
 pub(crate) unsafe fn chunk_mcxt(p: *const c_void) -> *mut HostMemCtx {
-    unsafe { pg::get_memory_chunk_context(p.cast_mut()) as *mut HostMemCtx }
+    unsafe { pg::get_memory_chunk_context(p) as *mut HostMemCtx }
 }
 #[inline]
 pub(crate) fn gkept_stat_bump(idx: usize) {
@@ -145,7 +138,7 @@ pub(crate) unsafe fn rel_locator_from_src(
     src: *const crate::abi::src::SiftColSourceC,
     loc: *mut CRelFileLocator,
 ) {
-    unsafe { pg::reader_rd_locator(loc.cast(), src.cast_mut()) };
+    unsafe { pg::reader_rd_locator(loc.cast(), src) };
 }
 #[inline]
 pub(crate) unsafe fn vis_has_heap(src: *const crate::abi::src::SiftColSourceC) -> bool {
@@ -236,7 +229,7 @@ pub(crate) unsafe fn invariant_fail_try(msg: *const c_char, err: *mut SiftErrBuf
     unsafe { pg::raw::invariant(msg, err) }.0
 }
 pub(crate) unsafe fn dir_copy_try(dir: *const c_void) -> Result<*mut c_void, sift_host::SiftError> {
-    let c = unsafe { pg::dir_copy(dir.cast_mut().cast()) }?;
+    let c = unsafe { pg::dir_copy(dir.cast()) }?;
     Ok(c.cast())
 }
 pub(crate) unsafe fn dir_read_try(
@@ -357,8 +350,10 @@ pub(crate) unsafe fn hf_open_pg_try(
         && xid_is_normal(xmin)
         && unsafe { sift_col_track_on(src.index) }
     {
-        let lc = crate::pg_value!(unsafe { pg::raw::col_log(src.index.cast(), err) });
-        let log = lc;
+        let (st, log) = unsafe { pg::raw::col_log(src.index.cast(), err) };
+        if st != SiftStatus::Ok {
+            return st;
+        }
         src.hflog = log;
         if !log.is_null() {
             let mut ch = [0u8; 64];
@@ -436,12 +431,16 @@ pub(crate) unsafe fn hf_on_pg_try(
         }
         if src.hf == 0 {
             let mut ok = false;
-            crate::try_status!(sift_rs_col_track_ok(
-                src.index, src.heap, src.snap, &mut ok, &mut *err
-            ));
+            let st = sift_rs_col_track_ok(src.index, src.heap, src.snap, &mut ok, &mut *err);
+            if st != SiftStatus::Ok {
+                return st;
+            }
             src.hf = if ok { 1 } else { -1 };
             if src.hf < 0 {
-                crate::try_status!(sift_rs_col_track_ask(src.index, src.heap, &mut *err));
+                let st = sift_rs_col_track_ask(src.index, src.heap, &mut *err);
+                if st != SiftStatus::Ok {
+                    return st;
+                }
             }
         }
         let mut ch = [0u8; 64];

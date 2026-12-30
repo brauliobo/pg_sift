@@ -244,11 +244,10 @@ pub unsafe fn sift_rs_col_read_rows(
 ) -> SiftStatus {
     unsafe {
         let (cu, mut idx_p) = ((*unit).priv_ptr as *mut ColUnitC, ptr::null_mut());
-        crate::try_status!(palloc_try(
-            (m as usize).max(1) * size_of::<u32>(),
-            &mut idx_p,
-            err
-        ));
+        let st = palloc_try((m as usize).max(1) * size_of::<u32>(), &mut idx_p, err);
+        if st != SiftStatus::Ok {
+            return st;
+        }
         let idx = idx_p as *mut u32;
         for k in 0..m {
             *idx.add(k as usize) = lo + k;
@@ -433,11 +432,10 @@ pub unsafe fn sift_rs_col_row_tids(
 ) -> SiftStatus {
     unsafe {
         let (cu, mut kp) = ((*unit).priv_ptr as *mut ColUnitC, ptr::null_mut());
-        crate::try_status!(palloc_try(
-            (n as usize).max(1) * size_of::<u64>(),
-            &mut kp,
-            err
-        ));
+        let st = palloc_try((n as usize).max(1) * size_of::<u64>(), &mut kp, err);
+        if st != SiftStatus::Ok {
+            return st;
+        }
         let keys = kp as *mut u64;
         let st2 = cunit_row_keys_try(&(*cu).v, (*cu).sb, ords, n, keys, err);
         if st2 == SiftStatus::Ok {
@@ -460,11 +458,14 @@ pub unsafe extern "C" fn sift_rs_col_tids(
         let nw = (*sel).n.div_ceil(64);
         if (*cu).keys.is_null() && (*sel).count <= (*sel).n / 4 {
             let mut op = ptr::null_mut();
-            crate::try_status!(palloc_try(
+            let st = palloc_try(
                 ((*sel).count as usize).max(1) * size_of::<u32>(),
                 &mut op,
                 &mut *err,
-            ));
+            );
+            if st != SiftStatus::Ok {
+                return st;
+            }
             let (ords, mut k) = (op as *mut u32, 0u32);
             for w in 0..nw {
                 let mut x = *(*sel).bits.add(w as usize);
@@ -478,7 +479,10 @@ pub unsafe extern "C" fn sift_rs_col_tids(
             let _ = pfree_try(op, &mut *err);
             return st2;
         }
-        let keys = sift_pg_base::try_status!(value, unit_keys_impl(cu, &mut *err));
+        let keys = match unit_keys_impl(cu, &mut *err) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
         let mut k = 0usize;
         for w in 0..nw {
             let mut x = *(*sel).bits.add(w as usize);

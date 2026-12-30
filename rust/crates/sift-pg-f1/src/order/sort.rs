@@ -72,20 +72,15 @@ fn next_pow2_u64(v: u64) -> u64 {
     if v <= 1 { 1 } else { v.next_power_of_two() }
 }
 fn cut_ranges(sorted: &[i64], nr: usize) -> Vec<i64> {
-    let n = sorted.len();
-    let share = (n / nr).max(1);
-    let (mut held, mut bounds, mut i) = (0usize, Vec::new(), 0usize);
-    while i < n {
-        let mut j = i;
-        while j < n && sorted[j] == sorted[i] {
-            j += 1;
-        }
-        if held > 0 && held + (j - i) > share {
-            bounds.push(sorted[i - 1]);
+    let share = (sorted.len() / nr).max(1);
+    let (mut held, mut bounds, mut prev) = (0usize, Vec::new(), 0i64);
+    for grp in sorted.chunk_by(|a, b| a == b) {
+        if held > 0 && held + grp.len() > share {
+            bounds.push(prev);
             held = 0;
         }
-        held += j - i;
-        i = j;
+        held += grp.len();
+        prev = grp[0];
     }
     bounds
 }

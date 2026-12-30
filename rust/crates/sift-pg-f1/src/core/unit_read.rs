@@ -344,15 +344,13 @@ pub unsafe fn sift_rs_cunit_page_offmask_at(
                     sl as usize,
                 );
             } else {
-                let mut w = 0usize;
-                while (w as u32) * 64 < cnt {
+                for w in 0..cnt.div_ceil(64) as usize {
                     let rem = cnt - (w as u32) * 64;
                     om[w] = if rem >= 64 {
                         u64::MAX
                     } else {
                         (1u64 << rem) - 1
                     };
-                    w += 1;
                 }
             }
         }
@@ -485,7 +483,10 @@ fn find_rows_plain(
             }
             let pg = ((key >> 16) as u32).wrapping_sub(sb * (SIFT_SB_PAGES as u32));
             let off = (key & 0xFFFF) as u32;
-            while p < v.npages && u32::from(v.page[p as usize]) < pg {
+            for &pv in &v.page[p as usize..v.npages as usize] {
+                if u32::from(pv) >= pg {
+                    break;
+                }
                 soff += page_sparse_len_inner(v, p) as usize;
                 p += 1;
             }
@@ -613,13 +614,18 @@ pub unsafe fn sift_rs_cunit_row_keys(
                     None
                 };
                 let (mut k, mut p) = (0usize, 0u32);
-                while k < oslice.len() {
+                loop {
+                    if k >= oslice.len() {
+                        break;
+                    }
                     p = sift_cunit_row_page_from(v, p, oslice[k]);
                     let blk = u64::from(*vr2.blocks.add(p as usize)) << 16;
                     let end = *vr2.rowstart.add(p as usize + 1);
                     let mut prev = 0u32;
-                    while k < oslice.len() && oslice[k] < end {
-                        let ord = oslice[k];
+                    for (&ord, out_slot) in oslice[k..].iter().zip(&mut dst[k..]) {
+                        if ord >= end {
+                            break;
+                        }
                         let off = if let Some(ref a) = all {
                             a[ord as usize] + 1
                         } else {
@@ -633,7 +639,7 @@ pub unsafe fn sift_rs_cunit_row_keys(
                         if off > MAX_HEAP_TUPLES_PER_PAGE || off <= prev {
                             return Err(keyed_corrupt_err());
                         }
-                        dst[k] = blk | u64::from(off);
+                        *out_slot = blk | u64::from(off);
                         prev = off;
                         k += 1;
                     }
@@ -654,14 +660,17 @@ pub unsafe fn sift_rs_cunit_row_keys(
                     let blk =
                         u64::from(sb * (SIFT_SB_PAGES as u32) + u32::from(vr.page[p as usize]))
                             << 16;
-                    while k < oslice.len() && oslice[k] < r1 {
+                    for (&ord, out_slot) in oslice[k..].iter().zip(&mut dst[k..]) {
+                        if ord >= r1 {
+                            break;
+                        }
                         let off = if sl == 0 {
-                            oslice[k] - r0 + 1
+                            ord - r0 + 1
                         } else {
                             let bm = crate::guard::opt_slice(vr.sparse.add(bm_off), sl as usize);
-                            sparse_offset(bm, oslice[k] - r0)
+                            sparse_offset(bm, ord - r0)
                         };
-                        dst[k] = blk | u64::from(off);
+                        *out_slot = blk | u64::from(off);
                         k += 1;
                     }
                 }

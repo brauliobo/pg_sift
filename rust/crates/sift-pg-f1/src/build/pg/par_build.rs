@@ -162,7 +162,10 @@ unsafe fn participate(
         let run_res = (|| -> Result<f64, SiftError> {
             colb_scan_watch(scan_p);
             let (mut reltuples, mut sb) = (0.0f64, slot as u32);
-            while sb < nsbs {
+            loop {
+                if sb >= nsbs {
+                    break;
+                }
                 #[cfg(feature = "testing")]
                 if crate::build::SIFT_TEST_COL_FAIL_SB.load(Ordering::Relaxed) == (sb + 1) as i32 {
                     return (pg_error(

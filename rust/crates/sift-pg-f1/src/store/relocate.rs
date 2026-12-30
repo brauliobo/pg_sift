@@ -7,10 +7,10 @@ use crate::store::freelist::{
     sift_f1c_rel_nblocks_try,
 };
 pub(crate) use crate::store::shims::{
-    sift_f1s_check_interrupts_try, sift_f1s_dir_snap_chain_segs, sift_f1s_imm_extents_try,
-    sift_f1s_new_gen_try, sift_f1s_read_checked_page_try, sift_f1s_remap_page_try,
-    sift_f1s_test_shrink_gate_try, sift_f1s_wt_finish_try, sift_f1s_wt_put_page_try,
-    sift_f1s_wt_release_try, sift_f1s_wt_reserve_below_try, sift_f1s_wt_reserve_try,
+    sift_f1s_check_interrupts_try, sift_f1s_dir_snap_chain_segs, sift_f1s_new_gen_try,
+    sift_f1s_read_checked_page_try, sift_f1s_remap_page_try, sift_f1s_test_shrink_gate_try,
+    sift_f1s_wt_finish_try, sift_f1s_wt_put_page_try, sift_f1s_wt_release_try,
+    sift_f1s_wt_reserve_below_try, sift_f1s_wt_reserve_try,
 };
 use crate::store::store::rel_name;
 use crate::store::types::{CSiftExtent, CSiftFreeExtent, CSiftSegEntry};
@@ -231,8 +231,7 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
         set_space_limit(limit);
         let reserve_res: Result<(), SiftError> = (|| {
             for i in 0..plan.source.len() {
-                let mut got_blk = INVALID_BLOCK_NUMBER;
-                sift_f1s_wt_reserve_try(wt, plan.source[i].nblocks, &mut got_blk)?;
+                let got_blk = sift_f1s_wt_reserve_try(wt, plan.source[i].nblocks)?;
                 if got_blk != plan.fresh[i].start {
                     return Err(invariant_err(
                         "sift: relocation allocation differs from its plan",
@@ -250,13 +249,13 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
             for j in 0..plan.source[i].nblocks {
                 let blk = plan.source[i].start + j;
                 let ptype = relocation_page_type(entry, blk, i >= plan.data_at);
-                host_result!(sift_f1s_read_checked_page_try(
+                sift_f1s_read_checked_page_try(
                     rel,
                     blk,
                     ptype,
                     entry.generation,
-                    page.as_mut_ptr()
-                ))?;
+                    page.as_mut_ptr(),
+                )?;
                 sift_pg_base::guard::call_host(|__err| {
                     sift_f1s_remap_page_try(
                         page.as_mut_ptr(),
@@ -306,13 +305,13 @@ pub(crate) fn load_shift_pieces(
     hdrcopy: &mut [u8; SIFT_BLCKSZ],
 ) -> Result<(u32, Vec<CSiftExtent>, Vec<ShiftPiece>), SiftError> {
     unsafe {
-        host_result!(sift_f1s_read_checked_page_try(
+        sift_f1s_read_checked_page_try(
             rel,
             entry.header_blk,
             SiftPageType::SegHeader as u16,
             entry.generation,
-            hdrcopy.as_mut_ptr()
-        ))
+            hdrcopy.as_mut_ptr(),
+        )
     }?;
     let (info, ext_pairs) = sift_maint::tomb::seghdr_read_info(hdrcopy, SIFT_MAX_EXTENTS);
     let nextents = info.nextents;
@@ -445,13 +444,13 @@ pub(crate) fn shift_finish(
                 SiftPageType::Data as u16
             };
             for j in 0..p.src.nblocks {
-                host_result!(sift_f1s_read_checked_page_try(
+                sift_f1s_read_checked_page_try(
                     rel,
                     p.src.start + j,
                     ptype,
                     entry.generation,
-                    copy.as_mut_ptr()
-                ))?;
+                    copy.as_mut_ptr(),
+                )?;
                 { sift_f1s_wt_put_page_try(wt, p.dst + j, copy.as_ptr()) }?;
                 host_result!(sift_f1s_check_interrupts_try())?;
             }
@@ -587,9 +586,7 @@ pub(crate) unsafe fn sift_rs_f1_store_shift(
         let res: Result<(), SiftError> = (|| {
             if hdrfirst {
                 set_space_limit(entry.header_blk);
-                let mut got = INVALID_BLOCK_NUMBER;
-                sift_f1s_wt_reserve_try(wt, 1, &mut got)?;
-                if got != newhdr {
+                if sift_f1s_wt_reserve_try(wt, 1)? != newhdr {
                     return Err(invariant_err(
                         "sift: shift allocation differs from its plan",
                     ));
@@ -601,9 +598,7 @@ pub(crate) unsafe fn sift_rs_f1_store_shift(
                 } else {
                     orig_ext[p.ext as usize].start
                 });
-                let mut got = INVALID_BLOCK_NUMBER;
-                sift_f1s_wt_reserve_try(wt, p.src.nblocks, &mut got)?;
-                if got != p.dst {
+                if sift_f1s_wt_reserve_try(wt, p.src.nblocks)? != p.dst {
                     return Err(invariant_err(
                         "sift: shift allocation differs from its plan",
                     ));
@@ -611,9 +606,7 @@ pub(crate) unsafe fn sift_rs_f1_store_shift(
             }
             if !hdrfirst {
                 set_space_limit(rel_nblks);
-                let mut got = INVALID_BLOCK_NUMBER;
-                sift_f1s_wt_reserve_try(wt, 1, &mut got)?;
-                if got != newhdr {
+                if sift_f1s_wt_reserve_try(wt, 1)? != newhdr {
                     return Err(invariant_err(
                         "sift: shift allocation differs from its plan",
                     ));

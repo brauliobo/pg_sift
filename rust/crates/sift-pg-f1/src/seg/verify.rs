@@ -259,8 +259,8 @@ unsafe fn verify_packed(
             }
         }
         let (mut keys, mut prem, mut pcode, mut b) = (0u32, 0u64, 0u64, 0usize);
-        let (mut e, nsb) = (0u32, (*seg).nsb);
-        while e < pl.nslots {
+        let nsb = (*seg).nsb;
+        for e in (0..pl.nslots).step_by(chunk as usize) {
             let m = chunk.min(pl.nslots - e);
             let first = u64::from(e) * u64::from(width) / 8;
             let last = (u64::from(e + m) * u64::from(width)).div_ceil(8);
@@ -306,7 +306,6 @@ unsafe fn verify_packed(
                 }
             }
             crate::pg::error::check_interrupts()?;
-            e += chunk;
         }
         Ok(keys)
     }
@@ -348,8 +347,8 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
                 }
                 (*pl.cast_mut().add(c)).ndense = 0;
                 let lists = p.at + u64::from(p.nslots) * 8;
-                let (mut listed, mut words, mut keys, mut pos) = (0u64, 0u64, 0u32, 0u32);
-                while pos < p.nslots {
+                let (mut listed, mut words, mut keys) = (0u64, 0u64, 0u32);
+                for pos in (0..p.nslots).step_by(win.len()) {
                     let m = (win.len() as u32).min(p.nslots - pos);
                     seg_read_impl(
                         seg,
@@ -399,8 +398,8 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
                             let off = payload & !SIFT_CPOINT_LIST as u32;
                             sift_r3_seg_point_list_count(seg, c as i32, p, off, &mut cnt)?;
                             words += 1 + u64::from(cnt);
-                            let (mut prev, mut i) = (0u32, 0u32);
-                            while i < cnt {
+                            let mut prev = 0u32;
+                            for i in (0..cnt).step_by(rows.len()) {
                                 let got = (rows.len() as u32).min(cnt - i);
                                 seg_read_impl(
                                     seg,
@@ -416,7 +415,6 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
                                     }
                                     prev = rv;
                                 }
-                                i += got;
                             }
                         } else if payload == SIFT_CPOINT_DENSE as u32 {
                             cnt = 1;
@@ -429,7 +427,6 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
                         listed += u64::from(cnt);
                     }
                     crate::pg::error::check_interrupts()?;
-                    pos += win.len() as u32;
                 }
                 if keys != p.nkeys || listed != u64::from(p.count) || words != u64::from(p.words) {
                     return Err(seg_corrupt(format!(

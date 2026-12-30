@@ -395,7 +395,7 @@ pub(crate) unsafe fn sift_agg_ext_stream_names(
         if s == 0 {
             xr.elem_names.cast()
         } else {
-            crate::root::pg_callbacks::list_nth_ptr(xr.stream_names.cast(), s - 1).cast()
+            crate::root::pg_callbacks::list_at(xr.stream_names.cast(), s - 1).cast()
         }
     }
 }
@@ -410,10 +410,10 @@ pub(crate) unsafe fn sift_agg_ext_stream_array(
             if xr.elem_array.is_null() {
                 core::ptr::null_mut()
             } else {
-                crate::root::pg_callbacks::list_nth_ptr(xr.elem_array.cast(), 0).cast()
+                crate::root::pg_callbacks::list_at(xr.elem_array.cast(), 0).cast()
             }
         } else {
-            crate::root::pg_callbacks::list_nth_ptr(xr.stream_arrays.cast(), s - 1).cast()
+            crate::root::pg_callbacks::list_at(xr.stream_arrays.cast(), s - 1).cast()
         }
     }
 }

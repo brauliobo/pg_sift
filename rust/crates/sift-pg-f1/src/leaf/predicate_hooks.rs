@@ -8,7 +8,6 @@ use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::leaf::pg;
 use crate::leaf::reader_vtables::SiftF1ReaderOpsC;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
 pub(crate) use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE,
     SIFT_COL_CMP_LT,
@@ -103,14 +102,6 @@ pub(crate) unsafe fn list_length(l: *const sift_abi::PgList) -> c_int {
     // SAFETY: caller passes null or a valid PostgreSQL `List`.
     unsafe { sift_pg_base::pg::list_len(l) as c_int }
 }
-#[inline]
-pub(crate) unsafe fn list_nth(l: *const sift_abi::PgList, i: c_int) -> *mut c_void {
-    if i < 0 {
-        return ptr::null_mut();
-    }
-    // SAFETY: caller passes null or a valid PostgreSQL pointer `List`.
-    unsafe { sift_pg_base::pg::list_nth::<c_void>(l, i as usize).unwrap_or(ptr::null_mut()) }
-}
 pub(crate) unsafe fn list_path_prefix_eq_try(
     path: *const sift_abi::PgList,
     lpath: *const sift_abi::PgList,
@@ -120,7 +111,7 @@ pub(crate) unsafe fn list_path_prefix_eq_try(
 }
 #[inline]
 pub(crate) unsafe fn list_last_str(path: *const sift_abi::PgList) -> *const c_char {
-    unsafe { pg::str_val(path.cast_mut().cast()) as *const c_char }
+    unsafe { pg::str_val(path) as *const c_char }
 }
 #[inline]
 pub(crate) unsafe fn const_val(c_ptr: *const c_void) -> usize {
@@ -138,15 +129,7 @@ pub(crate) unsafe fn member_payload_try(
     pay: *mut *const c_char,
     plen: *mut u32,
 ) -> Result<bool, sift_host::SiftError> {
-    let c = unsafe {
-        pg::datum_get_jsonb_p(
-            doc as u64,
-            path.cast_mut().cast(),
-            cx.cast(),
-            pay.cast(),
-            plen.cast(),
-        )
-    }?;
+    let c = unsafe { pg::datum_get_jsonb_p(doc as u64, path, cx.cast(), pay.cast(), plen.cast()) }?;
     Ok(c != 0)
 }
 pub(crate) unsafe fn agg_json_exc_read_try(
@@ -162,7 +145,7 @@ pub(crate) unsafe fn agg_json_exc_read_try(
             false,
             u64::from(typid),
             jsonb_cast,
-            pay.cast_mut().cast(),
+            pay,
             u64::from(plen),
             cx.cast(),
             v.cast(),
@@ -182,7 +165,7 @@ pub(crate) unsafe fn agg_json_exc_raise_try(
             true,
             u64::from(typid),
             jsonb_cast,
-            pay.cast_mut().cast(),
+            pay,
             u64::from(plen),
             cx.cast(),
             core::ptr::null_mut(),
@@ -335,9 +318,7 @@ pub(crate) unsafe fn par_morsel_begin_try(
     view: *const u64,
     nview: u32,
 ) -> Result<(), SiftError> {
-    pg::run(|err| unsafe {
-        pg::raw::fold_begin(s.cast(), u64::from(nview), view.cast_mut().cast(), err)
-    })
+    pg::run(|err| unsafe { pg::raw::fold_begin(s.cast(), u64::from(nview), view.cast(), err) })
 }
 pub(crate) unsafe fn par_morsel_try(
     s: *mut c_void,
@@ -403,7 +384,7 @@ pub(crate) unsafe fn zone_scankey_quals_try(
     keys: *const c_void,
     nkeys: c_int,
 ) -> Result<*mut c_void, sift_host::SiftError> {
-    let c = unsafe { pg::parallel_quals(index.cast(), keys.cast_mut().cast(), i64::from(nkeys)) }?;
+    let c = unsafe { pg::parallel_quals(index.cast(), keys.cast(), i64::from(nkeys)) }?;
     Ok(c.cast())
 }
 #[inline]
@@ -412,7 +393,7 @@ pub(crate) unsafe fn zone_table_quals(
     clauses_out: &mut *mut c_void,
     estate_out: &mut *mut sift_abi::PgExecutorState,
 ) {
-    let c = unsafe { pg::estate(q.cast_mut().cast()) };
+    let c = unsafe { pg::estate(q.cast()) };
     *clauses_out = c.1.cast();
     *estate_out = c.2.cast();
 }
@@ -430,9 +411,9 @@ pub(crate) unsafe fn zone_scan_arms_try(
     unsafe {
         pg::parallel_scan(
             snap.cast(),
-            scan.cast_mut().cast(),
+            scan.cast(),
             cohort.cast(),
-            arms.cast_mut().cast(),
+            arms.cast(),
             index.cast(),
             heap,
             keys as usize as u64,

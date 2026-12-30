@@ -249,7 +249,13 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                         *b_ovf.add(nw - 1) = (1u64 << (n & 63)) - 1;
                     }
                     let vec = vec.cast::<SiftSrcVecC>();
-                    vec.write(sift_pg_base::req!(SiftSrcVecC; data: b_data.cast(), isnull: b_isn, ovf: b_ovf, n: n as i64));
+                    vec.write(SiftSrcVecC {
+                        data: b_data.cast(),
+                        isnull: b_isn,
+                        ovf: b_ovf,
+                        n: n as i64,
+                        ..Default::default()
+                    });
                     if vtype == SCV_CODE {
                         let ad = t.adict[lf_i].as_mut_ptr().cast::<u8>();
                         if rd_at::<*const c_void>(ad, src_off::DICT_ID).is_null() {
@@ -278,7 +284,11 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                 let b_isn: *mut u8 = rd_at(b_ptr, src_off::LBUF_ISNULL);
                 sift_pg_base::zero::zero_slice(b_data, (n + SIFT_SRC_PAD) * esz);
                 let vec = vec.cast::<SiftSrcVecC>();
-                vec.write(sift_pg_base::req!(SiftSrcVecC; data: b_data.cast(), n: n as i64));
+                vec.write(SiftSrcVecC {
+                    data: b_data.cast(),
+                    n: n as i64,
+                    ..Default::default()
+                });
                 if isn {
                     sift_pg_base::zero::fill_bytes(b_isn, 1, n);
                     (*vec).isnull = b_isn;

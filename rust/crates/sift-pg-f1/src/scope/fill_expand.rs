@@ -64,10 +64,9 @@ pub unsafe fn sift_rs_scope_fill_expand(
                     continue;
                 }
                 let member = *fk.add(r as usize);
-                let mut idx = pairs.partition_point(|p| p.member < member);
-                while idx < pairs.len() && pairs[idx].member == member {
-                    push_pair(r, pairs[idx].key)?;
-                    idx += 1;
+                let idx = pairs.partition_point(|p| p.member < member);
+                for p in pairs[idx..].iter().take_while(|p| p.member == member) {
+                    push_pair(r, p.key)?;
                 }
             }
             *out_n = n;

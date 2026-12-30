@@ -219,10 +219,8 @@ fn build_dim_vec(
         if !col_usable(dc, nrows) || nrows == 0 {
             return None;
         }
-        let (nr, mut hsize) = (nrows as usize, 16usize);
-        while hsize < 2 * ((maxg as usize) + 1) {
-            hsize *= 2;
-        }
+        let nr = nrows as usize;
+        let hsize = (2 * ((maxg as usize) + 1)).next_power_of_two().max(16);
         let mask = hsize - 1;
         let direct = dc.ranged && (dc.hi as u64).wrapping_sub(dc.lo as u64) < (hsize as u64);
         let mut hg = vec![-1i32; hsize];

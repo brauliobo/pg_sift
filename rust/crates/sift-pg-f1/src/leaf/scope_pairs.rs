@@ -302,13 +302,12 @@ unsafe fn sc_key_pairs(
             let mut v = PairScanRs::new(snap, &vias, true);
             run_hop(2, &mut v)?;
             for vp in &v.out {
-                let mut lo = g.out.partition_point(|gp| gp.member < vp.key);
-                while lo < g.out.len() && g.out[lo].member == vp.key {
+                let lo = g.out.partition_point(|gp| gp.member < vp.key);
+                for gp in g.out[lo..].iter().take_while(|gp| gp.member == vp.key) {
                     ps.out.push(CSiftScopePair {
                         member: vp.member,
-                        key: g.out[lo].key,
+                        key: gp.key,
                     });
-                    lo += 1;
                 }
             }
             let n = ps.out.len() as c_int;

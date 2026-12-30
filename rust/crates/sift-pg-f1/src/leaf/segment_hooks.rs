@@ -95,7 +95,7 @@ pub(crate) unsafe fn sift_r3_live_corrupt_report(
     seg: *mut SiftColSegmentC,
     detail: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::damage_index(seg.cast(), detail.cast_mut().cast()) }
+    unsafe { pg::damage_index(seg.cast(), detail) }
 }
 pub(crate) unsafe fn sift_r3_colk_zone_range(
     mn: *const i64,
@@ -105,16 +105,7 @@ pub(crate) unsafe fn sift_r3_colk_zone_range(
     hi: i64,
     out: *mut u64,
 ) {
-    unsafe {
-        pg::zone_range(
-            mn.cast_mut().cast(),
-            mx.cast_mut().cast(),
-            u64::from(n),
-            lo,
-            hi,
-            out.cast(),
-        )
-    };
+    unsafe { pg::zone_range(mn, mx, u64::from(n), lo, hi, out.cast()) };
 }
 pub(crate) unsafe fn sift_r3_colk_zone_notnull(
     nnull: *const u32,
@@ -122,14 +113,7 @@ pub(crate) unsafe fn sift_r3_colk_zone_notnull(
     n: u32,
     keep: *mut u64,
 ) {
-    unsafe {
-        pg::zone_notnull(
-            nnull.cast_mut().cast(),
-            nvals.cast_mut().cast(),
-            u64::from(n),
-            keep.cast(),
-        )
-    };
+    unsafe { pg::zone_notnull(nnull, nvals, u64::from(n), keep.cast()) };
 }
 pub(crate) unsafe fn sift_r3_colk_zone_set(
     set: *const [u64; 4],
@@ -137,14 +121,7 @@ pub(crate) unsafe fn sift_r3_colk_zone_set(
     fold: *const u64,
     keep: *mut u64,
 ) {
-    unsafe {
-        pg::zone_set(
-            set.cast_mut().cast(),
-            u64::from(n),
-            fold.cast_mut().cast(),
-            keep.cast(),
-        )
-    };
+    unsafe { pg::zone_set(set.cast(), u64::from(n), fold, keep.cast()) };
 }
 pub(crate) fn sift_r3_make_stringinfo() -> Result<*mut StringInfoDataC, sift_host::SiftError> {
     let c = unsafe { pg::make_string_info() }?;
@@ -182,7 +159,7 @@ pub(crate) unsafe fn sift_r3_rel_locator(
     rel_out: &mut u32,
 ) {
     let (db, c) = {
-        let value = unsafe { pg::rd_locator(seg.cast_mut().cast()) };
+        let value = unsafe { pg::rd_locator(seg.cast()) };
         (value.0, value)
     };
     *db_out = db as u32;
@@ -190,7 +167,7 @@ pub(crate) unsafe fn sift_r3_rel_locator(
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_dv_bits(seg: *const SiftColSegmentC, u: u32) -> *const u64 {
-    unsafe { pg::unit(seg.cast_mut().cast(), u64::from(u)) as *const u64 }
+    unsafe { pg::unit(seg.cast(), u64::from(u)) as *const u64 }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_dv_has_unit(seg: *const SiftColSegmentC, u: u32) -> bool {
@@ -391,8 +368,10 @@ pub(crate) unsafe fn sift_r3_live_dirty_scan(
                 *(pv.live.as_ptr().cast::<CSiftLiveBridge>()),
             )
         };
-        let mut u = first;
-        while u < first + n && (!bits_out.is_null() || !any) {
+        for u in first..first + n {
+            if bits_out.is_null() && any {
+                break;
+            }
             let i = (*sbdir.add(u as usize)).id - sb_lo;
             let mut d = !sift_r3_dv_bits(seg, u).is_null();
             if !d {
@@ -414,7 +393,6 @@ pub(crate) unsafe fn sift_r3_live_dirty_scan(
                     *bits_out.add((u / 64) as usize) |= 1u64 << (u % 64);
                 }
             }
-            u += 1;
         }
         if buf != 0 {
             pg::unlock_release_buffer(i64::from(buf))?;
@@ -456,7 +434,7 @@ pub(crate) unsafe fn sift_r3_dir_copy(
     snap: *const sift_abi::HostSnap,
 ) -> Result<*mut c_void, sift_host::SiftError> {
     // SAFETY: caller passes valid directory snapshot pointer.
-    Ok(unsafe { pg::dir_copy(snap.cast_mut().cast()) }?.cast())
+    Ok(unsafe { pg::dir_copy(snap.cast()) }?.cast())
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_dir_segs(
@@ -516,16 +494,7 @@ pub(crate) unsafe fn sift_r3_call_found_cb(
     nl: u32,
     arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        pg::call_found_cb(
-            fn_ptr.cast_mut(),
-            u64::from(u),
-            rows.cast_mut().cast(),
-            at.cast_mut().cast(),
-            u64::from(nl),
-            arg,
-        )
-    }
+    unsafe { pg::call_found_cb(fn_ptr, u64::from(u), rows, at, u64::from(nl), arg) }
 }
 pub(crate) unsafe fn sift_r3_mark_dirty_clear(
     seg: *mut SiftColSegmentC,

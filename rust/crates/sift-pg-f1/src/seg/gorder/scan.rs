@@ -119,11 +119,13 @@ unsafe fn compact_seek(
         let (start, hi) = compact_bounds(memo, from - at, to - at, key, after);
         let pr = GOrdProbeGuard::open(seg, g, col)?;
         let lo = sift_host::sort::try_partition_point_usize(start as usize, hi as usize, |mid| {
-            let (mut j, mut k) = (mid as u32, 0i64);
-            while j < hi && !compact_probe(&pr, memo, j, &mut k)? {
-                j += 1;
+            let mut k = 0i64;
+            for j in mid as u32..hi {
+                if compact_probe(&pr, memo, j, &mut k)? {
+                    return Ok(if after { k <= key } else { k < key });
+                }
             }
-            Ok(j < hi && if after { k <= key } else { k < key })
+            Ok(false)
         })? as u32;
         pr.close()?;
         Ok((at + lo).max(from).min(to))
@@ -593,16 +595,9 @@ pub unsafe fn sift_rs_cseg_gorder_before(
             gord_chunk_keys(seg, g, col, cs, mr)?;
             let m = mr.rows.min(gr.hdr.values - base);
             if !mr.compact {
-                let (mut l, mut h) = (0u32, m);
-                while l < h {
-                    let mid = l + (h - l) / 2;
-                    let km = mr.key[mid as usize];
-                    if if desc { km <= v } else { km < v } {
-                        l = mid + 1;
-                    } else {
-                        h = mid;
-                    }
-                }
+                let l = mr.key[..m as usize]
+                    .partition_point(|&km| if desc { km <= v } else { km < v })
+                    as u32;
                 (base + l, base + l)
             } else if !desc {
                 let (i0, i1) = compact_bounds(mr, 0, m, v, false);

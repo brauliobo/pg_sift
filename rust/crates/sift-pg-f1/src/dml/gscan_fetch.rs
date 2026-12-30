@@ -47,8 +47,7 @@ pub(crate) fn schema_of_rs(
         }
         let cx = mcxt_create_small(ptr::null_mut(), c"sift_table segment layout")?;
         let res = (|| -> Result<*const c_void, SiftError> {
-            let seg =
-                crate::dml::stor_direct::cseg_open(rel.cast(), seg_entry.cast_mut().cast(), cx)?;
+            let seg = crate::dml::stor_direct::cseg_open(rel.cast(), seg_entry.cast(), cx)?;
             let step = (|| -> Result<*const c_void, SiftError> {
                 let seg_sc: *const c_void = rd_at(seg, col_off::SEG_SCHEMA);
                 let hash: u64 = rd_at(seg_sc, col_off::SCHEMA_HASH);

@@ -240,7 +240,10 @@ pub unsafe fn sift_rs_test_seg_inspect(
                             sift_rs_cseg_gorder(seg, leaf, &mut entries, &mut values, &mut has)?;
                             if has {
                                 let (mut c, mut base) = (0u32, 0u32);
-                                while base < entries {
+                                loop {
+                                    if base >= entries {
+                                        break;
+                                    }
                                     let mut m = 0u32;
                                     sift_rs_cseg_gorder_chunk(
                                         seg,
@@ -436,13 +439,13 @@ pub unsafe fn sift_rs_test_page_tombs(
         }
         let slice = crate::guard::opt_slice(a, na as usize);
         let mask = crate::guard::opt_slice(offmask, SIFT_OFFMASK_WORDS);
-        let mut l = slice.partition_point(|e| e.key < lo);
+        let l = slice.partition_point(|e| e.key < lo);
         let hi = lo | 0xFFFF;
         let (mut any, mut own) = (*any_io, *own_io);
-        while l < slice.len() && slice[l].key <= hi {
-            if slice[l].xid != FROZEN_XID {
+        for e in slice[l..].iter().take_while(|e| e.key <= hi) {
+            if e.xid != FROZEN_XID {
                 any += 1;
-                let off = (slice[l].key & 0xFFFF) as usize;
+                let off = (e.key & 0xFFFF) as usize;
                 if off >= 1
                     && off <= 64 * SIFT_OFFMASK_WORDS
                     && ((mask[(off - 1) / 64] >> ((off - 1) % 64)) & 1) != 0
@@ -450,7 +453,6 @@ pub unsafe fn sift_rs_test_page_tombs(
                     own += 1;
                 }
             }
-            l += 1;
         }
         *any_io = any;
         *own_io = own;

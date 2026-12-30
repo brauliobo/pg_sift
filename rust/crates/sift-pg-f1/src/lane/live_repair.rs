@@ -77,7 +77,10 @@ fn special_ok(page: &[u8; SIFT_BLCKSZ], generation: u64) -> bool {
 }
 fn any_cleared(buf: &[u8], buf_first: u64, first: u64, end: u64) -> bool {
     let mut r = first;
-    while r < end {
+    loop {
+        if r >= end {
+            break;
+        }
         let at = (r - buf_first) as usize;
         if r.is_multiple_of(8) && r + 8 <= end && buf[at / 8] == 0xFF {
             r += 8;

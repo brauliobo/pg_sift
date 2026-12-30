@@ -39,15 +39,7 @@ pub unsafe extern "C" fn sift_cbatch_mark_dead(b: *mut SiftColBatchC, keys: *con
         );
         let mut r = 0usize;
         for &key in kslice {
-            let mut hi = bkeys.len();
-            while r < hi {
-                let m = r + (hi - r) / 2;
-                if bkeys[m] < key {
-                    r = m + 1;
-                } else {
-                    hi = m;
-                }
-            }
+            r += bkeys[r..].partition_point(|&k| k < key);
             if r < bkeys.len() && bkeys[r] == key {
                 let w = r >> 6;
                 let bit = 1u64 << (r & 63);

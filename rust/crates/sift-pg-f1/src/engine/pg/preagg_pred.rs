@@ -18,7 +18,7 @@ use crate::engine::{
 use crate::execution_kernels::agg_abi::CSiftAggSpec;
 use crate::host::sift_agg_spec_cubeable;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{list_len, list_nth_ptr, palloc_cur, rel_meta_info};
+use crate::root::pg_callbacks::{list_at, list_len, list_pair, palloc_cur, rel_meta_info};
 use crate::root::scan_sample_exports::sift_rs_eng_pred_cmp_op_name;
 use crate::store_run::{sift_f1_att_leaf, sift_f1_reader_of};
 use core::ffi::{c_int, c_void};
@@ -243,7 +243,7 @@ unsafe fn cal_pred_of(
             return Ok(false);
         }
         let vars = rv.p1;
-        let v0 = list_nth_ptr(vars.cast(), 0);
+        let v0 = list_at(vars.cast(), 0);
         let vi = pg::inspect_node(v0.cast()).unwrap_or_default();
         if vi.0 != TAG_VAR || vi.7 != 1 || vi.9 != 0 || vi.8 <= 0 {
             return Ok(false);
@@ -431,8 +431,8 @@ pub(crate) unsafe fn zone_tests_impl(
         let t = (palloc_cur(size_of::<SiftF1ZoneTestsC>(), true)?).cast::<SiftF1ZoneTestsC>();
         let preds = (palloc_cur(nq.max(1) * size_of::<SiftF1PredC>(), true)?).cast::<SiftF1PredC>();
         (*t).pred = preds;
-        for i in 0..nq {
-            let (q, p) = (list_nth_ptr(quals, i as i32), &mut *preds.add(i));
+        for (i, q) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()).enumerate() {
+            let p = &mut *preds.add(i);
             (*t).n += 1;
             if !pred_of_impl(host, lay, q.cast(), p)? {
                 return Ok(ptr::null_mut());
@@ -442,7 +442,7 @@ pub(crate) unsafe fn zone_tests_impl(
     }
 }
 pub(crate) unsafe fn binary_args(args: *mut sift_abi::PgList) -> (pg::NodeInfo, pg::NodeInfo) {
-    let (a0, a1) = unsafe { (list_nth_ptr(args, 0), list_nth_ptr(args, 1)) };
+    let (a0, a1) = unsafe { list_pair(args.cast()) };
     let vi = unsafe { pg::inspect_node(a0.cast()) }.unwrap_or_default();
     let ki = unsafe { pg::inspect_node(a1.cast()) }.unwrap_or_default();
     (vi, ki)
@@ -466,8 +466,8 @@ unsafe fn compound_pred(
         *p = sift_pg_base::zero::FromZeros::new_zeroed();
         p.kind = kind;
         p.kid = kids;
-        for i in 0..n {
-            let (arg, k) = (list_nth_ptr(args, i as i32), &mut *kids.add(i));
+        for (i, arg) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(args.cast()).enumerate() {
+            let k = &mut *kids.add(i);
             p.n += 1;
             if !child(arg, k)? || k.leaf != (*kids).leaf {
                 return Ok(false);

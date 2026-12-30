@@ -233,27 +233,12 @@ pub unsafe fn sift_rs_cseg_gorder_tids_group_range(
         let end = sift_pg_base::guard::result_out(0u32, |output| {
             sift_r3_cseg_gorder_ngroups(seg, slot, output)
         })?;
-        let (mut a, mut b) = (0u32, end);
-        while a < b {
-            let mid = a + (b - a) / 2;
-            let (gv, _, _, _, _) = group_at_tuple(seg, slot, mid)?;
-            if gv < lo {
-                a = mid + 1;
-            } else {
-                b = mid;
-            }
-        }
-        let mut hi_b = end;
-        b = a;
-        while b < hi_b {
-            let mid = b + (hi_b - b) / 2;
-            let (gv, _, _, _, _) = group_at_tuple(seg, slot, mid)?;
-            if gv <= hi {
-                b = mid + 1;
-            } else {
-                hi_b = mid;
-            }
-        }
+        let a = sift_host::sort::try_partition_point_usize(0, end as usize, |mid| {
+            Ok(group_at_tuple(seg, slot, mid as u32)?.0 < lo)
+        })? as u32;
+        let b = sift_host::sort::try_partition_point_usize(a as usize, end as usize, |mid| {
+            Ok(group_at_tuple(seg, slot, mid as u32)?.0 <= hi)
+        })? as u32;
         let (mut vs, mut ve, mut ns, mut ne) = (0u32, 0u32, 0u32, 0u32);
         if a < b {
             (_, vs, _, ns, _) = group_at_tuple(seg, slot, a)?;
@@ -415,14 +400,12 @@ pub unsafe fn sift_rs_seg_gord_seek_before(
         let b = sift_cgord_seek_fence(&s, 1, mv.div_ceil(SIFT_CGORD_SUB as u32), v, desc) - 1;
         let end = mv.min((b + 1) * SIFT_CGORD_SUB as u32);
         seek_window(gr, col, c, &s, b, b + 1, mr)?;
-        let mut i = b * SIFT_CGORD_SUB as u32;
-        while i < end {
-            let kv = mr.key[i as usize];
-            if if desc { kv > v } else { kv >= v } {
-                break;
-            }
-            i += 1;
-        }
+        let start = b * SIFT_CGORD_SUB as u32;
+        let i = start
+            + mr.key[start as usize..end as usize]
+                .iter()
+                .take_while(|&&kv| if desc { kv <= v } else { kv < v })
+                .count() as u32;
         *out = i;
         Ok(())
     }

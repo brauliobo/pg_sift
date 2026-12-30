@@ -35,7 +35,7 @@ pub(crate) unsafe fn allocset_create(
 }
 #[inline]
 pub(crate) unsafe fn rel_tuples(rel: *const sift_abi::HostRel) -> f64 {
-    unsafe { pg::reltuples(rel.cast_mut().cast()) }
+    unsafe { pg::reltuples(rel) }
 }
 #[inline]
 pub(crate) fn dict_full_cb()
@@ -51,14 +51,7 @@ pub(crate) unsafe fn srcdict_get_try(
     len: *mut u32,
     buf: *mut c_char,
 ) -> Result<*const c_char, sift_host::SiftError> {
-    let c = unsafe {
-        pg::dict_get(
-            dict.cast_mut().cast(),
-            u64::from(code),
-            len.cast(),
-            buf.cast(),
-        )
-    }?;
+    let c = unsafe { pg::dict_get(dict.cast(), u64::from(code), len.cast(), buf.cast()) }?;
     Ok(c as *const c_char)
 }
 #[inline]
@@ -71,7 +64,7 @@ pub(crate) unsafe fn text_numeric_try(
     txt: *const c_char,
     out: *mut u8,
 ) -> Result<u32, sift_host::SiftError> {
-    let c = unsafe { pg::numeric_input(txt.cast_mut().cast(), out.cast()) }?;
+    let c = unsafe { pg::numeric_input(txt, out.cast()) }?;
     Ok(c as u32)
 }
 pub(crate) unsafe fn ctest_make_try(
@@ -81,16 +74,7 @@ pub(crate) unsafe fn ctest_make_try(
     t: *mut SiftCTestC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        pg::raw::ctest_make(
-            def.cast_mut().cast(),
-            dict.cast(),
-            p.cast_mut().cast(),
-            t.cast(),
-            err,
-        )
-    }
-    .0
+    unsafe { pg::raw::ctest_make(def.cast(), dict.cast(), p.cast(), t.cast(), err) }.0
 }
 #[inline]
 pub(crate) fn cseg_meta(
@@ -110,7 +94,7 @@ pub(crate) unsafe fn colw_alts_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let call = pg::raw::colw_alts(t.cast_mut().cast(), alt.cast(), npred.cast(), err);
+        let call = pg::raw::colw_alts(t.cast(), alt.cast(), npred.cast(), err);
         cpg_out(call, out, |c| c as i64 as c_int)
     }
 }
@@ -140,7 +124,7 @@ pub(crate) unsafe fn datum_values_try(
     d: usize,
     lanes: *mut SiftColValueC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::col_datum_values(def.cast_mut().cast(), d as u64, lanes.cast()) }
+    unsafe { pg::col_datum_values(def.cast(), d as u64, lanes.cast()) }
 }
 pub(crate) unsafe fn interval_lanes_try(
     d: usize,
@@ -170,7 +154,7 @@ pub(crate) unsafe fn shape_test_try(
 ) -> SiftStatus {
     unsafe {
         pg::raw::col_shape_test(
-            def.cast_mut().cast(),
+            def.cast(),
             u64::from(typid),
             i64::from(op),
             d as u64,
@@ -186,8 +170,7 @@ pub(crate) unsafe fn shape_apply_try(
     t: *const SiftColWTestC,
     sel: *mut crate::abi::ws::SiftColSelC,
 ) -> Result<bool, sift_host::SiftError> {
-    let c =
-        unsafe { pg::col_shape_apply(unit.cast_mut().cast(), t.cast_mut().cast(), sel.cast()) }?;
+    let c = unsafe { pg::col_shape_apply(unit.cast(), t.cast(), sel.cast()) }?;
     Ok(c != 0)
 }
 #[inline]
@@ -264,13 +247,13 @@ pub(crate) unsafe fn crun_head_info(r: *const SiftCRunC, nlo: &mut u32, nhi: &mu
 }
 #[inline]
 pub(crate) unsafe fn tupdesc_attname(desc: *const PgTupleDesc, attno: c_int) -> *const c_char {
-    unsafe { pg::reader_attname(desc.cast_mut().cast(), i64::from(attno)) as *const c_char }
+    unsafe { pg::reader_attname(desc, i64::from(attno)) as *const c_char }
 }
 pub(crate) unsafe fn def_typid_try(
     desc: *const sift_abi::PgTupleDesc,
     def: *const SiftColDef,
 ) -> Result<u32, sift_host::SiftError> {
-    let c = unsafe { pg::col_def_typid(desc.cast_mut().cast(), def.cast_mut().cast()) };
+    let c = unsafe { pg::col_def_typid(desc, def.cast()) };
     Ok(c as u32)
 }
 pub(crate) unsafe fn list_append_str_try(
@@ -278,7 +261,7 @@ pub(crate) unsafe fn list_append_str_try(
     s: *const c_char,
     len: usize,
 ) -> Result<*mut PgList, sift_host::SiftError> {
-    let c = unsafe { pg::lappend(list, true, s.cast_mut().cast(), len as u64) }?;
+    let c = unsafe { pg::lappend(list, true, s, len as u64) }?;
     Ok(c.cast())
 }
 pub(crate) unsafe fn list_append_ptr_try(
@@ -351,7 +334,7 @@ pub(crate) unsafe fn srczone_preds_try(
         pg::srczone_preds(
             zones.cast(),
             mcxt,
-            prune.cast_mut().cast(),
+            prune.cast(),
             i64::from(nprune),
             preds.cast(),
         )
@@ -362,13 +345,13 @@ pub(crate) unsafe fn col_unit_split_try(
     cs: *mut crate::abi::src::SiftColSourceC,
     unit: *const SiftColUnitC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::col_unit_split(cs, unit.cast_mut().cast()) }
+    unsafe { pg::col_unit_split(cs, unit.cast()) }
 }
 pub(crate) unsafe fn col_unit_bridge_may_try(
     unit: *const SiftColUnitC,
     bridge: *const c_void,
 ) -> bool {
-    unsafe { pg::col_unit_bridge_may(unit.cast_mut().cast(), bridge.cast_mut().cast()) != 0 }
+    unsafe { pg::col_unit_bridge_may(unit.cast(), bridge.cast()) != 0 }
 }
 pub(crate) unsafe fn srcfold_bounds_try(
     quals: *const sift_abi::PgList,

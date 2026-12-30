@@ -123,9 +123,12 @@ pub unsafe fn sift_rs_col_f1_refresh(
         crate::col::pg_prim::sift_cpg_dir_free(s.snap);
         st_res?;
         let (mut visited, mut done) = (0i32, 0i32);
-        while visited < n && done < limit {
+        for &g in &gens[..n.max(0) as usize] {
+            if done >= limit {
+                break;
+            }
             crate::leaf::pg::run(|eb| crate::leaf::pg::raw::reader_check_for_interrupts(eb))?;
-            let seg_gen = refresh_segment(index, gens[visited as usize])?;
+            let seg_gen = refresh_segment(index, g)?;
             if seg_gen != 0 {
                 remember_done_req(relid, seg_gen, hash)?;
                 done += 1;

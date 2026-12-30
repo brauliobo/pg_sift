@@ -132,7 +132,7 @@ pub(crate) fn drop_dead_groups_rs(
                 if unf || dirty_nonscope {
                     let seg = crate::dml::stor_direct::cseg_open(
                         rel.cast(),
-                        core::ptr::from_ref(e).cast_mut().cast(),
+                        core::ptr::from_ref(e).cast(),
                         segcx.cast(),
                     )?;
                     let live = crate::dml::stor_direct::cseg_live_rows(seg);
@@ -177,11 +177,7 @@ fn with_cseg_in<T>(
     cx: *mut sift_abi::HostMemCtx,
     f: impl FnOnce(*mut sift_pg_col::host::types::SiftColSegmentC) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
-    let seg = crate::dml::stor_direct::cseg_open(
-        rel.cast(),
-        core::ptr::from_ref(e).cast_mut().cast(),
-        cx,
-    )?;
+    let seg = crate::dml::stor_direct::cseg_open(rel.cast(), core::ptr::from_ref(e).cast(), cx)?;
     let r = f(seg);
     let _ = crate::dml::stor_direct::cseg_close(seg);
     r
@@ -248,7 +244,7 @@ pub(crate) fn freeze_groups_rs(
             let fin_res = (|| -> Result<bool, SiftError> {
                 let seg = crate::dml::stor_direct::cseg_open(
                     rel.cast(),
-                    core::ptr::from_ref(e).cast_mut().cast(),
+                    core::ptr::from_ref(e).cast(),
                     cx.cast(),
                 )?;
                 let step = (|| -> Result<bool, SiftError> {
@@ -358,7 +354,7 @@ pub(crate) fn aborted_runs_rs(
                 ) {
                     let seg = crate::dml::stor_direct::cseg_open(
                         rel.cast(),
-                        core::ptr::from_ref(e).cast_mut().cast(),
+                        core::ptr::from_ref(e).cast(),
                         cx.cast(),
                     )?;
                     let nsb: u32 = rd_at(seg, col_off::SEG_NSB);
@@ -474,7 +470,7 @@ pub(crate) fn group_live_rows_rs(
                     let step = (|| -> Result<(), SiftError> {
                         let seg = crate::dml::stor_direct::cseg_open(
                             rel.cast(),
-                            core::ptr::from_ref(e).cast_mut().cast(),
+                            core::ptr::from_ref(e).cast(),
                             cx.cast(),
                         )?;
                         let inner = (|| -> Result<(), SiftError> {
@@ -521,7 +517,7 @@ pub(crate) fn group_live_rows_rs(
                 } else {
                     let seg = crate::dml::stor_direct::cseg_open(
                         rel.cast(),
-                        core::ptr::from_ref(e).cast_mut().cast(),
+                        core::ptr::from_ref(e).cast(),
                         segcx.cast(),
                     )?;
                     let lr = crate::dml::stor_direct::cseg_live_rows(seg);

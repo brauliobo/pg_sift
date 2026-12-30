@@ -116,13 +116,17 @@ pub const fn unzigzag(v: u64) -> i64 {
 #[inline]
 pub unsafe fn get_varint64_n(p: *const u8, end: *const u8) -> Option<(*const u8, u64)> {
     unsafe {
-        let (mut x, mut shift, mut cur) = (0u64, 0u32, p);
-        while cur < end {
-            let b = *cur;
-            cur = cur.add(1);
+        let (mut x, mut shift) = (0u64, 0u32);
+        let len = if end > p {
+            end.offset_from(p) as usize
+        } else {
+            0
+        };
+        for i in 0..len {
+            let b = *p.add(i);
             x |= u64::from(b & 0x7F) << shift;
             if (b & 0x80) == 0 {
-                return Some((cur, x));
+                return Some((p.add(i + 1), x));
             }
             shift += 7;
             if shift >= 64 {

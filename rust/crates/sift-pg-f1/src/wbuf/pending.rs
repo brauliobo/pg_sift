@@ -217,7 +217,10 @@ unsafe fn pend_flush_slot(index: *mut HostRel, slot_idx: usize) -> Result<bool, 
         let mut batch_pays = Vec::<*const u8>::new();
         let mut batch_lens = Vec::<usize>::new();
         let mut batch_keys = Vec::<WbufKeyC>::new();
-        while cur < total {
+        loop {
+            if cur >= total {
+                break;
+            }
             let mut lane: c_int = 0;
             let mut tailbuf: c_int = 0;
             loop {
@@ -308,7 +311,10 @@ unsafe fn pend_flush_slot(index: *mut HostRel, slot_idx: usize) -> Result<bool, 
                 push_rec(&first);
                 room -= recsize(first.len);
                 let mut end = cur + PEND_HEAD + first.stored;
-                while end < total {
+                loop {
+                    if end >= total {
+                        break;
+                    }
                     let r = parse_pend_rec(index, &h, &rows, end, &mut crossed)?;
                     if recsize(r.len) > room {
                         next_rec = Some((h.seg_gen, r));

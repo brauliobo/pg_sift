@@ -384,7 +384,10 @@ fn damage_object(d: &mut UnitDmgState, blob: &[u8], orig: *const SiftColSchema, 
             t[6] += 1;
         }
         let (needed, mut l) = (d.needed, 0u32);
-        while l < len {
+        loop {
+            if l >= len {
+                break;
+            }
             copy.fill(0);
             copy[..l as usize].copy_from_slice(&blob[..l as usize]);
             t[2] += 1;
@@ -399,7 +402,10 @@ fn damage_object(d: &mut UnitDmgState, blob: &[u8], orig: *const SiftColSchema, 
             l += if l < 64 || l + 64 >= len { 1 } else { stride };
         }
         let mut i = 0u32;
-        while i < len {
+        loop {
+            if i >= len {
+                break;
+            }
             let iu = i as usize;
             for k in 0..(TEST_VALS.len() + 2) {
                 let v = if k < TEST_VALS.len() {

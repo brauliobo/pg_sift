@@ -51,7 +51,13 @@ pub fn sift_lst_nsample(nsb: u32) -> u32 {
 }
 pub unsafe fn sift_col_leaf_stats_init(acc: *mut SiftColLeafStatsC) {
     let a = unsafe { &mut *acc };
-    *a = sift_pg_base::req!(SiftColLeafStatsC; min: i64::MAX, max: i64::MIN, has_range: true, has_sum: true);
+    *a = SiftColLeafStatsC {
+        min: i64::MAX,
+        max: i64::MIN,
+        has_range: true,
+        has_sum: true,
+        ..Default::default()
+    };
 }
 #[inline]
 fn kinds_exact_at(format: i32, def: &SiftColDef, nnull: u32, nvals: u32) -> bool {
@@ -625,9 +631,9 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
             }
         }
         if s.entry.format >= SIFT_COL_FORMAT_HEADS && cseg_run_kinds_impl(seg, col)? != 0 {
-            let stride = (s.nsb / SET_STATS_UNITS).max(1);
-            let (mut seen, mut with, mut u) = (0u32, 0u32, 0u32);
-            while u < s.nsb {
+            let stride = (s.nsb / SET_STATS_UNITS).max(1) as usize;
+            let (mut seen, mut with) = (0u32, 0u32);
+            for u in (0..s.nsb).step_by(stride) {
                 let mut r = SiftCRunC {
                     kind: 0,
                     width: 0,
@@ -641,7 +647,6 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
                     with += 1;
                 }
                 seen += 1;
-                u += stride;
             }
             acc.head_units += f64::from(s.nsb) * f64::from(with) / f64::from(seen.max(1));
         }
@@ -680,9 +685,8 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
             }
         }
         if seg_set_leaf_impl(seg, col)?.is_some() {
-            let stride = (s.nsb / SET_STATS_UNITS).max(1);
-            let mut u = 0u32;
-            while u < s.nsb {
+            let stride = (s.nsb / SET_STATS_UNITS).max(1) as usize;
+            for u in (0..s.nsb).step_by(stride) {
                 let mut blen = 0u32;
                 let blob = cseg_set_impl(seg, col, u, &mut blen)?;
                 acc.set_sampled += 1.0;
@@ -692,7 +696,6 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
                     acc.set_units += 1.0;
                     acc.set_keys += f64::from(n);
                 }
-                u += stride;
             }
         } else {
             acc.set_sampled += f64::from(s.nsb.min(SET_STATS_UNITS));

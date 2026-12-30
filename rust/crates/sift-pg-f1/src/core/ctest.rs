@@ -95,11 +95,7 @@ fn ctest_keys(t: &mut SiftCTestC, keys_ptr: *mut i64, n: usize, negate: bool) {
             0
         } else {
             let ks = crate::guard::opt_slice_mut(keys_ptr, n);
-            let mut asc = 1usize;
-            while asc < n && ks[asc - 1] < ks[asc] {
-                asc += 1;
-            }
-            if asc < n {
+            if !ks.windows(2).all(|w| w[0] < w[1]) {
                 ks.sort_unstable();
                 let mut out = 0usize;
                 for i in 0..n {

@@ -20,7 +20,7 @@ use crate::engine::{
 };
 use crate::host::sift_agg_bq_text;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{list_len, list_nth_ptr, palloc_cur, pfree};
+use crate::root::pg_callbacks::{list_at, list_len, palloc_cur, pfree};
 use crate::root::scan_sample_exports::sift_rs_eng_init_batch_mask;
 use crate::shred::sift_like_dict;
 use crate::store_run::member::sift_rs_f1_member_value_leaf;
@@ -132,7 +132,7 @@ unsafe fn src_filter_key_impl(
         let res = (|| -> Result<bool, SiftError> {
             let mut given = vec![0u64; nw + 8];
             sift_pg_base::guard::copy_opt(bits, given.as_mut_ptr(), nw);
-            let k0 = list_nth_ptr(l.path.cast(), 0);
+            let k0 = list_at(l.path.cast(), 0);
             let sval = *(k0.cast::<*const c_char>().add(1));
             let slen = sift_pg_base::cstr::cstr_bytes(sval).len() as u32;
             let rk = pg::f4_datum(0, false, 0.0, true, sval.cast_mut().cast(), slen, false, 0)?;
@@ -490,11 +490,12 @@ pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
                         let llen = list_len(l.path.cast());
                         if plen == llen + 1 {
                             let mut ok_eq = true;
-                            for k in 0..llen {
-                                let a = list_nth_ptr(path.cast_mut().cast(), k);
-                                let b = list_nth_ptr(l.path.cast(), k);
-                                let req = pg::scan_equal(a, b)?;
-                                if !req {
+                            for (a, b) in
+                                sift_pg_base::pg::ast::list_iter_ptr::<c_void>(path.cast()).zip(
+                                    sift_pg_base::pg::ast::list_iter_ptr::<c_void>(l.path.cast()),
+                                )
+                            {
+                                if !pg::scan_equal(a, b)? {
                                     ok_eq = false;
                                     break;
                                 }

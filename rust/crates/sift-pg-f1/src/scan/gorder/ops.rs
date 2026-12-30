@@ -433,8 +433,7 @@ unsafe fn gorder_clean_impl(
             }
             let pages = sp.min(nblocks as u64 - first);
             check_status(vis_sb_mask_try(vis, sb, av.as_mut_ptr(), err))?;
-            let mut p = 0u64;
-            while p < pages {
+            for p in (0..pages).step_by(64) {
                 let rem = pages - p;
                 let need = if rem >= 64 {
                     u64::MAX
@@ -444,7 +443,6 @@ unsafe fn gorder_clean_impl(
                 if (av[(p / 64) as usize] & need) != need {
                     clean = false;
                 }
-                p += 64;
             }
         }
         Ok(clean)
@@ -757,18 +755,21 @@ pub unsafe fn sift_rs_col_gorder_values(
             let segs: *mut ColCursorC = (*src).seg;
             let is_table = ((*src).flags & COLO_TABLE) != 0;
             let mut a = 0usize;
-            while a < n as usize {
+            loop {
+                if a >= n as usize {
+                    break;
+                }
                 let pa = *pr.add(a);
                 let sb = ((pa.tid >> 16) as u32) / sb_pages();
                 let (j, _) = gorder_src(src, pa.seg);
                 let mut b = a;
-                while b < n as usize {
-                    let pb = *pr.add(b);
+                for idx in a..n as usize {
+                    let pb = *pr.add(idx);
                     if pb.seg != pa.seg || ((pb.tid >> 16) as u32) / sb_pages() != sb {
                         break;
                     }
-                    *keys.add(b - a) = pb.tid;
-                    b += 1;
+                    *keys.add(idx - a) = pb.tid;
+                    b = idx + 1;
                 }
                 if j < nseg && !is_table {
                     let seg = (*segs.add(j as usize)).seg;

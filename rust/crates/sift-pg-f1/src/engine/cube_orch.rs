@@ -719,11 +719,11 @@ pub(crate) unsafe fn sift_rs_f1_cube_begin(
                 continue;
             }
             if g.leaf >= 0 && g.leaf != bi.key_leaf[0] {
-                let mut m = 0usize;
                 let nm = need.nmeas.max(0) as usize;
-                while m < nm && need.meas[m].leaf != g.leaf {
-                    m += 1;
-                }
+                let m = need.meas[..nm]
+                    .iter()
+                    .position(|x| x.leaf == g.leaf)
+                    .unwrap_or(nm);
                 if m == SIFT_SRC_MAX_MEAS {
                     return Ok(());
                 }

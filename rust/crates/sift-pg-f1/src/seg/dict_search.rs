@@ -203,7 +203,10 @@ pub(super) unsafe fn look_find_hash(
         let mut win = [0u32; HASH_WINDOW as usize];
         let needle = sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize);
         let mut probed = 0u32;
-        while probed < ns {
+        loop {
+            if probed >= ns {
+                break;
+            }
             let k = HASH_WINDOW.min(ns - i);
             seg_read_impl(
                 lr.seg,

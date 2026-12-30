@@ -22,8 +22,8 @@ use crate::core::batch::{SiftColRowC, sift_cbatch_create};
 use crate::dml::leaf::SIFT_SB_PAGES;
 use crate::leaf::pg;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, f1_limit_get, index_close, index_open, list_len, list_nth_oid,
-    mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset, pg_error, pstrdup, rel_meta_info,
+    ACCESS_SHARE_LOCK, NO_LOCK, f1_limit_get, index_close, index_open, mcxt_allocated, mcxt_create,
+    mcxt_delete, mcxt_reset, pg_error, pstrdup, rel_meta_info,
 };
 use crate::store::eng::sift_colk_aim_rows;
 use crate::wbuf::SIFT_COL_UNIT_MAX_ROWS;
@@ -471,11 +471,8 @@ pub(crate) unsafe fn colb_btree_candidates(
             0
         };
         let ril = pg_leaf!(RootFormat; i32s_0: 7, p0: heap).try_run()?;
-        let ilist = ril.p1;
-        let nidx = list_len(ilist.cast());
         let mut found = Vec::new();
-        for i in 0..nidx {
-            let oid = list_nth_oid(ilist.cast(), i);
+        for oid in sift_pg_base::pg::ast::list_iter_oid(ril.p1.cast()) {
             let bt = index_open(oid, ACCESS_SHARE_LOCK)?;
             let rbt = pg::scan_get_base_type(bt.cast(), 0, false)?;
             #[cfg(feature = "testing")]

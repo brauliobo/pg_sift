@@ -218,8 +218,8 @@ fn put_codec_payload(out: &mut Vec<u8>, enc: u8, bits: u8, u: &[u64], n: u32) {
         }
     } else {
         let total_slots = words_of(n) * 64;
-        let (b, mut s) = (u32::from(bits), 0usize);
-        while s < total_slots {
+        let b = u32::from(bits);
+        for s in (0..total_slots).step_by(64) {
             let (mut acc, mut nb) = (0u64, 0u32);
             for j in 0..64usize {
                 let i = s + j;
@@ -232,7 +232,6 @@ fn put_codec_payload(out: &mut Vec<u8>, enc: u8, bits: u8, u: &[u64], n: u32) {
                     nb -= 32;
                 }
             }
-            s += 64;
         }
     }
 }
@@ -550,26 +549,22 @@ fn unit_put_directory(out: &mut Vec<u8>, keys: &[u64], sb: u32) {
     let mut rowstart = Vec::with_capacity(SIFT_SB_PAGES + 1);
     let mut maxoff = Vec::with_capacity(SIFT_SB_PAGES);
     let (mut sparse, mut r) = (Vec::new(), 0usize);
-    while r < keys.len() {
-        let blk = (keys[r] >> 16) as u32;
+    for grp in keys.chunk_by(|a, b| (a >> 16) == (b >> 16)) {
+        let blk = (grp[0] >> 16) as u32;
         let page = (blk - sb * (SIFT_SB_PAGES as u32)) as usize;
-        let mut j = r;
-        while j < keys.len() && ((keys[j] >> 16) as u32) == blk {
-            j += 1;
-        }
-        let mo = (keys[j - 1] & 0xFFFF) as u32;
+        let mo = (grp[grp.len() - 1] & 0xFFFF) as u32;
         pagemask[page / 64] |= 1u64 << (page % 64);
         rowstart.push(r as u32);
         maxoff.push(mo as u16);
-        if mo != (j - r) as u32 {
+        if mo != grp.len() as u32 {
             let at = sparse.len();
             sparse.resize(at + mo.div_ceil(8) as usize, 0);
-            for &key in &keys[r..j] {
+            for &key in grp {
                 let bit = ((key & 0xFFFF) as usize) - 1;
                 sparse[at + bit / 8] |= 1u8 << (bit % 8);
             }
         }
-        r = j;
+        r += grp.len();
     }
     let np = maxoff.len() as u32;
     rowstart.push(nrows);
@@ -596,22 +591,19 @@ fn bits_for(v: u32) -> u32 {
 fn unit_put_directory_keyed(out: &mut Vec<u8>, keys: &[u64], body: Option<&mut Vec<u8>>) {
     let (nrows, mut delta, mut cnt) = (keys.len(), Vec::new(), Vec::new());
     let mut off = Vec::with_capacity(nrows);
-    let (mut blk0, mut prev, mut r) = (0u32, 0u32, 0usize);
-    while r < nrows {
-        let blk = (keys[r] >> 16) as u32;
-        let mut j = r;
-        while j < nrows && ((keys[j] >> 16) as u32) == blk {
-            off.push(((keys[j] & 0xFFFF) as u32) - 1);
-            j += 1;
+    let (mut blk0, mut prev) = (0u32, 0u32);
+    for grp in keys.chunk_by(|a, b| (a >> 16) == (b >> 16)) {
+        let blk = (grp[0] >> 16) as u32;
+        for &key in grp {
+            off.push(((key & 0xFFFF) as u32) - 1);
         }
         if cnt.is_empty() {
             blk0 = blk;
         } else {
             delta.push(blk - prev - 1);
         }
-        cnt.push((j - r - 1) as u32);
+        cnt.push((grp.len() - 1) as u32);
         prev = blk;
-        r = j;
     }
     let np = cnt.len() as u32;
     let mx0 = delta.iter().copied().fold(0u32, |a, x| a | x);

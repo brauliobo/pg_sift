@@ -71,9 +71,7 @@ pub unsafe fn sift_rs_maint_scope_run_begin(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let info = host_out(MergeRelInfoC::default(), |output, err| {
-                sift_cpg_mrg_rel_info(index, parent, output, err)
-            })?;
+            let info = sift_cpg_mrg_rel_info(index, parent)?;
             let (mut cx, mut slice) = (ptr::null_mut(), ptr::null_mut());
             (host_result!(sift_cpg_mcxt_create(
                 parent,
@@ -320,9 +318,7 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
         let cx = create_context(caller, c"sift_col scope refill", false)?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<bool, SiftError> {
-            let info = host_out(MergeRelInfoC::default(), |output, err| {
-                sift_cpg_mrg_rel_info(index, cx, output, err)
-            })?;
+            let info = sift_cpg_mrg_rel_info(index, cx)?;
             let ucx = create_context(cx, c"sift_col scope refill unit", false)?;
             let (_snap, segs, nsegs, _ver, _meta) = host_out(
                 (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut()),

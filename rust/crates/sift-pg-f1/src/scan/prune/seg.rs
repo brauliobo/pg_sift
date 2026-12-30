@@ -165,15 +165,21 @@ unsafe fn prune_new_words(
         let seg = c.seg;
         let nsb = (*(seg as *const SiftColSegmentC)).nsb;
         let mut w = w0;
-        while w < w1 {
+        loop {
+            if w >= w1 {
+                break;
+            }
             if bit_test(c.cdone, w) {
                 w += 1;
                 continue;
             }
             let mut e = w;
-            while e < w1 && !bit_test(c.cdone, e) {
-                bit_set(c.cdone, e);
-                e += 1;
+            for k in w..w1 {
+                if bit_test(c.cdone, k) {
+                    break;
+                }
+                bit_set(c.cdone, k);
+                e = k + 1;
             }
             let br = PruneRangeC {
                 ulo: w * 64,

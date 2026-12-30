@@ -441,7 +441,11 @@ pub(crate) unsafe fn insp_parts_tbl_rs(
                 part_set(row, PC_LEVEL, 0);
             }
             if (e.flags & SIFT_TBL_SEG_WBUF) != 0 {
-                let mut tseg = sift_pg_base::req!(crate::store::eng::CSiftTblSeg; gen_id: e.generation, hdr: e.header_blk);
+                let mut tseg = crate::store::eng::CSiftTblSeg {
+                    gen_id: e.generation,
+                    hdr: e.header_blk,
+                    ..Default::default()
+                };
                 tbl_seg_load_rs(rel, &mut tseg)?;
                 part_set(row, PC_BYTES, u64::from(tseg.npages) * SIFT_BLCKSZ as u64);
             }

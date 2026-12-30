@@ -114,7 +114,10 @@ pub unsafe extern "C" fn sift_rs_f1_edit_regions(
                 len -= 1;
             }
             let (mut nf, mut i) = (0usize, 0usize);
-            while i < len {
+            loop {
+                if i >= len {
+                    break;
+                }
                 if !changed(i) {
                     i += 1;
                     continue;
@@ -123,12 +126,13 @@ pub unsafe extern "C" fn sift_rs_f1_edit_regions(
                 if nf == cap - 1 {
                     end = len;
                 } else {
-                    let mut j = end;
-                    while j < len && j - end <= EDIT_GAP {
+                    for j in end..len {
+                        if j - end > EDIT_GAP {
+                            break;
+                        }
                         if changed(j) {
                             end = j + 1;
                         }
-                        j += 1;
                     }
                 }
                 out.push([(off + i) as u16, (end - i) as u16]);

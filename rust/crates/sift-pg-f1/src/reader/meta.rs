@@ -86,7 +86,10 @@ unsafe fn path_below(
         let mut keys: *mut sift_abi::PgList = ptr::null_mut();
         let mut cur = Vec::<u8>::new();
         let mut p = att.len();
-        while p < path.len() {
+        loop {
+            if p >= path.len() {
+                break;
+            }
             let ch = path[p];
             if ch == b'.'
                 || (ch == b'-' && p + 1 < path.len() && path[p + 1] == b'>')

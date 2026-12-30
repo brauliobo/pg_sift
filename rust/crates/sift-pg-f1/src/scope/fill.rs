@@ -109,7 +109,10 @@ fn walk_join_runs(
     mut on_match: impl FnMut(&[SiftScopePairC], &[SiftScopePairC]),
 ) {
     let (mut i, mut j) = (0usize, 0usize);
-    while i < v.len() && j < g.len() {
+    loop {
+        if i >= v.len() || j >= g.len() {
+            break;
+        }
         if v[i].member != g[j].member {
             if v[i].member < g[j].member {
                 i += 1;
@@ -118,14 +121,14 @@ fn walk_join_runs(
             }
             continue;
         }
-        let mut ie = i;
-        while ie < v.len() && v[ie].member == v[i].member {
-            ie += 1;
-        }
-        let mut je = j;
-        while je < g.len() && g[je].member == g[j].member {
-            je += 1;
-        }
+        let ie = i + v[i..]
+            .iter()
+            .take_while(|x| x.member == v[i].member)
+            .count();
+        let je = j + g[j..]
+            .iter()
+            .take_while(|x| x.member == g[j].member)
+            .count();
         on_match(&v[i..ie], &g[j..je]);
         i = ie;
         j = je;

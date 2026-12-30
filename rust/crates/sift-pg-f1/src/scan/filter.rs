@@ -197,13 +197,13 @@ pub(crate) unsafe fn filter_impl(
             let (mut other, mut j) = (ptr::null(), i + 1);
             if pred_is_bound(pi) {
                 let lim = npreds.min(64);
-                while j < lim {
-                    let pj = &*preds.add(j as usize);
+                for k in (i + 1)..lim {
+                    let pj = &*preds.add(k as usize);
                     if pj.col == pi.col && pred_is_bound(pj) {
                         other = pj as *const SiftColPredC;
+                        j = k;
                         break;
                     }
-                    j += 1;
                 }
             }
             let mut merged = false;
@@ -314,18 +314,24 @@ pub unsafe fn sift_rs_col_filter_points(
 ) -> SiftStatus {
     unsafe {
         let mut skip = -1;
-        crate::try_status!(sift_rs_col_point_sel(unit, sel, &mut skip, &mut *err));
+        let st = sift_rs_col_point_sel(unit, sel, &mut skip, &mut *err);
+        if st != SiftStatus::Ok {
+            return st;
+        }
         *used = skip >= 0;
         if skip < 0 {
             return sift_rs_col_filter(unit, preds, npreds, sel, out, &mut *err);
         }
         let mut rp = ptr::null_mut();
-        crate::try_status!(alloc_in_try(
+        let st = alloc_in_try(
             (*(*unit).src.cast::<crate::abi::src::SiftColSourceC>()).arena,
             npreds.max(1) as usize * size_of::<SiftColPredC>(),
             &mut rp,
             &mut *err,
-        ));
+        );
+        if st != SiftStatus::Ok {
+            return st;
+        }
         let (rest, mut n) = (rp as *mut SiftColPredC, 0);
         for i in 0..npreds {
             if i != skip {
@@ -386,7 +392,10 @@ pub(crate) unsafe fn sift_rs_col_filter_types(
         *known = true;
         let bytes = ((*sel).nwords as usize).max(1) * size_of::<u64>();
         let (mut kp, mut tp) = (ptr::null_mut(), ptr::null_mut());
-        crate::try_status!(palloc0_try(bytes, &mut kp, err));
+        let st = palloc0_try(bytes, &mut kp, err);
+        if st != SiftStatus::Ok {
+            return st;
+        }
         let st2 = palloc_try(bytes, &mut tp, err);
         if st2 != SiftStatus::Ok {
             let _ = pfree_try(kp, err);

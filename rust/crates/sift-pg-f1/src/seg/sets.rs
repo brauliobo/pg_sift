@@ -572,16 +572,17 @@ pub(crate) unsafe fn cseg_prune_sets_impl(
         let mut ncodes = -1i32;
         if t.kind == COL_TEST_LUT && t.lo <= t.hi {
             let mut m = 0usize;
-            let mut c = t.lo.max(0);
             let limit = t.hi.min(i64::from(t.lutbits) - 1);
-            while c <= limit && m <= SET_PROBE_KEYS {
+            for c in t.lo.max(0)..=limit {
+                if m > SET_PROBE_KEYS {
+                    break;
+                }
                 if bit_test(t.lut, c as u32) {
                     if m < SET_PROBE_KEYS {
                         codes[m] = c;
                     }
                     m += 1;
                 }
-                c += 1;
             }
             ncodes = if m <= SET_PROBE_KEYS { m as i32 } else { -1 };
         }

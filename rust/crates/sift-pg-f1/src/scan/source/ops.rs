@@ -404,10 +404,11 @@ pub unsafe extern "C" fn sift_rs_col_next(
                     let r = &*(*(*best).seg).sbdir.add(u as usize);
                     let prow = crate::guard::opt_slice((*best).prow, (*best).nprow as usize);
                     let lo = prow.partition_point(|&v| (v as u64) < r.rank_base);
-                    let mut hi = lo;
-                    while hi < prow.len() && (prow[hi] as u64) < r.rank_base + r.nrows as u64 {
-                        hi += 1;
-                    }
+                    let hi = lo
+                        + prow[lo..]
+                            .iter()
+                            .take_while(|&&v| (v as u64) < r.rank_base + r.nrows as u64)
+                            .count();
                     (*cu).prow = (*best).prow.add(lo);
                     (*cu).nprow = (hi - lo) as u32;
                     (*cu).ppred = (*best).ppred;
@@ -415,10 +416,11 @@ pub unsafe extern "C" fn sift_rs_col_next(
                     let usb = cseg_unit_sb((*best).seg, u);
                     let ptidv = crate::guard::opt_slice((*best).ptidv, (*best).nptidv as usize);
                     let lo = ptidv.partition_point(|&k| ((k >> 16) as u32) / sb_pages() < usb);
-                    let mut hi = lo;
-                    while hi < ptidv.len() && ((ptidv[hi] >> 16) as u32) / sb_pages() == usb {
-                        hi += 1;
-                    }
+                    let hi = lo
+                        + ptidv[lo..]
+                            .iter()
+                            .take_while(|&&k| ((k >> 16) as u32) / sb_pages() == usb)
+                            .count();
                     (*cu).ptid = (*best).ptidv.add(lo);
                     (*cu).nptid = (hi - lo) as u32;
                 }

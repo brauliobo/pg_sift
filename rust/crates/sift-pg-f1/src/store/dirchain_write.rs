@@ -144,11 +144,17 @@ impl ChainOut {
         b: usize,
     ) -> Result<(), SiftError> {
         let lcap = leaf_cap();
-        while a < b {
+        loop {
+            if a >= b {
+                break;
+            }
             let mut e = a;
             let mut used = 0u32;
-            while e < b && used + g[e].n <= lcap {
-                used += g[e].n;
+            for item in &g[a..b] {
+                if used + item.n > lcap {
+                    break;
+                }
+                used += item.n;
                 e += 1;
             }
             self.put_leaf(segs, g, a, e)?;
@@ -318,35 +324,33 @@ fn plan_keep(
     keep_ref: &mut [i32],
 ) {
     let mut leaves: Vec<OldLeaf> = Vec::with_capacity(old_leaves.len());
-    let (mut off, mut k) = (0usize, 0usize);
-    while k < old_leaves.len() {
-        let ref0 = k;
-        let blk0 = old_leaves[ref0].blk;
+    let (mut off, mut ref0) = (0usize, 0usize);
+    for grp in old_leaves.chunk_by(|a, b| a.blk == b.blk) {
+        let blk0 = grp[0].blk;
         let mut l = OldLeaf {
             ref0,
-            nref: 0,
+            nref: grp.len(),
             g0: -1,
             size: 0,
             keep: !(below != INVALID_BLOCK_NUMBER && blk0 >= below),
         };
-        while k < old_leaves.len() && old_leaves[k].blk == blk0 {
-            let rn = usize::from(old_leaves[k].n);
+        for (idx, ol) in grp.iter().enumerate() {
+            let rn = usize::from(ol.n);
             let at = if l.keep {
-                group_of(g, by_gen, segs, &oldsegs[off..off + rn], &old_leaves[k])
+                group_of(g, by_gen, segs, &oldsegs[off..off + rn], ol)
                     .map_or(-1isize, |v| v as isize)
             } else {
                 -1
             };
-            l.keep = at >= 0 && (k == ref0 || at == l.g0 + (k - ref0) as isize);
-            if k == ref0 {
+            l.keep = at >= 0 && (idx == 0 || at == l.g0 + idx as isize);
+            if idx == 0 {
                 l.g0 = at;
             }
-            l.size += u32::from(old_leaves[k].n);
+            l.size += u32::from(ol.n);
             off += rn;
-            k += 1;
         }
-        l.nref = k - ref0;
         leaves.push(l);
+        ref0 += grp.len();
     }
     for l in &leaves {
         if l.keep {
@@ -389,15 +393,21 @@ fn chain_pages_needed(
     let rcap = root_cap() as usize;
     let ng = g.len();
     let (mut pages, mut i) = (0u64, 0usize);
-    while i < ng {
+    loop {
+        if i >= ng {
+            break;
+        }
         if keep_ref[i] >= 0 {
             i += 1;
             continue;
         }
         let mut used = 0u32;
-        while i < ng && keep_ref[i] < 0 && used + g[i].n <= lcap {
-            used += g[i].n;
-            i += 1;
+        for idx in i..ng {
+            if keep_ref[idx] >= 0 || used + g[idx].n > lcap {
+                break;
+            }
+            used += g[idx].n;
+            i = idx + 1;
         }
         pages += 1;
     }
@@ -419,15 +429,11 @@ fn chain_pages_needed(
         };
         let m = (next_leaf0 - oi.leaf0) as usize;
         let found = leaf_to_g[oi.leaf0 as usize];
-        let mut matched = m * 2 >= rcap
+        let matched = m * 2 >= rcap
             && found >= pos as isize
             && (found as usize) + m <= ng
-            && !(below != INVALID_BLOCK_NUMBER && oi.r.blk >= below);
-        let mut t = 1usize;
-        while matched && t < m {
-            matched = keep_ref[found as usize + t] == (oi.leaf0 as usize + t) as i32;
-            t += 1;
-        }
+            && !(below != INVALID_BLOCK_NUMBER && oi.r.blk >= below)
+            && (1..m).all(|t| keep_ref[found as usize + t] == (oi.leaf0 as usize + t) as i32);
         if !matched {
             continue;
         }
@@ -609,7 +615,10 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_write(
         let mut kept = vec![false; old_leaves.len()];
         let mut kept_inner = vec![false; old_inner.len()];
         let mut i = 0usize;
-        while i < g.len() {
+        loop {
+            if i >= g.len() {
+                break;
+            }
             if keep_ref[i] >= 0 {
                 let kr = keep_ref[i] as usize;
                 o.refs.push(old_leaves[kr]);
@@ -617,10 +626,7 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_write(
                 i += 1;
                 continue;
             }
-            let mut j = i;
-            while j < g.len() && keep_ref[j] < 0 {
-                j += 1;
-            }
+            let j = i + keep_ref[i..g.len()].iter().take_while(|&&r| r < 0).count();
             o.put_leaves(seg_slice, &g, i, j)?;
             i = j;
         }

@@ -76,7 +76,10 @@ pub(crate) unsafe fn sift_rs_f1_scan_resolve_ordinal(
     }
     let (seg_slice, c) = unsafe { (segs, &mut *cursor) };
     c.comparisons += 2;
-    while ordinal < c.first && c.index > 0 {
+    loop {
+        if ordinal >= c.first || c.index <= 0 {
+            break;
+        }
         c.index -= 1;
         c.first = c
             .first
@@ -291,9 +294,7 @@ pub(crate) unsafe fn sift_rs_f1_build_verdict(
     anyvisible: bool,
     mvcc: bool,
     snap: *mut sift_abi::HostSnap,
-    verdict_out: *mut i32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<i32, sift_host::SiftError> {
     unsafe {
         let r = &*rv;
         let verdict = if mvcc {
@@ -313,10 +314,11 @@ pub(crate) unsafe fn sift_rs_f1_build_verdict(
                     if !committed {
                         if sift_t1_xid_in_progress(r.xmin) {
                             if anyvisible {
-                                *verdict_out = BUILD_LIVE;
-                                return SiftStatus::Ok;
+                                return Ok(BUILD_LIVE);
                             }
-                            crate::try_status!(sift_t1_xact_wait_try(rel, r.xmin, err));
+                            sift_pg_base::guard::call_host(|eb| {
+                                sift_t1_xact_wait_try(rel, r.xmin, eb)
+                            })?;
                             if !sift_t1_xid_did_commit(r.xmin) {
                                 skip = true;
                             }
@@ -342,8 +344,7 @@ pub(crate) unsafe fn sift_rs_f1_build_verdict(
                 }
             }
         };
-        *verdict_out = verdict;
-        SiftStatus::Ok
+        Ok(verdict)
     }
 }
 pub(crate) fn sift_rs_f1_gscan_block_start(tids: &[CItemPointer], n: u32, vblock: u32) -> u32 {

@@ -443,7 +443,10 @@ pub(crate) fn live2_changed_pages_rs(
     let mut cur = [0u8; SIFT_PAGE_PAYLOAD];
     let p0 = payload_page(lo);
     let mut b = lo;
-    while b < hi {
+    loop {
+        if b >= hi {
+            break;
+        }
         let n = ((hi - b) as usize).min(SIFT_PAGE_PAYLOAD - payload_off(b));
         live_copy_rs(l, b, n as u64, cur.as_mut_ptr())?;
         let s_off = (b - lo) as usize;
@@ -454,7 +457,10 @@ pub(crate) fn live2_changed_pages_rs(
 }
 pub(crate) fn live2_copy_into_edit(e: &LiveEdit, lo: u64, src: &[u8]) {
     let (end, mut at) = (lo + src.len() as u64, lo);
-    while at < end {
+    loop {
+        if at >= end {
+            break;
+        }
         let n = ((end - at) as usize).min(SIFT_PAGE_PAYLOAD - payload_off(at));
         let s_off = (at - lo) as usize;
         unsafe { sift_pg_base::guard::copy_opt(src.as_ptr().add(s_off), e.at(at), n) };

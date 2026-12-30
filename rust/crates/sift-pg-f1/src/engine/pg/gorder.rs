@@ -12,7 +12,7 @@ use crate::core::store_card::SiftSrcLayoutC;
 pub(crate) use crate::engine::BT_EQUAL;
 use crate::engine::gorder::GWalkHostCbs;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{list_len, list_nth_ptr, rel_meta_info};
+use crate::root::pg_callbacks::{list_len, list_pair, rel_meta_info};
 pub(crate) use crate::scan::SIFT_CORDER_MAX_ROWS;
 use crate::scan::{SIFT_GORD_PIN_MAX, SiftColZoneTestC};
 use crate::store_run::sift_f1_att_leaf;
@@ -195,7 +195,7 @@ pub(crate) unsafe fn cmp_clause(
     if ni.0 != TAG_OPER_EXPR || unsafe { list_len(ni.3.cast()) } != 2 {
         return Ok(0);
     }
-    let (a0, a1) = unsafe { (list_nth_ptr(ni.3.cast(), 0), list_nth_ptr(ni.3.cast(), 1)) };
+    let (a0, a1) = unsafe { list_pair(ni.3.cast()) };
     let i0 = unsafe { pg::inspect_node(a0.cast()) }.unwrap_or_default();
     let i1 = unsafe { pg::inspect_node(a1.cast()) }.unwrap_or_default();
     let swap = i0.0 == TAG_CONST;
@@ -230,7 +230,7 @@ pub(crate) unsafe fn pin_values(
     if ni.0 != TAG_SAO_EXPR {
         return Ok(usize::from(strat == BT_EQUAL));
     }
-    let (a0, a1) = unsafe { (list_nth_ptr(ni.3.cast(), 0), list_nth_ptr(ni.3.cast(), 1)) };
+    let (a0, a1) = unsafe { list_pair(ni.3.cast()) };
     let vi = unsafe { pg::inspect_node(a0.cast()) }.unwrap_or_default();
     let ci = unsafe { pg::inspect_node(a1.cast()) }.unwrap_or_default();
     if !ni.4
@@ -336,9 +336,7 @@ unsafe fn gw_prepare_quals(
             let p = unsafe { &mut *hp.cast::<WalkHost>() };
             let sh = unsafe { &*p.sh };
             let mut rest: *mut c_void = ptr::null_mut();
-            let nc = unsafe { list_len(sh.clauses) };
-            for ci in 0..nc {
-                let q = unsafe { list_nth_ptr(sh.clauses, ci) };
+            for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sh.clauses.cast()) } {
                 let mut said = p.bounded.contains(&q);
                 for i in 0..p.bound.npin as usize {
                     if !said && p.bound.pinleaf[i] == grouped && p.pinned[i] == q {

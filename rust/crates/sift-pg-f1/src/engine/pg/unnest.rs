@@ -25,7 +25,7 @@ pub(crate) use crate::execution_kernels::agg_abi::{
 use crate::execution_kernels::unnest_plan_ffi::CSiftUnEmit;
 use crate::host::sift_agg_class;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{list_len, list_nth_ptr, pg_error, rel_meta_info};
+use crate::root::pg_callbacks::{pg_error, rel_meta_info};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
@@ -258,9 +258,7 @@ pub(crate) unsafe fn un_heap_expr(
     drop(_old_mcxt);
     st?;
     let rpv = unsafe { pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 0, p0: e).try_run()? };
-    let n = unsafe { list_len(rpv.p1.cast()) };
-    for i in 0..n {
-        let v = unsafe { list_nth_ptr(rpv.p1.cast(), i) };
+    for v in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(rpv.p1.cast()) } {
         let vi = unsafe { pg::inspect_node(v.cast()) }.unwrap_or_default();
         un_heap_att(u, vi.8 as i16);
     }

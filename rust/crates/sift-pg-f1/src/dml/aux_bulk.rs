@@ -77,7 +77,7 @@ unsafe extern "C" fn tv_step_dir_cb(arg: *mut c_void) {
             refresh_rs(rel, st.cast())?;
             let dir: *const c_void = rd_at(st, rel_off::DIR);
             let nsegs = rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize;
-            let segs: *const CSiftSegEntry = ptr_at(dir.cast_mut().cast(), dir_off::SEGS).cast();
+            let segs: *const CSiftSegEntry = ptr_at(dir.cast(), dir_off::SEGS).cast();
             tv.segs.clear();
             tv.segs.extend(
                 opt_slice(segs, nsegs)
@@ -320,8 +320,7 @@ pub(crate) fn key_state_rs(
             Vec::with_capacity(nsegs);
         let mut pt = 0.0f64;
         let res: Result<(), SiftError> = (|| {
-            let dir_segs: *const CSiftSegEntry =
-                ptr_at(dir.cast_mut().cast(), dir_off::SEGS).cast();
+            let dir_segs: *const CSiftSegEntry = ptr_at(dir.cast(), dir_off::SEGS).cast();
             for (i, e) in opt_slice(dir_segs, nsegs).iter().enumerate() {
                 if e.kind != SIFT_SEG_IMMUTABLE {
                     continue;
@@ -332,7 +331,7 @@ pub(crate) fn key_state_rs(
                 }
                 let s = crate::dml::stor_direct::cseg_open(
                     rel.cast(),
-                    (e as *const CSiftSegEntry).cast_mut().cast(),
+                    (e as *const CSiftSegEntry).cast(),
                     cx,
                 )?;
                 ks.units += i64::from(rd_at::<u32>(s, col_off::SEG_NSB));
@@ -457,8 +456,7 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut sift_abi::HostCallI
                     refresh_rs(rel, st.cast())?;
                     let dir: *const c_void = rd_at(st, rel_off::DIR);
                     let nsegs = rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize;
-                    let segs: *const CSiftSegEntry =
-                        ptr_at(dir.cast_mut().cast(), dir_off::SEGS).cast();
+                    let segs: *const CSiftSegEntry = ptr_at(dir.cast(), dir_off::SEGS).cast();
                     for &e in opt_slice(segs, nsegs) {
                         let mut v = [0usize; 12];
                         let mut nl = [false; 12];
@@ -466,7 +464,7 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut sift_abi::HostCallI
                         if e.kind == SIFT_SEG_IMMUTABLE {
                             let s = crate::dml::stor_direct::cseg_open(
                                 rel.cast(),
-                                (&raw const e).cast_mut().cast(),
+                                (&raw const e).cast(),
                                 ptr::null_mut(),
                             )?;
                             let step: Result<(), SiftError> = (|| {
@@ -508,7 +506,11 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut sift_abi::HostCallI
                             v[1] = text_datum(kind_str)?;
                             nl[2..12].fill(true);
                             if (u32::from(e.flags) & SIFT_TBL_SEG_WBUF as u32) != 0 {
-                                let mut seg = sift_pg_base::req!(CSiftTblSeg; gen_id: e.generation, hdr: e.header_blk);
+                                let mut seg = CSiftTblSeg {
+                                    gen_id: e.generation,
+                                    hdr: e.header_blk,
+                                    ..Default::default()
+                                };
                                 crate::dml::stor_direct::reset_segment(
                                     rel.cast(),
                                     (&raw mut seg).cast(),
@@ -732,8 +734,7 @@ pub(crate) fn path_stats_rs(
             unsafe { sift_col_leaf_stats_init(p.cast()) };
         }
         let lcols: *const u8 = unsafe { rd_at(schema, col_off::SCHEMA_COLS) };
-        let dir_segs: *const CSiftSegEntry =
-            unsafe { ptr_at(dir.cast_mut().cast(), dir_off::SEGS).cast() };
+        let dir_segs: *const CSiftSegEntry = unsafe { ptr_at(dir.cast(), dir_off::SEGS).cast() };
         for i in 0..metas.len() {
             if metas[i].kind != SIFT_SEG_IMMUTABLE {
                 continue;

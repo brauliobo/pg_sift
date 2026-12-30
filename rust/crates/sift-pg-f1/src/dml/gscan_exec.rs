@@ -127,10 +127,7 @@ unsafe extern "C" fn gscan_vis_pg(arg: *mut c_void, blk: u32, om: *mut u64) -> c
 fn ensure_window_rs(g: &mut GscanState, pos: u32, col: usize) -> Result<u32, SiftError> {
     unsafe {
         let windowed = if g.vec[col].n == u32::MAX {
-            crate::dml::stor_direct::col_leaf_windowed(
-                col as i64,
-                (&raw const g.unit).cast_mut().cast(),
-            )? != 0
+            crate::dml::stor_direct::col_leaf_windowed(col as i64, (&raw const g.unit).cast())? != 0
         } else {
             g.vwin[col]
         };
@@ -152,7 +149,7 @@ fn ensure_window_rs(g: &mut GscanState, pos: u32, col: usize) -> Result<u32, Sif
             if windowed {
                 crate::dml::stor_direct::col_read_rows(
                     col as i64,
-                    (&raw const g.unit).cast_mut().cast(),
+                    (&raw const g.unit).cast(),
                     (&raw mut rd).cast(),
                     g.wincxt.cast(),
                     u64::from(g.win_lo),
@@ -162,8 +159,8 @@ fn ensure_window_rs(g: &mut GscanState, pos: u32, col: usize) -> Result<u32, Sif
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.unitcxt.cast());
                 let r = crate::dml::stor_direct::col_read(
                     col as i64,
-                    (&raw const g.unit).cast_mut().cast(),
-                    ptr::null_mut(),
+                    (&raw const g.unit).cast(),
+                    ptr::null(),
                     (&raw mut rd).cast(),
                 );
                 drop(_old_mcxt);
@@ -278,14 +275,13 @@ fn cache_sb_rs(g: &mut GscanState, sb: u32) -> Result<(), SiftError> {
                 )?;
                 while crate::dml::stor_direct::col_next(src, (&raw mut unit).cast())? != 0 {
                     crate::dml::stor_direct::col_sel_all(
-                        (&raw const unit).cast_mut().cast(),
+                        (&raw const unit).cast(),
                         (&raw mut sel).cast(),
                     )?;
                     let n = sel.count;
                     let ix = if g.point {
-                        crate::dml::stor_direct::col_unit_index(
-                            (&raw const unit).cast_mut().cast(),
-                        )? as usize as *mut u8
+                        crate::dml::stor_direct::col_unit_index((&raw const unit).cast())? as usize
+                            as *mut u8
                     } else {
                         ptr::null_mut()
                     };
@@ -300,8 +296,8 @@ fn cache_sb_rs(g: &mut GscanState, sb: u32) -> Result<(), SiftError> {
                         tid.resize(n.max(1) as usize, CItemPointerData::new(0, 0));
                         ord.resize(n as usize + SIFT_COL_IDXPAD, 0);
                         crate::dml::stor_direct::col_tids(
-                            (&raw const unit).cast_mut().cast(),
-                            (&raw const sel).cast_mut().cast(),
+                            (&raw const unit).cast(),
+                            (&raw const sel).cast(),
                             tid.as_mut_ptr().cast(),
                         )?;
                         sift_col_sel_idx((&raw const sel).cast(), ord.as_mut_ptr());
@@ -420,12 +416,13 @@ pub(crate) fn find_tid_rs(
                 u.n,
                 vb,
             );
-            let mut j = start as usize;
-            while j < u.n as usize && u.tid[j].block() == vb {
+            for j in start as usize..u.n as usize {
+                if u.tid[j].block() != vb {
+                    break;
+                }
                 if u.tid[j].ip_posid == tid.ip_posid {
                     return Ok(Some((k, u.ord[j])));
                 }
-                j += 1;
             }
         }
         Ok(None)
@@ -449,8 +446,7 @@ pub(crate) fn gscan_begin_rs(
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cxt.cast()) };
     let res = (|| -> Result<*mut GscanState, SiftError> {
         let nsegs: c_int = unsafe { rd_at(dir, dir_off::NSEGS) };
-        let segs_p: *const CSiftSegEntry =
-            unsafe { ptr_at(dir.cast_mut().cast(), dir_off::SEGS).cast() };
+        let segs_p: *const CSiftSegEntry = unsafe { ptr_at(dir.cast(), dir_off::SEGS).cast() };
         let own: *mut u8 = if point {
             let mut n = 0i64;
             for s in unsafe { sift_pg_base::guard::opt_slice(segs_p, nsegs.max(0) as usize) } {
@@ -535,10 +531,10 @@ pub(crate) fn gscan_begin_rs(
             let nc = unsafe { rd_at::<c_int>(sc, col_off::SCHEMA_NCOLS).max(0) as usize };
             let src = crate::dml::stor_direct::col_open_table(
                 rel,
-                sc.cast_mut().cast(),
+                sc.cast(),
                 own.cast(),
                 layouts.as_mut_ptr().cast(),
-                (&raw const vis).cast_mut().cast(),
+                (&raw const vis).cast(),
                 cxt.cast(),
                 u64::from(sbs),
             )? as usize as *mut crate::abi::src::SiftColSourceC;
@@ -719,10 +715,11 @@ pub(crate) fn gscan_block_rs(
                 n as u32,
                 vblock,
             ) as usize;
-            let mut last = first;
-            while last < n && gs.cu[k].tid[last].block() == vblock {
-                last += 1;
-            }
+            let last = first
+                + gs.cu[k].tid[first..n]
+                    .iter()
+                    .take_while(|t| t.block() == vblock)
+                    .count();
             for j in first..last {
                 let tid = gs.cu[k].tid[j];
                 if !offmask.is_null() && !sift_col_bit_test(offmask, u32::from(tid.ip_posid) - 1) {
@@ -827,7 +824,7 @@ pub(crate) fn gscan_nav_io_impl(
             let sel_res = (|| -> Result<u32, SiftError> {
                 let mut sel = CSiftColSelRaw::default();
                 crate::dml::stor_direct::col_sel_all(
-                    (&raw const gs.unit).cast_mut().cast(),
+                    (&raw const gs.unit).cast(),
                     (&raw mut sel).cast(),
                 )?;
                 let n = sel.count;
@@ -835,8 +832,8 @@ pub(crate) fn gscan_nav_io_impl(
                     .resize(n.max(1) as usize, CItemPointerData::new(0, 0));
                 gs.ord.resize(n as usize + SIFT_COL_IDXPAD, 0);
                 crate::dml::stor_direct::col_tids(
-                    (&raw const gs.unit).cast_mut().cast(),
-                    (&raw const sel).cast_mut().cast(),
+                    (&raw const gs.unit).cast(),
+                    (&raw const sel).cast(),
                     gs.tids.as_mut_ptr().cast(),
                 )?;
                 unsafe { sift_col_sel_idx((&raw const sel).cast(), gs.ord.as_mut_ptr()) };

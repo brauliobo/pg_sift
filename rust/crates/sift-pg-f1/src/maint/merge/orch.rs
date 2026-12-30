@@ -136,29 +136,27 @@ pub(crate) unsafe fn sift_rs_maint_pick_ov_runs(
             }
         }
         let (mut longest, mut lat, mut s) = (0usize, 0usize, 0usize);
-        while s < m_u {
-            let mut end = s;
-            while end < m_u && is_ov(&*ents.add(end)) {
-                end += 1;
+        loop {
+            if s >= m_u {
+                break;
             }
+            let end = s + (s..m_u).take_while(|&k| is_ov(&*ents.add(k))).count();
             if end - s > longest {
                 longest = end - s;
                 lat = s;
             }
-            let mut i = s;
-            while i + fi <= end {
+            for i in s..=end.saturating_sub(fi) {
+                if i + fi > end {
+                    break;
+                }
                 if same_tier_cb(pol, ents.add(i), fi as i32) {
-                    let mut kk = fi;
-                    while kk < 2 * fi
-                        && i + kk < end
-                        && same_tier_cb(pol, ents.add(i), (kk + 1) as i32)
-                    {
-                        kk += 1;
-                    }
+                    let kk = fi
+                        + (fi..(2 * fi).min(end - i))
+                            .take_while(|&k| same_tier_cb(pol, ents.add(i), (k + 1) as i32))
+                            .count();
                     sift_pg_base::guard::copy_opt(ents.add(i), sel, kk);
                     return kk as i32;
                 }
-                i += 1;
             }
             s = end + 1;
         }
@@ -720,8 +718,7 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                     }
                     let nrows = (*b).nrows;
                     let st = (nrows / 256).max(1);
-                    let mut fr = 0u32;
-                    while fr < nrows {
+                    for fr in (0..nrows).step_by(SCOPE_RUN_SLICE as usize) {
                         let chunk = (fr + SCOPE_RUN_SLICE).min(nrows) - fr;
                         for s in 0..ns {
                             let fk = &*(*b).col.add(*fk_leaves.add(s) as usize);
@@ -752,7 +749,10 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                             let scols = *scope_cols.add(s);
                             if is_sample {
                                 let mut e = 0u32;
-                                while e < nn {
+                                loop {
+                                    if e >= nn {
+                                        break;
+                                    }
                                     sift_rs_colsort_sample_put_scoped(
                                         sorter.cast(),
                                         b,
@@ -780,7 +780,6 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                         if !is_sample && let Some(cb) = peak_cb {
                             cb();
                         }
-                        fr += SCOPE_RUN_SLICE;
                     }
                     sampled += u64::from(nrows);
                 }

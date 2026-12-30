@@ -188,7 +188,10 @@ unsafe fn emit_tids(
         let mut last = u32::MAX;
         let mut k = 0u32;
         let mut eb = SiftErrBuf::default();
-        while k < n {
+        loop {
+            if k >= n {
+                break;
+            }
             let (u, e) = next_tid_unit_run(seg, tids, n, k, &mut last, &mut has)?;
             let run_len = e - k;
             let clean = if emit && bit_test(keep, u) && !(c.others && run_len > SIFT_CTID_FILTER) {
@@ -352,19 +355,21 @@ unsafe fn intersect_tids(
         let mut has = vec![0u64; nw];
         let mut last = u32::MAX;
         let mut k = 0u32;
-        while k < n {
+        loop {
+            if k >= n {
+                break;
+            }
             let (_, e) = next_tid_unit_run(seg, tids, n, k, &mut last, &mut has)?;
             k = e;
         }
         let nrun = nptid - c.prun;
         let run = ptid.add(c.prun as usize);
-        let (mut m, mut j) = (0u32, 0u32);
+        let tslice = crate::guard::opt_slice(tids, n as usize);
+        let (mut m, mut j) = (0u32, 0usize);
         for i in 0..nrun {
             let ri = *run.add(i as usize);
-            while j < n && *tids.add(j as usize) < ri {
-                j += 1;
-            }
-            if j < n && *tids.add(j as usize) == ri {
+            j += tslice[j..].iter().take_while(|&&t| t < ri).count();
+            if j < tslice.len() && tslice[j] == ri {
                 *run.add(m as usize) = ri;
                 m += 1;
             }
@@ -392,10 +397,13 @@ unsafe fn next_tid_unit_run(
         } else {
             listed_unit(seg, tk)?
         };
-        let mut e = k + 1;
-        while e < n && block_sb(key_block(*tids.add(e as usize))) == sb {
-            e += 1;
-        }
+        let tslice = crate::guard::opt_slice(tids, n as usize);
+        let e = k
+            + 1
+            + tslice[(k + 1) as usize..]
+                .iter()
+                .take_while(|&&t| block_sb(key_block(t)) == sb)
+                .count() as u32;
         has[(u >> 6) as usize] |= 1u64 << (u & 63);
         *last = u;
         Ok((u, e))

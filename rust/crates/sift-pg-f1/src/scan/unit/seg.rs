@@ -293,7 +293,10 @@ pub(crate) unsafe fn sift_rs_col_zone(
     unsafe {
         let (cu, mut z) = ((*unit).priv_ptr as *mut ColUnitC, SiftCZoneC::default());
         if !(*cu).seg.is_null() {
-            crate::try_status!(cseg_zone_try((*cu).seg, col, (*cu).u, &mut z, err));
+            let st = cseg_zone_try((*cu).seg, col, (*cu).u, &mut z, err);
+            if st != SiftStatus::Ok {
+                return st;
+            }
         } else {
             z = *(*cu).mzones.add(col as usize);
         }
@@ -429,7 +432,10 @@ pub unsafe fn sift_rs_col_unit_seg_ktab(
             return SiftStatus::Ok;
         }
         let mut kt = ptr::null();
-        crate::try_status!(status_of(cseg_ktab_try((*cu).seg, col, &mut kt), err));
+        let st = status_of(cseg_ktab_try((*cu).seg, col, &mut kt), err);
+        if st != SiftStatus::Ok {
+            return st;
+        }
         if kt.is_null() {
             *out = ptr::null();
             return SiftStatus::Ok;

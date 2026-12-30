@@ -1,4 +1,3 @@
-use crate::common::host_out;
 use crate::keycols::{
     SIFT_SHRED_MAX_SPEC_BYTES, append_name, auto_list_body, cstr_to_str, get_opt_string,
     key_shaped_impl, point_key_impl, set_opt, sift_r3_kc_auto_paths_jsonb,
@@ -122,9 +121,7 @@ pub(crate) unsafe fn auto_array_specs_impl(
             return Ok(String::new());
         }
         let mut cands = [ArrCandResC::default(); ARR_MAX_CANDS];
-        let n: c_int = host_out(0, |output, err| {
-            sift_r3_kc_arr_sample(heap, index, sample, cands.as_mut_ptr(), output, err)
-        })?;
+        let n = sift_r3_kc_arr_sample(heap, index, sample, cands.as_mut_ptr())?;
         if n == 0 {
             return Ok(String::new());
         }
@@ -207,9 +204,7 @@ unsafe fn sample_cube_cands(
     heap: *mut sift_abi::HostRel,
     cands: &mut [CubeCandC],
 ) -> Result<c_int, SiftError> {
-    host_out(0, |output, err| unsafe {
-        sift_r3_kc_cube_sample(heap, cands.as_mut_ptr(), cands.len() as i32, output, err)
-    })
+    unsafe { sift_r3_kc_cube_sample(heap, cands.as_mut_ptr(), cands.len() as i32) }
 }
 pub unsafe fn sift_rs_col_auto_arrlen(index: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe {
@@ -259,13 +254,7 @@ pub unsafe fn sift_rs_col_auto_rows(
             return Ok(());
         }
         let mut pr = [RowsPairC::default(); SIFT_PAGG_MAX_RDIMS * SIFT_PAGG_MAX_RDIMS];
-        sift_pg_base::host_result!(sift_r3_kc_rows_sample(
-            heap,
-            top.as_ptr(),
-            m as i32,
-            nst,
-            pr.as_mut_ptr()
-        ))?;
+        sift_r3_kc_rows_sample(heap, top.as_ptr(), m as i32, nst, pr.as_mut_ptr())?;
         let mut best: Option<(usize, usize)> = None;
         for x in 0..m {
             for y in (x + 1)..m {

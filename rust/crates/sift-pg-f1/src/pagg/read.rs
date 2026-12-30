@@ -544,22 +544,16 @@ pub(crate) fn mirror_inner(
     if !blob.is_empty() {
         let (entries, mut p) = read_dir(s, blob, SIFT_PAGG_MAX_DIMS, true)?;
         for (lf, blen) in entries {
-            let mut k = 0usize;
-            while k < (spec.ndims as usize) {
+            let Some(k) = (0..spec.ndims as usize).position(|k| {
                 let dm = &spec.dim[k];
-                let hit = if dm.cal {
+                if dm.cal {
                     lf >= SIFT_PAGG_CAL && (lf % SIFT_PAGG_CAL) == i32::from(dm.leaf)
                 } else {
                     i32::from(dm.leaf) == lf
-                };
-                if hit {
-                    break;
                 }
-                k += 1;
-            }
-            if k == (spec.ndims as usize) {
+            }) else {
                 return None;
-            }
+            };
             let (_, meas) = peek_dim(s, &p[..blen])?;
             p = &p[blen..];
             let idx = out.ndims as usize;

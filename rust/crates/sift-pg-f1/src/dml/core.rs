@@ -178,7 +178,7 @@ fn is_wbuf_seg(kind: u32, flags: u32) -> bool {
 }
 pub(super) fn find_open_wbuf(dir: *const c_void) -> Option<(usize, u64, u32, u32)> {
     let nsegs = unsafe { rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize };
-    let segs: *const CSiftSegEntry = unsafe { ptr_at(dir.cast_mut().cast(), dir_off::SEGS).cast() };
+    let segs: *const CSiftSegEntry = unsafe { ptr_at(dir.cast(), dir_off::SEGS).cast() };
     for (i, s) in unsafe { opt_slice(segs, nsegs) }.iter().enumerate() {
         if u32::from(s.kind) == SIFT_SEG_WBUF_OPEN as u32
             && is_wbuf_seg(u32::from(s.kind), u32::from(s.flags))
@@ -278,8 +278,7 @@ pub(crate) fn refresh_full_rs(
         sift_cdict_retire(rel.cast(), dir.cast());
         wr_at::<bool>(st, rel_off::INITIALIZED, true);
     }
-    let segs_p: *const CSiftSegEntry =
-        unsafe { ptr_at(dir.cast_mut().cast(), dir_off::SEGS).cast() };
+    let segs_p: *const CSiftSegEntry = unsafe { ptr_at(dir.cast(), dir_off::SEGS).cast() };
     let mut new_indices = Vec::new();
     let mut new_gens = Vec::new();
     for (i, s) in unsafe { opt_slice(segs_p, nsegs) }.iter().enumerate() {
@@ -514,7 +513,7 @@ fn create_wbuf_rs(
                 let lkb = f1_opt_int_rs(st_opts(st), SIFT_TBL_OPT_WRITE_BUFFER_LIMIT);
                 if let Some((idx, _, _, _)) = act {
                     let segs: *const CSiftSegEntry =
-                        unsafe { ptr_at(dir.cast_mut().cast(), dir_off::SEGS).cast() };
+                        unsafe { ptr_at(dir.cast(), dir_off::SEGS).cast() };
                     old_seg = unsafe { *segs.add(idx) };
                     had_old = true;
                 }

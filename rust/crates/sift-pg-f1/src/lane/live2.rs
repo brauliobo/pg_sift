@@ -133,7 +133,11 @@ pub unsafe fn sift_live2_write(
             let dirty_len = align8_u64(u64::from(nsb).div_ceil(8));
             let rowbytes = sift_spool_len(rows);
             let mut refs = sift_spool_len(regions) / size_of::<CSiftLive2RegionRef>() as u64;
-            let mut h = sift_pg_base::req!(SiftLive2HeaderDataC; nsb, nslots);
+            let mut h = SiftLive2HeaderDataC {
+                nsb,
+                nslots,
+                ..Default::default()
+            };
             h.reg_off = size_of::<SiftLive2HeaderDataC>() as u64
                 + dirty_len
                 + if fields {
@@ -181,11 +185,12 @@ pub unsafe fn sift_live2_write(
                     .try_call()?;
                 refs -= 1;
             }
-            let (mut end, mut i) = (0u64, 0u32);
+            let mut end = 0u64;
             let mut offsets = [0u64; 256];
-            while i <= nsb {
-                let n = ((nsb + 1 - i) as usize).min(offsets.len());
-                for slot in offsets.iter_mut().take(n) {
+            for base in (0..=nsb).step_by(offsets.len()) {
+                let n = ((nsb - base) as usize + 1).min(offsets.len());
+                for (k, slot) in offsets.iter_mut().take(n).enumerate() {
+                    let i = base + k as u32;
                     if rref.after == i {
                         end = rref.end;
                         rref.after = u32::MAX;
@@ -196,7 +201,6 @@ pub unsafe fn sift_live2_write(
                         }
                     }
                     *slot = end;
-                    i += 1;
                 }
                 let ob = crate::guard::opt_slice(offsets.as_ptr().cast::<u8>(), n * 8);
                 em.emit(ob)?;
@@ -215,7 +219,11 @@ pub unsafe fn sift_live2_write(
             sift_spool_close(rows);
             em.emit_zeros(u64::from(nslots) * 4)?;
             if bcap > 0 {
-                let bh = sift_pg_base::req!(SiftLive2BoundsHdrC; magic: SIFT_LIVE2_BOUNDS_MAGIC, cap: bcap);
+                let bh = SiftLive2BoundsHdrC {
+                    magic: SIFT_LIVE2_BOUNDS_MAGIC,
+                    cap: bcap,
+                    ..Default::default()
+                };
                 em.emit_zeros(bnd_off - base_bytes)?;
                 let bhb = crate::guard::opt_slice(
                     ptr::from_ref(&bh).cast::<u8>(),
@@ -389,18 +397,19 @@ pub unsafe fn sift_live2_set_dead(
                 live2_changed_pages_rs(&l, lo, hi, src, &mut changed)?;
             }
             let (mut p, mut header_done) = (p0, false);
-            while p <= p1 && lo < hi {
+            loop {
+                if p > p1 || lo >= hi {
+                    break;
+                }
                 if !changed[(p - p0) as usize] {
                     p += 1;
                     continue;
                 }
-                let mut q = p;
-                while q < p1
-                    && changed[(q + 1 - p0) as usize]
-                    && ((q + 1 - p) as usize) < MAX_GENERIC_XLOG_PAGES
-                {
-                    q += 1;
-                }
+                let max_extra = ((p1 - p) as usize).min(MAX_GENERIC_XLOG_PAGES - 1);
+                let mut q = p + changed[(p + 1 - p0) as usize..(p + 1 - p0) as usize + max_extra]
+                    .iter()
+                    .take_while(|&&c| c)
+                    .count() as u32;
                 let mut more = ((q + 1)..=p1).any(|r| changed[(r - p0) as usize]);
                 if is_final && !more && p > 0 && (q - p + 1) as usize == MAX_GENERIC_XLOG_PAGES {
                     q -= 1;
@@ -568,18 +577,19 @@ pub unsafe fn sift_live2_set_bounds(
                 let mut changed = vec![false; (p1 - p0 + 1) as usize];
                 live2_changed_pages_rs(&l, ent_lo, ent_hi, ent_slice, &mut changed)?;
                 let mut p = p0;
-                while p <= p1 {
+                loop {
+                    if p > p1 {
+                        break;
+                    }
                     if !changed[(p - p0) as usize] {
                         p += 1;
                         continue;
                     }
-                    let mut q = p;
-                    while q < p1
-                        && changed[(q + 1 - p0) as usize]
-                        && ((q + 1 - p) as usize) < MAX_GENERIC_XLOG_PAGES
-                    {
-                        q += 1;
-                    }
+                    let max_extra = ((p1 - p) as usize).min(MAX_GENERIC_XLOG_PAGES - 1);
+                    let q = p + changed[(p + 1 - p0) as usize..(p + 1 - p0) as usize + max_extra]
+                        .iter()
+                        .take_while(|&&c| c)
+                        .count() as u32;
                     live2_write_run_rs(&l, ent_lo, ent_hi, ent_slice, p, q, false)?;
                     p = q + 1;
                 }

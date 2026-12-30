@@ -276,19 +276,25 @@ pub unsafe fn list_len(lst: *mut PgList) -> i32 {
     };
     r.i32s_2
 }
-pub(crate) unsafe fn list_nth_oid(lst: *mut PgList, idx: i32) -> u32 {
-    let mut r = pg_leaf!(RootFormat; i32s_0: 15, p0: lst, i32s_2: idx);
+#[inline]
+pub(crate) unsafe fn list_at(lst: *const PgList, idx: i32) -> *mut sift_abi::PgNode {
+    if idx < 0 {
+        return ptr::null_mut();
+    }
     unsafe {
-        let _ = r.try_call();
-    };
-    r.u32s_1
+        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(lst.cast()).nth(idx as usize)
+    }
+    .unwrap_or(ptr::null_mut())
 }
-pub unsafe fn list_nth_ptr(lst: *mut PgList, idx: i32) -> *mut c_void {
-    let mut r = pg_leaf!(RootFormat; i32s_0: 8, p0: lst, i32s_2: idx);
-    unsafe {
-        let _ = r.try_call();
-    };
-    r.p1
+#[inline]
+pub(crate) unsafe fn list_pair(
+    lst: *const PgList,
+) -> (*mut sift_abi::PgNode, *mut sift_abi::PgNode) {
+    let mut it = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(lst.cast()) };
+    (
+        it.next().unwrap_or(ptr::null_mut()),
+        it.next().unwrap_or(ptr::null_mut()),
+    )
 }
 pub(crate) unsafe fn list_member_oid(lst: *mut PgList, oid: u32) -> bool {
     unsafe { crate::pg::externs::list_member_oid(lst.cast(), oid) }

@@ -134,19 +134,12 @@ unsafe fn gmem_sort_range(
             return Ok(());
         }
         let bstart = crate::guard::opt_slice((*g).bstart, (*g).nb as usize + 1);
-        let (mut l, mut h) = (0u32, (*g).nb);
-        while l < h {
-            let mid = l + (h - l) / 2;
-            if bstart[mid as usize + 1] <= from {
-                l = mid + 1;
-            } else {
-                h = mid;
+        let l = bstart[1..=(*g).nb as usize].partition_point(|&v| v <= from) as u32;
+        for b in l..(*g).nb {
+            if bstart[b as usize] >= to {
+                break;
             }
-        }
-        let mut b = l;
-        while b < (*g).nb && bstart[b as usize] < to {
             gmem_sort(&mut *(g), b, err)?;
-            b += 1;
         }
         Ok(())
     }
@@ -192,14 +185,8 @@ pub(crate) unsafe fn gmem_ranges_impl(
         }
         (*g).kmin = kmin;
         let range = (kmax as u64).wrapping_sub(kmin as u64);
-        let mut bits = 0i32;
-        while bits < 64 && (range >> bits) != 0 {
-            bits += 1;
-        }
-        let mut lg = 0i32;
-        while lg < 12 && (nv >> (lg + 6)) != 0 {
-            lg += 1;
-        }
+        let bits = (64 - range.leading_zeros()) as i32;
+        let lg = (32 - (nv >> 6).leading_zeros()).min(12) as i32;
         (*g).shift = (if bits > lg { bits - lg } else { 0 }).min(63);
         (*g).nb = if nv == 0 {
             0
@@ -317,11 +304,11 @@ pub(crate) unsafe fn gord_mem_text_impl(
                 let ei = &*ent.add(i);
                 let si = crate::guard::opt_slice(ei.s as *const u8, ei.len as usize);
                 let lim = (plen as usize).min(si.len());
-                let mut k = 0;
-                while k < lim && si[k] == s0[k] {
-                    k += 1;
-                }
-                plen = k as u32;
+                plen = si[..lim]
+                    .iter()
+                    .zip(&s0[..lim])
+                    .take_while(|(a, b)| a == b)
+                    .count() as u32;
             }
         }
         for (i, ei) in sift_pg_base::guard::opt_slice(ent, nv as usize)

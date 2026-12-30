@@ -11,10 +11,9 @@ use crate::abi::ws::{
     att_opfamily_try, delta_close_try, expr_type_try, expr_var_attno, f1_close_pg_try,
     f1_found_leaf_try, f1_idx_reader_ptr, f1_init_source_base, f1_open_estate, f1_owns_rel_try,
     f1_rel_close_try, f1_rel_open_try, f1_tbl_reader_ptr, get_attname_try, get_base_type_try,
-    get_typlenbyval_try, get_typtype_try, list_length, list_nth, open_reader_key_range_try,
-    rd_elems, rd_layout_try, rd_open_try, rd_select, rd_stats_try, rd_super, rel_tuples,
-    src_open_mid_try, src_open_post_try, srcfold_bounds_try, store_ops_register,
-    table_relation_size_try,
+    get_typlenbyval_try, get_typtype_try, open_reader_key_range_try, rd_elems, rd_layout_try,
+    rd_open_try, rd_select, rd_stats_try, rd_super, rel_tuples, src_open_mid_try,
+    src_open_post_try, srcfold_bounds_try, store_ops_register, table_relation_size_try,
 };
 use crate::common::invariant_err;
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -132,9 +131,10 @@ pub unsafe fn sift_f1_att_expr(
 ) -> *mut sift_abi::handles::Expr {
     unsafe {
         let exprs = (*lay).attexprs;
-        let len = list_length(exprs.cast());
-        if att >= 1 && att <= len {
-            list_nth(exprs.cast(), att - 1).cast()
+        if att >= 1 {
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::handles::Expr>(exprs.cast())
+                .nth((att - 1) as usize)
+                .unwrap_or(ptr::null_mut())
         } else {
             ptr::null_mut()
         }

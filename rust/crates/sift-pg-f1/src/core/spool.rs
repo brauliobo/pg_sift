@@ -328,7 +328,10 @@ fn ecur_read(c: &mut SiftEntCurC, out: &mut [SiftEntC]) -> u32 {
     unsafe {
         let (m, mut got) = (out.len(), 0usize);
         if c.seq {
-            while got < m && c.cur < c.nheap {
+            loop {
+                if got >= m || c.cur >= c.nheap {
+                    break;
+                }
                 let i = c.order[c.cur as usize] as usize;
                 let avail = (c.cnt[i] - c.pos[i]) as usize;
                 let k = (m - got).min(avail);
@@ -347,10 +350,13 @@ fn ecur_read(c: &mut SiftEntCurC, out: &mut [SiftEntC]) -> u32 {
             }
             return got as u32;
         }
-        while got < m && c.nlive > 0 {
+        for dst in out.iter_mut() {
+            if c.nlive == 0 {
+                break;
+            }
             let w = c.lose[0] as usize;
             let i = c.order[w] as usize;
-            out[got] = c.head[w];
+            *dst = c.head[w];
             got += 1;
             c.pos[i] += 1;
             if c.pos[i] == c.cnt[i] && c.left[i] > 0 {

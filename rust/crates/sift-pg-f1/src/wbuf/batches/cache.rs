@@ -242,18 +242,12 @@ unsafe fn set_settle(s: &mut BatchSetC, index: *mut sift_abi::HostRel) -> Result
             return Ok(false);
         }
         dk.sort_unstable();
-        let mut i = 0usize;
-        while i < dk.len() {
-            let sb = block_sb(key_block(dk[i]));
-            let mut j = i;
-            while j < dk.len() && block_sb(key_block(dk[j])) == sb {
-                j += 1;
-            }
+        for grp in dk.chunk_by(|&a, &b| block_sb(key_block(a)) == block_sb(key_block(b))) {
+            let sb = block_sb(key_block(grp[0]));
             let (pos, found) = set_find(s, sb);
             if found {
-                cbatch_mark_dead_try(*s.b.add(pos), dk.as_ptr().add(i), (j - i) as i32)?;
+                cbatch_mark_dead_try(*s.b.add(pos), grp.as_ptr(), grp.len() as i32)?;
             }
-            i = j;
         }
         s.serial = BCACHE.with(|cell| {
             let mut c = cell.borrow_mut();

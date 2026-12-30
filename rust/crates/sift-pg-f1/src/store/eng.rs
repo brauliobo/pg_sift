@@ -5,7 +5,6 @@ use sift_pg_base::pg::frame::global as pg_global;
 pub(crate) mod prelude {
     pub(crate) use crate::abi::src::SiftF1SrcC;
     pub(crate) use crate::abi::ws::{SiftColUnitC, SiftF1RelC};
-    pub(crate) use crate::c::sift_host_alloc;
     pub(crate) use crate::consts::SIFT_BLCKSZ;
     pub(crate) use crate::core::batch::sift_cbatch_create;
     pub(crate) use crate::core::ctest::{SiftCTestC, sift_ctest_make};
@@ -168,8 +167,11 @@ pub unsafe fn sift_xstamp_settle(s: &mut SiftXStampC) -> bool {
     if !xid_is_normal(s.next) {
         return false;
     }
-    let (mut x, mut i) = (s.base, 0usize);
-    while i < SIFT_XSTAMP_OPEN_MAX && (s.open >> i) != 0 {
+    let mut x = s.base;
+    for i in 0..SIFT_XSTAMP_OPEN_MAX {
+        if (s.open >> i) == 0 {
+            break;
+        }
         if ((s.open >> i) & 1) != 0 {
             match unsafe { sift_xid_state(x) } {
                 SIFT_XID_COMMITTED => s.open &= !(1u64 << i),
@@ -181,7 +183,6 @@ pub unsafe fn sift_xstamp_settle(s: &mut SiftXStampC) -> bool {
             }
         }
         xid_retreat(&mut x);
-        i += 1;
     }
     true
 }
@@ -286,12 +287,11 @@ pub(crate) fn cseg_zone_rs(
     seg: *mut c_void,
     col: i32,
     u: u32,
-    z: &mut CSiftCZone,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a =
-        pg_leaf!(StoreCatalog; n0: 3, p0: seg, p1: ptr::from_mut(z), i0: i64::from(col), n1: u);
-    unsafe { a.call(err) }
+) -> Result<CSiftCZone, sift_host::SiftError> {
+    let mut z = CSiftCZone::default();
+    let mut a = pg_leaf!(StoreCatalog; n0: 3, p0: seg, p1: ptr::from_mut(&mut z), i0: i64::from(col), n1: u);
+    unsafe { a.try_call()? };
+    Ok(z)
 }
 pub unsafe extern "C" fn sift_colk_segment_bound(
     seg: *mut SiftColSegment,
@@ -299,12 +299,11 @@ pub unsafe extern "C" fn sift_colk_segment_bound(
     out: *mut SiftBound,
 ) -> bool {
     let (schema, cut, nsb, ncut, ncols) = cseg_meta_query(seg.cast());
-    let mut found = false;
     unsafe {
-        pg_global::call(|eb| {
-            let mut ca = pg_leaf!(StoreCatalog; n0: 1, p0: current_mcxt(), p1: c"sift_col segment bound".as_ptr().cast_mut());
-            crate::try_status!(ca.call(eb));
-            let cx = ca.p2;
+        pg_global::result_out(false, |found| {
+            let cx = pg_leaf!(StoreCatalog; n0: 1, p0: current_mcxt(), p1: c"sift_col segment bound".as_ptr().cast_mut())
+                .try_run()?
+                .p2;
             let mut ctx = OrderCtxC {
                 schema: schema.cast(),
                 leaf: cut,
@@ -315,24 +314,25 @@ pub unsafe extern "C" fn sift_colk_segment_bound(
                 want[*cut.add(t) as usize] = true;
             }
             let b = sift_cbatch_create(cx.cast(), schema.cast());
+            let mut res = Ok(());
             for i in 0..nsb {
-                if found || ncut <= 0 {
+                if *found || ncut <= 0 {
                     break;
                 }
                 let u = if last { nsb - 1 - i } else { i };
-                let mut da = pg_leaf!(StoreCatalog; n0: 2, p0: seg, p1: want.as_ptr().cast_mut(), p2: b, n1: u);
-                let st = da.call(eb);
-                if !st.is_ok() {
-                    MemoryContextDelete(cx.cast());
-                    return st;
+                if let Err(e) =
+                    pg_leaf!(StoreCatalog; n0: 2, p0: seg, p1: want.as_ptr().cast_mut(), p2: b, n1: u)
+                        .try_call()
+                {
+                    res = Err(e);
+                    break;
                 }
-                found = sift_colk_batch_bound(&mut ctx, b, last, out.cast());
+                *found = sift_colk_batch_bound(&mut ctx, b, last, out.cast());
             }
             MemoryContextDelete(cx.cast());
-            SiftStatus::Ok
-        });
+            res
+        })
     }
-    found
 }
 pub unsafe extern "C" fn sift_colk_rows_within(
     seg: *mut SiftColSegment,
@@ -366,24 +366,24 @@ pub unsafe extern "C" fn sift_colk_first_unit(
 ) -> u32 {
     let (_, _, nsb, _, _) = cseg_meta_query(seg.cast());
     let (leaf0, lo_nul0, lo_k0) = unsafe { (*(*ctx).leaf, (*lo).nul[0], (*lo).k[0]) };
-    let mut a = 0u32;
-    let mut b = nsb;
     unsafe {
-        pg_global::call(|eb| {
-            while a < b {
-                let mid = a + (b - a) / 2;
-                let mut z = CSiftCZone::default();
-                crate::try_status!(cseg_zone_rs(seg.cast(), leaf0, mid, &mut z, eb));
+        pg_global::result_out(0u32, |a| {
+            let mut b = nsb;
+            loop {
+                if *a >= b {
+                    break;
+                }
+                let mid = *a + (b - *a) / 2;
+                let z = cseg_zone_rs(seg.cast(), leaf0, mid)?;
                 if z.nnull == 0 && (lo_nul0 || z.max < lo_k0) {
-                    a = mid + 1;
+                    *a = mid + 1;
                 } else {
                     b = mid;
                 }
             }
-            SiftStatus::Ok
-        });
+            Ok(())
+        })
     }
-    a
 }
 pub unsafe extern "C" fn sift_colk_slice_bounds(
     ctx: *const OrderCtxC,
@@ -391,27 +391,21 @@ pub unsafe extern "C" fn sift_colk_slice_bounds(
     nseg: c_int,
     n_out: *mut u64,
 ) -> *mut BoundKeyC {
-    let mut out = ptr::null_mut();
     unsafe {
-        pg_global::call(|eb| {
+        pg_global::result_out(ptr::null_mut(), |out| {
             let ns = nseg.max(0) as usize;
             let mut units = 0u64;
-            for i in 0..ns {
-                units += u64::from(cseg_meta_query((*segs.add(i)).cast()).2);
+            for &seg in opt_slice(segs, ns) {
+                units += u64::from(cseg_meta_query(seg.cast()).2);
             }
             let cap = units.max(1) as usize * F1_SLICE_POINTS;
-            let bk = sift_host_alloc(
-                ptr::null_mut(),
+            let bk = crate::common::pg_alloc_aligned(
                 ptr::null_mut(),
                 cap * size_of::<BoundKeyC>(),
                 8,
                 false,
-                eb,
-            )
+            )?
             .cast::<BoundKeyC>();
-            if bk.is_null() {
-                return SiftStatus::ErrOom;
-            }
             let zl = ((*ctx).nleaf.max(0) as usize).min(2);
             let mut cnt = 0usize;
             for &seg in opt_slice(segs, ns) {
@@ -432,8 +426,7 @@ pub unsafe extern "C" fn sift_colk_slice_bounds(
                     let mut hi = [0i64; 2];
                     for t in 0..zl {
                         let col_idx = *(*ctx).leaf.add(t);
-                        let mut z = CSiftCZone::default();
-                        crate::try_status!(cseg_zone_rs(seg.cast(), col_idx, u, &mut z, eb));
+                        let z = cseg_zone_rs(seg.cast(), col_idx, u)?;
                         b.nul[t] = z.nnull >= z.nvals;
                         if !b.nul[t] {
                             let mut ka = pg_leaf!(InspectRuntime; n0: 17, p0: schema, n1: col_idx as u32, i1: z.min);
@@ -480,11 +473,10 @@ pub unsafe extern "C" fn sift_colk_slice_bounds(
                 });
             }
             *n_out = cnt as u64;
-            out = bk;
-            SiftStatus::Ok
-        });
+            *out = bk;
+            Ok(())
+        })
     }
-    out
 }
 pub unsafe extern "C" fn sift_colk_unit_head(
     ctx: *const OrderCtxC,
@@ -502,27 +494,23 @@ pub unsafe extern "C" fn sift_colk_unit_head(
             tid: 0,
             rows: 0,
         };
-        pg_global::call(|eb| {
-            let mut bounded = true;
+        pg_global::result(|| {
             for t in 0..zl {
-                if !bounded {
-                    break;
-                }
                 let col_idx = *(*ctx).leaf.add(t);
-                let mut z = CSiftCZone::default();
-                crate::try_status!(cseg_zone_rs(seg.cast(), col_idx, u, &mut z, eb));
+                let z = cseg_zone_rs(seg.cast(), col_idx, u)?;
                 let mut ka =
                     pg_leaf!(InspectRuntime; n0: 17, p0: schema, n1: col_idx as u32, i1: z.min);
                 ka.read();
-                bounded = ka.n2 as u8 != SIFT_COLS_STR
+                let bounded = ka.n2 as u8 != SIFT_COLS_STR
                     && (z.flags & (SIFT_COLZ_OVERFLOW | SIFT_COLZ_INLINE | SIFT_COLZ_NAN)) == 0;
-                if bounded {
-                    let is_nul = z.nnull >= z.nvals;
-                    (*bk).nul[t] = is_nul;
-                    (*bk).k[t] = if is_nul { 0 } else { ka.i0 };
+                if !bounded {
+                    break;
                 }
+                let is_nul = z.nnull >= z.nvals;
+                (*bk).nul[t] = is_nul;
+                (*bk).k[t] = if is_nul { 0 } else { ka.i0 };
             }
-            SiftStatus::Ok
+            Ok(())
         });
     }
 }
@@ -601,27 +589,24 @@ pub fn sift_scope_paid_pending(_index: u32) -> bool {
 }
 pub fn sift_scope_paid_flush(_index: *mut sift_abi::HostRel) {}
 pub unsafe extern "C" fn sift_col_unit_net_rows(unit: *const SiftColUnitC) -> c_int {
-    let mut res = -1;
     unsafe {
-        pg_global::call(|eb| {
-            let mut a = pg_leaf!(StoreColumn; n0: 11, p0: unit.cast_mut(), b2: false);
-            let st = a.call(eb);
-            if !st.is_ok() || a.b0 {
-                return st;
+        pg_global::result_out(-1, |res| {
+            let a = pg_leaf!(StoreColumn; n0: 11, p0: unit.cast_mut(), b2: false).try_run()?;
+            if a.b0 {
+                return Ok(());
             }
             let (nrows, mut nd) = (a.n3, a.n2);
             if !a.b1 {
-                a.b2 = true;
-                crate::try_status!(a.call(eb));
-                nd = a.n2;
+                nd = pg_leaf!(StoreColumn; n0: 11, p0: unit.cast_mut(), b2: true)
+                    .try_run()?
+                    .n2;
             }
             if nd != 0 {
-                res = (nrows - nd) as c_int;
+                *res = (nrows - nd) as c_int;
             }
-            SiftStatus::Ok
-        });
+            Ok(())
+        })
     }
-    res
 }
 pub unsafe fn sift_col_unit_net_dead(unit: *const SiftColUnitC) -> u32 {
     unsafe {

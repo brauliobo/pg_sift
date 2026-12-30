@@ -73,9 +73,7 @@ pub(crate) fn open_view(
     snapshot: Ptr,
     context: Ptr,
 ) -> Result<OpenViewResult, SiftError> {
-    let v = sift_pg_base::guard::host_out(ptr::null_mut(), |o, eb| unsafe {
-        view_open_rs(index, snapshot.cast(), context.cast(), o, eb)
-    })?;
+    let v = unsafe { view_open_rs(index, snapshot.cast(), context.cast())? };
     Ok(OpenViewResult {
         view: v.cast(),
         units: unsafe { pg::cseg_dir_units(snapshot.cast()) },

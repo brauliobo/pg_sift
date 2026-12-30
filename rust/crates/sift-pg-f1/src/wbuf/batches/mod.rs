@@ -410,16 +410,18 @@ fn set_note(s: &mut BatchSetC, h: &Held) {
 }
 fn set_stamp(s: &mut BatchSetC) -> u32 {
     crate::core::misc_state::wbuf_xst_forget();
-    let i = 0usize;
-    while i < (s.nopen as usize) && !s.xbad {
-        let x = s.xopen[i];
+    loop {
+        if s.nopen <= 0 || s.xbad {
+            break;
+        }
+        let x = s.xopen[0];
         let st = unsafe { wbuf_xst_of(x) };
         if st == XST_COMMITTED {
             if s.xtop == INVALID_XID || xid_follows(x, s.xtop) {
                 s.xtop = x;
             }
             s.nopen -= 1;
-            s.xopen[i] = s.xopen[s.nopen as usize];
+            s.xopen[0] = s.xopen[s.nopen as usize];
         } else if st == XST_OPEN {
             return INVALID_XID;
         } else {

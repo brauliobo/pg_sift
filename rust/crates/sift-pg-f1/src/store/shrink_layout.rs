@@ -1,12 +1,12 @@
-use crate::common::host_out;
 use crate::consts::{SIFT_BLCKSZ, SIFT_MAX_EXTENTS};
 use crate::guard::opt_slice;
 use crate::store::relocate::{
     RsShrinkLayout, SPACE_MIN_RUN_BLOCKS, ShiftPiece, ShrinkSeg, load_free_extents,
     load_shift_pieces, pack_shift_pieces, relocation_leaves_spare, relocation_pick, shift_finish,
-    sift_f1s_dir_snap_chain_segs, sift_f1s_imm_extents_try, sift_f1s_test_shrink_gate_try,
-    sift_f1s_wt_release_try, sift_f1s_wt_reserve_below_try,
+    sift_f1s_dir_snap_chain_segs, sift_f1s_test_shrink_gate_try, sift_f1s_wt_release_try,
+    sift_f1s_wt_reserve_below_try,
 };
+use crate::store::shims::sift_f1s_imm_extents_rs;
 use crate::store::types::{CSiftExtent, CSiftFreeExtent, CSiftSegEntry};
 use core::ffi::c_void;
 use core::ptr;
@@ -31,15 +31,13 @@ pub(crate) unsafe fn sift_rs_f1_store_shrink(
         let maxblocks = (budget / (SIFT_BLCKSZ as u64)).saturating_sub(1);
         let mut newhdr = INVALID_BLOCK_NUMBER;
         if !pieces.is_empty() && maxblocks > 0 {
-            let mut got = 0u32;
-            sift_f1s_wt_reserve_below_try(wt, 1, 1, keep, &mut got, &mut newhdr)?;
+            (_, newhdr) = sift_f1s_wt_reserve_below_try(wt, 1, 1, keep)?;
         }
         sift_f1s_test_shrink_gate_try()?;
         let mut parts = if newhdr != INVALID_BLOCK_NUMBER {
             let (p, _) =
                 pack_shift_pieces(nextents, &pieces, keep, maxblocks, |want, min_b, limit| {
-                    let (mut got, mut blk) = (0u32, INVALID_BLOCK_NUMBER);
-                    sift_f1s_wt_reserve_below_try(wt, want, min_b, limit, &mut got, &mut blk)?;
+                    let (got, blk) = sift_f1s_wt_reserve_below_try(wt, want, min_b, limit)?;
                     if blk == INVALID_BLOCK_NUMBER {
                         Ok(None)
                     } else {
@@ -94,10 +92,7 @@ pub(crate) unsafe fn sift_rs_f1_shrink_layout(
             if s.kind != SiftSegKind::Immutable as u8 {
                 continue;
             }
-            let mut ext_p = ptr::null_mut();
-            let n = host_out(0i32, |output, err| {
-                sift_f1s_imm_extents_try(rel, s, &mut ext_p, output, err)
-            })?;
+            let (ext_p, n) = sift_f1s_imm_extents_rs(rel, s)?;
             let ext_vec = if n > 0 && !ext_p.is_null() {
                 let v = crate::guard::opt_slice(ext_p, n.max(0) as usize).to_vec();
                 crate::common::pg_free(ext_p);

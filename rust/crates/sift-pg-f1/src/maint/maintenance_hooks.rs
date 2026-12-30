@@ -45,6 +45,7 @@ use crate::wbuf::stream::SiftCWbufStreamC;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::root::extent::SiftExtent;
 use std::ffi::{CString, c_char, c_int, c_void};
@@ -162,24 +163,17 @@ pub(super) struct PromoteState {
 pub(crate) unsafe fn maint_adopt_switch_rs(
     dir: *mut c_void,
     arg: *mut Adopt,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let a = unsafe { &*arg.cast::<Adopt>() };
     let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs_raw_ptr(dir, &mut nsegs) };
+    let seg_slice = unsafe { sift_pg_base::guard::opt_slice(segs, nsegs.max(0) as usize) };
     for &g in unsafe { sift_pg_base::guard::opt_slice(a.gens, a.n.max(0) as usize) } {
-        let mut found = false;
-        for i in 0..(nsegs as usize) {
-            if unsafe { (*segs.add(i)).seg_gen } == g {
-                found = true;
-                break;
-            }
-        }
-        if !found {
-            return unsafe { pg::raw::report_invariant(g, eb).0 };
+        if !seg_slice.iter().any(|s| s.seg_gen == g) {
+            return pg::run(|eb| unsafe { pg::raw::report_invariant(g, eb) });
         }
     }
-    unsafe {
+    pg::run(|eb| unsafe {
         pg::raw::dir_part_replace(
             a.gens.cast(),
             i64::from(a.n),
@@ -188,10 +182,9 @@ pub(crate) unsafe fn maint_adopt_switch_rs(
             a.lo.cast(),
             eb,
         )
-    }
-    .0
+    })
 }
-pub(crate) unsafe fn maint_stamp_settled_rs(dir: *mut c_void, arg: *mut StampChg) -> SiftStatus {
+pub(crate) unsafe fn maint_stamp_settled_rs(dir: *mut c_void, arg: *mut StampChg) {
     let ch = unsafe { &*arg.cast::<StampChg>() };
     let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs_raw_ptr(dir, &mut nsegs) };
@@ -201,28 +194,20 @@ pub(crate) unsafe fn maint_stamp_settled_rs(dir: *mut c_void, arg: *mut StampChg
             seg_set_xstamp_entry(e, ch.stamp);
         }
     }
-    SiftStatus::Ok
 }
 pub(crate) unsafe fn maint_refill_switch_rs(
     meta: *mut c_void,
     dir: *mut c_void,
     arg: *mut RefillArg,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let rf = unsafe { &*arg.cast::<RefillArg>() };
     let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs_raw_ptr(dir, &mut nsegs) };
+    let old = unsafe { sift_pg_base::guard::opt_slice(rf.old, rf.nold.max(0) as usize) };
     let mut n = 0usize;
     for i in 0..(nsegs as usize) {
         let cur = unsafe { *segs.add(i) };
-        let mut drop_it = false;
-        for k in 0..(rf.nold as usize) {
-            if unsafe { *rf.old.add(k) } == cur.seg_gen {
-                drop_it = true;
-                break;
-            }
-        }
-        if !drop_it {
+        if !old.contains(&cur.seg_gen) {
             unsafe { *segs.add(n) = cur };
             n += 1;
         }
@@ -233,7 +218,7 @@ pub(crate) unsafe fn maint_refill_switch_rs(
             rf.nneu
         ))
         .unwrap_or_default();
-        return unsafe {
+        return pg::run(|eb| unsafe {
             pg::raw::report(
                 21,
                 0x0200_0054,
@@ -245,8 +230,7 @@ pub(crate) unsafe fn maint_refill_switch_rs(
                     .cast(),
                 eb,
             )
-            .0
-        };
+        });
     }
     unsafe {
         crate::scope::floor_sample::sift_scope_floor_raise(meta, dir, rf.mine, rf.ents, rf.nents);
@@ -256,24 +240,19 @@ pub(crate) unsafe fn maint_refill_switch_rs(
         let flags = &raw mut (*mp).flags;
         ptr::write_unaligned(flags, ptr::read_unaligned(flags) & !SIFT_META_FAILURES_MASK);
     }
-    SiftStatus::Ok
+    Ok(())
 }
-pub(crate) unsafe fn maint_set_roots_rs(dir: *mut c_void, arg: *mut RootsG) -> SiftStatus {
+pub(crate) unsafe fn maint_set_roots_rs(dir: *mut c_void, arg: *mut RootsG) {
     let g = unsafe { &*arg.cast::<RootsG>() };
     let mut nsegs = 0;
     let segs = unsafe { sift_r3_dir_segs_raw_ptr(dir, &mut nsegs) };
+    let gens = unsafe { sift_pg_base::guard::opt_slice(g.gens, g.n.max(0) as usize) };
     for i in 0..(nsegs as usize) {
         let e = unsafe { &mut *segs.add(i) };
-        if e.kind != SIFT_SEG_IMMUTABLE {
-            continue;
-        }
-        for k in 0..(g.n as usize) {
-            if e.seg_gen == unsafe { *g.gens.add(k) } {
-                e.flags |= B2_SEG_ROOTS;
-            }
+        if e.kind == SIFT_SEG_IMMUTABLE && gens.contains(&e.seg_gen) {
+            e.flags |= B2_SEG_ROOTS;
         }
     }
-    SiftStatus::Ok
 }
 pub(crate) unsafe fn maint_use_partitions_rs(
     snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
@@ -477,7 +456,10 @@ pub(crate) unsafe fn sift_cpg_mnt_net_write_cb(
             written: 0,
         };
         let start = sift_cpg_now_ts();
-        let rc = crate::pg_value!(pg::raw::run_step(idx.cast(), (&raw mut step).cast(), eb));
+        let (st, rc) = pg::raw::run_step(idx.cast(), (&raw mut step).cast(), eb);
+        if st != SiftStatus::Ok {
+            return st;
+        }
         if rc == 1 && step.written > 0 {
             return sift_cpg_log_maint(
                 idx,
@@ -548,35 +530,28 @@ pub(super) unsafe fn rebaseline_step_rs(
     indexoid: u32,
     cx: *mut HostMemCtx,
     name: *mut *const c_char,
-    rearmed_out: &mut bool,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     unsafe {
-        *rearmed_out = false;
-        crate::pg_value!(pg::raw::set_current_statement_start_timestamp(eb));
-        let hc = crate::pg_value!(pg::raw::index_get_relation(u64::from(indexoid), true, eb));
-        let (heapoid, mut rearmed) = (hc as u32, false);
+        pg::run(|eb| pg::raw::set_current_statement_start_timestamp(eb))?;
+        let heapoid =
+            pg::run(|eb| pg::raw::index_get_relation(u64::from(indexoid), true, eb))? as u32;
+        let mut rearmed = false;
         let in_rec = pg::recovery_in_progress() != 0;
         if heapoid != 0 && !in_rec {
             let mut locked = false;
-            crate::try_status!(crate::guard::run_ffi(eb, || {
-                crate::col::track::hear::sift_rs_col_hear_lock_briefly(
-                    heapoid,
-                    SHARE_UPDATE_EXCLUSIVE_LOCK,
-                    &mut locked,
-                )
-            }));
+            crate::col::track::hear::sift_rs_col_hear_lock_briefly(
+                heapoid,
+                SHARE_UPDATE_EXCLUSIVE_LOCK,
+                &mut locked,
+            )?;
             if locked {
-                let oc = crate::pg_value!(pg::raw::try_index_open(
-                    u64::from(indexoid),
-                    i64::from(ROW_EXCLUSIVE_LOCK),
-                    eb
-                ));
-                let index = oc;
+                let index = pg::run(|eb| {
+                    pg::raw::try_index_open(u64::from(indexoid), i64::from(ROW_EXCLUSIVE_LOCK), eb)
+                })?;
                 if !index.is_null() {
                     let qc = pg::index_state(index);
-                    let (_, dup) = pg::raw::memory_context_strdup(cx.cast(), qc.3, eb);
-
+                    let mut eb = SiftErrBuf::default();
+                    let (_, dup) = pg::raw::memory_context_strdup(cx.cast(), qc.3, &mut eb);
                     *name = dup as *const c_char;
                     let ready = qc.1
                         && pg::index_ready(index) != 0
@@ -584,30 +559,29 @@ pub(super) unsafe fn rebaseline_step_rs(
                         && sift_cpg_rel_indrelid(index.cast()) == heapoid;
                     if ready {
                         let start = sift_cpg_now_ts();
-                        let mut heap = ptr::null_mut();
-                        let st = sift_cpg_table_open(heapoid, ACCESS_SHARE_LOCK, &mut heap, eb);
-                        if st != SiftStatus::Ok {
-                            sift_cpg_index_close(index.cast(), ROW_EXCLUSIVE_LOCK);
-                            return st;
-                        }
+                        let heap = match crate::common::host_out(ptr::null_mut(), |h, eb| {
+                            sift_cpg_table_open(heapoid, ACCESS_SHARE_LOCK, h, eb)
+                        }) {
+                            Ok(h) => h,
+                            Err(e) => {
+                                sift_cpg_index_close(index.cast(), ROW_EXCLUSIVE_LOCK);
+                                return Err(e);
+                            }
+                        };
                         let mut rable = false;
-                        let _ = crate::guard::run_ffi(eb, || {
-                            sift_rs_col_track_rearmable(index.cast(), heap, &mut rable)
-                        });
+                        let _ = sift_rs_col_track_rearmable(index.cast(), heap, &mut rable);
                         let mut done = false;
                         if rable {
                             let (_, lkc) = pg::raw::conditional_lock_relation_oid(
                                 u64::from(heapoid),
                                 i64::from(SHARE_ROW_EXCLUSIVE_LOCK),
-                                eb,
+                                &mut eb,
                             );
                             if lkc != 0 {
-                                let _ = pg::raw::active_snapshot_set(false, eb);
-                                let _ = crate::guard::run_ffi(eb, || {
-                                    sift_rs_col_track_rearm(index.cast(), heap, &mut rearmed)
-                                });
+                                let _ = pg::raw::active_snapshot_set(false, &mut eb);
+                                let _ = sift_rs_col_track_rearm(index.cast(), heap, &mut rearmed);
                                 done = rearmed;
-                                let _ = pg::raw::pop_active_snapshot(eb).0;
+                                let _ = pg::raw::pop_active_snapshot(&mut eb).0;
                                 if rearmed {
                                     let _ = sift_cpg_log_maint(
                                         index.cast(),
@@ -615,7 +589,7 @@ pub(super) unsafe fn rebaseline_step_rs(
                                         start,
                                         -1,
                                         -1,
-                                        eb,
+                                        &mut eb,
                                     );
                                 }
                             }
@@ -624,11 +598,11 @@ pub(super) unsafe fn rebaseline_step_rs(
                                 index.cast(),
                                 heap,
                                 start,
-                                eb,
+                                &mut eb,
                             );
                         }
                         if done {
-                            let _ = pg::raw::worker_ok(index, 3, start, eb).0;
+                            let _ = pg::raw::worker_ok(index, 3, start, &mut eb).0;
                         }
                         sift_cpg_table_close(heap, 0);
                     }
@@ -636,8 +610,8 @@ pub(super) unsafe fn rebaseline_step_rs(
                 }
             }
         }
-        let call = pg::raw::commit_transaction_command(eb);
-        cpg_out(call, rearmed_out, |_| rearmed)
+        pg::run(|eb| pg::raw::commit_transaction_command(eb))?;
+        Ok(rearmed)
     }
 }
 pub(crate) struct WorkerStepArg {

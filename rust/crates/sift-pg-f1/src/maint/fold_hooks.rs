@@ -84,7 +84,7 @@ pub(crate) unsafe fn sift_r3_marks_next(
     unsafe {
         let m = &mut *marks.cast::<FoldMarks>();
         let mut n = 0usize;
-        while n < out.len() {
+        for slot in out.iter_mut() {
             let t: *const SiftTombC = if m.ordered {
                 let p = pg::run(|eb| pg::raw::tomb_walk_next((&raw mut m.walk).cast(), eb))?
                     as usize as *const SiftTombC;
@@ -113,7 +113,7 @@ pub(crate) unsafe fn sift_r3_marks_next(
             } else {
                 0
             };
-            out[n] = LogMark {
+            *slot = LogMark {
                 key: tr.key,
                 xid: tr.xid,
                 rows,

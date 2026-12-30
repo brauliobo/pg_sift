@@ -62,11 +62,7 @@ pub(crate) fn cdict_hash_slots(n: u32) -> u32 {
 }
 #[inline]
 pub(crate) fn cdict_hash_cb(n: u32) -> u32 {
-    let mut b = 1u32;
-    while (1u64 << b) <= u64::from(n) {
-        b += 1;
-    }
-    b
+    (64 - u64::from(n).leading_zeros()).max(1)
 }
 #[inline]
 pub(crate) fn cdict_hash_pos(h: u64, ns: u32) -> u32 {

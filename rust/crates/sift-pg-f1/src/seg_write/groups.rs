@@ -428,11 +428,10 @@ fn kg_extra(
         let mut xs = g.spec;
         xs.ndims = 0;
         for d in 0..(g.spec.ndims as usize) {
-            let mut k = 0usize;
-            while k < (h.ndims as usize) && h.dim[k].leaf != i32::from(g.spec.dim[d].leaf) {
-                k += 1;
-            }
-            if k == (h.ndims as usize) {
+            if !h.dim[..h.ndims as usize]
+                .iter()
+                .any(|hd| hd.leaf == i32::from(g.spec.dim[d].leaf))
+            {
                 xs.dim[xs.ndims as usize] = g.spec.dim[d];
                 xs.ndims += 1;
             }

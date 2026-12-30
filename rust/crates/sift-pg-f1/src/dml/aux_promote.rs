@@ -118,7 +118,7 @@ pub(crate) fn scan_page_recs_rs(copy: *const u8, gen_id: u64, out: *mut CF1RecMe
 pub(crate) fn dir_seg_metas_vec(dir: *const c_void) -> Vec<CF1DirSegMeta> {
     unsafe {
         let nsegs = rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize;
-        let segs: *const CSiftSegEntry = ptr_at(dir.cast_mut().cast(), dir_off::SEGS).cast();
+        let segs: *const CSiftSegEntry = ptr_at(dir.cast(), dir_off::SEGS).cast();
         let mut v = Vec::with_capacity(nsegs);
         for e in opt_slice(segs, nsegs) {
             v.push(CF1DirSegMeta {
@@ -542,7 +542,7 @@ pub(crate) fn bulk_copy_rs(
         let target_schema: *const c_void = rd_at(b.sw.l, 0);
         let target_hash: u64 = rd_at(target_schema, col_off::SCHEMA_HASH);
         let target_kinds: bool = rd_at(target_schema, col_off::SCHEMA_KINDS);
-        let dir_segs: *const CSiftSegEntry = ptr_at(odir.cast_mut().cast(), dir_off::SEGS).cast();
+        let dir_segs: *const CSiftSegEntry = ptr_at(odir.cast(), dir_off::SEGS).cast();
         for (i, m) in metas.iter().enumerate() {
             if m.kind != SIFT_SEG_IMMUTABLE {
                 continue;
@@ -555,8 +555,7 @@ pub(crate) fn bulk_copy_rs(
                 continue;
             }
             let e = dir_segs.add(i);
-            let s =
-                crate::dml::stor_direct::cseg_open(old_rel.cast(), e.cast_mut().cast(), b.sw.cxt)?;
+            let s = crate::dml::stor_direct::cseg_open(old_rel.cast(), e.cast(), b.sw.cxt)?;
             let ex = crate::dml::stor_direct::cseg_kinds_exact(s)? != 0;
             let _ = crate::dml::stor_direct::cseg_close(s);
             if !ex {
@@ -576,7 +575,7 @@ pub(crate) fn bulk_copy_rs(
             let mut cseg = ptr::null_mut();
             let step_res: Result<(), SiftError> = (|| {
                 let e = dir_segs.add(seg_i as usize);
-                cseg = crate::dml::stor_direct::cseg_open(old_rel.cast(), e.cast_mut().cast(), cx)?;
+                cseg = crate::dml::stor_direct::cseg_open(old_rel.cast(), e.cast(), cx)?;
                 let sc: *mut c_void = rd_at(cseg, col_off::SEG_SCHEMA);
                 let batch = crate::table::f2::pg::batch_create(cx.cast(), sc.cast())?;
                 let nsb: u32 = rd_at(cseg, col_off::SEG_NSB);

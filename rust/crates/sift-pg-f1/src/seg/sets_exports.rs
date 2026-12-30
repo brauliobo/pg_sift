@@ -136,7 +136,10 @@ pub unsafe fn sift_rs_cseg_ktab(
             )
             .cast();
             let mut at = 0usize;
-            while at < (len as usize) {
+            loop {
+                if at >= (len as usize) {
+                    break;
+                }
                 let d: *mut SiftCHistDimC =
                     host_alloc(s.mcxt, size_of::<SiftCHistDimC>(), 8, false).cast();
                 let n = sift_ktab_decode(

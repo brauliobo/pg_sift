@@ -477,7 +477,10 @@ unsafe fn batch_fill(sp: *mut SiftF1SrcC) -> Result<usize, SiftError> {
             )
         };
         let mut n = 0usize;
-        while n < SIFT_VEC_LEN {
+        loop {
+            if n >= SIFT_VEC_LEN {
+                break;
+            }
             let mut in_unit = (*sp).in_unit;
             if !in_unit {
                 in_unit = unit_next(sp)?;

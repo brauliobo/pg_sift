@@ -21,8 +21,8 @@ pub(crate) mod prelude {
         PG_ELEVEL_ERROR, PG_ROW_EXCLUSIVE_LOCK, PG_SHARE_UPDATE_EXCLUSIVE_LOCK, RecoveryInProgress,
         SIFT_ACTIVE_LOCK_BLKNO, SIFT_LOAD_LOCK_BLKNO, SIFT_PT_SEGHEADER, SIFT_PT_WBUFDATA,
         SIFT_PT_WBUFHEADER, SIFT_WBUFPAGE_PJDIR, STORE_EXCLUSIVE_LOCK, STORE_NO_LOCK,
-        UnlockRelationOid, UnlockReleaseBuffer, UnregisterSnapshot, bms_free, check_page_rs,
-        current_mcxt, page_set_used, raise_ereport, rel_info, rel_name_string, sift_cseg_close,
+        UnlockRelationOid, UnlockReleaseBuffer, UnregisterSnapshot, bms_free, current_mcxt,
+        page_set_used, raise_ereport, rel_info, rel_name_string, sift_cseg_close,
         sift_cseg_live_rows, sift_cseg_preagg_bytes, sift_cseg_ver_range, sift_maint_standby_info,
         sift_maint_unlock, sift_maintenance_busy, sift_tbl_seg_unfrozen, switch_mcxt, unlock_page,
         visit_phase,
@@ -266,19 +266,15 @@ pub(crate) unsafe fn f1s_read_checked_page_rs(
     ptype: u16,
     generation: u64,
     page_out: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        let (b, p) = sift_pg_base::try_status!(
-            value,
-            crate::store::host::read_buf_mode(rel, blk, 1, PG_BUF_SHARE, err)
-        );
-        let st = check_page_rs(rel, b, ptype, generation, err);
-        if st.is_ok() {
+        let (b, p) = crate::store::host::try_read_buf(rel, blk, 1, PG_BUF_SHARE)?;
+        let res = crate::store::host::try_check_page(rel, b, ptype, generation);
+        if res.is_ok() {
             sift_pg_base::guard::copy_opt(p, page_out, SIFT_BLCKSZ);
         }
         UnlockReleaseBuffer(b);
-        st
+        res
     }
 }
 #[allow(clippy::too_many_arguments)]

@@ -1,8 +1,6 @@
 //! Format 1 engine: segments, directory store, scans, DML, maintenance and their PostgreSQL C-ABI.
 //!
 //! `f1 ⊥ f2`: the manifest depends on no `sift-f2-*` crate.
-#[cfg(feature = "host-pg")]
-pub(crate) use sift_pg_base::try_status;
 pub(crate) use sift_pg_base::{c, guard};
 pub mod abi;
 #[cfg(feature = "host-pg")]

@@ -75,7 +75,7 @@ stor_fns! {
     pub colw_add(w: *mut c_void, b: *mut c_void) -> () => sift_rs_colw_add(w.cast(), b.cast());
     pub colw_finish(w: *mut c_void, entry: *mut c_void) -> () => sift_rs_colw_finish(w.cast(), entry.cast());
     pub colw_set_preagg(w: *mut c_void, spec: *mut sift_abi::handles::SiftAggSpec) -> () => sift_rs_colw_set_preagg(w.cast(), spec.cast());
-    pub cseg_open(relation: *mut sift_abi::HostRel, entry: *mut c_void, context: *mut sift_abi::HostMemCtx) -> *mut sift_pg_col::host::types::SiftColSegmentC => {
+    pub cseg_open(relation: *mut sift_abi::HostRel, entry: *const c_void, context: *mut sift_abi::HostMemCtx) -> *mut sift_pg_col::host::types::SiftColSegmentC => {
         let cx = if context.is_null() { mcxt_current() } else { context };
         cseg_open_impl(relation.cast(), entry.cast(), cx)
     };
@@ -83,25 +83,25 @@ stor_fns! {
     pub cseg_ver_sum(seg: *mut sift_pg_col::host::types::SiftColSegmentC, sum: *mut c_void, u: u64) -> () => sift_rs_cseg_ver_sum(seg, u as u32, sum.cast());
     pub cseg_ver_unit(seg: *mut sift_pg_col::host::types::SiftColSegmentC, xmin: *mut c_void, cmin: *mut c_void, u: u64) -> () => sift_rs_cseg_ver_unit(seg, u as u32, xmin.cast(), cmin.cast());
     pub cseg_verify(seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> u64 => sift_pg_base::guard::result_out(0u64, |out| sift_rs_cseg_verify(seg, out));
-    pub col_open_table(rel: *mut sift_abi::HostRel, schema: *mut sift_abi::handles::SiftColSchema, dir: *mut c_void, layouts: *mut c_void, vis: *mut c_void, mcxt: *mut sift_abi::HostMemCtx, heap_sbs: u64) -> u64 =>
+    pub col_open_table(rel: *mut sift_abi::HostRel, schema: *const sift_abi::handles::SiftColSchema, dir: *mut c_void, layouts: *const c_void, vis: *const c_void, mcxt: *mut sift_abi::HostMemCtx, heap_sbs: u64) -> u64 =>
         host_out(ptr::null_mut(), |output, err| sift_rs_col_open_table(rel, schema.cast(), dir, layouts.cast(), vis.cast(), heap_sbs as u32, mcxt, output, err)).map(|out| out as usize as u64);
     pub col_close(src: *mut crate::abi::src::SiftColSourceC) -> () => call_host(|eb| sift_rs_col_close(src.cast(), eb));
-    pub col_begin_zones(npreds: i64, src: *mut crate::abi::src::SiftColSourceC, preds: *mut c_void, sb_lo: u64, sb_hi: u64) -> () =>
+    pub col_begin_zones(npreds: i64, src: *mut crate::abi::src::SiftColSourceC, preds: *const c_void, sb_lo: u64, sb_hi: u64) -> () =>
         call_host(|eb| sift_rs_col_begin_zones(SiftRsColBeginZonesArgs { src: src.cast(), preds: preds.cast(), npreds: npreds as c_int, zones: ptr::null(), nzones: 0, sb_lo: sb_lo as u32, sb_hi: sb_hi as u32, err: eb }));
     pub col_next(src: *mut crate::abi::src::SiftColSourceC, unit: *mut c_void) -> u64 => host_out(false, |output, err| sift_rs_col_next(src.cast(), unit.cast(), output, err)).map(u64::from);
-    pub col_sel_all(unit: *mut c_void, sel: *mut c_void) -> () => call_host(|eb| sift_rs_col_sel_all(unit.cast(), sel.cast(), eb));
-    pub col_tids(unit: *mut c_void, sel: *mut c_void, tids: *mut c_void) -> () => call_host(|eb| sift_rs_col_tids(unit.cast(), sel.cast(), tids.cast(), eb));
-    pub col_unit_index(unit: *mut c_void) -> u64 => host_out(ptr::null_mut(), |output, err| sift_rs_col_unit_index(unit.cast(), output, err)).map(|out| out as usize as u64);
-    pub col_unit_index_find(ix: *mut c_void, sb: u64, key: u64) -> u64 => Ok(u64::from(sift_rs_col_unit_index_find(ix.cast(), sb as u32, key)));
-    pub col_leaf_windowed(col: i64, unit: *mut c_void) -> u64 => host_out(false, |output, err| sift_rs_col_leaf_windowed(unit.cast(), col as c_int, output, err)).map(u64::from);
-    pub col_read(col: i64, unit: *mut c_void, sel: *mut c_void, vec: *mut c_void) -> () => sift_pg_base::host_result!(sift_rs_col_read(unit.cast(), col as c_int, sel.cast(), vec.cast()));
-    pub col_read_rows(col: i64, unit: *mut c_void, vec: *mut c_void, cx: *mut sift_abi::HostMemCtx, lo: u64, m: u64) -> () => call_host(|eb| sift_rs_col_read_rows(unit.cast(), col as c_int, lo as u32, m as u32, vec.cast(), cx, eb));
-    pub col_unit_dict_match(col: i64, unit: *mut c_void, c: *mut c_void, lut: *mut c_void, op: u64) -> u64 => host_out(false, |output, err| sift_rs_col_unit_dict_match(unit.cast(), col as c_int, op as c_int, c.cast(), lut.cast(), output, err)).map(u64::from);
-    pub col_unit_filter_inline_text(col: i64, unit: *mut c_void, c: *mut c_void, bits: *mut c_void, op: u64, negate: u64) -> u64 => host_out(false, |output, err| sift_rs_col_unit_filter_inline_text(unit.cast(), col as c_int, op as c_int, c.cast(), negate != 0, bits.cast(), output, err)).map(u64::from);
-    pub begin_filtered_zones(npreds: i64, nzones: i64, src: *mut crate::abi::src::SiftColSourceC, preds: *mut c_void, zones: *mut c_void, sb_lo: u64, sb_hi: u64) -> () =>
+    pub col_sel_all(unit: *const c_void, sel: *mut c_void) -> () => call_host(|eb| sift_rs_col_sel_all(unit.cast(), sel.cast(), eb));
+    pub col_tids(unit: *const c_void, sel: *const c_void, tids: *mut c_void) -> () => call_host(|eb| sift_rs_col_tids(unit.cast(), sel.cast(), tids.cast(), eb));
+    pub col_unit_index(unit: *const c_void) -> u64 => host_out(ptr::null_mut(), |output, err| sift_rs_col_unit_index(unit.cast(), output, err)).map(|out| out as usize as u64);
+    pub col_unit_index_find(ix: *const c_void, sb: u64, key: u64) -> u64 => Ok(u64::from(sift_rs_col_unit_index_find(ix.cast(), sb as u32, key)));
+    pub col_leaf_windowed(col: i64, unit: *const c_void) -> u64 => host_out(false, |output, err| sift_rs_col_leaf_windowed(unit.cast(), col as c_int, output, err)).map(u64::from);
+    pub col_read(col: i64, unit: *const c_void, sel: *const c_void, vec: *mut c_void) -> () => sift_pg_base::host_result!(sift_rs_col_read(unit.cast(), col as c_int, sel.cast(), vec.cast()));
+    pub col_read_rows(col: i64, unit: *const c_void, vec: *mut c_void, cx: *mut sift_abi::HostMemCtx, lo: u64, m: u64) -> () => call_host(|eb| sift_rs_col_read_rows(unit.cast(), col as c_int, lo as u32, m as u32, vec.cast(), cx, eb));
+    pub col_unit_dict_match(col: i64, unit: *const c_void, c: *const c_void, lut: *mut c_void, op: u64) -> u64 => host_out(false, |output, err| sift_rs_col_unit_dict_match(unit.cast(), col as c_int, op as c_int, c.cast(), lut.cast(), output, err)).map(u64::from);
+    pub col_unit_filter_inline_text(col: i64, unit: *const c_void, c: *const c_void, bits: *mut c_void, op: u64, negate: u64) -> u64 => host_out(false, |output, err| sift_rs_col_unit_filter_inline_text(unit.cast(), col as c_int, op as c_int, c.cast(), negate != 0, bits.cast(), output, err)).map(u64::from);
+    pub begin_filtered_zones(npreds: i64, nzones: i64, src: *mut crate::abi::src::SiftColSourceC, preds: *const c_void, zones: *const c_void, sb_lo: u64, sb_hi: u64) -> () =>
         call_host(|eb| sift_rs_col_begin_zones(SiftRsColBeginZonesArgs { src: src.cast(), preds: preds.cast(), npreds: npreds as c_int, zones: zones.cast(), nzones: nzones as c_int, sb_lo: sb_lo as u32, sb_hi: sb_hi as u32, err: eb }));
-    pub col_add_batches(nbatches: i64, src: *mut crate::abi::src::SiftColSourceC, batches: *mut c_void) -> () => sift_pg_base::host_result!(sift_rs_col_add_batches(src, batches.cast(), nbatches as c_int));
-    pub col_row_tids(n: i64, unit: *mut c_void, ords: *mut c_void, tids: *mut c_void) -> () => sift_pg_base::host_result!(sift_rs_col_row_tids(unit.cast(), ords.cast(), n as u32, tids.cast()));
+    pub col_add_batches(nbatches: i64, src: *mut crate::abi::src::SiftColSourceC, batches: *const c_void) -> () => sift_pg_base::host_result!(sift_rs_col_add_batches(src, batches.cast(), nbatches as c_int));
+    pub col_row_tids(n: i64, unit: *const c_void, ords: *const c_void, tids: *mut c_void) -> () => sift_pg_base::host_result!(sift_rs_col_row_tids(unit.cast(), ords.cast(), n as u32, tids.cast()));
     pub srcsel_leaf_buf(cxt: *mut sift_abi::HostMemCtx, b: *mut c_void, n: u64) -> () => sift_rs_srcsel_leaf_buf(cxt, b.cast(), n as usize);
     pub srcsel_live(a: *mut c_void, cu: *mut c_void, bits: *mut c_void) -> () => sift_rs_srcsel_live(a.cast(), cu.cast(), bits.cast());
     pub srcsel_vet(a: *mut c_void, src: *mut crate::abi::src::SiftColSourceC, cu: *mut c_void, bits: *mut c_void) -> () => sift_rs_srcsel_vet(a.cast(), src, cu.cast(), bits.cast());
@@ -140,8 +140,8 @@ stor_fns! {
     pub srcsel_read_lane(col: i64, a: *mut c_void, cu: *mut c_void, l: *mut c_void, buf: *mut u8, dict: *mut c_void, vec: *mut c_void) -> () => sift_rs_srcsel_read_lane(a.cast(), cu.cast(), col as c_int, l.cast(), buf.cast(), dict.cast(), vec.cast());
     pub srcsel_fill(a: *mut c_void, l: *mut c_void, v: *mut c_void, buf: *mut u8, dict: *mut c_void, vec: *mut c_void) -> () => sift_rs_srcsel_fill(a.cast(), l.cast(), v.cast(), buf.cast(), dict.cast(), vec.cast());
     pub srcsel_ords(n: i64, a: *mut c_void, rows: *mut c_void) -> u64 => sift_pg_base::guard::result_out(ptr::null_mut(), |out| sift_rs_srcsel_ords(a.cast(), rows.cast(), n as c_int, out)).map(|out| out as usize as u64);
-    pub col_lane_n(col: i64, unit: *mut c_void) -> u64 => host_out(0u32, |output, err| sift_rs_col_lane_n(unit.cast(), col as c_int, output, err)).map(u64::from);
-    pub srcsel_vet_needed(cu: *mut c_void) -> u64 => sift_pg_base::guard::result_out(false, |out| sift_rs_srcsel_vet_needed(cu.cast(), out)).map(u64::from);
+    pub col_lane_n(col: i64, unit: *const c_void) -> u64 => host_out(0u32, |output, err| sift_rs_col_lane_n(unit.cast(), col as c_int, output, err)).map(u64::from);
+    pub srcsel_vet_needed(cu: *const c_void) -> u64 => sift_pg_base::guard::result_out(false, |out| sift_rs_srcsel_vet_needed(cu.cast(), out)).map(u64::from);
     pub cbatch_reset(b: *mut c_void, sb: u64) -> () => { sift_cbatch_reset(b.cast(), sb as u32); Ok(()) };
     pub cbatch_row(b: *mut c_void, row: *mut c_void, r: u64) -> () => { sift_cbatch_row(b.cast(), r as u32, row.cast()); Ok(()) };
     pub col_drop_batches(src: *mut crate::abi::src::SiftColSourceC, sb_lo: u64, sb_hi: u64) -> () => { sift_col_drop_batches(src, sb_lo as u32, sb_hi as u32); Ok(()) };

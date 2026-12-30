@@ -289,11 +289,17 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
             }
         }
         let mut i = 0usize;
-        while i < n {
+        loop {
+            if i >= n {
+                break;
+            }
             let (mut rows, mut j) = (0u64, i);
-            while j < n && (j == i || rows + *rows_cnt.add(j) <= target) {
-                rows += *rows_cnt.add(j);
-                j += 1;
+            for k in i..n {
+                if k > i && rows + *rows_cnt.add(k) > target {
+                    break;
+                }
+                rows += *rows_cnt.add(k);
+                j = k + 1;
             }
             for k in i..j {
                 if has_plan {

@@ -215,10 +215,10 @@ fn collect_batch(
                         "Row ({blk},{off}) of a scope segment holds no scope key."
                     )));
                 }
-                let mut s = 0usize;
-                while s < nscope && *scope_leaf.add(s) != leaf {
-                    s += 1;
-                }
+                let s = sift_pg_base::guard::opt_slice(scope_leaf, nscope)
+                    .iter()
+                    .position(|&x| x == leaf)
+                    .unwrap_or(nscope);
                 let mut rh = RowHashC::default();
                 vfy_row_hash_impl(
                     sc,
@@ -446,10 +446,10 @@ pub(crate) unsafe fn vfy_step_scope_impl(
                     "Row ({blk},{off}) of the scope segments is not in the segments of the entities."
                 )));
             }
-            let mut so = 0usize;
-            while so < ns && *scope_leaf.add(so) != s.sleaf {
-                so += 1;
-            }
+            let so = sift_pg_base::guard::opt_slice(scope_leaf, ns)
+                .iter()
+                .position(|&x| x == s.sleaf)
+                .unwrap_or(ns);
             let partial = scope_partial(scope_cols, so, ncols);
             if !(vfy_scope_same_impl(&e, &s, so as i32, partial)) {
                 return Err(corrupt(format!(

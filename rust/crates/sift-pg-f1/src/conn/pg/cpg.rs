@@ -24,8 +24,8 @@ use crate::host::{sift_errctx_pop, sift_errctx_push};
 use crate::leaf::pg;
 use crate::root::am::flush_held_impl;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, cstr_of, index_close, index_open, list_len, list_nth_ptr,
-    palloc_cur, pg_error, pg_notice, pstrdup, rel_meta_info, table_close, table_open,
+    ACCESS_SHARE_LOCK, NO_LOCK, cstr_of, index_close, index_open, palloc_cur, pg_error, pg_notice,
+    pstrdup, rel_meta_info, table_close, table_open,
 };
 use crate::root::rowkey::sift_col_track_on;
 use crate::table::col::api::SiftColDef;
@@ -247,12 +247,8 @@ pub(crate) unsafe fn parent_info(
     }
     let rfks =
         unsafe { pg_leaf!(ParallelBuild; i32s_0: 0, i32s_1: 3, i32s_2: 5, p0: heap).try_run()? };
-    let fks = rfks.p1;
-    let n = unsafe { list_len(fks.cast()) };
-    let mut out = Vec::with_capacity(n.max(0) as usize);
-    for i in 0..n {
-        out.push(unsafe { list_nth_ptr(fks.cast(), i) });
-    }
+    let out: Vec<*mut c_void> =
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(rfks.p1.cast()) }.collect();
     Ok(Some(out))
 }
 pub(crate) struct ForeignKeyOutcome {

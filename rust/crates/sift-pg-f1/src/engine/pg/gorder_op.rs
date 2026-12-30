@@ -15,9 +15,7 @@ use crate::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use crate::execution_kernels::group_topk::CSiftAggTopKItem;
 use crate::execution_kernels::topn_rows::sift_agg_rows_bound;
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{
-    cur_mcxt, list_len, list_nth_ptr, mcxt_reset, palloc_cur, rel_meta_info,
-};
+use crate::root::pg_callbacks::{cur_mcxt, mcxt_reset, palloc_cur, rel_meta_info};
 use crate::scan::SIFT_GORD_PIN_MAX;
 use crate::store_run::sift_f1_att_leaf;
 use crate::store_run::zone::{sift_rs_f1_key_scan, sift_rs_f1_star_prunes};
@@ -222,9 +220,7 @@ pub(crate) unsafe fn begin_walk(
             p.ukeys &= int_key_type(k.typid) && ucol_add(&mut p, att_i)?;
         }
     }
-    let nc = unsafe { list_len(sh.clauses) };
-    for ci in 0..nc {
-        let q = unsafe { list_nth_ptr(sh.clauses, ci) };
+    for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sh.clauses.cast()) } {
         let mut att = 0i16;
         let mut vals = [0i64; SIFT_GORD_PIN_MAX];
         let strat = unsafe { cmp_clause(q.cast(), sh.relid, &mut att, &mut vals[0])? };

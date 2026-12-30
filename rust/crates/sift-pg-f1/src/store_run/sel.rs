@@ -69,8 +69,7 @@ unsafe fn nan_values(l: &SiftSrcLeafC, data: *mut u8, isnull: *mut u8, vec: &Sif
     }
     let n = vec.n as usize;
     let i64_data = data as *mut i64;
-    let mut w = 0usize;
-    while w * 64 < n {
+    for w in 0..n.div_ceil(64) {
         let mut b = unsafe { *vec.ovf.add(w) };
         while b != 0 {
             let tz = b.trailing_zeros() as usize;
@@ -81,7 +80,6 @@ unsafe fn nan_values(l: &SiftSrcLeafC, data: *mut u8, isnull: *mut u8, vec: &Sif
             }
             b &= b - 1;
         }
-        w += 1;
     }
 }
 fn overflow_error(heapoid: u32) -> SiftError {

@@ -21,7 +21,7 @@ use crate::engine::{
 use crate::host::sift_col_key_numeric;
 use crate::leaf::pg;
 use crate::pagg::types::SiftCPaggSpecC;
-use crate::root::pg_callbacks::{cstr_of, list_len, list_nth_ptr, palloc_cur, pg_error};
+use crate::root::pg_callbacks::{cstr_of, list_len, list_pair, palloc_cur, pg_error};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::ktab::sift_ktab_spec;
 use core::ffi::{c_char, c_int, c_void};
@@ -351,7 +351,7 @@ unsafe fn rc_bind(
             return Ok(false);
         }
         let opno = rni.1;
-        let (a0, a1) = (list_nth_ptr(rni.3.cast(), 0), list_nth_ptr(rni.3.cast(), 1));
+        let (a0, a1) = list_pair(rni.3.cast());
         let rki = pg::inspect_node(a1.cast()).unwrap_or_default();
         if rki.0 != TAG_CONST || rki.4 {
             return Ok(false);
@@ -359,7 +359,7 @@ unsafe fn rc_bind(
         let mut vn = a0;
         let mut rvi = pg::inspect_node(vn.cast()).unwrap_or_default();
         if rvi.0 == TAG_RELABEL {
-            vn = rvi.3;
+            vn = rvi.3.cast();
             rvi = pg::inspect_node(vn.cast()).unwrap_or_default();
         }
         if rvi.0 != TAG_VAR || rvi.7 != 1 || rvi.9 != 0 || rvi.8 <= 0 {
@@ -512,18 +512,13 @@ pub(crate) unsafe fn sift_r3_eng_range_count_begin(
     let bind_res = lay_res.and_then(|()| {
         let lay = rlay.p3.cast::<SiftSrcLayoutC>();
         let mut bound = (n1 + n2) > 0;
-        for i in 0..n1 {
+        for t in unsafe {
+            sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vqual.cast())
+                .chain(sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast()))
+        } {
             if !bound {
                 break;
             }
-            let t = unsafe { list_nth_ptr(vqual.cast(), i) };
-            bound = unsafe { rc_bind(&mut rc, a.host, lay, t.cast())? };
-        }
-        for i in 0..n2 {
-            if !bound {
-                break;
-            }
-            let t = unsafe { list_nth_ptr(quals, i) };
             bound = unsafe { rc_bind(&mut rc, a.host, lay, t.cast())? };
         }
         Ok(bound)

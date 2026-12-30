@@ -13,10 +13,7 @@ use sift_abi::varint::put_varint;
 use sift_codec::f8_from_key;
 fn ru_distinct(c: &SiftCPaggColC, n: usize, limit: u32) -> u32 {
     unsafe {
-        let mut hsize = 16usize;
-        while hsize < 2 * ((limit as usize) + 2) {
-            hsize *= 2;
-        }
+        let hsize = (2 * ((limit as usize) + 2)).next_power_of_two().max(16);
         let mask = hsize - 1;
         let mut hk = vec![0i64; hsize];
         let mut hu = vec![0u8; hsize];
@@ -118,19 +115,16 @@ pub(crate) fn build_rollup_vec(
             cand.len()
         } else {
             let (mut prod, mut kk) = (1u64, 0usize);
-            while kk < cand.len()
-                && dist[kk] <= cap
-                && prod * u64::from(dist[kk]) <= u64::from(cap) * 8
-            {
-                prod *= u64::from(dist[kk]);
+            for &d in &dist[..cand.len()] {
+                if d > cap || prod * u64::from(d) > u64::from(cap) * 8 {
+                    break;
+                }
+                prod *= u64::from(d);
                 kk += 1;
             }
             kk.max(1)
         };
-        let mut hs = 16usize;
-        while hs < 2 * ((cap as usize) + 1) {
-            hs *= 2;
-        }
+        let hs = (2 * ((cap as usize) + 1)).next_power_of_two().max(16);
         let mask = hs - 1;
         let mut hslot = vec![-1i32; hs];
         let mut gid = vec![0u32; n as usize];

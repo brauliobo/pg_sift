@@ -15,8 +15,8 @@ use crate::engine::sift_rs_eng_walk_rows_est;
 use crate::execution_kernels::agg_abi::CSiftAggSpec;
 use crate::leaf::pg;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, NO_LOCK, index_close, index_open, list_len, list_nth_ptr, mcxt_delete,
-    rel_meta_info, table_close, table_open,
+    ACCESS_SHARE_LOCK, NO_LOCK, index_close, index_open, list_len, mcxt_delete, rel_meta_info,
+    table_close, table_open,
 };
 use crate::store_run::sift_f1_att_leaf;
 use core::ffi::{c_int, c_void};
@@ -68,9 +68,7 @@ unsafe fn gwalk_rows_impl(
     ;
         let group = st.gord_group[leaf as usize];
         let mut pinned = false;
-        let nq = list_len(indexqual.cast());
-        for i in 0..nq {
-            let q = list_nth_ptr(indexqual.cast(), i);
+        for q in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(indexqual.cast()) {
             if group >= 0 && pinned_leaf(lay, q.cast())? == group {
                 pinned = true;
             }
@@ -270,18 +268,18 @@ unsafe extern "C" fn topn_fetch_tramp(
                 let s = &mut *src.cast::<TopNSrc>();
                 let w = &*w;
                 let (n, mut keyed) = (n as usize, 0usize);
-                while keyed < n {
-                    let a = *attnos.add(keyed);
+                for idx in 0..n {
+                    let a = *attnos.add(idx);
                     let found_j = (0..s.nkeys).find(|&j| s.att[j] == a && s.typid[j] != TEXTOID);
                     let Some(j) = found_j else { break };
                     let nul = ((w.nulls >> j) & 1) != 0;
-                    *isnull.add(keyed) = nul;
-                    *values.add(keyed) = if nul {
+                    *isnull.add(idx) = nul;
+                    *values.add(idx) = if nul {
                         0
                     } else {
                         key_datum(s.typid[j], w.key[j]) as u64
                     };
-                    keyed += 1;
+                    keyed = idx + 1;
                 }
                 if keyed == n {
                     out = true;

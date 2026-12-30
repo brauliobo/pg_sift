@@ -233,15 +233,14 @@ pub(crate) unsafe fn seg_test_impl(
     let mut eb = SiftErrBuf::default();
     unsafe { seg_test_status(src, seg, def, p, t, &mut eb) }.map_err(|st| err_from_buf(st, &eb))
 }
-unsafe fn next_ahead_unit(c: *const ColCursorC, mut u: u32) -> u32 {
+unsafe fn next_ahead_unit(c: *const ColCursorC, u: u32) -> u32 {
     unsafe {
         let nsb = seg_nsb(&*(*c).seg);
         let sbdir = (*(*c).seg).sbdir;
         let kept: *const u64 = (*(*c).src).ahead_kept;
-        while u < nsb && !bit_test(kept, (*sbdir.add(u as usize)).id) {
-            u += 1;
-        }
-        u
+        (u..nsb)
+            .find(|&x| bit_test(kept, (*sbdir.add(x as usize)).id))
+            .unwrap_or(nsb)
     }
 }
 pub unsafe extern "C" fn sift_rs_cursor_ahead(
@@ -258,14 +257,20 @@ pub unsafe extern "C" fn sift_rs_cursor_ahead(
             return false;
         }
         let mut u = next_ahead_unit(c, (*c).ahead.max((*c).cur));
-        while u < nsb {
+        loop {
+            if u >= nsb {
+                break;
+            }
             if u >= (*c).ahead_end {
                 let mut v = u;
                 let u_ref = &*sbdir.add(u as usize);
                 let mut end = u_ref.off + u_ref.len as u64;
                 let mut kept = u_ref.len as u64;
                 let mut w = next_ahead_unit(c, u + 1);
-                while w < nsb && (*sbdir.add(w as usize)).off.saturating_sub(end) < AHEAD_GAP {
+                loop {
+                    if w >= nsb || (*sbdir.add(w as usize)).off.saturating_sub(end) >= AHEAD_GAP {
+                        break;
+                    }
                     let w_ref = &*sbdir.add(w as usize);
                     v = w;
                     end = w_ref.off + w_ref.len as u64;
@@ -538,26 +543,20 @@ unsafe fn cursor_best(
         }
     }
 }
-unsafe fn cursor_next_kept(c: *const ColCursorC, mut u: u32) -> u32 {
+unsafe fn cursor_next_kept(c: *const ColCursorC, u: u32) -> u32 {
     unsafe {
         if (*(*c).src).back {
-            while u > (*c).cur {
-                u -= 1;
-                if bit_test((*c).keep, u) {
-                    return u;
-                }
-            }
-            return u32::MAX;
+            return ((*c).cur..u)
+                .rev()
+                .find(|&x| bit_test((*c).keep, x))
+                .unwrap_or(u32::MAX);
         }
-        u += 1;
-        while u < (*c).end {
-            if bit_test((*c).keep, u) {
-                return u;
-            }
-            u += 1;
+        let start = u + 1;
+        if let Some(found) = (start..(*c).end).find(|&x| bit_test((*c).keep, x)) {
+            return found;
         }
         if !(*(*c).src).ahead_kept.is_null() {
-            let nu = next_ahead_unit(c, u);
+            let nu = next_ahead_unit(c, start.max((*c).end));
             if nu < seg_nsb(&*(*c).seg) {
                 return nu;
             }

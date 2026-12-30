@@ -96,7 +96,10 @@ pub unsafe fn sift_rs_f1_tomb_fit_whole(
         }
         let s = opt_slice(ents, n.max(0) as usize);
         let (mut k, room_u) = (0usize, room as usize);
-        while k < s.len() {
+        loop {
+            if k >= s.len() {
+                break;
+            }
             let len = if s[k].kind == 6 {
                 dv_slots_fn(ents.add(k), (s.len() - k) as u32) as usize
             } else {

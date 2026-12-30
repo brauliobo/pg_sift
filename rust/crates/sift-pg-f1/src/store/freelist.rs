@@ -67,7 +67,7 @@ fn reusable(
         return Ok(true);
     }
     if *horizon == 0 {
-        unsafe { sift_f1c_horizon_try(index, horizon) }?;
+        *horizon = unsafe { sift_f1c_horizon_try(index) }?;
     }
     Ok(safexid < *horizon)
 }
@@ -561,9 +561,10 @@ pub(crate) fn rewrite_chain(
         let mut blks = Vec::with_capacity(k);
         let mut j = 0usize;
         for _ in 0..k {
-            while j < c.ext.len() && (c.ext[j].safexid != 0 || c.ext[j].nblocks == 0) {
-                j += 1;
-            }
+            j += c.ext[j..]
+                .iter()
+                .take_while(|e| e.safexid != 0 || e.nblocks == 0)
+                .count();
             if j == c.ext.len() && trim {
                 c.ext.retain(|e| e.nblocks > 0);
                 return Ok(INVALID_BLOCK_NUMBER);

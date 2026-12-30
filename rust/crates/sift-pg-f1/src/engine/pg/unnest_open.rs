@@ -26,7 +26,7 @@ use crate::host::{
     sift_agg_ext_required_elems, sift_agg_star_joins_none,
 };
 use crate::leaf::pg;
-use crate::root::pg_callbacks::{cur_mcxt, list_len, list_nth_ptr, mcxt_delete, palloc_cur};
+use crate::root::pg_callbacks::{cur_mcxt, list_at, list_len, mcxt_delete, palloc_cur};
 use crate::store_run::elem::{sift_f1_elem_spec, sift_f1_image_spec};
 use crate::store_run::zone::sift_f1_spec_scan;
 use core::ffi::{c_int, c_void};
@@ -100,8 +100,7 @@ pub(crate) unsafe fn open_core(
         u.econtext = rex.p1.cast();
         let rpv =
             pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 0, p0: x.heap_where).try_run()?;
-        for i in 0..list_len(rpv.p1.cast()) {
-            let v = list_nth_ptr(rpv.p1.cast(), i);
+        for v in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(rpv.p1.cast()) {
             let vi = pg::inspect_node(v.cast()).unwrap_or_default();
             un_heap_att(u, vi.8 as i16);
         }
@@ -137,8 +136,7 @@ pub(crate) unsafe fn open_core(
         }
         let rlpv =
             pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 0, p0: x.late_probe).try_run()?;
-        for i in 0..list_len(rlpv.p1.cast()) {
-            let v = list_nth_ptr(rlpv.p1.cast(), i);
+        for v in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(rlpv.p1.cast()) {
             let vi = pg::inspect_node(v.cast()).unwrap_or_default();
             if vi.7 != INNER_VARNO as i32 {
                 un_heap_att(u, vi.8 as i16);
@@ -255,18 +253,18 @@ pub(crate) unsafe fn open_core(
             let rpb =
                 pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 8, p0: spec.ext).try_run()?;
             u.path_bounds = rpb.p1.cast();
-            let ntq = list_len(x.test_quals.cast()) as usize;
-            for k in 0..ntq {
-                let tq = list_nth_ptr(x.test_quals.cast(), k as i32);
+            for (k, tq) in
+                sift_pg_base::pg::ast::list_iter_ptr::<c_void>(x.test_quals.cast()).enumerate()
+            {
                 let tk = &x.test[k];
                 for j in 0..tk.ncmps as usize {
                     let ha = un_heap_column(u, tk.cmp[j].outer)?;
                     u.outer_att[k * SIFT_AGG_XCMPS + j] = ha;
                     un_heap_att(u, ha);
                 }
-                let snd = list_nth_ptr(tq.cast(), 1);
+                let snd = list_at(tq.cast(), 1);
                 if !snd.is_null() {
-                    let e0 = list_nth_ptr(snd.cast(), 0);
+                    let e0 = list_at(snd.cast(), 0);
                     u.heap_test[k] = un_heap_expr(u, e0.cast())?;
                 }
                 u.flag_data[k] = palloc_cur(SIFT_VEC_LEN * size_of::<i64>(), true)?.cast();
@@ -358,8 +356,7 @@ pub(crate) unsafe fn open_core(
             )?
             .cast::<crate::table::col::dict::SiftColValueC>();
             let mut n = 0usize;
-            for i in 0..neqs {
-                let o = list_nth_ptr(eqs.cast(), i as i32);
+            for o in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(eqs.cast()) {
                 if sift_agg_elem_leaf_pred(
                     ptr::addr_of!(x.elem),
                     o.cast(),
@@ -511,18 +508,18 @@ pub(crate) fn extract_count(u: &mut UnRun) -> Result<Option<UnCountBindInC>, Sif
         && x.test[0].ncmps == 0
     {
         let mut calls = false;
-        let tq0 = unsafe { list_nth_ptr(x.test_quals.cast(), 0) };
-        let parts = unsafe { list_nth_ptr(tq0.cast(), 0) };
+        let tq0 = unsafe { list_at(x.test_quals.cast(), 0) };
+        let parts = unsafe { list_at(tq0.cast(), 0) };
         let eqs = unsafe { sift_agg_ext_required_elems(u.x, 0, &mut calls) };
         let pred = unsafe { palloc_cur(size_of::<SiftColPredC>(), true)? }.cast::<SiftColPredC>();
         let val = unsafe { palloc_cur(size_of::<crate::table::col::dict::SiftColValueC>(), true)? };
         if unsafe { list_len(parts.cast()) } == 1
-            && unsafe { list_len(list_nth_ptr(parts.cast(), 0).cast()) } == 1
+            && unsafe { list_len(list_at(parts.cast(), 0).cast()) } == 1
             && unsafe { list_len(eqs.cast()) } == 1
             && unsafe {
                 sift_agg_elem_leaf_pred(
                     ptr::addr_of!(x.elem),
-                    list_nth_ptr(eqs.cast(), 0).cast(),
+                    list_at(eqs.cast(), 0).cast(),
                     pred.cast(),
                     val.cast(),
                 )
@@ -571,8 +568,7 @@ pub(crate) unsafe fn open_source(
     }
     let mut stored: *mut c_void = ptr::null_mut();
     let wl = unsafe { (*u.x).r#where };
-    for i in 0..unsafe { list_len(wl.cast()) } {
-        let q = unsafe { list_nth_ptr(wl.cast(), i) };
+    for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(wl.cast()) } {
         let rrv = unsafe {
             pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 0, i32s_2: 3, p0: q, p1: host).try_run()?
         };

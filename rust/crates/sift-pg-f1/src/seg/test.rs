@@ -166,7 +166,10 @@ pub(crate) unsafe fn sift_rs_cseg_test_ktab_span(
             let mut buf = vec![0u8; sec_len as usize];
             seg_read_impl(seg, base_off, sec_len as usize, buf.as_mut_ptr())?;
             let mut at = 0usize;
-            while at < (sec_len as usize) {
+            loop {
+                if at >= (sec_len as usize) {
+                    break;
+                }
                 let mut d: SiftCHistDimC = FromZeros::new_zeroed();
                 let n = sift_ktab_decode(
                     (*seg).schema,

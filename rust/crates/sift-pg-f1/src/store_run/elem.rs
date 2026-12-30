@@ -227,15 +227,12 @@ unsafe fn range_overflows(ovf: *const u64, from: u32, to: u32) -> bool {
     if ovf.is_null() {
         return false;
     }
-    let mut i = from;
-    while i < to {
-        let w = (i >> 6) as usize;
-        let bits = unsafe { *ovf.add(w) } >> (i & 63);
-        let span = 64 - (i & 63);
-        if bits != 0 && bits.trailing_zeros() < to - i {
+    for w in (from >> 6)..to.div_ceil(64) {
+        let lo = from.max(w << 6);
+        let bits = unsafe { *ovf.add(w as usize) } >> (lo & 63);
+        if bits != 0 && bits.trailing_zeros() < to - lo {
             return true;
         }
-        i += span.min(to - i);
     }
     false
 }

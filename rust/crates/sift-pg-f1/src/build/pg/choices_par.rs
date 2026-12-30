@@ -27,8 +27,7 @@ use crate::col::track::swap::sift_col_ric_origin;
 use crate::keycols::point_auto::sift_rs_col_group_reason;
 use crate::pagg::opt::sift_cpagg_auto_list;
 use crate::root::pg_callbacks::{
-    ACCESS_SHARE_LOCK, cstr_of, cur_mcxt, list_len, list_nth_oid, opt_str, pg_notice, pstrdup,
-    rel_meta_info, table_open,
+    ACCESS_SHARE_LOCK, cstr_of, cur_mcxt, opt_str, pg_notice, pstrdup, rel_meta_info, table_open,
 };
 use crate::root::rel_cache::leaf_cache_entry;
 use crate::root::rel_cache_api::col_gorder_chunks_impl;
@@ -183,10 +182,7 @@ pub(crate) unsafe fn say_same_layout(
         let idx_pred = rim.p6;
 
         let ril = pg_leaf!(RootFormat; i32s_0: 7, p0: heap).try_run()?;
-        let ilist = ril.p1;
-        let nidx = list_len(ilist.cast());
-        for idx_i in 0..nidx {
-            let oid = list_nth_oid(ilist.cast(), idx_i);
+        for oid in sift_pg_base::pg::ast::list_iter_oid(ril.p1.cast()) {
             if oid == im.oid {
                 continue;
             }

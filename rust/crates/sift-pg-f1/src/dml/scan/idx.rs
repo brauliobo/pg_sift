@@ -340,19 +340,15 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
                         fetch_tuple_rs(table_rel.cast(), st, key_tid(last), &mut lrv)?;
                         store_tuple_free_rs(slot.cast(), lrv.tuple.cast())?;
                     } else {
-                        sift_pg_base::guard::call_host(|__err| {
-                            sift_rs_f1_build_verdict(
-                                table_rel.cast(),
-                                st,
-                                (&raw const rv),
-                                oldest,
-                                anyvisible,
-                                mvcc,
-                                snapshot,
-                                &mut v,
-                                __err,
-                            )
-                        })?;
+                        v = sift_rs_f1_build_verdict(
+                            table_rel.cast(),
+                            st,
+                            &raw const rv,
+                            oldest,
+                            anyvisible,
+                            mvcc,
+                            snapshot,
+                        )?;
                         if v == 0 {
                             continue;
                         }

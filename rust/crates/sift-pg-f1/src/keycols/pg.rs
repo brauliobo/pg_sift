@@ -43,14 +43,13 @@ pub(crate) unsafe fn sift_r3_kc_is_unique(
 unsafe fn sampled_density(heap: *mut HostRel, nblocks: u32) -> Result<f64, SiftError> {
     unsafe {
         let strat = pg::bulk_strategy()?;
-        let step = (nblocks / 32).max(1);
-        let (mut rows, mut pages, mut blkno) = (0.0f64, 0u32, 0u32);
+        let step = (nblocks / 32).max(1) as usize;
+        let (mut rows, mut pages) = (0.0f64, 0u32);
         let res = (|| -> Result<(), SiftError> {
-            while blkno < nblocks && pages < 32 {
+            for blkno in (0..nblocks).step_by(step).take(32) {
                 rows += pg::run(|eb| pg::raw::count_page_rows(heap, u64::from(blkno), strat, eb))?
                     as f64;
                 pages += 1;
-                blkno = blkno.saturating_add(step);
             }
             Ok(())
         })();

@@ -32,7 +32,10 @@ pub(crate) unsafe fn find_keyed_inner(
         let dense = (keys.len() as u64)
             >= FIND_DENSE_KEYS * (u64::from(vr.kblk1) - u64::from(vr.kblk0) + 1);
         let (mut p, mut k, mut found, mut decoded) = (0usize, 0usize, 0usize, 0u32);
-        while k < keys.len() && p < npages {
+        loop {
+            if k >= keys.len() || p >= npages {
+                break;
+            }
             let blk = (keys[k] >> 16) as u32;
             if blocks[p] < blk {
                 p = page_from_block(blocks, p + 1, blk);
@@ -62,14 +65,15 @@ pub(crate) unsafe fn find_keyed_inner(
                 k = kend;
             } else {
                 let mut r = r0;
-                while k < keys.len() && ((keys[k] >> 16) as u32) == blk {
-                    let off = (keys[k] & 0xFFFF) as u16;
-                    while r < r1 && ko[r - r0] < off {
-                        r += 1;
+                for &key in &keys[k..] {
+                    if ((key >> 16) as u32) != blk {
+                        break;
                     }
+                    let off = (key & 0xFFFF) as u16;
+                    r += ko[r - r0..r1 - r0].iter().take_while(|&&o| o < off).count();
                     if r < r1 && ko[r - r0] == off {
                         rows[found] = r as u32;
-                        at[found] = keys[k];
+                        at[found] = key;
                         found += 1;
                     }
                     k += 1;
@@ -152,9 +156,13 @@ pub unsafe fn sift_rs_cunit_find_addrs(
         let span = (u64::from(ir.blk1) - u64::from(ir.blk0) + 1) as usize;
         let first = crate::guard::opt_slice(ir.first, span + 1);
         let (mut found, mut decoded) = (0usize, 0u32);
-        let mut p = page_from_block(blocks, 0, ir.blk0);
-        while p < npages && blocks[p] <= ir.blk1 {
-            let blk = blocks[p];
+        let p0 = page_from_block(blocks, 0, ir.blk0);
+        for (p, &blk) in blocks[p0..npages]
+            .iter()
+            .enumerate()
+            .map(|(off, b)| (p0 + off, b))
+            .take_while(|&(_, &blk)| blk <= ir.blk1)
+        {
             let bi = (blk - ir.blk0) as usize;
             let ks = first[bi] as usize;
             let ke = first[bi + 1] as usize;
@@ -176,7 +184,6 @@ pub unsafe fn sift_rs_cunit_find_addrs(
                     found,
                 );
             }
-            p += 1;
         }
         *found_out = found as u32;
         Ok(())

@@ -280,10 +280,7 @@ unsafe fn gpart_build(
             err,
         ))?;
         let body = (|| -> Result<*mut GOrdPart, SiftStatus> {
-            let mut slots = 1024u32;
-            while (slots as usize) < 2 * n {
-                slots *= 2;
-            }
+            let slots = (2 * n).next_power_of_two().max(1024) as u32;
             let p = crate::common::alloc_zero_in_typed::<GOrdPart>(cx, 1, err)?;
             let row = crate::common::alloc_in_typed::<u32>(cx, n + 1, err)?;
             let cv = crate::common::alloc_zero_in_typed::<u32>(cx, n + 2, err)?;

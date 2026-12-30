@@ -40,10 +40,9 @@ pub(crate) unsafe fn f1c_write_fl_chain_rs(
     let mut imgs = vec![0u8; MAX_GENERIC_XLOG_PAGES * SIFT_BLCKSZ];
     let mut bufs = [INVALID_BUFFER; MAX_GENERIC_XLOG_PAGES];
     let mut pages = [ptr::null_mut::<u8>(); MAX_GENERIC_XLOG_PAGES];
-    let mut base = 0usize;
     let ku = k.max(0) as usize;
     let nu = n.max(0) as usize;
-    while base < ku {
+    for base in (0..ku).step_by(MAX_GENERIC_XLOG_PAGES) {
         let batch = (ku - base).min(MAX_GENERIC_XLOG_PAGES);
         for j in 0..batch {
             let i = base + j;
@@ -83,7 +82,6 @@ pub(crate) unsafe fn f1c_write_fl_chain_rs(
             unsafe { UnlockReleaseBuffer(b) };
         }
         res?;
-        base += MAX_GENERIC_XLOG_PAGES;
     }
     Ok(())
 }

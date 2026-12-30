@@ -6,8 +6,8 @@ use crate::conn::SIFT_TOMB_KEY_WITNESS;
 use crate::consts::BT_EQUAL as BTEQUAL_STRAT;
 use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, ERRCODE_INVALID_PARAM, ERRCODE_UNDEFINED_COLUMN, NO_LOCK, cstr_of,
-    list_free, list_len, list_nth_oid, mcxt_create, mcxt_delete, mcxt_reset, opt_str, pg_error,
-    pg_notice, rel_meta_info, xid_is_current,
+    list_free, mcxt_create, mcxt_delete, mcxt_reset, opt_str, pg_error, pg_notice, rel_meta_info,
+    xid_is_current,
 };
 use crate::root::rowkey::{
     dead_share_begin_impl, dead_share_finish_impl, dead_share_get_impl, dead_share_push_impl,
@@ -151,10 +151,8 @@ unsafe fn other_tracker_rs(
         let hmeta = rel_meta_info(heap)?;
         let r_il = pg_leaf!(RootFormat; i32s_0: 7, p0: heap).try_run()?;
         let oids = r_il.p1;
-        let n = list_len(oids.cast());
         let mut found = false;
-        for i in 0..n {
-            let oid = list_nth_oid(oids.cast(), i);
+        for oid in sift_pg_base::pg::ast::list_iter_oid(oids.cast()) {
             if oid == imeta.oid {
                 continue;
             }
@@ -342,7 +340,10 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
             while more {
                 let mut arr_st = ptr::null_mut::<u8>();
                 let mut nkeys = 0usize;
-                while nkeys < DEAD_KEYS_CHUNK {
+                loop {
+                    if nkeys >= DEAD_KEYS_CHUNK {
+                        break;
+                    }
                     let r_gt = pg_leaf!(RootArgument; i32s_0: 3, p0: dk.old_rows, p1: old_slot)
                         .try_run()?;
                     more = r_gt.b0;

@@ -324,33 +324,9 @@ pub fn xlog_abort(xs: &mut CSiftXlog, err: *mut SiftErrBuf) -> SiftStatus {
     let mut a = pg_leaf!(StoreWal; p1: ptr::from_mut(xs), n0: 3);
     unsafe { a.call(err) }
 }
-pub fn log_pages(
-    rel: *mut HostRel,
-    bufs: *const i32,
-    pages: *const *mut u8,
-    n: i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = pg_leaf!(StoreWal; p0: rel, p1: bufs.cast_mut(), p2: pages.cast_mut(), i0: i64::from(n), n0: 4);
-    unsafe { a.call(err) }
-}
 pub fn lock_page(rel: *mut HostRel, blk: u32, excl: bool, err: *mut SiftErrBuf) -> SiftStatus {
     let mut a = pg_leaf!(StoreLock; p0: rel, n0: 0, n1: blk, b0: excl);
     unsafe { a.call(err) }
-}
-pub fn cond_lock_page(
-    rel: *mut HostRel,
-    blk: u32,
-    excl: bool,
-    got: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = pg_leaf!(StoreLock; p0: rel, n0: 1, n1: blk, b0: excl);
-    let st = unsafe { a.call(err) };
-    if st.is_ok() {
-        *got = a.b1;
-    }
-    st
 }
 pub fn unlock_page(rel: *mut HostRel, blk: u32, excl: bool) {
     unsafe { UnlockPage(rel, blk, if excl { 7 } else { 5 }) };
@@ -383,16 +359,7 @@ pub(crate) fn cstr_tmp(s: &str) -> CString {
     )
     .unwrap_or_default()
 }
-pub fn raise_damage_data(
-    rel: *mut HostRel,
-    msg: &str,
-    detail: Option<&str>,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    raise_damage_op(0, rel, msg, detail, None, err)
-}
-fn raise_damage_op(
-    n0: u32,
+pub fn raise_damage_index(
     rel: *mut HostRel,
     msg: &str,
     detail: Option<&str>,
@@ -402,35 +369,7 @@ fn raise_damage_op(
     let cm = cstr_tmp(msg);
     let cd = detail.map(cstr_tmp);
     let ch = hint.map(cstr_tmp);
-    let mut a = pg_leaf!(StoreReport; p0: rel, p1: cm.as_ptr().cast_mut());
-    let text_ptr = |text: &CString| text.as_ptr().cast_mut().cast();
-    a.p2 = cd.as_ref().map_or(ptr::null_mut(), text_ptr);
-    a.p3 = ch.as_ref().map_or(ptr::null_mut(), text_ptr);
-    a.n0 = n0;
-    unsafe { a.call(err) }
-}
-pub fn raise_damage_index(
-    rel: *mut HostRel,
-    msg: &str,
-    detail: Option<&str>,
-    hint: Option<&str>,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    raise_damage_op(1, rel, msg, detail, hint, err)
-}
-pub fn raise_seg_corrupt(
-    rel: *mut HostRel,
-    generation: u64,
-    msg: &str,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let cm = cstr_tmp(msg);
-    let mut a = pg_leaf!(StoreReport; p0: rel, p1: cm.as_ptr().cast_mut(), u0: generation, n0: 2);
-    unsafe { a.call(err) }
-}
-pub fn raise_store_corrupt(rel: *mut HostRel, msg: &str, err: *mut SiftErrBuf) -> SiftStatus {
-    let cm = cstr_tmp(msg);
-    let mut a = pg_leaf!(StoreReport; p0: rel, p1: cm.as_ptr().cast_mut(), n0: 3);
+    let mut a = pg_leaf!(StoreReport; p0: rel, p1: cm.as_ptr().cast_mut(), p2: optional_cstr(cd.as_deref()), p3: optional_cstr(ch.as_deref()), n0: 1);
     unsafe { a.call(err) }
 }
 fn optional_cstr(value: Option<&CStr>) -> *mut c_void {
@@ -449,22 +388,6 @@ pub fn raise_ereport(
     let ch = hint.map(cstr_tmp);
     let mut a = pg_leaf!(StoreReport; p1: cm.as_ptr().cast_mut(), p2: optional_cstr(cd.as_deref()), p3: optional_cstr(ch.as_deref()), i0: elevel, n0: 4, n1: sqlstate);
     unsafe { a.call(err) }
-}
-pub fn quote_ident_str(
-    rel: *mut HostRel,
-    qualified: bool,
-    err: &mut SiftErrBuf,
-) -> Result<String, SiftStatus> {
-    unsafe {
-        let mut a = pg_leaf!(StoreReport; p0: rel);
-        a.n0 = if qualified { 6 } else { 5 };
-        let st = a.call(err);
-        st.into_result()?;
-        if a.p1.is_null() {
-            return Ok(String::new());
-        }
-        Ok(CStr::from_ptr(a.p1.cast()).to_string_lossy().into_owned())
-    }
 }
 pub fn check_page_rs(
     rel: *mut HostRel,
@@ -555,14 +478,9 @@ pub(crate) fn close_idx_op(idx: *mut HostRel, lock: i64) {
 }
 pub(crate) fn col_rel_key_info(index: *mut HostRel) -> (*mut c_void, c_int) {
     unsafe {
-        let mut r = ptr::null_mut();
-        sift_pg_base::pg::frame::pg_rs_call(index, |eb| {
-            let mut a = pg_leaf!(StoreCatalog; n0: 19, p0: index);
-            let st = a.call(eb);
-            if st.is_ok() {
-                r = a.p1;
-            }
-            st
+        let r = sift_pg_base::pg::frame::pg_result_out(index, ptr::null_mut(), |out| {
+            *out = pg_leaf!(StoreCatalog; n0: 19, p0: index).try_run()?.p1;
+            Ok(())
         });
         let mut ca = pg_leaf!(InspectRuntime; n0: 18, p0: r);
         ca.read();

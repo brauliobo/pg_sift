@@ -73,7 +73,10 @@ unsafe fn prune_keys(
         }
         if !c.prow.is_null() {
             let (mut m, mut a, mut b) = (0u32, 0u32, 0u32);
-            while a < c.nprow && b < nrows {
+            loop {
+                if a >= c.nprow || b >= nrows {
+                    break;
+                }
                 let (pa, rb) = (*c.prow.add(a as usize), *rows.add(b as usize));
                 if pa < rb {
                     a += 1;
@@ -97,14 +100,12 @@ unsafe fn prune_keys(
         let mut u = 0u32;
         for k in 0..nrows {
             let rk = u64::from(*rows.add(k as usize));
-            while u < nsb {
-                let r = &*sbdir.add(u as usize);
-                if r.rank_base + u64::from(r.nrows) <= rk {
-                    u += 1;
-                } else {
-                    break;
-                }
-            }
+            u += (u..nsb)
+                .take_while(|&x| {
+                    let r = &*sbdir.add(x as usize);
+                    r.rank_base + u64::from(r.nrows) <= rk
+                })
+                .count() as u32;
             if u < nsb {
                 has[(u >> 6) as usize] |= 1u64 << (u & 63);
             }
@@ -177,14 +178,13 @@ pub(crate) unsafe fn scan_prune_places_impl(
     }
 }
 unsafe fn kept_units(nsb: u32, keep: *const u64) -> u32 {
-    let (mut n, mut w) = (0u32, 0u32);
-    while u64::from(w) * 64 < u64::from(nsb) {
+    let mut n = 0u32;
+    for w in 0..nsb.div_ceil(64) {
         let mut word = unsafe { *keep.add(w as usize) };
         if (w + 1) * 64 > nsb {
             word &= (1u64 << (nsb % 64)) - 1;
         }
         n += word.count_ones();
-        w += 1;
     }
     n
 }

@@ -105,19 +105,19 @@ pub(crate) unsafe fn wbuf_key_leaf_pg(index: *mut sift_abi::HostRel) -> c_int {
 }
 #[inline]
 pub(crate) unsafe fn rel_locator(index: *const sift_abi::HostRel, loc: *mut CRelFileLocator) {
-    let _ = unsafe { pg::relation_locator(loc.cast(), index.cast_mut().cast()) };
+    let _ = unsafe { pg::relation_locator(loc.cast(), index) };
 }
 #[inline]
 pub(crate) unsafe fn rel_tablespace(index: *const sift_abi::HostRel) -> u32 {
-    unsafe { pg::reltablespace(index.cast_mut().cast()) as u32 }
+    unsafe { pg::reltablespace(index) as u32 }
 }
 #[inline]
 pub(crate) unsafe fn rel_needs_wal(index: *const sift_abi::HostRel) -> bool {
-    unsafe { pg::relation_needs_wal(index.cast_mut().cast()) != 0 }
+    unsafe { pg::relation_needs_wal(index) != 0 }
 }
 #[inline]
 pub(crate) unsafe fn rel_uses_local_bufs(index: *const sift_abi::HostRel) -> bool {
-    unsafe { pg::relation_uses_local_buffers(index.cast_mut().cast()) != 0 }
+    unsafe { pg::relation_uses_local_buffers(index) != 0 }
 }
 pub(crate) unsafe fn rel_schema_and_hint(
     index: *mut HostRel,
@@ -131,7 +131,7 @@ pub(crate) unsafe fn rel_schema_and_hint(
 }
 #[inline]
 pub(crate) unsafe fn rel_set_hint(index: *mut sift_abi::HostRel, hint: *const SiftCWbufHintC) {
-    unsafe { pg::set_buffer_hint(index.cast(), hint.cast_mut().cast()) };
+    unsafe { pg::set_buffer_hint(index.cast(), hint.cast()) };
 }
 pub(crate) unsafe fn invalidate_plans_try(heapoid: u32) -> Result<(), SiftError> {
     pg::run(|err| unsafe { pg::raw::cache_invalidate_relcache_by_relid(u64::from(heapoid), err) })
@@ -248,9 +248,7 @@ pub(crate) unsafe fn lane_lock_tail_try(
     seg_gen: u64,
     tails: *const u32,
 ) -> Result<(c_int, c_int), SiftError> {
-    let c = pg::run(|err| unsafe {
-        pg::raw::lane_lock_tail(index.cast(), seg_gen, tails.cast_mut().cast(), err)
-    })?;
+    let c = pg::run(|err| unsafe { pg::raw::lane_lock_tail(index.cast(), seg_gen, tails, err) })?;
     Ok((c.1 as c_int, c.0 as i64 as c_int))
 }
 #[allow(clippy::too_many_arguments)]
@@ -294,7 +292,7 @@ pub(crate) unsafe fn write_row_try(
                     spans: false,
                     _pad2: [0; 7],
                 };
-                let c = crate::pg_value!(pg::raw::page_edit_begin(
+                let (st, c) = pg::raw::page_edit_begin(
                     i64::from(cur_buf),
                     hs as u64,
                     false,
@@ -307,7 +305,10 @@ pub(crate) unsafe fn write_row_try(
                     false,
                     index.cast(),
                     err,
-                ));
+                );
+                if st != SiftStatus::Ok {
+                    return st;
+                }
                 *tail_out = c as u32;
                 *crossed_out = crossed;
                 return SiftStatus::Ok;
@@ -323,7 +324,7 @@ pub(crate) unsafe fn write_row_try(
                 spans: done + n < len,
                 _pad2: [0; 7],
             };
-            let c = crate::pg_value!(pg::raw::lane_grow(
+            let (st, c) = pg::raw::lane_grow(
                 index.cast(),
                 hr.seg_gen,
                 u64::from(hr.hdr),
@@ -334,7 +335,10 @@ pub(crate) unsafe fn write_row_try(
                 place,
                 (&raw mut pa).cast(),
                 err,
-            ));
+            );
+            if st != SiftStatus::Ok {
+                return st;
+            }
             cur_buf = c.0 as i64 as c_int;
             crossed |= c.1;
             if place {
@@ -366,11 +370,11 @@ pub(crate) unsafe fn pend_write_batch_try(
             i64::from(buf),
             hs as u64,
             true,
-            tids.cast_mut().cast(),
-            flags.cast_mut().cast(),
-            payloads.cast_mut().cast(),
-            lens.cast_mut().cast(),
-            keys.cast_mut().cast(),
+            tids.cast(),
+            flags,
+            payloads.cast(),
+            lens.cast(),
+            keys.cast(),
             i64::from(n),
             has_keys,
             index.cast(),
@@ -416,7 +420,7 @@ pub(crate) unsafe fn ref_fetch_try(
                 let what = pg::run(|err| {
                     pg::raw::fetch_tuple(
                         (&raw mut env).cast(),
-                        (&raw const x.tid).cast_mut().cast(),
+                        &raw const x.tid,
                         u64::from(x.xmin),
                         (&raw mut row).cast(),
                         err,
