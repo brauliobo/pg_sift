@@ -571,6 +571,35 @@ pub unsafe fn opt_cstr<'a>(ptr: *const c_char) -> Option<&'a str> {
     unsafe { CStr::from_ptr(ptr) }.to_str().ok()
 }
 
+/// Reads a nullable NUL-terminated C string pointer into its raw byte slice,
+/// returning `&[]` when `ptr` is null.
+///
+/// # Safety
+/// When `ptr` is non-null, it must point to a valid NUL-terminated C string
+/// readable for `'a`.
+#[inline]
+pub unsafe fn opt_cstr_bytes<'a>(ptr: *const c_char) -> &'a [u8] {
+    if ptr.is_null() {
+        return &[];
+    }
+    unsafe { CStr::from_ptr(ptr) }.to_bytes()
+}
+
+/// Copies `len` elements from `src` to `dst` when `len > 0` and both pointers
+/// are non-null, avoiding Rust's `copy_nonoverlapping(NULL, NULL, 0)` UB.
+///
+/// # Safety
+/// When `len > 0` and both pointers are non-null, `src` must be valid for
+/// reads of `len` elements, `dst` must be valid for writes of `len` elements,
+/// both must be properly aligned, and the regions must not overlap.
+#[inline]
+pub unsafe fn copy_opt<T: Copy>(src: *const T, dst: *mut T, len: usize) {
+    if len > 0 && !src.is_null() && !dst.is_null() {
+        // SAFETY: caller upholds `copy_nonoverlapping` contract for non-empty non-null spans.
+        unsafe { core::ptr::copy_nonoverlapping(src, dst, len) };
+    }
+}
+
 /// Reads a nullable NUL-terminated C string pointer into `&str`, returning `""`
 /// when `ptr` is null or contains invalid UTF-8.
 ///

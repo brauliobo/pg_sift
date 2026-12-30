@@ -354,7 +354,7 @@ unsafe fn radix_merge_parts(
                     let (id, key_ok) = if p.mode == MODE_WIDE {
                         {
                             let ref_ptr = s.key[0] as usize as *const u8;
-                            let klen = ptr::read(ref_ptr.cast::<u32>());
+                            let klen = ptr::read_unaligned(ref_ptr.cast::<u32>());
                             let kbytes = ref_ptr.add(4);
                             let id = ptr::read_unaligned(kbytes.cast::<u64>());
                             let mut kb = [0u8; 24];

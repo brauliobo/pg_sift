@@ -148,7 +148,7 @@ pub(crate) fn value_out_rs(
                 let len = o1 - o0;
                 let total = 4 + len;
                 let t = pg_alloc_in(ptr::null_mut(), total, false)?.cast::<u8>();
-                ptr::write(t.cast::<u32>(), (total as u32) << 2);
+                ptr::write_unaligned(t.cast::<u32>(), (total as u32) << 2);
                 if len > 0 {
                     ptr::copy_nonoverlapping(sp, t.add(4), len);
                 }

@@ -146,22 +146,22 @@ pub unsafe fn sift_r3_shred_call_pay_fn(
 pub(super) unsafe fn write_jbv(jbv_buf: *mut c_void, ty: c_int, a: usize, b: usize, c: u8) {
     let base = jbv_buf.cast::<u8>();
     unsafe {
-        ptr::write(base.cast::<u32>(), ty as u32);
+        ptr::write_unaligned(base.cast::<u32>(), ty as u32);
         match ty {
             JBV_NULL => {}
             JBV_BOOL => ptr::write(base.add(8), c),
-            JBV_NUMERIC => ptr::write(base.add(8).cast::<usize>(), a),
+            JBV_NUMERIC => ptr::write_unaligned(base.add(8).cast::<usize>(), a),
             JBV_STRING | JBV_BINARY => {
-                ptr::write(base.add(8).cast::<i32>(), b as i32);
-                ptr::write(base.add(16).cast::<usize>(), a);
+                ptr::write_unaligned(base.add(8).cast::<i32>(), b as i32);
+                ptr::write_unaligned(base.add(16).cast::<usize>(), a);
             }
             JBV_OBJECT => {
-                ptr::write(base.add(8).cast::<i32>(), b as i32);
-                ptr::write(base.add(16).cast::<usize>(), 0);
+                ptr::write_unaligned(base.add(8).cast::<i32>(), b as i32);
+                ptr::write_unaligned(base.add(16).cast::<usize>(), 0);
             }
             JBV_ARRAY => {
-                ptr::write(base.add(8).cast::<i32>(), b as i32);
-                ptr::write(base.add(16).cast::<usize>(), 0);
+                ptr::write_unaligned(base.add(8).cast::<i32>(), b as i32);
+                ptr::write_unaligned(base.add(16).cast::<usize>(), 0);
                 ptr::write(base.add(24), c);
             }
             _ => {}

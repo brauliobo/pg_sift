@@ -175,7 +175,6 @@ pub unsafe extern "C" fn sift_errctx_thaw(owner: *const c_void) {
 }
 pub unsafe extern "C" fn sift_errctx_pop(ctx: *mut CErrCtx) {
     unsafe {
-        debug_assert_eq!(sift_r3_host_errctx_stack_get(), &raw mut (*ctx).cb);
         sift_r3_host_errctx_stack_set((*ctx).cb.previous);
     }
 }

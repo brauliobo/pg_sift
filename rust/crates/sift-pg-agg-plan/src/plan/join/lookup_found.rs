@@ -134,7 +134,7 @@ pub unsafe fn sift_agg_found_flat_write(f: *const CSiftAggFound, dst: *mut c_cha
             nchanged: found.changed.n,
             npresent: found.present.n,
         };
-        ptr::write(dst.cast::<CFoundFlat>(), hdr);
+        ptr::write_unaligned(dst.cast::<CFoundFlat>(), hdr);
         let keys = dst
             .add(maxalign(size_of::<CFoundFlat>() as u64) as usize)
             .cast::<i64>();
@@ -155,7 +155,7 @@ pub unsafe fn sift_agg_found_flat_map(
     cx: *mut HostMemCtx,
 ) -> *mut CSiftAggFound {
     unsafe {
-        let h = ptr::read(src.cast::<CFoundFlat>());
+        let h = ptr::read_unaligned(src.cast::<CFoundFlat>());
         let keys = src
             .add(maxalign(size_of::<CFoundFlat>() as u64) as usize)
             .cast::<i64>()

@@ -142,7 +142,7 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
                     let b = pg_alloc_cx(ptr::null_mut(), total, 4, false)?.cast::<u8>();
                     let hdr = (total as u32) << 2;
 
-                    ptr::write(b.cast::<u32>(), hdr);
+                    ptr::write_unaligned(b.cast::<u32>(), hdr);
                     if !bytes.is_empty() {
                         sift_pg_base::guard::write_slice(b.add(4), bytes.as_ref());
                     }

@@ -65,7 +65,9 @@ pub unsafe fn cds_map_key_now_try(
             }
         }
         let a: CSiftColDeltaAnchor = if !tv_p.is_null() {
-            core::ptr::read(ptr::from_ref(&(*tv_p.cast::<CSiftPartTailView>()).col_delta).cast())
+            core::ptr::read_unaligned(
+                ptr::from_ref(&(*tv_p.cast::<CSiftPartTailView>()).col_delta).cast(),
+            )
         } else {
             let raw = sift_manifest_read_col_delta(rel, e_p.cast());
             core::ptr::read(ptr::from_ref(&raw).cast())

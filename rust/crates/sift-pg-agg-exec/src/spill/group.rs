@@ -325,13 +325,13 @@ unsafe fn same_text(g: &CSiftAggGroup, ext: *const u8, j: i32) -> i32 {
     unsafe {
         let spec = g.spec;
         let off: *const u32 = g.off;
-        let a = ptr::read(
+        let a = ptr::read_unaligned(
             ext.add(*off.add(j as usize) as usize)
                 .cast::<SiftTextSlot>(),
         );
         for (i, call) in calls(&*spec)[..j as usize].iter().enumerate() {
             let b_ptr = ext.add(*off.add(i) as usize);
-            let b = ptr::read(b_ptr.cast::<SiftTextSlot>());
+            let b = ptr::read_unaligned(b_ptr.cast::<SiftTextSlot>());
             if is_text_slot(call) && tx_external(&b) && b.v1 == a.v1 {
                 let n = a.v1 as usize;
                 let s1 = crate::guard::opt_slice(b.v0 as usize as *const u8, n);
@@ -520,7 +520,7 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
             for j in 0..naggs {
                 let call = (*(*owner).spec).agg.add(j as usize);
                 let s_acc = src_bytes.add((j as usize) * SIZEOF_AGG_ACC);
-                let ts = ptr::read(s_acc.cast::<SiftTextSlot>());
+                let ts = ptr::read_unaligned(s_acc.cast::<SiftTextSlot>());
                 if is_text_slot(&*call) && ts.n > 0 {
                     let inl = (ts.pad & SIFT_TSLOT_INLINE as i64) != 0;
                     let same = ts.pad >> TSLOT_SAME_SHIFT;

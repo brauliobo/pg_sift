@@ -181,7 +181,7 @@ pub unsafe extern "C" fn sift_col_peer_open(oid: u32) -> *mut sift_abi::HostRel 
                 let msg = std::ffi::CString::new(std::format!(
                     "sift: index {oid} of a locked table does not exist"
                 ))
-                .unwrap();
+                .unwrap_or_default();
                 return sift_r3_raise_err_try(0, msg.as_ptr(), ptr::null(), ptr::null(), eb);
             }
             *out = oc_res.cast();

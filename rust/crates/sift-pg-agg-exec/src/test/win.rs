@@ -242,8 +242,8 @@ unsafe extern "C" fn win_sink_cb(arg: *mut c_void, row_ptr: *const u8) {
         let nf = ctx.funcs.len();
         let (tag, part_idx, res_base, null_base) = {
             let base = row_ptr;
-            let tag = ptr::read(base.cast::<u64>());
-            let part_idx = ptr::read(base.add(8).cast::<u64>());
+            let tag = ptr::read_unaligned(base.cast::<u64>());
+            let part_idx = ptr::read_unaligned(base.add(8).cast::<u64>());
             let res_base = base.add(16).cast::<CSiftWinVal>();
             let null_base = res_base.add(nf).cast::<bool>();
             (tag, part_idx, res_base, null_base)

@@ -338,7 +338,9 @@ pub unsafe extern "C" fn sift_part_page_block(
 ) -> u32 {
     unsafe {
         let total = part_total_extents(part);
-        debug_assert!(total > 0);
+        if total == 0 {
+            return 0;
+        }
         let ps = part_pagestart(part);
         let exts = part_extents(part);
         let (mut lo, mut hi) = (0u32, total - 1);

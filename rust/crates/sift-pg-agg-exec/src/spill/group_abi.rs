@@ -151,7 +151,7 @@ pub(super) use crate::par::fold::group_is_text_slot as is_text_slot;
 pub unsafe fn ht_wide_key(slot: *const CSiftAggSlot64, len_out: &mut u32) -> *const u8 {
     unsafe {
         let wk: *const u8 = (*slot).key[0] as *const u8;
-        let len: u32 = ptr::read(wk.cast::<u32>());
+        let len: u32 = ptr::read_unaligned(wk.cast::<u32>());
         *len_out = len;
         wk.add(4)
     }

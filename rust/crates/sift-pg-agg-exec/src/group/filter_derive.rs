@@ -351,7 +351,9 @@ pub unsafe extern "C" fn sift_agg_derive_batch(
         if !later {
             return;
         }
-        let gr = g.unwrap();
+        let Some(gr) = g else {
+            return;
+        };
         let old = mcxt_switch(gr.cx);
         group_filter_eval(g_raw.cast(), bs, av);
         group_filter_cache(g_raw.cast(), &*bs);

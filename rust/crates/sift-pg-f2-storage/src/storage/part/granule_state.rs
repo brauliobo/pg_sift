@@ -255,7 +255,7 @@ pub unsafe fn sift_rs_granule_state_serialize_cols(
             count,
             col_count,
         };
-        ptr::write(buf.cast::<GranuleStateHeader>(), hdr);
+        ptr::write_unaligned(buf.cast::<GranuleStateHeader>(), hdr);
         ptr::copy_nonoverlapping(entries.cast::<u8>(), buf.add(hdr_sz), entry_bytes);
         if col_count > 0 && !cols.is_null() {
             ptr::copy_nonoverlapping(cols.cast::<u8>(), buf.add(hdr_sz + entry_bytes), col_bytes);
@@ -289,7 +289,7 @@ pub unsafe fn sift_rs_granule_state_read(
         if (len as usize) < hdr_sz {
             return Err(corrupt_err("The granule state section is invalid."));
         }
-        let hdr = ptr::read(raw.cast::<GranuleStateHeader>());
+        let hdr = ptr::read_unaligned(raw.cast::<GranuleStateHeader>());
         if hdr.magic != SIFT_GRANULE_STATE_MAGIC || (hdr.flags & !SIFT_GSTATE_HDR_KNOWN) != 0 {
             return Err(corrupt_err("The granule state section is invalid."));
         }
@@ -310,7 +310,7 @@ pub unsafe fn sift_rs_granule_state_read(
             }
             let mut new_hdr = hdr;
             new_hdr.version = SIFT_GRANULE_STATE_VERSION;
-            ptr::write(out.cast::<GranuleStateHeader>(), new_hdr);
+            ptr::write_unaligned(out.cast::<GranuleStateHeader>(), new_hdr);
             let src_base = sec_ptr.add(hdr_sz);
             let dst_base = out.add(hdr_sz).cast::<GranuleState>();
             for i in 0..(hdr.count as usize) {

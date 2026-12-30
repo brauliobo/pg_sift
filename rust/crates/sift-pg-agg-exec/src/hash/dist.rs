@@ -142,7 +142,7 @@ fn arena_put(s: &mut CSiftDistSet, hash: u64, bytes: &[u8]) -> Result<u64, SiftE
             len: bytes.len() as u32,
             pad: 0,
         };
-        ptr::write(base.cast::<DistEntryHdr>(), hdr);
+        ptr::write_unaligned(base.cast::<DistEntryHdr>(), hdr);
         if !bytes.is_empty() {
             sift_pg_base::guard::write_slice(base.add(hdr_sz), bytes.as_ref());
         }

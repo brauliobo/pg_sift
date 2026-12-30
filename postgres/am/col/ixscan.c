@@ -264,9 +264,18 @@ SiftStatus sift_r3_opt_expand_key_order_try(void **op, void *p1, int i1, bool au
 	need += strlen(items[i].name) + 1;
 	o = repalloc(o, base + need + 1);
 	char *dst = (char *) o + base;
+	size_t rem = need + 1;
 	o->ko_n = n;
 	for (int i = 0; i < n; i++)
-	(o->ko_name[i] = dst - (char *) o), (o->ko_flags[i] = items[i].flags), (dst += sprintf(dst, "%s", items[i].name) + 1), pfree(items[i].name);
+	{
+		int wrote = snprintf(dst, rem, "%s", items[i].name);
+		size_t step = (wrote >= 0 && (size_t) wrote < rem) ? (size_t) wrote + 1 : rem;
+		o->ko_name[i] = dst - (char *) o;
+		o->ko_flags[i] = items[i].flags;
+		dst += step;
+		rem -= step;
+		pfree(items[i].name);
+	}
 	sift_rs_col_expand_ko_offsets(o->ko_name, n, autochosen, &o->ko_lead, &o->ko_last, &o->ko_group, &o->ko_key), (o->ko_auto = autochosen), SET_VARSIZE(o, dst - (char *) o), (*op = o));
 }
 SiftStatus sift_cm_file_view(void *idx, void *p1, void **result_out, SiftErrBuf *eb) {

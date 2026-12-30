@@ -254,7 +254,7 @@ unsafe fn compress_section_blocked(
             (nblocks as usize) * core::mem::size_of::<SiftSecBlockDesc>(),
         ));
         hdr.dir_crc32c = h.finalize();
-        ptr::write(out.cast::<SiftSecBlockHdr>(), hdr);
+        ptr::write_unaligned(out.cast::<SiftSecBlockHdr>(), hdr);
         sec.data = out.cast();
         sec.len = pos;
         sec.fill = None;
@@ -337,7 +337,7 @@ fn compress_sections_impl(
                 alg,
                 reserved: [0; 7],
             };
-            ptr::write(data.cast::<SiftSecCompression>(), hdr);
+            ptr::write_unaligned(data.cast::<SiftSecCompression>(), hdr);
             sec.data = data.cast();
             sec.len = (clen as u64) + comp_hdr_sz;
             sec.flags = (sec.flags & !SIFT_SEC_FLAG_NO_CRC) | SIFT_SEC_FLAG_COMPRESSED;

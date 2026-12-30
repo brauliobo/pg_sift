@@ -515,7 +515,7 @@ pub(crate) fn segw_write_zones(
                 nsample: ns,
                 len: len as u64,
             };
-            ptr::write(w.lst.cast::<LstHeaderC>(), lh);
+            ptr::write_unaligned(w.lst.cast::<LstHeaderC>(), lh);
         }
         for c in 0..ncols {
             let pos = 8 + c * 8;

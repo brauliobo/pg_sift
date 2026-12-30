@@ -307,7 +307,7 @@ pub unsafe fn sift_defaults_encode(
             values_len: values as u32,
             reserved: 0,
         };
-        ptr::write(buf.cast::<CDefaultsHdr>(), hdr);
+        ptr::write_unaligned(buf.cast::<CDefaultsHdr>(), hdr);
         dr.stamp = stamp;
         *len = total;
         *out = buf;

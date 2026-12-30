@@ -171,7 +171,9 @@ pub unsafe extern "C" fn sift_apipe_add(
 ) -> u16 {
     let p = unsafe { &mut *p };
     let slot = p.n_ops;
-    debug_assert!((slot as usize) < SIFT_APIPE_MAX_OPS);
+    if (slot as usize) >= SIFT_APIPE_MAX_OPS {
+        return slot;
+    }
     let prior = PRIOR_CPU_NS
         .get(stage as usize)
         .copied()

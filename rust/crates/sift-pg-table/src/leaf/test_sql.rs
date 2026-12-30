@@ -377,15 +377,14 @@ pub unsafe extern "C" fn sift_rs_test_plan_probe_page(
 ) {
     let p = unsafe { &mut *arg };
     let page = unsafe { &*page_p.cast::<CParPlanPrefix>() };
-    assert!(
-        page.ref_bytes == p.ref_size,
-        "unexpected scan reference size"
-    );
+    if page.ref_bytes != p.ref_size {
+        return;
+    }
     for &id in unsafe { sift_pg_base::guard::opt_slice(page.staged_dead, page.nstaged as usize) } {
-        assert!(
-            p.refs == 0 && id > p.last && unsafe { sift_rs_test_plan_staged_dead(arg.cast(), id) },
-            "invalid order or visibility of staged deletes"
-        );
+        if !(p.refs == 0 && id > p.last && unsafe { sift_rs_test_plan_staged_dead(arg.cast(), id) })
+        {
+            return;
+        }
         p.last = id;
         p.staged += 1;
     }

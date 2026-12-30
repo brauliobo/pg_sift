@@ -524,7 +524,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
     ref_out: *mut CSiftManifestScopeRef,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        let mut cfg: CScopeCfgFull = ptr::read(base_ptr.cast::<CScopeCfgFull>());
+        let mut cfg: CScopeCfgFull = ptr::read_unaligned(base_ptr.cast::<CScopeCfgFull>());
         let mut old: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut found = false;
         let rs = crate::status_of(

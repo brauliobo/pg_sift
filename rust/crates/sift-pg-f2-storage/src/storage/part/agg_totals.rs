@@ -264,7 +264,7 @@ pub unsafe extern "C" fn sift_part_agg_totals_finish(
             ngranules,
             flags: 0,
         };
-        ptr::write(buf.cast::<AggTotalsHdr>(), hdr);
+        ptr::write_unaligned(buf.cast::<AggTotalsHdr>(), hdr);
         let cols_ptr = buf
             .add(core::mem::size_of::<AggTotalsHdr>())
             .cast::<AggTotalsCol>();
@@ -515,7 +515,7 @@ pub unsafe fn sift_rs_part_agg_totals_join(
             ngranules: total_ng,
             flags: 0,
         };
-        ptr::write(out.cast::<AggTotalsHdr>(), ohdr);
+        ptr::write_unaligned(out.cast::<AggTotalsHdr>(), ohdr);
         let ocols = out
             .add(core::mem::size_of::<AggTotalsHdr>())
             .cast::<AggTotalsCol>();

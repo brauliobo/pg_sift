@@ -322,11 +322,17 @@ pub(crate) unsafe extern "C" fn sift_agg_sweep_begin(
                 (*w).cx = cx.cast();
                 (*w).par = par;
                 (*w).out = -1;
-                let begin_fn = (*par).begin.unwrap();
-                let plan_fn = (*par).plan.unwrap();
-                let zones_fn = (*par).zones.unwrap();
-                let mb_fn = (*par).morsel_begin.unwrap();
-                let end_fn = (*par).end.unwrap();
+                let (Some(begin_fn), Some(plan_fn), Some(zones_fn), Some(mb_fn), Some(end_fn)) = (
+                    (*par).begin,
+                    (*par).plan,
+                    (*par).zones,
+                    (*par).morsel_begin,
+                    (*par).end,
+                ) else {
+                    mcxt_switch(old);
+                    c_try(|| MemoryContextDelete(cx.cast()))?;
+                    return Ok(ptr::null_mut());
+                };
                 (*w).scan = c_try(|| {
                     begin_fn(
                         spec,
@@ -419,7 +425,9 @@ pub(crate) unsafe extern "C" fn sift_agg_sweep_next(
                 (*w).out < 0,
                 "the band of a sweep is handed back before the next",
             )?;
-            let morsel_fn = (*(*w).par).morsel.unwrap();
+            let Some(morsel_fn) = (*(*w).par).morsel else {
+                return Ok(ptr::null_mut());
+            };
             loop {
                 let mut read_cnt = 0u32;
                 sift_rs_sweep_info(
@@ -483,12 +491,14 @@ pub(crate) unsafe extern "C" fn sift_agg_sweep_end(w_raw: *mut SiftAggSweep) {
                     sweep_band_free(&mut *(w), b)?;
                 }
             }
-            let end_fn = (*(*w).par).end.unwrap();
+            let end_fn = (*(*w).par).end;
             let scan = (*w).scan;
             let own = (*w).own;
             let cx = (*w).cx;
             c_try(|| {
-                end_fn(scan);
+                if let Some(end_fn) = end_fn {
+                    end_fn(scan);
+                }
                 sift_rs_owned_drop(own.cast());
                 MemoryContextDelete(cx);
             })

@@ -161,6 +161,13 @@ fn reserve_range(sh: &mut DerivedParallelC, len: usize) -> u64 {
         }
     }
 }
+#[repr(C)]
+struct RangeSecHdr {
+    _head: [u8; 6],
+    flags: u16,
+}
+const _: () = assert!(core::mem::offset_of!(RangeSecHdr, flags) == 6);
+
 unsafe extern "C" fn stage_range_cb(
     arg: *mut c_void,
     data: *const c_void,
@@ -178,12 +185,6 @@ unsafe extern "C" fn stage_range_cb(
             return false;
         }
         if range.len > 0 {
-            #[repr(C)]
-            struct RangeSecHdr {
-                _head: [u8; 6],
-                flags: u16,
-            }
-            const _: () = assert!(core::mem::offset_of!(RangeSecHdr, flags) == 6);
             range.format_flags = u32::from(core::ptr::read_unaligned(
                 &raw const (*data.cast::<RangeSecHdr>()).flags,
             ));

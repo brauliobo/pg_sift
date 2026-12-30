@@ -524,7 +524,7 @@ unsafe fn epoch_ensure_raw(
             let slot = (*items).add((out_idx as usize) * elem_sz);
             sift_pg_base::guard::opt_slice_mut(slot, elem_sz)
                 .fill(sift_pg_base::zero::FromZeros::new_zeroed());
-            ptr::write(slot.cast::<i64>(), epoch_id);
+            ptr::write_unaligned(slot.cast::<i64>(), epoch_id);
             ht_append(ht, ht_cap, *items, elem_sz, *nbuckets as usize, cx);
         }
         out_idx

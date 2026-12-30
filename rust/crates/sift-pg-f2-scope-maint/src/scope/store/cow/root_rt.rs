@@ -295,7 +295,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_write_object_run(
                                         ),
                                     );
                                     if op_st == SiftStatus::Ok && !pt.is_null() {
-                                        ptr::write(pt.cast::<CSiftPartDesc>(), rd);
+                                        ptr::write_unaligned(pt.cast::<CSiftPartDesc>(), rd);
                                     }
                                     #[cfg(feature = "testing")]
                                     if op_st == SiftStatus::Ok {

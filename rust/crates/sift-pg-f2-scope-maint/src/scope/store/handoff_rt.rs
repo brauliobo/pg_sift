@@ -472,7 +472,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_build_object_run(
             size_of::<CScopeTrailer>() as u64,
         )?;
         if !nh_out.is_null() {
-            ptr::write(nh_out.cast::<SiftScopeMetaHeaderC>(), nh);
+            ptr::write_unaligned(nh_out.cast::<SiftScopeMetaHeaderC>(), nh);
         }
         sift_pg_base::guard::write_opt(nr_out, nr);
         Ok(())

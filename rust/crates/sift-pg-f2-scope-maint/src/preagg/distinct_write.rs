@@ -395,8 +395,7 @@ pub unsafe extern "C" fn sift_preagg_distinct_write(
             return w.r;
         }
         let len = dbuf.len - u64::from(r.off);
-        debug_assert!(len <= u64::from(u16::MAX));
-        r.len = len as u16;
+        r.len = len.min(u64::from(u16::MAX)) as u16;
         r
     }
 }

@@ -856,7 +856,7 @@ pub(crate) fn append_rs(
                 };
                 unsafe {
                     sift_pg_base::zero::zero_slice(at, need);
-                    ptr::write(at.cast::<CSiftTblRec>(), rec);
+                    ptr::write_unaligned(at.cast::<CSiftTblRec>(), rec);
                     if rec.inline_len > 0 {
                         ptr::copy_nonoverlapping(
                             mtup.cast::<u8>(),
