@@ -1,5 +1,5 @@
 use crate::hooks::{
-    sift_agg_shift_interval_ok, sift_rs_un_date_is_month_start, sift_rs_un_extract_unit_month_inv,
+    sift_rs_un_date_is_month_start, sift_rs_un_extract_unit_month_inv,
     sift_rs_un_is_plain_date_col, sift_rs_un_month_unit_by_name, sift_rs_un_rdim_iv_pay,
     sift_rs_un_single_date_col,
 };
@@ -14,7 +14,7 @@ use crate::plan::consts::{
     F_DATE_PL_INTERVAL, F_DATE_PLI, F_EXTRACT_TEXT_DATE, F_EXTRACT_TEXT_TIMESTAMP,
     F_EXTRACT_TEXT_TIMESTAMPTZ, F_INTEGER_PL_DATE, F_INTERVAL_PL_DATE, SIFT_AGG_PGX_RELID,
 };
-use crate::plan::unnest::host::{TAG_ARRAYEXPR, TAG_CASETESTEXPR, requests};
+use crate::plan::unnest::host::{SiftUnPgNode, TAG_ARRAYEXPR, TAG_CASETESTEXPR, requests};
 use crate::plan::unnest::host::{
     UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR,
     UNNEST_TAG_COALESCE as TAG_COALESCE, UNNEST_TAG_CONST as TAG_CONST,
@@ -28,75 +28,64 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host_plan::load_derive_pgexpr;
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::pg::{DATEOID, INT4OID, INTERVALOID, TEXTOID};
+use sift_agg_exec::unnest::plan::shift_interval_ok;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_unnest_leaf::CPgInterval;
-fn strip_func(
-    n: *const sift_abi::PgNode,
+fn function_args(
+    ni: &SiftUnPgNode,
     fnid: u32,
     nargs: i32,
-) -> Result<Option<*mut sift_abi::handles::FuncExpr>, SiftError> {
-    let s = strip_relabel_const(n.cast())?;
-    let ni = node_inspect(s.cast())?;
+) -> Result<Option<*mut sift_abi::PgNode>, SiftError> {
     if ni.tag == TAG_FUNCEXPR && ni.u32s[0] == fnid && list_len(ni.ptrs[0].cast())? == nargs {
         Ok(Some(ni.ptrs[0].cast()))
     } else {
         Ok(None)
     }
 }
+struct MonthColumn {
+    unit: u32,
+    index: usize,
+}
 fn match_date_var(
-    n: *const sift_abi::PgNode,
+    vn: &SiftUnPgNode,
     cols: &[CSiftAggCol],
     munit: u32,
-    unit_out: &mut u32,
-    date_col_out: Option<&mut CSiftAggCol>,
-    col_idx_out: Option<&mut c_int>,
-) -> Result<bool, SiftError> {
-    let s = strip_relabel_const(n.cast())?;
-    let vn = node_inspect(s.cast())?;
+) -> Result<Option<MonthColumn>, SiftError> {
     if vn.tag != TAG_VAR
         || vn.i32s[0] as u32 != SIFT_AGG_PGX_RELID
         || vn.i32s[2] != 0
         || vn.i32s[1] < 1
         || vn.i32s[1] as usize > cols.len()
     {
-        return Ok(false);
+        return Ok(None);
     }
     let idx = (vn.i32s[1] - 1) as usize;
     let dc = &cols[idx];
     if !unsafe { sift_rs_un_is_plain_date_col(dc) } {
-        return Ok(false);
+        return Ok(None);
     }
-    *unit_out = munit;
-    if let Some(d) = date_col_out {
-        *d = *dc;
-    }
-    if let Some(ci) = col_idx_out {
-        *ci = idx as c_int;
-    }
-    Ok(true)
+    Ok(Some(MonthColumn {
+        unit: munit,
+        index: idx,
+    }))
 }
 fn match_month_trunc(
-    n: *const sift_abi::PgNode,
+    fi: &SiftUnPgNode,
     cols: &[CSiftAggCol],
-    unit_out: &mut u32,
-    date_col_out: Option<&mut CSiftAggCol>,
-    col_idx_out: Option<&mut c_int>,
-) -> Result<bool, SiftError> {
-    let s = strip_relabel_const(n.cast())?;
-    let fi = node_inspect(s.cast())?;
+) -> Result<Option<MonthColumn>, SiftError> {
     if fi.tag != TAG_FUNCEXPR {
-        return Ok(false);
+        return Ok(None);
     }
     let tz = fi.u32s[0] == F_DATE_TIMESTAMPTZ;
     if (!tz && fi.u32s[0] != F_DATE_TIMESTAMP) || list_len(fi.ptrs[0].cast())? != 1 {
-        return Ok(false);
+        return Ok(None);
     }
-    let Some(targs) = strip_func(
-        list_first(fi.ptrs[0].cast())?.cast(),
+    let trunc = strip_relabel_const(list_first(fi.ptrs[0].cast())?)?;
+    let Some(targs) = function_args(
+        &node_inspect(trunc)?,
         if tz {
             F_DATE_TRUNC_TEXT_TIMESTAMPTZ
         } else {
@@ -105,21 +94,22 @@ fn match_month_trunc(
         2,
     )?
     else {
-        return Ok(false);
+        return Ok(None);
     };
-    let u = node_inspect(strip_relabel_const(list_first(targs.cast())?.cast())?.cast())?;
+    let u = node_inspect(strip_relabel_const(list_first(targs)?.cast())?.cast())?;
     if u.tag != TAG_CONST || u.i32s[2] != 0 || u.u32s[0] != TEXTOID {
-        return Ok(false);
+        return Ok(None);
     }
     let unit_str = text_datum_to_cstr(u.u64s[0])?;
     let mut munit = SIFT_MUNIT_MONTH;
     let matched = unsafe { sift_rs_un_month_unit_by_name(unit_str, &mut munit) };
     mcxt_pfree(unit_str.cast())?;
     if !matched {
-        return Ok(false);
+        return Ok(None);
     }
-    let Some(sargs) = strip_func(
-        list_nth(targs.cast(), 1)?.cast(),
+    let cast = strip_relabel_const(list_nth(targs, 1)?)?;
+    let Some(sargs) = function_args(
+        &node_inspect(cast)?,
         if tz {
             F_TIMESTAMPTZ_DATE
         } else {
@@ -128,18 +118,12 @@ fn match_month_trunc(
         1,
     )?
     else {
-        return Ok(false);
+        return Ok(None);
     };
-    match_date_var(
-        list_first(sargs.cast())?,
-        cols,
-        munit,
-        unit_out,
-        date_col_out,
-        col_idx_out,
-    )
+    let arg = strip_relabel_const(list_first(sargs)?)?;
+    match_date_var(&node_inspect(arg)?, cols, munit)
 }
-fn split_shifted_month_op(
+unsafe fn split_shifted_month_op(
     expr: *const sift_abi::PgNode,
 ) -> Result<Option<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, bool, bool)>, SiftError> {
     let n = strip_relabel_const(expr.cast())?;
@@ -205,210 +189,183 @@ fn split_shifted_month_op(
     }
     Ok(None)
 }
-fn match_month_expr(
+struct MonthMatch {
+    date: MonthColumn,
+    interval: CPgInterval,
+    variable: Option<i32>,
+}
+pub(super) struct MonthExpr<C> {
+    pub unit: u32,
+    pub column: C,
+    pub pay: c_int,
+    pub interval: CPgInterval,
+}
+unsafe fn match_month_expr(
     expr: *const sift_abi::PgNode,
     cols: &[CSiftAggCol],
     check_iv_bound: bool,
-    munit: &mut u32,
-    mut date_col: Option<&mut CSiftAggCol>,
-    mut date_idx: Option<&mut c_int>,
-    iv_var: &mut *mut sift_abi::PgNode,
-    const_iv: &mut CPgInterval,
-) -> Result<bool, SiftError> {
-    *iv_var = ptr::null_mut();
-    *const_iv = CPgInterval {
+) -> Result<Option<MonthMatch>, SiftError> {
+    let mut interval = CPgInterval {
         time: 0,
         day: 0,
         month: 0,
     };
-    let Some((dt_node, iv_raw, int_days, neg_days)) = split_shifted_month_op(expr)? else {
-        return match_month_trunc(expr.cast(), cols, munit, date_col, date_idx);
+    let Some((dt_node, iv_raw, int_days, neg_days)) = (unsafe { split_shifted_month_op(expr)? })
+    else {
+        let node = node_inspect(strip_relabel_const(expr)?)?;
+        return Ok(match_month_trunc(&node, cols)?.map(|date| MonthMatch {
+            date,
+            interval,
+            variable: None,
+        }));
     };
-    let mut matched = match_month_trunc(
-        dt_node,
-        cols,
-        munit,
-        date_col.as_deref_mut(),
-        date_idx.as_deref_mut(),
-    )?;
-    if !matched {
-        matched = match_date_var(dt_node, cols, SIFT_MUNIT_DAY, munit, date_col, date_idx)?;
-    }
-    if !matched {
-        return Ok(false);
-    }
+    let node = node_inspect(strip_relabel_const(dt_node)?)?;
+    let date = if let Some(date) = match_month_trunc(&node, cols)? {
+        date
+    } else if let Some(date) = match_date_var(&node, cols, SIFT_MUNIT_DAY)? {
+        date
+    } else {
+        return Ok(None);
+    };
     let iv_node = strip_relabel_const(iv_raw.cast())?;
     let ivi = node_inspect(iv_node.cast())?;
-    if int_days {
-        if ivi.tag == TAG_CONST {
-            if ivi.i32s[2] != 0 || ivi.u32s[0] != INT4OID {
-                return Ok(false);
-            }
-            let mut days = i64::from(ivi.u64s[0] as i32);
-            if neg_days {
-                days = -days;
-            }
-            if !(-365_000..=365_000).contains(&days) {
-                return Ok(false);
-            }
-            const_iv.day = days as i32;
-            return Ok(true);
-        }
-        if neg_days || ivi.tag != TAG_VAR {
-            return Ok(false);
-        }
-        *iv_var = iv_node.cast();
-        return Ok(true);
+    if ivi.tag == TAG_VAR
+        && !neg_days
+        && ivi.i32s[0] as u32 == SIFT_AGG_PGX_RELID
+        && ivi.i32s[2] == 0
+    {
+        return Ok(Some(MonthMatch {
+            date,
+            interval,
+            variable: Some(ivi.i32s[1]),
+        }));
     }
-    if ivi.tag == TAG_CONST {
-        if ivi.i32s[2] != 0 || ivi.u32s[0] != INTERVALOID {
-            return Ok(false);
+    if ivi.tag != TAG_CONST || ivi.i32s[2] != 0 {
+        return Ok(None);
+    }
+    if int_days {
+        if ivi.u32s[0] != INT4OID {
+            return Ok(None);
+        }
+        let days = i64::from(ivi.u64s[0] as i32);
+        let days = if neg_days { -days } else { days };
+        if !(-365_000..=365_000).contains(&days) {
+            return Ok(None);
+        }
+        interval.day = days as i32;
+    } else {
+        if ivi.u32s[0] != INTERVALOID {
+            return Ok(None);
         }
         let mut ir = requests::Datum::default();
         ir.i32s[0] = 7;
         ir.u64s[0] = ivi.u64s[0];
-        ir.arg0 = core::ptr::from_mut(const_iv).cast();
+        ir.arg0 = core::ptr::from_mut(&mut interval).cast();
         ir.execute()?;
-        let iv_ok = if check_iv_bound {
-            unsafe { sift_agg_shift_interval_ok(const_iv) }
+        let finite = !matches!(
+            (interval.month, interval.day, interval.time),
+            (i32::MIN, i32::MIN, i64::MIN) | (i32::MAX, i32::MAX, i64::MAX)
+        );
+        let ok = if check_iv_bound {
+            shift_interval_ok(finite, interval.time, interval.day, interval.month)
         } else {
-            let not_fin = (const_iv.month == i32::MIN
-                && const_iv.day == i32::MIN
-                && const_iv.time == i64::MIN)
-                || (const_iv.month == i32::MAX
-                    && const_iv.day == i32::MAX
-                    && const_iv.time == i64::MAX);
-            !not_fin && const_iv.time == 0
+            finite && interval.time == 0
         };
-        return Ok(iv_ok);
+        if !ok {
+            return Ok(None);
+        }
     }
-    if ivi.tag == TAG_VAR {
-        *iv_var = iv_node.cast();
-        return Ok(true);
-    }
-    Ok(false)
+    Ok(Some(MonthMatch {
+        date,
+        interval,
+        variable: None,
+    }))
 }
-pub unsafe fn month_expr_derive_inner(
-    spec_ptr: *const CSiftAggSpec,
+pub(super) unsafe fn month_expr_derive_inner(
+    spec: &CSiftAggSpec,
+    derive_idx: c_int,
+) -> Result<Option<MonthExpr<CSiftAggCol>>, SiftError> {
+    let Some(it) = (unsafe { load_derive_pgexpr(spec, derive_idx, true)? }) else {
+        return Ok(None);
+    };
+    if it.restype != DATEOID || it.nin != 1 {
+        return Ok(None);
+    }
+    let Some(MonthMatch {
+        date,
+        interval,
+        variable: None,
+    }) = (unsafe { match_month_expr(it.expr.cast(), &it.col[..1], true)? })
+    else {
+        return Ok(None);
+    };
+    Ok(Some(MonthExpr {
+        unit: date.unit,
+        column: it.col[date.index],
+        pay: -1,
+        interval,
+    }))
+}
+pub unsafe extern "C" fn sift_agg_month_expr_derive(
+    spec: *const CSiftAggSpec,
     derive_idx: c_int,
     _rdim: c_int,
     unit_out: *mut u32,
     date_col_out: *mut CSiftAggCol,
     iv_pay_out: *mut c_int,
     const_iv_out: *mut CPgInterval,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let Some(it) = load_derive_pgexpr(spec_ptr, derive_idx, true)? else {
-            return Ok(false);
-        };
-        let mut munit = SIFT_MUNIT_MONTH;
-        let mut date_col = CSiftAggCol::default();
-        let mut iv_var = ptr::null_mut();
-        let mut iv = CPgInterval {
-            time: 0,
-            day: 0,
-            month: 0,
-        };
-        if it.restype != DATEOID
-            || it.nin != 1
-            || !match_month_expr(
-                it.expr.cast(),
-                &it.col[..it.nin as usize],
-                true,
-                &mut munit,
-                Some(&mut date_col),
-                None,
-                &mut iv_var,
-                &mut iv,
-            )?
-            || !iv_var.is_null()
-        {
-            return Ok(false);
-        }
-        sift_pg_base::guard::write_opt(unit_out, munit);
-        sift_pg_base::guard::write_opt(date_col_out, date_col);
-        sift_pg_base::guard::write_opt(iv_pay_out, -1);
-        sift_pg_base::guard::write_opt(const_iv_out, iv);
-        Ok(true)
-    }
-}
-pub unsafe extern "C" fn sift_agg_month_expr_derive(
-    spec: *const CSiftAggSpec,
-    derive_idx: c_int,
-    rdim: c_int,
-    unit_out: *mut u32,
-    date_col_out: *mut CSiftAggCol,
-    iv_pay_out: *mut c_int,
-    const_iv_out: *mut CPgInterval,
 ) -> bool {
     pg_call_ret(false, || unsafe {
-        month_expr_derive_inner(
-            spec,
-            derive_idx,
-            rdim,
-            unit_out,
-            date_col_out,
-            iv_pay_out,
-            const_iv_out,
-        )
+        let Some(spec) = spec.as_ref() else {
+            return Ok(false);
+        };
+        let Some(month) = month_expr_derive_inner(spec, derive_idx)? else {
+            return Ok(false);
+        };
+        sift_pg_base::guard::write_opt(unit_out, month.unit);
+        sift_pg_base::guard::write_opt(date_col_out, month.column);
+        sift_pg_base::guard::write_opt(iv_pay_out, month.pay);
+        sift_pg_base::guard::write_opt(const_iv_out, month.interval);
+        Ok(true)
     })
 }
-pub unsafe fn month_expr_jexpr_inner(
-    spec_ptr: *const CSiftAggSpec,
+pub(super) unsafe fn month_expr_jexpr_inner(
+    spec: &CSiftAggSpec,
     jexpr_idx: c_int,
     rdim: c_int,
     check_iv_bound: bool,
-    unit_out: *mut u32,
-    date_rcol_out: *mut c_int,
-    iv_pay_out: *mut c_int,
-    const_iv_out: *mut CPgInterval,
-) -> Result<bool, SiftError> {
-    if spec_ptr.is_null() {
-        return Ok(false);
+) -> Result<Option<MonthExpr<c_int>>, SiftError> {
+    let Some(x) = (unsafe { spec.ext.as_ref() }) else {
+        return Ok(None);
+    };
+    if jexpr_idx < 0 || jexpr_idx >= list_len(x.jexpr.cast())? {
+        return Ok(None);
     }
-    unsafe {
-        let x = (*spec_ptr).ext;
-        if x.is_null() || jexpr_idx < 0 || jexpr_idx >= list_len((*x).jexpr.cast())? {
-            return Ok(false);
-        }
-        let mut munit = SIFT_MUNIT_MONTH;
-        let (mut date_rcol, mut iv_var) = (-1, ptr::null_mut());
-        let mut iv = CPgInterval {
-            time: 0,
-            day: 0,
-            month: 0,
-        };
-        let x_ref = &*x;
-        let nrcol = (x_ref.nrcol as usize).min(sift_pg_agg_abi::agg::SIFT_AGG_RESID_COLS);
-        if !match_month_expr(
-            list_nth(x_ref.jexpr.cast(), jexpr_idx)?.cast(),
-            &x_ref.rcol[..nrcol],
+    let nrcol = (x.nrcol as usize).min(sift_pg_agg_abi::agg::SIFT_AGG_RESID_COLS);
+    let Some(m) = (unsafe {
+        match_month_expr(
+            list_nth(x.jexpr.cast(), jexpr_idx)?.cast(),
+            &x.rcol[..nrcol],
             check_iv_bound,
-            &mut munit,
-            None,
-            Some(&mut date_rcol),
-            &mut iv_var,
-            &mut iv,
-        )? {
-            return Ok(false);
+        )?
+    }) else {
+        return Ok(None);
+    };
+    let pay = if let Some(attno) = m.variable {
+        let pay = unsafe { sift_rs_un_rdim_iv_pay(x, rdim, attno) };
+        if pay < 0 {
+            return Ok(None);
         }
-        let mut iv_pay = -1;
-        if !iv_var.is_null() {
-            let vn = node_inspect(iv_var)?;
-            if vn.i32s[0] as u32 != SIFT_AGG_PGX_RELID || vn.i32s[2] != 0 {
-                return Ok(false);
-            }
-            iv_pay = sift_rs_un_rdim_iv_pay(x, rdim, vn.i32s[1]);
-            if iv_pay < 0 {
-                return Ok(false);
-            }
-        }
-        sift_pg_base::guard::write_opt(unit_out, munit);
-        sift_pg_base::guard::write_opt(date_rcol_out, date_rcol);
-        sift_pg_base::guard::write_opt(iv_pay_out, iv_pay);
-        sift_pg_base::guard::write_opt(const_iv_out, iv);
-        Ok(true)
-    }
+        pay
+    } else {
+        -1
+    };
+    Ok(Some(MonthExpr {
+        unit: m.date.unit,
+        column: m.date.index as c_int,
+        pay,
+        interval: m.interval,
+    }))
 }
 pub unsafe extern "C" fn sift_agg_month_expr_jexpr(
     spec: *const CSiftAggSpec,
@@ -421,16 +378,17 @@ pub unsafe extern "C" fn sift_agg_month_expr_jexpr(
     const_iv_out: *mut CPgInterval,
 ) -> bool {
     pg_call_ret(false, || unsafe {
-        month_expr_jexpr_inner(
-            spec,
-            jexpr_idx,
-            rdim,
-            check_iv_bound,
-            unit_out,
-            date_rcol_out,
-            iv_pay_out,
-            const_iv_out,
-        )
+        let Some(spec) = spec.as_ref() else {
+            return Ok(false);
+        };
+        let Some(month) = month_expr_jexpr_inner(spec, jexpr_idx, rdim, check_iv_bound)? else {
+            return Ok(false);
+        };
+        sift_pg_base::guard::write_opt(unit_out, month.unit);
+        sift_pg_base::guard::write_opt(date_rcol_out, month.column);
+        sift_pg_base::guard::write_opt(iv_pay_out, month.pay);
+        sift_pg_base::guard::write_opt(const_iv_out, month.interval);
+        Ok(true)
     })
 }
 fn extract_unit_month_inv(unit_node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
@@ -494,11 +452,10 @@ fn month_inv_node(
             && ni.i32s[1] == date_attno));
     }
     if ni.tag == TAG_FUNCEXPR {
-        let (mut munit, mut cidx) = (SIFT_MUNIT_MONTH, -1);
-        if match_month_trunc(s.cast(), cols, &mut munit, None, Some(&mut cidx))?
-            && cidx + 1 == date_attno
-            && munit != SIFT_MUNIT_DAY
-            && munit != SIFT_MUNIT_WEEK
+        if let Some(date) = match_month_trunc(&ni, cols)?
+            && date.index as i32 + 1 == date_attno
+            && date.unit != SIFT_MUNIT_DAY
+            && date.unit != SIFT_MUNIT_WEEK
         {
             return Ok(true);
         }

@@ -1,7 +1,6 @@
 use crate::hooks::{
-    agg_class_of_oid, sift_agg_cells_filter_dims, sift_agg_cells_range_dim,
-    sift_agg_shift_interval_ok, sift_rs_two_bin_op_of, sift_rs_two_elem_cols_ok,
-    sift_rs_two_inner_header_ok,
+    agg_class_of_oid, sift_agg_cells_filter_dims, sift_agg_cells_range_dim, sift_rs_two_bin_op_of,
+    sift_rs_two_elem_cols_ok, sift_rs_two_inner_header_ok,
 };
 use crate::plan::abi::unnest::{
     AND_EXPR, COERCE_IMPLICIT_CAST, CSiftTwoBinPred, CSiftTwoExtPlan, INDEX_VAR, INNER_VAR,
@@ -504,37 +503,20 @@ pub unsafe fn two_inner_ok(
                 if !allow_ext || k.derive > inner.nderive || k.derive > 32 {
                     return Ok(false);
                 }
-                let mut munit = SIFT_MUNIT_MONTH;
-                let mut date_col = CSiftAggCol::default();
-                let mut iv_pay = -1;
-                let mut const_iv = CPgInterval {
-                    time: 0,
-                    day: 0,
-                    month: 0,
-                };
                 if allow_month
                     && nmonth == 0
-                    && month_expr_derive_inner(
-                        inner_ptr,
-                        k.derive - 1,
-                        rdim,
-                        &mut munit,
-                        &mut date_col,
-                        &mut iv_pay,
-                        &mut const_iv,
-                    )?
-                    && (iv_pay >= 0 || sift_agg_shift_interval_ok(&const_iv))
+                    && let Some(month) = month_expr_derive_inner(inner, k.derive - 1)?
                 {
                     shifted_derive_mask |= 1u32 << ((k.derive - 1) as u32);
                     nmonth += 1;
                     set_ext_month(
                         ext_ptr.as_mut(),
                         true,
-                        munit,
-                        date_col,
+                        month.unit,
+                        month.column,
                         -1,
-                        iv_pay,
-                        const_iv,
+                        month.pay,
+                        month.interval,
                     );
                     continue;
                 }
@@ -553,39 +535,22 @@ pub unsafe fn two_inner_ok(
                 if k.slot < 0 || k.slot >= list_len(x.jexpr.cast())? {
                     return Ok(false);
                 }
-                let mut date_rcol = -1;
-                let mut iv_pay = -1;
-                let mut munit = SIFT_MUNIT_MONTH;
-                let mut const_iv = CPgInterval {
-                    time: 0,
-                    day: 0,
-                    month: 0,
-                };
                 if allow_month
                     && nmonth == 0
                     && k.scale == 0
                     && k.typid == DATEOID
-                    && month_expr_jexpr_inner(
-                        inner_ptr,
-                        k.slot,
-                        rdim,
-                        false,
-                        &mut munit,
-                        &mut date_rcol,
-                        &mut iv_pay,
-                        &mut const_iv,
-                    )?
+                    && let Some(month) = month_expr_jexpr_inner(inner, k.slot, rdim, false)?
                 {
                     covered_jexprs = bms_add_member(covered_jexprs.cast(), k.slot)?.cast();
                     nmonth += 1;
                     set_ext_month(
                         ext_ptr.as_mut(),
                         true,
-                        munit,
-                        x.rcol[date_rcol as usize],
-                        date_rcol,
-                        iv_pay,
-                        const_iv,
+                        month.unit,
+                        x.rcol[month.column as usize],
+                        month.column,
+                        month.pay,
+                        month.interval,
                     );
                     continue;
                 }

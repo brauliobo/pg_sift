@@ -10,7 +10,7 @@ use crate::plan::abi::unnest::{
 };
 use crate::plan::common::pg_call_ret;
 use crate::plan::unnest::cells::{
-    attr_key_ok, cells_pgexpr_ok_inner, col_dims, derive_dims, derive_f2_ok, filter_cols,
+    attr_col_ok, cells_pgexpr_ok_inner, col_dims, derive_dims, derive_f2_ok, filter_cols,
     filter_dims_f2, rcol_expr_f2_ok,
 };
 use crate::plan::unnest::elements::elem_null_cast_raises_inner;
@@ -30,7 +30,6 @@ use crate::plan::unnest::month_shift::{
 };
 use crate::plan::unnest::test_eval::elem_eval_cols_inner;
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::handles::SiftAggElemEval;
 use sift_abi::pg::{
     BOOLOID, BTEQUAL_STRATEGY_NUMBER, BTGREATER_STRATEGY_NUMBER, BTLESS_STRATEGY_NUMBER, DATEOID,
@@ -309,15 +308,8 @@ pub unsafe fn cells_may_raise_inner(spec_ptr: *const CSiftAggSpec) -> Result<boo
             if spec.derive[k as usize].kind != SVD_PG_EXPR {
                 continue;
             }
-            if month_expr_derive_inner(
-                spec_ptr,
-                k,
-                rdim,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )? || month_invariant_derive_inner(spec_ptr, k)?
+            if month_expr_derive_inner(spec, k)?.is_some()
+                || month_invariant_derive_inner(spec_ptr, k)?
             {
                 continue;
             }
@@ -329,16 +321,7 @@ pub unsafe fn cells_may_raise_inner(spec_ptr: *const CSiftAggSpec) -> Result<boo
         if !spec.ext.is_null() {
             let jexpr = (*spec.ext).jexpr;
             for (i, je) in crate::plan::unnest::host::list_ptrs(jexpr.cast()).enumerate() {
-                if month_expr_jexpr_inner(
-                    spec_ptr,
-                    i as c_int,
-                    rdim,
-                    true,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                )? {
+                if month_expr_jexpr_inner(spec, i as c_int, rdim, true)?.is_some() {
                     continue;
                 }
                 if !cells_pgexpr_ok_inner(je)? {
@@ -424,7 +407,7 @@ pub unsafe fn elem_cells_ok_f2_inner(
                 is_native: agg_type_native(k.typid)?,
                 is_generic: agg_key_generic(spec_ptr, k)?,
                 has_bin: key_bin_idx(spec, i).is_some(),
-                attr_key_ok: attr_key_ok(k)?,
+                attr_key_ok: attr_col_ok(k, false)?,
             });
             if act == 0 {
                 continue;
@@ -433,16 +416,7 @@ pub unsafe fn elem_cells_ok_f2_inner(
                 let jlen = list_len((*spec.ext).jexpr.cast())?;
                 if k.slot < 0 || k.slot >= jlen {
                     ok = false;
-                } else if month_expr_jexpr_inner(
-                    spec_ptr,
-                    k.slot,
-                    rdim,
-                    true,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                )? {
+                } else if month_expr_jexpr_inner(spec, k.slot, rdim, true)?.is_some() {
                     ok = !has_month;
                     has_month = true;
                     jexpr_ok[k.slot as usize] = true;
@@ -461,15 +435,7 @@ pub unsafe fn elem_cells_ok_f2_inner(
                 continue;
             }
             if act == 2 {
-                if month_expr_derive_inner(
-                    spec_ptr,
-                    k.derive - 1,
-                    rdim,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                )? {
+                if month_expr_derive_inner(spec, k.derive - 1)?.is_some() {
                     ok = !has_month;
                     has_month = true;
                     derive_ok[(k.derive - 1) as usize] = true;

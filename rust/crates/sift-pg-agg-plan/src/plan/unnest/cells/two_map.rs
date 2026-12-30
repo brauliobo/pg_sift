@@ -353,28 +353,11 @@ unsafe fn two_map_key(
         {
             (ik.derive > 0
                 && ((ext.derive_mask >> ((ik.derive - 1) as u32)) & 1) == 0
-                && month_expr_derive_inner(
-                    inner_ptr,
-                    ik.derive - 1,
-                    rdim,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                )?)
+                && month_expr_derive_inner(inner, ik.derive - 1)?.is_some())
                 || (ik.derive == 0
                     && ik.src == SAGG_SRC_DIM
                     && ik.dim == SIFT_AGG_JOINED_DIM
-                    && month_expr_jexpr_inner(
-                        inner_ptr,
-                        ik.slot,
-                        rdim,
-                        false,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                    )?)
+                    && month_expr_jexpr_inner(inner, ik.slot, rdim, false)?.is_some())
         } else {
             false
         };

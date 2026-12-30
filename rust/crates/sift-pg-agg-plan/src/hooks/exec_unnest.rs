@@ -1,7 +1,7 @@
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_cells::{
     sift_agg_cells_agg_ok, sift_agg_cells_filter_dims, sift_agg_cells_range_dim,
-    sift_agg_two_fact_probe, sift_rs_un_attr_col_ok, sift_rs_un_filter_dims_f2,
-    sift_rs_un_leaf_type, sift_rs_un_raw_elem_cols,
+    sift_agg_two_fact_probe, sift_rs_un_filter_dims_f2, sift_rs_un_leaf_type,
+    sift_rs_un_raw_elem_cols,
 };
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::{
     SiftRsUnEmitArithPairsArgs, sift_rs_un_emit_arith_pairs,
@@ -24,12 +24,12 @@ pub use sift_pg_agg_exec::compat::execution_kernels::unnest_emit::{
 };
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{
     sift_agg_elem_fn_oid, sift_agg_elem_vatt_col, sift_agg_elems_leaf, sift_agg_late_col,
-    sift_agg_late_key, sift_agg_leaf_holds, sift_agg_leaf_oid, sift_agg_shift_interval_ok,
-    sift_agg_two_dim_deferred, sift_agg_unnest_group_of, sift_agg_unnest_member_leaf,
-    sift_rs_un_date_is_month_start, sift_rs_un_each_kind_slot, sift_rs_un_extract_unit_month_inv,
-    sift_rs_un_input_of_joins, sift_rs_un_month_unit_by_name, sift_rs_un_number_cast_read,
-    sift_rs_un_numeric_cmp_op, sift_rs_un_present_leaf, sift_rs_un_seed_each,
-    sift_rs_un_seed_object_keys, sift_rs_un_seed_unnest_array,
+    sift_agg_late_key, sift_agg_leaf_holds, sift_agg_leaf_oid, sift_agg_two_dim_deferred,
+    sift_agg_unnest_group_of, sift_agg_unnest_member_leaf, sift_rs_un_date_is_month_start,
+    sift_rs_un_each_kind_slot, sift_rs_un_extract_unit_month_inv, sift_rs_un_input_of_joins,
+    sift_rs_un_month_unit_by_name, sift_rs_un_number_cast_read, sift_rs_un_numeric_cmp_op,
+    sift_rs_un_present_leaf, sift_rs_un_seed_each, sift_rs_un_seed_object_keys,
+    sift_rs_un_seed_unnest_array,
 };
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_plan_ffi::{
     SiftRsUnPairsCostArgs, sift_rs_un_pairs_cost,
@@ -38,11 +38,11 @@ pub use sift_pg_agg_exec::compat::execution_kernels::unnest_plan_ffi::{
     SiftRsUnRereadCostArgs, sift_rs_un_reread_cost,
 };
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_plan_ffi::{
-    sift_agg_elem_late, sift_rs_un_cells_f2_input_ok, sift_rs_un_cells_spec_header_ok,
-    sift_rs_un_cells_vqual_oid_ok, sift_rs_un_col_pred, sift_rs_un_computes_only_months,
-    sift_rs_un_gather_pair_tail, sift_rs_un_gather_pair_vecs, sift_rs_un_key_leaf,
-    sift_rs_un_late_pair_derive_on, sift_rs_un_match_type, sift_rs_un_matches_native,
-    sift_rs_un_native_map_cost, sift_rs_un_rows_from_heap, sift_un_derive_clear,
+    sift_agg_elem_late, sift_rs_un_cells_spec_header_ok, sift_rs_un_cells_vqual_oid_ok,
+    sift_rs_un_col_pred, sift_rs_un_computes_only_months, sift_rs_un_gather_pair_tail,
+    sift_rs_un_gather_pair_vecs, sift_rs_un_key_leaf, sift_rs_un_late_pair_derive_on,
+    sift_rs_un_match_type, sift_rs_un_matches_native, sift_rs_un_native_map_cost,
+    sift_rs_un_rows_from_heap, sift_un_derive_clear,
 };
 pub use sift_pg_agg_exec::compat::execution_kernels::unnest_test::{
     SiftRsUnDimFilterOnArgs, sift_rs_un_dim_filter_on,
