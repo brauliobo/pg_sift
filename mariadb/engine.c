@@ -340,8 +340,8 @@ do_create(const char *name, const char *dir, const char *cfg)
 	if (!cfg_check(name, cfg, why, sizeof(why)))
 		fail("%s", why);
 	memcpy(m.magic, MAN_MAGIC, sizeof(m.magic));
-	if (dpp < 1 || dpp > 256)
-		fail("sift: documents per page must be between 1 and 256");
+	if (dpp < 1 || dpp > MAX_DPP)
+		fail("sift: documents per page must be between 1 and %d", MAX_DPP);
 	if (cfg_num(cfg, "merge_fanin", 6) < 2)
 		fail("sift: merge_fanin must be at least 2");
 	snprintf(ix.name, sizeof(ix.name), "%s", name);

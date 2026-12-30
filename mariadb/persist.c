@@ -149,6 +149,12 @@ write_compact_log(SiftIdx *ix, uint32 logno, const int64 *ids, const int64 *pks,
 	close(fd);
 }
 
+static void
+seg_file(char out[48], uint64 gen)
+{
+	snprintf(out, 48, "seg-%llu.sift", (unsigned long long) gen);
+}
+
 /* The header of the manifest of ix, read from fd; every refusal closes it */
 static void
 read_header(SiftIdx *ix, int fd, const char *path)
@@ -166,8 +172,27 @@ read_header(SiftIdx *ix, int fd, const char *path)
 	if (m->page_layout != PAGE_LAYOUT_ID)
 		FAIL_CLOSING(fd, "sift: index \"%s\" has page layout %u, this build uses %u: rebuild it with sift_rebuild", ix->name,
 					 m->page_layout, (unsigned) PAGE_LAYOUT_ID);
-	if (m->nsegs > MAX_SEGS || m->cfg_len > MAX_CFG)
+	if (m->nsegs > MAX_SEGS || m->cfg_len > MAX_CFG || m->dpp < 1 || m->dpp > MAX_DPP)
 		FAIL_CLOSING(fd, "sift: manifest %s is corrupted", path);
+}
+
+/* Each segment names the file its generation gives it and a slot of its own below those of the live segment */
+static bool
+segs_ok(const SiftIdx *ix)
+{
+	bool		taken[SIFT_DELTA2_SLOT] = {0};
+
+	for (uint32 i = 0; i < ix->man.nsegs; i++)
+	{
+		const ManSeg *s = &ix->segs[i];
+		char		file[sizeof(s->file)];
+
+		seg_file(file, s->e.gen);
+		if (s->slot >= SIFT_DELTA2_SLOT || taken[s->slot] || strncmp(s->file, file, sizeof(file)) != 0)
+			return false;
+		taken[s->slot] = true;
+	}
+	return true;
 }
 
 static void
@@ -186,7 +211,7 @@ load_manifest(SiftIdx *ix)
 	read_header(ix, fd, path);
 	segs_len = m->nsegs * sizeof(ManSeg);
 	ix->cfg = xmalloc((size_t) m->cfg_len + 1);
-	if (read(fd, ix->segs, segs_len) != (ssize_t) segs_len || read(fd, ix->cfg, m->cfg_len) != (ssize_t) m->cfg_len)
+	if (read(fd, ix->segs, segs_len) != (ssize_t) segs_len || read(fd, ix->cfg, m->cfg_len) != (ssize_t) m->cfg_len || !segs_ok(ix))
 		FAIL_CLOSING(fd, "sift: manifest %s is corrupted", path);
 	close(fd);
 	ix->cfg[m->cfg_len] = '\0';
@@ -290,7 +315,7 @@ rename_segment(SiftIdx *ix, SiftWriteTarget *wt, uint64 gen, ManSeg *ms, int *g,
 {
 	char		final[600];
 
-	snprintf(ms->file, sizeof(ms->file), "seg-%llu.sift", (unsigned long long) gen);
+	seg_file(ms->file, gen);
 	path_of(ix, final, sizeof(final), ms->file);
 	if (rename(sift_wt_path(wt), final) != 0)
 		fail("sift: could not rename %s: %s", sift_wt_path(wt), strerror(errno));

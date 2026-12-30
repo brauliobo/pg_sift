@@ -112,6 +112,8 @@ typedef struct Merged
 {
 	ManSeg		ms;
 	bool		have;
+	SiftWriteTarget *wt;		/* the file being written, NULL once it has its name */
+	int			slot;			/* reserved for it, -1 before and once it is published */
 	int			g;
 	uint32		blocks;
 	int64	   *dropped;		/* the dead documents the segments still held */
@@ -144,9 +146,7 @@ merge_write(SiftIdx *ix, const Plan *plan, Relation mrel, const int64 *dead, siz
 	SiftRun   **runs = palloc(plan->n * sizeof(SiftRun *));
 	int			nruns = 0;
 	SiftRel    *msr = mrel->store;
-	SiftWriteTarget *wt;
 	uint64		gen;
-	int			slot;
 
 	for (int i = 0; i < plan->n; i++)
 	{
@@ -166,11 +166,12 @@ merge_write(SiftIdx *ix, const Plan *plan, Relation mrel, const int64 *dead, siz
 	if (out->have)
 	{
 		gen = gen_take(ix);
-		slot = slot_reserve(ix);
-		wt = sift_wt_begin_at(ix->sr, slot, false);
-		sift_runs_write(runs, nruns, wt, gen, &ref, &out->ms.e);
-		sift_wt_finish(wt);
-		rename_segment(ix, wt, gen, &out->ms, &out->g, &out->blocks);
+		out->slot = slot_reserve(ix);
+		out->wt = sift_wt_begin_at(ix->sr, out->slot, false);
+		sift_runs_write(runs, nruns, out->wt, gen, &ref, &out->ms.e);
+		sift_wt_finish(out->wt);
+		rename_segment(ix, out->wt, gen, &out->ms, &out->g, &out->blocks);
+		out->wt = NULL;
 	}
 	qsort(out->dropped, out->ndropped, sizeof(int64), sift_cmp_i64);
 }
@@ -282,6 +283,25 @@ publish_merge(SiftIdx *ix, const Plan *plan, Merged *mg, int *oldg, uint32 *oldb
 	ix->merges++;
 	WR_UNLOCK(ix);
 	mg->have = false;
+	mg->slot = -1;
+}
+
+/* Gives back what a merge that failed holds: the file, its mapping and its slot */
+static void
+merge_abort(SiftIdx *ix, const Merged *mg)
+{
+	char		path[600];
+
+	if (mg->wt)
+		sift_wt_abort(mg->wt);
+	if (mg->g >= 0)
+	{
+		sift_unmap(mg->g, mg->blocks);
+		path_of(ix, path, sizeof(path), mg->ms.file);
+		unlink(path);
+	}
+	if (mg->slot >= 0)
+		slot_release(ix, mg->slot);
 }
 
 /* Merges the plan, then removes what it replaced */
@@ -292,7 +312,7 @@ merge_run(SiftIdx *ix, const Plan *plan)
 				old = MemoryContextSwitchTo(cx);
 	int64	   *dead;
 	size_t		ndead;
-	Merged		mg = {.g = -1};
+	Merged		mg = {.g = -1,.slot = -1};
 	SiftRel    *msr;
 	Relation	mrel = sift_rel_create(ix->name, ix->dir, ix->man.dpp, &msr);
 	int			oldg[SIFT_DIR_POLICY_MAX];
@@ -314,25 +334,14 @@ merge_run(SiftIdx *ix, const Plan *plan)
 		rc = SIFT_TRY(publish_merge(ix, plan, &mg, oldg, oldblocks));
 		pthread_mutex_unlock(&ix->wmu);
 	}
+	if (rc != 0)
+		merge_abort(ix, &mg);
 	free(dead);
 	free(mg.dropped);
 	MemoryContextSwitchTo(old);
 	op_end(cx);
 	if (rc != 0)
-	{
-		char		msg[1024];
-
-		memcpy(msg, sift_err_msg, sizeof(msg));
-		if (mg.g >= 0)
-		{
-			char		path[600];
-
-			sift_unmap(mg.g, mg.blocks);
-			path_of(ix, path, sizeof(path), mg.ms.file);
-			unlink(path);
-		}
-		fail("%s", msg);
-	}
+		rethrow();
 	for (int i = 0; i < plan->n; i++)
 	{
 		char		path[600];

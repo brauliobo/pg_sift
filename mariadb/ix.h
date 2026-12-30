@@ -34,6 +34,7 @@ extern __thread char sift_err_msg[1024];
 #define MAN_MAGIC		"SIFTMDB2"
 #define MDB_FORMAT		2
 #define MAX_SEGS		120		/* of the manifest: the rest of SIFT_DIR_POLICY_MAX is for the live segment */
+#define MAX_DPP			256		/* documents per page */
 #define PAGE_LAYOUT_ID		((uint32) BLCKSZ << 8)
 
 typedef struct Ev
