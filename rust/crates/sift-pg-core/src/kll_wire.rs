@@ -156,11 +156,11 @@ pub unsafe extern "C" fn sift_kll_decode(s: *mut SiftKll, blob: *const u8, len: 
         }
         let k = u16::from_le_bytes([bytes[4], bytes[5]]);
         let nlevels = usize::from(bytes[7]);
-        let n = crate::guard::read_le_u64(bytes, 8);
-        let min = f64::from_bits(crate::guard::read_le_u64(bytes, 16));
-        let max = f64::from_bits(crate::guard::read_le_u64(bytes, 24));
-        let rng = crate::guard::read_le_u64(bytes, 32);
-        let parity_bits = crate::guard::read_le_u64(bytes, 40);
+        let n = sift_abi::bytes::u64_at(bytes, 8);
+        let min = f64::from_bits(sift_abi::bytes::u64_at(bytes, 16));
+        let max = f64::from_bits(sift_abi::bytes::u64_at(bytes, 24));
+        let rng = sift_abi::bytes::u64_at(bytes, 32);
+        let parity_bits = sift_abi::bytes::u64_at(bytes, 40);
         let nitems = u32::from_le_bytes([bytes[48], bytes[49], bytes[50], bytes[51]]);
         let pre = KLL_WIRE_HDR_LEN + kll_align8(2 * nlevels as u32) as usize;
         let cap = nitems + 32;
@@ -176,7 +176,7 @@ pub unsafe extern "C" fn sift_kll_decode(s: *mut SiftKll, blob: *const u8, len: 
             let c = usize::from(u16::from_le_bytes([bytes[cnt_off], bytes[cnt_off + 1]]));
             *slot = pos;
             for _ in 0..c {
-                let bits = crate::guard::read_le_u64(bytes, off);
+                let bits = sift_abi::bytes::u64_at(bytes, off);
                 *items.add(pos as usize) = f64::from_bits(bits);
                 pos += 1;
                 off += 8;

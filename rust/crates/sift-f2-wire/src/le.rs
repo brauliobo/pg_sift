@@ -4,29 +4,10 @@
 use sift_host::SiftError;
 
 pub use sift_abi::bytes::{
-    i16_at, i32_at, i64_at, put_i16_at, put_i32_at, put_i64_at, put_u16_at, put_u32_at, put_u64_at, try_i16_at,
-    try_i32_at, try_i64_at, try_u16_at, try_u32_at, try_u64_at, u16_at, u32_at, u64_at,
+    f32_at, f64_at, i16_at, i32_at, i64_at, put_f32_at, put_f64_at, put_i16_at, put_i32_at, put_i64_at, put_u16_at,
+    put_u32_at, put_u64_at, try_i16_at, try_i32_at, try_i64_at, try_u16_at, try_u32_at, try_u64_at, u16_at, u32_at,
+    u64_at,
 };
-
-#[inline]
-pub fn f32_at(buf: &[u8], off: usize) -> f32 {
-    f32::from_bits(u32_at(buf, off))
-}
-
-#[inline]
-pub fn f64_at(buf: &[u8], off: usize) -> f64 {
-    f64::from_bits(u64_at(buf, off))
-}
-
-#[inline]
-pub fn put_f32_at(buf: &mut [u8], off: usize, v: f32) {
-    put_u32_at(buf, off, v.to_bits());
-}
-
-#[inline]
-pub fn put_f64_at(buf: &mut [u8], off: usize, v: f64) {
-    put_u64_at(buf, off, v.to_bits());
-}
 
 #[inline]
 pub fn check_len<'a>(bytes: &'a [u8], min: usize, what: &str) -> Result<&'a [u8], SiftError> {

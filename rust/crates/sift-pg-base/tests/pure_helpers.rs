@@ -154,7 +154,6 @@ fn empty_snapshot_reads_unaligned_metadata_without_a_segment_tail() {
     };
     let bytes = [1, 2, 3, 4, 5, 6, 7, 8];
     snap.meta[1..9].copy_from_slice(&bytes);
-    assert_eq!(guard::read_le_u64(&snap.meta, 1), u64::from_le_bytes(bytes));
     assert_eq!(snap.meta_u64(1), u64::from_ne_bytes(bytes));
     assert_eq!(snap.meta_u32(1), u32::from_ne_bytes([1, 2, 3, 4]));
     assert_eq!(snap.total_bytes(), size_of::<CSiftDirSnapshot>());

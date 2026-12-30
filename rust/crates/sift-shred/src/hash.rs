@@ -1,6 +1,7 @@
 //! Hash and CRC-32C primitives matching C `src/core/cpu.h`,
 //! `src/bm25/analyze/analyze.c`, and PostgreSQL `pg_crc32c`.
 
+use sift_abi::bytes::{u32_at, u64_at};
 use sift_abi::hash::{SIFT_FIB64, SIFT_XXP64_2, SIFT_XXP64_5, fmix64};
 pub(crate) const SIFT_XXP64_1: u64 = 0x9E37_79B1_85EB_CA87;
 
@@ -11,25 +12,11 @@ pub const fn sift_fib64(x: u64) -> u64 {
 }
 
 #[inline]
-fn load_le_u64(chunk: &[u8]) -> u64 {
-    let mut buf = [0u8; 8];
-    buf.copy_from_slice(&chunk[..8]);
-    u64::from_le_bytes(buf)
-}
-
-#[inline]
-fn load_le_u32(chunk: &[u8]) -> u64 {
-    let mut buf = [0u8; 4];
-    buf.copy_from_slice(&chunk[..4]);
-    u64::from(u32::from_le_bytes(buf))
-}
-
-#[inline]
 fn load_tail(tail: &[u8]) -> u64 {
     let n = tail.len();
     if n >= 4 {
-        let lo = load_le_u32(&tail[..4]);
-        let hi = load_le_u32(&tail[n - 4..n]);
+        let lo = u64::from(u32_at(tail, 0));
+        let hi = u64::from(u32_at(tail, n - 4));
         lo | (hi << (8 * (n - 4)))
     } else {
         u64::from(tail[0]) | (u64::from(tail[n / 2]) << (8 * (n / 2))) | (u64::from(tail[n - 1]) << (8 * (n - 1)))
@@ -48,7 +35,7 @@ pub fn sift_term_hash64(data: &[u8]) -> u64 {
     let mut h = SIFT_XXP64_5 ^ (data.len() as u64).wrapping_mul(SIFT_XXP64_1);
     let mut chunks = data.chunks_exact(8);
     for chunk in &mut chunks {
-        h = mix_lane(h, load_le_u64(chunk));
+        h = mix_lane(h, u64_at(chunk, 0));
     }
     let rem = chunks.remainder();
     if !rem.is_empty() {

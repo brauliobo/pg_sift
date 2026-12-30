@@ -2,6 +2,7 @@
 //! lazy projection skipping (`proj_meas_mask`, `need_bins`) and sparse
 //! cell materialization (`sel`).
 
+use sift_abi::bytes::ByteReader;
 use sift_host::SiftError;
 
 use super::{
@@ -20,7 +21,7 @@ use crate::soa_read::aos::{
     AosCellLayout, DecodeScratch, copy_within_cells, decode_five_bins_flat, put_u32_le, put_u64_le, read_five_bins_at,
     write_five_bins_le, write_measure_at, write_measures_into_aos,
 };
-use crate::wire::{PreaggBins, PreaggMeasure, SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, Span, corrupt};
+use crate::wire::{PreaggBins, PreaggMeasure, SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, corrupt};
 
 #[allow(clippy::too_many_arguments)]
 fn write_mixed_cells(
@@ -87,7 +88,7 @@ pub(crate) fn unpack_fact_columns_flat(
     let out_n = streams.sel.map_or(n, |s| s.len());
     let has_enum = layout.has_enum;
     let csize = layout.cell_size;
-    let mut sp = Span::new(data);
+    let mut sp = ByteReader::new(data);
     let fact_flags = read_fact_flags(&mut sp, layout.has_bins, has_enum)?;
 
     let alias_rows = (fact_flags & SIFT_SOA_FACT_CNT_ALIAS_ROWS) != 0;
@@ -155,7 +156,7 @@ pub(crate) fn unpack_fact_columns_flat(
 fn unpack_fact_body_streams_flat(
     mut streams: FactStreams<'_>,
     layout: &AosCellLayout,
-    sp: &mut Span<'_>,
+    sp: &mut ByteReader<'_>,
     fact_flags: u8,
     fcnt: &[u64],
     fcnt_sparse: bool,

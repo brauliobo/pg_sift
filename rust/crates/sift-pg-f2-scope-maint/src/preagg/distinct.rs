@@ -2,10 +2,11 @@ use crate::host::{host_alloc_bytes, host_free_ptr};
 use crate::shared::{SiftPartBuf, SiftPreaggDistRef, SiftSpan};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::bytes::ByteReader;
 use sift_f2_preagg::wire::{
     SIFT_PAG_DIST_LIST_MAX, SIFT_PAG_DIST_PACKED_MAX, SIFT_PDIST_C_ALL_ONE, SIFT_PDIST_C_FIXED, SIFT_PDIST_DICT_BM,
     SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA, SIFT_PDIST_I64_DELTA_C, SIFT_PDIST_I64_FIXED, SIFT_PDIST_I64_LIST,
-    SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PDIST_MODE_MASK, SIFT_PDIST_U32_LIST, Span, unzigzag,
+    SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PDIST_MODE_MASK, SIFT_PDIST_U32_LIST, unzigzag,
 };
 pub const SIFT_PDIST_MULT_SAT: u32 = u32::MAX;
 pub use sift_pg_f2_storage::host::SiftDictEnc;
@@ -189,9 +190,9 @@ pub unsafe extern "C" fn sift_preagg_dist_iter_init(
             return false;
         }
         let slice_b = if r.len == 0 { &[] } else { sift_pg_base::guard::opt_slice(bytes, usize::from(r.len)) };
-        let mut sp = Span::new(slice_b);
+        let mut sp = ByteReader::new(slice_b);
         if mode == SIFT_PDIST_I64_DELTA_C || mode == SIFT_PDIST_I64_COUNTED {
-            let Some(hdr) = sp.read_u8() else {
+            let Some(hdr) = sp.read::<u8>() else {
                 return false;
             };
             out.fixed = (hdr & SIFT_PDIST_C_FIXED) != 0;
@@ -259,7 +260,7 @@ pub unsafe extern "C" fn sift_preagg_dist_iter_next(
             return false;
         }
         let slice_b = crate::guard::opt_slice(s.span.ptr, s.span.len);
-        let mut sp = Span::new(slice_b);
+        let mut sp = ByteReader::new(slice_b);
         let v = if s.mode == SIFT_PDIST_INLINE_I64 {
             s.last
         } else if s.fixed || (i == 0 && s.mode == SIFT_PDIST_I64_DELTA) {
@@ -345,7 +346,7 @@ pub unsafe extern "C" fn sift_preagg_distinct_unpack(
             && (it.mode == SIFT_PDIST_I64_DELTA_C || it.mode == SIFT_PDIST_I64_DELTA)
         {
             let slice_b = crate::guard::opt_slice(it.span.ptr, it.span.len);
-            let mut sp = Span::new(slice_b);
+            let mut sp = ByteReader::new(slice_b);
             let n = it.n;
             let mut last = 0i64;
             let values_s = sift_pg_base::guard::opt_slice_mut(values, (n) as usize);

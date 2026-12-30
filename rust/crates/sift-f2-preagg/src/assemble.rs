@@ -1,5 +1,6 @@
 //! Full `PAG2` v2..v9 section assemblers and granule cell-count inspector.
 
+use sift_abi::bytes::ByteReader;
 use sift_host::SiftError;
 
 use crate::compact::{pack_granule, rollup_elidable, rollup_elide};
@@ -14,8 +15,7 @@ use crate::wire::{
     PreaggCell, PreaggCubeDesc, PreaggGranNulls, PreaggSecHdr, PreaggSketchSpec, SIFT_PAG_HAS_DIM_NULLS,
     SIFT_PAG_HAS_DIM_NULLS_ANY, SIFT_PAG_HAS_DIM_NULLS_ZERO, SIFT_PAG_HAS_PACKED_DIST, SIFT_PCUBE_ROLLUP_ELIDED,
     SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_PACKED_VERSION, SIFT_PREAGG_SEEK_VERSION,
-    SIFT_PREAGG_SKETCH_VERSION, SIFT_PREAGG_SOA_VERSION, SIFT_PREAGG_VERSION, Span, WireLayout, corrupt, maxalign_u64,
-    pad8,
+    SIFT_PREAGG_SKETCH_VERSION, SIFT_PREAGG_SOA_VERSION, SIFT_PREAGG_VERSION, WireLayout, corrupt, maxalign_u64, pad8,
 };
 
 pub fn gran_cell_count(
@@ -52,7 +52,7 @@ pub fn gran_cell_count(
         return Ok(PreaggGranCount::default());
     }
     if layout == WireLayout::Compact {
-        let mut sp = Span::new(wire);
+        let mut sp = ByteReader::new(wire);
         let ncells = sp.read_varint32().ok_or_else(|| corrupt("compact count"))?;
         return Ok(PreaggGranCount {
             ncells,
@@ -60,8 +60,8 @@ pub fn gran_cell_count(
             prunable_dim_mask: 0,
         });
     }
-    let mut sp = Span::new(wire);
-    let slice_kind = sp.read_u8().ok_or_else(|| corrupt("soa slice kind"))?;
+    let mut sp = ByteReader::new(wire);
+    let slice_kind = sp.read::<u8>().ok_or_else(|| corrupt("soa slice kind"))?;
     if slice_kind == SIFT_SOA_SLICE_ROW {
         let ncells = sp.read_varint32().ok_or_else(|| corrupt("soa row count"))?;
         return Ok(PreaggGranCount {

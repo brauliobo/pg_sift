@@ -2,6 +2,7 @@
 //! varint/zigzag span codecs, and structured cell layout matching
 //! `src/col/f2/preagg/{v2.h,v2_compat.h,measure.h,v2_soa.h}`.
 
+use sift_abi::bytes::ByteReader;
 use sift_codec::fmix64;
 use sift_host::SiftError;
 
@@ -143,121 +144,6 @@ pub fn key_cmp(xnull: u16, x: &[i64], ynull: u16, y: &[i64], ndims: usize) -> co
 
 pub use sift_abi::align::pad8;
 pub use sift_abi::varint::{put_varint, unzigzag, varint_len, zigzag};
-
-/// Safe checked byte reader mirroring `SiftSpan`.
-#[derive(Copy, Clone, Debug)]
-pub struct Span<'a> {
-    data: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> Span<'a> {
-    #[inline]
-    pub const fn new(data: &'a [u8]) -> Self {
-        Self { data, pos: 0 }
-    }
-
-    #[inline]
-    pub const fn remaining(&self) -> usize {
-        self.data.len() - self.pos
-    }
-
-    #[inline]
-    pub const fn is_empty(&self) -> bool {
-        self.pos == self.data.len()
-    }
-
-    #[inline]
-    pub const fn pos(&self) -> usize {
-        self.pos
-    }
-
-    #[inline]
-    pub fn rest(&self) -> &'a [u8] {
-        &self.data[self.pos..]
-    }
-
-    #[inline]
-    pub fn take(&mut self, n: usize) -> Option<&'a [u8]> {
-        let end = self.pos.checked_add(n)?;
-        if end > self.data.len() {
-            return None;
-        }
-        let s = &self.data[self.pos..end];
-        self.pos = end;
-        Some(s)
-    }
-
-    #[inline]
-    pub fn read_u8(&mut self) -> Option<u8> {
-        let b = *self.data.get(self.pos)?;
-        self.pos += 1;
-        Some(b)
-    }
-
-    #[inline]
-    pub fn read_u16_le(&mut self) -> Option<u16> {
-        Some(sift_abi::bytes::u16_at(self.take(2)?, 0))
-    }
-
-    #[inline]
-    pub(crate) fn read_u32_le(&mut self) -> Option<u32> {
-        Some(sift_abi::bytes::u32_at(self.take(4)?, 0))
-    }
-
-    #[inline]
-    pub fn read_u64_le(&mut self) -> Option<u64> {
-        Some(sift_abi::bytes::u64_at(self.take(8)?, 0))
-    }
-
-    #[inline]
-    pub(crate) fn read_f64_le(&mut self) -> Option<f64> {
-        self.read_u64_le().map(f64::from_bits)
-    }
-
-    #[inline(always)]
-    pub fn read_varint(&mut self) -> Option<u64> {
-        let b = *self.data.get(self.pos)?;
-        if b < 0x80 {
-            self.pos += 1;
-            return Some(u64::from(b));
-        }
-        let second = *self.data.get(self.pos + 1)?;
-        if second < 0x80 {
-            self.pos += 2;
-            return Some(u64::from(b & 0x7f) | (u64::from(second) << 7));
-        }
-        let third = *self.data.get(self.pos + 2)?;
-        let low = u64::from(b & 0x7f) | (u64::from(second & 0x7f) << 7) | (u64::from(third & 0x7f) << 14);
-        if third < 0x80 {
-            self.pos += 3;
-            return Some(low);
-        }
-        self.read_varint_slow(low)
-    }
-
-    #[inline(never)]
-    fn read_varint_slow(&mut self, mut x: u64) -> Option<u64> {
-        let data = self.data;
-        let mut pos = self.pos + 3;
-        for shift in (21u32..64).step_by(7) {
-            let b = *data.get(pos)?;
-            pos += 1;
-            x |= u64::from(b & 0x7F) << shift;
-            if b < 0x80 {
-                self.pos = pos;
-                return Some(x);
-            }
-        }
-        None
-    }
-
-    #[inline(always)]
-    pub fn read_varint32(&mut self) -> Option<u32> {
-        let v = self.read_varint()?;
-        u32::try_from(v).ok()
-    }
-}
 
 #[inline]
 pub(crate) fn corrupt(msg: impl Into<String>) -> SiftError {
@@ -455,14 +341,14 @@ impl PreaggSecHdr {
         if bytes.len() < Self::WIRE_SIZE {
             return Err(corrupt("truncated PAG2 header"));
         }
-        let mut sp = Span::new(bytes);
-        let magic = sp.read_u32_le().ok_or_else(|| corrupt("header"))?;
-        let version = sp.read_u16_le().ok_or_else(|| corrupt("header"))?;
-        let ncubes = sp.read_u16_le().ok_or_else(|| corrupt("header"))?;
-        let ngranules = sp.read_u32_le().ok_or_else(|| corrupt("header"))?;
-        let flags = sp.read_u32_le().ok_or_else(|| corrupt("header"))?;
-        let cubes_off = sp.read_u64_le().ok_or_else(|| corrupt("header"))?;
-        let dist_off = sp.read_u64_le().ok_or_else(|| corrupt("header"))?;
+        let mut sp = ByteReader::new(bytes);
+        let magic = sp.read::<u32>().ok_or_else(|| corrupt("header"))?;
+        let version = sp.read::<u16>().ok_or_else(|| corrupt("header"))?;
+        let ncubes = sp.read::<u16>().ok_or_else(|| corrupt("header"))?;
+        let ngranules = sp.read::<u32>().ok_or_else(|| corrupt("header"))?;
+        let flags = sp.read::<u32>().ok_or_else(|| corrupt("header"))?;
+        let cubes_off = sp.read::<u64>().ok_or_else(|| corrupt("header"))?;
+        let dist_off = sp.read::<u64>().ok_or_else(|| corrupt("header"))?;
         Ok(Self { magic, version, ncubes, ngranules, flags, cubes_off, dist_off })
     }
 
@@ -526,12 +412,12 @@ impl PreaggSketchSpec {
     pub const WIRE_SIZE: usize = 8;
 
     pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        let mut sp = Span::new(bytes);
+        let mut sp = ByteReader::new(bytes);
         Ok(Self {
-            leaf: sp.read_u16_le().ok_or_else(|| corrupt("sketch spec"))?,
-            kind: sp.read_u16_le().ok_or_else(|| corrupt("sketch spec"))?,
-            k: sp.read_u16_le().ok_or_else(|| corrupt("sketch spec"))?,
-            pad: sp.read_u16_le().ok_or_else(|| corrupt("sketch spec"))?,
+            leaf: sp.read::<u16>().ok_or_else(|| corrupt("sketch spec"))?,
+            kind: sp.read::<u16>().ok_or_else(|| corrupt("sketch spec"))?,
+            k: sp.read::<u16>().ok_or_else(|| corrupt("sketch spec"))?,
+            pad: sp.read::<u16>().ok_or_else(|| corrupt("sketch spec"))?,
         })
     }
 
@@ -568,10 +454,10 @@ impl PreaggSketchRef {
     pub const WIRE_SIZE: usize = 8;
 
     pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        let mut sp = Span::new(bytes);
+        let mut sp = ByteReader::new(bytes);
         Ok(Self {
-            off: sp.read_u32_le().ok_or_else(|| corrupt("sketch ref"))?,
-            len: sp.read_u32_le().ok_or_else(|| corrupt("sketch ref"))?,
+            off: sp.read::<u32>().ok_or_else(|| corrupt("sketch ref"))?,
+            len: sp.read::<u32>().ok_or_else(|| corrupt("sketch ref"))?,
         })
     }
 
@@ -594,12 +480,12 @@ impl PreaggDistRef {
     pub const WIRE_SIZE: usize = 8;
 
     pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        let mut sp = Span::new(bytes);
+        let mut sp = ByteReader::new(bytes);
         Ok(Self {
-            off: sp.read_u32_le().ok_or_else(|| corrupt("dist ref"))?,
-            len: sp.read_u16_le().ok_or_else(|| corrupt("dist ref"))?,
-            mode: sp.read_u8().ok_or_else(|| corrupt("dist ref"))?,
-            count: sp.read_u8().ok_or_else(|| corrupt("dist ref"))?,
+            off: sp.read::<u32>().ok_or_else(|| corrupt("dist ref"))?,
+            len: sp.read::<u16>().ok_or_else(|| corrupt("dist ref"))?,
+            mode: sp.read::<u8>().ok_or_else(|| corrupt("dist ref"))?,
+            count: sp.read::<u8>().ok_or_else(|| corrupt("dist ref"))?,
         })
     }
 
@@ -627,12 +513,12 @@ impl PreaggBins {
     pub const WIRE_SIZE: usize = 24;
 
     pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        let mut sp = Span::new(bytes);
+        let mut sp = ByteReader::new(bytes);
         let mut n = [0u32; SIFT_PAG_NBINS];
         for slot in &mut n {
-            *slot = sp.read_u32_le().ok_or_else(|| corrupt("bins"))?;
+            *slot = sp.read::<u32>().ok_or_else(|| corrupt("bins"))?;
         }
-        let pad = sp.read_u32_le().ok_or_else(|| corrupt("bins"))?;
+        let pad = sp.read::<u32>().ok_or_else(|| corrupt("bins"))?;
         Ok(Self { n, pad })
     }
 
@@ -692,14 +578,14 @@ impl PreaggElemEnum {
     pub const WIRE_SIZE: usize = 48;
 
     pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        let mut sp = Span::new(bytes);
+        let mut sp = ByteReader::new(bytes);
         let mut hash = [0u64; SIFT_PAG_ENUM_SLOTS];
         let mut cnt = [0u32; SIFT_PAG_ENUM_SLOTS];
         for h in &mut hash {
-            *h = sp.read_u64_le().ok_or_else(|| corrupt("elem enum"))?;
+            *h = sp.read::<u64>().ok_or_else(|| corrupt("elem enum"))?;
         }
         for c in &mut cnt {
-            *c = sp.read_u32_le().ok_or_else(|| corrupt("elem enum"))?;
+            *c = sp.read::<u32>().ok_or_else(|| corrupt("elem enum"))?;
         }
         Ok(Self { hash, cnt })
     }

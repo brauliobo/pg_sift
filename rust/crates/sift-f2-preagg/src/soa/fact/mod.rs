@@ -5,6 +5,7 @@ mod args;
 mod flat;
 pub(crate) use args::FactStreams;
 pub(crate) use flat::unpack_fact_columns_flat;
+use sift_abi::bytes::ByteReader;
 use std::collections::HashMap;
 
 use sift_host::SiftError;
@@ -32,7 +33,7 @@ use crate::soa_read::aos::{AosCellLayout, DecodeScratch, ensure_aos_bins_flat, e
 use crate::soa_read::{DecodedStreamEntry, ensure_aos_bins, ensure_aos_meas};
 use crate::wire::{
     MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, PreaggElemEnum, PreaggMeasure, SIFT_PAG_ENUM_SLOTS,
-    SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PREAGG_MAX_MEAS, Span, corrupt, put_varint,
+    SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PREAGG_MAX_MEAS, corrupt, put_varint,
 };
 
 pub(crate) fn pack_fact_columns(cd: &PreaggCubeDesc, cells: &[PreaggCell], rows: &[u64], out: &mut Vec<u8>) {
@@ -279,13 +280,13 @@ pub(crate) fn pack_fact_columns(cd: &PreaggCubeDesc, cells: &[PreaggCell], rows:
 }
 
 fn read_fact_meas_modes(
-    sp: &mut Span<'_>,
+    sp: &mut ByteReader<'_>,
     cd: &PreaggCubeDesc,
     nmeas: usize,
 ) -> Result<[u8; SIFT_PREAGG_MAX_MEAS], SiftError> {
     let mut modes = [0u8; SIFT_PREAGG_MAX_MEAS];
     for (m, slot) in modes.iter_mut().enumerate().take(nmeas) {
-        let mode = sp.read_u8().ok_or_else(|| corrupt("fact meas mode"))?;
+        let mode = sp.read::<u8>().ok_or_else(|| corrupt("fact meas mode"))?;
         if mode > SIFT_SOA_FACT_MODE_FULL
             || (matches!(mode, SIFT_SOA_FACT_MODE_ALIAS_ELEM | SIFT_SOA_FACT_MODE_MIXED)
                 && !cd.meas_kind_at(m).is_some_and(MeasKind::is_float))
@@ -297,8 +298,8 @@ fn read_fact_meas_modes(
     Ok(modes)
 }
 
-fn read_fact_bins_header(sp: &mut Span<'_>) -> Result<(u8, Option<usize>), SiftError> {
-    let mut fbins_mode = sp.read_u8().ok_or_else(|| corrupt("fact bins mode"))?;
+fn read_fact_bins_header(sp: &mut ByteReader<'_>) -> Result<(u8, Option<usize>), SiftError> {
+    let mut fbins_mode = sp.read::<u8>().ok_or_else(|| corrupt("fact bins mode"))?;
     let mut elide_b = None;
     if (fbins_mode >> 4) != 0 {
         let eb = usize::from((fbins_mode >> 4) - 1);
@@ -314,13 +315,17 @@ fn read_fact_bins_header(sp: &mut Span<'_>) -> Result<(u8, Option<usize>), SiftE
     Ok((fbins_mode, elide_b))
 }
 
-fn read_fact_enum_header(sp: &mut Span<'_>, n: usize, has_enum_nn: bool) -> Result<(u8, u8, Vec<u64>), SiftError> {
-    let slot_mask = sp.read_u8().ok_or_else(|| corrupt("fact enum slot_mask"))?;
+fn read_fact_enum_header(
+    sp: &mut ByteReader<'_>,
+    n: usize,
+    has_enum_nn: bool,
+) -> Result<(u8, u8, Vec<u64>), SiftError> {
+    let slot_mask = sp.read::<u8>().ok_or_else(|| corrupt("fact enum slot_mask"))?;
     if slot_mask == 0 || (slot_mask >> SIFT_PAG_ENUM_SLOTS) != 0 {
         return Err(corrupt("invalid fact enum slot_mask"));
     }
     let nn_eq_cnt_mask = if has_enum_nn {
-        let m = sp.read_u8().ok_or_else(|| corrupt("fact enum nn_mask"))?;
+        let m = sp.read::<u8>().ok_or_else(|| corrupt("fact enum nn_mask"))?;
         if (m & !slot_mask) != 0 {
             return Err(corrupt("invalid fact enum nn_mask"));
         }
@@ -333,17 +338,17 @@ fn read_fact_enum_header(sp: &mut Span<'_>, n: usize, has_enum_nn: bool) -> Resu
         return Err(corrupt("invalid fact enum dict size"));
     }
     let dict: Vec<_> =
-        (0..dict_n).map(|_| sp.read_u64_le().ok_or_else(|| corrupt("fact enum dict"))).collect::<Result<_, _>>()?;
+        (0..dict_n).map(|_| sp.read::<u64>().ok_or_else(|| corrupt("fact enum dict"))).collect::<Result<_, _>>()?;
     Ok((slot_mask, nn_eq_cnt_mask, dict))
 }
 
 fn with_scratch_eq_mask(
-    sp: &mut Span<'_>,
+    sp: &mut ByteReader<'_>,
     n: usize,
     scratch: &mut DecodeScratch,
     bm_err: &'static str,
     inv_err: &'static str,
-    body: impl FnOnce(&mut Span<'_>, &[u8], usize, &mut DecodeScratch) -> Result<(), SiftError>,
+    body: impl FnOnce(&mut ByteReader<'_>, &[u8], usize, &mut DecodeScratch) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     let mut eq_bm = core::mem::take(&mut scratch.bm2);
     let res =
@@ -421,8 +426,8 @@ impl FactStreams<'_> {
     }
 }
 
-fn read_fact_flags(sp: &mut Span<'_>, has_bins: bool, has_enum: bool) -> Result<u8, SiftError> {
-    let fact_flags = sp.read_u8().ok_or_else(|| corrupt("fact flags"))?;
+fn read_fact_flags(sp: &mut ByteReader<'_>, has_bins: bool, has_enum: bool) -> Result<u8, SiftError> {
+    let fact_flags = sp.read::<u8>().ok_or_else(|| corrupt("fact flags"))?;
     if (fact_flags & !SIFT_SOA_FACT_VALID_MASK) != 0
         || ((fact_flags & SIFT_SOA_FACT_HAS_BINS) != 0 && !has_bins)
         || ((fact_flags & SIFT_SOA_FACT_HAS_ENUM) != 0 && !has_enum)
@@ -445,7 +450,7 @@ pub(crate) fn unpack_fact_columns(
     }
     let has_enum = (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0;
     let has_enum_nn = (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0;
-    let mut sp = Span::new(data);
+    let mut sp = ByteReader::new(data);
     let fact_flags = read_fact_flags(&mut sp, cd.bin_meas != 0, has_enum)?;
     let mut fcnt = vec![0u64; n];
     if (fact_flags & SIFT_SOA_FACT_CNT_ALIAS_ROWS) != 0 {
@@ -601,7 +606,7 @@ pub(crate) fn unpack_fact_columns(
 }
 
 fn read_mixed_eq_mask(
-    sp: &mut Span<'_>,
+    sp: &mut ByteReader<'_>,
     n: usize,
     mask_err: &str,
     range_err: &str,
@@ -614,7 +619,7 @@ fn read_mixed_eq_mask(
 }
 
 fn read_mixed_eq_mask_into(
-    sp: &mut Span<'_>,
+    sp: &mut ByteReader<'_>,
     n: usize,
     eq_bm: &mut Vec<u8>,
     mask_err: &str,

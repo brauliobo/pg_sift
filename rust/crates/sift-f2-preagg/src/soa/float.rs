@@ -10,11 +10,12 @@ use crate::soa::codec::{
 };
 use crate::wire::{
     PreaggMeasure, SIFT_PM_COUNT_MASK, SIFT_PM_COUNT_SHIFT_MAX, SIFT_PM_COUNT_SHIFT_MIN, SIFT_PM_EXTREMA_MASK,
-    SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF, SIFT_PM_HAS_NONNAN, SIFT_PM_HAS_PINF, Span, unzigzag,
+    SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF, SIFT_PM_HAS_NONNAN, SIFT_PM_HAS_PINF, unzigzag,
 };
+use sift_abi::bytes::{ByteReader, f64_at};
 
 /// Counts set bits in an `n`-bit packed bitmap without expanding it to byte flags.
-pub(crate) fn count_bitmap_skip(sp: &mut Span<'_>, n: usize) -> Option<usize> {
+pub(crate) fn count_bitmap_skip(sp: &mut ByteReader<'_>, n: usize) -> Option<usize> {
     let src = sp.take(n.div_ceil(8))?;
     let (full, rem_bits) = (n >> 6, n & 63);
     let mut np = (0..full).map(|w| load_le_u64(src, w * 8).count_ones() as usize).sum::<usize>();
@@ -27,7 +28,7 @@ pub(crate) fn count_bitmap_skip(sp: &mut Span<'_>, n: usize) -> Option<usize> {
 /// Counts set bits in an `n`-bit packed bitmap and records `(si, rank)` for every
 /// selected index `sel[si]` whose bit is set, without expanding `n` byte flags.
 pub(crate) fn bitmap_count_and_select_ranks(
-    sp: &mut Span<'_>,
+    sp: &mut ByteReader<'_>,
     n: usize,
     sel: &[u32],
     dst_si: &mut Vec<u32>,
@@ -101,7 +102,7 @@ pub(crate) fn bitmap_count_and_select_ranks(
 
 /// If the next sub-vector is `OMIT` or `CONST`, consumes it and returns `Some(Some(val))`.
 /// If another codec, leaves `sp` untouched and returns `Some(None)`. Returns `None` if corrupt.
-pub(crate) fn peek_sub_vec_const(sp: &mut Span<'_>, is_signed: bool) -> Option<Option<u64>> {
+pub(crate) fn peek_sub_vec_const(sp: &mut ByteReader<'_>, is_signed: bool) -> Option<Option<u64>> {
     let &codec = sp.rest().first()?;
     if codec == SIFT_SOA_CODEC_OMIT {
         sp.take(1)?;
@@ -112,13 +113,19 @@ pub(crate) fn peek_sub_vec_const(sp: &mut Span<'_>, is_signed: bool) -> Option<O
     }
     sp.take(1)?;
     let len = sp.read_varint32()? as usize;
-    let mut sub = Span::new(sp.take(len)?);
+    let mut sub = ByteReader::new(sp.take(len)?);
     let v = sub.read_varint()?;
     sub.is_empty().then_some(Some(if is_signed { unzigzag(v) as u64 } else { v }))
 }
 
-pub(crate) fn get_sub_vec_sparse(sp: &mut Span<'_>, n: usize, is_signed: bool, sel: &[u32], out: &mut [u64]) -> bool {
-    let Some(codec) = sp.read_u8() else {
+pub(crate) fn get_sub_vec_sparse(
+    sp: &mut ByteReader<'_>,
+    n: usize,
+    is_signed: bool,
+    sel: &[u32],
+    out: &mut [u64],
+) -> bool {
+    let Some(codec) = sp.read::<u8>() else {
         return false;
     };
     if codec == SIFT_SOA_CODEC_OMIT {
@@ -301,20 +308,20 @@ fn convert_i64_to_f64(src: &[u64], shift: usize, out: &mut [f64]) {
 }
 
 fn unpack_f8_vec_impl<'a>(
-    sp: &mut Span<'_>,
+    sp: &mut ByteReader<'_>,
     n: usize,
     sel: Option<&[u32]>,
     buf: &'a mut Vec<f64>,
     iv: &mut Vec<u64>,
 ) -> Option<F8Decoded<'a>> {
-    let tag = sp.read_u8()?;
+    let tag = sp.read::<u8>()?;
     let out_len = sel.map_or(n, |s| s.len());
     match tag {
         SIFT_SOA_F8_OMIT => Some(F8Decoded::Const(0.0)),
-        SIFT_SOA_F8_CONST => Some(F8Decoded::Const(sp.read_f64_le()?)),
+        SIFT_SOA_F8_CONST => Some(F8Decoded::Const(sp.read::<f64>()?)),
         SIFT_SOA_F8_INT64 | SIFT_SOA_F8_SCALED_I64 => {
             let shift = if tag == SIFT_SOA_F8_SCALED_I64 {
-                let s = sp.read_u8()?;
+                let s = sp.read::<u8>()?;
                 if s == 0 || s > SIFT_SOA_F8_SCALE_SHIFTS {
                     return None;
                 }
@@ -340,20 +347,11 @@ fn unpack_f8_vec_impl<'a>(
             let out = &mut buf[..out_len];
             if let Some(s) = sel {
                 for (slot, &idx) in out.iter_mut().zip(s) {
-                    let p = idx as usize * 8;
-                    *slot = f64::from_bits(super::codec::load_le_u64(raw, p));
+                    *slot = f64_at(raw, idx as usize * 8);
                 }
             } else {
-                let (rc, rr) = raw.as_chunks::<32>();
-                let (oc, or) = out.as_chunks_mut::<4>();
-                for (o, c) in oc.iter_mut().zip(rc) {
-                    o[0] = f64::from_bits(super::codec::load_le_u64(c, 0));
-                    o[1] = f64::from_bits(super::codec::load_le_u64(c, 8));
-                    o[2] = f64::from_bits(super::codec::load_le_u64(c, 16));
-                    o[3] = f64::from_bits(super::codec::load_le_u64(c, 24));
-                }
-                for (slot, c) in or.iter_mut().zip(rr.chunks_exact(8)) {
-                    *slot = f64::from_bits(super::codec::load_le_u64(c, 0));
+                for (slot, c) in out.iter_mut().zip(raw.as_chunks().0) {
+                    *slot = f64::from_le_bytes(*c);
                 }
             }
             Some(F8Decoded::Slice(&buf[..out_len]))
@@ -479,8 +477,8 @@ pub fn pack_float_meas(pms: &[PreaggMeasure], rows: Option<&[u64]>, out: &mut Ve
 }
 
 #[inline(always)]
-fn validate_float_fflags(sp: &mut Span<'_>) -> Option<u8> {
-    let fflags = sp.read_u8()?;
+fn validate_float_fflags(sp: &mut ByteReader<'_>) -> Option<u8> {
+    let fflags = sp.read::<u8>()?;
     if (fflags & !SIFT_SOA_FMEAS_VALID_MASK) != 0 {
         return None;
     }
@@ -494,7 +492,7 @@ fn validate_float_fflags(sp: &mut Span<'_>) -> Option<u8> {
 
 /// Unpacks a columnar float payload into `dst` reusing caller scratch buffers.
 pub(crate) fn unpack_float_payload_scratch(
-    sp: &mut Span<'_>,
+    sp: &mut ByteReader<'_>,
     n: usize,
     dst: &mut [PreaggMeasure],
     sc: &mut FloatDecodeScratch,
@@ -624,8 +622,8 @@ pub(crate) fn unpack_float_payload_scratch(
 }
 
 /// Skips a columnar float8 vector without decoding its elements.
-fn skip_f8_vec(sp: &mut Span<'_>, n: usize) -> bool {
-    let Some(tag) = sp.read_u8() else {
+fn skip_f8_vec(sp: &mut ByteReader<'_>, n: usize) -> bool {
+    let Some(tag) = sp.read::<u8>() else {
         return false;
     };
     match tag {
@@ -633,7 +631,7 @@ fn skip_f8_vec(sp: &mut Span<'_>, n: usize) -> bool {
         SIFT_SOA_F8_CONST => sp.take(8).is_some(),
         SIFT_SOA_F8_INT64 => skip_sub_vec(sp),
         SIFT_SOA_F8_SCALED_I64 => {
-            let Some(s) = sp.read_u8() else {
+            let Some(s) = sp.read::<u8>() else {
                 return false;
             };
             if s == 0 || s > SIFT_SOA_F8_SCALE_SHIFTS {
@@ -646,7 +644,7 @@ fn skip_f8_vec(sp: &mut Span<'_>, n: usize) -> bool {
     }
 }
 
-fn skip_float_payload(sp: &mut Span<'_>, fflags: u8, np: usize) -> Option<()> {
+fn skip_float_payload(sp: &mut ByteReader<'_>, fflags: u8, np: usize) -> Option<()> {
     skip_f8_vec(sp, np).then_some(())?;
     if (fflags & SIFT_SOA_FMEAS_HAS_SUM_LO) != 0 {
         let n_lo = count_bitmap_skip(sp, np)?;
@@ -663,12 +661,12 @@ fn skip_float_payload(sp: &mut Span<'_>, fflags: u8, np: usize) -> Option<()> {
 }
 
 /// Skips a columnar float measure stream without decoding values, validating framing.
-pub(crate) fn skip_float_meas(sp: &mut Span<'_>, n: usize, _bm_sc: &mut Vec<u8>) -> bool {
+pub(crate) fn skip_float_meas(sp: &mut ByteReader<'_>, n: usize, _bm_sc: &mut Vec<u8>) -> bool {
     skip_float_meas_inner(sp, n).is_some()
 }
 
-fn skip_float_meas_inner(sp: &mut Span<'_>, n: usize) -> Option<()> {
-    let mflags = sp.read_u8()?;
+fn skip_float_meas_inner(sp: &mut ByteReader<'_>, n: usize) -> Option<()> {
+    let mflags = sp.read::<u8>()?;
     if (mflags & SIFT_SOA_MEAS_IS_FLOAT) == 0 || (mflags & SIFT_SOA_MEAS_FLOAT_SOA) == 0 {
         return None;
     }
@@ -692,7 +690,7 @@ fn skip_float_meas_inner(sp: &mut Span<'_>, n: usize) -> Option<()> {
 
 /// Unpacks a columnar float measure stream reusing caller scratch buffers.
 pub(crate) fn unpack_float_meas_scratch(
-    sp: &mut Span<'_>,
+    sp: &mut ByteReader<'_>,
     n: usize,
     rows: Option<&[u64]>,
     dst: &mut [PreaggMeasure],
@@ -732,14 +730,14 @@ pub(crate) fn unpack_float_meas_sparse_scratch(
     dst: &mut [PreaggMeasure],
     sc: &mut FloatDecodeScratch,
 ) -> bool {
-    let mut sp = Span::new(data);
+    let mut sp = ByteReader::new(data);
     unpack_float_meas_sparse_span(&mut sp, n, Some(rows), rows_sparse, sel, dst, sc) && sp.is_empty()
 }
 
-/// Span-advancing variant of [`unpack_float_meas_sparse_scratch`] for embedded float
+/// Reader-advancing variant of [`unpack_float_meas_sparse_scratch`] for embedded float
 /// measures inside `FACT_SOA` streams.
 pub(crate) fn unpack_float_meas_sparse_span(
-    sp: &mut Span<'_>,
+    sp: &mut ByteReader<'_>,
     n: usize,
     rows: Option<&[u64]>,
     rows_sparse: bool,
@@ -751,7 +749,7 @@ pub(crate) fn unpack_float_meas_sparse_span(
 }
 
 fn unpack_float_meas_sparse_inner(
-    sp: &mut Span<'_>,
+    sp: &mut ByteReader<'_>,
     n: usize,
     rows: Option<&[u64]>,
     rows_sparse: bool,
@@ -764,7 +762,7 @@ fn unpack_float_meas_sparse_inner(
         return None;
     }
     let dst = &mut dst[..k];
-    let mflags = sp.read_u8()?;
+    let mflags = sp.read::<u8>()?;
     if (mflags & SIFT_SOA_MEAS_IS_FLOAT) == 0 || (mflags & SIFT_SOA_MEAS_FLOAT_SOA) == 0 {
         return None;
     }
@@ -902,7 +900,7 @@ fn unpack_float_meas_sparse_inner(
     Some(())
 }
 
-pub fn unpack_float_meas(sp: &mut Span<'_>, n: usize, rows: Option<&[u64]>, dst: &mut [PreaggMeasure]) -> bool {
+pub fn unpack_float_meas(sp: &mut ByteReader<'_>, n: usize, rows: Option<&[u64]>, dst: &mut [PreaggMeasure]) -> bool {
     let mut sc = FloatDecodeScratch::default();
     unpack_float_meas_scratch(sp, n, rows, dst, &mut sc)
 }

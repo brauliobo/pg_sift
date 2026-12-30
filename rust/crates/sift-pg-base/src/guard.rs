@@ -849,14 +849,6 @@ pub unsafe fn reclaim_vec<T>(ptr: *mut T, len: usize, cap: usize) -> Vec<T> {
     unsafe { Vec::from_raw_parts(ptr, len, cap) }
 }
 
-/// Reads an unaligned little-endian `u64` from `b[off..off + 8]`.
-#[inline]
-pub fn read_le_u64(b: &[u8], off: usize) -> u64 {
-    let mut a = [0u8; 8];
-    a.copy_from_slice(&b[off..off + 8]);
-    u64::from_le_bytes(a)
-}
-
 /// Rate-limits per-relation warnings in a small fixed LRU slot table.
 pub fn warn_due_in_slots(slots: &mut [(u32, i64)], relid: u32, now_us: i64, interval_us: i64) -> bool {
     if slots.is_empty() {

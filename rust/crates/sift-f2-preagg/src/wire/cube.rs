@@ -1,5 +1,6 @@
 //! PAG2 cube descriptors, group headers, AoS cell layout, and wire layout detection.
 
+use sift_abi::bytes::ByteReader;
 use sift_host::SiftError;
 
 use crate::soa_read::aos::{AosCellLayout, compact_aos::unpack_compact_cell_into_aos};
@@ -8,7 +9,7 @@ use super::{
     DimKind, MeasKind, PreaggBins, PreaggDistRef, PreaggElemEnum, PreaggMeasure, PreaggSecHdr, PreaggSketchRef,
     SIFT_PAG_ENUM_SLOTS, SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT,
     SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
-    SIFT_PREAGG_V2_MAX_DIMS, SIFT_PREAGG_V2_MAX_DIST, SIFT_PREAGG_V2_MAX_MEAS, Span, WireLayout, corrupt, maxalign_u64,
+    SIFT_PREAGG_V2_MAX_DIMS, SIFT_PREAGG_V2_MAX_DIST, SIFT_PREAGG_V2_MAX_MEAS, WireLayout, corrupt, maxalign_u64,
     version_is_legacy, version_is_soa, version_ok,
 };
 
@@ -51,7 +52,7 @@ pub fn compact_gran_unpack_into<'a>(
     if wire.is_empty() {
         return Ok(0);
     }
-    let mut sp = Span::new(wire);
+    let mut sp = ByteReader::new(wire);
     let ncells = sp.read_varint32().ok_or_else(|| corrupt("truncated compact granule count"))? as usize;
     if ncells == 0 || ncells > wire.len() {
         return Err(corrupt("invalid compact granule cell count"));
@@ -116,25 +117,25 @@ impl PreaggCubeDesc {
         if bytes.len() < wire_size {
             return Err(corrupt(if has_pad4 { "truncated v2 cube desc" } else { "truncated cube desc" }));
         }
-        let mut sp = Span::new(bytes);
+        let mut sp = ByteReader::new(bytes);
         let mut cd = Self {
-            ndims: sp.read_u8().ok_or_else(|| corrupt(tag))?,
-            nmeasures: sp.read_u8().ok_or_else(|| corrupt(tag))?,
-            ndistinct: sp.read_u8().ok_or_else(|| corrupt(tag))?,
-            flags: sp.read_u8().ok_or_else(|| corrupt(tag))?,
-            gran_dir_off: sp.read_u32_le().ok_or_else(|| corrupt(tag))?,
-            cells_off: sp.read_u64_le().ok_or_else(|| corrupt(tag))?,
+            ndims: sp.read::<u8>().ok_or_else(|| corrupt(tag))?,
+            nmeasures: sp.read::<u8>().ok_or_else(|| corrupt(tag))?,
+            ndistinct: sp.read::<u8>().ok_or_else(|| corrupt(tag))?,
+            flags: sp.read::<u8>().ok_or_else(|| corrupt(tag))?,
+            gran_dir_off: sp.read::<u32>().ok_or_else(|| corrupt(tag))?,
+            cells_off: sp.read::<u64>().ok_or_else(|| corrupt(tag))?,
             ..Self::default()
         };
-        fn fill_u8(sp: &mut Span<'_>, dst: &mut [u8], tag: &str) -> Result<(), SiftError> {
+        fn fill_u8(sp: &mut ByteReader<'_>, dst: &mut [u8], tag: &str) -> Result<(), SiftError> {
             for slot in dst {
-                *slot = sp.read_u8().ok_or_else(|| corrupt(tag))?;
+                *slot = sp.read::<u8>().ok_or_else(|| corrupt(tag))?;
             }
             Ok(())
         }
-        fn fill_u16(sp: &mut Span<'_>, dst: &mut [u16], tag: &str) -> Result<(), SiftError> {
+        fn fill_u16(sp: &mut ByteReader<'_>, dst: &mut [u16], tag: &str) -> Result<(), SiftError> {
             for slot in dst {
-                *slot = sp.read_u16_le().ok_or_else(|| corrupt(tag))?;
+                *slot = sp.read::<u16>().ok_or_else(|| corrupt(tag))?;
             }
             Ok(())
         }
@@ -143,15 +144,15 @@ impl PreaggCubeDesc {
         fill_u8(&mut sp, &mut cd.meas_kind[..max_meas], tag)?;
         fill_u16(&mut sp, &mut cd.meas_leaf[..max_meas], tag)?;
         fill_u16(&mut sp, &mut cd.dist_leaf[..max_dist], tag)?;
-        cd.max_groups_per_gran = sp.read_u32_le().ok_or_else(|| corrupt(tag))?;
-        cd.bin_meas = sp.read_u8().ok_or_else(|| corrupt(tag))?;
-        cd.nsketches = sp.read_u8().ok_or_else(|| corrupt(tag))?;
-        cd.enum_leaf = sp.read_u16_le().ok_or_else(|| corrupt(tag))?;
+        cd.max_groups_per_gran = sp.read::<u32>().ok_or_else(|| corrupt(tag))?;
+        cd.bin_meas = sp.read::<u8>().ok_or_else(|| corrupt(tag))?;
+        cd.nsketches = sp.read::<u8>().ok_or_else(|| corrupt(tag))?;
+        cd.enum_leaf = sp.read::<u16>().ok_or_else(|| corrupt(tag))?;
         if has_pad4 {
             let _pad = sp.take(4).ok_or_else(|| corrupt(tag))?;
         }
-        cd.bin_cut[0] = sp.read_f64_le().ok_or_else(|| corrupt(tag))?;
-        cd.bin_cut[1] = sp.read_f64_le().ok_or_else(|| corrupt(tag))?;
+        cd.bin_cut[0] = sp.read::<f64>().ok_or_else(|| corrupt(tag))?;
+        cd.bin_cut[1] = sp.read::<f64>().ok_or_else(|| corrupt(tag))?;
         Ok(cd)
     }
 
@@ -362,28 +363,28 @@ impl PreaggGroupHdr {
     pub const WIRE_SIZE: usize = 144;
 
     pub fn decode(layout: WireLayout, bytes: &[u8]) -> Result<Self, SiftError> {
-        let mut sp = Span::new(bytes);
-        let row_count = sp.read_u64_le().ok_or_else(|| corrupt("group hdr"))?;
+        let mut sp = ByteReader::new(bytes);
+        let row_count = sp.read::<u64>().ok_or_else(|| corrupt("group hdr"))?;
         match layout {
             WireLayout::LegacyV2 => {
-                let dim_null_mask = u16::from(sp.read_u8().ok_or_else(|| corrupt("group hdr"))?);
-                let flags = sp.read_u8().ok_or_else(|| corrupt("group hdr"))?;
-                let _pad = sp.read_u16_le().ok_or_else(|| corrupt("group hdr"))?;
-                let pad2 = sp.read_u32_le().ok_or_else(|| corrupt("group hdr"))?;
+                let dim_null_mask = u16::from(sp.read::<u8>().ok_or_else(|| corrupt("group hdr"))?);
+                let flags = sp.read::<u8>().ok_or_else(|| corrupt("group hdr"))?;
+                let _pad = sp.read::<u16>().ok_or_else(|| corrupt("group hdr"))?;
+                let pad2 = sp.read::<u32>().ok_or_else(|| corrupt("group hdr"))?;
                 let mut keys = [0i64; SIFT_PREAGG_MAX_DIMS];
                 for slot in keys.iter_mut().take(SIFT_PREAGG_V2_MAX_DIMS) {
-                    *slot = sp.read_u64_le().ok_or_else(|| corrupt("group hdr"))? as i64;
+                    *slot = sp.read::<u64>().ok_or_else(|| corrupt("group hdr"))? as i64;
                 }
                 Ok(Self { row_count, dim_null_mask, flags, pad: 0, pad2, keys })
             }
             WireLayout::LegacyRc8 | WireLayout::Compact | WireLayout::Soa => {
-                let dim_null_mask = sp.read_u16_le().ok_or_else(|| corrupt("group hdr"))?;
-                let flags = sp.read_u8().ok_or_else(|| corrupt("group hdr"))?;
-                let pad = sp.read_u8().ok_or_else(|| corrupt("group hdr"))?;
-                let pad2 = sp.read_u32_le().ok_or_else(|| corrupt("group hdr"))?;
+                let dim_null_mask = sp.read::<u16>().ok_or_else(|| corrupt("group hdr"))?;
+                let flags = sp.read::<u8>().ok_or_else(|| corrupt("group hdr"))?;
+                let pad = sp.read::<u8>().ok_or_else(|| corrupt("group hdr"))?;
+                let pad2 = sp.read::<u32>().ok_or_else(|| corrupt("group hdr"))?;
                 let mut keys = [0i64; SIFT_PREAGG_MAX_DIMS];
                 for slot in &mut keys {
-                    *slot = sp.read_u64_le().ok_or_else(|| corrupt("group hdr"))? as i64;
+                    *slot = sp.read::<u64>().ok_or_else(|| corrupt("group hdr"))? as i64;
                 }
                 Ok(Self { row_count, dim_null_mask, flags, pad, pad2, keys })
             }
@@ -518,18 +519,18 @@ impl PreaggCell {
         cell.hdr = hdr;
         decode_measures_and_bins(cd, bytes, &mut off, &mut cell.measures, &mut cell.bins)?;
         if (cd.flags & SIFT_PCUBE_PER_FACT) != 0 {
-            let mut sp = Span::new(&bytes[off..off + 8]);
-            cell.fact_count = sp.read_u64_le().ok_or_else(|| corrupt("fact_count"))?;
+            let mut sp = ByteReader::new(&bytes[off..off + 8]);
+            cell.fact_count = sp.read::<u64>().ok_or_else(|| corrupt("fact_count"))?;
             off += 8;
             decode_measures_and_bins(cd, bytes, &mut off, &mut cell.fact_measures, &mut cell.fact_bins)?;
             if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
                 cell.fact_enum = Some(PreaggElemEnum::decode(&bytes[off..off + PreaggElemEnum::WIRE_SIZE])?);
                 off += PreaggElemEnum::WIRE_SIZE;
                 if (cd.flags & SIFT_PCUBE_ELEM_ENUM_NN) != 0 {
-                    let mut sp = Span::new(&bytes[off..off + SIFT_PAG_ENUM_SLOTS * 4]);
+                    let mut sp = ByteReader::new(&bytes[off..off + SIFT_PAG_ENUM_SLOTS * 4]);
                     let mut nn = [0u32; SIFT_PAG_ENUM_SLOTS];
                     for slot in &mut nn {
-                        *slot = sp.read_u32_le().ok_or_else(|| corrupt("fact_enum_nn"))?;
+                        *slot = sp.read::<u32>().ok_or_else(|| corrupt("fact_enum_nn"))?;
                     }
                     cell.fact_enum_nn = Some(nn);
                     off += SIFT_PAG_ENUM_SLOTS * 4;

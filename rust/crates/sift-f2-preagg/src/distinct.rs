@@ -2,6 +2,7 @@
 //! and dictionary remapping) plus HLL/KLL preagg sketch state wrapping
 //! `sift_sketches::{Hll, Kll}` (`src/col/f2/preagg/{distinct.c,distinct_read.c,sketch.c}`).
 
+use sift_abi::bytes::ByteReader;
 use sift_codec::fmix64;
 use sift_host::SiftError;
 use sift_sketches::{Hll, Kll};
@@ -11,7 +12,7 @@ use crate::wire::{
     SIFT_PAG_DIST_PACKED_MAX, SIFT_PDIST_C_ALL_ONE, SIFT_PDIST_C_FIXED, SIFT_PDIST_DICT_BM, SIFT_PDIST_EMPTY,
     SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA, SIFT_PDIST_I64_DELTA_C, SIFT_PDIST_I64_FIXED, SIFT_PDIST_I64_LIST,
     SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PDIST_MULT_SAT, SIFT_PDIST_OVERFLOW, SIFT_PDIST_U32_LIST,
-    SketchKind, Span, corrupt, put_varint, unzigzag, varint_len, zigzag,
+    SketchKind, corrupt, put_varint, unzigzag, varint_len, zigzag,
 };
 
 #[inline]
@@ -338,8 +339,8 @@ pub fn decode_int_distinct(r: &PreaggDistRef, bytes: &[u8]) -> Result<Vec<(i64, 
             (cnt, true, false, &slice[..cnt * 8], Some(&slice[cnt * 8..cnt * 8 + nmult]))
         }
         SIFT_PDIST_I64_DELTA_C | SIFT_PDIST_I64_COUNTED => {
-            let mut sp = Span::new(slice);
-            let hdr = sp.read_u8().ok_or_else(|| corrupt("distinct hdr"))?;
+            let mut sp = ByteReader::new(slice);
+            let hdr = sp.read::<u8>().ok_or_else(|| corrupt("distinct hdr"))?;
             let fixed = (hdr & SIFT_PDIST_C_FIXED) != 0;
             let mut n = usize::from(hdr >> 2);
             if n == 0 {
@@ -367,8 +368,8 @@ pub fn decode_int_distinct(r: &PreaggDistRef, bytes: &[u8]) -> Result<Vec<(i64, 
             }
         }
         SIFT_PDIST_I64_DELTA | SIFT_PDIST_I64_FIXED => {
-            let mut sp = Span::new(slice);
-            let n = usize::from(sp.read_u16_le().ok_or_else(|| corrupt("distinct n16"))?);
+            let mut sp = ByteReader::new(slice);
+            let n = usize::from(sp.read::<u16>().ok_or_else(|| corrupt("distinct n16"))?);
             let nmult = n.div_ceil(4);
             let rest = sp.rest();
             if n <= SIFT_PAG_DIST_LIST_MAX || n > SIFT_PAG_DIST_PACKED_MAX || rest.len() < 8 + nmult {
@@ -380,12 +381,12 @@ pub fn decode_int_distinct(r: &PreaggDistRef, bytes: &[u8]) -> Result<Vec<(i64, 
         _ => return Err(corrupt("unexpected distinct mode for integer decode")),
     };
 
-    let mut sp = Span::new(val_slice);
+    let mut sp = ByteReader::new(val_slice);
     let mut out = Vec::with_capacity(n);
     let mut last = 0i64;
     for i in 0..n {
         let v = if fixed || (i == 0 && mode == SIFT_PDIST_I64_DELTA) {
-            sp.read_u64_le().ok_or_else(|| corrupt("distinct fixed val"))? as i64
+            sp.read::<u64>().ok_or_else(|| corrupt("distinct fixed val"))? as i64
         } else {
             let z = sp.read_varint().ok_or_else(|| corrupt("distinct varint"))?;
             if i == 0 { unzigzag(z) } else { (last as u64).wrapping_add(z) as i64 }

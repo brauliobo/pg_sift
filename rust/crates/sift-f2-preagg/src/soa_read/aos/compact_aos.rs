@@ -1,5 +1,6 @@
 //! Compact cell / raw-fact / sketch AoS direct unpack helpers for `soa_read_aos`.
 
+use sift_abi::bytes::ByteReader;
 use sift_host::SiftError;
 
 use crate::compact::{
@@ -22,13 +23,13 @@ use crate::soa_read::{DecodedStreamEntry, PreaggReadSpec, SoaDecodeStats, resolv
 use crate::wire::{
     DimKind, MeasKind, PreaggCubeDesc, PreaggDistRef, PreaggMeasure, PreaggSketchRef, SIFT_PAG_ENUM_SLOTS,
     SIFT_PAG_NBINS, SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA_C, SIFT_PDIST_I64_LIST, SIFT_PDIST_INLINE_I64,
-    SIFT_PDIST_INLINE_U32, SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW, SIFT_PGRP_DIST_OVERFLOW, SIFT_PM_IS_FLOAT, Span,
+    SIFT_PDIST_INLINE_U32, SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW, SIFT_PGRP_DIST_OVERFLOW, SIFT_PM_IS_FLOAT,
     corrupt, unzigzag,
 };
 
-pub(crate) fn parse_bins_elide_codec(sp: &mut Span<'_>, codec: u8) -> Option<Option<usize>> {
+pub(crate) fn parse_bins_elide_codec(sp: &mut ByteReader<'_>, codec: u8) -> Option<Option<usize>> {
     if codec == SIFT_SOA_CODEC_BINS_ELIDE {
-        let tag = usize::from(sp.read_u8()?);
+        let tag = usize::from(sp.read::<u8>()?);
         (tag < SIFT_PAG_NBINS).then_some(Some(tag))
     } else if codec == SIFT_SOA_CODEC_RAW {
         Some(None)
@@ -95,9 +96,9 @@ pub(crate) fn unpack_present_stream_records(
     present_err: &'static str,
     body_err: &'static str,
     trail_err: &'static str,
-    mut decode_one: impl FnMut(&mut Span<'_>, usize) -> Option<()>,
+    mut decode_one: impl FnMut(&mut ByteReader<'_>, usize) -> Option<()>,
 ) -> Result<(), SiftError> {
-    let mut sp = Span::new(data);
+    let mut sp = ByteReader::new(data);
     bm.resize(n, 0);
     let _ = get_bitmap_counted(&mut sp, n, &mut bm[..n]).ok_or_else(|| corrupt(present_err))?;
     for (i, &p) in bm.iter().enumerate().take(n) {
@@ -120,7 +121,7 @@ pub(crate) type BlockSliceSelection<'a> = (Vec<SoaBlockMeta>, Vec<bool>, &'a [u8
 pub(crate) fn block_slice_select<'a>(
     cd: &PreaggCubeDesc,
     slice_kind: u8,
-    sp: &mut Span<'a>,
+    sp: &mut ByteReader<'a>,
     spec: Option<&PreaggReadSpec>,
     stats: &mut SoaDecodeStats,
 ) -> Result<BlockSliceSelection<'a>, SiftError> {
@@ -161,7 +162,7 @@ pub(crate) fn resolve_stream_slice<'a>(
         .map(|se| (se.codec, &payload[se.off..se.off + se.len])))
 }
 
-fn unpack_bins_into_aos(sp: &mut Span<'_>, has_bins: bool, off: usize, cell: &mut [u8]) -> Option<()> {
+fn unpack_bins_into_aos(sp: &mut ByteReader<'_>, has_bins: bool, off: usize, cell: &mut [u8]) -> Option<()> {
     if !has_bins {
         return None;
     }
@@ -171,7 +172,7 @@ fn unpack_bins_into_aos(sp: &mut Span<'_>, has_bins: bool, off: usize, cell: &mu
 }
 
 fn unpack_measures_into_aos(
-    sp: &mut Span<'_>,
+    sp: &mut ByteReader<'_>,
     cd: &PreaggCubeDesc,
     layout: &AosCellLayout,
     cell: &mut [u8],
@@ -193,14 +194,14 @@ fn unpack_measures_into_aos(
 }
 
 pub(crate) fn unpack_fact_body_into_aos(
-    sp: &mut Span<'_>,
+    sp: &mut ByteReader<'_>,
     cd: &PreaggCubeDesc,
     layout: &AosCellLayout,
     cell: &mut [u8],
 ) -> Option<()> {
     let fact_count = sp.read_varint()?;
     put_u64_le(cell, layout.fact_off, fact_count);
-    let fflags = sp.read_u8()?;
+    let fflags = sp.read::<u8>()?;
     if (fflags & !7u8) != 0 {
         return None;
     }
@@ -214,13 +215,13 @@ pub(crate) fn unpack_fact_body_into_aos(
         if !layout.has_enum {
             return None;
         }
-        let emask = sp.read_u8()?;
+        let emask = sp.read::<u8>()?;
         if (emask >> SIFT_PAG_ENUM_SLOTS) != 0 {
             return None;
         }
         for s in 0..SIFT_PAG_ENUM_SLOTS {
             if (emask & (1u8 << s)) != 0 {
-                let h = sp.read_u64_le()?;
+                let h = sp.read::<u64>()?;
                 let cnt = sp.read_varint32()?;
                 put_u64_le(cell, layout.fact_enum_off + s * 8, h);
                 put_u32_le(cell, layout.fact_enum_off + 32 + s * 4, cnt);
@@ -235,7 +236,7 @@ pub(crate) fn unpack_fact_body_into_aos(
 }
 
 pub(crate) fn unpack_sketch_body_into_aos(
-    sp: &mut Span<'_>,
+    sp: &mut ByteReader<'_>,
     cd: &PreaggCubeDesc,
     layout: &AosCellLayout,
     cell: &mut [u8],
@@ -259,7 +260,7 @@ pub(crate) fn unpack_sketch_body_into_aos(
 pub(crate) fn unpack_compact_cell_into_aos(
     cd: &PreaggCubeDesc,
     layout: &AosCellLayout,
-    sp: &mut Span<'_>,
+    sp: &mut ByteReader<'_>,
     cell: &mut [u8],
 ) -> Option<()> {
     for m in 0..layout.nmeas {
@@ -274,7 +275,7 @@ pub(crate) fn unpack_compact_cell_into_aos(
         }
     }
 
-    let cflags = sp.read_u8()?;
+    let cflags = sp.read::<u8>()?;
     let row_count = sp.read_varint()?;
     put_u64_le(cell, 0, row_count);
     if (cflags & SIFT_WCELL_DIST_OVER) != 0 {
@@ -330,7 +331,7 @@ pub(crate) fn unpack_compact_cell_into_aos(
             if (dmask & (1u64 << d)) == 0 {
                 continue;
             }
-            let tag = sp.read_u8()?;
+            let tag = sp.read::<u8>()?;
             let mode = tag & SIFT_PDIST_MODE_MASK;
             let (off, len, count) = if mode == SIFT_PDIST_INLINE_I64 {
                 let c = (tag >> 4) & 3;
@@ -349,7 +350,7 @@ pub(crate) fn unpack_compact_cell_into_aos(
                 let len32 = sp.read_varint32()?;
                 let len = u16::try_from(len32).ok()?;
                 let count = if matches!(mode, SIFT_PDIST_I64_LIST | SIFT_PDIST_I64_DELTA_C | SIFT_PDIST_I64_COUNTED) {
-                    sp.read_u8()?
+                    sp.read::<u8>()?
                 } else {
                     0u8
                 };
@@ -366,8 +367,8 @@ pub fn soa_gran_lead_keys(cd: &PreaggCubeDesc, wire: &[u8]) -> Result<(u64, u64)
     if wire.is_empty() || cd.ndims == 0 {
         return Ok((0, 0));
     }
-    let mut sp = Span::new(wire);
-    let slice_kind = sp.read_u8().ok_or_else(|| corrupt("lead_keys slice kind"))?;
+    let mut sp = ByteReader::new(wire);
+    let slice_kind = sp.read::<u8>().ok_or_else(|| corrupt("lead_keys slice kind"))?;
     if slice_kind == crate::soa::pack::SIFT_SOA_SLICE_ROW {
         let cells = crate::compact::unpack_granule(cd, sp.rest())?;
         let mut runs = u64::from(!cells.is_empty());

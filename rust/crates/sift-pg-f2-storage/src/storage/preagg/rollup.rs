@@ -4,10 +4,11 @@ use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
 use crate::host::sift_preagg_soa_gran_unpack_into;
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::bytes::ByteReader;
 use sift_f2_preagg::compact::{rollup_elidable, unpack_cell};
 use sift_f2_preagg::wire::{
     PreaggCubeDesc, PreaggMeasure, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT,
-    SIFT_PCUBE_ROLLUP_ELIDED, Span,
+    SIFT_PCUBE_ROLLUP_ELIDED,
 };
 const WIRE_LEGACY_V2: u32 = 1;
 const WIRE_COMPACT: u32 = 3;
@@ -263,7 +264,7 @@ fn sec_gran_unpack(
             *ncells = 0;
             return true;
         }
-        let mut sp = Span::new(wire);
+        let mut sp = ByteReader::new(wire);
         let Some(cnt) = sp.read_varint32() else {
             return false;
         };

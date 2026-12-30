@@ -1,10 +1,12 @@
 //! PAG2 v8/v9 SoA integer vector codecs (`FOR_BP`, `DELTA_FOR`, `RLE`, `WIDTH_EXC`,
 //! presence bitmaps, and measure heads) accelerated via `sift-simd`.
 
+use sift_abi::bytes::ByteReader;
+pub(crate) use sift_abi::bytes::{u64_at as load_le_u64, word_at_le as load_le_u64_partial};
 use sift_simd::bits::{bits_count, bits_to_flags, bytes_to_bits};
 
 use crate::wire::{
-    PreaggMeasure, SIFT_PM_COUNT_MASK, SIFT_PM_COUNT_SHIFT_MAX, SIFT_PM_COUNT_SHIFT_MIN, SIFT_PM_EXTREMA_MASK, Span,
+    PreaggMeasure, SIFT_PM_COUNT_MASK, SIFT_PM_COUNT_SHIFT_MAX, SIFT_PM_COUNT_SHIFT_MIN, SIFT_PM_EXTREMA_MASK,
     put_varint, unzigzag, varint_len, zigzag,
 };
 
@@ -87,28 +89,6 @@ fn bp_encode(vals: &[u64], bw: u8, out: &mut Vec<u8>) {
             }
         }
     }
-}
-
-#[inline(always)]
-pub(crate) fn load_le_u64_partial(src: &[u8]) -> u64 {
-    let mut buf = [0u8; 8];
-    let len = src.len().min(8);
-    buf[..len].copy_from_slice(&src[..len]);
-    u64::from_le_bytes(buf)
-}
-
-#[inline(always)]
-pub(crate) fn load_le_u64(src: &[u8], off: usize) -> u64 {
-    u64::from_le_bytes([
-        src[off],
-        src[off + 1],
-        src[off + 2],
-        src[off + 3],
-        src[off + 4],
-        src[off + 5],
-        src[off + 6],
-        src[off + 7],
-    ])
 }
 
 #[inline(always)]
@@ -214,7 +194,7 @@ fn bp_decode_for_wide(src: &[u8], bw: u8, base: u64, out: &mut [u64]) {
     }
 }
 
-fn bp_decode_for(sp: &mut Span<'_>, n: usize, bw: u8, base: u64, out: &mut [u64]) -> bool {
+fn bp_decode_for(sp: &mut ByteReader<'_>, n: usize, bw: u8, base: u64, out: &mut [u64]) -> bool {
     if bw > 64 || out.len() < n {
         return false;
     }
@@ -285,7 +265,7 @@ fn bp_decode_for(sp: &mut Span<'_>, n: usize, bw: u8, base: u64, out: &mut [u64]
     true
 }
 
-fn bp_decode_delta_for(sp: &mut Span<'_>, n: usize, bw: u8, first: u64, dmin_u: u64, out: &mut [u64]) -> bool {
+fn bp_decode_delta_for(sp: &mut ByteReader<'_>, n: usize, bw: u8, first: u64, dmin_u: u64, out: &mut [u64]) -> bool {
     if n == 0 || out.len() < n {
         return false;
     }
@@ -352,7 +332,7 @@ pub fn put_bitmap(flags: &[u8], out: &mut Vec<u8>) {
 
 /// Decodes a packed bitset into a byte-flag vector via `sift_simd::bits::bits_to_flags`
 /// (`sift_soa_get_bitmap`), returning the count of set bits.
-pub(crate) fn get_bitmap_counted(sp: &mut Span<'_>, n: usize, flags: &mut [u8]) -> Option<usize> {
+pub(crate) fn get_bitmap_counted(sp: &mut ByteReader<'_>, n: usize, flags: &mut [u8]) -> Option<usize> {
     if flags.len() < n {
         return None;
     }
@@ -387,11 +367,11 @@ pub(crate) fn get_bitmap_counted(sp: &mut Span<'_>, n: usize, flags: &mut [u8]) 
     Some(np)
 }
 
-pub fn get_bitmap(sp: &mut Span<'_>, n: usize, flags: &mut [u8]) -> bool {
+pub fn get_bitmap(sp: &mut ByteReader<'_>, n: usize, flags: &mut [u8]) -> bool {
     get_bitmap_counted(sp, n, flags).is_some()
 }
 
-pub(crate) fn get_present(sp: &mut Span<'_>, n: usize) -> Option<(Vec<u8>, usize)> {
+pub(crate) fn get_present(sp: &mut ByteReader<'_>, n: usize) -> Option<(Vec<u8>, usize)> {
     let mut flags = vec![0u8; n];
     let np = get_bitmap_counted(sp, n, &mut flags)?;
     Some((flags, np))
@@ -579,7 +559,7 @@ pub fn encode_u64(vals: &[u64], is_signed: bool, allow_exc: bool, out: &mut Vec<
 }
 
 #[inline(always)]
-fn decode_rle<const SIGNED: bool>(sp: &mut Span<'_>, n: usize, out: &mut [u64]) -> bool {
+fn decode_rle<const SIGNED: bool>(sp: &mut ByteReader<'_>, n: usize, out: &mut [u64]) -> bool {
     let Some(nruns) = sp.read_varint32().map(|v| v as usize) else {
         return false;
     };
@@ -593,7 +573,7 @@ fn decode_rle<const SIGNED: bool>(sp: &mut Span<'_>, n: usize, out: &mut [u64]) 
             p += 2;
             pair
         } else {
-            let mut sub = Span::new(&data[p..]);
+            let mut sub = ByteReader::new(&data[p..]);
             let (Some(rv), Some(rr)) = (sub.read_varint(), sub.read_varint32()) else {
                 return false;
             };
@@ -620,7 +600,7 @@ fn decode_rle<const SIGNED: bool>(sp: &mut Span<'_>, n: usize, out: &mut [u64]) 
 }
 
 #[inline(always)]
-pub(crate) fn decode_omit_or_const(codec: u8, sp: &mut Span<'_>, is_signed: bool, out: &mut [u64]) -> Option<()> {
+pub(crate) fn decode_omit_or_const(codec: u8, sp: &mut ByteReader<'_>, is_signed: bool, out: &mut [u64]) -> Option<()> {
     if codec == SIFT_SOA_CODEC_OMIT {
         out.fill(0);
         sp.is_empty().then_some(())
@@ -640,7 +620,7 @@ pub fn decode_u64(codec: u8, data: &[u8], n: usize, is_signed: bool, out: &mut [
 }
 
 fn decode_u64_inner(codec: u8, data: &[u8], is_signed: bool, out: &mut [u64]) -> Option<()> {
-    let (n, mut sp) = (out.len(), Span::new(data));
+    let (n, mut sp) = (out.len(), ByteReader::new(data));
     let dec = |v: u64| if is_signed { unzigzag(v) as u64 } else { v };
     match codec {
         SIFT_SOA_CODEC_OMIT | SIFT_SOA_CODEC_CONST => decode_omit_or_const(codec, &mut sp, is_signed, out),
@@ -649,15 +629,15 @@ fn decode_u64_inner(codec: u8, data: &[u8], is_signed: bool, out: &mut [u64]) ->
                 .then_some(())
         }
         SIFT_SOA_CODEC_FOR_BP => {
-            let (base, bw) = (dec(sp.read_varint()?), sp.read_u8()?);
+            let (base, bw) = (dec(sp.read_varint()?), sp.read::<u8>()?);
             (bp_decode_for(&mut sp, n, bw, base, out) && sp.is_empty()).then_some(())
         }
         SIFT_SOA_CODEC_DELTA_FOR => {
-            let (first, dmin_u, bw) = (dec(sp.read_varint()?), unzigzag(sp.read_varint()?) as u64, sp.read_u8()?);
+            let (first, dmin_u, bw) = (dec(sp.read_varint()?), unzigzag(sp.read_varint()?) as u64, sp.read::<u8>()?);
             (bp_decode_delta_for(&mut sp, n, bw, first, dmin_u, out) && sp.is_empty()).then_some(())
         }
         SIFT_SOA_CODEC_WIDTH_EXC => {
-            let (base, bw) = (dec(sp.read_varint()?), sp.read_u8()?);
+            let (base, bw) = (dec(sp.read_varint()?), sp.read::<u8>()?);
             if !bp_decode_for(&mut sp, n, bw, base, out) {
                 return None;
             }
@@ -692,8 +672,8 @@ pub(crate) fn put_sub_vec(out: &mut Vec<u8>, vals: &[u64], is_signed: bool, allo
     }
 }
 
-pub(crate) fn skip_sub_vec(sp: &mut Span<'_>) -> bool {
-    let Some(codec) = sp.read_u8() else {
+pub(crate) fn skip_sub_vec(sp: &mut ByteReader<'_>) -> bool {
+    let Some(codec) = sp.read::<u8>() else {
         return false;
     };
     if codec == SIFT_SOA_CODEC_OMIT {
@@ -702,8 +682,8 @@ pub(crate) fn skip_sub_vec(sp: &mut Span<'_>) -> bool {
     sp.read_varint32().and_then(|len| sp.take(len as usize)).is_some()
 }
 
-pub(crate) fn get_sub_vec(sp: &mut Span<'_>, n: usize, is_signed: bool, out: &mut [u64]) -> bool {
-    let Some(codec) = sp.read_u8() else {
+pub(crate) fn get_sub_vec(sp: &mut ByteReader<'_>, n: usize, is_signed: bool, out: &mut [u64]) -> bool {
+    let Some(codec) = sp.read::<u8>() else {
         return false;
     };
     if codec == SIFT_SOA_CODEC_OMIT {
@@ -749,7 +729,7 @@ pub(crate) fn put_meas_head(out: &mut Vec<u8>, mflags: u8, cnt: &[u64], flg: &[u
 }
 
 pub(crate) fn get_meas_head_scratch<const RESET: bool>(
-    sp: &mut Span<'_>,
+    sp: &mut ByteReader<'_>,
     n: usize,
     rows: Option<&[u64]>,
     dst: &mut [PreaggMeasure],
@@ -760,7 +740,7 @@ pub(crate) fn get_meas_head_scratch<const RESET: bool>(
         return None;
     }
     let (dst, cnt, flg) = (&mut dst[..n], &mut cnt[..n], &mut flg[..n]);
-    let mflags = sp.read_u8()?;
+    let mflags = sp.read::<u8>()?;
     let cnt_slice: &[u64] = if (mflags & SIFT_SOA_MEAS_CNT_ALIAS_ROWS) != 0 {
         let r = rows?;
         (r.len() >= n).then_some(&r[..n])?

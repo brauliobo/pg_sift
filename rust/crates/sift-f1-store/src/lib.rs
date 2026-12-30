@@ -25,7 +25,6 @@ pub mod store_space_relocation_records;
 pub mod tomb_ops_records;
 pub mod track_transaction_hooks_records;
 pub mod wire;
-mod wire_cursor;
 
 /// Isolated Format 1 directory substrate (`bm25 ⊥ f1` boundary — zero imports from `tomb` or `col/f1`).
 pub mod dir_substrate {

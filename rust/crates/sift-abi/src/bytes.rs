@@ -1,9 +1,15 @@
 //! Little-endian field access at byte offsets.
 //!
 //! `*_at` / `put_*_at` (and their `read_*_le` / `write_*_le` aliases) panic when the field
-//! ends past the slice; `try_*_at` returns `None` on out-of-bounds offsets.
+//! ends past the slice; `try_*_at`, [`ByteReader`] and [`ByteWriter`] return `None`, which the
+//! caller turns once into the corruption error of the structure it decodes.
 
 use alloc::vec::Vec;
+
+use crate::SIFT_RS_BLCKSZ;
+
+/// The bytes of one PostgreSQL page.
+pub type PageBytes = [u8; SIFT_RS_BLCKSZ];
 
 #[inline]
 pub const fn range_within(off: u64, len: u64, total: u64) -> bool {
@@ -49,6 +55,8 @@ le_access!(
     i16: i16_at, try_i16_at, put_i16_at, push_i16_le;
     i32: i32_at, try_i32_at, put_i32_at, push_i32_le;
     i64: i64_at, try_i64_at, put_i64_at, push_i64_le;
+    f32: f32_at, try_f32_at, put_f32_at, push_f32_le;
+    f64: f64_at, try_f64_at, put_f64_at, push_f64_le;
 );
 
 pub use self::put_u16_at as write_u16_le;
@@ -65,4 +73,179 @@ pub fn word_at_le(bytes: &[u8]) -> u64 {
     let n = bytes.len().min(8);
     buf[..n].copy_from_slice(&bytes[..n]);
     u64::from_le_bytes(buf)
+}
+
+/// A fixed-width little-endian scalar.
+pub trait LeScalar: Copy {
+    fn read_from(r: &mut ByteReader<'_>) -> Option<Self>;
+    fn write_to(self, w: &mut ByteWriter<'_>) -> Option<()>;
+}
+
+macro_rules! le_scalar {
+    ($($ty:ty),*) => {
+        $(
+            impl LeScalar for $ty {
+                #[inline(always)]
+                fn read_from(r: &mut ByteReader<'_>) -> Option<Self> {
+                    r.array().map(Self::from_le_bytes)
+                }
+
+                #[inline(always)]
+                fn write_to(self, w: &mut ByteWriter<'_>) -> Option<()> {
+                    w.bytes(&self.to_le_bytes())
+                }
+            }
+        )*
+    };
+}
+
+le_scalar!(u8, i8, u16, i16, u32, i32, u64, i64, f32, f64);
+
+/// Bounds-checked sequential reader. A failed read leaves the position unchanged.
+#[derive(Copy, Clone, Debug)]
+pub struct ByteReader<'a> {
+    data: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> ByteReader<'a> {
+    #[inline]
+    pub const fn new(data: &'a [u8]) -> Self {
+        Self { data, pos: 0 }
+    }
+
+    #[inline]
+    pub const fn pos(&self) -> usize {
+        self.pos
+    }
+
+    #[inline]
+    pub const fn remaining(&self) -> usize {
+        self.data.len() - self.pos
+    }
+
+    #[inline]
+    pub const fn is_empty(&self) -> bool {
+        self.pos == self.data.len()
+    }
+
+    #[inline]
+    pub fn rest(&self) -> &'a [u8] {
+        &self.data[self.pos..]
+    }
+
+    #[inline]
+    pub fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        let end = self.pos.checked_add(n)?;
+        let s = self.data.get(self.pos..end)?;
+        self.pos = end;
+        Some(s)
+    }
+
+    #[inline]
+    pub fn array<const N: usize>(&mut self) -> Option<[u8; N]> {
+        let a = *self.data.get(self.pos..)?.first_chunk()?;
+        self.pos += N;
+        Some(a)
+    }
+
+    #[inline]
+    pub fn read<T: LeScalar>(&mut self) -> Option<T> {
+        T::read_from(self)
+    }
+
+    /// Skips to the next multiple of `align` from the start of the data.
+    #[inline]
+    pub fn align(&mut self, align: usize) -> Option<()> {
+        self.take(self.pos.next_multiple_of(align) - self.pos).map(drop)
+    }
+
+    #[inline(always)]
+    pub fn read_varint(&mut self) -> Option<u64> {
+        let b = *self.data.get(self.pos)?;
+        if b < 0x80 {
+            self.pos += 1;
+            return Some(u64::from(b));
+        }
+        let second = *self.data.get(self.pos + 1)?;
+        if second < 0x80 {
+            self.pos += 2;
+            return Some(u64::from(b & 0x7f) | (u64::from(second) << 7));
+        }
+        let third = *self.data.get(self.pos + 2)?;
+        let low = u64::from(b & 0x7f) | (u64::from(second & 0x7f) << 7) | (u64::from(third & 0x7f) << 14);
+        if third < 0x80 {
+            self.pos += 3;
+            return Some(low);
+        }
+        self.read_varint_slow(low)
+    }
+
+    #[inline(never)]
+    fn read_varint_slow(&mut self, mut x: u64) -> Option<u64> {
+        let data = self.data;
+        let mut pos = self.pos + 3;
+        for shift in (21u32..64).step_by(7) {
+            let b = *data.get(pos)?;
+            pos += 1;
+            x |= u64::from(b & 0x7F) << shift;
+            if b < 0x80 {
+                self.pos = pos;
+                return Some(x);
+            }
+        }
+        None
+    }
+
+    #[inline(always)]
+    pub fn read_varint32(&mut self) -> Option<u32> {
+        let v = self.read_varint()?;
+        u32::try_from(v).ok()
+    }
+}
+
+/// Bounds-checked sequential writer. A failed write leaves the position unchanged.
+#[derive(Debug)]
+pub struct ByteWriter<'a> {
+    data: &'a mut [u8],
+    pos: usize,
+}
+
+impl<'a> ByteWriter<'a> {
+    #[inline]
+    pub const fn new(data: &'a mut [u8]) -> Self {
+        Self { data, pos: 0 }
+    }
+
+    #[inline]
+    pub const fn pos(&self) -> usize {
+        self.pos
+    }
+
+    /// The next `n` bytes, for the caller to fill.
+    #[inline]
+    pub fn take(&mut self, n: usize) -> Option<&mut [u8]> {
+        let end = self.pos.checked_add(n)?;
+        let s = self.data.get_mut(self.pos..end)?;
+        self.pos = end;
+        Some(s)
+    }
+
+    #[inline]
+    pub fn bytes(&mut self, src: &[u8]) -> Option<()> {
+        self.take(src.len())?.copy_from_slice(src);
+        Some(())
+    }
+
+    #[inline]
+    pub fn write<T: LeScalar>(&mut self, v: T) -> Option<()> {
+        v.write_to(self)
+    }
+
+    /// Zero-fills up to the next multiple of `align` from the start of the data.
+    #[inline]
+    pub fn align(&mut self, align: usize) -> Option<()> {
+        self.take(self.pos.next_multiple_of(align) - self.pos)?.fill(0);
+        Some(())
+    }
 }

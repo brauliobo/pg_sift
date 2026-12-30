@@ -119,14 +119,7 @@ pub(crate) fn corrupt_data(msg: impl Into<String>) -> SiftError {
     SiftError::corrupt_data(msg)
 }
 #[cfg(feature = "host-pg")]
-pub use crate::guard::read_le_u64 as read_u64_le;
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) fn read_u32_le(buf: &[u8], off: usize) -> u32 {
-    let mut b = [0u8; 4];
-    b.copy_from_slice(&buf[off..off + 4]);
-    u32::from_le_bytes(b)
-}
+pub use sift_abi::bytes::{read_u32_le, read_u64_le};
 #[cfg(feature = "host-pg")]
 pub unsafe fn part_buf_reserve(buf: &mut SiftPartBuf, extra: u64) -> bool {
     let Some(need) = buf.len.checked_add(extra) else {

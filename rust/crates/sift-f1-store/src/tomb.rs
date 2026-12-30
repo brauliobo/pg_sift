@@ -8,8 +8,7 @@
 //!
 //! Mirrors `src/core/f1/tomb/{tomb.h,tomb.c,hdr.c,write.c,iter.c,dv.h,dv.c}`.
 
-use crate::wire::WireCursor;
-use sift_host::{SIFT_PAGE_PAYLOAD, SiftError};
+use sift_host::SIFT_PAGE_PAYLOAD;
 
 /// Exact byte size of `SiftTomb` entry.
 pub const SIFT_TOMB_SIZE: usize = 32;
@@ -95,28 +94,6 @@ impl SiftTomb {
         self.xid = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
         self.cid = u32::from_le_bytes([data[4], data[5], data[6], data[7]]);
         self.succ = u64::from_le_bytes([data[8], data[9], data[10], data[11], data[12], data[13], data[14], data[15]]);
-    }
-
-    pub fn encode(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.key.to_le_bytes());
-        out.extend_from_slice(&self.xid.to_le_bytes());
-        out.extend_from_slice(&self.cid.to_le_bytes());
-        out.extend_from_slice(&self.succ.to_le_bytes());
-        out.extend_from_slice(&self.kind.to_le_bytes());
-        out.extend_from_slice(&self.flags.to_le_bytes());
-        out.extend_from_slice(&self.seq.to_le_bytes());
-    }
-
-    pub fn decode(c: &mut WireCursor<'_>) -> Result<Self, SiftError> {
-        Ok(Self {
-            key: c.read_u64()?,
-            xid: c.read_u32()?,
-            cid: c.read_u32()?,
-            succ: c.read_u64()?,
-            kind: c.read_u16()?,
-            flags: c.read_u16()?,
-            seq: c.read_u32()?,
-        })
     }
 }
 

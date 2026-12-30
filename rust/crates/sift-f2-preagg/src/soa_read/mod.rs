@@ -6,6 +6,7 @@ mod planned;
 pub use aos::soa_gran_unpack_projected_into;
 pub use planned::{soa_decode_planned_blocks_into, soa_decode_planned_blocks_into_soa};
 
+use sift_abi::bytes::ByteReader;
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
 
@@ -42,7 +43,7 @@ use crate::soa::prune::PreaggReadSpec;
 use crate::soa::prune::SoaDecodeStats;
 use crate::wire::{
     DimKind, MeasKind, PreaggBins, PreaggCell, PreaggCubeDesc, PreaggMeasure, SIFT_PAG_NBINS, SIFT_PCUBE_PER_FACT,
-    SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, Span, corrupt,
+    SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, corrupt,
 };
 
 /// Columnar decoded granule projection (`SiftPreaggSoaGran`).
@@ -135,21 +136,21 @@ pub(crate) fn parse_block_entries<'a>(
     entries: &mut [DecodedStreamEntry; SIFT_SOA_MAX_STREAMS],
     id_to_idx: &mut [u8; 256],
 ) -> Result<(usize, &'a [u8]), SiftError> {
-    let mut sp = Span::new(blk);
+    let mut sp = ByteReader::new(blk);
     let nent = sp.read_varint32().ok_or_else(|| corrupt("soa nent"))? as usize;
     if nent > SIFT_SOA_MAX_STREAMS {
         return Err(corrupt("soa stream count exceeds max"));
     }
     let mut cur_off = 0usize;
     for (idx, slot) in entries.iter_mut().enumerate().take(nent) {
-        let id = sp.read_u8().ok_or_else(|| corrupt("soa stream id"))?;
-        let codec = sp.read_u8().ok_or_else(|| corrupt("soa stream codec"))?;
+        let id = sp.read::<u8>().ok_or_else(|| corrupt("soa stream id"))?;
+        let codec = sp.read::<u8>().ok_or_else(|| corrupt("soa stream codec"))?;
         let mut e = DecodedStreamEntry { id, codec, ..DecodedStreamEntry::default() };
         if codec == SIFT_SOA_CODEC_ALIAS {
-            e.ref_id = sp.read_u8().ok_or_else(|| corrupt("soa alias ref"))?;
+            e.ref_id = sp.read::<u8>().ok_or_else(|| corrupt("soa alias ref"))?;
         } else if codec != SIFT_SOA_CODEC_OMIT {
             e.len = sp.read_varint32().ok_or_else(|| corrupt("soa stream len"))? as usize;
-            e.crc = sp.read_u32_le().ok_or_else(|| corrupt("soa stream crc"))?;
+            e.crc = sp.read::<u32>().ok_or_else(|| corrupt("soa stream crc"))?;
             e.off = cur_off;
             cur_off = cur_off.checked_add(e.len).ok_or_else(|| corrupt("soa stream offset overflow"))?;
             if cur_off > blk.len() {
@@ -244,7 +245,7 @@ pub(crate) fn unpack_meas_stream_scratch(
         dst[..n].fill(PreaggMeasure::default_for_kind(mk));
         return true;
     }
-    let mut sp = Span::new(data);
+    let mut sp = ByteReader::new(data);
     if v0.len() < n {
         v0.resize(n, 0);
     }
@@ -255,7 +256,8 @@ pub(crate) fn unpack_meas_stream_scratch(
         return false;
     };
     if (mflags & SIFT_SOA_MEAS_IS_FLOAT) == 0 {
-        let read_sub = |sp: &mut Span<'_>, signed: bool, buf: &mut [u64]| -> bool { get_sub_vec(sp, n, signed, buf) };
+        let read_sub =
+            |sp: &mut ByteReader<'_>, signed: bool, buf: &mut [u64]| -> bool { get_sub_vec(sp, n, signed, buf) };
         if (mflags & SIFT_SOA_MEAS_HAS_SCALE) != 0 {
             if !read_sub(&mut sp, false, &mut v0[..n]) {
                 return false;
@@ -332,13 +334,13 @@ pub(crate) fn unpack_meas_stream_scratch(
                     continue;
                 }
                 if (mflags & SIFT_SOA_MEAS_SINGLETON) != 0 {
-                    let Some(v) = sp.read_f64_le() else {
+                    let Some(v) = sp.read::<f64>() else {
                         return false;
                     };
                     dst[i].set_float_parts(v, 0.0, v, v);
                 } else {
                     for w in &mut dst[i].words {
-                        let Some(bits) = sp.read_u64_le() else {
+                        let Some(bits) = sp.read::<u64>() else {
                             return false;
                         };
                         *w = bits;
@@ -370,7 +372,7 @@ fn unpack_bins_stream(data: &[u8], codec: u8, cells: &mut [PreaggCell]) -> bool 
     if data.is_empty() {
         return true;
     }
-    let mut sp = Span::new(data);
+    let mut sp = ByteReader::new(data);
     let Some(elide_b) = aos::compact_aos::parse_bins_elide_codec(&mut sp, codec) else {
         return false;
     };
@@ -471,7 +473,7 @@ fn unpack_dist_stream(data: &[u8], slot: usize, cells: &mut [PreaggCell]) -> boo
     if data.is_empty() {
         return true;
     }
-    let mut sp = Span::new(data);
+    let mut sp = ByteReader::new(data);
     let Some((present, np)) = get_present(&mut sp, n) else {
         return false;
     };
@@ -747,8 +749,8 @@ pub fn soa_gran_unpack_projected(
     if wire.is_empty() {
         return Ok(SoaUnpackResult::empty(false, false, stats));
     }
-    let mut sp = Span::new(wire);
-    let slice_kind = sp.read_u8().ok_or_else(|| corrupt("soa slice kind"))?;
+    let mut sp = ByteReader::new(wire);
+    let slice_kind = sp.read::<u8>().ok_or_else(|| corrupt("soa slice kind"))?;
     if slice_kind == SIFT_SOA_SLICE_ROW {
         if aos::compact_aos::row_slice_exceeds_budget(spec, sp.remaining()) {
             return Ok(SoaUnpackResult::empty(false, true, stats));
@@ -831,8 +833,8 @@ pub fn soa_gran_unpack_projected_into_soa(
     if wire.is_empty() {
         return Ok(SoaReuseResult::default());
     }
-    let mut sp = Span::new(wire);
-    let slice_kind = sp.read_u8().ok_or_else(|| corrupt("soa slice kind"))?;
+    let mut sp = ByteReader::new(wire);
+    let slice_kind = sp.read::<u8>().ok_or_else(|| corrupt("soa slice kind"))?;
     let (metas, keep, payload, kept_cells, _max_blk_cells, budget_exceeded) =
         aos::compact_aos::block_slice_select(cd, slice_kind, &mut sp, spec, &mut stats)?;
     if budget_exceeded || kept_cells == 0 {

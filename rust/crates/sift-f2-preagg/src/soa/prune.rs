@@ -1,6 +1,7 @@
 //! PAG2 v8/v9 SoA block directory parser, SIMD zone-map + 64-bit lead-key Bloom
 //! + exact delta-varint seek pruner (`src/col/f2/preagg/v2_soa_prune.c`).
 
+use sift_abi::bytes::ByteReader;
 use sift_host::SiftError;
 use sift_simd::codec::zone_range;
 
@@ -8,7 +9,7 @@ use crate::soa::pack::SIFT_SOA_SLICE_ROW;
 use crate::soa::pack::SIFT_SOA_SLICE_SEEK_BLOCKS;
 use crate::soa::pack::slice_is_blocks;
 use crate::soa::span_match::{SpanMatcher, ord_key};
-use crate::wire::{DimKind, PreaggCubeDesc, SIFT_PREAGG_MAX_DIMS, Span, corrupt, unzigzag};
+use crate::wire::{DimKind, PreaggCubeDesc, SIFT_PREAGG_MAX_DIMS, corrupt, unzigzag};
 
 /// Dimension range / span / NULL pruning bound (`SiftPreaggDimBound`).
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -131,7 +132,7 @@ fn seek_matches_bound(bm: &SoaBlockMeta, dir_buf: &[u8], matcher: &SpanMatcher) 
     let Some(slice) = dir_buf.get(s0..s1) else {
         return true;
     };
-    let mut sp = Span::new(slice);
+    let mut sp = ByteReader::new(slice);
     let mut cur = bm.min_key[0];
     if sp.read_varint32().is_none() {
         return true;
@@ -293,7 +294,7 @@ pub(crate) fn parse_block_dir(
     payload_len: u32,
 ) -> Result<Vec<SoaBlockMeta>, SiftError> {
     let has_seek = slice_kind == SIFT_SOA_SLICE_SEEK_BLOCKS;
-    let mut sp = Span::new(dir_buf);
+    let mut sp = ByteReader::new(dir_buf);
     let mut metas = Vec::with_capacity(nblocks as usize);
     for _ in 0..nblocks {
         let mut bm = SoaBlockMeta {
@@ -327,9 +328,9 @@ pub(crate) fn parse_block_dir(
                 bm.max_key[d] = (bm.min_key[d] as u64).wrapping_add(delta) as i64;
             }
             if has_seek && (bm.all_null_mask & 1) == 0 {
-                bm.lead_bloom = sp.read_u64_le().ok_or_else(|| corrupt("soa lead bloom"))?;
+                bm.lead_bloom = sp.read::<u64>().ok_or_else(|| corrupt("soa lead bloom"))?;
                 bm.nlead_keys = sp.read_varint32().ok_or_else(|| corrupt("soa nlead_keys"))?;
-                let has_seek_idx = sp.read_u8().ok_or_else(|| corrupt("soa has_seek_idx"))?;
+                let has_seek_idx = sp.read::<u8>().ok_or_else(|| corrupt("soa has_seek_idx"))?;
                 if bm.nlead_keys == 0 || bm.nlead_keys > bm.ncells || has_seek_idx > 1 {
                     return Err(corrupt("invalid soa seek header"));
                 }
@@ -387,8 +388,8 @@ pub fn soa_plan_blocks(
     if wlen == 0 || (spec.max_stored_work <= 0.0 && spec.bound_mask == 0) {
         return Ok(plan);
     }
-    let mut sp = Span::new(hdr_buf);
-    let slice_kind = sp.read_u8().ok_or_else(|| corrupt("soa try_skip kind"))?;
+    let mut sp = ByteReader::new(hdr_buf);
+    let slice_kind = sp.read::<u8>().ok_or_else(|| corrupt("soa try_skip kind"))?;
     plan.slice_kind = slice_kind;
     if slice_kind == SIFT_SOA_SLICE_ROW {
         if spec.max_stored_work > 0.0
@@ -467,7 +468,11 @@ pub fn soa_try_skip(
     Ok(soa_plan_blocks(cd, hdr_buf, wlen, spec)?.verdict)
 }
 
-pub(crate) fn parse_soa_block_hdr(slice_kind: u8, sp: &mut Span<'_>, ctx: &str) -> Result<(u32, u32, u32), SiftError> {
+pub(crate) fn parse_soa_block_hdr(
+    slice_kind: u8,
+    sp: &mut ByteReader<'_>,
+    ctx: &str,
+) -> Result<(u32, u32, u32), SiftError> {
     if !slice_is_blocks(slice_kind) {
         return Err(corrupt(format!("invalid soa slice kind in {ctx}")));
     }
@@ -484,7 +489,7 @@ pub(crate) type SoaBlockSliceParts<'a> = (u32, u32, &'a [u8], &'a [u8]);
 
 pub(crate) fn split_soa_block_slice<'a>(
     slice_kind: u8,
-    sp: &mut Span<'a>,
+    sp: &mut ByteReader<'a>,
     ctx: &str,
 ) -> Result<SoaBlockSliceParts<'a>, SiftError> {
     let (nblocks, total_cells, dir_len) = parse_soa_block_hdr(slice_kind, sp, ctx)?;

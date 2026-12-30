@@ -1,4 +1,4 @@
-use sift_f1_store::wire::WireCursor;
+use sift_abi::bytes::{read_u32_le, read_u64_le};
 use sift_host::SiftError;
 
 use crate::VRUN_MAGIC;
@@ -36,13 +36,12 @@ impl VRunHead {
         if bytes.len() < Self::WIRE_SIZE {
             return Err(SiftError::corrupt_other_data("scope key store VRunHead truncated"));
         }
-        let mut c = WireCursor::new(bytes);
-        let magic = c.read_u32()?;
-        let version = c.read_u32()?;
-        let epoch = c.read_u64()?;
-        let base = c.read_u64()?;
-        let n = c.read_u32()?;
-        let pad = c.read_u32()?;
+        let magic = read_u32_le(bytes, 0);
+        let version = read_u32_le(bytes, 4);
+        let epoch = read_u64_le(bytes, 8);
+        let base = read_u64_le(bytes, 16);
+        let n = read_u32_le(bytes, 24);
+        let pad = read_u32_le(bytes, 28);
         if magic != VRUN_MAGIC || version != 1 {
             return Err(SiftError::corrupt_other_data(format!(
                 "invalid VRunHead magic=0x{magic:08x} version={version}"

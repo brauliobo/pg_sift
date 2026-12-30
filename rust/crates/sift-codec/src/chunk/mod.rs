@@ -31,15 +31,7 @@ pub(crate) use parse::parse_node_slice;
 const CC_DBYTE_BLOCK: u32 = 1024;
 const GATHER_RUN: usize = 16;
 
-#[inline]
-pub(super) fn le_u32(s: &[u8], off: usize) -> u32 {
-    u32::from_le_bytes(s[off..off + 4].try_into().unwrap_or([0; 4]))
-}
-
-#[inline]
-pub(super) fn le_i64(s: &[u8], off: usize) -> i64 {
-    i64::from_le_bytes(s[off..off + 8].try_into().unwrap_or([0; 8]))
-}
+pub(crate) use sift_abi::bytes::{i64_at as le_i64, u32_at as le_u32};
 
 /// Value domain stored in a `0xC5` chunk (`SiftCcKind`).
 #[repr(u8)]

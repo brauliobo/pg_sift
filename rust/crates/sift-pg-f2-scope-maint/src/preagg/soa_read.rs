@@ -2,6 +2,7 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
+use sift_abi::bytes::ByteReader;
 use sift_f2_preagg::soa::pack::{SIFT_SOA_SLICE_BLOCKS, SIFT_SOA_SLICE_ROW, SIFT_SOA_SLICE_SEEK_BLOCKS};
 use sift_f2_preagg::soa_read::{
     PreaggSoaGran, soa_gran_lead_keys, soa_gran_unpack_projected_into, soa_gran_unpack_projected_into_soa,
@@ -15,7 +16,6 @@ use super::{F2C_PV_SOA_GET_MEAS_HEAD, F2C_PV_SOA_UNPACK_BINS, F2C_PV_SOA_UNPACK_
 use super::{sift_preagg_read_stats, sift_preagg_refresh_stats};
 use crate::host::{host_alloc_bytes, host_free_ptr, part_buf_reserve, read_spec_to_rust};
 use crate::shared::{SiftPartBuf, SiftPreaggCubeDesc, SiftPreaggMeasure, SiftPreaggReadSpec};
-use sift_f2_preagg::wire::Span;
 pub use sift_pg_f2_storage::host::SiftPreaggSoaGran;
 const _: () = assert!(size_of::<SiftPreaggSoaGran>() == 432);
 const _: () = assert!(offset_of!(SiftPreaggSoaGran, row_count) == 8);
@@ -56,8 +56,8 @@ pub(crate) unsafe fn sift_preagg_soa_gran_inspect(
             return false;
         };
         let bytes = sift_pg_base::guard::opt_slice(wire.cast::<u8>(), len);
-        let mut sp = Span::new(bytes);
-        let Some(slice_kind) = sp.read_u8() else {
+        let mut sp = ByteReader::new(bytes);
+        let Some(slice_kind) = sp.read::<u8>() else {
             return false;
         };
         if slice_kind == SIFT_SOA_SLICE_ROW {

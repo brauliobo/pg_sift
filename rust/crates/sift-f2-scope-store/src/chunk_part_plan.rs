@@ -1,6 +1,7 @@
 //! Pure-Rust Scope ChunkTree section/key-bin/footer partition planner.
 
 use crate::chunk_wire::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_CTREE_MAX_CHUNKS};
+pub use sift_abi::bytes::{i64_at as le_i64, u32_at as le_u32, u64_at as le_u64};
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_f2_wire::abi_consts::derived_cube::{
     L1_NODE_SIZE, L2_ROOT_SIZE, SIFT_L1_REL_OFF, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK, SIFT_L2_REL_OFF,
@@ -91,21 +92,6 @@ pub struct PlanItem {
 #[inline]
 pub fn ceil_div_u64(a: u64, b: u64) -> u64 {
     if a == 0 { 0 } else { (a - 1) / b + 1 }
-}
-
-#[inline]
-pub fn le_u32(b: &[u8], off: usize) -> u32 {
-    u32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])
-}
-
-#[inline]
-pub fn le_u64(b: &[u8], off: usize) -> u64 {
-    u64::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3], b[off + 4], b[off + 5], b[off + 6], b[off + 7]])
-}
-
-#[inline]
-pub fn le_i64(b: &[u8], off: usize) -> i64 {
-    i64::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3], b[off + 4], b[off + 5], b[off + 6], b[off + 7]])
 }
 
 fn lower_bound_u32(n: u32, mut pred: impl FnMut(u32) -> Result<bool, SiftError>) -> Result<u32, SiftError> {

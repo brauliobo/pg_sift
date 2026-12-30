@@ -54,3 +54,45 @@ fn unaligned_words_require_eight_available_bytes() {
         assert_eq!(try_u64_at(&bytes, off), None);
     }
 }
+
+#[test]
+fn failed_reads_keep_the_reader_in_place() {
+    use sift_abi::bytes::ByteReader;
+    let bytes = u64::MAX.to_le_bytes();
+    for end in 0..bytes.len() {
+        let mut r = ByteReader::new(&bytes[..end]);
+        assert_eq!(r.read::<u64>(), None);
+        assert_eq!(r.take(usize::MAX), None);
+        assert_eq!(r.pos(), 0);
+        assert_eq!(r.read::<u32>().is_some(), end >= 4);
+    }
+    let mut r = ByteReader::new(&bytes);
+    assert_eq!(r.read(), Some(u32::MAX));
+    assert_eq!(r.align(16), None);
+    assert_eq!((r.pos(), r.remaining()), (4, 4));
+    assert_eq!(r.align(8), Some(()));
+    assert!(r.is_empty() && r.read::<u8>().is_none() && r.rest().is_empty());
+}
+
+#[test]
+fn a_reader_returns_what_a_writer_stored() {
+    use sift_abi::bytes::{ByteReader, ByteWriter};
+    let mut buf = [0xffu8; 32];
+    let mut w = ByteWriter::new(&mut buf);
+    let stored = (|| {
+        w.write(7u8)?;
+        w.align(4)?;
+        w.write(-2i32)?;
+        w.write(1.5f64)?;
+        w.bytes(b"key")?;
+        w.align(8)
+    })();
+    assert_eq!((stored, w.pos()), (Some(()), 24));
+    assert_eq!(w.bytes(&[0; 9]), None);
+    assert_eq!(w.pos(), 24);
+    assert_eq!(buf[..8], [7, 0, 0, 0, 0xfe, 0xff, 0xff, 0xff]);
+    assert_eq!(buf[16..], *b"key\0\0\0\0\0\xff\xff\xff\xff\xff\xff\xff\xff");
+    let mut r = ByteReader::new(&buf);
+    assert_eq!((r.read(), r.align(4), r.read()), (Some(7u8), Some(()), Some(-2i32)));
+    assert_eq!((r.read(), r.array()), (Some(1.5f64), Some(*b"key")));
+}

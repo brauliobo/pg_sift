@@ -3,12 +3,9 @@ use crate::f2::consts::{
 };
 use core::ptr;
 const OPT_DIR_HDR_SIZE: usize = 72;
-use crate::f2::storage::common::{read_u32_le, read_u64_le};
+pub use sift_abi::bytes::read_u16_le;
+use sift_abi::bytes::{read_u32_le, read_u64_le};
 pub use sift_f2_cube::cube_opt_v2_wire_types::{COptDirHdr, COptStreamFooter};
-#[inline]
-pub fn read_u16_le(b: &[u8], off: usize) -> u16 {
-    u16::from_le_bytes([b[off], b[off + 1]])
-}
 fn decode_footer(b: &[u8], off: usize) -> COptStreamFooter {
     COptStreamFooter {
         magic: read_u32_le(b, off),

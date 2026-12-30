@@ -2,6 +2,7 @@
 //! and `per_fact` rollup elision (`src/col/f2/preagg/rollup_elide.c`).
 
 use core::cmp::Ordering;
+use sift_abi::bytes::ByteReader;
 
 use sift_host::SiftError;
 
@@ -11,7 +12,7 @@ use crate::wire::{
     SIFT_PCUBE_KIND, SIFT_PCUBE_PER_FACT, SIFT_PDIST_EMPTY, SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA_C,
     SIFT_PDIST_I64_LIST, SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PDIST_MODE_MASK, SIFT_PDIST_OVERFLOW,
     SIFT_PGRP_DIST_OVERFLOW, SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF, SIFT_PM_HAS_NONNAN, SIFT_PM_HAS_PINF, SIFT_PM_IS_FLOAT,
-    SIFT_PM_IS_NUM64, SIFT_PREAGG_MAX_DIMS, Span, corrupt, key_cmp, put_varint, unzigzag, zigzag,
+    SIFT_PM_IS_NUM64, SIFT_PREAGG_MAX_DIMS, corrupt, key_cmp, put_varint, unzigzag, zigzag,
 };
 
 pub(crate) const SIFT_WCELL_SENTINEL: u8 = 1 << 0;
@@ -44,8 +45,8 @@ pub(crate) fn pack_bins(b: &PreaggBins, out: &mut Vec<u8>) {
     }
 }
 
-pub(crate) fn unpack_bins(sp: &mut Span<'_>) -> Option<PreaggBins> {
-    let mask = sp.read_u8()?;
+pub(crate) fn unpack_bins(sp: &mut ByteReader<'_>) -> Option<PreaggBins> {
+    let mask = sp.read::<u8>()?;
     if (mask >> SIFT_PAG_NBINS) != 0 {
         return None;
     }
@@ -91,7 +92,7 @@ pub(crate) fn pack_measure(pm: &PreaggMeasure, is_float: bool, out: &mut Vec<u8>
     }
 }
 
-pub(crate) fn unpack_measure(sp: &mut Span<'_>, is_float: bool) -> Option<PreaggMeasure> {
+pub(crate) fn unpack_measure(sp: &mut ByteReader<'_>, is_float: bool) -> Option<PreaggMeasure> {
     let mut pm = PreaggMeasure {
         count_nonnull: sp.read_varint()?,
         flags: sp.read_varint32()?,
@@ -104,7 +105,7 @@ pub(crate) fn unpack_measure(sp: &mut Span<'_>, is_float: bool) -> Option<Preagg
             || (pm.flags & (SIFT_PM_HAS_NAN | SIFT_PM_HAS_PINF | SIFT_PM_HAS_NINF | SIFT_PM_HAS_NONNAN)) != 0;
         if has_float_data {
             for slot in &mut pm.words {
-                *slot = sp.read_u64_le()?;
+                *slot = sp.read::<u64>()?;
             }
         }
         return Some(pm);
@@ -116,7 +117,7 @@ pub(crate) fn unpack_measure(sp: &mut Span<'_>, is_float: bool) -> Option<Preagg
         let min_i = unzigzag(sp.read_varint()?);
         let delta = sp.read_varint()?;
         let max_i = (min_i as u64).wrapping_add(delta) as i64;
-        let wide = sp.read_u8()?;
+        let wide = sp.read::<u8>()?;
         if wide > 1 {
             return None;
         }
@@ -206,9 +207,9 @@ pub(crate) fn pack_fact_body(
     }
 }
 
-pub(crate) fn unpack_fact_body(sp: &mut Span<'_>, cd: &PreaggCubeDesc, cell: &mut PreaggCell) -> Option<()> {
+pub(crate) fn unpack_fact_body(sp: &mut ByteReader<'_>, cd: &PreaggCubeDesc, cell: &mut PreaggCell) -> Option<()> {
     cell.fact_count = sp.read_varint()?;
-    let fflags = sp.read_u8()?;
+    let fflags = sp.read::<u8>()?;
     if (fflags & !7u8) != 0 {
         return None;
     }
@@ -225,7 +226,7 @@ pub(crate) fn unpack_fact_body(sp: &mut Span<'_>, cd: &PreaggCubeDesc, cell: &mu
         if (cd.flags & SIFT_PCUBE_ELEM_ENUM) == 0 {
             return None;
         }
-        let emask = sp.read_u8()?;
+        let emask = sp.read::<u8>()?;
         if (emask >> SIFT_PAG_ENUM_SLOTS) != 0 {
             return None;
         }
@@ -234,7 +235,7 @@ pub(crate) fn unpack_fact_body(sp: &mut Span<'_>, cd: &PreaggCubeDesc, cell: &mu
         let mut nn = [0u32; SIFT_PAG_ENUM_SLOTS];
         for (s, nn_slot) in nn.iter_mut().enumerate().take(SIFT_PAG_ENUM_SLOTS) {
             if (emask & (1u8 << s)) != 0 {
-                ee.hash[s] = sp.read_u64_le()?;
+                ee.hash[s] = sp.read::<u64>()?;
                 ee.cnt[s] = sp.read_varint32()?;
                 if has_nn {
                     *nn_slot = sp.read_varint32()?;
@@ -249,7 +250,7 @@ pub(crate) fn unpack_fact_body(sp: &mut Span<'_>, cd: &PreaggCubeDesc, cell: &mu
     Some(())
 }
 
-pub(crate) fn unpack_sketch_body(sp: &mut Span<'_>, cd: &PreaggCubeDesc, cell: &mut PreaggCell) -> Option<()> {
+pub(crate) fn unpack_sketch_body(sp: &mut ByteReader<'_>, cd: &PreaggCubeDesc, cell: &mut PreaggCell) -> Option<()> {
     let smask = sp.read_varint32()?;
     if (smask >> cd.nsketches) != 0 {
         return None;
@@ -400,10 +401,10 @@ pub(crate) fn pack_cell(cd: &PreaggCubeDesc, cell: &PreaggCell, out: &mut Vec<u8
 }
 
 /// Unpacks one compact cell (`sift_preagg_cell_unpack_compact`).
-pub fn unpack_cell(cd: &PreaggCubeDesc, sp: &mut Span<'_>) -> Option<PreaggCell> {
+pub fn unpack_cell(cd: &PreaggCubeDesc, sp: &mut ByteReader<'_>) -> Option<PreaggCell> {
     let nd = cd.cell_ndist();
     let mut cell = PreaggCell::empty_for_cube(cd);
-    let cflags = sp.read_u8()?;
+    let cflags = sp.read::<u8>()?;
     cell.hdr.row_count = sp.read_varint()?;
     if (cflags & SIFT_WCELL_DIST_OVER) != 0 {
         cell.hdr.flags |= SIFT_PGRP_DIST_OVERFLOW;
@@ -458,7 +459,7 @@ pub fn unpack_cell(cd: &PreaggCubeDesc, sp: &mut Span<'_>) -> Option<PreaggCell>
             if (dmask & (1u64 << d)) == 0 {
                 continue;
             }
-            let tag = sp.read_u8()?;
+            let tag = sp.read::<u8>()?;
             let mode = tag & SIFT_PDIST_MODE_MASK;
             let dr = &mut cell.dists[d];
             dr.mode = mode;
@@ -484,7 +485,7 @@ pub fn unpack_cell(cd: &PreaggCubeDesc, sp: &mut Span<'_>) -> Option<PreaggCell>
                 let len32 = sp.read_varint32()?;
                 dr.len = u16::try_from(len32).ok()?;
                 if matches!(mode, SIFT_PDIST_I64_LIST | SIFT_PDIST_I64_DELTA_C | SIFT_PDIST_I64_COUNTED) {
-                    dr.count = sp.read_u8()?;
+                    dr.count = sp.read::<u8>()?;
                 }
             }
         }
@@ -508,7 +509,7 @@ pub fn unpack_granule(cd: &PreaggCubeDesc, wire: &[u8]) -> Result<Vec<PreaggCell
     if wire.is_empty() {
         return Ok(Vec::new());
     }
-    let mut sp = Span::new(wire);
+    let mut sp = ByteReader::new(wire);
     let ncells = sp.read_varint32().ok_or_else(|| corrupt("truncated compact granule count"))?;
     if ncells == 0 || (ncells as usize) > wire.len() {
         return Err(corrupt("invalid compact granule cell count"));
@@ -523,7 +524,7 @@ pub fn unpack_granule(cd: &PreaggCubeDesc, wire: &[u8]) -> Result<Vec<PreaggCell
 }
 
 fn unpack_measures_and_bins_compact(
-    sp: &mut Span<'_>,
+    sp: &mut ByteReader<'_>,
     cd: &PreaggCubeDesc,
     has_meas: bool,
     has_bins: bool,

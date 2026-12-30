@@ -119,8 +119,6 @@ impl SiftSegKind {
 
 pub(crate) use sift_host::corrupt_data;
 
-pub use crate::wire_cursor::WireCursor;
-
 pub use crate::bound::{SiftBound, SiftComp};
 
 pub use sift_abi::align::{align4, align8};

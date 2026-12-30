@@ -5,7 +5,8 @@ use crate::soa::codec::{
     SIFT_SOA_CODEC_CONST, SIFT_SOA_CODEC_DELTA_FOR, SIFT_SOA_CODEC_FOR_BP, SIFT_SOA_CODEC_OMIT, SIFT_SOA_CODEC_RLE,
     SIFT_SOA_CODEC_WIDTH_EXC, decode_omit_or_const, load_le_u64, load_le_u64_partial,
 };
-use crate::wire::{Span, unzigzag};
+use crate::wire::unzigzag;
+use sift_abi::bytes::ByteReader;
 
 fn bp_read_sparse(src: &[u8], bw: u8, base: u64, sel: &[u32], out: &mut [u64]) {
     macro_rules! read_chunks {
@@ -99,7 +100,7 @@ fn decode_u64_sparse_inner(
     sel: &[u32],
     out: &mut [u64],
 ) -> Option<()> {
-    let mut sp = Span::new(data);
+    let mut sp = ByteReader::new(data);
     let dec = |v: u64| if is_signed { unzigzag(v) as u64 } else { v };
     match codec {
         SIFT_SOA_CODEC_OMIT | SIFT_SOA_CODEC_CONST => decode_omit_or_const(codec, &mut sp, is_signed, out),
@@ -115,7 +116,7 @@ fn decode_u64_sparse_inner(
                     p += 2;
                     pair
                 } else {
-                    let mut sub = Span::new(&data[p..]);
+                    let mut sub = ByteReader::new(&data[p..]);
                     let pair = (sub.read_varint()?, sub.read_varint32()? as usize);
                     p += sub.pos();
                     pair
@@ -135,7 +136,7 @@ fn decode_u64_sparse_inner(
             (pos == n && p == data.len()).then_some(())
         }
         SIFT_SOA_CODEC_FOR_BP => {
-            let (base, bw) = (dec(sp.read_varint()?), sp.read_u8()?);
+            let (base, bw) = (dec(sp.read_varint()?), sp.read::<u8>()?);
             if bw > 64 {
                 return None;
             }
@@ -150,7 +151,7 @@ fn decode_u64_sparse_inner(
             Some(())
         }
         SIFT_SOA_CODEC_DELTA_FOR => {
-            let (first, dmin_u, bw) = (dec(sp.read_varint()?), unzigzag(sp.read_varint()?) as u64, sp.read_u8()?);
+            let (first, dmin_u, bw) = (dec(sp.read_varint()?), unzigzag(sp.read_varint()?) as u64, sp.read::<u8>()?);
             if bw > 64 {
                 return None;
             }
@@ -298,7 +299,7 @@ fn decode_u64_sparse_inner(
             Some(())
         }
         SIFT_SOA_CODEC_WIDTH_EXC => {
-            let (base, bw) = (dec(sp.read_varint()?), sp.read_u8()?);
+            let (base, bw) = (dec(sp.read_varint()?), sp.read::<u8>()?);
             if bw > 64 {
                 return None;
             }

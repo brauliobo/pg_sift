@@ -1,11 +1,12 @@
 //! 48-byte `PreaggMeasure` exact int128, float8 compensated sum, NaN, and extrema-count math.
 
+use sift_abi::bytes::ByteReader;
 use sift_host::SiftError;
 
 use super::{
     MeasKind, SIFT_PM_COUNT_MASK, SIFT_PM_COUNT_SHIFT_MAX, SIFT_PM_COUNT_SHIFT_MIN, SIFT_PM_EXTREMA_MASK,
     SIFT_PM_HAS_NAN, SIFT_PM_HAS_NINF, SIFT_PM_HAS_NONNAN, SIFT_PM_HAS_PINF, SIFT_PM_IS_FLOAT, SIFT_PM_IS_NUM64,
-    SIFT_PM_SUM_NEG_ZERO, SIFT_PM_SUM_OVERFLOW, Span, corrupt,
+    SIFT_PM_SUM_NEG_ZERO, SIFT_PM_SUM_OVERFLOW, corrupt,
 };
 
 /// 48-byte preaggregate measure (`SiftPreaggMeasure`) preserving bit-exact
@@ -380,14 +381,14 @@ impl PreaggMeasure {
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        let mut sp = Span::new(bytes);
-        let count_nonnull = sp.read_u64_le().ok_or_else(|| corrupt("measure"))?;
-        let flags = sp.read_u32_le().ok_or_else(|| corrupt("measure"))?;
-        let scale_or_special = sp.read_u32_le().ok_or_else(|| corrupt("measure"))?;
-        let w0 = sp.read_u64_le().ok_or_else(|| corrupt("measure"))?;
-        let w1 = sp.read_u64_le().ok_or_else(|| corrupt("measure"))?;
-        let w2 = sp.read_u64_le().ok_or_else(|| corrupt("measure"))?;
-        let w3 = sp.read_u64_le().ok_or_else(|| corrupt("measure"))?;
+        let mut sp = ByteReader::new(bytes);
+        let count_nonnull = sp.read::<u64>().ok_or_else(|| corrupt("measure"))?;
+        let flags = sp.read::<u32>().ok_or_else(|| corrupt("measure"))?;
+        let scale_or_special = sp.read::<u32>().ok_or_else(|| corrupt("measure"))?;
+        let w0 = sp.read::<u64>().ok_or_else(|| corrupt("measure"))?;
+        let w1 = sp.read::<u64>().ok_or_else(|| corrupt("measure"))?;
+        let w2 = sp.read::<u64>().ok_or_else(|| corrupt("measure"))?;
+        let w3 = sp.read::<u64>().ok_or_else(|| corrupt("measure"))?;
         Ok(Self { count_nonnull, flags, scale_or_special, words: [w0, w1, w2, w3] })
     }
 

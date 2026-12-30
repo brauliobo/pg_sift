@@ -11,6 +11,7 @@ pub(crate) use args::{AosCellLayout, DecodeScratch};
 pub(crate) mod compact_aos;
 mod prefilter;
 mod streams;
+use sift_abi::bytes::ByteReader;
 pub(crate) use streams::{decode_five_bins_flat, ensure_aos_bins_flat, ensure_aos_meas_flat};
 use streams::{unpack_aos_present, unpack_dist_stream_flat};
 
@@ -38,7 +39,7 @@ use crate::wire::cube::compact_gran_unpack_into;
 use crate::wire::{
     DimKind, MeasKind, PreaggBins, PreaggCubeDesc, PreaggDistRef, PreaggElemEnum, PreaggGroupHdr, PreaggMeasure,
     PreaggSketchRef, SIFT_PAG_NBINS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT,
-    SIFT_PM_IS_FLOAT, SIFT_PREAGG_MAX_MEAS, Span, corrupt,
+    SIFT_PM_IS_FLOAT, SIFT_PREAGG_MAX_MEAS, corrupt,
 };
 use compact_aos::{unpack_fact_body_into_aos, unpack_sketch_body_into_aos};
 
@@ -601,8 +602,8 @@ where
         return Ok(SoaAosUnpackResult { ncells: 0, pruned_all: false, budget_exceeded: false, stats });
     }
     let layout = AosCellLayout::from_cube(cd);
-    let mut sp = Span::new(wire);
-    let slice_kind = sp.read_u8().ok_or_else(|| corrupt("soa slice kind"))?;
+    let mut sp = ByteReader::new(wire);
+    let slice_kind = sp.read::<u8>().ok_or_else(|| corrupt("soa slice kind"))?;
     if slice_kind == SIFT_SOA_SLICE_ROW {
         if compact_aos::row_slice_exceeds_budget(spec, sp.remaining()) {
             return Ok(SoaAosUnpackResult { ncells: 0, pruned_all: false, budget_exceeded: true, stats });

@@ -1,6 +1,7 @@
 //! Flat-buffer AoS stream decoders (bins, measures, distinct refs, present records)
 //! with optional sparse selection (`sel`).
 
+use sift_abi::bytes::ByteReader;
 use sift_host::SiftError;
 
 use super::{
@@ -17,15 +18,14 @@ use crate::soa::pack::{SIFT_SOA_STR_BINS, SIFT_SOA_STR_ROWS, str_meas};
 use crate::soa::prune::SoaDecodeStats;
 use crate::soa_read::{DecodedStreamEntry, resolve_stream_fast, unpack_meas_stream_scratch};
 use crate::wire::{
-    PreaggCubeDesc, PreaggDistRef, PreaggMeasure, SIFT_PAG_NBINS, SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, Span,
-    corrupt,
+    PreaggCubeDesc, PreaggDistRef, PreaggMeasure, SIFT_PAG_NBINS, SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, corrupt,
 };
 
 /// Decodes 4 (when `elide_b.is_some()`) or 5 bin sub-vectors into `bv` (`5 * np`) and writes
 /// all 5 `u32` bins per present cell in a single pass over `aos_blk` with hoisted bounds checks.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn decode_five_bins_flat(
-    sp: &mut Span<'_>,
+    sp: &mut ByteReader<'_>,
     n: usize,
     np: usize,
     present: Option<&[u8]>,
@@ -69,7 +69,7 @@ pub(crate) fn decode_five_bins_flat(
         true
     }
     let nstreams = SIFT_PAG_NBINS - usize::from(elide_b.is_some());
-    let decode_streams = |sp: &mut Span<'_>, bv: &mut Vec<u64>, stride: usize, sel_p: Option<&[u32]>| -> bool {
+    let decode_streams = |sp: &mut ByteReader<'_>, bv: &mut Vec<u64>, stride: usize, sel_p: Option<&[u32]>| -> bool {
         let len = nstreams * stride;
         if bv.len() < len {
             bv.resize(len, 0);
@@ -247,7 +247,7 @@ fn unpack_bins_stream_flat(
     if data.is_empty() {
         return true;
     }
-    let mut sp = Span::new(data);
+    let mut sp = ByteReader::new(data);
     let Some(elide_b) = compact_aos::parse_bins_elide_codec(&mut sp, codec) else {
         return false;
     };
@@ -411,7 +411,7 @@ pub(crate) fn ensure_aos_meas_flat(
     Ok(())
 }
 
-fn read_dist_modes(sp: &mut Span<'_>, np: usize, tmp: &mut Vec<u64>) -> Option<(Option<u64>, bool, bool)> {
+fn read_dist_modes(sp: &mut ByteReader<'_>, np: usize, tmp: &mut Vec<u64>) -> Option<(Option<u64>, bool, bool)> {
     let const_mode = peek_sub_vec_const(sp, false)?;
     if let Some(m) = const_mode {
         return Some((Some(m), m == u64::from(SIFT_PDIST_INLINE_I64), m == u64::from(SIFT_PDIST_INLINE_U32)));
@@ -432,7 +432,7 @@ fn read_dist_modes(sp: &mut Span<'_>, np: usize, tmp: &mut Vec<u64>) -> Option<(
 }
 
 fn read_dist_opt_subvec(
-    sp: &mut Span<'_>,
+    sp: &mut ByteReader<'_>,
     np: usize,
     sel_p: Option<&[u32]>,
     buf: &mut Vec<u64>,
@@ -453,7 +453,7 @@ fn read_dist_opt_subvec(
 }
 
 fn read_dist_lens_and_cnts(
-    sp: &mut Span<'_>,
+    sp: &mut ByteReader<'_>,
     np: usize,
     sel_k: Option<usize>,
     has_lens: bool,
@@ -482,7 +482,7 @@ pub(super) fn unpack_dist_stream_flat(
     let d_off = layout.dists_off + slot * PreaggDistRef::WIRE_SIZE;
     let out_n = sel.map_or(n, |s| s.len());
     assert!(aos_blk.len() == out_n * csize && csize >= d_off + PreaggDistRef::WIRE_SIZE);
-    let mut sp = Span::new(data);
+    let mut sp = ByteReader::new(data);
 
     // Sparse path: avoid expanding the n-bit bitmap and decode only selected present cells.
     if let Some(sel_sl) = sel
@@ -623,7 +623,7 @@ pub(super) fn unpack_aos_present(
     aos_blk: &mut [u8],
     csize: usize,
     errs: (&'static str, &'static str, &'static str),
-    mut f: impl FnMut(&mut Span<'_>, &mut [u8]) -> Option<()>,
+    mut f: impl FnMut(&mut ByteReader<'_>, &mut [u8]) -> Option<()>,
 ) -> Result<(), SiftError> {
     if let Some(sel_sl) = sel {
         let mut si = 0usize;

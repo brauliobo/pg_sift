@@ -14,6 +14,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
+use sift_abi::bytes::read_u32_le;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_fsm::wire::{SIFT_FSM_NCLASSES, SIFT_FSM_WINDOW_CLASSES, SiftFsmExtent};
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
@@ -163,10 +164,6 @@ fn coalesce_into_classes(data: &[SiftFsmExtent]) -> Result<[Vec<SiftFsmExtent>; 
         byclass[cls].push(SiftFsmExtent { start: p.start, nblocks: p.nblocks, fence: 0 });
     }
     Ok(byclass)
-}
-#[inline]
-fn read_u32_le(buf: &[u8], off: usize) -> u32 {
-    u32::from_ne_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
 }
 pub unsafe fn sift_rs_fsm_coalesce_window(
     ctx: *mut CFsmCtx,

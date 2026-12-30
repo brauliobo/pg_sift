@@ -292,8 +292,8 @@ pub(crate) unsafe fn sift_rs_scope_list_meas_read(
         let nenums = raw[off + 9];
         let wpad = u16::from_le_bytes([raw[off + 10], raw[off + 11]]);
         let enum_complete_mask = u32::from_le_bytes([raw[off + 12], raw[off + 13], raw[off + 14], raw[off + 15]]);
-        let cut0 = f64::from_bits(crate::guard::read_le_u64(raw, off + 16));
-        let cut1 = f64::from_bits(crate::guard::read_le_u64(raw, off + 24));
+        let cut0 = f64::from_bits(sift_abi::bytes::u64_at(raw, off + 16));
+        let cut1 = f64::from_bits(sift_abi::bytes::u64_at(raw, off + 24));
         off += 32;
         let cap = SIFT_SCOPE_MEAS_CAP as u16;
         if val_leaf == parent_leaf
