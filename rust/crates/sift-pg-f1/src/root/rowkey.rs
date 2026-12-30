@@ -12,7 +12,7 @@ use sift_abi::handles::Tuplestorestate;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
-const DEAD_SHARE_MAX: usize = 256 * 1024;
+const DEAD_SHARE_MAX: usize = 4 << 20;
 struct DeadShareState {
     registered: bool,
     heap: u32,

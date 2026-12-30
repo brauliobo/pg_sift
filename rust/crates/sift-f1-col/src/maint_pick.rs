@@ -9,7 +9,7 @@ use std::collections::{HashSet, VecDeque};
 use crate::maint::DvMove;
 
 /// Maximum settled segment generations tracked per index cut.
-pub(crate) const SETTLED_MAX: usize = 2 * 1024;
+pub(crate) const SETTLED_MAX: usize = 2 * sift_abi::format::MAX_DIRECTORY_SEGMENTS;
 
 /// Cut-budget fingerprint that invalidates settled merge generations when changed.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Default)]

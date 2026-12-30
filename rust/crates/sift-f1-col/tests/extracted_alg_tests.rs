@@ -1,9 +1,11 @@
+use sift_abi::format::MAX_DIRECTORY_SEGMENTS;
 use sift_abi::pg::{DATEOID, FLOAT8OID, INT4OID, INT8OID, TEXTOID};
 use sift_f1_col::build_choose::{
     COLB_BTREE, COLB_HEAP, COLB_OLD, PickSim, choose_source, clamp_us, heap_floor_us, key_type_ordered, old_us,
     price_files,
 };
 use sift_f1_col::key_ranges::{cut_ranges, isolate_ranges, range_of_key};
+use sift_f1_col::maint_pick::{SettledCut, SettledState};
 use sift_f1_col::scan_cost::{combine_scan_cost, range_meets_i64};
 use sift_f1_col::unnest::{apply_need, need_met};
 
@@ -95,4 +97,15 @@ fn scan_cost_and_range_meets() {
     assert!(range_meets_i64(0, 100, Some(&set), 11, 15));
     assert!(!range_meets_i64(0, 100, Some(&set), 13, 17));
     assert!(!range_meets_i64(0, 100, Some(&[]), 0, 100));
+}
+
+#[test]
+fn settled_ring_holds_two_full_directories() {
+    let (index, cut, kept) = (7, SettledCut::default(), 2 * MAX_DIRECTORY_SEGMENTS as u64);
+    let mut settled = SettledState::new();
+    settled.settle(index, cut, 0..kept);
+    assert!(settled.is_settled(index, cut, 0..kept));
+    settled.settle(index, cut, kept..=kept);
+    assert!(!settled.is_settled(index, cut, 0..1));
+    assert!(settled.is_settled(index, cut, 1..=kept));
 }
