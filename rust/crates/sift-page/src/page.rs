@@ -4,10 +4,14 @@
 
 use sift_host::SiftError;
 
-use crate::le;
+use sift_abi::bytes::{put_u16_at, put_u32_at, put_u64_at, try_u16_at, u16_at, u32_at, u64_at};
 
 /// PostgreSQL block size required by Sift (8192 bytes).
 pub use sift_abi::pg::BLCKSZ;
+const PD_LOWER: usize = 12;
+const PD_UPPER: usize = 14;
+const PD_SPECIAL: usize = 16;
+const PD_PAGESIZE_VERSION: usize = 18;
 /// Standard PostgreSQL page layout version (`PG_PAGE_LAYOUT_VERSION`).
 pub(crate) const PG_PAGE_LAYOUT_VERSION: u16 = 4;
 /// Encoded `pd_pagesize_version` for 8192-byte pages (`(BLCKSZ & 0xFF00) | 4`).
@@ -19,7 +23,7 @@ pub const SIFT_METAPAGE_BLKNO: u32 = 0;
 pub const SIFT_FSM_BLKNO: u32 = 1;
 /// Format 2 page lock floor (non-block lock namespace above F1 locks 0..6).
 pub const SIFT_F2_LOCK_FLOOR: u32 = 0xFFFF_6000;
-/// Sentinel matching any partition ID during `PageReader::expect`.
+/// Sentinel matching any partition ID during `PageReader::check_header`.
 pub const SIFT_PART_ID_ANY: u32 = u32::MAX;
 /// Maximum pages registered in one PostgreSQL GenericXLog transaction.
 pub const MAX_GENERIC_XLOG_PAGES: usize = 4;
@@ -200,28 +204,28 @@ impl PgPageHeader {
 
     pub fn decode(page: &[u8; BLCKSZ]) -> Self {
         Self {
-            pd_lsn_xlogid: le::u32_at(page, 0),
-            pd_lsn_xrecoff: le::u32_at(page, 4),
-            pd_checksum: le::u16_at(page, 8),
-            pd_flags: le::u16_at(page, 10),
-            pd_lower: le::u16_at(page, 12),
-            pd_upper: le::u16_at(page, 14),
-            pd_special: le::u16_at(page, 16),
-            pd_pagesize_version: le::u16_at(page, 18),
-            pd_prune_xid: le::u32_at(page, 20),
+            pd_lsn_xlogid: u32_at(page, 0),
+            pd_lsn_xrecoff: u32_at(page, 4),
+            pd_checksum: u16_at(page, 8),
+            pd_flags: u16_at(page, 10),
+            pd_lower: u16_at(page, 12),
+            pd_upper: u16_at(page, 14),
+            pd_special: u16_at(page, 16),
+            pd_pagesize_version: u16_at(page, 18),
+            pd_prune_xid: u32_at(page, 20),
         }
     }
 
     pub fn encode(&self, page: &mut [u8; BLCKSZ]) {
-        le::put_u32_at(page, 0, self.pd_lsn_xlogid);
-        le::put_u32_at(page, 4, self.pd_lsn_xrecoff);
-        le::put_u16_at(page, 8, self.pd_checksum);
-        le::put_u16_at(page, 10, self.pd_flags);
-        le::put_u16_at(page, 12, self.pd_lower);
-        le::put_u16_at(page, 14, self.pd_upper);
-        le::put_u16_at(page, 16, self.pd_special);
-        le::put_u16_at(page, 18, self.pd_pagesize_version);
-        le::put_u32_at(page, 20, self.pd_prune_xid);
+        put_u32_at(page, 0, self.pd_lsn_xlogid);
+        put_u32_at(page, 4, self.pd_lsn_xrecoff);
+        put_u16_at(page, 8, self.pd_checksum);
+        put_u16_at(page, 10, self.pd_flags);
+        put_u16_at(page, 12, self.pd_lower);
+        put_u16_at(page, 14, self.pd_upper);
+        put_u16_at(page, 16, self.pd_special);
+        put_u16_at(page, 18, self.pd_pagesize_version);
+        put_u32_at(page, 20, self.pd_prune_xid);
     }
 
     /// Combined 64-bit PostgreSQL LSN (`((uint64) xlogid << 32) | xrecoff`).
@@ -247,19 +251,19 @@ impl SiftPageOpaque {
     pub fn decode(page: &[u8; BLCKSZ]) -> Self {
         let base = SIFT_PAGE_SPECIAL_OFFSET;
         Self {
-            page_type: le::u16_at(page, base),
-            flags: le::u16_at(page, base + 2),
-            part_id: le::u32_at(page, base + 4),
-            generation: le::u64_at(page, base + 8),
+            page_type: u16_at(page, base),
+            flags: u16_at(page, base + 2),
+            part_id: u32_at(page, base + 4),
+            generation: u64_at(page, base + 8),
         }
     }
 
     pub fn encode(&self, page: &mut [u8; BLCKSZ]) {
         let base = SIFT_PAGE_SPECIAL_OFFSET;
-        le::put_u16_at(page, base, self.page_type);
-        le::put_u16_at(page, base + 2, self.flags);
-        le::put_u32_at(page, base + 4, self.part_id);
-        le::put_u64_at(page, base + 8, self.generation);
+        put_u16_at(page, base, self.page_type);
+        put_u16_at(page, base + 2, self.flags);
+        put_u32_at(page, base + 4, self.part_id);
+        put_u64_at(page, base + 8, self.generation);
     }
 
     #[inline]
@@ -268,47 +272,68 @@ impl SiftPageOpaque {
     }
 }
 
-/// Pure-Rust equivalent of `sift_page_layout_ok()` in `core/page.h`.
+/// Whether `pd_lower`, `pd_upper` and `pd_special` frame a page of ours. Only the root page of the
+/// allocator has bytes between `pd_upper` and the special space.
 pub fn page_layout_ok(page: &[u8; BLCKSZ]) -> bool {
-    let hdr = PgPageHeader::decode(page);
-    let special = SIFT_PAGE_SPECIAL_OFFSET as u16;
-    let data_off = SIFT_PAGE_DATA_OFFSET as u16;
-    if hdr.pd_special != special
-        || hdr.pd_lower < data_off
-        || hdr.pd_lower > hdr.pd_upper
-        || hdr.pd_upper > hdr.pd_special
-    {
-        return false;
-    }
-    if hdr.pd_upper != hdr.pd_special {
-        let opaque = SiftPageOpaque::decode(page);
-        if opaque.page_type != SiftPageType::FsmMeta as u16 {
-            return false;
-        }
-    }
-    true
+    let [lower, upper, special] = [PD_LOWER, PD_UPPER, PD_SPECIAL].map(|at| usize::from(u16_at(page, at)));
+    special == SIFT_PAGE_SPECIAL_OFFSET
+        && SIFT_PAGE_DATA_OFFSET <= lower
+        && lower <= upper
+        && upper <= special
+        && (upper == special || page_kind(page) == SiftPageType::FsmMeta as u16)
 }
 
-/// Computes `page_payload_crc` matching `src/core/f2/meta.c`:
-/// CRC32C over `[24 + 12 .. pd_lower)` followed by `[pd_upper .. pd_special)`.
-pub(crate) fn page_payload_crc(page: &[u8; BLCKSZ]) -> Option<u32> {
-    if !page_layout_ok(page) {
-        return None;
-    }
-    let hdr = PgPageHeader::decode(page);
-    let used = usize::from(hdr.pd_lower) - SIFT_PAGE_DATA_OFFSET;
-    if used < SIFT_PAGE_CRC_FROM {
-        return None;
-    }
-    let start = SIFT_PAGE_DATA_OFFSET + SIFT_PAGE_CRC_FROM;
-    let lower = usize::from(hdr.pd_lower);
-    let upper = usize::from(hdr.pd_upper);
-    let special = usize::from(hdr.pd_special);
+/// Bytes used after the page header; 0 for a page that is not initialized or cut off.
+#[inline]
+pub fn page_used(page: &[u8]) -> usize {
+    try_u16_at(page, PD_LOWER).map_or(0, |lower| usize::from(lower).saturating_sub(SIFT_PAGE_DATA_OFFSET))
+}
 
+/// Sets the bytes used after the page header, for callers that have checked the room.
+#[inline]
+pub fn page_set_used(page: &mut [u8], used: usize) {
+    put_u16_at(page, PD_LOWER, (SIFT_PAGE_DATA_OFFSET + used) as u16);
+}
+
+/// The page type of the special space.
+#[inline]
+pub fn page_kind(page: &[u8; BLCKSZ]) -> u16 {
+    u16_at(page, SIFT_PAGE_SPECIAL_OFFSET)
+}
+
+/// Turns any buffer into an empty page.
+pub fn page_init(page: &mut [u8; BLCKSZ], kind: u16, generation: u64, part_id: u32) {
+    page.fill(0);
+    put_u16_at(page, PD_LOWER, SIFT_PAGE_DATA_OFFSET as u16);
+    put_u16_at(page, PD_UPPER, SIFT_PAGE_SPECIAL_OFFSET as u16);
+    put_u16_at(page, PD_SPECIAL, SIFT_PAGE_SPECIAL_OFFSET as u16);
+    put_u16_at(page, PD_PAGESIZE_VERSION, PG_PAGESIZE_VERSION);
+    SiftPageOpaque { page_type: kind, flags: 0, part_id, generation }.encode(page);
+}
+
+/// CRC-32C of the used bytes behind the checksum field and of the bytes between `pd_upper` and the
+/// special space. `None` when the header frames no such bytes.
+fn page_checksum(page: &[u8; BLCKSZ]) -> Option<u32> {
+    if !page_layout_ok(page) || page_used(page) < SIFT_PAGE_CRC_FROM {
+        return None;
+    }
     let mut hasher = Crc32cHasher::new();
-    hasher.update(&page[start..lower]);
-    hasher.update(&page[upper..special]);
+    hasher.update(&page[SIFT_PAGE_DATA_OFFSET + SIFT_PAGE_CRC_FROM..usize::from(u16_at(page, PD_LOWER))]);
+    hasher.update(&page[usize::from(u16_at(page, PD_UPPER))..SIFT_PAGE_SPECIAL_OFFSET]);
     Some(hasher.finalize())
+}
+
+/// Stores the checksum of a Format 2 page. It cannot fail, so it may run in a critical section: a page
+/// whose header frames no payload gets none, and `page_sum_ok` refuses such a page whatever it holds.
+pub fn page_seal(page: &mut [u8; BLCKSZ]) {
+    if let Some(sum) = page_checksum(page) {
+        put_u32_at(page, SIFT_PAGE_DATA_OFFSET + SIFT_PAGE_CRC_OFF, sum);
+    }
+}
+
+/// Whether a Format 2 page is framed and matches its checksum.
+pub fn page_sum_ok(page: &[u8; BLCKSZ]) -> bool {
+    page_checksum(page) == Some(u32_at(page, SIFT_PAGE_DATA_OFFSET + SIFT_PAGE_CRC_OFF))
 }
 
 /// Safe, bounds-checked read-only view over an 8 KiB Format 2 page.
@@ -383,12 +408,7 @@ impl<'a> PageReader<'a> {
 
     /// Verifies the standard Format 2 page CRC32C at `SIFT_PAGE_CRC_OFF` (`sift_page_sum_ok`).
     pub fn sum_ok(&self) -> bool {
-        let payload = self.payload();
-        if payload.len() < SIFT_PAGE_CRC_FROM {
-            return false;
-        }
-        let stored = le::u32_at(payload, SIFT_PAGE_CRC_OFF);
-        page_payload_crc(self.page) == Some(stored)
+        page_sum_ok(self.page)
     }
 
     /// Verifies standard Format 2 page checksum, returning `Err(CorruptIndex)` on mismatch.
@@ -406,18 +426,7 @@ impl<'a> PageReader<'a> {
     }
 
     /// Validates page type, generation, partition ID, and zero flags (`sift_page_expect`).
-    #[inline]
     pub fn check_header(
-        &self,
-        expected_type: SiftPageType,
-        expected_gen: u64,
-        expected_part_id: u32,
-    ) -> Result<(), SiftError> {
-        self.expect(expected_type, expected_gen, expected_part_id)
-    }
-
-    /// Validates page type, generation, partition ID, and zero flags (`sift_page_expect`).
-    pub fn expect(
         &self,
         expected_type: SiftPageType,
         expected_gen: u64,
@@ -449,21 +458,7 @@ pub struct PageWriter<'a> {
 impl<'a> PageWriter<'a> {
     /// Zeroes `page` and initializes a fresh Format 2 page (`sift_page_init_part`).
     pub fn init(page: &'a mut [u8; BLCKSZ], page_type: SiftPageType, generation: u64, part_id: u32) -> Self {
-        page.fill(0);
-        let hdr = PgPageHeader {
-            pd_lsn_xlogid: 0,
-            pd_lsn_xrecoff: 0,
-            pd_checksum: 0,
-            pd_flags: 0,
-            pd_lower: SIFT_PAGE_DATA_OFFSET as u16,
-            pd_upper: SIFT_PAGE_SPECIAL_OFFSET as u16,
-            pd_special: SIFT_PAGE_SPECIAL_OFFSET as u16,
-            pd_pagesize_version: PG_PAGESIZE_VERSION,
-            pd_prune_xid: 0,
-        };
-        hdr.encode(page);
-        let opaque = SiftPageOpaque { page_type: page_type as u16, flags: 0, part_id, generation };
-        opaque.encode(page);
+        page_init(page, page_type as u16, generation, part_id);
         Self { page }
     }
 
@@ -509,9 +504,7 @@ impl<'a> PageWriter<'a> {
         if used > max {
             return Err(SiftError::invalid(format!("page used length {used} exceeds payload capacity {max}")));
         }
-        let mut hdr = self.header();
-        hdr.pd_lower = (SIFT_PAGE_DATA_OFFSET + used) as u16;
-        hdr.encode(self.page);
+        page_set_used(self.page, used);
         Ok(())
     }
 
@@ -523,8 +516,7 @@ impl<'a> PageWriter<'a> {
             return Err(SiftError::invalid(format!("payload write [{}..{}) exceeds capacity {}", off, end, max)));
         }
         self.page[SIFT_PAGE_DATA_OFFSET + off..SIFT_PAGE_DATA_OFFSET + end].copy_from_slice(data);
-        let cur_used = usize::from(self.header().pd_lower) - SIFT_PAGE_DATA_OFFSET;
-        if end > cur_used {
+        if end > page_used(self.page) {
             self.set_used(end)?;
         }
         Ok(())
@@ -535,15 +527,14 @@ impl<'a> PageWriter<'a> {
         if self.opaque().page_type != SiftPageType::FsmMeta as u16 {
             return Err(SiftError::invalid("only SIFT_PT_FSM_META pages may lower pd_upper"));
         }
-        let mut hdr = self.header();
+        let hdr = self.header();
         if upper < usize::from(hdr.pd_lower) || upper > usize::from(hdr.pd_special) {
             return Err(SiftError::invalid(format!(
                 "pd_upper {upper} must lie within [{}..={}]",
                 hdr.pd_lower, hdr.pd_special
             )));
         }
-        hdr.pd_upper = upper as u16;
-        hdr.encode(self.page);
+        put_u16_at(self.page, PD_UPPER, upper as u16);
         Ok(())
     }
 
@@ -553,12 +544,12 @@ impl<'a> PageWriter<'a> {
         &mut self.page[usize::from(hdr.pd_upper)..usize::from(hdr.pd_special)]
     }
 
-    /// Seals standard Format 2 page CRC32C at payload offset `SIFT_PAGE_CRC_OFF` (`sift_page_seal`).
+    /// Stores the checksum of the page and returns it.
     pub fn seal(&mut self) -> Result<u32, SiftError> {
-        let crc = page_payload_crc(self.page)
+        let sum = page_checksum(self.page)
             .ok_or_else(|| SiftError::invalid("cannot seal Format 2 page with used < SIFT_PAGE_CRC_FROM"))?;
-        le::put_u32_at(self.page, SIFT_PAGE_DATA_OFFSET + SIFT_PAGE_CRC_OFF, crc);
-        Ok(crc)
+        put_u32_at(self.page, SIFT_PAGE_DATA_OFFSET + SIFT_PAGE_CRC_OFF, sum);
+        Ok(sum)
     }
 
     /// Seals Block 0 metapage `struct_size`, `pd_lower`, and `SiftMetaCommon.crc32c` (`sift_meta_seal`).
@@ -575,9 +566,9 @@ impl<'a> PageWriter<'a> {
             return Err(SiftError::invalid(format!("invalid metapage struct_size {struct_size}")));
         }
         self.set_used(struct_size)?;
-        le::put_u16_at(self.page, SIFT_PAGE_DATA_OFFSET + META_STRUCT_SIZE_OFF, struct_size as u16);
+        put_u16_at(self.page, SIFT_PAGE_DATA_OFFSET + META_STRUCT_SIZE_OFF, struct_size as u16);
         let crc = crc32c(&self.page[SIFT_PAGE_DATA_OFFSET + META_CRC_FROM..SIFT_PAGE_DATA_OFFSET + struct_size]);
-        le::put_u32_at(self.page, SIFT_PAGE_DATA_OFFSET + META_CRC_OFF, crc);
+        put_u32_at(self.page, SIFT_PAGE_DATA_OFFSET + META_CRC_OFF, crc);
         Ok(crc)
     }
 }

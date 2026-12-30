@@ -70,48 +70,10 @@ pub const fn hash_combine64(h: u64, v: u64) -> u64 {
     h ^ v.wrapping_add(SIFT_FIB64).wrapping_add(h << 6).wrapping_add(h >> 2)
 }
 
-const CRC32C_POLY: u32 = 0x82F6_3B78;
-
-const fn crc32c_step(c: u32) -> u32 {
-    if (c & 1) != 0 { (c >> 1) ^ CRC32C_POLY } else { c >> 1 }
-}
-
-const CRC32C_TABLE: [u32; 256] = {
-    let mut table = [0u32; 256];
-    let mut i = 0usize;
-    loop {
-        if i == 256 {
-            break;
-        }
-        let c = i as u32;
-        let c = crc32c_step(crc32c_step(crc32c_step(crc32c_step(c))));
-        table[i] = crc32c_step(crc32c_step(crc32c_step(crc32c_step(c))));
-        i += 1;
-    }
-    table
-};
-
-/// Updates a raw (unfinalized, `0xFFFF_FFFF`-seeded) Castagnoli CRC-32C state over `data`.
+/// The bit of the heap block of a tuple id in a 64-bit bloom filter.
 #[inline]
-pub const fn crc32c_update(mut state: u32, mut data: &[u8]) -> u32 {
-    while let Some((&b, rest)) = data.split_first() {
-        state = (state >> 8) ^ CRC32C_TABLE[((state as u8) ^ b) as usize];
-        data = rest;
-    }
-    state
-}
-
-/// Continues a finalized Castagnoli CRC-32C checksum over `data`
-/// (`crc32c_extend(0, data) == crc32c(data)`).
-#[inline]
-pub const fn crc32c_extend(crc: u32, data: &[u8]) -> u32 {
-    !crc32c_update(!crc, data)
-}
-
-/// Computes PostgreSQL-compatible Castagnoli CRC-32C (`INIT_CRC32C`/`COMP_CRC32C`/`FIN_CRC32C`).
-#[inline]
-pub const fn crc32c(data: &[u8]) -> u32 {
-    !crc32c_update(!0u32, data)
+pub const fn tid_block_bit(tid: u64) -> u64 {
+    1 << ((tid >> 16).wrapping_mul(SIFT_FIB64) >> 58)
 }
 
 /// Fast non-cryptographic word-folding hasher (`FxHash`).

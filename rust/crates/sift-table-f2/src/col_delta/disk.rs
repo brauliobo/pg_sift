@@ -354,7 +354,7 @@ pub const fn promote_fits_v2(npages: usize, ncov: usize) -> bool {
 pub fn init_v2_dir_page_payload(page: &mut [u8], next_dir_blk: u32, pages_before: u32, part_id: u32) {
     use crate::col_delta::dir_cov::{
         COV_HDR_SIZE, CovHdr, DIR_HDR_SIZE, DirHdr, PAGE_DATA_OFF, SIFT_CDCOV_MAGIC, SIFT_CDDIR_HAS_COV,
-        SIFT_CDDIR_VER_V2, page_set_used,
+        SIFT_CDDIR_VER_V2,
     };
     const SIFT_CDDIR_MAGIC: u32 = 0x4344_4452;
     if page.len() < PAGE_DATA_OFF + DIR_HDR_SIZE + COV_HDR_SIZE {
@@ -376,5 +376,5 @@ pub fn init_v2_dir_page_payload(page: &mut [u8], next_dir_blk: u32, pages_before
     h.encode_le(&mut page[PAGE_DATA_OFF..PAGE_DATA_OFF + DIR_HDR_SIZE]);
     let ch = CovHdr { magic: SIFT_CDCOV_MAGIC, ncov: 0, cov_crc: 0, flags: 0 };
     ch.encode_le(&mut page[PAGE_DATA_OFF + DIR_HDR_SIZE..PAGE_DATA_OFF + DIR_HDR_SIZE + COV_HDR_SIZE]);
-    page_set_used(page, DIR_HDR_SIZE + COV_HDR_SIZE);
+    sift_f2_wire::page::page_set_used(page, DIR_HDR_SIZE + COV_HDR_SIZE);
 }

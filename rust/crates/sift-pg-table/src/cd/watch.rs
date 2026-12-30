@@ -16,9 +16,7 @@ use sift_table_f2::col_delta::dir_cov::PAGE_DATA_OFF;
 use sift_table_f2::col_delta::watch_exec::{
     WalkAnchor, WalkReverseHost, WatchDirEntry, WatchReadHost, WatchSnapshot, run_walk_reverse, run_watch_read,
 };
-use sift_table_f2::col_delta::{
-    WatchFields, WatchHeadSeenRaw, watch_compute_head_seen, watch_matches_fields, watch_page_used,
-};
+use sift_table_f2::col_delta::{WatchFields, WatchHeadSeenRaw, watch_compute_head_seen, watch_matches_fields};
 /// C-ABI layout matching `SiftColDeltaWatchRead` (`src/table/f2/col_delta/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -123,7 +121,7 @@ pub unsafe fn sift_rs_col_delta_watch_set(
         if page.is_empty() {
             return;
         }
-        let used = watch_page_used(page);
+        let used = sift_f2_wire::page::page_used(page) as u32;
         sift_col_delta_watch_cover(w, r, anchor_npages, read.last_blk, read.last, used);
     }
 }

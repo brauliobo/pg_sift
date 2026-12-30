@@ -1,4 +1,5 @@
 use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
+pub(crate) use sift_abi::hash::tid_block_bit;
 use sift_abi::pg::BLCKSZ;
 pub mod stamp;
 use crate::f2::storage::abi::base::CPendDelRec;
@@ -67,12 +68,6 @@ pub use crate::f2::storage::l0::del::pg::{
     sift_r3_pend_clear_prev_try, sift_r3_pend_count_read, sift_r3_pend_global_vis_removable_xid,
     sift_r3_pend_release_until_quiet, sift_r3_pend_wal_conflict_try,
 };
-#[inline]
-pub(crate) fn tid_block_bit(tid: u64) -> u64 {
-    let blk = tid >> 16;
-    let h = blk.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58;
-    1u64 << (h & 63)
-}
 #[inline]
 fn pd_held(page: *const u8) -> usize {
     let used = unsafe { sift_r3_del_page_get_used(page) } as usize;

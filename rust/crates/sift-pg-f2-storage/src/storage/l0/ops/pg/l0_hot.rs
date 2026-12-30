@@ -47,7 +47,7 @@ use sift_abi::HostRel;
 use sift_abi::handles::SiftPartitionEntry;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_l0::l0_wire::slab_page_lsn;
-use sift_f2_wire::page_ops::page_get_used;
+use sift_f2_wire::page::page_used;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 /* ---- Pure-Rust Hot settle / write / flush orchestration ---- */
@@ -205,7 +205,7 @@ pub(super) fn dir_flush_stamp(rel: &HostRel, part_id: u32, anchor: u32) -> Resul
     for page in SlabWalk::new(rel, part_id, anchor) {
         let page = page?;
         stamp.lsn = stamp.lsn.wrapping_add(slab_page_lsn(page.bytes()));
-        stamp.used += u64::from(page_get_used(page.bytes()));
+        stamp.used += page_used(page.bytes()) as u64;
         stamp.rows += u64::from(page.header.page_rows);
         stamp.pages += 1;
     }

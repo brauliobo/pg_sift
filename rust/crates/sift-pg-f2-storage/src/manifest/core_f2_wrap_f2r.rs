@@ -461,12 +461,6 @@ pub(crate) fn sift_f2r_pg_ios_pace_and_progress(op: c_int, n: u32) {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2r_pg_page_init(page: *mut u8, ptype: u16, generation: u64) {
-    unsafe {
-        crate::f2::manifest::page_init_part(&mut *page.cast::<[u8; SIFT_RS_BLCKSZ]>(), ptype, generation, 0);
-    }
-}
-#[inline]
 pub(crate) unsafe fn sift_f2r_pg_blk_pin_try(
     rel: *mut HostRel,
     blk: u32,

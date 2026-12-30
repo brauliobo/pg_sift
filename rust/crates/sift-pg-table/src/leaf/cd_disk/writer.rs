@@ -1,38 +1,7 @@
 use crate::leaf::cd_disk::*;
 use crate::leaf::dispatch::cd::*;
+use sift_f2_wire::page::page_seal;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-/* ---- CDDIR page helpers (`cd_dir_cov.rs`) ---- */
-pub unsafe fn cdd_page_layout_info(
-    pg: *const c_char,
-    lok: *mut bool,
-    pt: *mut u8,
-    pf: *mut u8,
-    used: &mut u32,
-    sok: *mut bool,
-    dp: &mut *const u8,
-) {
-    unsafe {
-        let info = cd_page_inspect(pg.cast());
-        *lok = info.layout_ok;
-        *pt = info.pt as u8;
-        *pf = info.fl;
-        *used = info.used;
-        *sok = info.sum_ok;
-        *dp = pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE);
-    }
-}
-pub unsafe fn cdd_page_init(pg: *mut c_char, gen_id: u64, pid: u32) {
-    unsafe { cd_page_init_part(pg.cast(), u32::from(SIFT_PT_COL_DELTA_DIR), gen_id, pid) };
-}
-pub unsafe fn cdd_page_data_mut(pg: *mut c_char) -> *mut u8 {
-    unsafe { pg.cast::<u8>().add(SIFT_PAGE_HDR_SIZE) }
-}
-pub unsafe fn cdd_page_set_used_and_seal(pg: *mut c_char, used: u32) {
-    unsafe { cd_page_seal_used(pg.cast(), used) };
-}
-pub const fn cdd_page_payload_cap() -> usize {
-    SIFT_PAGE_PAYLOAD
-}
 pub unsafe fn cdd_read_page_try(
     fn_ptr: unsafe extern "C" fn(*mut c_void, u32, *mut c_char) -> *const c_char,
     ctx: *mut c_void,
@@ -333,7 +302,7 @@ pub(super) unsafe fn dd_op_rs(ctx: *mut c_void, op: c_int, a_p: *mut CDiskOpArg,
                             let fp = p.byte_add(SIFT_PAGE_HDR_SIZE + 6).cast::<u16>();
                             fp.write_unaligned(fp.read_unaligned() & !SIFT_CDDIR_CHAIN_MASK);
                             p.byte_add(SIFT_PAGE_HDR_SIZE + 28).cast::<u32>().write_unaligned(INVALID_BLOCK_NUMBER);
-                            cd_page_seal(p.cast());
+                            page_seal(&mut *p.cast());
                         }
                         cd_xlog_done(xlog.as_mut_ptr().cast())?;
                         x.hbuf = 0;

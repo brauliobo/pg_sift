@@ -4,7 +4,7 @@ use crate::cd::dir_cov_pg::{
     ERR_LONG, ERR_SHORT, ERR_SPAN, SIFT_CDCOV_PAGE_CAP, SIFT_CDDIR_MAX_ENTRIES, sift_cddir_cov_extract_page,
     sift_cddir_cov_extract_records, sift_cddir_cov_page_hdr, sift_cddir_cov_page_items, sift_cddir_cov_sort_merge,
     sift_cddir_entry_of_page, sift_cddir_page_is_v2, sift_cddir_page_span, sift_col_delta_check_link,
-    sift_col_delta_page_check, sift_r3_cdd_extract_blk_try, sift_r3_cdd_page_payload_cap, sift_r3_cdd_read_page_try,
+    sift_col_delta_page_check, sift_r3_cdd_extract_blk_try, sift_r3_cdd_read_page_try,
     sift_rs_decode_cd_page_prev_xids,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
@@ -164,7 +164,7 @@ pub unsafe fn sift_rs_cddir_cov_chunk_take(
     first_ord: u32,
 ) -> Result<(*mut CSiftCdCoverage, u32, c_int), sift_host::SiftError> {
     unsafe {
-        let payload_cap = sift_r3_cdd_page_payload_cap();
+        let payload_cap = sift_f2_wire::page::SIFT_PAGE_PAYLOAD;
         let mut take = n.min(SIFT_CDDIR_MAX_ENTRIES as i32);
         while take > 1 {
             let mut ncov = 0u32;
@@ -301,7 +301,7 @@ pub unsafe fn sift_rs_cddir_read_dir_chain(
                 break;
             }
             dir_blks.push(blk);
-            let dp = crate::cd::dir_cov_pg::cdd_page_data_ptr(p_ptr);
+            let dp = p_ptr.cast::<u8>().add(sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET);
             if !ent_ptr.is_null() {
                 let src_e = dp.add(size_of::<CSiftColDeltaDirHdr>()).cast::<CSiftColDeltaDirEntry>();
                 sift_pg_base::guard::copy_opt(src_e, ent_ptr.add(lo as usize), (hi - lo).max(0) as usize);

@@ -258,9 +258,7 @@ pub(crate) fn zeroize_bytes(buf: &mut [u8]) {
     core::hint::black_box(buf);
 }
 
-/// Continues a Castagnoli CRC32C checksum over `data` (`sift_tier_crc32c_extend`).
-/// `crc32c_extend(0, data)` equals `sift_f2_wire::page::crc32c(data)`.
-pub use sift_abi::hash::crc32c_extend;
+pub use sift_simd::agg::crc32c_extend;
 
 /// MurmurHash3 64-bit finalizer matching `sift_fmix64`.
 pub use sift_abi::hash::fmix64;

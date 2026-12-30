@@ -118,7 +118,6 @@
 6	fn	contains_bytes
 8	fn	copy_slice_to_host_out
 4	fn	cpoint_pk_tid
-3	fn	cpu_active
 4	fn	create_small_mcxt
 3	fn	crun_key
 9	fn	cseg_dict_impl
@@ -187,7 +186,6 @@
 3	fn	open_idx_op
 2	fn	opt_connect
 5	fn	opt_str
-8	fn	page_layout_ok
 2	fn	page_rec_analyze_tuple
 10	fn	pagg_w128_num_cb
 12	fn	peek_rollup

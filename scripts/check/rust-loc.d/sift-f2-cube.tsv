@@ -1,4 +1,4 @@
-7944
+7912
 +152	temporary: `Section` replaces the old section readers in the scope and storage crates, removed by the cube conversion
 +1	per-member SLC1 v2 list-cube for filtered member CTEs and member dims
 +44	SlcRangeSource trait and on-demand SLC1/SLPF/SLCD range-read helpers

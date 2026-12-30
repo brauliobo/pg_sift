@@ -11,7 +11,6 @@ pub use sift_pg_f2_storage::manifest::col_delta_overlay::iter::{
 };
 pub use sift_pg_f2_storage::manifest::col_delta_types::col_kind;
 pub use sift_pg_f2_storage::manifest::core_f2::sift_manifest_publish_unlock;
-pub use sift_pg_f2_storage::manifest::core_io::sift_page_seal;
 pub use sift_pg_f2_storage::manifest::fm::sift_r3_cache_delete_context;
 pub use sift_pg_f2_storage::manifest::fm_entry::{
     sift_cdi_patch_granule, sift_cdi_resize_elem_arr, sift_cdi_schema_parent, sift_cdi_walk_group,
@@ -28,7 +27,7 @@ pub use sift_pg_f2_storage::manifest::fsm::release_guard::{
     sift_uncommitted_guard_abort_quiet, sift_uncommitted_guard_disarm, sift_uncommitted_guard_finish,
     sift_uncommitted_guard_init,
 };
-pub use sift_pg_f2_storage::manifest::fsm::rt::{page_set_used, sift_fsm_alloc_below};
+pub use sift_pg_f2_storage::manifest::fsm::rt::sift_fsm_alloc_below;
 pub use sift_pg_f2_storage::manifest::fsm::rt_reclaim::sift_fsm_reclaim_maintenance;
 pub use sift_pg_f2_storage::manifest::fsm::rt_release::{
     sift_fsm_meta_pool_drain, sift_fsm_quarantine_backpressure_min, sift_fsm_reclaim, sift_fsm_reclaim_exclusive,
@@ -48,7 +47,7 @@ pub use sift_pg_f2_storage::manifest::prog_vm_rt::{
 };
 pub use sift_pg_f2_storage::manifest::rt::bulk::{sift_f2_chain_read, sift_f2_chain_write};
 pub use sift_pg_f2_storage::manifest::rt::inspect::sift_f2_inspect_free;
-pub use sift_pg_f2_storage::manifest::rt::io_meta::{sift_f2_track_metadata, sift_page_init_part, sift_xlog_done};
+pub use sift_pg_f2_storage::manifest::rt::io_meta::{sift_f2_track_metadata, sift_xlog_done};
 pub use sift_pg_f2_storage::manifest::sift_r3_current_mcxt;
 pub use sift_pg_f2_storage::storage::abi::granule::maxalign64;
 pub use sift_pg_f2_storage::storage::build::delta_hooks::sift_f2d_f24_ext_write_allowed;

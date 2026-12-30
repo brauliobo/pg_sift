@@ -1,5 +1,5 @@
 pub(super) use super::super::col_delta_idx::patch_next;
-use super::super::{err_from_buf, page_get_used, sift_r3_current_mcxt, sift_r3_pfree, try_alloc, try_realloc};
+use super::super::{err_from_buf, page_used, sift_r3_current_mcxt, sift_r3_pfree, try_alloc, try_realloc};
 use super::*;
 use crate::c::sift_host_check_interrupts;
 use crate::f2::manifest::col_delta_types::CSiftColDeltaPatch;
@@ -471,7 +471,7 @@ pub unsafe fn build_map(
                     &mut *c,
                     page,
                     0,
-                    page_get_used(page),
+                    page_used(page) as u32,
                     part_gen,
                     ngranules,
                     granule,

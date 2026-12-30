@@ -2,6 +2,7 @@
 //! `SiftL0Bounds`, varint/zigzag codecs, TID utilities, and MVCC visibility traits.
 
 pub use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
+pub use sift_abi::hash::tid_block_bit;
 use sift_host::SiftError;
 
 /// Order-preserving partition/row key bound width (`SIFT_BOUND_BYTES`).
@@ -49,14 +50,6 @@ pub const fn tid_block(tid: u64) -> u32 {
 #[inline]
 pub const fn tid_offset(tid: u64) -> u16 {
     (tid & 0xFFFF) as u16
-}
-
-/// Single-bit 64-bit Bloom signature for the heap block of `tid` (`sift_tid_block_bit`).
-#[inline]
-pub const fn tid_block_bit(tid: u64) -> u64 {
-    let blk = tid_block(tid) as u64;
-    let h = blk.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 58;
-    1u64 << (h & 63)
 }
 
 /// MurmurHash3 64-bit finalizer (`sift_fmix64`).

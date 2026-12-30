@@ -1,4 +1,4 @@
-use super::{INVALID_BLOCK_NUMBER, page_init_part, page_layout_ok, page_opaque_type, page_seal, page_set_used};
+use super::{INVALID_BLOCK_NUMBER, page_init, page_kind, page_layout_ok, page_seal, page_set_used};
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_manifest::wire::SiftColDeltaAnchor;
@@ -34,7 +34,7 @@ fn set_tail_data(page: &mut [u8; BLCKSZ], data: &CSiftPartTailPageData) {
 pub(crate) fn part_tail_apply(page: &mut [u8; BLCKSZ], r: &CSiftXlPartTailSet) {
     let old = tail_data(page);
     let (magic, version, flags, crc32c, pad, l0_bounds) = if r.is_new != 0 {
-        page_init_part(page, SiftPageType::PartTail as u16, r.pgen, r.part_id);
+        page_init(page, SiftPageType::PartTail as u16, r.pgen, r.part_id);
         (SIFT_PART_TAIL_MAGIC, SIFT_PART_TAIL_VER, 0, 0, 0, r.l0_bounds)
     } else {
         let bounds = if old.version >= SIFT_PART_TAIL_VER { r.l0_bounds } else { old.l0_bounds };
@@ -57,10 +57,7 @@ pub(crate) fn part_tail_apply(page: &mut [u8; BLCKSZ], r: &CSiftXlPartTailSet) {
         l0_bounds,
     };
     set_tail_data(page, &data);
-    page_set_used(
-        page,
-        if version >= SIFT_PART_TAIL_VER { SIFT_PART_TAIL_SIZE } else { SIFT_PART_TAIL_LEGACY_SIZE } as u32,
-    );
+    page_set_used(page, if version >= SIFT_PART_TAIL_VER { SIFT_PART_TAIL_SIZE } else { SIFT_PART_TAIL_LEGACY_SIZE });
     page_seal(page);
 }
 /// `page` is a whole page that this backend may write.
@@ -99,7 +96,7 @@ pub(crate) fn part_tail_check_redo_page(page: &[u8; BLCKSZ], part_id: u32) -> Re
     let op_pid = u32::from_ne_bytes([page[8180], page[8181], page[8182], page[8183]]);
     let pt = tail_data(page);
     if !page_layout_ok(page)
-        || page_opaque_type(page) != SiftPageType::PartTail as u16
+        || page_kind(page) != SiftPageType::PartTail as u16
         || op_pid != part_id
         || pt.magic != SIFT_PART_TAIL_MAGIC
         || (pt.version != SIFT_PART_TAIL_VER && pt.version != SIFT_PART_TAIL_VER_LEGACY)

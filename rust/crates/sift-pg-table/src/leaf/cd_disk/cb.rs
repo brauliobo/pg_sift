@@ -155,7 +155,7 @@ unsafe extern "C" fn disk_new_page_cb(
             if crate::leaf::cd_test_flag(c"legacy_delta_header") {
                 *h_flags &= !SIFT_CDPG_CHAIN_MASK;
                 *h_mask = 0;
-                crate::leaf::cd_page_seal(page.cast());
+                sift_f2_wire::page::page_seal(&mut *page.cast());
             }
             Ok(blk)
         })

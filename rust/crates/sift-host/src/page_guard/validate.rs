@@ -62,7 +62,7 @@ impl PageValidator for SiftPageValidator {
     }
 }
 
-use sift_abi::bytes::{read_u16_le, write_u16_le};
+use sift_abi::bytes::read_u16_le;
 
 #[inline]
 pub(crate) fn page_pd_lower(page: &[u8; SIFT_RS_BLCKSZ]) -> u16 {
@@ -82,32 +82,6 @@ pub(crate) fn page_pd_special(page: &[u8; SIFT_RS_BLCKSZ]) -> u16 {
 #[inline]
 fn page_opaque_type(page: &[u8; SIFT_RS_BLCKSZ]) -> u16 {
     read_u16_le(page, SIFT_PAGE_SPECIAL_OFFSET as usize)
-}
-
-/// Initializes a fresh Sift 8 KiB page header and `SiftPageOpaqueData` special space.
-pub fn init_sift_page(page: &mut [u8; SIFT_RS_BLCKSZ], page_type: u16, flags: u16, part_id: u32, generation: u64) {
-    page.fill(0);
-    write_u16_le(page, 12, SIFT_PAGE_DATA_OFFSET);
-    write_u16_le(page, 14, SIFT_PAGE_SPECIAL_OFFSET);
-    write_u16_le(page, 16, SIFT_PAGE_SPECIAL_OFFSET);
-    let sp = SIFT_PAGE_SPECIAL_OFFSET as usize;
-    page[sp..sp + 2].copy_from_slice(&page_type.to_le_bytes());
-    page[sp + 2..sp + 4].copy_from_slice(&flags.to_le_bytes());
-    page[sp + 4..sp + 8].copy_from_slice(&part_id.to_le_bytes());
-    page[sp + 8..sp + 16].copy_from_slice(&generation.to_le_bytes());
-}
-
-/// Updates `pd_lower` to `SIFT_PAGE_DATA_OFFSET + used`, checking bounds against `pd_upper`.
-pub fn set_page_used(page: &mut [u8; SIFT_RS_BLCKSZ], used: u16) -> Result<(), SiftError> {
-    let upper = page_pd_upper(page);
-    let lower = SIFT_PAGE_DATA_OFFSET
-        .checked_add(used)
-        .ok_or_else(|| SiftError::range(format!("page used length {used} overflows u16")))?;
-    if lower > upper {
-        return Err(SiftError::invariant(format!("pd_lower ({lower}) exceeds pd_upper ({upper})")));
-    }
-    write_u16_le(page, 12, lower);
-    Ok(())
 }
 
 /// Verifies `sift_page_layout_ok` (`core/page.h`) on a full page image.

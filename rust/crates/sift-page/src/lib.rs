@@ -6,6 +6,7 @@
 mod extents;
 mod layout;
 mod memory;
+pub mod page;
 mod read_ahead;
 mod reader;
 mod sink;

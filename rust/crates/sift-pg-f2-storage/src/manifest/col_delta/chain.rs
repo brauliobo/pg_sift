@@ -3,8 +3,8 @@ use crate::f2::manifest::col_delta_types::{CSiftColDeltaBatch, SIFT_CDPG_LEAVES,
 use crate::manifest::INVALID_BLOCK_NUMBER;
 use crate::manifest::col_delta::*;
 use crate::manifest::{
-    err_from_buf, internal_err, page_get_used, page_init_part, page_layout_ok, page_opaque_flags, page_opaque_type,
-    page_seal, page_set_used, page_sum_ok, sift_r3_current_mcxt, sift_r3_pfree, try_alloc, try_realloc,
+    SiftPageOpaque, err_from_buf, internal_err, page_init, page_kind, page_layout_ok, page_seal, page_set_used,
+    page_sum_ok, page_used, sift_r3_current_mcxt, sift_r3_pfree, try_alloc, try_realloc,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -89,9 +89,9 @@ pub unsafe fn sift_col_delta_page_init(page: *mut u8, pgen: u64, part_id: u32, p
         attnum_bloom: 0,
         tid_bloom: 0,
     };
-    page_init_part(buf, SiftPageType::ColDelta as u16, pgen, part_id);
+    page_init(buf, SiftPageType::ColDelta as u16, pgen, part_id);
     let _ = hdr.encode(&mut buf[SIFT_PAGE_DATA_OFFSET..SIFT_PAGE_DATA_OFFSET + size_of::<CSiftColDeltaPageData>()]);
-    page_set_used(buf, size_of::<CSiftColDeltaPageData>() as u32);
+    page_set_used(buf, size_of::<CSiftColDeltaPageData>());
     page_seal(buf);
 }
 fn decode_cd_page_hdr(page: &[u8; BLCKSZ]) -> CSiftColDeltaPageData {
@@ -148,7 +148,7 @@ pub unsafe fn sift_col_delta_page_append(page: *mut u8, b: *const CSiftColDeltaB
             if batch.nbytes == 0 { &[] } else { sift_pg_base::guard::opt_slice(batch.bytes, batch.nbytes as usize) };
         (buf, batch, payload)
     };
-    let used = page_get_used(buf) as usize;
+    let used = page_used(buf);
     let mut h = decode_cd_page_hdr(buf);
     if (h.flags & SIFT_CDPG_SEALED) != 0 || used + payload.len() > SIFT_PAGE_PAYLOAD {
         return false;
@@ -167,13 +167,13 @@ pub unsafe fn sift_col_delta_page_append(page: *mut u8, b: *const CSiftColDeltaB
         widen_xids(&mut h.min_xid, &mut h.max_xid, batch.max_xid);
     }
     encode_cd_page_hdr(buf, &h);
-    page_set_used(buf, (used + payload.len()) as u32);
+    page_set_used(buf, used + payload.len());
     page_seal(buf);
     true
 }
 fn check_records(page: &[u8; BLCKSZ], h: &CSiftColDeltaPageData) -> *const c_char {
     let mut seen = empty_batch();
-    let used = page_get_used(page) as usize;
+    let used = page_used(page);
     let mut rem = &page[SIFT_PAGE_DATA_OFFSET + size_of::<CSiftColDeltaPageData>()..SIFT_PAGE_DATA_OFFSET + used];
     let mut n: c_int = 0;
     while !rem.is_empty() {
@@ -215,7 +215,7 @@ pub unsafe extern "C" fn sift_rs_col_delta_page_summary(
     let _f = || {
         let (buf, out) = unsafe { (&*page.cast::<[u8; BLCKSZ]>(), &mut *seen) };
         *out = empty_batch();
-        let used = page_get_used(buf) as usize;
+        let used = page_used(buf);
         let mut rem = &buf[SIFT_PAGE_DATA_OFFSET + size_of::<CSiftColDeltaPageData>()..SIFT_PAGE_DATA_OFFSET + used];
         while !rem.is_empty() {
             let rh = SiftColDeltaEntryHdr::decode(rem)?;
@@ -234,10 +234,10 @@ pub unsafe extern "C" fn sift_col_delta_page_check(page: *const u8) -> *const c_
     if !page_layout_ok(buf) {
         return c"a page of the chain is not laid out as a page of the index".as_ptr();
     }
-    if page_opaque_type(buf) != SiftPageType::ColDelta as u16 || page_opaque_flags(buf) != 0 {
+    if page_kind(buf) != SiftPageType::ColDelta as u16 || SiftPageOpaque::decode(buf).flags != 0 {
         return c"a page of the chain is not a column delta page".as_ptr();
     }
-    if (page_get_used(buf) as usize) < size_of::<CSiftColDeltaPageData>() || !page_sum_ok(buf) {
+    if page_used(buf) < size_of::<CSiftColDeltaPageData>() || !page_sum_ok(buf) {
         return c"a page of the chain does not match its checksum".as_ptr();
     }
     let h = decode_cd_page_hdr(buf);

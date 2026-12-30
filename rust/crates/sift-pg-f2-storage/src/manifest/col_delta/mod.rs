@@ -14,7 +14,7 @@ use crate::f2::manifest::col_delta_types::{
 };
 use crate::f2::manifest::common::SIFT_COL_DELTA_MIN_LIVE_ATTRS;
 pub use crate::manifest::col_delta::chain::sift_col_delta_chain_free;
-use crate::manifest::{internal_err, sift_tid_block_bit};
+use crate::manifest::{internal_err, tid_block_bit};
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
@@ -308,7 +308,7 @@ fn bloom_of_hdr(b: &mut CSiftColDeltaBatch, h: &SiftColDeltaEntryHdr) {
         b.granule_hi = b.granule_hi.max(h.granule_id);
     }
     b.part_gen_bloom |= cd_part_bit(h.part_gen);
-    b.tid_bloom |= sift_tid_block_bit(hdr_tid(h));
+    b.tid_bloom |= tid_block_bit(hdr_tid(h));
     if (h.flags & SIFT_CDENT_FLAG_DIRTY_SCOPE) != 0 {
         b.page_flags |= SIFT_CDPG_DIRTY_SCOPE;
     }
@@ -323,7 +323,7 @@ fn bloom_of_hdr(b: &mut CSiftColDeltaBatch, h: &SiftColDeltaEntryHdr) {
 fn bloom_of_col(b: &mut CSiftColDeltaBatch, col: &CSiftColDeltaPatch) {
     b.attnum_bloom |= cd_att_bit(col.attnum);
     if col.attnum == SIFT_CD_ATT_TID_REMAP {
-        b.tid_bloom |= sift_tid_block_bit(col.val_bits);
+        b.tid_bloom |= tid_block_bit(col.val_bits);
     } else {
         b.page_flags |= SIFT_CDPG_LEAVES;
     }

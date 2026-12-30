@@ -4,9 +4,7 @@ use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use crate::guard::opt_slice;
 use crate::store::dirchain::{leaf_cap, root_cap};
 use crate::store::freelist::{alloc_blocks_below_rs, alloc_blocks_rs, free_blocks_below_rs};
-use crate::store::shims::{
-    sift_f1c_err_no_free_below_try, sift_f1c_init_page_image, sift_f1c_set_page_used, sift_f1c_write_new_pages_try,
-};
+use crate::store::shims::{sift_f1c_err_no_free_below_try, sift_f1c_write_new_pages_try};
 use crate::store::store::rel_name;
 use crate::store::types::{CSiftDirChain, CSiftDirPart, CSiftExtent, CSiftSegEntry, ChainRef, DirInner};
 use core::mem::size_of;
@@ -15,6 +13,7 @@ use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f1_store::dir_substrate::wire::SiftPageType;
 use sift_host::SiftError;
+use sift_page::page::{page_init, page_set_used};
 use std::collections::HashMap;
 const BELOW_STRICT: i32 = 0;
 const BELOW_DEFER: i32 = 2;
@@ -90,7 +89,7 @@ impl ChainOut {
         let slot = self.npending;
         self.pending_blks[slot] = blk;
 
-        sift_f1c_init_page_image(self.pending_imgs[slot].as_mut_ptr(), ptype as u16, self.version);
+        page_init(&mut self.pending_imgs[slot], ptype as u16, self.version, 0);
         self.npending += 1;
         Ok((blk, slot))
     }
@@ -109,8 +108,8 @@ impl ChainOut {
                 img.as_mut_ptr().add(dst_off),
                 byte_len,
             );
-            sift_f1c_set_page_used(img.as_mut_ptr(), 8 + byte_len as u32);
         }
+        page_set_used(img, 8 + byte_len);
         for item in &g[a..b] {
             self.refs.push(ChainRef {
                 blk,
@@ -166,8 +165,8 @@ impl ChainOut {
                 img.as_mut_ptr().add(dst_off),
                 byte_len,
             );
-            sift_f1c_set_page_used(img.as_mut_ptr(), 16 + byte_len as u32);
         }
+        page_set_used(img, 16 + byte_len);
         Ok(blk)
     }
     fn put_interiors(&mut self, inner: &mut Vec<ChainRef>, from: usize, to: usize) -> Result<(), SiftError> {

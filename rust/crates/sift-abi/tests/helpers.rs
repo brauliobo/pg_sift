@@ -11,10 +11,7 @@ use sift_abi::calendar::{
     DAYS_1970_TO_2000, civil_from_days, date_month, days_from_civil, floor_div, month_first_day, timestamp_month,
 };
 use sift_abi::float::{f8_cmp, f8_order, f64_order_i64, kahan_add};
-use sift_abi::hash::{
-    crc32c, crc32c_extend, crc32c_update, du64_mix, du64_pair_hash, fmix32, fmix64, fold64, hash_combine64, splitmix64,
-    splitmix64_mix,
-};
+use sift_abi::hash::{du64_mix, du64_pair_hash, fmix32, fmix64, fold64, hash_combine64, splitmix64, splitmix64_mix};
 use sift_abi::pg::{FROZEN_XID, USECS_PER_DAY};
 use sift_abi::varint::{get_varint_upto, put_varint, unzigzag, varint_len, zigzag};
 use sift_abi::xid::{
@@ -52,17 +49,6 @@ fn hashes_match_c() {
     assert_eq!(fmix32(0), 0);
     assert_eq!(fmix32(1), 0x514e_28b7);
     assert_ne!(hash_combine64(1, 2), hash_combine64(2, 1));
-}
-
-#[test]
-fn crc32c_matches_rfc3720_and_streaming() {
-    assert_eq!(crc32c(b""), 0);
-    assert_eq!(crc32c(b"123456789"), 0xE306_9283);
-    assert_eq!(crc32c_extend(0, b"123456789"), 0xE306_9283);
-    let partial = crc32c(b"1234");
-    assert_eq!(crc32c_extend(partial, b"56789"), 0xE306_9283);
-    let raw = crc32c_update(crc32c_update(!0u32, b"1234"), b"56789");
-    assert_eq!(!raw, 0xE306_9283);
 }
 
 #[test]

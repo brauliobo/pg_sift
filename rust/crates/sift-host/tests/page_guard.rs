@@ -1,7 +1,6 @@
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_host::{
     BlockNo, ExtentRange, MemHost, RelHandle, SIFT_PAGE_SPECIAL_OFFSET, SIFT_PT_FSM_META, SiftPageValidator, XlogGuard,
-    init_sift_page,
 };
 
 fn write_u16_le(page: &mut [u8; SIFT_RS_BLCKSZ], off: usize, val: u16) {
@@ -35,14 +34,14 @@ fn fsm_meta_allows_trailer_between_pd_upper_and_pd_special() {
     // Non-FSM page with pd_upper < pd_special must be rejected.
     let mut bad_tx = XlogGuard::start(&host, RelHandle::null()).unwrap();
     let s = bad_tx.register_full(BlockNo::new(2)).unwrap();
-    init_sift_page(bad_tx.page_mut(s), 34, 0, 0, 1);
+    sift_page::page::page_init(bad_tx.page_mut(s), 34, 1, 0);
     write_u16_le(bad_tx.page_mut(s), 14, SIFT_PAGE_SPECIAL_OFFSET - 64);
     assert!(bad_tx.commit(&SiftPageValidator).is_err());
 
     // FSM_META page with trailer below pd_special must succeed (full + delta).
     let mut tx = XlogGuard::start(&host, RelHandle::null()).unwrap();
     let s = tx.register_full(BlockNo::new(2)).unwrap();
-    init_sift_page(tx.page_mut(s), SIFT_PT_FSM_META, 0, 0, 1);
+    sift_page::page::page_init(tx.page_mut(s), SIFT_PT_FSM_META, 1, 0);
     write_u16_le(tx.page_mut(s), 14, SIFT_PAGE_SPECIAL_OFFSET - 64);
     let _p1 = tx.commit(&SiftPageValidator).unwrap();
 

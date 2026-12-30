@@ -10,10 +10,10 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::freelist_ops::try_alloc_page;
     pub(crate) use crate::store::host::{
         PG_BUF_EXCL, PG_BUF_SHARE, SIFT_METAPAGE_BLKNO, SIFT_PT_WBUFDATA, SIFT_PT_WBUFHEADER, SIFT_TOMB_LOCK_BLKNO,
-        buf_page_info, page_set_used, read_next_xid, rel_name_string, try_check_page, try_check_page_loop_bound,
-        try_edit_page_bytes, try_lock_page, try_raise_damage_data, try_read_buf, try_read_checked_buf, try_rel_nblocks,
-        try_xlog_edit_one, try_xlog_edit_two, try_xlog_finish, try_xlog_register, try_xlog_start, unlock_page,
-        visit_phase,
+        buf_page_info, page_mut, page_set_used, read_next_xid, rel_name_string, try_check_page,
+        try_check_page_loop_bound, try_edit_page_bytes, try_lock_page, try_raise_damage_data, try_read_buf,
+        try_read_checked_buf, try_rel_nblocks, try_xlog_edit_one, try_xlog_edit_two, try_xlog_finish,
+        try_xlog_register, try_xlog_start, unlock_page, visit_phase,
     };
     pub(crate) use crate::store::ops::{CSiftDirSnapshot, try_dir_reload, try_meta_update};
     pub(crate) use crate::store::store::try_store_new_gen;

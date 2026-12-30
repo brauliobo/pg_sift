@@ -21,11 +21,11 @@ have-zstd = ["sift-pg-base/have-zstd", "sift-pg-core/have-zstd", "sift-pg-agg-ex
 
 [dependencies]
 sift-abi.workspace = true
+sift-page.workspace = true
 sift-alloc.workspace = true
 sift-host.workspace = true
 sift-pg-base.workspace = true
 sift-pg-sys.workspace = true
-sift-page.workspace = true
 sift-pg-core.workspace = true
 sift-simd.workspace = true
 sift-pg-agg-exec.workspace = true

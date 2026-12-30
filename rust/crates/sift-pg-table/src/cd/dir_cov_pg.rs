@@ -17,6 +17,9 @@ use core::ptr;
 pub use sift_abi::pg::BLCKSZ;
 use sift_abi::xid::fxid_older;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_wire::page::{
+    SIFT_PAGE_DATA_OFFSET, SiftPageOpaque, page_init, page_layout_ok, page_seal, page_set_used, page_sum_ok, page_used,
+};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 const SIFT_CDDIR_VER_V2: u16 = 2;
 const SIFT_CDDIR_HAS_COV: u16 = 1 << 1;
@@ -60,9 +63,7 @@ pub struct CSiftColDeltaPageReader {
 }
 pub use crate::leaf::cd_disk::{
     cdd_extract_blk_try as sift_r3_cdd_extract_blk_try, cdd_inc_v2_neg_hits as sift_r3_cdd_inc_v2_neg_hits,
-    cdd_page_data_mut as sift_r3_cdd_page_data_mut, cdd_page_init as sift_r3_cdd_page_init,
-    cdd_page_layout_info as sift_r3_cdd_page_layout_info, cdd_page_payload_cap as sift_r3_cdd_page_payload_cap,
-    cdd_page_set_used_and_seal as sift_r3_cdd_page_set_used_and_seal, cdd_read_page_try as sift_r3_cdd_read_page_try,
+    cdd_read_page_try as sift_r3_cdd_read_page_try,
 };
 pub use sift_abi::ffi::CSiftExtent;
 use sift_pg_base::pg::externs::sift_pg_raise_status;
@@ -108,6 +109,11 @@ pub unsafe fn sift_cddir_entry_of_page(blk: u32, page: *const c_char) -> CSiftCo
     }
     entry_of_batch(blk, &seen)
 }
+unsafe fn seal_used(page: *mut c_char, used: usize) {
+    let page = unsafe { &mut *page.cast::<[u8; BLCKSZ]>() };
+    page_set_used(page, used);
+    page_seal(page);
+}
 pub unsafe extern "C" fn sift_cddir_page_init(
     page: *mut c_char,
     page_gen: u64,
@@ -116,8 +122,8 @@ pub unsafe extern "C" fn sift_cddir_page_init(
     pages_before: u32,
 ) {
     unsafe {
-        sift_r3_cdd_page_init(page, page_gen, part_id);
-        let h = sift_r3_cdd_page_data_mut(page).cast::<CSiftColDeltaDirHdr>();
+        page_init(&mut *page.cast(), SIFT_PT_COL_DELTA_DIR, page_gen, part_id);
+        let h = page.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET).cast::<CSiftColDeltaDirHdr>();
         *h = CSiftColDeltaDirHdr {
             magic: SIFT_CDDIR_MAGIC,
             version: SIFT_CDDIR_VER,
@@ -131,7 +137,7 @@ pub unsafe extern "C" fn sift_cddir_page_init(
             min_xid: 0,
             max_xid: 0,
         };
-        sift_r3_cdd_page_set_used_and_seal(page, size_of::<CSiftColDeltaDirHdr>() as u32);
+        seal_used(page, size_of::<CSiftColDeltaDirHdr>());
     }
 }
 #[inline]
@@ -147,7 +153,7 @@ fn widen_xids(h: &mut CSiftColDeltaDirHdr, lo: u64, hi: u64) {
 #[inline]
 unsafe fn upgrade_dir_mask(page: *mut c_char) {
     unsafe {
-        let data = sift_r3_cdd_page_data_mut(page);
+        let data = page.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET);
         let h = &mut *data.cast::<CSiftColDeltaDirHdr>();
         if (h.flags & SIFT_CDDIR_CHAIN_MASK) == 0 {
             let mut mask = if h.next_dir_blk == INVALID_BLOCK_NUMBER {
@@ -178,7 +184,7 @@ pub unsafe extern "C" fn sift_cddir_page_append_batch(
     max_xid: u64,
 ) {
     unsafe {
-        let data = sift_r3_cdd_page_data_mut(page);
+        let data = page.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET);
         let h = &mut *data.cast::<CSiftColDeltaDirHdr>();
         if h.total_delta_pages != expect_prev_total
             || n <= 0
@@ -205,7 +211,7 @@ pub unsafe extern "C" fn sift_cddir_page_append_batch(
         h.total_delta_pages += slice.len() as u32;
         widen_xids(h, min_xid, max_xid);
         let used = size_of::<CSiftColDeltaDirHdr>() + (h.nentries as usize) * size_of::<CSiftColDeltaDirEntry>();
-        sift_r3_cdd_page_set_used_and_seal(page, used as u32);
+        seal_used(page, used);
     }
 }
 pub unsafe extern "C" fn sift_cddir_page_widen_last(page: *mut c_char, b_ptr: *const CSiftColDeltaBatch) {
@@ -213,7 +219,7 @@ pub unsafe extern "C" fn sift_cddir_page_widen_last(page: *mut c_char, b_ptr: *c
         crate::leaf::cd_fold::cd_phase_visit(29);
         let b = &*b_ptr;
         upgrade_dir_mask(page);
-        let data = sift_r3_cdd_page_data_mut(page);
+        let data = page.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET);
         let h = &mut *data.cast::<CSiftColDeltaDirHdr>();
         h.chain_mask |= cd_chain_mask(b.attnum_bloom);
         let last_ptr =
@@ -234,22 +240,7 @@ pub unsafe extern "C" fn sift_cddir_page_widen_last(page: *mut c_char, b_ptr: *c
         if sift_cddir_page_is_v2(page.cast_const()) {
             crate::cd::api::sift_cddir_cov_page_widen_last(page, b_ptr);
         } else {
-            let mut layout_ok = false;
-            let mut ptype = 0u8;
-            let mut pflags = 0u8;
-            let mut used = 0u32;
-            let mut sum_ok = false;
-            let mut dp = ptr::null();
-            sift_r3_cdd_page_layout_info(
-                page.cast_const(),
-                &mut layout_ok,
-                &mut ptype,
-                &mut pflags,
-                &mut used,
-                &mut sum_ok,
-                &mut dp,
-            );
-            sift_r3_cdd_page_set_used_and_seal(page, used);
+            page_seal(&mut *page.cast());
         }
     }
 }
@@ -266,18 +257,19 @@ pub const ERR_SHORT: &CStr = c"the directory of a chain is shorter than its anch
 pub const ERR_LONG: &CStr = c"the directory of a chain is longer than its anchor says";
 pub unsafe extern "C" fn sift_cddir_page_check(page: *const c_char) -> *const c_char {
     unsafe {
-        let (mut layout_ok, mut ptype, mut pflags, mut used) = (false, 0u8, 0u8, 0u32);
-        let (mut sum_ok, mut dp) = (false, ptr::null());
-        sift_r3_cdd_page_layout_info(page, &mut layout_ok, &mut ptype, &mut pflags, &mut used, &mut sum_ok, &mut dp);
-        if !layout_ok {
+        let bytes = &*page.cast::<[u8; BLCKSZ]>();
+        if !page_layout_ok(bytes) {
             return ERR_LAYOUT.as_ptr();
         }
-        if ptype != SIFT_PT_COL_DELTA_DIR as u8 || pflags != 0 {
+        let id = SiftPageOpaque::decode(bytes);
+        if id.page_type != SIFT_PT_COL_DELTA_DIR || id.flags != 0 {
             return ERR_TYPE.as_ptr();
         }
-        if (used as usize) < size_of::<CSiftColDeltaDirHdr>() || !sum_ok {
+        let used = page_used(bytes);
+        if used < size_of::<CSiftColDeltaDirHdr>() || !page_sum_ok(bytes) {
             return ERR_CSUM.as_ptr();
         }
+        let dp = page.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET);
         let h = &*dp.cast::<CSiftColDeltaDirHdr>();
         let v2 = h.version == SIFT_CDDIR_VER_V2 && (h.flags & SIFT_CDDIR_HAS_COV) != 0;
         if h.magic != SIFT_CDDIR_MAGIC
@@ -293,7 +285,7 @@ pub unsafe extern "C" fn sift_cddir_page_check(page: *const c_char) -> *const c_
         if h.nentries < 1
             || h.nentries > SIFT_CDDIR_MAX_ENTRIES
             || h.nentries > h.total_delta_pages
-            || (!v2 && (used as usize) != expect_used)
+            || (!v2 && used != expect_used)
         {
             return ERR_ROOM.as_ptr();
         }
@@ -323,21 +315,6 @@ pub unsafe extern "C" fn sift_cddir_page_check(page: *const c_char) -> *const c_
         ptr::null()
     }
 }
-pub(super) unsafe fn cdd_page_data_ptr(page: *const c_char) -> *const u8 {
-    let (mut dummy_b, mut dummy_u8, mut dummy_u32, mut dp) = (false, 0u8, 0u32, ptr::null());
-    unsafe {
-        sift_r3_cdd_page_layout_info(
-            page,
-            &mut dummy_b,
-            &mut dummy_u8,
-            &mut dummy_u8,
-            &mut dummy_u32,
-            &mut dummy_b,
-            &mut dp,
-        );
-    }
-    dp
-}
 pub unsafe extern "C" fn sift_cddir_page_span(
     page: *const c_char,
     npages: c_int,
@@ -350,7 +327,7 @@ pub unsafe extern "C" fn sift_cddir_page_span(
         if !why.is_null() {
             return why;
         }
-        let dp = cdd_page_data_ptr(page);
+        let dp = page.cast::<u8>().add(SIFT_PAGE_DATA_OFFSET);
         let h = &*dp.cast::<CSiftColDeltaDirHdr>();
         let l = (h.total_delta_pages as i32) - (h.nentries as i32);
         let r = if newest { npages } else { h.total_delta_pages as i32 };

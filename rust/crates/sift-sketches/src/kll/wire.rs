@@ -2,10 +2,11 @@
 
 use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_host::SiftError;
+use sift_simd::agg::crc32c_without_field;
 
 use super::{
     KLL_K_MAX, KLL_K_MIN, KLL_MAGIC, KLL_MAX_LEVELS, KLL_VERSION, KLL_WIRE_HDR_LEN, Kll, align8, corrupt,
-    crc32c_with_hole, invalid_param, total_cap,
+    invalid_param, total_cap,
 };
 
 const NEG_ZERO_BITS: u64 = 0x8000_0000_0000_0000;
@@ -71,7 +72,7 @@ impl Kll {
             }
         }
 
-        let crc = crc32c_with_hole(buf, KLL_WIRE_HDR_LEN, 52);
+        let crc = crc32c_without_field(buf, 52);
         buf[52..56].copy_from_slice(&crc.to_le_bytes());
         Ok(len)
     }
@@ -163,7 +164,7 @@ fn parse_wire(blob: &[u8]) -> Result<WireHdr, SiftError> {
     if blob.len() != expected_len {
         return Err(corrupt("KLL blob length mismatch"));
     }
-    if stored_crc != crc32c_with_hole(blob, KLL_WIRE_HDR_LEN, 52) {
+    if stored_crc != crc32c_without_field(blob, 52) {
         return Err(corrupt("KLL blob CRC32C mismatch"));
     }
 

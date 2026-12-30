@@ -9,13 +9,12 @@ pub(crate) mod prelude {
     };
     pub(crate) use crate::store::host::{
         PG_BUF_SHARE, SIFT_DIRECTORY_BLKNO, SIFT_TOMB_LOCK_BLKNO, UnlockRelation, check_interrupts, hash_destroy,
-        lock_page, page_init_img, page_set_used, rel_info, rel_locator, rel_name_into, sift_cache_limit_bytes,
-        sift_maint_standby_info, sift_mem_maint_kb, unlock_page, visit_phase,
+        lock_page, rel_info, rel_locator, rel_name_into, sift_cache_limit_bytes, sift_maint_standby_info,
+        sift_mem_maint_kb, unlock_page, visit_phase,
     };
     pub(crate) use crate::store::host::{
-        sift_f1c_buf_copy_page, sift_f1c_buf_page_info, sift_f1c_dir_memo_cache_register,
-        sift_f1c_dirchain_cache_register, sift_f1c_limit_max_segments, sift_f1c_recovery_in_progress,
-        sift_f1c_unlock_release_buf, with_buffer_unlocked,
+        sift_f1c_buf_copy_page, sift_f1c_dir_memo_cache_register, sift_f1c_dirchain_cache_register,
+        sift_f1c_limit_max_segments, sift_f1c_recovery_in_progress, sift_f1c_unlock_release_buf, with_buffer_unlocked,
     };
     pub(crate) use crate::store::ops::CSiftDirSnapshot;
     pub(crate) use crate::store::ops::f1c_apply_free_page;
@@ -71,13 +70,13 @@ pub(crate) use self::prelude::*;
 use crate::store::host::InspectLimits;
 use crate::store::host::{InspectRuntime, StoreGate, StoreLock, StoreWal};
 pub(crate) use crate::store::relation_hooks::{
-    sift_f1i_verify_run_try, sift_f1lt_check_interrupts_try, sift_f1lt_rel_nblocks_try, sift_f1lt_set_page_used,
-    sift_f1s_cut_lock_try, sift_f1s_free_below_try, sift_f1s_free_profile_try, sift_f1s_free_stats_try,
-    sift_f1s_lock_for_cut_try, sift_f1s_note_shrink_try, sift_f1s_online_fallback_possible, sift_f1s_orphan_sweep_try,
-    sift_f1s_recycle_try, sift_f1s_rel_file_is_new, sift_f1s_rel_is_index, sift_f1s_run_chain_step_try,
-    sift_f1s_run_move_step_try, sift_f1s_run_shift_step_try, sift_f1s_run_shrink_step_try, sift_f1s_say_skipped,
-    sift_f1s_skip_level, sift_f1s_space_test_point, sift_f1s_standby_streams, sift_f1s_store_tail_blocks_try,
-    sift_f1s_store_truncate_try, sift_f1s_test_space_error_try, sift_f1s_unlock_rel,
+    sift_f1i_verify_run_try, sift_f1lt_check_interrupts_try, sift_f1lt_rel_nblocks_try, sift_f1s_cut_lock_try,
+    sift_f1s_free_below_try, sift_f1s_free_profile_try, sift_f1s_free_stats_try, sift_f1s_lock_for_cut_try,
+    sift_f1s_note_shrink_try, sift_f1s_online_fallback_possible, sift_f1s_orphan_sweep_try, sift_f1s_recycle_try,
+    sift_f1s_rel_file_is_new, sift_f1s_rel_is_index, sift_f1s_run_chain_step_try, sift_f1s_run_move_step_try,
+    sift_f1s_run_shift_step_try, sift_f1s_run_shrink_step_try, sift_f1s_say_skipped, sift_f1s_skip_level,
+    sift_f1s_space_test_point, sift_f1s_standby_streams, sift_f1s_store_tail_blocks_try, sift_f1s_store_truncate_try,
+    sift_f1s_test_space_error_try, sift_f1s_unlock_rel,
 };
 pub(crate) use crate::tomb::shims::{
     sift_cut_say_relocated, sift_cut_say_truncated, sift_f1lt_dir_segs, sift_f1lt_hotm_destroy,
@@ -101,8 +100,6 @@ pub(crate) fn sift_f1c_rel_oid_file(index: *mut sift_abi::HostRel, oid_out: &mut
     *oid_out = ri.oid;
     *file_out = ri.rel_file;
 }
-pub(crate) use crate::store::shims::prelude::page_init_img as sift_f1c_init_page_image;
-pub(crate) use crate::store::shims::prelude::page_set_used as sift_f1c_set_page_used;
 pub(crate) fn sift_f1c_meta_hwm_head(metabuf: i32, hwm_out: &mut u32, fl_head_out: &mut u32) {
     unsafe { f1c_meta_hwm_head(metabuf, hwm_out, fl_head_out) };
 }

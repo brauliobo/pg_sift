@@ -11,5 +11,6 @@ workspace = true
 
 [dependencies]
 sift-abi = { workspace = true }
+sift-simd = { workspace = true }
 sift-alloc = { workspace = true }
 sift-host = { workspace = true }

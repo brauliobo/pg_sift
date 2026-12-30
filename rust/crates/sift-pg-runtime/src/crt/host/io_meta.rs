@@ -12,8 +12,8 @@ use crate::crt::verify::{
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
-use sift_abi::bytes::{u16_at, u64_at};
 use sift_host::{RelHandle, SiftError};
+use sift_page::page::{SiftPageOpaque, page_layout_ok};
 use sift_page::{PageAt, PageSource, PinnedPage};
 use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
 use sift_pg_base::pg::pages::PgPages;
@@ -76,14 +76,9 @@ pub(crate) unsafe fn sift_r3_host_verify_page_in_flight(
 ) -> Result<Option<(u16, u64)>, SiftError> {
     let pages = unsafe { PgPages::new(RelHandle::from_raw(index), |_, _, _, found| found) };
     let pin = pages.pin(PageAt::main(blk))?;
-    let copy = pin.read()?;
-    let pd_lower = u16::from_ne_bytes([copy[12], copy[13]]);
-    let pd_upper = u16::from_ne_bytes([copy[14], copy[15]]);
-    let pd_special = u16::from_ne_bytes([copy[16], copy[17]]);
-    let opaque_sz = 16u16; // sizeof(SiftPageOpaqueData)
-    let ok = pd_special == 8192 - opaque_sz && pd_lower >= 24 && pd_lower <= pd_upper && pd_upper <= pd_special;
-    let opaque = usize::from(pd_special);
-    Ok(ok.then(|| (u16_at(&copy[..], opaque), u64_at(&copy[..], opaque + 8))))
+    let page = pin.read()?;
+    let id = SiftPageOpaque::decode(&page);
+    Ok(page_layout_ok(&page).then_some((id.page_type, id.generation)))
 }
 pub(crate) unsafe fn sift_r3_host_verify_gate19() -> Result<(), SiftError> {
     unsafe { pg::sift_crt_pg_gate_verify() }

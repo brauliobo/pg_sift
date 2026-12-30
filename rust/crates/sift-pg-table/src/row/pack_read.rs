@@ -13,7 +13,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::c::{sift_host_colz_available, sift_host_lz4_decompress};
 use sift_pg_base::guard::opt_slice;
-use sift_shred::hash::crc32c;
+use sift_simd::agg::crc32c;
 use sift_table_f2::row::{
     SIFT_ROW_PACK_EXT_SENTINEL, SIFT_ROW_PACK_MAGIC, SIFT_ROW_PACK_ROWS, SIFT_ROW_PACK_VER, SIFT_ROW_PACK_VER_1,
     SIFT_RPACK_CODEC_LZ4, SIFT_RPACK_CODEC_MASK, SIFT_RPACK_CODEC_RAW,

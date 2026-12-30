@@ -1,5 +1,4 @@
 use crate::f2::manifest::CSiftExtent;
-use crate::f2::manifest::core_io::sift_page_seal;
 use crate::f2::manifest::fsm::alloc::{
     sift_rs_fsm_alloc_below_locked, sift_rs_fsm_alloc_locked, sift_rs_fsm_alloc_reused_locked,
     sift_rs_fsm_alloc_stream_locked, sift_rs_fsm_push_free_run,
@@ -36,7 +35,7 @@ use sift_f2_fsm::wire::{
 };
 use sift_f2_manifest::meta::meta_seal_buf;
 use sift_f2_manifest::wire::SiftColMetaPageData;
-use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
+use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, page_seal, page_set_used};
 use sift_host::SiftError;
 const SIFT_ROCOMPAT_FSM_CHAIN: u64 = 1 << 6;
 const SIFT_B0_FSM: c_int = 1;
@@ -48,11 +47,6 @@ pub(crate) unsafe fn fsm_v2_mut<'a>(root: *mut u8) -> &'a mut SiftFsmRootV2 {
 #[inline]
 pub(crate) unsafe fn list_page_mut<'a>(page: *mut u8) -> &'a mut CSiftFsmPageHdr {
     unsafe { &mut *page.add(SIFT_PAGE_DATA_OFFSET).cast::<CSiftFsmPageHdr>() }
-}
-#[inline]
-pub unsafe fn page_set_used(page: *mut u8, used: usize) {
-    let lower = (SIFT_PAGE_DATA_OFFSET + used) as u16;
-    unsafe { ptr::write_unaligned(page.add(12).cast::<u16>(), lower) };
 }
 #[inline]
 pub(crate) unsafe fn window_popped(root: *mut u8, cls: c_int, head: u32) {
@@ -77,8 +71,9 @@ pub(crate) unsafe fn sift_fsm_list_seal(page: *mut u8) {
         let head = if p.size_class == SIFT_FSM_CLASS_QUEUE + 1 { p.pad as usize } else { 0 };
         let dir_bytes = if (p.flags & SIFT_FSM_PAGE_DIRECTORY) != 0 { size_of::<SiftQueueDirectory>() } else { 0 };
         let used = 24 + (head + p.nentries as usize) * size_of::<SiftFsmExtent>() + dir_bytes;
+        let page = &mut *page.cast::<[u8; BLCKSZ]>();
         page_set_used(page, used);
-        sift_page_seal(page);
+        page_seal(page);
     }
 }
 pub(crate) fn check_root_page(rel: *mut sift_abi::HostRel, page: *const u8, blk: u32) -> Result<(), SiftError> {

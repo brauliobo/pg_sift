@@ -1,7 +1,7 @@
 use crate::bm25::bm25::LaneCheck;
 use crate::common::{corrupt_index_err, pg_alloc_u8 as pg_alloc, pg_free};
 use crate::consts::{SIFT_BLCKSZ, SIFT_LANES, SIFT_PAGE_DATA_OFFSET};
-use crate::store::shims::sift_f1lt_set_page_used;
+use crate::store::host::{page_mut, page_set_used};
 use crate::store::store::rel_name;
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
 use core::ffi::{c_char, c_void};
@@ -34,7 +34,7 @@ pub unsafe extern "C" fn sift_lane_init_page(page: *mut u8, hdrsize: usize) {
         let data = page.add(SIFT_PAGE_DATA_OFFSET);
         sift_pg_base::zero::zero_slice(data, hdrsize);
         ptr::write_unaligned(data.cast::<u32>(), INVALID_BLOCK_NUMBER);
-        sift_f1lt_set_page_used(page, hdrsize as u32);
+        page_set_used(page_mut(page), hdrsize);
     }
 }
 pub unsafe fn sift_lane_init_header(page: *mut u8, generation: u64, first: u32, nlanes: i32) {
@@ -49,7 +49,7 @@ pub unsafe fn sift_lane_init_header(page: *mut u8, generation: u64, first: u32, 
     }
     unsafe {
         ptr::write_unaligned(page.add(SIFT_PAGE_DATA_OFFSET).cast::<CSiftWbufHeaderData>(), hdr);
-        sift_f1lt_set_page_used(page, size_of::<CSiftWbufHeaderData>() as u32);
+        page_set_used(page_mut(page), size_of::<CSiftWbufHeaderData>());
     }
 }
 pub unsafe extern "C" fn sift_lane_npages(hdr: *const CSiftWbufHeaderData) -> u32 {

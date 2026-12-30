@@ -247,13 +247,6 @@ SIFT_PG_ACCESSOR(sift_inspect_pg_limits, (uint64 *arg_u0, int64 *arg_i0, int64 *
 	(*arg_b2) = MyBackendType == B_BG_WORKER;
 	(*arg_b3) = IsParallelWorker();
 }
-SIFT_PG_ACCESSOR(sift_inspect_pg_page_init, (bool arg_b0, void *arg_p0, uint32 arg_n0, uint64 arg_u0))
-{
-	if (arg_b0)
-		sift_page_init((Page) arg_p0, (SiftPageType) arg_n0, arg_u0);
-	else
-		SiftPageSetUsed((Page) arg_p0, arg_n0);
-}
 SIFT_PG_ACCESSOR(sift_inspect_pg_cache, (uint32 arg_n0))
 {
 	sift_cache_register(arg_n0 == 0 ? &dc_cache_kind : &dm_cache_kind);

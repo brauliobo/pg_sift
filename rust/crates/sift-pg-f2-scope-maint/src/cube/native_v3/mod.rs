@@ -26,15 +26,9 @@ struct V3PartOrder {
     part_id: u64,
     orig_idx: u32,
 }
-fn v3_crc32c_update(mut crc: u32, data: &[u8]) -> u32 {
+fn v3_crc32c_update(crc: u32, data: &[u8]) -> u32 {
     crate::f2::cube::abi::sift_f2a_phase_visit_v3(0);
-    for &byte in data {
-        crc ^= u32::from(byte);
-        for _ in 0..8 {
-            crc = if (crc & 1) != 0 { (crc >> 1) ^ 0x82F6_3B78 } else { crc >> 1 };
-        }
-    }
-    crc
+    sift_simd::agg::crc32c_update(crc, data)
 }
 pub(crate) unsafe fn sift_v3_part_dir_crc(buf: *const c_char, len: u64) -> u32 {
     unsafe {

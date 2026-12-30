@@ -87,7 +87,7 @@ pub(crate) use sift_abi::hash::SIFT_FIB64;
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-pub(crate) use sift_f2_wire::page_ops::{sift_fmix64, sift_tid_block_bit};
+pub(crate) use sift_abi::hash::{fmix64 as sift_fmix64, tid_block_bit};
 #[inline]
 pub fn corrupt_err(msg: impl Into<String>) -> SiftError {
     SiftError::corrupt_index(msg)
@@ -125,10 +125,8 @@ pub(crate) use crate::manifest::fm::{
     sift_r3_gen_mcxt_create_try, sift_r3_mcxt_mem_allocated, sift_r3_mcxt_set_parent, sift_r3_palloc_try,
     sift_r3_pfree, sift_r3_repalloc_try, sift_r3_top_xact_mcxt,
 };
-pub use sift_f2_wire::page_ops::page_set_used;
-pub(crate) use sift_f2_wire::page_ops::{
-    page_get_used, page_init_part, page_layout_ok, page_opaque_flags, page_opaque_gen, page_opaque_type, page_seal,
-    page_sum_ok,
+pub(crate) use sift_f2_wire::page::{
+    SiftPageOpaque, page_init, page_kind, page_layout_ok, page_seal, page_set_used, page_sum_ok, page_used,
 };
 pub use sift_pg_base::pg::server::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 #[inline]

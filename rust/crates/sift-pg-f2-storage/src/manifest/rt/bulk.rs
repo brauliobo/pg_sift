@@ -4,7 +4,7 @@ use crate::f2::manifest::common::SIFT_WALK_EAGER;
 use crate::f2::manifest::fsm::check::sift_rs_fsm_reusable_blocks;
 use crate::f2::manifest::{sift_r3_current_mcxt, sift_r3_pfree, try_alloc};
 use crate::manifest::CSiftExtent;
-use crate::manifest::core_io::{sift_page_sum_ok, sift_rs_bulk_run_fresh, sift_rs_bulk_run_sort_extents};
+use crate::manifest::core_io::{sift_rs_bulk_run_fresh, sift_rs_bulk_run_sort_extents};
 use crate::manifest::fsm::rt::{
     CtxGuard, alloc_inner, alloc_reused_locked_inner, ctx_exclusive_inner, ctx_open_shared_inner,
     high_water_check_inner, set_high_water_inner, sift_fsm_high_water,
@@ -481,7 +481,7 @@ pub(crate) unsafe fn chain_read_inner(
                 img[SIFT_PAGE_DATA_OFFSET + 2],
                 img[SIFT_PAGE_DATA_OFFSET + 3],
             ]);
-            if (spec.magic != 0 && got_magic != spec.magic) || !sift_page_sum_ok(img.as_ptr()) {
+            if (spec.magic != 0 && got_magic != spec.magic) || !sift_f2_wire::page::page_sum_ok(&img) {
                 return Err(SiftError::corrupt_index(format!(
                     "Block {blk}: the magic or the checksum of {what} is wrong."
                 )));

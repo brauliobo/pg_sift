@@ -1,6 +1,4 @@
 8	block	merge_sorted
-1	const	CRC32C_POLY
-2	const	CRC32C_TABLE
 1	const	HLL_HDR_LEN
 1	const	HLL_P
 1	const	KLL_COLUMNS_PER_PART
@@ -14,6 +12,7 @@
 1	const	SBBF_BPK
 1	const	SBBF_BPK_LEAN
 5	fn	add_hash
+20	fn	encode_into
 5	fn	insert_hash
 4	fn	last_word_mask
 13	fn	merge_sorted

@@ -13,8 +13,8 @@ use sift_abi::bytes::u64_at;
 
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_abi::xid::fxid_older;
+use sift_f2_wire::page::{crc32c, page_set_used, page_used};
 use sift_host::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
-use sift_shred::crc32c;
 
 pub const PAGE_DATA_OFF: usize = SIFT_PAGE_DATA_OFFSET as usize;
 pub const PAGE_PAYLOAD: usize = SIFT_PAGE_PAYLOAD;
@@ -143,22 +143,6 @@ pub struct ParCdViewLayout {
     pub cov_complete: bool,
     pub entries_off: usize,
     pub cov_off: usize,
-}
-
-#[inline]
-pub fn page_used(page: &[u8]) -> usize {
-    if page.len() < 14 {
-        return 0;
-    }
-    let pd_lower = u16_at(page, 12) as usize;
-    pd_lower.saturating_sub(PAGE_DATA_OFF)
-}
-
-#[inline]
-pub fn page_set_used(page: &mut [u8], used: usize) {
-    if page.len() >= 14 {
-        put_u16_at(page, 12, (PAGE_DATA_OFF + used) as u16);
-    }
 }
 
 /// Sorts and merges `cov` in place by `(part_gen, word_no, page_ordinal)`,

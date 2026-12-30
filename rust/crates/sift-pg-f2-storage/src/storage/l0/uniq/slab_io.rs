@@ -14,7 +14,7 @@ use sift_f2_l0::l0_wire::{
 };
 use sift_f2_l0::rows::batch::{Pick, batch_tids};
 use sift_f2_wire::page::{PageReader, SiftPageType};
-use sift_f2_wire::page_ops::{page_get_used, page_opaque_gen};
+use sift_f2_wire::page::{SiftPageOpaque, page_used};
 use sift_pg_table::rows::{layout_of, new_rows};
 use std::rc::Rc;
 pub(crate) unsafe fn sift_r3_uniq_chain_stamp_try(
@@ -137,7 +137,8 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
             for page in SlabWalk::new(&*index, part_id as u32, tail) {
                 let page = page?;
                 page.check()?;
-                let (generation, used) = (page_opaque_gen(page.bytes()), page_get_used(page.bytes()));
+                let (generation, used) =
+                    (SiftPageOpaque::decode(page.bytes()).generation, page_used(page.bytes()) as u32);
                 let batches = u32::from(page.header.nbatches);
                 if page.blk == tail {
                     (tail_gen, tail_batches, tail_used) = (generation, batches, used);

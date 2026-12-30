@@ -626,7 +626,6 @@ pub unsafe fn gc_locate_checked_try(
             ptr::null_mut(),
         )?;
         *ok = found;
-        let _ = (BLCKSZ, SIFT_PAGE_OPAQUE_SIZE, RefCell::new(()));
         Ok(())
     }
 }

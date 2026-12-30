@@ -2,50 +2,14 @@ use crate::kll::{SiftKll, SiftKllSecIn, SiftKllSpecCol, kll_alloc_in, kll_total_
 use core::ffi::c_char;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_simd::agg::crc32c_without_field;
 use sift_sketches::kll::{
     KLL_MAGIC, KLL_MAX_LEVELS, KLL_VERSION, KLL_WIRE_HDR_LEN, Kll, KllSecInput, KllSpecCol, sec_build, sec_check,
     sec_find,
 };
-const KLL_CRC32C_TABLE: [u32; 256] = {
-    let mut table = [0u32; 256];
-    let mut i = 0usize;
-    loop {
-        if i == 256 {
-            break;
-        }
-        let mut c = i as u32;
-        let mut b = 0;
-        loop {
-            if b == 8 {
-                break;
-            }
-            c = (c >> 1) ^ (0x82F6_3B78u32 & 0u32.wrapping_sub(c & 1));
-            b += 1;
-        }
-        table[i] = c;
-        i += 1;
-    }
-    table
-};
 #[inline]
 const fn kll_align8(n: u32) -> u32 {
     (n + 7) & !7
-}
-fn kll_crc32c_with_hole(data: &[u8], hdr: usize, crc_off: usize) -> u32 {
-    let mut crc = !0u32;
-    for &b in &data[..crc_off] {
-        crc = (crc >> 8) ^ KLL_CRC32C_TABLE[((crc as u8) ^ b) as usize];
-    }
-    for _ in 0..4 {
-        crc = (crc >> 8) ^ KLL_CRC32C_TABLE[(crc as u8) as usize];
-    }
-    for &b in &data[crc_off + 4..hdr] {
-        crc = (crc >> 8) ^ KLL_CRC32C_TABLE[((crc as u8) ^ b) as usize];
-    }
-    for &b in &data[hdr..] {
-        crc = (crc >> 8) ^ KLL_CRC32C_TABLE[((crc as u8) ^ b) as usize];
-    }
-    !crc
 }
 fn kll_encode_slice(s: &SiftKll, out: &mut [u8]) -> u32 {
     let nlevels = usize::from(s.nlevels);
@@ -93,7 +57,7 @@ fn kll_encode_slice(s: &SiftKll, out: &mut [u8]) -> u32 {
             }
         }
     }
-    let crc = kll_crc32c_with_hole(buf, KLL_WIRE_HDR_LEN, 52);
+    let crc = crc32c_without_field(buf, 52);
     buf[52..56].copy_from_slice(&crc.to_le_bytes());
     len as u32
 }

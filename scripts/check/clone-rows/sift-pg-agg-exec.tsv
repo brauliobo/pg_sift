@@ -107,7 +107,7 @@
 4	fn	approx_transition_info
 2	fn	approx_vector_info
 3	fn	batch_active
-12	fn	bind_batch_vecs
+11	fn	bind_batch_vecs
 3	fn	bit_at
 3	fn	bound_type
 6	fn	bound_value
@@ -204,7 +204,6 @@
 7	fn	sift_agg_group_update_cells
 6	fn	sift_agg_par_dist_flush
 10	fn	sift_agg_spec_part_is_table
-9	fn	sift_agg_spec_path_avgs
 2	fn	sift_agg_vec_of_gen
 16	fn	sift_agg_vet_mask
 5	fn	sift_aggk_hash1
@@ -220,6 +219,7 @@
 13	fn	sift_r3_rw_init_slot
 3	fn	sift_r3_sp_tlht_flush
 13	fn	sift_radix_local_upsert
+9	fn	sift_rs_agg_rows_put
 2	fn	sift_rs_dictseen_bytes
 8	fn	sift_rs_dictseen_drain
 8	fn	sift_rs_dictseen_part
@@ -230,6 +230,7 @@
 3	fn	sift_rs_par_win_slot_n
 8	fn	sift_rs_ps_next
 7	fn	sift_rs_rls_memo_evict
+10	fn	sift_rs_two_plan_header_ok
 6	fn	sift_rs_un_input_of_joins
 10	fn	sift_rs_un_key_leaf
 9	fn	sift_rs_un_present_leaf
@@ -407,7 +408,6 @@
 8	struct	HashRow
 6	struct	RowCand
 17	struct	S1Io
-16	struct	ScopeKey
 11	struct	SiftAggInColC
 16	struct	SiftAggInputC
 12	struct	SiftGranuleSelC

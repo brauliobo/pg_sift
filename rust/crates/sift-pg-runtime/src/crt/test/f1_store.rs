@@ -24,7 +24,7 @@ pub(super) mod prelude {
     pub(crate) use crate::f1::store::host::{
         CSiftXlog, PG_ACCESS_EXCLUSIVE_LOCK, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE, PG_ROW_EXCLUSIVE_LOCK,
         ReadBufOpArgs, SIFT_DIRECTORY_BLKNO, SIFT_METAPAGE_BLKNO, SIFT_PT_DATA, SIFT_PT_SEGHEADER, bms_free,
-        check_page_rs, lock_page, page_init_img, page_set_used, raise_damage_index, read_buf_op, rel_name_string,
+        check_page_rs, lock_page, page_init, page_set_used, raise_damage_index, read_buf_op, rel_name_string,
         rel_nblocks, unlock_page, xlog_finish, xlog_register, xlog_start,
     };
     pub(crate) use crate::f1::store::ops::{
@@ -228,8 +228,8 @@ pub(crate) fn write_test_segment_rs(
     let n = fa.i0.max(0) as usize;
     let ta = unsafe { pg_leaf!(TestRelation; n0: 5, p0: sw).try_run()? };
     let total_bytes = ta.u0;
-    let mut page = vec![0u8; SIFT_BLCKSZ];
-    page_init_img(page.as_mut_ptr(), SIFT_PT_SEGHEADER, generation);
+    let mut page = [0u8; SIFT_BLCKSZ];
+    page_init(&mut page, SIFT_PT_SEGHEADER, generation, 0);
     unsafe {
         let h = page.as_mut_ptr().add(SIFT_PAGE_DATA_OFFSET);
         ptr::write_unaligned(h.cast::<u64>(), generation);
@@ -243,7 +243,7 @@ pub(crate) fn write_test_segment_rs(
             sift_pg_base::guard::copy_opt(ext, h.add(132).cast::<CSiftExtent>(), n);
         }
     }
-    page_set_used(page.as_mut_ptr(), (132 + n * size_of::<CSiftExtent>()) as u32);
+    page_set_used(&mut page, 132 + n * size_of::<CSiftExtent>());
     let pa = unsafe { pg_leaf!(TestRelation; n0: 9, p1: page.as_mut_ptr(), p0: wt).try_run()? };
     *entry = CSiftSegEntry {
         generation,

@@ -146,7 +146,7 @@
 6	fn	sf_json_array_length_raise
 6	fn	sf_json_exception_raise
 3	fn	sf_json_float_int_raise
-12	fn	sift_agg_map_cell_month_matches
+13	fn	sift_agg_map_cell_month_matches
 16	fn	sift_agg_map_dim_batch_reset
 7	fn	sift_agg_map_dim_kdim_next
 6	fn	sift_agg_preagg_cube_is_day_for_leaf
@@ -255,13 +255,13 @@
 14	fn	sift_r3_rs_store_prefetch_morsel
 18	fn	sift_rs_derived_list_granule_current
 55	fn	sift_rs_two_shared_try_whole_cb
+3	fn	spec_distinct
 5	fn	spec_int_keys_rs
-13	fn	spec_uses_no_lookup_elem_keys
 9	fn	star_gather_bits_one
 9	fn	stored_is_day_for_leaf_rs
 15	fn	top_fetch_cb
 15	fn	totals_spec_agg
-11	fn	totals_spec_header
+13	fn	totals_spec_header
 6	fn	two_bt_eq
 6	fn	two_bvar
 41	fn	two_cd_filter_rs
@@ -269,7 +269,6 @@
 56	fn	two_preagg_cell_accs_with_descs
 4	fn	two_preagg_jexpr_memo_clear
 14	fn	two_preagg_lookup_init_mult
-11	fn	two_preagg_month_matches
 8	fn	two_shared_dim_unref
 8	fn	two_shared_dist_unref
 8	fn	two_slot_set_datum

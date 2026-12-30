@@ -2,10 +2,11 @@
 
 use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_host::SiftError;
+use sift_simd::agg::crc32c_without_field;
 
 use super::{
     KLL_SEC_ENTRY_LEN, KLL_SEC_HDR_LEN, KLL_SEC_MAGIC, KLL_SEC_MAX_ENTRIES, KLL_SEC_VERSION, Kll, align8, corrupt,
-    crc32c_with_hole, invalid_param,
+    invalid_param,
 };
 
 /// Input descriptor for [`sec_build`].
@@ -66,7 +67,7 @@ pub fn sec_build(entries: &[KllSecInput<'_>]) -> Result<Vec<u8>, SiftError> {
         pos += align8(bl);
     }
 
-    let crc = crc32c_with_hole(&sec[..dir_len], KLL_SEC_HDR_LEN, 12);
+    let crc = crc32c_without_field(&sec[..dir_len], 12);
     sec[12..16].copy_from_slice(&crc.to_le_bytes());
     Ok(sec)
 }
@@ -92,7 +93,7 @@ pub fn sec_check(sec: &[u8]) -> Result<(), SiftError> {
     if sec.len() < dir {
         return Err(corrupt("SEC_KLL truncated inside directory"));
     }
-    if stored_crc != crc32c_with_hole(&sec[..dir], KLL_SEC_HDR_LEN, 12) {
+    if stored_crc != crc32c_without_field(&sec[..dir], 12) {
         return Err(corrupt("SEC_KLL header/directory CRC32C mismatch"));
     }
 

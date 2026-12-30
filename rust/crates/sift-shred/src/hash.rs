@@ -45,7 +45,6 @@ pub fn sift_term_hash64(data: &[u8]) -> u64 {
 }
 
 /// Computes CRC-32C (Castagnoli) matching PostgreSQL `INIT_CRC32C`/`COMP_CRC32C`/`FIN_CRC32C`.
-pub use sift_abi::hash::crc32c;
 
 /// MurmurHash3 64-bit finalizer (`sift_fmix64` in `src/core/cpu.h`).
 pub use sift_abi::hash::fmix64 as sift_fmix64;

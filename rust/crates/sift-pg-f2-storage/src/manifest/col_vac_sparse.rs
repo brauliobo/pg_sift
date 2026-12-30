@@ -1,6 +1,6 @@
 use super::col_delta_idx::{CSiftCdRemapCursor, CSiftCdRemapMap};
 use super::{
-    INVALID_BLOCK_NUMBER, corrupt_err, sift_fmix64, sift_r3_current_mcxt, sift_r3_pfree, sift_tid_block_bit, try_alloc,
+    INVALID_BLOCK_NUMBER, corrupt_err, sift_fmix64, sift_r3_current_mcxt, sift_r3_pfree, tid_block_bit, try_alloc,
     try_realloc,
 };
 use crate::c::sift_host_check_interrupts;
@@ -161,7 +161,7 @@ pub(crate) unsafe fn sift_vac_sparse_granule_hits(
             &mut to,
         );
         for k in from as usize..to as usize {
-            if (tidx.blk_bloom & sift_tid_block_bit(*part_tids.add(k))) != 0 {
+            if (tidx.blk_bloom & tid_block_bit(*part_tids.add(k))) != 0 {
                 return true;
             }
         }

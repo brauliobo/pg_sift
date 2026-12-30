@@ -679,6 +679,18 @@ pub fn crc32c_update(crc: u32, data: &[u8]) -> u32 {
     )
 }
 
+/// Continues a finished checksum over `data`: `crc32c_extend(0, data) == crc32c(data)`.
+#[inline]
+pub fn crc32c_extend(crc: u32, data: &[u8]) -> u32 {
+    !crc32c_update(!crc, data)
+}
+
+/// The checksum of `data` with the four bytes at `field`, where it is stored, taken as zero.
+pub fn crc32c_without_field(data: &[u8], field: usize) -> u32 {
+    let (head, tail) = (&data[..field], &data[field + 4..]);
+    !crc32c_update(crc32c_update(crc32c_update(!0, head), &[0; 4]), tail)
+}
+
 /// Finalized Castagnoli CRC32C checksum (`crc32c(b"123456789") == 0xE306_9283`).
 #[inline]
 pub fn crc32c(data: &[u8]) -> u32 {

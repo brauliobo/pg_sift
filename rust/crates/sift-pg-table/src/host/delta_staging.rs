@@ -119,9 +119,6 @@ rs_try fn sift_mf_pg_page_expect_snap_try(
     generation: u64,
     part_id: u32,
     snap_ver: u64);
-c_unsafe fn sift_page_init_part(page: *mut u8, ptype: u32, generation: u64, part_id: u32);
-c_unsafe fn sift_page_seal(page: *mut u8);
-c_unsafe fn sift_page_sum_ok(page: *const u8) -> bool;
 rs_unsafe fn sift_part_tail_apply(page: *mut u8, rec: *const CSiftXlPartTailSet);
 rs_unsafe fn sift_part_tail_commit_heads(
     rel: *mut HostRel,

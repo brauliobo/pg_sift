@@ -23,9 +23,7 @@ pub mod key_journal;
 pub mod key_marks;
 pub mod le;
 pub mod meas_mask;
-pub mod page;
 pub mod page_append;
-pub mod page_ops;
 pub mod rdep;
 pub mod root_dml_heap_probe_wire_types;
 pub mod root_dml_track_records;
@@ -47,6 +45,8 @@ pub mod tail_plan;
 pub mod tier_core_wire_types;
 pub mod transform_log;
 pub mod tstride;
+
+pub use sift_page::page;
 
 /// Generates sequential little-endian `decode`/`encode` methods for fixed-size wire structs.
 #[macro_export]

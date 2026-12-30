@@ -18,15 +18,16 @@ use crate::cd::xlog::{
     CSiftColDeltaAnchor, CSiftXlCddirAppend, CSiftXlCddirNewHdr, sift_rs_cddir_xlog_append,
     sift_rs_col_delta_sorted_gens, sift_rs_col_delta_xlog_append,
 };
-use crate::common::rs_out;
+use crate::common::{SIFT_PT_COL_DELTA_DIR, rs_out};
 use crate::leaf::cd_fold::{
-    CdCovPageGenSpec, cd_cddir_cov_append_prep, cd_cov_format_page_gen, cd_invariant_fail, cd_page_init_seal,
-    cd_par_cdview_attach_set, cd_par_cdview_read,
+    CdCovPageGenSpec, cd_cddir_cov_append_prep, cd_cov_format_page_gen, cd_invariant_fail, cd_par_cdview_attach_set,
+    cd_par_cdview_read,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::{SiftPartTailView, SiftPartitionEntry};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_wire::page::{page_init, page_seal};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::common::CFullTransactionId;
@@ -237,9 +238,9 @@ pub unsafe fn sift_cddir_chain_read(
 }
 pub unsafe fn sift_cddir_cov_page_init(page: *mut c_char, gen_id: u64, pid: u32, next: u32, pb: u32) {
     unsafe {
-        cd_page_init_seal(page, gen_id, pid, false);
+        page_init(&mut *page.cast(), SIFT_PT_COL_DELTA_DIR, gen_id, pid);
         sift_rs_cddir_cov_page_init_payload(page, next, pb, pid);
-        cd_page_init_seal(page, 0, 0, true);
+        page_seal(&mut *page.cast());
     }
 }
 pub unsafe fn sift_cddir_cov_page_append(
@@ -264,7 +265,7 @@ pub unsafe fn sift_cddir_cov_page_append(
         ) {
             cd_invariant_fail(c"CDDIR v2 append overflowed page".as_ptr());
         }
-        cd_page_init_seal(page, 0, 0, true);
+        page_seal(&mut *page.cast());
     }
 }
 pub unsafe fn sift_cddir_cov_page_widen_last(p: *mut c_char, b: *const CSiftColDeltaBatch) {
@@ -275,7 +276,7 @@ pub unsafe fn sift_cddir_cov_page_widen_last(p: *mut c_char, b: *const CSiftColD
         if !sift_rs_cddir_cov_page_widen_last(p, opt_slice((*b).bytes, (*b).nbytes as usize)) {
             cd_invariant_fail(c"CDDIR v2 widen_last overflowed page".as_ptr());
         }
-        cd_page_init_seal(p, 0, 0, true);
+        page_seal(&mut *p.cast());
     }
 }
 pub unsafe extern "C" fn sift_rs_cdview_append(

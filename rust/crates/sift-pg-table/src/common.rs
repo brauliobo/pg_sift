@@ -392,7 +392,7 @@ pub unsafe fn init_page_recs<'a>(
     // SAFETY: caller guarantees `pg` is an 8192-byte column-delta page; `sift_col_delta_recs_init*` initializes all fields.
     unsafe {
         let page_bytes = opt_slice(pg.cast::<u8>(), sift_abi::SIFT_RS_BLCKSZ);
-        let used = sift_table_f2::col_delta::watch_page_used(page_bytes) as usize;
+        let used = sift_f2_wire::page::page_used(page_bytes);
         let base = pg.cast::<u8>();
         let mut recs = <CSiftColDeltaRecs as sift_pg_base::zero::FromZeros>::new_zeroed();
         let first = base.add(DATA_OFF + 64);

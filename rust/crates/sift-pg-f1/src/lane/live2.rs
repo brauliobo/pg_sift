@@ -105,7 +105,7 @@ pub unsafe fn sift_live2_write(
             *npages = np;
             let fst = pg_leaf!(StoreLock; n0: 5, p0: wt, n2: np).try_run()?.n1;
             *first = fst;
-            let mut em = LiveEmit { wt, generation, first: fst, next: 0, used: 0, page: vec![0u8; SIFT_BLCKSZ] };
+            let mut em = LiveEmit { wt, generation, first: fst, next: 0, used: 0, page: Box::new([0u8; SIFT_BLCKSZ]) };
             let h_bytes = crate::guard::opt_slice(ptr::from_ref(&h).cast::<u8>(), size_of::<SiftLive2HeaderDataC>());
             em.emit(h_bytes)?;
             em.emit_zeros(h.reg_off - size_of::<SiftLive2HeaderDataC>() as u64)?;

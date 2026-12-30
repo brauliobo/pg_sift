@@ -26,7 +26,7 @@ use crate::SiftError;
 
 pub use tokens::{AllocatedExtent, ExtentReleaser, LeasedPage, QuarantinedExtent};
 pub(crate) use validate::PageValidator;
-pub use validate::{SiftPageValidator, init_sift_page, set_page_used};
+pub use validate::SiftPageValidator;
 pub(crate) use validate::{page_pd_lower, page_pd_special, page_pd_upper};
 pub use xlog::{XlogGuard, XlogTx};
 

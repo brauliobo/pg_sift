@@ -17,7 +17,7 @@ use sift_bm25::wbuf_read::{
     wbuf_collect_page_docs, wbuf_verify_page,
 };
 use sift_f1_store::lane::LaneCursor;
-use sift_f2_wire::page::{PgPageHeader, SIFT_PAGE_DATA_OFFSET};
+use sift_f2_wire::page::{SIFT_PAGE_DATA_OFFSET, page_used};
 use sift_host::SiftError;
 #[repr(C)]
 pub(super) struct WbufPageHeader {
@@ -107,10 +107,6 @@ struct WbufPages {
 fn page_data(page: &PageBytes) -> &[u8] {
     &page[SIFT_PAGE_DATA_OFFSET..]
 }
-/// The bytes in use after the page header of PostgreSQL.
-fn page_used(page: &PageBytes) -> usize {
-    usize::from(u16_at(page, core::mem::offset_of!(PgPageHeader, pd_lower))).saturating_sub(SIFT_PAGE_DATA_OFFSET)
-}
 impl WbufPageHost for WbufPages {
     fn next_page(&mut self, filter: PageFilter<'_>, totals: &mut WbufTotals) -> Result<Option<WbufPage>, SiftError> {
         let format = u16::from(self.entry.format);
@@ -128,7 +124,7 @@ impl WbufPageHost for WbufPages {
             let header = page_data(&self.page);
             totals.add_page(header, skipped, format >= SIFT_WBUF_FORMAT_FIELDS);
             if !skipped {
-                self.used = page_used(&self.page).saturating_sub(hs);
+                self.used = page_used(&self.page[..]).saturating_sub(hs);
                 return Ok(Some(WbufPage {
                     used: self.used,
                     flags: u16_at(header, 6),

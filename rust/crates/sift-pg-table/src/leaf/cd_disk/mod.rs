@@ -54,7 +54,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
-use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::rows::{Cell, Kind, Value};
 use sift_f2_manifest::wire::SiftPartitionEntry;

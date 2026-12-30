@@ -35,7 +35,7 @@ pub use stack_vec::StackVec;
 pub use page_guard::{
     AllocatedExtent, BlockNo, CommitProof, ExtentRange, ExtentReleaser, LeasedPage, MAX_GENERIC_XLOG_PAGES,
     QuarantinedExtent, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SIFT_PAGE_SPECIAL_OFFSET, SIFT_PT_FSM_META,
-    SiftPageValidator, XlogGuard, XlogHandle, XlogImageMode, XlogTx, init_sift_page, set_page_used,
+    SiftPageValidator, XlogGuard, XlogHandle, XlogImageMode, XlogTx,
 };
 pub use shadow::{BlockOwnerKind, BlockState, ShadowDisk};
 

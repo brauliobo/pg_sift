@@ -78,7 +78,7 @@ fn make_v2_dir_page() -> Vec<u8> {
     hdr.encode_le(&mut page[PAGE_DATA_OFF..PAGE_DATA_OFF + DIR_HDR_SIZE]);
     let ch = CovHdr { magic: SIFT_CDCOV_MAGIC, ncov: 0, cov_crc: 0, flags: 0 };
     ch.encode_le(&mut page[PAGE_DATA_OFF + DIR_HDR_SIZE..PAGE_DATA_OFF + DIR_HDR_SIZE + COV_HDR_SIZE]);
-    dir_cov::page_set_used(&mut page, DIR_HDR_SIZE + COV_HDR_SIZE);
+    sift_f2_wire::page::page_set_used(&mut page, DIR_HDR_SIZE + COV_HDR_SIZE);
     page
 }
 
@@ -110,7 +110,7 @@ fn dir_cov_v2_page_lifecycle_and_pruning() {
     let mut data_page = vec![0u8; SIFT_RS_BLCKSZ];
     let first = PAGE_DATA_OFF + COL_DELTA_PAGE_HDR_SIZE;
     data_page[first..first + batch.len()].copy_from_slice(&batch);
-    dir_cov::page_set_used(&mut data_page, COL_DELTA_PAGE_HDR_SIZE + batch.len());
+    sift_f2_wire::page::page_set_used(&mut data_page, COL_DELTA_PAGE_HDR_SIZE + batch.len());
     let mut extracted = [CdCoverage::default(); 8];
     let n = dir_cov::cov_extract_page(&data_page, 2, &mut extracted);
     assert_eq!(n, 2);
@@ -168,7 +168,7 @@ fn epq_watch_fold_idx_and_foreign_algorithms() {
     pg[d_off + 12..d_off + 16].copy_from_slice(&7u32.to_le_bytes());
     pg[d_off + 18..d_off + 20].copy_from_slice(&3u16.to_le_bytes());
     pg[d_off + 64..d_off + 72].copy_from_slice(b"deltadat");
-    dir_cov::page_set_used(&mut pg, 72);
+    sift_f2_wire::page::page_set_used(&mut pg, 72);
     let head = watch_compute_head_seen(&pg, 72).unwrap();
     assert!(watch_same_page_bytes(&head, &pg));
     pg[d_off + 65] ^= 1;

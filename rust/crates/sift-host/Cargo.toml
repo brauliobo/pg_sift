@@ -15,5 +15,8 @@ host-embed = []
 sift-abi.workspace = true
 sift-alloc.workspace = true
 
+[dev-dependencies]
+sift-page.workspace = true
+
 [lints]
 workspace = true

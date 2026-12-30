@@ -27,8 +27,6 @@
 1	const	KEY_NULLS_FIRST
 1	const	KJ_HEADER_SIZE
 1	const	KJ_MAGIC
-1	const	MAX_GENERIC_XLOG_PAGES
-1	const	META_CRC_FROM
 1	const	META_CRC_FROM
 1	const	META_FORMAT2_MAJOR
 1	const	META_HIGH_WATER_OFF
@@ -111,7 +109,6 @@
 1	const	SIFT_F2_PULL_MAX_CHILD
 1	const	SIFT_FORMAT2_MAJOR
 1	const	SIFT_FORMAT2_MINOR
-1	const	SIFT_FSM_BLKNO
 1	const	SIFT_FSM_NCLASSES
 1	const	SIFT_FSM_REHOME_SLACK
 1	const	SIFT_FSM_SLAB_FIRST
@@ -152,7 +149,6 @@
 1	const	SIFT_MASK_BITS
 1	const	SIFT_MAX_PART_LEVEL
 1	const	SIFT_MEAS_ASIDE
-1	const	SIFT_METAPAGE_BLKNO
 1	const	SIFT_META_FLAG_L0_COUNT
 1	const	SIFT_PACKED_MAGIC
 1	const	SIFT_PACKED_MAX_SLOTS
@@ -161,8 +157,6 @@
 1	const	SIFT_PACKED_SLOT_MAX_BYTES
 1	const	SIFT_PACKED_VERSION
 1	const	SIFT_PACKED_VERSION
-1	const	SIFT_PAGE_CRC_OFF
-1	const	SIFT_PAGE_DATA_OFFSET
 1	const	SIFT_PAG_DIST_BM_BITS
 1	const	SIFT_PAG_DIST_LIST_MAX
 1	const	SIFT_PAG_ENUM_SLOTS
@@ -277,8 +271,6 @@
 1	const	WIRE_SIZE
 1	const	WIRE_SIZE
 1	const	WIRE_SIZE
-1	const	WIRE_SIZE
-1	const	WIRE_SIZE
 6	enum	SiftKeyVal
 13	fn	add_granule
 4	fn	array
@@ -293,7 +285,6 @@
 4	fn	encode
 4	fn	encode
 11	fn	encode
-11	fn	encode
 33	fn	encode_posting
 9	fn	f8_key
 29	fn	finish
@@ -304,8 +295,6 @@
 8	fn	gcd64
 8	fn	max_trim
 13	fn	numeric_spans
-4	fn	page_seal
-5	fn	page_sum_ok
 6	fn	put
 4	fn	sub_hi
 7	struct	CJrnlColRelCache

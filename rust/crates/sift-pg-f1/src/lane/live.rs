@@ -9,10 +9,9 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::dir_edit::update_dir;
     pub(crate) use crate::store::host::{
         CSiftXlog, LockBuffer, MAX_GENERIC_XLOG_PAGES, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR,
-        PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, SIFT_PT_LIVE, SIFT_PT_SEGHEADER, buf_page_info, page_init_img,
-        page_set_used, sift_spool_close, sift_spool_len, try_check_page, try_lock_buf, try_raise_ereport,
-        try_raise_seg_corrupt, try_read_buf, try_read_checked_buf, try_xlog_abort, try_xlog_finish, try_xlog_register,
-        try_xlog_start,
+        PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, SIFT_PT_LIVE, SIFT_PT_SEGHEADER, buf_page_info, page_init, page_set_used,
+        sift_spool_close, sift_spool_len, try_check_page, try_lock_buf, try_raise_ereport, try_raise_seg_corrupt,
+        try_read_buf, try_read_checked_buf, try_xlog_abort, try_xlog_finish, try_xlog_register, try_xlog_start,
     };
     pub(crate) use crate::store::ops::CSiftDirSnapshot;
     pub(crate) use crate::store::types::CSiftSegEntry;
@@ -298,11 +297,11 @@ pub(crate) struct LiveEmit {
     pub(crate) first: u32,
     pub(crate) next: u32,
     pub(crate) used: usize,
-    pub(crate) page: Vec<u8>,
+    pub(crate) page: Box<[u8; SIFT_BLCKSZ]>,
 }
 impl LiveEmit {
     pub(crate) fn flush(&mut self) -> Result<(), SiftError> {
-        page_set_used(self.page.as_mut_ptr(), self.used as u32);
+        page_set_used(&mut self.page[..], self.used);
         let blk = self.first + self.next;
         self.next += 1;
         self.used = 0;
@@ -311,7 +310,7 @@ impl LiveEmit {
     pub(crate) fn emit(&mut self, mut data: &[u8]) -> Result<(), SiftError> {
         while !data.is_empty() {
             if self.used == 0 {
-                page_init_img(self.page.as_mut_ptr(), SIFT_PT_LIVE as u16, self.generation);
+                page_init(&mut self.page, SIFT_PT_LIVE as u16, self.generation, 0);
             }
             let n = data.len().min(SIFT_PAGE_PAYLOAD - self.used);
             let off = SIFT_PAGE_DATA_OFFSET + self.used;
@@ -452,9 +451,9 @@ pub unsafe extern "C" fn sift_seg_mark_dirty(index: *mut sift_abi::HostRel, entr
     }
 }
 fn fill_live_page(page: &mut [u8; SIFT_BLCKSZ], i: u32, generation: u64, nsb: u32, nbits: u64) {
-    page_init_img(page.as_mut_ptr(), SIFT_PT_LIVE as u16, generation);
+    page_init(page, SIFT_PT_LIVE as u16, generation, 0);
     let used = fill_rank_page(i, nsb, nbits, &mut page[SIFT_PAGE_DATA_OFFSET..][..SIFT_PAGE_PAYLOAD]);
-    page_set_used(page.as_mut_ptr(), used as u32);
+    page_set_used(page, used as usize);
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_live_write(

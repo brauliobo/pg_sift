@@ -51,9 +51,6 @@ pub(super) static TABLE: ManifestBHost = ManifestBHost {
             },
         )
     },
-    sift_page_init_part: crate::f2::manifest::rt::io_meta::sift_page_init_part,
-    sift_page_seal: crate::f2::manifest::core_io::sift_page_seal,
-    sift_page_sum_ok: crate::f2::manifest::core_io::sift_page_sum_ok,
     sift_part_tail_apply: crate::f2::manifest::tail_xlog::sift_part_tail_apply,
     sift_part_tail_commit_heads: crate::f2::manifest::mf::rt_parts::sift_part_tail_commit_heads,
     sift_part_tail_page_check: crate::f2::manifest::mf::rt_tail::sift_part_tail_page_check,

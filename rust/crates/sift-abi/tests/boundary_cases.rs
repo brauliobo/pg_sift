@@ -23,16 +23,6 @@ fn overflowing_terminal_payload_is_rejected() {
 }
 
 #[test]
-fn crc_is_independent_of_chunk_boundaries() {
-    use sift_abi::hash::{crc32c, crc32c_extend};
-    let bytes: Vec<u8> = (0..=255).collect();
-    for split in 0..=bytes.len() {
-        let (first, second) = bytes.split_at(split);
-        assert_eq!(crc32c_extend(crc32c(first), second), crc32c(&bytes));
-    }
-}
-
-#[test]
 fn float_order_keys_match_comparisons_for_special_values() {
     use sift_abi::float::{f8_order, f64_order_i64};
     let values = [-f64::NAN, f64::NEG_INFINITY, -0.0, 0.0, f64::from_bits(1), f64::INFINITY, f64::NAN];

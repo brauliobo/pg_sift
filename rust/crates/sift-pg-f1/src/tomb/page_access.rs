@@ -159,7 +159,7 @@ pub unsafe extern "C" fn sift_tomb_new_segment(rel: *mut sift_abi::HostRel, kind
                 let hp = hp.as_mut_ptr();
                 sift_lane_init_header(hp, generation, db_blk, 1);
                 (*tomb_hdr_ptr(hp)).magic = SIFT_TOMB_MAGIC;
-                page_set_used(hp, (SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE) as u32);
+                page_set_used(page_mut(hp), SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE);
                 if let Some(dp) = dp {
                     sift_lane_init_page(dp.as_mut_ptr(), SIFT_TOMB_PAGE_INIT);
                 }

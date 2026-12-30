@@ -1,6 +1,6 @@
 use crate::abi::consts::BUFFER_LOCK_SHARE;
 use crate::common::{corrupt_index_err, pg_alloc_u8 as pg_alloc, pg_free};
-use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_SIZE};
+use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use crate::store::dirchain_memo::{memo_find_clone, memo_find_ptrs, memo_keep};
 use crate::store::shims::{
     sift_f1c_buf_copy_page, sift_f1c_read_locked_try, sift_f1c_recovery_in_progress, sift_f1c_ref_span_try,
@@ -14,12 +14,11 @@ use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicI32, Ordering};
 use sift_abi::HostRel;
-use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_f1_store::dir_substrate::wire::{SIFT_CHAIN_LEAF_CAP, SIFT_CHAIN_ROOT_CAP, SIFT_DIR_FLAT_MAX, SiftPageType};
 use sift_f1_store::dirchain::{Chain, ChainPages, ChainRef, DirInner, KeySpan, read_chain};
-use sift_f1_store::live_audit::page_used;
 use sift_host::SiftError;
+use sift_page::page::{SiftPageOpaque, page_layout_ok, page_used};
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub static sift_test_dir_flat_max: AtomicI32 = AtomicI32::new(0);
@@ -75,15 +74,6 @@ pub struct CSiftDirEntries {
     pub kept: bool,
     pub _pad1: [u8; 3],
 }
-fn page_layout_ok(page: &[u8; SIFT_BLCKSZ]) -> bool {
-    let pd_lower = usize::from(u16_at(page, 12));
-    let pd_upper = usize::from(u16_at(page, 14));
-    let pd_special = usize::from(u16_at(page, 16));
-    pd_special == SIFT_BLCKSZ - SIFT_PAGE_SPECIAL_SIZE
-        && pd_lower >= SIFT_PAGE_DATA_OFFSET
-        && pd_lower <= pd_upper
-        && pd_upper <= pd_special
-}
 fn check_chain_page(
     index: *mut HostRel,
     blk: u32,
@@ -94,11 +84,8 @@ fn check_chain_page(
     if !page_layout_ok(page) {
         return Err(chain_corrupt(index, format!("Block {blk} of the directory chain has an invalid page layout.")));
     }
-    let sp = &page[SIFT_BLCKSZ - SIFT_PAGE_SPECIAL_SIZE..];
-    let f_type = u16_at(sp, 0);
-    let f_flags = u16_at(sp, 2);
-    let f_part = u32_at(sp, 4);
-    let f_gen = u64_at(sp, 8);
+    let SiftPageOpaque { page_type: f_type, flags: f_flags, part_id: f_part, generation: f_gen } =
+        SiftPageOpaque::decode(page);
     if f_type == ptype as u16 && f_gen == generation && f_flags == 0 && f_part == 0 {
         return Ok(());
     }
@@ -130,7 +117,7 @@ impl ChainPages for DirChainPages {
         sift_f1c_unlock_release_buf(buf);
         check_chain_page(self.0, blk, &page, ptype, generation)?;
         dst.copy_from_slice(&page[SIFT_PAGE_DATA_OFFSET..][..SIFT_PAGE_PAYLOAD]);
-        Ok(page_used(&page) as usize)
+        Ok(page_used(&page))
     }
     fn corrupt(&self, detail: String) -> SiftError {
         chain_corrupt(self.0, detail)

@@ -204,7 +204,7 @@ impl FsmChainPage {
     /// Decodes and validates a slab chain page at `blk` (`check_chain_page`).
     pub fn decode(blk: BlockNo, page: &[u8; BLCKSZ]) -> Result<Self, SiftError> {
         let reader = PageReader::open(page)?;
-        reader.expect(SiftPageType::FsmSlabs, 0, 0)?;
+        reader.check_header(SiftPageType::FsmSlabs, 0, 0)?;
         reader.verify_sum()?;
 
         let payload = reader.payload();
@@ -334,7 +334,7 @@ impl FsmListPage {
     /// Decodes and validates a list/queue page (`sift_fsm_list_page_ok`).
     pub fn decode(page: &[u8; BLCKSZ], expected_class: u16) -> Result<Self, SiftError> {
         let reader = PageReader::open(page)?;
-        reader.expect(SiftPageType::FsmPage, 0, 0)?;
+        reader.check_header(SiftPageType::FsmPage, 0, 0)?;
         reader.verify_sum()?;
 
         let payload = reader.payload();

@@ -7,10 +7,10 @@ use sift_abi::ffi::CSiftExtent;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_PAGE_PAYLOAD};
 use sift_alloc::{BudgetVec, Full};
 use sift_f2_l0::rows::Rows;
+use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, page_init, page_set_used};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
 use sift_pg_base::abi::consts_shared::SIFT_PT_DATA;
-use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::guard;
 use sift_pg_col::compress::{sift_colz_available, sift_colz_bound, sift_colz_compress};
 use sift_table_am::ddl_vac_engine::slice_blob_extents;
@@ -18,13 +18,12 @@ use sift_table_f2::blob::SiftTblBlobRefHdr;
 use sift_table_f2::leaf_page_smp_records::SIFT_COLTAG_WIDE_RAW;
 
 use crate::common::{
-    SIFT_BLOB_FLAG_INLINE, SIFT_BLOB_FLAG_LZ4, SIFT_PAGE_HDR_SIZE, SIFT_TBL_BLOB_MAGIC, SIFT_TBL_WIDE_THRESHOLD,
-    sift_crc32c,
+    SIFT_BLOB_FLAG_INLINE, SIFT_BLOB_FLAG_LZ4, SIFT_TBL_BLOB_MAGIC, SIFT_TBL_WIDE_THRESHOLD, sift_crc32c,
 };
 use crate::host::{
     new_gen_inner, sift_bulk_abort, sift_bulk_begin, sift_bulk_end, sift_bulk_extend, sift_bulk_page,
     sift_bulk_run_abort, sift_bulk_run_begin, sift_bulk_run_end, sift_bulk_run_fresh, sift_bulk_run_page,
-    sift_bulk_run_write, sift_fsm_alloc_stream, sift_fsm_release_quiet, sift_page_init_part,
+    sift_bulk_run_write, sift_fsm_alloc_stream, sift_fsm_release_quiet,
 };
 use crate::leaf::sift_f2_pg_point;
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
@@ -100,11 +99,10 @@ impl Pages {
             } else {
                 sift_bulk_page(self.writer.as_mut_ptr().cast(), block)?
             };
-            sift_page_init_part(page, SIFT_PT_DATA as u32, page_gen, 0);
-            opt_slice_mut(page.add(SIFT_PAGE_HDR_SIZE).cast(), part.len()).copy_from_slice(part);
-            page.byte_add(sift_pg_base::sys::pg_layout().page_lower)
-                .cast::<u16>()
-                .write_unaligned((SIFT_PAGE_HDR_SIZE + part.len()) as u16);
+            let image = &mut *page.cast::<[u8; BLCKSZ]>();
+            page_init(image, SIFT_PT_DATA, page_gen, 0);
+            image[SIFT_PAGE_DATA_OFFSET..][..part.len()].copy_from_slice(part);
+            page_set_used(image, part.len());
             if fresh {
                 sift_bulk_run_write(self.run.cast(), block, page)?;
             }

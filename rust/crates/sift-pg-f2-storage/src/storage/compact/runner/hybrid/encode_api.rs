@@ -26,6 +26,7 @@ use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_abi::handles::{SiftDictEnc, SiftPreaggBuild, SiftPreaggPlan};
+pub(crate) use sift_abi::hash::tid_block_bit;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::zero::FromZeros;
@@ -110,10 +111,6 @@ unsafe fn sift_preagg_v2_add_granule(
     data_len: u64,
 ) -> bool {
     unsafe { crate::host::sift_preagg_v2_add_granule(pa.cast(), g, cols.cast(), nrows, dicts.cast(), data_len) }
-}
-#[inline]
-pub(crate) fn tid_block_bit(tid: u64) -> u64 {
-    1u64 << (((tid >> 16).wrapping_mul(0x9E37_79B9_7F4A_7C15)) >> 58)
 }
 #[inline]
 pub(crate) unsafe fn granule_tid_end(rec: *const c_char) -> u32 {

@@ -83,7 +83,6 @@ pub(crate) use crate::store::shims::prelude::{
     f1s_test_space_error_rs as sift_f1s_test_space_error_try,
 };
 /* ---- Lane & Tomb (`sift_f1lt_*`, `sift_f1tw_*`) ---- */
-pub(crate) use crate::store::shims::prelude::page_set_used as sift_f1lt_set_page_used;
 pub(crate) unsafe fn sift_f1lt_rel_nblocks_try(
     index: *mut sift_abi::HostRel,
     n_out: *mut u32,

@@ -1,11 +1,5 @@
 use sift_abi::hash::fmix64;
-use sift_shred::{crc32c, sift_term_hash64};
-
-#[test]
-fn crc32c_known_vectors() {
-    assert_eq!(crc32c(b"123456789"), 0xE306_9283);
-    assert_eq!(crc32c(b""), 0x0000_0000);
-}
+use sift_shred::sift_term_hash64;
 
 #[test]
 fn term_hash64_deterministic_across_tail_lengths() {

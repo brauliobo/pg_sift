@@ -22,7 +22,7 @@ use crate::host::{
     host_alloc_bytes, sift_bsort_end, sift_meta_memo_inval, sift_uncommitted_guard_disarm,
     sift_uncommitted_guard_finish, sift_uncommitted_guard_init,
 };
-use crate::host::{sift_f2_track_metadata, sift_fsm_meta_pool_drain, sift_maint_step_active, sift_page_seal};
+use crate::host::{sift_f2_track_metadata, sift_fsm_meta_pool_drain, sift_maint_step_active};
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord};
 use crate::preagg::derived::v4::sift_derived_dir_wants_v4;
 use core::ffi::{c_char, c_int, c_void};
@@ -34,6 +34,7 @@ use sift_f2_derived::ledger_ops::{
     ComputeLedgerPublishMetaArgs, check_legacy_link_page_header, compute_ledger_publish_meta,
 };
 use sift_f2_derived::record::is_synthetic_gen;
+use sift_f2_wire::page::{BLCKSZ, page_init, page_seal, page_set_used, page_used};
 use sift_pg_base::zero::FromZeros;
 const SIFT_PT_DERIVED_LINK: u16 = 50;
 const SIFT_DERIVED_LINK_MAGIC: u32 = 0x444c_4e4b;
@@ -107,12 +108,6 @@ unsafe extern "C" {
 }
 use crate::f2::preagg::common::sift_manifest_new_gen;
 #[inline]
-unsafe fn page_used(page: *const u8) -> u32 {
-    let lower = unsafe { ptr::read_unaligned(page.add(12).cast::<u16>()) };
-    u32::from(lower).saturating_sub(SIFT_PAGE_DATA_OFFSET as u32)
-}
-use crate::host::page_set_used;
-#[inline]
 fn col_meta_base_size(m: &CColMetaPageData) -> usize {
     let base = size_of::<CColMetaPageData>() + if (m.compat_flags & SIFT_COMPAT_PACK_OWNERS) != 0 { 16 } else { 0 };
     base + usize::from(m.inline_len)
@@ -144,7 +139,7 @@ unsafe fn check_legacy_header(rel: *mut sift_abi::HostRel, page: *const u8, blk:
         let p = page.add(SIFT_PAGE_DATA_OFFSET).cast::<CDerivedLinkPageHdr>();
         let hdr = &*p;
         let ok = check_legacy_link_page_header(
-            page_used(page) as usize,
+            page_used(&*page.cast::<[u8; BLCKSZ]>()),
             LINK_HEADER_SIZE,
             LEGACY_RECORD_BYTES,
             LINK_CAP,
@@ -322,7 +317,8 @@ unsafe extern "C" fn legacy_fill_page(img: *mut u8, from: c_int, count: c_int, n
     unsafe {
         let w = &*arg.cast::<LegacyLedgerWrite>();
         let l = &*w.ledger;
-        crate::host::sift_page_init_part(img, SIFT_PT_DERIVED_LINK as _, w.pgen, 0);
+        let page = &mut *img.cast::<[u8; BLCKSZ]>();
+        page_init(page, SIFT_PT_DERIVED_LINK, w.pgen, 0);
         let p = img.add(SIFT_PAGE_DATA_OFFSET).cast::<CDerivedLinkPageHdr>();
         let n = if l.n == 0 { 0u16 } else { count as u16 };
         let p_ref = &mut *p;
@@ -340,8 +336,8 @@ unsafe extern "C" fn legacy_fill_page(img: *mut u8, from: c_int, count: c_int, n
                 LEGACY_RECORD_BYTES,
             );
         }
-        page_set_used(img, LINK_HEADER_SIZE + usize::from(n) * LEGACY_RECORD_BYTES);
-        sift_page_seal(img);
+        page_set_used(page, LINK_HEADER_SIZE + usize::from(n) * LEGACY_RECORD_BYTES);
+        page_seal(page);
     }
 }
 #[inline]

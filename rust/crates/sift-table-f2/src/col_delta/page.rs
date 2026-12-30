@@ -9,7 +9,7 @@ use sift_abi::bytes::u64_at;
 use sift_host::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_OFFSET};
 
 use crate::col_delta::dir_cov::DirHdr;
-use crate::col_delta::watch_page_used;
+use sift_f2_wire::page::page_used;
 
 const PAGE_DATA_OFF: usize = SIFT_PAGE_DATA_OFFSET as usize;
 const OPAQUE_GEN_OFF: usize = SIFT_PAGE_SPECIAL_OFFSET as usize + 8;
@@ -32,7 +32,7 @@ pub fn decode_head_mask_page(page: &[u8], is_dir: bool) -> Option<HeadMaskPageFi
     if page.len() < SIFT_RS_BLCKSZ {
         return None;
     }
-    let used = watch_page_used(page);
+    let used = page_used(page) as u32;
     let d = &page[PAGE_DATA_OFF..];
     if is_dir {
         let h = DirHdr::decode_le(d);
@@ -75,7 +75,7 @@ pub fn decode_head_page_stamp(page: &[u8]) -> Option<HeadPageStamp> {
     Some(HeadPageStamp {
         gen_id: u64_at(page, OPAQUE_GEN_OFF),
         lsn: (lsn_hi << 32) | lsn_lo,
-        used: watch_page_used(page),
+        used: page_used(page) as u32,
         crc: u32_at(page, PAGE_DATA_OFF + SIFT_PAGE_CRC_OFF),
     })
 }

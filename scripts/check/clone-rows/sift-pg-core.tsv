@@ -6,7 +6,6 @@
 1	const	HASH_S0
 1	const	HASH_S1
 1	const	HASH_S2
-2	const	KLL_CRC32C_TABLE
 1	const	MAINT_HEAT_SLOTS
 1	const	RADIX_BLOCK_FIRST
 1	const	RADIX_LINE

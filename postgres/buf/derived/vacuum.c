@@ -667,8 +667,6 @@ PG_LEAF(SiftStatus sift_f2s_pg_xlog_register(void *p0, void *p1, uint64 u1, void
 		(*out_p3) = BufferGetPage(x->buf[x->n - 1]);)
 PG_LEAF(SiftStatus sift_f2s_pg_page_expect(void *p0, void *p1, void *p2, uint64 u1, uint64 u2, SiftErrBuf *error), const SiftPart *pt = (const SiftPart *) p2;
 	sift_page_expect((Relation) p0, (Page) p1, (BlockNumber) u1, (uint16) u2, pt->hdr.part_gen, pt->hdr.part_id);)
-PG_LEAF(SiftStatus sift_f2s_pg_page_sum_ok(void *p0, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = sift_page_sum_ok((Page) p0);)
-PG_LEAF(SiftStatus sift_f2s_pg_page_seal(void *p0, SiftErrBuf *error), sift_page_seal((Page) p0);)
 PG_LEAF(SiftStatus sift_f2s_pg_xlog_done(void *p0, SiftErrBuf *error), sift_xlog_done(p0);)
 PG_LEAF(SiftStatus sift_f2s_pg_xlog_catch_release(void *p0, uint64 u1, SiftErrBuf *error), sift_xlog_catch_release(p0, (uint32) u1, InvalidBuffer);)
 PG_LEAF(SiftStatus sift_f2s_pg_part_page_block(void *p0, uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = sift_part_page_block((const SiftPart *) p0, (uint32) u1);)

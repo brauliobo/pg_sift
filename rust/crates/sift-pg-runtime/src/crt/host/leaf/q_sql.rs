@@ -5,8 +5,8 @@ use crate::crt::host::cb_sql::{par_pool_exit_cb, par_pool_fork_cb, par_pool_proc
 use crate::crt::host::leaf::queries::{relid_relam, type_align};
 use crate::crt::host::pg_syms::{
     ACCESS_SHARE_LOCK, GetCurrentCommandId, IsTransactionState, get_op_opfamily_strategy, on_proc_exit, pgWalUsage,
-    pthread_atfork, pthread_sigmask, relation_close, sift_catalog, sift_dsm_try, sift_format_version,
-    sift_page_init_data, sigdelset, sigfillset,
+    pthread_atfork, pthread_sigmask, relation_close, sift_catalog, sift_dsm_try, sift_format_version, sigdelset,
+    sigfillset,
 };
 use crate::crt::host::shm_budget;
 use crate::crt::host::{par, pg};
@@ -294,11 +294,5 @@ pub(crate) unsafe fn par_arena_init(p0: *mut u8, p1: *mut u8, sz: &[usize; 3]) {
         *arenas = CArena { base: slab, cap: sz[0], used: 0, high_water: 0 };
         *arenas.add(1) = CArena { base: slab.add(sz[0]), cap: sz[1], used: 0, high_water: 0 };
         *arenas.add(2) = CArena { base: slab.add(sz[0] + sz[1]), cap: sz[2], used: 0, high_water: 0 };
-    }
-}
-pub(crate) unsafe fn page_init(p0: *mut u8, p1: *const u8, i0: i64) -> u64 {
-    unsafe {
-        sift_page_init_data(p0.cast(), i0 as u16, p1.cast::<u64>().read_unaligned());
-        0
     }
 }

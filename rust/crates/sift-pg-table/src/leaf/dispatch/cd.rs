@@ -1,4 +1,5 @@
 use crate::leaf::dispatch::*;
+use sift_f2_wire::page::{PgPageHeader, SiftPageOpaque, page_layout_ok, page_sum_ok, page_used};
 
 pub use sift_table_f2::leaf_dispatch_cd_wire_types::{CdAttrFlags, CdPageInfo, CdPageOpaqueLsn, CdPartMapMeta};
 
@@ -159,32 +160,15 @@ pub unsafe fn cd_page_expect_snap(
 
 #[inline]
 pub unsafe fn cd_page_inspect(pg: *const u8) -> CdPageInfo {
-    unsafe {
-        let pg = pg.cast::<u8>();
-        let lok = page_layout_ok(pg);
-        let (pt, fl, _, _) = page_opaque(pg);
-        let used = pg.add(12).cast::<u16>().read_unaligned().saturating_sub(SIFT_PAGE_DATA_OFFSET as u16);
-        CdPageInfo { layout_ok: lok, pt, fl: fl as u8, used: u32::from(used), sum_ok: lok && sift_page_sum_ok(pg) }
+    let page = unsafe { &*pg.cast::<[u8; BLCKSZ]>() };
+    let id = SiftPageOpaque::decode(page);
+    CdPageInfo {
+        layout_ok: page_layout_ok(page),
+        pt: id.page_type,
+        fl: id.flags as u8,
+        used: page_used(page) as u32,
+        sum_ok: page_sum_ok(page),
     }
-}
-
-#[inline]
-pub unsafe fn cd_page_init_part(pg: *mut u8, pt: u32, part_id: u64, flags: u32) {
-    unsafe { sift_page_init_part(pg.cast(), pt, part_id, flags) }
-}
-
-#[inline]
-pub unsafe fn cd_page_seal_used(pg: *mut u8, used: u32) {
-    unsafe {
-        let pg = pg.cast::<u8>();
-        pg.add(12).cast::<u16>().write_unaligned(SIFT_PAGE_DATA_OFFSET as u16 + (used as u16));
-        sift_page_seal(pg);
-    }
-}
-
-#[inline]
-pub unsafe fn cd_page_seal(pg: *mut u8) {
-    unsafe { sift_page_seal(pg.cast()) }
 }
 
 #[inline]
@@ -225,11 +209,9 @@ pub unsafe fn cd_newlog_init(nl: *mut CSiftNewPageLog, rel: *mut HostRel) {
 
 #[inline]
 pub unsafe fn cd_page_opaque_lsn(pg: *const u8) -> CdPageOpaqueLsn {
-    unsafe {
-        let pg = pg.cast::<u8>();
-        let (_, _, part_id, part_gen) = page_opaque(pg);
-        CdPageOpaqueLsn { part_id, part_gen, lsn: page_lsn(pg) }
-    }
+    let page = unsafe { &*pg.cast::<[u8; BLCKSZ]>() };
+    let SiftPageOpaque { part_id, generation: part_gen, .. } = SiftPageOpaque::decode(page);
+    CdPageOpaqueLsn { part_id, part_gen, lsn: PgPageHeader::decode(page).lsn() }
 }
 
 #[inline]

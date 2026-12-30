@@ -134,7 +134,7 @@ fn manifest_partdir_partlist_scopedir_tierdir_tail_ffi() {
     // SAFETY: `pdir` is a valid writable BLCKSZ buffer.
     unsafe { sift_partdir_build_root(pdir.as_mut_ptr(), true) };
     let pr = PageReader::open(&pdir).expect("valid partdir page");
-    pr.expect(SiftPageType::PartDir, 1, 0).expect("header matches");
+    pr.check_header(SiftPageType::PartDir, 1, 0).expect("header matches");
     pr.verify_sum().expect("crc valid");
     assert_eq!(u32::from_le_bytes(pr.payload()[0..4].try_into().expect("magic slice")), SIFT_PARTDIR_MAGIC);
 
@@ -257,12 +257,12 @@ fn journal_pack_and_col_delta_ffi() {
         sift_f2_journal_init_page(jslot_page.as_mut_ptr(), &hdr, false);
     }
     let pr_h = PageReader::open(&jhdr_page).expect("valid jrnl hdr page");
-    pr_h.expect(SiftPageType::KeyJrnl, 1, 0).expect("KJ_GEN=1");
+    pr_h.check_header(SiftPageType::KeyJrnl, 1, 0).expect("KJ_GEN=1");
     pr_h.verify_sum().expect("crc ok");
     assert_eq!(pr_h.payload().len(), SIFT_KJ_HEADER_SIZE);
 
     let pr_s = PageReader::open(&jslot_page).expect("valid jrnl slot page");
-    pr_s.expect(SiftPageType::KeyJrnl, 1, 0).expect("KJ_GEN=1");
+    pr_s.check_header(SiftPageType::KeyJrnl, 1, 0).expect("KJ_GEN=1");
     pr_s.verify_sum().expect("crc ok");
 
     // Pack FFD bin assignment (272-byte SiftPackedPageData header, 8152-byte payload, max 16 slots)

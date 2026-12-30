@@ -302,7 +302,7 @@ pub unsafe fn sift_rs_mc_collect_page(
             let _f = || {
                 {
                     let page_bytes = opt_slice(pg.cast::<u8>(), SIFT_RS_BLCKSZ);
-                    let used = sift_table_f2::col_delta::watch_page_used(page_bytes);
+                    let used = sift_f2_wire::page::page_used(page_bytes) as u32;
 
                     if (*cut_pg_io).is_null() {
                         let mut cut = used;

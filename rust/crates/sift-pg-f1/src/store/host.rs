@@ -55,7 +55,6 @@ sift_pg_base::pg_leaf!(StoreColumn, sift_store_pg_column, call(err: *mut SiftErr
 sift_pg_base::pg_leaf!(InspectRelation, sift_inspect_pg_relation, read() -> (), in p0: *mut sift_abi::HostRel, in p1: *mut core::ffi::c_char, in u0: u64, out n0: u32, out n1: u32, out n2: u32, out n3: u32, out b0: bool, out b1: bool, out b2: bool, out b3: bool, out i0: i64, out i1: i64);
 sift_pg_base::pg_leaf!(InspectPage, sift_inspect_pg_page, read() -> (), in i0: i64, out p0: *mut core::ffi::c_char, out n0: u32, out n1: u32, out b0: bool, out b1: bool);
 sift_pg_base::pg_leaf!(InspectLimits, sift_inspect_pg_limits, read() -> (), out u0: u64, out i0: i64, out i1: i64, out i2: i64, out i3: i64, out n0: u32, out n1: u32, out n2: u32, out b0: bool, out b1: bool, out b2: bool, out b3: bool);
-sift_pg_base::pg_leaf!(InspectPageInit, sift_inspect_pg_page_init, read() -> (), in b0: bool, in p0: *mut core::ffi::c_char, in n0: u32, in u0: u64);
 sift_pg_base::pg_leaf!(InspectCache, sift_inspect_pg_cache, read() -> (), in n0: u32);
 sift_pg_base::pg_leaf!(InspectRuntime, sift_inspect_pg_runtime, read() -> (), in n0: u32, out p0: *mut c_void, out p1: *mut c_void, out i0: i64, out b0: bool, out n1: u32, out u0: u64, out u1: u64, out i1: i64, out b1: bool, out b2: bool, out p2: *mut c_void, out n2: u32, out n3: u32);
 pub use super::host_syms::*;
@@ -213,13 +212,9 @@ pub fn lock_buf_op(buf: i32, lock_mode: u32, cond_ok: &mut bool, err: &mut SiftE
         err,
     })
 }
-pub fn page_init_img(page: *mut u8, ptype: u16, generation: u64) {
-    let mut a = InspectPageInit { p0: page.cast(), n0: u32::from(ptype), u0: generation, b0: true };
-    unsafe { a.read() };
-}
-pub fn page_set_used(page: *mut u8, used: u32) {
-    let mut a = pg_leaf!(InspectPageInit; p0: page, n0: used, b0: false);
-    unsafe { a.read() };
+pub use sift_page::page::{page_init, page_set_used};
+pub unsafe fn page_mut<'a>(page: *mut u8) -> &'a mut [u8; crate::consts::SIFT_BLCKSZ] {
+    unsafe { &mut *page.cast() }
 }
 pub fn xlog_start(rel: *mut HostRel, xs: &mut CSiftXlog, err: *mut SiftErrBuf) -> SiftStatus {
     let mut a = pg_leaf!(StoreWal; p0: rel, p1: ptr::from_mut(xs), n0: 0);
@@ -341,20 +336,6 @@ pub(crate) fn sift_f1c_buf_copy_page(buf: i32, dst: &mut [u8; crate::consts::SIF
     if !info.page.is_null() {
         // SAFETY: a page of a pinned buffer spans SIFT_BLCKSZ bytes and never overlaps `dst`.
         unsafe { sift_pg_base::guard::copy_opt(info.page, dst.as_mut_ptr(), dst.len()) };
-    }
-}
-pub(crate) unsafe fn sift_f1c_buf_page_info(buf: i32, blk_out: *mut u32, page_out: *mut u8, layout_ok_out: *mut bool) {
-    let info = buf_page_info(buf);
-    unsafe {
-        if let Some(p) = blk_out.as_mut() {
-            *p = info.blk;
-        }
-        if !info.page.is_null() && !page_out.is_null() {
-            sift_pg_base::guard::copy_opt(info.page, page_out, crate::consts::SIFT_BLCKSZ);
-        }
-        if let Some(p) = layout_ok_out.as_mut() {
-            *p = info.layout_ok;
-        }
     }
 }
 pub(crate) fn sift_f1c_dirchain_cache_register() {

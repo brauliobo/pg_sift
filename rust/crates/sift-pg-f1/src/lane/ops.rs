@@ -11,7 +11,7 @@ pub(crate) mod prelude {
         MAX_GENERIC_XLOG_PAGES, PG_BUF_COND, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR, PG_ELEVEL_WARNING,
         PG_ERRCODE_FEATURE_NOT_SUPPORTED, PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE,
         PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, SIFT_ACTIVE_LOCK_BLKNO, SIFT_PT_WBUFDATA, SIFT_PT_WBUFHEADER,
-        SIFT_WBUF_SUMMARY_MAGIC, SIFT_WBUF_SUMMARY_OFF, SIFT_WBUFPAGE_SEALED, buf_page_info, page_set_used,
+        SIFT_WBUF_SUMMARY_MAGIC, SIFT_WBUF_SUMMARY_OFF, SIFT_WBUFPAGE_SEALED, buf_page_info, page_mut, page_set_used,
         rel_name_string, try_check_interrupts, try_check_page, try_lock_buf, try_lock_page, try_quote_ident,
         try_raise_ereport, try_raise_store_corrupt, try_read_buf, try_read_buf_full, try_read_checked_buf,
         try_rel_nblocks, try_xlog_edit_one, try_xlog_finish, try_xlog_register, try_xlog_start, unlock_page,
@@ -302,7 +302,7 @@ pub(crate) fn new_wbuf_seg_rs(
                                 p.add(SIFT_PAGE_DATA_OFFSET + SIFT_WBUF_SUMMARY_OFF),
                                 size_of::<CSiftWbufSummaryData>(),
                             );
-                            page_set_used(p, (SIFT_WBUF_SUMMARY_OFF + size_of::<CSiftWbufSummaryData>()) as u32);
+                            page_set_used(page_mut(p), SIFT_WBUF_SUMMARY_OFF + size_of::<CSiftWbufSummaryData>());
                         }
                     } else {
                         sift_lane_init_page(p, hdrsize);

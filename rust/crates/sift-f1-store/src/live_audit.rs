@@ -2,13 +2,11 @@
 
 use crate::dir_substrate::wire::SiftPageType;
 use sift_abi::align::align8;
-use sift_abi::bytes::{u16_at, u32_at, u64_at};
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
+use sift_page::page::{SiftPageOpaque, page_layout_ok, page_used};
 
 pub const LIVE_HDR_SIZE: usize = 8;
-pub const SIFT_PAGE_DATA_OFFSET: usize = 24;
-pub const SIFT_PAGE_SPECIAL_SIZE: usize = 16;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -53,33 +51,14 @@ pub const fn page_bytes_of(nsb: u32, nbits: u64, i: u32) -> u32 {
     }
 }
 
-pub fn page_layout_ok(page: &[u8; BLCKSZ]) -> bool {
-    let pd_lower = usize::from(u16_at(page, 12));
-    let pd_upper = usize::from(u16_at(page, 14));
-    let pd_special = usize::from(u16_at(page, 16));
-    pd_special == BLCKSZ - SIFT_PAGE_SPECIAL_SIZE
-        && pd_lower >= SIFT_PAGE_DATA_OFFSET
-        && pd_lower <= pd_upper
-        && pd_upper == pd_special
-}
-
-#[inline]
-pub fn page_used(page: &[u8; BLCKSZ]) -> u32 {
-    u32::from(u16_at(page, 12)).saturating_sub(SIFT_PAGE_DATA_OFFSET as u32)
-}
-
 #[inline]
 pub fn header_ok_of(nsb: u32, nbits: u64, i: u32, page: &[u8; BLCKSZ]) -> bool {
-    page_layout_ok(page) && page_used(page) == page_bytes_of(nsb, nbits, i)
+    page_layout_ok(page) && page_used(page) == page_bytes_of(nsb, nbits, i) as usize
 }
 
 pub fn special_ok(page: &[u8; BLCKSZ], generation: u64) -> bool {
-    let sp = &page[BLCKSZ - SIFT_PAGE_SPECIAL_SIZE..];
-    let ptype = u16_at(sp, 0);
-    let flags = u16_at(sp, 2);
-    let part_id = u32_at(sp, 4);
-    let gen_val = u64_at(sp, 8);
-    ptype == SiftPageType::Live as u16 && flags == 0 && part_id == 0 && gen_val == generation
+    SiftPageOpaque::decode(page)
+        == SiftPageOpaque { page_type: SiftPageType::Live as u16, flags: 0, part_id: 0, generation }
 }
 
 pub fn any_cleared(buf: &[u8], buf_first: u64, first: u64, end: u64) -> bool {

@@ -15,8 +15,9 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CSiftSecDirEntry;
-use sift_abi::hash::crc32c_update;
+use sift_f2_wire::page::{page_seal, page_sum_ok};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_simd::agg::crc32c_update;
 const PAGE_PAYLOAD_U64: u64 = sift_abi::format::SIFT_PAGE_PAYLOAD as u64;
 use crate::f2::consts::SIFT_PT_PARTHDR;
 const DATA_PAGE_TYPE: u64 = sift_pg_base::abi::consts_shared::SIFT_PT_DATA as u64;
@@ -219,11 +220,7 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
             (pt.header_blk, pt.hdr.part_gen)
         };
         let (orig, hp) = unsafe { checked_patch_page(x, &mut x_n, rel, pt, hblk, SIFT_PT_PARTHDR) }?;
-        let mut suma_u1: u64 = 0;
-        sift_pg_base::guard::call_host(|err| unsafe {
-            storage::sift_f2s_pg_page_sum_ok(orig.cast(), &raw mut suma_u1, err)
-        })?;
-        if suma_u1 == 0 {
+        if !page_sum_ok(unsafe { &*orig.cast() }) {
             let msg = format!("Block {hblk}: part header checksum mismatch.\0");
             return unsafe { sift_pg_seg_corrupt(rel, pgen, msg.as_ptr().cast()) };
         }
@@ -257,13 +254,13 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
                 }
                 if (s_ent.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
                     let slice = sift_pg_base::guard::opt_slice(sb, s_ent.len as usize);
-                    s_ent.crc32c = sift_abi::hash::crc32c(slice);
+                    s_ent.crc32c = sift_simd::agg::crc32c(slice);
                 }
             }
         } else if (s_ent.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
             s_ent.crc32c ^= cd;
         }
-        sift_pg_base::guard::call_host(|err| unsafe { storage::sift_f2s_pg_page_seal(hp.cast(), err) })?;
+        page_seal(unsafe { &mut *hp.cast() });
         sift_pg_base::guard::call_host(|err| unsafe { storage::sift_f2s_pg_xlog_done(x.cast(), err) })
     })();
     if res.is_err() {

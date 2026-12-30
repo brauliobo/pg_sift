@@ -11,7 +11,7 @@ use crate::dyn_jsonb::{
     SIFT_DYN_WIRE_COMPACT_BOOL, SIFT_DYN_WIRE_COMPACT_RES, SIFT_DYN_WIRE_LZ4, SIFT_DYN_WIRE_ZONES_ONLY,
     SIFT_DYN_WIRE_ZSTD,
 };
-use crate::hash::crc32c;
+use sift_simd::agg::crc32c;
 
 struct Writer<'a>(&'a mut Vec<u8>);
 

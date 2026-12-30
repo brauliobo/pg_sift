@@ -253,7 +253,7 @@ pub(crate) unsafe fn f1tw_rewrite_flush_page_rs(
             sift_pg_base::guard::copy_opt(ents, tomb_ents_ptr(npg), nent as usize);
             tp.nent = nent;
         }
-        page_set_used(npg, (SIFT_TOMB_PAGE_INIT + tp.nent as usize * size_of::<CSiftTomb>()) as u32);
+        page_set_used(page_mut(npg), SIFT_TOMB_PAGE_INIT + tp.nent as usize * size_of::<CSiftTomb>());
         if let Some(pp) = pp {
             (*tomb_page_ptr(pp.as_mut_ptr())).next = nb_blk;
         }
@@ -339,7 +339,7 @@ pub(crate) unsafe fn f1tw_rewrite_finish_hdr_rs(
         th.nentries = kept;
         th.chan = (*t).chan;
         th.keys = (*t).keys;
-        page_set_used(hp, (SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE) as u32);
+        page_set_used(page_mut(hp), SIFT_TOMB_HDR_OFF + SIFT_TOMB_HDR_SIZE);
     });
     let hb_blk = buf_page_info(s.hb).blk;
     unsafe { UnlockReleaseBuffer(s.hb) };

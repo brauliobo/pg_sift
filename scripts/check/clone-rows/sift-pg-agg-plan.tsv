@@ -231,7 +231,6 @@
 2	fn	default_operator_strategy
 7	fn	deparse_pushed_quals
 7	fn	derive
-27	fn	derive_pack_rs
 3	fn	derive_src_read
 3	fn	deserialize_state
 4	fn	dimcache_journal_stamp
@@ -439,6 +438,7 @@
 15	fn	pipe_gated
 9	fn	pipe_run
 13	fn	placeholder_values_impl
+17	fn	plain_agg_col
 17	fn	plain_scalar_oid
 2	fn	plain_var_impl
 12	fn	plan_fact_ok_rs
@@ -712,7 +712,7 @@
 19	struct	ApUnnestPlan
 10	struct	ApVariableStats
 9	struct	BorrowedCardQuery
-73	struct	CAggPlan
+72	struct	CAggPlan
 6	struct	CLatKeyedPlan
 7	struct	CLazyMemoEntry
 5	struct	CLazyMemoKey

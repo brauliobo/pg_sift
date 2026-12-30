@@ -159,7 +159,7 @@ pub fn decode_part_tail_page(
     expected_part_id: u32,
 ) -> Result<PartTailView, SiftError> {
     let reader = PageReader::open(page)?;
-    reader.expect(SiftPageType::PartTail, 0, expected_part_id)?;
+    reader.check_header(SiftPageType::PartTail, 0, expected_part_id)?;
     reader.verify_sum()?;
 
     let payload = reader.payload();

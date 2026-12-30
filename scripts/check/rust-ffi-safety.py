@@ -425,8 +425,7 @@ def run_selftest():
         )
         (root / "rust/crates/sift-core/src/lib.rs").write_text(
             "#![forbid(unsafe_code)]\n"
-            "pub fn ok_list(l: u64) -> Vec<u64> { fn list_items(l: u64) -> Vec<u64> { vec![l] } list_items(l) }\n"
-            "pub fn ok_page(r: &PageReader) { let _ = r.expect(SiftPageType::Meta); }\n",
+            "pub fn ok_list(l: u64) -> Vec<u64> { fn list_items(l: u64) -> Vec<u64> { vec![l] } list_items(l) }\n",
             encoding="utf-8",
         )
         (root / "postgres/host.c").write_text(

@@ -65,27 +65,6 @@ pub(crate) const KLL_SEC_MAX_ENTRIES: usize = 4096;
 pub(crate) const KLL_COLUMNS_PER_PART: usize = 256;
 
 const KLL_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
-const CRC32C_POLY: u32 = 0x82F6_3B78;
-
-const fn crc32c_step(c: u32) -> u32 {
-    (c >> 1) ^ (CRC32C_POLY & 0u32.wrapping_sub(c & 1))
-}
-
-const CRC32C_TABLE: [u32; 256] = {
-    let mut table = [0u32; 256];
-    let mut i = 0usize;
-    loop {
-        if i == 256 {
-            break;
-        }
-        let c = i as u32;
-        let c = crc32c_step(crc32c_step(crc32c_step(crc32c_step(c))));
-        table[i] = crc32c_step(crc32c_step(crc32c_step(crc32c_step(c))));
-        i += 1;
-    }
-    table
-};
-
 #[inline]
 fn splitmix64_next(st: &mut u64) -> u64 {
     *st = st.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -93,26 +72,6 @@ fn splitmix64_next(st: &mut u64) -> u64 {
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     z ^ (z >> 31)
-}
-
-#[inline]
-fn crc32c_update(mut crc: u32, data: &[u8]) -> u32 {
-    for &b in data {
-        crc = (crc >> 8) ^ CRC32C_TABLE[((crc as u8) ^ b) as usize];
-    }
-    crc
-}
-
-/// Computes CRC32C over `data`, treating the 4-byte checksum field at `crc_off..crc_off+4`
-/// (within the first `hdr` bytes) as zero. Matches C `crc_with_hole`.
-pub(crate) fn crc32c_with_hole(data: &[u8], hdr: usize, crc_off: usize) -> u32 {
-    debug_assert!(hdr <= data.len());
-    debug_assert!(crc_off + 4 <= hdr);
-    let mut crc = !0u32;
-    crc = crc32c_update(crc, &data[..crc_off]);
-    crc = crc32c_update(crc, &[0u8; 4]);
-    crc = crc32c_update(crc, &data[crc_off + 4..hdr]);
-    !crc32c_update(crc, &data[hdr..])
 }
 
 fn fill_caps(k: u32, nlevels: usize, by_depth: &mut [u32; KLL_MAX_LEVELS]) -> u32 {

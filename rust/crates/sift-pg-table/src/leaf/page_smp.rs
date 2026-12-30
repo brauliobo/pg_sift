@@ -26,6 +26,7 @@ use core::ptr;
 use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+
 use sift_host::SiftError;
 use sift_pg_base::c::sift_host_alloc;
 use sift_table_f2::leaf_page_smp_records::{GranuleHdrPrefix, SIFT_F2_GATE_BITMAP_VIEW};

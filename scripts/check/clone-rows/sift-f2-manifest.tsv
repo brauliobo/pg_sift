@@ -61,7 +61,6 @@
 4	fn	is_sane
 3	fn	mark_live
 9	fn	new_v2
-11	fn	page_payload_crc_buf
 9	fn	retire
 8	fn	summarize_interior_keys
 3	fn	unlink_for_refresh

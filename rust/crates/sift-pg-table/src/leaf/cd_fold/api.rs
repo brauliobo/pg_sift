@@ -196,15 +196,6 @@ pub unsafe fn cd_test_classify_bytes(
     }
 }
 /* ---- CDDIR / ParView / Cov helpers (`cd_api.rs`) ---- */
-pub unsafe fn cd_page_init_seal(page: *mut c_char, gen_id: u64, pid: u32, seal_only: bool) {
-    if seal_only {
-        unsafe { crate::leaf::cd_page_seal(page.cast()) };
-    } else {
-        unsafe {
-            crate::leaf::cd_page_init_part(page.cast(), u32::from(SIFT_PT_COL_DELTA_DIR), gen_id, pid);
-        }
-    }
-}
 pub unsafe fn cd_cddir_cov_append_prep(
     page: *mut c_char,
     ents: *const CSiftColDeltaDirEntry,

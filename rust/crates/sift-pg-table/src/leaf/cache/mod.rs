@@ -1,5 +1,6 @@
 use crate::common::SyncCacheKind;
 use crate::host::sift_part_appends;
+use sift_f2_wire::page::{PgPageHeader, SIFT_PAGE_CRC_OFF, SIFT_PAGE_DATA_OFFSET, SiftPageOpaque, page_used};
 use sift_pg_base::zero::FromZeros;
 mod gcache;
 mod row_index;
@@ -40,7 +41,7 @@ use crate::types::{
     CCacheKind, CPendDelRec, CSiftColDeltaRecs, CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin, CSiftPartTailView,
     CSiftPartitionEntry, SIFT_PARTENTRY_TAIL_BACKED, SIFT_PD_CHAIN_ALL, sift_host_mcxt_register_cb,
 };
-use core::cell::{Cell, RefCell};
+use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -58,9 +59,8 @@ use sift_table_f2::row_index::{Delete, probe_delete};
 const SIFT_F2_GATE_CD_LOG: c_int = 38;
 use crate::common::SIFT_PAGE_HDR_SIZE;
 use sift_pg_base::abi::consts_shared::SIFT_PEND_DEL_REV;
-const SIFT_PAGE_CRC_OFF: usize = 8;
+
 const SIFT_FRAME_ROWS: usize = 256;
-const SIFT_PAGE_OPAQUE_SIZE: usize = 32;
 use sift_pg_base::abi::consts::BUFFER_LOCK_SHARE;
 #[cfg(feature = "testing")]
 unsafe extern "C" {
@@ -92,28 +92,14 @@ struct PendDelPageHdr {
     max_xid: u64,
 }
 const _: () = assert!(size_of::<PendDelPageHdr>() == 32);
-#[repr(C)]
-struct SiftPageOpaquePrefix {
-    page_gen: u64,
-    part_id: u32,
-    page_type: u8,
-    flags: u8,
-}
-#[inline]
-unsafe fn page_used(page: *const u8) -> u16 {
-    let pd_lower = unsafe { page.add(12).cast::<u16>().read_unaligned() };
-    pd_lower.saturating_sub(SIFT_PAGE_HDR_SIZE as u16)
-}
-#[inline]
 unsafe fn stamp_of_page(page: *const u8, blk: u32) -> CPageStamp {
-    unsafe {
-        let (lsn_hi, lsn_lo) = (page.cast::<u32>().read_unaligned(), page.add(4).cast::<u32>().read_unaligned());
-        let lsn = (u64::from(lsn_hi) << 32) | u64::from(lsn_lo);
-        let pd_special = page.add(16).cast::<u16>().read_unaligned() as usize;
-        let opaque = &*page.add(pd_special).cast::<SiftPageOpaquePrefix>();
-        let used = page_used(page);
-        let crc = page.add(SIFT_PAGE_HDR_SIZE + SIFT_PAGE_CRC_OFF).cast::<u32>().read_unaligned();
-        CPageStamp { blk, page_gen: opaque.page_gen, lsn, used, crc }
+    let page = unsafe { &*page.cast::<[u8; BLCKSZ]>() };
+    CPageStamp {
+        blk,
+        page_gen: SiftPageOpaque::decode(page).generation,
+        lsn: PgPageHeader::decode(page).lsn(),
+        used: page_used(page) as u16,
+        crc: sift_abi::bytes::u32_at(page, SIFT_PAGE_DATA_OFFSET + SIFT_PAGE_CRC_OFF),
     }
 }
 struct PgProbe {
@@ -446,7 +432,7 @@ pub unsafe fn cc_pd_load_try(
                     let buf = pd_lock_page(rel, blk, probe.part_id)?;
                     let page = sift_f2_pg_buf_page(buf);
                     let pd = &*page.add(SIFT_PAGE_HDR_SIZE).cast::<PendDelPageHdr>();
-                    let used = usize::from(page_used(page));
+                    let used = page_used(&*page.cast::<[u8; BLCKSZ]>());
                     let held = used.saturating_sub(size_of::<PendDelPageHdr>()) / size_of::<CPendDelRec>();
                     let recs = page.add(SIFT_PAGE_HDR_SIZE + size_of::<PendDelPageHdr>()).cast::<PendDelRec>();
                     let records = sift_pg_base::guard::opt_slice(recs, held);
@@ -565,7 +551,7 @@ unsafe extern "C" fn cc_cd_idx_pg_cb(arg: *mut c_void, _blk: u32, page: *const c
     unsafe {
         let l = &mut *arg.cast::<ColDeltaLogRs>();
         let p_bytes = page.cast::<u8>();
-        let used = usize::from(page_used(p_bytes));
+        let used = page_used(&*p_bytes.cast::<[u8; BLCKSZ]>());
         let start = if from != 0 {
             p_bytes.add(SIFT_PAGE_HDR_SIZE + from as usize)
         } else {

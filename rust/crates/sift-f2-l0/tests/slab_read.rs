@@ -5,19 +5,19 @@ use sift_f2_l0::l0_wire::{
 };
 use sift_f2_l0::slab_read::{SlabBatches, check_ref_page, slab_refs};
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageType};
-use sift_f2_wire::page_ops::{page_init_part, page_seal, page_set_used};
+use sift_f2_wire::page::{page_init, page_seal, page_set_used};
 
 const FIRST: usize = SIFT_PAGE_DATA_OFFSET + SIFT_L0_SLAB_HDR_SIZE;
 const OPEN_REFS: u16 = SIFT_L0_SLAB_HEAPREF | SIFT_L0_SLAB_REV | SIFT_L0_SLAB_NOCRC_OPEN;
 
 fn slab(flags: u16, rows: usize, body: &[u8]) -> [u8; BLCKSZ] {
     let mut page = [0; BLCKSZ];
-    page_init_part(&mut page, SiftPageType::L0Slab as u16, 1, 1);
+    page_init(&mut page, SiftPageType::L0Slab as u16, 1, 1);
     let mut header = L0SlabPageHeader::of(&page);
     (header.magic, header.flags, header.page_rows) = (SIFT_L0_SLAB_MAGIC, flags, rows as u16);
     header.encode(&mut page[SIFT_PAGE_DATA_OFFSET..FIRST]);
     page[FIRST..FIRST + body.len()].copy_from_slice(body);
-    page_set_used(&mut page, (SIFT_L0_SLAB_HDR_SIZE + body.len()) as u32);
+    page_set_used(&mut page, SIFT_L0_SLAB_HDR_SIZE + body.len());
     page
 }
 

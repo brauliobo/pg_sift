@@ -19,8 +19,8 @@ pub(crate) unsafe fn f1c_init_new_pages_rs(
     generation: u64,
     bufs: *mut i32,
 ) -> Result<(), SiftError> {
-    let mut tmpl = vec![0u8; SIFT_BLCKSZ];
-    page_init_img(tmpl.as_mut_ptr(), ptype, generation);
+    let mut tmpl = [0u8; SIFT_BLCKSZ];
+    page_init(&mut tmpl, ptype, generation, 0);
     let mut srcs = [tmpl.as_mut_ptr(); MAX_LOCKED_ALLOCATION_BLOCKS as usize];
     let cnt = n as usize;
     for i in 0..cnt {
@@ -51,7 +51,7 @@ pub(crate) unsafe fn f1c_write_fl_chain_rs(
             let page = unsafe { imgs.as_mut_ptr().add(j * SIFT_BLCKSZ) };
             let first = nu.min(i * SIFT_FREELIST_CAP);
             let cnt = (nu - first).min(SIFT_FREELIST_CAP);
-            page_init_img(page, SIFT_PT_FREELIST as u16, 0);
+            page_init(unsafe { page_mut(page) }, SIFT_PT_FREELIST as u16, 0, 0);
             unsafe {
                 let fl = page.add(SIFT_PAGE_DATA_OFFSET);
                 let nxt = if i + 1 < ku { *blks.add(i + 1) } else { tail };
@@ -61,7 +61,7 @@ pub(crate) unsafe fn f1c_write_fl_chain_rs(
                     sift_pg_base::guard::copy_opt(ext.add(first), fl.add(8).cast::<CSiftFreeExtent>(), cnt);
                 }
             }
-            page_set_used(page, fl_used(cnt));
+            page_set_used(unsafe { page_mut(page) }, fl_used(cnt) as usize);
             let blk_i = unsafe { *blks.add(i) };
             let (b, _) = match try_read_buf(index, blk_i, 2, 0) {
                 Ok(v) => v,
@@ -146,9 +146,9 @@ pub(crate) unsafe fn f1c_live_rewrite_page_rs(
         return Ok(false);
     }
     try_xlog_edit_one(index, buf, GENERIC_XLOG_FULL_IMAGE as i64, |wp| {
-        page_init_img(wp.as_mut_ptr(), SIFT_PT_LIVE as u16, generation);
+        page_init(wp, SIFT_PT_LIVE as u16, generation, 0);
         wp[SIFT_PAGE_DATA_OFFSET..][..nb].copy_from_slice(&image[..nb]);
-        page_set_used(wp.as_mut_ptr(), nbytes);
+        page_set_used(wp, nbytes as usize);
     })?;
     Ok(true)
 }

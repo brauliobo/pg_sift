@@ -165,7 +165,7 @@ pub unsafe fn f1c_apply_free_page(
             }
             let new_n = cur_n + n as usize;
             ptr::write_unaligned(fl.add(4).cast::<u32>(), new_n as u32);
-            page_set_used(flpage.cast(), fl_used(new_n));
+            page_set_used(page_mut(flpage.cast()), fl_used(new_n) as usize);
         } else if newhead != INVALID_BLOCK_NUMBER {
             ptr::write_unaligned(meta.byte_add(SIFT_META_OFF_FL_HEAD).cast::<u32>(), newhead);
         }
@@ -196,7 +196,7 @@ pub(crate) unsafe fn f1c_take_free_rs(
                 e.start += n;
                 e.nblocks -= n;
             }
-            page_set_used(wp, fl_used(cnt));
+            page_set_used(page_mut(wp), fl_used(cnt) as usize);
         })?;
         Ok(start)
     }
@@ -216,7 +216,7 @@ pub(crate) unsafe fn f1c_extend_rs(
         let mp = try_xlog_register(&mut xs, metabuf, 0)?;
         let bp = try_xlog_register(&mut xs, guard.buf, GENERIC_XLOG_FULL_IMAGE as i64)?;
         ptr::write_unaligned(meta_ptr(mp).add(SIFT_META_OFF_HWM).cast::<u32>(), first + n);
-        page_init_img(bp, ptype, generation);
+        page_init(page_mut(bp), ptype, generation, 0);
         try_xlog_finish(&mut xs)?;
         Ok((first, guard.into_raw().0))
     }

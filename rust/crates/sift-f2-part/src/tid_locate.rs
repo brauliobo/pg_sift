@@ -3,6 +3,7 @@
 
 /// Mirror of `SiftGranuleDesc` (`src/col/granule/granule.h`, 64 bytes).
 pub use sift_abi::ffi::CSiftGranuleDesc as GranuleDescC;
+pub use sift_abi::hash::tid_block_bit;
 
 /// Granule TID interval slot (24 bytes, ABI-compatible with `GranSlot`).
 #[repr(C)]
@@ -146,11 +147,6 @@ pub fn build_tid_index_slots(
 pub fn fill_tid_slots_tree(slots: &[TidSlotC], leaves: u32, tree_max_dst: &mut [u64]) {
     let maxes: Vec<u64> = slots.iter().map(|s| s.tid_max).collect();
     fill_max_tree(&maxes, leaves, tree_max_dst);
-}
-
-#[inline]
-pub const fn tid_block_bit(tid: u64) -> u64 {
-    1u64 << (((tid >> 16).wrapping_mul(0x9E37_79B9_7F4A_7C15)) >> 58)
 }
 
 /// Scans `tidx` for a single point `tid` (`point_granule` in `locate.c`).

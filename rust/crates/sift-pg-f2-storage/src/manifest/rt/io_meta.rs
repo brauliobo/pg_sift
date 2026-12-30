@@ -90,8 +90,7 @@ use crate::manifest::core_f2_wrap_f2r::{
     sift_f2r_pg_blk_extend_logged_try, sift_f2r_pg_blk_lock, sift_f2r_pg_blk_new_raw_try, sift_f2r_pg_blk_pin_try,
     sift_f2r_pg_extend_zeroed_release_try, sift_f2r_pg_ios_close_stream, sift_f2r_pg_ios_next_buf_try,
     sift_f2r_pg_ios_open_stream_try, sift_f2r_pg_ios_pace_and_progress, sift_f2r_pg_meta_version_now_try,
-    sift_f2r_pg_nbuffers, sift_f2r_pg_page_init, sift_f2r_pg_recycled_failed_before, sift_f2r_pg_rel_meta_ident,
-    sift_f2r_pg_xlog_catch_rel,
+    sift_f2r_pg_nbuffers, sift_f2r_pg_recycled_failed_before, sift_f2r_pg_rel_meta_ident, sift_f2r_pg_xlog_catch_rel,
 };
 pub unsafe extern "C" fn sift_rs_ios_next_block_cb(ios_raw: *mut c_void, meta: *mut CSiftIoBufMeta) -> u32 {
     unsafe {
@@ -294,8 +293,7 @@ pub unsafe extern "C" fn sift_ios_exec_slices(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_page_init_part(page: *mut u8, ptype: u32, generation: u64, part_id: u32) {
     unsafe {
-        sift_f2r_pg_page_init(page, ptype as u16, generation);
-        (*page.add(SIFT_PAGE_SPECIAL_OFFSET).cast::<CSiftPageOpaque>()).part_id = part_id;
+        crate::manifest::page_init(&mut *page.cast(), ptype as u16, generation, part_id);
     }
 }
 pub unsafe extern "C" fn sift_blk_pin(rel: *mut sift_abi::HostRel, blk: u32) -> i32 {

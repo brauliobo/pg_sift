@@ -31,7 +31,7 @@ use crate::cd::trail::{
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{
     INVALID_BLOCK_NUMBER, SEC_TID_HASH, SIFT_CD_ATT_TID_REMAP, SIFT_CDCOL_KIND_MASK, SIFT_PAGE_HDR_SIZE,
-    SIFT_PART_CHANGE, SIFT_PART_COMPACT, SIFT_PT_COL_DELTA_DIR, SNAPSHOT_MVCC,
+    SIFT_PART_CHANGE, SIFT_PART_COMPACT, SNAPSHOT_MVCC,
 };
 use crate::f2::api_ddl::sift_tbl_blob_release_ref;
 use crate::host::{

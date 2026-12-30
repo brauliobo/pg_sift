@@ -1,12 +1,9 @@
 use sift_host::SiftError;
 
-use crate::le;
 use crate::page::{
-    BLCKSZ, PageReader, PageWriter, SIFT_PAGE_CRC_FROM, SIFT_PAGE_CRC_OFF, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD,
-    SIFT_PAGE_SPECIAL_OFFSET, SiftPageType, crc32c,
+    BLCKSZ, PageReader, PageWriter, SIFT_PAGE_CRC_FROM, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD,
+    SIFT_PAGE_SPECIAL_OFFSET, SiftPageType, page_seal, page_set_used,
 };
-
-const PD_LOWER_OFF: usize = 12;
 
 /// The identity of a page which an append starts.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -67,9 +64,8 @@ impl<'p, 'd> PageAppend<'p, 'd> {
         let end = from + self.data.len();
         self.page[from..end].copy_from_slice(self.data);
         count(&mut self.page[SIFT_PAGE_DATA_OFFSET..end]);
-        le::put_u16_at(self.page, PD_LOWER_OFF, end as u16);
-        let crc = crc32c(&self.page[SIFT_PAGE_DATA_OFFSET + SIFT_PAGE_CRC_FROM..end]);
-        le::put_u32_at(self.page, SIFT_PAGE_DATA_OFFSET + SIFT_PAGE_CRC_OFF, crc);
+        page_set_used(self.page, end - SIFT_PAGE_DATA_OFFSET);
+        page_seal(self.page);
     }
 }
 

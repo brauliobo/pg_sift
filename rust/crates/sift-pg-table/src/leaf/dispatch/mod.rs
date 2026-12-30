@@ -10,15 +10,20 @@ use sift_pg_col::gran::chunk_api::sift_granule_tags;
 use sift_pg_col::gran::tramps::sift_granule_visit_wide;
 pub mod cd;
 mod d;
+use crate::common::SIFT_ROCOMPAT_TABLE_VM;
 use crate::f2::api_slot_vac::sift_f2_slot_getattr_single;
 use crate::f2::slot_fetch::sift_rs_f2_slot_patch_datum;
 use crate::host::{
     blk_new_inner, exc_payload_one, newlog_end_inner, newlog_page_inner, sift_col_delta_find_row, sift_f2_def_map_key,
     sift_f2_pg_buf_unlock_release, sift_f2_pg_col_meta_lock_try, sift_f2_pg_xlog_register_try,
-    sift_f2_pg_xlog_start_try, sift_mem_delete_release, sift_page_init_part, sift_page_seal, sift_page_sum_ok,
-    sift_r3_rs_num64_datum, sift_r3_rs_num64_exc_datum_inner as sift_r3_rs_num64_exc_datum,
-    sift_r3_rs_store_hydrate_inner, sift_r3_rs_store_scopes_inner, sift_r3_stage_flush_with_deletes,
-    sift_stage_has_pending, sift_xlog_catch_release, xlog_done_inner,
+    sift_f2_pg_xlog_start_try, sift_mem_delete_release, sift_r3_rs_num64_datum,
+    sift_r3_rs_num64_exc_datum_inner as sift_r3_rs_num64_exc_datum, sift_r3_rs_store_hydrate_inner,
+    sift_r3_rs_store_scopes_inner, sift_r3_stage_flush_with_deletes, sift_stage_has_pending, sift_xlog_catch_release,
+    xlog_done_inner,
+};
+use crate::host::{sift_cd_pg_delta_changes, sift_mf_pg_page_expect_snap_try};
+use crate::host::{
+    sift_r3_host_current_subxid, sift_r3_host_guc_work_mem, sift_r3_host_has_own_xid, sift_r3_host_snap_is_mvcc,
 };
 pub use crate::leaf::dispatch::cd::*;
 pub use crate::leaf::dispatch::d::*;
@@ -42,13 +47,6 @@ use sift_pg_base::abi::consts::{MAX_BLOCK_NUMBER, SIFT_PAGE_DATA_OFFSET};
 use sift_pg_base::abi::consts_shared::GENERIC_XLOG_FULL_IMAGE;
 use sift_pg_base::c::{sift_host_alloc, sift_host_free, sift_host_hash_bytes, sift_host_hash_bytes_ext};
 use sift_pg_base::sys::pg_layout;
-const SIFT_PAGE_SPECIAL: u16 = (BLCKSZ - 16) as u16;
-const SIFT_PT_FSM_META: u16 = 39;
-use crate::common::SIFT_ROCOMPAT_TABLE_VM;
-use crate::host::{sift_cd_pg_delta_changes, sift_mf_pg_page_expect_snap_try};
-use crate::host::{
-    sift_r3_host_current_subxid, sift_r3_host_guc_work_mem, sift_r3_host_has_own_xid, sift_r3_host_snap_is_mvcc,
-};
 unsafe extern "C" {
     pub static sift_tbl_v2_ops: c_void;
     fn sift_f2_slot_ops() -> *const c_void;
@@ -70,42 +68,6 @@ fn new_table_compat() -> u64 {
         }
     }
     sift_tbl_host_ops.base_compat_flags
-}
-#[inline]
-unsafe fn page_layout_ok(pg: *const u8) -> bool {
-    unsafe {
-        let (lower, upper, special) = (
-            pg.add(pg_layout().page_lower).cast::<u16>().read_unaligned(),
-            pg.add(pg_layout().page_upper).cast::<u16>().read_unaligned(),
-            pg.add(pg_layout().page_special).cast::<u16>().read_unaligned(),
-        );
-        let ptype = pg.add(usize::from(SIFT_PAGE_SPECIAL)).cast::<u16>().read_unaligned();
-        special == SIFT_PAGE_SPECIAL
-            && lower >= SIFT_PAGE_DATA_OFFSET as u16
-            && lower <= upper
-            && upper <= special
-            && (upper == special || ptype == SIFT_PT_FSM_META)
-    }
-}
-#[inline]
-unsafe fn page_opaque(pg: *const u8) -> (u16, u16, u32, u64) {
-    unsafe {
-        let op = pg.add(usize::from(SIFT_PAGE_SPECIAL));
-        (
-            op.cast::<u16>().read_unaligned(),
-            op.add(2).cast::<u16>().read_unaligned(),
-            op.add(4).cast::<u32>().read_unaligned(),
-            op.add(8).cast::<u64>().read_unaligned(),
-        )
-    }
-}
-#[inline]
-unsafe fn page_lsn(pg: *const u8) -> u64 {
-    unsafe {
-        let lsn = pg.add(pg_layout().page_lsn).cast::<u32>();
-        let (hi, lo) = (*lsn, *lsn.add(1));
-        (u64::from(hi) << 32) | u64::from(lo)
-    }
 }
 pub fn col_meta_update_raw<F>(rel: *mut HostRel, mut f: F) -> Result<(), SiftError>
 where

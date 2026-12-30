@@ -20,7 +20,6 @@ use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::ffi::{CRelFileLocator, CSiftColDef};
-use sift_abi::hash;
 use sift_abi::{HostRel, PgList};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_pg_col::host::types;
@@ -246,7 +245,7 @@ pub(crate) unsafe fn sift_pg_w6b_crc32c_step(crc: u32, data: *const c_void, len:
         let mut c = if init { !0u32 } else { crc };
         if len > 0 && !data.is_null() {
             let bytes = sift_pg_base::guard::opt_slice(data.cast::<u8>(), len);
-            c = hash::crc32c_update(c, bytes);
+            c = sift_simd::agg::crc32c_update(c, bytes);
         }
         if fin { c ^ !0u32 } else { c }
     }

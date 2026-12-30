@@ -508,7 +508,7 @@ pub unsafe fn sift_rs_foreign_visit_page_recs(
         }
         let data_off = SIFT_PAGE_DATA_OFFSET as usize;
         let start_off = if from_used > 0 { data_off + from_used as usize } else { data_off + 64 };
-        let end_off = (data_off + sift_table_f2::col_delta::watch_page_used(buf) as usize).min(buf.len());
+        let end_off = (data_off + sift_f2_wire::page::page_used(buf)).min(buf.len());
         let mut off = start_off;
         while let Some((rec_bytes, rec_pg, rec_gran, rec_xmin)) =
             sift_table_f2::col_delta::foreign::decode_foreign_rec_prefix(&buf[off..end_off])

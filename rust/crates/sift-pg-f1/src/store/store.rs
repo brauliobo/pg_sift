@@ -1,20 +1,20 @@
 use crate::common::pg_alloc_u8 as pg_alloc;
-use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_SIZE};
+use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use crate::guard::opt_slice;
+use crate::store::host::buf_page_info;
 use crate::store::shims::{
-    sift_f1c_buf_page_info, sift_f1c_dir_has_page_try, sift_f1c_dir_memo_cache_register, sift_f1c_dir_read_raw_try,
-    sift_f1c_dir_reload_try, sift_f1c_dir_snap_copy_bytes_try, sift_f1c_dir_snap_info,
-    sift_f1c_dir_version_pin_peek_try, sift_f1c_err_format_newer_try, sift_f1c_err_live_corrupt_try,
-    sift_f1c_limit_max_segments, sift_f1c_meta_peek_try, sift_f1c_meta_upgrade_bm25_f21_try, sift_f1c_new_gen_try,
-    sift_f1c_recovery_in_progress, sift_f1c_rekey_layout_try, sift_f1c_rel_name, sift_f1c_rel_oid_file,
-    with_buffer_unlocked,
+    sift_f1c_dir_has_page_try, sift_f1c_dir_memo_cache_register, sift_f1c_dir_read_raw_try, sift_f1c_dir_reload_try,
+    sift_f1c_dir_snap_copy_bytes_try, sift_f1c_dir_snap_info, sift_f1c_dir_version_pin_peek_try,
+    sift_f1c_err_format_newer_try, sift_f1c_err_live_corrupt_try, sift_f1c_limit_max_segments, sift_f1c_meta_peek_try,
+    sift_f1c_meta_upgrade_bm25_f21_try, sift_f1c_new_gen_try, sift_f1c_recovery_in_progress, sift_f1c_rekey_layout_try,
+    sift_f1c_rel_name, sift_f1c_rel_oid_file, with_buffer_unlocked,
 };
 use crate::store::types::CSiftSegEntry;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::bytes::{u16_at, u32_at, u64_at};
+use sift_abi::bytes::{u16_at, u32_at};
 use sift_abi::handles::SiftMetaPageData;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f1_store::dir_substrate::wire::{
@@ -22,6 +22,7 @@ use sift_f1_store::dir_substrate::wire::{
     SIFT_MAGIC, SiftPageType, SiftSegKind,
 };
 use sift_host::SiftError;
+use sift_page::page::{SiftPageOpaque, page_layout_ok};
 const DIR_MEMO_SIZE: usize = 8;
 use crate::abi::consts::{SIFT_DIR_POLICY_MAX, SIFT_META_BM25_64BIT};
 use crate::consts::SIFT_COL_META_FLAG;
@@ -279,16 +280,12 @@ pub(crate) unsafe fn sift_rs_f1_store_check_page(
     generation: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut blkno = 0u32;
-        let mut page = [0u8; SIFT_BLCKSZ];
-        let mut layout_ok = false;
-        sift_f1c_buf_page_info(buf, &mut blkno, page.as_mut_ptr(), &mut layout_ok);
-        let (f_type, f_flags, f_part, f_gen) = if layout_ok {
-            let sp = &page[SIFT_BLCKSZ - SIFT_PAGE_SPECIAL_SIZE..];
-            (u16_at(sp, 0), u16_at(sp, 2), u32_at(sp, 4), u64_at(sp, 8))
-        } else {
-            (0, 0, 0, 0)
-        };
+        let info = buf_page_info(buf);
+        let (blkno, page) = (info.blk, &*info.page.cast::<[u8; SIFT_BLCKSZ]>());
+        let layout_ok = page_layout_ok(page);
+        let [pd_lower, pd_upper, pd_special] = [12, 14, 16].map(|at| u16_at(page, at));
+        let SiftPageOpaque { page_type: f_type, flags: f_flags, part_id: f_part, generation: f_gen } =
+            if layout_ok { SiftPageOpaque::decode(page) } else { SiftPageOpaque::default() };
         if layout_ok && f_type == ptype && f_gen == generation {
             if f_flags == 0 && f_part == 0 {
                 return Ok(());
@@ -310,9 +307,6 @@ pub(crate) unsafe fn sift_rs_f1_store_check_page(
             }
         }
         if !layout_ok {
-            let pd_lower = u16_at(&page, 12);
-            let pd_upper = u16_at(&page, 14);
-            let pd_special = u16_at(&page, 16);
             return Err(page_corrupt(
                 index,
                 ptype,

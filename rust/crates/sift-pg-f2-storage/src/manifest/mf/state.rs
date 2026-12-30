@@ -1,6 +1,5 @@
 use crate::f2::manifest::{sift_r3_current_mcxt, sift_r3_pfree, try_alloc};
 use crate::manifest::CSiftExtent;
-use crate::manifest::core_io::sift_page_sum_ok;
 use crate::manifest::fsm::rt_release::{
     alloc_meta_page_top_inner, release_unpublished_inner, sift_fsm_release_unpublished_blocks_quiet,
 };
@@ -14,6 +13,7 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_manifest::owners_ops::OwnerEditSet;
 use sift_f2_manifest::tree_tail::PartDirTreeState;
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftOwnerRoot, SiftPartitionEntry};
+use sift_f2_wire::page::page_sum_ok;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
 /* ---- Pure-Rust internal state replacing C `BlkVec`, `Tree`, `Change` ---- */
@@ -288,7 +288,7 @@ pub fn read_image_inner(
             copy[SIFT_PAGE_DATA_OFFSET + 2],
             copy[SIFT_PAGE_DATA_OFFSET + 3],
         ]);
-        if got_magic != magic || !sift_page_sum_ok(copy.as_ptr()) {
+        if got_magic != magic || !page_sum_ok(&copy) {
             return Err(SiftError::corrupt_index(format!(
                 "Block {blk}: the magic or the checksum of the manifest page is wrong."
             )));

@@ -8,7 +8,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::{Host, SiftError};
 use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
 use sift_pg_base::c::{CAbiHost, sift_host_colz_available, sift_host_colz_bound};
-use sift_shred::hash::crc32c;
+use sift_simd::agg::crc32c;
 use sift_table_f2::row::{
     SIFT_ROW_PACK_EXT_SENTINEL, SIFT_ROW_PACK_INLINE_MAX, SIFT_ROW_PACK_MAGIC, SIFT_ROW_PACK_ROWS,
     SIFT_ROW_PACK_SAMPLE_BLOCKS, SIFT_ROW_PACK_SHARE_PERCENT, SIFT_ROW_PACK_VER, SIFT_RPACK_CODEC_LZ4,

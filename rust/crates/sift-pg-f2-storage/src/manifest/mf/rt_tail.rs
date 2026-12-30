@@ -3,7 +3,6 @@ use crate::f2::manifest::tail_xlog::CSiftXlPartTailSet;
 use crate::f2::manifest::try_alloc;
 use crate::manifest::CSiftPartTailView;
 use crate::manifest::aux::sift_part_tail_decode_page;
-use crate::manifest::core_io::sift_page_sum_ok;
 use crate::manifest::fsm::rt_struct::page_lsn;
 #[cfg(feature = "testing")]
 use crate::manifest::mf::io::sift_f2_note_plan_tail_hydration;
@@ -33,6 +32,7 @@ use sift_f2_manifest::edit::{
 use sift_f2_manifest::tree_tail::{eval_widen_l0_bounds, summarize_plan_tail_stats};
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData, SiftL0Bounds, SiftPartitionEntry};
 use sift_f2_wire::page::BLCKSZ;
+use sift_f2_wire::page::page_sum_ok;
 use sift_host::SiftError;
 use sift_pg_table::types::CSiftPlanSnapshot as SiftPlanSnapshot;
 fn serialization_err(msg: String, hint: &str) -> SiftError {
@@ -63,7 +63,7 @@ pub fn part_tail_page_check_inner(
                 err: __err,
             })
         })?;
-        if !sift_page_sum_ok(page.as_ptr()) {
+        if !page_sum_ok(page) {
             let lsn = page_lsn(page.as_ptr());
             if sift_mf_pg_standby_recycled(rel, blk, lsn, snap_manifest_ver) {
                 return Err(serialization_err(

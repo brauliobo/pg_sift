@@ -48,7 +48,6 @@
 11	struct	CSiftAggDerive
 43	struct	CSiftAggExt
 6	struct	CSiftAggKey
-94	struct	CSiftAggSpec
 32	struct	CSiftAggXDim
 16	struct	CSiftAggXElem
 12	struct	CSiftAggXTest
@@ -76,3 +75,4 @@
 6	struct	SiftTidBridgeMap
 1	text	Reduce requested element count.
 1	text	Reduce requested element count.
+1	text	array too long for its count

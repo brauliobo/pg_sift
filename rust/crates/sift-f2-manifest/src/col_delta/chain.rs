@@ -64,7 +64,7 @@ pub(crate) fn decode_col_delta_page(
     expected_part_id: u32,
 ) -> Result<DecodedColDeltaPage, SiftError> {
     let reader = PageReader::open(page)?;
-    reader.expect(SiftPageType::ColDelta, 0, expected_part_id)?;
+    reader.check_header(SiftPageType::ColDelta, 0, expected_part_id)?;
     reader.verify_sum()?;
     let payload = reader.payload();
     let hdr = SiftColDeltaPageData::decode(payload)?;
@@ -99,7 +99,7 @@ pub(crate) fn decode_col_delta_dir_page(
     expected_part_id: u32,
 ) -> Result<DecodedColDeltaDirPage, SiftError> {
     let reader = PageReader::open(page)?;
-    reader.expect(SiftPageType::ColDeltaDir, 0, expected_part_id)?;
+    reader.check_header(SiftPageType::ColDeltaDir, 0, expected_part_id)?;
     reader.verify_sum()?;
     let payload = reader.payload();
     let hdr = SiftColDeltaDirHdr::decode(payload)?;

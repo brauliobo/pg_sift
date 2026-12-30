@@ -116,6 +116,7 @@ dependencies = [
  "sift-abi",
  "sift-codec",
  "sift-host",
+ "sift-page",
 ]
 
 [[package]]
@@ -244,6 +245,7 @@ dependencies = [
  "sift-abi",
  "sift-f2-wire",
  "sift-host",
+ "sift-simd",
 ]
 
 [[package]]
@@ -252,6 +254,7 @@ version = "6.0.0"
 dependencies = [
  "sift-abi",
  "sift-host",
+ "sift-page",
  "sift-simd",
 ]
 
@@ -328,6 +331,7 @@ version = "6.0.0"
 dependencies = [
  "sift-abi",
  "sift-alloc",
+ "sift-page",
 ]
 
 [[package]]
@@ -376,6 +380,7 @@ version = "6.0.0"
 dependencies = [
  "sift-abi",
  "sift-host",
+ "sift-simd",
 ]
 
 [[package]]
@@ -909,6 +914,7 @@ dependencies = [
  "sift-abi",
  "sift-alloc",
  "sift-host",
+ "sift-simd",
 ]
 
 [[package]]
@@ -924,6 +930,7 @@ version = "6.0.0"
 dependencies = [
  "sift-abi",
  "sift-host",
+ "sift-simd",
 ]
 
 [[package]]

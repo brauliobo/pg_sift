@@ -1,7 +1,7 @@
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_abi::bytes::{u16_at, u32_at, u64_at};
+use sift_f2_wire::page::{crc32c, page_used};
 use sift_host::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_OFFSET};
-use sift_shred::crc32c;
 
 const WATCH_PAGE_DATA_OFF: usize = SIFT_PAGE_DATA_OFFSET as usize;
 const WATCH_COL_DELTA_PAGE_HDR_SIZE: usize = 64;
@@ -15,16 +15,6 @@ pub struct WatchHeadSeenRaw {
     pub sum: u32,
     pub chain_pages: u16,
     pub prev_blk: u32,
-}
-
-/// Extracts `SiftPageGetUsed(page)` from an 8192-byte page slice.
-#[inline]
-pub fn watch_page_used(page: &[u8]) -> u32 {
-    if page.len() < 14 {
-        return 0;
-    }
-    let pd_lower = u16_at(page, 12) as usize;
-    pd_lower.saturating_sub(WATCH_PAGE_DATA_OFF) as u32
 }
 
 /// Computes a [`WatchHeadSeenRaw`] snapshot for `page[..used]`.
@@ -50,7 +40,7 @@ pub fn watch_same_page_bytes(held: &WatchHeadSeenRaw, now: &[u8]) -> bool {
     if now.len() < SIFT_RS_BLCKSZ {
         return false;
     }
-    let now_used = watch_page_used(now);
+    let now_used = page_used(now) as u32;
     let now_gen = u64_at(now, WATCH_OPAQUE_GEN_OFF);
     let now_prev = u32_at(now, WATCH_PAGE_DATA_OFF + 12);
     let now_chain_pages = u16_at(now, WATCH_PAGE_DATA_OFF + 18);

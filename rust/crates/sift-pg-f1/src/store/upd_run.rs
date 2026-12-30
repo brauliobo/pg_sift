@@ -268,7 +268,7 @@ pub(crate) fn try_store_update(
                         edir_nsegs.max(0) as usize,
                     );
                 }
-                page_set_used(dp, dir_used(edir_nsegs as usize) as u32);
+                page_set_used(page_mut(dp), dir_used(edir_nsegs as usize));
             } else {
                 let mut root = INVALID_BLOCK_NUMBER;
                 let below = if chg.chain_below != 0 { chg.chain_below } else { INVALID_BLOCK_NUMBER };
@@ -309,7 +309,7 @@ pub(crate) fn try_store_update(
                 ptr::write_unaligned(dpage.add(4).cast::<u16>(), 0u16);
                 ptr::write_unaligned(dpage.add(6).cast::<u16>(), SIFT_DIR_CHAINED);
                 ptr::write_unaligned(dpage.add(8).cast::<u32>(), root);
-                page_set_used(dp, SIFT_DIR_CHAINED_USED);
+                page_set_used(page_mut(dp), SIFT_DIR_CHAINED_USED as usize);
                 let mp_minor = meta_ptr(mp).add(SIFT_META_OFF_MINOR).cast::<u16>();
                 let cur_m = ptr::read_unaligned(mp_minor);
                 ptr::write_unaligned(mp_minor, cur_m.max(SIFT_FORMAT_MINOR_DIRCHAIN));
@@ -342,7 +342,7 @@ pub(crate) fn try_store_update(
             }
             let m_now = &*(meta_ptr(mp).cast::<[u8; SIFT_META_SIZE]>());
             if meta_extended(m_now) {
-                page_set_used(mp, SIFT_META_SIZE as u32);
+                page_set_used(page_mut(mp), SIFT_META_SIZE);
             }
             let is_bm25 = rel_info(index).is_bm25_am;
             for &seg in opt_slice(edir_segs, edir_nsegs.max(0) as usize) {

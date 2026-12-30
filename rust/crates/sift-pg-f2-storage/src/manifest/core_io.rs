@@ -7,8 +7,8 @@ use sift_f2_manifest::block_walk::{
 use sift_f2_manifest::io::{
     SiftBlockReq, extent_stream_next_range, extent_stream_next_req, extent_stream_seek, max_block_no,
 };
-use sift_f2_manifest::meta::{meta_seal_buf, page_seal_buf, page_sum_ok_buf};
-use sift_f2_wire::page::crc32c;
+use sift_f2_manifest::meta::meta_seal_buf;
+use sift_f2_wire::page::{crc32c, page_seal, page_sum_ok};
 use sift_host::SiftError;
 pub fn sift_rs_ios_seek_range(pagestart: &[u64], nextents: u32, first_lpage: u64) -> u32 {
     if pagestart.is_empty() || nextents == 0 {
@@ -96,15 +96,12 @@ pub unsafe extern "C" fn sift_rs_f2_crc32c(data: *const u8, len: usize) -> u32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_page_seal(page: *mut u8) {
     if let Ok(buf) = unsafe { page_mut(page, "sift_page_seal") } {
-        page_seal_buf(buf);
+        page_seal(buf);
     }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_page_sum_ok(page: *const u8) -> bool {
-    let Ok(buf) = (unsafe { page_ref(page, "sift_page_sum_ok") }) else {
-        return false;
-    };
-    page_sum_ok_buf(buf)
+    unsafe { page_ref(page, "sift_page_sum_ok") }.is_ok_and(page_sum_ok)
 }
 pub unsafe fn sift_rs_f2_meta_seal(page: *mut u8, struct_size: usize) {
     if let Ok(buf) = unsafe { page_mut(page, "sift_rs_f2_meta_seal") } {

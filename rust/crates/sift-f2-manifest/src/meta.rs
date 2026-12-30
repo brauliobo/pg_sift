@@ -45,7 +45,7 @@ impl MetaPage {
     /// Decodes and validates a full 8 KiB Block 0 page image matching `sift_col_meta_validate`.
     pub fn decode(page: &[u8; BLCKSZ], expected_am: Option<SiftAmKind>, for_write: bool) -> Result<Self, SiftError> {
         let reader = PageReader::open(page)?;
-        reader.expect(SiftPageType::Meta, 0, 0)?;
+        reader.check_header(SiftPageType::Meta, 0, 0)?;
         let payload = reader.payload();
 
         let am = match expected_am {
@@ -178,44 +178,6 @@ impl MetaPage {
 
         Ok(Self { data, owner_root, inline_entries, tail_synopsis, page_lsn: reader.lsn() })
     }
-}
-
-/// Computes the CRC32C of a Format 2 page payload and trailer (`meta.c:page_payload_crc`).
-pub(crate) fn page_payload_crc_buf(page: &[u8; BLCKSZ]) -> u32 {
-    use sift_f2_wire::page::{Crc32cHasher, SIFT_PAGE_CRC_FROM, SIFT_PAGE_DATA_OFFSET};
-    let lower = u16::from_ne_bytes([page[12], page[13]]) as usize;
-    let upper = u16::from_ne_bytes([page[14], page[15]]) as usize;
-    let special = u16::from_ne_bytes([page[16], page[17]]) as usize;
-    let used = lower.saturating_sub(SIFT_PAGE_DATA_OFFSET);
-    let mut h = Crc32cHasher::new();
-    if used >= SIFT_PAGE_CRC_FROM && SIFT_PAGE_DATA_OFFSET + used <= BLCKSZ {
-        h.update(&page[SIFT_PAGE_DATA_OFFSET + SIFT_PAGE_CRC_FROM..SIFT_PAGE_DATA_OFFSET + used]);
-    }
-    if upper <= special && special <= BLCKSZ {
-        h.update(&page[upper..special]);
-    }
-    h.finalize()
-}
-
-/// Seals a Format 2 page checksum in-place (`meta.c:sift_page_seal`).
-pub fn page_seal_buf(page: &mut [u8; BLCKSZ]) {
-    use sift_f2_wire::page::{SIFT_PAGE_CRC_OFF, SIFT_PAGE_DATA_OFFSET};
-    let crc = page_payload_crc_buf(page);
-    let off = SIFT_PAGE_DATA_OFFSET + SIFT_PAGE_CRC_OFF;
-    page[off..off + 4].copy_from_slice(&crc.to_ne_bytes());
-}
-
-/// Verifies a Format 2 page checksum (`meta.c:sift_page_sum_ok`).
-pub fn page_sum_ok_buf(page: &[u8; BLCKSZ]) -> bool {
-    use sift_f2_wire::page::{SIFT_PAGE_CRC_FROM, SIFT_PAGE_CRC_OFF, SIFT_PAGE_DATA_OFFSET};
-    let lower = u16::from_ne_bytes([page[12], page[13]]) as usize;
-    let used = lower.saturating_sub(SIFT_PAGE_DATA_OFFSET);
-    if used < SIFT_PAGE_CRC_FROM {
-        return false;
-    }
-    let off = SIFT_PAGE_DATA_OFFSET + SIFT_PAGE_CRC_OFF;
-    let stored = u32::from_ne_bytes([page[off], page[off + 1], page[off + 2], page[off + 3]]);
-    stored == page_payload_crc_buf(page)
 }
 
 /// Seals Block 0 metapage `struct_size`, `pd_lower`, and `crc32c` (`meta.c:sift_meta_seal`).

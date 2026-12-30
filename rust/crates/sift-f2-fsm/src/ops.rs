@@ -2,7 +2,8 @@
 //! slab-directory indexing, quarantine compaction/MVCC-release, and sweep
 //! state-machine algorithms (`src/core/f2/fsm/{fsm,reclaim,chain,sweep}.c`).
 
-use sift_f2_wire::page::{BLCKSZ, PageWriter, SIFT_PAGE_DATA_OFFSET, SiftPageType};
+use sift_abi::bytes::u32_at;
+use sift_f2_wire::page::{BLCKSZ, PageWriter, SIFT_PAGE_DATA_OFFSET, SiftPageType, page_seal, page_set_used};
 use sift_host::{BlockNo, ExtentRange, SiftError};
 
 use crate::pages::{FsmChainPage, FsmListPage, FsmRootPage};
@@ -131,30 +132,18 @@ pub fn seal_root_page_buf(page: &mut [u8; BLCKSZ]) {
         let struct_upper = (SIFT_PAGE_DATA_OFFSET + SIFT_FSM_STRUCT_OFF) as u16;
         page[14..16].copy_from_slice(&struct_upper.to_ne_bytes());
     }
-    let nslabs = u32::from_le_bytes([
-        page[SIFT_PAGE_DATA_OFFSET + crate::wire::SIFT_FSM_SLABS_OFF],
-        page[SIFT_PAGE_DATA_OFFSET + crate::wire::SIFT_FSM_SLABS_OFF + 1],
-        page[SIFT_PAGE_DATA_OFFSET + crate::wire::SIFT_FSM_SLABS_OFF + 2],
-        page[SIFT_PAGE_DATA_OFFSET + crate::wire::SIFT_FSM_SLABS_OFF + 3],
-    ]) as usize;
+    let nslabs = u32_at(page, SIFT_PAGE_DATA_OFFSET + crate::wire::SIFT_FSM_SLABS_OFF) as usize;
     let used = crate::wire::SIFT_FSM_SLAB_ARRAY_OFF + nslabs * SIFT_FSM_SLAB_SIZE;
-    let lower = (SIFT_PAGE_DATA_OFFSET + used) as u16;
-    page[12..14].copy_from_slice(&lower.to_ne_bytes());
-    seal_page_crc(page);
+    page_set_used(page, used);
+    page_seal(page);
 }
 
 /// Seals a `SIFT_PT_FSM_SLABS` chain page in-place (`chain.c:sift_fsm_slab_page_seal`).
 pub fn seal_chain_page_buf(page: &mut [u8; BLCKSZ]) {
-    let nslabs = u32::from_le_bytes([
-        page[SIFT_PAGE_DATA_OFFSET + SIFT_FSM_CHAIN_HDR_SIZE],
-        page[SIFT_PAGE_DATA_OFFSET + SIFT_FSM_CHAIN_HDR_SIZE + 1],
-        page[SIFT_PAGE_DATA_OFFSET + SIFT_FSM_CHAIN_HDR_SIZE + 2],
-        page[SIFT_PAGE_DATA_OFFSET + SIFT_FSM_CHAIN_HDR_SIZE + 3],
-    ]) as usize;
+    let nslabs = u32_at(page, SIFT_PAGE_DATA_OFFSET + SIFT_FSM_CHAIN_HDR_SIZE) as usize;
     let used = SIFT_FSM_CHAIN_SLAB_ARRAY_OFF + nslabs * SIFT_FSM_SLAB_SIZE;
-    let lower = (SIFT_PAGE_DATA_OFFSET + used) as u16;
-    page[12..14].copy_from_slice(&lower.to_ne_bytes());
-    seal_page_crc(page);
+    page_set_used(page, used);
+    page_seal(page);
 }
 
 /// Formats and seals a brand-new `FSLB` chain page at `start` (`chain.c:chain_page_new`).
@@ -360,25 +349,6 @@ pub fn slab_free_runs(slab: &SiftFsmSlab) -> Vec<(u32, u32)> {
 }
 
 /// Helper to recompute and write the page CRC32C into a raw 8 KiB Format 2 page.
-fn seal_page_crc(page: &mut [u8; BLCKSZ]) {
-    use sift_f2_wire::page::{Crc32cHasher, SIFT_PAGE_CRC_FROM, SIFT_PAGE_CRC_OFF};
-    let lower = u16::from_ne_bytes([page[12], page[13]]) as usize;
-    let upper = u16::from_ne_bytes([page[14], page[15]]) as usize;
-    let special = u16::from_ne_bytes([page[16], page[17]]) as usize;
-    let used = lower.saturating_sub(SIFT_PAGE_DATA_OFFSET);
-    let mut h = Crc32cHasher::new();
-    if used >= SIFT_PAGE_CRC_FROM && SIFT_PAGE_DATA_OFFSET + used <= BLCKSZ {
-        h.update(&page[SIFT_PAGE_DATA_OFFSET + SIFT_PAGE_CRC_FROM..SIFT_PAGE_DATA_OFFSET + used]);
-    }
-    if upper <= special && special <= BLCKSZ {
-        h.update(&page[upper..special]);
-    }
-    let crc = h.finalize();
-    let off = SIFT_PAGE_DATA_OFFSET + SIFT_PAGE_CRC_OFF;
-    page[off..off + 4].copy_from_slice(&crc.to_ne_bytes());
-}
-
-/// Validates a `SIFT_PT_FSM_META` root page (`fsm.c:sift_fsm_check_root`).
 pub fn check_root_page_buf(page: &[u8; BLCKSZ]) -> Result<(), SiftError> {
     let _ = FsmRootPage::decode(page)?;
     Ok(())

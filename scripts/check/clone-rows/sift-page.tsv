@@ -1,8 +1,17 @@
-1	const	DATA
-1	const	PAGE_LAYOUT_VERSION
+1	const	MAX_GENERIC_XLOG_PAGES
+1	const	META_CRC_FROM
 1	const	RUN_MAX
 1	const	RUN_MIN
+1	const	SIFT_FSM_BLKNO
+1	const	SIFT_METAPAGE_BLKNO
+1	const	SIFT_PAGE_CRC_OFF
+1	const	SIFT_PAGE_DATA_OFFSET
+1	const	SIFT_PAGE_OPAQUE_SIZE
+1	const	SIFT_PART_ID_ANY
+1	const	WIRE_SIZE
+1	const	WIRE_SIZE
 1	const	ZEROS
+11	fn	encode
 5	fn	fmt
 1	text	Block %: expected page type % generation %, found type % gen
 1	text	Read of % bytes at offset % is past the end of segment %.

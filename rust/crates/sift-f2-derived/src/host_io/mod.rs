@@ -124,7 +124,7 @@ pub(crate) fn open_derived_page<'a>(
     what: &str,
 ) -> Result<&'a [u8], SiftError> {
     let pr = PageReader::open(raw).map_err(|_| corrupt_blk(blk, what))?;
-    pr.expect(SiftPageType::DerivedLink, expected_gen, 0).map_err(|_| corrupt_blk(blk, what))?;
+    pr.check_header(SiftPageType::DerivedLink, expected_gen, 0).map_err(|_| corrupt_blk(blk, what))?;
     if !pr.sum_ok() {
         return Err(corrupt_blk(blk, what));
     }

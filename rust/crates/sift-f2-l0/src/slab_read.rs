@@ -4,7 +4,7 @@ use sift_abi::bytes::{u16_at, u32_at};
 use sift_f2_wire::abi_consts::shared::SIFT_L0_COMPACT_HDR;
 use sift_f2_wire::abi_consts::storage::{SIFT_L0_BATCH_HDR_SIZE, SIFT_L0_BATCH_ROW_COMPACT};
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageType};
-use sift_f2_wire::page_ops::{page_get_used, page_layout_ok, page_opaque_type, page_sum_ok};
+use sift_f2_wire::page::{page_kind, page_layout_ok, page_sum_ok, page_used};
 use sift_host::SiftError;
 
 use crate::l0_wire::{
@@ -23,7 +23,7 @@ pub struct SlabBatches<'p> {
 
 impl<'p> SlabBatches<'p> {
     pub fn of(page: &'p [u8; BLCKSZ]) -> Result<Self, SiftError> {
-        page.get(FIRST..SIFT_PAGE_DATA_OFFSET + page_get_used(page) as usize)
+        page.get(FIRST..SIFT_PAGE_DATA_OFFSET + page_used(page))
             .map(|rest| Self { rest })
             .ok_or_else(|| SiftError::corrupt_index("sift: L0 slab page pd_lower out of range"))
     }
@@ -72,8 +72,8 @@ pub fn check_ref_page(page: &[u8; BLCKSZ]) -> Result<(), &'static str> {
     if !page_layout_ok(page) {
         return Err("the page is not laid out as a page of the index");
     }
-    let (header, used) = (L0SlabPageHeader::of(page), page_get_used(page) as usize);
-    let is_slab = page_opaque_type(page) == SiftPageType::L0Slab as u16;
+    let (header, used) = (L0SlabPageHeader::of(page), page_used(page));
+    let is_slab = page_kind(page) == SiftPageType::L0Slab as u16;
     if !is_slab || used < SIFT_L0_SLAB_HDR_SIZE || header.magic != SIFT_L0_SLAB_MAGIC {
         return Err("the page is not a slab page");
     }

@@ -1,6 +1,4 @@
-use super::super::{
-    SIFT_FIB64, page_get_used, sift_fmix64, sift_r3_current_mcxt, sift_r3_pfree, sift_tid_block_bit, try_alloc,
-};
+use super::super::{SIFT_FIB64, page_used, sift_fmix64, sift_r3_current_mcxt, sift_r3_pfree, tid_block_bit, try_alloc};
 use super::*;
 use crate::f2::manifest::col_delta_types::{CSiftColDeltaMove, CSiftColDeltaRecs};
 use crate::manifest::col_delta::{CSiftColDeltaChain, CSiftColDeltaPageData};
@@ -47,7 +45,7 @@ fn summary_add(s: &mut CSiftCdSummary, r: &CSiftCdRemap, at: c_int) {
     }
     s.blk_min = s.blk_min.min(blk);
     s.blk_max = s.blk_max.max(blk);
-    s.blk_bloom |= sift_tid_block_bit(r.new_tid);
+    s.blk_bloom |= tid_block_bit(r.new_tid);
     s.n += 1;
 }
 fn remap_index(m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
@@ -115,7 +113,7 @@ pub unsafe fn sift_rs_cd_remap_build(
                 let page_ptr = ch.arena.add(i * BLCKSZ);
                 let buf = &*page_ptr.cast::<[u8; BLCKSZ]>();
                 let first = buf.as_ptr().add(SIFT_PAGE_DATA_OFFSET + size_of::<CSiftColDeltaPageData>());
-                let end = buf.as_ptr().add(SIFT_PAGE_DATA_OFFSET + page_get_used(buf) as usize);
+                let end = buf.as_ptr().add(SIFT_PAGE_DATA_OFFSET + page_used(buf));
                 sift_col_delta_recs_init_hdrs(&mut *recs, first, end);
                 let recs_ref = &mut *recs;
                 let (mut rec, mut h) = (ptr::null(), SiftColDeltaEntryHdr::default());

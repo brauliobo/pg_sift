@@ -13,8 +13,8 @@ use crate::wbuf::{
     SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, SIFT_WBUFPAGE_KEYS, SIFT_WBUFPAGE_KEYUNK, SIFT_WBUFPAGE_LEAF_MASK,
     SIFT_WBUFPAGE_LEAF_SHIFT, SiftCWbufHintC, SiftColPageHeadC, SiftColRecHeadC, SiftLanePageHeadC, StringInfoDataC,
     WbufKeyC, flag_overflow_try, flag_ref_try, get_varint64_n, invalidate_plans_try, lane_lock_tail_try,
-    lane_refresh_try, page_data, page_data_mut, page_get_used, page_set_used, recsize, unzigzag, wbuf_hs,
-    wbuf_key_leaf_pg, wbuf_rec_flags, write_row_try,
+    lane_refresh_try, page_data, page_data_mut, recsize, unzigzag, wbuf_hs, wbuf_key_leaf_pg, wbuf_rec_flags,
+    write_row_try,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -24,6 +24,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::varint::{put_varint, zigzag};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_page::page::{page_set_used, page_used};
 #[inline]
 pub(crate) fn corrupt_index(msg: impl Into<String>) -> SiftError {
     SiftError::corrupt_index(msg)
@@ -42,7 +43,7 @@ pub unsafe fn wbuf_cursor_set(c: *mut PageCursorC, page: *mut u8) {
     unsafe {
         (*c).page = page;
         (*c).pos = 0;
-        (*c).used = page_get_used(page) - (*c).hs;
+        (*c).used = page_used(&*page.cast::<[u8; BLCKSZ]>()) - (*c).hs;
     }
 }
 pub(crate) fn wbuf_rec_at_impl(c: &PageCursorC, size: &mut usize) -> Result<*const SiftColRecHeadC, SiftError> {
@@ -218,7 +219,7 @@ pub unsafe extern "C" fn wbuf_put_piece(
     key: *const WbufKeyC,
 ) {
     unsafe {
-        let used = page_get_used(page);
+        let used = page_used(&*page.cast::<[u8; BLCKSZ]>());
         let size = recsize(len);
         let data = page_data_mut(page);
         if !key.is_null() {
@@ -239,7 +240,7 @@ pub unsafe extern "C" fn wbuf_put_piece(
         if (flags & SIFT_COLR_CONT) == 0 {
             (*(data as *mut SiftLanePageHeadC)).nrecs += 1;
         }
-        page_set_used(page, used + size);
+        page_set_used(&mut *page.cast::<[u8; BLCKSZ]>(), used + size);
     }
 }
 unsafe fn wbuf_mask(dir: *const c_void, bits: impl Fn(&crate::wbuf::SiftSegEntryC) -> u32) -> u32 {

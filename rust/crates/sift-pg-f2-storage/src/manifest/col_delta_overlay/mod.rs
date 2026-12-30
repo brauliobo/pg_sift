@@ -1,8 +1,7 @@
 pub mod iter;
 pub mod map;
 use super::{
-    internal_err, page_get_used, page_opaque_gen, sift_r3_current_mcxt, sift_r3_pfree, sift_tid_block_bit, try_alloc,
-    try_realloc,
+    SiftPageOpaque, internal_err, page_used, sift_r3_current_mcxt, sift_r3_pfree, tid_block_bit, try_alloc, try_realloc,
 };
 use crate::f2::manifest::col_delta_batch::{
     sift_col_delta_recs_init_hdrs, sift_col_delta_recs_next, sift_col_delta_recs_patch,
@@ -55,7 +54,7 @@ pub(super) fn is_string(p: &CSiftColDeltaPatch) -> bool {
 }
 #[inline]
 fn record_cut(page: &[u8; BLCKSZ], end: usize) -> u64 {
-    let pgen = page_opaque_gen(page);
+    let pgen = SiftPageOpaque::decode(page).generation;
     if pgen == 0 {
         return 0;
     }
@@ -150,7 +149,7 @@ unsafe fn collect_patch(
 #[inline]
 fn collect_done(c: &mut CSiftColDeltaCollector, h: &SiftColDeltaEntryHdr) {
     c.seq = c.seq.wrapping_add(1);
-    c.tid_bloom |= sift_tid_block_bit(hdr_tid(h));
+    c.tid_bloom |= tid_block_bit(hdr_tid(h));
 }
 unsafe fn collect_record_inner(
     c: &mut CSiftColDeltaCollector,
@@ -211,7 +210,7 @@ pub unsafe fn sift_rs_col_delta_page_cut(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let buf = &*page.cast::<[u8; BLCKSZ]>();
-        let used = page_get_used(buf);
+        let used = page_used(buf) as u32;
         if part_gen != 0 && (page_part_gen_bloom(buf) & cd_part_bit(part_gen)) == 0 {
             *out_cut = used;
             return Ok(());

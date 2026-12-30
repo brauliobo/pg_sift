@@ -23,5 +23,5 @@ pub use foreign::{
 };
 pub use watch::{
     WatchEntryAction, WatchEntryMeta, WatchFields, WatchHeadSeenRaw, walk_reverse_check_data_blk,
-    watch_compute_head_seen, watch_decide_entry, watch_matches_fields, watch_page_used, watch_same_page_bytes,
+    watch_compute_head_seen, watch_decide_entry, watch_matches_fields, watch_same_page_bytes,
 };

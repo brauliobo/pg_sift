@@ -15,7 +15,6 @@ PANIC_CALL_RE = re.compile(
     r"\.(?:unwrap|expect|unwrap_err|expect_err)\s*\("
     r"|\b(?:panic|unreachable|todo|unimplemented)!\s*[\(\[\{]"
 )
-PAGE_READER_EXPECT_RE = re.compile(r"\.expect\s*\(\s*SiftPageType::")
 LIST_HELPER_FN_RE = re.compile(
     r"\bfn\s+(list_items|slist_items|list_ints|list_oids|list_ptrs)\b[^{;]*\{"
 )
@@ -207,12 +206,8 @@ def scan_rs_extra_ub(prod, rel, crate, line_of, audit):
         rel.endswith("sift-ffi/src/selftest.rs")
         or rel.endswith("sift-host/src/page_guard/xlog.rs")
         or "/sift-host/src/shadow/" in rel
-        or rel.endswith("sift-f2-wire/src/page.rs")
     ):
         for m in PANIC_CALL_RE.finditer(prod):
-            tail = prod[m.start():m.start() + 64]
-            if PAGE_READER_EXPECT_RE.match(tail):
-                continue
             audit["unwrap_expect_panic"].append({
                 "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
             })

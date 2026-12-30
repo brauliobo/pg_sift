@@ -43,7 +43,8 @@ pub(super) mod prelude {
         CSiftXlog, GetCurrentTimestamp, PG_ACCESS_EXCLUSIVE_LOCK, PG_ACCESS_SHARE_LOCK, PG_BUF_EXCL, PG_BUF_SHARE,
         PG_ELEVEL_DEBUG2, PG_ELEVEL_ERROR, PG_ELEVEL_LOG, PG_ELEVEL_WARNING, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED,
         PG_ROW_EXCLUSIVE_LOCK, RecoveryInProgress, SIFT_METAPAGE_BLKNO, SIFT_PT_LIVE, bms_free, buf_page_info,
-        page_set_used, rel_nblocks, sift_page_edit_begin, sift_page_edit_end, xlog_finish, xlog_register, xlog_start,
+        page_mut, page_set_used, rel_nblocks, sift_page_edit_begin, sift_page_edit_end, xlog_finish, xlog_register,
+        xlog_start,
     };
     pub(crate) use crate::f1::store::ops::{
         dir_read_rs, freelist_walk_rs, meta_update_rs, sift_dir_free, sift_wal_flush_inserted, store_free_stats_rs,
@@ -394,7 +395,7 @@ pub(super) fn run_meta_note(fc: *mut sift_abi::HostCallInfo) -> CtResult<()> {
             match mode.as_str() {
                 "old" => {
                     sift_pg_base::zero::zero_slice(m.add(SIFT_META_BASE_SIZE), SIFT_META_SIZE - SIFT_META_BASE_SIZE);
-                    page_set_used(page, SIFT_META_BASE_SIZE as u32);
+                    page_set_used(page_mut(page), SIFT_META_BASE_SIZE);
                     let f = ptr::read_unaligned(fl_p);
                     ptr::write_unaligned(fl_p, (f & !(SIFT_META_FAILURES_MASK | SIFT_META_LONG_WORDS)) | 1);
                     ptr::write_unaligned(m.add(56).cast::<i64>(), GetCurrentTimestamp());
@@ -407,7 +408,7 @@ pub(super) fn run_meta_note(fc: *mut sift_abi::HostCallInfo) -> CtResult<()> {
                     .fill(0xFF);
                     let f = ptr::read_unaligned(fl_p);
                     ptr::write_unaligned(fl_p, (f & !SIFT_META_FAILURES_MASK) | 1);
-                    page_set_used(page, SIFT_META_SIZE as u32);
+                    page_set_used(page_mut(page), SIFT_META_SIZE);
                 }
                 "expired" => {
                     let past = GetCurrentTimestamp() - 3600 * 1_000_000;
@@ -422,7 +423,7 @@ pub(super) fn run_meta_note(fc: *mut sift_abi::HostCallInfo) -> CtResult<()> {
                     sift_pg_base::zero::zero_slice(m.add(76), 256);
                     let msg = b"injected failure\0";
                     sift_pg_base::guard::write_slice(m.add(76), msg.as_ref());
-                    page_set_used(page, SIFT_META_SIZE as u32);
+                    page_set_used(page_mut(page), SIFT_META_SIZE);
                 }
                 _ => {
                     let _ = sift_pg_base::host_result!(xlog_abort_safe(&mut xs));

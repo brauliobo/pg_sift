@@ -240,26 +240,17 @@ pub unsafe fn sift_db_has_extension() -> bool {
         sift_catalog_state == 2
     }
 }
-/// Rust mirror of `static inline void sift_page_init(Page, SiftPageType, uint64)` (`src/core/sift.h`).
+/// # Safety
+/// `page` points to a writable page.
 #[inline]
 pub(crate) unsafe fn sift_page_init_data(page: *mut u8, ptype: u16, gen_id: u64) {
-    unsafe {
-        let b = page.cast::<u8>();
-        sift_pg_base::zero::zero_slice(b, 8192);
-        b.add(12).cast::<u16>().write_unaligned(24);
-        b.add(14).cast::<u16>().write_unaligned(8176);
-        b.add(16).cast::<u16>().write_unaligned(8176);
-        b.add(18).cast::<u16>().write_unaligned(8192 | 4);
-        b.add(8176).cast::<u16>().write_unaligned(ptype);
-        b.add(8184).cast::<u64>().write_unaligned(gen_id);
-    }
+    sift_page::page::page_init(unsafe { &mut *page.cast() }, ptype, gen_id, 0);
 }
-/// Rust mirror of `SiftPageSetUsed(page, n)` (`src/core/sift.h`).
+/// # Safety
+/// `page` points to a writable page with room for `used` bytes.
 #[inline]
 pub(crate) unsafe fn sift_page_set_used(page: *mut u8, used: u16) {
-    unsafe {
-        sift_pg_base::sys::pg_set_page_hdr_lower(page.cast(), 24u16.wrapping_add(used));
-    }
+    sift_page::page::page_set_used(unsafe { &mut *page.cast::<[u8; 8192]>() }, usize::from(used));
 }
 pub(crate) use crate::col::am::tramps::sift_col_is_scope_journal;
 pub use crate::col::am::tramps_b::sift_col_is_index;
