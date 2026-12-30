@@ -23,6 +23,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
+use sift_pg_base::pg::McxtRef;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_base::pg::ast::list_iter_ptr;
@@ -82,6 +83,7 @@ fn fit_bounds(push: &mut CSiftStarPush, ranges: &mut [CSiftStarRange], tlo: i64,
 }
 
 fn fit_integer_push(
+    cx: McxtRef<'_>,
     push: &mut CSiftStarPush,
     typid: u32,
     keys: impl ExactSizeIterator<Item = i64>,
@@ -94,7 +96,7 @@ fn fit_integer_push(
     };
     let mut fitted = vec![0i64; keys.len().max(1)];
     push.nkeys = star_write_int_keys(keys, tlo, thi, &mut fitted) as u32;
-    push.keys = sift_pg_base::pg::palloc_copy_in_checked(ptr::null_mut(), &fitted)?;
+    push.keys = cx.copy_slice(&fitted)?.leak().as_ptr();
     fit_bounds(push, ranges, tlo, thi);
     Ok(())
 }
@@ -118,6 +120,7 @@ pub(super) unsafe fn write_star_push(
             None => star_push(d, k)?,
         };
         if is_int {
+            let cx = McxtRef::from_raw(ptr::null_mut());
             let nk = push.nkeys as usize;
             let ranges = if push.kind == SSP_RANGE_LIST {
                 crate::guard::opt_slice_mut(push.ranges, push.nranges.max(0) as usize)
@@ -126,12 +129,12 @@ pub(super) unsafe fn write_star_push(
             };
             if nk == 0 || !push.keys.is_null() {
                 let keys = crate::guard::opt_slice(push.keys, nk);
-                fit_integer_push(&mut push, typid, keys.iter().copied(), ranges)?;
+                fit_integer_push(cx, &mut push, typid, keys.iter().copied(), ranges)?;
             } else {
                 let rows = crate::guard::opt_slice(push.rows, nk);
                 let col = crate::guard::opt_slice(d.col[ku], d.nrows as usize);
                 let keys = rows.iter().map(|&r| col[r as usize] as i64);
-                fit_integer_push(&mut push, typid, keys, ranges)?;
+                fit_integer_push(cx, &mut push, typid, keys, ranges)?;
             }
         }
         if push.empty {

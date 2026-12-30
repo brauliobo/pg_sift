@@ -3,7 +3,7 @@ use super::externs::{
     CurrentMemoryContext, MemoryContextDelete, MemoryContextMemAllocated, MemoryContextReset,
     sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
 };
-use core::ffi::c_void;
+use core::{ffi::c_void, marker::PhantomData, mem::ManuallyDrop, ptr::NonNull};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 #[inline]
@@ -34,55 +34,110 @@ impl PgMcxtGuard {
 impl Drop for PgMcxtGuard {
     #[inline]
     fn drop(&mut self) {
-        if !self.prev.is_null() {
-            unsafe { CurrentMemoryContext = self.prev };
+        unsafe { CurrentMemoryContext = self.prev };
+    }
+}
+
+/// A PostgreSQL `MemoryContext` borrowed for `'a`.
+///
+/// Every allocation made through it carries `'a`, so it cannot outlive the context, and
+/// [`PgMemCtx::reset`] is rejected while one is live.
+#[derive(Clone, Copy, Debug)]
+pub struct McxtRef<'a> {
+    cx: *mut HostMemCtx,
+    borrow: PhantomData<&'a HostMemCtx>,
+}
+
+impl<'a> McxtRef<'a> {
+    /// Borrows `cx`, or the context that is current right now when `cx` is null.
+    ///
+    /// # Safety
+    /// Call on the backend thread. The selected context must stay alive and must not be reset
+    /// for `'a`.
+    #[inline]
+    pub unsafe fn from_raw(cx: *mut HostMemCtx) -> Self {
+        // SAFETY: the caller is on the backend thread.
+        let cx = if cx.is_null() {
+            unsafe { mcxt_current() }
+        } else {
+            cx
+        };
+        Self {
+            cx,
+            borrow: PhantomData,
         }
     }
-}
-
-/// RAII owner for a PostgreSQL `MemoryContext`.
-///
-/// Deletes the context via `pg_mcxt_delete` on drop unless released via [`PgMemCtx::into_raw`].
-#[derive(Debug)]
-pub struct PgMemCtx {
-    cx: *mut HostMemCtx,
-}
-
-impl PgMemCtx {
-    #[inline]
-    pub unsafe fn from_raw(cx: *mut HostMemCtx) -> Option<Self> {
-        (!cx.is_null()).then_some(Self { cx })
-    }
 
     #[inline]
-    pub const fn as_ptr(&self) -> *mut HostMemCtx {
+    pub const fn as_ptr(self) -> *mut HostMemCtx {
         self.cx
     }
 
+    /// Runs `body` with this context current and restores the previous one on return and unwind.
+    ///
+    /// A PostgreSQL error raised in `body` must be caught there: `PG_TRY` restores the context it
+    /// entered with, which is this one, and the restore here then runs normally.
     #[inline]
-    pub unsafe fn switch(&self) -> PgMcxtGuard {
-        unsafe { PgMcxtGuard::switch(self.cx) }
-    }
-
-    #[inline]
-    pub unsafe fn reset(&self) {
-        unsafe { pg_mcxt_reset(self.cx) };
-    }
-
-    #[inline]
-    pub fn into_raw(mut self) -> *mut HostMemCtx {
-        let cx = self.cx;
-        self.cx = core::ptr::null_mut();
-        cx
+    pub fn switch<R>(self, body: impl FnOnce() -> R) -> R {
+        // SAFETY: this borrow keeps the context alive and pins the caller to the backend thread.
+        let _restore = unsafe { PgMcxtGuard::switch(self.cx) };
+        body()
     }
 }
 
-impl Drop for PgMemCtx {
+/// Owner of a PostgreSQL `MemoryContext` whose parent outlives `'p`. Drop deletes the context.
+#[derive(Debug)]
+pub struct PgMemCtx<'p> {
+    cx: NonNull<HostMemCtx>,
+    parent: PhantomData<&'p HostMemCtx>,
+}
+
+impl<'p> PgMemCtx<'p> {
+    /// # Safety
+    /// Transfer sole ownership of a live context whose parent is neither reset nor deleted for `'p`.
+    #[inline]
+    pub unsafe fn from_raw(cx: *mut HostMemCtx) -> Option<Self> {
+        NonNull::new(cx).map(|cx| Self {
+            cx,
+            parent: PhantomData,
+        })
+    }
+
+    /// Borrows the context for allocation and [`McxtRef::switch`].
+    #[inline]
+    pub const fn mcxt(&self) -> McxtRef<'_> {
+        McxtRef {
+            cx: self.cx.as_ptr(),
+            borrow: PhantomData,
+        }
+    }
+
+    /// Frees everything allocated in the context and deletes its children.
+    ///
+    /// ```compile_fail,E0502
+    /// fn stale(cx: &mut sift_pg_base::pg::PgMemCtx<'_>) -> Result<u8, sift_host::SiftError> {
+    ///     let value = cx.mcxt().boxed(7u8)?;
+    ///     cx.reset()?;
+    ///     Ok(*value)
+    /// }
+    /// ```
+    #[inline]
+    pub fn reset(&mut self) -> Result<(), SiftError> {
+        // SAFETY: the exclusive borrow proves that no allocation or child borrow is live.
+        unsafe { host_mcxt_reset(self.cx.as_ptr()) }
+    }
+
+    #[inline]
+    pub fn into_raw(self) -> *mut HostMemCtx {
+        ManuallyDrop::new(self).cx.as_ptr()
+    }
+}
+
+impl Drop for PgMemCtx<'_> {
     #[inline]
     fn drop(&mut self) {
-        if !self.cx.is_null() {
-            unsafe { pg_mcxt_delete(self.cx) };
-        }
+        // SAFETY: this owner is unique and no borrow of the context is live.
+        unsafe { pg_mcxt_delete(self.cx.as_ptr()) };
     }
 }
 #[inline]

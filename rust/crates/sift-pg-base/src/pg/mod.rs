@@ -1,7 +1,7 @@
 #[cfg(feature = "host-pg")]
-pub mod borrow;
-#[cfg(feature = "host-pg")]
 pub mod ast;
+#[cfg(feature = "host-pg")]
+pub mod borrow;
 #[cfg(feature = "host-pg")]
 pub mod buf;
 #[cfg(feature = "host-pg")]
@@ -27,9 +27,9 @@ pub mod owned;
 #[cfg(feature = "host-pg")]
 pub mod rel;
 #[cfg(feature = "host-pg")]
-pub mod scratch;
-#[cfg(feature = "host-pg")]
 pub mod scope;
+#[cfg(feature = "host-pg")]
+pub mod scratch;
 #[cfg(feature = "host-pg")]
 pub mod server;
 #[cfg(feature = "host-pg")]
@@ -37,13 +37,17 @@ pub mod try_call;
 #[cfg(feature = "host-pg")]
 pub mod types;
 #[cfg(feature = "host-pg")]
-pub use ast::{PgVarInfo, contain_volatile, expr_type, list_free, node_tag, strip_relabel, var_info};
+pub mod vec;
+#[cfg(feature = "host-pg")]
+pub use ast::{
+    PgVarInfo, contain_volatile, expr_type, list_free, node_tag, strip_relabel, var_info,
+};
 pub use error::{check_interrupts, err_from_buf, pg_try};
 #[cfg(feature = "host-pg")]
 pub use gateway::{
     construct_array_builtin_try, construct_array_try, index_open_try, mcxt_alloc_extended_checked,
     palloc_aligned_checked, palloc_aligned_in_checked, palloc_checked, palloc_in_checked,
-    palloc_copy_in_checked, palloc0_checked, palloc0_in_checked, pstrdup_bytes_in_checked, pstrdup_checked,
+    palloc0_checked, palloc0_in_checked, pstrdup_bytes_in_checked, pstrdup_checked,
     pstrdup_in_checked, relation_open_try, repalloc_checked, table_open_try,
 };
 #[cfg(feature = "host-pg")]
@@ -51,20 +55,22 @@ pub use list::{
     PgListIter, PgListOidIter, list_iter, list_len, list_nth, list_nth_int, list_nth_oid, list_oids,
 };
 #[cfg(feature = "host-pg")]
-pub use mcxt::{PgMcxtGuard, PgMemCtx, mcxt_current, mcxt_switch};
-pub use mem::{checked_array_bytes, checked_grow_cap, zero_grown_tail};
+pub use mcxt::{McxtRef, PgMcxtGuard, PgMemCtx, mcxt_current, mcxt_switch};
 #[cfg(feature = "host-pg")]
 pub use mem::{alloc_typed, alloc_typed_in, grow_typed};
+pub use mem::{checked_array_bytes, checked_grow_cap, zero_grown_tail};
 #[cfg(feature = "host-pg")]
 pub use owned::PgOwned;
 #[cfg(feature = "host-pg")]
 pub use rel::{PgRel, PgRelInfo, PgRelKind, rel_info};
 #[cfg(feature = "host-pg")]
-pub use scratch::{PgBox, PgSlice, alloc_slice_in, alloc_val_in};
+pub use scratch::{PgBox, PgSlice};
 #[cfg(feature = "host-pg")]
 pub use try_call::{pg_try_call, pg_try_eb, pg_try_eb_or, pg_try_in_mcxt_or, pg_try_out};
 #[cfg(feature = "host-pg")]
 pub use types::{BudgetKind, BufferLock, LockMode, SysCacheId};
+#[cfg(feature = "host-pg")]
+pub use vec::PgVec;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub fn pg_special_vars() -> (u32, u32, u32) {

@@ -101,17 +101,6 @@ pub unsafe fn element_type(typid: u32) -> u32 {
 /// Must be called on a PostgreSQL backend thread with valid syscache state.
 pub use externs::get_base_element_type as base_element_type;
 
-/// Unwraps domains to return `(base_typid, typmod)`.
-///
-/// # Safety
-/// Must be called on a PostgreSQL backend thread with valid syscache state.
-#[inline(always)]
-pub unsafe fn base_type_and_typmod(typid: u32, mut typmod: i32) -> (u32, i32) {
-    // SAFETY: `typmod` is a valid stack out-parameter.
-    let base = unsafe { externs::getBaseTypeAndTypmod(typid, &raw mut typmod) };
-    (base, typmod)
-}
-
 /// Looks up a support procedure in an opfamily by `(lefttype, righttype, procnum)`.
 ///
 /// # Safety
@@ -144,33 +133,11 @@ pub unsafe fn rel_tablespace(relid: u32) -> u32 {
     unsafe { externs::get_rel_tablespace(relid) }
 }
 
-/// Returns the `relpersistence` byte (`b'p'`, `b'u'`, `b't'`) for relation `relid`.
-///
-/// # Safety
-/// Must be called on a PostgreSQL backend thread with valid syscache state.
-#[inline(always)]
-pub unsafe fn rel_persistence(relid: u32) -> u8 {
-    // SAFETY: Caller guarantees valid backend syscache state.
-    unsafe { externs::get_rel_persistence(relid) as u8 }
-}
-
 /// Returns the type OID of attribute `(relid, attnum)`, or `InvalidOid` (0).
 ///
 /// # Safety
 /// Must be called on a PostgreSQL backend thread with valid syscache state.
 pub use externs::get_atttype as att_type;
-
-/// Looks up a single-key syscache entry via `SearchSysCache1()`.
-///
-/// Caller must release a non-null returned tuple via [`release_syscache`].
-///
-/// # Safety
-/// Must be called on a PostgreSQL backend thread with valid syscache state; may `ereport(ERROR)`.
-#[inline(always)]
-pub unsafe fn search_syscache1(id: SysCacheId, key1: usize) -> *mut HeapTupleData {
-    // SAFETY: `id` is a valid `SysCacheId` from `pg_layout()`.
-    unsafe { externs::SearchSysCache1(id.as_raw(), key1) }
-}
 
 /// Looks up a three-key syscache entry via `SearchSysCache3()`.
 ///

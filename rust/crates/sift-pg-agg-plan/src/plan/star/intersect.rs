@@ -7,6 +7,7 @@ pub use crate::plan::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM};
 use crate::plan::star::push::{push_hash_col_with, star_push};
 use core::ffi::c_int;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
+use sift_pg_base::pg::McxtRef;
 pub use sift_planner::star_intersect::CSiftStarXDimMeta;
 use sift_planner::star_intersect::{
     INTERSECT_MAX_KEEP as SIFT_INTERSECT_MAX_KEEP, StarDimSummary, StarIntersectPlan, SubsetFilter,
@@ -270,6 +271,7 @@ fn build_keep_bits(
     }
 }
 fn project_hash_col(
+    cx: McxtRef<'_>,
     ctx: &IntersectCtx<'_>,
     index: usize,
     k: usize,
@@ -295,6 +297,7 @@ fn project_hash_col(
         });
     }
     push_hash_col_with(
+        cx,
         &d.columns[k],
         d.heads,
         sh.kcls[k] == crate::plan::consts::SSC_INT,
@@ -441,7 +444,15 @@ pub unsafe fn sift_rs_star_intersect_pushes(
                     } else if !used {
                         star_push(dm, k as i32)?
                     } else {
-                        project_hash_col(&ctx, d, k, keep.as_deref(), &subs[..nsubs], !any)?
+                        project_hash_col(
+                            McxtRef::from_raw(core::ptr::null_mut()),
+                            &ctx,
+                            d,
+                            k,
+                            keep.as_deref(),
+                            &subs[..nsubs],
+                            !any,
+                        )?
                     };
                     *out.add(n) = CSiftStarIntersectOut {
                         dim_idx: d as i32,

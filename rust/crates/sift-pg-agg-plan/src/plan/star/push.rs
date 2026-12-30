@@ -11,7 +11,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
-use sift_pg_base::pg::{frame::global::result_out, palloc_copy_in_checked};
+use sift_pg_base::pg::{McxtRef, frame::global::result_out};
 use sift_planner::agg2::{star_closed_period_range, star_coalesce_ranges, star_period_ranges};
 pub unsafe fn sift_star_coalesce_ranges(
     ranges: *mut CSiftStarRange,
@@ -65,13 +65,14 @@ pub(super) unsafe fn sift_star_keep_exact(d: &mut CSiftStarDim) -> Result<(), Si
         vals.dedup();
         let m = vals.len();
         let alloc_n = m.max(1);
-        d.exact = palloc_copy_in_checked(ptr::null_mut(), &vals)?;
+        d.exact = McxtRef::from_raw(ptr::null_mut()).copy_slice(&vals)?.leak().as_mut_ptr();
         d.nexact = m as u32;
         d.bytes += (alloc_n as u64) * 8;
         Ok(())
     }
 }
 pub(super) fn push_hash_col_with<F>(
+    cx: McxtRef<'_>,
     col: &Column<'_>,
     heads: &[u32],
     is_int: bool,
@@ -162,7 +163,7 @@ where
     sift_host::sort::sort_unstable_by(&mut rows, &mut |&a, &b| col.key(a).cmp(&col.key(b)));
     let n = rows.len();
     push.kind = SSP_EXACT;
-    push.rows = palloc_copy_in_checked(ptr::null_mut(), &rows)?;
+    push.rows = cx.copy_slice(&rows)?.leak().as_ptr();
     push.nkeys = n as u32;
     Ok(push)
 }
@@ -268,6 +269,7 @@ pub(crate) unsafe fn star_push(d: &CSiftStarDim, k: c_int) -> Result<CSiftStarPu
             push.hi = d.hull_max;
         } else if sh.kcls[ku] != SSC_F64 && !d.dense {
             return push_hash_col_with(
+                McxtRef::from_raw(ptr::null_mut()),
                 &Column::borrow(d, ku),
                 crate::guard::opt_slice(d.head, d.ht_cap as usize),
                 sh.kcls[ku] == SSC_INT,

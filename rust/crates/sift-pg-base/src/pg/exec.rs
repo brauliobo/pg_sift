@@ -2,10 +2,9 @@
 
 use core::ffi::c_int;
 
-use sift_abi::handles::{HeapTupleData, Varlena};
 use sift_pg_sys::{
-    IndexScanDescData, TupleDescData, TupleTableSlot, pg_layout, pg_slot_desc, pg_slot_flags,
-    pg_slot_isnull, pg_slot_nvalid, pg_slot_table_oid, pg_slot_values, pg_tupdesc_natts,
+    IndexScanDescData, TupleDescData, TupleTableSlot, pg_layout, pg_slot_desc, pg_slot_isnull,
+    pg_slot_nvalid, pg_slot_table_oid, pg_slot_values, pg_tupdesc_natts,
 };
 
 use super::externs;
@@ -78,19 +77,6 @@ pub unsafe fn slot_isnull(slot: *const TupleTableSlot) -> *mut bool {
     unsafe { pg_slot_isnull(slot) }
 }
 
-/// Returns `true` when `slot` is null or `TTS_FLAG_EMPTY` is set on `slot` (zero FFI).
-///
-/// # Safety
-/// `slot` must be null or a live `TupleTableSlot`.
-#[inline(always)]
-pub unsafe fn slot_is_empty(slot: *const TupleTableSlot) -> bool {
-    if slot.is_null() {
-        return true;
-    }
-    // SAFETY: Caller guarantees `slot` is live.
-    (unsafe { pg_slot_flags(slot) } & (pg_layout().tts_flag_empty as u16)) != 0
-}
-
 /// Returns `tts_tableOid` of `slot` (zero FFI, `InvalidOid` when `slot` is null).
 ///
 /// # Safety
@@ -121,50 +107,6 @@ pub unsafe fn slot_getsomeattrs(slot: *mut TupleTableSlot, attnum: i32) {
     if i32::from(unsafe { pg_slot_nvalid(slot) }) < attnum {
         unsafe { externs::slot_getsomeattrs_int(slot, attnum as c_int) };
     }
-}
-
-/// Stores `tuple` into `slot` via `ExecStoreHeapTuple()`.
-///
-/// # Safety
-/// `tuple` and `slot` must be live; `should_free` controls ownership transfer.
-#[inline(always)]
-pub unsafe fn slot_store_heap(
-    tuple: *mut HeapTupleData,
-    slot: *mut TupleTableSlot,
-    should_free: bool,
-) -> *mut TupleTableSlot {
-    // SAFETY: Caller guarantees `tuple` and `slot` are live.
-    unsafe { externs::ExecStoreHeapTuple(tuple, slot, should_free) }
-}
-
-/// Detoasts and copies `datum` via `pg_detoast_datum_copy()`.
-///
-/// # Safety
-/// `datum` must be a valid varlena pointer. May `ereport(ERROR)`.
-#[inline(always)]
-pub unsafe fn detoast_datum_copy(datum: *mut Varlena) -> *mut Varlena {
-    // SAFETY: Caller guarantees `datum` is a live varlena pointer.
-    unsafe { externs::pg_detoast_datum_copy(datum) }
-}
-
-/// Detoasts a byte slice of `datum` via `pg_detoast_datum_slice()`.
-///
-/// # Safety
-/// `datum` must be a valid varlena pointer. May `ereport(ERROR)`.
-#[inline(always)]
-pub unsafe fn detoast_datum_slice(datum: *mut Varlena, first: i32, count: i32) -> *mut Varlena {
-    // SAFETY: Caller guarantees `datum` is a live varlena pointer.
-    unsafe { externs::pg_detoast_datum_slice(datum, first, count) }
-}
-
-/// Compares two PostgreSQL `Datum`s bitwise via `datumIsEqual()`.
-///
-/// # Safety
-/// Both datums must match `(typ_by_val, typ_len)`.
-#[inline(always)]
-pub unsafe fn datum_is_equal(a: usize, b: usize, typ_by_val: bool, typ_len: i32) -> bool {
-    // SAFETY: Caller guarantees both datums match `(typ_by_val, typ_len)`.
-    unsafe { externs::datumIsEqual(a, b, typ_by_val, typ_len as c_int) }
 }
 
 /// Fetches the next TID from an `IndexScanDesc` via `index_getnext_tid()`.

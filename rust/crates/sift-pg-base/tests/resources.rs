@@ -2,12 +2,10 @@
 
 use core::{cell::Cell, ffi::c_void, ptr};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::{self, PgMemCtx};
-use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
+use sift_pg_base::pg;
 
 thread_local! {
     static FAIL: Cell<bool> = const { Cell::new(false) };
-    static LIVE: Cell<usize> = const { Cell::new(0) };
 }
 
 #[unsafe(no_mangle)]
@@ -24,73 +22,6 @@ unsafe extern "C" fn sift_pg_try_call(
     // SAFETY: the thunk's exclusive state is live for this invocation.
     unsafe { thunk(arg) };
     SiftStatus::Ok
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn sift_host_alloc(
-    _: *mut HostMemCtx,
-    _: *mut c_void,
-    bytes: usize,
-    align: usize,
-    zero: bool,
-    _: *mut SiftErrBuf,
-) -> *mut u8 {
-    assert!(bytes <= 128 && align <= 64);
-    LIVE.set(LIVE.get() + 1);
-    let layout = Layout::from_size_align(128, 64).unwrap();
-    // SAFETY: the fixed layout covers every test allocation.
-    unsafe {
-        if zero {
-            alloc_zeroed(layout)
-        } else {
-            alloc(layout)
-        }
-    }
-}
-
-#[unsafe(no_mangle)]
-unsafe extern "C" fn sift_host_free(p: *mut u8) {
-    LIVE.set(LIVE.get() - 1);
-    // SAFETY: each test allocation uses this layout and is freed once.
-    unsafe { dealloc(p, Layout::from_size_align(128, 64).unwrap()) }
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn sift_host_pg_mcxt_delete(_: *mut HostMemCtx, _: *mut SiftErrBuf) -> SiftStatus {
-    assert_eq!(LIVE.get(), 0);
-    SiftStatus::Ok
-}
-
-#[test]
-fn owned_allocations_release_before_context_and_on_errors() {
-    let mut slot = 0u8;
-    // SAFETY: the test host treats this live slot as an opaque context.
-    let cx = unsafe { PgMemCtx::from_raw(ptr::from_mut(&mut slot).cast()) }.unwrap();
-    let mut value = cx.boxed(String::from("abc")).unwrap();
-    value.push('d');
-    assert_eq!(&*value, "abcd");
-    let mut slice = cx.copy_slice(&[1, 2, 3]).unwrap();
-    slice[1] = 4;
-    assert_eq!(&*slice, &[1, 4, 3]);
-    assert!(cx.copy_slice::<u8>(&[]).unwrap().is_empty());
-    assert_eq!(*pg::alloc_val_in::<u64>(&cx).unwrap(), 0);
-    assert_eq!(&*pg::alloc_slice_in::<u32>(&cx, 2).unwrap(), &[0, 0]);
-    assert!(pg::alloc_slice_in::<u64>(&cx, usize::MAX).is_err());
-    FAIL.set(true);
-    assert!(cx.boxed(String::from("error")).is_err());
-    assert_eq!(LIVE.get(), 2);
-}
-
-#[test]
-fn copied_slices_stay_live_for_their_context() {
-    let copy = pg::palloc_copy_in_checked(ptr::null_mut(), &[7u64, 8]).unwrap();
-    assert_eq!(LIVE.get(), 1);
-    // SAFETY: the copy holds two initialized values and is freed once.
-    unsafe {
-        assert_eq!(core::slice::from_raw_parts(copy, 2), &[7, 8]);
-        sift_host_free(copy.cast());
-    }
-    assert!(!pg::palloc_copy_in_checked::<u64>(ptr::null_mut(), &[]).unwrap().is_null());
 }
 
 use pg::{

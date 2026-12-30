@@ -17,7 +17,7 @@ use sift_abi::HostMemCtx;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::palloc_copy_in_checked;
+use sift_pg_base::pg::McxtRef;
 const GORD_SKIP_MIN: u64 = 2048;
 const GORD_VALUES_MIN: usize = 64;
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_KEYS;
@@ -383,10 +383,11 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
         let answered = !cur.over && (closed || !sift_ordm_short(&*cur.m));
         let nwin = win_tid.len();
         let (val_p, nul_p, tid_p) = if nwin > 0 {
+            let cx = McxtRef::from_raw(sp.cx);
             (
-                palloc_copy_in_checked(sp.cx, &win_val)?,
-                palloc_copy_in_checked(sp.cx, &win_nul)?,
-                palloc_copy_in_checked(sp.cx, &win_tid)?,
+                cx.copy_slice(&win_val)?.leak().as_mut_ptr(),
+                cx.copy_slice(&win_nul)?.leak().as_mut_ptr(),
+                cx.copy_slice(&win_tid)?.leak().as_mut_ptr(),
             )
         } else {
             (ptr::null_mut(), ptr::null_mut(), ptr::null_mut())

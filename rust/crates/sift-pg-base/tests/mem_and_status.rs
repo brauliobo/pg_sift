@@ -8,7 +8,7 @@ use sift_pg_base::guard::{
     check_status, drop_raw_box, drop_raw_box_opt, err_from_buf, result_to_status, status_out,
 };
 use sift_pg_base::pg::mem::{
-    alloc_typed_with, checked_array_bytes, checked_grow_cap, grow_typed_with, zero_grown_tail,
+    alloc_typed_with, checked_array_bytes, checked_grow_cap, zero_grown_tail,
 };
 
 #[test]
@@ -40,7 +40,7 @@ fn checked_grow_cap_doubles_clamps_and_rejects_excess() {
 }
 
 #[test]
-fn alloc_and_grow_typed_with_enforce_overflow_and_zero_tail() {
+fn typed_allocation_rejects_overflow_and_growth_zeroes_the_tail() {
     let mut called = false;
     let err = alloc_typed_with::<u64>(usize::MAX, |_, _| {
         called = true;
@@ -61,19 +61,7 @@ fn alloc_and_grow_typed_with_enforce_overflow_and_zero_tail() {
     assert_eq!(got_bytes, 16);
     assert_eq!(got_align, core::mem::align_of::<u64>());
 
-    let mut grown = vec![0xFFu64; 6];
-    grown[0] = 11;
-    grown[1] = 22;
-    let err_grow = grow_typed_with::<u64>(backing.as_mut_ptr(), usize::MAX / 2, |_, _| {
-        Ok(grown.as_mut_ptr().cast::<u8>())
-    });
-    assert!(err_grow.is_err());
-
-    let out = grow_typed_with::<u64>(backing.as_mut_ptr(), 6, |_raw, bytes| {
-        assert_eq!(bytes, 48);
-        Ok(grown.as_mut_ptr().cast::<u8>())
-    });
-    assert!(out.is_ok());
+    let mut grown = vec![11, 22, 33, 44, 55, 66u64];
     zero_grown_tail(&mut grown, 2);
     assert_eq!(grown, vec![11, 22, 0, 0, 0, 0]);
 }

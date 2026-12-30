@@ -74,19 +74,6 @@ pub fn alloc_typed_with<T>(
     Ok(ptr.cast::<T>())
 }
 
-/// Generic overflow-checked typed reallocation core, parameterized by the raw
-/// byte reallocator `(ptr, new_bytes) -> Result<*mut u8, SiftError>`.
-#[inline]
-pub fn grow_typed_with<T>(
-    ptr: *mut T,
-    new_count: usize,
-    realloc: impl FnOnce(*mut u8, usize) -> Result<*mut u8, SiftError>,
-) -> Result<*mut T, SiftError> {
-    let bytes = checked_array_bytes::<T>(new_count)?;
-    let out = realloc(ptr.cast::<u8>(), bytes)?;
-    Ok(out.cast::<T>())
-}
-
 /// Allocates space for `count` elements of `T` in `cx` (or `CurrentMemoryContext`
 /// when null) with `align_of::<T>()` alignment and overflow protection.
 #[cfg(feature = "host-pg")]
@@ -109,18 +96,15 @@ pub fn alloc_typed<T>(count: usize, zero: bool) -> Result<*mut T, SiftError> {
     alloc_typed_in::<T>(core::ptr::null_mut(), count, zero)
 }
 
-/// Reallocates `ptr` to hold `new_count` elements of `T` inside `SIFT_HOST_TRY`,
-/// checking `new_count * size_of::<T>()` for overflow.
-///
-/// If `ptr` is null, allocates a fresh buffer in `CurrentMemoryContext`.
+/// Reallocates `ptr` to hold `new_count` elements of `T`, or allocates in `CurrentMemoryContext`
+/// when `ptr` is null, checking `new_count * size_of::<T>()` for overflow.
 ///
 /// # Safety
 /// When non-null, `ptr` must be a live PostgreSQL `palloc`-allocated pointer.
 #[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn grow_typed<T>(ptr: *mut T, new_count: usize) -> Result<*mut T, SiftError> {
-    grow_typed_with::<T>(ptr, new_count, |raw, bytes| {
-        // SAFETY: caller upholds `repalloc_checked` pointer contract.
-        unsafe { repalloc_checked(raw, bytes) }
-    })
+    let bytes = checked_array_bytes::<T>(new_count)?;
+    // SAFETY: the caller upholds the `repalloc_checked` pointer contract.
+    unsafe { repalloc_checked(ptr.cast(), bytes) }.map(|out| out.cast())
 }
