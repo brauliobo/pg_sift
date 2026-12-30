@@ -95,8 +95,7 @@ pub(crate) unsafe fn sift_rs_s3_list(
                     if let Some(next_tok) = parsed.next_cursor {
                         let bytes = next_tok.as_bytes();
                         let dst = pg_alloc_cur(bytes.len() + 1, false)?;
-                        sift_pg_base::guard::write_slice(dst, bytes.as_ref());
-                        dst.add(bytes.len()).write(0);
+                        sift_pg_base::guard::write_cstr(dst, bytes);
                         pg.cursor = dst.cast();
                     }
                     for rel_k in &parsed.keys {
@@ -168,14 +167,15 @@ pub(crate) unsafe extern "C" fn sift_r3_s3_async_submit(
         });
         boxed._prep.apply_to(&mut boxed.curl_req);
         let raw = Box::into_raw(boxed);
-        let rc = sift_curl_multi_submit(
+        let raw_ref = &mut *raw;
+        let (rc, xfer) = sift_curl_multi_submit(
             b.curl,
             owner,
-            (&raw mut (*raw).curl_req).cast(),
+            (&raw mut raw_ref.curl_req).cast(),
             raw.cast(),
-            &mut (*raw).xfer,
             err,
         );
+        raw_ref.xfer = xfer;
         if rc != SIFT_TIER_OK {
             sift_pg_base::guard::drop_raw_box(raw);
             return rc;
@@ -206,20 +206,11 @@ pub(crate) unsafe fn sift_rs_s3_async_pop(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let b = &mut *be.cast::<CS3Be>();
-        let mut creq: *mut CCurlReq = ptr::null_mut();
-        let (mut ud, mut st_tier) = (ptr::null_mut(), SIFT_TIER_OK);
         let mut terr = SiftTierErrC::default();
-        if !sift_curl_multi_pop(
-            b.curl,
-            owner,
-            (&raw mut creq).cast(),
-            &mut ud,
-            &mut st_tier,
-            &mut terr,
-        ) {
+        let Some((_creq, ud, mut st_tier)) = sift_curl_multi_pop(b.curl, owner, &mut terr) else {
             popped_out.write(false);
             return Ok(());
-        }
+        };
         let Some(req) = sift_pg_base::guard::take_raw_box(ud.cast::<S3AsyncReq>()) else {
             popped_out.write(false);
             return Ok(());
@@ -265,7 +256,7 @@ pub(crate) unsafe extern "C" fn sift_r3_s3_close(be: *mut CTierBackend) {
         let Some(mut b) = sift_pg_base::guard::take_raw_box(be.cast::<CS3Be>()) else {
             return;
         };
-        sift_curl_close(b.curl.cast());
+        sift_curl_close(b.curl);
         b.secret.as_bytes_mut().fill(0);
         b.token.as_bytes_mut().fill(0);
     });
@@ -280,10 +271,9 @@ pub(crate) unsafe fn sift_tier_s3_open(
     unsafe {
         let bucket_s = cstr_str(bucket).to_owned();
         let prefix_s = cstr_str(prefix).to_owned();
-        let mut curl = ptr::null_mut();
-        if sift_curl_open(open.curl_soname, &mut curl, err) != SIFT_TIER_OK {
+        let Ok(curl) = sift_curl_open(open.curl_soname, err) else {
             return ptr::null_mut();
-        }
+        };
         let getenv_fn: Option<GetenvFn> = open.getenv_fn;
         let region_env = env_value(getenv_fn, "AWS_REGION")
             .or_else(|| env_value(getenv_fn, "AWS_DEFAULT_REGION"));
@@ -291,7 +281,7 @@ pub(crate) unsafe fn sift_tier_s3_open(
         let (scheme, host, path_style) = if !ep_s.is_empty() {
             let Some((sc, ho)) = parse_endpoint(ep_s) else {
                 {
-                    sift_curl_close(curl.cast());
+                    sift_curl_close(curl);
                     let _ = write_tier_err(
                         err,
                         SIFT_TIER_E_URI,
@@ -303,7 +293,7 @@ pub(crate) unsafe fn sift_tier_s3_open(
             (sc, ho, true)
         } else if r2 {
             {
-                sift_curl_close(curl.cast());
+                sift_curl_close(curl);
                 let _ = write_tier_err(
                     err,
                     SIFT_TIER_E_URI,
@@ -321,7 +311,7 @@ pub(crate) unsafe fn sift_tier_s3_open(
             ("https".to_owned(), ho, ps)
         } else {
             {
-                sift_curl_close(curl.cast());
+                sift_curl_close(curl);
                 let _ = write_tier_err(
                     err,
                     SIFT_TIER_E_URI,
@@ -336,7 +326,7 @@ pub(crate) unsafe fn sift_tier_s3_open(
             region_env.unwrap_or_else(|| "us-east-1".to_owned())
         };
         let Some((access, secret, token)) = load_credentials_into(getenv_fn, err) else {
-            sift_curl_close(curl.cast());
+            sift_curl_close(curl);
             return ptr::null_mut();
         };
         let boxed = Box::new(CS3Be {

@@ -32,7 +32,8 @@ struct CTierOpsClosePrefix {
 pub(crate) unsafe fn sift_tier_close(be: *mut CTierBackend) {
     if !be.is_null() {
         unsafe {
-            let close_fn = (*(*be).ops.cast::<CTierOpsClosePrefix>()).close;
+            let be_ref = &*be;
+            let close_fn = (&*be_ref.ops.cast::<CTierOpsClosePrefix>()).close;
             close_fn(be);
         }
     }
@@ -193,24 +194,21 @@ pub(crate) unsafe fn sift_tier_sweep_key(
 }
 const CURL_RETRY_ATTEMPTS: c_int = 4;
 pub(crate) unsafe fn sift_curl_multi_submit(
-    c: *mut c_void,
+    c: *mut CSiftCurl,
     owner: *mut c_void,
-    r: *mut c_void,
+    r: *mut CSiftCurlReq,
     ud: *mut c_void,
-    out: *mut *mut c_void,
     err: *mut SiftTierErrC,
-) -> c_int {
+) -> (c_int, *mut c_void) {
     unsafe {
-        pg_global::result_out(SIFT_TIER_OK, |rc| {
-            let (code, id) = sift_rs_curl_multi_submit(c.cast(), owner, r.cast(), ud, err)?;
-            out.write(id);
-            *rc = code;
+        pg_global::result_out((SIFT_TIER_OK, ptr::null_mut()), |out| {
+            *out = sift_rs_curl_multi_submit(c, owner, r, ud, err)?;
             Ok(())
         })
     }
 }
 pub(crate) unsafe fn sift_curl_multi_step(
-    c: *mut c_void,
+    c: *mut CSiftCurl,
     owner: *mut c_void,
     wait_ms: c_int,
     owner_inflight: *mut c_int,
@@ -218,30 +216,24 @@ pub(crate) unsafe fn sift_curl_multi_step(
 ) -> c_int {
     unsafe {
         pg_global::result_out(SIFT_TIER_OK, |rc| {
-            *rc = sift_rs_curl_multi_step(c.cast(), owner, wait_ms, owner_inflight, err)?;
+            *rc = sift_rs_curl_multi_step(c, owner, wait_ms, owner_inflight, err)?;
             Ok(())
         })
     }
 }
 pub(crate) unsafe fn sift_curl_multi_pop(
-    c: *mut c_void,
+    c: *mut CSiftCurl,
     owner: *mut c_void,
-    req_out: *mut *mut c_void,
-    ud_out: &mut *mut c_void,
-    status_out: &mut c_int,
     err: &mut SiftTierErrC,
-) -> bool {
+) -> Option<(*mut CSiftCurlReq, *mut c_void, c_int)> {
     unsafe {
         let mut held = ptr::null_mut();
-        let found = pg_global::result_out(false, |f_out| {
-            if let Some(pop) = sift_rs_curl_multi_pop(c.cast(), owner, err)? {
+        let found = pg_global::result_out(None, |f_out| {
+            if let Some(pop) = sift_rs_curl_multi_pop(c, owner, err)? {
                 held = pop.held;
                 if held.is_null() {
-                    req_out.write(pop.req.cast());
-                    *ud_out = pop.ud;
-                    *status_out = pop.status;
+                    *f_out = Some((pop.req, pop.ud, pop.status));
                 }
-                *f_out = true;
             }
             Ok(())
         });
@@ -251,9 +243,9 @@ pub(crate) unsafe fn sift_curl_multi_pop(
         found
     }
 }
-pub(crate) unsafe fn sift_curl_multi_cancel(c: *mut c_void, target: *mut sift_abi::PgNode) {
+pub(crate) unsafe fn sift_curl_multi_cancel(c: *mut CSiftCurl, target: *mut sift_abi::PgNode) {
     unsafe {
-        pg_global::result(|| sift_rs_curl_multi_cancel(c.cast(), target));
+        pg_global::result(|| sift_rs_curl_multi_cancel(c, target));
     }
 }
 pub(crate) unsafe fn curl_perform_batch(
@@ -292,7 +284,7 @@ pub(crate) unsafe fn curl_perform(
                     crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try()
                 )?;
             }
-            if !res.again || attempt == CURL_RETRY_ATTEMPTS || (*r).cleanup {
+            if !res.again || attempt == CURL_RETRY_ATTEMPTS || (&*r).cleanup {
                 return Ok(res.rc);
             }
             let ms = c_long::try_from(sift_f2_tier::fc_shm::curl_backoff_ms(
@@ -333,7 +325,7 @@ pub unsafe extern "C" fn sift_curl_perform(
                     crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try(eb)
                 });
             }
-            if !again || attempt == CURL_RETRY_ATTEMPTS || (*r).cleanup {
+            if !again || attempt == CURL_RETRY_ATTEMPTS || (&*r).cleanup {
                 return rc;
             }
             let ms = c_long::try_from(sift_f2_tier::fc_shm::curl_backoff_ms(

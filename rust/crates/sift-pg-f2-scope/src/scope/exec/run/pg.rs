@@ -26,7 +26,7 @@ use crate::scope::leaf::call_host_init;
 use crate::shared::SiftScopeShapeC;
 use core::ffi::{c_char, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, PgCustomScanState, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, PgCustomScanState, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
@@ -99,14 +99,12 @@ pub unsafe fn pg_mcxt_create(
 
 #[inline]
 pub unsafe fn pg_mcxt_reset(cx: *mut HostMemCtx) {
-    let mut eb = SiftErrBuf::uninit_header();
-    let _ = unsafe { sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr()) };
+    let _ = crate::call_host_ptr(|eb| unsafe { sift_host_pg_mcxt_reset(cx, eb) });
 }
 
 #[inline]
 pub unsafe fn pg_mcxt_delete(cx: *mut HostMemCtx) {
-    let mut eb = SiftErrBuf::uninit_header();
-    let _ = unsafe { sift_host_pg_mcxt_delete(cx, eb.as_mut_ptr()) };
+    let _ = crate::call_host_ptr(|eb| unsafe { sift_host_pg_mcxt_delete(cx, eb) });
 }
 
 #[inline]
@@ -455,9 +453,8 @@ pub unsafe fn cstring_to_text(s: *const c_char, len: i32) -> Result<Datum, SiftE
 #[inline]
 pub unsafe fn tz_is_utc() -> bool {
     let mut oi = 0i32;
-    let mut eb = SiftErrBuf::uninit_header();
-    unsafe {
-        let _ = f2s_pg_tz_op(
+    let _ = crate::call_host_ptr(|eb| unsafe {
+        f2s_pg_tz_op(
             -1,
             0,
             0,
@@ -466,9 +463,9 @@ pub unsafe fn tz_is_utc() -> bool {
             ptr::null_mut(),
             ptr::null_mut(),
             &mut oi,
-            eb.as_mut_ptr(),
-        );
-    }
+            eb,
+        )
+    });
     oi != 0
 }
 

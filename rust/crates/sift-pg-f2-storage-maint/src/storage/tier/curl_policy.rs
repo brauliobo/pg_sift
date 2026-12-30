@@ -1,5 +1,5 @@
 use crate::f2::storage::tier::core::{SIFT_TIER_E_IO, SIFT_TIER_OK, SiftTierErrC, write_tier_err};
-use crate::guard::opt_slice;
+use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{CStr, c_char, c_int, c_long, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -102,9 +102,8 @@ pub(crate) fn sift_curl_c_wait_nap(ms: c_long) {
 }
 pub(crate) unsafe fn sift_curl_open(
     soname: *const c_char,
-    out: *mut *mut c_void,
     err: *mut SiftTierErrC,
-) -> c_int {
+) -> Result<*mut CSiftCurl, c_int> {
     unsafe {
         use crate::f2::storage::tier::core::SIFT_TIER_E_NO_CURL;
         const DEFAULT_LIB: &CStr = if cfg!(target_os = "macos") {
@@ -123,25 +122,29 @@ pub(crate) unsafe fn sift_curl_open(
             soname
         };
         let name_s = sift_pg_base::cstr::cstr_lossy(name_p);
-        out.write(ptr::null_mut());
         let cx = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
         let Ok(raw_c) = crate::f2::storage::common::pg_alloc_in(cx, size_of::<CSiftCurl>(), true)
         else {
-            return write_tier_err(err, SIFT_TIER_E_NO_CURL, "out of memory opening libcurl");
+            return Err(write_tier_err(
+                err,
+                SIFT_TIER_E_NO_CURL,
+                "out of memory opening libcurl",
+            ));
         };
         let c = raw_c.cast::<CSiftCurl>();
         let lib = dlopen(name_p, DL_FLAGS);
         if lib.is_null() {
             crate::c::sift_host_free(c);
-            return write_tier_err(
+            return Err(write_tier_err(
                 err,
                 SIFT_TIER_E_NO_CURL,
                 &format!(
                     "{name_s} cannot be loaded: s3:// and r2:// locations need libcurl on the server host; install it or use a file:// location"
                 ),
-            );
+            ));
         }
-        (*c).lib = lib;
+        let cr = &mut *c;
+        cr.lib = lib;
         const SYMS: [&CStr; 17] = [
             c"curl_global_init",
             c"curl_easy_init",
@@ -167,67 +170,66 @@ pub(crate) unsafe fn sift_curl_open(
             if p.is_null() {
                 dlclose(lib);
                 crate::c::sift_host_free(c);
-                return write_tier_err(
+                return Err(write_tier_err(
                     err,
                     SIFT_TIER_E_NO_CURL,
                     &format!(
                         "{name_s} has no {}: it is not a libcurl this build can use",
                         sym.to_string_lossy()
                     ),
-                );
+                ));
             }
             ptrs[i] = p;
         }
-        {
-            let dst = (&raw mut (*c).global_init).cast::<*mut c_void>();
-            sift_pg_base::guard::copy_opt(ptrs.as_ptr(), dst, 17);
-            (*c).cx = cx;
-            let ok = ((*c).global_init)(3) == SC_OK;
-            let easy = if ok {
-                ((*c).easy_init)()
-            } else {
-                ptr::null_mut()
-            };
-            let multi = if !easy.is_null() {
-                ((*c).multi_init)()
-            } else {
-                ptr::null_mut()
-            };
-            if !ok || easy.is_null() || multi.is_null() {
-                if !easy.is_null() {
-                    ((*c).easy_cleanup)(easy);
-                }
-                dlclose(lib);
-                crate::c::sift_host_free(c);
-                return write_tier_err(
-                    err,
-                    SIFT_TIER_E_NO_CURL,
-                    &format!("{name_s} did not initialize"),
-                );
+        let dst = (&raw mut cr.global_init).cast::<*mut c_void>();
+        sift_pg_base::guard::copy_opt(ptrs.as_ptr(), dst, 17);
+        cr.cx = cx;
+        let ok = (cr.global_init)(3) == SC_OK;
+        let easy = if ok {
+            (cr.easy_init)()
+        } else {
+            ptr::null_mut()
+        };
+        let multi = if !easy.is_null() {
+            (cr.multi_init)()
+        } else {
+            ptr::null_mut()
+        };
+        if !ok || easy.is_null() || multi.is_null() {
+            if !easy.is_null() {
+                (cr.easy_cleanup)(easy);
             }
-            (*c).easy = easy;
-            (*c).multi = multi;
-            (*c).rs = Box::into_raw(Box::new(CurlMultiState::new())).cast();
-            out.write(c.cast());
+            dlclose(lib);
+            crate::c::sift_host_free(c);
+            return Err(write_tier_err(
+                err,
+                SIFT_TIER_E_NO_CURL,
+                &format!("{name_s} did not initialize"),
+            ));
         }
-        SIFT_TIER_OK
+        cr.easy = easy;
+        cr.multi = multi;
+        cr.rs = Box::into_raw(Box::new(CurlMultiState::new())).cast();
+        Ok(c)
     }
 }
 pub(crate) unsafe fn sift_curl_close(c: *mut CSiftCurl) {
     if c.is_null() {
         return;
     }
-    let cp = c.cast::<CSiftCurl>();
     unsafe {
-        curl_state_close_inner(cp);
-        if !(*cp).multi.is_null() {
-            ((*cp).multi_cleanup)((*cp).multi);
-        }
-        if !(*cp).easy.is_null() {
-            ((*cp).easy_cleanup)((*cp).easy);
-        }
-        if !(*cp).lib.is_null() {
-            dlclose((*cp).lib);
+        {
+            let cp = &mut *c;
+            curl_state_close_inner(cp);
+            if !cp.multi.is_null() {
+                (cp.multi_cleanup)(cp.multi);
+            }
+            if !cp.easy.is_null() {
+                (cp.easy_cleanup)(cp.easy);
+            }
+            if !cp.lib.is_null() {
+                dlclose(cp.lib);
+            }
         }
         crate::c::sift_host_free(c);
     }
@@ -312,7 +314,8 @@ unsafe fn drain_multi_info(c: *mut CSiftCurl, st: &mut CurlMultiState) {
                 st.complete_by_easy(msg.easy as usize, msg.result)
             {
                 if msg.result == SC_OK {
-                    (*(req_p as *mut CSiftCurlReq)).status = curl_response_code(c, msg.easy);
+                    let req = &mut *(req_p as *mut CSiftCurlReq);
+                    req.status = curl_response_code(c, msg.easy);
                 }
                 if added {
                     (cr.multi_remove)(cr.multi, msg.easy);
@@ -328,17 +331,13 @@ unsafe fn drain_multi_info(c: *mut CSiftCurl, st: &mut CurlMultiState) {
 unsafe fn curl_st<'a>(c: &CSiftCurl) -> &'a mut CurlMultiState {
     unsafe { &mut *c.rs.cast::<CurlMultiState>() }
 }
-unsafe fn curl_state_close_inner(c: *mut CSiftCurl) {
-    if c.is_null() {
-        return;
-    }
+unsafe fn curl_state_close_inner(cr: &mut CSiftCurl) {
     unsafe {
-        let raw = (*c).rs;
-        (*c).rs = ptr::null_mut();
+        let raw = cr.rs;
+        cr.rs = ptr::null_mut();
         let Some(mut st) = sift_pg_base::guard::take_raw_box(raw.cast::<CurlMultiState>()) else {
             return;
         };
-        let cr = &*c;
         for xf in st.drain_all() {
             if xf.added && xf.easy != 0 {
                 (cr.multi_remove)(cr.multi, (xf.easy as *mut u8).cast());
@@ -351,7 +350,7 @@ unsafe fn curl_state_close_inner(c: *mut CSiftCurl) {
             }
             if let Some(bx) = sift_pg_base::guard::take_raw_box(xf.xfer_box as *mut CCurlXferData) {
                 if !bx.held.is_null() {
-                    sift_curl_c_free_err(bx.held);
+                    sift_curl_c_free_err(bx.held.cast());
                 }
             }
         }
@@ -475,7 +474,7 @@ pub(crate) struct CurlPop {
     pub req: *mut CSiftCurlReq,
     pub ud: *mut c_void,
     pub status: c_int,
-    pub held: *mut c_void,
+    pub held: *mut sift_abi::PgErrorData,
 }
 
 pub(crate) unsafe fn sift_rs_curl_multi_pop(
@@ -497,7 +496,7 @@ pub(crate) unsafe fn sift_rs_curl_multi_pop(
                 req: ptr::null_mut(),
                 ud: ptr::null_mut(),
                 status: SIFT_TIER_OK,
-                held: bx.held,
+                held: bx.held.cast(),
             }));
         }
         let tst = if xf.result == SC_OK {
@@ -550,7 +549,7 @@ pub(crate) unsafe fn sift_rs_curl_multi_cancel(
         }
         if let Some(bx) = sift_pg_base::guard::take_raw_box(xf.xfer_box as *mut CCurlXferData) {
             if !bx.held.is_null() {
-                sift_curl_c_free_err(bx.held);
+                sift_curl_c_free_err(bx.held.cast());
             }
         }
         Ok(())
@@ -560,7 +559,7 @@ unsafe fn drain_completed_xfers(
     c: *mut CSiftCurl,
     owner: *mut c_void,
     xfers: &mut [*mut c_void],
-    held: &mut *mut c_void,
+    held: &mut *mut sift_abi::PgErrorData,
 ) {
     while let Ok(Some(pop)) = unsafe { sift_rs_curl_multi_pop(c, owner, ptr::null_mut()) } {
         if !pop.held.is_null() {
@@ -578,15 +577,15 @@ pub(crate) unsafe fn sift_rs_curl_perform_batch(
     requests: *mut CSiftCurlReq,
     n: c_int,
     tier_err: *mut SiftTierErrC,
-) -> Result<(c_int, *mut c_void), sift_host::SiftError> {
+) -> Result<(c_int, *mut sift_abi::PgErrorData), sift_host::SiftError> {
     unsafe {
         let count = n.max(0) as usize;
         let owner = requests.cast();
         let mut xfers: Vec<*mut c_void> = vec![ptr::null_mut(); count];
         let mut st = SIFT_TIER_OK;
         let mut inflight: c_int = 0;
-        for (i, slot) in xfers.iter_mut().enumerate() {
-            let req = requests.add(i);
+        let reqs = opt_slice_mut(requests, count);
+        for (i, (slot, req)) in xfers.iter_mut().zip(reqs.iter_mut()).enumerate() {
             let Ok((rc, id)) =
                 sift_rs_curl_multi_submit(c, owner, req, (i as *mut u8).cast(), tier_err)
             else {
@@ -631,7 +630,7 @@ pub(crate) struct CurlOnce {
     pub again: bool,
     pub retry_after_s: c_long,
     pub aborted: bool,
-    pub held: *mut c_void,
+    pub held: *mut sift_abi::PgErrorData,
     pub rc: c_int,
 }
 
@@ -695,7 +694,7 @@ pub(crate) unsafe fn sift_rs_curl_perform_once(
             (crc == SC_OK && curl_is_transient_status(status)) || curl_is_transient_error(crc);
         out.retry_after_s = x.retry_after_s;
         if !x.held.is_null() {
-            out.held = x.held;
+            out.held = x.held.cast();
             out.rc = SIFT_TIER_E_IO;
             return Ok(out);
         }

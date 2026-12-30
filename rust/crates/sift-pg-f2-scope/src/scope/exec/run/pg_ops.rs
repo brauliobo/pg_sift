@@ -11,7 +11,7 @@ use crate::scope::leaf::call_host_init;
 use crate::shared::SiftMeasMaskC;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{HostRel, HostScope, HostSnap, PgCustomScanState, SiftErrBuf};
+use sift_abi::{HostRel, HostScope, HostSnap, PgCustomScanState};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 use sift_host::SiftError;
 
@@ -172,9 +172,8 @@ pub unsafe fn two_const_unpack(expr: *const u8) -> Result<(bool, u32, Datum, boo
 #[inline]
 pub unsafe fn scope_need(sc: *mut HostScope) -> CSiftScopeNeedMask {
     let mut mask = CSiftScopeNeedMask::default();
-    let mut eb = SiftErrBuf::uninit_header();
-    unsafe {
-        let _ = f2s_pg_entity_op(
+    let _ = crate::call_host_ptr(|eb| unsafe {
+        f2s_pg_entity_op(
             sc,
             EntityOp::MeasureMask,
             0,
@@ -185,18 +184,17 @@ pub unsafe fn scope_need(sc: *mut HostScope) -> CSiftScopeNeedMask {
             ptr::null_mut(),
             ptr::null_mut(),
             ptr::null_mut(),
-            eb.as_mut_ptr(),
-        );
-    }
+            eb,
+        )
+    });
     mask
 }
 
 #[inline]
 pub unsafe fn scope_close(sc: *mut HostScope) {
     if !sc.is_null() {
-        let mut eb = SiftErrBuf::uninit_header();
-        unsafe {
-            let _ = f2s_pg_entity_op(
+        let _ = crate::call_host_ptr(|eb| unsafe {
+            f2s_pg_entity_op(
                 sc,
                 EntityOp::Close,
                 0,
@@ -207,9 +205,9 @@ pub unsafe fn scope_close(sc: *mut HostScope) {
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
-                eb.as_mut_ptr(),
-            );
-        }
+                eb,
+            )
+        });
     }
 }
 

@@ -499,9 +499,12 @@ pub(crate) unsafe fn use_dict_inner(
         dm.dict_keep = ptr::null_mut();
         let dsv_sz = (dref.n.max(1) as usize) * size_of::<CSiftStrView>() + UN_VEC_PAD;
         dm.dict_sv = u_pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, dsv_sz, UN_VEC_ALIGN, false)?.cast();
-        for c in 0..(dref.n as usize) {
-            let (o0, o1) = (*dref.off.add(c), *dref.off.add(c + 1));
-            *dm.dict_sv.add(c) = make_str_view(dref.bytes.cast::<u8>().add(o0 as usize), o1 - o0);
+        let dn = dref.n as usize;
+        let doff = sift_pg_base::guard::opt_slice(dref.off, dn + 1);
+        let dict_sv = sift_pg_base::guard::opt_slice_mut(dm.dict_sv, dn);
+        for (c, slot) in dict_sv.iter_mut().enumerate() {
+            let (o0, o1) = (doff[c], doff[c + 1]);
+            *slot = make_str_view(dref.bytes.cast::<u8>().byte_add(o0 as usize), o1 - o0);
         }
         dm.seen = u_pg_alloc_rs(dm.gcx, ptr::null_mut(), 0, cap, 0, true)?.cast();
         for k in 0..nd {
@@ -591,7 +594,11 @@ pub(crate) unsafe fn eval_expr_on_todo(
     dst_valid: *mut u64,
     out: *mut CSiftVxOutHdr,
 ) -> Result<(), sift_host::SiftError> {
-    let todo_sl = unsafe { crate::guard::opt_slice(todo, ntodo as usize) };
+    let todo_sl = unsafe { sift_pg_base::guard::opt_slice(todo, ntodo as usize) };
+    let dict_sv_s = unsafe { sift_pg_base::guard::opt_slice(dict_sv, dict_n as usize) };
+    let dst_valid_s = unsafe {
+        sift_pg_base::guard::opt_slice_mut(dst_valid, (dict_n as usize + 1).div_ceil(64) + 1)
+    };
     for batch in todo_sl.chunks(VEC_LEN) {
         let cnt = batch.len();
         let mut in_sv = [CSiftStrView::empty(); VEC_LEN];
@@ -603,7 +610,7 @@ pub(crate) unsafe fn eval_expr_on_todo(
         for (i, &code) in batch.iter().enumerate() {
             bs.mask[i >> 6] |= 1u64 << (i & 63);
             if code < dict_n {
-                in_sv[i] = unsafe { *dict_sv.add(code as usize) };
+                in_sv[i] = dict_sv_s[code as usize];
                 in_valid[i >> 6] |= 1u64 << (i & 63);
             }
         }
@@ -615,11 +622,11 @@ pub(crate) unsafe fn eval_expr_on_todo(
         in_v.dense = true;
         let in_p: *const CSiftVec = &in_v;
         unsafe { u_pg_pgexpr_derive(pg, &in_p, &bs, out.cast()) }?;
-        let ovec = unsafe { &(*out.cast::<CSiftVxOutHdr>()).vec };
+        let ovec = unsafe { &(&*out).vec };
+        let ov_valid = unsafe { sift_pg_base::guard::opt_slice(ovec.valid, cnt.div_ceil(64)) };
         for (i, &code) in batch.iter().enumerate() {
-            let ok = ovec.all_valid
-                || ovec.valid.is_null()
-                || (unsafe { (*ovec.valid.add(i >> 6) >> (i & 63)) & 1 }) != 0;
+            let ok =
+                ovec.all_valid || ov_valid.is_empty() || ((ov_valid[i >> 6] >> (i & 63)) & 1) != 0;
             if ok {
                 let code = code as usize;
                 unsafe {
@@ -634,7 +641,7 @@ pub(crate) unsafe fn eval_expr_on_todo(
                         i,
                     )
                 }?;
-                unsafe { *dst_valid.add(code >> 6) |= 1u64 << (code & 63) };
+                dst_valid_s[code >> 6] |= 1u64 << (code & 63);
             }
         }
     }
@@ -648,10 +655,17 @@ pub(crate) unsafe fn probe_1key_todo(
     ntodo: u32,
 ) {
     unsafe {
-        let dim_p = (*u.pipe).dim[d];
+        let dim_p = (&*u.pipe).dim[d];
         let (dim, dref) = (&*dim_p, &*dm.dict);
         let dd = &mut dm.dims[d];
-        let todo_sl = crate::guard::opt_slice(todo, ntodo as usize);
+        let dn = dref.n as usize;
+        let cap = dn + 1;
+        let dict_sv_s = sift_pg_base::guard::opt_slice(dm.dict_sv, dn);
+        let kexpr_valid_s = sift_pg_base::guard::opt_slice(dd.kexpr_valid, cap.div_ceil(64) + 1);
+        let dim_row_s = sift_pg_base::guard::opt_slice_mut(dd.dim_row, cap);
+        let dim_multi_s = sift_pg_base::guard::opt_slice_mut(dd.dim_multi, cap);
+        let dim_next_s = sift_pg_base::guard::opt_slice(dim.next, dim.nrows as usize);
+        let todo_sl = sift_pg_base::guard::opt_slice(todo, ntodo as usize);
         for batch in todo_sl.chunks(VEC_LEN) {
             let cnt = batch.len();
             let mut key_sv = [CSiftStrView::empty(); VEC_LEN];
@@ -664,7 +678,7 @@ pub(crate) unsafe fn probe_1key_todo(
                 for (i, &code) in batch.iter().enumerate() {
                     active[i >> 6] |= 1u64 << (i & 63);
                     if code < dref.n {
-                        key_sv[i] = *dm.dict_sv.add(code as usize);
+                        key_sv[i] = dict_sv_s[code as usize];
                         key_valid[i >> 6] |= 1u64 << (i & 63);
                     }
                 }
@@ -679,10 +693,10 @@ pub(crate) unsafe fn probe_1key_todo(
                 for (i, &code_u32) in batch.iter().enumerate() {
                     let code = code_u32 as usize;
                     active[i >> 6] |= 1u64 << (i & 63);
-                    if ((*dd.kexpr_valid.add(code >> 6) >> (code & 63)) & 1) != 0 {
+                    if ((kexpr_valid_s[code >> 6] >> (code & 63)) & 1) != 0 {
                         sift_pg_base::guard::copy_opt(
-                            dd.kexpr_data.cast::<u8>().add(code * dd.dim_kwidth),
-                            dst.add(i * dd.dim_kwidth),
+                            dd.kexpr_data.cast::<u8>().byte_add(code * dd.dim_kwidth),
+                            dst.byte_add(i * dd.dim_kwidth),
                             dd.dim_kwidth,
                         );
                         key_valid[i >> 6] |= 1u64 << (i & 63);
@@ -691,7 +705,7 @@ pub(crate) unsafe fn probe_1key_todo(
                 kvec.r#type = dd.dim_ktype;
                 kvec.data = dst.cast();
                 if dd.dim_ktype == SVEC_DATUM {
-                    kvec.typid = (*dd.dim_kexpr.cast::<CSiftAggPgExprHdr>()).restype;
+                    kvec.typid = (&*dd.dim_kexpr.cast::<CSiftAggPgExprHdr>()).restype;
                 }
                 kvec.typlen = dd.dim_ktyplen;
                 kvec.typbyval = dd.dim_ktypbyval;
@@ -703,15 +717,14 @@ pub(crate) unsafe fn probe_1key_todo(
             pr.n = cnt as u16;
             pr.active = active.as_ptr();
             pr.key[0] = &raw const kvec;
-            (*u.stats).dim_probes += cnt as u64;
+            (&mut *u.stats).dim_probes += cnt as u64;
             sift_rs_star_probe(&*dim_p, &pr, match_buf.as_mut_ptr());
             for (i, &code_u32) in batch.iter().enumerate() {
                 let code = code_u32 as usize;
                 let row = match_buf[i];
-                *dd.dim_row.add(code) = row;
-                *dd.dim_multi.add(code) = u8::from(
-                    !dim.unique_keys && row != 0 && *dim.next.add((row - 1) as usize) != 0,
-                );
+                dim_row_s[code] = row;
+                dim_multi_s[code] =
+                    u8::from(!dim.unique_keys && row != 0 && dim_next_s[(row - 1) as usize] != 0);
             }
         }
     }
@@ -722,14 +735,15 @@ pub(crate) unsafe fn resolve_todo_all(
     ntodo: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (nd, dn) = ((*u.spec).nderive.max(0) as usize, (*dm.dict).n);
-        for k in 0..nd {
+        let (nd, dn) = ((&*u.spec).nderive.max(0) as usize, (&*dm.dict).n);
+        let pgouts = sift_pg_base::guard::opt_slice_mut(
+            u.em.pgout
+                .cast::<sift_pg_agg_exec::vexpr::expr_str::CSiftVxOut>(),
+            nd,
+        );
+        for (k, pgout_k) in pgouts.iter_mut().enumerate() {
             if dm.drv[k].active {
                 let dr = dm.drv[k];
-                let pgout_k =
-                    u.em.pgout
-                        .cast::<sift_pg_agg_exec::vexpr::expr_str::CSiftVxOut>()
-                        .add(k);
                 eval_expr_on_todo(
                     dm.gcx,
                     dr.pg,
@@ -742,7 +756,7 @@ pub(crate) unsafe fn resolve_todo_all(
                     ntodo,
                     dr.data.cast(),
                     dr.valid,
-                    pgout_k.cast(),
+                    core::ptr::from_mut(pgout_k).cast(),
                 )?;
             }
         }

@@ -27,7 +27,7 @@ use core::ptr;
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::wire::{SIFT_REMOTE_V2_ROOT_MAX, SIFT_TIER_MAX_RUN_BYTES, SIFT_TIER_OBJ_V2};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 fn cache_read_staged(
     via: &CTierVia,
     r: &CTierRemote,
@@ -221,14 +221,18 @@ fn remote_load(
 }
 pub(crate) fn range_verified_resident(via: &CTierVia, r: &CTierRemote, i: u32) -> bool {
     unsafe {
-        if r.verified_gen.is_null() {
+        let nranges = r.hdr.nranges as usize;
+        let vgen = opt_slice(r.verified_gen, nranges);
+        let Some(&vg) = vgen.get(i as usize) else {
             return false;
-        }
-        let vg = *r.verified_gen.add(i as usize);
+        };
         if vg == 0 {
             return false;
         }
-        let g = *r.ranges.add(i as usize);
+        let ranges = opt_slice(r.ranges, nranges);
+        let Some(&g) = ranges.get(i as usize) else {
+            return false;
+        };
         let cur = sift_tier_cache_slot_gen(
             via.cache.cast(),
             (&raw const r.ref_data),
@@ -242,7 +246,7 @@ pub(crate) fn range_verified_resident(via: &CTierVia, r: &CTierRemote, i: u32) -
 fn verify_run_ranges(
     via: &CTierVia,
     r: &mut CTierRemote,
-    ranges: *const CRemoteRange,
+    ranges: &[CRemoteRange],
     first: u32,
     last: u32,
     track_gen: bool,
@@ -252,7 +256,7 @@ fn verify_run_ranges(
     tier_err: *mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let (r_first, r_last) = (*ranges.add(first as usize), *ranges.add(last as usize));
+        let (r_first, r_last) = (ranges[first as usize], ranges[last as usize]);
         let start = r_first.off;
         let bytes = r_last.off + u64::from(r_last.len) - start;
         let direct = from == start && to - from == bytes;
@@ -266,15 +270,18 @@ fn verify_run_ranges(
         let mut stage = CTierReadStage::default();
         let mut rc =
             cache_read_staged(via, r, base + start, bytes, whole_ptr, &mut stage, tier_err)?;
-        for i in first..=last {
+        let whole_s = opt_slice(whole_ptr, bytes as usize);
+        for (i, &g) in ranges
+            .iter()
+            .enumerate()
+            .skip(first as usize)
+            .take((last - first + 1) as usize)
+        {
             if rc != SIFT_TIER_OK {
                 break;
             }
-            let g = *ranges.add(i as usize);
-            let slice_b = sift_pg_base::guard::opt_slice(
-                whole_ptr.add((g.off - start) as usize),
-                g.len as usize,
-            );
+            let rel_off = (g.off - start) as usize;
+            let slice_b = &whole_s[rel_off..rel_off + g.len as usize];
             if crc32c_extend(0, slice_b) != g.crc32c {
                 let ks = cstr_str(r.key.as_ptr());
                 rc = write_tier_err(
@@ -286,26 +293,29 @@ fn verify_run_ranges(
         }
         if rc == SIFT_TIER_OK {
             sift_tier_cache_stage_commit(via.cache.cast(), (&raw const r.ref_data), &mut stage);
-            if track_gen && !r.verified_gen.is_null() {
-                for i in first..=last {
+            if track_gen {
+                let vgen = opt_slice_mut(r.verified_gen, r.hdr.nranges as usize);
+                if !vgen.is_empty() {
+                    for (i, &g) in ranges
+                        .iter()
+                        .enumerate()
+                        .skip(first as usize)
+                        .take((last - first + 1) as usize)
                     {
-                        let g = *ranges.add(i as usize);
                         let sg = sift_tier_cache_slot_gen(
                             via.cache.cast(),
                             (&raw const r.ref_data),
                             base + g.off,
                             u64::from(g.len),
                         );
-                        r.verified_gen.add(i as usize).write(sg);
+                        vgen[i] = sg;
                     }
                 }
             }
             if !direct {
-                sift_pg_base::guard::copy_opt(
-                    whole_ptr.add((from - start) as usize),
-                    dst,
-                    (to - from) as usize,
-                );
+                let from_off = (from - start) as usize;
+                let copy_len = (to - from) as usize;
+                sift_pg_base::guard::write_slice(dst, &whole_s[from_off..from_off + copy_len]);
             }
         } else {
             sift_tier_cache_stage_abort(
@@ -456,6 +466,7 @@ pub(crate) fn remote_read_impl(
                 if lrc != SIFT_TIER_OK {
                     return Ok(lrc);
                 }
+                let leaf_s = opt_slice(leaf, nleaf as usize);
                 let mut first = 0u32;
                 let n = sift_tier_ranges_cover(
                     opt_slice(leaf.cast(), nleaf as usize),
@@ -464,7 +475,7 @@ pub(crate) fn remote_read_impl(
                     off + len - at,
                     &mut first,
                 );
-                if n == 0 || (*leaf.add(first as usize)).off > at {
+                if n == 0 || leaf_s[first as usize].off > at {
                     let ks = cstr_str(r.key.as_ptr());
                     return Ok(write_tier_err(
                         tier_err,
@@ -480,13 +491,13 @@ pub(crate) fn remote_read_impl(
                     if i >= first + n || at >= off + len {
                         break;
                     }
-                    let ri = *leaf.add(i as usize);
+                    let ri = leaf_s[i as usize];
                     if ri.off > at {
                         break;
                     }
                     let (mut last, mut end) = (i, ri.off + u64::from(ri.len));
                     for cand in (i + 1)..(first + n) {
-                        let rn = *leaf.add(cand as usize);
+                        let rn = leaf_s[cand as usize];
                         if rn.off != end
                             || end + u64::from(rn.len) - ri.off > u64::from(SIFT_TIER_MAX_RUN_BYTES)
                         {
@@ -499,13 +510,13 @@ pub(crate) fn remote_read_impl(
                     let rc = verify_run_ranges(
                         via,
                         r,
-                        leaf,
+                        leaf_s,
                         i,
                         last,
                         false,
                         at,
                         to,
-                        dst.add((at - off) as usize),
+                        dst.byte_add((at - off) as usize),
                         tier_err,
                     )?;
                     if rc != SIFT_TIER_OK {
@@ -517,6 +528,7 @@ pub(crate) fn remote_read_impl(
             }
             return Ok(SIFT_TIER_OK);
         }
+        let rem_ranges = opt_slice(r.ranges, r.hdr.nranges as usize);
         let mut first = 0u32;
         let n = sift_tier_ranges_cover(
             opt_slice(r.ranges.cast(), r.hdr.nranges as usize),
@@ -530,14 +542,14 @@ pub(crate) fn remote_read_impl(
             if i >= first + n || at >= off + len {
                 break;
             }
-            let ri = *r.ranges.add(i as usize);
+            let ri = rem_ranges[i as usize];
             if ri.off > at {
                 break;
             }
             let (mut last, mut end) = (i, ri.off + u64::from(ri.len));
             let verified = range_verified_resident(via, r, i);
             for cand in (i + 1)..(first + n) {
-                let rn = *r.ranges.add(cand as usize);
+                let rn = rem_ranges[cand as usize];
                 if range_verified_resident(via, r, cand) != verified
                     || rn.off != end
                     || end + u64::from(rn.len) - ri.off > u64::from(SIFT_TIER_MAX_RUN_BYTES)
@@ -548,7 +560,7 @@ pub(crate) fn remote_read_impl(
                 end += u64::from(rn.len);
             }
             let to = (off + len).min(end);
-            let out_p = dst.add((at - off) as usize);
+            let out_p = dst.byte_add((at - off) as usize);
             let rc = if verified {
                 let base = stream_base(r);
                 let mut stage = CTierReadStage::default();
@@ -562,13 +574,13 @@ pub(crate) fn remote_read_impl(
                         base + at,
                         to - at,
                     );
-                    for k in i..=last {
-                        r.verified_gen.add(k as usize).write(0);
+                    let vgen = opt_slice_mut(r.verified_gen, r.hdr.nranges as usize);
+                    if vgen.len() > last as usize {
+                        vgen[i as usize..=last as usize].fill(0);
                     }
-                    rc_v = {
-                        let ranges = r.ranges;
-                        verify_run_ranges(via, r, ranges, i, last, true, at, to, out_p, tier_err)
-                    }?;
+                    rc_v = verify_run_ranges(
+                        via, r, rem_ranges, i, last, true, at, to, out_p, tier_err,
+                    )?;
                 } else if rc_v != SIFT_TIER_OK {
                     sift_tier_cache_stage_abort(
                         via.cache.cast(),
@@ -580,10 +592,7 @@ pub(crate) fn remote_read_impl(
                 }
                 rc_v
             } else {
-                {
-                    let ranges = r.ranges;
-                    verify_run_ranges(via, r, ranges, i, last, true, at, to, out_p, tier_err)
-                }?
+                verify_run_ranges(via, r, rem_ranges, i, last, true, at, to, out_p, tier_err)?
             };
             if rc != SIFT_TIER_OK {
                 return Ok(rc);

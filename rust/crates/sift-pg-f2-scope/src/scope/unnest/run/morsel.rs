@@ -132,13 +132,13 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_plan(
             u_pg_phase_visit(0);
         }
         if p.u.where_empty {
-            if !out.is_null() {
+            if let Some(o) = out.as_mut() {
                 let rbuf = u_pg_alloc(ptr::null_mut(), ptr::null_mut(), 0, 456, 0, false, err);
                 if rbuf.is_null() {
                     return status_from_err(err);
                 }
-                (*out).ref_bytes = 456;
-                (*out).refs = rbuf;
+                o.ref_bytes = 456;
+                o.refs = rbuf;
             }
             return SiftStatus::Ok;
         }
@@ -206,7 +206,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_run(
         }
         p.err = err;
         let since = *sift_f2_pull_stats(p.u.pull).cast::<CUnPullStats>();
-        (*p.u.pipe).group = into.cast();
+        (&mut *p.u.pipe).group = into.cast();
         let mut st = sift_r3_rs_pull_unit(p.u.pull, hdr.cast(), first, n, err);
         if st == SiftStatus::Ok {
             loop {

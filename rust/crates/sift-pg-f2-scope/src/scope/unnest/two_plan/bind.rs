@@ -10,6 +10,7 @@ use core::ptr;
 use sift_abi::SiftStatus;
 use sift_f2_agg::unnest::two_stream_exec::build_rollup_dag;
 use sift_pg_base::abi::consts_shared::SSC_STR;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 struct SameColCtx<'a> {
     arm: &'a StreamArm,
@@ -44,7 +45,7 @@ unsafe fn same_resid(
     }
 }
 fn same_col(arm: &StreamArm, base: &CSiftAggSpec, a: &CSiftAggCol, b: &CSiftAggCol) -> bool {
-    let spec = unsafe { &*(*arm.state).spec };
+    let spec = unsafe { &*(&*arm.state).spec };
     if a.src != b.src || a.typid != b.typid || a.scale != b.scale {
         return false;
     }
@@ -52,8 +53,8 @@ fn same_col(arm: &StreamArm, base: &CSiftAggSpec, a: &CSiftAggCol, b: &CSiftAggC
         return if a.dim == UN_JOINED_DIM {
             b.dim == UN_JOINED_DIM
                 && unsafe {
-                    let jl = sift_r3_pg_list_nth((*spec.ext).jexpr.cast(), a.slot);
-                    let jr = sift_r3_pg_list_nth((*base.ext).jexpr.cast(), b.slot);
+                    let jl = sift_r3_pg_list_nth((&*spec.ext).jexpr.cast(), a.slot);
+                    let jr = sift_r3_pg_list_nth((&*base.ext).jexpr.cast(), b.slot);
                     same_resid(arm, base, jl.cast(), jr.cast())
                 }
         } else {
@@ -88,10 +89,11 @@ fn same_col(arm: &StreamArm, base: &CSiftAggSpec, a: &CSiftAggCol, b: &CSiftAggC
 fn star_pay_null(d: &CSiftStarDim, p: usize, i: usize) -> bool {
     unsafe {
         if d.dense {
-            !d.dnull[p].is_null() && ((*d.dnull[p].add(i >> 6) >> (i & 63)) & 1) != 0
+            let wi = i >> 6;
+            !d.dnull[p].is_null() && ((opt_slice(d.dnull[p], wi + 1)[wi] >> (i & 63)) & 1) != 0
         } else {
             let nc = d.null[d.shape.nkeys as usize + p];
-            !nc.is_null() && *nc.add(i) != 0
+            !nc.is_null() && opt_slice(nc, i + 1)[i] != 0
         }
     }
 }
@@ -101,7 +103,7 @@ fn star_pay_bits(d: &CSiftStarDim, p: usize, i: usize) -> u64 {
         if d.dense {
             sift_pg_agg_plan::plan::abi::star::star_dense_bits(d, p, i as u32)
         } else {
-            *d.col[d.shape.nkeys as usize + p].add(i)
+            opt_slice(d.col[d.shape.nkeys as usize + p], i + 1)[i]
         }
     }
 }
@@ -109,9 +111,9 @@ fn star_pay_bits(d: &CSiftStarDim, p: usize, i: usize) -> u64 {
 fn star_pay_len(d: &CSiftStarDim, p: usize, i: usize) -> u32 {
     unsafe {
         if d.dense {
-            *d.dlen[p].add(i)
+            opt_slice(d.dlen[p], i + 1)[i]
         } else {
-            *d.len[d.shape.nkeys as usize + p].add(i)
+            opt_slice(d.len[d.shape.nkeys as usize + p], i + 1)[i]
         }
     }
 }
@@ -121,7 +123,7 @@ fn star_row_null_key(d: &CSiftStarDim, i: usize) -> bool {
         return false;
     }
     for k in 0..(d.shape.nkeys as usize) {
-        if !d.null[k].is_null() && unsafe { *d.null[k].add(i) } != 0 {
+        if !d.null[k].is_null() && unsafe { opt_slice(d.null[k], i + 1)[i] } != 0 {
             return true;
         }
     }
@@ -174,14 +176,8 @@ fn same_pay(a: &CSiftStarDim, ap: usize, b: &CSiftStarDim, bp: usize) -> bool {
                         return false;
                     }
                     if l > 0 {
-                        let sa = crate::guard::opt_slice(
-                            a.arena.cast::<u8>().add(av as usize),
-                            l as usize,
-                        );
-                        let sb = crate::guard::opt_slice(
-                            b.arena.cast::<u8>().add(bv as usize),
-                            l as usize,
-                        );
+                        let sa = opt_slice(a.arena.cast::<u8>().byte_add(av as usize), l as usize);
+                        let sb = opt_slice(b.arena.cast::<u8>().byte_add(bv as usize), l as usize);
                         if sa != sb {
                             return false;
                         }
@@ -230,34 +226,37 @@ fn same_dim_keys(a: &CSiftStarDim, b: &CSiftStarDim) -> bool {
                     == sift_pg_base::guard::opt_slice(b.hi, n);
         }
         for k in 0..(x.nkeys as usize) {
-            if x.kcls[k] != y.kcls[k]
-                || sift_pg_base::guard::opt_slice(a.null[k], n)
-                    != sift_pg_base::guard::opt_slice(b.null[k], n)
-            {
+            let a_null = opt_slice(a.null[k], n);
+            let b_null = opt_slice(b.null[k], n);
+            if x.kcls[k] != y.kcls[k] || a_null != b_null {
                 return false;
             }
             if a.col[k] == b.col[k] {
                 continue;
             }
+            let a_col = opt_slice(a.col[k], n);
+            let b_col = opt_slice(b.col[k], n);
+            let a_len = opt_slice(a.len[k], n);
+            let b_len = opt_slice(b.len[k], n);
             for i in 0..n {
-                if *a.null[k].add(i) != 0 {
+                if a_null[i] != 0 {
                     continue;
                 }
                 if x.kcls[k] == SSC_STR {
-                    let l = *a.len[k].add(i);
-                    if l != *b.len[k].add(i) {
+                    let l = a_len[i];
+                    if l != b_len[i] {
                         return false;
                     }
                     if l > 0 {
-                        let oa = (*a.col[k].add(i)) as usize;
-                        let ob = (*b.col[k].add(i)) as usize;
-                        let sa = crate::guard::opt_slice(a.arena.cast::<u8>().add(oa), l as usize);
-                        let sb = crate::guard::opt_slice(b.arena.cast::<u8>().add(ob), l as usize);
+                        let sa =
+                            opt_slice(a.arena.cast::<u8>().byte_add(a_col[i] as usize), l as usize);
+                        let sb =
+                            opt_slice(b.arena.cast::<u8>().byte_add(b_col[i] as usize), l as usize);
                         if sa != sb {
                             return false;
                         }
                     }
-                } else if *a.col[k].add(i) != *b.col[k].add(i) {
+                } else if a_col[i] != b_col[i] {
                     return false;
                 }
             }
@@ -275,7 +274,8 @@ unsafe fn bind_dim(
     j: usize,
 ) -> bool {
     unsafe {
-        let (x, y) = (&*(*(*arm.state).spec).ext, &*base_spec.ext);
+        let arm_spec = &*(&*arm.state).spec;
+        let (x, y) = (&*arm_spec.ext, &*base_spec.ext);
         let xd = &x.dim[d];
         let yd = &y.dim[j];
         let (a, b) = (&*a_p, &*b_p);
@@ -355,15 +355,15 @@ unsafe fn bind_arm(
     unsafe {
         *ok_out = false;
         let is_base = arm_idx == plan.base_idx;
-        let base_state = plan.arms[plan.base_idx].state;
-        let bspec = &*(*base_state).spec;
+        let base_state = &*plan.arms[plan.base_idx].state;
+        let bspec = &*base_state.spec;
         let y = &*bspec.ext;
-        let arm_state = plan.arms[arm_idx].state;
-        let spec = &*(*arm_state).spec;
+        let arm_state = &*plan.arms[arm_idx].state;
+        let spec = &*arm_state.spec;
         let x = &*spec.ext;
         let mut ap: CSiftAggPipe = FromZeros::new_zeroed();
         let mut bp: CSiftAggPipe = FromZeros::new_zeroed();
-        let (a_star, b_star) = ((*arm_state).star, (*base_state).star);
+        let (a_star, b_star) = (arm_state.star, base_state.star);
         if !a_star.is_null() {
             u_pg_star_attach(a_star, &mut ap, false)?;
         }
@@ -373,7 +373,7 @@ unsafe fn bind_arm(
         let ynd = y.ndims.max(0) as usize;
         let xnd = x.ndims.max(0) as usize;
         for j in 0..ynd {
-            if bp.dim[j].is_null() || !bp.found[j].is_null() || !(*bp.dim[j]).finished {
+            if bp.dim[j].is_null() || !bp.found[j].is_null() || !(&*bp.dim[j]).finished {
                 return Ok(());
             }
         }
@@ -384,7 +384,7 @@ unsafe fn bind_arm(
         let (mut used, mut empty) = (0u32, 0u32);
         for d in 0..xnd {
             let a_p = ap.dim[d];
-            if a_p.is_null() || !ap.found[d].is_null() || !(*a_p).finished {
+            if a_p.is_null() || !ap.found[d].is_null() || !(&*a_p).finished {
                 return Ok(());
             }
             let a = &*a_p;
@@ -441,11 +441,11 @@ unsafe fn bind_arm(
                         }
                         m |= 1u32 << j;
                         ds.push(b_p);
-                        if sm_p.is_null() || b.nrows < (*sm_p).nrows {
+                        if sm_p.is_null() || b.nrows < (&*sm_p).nrows {
                             sm_p = b_p;
                         }
                     }
-                    if !ds.is_empty() && (*sm_p).nrows <= 4096 {
+                    if !ds.is_empty() && (&*sm_p).nrows <= 4096 {
                         let mut eq = true;
                         let end_a = if a.dense { a.dcap } else { a.nrows } as u64;
                         let mut i = if a.dense {
@@ -520,10 +520,11 @@ unsafe fn bind_arm(
                 return Ok(());
             }
         }
-        for k in 0..(spec.nkeys.max(0) as usize) {
+        let spec_keys = opt_slice(spec.key, spec.nkeys.max(0) as usize);
+        let bspec_keys = opt_slice(bspec.key, bspec.nkeys.max(0) as usize);
+        for (k, sk) in spec_keys.iter().enumerate() {
             let ab = spec_key_bin(spec, k as c_int);
-            let sk = &*spec.key.add(k);
-            let Some(j) = (0..(bspec.nkeys.max(0) as usize)).find(|&j| {
+            let Some(j) = bspec_keys.iter().enumerate().position(|(j, bk)| {
                 let bb = spec_key_bin(bspec, j as c_int);
                 let bin_eq = match (ab, bb) {
                     (None, None) => true,
@@ -532,7 +533,6 @@ unsafe fn bind_arm(
                     }
                     _ => false,
                 };
-                let bk = &*bspec.key.add(j);
                 bin_eq && sk.collid == bk.collid && same_col(arm, bspec, sk, bk)
             }) else {
                 return Ok(());
@@ -540,11 +540,11 @@ unsafe fn bind_arm(
             arm.key[k] = j as c_int;
             arm.key_mask |= 1u32 << j;
         }
-        for (a, aa) in sift_pg_base::guard::opt_slice(spec.agg, spec.naggs as usize)
+        let bspec_aggs = opt_slice(bspec.agg, bspec.naggs.max(0) as usize);
+        for (aa, ba) in opt_slice(spec.agg, spec.naggs as usize)
             .iter()
-            .enumerate()
+            .zip(bspec_aggs)
         {
-            let ba = &*bspec.agg.add(a);
             if aa.kind != ba.kind
                 || aa.restype != ba.restype
                 || aa.fclause != ba.fclause
@@ -570,8 +570,7 @@ unsafe fn bind_arm(
                 let ex = nt.p1.cast_mut();
                 let mut exi = CUNodeInfo::default();
                 u_pg_node_unpack(ex, false, &mut exi);
-                for kk in 0..(bspec.nkeys.max(0) as usize) {
-                    let c = &*bspec.key.add(kk);
+                for (kk, c) in bspec_keys.iter().enumerate() {
                     if c.src == UN_SRC_DIM && c.dim == UN_JOINED_DIM {
                         let je = sift_r3_pg_list_nth(y.jexpr.cast(), c.slot);
                         if same_resid(arm, bspec, ex.cast(), je.cast()) {
@@ -599,7 +598,7 @@ unsafe fn bind_arm(
                 }
                 common = crate::scope::leaf::call_host_init(ptr::null_mut(), |out, err| {
                     *out = sift_r3_pg_list_append_in(cur_cx, common.cast(), q, err).cast();
-                    if (*err).status != 0 {
+                    if (&*err).status != 0 {
                         status_from_err(err)
                     } else {
                         SiftStatus::Ok
@@ -642,9 +641,12 @@ pub(crate) unsafe fn two_stream_bind_inner(
                 break;
             }
         }
-        let base = &*(*plan.arms[bi].state).spec;
-        for a in 0..(base.naggs as usize) {
-            let fc = (*base.agg.add(a)).fclause;
+        let base = &*(&*plan.arms[bi].state).spec;
+        for (a, ag) in opt_slice(base.agg, base.naggs.max(0) as usize)
+            .iter()
+            .enumerate()
+        {
+            let fc = ag.fclause;
             if fc > 0 {
                 let fl = sift_r3_pg_list_nth(base.filter.cast(), fc - 1);
                 let mut cb_ok = false;

@@ -1,5 +1,5 @@
 use crate::f2::storage::tier::curl_policy::{CCurlXferData, CSiftCurl, CSiftCurlReq};
-use crate::guard::opt_slice;
+use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_char, c_int, c_long, c_void};
 use core::ptr;
 use sift_f2_tier::curl_state::SC_OK;
@@ -61,17 +61,17 @@ pub(crate) fn sift_curl_c_interrupt_pending() -> bool {
     unsafe { sift_curl_c_ctl(0, ptr::null_mut()) != 0 }
 }
 #[inline]
-pub(crate) unsafe fn sift_curl_c_free_err(held: *mut c_void) {
+pub(crate) unsafe fn sift_curl_c_free_err(held: *mut sift_abi::PgErrorData) {
     if !held.is_null() {
         unsafe {
-            let _ = sift_curl_c_ctl(2, held.cast());
+            let _ = sift_curl_c_ctl(2, held);
         }
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_curl_c_rethrow(held: *mut c_void) -> ! {
+pub(crate) unsafe fn sift_curl_c_rethrow(held: *mut sift_abi::PgErrorData) -> ! {
     unsafe {
-        let _ = sift_curl_c_ctl(3, held.cast());
+        let _ = sift_curl_c_ctl(3, held);
     }
     sift_pg_base::guard::diverge_abort("sift_curl_c_rethrow")
 }
@@ -102,15 +102,28 @@ pub unsafe extern "C" fn sift_tier_curl_write_cb(
                 }
             }
             {
-                let dst = (*r.grow).add(r.grow_len as usize);
-                sift_pg_base::guard::copy_opt(ptr, dst, n as usize);
-                *dst.add(n as usize) = 0;
+                let start = r.grow_len as usize;
+                let len = n as usize;
+                let src = opt_slice(ptr, len);
+                let buf = opt_slice_mut(*r.grow, start + len + 1);
+                if let Some(slice) = buf.get_mut(start..start + len) {
+                    slice.copy_from_slice(src);
+                }
+                if let Some(nul) = buf.get_mut(start + len) {
+                    *nul = 0;
+                }
             }
             r.grow_len += n;
         } else if !r.dst.is_null() && x.hdr_status / 100 != 2 {
             return n as usize;
         } else if !r.dst.is_null() && r.received + n <= r.dst_cap {
-            sift_pg_base::guard::copy_opt(ptr, r.dst.add(r.received as usize), n as usize);
+            let start = r.received as usize;
+            let len = n as usize;
+            let src = opt_slice(ptr, len);
+            let dst = opt_slice_mut(r.dst, r.dst_cap as usize);
+            if let Some(slice) = dst.get_mut(start..start + len) {
+                slice.copy_from_slice(src);
+            }
         } else if !r.dst.is_null() {
             x.overflow = true;
             return 0;
@@ -155,7 +168,8 @@ unsafe extern "C" fn curl_read_cb(
 ) -> usize {
     unsafe {
         let x = &mut *ud.cast::<CCurlXferData>();
-        let src = &*(*x.r).upload.cast::<CSiftTierSrc>();
+        let r = &*x.r;
+        let src = &*r.upload.cast::<CSiftTierSrc>();
         let n = (size as u64)
             .saturating_mul(nitems as u64)
             .min(src.len.saturating_sub(x.sent));
@@ -186,7 +200,7 @@ unsafe extern "C" fn curl_progress_cb(
 ) -> c_int {
     unsafe {
         let x = &*ud.cast::<CCurlXferData>();
-        let cleanup = (*x.r).cleanup;
+        let cleanup = (&*x.r).cleanup;
         if !cleanup && sift_curl_c_ctl(1, ptr::null_mut()) != 0 {
             1
         } else {
@@ -204,7 +218,7 @@ pub(crate) unsafe fn curl_set_options(
     unsafe {
         let req = &*r;
         let body_bytes = if !req.upload.is_null() {
-            (*req.upload.cast::<CSiftTierSrc>()).len
+            (&*req.upload.cast::<CSiftTierSrc>()).len
         } else {
             req.dst_cap
         };
@@ -254,7 +268,7 @@ pub(crate) unsafe fn curl_set_options(
         }
         let mut rc = SC_OK;
         if !req.upload.is_null() {
-            let len = (*req.upload.cast::<CSiftTierSrc>()).len as i64;
+            let len = (&*req.upload.cast::<CSiftTierSrc>()).len as i64;
             rc = sift_curl_c_setopt(c, easy, 0, SC_UPLOAD, 1, ptr::null());
             if rc == SC_OK {
                 rc = sift_curl_c_setopt(c, easy, 2, SC_INFILESIZE_LARGE, len, ptr::null());
@@ -297,48 +311,44 @@ pub(crate) unsafe fn curl_response_code(c: *mut CSiftCurl, easy: *mut c_void) ->
 pub(crate) unsafe fn tier_curl_parse_hdr_raw(
     line: *const c_char,
     len: usize,
-    hdr_status: *mut c_long,
-    retry_after_s: *mut c_long,
+    hdr_status: &mut c_long,
+    retry_after_s: &mut c_long,
     r: &mut CSiftCurlReq,
 ) {
-    unsafe {
-        let (bytes, req) = (opt_slice(line.cast::<u8>(), len), r);
-        let text = core::str::from_utf8(bytes).unwrap_or("");
-        match curl_parse_header_line(text, req.has_content_range, req.etag.len()) {
-            CurlHeaderAction::None => {}
-            CurlHeaderAction::HttpStatus(st) => {
-                hdr_status.write(c_long::try_from(st).unwrap_or(0));
-                req.has_content_range = false;
-                req.bad_content_range = false;
-                req.cr_start = 0;
-                req.cr_end = 0;
-                req.cr_total = u64::MAX;
+    let bytes = unsafe { opt_slice(line.cast::<u8>(), len) };
+    let text = core::str::from_utf8(bytes).unwrap_or("");
+    match curl_parse_header_line(text, r.has_content_range, r.etag.len()) {
+        CurlHeaderAction::None => {}
+        CurlHeaderAction::HttpStatus(st) => {
+            *hdr_status = c_long::try_from(st).unwrap_or(0);
+            r.has_content_range = false;
+            r.bad_content_range = false;
+            r.cr_start = 0;
+            r.cr_end = 0;
+            r.cr_total = u64::MAX;
+        }
+        CurlHeaderAction::ContentLength(cl) => {
+            r.content_length = cl;
+        }
+        CurlHeaderAction::ContentRangeOk { start, end, total } => {
+            r.cr_start = start;
+            r.cr_end = end;
+            r.cr_total = total;
+            r.has_content_range = true;
+        }
+        CurlHeaderAction::ContentRangeBad => {
+            r.bad_content_range = true;
+        }
+        CurlHeaderAction::RetryAfterSecs(secs) => {
+            *retry_after_s = c_long::try_from(secs).unwrap_or(0);
+        }
+        CurlHeaderAction::Etag(tag) => {
+            let tb = tag.as_bytes();
+            let n = tb.len().min(r.etag.len().saturating_sub(1));
+            for (dst, &b) in r.etag[..n].iter_mut().zip(&tb[..n]) {
+                *dst = b as c_char;
             }
-            CurlHeaderAction::ContentLength(cl) => {
-                req.content_length = cl;
-            }
-            CurlHeaderAction::ContentRangeOk { start, end, total } => {
-                req.cr_start = start;
-                req.cr_end = end;
-                req.cr_total = total;
-                req.has_content_range = true;
-            }
-            CurlHeaderAction::ContentRangeBad => {
-                req.bad_content_range = true;
-            }
-            CurlHeaderAction::RetryAfterSecs(secs) => {
-                retry_after_s.write(c_long::try_from(secs).unwrap_or(0));
-            }
-            CurlHeaderAction::Etag(tag) => {
-                let tb = tag.as_bytes();
-                let n = tb.len().min(req.etag.len().saturating_sub(1));
-                sift_pg_base::guard::copy_opt(
-                    tb.as_ptr().cast::<c_char>(),
-                    req.etag.as_mut_ptr(),
-                    n,
-                );
-                req.etag[n] = 0;
-            }
+            r.etag[n] = 0;
         }
     }
 }

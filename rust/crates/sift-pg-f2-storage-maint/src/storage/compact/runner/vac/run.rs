@@ -33,6 +33,7 @@ use sift_f2_compact::vac::run_exec::{
 use sift_f2_compact::vac::sweep::{SweepInputs, VacSweepHost};
 use sift_f2_compact::vac::tail::{RelocInputs, VacTailHost};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 
 struct PgVcpHost<'a>(&'a mut RunHostCtx);
@@ -286,7 +287,7 @@ impl VacSweepHost for PgVacMainHost<'_> {
                     vr.rel, &mut pw, &mut ip, &mut lb, &mut vw, &mut pws, &mut mws,
                 );
                 SweepInputs {
-                    has_preagg: (*vr.spec).preagg,
+                    has_preagg: (&*vr.spec).preagg,
                     has_list_lookup: !sift_list_lookup_option(vr.rel).is_null(),
                     snapshot_blocked: sift_vacuum_snapshot_blocked(),
                     is_autovac: sift_f2v_is_autovac(),
@@ -313,11 +314,11 @@ impl VacSweepHost for PgVacMainHost<'_> {
                 let sz = size_of::<OwedCompactHdr>()
                     + (vr.mr.n.max(0) as usize) * size_of::<CSiftPartitionEntry>();
                 let buf = pg_alloc(ptr::null_mut(), sz, false);
-                (*buf.cast::<OwedCompactHdr>()).n = vr.mr.n;
+                (&mut *buf.cast::<OwedCompactHdr>()).n = vr.mr.n;
                 if vr.mr.n > 0 {
                     sift_pg_base::guard::copy_opt(
                         vr.mr.entries.cast::<u8>(),
-                        buf.add(size_of::<OwedCompactHdr>()),
+                        buf.byte_add(size_of::<OwedCompactHdr>()),
                         (vr.mr.n.max(0) as usize) * size_of::<CSiftPartitionEntry>(),
                     );
                 }
@@ -339,10 +340,11 @@ impl VacSweepHost for PgVacMainHost<'_> {
         unsafe {
             pg_try(move || {
                 let vr = &*v;
+                let entries = opt_slice(vr.mr.entries, vr.mr.n.max(0) as usize);
                 sift_f2_vac_planned_groups(
                     vr.rel,
                     vr.spec,
-                    vr.mr.entries.add(entry),
+                    &entries[entry],
                     vr.horizon,
                     vr.cut,
                     backpressure,
@@ -378,13 +380,14 @@ impl VacSweepHost for PgVacMainHost<'_> {
                     w.backpressure = backpressure;
                     w.merge_all = vr.vmode == SIFT_F2_VACUUM_MERGE_ALL;
                 }
+                let entries = opt_slice(vr.mr.entries, vr.mr.n.max(0) as usize);
                 let ok = sift_maint_index_window(
                     vr.rel,
                     vr.window,
-                    vr.mr.entries.add(first),
+                    &entries[first],
                     vr.mr.n - first as i32,
                 );
-                (ok, (*vr.window).n.max(1) as usize)
+                (ok, (&*vr.window).n.max(1) as usize)
             })
         }
     }
@@ -417,10 +420,11 @@ impl VacSweepHost for PgVacMainHost<'_> {
                 } else {
                     ptr::null_mut()
                 };
+                let entries = opt_slice(vr.mr.entries, vr.mr.n.max(0) as usize);
                 let step = sift_compact_foreground(
                     vr.rel,
                     vr.spec,
-                    vr.mr.entries.add(entry),
+                    &entries[entry],
                     vr.horizon,
                     vr.cut,
                     vr.cx,
@@ -443,7 +447,8 @@ impl VacSweepHost for PgVacMainHost<'_> {
         unsafe {
             pg_try(move || {
                 let vr = &*v;
-                delta_work_remains(vr.rel, vr.spec, vr.mr.entries.add(entry))
+                let entries = opt_slice(vr.mr.entries, vr.mr.n.max(0) as usize);
+                delta_work_remains(vr.rel, vr.spec, &entries[entry])
             })
         }
     }
@@ -492,7 +497,7 @@ impl VacTailHost for PgVacMainHost<'_> {
 
     fn say_deferred(&mut self, written: u64) -> Result<(), SiftError> {
         let info = self.0.info;
-        unsafe { pg_try_void(move || sift_vacuum_say_deferred((*info).message_level, written)) }
+        unsafe { pg_try_void(move || sift_vacuum_say_deferred((&*info).message_level, written)) }
     }
 
     fn pace(&mut self) -> Result<(), SiftError> {
@@ -547,7 +552,7 @@ impl VacTailHost for PgVacMainHost<'_> {
                     reusable: sift_fsm_reusable_blocks(vr.rel),
                     meta_before_dead: vr.meta_before.total_dead,
                     total_l0: meta.total_l0,
-                    tuples_removed: (*vr.stats).tuples_removed,
+                    tuples_removed: (&*vr.stats).tuples_removed,
                     high_water: meta.high_water,
                     has_l0_count: (meta.state_flags & SIFT_META_FLAG_L0_COUNT) != 0,
                 }
@@ -694,10 +699,11 @@ pub(crate) unsafe fn run_compact_part_host(
         pctx.l0_count as c_int,
         pctx.keep_dead,
     );
-    let gs: Vec<VacGroupSummary> = (0..ngroups)
-        .map(|index| unsafe {
-            let g = groups.add(index);
-            let gr = &*g;
+    let gs: Vec<VacGroupSummary> = unsafe { opt_slice(groups, ngroups) }
+        .iter()
+        .enumerate()
+        .map(|(index, gr)| unsafe {
+            let g: *const _ = gr;
             VacGroupSummary {
                 index,
                 n: gr.n,
@@ -760,13 +766,14 @@ pub(crate) unsafe fn run_fold_high_cd_host(
             let _ = vac_delay_point();
             let mut p = *prog;
             let (ok, bytes_out, p_out) = unsafe {
+                let gen_ptr: *const u64 = &opt_slice(fold_gens, ngens)[i];
                 pg_try(move || {
                     let mut res = CSiftCompactResult::default();
                     let ok = sift_f2_vac_compact_group(SiftF2VacCompactGroupArgs {
                         rel,
                         spec,
                         e,
-                        gens: fold_gens.add(i),
+                        gens: gen_ptr,
                         ngens: 1,
                         action: SIFT_COMPACT_TRY_JOIN,
                         keep_level: true,
@@ -821,9 +828,9 @@ pub(crate) unsafe fn run_hand_off_host(
         &infos,
         backpressure,
         |i, bg| unsafe {
+            let e: *const CSiftPartitionEntry = &entries[i];
             pg_try(move || {
                 let mut sd = false;
-                let e = mr.entries.add(i);
                 let n = sift_f2_vac_planned_groups(
                     rel,
                     spec,
@@ -843,20 +850,31 @@ pub(crate) unsafe fn run_hand_off_host(
                 (n, sd)
             })
         },
-        |i| unsafe { pg_try(move || sift_l0_slab_due(rel, mr.entries.add(i), horizon).state) },
-        |i| unsafe { pg_try(move || sift_f2_vac_has_high_cd(rel, mr.entries.add(i))) },
         |i| unsafe {
+            let e: *const CSiftPartitionEntry = &entries[i];
+            pg_try(move || sift_l0_slab_due(rel, e, horizon).state)
+        },
+        |i| unsafe {
+            let e: *const CSiftPartitionEntry = &entries[i];
+            pg_try(move || sift_f2_vac_has_high_cd(rel, e))
+        },
+        |i| unsafe {
+            let e: *const CSiftPartitionEntry = &entries[i];
             pg_try(move || {
-                let e = &*mr.entries.add(i);
-                sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, e.part_id, e.key_lo.as_ptr())
+                let er = &*e;
+                sift_f2_maint_request(rel, SIFT_MK_SLAB_FLUSH, er.part_id, er.key_lo.as_ptr())
             })
         },
-        |i| unsafe { pg_try(move || sift_f2_vac_request_compact(rel, mr.entries.add(i), true)) },
         |i| unsafe {
+            let e: *const CSiftPartitionEntry = &entries[i];
+            pg_try(move || sift_f2_vac_request_compact(rel, e, true))
+        },
+        |i| unsafe {
+            let e: *const CSiftPartitionEntry = &entries[i];
             pg_try_void(move || {
                 if !sift_maint_step_spent(sift_f2_step_budget()) {
-                    let e = &*mr.entries.add(i);
-                    let _ = sift_col_delta_gc(rel, e.part_id, e.key_lo.as_ptr(), horizon);
+                    let er = &*e;
+                    let _ = sift_col_delta_gc(rel, er.part_id, er.key_lo.as_ptr(), horizon);
                 }
             })
         },

@@ -15,7 +15,7 @@ use sift_f2_tier::prefetch::{
     SIFT_TIER_PF_MAX_OUTSTANDING, SIFT_TIER_PF_WINDOW_GRANULES,
 };
 use sift_f2_tier::wire::{RemotePartHeader, SIFT_TIER_OBJ_V2};
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 const OFF_REMOTE_KEY: usize = 0;
 const OFF_REMOTE_REF: usize = 160;
 const OFF_REMOTE_HDR: usize = 256;
@@ -262,7 +262,10 @@ impl RustTierPrefetch {
         }
     }
     fn ops(&self) -> &CTierBackendOpsPartial {
-        unsafe { &*(*self.via.be).ops.cast::<CTierBackendOpsPartial>() }
+        unsafe {
+            let be = &*self.via.be;
+            &*be.ops.cast::<CTierBackendOpsPartial>()
+        }
     }
     fn dispatch(&mut self, owner_ptr: *mut c_void) {
         unsafe {
@@ -368,6 +371,7 @@ impl RustTierPrefetch {
                 .cast::<*mut u64>()
                 .read();
             if !vgen.is_null() {
+                let vgen_s = opt_slice_mut(vgen, nranges as usize);
                 let base = remote_stream_base(self.remote);
                 let rref = remote_ref_ptr(self.remote);
                 for (j, g) in ranges
@@ -384,7 +388,7 @@ impl RustTierPrefetch {
                             base + g.off,
                             g_len,
                         );
-                        vgen.add(j).write(sg);
+                        vgen_s[j] = sg;
                     }
                 }
             }
@@ -441,20 +445,18 @@ pub unsafe extern "C" fn sift_tier_pf_open(
         if v.be.is_null() {
             return ptr::null_mut();
         }
-        let ops = &*(*v.be).ops.cast::<CTierBackendOpsPartial>();
+        let be = &*v.be;
+        let ops = &*be.ops.cast::<CTierBackendOpsPartial>();
         if ops.async_submit.is_none() {
             return ptr::null_mut();
         }
-        let (existing_pf, idx_levels, ranges) = {
-            let base = r.cast::<u8>();
-            (
-                base.add(OFF_REMOTE_PF).cast::<*mut c_void>().read(),
-                base.add(OFF_REMOTE_INDEX_LEVELS)
-                    .cast::<u16>()
-                    .read_unaligned(),
-                base.add(OFF_REMOTE_RANGES).cast::<*const c_void>().read(),
-            )
-        };
+        let (existing_pf, idx_levels, ranges) = (
+            r.byte_add(OFF_REMOTE_PF).cast::<*mut c_void>().read(),
+            r.byte_add(OFF_REMOTE_INDEX_LEVELS)
+                .cast::<u16>()
+                .read_unaligned(),
+            r.byte_add(OFF_REMOTE_RANGES).cast::<*const c_void>().read(),
+        );
         if !existing_pf.is_null() || idx_levels > 0 || ranges.is_null() {
             return ptr::null_mut();
         }
@@ -606,6 +608,7 @@ pub(crate) unsafe fn sift_rs_tier_pf_read(
         }
         let owner = pf.cast();
         let state = &mut *pf;
+        let dst_s = opt_slice_mut(dst, len as usize);
         state.poll(owner, 0);
         let (mut at, end) = (off, off + len);
         loop {
@@ -620,11 +623,11 @@ pub(crate) unsafe fn sift_rs_tier_pf_read(
                 let take = (end - at).min(b.stream_off + (b.data.len() as u64) - at);
                 let src_off = (at - b.stream_off) as usize;
                 let dst_off = (at - off) as usize;
-                sift_pg_base::guard::copy_opt(
-                    b.data.as_ptr().add(src_off),
-                    dst.cast::<u8>().add(dst_off),
-                    take as usize,
-                );
+                let take_n = take as usize;
+                if dst_s.len() >= dst_off + take_n {
+                    dst_s[dst_off..dst_off + take_n]
+                        .copy_from_slice(&b.data[src_off..src_off + take_n]);
+                }
                 at += take;
                 continue;
             }
@@ -663,15 +666,14 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
         if pin.is_null() {
             return Ok(());
         }
-        let (part, gdir) = {
-            let p = pin.cast::<u8>();
-            (
-                p.add(OFF_PIN_PART)
-                    .cast::<*const sift_pg_col::host::types::CSiftPart>()
-                    .read(),
-                p.add(OFF_PIN_GDIR).cast::<*const CGranuleDesc>().read(),
-            )
-        };
+        let (part, gdir) = (
+            pin.byte_add(OFF_PIN_PART)
+                .cast::<*const sift_pg_col::host::types::CSiftPart>()
+                .read(),
+            pin.byte_add(OFF_PIN_GDIR)
+                .cast::<*const CGranuleDesc>()
+                .read(),
+        );
         if part.is_null() || gdir.is_null() {
             return Ok(());
         }
@@ -694,21 +696,28 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
             sift_r3_tier_pf_register_cb(owner_cx, pf_slot.cast())?;
             *cb_armed = true;
         }
-        if (*pf_slot).is_null() {
-            *pf_slot = sift_r3_tier_host_pf_open_try(rel, remote)?.cast::<RustTierPrefetch>();
+        let pf_slot_ref = &mut *pf_slot;
+        if pf_slot_ref.is_null() {
+            *pf_slot_ref = sift_r3_tier_host_pf_open_try(rel, remote)?.cast::<RustTierPrefetch>();
         }
-        let pf = *pf_slot;
+        let pf = *pf_slot_ref;
         if pf.is_null() {
             return Ok(());
         }
-        let gs_off = (*gs).off;
+        let gs_off = (&*gs).off;
+        let gdir_s = opt_slice(gdir, ng as usize);
         if g >= *next_g {
             let hi = ng.min(g.saturating_add(SIFT_TIER_PF_WINDOW_GRANULES as u32));
             let mut raw = [CTierRawRange { off: 0, len: 0 }; SIFT_TIER_PF_WINDOW_GRANULES];
             let mut nraw = 0usize;
-            for k in g..hi {
-                let dk = *gdir.add(k as usize);
-                if dk.data_len > 0 && (k == g || wanted.is_none_or(|f| f(wanted_arg, k))) {
+            for (k, &dk) in gdir_s
+                .iter()
+                .enumerate()
+                .skip(g as usize)
+                .take((hi - g) as usize)
+            {
+                let k_u32 = k as u32;
+                if dk.data_len > 0 && (k_u32 == g || wanted.is_none_or(|f| f(wanted_arg, k_u32))) {
                     raw[nraw] = CTierRawRange {
                         off: gs_off + dk.data_off,
                         len: u64::from(dk.data_len),
@@ -721,7 +730,7 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
                 sift_tier_pf_enqueue(pf, raw.as_ptr(), nraw as i32);
             }
         }
-        let dg = *gdir.add(g as usize);
+        let dg = gdir_s[g as usize];
         sift_tier_pf_advance(pf, gs_off + dg.data_off);
         Ok(())
     }

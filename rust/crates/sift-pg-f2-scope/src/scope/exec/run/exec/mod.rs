@@ -26,6 +26,7 @@ use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SLA_BINS, SIFT_SLA_SKIP};
 use sift_host::SiftError;
 use sift_pg_agg_plan::plan::abi::scope::{SCOPE_GSET_BAND_ROLLUP, SCOPE_GSET_GRAND_TOTAL};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 const SCOPE_COL_BIN_BAND: i32 = 6;
 
@@ -81,14 +82,12 @@ pub unsafe fn emit_zero_row(
 ) -> Result<(), SiftError> {
     unsafe {
         let ncols = sp.ncols.max(0) as usize;
+        let sp_aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
         let mut v = vec![0usize; ncols.max(1)];
         let mut n = vec![false; ncols.max(1)];
-        for (i, &c) in sift_pg_base::guard::opt_slice(sp.col, ncols)
-            .iter()
-            .enumerate()
-        {
+        for (i, &c) in opt_slice(sp.col, ncols).iter().enumerate() {
             let is_cnt = c >= 0 && {
-                let k = (*sp.agg.add(c as usize)).kind;
+                let k = sp_aggs[c as usize].kind;
                 k == SAGG_COUNT_STAR || k == SAGG_COUNT || k == SAGG_COUNT_DISTINCT
             };
             if is_cnt || (include_keys_col && c == SCOPE_COL_KEYS) {
@@ -121,12 +120,12 @@ unsafe fn emit_dim_bucket_row(
 ) -> Result<(), SiftError> {
     unsafe {
         let ncols = sp.ncols.max(0) as usize;
+        let sp_aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
+        let sp_dgroups = opt_slice(sp.dim_groups, sp.ngroup_dims.max(0) as usize);
+        let nkr = sp.nkey_rel_groups.max(0) as usize;
         let mut v = vec![0usize; ncols.max(1)];
         let mut n = vec![false; ncols.max(1)];
-        for (i, &c) in sift_pg_base::guard::opt_slice(sp.col, ncols)
-            .iter()
-            .enumerate()
-        {
+        for (i, &c) in opt_slice(sp.col, ncols).iter().enumerate() {
             if let Some(gr) = grp_rep {
                 if let Some((SCOPE_COL_MAP_KEY, mkidx)) = scope_col_decode(c) {
                     let mlist = list_nth(sp.map_slot_vals.cast(), gr);
@@ -142,7 +141,7 @@ unsafe fn emit_dim_bucket_row(
                 v[i] = bucket_datum(sp, grain, bucket)?;
             } else if let Some((SCOPE_COL_DIM, didx)) = scope_col_decode(c) {
                 if grp_rep.is_none() && ext.is_none() {
-                    let dg = &*sp.dim_groups.add(didx);
+                    let dg = &sp_dgroups[didx];
                     let (dv, dn) = dim_input_datum(sc, dg.dim, dg.r#type, gkey)?;
                     v[i] = dv;
                     n[i] = dn;
@@ -153,14 +152,14 @@ unsafe fn emit_dim_bucket_row(
             } else if let Some((SCOPE_COL_KEY_REL_GROUP, kridx)) = scope_col_decode(c) {
                 if let Some(ex) = ext {
                     if !ex.cur_kr_vals.is_null() {
-                        n[i] = *ex.cur_kr_nulls.add(kridx);
-                        v[i] = *ex.cur_kr_vals.add(kridx);
+                        n[i] = opt_slice(ex.cur_kr_nulls, nkr)[kridx];
+                        v[i] = opt_slice(ex.cur_kr_vals, nkr)[kridx];
                     }
                 }
             } else if matches!(scope_col_decode(c), Some((SCOPE_COL_PERIOD, _))) {
                 n[i] = false;
             } else if c >= 0 {
-                let a = &*sp.agg.add(c as usize);
+                let a = &sp_aggs[c as usize];
                 let sf = if let Some(gr) = grp_rep {
                     let is_map = c < 32 && ((sp.map_agg_mask >> (c as u32)) & 1) != 0;
                     let use_att = if is_map {
@@ -256,14 +255,13 @@ pub unsafe fn emit_lookup_bucket(
 ) -> Result<(), SiftError> {
     unsafe {
         let ncols = sp.ncols.max(0) as usize;
+        let sp_aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
+        let nkr = sp.nkey_rel_groups.max(0) as usize;
         let mut v = vec![0usize; ncols.max(1)];
         let mut n = vec![false; ncols.max(1)];
-        for (i, &c) in sift_pg_base::guard::opt_slice(sp.col, ncols)
-            .iter()
-            .enumerate()
-        {
+        for (i, &c) in opt_slice(sp.col, ncols).iter().enumerate() {
             if c >= 0 {
-                let a = &*sp.agg.add(c as usize);
+                let a = &sp_aggs[c as usize];
                 if a.kind == SAGG_COUNT_DISTINCT {
                     v[i] = aggs[c as usize].cnt as Datum;
                     n[i] = false;
@@ -307,8 +305,8 @@ pub unsafe fn emit_lookup_bucket(
                     SCOPE_COL_KEY_REL_GROUP => {
                         if let Some(ex) = ext {
                             if !ex.cur_kr_vals.is_null() {
-                                n[i] = *ex.cur_kr_nulls.add(idx);
-                                v[i] = *ex.cur_kr_vals.add(idx);
+                                n[i] = opt_slice(ex.cur_kr_nulls, nkr)[idx];
+                                v[i] = opt_slice(ex.cur_kr_vals, nkr)[idx];
                             }
                         }
                     }
@@ -349,13 +347,11 @@ pub unsafe fn bin_band_emit_total_row(
 ) -> Result<(), SiftError> {
     unsafe {
         let ncols = sp.ncols.max(0) as usize;
+        let sp_aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
         let total_bm = crate::scope::exec::run::gsets::bin_band_total_mask(sp, -1);
         let mut v = vec![0usize; ncols.max(1)];
         let mut n = vec![false; ncols.max(1)];
-        for (i, &ci) in sift_pg_base::guard::opt_slice(sp.col, ncols)
-            .iter()
-            .enumerate()
-        {
+        for (i, &ci) in opt_slice(sp.col, ncols).iter().enumerate() {
             let dec = scope_col_decode(ci);
             if dec == Some((SCOPE_COL_BIN_BAND, 0)) {
                 n[i] = true;
@@ -363,9 +359,13 @@ pub unsafe fn bin_band_emit_total_row(
             } else if matches!(dec, Some((SCOPE_COL_PERIOD, _))) {
                 n[i] = false;
             } else if ci >= 0 {
-                let a = &*sp.agg.add(ci as usize);
+                let a = &sp_aggs[ci as usize];
                 if a.kind == SAGG_COUNT_DISTINCT {
-                    v[i] = if l_opt.is_some() { total_dist as Datum } else { 0 };
+                    v[i] = if l_opt.is_some() {
+                        total_dist as Datum
+                    } else {
+                        0
+                    };
                 } else if let Some(l) = l_opt {
                     let em = bin_band_agg_mask(total_bm, a.fclause, -1, a.kind == SAGG_COUNT);
                     v[i] = bin_band_rows(&l.bin_n, l.nnull, em) as Datum;
@@ -394,6 +394,10 @@ pub unsafe fn bin_band_emit_leaf(
     unsafe {
         let mut emitted = false;
         let ncols = sp.ncols.max(0) as usize;
+        let sp_aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
+        let nkr = sp.nkey_rel_groups.max(0) as usize;
+        let kr_nulls_s = opt_slice(kr_nulls, nkr);
+        let kr_vals_s = opt_slice(kr_vals, nkr);
         for b in 0..(sp.nbin_bands.max(0) as usize) {
             let bm = if map_slot_rep >= 0 {
                 sp.bin_band_masks[b] & 31
@@ -405,10 +409,7 @@ pub unsafe fn bin_band_emit_leaf(
             }
             let mut v = vec![0usize; ncols.max(1)];
             let mut n = vec![false; ncols.max(1)];
-            for (i, &ci) in sift_pg_base::guard::opt_slice(sp.col, ncols)
-                .iter()
-                .enumerate()
-            {
+            for (i, &ci) in opt_slice(sp.col, ncols).iter().enumerate() {
                 let dec = scope_col_decode(ci);
                 if dec == Some((SCOPE_COL_BIN_BAND, 0)) {
                     let (bv, bn) = list_const(sp.bin_band_vals.cast(), b as i32);
@@ -423,17 +424,18 @@ pub unsafe fn bin_band_emit_leaf(
                 } else if matches!(dec, Some((SCOPE_COL_PERIOD, _))) {
                     n[i] = false;
                 } else if let Some((SCOPE_COL_KEY_REL_GROUP, kridx)) = dec {
-                    if !kr_vals.is_null() {
-                        n[i] = *kr_nulls.add(kridx);
-                        v[i] = *kr_vals.add(kridx);
+                    if !kr_vals_s.is_empty() {
+                        n[i] = kr_nulls_s[kridx];
+                        v[i] = kr_vals_s[kridx];
                     }
                 } else if fill_common_col(sp, grain, key, month, member_key_datum, ci, &mut v[i])? {
                 } else if ci >= 0 {
-                    let a = &*sp.agg.add(ci as usize);
+                    let a = &sp_aggs[ci as usize];
                     if a.kind == SAGG_COUNT_DISTINCT {
                         v[i] = band_dist.map_or(0, |(bd, _)| bd[b]) as Datum;
                     } else {
-                        let em = bin_band_agg_mask(bm, a.fclause, map_slot_rep, a.kind == SAGG_COUNT);
+                        let em =
+                            bin_band_agg_mask(bm, a.fclause, map_slot_rep, a.kind == SAGG_COUNT);
                         v[i] = bin_band_rows(&l.bin_n, l.nnull, em) as Datum;
                     }
                 }
@@ -488,7 +490,7 @@ pub unsafe fn emit_map_each_group(
             } else {
                 use_attno as usize
             };
-            let l = &*use_c.leaf.add(leaf_idx);
+            let l = &opt_slice(use_c.leaf, leaf_idx + 1)[leaf_idx];
             if (l.zflags & SIFT_SLA_BINS) == 0 {
                 *inexact = true;
                 return Ok(false);
@@ -508,12 +510,14 @@ pub unsafe fn emit_map_each_group(
             );
         }
         let ncols = sp.ncols.max(0) as usize;
+        let sp_aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
+        let nkr = sp.nkey_rel_groups.max(0) as usize;
+        let kr_nulls_s = opt_slice(kr_nulls, nkr);
+        let kr_vals_s = opt_slice(kr_vals, nkr);
+        let c_leaf = opt_slice(c.leaf, use_attno as usize + 1);
         let mut v = vec![0usize; ncols.max(1)];
         let mut n = vec![false; ncols.max(1)];
-        for (i, &ci) in sift_pg_base::guard::opt_slice(sp.col, ncols)
-            .iter()
-            .enumerate()
-        {
+        for (i, &ci) in opt_slice(sp.col, ncols).iter().enumerate() {
             let dec = scope_col_decode(ci);
             if let Some((SCOPE_COL_MAP_KEY, mkidx)) = dec {
                 let mlist = list_nth(sp.map_slot_vals.cast(), grp_rep_g);
@@ -521,19 +525,19 @@ pub unsafe fn emit_map_each_group(
                 n[i] = mn;
                 v[i] = mv;
             } else if let Some((SCOPE_COL_KEY_REL_GROUP, kridx)) = dec {
-                if !kr_vals.is_null() {
-                    n[i] = *kr_nulls.add(kridx);
-                    v[i] = *kr_vals.add(kridx);
+                if !kr_vals_s.is_empty() {
+                    n[i] = kr_nulls_s[kridx];
+                    v[i] = kr_vals_s[kridx];
                 }
             } else if matches!(dec, Some((SCOPE_COL_PERIOD, _))) {
                 n[i] = false;
             } else if ci >= 0 {
-                let mut call = *sp.agg.add(ci as usize);
+                let mut call = sp_aggs[ci as usize];
                 let is_map = ci < 32 && ((sp.map_agg_mask >> (ci as u32)) & 1) != 0;
                 let agg_c = if is_map { use_c } else { c };
                 if !is_map
                     && call.kind != SAGG_COUNT_STAR
-                    && (nslots_in_g > 1 || (*c.leaf.add(use_attno as usize)).nnull > 0)
+                    && (nslots_in_g > 1 || c_leaf[use_attno as usize].nnull > 0)
                 {
                     *inexact = true;
                     return Ok(false);
@@ -577,7 +581,7 @@ pub unsafe fn emit_map_each_group(
                 }
             } else if fill_common_col(sp, grain, key, month, member_key_datum, ci, &mut v[i])? {
             } else if ci == SCOPE_COL_KEYS {
-                if (*c.leaf.add(use_attno as usize)).nnull > 0 || nslots_in_g > 1 {
+                if c_leaf[use_attno as usize].nnull > 0 || nslots_in_g > 1 {
                     *inexact = true;
                     return Ok(false);
                 }
@@ -646,7 +650,7 @@ pub unsafe fn emit_row(
                 st.inexact = true;
                 return Ok(());
             }
-            let l = &*c.leaf.add(sp.bin_band_meas as usize);
+            let l = &opt_slice(c.leaf, usize::from(c.shape.nmeas))[sp.bin_band_meas as usize];
             if (l.zflags & SIFT_SLA_SKIP) != 0
                 || ((l.zflags & SIFT_SLA_BINS) == 0 && l.nnull < c.row_count)
             {
@@ -679,16 +683,17 @@ pub unsafe fn emit_row(
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx);
         let res = (|| -> Result<(), SiftError> {
             let ncols = sp.ncols.max(0) as usize;
+            let sp_aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
+            let nkr = sp.nkey_rel_groups.max(0) as usize;
+            let kr_nulls_s = opt_slice(st.cur_kr_nulls, nkr);
+            let kr_vals_s = opt_slice(st.cur_kr_vals, nkr);
             let mut v = vec![0usize; ncols.max(1)];
             let mut n = vec![false; ncols.max(1)];
-            for (i, &ci) in sift_pg_base::guard::opt_slice(sp.col, ncols)
-                .iter()
-                .enumerate()
-            {
+            for (i, &ci) in opt_slice(sp.col, ncols).iter().enumerate() {
                 let dec = scope_col_decode(ci);
                 let (mut dval, mut is_dist) = (0u64, false);
                 if ci >= 0 {
-                    let call = &*sp.agg.add(ci as usize);
+                    let call = &sp_aggs[ci as usize];
                     if !scope_col_check(
                         st.sc,
                         sp,
@@ -706,9 +711,9 @@ pub unsafe fn emit_row(
                     }
                 }
                 if let Some((SCOPE_COL_KEY_REL_GROUP, kridx)) = dec {
-                    if !st.cur_kr_vals.is_null() {
-                        n[i] = *st.cur_kr_nulls.add(kridx);
-                        v[i] = *st.cur_kr_vals.add(kridx);
+                    if !kr_vals_s.is_empty() {
+                        n[i] = kr_nulls_s[kridx];
+                        v[i] = kr_vals_s[kridx];
                         continue;
                     }
                 }
@@ -737,7 +742,7 @@ pub unsafe fn emit_row(
                 } else if ci == SCOPE_COL_KEYS {
                     v[i] = row_keys(st, sp, c) as Datum;
                 } else if ci >= 0 {
-                    let call = &*sp.agg.add(ci as usize);
+                    let call = &sp_aggs[ci as usize];
                     let (dv, dn) = scope_agg_datum(call, c)?;
                     v[i] = dv;
                     n[i] = dn;
@@ -790,9 +795,10 @@ pub unsafe fn add_row(
                 st.cap_pending = new_cap;
             }
             let idx = st.npending as usize;
-            scube_copy(st.pcubes.add(idx), c);
-            *st.pkey.add(idx) = key;
-            *st.pmonth.add(idx) = month;
+            let cap = st.cap_pending as usize;
+            scube_copy(&mut opt_slice_mut(st.pcubes, cap)[idx], c);
+            opt_slice_mut(st.pkey, cap)[idx] = key;
+            opt_slice_mut(st.pmonth, cap)[idx] = month;
             st.npending += 1;
             return Ok(());
         }

@@ -2,7 +2,7 @@
 
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -63,8 +63,11 @@ pub(crate) unsafe fn two_outer_plan_meta(
         meta.spine_proj_keys = sp.proj_keys.as_ptr();
         meta.spine_proj_valid = sp.proj_valid.as_ptr();
     }
-    for k in 0..(spec.nkeys.max(0) as usize) {
-        meta.outer_key_type[k] = unsafe { (*spec.key.add(k)).typid };
+    for (k, key_c) in unsafe { opt_slice(spec.key, spec.nkeys.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
+        meta.outer_key_type[k] = key_c.typid;
         meta.key_source[k] = p.key_source[k];
     }
     for (j, a) in unsafe { opt_slice(spec.agg, spec.naggs.max(0) as usize) }
@@ -116,10 +119,14 @@ impl OuterOutputs {
         let p = unsafe { &*p_raw };
         let plan = unsafe { &*p.plan };
         let base = plan.base_spec();
+        let base_keys = unsafe { opt_slice(base.key, base.nkeys.max(0) as usize) };
         plan.arms
             .iter()
             .map(|arm| {
-                let nkeys_arm = unsafe { (*(*arm.state).spec).nkeys };
+                let nkeys_arm = unsafe {
+                    let st = &*arm.state;
+                    (&*st.spec).nkeys
+                };
                 let mut out = Self {
                     values: [0; SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS],
                     nulls: [false; SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS],
@@ -130,7 +137,7 @@ impl OuterOutputs {
                     if v.constant.is_null() {
                         if v.slot < nkeys_arm {
                             let k = arm.key[v.slot as usize] as usize;
-                            let t = unsafe { (*base.key.add(k)).typid };
+                            let t = base_keys[k].typid;
                             dyn_vec.push(OuterDynOut {
                                 out_idx: i as u8,
                                 src_idx: k as u8,
@@ -176,33 +183,34 @@ pub(crate) unsafe fn two_outer_fill_outputs(
     av_valid: u32,
     out: &mut OuterOutputs,
 ) {
-    let vals_ptr = out.values.as_mut_ptr();
-    let nulls_ptr = out.nulls.as_mut_ptr();
     // SAFETY: `d.out_idx < SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS` and `d.src_idx` is in-bounds.
     unsafe {
+        let dw_s = opt_slice(dw, SIFT_AGG_MAX_KEYS);
+        let words_s = opt_slice(words, SIFT_AGG_MAX_KEYS);
+        let av_s = opt_slice(av, STREAM_MAX_AGGS);
         for d in &out.dyn_outs {
             let i = usize::from(d.out_idx);
             let s = usize::from(d.src_idx);
             if d.is_key {
                 let is_n = ((kv >> s) & 1) == 0;
-                *nulls_ptr.add(i) = is_n;
+                out.nulls[i] = is_n;
                 if !is_n && d.is_int {
-                    let w = if !dw.is_null() {
-                        *dw.add(s)
+                    let w = if !dw_s.is_empty() {
+                        dw_s[s]
                     } else {
-                        two_stream_word(&**words.add(s), d.typid, row)
+                        two_stream_word(&*words_s[s], d.typid, row)
                     };
-                    *vals_ptr.add(i) = w as usize;
+                    out.values[i] = w as usize;
                 }
             } else {
                 let is_n = ((av_valid >> s) & 1) == 0;
                 let val = if d.is_avg {
-                    (*av.add(s)).avg.to_bits() as usize
+                    av_s[s].avg.to_bits() as usize
                 } else {
-                    (*av.add(s)).count as usize
+                    av_s[s].count as usize
                 };
-                *nulls_ptr.add(i) = is_n;
-                *vals_ptr.add(i) = val;
+                out.nulls[i] = is_n;
+                out.values[i] = val;
             }
         }
     }
@@ -236,22 +244,22 @@ unsafe fn build_kvecs(
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let s = &*(*p.plan).outer;
+        let plan = &*p.plan;
+        let s = &*plan.outer;
+        let s_keys = opt_slice(s.key, s.nkeys.max(0) as usize);
         assert!(n <= VEC_LEN);
-        for k in 0..(s.nkeys.max(0) as usize) {
-            let t = (*s.key.add(k)).typid;
+        for (k, sk) in s_keys.iter().enumerate() {
+            let t = sk.typid;
             let vt = vec_type_of_oid(t);
             let src = p.key_source[k];
             let mut av = true;
             let data = storage[k * VEC_LEN..][..VEC_LEN]
                 .as_mut_ptr()
                 .cast::<c_void>();
-            let gp = groups.as_ptr();
-            let gidx_ptr = gidx.map_or(ptr::null(), |g| g.as_ptr());
             #[inline(always)]
             unsafe fn fill_kvec_col<T: Copy>(
-                gp: *const StreamOuterGroup,
-                gidx_ptr: *const u16,
+                groups: &[StreamOuterGroup],
+                gidx: Option<&[u16]>,
                 n: usize,
                 k: usize,
                 kvalid: &mut [u64; VEC_WORDS],
@@ -260,38 +268,32 @@ unsafe fn build_kvecs(
                 zero: T,
                 mut map_word: impl FnMut(i64) -> Result<T, sift_host::SiftError>,
             ) -> Result<(), sift_host::SiftError> {
-                // SAFETY: caller guarantees `gp`, `gidx_ptr`, and `out` cover `n` rows, and `k < SIFT_AGG_MAX_KEYS`.
-                unsafe {
-                    let (kv_ptr, kbit, has_gidx) =
-                        (kvalid.as_mut_ptr(), 1u32 << k, !gidx_ptr.is_null());
-                    for r in 0..n {
-                        let gi = if has_gidx {
-                            usize::from(*gidx_ptr.add(r))
-                        } else {
-                            r
-                        };
-                        let group = &*gp.add(gi);
-                        if (group.key_valid & kbit) == 0 {
-                            if *av {
-                                kvalid[..n.div_ceil(64)].fill(u64::MAX);
-                                if n & 63 != 0 {
-                                    *kv_ptr.add(n >> 6) = (1u64 << (n & 63)) - 1;
-                                }
-                                *av = false;
+                // SAFETY: caller guarantees `out` covers `n` rows, and `k < SIFT_AGG_MAX_KEYS`.
+                let out_s = unsafe { opt_slice_mut(out, n) };
+                let kbit = 1u32 << k;
+                for (r, slot) in out_s.iter_mut().enumerate() {
+                    let gi = gidx.map_or(r, |g| usize::from(g[r]));
+                    let group = &groups[gi];
+                    if (group.key_valid & kbit) == 0 {
+                        if *av {
+                            kvalid[..n.div_ceil(64)].fill(u64::MAX);
+                            if n & 63 != 0 {
+                                kvalid[n >> 6] = (1u64 << (n & 63)) - 1;
                             }
-                            *kv_ptr.add(r >> 6) &= !(1u64 << (r & 63));
-                            out.add(r).write(zero);
-                        } else {
-                            out.add(r).write(map_word(*group.key.as_ptr().add(k))?);
+                            *av = false;
                         }
+                        kvalid[r >> 6] &= !(1u64 << (r & 63));
+                        *slot = zero;
+                    } else {
+                        *slot = map_word(group.key[k])?;
                     }
                 }
                 Ok(())
             }
             match vt {
                 SVEC_I32 => fill_kvec_col(
-                    gp,
-                    gidx_ptr,
+                    groups,
+                    gidx,
                     n,
                     k,
                     &mut kvalid[k],
@@ -301,8 +303,8 @@ unsafe fn build_kvecs(
                     |w| Ok(w as i32),
                 )?,
                 SVEC_BOOL => fill_kvec_col(
-                    gp,
-                    gidx_ptr,
+                    groups,
+                    gidx,
                     n,
                     k,
                     &mut kvalid[k],
@@ -315,8 +317,8 @@ unsafe fn build_kvecs(
                     let mut codes_seen = [-1i64; 64];
                     let mut views = [CSiftStrView::empty(); 64];
                     fill_kvec_col(
-                        gp,
-                        gidx_ptr,
+                        groups,
+                        gidx,
                         n,
                         k,
                         &mut kvalid[k],
@@ -343,8 +345,8 @@ unsafe fn build_kvecs(
                     )?
                 }
                 SVEC_DATUM => fill_kvec_col(
-                    gp,
-                    gidx_ptr,
+                    groups,
+                    gidx,
                     n,
                     k,
                     &mut kvalid[k],
@@ -360,8 +362,8 @@ unsafe fn build_kvecs(
                     },
                 )?,
                 _ => fill_kvec_col(
-                    gp,
-                    gidx_ptr,
+                    groups,
+                    gidx,
                     n,
                     k,
                     &mut kvalid[k],
@@ -473,7 +475,8 @@ pub(crate) unsafe fn two_outer_emit_table(
             return Ok(());
         }
         let p = &*p_raw;
-        let s = &*(*p.plan).outer;
+        let plan = &*p.plan;
+        let s = &*plan.outer;
         let nkeys = s.nkeys.max(0) as usize;
         let sc = match scratch {
             Some(sc) if sc.storage.len() >= nkeys * VEC_LEN => sc,
@@ -495,49 +498,46 @@ pub(crate) unsafe fn two_outer_emit_table(
             return Ok(());
         }
         let mut m = p.distinct;
-        let mut dbuf_i64 = [core::mem::MaybeUninit::<i64>::uninit(); VEC_LEN];
-        let mut dbuf_i32 = [core::mem::MaybeUninit::<i32>::uninit(); VEC_LEN];
-        let mut gidx = [core::mem::MaybeUninit::<u16>::uninit(); VEC_LEN];
+        let mut dbuf_i64 = [0i64; VEC_LEN];
+        let mut dbuf_i32 = [0i32; VEC_LEN];
+        let mut gidx = [0u16; VEC_LEN];
         let nvalues = values.len();
         let single_dist = p.distinct.count_ones() == 1;
-        let gidx_ptr = gidx.as_mut_ptr().cast::<u16>();
-        let d32_ptr = dbuf_i32.as_mut_ptr().cast::<i32>();
-        let d64_ptr = dbuf_i64.as_mut_ptr().cast::<i64>();
+        let s_aggs = opt_slice(s.agg, s.naggs.max(0) as usize);
         while m != 0 {
             let j = m.trailing_zeros() as usize;
             m &= m - 1;
-            let dt = (*s.agg.add(j)).arg.typid;
+            let dt = s_aggs[j].arg.typid;
             let dvt = vec_type_of_oid(dt);
             let is_i32 = dvt == SVEC_I32;
             let mut n = 0usize;
             for (i, d) in values.iter().enumerate() {
                 if single_dist || usize::from(d.agg) == j {
-                    *gidx_ptr.add(n) = d.group;
+                    gidx[n] = d.group;
                     let w = outer_datum_word(dt, d.value);
                     if is_i32 {
-                        *d32_ptr.add(n) = w as i32;
+                        dbuf_i32[n] = w as i32;
                     } else {
-                        *d64_ptr.add(n) = w;
+                        dbuf_i64[n] = w;
                     }
                     n += 1;
                 }
                 if n > 0 && (n == VEC_LEN || i + 1 == nvalues) {
                     let mut dv = CSiftVec::default();
                     dv.data = if is_i32 {
-                        d32_ptr.cast()
+                        dbuf_i32.as_mut_ptr().cast()
                     } else {
-                        d64_ptr.cast()
+                        dbuf_i64.as_mut_ptr().cast()
                     };
                     dv.len = n as u16;
                     dv.all_valid = true;
                     dv.dense = true;
                     dv.r#type = dvt;
-                    let gidx_init = crate::guard::opt_slice(gidx_ptr, n);
                     sc.merge_into(
                         p,
                         fold,
                         groups,
-                        Some(gidx_init),
+                        Some(&gidx[..n]),
                         n,
                         codes,
                         ptr::null(),
@@ -580,7 +580,7 @@ pub(crate) unsafe fn two_cov_batch_view(
     if u.two_cov.is_null() || b.part.is_null() || u.cov_date_col < 0 {
         return;
     }
-    let pgen = unsafe { (*b.part).part_gen };
+    let pgen = unsafe { (&*b.part).part_gen };
     if !u.cov_cache_valid || u.cov_cache_gen != pgen || u.cov_cache_g != b.granule {
         u.cov_cache_gen = pgen;
         u.cov_cache_g = b.granule;
@@ -591,14 +591,15 @@ pub(crate) unsafe fn two_cov_batch_view(
     if e_p.is_null() {
         return;
     }
-    let (e, all_mask) = unsafe { (&*e_p, (*u.two_cov).all_arms_mask) };
+    let (e, all_mask) = unsafe { (&*e_p, (&*u.two_cov).all_arms_mask) };
     if e.whole_granule || e.nmonths == 0 {
         out.whole_skip = e.whole_granule && (e.arm_mask & all_mask) == all_mask;
         return;
     }
     out.active = true;
-    let pcol = unsafe { *u.pcol.add(u.cov_date_col as usize) } as usize;
-    out.date_vec = unsafe { b.col.add(pcol) };
+    let cdc = u.cov_date_col as usize;
+    let pcol = unsafe { opt_slice(u.pcol, cdc + 1)[cdc] } as usize;
+    out.date_vec = unsafe { &opt_slice(b.col, pcol + 1)[pcol] };
     out.day_lo = e.day_lo;
     out.day_hi = e.day_hi;
     out.nmonths = e.nmonths;
@@ -629,8 +630,8 @@ pub(crate) unsafe fn two_par_plan_info(
     out.max_rows =
         unsafe { crate::c::sift_host_limit_get(c"float_sum_rows".as_ptr(), 137_438_953_472) };
     out.outer_aggs_ok = true;
-    for j in 0..(outer.naggs.max(0) as usize) {
-        let k = unsafe { (*outer.agg.add(j)).kind };
+    for ag in unsafe { opt_slice(outer.agg, outer.naggs.max(0) as usize) } {
+        let k = ag.kind;
         if k != sift_abi::agg::SAGG_AVG
             && k != sift_abi::agg::SAGG_SUM
             && k != sift_abi::agg::SAGG_COUNT
@@ -640,16 +641,22 @@ pub(crate) unsafe fn two_par_plan_info(
             out.outer_aggs_ok = false;
         }
     }
-    for j in 0..(spec.naggs.max(0) as usize) {
-        if unsafe { (*spec.agg.add(j)).kind } == sift_abi::agg::SAGG_AVG {
+    for (j, ag) in unsafe { opt_slice(spec.agg, spec.naggs.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
+        if ag.kind == sift_abi::agg::SAGG_AVG {
             out.averages |= 1u32 << j;
         }
     }
-    if !op_raw.is_null() {
-        out.outer_disjoint = unsafe { (*op_raw).disjoint };
+    if let Some(op) = unsafe { op_raw.as_ref() } {
+        out.outer_disjoint = op.disjoint;
     }
-    for k in 0..(spec.nkeys.max(0) as usize) {
-        out.key_typid[k] = unsafe { (*spec.key.add(k)).typid };
+    for (k, kc) in unsafe { opt_slice(spec.key, spec.nkeys.max(0) as usize) }
+        .iter()
+        .enumerate()
+    {
+        out.key_typid[k] = kc.typid;
     }
     out.roots = plan.roots;
     out.children = plan.children;
@@ -734,28 +741,35 @@ pub(crate) unsafe fn two_par_eval_filters(
     unsafe {
         let (plan, bs) = (&*plan_raw, &*bs_raw);
         let spec = plan.base_spec();
-        let fvec_off = (2 * spec.naggs) as usize;
-        for j in 0..(spec.naggs.max(0) as usize) {
-            let dst = keep_out.add(j * VEC_WORDS);
+        let naggs = spec.naggs.max(0) as usize;
+        let fvec_off = 2 * naggs;
+        let keep_s = opt_slice_mut(keep_out, naggs * VEC_WORDS);
+        for j in 0..naggs {
+            let dst = &mut keep_s[j * VEC_WORDS..(j + 1) * VEC_WORDS];
             if plan.filter[j].npred > 0 {
                 sift_clause_eval(
                     &plan.filter[j],
-                    args.add(fvec_off),
+                    args.byte_add(fvec_off * size_of::<*mut CSiftVec>()),
                     u32::from(bs.n_raw),
                     bs.mask.as_ptr(),
-                    dst,
+                    dst.as_mut_ptr(),
                 );
             } else {
-                sift_pg_base::guard::copy_opt(bs.mask.as_ptr(), dst, VEC_WORDS);
+                dst.copy_from_slice(&bs.mask);
             }
         }
         let id_k = plan.base().id as usize;
-        let id_v = &**keys.add(id_k);
+        let id_v = &*opt_slice(keys, id_k + 1)[id_k];
         let id_type = if ((coded >> id_k) & 1) != 0 {
             UN_OID_INT8
         } else {
-            (*spec.key.add(id_k)).typid
+            opt_slice(spec.key, spec.nkeys.max(0) as usize)[id_k].typid
         };
+        let nraw = usize::from(bs.n_raw);
+        let rows_s = opt_slice_mut(rows_out, nraw);
+        let fstart_s = opt_slice_mut(fstart_out, nraw + 1);
+        let fid_s = opt_slice_mut(fid_out, nraw);
+        let fvalid_s = opt_slice_mut(fvalid_out, nraw);
         let mut n = 0usize;
         let mut nf = 0usize;
         let mut push_row = |row: u16| {
@@ -765,14 +779,14 @@ pub(crate) unsafe fn two_par_eval_filters(
             } else {
                 0
             };
-            if nf == 0 || v != *fvalid_out.add(nf - 1) || id != *fid_out.add(nf - 1) {
-                *fstart_out.add(nf) = n as u16;
-                *fid_out.add(nf) = id;
-                *fvalid_out.add(nf) = v;
+            if nf == 0 || v != fvalid_s[nf - 1] || id != fid_s[nf - 1] {
+                fstart_s[nf] = n as u16;
+                fid_s[nf] = id;
+                fvalid_s[nf] = v;
 
                 nf += 1;
             }
-            *rows_out.add(n) = row;
+            rows_s[n] = row;
             n += 1;
         };
         if bs.has_sel {
@@ -794,7 +808,7 @@ pub(crate) unsafe fn two_par_eval_filters(
                 }
             }
         }
-        *fstart_out.add(nf) = n as u16;
+        fstart_s[nf] = n as u16;
         *nraw_out = bs.n_raw;
         *n_out = n as u16;
         *nf_out = nf as u16;

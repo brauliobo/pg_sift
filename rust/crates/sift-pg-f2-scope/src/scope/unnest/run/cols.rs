@@ -8,7 +8,6 @@ use crate::scope::store::dims::rt::col_def_is_present;
 use crate::shared::{CColDef, CSiftF2ElemStream, CSiftF2ExtBatch};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_abi::agg::{SVEC_F64, SVEC_I64};
 use sift_abi::handles::UnRun;
 use sift_host::SiftError;
@@ -424,13 +423,12 @@ pub unsafe extern "C" fn sift_f2_unnest_close(u_ptr: *mut UnRun) {
         xtest_close_inner(u);
         dict_close_inner(u);
         if !u.pipe.is_null() {
-            (*u.stats).dim_probes += (*u.pipe).dim_probes;
+            (&mut *u.stats).dim_probes += (&*u.pipe).dim_probes;
         }
         if !u.star.is_null() {
             sift_agg_star_scan_end(u.star.cast(), u.pipe);
         } else if !u.pipe.is_null() {
-            let mut eb = SiftErrBuf::uninit_header();
-            let _ = sift_rs_pipe_finish(u.pipe, eb.as_mut_ptr());
+            let _ = crate::call_host_ptr(|eb| sift_rs_pipe_finish(u.pipe, eb));
         }
         sift_agg_vet_end((&raw mut u.vet).cast());
         crate::host::sift_agg_vis_free(u.vis.as_mut_ptr().cast());

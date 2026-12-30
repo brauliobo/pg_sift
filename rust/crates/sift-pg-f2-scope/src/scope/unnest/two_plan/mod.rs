@@ -116,7 +116,10 @@ impl StreamPlan {
     }
     #[inline]
     pub fn base_spec(&self) -> &CSiftAggSpec {
-        unsafe { &*(*self.base().state).spec }
+        unsafe {
+            let st = &*self.base().state;
+            &*st.spec
+        }
     }
 }
 #[derive(Clone, Debug)]
@@ -197,7 +200,7 @@ pub unsafe fn sift_agg_group_free(g: *mut sift_abi::handles::SiftAggGroup) {
 }
 #[inline]
 pub(crate) fn stream_rank(spec: &CSiftAggSpec) -> c_int {
-    unsafe { (*spec.ext).ndims * 33 + spec.nkeys }
+    unsafe { (&*spec.ext).ndims * 33 + spec.nkeys }
 }
 #[inline]
 pub(crate) unsafe fn same_scan_exprs(a: *mut sift_abi::PgList, b: *mut sift_abi::PgList) -> bool {
@@ -312,26 +315,34 @@ unsafe fn bounded_shift(
         }
         let dr = &*dim;
         let pay = c.slot as usize;
-        for i in 0..(dr.nrows as usize) {
+        let nrows = dr.nrows as usize;
+        let dnull = opt_slice(dr.dnull[pay], nrows.div_ceil(64));
+        let col_idx = dr.shape.nkeys as usize + pay;
+        let nc = opt_slice(dr.null[col_idx], nrows);
+        let col_s = opt_slice(dr.col[col_idx], nrows);
+        for i in 0..nrows {
             let is_null = if dr.dense {
-                !dr.dnull[pay].is_null() && (((*dr.dnull[pay].add(i >> 6)) >> (i & 63)) & 1) != 0
+                !dnull.is_empty() && ((dnull[i >> 6] >> (i & 63)) & 1) != 0
             } else {
-                let nc = dr.null[dr.shape.nkeys as usize + pay];
-                !nc.is_null() && *nc.add(i) != 0
+                !nc.is_empty() && nc[i] != 0
             };
             if is_null {
                 continue;
             }
             let off = if dr.dense {
-                dr.dpay[pay].cast::<u64>().add(i).read_unaligned()
+                dr.dpay[pay]
+                    .cast::<u8>()
+                    .byte_add(i * 8)
+                    .cast::<u64>()
+                    .read_unaligned()
             } else {
-                *dr.col[dr.shape.nkeys as usize + pay].add(i)
+                col_s[i]
             } as usize;
-            let iv_ptr = dr.arena.cast::<u8>().add(off);
+            let iv_bytes = opt_slice(dr.arena.cast::<u8>().byte_add(off), 16);
             let (it, id, im) = (
-                ptr::read_unaligned(iv_ptr.cast::<i64>()),
-                ptr::read_unaligned(iv_ptr.add(8).cast::<i32>()),
-                ptr::read_unaligned(iv_ptr.add(12).cast::<i32>()),
+                i64::from_ne_bytes(iv_bytes[0..8].try_into().unwrap_or([0; 8])),
+                i32::from_ne_bytes(iv_bytes[8..12].try_into().unwrap_or([0; 4])),
+                i32::from_ne_bytes(iv_bytes[12..16].try_into().unwrap_or([0; 4])),
             );
             let finite = it != i64::MAX && it != i64::MIN;
             if !date_range_safe(dim, base, im, id, it, finite) {
@@ -772,7 +783,7 @@ pub(crate) unsafe fn two_stream_arm_inner(
         if arm.id < 0 || arm.id >= spec.nkeys {
             return Ok(());
         }
-        let id = &*spec.key.add(arm.id as usize);
+        let id = &opt_slice(spec.key, spec.nkeys as usize)[arm.id as usize];
         for ag in opt_slice(spec.agg, spec.naggs as usize) {
             if ag.kind == sift_abi::agg::SAGG_COUNT && !agg_col_same(&ag.arg, id) {
                 return Ok(());
@@ -793,38 +804,41 @@ pub(crate) fn two_stream_match_inner(plan: &mut StreamPlan) -> bool {
     unsafe {
         let bs = &*plan.base().state;
         let (b, bp) = (&*bs.sources, &*bs.spec);
-        let br = bp.route.cast::<CSiftAggScopeRoute>();
-        let b_star = !br.is_null() && (*br).keys.is_null();
-        let base_id_col = &*bp.key.add(plan.base().id as usize);
+        let br = bp.route.cast::<CSiftAggScopeRoute>().as_ref();
+        let b_star = br.is_some_and(|r| r.keys.is_null());
+        let base_id_col = &opt_slice(bp.key, bp.nkeys as usize)[plan.base().id as usize];
+        let bp_ext = &*bp.ext;
         let narms = plan.arms.len();
         for a in 0..narms {
             let ast = &*plan.arms[a].state;
             let (s, p) = (&*ast.sources, &*ast.spec);
-            let r = p.route.cast::<CSiftAggScopeRoute>();
-            let s_star = !r.is_null() && (*r).keys.is_null();
+            let r = p.route.cast::<CSiftAggScopeRoute>().as_ref();
+            let s_star = r.is_some_and(|rr| rr.keys.is_null());
             let sr = s_star && b_star && p.marker.is_null() && bp.marker.is_null();
             let route_eq = if sr {
-                (*r).summary_oid == (*br).summary_oid && (*r).ord == (*br).ord
+                matches!((r, br), (Some(rr), Some(brr)) if rr.summary_oid == brr.summary_oid && rr.ord == brr.ord)
             } else {
                 s.router.is_null() == b.router.is_null()
                     && (s.router.is_null()
-                        || (!r.is_null()
-                            && !br.is_null()
-                            && (*r).summary_oid == (*br).summary_oid
-                            && (*r).ord == (*br).ord
-                            && (*r).keys.is_null() == (*br).keys.is_null()
-                            && t_pg_node_pred((*r).keys.cast(), (*br).keys.cast(), 0)))
+                        || matches!(
+                            (r, br),
+                            (Some(rr), Some(brr))
+                                if rr.summary_oid == brr.summary_oid
+                                    && rr.ord == brr.ord
+                                    && rr.keys.is_null() == brr.keys.is_null()
+                                    && t_pg_node_pred(rr.keys.cast(), brr.keys.cast(), 0)
+                        ))
             };
             let same_src = s.heap == b.heap
                 && s.index == b.index
                 && same_spec_rows(p, bp)
                 && s_star == b_star
                 && route_eq;
-            let arm_id_col = &*p.key.add(plan.arms[a].id as usize);
+            let arm_id_col = &opt_slice(p.key, p.nkeys as usize)[plan.arms[a].id as usize];
             if !same_src
                 || p.naggs != bp.naggs
                 || p.nfcols != bp.nfcols
-                || { (*p.ext).ndims > (*bp.ext).ndims }
+                || (&*p.ext).ndims > bp_ext.ndims
                 || !agg_col_same(arm_id_col, base_id_col)
             {
                 plan.arms.truncate(a);

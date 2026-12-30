@@ -19,6 +19,7 @@ use sift_abi::agg::{
 use sift_f2_agg::two_scope::exec::fsum_of_double;
 use sift_pg_base::abi::consts_shared::{SSC_F64, SSC_STR};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_par::sift_err_fill;
 use sift_planner::unnest_exec::CSiftUnnestCursor;
@@ -35,7 +36,7 @@ fn slot_to_src(u: &CUnRun, ps: c_int, typid: u32) -> Option<CUnParSrc> {
             return None;
         }
         if ps < u.ncols {
-            if (*u.cols.add(ps as usize)).json {
+            if opt_slice(u.cols, u.ncols as usize)[ps as usize].json {
                 return None;
             }
             return Some(CUnParSrc {
@@ -149,10 +150,10 @@ pub(super) fn build_par_plan(
     for d in 0..(x.ndims as usize) {
         let xd = &x.dim[d];
         let dp = p.dim[d];
-        if dp.is_null() {
+        let Some(dim_ref) = (unsafe { dp.as_ref() }) else {
             return None;
-        }
-        let mode = unsafe { (*dp).shape.mode };
+        };
+        let mode = dim_ref.shape.mode;
         if (mode != UN_J_LEFT_EQUI && mode != UN_J_INNER_EQUI)
             || !x.on[d].is_null()
             || !p.found[d].is_null()
@@ -197,7 +198,8 @@ pub(super) fn build_par_plan(
             plan.parent_dim_mask |= 1u32 << d;
         }
     }
-    for (i, c) in unsafe { sift_pg_base::guard::opt_slice(sp.key, sp.nkeys as usize) }
+    let key_slots = unsafe { opt_slice(p.key_slot, sp.nkeys as usize) };
+    for (i, c) in unsafe { opt_slice(sp.key, sp.nkeys as usize) }
         .iter()
         .enumerate()
     {
@@ -205,8 +207,7 @@ pub(super) fn build_par_plan(
         if unsafe { sift_agg_key_generic(u.spec, c) } {
             return None;
         }
-        let ks = unsafe { *p.key_slot.add(i) };
-        plan.key[i] = slot_to_src(u, ks, c.typid)?;
+        plan.key[i] = slot_to_src(u, key_slots[i], c.typid)?;
         if cls == UN_CLS_TEXT {
             sh.gs.strs |= 1u32 << i;
         } else if !is_int_cls(c.typid) {
@@ -218,7 +219,8 @@ pub(super) fn build_par_plan(
     let max_sums = unsafe {
         crate::c::sift_host_limit_get(c"par_group_sums".as_ptr(), GROUP_SUM_SLOTS as i64)
     } as i32;
-    for (j, a) in unsafe { sift_pg_base::guard::opt_slice(sp.agg, sp.naggs as usize) }
+    let arg_slots = unsafe { opt_slice(p.arg_slot, sp.naggs as usize) };
+    for (j, a) in unsafe { opt_slice(sp.agg, sp.naggs as usize) }
         .iter()
         .enumerate()
     {
@@ -234,8 +236,7 @@ pub(super) fn build_par_plan(
         if a.kind == SAGG_COUNT_STAR {
             continue;
         }
-        let asl = unsafe { *p.arg_slot.add(j) };
-        pa.src = slot_to_src(u, asl, a.arg.typid)?;
+        pa.src = slot_to_src(u, arg_slots[j], a.arg.typid)?;
         if a.kind == SAGG_COUNT {
             if sh.nsum + 1 > max_sums {
                 return None;
@@ -304,59 +305,92 @@ pub(crate) unsafe fn sift_f2_unnest_par_ok(u_ptr: *const CUnRun) -> bool {
     }
     build_par_plan(u_ptr.cast(), &mut sh).is_some()
 }
-fn dim_pay_read(dim: &CSiftStarDim, pay: usize, row: usize) -> (bool, i64, f64, CSiftStrRef) {
-    let is_null = if dim.dense {
-        let dnull = dim.dnull[pay];
-        !dnull.is_null() && ((unsafe { *dnull.add(row >> 6) } >> (row & 63)) & 1) != 0
-    } else {
-        let nc = dim.null[dim.shape.nkeys as usize + pay];
-        !nc.is_null() && unsafe { *nc.add(row) } != 0
+#[inline]
+fn read_typed_cell(data: *const u8, vtype: u32, idx: usize) -> (bool, i64, f64, CSiftStrRef) {
+    let empty = CSiftStrRef {
+        p: ptr::null(),
+        len: 0,
     };
-    if is_null {
-        return (
-            false,
-            0,
-            0.0,
-            CSiftStrRef {
-                p: ptr::null(),
-                len: 0,
-            },
-        );
+    unsafe {
+        let raw = opt_slice(data, (idx + 1) * 16);
+        match vtype {
+            SVEC_STRVIEW => {
+                let p: *const CSiftStrView = data.cast();
+                let svs = opt_slice(p, idx + 1);
+                (true, 0, 0.0, str_view_ref(&svs[idx]))
+            }
+            SVEC_F64 => {
+                let bytes: [u8; 8] = raw[idx * 8..idx * 8 + 8].try_into().unwrap_or([0; 8]);
+                (true, 0, f64::from_ne_bytes(bytes), empty)
+            }
+            SVEC_I32 => {
+                let bytes: [u8; 4] = raw[idx * 4..idx * 4 + 4].try_into().unwrap_or([0; 4]);
+                (true, i64::from(i32::from_ne_bytes(bytes)), 0.0, empty)
+            }
+            SVEC_BOOL => (true, i64::from(raw[idx]), 0.0, empty),
+            _ => {
+                let bytes: [u8; 8] = raw[idx * 8..idx * 8 + 8].try_into().unwrap_or([0; 8]);
+                (true, i64::from_ne_bytes(bytes), 0.0, empty)
+            }
+        }
     }
-    let bits = if dim.dense {
-        unsafe { sift_pg_agg_plan::plan::abi::star::star_dense_bits(dim, pay, row as u32) }
-    } else {
-        unsafe { *dim.col[dim.shape.nkeys as usize + pay].add(row) }
-    };
-    let cls = dim.shape.pcls[pay];
-    if cls == SSC_STR {
-        let len = if dim.dense {
-            unsafe { *dim.dlen[pay].add(row) }
+}
+fn dim_pay_read(dim: &CSiftStarDim, pay: usize, row: usize) -> (bool, i64, f64, CSiftStrRef) {
+    unsafe {
+        let is_null = if dim.dense {
+            let dnull = dim.dnull[pay];
+            let wi = row >> 6;
+            !dnull.is_null() && ((opt_slice(dnull, wi + 1)[wi] >> (row & 63)) & 1) != 0
         } else {
-            unsafe { *dim.len[dim.shape.nkeys as usize + pay].add(row) }
+            let nc = dim.null[dim.shape.nkeys as usize + pay];
+            !nc.is_null() && opt_slice(nc, row + 1)[row] != 0
         };
-        let p = unsafe { dim.arena.cast::<u8>().add(bits as usize) };
-        (true, 0, 0.0, CSiftStrRef { p, len })
-    } else if cls == SSC_F64 {
-        (
-            true,
-            0,
-            f64::from_bits(bits),
-            CSiftStrRef {
-                p: ptr::null(),
-                len: 0,
-            },
-        )
-    } else {
-        (
-            true,
-            bits as i64,
-            0.0,
-            CSiftStrRef {
-                p: ptr::null(),
-                len: 0,
-            },
-        )
+        if is_null {
+            return (
+                false,
+                0,
+                0.0,
+                CSiftStrRef {
+                    p: ptr::null(),
+                    len: 0,
+                },
+            );
+        }
+        let bits = if dim.dense {
+            sift_pg_agg_plan::plan::abi::star::star_dense_bits(dim, pay, row as u32)
+        } else {
+            opt_slice(dim.col[dim.shape.nkeys as usize + pay], row + 1)[row]
+        };
+        let cls = dim.shape.pcls[pay];
+        if cls == SSC_STR {
+            let len = if dim.dense {
+                opt_slice(dim.dlen[pay], row + 1)[row]
+            } else {
+                opt_slice(dim.len[dim.shape.nkeys as usize + pay], row + 1)[row]
+            };
+            let p = dim.arena.cast::<u8>().byte_add(bits as usize);
+            (true, 0, 0.0, CSiftStrRef { p, len })
+        } else if cls == SSC_F64 {
+            (
+                true,
+                0,
+                f64::from_bits(bits),
+                CSiftStrRef {
+                    p: ptr::null(),
+                    len: 0,
+                },
+            )
+        } else {
+            (
+                true,
+                bits as i64,
+                0.0,
+                CSiftStrRef {
+                    p: ptr::null(),
+                    len: 0,
+                },
+            )
+        }
     }
 }
 fn read_src_cell(
@@ -384,41 +418,14 @@ fn read_src_cell(
                 let code = if eidx == SIFT_UNNEST_NONE {
                     sl.dict_n as usize
                 } else {
-                    *sl.dict_codes.add(eidx as usize) as usize
+                    opt_slice(sl.dict_codes, eidx as usize + 1)[eidx as usize] as usize
                 };
                 let dk = s.slot as usize;
-                let vptr = sl.drv_valid[dk];
-                if (((*vptr.add(code >> 6)) >> (code & 63)) & 1) == 0 {
+                let wi = code >> 6;
+                if ((opt_slice(sl.drv_valid[dk], wi + 1)[wi] >> (code & 63)) & 1) == 0 {
                     return (false, 0, 0.0, empty);
                 }
-                let data = sl.drv_data[dk];
-                return match sl.drv_type[dk] {
-                    SVEC_STRVIEW => (
-                        true,
-                        0,
-                        0.0,
-                        str_view_ref(&*data.cast::<CSiftStrView>().add(code)),
-                    ),
-                    SVEC_F64 => (
-                        true,
-                        0,
-                        data.cast::<f64>().add(code).read_unaligned(),
-                        empty,
-                    ),
-                    SVEC_I32 => (
-                        true,
-                        i64::from(data.cast::<i32>().add(code).read_unaligned()),
-                        0.0,
-                        empty,
-                    ),
-                    SVEC_BOOL => (true, i64::from(*data.cast::<u8>().add(code)), 0.0, empty),
-                    _ => (
-                        true,
-                        data.cast::<i64>().add(code).read_unaligned(),
-                        0.0,
-                        empty,
-                    ),
-                };
+                return read_typed_cell(sl.drv_data[dk].cast(), sl.drv_type[dk], code);
             }
             UPS_DIM => {
                 let d = s.slot as usize;
@@ -430,54 +437,36 @@ fn read_src_cell(
             }
             _ => return (false, 0, 0.0, empty),
         };
-        let valid =
-            v.all_valid || v.valid.is_null() || (((*v.valid.add(idx >> 6)) >> (idx & 63)) & 1) != 0;
+        let wi = idx >> 6;
+        let valid = v.all_valid
+            || v.valid.is_null()
+            || ((opt_slice(v.valid, wi + 1)[wi] >> (idx & 63)) & 1) != 0;
         if !valid {
             return (false, 0, 0.0, empty);
         }
-        match v.r#type {
-            SVEC_STRVIEW => (
+        if v.r#type == SVEC_DICT32 {
+            let d = &*v.dict.cast::<CSiftGranuleDict>();
+            let code = v
+                .data
+                .cast::<u8>()
+                .byte_add(idx * 4)
+                .cast::<u32>()
+                .read_unaligned() as usize;
+            let doff = opt_slice(d.off, code + 2);
+            let off0 = doff[code] as usize;
+            let off1 = doff[code + 1] as usize;
+            let ptr = d.bytes.cast::<u8>().byte_add(off0);
+            return (
                 true,
                 0,
                 0.0,
-                str_view_ref(&*v.data.cast::<CSiftStrView>().add(idx)),
-            ),
-            SVEC_DICT32 => {
-                let d = &*v.dict.cast::<CSiftGranuleDict>();
-                let code = v.data.cast::<u32>().add(idx).read_unaligned() as usize;
-                let off0 = (*d.off.add(code)) as usize;
-                let off1 = (*d.off.add(code + 1)) as usize;
-                let ptr = d.bytes.cast::<u8>().add(off0);
-                (
-                    true,
-                    0,
-                    0.0,
-                    CSiftStrRef {
-                        p: ptr,
-                        len: (off1 - off0) as u32,
-                    },
-                )
-            }
-            SVEC_F64 => (
-                true,
-                0,
-                v.data.cast::<f64>().add(idx).read_unaligned(),
-                empty,
-            ),
-            SVEC_I32 => (
-                true,
-                i64::from(v.data.cast::<i32>().add(idx).read_unaligned()),
-                0.0,
-                empty,
-            ),
-            SVEC_BOOL => (true, i64::from(*v.data.cast::<u8>().add(idx)), 0.0, empty),
-            _ => (
-                true,
-                v.data.cast::<i64>().add(idx).read_unaligned(),
-                0.0,
-                empty,
-            ),
+                CSiftStrRef {
+                    p: ptr,
+                    len: (off1 - off0) as u32,
+                },
+            );
         }
+        read_typed_cell(v.data, v.r#type, idx)
     }
 }
 fn finish_probe_vec(
@@ -530,27 +519,36 @@ fn build_probe_vec(
                 return false;
             }
             let is_str = ke.r#type == SVEC_STRVIEW;
+            let ncodes = sl.dict_n as usize + 1;
+            let ke_valid = opt_slice(ke.valid, ncodes.div_ceil(64));
+            let dict_codes = opt_slice(sl.dict_codes, sl.base.nelems as usize);
             for i in 0..m {
                 let e = w.eidx[i];
                 let code = if e == SIFT_UNNEST_NONE {
                     sl.dict_n as usize
                 } else {
-                    *sl.dict_codes.add(e as usize) as usize
+                    dict_codes[e as usize] as usize
                 };
-                if ((*ke.valid.add(code >> 6) >> (code & 63)) & 1) != 0 {
+                if ((ke_valid[code >> 6] >> (code & 63)) & 1) != 0 {
                     w.dkey_valid[k][i >> 6] |= 1u64 << (i & 63);
                     if is_str {
-                        w.dkey_s[k][i] = *ke.data.cast::<CSiftStrView>().add(code);
+                        let ke_svs_p: *const CSiftStrView = ke.data.cast();
+                        w.dkey_s[k][i] = opt_slice(ke_svs_p, ncodes)[code];
                     } else if ke.r#type == SVEC_I32 {
-                        w.dkey_i[k][i] =
-                            i64::from(ke.data.cast::<i32>().add(code).read_unaligned());
+                        w.dkey_i[k][i] = i64::from(
+                            ke.data
+                                .cast::<u8>()
+                                .byte_add(code * 4)
+                                .cast::<i32>()
+                                .read_unaligned(),
+                        );
                     } else if ke.r#type == SVEC_BOOL {
-                        w.dkey_i[k][i] = i64::from(*ke.data.cast::<u8>().add(code));
+                        w.dkey_i[k][i] = i64::from(opt_slice(ke.data.cast::<u8>(), ncodes)[code]);
                     } else {
                         let mut val = 0i64;
                         let cp = ke.width.min(8);
                         sift_pg_base::guard::copy_opt(
-                            ke.data.cast::<u8>().add(code * ke.width),
+                            ke.data.cast::<u8>().byte_add(code * ke.width),
                             (&raw mut val).cast::<u8>(),
                             cp,
                         );
@@ -600,12 +598,16 @@ unsafe fn star_probe_check_multi(
         sift_rs_star_probe(&*dim_p, &pr, out_match);
         let dim = &*dim_p;
         if !dim.unique_keys {
-            for i in 0..(n as usize) {
-                if ((*active.add(i >> 6) >> (i & 63)) & 1) != 0 {
-                    let m = *out_match.add(i);
-                    if m != 0 && *dim.next.add((m - 1) as usize) != 0 {
-                        return true;
-                    }
+            let nu = n as usize;
+            let active_s = opt_slice(active, nu.div_ceil(64));
+            let match_s = opt_slice(out_match, nu);
+            let next_s = opt_slice(dim.next, dim.nrows as usize);
+            for (i, &m) in match_s.iter().enumerate() {
+                if ((active_s[i >> 6] >> (i & 63)) & 1) != 0
+                    && m != 0
+                    && next_s[(m - 1) as usize] != 0
+                {
+                    return true;
                 }
             }
         }
@@ -697,15 +699,19 @@ pub(super) fn par_gen_fill(
                         set_worker_err(err, SIFT_ERR_SERIAL, c"missing dict dim".as_ptr());
                         return false;
                     }
+                    let ncodes = sl.dict_n as usize + 1;
+                    let dict_codes = opt_slice(sl.dict_codes, sl.base.nelems as usize);
+                    let dim_rows = opt_slice(sl.dim_row[d], ncodes);
+                    let dim_multis = opt_slice(sl.dim_multi[d], ncodes);
                     for i in 0..m {
                         let e = w.eidx[i];
                         let code = if e == SIFT_UNNEST_NONE {
                             sl.dict_n as usize
                         } else {
-                            *sl.dict_codes.add(e as usize) as usize
+                            dict_codes[e as usize] as usize
                         };
-                        w.match_buf[d][i] = *sl.dim_row[d].add(code);
-                        if *sl.dim_multi[d].add(code) != 0 {
+                        w.match_buf[d][i] = dim_rows[code];
+                        if dim_multis[code] != 0 {
                             set_worker_err(
                                 err,
                                 SIFT_ERR_SERIAL,

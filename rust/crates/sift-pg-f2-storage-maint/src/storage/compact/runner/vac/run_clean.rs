@@ -85,13 +85,10 @@ pub(crate) unsafe fn delta_work_remains(
     partition: *const CSiftPartitionEntry,
 ) -> bool {
     unsafe {
+        let part_ref = &*partition;
+        let spec_ref = &*spec;
         let mut entry: CSiftPartitionEntry = FromZeros::new_zeroed();
-        if !sift_manifest_find_entry(
-            rel,
-            (*partition).part_id,
-            (*partition).key_lo.as_ptr(),
-            &mut entry,
-        ) {
+        if !sift_manifest_find_entry(rel, part_ref.part_id, part_ref.key_lo.as_ptr(), &mut entry) {
             return false;
         }
         let (mut npages, mut flags, mut head) = (0u32, 0u16, 0u32);
@@ -100,8 +97,8 @@ pub(crate) unsafe fn delta_work_remains(
             return false;
         }
         !sift_f2v_rel_is_index(rel)
-            || !(*spec).preagg_decl.is_null()
-            || !(*spec).kll.is_null()
+            || !spec_ref.preagg_decl.is_null()
+            || !spec_ref.kll.is_null()
             || sift_f2_fold_due_raw(rel, npages, flags, entry.total_bytes)
     }
 }
@@ -127,11 +124,13 @@ pub(crate) unsafe extern "C" fn owed_lookup_compact(
         let cx =
             sift_mem_allocset_create(sift_f2d_current_mcxt(), c"sift owed compaction".as_ptr());
         let (mut written, mut folded) = (0u64, 0u64);
-        for i in 0..hdr.n.max(0) as usize {
+        let f_ref = &*f;
+        let entry_s = opt_slice(entries, hdr.n.max(0) as usize);
+        for e in entry_s {
             if sift_compact_foreground(
                 rel,
-                &(*f).spec,
-                entries.add(i),
+                &f_ref.spec,
+                e,
                 horizon,
                 cut,
                 cx,
@@ -333,7 +332,7 @@ pub(crate) unsafe fn end_run(v: *mut RunHostCtx, meta: &CSiftColMeta, lock_skipp
         stats.num_index_tuples = (meta.total_rows - meta.total_dead) as f64;
         sift_f2_say_vacuum(
             vr.tr,
-            (*vr.info).message_level,
+            (&*vr.info).message_level,
             stats.tuples_removed,
             lock_skipped,
         );
@@ -434,8 +433,9 @@ pub unsafe fn sift_compact_foreground(
                 pg_try(move || sift_mem_allocset_create(caller, c"sift compaction plan".as_ptr()))?;
             let _plan_owned =
                 crate::storage::compact::runner::pg_try::McxtOwnedGuard::new(plan_cx, false);
-            let part_id = (*initial).part_id;
-            let key_lo = (*initial).key_lo.as_ptr();
+            let init_ref = &*initial;
+            let part_id = init_ref.part_id;
+            let key_lo = init_ref.key_lo.as_ptr();
             pg_try_void(move || {
                 let _ = sift_part_lock_acquire(
                     rel,
@@ -517,7 +517,7 @@ pub(crate) unsafe fn sift_f2_vac_shrink_tail(
         }
         sift_maint_stage(SIFT_PHASE_RELOCATE as u32, 0, 0);
         let mut reloc_busy = false;
-        (*cursor).active = sift_f2_tail_relocate_ex(SiftF2TailRelocateExArgs {
+        (&mut *cursor).active = sift_f2_tail_relocate_ex(SiftF2TailRelocateExArgs {
             rel,
             store: sift_f2_store_open(rel),
             horizon,

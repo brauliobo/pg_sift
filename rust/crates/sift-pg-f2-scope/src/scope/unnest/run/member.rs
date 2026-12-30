@@ -9,7 +9,16 @@ use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_F64, SVEC_I64};
 use sift_abi::col::{SIFT_COLTAG_NONE, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE};
 use sift_host::SiftError;
-use sift_vec::VEC_WORDS;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_vec::{VEC_LEN, VEC_WORDS};
+#[inline]
+fn set_valid_bit(valid: &mut [u64], r: usize) {
+    valid[r >> 6] |= 1u64 << (r & 63);
+}
+#[inline]
+fn get_valid_bit(valid: &[u64], r: usize) -> bool {
+    ((valid[r >> 6] >> (r & 63)) & 1) != 0
+}
 pub(crate) unsafe fn grow_pg_array<T>(
     ptr_io: &mut *mut T,
     cap_io: &mut c_int,
@@ -32,7 +41,8 @@ pub(crate) unsafe fn grow_pg_array<T>(
     Ok(())
 }
 fn json_type(u: &CUnRun, i: usize) -> u32 {
-    let c = unsafe { &*u.cols.add(i) };
+    let cols = unsafe { opt_slice(u.cols, u.ncols.max(0) as usize) };
+    let c = &cols[i];
     if c.cls == UN_CLS_TEXT {
         UN_OID_TEXT
     } else {
@@ -41,7 +51,8 @@ fn json_type(u: &CUnRun, i: usize) -> u32 {
 }
 #[inline]
 fn json_held(u: &CUnRun, i: usize) -> bool {
-    let c = unsafe { &*u.cols.add(i) };
+    let cols = unsafe { opt_slice(u.cols, u.ncols.max(0) as usize) };
+    let c = &cols[i];
     c.cls == UN_CLS_I64 && !c.jint
 }
 pub(crate) unsafe fn json_column(
@@ -51,31 +62,36 @@ pub(crate) unsafe fn json_column(
     bs: &CSiftBatchSel,
 ) -> Result<(), SiftError> {
     unsafe {
-        let src = &*b.col.add(i);
+        let ncols = u.ncols.max(0) as usize;
+        let bcols = opt_slice(b.col, ncols);
+        let src = &bcols[i];
         let words = (b.n as usize).div_ceil(64);
         let w = sift_gather_width(src.r#type);
-        let (jdata, jvalid) = (*u.jdata.add(i), *u.jvalid.add(i));
+        let jdata = opt_slice(u.jdata, ncols)[i];
+        let jvalid_ptr = opt_slice(u.jvalid, ncols)[i];
         sift_pg_base::guard::copy_opt(
             src.data.cast::<u8>(),
             jdata.cast::<u8>(),
             (b.n as usize) * w,
         );
+        let jvalid = opt_slice_mut(jvalid_ptr, VEC_WORDS);
         if src.all_valid {
-            sift_pg_base::guard::opt_slice_mut(jvalid.cast::<u8>(), words * size_of::<u64>())
-                .fill(0xff);
+            jvalid[..words].fill(u64::MAX);
         } else {
-            sift_pg_base::guard::copy_opt(src.valid, jvalid, words);
+            let src_v = opt_slice(src.valid, words);
+            jvalid[..words].copy_from_slice(src_v);
         }
-        let col_cls = (*u.cols.add(i)).cls;
+        let col_cls = opt_slice(u.cols, ncols)[i].cls;
         let jtyp = json_type(u, i);
         let held_i = json_held(u, i);
-        let pcol_i = *u.pcol.add(i);
+        let pcol_i = opt_slice(u.pcol, ncols)[i];
         for wd in 0..words {
-            let mut bits = bs.mask[wd] & !*jvalid.add(wd);
+            let mut bits = bs.mask[wd] & !jvalid[wd];
             while bits != 0 {
                 let bit = bits.trailing_zeros() as usize;
                 bits &= bits - 1;
                 let r = (wd * 64 + bit) as u16;
+                let ru = r as usize;
                 let mut plen = 0u32;
                 let mut pay = ptr::null();
                 crate::call_host_ptr(|err| {
@@ -102,27 +118,40 @@ pub(crate) unsafe fn json_column(
                 if held_i && !pay.is_null() {
                     let mut hval = 0i64;
                     if sift_shred_held_int(pay, plen, &mut hval) {
-                        jdata.cast::<i64>().add(r as usize).write_unaligned(hval);
-                        *jvalid.add((r >> 6) as usize) |= 1u64 << (r & 63);
+                        jdata
+                            .cast::<u8>()
+                            .byte_add(ru * size_of::<i64>())
+                            .cast::<i64>()
+                            .write_unaligned(hval);
+                        set_valid_bit(jvalid, ru);
                     }
                 }
                 if res != UN_JX_VALUE {
                     continue;
                 }
                 if col_cls == UN_CLS_F64 {
-                    jdata.cast::<f64>().add(r as usize).write_unaligned(fval);
+                    jdata
+                        .cast::<u8>()
+                        .byte_add(ru * size_of::<f64>())
+                        .cast::<f64>()
+                        .write_unaligned(fval);
                 } else if col_cls == UN_CLS_TEXT {
-                    *jdata.cast::<CSiftStrView>().add(r as usize) =
-                        make_str_view(tptr.cast::<u8>(), tlen);
+                    let svs_p: *mut CSiftStrView = jdata.cast();
+                    let svs = opt_slice_mut(svs_p, VEC_LEN);
+                    svs[ru] = make_str_view(tptr.cast::<u8>(), tlen);
                 } else {
-                    jdata.cast::<i64>().add(r as usize).write_unaligned(ival);
+                    jdata
+                        .cast::<u8>()
+                        .byte_add(ru * size_of::<i64>())
+                        .cast::<i64>()
+                        .write_unaligned(ival);
                 }
-                *jvalid.add((r >> 6) as usize) |= 1u64 << (r & 63);
+                set_valid_bit(jvalid, ru);
             }
         }
-        let fv = &mut *u.fv.add(i);
+        let fv = &mut opt_slice_mut(u.fv, ncols)[i];
         fv.data = jdata.cast();
-        fv.valid = jvalid;
+        fv.valid = jvalid_ptr;
         fv.all_valid = false;
         Ok(())
     }
@@ -133,19 +162,20 @@ pub(crate) unsafe fn json_raise_col(
     r: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let c = &*u.cols.add(i);
+        let ncols = u.ncols.max(0) as usize;
+        let c = &opt_slice(u.cols, ncols)[i];
         if !c.json || !c.read || c.member || c.mask != 0 {
             return Ok(());
         }
-        let valid_bit = (*(*u.jvalid.add(i)).add((r >> 6) as usize) >> (r & 63)) & 1;
-        if valid_bit != 0 {
+        let jvalid = opt_slice(opt_slice(u.jvalid, ncols)[i], VEC_WORDS);
+        if get_valid_bit(jvalid, r as usize) {
             return Ok(());
         }
         if json_held(u, i) {
             return Ok(());
         }
         let jtyp = json_type(u, i);
-        let pcol_i = *u.pcol.add(i);
+        let pcol_i = opt_slice(u.pcol, ncols)[i];
         let mut plen = 0u32;
         let mut pay = ptr::null();
         crate::call_host_ptr(|err| {
@@ -187,8 +217,9 @@ pub(crate) unsafe fn member_col(
 ) -> Result<c_int, SiftError> {
     unsafe {
         let sch = &*r.schema;
+        let sch_cols = opt_slice(sch.cols, sch.ncols.max(0) as usize);
         let jl = (c.jleaf - 1) as usize;
-        let cdef = &*sch.cols.add(jl);
+        let cdef = &sch_cols[jl];
         let length = cdef.kind == UN_COLK_GROUP;
         let mut path = ptr::null_mut();
         let mut nm = ptr::null();
@@ -200,19 +231,13 @@ pub(crate) unsafe fn member_col(
         let mut map_id = 0i32;
         if !length && cdef.parent >= 0 {
             let group = i32::from(cdef.parent);
-            let mut found = -1i32;
-            for i in 0..(u.nmaps as usize) {
-                if (*u.map.add(i)).group == group {
-                    found = i as i32;
-                    break;
-                }
-            }
+            let mut found = opt_slice(u.map, u.nmaps.max(0) as usize)
+                .iter()
+                .position(|m| m.group == group)
+                .map_or(-1i32, |idx| idx as i32);
             if found < 0 {
                 let mut key_leaf = -1i32;
-                for (l, d) in sift_pg_base::guard::opt_slice(sch.cols, sch.ncols as usize)
-                    .iter()
-                    .enumerate()
-                {
+                for (l, d) in sch_cols.iter().enumerate() {
                     if i32::from(d.parent) == group {
                         let ps = sift_pg_base::cstr::cstr_bytes(d.path);
                         if ps.windows(4).any(|w| w == b"#key") {
@@ -225,7 +250,7 @@ pub(crate) unsafe fn member_col(
                 }
                 found = u.nmaps;
                 u.nmaps += 1;
-                *u.map.add(found as usize) = CUnMap {
+                opt_slice_mut(u.map, u.nmaps as usize)[found as usize] = CUnMap {
                     group,
                     key: key_leaf,
                     value: c.jleaf - 1,
@@ -234,15 +259,12 @@ pub(crate) unsafe fn member_col(
             map_id = 1 + found;
         }
         let leaf = if map_id > 0 {
-            (*u.map.add((map_id - 1) as usize)).group
+            opt_slice(u.map, u.nmaps.max(0) as usize)[(map_id - 1) as usize].group
         } else {
             c.jleaf - 1
         };
         let key_bytes = crate::guard::opt_slice(key.cast::<u8>(), klen as usize);
-        for (i, uc) in sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize)
-            .iter()
-            .enumerate()
-        {
+        for (i, uc) in opt_slice(u.cols, u.ncols as usize).iter().enumerate() {
             if uc.member
                 && uc.leaf == leaf
                 && uc.jsonb_cast == c.jsonb_cast
@@ -257,8 +279,8 @@ pub(crate) unsafe fn member_col(
         grow_cols(u)?;
         let idx = u.ncols;
         u.ncols += 1;
-        let ileaf = !length && map_id == 0 && (*sch.cols.add(leaf as usize)).store == UN_COLS_INT;
-        *u.cols.add(idx as usize) = CUnCol {
+        let ileaf = !length && map_id == 0 && sch_cols[leaf as usize].store == UN_COLS_INT;
+        opt_slice_mut(u.cols, u.ncols as usize)[idx as usize] = CUnCol {
             leaf,
             cls: crate::host::agg_class_of_oid(c.typid),
             json: true,
@@ -282,8 +304,12 @@ pub(crate) unsafe fn member_col(
 #[inline]
 fn put_match(u: &mut CUnRun, i: usize, r: u32, m: bool) {
     unsafe {
-        *(*u.jdata.add(i)).cast::<i64>().add(r as usize) = i64::from(m);
-        *(*u.jvalid.add(i)).add((r >> 6) as usize) |= 1u64 << (r & 63);
+        let ncols = u.ncols.max(0) as usize;
+        let jd_p: *mut i64 = opt_slice(u.jdata, ncols)[i].cast();
+        let jdata = opt_slice_mut(jd_p, VEC_LEN);
+        jdata[r as usize] = i64::from(m);
+        let jvalid = opt_slice_mut(opt_slice(u.jvalid, ncols)[i], VEC_WORDS);
+        set_valid_bit(jvalid, r as usize);
     }
 }
 unsafe fn put_member_val(
@@ -294,10 +320,10 @@ unsafe fn put_member_val(
     f: f64,
     pay: *const c_char,
     len: u32,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let c = *u.cols.add(i);
+        let ncols = u.ncols.max(0) as usize;
+        let c = opt_slice(u.cols, ncols)[i];
         if !number && !c.numeric_match.is_null() {
             let mut num = 0i64;
             let mut ni = CUNodeInfo::default();
@@ -305,8 +331,7 @@ unsafe fn put_member_val(
             let wanted = ni.val as i64;
             let hit = sift_shred_held_int(pay, len, &mut num) && num == wanted;
             put_match(u, i, r, hit);
-            *ok_out = true;
-            return Ok(());
+            return Ok(true);
         }
         let mut res = UN_JX_VALUE;
         let mut ival = 0i64;
@@ -323,8 +348,7 @@ unsafe fn put_member_val(
                 (&mut res, &mut ival, &mut fval, &mut tptr, &mut tlen),
             )?;
             if res != UN_JX_VALUE {
-                *ok_out = false;
-                return Ok(());
+                return Ok(false);
             }
         } else if !number {
             u_json_exc(
@@ -336,24 +360,23 @@ unsafe fn put_member_val(
                 (&mut res, &mut ival, &mut fval, &mut tptr, &mut tlen),
             )?;
             if res == UN_JX_RAISES {
-                *ok_out = false;
-                return Ok(());
+                return Ok(false);
             }
             if res != UN_JX_VALUE {
-                *ok_out = true;
-                return Ok(());
+                return Ok(true);
             }
         }
-        {
-            if c.cls == UN_CLS_F64 {
-                *(*u.jdata.add(i)).cast::<f64>().add(r as usize) = if number { f } else { fval };
-            } else {
-                *(*u.jdata.add(i)).cast::<i64>().add(r as usize) = ival;
-            }
-            *(*u.jvalid.add(i)).add((r >> 6) as usize) |= 1u64 << (r & 63);
+        let jdata_p = opt_slice(u.jdata, ncols)[i];
+        if c.cls == UN_CLS_F64 {
+            let fp: *mut f64 = jdata_p.cast();
+            opt_slice_mut(fp, VEC_LEN)[r as usize] = if number { f } else { fval };
+        } else {
+            let ip: *mut i64 = jdata_p.cast();
+            opt_slice_mut(ip, VEC_LEN)[r as usize] = ival;
         }
-        *ok_out = true;
-        Ok(())
+        let jvalid = opt_slice_mut(opt_slice(u.jvalid, ncols)[i], VEC_WORDS);
+        set_valid_bit(jvalid, r as usize);
+        Ok(true)
     }
 }
 unsafe fn doc_member(
@@ -363,49 +386,53 @@ unsafe fn doc_member(
     tid: u64,
     from_slot: bool,
     raise: bool,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut pay = ptr::null();
         let mut plen = 0u32;
         let mut found = false;
         u_pg_doc_payload(u, i as i32, tid, from_slot, &mut pay, &mut plen, &mut found)?;
         let mut ok = true;
-        let c = *u.cols.add(i);
+        let ncols = u.ncols.max(0) as usize;
+        let c = opt_slice(u.cols, ncols)[i];
         if found {
             if c.length {
                 let mut n = 0i64;
                 u_pg_json_arr_len(pay, plen, u.bcx, false, &mut n, &mut ok)?;
                 if ok {
-                    *(*u.jdata.add(i)).cast::<i64>().add(r as usize) = n;
-                    *(*u.jvalid.add(i)).add((r >> 6) as usize) |= 1u64 << (r & 63);
+                    let jd_p: *mut i64 = opt_slice(u.jdata, ncols)[i].cast();
+                    let jdata = opt_slice_mut(jd_p, VEC_LEN);
+                    jdata[r as usize] = n;
+                    let jvalid = opt_slice_mut(opt_slice(u.jvalid, ncols)[i], VEC_WORDS);
+                    set_valid_bit(jvalid, r as usize);
                 }
             } else {
-                put_member_val(u, i, r, false, 0.0, pay, plen, &mut ok)?;
+                ok = put_member_val(u, i, r, false, 0.0, pay, plen)?;
             }
         }
         if !ok && raise {
             if c.length {
                 let mut n = 0i64;
                 let mut ig = false;
-                return u_pg_json_arr_len(pay, plen, u.bcx, true, &mut n, &mut ig);
+                u_pg_json_arr_len(pay, plen, u.bcx, true, &mut n, &mut ig)?;
+                return Ok(false);
             }
             let mut res = 0;
             let mut iv = 0;
             let mut fv = 0.0;
             let mut tp = ptr::null();
             let mut tl = 0;
-            return u_json_exc(
+            u_json_exc(
                 (c.typid, c.jsonb_cast),
                 (pay, plen),
                 u.bcx,
                 (1, 0),
                 0.0,
                 (&mut res, &mut iv, &mut fv, &mut tp, &mut tl),
-            );
+            )?;
+            return Ok(false);
         }
-        *ok_out = ok;
-        Ok(())
+        Ok(ok)
     }
 }
 unsafe fn heap_member(
@@ -414,8 +441,7 @@ unsafe fn heap_member(
     tid: u64,
     r: u32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut ok = true;
-    unsafe { doc_member(u, i, r, tid, false, false, &mut ok) }?;
+    let ok = unsafe { doc_member(u, i, r, tid, false, false) }?;
     if !ok {
         u.raised[(r >> 6) as usize] |= 1u64 << (r & 63);
     }
@@ -428,7 +454,7 @@ unsafe fn number_member(
     r: u32,
     f: f64,
 ) -> Result<(), sift_host::SiftError> {
-    let c = unsafe { *u.cols.add(i) };
+    let c = unsafe { opt_slice(u.cols, u.ncols.max(0) as usize)[i] };
     if !c.numeric_match.is_null() {
         let mut ni = CUNodeInfo::default();
         unsafe { u_pg_node_unpack(c.numeric_match.cast(), false, &mut ni) };
@@ -463,8 +489,7 @@ unsafe fn number_member(
             return unsafe { heap_member(u, i, tid, r) };
         }
     }
-    let mut ok = false;
-    unsafe { put_member_val(u, i, r, true, f, ptr::null(), 0, &mut ok) }?;
+    let ok = unsafe { put_member_val(u, i, r, true, f, ptr::null(), 0) }?;
     if !ok {
         u.raised[(r >> 6) as usize] |= 1u64 << (r & 63);
     }
@@ -477,29 +502,41 @@ pub(crate) unsafe fn member_column(
     bs: &CSiftBatchSel,
 ) -> Result<(), SiftError> {
     unsafe {
-        let leaf = &*b.col.add(i);
-        sift_pg_base::guard::opt_slice_mut(*u.jvalid.add(i), VEC_WORDS).fill(0);
+        let ncols = u.ncols.max(0) as usize;
+        let leaf = &opt_slice(b.col, ncols)[i];
+        let jdata_i = opt_slice(u.jdata, ncols)[i];
+        let jvalid_i = opt_slice(u.jvalid, ncols)[i];
+        opt_slice_mut(jvalid_i, VEC_WORDS).fill(0);
         let words = (b.n as usize).div_ceil(64);
-        let es0 = &*b.elem.cast::<CSiftF2ElemStream>();
+        let nstreams = (u.nst + u.nmaps).max(1) as usize;
+        let streams_p: *const CSiftF2ElemStream = b.elem.cast();
+        let streams = opt_slice(streams_p, nstreams);
+        let es0_poison = opt_slice(streams[0].poison, words);
+        let tids = opt_slice(b.tid, b.n as usize);
+        let leaf_valid = opt_slice(leaf.valid, words);
         for w in 0..words {
-            let mut bits = bs.mask[w] & !*es0.poison.add(w);
+            let mut bits = bs.mask[w] & !es0_poison[w];
             while bits != 0 {
                 let bit = bits.trailing_zeros();
                 bits &= bits - 1;
                 let r = (w as u32) * 64 + bit;
-                let (c_copy, tid) = (*u.cols.add(i), *b.tid.add(r as usize));
+                let ru = r as usize;
+                let c_copy = opt_slice(u.cols, ncols)[i];
+                let tid = tids[ru];
                 if c_copy.map > 0 {
                     let sidx = (u.nst + c_copy.map - 1) as usize;
-                    let es = &*b.elem.cast::<CSiftF2ElemStream>().add(sidx);
+                    let es = &streams[sidx];
                     let mut at = UN_GATHER_NONE;
                     let mut found_ok = true;
-                    let poisoned = (*es.poison.add((r >> 6) as usize) >> (r & 63)) & 1 != 0;
+                    let poisoned = get_valid_bit(opt_slice(es.poison, words), ru);
+                    let es_offsets = opt_slice(es.layout.offsets, b.n as usize + 1);
+                    let (lo, hi) = (es_offsets[ru], es_offsets[ru + 1]);
                     if poisoned {
                         found_ok = false;
                     } else if es.child_type[0] == SVEC_DICT32 && !es.child_dict[0].is_null() {
-                        let c_mut = &mut *u.cols.add(i);
+                        let c_mut = &mut opt_slice_mut(u.cols, ncols)[i];
                         let d0 = es.child_dict[0];
-                        let d0_gen = (*d0).gcx_gen;
+                        let d0_gen = (&*d0).gcx_gen;
                         let target = sift_f2_agg_dict_resolve_cached(
                             &mut c_mut.key_dict,
                             &mut c_mut.key_dict_gen,
@@ -508,10 +545,6 @@ pub(crate) unsafe fn member_column(
                             d0_gen,
                             c_mut.key,
                             c_mut.keylen as u32,
-                        );
-                        let (lo, hi) = (
-                            *es.layout.offsets.add(r as usize),
-                            *es.layout.offsets.add(r as usize + 1),
                         );
                         found_ok = sift_rs_unnest_find_map_dict(
                             es.child_data[0].cast::<u32>(),
@@ -522,23 +555,16 @@ pub(crate) unsafe fn member_column(
                             &mut at,
                         );
                     } else {
-                        let keys = es.child_data[0].cast::<CSiftStrView>();
-                        let want = sift_pg_base::guard::opt_slice(
-                            c_copy.key.cast::<u8>(),
-                            c_copy.keylen as usize,
-                        );
-                        let (lo, hi) = (
-                            *es.layout.offsets.add(r as usize),
-                            *es.layout.offsets.add(r as usize + 1),
-                        );
+                        let keys_p: *const CSiftStrView = es.child_data[0].cast();
+                        let keys = opt_slice(keys_p, hi as usize);
+                        let cv0 = opt_slice(es.child_valid[0], (hi as usize).div_ceil(64));
+                        let want = opt_slice(c_copy.key.cast::<u8>(), c_copy.keylen as usize);
                         for e in lo..hi {
-                            let vbit = (*es.child_valid[0].add((e >> 6) as usize) >> (e & 63)) & 1;
-                            if vbit == 0 {
+                            if !get_valid_bit(cv0, e as usize) {
                                 found_ok = false;
                                 break;
                             }
-                            let sv = &*keys.add(e as usize);
-                            if sv.as_bytes() == want {
+                            if keys[e as usize].as_bytes() == want {
                                 at = e;
                             }
                         }
@@ -546,11 +572,12 @@ pub(crate) unsafe fn member_column(
                     if !found_ok {
                         heap_member(u, i, tid, r)?;
                     } else if at != UN_GATHER_NONE {
-                        let v1 = (*es.child_valid[1].add((at >> 6) as usize) >> (at & 63)) & 1;
-                        if v1 != 0 {
+                        let cv1 = opt_slice(es.child_valid[1], (at as usize + 1).div_ceil(64));
+                        if get_valid_bit(cv1, at as usize) {
                             let f = es.child_data[1]
+                                .cast::<u8>()
+                                .byte_add((at as usize) * size_of::<f64>())
                                 .cast::<f64>()
-                                .add(at as usize)
                                 .read_unaligned();
                             number_member(u, i, tid, r, f)?;
                         } else if !c_copy.numeric_match.is_null() {
@@ -558,29 +585,33 @@ pub(crate) unsafe fn member_column(
                         }
                     }
                 } else {
-                    let is_valid =
-                        leaf.all_valid || (*leaf.valid.add((r >> 6) as usize) >> (r & 63)) & 1 != 0;
+                    let is_valid = leaf.all_valid || get_valid_bit(leaf_valid, ru);
                     if (c_copy.length || c_copy.ileaf) && is_valid {
-                        (*u.jdata.add(i))
+                        let val = leaf
+                            .data
+                            .cast::<u8>()
+                            .byte_add(ru * size_of::<i64>())
                             .cast::<i64>()
-                            .add(r as usize)
-                            .write_unaligned(
-                                leaf.data.cast::<i64>().add(r as usize).read_unaligned(),
-                            );
-                        *(*u.jvalid.add(i)).add((r >> 6) as usize) |= 1u64 << (r & 63);
+                            .read_unaligned();
+                        jdata_i
+                            .cast::<u8>()
+                            .byte_add(ru * size_of::<i64>())
+                            .cast::<i64>()
+                            .write_unaligned(val);
+                        set_valid_bit(opt_slice_mut(jvalid_i, VEC_WORDS), ru);
                     } else if is_valid {
-                        let f = leaf.data.cast::<f64>().add(r as usize).read_unaligned();
+                        let f = leaf
+                            .data
+                            .cast::<u8>()
+                            .byte_add(ru * size_of::<f64>())
+                            .cast::<f64>()
+                            .read_unaligned();
                         number_member(u, i, tid, r, f)?;
                     } else if c_copy.length && !u.pull.is_null() {
                         let mut tag = SIFT_COLTAG_UNSURE;
+                        let pcol_i = opt_slice(u.pcol, ncols)[i];
                         crate::call_host_ptr(|err| {
-                            sift_r3_rs_pull_tag(
-                                u.pull.cast(),
-                                *u.pcol.add(i),
-                                r as u16,
-                                &mut tag,
-                                err,
-                            )
+                            sift_r3_rs_pull_tag(u.pull.cast(), pcol_i, r as u16, &mut tag, err)
                         })?;
                         if tag != SIFT_COLTAG_UNKNOWN && tag != SIFT_COLTAG_NONE {
                             heap_member(u, i, tid, r)?;
@@ -591,10 +622,10 @@ pub(crate) unsafe fn member_column(
                 }
             }
         }
-        let cls = (*u.cols.add(i)).cls;
-        *u.fv.add(i) = CSiftVec {
-            data: *u.jdata.add(i).cast(),
-            valid: *u.jvalid.add(i),
+        let cls = opt_slice(u.cols, ncols)[i].cls;
+        opt_slice_mut(u.fv, ncols)[i] = CSiftVec {
+            data: jdata_i.cast(),
+            valid: jvalid_i,
             len: b.n,
             all_valid: false,
             dense: true,
@@ -613,11 +644,11 @@ pub(crate) unsafe fn member_heap_col(
     i: usize,
     r: u32,
 ) -> Result<(), sift_host::SiftError> {
-    if !unsafe { (*u.cols.add(i)).member } {
+    if !unsafe { opt_slice(u.cols, u.ncols.max(0) as usize)[i].member } {
         return Ok(());
     }
-    let mut ok = true;
-    unsafe { doc_member(u, i, r, 0, true, true, &mut ok) }
+    let _ = unsafe { doc_member(u, i, r, 0, true, true) }?;
+    Ok(())
 }
 
 #[inline]

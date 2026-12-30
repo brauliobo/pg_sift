@@ -140,7 +140,7 @@ pub fn sql_f2_slab(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
                 },
             )
         })?;
-        let nrows = (*rb).n;
+        let nrows = (&*rb).n;
         SqlRet::text(&format!("pages={np} rows={nrows}"))
     }
 }
@@ -223,7 +223,7 @@ pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         let row = arg_i32(fcinfo, 5)? as u32;
         let part = part_open_desc_rs(rel.raw(), &d, entry.part_id as u32)?;
         let rows = dir_rows_vec(rel.raw(), part)?;
-        let ng = (*part).hdr.ngranules;
+        let ng = (&*part).hdr.ngranules;
         if d.dv_blk == INVALID_BLOCK_NUMBER
             || granule >= ng
             || row >= u32::from(rows[granule as usize])
@@ -285,7 +285,8 @@ pub fn sql_f2_dv(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErro
             let p = part_open_rs(rel.raw(), d.header_blk, d.part_gen, entry.part_id as u32)?;
             let rows = dir_rows_vec(rel.raw(), p)?;
             let dv = dv_read_stream_rs(rel.raw(), &d, &rows)?;
-            let grans = sift_pg_base::guard::opt_slice((*dv).gran, (*dv).ndirty.max(0) as usize);
+            let dv_ref = &*dv;
+            let grans = sift_pg_base::guard::opt_slice(dv_ref.gran, dv_ref.ndirty.max(0) as usize);
             for g in grans {
                 let unsettled = if !g.xmax.is_null() && g.ndead > 0 {
                     let xs = sift_pg_base::guard::opt_slice(g.xmax, g.ndead.max(0) as usize);
@@ -363,8 +364,10 @@ pub fn sql_f2_pack_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
     for pd in &parts {
         let p = part_open_desc_rs(rel.raw(), pd, entry.part_id as u32)?;
-        let (is_packed, pack_slot, flags) =
-            unsafe { ((*p).is_packed, (*p).pack_slot, (*p).hdr.flags) };
+        let (is_packed, pack_slot, flags) = unsafe {
+            let pr = &*p;
+            (pr.is_packed, pr.pack_slot, pr.hdr.flags)
+        };
         let v = [
             d_i64(pd.part_gen as i64),
             d_i64(i64::from(pd.header_blk)),
@@ -423,7 +426,7 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             if let Some(ensure) = cr.ensure_col {
                 ensure(card, 0);
             }
-            (cr, (*cr.cols).flags)
+            (cr, (&*cr.cols).flags)
         };
         let first_v = 0u64;
         let mut cpred: SiftCardPred = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -465,7 +468,7 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             p.nvals = 1;
             p.vals = if k == 32 { &last } else { &low };
         }
-        let store_schema = (*store).schema.cast::<u8>();
+        let store_schema = (&*store).schema.cast::<u8>();
         let mut wc = requests::PinWindow {
             relation: (rel.raw()).cast(),
             snapshot: (xctx.snap).cast(),
@@ -486,16 +489,20 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         let res = (|| -> Result<u32, SiftError> {
             let mut nparts = 0u32;
             let mut lazy = true;
-            for i in 0..plan.npartitions as usize {
-                let (pid, plist) = ((*plan.partitions.add(i)).part_id, &*plan.partlists.add(i));
-                for j in 0..plist.nparts as usize {
-                    let pd = plist.parts.add(j);
+            let plan_parts =
+                sift_pg_base::guard::opt_slice(plan.partitions, plan.npartitions.max(0) as usize);
+            let plan_lists =
+                sift_pg_base::guard::opt_slice(plan.partlists, plan.npartitions.max(0) as usize);
+            for (part_ent, plist) in plan_parts.iter().zip(plan_lists) {
+                let pid = part_ent.part_id;
+                let pdescs =
+                    sift_pg_base::guard::opt_slice_mut(plist.parts, plist.nparts.max(0) as usize);
+                for pd in pdescs {
                     let pin = pin_part(&rel, store, pd, pid)?;
-                    let is_lazy = {
-                        (*pin).tidx.is_null()
-                            && (*pin).dv_cx.is_null()
-                            && (*(*pin).part).dicts.is_null()
-                    };
+                    let pin_ref = &*pin;
+                    let is_lazy = pin_ref.tidx.is_null()
+                        && pin_ref.dv_cx.is_null()
+                        && (&*pin_ref.part).dicts.is_null();
                     lazy &= is_lazy;
                     let mut tc = requests::TakeTable {
                         window: (win).cast(),
@@ -567,16 +574,21 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         let store = sc.store.cast::<CSiftF2Store>();
         let plan = &*plan_cache_get_rs(rel.raw())?.cast::<CPlanSnap>();
         let mut tested = false;
-        for i in 0..plan.npartitions as usize {
+        let plan_parts =
+            sift_pg_base::guard::opt_slice(plan.partitions, plan.npartitions.max(0) as usize);
+        let plan_lists =
+            sift_pg_base::guard::opt_slice(plan.partlists, plan.npartitions.max(0) as usize);
+        for (part_ent, plist) in plan_parts.iter().zip(plan_lists) {
             if tested {
                 break;
             }
-            let (pid, plist) = ((*plan.partitions.add(i)).part_id, &*plan.partlists.add(i));
-            for j in 0..plist.nparts as usize {
+            let pid = part_ent.part_id;
+            let pdescs =
+                sift_pg_base::guard::opt_slice_mut(plist.parts, plist.nparts.max(0) as usize);
+            for pd in pdescs {
                 if tested {
                     break;
                 }
-                let pd = plist.parts.add(j);
                 let pin = pin_part(&rel, store, pd, pid)?;
                 let inner = (|| -> Result<bool, SiftError> {
                     let gc = requests::HoldBuffer {
@@ -594,10 +606,9 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                         let mut vals = vec![0i64; SIFT_GRANULE_ROWS];
                         let mut nulls = vec![false; SIFT_GRANULE_ROWS];
                         { sift_rs_granule_ints(view, 0, vals.as_mut_ptr(), nulls.as_mut_ptr()) }?;
-                        let (part_ptr, has_loaded) = {
-                            let pp = (*pin).part;
-                            (pp, !(*pp).dicts.is_null() || !(*pin).tidx.is_null())
-                        };
+                        let pin_ref = &*pin;
+                        let part_ptr = pin_ref.part;
+                        let has_loaded = !(&*part_ptr).dicts.is_null() || !pin_ref.tidx.is_null();
                         if has_loaded {
                             return Err(err_msg(
                                 "a numeric granule read loaded dictionary or TID metadata",
@@ -605,9 +616,10 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                         }
                         let dicts = part_dicts_rs(rel.raw(), part_ptr)?;
                         if !dicts.is_null() {
+                            let dicts_ref = &*dicts;
                             let ds = sift_pg_base::guard::opt_slice(
-                                (*dicts).d,
-                                (*dicts).n.max(0) as usize,
+                                dicts_ref.d,
+                                dicts_ref.n.max(0) as usize,
                             );
                             for dc in ds {
                                 if c_int::from(dc.kind) == kind {
@@ -619,13 +631,12 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                                     )?;
                                     let tidx = { sift_f2_pin_tidx(rel.raw(), pin.cast()) }
                                         .cast::<CTidIndexEntry>();
+                                    let tidx_ref = &*tidx;
                                     let loaded = ds.iter().filter(|x| x.n != 0).count();
-                                    let ok = {
-                                        (*d).n > 0
-                                            && loaded == 1
-                                            && (*tidx).tid_min == gdesc.tid_min
-                                            && (*tidx).tid_max == gdesc.tid_max
-                                    };
+                                    let ok = (&*d).n > 0
+                                        && loaded == 1
+                                        && tidx_ref.tid_min == gdesc.tid_min
+                                        && tidx_ref.tid_max == gdesc.tid_max;
                                     return Ok(ok);
                                 }
                             }

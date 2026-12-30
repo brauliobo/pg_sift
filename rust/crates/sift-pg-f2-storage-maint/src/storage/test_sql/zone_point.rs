@@ -113,13 +113,14 @@ where
 {
     let schema = col_rel_schema(rel)?;
     let leaf = leaf_of(schema, label)?;
-    let col_def = unsafe { &*schema.cols.add(leaf) };
+    let cols = unsafe { sift_pg_base::guard::opt_slice(schema.cols, schema.ncols.max(0) as usize) };
+    let col_def = &cols[leaf];
     for_each_part_rs(rel, |e, pd| {
         let part = part_open_rs(rel, pd.header_blk, pd.part_gen, e.part_id as u32)?;
         let Some(zs) = part_section_rs(part, SEC_ZONES) else {
             return Ok(());
         };
-        let ng = unsafe { (*part).hdr.ngranules };
+        let ng = unsafe { (&*part).hdr.ngranules };
         for g in 0..ng {
             let mut zbuf = [0u8; size_of::<CZone>()];
             let off = ((leaf as u64) * u64::from(ng) + u64::from(g)) * (size_of::<CZone>() as u64);
@@ -292,22 +293,24 @@ pub fn sql_tid_offsets(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         let mut exact = 0u64;
         for_each_part_rs(rel.raw(), |e, pd| {
             let part = part_open_desc_rs(rel.raw(), pd, e.part_id as u32)?;
-            let (ng, ncols) = ((*part).hdr.ngranules, (*part).hdr.ncols as usize);
+            let part_ref = &*part;
+            let (ng, ncols) = (part_ref.hdr.ngranules, part_ref.hdr.ncols as usize);
             let Some(gs) = part_section_rs(part, SEC_GRANULES) else {
                 return Err(err_msg("missing SEC_GRANULES"));
             };
             let dir = part_granule_dir_rs(rel.raw(), part)?;
             let ends = part_tid_ends_rs(rel.raw(), part)?;
+            let dir_s = sift_pg_base::guard::opt_slice(dir, ng as usize);
+            let ends_s = sift_pg_base::guard::opt_slice(ends, ng as usize);
             let hdrlen = size_of::<CGranuleHeader>() + (ncols + 1) * size_of::<CChunkRef>();
             let mut hdr = vec![0u8; hdrlen];
             nparts += 1;
             granules += u64::from(ng);
-            for g in 0..ng as usize {
-                let (data_off, end_want) = ((*dir.add(g)).data_off, *ends.add(g));
-                part_read_bytes_rs(rel.raw(), part, gs.off + data_off, &mut hdr)?;
+            for (d, &end_want) in dir_s.iter().zip(ends_s) {
+                part_read_bytes_rs(rel.raw(), part, gs.off + d.data_off, &mut hdr)?;
                 let c0 = ptr::read_unaligned(
-                    hdr.as_ptr()
-                        .add(size_of::<CGranuleHeader>())
+                    hdr[size_of::<CGranuleHeader>()..]
+                        .as_ptr()
                         .cast::<CChunkRef>(),
                 );
                 if c0.off.wrapping_add(c0.len) == end_want {
@@ -378,6 +381,7 @@ fn check_point_col(blob: &[u8], pc: &PointCol, cols: &[CSiftColIn], gstart: &[i3
     let mut failures = 0i32;
     let mut nnz = 0i32;
     let ng = gstart.len() - 1;
+    let total_rows = *gstart.last().unwrap_or(&0) as usize;
     for g in 0..ng {
         for r in 0..(gstart[g + 1] - gstart[g]) {
             let row = (gstart[g] + r) as usize;
@@ -386,15 +390,17 @@ fn check_point_col(blob: &[u8], pc: &PointCol, cols: &[CSiftColIn], gstart: &[i3
             for i in 0..pc.nleaves as usize {
                 let c = &cols[pc.leaves[i] as usize];
                 unsafe {
-                    if !c.isnull.is_null() && *c.isnull.add(row) {
+                    let isnull_s = sift_pg_base::guard::opt_slice(c.isnull, total_rows);
+                    if !isnull_s.is_empty() && isnull_s[row] {
                         is_null = true;
                         break;
                     }
                     let x = if c.kind == SIFT_CELL_INT as i32 {
-                        pt_hash_i64(*c.i.add(row))
+                        let iv = sift_pg_base::guard::opt_slice(c.i, total_rows);
+                        pt_hash_i64(iv[row])
                     } else {
-                        let sp = *c.s.add(row);
-                        let sl = *c.slen.add(row) as usize;
+                        let sp = sift_pg_base::guard::opt_slice(c.s, total_rows)[row];
+                        let sl = sift_pg_base::guard::opt_slice(c.slen, total_rows)[row] as usize;
                         pt_hash_bytes(sift_pg_base::guard::opt_slice(sp.cast::<u8>(), sl))
                     };
                     h = if i == 0 { x } else { pt_hash_combine(h, x) };
@@ -560,7 +566,7 @@ pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         let mut pairs = 0i32;
         for k in 0..hdr.ncols as usize {
             let off = size_of::<PointHdr>() + k * size_of::<PointCol>();
-            let pc = ptr::read_unaligned(blob.as_ptr().add(off).cast::<PointCol>());
+            let pc = ptr::read_unaligned(blob[off..].as_ptr().cast::<PointCol>());
             for i in 0..pc.nleaves as usize {
                 let lv = pc.leaves[i] as usize;
                 failures += i32::from(
@@ -661,6 +667,7 @@ pub fn sql_point_keys(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
             let dr = &*dir;
             &dr.cols[..dr.hdr.ncols as usize]
         };
+        let cols = sift_pg_base::guard::opt_slice(schema.cols, schema.ncols.max(0) as usize);
         for (c, pc) in pcs.iter().enumerate() {
             if c > 0 {
                 out.push(' ');
@@ -670,7 +677,7 @@ pub fn sql_point_keys(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
                 if l > 0 {
                     out.push('+');
                 }
-                let def = &*schema.cols.add(pc.leaves[l] as usize);
+                let def = &cols[pc.leaves[l] as usize];
                 out.push_str(&col_def_label(def));
             }
             out.push_str(&format!(

@@ -5,6 +5,7 @@ use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_NO_CRED, SIFT_TIER_E_NOT_FOUND,
     SIFT_TIER_E_TOO_LARGE, SIFT_TIER_OK, SiftTierErrC, map_tier_status, write_tier_err,
 };
+use crate::f2::storage::tier::curl_policy::CSiftCurl;
 use crate::f2::storage::tier::io::{CTierBackend, CTierObjInfo, CTierRangeGet};
 use crate::f2::storage::tier::upload::cstr_str;
 use core::ffi::{CStr, c_char, c_int, c_long, c_void};
@@ -79,7 +80,7 @@ pub type GetenvFn = unsafe extern "C" fn(name: *const c_char) -> *const c_char;
 #[derive(Debug)]
 pub struct CS3Be {
     pub base: CTierBackend,
-    pub curl: *mut c_void,
+    pub curl: *mut CSiftCurl,
     pub getenv_fn: Option<GetenvFn>,
     pub path_style: bool,
     pub scheme: String,
@@ -190,7 +191,7 @@ pub(crate) fn load_credentials_into(
     err: *mut SiftTierErrC,
 ) -> Option<(String, String, String)> {
     let Ok(Some(access)) = load_credential(getenv_fn, "AWS_ACCESS_KEY_ID", 128, err) else {
-        if !err.is_null() && unsafe { (*err).code } == SIFT_TIER_OK {
+        if !err.is_null() && unsafe { (&*err).code } == SIFT_TIER_OK {
             unsafe {
                 let _ = write_tier_err(
                     err,
@@ -202,7 +203,7 @@ pub(crate) fn load_credentials_into(
         return None;
     };
     let Ok(Some(secret)) = load_credential(getenv_fn, "AWS_SECRET_ACCESS_KEY", 128, err) else {
-        if !err.is_null() && unsafe { (*err).code } == SIFT_TIER_OK {
+        if !err.is_null() && unsafe { (&*err).code } == SIFT_TIER_OK {
             unsafe {
                 let _ = write_tier_err(
                     err,
@@ -357,7 +358,7 @@ fn s3_send(
         Err(rc) => return Ok(rc),
     };
     prep.apply_to(r);
-    let res = unsafe { curl_perform(b.curl.cast(), core::ptr::from_mut(r).cast(), tier_err) };
+    let res = unsafe { curl_perform(b.curl, core::ptr::from_mut(r).cast(), tier_err) };
     r.headers = ptr::null();
     r.nheaders = 0;
     r.url = ptr::null();
@@ -507,8 +508,9 @@ pub(crate) unsafe fn sift_rs_s3_put(
             rc = http_fail(&r, tier_err, "the PUT", ks);
         }
         if rc == SIFT_TIER_OK {
-            (*info).len = slen;
-            (*info).etag = r.etag;
+            let info_ref = &mut *info;
+            info_ref.len = slen;
+            info_ref.etag = r.etag;
         }
         rc_out.write(rc);
         Ok(())
@@ -562,8 +564,9 @@ pub(crate) unsafe fn sift_rs_s3_head(
             rc = http_fail(&r, tier_err, "the HEAD", ks);
         }
         if rc == SIFT_TIER_OK {
-            (*info).len = r.content_length;
-            (*info).etag = r.etag;
+            let info_ref = &mut *info;
+            info_ref.len = r.content_length;
+            info_ref.etag = r.etag;
         }
         rc_out.write(rc);
         Ok(())
@@ -650,7 +653,7 @@ pub(crate) unsafe fn sift_rs_s3_get_batch(
         for (i, p) in preps.iter().enumerate() {
             p.apply_to(&mut reqs[i]);
         }
-        let res = curl_perform_batch(b.curl.cast(), reqs.as_mut_ptr().cast(), n, tier_err);
+        let res = curl_perform_batch(b.curl, reqs.as_mut_ptr().cast(), n, tier_err);
         drop(preps);
         let rc = res?;
         if rc != SIFT_TIER_OK {

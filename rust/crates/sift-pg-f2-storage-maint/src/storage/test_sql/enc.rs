@@ -216,14 +216,18 @@ fn vec_row_ok(
     row: usize,
 ) -> bool {
     unsafe {
-        let valid = v.all_valid || ((*v.valid.add(r >> 6) >> (r & 63)) & 1) != 0;
+        let valid = v.all_valid || {
+            let vw = sift_pg_base::guard::opt_slice(v.valid, (r >> 6) + 1);
+            ((vw[r >> 6] >> (r & 63)) & 1) != 0
+        };
         if valid == isnull[row] {
             return false;
         }
         if !valid {
             return true;
         }
-        let d = v.data.cast::<u8>().add(r * elem_size(v.vtype));
+        let esz = elem_size(v.vtype);
+        let d = v.data.cast::<u8>().byte_add(r * esz);
         match v.vtype as u32 {
             SVEC_BOOL => (*d != 0) == (gi[row] != 0),
             SVEC_I32 => ptr::read_unaligned(d.cast::<i32>()) == gi[row] as i32,
@@ -237,15 +241,16 @@ fn vec_row_ok(
                 let lo = u64::from_be_bytes([
                     src[8], src[9], src[10], src[11], src[12], src[13], src[14], src[15],
                 ]);
-                let d0 = ptr::read_unaligned(d.cast::<u64>());
-                let d1 = ptr::read_unaligned(d.add(8).cast::<u64>());
+                let db = sift_pg_base::guard::opt_slice(d, 16);
+                let d0 = u64::from_ne_bytes(db[0..8].try_into().unwrap_or([0; 8]));
+                let d1 = u64::from_ne_bytes(db[8..16].try_into().unwrap_or([0; 8]));
                 d0 == hi && d1 == lo
             }
             SVEC_NUM128 | SVEC_INTERVAL => sift_pg_base::guard::opt_slice(d, 16) == &gs[row][..16],
             SVEC_STRVIEW => {
                 let w = &*d.cast::<CStrViewRaw>();
                 let bytes = if w.len <= 12 {
-                    sift_pg_base::guard::opt_slice(d.add(4), w.len as usize)
+                    &sift_pg_base::guard::opt_slice(d, 16)[4..4 + w.len as usize]
                 } else {
                     sift_pg_base::guard::opt_slice(w.tail_or_ptr as *const u8, w.len as usize)
                 };
@@ -457,7 +462,7 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
             if ck.enc == SIFT_CENC_DICT_CODE {
                 types.push(SVEC_DICT32 as i32);
             }
-            let cref_flags = (*ck.ref_).flags;
+            let cref_flags = (&*ck.ref_).flags;
             for vt in types {
                 let mut dbuf = vec![0u64; (F2T_VEC_LEN * 16 + F2T_VEC_PAD) / 8 + 16];
                 let mut vbuf = vec![0u64; F2T_VEC_WORDS + 8];
@@ -471,23 +476,24 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
                     vec_ok &= has_exc == (tags && (cref_flags & SIFT_CHUNK_HAS_OVERFLOW) != 0);
                     for r in 0..cnt {
                         if vt as u32 == SVEC_DICT32 {
-                            {
-                                let d = &*dst.dict.cast::<CSiftGranuleDict>();
-                                let code = dst.data.cast::<u32>().add(r).read_unaligned() as usize;
-                                let vr = dst.all_valid
-                                    || ((*dst.valid.add(r >> 6) >> (r & 63)) & 1) != 0;
-                                let ok = vr == !isnull[from + r]
-                                    && (!vr || {
-                                        let o0 = *d.off.add(code) as usize;
-                                        let o1 = *d.off.add(code + 1) as usize;
-                                        o1 - o0 == gs[from + r].len()
-                                            && sift_pg_base::guard::opt_slice(
-                                                d.bytes.cast::<u8>().add(o0),
-                                                o1 - o0,
-                                            ) == gs[from + r].as_slice()
-                                    });
-                                vec_ok &= ok;
-                            }
+                            let d = &*dst.dict.cast::<CSiftGranuleDict>();
+                            let codes_p: *const u32 = dst.data.cast();
+                            let codes = sift_pg_base::guard::opt_slice(codes_p, cnt);
+                            let code = codes[r] as usize;
+                            let vw = sift_pg_base::guard::opt_slice(dst.valid, (cnt + 63) / 64);
+                            let vr = dst.all_valid || ((vw[r >> 6] >> (r & 63)) & 1) != 0;
+                            let doff = sift_pg_base::guard::opt_slice(d.off, d.n as usize + 1);
+                            let ok = vr == !isnull[from + r]
+                                && (!vr || {
+                                    let o0 = doff[code] as usize;
+                                    let o1 = doff[code + 1] as usize;
+                                    o1 - o0 == gs[from + r].len()
+                                        && sift_pg_base::guard::opt_slice(
+                                            d.bytes.cast::<u8>().byte_add(o0),
+                                            o1 - o0,
+                                        ) == gs[from + r].as_slice()
+                                });
+                            vec_ok &= ok;
                         } else {
                             vec_ok &= vec_row_ok(&gi, &gf, &gs, &isnull, &dst, r, from + r);
                         }
@@ -502,18 +508,22 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
             let mut ok = false;
             sift_r3_granule_array_layout_valid(&v, 0, &mut lay, ptr::null_mut(), &mut ok)?;
             vec_ok = ok && lay.n_parents == nu as u32;
+            let offsets = sift_pg_base::guard::opt_slice(lay.offsets, nu);
+            let lengths = sift_pg_base::guard::opt_slice(lay.lengths, nu);
+            let block_elem_off =
+                sift_pg_base::guard::opt_slice(lay.block_elem_off, nu.div_ceil(64) + 1);
             let mut total = 0u32;
             for r in 0..nu {
                 if !vec_ok {
                     break;
                 }
                 let want_len = if isnull[r] { 0 } else { gi[r] as u32 };
-                vec_ok &= *lay.offsets.add(r) == total && *lay.lengths.add(r) == want_len;
-                total += *lay.lengths.add(r);
-                vec_ok &= r % 64 != 0 || *lay.block_elem_off.add(r / 64) == *lay.offsets.add(r);
+                vec_ok &= offsets[r] == total && lengths[r] == want_len;
+                total += lengths[r];
+                vec_ok &= r % 64 != 0 || block_elem_off[r / 64] == offsets[r];
             }
             if vec_ok {
-                vec_ok &= lay.n_elems == total && *lay.block_elem_off.add((nu + 63) / 64) == total;
+                vec_ok &= lay.n_elems == total && block_elem_off[nu.div_ceil(64)] == total;
             }
         }
         let cref = *ck.ref_;

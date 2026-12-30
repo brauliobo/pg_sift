@@ -87,10 +87,9 @@ pub(crate) unsafe fn ts_can_add_inner(
                 if !aok {
                     return Ok(false);
                 }
-                if a == 0
-                    || stream_rank(&*(*plan.arms[a].state).spec)
-                        > stream_rank(&*(*plan.arms[plan.base_idx].state).spec)
-                {
+                let arm_spec = &*(&*plan.arms[a].state).spec;
+                let base_spec = &*(&*plan.arms[plan.base_idx].state).spec;
+                if a == 0 || stream_rank(arm_spec) > stream_rank(base_spec) {
                     plan.base_idx = a;
                 }
             }
@@ -105,9 +104,9 @@ pub(crate) unsafe fn ts_can_add_inner(
             if !cok {
                 return Ok(false);
             }
-            if stream_rank(&*(*plan.arms[n as usize].state).spec)
-                > stream_rank(&*(*plan.arms[plan.base_idx].state).spec)
-            {
+            let cand_spec = &*(&*plan.arms[n as usize].state).spec;
+            let base_spec = &*(&*plan.arms[plan.base_idx].state).spec;
+            if stream_rank(cand_spec) > stream_rank(base_spec) {
                 plan.base_idx = n as usize;
             }
             Ok(two_stream_match_inner(&mut plan) && plan.arms.len() == (n + 1) as usize)
@@ -187,10 +186,9 @@ pub(crate) unsafe fn ts_cov_inner(
                     plan.arms.truncate(a);
                     break;
                 }
-                if a == 0
-                    || stream_rank(&*(*plan.arms[a].state).spec)
-                        > stream_rank(&*(*plan.arms[plan.base_idx].state).spec)
-                {
+                let arm_spec = &*(&*plan.arms[a].state).spec;
+                let base_spec = &*(&*plan.arms[plan.base_idx].state).spec;
+                if a == 0 || stream_rank(arm_spec) > stream_rank(base_spec) {
                     plan.base_idx = a;
                 }
             }
@@ -205,14 +203,16 @@ pub(crate) unsafe fn ts_cov_inner(
             if d_inputs.is_null() {
                 return Ok(false);
             }
+            let cov_ref = cov.cast::<CUnnestCoverage>().as_ref();
             let prefer_lazy = sift_f2_agg::two_preagg::cohort::stream_cov_prefer_lazy_star(
-                !cov.is_null(),
-                !cov.is_null() && (*cov.cast::<CUnnestCoverage>()).any_covered,
+                cov_ref.is_some(),
+                cov_ref.is_some_and(|c| c.any_covered),
             );
             let bi = plan.base_idx;
             let b_ast = plan.arms[bi].state;
-            if !(*b_ast).star.is_null() {
-                opened[bi] = (*b_ast).star;
+            let b_ast_ref = &*b_ast;
+            if !b_ast_ref.star.is_null() {
+                opened[bi] = b_ast_ref.star;
                 let mut rok = false;
                 t_pg_star_open_route(b_ast, prefer_lazy, &mut rok)?;
                 if !rok {
@@ -221,11 +221,12 @@ pub(crate) unsafe fn ts_cov_inner(
             }
             for a in 0..plan.arms.len() {
                 let ast = plan.arms[a].state;
-                if a != bi && !(*ast).star.is_null() {
-                    opened[a] = (*ast).star;
+                let ast_ref = &*ast;
+                if a != bi && !ast_ref.star.is_null() {
+                    opened[a] = ast_ref.star;
                     let mut rok = false;
                     t_pg_star_open_route(ast, prefer_lazy, &mut rok)?;
-                    if !rok || !sift_agg_scope_routers_equal((*b_ast).sources, (*ast).sources) {
+                    if !rok || !sift_agg_scope_routers_equal(b_ast_ref.sources, ast_ref.sources) {
                         plan.arms.truncate(a);
                         break;
                     }
@@ -296,7 +297,8 @@ pub(crate) unsafe fn ts_cov_inner(
             }
             close_stars(&mut opened);
             for arm in &plan.arms {
-                sift_agg_fuse_detach((*arm.state).arm.as_mut_ptr().cast());
+                let st = &mut *arm.state;
+                sift_agg_fuse_detach(st.arm.as_mut_ptr().cast());
             }
             for node in
                 sift_pg_base::pg::ast::list_iter_ptr::<c_void>(arms.cast()).skip(plan.arms.len())

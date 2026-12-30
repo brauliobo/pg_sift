@@ -80,7 +80,7 @@ pub fn sql_wide_part_bytes(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
             return Ok(());
         }
         let p = part_open_desc_rs(rel.raw(), pd, e.part_id as u32)?;
-        total += unsafe { sift_wide_disk_bytes((*p).wide.cast()) };
+        total += unsafe { sift_wide_disk_bytes((&*p).wide.cast()) };
         Ok(())
     })?;
     Ok(SqlRet::i64(total as i64))
@@ -228,13 +228,12 @@ fn wide_target_phys(rel: *mut HostRel, p: *const CSiftPart, mode: &str) -> Resul
         let Some(sec) = part_section_rs(p, SEC_WIDE_STREAMS) else {
             return Err(err_msg("missing SEC_WIDE_STREAMS"));
         };
-        let m = {
-            ptr::read_unaligned(
-                (*p).inline_payload
-                    .byte_add(sec.off as usize)
-                    .cast::<SiftWideMeta>(),
-            )
-        };
+        let m = ptr::read_unaligned(
+            (&*p)
+                .inline_payload
+                .byte_add(sec.off as usize)
+                .cast::<SiftWideMeta>(),
+        );
         if mode == "wide_footer_hdr" {
             return Ok(m.idx_phys_off + offset_of!(CWideIdxHdr, pad) as u64);
         }
@@ -266,7 +265,10 @@ fn wide_target_phys(rel: *mut HostRel, p: *const CSiftPart, mode: &str) -> Resul
 }
 fn corrupt_wal_byte(rel: *mut HostRel, blk: u32, off: usize) -> Result<(), SiftError> {
     let pin = BufPin::read(rel, 1, blk, BUF_LOCK_EXCL)?;
-    unsafe { *pin.data.add(off) ^= 0x5A };
+    unsafe {
+        let data = sift_pg_base::guard::opt_slice_mut(pin.data, SIFT_PAGE_PAYLOAD);
+        data[off] ^= 0x5A;
+    }
     pin.finish(true, false, None, true)
 }
 fn corrupt_sec_offset(
@@ -279,12 +281,12 @@ fn corrupt_sec_offset(
         if rel_off >= sec.len {
             return Ok(false);
         }
-        let (is_packed, header_blk) = ((*p).is_packed, (*p).header_blk);
+        let pr = &*p;
         if (sec.flags & SIFT_SEC_FLAG_INLINE) != 0 {
-            if is_packed {
+            if pr.is_packed {
                 return Ok(false);
             }
-            corrupt_wal_byte(rel, header_blk, (sec.off + rel_off) as usize)?;
+            corrupt_wal_byte(rel, pr.header_blk, (sec.off + rel_off) as usize)?;
             return Ok(true);
         }
         let phys = sec.off + rel_off;
@@ -296,11 +298,8 @@ fn corrupt_sec_offset(
     }
 }
 fn find_blocked_sec(p: *const CSiftPart) -> Option<CSecDirEntry> {
-    let (nsec, secdir) = unsafe { ((*p).hdr.nsec as usize, (*p).secdir) };
-    if nsec == 0 || secdir.is_null() {
-        return None;
-    }
-    let secs = unsafe { sift_pg_base::guard::opt_slice(secdir, nsec) };
+    let pr = unsafe { &*p };
+    let secs = unsafe { sift_pg_base::guard::opt_slice(pr.secdir, pr.hdr.nsec as usize) };
     secs.iter()
         .copied()
         .find(|s| (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0)
@@ -314,10 +313,11 @@ fn read_sec_pod<T: Copy>(
     let mut buf = vec![0u8; size_of::<T>()];
     if (sec.flags & SIFT_SEC_FLAG_INLINE) != 0 {
         unsafe {
+            let pr = &*p;
             sift_pg_base::guard::copy_opt(
-                (*p).inline_payload
+                pr.inline_payload
                     .cast::<u8>()
-                    .add(sec.off as usize + rel_off),
+                    .byte_add(sec.off as usize + rel_off),
                 buf.as_mut_ptr(),
                 buf.len(),
             );
@@ -342,7 +342,7 @@ pub fn sql_part_corrupt(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     continue;
                 }
                 let p = part_open_desc_rs(rel.raw(), pd, e.part_id as u32)?;
-                let has_wide = !(*p).wide.is_null();
+                let has_wide = !(&*p).wide.is_null();
                 if is_blocked {
                     let Some(bsec) = find_blocked_sec(p) else {
                         continue;
@@ -449,7 +449,8 @@ pub fn sql_blocked_sec_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                 return Ok(());
             }
             let p = part_open_desc_rs(rel.raw(), pd, e.part_id as u32)?;
-            let secs = sift_pg_base::guard::opt_slice((*p).secdir, (*p).hdr.nsec as usize);
+            let pr = &*p;
+            let secs = sift_pg_base::guard::opt_slice(pr.secdir, pr.hdr.nsec as usize);
             for se in secs {
                 if se.tag != SEC_PREAGG && se.tag != SEC_PREAGG_ROLLUP && se.tag != SEC_DERIVED_LIST
                 {

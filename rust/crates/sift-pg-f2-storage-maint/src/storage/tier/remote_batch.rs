@@ -18,7 +18,7 @@ use core::ptr;
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::wire::SIFT_TIER_MAX_RUN_BYTES;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 fn verify_batch(
     via: &CTierVia,
     r: &mut CTierRemote,
@@ -29,6 +29,8 @@ fn verify_batch(
 ) -> Result<c_int, SiftError> {
     unsafe {
         let base = stream_base(r);
+        let nranges = r.hdr.nranges as usize;
+        let ranges = opt_slice(r.ranges, nranges);
         let mut bufs: Vec<Vec<u8>> = Vec::with_capacity(spans.len());
         let mut reads = [CTierReadReq {
             off: 0,
@@ -36,7 +38,7 @@ fn verify_batch(
             dst: ptr::null_mut(),
         }; SIFT_TIER_FETCH_BATCH];
         for (i, &(f, l)) in spans.iter().enumerate() {
-            let (rf, rl) = (*r.ranges.add(f as usize), *r.ranges.add(l as usize));
+            let (rf, rl) = (ranges[f as usize], ranges[l as usize]);
             let len = rl.off + u64::from(rl.len) - rf.off;
             bufs.push(vec![0u8; len as usize]);
             reads[i] = CTierReadReq {
@@ -62,7 +64,7 @@ fn verify_batch(
                 if rc != SIFT_TIER_OK {
                     break;
                 }
-                let g = *r.ranges.add(j as usize);
+                let g = ranges[j as usize];
                 let rel_o = (g.off - off) as usize;
                 if (stage.had_miss || !range_verified_resident(via, r, j))
                     && crc32c_extend(0, &bufs[i][rel_o..(rel_o + g.len as usize)]) != g.crc32c
@@ -78,31 +80,28 @@ fn verify_batch(
         }
         if rc == SIFT_TIER_OK {
             sift_tier_cache_stage_commit(via.cache.cast(), (&raw const r.ref_data), &mut stage);
+            let vgen = opt_slice_mut(r.verified_gen, nranges);
             for (i, &(f, l)) in spans.iter().enumerate() {
                 let off = reads[i].off - base;
-                if !r.verified_gen.is_null() {
+                if !vgen.is_empty() {
                     for j in f..=l {
-                        {
-                            let g = *r.ranges.add(j as usize);
-                            let sg = sift_tier_cache_slot_gen(
-                                via.cache.cast(),
-                                (&raw const r.ref_data),
-                                base + g.off,
-                                u64::from(g.len),
-                            );
-                            r.verified_gen.add(j as usize).write(sg);
-                        }
+                        let g = ranges[j as usize];
+                        let sg = sift_tier_cache_slot_gen(
+                            via.cache.cast(),
+                            (&raw const r.ref_data),
+                            base + g.off,
+                            u64::from(g.len),
+                        );
+                        vgen[j as usize] = sg;
                     }
                 }
                 for req in reqs {
                     let a = off.max(req.off);
                     let z = (off + reads[i].len).min(req.off + u64::from(req.len));
                     if a < z {
-                        sift_pg_base::guard::copy_opt(
-                            bufs[i].as_ptr().add((a - off) as usize),
-                            dst.add(req.dst_off as usize + (a - req.off) as usize),
-                            (z - a) as usize,
-                        );
+                        let src_s = &bufs[i][(a - off) as usize..(z - off) as usize];
+                        let dst_off = req.dst_off as usize + (a - req.off) as usize;
+                        sift_pg_base::guard::write_slice(dst.byte_add(dst_off), src_s);
                     }
                 }
             }
@@ -144,7 +143,7 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
                 rem,
                 q.off,
                 u64::from(q.len),
-                dst_u8.add(q.dst_off as usize),
+                dst_u8.byte_add(q.dst_off as usize),
                 tier_err,
             )?;
             rc_out.write(rc);
@@ -177,7 +176,7 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
                     rem.pf.cast(),
                     q.off,
                     u64::from(q.len),
-                    dst_u8.add(q.dst_off as usize).cast(),
+                    dst_u8.byte_add(q.dst_off as usize).cast(),
                     &mut handled,
                     tier_err,
                 )?;
@@ -201,7 +200,7 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
                     rem,
                     q.off,
                     u64::from(q.len),
-                    dst_u8.add(q.dst_off as usize),
+                    dst_u8.byte_add(q.dst_off as usize),
                     tier_err,
                 )?;
                 if rc != SIFT_TIER_OK {
@@ -211,6 +210,7 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
             }
             return Ok(());
         }
+        let rem_ranges = opt_slice(rem.ranges, rem.hdr.nranges as usize);
         for chunk in all_reqs.chunks(64) {
             let mut covers: Vec<(u32, u32)> = Vec::with_capacity(chunk.len());
             for q in chunk {
@@ -229,8 +229,7 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
                     &mut first,
                 );
                 let mut end = q.off;
-                for j in first..(first + nr) {
-                    let g = *rem.ranges.add(j as usize);
+                for &g in &rem_ranges[first as usize..(first + nr) as usize] {
                     if g.off > end {
                         break;
                     }
@@ -252,9 +251,9 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
             let (mut next, mut bytes) = (0u32, 0u64);
             for &(cf, cl) in &covers {
                 for j in next.max(cf)..=cl {
-                    let g = *rem.ranges.add(j as usize);
+                    let g = rem_ranges[j as usize];
                     let contiguous = !spans.is_empty() && next == j && {
-                        let prev = *rem.ranges.add((j - 1) as usize);
+                        let prev = rem_ranges[(j - 1) as usize];
                         prev.off + u64::from(prev.len) == g.off
                     };
                     let mut join = contiguous;

@@ -17,12 +17,13 @@ use crate::shared::{
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::col::{
     SIFT_COL_CMP_ARR_CONTAINS, SIFT_COL_CMP_ARR_OVERLAP, SIFT_COL_CMP_JSON_TYPE,
     SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_SHAPE,
 };
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::parallel_streams::{ArmGranSet, intersect_skip_gens, sorted_u64_contains};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 struct SharedSpec {
@@ -50,8 +51,7 @@ struct UnnestArmsCtx {
     skip_gens: Vec<Vec<u64>>,
     served: Vec<ArmGranSet>,
     shared_preds: bool,
-    err: *mut SiftErrBuf,
-    cb_status: SiftStatus,
+    cb_err: Option<sift_host::SiftError>,
 }
 fn same_col(a: &CSiftF2PullCol, b: &CSiftF2PullCol) -> bool {
     a.leaf == b.leaf
@@ -176,13 +176,16 @@ unsafe fn same_pred(sch: *const CSiftColSchema, a: &SiftColPred, b: &SiftColPred
         || a.op == SIFT_COL_CMP_ARR_CONTAINS
         || sch.is_null()
         || a.col < 0
-        || a.col >= unsafe { (*sch).ncols }
+        || a.col >= unsafe { (&*sch).ncols }
     {
         return a.vals == b.vals;
     }
-    let t = unsafe { (*(*sch).cols.add(a.col as usize)).r#type };
-    for i in 0..(a.nvals as usize) {
-        if !unsafe { same_pred_val(t, a.op, &*a.vals.add(i), &*b.vals.add(i)) } {
+    let sch_ref = unsafe { &*sch };
+    let t = unsafe { opt_slice(sch_ref.cols, sch_ref.ncols as usize)[a.col as usize].r#type };
+    let av = unsafe { opt_slice(a.vals, a.nvals as usize) };
+    let bv = unsafe { opt_slice(b.vals, a.nvals as usize) };
+    for (va, vb) in av.iter().zip(bv) {
+        if !same_pred_val(t, a.op, va, vb) {
             return false;
         }
     }
@@ -205,19 +208,27 @@ unsafe fn same_prune(sch: *const CSiftColSchema, a: &CSiftColPrune, b: &CSiftCol
             if a.set.is_null() || b.set.is_null() {
                 return false;
             }
-            let sa = crate::guard::opt_slice(a.set, a.nset as usize);
-            let sb = crate::guard::opt_slice(b.set, b.nset as usize);
+            let sa = opt_slice(a.set, a.nset as usize);
+            let sb = opt_slice(b.set, b.nset as usize);
             if sa != sb {
                 return false;
             }
         }
-        for i in 0..(a.npreds.max(0) as usize) {
-            if !(same_pred(sch, &*a.preds.add(i).cast(), &*b.preds.add(i).cast())) {
+        let npreds = a.npreds.max(0) as usize;
+        let ap_p: *const SiftColPred = a.preds.cast();
+        let bp_p: *const SiftColPred = b.preds.cast();
+        let ap = opt_slice(ap_p, npreds);
+        let bp = opt_slice(bp_p, npreds);
+        for (pa, pb) in ap.iter().zip(bp) {
+            if !same_pred(sch, pa, pb) {
                 return false;
             }
         }
-        for i in 0..(a.nkids.max(0) as usize) {
-            if !(same_prune(sch, &*a.kids.add(i), &*b.kids.add(i))) {
+        let nkids = a.nkids.max(0) as usize;
+        let ak = opt_slice(a.kids, nkids);
+        let bk = opt_slice(b.kids, nkids);
+        for (ka, kb) in ak.iter().zip(bk) {
+            if !same_prune(sch, ka, kb) {
                 return false;
             }
         }
@@ -243,25 +254,24 @@ unsafe fn union_arm(
         m.group = vec![0usize; ng];
         m.child = vec![[0usize; SIFT_F2_PULL_MAX_CHILD]; ng];
         m.elem = vec![FromZeros::new_zeroed(); ng];
-        for i in 0..nc {
-            let idx = union_col(sh, &*u.ps.col.add(i));
-            *u.pcol.add(i) = idx as c_int;
+        let ps_cols = opt_slice(u.ps.col, nc);
+        let pcol = opt_slice_mut(u.pcol, nc);
+        for (dst, col) in pcol.iter_mut().zip(ps_cols) {
+            *dst = union_col(sh, col) as c_int;
         }
-        for k in 0..nm {
-            m.mask[k] = union_mask(sh, (*u.ps.mask.add(k)).leaf);
+        for (dst, msk) in m.mask.iter_mut().zip(opt_slice(u.ps.mask, nm)) {
+            *dst = union_mask(sh, msk.leaf);
         }
-        for g in 0..ng {
-            let (gi, ch) = union_group(sh, &*u.ps.group.add(g));
+        for (g, grp) in opt_slice(u.ps.group, ng).iter().enumerate() {
+            let (gi, ch) = union_group(sh, grp);
             m.group[g] = gi;
             m.child[g] = ch;
         }
-        let upreds = {
-            let ptr: *const SiftColPred = u.ps.pred.cast();
-            crate::guard::opt_slice(ptr, u.ps.npred.max(0) as usize)
-        };
+        let upreds_p: *const SiftColPred = u.ps.pred.cast();
+        let upreds = opt_slice(upreds_p, u.ps.npred.max(0) as usize);
         sh.preds
             .retain(|sp| upreds.iter().any(|up| same_pred(sch, sp, up)));
-        let uzones = crate::guard::opt_slice(u.ps.zones, u.ps.nzones.max(0) as usize);
+        let uzones = opt_slice(u.ps.zones, u.ps.nzones.max(0) as usize);
         sh.zones
             .retain(|sz| uzones.iter().any(|uz| same_prune(sch, sz, uz)));
         true
@@ -274,14 +284,16 @@ unsafe extern "C" fn arms_try_granule_cb(
     sift_pg_base::ffi_catch_or!(false, {
         unsafe {
             let ctx = &mut *arg.cast::<UnnestArmsCtx>();
-            if ctx.cb_status != SiftStatus::Ok {
+            if ctx.cb_err.is_some() {
                 return false;
             }
             let o = &*offer.cast::<CSiftF2GranOffer>();
             let part_gen = desc_part_gen(o.desc.cast());
             let (g, mut all_done) = (o.g, true);
+            let alone_s = opt_slice(ctx.alone, ctx.n);
+            let u_s = opt_slice(ctx.u_arr, ctx.n);
             for i in 0..ctx.n {
-                if *ctx.alone.add(i) {
+                if alone_s[i] {
                     continue;
                 }
                 if ctx.maps[i].is_null() {
@@ -291,7 +303,7 @@ unsafe extern "C" fn arms_try_granule_cb(
                 if sorted_u64_contains(&ctx.skip_gens[i], part_gen) {
                     continue;
                 }
-                let ui = &*ctx.u_arr.add(i);
+                let ui = &u_s[i];
                 let mut ao = *o;
                 let offer_ptr = if (!ctx.shared_preds && ui.ps.npred > 0 && o.rows_pass)
                     || ui.ps.npred != o.npreds
@@ -306,9 +318,10 @@ unsafe extern "C" fn arms_try_granule_cb(
                     o as *const CSiftF2GranOffer
                 };
                 let mut hit = false;
-                let st = sift_rs_mc_try_granule(ctx.maps[i].cast(), offer_ptr, &mut hit, ctx.err);
-                if st != SiftStatus::Ok {
-                    ctx.cb_status = st;
+                if let Err(e) = crate::call_host_ptr(|err| {
+                    sift_rs_mc_try_granule(ctx.maps[i].cast(), offer_ptr, &mut hit, err)
+                }) {
+                    ctx.cb_err = Some(e);
                     return false;
                 }
                 if hit {
@@ -330,11 +343,9 @@ unsafe fn agg_unnest_run_arms_impl(
     alone: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let n = (*cohort.cast::<CSiftAggFuseCohort>()).narms.max(0) as usize;
-        let arms_sl = {
-            let ptr: *const CSiftAggScanArm = arms.cast();
-            sift_pg_base::guard::opt_slice(ptr, n)
-        };
+        let n = (&*cohort.cast::<CSiftAggFuseCohort>()).narms.max(0) as usize;
+        let arms_p: *const CSiftAggScanArm = arms.cast();
+        let arms_sl = opt_slice(arms_p, n);
         let u_raw = u_pg_alloc_rs(
             ptr::null_mut(),
             ptr::null_mut(),
@@ -344,6 +355,8 @@ unsafe fn agg_unnest_run_arms_impl(
             true,
         )?;
         let u_arr = u_raw.cast::<CUnRun>();
+        let u_s = opt_slice_mut(u_arr, n);
+        let alone_s = opt_slice_mut(alone, n);
         let mut m_arr: Vec<ArmMap> = (0..n).map(|_| ArmMap::default()).collect();
         let mut maps: Vec<*mut c_void> = vec![ptr::null_mut(); n];
         let mut sh = SharedSpec {
@@ -378,7 +391,7 @@ unsafe fn agg_unnest_run_arms_impl(
                     &mut nkeys,
                 )?;
             }
-            let ui = &mut *u_arr.add(i);
+            let ui = &mut u_s[i];
             unnest_open_run_inner(
                 ui,
                 arms_sl[i].spec,
@@ -393,23 +406,20 @@ unsafe fn agg_unnest_run_arms_impl(
                 arms_sl[i].star.cast(),
             )?;
             if ui.where_empty {
-                *alone.add(i) = true;
+                alone_s[i] = true;
                 continue;
             }
             xtest_open_inner(ui);
             u_pg_map_begin(ui, &mut maps[i])?;
             if first_shared < 0 && ui.ps.npred > 0 && !ui.ps.pred.is_null() {
-                sh.preds = {
-                    let ptr: *const SiftColPred = ui.ps.pred.cast();
-                    crate::guard::opt_slice(ptr, ui.ps.npred as usize)
-                }
-                .to_vec();
+                let p: *const SiftColPred = ui.ps.pred.cast();
+                sh.preds = opt_slice(p, ui.ps.npred as usize).to_vec();
             }
             if first_shared < 0 && ui.ps.nzones > 0 && !ui.ps.zones.is_null() {
-                sh.zones = crate::guard::opt_slice(ui.ps.zones, ui.ps.nzones as usize).to_vec();
+                sh.zones = opt_slice(ui.ps.zones, ui.ps.nzones as usize).to_vec();
             }
             let ok = union_arm(&mut sh, ui, &mut m_arr[i], sch);
-            *alone.add(i) = !ok;
+            alone_s[i] = !ok;
             if ok && first_shared < 0 {
                 first_shared = i as c_int;
             }
@@ -418,7 +428,7 @@ unsafe fn agg_unnest_run_arms_impl(
         let (mut any_map, mut all_skip) = (false, true);
         let mut shared_plan: *const c_void = ptr::null();
         for i in 0..n {
-            if *alone.add(i) {
+            if alone_s[i] {
                 continue;
             }
             if !maps[i].is_null() {
@@ -431,7 +441,7 @@ unsafe fn agg_unnest_run_arms_impl(
                     shared_plan = plan_ptr;
                 }
                 if ngens > 0 && !gens_ptr.is_null() {
-                    skip_gens[i] = crate::guard::opt_slice(gens_ptr, ngens as usize).to_vec();
+                    skip_gens[i] = opt_slice(gens_ptr, ngens as usize).to_vec();
                 } else {
                     all_skip = false;
                 }
@@ -444,7 +454,7 @@ unsafe fn agg_unnest_run_arms_impl(
             let fs = first_shared as usize;
             let mut others: Vec<&[u64]> = Vec::new();
             for (i, sg) in skip_gens.iter().enumerate() {
-                if !*alone.add(i) && i != fs {
+                if !alone_s[i] && i != fs {
                     others.push(sg.as_slice());
                 }
             }
@@ -465,7 +475,6 @@ unsafe fn agg_unnest_run_arms_impl(
         sh.ps.pred = opt_ptr(&sh.preds).cast();
         sh.ps.nzones = sh.zones.len() as c_int;
         sh.ps.zones = opt_ptr(&sh.zones);
-        let mut cb_eb = SiftErrBuf::uninit_header();
         let mut ctx = UnnestArmsCtx {
             n,
             alone,
@@ -474,8 +483,7 @@ unsafe fn agg_unnest_run_arms_impl(
             skip_gens,
             served: vec![ArmGranSet::default(); n],
             shared_preds: sh.ps.npred > 0,
-            err: cb_eb.as_mut_ptr(),
-            cb_status: SiftStatus::Ok,
+            cb_err: None,
         };
         if first_shared >= 0 {
             if any_map {
@@ -486,26 +494,20 @@ unsafe fn agg_unnest_run_arms_impl(
             let pull = crate::scope::leaf::call_host_init(ptr::null_mut(), |p, err| {
                 sift_r3_rs_pull_begin(index, snap, &sh.ps, p, err)
             })?;
-            if ctx.cb_status != SiftStatus::Ok {
-                return Err(crate::err_of(
-                    ctx.cb_status,
-                    "unnest arms granule callback failed",
-                ));
+            if let Some(e) = ctx.cb_err.take() {
+                return Err(e);
             }
-            for i in 0..n {
-                if !*alone.add(i) {
-                    (*u_arr.add(i)).pull = pull;
+            for (ui, &is_alone) in u_s.iter_mut().zip(alone_s.iter()) {
+                if !is_alone {
+                    ui.pull = pull;
                 }
             }
             loop {
                 let b_ptr = crate::scope::leaf::call_host_init(ptr::null(), |bp, err| {
                     sift_r3_rs_pull_next(pull, bp, err)
                 })?;
-                if ctx.cb_status != SiftStatus::Ok {
-                    return Err(crate::err_of(
-                        ctx.cb_status,
-                        "unnest arms granule callback failed",
-                    ));
+                if let Some(e) = ctx.cb_err.take() {
+                    return Err(e);
                 }
                 if b_ptr.is_null() {
                     break;
@@ -513,10 +515,14 @@ unsafe fn agg_unnest_run_arms_impl(
                 crate::f2::scope::common::check_interrupts_rs()?;
                 let b = &*b_ptr;
                 let has_part = !b.part.is_null();
-                let pgen = if has_part { (*b.part).part_gen } else { 0 };
+                let pgen = b.part.as_ref().map_or(0, |p| p.part_gen);
                 let gran = b.granule;
+                let b_cols = opt_slice(b.col, sh.cols.len());
+                let b_masks = opt_slice(b.masks, sh.masks.len());
+                let b_elems_p: *const CSiftF2ElemStream = b.elem.cast();
+                let b_elems = opt_slice(b_elems_p, sh.groups.len());
                 for i in 0..n {
-                    if *alone.add(i) {
+                    if alone_s[i] {
                         continue;
                     }
                     if any_map
@@ -526,20 +532,25 @@ unsafe fn agg_unnest_run_arms_impl(
                     {
                         continue;
                     }
-                    let ui = &mut *u_arr.add(i);
+                    let ui = &mut u_s[i];
                     let mi = &mut m_arr[i];
                     let mut out_b = *b;
-                    for c in 0..(ui.ps.ncols.max(0) as usize) {
-                        let pc = (*ui.pcol.add(c)) as usize;
-                        mi.col[c] = *b.col.add(pc);
+                    let ui_ncols = ui.ps.ncols.max(0) as usize;
+                    for (dst, &pc) in mi.col[..ui_ncols]
+                        .iter_mut()
+                        .zip(opt_slice(ui.pcol, ui_ncols))
+                    {
+                        *dst = b_cols[pc as usize];
                     }
-                    for k in 0..(ui.ps.nmasks.max(0) as usize) {
-                        mi.masks[k] = *b.masks.add(mi.mask[k]);
+                    let ui_nmasks = ui.ps.nmasks.max(0) as usize;
+                    for k in 0..ui_nmasks {
+                        mi.masks[k] = b_masks[mi.mask[k]];
                     }
-                    for g in 0..mi.group.len() {
-                        let src = &*b.elem.cast::<CSiftF2ElemStream>().add(mi.group[g]);
+                    let ui_groups = opt_slice(ui.ps.group, mi.group.len());
+                    for (g, ugrp) in ui_groups.iter().enumerate() {
+                        let src = &b_elems[mi.group[g]];
                         mi.elem[g] = *src;
-                        let nch = (*ui.ps.group.add(g)).nchild.max(0) as usize;
+                        let nch = ugrp.nchild.max(0) as usize;
                         for c in 0..nch {
                             let sc = mi.child[g][c];
                             mi.elem[g].child_data[c] = src.child_data[sc];
@@ -555,12 +566,12 @@ unsafe fn agg_unnest_run_arms_impl(
                 }
             }
             let zero = CUnPullStats::default();
-            count_grans(&*u_arr.add(first_shared as usize), &zero);
+            count_grans(&u_s[first_shared as usize], &zero);
             crate::call_host_ptr(|err| sift_r3_rs_pull_end(pull, err))?;
         }
         for i in 0..n {
-            let ui = &mut *u_arr.add(i);
-            if *alone.add(i) && !ui.where_empty {
+            let ui = &mut u_s[i];
+            if alone_s[i] && !ui.where_empty {
                 unnest_pull_begin_inner(ui, maps[i], snap)?;
                 loop {
                     let b_ptr = crate::scope::leaf::call_host_init(ptr::null(), |bp, err| {

@@ -93,7 +93,7 @@ pub(crate) fn sift_r3_tier_file_ops() -> *const c_void {
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_tier_src_len(src: *const CTierSrc) -> u64 {
-    unsafe { (*src).len }
+    unsafe { (&*src).len }
 }
 pub(crate) unsafe fn sift_r3_tier_src_read_try(
     src: *const CTierSrc,
@@ -152,11 +152,14 @@ pub(crate) unsafe fn sift_r3_tier_obj_digest_try(
 }
 #[inline]
 unsafe fn be_ops(be: *const CTierBackend) -> &'static CTierBackendOps {
-    unsafe { &*(*be).ops.cast::<CTierBackendOps>() }
+    unsafe {
+        let be_ref = &*be;
+        &*be_ref.ops.cast::<CTierBackendOps>()
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_be_has_get_batch(be: *const CTierBackend) -> bool {
-    unsafe { !be.is_null() && !(*be).ops.is_null() && be_ops(be).get_batch.is_some() }
+    unsafe { !be.is_null() && !(&*be).ops.is_null() && be_ops(be).get_batch.is_some() }
 }
 pub(crate) unsafe fn sift_r3_be_head_try(
     be: *mut CTierBackend,
@@ -261,7 +264,8 @@ pub(crate) unsafe fn sift_r3_be_upload_try(
 ) -> Result<c_int, SiftError> {
     unsafe {
         pg_try(move || {
-            let src_p = (&raw const (*obj.cast::<SiftTierObjC>()).src).cast::<CTierSrc>();
+            let obj_ref = &*obj.cast::<SiftTierObjC>();
+            let src_p = (&raw const obj_ref.src).cast::<CTierSrc>();
             let ops = be_ops(be);
             if use_multipart {
                 ops.multipart.map_or(SIFT_TIER_OK, |f| {
@@ -389,7 +393,8 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     }
                 }
                 12 => {
-                    let anc = if ((*a.e).flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
+                    let e_ref = &*a.e;
+                    let anc = if (e_ref.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
                         crate::f2::manifest::mf::rt_parts::sift_manifest_read_col_delta(
                             a.rel,
                             a.e.cast(),
@@ -403,11 +408,12 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     );
                 }
                 13 => {
+                    let part_id = (&*a.e).part_id;
                     let mut rel_ext = ptr::null_mut();
                     let mut nrel =
                         crate::f2::storage::tier::build_anchor::sift_tier_release_extents(
                             a.rel,
-                            (*a.e).part_id,
+                            part_id,
                             a.p0,
                             a.n0,
                             a.p1.cast(),
@@ -420,7 +426,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                             crate::f2::storage::compact::runner::drop_api::sift_drop_wide_extents(
                                 a.rel,
                                 a.store,
-                                (*a.e).part_id as u32,
+                                part_id as u32,
                                 a.p0.cast(),
                                 a.n0,
                                 a.p1.cast(),
@@ -468,6 +474,8 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     }
                 }
                 16 => {
+                    let e_ref = &*a.e;
+                    let store_ref = &*a.store;
                     let mut res: CSiftCompactResult = sift_pg_base::zero::FromZeros::new_zeroed();
                     let cut = CSiftCompactCut {
                         slot: a.n1,
@@ -476,11 +484,11 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     };
                     let _ = crate::f2::storage::compact::runner::compact_api::sift_partition_compact_opts(
                         a.rel,
-                        (*a.e).part_id,
-                        (*a.e).key_lo.as_ptr(),
+                        e_ref.part_id,
+                        e_ref.key_lo.as_ptr(),
                         a.p0.cast(),
                         a.n0,
-                        &raw const (*a.store).spec,
+                        &raw const store_ref.spec,
                         cut,
                         a.u0,
                         SIFT_COMPACT_TRY_JOIN,
@@ -491,10 +499,11 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     );
                 }
                 17 => {
+                    let part_id = (&*a.e).part_id as u32;
                     a.p0 = crate::f2::storage::part::base::api::sift_part_open_desc(
                         a.rel,
                         a.d.cast(),
-                        (*a.e).part_id as u32,
+                        part_id,
                     )
                     .cast();
                 }

@@ -16,6 +16,7 @@ use sift_abi::HostRel;
 use sift_f2_agg::scope::merge_lookup::scope_col_decode;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 const SCOPE_COL_TOPK_DIM: i32 = 2;
 
@@ -96,28 +97,39 @@ pub unsafe fn topk_run(
         sp.offset = offset as i32;
         let (cols, first, indkey) = rel_schema_first(rel, sp.is_table)?;
         let patched_leaves = sv.raw().patched_leaves;
-        let is_patched =
-            |lf: i32| -> bool { !patched_leaves.is_null() && *patched_leaves.add(lf as usize) };
-        let mut patched = sp.tie_col > 0 && is_patched(*first.add(sp.tie_col as usize));
+        let is_patched = |lf: i32| -> bool {
+            let lfu = lf as usize;
+            !patched_leaves.is_null() && opt_slice(patched_leaves, lfu + 1)[lfu]
+        };
+        let first_of = |att: i32| -> i32 {
+            let a = att as usize;
+            opt_slice(first, a + 1)[a]
+        };
+        let col_scale = |lf: i32| -> i32 {
+            let lfu = lf as usize;
+            opt_slice(cols, lfu + 1)[lfu].scale as i32
+        };
+        let mut patched = sp.tie_col > 0 && is_patched(first_of(sp.tie_col));
         let nk = scan_spec.nkeys.max(0) as usize;
         let nd = sp.ntopk_dims.max(0) as usize;
+        let scan_keys = opt_slice(scan_spec.key, nk);
+        let topk_dims_p: *const CScopeTopkDim = sp.topk_dims.cast();
+        let topk_dims = opt_slice(topk_dims_p, nd);
         let mut leaves: Vec<i32> = Vec::with_capacity(nk + nd + 3);
-        for j in 0..nk {
-            let attno = (*scan_spec.key.add(j)).attno;
-            if attno > 0 {
-                let lf = *first.add(attno as usize);
+        for kc in scan_keys {
+            if kc.attno > 0 {
+                let lf = first_of(kc.attno);
                 patched |= is_patched(lf);
                 leaves.push(lf);
             }
         }
         let mut dims: Vec<TopkFetchDim> = Vec::with_capacity(nd);
         let mut inner_heap_fk = false;
-        for d in 0..nd {
-            let td = &*sp.topk_dims.cast::<CScopeTopkDim>().add(d);
+        for td in topk_dims {
             let mut lp = 0usize;
             if td.pk_index != 0 {
                 if td.fk_col > 0 {
-                    let lf = *first.add(td.fk_col as usize);
+                    let lf = first_of(td.fk_col);
                     patched |= is_patched(lf);
                     lp = leaves.len();
                     leaves.push(lf);
@@ -139,7 +151,7 @@ pub unsafe fn topk_run(
                     1 => sp.ring_col,
                     _ => sp.tie_col,
                 };
-                let lf = *first.add(col as usize);
+                let lf = first_of(col);
                 patched |= is_patched(lf);
                 leaves.push(lf);
             }
@@ -149,7 +161,7 @@ pub unsafe fn topk_run(
             return Ok(false);
         }
         let tie_leaf = if sp.tie_col > 0 {
-            *first.add(sp.tie_col as usize)
+            first_of(sp.tie_col)
         } else {
             0
         };
@@ -160,18 +172,19 @@ pub unsafe fn topk_run(
         let (n, nleaves) = (row_keys.len(), leaves.len());
         let vals = pg_alloc(n.max(1) * size_of::<*mut Datum>(), false)?.cast::<*mut Datum>();
         let nulls = pg_alloc(n.max(1) * size_of::<*mut bool>(), false)?.cast::<*mut bool>();
+        let vals_s = opt_slice_mut(vals, n);
+        let nulls_s = opt_slice_mut(nulls, n);
         for k in 0..n {
             let rv = pg_alloc(nk.max(1) * size_of::<Datum>(), false)?.cast::<Datum>();
             let rn = pg_alloc(nk.max(1) * size_of::<bool>(), false)?.cast::<bool>();
-            *vals.add(k) = rv;
-            *nulls.add(k) = rn;
+            vals_s[k] = rv;
+            nulls_s[k] = rn;
+            let rv_s = opt_slice_mut(rv, nk);
+            let rn_s = opt_slice_mut(rn, nk);
             let mut lf = 0usize;
-            for (j, kc) in sift_pg_base::guard::opt_slice(scan_spec.key, nk)
-                .iter()
-                .enumerate()
-            {
-                *rn.add(j) = kc.attno != SCOPE_COL_KEY;
-                *rv.add(j) = if kc.attno == SCOPE_COL_KEY {
+            for (j, kc) in scan_keys.iter().enumerate() {
+                rn_s[j] = kc.attno != SCOPE_COL_KEY;
+                rv_s[j] = if kc.attno == SCOPE_COL_KEY {
                     scope_key_datum(sp.key_type, km.cast(), row_keys[k])?
                 } else {
                     0
@@ -184,12 +197,11 @@ pub unsafe fn topk_run(
                     *fallback = c"a column of a row holds a value its leaf keeps aside".as_ptr();
                     return Ok(false);
                 }
-                *rn.add(j) = c.isnull;
-                *rv.add(j) = if c.isnull {
+                rn_s[j] = c.isnull;
+                rv_s[j] = if c.isnull {
                     0
                 } else {
-                    let scale = (*cols.add(leaves[lf] as usize)).scale as i32;
-                    cell_datum(scale, kc.typid, c)?
+                    cell_datum(col_scale(leaves[lf]), kc.typid, c)?
                 };
                 lf += 1;
             }
@@ -201,8 +213,7 @@ pub unsafe fn topk_run(
         let out_start = (sp.offset as usize).min(n);
         if sp.fetch_index != 0 {
             let start = if inner_heap_fk { 0 } else { out_start };
-            for d in 0..nd {
-                let td = &*sp.topk_dims.cast::<CScopeTopkDim>().add(d);
+            for (d, td) in topk_dims.iter().enumerate() {
                 if td.pk_index != 0 && td.fk_col == 0 {
                     dims[d].vals.resize(n, 0);
                     dims[d].nulls.resize(n, false);
@@ -222,8 +233,7 @@ pub unsafe fn topk_run(
                         ok = false;
                         break;
                     }
-                    let kscale = (*cols.add(leaves[key_at] as usize)).scale as i32;
-                    let kdat = cell_datum(kscale, ktype, c)?;
+                    let kdat = cell_datum(col_scale(leaves[key_at]), ktype, c)?;
                     let (slot, hit) = btree_probe(&mut bctx.0, kdat)?;
                     *heap_fetches += 1;
                     let check_col = |col: i32, at: usize| -> Result<bool, SiftError> {
@@ -234,11 +244,11 @@ pub unsafe fn topk_run(
                         let att = if sp.is_table {
                             col
                         } else {
-                            i32::from(*indkey.add((col - 1) as usize))
+                            let idx = (col - 1) as usize;
+                            i32::from(opt_slice(indkey, idx + 1)[idx])
                         };
                         let (_, _, atype, _, _) = slot_col(slot.cast(), att)?;
-                        let sc_val = (*cols.add(leaves[at] as usize)).scale as i32;
-                        let cd = cell_datum(sc_val, atype, cc)?;
+                        let cd = cell_datum(col_scale(leaves[at]), atype, cc)?;
                         btree_eq_col(cd, slot, att)
                     };
                     ok = hit
@@ -247,17 +257,18 @@ pub unsafe fn topk_run(
                         && (sp.tie_col <= 0 || check_col(sp.tie_col, key_at + 2)?);
                     if ok {
                         if k >= out_start {
-                            for j in 0..nk {
-                                if (*scan_spec.key.add(j)).attno == SCOPE_COL_HEAP {
+                            let rv_s = opt_slice_mut(vals_s[k], nk);
+                            let rn_s = opt_slice_mut(nulls_s[k], nk);
+                            for (j, kc) in scan_keys.iter().enumerate() {
+                                if kc.attno == SCOPE_COL_HEAP {
                                     let att = tlist_varattno(cm.tlist.cast(), j as i32);
                                     let (copied, isnull) = copy_slot_col(slot.cast(), att)?;
-                                    *(*nulls.add(k)).add(j) = isnull;
-                                    *(*vals.add(k)).add(j) = copied;
+                                    rn_s[j] = isnull;
+                                    rv_s[j] = copied;
                                 }
                             }
                         }
-                        for d in 0..nd {
-                            let td = &*sp.topk_dims.cast::<CScopeTopkDim>().add(d);
+                        for (d, td) in topk_dims.iter().enumerate() {
                             if !dims[d].vals.is_empty() && (k >= out_start || !td.left) {
                                 let (copied, isnull) =
                                     copy_slot_col(slot.cast(), i32::from(td.fk_att))?;
@@ -273,8 +284,7 @@ pub unsafe fn topk_run(
                 }
             }
         }
-        for d in 0..nd {
-            let td = &*sp.topk_dims.cast::<CScopeTopkDim>().add(d);
+        for (d, td) in topk_dims.iter().enumerate() {
             let r0 = if td.left { out_start } else { 0 };
             if td.pk_index == 0 || r0 >= n {
                 continue;
@@ -292,10 +302,7 @@ pub unsafe fn topk_run(
                 qstates.push(init_expr(ptr::null_mut(), qe.cast())?.0);
             }
             let mut outs: Vec<(usize, *mut c_void, i16, bool)> = Vec::new();
-            for (j, kc) in sift_pg_base::guard::opt_slice(scan_spec.key, nk)
-                .iter()
-                .enumerate()
-            {
+            for (j, kc) in scan_keys.iter().enumerate() {
                 let Some((SCOPE_COL_TOPK_DIM, eidx)) = scope_col_decode(kc.attno) else {
                     continue;
                 };
@@ -320,8 +327,10 @@ pub unsafe fn topk_run(
                     if c.isnull {
                         (0, true)
                     } else {
-                        let sc_val = (*cols.add(leaves[dims[d].leaf_pos] as usize)).scale as i32;
-                        (cell_datum(sc_val, td.fk_type, c)?, false)
+                        (
+                            cell_datum(col_scale(leaves[dims[d].leaf_pos]), td.fk_type, c)?,
+                            false,
+                        )
                     }
                 } else if !dims[d].vals.is_empty() {
                     (dims[d].vals[r], dims[d].nulls[r])
@@ -353,11 +362,13 @@ pub unsafe fn topk_run(
                 if r < out_start {
                     continue;
                 }
+                let rv_s = opt_slice_mut(vals_s[r], nk);
+                let rn_s = opt_slice_mut(nulls_s[r], nk);
                 for &(j, es, len, byval) in &outs {
                     let (od, on) = btree_eval(&mut bctx.0, matched, cm.ec.cast(), es.cast())?;
                     let copied = if on { 0 } else { datum_copy(od, byval, len)?.0 };
-                    *(*nulls.add(r)).add(j) = on;
-                    *(*vals.add(r)).add(j) = copied;
+                    rn_s[j] = on;
+                    rv_s[j] = copied;
                 }
             }
         }

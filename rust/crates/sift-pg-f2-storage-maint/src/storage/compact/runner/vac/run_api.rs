@@ -323,10 +323,11 @@ pub unsafe fn sift_f2_vac_compact_group(
             ptr::null_mut()
         };
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(if !cx.is_null() { cx } else { tmp });
+        let er = &*e;
         let ok = sift_partition_compact_opts(
             rel,
-            (*e).part_id,
-            (*e).key_lo.as_ptr(),
+            er.part_id,
+            er.key_lo.as_ptr(),
             gens,
             ngens,
             spec,
@@ -382,8 +383,10 @@ pub unsafe fn sift_f2_vac_compact_partition(
         let mut ngroups: c_int = 0;
         let parts = sift_manifest_read_parts(rel, e, &mut np);
         let mut settle_deltas = false;
-        let mode = if !paced.is_null() {
-            if (*paced).kind == SIFT_MK_COMPACT_L2 {
+        let er = &*e;
+        let paced_ref = paced.as_ref();
+        let mode = if let Some(p) = paced_ref {
+            if p.kind == SIFT_MK_COMPACT_L2 {
                 SIFT_COMPACT_BACKGROUND
             } else {
                 SIFT_COMPACT_LIGHT
@@ -427,7 +430,7 @@ pub unsafe fn sift_f2_vac_compact_partition(
                 plan_budget,
                 &mut ngroups,
                 &mut settle_deltas,
-                !paced.is_null() && (*paced).part_id != 0,
+                paced_ref.is_some_and(|p| p.part_id != 0),
             )
         };
         if !all
@@ -453,12 +456,11 @@ pub unsafe fn sift_f2_vac_compact_partition(
             && !l0_only
             && !sift_maint_step_spent(sift_f2_step_budget())
         {
-            let _ = sift_col_delta_gc(rel, (*e).part_id, (*e).key_lo.as_ptr(), horizon);
+            let _ = sift_col_delta_gc(rel, er.part_id, er.key_lo.as_ptr(), horizon);
         }
         let (mut _mp, mut _fb, mut l0_max) = (0u32, 0u64, 0u32);
         sift_f2v_limits_cd_fold(&mut _mp, &mut _fb, &mut l0_max);
         let dead_scale = sift_f2_compact_policy(rel).dead_scale;
-        let er = &*e;
         let mut hctx = RunHostCtx::base(rel, spec, horizon, cut);
         hctx.e = e;
         hctx.cx = cx;
@@ -476,12 +478,12 @@ pub unsafe fn sift_f2_vac_compact_partition(
             l0_count: u32::from(er.l0_count),
             l0_max,
             mode,
-            paced_tier: if !paced.is_null() { (*paced).tier } else { 0 },
+            paced_tier: paced_ref.map_or(0, |p| p.tier),
             compact_flags: compact,
             all,
             l0_only,
             keep_dead,
-            paced: !paced.is_null(),
+            paced: paced_ref.is_some(),
             is_autovac: sift_f2v_is_autovac(),
         };
         pg_result_out(rel, SIFT_MSTEP_DONE, |out| {
@@ -506,7 +508,8 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
     step_out: *mut c_int,
 ) -> *mut CIndexBulkDeleteResult {
     unsafe {
-        let rel = (*info).index;
+        let info_ref = &*info;
+        let rel = info_ref.index;
         run_pg_call_out(rel, stats, || {
             sift_f2v_visit(3);
             let full = mode == SIFT_F2_VACUUM_FULL || mode == SIFT_F2_VACUUM_MERGE_ALL;
@@ -518,8 +521,8 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
             if stats.is_null() {
                 stats = pg_alloc(ptr::null_mut(), size_of::<CIndexBulkDeleteResult>(), true).cast();
             }
-            let changed = (*stats).tuples_removed > 0.0 || meta_before.failures_consec > 0;
-            if (*info).analyze_only {
+            let changed = (&*stats).tuples_removed > 0.0 || meta_before.failures_consec > 0;
+            if info_ref.analyze_only {
                 return Ok(stats);
             }
             if !sift_worker_paced() {
@@ -597,7 +600,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
                 cx,
                 errctx: ptr::null_mut(),
             };
-            let mut hctx = RunHostCtx::base(rel, &(*f).spec, horizon, cut);
+            let mut hctx = RunHostCtx::base(rel, &(&*f).spec, horizon, cut);
             hctx.cx = cx;
             hctx.info = info;
             hctx.stats = stats;
@@ -611,7 +614,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
             hctx.vac_read = &raw mut vac_read;
             let tr_ptr = hctx.tr;
             let ec_ptr = hctx.errctx;
-            let verbose = (*info).message_level == PG_INFO;
+            let verbose = info_ref.message_level == PG_INFO;
             let vh = pg_try(move || {
                 let mut hold = false;
                 if !sift_f2v_is_autovac() || full {

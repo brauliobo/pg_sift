@@ -118,8 +118,9 @@ fn bit_at(m: *const u64, i: u32) -> bool {
     if m.is_null() {
         return true;
     }
-    let w = unsafe { *m.add((i >> 6) as usize) };
-    ((w >> (i & 63)) & 1) != 0
+    let idx = (i >> 6) as usize;
+    let words = unsafe { sift_pg_base::guard::opt_slice(m, idx + 1) };
+    ((words[idx] >> (i & 63)) & 1) != 0
 }
 fn count_bits(words: &[u64], n: u32) -> i64 {
     let full = (n / 64) as usize;
@@ -175,8 +176,8 @@ impl PullTest {
             hits: Vec::new(),
         }
     }
-    fn add_col(&mut self, cols: &[CColDef], first: *const c_int, att: usize) -> usize {
-        let leaf = unsafe { *first.add(att) };
+    fn add_col(&mut self, cols: &[CColDef], first: &[c_int], att: usize) -> usize {
+        let leaf = first[att];
         let nc = self.spec.ncols as usize;
         for i in 0..nc {
             if self.col_buf[i].leaf == leaf {
@@ -203,13 +204,16 @@ impl PullTest {
         epreds: &[String],
         hint: bool,
     ) -> Result<(), SiftError> {
-        let cols =
-            unsafe { sift_pg_base::guard::opt_slice(schema.cols, schema.ncols.max(0) as usize) };
+        let ncols = schema.ncols.max(0) as usize;
+        let cols = unsafe { sift_pg_base::guard::opt_slice(schema.cols, ncols) };
+        let natts = (group_att.max(0) as usize + 1).max(ncols + 1);
+        let first_s = unsafe { sift_pg_base::guard::opt_slice(first, natts) };
+        let nleaves_s = unsafe { sift_pg_base::guard::opt_slice(nleaves, natts) };
         let mut nv = 0usize;
         for txt in preds {
             let (att, op, val) = parse_pred(txt)?;
-            let slot = self.add_col(cols, first, att);
-            let leaf = unsafe { *first.add(att) };
+            let slot = self.add_col(cols, first_s, att);
+            let leaf = first_s[att];
             self.rt[self.nrt] = TestPred { slot, op, val };
             self.vals[nv].v_bits = val as u64;
             self.rpred[self.nrt].col = leaf;
@@ -221,7 +225,7 @@ impl PullTest {
         }
         if group_att > 0 {
             let ga = group_att as usize;
-            let (f0, nl0) = unsafe { (*first.add(ga) as usize, *nleaves.add(ga) as usize) };
+            let (f0, nl0) = (first_s[ga] as usize, nleaves_s[ga] as usize);
             let group = (f0..f0 + nl0)
                 .find(|&i| cols[i].kind == COLK_GROUP)
                 .ok_or_else(|| {
@@ -315,11 +319,17 @@ impl PullTest {
     }
     fn parent_mask(&self, b: &CSiftF2ExtBatch) -> [u64; VEC_WORDS] {
         let mut mask = [0u64; VEC_WORDS];
+        let bcols = unsafe {
+            sift_pg_base::guard::opt_slice(
+                b.col.cast::<CSiftVec>(),
+                self.spec.ncols.max(0) as usize,
+            )
+        };
         for i in 0..u32::from(b.n) {
             let mut ok = bit_at(b.live, i);
             let mut k = 0;
             while ok && k < self.nrt {
-                let v = unsafe { &*b.col.cast::<CSiftVec>().add(self.rt[k].slot) };
+                let v = &bcols[self.rt[k].slot];
                 ok = (v.all_valid || bit_at(v.valid, i))
                     && holds(self.rt[k].op, spec_value(v, i), self.rt[k].val);
                 k += 1;
@@ -332,7 +342,13 @@ impl PullTest {
         if self.nrt == 0 {
             return 0;
         }
-        let v = unsafe { &*b.col.cast::<CSiftVec>().add(self.rt[0].slot) };
+        let bcols = unsafe {
+            sift_pg_base::guard::opt_slice(
+                b.col.cast::<CSiftVec>(),
+                self.spec.ncols.max(0) as usize,
+            )
+        };
+        let v = &bcols[self.rt[0].slot];
         if v.all_valid || bit_at(v.valid, i) {
             spec_value(v, i)
         } else {
@@ -409,12 +425,13 @@ impl PullTest {
         let es = unsafe { &*b.elem.cast::<CSiftF2ElemStream>() };
         let bn = u32::from(b.n);
         let words = ((bn + 63) / 64) as usize;
+        let poison_s = unsafe { sift_pg_base::guard::opt_slice(es.poison, words) };
         let mut fallback = [0u64; VEC_WORDS];
         for w in 0..words {
             fallback[w] = if es.layout.n_parents < bn {
                 mask[w]
             } else {
-                mask[w] & unsafe { *es.poison.add(w) }
+                mask[w] & poison_s[w]
             };
         }
         self.fallback += count_bits(&fallback, bn);
@@ -445,7 +462,8 @@ impl PullTest {
             return Ok(());
         }
         self.grow(es.n_elems);
-        let (off0, offn) = unsafe { (*es.layout.offsets, *es.layout.offsets.add(bn as usize)) };
+        let offsets = unsafe { sift_pg_base::guard::opt_slice(es.layout.offsets, bn as usize + 1) };
+        let (off0, offn) = (offsets[0], offsets[bn as usize]);
         if mode == "semi" || mode == "any" {
             if offn > off0 {
                 self.element_hits(es, off0, offn);
@@ -550,11 +568,17 @@ impl PullTest {
 }
 #[inline]
 fn spec_value(v: &CSiftVec, i: u32) -> i64 {
+    let idx = i as usize;
     unsafe {
         if v.vtype as u32 == SVEC_BOOL {
-            i64::from(*v.data.cast::<u8>().add(i as usize))
+            let s = sift_pg_base::guard::opt_slice(v.data.cast::<u8>(), idx + 1);
+            i64::from(s[idx])
         } else {
-            v.data.cast::<i64>().add(i as usize).read_unaligned()
+            v.data
+                .cast::<u8>()
+                .byte_add(idx * 8)
+                .cast::<i64>()
+                .read_unaligned()
         }
     }
 }
@@ -562,17 +586,19 @@ fn spec_value(v: &CSiftVec, i: u32) -> i64 {
 fn child_int(es: &CSiftF2ElemStream, c: usize, e: u32) -> (bool, i64) {
     let v = unsafe {
         es.child_data[c]
+            .cast::<u8>()
+            .byte_add((e as usize) * 8)
             .cast::<i64>()
-            .add(e as usize)
             .read_unaligned()
     };
     (bit_at(es.child_valid[c], e), v)
 }
 fn dict_str(d: &CSiftGranuleDict, code: u32) -> String {
     unsafe {
-        let o0 = *d.off.add(code as usize) as usize;
-        let o1 = *d.off.add(code as usize + 1) as usize;
-        let s = sift_pg_base::guard::opt_slice(d.bytes.cast::<u8>().add(o0), o1 - o0);
+        let doff = sift_pg_base::guard::opt_slice(d.off, d.n as usize + 1);
+        let o0 = doff[code as usize] as usize;
+        let o1 = doff[code as usize + 1] as usize;
+        let s = sift_pg_base::guard::opt_slice(d.bytes.cast::<u8>().byte_add(o0), o1 - o0);
         String::from_utf8_lossy(s).into_owned()
     }
 }
@@ -581,13 +607,15 @@ fn view_str(es: &CSiftF2ElemStream, c: usize, e: u32) -> Option<String> {
         return None;
     }
     let bytes = unsafe {
-        let v = &*es.child_data[c].cast::<CStrViewRaw>().add(e as usize);
-        let ptr = if v.len <= 12 {
-            (&raw const *v).cast::<u8>().add(4)
+        let views_p: *const CStrViewRaw = es.child_data[c].cast();
+        let views = sift_pg_base::guard::opt_slice(views_p, e as usize + 1);
+        let v = &views[e as usize];
+        if v.len <= 12 {
+            let raw = sift_pg_base::guard::opt_slice(core::ptr::from_ref(v).cast::<u8>(), 16);
+            &raw[4..4 + v.len as usize]
         } else {
-            v.tail_or_ptr as *const u8
-        };
-        sift_pg_base::guard::opt_slice(ptr, v.len as usize)
+            sift_pg_base::guard::opt_slice(v.tail_or_ptr as *const u8, v.len as usize)
+        }
     };
     Some(String::from_utf8_lossy(bytes).into_owned())
 }

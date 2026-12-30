@@ -20,6 +20,7 @@ use sift_f2_agg::unnest::exec::{
     count_active_bits, drop_failed_mask, mask_and_any, merge_heap_mask, split_heap_mask,
 };
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) unsafe fn vet_rows(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<u16, SiftError> {
@@ -27,7 +28,7 @@ pub(crate) unsafe fn vet_rows(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<u16
         let mut visible = b.visible;
         sift_agg_vis_part(u.vis.as_mut_ptr().cast(), b.part.cast());
         if !visible && !b.part.is_null() {
-            let pgen = (*b.part).part_gen;
+            let pgen = (&*b.part).part_gen;
             if !u.vis_part_set || pgen != u.vis_part_gen {
                 u.vis_part_set = true;
                 u.vis_part_gen = pgen;
@@ -103,7 +104,7 @@ fn pre_vet_vec_slot(u: &mut CUnRun, ci: c_int) -> c_int {
 }
 fn pre_vet_add_isnull(u: &mut CUnRun, r: &CUnLeaves, leaf: c_int) {
     unsafe {
-        let ncols = (*r.schema).ncols;
+        let ncols = (&*r.schema).ncols;
         if leaf < 0 || leaf >= ncols || u.pre_vet.npred + 1 > UN_CLAUSE_MAX_PREDS as i32 {
             return;
         }
@@ -132,7 +133,8 @@ pub(crate) unsafe fn pre_vet_add(
     next_group: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let first_leaf = *r.first.add(key.sk_attno as usize);
+        let att = key.sk_attno as usize;
+        let first_leaf = opt_slice(r.first, att + 1)[att];
         if (key.sk_flags & UN_SK_SEARCHNULL) != 0 {
             pre_vet_add_isnull(u, r, first_leaf);
             return Ok(());
@@ -180,8 +182,8 @@ pub(crate) unsafe fn pre_vet_add(
         if ci < 0 {
             return Ok(());
         }
-        let d = &*sch.cols.add(pred.col as usize);
-        let uc_cls = (*u.cols.add(ci as usize)).cls;
+        let d = &opt_slice(sch.cols, sch.ncols.max(0) as usize)[pred.col as usize];
+        let uc_cls = opt_slice(u.cols, u.ncols.max(0) as usize)[ci as usize].cls;
         let kind = if d.store == UN_COLS_INT
             && d.r#type != UN_COLT_NUMERIC
             && (uc_cls == UN_CLS_I32 || uc_cls == UN_CLS_I64 || uc_cls == UN_CLS_BOOL)
@@ -235,11 +237,11 @@ pub(crate) unsafe fn pre_vet_add(
             p.set.n = pred.nvals as u32;
             p.set.values =
                 pg_alloc_slice::<CSiftPredValue>(ptr::null_mut(), pred.nvals as usize, true)?;
-            for (j, vj) in sift_pg_base::guard::opt_slice(pred.vals, pred.nvals as usize)
-                .iter()
-                .enumerate()
+            let dst_vals = opt_slice_mut(p.set.values, pred.nvals as usize);
+            for (dst, vj) in dst_vals
+                .iter_mut()
+                .zip(opt_slice(pred.vals, pred.nvals as usize))
             {
-                let dst = &mut *p.set.values.add(j);
                 if kind == SPK_INT {
                     dst.i = vj.v.i;
                 } else if kind == SPK_F64 {
@@ -273,8 +275,9 @@ pub(crate) unsafe fn pre_vet_add(
 pub(crate) fn restrict_pre_vet(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> bool {
     unsafe {
         let mut vecs: [*mut CSiftVec; UN_CLAUSE_MAX_PREDS] = [ptr::null_mut(); UN_CLAUSE_MAX_PREDS];
+        let bcols = opt_slice(b.col, u.ncols.max(0) as usize);
         for i in 0..(u.npv_cols as usize) {
-            vecs[i] = b.col.add(u.pv_col[i] as usize).cast_mut();
+            vecs[i] = core::ptr::from_ref(&bcols[u.pv_col[i] as usize]).cast_mut();
         }
         let mut keep = [0u64; VEC_WORDS];
         sift_clause_eval(
@@ -308,11 +311,7 @@ fn fact_keys(
         let (p, x) = (&*u.pipe, &*u.x);
         let xd = &x.dim[d];
         let dim_p = p.dim[d];
-        let mode = if !dim_p.is_null() {
-            (*dim_p).shape.mode
-        } else {
-            0
-        };
+        let mode = dim_p.as_ref().map_or(0, |d| d.shape.mode);
         if allow_left {
             if dim_p.is_null() {
                 return false;
@@ -338,16 +337,18 @@ fn fact_keys(
         {
             return false;
         }
+        let ucols = opt_slice(u.cols, u.ncols.max(0) as usize);
+        let bcols = opt_slice(b.col, u.ncols.max(0) as usize);
         for k in 0..(xd.nkeys as usize) {
             let i = p.fslot[d][k];
             if !xdim_key_is_col(xd, k) || xd.fsrc[k] != UN_SRC_ATTR || i < 0 || i >= u.ncols {
                 return false;
             }
-            let uc = &*u.cols.add(i as usize);
+            let uc = &ucols[i as usize];
             if uc.mask > 0 || uc.member || uc.json || uc.month {
                 return false;
             }
-            pr.key[k] = b.col.add(i as usize);
+            pr.key[k] = &bcols[i as usize];
         }
         true
     }
@@ -366,11 +367,11 @@ pub(crate) unsafe fn star_filter(
         u.parent_match_mask = 0;
         for pass in 0..2 {
             for d in 0..nd {
-                let dim_p = (*u.pipe).dim[d];
-                if dim_p.is_null() {
+                let dim_p = (&*u.pipe).dim[d];
+                let Some(dim_ref) = dim_p.as_ref() else {
                     continue;
-                }
-                let mode = (*dim_p).shape.mode;
+                };
+                let mode = dim_ref.shape.mode;
                 if star_period(mode) != (pass == 0) {
                     continue;
                 }
@@ -385,14 +386,14 @@ pub(crate) unsafe fn star_filter(
                     *keep_out = false;
                     return Ok(());
                 }
-                (*u.stats).dim_probes += u64::from(nact);
-                let retain = (*u.x).on[d].is_null() && ((*dim_p).unique_keys || star_filters(mode));
+                (&mut *u.stats).dim_probes += u64::from(nact);
+                let retain = (&*u.x).on[d].is_null() && (dim_ref.unique_keys || star_filters(mode));
                 let dst = if retain {
                     ensure_parent_match(u, d)?
                 } else {
-                    (*u.pipe).r#match
+                    (&*u.pipe).r#match
                 };
-                sift_rs_star_probe(&*dim_p, &pr, dst);
+                sift_rs_star_probe(dim_ref, &pr, dst);
                 sift_star_apply(dim_p, dst, ptr::null(), b.n, u.bs.mask.as_mut_ptr());
                 if retain {
                     u.parent_match_mask |= 1u32 << d;
@@ -411,11 +412,10 @@ pub(crate) unsafe fn star_parent_left(
         if u.bs.n_active == 0 {
             return Ok(());
         }
-        let nd = (if (*u.x).elem.semi {
-            (*u.pipe).ndims
-        } else {
-            (*u.x).td_after
-        })
+        let nd = {
+            let (p, x) = (&*u.pipe, &*u.x);
+            if x.elem.semi { p.ndims } else { x.td_after }
+        }
         .max(0) as usize;
         for d in 0..nd {
             if ((u.parent_match_mask >> d) & 1) != 0 {
@@ -427,9 +427,9 @@ pub(crate) unsafe fn star_parent_left(
             if !fact_keys(u, d, b, true, &mut pr) {
                 continue;
             }
-            (*u.stats).dim_probes += u64::from(u.bs.n_active);
+            (&mut *u.stats).dim_probes += u64::from(u.bs.n_active);
             let dst = ensure_parent_match(u, d)?;
-            let dim_p = (*u.pipe).dim[d];
+            let dim_p = (&*u.pipe).dim[d];
             sift_rs_star_probe(&*dim_p, &pr, dst);
             u.parent_match_mask |= 1u32 << d;
         }
@@ -450,6 +450,7 @@ pub(crate) unsafe fn restrict_quals(
         u.bs.has_sel = false;
         if active > 0 {
             let es0 = &*b.elem.cast::<CSiftF2ElemStream>();
+            let fvs = opt_slice(u.fv, u.ncols.max(0) as usize);
             for i in 0..(u.nbq.max(0) as usize) {
                 if u.bqcol[i] < 0 {
                     u.bqv[i] = sift_agg_unnest_cardinality(
@@ -458,7 +459,7 @@ pub(crate) unsafe fn restrict_quals(
                         cardinality.as_mut_ptr(),
                     );
                 } else {
-                    u.bqv[i] = *u.fv.add(u.bqcol[i] as usize);
+                    u.bqv[i] = fvs[u.bqcol[i] as usize];
                 }
             }
             u_pg_bq_filter(u.bq, &mut u.bs)?;
@@ -506,7 +507,7 @@ unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *co
                     ..Default::default()
                 }
             };
-            let xe = &(*u.x).elem;
+            let xe = &(&*u.x).elem;
             let is_card = xe.r#fn == UN_E_UNNEST
                 && xe.group_leaf >= 0
                 && ic.typid == UN_OID_INT4
@@ -527,7 +528,7 @@ unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *co
 }
 pub(crate) unsafe fn setup_bq(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftError> {
     unsafe {
-        if (*u.spec).vqual.is_null() {
+        if (&*u.spec).vqual.is_null() {
             return Ok(());
         }
         let mut cb = BqCbArg { u, r, err: None };
@@ -540,7 +541,9 @@ pub(crate) unsafe fn setup_bq(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftE
 }
 pub(crate) unsafe fn scope_filter(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<bool, SiftError> {
     crate::scope::leaf::call_host_init(false, |any_out, err| unsafe {
-        let (w, member) = ((*u.spec).scope_weights, b.col.add(u.scope_col as usize));
+        let w = (&*u.spec).scope_weights;
+        let sc_idx = u.scope_col as usize;
+        let member: *const CSiftVec = &opt_slice(b.col, sc_idx + 1)[sc_idx];
         let words = (b.n as usize).div_ceil(64);
         let mut any = 0u64;
         for word in 0..words {
@@ -553,7 +556,7 @@ pub(crate) unsafe fn scope_filter(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result
                 if u_pg_scope_row_wanted(w, member, row, err) {
                     kept |= 1u64 << (row & 63);
                 }
-                if (*err).status != 0 {
+                if (&*err).status != 0 {
                     return status_from_err(err);
                 }
             }
@@ -566,13 +569,13 @@ pub(crate) unsafe fn scope_filter(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result
 }
 pub(crate) fn restrict_where(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
     unsafe {
-        let nf = (*u.spec).nfcols.max(0) as usize;
-        for (i, &wc) in sift_pg_base::guard::opt_slice(u.wcol, nf)
-            .iter()
-            .enumerate()
-        {
+        let nf = (&*u.spec).nfcols.max(0) as usize;
+        let wcols = opt_slice(u.wcol, nf);
+        let wvecs = opt_slice_mut(u.wvecs, nf);
+        let bcols = opt_slice(b.col, u.ncols.max(0) as usize);
+        for (wv, &wc) in wvecs.iter_mut().zip(wcols) {
             if wc >= 0 {
-                *u.wvecs.add(i) = b.col.add(wc as usize).cast_mut();
+                *wv = core::ptr::from_ref(&bcols[wc as usize]).cast_mut();
             }
         }
         let mut keep = [0u64; VEC_WORDS];

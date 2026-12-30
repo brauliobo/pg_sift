@@ -21,17 +21,18 @@ use crate::shared::{
     CSiftAggScopeRoute, CSiftAggSpec, CSiftF2Store, CSiftPreaggVqual, CSiftStarDim, SSC_INT,
 };
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::agg::{
     SAGG_C_BOOL, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX,
     SAGG_MIN, SAGG_SUM,
 };
 use sift_abi::col::SIFT_COLT_DATE;
 use sift_abi::pg::DATEOID;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::two_scope::{
     COL_CMP_ISNULL as SIFT_COL_CMP_ISNULL, DaySpan, intersect_day_spans, parse_date_pred_spans,
 };
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 
 pub(super) fn two_scope_spec_ok(s: *const CSiftAggSpec) -> bool {
     unsafe {
@@ -90,12 +91,14 @@ pub(super) unsafe fn count_single_int_array(
 ) -> Result<i32, SiftError> {
     unsafe {
         let (_, elems, nulls, n_d) = deconstruct_array_raw(arr)?;
+        let elems_s = opt_slice(elems, n_d);
+        let nulls_s = opt_slice(nulls, n_d);
         let mut n = 0i32;
-        for i in 0..n_d {
-            if *nulls.add(i) {
+        for (&el, &is_null) in elems_s.iter().zip(nulls_s) {
+            if is_null {
                 continue;
             }
-            let v = int_key_of(elem, *elems.add(i));
+            let v = int_key_of(elem, el);
             if n > 0 && *key_out != v {
                 return Ok(2);
             }
@@ -120,13 +123,15 @@ pub(super) unsafe fn check_inner_joins_common(
         if let Some(t) = tp.as_deref_mut() {
             t.rdim_idx = -1;
         }
-        let cols = (*store.schema).cols;
+        let schema = &*store.schema;
+        let cols = opt_slice(schema.cols, schema.ncols.max(0) as usize);
+        let att_first = opt_slice(store.att_first, store.natts.max(0) as usize + 1);
         for d in 0..(x.ndims.max(0) as usize) {
             let xd = &x.dim[d];
             let routed = (d as i32) == route.dim;
             let att0 = xd.fatt[0];
             let leaf = if att0 >= 1 && att0 <= store.natts {
-                *store.att_first.add(att0 as usize)
+                att_first[att0 as usize]
             } else {
                 -1
             };
@@ -147,9 +152,10 @@ pub(super) unsafe fn check_inner_joins_common(
             {
                 if let Some(t) = tp.as_deref_mut() {
                     let dim = two_star_dim(star, d as i32)?.cast::<CSiftStarDim>();
+                    let dim_ref = dim.as_ref();
                     let verify = route.joined || (route.once && xd.mode == SAGG_J_INNER_EQUI);
-                    if (xd.mode == SAGG_J_INNER_EQUI && (dim.is_null() || !(*dim).unique_keys))
-                        || (verify && (dim.is_null() || (*dim).nexact != (*dim).ndistinct))
+                    if (xd.mode == SAGG_J_INNER_EQUI && dim_ref.is_none_or(|dr| !dr.unique_keys))
+                        || (verify && dim_ref.is_none_or(|dr| dr.nexact != dr.ndistinct))
                     {
                         return Ok(false);
                     }
@@ -159,7 +165,7 @@ pub(super) unsafe fn check_inner_joins_common(
             } else if xd.mode == SAGG_J_RANGE_SMALL
                 && !saw_rdim
                 && cfg.time_leaf >= 0
-                && (*cols.add(cfg.time_leaf as usize)).r#type == SIFT_COLT_DATE
+                && cols[cfg.time_leaf as usize].r#type == SIFT_COLT_DATE
                 && leaf == cfg.time_leaf
             {
                 saw_rdim = true;
@@ -182,8 +188,8 @@ pub(super) unsafe fn check_inner_joins_common(
             return Ok(false);
         }
         if let Some(t) = tp {
-            if !t.rdim.is_null() && (*t.rdim).nrng > 1 {
-                let (dim, outer, ext) = (&*t.rdim, &*t.outer_spec, &*t.ext);
+            if let Some(dim) = t.rdim.as_ref().filter(|d| d.nrng > 1) {
+                let (outer, ext) = (&*t.outer_spec, &*t.ext);
                 let mut mask = 0u32;
                 for i in 0..(outer.nkeys.max(0) as usize) {
                     if ext.keys[i].kind == STWO_KEY_RDIM_PAY {
@@ -198,6 +204,7 @@ pub(super) unsafe fn check_inner_joins_common(
                 if mask == 0 {
                     return Ok(false);
                 }
+                let rng_ord = opt_slice(dim.rng_ord, dim.nrng as usize);
                 for a in 0..dim.nrng {
                     let (mut la, mut ha) = (0i64, 0i64);
                     if !crate::host::sift_star_dim_range(t.rdim, a, &mut la, &mut ha) {
@@ -208,8 +215,8 @@ pub(super) unsafe fn check_inner_joins_common(
                         if crate::host::sift_star_dim_range(t.rdim, b, &mut lb, &mut hb)
                             && la.max(lb) <= ha.min(hb)
                         {
-                            let oa = (*dim.rng_ord.add(a as usize)) as i32;
-                            let ob = (*dim.rng_ord.add(b as usize)) as i32;
+                            let oa = rng_ord[a as usize] as i32;
+                            let ob = rng_ord[b as usize] as i32;
                             if dimension_predicates_match(
                                 t.rdim.cast_mut().cast(),
                                 oa,
@@ -251,22 +258,24 @@ pub(super) fn check_key_plan(
             return ok.then_some(kb);
         }
         let (inner, ext, store) = (&*tp.inner_spec, &*tp.ext, &*tp.store);
+        let att_first = opt_slice(store.att_first, store.natts.max(0) as usize + 1);
         if kp.kind == STWO_KEY_MONTH {
             for b in 0..(inner.nbins.max(0) as usize) {
                 if inner.bin[b].stride_us != SIFT_DATEBIN_MONTH {
                     return None;
                 }
             }
-            let cols = (*store.schema).cols;
+            let schema = &*store.schema;
+            let cols = opt_slice(schema.cols, schema.ncols.max(0) as usize);
             if ext.month_shifted
                 || ext.month_unit != SIFT_MUNIT_MONTH as u32
                 || tp.cfg.time_leaf < 0
-                || (*cols.add(tp.cfg.time_leaf as usize)).r#type != SIFT_COLT_DATE
+                || cols[tp.cfg.time_leaf as usize].r#type != SIFT_COLT_DATE
                 || ext.month_date_col.src != SAGG_SRC_ATTR
                 || ext.month_date_col.jleaf != 0
                 || ext.month_date_col.attno < 1
                 || ext.month_date_col.attno > store.natts
-                || *store.att_first.add(ext.month_date_col.attno as usize) != tp.cfg.time_leaf
+                || att_first[ext.month_date_col.attno as usize] != tp.cfg.time_leaf
                 || !tz_is_utc()
             {
                 return None;
@@ -275,11 +284,11 @@ pub(super) fn check_key_plan(
             return Some(kb);
         }
         if kp.kind == STWO_KEY_ATTR {
-            let ik = &*inner.key.add(kp.idx as usize);
+            let ik = &opt_slice(inner.key, inner.nkeys.max(0) as usize)[kp.idx as usize];
             let leaf = if ik.jleaf > 0 {
                 ik.jleaf - 1
             } else if ik.attno >= 1 && ik.attno <= store.natts {
-                *store.att_first.add(ik.attno as usize)
+                att_first[ik.attno as usize]
             } else {
                 -1
             };
@@ -326,7 +335,8 @@ pub(super) fn check_key_plan(
 pub(super) unsafe fn bind_list_and_aggs(tp: &mut TwoScopePlan) -> Result<bool, SiftError> {
     unsafe {
         let (inner, outer, ext, store) = (&*tp.inner_spec, &*tp.outer_spec, &*tp.ext, &*tp.store);
-        let el = &(&*inner.ext).elem;
+        let inner_ext = &*inner.ext;
+        let el = &inner_ext.elem;
         if tp.cfg.list_meas.is_null() {
             return Ok(false);
         }
@@ -334,12 +344,12 @@ pub(super) unsafe fn bind_list_and_aggs(tp: &mut TwoScopePlan) -> Result<bool, S
         if lists.n == 0
             || ext.elem_where_cols != 0
             || ext.elem_notnull_cols.count_ones() != 1
-            || list_len((*inner.ext).elem_where.cast()) != 1
+            || list_len(inner_ext.elem_where.cast()) != 1
         {
             return Ok(false);
         }
         let val_ecol = ext.elem_notnull_cols.trailing_zeros() as i32;
-        let w0 = list_nth((*inner.ext).elem_where.cast(), 0);
+        let w0 = list_nth(inner_ext.elem_where.cast(), 0);
         if !crate::f2::scope::unnest::where_eval::sift_f2_unnest_nn_elem(
             w0.cast_const().cast(),
             val_ecol,
@@ -364,9 +374,11 @@ pub(super) unsafe fn bind_list_and_aggs(tp: &mut TwoScopePlan) -> Result<bool, S
         let lm = &*tp.lm;
         mm_set(&mut tp.measures, u32::from(lm.avg_slot));
         tp.list_need_mask |= 1u32 << u32::from(lm.avg_slot);
-        for j in 0..(outer.naggs.max(0) as usize) {
+        let outer_aggs = opt_slice(outer.agg, outer.naggs.max(0) as usize);
+        let inner_keys = opt_slice(inner.key, inner.nkeys.max(0) as usize);
+        let att_first = opt_slice(store.att_first, store.natts.max(0) as usize + 1);
+        for (j, oa) in outer_aggs.iter().enumerate() {
             let am = &ext.base.agg[j];
-            let oa = &*outer.agg.add(j);
             tp.aplan[j] = AggSlotPlan {
                 enum_idx: -1,
                 ..AggSlotPlan::default()
@@ -443,7 +455,7 @@ pub(super) unsafe fn bind_list_and_aggs(tp: &mut TwoScopePlan) -> Result<bool, S
                 {
                     return Ok(false);
                 }
-                let ik = &*inner.key.add(am.inner_key as usize);
+                let ik = &inner_keys[am.inner_key as usize];
                 if ik.src != SAGG_SRC_ATTR
                     || ik.derive != 0
                     || ik.jleaf > 0
@@ -455,7 +467,7 @@ pub(super) unsafe fn bind_list_and_aggs(tp: &mut TwoScopePlan) -> Result<bool, S
                     return Ok(false);
                 }
                 let leaf = if ik.attno >= 1 && ik.attno <= store.natts {
-                    *store.att_first.add(ik.attno as usize)
+                    att_first[ik.attno as usize]
                 } else {
                     -1
                 };
@@ -504,19 +516,17 @@ pub(super) unsafe fn bind_quals_and_dims(
         tp.npred = npred_i.max(0) as usize;
         let vq_ptr = p_arr[1].cast::<CSiftPreaggVqual>();
         let store = &*tp.store;
-        let cols = (*store.schema).cols;
-        for (i, pr) in sift_pg_base::guard::opt_slice(tp.preds, tp.npred)
-            .iter()
-            .enumerate()
-        {
+        let schema = &*store.schema;
+        let cols = opt_slice(schema.cols, schema.ncols.max(0) as usize);
+        for (i, pr) in opt_slice(tp.preds, tp.npred).iter().enumerate() {
             if pr.op == SIFT_COL_CMP_ISNULL
                 && pr.col >= 0
                 && pr.col < store.ncols
-                && (*cols.add(pr.col as usize)).parent < 0
+                && cols[pr.col as usize].parent < 0
                 && tp.excl_col == 0
                 && tp.cfg.owner.is_null()
             {
-                let attno = i32::from((*cols.add(pr.col as usize)).attno);
+                let attno = i32::from(cols[pr.col as usize].attno);
                 if excluded_column_supported(tp.index.cast(), tp.ord, attno)? {
                     tp.excl_col = attno;
                     continue;
@@ -524,15 +534,15 @@ pub(super) unsafe fn bind_quals_and_dims(
             }
             if tp.cfg.time_leaf >= 0
                 && pr.col == tp.cfg.time_leaf
-                && (*cols.add(tp.cfg.time_leaf as usize)).r#type == SIFT_COLT_DATE
+                && cols[tp.cfg.time_leaf as usize].r#type == SIFT_COLT_DATE
             {
                 if pr.nvals <= 0 || (pr.nvals as usize) > SIFT_PREAGG_VQUAL_MAX_SPANS {
                     return Ok(false);
                 }
-                let mut vbuf = Vec::with_capacity(pr.nvals as usize);
-                for k in 0..(pr.nvals as usize) {
-                    vbuf.push((*pr.vals.add(k)).v.i);
-                }
+                let vbuf: Vec<i64> = opt_slice(pr.vals, pr.nvals as usize)
+                    .iter()
+                    .map(|v| v.v.i)
+                    .collect();
                 let Some(ps) = parse_date_pred_spans(
                     pr.op,
                     &vbuf,
@@ -555,10 +565,13 @@ pub(super) unsafe fn bind_quals_and_dims(
                 return Ok(false);
             }
             let is_dict = tp.cfg.dim_desc[d as usize].kind == SIFT_SDIM_DICT;
-            let mut eb = SiftErrBuf::uninit_header();
             let tbe = is_dict
                 && pr.collid != 0
-                && sift_f2e_pg_collation_deterministic(pr.collid, eb.as_mut_ptr());
+                && crate::scope::leaf::call_host_init(false, |out, eb| {
+                    *out = sift_f2e_pg_collation_deterministic(pr.collid, eb);
+                    sift_abi::SiftStatus::Ok
+                })
+                .unwrap_or(false);
             if !super::sift_rs_two_scope_dim_op_ok(pr.op, is_dict, tbe) {
                 return Ok(false);
             }
@@ -584,7 +597,7 @@ pub(super) unsafe fn bind_quals_and_dims(
                 if tp.cfg.time_leaf < 0
                     || vq.leaf != tp.cfg.time_leaf
                     || vq.vartype != DATEOID
-                    || (*cols.add(tp.cfg.time_leaf as usize)).r#type != SIFT_COLT_DATE
+                    || cols[tp.cfg.time_leaf as usize].r#type != SIFT_COLT_DATE
                 {
                     return Ok(false);
                 }
@@ -624,16 +637,19 @@ pub(super) unsafe fn scope_members_match(
                 return Ok(false);
             }
         }
+        let nrows = dim.nrows as usize;
+        let col0 = opt_slice(dim.col[0], nrows);
         for k in 1..(dim.shape.nkeys.max(0) as usize) {
-            for i in 0..(dim.nrows as usize) {
+            let col_k = opt_slice(dim.col[k], nrows);
+            for i in 0..nrows {
                 let mut is_null = false;
                 for j in 0..(dim.shape.nkeys as usize) {
-                    if !dim.null[j].is_null() && *dim.null[j].add(i) != 0 {
+                    if !dim.null[j].is_null() && opt_slice(dim.null[j], nrows)[i] != 0 {
                         is_null = true;
                         break;
                     }
                 }
-                if !is_null && *dim.col[k].add(i) != *dim.col[0].add(i) {
+                if !is_null && col_k[i] != col0[i] {
                     return Ok(false);
                 }
             }
@@ -647,8 +663,10 @@ pub(super) unsafe fn scope_members_match(
         if members.member.is_null() || members.n != dim.nexact {
             return Ok(false);
         }
-        for i in 0..(members.n as usize) {
-            if (*members.member.add(i) as i64) != *dim.exact.add(i) {
+        let mem_s = opt_slice(members.member, members.n as usize);
+        let exact_s = opt_slice(dim.exact, members.n as usize);
+        for (&m, &ex) in mem_s.iter().zip(exact_s) {
+            if (m as i64) != ex {
                 return Ok(false);
             }
         }

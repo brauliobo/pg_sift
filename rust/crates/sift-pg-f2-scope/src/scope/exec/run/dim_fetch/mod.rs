@@ -41,6 +41,7 @@ use sift_f2_cube::shape::{
     scope_month_first, scope_month_of,
 };
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 pub fn dim_ext_needed(sp: &CScopeSpec) -> bool {
     unsafe {
@@ -53,12 +54,13 @@ pub fn dim_ext_needed(sp: &CScopeSpec) -> bool {
         if sp.map_each || sp.ndim_joins > 0 || sp.ngroup_dims > 1 || sp.nkey_rel_groups > 0 {
             return true;
         }
-        for s in 0..(sp.ngroup_dims.max(0) as usize) {
-            if (*sp.dim_groups.add(s)).join == -2 {
-                return true;
-            }
+        if opt_slice(sp.dim_groups, sp.ngroup_dims.max(0) as usize)
+            .iter()
+            .any(|g| g.join == -2)
+        {
+            return true;
         }
-        for a in sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) {
+        for a in opt_slice(sp.agg, sp.naggs.max(0) as usize) {
             if a.kind == SAGG_MIN
                 || a.kind == SAGG_MAX
                 || (a.fclause & SCOPE_FCLAUSE_DIM_TAG_MASK) != 0
@@ -91,7 +93,7 @@ unsafe fn prepare_one_dim_join(
         } else {
             SIFT_SCOPE_DIM_JOIN_MAX_KEYS
         };
-        let dj = &*sp.dim_joins.add(join_idx);
+        let dj = &opt_slice(sp.dim_joins, sp.ndim_joins.max(0) as usize)[join_idx];
         let n_flt = if is_ext {
             dj.nfilters.max(0) as usize
         } else {
@@ -120,8 +122,8 @@ unsafe fn prepare_one_dim_join(
         let mut row_match: Vec<Vec<bool>> = (0..n_flt).map(|_| Vec::new()).collect();
         let active_fks: &[i64] = match ext.as_ref() {
             Some(ex) if retry_active => {
-                let je = &*ex.joins.add(join_idx);
-                crate::guard::opt_slice(je.active_fks, je.n_active_fks.max(0) as usize)
+                let je = &opt_slice(ex.joins, sp.ndim_joins.max(0) as usize)[join_idx];
+                opt_slice(je.active_fks, je.n_active_fks.max(0) as usize)
             }
             _ => &[],
         };
@@ -173,7 +175,7 @@ unsafe fn prepare_one_dim_join(
         if sorted_keys.len() != n {
             return Ok(0);
         }
-        let je = &mut *ex.joins.add(join_idx);
+        let je = &mut opt_slice_mut(ex.joins, sp.ndim_joins.max(0) as usize)[join_idx];
         if n_out > 0 {
             let cap = (n.max(1) * 2).next_power_of_two().max(16);
             let mask = (cap - 1) as u32;
@@ -183,22 +185,29 @@ unsafe fn prepare_one_dim_join(
             je.pk_used = pg_alloc(cap, true)?;
             je.pk_vals = pg_alloc(cap * n_out * size_of::<Datum>(), true)?.cast();
             je.pk_nulls = pg_alloc(cap * n_out * size_of::<bool>(), true)?.cast();
-            for i in 0..n {
-                let mut h = (c_fmix64(keys[i] as u64) as u32) & mask;
-                while *je.pk_used.add(h as usize) != 0 && *je.pk_keys.add(h as usize) != keys[i] {
+            let pk_used = opt_slice_mut(je.pk_used, cap);
+            let pk_keys = opt_slice_mut(je.pk_keys, cap);
+            let pk_vals = opt_slice_mut(je.pk_vals, cap * n_out);
+            let pk_nulls = opt_slice_mut(je.pk_nulls, cap * n_out);
+            for (i, &key_i) in keys.iter().enumerate() {
+                let mut h = (c_fmix64(key_i as u64) as u32) & mask;
+                while pk_used[h as usize] != 0 && pk_keys[h as usize] != key_i {
                     h = (h + 1) & mask;
                 }
-                *je.pk_used.add(h as usize) = 1;
-                *je.pk_keys.add(h as usize) = keys[i];
-                for c in 0..n_out {
-                    *je.pk_vals.add((h as usize) * n_out + c) = vals[i * n_out + c];
-                    *je.pk_nulls.add((h as usize) * n_out + c) = nulls[i * n_out + c];
-                }
+                let hu = h as usize;
+                pk_used[hu] = 1;
+                pk_keys[hu] = key_i;
+                pk_vals[hu * n_out..(hu + 1) * n_out]
+                    .copy_from_slice(&vals[i * n_out..(i + 1) * n_out]);
+                pk_nulls[hu * n_out..(hu + 1) * n_out]
+                    .copy_from_slice(&nulls[i * n_out..(i + 1) * n_out]);
             }
         }
         if n_flt > 0 {
             let fkeys = pg_alloc(n_flt * size_of::<*mut i64>(), false)?.cast::<*mut i64>();
             let fn_arr = pg_alloc(n_flt * size_of::<i32>(), true)?.cast::<i32>();
+            let fkeys_s = opt_slice_mut(fkeys, n_flt);
+            let fn_s = opt_slice_mut(fn_arr, n_flt);
             for s in 0..n_flt {
                 let mut fk = Vec::new();
                 for (i, &orig) in ord.iter().enumerate() {
@@ -208,8 +217,8 @@ unsafe fn prepare_one_dim_join(
                 }
                 let buf = pg_alloc(fk.len().max(1) * size_of::<i64>(), false)?.cast::<i64>();
                 sift_pg_base::guard::write_slice(buf, fk.as_ref());
-                *fkeys.add(s) = buf;
-                *fn_arr.add(s) = fk.len() as i32;
+                fkeys_s[s] = buf;
+                fn_s[s] = fk.len() as i32;
             }
             je.filter_keys = fkeys;
             je.filter_nkeys = fn_arr;
@@ -248,12 +257,13 @@ pub unsafe fn dim_prepare_common(
                 ex.use_ext = true;
             }
         }
+        let dx_joins = opt_slice_mut(dx.joins, ndj);
         for (k, dps) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(cm.ps_list.cast())
             .skip(layout.ps_dim_joins.0.max(0) as usize)
             .take(ndj)
             .enumerate()
         {
-            let jk = &mut *dx.joins.add(k);
+            let jk = &mut dx_joins[k];
             let rc = prepare_one_dim_join(
                 dps,
                 sp,
@@ -267,16 +277,15 @@ pub unsafe fn dim_prepare_common(
                 return Ok(rc);
             }
         }
+        let sp_dim_groups = opt_slice(sp.dim_groups, ngd);
+        let sp_dim_joins = opt_slice(sp.dim_joins, ndj);
         if let Some(ex) = ext.as_deref_mut() {
-            for (s, dg) in sift_pg_base::guard::opt_slice(sp.dim_groups, ngd)
-                .iter()
-                .enumerate()
-            {
+            let ex_groups = opt_slice_mut(ex.groups, ngd);
+            for (g, dg) in ex_groups.iter_mut().zip(sp_dim_groups) {
                 let (eq, hash, len, byval, ok) = type_ops(dg.r#type)?;
                 if !ok {
                     return Ok(0);
                 }
-                let g = &mut *ex.groups.add(s);
                 g.coll = dg.coll;
                 g.typlen = len;
                 g.typbyval = byval;
@@ -285,14 +294,11 @@ pub unsafe fn dim_prepare_common(
             }
         }
         let sv = crate::f2::scope::common::ScopeViewBorrowed::from_scope(sc);
-        for (f, flt) in sift_pg_base::guard::opt_slice(sp.dim_filters, ndf)
-            .iter()
-            .enumerate()
-        {
+        let dx_filters = opt_slice_mut(dx.filters, ndf);
+        for (fe, flt) in dx_filters.iter_mut().zip(opt_slice(sp.dim_filters, ndf)) {
             if flt.op == SDFLT_EQ_STR {
                 let (s_p, s_len) = list_str(sp.dim_strs.cast_const().cast(), flt.str_idx);
                 let code = scope_dict_find(sv.meta_ptr(), s_p, s_len)?;
-                let fe = &mut *dx.filters.add(f);
                 fe.str_code = if code >= 0 { code } else { -1 };
                 fe.str_missing = code < 0;
             }
@@ -300,12 +306,12 @@ pub unsafe fn dim_prepare_common(
         dim_sets_prepare(css, sp, sc, dx)?;
         if let Some(ex) = ext.as_deref_mut() {
             let mut expr_at = layout.expr_dim_nulls.0;
-            for s in 0..ngd {
-                let jk = (*sp.dim_groups.add(s)).join;
-                if jk < 0 || !(*sp.dim_joins.add(jk as usize)).left {
+            let ex_groups = opt_slice_mut(ex.groups, ngd);
+            for (g, dg) in ex_groups.iter_mut().zip(sp_dim_groups) {
+                let jk = dg.join;
+                if jk < 0 || !sp_dim_joins[jk as usize].left {
                     continue;
                 }
-                let g = &mut *ex.groups.add(s);
                 let ne = list_nth(cm.expr_list.cast(), expr_at);
                 expr_at += 1;
                 let (val, isnull, _) = init_and_eval_expr(cm.ps.cast(), ne.cast(), cm.ec)?;
@@ -316,55 +322,58 @@ pub unsafe fn dim_prepare_common(
                     datum_copy(val, g.typbyval, g.typlen)?.0
                 };
             }
-            for (k, dj) in sift_pg_base::guard::opt_slice(sp.dim_joins, ndj)
-                .iter()
-                .enumerate()
-            {
+            let ex_joins = opt_slice_mut(ex.joins, ndj);
+            for (je, dj) in ex_joins.iter_mut().zip(sp_dim_joins) {
                 if dj.left && dj.nfilters > 0 {
-                    (*ex.joins.add(k)).filter_nulls =
+                    je.filter_nulls =
                         pg_alloc(dj.nfilters as usize * size_of::<bool>(), true)?.cast();
                 }
             }
-            let na = sp.naggs.max(1) as usize;
+            let naggs = sp.naggs.max(0) as usize;
+            let na = naggs.max(1);
             ex.fclause_code = pg_alloc(na * size_of::<i64>(), true)?.cast();
             ex.fclause_missing = pg_alloc(na * size_of::<bool>(), true)?.cast();
-            for j in 0..(sp.naggs.max(0) as usize) {
-                let fc = (*sp.agg.add(j)).fclause;
+            let fc_code = opt_slice_mut(ex.fclause_code, naggs);
+            let fc_miss = opt_slice_mut(ex.fclause_missing, naggs);
+            for (j, a) in opt_slice(sp.agg, naggs).iter().enumerate() {
+                let fc = a.fclause;
                 let tag = fc & SCOPE_FCLAUSE_DIM_TAG_MASK;
                 let idx = (fc >> 16) & 0x7FFF;
                 if tag == SCOPE_FCLAUSE_DIM_EQ_STR {
                     let (s_p, s_len) = list_str(sp.dim_strs.cast_const().cast(), idx);
                     let code = scope_dict_find(sv.meta_ptr(), s_p, s_len)?;
-                    *ex.fclause_code.add(j) = if code >= 0 { code } else { -1 };
-                    *ex.fclause_missing.add(j) = code < 0;
+                    fc_code[j] = if code >= 0 { code } else { -1 };
+                    fc_miss[j] = code < 0;
                 } else if tag == SCOPE_FCLAUSE_DIM_EQ_INT {
                     let (s_p, s_len) = list_str(sp.dim_strs.cast_const().cast(), idx);
-                    let bytes = crate::guard::opt_slice(s_p.cast::<u8>(), s_len as usize);
+                    let bytes = opt_slice(s_p.cast::<u8>(), s_len as usize);
                     let v = core::str::from_utf8(bytes)
                         .ok()
                         .and_then(|s| s.trim().parse::<i64>().ok())
                         .unwrap_or(0);
-                    *ex.fclause_code.add(j) = v;
+                    fc_code[j] = v;
                 }
             }
             let mut flt_at = layout.expr_dim_flt_nulls.0;
             let njfr = list_len(sp.join_filter_refs.cast());
             for r in 0..njfr {
                 let (jk, sl) = list_int_pair(sp.join_filter_refs.cast_const().cast(), r);
-                let nulls = (*ex.joins.add(jk as usize)).filter_nulls;
+                let nulls = ex_joins[jk as usize].filter_nulls;
                 if !nulls.is_null() {
                     let ne = list_nth(cm.expr_list.cast(), flt_at);
                     flt_at += 1;
                     let (fd, fn_null, _) = init_and_eval_expr(cm.ps.cast(), ne.cast(), cm.ec)?;
-                    *nulls.add(sl as usize) = !fn_null && fd != 0;
+                    let sl_u = sl as usize;
+                    opt_slice_mut(nulls, sl_u + 1)[sl_u] = !fn_null && fd != 0;
                 }
             }
-            let has_derived = (0..ngd).any(|s| (*sp.dim_groups.add(s)).join == -2);
+            let has_derived = sp_dim_groups.iter().any(|dg| dg.join == -2);
             if has_derived {
                 let cached = *derived_cache;
                 if !cached.is_null() {
-                    for s in 0..ngd {
-                        if (*sp.dim_groups.add(s)).join == -2 && (*cached.add(s)).state.is_null() {
+                    let cached_s = opt_slice(cached, ngd);
+                    for (dg, cd) in sp_dim_groups.iter().zip(cached_s) {
+                        if dg.join == -2 && cd.state.is_null() {
                             return Ok(0);
                         }
                     }
@@ -376,11 +385,9 @@ pub unsafe fn dim_prepare_common(
                             let arr =
                                 pg_alloc(ngd.max(1) * size_of::<CSiftScopeDerivedDim>(), true)?
                                     .cast::<CSiftScopeDerivedDim>();
+                            let arr_s = opt_slice_mut(arr, ngd);
                             let nds = list_len(sp.dim_strs.cast());
-                            for (s, dg) in sift_pg_base::guard::opt_slice(sp.dim_groups, ngd)
-                                .iter()
-                                .enumerate()
-                            {
+                            for (dst, dg) in arr_s.iter_mut().zip(sp_dim_groups) {
                                 if dg.join != -2 {
                                     continue;
                                 }
@@ -388,7 +395,7 @@ pub unsafe fn dim_prepare_common(
                                     return Ok((arr, false));
                                 }
                                 let de = list_nth(sp.dim_strs.cast(), dg.attr);
-                                let one_ok = f2s_pg_derived_init(css, de.cast(), arr.add(s))?;
+                                let one_ok = f2s_pg_derived_init(css, de.cast(), dst)?;
                                 if !one_ok {
                                     return Ok((arr, false));
                                 }
@@ -415,8 +422,11 @@ pub unsafe fn collect_active_fks(
     ext: &mut CSiftScopeDimExt,
 ) -> Result<bool, SiftError> {
     unsafe {
-        for k in 0..(sp.ndim_joins.max(0) as usize) {
-            let dim = (*sp.dim_joins.add(k)).dim;
+        let ndj = sp.ndim_joins.max(0) as usize;
+        let sp_dim_joins = opt_slice(sp.dim_joins, ndj);
+        let ext_joins = opt_slice_mut(ext.joins, ndj);
+        for (je, dj) in ext_joins.iter_mut().zip(sp_dim_joins) {
+            let dim = dj.dim;
             if (sp.dim_mask & (1u32 << (dim as u32))) == 0 {
                 continue;
             }
@@ -453,11 +463,14 @@ pub unsafe fn collect_active_fks(
                 let rsz = scope_rec_size(&cube.shape, nk);
                 for i in 0..(sdr.ngroups as usize) {
                     check_interrupts_rs()?;
-                    let rec = sdr.groups.cast::<u8>().add(i * rsz);
+                    let rec = sdr.groups.cast::<u8>().byte_add(i * rsz);
                     let cnt = core::ptr::read_unaligned(
-                        rec.add((nk as usize) * size_of::<i64>()).cast::<u64>(),
+                        rec.byte_add((nk as usize) * size_of::<i64>()).cast::<u64>(),
                     );
-                    let kval = rec.cast::<i64>().add(slot as usize).read_unaligned();
+                    let kval = rec
+                        .byte_add((slot as usize) * size_of::<i64>())
+                        .cast::<i64>()
+                        .read_unaligned();
                     if cnt == 0 || kval == SIFT_SCOPE_DIM_NULL {
                         continue;
                     }
@@ -470,7 +483,6 @@ pub unsafe fn collect_active_fks(
             let u = sort_dedup_i64(&mut fks);
             let buf = pg_alloc(u.max(1) * size_of::<i64>(), false)?.cast::<i64>();
             sift_pg_base::guard::write_slice(buf, &fks[..u]);
-            let je = &mut *ext.joins.add(k);
             je.active_fks = buf;
             je.n_active_fks = u as i32;
         }
@@ -618,7 +630,8 @@ pub unsafe fn scope_agg_datum(
         if a.kind == SAGG_COUNT_STAR && a.fclause == 0 {
             return Ok((c.row_count as Datum, false));
         }
-        let l = &*c.leaf.add(a.arg.attno as usize);
+        let att = a.arg.attno as usize;
+        let l = &opt_slice(c.leaf, att + 1)[att];
         let nn = c.row_count.saturating_sub(l.nnull);
         if a.fclause > 0 {
             let mask = (a.fclause - 1) as u32;
@@ -694,7 +707,8 @@ pub unsafe fn scope_col_check(
             return dist_check(sc, sp, w, grain, month, a, c, dset1_meas, dval_out);
         }
         if a.kind != SAGG_COUNT_STAR {
-            let l = &*c.leaf.add(a.arg.attno as usize);
+            let att = a.arg.attno as usize;
+            let l = &opt_slice(c.leaf, att + 1)[att];
             if (l.zflags & SIFT_SLA_SKIP) != 0 {
                 return Ok(false);
             }

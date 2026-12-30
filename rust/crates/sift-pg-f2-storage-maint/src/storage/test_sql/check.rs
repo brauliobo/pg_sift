@@ -102,8 +102,8 @@ fn corrupt_stream_byte(
     off: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (is_packed, flags) = ((*part).is_packed, (*part).hdr.flags);
-        if is_packed || (flags & SIFT_PART_FLAG_INLINE_STREAM) != 0 {
+        let part_ref = &*part;
+        if part_ref.is_packed || (part_ref.hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0 {
             return Err(err_msg(
                 "the part keeps its stream in its header page: give the table more rows",
             ));
@@ -112,7 +112,8 @@ fn corrupt_stream_byte(
         let page_off = (off % (SIFT_PAGE_PAYLOAD as u64)) as usize;
         let blk = sift_part_page_block(part, page_no);
         let pin = BufPin::read(rel, 0, blk, BUF_LOCK_EXCL)?;
-        *pin.data.add(page_off) ^= 0x55;
+        let data = sift_pg_base::guard::opt_slice_mut(pin.data, SIFT_PAGE_PAYLOAD);
+        data[page_off] ^= 0x55;
         pin.finish(true, false, None, false)
     }
 }
@@ -152,17 +153,13 @@ fn slab_heapref(rel: *mut HostRel) -> Result<(), SiftError> {
         if h != INVALID_BLOCK_NUMBER {
             let pin = BufPin::read(rel, 0, h, BUF_LOCK_EXCL)?;
             unsafe {
-                if sift_l0_page_is_dir(pin.page.cast::<c_char>()) {
-                    {
-                        let _p = pin.data.add(46).cast::<u16>();
-                        _p.write_unaligned(_p.read_unaligned() | (F2T_L0_DIR_HEAPREF));
-                    }
+                let (byte_off, bit) = if sift_l0_page_is_dir(pin.page.cast::<c_char>()) {
+                    (46, F2T_L0_DIR_HEAPREF)
                 } else {
-                    {
-                        let _p = pin.data.add(4).cast::<u16>();
-                        _p.write_unaligned(_p.read_unaligned() | (F2T_L0_SLAB_HEAPREF));
-                    }
-                }
+                    (4, F2T_L0_SLAB_HEAPREF)
+                };
+                let p = pin.data.byte_add(byte_off).cast::<u16>();
+                p.write_unaligned(p.read_unaligned() | bit);
             }
             return pin.finish(true, false, None, false);
         }
@@ -235,7 +232,7 @@ fn first_wide_block(part: *const CSiftPart, rel: *mut HostRel) -> Result<u32, Si
         let (rec, gd) = part_read_granule_rs(rel, part, 0)?;
         let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_rs_granule_open_part(rel, part, rec, gd.data_len, &gd, &mut v)?;
-        let nchunks = i32::from((*v.hdr).nchunks);
+        let nchunks = i32::from((&*v.hdr).nchunks);
         let (mut blk, mut stopped) = (INVALID_BLOCK_NUMBER, false);
         sift_rs_granule_visit_wide(SiftRsGranuleVisitWideArgs {
             v: &v,
@@ -283,7 +280,10 @@ pub fn sql_check_flip(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
             let (_, _, p) = first_part(rel.raw())?;
             let blk = first_wide_block(p, rel.raw())?;
             let pin = BufPin::read(rel.raw(), 0, blk, BUF_LOCK_EXCL)?;
-            unsafe { *pin.data.add(off as usize) ^= 0x55 };
+            unsafe {
+                let data = sift_pg_base::guard::opt_slice_mut(pin.data, SIFT_PAGE_PAYLOAD);
+                data[off as usize] ^= 0x55;
+            }
             pin.finish(true, false, None, false)?;
             "ok".to_owned()
         }
@@ -301,19 +301,21 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
         let first_row = arg_i32(fcinfo, 1)?;
         let keep = arg_bool(fcinfo, 2)?;
         let part = first_derived_part(rel.raw(), true)?;
+        let part_ref = &*part;
         let (nsec, secdir, header_blk, is_packed, pack_slot, secdir_off) = (
-            (*part).hdr.nsec as usize,
-            (*part).secdir,
-            (*part).header_blk,
-            (*part).is_packed,
-            (*part).pack_slot as usize,
-            (*part).hdr.secdir_off as usize,
+            part_ref.hdr.nsec as usize,
+            part_ref.secdir,
+            part_ref.header_blk,
+            part_ref.is_packed,
+            part_ref.pack_slot as usize,
+            part_ref.hdr.secdir_off as usize,
         );
-        let sec_idx = sift_pg_base::guard::opt_slice(secdir, nsec)
+        let secdir_s = sift_pg_base::guard::opt_slice(secdir, nsec);
+        let sec_idx = secdir_s
             .iter()
             .position(|s| s.tag == SEC_DELVEC)
             .ok_or_else(|| err_msg("missing SEC_DELVEC"))?;
-        let sec = *secdir.add(sec_idx);
+        let sec = secdir_s[sec_idx];
         if (sec.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 {
             return Err(err_msg("the test requires an uncompressed deletion vector"));
         }
@@ -321,14 +323,18 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
         let image = {
             let mut d = hpin.data;
             if is_packed {
-                let slot_off = (*d.cast::<CPackedPageHead>()).slots[pack_slot].off as usize;
-                d = d.add(slot_off);
+                let slot_off = (&*d.cast::<CPackedPageHead>()).slots[pack_slot].off as usize;
+                d = d.byte_add(slot_off);
             }
             d
         };
-        let entry = &mut *image.add(secdir_off).cast::<CSecDirEntry>().add(sec_idx);
+        let sec_entries = sift_pg_base::guard::opt_slice_mut(
+            image.byte_add(secdir_off).cast::<CSecDirEntry>(),
+            nsec,
+        );
+        let entry = &mut sec_entries[sec_idx];
         let (dpin, base): (Option<BufPin>, *mut u8) = if (entry.flags & SIFT_SEC_FLAG_INLINE) != 0 {
-            (None, image.add(entry.off as usize))
+            (None, image.byte_add(entry.off as usize))
         } else {
             let poff = (entry.off % (SIFT_PAGE_PAYLOAD as u64)) as usize;
             if poff + (entry.len as usize) > SIFT_PAGE_PAYLOAD {
@@ -336,17 +342,18 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
             }
             let blk = sift_part_page_block(part, entry.off / (SIFT_PAGE_PAYLOAD as u64));
             let dp = BufPin::read(rel.raw(), 0, blk, BUF_LOCK_EXCL)?;
-            let b = dp.data.add(poff);
+            let b = dp.data.byte_add(poff);
             (Some(dp), b)
         };
         {
             let hdr = &mut *base.cast::<CDvHeaderData>();
             let entries_off = if hdr.version == 2 && (hdr.flags & (1 << 5)) != 0 {
-                ptr::read_unaligned(base.add(size_of::<CDvHeaderData>() + 8).cast::<u32>()) as usize
+                ptr::read_unaligned(base.byte_add(size_of::<CDvHeaderData>() + 8).cast::<u32>())
+                    as usize
             } else {
                 size_of::<CDvHeaderData>()
             };
-            let gran = &*base.add(entries_off).cast::<CDvGranEntry>();
+            let gran = &*base.byte_add(entries_off).cast::<CDvGranEntry>();
             if hdr.ndirty_granules != 1
                 || (gran.kind & F2T_DVG_KIND_MASK) != F2T_DV_ARRAY16
                 || gran.ndead != 2
@@ -358,10 +365,10 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
             }
             if first_row >= 0 {
                 let fr = (first_row as u16).to_ne_bytes();
-                sift_pg_base::guard::copy_opt(fr.as_ptr(), base.add(gran.payload_off as usize), 2);
+                sift_pg_base::guard::write_slice(base.byte_add(gran.payload_off as usize), &fr);
             }
-            let body = sift_pg_base::guard::opt_slice(base.add(12), (hdr.stream_len - 12) as usize);
-            hdr.crc32c = crc32c(body);
+            let full = sift_pg_base::guard::opt_slice(base, hdr.stream_len as usize);
+            hdr.crc32c = crc32c(&full[12..]);
             if !keep {
                 entry.len = u64::from(hdr.stream_len);
             }
