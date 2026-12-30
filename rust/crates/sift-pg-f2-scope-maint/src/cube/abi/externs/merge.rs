@@ -331,20 +331,6 @@ sift_pg_base::pg_plain_fns! {
     pub sift_f2a_merge_call_months_fn(months_fn: *const c_void, out: *mut SiftScopeWriteC, arg: *mut c_void) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| cube::sift_pg_cube_sift_scope_merge_months_fn(months_fn, out.cast(), arg, err));
 }
 #[inline]
-pub unsafe fn sift_f2a_slc_merge(
-    srcs: *const *const SiftScopeMetaC,
-    nsrc: u32,
-    buf: *mut StringInfoDataC,
-    has_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *has_out = sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_f2_storage::storage::root::scope_api::sift_slc_merge(srcs.cast(), nsrc, buf.cast())
-        })?;
-        Ok(())
-    }
-}
-#[inline]
 pub unsafe fn sift_f2a_par_plan_next_order_init(plan: *mut SiftScopeParMergePlanC) {
     unsafe {
         core::sync::atomic::AtomicU32::from_ptr(

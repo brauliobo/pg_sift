@@ -1,5 +1,28 @@
 use super::*;
 use sift_pg_base::zero::FromZeros;
+unsafe fn merge_slc_sections(
+    srcs: &[*const SiftScopeMetaC],
+    section: impl Fn(&SiftScopeMetaC) -> &SiftScopeSectionC,
+    require_all: bool,
+) -> Result<Vec<u8>, sift_host::SiftError> {
+    if srcs.is_empty() || (require_all && srcs.iter().any(|&m| unsafe { section(&*m).len == 0 })) {
+        return Ok(Vec::new());
+    }
+    let mut vecs: Vec<Vec<u8>> = Vec::with_capacity(srcs.len());
+    for &m_ptr in srcs {
+        let sec = unsafe { section(&*m_ptr) };
+        if sec.len > 0 {
+            let mut buf = vec![0u8; sec.len as usize];
+            unsafe { sift_f2a_bytes_read(sec, 0, sec.len, buf.as_mut_ptr().cast())? };
+            vecs.push(buf);
+        }
+    }
+    if vecs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let slices: Vec<&[u8]> = vecs.iter().map(Vec::as_slice).collect();
+    Ok(sift_f2_cube::list_cube::merge_list_cubes(&slices, Some(&crate::c::CAbiHost))?.unwrap_or_default())
+}
 unsafe fn merge_job_allow_part_local(jr: &SiftScopeMergeJobC) -> bool {
     if jr.spec.is_null() {
         return false;
@@ -548,58 +571,31 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     if status.is_ok() {
         let lc_src: Vec<*const SiftScopeMetaC> =
             (0..nsrc).map(|i| unsafe { sift_pg_base::guard::opt_slice(jr.src, jr.nsrc as usize)[i].meta }).collect();
-        let lc_d = unsafe { palloc(256, false) }.cast::<c_char>();
-        let mut lc_buf = StringInfoDataC { data: lc_d, len: 0, maxlen: 256, cursor: 0 };
-        let mut has_lc = false;
+        let mut lc_merged: Vec<u8> = Vec::new();
         let mut mlc_merged: Vec<u8> = Vec::new();
-        if !lc_src.is_empty() {
-            status = unsafe {
-                sift_f2a_slc_merge(lc_src.as_ptr(), jr.nsrc, &mut lc_buf, &mut has_lc).and_then(|()| {
-                    let mut mlc_vecs: Vec<Vec<u8>> = Vec::with_capacity(lc_src.len());
-                    for &m_ptr in &lc_src {
-                        let sec = &(*m_ptr).member_list_cube;
-                        if sec.len > 0 {
-                            let mut buf = vec![0u8; sec.len as usize];
-                            sift_f2a_bytes_read(sec, 0, sec.len, buf.as_mut_ptr().cast())?;
-                            mlc_vecs.push(buf);
-                        }
-                    }
-                    if !mlc_vecs.is_empty() {
-                        let slices: Vec<&[u8]> = mlc_vecs.iter().map(Vec::as_slice).collect();
-                        if let Some(buf) =
-                            sift_f2_cube::list_cube::merge_list_cubes(&slices, Some(&crate::c::CAbiHost))?
-                        {
-                            mlc_merged = buf;
-                        }
-                    }
-                    Ok(())
-                })
-            };
-        }
+        status = unsafe {
+            merge_slc_sections(&lc_src, |m| &m.list_cube, true).and_then(|lc| {
+                lc_merged = lc;
+                merge_slc_sections(&lc_src, |m| &m.member_list_cube, false).map(|mlc| mlc_merged = mlc)
+            })
+        };
         if status.is_ok() {
-            if has_lc {
-                em.list_cube = SiftScopeSectionC {
-                    p: lc_buf.data,
-                    len: lc_buf.len as u64,
-                    off: 0,
-                    read: ptr::null(),
-                    arg: ptr::null_mut(),
-                };
-                em.hdr.flags |= SIFT_SMETA_LIST_CUBE;
-            } else {
-                em.hdr.flags &= !SIFT_SMETA_LIST_CUBE;
-            }
-            if !mlc_merged.is_empty() {
-                em.member_list_cube = SiftScopeSectionC {
-                    p: mlc_merged.as_ptr().cast(),
-                    len: mlc_merged.len() as u64,
-                    off: 0,
-                    read: ptr::null(),
-                    arg: ptr::null_mut(),
-                };
-                em.hdr.flags |= SIFT_SMETA_MEMBER_LIST_CUBE;
-            } else {
-                em.hdr.flags &= !SIFT_SMETA_MEMBER_LIST_CUBE;
+            for (buf, dst, flag) in [
+                (&lc_merged, &mut em.list_cube, SIFT_SMETA_LIST_CUBE),
+                (&mlc_merged, &mut em.member_list_cube, SIFT_SMETA_MEMBER_LIST_CUBE),
+            ] {
+                if !buf.is_empty() {
+                    *dst = SiftScopeSectionC {
+                        p: buf.as_ptr().cast(),
+                        len: buf.len() as u64,
+                        off: 0,
+                        read: ptr::null(),
+                        arg: ptr::null_mut(),
+                    };
+                    em.hdr.flags |= flag;
+                } else {
+                    em.hdr.flags &= !flag;
+                }
             }
             unsafe { merge_sample_peak(jr, root_cx) };
             status = unsafe { sift_rs_f2a_emit_stream_finish(st_ptr, em) };
@@ -607,7 +603,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
                 st_ptr = ptr::null_mut();
             }
         }
-        unsafe { pfree(lc_buf.data) };
     }
     if status.is_ok() {
         unsafe {

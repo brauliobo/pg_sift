@@ -9,8 +9,7 @@ use crate::f2::cube::abi::{
     sift_f2a_merge_call_keys_fn, sift_f2a_merge_call_months_fn, sift_f2a_merge_entries_cb, sift_f2a_merge_sec_win_cb,
     sift_f2a_merge_sliced_ref_cb, sift_f2a_merge_spec_info, sift_f2a_merge_win_excl_cb, sift_f2a_merge_win_l1_cb,
     sift_f2a_part_source_info, sift_f2a_phase_visit_merge, sift_f2a_progress_build_count, sift_f2a_scope_ring_depth,
-    sift_f2a_scope_write_flat_fn, sift_f2a_sec_call_read, sift_f2a_slc_merge, sift_f2a_src_map_gidx,
-    sift_f2a_topk_read_blocks_fn,
+    sift_f2a_scope_write_flat_fn, sift_f2a_sec_call_read, sift_f2a_src_map_gidx, sift_f2a_topk_read_blocks_fn,
 };
 use crate::f2::cube::emit::{sift_emit_parts, sift_rs_f2a_scope_stream_range};
 use crate::f2::cube::emit_stream::{
@@ -27,9 +26,8 @@ use crate::f2::cube::pool::{
     sift_rs_f2a_scope_sections_equal, sift_rs_f2a_scpool_init, sift_scpool_attach_budget, sift_scpool_close,
     sift_scpool_close_unwind, sift_scpool_section,
 };
-use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftStatus};

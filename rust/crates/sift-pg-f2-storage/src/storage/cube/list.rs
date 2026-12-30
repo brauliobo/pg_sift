@@ -1,12 +1,10 @@
 use crate::c::{CAbiHost, sift_host_alloc, sift_host_free};
 use crate::f2::storage::codec::core::export_vec_buf;
-use crate::guard::opt_slice;
 use core::ffi::{c_char, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftErrBuf;
 use sift_f2_cube::list_cube::{
     ListCubeBuilder, ListCubeReader, SiftScopeListCubeCell, SiftScopeListCubeGroup, SiftScopeListCubeHdr,
-    merge_list_cubes,
 };
 use sift_f2_cube::list_cube_dim::{SiftScopeListCubeDimElemCell, SiftScopeListCubeDimPfKey};
 use sift_f2_cube::list_cube_pf::SiftScopeListCubePfKey;
@@ -240,38 +238,6 @@ unsafe fn export_opt_cube(
     }
 }
 
-pub(crate) unsafe fn sift_rs_slc_merge(
-    secs: *const *const u8,
-    lens: *const u64,
-    nsrc: u32,
-    wrote_out: &mut bool,
-    out_ptr: &mut *mut u8,
-    out_len: &mut usize,
-    out_cap: &mut usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            *wrote_out = false;
-            if nsrc == 0 || secs.is_null() || lens.is_null() {
-                export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
-                return Ok(());
-            }
-            let (sp, sl) = (
-                sift_pg_base::guard::opt_slice(secs, nsrc as usize),
-                sift_pg_base::guard::opt_slice(lens, nsrc as usize),
-            );
-            let mut slices: Vec<&[u8]> = Vec::with_capacity(nsrc as usize);
-            for (&p, &l) in sp.iter().zip(sl.iter()) {
-                slices.push(opt_slice(p, l as usize));
-            }
-            let buf = merge_list_cubes(&slices, Some(&CAbiHost))?;
-            export_opt_cube(buf, wrote_out, out_ptr, out_len, out_cap);
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    }
-}
 pub unsafe fn sift_rs_slc_read_header(
     bytes: &[u8],
     len: u64,

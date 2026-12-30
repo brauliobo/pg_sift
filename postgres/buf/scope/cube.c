@@ -12,7 +12,6 @@
 #include "core/scan_types.h"
 #include "postgres/callbacks/buf.h"
 extern const struct {
-	bool (*sift_slc_merge)(const struct SiftScopeMeta *const *src, uint32 nsrc, StringInfo out);
 	void (*sift_scope_map_meas_write)(StringInfo out, const SiftScopeMapMeasures *maps);
 	bool (*sift_scope_map_meas_read)(SiftScopeMapMeasures *maps, const struct SiftScopeSection *sec);
 	void (*sift_scope_base_bins_write)(StringInfo out, const SiftScopeBaseBins *bins);

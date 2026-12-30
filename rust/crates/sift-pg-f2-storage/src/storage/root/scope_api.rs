@@ -9,8 +9,7 @@ use crate::f2::storage::codec::granule_promo::{
 use crate::f2::storage::codec::granule_tid::{sift_rs_chunk_put_tids, sift_rs_chunk_tids_head};
 use crate::f2::storage::codec::skip::sift_rs_skip_join;
 use crate::f2::storage::cube::list::{
-    CListCubeCell, CListCubeGroup, CListCubeHdr, sift_rs_slc_merge, sift_rs_slc_read_dict, sift_rs_slc_read_header,
-    sift_rs_slc_read_key,
+    CListCubeCell, CListCubeGroup, CListCubeHdr, sift_rs_slc_read_dict, sift_rs_slc_read_header, sift_rs_slc_read_key,
 };
 use crate::f2::storage::cube::meas::{
     CBaseBins, CListMeasures, CMapMeasures, sift_rs_scope_base_bins_read, sift_rs_scope_base_bins_write,
@@ -138,50 +137,6 @@ pub unsafe extern "C" fn sift_skip_join(
             ))
         });
         finish_cc_buf(f2e_append_part, out.cast(), st, ptr, len, cap, wrote, &eb, false)
-    }
-}
-pub unsafe extern "C" fn sift_slc_merge(src: *const *const c_void, nsrc: u32, out: *mut c_void) -> bool {
-    unsafe {
-        if nsrc == 0 {
-            return false;
-        }
-        let count = nsrc as usize;
-        let mut eb = SiftErrBuf::default();
-        let (mut wrote, mut ptr, mut len, mut cap) = (false, ptr::null_mut(), 0usize, 0usize);
-        let st = (|| -> SiftStatus {
-            let (mut secs, mut lens) = (vec![ptr::null::<u8>(); count], vec![0u64; count]);
-            for i in 0..count {
-                let (mut data_out, mut length_out) = (ptr::null_mut(), 0);
-                let s = f2e_scope_list((*src.add(i)).cast_mut(), &mut data_out, &mut length_out, &mut eb);
-                if s != SiftStatus::Ok {
-                    for p in &secs {
-                        if !p.is_null() {
-                            pg_free(p.cast_mut());
-                        }
-                    }
-                    return s;
-                }
-                secs[i] = data_out.cast();
-                lens[i] = length_out;
-            }
-            let s = sift_rs_slc_merge(
-                secs.as_ptr(),
-                lens.as_ptr(),
-                nsrc,
-                &mut wrote,
-                &mut ptr,
-                &mut len,
-                &mut cap,
-                &mut eb,
-            );
-            for p in &secs {
-                if !p.is_null() {
-                    pg_free(p.cast_mut());
-                }
-            }
-            s
-        })();
-        finish_cc_buf(f2e_append_string, out, st, ptr, len, cap, wrote, &eb, false)
     }
 }
 pub unsafe extern "C" fn sift_slc_read_header(
@@ -441,13 +396,11 @@ unsafe extern "C" {
 }
 sift_pg_base::pg_status! {
     fn f2e_scope_read(section: *mut c_void, data: *mut u8, offset: u64, length: u64, size: *mut u64, valid: *mut bool);
-    fn f2e_scope_list(meta: *mut c_void, data: *mut *mut c_void, length: *mut u64);
     fn f2e_append_string(dst: *mut u8, data: *const u8, len: usize);
     fn f2e_append_part(dst: *mut u8, data: *const u8, len: usize);
 }
 #[unsafe(no_mangle)]
-pub static sift_fn_tbl_2_scope_api: sift_pg_base::FnTable<4> = sift_pg_base::FnTable([
-    sift_slc_merge as *const (),
+pub static sift_fn_tbl_2_scope_api: sift_pg_base::FnTable<3> = sift_pg_base::FnTable([
     sift_scope_map_meas_write as *const (),
     sift_scope_map_meas_read as *const (),
     sift_scope_base_bins_write as *const (),

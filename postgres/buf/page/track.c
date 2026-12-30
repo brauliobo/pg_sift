@@ -459,10 +459,6 @@ static void scope_copy(const SiftScopeSection *section, void **data, uint64 *len
 	}
 }
 SiftStatus f2e_scope_copy(const SiftScopeSection *section, void **data, uint64 *length, SiftErrBuf *err) { SIFT_LEAF_TRY(scope_copy(section, data, length)); }
-SiftStatus f2e_scope_list(const SiftScopeMeta *meta, void **data, uint64 *length, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		if (meta)
-			scope_copy(&meta->list_cube, data, length);
-	); }
 void f2e_skip_caps(const SiftAuxBudget *aux, uint64 *auto_cap, uint64 *explicit_cap, uint64 *off_max) {
 	*off_max = sift_limit(skip_off_max, SIFT_SKIP_MAX_OFF);
 	sift_aux_skip_caps(aux ? sift_aux_skip_budget(aux) : PG_UINT32_MAX, *off_max, auto_cap,
