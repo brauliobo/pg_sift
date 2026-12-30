@@ -2,13 +2,16 @@ name: ci-macos
 
 # Homebrew on macOS arm64, the one place that is not Linux: the test harness runs on brew's bash 5 (a few regression tests and the TAP tests that failed on the BSD tools; the stages that
 # need GNU tools or /proc stay on Linux) while `make check` under the stock /bin/bash 3.2 must stop with a message instead of exiting 0, and then the formula of this checkout builds and passes
-# its own test on PostgreSQL 17 and 18 (Homebrew has no postgresql@19 formula yet). Running tests first and cleaning PG 17's staged files before `brew install` avoids polluting the formula
-# build and lets both share one runner and warm ccache (a 2-job matrix queues a second macos-15 runner that GitHub cancels). It runs where scripts/ci/areas.tsv says (gh:macos: the build, the
+# its own test on PostgreSQL 17 and 18 (Homebrew has no postgresql@19 formula yet), when a file of the build or the packaging changed. The tests run on PostgreSQL 18: Linux runs 17. The job runs where scripts/ci/areas.tsv says (gh:macos: the build, the
 # harness and Formula/ are `.`, so a core or harness change and a dispatch), never on a pull request that touches only sources or docs. Hosted macOS minutes are free for a public repository
 # (10x the Linux rate for a private one), hence the time limit.
 on:
   workflow_call:
     inputs:
+      formula:
+        description: 'true when a file the formula builds with changed since the last run whose macOS job passed'
+        type: string
+        required: true
       formula_file_changed:
         description: 'true when the diff changes Formula/pg_sift.rb'
         type: string
@@ -49,7 +52,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gnu-timeout"
           ln -s "$(brew --prefix coreutils)/bin/gtimeout" "$RUNNER_TEMP/gnu-timeout/timeout"
 
-      # The two server majors have separate compiler entries in the same cache.
       - name: Directory of the compiler cache
         run: echo "CCACHE_DIR=$(brew --cache)/ccache-sift" >> "$GITHUB_ENV"
 
@@ -87,10 +89,12 @@ jobs:
         if: ${{ steps.rust.outputs.cache-hit != 'true' }}
         run: python3 scripts/build/cargo-mtimes.py --restore rust/target
 
-      - name: Build libsift_rs.a (testing and release)
+      - name: Build libsift_rs.a
+        run: nice scripts/ci/build.sh --rust testing
+
+      - name: Build the libsift_rs.a of the formula
+        if: ${{ inputs.formula == 'true' }}
         run: |
-          nice scripts/ci/build.sh --rust testing-pg17
-          nice scripts/ci/build.sh --rust testing
           nice scripts/ci/build.sh --rust release
           cp rust/target/sift-bench/libsift_rs.a "$(brew --cache)/libsift_rs_release.a"
 
@@ -98,7 +102,7 @@ jobs:
         if: ${{ steps.rust.outputs.cache-hit != 'true' }}
         run: |
           python3 scripts/build/cargo-mtimes.py --save rust/target
-          rm -f rust/target/*/libsift_rs.a rust/target/*/deps/libsift_rs*.a
+          find rust/target -name 'libsift_rs*.a' -delete
 
       - uses: ./.github/actions/cache-save
         if: ${{ steps.rust.outputs.cache-hit != 'true' && steps.cargo-cache.outputs.cache-hit != 'true' }}
@@ -152,25 +156,11 @@ jobs:
           SIFT_SKIP_BUILD_CHECKS=1 nice scripts/ci/build.sh --stage "$RUNNER_TEMP/bin-pg18" testing
           SIFT_PREBUILT_ROOT="$RUNNER_TEMP/bin-pg18/root-testing" make check
 
-      # PostgreSQL 17 installs the staged testing library into the runner's server directories; remove those files afterwards so `brew install` links cleanly.
-      - name: make check (the same tests) on PostgreSQL 17
-        env:
-          SIFT_CI_TMP: /tmp/sc17
-          SIFT_CI_JOBS: '^(installcheck-(agg/star_jsonb_unnest|bm25/facets|bm25/filter/pushdown|col/f2/am|table/f2/parity)|tap-shell-(col/auto_merge/concurrent|col/refresh_crash|col/wbuf/batch|compat/pg_upgrade/basic|compat/pg_upgrade/v32|core/leakcheck_gate))$'
-          SIFT_CI_NO_HARNESS: 1
-        run: |
-          PATH="$RUNNER_TEMP/gnu-timeout:$(brew --prefix)/bin:$(brew --prefix postgresql@17)/bin:$PATH"
-          export PATH
-          export SIFT_OLD_CACHE="$HOME/.cache/sift/old-lib/pg17"
-          SIFT_SKIP_BUILD_CHECKS=1 nice scripts/ci/build.sh --stage "$RUNNER_TEMP/bin-pg17" testing
-          SIFT_SUDO="env PATH=$(brew --prefix gnu-tar)/libexec/gnubin:$PATH" \
-            SIFT_PREBUILT_ROOT="$RUNNER_TEMP/bin-pg17/root-testing" make check
-          (cd "$RUNNER_TEMP/bin-pg17/root-testing" && find . -path ./.checks -prune -o \( -type f -o -type l \) ! -path ./.flavor -print) | while IFS= read -r f; do rm -f "/${f#./}"; done
-
       # the README install (a tap, brew install, brew test) on this checkout: the formula is copied into a tap of its own, in the runner's prefix. The stable formula,
       # `brew style` and `brew audit --strict --online` run only when the diff changes Formula/pg_sift.rb; the HEAD formula is installed
-      # and tested from this checkout on every push with SIFT_FAST_DEBUG=1 and a realpath CCACHE_BASEDIR so ccache hits across runs.
+      # and tested from this checkout with SIFT_FAST_DEBUG=1 and a realpath CCACHE_BASEDIR so ccache hits across runs.
       - name: Formula (brew style, brew audit, brew install, brew test)
+        if: ${{ inputs.formula == 'true' }}
         env:
           FORMULA_CHANGED: ${{ inputs.formula_file_changed }}
         run: |

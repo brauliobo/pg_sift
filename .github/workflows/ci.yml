@@ -33,6 +33,8 @@ name: ci
 on:
   push:
     branches: [main, '6.0', 'integration/**']
+    # a push of nothing but these starts no run: ci-fast runs its lints, and the next run covers its commits
+    paths-ignore: ['docs/**', '*.md', 'scripts/focus/**', 'scripts/check/**', 'scripts/lint.sh']
   pull_request:
     types: [opened, reopened, synchronize, labeled]
   workflow_dispatch:
@@ -146,11 +148,16 @@ jobs:
             [ -z "$(git diff --name-only HEAD^ HEAD -- Formula/pg_sift.rb)" ] || formula_file_changed=true
           fi
           echo "formula_file_changed=$formula_file_changed" >> "$GITHUB_OUTPUT"
+          # a push builds the formula when a file it builds with changed since the last run whose macOS job passed
+          formula=true
+          macos_base=$(BASE_JOBS='^macOS' scripts/ci/base.sh ci.yml)
+          if [ "$macos_base" != all ] && git diff --quiet "$macos_base" HEAD -- Formula Makefile packaging scripts/build scripts/ci/build.sh rust/Cargo.toml rust/Cargo.lock .github/workflows/ci-macos.yml; then formula=false; fi
+          echo "formula=$formula" >> "$GITHUB_OUTPUT"
           # a pull request that is neither from an integration branch nor labeled `ci-full` runs the fast tier on x86 and the assertions family (below), not the other platforms
           out=$(scripts/ci.sh affected --github "$base")
           if [ "$EXTRAS" = false ]; then
-            { grep -vE '^(sqlite|mariadb|replication|macos|formula|musl|hardened)=' <<<"$out" || true
-              printf '%s=false\n' sqlite mariadb replication macos formula musl hardened; } | tee -a "$GITHUB_OUTPUT"
+            { grep -vE '^(sqlite|mariadb|replication|macos|musl|hardened)=' <<<"$out" || true
+              printf '%s=false\n' sqlite mariadb replication macos musl hardened; } | tee -a "$GITHUB_OUTPUT"
           elif { [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$CIPR" != true ]; } || [ -n "$ONLY" ]; then
             grep -vE '^(sqlite|mariadb|replication|macos)=' <<<"$out" | tee -a "$GITHUB_OUTPUT"
           else
@@ -849,6 +856,7 @@ jobs:
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.macos == 'true' }}
     uses: ./.github/workflows/ci-macos.yml
     with:
+      formula: ${{ needs.changes.outputs.formula }}
       formula_file_changed: ${{ needs.changes.outputs.formula_file_changed }}
 
   # once the builds have saved their ccache generation, the older generations go (scripts/ci/prune-caches.sh): the 10 GB limit then keeps the released libraries

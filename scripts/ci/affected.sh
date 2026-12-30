@@ -200,7 +200,6 @@ if [[ $MODE == affected ]]; then
 			echo "pg=$( (( ${#PICK[@]} )) && echo true || echo false)"
 			for f in sqlite mariadb replication macos musl f1; do echo "$f=$(flag $f)"; done
 			echo "hardened=$([[ " ${PICK[*]-} " == *' hardened '* ]] && echo true || echo false)"
-			echo "formula=$([[ $BASE == all || " ${FILES[*]-} " == *' Formula/pg_sift.rb '* ]] && echo true || echo false)"
 			echo "nshards=$( (( ${#PICK[@]} >= ${SIFT_CI_SHARD_MIN:-40} )) && echo 3 || echo 1)"
 			echo "full=$( (( ${#PICK[@]} == ${#JOBS_ALL[@]} )) && [[ $(flag sqlite)$(flag mariadb)$(flag replication) == truetruetrue ]] && echo true || echo false)" ;;
 		pick) "$REPO/scripts/check/neutral.sh" || exit 1   # a change of any file: the wording guard is not a job of the map
