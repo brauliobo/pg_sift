@@ -14,6 +14,7 @@ const CARD_SHM_SLOTS: usize = 16;
 const CARD_SHM_MAX_COLS: usize = 64;
 const CARD_SHM_MAX_ZCOLS: usize = 16;
 const CARD_SHM_MAX_PARTS: usize = 128;
+use sift_host::SiftError;
 use sift_pg_f2_storage::consts::SIFT_CARD_SAMPLE_GRANULES;
 /// C-ABI mirror of `CardShmKey` (`src/col/f2/agg/card_int.h`).
 #[repr(C)]
@@ -153,15 +154,15 @@ impl Default for CCardShmViewImport {
 }
 static CARD_SHM_PTR: AtomicPtr<CardShm> = AtomicPtr::new(ptr::null_mut());
 static CARD_SHM_FAILED: AtomicBool = AtomicBool::new(false);
-unsafe fn card_shm_get(rel: *mut HostRel) -> *mut CardShm {
+unsafe fn card_shm_get(rel: *mut HostRel) -> Result<*mut CardShm, SiftError> {
     let p = CARD_SHM_PTR.load(Ordering::Relaxed);
     if !p.is_null() {
-        return p;
+        return Ok(p);
     }
     if CARD_SHM_FAILED.load(Ordering::Relaxed) {
-        return ptr::null_mut();
+        return Ok(ptr::null_mut());
     }
-    let (attached, failed) = unsafe { sift_f2e_pg_card_shm_attach(rel, size_of::<CardShm>()) };
+    let (attached, failed) = unsafe { sift_f2e_pg_card_shm_attach(rel, size_of::<CardShm>()) }?;
     let attached = attached.cast::<CardShm>();
     if failed {
         CARD_SHM_FAILED.store(true, Ordering::Relaxed);
@@ -169,7 +170,7 @@ unsafe fn card_shm_get(rel: *mut HostRel) -> *mut CardShm {
     if !attached.is_null() {
         CARD_SHM_PTR.store(attached, Ordering::Relaxed);
     }
-    attached
+    Ok(attached)
 }
 fn card_shm_key_eq(a: &CCardShmKey, b: &CCardShmKey) -> bool {
     a.locator.spc_oid == b.locator.spc_oid
@@ -282,21 +283,21 @@ pub(crate) unsafe fn card_shm_load_impl(
     card_cx: *mut sift_abi::HostMemCtx,
     sampled: *mut CSiftPlanCardPart,
     nsampled: &mut c_int,
-) -> *mut c_void {
+) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let shm_ptr = card_shm_get(rel);
+        let shm_ptr = card_shm_get(rel)?;
         if shm_ptr.is_null() {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
         let shm = &*shm_ptr;
         let idx = card_shm_find_slot(shm, key_ref, false);
         if idx < 0 {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
         let sl = &shm.slots[idx as usize];
         let s1 = sl.seq.load(Ordering::Acquire);
         if s1 == 0 || (s1 & 1) != 0 {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
         let mut copy: Box<CardShmData> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         let k = ptr::read_volatile(&raw const sl.key);
@@ -307,16 +308,16 @@ pub(crate) unsafe fn card_shm_load_impl(
         );
         fence(Ordering::Acquire);
         if sl.seq.load(Ordering::Relaxed) != s1 || !card_shm_key_eq(&k, key_ref) {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
         if (copy.ncols as usize) > CARD_SHM_MAX_COLS
             || (copy.nparts as usize) > CARD_SHM_MAX_PARTS
             || (copy.n_sample as usize) > SIFT_CARD_SAMPLE_GRANULES
         {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
         let n_joints = copy.n_joints.min(SIFT_CARD_JOINT_MAX as u32);
-        let Ok(imp) = sift_f2e_pg_card_shm_alloc_view(
+        let imp = sift_f2e_pg_card_shm_alloc_view(
             rel,
             card_cx,
             key_ref,
@@ -333,11 +334,9 @@ pub(crate) unsafe fn card_shm_load_impl(
             copy.stride,
             copy.all_parts,
             n_joints,
-        ) else {
-            return ptr::null_mut();
-        };
+        )?;
         if imp.view.is_null() {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
         if n_joints > 0 && !imp.joints.is_null() {
             sift_pg_base::guard::copy_opt(copy.joints.as_ptr(), imp.joints, n_joints as usize);
@@ -356,7 +355,7 @@ pub(crate) unsafe fn card_shm_load_impl(
                 let zs = copy.col_zslot[c];
                 if zs >= 0 && (zs as usize) < CARD_SHM_MAX_ZCOLS {
                     *cz_slot =
-                        sift_f2e_pg_card_shm_alloc_zones(card_cx, copy.n_sample, copy.col_zones[zs as usize].as_ptr());
+                        sift_f2e_pg_card_shm_alloc_zones(card_cx, copy.n_sample, copy.col_zones[zs as usize].as_ptr())?;
                 }
             }
         }
@@ -365,7 +364,7 @@ pub(crate) unsafe fn card_shm_load_impl(
         if ns > 0 {
             sift_pg_base::guard::copy_opt(copy.sampled.as_ptr(), sampled, ns as usize);
         }
-        imp.view
+        Ok(imp.view)
     }
 }
 pub(crate) unsafe fn card_shm_store_impl(
@@ -374,11 +373,11 @@ pub(crate) unsafe fn card_shm_store_impl(
     fv: *const c_void,
     sampled: *const CSiftPlanCardPart,
     nsampled: c_int,
-) {
+) -> Result<(), SiftError> {
     unsafe {
-        let shm_ptr = card_shm_get(rel);
+        let shm_ptr = card_shm_get(rel)?;
         if shm_ptr.is_null() {
-            return;
+            return Ok(());
         }
         let mut exp = CCardShmViewExport::default();
         sift_f2e_pg_card_shm_export_view(fv, &mut exp);
@@ -386,14 +385,14 @@ pub(crate) unsafe fn card_shm_store_impl(
             || (exp.nparts as usize) > CARD_SHM_MAX_PARTS
             || (exp.n_sample as usize) > SIFT_CARD_SAMPLE_GRANULES
         {
-            return;
+            return Ok(());
         }
         let shm = &mut *shm_ptr;
         let idx = card_shm_find_slot(shm, key_ref, true) as usize;
         let sl = &mut shm.slots[idx];
         let s = sl.seq.load(Ordering::Relaxed);
         if (s & 1) != 0 || sl.seq.compare_exchange(s, s.wrapping_add(1), Ordering::AcqRel, Ordering::Relaxed).is_err() {
-            return;
+            return Ok(());
         }
         fence(Ordering::Release);
         sl.key = *key_ref;
@@ -433,23 +432,24 @@ pub(crate) unsafe fn card_shm_store_impl(
         fence(Ordering::Release);
         let next_seq = s.wrapping_add(2);
         sl.seq.store(if next_seq == 0 { 2 } else { next_seq }, Ordering::Release);
+        Ok(())
     }
 }
-pub(crate) unsafe fn card_shm_update_col_impl(rel: *mut HostRel, fv: *const c_void, col: u32) {
+pub(crate) unsafe fn card_shm_update_col_impl(rel: *mut HostRel, fv: *const c_void, col: u32) -> Result<(), SiftError> {
     unsafe {
-        let shm_ptr = card_shm_get(rel);
+        let shm_ptr = card_shm_get(rel)?;
         if shm_ptr.is_null() || (col as usize) >= CARD_SHM_MAX_COLS {
-            return;
+            return Ok(());
         }
         let mut exp = CCardShmViewExport::default();
         sift_f2e_pg_card_shm_export_view(fv, &mut exp);
         if (exp.n_sample as usize) > SIFT_CARD_SAMPLE_GRANULES {
-            return;
+            return Ok(());
         }
         let shm = &mut *shm_ptr;
         let idx = card_shm_find_slot(shm, &exp.shm_key, false);
         if idx < 0 {
-            return;
+            return Ok(());
         }
         let sl = &mut shm.slots[idx as usize];
         let s1 = sl.seq.load(Ordering::Relaxed);
@@ -457,7 +457,7 @@ pub(crate) unsafe fn card_shm_update_col_impl(rel: *mut HostRel, fv: *const c_vo
             || (s1 & 1) != 0
             || sl.seq.compare_exchange(s1, s1.wrapping_add(1), Ordering::AcqRel, Ordering::Relaxed).is_err()
         {
-            return;
+            return Ok(());
         }
         fence(Ordering::Release);
         if card_shm_key_eq(&sl.key, &exp.shm_key) && col < sl.data.ncols {
@@ -484,5 +484,6 @@ pub(crate) unsafe fn card_shm_update_col_impl(rel: *mut HostRel, fv: *const c_vo
         fence(Ordering::Release);
         let next_seq = s1.wrapping_add(2);
         sl.seq.store(if next_seq == 0 { 2 } else { next_seq }, Ordering::Release);
+        Ok(())
     }
 }

@@ -496,7 +496,7 @@ pub unsafe fn sift_f2as_pg_inj_run_derive(
         };
     }
 }
-pub unsafe fn sift_f2as_pg_max_scale() -> c_int {
+pub fn sift_f2as_pg_max_scale() -> c_int {
     cbs_ext().max_scale
 }
 pub unsafe fn sift_f2as_pg_col_def_datum_ok(cd: &CColDef, nleaves: c_int) -> bool {

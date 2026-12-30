@@ -456,7 +456,7 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                     }
                     *fv.col_loaded.add(col as usize) = 1;
                     if fv.has_shm_key && fv.nchosen > 0 {
-                        card_shm_update_col_impl(rel.cast(), ptr::from_ref(fv).cast(), col);
+                        card_shm_update_col_impl(rel.cast(), ptr::from_ref(fv).cast(), col)?;
                     }
                     Ok(())
                 })();

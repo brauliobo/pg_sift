@@ -18,12 +18,13 @@ use sift_pg_f2_storage::manifest::col_delta_types::CSiftColDeltaPatch;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::pg_mcxt_alloc;
 
-pub(crate) unsafe fn sift_f2e_pg_card_shm_attach(rel: *mut HostRel, bytes: usize) -> (*mut c_void, bool) {
+pub(crate) unsafe fn sift_f2e_pg_card_shm_attach(
+    rel: *mut HostRel,
+    bytes: usize,
+) -> Result<(*mut c_void, bool), SiftError> {
     let mut a = leaf::preaggregate::DsmAttach::new(rel.cast(), bytes as u64);
-    if pg_try(|eb| unsafe { a.call(eb) }).is_err() {
-        return (ptr::null_mut(), true);
-    }
-    (a.arg0.cast(), a.flag0)
+    pg_try(|eb| unsafe { a.call(eb) })?;
+    Ok((a.arg0.cast(), a.flag0))
 }
 
 pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
@@ -125,9 +126,9 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
         arg1: crate::common::host_arg(key),
         ..Default::default()
     };
-    let _ = pg_try(|eb| unsafe { wr.call(eb) });
+    pg_try(|eb| unsafe { wr.call(eb) })?;
     let mut rd = leaf::preaggregate::View::new(8, true, fv.cast());
-    let _ = pg_try(|eb| unsafe { rd.call(eb) });
+    pg_try(|eb| unsafe { rd.call(eb) })?;
     Ok(CCardShmViewImport {
         view: rd.arg0,
         cols: rd.arg1.cast(),
@@ -143,14 +144,14 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_zones(
     card_cx: *mut sift_abi::HostMemCtx,
     n_sample: u32,
     src: *const CSiftCardZone,
-) -> *const CSiftCardZone {
+) -> Result<*const CSiftCardZone, SiftError> {
     unsafe {
         let bytes = (n_sample as usize) * size_of::<CSiftCardZone>();
-        let cz = crate::common::call_eb(|eb| pg_mcxt_alloc(card_cx, bytes, 0, false, eb)).unwrap_or(ptr::null_mut());
-        if !cz.is_null() && bytes > 0 {
+        let cz = crate::common::call_eb(|eb| pg_mcxt_alloc(card_cx, bytes, 0, false, eb))?;
+        if bytes > 0 {
             sift_pg_base::guard::copy_opt(src.cast::<u8>(), cz.cast::<u8>(), bytes);
         }
-        cz.cast()
+        Ok(cz.cast())
     }
 }
 

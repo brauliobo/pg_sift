@@ -219,7 +219,7 @@ pub(crate) unsafe fn sift_f2e_pg_granule_cell_inputs(
     n_out: &mut c_int,
     joints_out: &mut *const CSiftCardJoint,
     njoints_out: &mut u32,
-) {
+) -> Result<(), SiftError> {
     let view = if view_p.is_null() { None } else { Some(unsafe { &*view_p.cast::<CSiftCardStatsViewPrefix>() }) };
     let spec = if spec_p.is_null() { None } else { Some(unsafe { &*spec_p.cast::<CSiftAggSpec>() }) };
     *total_live_out = view.map_or(0, |v| v.total_live_rows);
@@ -228,10 +228,10 @@ pub(crate) unsafe fn sift_f2e_pg_granule_cell_inputs(
     *joints_out = view.map_or(ptr::null(), |v| v.joints);
     *njoints_out = view.map_or(0, |v| v.n_joints);
     let (Some(v), Some(sp)) = (view, spec) else {
-        return;
+        return Ok(());
     };
     if sp.nkeys == 0 || ix_p.is_null() || v.total_live_rows == 0 {
-        return;
+        return Ok(());
     }
     let ix_m = ix_p.cast_mut();
     let view_m = view_p.cast_mut();
@@ -248,7 +248,7 @@ pub(crate) unsafe fn sift_f2e_pg_granule_cell_inputs(
             leaf = key.jleaf - 1;
         } else if key.attno > 0 {
             let mut ix_a = leaf::preaggregate::AggCardLeaf::new(15, true, ptr::null_mut(), ix_m.cast());
-            let _ = pg_try(|eb| unsafe { ix_a.call(eb) });
+            pg_try(|eb| unsafe { ix_a.call(eb) })?;
             let keys: *const i16 = ix_a.arg0.cast();
             let ncols_ix = ix_a.index2.max(0) as usize;
             for (c, &katt) in unsafe { opt_slice(keys, ncols_ix) }.iter().enumerate() {
@@ -260,10 +260,7 @@ pub(crate) unsafe fn sift_f2e_pg_granule_cell_inputs(
                         arg1: ix_m.cast(),
                         ..Default::default()
                     };
-                    if pg_try(|eb| unsafe { cl.call(eb) }).is_err() {
-                        *n_out = 0;
-                        return;
-                    }
+                    pg_try(|eb| unsafe { cl.call(eb) })?;
                     leaf = cl.index0;
                     break;
                 }
@@ -278,10 +275,7 @@ pub(crate) unsafe fn sift_f2e_pg_granule_cell_inputs(
                 arg2: view_m.cast(),
                 ..Default::default()
             };
-            if pg_try(|eb| unsafe { ca.call(eb) }).is_err() {
-                nk = 0;
-                break;
-            }
+            pg_try(|eb| unsafe { ca.call(eb) })?;
             if !ca.arg0.is_null() {
                 let cs = unsafe { &*ca.arg0.cast::<F2ColCardStats>() };
                 if (cs.flags & SIFT_CSTAT_HAS_NDV) != 0 {
@@ -293,6 +287,7 @@ pub(crate) unsafe fn sift_f2e_pg_granule_cell_inputs(
         }
     }
     *n_out = nk as c_int;
+    Ok(())
 }
 static SOA_HAS_BIN: [AtomicBool; SIFT_AGG_MAX_KEYS] = [const { AtomicBool::new(false) }; SIFT_AGG_MAX_KEYS];
 pub(crate) unsafe fn sift_f2e_pg_soa_build_read_spec_masks(

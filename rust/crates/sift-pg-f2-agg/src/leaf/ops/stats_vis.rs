@@ -329,9 +329,9 @@ pub(crate) unsafe fn sift_f2e_pg_syn_alloc_view(
         arg0: fv.cast(),
         ..Default::default()
     };
-    let _ = pg_try(|eb| unsafe { wr.call(eb) });
+    pg_try(|eb| unsafe { wr.call(eb) })?;
     let mut rd = leaf::preaggregate::View::new(8, true, fv.cast());
-    let _ = pg_try(|eb| unsafe { rd.call(eb) });
+    pg_try(|eb| unsafe { rd.call(eb) })?;
     Ok((rd.arg0, rd.arg1.cast(), rd.arg5.cast(), rd.arg2.cast(), rd.arg4.cast()))
 }
 
@@ -353,47 +353,36 @@ pub(crate) unsafe fn sift_f2e_pg_syn_build_view(
     is_table: bool,
     single_part: bool,
     out: &mut CSynBuiltView,
-) -> Option<PgMcxtGuard> {
+) -> Result<Option<PgMcxtGuard>, SiftError> {
     unsafe {
         opt_slice_mut((&raw mut *out).cast::<u8>(), core::mem::size_of::<CSynBuiltView>()).fill(0);
     }
     let old = unsafe { pg_mcxt_current() };
     let mut mc =
         leaf::primitives::AllocSetContextCreateInternal::new(old.cast(), c"sift col plan synopsis".as_ptr().cast_mut());
-    if pg_try(|eb| unsafe { mc.call(eb) }).is_err() || mc.arg0.is_null() {
-        return None;
-    }
+    pg_try(|eb| unsafe { mc.call(eb) })?;
     let scratch = mc.arg0;
     let guard = Some(unsafe { PgMcxtGuard::switch(scratch.cast()) });
     let plan = if single_part {
         let mut sp = leaf::preaggregate::StructReadBegin::new(rel.cast(), scratch);
-        if pg_try(|eb| unsafe { sp.call(eb) }).is_err() {
-            unsafe { sift_f2e_pg_syn_finish_build(scratch.cast(), guard) };
-            return None;
-        }
+        pg_try(|eb| unsafe { sp.call(eb) })?;
         sp.arg0
     } else {
         let mut pc = leaf::preaggregate::PlanCacheGet::new(rel.cast(), scratch);
-        if pg_try(|eb| unsafe { pc.call(eb) }).is_err() {
-            unsafe { sift_f2e_pg_syn_finish_build(scratch.cast(), guard) };
-            return None;
-        }
+        pg_try(|eb| unsafe { pc.call(eb) })?;
         pc.arg0
     };
     if !plan.is_null() {
         let mut pi = leaf::preaggregate::Partitions::new(plan.cast());
-        let _ = pg_try(|eb| unsafe { pi.call(eb) });
+        pg_try(|eb| unsafe { pi.call(eb) })?;
         if pi.value1 > pi.value2 {
             let mut bf = leaf::preaggregate::F2CardBuildFull::new(11, is_table, rel.cast(), plan.cast(), scratch);
-            if pg_try(|eb| unsafe { bf.call(eb) }).is_err() {
-                unsafe { sift_f2e_pg_syn_finish_build(scratch.cast(), guard) };
-                return None;
-            }
+            pg_try(|eb| unsafe { bf.call(eb) })?;
             let fv = bf.arg0;
             let sh = bf.oid0;
             if !fv.is_null() {
                 let mut rd = leaf::preaggregate::View::new(8, true, fv.cast());
-                let _ = pg_try(|eb| unsafe { rd.call(eb) });
+                pg_try(|eb| unsafe { rd.call(eb) })?;
                 if rd.oid0 > 0 && rd.oid0 <= SIFT_COL_SYNOPSIS_MAX_COLS as u32 {
                     *out = CSynBuiltView {
                         ok: true,
@@ -412,14 +401,14 @@ pub(crate) unsafe fn sift_f2e_pg_syn_build_view(
                         scratch: scratch.cast(),
                         old_cx: old,
                     };
-                    return guard;
+                    return Ok(guard);
                 }
             }
         }
     }
     out.scratch = scratch.cast();
     out.old_cx = old;
-    guard
+    Ok(guard)
 }
 
 pub(crate) unsafe fn sift_f2e_pg_syn_publish_wire(

@@ -524,7 +524,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(relid: u32, is_table: bool) -> *c
                 let _ = sift_rs_col_plan_memo(&mut memo_plan, ptr::addr_of_mut!(cx), eb);
             })?;
             let mut cat = leaf::primitives::Catalog230::default();
-            let _ = call_eb(|eb| cat.call(eb));
+            call_eb(|eb| cat.call(eb))?;
             let (inval, cid, leaf_plan) = (cat.value0, cat.oid0, cat.value4);
             if !cx.is_null() {
                 let hit = CARD_VIEW_MEMO.with(|m| {
@@ -555,7 +555,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(relid: u32, is_table: bool) -> *c
                     meta.timed,
                     is_table,
                     target_cx,
-                )
+                )?
                 .cast::<SiftCardStatsView>();
                 if !syn_view.is_null() {
                     if !cx.is_null() {
@@ -576,13 +576,9 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(relid: u32, is_table: bool) -> *c
                 let has_l0 = sift_pg_base::pg::error::pg_try(|eb| pts.call(eb)).map(|()| pts.flag0)?;
                 let mut cached_p: *mut c_void = plan_ptr.cast();
                 let mut cached = call_eb(|eb| {
-                    if leaf::preaggregate::plan_card_get(&mut cached_p, eb).is_ok() {
-                        cached_p.cast::<SiftCardStatsView>()
-                    } else {
-                        ptr::null_mut()
-                    }
-                })
-                .unwrap_or(ptr::null_mut());
+                    let _st = leaf::preaggregate::plan_card_get(&mut cached_p, eb);
+                    cached_p.cast::<SiftCardStatsView>()
+                })?;
                 let plan = &mut *plan_ptr;
                 if leaf_plan == 0 || plan.checked_plan != leaf_plan {
                     sift_pg_sf_stat_op(2, SIFT_STAT_LEAF_CHECKED, 1, 0);
@@ -593,8 +589,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(relid: u32, is_table: bool) -> *c
                     leaf::preaggregate::plan_card_built(plan_ptr.cast(), meta.schema_hash, &mut built_flag, eb)
                         == sift_abi::SiftStatus::Ok
                         && built_flag
-                })
-                .unwrap_or(false);
+                })?;
                 if !built || cached.as_ref().is_some_and(|c| c.has_l0 != has_l0) {
                     let mut card_cx: *mut HostMemCtx = ptr::null_mut();
                     let mut sampled = [CSiftPlanCardPart::default(); SIFT_AGG_CARD_PARTS];
@@ -624,7 +619,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(relid: u32, is_table: bool) -> *c
                         card_cx = cc.arg0.cast();
                         if can_shm {
                             view =
-                                card_shm_load_impl(rel.cast(), &shm_key, card_cx, sampled.as_mut_ptr(), &mut nsampled)
+                                card_shm_load_impl(rel.cast(), &shm_key, card_cx, sampled.as_mut_ptr(), &mut nsampled)?
                                     .cast();
                         }
                         if !view.is_null() {
@@ -639,7 +634,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(relid: u32, is_table: bool) -> *c
                                 has_l0,
                                 is_table,
                                 card_cx,
-                            )
+                            )?
                             .cast();
                             if view.is_null() {
                                 view = build_view(
@@ -663,7 +658,7 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(relid: u32, is_table: bool) -> *c
                                     ptr::from_ref(fv).cast(),
                                     sampled.as_ptr(),
                                     nsampled,
-                                );
+                                )?;
                             }
                             sift_pg_sf_stat_op(2, SIFT_STAT_LEAF_BUILT, 1, 0);
                         }
@@ -680,13 +675,9 @@ pub unsafe extern "C" fn sift_f2_agg_card_view(relid: u32, is_table: bool) -> *c
                 }
                 let mut cached_p: *mut c_void = plan_ptr.cast();
                 cached = call_eb(|eb| {
-                    if leaf::preaggregate::plan_card_get(&mut cached_p, eb).is_ok() {
-                        cached_p.cast::<SiftCardStatsView>()
-                    } else {
-                        ptr::null_mut()
-                    }
-                })
-                .unwrap_or(ptr::null_mut());
+                    let _st = leaf::preaggregate::plan_card_get(&mut cached_p, eb);
+                    cached_p.cast::<SiftCardStatsView>()
+                })?;
                 if !cx.is_null() {
                     CARD_VIEW_MEMO.with(|m| {
                         m.borrow_mut().map.insert((relid, is_table), (inval, cid, cached as usize));
