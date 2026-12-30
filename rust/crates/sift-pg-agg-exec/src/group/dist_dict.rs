@@ -96,6 +96,11 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
             pairs.bytes = src_bytes;
             pairs.ht_gen = ht_gen;
         }
+        let rows = g.sel[..usize::from(n)].last().map_or(0, |&r| usize::from(r) + 1);
+        let codes = match SvecSlice::from_raw(v.r#type, v.data, rows) {
+            Some(SvecSlice::Dict32(codes)) => codes,
+            _ => &[],
+        };
         let mut nm = 0usize;
         for (&r, &slot) in g.sel[..usize::from(n)].iter().zip(&g.slots) {
             let ru = usize::from(r);
@@ -105,10 +110,10 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
             if !vec_is_valid(v, ru) {
                 continue;
             }
-            let Some(SvecSlice::Dict32(codes)) = SvecSlice::selected(v, ru) else {
+            let Some(&code) = codes.get(ru) else {
                 return Err(SiftError::invariant("invalid distinct dictionary vector"));
             };
-            let pair = (u64::from((*slot).ext_idx) << 32) | u64::from(codes[0]);
+            let pair = (u64::from((*slot).ext_idx) << 32) | u64::from(code);
             if pairs.seen(pair) {
                 continue;
             }

@@ -56,6 +56,22 @@ macro_rules! vector_types {
                     _ => None,
                 }
             }
+
+            /// The lane of one row. A loop over rows borrows the whole vector with `from_raw` instead.
+            ///
+            /// # Safety
+            /// The lane at `row` must be initialized.
+            #[inline]
+            pub(crate) unsafe fn selected(v: &'a CSiftVec, row: usize) -> Option<Self> {
+                match v.r#type {
+                    $($tag => {
+                        let p = v.data.cast::<$ty>().cast_const();
+                        // SAFETY: The caller provides an initialized lane at this row.
+                        valid(p, 1).then(|| Self::$variant(unsafe { opt_slice(p.wrapping_add(row), 1) }))
+                    },)+
+                    _ => None,
+                }
+            }
         }
 
         impl<'a> SvecMut<'a> {
@@ -108,18 +124,6 @@ vector_types! {
 #[inline]
 fn valid<T>(p: *const T, len: usize) -> bool {
     !p.is_null() && p.is_aligned() && len <= isize::MAX as usize / size_of::<T>()
-}
-
-impl<'a> SvecSlice<'a> {
-    #[inline]
-    pub(crate) unsafe fn selected(v: &'a CSiftVec, row: usize) -> Option<Self> {
-        if v.data.is_null() {
-            return None;
-        }
-        let offset = row.checked_mul(width(v.r#type)?)?;
-        // SAFETY: The caller provides an initialized lane at this row.
-        unsafe { Self::from_raw(v.r#type, v.data.wrapping_add(offset), 1) }
-    }
 }
 
 impl<'a> VecView<'a> {

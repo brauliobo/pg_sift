@@ -1,7 +1,9 @@
 use crate::abi::agg::{CAggSet, CSiftAggGroup, CSiftKeyDict};
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::abi::svec_typed::SvecSlice;
-use crate::abi::vec::{CSiftBatchSel, CSiftGranuleDict, PG_MAX_ALLOC_SIZE, SVEC_DICT32, SVEC_I32, SVEC_I64};
+use crate::abi::vec::{
+    CSiftBatchSel, CSiftGranuleDict, CSiftStrView, PG_MAX_ALLOC_SIZE, SVEC_DICT32, SVEC_I32, SVEC_I64,
+};
 use crate::c::{sift_host_free, sift_host_limit_get};
 use crate::common::{agg_class_of_oid, agg_col_class, int_width_of_oid, pg_alloc_bytes, vec_int_at, vec_is_valid};
 use crate::consts::{
@@ -80,7 +82,7 @@ unsafe fn cmp_count_up(c: &CSiftCompact, s: *mut u64) {
     }
 }
 use crate::group::cmp::cmp_key_hash;
-#[inline]
+#[inline(always)]
 pub(crate) unsafe fn cmp_find(c: &mut CSiftCompact, h: u64, key: *const u64) -> *mut u64 {
     let kw = c.kw as usize;
     let key = unsafe { opt_slice(key, kw) };
@@ -246,36 +248,54 @@ unsafe fn codes_of_part(c: &mut CSiftCompact, g: &CSiftAggGroup, kd: &CSiftKeyDi
     c.map_filled = 0;
     Ok(())
 }
-unsafe fn text_id(c: &mut CSiftCompact, kv: &CSiftVec, r: usize) -> Result<u32, SiftError> {
-    unsafe {
-        let (code, bytes) = match SvecSlice::selected(kv, r) {
-            Some(SvecSlice::Dict32(codes)) => {
-                let code = codes[0] as usize;
-                let cached = *c.code_id.add(code);
-                if cached != CMP_NO_ID {
-                    return Ok(cached);
-                }
-                let dict = DictView::new(&*kv.dict.cast::<CSiftGranuleDict>());
-                (Some(code), dict.entry(code))
+/// The text key column of a batch.
+#[derive(Clone, Copy)]
+enum TextKeys<'a> {
+    Codes(&'a [u32], DictView<'a>),
+    Views(&'a [CSiftStrView]),
+}
+impl<'a> TextKeys<'a> {
+    /// `None` for a vector without text storage, which only a batch of NULL keys may have.
+    ///
+    /// # Safety
+    /// The first `rows` lanes of `kv` are initialized, and its dictionary is valid when it has codes.
+    unsafe fn new(kv: &'a CSiftVec, rows: usize) -> Option<Self> {
+        match unsafe { SvecSlice::from_raw(kv.r#type, kv.data, rows) }? {
+            SvecSlice::Dict32(codes) => {
+                let dict = unsafe { DictView::new(&*kv.dict.cast::<CSiftGranuleDict>()) };
+                Some(Self::Codes(codes, dict))
             }
-            Some(SvecSlice::StrView(views)) => (None, views[0].as_bytes()),
-            _ => return Err(SiftError::invariant("invalid compact text vector")),
-        };
-        let id = cmp_intern_h(c, hash_bytes(bytes), bytes.as_ptr().cast(), bytes.len() as u32);
-        if let Some(code) = code {
-            *c.code_id.add(code) = id;
-            c.map_filled += 1;
+            SvecSlice::StrView(views) => Some(Self::Views(views)),
+            _ => None,
         }
-        Ok(id)
     }
+}
+#[inline]
+unsafe fn code_id(c: &mut CSiftCompact, dict: DictView<'_>, code: usize) -> u32 {
+    let cached = unsafe { *c.code_id.add(code) };
+    if cached != CMP_NO_ID {
+        return cached;
+    }
+    let id = unsafe { intern(c, dict.entry(code)) };
+    unsafe { *c.code_id.add(code) = id };
+    c.map_filled += 1;
+    id
+}
+#[inline]
+unsafe fn intern(c: &mut CSiftCompact, bytes: &[u8]) -> u32 {
+    unsafe { cmp_intern_h(c, hash_bytes(bytes), bytes.as_ptr().cast(), bytes.len() as u32) }
 }
 unsafe fn compact_str_fits(
     c: &mut CSiftCompact,
     g: &CSiftAggGroup,
     kv: &CSiftVec,
+    keys: Option<TextKeys<'_>>,
     n: usize,
     budget: u64,
 ) -> Result<bool, SiftError> {
+    if keys.is_none() && g.sel[..n].iter().any(|&r| unsafe { vec_is_valid(kv, usize::from(r)) }) {
+        return Err(SiftError::invariant("invalid compact text vector"));
+    }
     let d_ptr = if kv.r#type == SVEC_DICT32 { kv.dict.cast::<CSiftKeyDict>() } else { ptr::null() };
     if !d_ptr.is_null() {
         let kd = unsafe { &*d_ptr };
@@ -296,9 +316,9 @@ unsafe fn compact_str_fits(
         if !unsafe { vec_is_valid(kv, r) } {
             continue;
         }
-        match unsafe { SvecSlice::selected(kv, r) } {
-            Some(SvecSlice::Dict32(codes)) => {
-                let code = codes[0] as usize;
+        match keys {
+            Some(TextKeys::Codes(codes, dict)) => {
+                let code = codes[r] as usize;
                 let seen = if c.strm {
                     (unsafe { *c.code_ent.add(code) } >> 32) != 0
                 } else {
@@ -307,11 +327,10 @@ unsafe fn compact_str_fits(
                 if seen {
                     continue;
                 }
-                let kd = unsafe { &*d_ptr };
-                added += unsafe { (*kd.d.off.add(code + 1) - *kd.d.off.add(code)) as usize };
+                added += dict.entry(code).len();
             }
-            Some(SvecSlice::StrView(views)) => added += views[0].len as usize,
-            _ => return Err(SiftError::invariant("invalid compact text vector")),
+            Some(TextKeys::Views(views)) => added += views[r].len as usize,
+            None => continue,
         }
         nstr += 1;
     }
@@ -324,7 +343,8 @@ unsafe fn key_rows(
     set: &CAggSet,
     keyvec: *const *mut CSiftVec,
     n: u16,
-) -> Result<(), SiftError> {
+    text_id: impl Fn(&mut CSiftCompact, usize) -> u32,
+) {
     if c.kw == 1 {
         let kv = unsafe { &*(*keyvec.add(set.kidx[0] as usize)) };
         for k in 0..usize::from(n) {
@@ -333,14 +353,14 @@ unsafe fn key_rows(
             let x = if !valid {
                 0i64
             } else if c.strk == 0 {
-                i64::from(unsafe { text_id(c, kv, r)? })
+                i64::from(text_id(c, r))
             } else {
                 unsafe { vec_int_at(kv, r) }
             };
             g.ikey[k] = CSiftInlineKey16 { u64s: [x as u64, u64::from(!valid)] };
             g.hash[k] = hash1(x as u64);
         }
-        return Ok(());
+        return;
     }
     let nk = set.nk as usize;
     let mut kvs = [ptr::null_mut::<CSiftVec>(); 12];
@@ -349,7 +369,7 @@ unsafe fn key_rows(
     }
     if c.strk < 0 {
         unsafe { sift_pack_batch(&c.pack, kvs.as_ptr(), g.sel.as_ptr(), n, g.hash.as_mut_ptr(), g.ikey.as_mut_ptr()) };
-        return Ok(());
+        return;
     }
     let kw = c.kw as usize;
     let strk = c.strk as usize;
@@ -364,7 +384,7 @@ unsafe fn key_rows(
             let val = if !valid {
                 0u64
             } else if i == strk {
-                u64::from(unsafe { text_id(c, kv, r)? })
+                u64::from(text_id(c, r))
             } else {
                 unsafe { vec_int_at(kv, r) as u64 }
             };
@@ -375,7 +395,6 @@ unsafe fn key_rows(
             g.hash[k] = cmp_key_hash(c, w);
         }
     }
-    Ok(())
 }
 pub unsafe fn sift_rs_group_compact_batch(
     g_raw: *mut CSiftAggGroup,
@@ -413,13 +432,15 @@ pub unsafe fn sift_rs_group_compact_batch(
         u64::from(n)
     };
     let reserve_ok = cmp_reserve(c, groups, budget);
+    let keys = (c.strk >= 0).then(|| set.kidx[c.strk as usize] as usize);
+    let keys = keys.and_then(|at| unsafe { TextKeys::new(&**keyvec.add(at), usize::from((*bs).n_raw)) });
     let str_ok = if !reserve_ok {
         false
     } else if c.strk >= 0 {
         let skv = unsafe { &*(*keyvec.add(set.kidx[c.strk as usize] as usize)) };
         let lim = unsafe { spill_arena_limit() };
         let str_budget = budget.min(lim);
-        unsafe { compact_str_fits(c, g, skv, usize::from(n), str_budget)? }
+        unsafe { compact_str_fits(c, g, skv, keys, usize::from(n), str_budget)? }
     } else {
         true
     };
@@ -468,7 +489,15 @@ pub unsafe fn sift_rs_group_compact_batch(
             }
         }
     } else {
-        unsafe { key_rows(c, g, set, keyvec, n)? };
+        match keys {
+            Some(TextKeys::Codes(codes, dict)) => unsafe {
+                key_rows(c, g, set, keyvec, n, |c, r| code_id(c, dict, codes[r] as usize));
+            },
+            Some(TextKeys::Views(views)) => unsafe {
+                key_rows(c, g, set, keyvec, n, |c, r| intern(c, views[r].as_bytes()));
+            },
+            None => unsafe { key_rows(c, g, set, keyvec, n, |_, _| CMP_NO_ID) },
+        }
         let kw = c.kw as usize;
         for k in 0..usize::from(n) {
             let key_ptr = if !c.rowk.is_null() { unsafe { c.rowk.add(k * kw) } } else { g.ikey[k].u64s.as_ptr() };
