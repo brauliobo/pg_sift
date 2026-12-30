@@ -10,6 +10,7 @@ pub mod agg_root;
 pub mod approx;
 pub mod arith;
 pub mod ast;
+pub mod ast_bridge;
 pub mod cal;
 pub mod col_scan;
 pub mod datebin;
@@ -34,6 +35,7 @@ pub mod num_affine;
 pub mod pipe;
 pub mod str;
 pub mod stream;
+pub mod type_rules;
 pub mod val_cache;
 pub mod vexpr_plan;
 

@@ -8,6 +8,8 @@ use crate::abi::vec::{
 };
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::VEC_LEN;
+pub use sift_vec::sel_iter::SelActiveIter;
+use sift_vec::sel_iter::copy_active_mask;
 
 #[cfg(feature = "host-pg")]
 use crate::abi::spec::{CSiftAggExt, CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec};
@@ -476,122 +478,20 @@ impl<'a> SelView<'a> {
     /// Copies the active bitmask (masked to `n_raw`) into `out`, zeroing trailing words.
     #[inline]
     pub fn copy_mask_to(&self, out: &mut [u64]) -> usize {
-        let n_raw = self.n_raw();
-        let words = n_raw.div_ceil(64).min(out.len());
-        if words > 0 {
-            out[..words].copy_from_slice(&self.raw.mask[..words]);
-            let rem = n_raw & 63;
-            if rem != 0 {
-                out[words - 1] &= (1u64 << rem) - 1;
-            }
-        }
-        if words < out.len() {
-            out[words..].fill(0);
-        }
-        words
+        copy_active_mask(&self.raw.mask, self.n_raw(), out)
     }
 
     /// Iterates active row indices in ascending order.
     #[inline]
     pub fn iter_active(&self) -> SelActiveIter<'a> {
-        if self.raw.has_sel {
-            SelActiveIter::Sel {
-                rows: &self.raw.sel[..self.n_active()],
-                idx: 0,
-            }
-        } else if self.raw.all_active {
-            SelActiveIter::Range {
-                cur: 0,
-                end: self.n_raw(),
-            }
-        } else {
-            let n_raw = self.n_raw();
-            let words = n_raw.div_ceil(64);
-            let first = if words > 0 {
-                let mut w = self.raw.mask[0];
-                if words == 1 {
-                    let rem = n_raw & 63;
-                    if rem != 0 {
-                        w &= (1u64 << rem) - 1;
-                    }
-                }
-                w
-            } else {
-                0
-            };
-            SelActiveIter::Mask {
-                mask: &self.raw.mask[..words],
-                n_raw,
-                word_idx: 0,
-                word: first,
-            }
-        }
-    }
-}
-
-/// Iterator over active row indices in a `SelView`.
-#[derive(Clone, Debug)]
-pub enum SelActiveIter<'a> {
-    Sel {
-        rows: &'a [u16],
-        idx: usize,
-    },
-    Range {
-        cur: usize,
-        end: usize,
-    },
-    Mask {
-        mask: &'a [u64],
-        n_raw: usize,
-        word_idx: usize,
-        word: u64,
-    },
-}
-
-impl Iterator for SelActiveIter<'_> {
-    type Item = usize;
-
-    #[inline]
-    fn next(&mut self) -> Option<usize> {
-        match self {
-            Self::Sel { rows, idx } => {
-                let r = *rows.get(*idx)?;
-                *idx += 1;
-                Some(usize::from(r))
-            }
-            Self::Range { cur, end } => {
-                if *cur >= *end {
-                    return None;
-                }
-                let r = *cur;
-                *cur += 1;
-                Some(r)
-            }
-            Self::Mask {
-                mask,
-                n_raw,
-                word_idx,
-                word,
-            } => loop {
-                if *word != 0 {
-                    let bit = word.trailing_zeros() as usize;
-                    *word &= *word - 1;
-                    return Some((*word_idx << 6) | bit);
-                }
-                *word_idx += 1;
-                if *word_idx >= mask.len() {
-                    return None;
-                }
-                let mut next = mask[*word_idx];
-                if *word_idx + 1 == mask.len() {
-                    let rem = *n_raw & 63;
-                    if rem != 0 {
-                        next &= (1u64 << rem) - 1;
-                    }
-                }
-                *word = next;
-            },
-        }
+        SelActiveIter::from_parts(
+            self.raw.has_sel,
+            self.raw.all_active,
+            self.n_raw(),
+            self.n_active(),
+            &self.raw.sel,
+            &self.raw.mask,
+        )
     }
 }
 

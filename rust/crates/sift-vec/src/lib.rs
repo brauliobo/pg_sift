@@ -14,6 +14,7 @@ pub mod fsum;
 pub mod par_compute;
 pub mod pivot;
 pub mod scope_plan;
+pub mod sel_iter;
 pub mod str_view;
 pub mod types;
 pub mod vec;

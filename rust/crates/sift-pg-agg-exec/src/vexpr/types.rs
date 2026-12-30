@@ -2,100 +2,36 @@ use crate::abi::vec::{
     SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
 };
 use crate::c::sift_host_limit_get;
+pub use crate::consts::{
+    SVF_EPOCH, SVU_YEAR, SVX_ABS, SVX_ADD, SVX_AND, SVX_BOOL_CONST, SVX_CASE, SVX_CAST, SVX_CMP,
+    SVX_COALESCE, SVX_COL, SVX_CONST, SVX_DATE_TRUNC, SVX_DIV, SVX_EXTRACT, SVX_IS_NOT_NULL,
+    SVX_IS_NULL, SVX_MASK_IN, SVX_MOD, SVX_MUL, SVX_NEG, SVX_NOT, SVX_NULL, SVX_OR, SVX_SUB,
+};
 use crate::host::vcal_extract_scale;
 use core::mem::{offset_of, size_of};
 use core::ptr;
-pub const SIFT_VEXPR_MAX_REGS: usize = 16;
+pub use sift_agg_vexpr::type_rules::{
+    LIM_NUM64, LIM_NUM128, LIM_TO_F64, MAX_DEPTH, MAX_F64_SCALE, SIFT_VEXPR_MAX_REGS, SVX_IN,
+    SVX_JSONB_TEXT, SVX_STR_CONCAT, SVX_STR_MATCH, SVX_STR_SUBSTR, SVX_STR_UNARY, Ti, VEXPR_ABS,
+    VEXPR_ACT_AND, VEXPR_ACT_ANDN, VEXPR_ACT_COPY, VEXPR_ACT_NOTFALSE, VEXPR_ACT_NOTVALID,
+    VEXPR_ACT_UNKNOWN, VEXPR_ADD, VEXPR_BLEND, VEXPR_CAST, VEXPR_CMP, VEXPR_COPY, VEXPR_DATE_TRUNC,
+    VEXPR_DIV, VEXPR_EXTRACT, VEXPR_FLAG_CONST_B, VEXPR_FLAG_DISTINCT, VEXPR_FLAG_EXPLICIT_TZ,
+    VEXPR_FLAG_FLOAT4, VEXPR_FLAG_INT2, VEXPR_FLAG_NOT_IN, VEXPR_FLAG_STRICT, VEXPR_IN,
+    VEXPR_INIT_NULL, VEXPR_IS_NULL, VEXPR_JSONB_TEXT, VEXPR_LOAD_COL, VEXPR_LOAD_CONST,
+    VEXPR_LOAD_NULL, VEXPR_MASK_AND, VEXPR_MASK_BLEND, VEXPR_MASK_CMP, VEXPR_MASK_CONST,
+    VEXPR_MASK_IN, VEXPR_MASK_ISNULL, VEXPR_MASK_NOT, VEXPR_MASK_OR, VEXPR_MASK_UNKNOWN, VEXPR_MOD,
+    VEXPR_MUL, VEXPR_NEG, VEXPR_RESCALE, VEXPR_SKIP_IF_EMPTY, VEXPR_STR_CONCAT, VEXPR_STR_MATCH,
+    VEXPR_STR_SUBSTR, VEXPR_STR_UNARY, VEXPR_SUB, bound_at, is_int, is_numeric, numeric_type,
+    pow10_d, unify,
+};
 pub use sift_pg_base::abi::agg_types::{
     CSiftVecOp, CSiftVecOpImm, CSiftVexprNode, CSiftVexprProg, SIFT_VEXPR_MAX_ARGS,
     SIFT_VEXPR_MAX_MASKS, SIFT_VEXPR_MAX_OPS,
 };
-pub const MAX_DEPTH: i32 = 64;
-pub const LIM_NUM64: f64 = 9.2e18;
-pub const LIM_NUM128: f64 = 1.6e38;
-pub const LIM_TO_F64: f64 = 1e15;
-pub const MAX_F64_SCALE: i32 = 22;
-use crate::consts::SVF_EPOCH;
-pub use crate::consts::{
-    SVX_ABS, SVX_ADD, SVX_AND, SVX_BOOL_CONST, SVX_CASE, SVX_CAST, SVX_CMP, SVX_COALESCE, SVX_COL,
-    SVX_CONST, SVX_DATE_TRUNC, SVX_DIV, SVX_EXTRACT, SVX_IS_NOT_NULL, SVX_IS_NULL, SVX_MASK_IN,
-    SVX_MOD, SVX_MUL, SVX_NEG, SVX_NOT, SVX_NULL, SVX_OR, SVX_SUB,
-};
-pub const SVX_IN: u32 = 12;
-pub const SVX_STR_UNARY: u32 = 24;
-pub const SVX_STR_SUBSTR: u32 = 25;
-pub const SVX_STR_CONCAT: u32 = 26;
-pub const SVX_JSONB_TEXT: u32 = 27;
-pub const SVX_STR_MATCH: u32 = 28;
-pub const VEXPR_LOAD_COL: u8 = 0;
-pub const VEXPR_LOAD_CONST: u8 = 1;
-pub const VEXPR_LOAD_NULL: u8 = 2;
-pub const VEXPR_CAST: u8 = 3;
-pub const VEXPR_ADD: u8 = 4;
-pub const VEXPR_SUB: u8 = 5;
-pub const VEXPR_MUL: u8 = 6;
-pub const VEXPR_DIV: u8 = 7;
-pub const VEXPR_NEG: u8 = 8;
-pub const VEXPR_ABS: u8 = 9;
-pub const VEXPR_CMP: u8 = 10;
-pub const VEXPR_IS_NULL: u8 = 11;
-pub const VEXPR_MASK_AND: u8 = 12;
-pub const VEXPR_MASK_OR: u8 = 13;
-pub const VEXPR_MASK_NOT: u8 = 14;
-pub const VEXPR_MASK_IN: u8 = 15;
-pub const VEXPR_MASK_CONST: u8 = 16;
-pub const VEXPR_INIT_NULL: u8 = 17;
-pub const VEXPR_COPY: u8 = 18;
-pub const VEXPR_BLEND: u8 = 19;
-pub const VEXPR_ACT_COPY: u8 = 20;
-pub const VEXPR_ACT_AND: u8 = 21;
-pub const VEXPR_ACT_ANDN: u8 = 22;
-pub const VEXPR_ACT_NOTFALSE: u8 = 23;
-pub const VEXPR_ACT_NOTVALID: u8 = 24;
-pub const VEXPR_SKIP_IF_EMPTY: u8 = 25;
-pub const VEXPR_RESCALE: u8 = 26;
-pub const VEXPR_DATE_TRUNC: u8 = 27;
-pub const VEXPR_EXTRACT: u8 = 28;
-pub const VEXPR_MASK_BLEND: u8 = 29;
-pub const VEXPR_MASK_UNKNOWN: u8 = 30;
-pub const VEXPR_MASK_ISNULL: u8 = 31;
-pub const VEXPR_ACT_UNKNOWN: u8 = 32;
-pub const VEXPR_MOD: u8 = 33;
-pub const VEXPR_IN: u8 = 34;
-pub const VEXPR_MASK_CMP: u8 = 35;
-pub const VEXPR_STR_UNARY: u8 = 36;
-pub const VEXPR_STR_SUBSTR: u8 = 37;
-pub const VEXPR_STR_CONCAT: u8 = 38;
-pub const VEXPR_JSONB_TEXT: u8 = 39;
-pub const VEXPR_STR_MATCH: u8 = 40;
-pub const VEXPR_FLAG_CONST_B: u16 = 1;
-pub const VEXPR_FLAG_DISTINCT: u16 = 2;
-pub const VEXPR_FLAG_NOT_IN: u16 = 4;
-pub const VEXPR_FLAG_INT2: u16 = 8;
-pub const VEXPR_FLAG_FLOAT4: u16 = 16;
-pub const VEXPR_FLAG_STRICT: u16 = 32;
-pub const VEXPR_FLAG_EXPLICIT_TZ: u16 = 512;
 const SVU_SECOND: i32 = 0;
-use crate::consts::SVU_YEAR;
 const SVF_YEAR: i32 = 0;
 const SVF_HOUR: i32 = 7;
 const SVF_MINUTE: i32 = 8;
-
-#[derive(Debug, Copy, Clone, Default)]
-pub struct Ti {
-    pub ty: u32,
-    pub scale: i32,
-    pub bound: f64,
-    pub inf: bool,
-}
-#[inline]
-pub const fn is_int(t: u32) -> bool {
-    t == SVEC_I32 || t == SVEC_I64
-}
-#[inline]
-pub const fn is_numeric(t: u32) -> bool {
-    t == SVEC_NUM64 || t == SVEC_NUM128
-}
 #[inline]
 pub const fn is_bool_node(n: &CSiftVexprNode) -> bool {
     match n.kind {
@@ -132,77 +68,6 @@ pub fn arity_ok(n: &CSiftVexprNode) -> bool {
         return false;
     }
     n.args[..n.nargs as usize].iter().all(|p| !p.is_null())
-}
-#[inline]
-fn pow10_d(e: i32) -> f64 {
-    let mut p = 1.0f64;
-    for _ in 0..e {
-        p *= 10.0;
-    }
-    p
-}
-#[inline]
-fn bound_at(t: &Ti, scale: i32) -> f64 {
-    t.bound * pow10_d(scale - t.scale)
-}
-#[inline]
-fn numeric_type(bound: f64) -> u32 {
-    if bound <= LIM_NUM64 {
-        SVEC_NUM64
-    } else {
-        SVEC_NUM128
-    }
-}
-pub fn unify(a: &Ti, b: &Ti, rescale: bool) -> Option<Ti> {
-    let mut out = Ti::default();
-    if a.ty == SVEC_STRVIEW || b.ty == SVEC_STRVIEW {
-        return (a.ty == b.ty).then_some(Ti {
-            ty: SVEC_STRVIEW,
-            ..out
-        });
-    }
-    if a.ty == SVEC_DATUM || b.ty == SVEC_DATUM {
-        let o = if a.ty == SVEC_DATUM { b } else { a };
-        return (o.ty == SVEC_DATUM || is_numeric(o.ty) || is_int(o.ty)).then_some(Ti {
-            ty: SVEC_DATUM,
-            ..out
-        });
-    }
-    if a.ty == SVEC_F64 || b.ty == SVEC_F64 {
-        let o = if a.ty == SVEC_F64 { b } else { a };
-        if is_numeric(o.ty) && (o.bound > LIM_TO_F64 || o.scale > MAX_F64_SCALE) {
-            return None;
-        }
-        return Some(Ti {
-            ty: SVEC_F64,
-            ..out
-        });
-    }
-    if is_numeric(a.ty) || is_numeric(b.ty) {
-        let sa = if is_numeric(a.ty) { a.scale } else { 0 };
-        let sb = if is_numeric(b.ty) { b.scale } else { 0 };
-        out.scale = if rescale { sa.max(sb) } else { 0 };
-        out.bound = if rescale {
-            (a.bound * pow10_d(out.scale - sa)).max(b.bound * pow10_d(out.scale - sb))
-        } else {
-            a.bound.max(b.bound)
-        };
-        if out.bound > LIM_NUM128 {
-            return None;
-        }
-        out.ty = numeric_type(out.bound);
-        return Some(out);
-    }
-    if !is_int(a.ty) || !is_int(b.ty) {
-        return None;
-    }
-    out.ty = if a.ty == SVEC_I64 || b.ty == SVEC_I64 {
-        SVEC_I64
-    } else {
-        SVEC_I32
-    };
-    out.bound = a.bound.max(b.bound);
-    Some(out)
 }
 pub unsafe fn ti_finite(n: *const CSiftVexprNode, depth: i32) -> Option<Ti> {
     let t = unsafe { ti_of(n, depth) }?;

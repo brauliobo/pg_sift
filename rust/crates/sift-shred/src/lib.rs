@@ -18,6 +18,7 @@ pub use like_needle as like;
 pub mod numeric;
 pub mod path;
 pub mod schema;
+pub mod shred_abi_consts;
 pub mod suggest;
 
 pub use dec::{ShredDec, f8_exact_int, int_fits};

@@ -8,7 +8,14 @@ use crate::preagg::source_preds::CSiftPreaggBindLayout;
 use crate::source::totals::CAggAcc;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, PgList};
+pub use sift_f2_agg::two_abi_consts::*;
+pub use sift_f2_agg::two_abi_types::{
+    CSiftPreaggElemEnum, CSiftPreaggFamilyCubeMeta, CTwoKeyValue, CTwoPullProgress, CTwoReqAttr,
+    CTwoUnCol,
+};
+pub use sift_f2_agg::two_preagg::comp_exec::NullSubBinOverride;
 use sift_pg_agg_exec::CSiftVec;
+pub use sift_pg_agg_exec::abi::par::CMemoryContextCallback;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{
     CSiftAggExt, CSiftAggScanStats, CSiftAggSpec,
 };
@@ -17,128 +24,14 @@ pub use sift_pg_agg_exec::shared::f2::two::CSiftAggPgIn;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
+pub use sift_pg_f2_scope::shared::CInterval;
 pub use sift_pg_f2_scope::shared::TWO_MAX_KEYS;
-use sift_pg_f2_storage::storage::compact::hybrid::ops::CSiftZone;
-use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
-use sift_pg_f2_storage::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart};
-pub const TWO_MAX_COLS: usize = 256;
 pub use sift_pg_f2_scope::shared::{
     TWO_MAX_AGGS, TWO_STAR_MAX_DIMS, TWO_STAR_MAX_KEYS, TWO_STAR_MAX_PAY, TWO_XELEM_COLS,
 };
-pub const TWO_MAX_DIST: usize = 8;
-pub const TWO_MAX_MEAS: usize = 16;
-pub const TWO_MAX_CUBES: usize = 48;
-pub const TWO_VEC_LEN: usize = 2048;
-pub const TWO_VEC_WORDS: usize = 32;
-pub const TWO_DIST_BINS: usize = 6;
-pub const TWO_EXT_MAGIC: u32 = 0x5457_4F32;
-pub const TWO_KEY_ELEM: u8 = 1;
-pub const TWO_KEY_RDIM_PAY: u8 = 2;
-pub const TWO_KEY_MONTH: u8 = 3;
-pub const TWO_KEY_SHIFTED_MONTH: u8 = 4;
-pub const TWO_KEY_ATTR: u8 = 5;
-pub const TWO_KEY_DIM: u8 = 6;
-pub const TWO_KEY_JEXPR: u8 = 7;
-pub const TWO_KEY_DERIVE: u8 = 8;
-pub const TWO_KEY_CONST: u8 = 9;
-pub const TWO_KEY_SPINE: u8 = 10;
-pub const TWO_PREAGG_PART: u32 = 0;
-pub const TWO_PREAGG_GRANULE: u32 = 1;
-pub const TWO_PPASS_NONE: u32 = 0;
-pub const TWO_PPASS_FULL: u32 = 1;
-pub const TWO_GDESC_HAS_PREAGG: u16 = 0x2;
-pub const TWO_SEC_DERIVED_LIST: u16 = 0x210;
-pub const TWO_SEC_VARIANT_EXC: u16 = 0x111;
-pub const TWO_DERIVED_BASE_DICT_REF: u32 = 0x8;
-pub const TWO_DERIVED_BATCH_CD: u32 = 0x1000;
-pub const TWO_DERIVED_BATCH_DV: u32 = 0x100;
-pub const TWO_DERIVED_PART_PARTIALS: u32 = 0x800;
-pub const TWO_DERIVED_GRANULE_PAYLOAD: u32 = 0x10;
-pub const TWO_DERIVED_LOOKUP_STAMPS: u32 = 0x200;
-pub const TWO_DERIVED_PAYLOAD_SLICE: u32 = 0x2000;
-pub const TWO_DERIVED_UNSETTLED_DV: u32 = 0x40;
-pub const TWO_DERIVED_GRANULE_LINKS: u8 = 3;
-pub const TWO_DERIVED_PART_ID: u32 = 1;
-pub const TWO_MUNIT_MONTH: u32 = 0;
-pub const TWO_MUNIT_DAY: u32 = 3;
-pub const TWO_DATEBIN_MONTH: i64 = -1;
-pub const TWO_PDIM_DATE_DAY: u8 = 12;
-pub const TWO_COLT_DATE: u8 = 10;
-pub const TWO_COLK_SCALAR: u8 = 1;
-pub const TWO_PAG_DIST_LIST_MAX: u32 = 64;
-pub const TWO_PAG_DIST_PACKED_MAX: u32 = 8192;
-pub const TWO_PDIST_MODE_MASK: u8 = 0x0F;
-pub const TWO_PDIST_EMPTY: u8 = 0;
-pub const TWO_MEM_INIT_BLOCK: u64 = 8192;
-pub const TWO_DIST_SRC_NONE: u8 = 0;
-pub const TWO_DIST_SRC_DIM: u8 = 1;
-pub const TWO_DIST_SRC_LIST: u8 = 3;
-pub const TWO_SAGG_J_INNER_EQUI: u32 = 1;
-pub const TWO_SAGG_J_SEMI_EQUI: u32 = 3;
-pub const TWO_SAGG_J_RANGE_SMALL: u32 = 5;
-pub const TWO_SAGG_C_NONE: u32 = 0;
-pub const TWO_SAGG_C_I32: u32 = 1;
-pub const TWO_SAGG_C_I64: u32 = 2;
-pub const TWO_SAGG_C_F64: u32 = 3;
-pub const TWO_SAGG_C_BOOL: u32 = 4;
-pub const TWO_SAGG_C_TEXT: u32 = 5;
-pub const TWO_SAGG_SRC_ATTR: u32 = 0;
-pub const TWO_SAGG_SRC_DIM: u32 = 1;
-pub const TWO_SAGG_SRC_ELEM: u32 = 2;
-pub const TWO_AGGA_SUM_F64_ROW: u8 = 6;
-pub const TWO_DICT_KIND_STR: u8 = 0;
-pub const TWO_F24_CUBE_FAMILY_META: u64 = 1u64 << 43;
-pub const TWO_CFAM_CAL_DAY: u16 = 1 << 0;
-pub const TWO_CFAM_CAL_MONTH: u16 = 1 << 2;
-pub const TWO_PG_BOOLOID: u32 = 16;
-pub const TWO_PG_INT8OID: u32 = 20;
-pub const TWO_PG_INT2OID: u32 = 21;
-pub const TWO_PG_INT4OID: u32 = 23;
-pub const TWO_PG_TEXTOID: u32 = 25;
-pub const TWO_PG_FLOAT4OID: u32 = 700;
-pub const TWO_PG_FLOAT8OID: u32 = 701;
-pub const TWO_PG_VARCHAROID: u32 = 1043;
-pub const TWO_PG_DATEOID: u32 = 1082;
-pub const TWO_PG_TIMESTAMPOID: u32 = 1114;
-pub const TWO_PG_TIMESTAMPTZOID: u32 = 1184;
-pub const TWO_PG_NUMERICOID: u32 = 1700;
-pub const TWO_PG_DEFAULT_COLL: u32 = 100;
-pub const TWO_PG_C_COLL: u32 = 950;
-pub const TWO_PG_BLCKSZ: u64 = 8192;
-pub const TWO_PG_MAX_ALLOC: u64 = 0x3FFF_FFFF;
-pub const TWO_SVEC_BOOL: u32 = 0;
-pub const TWO_SVEC_I32: u32 = 1;
-pub const TWO_SVEC_I64: u32 = 2;
-pub const TWO_SVEC_F64: u32 = 3;
-pub const TWO_SVEC_STRVIEW: u32 = 7;
-pub const TWO_SVEC_DATUM: u32 = 10;
-pub const TWO_PAG_HAS_DIM_NULLS_ZERO: u32 = 0x20;
-pub const TWO_PAG_HAS_DIM_NULLS_ANY: u32 = 0x40;
-pub const TWO_PAG_NULLS_HAS_ZERO: u16 = 0x8000;
-pub const TWO_PAG_NULLS_OVERFLOW: u16 = 0x7FFF;
-pub const TWO_ZONE_KEY_EXACT: u32 = 0x80;
-pub const TWO_ZONE_KEY_ALL_PRESENT: u32 = 0x4;
-pub const TWO_PAG_WIRE_SOA: u32 = 4;
-pub const TWO_PREAGG_DEAD_MAX: usize = 1228;
-pub const TWO_COL_CMP_ISNULL: u32 = 9;
-pub const TWO_COL_CMP_NOTNULL: u32 = 10;
-pub const TWO_SAGG_SUM: u32 = 2;
-pub const TWO_SAGG_AVG: u32 = 3;
-pub const TWO_SAGG_MIN: u32 = 4;
-pub const TWO_SAGG_MAX: u32 = 5;
-pub const TWO_SAGG_BOOL_OR: u32 = 14;
-pub const TWO_SAGG_BOOL_AND: u32 = 15;
-pub use sift_f2_agg::two_preagg::comp_exec::NullSubBinOverride;
-pub use sift_pg_agg_exec::abi::par::CMemoryContextCallback;
-pub use sift_pg_f2_scope::shared::CInterval;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CTwoReqAttr {
-    pub raw_leaf: c_int,
-    pub is_str: bool,
-    pub _pad: [u8; 3],
-    pub typid: u32,
-}
+use sift_pg_f2_storage::storage::compact::hybrid::ops::CSiftZone;
+use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
+use sift_pg_f2_storage::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTwoJExpr {
@@ -240,11 +133,6 @@ pub struct CTwoCompIndex {
     pub slots: *mut i32,
 }
 #[repr(C, align(16))]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CTwoKeyValue {
-    pub words: [u64; 2],
-}
-#[repr(C, align(16))]
 #[derive(Copy, Clone, Debug)]
 pub struct CTwoSpineProbeEntry {
     pub hash: u64,
@@ -294,14 +182,6 @@ pub struct CTwoSpineState {
     pub probe_rows_n: u32,
     pub probe_rows_cap: u32,
     pub _pad4: [u8; 8],
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CTwoPullProgress {
-    pub grans0: u64,
-    pub used_fallback: bool,
-    pub gran_bailed: bool,
-    pub _pad: [u8; 6],
 }
 #[repr(C, align(16))]
 #[derive(Copy, Clone, Debug)]
@@ -459,20 +339,6 @@ pub struct CTwoPsStep {
 pub use sift_pg_agg_exec::periodic::CSiftAggBound;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CTwoUnCol {
-    pub leaf: c_int,
-    pub _pad0: [u8; 4],
-    pub month: bool,
-    pub json: bool,
-    pub jtype: bool,
-    pub _pad1: [u8; 25],
-    pub member: bool,
-    pub _pad2: [u8; 35],
-    pub mask: c_int,
-    pub _pad3: [u8; 28],
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
 pub struct CTwoUnStream {
     pub _pad0: [u8; 140],
     pub etype: [u32; TWO_XELEM_COLS],
@@ -569,19 +435,6 @@ pub struct CSiftPreaggIndexSpecPrefix {
     pub plan: CSiftPreaggPlanPrefix,
 }
 pub use sift_pg_f2_storage::storage::abi::base::CPartDict as CSiftPartDict;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPreaggElemEnum {
-    pub hash: [u64; 4],
-    pub cnt: [u32; 4],
-}
-#[repr(C, align(8))]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftPreaggFamilyCubeMeta {
-    pub _pad0: [u8; 6],
-    pub cal_transforms: u16,
-    pub _pad1: [u64; 8],
-}
 #[repr(C, align(8))]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftPreaggFamilyMeta {

@@ -30,12 +30,18 @@
 //!   refresh with `part_gen`-scoped L1 coalescing (`8c7cdfadf9`) and scope
 //!   summary object assembly / refresh patching.
 
+pub mod abi_consts;
+pub mod abi_types_core;
+pub mod abi_types_io;
+pub mod abi_types_meta;
+pub mod abi_types_refresh;
 pub mod absorbed_alg;
 pub mod day_pack_policy;
 pub mod em_memo;
 pub mod ent_month;
 pub mod extrema_sub;
 pub mod heap_alg;
+pub mod host_abi_types;
 pub mod l1_dayindex;
 pub mod list_cube;
 mod list_cube_merge;
@@ -54,6 +60,7 @@ pub mod run_merge;
 pub mod sec_hdr_cache;
 pub mod shape;
 pub mod wire;
+pub mod wire_codec;
 mod wire_cur;
 
 pub use sift_f2_wire::meas_mask::{SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_MEAS_WORDS, SiftMeasMask};

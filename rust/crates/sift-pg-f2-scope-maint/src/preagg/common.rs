@@ -13,6 +13,7 @@ pub(crate) use crate::f2::consts::{
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+pub use sift_f2_preagg::maint_common_consts::*;
 pub(crate) fn host_err_from_buf(
     st: sift_abi::SiftStatus,
     eb: &sift_abi::SiftErrBuf,
@@ -253,68 +254,29 @@ pub unsafe fn sift_part_read_granule_into(
     };
 }
 pub use crate::abi::consts::ACCESS_SHARE_LOCK;
-pub use crate::f2::consts::DERIVED_DICT_BYTES;
-pub const DERIVED_LOOKUP_HEAP_PAGES: u32 = 1024;
-pub use crate::f2::consts::FIRST_LOW_INVALID_HEAP_ATTNUM;
-pub const GUARD_ARMED_OFF: usize = 1392;
 pub use crate::abi::consts::NO_LOCK;
+pub use crate::abi::pg_types::PgMemoryContextCallback as PgMcxtCallback;
+pub use crate::f2::consts::DERIVED_DICT_BYTES;
+pub use crate::f2::consts::FIRST_LOW_INVALID_HEAP_ATTNUM;
 pub use crate::f2::consts::SIFT_AM_PREAGG;
-pub const SIFT_AM_PROJ: core::ffi::c_int = 5;
-pub use crate::f2::consts::{SIFT_AM_SCOPE, SIFT_CLNG_GRANULE_CONCAT};
-pub const SIFT_CLNG_GRANULE_MAP: u32 = 1u32 << 1;
 pub use crate::f2::consts::SIFT_CLNG_GRAN_EXACT;
-pub const SIFT_DDEFER_BUDGET: u16 = 1u16 << 0;
-pub const SIFT_DDEFER_LOCK_WAITER: u16 = 2;
+pub use crate::f2::consts::SIFT_F2_HOST_TABLE;
+pub use crate::f2::consts::SIFT_MEM_MAX_BLOCK;
+#[cfg(feature = "testing")]
+pub use crate::f2::consts::SIFT_PAG_NBINS;
+pub use crate::f2::consts::{SIFT_AM_SCOPE, SIFT_CLNG_GRANULE_CONCAT};
 pub use crate::f2::consts::{
     SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_BUILDING,
 };
-pub const SIFT_DERIVED_CONTRIB_GEN_BASE: u64 = 1u64 << 62;
-pub const SIFT_DERIVED_DETACHED: u8 = 3;
-pub const SIFT_DERIVED_DIAG_HAS_DIRTY: u16 = 1u16 << 0;
 pub use crate::f2::consts::{
     SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_HAS_WHERE_EXC,
     SIFT_DERIVED_LIST_BYPASS_ONLY,
 };
-pub const SIFT_DERIVED_LIST_REFS: u16 = 2;
-pub const SIFT_DERIVED_LOOKUP_REFS: u32 = 128;
-pub const SIFT_DERIVED_PART_ID: u32 = 1;
 pub use crate::f2::consts::{
     SIFT_DERIVED_PART_PARTIALS, SIFT_DERIVED_READY, SIFT_DERIVED_RETAINED,
     SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV, SIFT_DICT_KIND_STR,
 };
-pub const SIFT_DPART_LINEAGE: core::ffi::c_int = 4;
-pub const SIFT_DPART_REBUILD: core::ffi::c_int = 5;
-pub const SIFT_DREBUILD_COL_DELTA: u16 = 8;
-pub const SIFT_DREBUILD_DICT_OR_META: u16 = 64;
-pub const SIFT_DREBUILD_DV: u16 = 2;
-pub const SIFT_DREBUILD_LINEAGE: u16 = 32;
-pub const SIFT_DREBUILD_UNSETTLED_DV: u16 = 4;
-pub const SIFT_DTRIG_MANUAL: core::ffi::c_int = 5;
-pub const SIFT_F21_PREAGG_GRANULE_DIR: u64 = 131_072;
-pub const SIFT_F21_PREAGG_GRANULE_RANGES: u64 = 1_048_576;
-pub const SIFT_F23_DERIVED_DIR_V3: u64 = 1_073_741_824;
-pub const SIFT_F24_DERIVED_PAYLOAD_SLICES: u64 = 137_438_953_472;
-pub const SIFT_F25_DERIVED_EPOCH_TREE: u64 = 576_460_752_303_423_488;
-pub use crate::f2::consts::SIFT_F2_HOST_TABLE;
-pub const SIFT_FSM_QUEUE_CAP: usize = 505;
-pub const SIFT_LDEP_HDR_HAS_RDEP: u16 = 1u16 << 2;
-pub const SIFT_LOOKUP_BUSY: core::ffi::c_int = 1;
-pub const SIFT_LOOKUP_OK: core::ffi::c_int = 0;
-pub const SIFT_LOOKUP_SNAPSHOT: core::ffi::c_int = 5;
-pub use crate::f2::consts::SIFT_MEM_MAX_BLOCK;
-pub const SIFT_MLU_CLEAN: core::ffi::c_int = 0;
-pub const SIFT_MLU_DIRTY: core::ffi::c_int = 2;
-pub const SIFT_MLU_ROUTE_ONLY: core::ffi::c_int = 1;
-pub const SIFT_MLU_UNUSABLE: core::ffi::c_int = 3;
 pub use crate::f2::consts::{SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE, SIFT_MSTEP_MORE};
-pub const SIFT_PAG_COND_VERSION: u16 = 1;
-pub const SIFT_PAG_HAS_PACKED_DIST: u32 = 1u32 << 3;
-#[cfg(feature = "testing")]
-pub use crate::f2::consts::SIFT_PAG_NBINS;
-pub const SIFT_PCOND_EQ: u8 = 1;
-pub const SIFT_PCOND_ISNULL: u8 = 7;
-pub const SIFT_PCOND_NOTNULL: u8 = 8;
-pub const SIFT_PCOND_VAL_I64: u8 = 1;
 pub use crate::f2::consts::{
     SIFT_PDIM_MONTH, SIFT_PMEAS_F4, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64,
     SIFT_PREAGG_GRANULE, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST, SIFT_PREAGG_MAX_MEAS,
@@ -322,15 +284,6 @@ pub use crate::f2::consts::{
     SIFT_SEC_FLAG_COMPRESSED,
 };
 pub use sift_pg_f2_storage::host::SIFT_PREAGG_MAX_SKETCHES;
-pub const SIFT_STAT_PREAGG_DICT_SORT_VALUES: core::ffi::c_int = 34;
-pub const SPM_COUNT: core::ffi::c_int = 1;
-pub const SPM_COUNT_DISTINCT: core::ffi::c_int = 6;
-pub const SPM_COUNT_STAR: core::ffi::c_int = 0;
-pub const SPM_MAX: core::ffi::c_int = 5;
-pub const SPM_MIN: core::ffi::c_int = 4;
-pub const STR_POOL_BYTES: usize = 16 << 20;
-pub const UNCOMMITTED_GUARD_BYTES: usize = 1400;
-pub use crate::abi::pg_types::PgMemoryContextCallback as PgMcxtCallback;
 #[derive(Copy, Clone, Debug, Default)]
 #[repr(C)]
 pub struct SiftDerivedPgIoCtxC {
@@ -378,3 +331,20 @@ pub const fn sift_derived_classify_leaf(inp: &CSiftDerivedLeafInput) -> u32 {
 pub(crate) use sift_pg_f2_storage::host::{sift_format_version, sift_format_write_ceiling};
 #[cfg(feature = "testing")]
 pub(crate) use sift_pg_f2_storage::host::{sift_preagg_read_stats, sift_preagg_refresh_stats};
+pub const SIFT_AM_PROJ: core::ffi::c_int = 5;
+pub const SIFT_DPART_LINEAGE: core::ffi::c_int = 4;
+pub const SIFT_DPART_REBUILD: core::ffi::c_int = 5;
+pub const SIFT_DTRIG_MANUAL: core::ffi::c_int = 5;
+pub const SIFT_LOOKUP_BUSY: core::ffi::c_int = 1;
+pub const SIFT_LOOKUP_OK: core::ffi::c_int = 0;
+pub const SIFT_LOOKUP_SNAPSHOT: core::ffi::c_int = 5;
+pub const SIFT_MLU_CLEAN: core::ffi::c_int = 0;
+pub const SIFT_MLU_DIRTY: core::ffi::c_int = 2;
+pub const SIFT_MLU_ROUTE_ONLY: core::ffi::c_int = 1;
+pub const SIFT_MLU_UNUSABLE: core::ffi::c_int = 3;
+pub const SIFT_STAT_PREAGG_DICT_SORT_VALUES: core::ffi::c_int = 34;
+pub const SPM_COUNT: core::ffi::c_int = 1;
+pub const SPM_COUNT_DISTINCT: core::ffi::c_int = 6;
+pub const SPM_COUNT_STAR: core::ffi::c_int = 0;
+pub const SPM_MAX: core::ffi::c_int = 5;
+pub const SPM_MIN: core::ffi::c_int = 4;

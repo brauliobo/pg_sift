@@ -25,6 +25,7 @@ pub mod slab_cache;
 pub mod unwrap;
 pub mod vk_consts;
 pub mod vk_types;
+pub mod wire_abi_types;
 pub mod worker_proto;
 
 pub use cost::{GpuCostInput, gpu_cost_cpu_ms, gpu_cost_gpu_ms};

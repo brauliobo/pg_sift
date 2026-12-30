@@ -1,5 +1,10 @@
+use crate::f2::consts::SIFT_PREAGG_V2_MAX_DIST;
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::abi::base::{SEC_PREAGG, SEC_PREAGG_ROLLUP, sift_f2d_part_section};
+pub use crate::f2::storage::abi::consts::SIFT_PAG_WIRE_SOA;
+use crate::f2::storage::abi::consts::{
+    SIFT_KLL_K_MAX, SIFT_KLL_K_MIN, SIFT_PSK_HLL32, SIFT_PSK_KLL, SIFT_PSK_KLL_TIMESTAMP,
+};
 use crate::f2::storage::abi::{OFF_PART_HDR_NGRANULES, SIFT_DERIVED_LEAF_BASE};
 use crate::f2::storage::common::part_read_section_bytes as sift_part_read_section_bytes;
 use crate::f2::storage::common::part_section_length as sift_part_section_length;
@@ -11,28 +16,18 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32, SIFT_PDIM_INT64};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+pub use sift_f2_preagg::v2_wire_rules::{
+    CCubeDescV2, OFF_PART_HDR_NCOLS, SIFT_PAG_WIRE_COMPACT, SIFT_PAG_WIRE_INVALID,
+    SIFT_PAG_WIRE_LEGACY_RC8, SIFT_PAG_WIRE_LEGACY_V2, SIFT_PREAGG_V2_MAX_DIMS,
+    SIFT_PREAGG_V2_MAX_MEAS, SIFT_PREAGG_V2_MAX_SKETCHES, is_byte_dir, sec_within,
+    version_has_sketches, version_is_legacy, version_is_soa, version_ok, wire_layout_from_fields,
+};
 use sift_f2_preagg::wire::{
     SIFT_PAG_HAS_DIM_NULLS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT,
     SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
-    SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_MAX_SKETCHES, SIFT_PREAGG_PACKED_VERSION,
-    SIFT_PREAGG_SEEK_VERSION, SIFT_PREAGG_SKETCH_VERSION, SIFT_PREAGG_SOA_VERSION,
-    SIFT_PREAGG_V2_PACKED_VERSION, SIFT_PREAGG_V2_SKETCH_VERSION, SIFT_PREAGG_V2_VERSION,
-    SIFT_PREAGG_VERSION,
+    SIFT_PREAGG_MAX_MEAS, SIFT_PREAGG_MAX_SKETCHES,
 };
 use sift_host::SiftError;
-const SIFT_PREAGG_V2_MAX_DIMS: u8 = 4;
-const SIFT_PREAGG_V2_MAX_MEAS: u8 = 8;
-use crate::f2::consts::SIFT_PREAGG_V2_MAX_DIST;
-const SIFT_PREAGG_V2_MAX_SKETCHES: u8 = 8;
-use crate::f2::storage::abi::consts::{
-    SIFT_KLL_K_MAX, SIFT_KLL_K_MIN, SIFT_PSK_HLL32, SIFT_PSK_KLL, SIFT_PSK_KLL_TIMESTAMP,
-};
-const OFF_PART_HDR_NCOLS: usize = 30;
-pub const SIFT_PAG_WIRE_INVALID: u32 = 0;
-pub const SIFT_PAG_WIRE_LEGACY_V2: u32 = 1;
-pub const SIFT_PAG_WIRE_LEGACY_RC8: u32 = 2;
-pub const SIFT_PAG_WIRE_COMPACT: u32 = 3;
-pub use crate::f2::storage::abi::consts::SIFT_PAG_WIRE_SOA;
 /// C-ABI mirror of `SiftPreaggSpan` header (24 bytes, followed by flexible `data[]`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -92,29 +87,6 @@ pub struct CPreaggGran {
 }
 sift_pg_base::from_zeros!(CPreaggGran);
 const _: () = assert!(size_of::<CPreaggGran>() == 96);
-/// C-ABI mirror of legacy `SiftPreaggCubeDescV2` (88 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct CCubeDescV2 {
-    ndims: u8,
-    nmeasures: u8,
-    ndistinct: u8,
-    flags: u8,
-    gran_dir_off: u32,
-    cells_off: u64,
-    dim_leaf: [u16; 4],
-    dim_kind: [u8; 4],
-    meas_kind: [u8; 8],
-    meas_leaf: [u16; 8],
-    dist_leaf: [u16; 4],
-    max_groups_per_gran: u32,
-    bin_meas: u8,
-    nsketches: u8,
-    enum_leaf: u16,
-    pad: [u8; 4],
-    bin_cut: [f64; 2],
-}
-const _: () = assert!(size_of::<CCubeDescV2>() == 88);
 use crate::f2::storage::part::base::read::sift_part_section;
 use crate::host::host_try_unit;
 #[inline]
@@ -157,43 +129,6 @@ pub(crate) fn corrupt(what: &str) -> SiftError {
 pub use crate::f2::storage::abi::granule::maxalign64 as align8;
 pub use crate::f2::storage::l0::rdep_read::range_within;
 #[inline]
-pub(crate) const fn sec_within(base: u64, off: u64, len: u64, slen: u64) -> bool {
-    base <= slen && range_within(off, len, slen - base)
-}
-#[inline]
-pub(crate) const fn version_ok(v: u16) -> bool {
-    matches!(
-        v,
-        SIFT_PREAGG_V2_VERSION
-            | SIFT_PREAGG_V2_SKETCH_VERSION
-            | SIFT_PREAGG_V2_PACKED_VERSION
-            | SIFT_PREAGG_VERSION
-            | SIFT_PREAGG_SKETCH_VERSION
-            | SIFT_PREAGG_PACKED_VERSION
-            | SIFT_PREAGG_SOA_VERSION
-            | SIFT_PREAGG_SEEK_VERSION
-    )
-}
-#[inline]
-pub(crate) const fn version_is_legacy(v: u16) -> bool {
-    matches!(
-        v,
-        SIFT_PREAGG_V2_VERSION | SIFT_PREAGG_V2_SKETCH_VERSION | SIFT_PREAGG_V2_PACKED_VERSION
-    )
-}
-#[inline]
-pub(crate) const fn version_is_soa(v: u16) -> bool {
-    v == SIFT_PREAGG_SOA_VERSION || v == SIFT_PREAGG_SEEK_VERSION
-}
-#[inline]
-pub(crate) const fn version_has_sketches(v: u16) -> bool {
-    v != SIFT_PREAGG_V2_VERSION && v != SIFT_PREAGG_VERSION
-}
-#[inline]
-pub(crate) const fn is_byte_dir(layout: u32) -> bool {
-    layout == SIFT_PAG_WIRE_COMPACT || layout == SIFT_PAG_WIRE_SOA
-}
-#[inline]
 pub(crate) const fn layout_cube_desc_size(layout: u32) -> u64 {
     if layout == SIFT_PAG_WIRE_LEGACY_V2 {
         size_of::<CCubeDescV2>() as u64
@@ -234,23 +169,7 @@ pub(crate) fn preagg_read_bytes(
     preagg_read_raw(rel, pp.part, pp.sec_tag, pp.sec_base, off, len, out)
 }
 pub(crate) fn wire_layout_from_hdr(hdr: &SiftPreaggSecHdr, first_gran_dir_off: u32) -> u32 {
-    if !version_ok(hdr.version) || hdr.ncubes < 1 || usize::from(hdr.ncubes) > SIFT_PREAGG_MAX_CUBES
-    {
-        return SIFT_PAG_WIRE_INVALID;
-    }
-    if version_is_soa(hdr.version) {
-        return SIFT_PAG_WIRE_SOA;
-    }
-    if !version_is_legacy(hdr.version) {
-        return SIFT_PAG_WIRE_COMPACT;
-    }
-    if u64::from(first_gran_dir_off) == hdr.cubes_off + u64::from(hdr.ncubes) * 88 {
-        return SIFT_PAG_WIRE_LEGACY_V2;
-    }
-    if u64::from(first_gran_dir_off) == hdr.cubes_off + u64::from(hdr.ncubes) * 152 {
-        return SIFT_PAG_WIRE_LEGACY_RC8;
-    }
-    SIFT_PAG_WIRE_INVALID
+    wire_layout_from_fields(hdr.version, hdr.ncubes, hdr.cubes_off, first_gran_dir_off)
 }
 pub(crate) fn v5_layout_from_span(cd: &SiftPreaggCubeDesc, last_dir: u32, span: u64) -> u32 {
     let wsize = cd.cell_size() as u64;

@@ -1,6 +1,10 @@
 //! Shared cardinality statistics C-ABI mirrors moved from `sift-pg-f2-storage` so
 //! `sift-pg-agg-plan` and `sift-pg-f2-storage` compile in parallel.
 use core::ffi::c_int;
+pub use sift_col_api::card_abi_types::{
+    SiftCardJoint, SiftCardMcv, SiftCardPartition, SiftCardScopeRoot, SiftCardZone,
+    SiftSampleGranule,
+};
 use sift_cost::card_stats::{
     CARD_HIST_BUCKETS, CARD_MAX_PREDS, CARD_MCV_MAX, CardMcv, ColCardStatsSource,
 };
@@ -23,34 +27,6 @@ pub struct SiftCardEst {
     pub decided: [f64; CARD_MAX_PREDS],
     pub shared: [bool; CARD_MAX_PREDS],
     pub has_uncovered_quals: bool,
-}
-
-/// C-ABI mirror of `SiftCardJoint`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SiftCardJoint {
-    pub col_a: u16,
-    pub col_b: u16,
-    pub pad: u32,
-    pub ndv_est: f64,
-}
-
-/// C-ABI mirror of `SiftCardMcv` (16 bytes).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SiftCardMcv {
-    pub val_or_hash: u64,
-    pub freq: f32,
-    pub flags: u32,
-}
-
-/// C-ABI mirror of `SiftCardPartition`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SiftCardPartition {
-    pub rows: u64,
-    pub lo: i64,
-    pub hi: i64,
 }
 
 /// C-ABI mirror of `SiftCardPred`.
@@ -88,14 +64,6 @@ pub struct SiftCardQuery {
     pub has_uncovered: bool,
 }
 
-/// C-ABI mirror of `SiftCardScopeRoot`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SiftCardScopeRoot {
-    pub key: i64,
-    pub nrows: u64,
-}
-
 /// C-ABI mirror of `SiftCardStatsView`.
 #[repr(C)]
 #[derive(Debug)]
@@ -120,16 +88,6 @@ pub struct SiftCardStatsView {
     pub scope_total_rows: u64,
     pub joints: *const SiftCardJoint,
     pub n_joints: u32,
-}
-
-/// C-ABI mirror of `SiftCardZone` (24 bytes).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SiftCardZone {
-    pub min: i64,
-    pub max: i64,
-    pub nnull: u32,
-    pub flags: u32,
 }
 
 /// C-ABI mirror of `SiftColCardStats`.
@@ -157,19 +115,6 @@ pub struct SiftColCardStats {
     pub mean: f64,
     pub hist_bounds: [i64; CARD_HIST_BUCKETS + 1],
     pub mcvs: [SiftCardMcv; CARD_MCV_MAX],
-}
-
-/// C-ABI mirror of `SiftSampleGranule`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SiftSampleGranule {
-    pub part_idx: u32,
-    pub nrows: u16,
-    pub pad: u16,
-    pub weight: f32,
-    pub pad2: u32,
-    pub tid_min: u64,
-    pub tid_max: u64,
 }
 
 impl ColCardStatsSource for SiftColCardStats {

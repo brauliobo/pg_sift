@@ -8,21 +8,28 @@
 //!
 //! 100% safe Rust (`#![forbid(unsafe_code)]`) with zero `f32::mul_add` / `f64::mul_add`.
 
+pub mod abi_consts;
 pub mod agg_tail;
 pub mod argext;
 pub mod bounds;
+pub mod distinct_pack;
 pub mod filter;
 pub mod inset;
 pub mod join_exec_driver;
 pub mod open_scan;
 pub mod par;
+pub mod par_abi_consts;
+pub mod par_abi_types;
 pub mod sip;
+pub mod spec_abi_types;
 pub mod star_lazy_index;
+pub mod sweep_plan;
 pub mod topn;
 pub mod topn_scan;
 pub mod tseries_fast;
 pub mod unnest;
 pub mod win;
+pub mod win_topn_abi_types;
 
 pub use sip::{
     SIP_ADAPT_WARMUP_BATCHES, SIP_DISABLE_HIT_RATE, SIP_EXACT_MAX, SIP_REENABLE_HIT_RATE,

@@ -1,4 +1,10 @@
 use super::*;
+pub use sift_f2_cube::abi_types_refresh::{
+    SiftHandoffLenC, SiftScopeAbsorbedCellC, SiftScopeAbsorbedDeltaC, SiftScopeAbsorbedDeltasHdrC,
+    SiftScopeAbsorbedEntC, SiftScopeAbsorbedHdrC, SiftScopeExclFooterC, SiftScopeExclMonthCellC,
+    SiftScopeMemberKeyC, SiftScopeMonthCellC, SiftScopeNewPartC, SiftScopeOptStreamStatsC,
+    SiftScopeParMergeItemC, SiftScopeTopKEntryC, SiftScopeTopKEntryWideC, SiftScopeYearCellC,
+};
 /// C-ABI mirror of `SiftScopeMergeSrc` (32 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -27,22 +33,6 @@ pub struct SiftScopeMergeJobC {
     pub range_done: *const c_void,
     pub await_ranges: *const c_void,
     pub range_arg: *mut c_void,
-}
-/// C-ABI mirror of `SiftScopeParMergeItem` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeParMergeItemC {
-    pub key_lo: u32,
-    pub key_hi: u32,
-    pub weight: u64,
-}
-/// C-ABI mirror of `SiftHandoffLen` (24 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftHandoffLenC {
-    pub shm_len: u64,
-    pub raw_len: u64,
-    pub disk_len: u64,
 }
 /// C-ABI mirror of `SiftScopeParMergePlan` (15568 bytes).
 #[repr(C)]
@@ -74,17 +64,6 @@ pub struct SiftScopeParMergePlanC {
     pub em_ranges: u32,
     pub pad3: u32,
     pub em_cuts: [i64; SIFT_SCOPE_PAR_MERGE_MAX_SRC],
-}
-/// C-ABI mirror of `SiftScopeNewPart` (32 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeNewPartC {
-    pub part_gen: u64,
-    pub ngranules: u32,
-    pub pad0: u32,
-    pub part_id: u64,
-    pub phys_first: u32,
-    pub pad1: u32,
 }
 /// C-ABI mirror of `SiftScopePartSwap` (32 bytes).
 #[repr(C)]
@@ -214,19 +193,6 @@ pub struct SiftEntityMonthAccC {
     pub last_idx: u32,
     pub last_valid: bool,
 }
-/// C-ABI mirror of `SiftScopeOptStreamStats`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeOptStreamStatsC {
-    pub dset_stream_reads: i64,
-    pub dset_stream_bytes: i64,
-    pub lazy_group_reads: i64,
-    pub lazy_group_bytes: i64,
-    pub dset_packed_bytes: i64,
-    pub lazy_group_packed_bytes: i64,
-    pub fanout_folds: i64,
-    pub membership_spills: i64,
-}
 pub use sift_pg_f2_storage::host::{SiftOptStreamCacheC, SiftScopeOptStreamFooterC};
 /// C-ABI mirror of `SiftOptStreamWriter` (embeds three opaque 1472-byte `SiftScopePool`s).
 #[repr(C)]
@@ -260,27 +226,6 @@ pub struct SiftOptWritersC {
     pub v2: bool,
 }
 sift_pg_base::from_zeros!(SiftOptWritersC);
-/// C-ABI mirror of `SiftScopeMonthCell`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeMonthCellC {
-    pub month_id: i32,
-    pub cube_off: u32,
-    pub cube_len: u32,
-}
-/// C-ABI mirror of `SiftScopeExclFooter`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeExclFooterC {
-    pub nkeys: u32,
-    pub nyears: u32,
-    pub nmonths: u32,
-    pub ndayblocks: u32,
-    pub keys_off: u64,
-    pub years_off: u64,
-    pub months_off: u64,
-    pub dayblocks_off: u64,
-}
 /// C-ABI mirror of `SiftScopeExclKey`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -294,24 +239,6 @@ pub struct SiftScopeExclKeyC {
     pub month_dir_off: u32,
     pub pad: u32,
     pub ring_excl_mask: [u64; SIFT_SCOPE_TOPK_RINGS_CAP],
-}
-/// C-ABI mirror of `SiftScopeYearCell`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeYearCellC {
-    pub key_ord: u32,
-    pub year: i32,
-    pub cube_off: u64,
-    pub cube_len: u32,
-    pub pad: u32,
-}
-/// C-ABI mirror of `SiftScopeExclMonthCell`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeExclMonthCellC {
-    pub month_id: i32,
-    pub cube_len: u32,
-    pub cube_off: u64,
 }
 /// C-ABI mirror of `SiftScopeSubLoss`.
 #[repr(C)]
@@ -395,22 +322,6 @@ pub struct SiftTopKHeapC {
     pub e: *mut SiftScopeNewestC,
     pub order: *const SiftTopKOrderC,
 }
-/// C-ABI mirror of packed `SiftScopeTopKEntry` (12 bytes).
-#[repr(C, packed)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeTopKEntryC {
-    pub time: i64,
-    pub loc: u32,
-}
-/// C-ABI mirror of `SiftScopeTopKEntryWide` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeTopKEntryWideC {
-    pub time: i64,
-    pub gidx: u32,
-    pub row_ord: u16,
-    pub pad: u16,
-}
 /// C-ABI mirror of `SiftScopeDict`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -422,52 +333,6 @@ pub struct SiftScopeDictC {
     pub slot: *mut u32,
     pub nslot: u32,
     pub mcxt: *mut HostMemCtx,
-}
-/// C-ABI mirror of `SiftScopeAbsorbedHdr`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeAbsorbedHdrC {
-    pub magic: u32,
-    pub nentries: u32,
-    pub nrows: u64,
-}
-/// C-ABI mirror of `SiftScopeAbsorbedEnt`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeAbsorbedEntC {
-    pub part_gen: u64,
-    pub granule: u32,
-    pub n: u32,
-    pub off: u64,
-}
-/// C-ABI mirror of `SiftScopeAbsorbedDeltasHdr`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeAbsorbedDeltasHdrC {
-    pub magic: u32,
-    pub nparts: u32,
-    pub seen: u64,
-    pub ncells: u64,
-}
-/// C-ABI mirror of `SiftScopeAbsorbedDelta`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeAbsorbedDeltaC {
-    pub part_gen: u64,
-    pub digest: u64,
-    pub off: u64,
-    pub n: u64,
-}
-/// C-ABI mirror of `SiftScopeAbsorbedCell`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftScopeAbsorbedCellC {
-    pub granule: u32,
-    pub row: u16,
-    pub attnum: i16,
-    pub flags: u8,
-    pub pad: [u8; 7],
-    pub val: i64,
 }
 /// C-ABI mirror of `SiftScopeAbsorbed`.
 #[repr(C)]
@@ -482,13 +347,6 @@ pub struct SiftScopeAbsorbedC {
     pub ncells: u64,
     pub cells: *mut SiftScopeAbsorbedCellC,
     pub seen: u64,
-}
-/// C-ABI mirror of `SiftScopeMemberKey`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct SiftScopeMemberKeyC {
-    pub member: i64,
-    pub key: i64,
 }
 /// C-ABI mirror of `SiftScopeMemberSpan`.
 #[repr(C)]

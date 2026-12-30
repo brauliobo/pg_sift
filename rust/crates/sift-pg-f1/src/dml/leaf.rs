@@ -1,68 +1,26 @@
 pub(crate) use crate::abi::consts::{
     SIFT_COL_MAX_COLS, SIFT_DIR_POLICY_MAX, SIFT_PAGEMASK_WORDS, SIFT_PT_WBUFDATA,
 };
+pub(crate) use crate::consts::SIFT_COL_IDXPAD;
 pub(crate) use crate::dml::core_orch::SIFT_SB_PAGES;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CItemPointerData;
 pub(crate) use sift_abi::format::{SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 pub(crate) use sift_abi::pg::BLCKSZ;
 pub(crate) use sift_col_api::format::SIFT_COL_UNIT_MAX_ROWS;
+pub(crate) use sift_f1_store::dml_leaf_consts::*;
 pub(crate) use sift_f1_store::enc::SIFT_TBL_MAX_WBUF_PAGES;
-pub(crate) const SIFT_TBL_VBLOCKS_SB: u32 = SIFT_SB_PAGES;
-pub(crate) const SIFT_TBL_MAX_OFF: u32 = 291;
-pub(crate) use crate::consts::SIFT_COL_IDXPAD;
-pub(crate) const SIFT_TBL_KEY_MAX: usize = 8;
-pub(crate) const SIFT_TBL_KEY_DECAY_PCT: f64 = 5.0;
-pub(crate) const SIFT_TBL_FETCH_SCANS: usize = 256;
-pub(crate) const SIFT_TBL_SETTLE_STEPS: c_int = 4;
-pub(crate) const SIFT_TBL_ROOM_STEPS: c_int = 16;
 #[cfg(feature = "testing")]
 pub(crate) const SIFT_TBL_WBUF_MIN_KB: c_int = 2048;
-pub(crate) const SIFT_TBL_LOOKUP_PCT: c_int = 25;
-pub(crate) const SIFT_TBL_META_FLAG: u32 = 0x0002_0000;
-pub(crate) const SIFT_TBL_WBUF_MAGIC: u32 = 0x444C_5441;
 pub(crate) use crate::abi::bm::SIFT_COL_FORMAT_VERS;
 pub(crate) use crate::abi::consts::SIFT_SEG_SCOPE;
 pub(crate) use crate::abi::consts_shared::SIFT_SEG_WBUF_OPEN;
+pub(crate) use crate::bm25::consts::SIFT_PT_WBUFHEADER;
 pub(crate) use crate::bm25::consts::{SIFT_SEG_DIRTY, SIFT_SEG_WBUF_SEALED};
+pub(crate) use crate::consts::LOAD_SBS;
 pub(crate) use crate::consts::{
     SIFT_COL_FORMAT_KINDS, SIFT_SEG_VERS, SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF,
 };
-pub(crate) const SIFT_COL_FORMAT_WIDE_ROWS: u32 = 11;
-pub(crate) const SIFT_TBL_PAGE_SEALED: u16 = 0x0001;
-pub(crate) const SIFT_TBL_PAGE_OVFDATA: u16 = 0x0100;
-pub(crate) const SIFT_TBL_PAGE_TAIL: u16 = 0x0200;
-pub(crate) const SIFT_TBL_REC_OVF: u16 = 0x0004;
-pub(crate) use crate::bm25::consts::SIFT_PT_WBUFHEADER;
-pub(crate) const SIFT_TBL_OPT_WRITE_BUFFER_LIMIT: usize = 0;
-pub(crate) const SIFT_TBL_OPT_WIDE_ROWS: usize = 1;
-pub(crate) const SIFT_TBL_OPT_INLINE_PROMOTE: usize = 2;
-pub(crate) const SIFT_TBL_OPT_ASYNC_PROMOTE: usize = 3;
-pub(crate) const SIFT_TBL_OPT_BACKPRESSURE: usize = 4;
-pub(crate) const SIFT_TBL_OPT_HOT_UPDATE: usize = 5;
-pub(crate) const SIFT_TBL_OPT_BULK_GROUPS: usize = 6;
-pub(crate) const SIFT_TBL_OPT_DICT_LOOKUP: usize = 7;
-pub(crate) const SIFT_TBL_OPT_KEY_TABLE: usize = 8;
-pub(crate) const SIFT_TBL_OPT_COMPRESSION: usize = 9;
-pub(crate) const SIFT_TBL_OPT_DEAD_REWRITE_PCT: usize = 10;
-pub(crate) const SIFT_TBL_OPT_AUTO_DEFRAG: usize = 11;
-pub(crate) const SIFT_TBL_OPT_AUTO_DEFRAG_FREE_PCT: usize = 12;
-pub(crate) const SIFT_TBL_OPT_AUTO_DEFRAG_BUDGET: usize = 13;
-pub(crate) const SIFT_TBL_OPT_AUTO_DEFRAG_COALESCE: usize = 14;
-pub(crate) const SIFT_TBL_OPT_AUTO_DEFRAG_INDEXES: usize = 15;
-pub(crate) const SIFT_TBL_OPT_KEY_ORDER: usize = 16;
-pub(crate) use crate::consts::LOAD_SBS;
-pub(crate) const LOAD_RING_UNITS: c_int = 4;
-pub(crate) const LOAD_RING_ROOM: c_int = 32;
-pub(crate) const LOAD_MAX_GROUPS: usize = 4;
-pub(crate) const LOAD_MAX_UNITS: usize = (LOAD_SBS as usize) * LOAD_MAX_GROUPS;
-pub(crate) const LOAD_SB_ROWS: u64 = (SIFT_TBL_VBLOCKS_SB as u64) * (SIFT_TBL_MAX_OFF as u64);
-pub(crate) const LOAD_PARALLEL_BYTES: usize = 16 << 20;
-pub(crate) const LOAD_PUBLISH: c_int = 8;
-pub(crate) const VACUUM_CLOSE_PAGES: u32 = 8;
-pub(crate) const DEFRAG_RELOCATE_BYTES: u64 = 32 << 20;
-pub(crate) const DEFRAG_TRIES: c_int = 20;
-pub(crate) const DEFRAG_IDLE_TRIES: c_int = 3;
 pub(crate) use crate::consts::{SIFT_SRC_CAL, SIFT_SRC_MAX_RDIMS, SIFT_SRC_PAD};
 /// C-ABI `SiftTblRec` (`src/table/f1/ffi.h`).
 #[repr(C)]
@@ -195,17 +153,6 @@ pub(crate) fn key_tid(key: u64) -> CItemPointerData {
     CItemPointerData::new((key >> 16) as u32, (key & 0xFFFF) as u16)
 }
 /* ---- Format 1 non-throwing query codes (`200..299`) ---- */
-pub(crate) const Q_F1_XID_OP: u32 = 200;
-pub(crate) const Q_F1_SNAP_OP: u32 = 201;
-pub(crate) const Q_F1_REL_FIELDS: u32 = 202;
-pub(crate) const Q_F1_DIR_FIELDS: u32 = 203;
-pub(crate) const Q_F1_GUC_VAL: u32 = 204;
-pub(crate) const Q_F1_SCAN_FIELDS: u32 = 209;
-pub(crate) const Q_F1_TUP_FIELDS: u32 = 210;
-pub(crate) const Q_F1_LOAD_FIELDS: u32 = 213;
-pub(crate) const Q_F1_VAC_FIELDS: u32 = 214;
-pub(crate) const Q_F1_SERIAL_CONFLICT: u32 = 215;
-pub(crate) const Q_F1_INVARIANT_FAIL: u32 = 216;
 #[inline]
 pub(crate) fn t1_xid_dirty_status(xid: u32) -> i32 {
     crate::table::f2::leaf::tbl_q(
@@ -372,3 +319,6 @@ pub(crate) fn t1_xact_wait_try(
         crate::table::f2::pg::sift_table_pg_wait_xact(rel, core::ptr::null_mut(), xid, 0, err)
     }
 }
+pub(crate) const SIFT_TBL_VBLOCKS_SB: u32 = SIFT_SB_PAGES;
+pub(crate) const LOAD_MAX_UNITS: usize = (LOAD_SBS as usize) * LOAD_MAX_GROUPS;
+pub(crate) const LOAD_SB_ROWS: u64 = (SIFT_TBL_VBLOCKS_SB as u64) * (SIFT_TBL_MAX_OFF as u64);

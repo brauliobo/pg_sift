@@ -4,21 +4,20 @@ use crate::abi::vec::CSiftBatchSel;
 use crate::common::{agg_class_of_oid, int_width_of_oid, vec_int_at, vec_is_valid};
 use crate::consts::{
     SAGG_AVG, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX,
-    SAGG_MIN, SAGG_SUM,
+    SAGG_MIN, SAGG_SUM, SIFT_PACK_MAX_KEYS,
 };
 use crate::par::wordsink::SAGG_SRC_ATTR;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
+pub use crate::shared::plan::consts::SDB_OK;
 use crate::win::tseries::sift_datebin_row;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_agg_exec::par::exec::UnitZoneEntry;
+pub use sift_agg_exec::sweep_plan::SweepPlan as RsSweepPlan;
+use sift_agg_exec::sweep_plan::{SIFT_PACK_MAX_BYTES, SWEEP_FAR, SweepPlace, SweepUnit, places_of};
 use sift_vec::{VEC_LEN, VEC_WORDS};
-const SWEEP_ACTIVE: usize = 64;
-const SWEEP_FAR: f64 = 1e30;
-const SIFT_PACK_MAX_BYTES: u32 = 12;
-use crate::consts::SIFT_PACK_MAX_KEYS;
-pub use crate::shared::plan::consts::SDB_OK;
+
 /// C-ABI mirror of `SiftAggSweepLead` (`src/agg/ffi.h`, size 40).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -34,86 +33,7 @@ pub struct CSiftAggSweepLead {
     pub value_rows: f64,
 }
 sift_pg_base::from_zeros!(CSiftAggSweepLead);
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-struct SweepPlace {
-    tier: u8,
-    u: u64,
-}
-impl SweepPlace {
-    #[inline]
-    fn cmp_place(self, other: Self) -> core::cmp::Ordering {
-        self.tier
-            .cmp(&other.tier)
-            .then_with(|| self.u.cmp(&other.u))
-    }
-    #[inline]
-    fn as_f64(self) -> f64 {
-        if self.tier != 1 {
-            if self.tier == 0 {
-                -SWEEP_FAR
-            } else {
-                SWEEP_FAR
-            }
-        } else {
-            ((self.u ^ (1u64 << 63)) as i64) as f64
-        }
-    }
-}
-#[derive(Copy, Clone, Debug)]
-struct SweepUnit {
-    ref_idx: u32,
-    g: u32,
-    rows: u32,
-    lrows: u32,
-    exact: bool,
-    lo: SweepPlace,
-    dlo: f64,
-    dhi: f64,
-    llo: f64,
-    lhi: f64,
-}
-#[derive(Copy, Clone, Debug)]
-struct Piece {
-    lo: f64,
-    hi: f64,
-    rows: f64,
-}
-#[derive(Debug)]
-pub struct RsSweepPlan {
-    desc: bool,
-    nulls_first: bool,
-    units: Vec<SweepUnit>,
-    front: Vec<SweepPlace>,
-    read: usize,
-    total_rows: f64,
-    inexact_rows: u32,
-    band_head: Vec<i32>,
-    next_row: [i16; VEC_LEN],
-    seen: [u32; VEC_LEN],
-}
-impl RsSweepPlan {
-    #[inline]
-    fn value_place(&self, v: i64) -> SweepPlace {
-        let u = (v as u64) ^ (1u64 << 63);
-        SweepPlace {
-            tier: 1,
-            u: if self.desc { !u } else { u },
-        }
-    }
-    #[inline]
-    fn null_place(&self) -> SweepPlace {
-        SweepPlace {
-            tier: if self.nulls_first { 0 } else { 2 },
-            u: 0,
-        }
-    }
-    #[inline]
-    fn band_of(&self, p: SweepPlace) -> usize {
-        self.read
-            + self.front[self.read..self.units.len() - 1]
-                .partition_point(|&f| p.cmp_place(f) != core::cmp::Ordering::Less)
-    }
-}
+
 unsafe fn lead_value(bin: *const u8, v: i64) -> Option<i64> {
     unsafe {
         if bin.is_null() {
@@ -128,103 +48,7 @@ unsafe fn lead_value(bin: *const u8, v: i64) -> Option<i64> {
         }
     }
 }
-fn places_of(desc: bool, a: i64, b: i64) -> (SweepPlace, f64, f64) {
-    let ua = (a as u64) ^ (1u64 << 63);
-    let ub = (b as u64) ^ (1u64 << 63);
-    let pa = SweepPlace {
-        tier: 1,
-        u: if desc { !ua } else { ua },
-    };
-    let pb = SweepPlace {
-        tier: 1,
-        u: if desc { !ub } else { ub },
-    };
-    let lo = if pa.cmp_place(pb) != core::cmp::Ordering::Greater {
-        pa
-    } else {
-        pb
-    };
-    let da = pa.as_f64();
-    let db = pb.as_f64();
-    (lo, da.min(db), da.max(db))
-}
-fn sweep_pays(units: &mut [SweepUnit]) -> bool {
-    let (mut zoned, mut total) = (0u32, 0.0f64);
-    for u in units.iter() {
-        if u.exact && (u.rows + u.lrows) > 0 {
-            zoned += 1;
-        }
-        total += f64::from(u.rows + u.lrows);
-    }
-    if zoned < 2 {
-        return false;
-    }
-    let mut lo = SWEEP_FAR;
-    let mut hi = -SWEEP_FAR;
-    for u in units.iter() {
-        if u.exact && u.rows > 0 {
-            lo = lo.min(u.dlo);
-            hi = hi.max(u.dhi);
-        }
-    }
-    if lo <= hi {
-        for u in units.iter_mut() {
-            if !u.exact {
-                u.dlo = lo;
-                u.dhi = hi;
-            }
-        }
-    }
-    let mut act = [Piece {
-        lo: 0.0,
-        hi: 0.0,
-        rows: 0.0,
-    }; SWEEP_ACTIVE];
-    let (mut na, mut held, mut peak) = (0usize, 0.0f64, 0.0f64);
-    for i in 0..units.len() {
-        let front = if i + 1 < units.len() {
-            units[i + 1].lo.as_f64()
-        } else {
-            SWEEP_FAR
-        };
-        peak = peak.max(held + f64::from(units[i].rows + units[i].lrows));
-        if na + 2 > SWEEP_ACTIVE {
-            return false;
-        }
-        act[na] = Piece {
-            lo: units[i].dlo,
-            hi: units[i].dhi,
-            rows: f64::from(units[i].rows),
-        };
-        na += 1;
-        if units[i].lrows > 0 {
-            act[na] = Piece {
-                lo: units[i].llo,
-                hi: units[i].lhi,
-                rows: f64::from(units[i].lrows),
-            };
-            na += 1;
-        }
-        held = 0.0;
-        let mut k = 0usize;
-        for a in 0..na {
-            let e = act[a];
-            if e.hi < front {
-                continue;
-            }
-            let frac = if front <= e.lo {
-                1.0
-            } else {
-                (e.hi - front) / (e.hi - e.lo)
-            };
-            held += e.rows * frac;
-            act[k] = e;
-            k += 1;
-        }
-        na = k;
-    }
-    peak * 2.0 <= total
-}
+
 unsafe fn wide_sweep_key(spec: *const u8) -> bool {
     unsafe {
         let sp = &*spec.cast::<CSiftAggSpec>();
@@ -243,6 +67,7 @@ unsafe fn wide_sweep_key(spec: *const u8) -> bool {
         bytes > SIFT_PACK_MAX_BYTES
     }
 }
+
 pub unsafe fn sift_rs_sweep_plan_new(
     spec_raw: *const c_void,
     lead_raw: *const CSiftAggSweepLead,
@@ -283,16 +108,12 @@ pub unsafe fn sift_rs_sweep_plan_new(
                 let ab = if !z.vals {
                     Some((0, 0))
                 } else {
-                    let lo_v = lead_value(lead.bin, z.min);
-                    let hi_v = lead_value(lead.bin, z.max);
-                    lo_v.zip(hi_v)
+                    lead_value(lead.bin, z.min).zip(lead_value(lead.bin, z.max))
                 };
                 let lab = if z.loose == 0 {
                     Some((0, 0))
                 } else {
-                    let lo_v = lead_value(lead.bin, z.lmin);
-                    let hi_v = lead_value(lead.bin, z.lmax);
-                    lo_v.zip(hi_v)
+                    lead_value(lead.bin, z.lmin).zip(lead_value(lead.bin, z.lmax))
                 };
                 if let (Some((a, b)), Some((la, lb))) = (ab, lab) {
                     u.exact = true;
@@ -340,37 +161,23 @@ pub unsafe fn sift_rs_sweep_plan_new(
         if inexact_units > 0 && u64::from(n.min(inexact_clamped)) * min_band > hash_budget {
             return ptr::null_mut();
         }
-        units.sort_by(|x, y| {
-            x.lo.cmp_place(y.lo)
-                .then_with(|| x.ref_idx.cmp(&y.ref_idx))
-                .then_with(|| x.g.cmp(&y.g))
-        });
-        if !sweep_pays(&mut units) {
-            return ptr::null_mut();
-        }
-        let mut front = Vec::with_capacity(n_u);
-        for i in 0..(n_u - 1) {
-            front.push(units[i + 1].lo);
-        }
-        front.push(SweepPlace { tier: 3, u: 0 });
-        Box::into_raw(Box::new(RsSweepPlan {
-            desc: lead.desc,
-            nulls_first: lead.nulls_first,
+        let Some(plan) = RsSweepPlan::build(
+            lead.desc,
+            lead.nulls_first,
             units,
-            front,
-            read: 0,
             total_rows,
-            inexact_rows: inexact_clamped,
-            band_head: vec![-1i32; n_u],
-            next_row: [-1i16; VEC_LEN],
-            seen: [0u32; VEC_LEN],
-        }))
-        .cast()
+            inexact_clamped,
+        ) else {
+            return ptr::null_mut();
+        };
+        Box::into_raw(Box::new(plan)).cast()
     }
 }
+
 pub unsafe extern "C" fn sift_rs_sweep_plan_drop(p: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsSweepPlan>()) };
 }
+
 pub unsafe fn sift_rs_sweep_route_batch(
     p: *mut RsSweepPlan,
     bs: *const CSiftBatchSel,
@@ -380,69 +187,41 @@ pub unsafe fn sift_rs_sweep_route_batch(
     counts_out: *mut u16,
 ) -> u32 {
     unsafe {
-        let (plan, sel, vec) = (&mut *p.cast::<RsSweepPlan>(), &*bs, v);
-        let mut n_seen = 0usize;
-        let n_words = usize::from(sel.n_raw).div_ceil(64);
-        for w in 0..n_words {
-            let mut bits = sel.mask[w];
-            if w + 1 == n_words && (sel.n_raw & 63) != 0 {
-                bits &= (1u64 << (sel.n_raw & 63)) - 1;
-            }
-            while bits != 0 {
-                let r = (w << 6) + bits.trailing_zeros() as usize;
-                bits &= bits - 1;
-                let pl = if vec_is_valid(vec, r) {
-                    plan.value_place(vec_int_at(vec, r))
-                } else {
-                    plan.null_place()
-                };
-                let b = plan.band_of(pl);
-                if plan.band_head[b] < 0 {
-                    plan.seen[n_seen] = b as u32;
-                    n_seen += 1;
-                }
-                plan.next_row[r] = plan.band_head[b] as i16;
-                plan.band_head[b] = r as i32;
-            }
-        }
-        for i in 0..n_seen {
-            let b = plan.seen[i] as usize;
-            let mut cur = plan.band_head[b];
-            plan.band_head[b] = -1;
-            let m_ptr = masks_out.add(i * VEC_WORDS);
-            sift_pg_base::guard::opt_slice_mut(m_ptr, VEC_WORDS).fill(0);
-            let mut cnt = 0u16;
-            while cur >= 0 {
-                let cu = cur as usize;
-                *m_ptr.add(cu >> 6) |= 1u64 << (cu & 63);
-                cnt += 1;
-                cur = i32::from(plan.next_row[cu]);
-            }
-            *bands_out.add(i) = b as u32;
-            *counts_out.add(i) = cnt;
-        }
-        n_seen as u32
+        let (plan, sel) = (&mut *p, &*bs);
+        let bands = sift_pg_base::guard::opt_slice_mut(bands_out, VEC_LEN);
+        let masks = sift_pg_base::guard::opt_slice_mut(masks_out, VEC_LEN * VEC_WORDS);
+        let counts = sift_pg_base::guard::opt_slice_mut(counts_out, VEC_LEN);
+        plan.route_batch_with(
+            sel.n_raw,
+            &sel.mask,
+            |r| vec_is_valid(v, r).then(|| vec_int_at(v, r)),
+            bands,
+            masks,
+            counts,
+        )
     }
 }
+
 pub unsafe fn sift_rs_sweep_next_unit(
     p: *mut RsSweepPlan,
     ref_out: *mut u32,
     g_out: *mut u32,
 ) -> bool {
-    let plan = unsafe { &mut *p.cast::<RsSweepPlan>() };
-    if plan.read >= plan.units.len() {
+    let plan = unsafe { &*p };
+    let Some((r, g)) = plan.next_unit() else {
         return false;
-    }
-    let u = plan.units[plan.read];
+    };
     unsafe {
-        *ref_out = u.ref_idx;
-        *g_out = u.g;
+        *ref_out = r;
+        *g_out = g;
     }
     true
 }
+
 pub unsafe fn sift_rs_sweep_advance_read(p: *mut RsSweepPlan) {
-    unsafe { (*p.cast::<RsSweepPlan>()).read += 1 };
+    unsafe { (*p).advance_read() };
 }
+
 pub unsafe fn sift_rs_sweep_band_meta(
     p: *const RsSweepPlan,
     b: u32,
@@ -451,28 +230,13 @@ pub unsafe fn sift_rs_sweep_band_meta(
     est_open_out: *mut u32,
     groups_est_out: *mut u32,
 ) {
-    let plan = unsafe { &*p.cast::<RsSweepPlan>() };
-    let bu = b as usize;
-    let n = plan.units.len() as u32;
-    let rem = n - emit;
-    let est_open = if bu == plan.read {
-        1
-    } else if plan.inexact_rows > 0 && plan.read < plan.units.len() && !plan.units[plan.read].exact
-    {
-        rem.min(plan.inexact_rows)
-    } else {
-        1
-    };
-    let groups_est = if bu == plan.read && plan.units[bu].exact {
-        (spec_groups_est / n.max(1)).min(plan.units[bu].rows + plan.units[bu].lrows)
-    } else {
-        0
-    };
+    let (est_open, groups_est) = unsafe { (*p).band_meta(b, emit, spec_groups_est) };
     unsafe {
         *est_open_out = est_open;
         *groups_est_out = groups_est;
     }
 }
+
 pub unsafe fn sift_rs_sweep_info(
     p: *const RsSweepPlan,
     n_out: *mut u32,
@@ -480,7 +244,7 @@ pub unsafe fn sift_rs_sweep_info(
     rows_out: *mut f64,
 ) {
     unsafe {
-        let plan = &*p.cast::<RsSweepPlan>();
+        let plan = &*p;
         if !n_out.is_null() {
             *n_out = plan.units.len() as u32;
         }
@@ -488,6 +252,7 @@ pub unsafe fn sift_rs_sweep_info(
         sift_pg_base::guard::write_opt(rows_out, plan.total_rows);
     }
 }
+
 pub unsafe fn sift_agg_sweep_lead_col(
     spec_raw: *const CSiftAggSpec,
     c_raw: *const CSiftAggCol,
@@ -495,10 +260,7 @@ pub unsafe fn sift_agg_sweep_lead_col(
     lead_out: *mut CSiftAggSweepLead,
 ) -> bool {
     unsafe {
-        let (spec, c) = (
-            &*spec_raw.cast::<CSiftAggSpec>(),
-            &*c_raw.cast::<CSiftAggCol>(),
-        );
+        let (spec, c) = (&*spec_raw, &*c_raw);
         let cls = agg_class_of_oid(c.typid);
         if c.src != SAGG_SRC_ATTR
             || c.attno <= 0
@@ -535,13 +297,14 @@ pub unsafe fn sift_agg_sweep_lead_col(
         true
     }
 }
+
 pub unsafe fn sift_rs_sweep_dist_agg(
     spec_raw: *const CSiftAggSpec,
     has_ext: bool,
     par_strategy: c_int,
     any_generic_key: bool,
 ) -> c_int {
-    let spec = unsafe { &*spec_raw.cast::<CSiftAggSpec>() };
+    let spec = unsafe { &*spec_raw };
     let ok = spec.nsets == 0
         && !has_ext
         && spec.nparts == 0

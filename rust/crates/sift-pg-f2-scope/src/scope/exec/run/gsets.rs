@@ -11,9 +11,7 @@ use sift_f2_agg::scope::exec::bin_band_rows;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SLA_BINS, SIFT_SLA_SKIP};
 use sift_host::SiftError;
-use sift_pg_agg_plan::plan::abi::scope::{
-    SCOPE_GSET_GRAND_TOTAL, SCOPE_MAX_BIN_BANDS_C,
-};
+use sift_pg_agg_plan::plan::abi::scope::{SCOPE_GSET_GRAND_TOTAL, SCOPE_MAX_BIN_BANDS_C};
 use std::collections::HashSet;
 
 struct GrandGsetAcc {
@@ -154,9 +152,7 @@ pub(crate) unsafe fn emit_grand_total(
                 }
             } else {
                 let leaf_opt = acc.has_band_leaf.then_some(&acc.band_leaf);
-                unsafe {
-                    bin_band_emit_total_row(st_ptr, sp, leaf_opt, acc.members.len() as u64)
-                }?;
+                unsafe { bin_band_emit_total_row(st_ptr, sp, leaf_opt, acc.members.len() as u64) }?;
             }
         } else if sp.nperiods > 0 {
             let cube = if acc.has_cube {

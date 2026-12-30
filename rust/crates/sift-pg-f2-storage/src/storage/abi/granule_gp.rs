@@ -23,6 +23,7 @@ pub use sift_abi::col::{
 pub use sift_abi::format::{
     SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_GRANULE_ROWS,
 };
+pub use sift_f2_part::granule_gp_consts::*;
 use sift_pg_base::zero::FromZeros;
 pub use sift_pg_col::host::types::{
     CArena, CArenaErr, CArenaScope, CArrayLayout, CCTest, CCfiltPred, CFsstHashSlot, CFsstNeedle,
@@ -96,92 +97,35 @@ pub(crate) fn chunk_set_keyp(c: &mut CChunk, p: *const CKeyPresentHdr) {
 pub(crate) fn part_dict_zstd(pd: &CGranulePartDict) -> *const sift_abi::handles::ZstdDDict {
     pd._tail
 }
-pub const SIFT_CHUNK_RAW_MAX: u32 = 1_073_741_815;
-pub use crate::f2::storage::abi::consts::SIFT_CHUNK_WIDE_STR_MIN;
-pub const SIFT_DICT_GRANULE_MAX: u32 = 65536;
-pub use crate::f2::consts::SIFT_DICT_PART_MAX;
-pub const SIFT_EXC_SPARSE_MAX: u32 = 511;
-pub const SIFT_EXC_MASK_WORDS: usize = 128;
-pub const SIFT_EXC_MASK_MIN_ROWS: i32 = 2048;
-pub use crate::f2::consts::SIFT_NULL_SPARSE_MAX_DIV;
-pub use crate::f2::storage::abi::consts::{
-    SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_ELEMS,
-    SIFT_CHUNK_GROUP_SHIFT, SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW, SIFT_CHUNK_OWN_RAW,
-};
-pub const SIFT_CHUNK_OWN_VALID: u8 = 2;
-pub const SIFT_CHUNK_OWN_EXC: u8 = 4;
-pub use crate::abi::consts::{SIFT_ENC_NONNULL_SPARSE, SIFT_ENC_NULL_SPARSE};
-pub use crate::f2::storage::abi::consts::{
-    SIFT_ENC_KEY_ALL_ABSENT, SIFT_ENC_KEY_ALL_PRESENT, SIFT_ENC_MASK, SIFT_ENC_PART_DICT,
-};
-pub const SIFT_ENC_KEY_EQ_VALID: u16 = 8192;
-pub const SIFT_ENC_KEY_HAS_MASK: u16 = 16384;
-pub use crate::f2::storage::abi::consts::{SIFT_ENC_FRAMED, SIFT_ENC_KEY_ANY};
-pub const SIFT_CENC_INT_FOR: u16 = 2;
-pub const SIFT_CENC_INT_DELTA: u16 = 3;
-pub const SIFT_CENC_INT_CONST: u16 = 4;
-pub use crate::f2::storage::abi::consts::SIFT_CENC_DICT_CODE;
-pub const SIFT_CENC_STR_INLINE: u16 = 6;
-pub const SIFT_CENC_FLOAT_RAW: u16 = 7;
-pub use crate::f2::storage::abi::consts::{SIFT_CENC_ALL_NULL, SIFT_CENC_LIST_LEN};
-pub const SIFT_CENC_BOOL_BITS: u16 = 10;
-pub const SIFT_CENC_NUM64: u16 = 11;
-pub const SIFT_CENC_NUM128: u16 = 12;
-pub const SIFT_CENC_UUID16: u16 = 13;
-pub const SIFT_CENC_INTERVAL16: u16 = 14;
-pub const SIFT_CENC_RLE: u16 = 15;
-pub const SIFT_CENC_ALP: u16 = 16;
-pub const SIFT_CENC_STR_VIEW: u16 = 18;
-pub const FLOAT_BYTE_STREAM_SPLIT: u16 = 20;
-pub use crate::f2::storage::abi::consts::{
-    SIFT_CENC_FIXED16, SIFT_CENC_KEY_PRESENT, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST,
-};
-pub const SIFT_CENC_ALP_RD: u16 = 25;
 pub use crate::abi::consts::{SIFT_CHINT_F4, SIFT_TIER_COLD_L2, SIFT_TIER_WARM_L1};
+pub use crate::abi::consts::{SIFT_ENC_NONNULL_SPARSE, SIFT_ENC_NULL_SPARSE};
+pub use crate::f2::consts::SIFT_DICT_PART_MAX;
+pub use crate::f2::consts::SIFT_NULL_SPARSE_MAX_DIV;
+pub use crate::f2::consts::{SIFT_CFILT_DENSE_WORDS, SIFT_CFILT_WORDS};
+pub use crate::f2::consts::{SIFT_CFSTAT_PACKED_PASSES, SIFT_MASK_ALL_ONE, SIFT_MASK_BITS};
 pub use crate::f2::consts::{SIFT_CHINT_DOC_PRESENT, SIFT_CHINT_KEY_PRESENT, SIFT_CHINT_LIST};
+pub use crate::f2::storage::abi::consts::SIFT_CENC_DICT_CODE;
+pub use crate::f2::storage::abi::consts::SIFT_CHUNK_WIDE_STR_MIN;
 pub use crate::f2::storage::abi::consts::{
     SIFT_CCM_LAYER, SIFT_CENC_STR_PROMO, SIFT_CHINT_AUTO, SIFT_CHINT_BOOL, SIFT_CHINT_INTERVAL,
     SIFT_CHINT_NUM64, SIFT_CHINT_NUM128, SIFT_CHINT_UUID, SIFT_CHINT_VIEW,
 };
-pub const SIFT_CCN_CONST: u8 = 1;
-pub const SIFT_CCN_FORBIT: u8 = 2;
-pub const SIFT_CCN_DELTA: u8 = 4;
-pub const SIFT_CCN_RLE: u8 = 5;
-pub const SIFT_CCN_ALP: u8 = 7;
-pub const SIFT_CCN_WRAP: u8 = 8;
-pub const SIFT_CC_INT: i32 = 0;
-pub const SIFT_CC_F4: i32 = 1;
-pub const SIFT_CC_F8: i32 = 2;
-pub const SVAR_JSONB_SCALAR: u8 = 0;
-pub const SVAR_JSONB_DOC: u8 = 2;
-pub const SIFT_KP_ARRAY16: u16 = 1;
-pub const SIFT_KP_NEG_ARRAY16: u16 = 2;
-pub const SIFT_KP_BITMAP: u16 = 3;
-pub const SIFT_ALP_RD_DICT: usize = 8;
-pub const SIFT_ALPRD_HAS_EXC: u8 = 1;
-pub use crate::f2::consts::{SIFT_CFILT_DENSE_WORDS, SIFT_CFILT_WORDS};
+pub use crate::f2::storage::abi::consts::{SIFT_CENC_ALL_NULL, SIFT_CENC_LIST_LEN};
+pub use crate::f2::storage::abi::consts::{
+    SIFT_CENC_FIXED16, SIFT_CENC_KEY_PRESENT, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST,
+};
 pub use crate::f2::storage::abi::consts::{
     SIFT_CFILT_ALL_FALSE, SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED,
 };
-pub const SIFT_CFT_SET: c_int = 4;
-pub const SIFT_CFT_MEMBER: c_int = 6;
-pub const FILTER_NONE: c_int = 0;
-pub const FILTER_NONNULL: c_int = 1;
-pub const FILTER_RANGE: c_int = 2;
-pub const FILTER_NOT_RANGE: c_int = 3;
-pub const FILTER_SET: c_int = 7;
-pub const FILTER_NOT_SET: c_int = 8;
-pub const SIFT_LIKE_YES: c_int = 1;
-pub const SIFT_LIKE_MAYBE: c_int = 2;
+pub use crate::f2::storage::abi::consts::{
+    SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_ELEMS,
+    SIFT_CHUNK_GROUP_SHIFT, SIFT_CHUNK_HAS_KINDS, SIFT_CHUNK_HAS_OVERFLOW, SIFT_CHUNK_OWN_RAW,
+};
+pub use crate::f2::storage::abi::consts::{SIFT_ENC_FRAMED, SIFT_ENC_KEY_ANY};
+pub use crate::f2::storage::abi::consts::{
+    SIFT_ENC_KEY_ALL_ABSENT, SIFT_ENC_KEY_ALL_PRESENT, SIFT_ENC_MASK, SIFT_ENC_PART_DICT,
+};
 pub use crate::f2::storage::abi::consts::{SIFT_SEL_SLACK, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
-pub const SIFT_MASK_ALL_ZERO: c_int = 0;
-pub use crate::f2::consts::{SIFT_CFSTAT_PACKED_PASSES, SIFT_MASK_ALL_ONE, SIFT_MASK_BITS};
-pub const SIFT_CFSTAT_FULL_DECODED_ARRAYS: c_int = 1;
-pub const SIFT_CFSTAT_BLOCKS_TOUCHED: c_int = 2;
-pub const SIFT_CFSTAT_BLOCKS_DECODED: c_int = 3;
-pub const SIFT_CFSTAT_BLOCKS_SKIPPED: c_int = 4;
-pub const SIFT_CFSTAT_EMPTY_MASK_EVALS: c_int = 5;
-pub const SIFT_CFSTAT_DICT_RECHECK_EMITTED: c_int = 6;
 #[inline]
 pub fn tier_is_cold(tier: c_int) -> bool {
     tier >= SIFT_TIER_WARM_L1

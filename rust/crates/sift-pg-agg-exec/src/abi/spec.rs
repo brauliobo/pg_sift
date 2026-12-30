@@ -5,6 +5,7 @@ use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::plan::abi_star::CSiftStarDim;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::HostMemCtx;
+pub use sift_agg_exec::spec_abi_types::CSiftAggFoldCol;
 use sift_vec::VEC_LEN;
 pub const SIFT_CACHE_CLS_COUNT: usize = 4;
 pub const SIFT_VET_NWHY: usize = 6;
@@ -353,14 +354,6 @@ pub struct CSiftHybridScan {
     pub parts_skipped: *mut u64,
     pub heap_decide: bool,
     pub quals: *const sift_abi::handles::SiftStoreQuals,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftAggFoldCol {
-    pub attno: c_int,
-    pub leaf: c_int,
-    pub cls: u32,
-    pub scale: c_int,
 }
 
 use sift_cost::SIFT_GSEL_SPARSE_MAX;

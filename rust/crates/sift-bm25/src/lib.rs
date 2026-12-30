@@ -1,8 +1,10 @@
 #![forbid(unsafe_code)]
 
 pub use sift_abi::format::SIFT_OFFMASK_WORDS;
+pub mod abi_consts;
 pub mod analyze;
 pub mod bitmap;
+pub mod build_abi_types;
 pub mod build_plan;
 pub mod dict;
 pub mod dispatch_stats;
@@ -18,6 +20,7 @@ pub mod jsonb_walk;
 pub mod lru_cache;
 pub mod merge_policy;
 pub mod mig_heavy;
+pub mod plan_ast_consts;
 pub mod planner_cost;
 pub mod planner_math;
 pub mod planner_rules;
@@ -27,6 +30,8 @@ pub mod rank;
 pub mod regex;
 pub mod runs;
 pub mod score_fallback;
+pub mod seg_abi_consts;
+pub mod seg_abi_types;
 pub mod segment;
 pub mod varint;
 pub mod walk_driver;

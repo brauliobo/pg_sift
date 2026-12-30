@@ -10,6 +10,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::format::SIFT_BOUND_PAYLOAD;
+pub use sift_col_api::f1_abi_types::{CSiftDvDesc, SiftCSuperLeafC};
 use sift_f1_store::wire::SiftBound;
 #[cfg(feature = "host-pg")]
 #[repr(C)]
@@ -456,21 +457,6 @@ pub struct SiftColBatchC {
     pub deadrows: u32,
     pub ndead: u32,
 }
-/// C-ABI mirror of `SiftCSuperLeaf` (64 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftCSuperLeafC {
-    pub min: i64,
-    pub max: i64,
-    pub nnull: u32,
-    pub nvals: u32,
-    pub sum_lo: u64,
-    pub sum_hi: u64,
-    pub sumsq_lo: u64,
-    pub sumsq_hi: u64,
-    pub flags: u32,
-    pub zflags: u32,
-}
 #[cfg(feature = "host-pg")]
 /// C-ABI mirror of `ZoneArrays` (88 bytes).
 #[repr(C)]
@@ -576,15 +562,6 @@ pub struct SiftCZoneC {
 }
 sift_pg_base::from_zeros!(SiftCZoneC);
 pub const SIFT_CGORD_CAP: usize = 1032;
-/// C-ABI `SiftDvDesc` matching `src/core/f1/tomb/tomb.h` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct CSiftDvDesc {
-    pub part: u32,
-    pub row_lo: u32,
-    pub count: u32,
-    pub span: u32,
-}
 /// C-ABI `SiftDvRec` matching `src/core/f1/tomb/tomb.h` (4072 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

@@ -1,9 +1,15 @@
+pub(crate) use crate::abi::consts::SIFT_PF_MAX_GAP_PAGES;
+pub(crate) use crate::f2::consts::COL_CMP_EQ;
+pub use crate::f2::consts::COL_CMP_IN;
 pub(crate) use crate::f2::consts::SIFT_NULL_SPARSE_MAX_DIV;
+pub use crate::f2::consts::{V_MAYBE, V_NO, V_YES};
 use crate::f2::manifest::col_delta_idx::CColView;
 use crate::f2::storage::abi::base::{CColPred, CVariantExcSummary};
+pub use crate::f2::storage::abi::consts::SIFT_PF_WINDOW_GRANULES;
 pub use crate::f2::storage::abi::consts::{
     SIFT_CFILT_WORDS, SIFT_COL_TID_IDX, SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK,
 };
+pub(crate) use crate::f2::storage::abi::consts::{SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE};
 use crate::f2::storage::abi::structs::{
     CSiftColSchema, CSiftF2PartPin, CSiftPart, CSiftPartDesc, CSiftPartTailView,
     CSiftPartitionEntry,
@@ -20,75 +26,9 @@ pub use sift_abi::col::{
     SIFT_COL_CMP_PREFIX as ABI_COLOP_PREFIX, SIFT_COLS_INT, SIFT_COLS_STR,
 };
 pub(crate) use sift_abi::format::SIFT_DV_MASK_WORDS;
+pub use sift_f2_part::build_scan_consts::*;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
-pub(crate) const SIFT_PF_FIRST_GRANULES: u32 = 4;
-pub(crate) use crate::abi::consts::SIFT_PF_MAX_GAP_PAGES;
-pub use crate::f2::storage::abi::consts::SIFT_PF_WINDOW_GRANULES;
-pub(crate) const MIN_PREFETCH_PAGES: usize =
-    sift_pg_base::abi::consts_shared::SIFT_PF_MIN_PAGES as usize;
-pub(crate) use crate::f2::consts::COL_CMP_EQ;
-pub use crate::f2::consts::COL_CMP_IN;
-pub(crate) const COL_CMP_NOTNULL: c_int = ABI_COLOP_NOTNULL as i32;
-pub(crate) const COL_CMP_PREFIX: c_int = ABI_COLOP_PREFIX as i32;
-pub(crate) const COL_CMP_KEY_EXISTS: c_int = ABI_COLOP_KEY_EXISTS as i32;
-pub(crate) const SIFT_COL_CMP_EXT_BASE: c_int = 19;
-pub use crate::f2::consts::{V_MAYBE, V_NO, V_YES};
-pub(crate) use crate::f2::storage::abi::consts::{SIFT_SKIP_ALL_MATCH, SIFT_SKIP_PRUNE};
-pub(crate) const SIFT_STORE_PRUNE_ZONE: c_int = 2;
-pub(crate) const SIFT_STORE_PRUNE_SKIP: c_int = 3;
-pub(crate) const STAT_EXACT: c_int = 0;
-pub(crate) const STAT_RECHECK: c_int = 1;
-pub(crate) const STAT_ZONE_SKIPPED: c_int = 2;
-pub(crate) const STAT_READ: c_int = 3;
-pub(crate) const STAT_SPARSE: c_int = 4;
-pub(crate) const STAT_PARTS_READ: c_int = 5;
-pub(crate) const STAT_PARTS_TIME_SKIPPED: c_int = 6;
-pub(crate) const STAT_PARTITIONS_TIME_SKIPPED: c_int = 7;
-pub(crate) const STAT_SKIP_PROBED: c_int = 8;
-pub(crate) const STAT_SKIP_PRUNED: c_int = 9;
-pub(crate) const STAT_PART_PRUNED: c_int = 10;
-pub(crate) const STAT_LATE_SKIPPED: c_int = 11;
-pub(crate) const STAT_PREFETCHED: c_int = 12;
-pub(crate) const STAT_STRIDES_PRUNED: c_int = 13;
-pub(crate) const GSTAT_SCANNED: c_int = 0;
-pub(crate) const GSTAT_PRUNED_ZONE: c_int = 1;
-pub(crate) const GSTAT_PRUNED_BLOOM: c_int = 2;
-pub(crate) const GSTAT_PRUNED_SKIP: c_int = 3;
-pub(crate) const GSTAT_PRUNED_DICT: c_int = 4;
-pub(crate) const GSTAT_PRUNED_SEARCH: c_int = 5;
-pub(crate) const GSTAT_PRUNED_TID: c_int = 6;
-pub(crate) const GSTAT_PRUNED_ROUTER: c_int = 7;
-pub(crate) const GSTAT_L0_SLABS: c_int = 8;
-pub(crate) const GSTAT_BYTES_COMP: c_int = 9;
-pub(crate) const GSTAT_BYTES_DEC: c_int = 10;
-pub(crate) const GSTAT_DIRTY: c_int = 11;
-pub(crate) const GSTAT_SURVEY: c_int = 12;
-pub(crate) const GSTAT_POINT_ROWS: c_int = 13;
-pub(crate) const GSTAT_AIO_BATCHES: c_int = 14;
-pub(crate) const GSTAT_AIO_BLOCKS: c_int = 15;
-pub(crate) const FLG_HAS_SINK: u32 = 1 << 0;
-pub(crate) const FLG_HAS_PART_SINK: u32 = 1 << 1;
-pub(crate) const FLG_HAS_PART_DICT_SINK: u32 = 1 << 2;
-pub(crate) const FLG_HAS_ZONE_SINK: u32 = 1 << 3;
-pub(crate) const FLG_HAS_GRAN_SINK: u32 = 1 << 4;
-pub(crate) const FLG_HAS_PINWIN: u32 = 1 << 8;
-pub(crate) const FLG_HAS_ROW_MASK: u32 = 1 << 9;
-pub(crate) const FLG_HAS_CD: u32 = 1 << 10;
-pub(crate) const FLG_SINK_MAYBE: u32 = 1 << 11;
-pub(crate) const FLG_SINK_DEFERRED: u32 = 1 << 12;
-pub(crate) const FLG_HEAP_DECIDE: u32 = 1 << 13;
-pub(crate) const FLG_TIDS_UNNEEDED: u32 = 1 << 14;
-pub(crate) const FLG_RECHECK_ALL: u32 = 1 << 15;
-pub(crate) const FLG_SURVEY: u32 = 1 << 16;
-pub(crate) const FLG_POSSIBLE: u32 = 1 << 17;
-pub(crate) const FLG_COMPILED: u32 = 1 << 18;
-pub(crate) const FLG_TID_RANGE: u32 = 1 << 19;
-pub(crate) const FLG_WHOLE_PARTS: u32 = 1 << 20;
-pub(crate) const FLG_KEYS_IN_OR_MULTI: u32 = 1 << 21;
-pub(crate) const FLG_BOUND_ACTIVE: u32 = 1 << 22;
-pub(crate) const FLG_AF_SEEN_ANY: u32 = 1 << 23;
-pub(crate) const FLG_FRONTIER_READY: u32 = 1 << 24;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CScanPgInfo {
@@ -257,7 +197,6 @@ pub struct CGranuleWindow {
     pub end: u32,
 }
 pub use crate::abi::sift_types::CSiftF2Spans;
-pub const SIFT_BATCH_HAS_COL_DELTA: u32 = 1 << 0;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CScanBatchView {
@@ -499,3 +438,8 @@ pub(crate) unsafe fn load_dead_mask(
     }
     super::op_dispatch_ops::scan_dv_mask64(dg, snap, dead)
 }
+pub(crate) const MIN_PREFETCH_PAGES: usize =
+    sift_pg_base::abi::consts_shared::SIFT_PF_MIN_PAGES as usize;
+pub(crate) const COL_CMP_NOTNULL: c_int = ABI_COLOP_NOTNULL as i32;
+pub(crate) const COL_CMP_PREFIX: c_int = ABI_COLOP_PREFIX as i32;
+pub(crate) const COL_CMP_KEY_EXISTS: c_int = ABI_COLOP_KEY_EXISTS as i32;

@@ -6,6 +6,10 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 pub use sift_abi::agg::SIFT_VEC_LEN;
 pub use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_DV_SETTLED};
+pub use sift_f2_agg::preagg_abi_types::{
+    CPgEnvState, CSiftDerivedPreaggCost, CSiftMapCubeCoverage, CSiftPreaggCostInput,
+    CSiftPreaggCubeStats, CSiftPreaggReads, CSiftRefusalCandidate,
+};
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{
     CSiftAggScanStats, CSiftAggSpec, SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
@@ -92,16 +96,6 @@ pub struct CSiftPreaggMisses {
     pub relid: u32,
     pub n: c_int,
     pub at: [CPreaggMissEntry; 8],
-}
-#[repr(C, align(8))]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftPreaggReads {
-    pub meas: u32,
-    pub minmax: u32,
-    pub float_sum: u32,
-    pub dist: u32,
-    pub per_fact: bool,
-    pub _pad0: [u8; 31],
 }
 pub use sift_pg_f2_storage::storage::compact::hybrid::splice::CSiftPreaggSketchSpec;
 #[repr(C)]
@@ -282,46 +276,6 @@ pub struct CSiftPreaggCondPart {
     pub _pad2: [u8; 8],
 }
 pub use sift_pg_agg_exec::scan::vet::CSiftAggVet;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftDerivedPreaggCost {
-    pub rows: f64,
-    pub rank: f64,
-    pub cube: c_int,
-    pub cube_ordinal: c_int,
-    pub coverage: f64,
-    pub linked_ratio: f64,
-    pub cost_veto: bool,
-    pub shape_veto: bool,
-    pub _pad0: [u8; 6],
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftRefusalCandidate {
-    pub indexoid: u32,
-    pub amoid: u32,
-    pub cube_ordinal: c_int,
-    pub _pad0: u32,
-    pub coverage: f64,
-    pub linked_ratio: f64,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftMapCubeCoverage {
-    pub dim_direct: bool,
-    pub cal_aligned: bool,
-    pub _pad0: [u8; 2],
-    pub refuse: u32,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftPreaggCubeStats {
-    pub bytes: u64,
-    pub est_cells: f64,
-    pub cell_size: u32,
-    pub ndims: u8,
-    pub _pad0: [u8; 3],
-}
 pub use sift_pg_f2_scope::shared::{CSiftPreaggVisibleParts, CSiftStoreQuals};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -458,21 +412,6 @@ pub struct CSiftDerivedPredicate {
     pub slot: *mut sift_abi::HostSlot,
     pub attrs: *mut sift_abi::PgBitmapset,
 }
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CPgEnvState {
-    pub inval: u64,
-    pub cid: u32,
-    pub dbid: u32,
-    pub preagg_am: u32,
-    pub gran_rows: u32,
-    pub point_max_vals: u32,
-    pub work_mem_bytes: usize,
-    pub enable_scan: bool,
-    pub agg_force: bool,
-    pub arms_noted: bool,
-    pub serializable: bool,
-    pub in_recovery: bool,
-}
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CPgRelInfo {
@@ -523,16 +462,6 @@ pub struct CPgPlanRelInfo {
     pub has_pseudoconst_quals: bool,
     pub limit_of: u32,
     pub indexlist: *mut c_void,
-}
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftPreaggCostInput {
-    pub cube_bytes: f64,
-    pub est_cells: f64,
-    pub uncovered_rows: f64,
-    pub boundary_rows: f64,
-    pub fallback_work: f64,
-    pub cell_size: u32,
-    pub ndims: u8,
 }
 pub use sift_pg_f2_scope::preagg::common::CSiftDerivedLeafInput;
 const _: () = {

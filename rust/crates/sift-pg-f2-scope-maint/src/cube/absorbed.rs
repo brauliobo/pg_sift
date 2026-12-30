@@ -6,75 +6,17 @@ use crate::f2::cube::abi::{
     sift_f2a_scope_write_pad, sift_f2a_section_len,
 };
 use crate::f2::cube::{align8_u64, palloc, repalloc_or_alloc};
+use crate::guard::opt_slice;
 use core::cmp::Ordering;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
 use sift_f2_cube::absorbed_alg::{
-    AbsorbedCellLike, AbsorbedDeltaLike, AbsorbedEntLike, absorbed_cells_digest,
-    absorbed_granule_cell_range, absorbed_span_rows, delta_lower_bound, ent_cmp, ent_lower_bound,
-    merge_sorted_u16_rows, validate_absorbed_deltas, validate_absorbed_rows,
+    absorbed_cells_digest, absorbed_granule_cell_range, absorbed_span_rows, delta_lower_bound,
+    ent_cmp, ent_lower_bound, merge_sorted_u16_rows, validate_absorbed_deltas,
+    validate_absorbed_rows,
 };
-impl AbsorbedEntLike for SiftScopeAbsorbedEntC {
-    #[inline]
-    fn part_gen(&self) -> u64 {
-        self.part_gen
-    }
-    #[inline]
-    fn granule(&self) -> u32 {
-        self.granule
-    }
-    #[inline]
-    fn count(&self) -> u32 {
-        self.n
-    }
-    #[inline]
-    fn off(&self) -> u64 {
-        self.off
-    }
-}
-impl AbsorbedDeltaLike for SiftScopeAbsorbedDeltaC {
-    #[inline]
-    fn part_gen(&self) -> u64 {
-        self.part_gen
-    }
-    #[inline]
-    fn digest(&self) -> u64 {
-        self.digest
-    }
-    #[inline]
-    fn off(&self) -> u64 {
-        self.off
-    }
-    #[inline]
-    fn count(&self) -> u64 {
-        self.n
-    }
-}
-impl AbsorbedCellLike for SiftScopeAbsorbedCellC {
-    #[inline]
-    fn granule(&self) -> u32 {
-        self.granule
-    }
-    #[inline]
-    fn row(&self) -> u16 {
-        self.row
-    }
-    #[inline]
-    fn attnum(&self) -> i16 {
-        self.attnum
-    }
-    #[inline]
-    fn flags(&self) -> u8 {
-        self.flags
-    }
-    #[inline]
-    fn val(&self) -> i64 {
-        self.val
-    }
-}
-use crate::guard::opt_slice;
 unsafe fn alloc_read_pair<A, B>(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,

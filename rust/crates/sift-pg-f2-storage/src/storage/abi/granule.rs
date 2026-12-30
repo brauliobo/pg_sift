@@ -21,29 +21,24 @@ pub const SIFT_EXC_MASKED: u16 = 1;
 pub const SIFT_EXC_KINDS_PACKED: u16 = 2;
 pub use crate::f2::storage::abi::consts::SIFT_GDESC_ALL_FROZEN;
 pub const SIFT_GDESC_HAS_NULLS: u16 = 4;
-pub use crate::f2::storage::abi::consts::SIFT_PROMO_NONE;
-pub const SIFT_PROMO_BOOL: u8 = 1;
-pub const SIFT_PROMO_INT64: u8 = 2;
-pub const SIFT_PROMO_NUM64: u8 = 3;
-pub const SIFT_PROMO_DATE: u8 = 5;
-pub const SIFT_PROMO_TIMESTAMPTZ: u8 = 6;
-pub const SIFT_PROMO_FLOAT64: u8 = 7;
-pub use crate::f2::storage::abi::consts::SIFT_PROMO_PREFIX_INT;
-pub const SIFT_PROMO_FLAG_TS_Z_SUFFIX: u8 = 8;
-pub const SIFT_PROMO_FLAG_TS_T_SEP: u8 = 16;
-pub const SIFT_PROMO_PREFIX_MAX: usize = 31;
-pub const SIFT_PROMO_PREFIX_DIGITS: usize = 18;
 pub use crate::abi::sift_types::CSiftStrCell as CStrCell;
 pub use crate::abi::sift_types::SiftChunkRef as CChunkRef;
 /// C-ABI mirror of `SiftGranuleDict` (40 bytes).
 pub use crate::abi::sift_types::SiftGranuleDict as CGranuleDict;
 pub use crate::f2::consts::SIFT_CFILT_DENSE_WORDS;
+pub use crate::f2::storage::abi::consts::SIFT_PROMO_NONE;
+pub use crate::f2::storage::abi::consts::SIFT_PROMO_PREFIX_INT;
 pub use crate::f2::storage::abi::consts::{
     SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED, SIFT_FSST_SIZE,
 };
 /// C-ABI mirror of `SiftVariantExcEntry` (8 bytes).
 pub use crate::f2::storage::abi::granule_gp::CVariantExcEntry;
 pub use sift_abi::ffi::CStringInfoData;
+pub use sift_f2_part::promo_codec::{
+    SIFT_PROMO_BOOL, SIFT_PROMO_DATE, SIFT_PROMO_FLAG_TS_T_SEP, SIFT_PROMO_FLAG_TS_Z_SUFFIX,
+    SIFT_PROMO_FLOAT64, SIFT_PROMO_INT64, SIFT_PROMO_NUM64, SIFT_PROMO_PREFIX_DIGITS,
+    SIFT_PROMO_PREFIX_MAX, SIFT_PROMO_TIMESTAMPTZ,
+};
 pub use sift_pg_col::host::types::{
     CChunk, CChunkOpts, CExcHeader, CExcReader, CFrameRef, CFsstChunk, CGranuleHeader, CGranuleIn,
     CGranulePartDict, CGranuleView, CLoadDictFn, CPartDicts, CPromoPrefix, CZone,

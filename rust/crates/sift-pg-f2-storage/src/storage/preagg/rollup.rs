@@ -1,117 +1,21 @@
 use crate::f2::storage::abi::SiftPartBuf;
-use crate::f2::storage::common::{part_buf_append, part_buf_free, read_u32_le, read_u64_le};
-use crate::f2::storage::preagg::types::{
-    SiftPreaggCubeDesc, SiftPreaggDistRef, SiftPreaggGroupHdr,
-};
+use crate::f2::storage::common::{part_buf_append, part_buf_free, read_u32_le};
+use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
 use crate::host::sift_preagg_soa_gran_unpack_into;
-use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::ptr;
 use sift_f2_preagg::compact::{rollup_elidable, unpack_cell};
 use sift_f2_preagg::wire::{
     PreaggCubeDesc, PreaggMeasure, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN,
-    SIFT_PCUBE_PER_FACT, SIFT_PCUBE_ROLLUP_ELIDED, SIFT_PREAGG_MAX_DIMS, Span, key_cmp,
+    SIFT_PCUBE_PER_FACT, SIFT_PCUBE_ROLLUP_ELIDED, Span,
 };
 const WIRE_LEGACY_V2: u32 = 1;
 const WIRE_COMPACT: u32 = 3;
 const WIRE_SOA: u32 = 4;
-#[inline]
-fn projected_mask(mask: u16, ndims: usize) -> u16 {
-    mask & (((1u32 << ndims) - 1) as u16)
-}
-#[inline]
-fn read_hdr(cell: &[u8]) -> (u16, [i64; SIFT_PREAGG_MAX_DIMS]) {
-    let mask = u16::from_le_bytes([cell[8], cell[9]]);
-    let mut keys = [0i64; SIFT_PREAGG_MAX_DIMS];
-    for (d, slot) in keys.iter_mut().enumerate() {
-        *slot = read_u64_le(cell, 16 + d * 8) as i64;
-    }
-    (mask, keys)
-}
-#[inline]
-fn projected_cmp(child: &[u8], cell: &[u8], ndims: usize) -> Ordering {
-    let (cm, ck) = read_hdr(child);
-    let (gm, gk) = read_hdr(cell);
-    key_cmp(projected_mask(cm, ndims), &ck, gm, &gk, ndims)
-}
-fn children_by_group(cells: &[u8], n: usize, csize: usize, ndims: usize) -> Vec<usize> {
-    let mut idx: Vec<usize> = (0..n).collect();
-    sift_host::sort::sort_by(&mut idx[..], &mut |&a, &b| {
-        let xa = &cells[a * csize..(a + 1) * csize];
-        let xb = &cells[b * csize..(b + 1) * csize];
-        let (am, ak) = read_hdr(xa);
-        let (bm, bk) = read_hdr(xb);
-        key_cmp(
-            projected_mask(am, ndims),
-            &ak,
-            projected_mask(bm, ndims),
-            &bk,
-            ndims,
-        )
-    });
-    idx
-}
-fn group_end(cells: &[u8], csize: usize, ndims: usize, idx: &[usize], at: usize) -> usize {
-    let first = &cells[idx[at] * csize..(idx[at] + 1) * csize];
-    let (fm, fk) = read_hdr(first);
-    let pm = projected_mask(fm, ndims);
-    at + 1
-        + idx[at + 1..]
-            .iter()
-            .take_while(|&&ix| {
-                let cur = &cells[ix * csize..(ix + 1) * csize];
-                let (cm, ck) = read_hdr(cur);
-                key_cmp(projected_mask(cm, ndims), &ck, pm, &fk, ndims) == Ordering::Equal
-            })
-            .count()
-}
-fn project_child(child: &[u8], ndims: usize, out: &mut [u8]) {
-    out.copy_from_slice(child);
-    let (cm, _) = read_hdr(child);
-    let pm = projected_mask(cm, ndims);
-    out[8..10].copy_from_slice(&pm.to_le_bytes());
-    let (zero_start, zero_end) = (16 + ndims * 8, 16 + SIFT_PREAGG_MAX_DIMS * 8);
-    out[zero_start..zero_end].fill(0);
-}
-fn same_refs(a: &[u8], b: &[u8], nrefs: usize, dist: &[u8]) -> bool {
-    for i in 0..nrefs {
-        let o = i * 8;
-        let x_off = u32::from_le_bytes([a[o], a[o + 1], a[o + 2], a[o + 3]]);
-        let x_len = u16::from_le_bytes([a[o + 4], a[o + 5]]);
-        let x_mode = a[o + 6];
-        let x_cnt = a[o + 7];
-        let y_off = u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
-        let y_len = u16::from_le_bytes([b[o + 4], b[o + 5]]);
-        let y_mode = b[o + 6];
-        let y_cnt = b[o + 7];
-        if x_len != y_len || x_mode != y_mode || x_cnt != y_cnt {
-            return false;
-        }
-        if x_len == 0 {
-            if x_off != y_off {
-                return false;
-            }
-        } else {
-            let (xl, xo, yo) = (usize::from(x_len), x_off as usize, y_off as usize);
-            if xo.checked_add(xl).is_none_or(|e| e > dist.len())
-                || yo.checked_add(xl).is_none_or(|e| e > dist.len())
-            {
-                return false;
-            }
-            if dist[xo..xo + xl] != dist[yo..yo + xl] {
-                return false;
-            }
-        }
-    }
-    true
-}
-fn same_cell(cd: &SiftPreaggCubeDesc, projected: &[u8], cell: &[u8], dist: &[u8]) -> bool {
-    let refs_off = cd.refs_offset();
-    let nrefs = usize::from(cd.nsketches) + cd.cell_ndist();
-    let _ = core::mem::size_of::<SiftPreaggDistRef>();
-    projected[..refs_off] == cell[..refs_off]
-        && same_refs(&projected[refs_off..], &cell[refs_off..], nrefs, dist)
-}
+use core::cmp::Ordering;
+use sift_f2_preagg::rollup_elide::{
+    children_by_group, elide_rollup_cells, group_end, project_child, projected_cmp,
+};
 pub unsafe fn sift_preagg_rollup_elidable(
     full: *const SiftPreaggCubeDesc,
     cd: *const SiftPreaggCubeDesc,
@@ -184,64 +88,20 @@ pub unsafe fn sift_preagg_rollup_elide(
             len: 0,
             cap: 0,
         };
-        let (mut saved, mut extra) = (0u64, 0u64);
-        let mut projected = vec![0u8; csize];
-        let mut scratch = Vec::new();
-        for g in 0..ng_u {
-            let nfull = (ff[g + 1] - ff[g]) as usize;
-            let ncells = (cf[g + 1] - cf[g]) as usize;
-            let gstart = (cf[g] as usize) * csize;
-            let gend = gstart + ncells * csize;
-            of[g] = (scratch.len() / csize) as u32;
-            if nfull == 0 || ncells == 0 {
-                scratch.extend_from_slice(&c_bytes[gstart..gend]);
-                continue;
-            }
-            let fstart = (ff[g] as usize) * csize;
-            let fend = fstart + nfull * csize;
-            let gfull = &fc_bytes[fstart..fend];
-            let gcells = &c_bytes[gstart..gend];
-            let idx = children_by_group(gfull, nfull, csize, ndims);
-            let base_len = scratch.len();
-            let (mut kept, mut paired, mut at, mut j) = (0u32, true, 0usize, 0usize);
-            while paired && at < nfull {
-                let end = group_end(gfull, csize, ndims, &idx, at);
-                if j >= ncells {
-                    paired = false;
-                    break;
-                }
-                let child = &gfull[idx[at] * csize..(idx[at] + 1) * csize];
-                let cell = &gcells[j * csize..(j + 1) * csize];
-                if projected_cmp(child, cell, ndims) != Ordering::Equal {
-                    paired = false;
-                    break;
-                }
-                if end - at == 1 {
-                    project_child(child, ndims, &mut projected);
-                }
-                if end - at > 1 || !same_cell(c, &projected, cell, dist_bytes) {
-                    scratch.extend_from_slice(cell);
-                    kept += 1;
-                }
-                at = end;
-                j += 1;
-            }
-            paired &= j == ncells;
-            if !paired {
-                scratch.truncate(base_len);
-                return false;
-            }
-            if kept == 0 {
-                scratch.extend_from_slice(&gcells[..csize]);
-                kept = 1;
-            }
-            saved += (ncells as u64) - u64::from(kept);
-            extra += nfull as u64;
-        }
-        of[ng_u] = (scratch.len() / csize) as u32;
-        if saved == 0 || 2 * saved < extra {
+        let Some(scratch) = elide_rollup_cells(
+            csize,
+            ndims,
+            c.refs_offset(),
+            usize::from(c.nsketches) + c.cell_ndist(),
+            ff,
+            cf,
+            fc_bytes,
+            c_bytes,
+            dist_bytes,
+            of,
+        ) else {
             return false;
-        }
+        };
         if !part_buf_append(out_buf, &scratch) {
             part_buf_free(out_buf);
             return false;

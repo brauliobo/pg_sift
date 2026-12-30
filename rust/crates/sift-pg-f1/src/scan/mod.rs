@@ -6,6 +6,7 @@ use crate::pagg::types::SiftCHistDimC;
 use crate::table::col::dict::{SiftCDictC, SiftColDictC, SiftColValueC};
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+pub use sift_f1_store::scan_consts::*;
 pub mod filter;
 pub mod ggroups_gfree;
 pub mod gmem;
@@ -21,43 +22,22 @@ pub mod source;
 pub(crate) mod tid_visibility;
 pub mod unit;
 pub mod view_mem;
-pub const COLO_TABLE: u32 = 0x8000;
-pub const SIFT_COLO_NOWBUF: u32 = 1;
-pub const SIFT_COLO_NOCHECKS: u32 = 2;
-pub const SIFT_COLO_SNAP_HELD: u32 = 4;
-pub use crate::consts::{SIFT_COLO_NOACL, SIFT_COLO_POINTS};
-pub const SIFT_COLO_POINT_TIDS: u32 = 32;
-pub use crate::consts::SIFT_COLO_POINT_ROWS;
-pub const SIFT_COLO_POINT_LAZY: u32 = 128;
-pub const SIFT_COLO_SCOPE: u32 = 256;
-pub const INL_ID_FLAG: u64 = 1u64 << 62;
-pub const COL_TEST_CACHE: usize = 16;
-pub const SIFT_GORD_PIN_MAX: usize = 16;
-pub use crate::consts::{SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN};
-pub(crate) use crate::core::unit::SIFT_CKEYED_BATCH;
-pub use crate::table::col::gorder::read::SIFT_CGORD_ROWS;
-pub use sift_f1_store::wire::SIFT_BLK_PAGES;
-pub const SIFT_CPOINT_MAX_KEYS: c_int = 65536;
-pub const SIFT_CPOINT_MIN_KEYS: c_int = 64;
-pub const SIFT_CPOINT_MAX_RANGE: u64 = 64;
 pub use crate::abi::bm::{SIFT_CPOINT_DENSE_ROWS, SIFT_CPOINT_DENSE_SHARE};
-pub const SIFT_CPOINT_UNIT_KEYS: u64 = 16;
-pub const SIFT_CPOINT_CHUNK_MIN: u32 = 65;
+pub use crate::common::{bit_clear, bit_set, bit_test};
+pub use crate::consts::SIFT_COLO_POINT_ROWS;
 pub(crate) use crate::consts::SIFT_CPOINT_TID_MAXOFF;
-pub const SIFT_CORDER_MAX_ROWS: u32 = 16384;
-pub const SIFT_CORDER_MAX_KEYS: u32 = 512;
-pub const SIFT_CWBUF_LOOKUP_MAX: c_int = 65536;
 pub use crate::consts::SIFT_CUNIT_UNKNOWN;
 pub use crate::consts::{
     COL_TEST_IS_NULL, COL_TEST_LUT, COL_TEST_NON_NULL, COL_TEST_NONE, COL_TEST_NOT_RANGE,
     COL_TEST_NOT_SET, COL_TEST_RANGE, COL_TEST_SET,
 };
 pub use crate::consts::{SIFT_COL_META_FLAG, SIFT_COLENC_CC, SIFT_COLENC_ISTR, SIFT_COLZ_NOSUM};
+pub use crate::consts::{SIFT_COLO_NOACL, SIFT_COLO_POINTS};
+pub use crate::consts::{SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN};
+pub(crate) use crate::core::unit::SIFT_CKEYED_BATCH;
+pub use crate::table::col::gorder::read::SIFT_CGORD_ROWS;
 pub use sift_abi::col::{SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX};
-pub const COL_MARK_ROW_PRICE: f64 = 320.0;
-pub const COL_DV_UNIT_PRICE: f64 = 2000.0;
-pub const COL_DV_ROW_PRICE: f64 = 80.0;
-pub use crate::common::{bit_clear, bit_set, bit_test};
+pub use sift_f1_store::wire::SIFT_BLK_PAGES;
 #[inline]
 pub unsafe fn set_ones(bits: *mut u64, n: u32) {
     let full = (n / 64) as usize;
@@ -363,24 +343,6 @@ pub struct SiftColDvUnitC {
     pub ndead: u32,
     pub bits: *const u64,
 }
-pub const CSEG_OFF_ENTRY: usize = 16;
-pub const CSEG_OFF_SCHEMA: usize = 304;
-pub const DIR_OFF_META: usize = 0;
-pub const DIR_OFF_VERSION: usize = 704;
-pub const DIR_OFF_NSEGS: usize = 708;
-pub const DIR_OFF_PARTIAL: usize = 712;
-pub const DIR_OFF_SEGS: usize = 736;
-pub const GORDBUF_OFF_AT: usize = 0;
-pub const GORDBUF_OFF_CM: usize = 4;
-pub const GORDBUF_OFF_AFROM: usize = 8;
-pub const GORDBUF_OFF_AN: usize = 12;
-pub const GORDBUF_OFF_ROWS: usize = 20;
-pub const GORDBUF_OFF_KFROM: usize = 24;
-pub const GORDBUF_OFF_KN: usize = 28;
-pub const GORDBUF_OFF_STORED: usize = 32;
-pub const GORDBUF_OFF_COMPACT: usize = 33;
-pub const GORDBUF_OFF_KEY: usize = 40;
-pub const GORDBUF_OFF_ADDR: usize = 8296;
 #[inline]
 pub const fn sb_pages() -> u32 {
     SIFT_SB_PAGES as u32

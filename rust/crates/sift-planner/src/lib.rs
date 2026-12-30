@@ -6,6 +6,7 @@
 //! `PlanDecision` (plus a sans-IO `CteTrialDriver` state machine) with zero
 //! PostgreSQL headers or direct `standard_planner` calls.
 
+pub mod abi_ir;
 pub mod agg2;
 pub mod analytical_plan;
 pub mod cte;

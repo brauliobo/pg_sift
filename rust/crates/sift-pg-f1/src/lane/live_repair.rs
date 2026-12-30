@@ -1,186 +1,25 @@
+pub use crate::bm25::seg_abi::CSiftLive;
 use crate::common::corrupt_index_err;
-use crate::consts::{
-    SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SIFT_PAGE_SPECIAL_SIZE,
-};
+use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
 use crate::store::shims::{sift_f1c_live_rewrite_page_try, sift_f1c_read_page_raw_try};
 use crate::store::store::rel_name;
-use sift_abi::align::align8;
-use sift_abi::bytes::{u16_at, u32_at, u64_at};
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_f1_store::dir_substrate::wire::SiftPageType;
-const LIVE_HDR_SIZE: usize = 8;
-pub use crate::bm25::seg_abi::CSiftLive;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftLiveUnit {
-    pub sbidx: u32,
-    pub nrows: u32,
-    pub rank_base: u64,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftLiveAudit {
-    pub pages_damaged: u32,
-    pub first_damaged: u32,
-    pub units_lost: u32,
-    pub _pad: u32,
-    pub cleared: u64,
-    pub ndead_header: u64,
-    pub pages_written: u32,
-    pub _pad2: u32,
-}
-#[inline]
-const fn live_start(nsb: u32) -> usize {
-    LIVE_HDR_SIZE + align8((nsb as usize).div_ceil(8))
-}
-#[inline]
-const fn live_total_bytes(l: &CSiftLive) -> u64 {
-    live_start(l.nsb) as u64 + l.nbits.div_ceil(8)
-}
+use sift_abi::bytes::u32_at;
+pub use sift_f1_store::live_audit::{
+    CSiftLiveAudit, CSiftLiveUnit, LiveWalkState, header_ok_of, live_start, page_bytes_of,
+    special_ok,
+};
 #[inline]
 const fn page_bytes(l: &CSiftLive, i: u32) -> u32 {
-    let lo = i as u64 * (SIFT_PAGE_PAYLOAD as u64);
-    let total = live_total_bytes(l);
-    if lo >= total {
-        0
-    } else {
-        let rem = total - lo;
-        if rem > (SIFT_PAGE_PAYLOAD as u64) {
-            SIFT_PAGE_PAYLOAD as u32
-        } else {
-            rem as u32
-        }
-    }
-}
-fn page_layout_ok(page: &[u8; SIFT_BLCKSZ]) -> bool {
-    let pd_lower = usize::from(u16_at(page, 12));
-    let pd_upper = usize::from(u16_at(page, 14));
-    let pd_special = usize::from(u16_at(page, 16));
-    pd_special == SIFT_BLCKSZ - SIFT_PAGE_SPECIAL_SIZE
-        && pd_lower >= SIFT_PAGE_DATA_OFFSET
-        && pd_lower <= pd_upper
-        && pd_upper == pd_special
-}
-fn page_used(page: &[u8; SIFT_BLCKSZ]) -> u32 {
-    u32::from(u16_at(page, 12)).saturating_sub(SIFT_PAGE_DATA_OFFSET as u32)
-}
-fn header_ok(l: &CSiftLive, i: u32, page: &[u8; SIFT_BLCKSZ]) -> bool {
-    page_layout_ok(page) && page_used(page) == page_bytes(l, i)
-}
-fn special_ok(page: &[u8; SIFT_BLCKSZ], generation: u64) -> bool {
-    let sp = &page[SIFT_BLCKSZ - SIFT_PAGE_SPECIAL_SIZE..];
-    let ptype = u16_at(sp, 0);
-    let flags = u16_at(sp, 2);
-    let part_id = u32_at(sp, 4);
-    let gen_val = u64_at(sp, 8);
-    ptype == SiftPageType::Live as u16 && flags == 0 && part_id == 0 && gen_val == generation
-}
-fn any_cleared(buf: &[u8], buf_first: u64, first: u64, end: u64) -> bool {
-    let mut r = first;
-    loop {
-        if r >= end {
-            break;
-        }
-        let at = (r - buf_first) as usize;
-        if r.is_multiple_of(8) && r + 8 <= end && buf[at / 8] == 0xFF {
-            r += 8;
-            continue;
-        }
-        if ((buf[at / 8] >> (r % 8)) & 1) == 0 {
-            return true;
-        }
-        r += 1;
-    }
-    false
+    page_bytes_of(l.nsb, l.nbits, i)
 }
 #[inline]
-const fn popcnt_u8(mut x: u8) -> u32 {
-    x = (x & 0x55) + ((x >> 1) & 0x55);
-    x = (x & 0x33) + ((x >> 2) & 0x33);
-    ((x + (x >> 4)) & 0x0F) as u32
-}
-struct LiveWalk<'a> {
-    l: &'a CSiftLive,
-    units: &'a [CSiftLiveUnit],
-    u: usize,
-    u_found: bool,
-    head: Vec<u8>,
-    live: u64,
-    audit: CSiftLiveAudit,
-}
-impl<'a> LiveWalk<'a> {
-    fn unit_done(&mut self) {
-        let u = &self.units[self.u];
-        self.u += 1;
-        let dirty = &mut self.head[LIVE_HDR_SIZE..];
-        let byte_idx = (u.sbidx / 8) as usize;
-        let bit = 1u8 << (u.sbidx % 8);
-        if (dirty[byte_idx] & bit) == 0 && self.u_found {
-            dirty[byte_idx] |= bit;
-            self.audit.units_lost += 1;
-        }
-        self.u_found = false;
-    }
-    fn walk_bits(&mut self, i: u32, image: &[u8], nbytes: u32) {
-        let p0 = i as u64 * (SIFT_PAGE_PAYLOAD as u64);
-        let s = live_start(self.l.nsb) as u64;
-        let bits_bytes = self.l.nbits.div_ceil(8);
-        let p1 = p0 + u64::from(nbytes);
-        if p1 <= s {
-            return;
-        }
-        let b0 = p0.max(s) - s;
-        let b1 = p1.min(s + bits_bytes) - s;
-        if b1 <= b0 {
-            return;
-        }
-        let whole = self.l.nbits / 8;
-        let bits_off = (s + b0 - p0) as usize;
-        let bits = &image[bits_off..bits_off + (b1 - b0) as usize];
-        let first = b0 * 8;
-        let whole_end = b1.min(whole);
-        if whole_end > b0 {
-            for &b in &bits[..(whole_end - b0) as usize] {
-                self.live += u64::from(popcnt_u8(b));
-            }
-        }
-        let rem = (self.l.nbits % 8) as u32;
-        if b1 > whole && rem != 0 {
-            let mask = (1u8 << rem) - 1;
-            self.live += u64::from(popcnt_u8(bits[(whole - b0) as usize] & mask));
-        }
-        while self.u < self.units.len() {
-            let u = &self.units[self.u];
-            let ub1 = u.rank_base + u64::from(u.nrows);
-            if u.rank_base >= b1 * 8 {
-                break;
-            }
-            self.u_found |= any_cleared(
-                bits,
-                first,
-                u.rank_base.max(first),
-                ub1.min((b1 * 8).min(self.l.nbits)),
-            );
-            if ub1 > b1 * 8 {
-                break;
-            }
-            self.unit_done();
-        }
-    }
-    fn walk_page(&mut self, i: u32, image: &[u8], nbytes: u32) {
-        let p0 = i as u64 * (SIFT_PAGE_PAYLOAD as u64);
-        let s = live_start(self.l.nsb) as u64;
-        if p0 < s {
-            let copy_len = u64::from(nbytes).min(s - p0) as usize;
-            self.head[p0 as usize..p0 as usize + copy_len].copy_from_slice(&image[..copy_len]);
-        }
-        self.walk_bits(i, image, nbytes);
-    }
+fn header_ok(l: &CSiftLive, i: u32, page: &[u8; SIFT_BLCKSZ]) -> bool {
+    header_ok_of(l.nsb, l.nbits, i, page)
 }
 fn run_live_walk<'a>(
     l: &'a CSiftLive,
     units: &'a [CSiftLiveUnit],
-) -> Result<LiveWalk<'a>, sift_host::SiftError> {
+) -> Result<LiveWalkState<'a>, sift_host::SiftError> {
     let mut prev_end = 0u64;
     for (i, u) in units.iter().enumerate() {
         if u.sbidx >= l.nsb || u.rank_base + u64::from(u.nrows) > l.nbits {
@@ -215,18 +54,7 @@ fn run_live_walk<'a>(
         }
         prev_end = u.rank_base + u64::from(u.nrows);
     }
-    let mut w = LiveWalk {
-        l,
-        units,
-        u: 0,
-        u_found: false,
-        head: vec![0u8; live_start(l.nsb)],
-        live: 0,
-        audit: CSiftLiveAudit {
-            first_damaged: INVALID_BLOCK_NUMBER,
-            ..CSiftLiveAudit::default()
-        },
-    };
+    let mut w = LiveWalkState::new(l.nsb, l.nbits, units);
     let mut page = [0u8; SIFT_BLCKSZ];
     for i in 0..l.npages {
         let blk = l.first + i;
@@ -260,12 +88,7 @@ fn run_live_walk<'a>(
         }
         w.walk_page(i, payload, nbytes);
     }
-    while w.u < w.units.len() {
-        w.unit_done();
-    }
-    w.audit.cleared = l.nbits - w.live;
-    let ndead_u32 = w.audit.cleared as u32;
-    w.head[4..8].copy_from_slice(&ndead_u32.to_le_bytes());
+    w.finish();
     Ok(w)
 }
 pub unsafe fn sift_rs_f1_live_audit(

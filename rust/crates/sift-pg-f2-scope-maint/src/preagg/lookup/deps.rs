@@ -10,12 +10,11 @@ use core::ffi::{CStr, c_char};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_f2_derived::lookup::{
-    SIFT_KJ_SPEC_ENC_TAG, SIFT_LDEP_CODEC_BLOOM_ONLY, SIFT_LDEP_CODEC_FIXED64,
-    SIFT_LDEP_CODEC_NONE, SIFT_LDEP_CODEC_PACKED_OFF, SIFT_LDEP_HDR_BYPASS_ONLY,
+    SIFT_LDEP_CODEC_FIXED64, SIFT_LDEP_CODEC_PACKED_OFF, SIFT_LDEP_HDR_BYPASS_ONLY,
     SIFT_LDEP_HDR_HAS_RDEP, SIFT_LDEP_HDR_HAS_REFS, SIFT_LDEP_HDR_REFS_POOLED,
-    SIFT_LDEP_SLOT_BYPASS, SIFT_LDEP_SLOT_CANDIDATE_ONLY, SIFT_LDEP_SLOT_FK_COMPLETE,
-    SIFT_LDEP_SLOT_HAS_REFS, SIFT_LDEP_SLOT_MAP_COMPLETE, SIFT_LOOKUP_DEPS_MAGIC,
-    SIFT_LOOKUP_DEPS_VERSION, SIFT_LOOKUP_DEPS_VERSION_V2, ldep_unpack_bits, make_lookup_spec,
+    SIFT_LDEP_SLOT_BYPASS, SIFT_LDEP_SLOT_FK_COMPLETE, SIFT_LDEP_SLOT_MAP_COMPLETE,
+    SIFT_LOOKUP_DEPS_MAGIC, SIFT_LOOKUP_DEPS_VERSION, SIFT_LOOKUP_DEPS_VERSION_V2,
+    make_lookup_spec,
 };
 const SIFT_KJ_SPEC_MASK: u32 = 0x00FF_FFFF;
 use crate::f2::consts::{SIFT_DERIVED_LIST_DEPS, SIFT_KJ_MULTI_SPEC};
@@ -48,90 +47,18 @@ const _: () = assert!(offset_of!(SiftDerivedListPart, deps_pool_nstrings) == 352
 const _: () = assert!(offset_of!(SiftDerivedListPart, rdep_data) == 376);
 const _: () = assert!(offset_of!(SiftDerivedListPart, deps_loaded) == 405);
 pub use crate::host::maxalign64 as align8;
-#[inline]
-pub(crate) const fn deps_spec_valid(spec: u64) -> bool {
-    (spec >> 48) == SIFT_KJ_SPEC_ENC_TAG
-        && ((spec >> 32) & 0xFFFF) != 0
-        && ((spec >> 16) & 0xFFFF) != 0
-}
-#[inline]
-const fn deps_codec_valid(codec: u16, version: u16, is_fk: bool) -> bool {
-    codec == SIFT_LDEP_CODEC_NONE
-        || codec == SIFT_LDEP_CODEC_FIXED64
-        || codec == SIFT_LDEP_CODEC_BLOOM_ONLY
-        || (is_fk && version == SIFT_LOOKUP_DEPS_VERSION_V2 && codec == SIFT_LDEP_CODEC_PACKED_OFF)
-}
-#[inline]
-fn deps_range_ok(off: u32, bytes: u64, dir_end: u64, len: u64) -> bool {
-    bytes == 0
-        || (u64::from(off) >= dir_end && u64::from(off) <= len && bytes <= len - u64::from(off))
-}
-#[inline]
-pub(crate) fn ldep_packed_bytes(n: u32, bw: u8) -> u64 {
-    1 + (u64::from(n) * u64::from(bw)).div_ceil(8)
-}
-#[inline]
-pub(crate) fn ldep_load_i64_elem(base: &[u8], fk_min: i64, bw: u8, packed: bool, idx: u32) -> i64 {
-    if !packed {
-        let off = (idx as usize) * 8;
-        return i64::from_le_bytes([
-            base[off],
-            base[off + 1],
-            base[off + 2],
-            base[off + 3],
-            base[off + 4],
-            base[off + 5],
-            base[off + 6],
-            base[off + 7],
-        ]);
-    }
-    if bw == 0 {
-        return fk_min;
-    }
-    let delta = ldep_unpack_bits(&base[1..], (idx as usize) * usize::from(bw), bw);
-    (fk_min as u64).wrapping_add(delta) as i64
-}
+pub(crate) use sift_f2_derived::lookup_deps_ops::{
+    LookupDepsSlotMeta, deps_slot_validate_meta, deps_spec_valid, ldep_packed_bytes,
+    range_overlaps_sorted as pure_range_overlaps_sorted, sets_intersect_packed,
+    sorted_i64_bytes_contains,
+};
 fn sets_intersect_impl(a: &[u8], fk_min: i64, bw: u8, packed: bool, na: u32, b: &[i64]) -> bool {
     f2c_phase_visit(F2C_PV_LDEP_INTERSECT);
-    if na == 0 || b.is_empty() {
-        return false;
-    }
-    let nb = b.len() as u32;
-    if nb <= na / 8 {
-        for &target in b {
-            let l = sift_host::sort::partition_point_usize(0, na as usize, |m| {
-                ldep_load_i64_elem(a, fk_min, bw, packed, m as u32) < target
-            }) as u32;
-            if l < na && ldep_load_i64_elem(a, fk_min, bw, packed, l) == target {
-                return true;
-            }
-        }
-        return false;
-    }
-    let (mut i, mut b_rest) = (0u32, b);
-    while let Some(&bv) = b_rest.first() {
-        if i >= na {
-            break;
-        }
-        let av = ldep_load_i64_elem(a, fk_min, bw, packed, i);
-        if av == bv {
-            return true;
-        }
-        if av < bv {
-            i += 1;
-        } else {
-            b_rest = &b_rest[1..];
-        }
-    }
-    false
+    sets_intersect_packed(a, fk_min, bw, packed, na, b)
 }
 fn range_overlaps_sorted(keys: &[i64], lo: i64, hi: i64) -> bool {
     f2c_phase_visit(F2C_PV_LDEP_RANGE_OVERLAP);
-    if keys.is_empty() || lo > hi || keys[keys.len() - 1] < lo || keys[0] > hi {
-        return false;
-    }
-    let pos = keys.partition_point(|&v| v < lo);
-    pos < keys.len() && keys[pos] <= hi
+    pure_range_overlaps_sorted(keys, lo, hi)
 }
 fn bloom_may_match(bloom: u64, keys: &[i64], union_mask: u64) -> bool {
     f2c_phase_visit(F2C_PV_LDEP_BLOOM);
@@ -151,10 +78,7 @@ fn bloom_may_match(bloom: u64, keys: &[i64], union_mask: u64) -> bool {
 }
 fn sorted_i64_contains(a: &[u8], n: u32, target: i64) -> bool {
     f2c_phase_visit(F2C_PV_LDEP_V2_CONTAINS);
-    let l = sift_host::sort::partition_point_usize(0, n as usize, |m| {
-        ldep_load_i64_elem(a, 0, 0, false, m as u32) < target
-    }) as u32;
-    l < n && ldep_load_i64_elem(a, 0, 0, false, l) == target
+    sorted_i64_bytes_contains(a, n, target)
 }
 fn conn_keys_slice<'a>(k: &SiftConnKeys) -> &'a [i64] {
     unsafe { crate::guard::opt_slice(k.keys, k.n as usize) }
@@ -167,89 +91,22 @@ pub(crate) fn deps_slot_validate(
     dir_end: u64,
     len: u64,
 ) -> Option<&'static CStr> {
-    let valid_slot_flags = SIFT_LDEP_SLOT_BYPASS
-        | SIFT_LDEP_SLOT_FK_COMPLETE
-        | SIFT_LDEP_SLOT_MAP_COMPLETE
-        | SIFT_LDEP_SLOT_HAS_REFS
-        | SIFT_LDEP_SLOT_CANDIDATE_ONLY;
-    if (s.flags & !valid_slot_flags) != 0
-        || !deps_codec_valid(s.fk_codec, version, true)
-        || !deps_codec_valid(s.map_codec, version, false)
-    {
-        return Some(c"a lookup dependencies slot has invalid flags or codec");
-    }
-    if (hdr_flags & SIFT_LDEP_HDR_BYPASS_ONLY) != 0 && (s.flags & SIFT_LDEP_SLOT_BYPASS) == 0 {
-        return Some(c"a bypass-only lookup dependencies section has a non-bypass slot");
-    }
-    if (s.flags & SIFT_LDEP_SLOT_BYPASS) != 0 {
-        if s.flags != SIFT_LDEP_SLOT_BYPASS
-            || s.fk_codec != SIFT_LDEP_CODEC_NONE
-            || s.map_codec != SIFT_LDEP_CODEC_NONE
-            || s.nfks != 0
-            || s.nmaps != 0
-            || s.fk_off != 0
-            || s.map_off != 0
-            || s.refs_off != 0
-            || s.refs_len != 0
-            || s.fk_bloom != 0
-            || s.map_bloom != 0
-        {
-            return Some(c"a bypass lookup dependencies slot carries non-bypass fields");
-        }
-        return None;
-    }
-    if (hdr_flags & SIFT_LDEP_HDR_HAS_REFS) == 0
-        && ((s.flags & SIFT_LDEP_SLOT_HAS_REFS) != 0 || s.refs_len != 0 || s.refs_off != 0)
-    {
-        return Some(c"a lookup dependencies slot has unexpected ref data");
-    }
-    if ((s.flags & SIFT_LDEP_SLOT_HAS_REFS) != 0) != (s.refs_len != 0) {
-        return Some(c"a lookup dependencies slot ref flag disagrees with ref length");
-    }
-    if s.refs_len == 0 && s.refs_off != 0 {
-        return Some(c"a lookup dependencies slot has a non-zero offset for empty refs");
-    }
-    if s.fk_codec == SIFT_LDEP_CODEC_NONE && (s.nfks != 0 || s.fk_off != 0) {
-        return Some(c"a lookup dependencies slot has entity metadata without a codec");
-    }
-    if s.map_codec == SIFT_LDEP_CODEC_NONE && (s.nmaps != 0 || s.map_off != 0) {
-        return Some(c"a lookup dependencies slot has map metadata without a codec");
-    }
-    if s.fk_codec == SIFT_LDEP_CODEC_BLOOM_ONLY && s.fk_off != 0 {
-        return Some(c"a bloom-only entity slot has a non-zero list offset");
-    }
-    if s.map_codec == SIFT_LDEP_CODEC_BLOOM_ONLY && s.map_off != 0 {
-        return Some(c"a bloom-only map slot has a non-zero list offset");
-    }
-    if s.fk_codec == SIFT_LDEP_CODEC_FIXED64
-        && (s.nfks == 0 || !deps_range_ok(s.fk_off, u64::from(s.nfks) * 8, dir_end, len))
-    {
-        return Some(c"a lookup dependencies entity list lies outside the section");
-    }
-    if s.fk_codec == SIFT_LDEP_CODEC_PACKED_OFF {
-        if s.nfks == 0 || u64::from(s.fk_off) < dir_end || u64::from(s.fk_off) >= len {
-            return Some(c"a lookup dependencies packed entity list lies outside the section");
-        }
-        let bw = sec[s.fk_off as usize];
-        if bw > 63
-            || (bw == 0 && s.fk_min != s.fk_max)
-            || !deps_range_ok(s.fk_off, ldep_packed_bytes(s.nfks, bw), dir_end, len)
-        {
-            return Some(c"a lookup dependencies packed entity list is invalid");
-        }
-    }
-    if s.map_codec == SIFT_LDEP_CODEC_FIXED64
-        && (s.nmaps == 0 || !deps_range_ok(s.map_off, u64::from(s.nmaps) * 8, dir_end, len))
-    {
-        return Some(c"a lookup dependencies map list lies outside the section");
-    }
-    if s.nfks > 0 && s.fk_min > s.fk_max {
-        return Some(c"a lookup dependencies slot has inverted entity bounds");
-    }
-    if !deps_range_ok(s.refs_off, u64::from(s.refs_len), dir_end, len) {
-        return Some(c"a lookup dependencies ref span lies outside the section");
-    }
-    None
+    let meta = LookupDepsSlotMeta {
+        flags: s.flags,
+        fk_codec: s.fk_codec,
+        map_codec: s.map_codec,
+        nfks: s.nfks,
+        nmaps: s.nmaps,
+        fk_off: s.fk_off,
+        map_off: s.map_off,
+        refs_off: s.refs_off,
+        refs_len: s.refs_len,
+        fk_bloom: s.fk_bloom,
+        map_bloom: s.map_bloom,
+        fk_min: s.fk_min,
+        fk_max: s.fk_max,
+    };
+    deps_slot_validate_meta(sec, &meta, version, hdr_flags, dir_end, len)
 }
 pub fn sift_lookup_spec_sig(lk_attr: i16, key0: i16, key1: i16) -> u32 {
     let mut buf = [0u8; 6];

@@ -1,22 +1,12 @@
 pub use crate::types::CSiftColDeltaLast;
 use core::cell::RefCell;
 use sift_shm::RelFileLocator;
-use sift_table_f2::col_delta::{EpqAckLast, EpqState};
+use sift_table_f2::col_delta::EpqState;
 const _: () = {
     assert!(core::mem::size_of::<CSiftColDeltaLast>() == 12);
     assert!(core::mem::offset_of!(CSiftColDeltaLast, xid) == 4);
     assert!(core::mem::offset_of!(CSiftColDeltaLast, cid) == 8);
 };
-impl From<CSiftColDeltaLast> for EpqAckLast {
-    #[inline]
-    fn from(v: CSiftColDeltaLast) -> Self {
-        Self {
-            found: v.found,
-            xid: v.xid,
-            cid: v.cid,
-        }
-    }
-}
 sift_pg_base::pg_backend_local! {
     static EPQ: RefCell<EpqState> = RefCell::new(EpqState::default());
 }

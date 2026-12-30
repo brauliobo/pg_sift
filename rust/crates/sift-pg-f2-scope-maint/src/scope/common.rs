@@ -9,6 +9,7 @@ use sift_f2_agg::scope::merge_lookup::{
     ScopeAggAccState, ScopeLeafMergeView, ScopeRecLayoutArgs, scope_rec_layout, scope_shape_nbins,
 };
 pub use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
+pub use sift_f2_scope_store::scope_common_consts::*;
 use sift_pg_base::zero::FromZeros;
 pub type Datum = usize;
 pub type Oid = u32;
@@ -247,81 +248,35 @@ unsafe extern "C" {
     pub fn sift_scope_am_owner(a0: *const SiftScopeStorage) -> *mut sift_abi::HostRel;
 }
 pub use crate::abi::consts::{DATEVAL_NOBEGIN, DATEVAL_NOEND};
-pub use crate::host::sift_scope_pairs_multiset;
-pub use crate::pg::externs::sift_f2_rel_hash;
-pub const DIST_FALLBACK_MAX_MEMBERS: u32 = 4096;
-pub const SCOPE_FCLAUSE_DIST_NOTNULL: i32 = 0x0800;
-pub const SCOPE_LOOKUP_MAX_KEYS: usize = 8;
-pub const SEC_SCOPE_CHUNK: u16 = 0x0414;
-pub const SEC_SCOPE_COW_MM: u16 = 1048;
-pub const SEC_SCOPE_DELTA_JOURNAL: u16 = 1062;
 pub use crate::abi::consts::{SIFT_CHUNK_HAS_OVERFLOW, SIFT_CONN_OK};
+pub use crate::f2::consts::SIFT_ENT_ROUTE_HAS_PARTS;
 pub use crate::f2::consts::{
     SEC_SCOPE_ENT_ROUTE, SEC_SCOPE_L0_SLICE, SEC_SCOPE_L1, SEC_SCOPE_L2, SEC_SCOPE_TOPK,
     SIFT_AGG_MAX_KEYS, SIFT_CMAP_DIRECT, SIFT_DERIVED_READY, SIFT_DERIVED_STALE,
 };
-pub const SIFT_DIM_RAW_CAP: usize = 16;
-pub use crate::f2::consts::SIFT_ENT_ROUTE_HAS_PARTS;
-pub const SIFT_F21_L1_MEAS_ONLY: u64 = 1u64 << 13;
-pub const SIFT_F23_PAIR_JOURNAL: u64 = 1u64 << 35;
-pub const SIFT_F23_SCOPE_NATIVE: u64 = 1u64 << 34;
-pub const SIFT_F24_SMP2: u64 = 1u64 << 41;
-pub const SIFT_F25_SCOPE_OPT_SPLIT: u64 = 1u64 << 56;
-pub const SIFT_F2S_EXCL_SLOTS: usize = 16;
-pub const SIFT_F2S_NEED_ALL: u32 = 0x0f;
-pub const SIFT_F2S_NEED_MEMBER: u32 = 1;
-pub const SIFT_F2S_VIEW_NEW: i32 = 0;
-pub const SIFT_F2S_VIEW_TAKEN: i32 = 2;
 pub use crate::f2::consts::{
     SIFT_GONE_ABORT, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK, SIFT_L2_REL_OFF,
 };
-pub const SIFT_LINEAGE_F_GRANULE_MAP: u32 = 2;
-pub const SIFT_LINEAGE_F_PURE: u32 = 1;
-pub const SIFT_LZ4F_MAGIC: u32 = 0x534C_5A34;
 pub use crate::f2::consts::{SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1};
+pub use crate::host::sift_scope_pairs_multiset;
+pub use crate::pg::externs::sift_f2_rel_hash;
 #[cfg(feature = "host-pg")]
 pub const SIFT_PART_READ_PAGE_SIZE: usize =
     size_of::<sift_pg_col::host::types::CSiftPartReadPage>();
+pub use crate::abi::consts::{SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
+pub use crate::f2::consts::SIFT_SCOPE_DIM_GROUPS;
+pub use crate::f2::consts::SIFT_SCOPE_L1_CAP;
+pub use crate::f2::consts::SIFT_SCOPE_MAP_KEY_BYTES;
+pub use crate::f2::consts::SIFT_SCOPE_NO_MONTH;
 pub use crate::f2::consts::{
     SIFT_RING_KIND_ORDINAL, SIFT_SCOPEREF_ACTIVE, SIFT_SCOPEREF_LINEAGE, SIFT_SCOPEREF_PREBUILT,
 };
-pub const SIFT_SCOPE_COW_TARGET_PACKED: u64 = 6 << 20;
-pub const SIFT_SCOPE_COW_VERSION: u32 = 2;
-pub const SIFT_SCOPE_CTREE_VER: u16 = 5;
-pub const SIFT_SCOPE_CTREE_VER_OPT_SPLIT: u16 = 6;
-pub const SIFT_SCOPE_DIM_DICT_NULL: i64 = -1;
-pub const SIFT_SCOPE_DIM_DICT_UNSEEN: i64 = -2;
-pub use crate::f2::consts::SIFT_SCOPE_DIM_GROUPS;
-pub const SIFT_SCOPE_DIM_NULL: i64 = i64::MIN;
-pub const SIFT_SCOPE_FRESH: i32 = 0;
-pub use crate::f2::consts::SIFT_SCOPE_L1_CAP;
-pub const SIFT_SCOPE_LAYOUT_MEAS: usize = 128;
-pub use crate::f2::consts::SIFT_SCOPE_MAP_KEY_BYTES;
-pub use sift_pg_f2_storage::host::SIFT_SCOPE_MEAS_CAP;
-pub const SIFT_SCOPE_MEMBERS_BATCH: usize = 256;
-pub use crate::f2::consts::SIFT_SCOPE_NO_MONTH;
-pub const SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS: u32 = 2048;
-pub const SIFT_SCOPE_URGENT: i32 = 2;
-pub const SIFT_SDIM_ARR_FLAGS: u8 = 3;
-pub const SIFT_SDIM_DICT: u8 = 1;
-pub const SIFT_SDIM_INT: u8 = 0;
-pub const SIFT_SDIM_KEY_EXISTS: u8 = 2;
 pub use crate::f2::consts::{SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_REQUIRED, SIFT_SERVE_DELTA_CUBE};
-pub const SIFT_SLC_MAX_GROUPS: usize = 4;
-pub const SIFT_SLC_MAX_STR: usize = 3;
-pub const SIFT_SLC_MAX_VAL: usize = 2;
-pub use crate::abi::consts::{SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 pub use crate::f2::consts::{
     SIFT_SMETA_DSETS, SIFT_SMETA_MULTI_TOPK, SIFT_SMETA_MULTISET, SIFT_SMETA_NATIVE_V3,
     SIFT_SMETA_OPEN_LAZY_TOPK,
 };
-pub const STREAM_HASH_MIN: usize = 8;
-pub const STREAM_INIT_CELLS: usize = 64;
-pub const STREAM_MAX_AGGS: usize = 8;
-pub const STREAM_OUTER_AGGS: usize = 32;
-pub const STREAM_OUTER_KEY_CONST: i8 = -2;
-pub const STREAM_OUTER_KEY_NULL: i8 = -1;
-pub const STREAM_OUTER_KEY_SPINE: i8 = -3;
+pub use sift_pg_f2_storage::host::SIFT_SCOPE_MEAS_CAP;
 #[cfg(feature = "testing")]
 pub fn note_memory(name: &'static core::ffi::CStr, budget: usize, held: usize) {
     use crate::host::{sift_mem_end, sift_mem_init_sub, sift_memtrack_note, sift_r3_current_mcxt};

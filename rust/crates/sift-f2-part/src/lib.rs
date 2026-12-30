@@ -8,14 +8,17 @@
 //! section loader, and `ZoneVerdict` / `PullPrune` pruning engine.
 
 pub mod agg_totals;
+pub mod build_scan_consts;
 pub mod container;
 pub mod extlist;
 pub mod f2_check;
+pub mod granule_gp_consts;
 pub mod granule_state;
 pub mod lookup;
 pub mod packed;
 pub mod point_dir;
 pub mod probe_write;
+pub mod promo_codec;
 pub mod prune;
 pub mod rdep;
 pub mod rel_view;
@@ -26,6 +29,7 @@ pub mod store;
 pub mod tid;
 pub mod tid_locate;
 pub mod wide;
+pub mod wide_abi_types;
 
 pub use crate::lookup::codecs::RawCubeDecodeErr;
 pub use crate::lookup::codecs::lookup_raw_decode_validate;

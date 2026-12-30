@@ -11,8 +11,13 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize,
 use sift_abi::{HostMemTracker, HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_alloc::{ArenaFull, BudgetClass, MemPressure};
 
+pub mod agg_abi_types;
+pub mod engine_abi_types;
 pub mod page_guard;
+pub mod pg_consts;
+pub mod pg_consts_shared;
 pub mod shadow;
+pub mod sift_abi_types;
 pub mod small_str;
 pub mod sort;
 pub mod stack_vec;

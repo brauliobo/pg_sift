@@ -32,7 +32,7 @@ use crate::f2::cube::wire::{
     cube_has_ext_top2, ext_top2_min_rows, ext_wire_mode, get_leaf_ext_counts, get_leaf_ext_top2,
     get_time_counts, lz4_decompress_exact, lz4_try_compress, put_leaf_ext_counts,
     put_leaf_ext_top2, put_mm, put_pod, put_time_counts, put_u8, put_var, require_lz4,
-    scope_inner_lz4, si_append, wire_mm_len, wire_unzig, wire_unzig128, wire_zig,
+    scope_inner_lz4, si_append, wire_mm_len, wire_unzig, wire_unzig128,
 };
 use crate::f2::cube::{palloc, pfree};
 use core::ffi::{c_char, c_void};
@@ -140,24 +140,13 @@ fn get_leaf(
     }
 }
 fn put_time_compact(out: &mut Vec<u8>, a: &SiftScopeCubeAccC) {
-    if !a.has_time {
-        put_u8(out, 0);
-        return;
-    }
-    if a.time_min % SIFT_AGG_USECS_PER_DAY == 0
-        && a.time_max % SIFT_AGG_USECS_PER_DAY == 0
-        && a.time_max >= a.time_min
-    {
-        let d0 = a.time_min / SIFT_AGG_USECS_PER_DAY;
-        let d1 = a.time_max / SIFT_AGG_USECS_PER_DAY;
-        put_u8(out, 1);
-        put_var(out, wire_zig(d0));
-        put_var(out, (d1 - d0) as u64);
-        return;
-    }
-    put_u8(out, 2);
-    out.extend_from_slice(&a.time_min.to_ne_bytes());
-    out.extend_from_slice(&a.time_max.to_ne_bytes());
+    sift_f2_cube::wire_codec::encode_time_compact(
+        out,
+        a.has_time,
+        a.time_min,
+        a.time_max,
+        SIFT_AGG_USECS_PER_DAY,
+    );
 }
 fn get_time_compact(c: &mut WireCurC, has_time: &mut bool, tmin: &mut i64, tmax: &mut i64) {
     let tag = c.get_u8();

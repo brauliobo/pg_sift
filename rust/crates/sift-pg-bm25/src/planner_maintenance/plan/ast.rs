@@ -2,69 +2,15 @@ use crate::planner_maintenance::{host, pg_syms as pg};
 use core::ffi::c_void;
 use core::ptr;
 use pg::pg_try;
+pub(crate) use sift_bm25::plan_ast_consts::*;
 use sift_host::SiftError;
 use sift_pg_base::sys::pg_layout;
 /* ---- Normalized PG NodeTag discriminants ---- */
-pub(crate) const NT_VAR: i64 = 1;
-pub(crate) const NT_CONST: i64 = 2;
-pub(crate) const NT_PARAM: i64 = 3;
-pub(crate) const NT_OPEXPR: i64 = 4;
-pub(crate) const NT_FUNCEXPR: i64 = 5;
-pub(crate) const NT_BOOLEXPR: i64 = 6;
-pub(crate) const NT_NULLTEST: i64 = 7;
-pub(crate) const NT_SAOP: i64 = 8;
-pub(crate) const NT_RESTRICTINFO: i64 = 10;
-pub(crate) const NT_ARRAYEXPR: i64 = 11;
-pub(crate) const NT_AGGREF: i64 = 12;
-pub(crate) const NT_TARGETENTRY: i64 = 13;
-pub(crate) const NT_LIMIT: i64 = 14;
-pub(crate) const NT_CUSTOMSCAN: i64 = 15;
-pub(crate) const NT_CUSTOMPATH: i64 = 16;
-pub(crate) const NT_PROJECTIONPATH: i64 = 17;
-pub(crate) const NT_APPENDPATH: i64 = 18;
-pub(crate) const NT_MERGEAPPENDPATH: i64 = 19;
-pub(crate) const NT_SORTPATH: i64 = 20;
-pub(crate) const NT_GATHERPATH: i64 = 21;
-pub(crate) const NT_BITMAPHEAPPATH: i64 = 22;
-pub(crate) const NT_BITMAPANDPATH: i64 = 23;
-pub(crate) const NT_BITMAPORPATH: i64 = 24;
-pub(crate) const NT_INDEXPATH: i64 = 25;
-pub(crate) const NT_RESULT: i64 = 26;
-pub(crate) const NT_GATHER: i64 = 27;
-pub(crate) const NT_GATHERMERGE: i64 = 28;
-pub(crate) const NT_INCREMENTALSORT: i64 = 29;
-pub(crate) const NT_MERGEAPPEND: i64 = 30;
-pub(crate) const NT_APPEND: i64 = 31;
-pub(crate) const NT_SUBQUERYSCAN: i64 = 32;
-pub(crate) const NT_MODIFYTABLE: i64 = 33;
-pub(crate) const NT_BITMAPHEAPSCAN: i64 = 34;
-pub(crate) const NT_BITMAPINDEXSCAN: i64 = 35;
-pub(crate) const NT_BITMAPAND: i64 = 36;
-pub(crate) const NT_BITMAPOR: i64 = 37;
 /* ---- CustomScan / CustomPath private slot indices ---- */
-pub(crate) const SIFT_PRIV_MODE: i64 = 1;
-pub(crate) const SIFT_PRIV_K: i64 = 2;
-pub(crate) const SIFT_PRIV_GATE: i64 = 4;
-pub(crate) const SIFT_PRIV_GATE_TO: i64 = 5;
-pub(crate) const SIFT_PRIV_LATE: i64 = 6;
-pub(crate) const SIFT_PRIV_KEYOPS: i64 = 7;
-pub(crate) const SIFT_PRIV_TIES: i64 = 10;
-pub(crate) const SIFT_PRIV_GROUP: i64 = 11;
-pub(crate) const SIFT_NPRIV: i64 = 12;
 pub(crate) use crate::consts::{
     SIFT_ATTR_MAXCOLS, SIFT_MODE_COUNT, SIFT_MODE_RANKED, SIFT_MODE_UNORDERED,
 };
-pub(crate) const SIFT_PUSHDOWN_OFF: i32 = 0;
-pub(crate) const SIFT_PUSHDOWN_FORCE: i32 = 2;
 /* ---- PG OID / Strategy / Enum constants ---- */
-pub(crate) use sift_abi::pg::{BOOLOID, FLOAT8OID, INT4OID, INT8OID, OIDOID, TEXTOID};
-pub(crate) use sift_pg_base::abi::consts::INTERNALOID;
-pub(crate) use sift_pg_base::abi::consts::{BTREE_AM_OID, TEXTARRAYOID};
-pub(crate) const BTLESS_STRAT: i32 = 1;
-pub(crate) const BTLESSEQUAL_STRAT: i32 = 2;
-pub(crate) use sift_pg_base::abi::consts::BTEQUAL_STRAT;
-pub(crate) const BTGREATEREQUAL_STRAT: i32 = 4;
-pub(crate) const BTGREATER_STRAT: i32 = 5;
 pub(crate) use crate::seg_abi::{
     SIFT_AT_EQ, SIFT_AT_ISNULL, SIFT_AT_NE, SIFT_AT_NOT_IN, SIFT_AT_NOTNULL,
 };
@@ -74,6 +20,10 @@ pub(crate) use host::{
     list_int_at, list_iter, list_len, list_oid_first, list_pair, list_ptr_at, list_set_nth,
     list_set_nth_int,
 };
+pub(crate) use sift_abi::pg::{BOOLOID, FLOAT8OID, INT4OID, INT8OID, OIDOID, TEXTOID};
+pub(crate) use sift_pg_base::abi::consts::BTEQUAL_STRAT;
+pub(crate) use sift_pg_base::abi::consts::INTERNALOID;
+pub(crate) use sift_pg_base::abi::consts::{BTREE_AM_OID, TEXTARRAYOID};
 pg_function!(list_append(list: *mut sift_abi::PgList, elem: *mut sift_abi::PgNode) -> *mut sift_abi::PgList => pg::lappend(list, elem.cast()));
 pg_function!(list_concat(a: *mut sift_abi::PgList, b: *mut sift_abi::PgList) -> *mut sift_abi::PgList => pg::list_concat(a, b));
 pg_function!(list_concat_unique(a: *mut sift_abi::PgList, b: *mut sift_abi::PgList) -> *mut sift_abi::PgList => pg::list_concat_unique(a, b));

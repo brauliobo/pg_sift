@@ -6,6 +6,9 @@
 //! `sift-agg-*`, and `sift-col-am` (`src/col/api/`).
 
 pub mod agg_join;
+pub mod card_abi_types;
+pub mod f1_abi_types;
+pub mod f1_store_abi_types;
 pub mod format;
 pub mod ident;
 pub mod journal;

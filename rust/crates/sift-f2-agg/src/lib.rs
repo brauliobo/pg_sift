@@ -11,6 +11,7 @@
 //! - `BatchCol::ElidedByZoneProof` + RAII `FilterAllTrueGuard` in [`scan::arms_sink`]
 //! - `Arc<DerivedListPart>` (`DerivedCubeBinding`) MVCC-validated sharing.
 
+pub mod abi_consts;
 pub mod agg_topn;
 pub mod card_fold;
 pub mod col_delta;
@@ -20,13 +21,18 @@ pub mod key_buf;
 pub mod map_preagg;
 pub mod pattern_match;
 pub mod preagg;
+pub mod preagg_abi_types;
 pub mod preagg_pred;
 pub mod proj;
 pub mod scan;
 pub mod scope;
+pub mod sink_slice_consts;
+pub mod two_abi_consts;
+pub mod two_abi_types;
 pub mod two_preagg;
 pub mod two_scope;
 pub mod unnest;
+pub mod unnest_run_consts;
 
 pub use proj::{ProjPredOp, SIFT_PROJ_VET_CACHE_SZ, sort_ios_type_ok};
 pub use two_preagg::SharedDimKey;

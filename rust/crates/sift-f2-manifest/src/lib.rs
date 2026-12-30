@@ -20,6 +20,7 @@ pub mod inspect;
 pub mod io;
 pub mod journal;
 pub use sift_f2_wire::le;
+pub mod col_delta_helpers;
 pub mod manifest;
 pub mod meta;
 pub mod owners;

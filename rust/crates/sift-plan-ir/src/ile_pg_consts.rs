@@ -1,0 +1,37 @@
+//! Pure-Rust inline-expression PostgreSQL node constants (`#![forbid(unsafe_code)]`).
+
+pub const TAG_SCALAR_ARRAY_OP: i32 = 9;
+pub const TAG_RESTRICTINFO: i32 = 20;
+pub const TAG_PLACEHOLDER_VAR: i32 = 24;
+pub const TAG_COERCE_VIA_IO: i32 = 30;
+pub const TAG_NEXT_VALUE_EXPR: i32 = 34;
+pub const TAG_INTLIST: i32 = 35;
+pub const TAG_OIDLIST: i32 = 36;
+pub const TAG_XIDLIST: i32 = 37;
+pub const TAG_SQL_VALUE_FUNC: i32 = 39;
+pub const TAG_STRING: i32 = 40;
+pub const TAG_PART_PRUNE_INFO: i32 = 43;
+pub const TAG_PART_REL_PRUNE_INFO: i32 = 44;
+pub const TAG_PART_PRUNE_STEP_OP: i32 = 45;
+pub const TAG_PART_PRUNE_STEP_COMBINE: i32 = 46;
+pub const TAG_BITMAPSET: i32 = 47;
+pub const TAG_INTEGER: i32 = 48;
+pub const TAG_FLOAT: i32 = 49;
+pub const TAG_BOOLEAN: i32 = 50;
+pub const TAG_BITSTRING: i32 = 51;
+pub const TAG_ALT_SUBPLAN: i32 = 22;
+pub const TAG_BITMAP_HEAP_PATH: i32 = 62;
+pub const TAG_BOOL_TEST: i32 = 8;
+pub const TAG_CASE_EXPR: i32 = 10;
+pub const TAG_CUSTOM_PATH: i32 = 76;
+pub const TAG_INDEX_ONLY_SCAN: i32 = 79;
+pub const TAG_INDEX_PATH: i32 = 61;
+pub const TAG_INDEX_SCAN: i32 = 78;
+pub const TAG_JSON_EXPR: i32 = 31;
+pub const TAG_NEST_PATH: i32 = 73;
+pub const TAG_PROJECTION_PATH: i32 = 64;
+pub const TAG_QUERY: i32 = 17;
+pub const TAG_RANGETBLREF: i32 = 15;
+pub const TAG_SEQ_SCAN: i32 = 77;
+pub const TAG_SUBPLAN: i32 = 21;
+pub const TAG_WINFUNC: i32 = 13;

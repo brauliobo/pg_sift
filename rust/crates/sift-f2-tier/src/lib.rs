@@ -27,6 +27,7 @@ pub mod nvmeseg;
 pub mod obj;
 pub mod policy;
 pub mod prefetch;
+pub mod refs_cache;
 pub mod s3;
 pub mod sigv4;
 pub mod step;

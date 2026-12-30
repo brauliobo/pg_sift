@@ -5,6 +5,10 @@ use super::{
 use crate::{SiftSegEntry, SiftTermInfo};
 use core::ffi::{c_int, c_void};
 use sift_abi::ffi::CSiftSectionRef;
+pub use sift_bm25::seg_abi_types::{
+    CSiftAttrColHdr, CSiftAttrDirEntry, CSiftAttrRef, CSiftDocSBRef, CSiftFieldDlRef,
+    CSiftLive2HeaderData, CSiftLive2RegionRef,
+};
 use sift_pg_core::bm25::simd::SiftGrp;
 #[cfg(feature = "host-embed")]
 pub type CBuffer = *mut c_void;
@@ -37,44 +41,6 @@ pub struct CSiftScoreRef {
     pub avgdl_ref: [f32; SIFT_MAX_FIELDS],
 }
 pub use sift_pg_base::abi::engine::CSiftSpoolPool;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftDocSBRef {
-    pub sb: u32,
-    pub ndocs: u32,
-    pub off: u64,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftAttrRef {
-    pub off: u64,
-    pub len: u32,
-    pub reserved: u32,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftAttrColHdr {
-    pub base: i64,
-    pub unk: u64,
-    pub reserved: u32,
-    pub width: u8,
-    pub flags: u8,
-    pub pad: u16,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftAttrDirEntry {
-    pub rf: CSiftAttrRef,
-    pub zone: CSiftAttrColHdr,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftFieldDlRef {
-    pub off: u64,
-    pub len: u32,
-    pub dlcode: u8,
-    pub pad: [u8; 3],
-}
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftFieldDlTrailer {
@@ -206,28 +172,10 @@ pub struct CDocMap {
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftLive2HeaderData {
-    pub nsb: u32,
-    pub ndead: u32,
-    pub dead_dl: u64,
-    pub nslots: u32,
-    pub tbl_ndead: u32,
-    pub reg_off: u64,
-    pub rows_off: u64,
-    pub tbl_off: u64,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftLive2RegionData {
     pub w: u32,
     pub np: u32,
     pub pages: [u64; SIFT_PAGEMASK_WORDS],
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftLive2RegionRef {
-    pub after: u32,
-    pub end: u64,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

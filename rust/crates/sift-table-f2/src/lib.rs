@@ -3,6 +3,7 @@
 pub mod blob;
 pub mod col_delta;
 pub mod lock;
+pub mod manifest_abi_types;
 pub mod options;
 pub mod pending_probe;
 pub mod row;

@@ -7,6 +7,8 @@ pub(crate) use crate::runtime::maint::sched::{
 };
 use core::mem::{offset_of, size_of};
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
+pub use sift_maint::maint_shm_consts::*;
+pub use sift_maint::maint_shm_types::{CMaintRecent, CMaintStats, CMaintTicket};
 use sift_maint::types::{MAINT_SLOTS, MAX_WORKERS, PacerTier};
 pub use sift_pg_agg_abi::sys::shm_maint::{
     SIFT_MAINT_DEFER_STARVE_US, SIFT_MAINT_OUTCOMES, SIFT_SLOT_QUEUED, SIFT_TIER_P2,
@@ -74,42 +76,13 @@ pub const SIFT_MK_TAIL_SHRINK: u32 = 8;
 pub const SIFT_MK_COMPACT_L2_UINT: u32 = sift_pg_base::abi::consts::SIFT_MK_COMPACT_L2 as u32;
 pub use SIFT_MK_COMPACT_L2_UINT as SIFT_MK_COMPACT_L2;
 pub const SIFT_MK_L0_SETTLE: u32 = 13;
-pub const SIFT_SLOT_FREE: u8 = 0;
-pub const SIFT_SLOT_CLAIMED: u8 = 2;
 pub const SIFT_TIER_P0_UINT: u32 = sift_pg_base::abi::consts::SIFT_TIER_P0 as u32;
 pub use SIFT_TIER_P0_UINT as SIFT_TIER_P0;
 pub const SIFT_TIER_P1_UINT: u32 = sift_pg_base::abi::consts::SIFT_TIER_P1 as u32;
 pub use SIFT_TIER_P1_UINT as SIFT_TIER_P1;
 pub const SIFT_TIER_P3_UINT: u32 = sift_pg_base::abi::consts::SIFT_TIER_P3 as u32;
 pub use SIFT_TIER_P3_UINT as SIFT_TIER_P3;
-pub const SIFT_PHASE_QUEUED: u8 = 0;
-pub const SIFT_PHASE_SCAN: u8 = 1;
-pub const SIFT_PHASE_TRUNCATE: u8 = 4;
-pub const SIFT_PHASE_SCOPE_REFRESH: u8 = 11;
-pub const SIFT_ENQ_QUEUED: u32 = 0;
-pub const SIFT_ENQ_COALESCED: u32 = 1;
-pub const SIFT_ENQ_UPGRADED: u32 = 2;
-pub const SIFT_ENQ_EVICTED: u32 = 3;
-pub const SIFT_ENQ_FULL: u32 = 4;
-pub const SIFT_ENQ_UNAVAILABLE: u32 = 5;
-pub const SIFT_SKIP_UNSETTLED_DV: u32 = 3;
-pub const SIFT_SKIP_DB_CONNECT_BACKOFF: u32 = 5;
-pub const SIFT_SKIP_STORAGE_BACKPRESSURE: u32 = 10;
-pub const SIFT_SKIP_INSUFFICIENT_RELOC_SPACE: u32 = 11;
-pub const SIFT_SKIP_SNAPSHOT_HELD: u32 = 12;
-pub const SIFT_SKIP_DEP_QUARANTINED: u32 = 13;
-pub const SIFT_SKIP_UNSUPPORTED_CAP: u32 = 14;
-pub const SIFT_SKIP_BUDGET_EXHAUSTED: u32 = 17;
-pub const SIFT_SKIP_DEBOUNCE: u32 = 19;
-pub const SIFT_SKIP_PEER: u32 = 20;
-pub const SIFT_SKIP_N: u32 = 21;
 pub const SIFT_MAINT_MODE_LOCAL: u32 = 1;
-pub const SIFT_KICK_NONE: u32 = 0;
-pub const SIFT_KICK_WOKE: u32 = 1;
-pub const SIFT_KICK_NOSLOT: u32 = 3;
-pub const SIFT_KICK_DEFERRED: u32 = 4;
-pub const SIFT_MPOOL_FAST: u8 = 0;
-pub const SIFT_MPOOL_HEAVY: u8 = 1;
 pub use sift_pg_f2_storage::host::CRefreshPolicy;
 const _: () = assert!(size_of::<CRefreshPolicy>() == 32);
 pub use sift_pg_f2_storage::host::CMaintPartKey8;
@@ -168,24 +141,7 @@ pub struct CMaintTally {
     pub _pad: [u8; 7],
 }
 const _: () = assert!(size_of::<CMaintTally>() == 56);
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CMaintRecent {
-    pub db: u32,
-    pub rel: u32,
-    pub at: i64,
-    pub kind: u32,
-    pub skip: u32,
-}
 const _: () = assert!(size_of::<CMaintRecent>() == 24);
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CMaintTicket {
-    pub worker: i32,
-    pub generation: u16,
-    pub pool: u8,
-    pub session_launched: u8,
-}
 const _: () = assert!(size_of::<CMaintTicket>() == 8);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -204,21 +160,6 @@ pub struct CMaintRefused {
     pub part_key: CMaintPartKey8,
 }
 const _: () = assert!(size_of::<CMaintRefused>() == 88);
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CMaintStats {
-    pub enqueued: u64,
-    pub coalesced: u64,
-    pub upgraded: u64,
-    pub evicted: u64,
-    pub overflowed: u64,
-    pub claimed: u64,
-    pub completed: u64,
-    pub reclaimed: u64,
-    pub spawned: u64,
-    pub spawn_failed: u64,
-    pub lease_lapsed: u64,
-}
 const _: () = assert!(size_of::<CMaintStats>() == 88);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

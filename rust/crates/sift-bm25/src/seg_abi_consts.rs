@@ -1,0 +1,40 @@
+//! Pure-Rust BM25 segment ABI constants (`#![forbid(unsafe_code)]`).
+
+use core::ffi::c_int;
+
+pub const SIFT_MAX_BM25_FIELDS: usize = 16;
+pub const SIFT_SEGFMT_RANKBITS: u8 = 1;
+pub const SIFT_SEGFMT_LIVEROWS: u8 = 2;
+pub const SIFT_SEGFMT_PACKED: u8 = 3;
+pub const SIFT_SEGFMT_POSBLK: u8 = 4;
+pub const SIFT_SEGFMT_ATTR: u8 = 5;
+pub const SIFT_SEGFMT_FIELDDL: u8 = 6;
+pub const SIFT_SEGFMT_FIELDLIVE: u8 = 9;
+pub const SIFT_SEGFMT_F21: u8 = 10;
+pub const SIFT_SEC_DOCMAP: usize = 0;
+pub const SIFT_SEC_POSTINGS: usize = 1;
+pub const SIFT_ATTR_NOROWS: u8 = 1;
+pub const SIFT_ATTR_NOUNK: u8 = 2;
+pub const SIFT_ATTR_MAXWIDTH: u8 = 56;
+pub const SIFT_ATTR_RAW: u8 = 64;
+pub const SIFT_ATTR_ZONES: u32 = 1 << 31;
+pub const SIFT_ATTR_HAS_FIELDDL: u32 = 1 << 30;
+pub const SIFT_FIELDDL_MAGIC: u32 = 0x4644_4C32;
+pub const SIFT_AV_VALUE: u8 = 0;
+pub const SIFT_AV_NULL: u8 = 1;
+pub const SIFT_AV_UNKNOWN: u8 = 2;
+pub const SIFT_AT_EQ: c_int = 0;
+pub const SIFT_AT_NE: c_int = 1;
+pub const SIFT_AT_LT: c_int = 2;
+pub const SIFT_AT_LE: c_int = 3;
+pub const SIFT_AT_GT: c_int = 4;
+pub const SIFT_AT_GE: c_int = 5;
+pub const SIFT_AT_IN: c_int = 6;
+pub const SIFT_AT_NOT_IN: c_int = 7;
+pub const SIFT_AT_ISNULL: c_int = 8;
+pub const SIFT_AT_NOTNULL: c_int = 9;
+pub const SIFT_DOCDIR_WINDOW: u32 = 64;
+pub const SIFT_DOCDIR_RANKS: u32 = 64;
+pub const SIFT_DIRTY_WINDOW: u32 = 256;
+pub const SIFT_DL_CODE_SHIFT: u32 = 30;
+pub const SIFT_SEGCACHE_ATTRDIR: c_int = 2;

@@ -9,23 +9,13 @@ use crate::f2::cube::{palloc, palloc_huge, pfree};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_f2_cube::pairmap::{CsrPairMapView, PairLike, build_csr, sort_dedup_keys};
+use sift_f2_cube::pairmap::{CsrPairMapView, build_csr, sort_dedup_keys};
 pub(crate) mod diff;
 pub(crate) use diff::{
     sift_rs_f2a_spm_diff, sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners, sift_rs_f2a_spm_owns_key,
     sift_rs_f2a_spm_primary_key, sift_rs_f2a_spm_range_hits, sift_spm_cluster_auto,
     sift_spm_first_multi, sift_spm_has_repeat, spm_next_res,
 };
-impl PairLike for SiftScopeMemberKeyC {
-    #[inline]
-    fn member(&self) -> i64 {
-        self.member
-    }
-    #[inline]
-    fn key(&self) -> i64 {
-        self.key
-    }
-}
 pub(super) fn csr_view<'a>(pm: &'a SiftScopePairMapC) -> CsrPairMapView<'a> {
     unsafe {
         let scope_keys = if pm.nkeys == 0 || pm.scope_keys.is_null() {

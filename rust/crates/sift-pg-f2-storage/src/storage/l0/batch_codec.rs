@@ -1,6 +1,9 @@
 use crate::f2::storage::abi::base::{
     PG_MAX_ALLOC_SIZE, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_GRANULE_ROWS,
 };
+use crate::f2::storage::abi::consts::{
+    SIFT_L0_BATCH_HDR_SIZE, SIFT_L0_BATCH_ROW_COMPACT, SIFT_L0_COMPACT_HDR,
+};
 use crate::f2::storage::abi::structs::{CSiftPartSpec, CSiftRowBuf};
 use crate::f2::storage::common::corrupt_err;
 use core::ffi::{c_char, c_int, c_void};
@@ -9,14 +12,12 @@ use sift_abi::HostRel;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
-const CELL_VALUE: u8 = 0;
-const CELL_NULL: u8 = 1;
-const CELL_TAGGED: u8 = 2;
-const CELL_VALUE_TAGGED: u8 = 3;
-use crate::f2::storage::abi::consts::{SIFT_L0_BATCH_HDR_SIZE, SIFT_L0_COMPACT_HDR};
 const SIFT_L0_COMPACT_ROWS: c_int = 16;
-use crate::f2::storage::abi::consts::SIFT_L0_BATCH_ROW_COMPACT;
-const CELL_BYTES_MAX: u64 = 22;
+pub use sift_f2_l0::batch_wire::{
+    CELL_BYTES_MAX, CELL_NULL, CELL_TAGGED, CELL_VALUE, CELL_VALUE_TAGGED, cell_state_of,
+    count_top_cols, get_varint, put_varint, rb_is_child, skip_cell_wire, take_slice, unzigzag,
+    zigzag,
+};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CCell {
@@ -52,61 +53,8 @@ use crate::f2::storage::root::stor::{
     sift_f2d_make_strinfo_bytes_try, sift_f2d_phase_stage_decode,
 };
 #[inline]
-const fn zigzag(v: i64) -> u64 {
-    ((v << 1) ^ (v >> 63)) as u64
-}
-#[inline]
-pub const fn unzigzag(v: u64) -> i64 {
-    ((v >> 1) as i64) ^ (-((v & 1) as i64))
-}
-#[inline]
-pub fn put_varint(buf: &mut Vec<u8>, mut v: u64) {
-    while v >= 0x80 {
-        buf.push(((v as u8) & 0x7F) | 0x80);
-        v >>= 7;
-    }
-    buf.push(v as u8);
-}
-fn get_varint(data: &[u8], pos: &mut usize) -> Result<u64, sift_host::SiftError> {
-    let mut v = 0u64;
-    for (step, &b) in data[*pos..].iter().enumerate() {
-        let shift = step * 7;
-        if shift >= 64 {
-            break;
-        }
-        v |= u64::from(b & 0x7F) << shift;
-        if (b & 0x80) == 0 {
-            *pos += step + 1;
-            return Ok(v);
-        }
-    }
-    Err(corrupt_err(
-        "sift: a compact slab batch ends inside a number",
-    ))
-}
-fn take_slice<'a>(
-    data: &'a [u8],
-    pos: &mut usize,
-    n: usize,
-) -> Result<&'a [u8], sift_host::SiftError> {
-    if n > data.len() - *pos {
-        return Err(corrupt_err(
-            "sift: a compact slab batch ends inside a value",
-        ));
-    }
-    let s = &data[*pos..*pos + n];
-    *pos += n;
-    Ok(s)
-}
-#[inline]
 fn cell_state(c: &CCell) -> u8 {
-    if c.isnull {
-        if c.tag != 0 { CELL_TAGGED } else { CELL_NULL }
-    } else if c.tag != 0 {
-        CELL_VALUE_TAGGED
-    } else {
-        CELL_VALUE
-    }
+    cell_state_of(c.isnull, c.tag)
 }
 fn rowbuf_cell(rb: &CSiftRowBuf, c: usize, idx: usize) -> CCell {
     unsafe {
@@ -220,40 +168,21 @@ fn get_cell(
     }
     Ok(c)
 }
+#[inline]
 fn skip_cell(
     data: &[u8],
     pos: &mut usize,
     kind: i32,
     state: u8,
 ) -> Result<(), sift_host::SiftError> {
-    if state > CELL_VALUE_TAGGED {
-        return Err(corrupt_err(format!(
-            "sift: a compact slab batch holds a cell of state {state}"
-        )));
-    }
-    if state == CELL_TAGGED || state == CELL_VALUE_TAGGED {
-        let _ = take_slice(data, pos, 1)?;
-        let len = get_varint(data, pos)?;
-        if len > 0 {
-            let _ = take_slice(data, pos, (len - 1) as usize)?;
-        }
-    }
-    if state == CELL_NULL || state == CELL_TAGGED {
-        return Ok(());
-    }
-    if kind == (SIFT_CELL_INT as i32) {
-        let _ = get_varint(data, pos)?;
-    } else if kind == (SIFT_CELL_F8 as i32) {
-        let _ = take_slice(data, pos, 8)?;
-    } else {
-        let len = get_varint(data, pos)? as usize;
-        let _ = take_slice(data, pos, len)?;
-    }
-    Ok(())
-}
-#[inline]
-fn rb_is_child(parent: &[i16], c: usize) -> bool {
-    !parent.is_empty() && parent[c] >= 0
+    skip_cell_wire(
+        data,
+        pos,
+        kind,
+        SIFT_CELL_INT as i32,
+        SIFT_CELL_F8 as i32,
+        state,
+    )
 }
 fn compact_bytes_bound(rb: &CSiftRowBuf, from: usize, to: usize) -> u64 {
     unsafe {
@@ -283,10 +212,6 @@ fn compact_bytes_bound(rb: &CSiftRowBuf, from: usize, to: usize) -> u64 {
         }
         bytes
     }
-}
-#[inline]
-fn count_top_cols(parent: &[i16], ncols: usize) -> usize {
-    ncols - parent.iter().filter(|&&g| g >= 0).count()
 }
 fn encode_compact_buf(rb: &CSiftRowBuf, from: usize, to: usize) -> Vec<u8> {
     unsafe {

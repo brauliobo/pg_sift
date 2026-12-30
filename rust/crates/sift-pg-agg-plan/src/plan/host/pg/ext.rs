@@ -1,23 +1,14 @@
 use super::*;
 use core::ffi::c_void;
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApExpressionInfo {
-    pub(crate) ty: u64,
-    pub(crate) collation: u64,
-    pub(crate) input_collation: u64,
-    pub(crate) typmod: i64,
-}
+pub(crate) use sift_plan_ir::pg_ext_types::{
+    ApAggregate, ApAttrType, ApClass, ApColumnStats, ApConstant, ApConstraint, ApDisabled,
+    ApDouble, ApEqualityOperator, ApEvalValue, ApExpressionInfo, ApHashOperators, ApIndex,
+    ApInteger, ApIntervalBounds, ApJoinSupport, ApJsonSizes, ApNumericKey, ApPageCosts, ApPathArgs,
+    ApPathNext, ApPathPrefix, ApProcedure, ApQualCost, ApRangeBounds, ApRangeDates, ApRecordValue,
+    ApRestrictionStats, ApSortCost, ApSortOperators, ApTimestampBounds, ApTransaction,
+    ApTypeLayout, ApVariableRange,
+};
 pg_call!(expression_info, sift_ap_expression_info, (node: Ptr), ApExpressionInfo);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApTypeLayout {
-    pub(crate) byval: u64,
-    pub(crate) align: u64,
-    pub(crate) collation: u64,
-    pub(crate) len: i64,
-    pub(crate) width: i64,
-}
 pg_call!(type_layout, sift_ap_type_layout, (oid:u32), ApTypeLayout);
 pg_direct!(pub(crate) type_base(oid: u32) -> u64 => u64::from(sift_pg_agg_abi::externs::getBaseType(oid)));
 pg_direct!(pub(crate) type_element(oid: u32) -> u64 => u64::from(externs::get_element_type(oid)));
@@ -33,36 +24,9 @@ pg_direct!(pub(crate) deterministic(oid: u32) -> u64 => u64::from(sift_pg_agg_ab
 pg_call!(btree_class, sift_ap_btree_class, (oid:u32), u64);
 pg_call!(btree_family, sift_ap_btree_family, (oid:u32), u64);
 pg_direct!(pub(crate) opclass_family(oid: u32) -> u64 => u64::from(externs::get_opclass_family(oid)));
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApSortOperators {
-    pub(crate) sort: u64,
-    pub(crate) eq: u64,
-    pub(crate) hashable: u64,
-}
 pg_call!(sort_operators, sift_ap_sort_operators, (ty:u64, ordering:u64, equality:u64), ApSortOperators);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApEqualityOperator {
-    pub(crate) eq: u64,
-    pub(crate) reverse: u64,
-}
 pg_call!(equality_operator, sift_ap_equality_operator, (ordering:u64), ApEqualityOperator);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApJoinSupport {
-    pub(crate) flags: u64,
-    pub(crate) lhs: u64,
-    pub(crate) rhs: u64,
-}
 pg_call!(join_support, sift_ap_join_support, (op:u64, ty:u64), ApJoinSupport);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApHashOperators {
-    pub(crate) compatible: u64,
-    pub(crate) lhs: u64,
-    pub(crate) rhs: u64,
-}
 pg_call!(hash_operators, sift_ap_hash_operators, (op:u64), ApHashOperators);
 #[repr(C)]
 #[derive(Default)]
@@ -94,13 +58,6 @@ pg_direct!(pub(crate) in_family(left: u64, right: u64) -> u64 => u64::from(exter
 pg_call!(compatible_equality, sift_ap_compatible_equality, (left:u64, right:u64), u64);
 pg_call!(family_member, sift_ap_family_member, (family:u64, lhs:u64, rhs:u64, number:i64), u64);
 pg_direct!(pub(crate) family_proc(family: u64, lhs: u64, rhs: u64, number: i64) -> u64 => u64::from(server::get_opfamily_proc(family as u32, lhs as u32, rhs as u32, number as i16)));
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApAttrType {
-    pub(crate) ty: u64,
-    pub(crate) collation: u64,
-    pub(crate) typmod: i64,
-}
 pg_direct!(pub(crate) attribute_layout(oid: u64, attno: i64) -> ApAttrType => {
     let (mut ty, mut typmod, mut coll) = (0u32, 0i32, 0u32);
     server::get_atttypetypmodcoll(oid as u32, attno as i16, &raw mut ty, &raw mut typmod, &raw mut coll);
@@ -121,13 +78,6 @@ pub(crate) struct ApTypeCache {
     pub(crate) input_type: u64,
 }
 pg_call!(type_cache, sift_ap_type_cache, (oid:u64, flags:i64), ApTypeCache);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApConstraint {
-    pub(crate) ok: u64,
-    pub(crate) family: u64,
-    pub(crate) collation: u64,
-}
 pg_call!(constraint_info, sift_ap_constraint_info, (foreign_key:i64, oid:u64, attno:i64, ref_oid:u64, ref_attno:i64, op:u64, family:u64, collation:u64), ApConstraint);
 pg_action!(attribute_statistics, sift_ap_attribute_statistics, (entry:Ptr, data:Ptr, attno:i64));
 pg_direct!(pub(crate) attribute_type(oid: u64, attno: i64) -> u64 => u64::from(externs::get_atttype(oid as u32, attno as i16)));
@@ -148,56 +98,11 @@ pg_call!(relation_indexes, sift_ap_relation_indexes, (rel:Ptr), Ptr);
 pg_call!(index_predicate, sift_ap_index_predicate, (rel:Ptr), Ptr);
 pg_call!(column_default, sift_ap_column_default, (rel:Ptr, attno:i64), Ptr);
 pg_direct!(pub(crate) attribute_number(oid: u64, name: Ptr) -> u64 => i64::from(externs::get_attnum(oid as u32, name.cast())) as u64);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApProcedure {
-    pub(crate) found: u64,
-    pub(crate) flags: u64,
-    pub(crate) namespace: u64,
-    pub(crate) json_builder: u64,
-    pub(crate) series: u64,
-}
 pg_call!(lookup_procedure, sift_ap_lookup_procedure, (oid:u64), ApProcedure);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApAggregate {
-    pub(crate) found: u64,
-    pub(crate) transition: u64,
-    pub(crate) internal: u64,
-    pub(crate) cost: f64,
-}
 pg_call!(lookup_aggregate, sift_ap_lookup_aggregate, (oid:u64, root:Ptr), ApAggregate);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApClass {
-    pub(crate) found: u64,
-    pub(crate) am: u64,
-    pub(crate) tablespace: u64,
-    pub(crate) pages: f64,
-    pub(crate) tuples: f64,
-}
 pg_call!(lookup_class, sift_ap_lookup_class, (oid:u64), ApClass);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApIndex {
-    pub(crate) found: u64,
-    pub(crate) flags: u64,
-    pub(crate) relation: u64,
-    pub(crate) keys: i64,
-    pub(crate) attributes: i64,
-    pub(crate) first: i64,
-    pub(crate) key: i64,
-}
 pg_call!(lookup_index, sift_ap_lookup_index, (oid:u64, att:i64), ApIndex);
 pg_call!(lookup_not_null, sift_ap_lookup_not_null, (oid:u64, att:i64), u64);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApColumnStats {
-    pub(crate) found: u64,
-    pub(crate) nan: u64,
-    pub(crate) distinct_count: f64,
-    pub(crate) width: f64,
-}
 pg_call!(lookup_column_stats, sift_ap_lookup_column_stats, (oid:u64, att:i64, ty:u64), ApColumnStats);
 pg_call!(index_am, sift_ap_index_am, (name:Ptr, len:u64), u64);
 pg_call!(qualified_name, sift_ap_qualified_name, (oid:u64), Ptr);
@@ -208,19 +113,7 @@ pg_direct!(pub(crate) clauselist_selectivity(root: Ptr, clauses: Ptr, rel: i64, 
 pg_call!(clause_selectivity, sift_ap_clause_selectivity, (root:Ptr, clauses:Ptr, rel:i64, join_type:i64, join_info:Ptr), f64);
 pg_nothrow!(pub(crate) clamp_rows(rows: f64) -> f64 => externs::clamp_row_est(rows));
 pg_direct!(pub(crate) estimate_groups(root: Ptr, expressions: Ptr, rows: f64) -> f64 => server::estimate_num_groups(root.cast(), expressions.cast(), rows, ptr::null_mut(), ptr::null_mut()));
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApQualCost {
-    pub(crate) startup: f64,
-    pub(crate) per_tuple: f64,
-}
 pg_call!(qual_cost, sift_ap_qual_cost, (qual:Ptr, root:Ptr, is_list:i64), ApQualCost);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApPageCosts {
-    pub(crate) random: f64,
-    pub(crate) sequential: f64,
-}
 pg_call!(page_costs, sift_ap_page_costs, (oid:u64), ApPageCosts);
 pg_action!(free_stats_slot, sift_ap_free_stats_slot, (slot:Ptr));
 #[repr(C)]
@@ -236,35 +129,9 @@ pub(crate) struct ApVariableStats {
     pub(crate) value: f64,
 }
 pg_call!(variable_stats, sift_ap_variable_stats, (root:Ptr, node:Ptr, kind:i64, initial:f64), ApVariableStats);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApRestrictionStats {
-    pub(crate) found: u64,
-    pub(crate) has_stats: u64,
-}
 pg_call!(restriction_stats, sift_ap_restriction_stats, (root:Ptr, node:Ptr, rel:i64), ApRestrictionStats);
 pg_call!(mcv_hit, sift_ap_mcv_hit, (root:Ptr, node:Ptr, rel:i64), u64);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApVariableRange {
-    pub(crate) found: u64,
-    pub(crate) default_estimate: u64,
-    pub(crate) lo: i64,
-    pub(crate) hi: i64,
-    pub(crate) distinct_count: f64,
-}
 pg_call!(variable_range, sift_ap_variable_range, (root:Ptr, node:Ptr, unique_only:u64), ApVariableRange);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApConstant {
-    pub(crate) is_null: u64,
-    pub(crate) ty: u64,
-    pub(crate) value: u64,
-    pub(crate) finite: u64,
-    pub(crate) date_or_sign: u64,
-    pub(crate) months_days: u64,
-    pub(crate) time: u64,
-}
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct ApPacked {
@@ -312,25 +179,6 @@ pub(crate) struct ApArrayValues {
 pg_call!(array_values, sift_ap_array_values, (array:Ptr, ty:u64, len:i64, byval:i64, align:i64), ApArrayValues);
 #[repr(C)]
 #[derive(Default)]
-pub(crate) struct ApInteger {
-    pub(crate) exact: u64,
-    pub(crate) integer: i64,
-}
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApDouble {
-    pub(crate) finite: u64,
-    pub(crate) value: f64,
-}
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApTimestampBounds {
-    pub(crate) lo: u64,
-    pub(crate) hi: u64,
-    pub(crate) next: u64,
-}
-#[repr(C)]
-#[derive(Default)]
 pub(crate) struct ApEvaluation {
     pub(crate) ok: u64,
     pub(crate) node: Ptr,
@@ -343,19 +191,6 @@ pub(crate) struct ApStep {
     pub(crate) node: Ptr,
     pub(crate) next: u64,
 }
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApIntervalBounds {
-    pub(crate) ok: u64,
-    pub(crate) lo: i64,
-    pub(crate) hi: i64,
-}
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApNumericKey {
-    pub(crate) key: u64,
-    pub(crate) lo: i64,
-}
 pg_call!(construct_array, sift_ap_construct_array, (values:Ptr, nulls:Ptr, ty:u64, layout:u64, count:i64, len:i64), Ptr);
 pg_call!(exact_integer, sift_ap_exact_integer, (value:Ptr), ApInteger);
 pg_call!(finite_double, sift_ap_finite_double, (value:Ptr), ApDouble);
@@ -367,28 +202,6 @@ pg_call!(evaluate_node, sift_ap_evaluate_node, (kind:i64, node:Ptr), ApEvaluatio
 pg_call!(evaluate_step, sift_ap_evaluate_step, (flags:u64, temporal:i64, start:Ptr, end:Ptr, step:Ptr), ApStep);
 pg_call!(interval_bounds, sift_ap_interval_bounds, (node:Ptr), ApIntervalBounds);
 pg_call!(numeric_key, sift_ap_numeric_key, (value:u64, nearest:u64, digits:i64), ApNumericKey);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApRangeBounds {
-    pub(crate) flags: u64,
-    pub(crate) lo: u64,
-    pub(crate) hi: u64,
-}
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApRangeDates {
-    pub(crate) valid: u64,
-    pub(crate) lo: f64,
-    pub(crate) hi: f64,
-}
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApTransaction {
-    pub(crate) subclass: u64,
-    pub(crate) user_id: u64,
-    pub(crate) finite: u64,
-    pub(crate) timestamp: u64,
-}
 pg_call!(range_empty, sift_ap_range_empty, (value:u64), u64);
 pg_call!(make_range, sift_ap_make_range, (cache:Ptr, lower:u64, upper:u64, flags:u64), u64);
 pg_call!(range_bounds, sift_ap_range_bounds, (ty:u64, value:u64), ApRangeBounds);
@@ -433,13 +246,6 @@ pub(crate) struct ApJsonPush {
     pub(crate) pairs: i64,
 }
 pg_call!(json_push, sift_ap_json_push, (build:Ptr, token:i64, value:Ptr), ApJsonPush);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApJsonSizes {
-    pub(crate) value: u64,
-    pub(crate) build: u64,
-    pub(crate) item: u64,
-}
 pg_call!(json_sizes, sift_ap_json_sizes, (), ApJsonSizes);
 #[repr(C)]
 #[derive(Default)]
@@ -459,21 +265,8 @@ pg_call!(json_iter, sift_ap_json_iter, (root:Ptr), Ptr);
 pg_call!(json_datum, sift_ap_json_datum, (value:Ptr), u64);
 pg_call!(json_literal, sift_ap_json_literal, (value:Ptr, lit:Ptr), u64);
 pg_call!(path_init, sift_ap_path_init, (path:Ptr, item:Ptr), i64);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApPathNext {
-    pub(crate) current: i64,
-    pub(crate) found: u64,
-    pub(crate) kind: i64,
-}
 pg_call!(path_next, sift_ap_path_next, (item:Ptr, next:Ptr), ApPathNext);
 pg_call!(path_arg, sift_ap_path_arg, (item:Ptr, arg:Ptr), i64);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApPathArgs {
-    pub(crate) lhs: i64,
-    pub(crate) rhs: i64,
-}
 pg_call!(path_args, sift_ap_path_args, (item:Ptr, lhs:Ptr, rhs:Ptr), ApPathArgs);
 #[repr(C)]
 #[derive(Default)]
@@ -542,12 +335,6 @@ pub(crate) fn nonjunk_count(targets: Ptr) -> Result<u64, SiftError> {
 pg_call!(group_sets, sift_ap_group_sets, (sets:Ptr, distinct:u64, limit:i64), Ptr);
 pg_call!(group_clause, sift_ap_group_clause, (refno:u64, clauses:Ptr), Ptr);
 pg_call!(deparse, sift_ap_deparse, (expr:Ptr, oid:u64, prefix:u64, implicit:u64), Ptr);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApPathPrefix {
-    pub(crate) contained: u64,
-    pub(crate) prefix: i64,
-}
 pg_call!(pathkeys_prefix, sift_ap_pathkeys_prefix, (keys:Ptr, other:Ptr), ApPathPrefix);
 pg_call!(equivalent_members, sift_ap_equivalent_members, (group:Ptr, relid:i64), Ptr);
 pg_direct!(pub(crate) explain_text(state: Ptr, key: Ptr, value: Ptr) -> () => server::ExplainPropertyText(key.cast(), value.cast(), state.cast()));
@@ -583,12 +370,6 @@ pg_call!(index_operand, sift_ap_index_operand, (index:Ptr, expr:Ptr, column:i64)
 pg_call!(parallel_inner, sift_ap_parallel_inner, (paths:Ptr), Ptr);
 pg_call!(compare_total, sift_ap_compare_total, (lhs:Ptr, rhs:Ptr), i64);
 pg_call!(compare_startup, sift_ap_compare_startup, (lhs:Ptr, rhs:Ptr, fractional:u64, fraction:f64), i64);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApSortCost {
-    pub(crate) startup: f64,
-    pub(crate) total: f64,
-}
 pg_call!(sort_cost, sift_ap_sort_cost, (root:Ptr, input:f64, rows:f64, width:i64, comparison:f64, memory:i64, limit:f64), ApSortCost);
 pg_call!(disabled_sort_cost, sift_ap_disabled_sort_cost, (), f64);
 pg_call!(unique_path, sift_ap_unique_path, (root:Ptr, rel:Ptr, path:Ptr, info:Ptr), Ptr);
@@ -597,12 +378,6 @@ pg_call!(float_node, sift_ap_float_node, (value:f64), Ptr);
 pg_call!(join_callback, sift_ap_join_callback, (index:u64), Ptr);
 pg_action!(left_join_paths, sift_ap_left_join_paths, (planner:Ptr, left_rel:Ptr, right_rel:Ptr, info:Ptr, ids:Ptr));
 pg_action!(materialize_paths, sift_ap_materialize_paths, (planner:Ptr, join_rel:Ptr, inner_rel:Ptr, extra:Ptr, kind:u64, paths:Ptr, count:i64));
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApDisabled {
-    pub(crate) more: u64,
-    pub(crate) less: u64,
-}
 pg_action!(count_join, sift_ap_count_join, ());
 pg_call!(disabled_nodes, sift_ap_disabled_nodes, (path:Ptr), u64);
 pg_call!(compare_disabled, sift_ap_compare_disabled, (lhs:Ptr, rhs:Ptr), ApDisabled);
@@ -623,12 +398,6 @@ pub(crate) struct ApRecordInput {
     pub(crate) value: u64,
 }
 pg_call!(record_input, sift_ap_record_input, (record:Ptr, text:Ptr, index:i64), ApRecordInput);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApRecordValue {
-    pub(crate) valid: u64,
-    pub(crate) value: u64,
-}
 pg_call!(record_value, sift_ap_record_value, (record:Ptr, value:u64), ApRecordValue);
 pg_call!(pipe_filter, sift_ap_pipe_filter, (pipe:Ptr, callback:Ptr, context:Ptr), Ptr);
 pg_action!(raise_error, sift_ap_raise_error, (error:Ptr));
@@ -665,13 +434,6 @@ pub(crate) struct ApProcNode {
     pub(crate) is_null: *mut c_void,
 }
 pg_call!(proc_node, sift_ap_proc_node, (state:Ptr), ApProcNode);
-#[repr(C)]
-#[derive(Default)]
-pub(crate) struct ApEvalValue {
-    pub(crate) value: u64,
-    pub(crate) is_null: u64,
-    pub(crate) ty: u64,
-}
 pg_call!(eval_switch, sift_ap_eval_switch, (expr:Ptr, context:Ptr), ApEvalValue);
 pg_call!(eval_expr, sift_ap_eval_expr, (expr:Ptr, context:Ptr), ApEvalValue);
 pg_call!(exec_qual, sift_ap_exec_qual, (expr:Ptr, context:Ptr, slot:Ptr), u64);

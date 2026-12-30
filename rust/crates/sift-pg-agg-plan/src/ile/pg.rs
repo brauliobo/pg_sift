@@ -9,6 +9,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_core::sys::crt::host_cb as native_ast;
+pub(crate) use sift_plan_ir::ile_pg_consts::*;
 pub type IleMutCb = unsafe extern "C" fn(
     node: *mut sift_abi::PgNode,
     ctx: *mut sift_abi::PgNode,
@@ -259,52 +260,8 @@ pub fn make_subquery_dim_rel(
 pub unsafe fn index_opt_keys<'a>(ptr: u64, len: usize) -> &'a [i32] {
     unsafe { crate::guard::opt_slice(u64_ptr::<i32>(ptr), len) }
 }
-pub const TAG_VAR: i32 = sift_pg_base::abi::consts::TAG_VAR_WORD as i32;
-pub const TAG_CONST: i32 = sift_pg_base::abi::consts::TAG_CONST_WORD as i32;
-pub const TAG_PARAM: i32 = sift_pg_base::abi::consts::TAG_PARAM_WORD as i32;
-pub const TAG_OPEXPR: i32 = sift_pg_base::abi::consts::TAG_OPEXPR_WORD as i32;
-pub const TAG_FUNCEXPR: i32 = sift_pg_base::abi::consts::TAG_FUNCEXPR_WORD as i32;
-pub const TAG_BOOLEXPR: i32 = sift_pg_base::abi::consts::TAG_BOOLEXPR_WORD as i32;
-pub const TAG_NULLTEST: i32 = sift_pg_base::abi::consts::TAG_NULLTEST_WORD as i32;
-pub const TAG_SCALAR_ARRAY_OP: i32 = 9;
-pub const TAG_RESTRICTINFO: i32 = 20;
-pub const TAG_PLACEHOLDER_VAR: i32 = 24;
-pub const TAG_COERCE_VIA_IO: i32 = 30;
-pub const TAG_NEXT_VALUE_EXPR: i32 = 34;
-pub const TAG_INTLIST: i32 = 35;
-pub const TAG_OIDLIST: i32 = 36;
-pub const TAG_XIDLIST: i32 = 37;
 pub use crate::plan::consts::TAG_LIST_INT as TAG_LIST;
-pub const TAG_SQL_VALUE_FUNC: i32 = 39;
-pub const TAG_STRING: i32 = 40;
-pub const TAG_PART_PRUNE_INFO: i32 = 43;
-pub const TAG_PART_REL_PRUNE_INFO: i32 = 44;
-pub const TAG_PART_PRUNE_STEP_OP: i32 = 45;
-pub const TAG_PART_PRUNE_STEP_COMBINE: i32 = 46;
-pub const TAG_BITMAPSET: i32 = 47;
-pub const TAG_INTEGER: i32 = 48;
-pub const TAG_FLOAT: i32 = 49;
-pub const TAG_BOOLEAN: i32 = 50;
-pub const TAG_BITSTRING: i32 = 51;
-pub const TAG_AGGREF: i32 = sift_pg_base::abi::consts::TAG_AGGREF_WORD as i32;
-pub const TAG_ALT_SUBPLAN: i32 = 22;
-pub const TAG_BITMAP_HEAP_PATH: i32 = 62;
-pub const TAG_BOOL_TEST: i32 = 8;
-pub const TAG_CASE_EXPR: i32 = 10;
-pub const TAG_COALESCE: i32 = sift_pg_base::abi::consts::TAG_COALESCE_WORD as i32;
-pub const TAG_CUSTOM_PATH: i32 = 76;
-pub const TAG_INDEX_ONLY_SCAN: i32 = 79;
-pub const TAG_INDEX_PATH: i32 = 61;
-pub const TAG_INDEX_SCAN: i32 = 78;
-pub const TAG_JSON_EXPR: i32 = 31;
-pub const TAG_NEST_PATH: i32 = 73;
-pub const TAG_PROJECTION_PATH: i32 = 64;
-pub const TAG_QUERY: i32 = 17;
-pub const TAG_RANGETBLREF: i32 = 15;
-pub const TAG_SEQ_SCAN: i32 = 77;
 pub use crate::plan::consts::TAG_SUBLINK_INT as TAG_SUBLINK;
-pub const TAG_SUBPLAN: i32 = 21;
-pub const TAG_WINFUNC: i32 = 13;
 use crate::plan::host::client::{fd_get, fd_set};
 use crate::plan::host::fields::*;
 pub(super) fn remap_var(
@@ -391,3 +348,12 @@ pub(super) fn raise_cte_level(rte: *mut sift_abi::PgNode, by: u64) {
 pub(super) fn set_join_quals(query: *mut sift_abi::PgNode, quals: *mut sift_abi::PgNode) {
     fd_set_ptr(fd_ptr(query, FD_QUERY_JOINTREE), FD_FROMEXPR_QUALS, quals);
 }
+pub const TAG_VAR: i32 = sift_pg_base::abi::consts::TAG_VAR_WORD as i32;
+pub const TAG_CONST: i32 = sift_pg_base::abi::consts::TAG_CONST_WORD as i32;
+pub const TAG_PARAM: i32 = sift_pg_base::abi::consts::TAG_PARAM_WORD as i32;
+pub const TAG_OPEXPR: i32 = sift_pg_base::abi::consts::TAG_OPEXPR_WORD as i32;
+pub const TAG_FUNCEXPR: i32 = sift_pg_base::abi::consts::TAG_FUNCEXPR_WORD as i32;
+pub const TAG_BOOLEXPR: i32 = sift_pg_base::abi::consts::TAG_BOOLEXPR_WORD as i32;
+pub const TAG_NULLTEST: i32 = sift_pg_base::abi::consts::TAG_NULLTEST_WORD as i32;
+pub const TAG_AGGREF: i32 = sift_pg_base::abi::consts::TAG_AGGREF_WORD as i32;
+pub const TAG_COALESCE: i32 = sift_pg_base::abi::consts::TAG_COALESCE_WORD as i32;

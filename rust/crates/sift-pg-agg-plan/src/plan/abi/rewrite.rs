@@ -1,7 +1,49 @@
 #![cfg(feature = "host-pg")]
+pub use crate::abi::consts::AGG_REFUSE_COST;
+pub use crate::abi::consts::DT_NOBEGIN;
+pub use crate::abi::consts::F_DATE_TIMESTAMP;
 pub use crate::abi::consts::TIDOID;
+pub use crate::abi::consts::{
+    AGG_REFUSE_NONE, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR, SAGG_SRC_DIM,
+    SAGG_SRC_ELEM, SVD_PG_EXPR,
+};
+pub use crate::abi::consts::{
+    PVC_INCLUDE_AGGREGATES, PVC_INCLUDE_WINDOWFUNCS, PVC_RECURSE_PLACEHOLDERS,
+};
+pub use crate::abi::consts::{
+    SIFT_AGG_BQ_RELID, SIFT_AGG_JHELD_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JPRES_VATT,
+    SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT, SIFT_AGG_SCALE_DATUM, SIFT_AGG_SCORE_ATTNO,
+};
 use crate::plan::abi::star::SIFT_STAR_MAX_PAY;
+pub use crate::plan::consts::F_COUNT_ANY;
 pub use crate::plan::consts::PG_CATALOG_NAMESPACE;
+pub use crate::plan::consts::SIFT_AGG_ARM_SINGLE;
+pub use crate::plan::consts::SIFT_OPEN_OPS;
+pub use crate::plan::consts::{
+    AGG_CMP_NE, AGG_REFUSE_KEY, AGG_REFUSE_NO_SOURCE, AGG_REFUSE_OTHER, AGG_REFUSE_WHERE,
+    SAGG_E_EACH, SAGG_E_EACH_TEXT, SAGG_J_FULL_EQUI, SAGG_J_RIGHT_EQUI, SAGG_OUT_KEY, SVD_NUM_EXPR,
+};
+pub use crate::plan::consts::{
+    DATEVAL_NOBEGIN_LONG as DATEVAL_NOBEGIN, F_INT8_NUMERIC, F_NUMERIC_INT4_OID as F_NUMERIC_INT4,
+};
+pub use crate::plan::consts::{F_DATE_PL_INTERVAL, F_ELEM_CONTAINED_BY_RANGE};
+pub use crate::plan::consts::{F_EQSEL_OID as F_EQSEL, F_FLOAT8_FLOAT4_OID as F_FLOAT8_FLOAT4};
+pub use crate::plan::consts::{F_UNNEST_ANYARRAY, INDEX_VAR, SELF_ITEM_PTR_ATTNO};
+pub use crate::plan::consts::{
+    QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES_INT as QTW_IGNORE_CTE_SUBQUERIES,
+    QTW_IGNORE_JOINALIASES_INT as QTW_IGNORE_JOINALIASES,
+    QTW_IGNORE_RANGE_TABLE_INT as QTW_IGNORE_RANGE_TABLE,
+    QTW_IGNORE_RT_SUBQUERIES_INT as QTW_IGNORE_RT_SUBQUERIES,
+};
+pub use crate::plan::consts::{
+    RELKIND_PARTITIONED_TABLE_BYTE as RELKIND_PARTITIONED_TABLE,
+    RELKIND_RELATION_BYTE as RELKIND_RELATION, RELOPT_BASEREL_ID as RELOPT_BASEREL,
+    RELOPT_JOINREL_ID as RELOPT_JOINREL, RELOPT_OTHER_MEMBER_REL_ID as RELOPT_OTHER_MEMBER_REL,
+};
+pub use crate::plan::consts::{
+    SIFT_AGG_ELEM_PRESENT_ATTNO as SIFT_AGG_ELEM_PRESENT,
+    SIFT_AGG_PARAM_ROWS_ID as SIFT_AGG_PARAM_ROWS,
+};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use sift_abi::agg::{
     SAGG_AVG_DISTINCT, SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE,
@@ -12,139 +54,20 @@ use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID,
     TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID,
 };
+pub use sift_agg_vexpr::ast::F_COUNT_STAR;
 use sift_pg_agg_abi::agg::{
     CSiftAggExt, CSiftAggSpec, CSiftAggXElem, SIFT_AGG_RESID_COLS, SIFT_AGG_XSTREAMS,
     SIFT_STAR_MAX_DIMS,
 };
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+pub use sift_pg_agg_exec::abi::par::{SAGG_OUT_DIM_HEAP, SAGG_OUT_HEAP, SAGG_OUT_TOTAL};
+pub use sift_pg_agg_exec::abi::par::{SIFT_AGG_ROWS_ALL, SIFT_ROWS_MORSELS};
+pub use sift_pg_base::abi::consts::AGG_REFUSE_AGGREGATE;
 use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_base::zero::FromZeros;
-pub const ANYOID: u32 = 2276;
-pub const BOOLEAN_EQUAL_OP: u32 = 91;
-pub const INT4_EQUAL_OP: u32 = 96;
-pub const OID_RANGE_ELEM_CONTAINED_OP: u32 = 3891;
-pub use crate::plan::consts::F_COUNT_ANY;
-pub use sift_agg_vexpr::ast::F_COUNT_STAR;
-pub const F_SUM_INT2: u32 = 2109;
-pub use crate::abi::consts::F_DATE_TIMESTAMP;
-pub use crate::plan::consts::{F_DATE_PL_INTERVAL, F_ELEM_CONTAINED_BY_RANGE};
-pub use crate::plan::consts::{F_EQSEL_OID as F_EQSEL, F_FLOAT8_FLOAT4_OID as F_FLOAT8_FLOAT4};
-pub const F_FLOAT8_NUMERIC: u32 = 1746;
-pub use crate::abi::consts::DT_NOBEGIN;
-pub use crate::plan::consts::{
-    DATEVAL_NOBEGIN_LONG as DATEVAL_NOBEGIN, F_INT8_NUMERIC, F_NUMERIC_INT4_OID as F_NUMERIC_INT4,
-};
-pub use crate::plan::consts::{F_UNNEST_ANYARRAY, INDEX_VAR, SELF_ITEM_PTR_ATTNO};
-pub const FIRST_LOW_INVALID_HEAP_ATTNO: i32 = -7;
-pub const MAX_TUPLE_ATTR_NUMBER: i32 = 1664;
-pub use crate::plan::consts::{
-    RELKIND_PARTITIONED_TABLE_BYTE as RELKIND_PARTITIONED_TABLE,
-    RELKIND_RELATION_BYTE as RELKIND_RELATION, RELOPT_BASEREL_ID as RELOPT_BASEREL,
-    RELOPT_JOINREL_ID as RELOPT_JOINREL, RELOPT_OTHER_MEMBER_REL_ID as RELOPT_OTHER_MEMBER_REL,
-};
-pub const RELOPT_UPPER_REL: u32 = 4;
-pub const AGG_PLAIN: u32 = 0;
-pub const AGG_SORTED: u32 = 1;
-pub const AGG_HASHED: u32 = 2;
-pub use crate::abi::consts::{
-    PVC_INCLUDE_AGGREGATES, PVC_INCLUDE_WINDOWFUNCS, PVC_RECURSE_PLACEHOLDERS,
-};
-pub const PVC_INCLUDE_PLACEHOLDERS: i32 = 0x0010;
-pub use crate::plan::consts::{
-    QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES_INT as QTW_IGNORE_CTE_SUBQUERIES,
-    QTW_IGNORE_JOINALIASES_INT as QTW_IGNORE_JOINALIASES,
-    QTW_IGNORE_RANGE_TABLE_INT as QTW_IGNORE_RANGE_TABLE,
-    QTW_IGNORE_RT_SUBQUERIES_INT as QTW_IGNORE_RT_SUBQUERIES,
-};
-pub const QTW_DONT_COPY_QUERY: i32 = 0x40;
-pub const TYPECACHE_EQ_OPR: i32 = 0x0001;
-pub const TYPECACHE_LT_OPR: i32 = 0x0002;
-pub const TYPECACHE_GT_OPR: i32 = 0x0004;
-pub const TYPECACHE_HASH_PROC: i32 = 0x0010;
-pub const TYPECACHE_BTREE_OPFAMILY: i32 = 0x0200;
-pub const TYPECACHE_RANGE_INFO: i32 = 0x0800;
-pub use crate::abi::consts::{
-    SIFT_AGG_BQ_RELID, SIFT_AGG_JHELD_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JPRES_VATT,
-    SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT, SIFT_AGG_SCALE_DATUM, SIFT_AGG_SCORE_ATTNO,
-};
-pub use crate::plan::consts::{
-    SIFT_AGG_ELEM_PRESENT_ATTNO as SIFT_AGG_ELEM_PRESENT,
-    SIFT_AGG_PARAM_ROWS_ID as SIFT_AGG_PARAM_ROWS,
-};
-pub use sift_pg_agg_exec::abi::par::{SIFT_AGG_ROWS_ALL, SIFT_ROWS_MORSELS};
-pub const SIFT_FUSE_PATHS_DONE: u8 = 0x01;
-pub use crate::plan::consts::SIFT_OPEN_OPS;
-pub const SIFT_OPEN_PART_OPS: f64 = 7000.0;
-pub const SIFT_BQ_SCAN: i32 = 0;
-pub const SIFT_BQ_HEAP: i32 = 6;
-pub const SIFT_LIKE_INFIX_MIN: i32 = 3;
-pub const COL_STRAT_LIKE: i32 = 7;
-pub const COL_STRAT_NOT_LIKE: i32 = 9;
-pub use crate::abi::consts::{
-    AGG_REFUSE_NONE, SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_ATTR, SAGG_SRC_DIM,
-    SAGG_SRC_ELEM, SVD_PG_EXPR,
-};
-pub use crate::plan::consts::{
-    AGG_CMP_NE, AGG_REFUSE_KEY, AGG_REFUSE_NO_SOURCE, AGG_REFUSE_OTHER, AGG_REFUSE_WHERE,
-    SAGG_E_EACH, SAGG_E_EACH_TEXT, SAGG_J_FULL_EQUI, SAGG_J_RIGHT_EQUI, SAGG_OUT_KEY, SVD_NUM_EXPR,
-};
-pub use sift_pg_agg_exec::abi::par::{SAGG_OUT_DIM_HEAP, SAGG_OUT_HEAP, SAGG_OUT_TOTAL};
-pub use sift_pg_base::abi::consts::AGG_REFUSE_AGGREGATE;
-pub const AGG_REFUSE_JSONB: u32 = 6;
-pub const AGG_REFUSE_JSON_ORDER: u32 = 7;
-pub const AGG_REFUSE_FORMAT: u32 = 8;
-pub const AGG_REFUSE_TOPN_SHAPE: u32 = 10;
-pub use crate::abi::consts::AGG_REFUSE_COST;
-pub use crate::plan::consts::SIFT_AGG_ARM_SINGLE;
+pub use sift_plan_ir::rewrite_abi_consts::*;
 pub const SIFT_AGG_ARM_TOPN: &[u8] = b"topn\0";
 pub const SIFT_AGG_ARM_SEARCH: &[u8] = b"search\0";
-pub const REWRITE_TAG_QUERY: u64 = 1;
-pub const REWRITE_TAG_RTE: u64 = 2;
-pub const REWRITE_TAG_RTR: u64 = 3;
-pub const REWRITE_TAG_FROM_EXPR: u64 = 4;
-pub const REWRITE_TAG_JOIN_EXPR: u64 = 5;
-pub const TAG_SETOP: u64 = 6;
-pub const TAG_TARGET_ENTRY: u64 = 8;
-pub const REWRITE_TAG_VAR: u64 = 10;
-pub const REWRITE_TAG_CONST: u64 = 11;
-pub const REWRITE_TAG_PARAM: u64 = 12;
-pub const REWRITE_TAG_RELABEL: u64 = 13;
-pub const TAG_OPER_EXPR: u64 = 14;
-pub const TAG_FUNC_EXPR: u64 = 15;
-pub const TAG_BOOL_EXPR: u64 = 16;
-pub const REWRITE_TAG_BOOL_TEST: u64 = 17;
-pub const TAG_NULL_TEST: u64 = 18;
-pub const REWRITE_TAG_CASE_EXPR: u64 = 19;
-pub const TAG_CASE_WHEN: u64 = 20;
-pub const REWRITE_TAG_COALESCE: u64 = 21;
-pub const REWRITE_TAG_DISTINCT_EXPR: u64 = 23;
-pub const REWRITE_TAG_ROW_CMP: u64 = 24;
-pub const REWRITE_TAG_SAOP: u64 = 25;
-pub const REWRITE_TAG_SUBLINK: u64 = 26;
-pub const REWRITE_TAG_SUBPLAN: u64 = 27;
-pub const REWRITE_TAG_AGGREF: u64 = 28;
-pub const REWRITE_TAG_WINDOW_FUNC: u64 = 29;
-pub const REWRITE_TAG_PHV: u64 = 31;
-pub const REWRITE_TAG_LIST: u64 = 32;
-pub const REWRITE_TAG_ARRAY_EXPR: u64 = 33;
-pub const TAG_COLLATE_EXPR: u64 = 34;
-pub const TAG_GROUPING_FUNC: u64 = 35;
-pub const REWRITE_TAG_JSON_EXPR: u64 = 36;
-pub const REWRITE_TAG_SUBQUERY_SCAN: u64 = 40;
-pub const REWRITE_TAG_NESTLOOP: u64 = 41;
-pub const REWRITE_TAG_CUSTOM_PATH: u64 = 51;
-pub const REWRITE_TAG_PROJ_PATH: u64 = 52;
-pub const TAG_SUBQ_PATH: u64 = 54;
-pub const REWRITE_TAG_SORT_PATH: u64 = 55;
-pub const REWRITE_TAG_INCSORT_PATH: u64 = 56;
-pub const REWRITE_TAG_GATHER_MERGE_PATH: u64 = 58;
-pub const REWRITE_TAG_AGG_PATH: u64 = 59;
-pub const TAG_GROUP_PATH: u64 = 60;
-pub const TAG_GSETS_PATH: u64 = 61;
-pub const REWRITE_TAG_ROW_EXPR: u64 = 72;
-pub const TAG_MINMAX_EXPR: u64 = 73;
-pub const TAG_COERCE_IO: u64 = 74;
-pub const REWRITE_TAG_ALT_SUBPLAN: u64 = 75;
 pub use sift_pg_agg_exec::abi::win_topn::CSiftStoreSchema;
 pub use sift_pg_agg_exec::unnest::leaf::CSiftAggLeaves;
 /// C-ABI mirror of `AggPlan` (`src/agg/expr/pg.h`).

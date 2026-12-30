@@ -2,7 +2,9 @@ use crate::c::{
     sift_host_colz_available, sift_host_colz_bound, sift_host_lz4_compress,
     sift_host_lz4_decompress, sift_host_stringinfo_append,
 };
+pub use crate::f2::consts::SIFT_EXT_TOP2_CNT_SAT;
 use crate::f2::cube::abi::{SIFT_SLA_SKIP, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDimC};
+pub use crate::f2::cube::common::SIFT_EXT_TOP2_MIN_ROWS;
 use crate::f2::cube::extrema::{
     dim_rec, leaf_at, meas_cmp_shape, mm_andnot, mm_any, mm_or, mm_set, mm_test, rec_ext_mut,
     rec_m_mut,
@@ -12,44 +14,17 @@ use core::mem::size_of;
 use core::ptr;
 pub use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 use sift_abi::{SiftErrBuf, SiftStatus};
-pub const SIFT_EXT_WIRE_COUNTS: u8 = 1;
-pub const SIFT_EXT_WIRE_TOP2: u8 = 2;
-pub const SIFT_EXT_WIRE_TOP2_FULL: u8 = 4;
-pub const SIFT_EXT_TOP2_MAX_CNT: u64 = 1;
-pub use crate::f2::cube::common::SIFT_EXT_TOP2_MIN_ROWS;
-pub const SIFT_EXT_TOP2_DELTA_MAX: u64 = 0x00FF_FFFF;
-pub use crate::f2::consts::SIFT_EXT_TOP2_CNT_SAT;
-pub const SIFT_SCUBE_LZ4: u16 = 1 << 0;
-pub const SIFT_SCUBE_HAS_DSETS: u16 = 1 << 1;
-pub const SIFT_SCUBE_HAS_ROLLUP: u16 = 1 << 2;
-pub const SIFT_SCUBE_MINMAX: u16 = 1 << 3;
-pub const SIFT_SCUBE_SPARSE_DIM: u16 = 1 << 4;
-pub const SIFT_SCUBE_DIM_BINS: u16 = 1 << 5;
-pub const SIFT_SCUBE_NULL_LEAVES: u16 = 1 << 6;
-pub const SIFT_SCUBE_COLUMNS: u16 = 1 << 7;
-pub const SIFT_SCUBE_DSET_FRAME: u16 = 1 << 8;
-pub const SIFT_SCUBE_EXTERNAL_DSETS: u16 = 1 << 9;
-pub const SIFT_SCUBE_EXTERNAL_GROUPS: u16 = 1 << 10;
-pub const SIFT_SCUBE_EXTREMA_COUNTS: u16 = 1 << 11;
-pub const SIFT_SCUBE_FLOAT_BITS: u16 = 1 << 12;
-pub const SIFT_SCUBE_COMPACT: u16 = 1 << 13;
-pub const SIFT_SCUBE_EXTREMA_TOP2: u16 = 1 << 14;
-pub const SIFT_SCUBE_KNOWN: u16 = SIFT_SCUBE_LZ4
-    | SIFT_SCUBE_HAS_DSETS
-    | SIFT_SCUBE_HAS_ROLLUP
-    | SIFT_SCUBE_MINMAX
-    | SIFT_SCUBE_SPARSE_DIM
-    | SIFT_SCUBE_DIM_BINS
-    | SIFT_SCUBE_NULL_LEAVES
-    | SIFT_SCUBE_COLUMNS
-    | SIFT_SCUBE_DSET_FRAME
-    | SIFT_SCUBE_EXTERNAL_DSETS
-    | SIFT_SCUBE_EXTERNAL_GROUPS
-    | SIFT_SCUBE_FLOAT_BITS
-    | SIFT_SCUBE_EXTREMA_COUNTS
-    | SIFT_SCUBE_COMPACT
-    | SIFT_SCUBE_EXTREMA_TOP2;
-pub const SIFT_SCUBE_LZ4_MIN: usize = 256;
+pub use sift_f2_cube::wire_codec::{
+    SIFT_EXT_TOP2_DELTA_MAX, SIFT_EXT_TOP2_MAX_CNT, SIFT_EXT_WIRE_COUNTS, SIFT_EXT_WIRE_TOP2,
+    SIFT_EXT_WIRE_TOP2_FULL, SIFT_SCUBE_COLUMNS, SIFT_SCUBE_COMPACT, SIFT_SCUBE_DIM_BINS,
+    SIFT_SCUBE_DSET_FRAME, SIFT_SCUBE_EXTERNAL_DSETS, SIFT_SCUBE_EXTERNAL_GROUPS,
+    SIFT_SCUBE_EXTREMA_COUNTS, SIFT_SCUBE_EXTREMA_TOP2, SIFT_SCUBE_FLOAT_BITS,
+    SIFT_SCUBE_HAS_DSETS, SIFT_SCUBE_HAS_ROLLUP, SIFT_SCUBE_KNOWN, SIFT_SCUBE_LZ4,
+    SIFT_SCUBE_LZ4_MIN, SIFT_SCUBE_MINMAX, SIFT_SCUBE_NULL_LEAVES, SIFT_SCUBE_SPARSE_DIM,
+    encode_time_compact, encode_time_counts, ext_pack_cnt, ext_pack_delta, ext_pack_make,
+    ext_want_top2_bound, ext_wire_mode, put_u8, put_var, put_var128, varint_len, wire_unzig,
+    wire_unzig128, wire_zig, wire_zig128,
+};
 #[derive(Copy, Clone, Debug)]
 #[repr(C)]
 pub struct WireCurC {
@@ -178,31 +153,6 @@ impl WireCurC {
     }
 }
 #[inline]
-pub const fn wire_zig(v: i64) -> u64 {
-    ((v as u64) << 1) ^ ((v >> 63) as u64)
-}
-#[inline]
-pub const fn wire_unzig(v: u64) -> i64 {
-    ((v >> 1) as i64) ^ -((v & 1) as i64)
-}
-#[inline]
-pub const fn wire_zig128(v: i128) -> u128 {
-    ((v as u128) << 1) ^ ((v >> 127) as u128)
-}
-#[inline]
-pub const fn wire_unzig128(v: u128) -> i128 {
-    ((v >> 1) as i128) ^ -((v & 1) as i128)
-}
-#[inline]
-pub const fn varint_len(mut v: u64) -> u32 {
-    let mut n = 1u32;
-    while v >= 0x80 {
-        v >>= 7;
-        n += 1;
-    }
-    n
-}
-#[inline]
 pub const fn wire_mm_len(m: SiftMeasMaskC, nmeas: u32) -> u32 {
     let [lo, hi] = m.w;
     let mut len = varint_len(lo);
@@ -210,26 +160,6 @@ pub const fn wire_mm_len(m: SiftMeasMaskC, nmeas: u32) -> u32 {
         len += varint_len(hi);
     }
     len
-}
-#[inline]
-pub fn put_u8(out: &mut Vec<u8>, v: u8) {
-    out.push(v);
-}
-#[inline]
-pub fn put_var(out: &mut Vec<u8>, mut v: u64) {
-    while v >= 0x80 {
-        out.push((v as u8) | 0x80);
-        v >>= 7;
-    }
-    out.push(v as u8);
-}
-#[inline]
-pub fn put_var128(out: &mut Vec<u8>, mut v: u128) {
-    while v >= 0x80 {
-        out.push((v as u8) | 0x80);
-        v >>= 7;
-    }
-    out.push(v as u8);
 }
 #[inline]
 pub fn put_mm(out: &mut Vec<u8>, m: SiftMeasMaskC, nmeas: u32) {
@@ -320,38 +250,6 @@ pub const fn ext_top2_min_rows(ext_mode: u8) -> u32 {
         SIFT_EXT_TOP2_MIN_ROWS
     }
 }
-#[inline]
-pub const fn ext_wire_mode(flags: u16) -> u8 {
-    (if (flags & SIFT_SCUBE_EXTREMA_COUNTS) != 0 {
-        SIFT_EXT_WIRE_COUNTS
-    } else {
-        0
-    }) | (if (flags & SIFT_SCUBE_EXTREMA_TOP2) != 0 {
-        SIFT_EXT_WIRE_TOP2
-    } else {
-        0
-    })
-}
-#[inline]
-const fn ext_pack_cnt(p: u32) -> u8 {
-    (p >> 24) as u8
-}
-#[inline]
-const fn ext_pack_delta(p: u32) -> u32 {
-    p & (SIFT_EXT_TOP2_DELTA_MAX as u32)
-}
-#[inline]
-const fn ext_pack_make(delta: u32, cnt: u8) -> u32 {
-    if cnt == 0 || delta == 0 || delta > (SIFT_EXT_TOP2_DELTA_MAX as u32) {
-        0
-    } else {
-        ((cnt as u32) << 24) | delta
-    }
-}
-#[inline]
-const fn ext_want_top2_bound(cnt: u64, cnt2: u64) -> bool {
-    cnt > 0 && cnt <= SIFT_EXT_TOP2_MAX_CNT && cnt2 > 0
-}
 fn cube_dims_any_ext(a: &SiftScopeCubeAccC, check_top2: bool, top2_min: u32) -> bool {
     unsafe {
         if !a.shape.minmax {
@@ -441,20 +339,15 @@ fn wire_get_cnt_p2(c: &mut WireCurC) -> u64 {
     v + 2
 }
 pub fn put_time_counts(out: &mut Vec<u8>, a: &SiftScopeCubeAccC) {
-    if !a.has_time {
-        return;
-    }
-    put_var(out, a.time_nn);
-    if a.time_min != a.time_max {
-        let tm = u8::from(a.time_min_cnt >= 2) | (u8::from(a.time_max_cnt >= 2) << 1);
-        put_u8(out, tm);
-        if (tm & 1) != 0 {
-            put_var(out, a.time_min_cnt - 2);
-        }
-        if (tm & 2) != 0 {
-            put_var(out, a.time_max_cnt - 2);
-        }
-    }
+    encode_time_counts(
+        out,
+        a.has_time,
+        a.time_nn,
+        a.time_min,
+        a.time_max,
+        a.time_min_cnt,
+        a.time_max_cnt,
+    );
 }
 pub fn get_time_counts(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
     if !a.has_time {

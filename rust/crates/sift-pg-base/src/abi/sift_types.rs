@@ -1,6 +1,9 @@
 use super::consts::SIFT_MAINT_MAX_WORKERS;
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::AtomicU64;
+pub use sift_host::sift_abi_types::{
+    CSiftCatalog, CSiftColVerSum, CSiftMaintOptions, CTimeStride, SiftChunkRef,
+};
 /// C-ABI mirror of `SiftGranuleDict` (`src/core/scan_types.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -27,16 +30,6 @@ impl SiftGranuleDict {
             )
         }
     }
-}
-/// C-ABI mirror of `SiftChunkRef` (`src/col/granule/granule.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftChunkRef {
-    pub off: u32,
-    pub len: u32,
-    pub enc: u16,
-    pub flags: u16,
-    pub nnonnull: u32,
 }
 /// C-ABI mirror of `SiftPlanPartList` (`src/col/f2/meta.h`, 32 bytes).
 #[repr(C)]
@@ -129,32 +122,6 @@ pub struct CSiftColDeltaPatch {
     pub vlen: u16,
     pub val_bits: u64,
 }
-/// C-ABI mirror of `SiftCatalog` (`src/core/runtime.h`, 48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftCatalog {
-    pub am: u32,
-    pub col_am: u32,
-    pub proj_am: u32,
-    pub preagg_am: u32,
-    pub scope_am: u32,
-    pub tbl_am: u32,
-    pub match_op: u32,
-    pub match_func: u32,
-    pub match_idx_func: u32,
-    pub score_func: u32,
-    pub max_score_func: u32,
-    pub json_build_object_func: u32,
-}
-/// C-ABI mirror of `SiftMaintOptions` (`src/core/maint/ffi.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftMaintOptions {
-    pub vl_len: i32,
-    pub enabled: bool,
-    pub delay: c_int,
-    pub wal_rate: c_int,
-}
 /// C-ABI mirror of `SiftColDef` (`src/col/api/leaf.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -191,17 +158,6 @@ impl Default for CSiftAggKey {
         }
     }
 }
-/// C-ABI mirror of `SiftColVerSum` (`src/col/f1/portable.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftColVerSum {
-    pub any: bool,
-    pub frozen_rows: bool,
-    pub _pad: [u8; 2],
-    pub xmin_lo: u32,
-    pub xmin_hi: u32,
-    pub cmin_hi: u32,
-}
 /// C-ABI mirror of `SiftTblScanState` (`src/table/f1/ffi.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -228,13 +184,6 @@ pub struct CAggAcc {
 pub struct CDlistNode {
     pub prev: *mut CDlistNode,
     pub next: *mut CDlistNode,
-}
-/// C-ABI mirror of `SiftTimeStride` (16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CTimeStride {
-    pub time_min: i64,
-    pub time_max: i64,
 }
 /// C-ABI mirror of `SiftStrCell` (`src/core/scan_types.h`, 16 bytes).
 #[repr(C)]

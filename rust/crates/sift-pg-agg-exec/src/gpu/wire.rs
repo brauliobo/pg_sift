@@ -5,32 +5,13 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64};
 use sift_abi::align::align8_u64;
 pub use sift_gpu::SiftVkKey as CSiftVkKey;
+pub use sift_gpu::wire_abi_types::{CSiftVkAgg, CSiftVkTabKey, CSiftVkTimes};
 use sift_gpu::{
     SIFT_GPU_NOT_THERE, SIFT_GPU_SLOTS, SIFT_VK_ACT_WORDS, SIFT_VK_MAXAGGS, SIFT_VK_MAXCOLS,
     SIFT_VK_MAXKEYS,
 };
-/// C-ABI mirror of `SiftVkTabKey` (`src/agg/vk/vk.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftVkTabKey {
-    pub spc: u32,
-    pub db: u32,
-    pub rel: u64,
-    pub manifest_gen: u64,
-    pub col_mask: [u64; 4],
-    pub granules: u64,
-    pub strided: u64,
-}
 pub use sift_pg_col::f2::gpu_chunk::CSiftVkChunk;
 pub use sift_pg_col::f2::gpu_plan::CSiftVkGranule;
-/// C-ABI mirror of `SiftVkAgg` (`src/agg/vk/vk.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftVkAgg {
-    pub kind: u8,
-    pub vreg: u8,
-    pub freg: u8,
-}
 /// C-ABI mirror of `SiftVkJob` (`src/agg/vk/vk.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -65,17 +46,6 @@ pub struct CSiftVkJob {
     pub tab: CSiftVkTabKey,
 }
 sift_pg_base::from_zeros!(CSiftVkJob);
-/// C-ABI mirror of `SiftVkTimes` (`src/agg/vk/vk.h`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftVkTimes {
-    pub stage_ms: f64,
-    pub decode_ms: f64,
-    pub kernel_ms: f64,
-    pub readback_ms: f64,
-    pub wall_ms: f64,
-    pub compile_ms: f64,
-}
 /// C-ABI mirror of `SiftVkResult` (`src/agg/vk/vk.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

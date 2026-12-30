@@ -36,6 +36,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
 use sift_abi::HostRel;
 use sift_abi::ffi::{CSiftGranuleDesc, CSiftSecDirEntry};
+pub use sift_f2_scope_store::slot_abi_consts::*;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 /// Exact C ABI mirror of `SiftF2ScopeExcl` (32 bytes).
 #[repr(C)]
@@ -346,51 +347,6 @@ const _: () = {
 pub(crate) unsafe fn parts_field<T>(p: *mut CScopeParts, off: usize) -> *mut T {
     unsafe { p.byte_add(off).cast::<T>() }
 }
-pub(crate) const OFF_PARTS_XCX: usize = 72;
-pub(crate) const OFF_PARTS_SCX: usize = 80;
-pub(crate) const OFF_PARTS_DCX: usize = 88;
-pub(crate) const OFF_PARTS_DEAD_ROWS: usize = 96;
-pub(crate) const OFF_PARTS_DCX2: usize = 104;
-pub(crate) const OFF_PARTS_DEC_ROWS: usize = 112;
-pub(crate) const OFF_PARTS_DEC_SLOT: usize = 2504;
-pub(crate) const OFF_PARTS_DEC_G: usize = 2508;
-pub(crate) const OFF_PARTS_GEN_MAP: usize = 2512;
-pub(crate) const OFF_PARTS_GEN_MAP_N: usize = 2536;
-pub(crate) const OFF_PARTS_ALL: usize = 2768;
-pub(crate) const OFF_PARTS_MONTHS: usize = 3432;
-pub(crate) const OFF_PARTS_DAYS: usize = 3480;
-pub(crate) const OFF_PARTS_CUBE_LIVE: usize = 3608;
-pub(crate) const OFF_PARTS_LAST_CX: usize = 3616;
-pub(crate) const OFF_PARTS_LAST_GIDX: usize = 3624;
-pub(crate) const OFF_PARTS_HAS_LAST_GIDX: usize = 3628;
-pub(crate) const OFF_PARTS_LAST_VIEW: usize = 3632;
-pub(crate) const OFF_PARTS_LAST_ROWS: usize = 3640;
-pub(crate) const OFF_PARTS_MEM_CX: usize = 6032;
-pub(crate) const OFF_PARTS_MEM_GIDX: usize = 6040;
-pub(crate) const OFF_PARTS_HAS_MEM_GIDX: usize = 6044;
-pub(crate) const OFF_PARTS_MEM_N: usize = 6048;
-pub(crate) const OFF_PARTS_MEM_VALS: usize = 6056;
-pub(crate) const OFF_PARTS_MEM_NULLS: usize = 6064;
-pub(crate) const OFF_PARTS_BATCH_CX: usize = 6072;
-pub(crate) const OFF_PARTS_BATCH_SLOT: usize = 6080;
-pub(crate) const OFF_PARTS_BATCH_G0: usize = 6084;
-pub(crate) const OFF_PARTS_BATCH_G1: usize = 6088;
-pub(crate) const OFF_PARTS_BATCH_HEADERS: usize = 6096;
-pub(crate) const OFF_PARTS_LIST_MEAS: usize = 6176;
-pub(crate) const OFF_PARTS_NEED_COMPLETE_MAPS: usize = 6192;
-pub(crate) const OFF_PARTS_XCACHE: usize = 6376;
-pub(crate) const OFF_PARTS_XSCRATCH: usize = 6888;
-pub(crate) const OFF_PARTS_XC: usize = 6896;
-pub(crate) const OFF_PARTS_CD_SLOT: usize = 7520;
-pub(crate) const OFF_PARTS_CD: usize = 7528;
-pub(crate) const OFF_PARTS_LIVE_OVERLAY: usize = 7536;
-pub(crate) const OFF_PARTS_READ_SLAB: usize = 7544;
-pub(crate) const OFF_PARTS_PX_PART: usize = 7640;
-pub(crate) const OFF_PARTS_PX_BUILT: usize = 7648;
-pub(crate) const OFF_PARTS_LIVE_SIG_READY: usize = 7657;
-pub(crate) const OFF_PARTS_LIVE_DV_SIG: usize = 7664;
-pub(crate) const OFF_PARTS_LIVE_ALL_SETTLED: usize = 7672;
-pub(crate) const OFF_PARTS_LIVE_SETTLED_AFTER: usize = 7680;
 pub(crate) use super::pg_leaf::{
     sift_pg_corrupt as sift_pg_w5a_corrupt, sift_pg_seg_corrupt as sift_pg_w5a_seg_corrupt,
 };

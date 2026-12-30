@@ -4,6 +4,7 @@ pub mod build_choose;
 pub mod choices_logic;
 pub mod engine;
 pub mod engine_logic;
+pub mod engine_rules;
 pub mod f1_c_logic;
 pub mod fold_marks;
 pub mod key_ranges;
