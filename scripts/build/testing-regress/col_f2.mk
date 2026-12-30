@@ -345,6 +345,7 @@ TESTING_REGRESS += col/f2/scope_list_cube_dayblock_twolevel
 TESTING_REGRESS += col/f2/scope_list_cube_full_twolevel_shape
 TESTING_REGRESS += col/f2/scope_list_cube_periods_lookup_twoscope
 TESTING_REGRESS += col/f2/scope_list_cube_scale_and_opt_lookup
+TESTING_REGRESS += col/f2/scope_list_cube_twolevel_full_unlock
 TESTING_REGRESS += col/f2/scope_live
 TESTING_REGRESS += col/f2/scope_live_zero_blackout
 TESTING_REGRESS += col/f2/scope_map_cic

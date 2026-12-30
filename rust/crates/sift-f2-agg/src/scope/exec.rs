@@ -513,6 +513,7 @@ pub struct FoldPfCellsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
     pub group_strs: &'a2 [u8],
     pub filters: &'a3 [LcFilterDescC],
     pub agg_descs: &'a4 [LcAggDescC],
+    pub val_nn_vidx: Option<usize>,
 }
 
 #[derive(Debug)]
@@ -683,8 +684,9 @@ impl ListCubeExecTable {
             group_strs,
             filters,
             agg_descs,
+            val_nn_vidx,
         }: FoldPfCellsArgs<'_, '_, '_, '_, '_>,
-    ) {
+    ) -> bool {
         let want_dist_mem = agg_descs
             .iter()
             .any(|a| a.attno == LC_ATT_PF_DISTINCT_MEMBER);
@@ -695,6 +697,12 @@ impl ListCubeExecTable {
                 || !lc_passes_where(filters, &c.str_id)
             {
                 continue;
+            }
+            if want_dist_mem
+                && let Some(v) = val_nn_vidx
+                && (v >= SIFT_SLC_MAX_VAL || c.val_fact_count[v] != c.fact_count)
+            {
+                return false;
             }
             let row_idx = self.slot_for(
                 scope_key, c.day, &c.str_id, by_key, by_month, grain, true, group_strs,
@@ -714,7 +722,11 @@ impl ListCubeExecTable {
             for (j, a) in agg_descs.iter().enumerate() {
                 let acc = &mut self.aggs[base + j];
                 if a.attno == LC_ATT_PF_FACT_COUNT {
-                    acc.cnt = acc.cnt.wrapping_add(c.fact_count);
+                    let fc = match val_nn_vidx {
+                        Some(v) if v < SIFT_SLC_MAX_VAL => c.val_fact_count[v],
+                        _ => c.fact_count,
+                    };
+                    acc.cnt = acc.cnt.wrapping_add(fc);
                 } else if a.attno >= LC_ATT_PF_VAL_BASE
                     && a.attno < LC_ATT_PF_VAL_BASE + (SIFT_SLC_MAX_VAL as i32)
                 {
@@ -740,6 +752,7 @@ impl ListCubeExecTable {
                 }
             }
         }
+        true
     }
 }
 

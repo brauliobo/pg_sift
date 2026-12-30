@@ -328,3 +328,102 @@ fn pf_overlay_tracks_bins_and_distinct_members() {
     ));
     assert!(tab_unc.finish(true).is_none());
 }
+
+#[test]
+fn fold_pf_cells_val_nn_vidx_exact_and_fallback() {
+    use sift_f2_agg::scope::exec::{FoldPfCellsArgs, ListCubeExecTable};
+
+    let cell_exact = SiftScopeListCubePfCell {
+        group_idx: 0,
+        str_mask: 0,
+        day: 100,
+        str_id: [-1; 3],
+        fact_count: 4,
+        val_fact_count: [4, 0],
+        val_fact_sum: [32.0, 0.0],
+        val_fact_min: [6.0, 0.0],
+        val_fact_max: [9.0, 0.0],
+        val_fact_bins: [[0, 1, 1, 1, 1], [0; 5]],
+        member_ords: vec![0, 1],
+    };
+    let cell_partial = SiftScopeListCubePfCell {
+        fact_count: 4,
+        val_fact_count: [3, 0],
+        ..cell_exact.clone()
+    };
+    let aggs_with_dm = [
+        LcAggDescC {
+            kind: SAGG_COUNT_STAR,
+            attno: LC_ATT_PF_FACT_COUNT,
+            fclause: 0,
+        },
+        LcAggDescC {
+            kind: SAGG_COUNT,
+            attno: LC_ATT_PF_DISTINCT_MEMBER,
+            fclause: 0,
+        },
+    ];
+    let aggs_no_dm = [aggs_with_dm[0]];
+
+    let mut t1 = ListCubeExecTable::new(aggs_with_dm.len());
+    assert!(t1.fold_pf_cells(FoldPfCellsArgs {
+        scope_key: 10,
+        members: &[101, 102],
+        cells: &[cell_exact],
+        lc_group_idx: 0,
+        str_mask: 0,
+        ranged: false,
+        lo_day: 0,
+        hi_day: 0,
+        by_key: false,
+        by_month: false,
+        grain: GRAIN_MONTH,
+        group_strs: &[],
+        filters: &[],
+        agg_descs: &aggs_with_dm,
+        val_nn_vidx: Some(0),
+    }));
+    assert_eq!(t1.aggs[0].cnt, 4);
+    assert_eq!(t1.distinct_members[0].len(), 2);
+
+    // Partial cell (val_fact_count[0] < fact_count): exact for fact_count alone,
+    // returns false when distinct_member is requested.
+    let mut t2 = ListCubeExecTable::new(aggs_no_dm.len());
+    assert!(t2.fold_pf_cells(FoldPfCellsArgs {
+        scope_key: 20,
+        members: &[101, 102],
+        cells: &[cell_partial.clone()],
+        lc_group_idx: 0,
+        str_mask: 0,
+        ranged: false,
+        lo_day: 0,
+        hi_day: 0,
+        by_key: false,
+        by_month: false,
+        grain: GRAIN_MONTH,
+        group_strs: &[],
+        filters: &[],
+        agg_descs: &aggs_no_dm,
+        val_nn_vidx: Some(0),
+    }));
+    assert_eq!(t2.aggs[0].cnt, 3);
+
+    let mut t3 = ListCubeExecTable::new(aggs_with_dm.len());
+    assert!(!t3.fold_pf_cells(FoldPfCellsArgs {
+        scope_key: 20,
+        members: &[101, 102],
+        cells: &[cell_partial],
+        lc_group_idx: 0,
+        str_mask: 0,
+        ranged: false,
+        lo_day: 0,
+        hi_day: 0,
+        by_key: false,
+        by_month: false,
+        grain: GRAIN_MONTH,
+        group_strs: &[],
+        filters: &[],
+        agg_descs: &aggs_with_dm,
+        val_nn_vidx: Some(0),
+    }));
+}

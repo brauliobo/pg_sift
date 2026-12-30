@@ -173,6 +173,33 @@ impl SlcLookupState {
             let group_idx = *ng as u8;
             groups[usize::from(*ng)] = mapped;
             *ng += 1;
+            // Also append a compact raw enum-only group keeping only unmapped
+            // string leaves (e.g. tag/enum) so overall/unmapped rollups remain
+            // complete even if the full raw group overflows its string dict on
+            // high-cardinality unmapped lookup-key columns.
+            if usize::from(*ng) < SIFT_SLC_MAX_GROUPS {
+                let mut raw_compact = CSiftScopeListCubeGroup {
+                    parent_leaf: raw_grp.parent_leaf,
+                    complete: 1,
+                    nval: raw_grp.nval,
+                    val_leaf: raw_grp.val_leaf,
+                    val_is_float: raw_grp.val_is_float,
+                    ..CSiftScopeListCubeGroup::default()
+                };
+                for j in 0..usize::from(raw_grp.nstr) {
+                    let lf = raw_grp.str_leaf[j];
+                    let is_lk_key = lf == r.raw[0] as u16
+                        || (n_out >= 2 && r.raw[1] >= 0 && lf == r.raw[1] as u16);
+                    if !is_lk_key && usize::from(raw_compact.nstr) < SIFT_SLC_MAX_STR {
+                        raw_compact.str_leaf[usize::from(raw_compact.nstr)] = lf;
+                        raw_compact.nstr += 1;
+                    }
+                }
+                if raw_compact.nstr < raw_grp.nstr {
+                    groups[usize::from(*ng)] = raw_compact;
+                    *ng += 1;
+                }
+            }
             Some(Self {
                 cache: cache.cast(),
                 group_idx,

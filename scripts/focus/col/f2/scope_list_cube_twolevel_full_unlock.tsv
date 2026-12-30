@@ -1,0 +1,1 @@
+col/f2/scope_list_cube_twolevel_full_unlock	rust/crates/sift-f2-agg/src/scope/exec.rs:fold_pf_cells rust/crates/sift-pg-f2-scope-maint/src/scope/store/list/cube_lookup.rs:try_open rust/crates/sift-pg-f2-scope/src/scope/exec/run/summary_read.rs:list_cube_run

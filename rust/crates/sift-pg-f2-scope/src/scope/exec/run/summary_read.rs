@@ -259,6 +259,7 @@ pub unsafe fn list_cube_run(
             need_elem = true;
         }
         let mut pf_str_mask = 0u8;
+        let mut val_nn_vidx: Option<usize> = None;
         if need_pf {
             if !is_day || !reader.has_per_fact() {
                 st.inexact = true;
@@ -269,7 +270,6 @@ pub unsafe fn list_cube_run(
                 st.inexact = true;
                 return Ok(false);
             };
-            let pfg = pf_groups[gi];
             let mut val_nn_null_mask = 0u8;
             for &lf in spec_v.lc_filters() {
                 if lf.op == SLC_FLT_ROLLUP_ARM {
@@ -282,7 +282,14 @@ pub unsafe fn list_cube_run(
                         st.fallback = c"list cube per-fact value column contains NULLs".as_ptr();
                         return Ok(false);
                     }
-                    if pfg.val_has_null[vidx] != 0 {
+                    let any_null = if rollup_arms.is_empty() {
+                        pf_groups[gi].val_has_null[vidx] != 0
+                    } else {
+                        rollup_arms
+                            .iter()
+                            .any(|&(agi, _)| pf_groups[usize::from(agi)].val_has_null[vidx] != 0)
+                    };
+                    if any_null {
                         val_nn_null_mask |= 1u8 << vidx;
                     }
                 } else if lf.is_where != 0 && lf.str_idx < 3 {
@@ -291,9 +298,10 @@ pub unsafe fn list_cube_run(
             }
             if val_nn_null_mask != 0 {
                 // PfBuilder skips NULL val[v] elements in val_fact_{count,sum,min,max,bins}
-                // and element-level val_count[v], so those are exact for a single
-                // `val[v] IS NOT NULL` predicate even when val_has_null[v] != 0.
-                // fact_count, distinct_member, and other value columns are not.
+                // and element-level val_count[v]. For a single `val[v] IS NOT NULL`
+                // predicate, LC_ATT_PF_FACT_COUNT is exact via val_fact_count[v], and
+                // LC_ATT_PF_DISTINCT_MEMBER is exact whenever every matched cell has
+                // val_fact_count[v] == fact_count (checked per-cell in fold_pf_cells).
                 let single_v = if val_nn_null_mask.count_ones() == 1 {
                     Some(val_nn_null_mask.trailing_zeros() as i32)
                 } else {
@@ -305,6 +313,8 @@ pub unsafe fn list_cube_run(
                             || (a.attno >= LC_ATT_PF_BIN_BASE + v * 32
                                 && a.attno < LC_ATT_PF_BIN_BASE + (v + 1) * 32)
                             || a.attno == LC_ATT_ELEM_VAL_NN_BASE + v
+                            || a.attno == LC_ATT_PF_FACT_COUNT
+                            || a.attno == LC_ATT_PF_DISTINCT_MEMBER
                     })
                 });
                 if !all_exact {
@@ -312,6 +322,7 @@ pub unsafe fn list_cube_run(
                     st.fallback = c"list cube per-fact value column contains NULLs".as_ptr();
                     return Ok(false);
                 }
+                val_nn_vidx = single_v.map(|v| v as usize);
             }
             for &gs in spec_v.lc_group_strs() {
                 if gs < 3 {
@@ -326,7 +337,15 @@ pub unsafe fn list_cube_run(
             for a in &aggs {
                 if a.attno >= LC_ATT_PF_BIN_BASE && a.attno < LC_ATT_ELEM_VAL_NN_BASE {
                     let vidx = ((a.attno - LC_ATT_PF_BIN_BASE) as usize) >> 5;
-                    if vidx >= 2 || pfg.has_bins[vidx] == 0 {
+                    let bins_ok = vidx < 2
+                        && if rollup_arms.is_empty() {
+                            pf_groups[gi].has_bins[vidx] != 0
+                        } else {
+                            rollup_arms
+                                .iter()
+                                .all(|&(agi, _)| pf_groups[usize::from(agi)].has_bins[vidx] != 0)
+                        };
+                    if !bins_ok {
                         st.inexact = true;
                         st.fallback = c"list cube per-fact bins are unavailable".as_ptr();
                         return Ok(false);
@@ -340,7 +359,13 @@ pub unsafe fn list_cube_run(
         };
         let bound = sp.key_given || sp.key_rel;
         if !clean && !w.empty {
-            if !rollup_arms.is_empty() || (reader.groups[gi].complete & 2) != 0 {
+            if !rollup_arms.is_empty()
+                || (reader.groups[gi].complete & 2) != 0
+                || (val_nn_vidx.is_some()
+                    && aggs.iter().any(|a| {
+                        a.attno == LC_ATT_PF_FACT_COUNT || a.attno == LC_ATT_PF_DISTINCT_MEMBER
+                    }))
+            {
                 st.inexact = true;
                 st.fallback = c"list cube lookup group requires clean summary".as_ptr();
                 return Ok(false);
@@ -493,7 +518,7 @@ pub unsafe fn list_cube_run(
                                     st.inexact = true;
                                     return Ok(false);
                                 }
-                                tab.fold_pf_cells(FoldPfCellsArgs {
+                                if !tab.fold_pf_cells(FoldPfCellsArgs {
                                     scope_key: sk,
                                     members: &pk.members,
                                     cells: &pk.cells,
@@ -508,7 +533,13 @@ pub unsafe fn list_cube_run(
                                     group_strs: agstrs,
                                     filters: aflts,
                                     agg_descs: &aggs,
-                                });
+                                    val_nn_vidx,
+                                }) {
+                                    st.inexact = true;
+                                    st.fallback =
+                                        c"list cube per-fact value column contains NULLs".as_ptr();
+                                    return Ok(false);
+                                }
                             }
                         }
                     }
