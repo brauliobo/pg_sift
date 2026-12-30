@@ -13,7 +13,7 @@ use crate::f1::store::host::{
     GetCurrentTimestamp, InspectRuntime, PG_ELEVEL_NOTICE, raise_ereport,
 };
 use crate::pg::externs::kill;
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
@@ -384,7 +384,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 if n == 0 {
                     break;
                 }
-                let nm = unsafe { CStr::from_ptr(ent.cast::<c_char>()) }.to_string_lossy();
+                let nm = unsafe { sift_pg_base::cstr::cstr_lossy(ent.cast::<c_char>()) };
                 srf_put(fc.cast(), &[text_datum(&nm, err)?, n], &[false; 2], err)?;
             }
             Ok(Some(0))
@@ -442,8 +442,8 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                     break;
                 }
                 if a.n2 != 0 {
-                    let nm = unsafe { CStr::from_ptr(a.p0.cast::<c_char>()) }.to_string_lossy();
-                    let bd = unsafe { CStr::from_ptr(a.p1.cast::<c_char>()) }.to_string_lossy();
+                    let nm = unsafe { sift_pg_base::cstr::cstr_lossy(a.p0.cast::<c_char>()) };
+                    let bd = unsafe { sift_pg_base::cstr::cstr_lossy(a.p1.cast::<c_char>()) };
                     srf_put(
                         fc.cast(),
                         &[

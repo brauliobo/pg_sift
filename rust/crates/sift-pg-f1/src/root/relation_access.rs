@@ -54,7 +54,7 @@ unsafe fn col_opt_err_rs(
     err: *const c_char,
 ) -> Result<(), SiftError> {
     unsafe {
-        let eb = CStr::from_ptr(err).to_bytes();
+        let eb = sift_pg_base::cstr::cstr_bytes(err);
         if eb.starts_with(b"invalid list of column names:") {
             let es = core::str::from_utf8(eb).unwrap_or("");
             return pg_error(ERRCODE_INVALID_PARAM, es, None, None);
@@ -103,7 +103,7 @@ pub(crate) unsafe fn relops_init_prepare_rs(
         let r_opt = pg_leaf!(RootOptions; i32s_0: 0, p0: index).try_run()?;
         let meta = rel_meta_info(index)?;
         let cc_opt = opt_str(index, 4);
-        let cc_off = CStr::from_ptr(cc_opt).to_bytes() == b"off";
+        let cc_off = sift_pg_base::cstr::cstr_bytes(cc_opt) == b"off";
         let ko_bits = r_opt.u32s_1;
         let view = F1RelOptViewC {
             ncols: r_rel.i32s_5,
@@ -173,7 +173,7 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
         }
         let oag_opt = opt_str(index, 13);
         let glist_p = sift_cpagg_auto_list(oag_opt, &mut pg.gorder_group_auto);
-        let glist_b = CStr::from_ptr(glist_p).to_bytes();
+        let glist_b = sift_pg_base::cstr::cstr_bytes(glist_p);
         if !glist_b.is_empty() && glist_b != b"off" {
             let mut slice = glist_b;
             if pg.gorder_group_auto {
@@ -216,7 +216,7 @@ pub(crate) unsafe fn relops_init_specs_part2_rs(
             for (i, &g) in grp.iter().enumerate().take(n) {
                 if g {
                     if pg.gorder[i] {
-                        let nm = CStr::from_ptr(*names.add(i)).to_str().unwrap_or("");
+                        let nm = sift_pg_base::guard::cstr_or_empty(*names.add(i));
                         let msg = cstr_of(&format!("column \"{nm}\" is in order_array_columns"));
                         pg_option_err(c"order_array_group".as_ptr(), oag_opt, msg.as_ptr())?;
                     }
@@ -299,10 +299,10 @@ pub(crate) unsafe fn relops_parse_key_cut_rs(
             let r_tk = pg_leaf!(RootColumn; i32s_0: 3, p0: p.cast_mut()).try_run()?;
             p = r_tk.p0.cast();
             let tok: *mut c_char = r_tk.p1.cast();
-            let tok_b = CStr::from_ptr(tok).to_bytes();
+            let tok_b = sift_pg_base::cstr::cstr_bytes(tok);
             let mut id = -1i32;
             for i in 0..(ncols.max(0) as usize) {
-                if (CStr::from_ptr(*names.add(i))).to_bytes() == tok_b {
+                if sift_pg_base::cstr::cstr_bytes(*names.add(i)) == tok_b {
                     id = i as i32;
                     break;
                 }
@@ -408,7 +408,7 @@ pub(crate) unsafe fn relops_check_build_features_rs(
 pub(crate) unsafe fn relops_pagg_hash_rs(index: *mut HostRel) -> Result<u32, SiftError> {
     unsafe {
         let hash_s = |p: *const c_char| -> Result<u32, SiftError> {
-            let len = CStr::from_ptr(p).to_bytes().len() as i32;
+            let len = sift_pg_base::cstr::cstr_bytes(p).len() as i32;
             let r = pg_leaf!(RootLimit; i32s_0: 4, p0: p.cast_mut(), i32s_2: len).try_run()?;
             Ok(r.u32s_0)
         };

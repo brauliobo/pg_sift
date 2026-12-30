@@ -162,7 +162,7 @@ pub unsafe fn sift_rs_test_shred(
                 if cd.group != 0 {
                     sift_shred_expand_parents(&sh_ref.doc, cd.group, parents.as_mut_ptr());
                 }
-                let path = CStr::from_ptr(cd.name).to_str().unwrap_or("");
+                let path = sift_pg_base::guard::cstr_or_empty(cd.name);
                 let is_map = (*sp_ref.groups.add(cd.group as usize)).kind == SIFT_SHRED_MAP;
                 for i in 0..n {
                     let key_s = if is_map && *gr.keyid.add(i) != SIFT_SHRED_NO_KEY {
@@ -192,7 +192,7 @@ pub unsafe fn sift_rs_test_shred(
             }
             for g in 1..(sp_ref.ngroups as usize) {
                 let (gr, gdef) = (&*sh_ref.doc.grp.add(g), &*sp_ref.groups.add(g));
-                let gname = CStr::from_ptr(gdef.name).to_str().unwrap_or("");
+                let gname = sift_pg_base::guard::cstr_or_empty(gdef.name);
                 for p in 0..(gr.pn as usize) {
                     let lo = if p == 0 { 0 } else { *gr.end.add(p - 1) };
                     let (hi, lstate) = (*gr.end.add(p), *gr.lstate.add(p));
@@ -211,9 +211,7 @@ pub unsafe fn sift_rs_test_shred(
             for c in 0..(sp_ref.ncols as usize) {
                 let (ovf, cname) = {
                     let ovf = (*sh_ref.doc.col.add(c)).ovf;
-                    let nm = CStr::from_ptr((*sp_ref.cols.add(c)).name)
-                        .to_str()
-                        .unwrap_or("");
+                    let nm = sift_pg_base::guard::cstr_or_empty((*sp_ref.cols.add(c)).name);
                     (ovf, nm)
                 };
                 if ovf != 0 {
@@ -253,7 +251,7 @@ pub unsafe fn sift_rs_test_shred_payloads(
             (sift_rs_shred_enter(sh, false, &mut entered))?;
             sift_shred_in_row(&mut *sh);
             (*sh).ev = ptr::null();
-            let att_len = CStr::from_ptr(attname).to_bytes().len() as c_int;
+            let att_len = sift_pg_base::cstr::cstr_bytes(attname).len() as c_int;
             let mut key_res = SIFT_SHRED_SKIP;
             (sift_rs_shred_key(sh, attname, att_len, &mut key_res))?;
             if key_res != SIFT_SHRED_SKIP {
@@ -288,7 +286,7 @@ pub unsafe fn sift_rs_test_shred_recheck(
     mode: *const c_char,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mode_s = CStr::from_ptr(mode).to_str().unwrap_or("");
+        let mode_s = sift_pg_base::guard::cstr_or_empty(mode);
         let mode_byte = match mode_s {
             "cast" => SRC_JSONCAST,
             "text" => SRC_TEXTIO,
@@ -317,7 +315,7 @@ pub unsafe fn sift_rs_test_shred_recheck(
                 None
             } else {
                 let mp = sift_cpg_errdata_msg(rc_ref.err.cast());
-                Some(CStr::from_ptr(mp).to_str().unwrap_or("").to_owned())
+                Some(sift_pg_base::guard::cstr_or_empty(mp).to_owned())
             };
             for c in 0..ncols {
                 let (cd, col) = (&*sp_ref.cols.add(c), &*sh_ref.doc.col.add(c));
@@ -327,7 +325,7 @@ pub unsafe fn sift_rs_test_shred_recheck(
                 } else {
                     String::new()
                 };
-                let cname = CStr::from_ptr(cd.name).to_str().unwrap_or("");
+                let cname = sift_pg_base::guard::cstr_or_empty(cd.name);
                 let nulls = [false, false, st != SIFT_SHRED_VALUE, err_msg.is_none()];
                 let vals = [
                     text_datum(cname)?,
@@ -411,7 +409,7 @@ pub unsafe fn sift_rs_test_shred_summary(
                 } else if !is_textual(cd.ty) && run_k(2) != 0 {
                     lo_hi = Some((format!("{mn_i}"), format!("{mx_i}")));
                 }
-                let cname = CStr::from_ptr(cd.name).to_str().unwrap_or("");
+                let cname = sift_pg_base::guard::cstr_or_empty(cd.name);
                 let nulls = [
                     false,
                     false,
@@ -451,7 +449,7 @@ pub unsafe fn sift_rs_test_shred_kern_rate(
                 "sift._test_shred_kern_rate: n must be at least 4 and iters at least 0",
             ));
         }
-        let kname = CStr::from_ptr(name).to_str().unwrap_or("");
+        let kname = sift_pg_base::guard::cstr_or_empty(name);
         let which = match kname {
             "state_counts" => 0,
             "state_bits" => 1,

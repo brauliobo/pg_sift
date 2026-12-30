@@ -286,7 +286,7 @@ pub unsafe extern "C" fn sift_ts_open(
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *mut SiftTsStem {
     pg_call(core::ptr::null_mut(), || {
-        let name = unsafe { CStr::from_ptr(config) }.to_str().unwrap_or("");
+        let name = unsafe { sift_pg_base::guard::cstr_or_empty(config) };
         let oid = ts_config_oid(name)?;
         let raw = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| unsafe {
             bm25a_palloc_try(mcxt, core::mem::size_of::<u32>(), false, false, output, eb)
@@ -302,7 +302,7 @@ pub unsafe extern "C" fn sift_analyze_validate_stemmer(name: *const c_char) {
             if sift_analyze_stemmer(name) != u32::from(SIFT_STEM_TS) {
                 return Ok(());
             }
-            let s = CStr::from_ptr(name).to_str().unwrap_or("");
+            let s = sift_pg_base::guard::cstr_or_empty(name);
             let oid = ts_config_oid(s)?;
             let lenmap = bm25a_ts_config_lenmap_try(oid)?;
             if lenmap <= TS_NUMWORD {

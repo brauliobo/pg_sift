@@ -6,7 +6,7 @@ use crate::consts::{BOOLOID, FLOAT4OID, FLOAT8OID, SAGG_BOOL_OR, SAGG_MIN, SAGG_
 use crate::group::gid_fold::{fsum_has_nan, gid_fsum_deposit};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::group_abi::SIFT_TSLOT_INLINE;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{
     SAGG_BOOL_AND, SAGG_COUNT_ROWS, SAGG_STDDEV_POP, SAGG_STRING_AGG, SAGG_VAR_POP, SAGG_VAR_SAMP,
@@ -29,7 +29,7 @@ pub unsafe extern "C" fn sift_agg_ext_kind(
     kind_out: *mut u32,
 ) -> bool {
     unsafe {
-        let s = CStr::from_ptr(name).to_bytes();
+        let s = sift_pg_base::cstr::cstr_bytes(name);
         let matched = if argtype == FLOAT8OID || argtype == FLOAT4OID {
             match s {
                 b"stddev" | b"stddev_samp" => Some(SAGG_STDDEV_SAMP),

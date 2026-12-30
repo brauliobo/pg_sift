@@ -92,8 +92,8 @@ unsafe fn f1_init_rel_impl(
                 said.relid = building;
                 said.xid = top_xid;
                 let meta = rel_meta_info(index)?;
-                let nm = CStr::from_ptr(meta.name).to_str().unwrap_or("");
-                let sk = CStr::from_ptr(pagg.skipped).to_str().unwrap_or("");
+                let nm = sift_pg_base::guard::cstr_or_empty(meta.name);
+                let sk = sift_pg_base::guard::cstr_or_empty(pagg.skipped);
                 pg_notice(
                     &format!("sift_col index \"{nm}\": left out of the rollups: {sk}"),
                     None,
@@ -149,7 +149,7 @@ unsafe fn f1_init_rel_impl(
                 let target = CStr::from_ptr(cptr).to_bytes();
                 let mut found = false;
                 for i in 0..n {
-                    if CStr::from_ptr(*names.add(i)).to_bytes() == target {
+                    if sift_pg_base::cstr::cstr_bytes(*names.add(i)) == target {
                         found = true;
                         break;
                     }
@@ -177,7 +177,7 @@ unsafe fn f1_init_rel_impl(
                 continue;
             }
             let attno = (*defs.add(i)).attno;
-            let col_name = CStr::from_ptr(*names.add(i)).to_str().unwrap_or("");
+            let col_name = sift_pg_base::guard::cstr_or_empty(*names.add(i));
             let r_at = pg_leaf!(RootDescriptor; i32s_0: i32::from(attno), p0: index).try_run()?;
             let (typid, det_coll) = (r_at.u32s_0, r_at.b1);
             let ok_type = matches!(
@@ -194,7 +194,7 @@ unsafe fn f1_init_rel_impl(
             );
             if !ok_type {
                 let r_tp = pg_leaf!(RootFormat; i32s_0: 0, u32s_0: typid).try_run()?;
-                let tname = CStr::from_ptr(r_tp.p1.cast()).to_str().unwrap_or("");
+                let tname = sift_pg_base::guard::cstr_or_empty(r_tp.p1.cast());
                 let msg = cstr_of(&format!(
                     "\"{col_name}\" is a {tname} column, whose hash a unit cannot compute (char(n) and name hash differently from text)"
                 ));
@@ -222,7 +222,7 @@ unsafe fn f1_init_rel_impl(
             .enumerate()
         {
             if pagg.count[i] && col.store != SIFT_COLS_STR {
-                let nm = CStr::from_ptr(*names.add(i)).to_str().unwrap_or("");
+                let nm = sift_pg_base::guard::cstr_or_empty(*names.add(i));
                 let msg = cstr_of(&format!("\"{nm}\" is not a text column"));
                 return pg_option_err(c"count_columns".as_ptr(), opt_str(index, 4), msg.as_ptr());
             }

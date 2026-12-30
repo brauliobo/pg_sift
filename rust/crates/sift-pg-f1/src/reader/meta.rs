@@ -13,7 +13,7 @@ use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC, SiftSrcStatsC};
 use crate::seg::SiftColLeafStatsC;
 use crate::table::col::api::SiftColDef;
 use core::cell::RefCell;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::col::{
     SIFT_COLD_ASTEXT, SIFT_COLD_DERIVED, SIFT_COLD_FOUND, SIFT_COLD_LOSSY, SIFT_COLD_NOIMAGE,
@@ -70,8 +70,8 @@ unsafe fn path_below(
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         let (path, att) = (
-            CStr::from_ptr(path_ptr).to_bytes(),
-            CStr::from_ptr(att_ptr).to_bytes(),
+            sift_pg_base::cstr::cstr_bytes(path_ptr),
+            sift_pg_base::cstr::cstr_bytes(att_ptr),
         );
         if path.is_empty() {
             return Ok(ptr::null_mut());
@@ -149,9 +149,9 @@ pub(crate) unsafe fn src_def_leaf_impl(
     unsafe {
         let def = &*cols.add(i as usize);
         let att_ptr = tupdesc_attname(desc.cast(), c_int::from(def.attno));
-        let path_bytes = CStr::from_ptr(def.path).to_bytes();
+        let path_bytes = sift_pg_base::cstr::cstr_bytes(def.path);
         let is_map = if def.parent >= 0 {
-            let ppath = CStr::from_ptr((*cols.add(def.parent as usize)).path).to_bytes();
+            let ppath = sift_pg_base::cstr::cstr_bytes((*cols.add(def.parent as usize)).path);
             contains_bytes(ppath, b".*")
         } else {
             false

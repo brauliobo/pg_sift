@@ -301,7 +301,7 @@ pub unsafe extern "C" fn sift_kll_spec_col_is(
         } else {
             sift_pg_base::guard::opt_slice(col.name.cast::<u8>(), col.len as usize)
         };
-        let target_bytes = core::ffi::CStr::from_ptr(name).to_bytes();
+        let target_bytes = sift_pg_base::cstr::cstr_bytes(name);
         if let (Ok(raw_str), Ok(target_str)) = (
             core::str::from_utf8(raw_bytes),
             core::str::from_utf8(target_bytes),
@@ -369,8 +369,7 @@ pub unsafe extern "C" fn sift_kll_spec_parse(
             return c"expected hll(...) or kll(...)".as_ptr();
         }
         *n = 0;
-        let cstr = core::ffi::CStr::from_ptr(opt);
-        let Ok(opt_str) = cstr.to_str() else {
+        let Some(opt_str) = sift_pg_base::guard::opt_cstr(opt) else {
             return c"expected hll(...) or kll(...)".as_ptr();
         };
         let enforce_cap = cols.is_null();

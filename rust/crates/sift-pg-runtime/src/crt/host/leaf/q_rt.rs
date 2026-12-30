@@ -122,7 +122,7 @@ unsafe fn copy_cstr_raw(dst: *mut u8, src: *const c_char, cap: usize) {
             return;
         }
         {
-            let bytes = CStr::from_ptr(src).to_bytes();
+            let bytes = sift_pg_base::cstr::cstr_bytes(src);
             let n = bytes.len().min(cap - 1);
             ptr::copy_nonoverlapping(bytes.as_ptr(), dst, n);
             *dst.add(n) = 0;
@@ -429,8 +429,8 @@ pub(crate) unsafe fn sift_r3_host_errctx_lookup_name(
         if !buf.is_null() && cap > 0 {
             let full = std::format!(
                 "{}.{}\0",
-                CStr::from_ptr(schema).to_string_lossy(),
-                CStr::from_ptr(name).to_string_lossy()
+                sift_pg_base::cstr::cstr_lossy(schema),
+                sift_pg_base::cstr::cstr_lossy(name)
             );
             copy_cstr_raw(buf.cast(), full.as_ptr().cast(), cap);
         }

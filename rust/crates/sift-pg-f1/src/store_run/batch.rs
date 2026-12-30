@@ -15,7 +15,7 @@ use crate::common::{pg_alloc_aligned as pg_alloc, unsupported_err};
 use crate::core::store_card::SiftSrcLeafC;
 use crate::store_run::elem::{SiftF1ElemsC, f1_elems_unit_impl, f1_src_fill_elems_impl};
 use crate::store_run::member::{f1_member_put_impl, f1_member_unit_impl, sift_f1_member_batch};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::pg::{
@@ -318,7 +318,7 @@ unsafe fn put_col(sp: *mut SiftF1SrcC, i: usize, r: u32, n: usize) -> Result<(),
             (v.isnull.is_null() || *v.isnull.add(r as usize) == 0 || float_nan) && !keyed && !nan;
         if nan && !(l.typid == NUMERICOID && l.kind == SCL_SCALAR) {
             let attname = get_attname_try(indexoid, l.attno as i16)?;
-            let nm = CStr::from_ptr(attname).to_string_lossy();
+            let nm = sift_pg_base::cstr::cstr_lossy(attname);
             return Err(unsupported_err(
                 format!("column \"{nm}\" holds a value the stored form cannot hold"),
                 "Run the statement with sift.enable_agg = off.",

@@ -398,8 +398,8 @@ pub unsafe fn scope_relation_rs(
                 for i in 0..count as usize {
                     let nm = *names.add(i);
                     let nms = cstr_lossy(nm);
-                    if core::ffi::CStr::from_ptr(nm).to_bytes()
-                        == core::ffi::CStr::from_ptr(sv.key_name).to_bytes()
+                    if sift_pg_base::cstr::cstr_bytes(nm)
+                        == sift_pg_base::cstr::cstr_bytes(sv.key_name)
                     {
                         if seen_key {
                             raise_err(
@@ -413,9 +413,8 @@ pub unsafe fn scope_relation_rs(
                         continue;
                     }
                     let found = (1..=natts).find(|&a| {
-                        core::ffi::CStr::from_ptr(attribute_info(iinfo.desc, a as i16).name)
-                            .to_bytes()
-                            == core::ffi::CStr::from_ptr(nm).to_bytes()
+                        sift_pg_base::cstr::cstr_bytes(attribute_info(iinfo.desc, a as i16).name)
+                            == sift_pg_base::cstr::cstr_bytes(nm)
                     });
                     let Some(a) = found else {
                         return raise_err(

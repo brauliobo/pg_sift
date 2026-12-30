@@ -40,7 +40,7 @@ use crate::seg_write::{sift_rs_colw_set_fill, sift_rs_colw_set_keyed, sift_rs_co
 use crate::store::eng::sift_colk_run_rows;
 use crate::store::store::sift_rs_f1_store_new_gen;
 use crate::table::col::dict::SiftColValueC;
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
@@ -710,8 +710,7 @@ pub(crate) unsafe fn sift_r3_ch_scope_report(
             col_rel_info(index, ptr::null_mut())?
         };
         let sl = *cr.scope_leaf.add(s as usize);
-        let path_c = CStr::from_ptr((*(*cr.schema).cols.add(sl as usize)).path);
-        let path_s = path_c.to_str().unwrap_or("");
+        let path_s = sift_pg_base::guard::cstr_or_empty((*(*cr.schema).cols.add(sl as usize)).path);
         let stripped = path_s.strip_suffix("#scope").unwrap_or(path_s);
         let cwhat = crate::root::pg_callbacks::cstr_of(stripped);
         let rsp = pg::scope_multiplicity(index.cast(), s)?;

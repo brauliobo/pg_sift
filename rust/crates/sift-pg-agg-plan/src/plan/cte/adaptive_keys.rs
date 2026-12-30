@@ -62,9 +62,10 @@ pub fn adaptive_branch_rs(root: *mut PgNode) -> u32 {
                         let an = fd_get(al, FD_ALIAS_NAME);
                         if an != 0 {
                             let b = unsafe {
-                                core::ffi::CStr::from_ptr(an as usize as *const core::ffi::c_char)
-                            }
-                            .to_bytes();
+                                sift_pg_base::cstr::cstr_bytes(
+                                    an as usize as *const core::ffi::c_char,
+                                )
+                            };
                             if b == ADAPTIVE_SMALL_ALIAS.as_bytes() {
                                 return 1;
                             }

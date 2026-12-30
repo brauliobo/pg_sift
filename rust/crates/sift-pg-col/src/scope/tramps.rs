@@ -42,8 +42,7 @@ pub unsafe extern "C" fn sift_scope_is_journal(oid: u32) -> bool {
             }
             let (idx, mut ctid) = (oc_res, false);
             if sift_col_is_index(idx.cast())
-                && core::ffi::CStr::from_ptr(sift_col_options_row_key(idx.cast())).to_bytes()
-                    == b"ctid"
+                && sift_pg_base::cstr::cstr_bytes(sift_col_options_row_key(idx.cast())) == b"ctid"
             {
                 match cm_peek_format(idx.cast(), eb) {
                     Ok((_, maj, _)) => ctid = maj == SIFT_FORMAT_MAJOR as u16,

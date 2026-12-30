@@ -217,7 +217,7 @@ pub unsafe extern "C" fn sift_maint_relation_step(
         if !crash_nm.is_null() {
             let cs = CStr::from_ptr(crash_nm).to_bytes();
             let rn = maintenance_reads::relation_get_relation_name(rel);
-            if !cs.is_empty() && cs == CStr::from_ptr(rn).to_bytes() {
+            if !cs.is_empty() && cs == sift_pg_base::cstr::cstr_bytes(rn) {
                 std::process::abort();
             }
         }

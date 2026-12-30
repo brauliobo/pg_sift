@@ -210,7 +210,7 @@ fn parse_query_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut c_void>, Si
         let (_t, qp, qlen) = detoast_bytes(args.vals[0])?;
         let q = (bm25a_query_parse_analyze_try(qp, qlen as c_int, an))?;
         let dep = bm25a_query_deparse_try(q)?;
-        let s = CStr::from_ptr(dep).to_bytes();
+        let s = sift_pg_base::cstr::cstr_bytes(dep);
         let out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             bm25a_cstring_to_text_try(s.as_ptr(), s.len() as c_int, output, eb)
         })?;
@@ -266,7 +266,7 @@ fn field_query_impl(fcinfo: *mut HostCallInfo) -> Result<Option<*mut c_void>, Si
             name_ptrs.as_ptr(),
             weights.as_ptr(),
         )?;
-        let dep_bytes = CStr::from_ptr(dep).to_bytes();
+        let dep_bytes = sift_pg_base::cstr::cstr_bytes(dep);
         if !args.isnull[2] {
             let idx_oid = args.vals[2] as u32;
             let cfg = analyzer_config(idx_oid)?;
@@ -323,7 +323,7 @@ fn match_any_impl(fcinfo: *mut HostCallInfo) -> Result<bool, SiftError> {
         }
         let mut doc_cstr = ptr::null_mut();
         (outfn_call_rs(c.outfn.cast(), args.vals[0], &mut doc_cstr))?;
-        let dbytes = CStr::from_ptr(doc_cstr).to_bytes();
+        let dbytes = sift_pg_base::cstr::cstr_bytes(doc_cstr);
         let res =
             bm25a_query_match_doc_try(c.query, c.analyzer, dbytes.as_ptr(), dbytes.len() as c_int);
         sift_analyzer_reset(c.analyzer);

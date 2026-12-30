@@ -28,7 +28,7 @@ use crate::plan::join::pg::u64_p;
 use crate::plan::node::datum;
 use crate::plan::qual::filter::conjuncts_impl;
 use crate::plan::rewrites::flat::{run_key_eq, run_one_table_fn, run_split_ties_fn};
-use core::ffi::{CStr, c_char};
+use core::ffi::c_char;
 use sift_abi::pg::{BOOLOID, INT8OID};
 use sift_host::SiftError;
 use sift_planner::plan_rewrites;
@@ -95,7 +95,7 @@ fn put_cstr(io: &mut [u8], ptr: u64) {
     if ptr == 0 || io.len() <= 1 {
         return;
     }
-    let bytes = unsafe { CStr::from_ptr(u2p::<c_char>(ptr)) }.to_bytes();
+    let bytes = unsafe { sift_pg_base::cstr::cstr_bytes(u2p::<c_char>(ptr)) };
     let nl = bytes.len().min(io.len() - 1).min(255);
     io[0] = nl as u8;
     io[1..1 + nl].copy_from_slice(&bytes[..nl]);

@@ -292,7 +292,7 @@ unsafe fn find_lookup_raw(
             return -1;
         }
         let gpath = CStr::from_ptr(gpath_p).to_str().unwrap_or("");
-        let name_s = CStr::from_ptr(name).to_str().unwrap_or("");
+        let name_s = sift_pg_base::guard::cstr_or_empty(name);
         let nu = ncols as usize;
         let mut col_tuples: Vec<(i32, bool, &str)> = Vec::with_capacity(nu);
         for col in sift_pg_base::guard::opt_slice(cols, nu) {

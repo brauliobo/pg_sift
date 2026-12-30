@@ -1,7 +1,7 @@
 use crate::abi::bm::{SIFT_CONN_MAX_CONNECTIONS, sift_r3_mcxt_current};
 use crate::conn::{SiftConnSpecC, SiftConnSpecsC};
 use crate::table::host_helpers::{host_alloc, host_free};
-use core::ffi::{CStr, c_char};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 fn pstrdup_bytes(bytes: &[u8]) -> *mut c_char {
@@ -142,7 +142,7 @@ pub unsafe fn sift_conn_parse(text: *const c_char, err: *mut *const c_char) -> *
         let all: *mut SiftConnSpecsC = host_alloc(cx, size_of::<SiftConnSpecsC>(), 8, true).cast();
         let ar = &mut *all;
         let mut p = text;
-        let slice = CStr::from_ptr(text).to_bytes();
+        let slice = sift_pg_base::cstr::cstr_bytes(text);
         if slice.starts_with(b"auto:") {
             ar.automatic = true;
             p = p.add(5);
@@ -159,9 +159,9 @@ pub unsafe fn sift_conn_parse(text: *const c_char, err: *mut *const c_char) -> *
             if s.is_null() {
                 return ptr::null_mut();
             }
-            let new_fk = CStr::from_ptr((*s).fk).to_bytes();
+            let new_fk = sift_pg_base::cstr::cstr_bytes((*s).fk);
             for i in 0..(ar.n as usize) {
-                let cur_fk = CStr::from_ptr((*ar.c[i]).fk).to_bytes();
+                let cur_fk = sift_pg_base::cstr::cstr_bytes((*ar.c[i]).fk);
                 if cur_fk == new_fk {
                     let fk_str = core::str::from_utf8(new_fk).unwrap_or("");
                     let msg = format!(

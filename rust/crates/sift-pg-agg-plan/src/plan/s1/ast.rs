@@ -456,9 +456,7 @@ pub fn deparse_planning(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
         let s2 = if a2 == 0 {
             ""
         } else {
-            unsafe { core::ffi::CStr::from_ptr(u2p(a2).cast()) }
-                .to_str()
-                .unwrap_or("")
+            unsafe { sift_pg_base::guard::cstr_or_empty(u2p(a2).cast()) }
         };
         let mut msg = format!("{s1}: {s2}");
         msg.push('\0');

@@ -29,7 +29,7 @@ use crate::planner_maintenance::pg_syms::{
     pgstat_progress_update_param, sift_rel_must_exist, table_close, table_open,
     tuplesort_begin_datum,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, HostSlot, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -385,10 +385,10 @@ pub(crate) unsafe fn build_progress_end_rs(
                 let rn = bm25a_rel_name(index);
                 let msg = std::ffi::CString::new(format!(
                     "sift index \"{}\": built {} docs in {} ({}, {} segments, Format {}.{})",
-                    CStr::from_ptr(rn).to_string_lossy(),
-                    CStr::from_ptr(cnt).to_string_lossy(),
-                    CStr::from_ptr(dur).to_string_lossy(),
-                    CStr::from_ptr(sz).to_string_lossy(),
+                    sift_pg_base::cstr::cstr_lossy(rn),
+                    sift_pg_base::cstr::cstr_lossy(cnt),
+                    sift_pg_base::cstr::cstr_lossy(dur),
+                    sift_pg_base::cstr::cstr_lossy(sz),
                     nsegs,
                     SIFT_FORMAT_MAJOR,
                     SIFT_FORMAT_MINOR,
@@ -534,7 +534,7 @@ pub(crate) unsafe fn unique_raise_dup_rs(
             for k in 0..iinfo.nkeyatts {
                 let mut a = sift_pg_base::req!(requests::ColumnInfo; index: index.cast(), column: i64::from(k));
                 let _ = a.call(ptr::null_mut());
-                let name = CStr::from_ptr(a.name.cast()).to_string_lossy();
+                let name = sift_pg_base::cstr::cstr_lossy(a.name.cast());
                 let typid = a.type_id as u32;
                 if k > 0 {
                     cols.push_str(", ");
@@ -547,7 +547,7 @@ pub(crate) unsafe fn unique_raise_dup_rs(
                     let (mut of, mut iv) = (0u32, false);
                     getTypeOutputInfo(typid, &mut of, &mut iv);
                     let s = OidOutputFunctionCall(of, *values.add(k as usize) as usize);
-                    vals.push_str(&CStr::from_ptr(s).to_string_lossy());
+                    vals.push_str(&sift_pg_base::cstr::cstr_lossy(s));
                 }
             }
             let mut d = format!("({cols})=({vals})");

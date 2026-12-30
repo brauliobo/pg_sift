@@ -821,7 +821,7 @@ pub unsafe fn sift_merge_lookup_headers_match(
         }
         if !aw.is_null() {
             let sa = core::ffi::CStr::from_ptr(aw).to_bytes();
-            let sb = core::ffi::CStr::from_ptr(bw).to_bytes();
+            let sb = sift_pg_base::cstr::cstr_bytes(bw);
             if sa != sb {
                 return false;
             }

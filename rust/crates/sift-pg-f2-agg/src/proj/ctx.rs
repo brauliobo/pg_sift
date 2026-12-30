@@ -243,7 +243,7 @@ pub unsafe fn sift_r3_pg_proj_plan_rest_rows(
         if st == SiftStatus::Ok && opened {
             let nsrc: c_int = c_buf.nsrc;
             let src_arr = c_buf.src;
-            let want = CStr::from_ptr(name).to_bytes();
+            let want = sift_pg_base::cstr::cstr_bytes(name);
             for i in 0..nsrc.max(0) as usize {
                 let sp = src_arr.add(i);
                 let sname = CStr::from_ptr((*sp).name.as_ptr()).to_bytes();
@@ -275,7 +275,7 @@ pub unsafe fn sift_r3_pg_proj_part_missing_err(
     err: &mut SiftErrBuf,
 ) {
     unsafe {
-        let n = CStr::from_ptr(name).to_string_lossy();
+        let n = sift_pg_base::cstr::cstr_lossy(name);
         let msg = std::ffi::CString::new(format!(
             "projection \"{n}\" has no part {gen_val} its link names"
         ))

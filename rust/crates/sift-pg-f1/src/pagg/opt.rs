@@ -7,7 +7,7 @@ use crate::pagg::types::{
 use crate::table::col::api::{SiftColDef, SiftColSchema, def_needs_wide};
 use crate::table::col::runs::resolve_leaf_list_c;
 use crate::table::host_helpers::cstr_bytes;
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{c_char, c_int};
 use sift_abi::col::{
     SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
     SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_NUMERIC,
@@ -66,7 +66,7 @@ pub unsafe fn sift_cpagg_auto_list(opt: *const c_char, autolist: *mut bool) -> *
         while *p == (b' ' as c_char) {
             p = p.add(1);
         }
-        let s = CStr::from_ptr(p).to_bytes();
+        let s = sift_pg_base::cstr::cstr_bytes(p);
         let is_auto = s.starts_with(b"auto") && (s.len() == 4 || s[4] == b':' || s[4] == b' ');
         sift_pg_base::guard::write_opt(autolist, is_auto);
         if is_auto {

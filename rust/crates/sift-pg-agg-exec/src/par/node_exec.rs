@@ -35,7 +35,7 @@ use crate::topn::rows::{
     sift_agg_rows_bound, sift_agg_rows_set_shared_bound, sift_agg_rows_source,
     sift_agg_rows_sync_bound,
 };
-use core::ffi::{CStr, c_char};
+use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -406,9 +406,9 @@ pub unsafe fn sift_agg_par_node_shutdown(pn: *mut CSiftAggParNode) {
             (*pn).ring_bytes = (*h).ring.total_bytes.load(Ordering::Relaxed);
             (*pn).radix_parts = (*h).radix_nparts;
             if !is_parallel_worker() && u32::from((*h).strategy) != SAGG_P_ROWS {
-                let sname = CStr::from_ptr(sift_agg_par_strategy_name((*h).strategy as i32))
-                    .to_str()
-                    .unwrap_or("?");
+                let sname =
+                    sift_pg_base::guard::opt_cstr(sift_agg_par_strategy_name((*h).strategy as i32))
+                        .unwrap_or("?");
                 let sp = sift_par_coord_parts_spilled((*h).coord());
                 elog_str(
                     PG_DEBUG1,

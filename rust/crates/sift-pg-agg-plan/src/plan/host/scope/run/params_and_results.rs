@@ -408,12 +408,12 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
             (2, 2) => {
                 let ra = plan_hook(99)?;
                 let slots = ra.query.cast::<SpecsMemoSlot>();
-                let target = CStr::from_ptr(a.query.cast()).to_bytes();
+                let target = sift_pg_base::cstr::cstr_bytes(a.query.cast());
                 for i in 0..8 {
                     let s = &mut *slots.add(i);
                     if !s.cx.is_null()
                         && s.index == a.flags as u32
-                        && CStr::from_ptr(s.text.cast()).to_bytes() == target
+                        && sift_pg_base::cstr::cstr_bytes(s.text.cast()) == target
                     {
                         s.used = pg_try_call(|| (sift_cache_tick()) as u64)?;
                         a.query = s.specs.cast();

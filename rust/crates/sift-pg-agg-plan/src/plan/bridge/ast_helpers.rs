@@ -5,7 +5,7 @@
 use crate::plan::cte::tree::WalkCtrl;
 use crate::plan::host::invoke;
 use crate::plan::host::rewrite::throwing;
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{c_char, c_void};
 use sift_abi::PgList;
 use sift_pg_base::zero::FromZeros;
 
@@ -286,9 +286,7 @@ pub fn is_pg_count_agg_impl(a: *mut sift_abi::PgNode) -> Result<bool, SiftError>
         None
     } else {
         // SAFETY: `get_func_name` returns a valid C string.
-        unsafe { CStr::from_ptr(name_ptr.cast::<c_char>()) }
-            .to_str()
-            .ok()
+        unsafe { sift_pg_base::guard::opt_cstr(name_ptr.cast::<c_char>()) }
     };
     Ok(is_pg_count_agg(
         level, is_norm, has_direct, variadic, ns, name,

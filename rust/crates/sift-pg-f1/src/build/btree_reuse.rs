@@ -418,8 +418,8 @@ pub(crate) unsafe fn open_old_index(
         unsafe { colb_seq_us(old.view.cast())? }
     } else {
         let im = unsafe { rel_meta_info(index)? };
-        let inm = unsafe { CStr::from_ptr(im.name) }.to_str().unwrap_or("");
-        let why_s = unsafe { CStr::from_ptr(why) }.to_str().unwrap_or("");
+        let inm = unsafe { sift_pg_base::guard::cstr_or_empty(im.name) };
+        let why_s = unsafe { sift_pg_base::guard::cstr_or_empty(why) };
         let cm = cstr_of(&format!(
             "sift_col index \"{inm}\" is built from the heap: {why_s}"
         ));
@@ -502,9 +502,7 @@ pub(crate) unsafe fn say_build_source(
     heap_mb: f64,
     room_mb: f64,
 ) -> Result<(), SiftError> {
-    let nm = unsafe { CStr::from_ptr(col_final_name_impl(index)?) }
-        .to_str()
-        .unwrap_or("");
+    let nm = unsafe { sift_pg_base::guard::cstr_or_empty(col_final_name_impl(index)?) };
     let det = if det_ptr.is_null() {
         ""
     } else {

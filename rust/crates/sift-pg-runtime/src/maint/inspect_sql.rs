@@ -182,7 +182,7 @@ pub fn host_now() -> i64 {
 /* ---- Helpers for PG text/row/SRF building ---- */
 fn cstr_datum(p: *const c_char) -> Result<usize, SiftError> {
     // SAFETY: `p` is a NUL-terminated C string; `cstring_to_text_with_len` allocates in PG context.
-    let len = unsafe { CStr::from_ptr(p).to_bytes().len() } as c_int;
+    let len = unsafe { sift_pg_base::cstr::cstr_bytes(p).len() } as c_int;
     let txt = unsafe {
         sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::cstring_to_text_with_len(p, len))
     }?;

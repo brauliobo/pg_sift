@@ -213,10 +213,7 @@ pub unsafe fn sift_ks_rel_info(
         *file_out = info.file_number;
         if name_cap > 0 {
             let nm = sift_cpg_rel_name(rel);
-            let len = core::ffi::CStr::from_ptr(nm)
-                .to_bytes()
-                .len()
-                .min(name_cap - 1);
+            let len = sift_pg_base::cstr::cstr_bytes(nm).len().min(name_cap - 1);
             ptr::copy_nonoverlapping(nm.cast::<u8>(), name_buf, len);
             *name_buf.add(len) = 0;
         }
@@ -424,7 +421,7 @@ pub unsafe fn sift_ks_check_interrupts_try(err: &mut SiftErrBuf) -> SiftStatus {
 pub(super) unsafe fn vs_refuse_rel(rel: *mut HostRel) {
     unsafe {
         pg_rs_call(rel, |eb| {
-            let nm = core::ffi::CStr::from_ptr(sift_cpg_rel_name(rel)).to_string_lossy();
+            let nm = sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(rel));
             let msg = std::ffi::CString::new(std::format!(
                 "\"{nm}\" is a scope key store, managed by sift"
             ))

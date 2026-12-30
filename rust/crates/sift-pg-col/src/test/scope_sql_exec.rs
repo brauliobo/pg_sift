@@ -31,7 +31,7 @@ use crate::scope::stale::{
 };
 use crate::test::scope;
 use crate::test::store_sql::{ACCESS_SHARE, ROW_EXCL, f1t_cstr, f1t_open_col, f1t_text_datum};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -57,7 +57,7 @@ unsafe extern "C" {
 }
 fn cstr_ptr_datum(s: *const c_char) -> Result<usize, SiftError> {
     unsafe {
-        let bytes = CStr::from_ptr(s).to_bytes();
+        let bytes = sift_pg_base::cstr::cstr_bytes(s);
         sift_pg_base::guard::host_out(0usize, |output, eb| {
             sift_cpg_cstr_to_text(bytes.as_ptr().cast(), bytes.len() as c_int, output, eb)
         })
@@ -437,7 +437,7 @@ pub(super) fn dispatch_tomb_conn_test(
                     let mut log = ptr::null_mut();
                     sift_rs_col_log(idx.cast(), true, &mut log)?;
                     if log.is_null() {
-                        let name = CStr::from_ptr(sift_cpg_rel_name(idx.cast())).to_string_lossy();
+                        let name = sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(idx.cast()));
                         let msg = format!("index \"{name}\" has no tombstone log\0");
                         host_result!(sift_cpg_ereport_msg(
                             PG_ERROR,

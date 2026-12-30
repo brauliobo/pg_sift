@@ -33,7 +33,7 @@ pub(crate) unsafe fn crash_point_check_cb(
     extra: *mut *mut c_void,
 ) -> bool {
     unsafe {
-        let val = (CStr::from_ptr(*newval)).to_str().unwrap_or("");
+        let val = sift_pg_base::guard::cstr_or_empty(*newval);
         let id = if val.is_empty() {
             -1i32
         } else {

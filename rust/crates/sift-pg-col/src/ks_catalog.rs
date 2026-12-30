@@ -92,8 +92,7 @@ pub(super) unsafe fn ks_store_of_col(
         let st = sift_cpg_get_attname(relid, 1, &mut an, err);
         st.into_result()?;
         let eq = !an.is_null()
-            && core::ffi::CStr::from_ptr(an).to_bytes()
-                == core::ffi::CStr::from_ptr(col).to_bytes();
+            && core::ffi::CStr::from_ptr(an).to_bytes() == sift_pg_base::cstr::cstr_bytes(col);
         if !an.is_null() {
             sift_cpg_pfree(an.cast());
         }
@@ -111,8 +110,8 @@ pub unsafe fn ks_init_store(store: u32, err: &mut SiftErrBuf) -> SiftStatus {
 }
 pub(super) fn ks_comment_cstr(col: *const c_char, tbl: *const c_char) -> std::ffi::CString {
     unsafe {
-        let cs = core::ffi::CStr::from_ptr(col).to_string_lossy();
-        let ts = core::ffi::CStr::from_ptr(tbl).to_string_lossy();
+        let cs = sift_pg_base::cstr::cstr_lossy(col);
+        let ts = sift_pg_base::cstr::cstr_lossy(tbl);
         std::ffi::CString::new(std::format!(
         "Scope key store of column \"{cs}\" of table \"{ts}\", managed by sift: the distinct keys that the scope indexes that join by it name by a code. It holds keys only, no row ids or row data. Do not modify, truncate, rewrite or drop it: it goes with the last index that uses it, or with the table."
     ))
@@ -343,7 +342,7 @@ pub unsafe fn sift_ks_follow_names_try(heapoid: u32, err: &mut SiftErrBuf) -> Si
                         continue;
                     }
                     let rename = if core::ffi::CStr::from_ptr(target).to_bytes()
-                        != core::ffi::CStr::from_ptr(cur_name).to_bytes()
+                        != sift_pg_base::cstr::cstr_bytes(cur_name)
                     {
                         target
                     } else {

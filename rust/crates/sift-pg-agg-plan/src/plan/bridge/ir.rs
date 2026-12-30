@@ -14,8 +14,8 @@ use crate::plan::bridge::rewrite::u2p;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::catalog;
+use core::ffi::c_char;
 use core::ffi::c_void;
-use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -36,9 +36,7 @@ pub fn cstr_str(p: u64) -> String {
     if p == 0 {
         return String::new();
     }
-    unsafe { CStr::from_ptr(u2p::<c_char>(p)) }
-        .to_string_lossy()
-        .into_owned()
+    unsafe { sift_pg_base::cstr::cstr_lossy(u2p::<c_char>(p)) }.into_owned()
 }
 #[derive(Debug)]
 pub struct PlIrHost;

@@ -727,7 +727,7 @@ pub fn cd_corrupt_chain(rel: *mut sift_abi::HostRel, part_id: u64) -> ! {
     )
 }
 pub unsafe fn cd_corrupt_why(rel: *mut sift_abi::HostRel, why: *const c_char, part_id: u64) -> ! {
-    let ws = unsafe { core::ffi::CStr::from_ptr(why).to_string_lossy() };
+    let ws = unsafe { sift_pg_base::cstr::cstr_lossy(why) };
     cd_corrupt_raise(rel, &format!("{ws} (partition {part_id})."))
 }
 pub fn cd_xid_precedes(a: u32, b: u32) -> bool {

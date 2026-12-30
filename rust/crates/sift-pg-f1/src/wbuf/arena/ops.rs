@@ -496,7 +496,7 @@ pub unsafe fn sift_rs_col_arena_status_vals(vals: *mut i64, err: &mut SiftErrBuf
         let _f = || {
             let a = arena_get()?;
             if a.is_null() {
-                let why = CStr::from_ptr(crate::host::sift_dsm_why()).to_string_lossy();
+                let why = sift_pg_base::cstr::cstr_lossy(crate::host::sift_dsm_why());
                 return Err(limit_err(format!(
                     "sift: the references of the write buffers are not shared: {why}"
                 )));

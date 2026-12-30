@@ -244,7 +244,7 @@ pub(super) fn text_datum_bytes(b: &[u8]) -> Result<usize, SiftError> {
     Ok(d)
 }
 pub(super) fn text_datum_cstr(p: *const c_char) -> Result<usize, SiftError> {
-    text_datum_bytes(unsafe { CStr::from_ptr(p) }.to_bytes())
+    text_datum_bytes(unsafe { sift_pg_base::cstr::cstr_bytes(p) })
 }
 pub(super) fn res_row(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -479,7 +479,7 @@ fn fmt_col_val(vec: &SiftColVecC, k: usize, out: &mut Vec<u8>) -> Result<(), Sif
         } else if vec.store == i32::from(SIFT_COLS_F4) || vec.store == i32::from(SIFT_COLS_F8) {
             let c_res =
                 sift_pg_base::pg::pg_try_call(|| testing::float8out_internal(*vec.f.add(k)))?;
-            out.extend_from_slice(CStr::from_ptr(c_res).to_bytes());
+            out.extend_from_slice(sift_pg_base::cstr::cstr_bytes(c_res));
         } else {
             let code = (*vec.codes.add(k)) as usize;
             let d = &*vec.dict;
@@ -608,7 +608,7 @@ pub(super) fn run_col_read_or_counters(
                             c_len0,
                             &mut c_res
                         ))?;
-                        buf.extend_from_slice(CStr::from_ptr(c_res.cast()).to_bytes());
+                        buf.extend_from_slice(sift_pg_base::cstr::cstr_bytes(c_res.cast()));
                     } else if !vref.offsets.is_null() {
                         buf.push(b'{');
                         let s0 = (*vref.offsets.add(r)) as usize;

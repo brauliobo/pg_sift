@@ -52,7 +52,7 @@ pub(crate) unsafe fn sift_preagg_family_predicate_hash(predicate: *const sift_ab
     pg_call_val(|| {
         let a = sift_pdl_pg_node_to_string(predicate.cast_mut().cast())?;
         let sp = a;
-        let bytes = unsafe { CStr::from_ptr(sp).to_bytes() };
+        let bytes = unsafe { sift_pg_base::cstr::cstr_bytes(sp) };
         let mut h = fmix64((bytes.len() as u64) + 1);
         for &b in bytes {
             h = fold64(h, u64::from(b));

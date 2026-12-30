@@ -45,7 +45,7 @@ use crate::pg::externs::{
 };
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::unnest::tail::sift_rs_par_accum_worker_to_scan_stats;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -408,7 +408,7 @@ pub unsafe fn sift_agg_par_run(
                 })?;
                 let inner = (|| -> Result<(), SiftError> {
                     let ss = c_try(|| nodeToString(sift_agg_spec_pack((*pn).spec).cast()))?;
-                    let sl = CStr::from_ptr(ss).to_bytes_with_nul().len();
+                    let sl = sift_pg_base::cstr::cstr_bytes_with_nul(ss).len();
                     let rs = c_try(|| sift_agg_par_node_estimate_planned(pn, pcxt))?;
                     let mut pinfo = [0u64; 4];
                     fast_workers(opaque(pcxt), opaque(pinfo.as_mut_ptr()));

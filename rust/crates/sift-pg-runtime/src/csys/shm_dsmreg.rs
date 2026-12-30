@@ -93,13 +93,10 @@ pub(crate) unsafe fn sift_rs_dsm_dir_init(dir: *mut DsmDir) {
 pub(crate) unsafe fn sift_rs_dsm_test_fails(name: *const c_char) -> bool {
     unsafe {
         let spec_ptr = sift_dsm_host_test_fail_spec();
-        if spec_ptr.is_null() || name.is_null() {
-            return false;
-        }
-        let Ok(spec) = CStr::from_ptr(spec_ptr).to_str() else {
+        let Some(spec) = sift_pg_base::guard::opt_cstr(spec_ptr) else {
             return false;
         };
-        let Ok(tbl) = CStr::from_ptr(name).to_str() else {
+        let Some(tbl) = sift_pg_base::guard::opt_cstr(name) else {
             return false;
         };
         let is_bg = sift_dsm_host_is_bgworker();

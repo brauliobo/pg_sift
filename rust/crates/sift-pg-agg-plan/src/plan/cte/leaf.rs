@@ -56,13 +56,13 @@ pub fn cstr_eq_u64(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> bool {
         &[][..]
     } else {
         // SAFETY: `a` is a valid NUL-terminated PG string pointer.
-        unsafe { CStr::from_ptr(a.cast::<c_char>()) }.to_bytes()
+        unsafe { sift_pg_base::cstr::cstr_bytes(a.cast::<c_char>()) }
     };
     let sb = if b.is_null() {
         &[][..]
     } else {
         // SAFETY: `b` is a valid NUL-terminated PG string pointer.
-        unsafe { CStr::from_ptr(b.cast::<c_char>()) }.to_bytes()
+        unsafe { sift_pg_base::cstr::cstr_bytes(b.cast::<c_char>()) }
     };
     sa == sb
 }
@@ -74,7 +74,7 @@ pub fn cstr_eq_str(a: *mut sift_abi::PgNode, b: &str) -> bool {
         return b.is_empty();
     }
     // SAFETY: `a` is a valid NUL-terminated PG string pointer.
-    unsafe { CStr::from_ptr(a.cast::<c_char>()) }.to_bytes() == b.as_bytes()
+    unsafe { sift_pg_base::cstr::cstr_bytes(a.cast::<c_char>()) == b.as_bytes() }
 }
 
 /// Reads a nullable C string pointer into a stack-backed `SmallStr` (zero heap alloc for PG names).
@@ -84,17 +84,17 @@ pub fn small_cstr_u64(p: u64) -> sift_host::SmallStr {
         return sift_host::SmallStr::new();
     }
     // SAFETY: `p` is a valid NUL-terminated PG string pointer.
-    let bytes = unsafe { CStr::from_ptr(p as usize as *const c_char) }.to_bytes();
+    let bytes = unsafe { sift_pg_base::cstr::cstr_bytes(p as usize as *const c_char) };
     sift_host::SmallStr::from_str_lossy_bytes(bytes)
 }
 
 /// Reads a nullable C string pointer into an owned Rust `String`.
 pub fn cstr_u64(p: u64) -> String {
-    if p == 0 {
+    let ptr = p as usize as *const c_char;
+    if ptr.is_null() {
         return String::new();
     }
-    // SAFETY: `p` is a valid NUL-terminated PG string pointer.
-    let cstr = unsafe { CStr::from_ptr(p as usize as *const c_char) };
+    let cstr = unsafe { CStr::from_ptr(ptr) };
     match cstr.to_str() {
         Ok(s) => s.to_owned(),
         Err(_) => cstr.to_string_lossy().into_owned(),

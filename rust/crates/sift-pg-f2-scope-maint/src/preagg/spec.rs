@@ -4,7 +4,7 @@ use super::ops::SiftCompactLineageGranC;
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::host_alloc_bytes;
 use crate::shared::SiftPreaggCubeDesc;
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_f2_preagg::spec_parse::{
     SynopsisMayCarryForwardArgs, build_concat_lineage_gmap, build_dict_remap,
@@ -27,7 +27,7 @@ pub unsafe fn sift_rs_preagg_parse_grouping_sets(
     why_out: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let s = CStr::from_ptr(value).to_str().unwrap_or("");
+        let s = sift_pg_base::guard::cstr_or_empty(value);
         match parse_grouping_sets(s) {
             Ok(sets) => {
                 if !out_dims.is_null() && !out_ndims.is_null() {

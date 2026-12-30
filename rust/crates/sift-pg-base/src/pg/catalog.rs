@@ -3,7 +3,7 @@
 //! Callers invoking functions that may `ereport(ERROR)` (e.g., syscache misses or
 //! allocations) should wrap the enclosing operation in [`super::pg_try_call`].
 
-use core::ffi::{CStr, c_char};
+use core::ffi::c_char;
 
 use sift_abi::handles::HeapTupleData;
 use sift_pg_sys::List;
@@ -22,9 +22,7 @@ unsafe fn take_palloc_string(ptr: *mut c_char) -> Option<String> {
         return None;
     }
     // SAFETY: `ptr` is non-null and NUL-terminated per caller contract.
-    let s = unsafe { CStr::from_ptr(ptr) }
-        .to_string_lossy()
-        .into_owned();
+    let s = unsafe { crate::cstr::cstr_lossy(ptr) }.into_owned();
     // SAFETY: `ptr` was allocated with `palloc` by PostgreSQL.
     unsafe { externs::pfree(ptr.cast::<u8>()) };
     Some(s)

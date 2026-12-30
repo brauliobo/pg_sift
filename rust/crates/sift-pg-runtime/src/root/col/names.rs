@@ -102,7 +102,7 @@ pub unsafe fn sift_rs_names_splice_expr(
         let sql_bytes = CStr::from_ptr(sql).to_bytes();
         let q_ptr = sift_flip7_quote_identifier(to);
         let quoted_to = if q_ptr.is_null() {
-            CStr::from_ptr(to).to_bytes()
+            sift_pg_base::cstr::cstr_bytes(to)
         } else {
             CStr::from_ptr(q_ptr).to_bytes()
         };

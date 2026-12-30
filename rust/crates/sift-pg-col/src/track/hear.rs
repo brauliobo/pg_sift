@@ -1,5 +1,5 @@
 use core::cell::RefCell;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{INVALID_OID, NAMEDATALEN};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -430,8 +430,8 @@ pub unsafe fn sift_rs_col_open_heap_briefly(
     unsafe {
         let heapid = sift_r3_th_index_heap_oid(index);
         if !lock_briefly_impl(heapid, mode)? {
-            let iname = CStr::from_ptr(sift_r3_th_rel_name(index)).to_string_lossy();
-            let what_s = CStr::from_ptr(what).to_string_lossy();
+            let iname = sift_pg_base::cstr::cstr_lossy(sift_r3_th_rel_name(index));
+            let what_s = sift_pg_base::cstr::cstr_lossy(what);
             let msg = format!("could not lock the table of index \"{iname}\" to {what_s}\0");
             th_lock_not_avail(
                 msg.as_ptr().cast(),

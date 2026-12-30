@@ -285,7 +285,7 @@ leaf!(sift_ile_guc(arg0: u64, arg1: u64), err; guc -> u64 = |out| out[0]; guc_bo
 pub(super) fn hash(arg0: Ptr) -> Result<u64, SiftError> {
     Ok(unsafe {
         let s = sys::pg_str_value(arg0.cast());
-        let len = core::ffi::CStr::from_ptr(s).to_bytes().len() as c_int;
+        let len = sift_pg_base::cstr::cstr_bytes(s).len() as c_int;
         u64::from(externs::hash_bytes(s.cast(), len))
     })
 }

@@ -349,7 +349,7 @@ pub unsafe fn members_column_inner(
             let ns = node_inspect(list_nth((*names_ptr).cast(), i)?)?.cstr;
             if el.col_leaf[at] != SIFT_AGG_ORD_LEAF
                 && !el.col_kind[at]
-                && CStr::from_ptr(ns).to_bytes() == name_bytes
+                && sift_pg_base::cstr::cstr_bytes(ns) == name_bytes
                 && el.col_type[at] == typ
             {
                 break;

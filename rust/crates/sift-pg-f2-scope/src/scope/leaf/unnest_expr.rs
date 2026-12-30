@@ -1,7 +1,7 @@
 use crate::f2::scope::unnest::run::abi::CUnRun;
 use crate::host::{pg_list_len, pg_list_nth, pg_mcxt_current, pg_mcxt_switch, pg_pfree};
 use crate::shared::{CSiftAggSpec, CSiftAggStreamIn, CSiftBatchSel, CSiftVec};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use leaf::custom_scan as scan;
 use sift_abi::agg::{SAGG_C_F64, SAGG_C_TEXT, SVEC_DATUM};
@@ -342,7 +342,7 @@ pub(crate) unsafe fn u_pg_member_meta(
             *path_out = path;
             *nm_out = a.arg1.cast();
             *key_out = key;
-            *klen_out = CStr::from_ptr(key).to_bytes().len() as c_int;
+            *klen_out = sift_pg_base::cstr::cstr_bytes(key).len() as c_int;
         }
     }
 }

@@ -385,7 +385,7 @@ pub unsafe fn sift_semi_cache_put(
             return;
         }
         let xbytes = crate::bm25::sift_snap_vis_bytes(snapshot);
-        let qlen = core::ffi::CStr::from_ptr(quals).to_bytes().len();
+        let qlen = sift_pg_base::cstr::cstr_bytes(quals).len();
         let need = qlen + 1 + (nset.max(0) as usize) * size_of::<i64>() + xbytes;
         if !SEMI_REG.load(Ordering::Relaxed) {
             pg_cache_register_extra(

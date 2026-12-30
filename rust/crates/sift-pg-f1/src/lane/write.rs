@@ -193,7 +193,7 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
             if has_layout && meta_hash != hash {
                 sift_dir_free(snap);
                 let rname = rel_name_string(index);
-                let what_s = CStr::from_ptr(what).to_string_lossy();
+                let what_s = sift_pg_base::cstr::cstr_lossy(what);
                 return raise_ereport(
                     PG_ELEVEL_ERROR,
                     PG_ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE,
@@ -615,7 +615,7 @@ pub unsafe extern "C" fn sift_lane_alter_refuse(
     unsafe {
         pg_rs_call(index, |eb| {
             let rname = rel_name_string(index);
-            let ws = CStr::from_ptr(what).to_string_lossy();
+            let ws = sift_pg_base::cstr::cstr_lossy(what);
             let qrel = quote_ident_str(index, true, eb).unwrap_or_default();
             let msg = format!("cannot change the {ws} of index \"{rname}\" while it holds data");
             let det = "Its segments were written with the options it has now: reads and writes on its table would fail until a REINDEX writes them again.";

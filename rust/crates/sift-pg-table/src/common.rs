@@ -1,7 +1,7 @@
 #[cfg(feature = "host-pg")]
 pub use crate::cd::dir_cov_pg::{sift_col_delta_check_link, sift_col_delta_page_check};
 #[cfg(feature = "host-pg")]
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 #[cfg(feature = "host-pg")]
 use core::mem::{offset_of, size_of};
 #[cfg(feature = "host-pg")]
@@ -362,7 +362,7 @@ pub unsafe fn cstr_bytes<'a>(p: *const c_char) -> &'a [u8] {
         b""
     } else {
         // SAFETY: caller guarantees `p` is a valid NUL-terminated C string.
-        unsafe { CStr::from_ptr(p) }.to_bytes()
+        unsafe { sift_pg_base::cstr::cstr_bytes(p) }
     }
 }
 #[cfg(feature = "host-pg")]

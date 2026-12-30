@@ -23,7 +23,7 @@ use crate::pg_prim::{
 };
 use crate::scope::journal::SiftConnStampC;
 use crate::test::misc::{TEST_ROW_EXCL as ROW_EXCL, wbuf_test_schema_ptr};
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
@@ -375,7 +375,7 @@ fn run_tomb_ops(
             )?;
             let e = unsafe { sift_cpg_tomb_find_seg(snap.cast()) };
             if e.is_null() {
-                let rname = unsafe { CStr::from_ptr(sift_cpg_rel_name(rel)) }.to_string_lossy();
+                let rname = unsafe { sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(rel)) };
                 let msg =
                     std::ffi::CString::new(format!("relation \"{rname}\" has no tombstone log"))
                         .unwrap();
@@ -416,7 +416,7 @@ fn run_tomb_ops(
                 unsafe { sift_rs_col_log(idx, true, &mut log) }?;
             }
             if log.is_null() {
-                let rname = unsafe { CStr::from_ptr(sift_cpg_rel_name(idx)) }.to_string_lossy();
+                let rname = unsafe { sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(idx)) };
                 crate::common::raise_col_err(
                     7,
                     &format!("relation \"{rname}\" is not a column index with a tombstone log"),
@@ -683,11 +683,11 @@ pub(crate) fn sift_cm_scope_journals(
             let ns = spc_i1 as usize;
             if w == 3 {
                 let name_p = cstr_arg(fcinfo, 1)?;
-                let name = unsafe { CStr::from_ptr(name_p) }.to_bytes();
+                let name = unsafe { sift_pg_base::cstr::cstr_bytes(name_p) };
                 let mut filled = false;
                 for i in 0..ns {
                     let (_, ic_p2, _) = scope_spec(idx, i as i64)?;
-                    if unsafe { CStr::from_ptr(ic_p2.cast()) }.to_bytes() == name {
+                    if unsafe { sift_pg_base::cstr::cstr_bytes(ic_p2.cast()) } == name {
                         let mut floor = [SiftConnStampC::default(); 3];
                         unsafe {
                             host_result!(testing::sift_cm_test_scope_floor(

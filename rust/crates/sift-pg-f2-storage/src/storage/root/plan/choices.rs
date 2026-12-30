@@ -422,7 +422,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                                 etext.push_str(", ");
                             }
                             let en =
-                                CStr::from_ptr(sift_f2rs_encoding_label(encs[i])).to_string_lossy();
+                                sift_pg_base::cstr::cstr_lossy(sift_f2rs_encoding_label(encs[i]));
                             etext.push_str(&format!("{en} x{}", cnts[i]));
                         }
                         if etext.is_empty() {

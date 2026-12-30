@@ -21,7 +21,7 @@ use crate::gpu::worker::{
 };
 use crate::shared::externs::{sift_apc_rank_cxt_new, sift_tgv_gpu_built};
 use core::cell::Cell;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -94,7 +94,7 @@ pub unsafe fn copy_cstr(dst: *mut c_char, cap: usize, src: *const c_char) {
             write_cstr(dst, cap, b"");
             return;
         }
-        let bytes = CStr::from_ptr(src).to_bytes();
+        let bytes = sift_pg_base::cstr::cstr_bytes(src);
 
         write_cstr(dst, cap, bytes);
     }

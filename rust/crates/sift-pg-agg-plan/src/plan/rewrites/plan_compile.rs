@@ -7,8 +7,7 @@ use crate::ile::{safety_pred, util};
 use crate::plan::cte::{cols_api, leaf};
 use crate::plan::host::rewrite::{catalog, throwing};
 use crate::plan::host::{fields, invoke};
-use core::ffi::c_void;
-use core::ffi::{CStr, c_char};
+use core::ffi::{c_char, c_void};
 use core::ptr;
 
 use sift_abi::agg::{
@@ -793,7 +792,7 @@ fn compile_bin(
     {
         return Ok(false);
     }
-    if fi.0 == 0 || unsafe { CStr::from_ptr(u2p::<c_char>(fi.0)) }.to_bytes() != b"date_bin" {
+    if fi.0 == 0 || unsafe { sift_pg_base::cstr::cstr_bytes(u2p::<c_char>(fi.0)) } != b"date_bin" {
         return Ok(false);
     }
     let stride = list_nth(f[3] as usize as *mut sift_abi::PgNode, 0)?.cast::<c_void>();

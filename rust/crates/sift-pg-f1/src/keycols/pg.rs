@@ -150,8 +150,8 @@ pub(crate) unsafe fn sift_r3_kc_analyze_if_unknown(
         if c.0 == 0 || sift_r3_kc_heap_rows(heap)? < GORD_AUTO_ROWS {
             return Ok(());
         }
-        let ns = CStr::from_ptr(c.1.cast()).to_string_lossy();
-        let rel = CStr::from_ptr(c.2.cast()).to_string_lossy();
+        let ns = sift_pg_base::cstr::cstr_lossy(c.1.cast());
+        let rel = sift_pg_base::cstr::cstr_lossy(c.2.cast());
         let mut cmd = format!("ANALYZE {ns}.{rel} (");
         let mut sep = "";
         for i in 0..indnatts {
@@ -161,7 +161,7 @@ pub(crate) unsafe fn sift_r3_kc_analyze_if_unknown(
                 continue;
             }
             let ac = pg::run(|eb| pg::raw::quote_identifier(heap, i64::from(att), eb))?;
-            let aname = CStr::from_ptr(ac as *const c_char).to_string_lossy();
+            let aname = sift_pg_base::cstr::cstr_lossy(ac as *const c_char);
             cmd.push_str(sep);
             cmd.push_str(&aname);
             sep = ", ";

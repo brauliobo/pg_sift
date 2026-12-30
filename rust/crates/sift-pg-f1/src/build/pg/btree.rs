@@ -28,7 +28,7 @@ use crate::root::pg_callbacks::{
 };
 use crate::store::eng::sift_colk_aim_rows;
 use crate::wbuf::SIFT_COL_UNIT_MAX_ROWS;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
@@ -397,7 +397,7 @@ pub(crate) unsafe fn colb_btree_best(
                         mcxt_delete(cx);
                         let c = pick_res?;
                         let btm = rel_meta_info(bt)?;
-                        let bnm = CStr::from_ptr(btm.name).to_str().unwrap_or("");
+                        let bnm = sift_pg_base::guard::cstr_or_empty(btm.name);
                         if !names.is_empty() {
                             names.push_str(", ");
                         }

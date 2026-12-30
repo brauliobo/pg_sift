@@ -23,7 +23,7 @@ use crate::planner_maintenance::pg_syms::{
     tuplesort_end, tuplesort_gettupleslot, tuplesort_performsort, tuplesort_puttupleslot,
     tuplesort_set_bound, tuplestore_puttupleslot,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, HostSlot, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -62,7 +62,7 @@ fn open_facet_idx_rs(oid: u32) -> (*mut c_void, Bm25aIndexInfo) {
         bm25a_index_info(i, &mut info);
         let mut eb = SiftErrBuf::default();
         if !info.is_sift_am || info.relkind != b'i' {
-            let rn = CStr::from_ptr(bm25a_rel_name(i)).to_string_lossy();
+            let rn = sift_pg_base::cstr::cstr_lossy(bm25a_rel_name(i));
             let msg =
                 std::ffi::CString::new(format!("\"{rn}\" is not a sift index")).unwrap_or_default();
             check_st(
@@ -71,7 +71,7 @@ fn open_facet_idx_rs(oid: u32) -> (*mut c_void, Bm25aIndexInfo) {
             );
         }
         if !info.is_valid {
-            let rn = CStr::from_ptr(bm25a_rel_name(i)).to_string_lossy();
+            let rn = sift_pg_base::cstr::cstr_lossy(bm25a_rel_name(i));
             let msg =
                 std::ffi::CString::new(format!("index \"{rn}\" is not valid")).unwrap_or_default();
             let hint = c"Wait for its CREATE INDEX CONCURRENTLY to finish, or REINDEX it.";
@@ -102,8 +102,8 @@ pub(crate) unsafe fn facet_open_check_rs(
             bm25a_index_info(h, &mut hinfo);
             let mut eb = SiftErrBuf::default();
             if finfo.heap_relid != iinfo.heap_relid {
-                let n1 = CStr::from_ptr(bm25a_rel_name(idx.cast())).to_string_lossy();
-                let n2 = CStr::from_ptr(bm25a_rel_name(fidx.cast())).to_string_lossy();
+                let n1 = sift_pg_base::cstr::cstr_lossy(bm25a_rel_name(idx.cast()));
+                let n2 = sift_pg_base::cstr::cstr_lossy(bm25a_rel_name(fidx.cast()));
                 let msg = std::ffi::CString::new(format!(
                     "indexes \"{n1}\" and \"{n2}\" are on different tables"
                 ))
@@ -115,7 +115,7 @@ pub(crate) unsafe fn facet_open_check_rs(
                 );
             }
             if finfo.analyzer_kind != SIFT_ANALYZER_KEYWORD {
-                let n2 = CStr::from_ptr(bm25a_rel_name(fidx.cast())).to_string_lossy();
+                let n2 = sift_pg_base::cstr::cstr_lossy(bm25a_rel_name(fidx.cast()));
                 let msg = std::ffi::CString::new(format!("index \"{n2}\" is not a keyword index"))
                     .unwrap_or_default();
                 let hint = c"Create it with WITH (analyzer = keyword).";
@@ -125,7 +125,7 @@ pub(crate) unsafe fn facet_open_check_rs(
                 );
             }
             if finfo.has_pred {
-                let n2 = CStr::from_ptr(bm25a_rel_name(fidx.cast())).to_string_lossy();
+                let n2 = sift_pg_base::cstr::cstr_lossy(bm25a_rel_name(fidx.cast()));
                 let msg = std::ffi::CString::new(format!("index \"{n2}\" is a partial index"))
                     .unwrap_or_default();
                 let det = c"Rows outside its predicate would be counted as having no value.";

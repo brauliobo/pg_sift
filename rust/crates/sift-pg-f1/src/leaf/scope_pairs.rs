@@ -60,7 +60,7 @@ impl PairScanRs {
 }
 unsafe fn sc_ord(sp: *const SiftScopeSpecsC, kn: *const c_char) -> c_int {
     unsafe {
-        if sp.is_null() {
+        if sp.is_null() || kn.is_null() {
             return -1;
         }
         let want = CStr::from_ptr(kn);
@@ -254,8 +254,8 @@ unsafe fn sc_key_pairs(
         let ord = sc_ord(sp, kn);
         if ord < 0 {
             let rq = pg::index_state(idx.cast());
-            let rname = CStr::from_ptr(rq.3.cast()).to_string_lossy();
-            let kname = CStr::from_ptr(kn).to_string_lossy();
+            let rname = sift_pg_base::cstr::cstr_lossy(rq.3.cast());
+            let kname = sift_pg_base::cstr::cstr_lossy(kn);
             let msg = CString::new(format!("index \"{rname}\" has no scope \"{kname}\""))
                 .unwrap_or_default();
             return Err(pg::raw::report(

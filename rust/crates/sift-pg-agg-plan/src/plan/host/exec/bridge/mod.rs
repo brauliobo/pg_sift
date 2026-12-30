@@ -309,7 +309,7 @@ pub fn extract_json(
         1
     };
     if res == 1 && cls == 5 {
-        let slen = unsafe { core::ffi::CStr::from_ptr(s.cast()).to_bytes().len() } as u32;
+        let slen = unsafe { sift_pg_base::cstr::cstr_bytes(s.cast()).len() } as u32;
         *out = SiftAggJsonValue {
             text: s.cast_const().cast(),
             tlen: slen,

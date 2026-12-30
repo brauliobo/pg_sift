@@ -103,11 +103,11 @@ pub fn unnest_rte_col_inner(
     kind: bool,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let target = CStr::from_ptr(name).to_bytes();
+        let target = sift_pg_base::cstr::cstr_bytes(name);
         let n = list_len(rte.names.cast())?;
         for at in 0..n {
             let ns = node_inspect(list_nth(rte.names.cast(), at)?)?.cstr;
-            let cur = CStr::from_ptr(ns).to_bytes();
+            let cur = sift_pg_base::cstr::cstr_bytes(ns);
             let k = !rte.kinds.is_null() && list_nth_int(rte.kinds.cast(), at)? != 0;
             if cur == target && list_nth_oid(rte.types.cast(), at)? == typid && k == kind {
                 return Ok(at);

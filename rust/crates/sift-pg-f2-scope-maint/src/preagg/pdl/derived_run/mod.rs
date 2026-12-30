@@ -301,8 +301,8 @@ pub unsafe fn sift_host_derived_corrupt_fmt(
     arg: *const c_char,
 ) -> ! {
     unsafe {
-        let f = core::ffi::CStr::from_ptr(fmt).to_string_lossy();
-        let s = core::ffi::CStr::from_ptr(arg).to_string_lossy();
+        let f = sift_pg_base::cstr::cstr_lossy(fmt);
+        let s = sift_pg_base::cstr::cstr_lossy(arg);
         let msg = format!("{}\0", f.replacen("%s", &s, 1));
         sift_host_derived_corrupt(index, msg.as_ptr().cast())
     }
@@ -313,7 +313,7 @@ pub unsafe fn sift_host_derived_corrupt_blk(
     msg: *const c_char,
 ) -> ! {
     unsafe {
-        let f = core::ffi::CStr::from_ptr(msg).to_string_lossy();
+        let f = sift_pg_base::cstr::cstr_lossy(msg);
         let out = format!("{}\0", f.replacen("%u", &blk.to_string(), 1));
         sift_host_derived_corrupt(index, out.as_ptr().cast())
     }

@@ -285,7 +285,7 @@ pub unsafe extern "C" fn sift_f2_say_build(
             let diag = crate::host::sift_maint_diag();
             let reason = crate::host::sift_maint_worker_blocker(&diag);
             if !reason.is_null() {
-                let rname = core::ffi::CStr::from_ptr(irf.p2.cast()).to_string_lossy();
+                let rname = sift_pg_base::cstr::cstr_lossy(irf.p2.cast());
                 let msg =
                     format!("sift_col index \"{rname}\": background maintenance is unavailable\0");
                 pg_ereport(4, msg.as_ptr().cast(), reason, ptr::null());
@@ -319,7 +319,7 @@ pub unsafe extern "C" fn sift_f2_say_build(
         if client {
             let _ = sift_f2_ux_choices(chosen.as_mut_ptr(), chosen.len(), &choices);
             let qa = pg_leaf!(Cf2QualifiedName; p0: index).try_run()?;
-            let qname = core::ffi::CStr::from_ptr(qa.p1.cast()).to_string_lossy();
+            let qname = sift_pg_base::cstr::cstr_lossy(qa.p1.cast());
             let detail = if chose {
                 let cs = core::ffi::CStr::from_ptr(chosen.as_ptr()).to_string_lossy();
                 Some(format!("Chosen from the data: {cs}.\0"))

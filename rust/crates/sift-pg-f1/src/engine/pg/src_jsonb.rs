@@ -134,7 +134,7 @@ unsafe fn src_filter_key_impl(
             ptr::copy_nonoverlapping(bits, given.as_mut_ptr(), nw);
             let k0 = list_nth_ptr(l.path.cast(), 0);
             let sval = *(k0.cast::<*const c_char>().add(1));
-            let slen = core::ffi::CStr::from_ptr(sval).to_bytes().len() as u32;
+            let slen = sift_pg_base::cstr::cstr_bytes(sval).len() as u32;
             let rk = pg::f4_datum(0, false, 0.0, true, sval.cast_mut().cast(), slen, false, 0)?;
             let rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), i32s_3: l.id, u32s_0: t.types, p3: bits).try_run()?;
             let known = rft.b1;

@@ -3,7 +3,7 @@
 
 use crate::abi::consts::BTREE_AM_OID;
 use crate::crt::errctx_extlock::CCheckStepFn;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::{
     Aggref, Expr, ParallelContext, SiftAnalyzer, SiftAnalyzerConfig, SiftCheck, SiftDirChange,
@@ -73,7 +73,7 @@ sift_pg_base::pg_try_status_fns! {
     pub(crate) sift_crt_pg_init_srf(p0: *mut HostCallInfo, out_ret: *mut u64) => { server::InitMaterializedSRF(p0, 0); *out_ret = sys::pg_fcinfo_resultinfo(p0.cast()).addr() as u64; };
     pub(crate) sift_crt_pg_default_class(u0: u64, out_ret: *mut u64) => *out_ret = u64::from(server::GetDefaultOpClass(u0 as u32, BTREE_AM_OID));
     pub(crate) sift_crt_pg_check_direct(step: CCheckStepFn, arg: *mut u8) => step(arg.cast());
-    pub(crate) sift_crt_pg_cstring_text(p0: *mut c_char, out_ret: *mut u64) => *out_ret = server::cstring_to_text_with_len(p0, CStr::from_ptr(p0).to_bytes().len() as c_int).addr() as u64;
+    pub(crate) sift_crt_pg_cstring_text(p0: *mut c_char, out_ret: *mut u64) => *out_ret = server::cstring_to_text_with_len(p0, sift_pg_base::cstr::cstr_bytes(p0).len() as c_int).addr() as u64;
     pub(crate) sift_crt_pg_explain_float(p0: *mut PgExplainState, p1: *mut c_char, p2: *mut c_char, u0: u64, i1: i64) => server::ExplainPropertyFloat(p1, p2, f64::from_bits(u0), i1 as c_int, p0);
     pub(crate) sift_crt_pg_explain_text(p0: *mut PgExplainState, p1: *mut c_char, p2: *mut c_char) => server::ExplainPropertyText(p1, p2, p0);
     pub(crate) sift_crt_pg_explain_int(p0: *mut PgExplainState, p1: *mut c_char, p2: *mut c_char, i1: i64) => server::ExplainPropertyInteger(p1, p2, i1, p0);

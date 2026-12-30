@@ -23,7 +23,7 @@ use crate::planner_maintenance::plan::ast::{
     BOOLOID, NT_ARRAYEXPR, NT_CONST, NT_VAR, TEXTARRAYOID, TEXTOID, list_len, list_nth,
     node_inspect,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgList, PgNode, SiftErrBuf};
 use sift_bm25::SIFT_FIELD_SEP;
@@ -91,7 +91,7 @@ pub(super) fn sections_elems(args: *mut PgList, func: u64) -> Result<*mut PgList
         }
         let nsp = get_func_namespace(fid);
         let sift_nsp = get_namespace_oid(c"sift".as_ptr(), true);
-        nsp == sift_nsp && CStr::from_ptr(fn_p).to_bytes() == b"sections"
+        nsp == sift_nsp && sift_pg_base::cstr::cstr_bytes(fn_p) == b"sections"
     })?;
     if is_sections {
         if list_len(args) == 1 {

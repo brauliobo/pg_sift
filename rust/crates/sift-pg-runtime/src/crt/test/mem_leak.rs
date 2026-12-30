@@ -168,9 +168,7 @@ fn serial_checkpoint(t: &CMemTracker, handoff: bool, err: &mut SiftErrBuf) -> Ct
     let parent_name = if t.parent.is_null() {
         "none".to_owned()
     } else {
-        unsafe { CStr::from_ptr((*t.parent).name) }
-            .to_string_lossy()
-            .into_owned()
+        unsafe { sift_pg_base::cstr::cstr_lossy((*t.parent).name) }.into_owned()
     };
     let (_, _, _, _, live, pcx) = mcxt_info(t.root_cx, true, err)?;
     let query = mcxt_info(pcx.cast(), true, err).map_or(0, |x| x.4);
@@ -269,7 +267,7 @@ pub unsafe extern "C" fn sift_mem_assert_sample(t_ptr: *mut HostMemTracker) {
         pg_global::call(|eb| {
             let used = sift_mem_used(t_ptr.cast());
             let t = &*t_ptr.cast::<CMemTracker>();
-            let tname = CStr::from_ptr(t.name).to_str().unwrap_or("");
+            let tname = sift_pg_base::guard::cstr_or_empty(t.name);
             let limit = assert_limit_bytes(tname, t.budget as u64, scale) as usize;
             if used > limit {
                 let k = sift_rs_memt_kinds_new();
@@ -324,8 +322,8 @@ unsafe extern "C" fn emit_trace_cb(
     bytes: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let s = unsafe { CStr::from_ptr(scope) }.to_string_lossy();
-    let k = unsafe { CStr::from_ptr(kind) }.to_string_lossy();
+    let s = unsafe { sift_pg_base::cstr::cstr_lossy(scope) };
+    let k = unsafe { sift_pg_base::cstr::cstr_lossy(kind) };
     let Ok(sd) = text_datum(&s, err) else {
         return SiftStatus::ErrHostPropagate;
     };
@@ -344,8 +342,8 @@ unsafe extern "C" fn emit_kind_cb(
     bytes: u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let s = unsafe { CStr::from_ptr(scope) }.to_string_lossy();
-    let k = unsafe { CStr::from_ptr(kind) }.to_string_lossy();
+    let s = unsafe { sift_pg_base::cstr::cstr_lossy(scope) };
+    let k = unsafe { sift_pg_base::cstr::cstr_lossy(kind) };
     let Ok(sd) = text_datum(&s, err) else {
         return SiftStatus::ErrHostPropagate;
     };
@@ -535,9 +533,7 @@ fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
             let pname = if tr.parent.is_null() {
                 "none".to_owned()
             } else {
-                unsafe { CStr::from_ptr((*tr.parent).name) }
-                    .to_string_lossy()
-                    .into_owned()
+                unsafe { sift_pg_base::cstr::cstr_lossy((*tr.parent).name) }.into_owned()
             };
             let msg = format!(
                 "ADMIT {} {} slot owner={} id={i} class={} parent={pname} request={} grant={} live={live}",

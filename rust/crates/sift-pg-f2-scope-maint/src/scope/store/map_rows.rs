@@ -13,7 +13,7 @@ use super::maps_rt::{
 use super::query_rt::sift_f2b_hook_string_bucket;
 use crate::scope::store::delta::api::{sift_f2s_map_part_code, sift_f2s_map_strings};
 use crate::scope::store::over::core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP, span_has};
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::SIFT_COLTAG_JNULL;
@@ -24,7 +24,7 @@ pub(crate) unsafe fn sift_scope_dict_code(
     key: *const c_char,
 ) -> i32 {
     unsafe {
-        let key_bytes = CStr::from_ptr(key).to_bytes();
+        let key_bytes = sift_pg_base::cstr::cstr_bytes(key);
         let (mut lo, mut hi) = (0u32, n);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;

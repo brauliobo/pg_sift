@@ -77,7 +77,7 @@ unsafe fn take_image_marks(
     natts: c_int,
 ) -> *mut c_char {
     unsafe {
-        let bytes = CStr::from_ptr(paths).to_bytes();
+        let bytes = sift_pg_base::cstr::cstr_bytes(paths);
         let mut out = Vec::with_capacity(bytes.len());
         let (mut depth, mut start) = (0i32, true);
         for (idx, &b) in bytes.iter().enumerate() {
@@ -124,7 +124,7 @@ pub unsafe fn sift_col_shred_strip_image_marks(paths: *const c_char) -> *mut c_c
 }
 unsafe fn attr_of(a: &SiftColShredAdapter, path: *const c_char) -> Result<usize, Vec<u8>> {
     unsafe {
-        let key = leading_key(CStr::from_ptr(path).to_bytes());
+        let key = leading_key(sift_pg_base::cstr::cstr_bytes(path));
         for i in 1..=(a.natts as usize) {
             let at = &*a.attr.add(i);
             if !at.name.is_null() {
@@ -238,7 +238,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
                         return Ok(ptr::null_mut());
                     }
                 };
-                let path = host_strdup_bytes(mcxt, CStr::from_ptr(ci.name).to_bytes());
+                let path = host_strdup_bytes(mcxt, sift_pg_base::cstr::cstr_bytes(ci.name));
                 let l = add_leaf(
                     &mut *a.attr.add(idx),
                     LeafKind::RootCol,
@@ -268,7 +268,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
             };
             let at = &mut *a.attr.add(idx);
             let gid = at.n as i16;
-            let gname_bytes = CStr::from_ptr(gi.name).to_bytes();
+            let gname_bytes = sift_pg_base::cstr::cstr_bytes(gi.name);
             let gpath = host_strdup_bytes(mcxt, gname_bytes);
             let gl = add_leaf(at, LeafKind::Group, -1, SIFT_COLK_GROUP, gpath, -1, g);
             (*gl).def.store = SIFT_COLS_INT;
@@ -285,7 +285,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
             for &c in sift_pg_base::guard::opt_slice(gi.cols, gi.ncols as usize) {
                 let mut ci = SpecColInfo::default();
                 sift_flip7_jsonb_spec_col(a.spec.cast(), c, &mut ci);
-                let cpath = host_strdup_bytes(mcxt, CStr::from_ptr(ci.name).to_bytes());
+                let cpath = host_strdup_bytes(mcxt, sift_pg_base::cstr::cstr_bytes(ci.name));
                 let cl = add_leaf(at, LeafKind::ChildCol, gid, SIFT_COLK_SCALAR, cpath, c, g);
                 let (store, ctype) = leaf_type(ci.shred_type);
                 (*cl).def.store = store;

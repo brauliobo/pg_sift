@@ -17,7 +17,7 @@ use crate::plan::consts::{
 };
 use crate::plan::host::pg;
 use core::cell::RefCell;
-use core::ffi::{CStr, c_char};
+use core::ffi::c_char;
 use core::ptr;
 use sift_abi::agg::{SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_MAX, SAGG_MIN, SAGG_STRING_AGG};
 use sift_abi::pg::{FLOAT4OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID};
@@ -398,7 +398,7 @@ pub fn agg_kind_rs(a: *const sift_abi::PgNode, kind_out: *mut u32) -> Result<boo
         {
             return Ok(false);
         }
-        let name = CStr::from_ptr(name_p).to_str().unwrap_or("");
+        let name = sift_pg_base::guard::cstr_or_empty(name_p);
         if let Some(k) = agg_kind_from_catalog_name(name, aggstar, !aggdistinct.is_null()) {
             *kind_out = k;
             return Ok(true);

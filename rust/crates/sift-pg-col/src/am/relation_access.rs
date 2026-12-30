@@ -114,7 +114,7 @@ pub unsafe fn cm_pstrdup(
     err: &mut SiftErrBuf,
 ) -> Result<*mut c_char, SiftStatus> {
     unsafe {
-        let len = core::ffi::CStr::from_ptr(s).to_bytes().len();
+        let len = sift_pg_base::cstr::cstr_bytes(s).len();
         let mut dst = ptr::null_mut();
         let st = sift_cpg_palloc(
             sift_cpg_mcxt_current().cast(),
@@ -253,8 +253,8 @@ pub unsafe fn sift_r3_proj_filter_served_pg(
             || !info.is_col
             || info.heap_oid != sift_cpg_rel_oid(heap)
         {
-            let iname = core::ffi::CStr::from_ptr(sift_cpg_rel_name(idx)).to_string_lossy();
-            let hname = core::ffi::CStr::from_ptr(sift_cpg_rel_name(heap)).to_string_lossy();
+            let iname = sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(idx));
+            let hname = sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(heap));
             let msg = std::ffi::CString::new(std::format!(
                 "\"{iname}\" is not a sift_col index of \"{hname}\""
             ))

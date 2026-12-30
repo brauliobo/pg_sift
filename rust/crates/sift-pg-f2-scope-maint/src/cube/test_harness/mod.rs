@@ -7,7 +7,7 @@ use super::abi::{
     SiftScopeShapeC, SiftScopeWriteC,
 };
 use super::{empty_section, empty_write, palloc, pfree, set_err, stringinfo_new};
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{c_char, c_void};
 use core::fmt::Write as _;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -722,9 +722,8 @@ pub unsafe extern "C" fn sift_rs_f2a_test_scope_summary(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let scenario = match CStr::from_ptr(name).to_str() {
-            Ok(s) => s,
-            Err(_) => return set_err(err, SiftStatus::ErrInvalidParam, "invalid scenario UTF-8"),
+        let Some(scenario) = sift_pg_base::guard::opt_cstr(name) else {
+            return set_err(err, SiftStatus::ErrInvalidParam, "invalid scenario UTF-8");
         };
         let mut t = TCheck::new(seed);
         let matched = match scenario {

@@ -240,7 +240,7 @@ pub unsafe fn sift_flip7_types_numeric_image(
             return ptr::null_mut();
         }
         let txt = c_p0.cast::<c_char>();
-        let tlen = core::ffi::CStr::from_ptr(txt).to_bytes().len();
+        let tlen = sift_pg_base::cstr::cstr_bytes(txt).len();
         let (max_len, mut img, mut eb) = (tlen + 16, ptr::null_mut(), SiftErrBuf::default());
         let ok = sift_cpg_palloc(
             sift_cpg_mcxt_current().cast(),
@@ -455,7 +455,7 @@ pub unsafe fn sift_flip7_types_datum_to_values(
             _ => {
                 if name {
                     val.v.s = d as *const c_char;
-                    val.len = core::ffi::CStr::from_ptr(val.v.s).to_bytes().len() as u32;
+                    val.len = sift_pg_base::cstr::cstr_bytes(val.v.s).len() as u32;
                     return;
                 }
                 let (mut c_i1, mut c_p0, mut eb) = (0i64, ptr::null_mut(), SiftErrBuf::default());

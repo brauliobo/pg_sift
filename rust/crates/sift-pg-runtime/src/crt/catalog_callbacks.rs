@@ -114,9 +114,9 @@ pub unsafe extern "C" fn sift_rel_label(relid: u32) -> *const c_char {
     }
 }
 pub unsafe extern "C" fn sift_relopt_alias_notice(old: *const c_char, new_nm: *const c_char) {
-    let os = unsafe { CStr::from_ptr(old) }.to_string_lossy();
+    let os = unsafe { sift_pg_base::cstr::cstr_lossy(old) };
     if relopt_first_mention(&os) {
-        let ns = unsafe { CStr::from_ptr(new_nm) }.to_string_lossy();
+        let ns = unsafe { sift_pg_base::cstr::cstr_lossy(new_nm) };
         let msg = CString::new(format!("reloption \"{os}\" is the older name of \"{ns}\""))
             .unwrap_or_default();
         let hint = CString::new(format!("Use \"{ns}\"; the older name keeps working."))
@@ -125,7 +125,7 @@ pub unsafe extern "C" fn sift_relopt_alias_notice(old: *const c_char, new_nm: *c
     }
 }
 pub unsafe extern "C" fn sift_relopt_removed_notice(name: *const c_char) {
-    let ns = unsafe { CStr::from_ptr(name) }.to_string_lossy();
+    let ns = unsafe { sift_pg_base::cstr::cstr_lossy(name) };
     if relopt_first_mention(&ns) {
         let msg = CString::new(format!("reloption \"{ns}\" is deprecated and ignored"))
             .unwrap_or_default();
@@ -155,7 +155,7 @@ pub unsafe extern "C" fn sift_rs_amoptions(reloptions: u64, validate: bool) -> *
             dr.p0 = dl;
             dr.i32s_0 = i;
             pg_global::call(|err| dr.call(err));
-            let nm = CStr::from_ptr(dr.p1.cast()).to_bytes();
+            let nm = sift_pg_base::cstr::cstr_bytes(dr.p1.cast());
             if nm == b"accent_folding" {
                 (*o).accent_folding_set = true;
             } else if nm == b"write_buffer_limit" {
@@ -288,8 +288,7 @@ unsafe fn test_reloptions_run(fcinfo: *mut sift_abi::HostCallInfo) {
                     4 => {
                         let off = ptr::read_unaligned(p.cast::<i32>());
                         let s = if off != 0 {
-                            CStr::from_ptr(bases[a].add(off as usize).cast())
-                                .to_bytes()
+                            sift_pg_base::cstr::cstr_bytes(bases[a].add(off as usize).cast())
                                 .to_vec()
                         } else {
                             Vec::new()
@@ -300,7 +299,11 @@ unsafe fn test_reloptions_run(fcinfo: *mut sift_abi::HostCallInfo) {
                 };
                 let mut vals = [
                     mk_text(ams[a]),
-                    mk_text(CStr::from_ptr(e.optname)),
+                    mk_text(if e.optname.is_null() {
+                        c""
+                    } else {
+                        CStr::from_ptr(e.optname)
+                    }),
                     mk_text(ty),
                     mk_text(&dflt),
                 ];

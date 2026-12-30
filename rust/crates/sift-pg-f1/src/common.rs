@@ -437,7 +437,7 @@ pub(crate) fn put_row<const N: usize>(
 
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn cstr_ptr_datum(s: *const core::ffi::c_char) -> Result<usize, SiftError> {
-    let bytes = unsafe { core::ffi::CStr::from_ptr(s) }.to_bytes();
+    let bytes = unsafe { sift_pg_base::cstr::cstr_bytes(s) };
     host_out(0usize, |output, err| unsafe {
         crate::col::pg_prim::sift_cpg_cstr_to_text(s, bytes.len() as core::ffi::c_int, output, err)
     })

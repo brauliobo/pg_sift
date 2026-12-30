@@ -426,7 +426,7 @@ pub(crate) unsafe fn colb_scan_report(
             return Ok(());
         }
         let rm = rel_meta_info(index)?;
-        let inm = CStr::from_ptr(rm.name).to_str().unwrap_or("");
+        let inm = sift_pg_base::guard::cstr_or_empty(rm.name);
         let det = if detail.is_null() {
             ""
         } else {

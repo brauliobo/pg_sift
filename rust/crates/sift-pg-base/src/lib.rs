@@ -9,6 +9,7 @@ pub mod abi;
 pub mod backend_cell;
 pub mod c;
 pub mod cpu;
+pub mod cstr;
 pub mod guard;
 mod host_table;
 mod leaf_calls;

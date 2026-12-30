@@ -17,7 +17,7 @@ use crate::seg::vers_live::{sift_rs_cseg_live_audit, sift_rs_cseg_live_repair};
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::SiftCDictC;
 use crate::wbuf::lookup::sift_rs_cwbuf_summary;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::col::SIFT_COLK_GROUP;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
@@ -388,7 +388,7 @@ pub(crate) unsafe fn sift_rs_maint_extents_emit(
             let slice = crate::guard::opt_slice_mut(rows, nu);
             sift_host::sort::sort_by_key(&mut slice[..], |r| r.start);
             for r in slice.iter() {
-                let what_s = CStr::from_ptr(r.what).to_bytes();
+                let what_s = sift_pg_base::cstr::cstr_bytes(r.what);
                 let is_free = what_s == b"free extent";
                 let wd = cstr_ptr_datum(r.what)?;
                 put_row(

@@ -13,7 +13,7 @@ use crate::shred::exports::{
     sift_shred_target,
 };
 use crate::shred::recheck::{CSiftShredRecheck, recheck_settle_impl, recheck_value_impl};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -144,7 +144,7 @@ unsafe fn walk_number_text(sh: *mut CSiftShred, num: *const c_void) -> Result<()
         let text = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_numeric_out(num.cast(), output, eb)
         })?;
-        let len = CStr::from_ptr(text).to_bytes().len() as i32;
+        let len = sift_pg_base::cstr::cstr_bytes(text).len() as i32;
         let res = shred_number_impl(sh, text, len);
         sift_host_free(text);
         res
@@ -408,7 +408,7 @@ pub unsafe fn sift_rs_shred_array(
                                 sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                                     sift_r3_int8_out(elem.ival, output, eb)
                                 })?;
-                            let len = CStr::from_ptr(text).to_bytes().len() as i32;
+                            let len = sift_pg_base::cstr::cstr_bytes(text).len() as i32;
                             let r = shred_number_impl(sh, text, len);
                             sift_host_free(text);
                             r?;

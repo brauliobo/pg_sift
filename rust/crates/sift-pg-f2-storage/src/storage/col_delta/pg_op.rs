@@ -231,7 +231,7 @@ pub(crate) unsafe fn sift_cd_pg_serial_err_try(
     part_id: u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let rname = unsafe { CStr::from_ptr(sift_cd_pg_rel_name(rel)) }.to_string_lossy();
+    let rname = unsafe { sift_pg_base::cstr::cstr_lossy(sift_cd_pg_rel_name(rel)) };
     let (msg, hint) = if recycled {
         (
             format!(

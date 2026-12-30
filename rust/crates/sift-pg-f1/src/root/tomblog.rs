@@ -14,7 +14,7 @@ use crate::track::{
     SIFT_TOMB_COMPLETE, SIFT_TOMB_LOCK, SIFT_XID_ABORTED, SIFT_XID_COMMITTED, SiftTombC,
 };
 use core::cell::RefCell;
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
@@ -361,7 +361,7 @@ unsafe fn check_seg_fmt(
     let (fmt, seg_gen) = unsafe { ((*seg).format, (*seg).generation) };
     if c_int::from(fmt) > max_read {
         let meta = unsafe { rel_meta_info(index)? };
-        let nm = unsafe { CStr::from_ptr(meta.name) }.to_str().unwrap_or("");
+        let nm = unsafe { sift_pg_base::guard::cstr_or_empty(meta.name) };
         {
             pg_error(
                 ERRCODE_OBJ_NOT_IN_PREREQ,

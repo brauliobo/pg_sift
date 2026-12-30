@@ -399,7 +399,7 @@ fn lp_ext_dispatch(
                 a0[2],
             ];
             if fi.0 != 0 && io_u8.len() > 1 {
-                let bs = unsafe { core::ffi::CStr::from_ptr(u2p::<c_char>(fi.0)) }.to_bytes();
+                let bs = unsafe { sift_pg_base::cstr::cstr_bytes(u2p::<c_char>(fi.0)) };
                 let nl = bs.len().min(io_u8.len() - 1).min(255);
                 io_u8[0] = nl as u8;
                 io_u8[1..1 + nl].copy_from_slice(&bs[..nl]);

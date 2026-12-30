@@ -153,6 +153,9 @@ pub unsafe fn sift_rs_semi_find(
     }: SiftRsSemiFindArgs,
 ) -> bool {
     unsafe {
+        if quals.is_null() {
+            return false;
+        }
         let target_q = CStr::from_ptr(quals);
         SEMI_ENTS.with(|cell| {
             let mut ents = cell.borrow_mut();
@@ -162,6 +165,7 @@ pub unsafe fn sift_rs_semi_find(
                     && e.attno == attno
                     && e.xmax == xmax
                     && vis_eq(e.vis, snap)
+                    && !e.quals.is_null()
                     && CStr::from_ptr(e.quals) == target_q
                 {
                     if tick != 0 {

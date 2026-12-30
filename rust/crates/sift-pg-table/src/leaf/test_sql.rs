@@ -564,7 +564,7 @@ pub unsafe extern "C" fn sift_rs_test_tbl_par_scan_run(
         let _f = || {
             let rel = test_open_rel(oid, 1, false)?;
             let res = (|| -> Result<i64, sift_host::SiftError> {
-                let s = core::ffi::CStr::from_ptr(step).to_str().unwrap_or("");
+                let s = sift_pg_base::guard::cstr_or_empty(step);
                 let mut w = crate::leaf::scan::CSiftScanWork::default();
                 sift_rs_test_last_scan_work(&mut w);
                 let val = match s {

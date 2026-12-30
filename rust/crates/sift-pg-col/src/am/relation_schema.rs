@@ -33,7 +33,7 @@ use sift_pg_base::host_result;
 use sift_pg_core::abi::SiftColDef;
 unsafe fn raise_jsonb_needs_paths(att_name: *const c_char) -> Result<(), SiftError> {
     unsafe {
-        let nm = core::ffi::CStr::from_ptr(att_name).to_string_lossy();
+        let nm = sift_pg_base::cstr::cstr_lossy(att_name);
         let msg = std::ffi::CString::new(format!(
             "the jsonb column \"{nm}\" of a sift_col index needs paths"
         ))
@@ -143,7 +143,7 @@ pub(super) unsafe fn build_rel_with_inner(
                     return raise_jsonb_needs_paths(att_name).map(|()| ptr::null_mut());
                 }
                 sift_col_am::am_orch::RelAttLeafOutcome::TooManyCols { total } => {
-                    let nm = core::ffi::CStr::from_ptr(att_name).to_string_lossy();
+                    let nm = sift_pg_base::cstr::cstr_lossy(att_name);
                     let msg = std::ffi::CString::new(format!(
                         "a sift_col index holds at most {max_leaves} columns"
                     ))
@@ -230,8 +230,7 @@ pub(super) unsafe fn build_rel_with_inner(
         }
         for a in 1..=natts {
             if *r.ret.add(a as usize) && *info.keys.add((a - 1) as usize) == 0 {
-                let nm =
-                    core::ffi::CStr::from_ptr(sift_r3_rel_desc_attname(desc, a)).to_string_lossy();
+                let nm = sift_pg_base::cstr::cstr_lossy(sift_r3_rel_desc_attname(desc, a));
                 let why =
                     std::ffi::CString::new(format!("\"{nm}\" is an expression, not a column"))
                         .unwrap();
@@ -280,11 +279,11 @@ pub(super) unsafe fn build_rel_with_inner(
             } else {
                 rk_p
             };
-            let rk_b = core::ffi::CStr::from_ptr(rk).to_bytes();
-            let Some(id) = (0..n)
-                .find(|&i| core::ffi::CStr::from_ptr(*names.add(i as usize)).to_bytes() == rk_b)
+            let rk_b = sift_pg_base::cstr::cstr_bytes(rk);
+            let Some(id) =
+                (0..n).find(|&i| sift_pg_base::cstr::cstr_bytes(*names.add(i as usize)) == rk_b)
             else {
-                let rks = core::ffi::CStr::from_ptr(rk).to_string_lossy();
+                let rks = sift_pg_base::cstr::cstr_lossy(rk);
                 let why = std::ffi::CString::new(format!("\"{rks}\" is not a column of the index"))
                     .unwrap();
                 return host_result!(sift_rs_col_option_error(

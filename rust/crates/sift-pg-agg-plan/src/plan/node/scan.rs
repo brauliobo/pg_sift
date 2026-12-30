@@ -14,7 +14,7 @@ use crate::plan::group::node::{sift_agg_group_finish, sift_agg_group_free, sift_
 use crate::plan::join::batch_pipe::sift_batch_unregister;
 use crate::plan::node::ca::{self, Request};
 use crate::plan::node::driver::{CExecArgs, exec_fusable_spec};
-use core::ffi::{CStr, c_char};
+use core::ffi::c_char;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_agg_vexpr::exec::effective_group_topk;
@@ -608,7 +608,7 @@ pub fn exec_register_arm(a: &mut CExecArgs) -> Result<(), SiftError> {
         let quals = pg_list_make2(spec.indexqual.cast(), spec.jsonqual.cast())?;
         let nt = sift_pg_base::req!(ca::Rewrite; flag3: true, arg0: quals.cast()).run()?;
         let text_ptr = nt.arg3.cast::<c_char>();
-        let text_len = CStr::from_ptr(text_ptr).to_bytes().len();
+        let text_len = sift_pg_base::cstr::cstr_bytes(text_ptr).len();
         let sig = sift_host_hash_bytes_ext(text_ptr.cast::<u8>(), text_len, 0);
         pg_list_free(quals)?;
         pg_free(text_ptr.cast());

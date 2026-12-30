@@ -349,7 +349,7 @@ pub unsafe fn sift_tier_time_slot(
             return -1;
         }
         let st = &*store;
-        let want = CStr::from_ptr(col).to_bytes();
+        let want = sift_pg_base::cstr::cstr_bytes(col);
         for s in 0..2usize {
             let leaf = st.spec.time_cols[s] - 1;
             let attno = if leaf >= 0 {

@@ -176,7 +176,7 @@ pub(crate) unsafe fn say_same_layout(
             return Ok(());
         }
         let nm_c = col_final_name_impl(index)?;
-        let nm = CStr::from_ptr(nm_c).to_str().unwrap_or("");
+        let nm = sift_pg_base::guard::cstr_or_empty(nm_c);
         let im = rel_meta_info(index)?;
         let hm = rel_meta_info(heap)?;
         let rim = pg_leaf!(RootRelation; p0: index).try_run()?;
@@ -197,9 +197,7 @@ pub(crate) unsafe fn say_same_layout(
                 let rom = pg_leaf!(RootRelation; p0: o).try_run()?;
                 let om = rel_meta_info(o.cast())?;
                 if om.relam == im.relam && om.indisvalid {
-                    let onm = CStr::from_ptr(col_final_name_impl(o.cast())?)
-                        .to_str()
-                        .unwrap_or("");
+                    let onm = sift_pg_base::guard::cstr_or_empty(col_final_name_impl(o.cast())?);
                     if onm != nm {
                         let req = pg::scan_equal(rom.p6.cast(), idx_pred.cast())?;
                         if req
@@ -229,11 +227,11 @@ pub(crate) unsafe fn say_same_layout(
                                     if !cols.is_empty() {
                                         cols.push_str(", ");
                                     }
-                                    cols.push_str(CStr::from_ptr(qn).to_str().unwrap_or(""));
+                                    cols.push_str(sift_pg_base::guard::cstr_or_empty(qn));
                                 }
                             }
                             if !cols.is_empty() {
-                                let o_relname = CStr::from_ptr(om.name).to_str().unwrap_or("");
+                                let o_relname = sift_pg_base::guard::cstr_or_empty(om.name);
                                 found_cols = Some((cols, o_relname.to_owned()));
                             }
                         }
@@ -307,11 +305,7 @@ pub(crate) unsafe fn array_lengths_names(index: *mut HostRel) -> Result<*const c
             if !nm.is_empty() {
                 nm.push_str(", ");
             }
-            nm.push_str(
-                unsafe { CStr::from_ptr(rtd.p1.cast()) }
-                    .to_str()
-                    .unwrap_or(""),
-            );
+            nm.push_str(unsafe { sift_pg_base::guard::cstr_or_empty(rtd.p1.cast()) });
         }
     }
     if nm.is_empty() {
@@ -378,7 +372,8 @@ pub(crate) unsafe fn row_key_choice(
     if on {
         unsafe { sift_rs_col_track_incomplete(index, &mut inc) }?;
     }
-    let why = if !on && !heap.is_null() && unsafe { CStr::from_ptr(rk).to_bytes() } == b"auto" {
+    let why = if !on && !heap.is_null() && unsafe { sift_pg_base::cstr::cstr_bytes(rk) } == b"auto"
+    {
         let mut pk = 0i16;
         row_key_why_impl(heap, index, &mut pk)?
     } else {
@@ -411,7 +406,7 @@ pub(crate) unsafe fn unindexed_fk_names(
         if !nm.is_empty() {
             nm.push_str(", ");
         }
-        nm.push_str(unsafe { CStr::from_ptr(qn) }.to_str().unwrap_or(""));
+        nm.push_str(unsafe { sift_pg_base::guard::cstr_or_empty(qn) });
     }
     if nm.is_empty() {
         return Ok(ptr::null());
@@ -503,7 +498,7 @@ pub(crate) unsafe fn say_final_layout(
     );
     let iref = unsafe { col_index_ref_impl(index)? };
     let qlit_c = unsafe { ch_str_op(2, iref.cast_mut().cast(), ptr::null_mut(), 0)? };
-    let qlit = unsafe { CStr::from_ptr(qlit_c) }.to_str().unwrap_or("");
+    let qlit = unsafe { sift_pg_base::guard::cstr_or_empty(qlit_c) };
     pg_notice(
         &format!("sift_col index \"{name}\": {head}"),
         Some(detail),
@@ -706,7 +701,7 @@ pub unsafe fn sift_colb_peak_note() {
                 if i > 0 {
                     buf.push_str(", ");
                 }
-                let s = unsafe { CStr::from_ptr(nm) }.to_str().unwrap_or("");
+                let s = unsafe { sift_pg_base::guard::cstr_or_empty(nm) };
                 buf.push_str(&format!("{s}={}", sz / 1024));
             }
             let cm = cstr_of(&format!(

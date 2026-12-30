@@ -71,9 +71,7 @@ pub(crate) fn keys_doc_impl(
             }
             let max_text = bm25a_max_alloc_size() - bm25a_varhdrsz();
             if total_len > max_text {
-                let rname = core::ffi::CStr::from_ptr(bm25a_rel_name(index))
-                    .to_str()
-                    .unwrap_or("");
+                let rname = sift_pg_base::guard::cstr_or_empty(bm25a_rel_name(index));
                 return Err(pg_ereport(
                     ERR_PROGRAM_LIMIT,
                     &format!(

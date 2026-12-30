@@ -399,7 +399,7 @@ pub unsafe fn sift_host_lookup_seg_corrupt(
     unsafe {
         let formatted;
         let msg = if !detail.is_null() {
-            let f = core::ffi::CStr::from_ptr(fmt).to_string_lossy();
+            let f = sift_pg_base::cstr::cstr_lossy(fmt);
             let d = core::ffi::CStr::from_ptr(detail).to_string_lossy();
             formatted = format!("{}\0", f.replacen("%s", &d, 1));
             formatted.as_ptr().cast()

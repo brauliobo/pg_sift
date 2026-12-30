@@ -18,7 +18,7 @@ use crate::seg::pagg::{
     sift_rs_cseg_set_bytes,
 };
 use crate::seg::points_read::{sift_rs_cseg_gorder_bytes, sift_rs_cseg_point_bytes};
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
@@ -242,7 +242,7 @@ unsafe fn run_sections_sql(
                 false
             };
             if !ok {
-                let nm = CStr::from_ptr(meta.name).to_str().unwrap_or("");
+                let nm = sift_pg_base::guard::cstr_or_empty(meta.name);
                 return pg_error(
                     ERRCODE_WRONG_OBJECT_TYPE,
                     &format!("\"{nm}\" is not a sift_col index or a sift_table"),

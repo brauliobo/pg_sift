@@ -376,7 +376,7 @@ pub(crate) fn cut_say_truncated_rs(
     let mut nblks = 0u32;
     let _ = rel_nblocks(rel, &mut nblks, &mut eb);
     let rname = rel_name_string(rel);
-    let ws = unsafe { CStr::from_ptr(what) }.to_string_lossy();
+    let ws = unsafe { sift_pg_base::cstr::cstr_lossy(what) };
     let sz = fmt_bytes_str(u64::from(freed) * SIFT_BLCKSZ as u64);
     let msg = format!(
         "{ws} \"{rname}\": truncated {} to {nblks} pages (reclaimed {sz}{})",
@@ -405,7 +405,7 @@ pub(crate) fn cut_say_skipped_rs(
 ) -> u16 {
     let mut eb = SiftErrBuf::default();
     let rname = rel_name_string(rel);
-    let ws = unsafe { CStr::from_ptr(what) }.to_string_lossy();
+    let ws = unsafe { sift_pg_base::cstr::cstr_lossy(what) };
     let fmt_blk = |b: i64| fmt_bytes_str(b.max(0) as u64 * SIFT_BLCKSZ as u64);
     let (code, detail) = match why {
         SKIP_STANDBY => (

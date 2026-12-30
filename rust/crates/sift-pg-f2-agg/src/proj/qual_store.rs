@@ -159,7 +159,7 @@ pub unsafe fn sift_r3_rs_store_scopes_inner(
             return crate::common::err_status(eb);
         }
         let relid = rfr_fields.oid;
-        let rname = CStr::from_ptr(rfr_fields.name.cast::<c_char>()).to_string_lossy();
+        let rname = sift_pg_base::cstr::cstr_lossy(rfr_fields.name.cast::<c_char>());
         let store = s.cast::<CSiftF2Store>();
         let scope_opt = (*store).opts.scope;
         let mut pr = sift_pg_base::req!(expr::F2AsParseScope; input: scope_opt.cast());
@@ -240,7 +240,7 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
             return crate::common::err_status(eb);
         }
         let desc = rfr_fields.descriptor;
-        let rname = CStr::from_ptr(rfr_fields.name.cast::<c_char>()).to_string_lossy();
+        let rname = sift_pg_base::cstr::cstr_lossy(rfr_fields.name.cast::<c_char>());
         let store = s.cast::<CSiftF2Store>();
         let ncols = (*store).ncols;
         let natts: c_int = (*store).natts;
@@ -442,7 +442,7 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
                 for a in 1..=td_n {
                     let (_, ar) = f2_attr_info(desc.cast(), a - 1, eb);
                     if !ar.dropped && *att_first.add(a as usize) >= 0 {
-                        let an = CStr::from_ptr(ar.name.cast::<c_char>()).to_bytes();
+                        let an = sift_pg_base::cstr::cstr_bytes(ar.name.cast::<c_char>());
                         if an == needle {
                             *decl.add(*att_first.add(a as usize) as usize) |= fl;
                             any = true;
@@ -465,7 +465,7 @@ pub unsafe fn sift_r3_rs_store_hydrate_inner(
             }
             sh.cast::<PathPolicy>().write(PathPolicy {
                 source: option.cast(),
-                automatic: CStr::from_ptr(paths_opt).to_bytes() == b"auto",
+                automatic: sift_pg_base::cstr::cstr_bytes(paths_opt) == b"auto",
             });
             (*store).shred = sh;
         }

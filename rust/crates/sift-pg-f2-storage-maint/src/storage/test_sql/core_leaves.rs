@@ -25,7 +25,7 @@ use crate::f2::storage::test_sql::host::{
     datum_itemptr, datum_payload_text, datum_record, datum_text, pg_xact_ctx, srf_begin, srf_put,
 };
 use crate::f2::storage::test_sql::requests;
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -124,9 +124,7 @@ pub fn sql_f2_check_keys(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
     let rel = open_idx_share_nolock(fcinfo)?;
     let mut c = sift_pg_base::req!(requests::CheckKeys; relation: (rel.raw()).cast());
     c.call()?;
-    let s = unsafe { CStr::from_ptr(c.result.cast::<c_char>()) }
-        .to_string_lossy()
-        .into_owned();
+    let s = unsafe { sift_pg_base::cstr::cstr_lossy(c.result.cast::<c_char>()) }.into_owned();
     SqlRet::text(&s)
 }
 fn fmt_f64_17g(v: f64) -> String {

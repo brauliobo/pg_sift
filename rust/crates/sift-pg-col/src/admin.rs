@@ -65,7 +65,7 @@ pub unsafe fn sift_rs_cache_stats(
     scope: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let scope_s = CStr::from_ptr(scope).to_string_lossy();
+        let scope_s = sift_pg_base::cstr::cstr_lossy(scope);
         let all = scope_s == "all";
         let shared = all || scope_s == "shared";
         let backend = all || scope_s == "backend";
@@ -207,12 +207,12 @@ pub unsafe fn sift_rs_col_projection_index_sql(
         let qname = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_proj_source_qualname(source_oid, output, eb)
         })?;
-        let qname_s = CStr::from_ptr(qname).to_string_lossy().into_owned();
+        let qname_s = sift_pg_base::cstr::cstr_lossy(qname).into_owned();
         sift_host_free(qname);
         let qidx = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
             sift_r3_proj_quote_ident(index_name, output, eb)
         })?;
-        let qidx_s = CStr::from_ptr(qidx).to_string_lossy().into_owned();
+        let qidx_s = sift_pg_base::cstr::cstr_lossy(qidx).into_owned();
         let mut sql = String::with_capacity(128);
         sql.push_str("CREATE INDEX ");
         if concurrently {

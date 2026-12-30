@@ -182,7 +182,7 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
                     &mut n,
                 );
                 if !pe.is_null() {
-                    let s = core::ffi::CStr::from_ptr(v).to_string_lossy();
+                    let s = sift_pg_base::cstr::cstr_lossy(v);
                     let em = core::ffi::CStr::from_ptr(pe).to_string_lossy();
                     let msg =
                         std::ffi::CString::new(format!("invalid sketches option \"{s}\": {em}"))
@@ -203,7 +203,7 @@ pub unsafe fn sift_r3_opt_check_syntax_try(
                 sift_rs_col_sketch_validate(n, flags.as_ptr(), ks.as_ptr())?;
             }
             15 => {
-                let vb = core::ffi::CStr::from_ptr(v).to_bytes();
+                let vb = sift_pg_base::cstr::cstr_bytes(v);
                 let sp = if vb.starts_with(b"auto:") {
                     let mut off = 5;
                     while off < vb.len() && vb[off] == b' ' {
@@ -271,10 +271,10 @@ pub unsafe fn sift_r3_opt_return_col_check_try(
 ) -> Result<c_int, SiftError> {
     unsafe {
         let rel = &mut *r;
-        let name_b = core::ffi::CStr::from_ptr(name).to_bytes();
+        let name_b = sift_pg_base::cstr::cstr_bytes(name);
         let a = (1..=rel.natts)
             .find(|&i| {
-                core::ffi::CStr::from_ptr(attribute_info(desc, i as i16).name).to_bytes() == name_b
+                sift_pg_base::cstr::cstr_bytes(attribute_info(desc, i as i16).name) == name_b
             })
             .unwrap_or(0);
         if a == 0 {

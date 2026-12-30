@@ -250,7 +250,7 @@ fn cdi_read_cap_rs(
                 let st = cd_anchor_stamp(&a);
                 cdi_retry_recycled(rel.cast(), a.delta_head_blkno, st, smv)?;
             }
-            let ws = core::ffi::CStr::from_ptr(why).to_string_lossy();
+            let ws = sift_pg_base::cstr::cstr_lossy(why);
             return Err(cd_corrupt_err(
                 rel,
                 &format!("{ws} (partition {}).", e.part_id),

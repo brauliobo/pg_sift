@@ -8,7 +8,7 @@ use crate::wbuf::{
     rel_uses_local_bufs, shm_log_grow_refused, ts_diff_exceeds,
 };
 use core::cell::RefCell;
-use core::ffi::{CStr, c_int};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -228,7 +228,7 @@ unsafe fn arena_sync(a: *mut ArenaC) -> Result<bool, SiftError> {
         let mut cur_mapped = mapped;
         while cur_mapped < n {
             if seg_map(cur_mapped)?.is_null() {
-                let why = CStr::from_ptr(crate::host::sift_dsm_why()).to_string_lossy();
+                let why = sift_pg_base::cstr::cstr_lossy(crate::host::sift_dsm_why());
                 return Err(limit_err(format!("sift: {why}")));
             }
             cur_mapped += 1;

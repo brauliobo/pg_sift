@@ -17,7 +17,7 @@ use crate::plan::spill::ht::{
     genkey_equal_res, genkey_find_res, genkey_free_res, genkey_intern_res, genkey_new_res,
     genkey_reset_res, genkey_value_hash_res,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_agg_vexpr::agg_root::{genkeys_presize_target, genkeys_raw_probe_step};
 use sift_agg_vexpr::datum::{agg_type_is_generic, next_dict_epoch};
@@ -88,7 +88,7 @@ unsafe fn key_datum_image(
             return Some((p, g.typlen[k] as u32));
         }
         if g.typlen[k] == -2 {
-            let len = CStr::from_ptr(p.cast::<c_char>()).to_bytes().len();
+            let len = sift_pg_base::cstr::cstr_bytes(p.cast::<c_char>()).len();
             return Some((p, len as u32));
         }
         let b0 = *p;

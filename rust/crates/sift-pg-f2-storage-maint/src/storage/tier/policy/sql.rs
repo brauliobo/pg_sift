@@ -309,12 +309,13 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_policy(
             if !has_old {
                 insert_policy_row(rel, uri, move_after, endpoint)?;
             } else {
-                let same_uri = CStr::from_ptr(old.uri).to_bytes() == CStr::from_ptr(uri).to_bytes();
+                let same_uri =
+                    sift_pg_base::cstr::cstr_bytes(old.uri) == sift_pg_base::cstr::cstr_bytes(uri);
                 let same_ep = match (old.endpoint.is_null(), endpoint.is_null()) {
                     (true, true) => true,
                     (false, false) => {
                         CStr::from_ptr(old.endpoint).to_bytes()
-                            == CStr::from_ptr(endpoint).to_bytes()
+                            == sift_pg_base::cstr::cstr_bytes(endpoint)
                     }
                     _ => false,
                 };
@@ -484,7 +485,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_ttl(
                     ..Default::default()
                 };
                 tier_op(24, &mut aop)?;
-                let col_s = CStr::from_ptr(col).to_string_lossy();
+                let col_s = sift_pg_base::cstr::cstr_lossy(col);
                 if aop.n0 == 0 || { sift_tier_time_slot(rel, store, col) } < 0 {
                     pg_ereport(
                         PG_ERROR,
@@ -496,7 +497,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_ttl(
                     )?;
                 }
                 if !aop.b0 {
-                    let qcol = CStr::from_ptr(aop.s1).to_string_lossy();
+                    let qcol = sift_pg_base::cstr::cstr_lossy(aop.s1);
                     pg_ereport(
                         PG_ERROR,
                         ERRCODE_NOT_NULL,
@@ -506,7 +507,10 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_ttl(
                         )),
                     )?;
                 }
-                if had && CStr::from_ptr(old.col).to_bytes() != CStr::from_ptr(col).to_bytes() {
+                if had
+                    && sift_pg_base::cstr::cstr_bytes(old.col)
+                        != sift_pg_base::cstr::cstr_bytes(col)
+                {
                     ttl_unmark_all_impl(rel)?;
                 }
                 let mut pop = CTierPgOp {
@@ -573,7 +577,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_status(rsi: *mut sift_abi::handles::Re
             let refs = unsafe {
                 crate::guard::opt_slice(ro.p0.cast::<SiftTierPartRefC>(), ro.n1.max(0) as usize)
             };
-            let uri_s = unsafe { CStr::from_ptr(row.uri) }.to_string_lossy();
+            let uri_s = unsafe { sift_pg_base::cstr::cstr_lossy(row.uri) };
             let sep = if uri_s.ends_with('/') { "" } else { "/" };
             for r in refs {
                 let mut key: [c_char; 160] = [0; 160];

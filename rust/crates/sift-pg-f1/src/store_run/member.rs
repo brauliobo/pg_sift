@@ -245,7 +245,7 @@ pub(crate) unsafe fn f1_member_unit_impl(
         }
         m.dict_id = dict.id;
         m.coded = false;
-        let key_bytes = CStr::from_ptr(m.key).to_bytes();
+        let key_bytes = sift_pg_base::cstr::cstr_bytes(m.key);
         let mut buf: [c_char; SIFT_SRC_DICT_ENTRY] = [0; SIFT_SRC_DICT_ENTRY];
         for c in 0..dict.n {
             let (sptr, slen) = crate::store_run::batch::srcdict_lookup(dict, c, &mut buf)?;

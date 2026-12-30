@@ -218,11 +218,7 @@ pub(crate) unsafe fn bm25a_budget_check_try(
     let hint_s = if hint.is_null() {
         None
     } else {
-        Some(
-            unsafe { core::ffi::CStr::from_ptr(hint) }
-                .to_str()
-                .unwrap_or(""),
-        )
+        Some(unsafe { sift_pg_base::guard::cstr_or_empty(hint) })
     };
     let msg = format!(
         "{op_s} needs {} kB, more than {guc_s} ({limit_kb} kB)",

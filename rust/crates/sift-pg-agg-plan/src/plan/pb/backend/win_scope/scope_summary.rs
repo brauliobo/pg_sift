@@ -143,7 +143,7 @@ pub(crate) fn marker_keys(
         let ss =
             unsafe { pg_try_call(|| (sift_scope_specs(ir.cast())).cast::<sift_abi::PgNode>()) }?;
         let ta = pg::text_cstring(read::const_value(a1))?;
-        let kn = unsafe { CStr::from_ptr(ta.cast()) }.to_bytes();
+        let kn = unsafe { sift_pg_base::cstr::cstr_bytes(ta.cast()) };
         let nsp = if ss.is_null() {
             0
         } else {
@@ -279,12 +279,10 @@ pub(crate) fn explain_scope_marker(
         let ss =
             unsafe { pg_try_call(|| (sift_scope_specs(ix.cast())).cast::<sift_abi::PgNode>()) }?;
         let s_o = u2p(arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, ord, false, 0));
-        let rns = unsafe { CStr::from_ptr(u2p(rn.action).cast()) }
-            .to_str()
-            .unwrap_or("");
-        let kns = unsafe { CStr::from_ptr(field_pointer(s_o, FD_SIFTSCOPESPEC_KEY_NAME).cast()) }
-            .to_str()
-            .unwrap_or("");
+        let rns = unsafe { sift_pg_base::guard::cstr_or_empty(u2p(rn.action).cast()) };
+        let kns = unsafe {
+            sift_pg_base::guard::cstr_or_empty(field_pointer(s_o, FD_SIFTSCOPESPEC_KEY_NAME).cast())
+        };
         let msg = format!("{rns} ({kns})\0");
         let mp = copy_string(msg.as_ptr().cast_mut().cast())?;
         exp_txt(c"Scope Index", mp)?;
@@ -389,8 +387,8 @@ pub(crate) fn join_equivalence(
                         .cast::<sift_abi::PgNode>()
                 })
             }?;
-            let s1 = unsafe { CStr::from_ptr(dk.cast()) }.to_str().unwrap_or("");
-            let s2s = unsafe { CStr::from_ptr(do_.cast()) }.to_str().unwrap_or("");
+            let s1 = unsafe { sift_pg_base::guard::cstr_or_empty(dk.cast()) };
+            let s2s = unsafe { sift_pg_base::guard::cstr_or_empty(do_.cast()) };
             let msg = format!("({s1} = {s2s})\0");
             return copy_string(msg.as_ptr().cast_mut().cast());
         }

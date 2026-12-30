@@ -25,7 +25,7 @@ use crate::two::core::abi::{
 };
 use crate::two::core::spine::{two_preagg_find_month_leaf, two_preagg_joins_ok};
 use crate::two::fold::par_batch::two_preagg_batch_init;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_I64};
 use sift_abi::pg::DATEOID;
@@ -362,10 +362,12 @@ pub unsafe extern "C" fn sift_agg_preagg_has_elem_distinct(rel: *mut HostRel) ->
                         (*opt.cast::<sift_pg_f2_scope::preagg::pdl::abi::CPdlPreaggIndexOptions>())
                             .measures;
                     if u_off > 0 && m_off > 0 {
-                        let u_str = CStr::from_ptr(opt.cast::<c_char>().add(u_off as usize))
-                            .to_string_lossy();
-                        let m_str = CStr::from_ptr(opt.cast::<c_char>().add(m_off as usize))
-                            .to_string_lossy();
+                        let u_str = sift_pg_base::cstr::cstr_lossy(
+                            opt.cast::<c_char>().add(u_off as usize),
+                        );
+                        let m_str = sift_pg_base::cstr::cstr_lossy(
+                            opt.cast::<c_char>().add(m_off as usize),
+                        );
                         if !u_str.eq_ignore_ascii_case("none")
                             && (m_str.contains("distinct") || m_str.contains("DISTINCT"))
                         {

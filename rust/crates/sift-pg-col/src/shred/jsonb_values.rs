@@ -243,7 +243,7 @@ pub unsafe fn sift_flip7_jsonb_shred_row_fill(
                 }
                 let nm = *names.add(i);
                 let mut k = SIFT_SHRED_SKIP;
-                let nmlen = core::ffi::CStr::from_ptr(nm).to_bytes().len() as c_int;
+                let nmlen = sift_pg_base::cstr::cstr_bytes(nm).len() as c_int;
                 if crate::guard::run_ffi(&mut eb, || sift_rs_shred_key(sh, nm, nmlen, &mut k))
                     != SiftStatus::Ok
                 {

@@ -229,7 +229,7 @@ pub unsafe fn quar_host_warn_skip_try(
 ) -> Result<(), SiftError> {
     unsafe {
         let rf = rel_fields(index);
-        let nm = CStr::from_ptr(rf.p1.cast()).to_string_lossy();
+        let nm = sift_pg_base::cstr::cstr_lossy(rf.p1.cast());
         let ident = index_ident_str(index);
         if is_error {
             quar_ereport_idx(
@@ -257,7 +257,7 @@ pub unsafe fn quar_host_warn_skip_try(
 }
 pub unsafe fn quar_host_pstrdup_try(src: *const c_char) -> Result<*mut c_char, SiftError> {
     unsafe {
-        let bytes = CStr::from_ptr(src).to_bytes_with_nul();
+        let bytes = sift_pg_base::cstr::cstr_bytes_with_nul(src);
         let p = host_alloc_in(ptr::null_mut(), bytes.len(), 1, false);
         if p.is_null() {
             return Err(SiftError::oom("out of memory", ""));
@@ -417,7 +417,7 @@ pub unsafe fn quarantine_main_rs(main_arg: u64) {
                     spc: rf.u32s_1,
                     rel: rf.u32s_2,
                 };
-                let name_bytes = CStr::from_ptr(rf.p1.cast()).to_bytes();
+                let name_bytes = sift_pg_base::cstr::cstr_bytes(rf.p1.cast());
                 let mut name_buf = [0u8; 64];
                 let name_len = name_bytes.len().min(name_buf.len());
                 name_buf[..name_len].copy_from_slice(&name_bytes[..name_len]);
@@ -529,8 +529,8 @@ pub unsafe extern "C" fn sift_damage_report(index: *mut HostRel) -> c_int {
                     sift_rs_quar_unpublished_set(true);
                     sift_quar_publish(sift_quar_table().cast());
                     if !was_out && sift_index_known_out(rel.cast()) {
-                        let nm = CStr::from_ptr(rf.p1.cast()).to_string_lossy();
-                        let ss = CStr::from_ptr(unpack_sql_state(rec.sqlerrcode)).to_string_lossy();
+                        let nm = sift_pg_base::cstr::cstr_lossy(rf.p1.cast());
+                        let ss = sift_pg_base::cstr::cstr_lossy(unpack_sql_state(rec.sqlerrcode));
                         let rsn = CStr::from_ptr(rec.reason.as_ptr().cast()).to_string_lossy();
                         let msg = CString::new(format!(
                             "sift index \"{nm}\" is out of service after damage"
@@ -573,8 +573,8 @@ pub unsafe fn sift_quarantine_require(index: *mut HostRel, what: *const c_char) 
         if sift_index_quarantined(index) {
             pg_global::call(|err| {
                 let rf = rel_fields(index);
-                let nm = CStr::from_ptr(rf.p1.cast()).to_string_lossy();
-                let wh = CStr::from_ptr(what).to_string_lossy();
+                let nm = sift_pg_base::cstr::cstr_lossy(rf.p1.cast());
+                let wh = sift_pg_base::cstr::cstr_lossy(what);
                 let ident = index_ident_str(index);
                 let msg = CString::new(format!(
                     "sift index \"{nm}\" is quarantined; {wh} has no result without it"
@@ -625,7 +625,7 @@ pub unsafe extern "C" fn sift_quarantine_net(index: *mut HostRel, meta_flags: u3
         msg.rel_id = rf.u32s_5;
         LocalExecuteInvalidationMessage((&raw mut msg).cast());
         pg_global::call(|err| {
-            let nm = CStr::from_ptr(rf.p1.cast()).to_string_lossy();
+            let nm = sift_pg_base::cstr::cstr_lossy(rf.p1.cast());
             let ident = index_ident_str(index);
             let (m, h) = (
                 format!(

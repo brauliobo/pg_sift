@@ -17,7 +17,7 @@ use crate::leaf::pg_req::{
 };
 use crate::leaf::trampolines::sift_agg_proj_plan_rest_rows;
 use crate::preagg::core::abi::CSiftAggProjHost;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::{HostRel, PgBitmapset, SiftErrBuf, SiftStatus};
@@ -356,7 +356,7 @@ pub(crate) unsafe fn f2_proj_am_source_err(
             return false;
         }
         let (_, rfr) = f2_rel_fields(idx.cast(), false, err);
-        let name_bytes = CStr::from_ptr(rfr.name.cast::<c_char>()).to_bytes();
+        let name_bytes = sift_pg_base::cstr::cstr_bytes(rfr.name.cast::<c_char>());
         let copy_n = name_bytes.len().min(63);
         ptr::copy_nonoverlapping(name_bytes.as_ptr(), (*src).name.as_mut_ptr().cast(), copy_n);
         (*src).name[copy_n] = 0;
@@ -571,7 +571,7 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
             let anr_p = f2_cat_name(1, table, vr.attribute, ptr::null_mut(), err);
             let mut qir = sift_pg_base::req!(expr::F2AsCatalogName; kind: 2, input: (anr_p).cast());
             let _ = sift_f2as_catalog_name(&mut qir, err);
-            let qn = CStr::from_ptr(qir.result.cast::<c_char>()).to_string_lossy();
+            let qn = sift_pg_base::cstr::cstr_lossy(qir.result.cast::<c_char>());
             if !keys.is_empty() {
                 keys.push_str(", ");
             }
@@ -625,7 +625,7 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
                     let mut qir =
                         sift_pg_base::req!(expr::F2AsCatalogName; kind: 2, input: (anr_p).cast());
                     let _ = sift_f2as_catalog_name(&mut qir, err);
-                    keys.push_str(&CStr::from_ptr(qir.result.cast::<c_char>()).to_string_lossy());
+                    keys.push_str(&sift_pg_base::cstr::cstr_lossy(qir.result.cast::<c_char>()));
                     req = sift_r3_pg_bms_add(ptr::null_mut(), req, vr.attribute, err);
                     break;
                 }
@@ -645,14 +645,14 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
         }
         let mut qr = sift_pg_base::req!(expr::F2AsCatalogName; kind: 3, oid: table);
         let _ = sift_f2as_catalog_name(&mut qr, err);
-        let tq = CStr::from_ptr(qr.result.cast::<c_char>()).to_string_lossy();
+        let tq = sift_pg_base::cstr::cstr_lossy(qr.result.cast::<c_char>());
         let base_clause = if !base.is_null() {
             let mut ql =
                 sift_pg_base::req!(expr::F2AsCatalogName; kind: 4, input: (base.cast_mut()).cast());
             let _ = sift_f2as_catalog_name(&mut ql, err);
             format!(
                 ", base = {}",
-                CStr::from_ptr(ql.result.cast::<c_char>()).to_string_lossy()
+                sift_pg_base::cstr::cstr_lossy(ql.result.cast::<c_char>())
             )
         } else {
             String::new()

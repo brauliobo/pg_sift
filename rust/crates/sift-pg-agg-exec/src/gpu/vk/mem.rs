@@ -14,7 +14,7 @@ use crate::gpu::vk::abi::{
 };
 use crate::gpu::vk::cache::sift_vk_set_cache;
 use crate::gpu::vk::dev::{sift_vk_close, sift_vk_open};
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{c_char, c_void};
 use core::ptr;
 pub fn write_cstr(dst: &mut [c_char], msg: &str) {
     if dst.is_empty() {
@@ -376,7 +376,7 @@ pub unsafe fn sift_vk_seat_follow(
 ) -> *mut SiftVk {
     unsafe {
         let s = &mut *seat;
-        let dev_str = CStr::from_ptr(device).to_str().unwrap_or("");
+        let dev_str = sift_pg_base::guard::cstr_or_empty(device);
         let cur_dev = cstr_to_str(&s.device);
         if !s.vk.is_null() {
             let usable = sift_vk_usable(s.vk);

@@ -42,7 +42,7 @@ use crate::index_access::unique::UniqueBuilder;
 use crate::index_access::{pg_call, pg_ereport, status_from_err, with_mcxt};
 use crate::seg_abi::{CSiftScoreRef, SIFT_ATTR_MAXCOLS};
 use crate::{SiftAnalyzerConfig, SiftSegEntry};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_1;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -528,7 +528,7 @@ fn ambuild_impl(
         build_mem_tracker_rs(2, ptr::null_mut(), ptr::null(), 0, 0, &mut _tr)?;
         bm25a_build_check_heap_try(heap)?;
         if total_budget < minimum {
-            let rname = CStr::from_ptr(bm25a_rel_name(index)).to_str().unwrap_or("");
+            let rname = sift_pg_base::guard::cstr_or_empty(bm25a_rel_name(index));
             return Err(pg_ereport(
                 ERR_INSUFFICIENT_RESOURCES,
                 &format!("maintenance_work_mem is too low to build sift index \"{rname}\""),

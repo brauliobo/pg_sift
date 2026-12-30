@@ -20,7 +20,7 @@ use crate::seg::zone_prune::sift_rs_cseg_zone;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::{SiftColDictC, SiftColValueC};
 use crate::table::host_helpers::host_alloc;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_UUID};
@@ -174,7 +174,7 @@ pub unsafe fn sift_rs_test_parse_query(
 ) -> Result<(), SiftError> {
     unsafe {
         let cb = &*cbs;
-        let s = CStr::from_ptr(text).to_str().unwrap_or("");
+        let s = sift_pg_base::guard::cstr_or_empty(text);
         let (mut all, mut grpof, mut neg) = (Vec::new(), Vec::new(), Vec::new());
         for item in s.split(';').filter(|x| !x.is_empty()) {
             if let Some(after_g) = item.strip_prefix('g') {

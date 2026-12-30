@@ -21,7 +21,7 @@ use crate::shm::maint::sched::sift_maint_enqueue;
 use crate::shm::maint::types::{
     CMaintReq, SIFT_ENQ_UNAVAILABLE, SIFT_MAINT_TIER_DEFAULT, SIFT_MK_BM25_MERGE,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::engine::SIFT_STEP_FAILED;
@@ -311,7 +311,7 @@ fn mops_open_impl(
 ) -> Result<*mut c_void, SiftError> {
     let idx = open_index_table_first(indexoid, lock, lock, false)?;
     if !unsafe { pg::is_index(ops.cast(), idx)? } {
-        let on = unsafe { CStr::from_ptr((*ops.cast::<CMaintOpsHead>()).name) }.to_string_lossy();
+        let on = unsafe { sift_pg_base::cstr::cstr_lossy((*ops.cast::<CMaintOpsHead>()).name) };
         return Err(err_wrong_index(idx.cast(), &format!("is not a {on} index")));
     }
     unsafe { pg::refuse_partitioned_index(idx, maint)? };

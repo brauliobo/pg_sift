@@ -106,7 +106,7 @@ pub(super) unsafe fn pair_btree_cands(
             let pair = ffi::sift_sc_pair(idx, arg_member as i16, arg_key as i16, &mut is_unique);
             let pq_b0 = access::sift_cm_partial(idx.cast());
             let named = !sv.index_name.is_null()
-                && core::ffi::CStr::from_ptr(sift_cpg_rel_name(idx)).to_bytes()
+                && sift_pg_base::cstr::cstr_bytes(sift_cpg_rel_name(idx))
                     == core::ffi::CStr::from_ptr(sv.index_name).to_bytes();
             sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
             *cands.add(i) = PairBtreeCand {
@@ -268,8 +268,7 @@ pub(super) unsafe fn table_pairs_btree(
                                 && is_unique
                                 && !pq_b0
                                 && (sv.index_name.is_null()
-                                    || core::ffi::CStr::from_ptr(sift_cpg_rel_name(idx))
-                                        .to_bytes()
+                                    || sift_pg_base::cstr::cstr_bytes(sift_cpg_rel_name(idx))
                                         == core::ffi::CStr::from_ptr(sv.index_name).to_bytes());
                             sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
                             if plain {

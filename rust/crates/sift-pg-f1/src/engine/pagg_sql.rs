@@ -230,7 +230,7 @@ fn find_leaf_rs(
     scalar: bool,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let want = core::ffi::CStr::from_ptr(name_p).to_bytes();
+        let want = sift_pg_base::cstr::cstr_bytes(name_p);
         let ncols = sc.ncols.max(0) as usize;
         for c in 0..ncols {
             let def = &*sc.cols.add(c);
@@ -246,7 +246,7 @@ fn find_leaf_rs(
                 return Ok(c as c_int);
             }
         }
-        let iname = core::ffi::CStr::from_ptr(sift_cpg_rel_name(index)).to_string_lossy();
+        let iname = sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(index));
         let nstr = String::from_utf8_lossy(want);
         return Err(SiftError::invalid(format!(
             "index \"{iname}\" has no leaf \"{nstr}\""

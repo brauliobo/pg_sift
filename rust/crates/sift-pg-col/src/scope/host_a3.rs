@@ -399,8 +399,7 @@ pub(super) unsafe fn scope_kept_data(
             for &nm in sift_pg_base::guard::opt_slice(names, nc) {
                 for a in 1..=natts {
                     let aq = attribute_info(iinfo.desc, a as i16);
-                    if core::ffi::CStr::from_ptr(aq.name).to_bytes()
-                        == core::ffi::CStr::from_ptr(nm).to_bytes()
+                    if sift_pg_base::cstr::cstr_bytes(aq.name) == sift_pg_base::cstr::cstr_bytes(nm)
                     {
                         *atts.add(natt) = a as i16;
                         natt += 1;

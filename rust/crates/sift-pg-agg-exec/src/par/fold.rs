@@ -38,7 +38,7 @@ use crate::pg::externs::{MemoryContextMemAllocated, pfree};
 use crate::scan::stats::{CSiftAggParWorkerStats, sift_agg_par_fold_stats};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::vexpr::agg_kern::sift_aggk_hash_bytes;
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
@@ -529,9 +529,7 @@ unsafe fn local_make(
                 "merge"
             };
             let parent_str = if !(*g).mt.parent.is_null() {
-                CStr::from_ptr((*(*g).mt.parent).name)
-                    .to_str()
-                    .unwrap_or("none")
+                sift_pg_base::guard::opt_cstr((*(*g).mt.parent).name).unwrap_or("none")
             } else {
                 "none"
             };

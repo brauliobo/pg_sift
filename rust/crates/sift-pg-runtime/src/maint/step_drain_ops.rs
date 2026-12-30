@@ -394,7 +394,7 @@ fn ops_of_oid(indexoid: u32) -> Result<*const sift_abi::HostMaintOps, sift_host:
     let ops = unsafe { sift_mops_of(idx.cast()) };
     if ops.is_null() {
         let rn = unsafe { maintenance_reads::relation_get_relation_name(idx) };
-        let rns = unsafe { CStr::from_ptr(rn) }.to_string_lossy().into_owned();
+        let rns = unsafe { sift_pg_base::cstr::cstr_lossy(rn) }.into_owned();
         // SAFETY: `idx` is an open relation held with `ACCESS_SHARE_LOCK`.
         unsafe { sift_pg_base::pg::externs::relation_close(idx.cast(), ACCESS_SHARE_LOCK) };
         return Err(err_sqlstate(

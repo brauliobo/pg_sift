@@ -308,7 +308,7 @@ pub(crate) unsafe fn refresh_incremental(
             #[cfg(feature = "testing")]
             crate::scope::store::pg_leaf::debug1_str(&format!(
                 "scope pair refresh fallback: reason={}",
-                CStr::from_ptr(pair_fallback).to_string_lossy()
+                sift_pg_base::cstr::cstr_lossy(pair_fallback)
             ));
             note_fallback_reason(fallback_reason_out, pair_fallback);
         }

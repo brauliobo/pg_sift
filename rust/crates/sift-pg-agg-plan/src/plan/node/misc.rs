@@ -360,12 +360,8 @@ fn lookup_builtin_proc(fid: u32) -> Result<BuiltinProcEntry, SiftError> {
     };
     let pa = sift_pg_base::req!(ca::Procedure; oid1: fid).run()?;
     // SAFETY: `pa.arg0` (proname) and `pa.arg1` (prosrc) are palloc'd C strings.
-    let proname = unsafe { CStr::from_ptr(pa.arg0.cast::<c_char>()) }
-        .to_str()
-        .unwrap_or("");
-    let prosrc = unsafe { CStr::from_ptr(pa.arg1.cast::<c_char>()) }
-        .to_str()
-        .unwrap_or("");
+    let proname = unsafe { sift_pg_base::guard::cstr_or_empty(pa.arg0.cast::<c_char>()) };
+    let prosrc = unsafe { sift_pg_base::guard::cstr_or_empty(pa.arg1.cast::<c_char>()) };
     let cls = classify_builtin_pair(proname, prosrc);
     pg_free(pa.arg0);
     pg_free(pa.arg1);

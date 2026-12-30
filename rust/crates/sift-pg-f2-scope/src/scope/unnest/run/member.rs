@@ -3,7 +3,7 @@ use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::grow_cols;
 use crate::host::{sift_gather_width, sift_r3_rs_pull_payload, sift_r3_rs_pull_tag};
 use crate::shared::{CSiftBatchSel, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftStrView, CSiftVec};
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_F64, SVEC_I64};
@@ -214,7 +214,7 @@ pub(crate) unsafe fn member_col(
                     .enumerate()
                 {
                     if i32::from(d.parent) == group {
-                        let ps = CStr::from_ptr(d.path).to_bytes();
+                        let ps = sift_pg_base::cstr::cstr_bytes(d.path);
                         if ps.windows(4).any(|w| w == b"#key") {
                             key_leaf = l as i32;
                         }

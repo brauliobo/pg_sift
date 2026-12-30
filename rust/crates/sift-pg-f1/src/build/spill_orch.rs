@@ -80,7 +80,7 @@ pub unsafe fn sift_rs_colb_scope_say_rollup(
     total_bytes: f64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let opt_s = CStr::from_ptr(opt).to_str().unwrap_or("");
+        let opt_s = sift_pg_base::guard::cstr_or_empty(opt);
         if opt_s.is_empty()
             || opt_s.eq_ignore_ascii_case("off")
             || opt_s.eq_ignore_ascii_case("auto")
@@ -101,7 +101,7 @@ pub unsafe fn sift_rs_colb_scope_say_rollup(
         if bytes == 0.0 {
             return Ok(());
         }
-        let nm = CStr::from_ptr(fname).to_str().unwrap_or("");
+        let nm = sift_pg_base::guard::cstr_or_empty(fname);
         let msg = if total_bytes >= 1_000_000.0 {
             format!(
                 "sift_col index \"{nm}\": the rollup of the rows ({cols}) takes {:.1} MB of the index (+{:.1}%)",
@@ -223,7 +223,7 @@ pub unsafe fn sift_rs_colb_scope_report_msg(
     before: u64,
     added: u64,
 ) -> Result<(), SiftError> {
-    let ws = unsafe { CStr::from_ptr(what) }.to_str().unwrap_or("");
+    let ws = unsafe { sift_pg_base::guard::cstr_or_empty(what) };
     let per_row = if rows > 0 {
         (entries as f64) / (rows as f64)
     } else {
@@ -403,7 +403,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
     started_out: &mut bool,
 ) -> Result<(), SiftError> {
     *started_out = false;
-    let fname = unsafe { CStr::from_ptr(final_name) }.to_str().unwrap_or("");
+    let fname = unsafe { sift_pg_base::guard::cstr_or_empty(final_name) };
     let held_bytes = unsafe { sift_cpg_mcxt_mem_alloc_rec(heldcxt, true) };
     let spill_row_bytes = |blk: usize| -> Result<f64, SiftError> {
         let mut scr = StringInfoDataC {
@@ -669,8 +669,7 @@ need / 1_048_576.0
         gucs::SIFT_TEST_COL_SPOOL_RANGES.store(gn as i32, Ordering::Relaxed);
     }
     let msg = if !plan.is_null() {
-        let layer = unsafe { CStr::from_ptr(sift_rs_chunkplan_layer(plan)) }
-            .to_str()
+        let layer = unsafe { sift_pg_base::guard::opt_cstr(sift_rs_chunkplan_layer(plan)) }
             .unwrap_or("cascade");
         format!(
             "sift_col index \"{fname}\": {gn} key ranges, about {:.1} MB of temporary files, in chunks of {} rows ({layer})",

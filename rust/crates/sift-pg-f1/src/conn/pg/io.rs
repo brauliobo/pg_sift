@@ -234,7 +234,7 @@ pub(crate) unsafe fn journal_make(
 pub(crate) unsafe fn check_key(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
         let im = rel_meta_info(index)?;
-        let inm = CStr::from_ptr(im.name).to_str().unwrap_or("");
+        let inm = sift_pg_base::guard::cstr_or_empty(im.name);
         let ctid = sift_col_track_ctid(index);
         let att0 = *im.indkey;
         if !sift_col_track_on(index) || (ctid && att0 == 0) {
@@ -506,19 +506,11 @@ pub(crate) unsafe fn conn_relation_oid_impl(
     Ok(relid)
 }
 pub(crate) fn conn_text_impl(s: &SiftConnSpecC) -> Result<*mut c_char, SiftError> {
-    let qfk = unsafe { CStr::from_ptr(quote_ident(s.fk)?) }
-        .to_str()
-        .unwrap_or("");
-    let qpt = unsafe { CStr::from_ptr(quote_ident(s.parent_table)?) }
-        .to_str()
-        .unwrap_or("");
-    let qpk = unsafe { CStr::from_ptr(quote_ident(s.parent_key)?) }
-        .to_str()
-        .unwrap_or("");
+    let qfk = unsafe { sift_pg_base::guard::cstr_or_empty(quote_ident(s.fk)?) };
+    let qpt = unsafe { sift_pg_base::guard::cstr_or_empty(quote_ident(s.parent_table)?) };
+    let qpk = unsafe { sift_pg_base::guard::cstr_or_empty(quote_ident(s.parent_key)?) };
     let text = if !s.parent_schema.is_null() {
-        let qps = unsafe { CStr::from_ptr(quote_ident(s.parent_schema)?) }
-            .to_str()
-            .unwrap_or("");
+        let qps = unsafe { sift_pg_base::guard::cstr_or_empty(quote_ident(s.parent_schema)?) };
         format!("{qfk} -> {qps}.{qpt}({qpk})")
     } else {
         format!("{qfk} -> {qpt}({qpk})")

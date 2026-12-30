@@ -5,7 +5,7 @@ use crate::f2::storage::tier::core::{
 };
 use crate::f2::storage::tier::io::{CTierBackend, CTierRangeGet};
 use crate::f2::storage::tier::obj_parse::sift_tier_ranges_cover;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::handles::SiftTierRemote;
@@ -351,9 +351,7 @@ impl RustTierPrefetch {
                 }
                 let rel_off = (g.off - s_off) as usize;
                 if crc32c_extend(0, &data[rel_off..(rel_off + g.len as usize)]) != g.crc32c {
-                    let ks = CStr::from_ptr(remote_key_ptr(self.remote))
-                        .to_str()
-                        .unwrap_or("");
+                    let ks = sift_pg_base::guard::cstr_or_empty(remote_key_ptr(self.remote));
                     let mut cerr = SiftTierErrC::default();
                     let _ = write_tier_err(
                         &mut cerr,

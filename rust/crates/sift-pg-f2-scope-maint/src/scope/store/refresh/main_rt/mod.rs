@@ -82,7 +82,7 @@ pub(crate) use crate::scope::store::types::CManifestRead;
 pub(crate) use crate::scope::store::unnamed::{sift_f2s_par_bg_workers, sift_f2s_par_defer_ok};
 pub(crate) use crate::scope::store::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_SECTIONS_CAP};
 pub(crate) use crate::shared::{SiftConnKeysC, SiftPartDesc};
-pub(crate) use core::ffi::{CStr, c_char, c_void};
+pub(crate) use core::ffi::{c_char, c_void};
 pub(crate) use core::mem::size_of;
 pub(crate) use core::ptr;
 pub(crate) use sift_abi::SiftErrBuf;
@@ -272,8 +272,12 @@ pub(crate) unsafe fn note_fallback_reason(out: *mut *const c_char, reason: *cons
     }
     unsafe { sift_pg_w6b_note_fallback_reason(reason) };
     if !out.is_null() {
-        let (cur, is_wf) =
-            unsafe { (*out, CStr::from_ptr(reason).to_bytes() == b"write_fallback") };
+        let (cur, is_wf) = unsafe {
+            (
+                *out,
+                sift_pg_base::cstr::cstr_bytes(reason) == b"write_fallback",
+            )
+        };
         if cur.is_null() || !is_wf {
             unsafe { *out = reason };
         }
@@ -767,11 +771,10 @@ pub(crate) unsafe fn rebuild_full(
     let built_ref = unsafe { sift_f2s_build_one(heap, rel, store, &cfg, mr, snap) };
     #[cfg(feature = "testing")]
     unsafe {
-        let name = CStr::from_ptr(crate::scope::store::pg::sift_pg_rel_name(rel));
+        let name = sift_pg_base::cstr::cstr_lossy(crate::scope::store::pg::sift_pg_rel_name(rel));
         crate::scope::store::pg_leaf::debug1_str(&format!(
-            "sift test: rebuilt scope {} in index \"{}\"",
-            cfg.ord,
-            name.to_string_lossy()
+            "sift test: rebuilt scope {} in index \"{name}\"",
+            cfg.ord
         ));
     }
     with_refreshes(|r| r.full += 1);

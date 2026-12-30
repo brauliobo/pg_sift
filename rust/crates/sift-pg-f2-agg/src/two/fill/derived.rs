@@ -22,7 +22,7 @@ use crate::two::core::pg::{
     sift_f2pg_two_stored_candidates, sift_f2pg_two_stored_open, sift_f2pg_two_validation_open,
     sift_f2pg_two_validation_visit,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, PgList, SiftErrBuf, SiftStatus};
@@ -101,13 +101,13 @@ unsafe fn quals_match(
         } else {
             raw_where
         };
-        let where_bytes = CStr::from_ptr(where_ptr).to_bytes();
+        let where_bytes = sift_pg_base::cstr::cstr_bytes(where_ptr);
         let entries = pg_list_ptrs(lctx.qual_cache);
         for &ep in &entries {
             let e = &*ep.cast::<CTwoQualCacheEntry>();
             if e.index_oid == index_oid
                 && e.lookup_relid == lookup_oid
-                && CStr::from_ptr(e.where_str).to_bytes() == where_bytes
+                && sift_pg_base::cstr::cstr_bytes(e.where_str) == where_bytes
             {
                 sift_f2pg_two_rstat_inc(1, 1);
                 return e.matched;

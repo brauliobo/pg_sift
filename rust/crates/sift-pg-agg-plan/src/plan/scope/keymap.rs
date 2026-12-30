@@ -12,7 +12,7 @@ use crate::plan::scope::col_keys::{
     sift_keymap_type, sift_member_hash_bytes, sift_rs_keymap_column_refusal,
 };
 use crate::plan::scope::scan_shell::*;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID};
@@ -201,8 +201,8 @@ pub unsafe extern "C" fn sift_keymap_open(
                 return Ok(());
             }
             if store == 0 {
-                let an = CStr::from_ptr(a.arg1.cast()).to_string_lossy();
-                let rn = CStr::from_ptr(a.arg2.cast()).to_string_lossy();
+                let an = sift_pg_base::cstr::cstr_lossy(a.arg1.cast());
+                let rn = sift_pg_base::cstr::cstr_lossy(a.arg2.cast());
                 return Err(err_sqlstate(
                     b"42704",
                     format!(

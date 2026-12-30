@@ -4,7 +4,7 @@ use super::{list_len, list_nth, node_tag, pg_expr_walk, pg_pstrdup};
 use crate::abi::consts::USECS_PER_MINUTE;
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_VAR};
 use crate::plan::host::pg;
-use core::ffi::{CStr, c_char};
+use core::ffi::c_char;
 use core::ptr;
 use sift_abi::pg::{
     INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY, USECS_PER_SEC,
@@ -64,9 +64,7 @@ fn unit_of(f: *const sift_abi::PgNode, is_field: bool) -> Result<Option<StepUnit
         return Ok(None);
     }
     let text = backend::run::constant_text(k)?;
-    let s = unsafe { CStr::from_ptr(text.cast::<c_char>()) }
-        .to_str()
-        .unwrap_or("");
+    let s = unsafe { sift_pg_base::guard::cstr_or_empty(text.cast::<c_char>()) };
     Ok(step_unit_lookup(is_field, s).map(|u| StepUnit {
         us: u.us,
         len: u.len,

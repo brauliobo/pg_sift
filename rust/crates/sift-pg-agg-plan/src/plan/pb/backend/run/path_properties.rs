@@ -333,12 +333,8 @@ pub(crate) fn scope_message(
     pairs: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
-        let s0 = core::ffi::CStr::from_ptr(query.cast())
-            .to_str()
-            .unwrap_or("");
-        let s1 = core::ffi::CStr::from_ptr(pairs.cast())
-            .to_str()
-            .unwrap_or("");
+        let s0 = sift_pg_base::guard::cstr_or_empty(query.cast());
+        let s1 = sift_pg_base::guard::cstr_or_empty(pairs.cast());
         let msg = format!("_scope: {s0} -> {s1}\0");
         Ok(copy_string(msg.as_ptr().cast_mut().cast())?)
     }

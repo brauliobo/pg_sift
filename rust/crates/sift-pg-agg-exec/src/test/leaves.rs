@@ -68,7 +68,8 @@ pub fn pg_op(op: u32, a: &mut SiftTestPgArgs, err: *mut SiftErrBuf) -> TestResul
             (1, _) => sift_check_arg(a.p0.cast(), a.n0, &mut a.n1, &mut a.b0, &mut a.u0),
             (2, 0) => sift_check_cstring(a.u0, (&raw mut a.p0).cast(), err),
             (2, _) => try_test(err, || {
-                let s = CStr::from_ptr(a.p0.cast());
+                let p: *const core::ffi::c_char = a.p0.cast();
+                let s = if p.is_null() { c"" } else { CStr::from_ptr(p) };
                 a.u0 = crate::abi::pg_leaves::p_u64(
                     sift_pg_base::pg::server::cstring_to_text_with_len(
                         s.as_ptr(),

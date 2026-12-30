@@ -29,7 +29,7 @@ use crate::host::{
     sift_derived_progress_carried, sift_proj_columns_of_store, sift_proj_layout_width,
     sift_proj_part_spec,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::SIFT_CELL_INT;
@@ -427,7 +427,7 @@ pub unsafe fn sift_proj_host_fill_col(
         let typid = ai.oid;
         let plain = own && !keyed && !grouped && typid != JSONBOID && ai.ordinal == 0;
         let name_bytes = if plain {
-            let mut v = { CStr::from_ptr(ai.name.cast()) }.to_bytes().to_vec();
+            let mut v = sift_pg_base::cstr::cstr_bytes(ai.name.cast()).to_vec();
             v.push(0);
             v
         } else {

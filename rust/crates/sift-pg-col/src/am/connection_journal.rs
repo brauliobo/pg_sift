@@ -261,8 +261,8 @@ pub unsafe fn sift_r3_conn_collect_serving_cands_try(
                     if !auto_or_off {
                         for k in 0..info.nkeys as usize {
                             let aq = attribute_info(info.desc, (k + 1) as i16);
-                            if core::ffi::CStr::from_ptr(aq.name).to_bytes()
-                                == core::ffi::CStr::from_ptr(rk).to_bytes()
+                            if sift_pg_base::cstr::cstr_bytes(aq.name)
+                                == sift_pg_base::cstr::cstr_bytes(rk)
                             {
                                 cand.tracks_key = *info.keys.add(k) == key;
                                 break;

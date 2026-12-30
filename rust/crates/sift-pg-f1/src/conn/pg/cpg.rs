@@ -166,7 +166,7 @@ pub(crate) unsafe fn check_index(
     };
     let col = unsafe { conn_index_column_impl(index, ran.i32s_2 as i16)? };
     let path = if col != 0 {
-        let fk = unsafe { CStr::from_ptr(fk_name) }.to_str().unwrap_or("");
+        let fk = unsafe { sift_pg_base::guard::cstr_or_empty(fk_name) };
         let cf = cstr_of(&format!("{fk}#found"));
         unsafe { pstrdup(cf.as_ptr())? }.cast_const()
     } else {
@@ -198,7 +198,7 @@ pub(crate) unsafe fn connection_keys(
         return Ok(None);
     }
     let rd = unsafe { pg_leaf!(RootOptions; i32s_0: 4, p0: index).try_run()? };
-    let fk_s = unsafe { CStr::from_ptr(s.fk) }.to_str().unwrap_or("");
+    let fk_s = unsafe { sift_pg_base::guard::cstr_or_empty(s.fk) };
     let flag_s = format!("{fk_s}#found");
     let mut found_col = -1;
     for (i, d) in unsafe { opt_slice(rd.p1.cast::<SiftColDef>(), rd.i32s_3 as usize) }
@@ -390,11 +390,9 @@ pub(crate) unsafe fn log_connection(
     why: *const c_char,
     notice: bool,
 ) -> Result<(), SiftError> {
-    let inm = unsafe { CStr::from_ptr(col_final_name_impl(index)?) }
-        .to_str()
-        .unwrap_or("");
-    let cnm = unsafe { CStr::from_ptr(conname) }.to_str().unwrap_or("");
-    let why = unsafe { CStr::from_ptr(why) }.to_str().unwrap_or("");
+    let inm = unsafe { sift_pg_base::guard::cstr_or_empty(col_final_name_impl(index)?) };
+    let cnm = unsafe { sift_pg_base::guard::cstr_or_empty(conname) };
+    let why = unsafe { sift_pg_base::guard::cstr_or_empty(why) };
     let msg = format!("sift_col index \"{inm}\": foreign key \"{cnm}\" is not connected: {why}");
     if notice {
         pg_notice(&msg, None, None)?;
@@ -409,16 +407,10 @@ pub(crate) unsafe fn explain_connection(
     conname: *const c_char,
     s: &SiftConnSpecC,
 ) -> Result<(), SiftError> {
-    let inm = unsafe { CStr::from_ptr(col_final_name_impl(index)?) }
-        .to_str()
-        .unwrap_or("");
-    let qpt = unsafe { CStr::from_ptr(quote_ident(s.parent_table)?) }
-        .to_str()
-        .unwrap_or("");
-    let qpk = unsafe { CStr::from_ptr(quote_ident(s.parent_key)?) }
-        .to_str()
-        .unwrap_or("");
-    let cnm = unsafe { CStr::from_ptr(conname) }.to_str().unwrap_or("");
+    let inm = unsafe { sift_pg_base::guard::cstr_or_empty(col_final_name_impl(index)?) };
+    let qpt = unsafe { sift_pg_base::guard::cstr_or_empty(quote_ident(s.parent_table)?) };
+    let qpk = unsafe { sift_pg_base::guard::cstr_or_empty(quote_ident(s.parent_key)?) };
+    let cnm = unsafe { sift_pg_base::guard::cstr_or_empty(conname) };
     pg_notice(
         &format!(
             "sift_col index \"{inm}\" connected to {qpt}({qpk}) through foreign key \"{cnm}\""

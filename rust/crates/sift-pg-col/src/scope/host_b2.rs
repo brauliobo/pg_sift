@@ -534,9 +534,7 @@ pub(super) unsafe fn journal_cand_check(
         let mut ok = unsafe { sift_col_is_index(idx) }
             && info.ready_and_live
             && (info.valid || arg_pending)
-            && unsafe {
-                core::ffi::CStr::from_ptr(sift_col_options_row_key(idx)).to_bytes() == b"ctid"
-            }
+            && unsafe { sift_pg_base::cstr::cstr_bytes(sift_col_options_row_key(idx)) == b"ctid" }
             && unsafe { *(info.keys) } == arg_member as i16;
         if ok {
             let mut ic_res: i64 = arg_key;

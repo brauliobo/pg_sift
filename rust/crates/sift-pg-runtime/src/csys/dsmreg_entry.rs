@@ -34,7 +34,7 @@ pub unsafe extern "C" fn sift_dsm_join(
     unsafe {
         let p = sift_dsm_try(name, size, init);
         if p.is_null() {
-            let why = CStr::from_ptr(sift_dsm_why()).to_string_lossy();
+            let why = sift_pg_base::cstr::cstr_lossy(sift_dsm_why());
             let hp = sift_rs_dsm_why_hint();
             let msg = CString::new(format!("sift: {why}")).unwrap_or_default();
             let hint = if !hp.is_null() {
@@ -74,7 +74,7 @@ pub unsafe extern "C" fn sift_dsm_test_magic(magic: u32) -> u32 {
         let (mut was, mut ok) = (0u32, false);
         pg_global::call(|eb| sift_rs_dsm_test_magic(magic, &mut was, &mut ok, eb));
         if !ok {
-            let why = CStr::from_ptr(sift_dsm_why()).to_string_lossy();
+            let why = sift_pg_base::cstr::cstr_lossy(sift_dsm_why());
             let msg = CString::new(format!(
                 "sift: the directory of the shared tables cannot be made: {why}"
             ))

@@ -21,7 +21,7 @@ use crate::index_access::ranges_exec::{
 };
 use crate::index_access::{check_interrupts, pg_ereport, with_mcxt};
 use crate::{SiftSegEntry, SiftTermFreq};
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::MAX_DIRECTORY_SEGMENTS as SIFT_DIR_WIDE_MAX;
 use sift_bm25::merge_policy::{RunLimits, RunMetric, build_group_end, build_relax_df_limit};
@@ -77,9 +77,7 @@ pub(crate) fn build_scan_left(bs: &mut BuildCtx) -> usize {
 }
 fn next_seg_gen(bs: &mut BuildCtx) -> Result<u64, SiftError> {
     if bs.segs.len() >= SIFT_DIR_WIDE_MAX {
-        let rname = unsafe { CStr::from_ptr(bm25a_rel_name(bs.index)) }
-            .to_str()
-            .unwrap_or("");
+        let rname = unsafe { sift_pg_base::guard::cstr_or_empty(bm25a_rel_name(bs.index)) };
         return Err(SiftError::invariant(format!(
             "sift: build of \"{rname}\" ran out of directory entries"
         )));
@@ -348,9 +346,7 @@ pub(crate) fn end_segment(bs: &mut BuildCtx) -> Result<(), SiftError> {
             wide_room.max(0) as usize,
         );
         let Some(new_lim) = relaxed else {
-            let rname = CStr::from_ptr(bm25a_rel_name(bs.index))
-                .to_str()
-                .unwrap_or("");
+            let rname = sift_pg_base::guard::cstr_or_empty(bm25a_rel_name(bs.index));
             return Err(pg_ereport(
                 ERR_PROGRAM_LIMIT,
                 &format!("index \"{rname}\" would need more than {SIFT_DIR_WIDE_MAX} segments"),

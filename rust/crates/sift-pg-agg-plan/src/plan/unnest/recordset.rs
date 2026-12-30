@@ -16,7 +16,7 @@ use crate::plan::unnest::host::{
     alloc_if, check_stack_and_interrupts, get_typlenbyvalalign, mcxt_alloc, mcxt_alloc_aligned,
     mcxt_pfree, mcxt_switch, node_inspect, pg_globals, requests, text_datum_to_cstr,
 };
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SAGG_C_TEXT, SVEC_DATUM};
@@ -162,7 +162,7 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                     continue;
                 }
                 if e.r#fn == SAGG_E_MEMBERS {
-                    let slen = CStr::from_ptr(s).to_bytes().len() as i32;
+                    let slen = sift_pg_base::cstr::cstr_bytes(s).len() as i32;
                     let mut tr = requests::Datum::default();
                     tr.i32s[0] = 3;
                     tr.i32s[1] = slen;
@@ -453,7 +453,7 @@ unsafe fn recfn_next_inner(
                                         }
                                         JBV_NUMERIC | JBV_BINARY => {
                                             let sptr = kout.arg0.cast::<c_char>();
-                                            let sl = CStr::from_ptr(sptr).to_bytes();
+                                            let sl = sift_pg_base::cstr::cstr_bytes(sptr);
                                             *v.data.cast::<CSiftStrView>().add(ku) =
                                                 make_strview(sl);
                                             if sl.len() <= 12 {

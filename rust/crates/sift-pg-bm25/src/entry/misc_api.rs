@@ -279,9 +279,7 @@ pub unsafe extern "C" fn sift_analyzer_config_from_index(
         let nnamed = sift_rs_bm25_count_fields(explicit_fields);
         if nnamed > 0 {
             if nnamed != nkey {
-                let rname = core::ffi::CStr::from_ptr(relname)
-                    .to_str()
-                    .unwrap_or("sift");
+                let rname = sift_pg_base::guard::opt_cstr(relname).unwrap_or("sift");
                 let mut eb = SiftErrBuf::default();
                 eb.status = SiftStatus::ErrHostPropagate as u32;
                 eb.arg0 = 0x0308_0082; // ERRCODE_INVALID_PARAMETER_VALUE (22023)

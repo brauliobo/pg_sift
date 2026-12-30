@@ -131,10 +131,10 @@ pub unsafe fn sift_rs_approx_quantile(
         }
         let mut qcol = ptr::null();
         sift_r3_kll_sql_quote_ident(target.colname, &mut qcol)?;
-        let qcol_s = CStr::from_ptr(qcol).to_string_lossy();
+        let qcol_s = sift_pg_base::cstr::cstr_lossy(qcol);
         let mut qrel = ptr::null_mut();
         sift_r3_kll_sql_heap_qualname(target.heap, &mut qrel)?;
-        let qrel_s = CStr::from_ptr(qrel).to_string_lossy().into_owned();
+        let qrel_s = sift_pg_base::cstr::cstr_lossy(qrel).into_owned();
         sift_host_free(qrel);
         let where_s = if where_sql.is_null() {
             "true".to_owned()

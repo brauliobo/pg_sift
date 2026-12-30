@@ -404,7 +404,7 @@ impl FuseSafetyHost for PgFuseHost {
         if x.ntests != 0 || x.nstreams != 0 || x.elem.key.is_null() != o.elem.key.is_null() {
             return Ok(None);
         }
-        if !x.elem.key.is_null() {
+        if !x.elem.key.is_null() && !o.elem.key.is_null() {
             let (k1, k2) = unsafe { (CStr::from_ptr(x.elem.key), CStr::from_ptr(o.elem.key)) };
             if k1 != k2 {
                 return Ok(None);

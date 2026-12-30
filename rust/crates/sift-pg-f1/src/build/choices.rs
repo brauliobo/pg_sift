@@ -25,9 +25,7 @@ pub unsafe fn sift_rs_scope_refuse(
     before: f64,
     added: f64,
 ) -> Result<(), sift_host::SiftError> {
-    let ws = unsafe { core::ffi::CStr::from_ptr(what) }
-        .to_str()
-        .unwrap_or("");
+    let ws = unsafe { sift_pg_base::guard::cstr_or_empty(what) };
     crate::build::spill_orch::scope_refuse(ws, limit, entries, rows, estimated, before, added)
 }
 pub unsafe fn sift_rs_scope_report(

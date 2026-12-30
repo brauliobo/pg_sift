@@ -182,7 +182,7 @@ pub unsafe fn list_str(l: *const c_void, idx: i32) -> (*const c_char, u32) {
     };
     (
         text,
-        unsafe { core::ffi::CStr::from_ptr(text) }.to_bytes().len() as u32,
+        unsafe { sift_pg_base::cstr::cstr_bytes(text) }.len() as u32,
     )
 }
 

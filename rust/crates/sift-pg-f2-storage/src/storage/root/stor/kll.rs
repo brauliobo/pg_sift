@@ -141,7 +141,7 @@ pub unsafe fn sift_r3_kll_parse_sketch_cols(
             let mut n: u32 = 0;
             let perr = sift_kll_spec_parse(sketches, cols, 2 * 64, &mut n);
             if !perr.is_null() {
-                let s = CStr::from_ptr(sketches).to_string_lossy();
+                let s = sift_pg_base::cstr::cstr_lossy(sketches);
                 let msg = CStr::from_ptr(perr).to_string_lossy();
                 return Err(SiftError::invalid(format!(
                     "invalid sketches option \"{s}\": {msg}"
@@ -201,8 +201,9 @@ pub unsafe fn sift_r3_kll_resolve_index_col(
                 .into_owned()
             };
             if att < 0 {
-                let rname = { CStr::from_ptr(stor_rel_info(index, ptr::null_mut()).name.cast()) }
-                    .to_string_lossy();
+                let rname = sift_pg_base::cstr::cstr_lossy(
+                    stor_rel_info(index, ptr::null_mut()).name.cast(),
+                );
                 return Err(sql_err(
                     b"42703",
                     format!(
@@ -260,8 +261,7 @@ pub unsafe fn sift_r3_kll_damage_data(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let rname =
-            { CStr::from_ptr(stor_rel_info(rel, ptr::null_mut()).name.cast()) }.to_string_lossy();
+        let rname = sift_pg_base::cstr::cstr_lossy(stor_rel_info(rel, ptr::null_mut()).name.cast());
         let e = SiftError::corrupt_index(format!(
             "index \"{rname}\": the quantile sketches of part {part_gen} are damaged"
         ))
@@ -344,7 +344,7 @@ pub unsafe fn sift_r3_kll_sql_type_mismatch(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let cs = CStr::from_ptr(col).to_string_lossy();
+        let cs = sift_pg_base::cstr::cstr_lossy(col);
         unit_to_status(
             Err(sql_err(
                 b"42804",

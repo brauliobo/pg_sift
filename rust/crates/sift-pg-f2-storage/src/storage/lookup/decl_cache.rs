@@ -72,7 +72,7 @@ pub unsafe fn sift_rs_lookup_decl_parse(
     rc_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let inp = CStr::from_ptr(input).to_str().unwrap_or("");
+        let inp = sift_pg_base::guard::cstr_or_empty(input);
         let unn = if unnest.is_null() {
             None
         } else {
@@ -130,11 +130,11 @@ pub unsafe fn sift_rs_lookup_match_leaf(
     idx_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (cslice, name_s) = (cols, CStr::from_ptr(name).to_str().unwrap_or(""));
+        let (cslice, name_s) = (cols, sift_pg_base::guard::cstr_or_empty(name));
         let metas: Vec<SchemaLeafMeta<'_>> = cslice
             .iter()
             .map(|c| {
-                let att = CStr::from_ptr(c.att_name).to_str().unwrap_or("");
+                let att = sift_pg_base::guard::cstr_or_empty(c.att_name);
                 let path = crate::f2::storage::common::opt_cstr_str(c.path);
                 SchemaLeafMeta {
                     parent: c.parent,

@@ -38,7 +38,7 @@ use crate::plan::scope::col_keys::sift_scope_word_type;
 use crate::plan::scope::keymap::sift_keymap_column_refusal;
 use crate::plan::scope::route_plan::sift_agg_scope_planned;
 use crate::plan::tail::key_push::sift_agg_union_buckets_rewrite;
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;

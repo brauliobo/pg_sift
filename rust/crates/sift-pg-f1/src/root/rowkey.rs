@@ -410,7 +410,7 @@ pub(crate) unsafe fn row_key_prepare_impl(
             < i32::from(SIFT_COL_FORMAT_PRESENCE)
         {
             let imeta = rel_meta_info(index)?;
-            let inm = CStr::from_ptr(imeta.name).to_str().unwrap_or("");
+            let inm = sift_pg_base::guard::cstr_or_empty(imeta.name);
             pg_notice(
                 &format!(
                     "sift_col index \"{inm}\" does not track changes: sift.col_format_minor is below 15"

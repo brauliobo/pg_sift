@@ -23,7 +23,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::ops::sift_dir_free;
     pub(crate) use crate::store::store::sift_rs_f1_store_new_gen;
     pub(crate) use crate::store::types::CSiftSegEntry;
-    pub(crate) use core::ffi::{CStr, c_char, c_int, c_void};
+    pub(crate) use core::ffi::{c_char, c_int, c_void};
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
     pub(crate) use sift_abi::ffi::CItemPointerData;

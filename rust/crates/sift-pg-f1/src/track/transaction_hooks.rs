@@ -23,7 +23,7 @@ use crate::leaf::pg;
 pub(super) use crate::store::host::SIFT_TOMB_LOCK_BLKNO;
 use crate::table::col_am::lock::sift_rs_col_drain_writers;
 use crate::track::{HearC, INVALID_OID, SIFT_TOMB_DELETE, SiftTombChanC, oid_is_valid};
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostF1Log, HostRel};
 use sift_host::SiftError;
@@ -326,11 +326,11 @@ pub(crate) unsafe fn sift_r3_trk_install_triggers(
         pg::run(|eb| pg::raw::track_gate(1, eb))?;
         if !may {
             let fc = pg::run(|eb| pg::raw::col_final_name(index.cast(), eb))?;
-            let fname = CStr::from_ptr(fc as *const c_char).to_string_lossy();
+            let fname = sift_pg_base::cstr::cstr_lossy(fc as *const c_char);
             let rc = pg::run(|eb| pg::raw::col_index_ref(index.cast(), eb))?;
-            let iref = CStr::from_ptr(rc as *const c_char).to_string_lossy();
+            let iref = sift_pg_base::cstr::cstr_lossy(rc as *const c_char);
             let qc = pg::run(|eb| pg::raw::quote_literal_cstr(index.cast(), eb))?;
-            let rk = CStr::from_ptr(qc as *const c_char).to_string_lossy();
+            let rk = sift_pg_base::cstr::cstr_lossy(qc as *const c_char);
             let msg = format!(
                 "sift_col index \"{fname}\": its track_changes triggers were not made, so its log is not complete"
             );
@@ -377,8 +377,8 @@ unsafe fn trk_index_notice(
 ) -> Result<(), SiftError> {
     let fc = unsafe { pg::run(|eb| pg::raw::col_final_name(index.cast(), eb))? };
     let rc = unsafe { pg::run(|eb| pg::raw::col_index_ref(index.cast(), eb))? };
-    let fname = unsafe { CStr::from_ptr(fc as *const c_char) }.to_string_lossy();
-    let iref = unsafe { CStr::from_ptr(rc as *const c_char) }.to_string_lossy();
+    let fname = unsafe { sift_pg_base::cstr::cstr_lossy(fc as *const c_char) };
+    let iref = unsafe { sift_pg_base::cstr::cstr_lossy(rc as *const c_char) };
     let msg = format!("sift_col index \"{fname}\": {msg_tail}");
     let hint = hint_tail(&iref);
     unsafe { ereport_b2(PG_NOTICE, 0, &msg, None, Some(&hint)) }

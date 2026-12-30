@@ -39,7 +39,7 @@ use crate::host::{
     sift_cache_lru_find, sift_cache_lru_touch, sift_f2_prune_exclude_part,
     sift_horizon_vacuum_read_end, sift_mem_delete_release, sift_rs_r3_horizon_vac_acquire,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -634,12 +634,11 @@ pub unsafe fn sift_f2d_tier_host_prime_try(
             for i in 0..nu {
                 if !found[i] {
                     let rname = {
-                        CStr::from_ptr(
+                        sift_pg_base::cstr::cstr_lossy(
                             crate::f2::storage::root::stor::stor_rel_info(rel, ptr::null_mut())
                                 .name
                                 .cast(),
                         )
-                        .to_string_lossy()
                     };
                     return Err(corrupt_err(format!(
                         "sift index \"{rname}\": part {} is in object storage and the tier directory has no ref for it",

@@ -44,7 +44,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_core::sys::root::extent::SiftExtent;
-use std::ffi::{CStr, CString, c_char, c_int};
+use std::ffi::{CString, c_char, c_int};
 pub(super) unsafe fn open_inspect(
     relid: u32,
     usage: *const core::ffi::c_char,
@@ -765,7 +765,7 @@ pub(crate) unsafe fn worker_fail_sweep(
                             freed = swc as i64;
                             let _ = sift_cpg_maint_unlock(idx.cast(), eb);
                             if freed > 0 {
-                                let rname = CStr::from_ptr(q.3.cast()).to_string_lossy();
+                                let rname = sift_pg_base::cstr::cstr_lossy(q.3.cast());
                                 let msg = format!(
                                     "sift: returned {freed} blocks that no segment lists to index \"{rname}\""
                                 );

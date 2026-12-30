@@ -13,7 +13,7 @@ use crate::shred::core::{
 };
 use crate::shred::exports::{sift_shred_at_root, sift_shred_poison, sift_shred_target};
 use crate::shred::pg::{CR3JsonbVal, JBV_BINARY, JBV_BOOL, JBV_NULL, JBV_NUMERIC, JBV_STRING};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID};
@@ -109,7 +109,7 @@ fn format_type_string(to: u32) -> Result<String, SiftError> {
         let raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
             sift_r3_recheck_format_type(to, output, eb)
         })?;
-        let s = CStr::from_ptr(raw).to_string_lossy().into_owned();
+        let s = sift_pg_base::cstr::cstr_lossy(raw).into_owned();
         sift_host_free(raw);
         Ok(s)
     }
@@ -201,7 +201,7 @@ unsafe fn recheck_leaf(
         if !is_textual(ty) {
             return convert(sh, rc, col, text);
         }
-        let len = CStr::from_ptr(text).to_bytes().len() as i32;
+        let len = sift_pg_base::cstr::cstr_bytes(text).len() as i32;
         (*sh).any_length = true;
         let res = shred_string_impl(sh, text, len);
         sift_host_free(text);

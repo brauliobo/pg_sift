@@ -351,7 +351,7 @@ pub(crate) unsafe fn cddir_handle_error_inner(
                 "",
             ));
         }
-        let w = core::ffi::CStr::from_ptr(why).to_string_lossy();
+        let w = sift_pg_base::cstr::cstr_lossy(why);
         Err(SiftError::corrupt_index(format!(
             "{w} (partition {part_id})."
         )))

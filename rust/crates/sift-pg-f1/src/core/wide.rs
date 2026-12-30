@@ -46,7 +46,7 @@ pub unsafe extern "C" fn sift_col_numimg_from_text(
             return 0;
         }
         *dscale = 0;
-        let raw = CStr::from_ptr(txt).to_bytes();
+        let raw = sift_pg_base::cstr::cstr_bytes(txt);
         let Some((img, ds)) = numimg_from_text(raw) else {
             return 0;
         };

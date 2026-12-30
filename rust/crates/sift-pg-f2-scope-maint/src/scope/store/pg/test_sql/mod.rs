@@ -170,7 +170,7 @@ sift_pg_base::pg_plain_fns! {
 #[inline]
 pub(super) unsafe fn text_datum(data: *const u8) -> usize {
     unsafe {
-        let len = CStr::from_ptr(data.cast()).to_bytes().len() as core::ffi::c_int;
+        let len = sift_pg_base::cstr::cstr_bytes(data.cast()).len() as core::ffi::c_int;
         sql_try(ptr::null_mut(), || {
             sift_pg_base::pg::server::cstring_to_text_with_len(data.cast(), len) as usize
         })
@@ -190,7 +190,7 @@ pub(super) unsafe fn raise_err(code: i32, msg: *const c_char) -> ! {
     unsafe {
         let err = sift_host::SiftError::new(sift_host::SiftErrorKind::HostSqlState {
             sqlstate: code as u32,
-            msg: CStr::from_ptr(msg).to_string_lossy().into_owned(),
+            msg: sift_pg_base::cstr::cstr_lossy(msg).into_owned(),
             detail: String::new(),
             hint: String::new(),
         });
@@ -311,9 +311,7 @@ pub(super) unsafe fn test_open_scoped_rel(fcinfo: *mut sift_abi::HostCallInfo) -
 }
 pub(crate) unsafe fn err_no_summary(rel: *mut HostRel, ord: i32) -> ! {
     unsafe {
-        let rname = CStr::from_ptr(sift_pg_rel_name(rel))
-            .to_str()
-            .unwrap_or("?");
+        let rname = sift_pg_base::guard::opt_cstr(sift_pg_rel_name(rel)).unwrap_or("?");
         let mut buf = [0u8; 256];
         let s = format!("index \"{rname}\" has no summary for scope {ord}\0");
         let n = s.len().min(buf.len() - 1);

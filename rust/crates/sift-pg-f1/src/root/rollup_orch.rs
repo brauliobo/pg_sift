@@ -17,7 +17,7 @@ use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::setsum::SiftCSetC;
 use crate::table::col::setsum::{SIFT_CSET_BLOOM, SIFT_CSET_PLIST, SIFT_CSET_PRES, SIFT_CSET_RUNS};
 use crate::table::col::setsum_query::sift_cset_open;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_host::SiftError;
@@ -113,7 +113,7 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                 }
                 let def = (*sc).cols.add(c);
                 if !have && (*def).parent < 0 && sift_cpagg_dim_ok(sc, def) {
-                    let lbl = CStr::from_ptr(label_fn(index, def)).to_str().unwrap_or("");
+                    let lbl = sift_pg_base::guard::cstr_or_empty(label_fn(index, def));
                     if nleft > 0 {
                         left.push_str(", ");
                     }
@@ -232,12 +232,10 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                         if j > 0 {
                             s.push_str(", ");
                         }
-                        let lbl = CStr::from_ptr(label_fn(
+                        let lbl = sift_pg_base::guard::cstr_or_empty(label_fn(
                             index,
                             (*sc).cols.add(sp.rollup[r].dim[j] as usize),
-                        ))
-                        .to_str()
-                        .unwrap_or("");
+                        ));
                         s.push_str(lbl);
                     }
                     s.push('\0');
@@ -306,9 +304,10 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                     if !what.is_empty() {
                         what.push_str(", ");
                     }
-                    let lbl = CStr::from_ptr(label_fn(index, (*sc).cols.add(m as usize)))
-                        .to_str()
-                        .unwrap_or("");
+                    let lbl = sift_pg_base::guard::cstr_or_empty(label_fn(
+                        index,
+                        (*sc).cols.add(m as usize),
+                    ));
                     what.push_str(lbl);
                 }
                 what.push('\0');

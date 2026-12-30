@@ -460,7 +460,7 @@ pub(crate) fn dsm_host_col_writing() -> bool {
 pub(crate) unsafe fn dsm_host_deferred_note(name: *const c_char) {
     #[cfg(feature = "testing")]
     unsafe {
-        let nm = CStr::from_ptr(name).to_bytes();
+        let nm = sift_pg_base::cstr::cstr_bytes(name);
         let base = (&raw mut sift_dsm_deferred).cast::<CSiftDsmDeferred>();
         for i in 0..8 {
             let slot = base.add(i);
@@ -486,12 +486,12 @@ pub(crate) unsafe fn dsm_host_log_shortage(
 ) {
     let mut reason: [c_char; 200] = [0; 200];
     copy_c_msg(reason.as_mut_ptr(), reason.len(), unsafe {
-        CStr::from_ptr(msg).to_bytes()
+        sift_pg_base::cstr::cstr_bytes(msg)
     });
     if !unsafe { sift_shm_first(name, reason.as_ptr()) } {
         return;
     }
-    let w = unsafe { CStr::from_ptr(what) }.to_string_lossy();
+    let w = unsafe { sift_pg_base::cstr::cstr_lossy(what) };
     let rs = unsafe { CStr::from_ptr(reason.as_ptr()) }.to_string_lossy();
     let m = std::ffi::CString::new(format!(
         "sift: {w} are not shared with other backends: {rs}"
@@ -525,7 +525,7 @@ struct AttachContext {
 unsafe extern "C" fn dsm_attach_subxact_cb(arg: *mut c_void) {
     let r = unsafe { &mut *arg.cast::<AttachContext>() };
     if r.test_fail {
-        let what = unsafe { CStr::from_ptr(r.what) }.to_string_lossy();
+        let what = unsafe { sift_pg_base::cstr::cstr_lossy(r.what) };
         let m = std::ffi::CString::new(format!("sift: test: the table of {what} fails"))
             .unwrap_or_default();
         unsafe { core_ereport(PG_ERROR, ACT_INSUFFICIENT_RESOURCES, &m, None, None) };
@@ -534,7 +534,7 @@ unsafe extern "C" fn dsm_attach_subxact_cb(arg: *mut c_void) {
     r.result = p;
     if p.is_null() {
         let why =
-            unsafe { CStr::from_ptr(crate::csys::shm_dsmreg::sift_dsm_why()) }.to_string_lossy();
+            unsafe { sift_pg_base::cstr::cstr_lossy(crate::csys::shm_dsmreg::sift_dsm_why()) };
         let hp = crate::csys::shm_dsmreg::sift_rs_dsm_why_hint();
         let m = std::ffi::CString::new(format!("sift: {why}")).unwrap_or_default();
         let h = if !hp.is_null() {
@@ -642,7 +642,7 @@ pub unsafe fn core_tranche_register(tranche: c_int, name: *const c_char) {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tranche_shared(name: *const c_char) -> c_int {
-    let nbytes = unsafe { CStr::from_ptr(name).to_bytes() };
+    let nbytes = unsafe { sift_pg_base::cstr::cstr_bytes(name) };
     let key = format!("sift_tranche:{}", String::from_utf8_lossy(nbytes));
     if key.len() + 1 > 48 {
         let mut r = EntryInitLock::default();

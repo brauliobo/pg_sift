@@ -286,7 +286,7 @@ pub(crate) unsafe fn dv_unit_cb_rs(
                             if v == SIFT_TOMB_UNKNOWN {
                                 sift_tomb_key_end(w.as_mut_ptr().cast());
                                 let q = pg::index_state(src.index.cast());
-                                let nm = core::ffi::CStr::from_ptr(q.3.cast()).to_string_lossy();
+                                let nm = sift_pg_base::cstr::cstr_lossy(q.3.cast());
                                 let msg = CString::new(format!(
                                     "a deletion record of index \"{nm}\" names a transaction that the commit log no longer holds"
                                 ))
@@ -309,7 +309,7 @@ pub(crate) unsafe fn dv_unit_cb_rs(
                         if r.desc.row_lo + r.desc.span > n {
                             sift_tomb_key_end(w.as_mut_ptr().cast());
                             let q = pg::index_state(seg.index.cast());
-                            let nm = core::ffi::CStr::from_ptr(q.3.cast()).to_string_lossy();
+                            let nm = sift_pg_base::cstr::cstr_lossy(q.3.cast());
                             let msg = CString::new(format!(
                                 "sift_col: a deletion record of index \"{nm}\" names rows past unit {u} of segment {}",
                                 seg.entry.seg_gen

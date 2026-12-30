@@ -298,7 +298,7 @@ fn dispatch_store(
                 } else if which == 4 {
                     leaf = sift_cpg_arg_i32(fcinfo, 1);
                     let op_p = f1t_cstr(fcinfo, 2)?;
-                    let op_s = core::ffi::CStr::from_ptr(op_p).to_str().unwrap_or("");
+                    let op_s = sift_pg_base::guard::cstr_or_empty(op_p);
                     opc = match op_s {
                         "eq" => sift_abi::col::SIFT_COL_CMP_EQ,
                         "lt" => sift_abi::col::SIFT_COL_CMP_LT,
@@ -357,7 +357,7 @@ fn dispatch_store(
             32 => {
                 let oid = sift_cpg_arg_oid(fcinfo, 0);
                 let sp = f1t_cstr(fcinfo, 1)?;
-                let ss = core::ffi::CStr::from_ptr(sp).to_str().unwrap_or("");
+                let ss = sift_pg_base::guard::cstr_or_empty(sp);
                 let sec = match ss {
                     "unit" => 0,
                     "chunk" => 1,

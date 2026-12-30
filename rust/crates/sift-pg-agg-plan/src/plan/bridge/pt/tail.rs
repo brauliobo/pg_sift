@@ -217,7 +217,9 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
                     0
                 } else {
                     // SAFETY: `get_func_name` returns a valid C string.
-                    pt_func_name_code(unsafe { CStr::from_ptr(nm.cast::<c_char>()) }.to_bytes())
+                    pt_func_name_code(unsafe {
+                        sift_pg_base::cstr::cstr_bytes(nm.cast::<c_char>())
+                    })
                 };
                 out[1] = fi.1;
                 if !nm.is_null() {

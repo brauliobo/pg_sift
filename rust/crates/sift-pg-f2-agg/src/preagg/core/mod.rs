@@ -145,7 +145,7 @@ pub unsafe fn sift_preagg_note_miss(
         if m.relid == 0 && !rel.is_null() {
             m.relid = pg_rel_oid(rel);
         }
-        let target = CStr::from_ptr(slug).to_bytes();
+        let target = sift_pg_base::cstr::cstr_bytes(slug);
         let n = m.n.clamp(0, 8) as usize;
         for entry in &mut m.at[..n] {
             if entry.fixable == fixable

@@ -123,7 +123,7 @@ pub(crate) unsafe fn sift_curl_open(
         } else {
             soname
         };
-        let name_s = CStr::from_ptr(name_p).to_string_lossy();
+        let name_s = sift_pg_base::cstr::cstr_lossy(name_p);
         out.write(ptr::null_mut());
         let cx = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
         let Ok(raw_c) = crate::f2::storage::common::pg_alloc_in(cx, size_of::<CSiftCurl>(), true)

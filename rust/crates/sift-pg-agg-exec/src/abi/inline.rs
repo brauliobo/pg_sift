@@ -17,7 +17,7 @@ use crate::pg::externs::{MemoryContextAllocExtended, pfree, work_mem};
 use crate::pipe::pg_exec::sift_agg_wide_overflow;
 use crate::vexpr::host::sift_ht_init_ex;
 use crate::win::partsort::CSiftAggSource;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -51,7 +51,7 @@ pub unsafe fn sift_work_budget() -> u64 {
 pub unsafe fn sift_alloc_grow(cap: usize, need: usize, what: *const c_char) -> usize {
     unsafe {
         if need > PG_MAX_ALLOC_SIZE {
-            let label = CStr::from_ptr(what).to_str().unwrap_or("allocation");
+            let label = sift_pg_base::guard::opt_cstr(what).unwrap_or("allocation");
             let msg = format!(
                 "{} needs {} kB, more than one allocation holds ({} kB)",
                 label,

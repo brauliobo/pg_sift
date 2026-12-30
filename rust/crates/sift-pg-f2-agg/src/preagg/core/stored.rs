@@ -63,7 +63,7 @@ pub(super) unsafe fn note_preagg_fallback(pa: *mut CSiftAggPreagg, why: u32) {
     unsafe {
         let st = (*pa).stats;
         if !st.is_null() && (*st).coverage.reason[0] == 0 {
-            let bytes = core::ffi::CStr::from_ptr(slug).to_bytes();
+            let bytes = sift_pg_base::cstr::cstr_bytes(slug);
             copy_cstr_to_buf(&mut (*st).coverage.reason, bytes);
         }
     }

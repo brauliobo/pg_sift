@@ -143,7 +143,7 @@ pub(crate) fn maint_opts(rel: *const c_void) -> *const CMaintOptions {
 }
 pub(crate) fn err_wrong_index(rel: *const c_void, suffix: &str) -> SiftError {
     let rn = unsafe { maintenance_reads::relation_get_relation_name(rel) };
-    let rns = unsafe { ::core::ffi::CStr::from_ptr(rn) }.to_string_lossy();
+    let rns = unsafe { sift_pg_base::cstr::cstr_lossy(rn) };
     sift_pg_agg_plan::plan::bridge::support::err_sqlstate(
         b"42809",
         format!("\"{rns}\" {suffix}"),

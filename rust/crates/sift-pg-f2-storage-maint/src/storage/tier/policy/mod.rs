@@ -318,7 +318,7 @@ pub(crate) fn tier_raise_err(st: c_int, err: &SiftTierErrC, what: &str) -> Resul
 pub unsafe extern "C" fn sift_tier_raise(st: c_int, err: *const SiftTierErrC, what: *const c_char) {
     unsafe {
         run_pg(ptr::null_mut(), || {
-            let w = CStr::from_ptr(what).to_string_lossy();
+            let w = sift_pg_base::cstr::cstr_lossy(what);
             tier_raise_err(st, &*err, &w)
         });
     }

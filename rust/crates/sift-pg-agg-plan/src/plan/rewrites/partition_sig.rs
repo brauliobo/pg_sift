@@ -7,7 +7,7 @@ use crate::plan::bridge::rewrite::{p2u, u2p};
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::fields::{FD_SIFTSCOPEOPS_NSCOPES, FD_SIFTSCOPEOPS_READABLE};
 use crate::plan::host::{invoke, rewrite as nodes};
-use core::ffi::{CStr, c_char};
+use core::ffi::c_char;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types;
 use sift_pg_base::guard::opt_slice;
@@ -17,7 +17,7 @@ fn push_cstr(s: &mut Vec<u8>, p: *const c_char) {
         s.extend_from_slice(&(-1i32).to_le_bytes());
         return;
     }
-    let bytes = unsafe { CStr::from_ptr(p) }.to_bytes();
+    let bytes = unsafe { sift_pg_base::cstr::cstr_bytes(p) };
     s.extend_from_slice(&(bytes.len() as i32).to_le_bytes());
     s.extend_from_slice(bytes);
 }

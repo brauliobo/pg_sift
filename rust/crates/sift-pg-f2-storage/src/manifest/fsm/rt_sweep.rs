@@ -361,7 +361,7 @@ fn sweep_locked_inner(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
         for (k, &cnt) in s.named.iter().enumerate() {
             if cnt > 0 {
                 let lbl_ptr = sift_f2_block_label(k as u32);
-                let lbl = CStr::from_ptr(lbl_ptr).to_str().unwrap_or("");
+                let lbl = sift_pg_base::guard::cstr_or_empty(lbl_ptr);
                 parts.push(format!("{lbl} {cnt}"));
             }
         }

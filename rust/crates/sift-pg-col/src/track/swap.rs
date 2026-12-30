@@ -110,7 +110,7 @@ pub unsafe fn sift_rs_col_hear_remove(index: *mut HostRel) -> Result<(), SiftErr
                     sift_host_free(tname_raw);
                     s
                 };
-                let iname = CStr::from_ptr(sift_r3_th_rel_name(index)).to_string_lossy();
+                let iname = sift_pg_base::cstr::cstr_lossy(sift_r3_th_rel_name(index));
                 let msg = format!(
                     "could not lock table \"{tname}\" to remove the track_changes triggers of index \"{iname}\"\0"
                 );

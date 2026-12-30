@@ -1,6 +1,8 @@
 //! Pure-Rust spill / LZ4File / handoff / debug1 helpers (split from `pg_leaf.rs`).
 
-use core::ffi::{CStr, c_char, c_void};
+#[cfg(feature = "testing")]
+use core::ffi::CStr;
+use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 #[cfg(feature = "testing")]
 use core::ptr;
@@ -273,7 +275,7 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_log_write(
 ) {
     if cfg!(feature = "testing") {
         // SAFETY: `name` and `w` are valid.
-        let (nm, sp) = unsafe { (CStr::from_ptr(name).to_string_lossy(), &*w) };
+        let (nm, sp) = unsafe { (sift_pg_base::cstr::cstr_lossy(name), &*w) };
         let nblks = sp.nblks + u32::from(sp.wlen != 0);
         debug1_str(&format!(
             "scope handoff write {nm} block {} blocks {nblks} capacity {}",
@@ -290,12 +292,12 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_log_read(
     {
         // SAFETY: `r` and `name` are valid.
         let (nm, sp) = unsafe {
-            let bytes = CStr::from_ptr(name).to_bytes();
+            let bytes = sift_pg_base::cstr::cstr_bytes(name);
             let n = bytes.len().min((*r).name.len() - 1);
             ptr::copy_nonoverlapping(bytes.as_ptr(), (*r).name.as_mut_ptr().cast::<u8>(), n);
             (*r).name[n] = 0;
             (
-                CStr::from_ptr(name).to_string_lossy(),
+                sift_pg_base::cstr::cstr_lossy(name),
                 &*(*r).lz4.as_ptr().cast::<CSiftScopeSpill>(),
             )
         };

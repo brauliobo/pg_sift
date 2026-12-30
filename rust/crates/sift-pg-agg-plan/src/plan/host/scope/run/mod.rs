@@ -415,7 +415,7 @@ pub(crate) fn missing_column(
             (get_attname((rid) as u32, (other) as i16, false)).cast::<sift_abi::PgNode>()
         })
     }?;
-    let s = unsafe { CStr::from_ptr(an.cast()) }.to_str().unwrap_or("");
+    let s = unsafe { sift_pg_base::guard::cstr_or_empty(an.cast()) };
     let msg = format!("the index does not hold the column \"{s}\"\0");
     pg::duplicate(msg.as_ptr().cast_mut().cast())
 }
@@ -639,8 +639,7 @@ pub fn scope_catalog(
                     } else if attlen == -1 {
                         varlena_len(d.cast())
                     } else {
-                        unsafe { CStr::from_ptr(d.cast::<core::ffi::c_char>()) }
-                            .to_bytes()
+                        unsafe { sift_pg_base::cstr::cstr_bytes(d.cast::<core::ffi::c_char>()) }
                             .len()
                             + 1
                     };

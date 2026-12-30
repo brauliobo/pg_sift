@@ -170,7 +170,7 @@ pub fn extract_expr_ir(
                 if typ == TEXTOID {
                     let a = sift_pg_base::req!(planner::TextDatumGetCstring; value0: c[2]).run()?;
                     let sp = a.value0 as usize as *mut c_char;
-                    let len = CStr::from_ptr(sp).to_bytes().len();
+                    let len = sift_pg_base::cstr::cstr_bytes(sp).len();
                     let id = sift_rs_query_ir_add_const_expr(
                         crate::plan::ir::builder::SiftRsQueryIrAddConstExprArgs {
                             ir,

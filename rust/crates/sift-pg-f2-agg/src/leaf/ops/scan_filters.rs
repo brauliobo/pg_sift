@@ -1,7 +1,7 @@
 use crate::consts::{F_JSONB_ARRAY_LENGTH, SAGG_JX_VALUE};
 use crate::scan::fill::pg_scan::CF2ScanRelMeta;
 use crate::scan::fill::{CAggCol, CAggMember, CAggScan};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SAGG_C_F64, SAGG_C_TEXT};
 use sift_abi::ffi::CRelFileLocator;
@@ -257,7 +257,7 @@ pub(crate) unsafe fn sift_pg_mem_init_info(
         unsafe { sv.call(err) };
         let name: *const c_char = sv.arg0.cast();
         mr.name = name;
-        mr.len = unsafe { CStr::from_ptr(name).to_bytes().len() as u32 };
+        mr.len = unsafe { sift_pg_base::cstr::cstr_bytes(name).len() as u32 };
         mr.numeric_match = nm.arg0.cast();
         if cr.typid == BOOLOID && !cr.jsonb_cast && nm.arg0.is_null() {
             let mut ct = sift_pg_base::req!(leaf::primitives::CstringToText; flag0: true, arg0: name.cast_mut().cast());

@@ -133,7 +133,7 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
                 if ai.detail != 0 || ai.oid != JSONBOID {
                     continue;
                 }
-                let attname = { CStr::from_ptr(ai.name.cast()) }.to_bytes();
+                let attname = sift_pg_base::cstr::cstr_bytes(ai.name.cast());
                 let mut gcol = -1i32;
                 for (c, d) in { sift_pg_base::guard::opt_slice(schema.cols, ncols as usize) }
                     .iter()

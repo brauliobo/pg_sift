@@ -22,7 +22,7 @@ use crate::scan::{
 use crate::seg::SiftColSegmentC;
 use crate::wbuf::core_wbuf::corrupt_index;
 use crate::wbuf::{SiftSegEntryC, block_sb, key_block};
-use core::ffi::{CStr, c_int};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -150,7 +150,7 @@ unsafe fn listed_unit(
         let sg = &*(seg as *const SiftColSegmentC);
         if u >= sg.nsb {
             let name =
-                CStr::from_ptr(crate::col::pg_prim::sift_cpg_rel_name(sg.index)).to_string_lossy();
+                sift_pg_base::cstr::cstr_lossy(crate::col::pg_prim::sift_cpg_rel_name(sg.index));
             return Err(corrupt_index(format!(
                 "sift_col index \"{name}\" lists the address {key:x}, which is in no unit of its segment"
             )));

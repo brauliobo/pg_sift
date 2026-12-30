@@ -6,7 +6,7 @@ use crate::test::pg::{
     init_srf, make_i64_array, make_text_array, pg_datum_fmt, pg_op, pg_palloc_aligned, pg_raise,
     read_i32_arr, read_text_arr, srf_put, str_to_text_datum,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicI32, Ordering};
 use sift_abi::SiftErrBuf;
@@ -115,7 +115,7 @@ pub fn run_store_ops(
             return Ok((0, true));
         }
         let ops = &*a.p0.cast::<CStoreOpsHead>();
-        let name_s = CStr::from_ptr(ops.name).to_string_lossy();
+        let name_s = sift_pg_base::cstr::cstr_lossy(ops.name);
         let mut schema: CStoreSchema = FromZeros::new_zeroed();
         if let Some(f) = ops.schema {
             f(relid, is_table, &mut schema);
@@ -557,9 +557,9 @@ fn spi_run_lines(sql: &str, bridges: i32, err: *mut SiftErrBuf) -> TestResult<Ve
                 if gv.p0.is_null() {
                     line.push_str("NULL");
                 } else {
-                    line.push_str(
-                        &unsafe { CStr::from_ptr(gv.p0.cast::<c_char>()) }.to_string_lossy(),
-                    );
+                    line.push_str(&unsafe {
+                        sift_pg_base::cstr::cstr_lossy(gv.p0.cast::<c_char>())
+                    });
                 }
             }
             lines.push(line);

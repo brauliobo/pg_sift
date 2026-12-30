@@ -256,7 +256,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 pg_leaf!(TestMaintenance; n1: 5, n0: 8, p1: ptr::from_mut(&mut req))
                     .call_checked(err)?
             };
-            let nm = unsafe { CStr::from_ptr(sift_maint_enq_name(a.i0 as u32)) }.to_string_lossy();
+            let nm = unsafe { sift_pg_base::cstr::cstr_lossy(sift_maint_enq_name(a.i0 as u32)) };
             text_datum(&nm, err).map(Some)
         }
         31 => {
@@ -292,7 +292,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 pg_leaf!(TestMaintenance; n1: 5, n0: 8, p1: ptr::from_mut(&mut req))
                     .call_checked(err)?
             };
-            let nm = unsafe { CStr::from_ptr(sift_maint_enq_name(a.i0 as u32)) }.to_string_lossy();
+            let nm = unsafe { sift_pg_base::cstr::cstr_lossy(sift_maint_enq_name(a.i0 as u32)) };
             text_datum(&nm, err).map(Some)
         }
         32 => {
@@ -325,7 +325,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 pg_leaf!(TestMaintenance; n1: 5, n0: 8, p1: ptr::from_mut(&mut req))
                     .call_checked(err)?
             };
-            let nm = unsafe { CStr::from_ptr(sift_maint_enq_name(a.i0 as u32)) }.to_string_lossy();
+            let nm = unsafe { sift_pg_base::cstr::cstr_lossy(sift_maint_enq_name(a.i0 as u32)) };
             text_datum(&nm, err).map(Some)
         }
         33 => {

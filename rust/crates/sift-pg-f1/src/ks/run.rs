@@ -434,8 +434,8 @@ pub unsafe fn sift_rs_ks_name_matches(
     }
     let (a, b) = unsafe {
         (
-            core::ffi::CStr::from_ptr(cand).to_str().unwrap_or(""),
-            core::ffi::CStr::from_ptr(cur_name).to_str().unwrap_or(""),
+            sift_pg_base::guard::cstr_or_empty(cand),
+            sift_pg_base::guard::cstr_or_empty(cur_name),
         )
     };
     sift_keystore::run_ops::store_name_already_matches(was_nsp, target_nsp, a, b)

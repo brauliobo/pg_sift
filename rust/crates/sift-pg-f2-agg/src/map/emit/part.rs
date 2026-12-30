@@ -22,7 +22,7 @@ use crate::preagg::elem::range::{
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::source_preds::sift_rs_preagg_layout_cube_preds_ok;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::SVEC_STRVIEW;
 use sift_abi::handles::SiftDerivedListPart;
@@ -470,9 +470,9 @@ pub(crate) unsafe fn map_note_miss_rs(
         if has_stored {
             cov.residual += 1;
         }
-        let is_cost = CStr::from_ptr(why).to_bytes() == b"cube_cost_exceeds_raw";
+        let is_cost = sift_pg_base::cstr::cstr_bytes(why) == b"cube_cost_exceeds_raw";
         if (has_stored || is_cost) && cov.reason[0] == 0 {
-            let src = CStr::from_ptr(why).to_bytes();
+            let src = sift_pg_base::cstr::cstr_bytes(why);
             let n = src.len().min(cov.reason.len() - 1);
             for (i, &b) in src[..n].iter().enumerate() {
                 cov.reason[i] = b as c_char;

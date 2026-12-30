@@ -10,7 +10,7 @@ use crate::test::pg::{
     init_srf, pg_op, pg_raise, read_bool_arr, read_i64_arr, srf_put, str_to_text_datum,
 };
 use crate::win::plan_exports::{CSiftWinZone, sift_win_tail_tie_first};
-use core::ffi::{CStr, c_char};
+use core::ffi::c_char;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_agg_exec::topn::tourn::{TournUnitKind, f64_order_i64};
@@ -109,7 +109,7 @@ pub fn run_agg_explain(
             ..Default::default()
         };
         pg_op(10, &mut a, err)?;
-        let out = (CStr::from_ptr(a.p1.cast::<c_char>())).to_string_lossy();
+        let out = sift_pg_base::cstr::cstr_lossy(a.p1.cast::<c_char>());
         Ok((str_to_text_datum(&out, err)?, false))
     }
 }

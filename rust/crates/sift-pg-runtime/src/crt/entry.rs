@@ -710,7 +710,7 @@ pub(super) fn pg_init_core(host: &'static crate::RuntimeHost) {
         let preload = info.b0;
         if !(*loaded).is_null() {
             let prev = CStr::from_ptr((*loaded).cast()).to_string_lossy();
-            let cur = CStr::from_ptr(build_id).to_string_lossy();
+            let cur = sift_pg_base::cstr::cstr_lossy(build_id);
             let msg = CString::new(format!(
                 "this session already holds pg_sift build {prev} and cannot load build {cur}"
             ))

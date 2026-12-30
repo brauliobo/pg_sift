@@ -90,7 +90,7 @@ pub unsafe fn sift_rs_extract_date_field(
     null_on_inf_out: &mut bool,
 ) -> bool {
     unsafe {
-        let s = CStr::from_ptr(name).to_str().unwrap_or("");
+        let s = sift_pg_base::guard::cstr_or_empty(name);
         let Some((lo, hi, noi)) = extract_date_field(s) else {
             return false;
         };
@@ -101,7 +101,7 @@ pub unsafe fn sift_rs_extract_date_field(
     }
 }
 pub unsafe fn sift_rs_trunc_unit_back_days(name: *const c_char) -> c_int {
-    let s = unsafe { CStr::from_ptr(name) }.to_str().unwrap_or("");
+    let s = unsafe { sift_pg_base::guard::cstr_or_empty(name) };
     trunc_unit_back_days(s)
 }
 pub fn sift_rs_interval_day_bounds(

@@ -55,7 +55,7 @@ pub(crate) unsafe fn sift_pg_rel_indkey_find(base: *mut c_void, natts: i32, att:
     }
 }
 pub(crate) unsafe fn sift_pg_list_has_str(list: *const c_void, s: *const c_char) -> bool {
-    let target = unsafe { CStr::from_ptr(s) }.to_bytes();
+    let target = unsafe { sift_pg_base::cstr::cstr_bytes(s) };
     let n = p_list_len(list.cast_mut().cast());
     for i in 0..n {
         let nm = p_list_nth(list.cast_mut().cast(), i) as usize as *const c_char;
@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_pg_mm_match_list(
             || i32::from(m.val_leaf) + 1 != val_leaf_1
             || unsafe {
                 CStr::from_ptr(m.key.as_ptr().cast()).to_bytes()
-                    != CStr::from_ptr(key_str).to_bytes()
+                    != sift_pg_base::cstr::cstr_bytes(key_str)
             }
         {
             *ok_out = false;

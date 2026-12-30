@@ -26,7 +26,7 @@ use crate::test::misc::{
 use crate::test::shred::{
     DynJsonbBatch, DynJsonbProbe, sift_rs_test_dyn_jsonb_roundtrip, sift_rs_test_shred_count_vals,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
@@ -142,7 +142,7 @@ pub(super) fn run_store_alloc_cache(
                     let opt_p = cstr_arg(fcinfo, 0)?;
                     let val_p = cstr_arg(fcinfo, 1)?;
                     let n = unsafe { sift_cpg_arg_i32(fcinfo, 2) };
-                    let opt = unsafe { CStr::from_ptr(opt_p) }.to_str().unwrap_or("");
+                    let opt = unsafe { sift_pg_base::guard::cstr_or_empty(opt_p) };
                     let f: unsafe extern "C" fn(*const c_char) -> *const c_char = match opt {
                         "preagg" => crate::host::get().f1.sift_cpagg_syntax,
                         "rollup_leaves" => crate::host::get().f1.sift_cpagg_rollup_syntax,
@@ -347,7 +347,7 @@ pub(super) fn run_part_op(
                 crate::test::scope::open_col(unsafe { sift_cpg_arg_oid(fcinfo, 0) }, ROW_EXCL, 0)?;
             let k = unsafe { sift_cpg_arg_i32(fcinfo, 1) };
             let how_p = cstr_arg(fcinfo, 2)?;
-            let how = unsafe { CStr::from_ptr(how_p) }.to_str().unwrap_or("");
+            let how = unsafe { sift_pg_base::guard::cstr_or_empty(how_p) };
             let r = (|| -> Result<(), SiftError> {
                 let (pc_i1, pc_p2, pc_p3) = unsafe {
                     let mut pc_i1 = Default::default();
@@ -723,7 +723,7 @@ pub(super) fn shred_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, 
             testing::sift_cm_test_json_arg(fcinfo.cast(), jc_res, eb)
         })?;
         let stxt_p = cstr_arg(fcinfo, 1)?;
-        let stxt = CStr::from_ptr(stxt_p).to_str().unwrap_or("");
+        let stxt = sift_pg_base::guard::cstr_or_empty(stxt_p);
         let extra = sift_cpg_fn_extra(fcinfo).cast::<CountCacheRs>();
         let cc = if extra.is_null() || { (*extra).spec != stxt } {
             let fn_mcxt = sift_cpg_fn_mcxt(fcinfo);

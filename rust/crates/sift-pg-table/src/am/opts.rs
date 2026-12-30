@@ -48,15 +48,13 @@ fn validate_scope_opt(
                 pg_strdup_in(ptr::null_mut(), b"a name is expected here")?,
             ));
         } else {
-            match CStr::from_ptr(text).to_str() {
-                Ok(s) => s,
-                Err(_) => {
-                    return Ok((
-                        false,
-                        pg_strdup_in(ptr::null_mut(), b"invalid UTF-8 in scope option")?,
-                    ));
-                }
-            }
+            let Some(s) = sift_pg_base::guard::opt_cstr(text) else {
+                return Ok((
+                    false,
+                    pg_strdup_in(ptr::null_mut(), b"invalid UTF-8 in scope option")?,
+                ));
+            };
+            s
         };
         let decls = match parse_scope_option_strict(s) {
             Ok(d) => d,
@@ -392,7 +390,7 @@ pub fn opts_op_impl(op: c_int, io: &mut COptsOp) -> Result<(), SiftError> {
                 }
             }
             8 => {
-                let bytes = CStr::from_ptr(io.cp0).to_bytes();
+                let bytes = sift_pg_base::cstr::cstr_bytes(io.cp0);
                 io.p0 = pg_strdup_in(ptr::null_mut(), bytes)?.cast();
             }
             9 => {
@@ -605,7 +603,7 @@ pub unsafe extern "C" fn sift_tbl_f2_load_options(
                         }
                     }
                     _ => {
-                        let dup = pg_strdup_in(cx, CStr::from_ptr(val).to_bytes())?;
+                        let dup = pg_strdup_in(cx, sift_pg_base::cstr::cstr_bytes(val))?;
                         match idx {
                             0 => st.opts.compression = dup,
                             1 => st.opts.key_order = dup,
@@ -803,7 +801,7 @@ pub fn f1_opts_load_rs(relid: u32, cxt: *mut HostMemCtx) -> Result<*mut SiftTblO
             }
             if ok {
                 let uid = id as usize;
-                let bytes = CStr::from_ptr(val).to_bytes();
+                let bytes = sift_pg_base::cstr::cstr_bytes(val);
                 let dup = pg_strdup_in(cxt, bytes)?;
                 (*opts).set |= 1u32 << uid;
                 (*opts).val[uid] = v;

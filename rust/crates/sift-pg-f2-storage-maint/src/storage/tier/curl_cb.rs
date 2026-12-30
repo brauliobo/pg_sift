@@ -1,6 +1,6 @@
 use crate::f2::storage::tier::curl_policy::{CCurlXferData, CSiftCurl, CSiftCurlReq};
 use crate::guard::opt_slice;
-use core::ffi::{CStr, c_char, c_int, c_long, c_void};
+use core::ffi::{c_char, c_int, c_long, c_void};
 use core::ptr;
 use sift_f2_tier::curl_state::SC_OK;
 use sift_f2_tier::fc_shm::curl_timeout_secs;
@@ -245,7 +245,7 @@ pub(crate) unsafe fn curl_set_options(
                 return rc;
             }
         }
-        let method = CStr::from_ptr(req.method).to_bytes();
+        let method = sift_pg_base::cstr::cstr_bytes(req.method);
         if method == b"HEAD" {
             return sift_curl_c_setopt(c, easy, 0, SC_NOBODY, 1, ptr::null());
         }

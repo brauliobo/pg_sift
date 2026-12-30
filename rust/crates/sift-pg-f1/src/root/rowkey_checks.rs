@@ -16,7 +16,7 @@ use crate::root::rowkey::{
 use crate::root::supersede::tomb_hold_impl;
 use crate::root::tomblog::{col_log_create_impl, col_log_impl};
 use crate::track::{INVALID_OID, SiftTombC, tid_to_key};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg_leaf;
@@ -34,9 +34,9 @@ pub(crate) unsafe fn rk_check_column_rs(
         let r_an =
             pg_leaf!(RootFormat; i32s_0: 10, u32s_0: hmeta.oid, p0: name.cast_mut()).try_run()?;
         let att = r_an.i32s_2 as i16;
-        let nm_s = CStr::from_ptr(name).to_str().unwrap_or("");
-        let hnm_s = CStr::from_ptr(hmeta.name).to_str().unwrap_or("");
-        let inm_s = CStr::from_ptr(imeta.name).to_str().unwrap_or("");
+        let nm_s = sift_pg_base::guard::cstr_or_empty(name);
+        let hnm_s = sift_pg_base::guard::cstr_or_empty(hmeta.name);
+        let inm_s = sift_pg_base::guard::cstr_or_empty(imeta.name);
         if att == 0 {
             return pg_error(
                 ERRCODE_UNDEFINED_COLUMN as u32,
@@ -69,7 +69,7 @@ pub(crate) unsafe fn rk_check_column_rs(
             if row_key_unique_impl(heap, att)? == INVALID_OID {
                 if build {
                     let r_ref = pg_leaf!(RootFormat; i32s_0: 5, p0: index).try_run()?;
-                    let iref = CStr::from_ptr(r_ref.p1.cast()).to_str().unwrap_or("");
+                    let iref = sift_pg_base::guard::cstr_or_empty(r_ref.p1.cast());
                     pg_notice(
                         &format!(
                             "sift_col index \"{inm_s}\": track_changes column \"{nm_s}\" has no unique index of its own yet"
@@ -107,8 +107,8 @@ pub(crate) unsafe fn rk_add_point_tid_rs(
         if crate::keycols::sift_col_list_has(tid, rk) {
             return Ok(());
         }
-        let tid_s = CStr::from_ptr(tid).to_str().unwrap_or("");
-        let rk_s = CStr::from_ptr(rk).to_str().unwrap_or("");
+        let tid_s = sift_pg_base::guard::cstr_or_empty(tid);
+        let rk_s = sift_pg_base::guard::cstr_or_empty(rk);
         let next = if tid_s.is_empty() || tid_s == "auto" {
             format!("auto: {rk_s}")
         } else if tid_s == "off" {

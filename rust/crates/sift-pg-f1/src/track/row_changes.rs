@@ -229,7 +229,7 @@ pub(crate) unsafe fn sift_r3_trk_check_err(
     why: *const c_char,
 ) -> Result<(), SiftError> {
     unsafe {
-        let rname = CStr::from_ptr(sift_cpg_rel_name(heap)).to_string_lossy();
+        let rname = sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(heap));
         let msg = if is_ctid {
             format!("track_changes: table \"{rname}\" is not a heap table")
         } else {

@@ -178,15 +178,12 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
         }
         let qid = |oid: u64| -> Result<String, SiftError> {
             let x = pg::qualified_name(oid)?;
-            Ok(CStr::from_ptr(x.cast()).to_str().unwrap_or("").to_owned())
+            Ok(sift_pg_base::guard::cstr_or_empty(x.cast()).to_owned())
         };
         let qatt = |oid: u64, att: i64| -> Result<String, SiftError> {
             let x = pg::attribute_name(oid, att, 0)?;
             let name = pg::quote_name(x)?;
-            Ok(CStr::from_ptr(name.cast())
-                .to_str()
-                .unwrap_or("")
-                .to_owned())
+            Ok(sift_pg_base::guard::cstr_or_empty(name.cast()).to_owned())
         };
         let pairs = format!(
             "{}({}, {})",
@@ -195,7 +192,7 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
             qatt(dm_oid, ky)?
         );
         let ql = pg::literal(pairs.as_ptr().cast_mut().cast(), pairs.len() as u64)?;
-        let qls = CStr::from_ptr(ql.cast()).to_str().unwrap_or("");
+        let qls = sift_pg_base::guard::cstr_or_empty(ql.cast());
         let sql = format!(
             "CREATE INDEX ON {} USING sift_scope ({}) WITH (pairs = {})\0",
             qid(tb)?,

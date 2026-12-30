@@ -380,11 +380,8 @@ const fn rfl_eq(a: CRelFileLocator, b: CRelFileLocator) -> bool {
     a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
 }
 unsafe fn cstr_opt_eq(a: *const c_char, b: *const c_char) -> bool {
-    if a.is_null() != b.is_null() {
-        return false;
-    }
-    if a.is_null() {
-        return true;
+    if a.is_null() || b.is_null() {
+        return a.is_null() == b.is_null();
     }
     unsafe { CStr::from_ptr(a) == CStr::from_ptr(b) }
 }

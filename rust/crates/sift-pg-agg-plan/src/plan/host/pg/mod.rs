@@ -1,4 +1,4 @@
-use core::ffi::{CStr, c_int};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -176,7 +176,7 @@ pg_nothrow!(pub free(value: Ptr) -> Ptr => { externs::pfree(value.cast()); value
 #[inline]
 pub(crate) fn duplicate(value: Ptr) -> Result<Ptr, SiftError> {
     // SAFETY: `value` is a valid NUL-terminated C string.
-    let bytes = unsafe { CStr::from_ptr(value.cast()) }.to_bytes_with_nul();
+    let bytes = unsafe { sift_pg_base::cstr::cstr_bytes_with_nul(value.cast()) };
     let cp = mcxt::pg_alloc_cur(bytes.len(), false)?;
     // SAFETY: `bytes` and `cp` are distinct valid buffers of `bytes.len()` bytes.
     unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), cp, bytes.len()) };

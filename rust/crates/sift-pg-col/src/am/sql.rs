@@ -195,9 +195,8 @@ unsafe fn sql_dispatch_stored(
                 ))?;
                 if b0 {
                     if sql_fn == COL_SQL_CHOICES && b1 {
-                        let rname = core::ffi::CStr::from_ptr(sift_cpg_rel_name(rel.cast()))
-                            .to_string_lossy();
-                        let aname = core::ffi::CStr::from_ptr(p1.cast()).to_string_lossy();
+                        let rname = sift_pg_base::cstr::cstr_lossy(sift_cpg_rel_name(rel.cast()));
+                        let aname = sift_pg_base::cstr::cstr_lossy(p1.cast());
                         let msg = std::ffi::CString::new(format!("\"{rname}\" is a {aname} index"))
                             .unwrap();
                         return host_result!(sift_r3_raise_err_try(

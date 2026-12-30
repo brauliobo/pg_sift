@@ -112,6 +112,9 @@ fn after_auto(opt: *const c_char) -> Option<*const c_char> {
     }
 }
 unsafe extern "C" fn caps_add_cb(ctx: *mut c_void, id: *const c_char, val: *const c_char) {
+    if ctx.is_null() || id.is_null() {
+        return;
+    }
     let (d, id_c) = unsafe { (&mut *ctx.cast::<DeriveState>(), CStr::from_ptr(id)) };
     let val_c = to_cstring(cstr_opt(val));
     let _ = d.add(id_c, val_c, None);

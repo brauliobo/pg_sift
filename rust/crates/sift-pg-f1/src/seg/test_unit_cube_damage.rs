@@ -352,7 +352,10 @@ fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
                             && a.scale == b.scale
                             && a.lanes == b.lanes
                             && a.lane == b.lane
-                            && CStr::from_ptr(a.path) == CStr::from_ptr(b.path);
+                            && ((a.path.is_null() && b.path.is_null())
+                                || (!a.path.is_null()
+                                    && !b.path.is_null()
+                                    && CStr::from_ptr(a.path) == CStr::from_ptr(b.path)));
                     }
                     d.sound &= sn == on;
                     Ok(true)

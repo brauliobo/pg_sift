@@ -30,7 +30,7 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host_plan::agg_plan_view;
 use crate::plan::unnest::jsonb::{rte_column, seed_recordset, table_column};
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT};
 use sift_abi::pg::{FLOAT8OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID};
@@ -316,7 +316,7 @@ unsafe fn is_typeof_number(
         return Ok(false);
     }
     let s = text_datum_to_cstr(rn.u64s[0])?;
-    Ok(unsafe { CStr::from_ptr(s).to_bytes() } == b"number")
+    Ok(unsafe { sift_pg_base::cstr::cstr_bytes(s) } == b"number")
 }
 unsafe fn is_number_guard(
     p: *mut crate::plan::abi::rewrite::CAggPlan,

@@ -25,7 +25,7 @@ use crate::index_access::index_support::extract_key_outfn_rs;
 use crate::index_access::ranges_exec::extract_doc_run_io_rs;
 use crate::index_access::{check_interrupts, pack_tid, pg_ereport};
 use crate::toast_decode::decode_toast_stream;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_bm25::build_plan::{TsvectorHost, decode_tsvector};
 use sift_bm25::doc_sort::{
@@ -325,7 +325,7 @@ impl JsonbWalkHost for NativeWalkHost<'_, '_> {
         let mut raw = vec![0u8; len.max(0) as usize];
         self.src.read_at(off, &mut raw)?;
         let cstr = unsafe { bm25a_extract_numeric_out_try(raw.as_ptr(), len) }?;
-        let s = unsafe { CStr::from_ptr(cstr).to_bytes() };
+        let s = unsafe { sift_pg_base::cstr::cstr_bytes(cstr) };
         let res = self.out.write(s);
         unsafe {
             bm25a_mem_sample();
@@ -368,9 +368,7 @@ fn write_native(out: &mut BuildTextBuf, val: u64, is_jsonb: bool) -> Result<(), 
     }
 }
 fn output_too_large(bs: &BuildCtx) -> SiftError {
-    let rname = unsafe { CStr::from_ptr(bm25a_rel_name(bs.index)) }
-        .to_str()
-        .unwrap_or("");
+    let rname = unsafe { sift_pg_base::guard::cstr_or_empty(bm25a_rel_name(bs.index)) };
     pg_ereport(
         ERR_INSUFFICIENT_RESOURCES,
         &format!("a converted key of index \"{rname}\" exceeds its build memory budget"),
@@ -419,7 +417,7 @@ pub(crate) fn extract_key_text(
                         let wres = if space > bs.scan_budget {
                             Err(output_too_large(bs))
                         } else {
-                            let s = CStr::from_ptr(cstr).to_bytes();
+                            let s = sift_pg_base::cstr::cstr_bytes(cstr);
                             out.write(s)
                         };
                         bm25a_mcxt_delete(scratch);

@@ -42,7 +42,7 @@ use crate::par::threads_run::par_add_leaf;
 use crate::par::tseries::CSiftErr;
 use crate::par::wordsink::{CSiftParWordShape, SIFT_PAR_GROUP_MAX_SUM};
 use crate::pg::externs::pfree;
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::handles::SiftPinWin;
@@ -257,7 +257,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
             let nt = sift_rs_pin_fit_threads((*r).d.scratch_bytes, mt);
             let (mut state, mut sink) = (0usize, 0usize);
             let body_res = (|| -> Result<(), SiftError> {
-                let name = CStr::from_ptr((*r).d.name).to_str().unwrap_or("pin");
+                let name = sift_pg_base::guard::opt_cstr((*r).d.name).unwrap_or("pin");
                 if items == 0 {
                     elog_str(
                         PG_DEBUG1,

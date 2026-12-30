@@ -244,7 +244,7 @@ unsafe fn f2as_dyn_extract_int(
             err,
         ) {
             return gk.is_null()
-                || (CStr::from_ptr(gk).to_bytes() == CStr::from_ptr(*kout).to_bytes());
+                || (CStr::from_ptr(gk).to_bytes() == sift_pg_base::cstr::cstr_bytes(*kout));
         }
         let (status, er) = expr::read_node_info(e.cast_mut().cast(), err);
         if status != SiftStatus::Ok {
@@ -285,7 +285,7 @@ unsafe fn f2as_dyn_extract_int(
             let (_, vr) = expr::read_node_info(doc.cast(), err);
             let mut gk2 = ptr::null();
             if !{ f2as_dyn_typeof_num(cw_expr.cast(), vr.attribute as i16, &mut gk2, err) }
-                || (CStr::from_ptr(gk2).to_bytes() != CStr::from_ptr(key).to_bytes())
+                || (sift_pg_base::cstr::cstr_bytes(gk2) != sift_pg_base::cstr::cstr_bytes(key))
             {
                 return false;
             }
@@ -451,7 +451,7 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                                 zero_dyn_pred(dst);
                                 (*dst).attno = attno;
                                 (*dst).key = kdup_p.cast();
-                                (*dst).klen = CStr::from_ptr(key).to_bytes().len() as u32;
+                                (*dst).klen = sift_pg_base::cstr::cstr_bytes(key).len() as u32;
                                 (*dst).kind = SIFT_DYNP_STR_EQ;
                                 (*dst).str = cp.cast();
                                 (*dst).slen = sl;
@@ -513,7 +513,8 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                         let gc = sift_r3_pg_list_nth(vqual.cast(), j);
                         let mut gk = ptr::null();
                         if f2as_dyn_typeof_num(gc.cast(), attno, &mut gk, err)
-                            && (CStr::from_ptr(gk).to_bytes() == CStr::from_ptr(key).to_bytes())
+                            && (sift_pg_base::cstr::cstr_bytes(gk)
+                                == sift_pg_base::cstr::cstr_bytes(key))
                         {
                             guarded = true;
                             break;
@@ -531,7 +532,7 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                     zero_dyn_pred(dst);
                     (*dst).attno = attno;
                     (*dst).key = kdup_p.cast();
-                    (*dst).klen = CStr::from_ptr(key).to_bytes().len() as u32;
+                    (*dst).klen = sift_pg_base::cstr::cstr_bytes(key).len() as u32;
                     (*dst).guarded_num = guarded;
                     (*dst).kind = if is_eq {
                         SIFT_DYNP_I64_EQ

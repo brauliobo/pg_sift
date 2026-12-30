@@ -18,7 +18,7 @@ use crate::f2::storage::tier::step::{
     warn_store,
 };
 use crate::f2::storage::tier::sweep::{CTierSweepGate, CTierSweepTally, sift_tier_named};
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::USECS_PER_SEC;
 use sift_f2_tier::fc_shm::estimate_tier_backlog;
@@ -371,7 +371,7 @@ pub unsafe fn sift_f2_tier_maintain(
             };
             let rname = crate::f2::storage::tier::policy::sql::rel_name(rel);
             if has_ttl && ttl_slot < 0 {
-                let cs = CStr::from_ptr(ttl.col).to_string_lossy();
+                let cs = sift_pg_base::cstr::cstr_lossy(ttl.col);
                 let _ = pg_ereport(
                     PG_WARNING,
                     0,

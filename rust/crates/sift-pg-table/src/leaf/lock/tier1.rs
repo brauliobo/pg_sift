@@ -495,7 +495,7 @@ pub unsafe fn esc_attach_shm(create: bool, pglm_out: *mut bool) -> *mut CSiftRow
                 *pglm_out = true;
                 let why = sift_dsm_why();
                 if sift_shm_first(name, why) {
-                    let s = core::ffi::CStr::from_ptr(why).to_str().unwrap_or("");
+                    let s = sift_pg_base::guard::cstr_or_empty(why);
                     if let Ok(msg) = std::ffi::CString::new(format!(
                         "sift_table row locks use the lock manager of the server: {s}"
                     )) {

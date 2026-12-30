@@ -209,7 +209,7 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                 fr.nkey = nk as c_int;
                 for k in 0..nk {
                     let nm_p = ctx.ko_names[k];
-                    let nm = CStr::from_ptr(nm_p).to_bytes();
+                    let nm = sift_pg_base::cstr::cstr_bytes(nm_p);
                     let mut found = -1i32;
                     for (i, d) in defs.iter().enumerate() {
                         if !d.path.is_null()
@@ -229,9 +229,9 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                             break;
                         }
                     }
-                    let nm_s = CStr::from_ptr(nm_p).to_string_lossy();
+                    let nm_s = sift_pg_base::cstr::cstr_lossy(nm_p);
                     if found == -2 {
-                        let rn = CStr::from_ptr(ctx.rel_name).to_string_lossy();
+                        let rn = sift_pg_base::cstr::cstr_lossy(ctx.rel_name);
                         return Err(SiftError::invalid(format!(
                             "key_order column \"{nm_s}\" of index \"{rn}\" is not an integer, date, timestamp, boolean, text, uuid or numeric(p <= 18, s) column"
                         )));

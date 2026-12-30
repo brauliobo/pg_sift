@@ -12,7 +12,7 @@ pub mod store_ops_live;
 use crate::crt::test;
 pub(crate) use crate::f1::store::host::make_sqlstate;
 use crate::f1::store::host::{PG_ELEVEL_ERROR, raise_ereport};
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{c_char, c_void};
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::{externs, pg_try_eb, server};
@@ -90,9 +90,7 @@ pub(crate) fn fc_text(
     err: *mut SiftErrBuf,
 ) -> CtResult<String> {
     let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 1).call_checked(err)? };
-    let s = unsafe { CStr::from_ptr(a.p1.cast::<c_char>()) }
-        .to_string_lossy()
-        .into_owned();
+    let s = unsafe { sift_pg_base::cstr::cstr_lossy(a.p1.cast::<c_char>()) }.into_owned();
     Ok(s)
 }
 pub(crate) fn fc_array_raw(

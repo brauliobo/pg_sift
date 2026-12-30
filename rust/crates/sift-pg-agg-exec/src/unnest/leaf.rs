@@ -211,7 +211,7 @@ pub unsafe fn sift_agg_unnest_member_leaf(
     }
     unsafe {
         let (cols, range) = att_leaf_range(&*r, att);
-        let name_b = CStr::from_ptr(name).to_bytes();
+        let name_b = sift_pg_base::cstr::cstr_bytes(name);
         for i in range {
             let d = &*cols.add(i as usize);
             if (d.attno as i32) == att

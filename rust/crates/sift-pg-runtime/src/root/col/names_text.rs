@@ -31,10 +31,10 @@ pub unsafe fn sift_names_list_option(
             return ptr::null_mut();
         }
         let (opt, txt, f, t) = (
-            CStr::from_ptr(option).to_str().unwrap_or(""),
-            CStr::from_ptr(text).to_bytes(),
-            CStr::from_ptr(from).to_bytes(),
-            CStr::from_ptr(to).to_bytes(),
+            sift_pg_base::guard::cstr_or_empty(option),
+            sift_pg_base::cstr::cstr_bytes(text),
+            sift_pg_base::cstr::cstr_bytes(from),
+            sift_pg_base::cstr::cstr_bytes(to),
         );
         let Some(r) = find_option_ref(opt, None) else {
             return ptr::null_mut();
@@ -58,7 +58,7 @@ pub unsafe fn sift_rs_names_rewrite_option_for_am(
             return ptr::null_mut();
         }
         let (opt, am, ch) = (
-            CStr::from_ptr(option).to_str().unwrap_or(""),
+            sift_pg_base::guard::cstr_or_empty(option),
             if amname.is_null() {
                 None
             } else {
@@ -81,9 +81,9 @@ pub unsafe fn sift_rs_names_rewrite_option_for_am(
                     && !ch.to.is_null()
                 {
                     let (txt, f, t) = (
-                        CStr::from_ptr(text).to_bytes(),
-                        CStr::from_ptr(ch.from).to_bytes(),
-                        CStr::from_ptr(ch.to).to_bytes(),
+                        sift_pg_base::cstr::cstr_bytes(text),
+                        sift_pg_base::cstr::cstr_bytes(ch.from),
+                        sift_pg_base::cstr::cstr_bytes(ch.to),
                     );
                     rewrite_names(txt, r.mode, r.auto_prefix, f, t, pg_quote_ident)
                         .map_or(ptr::null_mut(), |v| host_strdup_bytes(ptr::null_mut(), &v))

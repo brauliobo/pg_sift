@@ -1,0 +1,44 @@
+//! Null-safe C string conversion helpers.
+
+use core::ffi::{CStr, c_char};
+use std::borrow::Cow;
+
+/// Reads a nullable NUL-terminated C string pointer as raw bytes (`&[]` if null).
+///
+/// # Safety
+/// When `ptr` is non-null, it must point to a valid NUL-terminated C string readable for `'a`.
+#[inline]
+pub unsafe fn cstr_bytes<'a>(ptr: *const c_char) -> &'a [u8] {
+    if ptr.is_null() {
+        return b"";
+    }
+    // SAFETY: caller guarantees `ptr` is a valid NUL-terminated C string for `'a`.
+    unsafe { CStr::from_ptr(ptr) }.to_bytes()
+}
+
+/// Reads a nullable NUL-terminated C string pointer as raw bytes including the
+/// trailing NUL (`b"\0"` if null).
+///
+/// # Safety
+/// When `ptr` is non-null, it must point to a valid NUL-terminated C string readable for `'a`.
+#[inline]
+pub unsafe fn cstr_bytes_with_nul<'a>(ptr: *const c_char) -> &'a [u8] {
+    if ptr.is_null() {
+        return b"\0";
+    }
+    // SAFETY: caller guarantees `ptr` is a valid NUL-terminated C string for `'a`.
+    unsafe { CStr::from_ptr(ptr) }.to_bytes_with_nul()
+}
+
+/// Reads a nullable NUL-terminated C string pointer as a lossy UTF-8 string (`""` if null).
+///
+/// # Safety
+/// When `ptr` is non-null, it must point to a valid NUL-terminated C string readable for `'a`.
+#[inline]
+pub unsafe fn cstr_lossy<'a>(ptr: *const c_char) -> Cow<'a, str> {
+    if ptr.is_null() {
+        return Cow::Borrowed("");
+    }
+    // SAFETY: caller guarantees `ptr` is a valid NUL-terminated C string for `'a`.
+    unsafe { CStr::from_ptr(ptr) }.to_string_lossy()
+}
