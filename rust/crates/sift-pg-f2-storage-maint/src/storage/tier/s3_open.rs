@@ -220,6 +220,10 @@ pub(crate) unsafe fn sift_rs_s3_async_pop(
             popped_out.write(false);
             return Ok(());
         }
+        if ud.is_null() {
+            popped_out.write(false);
+            return Ok(());
+        }
         let req = Box::from_raw(ud.cast::<S3AsyncReq>());
         if st_tier == SIFT_TIER_OK {
             st_tier = validate_range_response(&req.curl_req, &req.key, req.off, req.len, &mut terr);
@@ -259,6 +263,9 @@ pub(crate) unsafe extern "C" fn sift_r3_s3_async_cancel(be: *mut CTierBackend, r
 }
 pub(crate) unsafe extern "C" fn sift_r3_s3_close(be: *mut CTierBackend) {
     unsafe {
+        if be.is_null() {
+            return;
+        }
         let mut b = Box::from_raw(be.cast::<CS3Be>());
         sift_curl_close(b.curl.cast());
         b.secret.as_bytes_mut().fill(0);

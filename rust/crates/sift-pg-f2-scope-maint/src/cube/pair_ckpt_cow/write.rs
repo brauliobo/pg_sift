@@ -210,6 +210,9 @@ pub unsafe fn sift_rs_f2a_cow_materialize(
 }
 pub(crate) unsafe fn sift_rs_f2a_cow_close(arg: *mut CowOverlayState) {
     unsafe {
+        if arg.is_null() {
+            return;
+        }
         let mut p = Box::from_raw(arg);
         if p.has_mat {
             let _ = sift_f2a_scpool_close(p.mat_pool.as_mut_ptr().cast(), false);

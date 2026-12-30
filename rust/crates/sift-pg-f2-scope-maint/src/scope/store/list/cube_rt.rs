@@ -527,9 +527,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                 }
                 Ok(())
             });
-            if !out_ptr.is_null() {
-                drop(Vec::from_raw_parts(out_ptr, out_len, out_cap));
-            }
+            drop(sift_pg_base::guard::reclaim_vec(out_ptr, out_len, out_cap));
             r
         });
         sift_rs_slc_builder_drop(lcb);

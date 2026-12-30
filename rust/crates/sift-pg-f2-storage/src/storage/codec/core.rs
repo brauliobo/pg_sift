@@ -59,9 +59,7 @@ pub(crate) unsafe fn export_vec_buf(
     unsafe { crate::guard::export_vec_parts(buf, out_ptr, out_len, out_cap) };
 }
 pub unsafe fn sift_rs_cc_buf_free(ptr: *mut u8, len: usize, cap: usize) {
-    if !ptr.is_null() && cap > 0 {
-        drop(unsafe { Vec::from_raw_parts(ptr, len, cap) });
-    }
+    drop(unsafe { sift_pg_base::guard::reclaim_vec(ptr, len, cap) });
 }
 #[derive(Debug)]
 pub struct SiftRsCcEncodeArgs {

@@ -139,18 +139,16 @@ pub unsafe fn sift_rs_bw_walk_partdir(
             return Err(SiftError::invalid("sift_rs_bw_walk_partdir: null output"));
         };
         match walk_partdir_all(root_blk, root_level, nblocks, |blk| read_raw_page(rel, blk))? {
-            Ok(mut walked) => {
+            Ok(walked) => {
                 for b in walked.dir_blks {
                     bw_emit_blk_inner(emit_ctx, dir_kind, 0, b, 1);
                 }
-                walked.entries.shrink_to_fit();
-                let len = walked.entries.len();
+                let boxed = walked.entries.into_boxed_slice();
+                let len = boxed.len();
                 let p = if len == 0 {
                     ptr::null_mut()
                 } else {
-                    let raw = walked.entries.as_mut_ptr();
-                    core::mem::forget(walked.entries);
-                    raw
+                    Box::into_raw(boxed).cast::<SiftPartitionEntry>()
                 };
                 *e_dst = p;
                 *n_dst = len as i32;
@@ -169,8 +167,8 @@ pub unsafe fn sift_rs_bw_walk_partdir(
 }
 pub unsafe fn sift_rs_bw_free_entries(ptr: *mut SiftPartitionEntry, n: i32) {
     if !ptr.is_null() && n > 0 {
-        let len = n as usize;
-        let _ = unsafe { Vec::from_raw_parts(ptr, len, len) };
+        let slice = core::ptr::slice_from_raw_parts_mut(ptr, n as usize);
+        drop(unsafe { Box::from_raw(slice) });
     }
 }
 

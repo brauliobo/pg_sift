@@ -158,6 +158,9 @@ pub(crate) unsafe fn sift_r3_dv_fold_marks(
 }
 pub(crate) unsafe fn sift_r3_marks_end(marks: *mut c_void) -> Result<(), SiftError> {
     unsafe {
+        if marks.is_null() {
+            return Ok(());
+        }
         let m = Box::from_raw(marks.cast::<FoldMarks>());
         pg::run(|eb| pg::raw::tomb_each_end((&raw const m.each).cast_mut().cast(), eb))
     }
@@ -393,6 +396,9 @@ pub(crate) unsafe fn sift_r3_fold_clear(st_p: *mut c_void, n: u32) -> Result<(),
 }
 pub(crate) unsafe fn sift_r3_fold_end(st_p: *mut c_void, dropped: bool) -> Result<u64, SiftError> {
     unsafe {
+        if st_p.is_null() {
+            return Ok(0);
+        }
         let mut f = Box::from_raw(st_p.cast::<Fold>());
         let index = f.index;
         let mut ch = crate::track::SiftTombChanC::default();

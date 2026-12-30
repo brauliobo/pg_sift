@@ -351,11 +351,14 @@ pub(crate) unsafe fn begin_walk(
     Ok(Some((raw.cast(), &GW_CBS, reader)))
 }
 pub(crate) unsafe fn end_walk(host: *mut c_void, reader: *mut c_void, close_reader: bool) {
-    let p = unsafe { Box::from_raw(host.cast::<WalkHost>()) };
     if close_reader && !reader.is_null() {
         let mut rcl = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 6, p0: reader);
         let _ = unsafe { rcl.try_call() };
     }
+    if host.is_null() {
+        return;
+    }
+    let p = unsafe { Box::from_raw(host.cast::<WalkHost>()) };
     let mut rfe = pg_leaf!(RootPage; i32s_0: 7, p0: p.fetch, b0: true);
     let mut rs1 = pg_leaf!(RootPage; i32s_0: 7, p0: p.slot, b1: true);
     let mut rs2 = pg_leaf!(RootPage; i32s_0: 7, p0: p.xslot, b1: true);

@@ -111,7 +111,9 @@ pub(crate) fn scan_host_op_impl(op: c_int, io: &mut CF1ScanHostOp) -> Result<(),
         7 => unsafe {
             *io.p0.cast::<CItemPointerData>() = key_tid(io.u64_0);
             if !io.p1.is_null() {
-                drop(Box::from_raw(io.p1.cast::<F1FetchCtxRs>()));
+                let p = io.p1;
+                io.p1 = ptr::null_mut();
+                drop(Box::from_raw(p.cast::<F1FetchCtxRs>()));
             }
         },
         _ => {}

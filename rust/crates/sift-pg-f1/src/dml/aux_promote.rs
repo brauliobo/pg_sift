@@ -367,11 +367,16 @@ pub(crate) fn maint_op_impl(op: c_int, io: &mut CF1MaintOp) -> Result<(), SiftEr
             }
             2 => {
                 let pctx = io.p2.cast::<PromoteHostCtxRs>();
-                let (metas_ptr, dir) = (io.u64_0 as usize as *mut CF1DirSegMeta, (*pctx).dir);
-                let nsegs = rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize;
-                {
-                    let slice_ptr = core::ptr::slice_from_raw_parts_mut(metas_ptr, nsegs);
-                    drop(Box::from_raw(slice_ptr));
+                io.p2 = ptr::null_mut();
+                let metas_ptr = io.u64_0 as usize as *mut CF1DirSegMeta;
+                io.u64_0 = 0;
+                if !pctx.is_null() {
+                    let dir = (*pctx).dir;
+                    let nsegs = rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize;
+                    if !metas_ptr.is_null() {
+                        let slice_ptr = core::ptr::slice_from_raw_parts_mut(metas_ptr, nsegs);
+                        drop(Box::from_raw(slice_ptr));
+                    }
                     drop(Box::from_raw(pctx));
                     pfree(dir.cast());
                 }

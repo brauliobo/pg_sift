@@ -178,7 +178,9 @@ pub unsafe fn pg_own_box<T>(
     val: T,
 ) -> Result<(*mut T, *mut sift_abi::handles::SiftRsOwned), SiftError> {
     unsafe extern "C" fn drop_box<T>(ptr: *mut c_void) {
-        drop(unsafe { Box::from_raw(ptr.cast::<T>()) });
+        if !ptr.is_null() {
+            drop(unsafe { Box::from_raw(ptr.cast::<T>()) });
+        }
     }
     let cx = if cx.is_null() {
         unsafe { mcxt_current() }

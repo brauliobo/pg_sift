@@ -203,7 +203,9 @@ pub unsafe extern "C" fn sift_rs_f2a_pck2_iter_next(
 pub unsafe fn sift_rs_f2a_pck2_iter_close(arg: *mut c_void) {
     unsafe {
         sift_f2a_phase_visit_pck2(7);
-        drop(Box::from_raw(arg.cast::<Pck2IterState>()));
+        if !arg.is_null() {
+            drop(Box::from_raw(arg.cast::<Pck2IterState>()));
+        }
     }
 }
 unsafe fn pck2_iter_open_opt(
@@ -365,7 +367,9 @@ pub unsafe extern "C" fn sift_rs_f2a_spm_iter_next(
 pub unsafe fn sift_rs_f2a_spm_iter_close(arg: *mut c_void) {
     unsafe {
         sift_f2a_phase_visit_pck2(10);
-        drop(Box::from_raw(arg.cast::<SpmIterState>()));
+        if !arg.is_null() {
+            drop(Box::from_raw(arg.cast::<SpmIterState>()));
+        }
     }
 }
 pub unsafe fn sift_rs_f2a_spm_iter_open(

@@ -113,8 +113,10 @@ pub unsafe fn pg_rs_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(rel: *mut Hos
         data: *mut u8,
         eb: &mut SiftErrBuf,
     ) -> SiftStatus {
-        // SAFETY: `data` points to an initialized `ManuallyDrop<F>` invoked once.
-        let func = unsafe { ptr::read(data.cast::<F>()) };
+        // SAFETY: `data` points to an initialized, aligned `ManuallyDrop<F>` invoked once.
+        let func = unsafe {
+            core::mem::ManuallyDrop::take(&mut *data.cast::<core::mem::ManuallyDrop<F>>())
+        };
         func(eb)
     }
     let mut f = core::mem::ManuallyDrop::new(f);
@@ -164,8 +166,10 @@ pub unsafe fn pg_result<F: FnOnce() -> Result<(), sift_host::SiftError>>(rel: *m
     unsafe fn invoke<F: FnOnce() -> Result<(), sift_host::SiftError>>(
         data: *mut u8,
     ) -> Result<(), sift_host::SiftError> {
-        // SAFETY: `data` points to an initialized `ManuallyDrop<F>` invoked once.
-        let func = unsafe { ptr::read(data.cast::<F>()) };
+        // SAFETY: `data` points to an initialized, aligned `ManuallyDrop<F>` invoked once.
+        let func = unsafe {
+            core::mem::ManuallyDrop::take(&mut *data.cast::<core::mem::ManuallyDrop<F>>())
+        };
         func()
     }
     let mut f = core::mem::ManuallyDrop::new(f);

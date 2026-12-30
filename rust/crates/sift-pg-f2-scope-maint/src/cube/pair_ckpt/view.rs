@@ -77,7 +77,9 @@ pub unsafe extern "C" fn sift_rs_f2a_route_iter_next(
 pub unsafe fn sift_rs_f2a_route_iter_close(arg: *mut c_void) {
     unsafe {
         sift_f2a_phase_visit_pck2(10);
-        drop(Box::from_raw(arg.cast::<RouteIterState>()));
+        if !arg.is_null() {
+            drop(Box::from_raw(arg.cast::<RouteIterState>()));
+        }
     }
 }
 pub unsafe fn sift_rs_f2a_ent_route_iter_open(
@@ -356,7 +358,9 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_probe_key_at(arg: *mut Pck2ProbeState, pos
 pub(crate) unsafe fn sift_rs_f2a_pck2_probe_close(arg: *mut Pck2ProbeState) {
     unsafe {
         sift_f2a_phase_visit_pck2(20);
-        drop(Box::from_raw(arg));
+        if !arg.is_null() {
+            drop(Box::from_raw(arg));
+        }
     }
 }
 pub unsafe fn sift_rs_f2a_pck2_pairmap(

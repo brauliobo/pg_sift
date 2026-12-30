@@ -237,6 +237,9 @@ pub(super) unsafe fn commit_promotion(
     success: bool,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
+    if state.is_null() {
+        return SiftStatus::Ok;
+    }
     let ps = unsafe { Box::from_raw(state.cast::<PromoteState>()) };
     crate::try_status!(unsafe { crate::guard::run_ffi(eb, || sift_rs_cwbuf_stream_close(ps.st)) });
     if success {

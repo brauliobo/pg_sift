@@ -280,9 +280,7 @@ pub unsafe fn sift_rs_posblk_encode(
     }
 }
 pub unsafe fn sift_rs_vec_u8_free(ptr: *mut u8, len: usize, cap: usize) {
-    if !ptr.is_null() {
-        let _ = unsafe { Vec::from_raw_parts(ptr, len, cap) };
-    }
+    drop(unsafe { sift_pg_base::guard::reclaim_vec(ptr, len, cap) });
 }
 pub unsafe fn sift_rs_posblk_record_vec(
     bk: *mut SiftPosBlk,

@@ -159,11 +159,17 @@ pub fn pg_ap_tables() -> (&'static [ApField], &'static [[u8; 3]], u8) {
     // SAFETY: the immutable host layout arrays remain valid for the process lifetime.
     unsafe {
         let layout = &sift_ap_layout;
-        (
-            core::slice::from_raw_parts(layout.fields, layout.nfields),
-            core::slice::from_raw_parts(layout.tags, layout.ntags),
-            layout.invalid,
-        )
+        let fields = if layout.fields.is_null() || layout.nfields == 0 {
+            &[]
+        } else {
+            core::slice::from_raw_parts(layout.fields, layout.nfields)
+        };
+        let tags = if layout.tags.is_null() || layout.ntags == 0 {
+            &[]
+        } else {
+            core::slice::from_raw_parts(layout.tags, layout.ntags)
+        };
+        (fields, tags, layout.invalid)
     }
 }
 
@@ -172,7 +178,7 @@ pub fn pg_ap_field(id: u16) -> ApField {
     // SAFETY: the immutable host table and length come from the same C array.
     let layout = unsafe { &sift_ap_layout };
     let idx = usize::from(id);
-    if idx < layout.nfields {
+    if !layout.fields.is_null() && idx < layout.nfields {
         // SAFETY: `idx < layout.nfields` and `layout.fields` is static immutable storage.
         unsafe { *layout.fields.add(idx) }
     } else {
@@ -185,7 +191,7 @@ pub fn pg_ap_tags(tag: i32) -> [u8; 3] {
     // SAFETY: the host supplies one three-byte entry per tag up to ntags.
     let layout = unsafe { &sift_ap_layout };
     let idx = tag as usize;
-    let [ast, plan, path] = if idx < layout.ntags {
+    let [ast, plan, path] = if !layout.tags.is_null() && idx < layout.ntags {
         // SAFETY: `idx < layout.ntags` and `layout.tags` is static immutable storage.
         unsafe { *layout.tags.add(idx) }
     } else {
@@ -311,9 +317,13 @@ pub unsafe fn pg_bitmap_words<'a>(set: *const Bitmapset) -> &'a [usize] {
     }
     // SAFETY: PostgreSQL stores nwords machine words inline in each live set.
     unsafe {
+        let nwords = pg_bitmap_nwords(set);
+        if nwords <= 0 {
+            return &[];
+        }
         slice::from_raw_parts(
             set.byte_add(pg_layout().bitmap_words).cast(),
-            pg_bitmap_nwords(set) as usize,
+            nwords as usize,
         )
     }
 }

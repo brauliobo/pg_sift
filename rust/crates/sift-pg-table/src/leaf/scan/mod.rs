@@ -305,6 +305,9 @@ pub unsafe fn sc_par_init_try(
 ) -> Result<usize, SiftError> {
     let rid = crate::leaf::rel_id(rel);
     let raw = sift_rs_f2_par_img_take(rid);
+    if raw.is_null() {
+        return Err(SiftError::invariant("sc_par_init_try: null ParImage"));
+    }
     let im = unsafe { Box::from_raw(raw.cast::<ParImage>()) };
     d_op(
         15,

@@ -472,7 +472,10 @@ pub(crate) unsafe fn tail_lt8<A>(
     on_u16: impl FnOnce(A, u16) -> A,
     on_u8: impl FnOnce(A, u8) -> A,
 ) -> A {
-    // SAFETY: caller guarantees `rem < 8` and `p` has `rem` readable bytes.
+    if rem == 0 || p.is_null() {
+        return acc;
+    }
+    // SAFETY: caller guarantees `rem < 8`, `rem > 0`, and `p` is non-null with `rem` readable bytes.
     let mut s = unsafe { core::slice::from_raw_parts(p, rem) };
     if let Some((h, t)) = s.split_first_chunk::<4>() {
         acc = on_u32(acc, u32::from_le_bytes(*h));

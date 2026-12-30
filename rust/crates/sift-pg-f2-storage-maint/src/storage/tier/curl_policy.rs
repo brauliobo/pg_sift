@@ -513,6 +513,9 @@ pub(crate) unsafe fn sift_rs_curl_multi_pop(
         let Some(xf) = st.pop_done(owner as usize) else {
             return Ok(());
         };
+        if xf.xfer_box == 0 {
+            return Ok(());
+        }
         let bx = Box::from_raw(xf.xfer_box as *mut CCurlXferData);
         if !bx.held.is_null() {
             held_out.write(bx.held);

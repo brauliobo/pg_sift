@@ -181,6 +181,9 @@ pub unsafe fn sift_rs_pick_sim_finish(
     out: *mut PickSimResultC,
 ) {
     unsafe {
+        if sim.is_null() {
+            return;
+        }
         let s = Box::from_raw(sim);
         let (c, scale) = (&*cost, f64::from(s.mask) + 1.0);
         let random_reads = (s.rand_miss as f64) * scale;

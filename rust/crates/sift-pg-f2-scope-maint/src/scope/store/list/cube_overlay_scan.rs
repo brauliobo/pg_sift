@@ -670,19 +670,7 @@ pub(super) unsafe fn finish_overlay_builder(lcb: *mut u8) -> Option<Vec<u8>> {
         )
         .is_ok();
         sift_rs_slc_builder_drop(lcb.cast());
-        if !ok {
-            if !out_ptr.is_null() {
-                drop(Vec::from_raw_parts(out_ptr, out_len, out_cap));
-            }
-            return None;
-        }
-        if wrote && !out_ptr.is_null() {
-            Some(Vec::from_raw_parts(out_ptr, out_len, out_cap))
-        } else {
-            if !out_ptr.is_null() {
-                drop(Vec::from_raw_parts(out_ptr, out_len, out_cap));
-            }
-            None
-        }
+        let buf = sift_pg_base::guard::reclaim_vec(out_ptr, out_len, out_cap);
+        (ok && wrote && !out_ptr.is_null()).then_some(buf)
     }
 }

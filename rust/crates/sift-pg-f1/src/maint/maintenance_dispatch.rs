@@ -237,6 +237,9 @@ pub(crate) unsafe fn end_dv_walk(
     fold: bool,
 ) -> Result<(), SiftError> {
     unsafe {
+        if state.is_null() {
+            return Ok(());
+        }
         let ws = Box::from_raw(state.cast::<DvWalkState>());
         let end_r =
             pg::run(|eb| pg::raw::tomb_walk_end((&raw const ws.walk).cast_mut().cast(), eb));
@@ -402,6 +405,9 @@ pub(crate) unsafe fn reap_overflow_begin(
 }
 pub(crate) unsafe fn reap_overflow_end(state: *mut c_void) {
     unsafe {
+        if state.is_null() {
+            return;
+        }
         let h = Box::from_raw(state.cast::<HeapDeadRs>());
         let _ = host_result!(sift_host_pg_mcxt_delete(h.scx));
         crate::col::pg_prim::sift_cpg_slot_drop(h.slot);

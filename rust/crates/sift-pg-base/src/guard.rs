@@ -83,8 +83,10 @@ where
     F: FnOnce() -> Result<(), SiftError>,
 {
     unsafe fn invoke<F: FnOnce() -> Result<(), SiftError>>(data: *mut u8) -> Result<(), SiftError> {
-        // SAFETY: `data` points to an initialized `ManuallyDrop<F>` invoked at most once.
-        let func = unsafe { core::ptr::read(data.cast::<F>()) };
+        // SAFETY: `data` points to an initialized, aligned `ManuallyDrop<F>` invoked at most once.
+        let func = unsafe {
+            core::mem::ManuallyDrop::take(&mut *data.cast::<core::mem::ManuallyDrop<F>>())
+        };
         func()
     }
     let mut f = core::mem::ManuallyDrop::new(f);
@@ -508,30 +510,42 @@ pub unsafe fn run_host_try(
     unsafe { run_ffi(err_out, || call_host(f)) }
 }
 
-/// Converts a nullable `(ptr, len)` pair into an immutable slice (`&[]` if null or zero-length).
+/// Converts a nullable `(ptr, len)` pair into an immutable slice (`&[]` if null, zero-length,
+/// misaligned, or exceeding `isize::MAX` bytes).
 ///
 /// # Safety
 /// When `len > 0 && !ptr.is_null()`, `ptr` must be valid for `len` readable `T` elements.
 #[inline]
 pub unsafe fn opt_slice<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
-    if len == 0 || ptr.is_null() {
+    if len == 0
+        || ptr.is_null()
+        || !ptr.is_aligned()
+        || len.saturating_mul(core::mem::size_of::<T>()) > isize::MAX as usize
+    {
         &[]
     } else {
-        // SAFETY: caller guarantees `ptr` holds `len` valid readable elements.
+        // SAFETY: `ptr` is non-null, aligned for `T`, `len > 0`, byte size <= `isize::MAX`,
+        // and caller guarantees `ptr` holds `len` valid readable elements.
         unsafe { core::slice::from_raw_parts(ptr, len) }
     }
 }
 
-/// Converts a nullable `(ptr, len)` pair into a mutable slice (`&mut []` if null or zero-length).
+/// Converts a nullable `(ptr, len)` pair into a mutable slice (`&mut []` if null, zero-length,
+/// misaligned, or exceeding `isize::MAX` bytes).
 ///
 /// # Safety
 /// When `len > 0 && !ptr.is_null()`, `ptr` must be valid for `len` writable `T` elements.
 #[inline]
 pub unsafe fn opt_slice_mut<'a, T>(ptr: *mut T, len: usize) -> &'a mut [T] {
-    if len == 0 || ptr.is_null() {
+    if len == 0
+        || ptr.is_null()
+        || !ptr.is_aligned()
+        || len.saturating_mul(core::mem::size_of::<T>()) > isize::MAX as usize
+    {
         &mut []
     } else {
-        // SAFETY: caller guarantees `ptr` holds `len` valid writable elements.
+        // SAFETY: `ptr` is non-null, aligned for `T`, `len > 0`, byte size <= `isize::MAX`,
+        // and caller guarantees `ptr` holds `len` valid writable elements.
         unsafe { core::slice::from_raw_parts_mut(ptr, len) }
     }
 }
@@ -539,23 +553,32 @@ pub unsafe fn opt_slice_mut<'a, T>(ptr: *mut T, len: usize) -> &'a mut [T] {
 /// Initializes a host output buffer from a Rust slice.
 ///
 /// # Safety
-/// For nonempty input, dst must be aligned and exclusively writable for src.len() elements.
+/// For nonempty input with non-null `dst`, `dst` must be aligned and exclusively writable for `src.len()` elements.
 #[inline]
 pub unsafe fn write_slice<T: Copy>(dst: *mut T, src: &[T]) {
-    if !src.is_empty() {
+    if !src.is_empty() && !dst.is_null() {
         // SAFETY: the caller supplies storage, which need not be initialized.
         unsafe { core::ptr::copy_nonoverlapping(src.as_ptr(), dst, src.len()) };
     }
 }
 
 /// # Safety
-/// dst must be exclusively writable for src.len() bytes and a trailing NUL.
+/// When `dst` is non-null, it must be exclusively writable for `src.len()` bytes and a trailing NUL.
 #[inline]
 pub unsafe fn write_cstr(dst: *mut u8, src: &[u8]) {
-    // SAFETY: the caller supplies storage for both the bytes and terminator.
-    let slots = unsafe {
-        core::slice::from_raw_parts_mut(dst.cast::<core::mem::MaybeUninit<u8>>(), src.len() + 1)
+    if dst.is_null() {
+        return;
+    }
+    let Some(total) = src.len().checked_add(1) else {
+        return;
     };
+    if total > isize::MAX as usize {
+        return;
+    }
+    // SAFETY: `dst` is non-null, `total <= isize::MAX`, and the caller supplies
+    // storage for both the bytes and terminator.
+    let slots =
+        unsafe { core::slice::from_raw_parts_mut(dst.cast::<core::mem::MaybeUninit<u8>>(), total) };
     for (slot, byte) in slots.iter_mut().zip(src.iter().copied().chain([0])) {
         slot.write(byte);
     }
@@ -632,6 +655,24 @@ pub unsafe fn export_vec_parts(
         *out_len = len;
         *out_cap = cap;
     }
+}
+
+/// Reclaims a `Vec<T>` previously exported via `(ptr, len, cap)` (e.g. [`export_vec_parts`]).
+///
+/// Returns an empty `Vec` if `ptr` is null, `cap == 0`, or `len > cap`, preventing
+/// `Vec::from_raw_parts` UB on null pointers, zero-capacity dangling pointers, or corrupt metadata.
+///
+/// # Safety
+/// When `!ptr.is_null() && cap > 0 && len <= cap`, `(ptr, len, cap)` must have been
+/// produced by a `Vec<T>` using the global allocator and not yet reclaimed.
+#[inline]
+pub unsafe fn reclaim_vec<T>(ptr: *mut T, len: usize, cap: usize) -> Vec<T> {
+    if ptr.is_null() || cap == 0 || len > cap {
+        return Vec::new();
+    }
+    // SAFETY: `ptr` is non-null, `cap > 0`, `len <= cap`, and caller upholds
+    // `Vec::from_raw_parts` ownership and allocation invariants.
+    unsafe { Vec::from_raw_parts(ptr, len, cap) }
 }
 
 /// Reads an unaligned little-endian `u64` from `b[off..off + 8]`.
