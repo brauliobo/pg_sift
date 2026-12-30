@@ -20,7 +20,7 @@ use crate::plan::host::rewrite::throwing;
 use crate::plan::host::{inspect, pg};
 use crate::plan::tail::order_push;
 use crate::plan::tail::plan::sift_rs_pt_notnull_relkind_ok;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::c_char;
 use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
@@ -301,7 +301,7 @@ pub(crate) fn const_grouping_ok_rs(p: *const sift_abi::PgNode, gf: *const sift_a
     }
     Ok(true)
 }
-pub extern "C" fn sift_agg_const_keys_number(p: *mut c_void, nexprs: c_int) -> c_int {
+pub(crate) fn const_keys_number(p: *mut sift_abi::PgNode, nexprs: i32) -> i32 {
     let api = query::node_fields::aggplan_info(p.cast());
     let sp = query::node_fields::spec_info(api.spec);
     let nkeys = sp.keys as i32;

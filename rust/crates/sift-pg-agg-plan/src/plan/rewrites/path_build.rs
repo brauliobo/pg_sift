@@ -463,18 +463,6 @@ pub unsafe fn sift_agg_stage_target(
     set::rel_target(output_rel.cast(), t);
 }
 
-pub unsafe extern "C" fn sift_agg_spec_collect_params(spec: *const CSiftAggSpec, out: *mut *mut c_void) {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg((), || {
-            let mut l = *out;
-            spec_collect_params_impl(spec, &mut *(&raw mut l).cast())?;
-            *out = l;
-            Ok(())
-        });
-    }
-}
-
 pub unsafe extern "C" fn sift_agg_plan_scan(
     root: *mut sift_abi::HostPlannerInfo,
     best: *mut c_void,

@@ -30,7 +30,7 @@ use crate::plan::pb::exports::card::{
 };
 use crate::plan::pb::exports::join::{sift_agg_range_join_list_vals, sift_agg_scope_spec_unpack};
 use crate::plan::pb::exports::sift_agg_const_array_len;
-use crate::plan::qual::exports::{sift_agg_bq_pg_clauses, sift_agg_json_member};
+use crate::plan::qual::exports::sift_agg_json_member;
 use crate::plan::tail::rows_out::sift_agg_nulled_placeholder;
 use core::ffi::c_void;
 use core::ptr;

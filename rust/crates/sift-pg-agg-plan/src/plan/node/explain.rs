@@ -276,21 +276,19 @@ fn dimension_names(
     }
     Ok(names)
 }
-pub unsafe extern "C" fn sift_agg_explain_join_names(
-    children: *mut c_void,
+pub(crate) fn explain_join_names(
+    children: *mut sift_abi::PgNode,
     mode: u32,
     es: *mut sift_abi::PgExplainState,
-) {
-    rs_void(|| {
-        let mut names = ptr::null_mut();
-        for ps in crate::plan::node::pg_list_ptrs(children.cast()) {
-            names = dimension_names(ps, mode, es, names)?;
-        }
-        if !names.is_null() {
-            explain_list(es, "Lookup Joins", names.cast(), false)?;
-        }
-        Ok(())
-    });
+) -> Result<(), SiftError> {
+    let mut names = ptr::null_mut();
+    for ps in crate::plan::node::pg_list_ptrs(children.cast()) {
+        names = dimension_names(ps, mode, es, names)?;
+    }
+    if !names.is_null() {
+        explain_list(es, "Lookup Joins", names.cast(), false)?;
+    }
+    Ok(())
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_explain_lookup_joins(

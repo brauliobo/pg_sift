@@ -6,6 +6,7 @@ use crate::hooks::{
 };
 use crate::plan::host::client::{fd_addr, fd_batch, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, struct_size};
 use crate::plan::host::{inlines, invoke, pg};
+use crate::plan::star::run_exports::star_dim;
 use sift_abi::PgNode;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg::get_func_rettype;
@@ -41,12 +42,12 @@ use crate::plan::node::misc::{sift_agg_exec_begin, sift_agg_exec_reset};
 use crate::plan::pb::exports::join::sift_agg_json_exception_read;
 use crate::plan::qual::exports::sift_agg_qual_scankeys;
 use crate::plan::s1::exports::{
-    sift_agg_clause_bind, sift_agg_clause_make_exec, sift_agg_clause_make_params, sift_agg_pgexpr_derive,
-    sift_agg_pgexpr_eval, sift_agg_pgexpr_item, sift_agg_pgexpr_of, sift_agg_pgexpr_open, sift_agg_pgexpr_renumber,
-    sift_agg_pgexpr_vars, sift_agg_pgexpr_vec_type,
+    sift_agg_clause_bind, sift_agg_clause_make_params, sift_agg_pgexpr_derive, sift_agg_pgexpr_eval,
+    sift_agg_pgexpr_item, sift_agg_pgexpr_of, sift_agg_pgexpr_open, sift_agg_pgexpr_renumber, sift_agg_pgexpr_vars,
+    sift_agg_pgexpr_vec_type,
 };
 use crate::plan::scope::route_plan::sift_agg_scope_router;
-use crate::plan::star::run_exports::{sift_agg_star_attach, sift_agg_star_dim};
+use crate::plan::star::run_exports::sift_agg_star_attach;
 use sift_pg_agg_abi::externs::{
     CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, ExecIndexEvalRuntimeKeys, ExplainPropertyBool,
     ExplainPropertyInteger, ExplainPropertyUInteger, FreeExprContext, TupleDescInitEntry, TupleDescInitEntryCollation,
@@ -331,7 +332,7 @@ pub(crate) fn pipe_exec(a: &mut requests::PipeExec) -> Result<(), SiftError> {
         8 => {
             invoke::void_ptr_ptr_ptr_ptr(a.arg0, p1, p2, p3, p4)?;
         }
-        9 => a.arg0 = crate::plan::host::invoke::ptr_ptr_int(sift_agg_star_dim as *mut PgNode, p0, a.i32s[1] as u64)?,
+        9 => a.arg0 = unsafe { star_dim(p0.cast(), a.i32s[1]) }.map(|d| d.cast_mut().cast())?,
         10 => {
             unsafe { pg_try_call(|| (sift_star_probe(p0.cast(), p1.cast(), p2.cast())) as u64) }?;
         }
@@ -357,16 +358,16 @@ pub(crate) fn tuple_exec(a: &mut requests::TupleExec) -> Result<(), SiftError> {
                 unsafe { pg_try_call(|| u64::from(sift_agg_clause_bind(p0.cast(), p1.cast(), p2.cast(), p3.cast()))) }?
         }
         1 => {
-            a.u64s[0] = crate::plan::host::invoke::bool_ptr_ptr_ptr_ptr_ptr_bool_ptr(
-                sift_agg_clause_make_exec as *mut PgNode,
+            a.u64s[0] = u64::from(crate::plan::qual::clause::bind_clause(
+                crate::plan::qual::clause::ParamSource::Executor,
                 p0,
                 p1,
-                p2,
+                p2.cast(),
+                a.arg5.cast(),
                 p3,
                 p4,
-                u64::from(a.i32s[1] != 0),
-                a.arg5,
-            )?
+                a.i32s[1] != 0,
+            )?)
         }
         2 => {
             a.u64s[0] = unsafe {

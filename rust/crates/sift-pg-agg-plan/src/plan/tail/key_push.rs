@@ -21,7 +21,7 @@ use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::pb::exports::join::sift_agg_tests_contains_quals;
-use crate::plan::qual::exports::{sift_agg_contains_quals, sift_agg_json_presence};
+use crate::plan::qual::exports::sift_agg_json_presence;
 use crate::plan::qual::filter::index_qual_impl;
 use crate::plan::rewrites::flat::run_key_eq;
 use crate::plan::rewrites::plan_compile::plan_rel_impl;
@@ -253,11 +253,7 @@ fn run_filter_pt(entry: u32, p: *mut CAggPlan, clause: u64) -> Result<*mut sift_
                 }
                 .map(|p| p.cast::<sift_abi::PgNode>())?;
                 let tests = if !quals.is_null() && !rest.is_null() {
-                    invoke::ptr_ptr_ptr(
-                        sift_agg_contains_quals as *mut sift_abi::PgNode,
-                        (&raw const rel) as *mut sift_abi::PgNode,
-                        rest.cast(),
-                    )?
+                    crate::plan::qual::contains::contains_quals((&raw const rel).cast(), rest.cast())?
                 } else {
                     ptr::null_mut()
                 };

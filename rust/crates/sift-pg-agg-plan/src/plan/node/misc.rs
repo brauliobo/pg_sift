@@ -474,22 +474,20 @@ pub unsafe fn sift_agg_agg_linear(
     }
 }
 
-pub unsafe extern "C" fn sift_agg_numeric_paths(spec_ptr: *const CSiftAggSpec) -> *mut sift_abi::PgBitmapset {
-    rs_out(|| {
-        // SAFETY: caller guarantees `spec_ptr` is valid.
-        let spec = unsafe { &*spec_ptr };
-        let mut paths = ptr::null_mut();
-        for i_item in unsafe { list_iter_int(spec.exact_numeric_paths.cast()) } {
-            let leaf = i_item;
-            paths = pg_bms_add(paths, leaf)?.cast();
+pub(crate) unsafe fn numeric_paths(spec_ptr: *const CSiftAggSpec) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
+    // SAFETY: caller guarantees `spec_ptr` is valid.
+    let spec = unsafe { &*spec_ptr };
+    let mut paths = ptr::null_mut();
+    for i_item in unsafe { list_iter_int(spec.exact_numeric_paths.cast()) } {
+        let leaf = i_item;
+        paths = pg_bms_add(paths, leaf)?.cast();
+    }
+    for a in unsafe { guard::opt_slice(spec.agg, spec.naggs.max(0) as usize) } {
+        if a.arg.typid == NUMERICOID && a.arg.jleaf > 0 {
+            paths = pg_bms_add(paths, i32::from(a.arg.jleaf - 1))?.cast();
         }
-        for a in unsafe { guard::opt_slice(spec.agg, spec.naggs.max(0) as usize) } {
-            if a.arg.typid == NUMERICOID && a.arg.jleaf > 0 {
-                paths = pg_bms_add(paths, i32::from(a.arg.jleaf - 1))?.cast();
-            }
-        }
-        Ok(paths)
-    })
+    }
+    Ok(paths)
 }
 pub(crate) fn builtin_fid_raises_slice(
     fid: u32,

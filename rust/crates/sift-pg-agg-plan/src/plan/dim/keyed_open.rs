@@ -12,10 +12,8 @@ use crate::plan::dim::keyed_driver::run::{
 };
 use crate::plan::node::ca::{self, Request};
 use crate::plan::node::snapshot;
-use crate::plan::node::{
-    INT8OID, SIFT_FIB64, pg_bms_add, pg_bms_free, pg_bms_subset, pg_gucs, pg_mcxt_create, rs_out, rs_void,
-};
-use core::ffi::{CStr, c_char, c_void};
+use crate::plan::node::{INT8OID, SIFT_FIB64, pg_bms_add, pg_bms_free, pg_bms_subset, pg_gucs, pg_mcxt_create};
+use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
@@ -298,103 +296,99 @@ fn keyed_open_inner(ps: *mut sift_abi::PgNode, k: &mut RsKeyedDim) -> Result<boo
         Ok(true)
     }
 }
-pub unsafe extern "C" fn sift_dimcache_keyed_open(
-    ps: *mut c_void,
+pub(crate) unsafe fn dimcache_keyed_open(
+    ps: *mut sift_abi::PgNode,
     parent: *mut sift_abi::HostMemCtx,
-) -> *mut RsKeyedDim {
+) -> Result<*mut RsKeyedDim, SiftError> {
     unsafe {
-        rs_out(|| {
-            let gucs = pg_gucs()?;
-            if !gucs.flag1 || sift_cache_limit_bytes() == 0 {
-                return Ok(ptr::null_mut());
-            }
-            let b = snapshot::scan_state(ps.cast(), ptr::null_mut())?;
-            if (b.kind != 3 && b.kind != 8) || b.recheck_or_backward {
-                return Ok(ptr::null_mut());
-            }
-            let cx = pg_mcxt_create(5, parent, c"sift keyed dimension read")?;
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-            let (k, owned) = sift_pg_base::pg::mcxt::pg_own_box(
-                cx,
-                RsKeyedDim {
-                    t: SiftDimTry {
-                        mcx: cx,
-                        rcx: ptr::null_mut(),
-                        snap: ptr::null_mut(),
-                        heap: ptr::null_mut(),
-                        index: 0,
-                        index_loc: CRelFileLocator::default(),
-                        stamp: CSiftConnStamp::default(),
-                        stamps: Vec::new(),
-                        key: String::new(),
-                        expr_epoch: 0,
-                        type_epoch: 0,
-                        type_sensitive: true,
-                        stamped: false,
-                        _owned: ptr::null_mut(),
-                    },
-                    loop_ps: ptr::null_mut(),
-                    wrappers: Vec::new(),
-                    inner: ptr::null_mut(),
-                    ent: ptr::null_mut(),
-                    pin: ptr::null_mut(),
-                    local_cache: ptr::null_mut(),
-                    scratch: ptr::null_mut(),
-                    key_slot: ptr::null_mut(),
-                    hit_slot: ptr::null_mut(),
-                    shm_gen: 0,
-                    shm_expr_epoch: 0,
-                    shm_type_epoch: 0,
-                    shm_stamp: core::default::Default::default(),
-                    shm_active: false,
-                    dirty: false,
+        let gucs = pg_gucs()?;
+        if !gucs.flag1 || sift_cache_limit_bytes() == 0 {
+            return Ok(ptr::null_mut());
+        }
+        let b = snapshot::scan_state(ps.cast(), ptr::null_mut())?;
+        if (b.kind != 3 && b.kind != 8) || b.recheck_or_backward {
+            return Ok(ptr::null_mut());
+        }
+        let cx = pg_mcxt_create(5, parent, c"sift keyed dimension read")?;
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+        let (k, owned) = sift_pg_base::pg::mcxt::pg_own_box(
+            cx,
+            RsKeyedDim {
+                t: SiftDimTry {
+                    mcx: cx,
+                    rcx: ptr::null_mut(),
+                    snap: ptr::null_mut(),
+                    heap: ptr::null_mut(),
+                    index: 0,
+                    index_loc: CRelFileLocator::default(),
+                    stamp: CSiftConnStamp::default(),
+                    stamps: Vec::new(),
+                    key: String::new(),
+                    expr_epoch: 0,
+                    type_epoch: 0,
+                    type_sensitive: true,
+                    stamped: false,
                     _owned: ptr::null_mut(),
                 },
-            )?;
-            (*k)._owned = owned.cast();
-            let open_res = keyed_open_inner(ps.cast(), &mut *k);
-            drop(_old_mcxt);
-            match open_res {
-                Ok(true) => Ok(k),
-                Ok(false) => {
-                    sift_cache_delete_context(cx);
-                    Ok(ptr::null_mut())
-                }
-                Err(e) => {
-                    sift_cache_delete_context(cx);
-                    Err(e)
-                }
+                loop_ps: ptr::null_mut(),
+                wrappers: Vec::new(),
+                inner: ptr::null_mut(),
+                ent: ptr::null_mut(),
+                pin: ptr::null_mut(),
+                local_cache: ptr::null_mut(),
+                scratch: ptr::null_mut(),
+                key_slot: ptr::null_mut(),
+                hit_slot: ptr::null_mut(),
+                shm_gen: 0,
+                shm_expr_epoch: 0,
+                shm_type_epoch: 0,
+                shm_stamp: core::default::Default::default(),
+                shm_active: false,
+                dirty: false,
+                _owned: ptr::null_mut(),
+            },
+        )?;
+        (*k)._owned = owned.cast();
+        let open_res = keyed_open_inner(ps.cast(), &mut *k);
+        drop(_old_mcxt);
+        match open_res {
+            Ok(true) => Ok(k),
+            Ok(false) => {
+                sift_cache_delete_context(cx);
+                Ok(ptr::null_mut())
             }
-        })
+            Err(e) => {
+                sift_cache_delete_context(cx);
+                Err(e)
+            }
+        }
     }
 }
 pub(crate) unsafe fn keyed_next(k: *mut RsKeyedDim) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe { keyed_next_run(k.cast(), (*k).shm_active, (*k).shm_gen, (*k).local_cache) }
 }
-pub unsafe extern "C" fn sift_dimcache_keyed_close(k_ptr: *mut RsKeyedDim) {
+pub(crate) unsafe fn dimcache_keyed_close(k_ptr: *mut RsKeyedDim) -> Result<(), SiftError> {
     unsafe {
-        rs_void(|| {
-            let (hit, key, mcx, shm_active, shm_gen, se, st, le, lt, ts, lc) = {
-                let k = &*k_ptr;
-                (
-                    k.hit_slot,
-                    k.key_slot,
-                    k.t.mcx,
-                    k.shm_active,
-                    k.shm_gen,
-                    k.shm_expr_epoch,
-                    k.shm_type_epoch,
-                    k.t.expr_epoch,
-                    k.t.type_epoch,
-                    k.t.type_sensitive,
-                    k.local_cache,
-                )
-            };
-            drop_slot(hit.cast())?;
-            drop_slot(key.cast())?;
-            keyed_close_run(k_ptr.cast(), shm_active, shm_gen, se, st, le, lt, ts, lc)?;
-            sift_cache_delete_context(mcx);
-            Ok(())
-        });
+        let (hit, key, mcx, shm_active, shm_gen, se, st, le, lt, ts, lc) = {
+            let k = &*k_ptr;
+            (
+                k.hit_slot,
+                k.key_slot,
+                k.t.mcx,
+                k.shm_active,
+                k.shm_gen,
+                k.shm_expr_epoch,
+                k.shm_type_epoch,
+                k.t.expr_epoch,
+                k.t.type_epoch,
+                k.t.type_sensitive,
+                k.local_cache,
+            )
+        };
+        drop_slot(hit.cast())?;
+        drop_slot(key.cast())?;
+        keyed_close_run(k_ptr.cast(), shm_active, shm_gen, se, st, le, lt, ts, lc)?;
+        sift_cache_delete_context(mcx);
+        Ok(())
     }
 }

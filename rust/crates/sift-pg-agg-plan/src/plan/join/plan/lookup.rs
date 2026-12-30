@@ -447,26 +447,24 @@ fn try_facts(root: *mut sift_abi::PgNode, output_rel: *mut sift_abi::PgNode, js:
     bms_free(lat_non_subq)?;
     res
 }
-pub extern "C" fn sift_agg_join_rows_paths(
-    root: *mut sift_abi::HostPlannerInfo,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    output_rel: *mut sift_abi::HostRelOptInfo,
+pub(crate) fn join_rows_paths(
+    root: *mut sift_abi::PgNode,
+    input_rel: *mut sift_abi::PgNode,
+    output_rel: *mut sift_abi::PgNode,
     k: u32,
     cut: *mut sift_abi::PgNode,
-) {
-    pg_call(|| {
-        let stmt = JoinStmt {
-            input_rel: input_rel.cast(),
-            extra: ptr::null_mut(),
-            group_exprs: ptr::null_mut(),
-            sh: ptr::null(),
-            topk: k,
-            charge: ptr::null_mut(),
-            lift_rows: 0.0,
-            cut: cut,
-        };
-        try_facts(root.cast(), output_rel.cast(), &stmt)
-    });
+) -> Result<(), SiftError> {
+    let stmt = JoinStmt {
+        input_rel,
+        extra: ptr::null_mut(),
+        group_exprs: ptr::null_mut(),
+        sh: ptr::null(),
+        topk: k,
+        charge: ptr::null_mut(),
+        lift_rows: 0.0,
+        cut,
+    };
+    try_facts(root, output_rel, &stmt)
 }
 pub(crate) fn lookup_paths_impl(
     root: *mut sift_abi::HostPlannerInfo,

@@ -5,9 +5,7 @@ use crate::hooks::{
     osa_ship_pos_get_inner, osa_ship_pos_set_inner, osa_ship_take_hdr_inner, sift_cache_cx_bytes,
 };
 use crate::plan::node::ca;
-use crate::plan::node::{
-    FLOAT8OID, OwnedSlot, own_in_cx, owned_drop, pg_alloc_cx, pg_free, pg_mcxt_create, rs_out, rs_void,
-};
+use crate::plan::node::{FLOAT8OID, OwnedSlot, own_in_cx, owned_drop, pg_alloc_cx, pg_free, pg_mcxt_create, rs_void};
 use crate::plan::spill::ht::buffile_tell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -204,8 +202,8 @@ struct RsOsaHeld {
     rs: *mut sift_abi::PgNode,
     own: *mut OwnedSlot,
 }
-pub unsafe extern "C" fn sift_agg_osa_shippable(a: *const sift_abi::handles::Aggref) -> bool {
-    rs_out(|| Ok(ca::eval(false, a as *mut sift_abi::PgNode, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 4)?.0))
+pub(crate) fn osa_shippable(a: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+    Ok(ca::eval(false, a, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 4)?.0)
 }
 pub unsafe extern "C" fn sift_ca_osa_hold_pair(arg: *mut c_void, sid: u32, value: usize, count: i64) {
     unsafe {

@@ -6,8 +6,8 @@ use crate::plan::bridge::shells::{
 };
 use crate::plan::bridge::support::host_alloc_in;
 use crate::plan::star::exec::{
-    sift_rs_star_dim_finish, sift_rs_star_dim_free_buffers, sift_star_dim_add, sift_star_dim_add_key,
-    sift_star_dim_init, sift_star_table_est,
+    sift_rs_star_dim_finish, sift_rs_star_dim_free_buffers, sift_star_dim_add, sift_star_dim_init, sift_star_table_est,
+    star_dim_add_key,
 };
 use crate::plan::star::probe::{sift_star_dim_splits, sift_star_row_part};
 use core::ffi::{c_char, c_void};
@@ -370,7 +370,7 @@ pub unsafe fn sift_rs_star_radix_load(
             let Some(r) = next_radix_row_checked(rx, part, sh, &mut row)? else {
                 break;
             };
-            fits = if in_keys { sift_star_dim_add_key(dim, r) } else { sift_star_dim_add(dim, r) };
+            fits = if in_keys { star_dim_add_key(dim, r) } else { sift_star_dim_add(dim, r) };
         }
         if fits {
             host_result!(sift_rs_star_dim_finish(dim))?;

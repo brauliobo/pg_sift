@@ -278,7 +278,7 @@ pub fn subplan_is_quiet(run: *mut sift_abi::PgNode, dim: u64) -> Result<u64, Sif
     }
     let planned = fd_ptr(fd_ptr(state, FD_PLANSTATE_STATE), FD_ESTATE_ES_PLANNEDSTMT);
     let plan = fd_ptr(state, FD_PLANSTATE_PLAN);
-    let quiet = invoke::bool_ptr_ptr(sift_agg_subplan_is_quiet as *mut sift_abi::PgNode, planned, plan)?;
+    let quiet = u64::from(crate::plan::fuse::exec_safety::subplan_is_quiet(planned.cast(), plan.cast())?);
     Ok(u64::from(quiet == 0))
 }
 pub fn star_radix_load(
@@ -471,10 +471,6 @@ pub fn star_shape_of(
     invoke::void_ptr_int_u64_ptr(sift_star_shape_of as *mut sift_abi::PgNode, a0.cast_mut(), a1, a2, a3)?;
     Ok(())
 }
-pub fn star_dim_add_key(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::bool_ptr_ptr(sift_star_dim_add_key as *mut sift_abi::PgNode, a0, a1)?;
-    Ok(())
-}
 pub fn star_dim_finish(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     invoke::void_ptr(sift_star_dim_finish as *mut sift_abi::PgNode, a0)?;
     Ok(())
@@ -499,12 +495,6 @@ pub fn found_open(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(sift_agg_found_open(a0.cast(), a1.cast(), a2 as i32, a3.cast(), a4.cast(), a5.cast())?.cast())
 }
-pub fn dimcache_keyed_open(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr(sift_dimcache_keyed_open as *mut sift_abi::PgNode, a0, a1)?)
-}
 pub fn dimcache_try(
     a0: *mut sift_abi::PgNode,
     a1: *const sift_abi::PgNode,
@@ -513,18 +503,9 @@ pub fn dimcache_try(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(unsafe { sift_dimcache_try(a0.cast(), a1.cast(), a2.cast(), a3.cast()) }?.cast())
 }
-pub fn dimcache_find(a0: *mut sift_abi::PgNode, a1: u64, a2: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(unsafe { sift_dimcache_find(a0.cast(), a1, a2.cast()) }?))
-}
-pub fn dimcache_stamped(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(sift_dimcache_stamped as *mut sift_abi::PgNode, a0)?)
-}
 pub fn shared_dim_abort(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     sift_agg_shared_dim_abort(a0.cast());
     Ok(())
-}
-pub fn dimcache_read_cx(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    dimcache_read_cx_res(unsafe { &mut *a0.cast() })
 }
 pub fn shared_dim_cx(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(sift_agg_shared_dim_cx(a0.cast()).cast())
@@ -547,14 +528,8 @@ pub fn star_take_row(
         a5,
     )?)
 }
-pub fn star_radix_new(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(unsafe { sift_star_radix_new(a0) }?.cast())
-}
 pub fn add_dimension_row(dim: *mut sift_abi::PgNode, row: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(invoke::bool_ptr_ptr(sift_star_dim_add as *mut sift_abi::PgNode, dim, row)? != 0)
-}
-pub fn add_keyed_dimension_row(dim: *mut sift_abi::PgNode, row: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(invoke::bool_ptr_ptr(sift_star_dim_add_key as *mut sift_abi::PgNode, dim, row)? != 0)
 }
 pub fn star_radix_spill_dim(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode, a2: u64) -> Result<(), SiftError> {
     unsafe { sift_rs_star_radix_spill_dim(&mut *a0.cast(), &*a1.cast(), a2 as u32) }
@@ -562,13 +537,6 @@ pub fn star_radix_spill_dim(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode
 pub fn star_dim_free(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     invoke::void_ptr(sift_star_dim_free as *mut sift_abi::PgNode, a0)?;
     Ok(())
-}
-pub fn dimcache_keyed_close(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr(sift_dimcache_keyed_close as *mut sift_abi::PgNode, a0)?;
-    Ok(())
-}
-pub fn dimcache_keep(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(unsafe { sift_dimcache_keep(a0.cast(), a1.cast()) }?))
 }
 pub fn shared_dim_publish(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     sift_agg_shared_dim_publish(a0.cast(), a1.cast());

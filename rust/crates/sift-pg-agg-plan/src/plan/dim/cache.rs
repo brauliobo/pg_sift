@@ -12,10 +12,10 @@ use crate::plan::node::ca;
 use crate::plan::node::snapshot;
 use crate::plan::node::{
     FIRST_NORMAL_OBJECT_ID, OwnedSlot, RECORDARRAYOID, RECORDOID, pg_alloc_cx, pg_list_free, pg_list_nth,
-    pg_mcxt_create, pg_mcxt_register, rs_out,
+    pg_mcxt_create, pg_mcxt_register,
 };
 use core::cell::Cell;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, Ordering};
 use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
@@ -441,31 +441,27 @@ pub fn node_to_string(n: *mut sift_abi::PgNode, renumber_scanrelid: Option<u32>)
     }
     Ok(unsafe { CStr::from_ptr(out.cast::<c_char>()) }.to_string_lossy().into_owned())
 }
-pub unsafe extern "C" fn sift_dimcache_whole_table(ps: *mut c_void, col: c_int, att: *mut i16) -> *mut c_void {
-    (rs_out(|| {
-        let Some(s) = plain_scan(ps.cast())? else {
-            return Ok(ptr::null_mut());
-        };
-        if !s.filters.is_null() {
-            return Ok(ptr::null_mut());
+pub(crate) fn dimcache_whole_table(
+    ps: *mut sift_abi::PgNode,
+    col: i16,
+) -> Result<(*mut sift_abi::PgNode, i16), SiftError> {
+    let Some(s) = plain_scan(ps)? else {
+        return Ok((ptr::null_mut(), 0));
+    };
+    if !s.filters.is_null() {
+        return Ok((ptr::null_mut(), 0));
+    }
+    let e = scan_expr(ps, col)?;
+    let mut attno = 0i16;
+    if node_tag_code(e)? == 1 {
+        let vpacked = pg_fields::var_info(e as *const _);
+        let varattno = ((vpacked >> 16) & 0xffff) as i16;
+        let varlevelsup = ((vpacked >> 32) & 0xffff) as u32;
+        if varlevelsup == 0 {
+            attno = varattno;
         }
-        let e = scan_expr(ps.cast(), col as i16)?;
-        let mut attno = 0i16;
-        if node_tag_code(e)? == 1 {
-            let vpacked = pg_fields::var_info(e as *const _);
-            let varattno = ((vpacked >> 16) & 0xffff) as i16;
-            let varlevelsup = ((vpacked >> 32) & 0xffff) as u32;
-            if varlevelsup == 0 {
-                attno = varattno;
-            }
-        }
-        unsafe { *att = attno };
-        Ok(s.heap)
-    }))
-    .cast()
-}
-pub unsafe extern "C" fn sift_dimcache_stamped(t: *const SiftDimTry) -> bool {
-    unsafe { t.as_ref().is_some_and(|x| x.stamped) }
+    }
+    Ok((s.heap.cast(), attno))
 }
 fn rel_loc_eq(a: &CRelFileLocator, b: &CRelFileLocator) -> bool {
     a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number

@@ -651,8 +651,7 @@ pub fn plan_topk_step(pl: &mut CScopePlan, target: *mut sift_abi::PgNode, step: 
             0 => {
                 (!pl.spec.key_array
                     || tag((pl.key_expr) as usize as u64)? != 2
-                    || crate::plan::host::scope::summary::scope_const_keys(pl.key_expr.cast())? as i32
-                        <= SCOPE_TOPK_MAX_KEYS)
+                    || crate::plan::fuse::show::scope_const_keys(pl.key_expr.cast())? <= SCOPE_TOPK_MAX_KEYS)
                     && (pl.summary.is_null() || pl.layout.topk > 0)
             }
             1 => compile_fact_quals(pl, Periods::new(pl)?)? && pl.spec.ndim_filters == 0,

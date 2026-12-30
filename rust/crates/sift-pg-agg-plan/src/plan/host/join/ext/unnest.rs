@@ -154,7 +154,7 @@ pub fn star_column(
     crate::plan::star::columns::column(unsafe { &mut *p.cast() }, e)
 }
 pub fn rows_compile(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_u32(sift_agg_rows_compile as *mut sift_abi::PgNode, a, b)?)
+    Ok(u64::from(crate::plan::tail::topn_rows::rows_compile_impl(a.cast(), b as u32)?))
 }
 pub fn compile_on(
     a: *mut sift_abi::PgNode,

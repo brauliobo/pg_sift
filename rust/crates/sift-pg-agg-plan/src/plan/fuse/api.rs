@@ -78,52 +78,13 @@ pub(crate) fn fuse_plan_ok_impl(
     }
     Ok((ok, dr))
 }
-pub unsafe extern "C" fn sift_agg_fuse_plan_ok(
-    root: *mut HostPlannerInfo,
-    spec: *const CSiftAggSpec,
-    date_range_raises: *mut bool,
-) -> bool {
-    let mut ok = false;
-    let mut dr = false;
-    unsafe {
-        tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            sift_pg_base::guard::run_ffi(eb, || {
-                let (o, d) = fuse_plan_ok_impl(root, spec)?;
-                ok = o;
-                dr = d;
-                Ok(())
-            })
-        });
-        if let Some(o) = date_range_raises.as_mut() {
-            *o = dr;
-        }
-    }
-    ok
-}
-pub unsafe extern "C" fn sift_agg_group_order_may_raise(spec: *const CSiftAggSpec) -> bool {
+pub(crate) fn group_order_may_raise(spec: &CSiftAggSpec) -> Result<bool, sift_host::SiftError> {
     let mut raises = true;
-    unsafe {
-        tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            let cx = CFuseCtx { spec, ..CFuseCtx::default() };
-            sift_pg_base::guard::run_ffi(eb, || {
-                fuse_run_op(
-                    7,
-                    0,
-                    0,
-                    false,
-                    false,
-                    spec,
-                    ptr::null(),
-                    ptr::null(),
-                    &cx,
-                    &mut raises,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                )
-            })
-        });
-    }
-    raises
+    let cx = CFuseCtx { spec, ..CFuseCtx::default() };
+    let (none, out) = (ptr::null(), &mut raises);
+    // SAFETY: `spec` is the live spec of the plan and `cx` only refers to it.
+    unsafe { fuse_run_op(7, 0, 0, false, false, spec, none, ptr::null(), &cx, out, ptr::null_mut(), ptr::null_mut()) }?;
+    Ok(raises)
 }
 pub unsafe extern "C" fn sift_agg_fuse_spec_may_raise(
     spec: *const CSiftAggSpec,

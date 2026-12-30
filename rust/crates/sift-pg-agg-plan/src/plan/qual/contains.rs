@@ -96,13 +96,14 @@ impl Lower {
         pg_make_op(PgMakeOpArgs { opno, restype: BOOLOID, l: var, r: c, collid: coll, name: None, lt: 0, rt: 0 })
     }
     fn compare_expr(&self, var: *mut PgNode, typid: u32, ne: bool, value: u64) -> Result<u64, SiftError> {
-        let e = crate::pg::node_ptr(self.equals_expr(var, typid, value)?);
+        let equals = self.equals_expr(var, typid, value)?;
         if ne {
+            let e: *mut PgNode = crate::pg::node_ptr(equals);
             let opno = pg_fields::operator(e.cast_const()) as u32;
             let neg = native_ast::negator(u32::from(opno))? as u32;
             let _ = crate::plan::s1::qual::jsonb::set_op(e.cast(), u64::from(neg))?;
         }
-        Ok((e) as usize as u64)
+        Ok(equals)
     }
     fn type_test(&mut self, leaf: i32, ty: &str) -> Result<(), SiftError> {
         let v = self.vatt(SIFT_AGG_JTYPE_VATT, leaf, TEXTOID)?;
@@ -463,12 +464,13 @@ impl Lower {
         }
     }
 }
-pub fn contains_quals(rel: u64, clause: u64) -> Result<u64, SiftError> {
+pub(crate) fn contains_quals(rel: *const PgNode, clause: *const PgNode) -> Result<*mut PgNode, SiftError> {
+    let rel = crate::pg::p2u(rel);
     let ri = crate::plan::s1::qual::jsonb::features(rel)?;
     if ri.3 == 0 || ri.1 == 0 {
-        return Ok(0);
+        return Ok(ptr::null_mut());
     }
-    let e = pg_fields::strip(clause as *const _).cast::<PgNode>();
+    let e = pg_fields::strip(clause).cast::<PgNode>();
     let mut l = Lower { rel, relid: ri.0 & 0xffff_ffff, doc: ptr::null_mut(), att: 0, tests: Vec::new() };
     let not_arg = crate::plan::s1::qual::jsonb::is_not(e.cast())?;
     let ok = if !not_arg.is_null() {
@@ -487,7 +489,7 @@ pub fn contains_quals(rel: u64, clause: u64) -> Result<u64, SiftError> {
     } else {
         l.lower_path_exists(e.cast())? || l.lower_positive(e.cast())?
     };
-    if ok { pg_node_list(&l.tests, false) } else { Ok(0) }
+    if ok { pg_node_list(&l.tests, false).map(|l| crate::pg::node_ptr(l)) } else { Ok(ptr::null_mut()) }
 }
 pub fn null_test_folded(rel: u64, n: *mut PgNode) -> Result<u64, SiftError> {
     let tag = pg_fields::tag(n.cast_const());
