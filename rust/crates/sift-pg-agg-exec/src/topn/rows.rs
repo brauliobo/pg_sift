@@ -1,6 +1,6 @@
 use crate::abi::spec::{CSiftAggSpec, agg_col_same};
-use crate::abi::vec::{CSiftBatchSel, CSiftGranuleDict, CSiftStrView, SVEC_DICT32};
-use crate::common::{pg_alloc_bytes, vec_is_valid};
+use crate::abi::vec::{CSiftBatchSel, SVEC_DICT32};
+use crate::common::pg_alloc_bytes;
 use crate::consts::{
     DATEOID, INT2OID, INT4OID, INT8OID, SIFT_AGG_MAX_KEYS, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
     VARCHAROID,
@@ -299,30 +299,38 @@ pub unsafe fn sift_rs_agg_rows_update(
     unsafe {
         let r = &mut *r_ptr;
         let bs = &*bs_ptr;
+        let sel = crate::views::SelView::new(bs);
+        let n_raw = sel.n_raw();
+        let nkeys = (*r.spec).nkeys as usize;
+        let kvecs = crate::guard::opt_slice(keyvec, nkeys);
+        let tids = crate::guard::opt_slice(tid, n_raw);
         let tk0 = (*r.spec).topk_item[0];
-        let k0 = &**keyvec.add(tk0.pos as usize);
+        let k0 = &*kvecs[tk0.pos as usize];
+        let k0_view = crate::views::VecView::with_len(k0, n_raw);
         let coded = r.by_code && k0.r#type == SVEC_DICT32;
         let old = crate::shared::externs::sift_cpg_mcxt_switch(r.tmp);
         let res = (|| -> Result<(), SiftError> {
             let (mut lo, mut hi) = if coded {
-                code_range(r, k0)?
+                code_range(r, &k0_view)?
             } else {
                 (0, u32::MAX)
             };
             let mut cand_buf = [0u64; VEC_WORDS];
             let use_cand = simd_filter_key0(r, bs, k0, coded, lo, hi, &mut cand_buf);
-            let mask_slice = if use_cand { &cand_buf } else { &bs.mask };
-            let words = usize::from(bs.n_raw).div_ceil(64);
-            let nkeys = (*r.spec).nkeys as usize;
+            let mask_slice = if use_cand {
+                &cand_buf[..sel.words()]
+            } else {
+                sel.mask()
+            };
             let cmp_fn = sift_r3_rows_cand_compare_fn();
-            for (w, &word) in mask_slice.iter().enumerate().take(words) {
+            for (w, &word) in mask_slice.iter().enumerate() {
                 let mut bits = word;
                 while bits != 0 {
-                    let row = (w * 64 + bits.trailing_zeros() as usize) as u16;
+                    let row_u = w * 64 + bits.trailing_zeros() as usize;
+                    let row = row_u as u16;
                     bits &= bits - 1;
-                    if coded && vec_is_valid(k0, usize::from(row)) {
-                        let code =
-                            core::ptr::read_unaligned(k0.data.cast::<u32>().add(usize::from(row)));
+                    if coded && k0_view.is_valid(row_u) {
+                        let code = k0_view.u32s()[row_u];
                         if code > hi || code < lo {
                             r.coded_out += 1;
                             continue;
@@ -343,23 +351,23 @@ pub unsafe fn sift_rs_agg_rows_update(
                             continue;
                         }
                     }
-                    for i in 0..nkeys {
+                    for (i, &kv) in kvecs.iter().enumerate() {
                         sift_r3_rows_key_datum(
                             r.spec,
                             r.base_typid[i],
                             i as i32,
-                            *keyvec.add(i),
+                            kv,
                             row,
                             r.sbuf[i].as_mut_ptr(),
                             &mut r.values[i],
                             &mut r.isnull[i],
                         )?;
                     }
-                    r.values[nkeys] = *tid.add(usize::from(row)) | r.source;
+                    r.values[nkeys] = tids[row_u] | r.source;
                     r.isnull[nkeys] = false;
                     rows_keep(r)?;
                     if coded {
-                        (lo, hi) = code_range(r, k0)?;
+                        (lo, hi) = code_range(r, &k0_view)?;
                     }
                 }
             }
@@ -394,23 +402,28 @@ pub unsafe fn sift_rs_agg_rows_put_raw(
         let r = &mut *r_ptr;
         let old = crate::shared::externs::sift_cpg_mcxt_switch(r.tmp);
         let (nkeys, keys) = ((*r.spec).nkeys as usize, (*r.spec).key);
+        let keys_s = crate::guard::opt_slice(keys, nkeys);
+        let isnull_s = crate::guard::opt_slice(isnull, nkeys);
+        let str_s = crate::guard::opt_slice(str_p, nkeys);
+        let slen_s = crate::guard::opt_slice(slen, nkeys);
+        let ival_s = crate::guard::opt_slice(ival, nkeys);
         let res = (|| -> Result<(), SiftError> {
             for i in 0..nkeys {
-                let isn = *isnull.add(i);
+                let isn = isnull_s[i];
                 r.isnull[i] = isn;
                 if isn {
                     r.values[i] = 0;
                 } else {
-                    let typid = (*keys.add(i)).typid;
+                    let typid = keys_s[i].typid;
                     if text_type(typid) {
                         sift_r3_rows_text_datum(
-                            *str_p.add(i),
-                            *slen.add(i),
+                            str_s[i],
+                            slen_s[i],
                             r.sbuf[i].as_mut_ptr(),
                             &mut r.values[i],
                         )?;
                     } else {
-                        r.values[i] = sift_r3_rows_int_key_datum(typid, *ival.add(i));
+                        r.values[i] = sift_r3_rows_int_key_datum(typid, ival_s[i]);
                     }
                 }
             }
@@ -512,19 +525,9 @@ pub unsafe extern "C" fn sift_rs_rows_text_at(
     len_out: *mut u32,
 ) {
     unsafe {
-        let vref = &*v;
-        if vref.r#type == SVEC_DICT32 {
-            let d = &*vref.dict.cast::<CSiftGranuleDict>();
-            let code =
-                core::ptr::read_unaligned(vref.data.cast::<u32>().add(usize::from(row))) as usize;
-            let s = *d.off.add(code) as usize;
-            let e = *d.off.add(code + 1) as usize;
-            *len_out = (e - s) as u32;
-            *ptr_out = d.bytes.add(s).cast();
-        } else {
-            let sv = &*vref.data.cast::<CSiftStrView>().add(usize::from(row));
-            *len_out = sv.len;
-            *ptr_out = sv.as_ptr();
-        }
+        let row_u = usize::from(row);
+        let bytes = crate::views::VecView::with_len(&*v, row_u + 1).str_at(row_u);
+        *len_out = bytes.len() as u32;
+        *ptr_out = bytes.as_ptr();
     }
 }

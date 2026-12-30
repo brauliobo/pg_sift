@@ -43,6 +43,7 @@ pub mod two;
 #[cfg(feature = "host-pg")]
 pub mod unnest;
 pub mod vexpr;
+pub mod views;
 pub mod win;
 #[cfg(feature = "host-pg")]
 pub use crate::abi::misc;

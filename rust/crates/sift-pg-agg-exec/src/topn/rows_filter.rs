@@ -1,4 +1,4 @@
-use crate::abi::vec::{CSiftBatchSel, CSiftGranuleDict, SVEC_F64, SVEC_I32, SVEC_I64};
+use crate::abi::vec::{CSiftBatchSel, SVEC_F64, SVEC_I32, SVEC_I64};
 use crate::common::aggk;
 use crate::consts::{FLOAT4OID, INT2OID};
 use crate::leaf::sift_r3_rows_text_worst_bytes;
@@ -8,19 +8,16 @@ use crate::topn::rows::{
     CSiftAggRows, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SIFT_COLW_32, bound_value, one_key,
     rows_worst, sift_r3_rows_datum_f4_wide,
 };
+use crate::views::{DictView, SelView, VecView};
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
 use sift_vec::VEC_WORDS;
-unsafe fn dict_search(d: &CSiftGranuleDict, p: &[u8], len: u32, strict: bool) -> u32 {
+fn dict_search(d: DictView<'_>, p: &[u8], len: u32, strict: bool) -> u32 {
     let needle = &p[..len as usize];
-    let (mut lo, mut hi) = (0u32, d.n);
+    let (mut lo, mut hi) = (0u32, d.n());
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
-        let entry = unsafe {
-            let s_off = *d.off.add(mid as usize) as usize;
-            let e_off = *d.off.add(mid as usize + 1) as usize;
-            opt_slice(d.bytes.add(s_off).cast::<u8>(), e_off - s_off)
-        };
+        let entry = d.entry(mid as usize);
         let before = if strict {
             entry <= needle
         } else {
@@ -36,7 +33,7 @@ unsafe fn dict_search(d: &CSiftGranuleDict, p: &[u8], len: u32, strict: bool) ->
 }
 pub unsafe fn code_range(
     r: &CSiftAggRows,
-    k0: &CSiftVec,
+    k0: &VecView<'_>,
 ) -> Result<(u32, u32), sift_host::SiftError> {
     let (mut worst, mut worst_null) = (0u64, false);
     unsafe {
@@ -45,7 +42,9 @@ pub unsafe fn code_range(
         }
         let (mut p, mut len) = (ptr::null(), 0u32);
         crate::guard::call_host(|eb| sift_r3_rows_text_worst_bytes(worst, &mut p, &mut len, eb))?;
-        let d = &*k0.dict.cast::<CSiftGranuleDict>();
+        let Some(d) = k0.dict() else {
+            return Ok((0, u32::MAX));
+        };
         let single = one_key(&*r.spec);
         Ok(if r.desc {
             (
@@ -67,10 +66,14 @@ pub unsafe fn simd_filter_key0(
     hi: u32,
     cand: &mut [u64; VEC_WORDS],
 ) -> bool {
-    if r.run.is_null() || bs.n_raw == 0 {
+    let sel = SelView::new(bs);
+    if r.run.is_null() || sel.n_raw() == 0 {
         return false;
     }
-    let words = usize::from(bs.n_raw).div_ceil(64);
+    let words = sel.words();
+    let mask = sel.mask();
+    let k0_view = unsafe { VecView::with_len(k0, sel.n_raw()) };
+    let k0_valid = k0_view.valid_raw();
     let mut keep = [0u64; VEC_WORDS];
     unsafe {
         if coded {
@@ -87,18 +90,14 @@ pub unsafe fn simd_filter_key0(
                 );
             }
             for w in 0..words {
-                let valid_w = if !k0.valid.is_null() {
-                    *k0.valid.add(w)
-                } else {
-                    u64::MAX
-                };
-                let dropped = bs.mask[w] & valid_w & !keep[w];
+                let valid_w = k0_valid.map_or(u64::MAX, |vs| vs[w]);
+                let dropped = mask[w] & valid_w & !keep[w];
                 if dropped != 0 {
                     let n = u64::from(dropped.count_ones());
                     r.coded_out += n;
                     r.simd_pruned += n;
                 }
-                cand[w] = bs.mask[w] & !dropped;
+                cand[w] = mask[w] & !dropped;
             }
             return true;
         }
@@ -116,11 +115,7 @@ pub unsafe fn simd_filter_key0(
         let typid = r.base_typid[tk0.pos as usize];
         if worst_null {
             for (w, cand_w) in cand.iter_mut().enumerate().take(words) {
-                let valid_w = if !k0.valid.is_null() {
-                    *k0.valid.add(w)
-                } else {
-                    u64::MAX
-                };
+                let valid_w = k0_valid.map_or(u64::MAX, |vs| vs[w]);
                 let km = if nf {
                     if strict { 0 } else { !valid_w }
                 } else if strict {
@@ -128,11 +123,11 @@ pub unsafe fn simd_filter_key0(
                 } else {
                     u64::MAX
                 };
-                let dropped = bs.mask[w] & !km;
+                let dropped = mask[w] & !km;
                 if dropped != 0 {
                     r.simd_pruned += u64::from(dropped.count_ones());
                 }
-                *cand_w = bs.mask[w] & km;
+                *cand_w = mask[w] & km;
             }
             return true;
         }
@@ -168,21 +163,17 @@ pub unsafe fn simd_filter_key0(
             (ak.cmp_f64)(keep.as_mut_ptr(), k0.data.cast(), bs.n_raw, op as u32, c);
         }
         for w in 0..words {
-            let valid_w = if !k0.valid.is_null() {
-                *k0.valid.add(w)
-            } else {
-                u64::MAX
-            };
+            let valid_w = k0_valid.map_or(u64::MAX, |vs| vs[w]);
             let km = if nf {
                 (keep[w] & valid_w) | !valid_w
             } else {
                 keep[w] & valid_w
             };
-            let dropped = bs.mask[w] & !km;
+            let dropped = mask[w] & !km;
             if dropped != 0 {
                 r.simd_pruned += u64::from(dropped.count_ones());
             }
-            cand[w] = bs.mask[w] & km;
+            cand[w] = mask[w] & km;
         }
         true
     }

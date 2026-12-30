@@ -89,28 +89,48 @@ pub unsafe fn sift_aggk_hash_str_batch(
     sel: *const u16,
     n: u16,
 ) {
-    for k in 0..usize::from(n) {
-        unsafe {
-            let r = if sel.is_null() {
-                k
-            } else {
-                usize::from(*sel.add(k))
-            };
-            if !valid.is_null() && ((*valid.add(r >> 6) >> (r & 63)) & 1) == 0 {
-                continue;
-            }
-            let s = &*v.add(r);
-            let slen = s.len as usize;
-            let hv = if slen <= 12 {
-                let mut inline = [0u8; 12];
-                inline[0..4].copy_from_slice(&s.prefix);
-                inline[4..12].copy_from_slice(&s.u.to_le_bytes());
-                agg_hash_lenpfx(&inline[..slen])
-            } else {
-                let bytes = crate::guard::opt_slice(s.u as usize as *const u8, slen);
-                agg_hash_lenpfx(bytes)
-            };
-            *h.add(k) = hash1(hv);
+    let n_u = usize::from(n);
+    if n_u == 0 {
+        return;
+    }
+    let (h_out, sel_s, max_row) = unsafe {
+        let h_out = crate::guard::opt_slice_mut(h, n_u);
+        let sel_s = (!sel.is_null()).then(|| crate::guard::opt_slice(sel, n_u));
+        let max_row = match sel_s {
+            Some(s) => s
+                .iter()
+                .copied()
+                .map(usize::from)
+                .max()
+                .map_or(0, |m| m + 1),
+            None => n_u,
+        };
+        (h_out, sel_s, max_row)
+    };
+    let (views, valid_s) = unsafe {
+        (
+            crate::guard::opt_slice(v, max_row),
+            (!valid.is_null()).then(|| crate::guard::opt_slice(valid, max_row.div_ceil(64))),
+        )
+    };
+    for (k, out_h) in h_out.iter_mut().enumerate() {
+        let r = sel_s.map_or(k, |s| usize::from(s[k]));
+        if let Some(val) = valid_s
+            && ((val[r >> 6] >> (r & 63)) & 1) == 0
+        {
+            continue;
         }
+        let s = &views[r];
+        let slen = s.len as usize;
+        let hv = if slen <= 12 {
+            let mut inline = [0u8; 12];
+            inline[0..4].copy_from_slice(&s.prefix);
+            inline[4..12].copy_from_slice(&s.u.to_le_bytes());
+            agg_hash_lenpfx(&inline[..slen])
+        } else {
+            let bytes = unsafe { crate::guard::opt_slice(s.u as usize as *const u8, slen) };
+            agg_hash_lenpfx(bytes)
+        };
+        *out_h = hash1(hv);
     }
 }

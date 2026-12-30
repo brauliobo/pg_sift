@@ -8,6 +8,7 @@ use crate::common::pg_alloc_bytes;
 use crate::leaf::{create_allocset, datum_column};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
+use crate::views::VecView;
 use crate::win::partsort::{
     CPartSort, CSiftAggBatch, CSiftAggSource, CSiftWinPsSpec, CSiftWinSpillOut, PS_MIN_CAP, PsCol,
     SIFT_CELL_STATE_NAN, SIFT_CELL_STATE_NULL, SIFT_CELL_STATE_VALUE, arena_copy, cell_cmp,
@@ -28,15 +29,13 @@ use sift_pg_base::pg::check_interrupts;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 #[inline]
-unsafe fn vec_state_at(v: &CSiftVec, r: usize) -> u8 {
-    unsafe {
-        if !v.nan.is_null() && ((*v.nan.add(r >> 6) >> (r & 63)) & 1) != 0 {
-            SIFT_CELL_STATE_NAN
-        } else if !v.all_valid && ((*v.valid.add(r >> 6) >> (r & 63)) & 1) == 0 {
-            SIFT_CELL_STATE_NULL
-        } else {
-            SIFT_CELL_STATE_VALUE
-        }
+fn vec_state_at(v: &VecView<'_>, r: usize) -> u8 {
+    if v.is_nan(r) {
+        SIFT_CELL_STATE_NAN
+    } else if !v.is_valid(r) {
+        SIFT_CELL_STATE_NULL
+    } else {
+        SIFT_CELL_STATE_VALUE
     }
 }
 
@@ -69,53 +68,49 @@ fn over_budget(ps: &CPartSort) -> bool {
 unsafe fn same_partition(ps: &CPartSort, r: usize) -> Result<bool, SiftError> {
     let np = ps.spec.n_part as usize;
     unsafe {
-        for k in 0..np {
-            let slot = *ps.spec.part_slot.add(k) as usize;
-            let v = &*ps.ib.col.add(slot);
+        let part_slots = sift_pg_base::guard::opt_slice(ps.spec.part_slot, np);
+        let cols = sift_pg_base::guard::opt_slice(ps.ib.col, ps.spec.ncols as usize);
+        for &slot_i in part_slots {
+            let slot = slot_i as usize;
+            let vv = VecView::with_len(&cols[slot], r + 1);
             let c = &ps.col[slot];
-            let st = vec_state_at(v, r);
+            let st = vec_state_at(&vv, r);
             if st != *c.valid {
                 return Ok(false);
             }
             if st != SIFT_CELL_STATE_VALUE {
                 continue;
             }
-            match v.r#type {
+            match vv.ty() {
                 SVEC_BOOL => {
-                    if (*v.data.cast::<u8>().add(r) != 0) != (*c.data != 0) {
+                    if (vv.u8s()[r] != 0) != (*c.data != 0) {
                         return Ok(false);
                     }
                 }
                 SVEC_I32 => {
-                    if ptr::read_unaligned(v.data.cast::<i32>().add(r))
-                        != ptr::read_unaligned(c.data.cast::<i32>())
-                    {
+                    if vv.i32s()[r] != ptr::read_unaligned(c.data.cast::<i32>()) {
                         return Ok(false);
                     }
                 }
                 SVEC_F64 => {
-                    if f8_cmp(
-                        ptr::read_unaligned(v.data.cast::<f64>().add(r)),
-                        ptr::read_unaligned(c.data.cast::<f64>()),
-                    ) != 0
-                    {
+                    if f8_cmp(vv.f64s()[r], ptr::read_unaligned(c.data.cast::<f64>())) != 0 {
                         return Ok(false);
                     }
                 }
                 SVEC_NUM128 => {
-                    if *v.data.cast::<[u64; 2]>().add(r) != *c.data.cast::<[u64; 2]>() {
+                    if vv.wide_raws()[r] != *c.data.cast::<[u64; 2]>() {
                         return Ok(false);
                     }
                 }
                 SVEC_STRVIEW => {
-                    let a = &*v.data.cast::<CSiftStrView>().add(r);
+                    let a = &vv.strviews()[r];
                     let b = &*c.data.cast::<CSiftStrView>();
                     if sv_cmp(a, b, c.collid)? != 0 {
                         return Ok(false);
                     }
                 }
                 SVEC_DATUM => {
-                    let a = ptr::read_unaligned(v.data.cast::<u64>().add(r));
+                    let a = vv.u64s()[r];
                     let b = ptr::read_unaligned(c.data.cast::<u64>());
                     let mut cmp = 0i32;
                     sift_r3_ps_datum_cmp(c.cmp_fn.cast(), c.collid, a, b, &mut cmp)?;
@@ -124,9 +119,7 @@ unsafe fn same_partition(ps: &CPartSort, r: usize) -> Result<bool, SiftError> {
                     }
                 }
                 _ => {
-                    if ptr::read_unaligned(v.data.cast::<i64>().add(r))
-                        != ptr::read_unaligned(c.data.cast::<i64>())
-                    {
+                    if vv.i64s()[r] != ptr::read_unaligned(c.data.cast::<i64>()) {
                         return Ok(false);
                     }
                 }
@@ -145,7 +138,8 @@ unsafe fn put_batch_row(ps: &mut CPartSort, r: usize) -> Result<(), SiftError> {
             .iter()
             .enumerate()
         {
-            state[c] = vec_state_at(v, r);
+            let vv = VecView::with_len(v, r + 1);
+            state[c] = vec_state_at(&vv, r);
             cell[c] = v.data.cast::<u8>().add(r * ps.col[c].esz);
         }
         let tag = if !ps.ib.tag.is_null() {
@@ -263,14 +257,15 @@ unsafe fn add_row(ps: &mut CPartSort, r: usize) -> Result<(), SiftError> {
                 let pc = &ps.col[c];
                 (pc.r#type, pc.esz, pc.typbyval, pc.typlen, pc.data, pc.valid)
             };
-            let state = vec_state_at(v, r);
+            let vv = VecView::with_len(v, r + 1);
+            let state = vec_state_at(&vv, r);
             *valid.add(idx) = state;
             sift_pg_base::guard::opt_slice_mut(data.add(idx * esz), esz).fill(0);
             if state != SIFT_CELL_STATE_VALUE {
                 continue;
             }
             if ct == SVEC_DATUM && !byval {
-                let d_in = ptr::read_unaligned(v.data.cast::<u64>().add(r));
+                let d_in = vv.u64s()[r];
                 let mut copied = 0u64;
                 sift_r3_datum_copy_in(ps.part_mem, d_in, byval, typlen, &mut copied)?;
                 ptr::write_unaligned(data.cast::<u64>().add(idx), copied);

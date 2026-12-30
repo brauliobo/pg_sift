@@ -27,28 +27,38 @@ use sift_host::SiftError;
 use sift_pg_base::pg::check_interrupts;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 fn norm_col(w: &mut CSiftWindowExec, c: usize, v: &CSiftVec) {
-    let d = col_ptr(w, c);
-    let dv = colv_ptr(w, c);
+    let cn = w.cn as usize;
+    let d_ptr = col_ptr(w, c);
+    let dv_ptr = colv_ptr(w, c);
     unsafe {
-        sift_pg_base::guard::opt_slice_mut(dv, VEC_WORDS).fill(0);
-        for j in 0..(w.cn as usize) {
-            let r = if !w.batch.mask.is_null() {
-                usize::from(*w.sel.add(j))
-            } else {
-                j
-            };
-            let valid = v.all_valid || bit_at(v.valid, r);
+        let dv = sift_pg_base::guard::opt_slice_mut(dv_ptr, VEC_WORDS);
+        dv.fill(0);
+        let d = sift_pg_base::guard::opt_slice_mut(d_ptr, cn);
+        let sel = (!w.batch.mask.is_null()).then(|| sift_pg_base::guard::opt_slice(w.sel, cn));
+        let max_row = match sel {
+            Some(s) => s
+                .iter()
+                .copied()
+                .map(usize::from)
+                .max()
+                .map_or(0, |m| m + 1),
+            None => cn,
+        };
+        let vv = crate::views::VecView::with_len(v, max_row);
+        for (j, dst) in d.iter_mut().enumerate() {
+            let r = sel.map_or(j, |s| usize::from(s[j]));
+            let valid = vv.is_valid(r);
             let x = if valid {
-                if v.r#type == SVEC_I32 {
-                    i64::from(core::ptr::read_unaligned(v.data.cast::<i32>().add(r)))
+                if vv.ty() == SVEC_I32 {
+                    i64::from(vv.i32s()[r])
                 } else {
-                    core::ptr::read_unaligned(v.data.cast::<i64>().add(r))
+                    vv.i64s()[r]
                 }
             } else {
                 0
             };
-            *d.add(j) = x;
-            *dv.add(j >> 6) |= u64::from(valid) << (j & 63);
+            *dst = x;
+            dv[j >> 6] |= u64::from(valid) << (j & 63);
         }
     }
 }

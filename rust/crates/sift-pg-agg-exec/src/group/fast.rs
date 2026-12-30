@@ -1,10 +1,9 @@
 use crate::abi::agg::CSiftKeyDict;
 use crate::abi::vec::{
-    CSiftAggSlot64, CSiftGranuleDict, CSiftSaltedHT, CSiftStrView, PG_MAX_ALLOC_SIZE, SVEC_BOOL,
-    SVEC_DICT32, SVEC_I32, SVEC_STRVIEW, allocate, resize,
+    CSiftAggSlot64, CSiftSaltedHT, CSiftStrView, PG_MAX_ALLOC_SIZE, SVEC_DICT32, SVEC_STRVIEW,
+    allocate, resize,
 };
 use crate::c::sift_host_free;
-use crate::common::{vec_int_at, vec_is_valid};
 use crate::consts::{SIFT_AGG_MAX_KEYS, SIFT_PACK_MAX_KEYS};
 use crate::group::cmp::CSiftPackSpec;
 use crate::hash::table::{
@@ -13,6 +12,7 @@ use crate::hash::table::{
 };
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::vexpr::agg_kern::sift_aggk_hash_str_batch;
+use crate::views::VecView;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -105,40 +105,6 @@ fn batch_room(wb: &mut CSiftWideBatch, need: usize) -> Result<(), SiftError> {
     }
     batch_room_grow(wb, need)
 }
-#[derive(Copy, Clone)]
-struct WideKeyMeta {
-    vtype: u32,
-    all_valid: bool,
-    valid: *const u64,
-    data: *const u8,
-    dict: *const CSiftGranuleDict,
-}
-impl WideKeyMeta {
-    #[inline(always)]
-    fn from_vec(kv: &CSiftVec) -> Self {
-        Self {
-            vtype: kv.r#type,
-            all_valid: kv.all_valid,
-            valid: kv.valid.cast_const(),
-            data: kv.data.cast_const().cast::<u8>(),
-            dict: kv.dict.cast::<CSiftGranuleDict>(),
-        }
-    }
-    #[inline(always)]
-    unsafe fn is_valid(&self, r: usize) -> bool {
-        self.all_valid || ((unsafe { *self.valid.add(r >> 6) } >> (r & 63)) & 1) != 0
-    }
-    #[inline(always)]
-    unsafe fn int_at(&self, r: usize) -> i64 {
-        unsafe {
-            match self.vtype {
-                SVEC_I32 => i64::from(ptr::read_unaligned(self.data.cast::<i32>().add(r))),
-                SVEC_BOOL => i64::from(*self.data.add(r)),
-                _ => ptr::read_unaligned(self.data.cast::<i64>().add(r)),
-            }
-        }
-    }
-}
 pub unsafe fn sift_pack_plan(
     width: *const u8,
     sign: *const bool,
@@ -204,15 +170,27 @@ pub unsafe fn sift_pack_batch(
         )
     };
     let nk = spec.nk as usize;
+    let max_row = sel_s
+        .iter()
+        .copied()
+        .map(usize::from)
+        .max()
+        .map_or(0, |m| m + 1);
+    let mut views = [None; SIFT_PACK_MAX_KEYS];
+    for i in 0..nk {
+        views[i] = Some(unsafe { VecView::with_len(&*kvs[i], max_row) });
+    }
     for k in 0..n_u {
         let mut x = [0i64; SIFT_PACK_MAX_KEYS];
         let mut nulls = 0u64;
         let r = usize::from(sel_s[k]);
         for (i, xi) in x.iter_mut().enumerate().take(nk) {
-            let (valid, val) = unsafe {
-                let v = &*kvs[i];
-                let valid = vec_is_valid(v, r);
-                (valid, if valid { vec_int_at(v, r) } else { 0 })
+            let (valid, val) = match views[i] {
+                Some(v) => {
+                    let valid = v.is_valid(r);
+                    (valid, if valid { v.int_at(r) } else { 0 })
+                }
+                None => (false, 0),
             };
             *xi = val;
             nulls |= u64::from(!valid) << i;
@@ -287,57 +265,56 @@ pub unsafe fn sift_wide_batch_free(wb: *mut CSiftWideBatch) {
 fn append_dict32_code(
     b: &mut CSiftWideBatch,
     at: &mut usize,
-    kv: &CSiftVec,
+    kv: &VecView<'_>,
     code: usize,
 ) -> Result<(), SiftError> {
-    let (src, slen) = unsafe {
-        let d = &*kv.dict.cast::<CSiftGranuleDict>();
-        let off0 = *d.off.add(code) as usize;
-        (
-            d.bytes.cast::<u8>().add(off0),
-            (*d.off.add(code + 1) as usize - off0) as u32,
-        )
-    };
+    let bytes = kv.dict().map_or(&[][..], |d| d.entry(code));
     let (mut buf, mut cap) = (b.buf, b.cap);
-    unsafe { write_len_bytes(b, &mut buf, &mut cap, at, src, slen) }
+    unsafe {
+        write_len_bytes(
+            b,
+            &mut buf,
+            &mut cap,
+            at,
+            bytes.as_ptr(),
+            bytes.len() as u32,
+        )
+    }
 }
 unsafe fn upsert_strview_pass(
     ht: *mut CSiftSaltedHT,
-    sel: *const u16,
-    valid: *const u64,
-    views: *const CSiftStrView,
-    hash: *mut u64,
-    slots: *mut *mut CSiftAggSlot64,
-    n_usize: usize,
+    v: &VecView<'_>,
+    sel: &[u16],
+    hash: &mut [u64],
+    slots: &mut [*mut CSiftAggSlot64],
     null_hash: Option<u64>,
 ) -> Result<(), SiftError> {
+    let views = v.strviews();
     unsafe {
-        for k in 0..n_usize {
-            let r = usize::from(*sel.add(k));
-            let is_null = !valid.is_null() && (((*valid.add(r >> 6)) >> (r & 63)) & 1) == 0;
+        for (k, &r16) in sel.iter().enumerate() {
+            let r = usize::from(r16);
+            let is_null = !v.is_valid(r);
             if is_null && let Some(nh) = null_hash {
-                *hash.add(k) = nh;
+                hash[k] = nh;
             }
             let mut found = false;
             let mut slot = ptr::null_mut();
-            {
-                let hk = *hash.add(k);
-                if is_null {
-                    ht_probe_insert(
-                        &mut *ht,
-                        hk,
-                        InsertKey::Wide(ptr::null(), 0, ptr::null(), 0, 1),
-                        true,
-                        &mut found,
-                        &mut slot,
-                    )
-                } else {
-                    let sv = &*views.add(r);
-                    let bytes = sv.as_bytes();
-                    upsert_lenpfx_lazy(ht, hk, bytes.as_ptr().cast(), sv.len, &mut found, &mut slot)
-                }
+            let hk = hash[k];
+            if is_null {
+                ht_probe_insert(
+                    &mut *ht,
+                    hk,
+                    InsertKey::Wide(ptr::null(), 0, ptr::null(), 0, 1),
+                    true,
+                    &mut found,
+                    &mut slot,
+                )
+            } else {
+                let sv = &views[r];
+                let bytes = sv.as_bytes();
+                upsert_lenpfx_lazy(ht, hk, bytes.as_ptr().cast(), sv.len, &mut found, &mut slot)
             }?;
-            *slots.add(k) = slot;
+            slots[k] = slot;
         }
         Ok(())
     }
@@ -382,27 +359,17 @@ unsafe fn append_meta_key(
     buf: &mut *mut u8,
     cap: &mut usize,
     at: &mut usize,
-    m: &WideKeyMeta,
+    v: &VecView<'_>,
     r: usize,
 ) -> Result<(), SiftError> {
     unsafe {
-        if m.vtype == SVEC_DICT32 {
-            let (src, slen) = {
-                let d = &*m.dict;
-                let code = ptr::read_unaligned(m.data.cast::<u32>().add(r)) as usize;
-                let off0 = *d.off.add(code) as usize;
-                let off1 = *d.off.add(code + 1) as usize;
-                (d.bytes.cast::<u8>().add(off0), (off1 - off0) as u32)
-            };
-            return write_len_bytes(b, buf, cap, at, src, slen);
-        }
-        if m.vtype == SVEC_STRVIEW {
-            let s = &*m.data.cast::<CSiftStrView>().add(r);
-            return write_len_bytes(b, buf, cap, at, s.as_bytes().as_ptr(), s.len);
+        if v.ty() == SVEC_DICT32 || v.ty() == SVEC_STRVIEW {
+            let bytes = v.str_at(r);
+            return write_len_bytes(b, buf, cap, at, bytes.as_ptr(), bytes.len() as u32);
         }
         let need = *at + 8;
         ensure_cached_room(b, buf, cap, need)?;
-        ptr::write_unaligned((*buf).add(*at).cast::<i64>(), m.int_at(r));
+        ptr::write_unaligned((*buf).add(*at).cast::<i64>(), v.int_at(r));
         *at = need;
         Ok(())
     }
@@ -438,51 +405,62 @@ pub(crate) unsafe fn wide_batch_build(
         let mut at = 0usize;
         let n_usize = usize::from(n);
         let nk_usize = nk as usize;
-        let mut storage = [core::mem::MaybeUninit::<WideKeyMeta>::uninit(); SIFT_AGG_MAX_KEYS];
+        let sel_s = crate::guard::opt_slice(sel, n_usize);
+        let max_row = sel_s
+            .iter()
+            .copied()
+            .map(usize::from)
+            .max()
+            .map_or(0, |m| m + 1);
+        let kidx_s = crate::guard::opt_slice(kidx, nk_usize);
+        let mut storage = [core::mem::MaybeUninit::<VecView<'_>>::uninit(); SIFT_AGG_MAX_KEYS];
         let mut all_fixed = true;
         let mut all_valid = true;
-        for i in 0..nk_usize {
-            let kv = &*(*keyvec.add(*kidx.add(i) as usize));
+        for (i, &ki) in kidx_s.iter().enumerate() {
+            let kv = &*(*keyvec.add(ki as usize));
             if kv.r#type == SVEC_DICT32 || kv.r#type == SVEC_STRVIEW {
                 all_fixed = false;
             }
             if !kv.all_valid {
                 all_valid = false;
             }
-            storage[i].write(WideKeyMeta::from_vec(kv));
+            storage[i].write(VecView::with_len(kv, max_row));
         }
-        let metas = crate::guard::opt_slice(storage.as_ptr().cast::<WideKeyMeta>(), nk_usize);
+        let metas = crate::guard::opt_slice(storage.as_ptr().cast::<VecView<'_>>(), nk_usize);
         let pre_need = n_usize.saturating_mul(nk_usize).saturating_mul(8);
         batch_room(b, pre_need)?;
         let (off_ptr, len_ptr, nulls_ptr, hash_ptr) = (b.off, b.len, b.nulls, b.hash);
+        let off_s = crate::guard::opt_slice_mut(off_ptr, n_usize);
+        let len_s = crate::guard::opt_slice_mut(len_ptr, n_usize);
+        let nulls_s = crate::guard::opt_slice_mut(nulls_ptr, n_usize);
         let (mut buf, mut cap) = (b.buf, b.cap);
         if all_fixed && all_valid {
             let row_bytes = nk_usize * 8;
-            for k in 0..n_usize {
-                let r = usize::from(*sel.add(k));
+            for (k, &r16) in sel_s.iter().enumerate() {
+                let r = usize::from(r16);
                 let start = at;
                 for m in metas {
                     ptr::write_unaligned(buf.add(at).cast::<i64>(), m.int_at(r));
                     at += 8;
                 }
-                *off_ptr.add(k) = start as u32;
-                *len_ptr.add(k) = row_bytes as u32;
-                *nulls_ptr.add(k) = 0;
+                off_s[k] = start as u32;
+                len_s[k] = row_bytes as u32;
+                nulls_s[k] = 0;
             }
         } else if all_valid {
-            for k in 0..n_usize {
-                let r = usize::from(*sel.add(k));
+            for (k, &r16) in sel_s.iter().enumerate() {
+                let r = usize::from(r16);
                 let start = at;
                 for m in metas {
                     append_meta_key(b, &mut buf, &mut cap, &mut at, m, r)?;
                 }
-                *off_ptr.add(k) = start as u32;
-                *len_ptr.add(k) = (at - start) as u32;
-                *nulls_ptr.add(k) = 0;
+                off_s[k] = start as u32;
+                len_s[k] = (at - start) as u32;
+                nulls_s[k] = 0;
             }
         } else {
-            for k in 0..n_usize {
-                let r = usize::from(*sel.add(k));
+            for (k, &r16) in sel_s.iter().enumerate() {
+                let r = usize::from(r16);
                 let start = at;
                 let mut nulls = 0u64;
                 for (i, m) in metas.iter().enumerate() {
@@ -495,18 +473,19 @@ pub(crate) unsafe fn wide_batch_build(
                         append_meta_key(b, &mut buf, &mut cap, &mut at, m, r)?;
                     }
                 }
-                *off_ptr.add(k) = start as u32;
-                *len_ptr.add(k) = (at - start) as u32;
-                *nulls_ptr.add(k) = nulls;
+                off_s[k] = start as u32;
+                len_s[k] = (at - start) as u32;
+                nulls_s[k] = nulls;
             }
         }
         if !sift_simd::agg::wide_batch_hash_hw(buf, off_ptr, len_ptr, nulls_ptr, hash_ptr, n_usize)
         {
+            let hash_s = crate::guard::opt_slice_mut(hash_ptr, n_usize);
             for k in 0..n_usize {
-                let start = *off_ptr.add(k) as usize;
-                let len = *len_ptr.add(k) as usize;
+                let start = off_s[k] as usize;
+                let len = len_s[k] as usize;
                 let bytes = crate::guard::opt_slice(buf.add(start), len);
-                *hash_ptr.add(k) = hash1(agg_hash_bytes(bytes) ^ *nulls_ptr.add(k));
+                hash_s[k] = hash1(agg_hash_bytes(bytes) ^ nulls_s[k]);
             }
         }
         Ok(())
@@ -530,30 +509,35 @@ unsafe fn wide_batch_upsert_loop<const USE_SIMD: bool>(
     // SAFETY: caller reserved `ht` for `n` rows so `ht.ctrl`/`ht.slots` do not reallocate,
     // and `b.{hash,off,len,nulls}` + `slots` are valid for `n` elements.
     unsafe {
+        let hashes = crate::guard::opt_slice(b.hash, n);
+        let offs = crate::guard::opt_slice(b.off, n);
+        let lens = crate::guard::opt_slice(b.len, n);
+        let null_s = crate::guard::opt_slice(b.nulls, n);
+        let slots_s = crate::guard::opt_slice_mut(slots, n);
         #[cfg(target_arch = "x86_64")]
         const PREFETCH_PROBE_AHEAD: usize = 12;
         #[cfg(target_arch = "x86_64")]
         const PREFETCH_KEY_AHEAD: usize = 4;
         #[cfg(target_arch = "x86_64")]
-        for p in 0..n.min(PREFETCH_PROBE_AHEAD) {
-            crate::hash::table::prefetch_probe(ht, *b.hash.add(p));
+        for &h in hashes.iter().take(PREFETCH_PROBE_AHEAD) {
+            crate::hash::table::prefetch_probe(ht, h);
         }
         for k in 0..n {
             #[cfg(target_arch = "x86_64")]
             {
                 if k + PREFETCH_PROBE_AHEAD < n {
-                    crate::hash::table::prefetch_probe(ht, *b.hash.add(k + PREFETCH_PROBE_AHEAD));
+                    crate::hash::table::prefetch_probe(ht, hashes[k + PREFETCH_PROBE_AHEAD]);
                 }
                 if k + PREFETCH_KEY_AHEAD < n {
-                    crate::hash::table::prefetch_wide_key(ht, *b.hash.add(k + PREFETCH_KEY_AHEAD));
+                    crate::hash::table::prefetch_wide_key(ht, hashes[k + PREFETCH_KEY_AHEAD]);
                 }
             }
             let mut found = false;
             let mut slot = ptr::null_mut();
-            let h = *b.hash.add(k);
-            let off = *b.off.add(k) as usize;
-            let len = *b.len.add(k);
-            let nulls = *b.nulls.add(k);
+            let h = hashes[k];
+            let off = offs[k] as usize;
+            let len = lens[k];
+            let nulls = null_s[k];
             ht_probe_insert_with::<false, USE_SIMD>(
                 ht,
                 h,
@@ -562,7 +546,7 @@ unsafe fn wide_batch_upsert_loop<const USE_SIMD: bool>(
                 &mut found,
                 &mut slot,
             )?;
-            *slots.add(k) = slot;
+            slots_s[k] = slot;
         }
         Ok(())
     }
@@ -653,14 +637,25 @@ pub(crate) unsafe fn wide_dict_upsert(
             return Ok(());
         }
         let nk_usize = nk as usize;
+        let n_usize = usize::from(n);
+        let kidx_s = crate::guard::opt_slice(kidx, nk_usize);
+        let sel_s = crate::guard::opt_slice(sel, n_usize);
+        let max_row = sel_s
+            .iter()
+            .copied()
+            .map(usize::from)
+            .max()
+            .map_or(0, |m| m + 1);
+        let mut kviews = [None; WIDE_DICT_KEYS];
         let mut has_dict = false;
-        for i in 0..nk_usize {
-            let t = (*(*keyvec.add(*kidx.add(i) as usize))).r#type;
-            if t == SVEC_DICT32 {
+        for (i, &ki) in kidx_s.iter().enumerate() {
+            let kv = &*(*keyvec.add(ki as usize));
+            if kv.r#type == SVEC_DICT32 {
                 has_dict = true;
-            } else if t == SVEC_STRVIEW {
+            } else if kv.r#type == SVEC_STRVIEW {
                 return Ok(());
             }
+            kviews[i] = Some(VecView::with_len(kv, max_row));
         }
         if !has_dict {
             return Ok(());
@@ -679,11 +674,12 @@ pub(crate) unsafe fn wide_dict_upsert(
             || dc.ht_lock_at != u64::from(htr.lock_at)
             || dc.nk != nk;
         if !reset {
-            for i in 0..nk_usize {
-                let kv = &*(*keyvec.add(*kidx.add(i) as usize));
-                if kv.r#type == SVEC_DICT32 {
-                    let kd = &*kv.dict.cast::<CSiftKeyDict>();
-                    let dbytes = *kd.d.off.add(kd.d.n as usize);
+            for (i, kv_opt) in kviews.iter().enumerate().take(nk_usize) {
+                if let Some(vv) = kv_opt
+                    && vv.ty() == SVEC_DICT32
+                {
+                    let kd = &*vv.raw().dict.cast::<CSiftKeyDict>();
+                    let dbytes = vv.dict().map_or(0, |d| d.bytes().len() as u32);
                     if kd.gen_id == 0
                         || dc.dgen[i] != kd.gen_id
                         || dc.dn[i] != kd.d.n
@@ -708,30 +704,34 @@ pub(crate) unsafe fn wide_dict_upsert(
             dc.ht_cap = u64::from(htr.capacity);
             dc.ht_lock_at = u64::from(htr.lock_at);
             dc.nk = nk;
-            for i in 0..nk_usize {
-                let kv = &*(*keyvec.add(*kidx.add(i) as usize));
-                if kv.r#type == SVEC_DICT32 {
-                    let kd = &*kv.dict.cast::<CSiftKeyDict>();
+            for (i, kv_opt) in kviews.iter().enumerate().take(nk_usize) {
+                if let Some(vv) = kv_opt
+                    && vv.ty() == SVEC_DICT32
+                {
+                    let kd = &*vv.raw().dict.cast::<CSiftKeyDict>();
                     dc.dgen[i] = kd.gen_id;
                     dc.dn[i] = kd.d.n;
-                    dc.dbytes[i] = *kd.d.off.add(kd.d.n as usize);
+                    dc.dbytes[i] = vv.dict().map_or(0, |d| d.bytes().len() as u32);
                 } else {
                     dc.dgen[i] = 0;
                 }
             }
         }
-        for k in 0..usize::from(n) {
-            let r = usize::from(*sel.add(k));
+        let hash_s = crate::guard::opt_slice_mut(hash, n_usize);
+        let slots_s = crate::guard::opt_slice_mut(slots, n_usize);
+        for (k, &r16) in sel_s.iter().enumerate() {
+            let r = usize::from(r16);
             let mut vals = [0u64; WIDE_DICT_KEYS];
             let mut nulls = 0u64;
             for (i, slot_val) in vals.iter_mut().enumerate().take(nk_usize) {
-                let kv = &*(*keyvec.add(*kidx.add(i) as usize));
-                if !vec_is_valid(kv, r) {
-                    nulls |= 1u64 << i;
-                } else if kv.r#type == SVEC_DICT32 {
-                    *slot_val = u64::from(ptr::read_unaligned(kv.data.cast::<u32>().add(r)));
-                } else {
-                    *slot_val = vec_int_at(kv, r) as u64;
+                if let Some(vv) = kviews[i] {
+                    if !vv.is_valid(r) {
+                        nulls |= 1u64 << i;
+                    } else if vv.ty() == SVEC_DICT32 {
+                        *slot_val = u64::from(vv.u32s()[r]);
+                    } else {
+                        *slot_val = vv.int_at(r) as u64;
+                    }
                 }
             }
             let ch = hash1(vals[0] ^ hash1(vals[1] ^ hash1(vals[2] ^ vals[3] ^ nulls)));
@@ -746,8 +746,8 @@ pub(crate) unsafe fn wide_dict_upsert(
                     break;
                 }
                 if e.nulls == nulls && e.k == vals {
-                    *slots.add(k) = e.slot;
-                    *hash.add(k) = e.hash;
+                    slots_s[k] = e.slot;
+                    hash_s[k] = e.hash;
                     cached = true;
                     break;
                 }
@@ -760,13 +760,14 @@ pub(crate) unsafe fn wide_dict_upsert(
                 if ((nulls >> i) & 1) != 0 {
                     continue;
                 }
-                let kv = &*(*keyvec.add(*kidx.add(i) as usize));
-                if kv.r#type == SVEC_DICT32 {
-                    append_dict32_code(b, &mut at, kv, val_i as usize)?;
-                } else {
-                    batch_room(b, at + 8)?;
-                    ptr::copy_nonoverlapping(val_i.to_ne_bytes().as_ptr(), b.buf.add(at), 8);
-                    at += 8;
+                if let Some(vv) = kviews[i] {
+                    if vv.ty() == SVEC_DICT32 {
+                        append_dict32_code(b, &mut at, &vv, val_i as usize)?;
+                    } else {
+                        batch_room(b, at + 8)?;
+                        ptr::copy_nonoverlapping(val_i.to_ne_bytes().as_ptr(), b.buf.add(at), 8);
+                        at += 8;
+                    }
                 }
             }
             let gh = hash1(hash_bytes(crate::guard::opt_slice(b.buf, at)) ^ nulls);
@@ -788,8 +789,8 @@ pub(crate) unsafe fn wide_dict_upsert(
                 slot,
                 epoch: dc.epoch,
             };
-            *slots.add(k) = slot;
-            *hash.add(k) = gh;
+            slots_s[k] = slot;
+            hash_s[k] = gh;
         }
         *handled_out = true;
         Ok(())
@@ -814,9 +815,19 @@ pub(crate) unsafe fn str_batch_upsert(
         sift_aggk_hash_str_batch(hash, views.cast(), valid, sel, n);
         let nh = null_key_hash();
         let n_usize = usize::from(n);
-        upsert_strview_pass(ht, sel, valid, views, hash, slots, n_usize, Some(nh))?;
+        let sel_s = crate::guard::opt_slice(sel, n_usize);
+        let max_row = sel_s
+            .iter()
+            .copied()
+            .map(usize::from)
+            .max()
+            .map_or(0, |m| m + 1);
+        let vv = VecView::with_len(v_ref, max_row);
+        let hash_s = crate::guard::opt_slice_mut(hash, n_usize);
+        let slots_s = crate::guard::opt_slice_mut(slots, n_usize);
+        upsert_strview_pass(ht, &vv, sel_s, hash_s, slots_s, Some(nh))?;
         if (*ht).gen_id != gen0 {
-            return upsert_strview_pass(ht, sel, valid, views, hash, slots, n_usize, None);
+            return upsert_strview_pass(ht, &vv, sel_s, hash_s, slots_s, None);
         }
         Ok(())
     }

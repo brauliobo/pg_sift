@@ -1,10 +1,10 @@
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
 use crate::abi::vec::{
-    CSiftStrView, SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128,
-    SVEC_STRVIEW,
+    SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW,
 };
 use crate::c::{sift_host_buffile_close, sift_host_free};
 use crate::common::{pg_alloc_bytes, pg_realloc_bytes};
+use crate::views::VecView;
 use crate::win::dict::{sift_win_dict_extra_bytes, sift_win_dict_reset};
 use crate::win::stream_abi::{
     CSiftWinBatch, CSiftWinFuncSpec, CSiftWinVal, CSiftWindowSpec, SWIN_NTH_VALUE,
@@ -109,7 +109,7 @@ pub unsafe fn frame_row_cell_ptr(row: *const u8, f: usize) -> *const FrameCell {
 pub unsafe fn frame_row_cell_ptr_mut(row: *mut u8, f: usize) -> *mut FrameCell {
     unsafe { row.add(16).cast::<FrameCell>().add(f) }
 }
-use crate::common::{vec_int_at, vec_is_nan as vec_nan_at, vec_is_valid as vec_valid_at};
+use crate::common::{vec_int_at, vec_is_valid as vec_valid_at};
 pub unsafe fn with_win_func_flags<R>(
     spec: *const CSiftWindowSpec,
     flag_of: impl Fn(&CSiftWinFuncSpec) -> bool,
@@ -344,34 +344,33 @@ unsafe fn read_arg_cell(
         if vp.is_null() {
             return Ok(());
         }
-        let v = &*vp;
+        let v = VecView::with_len(&*vp, r + 1);
         let cell = &mut *frame_row_cell_ptr_mut(fr, f);
-        if vec_nan_at(v, r) {
-            if v.r#type == SVEC_F64 {
+        if v.is_nan(r) {
+            if v.ty() == SVEC_F64 {
                 cell.arg = CSiftWinVal::from_f64(f64::NAN);
             } else {
                 cell.nan = true;
             }
             return Ok(());
         }
-        if !vec_valid_at(v, r) {
+        if !v.is_valid(r) {
             cell.null = true;
             return Ok(());
         }
-        match v.r#type {
+        match v.ty() {
             SVEC_I32 | SVEC_I64 | SVEC_BOOL | SVEC_NUM64 => {
-                cell.arg = CSiftWinVal::from_i64(vec_int_at(v, r));
+                cell.arg = CSiftWinVal::from_i64(v.int_at(r));
             }
             SVEC_F64 => {
-                cell.arg =
-                    CSiftWinVal::from_f64(core::ptr::read_unaligned(v.data.cast::<f64>().add(r)));
+                cell.arg = CSiftWinVal::from_f64(v.f64s()[r]);
             }
             SVEC_NUM128 => {
-                let raw = *v.data.cast::<[u64; 2]>().add(r);
+                let raw = v.wide_raws()[r];
                 cell.arg = CSiftWinVal { raw };
             }
             SVEC_STRVIEW => {
-                let sv = &*v.data.cast::<CSiftStrView>().add(r);
+                let sv = &v.strviews()[r];
                 let p = sv.as_ptr();
                 let ff = &mut *fb.func.add(f);
                 if !fb.spilled && ff.use_dict {
@@ -397,7 +396,7 @@ unsafe fn read_arg_cell(
                 }
             }
             SVEC_DATUM => {
-                let d = core::ptr::read_unaligned(v.data.cast::<u64>().add(r));
+                let d = v.u64s()[r];
                 let ff = &*fb.func.add(f);
                 let dst_cx = if fb.spilled { fb.emit_cx } else { fb.part_cx };
                 let mut copied = 0u64;
@@ -425,13 +424,13 @@ unsafe fn arg_cell_bytes(
         if vp.is_null() {
             return Ok(0);
         }
-        let v = &*vp;
-        if vec_nan_at(v, r) || !vec_valid_at(v, r) {
+        let v = VecView::with_len(&*vp, r + 1);
+        if v.is_nan(r) || !v.is_valid(r) {
             return Ok(0);
         }
         let ff = &*fb.func.add(f);
-        if v.r#type == SVEC_STRVIEW {
-            let sv = &*v.data.cast::<CSiftStrView>().add(r);
+        if v.ty() == SVEC_STRVIEW {
+            let sv = &v.strviews()[r];
             let p = sv.as_ptr();
             return Ok(if ff.use_dict {
                 sift_win_dict_extra_bytes(&ff.dict, p, sv.len)
@@ -439,8 +438,8 @@ unsafe fn arg_cell_bytes(
                 (VARHDRSZ as u64) + u64::from(sv.len)
             });
         }
-        if v.r#type == SVEC_DATUM && !ff.typbyval {
-            let d = core::ptr::read_unaligned(v.data.cast::<u64>().add(r));
+        if v.ty() == SVEC_DATUM && !ff.typbyval {
+            let d = v.u64s()[r];
             let mut sz = 0usize;
             sift_r3_datum_size(d, ff.typbyval, ff.typlen, &mut sz)?;
             return Ok(sz as u64);

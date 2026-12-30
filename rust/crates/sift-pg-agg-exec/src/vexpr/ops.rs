@@ -1,5 +1,4 @@
 use crate::abi::vec::{SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW};
-use crate::shared::exec_abi_vec::CSiftVec;
 use crate::vexpr::kern::{
     CVexprFail, vx_abs_i32, vx_abs_i64, vx_add_f64, vx_add_i32, vx_add_i64, vx_div_f64, vx_div_i32,
     vx_div_i64, vx_mod_i32, vx_mod_i64, vx_mul_f64, vx_mul_i32, vx_mul_i64, vx_neg_i32, vx_neg_i64,
@@ -8,6 +7,7 @@ use crate::vexpr::kern::{
 use crate::vexpr::types::{
     CSiftVecOp, VEXPR_ADD, VEXPR_DIV, VEXPR_MOD, VEXPR_MUL, VEXPR_NEG, VEXPR_SUB,
 };
+use crate::views::VecView;
 use core::cmp::Ordering;
 use core::ffi::c_void;
 use core::ptr;
@@ -20,23 +20,12 @@ pub const fn ones(nw: usize, tail: u64, w: usize) -> u64 {
     if w + 1 == nw { tail } else { u64::MAX }
 }
 #[inline]
-pub unsafe fn vword(nw: usize, tail: u64, v: &CSiftVec, w: usize) -> u64 {
-    let m = ones(nw, tail, w);
-    if v.all_valid || v.valid.is_null() {
-        m
-    } else {
-        let word = unsafe { *v.valid.add(w) };
-        word & m
-    }
+pub fn vword(nw: usize, tail: u64, v: &VecView<'_>, w: usize) -> u64 {
+    v.valid_word(w, ones(nw, tail, w))
 }
 #[inline]
-pub unsafe fn nword(nw: usize, tail: u64, v: &CSiftVec, w: usize) -> u64 {
-    if v.nan.is_null() {
-        0
-    } else {
-        let word = unsafe { *v.nan.add(w) };
-        word & ones(nw, tail, w)
-    }
+pub fn nword(nw: usize, tail: u64, v: &VecView<'_>, w: usize) -> u64 {
+    v.nan_word(w, ones(nw, tail, w))
 }
 #[inline]
 pub const fn fail_live(row: i32, w: usize) -> u64 {
@@ -137,18 +126,16 @@ fn cmp_to_simd_op(cmp: i32) -> sift_simd::agg::CmpOp {
     }
 }
 fn eval_cmp_typed<T: Copy>(
-    a: &CSiftVec,
-    b: &CSiftVec,
-    bk: bool,
+    xs: &[T],
+    ys: Option<&[T]>,
     c: T,
-    n: usize,
     out: &mut [u64],
     mut pred: impl FnMut(T, T) -> bool,
 ) {
-    unsafe {
-        let xs = opt_slice(a.data.cast::<T>(), n);
-        let nw = n.div_ceil(64);
-        if bk {
+    let n = xs.len();
+    let nw = n.div_ceil(64);
+    match ys {
+        None => {
             for (wi, slot) in out[..nw].iter_mut().enumerate() {
                 let start = wi * 64;
                 let end = n.min(start + 64);
@@ -158,8 +145,8 @@ fn eval_cmp_typed<T: Copy>(
                 }
                 *slot = w;
             }
-        } else {
-            let ys = opt_slice(b.data.cast::<T>(), n);
+        }
+        Some(ys) => {
             for (wi, slot) in out[..nw].iter_mut().enumerate() {
                 let start = wi * 64;
                 let end = n.min(start + 64);
@@ -172,67 +159,63 @@ fn eval_cmp_typed<T: Copy>(
         }
     }
 }
-unsafe fn cast_lanes<S: Copy, D: Copy>(
-    src: *const u8,
-    dst: *mut u8,
-    n: usize,
-    mut f: impl FnMut(S) -> D,
-) {
-    unsafe {
-        let xs = opt_slice(src.cast::<S>(), n);
-        let ds = opt_slice_mut(dst.cast::<D>(), n);
-        for (d, &x) in ds.iter_mut().zip(xs) {
-            *d = f(x);
-        }
+fn cast_lanes<S: Copy, D: Copy>(xs: &[S], ds: &mut [D], mut f: impl FnMut(S) -> D) {
+    for (d, &x) in ds.iter_mut().zip(xs) {
+        *d = f(x);
     }
 }
-pub unsafe fn exec_cmp_vec(
+pub fn exec_cmp_vec(
     ty: u32,
     cmp: i32,
-    a: &CSiftVec,
-    b: &CSiftVec,
+    a: &VecView<'_>,
+    b: &VecView<'_>,
     bk: bool,
     op: &CSiftVecOp,
-    n: usize,
     out: &mut [u64; VEC_WORDS],
 ) {
     out.fill(0);
-    unsafe {
-        if bk {
-            let sop = cmp_to_simd_op(cmp);
-            match ty {
-                SVEC_I32 => {
-                    let xs = opt_slice(a.data.cast::<i32>(), n);
-                    sift_simd::agg::cmp_i32(out, xs, sop, op.imm.imm_i64 as i32);
-                    return;
-                }
-                SVEC_I64 | SVEC_NUM64 => {
-                    let xs = opt_slice(a.data.cast::<i64>(), n);
-                    sift_simd::agg::cmp_i64(out, xs, sop, op.imm.imm_i64);
-                    return;
-                }
-                SVEC_NUM128 => {}
-                _ => {
-                    let xs = opt_slice(a.data.cast::<f64>(), n);
-                    sift_simd::agg::cmp_f64(out, xs, sop, op.imm.imm_f64);
-                    return;
-                }
+    let (imm_i64, imm_f64) = unsafe { (op.imm.imm_i64, op.imm.imm_f64) };
+    if bk {
+        let sop = cmp_to_simd_op(cmp);
+        match ty {
+            SVEC_I32 => {
+                sift_simd::agg::cmp_i32(out, a.i32s(), sop, imm_i64 as i32);
+                return;
+            }
+            SVEC_I64 | SVEC_NUM64 => {
+                sift_simd::agg::cmp_i64(out, a.i64s(), sop, imm_i64);
+                return;
+            }
+            SVEC_NUM128 => {}
+            _ => {
+                sift_simd::agg::cmp_f64(out, a.f64s(), sop, imm_f64);
+                return;
             }
         }
-        match ty {
-            SVEC_I32 => eval_cmp_typed(a, b, bk, op.imm.imm_i64 as i32, n, out, |x, y| {
+    }
+    match ty {
+        SVEC_I32 => eval_cmp_typed(
+            a.i32s(),
+            (!bk).then(|| b.i32s()),
+            imm_i64 as i32,
+            out,
+            |x, y| cmp_ord(cmp, x.cmp(&y)),
+        ),
+        SVEC_I64 | SVEC_NUM64 => {
+            eval_cmp_typed(a.i64s(), (!bk).then(|| b.i64s()), imm_i64, out, |x, y| {
                 cmp_ord(cmp, x.cmp(&y))
-            }),
-            SVEC_I64 | SVEC_NUM64 => eval_cmp_typed(a, b, bk, op.imm.imm_i64, n, out, |x, y| {
-                cmp_ord(cmp, x.cmp(&y))
-            }),
-            SVEC_NUM128 => eval_cmp_typed(a, b, bk, i128::from(op.imm.imm_i64), n, out, |x, y| {
-                cmp_ord(cmp, x.cmp(&y))
-            }),
-            _ => eval_cmp_typed(a, b, bk, op.imm.imm_f64, n, out, |x, y| {
-                cmp_i32_res(cmp, f8_cmp(x, y))
-            }),
+            })
         }
+        SVEC_NUM128 => eval_cmp_typed(
+            a.i128s(),
+            (!bk).then(|| b.i128s()),
+            i128::from(imm_i64),
+            out,
+            |x, y| cmp_ord(cmp, x.cmp(&y)),
+        ),
+        _ => eval_cmp_typed(a.f64s(), (!bk).then(|| b.f64s()), imm_f64, out, |x, y| {
+            cmp_i32_res(cmp, f8_cmp(x, y))
+        }),
     }
 }
 pub unsafe fn exec_cast_values(
@@ -240,39 +223,46 @@ pub unsafe fn exec_cast_values(
     ty_to: u32,
     src: *const u8,
     dst: *mut u8,
-    a: &CSiftVec,
+    a: &VecView<'_>,
     scale_from: i32,
     n_usize: usize,
     nw: usize,
     tail: u64,
 ) {
+    #[inline]
+    unsafe fn cast_raw<S: Copy, D: Copy>(
+        src: *const u8,
+        dst: *mut u8,
+        n: usize,
+        f: impl FnMut(S) -> D,
+    ) {
+        unsafe {
+            cast_lanes(
+                opt_slice(src.cast::<S>(), n),
+                opt_slice_mut(dst.cast::<D>(), n),
+                f,
+            )
+        }
+    }
     unsafe {
         match (ty, ty_to) {
-            (SVEC_I32, SVEC_I64 | SVEC_NUM64) => {
-                cast_lanes::<i32, i64>(src.cast(), dst.cast(), n_usize, i64::from)
-            }
-            (SVEC_I32, SVEC_F64) => {
-                cast_lanes::<i32, f64>(src.cast(), dst.cast(), n_usize, f64::from)
-            }
-            (SVEC_I64, SVEC_F64) => {
-                cast_lanes::<i64, f64>(src.cast(), dst.cast(), n_usize, |x| x as f64)
-            }
-            (SVEC_I32, SVEC_NUM128) => {
-                cast_lanes::<i32, i128>(src.cast(), dst.cast(), n_usize, i128::from)
-            }
+            (SVEC_I32, SVEC_I64 | SVEC_NUM64) => cast_raw::<i32, i64>(src, dst, n_usize, i64::from),
+            (SVEC_I32, SVEC_F64) => cast_raw::<i32, f64>(src, dst, n_usize, f64::from),
+            (SVEC_I64, SVEC_F64) => cast_raw::<i64, f64>(src, dst, n_usize, |x| x as f64),
+            (SVEC_I32, SVEC_NUM128) => cast_raw::<i32, i128>(src, dst, n_usize, i128::from),
             (SVEC_I64 | SVEC_NUM64, SVEC_NUM128) => {
-                cast_lanes::<i64, i128>(src.cast(), dst.cast(), n_usize, i128::from)
+                cast_raw::<i64, i128>(src, dst, n_usize, i128::from)
             }
             (SVEC_NUM64, SVEC_F64) => {
                 let div = pow10_f64(scale_from);
-                cast_lanes::<i64, f64>(src.cast(), dst.cast(), n_usize, |x| (x as f64) / div)
+                cast_raw::<i64, f64>(src, dst, n_usize, |x| (x as f64) / div);
             }
             _ => {
                 let div = pow10_f64(scale_from);
-                cast_lanes::<i128, f64>(src.cast(), dst.cast(), n_usize, |x| (x as f64) / div)
+                cast_raw::<i128, f64>(src, dst, n_usize, |x| (x as f64) / div);
             }
         }
-        if ty_to == SVEC_F64 && !a.nan.is_null() {
+        if ty_to == SVEC_F64 && a.nan().is_some() {
             let ds = opt_slice_mut(dst.cast::<f64>(), n_usize);
             for (i, slot) in ds.iter_mut().enumerate() {
                 if ((nword(nw, tail, a, i >> 6) >> (i & 63)) & 1) != 0 {
@@ -282,34 +272,28 @@ pub unsafe fn exec_cast_values(
         }
     }
 }
-pub unsafe fn exec_arith_i128(
+pub fn exec_arith_i128(
     op_code: u8,
-    dst: *mut u8,
-    a: *const c_void,
-    b: *const c_void,
+    o_s: &mut [i128],
+    x_s: &[i128],
+    y_s: Option<&[i128]>,
     bc: i128,
-    bk: bool,
-    n_usize: usize,
 ) {
-    unsafe {
-        let o_s = opt_slice_mut(dst.cast::<i128>(), n_usize);
-        let x_s = opt_slice(a.cast::<i128>(), n_usize);
-        for (i, &x) in x_s.iter().enumerate() {
-            let y = if bk { bc } else { *b.cast::<i128>().add(i) };
-            o_s[i] = match op_code {
-                VEXPR_ADD => x.wrapping_add(y),
-                VEXPR_SUB => x.wrapping_sub(y),
-                VEXPR_MUL => x.wrapping_mul(y),
-                VEXPR_NEG => 0i128.wrapping_sub(x),
-                _ => {
-                    if x < 0 {
-                        0i128.wrapping_sub(x)
-                    } else {
-                        x
-                    }
+    for (i, &x) in x_s.iter().enumerate() {
+        let y = y_s.map_or(bc, |ys| ys[i]);
+        o_s[i] = match op_code {
+            VEXPR_ADD => x.wrapping_add(y),
+            VEXPR_SUB => x.wrapping_sub(y),
+            VEXPR_MUL => x.wrapping_mul(y),
+            VEXPR_NEG => 0i128.wrapping_sub(x),
+            _ => {
+                if x < 0 {
+                    0i128.wrapping_sub(x)
+                } else {
+                    x
                 }
-            };
-        }
+            }
+        };
     }
 }
 pub unsafe fn exec_arith_i32(
@@ -379,8 +363,12 @@ pub unsafe fn exec_arith_f64(
             VEXPR_SUB => vx_sub_f64(o_p, x_p, y_p, c, bk, chk, n, fail),
             VEXPR_MUL => vx_mul_f64(o_p, x_p, y_p, c, bk, chk, n, fail),
             VEXPR_DIV => vx_div_f64(o_p, x_p, y_p, c, bk, chk, n, fail),
-            VEXPR_NEG => cast_lanes::<f64, f64>(x_p.cast(), o_p.cast(), n_usize, |x| -x),
-            _ => cast_lanes::<f64, f64>(x_p.cast(), o_p.cast(), n_usize, f64::abs),
+            VEXPR_NEG => cast_lanes(opt_slice(x_p, n_usize), opt_slice_mut(o_p, n_usize), |x| -x),
+            _ => cast_lanes(
+                opt_slice(x_p, n_usize),
+                opt_slice_mut(o_p, n_usize),
+                f64::abs,
+            ),
         }
     }
 }

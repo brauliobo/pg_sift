@@ -1,6 +1,8 @@
 use crate::abi::spec::{CSiftAggPipe, CSiftAggPipeGate};
 use crate::common::spec_nvec;
 use crate::shared::exec_abi_vec::CSiftVec;
+use crate::views::PipeView;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub fn sift_agg_gate_reads(g: &CSiftAggPipeGate) -> bool {
     let g = &*g;
     let mut reads = g.raise_groups
@@ -26,25 +28,29 @@ pub unsafe fn sift_rs_pipe_bind_cells(
         if p.njoined != 0 || !p.sink.is_null() || !p.rows.is_null() {
             return false;
         }
-        let spec = &*p.spec;
-        let nkeys = spec.nkeys as usize;
-        let nvec = spec_nvec(spec) as usize;
-        for i in 0..nkeys {
-            let s = *p.key_slot.add(i) as usize;
-            *p.keyvec.add(i) = *fact.add(s);
+        let pv = PipeView::new(p);
+        let Some(spec) = pv.spec() else {
+            return false;
+        };
+        let nkeys = spec.nkeys.max(0) as usize;
+        let nvec = spec_nvec(spec).max(0) as usize;
+        let fact_s = opt_slice(fact, pv.nfact());
+        let key_slots = pv.key_slots();
+        let arg_slots = pv.arg_slots(nvec);
+        let keyvec = opt_slice_mut(p.keyvec, nkeys);
+        for (dst, &s) in keyvec.iter_mut().zip(key_slots) {
+            *dst = fact_s[s as usize];
         }
-        for (j, &s) in sift_pg_base::guard::opt_slice(p.arg_slot, nvec)
-            .iter()
-            .enumerate()
-        {
-            *p.argvec.add(j) = if s < 0 {
+        let argvec = opt_slice_mut(p.argvec, nvec);
+        for (dst, &s) in argvec.iter_mut().zip(arg_slots) {
+            *dst = if s < 0 {
                 core::ptr::null_mut()
             } else {
-                *fact.add(s as usize)
+                fact_s[s as usize]
             };
         }
         if dist_agg >= 0 {
-            *p.argvec.add(dist_agg as usize) = dist_arg;
+            argvec[dist_agg as usize] = dist_arg;
         }
         true
     }

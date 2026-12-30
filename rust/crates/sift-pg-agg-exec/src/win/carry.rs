@@ -1,5 +1,5 @@
 use crate::consts::{DATEOID, FLOAT8OID, INT2OID, INT4OID};
-use crate::shared::exec_abi_vec::CSiftVec;
+use crate::views::VecView;
 use core::ffi::{c_int, c_void};
 use sift_agg_exec::win::carry::{WinCarryTable, win_carry_type_ok};
 /// C-ABI mirror of `SiftWinCarrySpec` (`src/agg/par/ffi.h`, size 32).
@@ -43,18 +43,12 @@ pub unsafe extern "C" fn sift_rs_win_carry_drop(p: *mut c_void) {
     }
 }
 #[inline]
-fn datum_at(typid: u32, v: &CSiftVec, r: usize) -> usize {
-    unsafe {
-        match typid {
-            INT2OID => {
-                (core::ptr::read_unaligned(v.data.cast::<i32>().add(r)) as i16 as u16) as usize
-            }
-            INT4OID | DATEOID => {
-                (core::ptr::read_unaligned(v.data.cast::<i32>().add(r)) as u32) as usize
-            }
-            FLOAT8OID => core::ptr::read_unaligned(v.data.cast::<f64>().add(r)).to_bits() as usize,
-            _ => core::ptr::read_unaligned(v.data.cast::<i64>().add(r)) as usize,
-        }
+fn datum_at(typid: u32, v: &VecView<'_>, r: usize) -> usize {
+    match typid {
+        INT2OID => (v.i32s()[r] as i16 as u16) as usize,
+        INT4OID | DATEOID => (v.i32s()[r] as u32) as usize,
+        FLOAT8OID => v.f64s()[r].to_bits() as usize,
+        _ => v.i64s()[r] as usize,
     }
 }
 pub unsafe fn sift_rs_win_carry_put(p: *mut WinCarryTable, b: *const CSiftAggBatch) {
@@ -100,11 +94,11 @@ pub unsafe fn sift_rs_win_carry_put(p: *mut WinCarryTable, b: *const CSiftAggBat
                 (spill_vals.as_mut_slice(), spill_nulls.as_mut_slice())
             };
             for i in 0..nvars {
-                let v = &*col_ptr.add(c.col_slots()[i]);
-                let valid = crate::common::vec_is_valid(v, r);
+                let v = VecView::with_len(&*col_ptr.add(c.col_slots()[i]), n_rows);
+                let valid = v.is_valid(r);
                 nulls_s[i] = !valid;
                 vals_s[i] = if valid {
-                    datum_at(c.typids()[i], v, r)
+                    datum_at(c.typids()[i], &v, r)
                 } else {
                     0
                 };

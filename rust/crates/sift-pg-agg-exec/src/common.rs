@@ -1,6 +1,5 @@
 use crate::abi::agg::CAggAcc;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
-use crate::abi::vec::{SVEC_BOOL, SVEC_I32};
 use crate::c::{sift_host_alloc, sift_host_free};
 use crate::consts::*;
 pub use crate::host::{sift_cache_delete_context, sift_cache_free};
@@ -186,6 +185,7 @@ pub unsafe fn aggk() -> &'static SiftAggKernels {
     unsafe { &*crate::vexpr::agg_kern::sift_aggk.load(core::sync::atomic::Ordering::Acquire) }
 }
 pub use crate::abi::vec::make_strview;
+pub use crate::views::{DictView, PipeView, SelView, VecView, VecViewMut};
 pub use sift_pg_base::guard::opt_slice;
 #[inline]
 pub const fn agg_class_of_oid(typid: u32) -> u32 {
@@ -256,25 +256,15 @@ pub fn f8_takes(x: f64, cur: f64, is_min: bool) -> bool {
 }
 #[inline]
 pub unsafe fn vec_int_at(v: &CSiftVec, r: usize) -> i64 {
-    unsafe {
-        match v.r#type {
-            SVEC_I32 => i64::from(ptr::read_unaligned(v.data.cast::<i32>().add(r))),
-            SVEC_BOOL => i64::from(*v.data.cast::<u8>().add(r)),
-            _ => ptr::read_unaligned(v.data.cast::<i64>().add(r)),
-        }
-    }
+    unsafe { VecView::with_len(v, r + 1) }.int_at(r)
 }
 #[inline]
 pub unsafe fn vec_is_valid(v: &CSiftVec, r: usize) -> bool {
-    if v.all_valid || v.valid.is_null() {
-        true
-    } else {
-        ((unsafe { *v.valid.add(r >> 6) } >> (r & 63)) & 1) != 0
-    }
+    unsafe { VecView::with_len(v, r + 1) }.is_valid(r)
 }
 #[inline]
 pub unsafe fn vec_is_nan(v: &CSiftVec, r: usize) -> bool {
-    !v.nan.is_null() && ((unsafe { *v.nan.add(r >> 6) } >> (r & 63)) & 1) != 0
+    unsafe { VecView::with_len(v, r + 1) }.is_nan(r)
 }
 #[inline]
 pub fn batch_sel_all(n: u16) -> crate::abi::vec::CSiftBatchSel {

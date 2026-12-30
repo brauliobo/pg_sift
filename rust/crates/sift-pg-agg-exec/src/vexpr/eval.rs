@@ -23,6 +23,7 @@ use crate::vexpr::types::{
     VEXPR_SKIP_IF_EMPTY, VEXPR_STR_CONCAT, VEXPR_STR_MATCH, VEXPR_STR_SUBSTR, VEXPR_STR_UNARY,
     VEXPR_SUB,
 };
+use crate::views::{VecView, VecViewMut};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -120,34 +121,34 @@ fn own_reg(c: &mut CSiftVexprCtx, reg: usize, ty: u32, scale: i16, n: u16) -> *m
     c.own[reg] = true;
     &mut c.regs[reg]
 }
-unsafe fn put_nan(
+fn put_nan(
     c: &mut CSiftVexprCtx,
     nw: usize,
     tail: u64,
     dst: usize,
-    a: &CSiftVec,
-    m: *const u64,
+    a: &VecView<'_>,
+    m: Option<&[u64]>,
 ) {
-    unsafe {
-        if a.nan.is_null() && (m.is_null() || c.regs[dst].nan.is_null()) {
-            if m.is_null() {
-                c.regs[dst].nan = ptr::null();
-            }
-            return;
+    if a.nan().is_none() && (m.is_none() || c.regs[dst].nan.is_null()) {
+        if m.is_none() {
+            c.regs[dst].nan = ptr::null();
         }
-        let d_copy = c.regs[dst];
-        for w in 0..nw {
-            let an = nword(nw, tail, a, w);
-            c.nan[dst][w] = if m.is_null() {
-                an
-            } else {
-                let dn = nword(nw, tail, &d_copy, w);
-                let mw = *m.add(w);
-                (dn & !mw) | (an & mw)
-            };
-        }
-        c.regs[dst].nan = c.nan[dst].as_ptr();
+        return;
     }
+    let d_copy = c.regs[dst];
+    let d_view = unsafe { VecView::with_len(&d_copy, a.len()) };
+    for w in 0..nw {
+        let an = nword(nw, tail, a, w);
+        c.nan[dst][w] = match m {
+            None => an,
+            Some(mw_s) => {
+                let dn = nword(nw, tail, &d_view, w);
+                let mw = mw_s[w];
+                (dn & !mw) | (an & mw)
+            }
+        };
+    }
+    c.regs[dst].nan = c.nan[dst].as_ptr();
 }
 fn alloc_bufs(c: &mut CSiftVexprCtx, reg_bytes: usize) -> Result<(), SiftError> {
     unsafe {
@@ -221,9 +222,9 @@ pub(super) unsafe fn begin(
     } else {
         (1u64 << (n & 63)) - 1
     };
-    for w in 0..nw {
+    let act_s = unsafe { opt_slice(active, nw) };
+    for (w, &act_w) in act_s.iter().enumerate() {
         let mask_w = ones(nw, tail, w);
-        let act_w = unsafe { *active.add(w) };
         ctx.m[0].v[w] = act_w & mask_w;
         ctx.m[0].k[w] = mask_w;
     }
@@ -235,31 +236,36 @@ pub(super) unsafe fn begin(
     Ok(run)
 }
 pub unsafe fn sift_rs_vexpr_cmp_finish(ctx: &mut CSiftVexprCtx, o: &CSiftVecOp, r: &CSiftVexprRun) {
-    unsafe {
-        let a = ctx.regs[o.a as usize];
-        let bk = (o.flags & VEXPR_FLAG_CONST_B) != 0;
-        let b = if bk { a } else { ctx.regs[o.b as usize] };
-        let m = &mut ctx.m[o.dst as usize];
-        for w in 0..r.nw {
-            let (av, bv, an, bn) = (
-                vword(r.nw, r.tail, &a, w),
-                if bk {
-                    u64::MAX
-                } else {
-                    vword(r.nw, r.tail, &b, w)
-                },
-                nword(r.nw, r.tail, &a, w),
-                if bk { 0 } else { nword(r.nw, r.tail, &b, w) },
-            );
-            let known = av & bv;
-            let nan = (an & (bv | bn)) | (bn & (av | an));
-            m.k[w] = known | nan;
-            m.v[w] = (m.v[w] & known) | (nan_cmp(o.aux, an, bn) & nan);
-            if (o.flags & VEXPR_FLAG_DISTINCT) != 0 {
-                let ow = ones(r.nw, r.tail, w);
-                m.v[w] = ((av | an) | (bv | bn)) & !m.v[w] & ow;
-                m.k[w] = ow;
-            }
+    let n_u = usize::from(r.n);
+    let a = ctx.regs[o.a as usize];
+    let bk = (o.flags & VEXPR_FLAG_CONST_B) != 0;
+    let b = if bk { a } else { ctx.regs[o.b as usize] };
+    let av_view = unsafe { VecView::with_len(&a, n_u) };
+    let bv_view = unsafe { VecView::with_len(&b, n_u) };
+    let m = &mut ctx.m[o.dst as usize];
+    for w in 0..r.nw {
+        let (av, bv, an, bn) = (
+            vword(r.nw, r.tail, &av_view, w),
+            if bk {
+                u64::MAX
+            } else {
+                vword(r.nw, r.tail, &bv_view, w)
+            },
+            nword(r.nw, r.tail, &av_view, w),
+            if bk {
+                0
+            } else {
+                nword(r.nw, r.tail, &bv_view, w)
+            },
+        );
+        let known = av & bv;
+        let nan = (an & (bv | bn)) | (bn & (av | an));
+        m.k[w] = known | nan;
+        m.v[w] = (m.v[w] & known) | (nan_cmp(o.aux, an, bn) & nan);
+        if (o.flags & VEXPR_FLAG_DISTINCT) != 0 {
+            let ow = ones(r.nw, r.tail, w);
+            m.v[w] = ((av | an) | (bv | bn)) & !m.v[w] & ow;
+            m.k[w] = ow;
         }
     }
 }
@@ -326,6 +332,7 @@ pub unsafe fn sift_rs_vexpr_step(
                         continue;
                     }
                     let a = ctx.regs[oa];
+                    let av = VecView::with_len(&a, n_usize);
                     let d_ptr = own_reg(ctx, dst, ty, op.scale, n);
                     ptr::copy_nonoverlapping(
                         a.data.cast::<u8>(),
@@ -335,17 +342,16 @@ pub unsafe fn sift_rs_vexpr_step(
                     (*d_ptr).all_valid = a.all_valid;
                     if a.all_valid {
                         (*d_ptr).valid = ptr::null_mut();
-                    } else {
-                        for w in 0..nw {
-                            ctx.valid[dst][w] = *a.valid.add(w);
-                        }
+                    } else if let Some(av_w) = av.valid() {
+                        ctx.valid[dst][..nw].copy_from_slice(&av_w[..nw]);
                     }
-                    put_nan(ctx, nw, tail, dst, &a, ptr::null());
+                    put_nan(ctx, nw, tail, dst, &av, None);
                 }
                 VEXPR_BLEND => {
                     let s = ctx.regs[oa];
+                    let sv_view = VecView::with_len(&s, n_usize);
                     let m_bits = ctx.m[oc].v;
-                    put_nan(ctx, nw, tail, dst, &s, m_bits.as_ptr());
+                    put_nan(ctx, nw, tail, dst, &sv_view, Some(&m_bits[..nw]));
                     if ctx.regs[dst].all_valid {
                         ctx.regs[dst].valid = ctx.valid[dst].as_mut_ptr();
                         for w in 0..nw {
@@ -354,10 +360,10 @@ pub unsafe fn sift_rs_vexpr_step(
                         ctx.regs[dst].all_valid = false;
                     }
                     for (w, &mw) in m_bits.iter().enumerate().take(nw) {
-                        let sv = vword(nw, tail, &s, w);
+                        let sv = vword(nw, tail, &sv_view, w);
                         ctx.valid[dst][w] = (ctx.valid[dst][w] & !mw) | (sv & mw);
                     }
-                    let (d_data, s_data) = (ctx.regs[dst].data, s.data);
+                    let mut d_view = VecViewMut::with_len(&mut ctx.regs[dst], n_usize);
                     let mask = &m_bits[..nw];
                     #[inline]
                     fn blend_lanes<T: Copy>(dst: &mut [T], src: &[T], mask: &[u64]) {
@@ -373,31 +379,26 @@ pub unsafe fn sift_rs_vexpr_step(
                         }
                     }
                     match ty {
-                        SVEC_I32 => blend_lanes(
-                            opt_slice_mut(d_data.cast::<i32>(), n_usize),
-                            opt_slice(s_data.cast::<i32>(), n_usize),
-                            mask,
-                        ),
-                        SVEC_NUM128 | SVEC_STRVIEW => blend_lanes(
-                            opt_slice_mut(d_data.cast::<[u64; 2]>(), n_usize),
-                            opt_slice(s_data.cast::<[u64; 2]>(), n_usize),
-                            mask,
-                        ),
-                        _ => blend_lanes(
-                            opt_slice_mut(d_data.cast::<u64>(), n_usize),
-                            opt_slice(s_data.cast::<u64>(), n_usize),
-                            mask,
-                        ),
+                        SVEC_I32 => blend_lanes(d_view.i32s_mut(), sv_view.i32s(), mask),
+                        SVEC_NUM128 | SVEC_STRVIEW => {
+                            blend_lanes(d_view.slice_mut::<[u64; 2]>(), sv_view.wide_raws(), mask)
+                        }
+                        _ => blend_lanes(d_view.u64s_mut(), sv_view.u64s(), mask),
                     }
                 }
                 VEXPR_CAST => {
                     let a = ctx.regs[oa];
+                    let av = VecView::with_len(&a, n_usize);
                     let to_datum = ty_to == SVEC_DATUM;
                     let nan_valid = to_datum || ty_to == SVEC_F64;
                     let d_ptr = own_reg(ctx, dst, ty_to, op.scale, n);
                     for w in 0..nw {
-                        let vw = vword(nw, tail, &a, w);
-                        let nw_b = if nan_valid { nword(nw, tail, &a, w) } else { 0 };
+                        let vw = vword(nw, tail, &av, w);
+                        let nw_b = if nan_valid {
+                            nword(nw, tail, &av, w)
+                        } else {
+                            0
+                        };
                         ctx.valid[dst][w] = vw | nw_b;
                     }
                     let all_v = a.all_valid && (!nan_valid || a.nan.is_null());
@@ -421,7 +422,7 @@ pub unsafe fn sift_rs_vexpr_step(
                     if to_datum {
                         let act_v = ctx.m[act].v;
                         for (w, &aw) in act_v.iter().enumerate().take(nw) {
-                            let present = vword(nw, tail, &a, w) | nword(nw, tail, &a, w);
+                            let present = vword(nw, tail, &av, w) | nword(nw, tail, &av, w);
                             r.chk[w] = aw & present;
                         }
                         r.src_a = a;
@@ -433,7 +434,7 @@ pub unsafe fn sift_rs_vexpr_step(
                         ty_to,
                         src.cast(),
                         (*d_ptr).data,
-                        &a,
+                        &av,
                         op.aux,
                         n_usize,
                         nw,
@@ -442,28 +443,26 @@ pub unsafe fn sift_rs_vexpr_step(
                 }
                 VEXPR_RESCALE => {
                     let a = ctx.regs[oa];
+                    let av = VecView::with_len(&a, n_usize);
                     let d_ptr = own_reg(ctx, dst, ty, op.scale, n);
                     for w in 0..nw {
-                        ctx.valid[dst][w] = vword(nw, tail, &a, w);
+                        ctx.valid[dst][w] = vword(nw, tail, &av, w);
                     }
                     (*d_ptr).all_valid = a.all_valid;
                     if a.all_valid {
                         (*d_ptr).valid = ptr::null_mut();
                     }
                     (*d_ptr).nan = a.nan;
+                    let mut dv = VecViewMut::with_len(&mut *d_ptr, n_usize);
                     if ty == SVEC_NUM64 {
                         let mul = pow10_i128(op.aux) as i64;
-                        let xs = opt_slice(a.data.cast::<i64>(), n_usize);
-                        let ds = opt_slice_mut((*d_ptr).data.cast::<i64>(), n_usize);
-                        for i in 0..n_usize {
-                            ds[i] = xs[i].wrapping_mul(mul);
+                        for (d, &x) in dv.i64s_mut().iter_mut().zip(av.i64s()) {
+                            *d = x.wrapping_mul(mul);
                         }
                     } else {
                         let mul = pow10_i128(op.aux);
-                        let xs = opt_slice(a.data.cast::<i128>(), n_usize);
-                        let ds = opt_slice_mut((*d_ptr).data.cast::<i128>(), n_usize);
-                        for i in 0..n_usize {
-                            ds[i] = xs[i].wrapping_mul(mul);
+                        for (d, &x) in dv.i128s_mut().iter_mut().zip(av.i128s()) {
+                            *d = x.wrapping_mul(mul);
                         }
                     }
                 }
@@ -472,6 +471,8 @@ pub unsafe fn sift_rs_vexpr_step(
                     let a = ctx.regs[oa];
                     let bk = (op.flags & VEXPR_FLAG_CONST_B) != 0;
                     let b = if bk { a } else { ctx.regs[ob] };
+                    let av = VecView::with_len(&a, n_usize);
+                    let bv = VecView::with_len(&b, n_usize);
                     let unary = op.op == VEXPR_NEG || op.op == VEXPR_ABS;
                     let all_v = a.all_valid && (bk || unary || b.all_valid);
                     let act_v = ctx.m[act].v;
@@ -479,25 +480,25 @@ pub unsafe fn sift_rs_vexpr_step(
                     if !a.nan.is_null() || (!bk && !unary && !b.nan.is_null()) {
                         for w in 0..nw {
                             ctx.nan[dst][w] = {
-                                let an = nword(nw, tail, &a, w);
+                                let an = nword(nw, tail, &av, w);
                                 if bk || unary {
                                     an
                                 } else {
-                                    let bn = nword(nw, tail, &b, w);
+                                    let bn = nword(nw, tail, &bv, w);
                                     (an | bn)
-                                        & (vword(nw, tail, &a, w) | an)
-                                        & (vword(nw, tail, &b, w) | bn)
+                                        & (vword(nw, tail, &av, w) | an)
+                                        & (vword(nw, tail, &bv, w) | bn)
                                 }
                             };
                         }
                         (*d_ptr).nan = ctx.nan[dst].as_ptr();
                     }
                     for (w, &aw) in act_v.iter().enumerate().take(nw) {
-                        let res = vword(nw, tail, &a, w)
+                        let res = vword(nw, tail, &av, w)
                             & if bk || unary {
                                 u64::MAX
                             } else {
-                                vword(nw, tail, &b, w)
+                                vword(nw, tail, &bv, w)
                             };
                         if !all_v {
                             ctx.valid[dst][w] = res;
@@ -548,14 +549,13 @@ pub unsafe fn sift_rs_vexpr_step(
                             );
                         }
                         SVEC_NUM128 => {
+                            let mut dv = VecViewMut::with_len(&mut *d_ptr, n_usize);
                             exec_arith_i128(
                                 op.op,
-                                (*d_ptr).data,
-                                a.data.cast_const().cast(),
-                                b.data.cast_const().cast(),
+                                dv.i128s_mut(),
+                                av.i128s(),
+                                (!bk).then(|| bv.i128s()),
                                 i128::from(op.imm.imm_i64),
-                                bk,
-                                n_usize,
                             );
                         }
                         SVEC_DATUM => {
@@ -593,18 +593,21 @@ pub unsafe fn sift_rs_vexpr_step(
                     if ty == SVEC_STRVIEW {
                         return VX_ACT_EXT_CMP_STR;
                     }
-                    exec_cmp_vec(ty, op.aux, &a, &b, bk, op, n_usize, &mut ctx.m[dst].v);
+                    let av = VecView::with_len(&a, n_usize);
+                    let bv = VecView::with_len(&b, n_usize);
+                    exec_cmp_vec(ty, op.aux, &av, &bv, bk, op, &mut ctx.m[dst].v);
                     sift_rs_vexpr_cmp_finish(&mut *ctx, &*op, &*r);
                 }
                 VEXPR_IN => {
                     let set = &*op.imm.set.cast::<CSiftInSet>();
                     let in_v = ctx.regs[oa];
+                    let in_view = VecView::with_len(&in_v, n_usize);
                     let act_v = ctx.m[act].v;
                     let neg = (op.flags & VEXPR_FLAG_NOT_IN) != 0;
                     for (w, &aw) in act_v.iter().enumerate().take(nw) {
                         let (valid, nan_w) = (
-                            aw & vword(nw, tail, &in_v, w),
-                            aw & nword(nw, tail, &in_v, w),
+                            aw & vword(nw, tail, &in_view, w),
+                            aw & nword(nw, tail, &in_view, w),
                         );
                         if set.empty {
                             ctx.m[dst].k[w] = aw;
@@ -626,25 +629,27 @@ pub unsafe fn sift_rs_vexpr_step(
                     }
                 }
                 VEXPR_IS_NULL | VEXPR_MASK_IN | VEXPR_MASK_CONST => {
+                    let minp_opt = if op.op == VEXPR_MASK_IN {
+                        let minp = &*inp.masks.add(op.aux as usize);
+                        let valid_s = (!minp.valid.is_null()).then(|| opt_slice(minp.valid, nw));
+                        let bits_s = opt_slice(minp.bits, nw);
+                        Some((valid_s, bits_s))
+                    } else {
+                        None
+                    };
+                    let reg_view =
+                        (op.op == VEXPR_IS_NULL).then(|| VecView::with_len(&ctx.regs[oa], n_usize));
                     for w in 0..nw {
                         let ow = ones(nw, tail, w);
                         if op.op == VEXPR_MASK_CONST {
                             ctx.m[dst].v[w] = if op.aux > 0 { ow } else { 0 };
                             ctx.m[dst].k[w] = if op.aux >= 0 { ow } else { 0 };
-                        } else if op.op == VEXPR_MASK_IN {
-                            {
-                                let minp = &*inp.masks.add(op.aux as usize);
-                                let known = (if minp.valid.is_null() {
-                                    u64::MAX
-                                } else {
-                                    *minp.valid.add(w)
-                                }) & ow;
-                                ctx.m[dst].k[w] = known;
-                                ctx.m[dst].v[w] = *minp.bits.add(w) & known;
-                            }
-                        } else {
-                            let reg = ctx.regs[oa];
-                            let valid = vword(nw, tail, &reg, w) | nword(nw, tail, &reg, w);
+                        } else if let Some((valid_s, bits_s)) = minp_opt {
+                            let known = valid_s.map_or(u64::MAX, |vs| vs[w]) & ow;
+                            ctx.m[dst].k[w] = known;
+                            ctx.m[dst].v[w] = bits_s[w] & known;
+                        } else if let Some(rv) = reg_view {
+                            let valid = vword(nw, tail, &rv, w) | nword(nw, tail, &rv, w);
                             ctx.m[dst].v[w] = if op.aux != 0 { valid } else { ow & !valid };
                             ctx.m[dst].k[w] = ow;
                         }
@@ -712,6 +717,7 @@ pub unsafe fn sift_rs_vexpr_step(
                 }
                 VEXPR_DATE_TRUNC | VEXPR_EXTRACT => {
                     let a = ctx.regs[oa];
+                    let av = VecView::with_len(&a, n_usize);
                     let d_ptr = own_reg(ctx, dst, ty_to, op.scale, n);
                     r.cal_src = source_of(
                         ctx.scratch,
@@ -723,7 +729,7 @@ pub unsafe fn sift_rs_vexpr_step(
                     );
                     let act_v = ctx.m[act].v;
                     for (w, &aw) in act_v.iter().enumerate().take(nw) {
-                        let vw = vword(nw, tail, &a, w);
+                        let vw = vword(nw, tail, &av, w);
                         ctx.valid[dst][w] = vw;
                         r.chk[w] = aw & vw;
                     }
@@ -746,6 +752,8 @@ pub unsafe fn sift_rs_vexpr_step(
                     } else {
                         ctx.m[ob]
                     };
+                    let rb_view = (op.op == VEXPR_ACT_NOTVALID)
+                        .then(|| VecView::with_len(&ctx.regs[ob], n_usize));
                     for w in 0..nw {
                         let x = match op.op {
                             VEXPR_ACT_COPY => a.v[w],
@@ -753,10 +761,9 @@ pub unsafe fn sift_rs_vexpr_step(
                             VEXPR_ACT_ANDN => a.v[w] & !b.v[w],
                             VEXPR_ACT_NOTFALSE => a.v[w] & (!b.k[w] | b.v[w]),
                             VEXPR_ACT_UNKNOWN => a.v[w] & !b.k[w],
-                            _ => {
-                                let rb = ctx.regs[ob];
-                                a.v[w] & !(vword(nw, tail, &rb, w) | nword(nw, tail, &rb, w))
-                            }
+                            _ => rb_view.map_or(0, |rbv| {
+                                a.v[w] & !(vword(nw, tail, &rbv, w) | nword(nw, tail, &rbv, w))
+                            }),
                         };
                         ctx.m[dst].v[w] = x;
                         ctx.m[dst].k[w] = ones(nw, tail, w);
@@ -768,9 +775,9 @@ pub unsafe fn sift_rs_vexpr_step(
             return VX_ACT_RAISE_FAIL;
         }
         if !p.out_is_bool {
-            let out_reg = &ctx.regs[p.out as usize];
+            let out_reg = VecView::with_len(&ctx.regs[p.out as usize], n_usize);
             for w in 0..nw {
-                if (nword(nw, tail, out_reg, w) & ctx.m[0].v[w] & fail_live(r.fail.row, w)) != 0 {
+                if (nword(nw, tail, &out_reg, w) & ctx.m[0].v[w] & fail_live(r.fail.row, w)) != 0 {
                     return VX_ACT_REFUSE_NAN;
                 }
             }

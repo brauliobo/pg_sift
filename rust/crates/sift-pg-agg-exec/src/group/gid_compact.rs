@@ -10,9 +10,11 @@ use crate::group::gid_fold::{
 };
 use crate::host::nan_mask;
 use crate::shared::exec_abi_vec::CSiftVec;
+use crate::views::VecView;
 use core::ffi::c_void;
 use core::ptr;
 use sift_agg_vexpr::group::{Acc, agg_nan_op_index, fsum_add};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::{SEL_SLACK, VEC_LEN};
 pub unsafe fn sift_rs_group_compact_gid_fold(
     c_raw: *mut CSiftCompact,
@@ -30,8 +32,15 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
             let g = &*g_raw.cast::<CSiftAggGroup>();
             (c_raw, g, &*g.spec)
         };
-        let (naggs, aggs) = (spec.naggs as usize, spec.agg);
+        let (naggs, aggs) = (
+            spec.naggs as usize,
+            opt_slice(spec.agg, spec.naggs as usize),
+        );
+        let words_s = opt_slice((*c).word, naggs);
+        let argvecs = opt_slice(argvec, naggs);
+        let fb_s = opt_slice_mut(fb_out, fb_cap);
         let gsel = g.sel.as_ptr();
+        let gsel_s = &g.sel[..usize::from(n)];
         let mut gid_buf = [0u32; VEC_LEN];
         let mut uniq_buf: [*mut c_void; VEC_LEN] = [ptr::null_mut(); VEC_LEN];
         let mut all_cnt_buf = [0i64; VEC_LEN];
@@ -57,14 +66,14 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
         let (uniq, all_cnt) = (&uniq_buf[..ng], &all_cnt_buf[..ng]);
         let exact_float = sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed);
         for j in 0..naggs {
-            let wo = (*(*c).word.add(j)) as i32;
+            let wo = words_s[j] as i32;
             if wo < 0 {
                 continue;
             }
             let wo_u = wo as usize;
-            let a = &*aggs.add(j);
+            let a = &aggs[j];
             let (kind, typid) = (a.kind, a.arg.typid);
-            let v_ptr = (*argvec.add(j)).cast_const();
+            let v_ptr = argvecs[j].cast_const();
             let v = &*v_ptr;
             let (sel_use, cnt_use, nv): (*const u16, &[i64], u16) = if v.all_valid {
                 (gsel, all_cnt, n)
@@ -101,29 +110,28 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
                 if !try_ok {
                     if !exact_float {
                         let nmask = nan_mask(agg_nan_op_index(kind, typid));
-                        let data = v.data.cast::<f64>();
-                        for k in 0..usize::from(nv) {
-                            {
-                                let r = usize::from(*sel_use.add(k));
-                                let bg = *gid_by_row.add(r) as usize;
-                                let acc_c =
-                                    &mut *uniq[bg].cast::<u64>().add(wo_u).cast::<CAggAcc>();
-                                let mut acc = Acc {
-                                    n: acc_c.n,
-                                    v0: acc_c.v0,
-                                    v1: acc_c.v1,
-                                    aux: acc_c.aux,
-                                };
-                                fsum_add(&mut acc, *data.add(r), nmask);
-                                acc.n += 1;
-                                acc_c.n = acc.n;
-                                acc_c.v0 = acc.v0;
-                                acc_c.v1 = acc.v1;
-                                acc_c.aux = acc.aux;
-                            }
+                        let sel_slice = opt_slice(sel_use, usize::from(nv));
+                        let vv = VecView::with_len(v, VEC_LEN);
+                        let data = vv.f64s();
+                        for &r16 in sel_slice {
+                            let r = usize::from(r16);
+                            let bg = gid_buf[r] as usize;
+                            let acc_c = &mut *uniq[bg].cast::<u64>().add(wo_u).cast::<CAggAcc>();
+                            let mut acc = Acc {
+                                n: acc_c.n,
+                                v0: acc_c.v0,
+                                v1: acc_c.v1,
+                                aux: acc_c.aux,
+                            };
+                            fsum_add(&mut acc, data[r], nmask);
+                            acc.n += 1;
+                            acc_c.n = acc.n;
+                            acc_c.v0 = acc.v0;
+                            acc_c.v1 = acc.v1;
+                            acc_c.aux = acc.aux;
                         }
                     } else if n_fb < fb_cap {
-                        *fb_out.add(n_fb) = CCompactFoldFallback {
+                        fb_s[n_fb] = CCompactFoldFallback {
                             agg_idx: j as i32,
                             wo,
                             is_f64_sum: true,
@@ -231,7 +239,7 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
                     }
                 }
             } else if n_fb < fb_cap {
-                *fb_out.add(n_fb) = CCompactFoldFallback {
+                fb_s[n_fb] = CCompactFoldFallback {
                     agg_idx: j as i32,
                     wo,
                     is_f64_sum: false,
@@ -241,12 +249,14 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
             }
         }
         if n_fb > 0 {
-            for k in 0..usize::from(n) {
-                let r = usize::from(*gsel.add(k));
-                *gid_out.add(r) = *gid_by_row.add(r);
+            let gid_out_s = opt_slice_mut(gid_out, VEC_LEN);
+            for &r16 in gsel_s {
+                let r = usize::from(r16);
+                gid_out_s[r] = gid_buf[r];
             }
-            for (i, &u) in uniq.iter().enumerate().take(ng) {
-                *uniq_out.add(i) = u.cast();
+            let uniq_out_s = opt_slice_mut(uniq_out, ng);
+            for (dst, &u) in uniq_out_s.iter_mut().zip(uniq) {
+                *dst = u.cast();
             }
         }
         n_fb

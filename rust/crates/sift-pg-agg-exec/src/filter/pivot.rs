@@ -1,5 +1,6 @@
 use crate::abi::vec::{CSiftBatchSel, host_alloc_in};
 use crate::c::sift_host_free;
+use crate::views::SelView;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -23,20 +24,13 @@ pub unsafe fn sift_batch_mask_copy(dst: *mut u64, bs: *const CSiftBatchSel) -> u
     if dst.is_null() || bs.is_null() {
         return 0;
     }
-    let (bs_ref, out) = unsafe { (&*bs, crate::guard::opt_slice_mut(dst, VEC_WORDS)) };
-    let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
-    let words = n_raw.div_ceil(64);
-    if words > 0 {
-        out[..words].copy_from_slice(&bs_ref.mask[..words]);
-        let rem = n_raw & 63;
-        if rem != 0 {
-            out[words - 1] &= (1u64 << rem) - 1;
-        }
-    }
-    if words < VEC_WORDS {
-        out[words..VEC_WORDS].fill(0);
-    }
-    words as u32
+    let (sel, out) = unsafe {
+        (
+            SelView::new(&*bs),
+            crate::guard::opt_slice_mut(dst, VEC_WORDS),
+        )
+    };
+    sel.copy_mask_to(out) as u32
 }
 pub unsafe fn sift_fmasks_create(cx: *mut HostMemCtx, nfilters: c_int) -> *mut CSiftFilterMasks {
     unsafe {
@@ -115,12 +109,12 @@ pub unsafe fn sift_fmasks_slice(m: *mut CSiftFilterMasks, bs: *const CSiftBatchS
             fm.sliced = true;
         }
         let nf = usize::try_from(fm.nfilters.max(0)).unwrap_or(0);
+        let base_all = crate::guard::opt_slice(fm.base_bits, total_words);
+        let bits_all = crate::guard::opt_slice_mut(fm.bits, total_words);
         for f in 0..nf {
             let off = f * VEC_WORDS;
-            let (src, dst) = (
-                crate::guard::opt_slice(fm.base_bits.add(off), VEC_WORDS),
-                crate::guard::opt_slice_mut(fm.bits.add(off), VEC_WORDS),
-            );
+            let src = &base_all[off..off + VEC_WORDS];
+            let dst = &mut bits_all[off..off + VEC_WORDS];
             for w in 0..words {
                 dst[w] = src[w] & fm.active[w];
             }
@@ -147,13 +141,15 @@ pub unsafe fn sift_fmasks_rows(m: *mut CSiftFilterMasks) -> *const u64 {
             let n_raw = usize::from(fm.n_raw).min(VEC_LEN);
             let words = n_raw.div_ceil(64);
             let nf = usize::try_from(fm.nfilters.max(0)).unwrap_or(0);
+            let bits = crate::guard::opt_slice(fm.bits, VEC_WORDS * nf.max(1));
+            let rows = crate::guard::opt_slice_mut(fm.rows, VEC_LEN);
             for w in 0..words {
                 let mut blk = [0u64; 64];
                 for (f, slot) in blk.iter_mut().enumerate().take(nf.min(64)) {
-                    *slot = *fm.bits.add(f * VEC_WORDS + w);
+                    *slot = bits[f * VEC_WORDS + w];
                 }
                 pivot_transpose64(&mut blk);
-                ptr::copy_nonoverlapping(blk.as_ptr(), fm.rows.add(w * 64), 64);
+                rows[w * 64..(w + 1) * 64].copy_from_slice(&blk);
             }
             fm.rows_valid = true;
         }
@@ -170,9 +166,9 @@ pub unsafe fn sift_fmasks_union_rows(
         if m.is_null() || bs.is_null() || out.is_null() {
             return;
         }
-        let (bs_ref, dst) = (&*bs, &mut *out);
-        let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
-        let words = n_raw.div_ceil(64);
+        let (sel, dst) = (SelView::new(&*bs), &mut *out);
+        let words = sel.words();
+        let src_mask = sel.mask();
         dst.mask.fill(0);
         let mut c = clauses;
         while c != 0 {
@@ -182,8 +178,9 @@ pub unsafe fn sift_fmasks_union_rows(
             if bits.is_null() {
                 continue;
             }
+            let b_slice = crate::guard::opt_slice(bits, words);
             for w in 0..words {
-                dst.mask[w] |= (*bits.add(w)) & bs_ref.mask[w];
+                dst.mask[w] |= b_slice[w] & src_mask[w];
             }
         }
         let mut active = 0u32;
@@ -191,7 +188,7 @@ pub unsafe fn sift_fmasks_union_rows(
             active += dst.mask[w].count_ones();
         }
         dst.n_active = active as u16;
-        dst.n_raw = bs_ref.n_raw;
+        dst.n_raw = sel.raw().n_raw;
         dst.all_active = dst.n_active == dst.n_raw;
         dst.has_sel = false;
     }

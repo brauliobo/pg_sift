@@ -6,19 +6,22 @@ use crate::scan::gather::{sift_gather_width, sift_vec_gather, sift_vec_gather_na
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::plan::abi_star::CSiftStarDim;
 use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
+use crate::views::PipeView;
 use core::mem::{align_of, size_of};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SSC_STR;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) unsafe fn batch_new(
     p: *mut CSiftAggPipe,
     own_from: i32,
 ) -> Result<*mut CSiftAggPipeBatch, SiftError> {
     unsafe {
-        let p = &*p;
-        let (cx, n) = (p.cx, p.nslots as usize);
+        let pv = PipeView::new(&*p);
+        let (cx, n) = (pv.raw().cx, pv.nslots());
+        let slot_types = pv.slot_types();
         let zero = |bytes: usize| allocate(cx, bytes.max(1), 8, true);
         let b = allocate(
             cx,
@@ -32,9 +35,10 @@ pub(crate) unsafe fn batch_new(
         (*b).valid = zero(bitmap)?.cast();
         (*b).nan = zero(bitmap)?.cast();
         (*b).data = zero(n * size_of::<*mut u8>())?.cast();
+        let data_s = opt_slice_mut((*b).data, n);
         for slot in own_from.max(0) as usize..n {
-            let width = sift_gather_width(*p.r#type.add(slot));
-            *(*b).data.add(slot) =
+            let width = sift_gather_width(slot_types[slot]);
+            data_s[slot] =
                 allocate(cx, VEC_LEN * width + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?.cast();
         }
         (*b).bs = &raw mut (*b).own;
@@ -70,19 +74,28 @@ pub unsafe fn sift_agg_pipe_gather_payload(
     n: u32,
 ) {
     unsafe {
-        let (p, dim_ref) = (&*p, &*dim);
+        let (pv, dim_ref) = (PipeView::new(&*p), &*dim);
         let b = &mut *b;
-        let xdim = &(*(*p.spec).ext).dim[d as usize];
+        let Some(ext) = pv.ext() else {
+            return;
+        };
+        let xdim = &ext.dim[d as usize];
         let npay = xdim.npay;
-        let pay_base = p.pay_slot[d as usize];
+        let pay_base = pv.raw().pay_slot[d as usize];
+        let nslots = pv.nslots();
+        let slot_types = pv.slot_types();
+        let slot_typlens = pv.slot_typlens();
+        let slot_typbyvals = pv.slot_typbyvals();
+        let data_s = opt_slice(b.data, nslots);
+        let vec_s = opt_slice_mut(b.vec, nslots);
         for c in 0..npay {
             let s = (pay_base + c) as usize;
             let valid = b.valid.add(s * VEC_WORDS);
-            let slot_type = *p.r#type.add(s);
-            let slot_data = *b.data.add(s);
+            let slot_type = slot_types[s];
+            let slot_data = data_s[s];
             let mut vec = CSiftVec {
                 data: slot_data.cast(),
-                valid: valid,
+                valid,
                 len: n as u16,
                 all_valid: false,
                 dense: true,
@@ -98,10 +111,10 @@ pub unsafe fn sift_agg_pipe_gather_payload(
             }
             if slot_type == SVEC_DATUM {
                 vec.typid = xdim.ptype[c as usize];
-                vec.typlen = *p.typlen.add(s);
-                vec.typbyval = *p.typbyval.add(s);
+                vec.typlen = slot_typlens[s];
+                vec.typbyval = slot_typbyvals[s];
             }
-            *b.vec.add(s) = vec;
+            vec_s[s] = vec;
         }
     }
 }
@@ -113,12 +126,15 @@ pub unsafe fn sift_agg_pipe_null_payload(
     n: u32,
 ) {
     unsafe {
-        let xdim = &(*(*(*p).spec).ext).dim[d as usize];
-        if xdim.npay == 0 {
+        let pv = PipeView::new(&*p);
+        let Some(ext) = pv.ext() else {
+            return;
+        };
+        if ext.dim[d as usize].npay == 0 {
             return;
         }
-        let dim_row = (*p).dim_row;
-        sift_pg_base::guard::opt_slice_mut(dim_row, n as usize).fill(0);
+        let dim_row = pv.raw().dim_row;
+        opt_slice_mut(dim_row, n as usize).fill(0);
         sift_agg_pipe_gather_payload(p, d, dim, b, dim_row, n);
     }
 }
@@ -132,13 +148,15 @@ pub unsafe fn sift_agg_pipe_pairs_of(
 ) {
     unsafe {
         let (p, b_ref) = (&*p, &*b);
-        for s in 0..(own.max(0) as usize) {
+        let own_u = own.max(0) as usize;
+        let nb_data = opt_slice(nb_ref.data, own_u);
+        for (s, &dst_data) in nb_data.iter().enumerate() {
             let src = b_ref.vec.add(s);
             if !(*src).data.is_null() {
                 sift_vec_gather(
                     nb_ref.vec.add(s),
                     nb_ref.valid.add(s * VEC_WORDS),
-                    (*nb_ref.data.add(s)).cast(),
+                    dst_data.cast(),
                     src,
                     idx,
                     m,
@@ -156,10 +174,11 @@ pub unsafe fn sift_agg_pipe_pairs_of(
         own_sel.mask = [0u64; VEC_WORDS];
         let pre_mask = p.pre_mask;
         let lvl0 = p.lvl[0].cast_const();
-        for i in 0..(m as usize) {
+        let idx_s = opt_slice(idx, m as usize);
+        for (i, &r_u32) in idx_s.iter().enumerate() {
             own_sel.mask[i >> 6] |= 1u64 << (i & 63);
             if pre_mask != 0 {
-                let r = *idx.add(i) as usize;
+                let r = r_u32 as usize;
                 nb_ref.root_idx[i] = if ptr::eq(b, lvl0) {
                     r as u16
                 } else {

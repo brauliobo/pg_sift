@@ -1,9 +1,9 @@
-use crate::abi::vec::CSiftGranuleDict;
 use crate::abi::vec::{
-    CSiftStrView, SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, host_alloc_in,
+    SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, host_alloc_in,
 };
 use crate::c::sift_host_hash_bytes;
 use crate::shared::exec_abi_vec::CSiftVec;
+use crate::views::VecView;
 use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
@@ -94,51 +94,23 @@ sift_pg_base::from_zeros!(CSiftClause);
 use self::f8_cmp as cmp_f64_i32;
 use crate::abi::host_shims::{sift_host_numeric_cmp, sift_host_numeric_hash};
 #[inline]
-fn str_cell<'a>(v: &CSiftVec, r: usize) -> &'a [u8] {
-    unsafe {
-        if v.r#type == SVEC_DICT32 {
-            {
-                let dict = &*v.dict.cast::<CSiftGranuleDict>();
-                let code = core::ptr::read_unaligned(v.data.cast::<u32>().add(r)) as usize;
-                let off = *dict.off.add(code) as usize;
-                let next = *dict.off.add(code + 1) as usize;
-                let len = next - off;
-                if len == 0 {
-                    &[]
-                } else {
-                    crate::guard::opt_slice(dict.bytes.add(off).cast::<u8>(), len)
-                }
+fn pred_value(v: &VecView<'_>, r: usize, kind: u32) -> CSiftPredValue {
+    match kind {
+        SPK_F64 => CSiftPredValue { f: v.f64s()[r] },
+        SPK_WIDE => CSiftPredValue {
+            wide_raw: v.wide_raws()[r],
+        },
+        SPK_NUM => CSiftPredValue { num: v.usizes()[r] },
+        SPK_STR => {
+            let bytes = v.str_at(r);
+            CSiftPredValue {
+                s: CSiftPredStr {
+                    bytes: bytes.as_ptr(),
+                    len: bytes.len() as u32,
+                },
             }
-        } else {
-            let sv = &*v.data.cast::<CSiftStrView>().add(r);
-            sv.as_bytes()
         }
-    }
-}
-#[inline]
-fn pred_value(v: &CSiftVec, r: usize, kind: u32) -> CSiftPredValue {
-    unsafe {
-        match kind {
-            SPK_F64 => CSiftPredValue {
-                f: core::ptr::read_unaligned(v.data.cast::<f64>().add(r)),
-            },
-            SPK_WIDE => CSiftPredValue {
-                wide_raw: *v.data.cast::<[u64; 2]>().add(r),
-            },
-            SPK_NUM => CSiftPredValue {
-                num: core::ptr::read_unaligned(v.data.cast::<usize>().add(r)),
-            },
-            SPK_STR => {
-                let bytes = str_cell(v, r);
-                CSiftPredValue {
-                    s: CSiftPredStr {
-                        bytes: bytes.as_ptr(),
-                        len: bytes.len() as u32,
-                    },
-                }
-            }
-            _ => CSiftPredValue { i: v.int_at(r) },
-        }
+        _ => CSiftPredValue { i: v.int_at(r) },
     }
 }
 fn value_cmp(kind: u32, x: &CSiftPredValue, y: &CSiftPredValue) -> i32 {
@@ -282,60 +254,56 @@ fn in_set_has(s: &CSiftInSet, value: &CSiftPredValue) -> bool {
     }
 }
 pub fn sift_in_set_has_row(s: &CSiftInSet, vec: &CSiftVec, r: u32) -> bool {
-    {
-        let val = pred_value(vec, r as usize, s.kind);
-        in_set_has(s, &val)
-    }
+    let idx = r as usize;
+    let vv = unsafe { VecView::with_len(vec, idx + 1) };
+    let val = pred_value(&vv, idx, s.kind);
+    in_set_has(s, &val)
 }
-fn pred_holds(p: &CSiftPred, v: &CSiftVec, r: usize) -> bool {
-    unsafe {
-        let nan = if v.nan.is_null() {
-            false
-        } else {
-            (((*v.nan.add(r >> 6)) >> (r & 63)) & 1) != 0
-        };
-        let valid = v.valid_at(r);
-        if p.op == SPO_IS_NULL || p.op == SPO_NOT_NULL {
-            return (valid || nan) == (p.op == SPO_NOT_NULL);
+fn pred_holds(p: &CSiftPred, v: &VecView<'_>, r: usize) -> bool {
+    let nan = v.is_nan(r);
+    let valid = v.is_valid(r);
+    if p.op == SPO_IS_NULL || p.op == SPO_NOT_NULL {
+        return (valid || nan) == (p.op == SPO_NOT_NULL);
+    }
+    if p.op == SPO_IN || p.op == SPO_NOT_IN {
+        if p.empty_array {
+            return p.op == SPO_NOT_IN;
         }
-        if p.op == SPO_IN || p.op == SPO_NOT_IN {
-            if p.empty_array {
-                return p.op == SPO_NOT_IN;
-            }
-            if !(valid || nan) {
-                return false;
-            }
-            let hit = if nan {
-                p.set.has_nan
-            } else {
-                sift_in_set_has_row(&p.set, v, r as u32)
-            };
-            return hit != (p.op == SPO_NOT_IN);
-        }
-        if nan {
-            return matches!(p.op, SPO_NE | SPO_GT | FILTER_SPO_GE);
-        }
-        if !valid {
+        if !(valid || nan) {
             return false;
         }
-        if p.kind == SPK_INT {
-            return op_holds(p.op, cmp_i64(v.int_at(r), p.i));
-        }
-        if p.kind == SPK_F64 {
-            let fv = core::ptr::read_unaligned(v.data.cast::<f64>().add(r));
-            return op_holds(p.op, cmp_f64_i32(fv, p.f));
-        }
-        let bytes = str_cell(v, r);
-        if p.op == SPO_LIKE {
-            return sift_like_shape_holds(p.like, &p.needle, bytes.as_ptr(), bytes.len() as u32);
-        }
-        let eq = bytes.len() == p.s.len as usize
-            && (bytes.is_empty() || {
-                let pb = crate::guard::opt_slice(p.s.bytes, p.s.len as usize);
-                bytes == pb
-            });
-        eq == (p.op == FILTER_SPO_EQ)
+        let hit = if nan {
+            p.set.has_nan
+        } else {
+            let val = pred_value(v, r, p.set.kind);
+            in_set_has(&p.set, &val)
+        };
+        return hit != (p.op == SPO_NOT_IN);
     }
+    if nan {
+        return matches!(p.op, SPO_NE | SPO_GT | FILTER_SPO_GE);
+    }
+    if !valid {
+        return false;
+    }
+    if p.kind == SPK_INT {
+        return op_holds(p.op, cmp_i64(v.int_at(r), p.i));
+    }
+    if p.kind == SPK_F64 {
+        return op_holds(p.op, cmp_f64_i32(v.f64s()[r], p.f));
+    }
+    let bytes = v.str_at(r);
+    if p.op == SPO_LIKE {
+        return unsafe {
+            sift_like_shape_holds(p.like, &p.needle, bytes.as_ptr(), bytes.len() as u32)
+        };
+    }
+    let eq = bytes.len() == p.s.len as usize
+        && (bytes.is_empty() || {
+            let pb = unsafe { crate::guard::opt_slice(p.s.bytes, p.s.len as usize) };
+            bytes == pb
+        });
+    eq == (p.op == FILTER_SPO_EQ)
 }
 pub fn sift_clause_reads(c: &CSiftClause, vec: c_int) -> bool {
     let cl = &*c;
@@ -345,79 +313,70 @@ pub fn sift_clause_reads(c: &CSiftClause, vec: c_int) -> bool {
 #[inline]
 fn eval_dict32_fast(
     p: &CSiftPred,
-    v: &CSiftVec,
-    n_rows: usize,
+    v: &VecView<'_>,
     words: usize,
     out: &[u64; VEC_WORDS],
     any: &mut [u64; VEC_WORDS],
     neg: bool,
     is_set: bool,
 ) -> bool {
-    unsafe {
-        if v.dict.is_null() {
-            return false;
+    let Some(dict) = v.dict() else {
+        return false;
+    };
+    let valid = v.valid();
+    let codes = v.u32s();
+    let dn = dict.len();
+    if dn == 0 {
+        if neg {
+            mark_all_valid_rows(words, v.raw().all_valid, valid, out, any);
         }
-        let (dict, valid, codes) = {
-            let dict = &*v.dict.cast::<CSiftGranuleDict>();
-            let valid = (!v.all_valid && !v.valid.is_null())
-                .then(|| crate::guard::opt_slice(v.valid, words));
-            let codes = crate::guard::opt_slice(v.data.cast::<u32>(), n_rows);
-            (dict, valid, codes)
-        };
-        let dn = dict.n as usize;
-        if dn == 0 {
-            if neg {
-                mark_all_valid_rows(words, v.all_valid, valid, out, any);
-            }
-            return true;
-        }
-        if dn > 4096 {
-            return false;
-        }
-        let mut lut = [0u8; 4096];
-        let mut matches = 0usize;
-        let (dict_off, dict_bytes, target) = {
-            let off = crate::guard::opt_slice(dict.off, dn + 1);
-            let total = off[dn] as usize;
-            let bytes = if total == 0 || dict.bytes.is_null() {
-                &[]
-            } else {
-                crate::guard::opt_slice(dict.bytes.cast::<u8>(), total)
-            };
-            let target = if !is_set && p.s.len > 0 {
-                crate::guard::opt_slice(p.s.bytes, p.s.len as usize)
-            } else {
-                &[]
-            };
-            (off, bytes, target)
-        };
-        for (c, slot) in lut.iter_mut().enumerate().take(dn) {
-            let bytes = &dict_bytes[dict_off[c] as usize..dict_off[c + 1] as usize];
-            let hit = if is_set {
-                let pv = CSiftPredValue {
-                    s: CSiftPredStr {
-                        bytes: bytes.as_ptr(),
-                        len: bytes.len() as u32,
-                    },
-                };
-                in_set_has(&p.set, &pv)
-            } else {
-                bytes == target
-            };
-            if hit {
-                *slot = 1;
-                matches += 1;
-            }
-        }
-        if matches == 0 || matches == dn {
-            if (matches == dn) != neg {
-                mark_all_valid_rows(words, v.all_valid, valid, out, any);
-            }
-            return true;
-        }
-        eval_dict32_lut_mask(words, v.all_valid, valid, codes, &lut[..dn], neg, out, any);
-        true
+        return true;
     }
+    if dn > 4096 {
+        return false;
+    }
+    let mut lut = [0u8; 4096];
+    let mut matches = 0usize;
+    let target = if !is_set && p.s.len > 0 {
+        unsafe { crate::guard::opt_slice(p.s.bytes, p.s.len as usize) }
+    } else {
+        &[]
+    };
+    for (c, slot) in lut.iter_mut().enumerate().take(dn) {
+        let bytes = dict.entry(c);
+        let hit = if is_set {
+            let pv = CSiftPredValue {
+                s: CSiftPredStr {
+                    bytes: bytes.as_ptr(),
+                    len: bytes.len() as u32,
+                },
+            };
+            in_set_has(&p.set, &pv)
+        } else {
+            bytes == target
+        };
+        if hit {
+            *slot = 1;
+            matches += 1;
+        }
+    }
+    if matches == 0 || matches == dn {
+        if (matches == dn) != neg {
+            mark_all_valid_rows(words, v.raw().all_valid, valid, out, any);
+        }
+        return true;
+    }
+    eval_dict32_lut_mask(
+        words,
+        v.raw().all_valid,
+        valid,
+        codes,
+        &lut[..dn],
+        neg,
+        out,
+        any,
+    );
+    true
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_clause_eval(
@@ -452,17 +411,12 @@ pub unsafe extern "C" fn sift_clause_eval(
                     break;
                 };
                 i += 1;
-                let (v, valid, nan) = {
-                    let v = &*(*vecs.add(p.vec as usize));
-                    let valid = (!v.all_valid && !v.valid.is_null())
-                        .then(|| crate::guard::opt_slice(v.valid, words));
-                    let nan = (!v.nan.is_null()).then(|| crate::guard::opt_slice(v.nan, words));
-                    (v, valid, nan)
-                };
+                let v = VecView::with_len(&*(*vecs.add(p.vec as usize)), n_rows);
+                let (valid, nan) = (v.valid(), v.nan());
                 if p.op == SPO_IS_NULL || p.op == SPO_NOT_NULL {
                     eval_null_pred_mask(
                         words,
-                        v.all_valid,
+                        v.raw().all_valid,
                         valid,
                         nan,
                         p.op == SPO_NOT_NULL,
@@ -471,13 +425,12 @@ pub unsafe extern "C" fn sift_clause_eval(
                     );
                 } else if nan.is_none()
                     && p.kind == SPK_STR
-                    && v.r#type == SVEC_DICT32
+                    && v.ty() == SVEC_DICT32
                     && matches!(p.op, FILTER_SPO_EQ | SPO_NE | SPO_IN | SPO_NOT_IN)
                     && !(matches!(p.op, SPO_IN | SPO_NOT_IN) && p.empty_array)
                     && eval_dict32_fast(
                         p,
-                        v,
-                        n_rows,
+                        &v,
                         words,
                         &res,
                         &mut any,
@@ -488,26 +441,18 @@ pub unsafe extern "C" fn sift_clause_eval(
                 } else if nan.is_none()
                     && p.op <= FILTER_SPO_GE
                     && ((p.kind == SPK_INT
-                        && matches!(v.r#type, SVEC_I32 | SVEC_I64 | SVEC_NUM64 | SVEC_BOOL))
-                        || (p.kind == SPK_F64 && v.r#type == SVEC_F64))
+                        && matches!(v.ty(), SVEC_I32 | SVEC_I64 | SVEC_NUM64 | SVEC_BOOL))
+                        || (p.kind == SPK_F64 && v.ty() == SVEC_F64))
                 {
-                    let col = {
-                        match v.r#type {
-                            SVEC_I32 => {
-                                ScalarCol::I32(crate::guard::opt_slice(v.data.cast(), n_rows))
-                            }
-                            SVEC_I64 | SVEC_NUM64 => {
-                                ScalarCol::I64(crate::guard::opt_slice(v.data.cast(), n_rows))
-                            }
-                            SVEC_BOOL => {
-                                ScalarCol::Bool(crate::guard::opt_slice(v.data.cast(), n_rows))
-                            }
-                            _ => ScalarCol::F64(crate::guard::opt_slice(v.data.cast(), n_rows)),
-                        }
+                    let col = match v.ty() {
+                        SVEC_I32 => ScalarCol::I32(v.i32s()),
+                        SVEC_I64 | SVEC_NUM64 => ScalarCol::I64(v.i64s()),
+                        SVEC_BOOL => ScalarCol::Bool(v.u8s()),
+                        _ => ScalarCol::F64(v.f64s()),
                     };
                     eval_scalar_cmp_mask(
                         words,
-                        v.all_valid,
+                        v.raw().all_valid,
                         valid,
                         col,
                         p.op,
@@ -522,7 +467,7 @@ pub unsafe extern "C" fn sift_clause_eval(
                         while rows != 0 {
                             let bit = rows.trailing_zeros() as usize;
                             rows &= rows - 1;
-                            if pred_holds(p, v, 64 * w + bit) {
+                            if pred_holds(p, &v, 64 * w + bit) {
                                 *aw |= 1u64 << bit;
                             }
                         }

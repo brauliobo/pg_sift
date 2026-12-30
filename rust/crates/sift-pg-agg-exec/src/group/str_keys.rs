@@ -1,6 +1,7 @@
-use crate::abi::vec::{CSiftGranuleDict, CSiftStrView, SVEC_DICT32};
+use crate::abi::vec::SVEC_DICT32;
 use crate::group::cmp::{CSiftCompact, sstr_put};
 use crate::shared::exec_abi_vec::CSiftVec;
+use crate::views::VecView;
 use core::ffi::c_void;
 use core::ptr;
 use sift_agg_group::keytab::{
@@ -58,27 +59,17 @@ pub unsafe fn sstr_batch(c: *mut CSiftCompact, g_raw: *mut c_void, kv: &CSiftVec
             .map(usize::from)
             .max()
             .map_or(0, |m| m + 1);
-        let valid_words = max_row.div_ceil(64);
-        let valid = if vec.all_valid || vec.valid.is_null() || valid_words == 0 {
-            None
-        } else {
-            Some(crate::guard::opt_slice(vec.valid, valid_words))
-        };
-        if vec.r#type == SVEC_DICT32 {
-            let (codes, dict_off, dict_bytes, code_ent) = {
-                let dict = &*vec.dict.cast::<CSiftGranuleDict>();
-                let dn = dict.n as usize;
-                let off = crate::guard::opt_slice(dict.off, dn + 1);
-                let total = off[dn] as usize;
-                let bytes = if total == 0 || dict.bytes.is_null() {
-                    &[]
-                } else {
-                    crate::guard::opt_slice(dict.bytes.cast::<u8>(), total)
-                };
-                let codes = crate::guard::opt_slice(vec.data.cast::<u32>(), max_row);
-                let code_ent = crate::guard::opt_slice_mut(t.code_ent, dn);
-                (codes, off, bytes, code_ent)
+        let vv = VecView::with_len(vec, max_row);
+        let valid = vv.valid();
+        if vv.ty() == SVEC_DICT32 {
+            let Some(dict) = vv.dict() else {
+                return;
             };
+            let dn = dict.len();
+            let dict_off = dict.offsets();
+            let dict_bytes = dict.bytes();
+            let codes = vv.u32s();
+            let code_ent = crate::guard::opt_slice_mut(t.code_ent, dn);
             hash_dict32_compact_batch(
                 sel,
                 vec.all_valid,
@@ -111,9 +102,7 @@ pub unsafe fn sstr_batch(c: *mut CSiftCompact, g_raw: *mut c_void, kv: &CSiftVec
                         };
                         t.tab.add(base)
                     } else {
-                        let off = dict_off[code] as usize;
-                        let next = dict_off[code + 1] as usize;
-                        let slot = sstr_upsert(t, h32, &dict_bytes[off..next]);
+                        let slot = sstr_upsert(t, h32, dict.entry(code));
                         let sl_off = ((*slot) >> 32) as u32;
                         code_ent[code] = u64::from(h32) | (u64::from(sl_off + 1) << 32);
                         t.map_filled += 1;
@@ -124,12 +113,10 @@ pub unsafe fn sstr_batch(c: *mut CSiftCompact, g_raw: *mut c_void, kv: &CSiftVec
             }
             return;
         }
-        let views = crate::guard::opt_slice(vec.data.cast::<CSiftStrView>(), max_row);
+        let views = vv.strviews();
         for (k, &r16) in sel.iter().enumerate() {
             let r = usize::from(r16);
-            let is_valid =
-                vec.all_valid || valid.is_some_and(|v| ((v[r >> 6] >> (r & 63)) & 1) != 0);
-            if !is_valid {
+            if !vv.is_valid(r) {
                 hashes[k] = 0;
                 continue;
             }

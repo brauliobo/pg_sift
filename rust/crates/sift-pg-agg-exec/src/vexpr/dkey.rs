@@ -16,6 +16,7 @@ use crate::vexpr::eval::{
     sift_rs_vexpr_finish_out, sift_rs_vexpr_step,
 };
 use crate::vexpr::types::{CSiftVexprProg, VEXPR_DATE_TRUNC, VEXPR_FLAG_CONST_B};
+use crate::views::{VecView, VecViewMut};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -96,7 +97,8 @@ unsafe fn dkey_datum_inner(k: *mut CSiftBytes, typid: u32, d: u64) -> Result<(),
 pub unsafe fn sift_dkey_vec(k: *mut CSiftBytes, v: *const CSiftVec, row: u32, slab: *const c_char) {
     pg_run_void(|| unsafe {
         if key::vector(&mut *k, &*v, row, slab)? {
-            let d = *(*v).data.cast::<u64>().add(row as usize);
+            let r = row as usize;
+            let d = VecView::with_len(&*v, r + 1).u64s()[r];
             dkey_datum_inner(k, (*v).typid, d)?;
         }
         Ok(())
@@ -113,13 +115,16 @@ pub unsafe fn sift_distinct_row_key_res(
     unsafe {
         sift_dkey_reset(&mut *k);
         let n = ncols.max(0) as usize;
+        let nulls_s = crate::guard::opt_slice(nulls, n);
+        let vals_s = crate::guard::opt_slice(values, n);
+        let tids_s = crate::guard::opt_slice(typids, n);
         for c in 0..n {
-            if *nulls.add(c) {
+            if nulls_s[c] {
                 key::append(&mut *k, &[0])?;
                 continue;
             }
-            let d = *values.add(c);
-            let ty = *typids.add(c);
+            let d = vals_s[c];
+            let ty = tids_s[c];
             match ty {
                 BOOLOID => key::integer(&mut *k, i64::from(d != 0))?,
                 INT2OID => key::integer(&mut *k, i64::from(d as i16))?,
@@ -383,8 +388,10 @@ pub unsafe extern "C" fn sift_vexpr_eval(
                             run.chk.as_ptr(),
                             special.as_mut_ptr(),
                         );
-                        for (w, &sp_w) in special.iter().enumerate().take(run.nw) {
-                            *d.valid.add(w) &= !sp_w;
+                        if let Some(dv) = VecViewMut::with_len(d, usize::from(n)).valid_mut() {
+                            for (dst_w, &sp_w) in dv.iter_mut().zip(&special).take(run.nw) {
+                                *dst_w &= !sp_w;
+                            }
                         }
                     }
                 }
@@ -451,10 +458,12 @@ pub unsafe extern "C" fn sift_vexpr_filter(
     unsafe {
         sift_vexpr_eval(c, prog, in_data, active.cast_const(), n, &mut out);
         let nw = usize::from(n).div_ceil(64);
+        let act = crate::guard::opt_slice_mut(active, nw);
+        let tbits = crate::guard::opt_slice(out.true_bits, nw);
         let mut left = 0u32;
-        for w in 0..nw {
-            let word = *active.add(w) & *out.true_bits.add(w);
-            *active.add(w) = word;
+        for (a_w, &t_w) in act.iter_mut().zip(tbits) {
+            let word = *a_w & t_w;
+            *a_w = word;
             left += word.count_ones();
         }
         left as u16
