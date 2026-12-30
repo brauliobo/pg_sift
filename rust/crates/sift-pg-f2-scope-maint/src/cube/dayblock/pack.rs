@@ -76,7 +76,7 @@ pub unsafe fn sift_rs_f2a_syear_from_months(
                     .cast::<SiftScopeYearEntryC>();
                 }
                 let idx = yr_tbl.n as usize;
-                ptr::write_bytes(yr_tbl.e.add(idx), 0, 1);
+                sift_pg_base::zero::zero_slice(yr_tbl.e.add(idx), 1);
                 yr_tbl.n += 1;
                 let entry = &mut sift_pg_base::guard::opt_slice_mut(yr_tbl.e, yr_tbl.n as usize)[idx];
                 entry.year = yr;

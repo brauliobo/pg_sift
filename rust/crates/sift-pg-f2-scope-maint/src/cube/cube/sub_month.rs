@@ -267,7 +267,7 @@ pub unsafe fn sift_rs_f2a_smonth_get(
         }
         crate::f2::cube::topk::IdixTable::from_months(tr).prepare_insert(&mut at, SMONTH_SORTED_MAX)?;
         tr.n += 1;
-        ptr::write_bytes(tr.e.add(at as usize), 0, 1);
+        sift_pg_base::zero::zero_slice(tr.e.add(at as usize), 1);
         let ent = &mut sift_pg_base::guard::opt_slice_mut(tr.e, tr.n as usize)[at as usize];
         ent.month_id = month_id;
         scube_init_inner(&mut ent.cube, shape)?;
