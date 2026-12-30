@@ -27,7 +27,7 @@ CACHE = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / "
 TOOL = pathlib.Path(__file__).read_bytes() + sys.version.encode()
 BATCHES, CACHE_DAYS = 256, 3
 SOURCES = ("rust/crates", "postgres", "include", "sqlite", "mariadb", "tools")
-TEST = re.compile(r"(^|/)(tests?|benches|fuzz)/|_tests?\.(rs|c)$|/tests?\.rs$")
+SKIPPED = re.compile(r"(^|/)(tests?|benches|fuzz)/|_tests?\.(rs|c)$|/tests?\.rs$|^rust/crates/sift-pg-sys/bindings/")
 K, MIN_TOKENS, MIN_DISTINCT, COMMON, BLOCK_LINES, GAP, SHAPE = 10, 12, 4, 60, 12, 40, 0.5001
 
 MASK = re.compile(r'//[^\n]*|/\*.*?\*/|\b[bc]?r(#*)".*?"\1|"(?:[^"\\]|\\.)*"|\'(?:[^\'\\\n]|\\[^\n]{1,8}?)\'', re.S)
@@ -207,11 +207,11 @@ def lex_files(batch):
 def sources(rev, root=ROOT):
     if rev is None:
         listed = subprocess.run(["git", "-C", root, "ls-files", "-co", "--exclude-standard", "--", *SOURCES], capture_output=True, text=True, check=True).stdout.split("\n")
-        paths = sorted({p for p in listed if p.endswith((".rs", ".c", ".h")) and not TEST.search(p) and (root / p).is_file()})
+        paths = sorted({p for p in listed if p.endswith((".rs", ".c", ".h")) and not SKIPPED.search(p) and (root / p).is_file()})
         return [(p, root / p) for p in paths]
     listed = subprocess.run(["git", "-C", root, "ls-tree", "-r", rev, "--", *SOURCES], capture_output=True, text=True, check=True).stdout.splitlines()
     rows = [(line.split("\t")[1], line.split()[2]) for line in listed]
-    rows = [row for row in rows if row[0].endswith((".rs", ".c", ".h")) and not TEST.search(row[0])]
+    rows = [row for row in rows if row[0].endswith((".rs", ".c", ".h")) and not SKIPPED.search(row[0])]
     out = subprocess.run(["git", "-C", root, "cat-file", "--batch"], input="\n".join(blob for _, blob in rows).encode(), capture_output=True, check=True).stdout
     files, pos = [], 0
     for path, _ in rows:

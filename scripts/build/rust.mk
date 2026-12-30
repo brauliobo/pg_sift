@@ -14,6 +14,11 @@ endif
 
 # Feature flags mirror C preprocessor flags.
 SIFT_CARGO_FEATURES := $(SIFT_RUST_HOST_FEATURE)
+# The declarations of the PostgreSQL headers the library is built for (rust/crates/sift-pg-sys/bindings): one library for each major.
+SIFT_PG_MAJOR ?= $(or $(PG_MAJOR),18)
+ifeq ($(SIFT_RUST_HOST_FEATURE),host-pg)
+  SIFT_CARGO_FEATURES += pg$(SIFT_PG_MAJOR)
+endif
 ifdef SIFT_TESTING
   SIFT_CARGO_FEATURES += testing
 endif

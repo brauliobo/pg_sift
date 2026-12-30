@@ -1,6 +1,8 @@
 #![no_std]
 #![cfg(feature = "host-pg")]
 
+pub mod pg;
+
 use core::slice;
 
 macro_rules! getter {

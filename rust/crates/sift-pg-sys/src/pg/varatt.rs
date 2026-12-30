@@ -1,0 +1,105 @@
+use super::{
+    varatt_expanded, varatt_external, varatt_indirect, varattrib_1b, varattrib_1b_e, varattrib_4b__bindgen_ty_1,
+    vartag_external,
+};
+use core::ffi::{c_char, c_void};
+use core::mem::offset_of;
+
+pub const VARHDRSZ_EXTERNAL: usize = offset_of!(varattrib_1b_e, va_data);
+const DATA_4B: usize = offset_of!(varattrib_4b__bindgen_ty_1, va_data);
+const DATA_1B: usize = offset_of!(varattrib_1b, va_data);
+
+#[cfg(target_endian = "big")]
+compile_error!("the varlena headers are read as little-endian");
+
+/// # Safety
+/// Every function here takes a live varlena datum with an initialized header.
+#[inline(always)]
+unsafe fn first_byte(datum: *const c_void) -> u8 {
+    // SAFETY: every varlena starts with one readable header byte.
+    unsafe { datum.cast::<u8>().read() }
+}
+
+macro_rules! header_test {
+    ($($name:ident: $byte:ident => $test:expr;)*) => { $(
+        /// # Safety
+        /// `datum` must address a live varlena.
+        #[inline(always)]
+        pub unsafe fn $name(datum: *const c_void) -> bool {
+            // SAFETY: the caller passes a live varlena.
+            let $byte = unsafe { first_byte(datum) };
+            $test
+        }
+    )* };
+}
+
+header_test! {
+    VARATT_IS_SHORT: byte => byte & 0x01 == 0x01;
+    VARATT_IS_EXTERNAL: byte => byte == 0x01;
+}
+
+/// # Safety
+/// `datum` must address a live external varlena.
+#[inline(always)]
+pub unsafe fn VARTAG_EXTERNAL(datum: *const c_void) -> vartag_external {
+    // SAFETY: an external varlena has a tag byte after its header byte.
+    vartag_external(unsafe { (*datum.cast::<varattrib_1b_e>()).va_tag }.into())
+}
+
+#[inline(always)]
+fn VARTAG_SIZE(tag: vartag_external) -> usize {
+    match tag {
+        vartag_external::VARTAG_INDIRECT => size_of::<varatt_indirect>(),
+        vartag_external::VARTAG_EXPANDED_RO | vartag_external::VARTAG_EXPANDED_RW => size_of::<varatt_expanded>(),
+        vartag_external::VARTAG_ONDISK => size_of::<varatt_external>(),
+        _ => 0,
+    }
+}
+
+/// # Safety
+/// `datum` must address a live varlena.
+#[inline(always)]
+pub unsafe fn VARSIZE_ANY(datum: *const c_void) -> usize {
+    // SAFETY: the first byte tells the header form, which is initialized in full.
+    unsafe {
+        match first_byte(datum) {
+            0x01 => VARHDRSZ_EXTERNAL + VARTAG_SIZE(VARTAG_EXTERNAL(datum)),
+            byte if byte & 0x01 != 0 => usize::from(byte >> 1),
+            _ => VARSIZE(datum),
+        }
+    }
+}
+
+/// # Safety
+/// `datum` must address a live varlena with a four-byte header.
+#[inline(always)]
+pub unsafe fn VARSIZE(datum: *const c_void) -> usize {
+    // SAFETY: the caller passes an aligned varlena with a four-byte header.
+    (unsafe { datum.cast::<u32>().read() } >> 2) as usize
+}
+
+/// # Safety
+/// `datum` must address a live varlena.
+#[inline(always)]
+pub unsafe fn VARSIZE_ANY_EXHDR(datum: *const c_void) -> usize {
+    // SAFETY: the caller passes a live varlena.
+    unsafe { VARSIZE_ANY(datum) - header_size(datum) }
+}
+
+#[inline(always)]
+unsafe fn header_size(datum: *const c_void) -> usize {
+    // SAFETY: the caller passes a live varlena.
+    match unsafe { first_byte(datum) } {
+        0x01 => VARHDRSZ_EXTERNAL,
+        byte if byte & 0x01 != 0 => DATA_1B,
+        _ => DATA_4B,
+    }
+}
+
+/// # Safety
+/// `datum` must address a live varlena that is not external.
+#[inline(always)]
+pub unsafe fn VARDATA_ANY(datum: *const c_void) -> *const c_char {
+    // SAFETY: the data follows the header of the live varlena.
+    unsafe { datum.byte_add(if first_byte(datum) & 0x01 != 0 { DATA_1B } else { DATA_4B }).cast() }
+}

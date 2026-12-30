@@ -1,4 +1,8 @@
-use std::{env, fs, io, path::PathBuf};
+use std::{
+    env, fs, io,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 fn main() -> io::Result<()> {
     println!("cargo:rerun-if-changed=../../../postgres/pg_sys_layout.inc");
@@ -33,5 +37,24 @@ fn main() -> io::Result<()> {
         layout.push_str(&format!("pub {}: {ty},\n", name.to_lowercase()));
     }
     let dir = PathBuf::from(env::var_os("OUT_DIR").ok_or(io::ErrorKind::NotFound)?);
+    if env::var_os("CARGO_FEATURE_C_MACROS").is_some() {
+        compile_c_macros(&dir)?;
+    }
     fs::write(dir.join("layout.rs"), format!("{layout}}}\n{api}"))
+}
+
+/// tests/macros.c against the server headers of SIFT_PG_INCLUDE (pg_config --includedir-server), linked into the tests.
+fn compile_c_macros(dir: &Path) -> io::Result<()> {
+    println!("cargo:rerun-if-env-changed=SIFT_PG_INCLUDE");
+    println!("cargo:rerun-if-changed=tests/macros.c");
+    println!("cargo:rerun-if-changed=../../../postgres/shim.c");
+    let include = env::var("SIFT_PG_INCLUDE").map_err(io::Error::other)?;
+    let object = dir.join("macros.o");
+    let compiler = env::var("CC").unwrap_or_else(|_| "cc".into());
+    let status = Command::new(compiler)
+        .args(["-c", "-O2", "-fPIC", "-w", "-D_GNU_SOURCE", "-isystem", &include, "tests/macros.c", "-o"])
+        .arg(&object)
+        .status()?;
+    println!("cargo:rustc-link-arg-tests={}", object.display());
+    status.success().then_some(()).ok_or_else(|| io::Error::other("tests/macros.c does not compile"))
 }

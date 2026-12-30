@@ -40,3 +40,9 @@ jobs:
         run: |
           nice scripts/check/pg-includes.sh --pg-major "$PG"
           nice scripts/check/pg-includes.sh --selftest
+
+      - name: Compare the Rust ports of PostgreSQL macros with C
+        if: ${{ !cancelled() }}
+        env:
+          PG: ${{ matrix.pg }}
+        run: SIFT_PG_INCLUDE=$(pg_config --includedir-server) cargo test --manifest-path rust/Cargo.toml -p sift-pg-sys --features "c-macros,pg$PG"

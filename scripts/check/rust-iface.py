@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""C-style interfaces of the Rust crates may only go down. Counts per crate, over rust/crates/*/src/**/*.rs:
+"""C-style interfaces of the Rust crates may only go down. Counts per crate, over rust/crates/*/src/**/*.rs without sift-pg-sys:
 
   extern_c    functions defined with extern "C"
   raw_ptr     functions with a raw pointer in a parameter or in the result
@@ -34,6 +34,11 @@ FN = re.compile(r'\b(extern\s+"C"\s+)?fn\s+\w+\s*')
 OUT = re.compile(r"\b(?:out|out_\w+|\w+_out)\s*:\s*(?:\*\s*mut\b|&\s*(?:'\w+\s+)?mut\b)")
 RAW = re.compile(r"\*\s*(?:mut|const)\b")
 OPEN, CLOSE = "([{<", ")]}>"
+
+
+def sources(root):
+    """Every crate but sift-pg-sys, which declares PostgreSQL's own interface."""
+    return sorted(path for path in root.glob("rust/crates/*/src/**/*.rs") if "/sift-pg-sys/" not in path.as_posix())
 
 
 def strip_noise(text):
@@ -89,7 +94,7 @@ def count_file(path):
 def measure(root):
     crates = {}
     with Pool() as pool:
-        for crate, found in pool.imap_unordered(count_file, sorted(root.glob("rust/crates/*/src/**/*.rs")), chunksize=32):
+        for crate, found in pool.imap_unordered(count_file, sources(root), chunksize=32):
             crates.setdefault(crate, Counter()).update(found)
     return {(crate, kind): found[kind] for crate, found in crates.items() for kind in KINDS if found[kind]}
 

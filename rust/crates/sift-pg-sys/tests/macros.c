@@ -1,0 +1,118 @@
+/* The macros and inline functions of PostgreSQL that src/pg ports, for tests/macros.rs to compare with. What they reach in the server is a stand-in that records its call. */
+#include "../../../../postgres/shim.c"
+
+#define C(ret, name, args, value) ret c_##name args; ret c_##name args { return value; }
+#define CALL(...) do { uint64 now[] = {__VA_ARGS__}; memcpy(seen, now, sizeof(now)); } while (0)
+#define P(pointer) ((uint64) (uintptr_t) (pointer))
+
+extern uint64 seen[8];
+uint64		seen[8];
+char	   *BufferBlocks;
+Block	   *LocalBufferBlockPointers;
+TransactionId CheckXidAlive;
+bool		bsysscan;
+
+/* no case here may raise or count */
+bool errstart(int level, const char *domain) { abort(); }
+bool errstart_cold(int level, const char *domain) { abort(); }
+void errfinish(const char *file, int line, const char *function) { abort(); }
+int errmsg_internal(const char *format,...) { abort(); }
+void pgstat_assoc_relation(Relation rel) { abort(); }
+
+void *palloc0(Size size) { CALL(1, size); return calloc(1, size); }
+Datum nocachegetattr(HeapTuple tuple, int att, TupleDesc desc) { CALL(2, P(tuple), att, P(desc)); return 21; }
+Datum getmissingattr(TupleDesc desc, int att, bool *isnull) { CALL(3, P(desc), att); *isnull = true; return 22; }
+Datum heap_getsysattr(HeapTuple tuple, int att, TupleDesc desc, bool *isnull) { CALL(4, P(tuple), att, P(desc)); *isnull = false; return 23; }
+#ifdef VersionedDatumOffsetNumber
+extern uint64 datum_checks;
+uint64		datum_checks;
+C(uint16, datum_flag, (void), HEAP_IS_DATUM)
+void heap_datum_check(HeapTupleHeader tuple, TupleDesc desc) { datum_checks++; }
+#else
+uint64		datum_checks;
+C(uint16, datum_flag, (void), 0)
+#endif
+
+static void fill(TupleTableSlot *slot, int att) { CALL(5, P(slot), att); slot->tts_nvalid = att; }
+static const TupleTableSlotOps ops = {.getsomeattrs = fill};
+C(const void *, slot_ops, (void), &ops)
+#if PG_VERSION_NUM < 190000
+void slot_getsomeattrs_int(TupleTableSlot *slot, int att) { fill(slot, att); }
+#endif
+
+static TableScanDesc scan_begin(Relation rel, Snapshot snapshot, int nkeys, struct ScanKeyData *key, ParallelTableScanDesc parallel, uint32 flags)
+{ CALL(6, P(rel), P(snapshot), nkeys, P(key), P(parallel), flags); return (TableScanDesc) key; }
+static void scan_end(TableScanDesc scan) { CALL(7, P(scan)); }
+static bool scan_getnextslot(TableScanDesc scan, ScanDirection direction, TupleTableSlot *slot) { CALL(8, P(scan), (uint32) direction, P(slot)); return direction == ForwardScanDirection; }
+static const TableAmRoutine table = {.scan_begin = scan_begin, .scan_end = scan_end, .scan_getnextslot = scan_getnextslot};
+C(const void *, table_routine, (void), &table)
+#if PG_VERSION_NUM >= 190000
+C(TableScanDesc, table_beginscan, (Relation r, Snapshot s, int n, struct ScanKeyData *k), table_beginscan(r, s, n, k, SO_NONE))
+void UnlockBuffer(Buffer buffer) { CALL(9, buffer); }
+void LockBufferInternal(Buffer buffer, BufferLockMode mode) { CALL(10, buffer, mode); }
+extern void c_LockBuffer(Buffer buffer, int mode);
+void c_LockBuffer(Buffer buffer, int mode) { LockBuffer(buffer, mode); }
+#else
+C(TableScanDesc, table_beginscan, (Relation r, Snapshot s, int n, struct ScanKeyData *k), table_beginscan(r, s, n, k))
+#endif
+extern void c_table_endscan(TableScanDesc scan);
+void c_table_endscan(TableScanDesc scan) { table_endscan(scan); }
+C(bool, table_scan_getnextslot, (TableScanDesc s, int d, TupleTableSlot *t), table_scan_getnextslot(s, d, t))
+C(Datum, slot_getattr, (TupleTableSlot *s, int a, bool *n), slot_getattr(s, a, n))
+
+C(Datum, CharGetDatum, (char v), CharGetDatum(v))
+C(Datum, Int16GetDatum, (int16 v), Int16GetDatum(v))
+C(Datum, Int32GetDatum, (int32 v), Int32GetDatum(v))
+C(Datum, ObjectIdGetDatum, (Oid v), ObjectIdGetDatum(v))
+C(Datum, PointerGetDatum, (const void *v), PointerGetDatum(v))
+C(char, DatumGetChar, (Datum v), DatumGetChar(v))
+C(int16, DatumGetInt16, (Datum v), DatumGetInt16(v))
+C(int32, DatumGetInt32, (Datum v), DatumGetInt32(v))
+C(Oid, DatumGetObjectId, (Datum v), DatumGetObjectId(v))
+C(void *, DatumGetPointer, (Datum v), DatumGetPointer(v))
+C(Datum, fetch_att, (const void *p, bool byval, int len), fetch_att(p, byval, len))
+
+C(bool, VARATT_IS_SHORT, (const void *p), VARATT_IS_SHORT(p))
+C(bool, VARATT_IS_EXTERNAL, (const void *p), VARATT_IS_EXTERNAL(p))
+C(uint32, VARTAG_EXTERNAL, (const void *p), VARTAG_EXTERNAL(p))
+C(Size, VARSIZE, (const void *p), VARSIZE(p))
+C(Size, VARSIZE_ANY, (const void *p), VARSIZE_ANY(p))
+C(Size, VARSIZE_ANY_EXHDR, (const void *p), VARSIZE_ANY_EXHDR(p))
+C(const void *, VARDATA_ANY, (const void *p), VARDATA_ANY(p))
+
+extern void c_ItemPointerSet(ItemPointer tid, BlockNumber block, OffsetNumber offset);
+void c_ItemPointerSet(ItemPointer tid, BlockNumber block, OffsetNumber offset) { ItemPointerSet(tid, block, offset); }
+C(uint32, ItemIdGetLength, (ItemId i), ItemIdGetLength(i))
+C(bool, ItemIdIsNormal, (ItemId i), ItemIdIsNormal(i))
+C(OffsetNumber, PageGetMaxOffsetNumber, (Page p), PageGetMaxOffsetNumber(p))
+C(ItemId, PageGetItemId, (Page p, OffsetNumber o), PageGetItemId(p, o))
+C(void *, PageGetItem, (Page p, ItemId i), PageGetItem(p, i))
+C(Page, BufferGetPage, (Buffer b), BufferGetPage(b))
+C(BlockNumber, RelationGetNumberOfBlocks, (Relation r), RelationGetNumberOfBlocks(r))
+BlockNumber RelationGetNumberOfBlocksInFork(Relation rel, ForkNumber fork) { CALL(11, P(rel), fork); return 77; }
+
+C(void *, TupleDescAttr, (TupleDesc d, int i), TupleDescAttr(d, i))
+#if PG_VERSION_NUM >= 180000
+C(void *, TupleDescCompactAttr, (TupleDesc d, int i), TupleDescCompactAttr(d, i))
+#endif
+C(bool, att_isnull, (int i, const uint8 *b), att_isnull(i, b))
+C(int, HeapTupleHeaderGetNatts, (HeapTupleHeader t), HeapTupleHeaderGetNatts(t))
+C(void *, GETSTRUCT, (HeapTuple t), GETSTRUCT(t))
+C(Datum, heap_getattr, (HeapTuple t, int a, TupleDesc d, bool *n), heap_getattr(t, a, d, n))
+
+C(Oid, RelationGetRelid, (Relation r), RelationGetRelid(r))
+C(TupleDesc, RelationGetDescr, (Relation r), RelationGetDescr(r))
+C(const char *, RelationGetRelationName, (Relation r), RelationGetRelationName(r))
+C(int, RelationGetNumberOfAttributes, (Relation r), RelationGetNumberOfAttributes(r))
+C(Datum, PG_GETARG_DATUM, (FunctionCallInfo fcinfo, int n), PG_GETARG_DATUM(n))
+
+C(int, list_length, (const List *l), list_length(l))
+C(void *, list_nth_cell, (const List *l, int n), list_nth_cell(l, n))
+C(void *, lfirst, (ListCell *c), lfirst(c))
+C(uint32, nodeTag, (const void *n), nodeTag(n))
+C(bool, IsA, (const void *n), n != NULL && IsA(n, Const))
+C(void *, makeNode_Const, (void), makeNode(Const))
+C(void *, makeNode_Query, (void), makeNode(Query))
+C(void *, makeNode_CustomPath, (void), makeNode(CustomPath))
+C(void *, makeNode_IndexAmRoutine, (void), makeNode(IndexAmRoutine))
+C(uint64, foreach, (const List *l), ({ uint64 sum = 0; ListCell *c; foreach(c, l) sum = sum * 31 + P(lfirst(c)); sum; }))

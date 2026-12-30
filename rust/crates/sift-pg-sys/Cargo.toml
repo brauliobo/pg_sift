@@ -14,10 +14,18 @@ default = []
 host-pg = []
 host-embed = []
 testing = []
+c-macros = ["host-pg"]
+pg17 = []
+pg18 = []
+pg19 = []
 sb-shift-3 = []
 simd-none = []
 have-lz4 = []
 have-zstd = []
+
+[[test]]
+name = "macros"
+required-features = ["c-macros"]
 
 [lints.rust]
 unsafe_code = "allow"

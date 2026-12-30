@@ -1,0 +1,119 @@
+use super::{
+    Datum, Relation, ScanDirection, ScanKeyData, ScanOptions, Snapshot, TableAmRoutine, TableScanDesc,
+    TableScanDescData, TupleTableSlot,
+};
+use core::ffi::c_int;
+use core::ptr::null_mut;
+
+/// # Safety
+/// The relation must be open and have a table access method.
+#[inline(always)]
+unsafe fn routine<'a>(relation: Relation) -> &'a TableAmRoutine {
+    // SAFETY: the relation cache keeps the static routine of an open table.
+    unsafe { &*(*relation).rd_tableam }
+}
+
+macro_rules! call {
+    ($relation:expr, $callback:ident($($arg:expr),*)) => {
+        // SAFETY: GetTableAmRoutine accepts only routines with every required callback set.
+        routine($relation).$callback.unwrap_unchecked()($($arg),*)
+    };
+}
+
+#[inline(always)]
+unsafe fn refuse_logical_decoding() {
+    // SAFETY: the backend owns both globals; the raise is the caller's to guard.
+    unsafe {
+        if super::CheckXidAlive != 0 && !super::bsysscan {
+            super::raise(|| {
+                _ = super::errmsg_internal(c"unexpected table access method call during logical decoding".as_ptr())
+            });
+        }
+    }
+}
+
+const SCAN_FLAGS: ScanOptions = ScanOptions(
+    ScanOptions::SO_TYPE_SEQSCAN.0
+        | ScanOptions::SO_ALLOW_STRAT.0
+        | ScanOptions::SO_ALLOW_SYNC.0
+        | ScanOptions::SO_ALLOW_PAGEMODE.0,
+);
+
+/// # Safety
+/// The relation must be open, the snapshot live for the scan and `keys` readable for `key_count` keys. Can raise an error.
+#[inline]
+pub unsafe fn table_beginscan(
+    relation: Relation,
+    snapshot: Snapshot,
+    key_count: c_int,
+    keys: *mut ScanKeyData,
+) -> TableScanDesc {
+    // SAFETY: the caller upholds the contract of the access method.
+    unsafe { scan_begin(relation, snapshot, key_count, keys, SCAN_FLAGS) }
+}
+
+unsafe fn scan_begin(
+    relation: Relation,
+    snapshot: Snapshot,
+    key_count: c_int,
+    keys: *mut ScanKeyData,
+    flags: ScanOptions,
+) -> TableScanDesc {
+    // SAFETY: the caller holds the relation open and keeps the snapshot and the keys.
+    unsafe {
+        #[cfg(feature = "pg19")]
+        refuse_logical_decoding();
+        call!(relation, scan_begin(relation, snapshot, key_count, keys, null_mut(), flags.0))
+    }
+}
+
+/// # Safety
+/// `scan` must be an open table scan, which this call frees. Can raise an error.
+#[inline]
+pub unsafe fn table_endscan(scan: TableScanDesc) {
+    // SAFETY: the caller passes an open scan.
+    unsafe { call!((*scan.cast::<TableScanDescData>()).rs_rd, scan_end(scan)) }
+}
+
+/// # Safety
+/// `scan` must be an open table scan and `slot` a slot of its table. Can raise an error.
+#[inline(always)]
+pub unsafe fn table_scan_getnextslot(scan: TableScanDesc, direction: ScanDirection, slot: *mut TupleTableSlot) -> bool {
+    // SAFETY: the caller passes an open scan and a matching slot.
+    unsafe {
+        let relation = (*scan.cast::<TableScanDescData>()).rs_rd;
+        (*slot).tts_tableOid = (*relation).rd_id;
+        #[cfg(not(feature = "pg19"))]
+        refuse_logical_decoding();
+        call!(relation, scan_getnextslot(scan, direction, slot))
+    }
+}
+
+/// # Safety
+/// `slot` must be live and `attribute` a positive attribute number of it. Can raise an error.
+#[inline(always)]
+pub unsafe fn slot_getattr(slot: *mut TupleTableSlot, attribute: c_int, is_null: &mut bool) -> Datum {
+    let index = (attribute - 1) as usize;
+    // SAFETY: slot_getsomeattrs fills the arrays up to the attribute.
+    unsafe {
+        slot_getsomeattrs(slot, attribute);
+        *is_null = *(*slot).tts_isnull.add(index);
+        *(*slot).tts_values.add(index)
+    }
+}
+
+/// # Safety
+/// `slot` must be live and `attribute` at most its attribute count. Can raise an error.
+#[inline(always)]
+unsafe fn slot_getsomeattrs(slot: *mut TupleTableSlot, attribute: c_int) {
+    // SAFETY: the caller passes a live slot.
+    unsafe {
+        if c_int::from((*slot).tts_nvalid) >= attribute {
+            return;
+        }
+        #[cfg(feature = "pg19")]
+        (*(*slot).tts_ops).getsomeattrs.unwrap_unchecked()(slot, attribute);
+        #[cfg(not(feature = "pg19"))]
+        super::slot_getsomeattrs_int(slot, attribute);
+    }
+}
