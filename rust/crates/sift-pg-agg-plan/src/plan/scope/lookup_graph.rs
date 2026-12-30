@@ -129,6 +129,7 @@ pub unsafe fn sift_agg_scope_finalize_lookups(p: *mut CScopePlan) -> bool {
                 has_member,
                 plan.spec.by_member,
                 plan.layout.has_entity_month,
+                plan.layout.has_em_day_masks,
                 plan.layout.has_dsets,
                 plan.spec.key_given,
                 plan.spec.key_array,

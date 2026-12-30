@@ -168,6 +168,7 @@ pub fn finalize_lookups(
     has_member: bool,
     by_member: bool,
     has_entity_month: bool,
+    has_em_day_masks: bool,
     has_dsets: bool,
     key_given: bool,
     key_array: bool,
@@ -206,7 +207,7 @@ pub fn finalize_lookups(
             if agg_fclauses[j] == FCLAUSE_DIST_DIM || !has_entity_month || !has_dsets {
                 return false;
             }
-            if !has_member && !by_member && !windows_whole_units {
+            if !has_member && !by_member && !windows_whole_units && !has_em_day_masks {
                 return false;
             }
         }

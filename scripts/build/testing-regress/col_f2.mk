@@ -343,6 +343,7 @@ TESTING_REGRESS += col/f2/scope_list_cube_dayblock_twolevel
 TESTING_REGRESS += col/f2/scope_live
 TESTING_REGRESS += col/f2/scope_live_zero_blackout
 TESTING_REGRESS += col/f2/scope_map_cic
+TESTING_REGRESS += col/f2/scope_map_each_twoscope_periods_dims
 TESTING_REGRESS += col/f2/scope_map_lookup_distinct_periods
 TESTING_REGRESS += col/f2/scope_maps_buckets_keys
 TESTING_REGRESS += col/f2/scope_member_delete_extremum

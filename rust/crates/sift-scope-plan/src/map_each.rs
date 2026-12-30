@@ -233,8 +233,8 @@ pub const fn finalize_map_each(
     }
     if has_map_distinct_ent
         && !by_member
-        && (has_dim_usage
-            || (!has_em_day_masks && (nmap_active > 1 || d1m < 0 || (slot0 as i32) != d1m)))
+        && !has_em_day_masks
+        && (has_dim_usage || nmap_active > 1 || d1m < 0 || (slot0 as i32) != d1m)
         && !windows_whole_units
     {
         return None;

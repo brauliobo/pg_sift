@@ -275,6 +275,19 @@ fn dim_map_lookup_cores() {
         ),
         None
     );
+    // Partial month + has_dim_usage + count(distinct member_id): allowed with em_day_masks, rejected without.
+    assert_eq!(
+        finalize_map_each(
+            2, true, true, false, true, true, 2, 2, 2, false, false, false, false
+        ),
+        Some(false)
+    );
+    assert_eq!(
+        finalize_map_each(
+            2, true, true, false, true, false, 2, 2, 2, false, false, false, false
+        ),
+        None
+    );
 
     // lookup_core
     assert_eq!(
@@ -322,6 +335,7 @@ fn dim_map_lookup_cores() {
         true,
         false,
         true,
+        false,
         true,
         true,
         false,
@@ -340,6 +354,7 @@ fn dim_map_lookup_cores() {
         true,
         false,
         true,
+        false,
         true,
         true,
         false,
@@ -351,6 +366,45 @@ fn dim_map_lookup_cores() {
         &[0],
         &[0],
         true
+    ));
+    // Partial month + SAGG_COUNT_DISTINCT (6) + !has_member + !by_member: allowed with has_em_day_masks.
+    assert!(finalize_lookups(
+        1,
+        false,
+        false,
+        false,
+        true,
+        true,
+        true,
+        true,
+        false,
+        false,
+        0,
+        false,
+        0,
+        false,
+        &[6],
+        &[0],
+        false
+    ));
+    assert!(!finalize_lookups(
+        1,
+        false,
+        false,
+        false,
+        true,
+        false,
+        true,
+        true,
+        false,
+        false,
+        0,
+        false,
+        0,
+        false,
+        &[6],
+        &[0],
+        false
     ));
     assert!((lookup_total_cost(&[2.0], &[10.0], &[2], 5.0, 0.01) - 2.3).abs() < 1e-9);
     assert_eq!(lookup_group_rows_clamp(100.0, 100.0), 4096.0);
