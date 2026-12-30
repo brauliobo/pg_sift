@@ -626,3 +626,94 @@ pub fn window_extract_bound(
     }
     Ok(out)
 }
+pub fn window_grain_buckets(p: &CScopePlan) -> Result<Option<f64>, SiftError> {
+    use sift_scope_plan::window::{
+        BOUND_UTC_ONLY, GRAIN_DAY, GRAIN_MONTH, GRAIN_QUARTER, GRAIN_WEEK, GRAIN_YEAR,
+        OID_TIMESTAMPTZ, USECS_PER_DAY, pg_days_to_ymd,
+    };
+    if !p.spec.by_month || p.month_expr.is_null() || !p.spec.ranged {
+        return Ok(None);
+    }
+    let nlo = p.spec.nlo.max(0) as usize;
+    let nhi = p.spec.nhi.max(0) as usize;
+    if nlo == 0 || nhi == 0 || p.spec.bound_strat.is_null() {
+        return Ok(None);
+    }
+    let np = p.spec.nperiods.max(1) as usize;
+    let strats = unsafe { crate::guard::opt_slice(p.spec.bound_strat, nlo + nhi) };
+    let grain = expr_grain(p.month_expr.cast_const().cast())? as u8;
+    let mut max_buckets = 1i64;
+    for pi in 0..np {
+        let mut lo_day = i64::MIN;
+        let mut hi_day = i64::MAX;
+        for (i, &st) in strats.iter().enumerate().take(nlo) {
+            let Some(e) =
+                (unsafe { sift_pg_base::pg::ast::list_nth::<sift_abi::PgNode>(p.lo_exprs.cast(), pi * nlo + i) })
+            else {
+                return Ok(None);
+            };
+            let b = window_extract_bound(e.cast_const(), st)?;
+            if !b.is_const || b.is_null {
+                return Ok(None);
+            }
+            let base = b.strat & !BOUND_UTC_ONLY;
+            let d = match b.btype {
+                OID_DATE => b.val + i64::from(base == 5),
+                OID_TIMESTAMP | OID_TIMESTAMPTZ => {
+                    (b.val + i64::from(base == 5)).div_euclid(USECS_PER_DAY)
+                }
+                _ => return Ok(None),
+            };
+            lo_day = lo_day.max(d);
+        }
+        for i in 0..nhi {
+            let Some(e) =
+                (unsafe { sift_pg_base::pg::ast::list_nth::<sift_abi::PgNode>(p.hi_exprs.cast(), pi * nhi + i) })
+            else {
+                return Ok(None);
+            };
+            let b = window_extract_bound(e.cast_const(), strats[nlo + i])?;
+            if !b.is_const || b.is_null {
+                return Ok(None);
+            }
+            let base = b.strat & !BOUND_UTC_ONLY;
+            let d = match b.btype {
+                OID_DATE => b.val + i64::from(base == 2),
+                OID_TIMESTAMP | OID_TIMESTAMPTZ => {
+                    let t = b.val + i64::from(base == 2);
+                    t.div_euclid(USECS_PER_DAY) + i64::from(t.rem_euclid(USECS_PER_DAY) != 0)
+                }
+                _ => return Ok(None),
+            };
+            hi_day = hi_day.min(d);
+        }
+        if lo_day == i64::MIN || hi_day == i64::MAX {
+            return Ok(None);
+        }
+        let buckets = if hi_day <= lo_day {
+            1
+        } else {
+            let end_day = hi_day - 1;
+            match grain {
+                GRAIN_DAY => (hi_day - lo_day).max(1),
+                GRAIN_WEEK => ((hi_day - lo_day + 6) / 7).max(1),
+                GRAIN_MONTH => {
+                    let (ly, lm, _) = pg_days_to_ymd(lo_day);
+                    let (hy, hm, _) = pg_days_to_ymd(end_day);
+                    (i64::from(hy - ly) * 12 + i64::from(hm - lm) + 1).max(1)
+                }
+                GRAIN_QUARTER => {
+                    let (ly, lm, _) = pg_days_to_ymd(lo_day);
+                    let (hy, hm, _) = pg_days_to_ymd(end_day);
+                    (i64::from(hy - ly) * 4 + i64::from((hm - 1) / 3 - (lm - 1) / 3) + 1).max(1)
+                }
+                GRAIN_YEAR => {
+                    (i64::from(pg_days_to_ymd(end_day).0 - pg_days_to_ymd(lo_day).0) + 1).max(1)
+                }
+                _ => return Ok(None),
+            }
+        };
+        max_buckets = max_buckets.max(buckets);
+    }
+    Ok(Some(max_buckets as f64))
+}
