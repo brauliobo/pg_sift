@@ -1,6 +1,8 @@
 use super::two_level::{ST_VAR, addr_ptr};
 use super::{derived_dim_match, derived_dim_rewrite};
 use crate::plan::abi::scope::{CScopeDimGroup, CScopePlan};
+use crate::plan::consts::{SIFT_SLDIM_DICT_BYTE, SIFT_SLDIM_INT_BYTE};
+use crate::plan::scope::compile::KIND_DIM;
 use crate::plan::scope::dim_compose::scalar_dim;
 use crate::plan::scope::dim_map::add_dim_group_entry;
 use crate::plan::scope::pg as scope_pg;
@@ -9,10 +11,7 @@ use crate::plan::scope::pg_leaf::{expr_eq, expr_type_mod_coll, strip_relabel, ta
 use core::ptr;
 use sift_host::SiftError;
 
-const KIND_DIM: i32 = 0;
 const SLC_GRP_HAS_DIM: u8 = 8;
-const SIFT_SDIM_INT: u8 = 0;
-const SIFT_SDIM_DICT: u8 = 1;
 
 #[derive(Copy, Clone, Debug)]
 pub(super) struct FactDimMatch {
@@ -34,7 +33,7 @@ fn layout_dim_supported(cand: &CScopePlan, dim_idx: i32) -> bool {
     if di >= cand.layout.ndims.max(0) as usize || di >= cand.layout.dims.len() {
         return false;
     }
-    matches!(cand.layout.dims[di].kind, SIFT_SDIM_INT | SIFT_SDIM_DICT)
+    matches!(cand.layout.dims[di].kind, SIFT_SLDIM_INT_BYTE | SIFT_SLDIM_DICT_BYTE)
 }
 
 pub(super) fn match_fact_dim_expr(cand: &CScopePlan, expr: u64) -> Result<Option<FactDimMatch>, SiftError> {

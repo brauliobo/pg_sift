@@ -49,7 +49,7 @@ use sift_scope_plan::scan::{SAGG_AVG_DISTINCT, SAGG_COUNT, SAGG_COUNT_DISTINCT, 
 use sift_scope_plan::spec::{SCOPE_COL_KEY, SCOPE_COL_KEYS, SCOPE_COL_MONTH};
 const SCOPE_COL_MEMBER: c_int = -5;
 const SCOPE_COL_KIND_COUNT: c_int = 8;
-const KIND_DIM: c_int = 0;
+pub(crate) const KIND_DIM: c_int = 0;
 const KIND_KEY_REL_GROUP: c_int = 1;
 const KIND_MAP_KEY: c_int = 3;
 const KIND_LOOKUP: c_int = 5;

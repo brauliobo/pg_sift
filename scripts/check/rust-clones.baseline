@@ -1,5 +1,4 @@
 # rust clones baseline v1
-rust/crates/sift-f2-cube/src/list_cube_dim.rs	54
 rust/crates/sift-f2-derived/src/host_io/v4_write.rs	22
 rust/crates/sift-pg-agg-plan/src/ile/util.rs	13
 rust/crates/sift-pg-agg-plan/src/plan/host/exec/aggregate.rs	20
