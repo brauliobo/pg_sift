@@ -245,6 +245,14 @@ impl<'a> UnnestPipeView<'a> {
     }
 
     #[inline]
+    pub fn nslots(&self) -> usize {
+        let nd = self.spec().map_or(0, |s| s.nderive);
+        let semi = i32::from(self.ext().is_some_and(|x| x.elem.semi));
+        let rows = i32::from(!self.em.rows.is_null());
+        (self.em.ncols + self.em.nel + nd + self.em.ntests + semi + rows).max(0) as usize
+    }
+
+    #[inline]
     pub fn flag_used(&self) -> &'a [bool] {
         // SAFETY: `flag_used` holds `ntests` entries when non-null.
         unsafe { opt_slice(self.em.flag_used, self.em.ntests.max(0) as usize) }

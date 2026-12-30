@@ -42,7 +42,7 @@ pub unsafe fn emit_arith_pairs_inner(em: &CSiftUnEmit, k: c_int, m: u32) -> Resu
         let d = &spec.derive[k as usize];
         let ar = &opt_slice::<CSiftUnArith>(em.arith.cast(), spec.nderive as usize)[k as usize];
         let slot = (em.ncols + em.nel + k) as usize;
-        let nslots = (em.ncols + em.nel + spec.nderive) as usize;
+        let nslots = view.nslots();
         let data = view.out_data(nslots)[slot];
         let valid = view.out_valid(nslots)[slot];
         let out = view.out(nslots);
@@ -74,9 +74,10 @@ pub unsafe extern "C" fn sift_un_emit_arith_pairs(em: *const CSiftUnEmit, k: c_i
     pg_call(|| unsafe { emit_arith_pairs_inner(&*em, k, m) });
 }
 pub unsafe fn emit_pg_pairs_inner(em: &CSiftUnEmit, k: c_int) -> Result<(), SiftError> {
+    let view = UnnestPipeView::new(em);
     unsafe {
         let nd = (*em.spec).nderive as usize;
-        let nslots = (em.ncols + em.nel) as usize + nd;
+        let nslots = view.nslots();
         let pg = opt_slice(em.pg, nd)[k as usize];
         let (nin, _, _) = pgexpr_info(pg.cast(), ptr::null_mut(), 0)?;
         let slots = opt_slice(opt_slice(em.pgslot, nd)[k as usize], nin as usize);
