@@ -11,4 +11,5 @@ workspace = true
 
 [dependencies]
 sift-abi = { workspace = true }
+sift-f1-store = { workspace = true }
 sift-host = { workspace = true }

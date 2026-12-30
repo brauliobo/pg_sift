@@ -60,6 +60,7 @@ name = "sift-bm25"
 version = "6.0.0"
 dependencies = [
  "sift-abi",
+ "sift-f1-store",
  "sift-host",
 ]
 
