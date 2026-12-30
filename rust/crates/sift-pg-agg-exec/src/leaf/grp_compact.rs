@@ -310,16 +310,14 @@ unsafe fn compact_gid_fold_rs(
         let naggs = ((*(*g).spec).naggs as usize).max(1);
         let mut fb = vec![CCompactFoldFallback { agg_idx: 0, wo: 0, is_f64_sum: false, all_valid: false }; naggs];
         let n_fb = sift_rs_group_compact_gid_fold(
-            &mut *c,
-            g.cast(),
-            cslots,
-            n,
+            &*c,
+            &*g,
+            opt_slice(cslots, usize::from(n)),
             argvec,
-            gid_by_row.as_mut_ptr(),
-            uniq.as_mut_ptr(),
-            fb.as_mut_ptr(),
-            naggs,
-        );
+            &mut gid_by_row,
+            &mut uniq,
+            &mut fb,
+        )?;
         for item in fb.iter().take(n_fb) {
             let j = item.agg_idx as usize;
             let a = (*(*g).spec).agg.add(j);
@@ -431,7 +429,7 @@ pub unsafe fn sift_rs_group_gid_fold_slice_run(
     unsafe {
         let naggs = ((*(*g).spec).naggs as usize).max(1);
         let mut fb = vec![CSliceFoldFallback { agg_idx: 0, kind: 0, fc: 0, vbits: ptr::null() }; naggs];
-        let n_fb = sift_rs_group_gid_fold_slice(g.cast(), set.cast(), n, argvec, fb.as_mut_ptr(), naggs);
+        let n_fb = sift_rs_group_gid_fold_slice(&*g, &mut *set, n, argvec, &mut fb)?;
         for item in fb.iter().take(n_fb) {
             let j = item.agg_idx as usize;
             let a = (*(*g).spec).agg.add(j);

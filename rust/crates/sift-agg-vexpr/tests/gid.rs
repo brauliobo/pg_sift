@@ -25,3 +25,31 @@ fn sparse_rows_keep_first_seen_ids_and_counts() {
         }
     }
 }
+
+#[test]
+fn float_groups_commit_only_after_all_selected_values_qualify() {
+    use sift_agg_vexpr::gid::try_fast_f64_sum;
+    for (last, expected) in [
+        (Ok(2.0), Ok(true)),
+        (Ok(f64::NAN), Ok(false)),
+        (Ok(f64::INFINITY), Ok(false)),
+        (Ok(1e100), Ok(false)),
+        (Err("invalid lane"), Err("invalid lane")),
+    ] {
+        let mut deposits = Vec::new();
+        let result = try_fast_f64_sum(
+            &[0, 1, 0, 0, 1],
+            &[0, 1, 3, 4],
+            &[2, 2],
+            |row| [Ok(1.0), Ok(-0.0), Err("unselected"), Ok(0.0), last][row],
+            |_| false,
+            |id, sum, bin, zero, count| deposits.push((id, sum, bin, zero, count)),
+        );
+        assert_eq!(result, expected);
+        let wanted = match expected {
+            Ok(true) => vec![(0, 1.0, 41, 1, 2), (1, 2.0, 41, 0, 2)],
+            _ => vec![],
+        };
+        assert_eq!(deposits, wanted);
+    }
+}

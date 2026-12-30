@@ -1,11 +1,13 @@
 use crate::abi::agg::{CAggAcc, CSiftAggGroup};
 use crate::abi::spec::CSiftAggCall;
-use crate::abi::vec::{CSiftGranuleDict, CSiftStrView, PG_MAX_ALLOC_SIZE, SVEC_DICT32};
+use crate::abi::svec_typed::SvecSlice;
+use crate::abi::vec::{CSiftGranuleDict, PG_MAX_ALLOC_SIZE};
 use crate::common::{status, vec_int_at, vec_is_valid};
 use crate::consts::{BOOLOID, FLOAT4OID, FLOAT8OID, SAGG_BOOL_OR, SAGG_MIN, SAGG_STDDEV_SAMP};
 use crate::group::gid_fold::{fsum_has_nan, gid_fsum_deposit};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::group_abi::SIFT_TSLOT_INLINE;
+use crate::views::DictView;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SAGG_BOOL_AND, SAGG_COUNT_ROWS, SAGG_STDDEV_POP, SAGG_STRING_AGG, SAGG_VAR_POP, SAGG_VAR_SAMP};
@@ -49,7 +51,7 @@ pub unsafe extern "C" fn sift_agg_ext_kind(name: *const c_char, argtype: u32, ki
         }
     }
 }
-use crate::group::gid_fold::fsum_fast_bin_ok;
+use sift_agg_vexpr::group::fsum_fast_bin_ok;
 pub unsafe fn group_sum_f64_batch(a: &mut CAggAcc, v: *const f64, mask: *const u64, n: u16) -> bool {
     unsafe {
         if fsum_has_nan(a) {
@@ -303,7 +305,7 @@ pub unsafe fn sift_rs_group_ext_fold_row(
 ) -> SiftStatus {
     unsafe { status(fold_row(&mut (*g_raw).tx, &*a_raw.cast(), &mut *acc_raw, &*v_raw, r), err) }
 }
-fn fold_row(
+unsafe fn fold_row(
     ar: &mut CSiftTextArena,
     a: &CSiftAggCall,
     acc: &mut CAggAcc,
@@ -314,7 +316,7 @@ fn fold_row(
         let (kind, ru) = (a.kind, usize::from(r));
         match kind {
             SAGG_STDDEV_POP | SAGG_STDDEV_SAMP | SAGG_VAR_POP | SAGG_VAR_SAMP => {
-                let x = core::ptr::read_unaligned(v.data.cast::<f64>().add(ru));
+                let x = crate::group::gid_fold::selected_float(v, ru)?;
                 let fused = osa_accum_fused_val();
                 mom_add(acc, x, fused);
                 Ok(())
@@ -337,17 +339,15 @@ fn fold_row(
                 Ok(())
             }
             _ => {
-                let (p, len) = if v.r#type == SVEC_DICT32 {
-                    let d = &*v.dict.cast::<CSiftGranuleDict>();
-                    let code = core::ptr::read_unaligned(v.data.cast::<u32>().add(ru)) as usize;
-                    let off0 = *d.off.add(code) as usize;
-                    let off1 = *d.off.add(code + 1) as usize;
-                    (d.bytes.cast::<u8>().add(off0), off1 - off0)
-                } else {
-                    let sv = &*v.data.cast::<CSiftStrView>().add(ru);
-                    let b = sv.as_bytes();
-                    (b.as_ptr(), b.len())
+                let bytes = match SvecSlice::selected(v, ru) {
+                    Some(SvecSlice::Dict32(codes)) => {
+                        let dict = DictView::new(&*v.dict.cast::<CSiftGranuleDict>());
+                        dict.entry(codes[0] as usize)
+                    }
+                    Some(SvecSlice::StrView(views)) => views[0].as_bytes(),
+                    _ => return Err(SiftError::invariant("invalid text aggregate vector")),
                 };
+                let (p, len) = (bytes.as_ptr(), bytes.len());
                 if kind == SAGG_STRING_AGG {
                     let sep = a.sep.cast::<u8>();
                     string_append(ar, acc, sep, p, len, 1)

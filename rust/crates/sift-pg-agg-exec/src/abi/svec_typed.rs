@@ -11,6 +11,21 @@ macro_rules! vector_types {
             $($variant(&'a [$ty])),+
         }
 
+        #[derive(Debug, Copy, Clone)]
+        pub enum SvecPtr {
+            $($variant(*const $ty)),+
+        }
+
+        impl SvecPtr {
+            #[inline]
+            pub fn from_vec(v: &CSiftVec) -> Option<Self> {
+                match v.r#type {
+                    $($tag => Some(Self::$variant(v.data.cast::<$ty>())),)+
+                    _ => None,
+                }
+            }
+        }
+
         #[derive(Debug)]
         pub enum SvecMut<'a> {
             $($variant(&'a mut [MaybeUninit<$ty>])),+
@@ -95,16 +110,27 @@ fn valid<T>(p: *const T, len: usize) -> bool {
     !p.is_null() && p.is_aligned() && len <= isize::MAX as usize / size_of::<T>()
 }
 
+impl<'a> SvecSlice<'a> {
+    #[inline]
+    pub(crate) unsafe fn selected(v: &'a CSiftVec, row: usize) -> Option<Self> {
+        if v.data.is_null() {
+            return None;
+        }
+        let offset = row.checked_mul(width(v.r#type)?)?;
+        // SAFETY: The caller provides an initialized lane at this row.
+        unsafe { Self::from_raw(v.r#type, v.data.wrapping_add(offset), 1) }
+    }
+}
+
 impl<'a> VecView<'a> {
     #[inline]
     pub fn typed_lane(&self, row: usize) -> Option<SvecSlice<'a>> {
         let v = self.raw();
-        if row >= self.len() || v.data.is_null() {
+        if row >= self.len() {
             return None;
         }
-        let offset = row.checked_mul(width(v.r#type)?)?;
         // SAFETY: The view guarantees storage for this row and the tag determines its stride.
-        unsafe { SvecSlice::from_raw(v.r#type, v.data.wrapping_add(offset), 1) }
+        unsafe { SvecSlice::selected(v, row) }
     }
 
     #[inline]

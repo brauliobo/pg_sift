@@ -75,3 +75,44 @@ fn map_with_capacity<T, const CAP: usize>(
     }
     ng
 }
+
+pub fn try_fast_f64_sum<E>(
+    gid_by_row: &[u32],
+    rows: &[u16],
+    counts: &[i64],
+    value: impl Fn(usize) -> Result<f64, E>,
+    has_nan: impl Fn(usize) -> bool,
+    mut deposit: impl FnMut(usize, f64, i32, u8, i64),
+) -> Result<bool, E> {
+    if counts.iter().enumerate().any(|(id, &n)| n > 0 && has_nan(id)) {
+        return Ok(false);
+    }
+    let mut sums = [0.0; VEC_LEN];
+    let mut positive_zero = [0; VEC_LEN];
+    let mut bin = -1;
+    for &row in rows {
+        let r = usize::from(row);
+        let id = gid_by_row[r] as usize;
+        let x = value(r)?;
+        let bits = x.to_bits();
+        if bits << 1 == 0 {
+            if bits == 0 {
+                positive_zero[id] = 1;
+            }
+        } else {
+            if !crate::group::fsum_fast_bin_ok(bits, &mut bin) {
+                return Ok(false);
+            }
+            sums[id] += x;
+        }
+    }
+    if bin >= 0 && sums[..counts.len()].iter().any(|sum| !sum.is_finite()) {
+        return Ok(false);
+    }
+    for (id, &n) in counts.iter().enumerate() {
+        if n > 0 {
+            deposit(id, sums[id], bin, positive_zero[id], n);
+        }
+    }
+    Ok(true)
+}

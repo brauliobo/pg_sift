@@ -276,6 +276,21 @@ pub fn acc_wide_combine(d: &mut Acc, s: &Acc) -> Result<(), FoldErr> {
 }
 
 #[inline]
+pub fn fsum_fast_bin_ok(bits: u64, bin: &mut i32) -> bool {
+    let exp = ((bits >> 52) & 0x7ff) as i32;
+    if exp == 0 || exp == 0x7ff {
+        return false;
+    }
+    let top = (exp - 1 + 52) / (FSUM_BITS as i32);
+    let shift = (top * (FSUM_BITS as i32) - (exp - 1)) as u32;
+    if (*bin >= 0 && top != *bin) || (bits & ((1u64 << shift) - 1)) != 0 {
+        return false;
+    }
+    *bin = top;
+    true
+}
+
+#[inline]
 const fn fsum_count(a: &Acc) -> i64 {
     ((a.n as u64) & FSUM_COUNT_MASK) as i64
 }
