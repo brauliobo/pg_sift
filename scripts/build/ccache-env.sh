@@ -5,7 +5,7 @@
 #                               and /dev/shm is writable with >= 4 GiB free
 #   ccache_ram_maxsize          the size cap of the RAM cache: CCACHE_MAXSIZE, else SIFT_CCACHE_MAXSIZE, else scaled by /dev/shm free space (1G < 16G, 4G < 24G, 6G < 32G, 8G >= 32G)
 #   sift_make_jobs [CAP] [REPO] compiler jobs: SIFT_MAKE_JOBS, else cores (capped at CAP, or 6 when multiple git worktrees exist)
-#   sift_make [CAP] [REPO] ...  runs nice -n 10 make with bounded -j, -l, and optional GNU Make 4.4+ SIFT_JOBSERVER_FIFO
+#   sift_make [CAP] [REPO] ...  runs nice -n 10 make with bounded -j and optional GNU Make 4.4+ SIFT_JOBSERVER_FIFO
 CCACHE_RAM_DIR=${SIFT_SHM_ROOT:-/dev/shm}/sift-ccache
 shm_free_kb() { df -Pk "${SIFT_SHM_ROOT:-/dev/shm}" 2>/dev/null | awk 'NR == 2 { print $4 }'; }
 
@@ -72,30 +72,18 @@ sift_make_jobs() {
 	fi
 }
 
-sift_make_load() {
-	local cores
-	cores=$(sift_cores)
-	if [[ $cores -gt 4 ]]; then echo $((cores - 4)); else echo "$cores"; fi
-}
-
 sift_make() {
-	local jobs=$1 repo=$2 makeflags load_args=()
+	local jobs=$1 repo=$2 makeflags
 	shift 2
 	jobs=$(sift_make_jobs "$jobs" "$repo")
-	# Small bounded builds (jobs <= 4) must not collapse to -j1 under -l on a busy shared host and hit CI_JOB_TIMEOUT.
-	if [[ -n ${SIFT_MAKE_LOAD:-} ]]; then
-		load_args=(-l "$SIFT_MAKE_LOAD")
-	elif (( jobs > 4 )); then
-		load_args=(-l "$(sift_make_load)")
-	fi
 	if [[ -n ${SIFT_JOBSERVER_FIFO:-} && -p ${SIFT_JOBSERVER_FIFO} && ${MAKEFLAGS:-} != *--jobserver-auth=* ]] &&
 		make --version 2>/dev/null | awk 'NR == 1 { split($NF, v, "."); exit !(v[1] > 4 || (v[1] == 4 && v[2] >= 4)) }'; then
 		makeflags="${MAKEFLAGS:+$MAKEFLAGS }-j$jobs --jobserver-auth=fifo:$SIFT_JOBSERVER_FIFO"
-		env MAKEFLAGS="$makeflags" nice -n 10 make ${load_args[@]+"${load_args[@]}"} "$@"
+		env MAKEFLAGS="$makeflags" nice -n 10 make "$@"
 	elif [[ ${MAKEFLAGS:-} == *--jobserver-auth=* ]]; then
-		nice -n 10 make ${load_args[@]+"${load_args[@]}"} "$@"
+		nice -n 10 make "$@"
 	else
-		nice -n 10 make -j"$jobs" ${load_args[@]+"${load_args[@]}"} "$@"
+		nice -n 10 make -j"$jobs" "$@"
 	fi
 }
 

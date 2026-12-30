@@ -174,8 +174,6 @@ selftest() {
 			|| die "selftest: ccache_ram_maxsize did not scale 34 GiB free to 8G"
 		[[ $(unset CCACHE_DIR CCACHE_MAXSIZE SIFT_CCACHE_MAXSIZE; CCACHE_CONFIGPATH=/dev/null bash -c 'test_kb=$2; . "$1"; shm_free_kb() { echo "$test_kb"; }; ccache_ram_maxsize' _ "$HERE/ccache-env.sh" 8388608) == '1G' ]] \
 			|| die "selftest: ccache_ram_maxsize did not cap <16 GiB free to 1G"
-		[[ $(bash -c '. "$1"; sift_cores() { echo 32; }; sift_make_load' _ "$HERE/ccache-env.sh") == '28' ]] \
-			|| die "selftest: sift_make_load did not return nproc-4"
 	fi
 	echo "wt-tmpfs selftest: ok"
 }
