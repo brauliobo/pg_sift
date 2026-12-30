@@ -165,7 +165,7 @@ unsafe extern "C" fn collect_row_cb(
     unsafe {
         let pc = &mut *ctx.cast::<ElemPatchRowCtx>();
         let lidx = usize::from(leaf_idx);
-        if lidx >= pc.leaves.len() || cell.is_null() {
+        if lidx >= pc.leaves.len() {
             return;
         }
         let slot: usize;
@@ -181,9 +181,16 @@ unsafe extern "C" fn collect_row_cb(
             if i32::from(par) != pc.parent {
                 return;
             }
+            // Empty/NULL group-replace emits count=0 with cell=NULL; record has_elem
+            // so replay does not reload the old base elements from the granule view.
             pc.has_elem = true;
             pc.elem_count = elem_count;
             let lf = &mut pc.leaves[lidx];
+            if elem_count == 0 || cell.is_null() {
+                lf.present = true;
+                lf.cnt = 0;
+                return;
+            }
             let need = elem_count as usize;
             if lf.isnull.len() < need {
                 lf.kind = kind;
@@ -203,6 +210,9 @@ unsafe extern "C" fn collect_row_cb(
             lf.cnt = elem_count;
             slot = elem_idx as usize;
         } else {
+            if cell.is_null() {
+                return;
+            }
             let lf = &mut pc.leaves[lidx];
             if lf.isnull.is_empty() {
                 lf.kind = kind;
