@@ -11,7 +11,7 @@ use crate::scan::gorder::{
     sift_rs_col_gorder_seek, sift_rs_col_gorder_str, sift_rs_col_gorder_strrank,
     sift_rs_col_gorder_values,
 };
-use crate::scan::{SIFT_CGORD_ROWS, SiftCGOrdWantC, chunk_mcxt, status_out};
+use crate::scan::{SIFT_CGORD_ROWS, SiftCGOrdWantC, chunk_mcxt};
 use crate::seg::SiftCGOrdBufC;
 use crate::wbuf::cache_create_context_try;
 use core::ffi::{c_char, c_int, c_void};

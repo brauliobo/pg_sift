@@ -288,46 +288,6 @@ pub(crate) unsafe fn ordm_state_impl(
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_ordm_open_from(
-    prev: *mut SiftOrdMergeC,
-    src: *mut crate::abi::src::SiftColSourceC,
-    leaf: c_int,
-    rows: c_int,
-    desc: bool,
-    nulls_first: bool,
-    collid: u32,
-    b: *const SiftOrdBoundC,
-    cxt: *mut HostMemCtx,
-    out: *mut *mut SiftOrdMergeC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        status_out(
-            ordm_open_from_impl(prev, src, leaf, rows, desc, nulls_first, collid, b, cxt),
-            out,
-            err,
-        )
-    }
-}
-pub unsafe fn sift_rs_ordm_next(
-    g: *mut SiftOrdMergeC,
-    key: &mut i64,
-    isnull: &mut bool,
-    tid: *mut CItemPointerData,
-    out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { status_out(ordm_next_impl(g, key, isnull, tid), out, err) }
-}
-pub unsafe fn sift_rs_ordm_state(
-    g: *const SiftOrdMergeC,
-    tid: *const CItemPointerData,
-    out: *mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { status_out(ordm_state_impl(g, tid), out, err) }
-}
-#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_ordm_values(
     g: *const SiftOrdMergeC,
     leaf: c_int,
@@ -358,12 +318,6 @@ pub unsafe fn sift_ordm_src(g: &SiftOrdMergeC) -> c_int {
 }
 pub fn sift_ordm_short(g: &SiftOrdMergeC) -> bool {
     g.short_
-}
-pub unsafe fn sift_ordm_str(g: *const SiftOrdMergeC, len: &mut u32) -> *const c_char {
-    unsafe {
-        *len = (*g).last_len;
-        (*g).last_str.as_ptr() as *const c_char
-    }
 }
 pub fn sift_ordm_ends(g: &SiftOrdMergeC) -> bool {
     g.ends
