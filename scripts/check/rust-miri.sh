@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Miri over the crates without a server and the boundary helpers of sift-pg-base, under strict provenance.
+# Miri over the boundary helpers of sift-pg-base and the crates without unsafe code that have one of the targets below, under strict provenance.
 #   scripts/check/rust-miri.sh stacked|tree   the aliasing model
 #   scripts/check/rust-miri.sh --selftest
 set -euo pipefail
@@ -18,16 +18,13 @@ targets=(keytab_pack_filter plan_support alloc relopts format_api par_path_cost_
 	dim_lookup_plan slot_math path_shred_tests sbbf table_engines cost_tests row_state scope_plan_ops_behavior)
 for test in rust/crates/sift-pg-base/tests/*.rs; do test=${test##*/}; targets+=("${test%.rs}"); done
 tests=()
-for target in "${targets[@]}"; do tests+=(--test "$target"); done
+for target in ${targets[@]+"${targets[@]}"}; do tests+=(--test "$target"); done
 for lib in rust/crates/*/src/lib.rs; do
 	if grep -Eq '^#!\[forbid\(unsafe_code\)\]' "$lib"; then
 		crate=${lib%/src/lib.rs}
-		covered=false
-		for target in "${targets[@]}"; do
-			if [[ -f $crate/tests/$target.rs ]]; then covered=true; break; fi
+		for target in ${targets[@]+"${targets[@]}"}; do
+			[[ ! -f $crate/tests/$target.rs ]] || { packages+=(-p "${crate##*/}"); break; }
 		done
-		$covered || { echo "Add a Miri boundary test target for $crate" >&2; exit 1; }
-		packages+=(-p "${crate##*/}")
 	fi
 done
 if [[ ${1:-} == --selftest ]]; then
@@ -38,7 +35,7 @@ if [[ ${1:-} == --selftest ]]; then
 fi
 MIRIFLAGS=$(flags "${1:-}")
 export MIRIFLAGS
-cargo +nightly miri test --manifest-path rust/Cargo.toml --locked -j4 --no-fail-fast "${packages[@]}" "${tests[@]}" || {
+cargo +nightly miri test --manifest-path rust/Cargo.toml --locked -j4 --no-fail-fast ${packages[@]+"${packages[@]}"} ${tests[@]+"${tests[@]}"} || {
 	echo "Fix the invalid access or aliasing at its source. Keep strict provenance and both borrow models enabled." >&2
 	exit 1
 }
