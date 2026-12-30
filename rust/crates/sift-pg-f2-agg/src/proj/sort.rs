@@ -287,11 +287,10 @@ pub(crate) unsafe fn sift_r3_pg_sort_call_vet(
     pg_try(|eb| unsafe { sift_f2as_vet(&mut r, eb) })?;
     Ok(r.accepted)
 }
-pub(crate) unsafe fn sift_r3_pg_sort_host_view(h_p: *const c_void, out: &mut CProjHostView) {
+pub(crate) unsafe fn sift_r3_pg_sort_host_view(h_p: *const c_void, out: &mut CProjHostView) -> Result<(), SiftError> {
     let h = unsafe { &*h_p.cast::<CSiftAggProjHost>() };
     let has_pred = if !h.derived.is_null() {
-        call_eb(|eb| unsafe { crate::leaf::pg_req::f2_rel_fields(h.derived.cast(), false, eb).1 })
-            .is_ok_and(|f| !f.predicate.is_null())
+        !call_eb(|eb| unsafe { crate::leaf::pg_req::f2_rel_fields(h.derived.cast(), false, eb).1 })?.predicate.is_null()
     } else {
         false
     };
@@ -309,6 +308,7 @@ pub(crate) unsafe fn sift_r3_pg_sort_host_view(h_p: *const c_void, out: &mut CPr
             time_cols: store.spec.time_cols.map(|col| col as i16),
         };
     }
+    Ok(())
 }
 pub(crate) unsafe fn sift_r3_pg_sort_ctx_alloc_open(
     h: *const c_void,

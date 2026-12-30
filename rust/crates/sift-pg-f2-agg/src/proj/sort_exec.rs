@@ -235,16 +235,24 @@ pub unsafe extern "C" fn sift_r3_rs_sort_part_next(
         }
     }
 }
+pub(crate) struct RestSink<'a> {
+    pub(crate) scan: &'a mut SiftAggSortScan,
+    pub(crate) err: Option<SiftError>,
+}
 pub unsafe extern "C" fn sift_r3_rs_sort_rest_row(arg: *mut c_void, tid: u64, row: *const CSiftCell) {
     unsafe {
-        let s = &mut *arg.cast::<SiftAggSortScan>();
+        let sink = &mut *arg.cast::<RestSink<'_>>();
+        if sink.err.is_some() {
+            return;
+        }
+        let s = &mut *sink.scan;
         let quals = needs_vet(s.vet_rest, s.preds, s.npreds, row);
         if quals || !s.hv.heap.is_null() {
             match sift_r3_pg_sort_call_vet(s.vet, s.vet_arg, ptr::null_mut(), tid, quals) {
                 Ok(true) => {}
                 Ok(false) => return,
-                Err(_) => {
-                    s.rest_over = true;
+                Err(e) => {
+                    sink.err = Some(e);
                     return;
                 }
             }
@@ -379,6 +387,7 @@ pub(crate) unsafe fn init_stream(
 use crate::common::{call_eb, sift_host_pg_mcxt_delete};
 use crate::proj::sort_open::open_streams;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::pg::error::pg_try;
 pub(crate) unsafe fn sift_r3_rs_proj_sort_begin(
     h: *const c_void,
@@ -405,7 +414,7 @@ pub(crate) unsafe fn sift_r3_rs_proj_sort_begin(
             }
             let s = &mut *s_ptr;
             s.h = h;
-            sift_r3_pg_sort_host_view(h, &mut s.hv);
+            sift_r3_pg_sort_host_view(h, &mut s.hv)?;
             let q = query_with_preds(&s.hv, &*rq);
             let mut ch = CSiftAggProjChoice::default();
             let opened = sift_r3_pg_sort_ctx_alloc_open(

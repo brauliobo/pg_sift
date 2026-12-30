@@ -5,8 +5,8 @@ use crate::common::{PG_MAX_ALLOC_SIZE, call_eb, host_alloc_in, sift_host_pg_mcxt
 use crate::proj::merge::CSiftProjStream;
 use crate::proj::sort_exec::ext::*;
 use crate::proj::sort_exec::{
-    CPartStream, SAGG_P_MAX, SIFT_MEM_INIT_BLOCK, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1, SPW_COL_DELTA,
-    SiftAggSortScan, init_stream, sift_r3_rs_sort_rest_row, sort_part_next_rs, stream_close,
+    CPartStream, RestSink, SAGG_P_MAX, SIFT_MEM_INIT_BLOCK, SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1,
+    SPW_COL_DELTA, SiftAggSortScan, init_stream, sift_r3_rs_sort_rest_row, sort_part_next_rs, stream_close,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -56,19 +56,23 @@ unsafe fn scan_rest_into_topk(
     leaves: &[c_int],
     nleaves: c_int,
 ) -> Result<bool, SiftError> {
+    let mut sink = RestSink { scan: s, err: None };
     let rest_ok = unsafe {
         sift_r3_pg_sort_scan_rest(
-            s.h,
-            s.cv.plan.cast(),
+            sink.scan.h,
+            sink.scan.cv.plan.cast(),
             skip,
             nskip,
             leaves.as_ptr(),
             nleaves,
             sift_r3_rs_sort_rest_row,
-            ptr::from_mut(s).cast::<c_void>(),
+            (&raw mut sink).cast::<c_void>(),
         )?
     };
-    Ok(rest_ok && !s.rest_over)
+    match sink.err {
+        Some(e) => Err(e),
+        None => Ok(rest_ok && !sink.scan.rest_over),
+    }
 }
 unsafe fn drain_parts_topk(
     s: &mut SiftAggSortScan,
