@@ -1,1 +1,2 @@
-10211
+10276
++65	bug fix: packed parts with compressed sections and the readers of a derived list were refused

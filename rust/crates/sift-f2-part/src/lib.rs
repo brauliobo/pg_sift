@@ -28,6 +28,7 @@ pub mod meta_ux_wire_types;
 pub mod packed;
 pub mod part_base_format_wire_types;
 pub mod part_pull_prune_wire_types;
+mod pglz;
 pub mod point_dir;
 pub mod probe_write;
 pub mod promo_codec;

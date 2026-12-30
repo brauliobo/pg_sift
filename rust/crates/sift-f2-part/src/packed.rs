@@ -5,15 +5,16 @@
 //! single `SIFT_PT_PACKED_PART` page with exact 8-byte aligned `(off, len)`
 //! slot descriptors and zero extra data-page I/O.
 
+use sift_f2_wire::abi_consts::shared::SIFT_PACKED_SLOT_MAX_BYTES;
 use sift_f2_wire::page::{PageReader, SIFT_PART_ID_ANY, SiftPageType};
 use sift_f2_wire::tags::{
-    SIFT_PACKED_MAGIC, SIFT_PACKED_MAX_SLOTS, SIFT_PACKED_VERSION, SIFT_PART_FLAG_BUILT, SiftPackedPageData,
-    SiftPartHeaderData,
+    SIFT_PACKED_MAGIC, SIFT_PACKED_MAX_SLOTS, SIFT_PACKED_VERSION, SIFT_PART_FLAG_BUILT, SIFT_PARTHDR_MAGIC,
+    SiftPackedPageData, SiftPartHeaderData,
 };
 use sift_host::SiftError;
 
 use crate::container::HeaderBytes;
-use crate::corrupt;
+use crate::{corrupt, pglz};
 
 /// Magic word stored in place of `PHD2` when a packed slot payload is
 /// pglz-compressed (`PACKED_PGLZ`, `0x50475A33`).
@@ -77,13 +78,26 @@ pub(crate) fn packed_header(
     if part_id != SIFT_PART_ID_ANY && slot.part_id != part_id {
         return Err(corrupt(format!("block {blk}: slot {at} part_id mismatch")));
     }
-    let slot_bytes = &payload[off..off + len];
-    if len >= SiftPartHeaderData::WIRE_SIZE && crate::le::u32_at(slot_bytes, 0) == PACKED_PGLZ_MAGIC {
-        return Err(crate::unsupported(
-            format!("block {blk}: packed slot {at} uses PostgreSQL pglz compression"),
-            "Decompress pglz slots via C host shim or write uncompressed slots.",
-        ));
-    }
+    let stored = &payload[off..off + len];
+    let compressed = len >= SiftPartHeaderData::WIRE_SIZE && crate::le::u32_at(stored, 0) == PACKED_PGLZ_MAGIC;
+    let bytes = if compressed {
+        let raw = decompress_slot(stored)?;
+        raw.ok_or_else(|| corrupt(format!("block {blk}: packed slot {at} does not decompress")))?
+    } else {
+        stored.to_vec()
+    };
 
-    Ok(HeaderBytes { bytes: slot_bytes.to_vec(), part_id: slot.part_id, slot: Some(at as u8) })
+    Ok(HeaderBytes { bytes, part_id: slot.part_id, slot: Some(at as u8) })
+}
+
+/// The header page content of a slot whose sections are compressed as one run after its header.
+fn decompress_slot(stored: &[u8]) -> Result<Option<Vec<u8>>, SiftError> {
+    let hdr = SiftPartHeaderData::decode(stored)?;
+    let (at, len) = (hdr.inline_meta_off as usize, hdr.inline_meta_len as usize);
+    let fits = at.saturating_add(len) as u64 <= SIFT_PACKED_SLOT_MAX_BYTES;
+    if at < SiftPartHeaderData::WIRE_SIZE || at >= stored.len() || !fits {
+        return Ok(None);
+    }
+    let sections = pglz::decompress(&stored[at..], len);
+    Ok(sections.map(|sections| [&SIFT_PARTHDR_MAGIC.to_le_bytes(), &stored[4..at], &sections].concat()))
 }
