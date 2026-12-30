@@ -123,6 +123,20 @@ fn fill_header_page(
     pw.seal().map(drop)
 }
 
+/// Reserves exactly these blocks. The sink decides how long one run may be.
+fn reserve_runs<K: PageSink>(sink: &mut K, mut blocks: u64) -> Result<Vec<Extent>, SiftError> {
+    let mut runs = Vec::new();
+    while blocks > 0 {
+        let run = sink.reserve(u32::try_from(blocks).unwrap_or(u32::MAX), 1)?;
+        if run.nblocks == 0 {
+            return Err(SiftError::invariant("a page sink reserved no blocks"));
+        }
+        blocks = blocks.saturating_sub(u64::from(run.nblocks));
+        runs.push(run);
+    }
+    Ok(runs)
+}
+
 /// Writes a part: its stream, the extents that do not fit the header, then the header page.
 pub fn write_part<K: PageSink, C: Codecs>(
     sink: &mut K,
@@ -172,7 +186,8 @@ pub fn write_part<K: PageSink, C: Codecs>(
     let inline_cap = opts.inline_extent_cap.map_or(max_inline_ext, |c| c.min(max_inline_ext));
 
     let id = PageId::new(SiftPageType::Data as u16, opts.part_gen).in_part(opts.part_id);
-    let mut stream = StreamWriter::new(&mut *sink, id);
+    let runs = reserve_runs(sink, npages)?;
+    let mut stream = StreamWriter::over(&mut *sink, id, runs);
     for (s, d) in secs.iter().zip(&dir).filter(|(s, _)| !s.inline_in_header) {
         stream.write(&[0; 8][..(d.off - stream.tell()) as usize])?;
         stream.write(&s.data)?;

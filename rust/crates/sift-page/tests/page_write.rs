@@ -1,6 +1,6 @@
 use sift_host::SiftError;
 use sift_page::{
-    ByteSink, ByteSource, MAX_EDIT_PAGES, MemPages, PageAt, PageEdit, PageEditor, PageId, PageSink, PageSource,
+    ByteSink, ByteSource, Extent, MAX_EDIT_PAGES, MemPages, PageAt, PageEdit, PageEditor, PageId, PageSink, PageSource,
     PinnedPage, SIFT_PAGE_PAYLOAD, StreamReader, StreamWriter,
 };
 
@@ -43,6 +43,20 @@ fn finish_returns_unused_blocks_for_the_next_reservation() {
     assert_eq!((run.start, run.nblocks), (first + 1, free));
     assert_eq!(pages.free_blocks(), 0);
     assert!(StreamWriter::new(pages, ID).finish().unwrap().is_empty());
+}
+
+#[test]
+fn reserved_runs_stay_separate_extents() {
+    let run = |start, nblocks| Extent { start, nblocks };
+    let runs = vec![run(3, 2), run(5, 1), run(9, 1)];
+    let mut writer = StreamWriter::over(MemPages::new(), ID, runs.clone());
+    writer.write(&vec![7; 4 * SIFT_PAGE_PAYLOAD]).unwrap();
+    assert!(writer.write(&[7]).is_err());
+    let mut writer = StreamWriter::over(MemPages::new(), ID, runs.clone());
+    writer.write(&vec![7; 4 * SIFT_PAGE_PAYLOAD]).unwrap();
+    let extents = writer.finish().unwrap();
+    let pairs = |runs: &[Extent]| runs.iter().map(|e| (e.start, e.nblocks)).collect::<Vec<_>>();
+    assert_eq!(pairs(&extents), pairs(&runs));
 }
 
 #[test]

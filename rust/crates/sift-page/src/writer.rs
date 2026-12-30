@@ -1,5 +1,6 @@
 use core::fmt;
 use core::ops::Range;
+use std::vec;
 
 use sift_host::{BlockNo, SIFT_PAGE_DATA_OFFSET, SiftError};
 
@@ -71,6 +72,7 @@ pub struct StreamWriter<K: PageSink> {
     used: usize,
     written: u64,
     free: Range<u32>,
+    reserved_runs: Option<vec::IntoIter<Extent>>,
     grow: u32,
     reserved: u64,
     extents: Vec<Extent>,
@@ -88,7 +90,23 @@ impl<K: PageSink> fmt::Debug for StreamWriter<K> {
 
 impl<K: PageSink> StreamWriter<K> {
     pub const fn new(sink: K, id: PageId) -> Self {
-        Self { sink, id, page: None, used: 0, written: 0, free: 0..0, grow: RUN_MIN, reserved: 0, extents: Vec::new() }
+        Self {
+            sink,
+            id,
+            page: None,
+            used: 0,
+            written: 0,
+            free: 0..0,
+            reserved_runs: None,
+            grow: RUN_MIN,
+            reserved: 0,
+            extents: Vec::new(),
+        }
+    }
+
+    /// Fills runs that are reserved already. Each run stays an extent of its own.
+    pub fn over(sink: K, id: PageId, runs: Vec<Extent>) -> Self {
+        Self { reserved_runs: Some(runs.into_iter()), ..Self::new(sink, id) }
     }
 
     /// Writes the last page and returns the blocks that were reserved but not used.
@@ -111,7 +129,7 @@ impl<K: PageSink> StreamWriter<K> {
 
     fn start_page(&mut self) -> Result<(), SiftError> {
         if self.free.is_empty() {
-            self.reserve()?;
+            self.next_run()?;
         }
         let mut page = self.sink.new_page()?;
         init_page(&mut page, self.id);
@@ -123,6 +141,16 @@ impl<K: PageSink> StreamWriter<K> {
         }
         self.page = Some((BlockNo::new(block), page));
         self.used = 0;
+        Ok(())
+    }
+
+    fn next_run(&mut self) -> Result<(), SiftError> {
+        let Some(runs) = &mut self.reserved_runs else {
+            return self.reserve();
+        };
+        let run = runs.next().ok_or_else(|| SiftError::invariant("a stream outgrew its reserved blocks"))?;
+        self.free = run.start..run.start + run.nblocks;
+        self.extents.push(Extent { start: run.start, nblocks: 0 });
         Ok(())
     }
 
