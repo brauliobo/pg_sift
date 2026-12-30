@@ -1,13 +1,11 @@
-use crate::guard::{opt_slice, opt_slice_mut};
-use crate::hooks::{
-    sift_col_nan_numeric, sift_col_w128_to_decimal, sift_like_shape_holds, sift_like_test, sift_rs_vx_ext_str_concat,
-    sift_rs_vx_ext_str_unary, sift_rs_vx_ext_substr_masks,
-};
+use crate::guard::{opt_slice, opt_slice_mut, write_error};
+use crate::hooks::{sift_col_nan_numeric, sift_col_w128_to_decimal, sift_like_shape_holds, sift_like_test};
+use crate::plan::expr::strings::{self, CaseRule};
 use crate::plan::expr::vector::{
     sift_rs_vx_before_fail, sift_rs_vx_cmp_str_byte, sift_rs_vx_drop_dead, sift_rs_vx_like_ascii_ic,
     sift_rs_vx_str_substr, sift_rs_vx_vword,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SCMP_EQ, SCMP_NE, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_STRVIEW};
@@ -18,7 +16,7 @@ use sift_col_am::vexpr_eval::cmp_op_holds;
 use sift_pg_agg_abi::core_vexpr::CSiftVecOp;
 use sift_pg_agg_abi::core_vexpr_kern::CVexprFail;
 use sift_pg_agg_abi::externs::{
-    sift_row_arithmetic, sift_row_case, sift_row_int4, sift_row_int8, sift_row_json, sift_row_like, sift_row_numeric,
+    sift_row_arithmetic, sift_row_int4, sift_row_int8, sift_row_json, sift_row_like, sift_row_numeric,
     sift_row_numeric_cmp, sift_row_parse, sift_row_regex, sift_row_string_cmp,
 };
 use sift_pg_agg_abi::f1_core_wide::SiftW128C;
@@ -317,24 +315,6 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
         });
     }
 }
-#[repr(C)]
-struct UnarySlowCtx {
-    bcx: *mut HostMemCtx,
-    collid: u32,
-    host_err: *mut sift_abi::PgErrorData,
-}
-unsafe extern "C" fn unary_slow_cb(
-    arg: *mut c_void,
-    s: *const u8,
-    len: u32,
-    upper: bool,
-    out_ptr: *mut *const u8,
-    out_len: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let u = unsafe { &mut *arg.cast::<UnarySlowCtx>() };
-    unsafe { sift_row_case(u.bcx.cast(), s, len, u.collid, upper, out_ptr, out_len, &mut u.host_err, err) }
-}
 #[inline]
 unsafe fn ext_own_reg(
     regs: *mut CSiftVec,
@@ -542,17 +522,12 @@ pub unsafe extern "C" fn vx_ext_op_run(
             } else if op_r.op == VEXPR_STR_CONCAT {
                 let b = *regs.add(op_r.b as usize);
                 let d = ext_own_reg(regs, own, valid, bufs, rb, op_r.dst as usize, n);
-                sift_rs_vx_ext_str_concat(
-                    bcx,
-                    d,
-                    &a,
-                    &b,
-                    (op_r.flags & VEXPR_FLAG_STRICT) != 0,
-                    active,
-                    n,
-                    &mut (*f).at,
-                );
-                SiftStatus::Ok
+                let strict = (op_r.flags & VEXPR_FLAG_STRICT) != 0;
+                let rows = opt_slice(active, nw);
+                match strings::concat(bcx, &mut *d, [&a, &b], strict, rows, n, &mut (*f).at) {
+                    Ok(()) => SiftStatus::Ok,
+                    Err(e) => write_error(eb, &e),
+                }
             } else if op_r.op == VEXPR_JSONB_TEXT {
                 let d = ext_own_reg(regs, own, valid, bufs, rb, op_r.dst as usize, n);
                 let b = *regs.add(op_r.b as usize);
@@ -639,30 +614,24 @@ pub unsafe extern "C" fn vx_ext_op_run(
                         cc = collation_ctype;
                         aok = cc || collation_ascii;
                     }
-                    let mut uctx = UnarySlowCtx { bcx, collid: op_r.collid, host_err: ptr::null_mut() };
-                    let s = sift_rs_vx_ext_str_unary(
-                        bcx,
-                        d,
-                        &a,
-                        op_r.aux != 0,
-                        cc,
-                        aok,
-                        active,
-                        n,
-                        &mut (*f).at,
-                        (&raw mut uctx).cast(),
-                        unary_slow_cb,
-                        eb,
-                    );
-                    if s == SiftStatus::Ok && !uctx.host_err.is_null() {
-                        record_data_exception(&mut *f, uctx.host_err);
+                    let rule = CaseRule { upper: op_r.aux != 0, collation: op_r.collid, c_ctype: cc, ascii: aok };
+                    let rows = opt_slice(active, nw);
+                    match strings::fold_case(bcx, &mut *d, &a, rule, rows, n, &mut (*f).at) {
+                        Ok(raised) => {
+                            if !raised.is_null() {
+                                record_data_exception(f, raised);
+                            }
+                            SiftStatus::Ok
+                        }
+                        Err(e) => write_error(eb, &e),
                     }
-                    s
                 } else {
                     let st_v = *regs.add(op_r.b as usize);
                     let ln_v = if op_r.aux != 0 { *regs.add(op_r.c as usize) } else { st_v };
-                    let mut chk = [0u64; VEC_WORDS];
-                    sift_rs_vx_ext_substr_masks(d, &a, &st_v, &ln_v, op_r.aux != 0, active, n, chk.as_mut_ptr());
+                    let count = (op_r.aux != 0).then_some(&ln_v);
+                    let all = [&a, &st_v, count.unwrap_or(&a)];
+                    let mut chk = strings::copy_valid(&mut *d, &all, n);
+                    chk.iter_mut().zip(opt_slice(active, nw)).for_each(|(c, m)| *c &= m);
                     sift_rs_vx_str_substr(d, &a, &st_v, &ln_v, op_r.aux != 0, chk.as_ptr(), n, f);
                     SiftStatus::Ok
                 }

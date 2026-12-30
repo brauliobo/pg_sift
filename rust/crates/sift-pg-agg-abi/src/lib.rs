@@ -71,7 +71,7 @@ pub use sift_pg_col::host::types as f2_agg_source_pred;
 pub mod input;
 pub use sift_pg_agg_exec::shared::plan::consts;
 #[cfg(feature = "host-pg")]
-pub use sift_pg_agg_exec::shared::plan::{expr_coalesce, fuse_scope};
+pub use sift_pg_agg_exec::shared::plan::{fuse_scope, value_cache};
 #[cfg(feature = "host-pg")]
 pub mod plan_hybrid_sel;
 #[cfg(feature = "host-pg")]

@@ -42,6 +42,7 @@ impl Drop for PgMcxtGuard {
 ///
 /// Every allocation made through it carries `'a`, so it cannot outlive the context, and
 /// [`PgMemCtx::reset`] is rejected while one is live.
+#[repr(transparent)]
 #[derive(Clone, Copy, Debug)]
 pub struct McxtRef<'a> {
     cx: *mut HostMemCtx,

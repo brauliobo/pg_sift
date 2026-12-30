@@ -21,23 +21,6 @@ pub const SYS_CRT: SysCrtHooks = SysCrtHooks {
     sift_explain_begin: crate::sys::crt::explain_json::sift_explain_begin,
     sift_explain_end: crate::sys::crt::explain_json::sift_explain_end,
     sift_explain_int: crate::sys::crt::explain_json::sift_explain_int,
-    eval_one_row_pub: crate::sys::crt::expr_eval::eval_one_row_pub,
-    expr_evaluate: crate::sys::crt::expr_eval::expr_evaluate,
-    expr_derive: crate::sys::crt::expr_eval::expr_derive,
-    expr_derive_row: crate::sys::crt::expr_eval::expr_derive_row,
-    expr_num_derive: crate::sys::crt::expr_num::expr_num_derive,
-    expr_filter_to_case: crate::sys::crt::expr_num::expr_filter_to_case,
-    expr_bind_aggregate: crate::sys::crt::expr_num::expr_bind_aggregate,
-    expr_case_aggregate: crate::sys::crt::expr_num::expr_case_aggregate,
-    expr_null_aggregate: crate::sys::crt::expr_num::expr_null_aggregate,
-    expr_executable: crate::sys::crt::expr_plan::expr_executable,
-    expr_case_count_pred: crate::sys::crt::expr_plan::expr_case_count_pred,
-    expr_strip_zero_interval: crate::sys::crt::expr_plan::expr_strip_zero_interval,
-    expr_plan_ok: crate::sys::crt::expr_plan::expr_plan_ok,
-    expr_collect_vars: crate::sys::crt::expr_plan::expr_collect_vars,
-    expr_leader_only: crate::sys::crt::expr_plan::expr_leader_only,
-    expr_plan_coalesce: crate::sys::crt::expr_plan::expr_plan_coalesce,
-    expr_cache_ok: crate::sys::crt::expr_plan::expr_cache_ok,
     sift_mem_end: crate::sys::crt::memtrack::sift_mem_end,
     sift_mem_init_sub: crate::sys::crt::memtrack::sift_mem_init_sub,
     sift_mem_raw_bytes: crate::sys::crt::memtrack::sift_mem_raw_bytes,
@@ -46,39 +29,6 @@ pub const SYS_CRT: SysCrtHooks = SysCrtHooks {
     sift_mem_used: crate::sys::crt::memtrack::sift_mem_used,
     #[cfg(feature = "testing")]
     sift_mem_assert_within: crate::sys::crt::test::mem_leak::sift_mem_assert_within,
-    sift_rs_vx_ext_str_concat: |bcx, d, a, b, strict, act, n, fail_at| unsafe {
-        crate::sys::crt::vexpr_ext::sift_rs_vx_ext_str_concat(crate::sys::crt::vexpr_ext::SiftRsVxExtStrConcatArgs {
-            bcx,
-            d,
-            a,
-            b,
-            strict,
-            act,
-            n,
-            fail_at,
-        })
-    },
-    sift_rs_vx_ext_str_unary: |bcx, d, a, upper, c_ctype, ascii_ok, act, n, fail_at, slow_ctx, slow_cb, err| unsafe {
-        crate::sys::crt::vexpr_ext::sift_rs_vx_ext_str_unary(crate::sys::crt::vexpr_ext::SiftRsVxExtStrUnaryArgs {
-            bcx,
-            d,
-            a,
-            upper,
-            c_ctype,
-            ascii_ok,
-            act,
-            n,
-            fail_at,
-            slow_ctx,
-            slow_cb,
-            err,
-        })
-    },
-    sift_rs_vx_ext_substr_masks: |d, a, st, ln, has_cnt, act, n, chk_out| unsafe {
-        crate::sys::crt::vexpr_ext::sift_rs_vx_ext_substr_masks(
-            crate::sys::crt::vexpr_ext::SiftRsVxExtSubstrMasksArgs { d, a, st, ln, has_cnt, act, n, chk_out },
-        )
-    },
     core_tranche_new: crate::sys::crt::vis_dsm::core_tranche_new,
     core_tranche_register: crate::sys::crt::vis_dsm::core_tranche_register,
     sift_tranche_shared: crate::sys::crt::vis_dsm::sift_tranche_shared,

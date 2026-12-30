@@ -1,16 +1,13 @@
-use super::expr_eval::{CSiftAggPgExpr, CSiftCoalesceArg};
-use super::host_cb::{pg_node_list, with_pg_children};
+//! Decides how the planner may run an expression: by PostgreSQL, from a value cache, or in the leader alone.
+use crate::pg::u64_ptr as nptr;
+use crate::plan::s1::ast;
 use sift_col_am::expr_plan::{
     ExprPlanHost, run_cache_ok, run_case_count_pred, run_coal_plan_init, run_collect_vars, run_leader_only,
     run_pgexpr_exec, run_plan_ok, run_strip_zero_interval,
 };
 use sift_host::SiftError;
-use sift_pg_agg_plan::plan::s1::ast;
-use sift_pg_core::sys::crt::host_cb as native_ast;
-#[inline]
-fn nptr<T>(n: u64) -> *mut T {
-    core::ptr::with_exposed_provenance_mut(n as usize)
-}
+use sift_pg_agg_abi::crt_expr_eval::{CSiftAggPgExpr, CSiftCoalesceArg};
+use sift_pg_core::sys::crt::host_cb::{self as native_ast, pg_node_list, with_pg_children};
 struct PgExprPlanHost;
 impl ExprPlanHost for PgExprPlanHost {
     fn node_tag(&self, n: u64) -> Result<u64, SiftError> {
@@ -39,7 +36,7 @@ impl ExprPlanHost for PgExprPlanHost {
             return Ok(sift_host::StackVec::new());
         }
         let mut out = sift_host::StackVec::new();
-        if sift_pg_agg_plan::plan::host::client::try_expr_children_fast(nptr(n), false, &mut out) {
+        if crate::plan::host::client::try_expr_children_fast(nptr(n), false, &mut out) {
             return Ok(out);
         }
         with_pg_children(n, 0, 0, false, |items| Ok(sift_host::StackVec::from_slice(items)))

@@ -1,4 +1,13 @@
-use super::host_cb::pg_node_list;
+//! Rewrites aggregates over numeric products, CASE and null tests into forms the scan can fold.
+use crate::pg::u64_ptr as nptr;
+use crate::plan::expr::numeric::sift_rs_vn_parse_scaled;
+use crate::plan::join::pg::u64_p;
+use crate::plan::s1::aggregate_nodes::{
+    AggregateArgument, AggregateCopy, boolean_test, case_expression, case_when, coalesce, copy_aggregate,
+};
+use crate::plan::s1::ast;
+use crate::plan::s1::exec::executor;
+use crate::plan::s1::host::{pg_make_i64_const, pg_make_null_const, pg_make_op, pg_make_zero_const};
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -8,24 +17,12 @@ use sift_col_am::expr_num::{
     ExprNumHost, NumFactor, match_vn_derive, run_bind_agg, run_case_mut_aggref, run_filter_to_case, run_null_mut_aggref,
 };
 use sift_host::SiftError;
-use sift_pg_agg_exec::expr_str::CSiftAggCol;
-use sift_pg_agg_plan::plan::expr::numeric::sift_rs_vn_parse_scaled;
-use sift_pg_agg_plan::plan::join::pg::u64_p;
-use sift_pg_agg_plan::plan::s1::aggregate_nodes::{
-    AggregateArgument, AggregateCopy, boolean_test, case_expression, case_when, coalesce, copy_aggregate,
-};
-use sift_pg_agg_plan::plan::s1::ast;
-use sift_pg_agg_plan::plan::s1::exec::executor;
-use sift_pg_agg_plan::plan::s1::host::{pg_make_i64_const, pg_make_null_const, pg_make_op, pg_make_zero_const};
-use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_core::sys::crt::host_cb::{self as native_ast, pg_node_list};
 const F_COUNT_STAR: u64 = 2803;
 const F_COUNT_ANY: u64 = 2147;
 const IS_NOT_TRUE: u64 = 1;
 const SIFT_VN_MAX_FACTORS: usize = 3;
-#[inline]
-fn nptr<T>(n: u64) -> *mut T {
-    ptr::with_exposed_provenance_mut(n as usize)
-}
 struct CNumHost {
     rs: *mut u8,
     cols: RefCell<Vec<CSiftAggCol>>,
@@ -78,7 +75,7 @@ impl CNumHost {
     }
     fn unless_none(nc: *mut PgNode, wn: *mut PgNode, inner: *mut PgNode) -> Result<u64, SiftError> {
         let z = pg_make_i64_const(0)?;
-        let none: *mut PgNode = nptr(pg_make_op(sift_pg_agg_plan::plan::s1::host::PgMakeOpArgs {
+        let none: *mut PgNode = nptr(pg_make_op(crate::plan::s1::host::PgMakeOpArgs {
             opno: 0,
             restype: BOOLOID,
             l: nc,
@@ -277,7 +274,7 @@ impl ExprNumHost for CNumHost {
             AggregateCopy { star: true, filter: Some(nptr(rest)), ..AggregateCopy::default() },
         )?;
         let ca = Self::count_arg_of(nptr(a), v, nptr(native_ast::copy(nptr(rest))?))?;
-        pg_make_op(sift_pg_agg_plan::plan::s1::host::PgMakeOpArgs {
+        pg_make_op(crate::plan::s1::host::PgMakeOpArgs {
             opno: 0,
             restype: INT8OID,
             l: ac,

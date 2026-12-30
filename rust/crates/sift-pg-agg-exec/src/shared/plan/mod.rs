@@ -8,8 +8,6 @@ pub mod consts;
 pub mod dist_tiered;
 pub mod expr_acc_wide;
 #[cfg(feature = "host-pg")]
-pub mod expr_coalesce;
-#[cfg(feature = "host-pg")]
 pub mod expr_lower;
 #[cfg(feature = "host-pg")]
 pub mod fuse_scope;
@@ -46,3 +44,5 @@ pub mod scope_route_cache;
 pub mod spill;
 #[cfg(feature = "host-pg")]
 pub mod unnest_cursor;
+#[cfg(feature = "host-pg")]
+pub mod value_cache;

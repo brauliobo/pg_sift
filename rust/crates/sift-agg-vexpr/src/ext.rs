@@ -208,6 +208,16 @@ pub const fn murmurhash64(mut k: u64) -> u64 {
     k ^ (k >> 33)
 }
 
+/// Rows of the set bits of validity or selection word `w`, in order.
+#[inline]
+pub fn word_rows(w: usize, mut bits: u64) -> impl Iterator<Item = usize> {
+    core::iter::from_fn(move || {
+        let row = (bits != 0).then(|| w * 64 + bits.trailing_zeros() as usize);
+        bits &= bits.wrapping_sub(1);
+        row
+    })
+}
+
 /// Returns whether `SiftValCache` must freeze rather than accept another insertion.
 #[inline]
 pub const fn val_cache_must_freeze(n_entries: u32, mem_bytes: usize, cap: u32, slot_bytes: usize) -> bool {

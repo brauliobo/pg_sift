@@ -1,6 +1,5 @@
 use crate::abi::consts::{SIFT_AGG_JF8_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JPRES_VATT};
-use crate::hooks::{expr_collect_vars, expr_evaluate, expr_plan_ok, pg_list};
-use crate::hooks::{pg_children_iter, pg_fields};
+use crate::hooks::{pg_children_iter, pg_fields, pg_list};
 use crate::plan::abi::unnest::CSiftAggInCol;
 pub use crate::plan::consts::SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID;
 use crate::plan::consts::SIFT_AGG_SCALE_DATUM_ATTNO as SIFT_AGG_SCALE_DATUM;
@@ -9,7 +8,9 @@ use crate::plan::consts::{
     TAG_NULLTEST, TAG_OPEXPR,
 };
 use crate::plan::consts::{TAG_PARAM, TAG_VAR};
+use crate::plan::expr::analyze::{expr_collect_vars, expr_plan_ok};
 use crate::plan::expr::compile::{pgexpr_exec, pgexpr_renumber};
+use crate::plan::expr::eval::evaluate;
 use crate::plan::expr::lower::CSiftAggInput;
 use crate::plan::join::pg::{u64_p, u64_pm};
 use crate::plan::qual::batch_keys::{
@@ -196,10 +197,7 @@ pub fn pgqual_filter(
         for (i, &sl) in q.slots.iter().enumerate() {
             inputs[i] = columns[sl];
         }
-        let expr = &*q.x;
-        let (res_native, restype) = (expr.res_native, expr.restype);
-        let rvt = if res_native { ast::type_native(u64::from(restype))?.1 as u32 } else { SVEC_DATUM };
-        expr_evaluate(q.x, inputs.as_ptr(), bs, rvt)?;
+        evaluate(&mut *q.x, inputs.as_ptr(), bs)?;
         let expr = &*q.x;
         apply_pgqual_bool_mask(bs, expr.isnull.as_ptr(), expr.vals.as_ptr());
         Ok(())

@@ -1,5 +1,5 @@
 use crate::shared::f2::two::CSiftAggPgIn;
-use crate::shared::plan::expr_coalesce::CSiftValCache;
+use crate::shared::plan::value_cache::ValueCache;
 use core::ffi::{c_int, c_void};
 use sift_col_am::expr_eval::VEC_LEN;
 pub const MAX_COLS: usize = 256;
@@ -43,7 +43,7 @@ pub struct CSiftAggPgExpr {
     pub nin: c_int,
     pub inputs: [CSiftAggPgIn; MAX_COLS],
     pub step: CSiftAggStep,
-    pub val_cache: *mut CSiftValCache,
+    pub val_cache: *mut ValueCache,
     pub coal: CSiftCoalescePlan,
     pub vals: [usize; VEC_LEN],
     pub isnull: [bool; VEC_LEN],

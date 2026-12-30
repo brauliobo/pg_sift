@@ -17,18 +17,16 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 
 use sift_abi::pg::{BPCHAROID, DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, VARCHAROID};
-use sift_agg_vexpr::VAL_CACHE_INIT_CAP;
 use sift_host::SiftError;
 
 use crate::hooks::pg_node_list;
-use crate::hooks::{
-    expr_bind_aggregate, expr_case_aggregate, expr_filter_to_case, expr_null_aggregate, expr_num_derive,
-};
-use crate::hooks::{
+use crate::plan::expr::analyze::{
     expr_cache_ok, expr_case_count_pred, expr_collect_vars, expr_executable, expr_leader_only, expr_plan_coalesce,
     expr_plan_ok, expr_strip_zero_interval,
 };
-use crate::hooks::{expr_derive, expr_derive_row, expr_evaluate};
+use crate::plan::expr::num_rewrite::{
+    expr_bind_aggregate, expr_case_aggregate, expr_filter_to_case, expr_null_aggregate, expr_num_derive,
+};
 use sift_abi::agg::{SVEC_DATUM, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive, CSiftVxOut};
@@ -36,12 +34,10 @@ use sift_pg_agg_abi::crt_expr_eval::{CSiftAggPgExpr, MAX_COLS};
 use sift_pg_agg_abi::f2_agg_two_core::CSiftAggPgIn;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 
-use crate::plan::expr::coalesce::{
-    SiftRsPgexprDeriveEndArgs, sift_rs_has_float_sum_avg_native, sift_rs_pgexpr_derive_end,
-    sift_rs_val_cache_init_fields,
-};
+use crate::plan::expr::coalesce::sift_rs_has_float_sum_avg_native;
+use crate::plan::expr::eval::publish_result;
 use crate::plan::expr::numeric::sift_rs_vn_derive;
-use sift_pg_agg_abi::expr_coalesce::{CSiftValCache, CSiftValSlot};
+use sift_pg_agg_abi::value_cache::ValueCache;
 
 use crate::abi::consts::SVD_PG_EXPR;
 use crate::plan::consts::{SIFT_AGG_PGX_INTS, SVD_NUM_EXPR};
@@ -126,20 +122,12 @@ fn pgexpr_sourceless(s: &CSiftAggSpec, d: &CSiftAggDerive) -> Result<bool, SiftE
 }
 
 pub fn pgexpr_reset_cache(x: *mut CSiftAggPgExpr) -> Result<(), SiftError> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+    // SAFETY: `x` is null or a live expression, which owns its cache and the context of the cache.
     unsafe {
-        if x.is_null() {
-            return Ok(());
+        if let Some(cache) = x.as_ref().and_then(|x| x.val_cache.as_mut()) {
+            crate::plan::host::pg::reset_context(cache.context().cast())?;
+            *cache = ValueCache::new(cache.context(), cache.is_text())?;
         }
-        let vc = (*x).val_cache;
-        if vc.is_null() {
-            return Ok(());
-        }
-        let (ccx, is_text) = (((*vc).cache_cx).cast::<c_void>(), (*vc).is_text);
-        let _ = crate::plan::host::pg::reset_context(ccx.cast())?;
-        let slots_bytes = (VAL_CACHE_INIT_CAP * size_of::<CSiftValSlot>()) as u64;
-        let slots = crate::plan::host::pg::context_zero(ccx.cast(), slots_bytes)?.cast::<CSiftValSlot>();
-        sift_rs_val_cache_init_fields(&mut *vc, slots, is_text);
         Ok(())
     }
 }
@@ -210,18 +198,11 @@ pub fn pgexpr_open(
             && matches!(xr.inputs[0].typid, DATEOID | INT2OID | INT4OID | INT8OID | TEXTOID | VARCHAROID | BPCHAROID)
             && expr_cache_ok(u64_pm(ps), e.expose_provenance() as u64)?
         {
-            let vc_ptr =
-                crate::plan::host::pg::context_zero(cx, size_of::<CSiftValCache>() as u64)?.cast::<CSiftValCache>();
-            let ccx = crate::plan::host::pg::create_context(cx, c"sift expr cache".as_ptr().cast())?
-                .cast::<sift_abi::HostMemCtx>();
-            let slots_bytes = (VAL_CACHE_INIT_CAP * size_of::<CSiftValSlot>()) as u64;
-            let slots = crate::plan::host::pg::context_zero(ccx.cast(), slots_bytes)?.cast::<CSiftValSlot>();
+            let cache = crate::plan::host::pg::context_zero(cx, size_of::<ValueCache>() as u64)?.cast::<ValueCache>();
+            let ccx = crate::plan::host::pg::create_context(cx, c"sift expr cache".as_ptr().cast())?;
             let is_text = matches!(xr.inputs[0].typid, TEXTOID | VARCHAROID | BPCHAROID);
-
-            (*vc_ptr).cache_cx = ccx;
-            sift_rs_val_cache_init_fields(&mut *vc_ptr, slots, is_text);
-
-            xr.val_cache = vc_ptr;
+            cache.write(ValueCache::new(ccx.cast(), is_text)?);
+            xr.val_cache = cache;
         }
         Ok(x)
     }
@@ -537,63 +518,16 @@ pub fn spec_serial_why(
         spec_expr_serial_why(root.cast(), s)
     }
 }
-pub fn pgexpr_eval_one(x: *mut CSiftAggPgExpr, inp: *const *const CSiftVec, row: u16) -> Result<(), SiftError> {
-    unsafe {
-        let result_cx = ((*x).result_cx) as usize as u64;
-        let (res, isnull) = crate::hooks::eval_one_row_pub(&mut *x, inp, row, result_cx, false)?;
-        (*x).vals[usize::from(row)] = res as usize;
-        (*x).isnull[usize::from(row)] = isnull;
-    }
-    Ok(())
-}
-unsafe fn derived_vector_type(x: *const CSiftAggPgExpr) -> Result<u32, SiftError> {
-    let (native, restype) = unsafe { ((*x).res_native, (*x).restype) };
-    Ok(if native { ast::type_native(u64::from(restype))?.1 as u32 } else { SVEC_DATUM })
-}
-pub fn pgexpr_evaluate(
-    x: *mut CSiftAggPgExpr,
-    inp: *const *const CSiftVec,
-    bs: *const CSiftBatchSel,
-) -> Result<(), SiftError> {
-    unsafe { expr_evaluate(x, inp, bs, derived_vector_type(x)?) }
-}
-pub fn pgexpr_derive(
-    x: *mut CSiftAggPgExpr,
-    inp: *const *const CSiftVec,
-    bs: *const CSiftBatchSel,
-    out: *mut CSiftVxOut,
-) -> Result<(), SiftError> {
-    unsafe { expr_derive(x, inp, bs, out, derived_vector_type(x)?) }
-}
-pub fn pgexpr_derive_row(
-    x: *mut CSiftAggPgExpr,
-    inp: *const *const CSiftVec,
-    row: u16,
-    out: *mut CSiftVxOut,
-    all_valid: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe { expr_derive_row(x, inp, row, out, &mut *all_valid, derived_vector_type(x)?) }
+pub(super) fn derived_vector_type(x: &CSiftAggPgExpr) -> Result<u32, SiftError> {
+    Ok(if x.res_native { ast::type_native(u64::from(x.restype))?.1 as u32 } else { SVEC_DATUM })
 }
 pub fn pgexpr_derive_end(
-    x: *const CSiftAggPgExpr,
-    bs: *const CSiftBatchSel,
+    x: &CSiftAggPgExpr,
+    bs: &CSiftBatchSel,
     all_valid: bool,
-    out: *mut CSiftVxOut,
+    out: &mut CSiftVxOut,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let x = &*x;
-        let rvt = derived_vector_type(x)?;
-        sift_rs_pgexpr_derive_end(SiftRsPgexprDeriveEndArgs {
-            native: x.res_native,
-            restype: x.restype,
-            res_vec_type: rvt,
-            res_typlen: x.res_typlen,
-            res_typbyval: x.res_typbyval,
-            bs,
-            all_valid,
-            out,
-        });
-    }
+    publish_result(x, derived_vector_type(x)?, bs, all_valid, out);
     Ok(())
 }
 pub fn pgexpr_derive_begin(x: *mut CSiftAggPgExpr, out: *mut CSiftVxOut) -> Result<(), SiftError> {

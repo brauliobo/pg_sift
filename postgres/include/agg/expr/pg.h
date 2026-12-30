@@ -510,31 +510,7 @@ sift_vx_affine_check(const SiftAggSpec *spec, const SiftVec *key, const SiftBatc
 #define sift_vn_prefix_of ((bool (*)(const SiftAggDerive *a, const SiftAggDerive *b)) sift_vtbl_agg_plan_host_pg[445])
 extern Node *sift_vn_rewrite_aggs_opts(Node *expr, bool rewrite);
 #define SIFT_AGG_PGX_RELID		1
-typedef struct SiftValSlot
-{
-	uint64		hash;			/* 0 means empty slot; computed hashes forced nonzero via | 1 */
-	int64		ikey;			/* DATE / INT2 / INT4 / INT8 key */
-	const char *sptr;			/* TEXT / VARCHAR / BPCHAR key bytes in cache_cx */
-	uint32		slen;
-	bool		isnull;			/* result is NULL */
-	Datum		val;			/* result Datum (if !eval_byval, datumCopy'd in cache_cx) */
-} SiftValSlot;
-typedef struct SiftValCache
-{
-	MemoryContext cache_cx;		/* child AllocSet via sift_mem_allocset_create(cx, "sift expr cache") */
-	SiftValSlot *slots;
-	uint32		cap;			/* power of two: 64 .. 8192 */
-	uint32		n_entries;
-	size_t		mem_bytes;
-	uint32		probes;
-	uint32		hits;
-	bool		is_text;
-	bool		null_valid;
-	bool		null_isnull;
-	Datum		null_val;
-	bool		frozen;			/* cap or byte budget reached: still read hits, stop inserting */
-	bool		disabled;		/* <10% hit rate after 4096 probes: free on next batch & bypass */
-} SiftValCache;
+typedef struct SiftValCache SiftValCache;
 typedef struct SiftAggPgIn
 {
 	Oid			typid;

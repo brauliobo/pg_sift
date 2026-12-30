@@ -1,15 +1,23 @@
 pub mod acc_wide;
+#[cfg(feature = "host-pg")]
+pub mod analyze;
 pub mod calendar;
 #[cfg(feature = "host-pg")]
 pub mod coalesce;
 #[cfg(feature = "host-pg")]
 pub mod compile;
 #[cfg(feature = "host-pg")]
+pub mod eval;
+#[cfg(feature = "host-pg")]
 pub mod jsonb_check;
 #[cfg(feature = "host-pg")]
 pub mod lower;
 #[cfg(feature = "host-pg")]
+pub mod num_rewrite;
+#[cfg(feature = "host-pg")]
 pub mod numeric;
+#[cfg(feature = "host-pg")]
+mod strings;
 #[cfg(feature = "host-pg")]
 pub mod vector;
 #[cfg(feature = "host-pg")]

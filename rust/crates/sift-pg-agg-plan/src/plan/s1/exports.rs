@@ -1,4 +1,4 @@
-use crate::plan::expr::compile as s1_expr;
+use crate::plan::expr::{compile as s1_expr, eval};
 use crate::plan::qual::clause as s1_filter;
 use crate::plan::s1::host::{s1_pg_call, s1_pg_ptr};
 use core::ffi::{c_char, c_int, c_void};
@@ -211,10 +211,10 @@ pub unsafe extern "C" fn sift_agg_pgexpr_eval_one(
     inp: *const *const sift_abi::PgNode,
     r: u16,
 ) {
-    unsafe { s1_pg_call((), || s1_expr::pgexpr_eval_one(x.cast(), inp.cast(), r)) };
+    unsafe { s1_pg_call((), || eval::eval_one(&mut *x.cast(), inp.cast(), r)) };
 }
 pub unsafe extern "C" fn sift_agg_pgexpr_eval(x: *mut c_void, inp: *const *const c_void, bs: *const c_void) {
-    unsafe { s1_pg_call((), || s1_expr::pgexpr_evaluate(x.cast(), inp.cast(), bs.cast())) };
+    unsafe { s1_pg_call((), || eval::evaluate(&mut *x.cast(), inp.cast(), &*bs.cast())) };
 }
 pub unsafe fn sift_agg_pgexpr_derive_row(
     x: *mut sift_abi::PgNode,
@@ -224,7 +224,7 @@ pub unsafe fn sift_agg_pgexpr_derive_row(
     all_valid: *mut bool,
 ) {
     unsafe {
-        s1_pg_call((), || s1_expr::pgexpr_derive_row(x.cast(), inp.cast(), r, out.cast(), all_valid));
+        s1_pg_call((), || eval::derive_row(&mut *x.cast(), inp.cast(), r, &mut *out.cast(), &mut *all_valid));
     }
 }
 #[unsafe(no_mangle)]
@@ -235,7 +235,7 @@ pub unsafe extern "C" fn sift_agg_pgexpr_derive(
     out: *mut c_void,
 ) {
     unsafe {
-        s1_pg_call((), || s1_expr::pgexpr_derive(x.cast(), inp.cast(), bs.cast(), out.cast()));
+        s1_pg_call((), || eval::derive(&mut *x.cast(), inp.cast(), &*bs.cast(), &mut *out.cast()));
     }
 }
 pub unsafe fn sift_agg_pgexpr_derive_end(
@@ -245,7 +245,7 @@ pub unsafe fn sift_agg_pgexpr_derive_end(
     out: *mut sift_abi::PgNode,
 ) {
     unsafe {
-        s1_pg_call((), || s1_expr::pgexpr_derive_end(x.cast(), bs.cast(), all_valid, out.cast()));
+        s1_pg_call((), || s1_expr::pgexpr_derive_end(&*x.cast(), &*bs.cast(), all_valid, &mut *out.cast()));
     }
 }
 pub unsafe fn sift_agg_pgexpr_derive_begin(x: *mut sift_abi::PgNode, out: *mut sift_abi::PgNode) {

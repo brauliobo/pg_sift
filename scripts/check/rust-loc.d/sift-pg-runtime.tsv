@@ -1,2 +1,2 @@
-51574
+50329
 +19	bug fix: a panic in a callback that yields rows fails the query

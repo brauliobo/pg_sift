@@ -80,7 +80,12 @@ FROM (VALUES
 	('substr_mid', 'SELECT id FROM words WHERE substr(w, 3, 4) = ''ño_ü'' ORDER BY id LIMIT 300'),
 	('substr_tail', 'SELECT id FROM words WHERE substr(w, 7) LIKE ''%é1%'' ORDER BY id LIMIT 300'),
 	('substr_past_end', 'SELECT id FROM words WHERE substr(w, 12, 40) <> '''' ORDER BY id LIMIT 300'),
-	('substr_before_start', 'SELECT id FROM words WHERE substr(w, -2, 5) = ''ça'' ORDER BY id LIMIT 300')
+	('substr_before_start', 'SELECT id FROM words WHERE substr(w, -2, 5) = ''ça'' ORDER BY id LIMIT 300'),
+	('concat_columns', 'SELECT id FROM words WHERE w || w LIKE ''%é1%ça%'' ORDER BY id LIMIT 300'),
+	('concat_constant', 'SELECT id FROM words WHERE w || ''_a_tail_over_12_bytes'' LIKE ''%1_a_tail_over_12_bytes'' ORDER BY id LIMIT 300'),
+	('concat_empty', 'SELECT id FROM words WHERE w || '''' = w ORDER BY id LIMIT 300'),
+	('lower_of_concat', 'SELECT id FROM words WHERE lower(w || ''_UPPER_TAIL'') LIKE ''%1_upper_tail'' ORDER BY id LIMIT 300'),
+	('upper_multibyte', 'SELECT id FROM words WHERE upper(w) LIKE ''%O_%'' ORDER BY id LIMIT 300')
 ) c(tag, q)
 ORDER BY c.tag;
 
