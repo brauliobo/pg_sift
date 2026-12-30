@@ -145,7 +145,7 @@ pub unsafe fn sift_r3_part_read_streamed_try(
         }
         let mut ios = [0u64; 64];
         let mut br = PartitionTier {
-            partition: part.cast_mut().cast(),
+            partition: crate::host::input_ptr(part),
             data: ios.as_mut_ptr().cast(),
             value: off / pay,
             size: (off + len - 1) / pay + 1,
@@ -221,13 +221,13 @@ pub unsafe fn sift_r3_part_ios_exec_slices_try(
     mode: c_int,
 ) -> Result<(), SiftError> {
     let mut r = PartitionTier {
-        partition: reqs.cast_mut().cast(),
+        partition: crate::host::input_ptr(reqs),
         ..PartitionTier::new(10, mode, rel)
     };
     r.oid = nreqs;
     r.block = part_id;
     r.value = part_gen;
-    r.data = slices.cast_mut().cast();
+    r.data = crate::host::input_ptr(slices);
     r.source = dst_base.cast();
     unsafe { r.partition_result() }
 }
@@ -275,7 +275,7 @@ pub unsafe fn sift_r3_wide_read_block_try(
             length: take,
             value: pgen,
             partition: dst.cast(),
-            data: (loader as *const ()).cast_mut().cast(),
+            data: crate::host::input_ptr(loader as *const ()),
             source: ctx.cast(),
             ..PartitionTier::new(11, i32::from(cacheable), rel)
         };
@@ -313,7 +313,7 @@ pub unsafe fn sift_r3_pf_desc_set_exact_mask(
 ) {
     let mut r = StoreLayout {
         result_code: i32::from(has_exc),
-        host: exc_data.cast_mut().cast(),
+        host: crate::host::input_ptr(exc_data),
         value: exc_len,
         ..StoreLayout::new(8, 12, d)
     };
@@ -355,7 +355,7 @@ pub unsafe fn sift_r3_pf_write_hdr_xlog_try(
 ) -> Result<(), SiftError> {
     let mut r = StorageAccess {
         oid: hdr_blk,
-        context: page.cast_mut().cast(),
+        context: crate::host::input_ptr(page),
         ..StorageAccess::new(6, 1, rel)
     };
     unsafe { r.access_result() }
@@ -378,7 +378,7 @@ pub unsafe fn sift_r3_pf_admission_accept_try(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut r = PartitionTier {
-            partition: adm.cast_mut().cast(),
+            partition: crate::host::input_ptr(adm),
             value: bytes,
             ..PartitionTier::new(2, 0, rel)
         };
@@ -560,7 +560,7 @@ pub unsafe fn sift_r3_pf_bulk_open_try(
     let mut r = PartitionTier {
         result_code: i32::from(pre_ext),
         count: i32::from(bulk_tail),
-        partition: ext.cast_mut().cast(),
+        partition: crate::host::input_ptr(ext),
         ..PartitionTier::new(6, next, rel)
     };
     unsafe { r.read_result()? };
@@ -628,7 +628,7 @@ pub unsafe fn sift_r3_pf_page_expect_try(
     part_id: u32,
 ) -> Result<(), SiftError> {
     let mut r = PartitionTier {
-        partition: page.cast_mut().cast(),
+        partition: crate::host::input_ptr(page),
         ..PartitionTier::new(10, 0, rel)
     };
     r.oid = blk;
@@ -658,7 +658,7 @@ pub unsafe fn sift_r3_pf_write_moved_hdr_page_try(
     page: *const c_char,
 ) -> Result<(), SiftError> {
     let mut r = StorageAccess {
-        context: page.cast_mut().cast(),
+        context: crate::host::input_ptr(page),
         oid: blk,
         ..StorageAccess::new(7, 1, rel)
     };
@@ -670,7 +670,7 @@ pub unsafe fn sift_r3_pf_buffile_write_try(
     len: usize,
 ) -> Result<(c_int, i64), SiftError> {
     let mut r = PartitionTier {
-        partition: src.cast_mut().cast(),
+        partition: crate::host::input_ptr(src),
         value: len as u64,
         ..PartitionTier::new(11, 0, bf)
     };

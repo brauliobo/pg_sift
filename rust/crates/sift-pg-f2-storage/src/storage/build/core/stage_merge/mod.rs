@@ -4,10 +4,9 @@ pub use self::plan::{
     sift_r3_f2_stage_merge_partition, sift_r3_f2_stage_merge_serial, sift_r3_f2_stage_own_fds,
     sift_r3_f2_stage_reduce,
 };
-use crate::c::{sift_host_buffile_create_temp, sift_host_limit_get, sift_host_realloc};
+use crate::c::sift_host_limit_get;
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::granule::CStringInfoData;
-use crate::f2::storage::build::core::build::check_host;
 use crate::f2::storage::build::core::commit::{
     sift_r3_f2_build_index, sift_r3_f2_build_part_id, sift_r3_f2_build_record_part,
 };
@@ -48,15 +47,13 @@ use crate::f2::storage::build::stage_slice::CSliceStageDel;
 use crate::f2::storage::codec::p1::{
     sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_delete_release, sift_r3_p1_mem_release_os,
 };
-use crate::f2::storage::common::{
-    corrupt_err, err_from_buf, scope_alloc, scope_free, status_from_eb,
-};
+use crate::f2::storage::common::{corrupt_err, host_realloc, scope_alloc, scope_free};
 use crate::f2::storage::granule::enc::sb_init;
 use crate::f2::storage::l0::rowbuf::{CPartSpec, sift_r3_rb_ctx_delete};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
-use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostMemCtx};
 use sift_host::SiftError;
 #[derive(Copy, Clone)]
 struct BatchSpillHandle {
@@ -262,7 +259,6 @@ unsafe fn stage_merge_batch(
         } else {
             ptr::null_mut()
         };
-        let mut eb = SiftErrBuf::default();
         let batch_cx = bs_allocset_create(merge_cx, c"sift f2 stage batch".as_ptr())?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(batch_cx);
         let validate = (*batch).keys_only;
@@ -356,15 +352,7 @@ unsafe fn stage_merge_batch(
                             let bytes =
                                 (dels_cap as usize) * core::mem::size_of::<CSliceStageDel>();
                             dels = if !dels.is_null() {
-                                let q =
-                                    sift_host_realloc(dels.cast(), ptr::null_mut(), bytes, &mut eb);
-                                if q.is_null() {
-                                    return Err(err_from_buf(
-                                        status_from_eb(&eb, SiftStatus::ErrOom),
-                                        &eb,
-                                    ));
-                                }
-                                q.cast()
+                                host_realloc(dels.cast(), bytes)?.cast()
                             } else {
                                 scope_alloc(bytes, false)?.cast()
                             };
@@ -482,14 +470,11 @@ unsafe fn reduce_into(
 }
 fn reduce_append(st: &mut CF2Stage, rd: &mut CStageReduce, rslot: usize) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         if rd.files[rslot].is_null() {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx);
-            let mut bf: *mut c_void = core::ptr::null_mut();
-            let rc = sift_host_buffile_create_temp(false, (&raw mut bf).cast(), &mut eb);
+            let file = super::stage::create_temp_file();
             drop(_mcxt);
-            check_host(rc, &eb)?;
-            rd.files[rslot] = bf.cast();
+            rd.files[rslot] = file?.cast();
             sift_r3_st_stats_add_spill(st, 0, 1, 0, true);
         }
         sift_r3_st_stats_add(STAT_BUF_FILE_SEEKS, 1);

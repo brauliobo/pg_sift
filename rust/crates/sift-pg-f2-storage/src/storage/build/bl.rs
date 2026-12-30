@@ -39,7 +39,7 @@ impl BuildMetadata {
         Self {
             kind,
             mode,
-            index: index.cast_mut().cast(),
+            index: crate::host::input_ptr(index),
             ..Default::default()
         }
     }
@@ -102,7 +102,7 @@ impl BuildRuntime {
         let mut r = Self {
             kind,
             mode,
-            state: state.cast_mut().cast(),
+            state: crate::host::input_ptr(state),
             ..Default::default()
         };
         unsafe { r.inspect() };
@@ -157,7 +157,7 @@ impl BuildIndex {
         Self {
             kind,
             mode,
-            heap: heap.cast_mut().cast(),
+            heap: crate::host::input_ptr(heap),
             ..Default::default()
         }
     }
@@ -221,7 +221,7 @@ impl StageRows {
         Self {
             kind,
             mode,
-            relation: relation.cast_mut().cast(),
+            relation: crate::host::input_ptr(relation),
             ..Default::default()
         }
     }

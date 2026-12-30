@@ -24,7 +24,7 @@ impl PgHash {
             pg_global::call(|err| {
                 sift_pdl_pg_hash_create(
                     64,
-                    name.as_ptr().cast_mut().cast(),
+                    crate::host::input_ptr(name.as_ptr()),
                     cx.cast(),
                     size_of::<K>() as u64,
                     size_of::<V>() as u64,
@@ -54,7 +54,7 @@ impl PgHash {
                 sift_pdl_pg_hash_search(
                     action,
                     self.0.cast(),
-                    ptr::from_ref(key).cast_mut().cast(),
+                    crate::host::input_ptr(ptr::from_ref(key)),
                     &mut out,
                     &mut 0,
                     err,

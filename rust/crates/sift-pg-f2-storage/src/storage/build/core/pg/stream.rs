@@ -88,7 +88,7 @@ pub unsafe fn sift_r3_bs_fuse_part_try(
     desc: *const CPartDesc,
 ) -> Result<(), SiftError> {
     let mut r = BuildIndex {
-        index: desc.cast_mut().cast(),
+        index: crate::host::input_ptr(desc),
         result_code: range,
         value: part_id,
         ..BuildIndex::new(5, 2, fuse)
@@ -105,7 +105,7 @@ pub unsafe fn sift_r3_bs_fuse_decide_try(
 ) -> Result<bool, SiftError> {
     let mut r = BuildIndex {
         result_code: npart,
-        index: sc.cast_mut().cast(),
+        index: crate::host::input_ptr(sc),
         ..BuildIndex::new(5, 4, fuse)
     };
     unsafe { r.build_result()? };
@@ -187,9 +187,9 @@ pub unsafe fn sift_r3_bs_derived_begin_try(
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let mut r = BuildIndex {
-        index: preagg_decl.cast_mut().cast(),
+        index: crate::host::input_ptr(preagg_decl),
         result_code: nc,
-        info: view.cast_mut().cast(),
+        info: crate::host::input_ptr(view),
         state: int_card.cast_mut(),
         ..BuildIndex::new(4, 8, rel)
     };
@@ -206,11 +206,11 @@ pub unsafe fn sift_r3_bs_derived_add_try(
     enc_len: u64,
 ) -> Result<(), sift_host::SiftError> {
     let mut r = BuildIndex {
-        index: gcols.cast_mut().cast(),
+        index: crate::host::input_ptr(gcols),
         result_code: cnt,
         oid: g,
         value: enc_len,
-        info: dicts.cast_mut().cast(),
+        info: crate::host::input_ptr(dicts),
         ..BuildIndex::new(4, 9, d)
     };
     unsafe { r.build_result() }
@@ -270,7 +270,7 @@ pub unsafe fn sift_r3_bs_bulk_extend_try(
     unsafe {
         BuildIndex {
             result_code: n,
-            index: ext.cast_mut().cast(),
+            index: crate::host::input_ptr(ext),
             ..BuildIndex::new(4, 12, rel)
         }
         .build_result()
@@ -294,7 +294,7 @@ pub unsafe fn sift_r3_bs_emit_page_io_try(
 ) -> Result<(), sift_host::SiftError> {
     let mut r = BuildIndex {
         index: bw.cast(),
-        info: payload.cast_mut().cast(),
+        info: crate::host::input_ptr(payload),
         value: part_gen,
         oid: blk,
         block: part_id,
@@ -310,7 +310,7 @@ pub unsafe fn sift_r3_p1_cdict_in(
     len: usize,
 ) -> Result<(*mut c_void, *mut sift_abi::handles::ZstdCDict), SiftError> {
     let mut r = BuildIndex {
-        index: raw.cast_mut().cast(),
+        index: crate::host::input_ptr(raw),
         value: len as u64,
         ..BuildIndex::new(6, 5, cx)
     };

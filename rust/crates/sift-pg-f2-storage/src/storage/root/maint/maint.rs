@@ -144,14 +144,7 @@ unsafe fn run_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, Si
         let walk_res =
             super::walk_entry_parts(index, mr.entries, mr.n, c"sift leaves part", |e, d| {
                 let part = sift_f2s3_tail_part_open_desc_try(index, d, e.part_id as u32)?;
-                let mut has_cs = false;
-                sift_f2s3_maint_leaves_part_stats_try(
-                    index,
-                    part,
-                    lc.as_mut_ptr(),
-                    ncols,
-                    &mut has_cs,
-                )?;
+                let has_cs = sift_f2s3_maint_leaves_part_stats_try(index, part, &mut lc[..nc])?;
                 if !has_cs {
                     if let Some((buf, ng, nchunks, hdrlen, part_gen)) =
                         read_granule_hdr_buf(index, part)?

@@ -286,7 +286,7 @@ pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
                 crate::guard::call_host(|eb| {
                     f2e_loc_visit(
                         gb,
-                        entry.cast_mut().cast(),
+                        crate::host::input_ptr(entry),
                         tail.cast_mut(),
                         arg,
                         callback.cast_mut(),
@@ -369,8 +369,8 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
     }
 }
 
-pub(super) use crate::storage::root::scan::loc::loc_slab_check_rs as sift_f2s3_loc_slab_env_try;
 pub(super) use crate::storage::root::scan::loc::loc_point_rs as sift_f2s3_loc_point_try;
+pub(super) use crate::storage::root::scan::loc::loc_slab_check_rs as sift_f2s3_loc_slab_env_try;
 pub(super) unsafe fn sift_f2s3_loc_stage_flush_if_try(
     rel: *mut HostRel,
     tid: u64,

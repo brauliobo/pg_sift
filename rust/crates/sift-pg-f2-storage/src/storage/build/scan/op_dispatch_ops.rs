@@ -170,7 +170,7 @@ pub(super) fn scan_zones_exclude(
                 pin.cast(),
                 g,
                 nrows,
-                exc.cast_mut().cast(),
+                crate::host::input_ptr(exc),
                 nexc,
             )
         })

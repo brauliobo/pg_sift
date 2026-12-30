@@ -63,7 +63,7 @@ pub unsafe fn sift_f2d_compact_drop_row_wide_try(
     (|| -> Result<(), SiftError> {
         let store = crate::f2::storage::store::store_open_impl(rel)?;
         let mut r = PartitionTier {
-            partition: rb.cast_mut().cast(),
+            partition: crate::host::input_ptr(rb),
             data: ev.cast(),
             ..PartitionTier::new(0, row, rel)
         };
@@ -115,9 +115,9 @@ pub unsafe fn sift_f2d_compact_drop_cols_wide_try(
             let mut r = PartitionTier {
                 result_code: r0,
                 count: r1,
-                partition: v.cast_mut().cast(),
+                partition: crate::host::input_ptr(v),
                 data: (&raw mut ev).cast(),
-                source: (drop_flags.as_ptr().cast_mut()).cast(),
+                source: crate::host::input_ptr(drop_flags.as_ptr()),
                 target: store.cast(),
                 ..PartitionTier::new(1, ncols, rel)
             };
@@ -293,8 +293,8 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
                         relation: rel.cast(),
                         value: pid_a,
                         size: pid_b,
-                        partition: entries[i].key_lo.as_ptr().cast_mut().cast(),
-                        data: entries[j].key_lo.as_ptr().cast_mut().cast(),
+                        partition: crate::host::input_ptr(entries[i].key_lo.as_ptr()),
+                        data: crate::host::input_ptr(entries[j].key_lo.as_ptr()),
                         ..Default::default()
                     };
                     unsafe { mr.partition_result()? };
@@ -449,8 +449,8 @@ pub unsafe fn sift_f2d_mask_and_gran(
     nrows: u16,
 ) -> u32 {
     let mut r = StorageMetadata {
-        name: a.cast_mut().cast(),
-        descriptor: b.cast_mut().cast(),
+        name: crate::host::input_ptr(a),
+        descriptor: crate::host::input_ptr(b),
         oid: u32::from(nrows),
         ..StorageMetadata::new(7, 0, dst)
     };
@@ -540,7 +540,7 @@ pub unsafe fn sift_f2d_tier_check_one_try(
     msg_cap: usize,
 ) -> Result<(), SiftError> {
     let mut r = PartitionTier {
-        partition: tier_ref.cast_mut().cast(),
+        partition: crate::host::input_ptr(tier_ref),
         data: msg_buf.cast(),
         value: msg_cap as u64,
         ..PartitionTier::new(1, 0, rel)
@@ -555,7 +555,7 @@ pub unsafe fn sift_f2d_tier_raise_try(
     what: *const c_char,
 ) -> Result<(), SiftError> {
     let mut r = PartitionTier {
-        partition: what.cast_mut().cast(),
+        partition: crate::host::input_ptr(what),
         ..PartitionTier::new(2, st_code, msg)
     };
     unsafe { r.tier_result() }
@@ -640,7 +640,7 @@ pub unsafe fn sift_f2d_tier_host_prime_try(
                 if count > 1 {
                     let mut pr = PartitionTier {
                         oid: pid,
-                        partition: (batch.as_ptr().cast_mut()).cast(),
+                        partition: crate::host::input_ptr(batch.as_ptr()),
                         ..PartitionTier::new(5, count as i32, rel)
                     };
                     pr.tier_result()?;
@@ -691,7 +691,7 @@ pub unsafe fn sift_f2d_tier_host_read_ranges_try(
     let mut r = PartitionTier {
         result_code: n,
         partition: remote.cast(),
-        data: ranges.cast_mut().cast(),
+        data: crate::host::input_ptr(ranges),
         source: dst_base.cast(),
         ..PartitionTier::new(4, 2, rel)
     };

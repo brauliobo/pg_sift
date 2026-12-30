@@ -1,11 +1,7 @@
-use crate::c::{
-    sift_host_buffile_create_temp,
-    sift_host_stringinfo_reset,
-};
+use crate::c::{sift_host_buffile_create_temp, sift_host_stringinfo_reset};
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
-use crate::f2::storage::build::core::build::check_host;
 use crate::f2::storage::build::core::stage_abi::{
     BLCKSZ, CF2Stage, CStageClaims, CStageHead, CStageNode, CStagePosition, CStageSlice,
     CStageSliceIter, CStageWorkerSlot, INDEX_MAX_KEYS, SIFT_EPOCH_NONE, SIFT_STAGE_CHUNK_ROWS,
@@ -39,7 +35,6 @@ use crate::f2::storage::l0::rowbuf::{CPartSpec, CRowBuf, SIFT_BOUND_COMPS, sift_
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 fn work_cap_mode(budget: usize, direct_spill: bool) -> usize {
@@ -120,13 +115,7 @@ fn ensure_spill_bucket(
                 let name = format_bucket_name(bucket_id as i32, st.worker_id);
                 sift_r3_st_buffile_create_fileset_try(st.fileset, name.as_ptr().cast())
             } else {
-                let mut eb = SiftErrBuf::default();
-                let mut bf = ptr::null_mut();
-                check_host(
-                    sift_host_buffile_create_temp(false, &raw mut bf, &mut eb),
-                    &eb,
-                )
-                .map(|()| bf)
+                create_temp_file()
             };
             drop(_mcxt);
             *slot = res?;
@@ -634,3 +623,9 @@ pub(crate) unsafe fn stage_collect_slices_impl(
 }
 pub mod exports;
 pub use crate::storage::build::core::stage::exports::*;
+
+pub(super) fn create_temp_file() -> Result<*mut sift_abi::HostBufFile, SiftError> {
+    sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {
+        sift_host_buffile_create_temp(false, out, eb)
+    })
+}

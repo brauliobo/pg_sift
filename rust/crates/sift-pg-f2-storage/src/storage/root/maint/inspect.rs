@@ -12,8 +12,8 @@ use crate::f2::storage::root::tail::prims::{
 use crate::guard::run_ffi;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::HostRel;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_wire::page::BLCKSZ;
 use sift_f2_wire::size_census::{Category, NAMES, chunk_category, page_category, section_category};
 use sift_host::SiftError;
@@ -100,9 +100,9 @@ impl Census {
 }
 use super::prims::{
     insp_begin_census, insp_cd_npages, insp_derived_parts, insp_end_census, insp_open,
-    insp_part_open_raw, insp_scope_lens, sift_f2s3_insp_close, sift_f2s3_insp_col_stats_try,
-    sift_f2s3_insp_emit_breakdown_try, sift_f2s3_insp_emit_sections_try,
-    sift_f2s3_insp_gran_exact_try, sift_f2s3_insp_granules_run_try, sift_f2s3_insp_pages_exact_try,
+    insp_part_open_raw, insp_scope_lens, sift_f2s3_insp_close, sift_f2s3_insp_emit_breakdown_try,
+    sift_f2s3_insp_emit_sections_try, sift_f2s3_insp_gran_exact_try,
+    sift_f2s3_insp_granules_run_try, sift_f2s3_insp_pages_exact_try,
     sift_f2s3_insp_shrink_detail_try,
 };
 pub(crate) fn sift_f2s3_insp_chunk_cat_rs(enc: u16) -> c_int {
@@ -163,20 +163,10 @@ unsafe fn granule_bytes_fast(
     unsafe {
         let before = c.cols;
         let nc = usize::try_from(ncols).unwrap_or(0);
-        let mut encs = vec![0u16; nc.max(1)];
-        let mut lens = vec![0u64; nc.max(1)];
-        let mut has_cs = false;
-        sift_f2s3_insp_col_stats_try(
-            rel,
-            part,
-            &mut has_cs,
-            encs.as_mut_ptr(),
-            lens.as_mut_ptr(),
-            ncols,
-        )?;
-        if has_cs {
+        if let Some(cs) = super::host::load_col_stats(rel, part)? {
             for col in 0..nc {
-                c.add_column(col, encs[col], lens[col]);
+                let st = crate::f2::storage::meta::stats::sift_col_stats_get(&cs, col as i32);
+                c.add_column(col, st.dominant_enc, st.total_bytes);
             }
         } else {
             sift_f2_part_chunk_refs(rel, part, add_chunk_ref_cb, core::ptr::from_mut(c).cast());
@@ -236,21 +226,7 @@ unsafe fn stream_bytes(
             let mut got = s.len;
             if s.tag == SEC_GRANULES {
                 if c.exact {
-                    let mut cov = 0u64;
-                    let leaf_ptr = if c.leaf.is_empty() {
-                        ptr::null_mut()
-                    } else {
-                        c.leaf.as_mut_ptr()
-                    };
-                    sift_f2s3_insp_gran_exact_try(
-                        rel,
-                        part,
-                        leaf_ptr,
-                        c.leaf.len() as i32,
-                        c.bytes.as_mut_ptr(),
-                        &mut cov,
-                    )?;
-                    got = cov;
+                    got = sift_f2s3_insp_gran_exact_try(rel, part, &mut c.leaf, &mut c.bytes)?;
                 } else {
                     got = granule_bytes_fast(rel, part, ncols, s.len, c)?;
                 }
@@ -388,13 +364,7 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
                 lp
             };
             if c.exact {
-                let mut data_pages = 0u64;
-                sift_f2s3_insp_pages_exact_try(
-                    rel,
-                    fm.nblocks,
-                    c.bytes.as_mut_ptr(),
-                    &mut data_pages,
-                )?;
+                let data_pages = sift_f2s3_insp_pages_exact_try(rel, fm.nblocks, &mut c.bytes)?;
                 c.bytes[Category::FsmFree as usize] +=
                     data_pages.saturating_sub(live_pages) * (BLCKSZ as u64);
             } else {

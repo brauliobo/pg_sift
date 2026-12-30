@@ -1,6 +1,5 @@
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftTransformEventView};
-use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::compact::xform::batch::sift_rs_xform_read_part_ev;
 use crate::f2::storage::compact::xform::draft::CSiftTransformDraft;
 use crate::f2::storage::compact::xform::gc::{
@@ -62,8 +61,18 @@ pub unsafe fn sift_transform_read_part_event(
     out: *mut CSiftTransformEventView,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(rel, false, |ok, eb| {
-            sift_rs_xform_read_part_ev(rel, part, out, ok, eb)
+        pg_result_out(rel, false, |ok| {
+            if out.is_null() {
+                return Err(crate::f2::storage::common::invalid_err(
+                    "null read_part_ev arg",
+                ));
+            }
+            *out = FromZeros::new_zeroed();
+            if let Some(view) = sift_rs_xform_read_part_ev(rel, part)? {
+                *out = view;
+                *ok = true;
+            }
+            Ok(())
         })
     }
 }

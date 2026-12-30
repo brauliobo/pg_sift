@@ -4,7 +4,7 @@ use self::io::{cursor_cmp_col, load_chunk};
 pub(crate) use self::io::{
     stage_cursor_close_impl, stage_cursor_emit_impl, stage_cursor_open_impl,
 };
-use crate::c::{sift_host_buffile_seek, sift_host_realloc, sift_host_stringinfo_reset};
+use crate::c::{sift_host_buffile_seek, sift_host_stringinfo_reset};
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CC_ALG_NONE, SIFT_CELL_F8, SIFT_CELL_INT, sift_colz_decompress,
@@ -22,7 +22,7 @@ use crate::f2::storage::build::core::stage_abi::{
 use crate::f2::storage::build::core::{CStageColView, CStageSliceCursor};
 use crate::f2::storage::build::stage_slice::{CSliceStageDel, CStageChunkHdr};
 use crate::f2::storage::common::{
-    corrupt_err, err_from_buf, maxalign, scope_alloc, scope_alloc_huge, scope_free, status_from_eb,
+    corrupt_err, host_realloc, maxalign, scope_alloc, scope_alloc_huge, scope_free,
 };
 use crate::f2::storage::l0::rowbuf::{
     CCell, CPartSpec, CRowBuf, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS,
@@ -31,7 +31,6 @@ use crate::f2::storage::l0::rowbuf::{
 pub use crate::storage::build::core::stage_cursor::exports::*;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_core::sys::root::range::{
     SiftBound, sift_bound_clear, sift_bound_pack, sift_bound_push_key_i64,
@@ -380,14 +379,7 @@ unsafe fn ensure_chunk_buf(
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_r3_st_chunk_cx(cur_ptr.cast()));
             let new_cap = need.max(1024).max(cap.saturating_mul(2));
             let res = if !buf.is_null() {
-                let mut eb = SiftErrBuf::default();
-                let q =
-                    sift_host_realloc((*buf).cast(), ptr::null_mut(), new_cap as usize, &mut eb);
-                if q.is_null() {
-                    Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb))
-                } else {
-                    Ok(q.cast::<c_char>())
-                }
+                host_realloc((*buf).cast(), new_cap as usize).map(|q| q.cast::<c_char>())
             } else {
                 scope_alloc(new_cap as usize, false).map(|q| q.cast::<c_char>())
             };

@@ -630,10 +630,9 @@ pub unsafe extern "C" fn sift_f2_scan_collect(
                 if super::op_dispatch_ops::scan_unique_lookup(s, scan, &raw mut lu)? {
                     sift_scan_pg_set(s, 5, lu.plan as usize);
                     for i in 0..lu.hits.n.max(0) as usize {
+                        let tid = crate::guard::opt_slice(lu.hits.hit, lu.hits.n as usize)[i].tid;
                         let mut top = CScanOp {
-                            p0: (&(*lu.hits.hit.add(i)).tid as *const [u8; 6])
-                                .cast_mut()
-                                .cast(),
+                            p0: crate::host::input_ptr(&raw const tid),
                             ..Default::default()
                         };
                         sift_scan_pg_misc_cb(12, &mut top);

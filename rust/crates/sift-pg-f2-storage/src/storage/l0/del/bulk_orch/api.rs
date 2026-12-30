@@ -2,7 +2,6 @@ use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
-use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::l0::del::CPartTailViewBuf;
 use crate::f2::storage::l0::del::pend::sift_r3_pend_release_until_quiet;
 use crate::f2::storage::l0::delvec::SIFT_PART_FLAG_DV_SETTLED;
@@ -10,8 +9,8 @@ use crate::f2::storage::l0::ops::sift_r3_l0_part_lock_release;
 use crate::f2::storage::l0::rowbuf::{sift_r3_rb_ctx_create, sift_r3_rb_ctx_delete};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 pub(crate) struct CDelCommitEdit {
     pub part_id: u64,
@@ -60,13 +59,6 @@ pub(super) unsafe fn dvd_part_takes(d: *const CPartDesc) -> bool {
         (*d).dv_blk != INVALID_BLOCK_NUMBER
             && ((*d).flags & SIFT_PART_FLAG_DV_SETTLED as u16) == 0
             && pd_ndead(d) > 0
-    }
-}
-pub(super) fn check_st(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
-    if st != SiftStatus::Ok {
-        Err(err_from_buf(st, eb))
-    } else {
-        Ok(())
     }
 }
 pub(super) struct CxScopeGuard {

@@ -373,7 +373,7 @@ pub(super) unsafe fn warm_probe(
         let range = range_res?;
         let mut pr = UniqueIndex {
             heap: cx.cast(),
-            key: (&raw const range).cast_mut().cast(),
+            key: crate::host::input_ptr(&raw const range),
             ..UniqueIndex::new(5, 0, (*row).index)
         };
         pr.probe_result()?;
@@ -548,7 +548,7 @@ pub unsafe fn sift_r3_uniq_lru_forget(is_parts: bool, loc: *const CRelFileLocato
     let mut r = DeleteMetadata {
         kind: 7,
         mode: i32::from(is_parts),
-        relation: loc.cast_mut().cast(),
+        relation: crate::host::input_ptr(loc),
         ..Default::default()
     };
     unsafe { r.inspect(4) };
@@ -666,7 +666,7 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
 ) -> Result<(u32, bool), SiftError> {
     unsafe {
         let mut pr = UniqueIndex {
-            heap: d.cast_mut().cast(),
+            heap: crate::host::input_ptr(d),
             oid: partition_id as u32,
             ..UniqueIndex::new(8, 0, index)
         };
@@ -675,7 +675,7 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
         let mut cxr = UniqueIndex {
             mode: 4,
             index: sift_r3_mcxt_current().cast(),
-            heap: c"sift unique part keys".as_ptr().cast_mut().cast(),
+            heap: crate::host::input_ptr(c"sift unique part keys".as_ptr()),
             ..Default::default()
         };
         let cx_res = cxr.executor_result();
@@ -704,7 +704,7 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
                 let nrows = u32::from((*gdir.add(g as usize)).nrows);
                 let mut tr = UniqueIndex {
                     heap: part.cast(),
-                    key: gdir.cast_mut().cast(),
+                    key: crate::host::input_ptr(gdir),
                     oid: g,
                     ..UniqueIndex::new(10, 0, index)
                 };
@@ -746,7 +746,7 @@ pub unsafe fn sift_r3_uniq_read_part_sec_try(
 ) -> Result<(u64, *mut sift_abi::HostSnap), SiftError> {
     unsafe {
         let mut pr = UniqueIndex {
-            heap: d.cast_mut().cast(),
+            heap: crate::host::input_ptr(d),
             oid: partition_id as u32,
             ..UniqueIndex::new(8, 0, index)
         };

@@ -6,9 +6,7 @@ use crate::f2::storage::abi::base::{
     sift_f2d_ensure_gstate_compat_try,
 };
 use crate::f2::storage::abi::consts::SIFT_GSTATE_HDR_FOLDED;
-use crate::f2::storage::abi::structs::{
-    CSiftHybridOutGran, CSiftPartDesc, CSiftPartSpec, CSiftTransformEventView,
-};
+use crate::f2::storage::abi::structs::{CSiftHybridOutGran, CSiftPartDesc, CSiftPartSpec};
 use crate::f2::storage::common::compact_visit;
 use crate::f2::storage::common::invalid_err;
 use crate::f2::storage::compact::dict::{CCodeMap, CDictMerge};
@@ -569,10 +567,7 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
                 0,
                 &mut part
             ))?;
-            let mut ev = CSiftTransformEventView::default();
-            let mut found = false;
-            sift_pg_base::host_result!(sift_rs_xform_read_part_ev(rel, part, &mut ev, &mut found))?;
-            if found {
+            if let Some(mut ev) = sift_rs_xform_read_part_ev(rel, part)? {
                 let mut dr = CSiftTransformDraft::default();
                 let tmp = CSiftTransformDraft {
                     populated: true,
@@ -588,7 +583,7 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
                     srcs: ev.srcs.cast_mut(),
                     outs: ev.outs.cast_mut(),
                     runs: ev.runs.cast_mut(),
-                    states: ev.states.cast_mut().cast(),
+                    states: crate::host::input_ptr(ev.states),
                     dicts: ev.dicts.cast_mut(),
                     codes: ev.codes.cast_mut(),
                     col_digests: ev.col_digests.cast_mut(),
@@ -596,7 +591,7 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
                 };
                 let __r = sift_rs_xform_draft_clone(&tmp, &mut dr);
                 sift_transform_event_free(&mut ev);
-__r?;
+                __r?;
                 list.push(dr);
             }
         }

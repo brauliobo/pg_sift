@@ -325,7 +325,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
             let mask = row_mask_for_granule(&info, s, g);
             if !mask.is_null() {
                 let mut eop = CScanOp {
-                    p0: mask.cast_mut().cast(),
+                    p0: crate::host::input_ptr(mask),
                     n: c_int::from(gds[i].nrows),
                     b0: true,
                     ..Default::default()

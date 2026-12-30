@@ -13,14 +13,11 @@ use crate::f2::storage::preagg::v2_stage::{
 use crate::f2::storage::preagg::v2_wire::align8;
 use crate::host::sift_f2c_limit_preagg_off_max;
 use crate::host::sift_preagg_v2_cube_granule;
-use crate::host::{
-    SiftColIn, SiftDictEnc, SiftPreaggSketchRef, SiftPreaggSketchSpec, sift_preagg_distinct_remap,
-};
+use crate::host::{SiftColIn, SiftDictEnc, SiftPreaggSketchRef, sift_preagg_distinct_remap};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_preagg::wire::{
     SIFT_PCUBE_ELEMENTS, SIFT_PDIST_INLINE_U32, SIFT_PDIST_OVERFLOW, SIFT_PGRP_DIST_OVERFLOW,
 };
@@ -30,47 +27,9 @@ const SIFT_PAG_EXPLICIT_PCT: u64 = 50;
 const SIFT_PAG_EXPLICIT_SLACK: u64 = 16 << 20;
 use self::mcxt_reset_raw as sift_r3_f2pc_memctx_reset;
 use crate::f2::consts::SIFT_PAG_AGG_CAP;
-use crate::host::{host_try_unit, sift_preagg_v2_finish_ng};
+use crate::host::sift_preagg_v2_finish_ng;
+use sift_pg_base::pg::pg_try_call;
 
-#[inline]
-unsafe fn sift_r3_preagg_v2_cube_granule_try(
-    cd: *const SiftPreaggCubeDesc,
-    sketches: *const SiftPreaggSketchSpec,
-    cols: *const SiftColIn,
-    ncols: c_int,
-    nrows: c_int,
-    dicts: *const *const SiftDictEnc,
-    selected: *const bool,
-    plan: *const sift_abi::handles::Plan,
-    budget: *mut CPreaggBudget,
-    cells: *mut SiftPartBuf,
-    dist: *mut SiftPartBuf,
-    ncells_out: *mut u32,
-    cflags_out: *mut u8,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        *ok_out = false;
-        host_try_unit(err, || {
-            *ok_out = sift_preagg_v2_cube_granule(
-                cd,
-                sketches,
-                cols,
-                ncols,
-                nrows,
-                dicts,
-                selected,
-                plan.cast(),
-                budget,
-                cells,
-                dist,
-                ncells_out,
-                cflags_out,
-            );
-        })
-    }
-}
 #[inline]
 pub(crate) fn budget_add_granule(b: &mut CPreaggBudget, bytes: u64, nrows: u32, ncols: c_int) {
     b.data += bytes.max(u64::from(nrows) * 8);
@@ -240,10 +199,9 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
             impl Drop for HoistedBorrowGuard {
                 fn drop(&mut self) {
                     if self.active {
-                        let _ = sift_pg_base::guard::host_out(false, |output, eb| {
-                            // SAFETY: Clearing the hoisted granule borrow only reads `self.plan`.
-                            unsafe {
-                                sift_r3_preagg_v2_cube_granule_try(
+                        let _ = unsafe {
+                            pg_try_call(|| {
+                                sift_preagg_v2_cube_granule(
                                     ptr::null(),
                                     ptr::null(),
                                     ptr::null(),
@@ -251,17 +209,15 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                                     0,
                                     ptr::null(),
                                     ptr::null(),
-                                    self.plan,
+                                    self.plan.cast(),
                                     ptr::null_mut(),
                                     ptr::null_mut(),
                                     ptr::null_mut(),
                                     ptr::null_mut(),
                                     ptr::null_mut(),
-                                    output,
-                                    eb,
                                 )
-                            }
-                        });
+                            })
+                        };
                     }
                 }
             }
@@ -270,8 +226,8 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                 active: false,
             };
             if nc > 1 {
-                _hoist_guard.active = sift_pg_base::guard::host_out(false, |output, eb| {
-                    sift_r3_preagg_v2_cube_granule_try(
+                _hoist_guard.active = pg_try_call(|| {
+                    sift_preagg_v2_cube_granule(
                         ptr::null(),
                         ptr::null(),
                         cols,
@@ -285,8 +241,6 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                         ptr::null_mut(),
                         ptr::null_mut(),
                         ptr::null_mut(),
-                        output,
-                        eb,
                     )
                 })?;
             }
@@ -316,8 +270,8 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                     budget_fits(b_ref, elements, min_bytes)
                 };
                 if ok {
-                    let gran_ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                        sift_r3_preagg_v2_cube_granule_try(
+                    let gran_ok = pg_try_call(|| {
+                        sift_preagg_v2_cube_granule(
                             &bld.plan.cube[k],
                             bld.plan.sketches[k].as_ptr(),
                             cols,
@@ -331,8 +285,6 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                             &mut dist,
                             &mut ncells,
                             &mut cflags,
-                            output,
-                            eb,
                         )
                     })?;
                     let b_ref2 = &*bld.budget;

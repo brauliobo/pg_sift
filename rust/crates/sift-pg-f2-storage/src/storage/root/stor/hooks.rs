@@ -49,7 +49,7 @@ pub unsafe fn sift_f2d_mcxt_create(
     name: *const c_char,
 ) -> Result<*mut HostMemCtx, SiftError> {
     let mut r = StorageAccess {
-        context: name.cast_mut().cast(),
+        context: crate::host::input_ptr(name),
         ..StorageAccess::new(2, 0, parent)
     };
     unsafe { r.access_ptr() }
@@ -59,7 +59,7 @@ pub unsafe fn sift_f2d_mcxt_create_exact(
     name: *const c_char,
 ) -> Result<*mut HostMemCtx, SiftError> {
     let mut r = StorageAccess {
-        context: name.cast_mut().cast(),
+        context: crate::host::input_ptr(name),
         ..StorageAccess::new(2, 1, parent)
     };
     unsafe { r.access_ptr() }
@@ -107,7 +107,7 @@ pub unsafe fn sift_f2d_register_preferred_cbs(
     subxact_cb: extern "C" fn(),
 ) -> Result<(), SiftError> {
     let mut r = StorageAccess {
-        context: (subxact_cb as *const ()).cast_mut().cast(),
+        context: crate::host::input_ptr(subxact_cb as *const ()),
         ..StorageAccess::new(5, 0, xact_cb as *const ())
     };
     unsafe { r.access_result() }
@@ -118,7 +118,7 @@ pub unsafe fn sift_f2d_xlog_write_packed_try(
     blk_out: &mut u32,
 ) -> Result<(), SiftError> {
     let mut r = StorageAccess {
-        context: page_img.cast_mut().cast(),
+        context: crate::host::input_ptr(page_img),
         ..StorageAccess::new(6, 0, rel)
     };
     unsafe { r.access_result() }?;
@@ -154,7 +154,7 @@ pub unsafe fn sift_f2d_pred_i64_set_try(
     *out_ptr = ptr::null();
     *out_n = 0;
     let mut r = StorageAccess {
-        context: pred.cast_mut().cast(),
+        context: crate::host::input_ptr(pred),
         ..StorageAccess::new(6, 0, ps)
     };
     unsafe { r.open_result() }?;
@@ -181,7 +181,7 @@ pub unsafe fn sift_f2d_range_zone_read_try(
     *n_out = 0;
     *out_ptr = ptr::null_mut();
     let mut r = StorageAccess {
-        context: part.cast_mut().cast(),
+        context: crate::host::input_ptr(part),
         ..StorageAccess::new(7, 0, rel)
     };
     unsafe { r.open_result() }?;
@@ -244,7 +244,7 @@ pub unsafe fn sift_f2d_prefetch_blocks_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut r = StorageAccess {
-        context: blks.cast_mut().cast(),
+        context: crate::host::input_ptr(blks),
         oid: n,
         ..StorageAccess::new(8, 0, rel)
     };
@@ -256,7 +256,7 @@ pub unsafe fn sift_f2d_mf_write_image_try(
     image: *const c_char,
 ) -> Result<(), SiftError> {
     let mut r = StorageAccess {
-        context: image.cast_mut().cast(),
+        context: crate::host::input_ptr(image),
         oid: blk,
         ..StorageAccess::new(7, 0, rel)
     };
@@ -476,7 +476,7 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
                        values: &mut [usize; INDEX_MAX_KEYS],
                        nulls: &mut [bool; INDEX_MAX_KEYS]| {
             let mut req = StorageAccess {
-                context: tuple.cast_mut().cast(),
+                context: crate::host::input_ptr(tuple),
                 result: (values.as_mut_ptr()).cast(),
                 source: (nulls.as_mut_ptr()).cast(),
                 ..StorageAccess::new(2, 0, env_ptr)

@@ -16,7 +16,6 @@ use crate::f2::storage::compact::runner::part_io::{
     sift_compact_drop_dead_outputs, sift_compact_open_input, sift_compact_release_outputs,
     sift_compact_release_part,
 };
-use crate::f2::storage::compact::xform::{CParShareSlice, sift_rs_compact_par_share};
 use crate::guard::opt_slice;
 use crate::host::sift_worker_paced;
 pub(crate) use crate::host::{
@@ -32,6 +31,7 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_f2_compact::compact_exec::{group_par_join_buckets, plan_par_compaction};
+use sift_f2_compact::xform_wire::compact_par_share_slices;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_vec_drain};
@@ -126,8 +126,7 @@ unsafe fn share_directories(
         let grans = granules_of(sh);
         let nin = (*sh).nin.max(0) as usize;
         let part_id = (*sh).part_id;
-        for i in 0..nin {
-            let count = *grans.add(i);
+        for (i, &count) in opt_slice(grans, nin).iter().enumerate() {
             let d = ins.add(i);
             let (dir, cx, ng) = pg_try(move || {
                 let mut cx_raw = ptr::null_mut();
@@ -144,8 +143,8 @@ unsafe fn share_directories(
                 ));
             }
             sift_pg_base::guard::copy_opt(dir, dst, count as usize);
-            for g in 0..count as usize {
-                *rows = (*dir.add(g)).nrows;
+            for granule in opt_slice(dir, count as usize) {
+                *rows = granule.nrows;
                 rows = rows.add(1);
             }
             dst = dst.add(count as usize);
@@ -163,27 +162,10 @@ unsafe fn run_share(
 ) {
     unsafe {
         sift_f2c_compact_visit(42);
-        let slot = slot_at(slots, (*sh).slot_cap, s);
-        let nin = (*sh).nin.max(0) as usize;
-        let slices = pg_alloc(
-            ptr::null_mut(),
-            nin.max(1) * size_of::<CParShareSlice>(),
-            false,
-        )
-        .cast::<CParShareSlice>();
-        let mut k: c_int = 0;
-        let mut eb = sift_abi::SiftErrBuf::default();
+        let shared = &*sh;
+        let slot = slot_at(slots, shared.slot_cap, s);
+        let nin = shared.nin.max(0) as usize;
         sift_f2c_compact_visit(41);
-        let _ = sift_rs_compact_par_share(
-            granules_of(sh),
-            (*sh).nin,
-            (*sh).total,
-            s,
-            (*sh).nshares,
-            slices,
-            &mut k,
-            &mut eb,
-        );
         let sub = pg_alloc(
             ptr::null_mut(),
             nin.max(1) * size_of::<CSiftCompactSlice>(),
@@ -191,13 +173,13 @@ unsafe fn run_share(
         )
         .cast::<CSiftCompactSlice>();
         let dir = directories_of(sh);
-        let rows = dir.add((*sh).total as usize).cast::<u16>();
+        let rows = dir.add(shared.total as usize).cast::<u16>();
         let ins = inputs_of(sh);
-        for (i, &sl) in sift_pg_base::guard::opt_slice(slices, k.max(0) as usize)
-            .iter()
-            .enumerate()
-        {
-            *sub.add(i) = CSiftCompactSlice {
+        let counts = opt_slice(granules_of(sh), nin);
+        let slices = compact_par_share_slices(counts, shared.total, s, shared.nshares);
+        let k = slices.len() as c_int;
+        for (i, sl) in slices.into_iter().enumerate() {
+            sub.add(i).write(CSiftCompactSlice {
                 part: ins.add(sl.input_idx as usize),
                 dir: dir.add(sl.off as usize),
                 rows: rows.add(sl.off as usize),
@@ -205,9 +187,8 @@ unsafe fn run_share(
                 lo: sl.lo,
                 hi: sl.hi,
                 _pad: 0,
-            };
+            });
         }
-        pg_free(slices);
         let mut nout: c_int = 0;
         let mut wide = SiftExtVec {
             ext: ptr::null_mut(),
@@ -217,18 +198,18 @@ unsafe fn run_share(
         let store = sift_f2_store_open(rel);
         let result = sift_compact_write_slice(
             rel,
-            u64::from((*sh).part_id),
+            u64::from(shared.part_id),
             &(*store).spec,
             sub,
             k,
-            &(*sh).cut,
-            (*sh).bounds_hold,
-            (*sh).horizon,
-            (*sh).nparticipants as i32,
+            &shared.cut,
+            shared.bounds_hold,
+            shared.horizon,
+            shared.nparticipants as i32,
             &mut (*slot).res,
             (&raw mut wide),
             slot_out_parts(slot),
-            (*sh).slot_cap as i32,
+            shared.slot_cap as i32,
             &mut nout,
         );
         if result != SIFT_COMPACT_PAR_DONE {
@@ -249,8 +230,9 @@ unsafe fn run_share(
             }
             pg_free(wide.ext);
         }
-        (*slot).nwide = wide.n as u32;
-        (*slot).nout = nout as u32;
+        let slot = &mut *slot;
+        slot.nwide = wide.n as u32;
+        slot.nout = nout as u32;
         pg_free(sub);
     }
 }
@@ -428,18 +410,19 @@ pub unsafe fn sift_compact_par_write(
             let index = (*(*store).host).host_kind == SIFT_F2_HOST_INDEX;
             let sh = (*ldr).shared.cast::<CompactParShared>();
             *sh = sift_pg_base::zero::FromZeros::new_zeroed();
-            (*sh).common.heaprelid = if index { 0 } else { relid };
-            (*sh).common.indexrelid = if index { relid } else { 0 };
-            (*sh).part_id = part_id as u32;
-            (*sh).bounds_hold = bounds_hold;
-            (*sh).cut = *cut;
-            (*sh).horizon = horizon;
-            (*sh).total = total;
-            (*sh).nin = nin;
-            (*sh).nparticipants = n;
-            (*sh).nshares = nshares;
-            (*sh).slot_cap = cap;
-            sift_f2c_par_fileset_init((*sh).fileset.as_mut_ptr().cast(), (*ldr).pcxt.cast());
+            let shared = &mut *sh;
+            shared.common.heaprelid = if index { 0 } else { relid };
+            shared.common.indexrelid = if index { relid } else { 0 };
+            shared.part_id = part_id as u32;
+            shared.bounds_hold = bounds_hold;
+            shared.cut = *cut;
+            shared.horizon = horizon;
+            shared.total = total;
+            shared.nin = nin;
+            shared.nparticipants = n;
+            shared.nshares = nshares;
+            shared.slot_cap = cap;
+            sift_f2c_par_fileset_init(shared.fileset.as_mut_ptr().cast(), (*ldr).pcxt.cast());
             sift_pg_base::guard::copy_opt(in_parts, inputs_of(sh), nin_u);
             sift_pg_base::guard::copy_opt(granules, granules_of(sh), nin_u);
             share_directories(rel, sh)?;

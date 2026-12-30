@@ -3,13 +3,13 @@ pub use crate::f2::storage::abi::consts::{
     PG_EXCLUSIVE_LOCK, SIFT_F2_SPLIT_LOCK_BLKNO, SIFT_PART_CHANGE, SIFT_PART_COMPACT,
 };
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 use crate::host::{sift_mem_delete_release, sift_part_lock_release};
 use crate::storage::compact::runner::xform_log_api::sift_transform_dep_hint_end;
 use core::ffi::{c_int, c_void};
 use core::mem::needs_drop;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::zero::FromZeros;
 pub const SIFT_F2_LINEAGE_LOCK_BLKNO: u32 = 4_294_965_253;
 pub use crate::f2::storage::abi::consts::SIFT_MAX_PART_LEVEL;
@@ -261,37 +261,42 @@ pub(crate) unsafe fn part_zones_time_bounds(
     }
     flags
 }
+unsafe fn read_tail(
+    rel: *mut HostRel,
+    e: *const CSiftPartitionEntry,
+) -> crate::f2::storage::abi::structs::CSiftPartTailView {
+    let mut tail = FromZeros::new_zeroed();
+    unsafe { sift_part_tail_read(rel, e, &mut tail) };
+    tail
+}
 pub(crate) unsafe fn part_l0_head(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> u32 {
     unsafe {
-        if ((*e).flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
-            return (*e).l0_slab_blk;
+        let entry = &*e;
+        if (entry.flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
+            return entry.l0_slab_blk;
         }
-        let mut tv: crate::f2::storage::abi::structs::CSiftPartTailView = FromZeros::new_zeroed();
-        sift_part_tail_read(rel, e, &mut tv);
-        tv.l0_head
+        read_tail(rel, e).l0_head
     }
 }
 pub unsafe fn part_pd_head(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> u32 {
     unsafe {
-        if ((*e).flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
-            return (*e).pend_del_blk;
+        let entry = &*e;
+        if (entry.flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
+            return entry.pend_del_blk;
         }
-        let mut tv: crate::f2::storage::abi::structs::CSiftPartTailView = FromZeros::new_zeroed();
-        sift_part_tail_read(rel, e, &mut tv);
-        tv.pd_head
+        read_tail(rel, e).pd_head
     }
 }
 pub unsafe fn part_has_col_delta(rel: *mut HostRel, e: *const CSiftPartitionEntry) -> bool {
     unsafe {
-        if ((*e).flags & SIFT_PARTENTRY_HAS_COL_DELTA_U32) == 0 {
+        let flags = (&*e).flags;
+        if (flags & SIFT_PARTENTRY_HAS_COL_DELTA_U32) == 0 {
             return false;
         }
-        if ((*e).flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
+        if (flags & SIFT_PARTENTRY_TAIL_BACKED) == 0 {
             return true;
         }
-        let mut tv: crate::f2::storage::abi::structs::CSiftPartTailView = FromZeros::new_zeroed();
-        sift_part_tail_read(rel, e, &mut tv);
-        tv.has_col_delta
+        read_tail(rel, e).has_col_delta
     }
 }
 pub unsafe fn pg_try_into_err<F: Copy + FnOnce()>(err: &mut SiftErrBuf, f: F) -> SiftStatus {
@@ -339,34 +344,9 @@ where
 pub fn pg_try_void<F: Copy + FnOnce()>(f: F) -> Result<(), SiftError> {
     unsafe { pg_try(f) }
 }
-fn guard_res<R: Copy, F: FnOnce() -> Result<R, SiftError>>(
-    out: *mut R,
-    err: &mut SiftErrBuf,
-    f: F,
-) -> SiftStatus {
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            let v = f()?;
-            *out = v;
-            Ok(())
-        })
-    }
-}
-fn guard_unit<F: FnOnce() -> Result<(), SiftError>>(err: &mut SiftErrBuf, f: F) -> SiftStatus {
-    {
-        let _f = || f();
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
-    }
-}
 #[inline]
 pub unsafe fn run_pg_call<F: FnOnce() -> Result<(), SiftError>>(rel: *mut HostRel, f: F) {
-    let mut f_opt = Some(f);
-    unsafe {
-        pg_rs_call(rel, |eb| match f_opt.take() {
-            Some(func) => guard_unit(eb, func),
-            None => SiftStatus::Ok,
-        });
-    }
+    unsafe { pg_result(rel, f) }
 }
 #[inline]
 pub unsafe fn run_pg_call_out<R: Copy, F: FnOnce() -> Result<R, SiftError>>(
@@ -374,11 +354,10 @@ pub unsafe fn run_pg_call_out<R: Copy, F: FnOnce() -> Result<R, SiftError>>(
     default: R,
     f: F,
 ) -> R {
-    let mut f_opt = Some(f);
     unsafe {
-        pg_rs_call_out(rel, default, |out, eb| match f_opt.take() {
-            Some(func) => guard_res(out, eb, func),
-            None => SiftStatus::Ok,
+        pg_result_out(rel, default, |out| {
+            *out = f()?;
+            Ok(())
         })
     }
 }

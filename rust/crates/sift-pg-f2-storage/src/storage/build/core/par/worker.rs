@@ -369,7 +369,7 @@ pub unsafe fn sift_r3_f2_build_worker(
         let bs = sift_r3_f2_build_begin(w.heap, w.index, sh.nparticipants)?;
             sift_r3_par_worker_register_abort(bs);
             if w.restored {
-                let drv = CBuildPtr(bs.cast()).derived_ptr().cast_mut().cast::<u8>();
+                let drv = CBuildPtr(bs.cast()).derived_ptr().cast::<u8>().cast_mut();
                 *drv.add(8).cast::<*mut c_void>() = w.snapshot.cast();
                 sift_pg_base::guard::copy_opt(sh.derived_stamps.as_ptr(), drv.add(16), 48);
                 if sh.derived_probe_offset > 0 {

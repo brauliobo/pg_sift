@@ -13,12 +13,12 @@ use crate::f2::storage::col_delta::{
     sift_cd_pg_vis_inserted, sift_cd_pg_walk_reverse_try, sift_cd_pg_xid_cache_init,
     sift_host_pg_mcxt_create_small, sift_r3_host_alloc_exact_cx,
 };
-use crate::f2::storage::common::{err_from_buf, pg_alloc_in, pg_mcxt_delete};
+use crate::f2::storage::common::{pg_alloc_in, pg_mcxt_delete};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::col_delta::srv_validate::{move_slot_hash, tid_bit_pos};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
@@ -73,8 +73,7 @@ impl RemapPages {
     }
     fn close(&mut self) {
         if self.file >= 0 {
-            let mut eb = SiftErrBuf::default();
-            let _ = unsafe { sift_cd_pg_tmp_close(&mut self.file, &mut eb) };
+            let _ = unsafe { sift_pg_base::host_result!(sift_cd_pg_tmp_close(&mut self.file)) };
             self.file = -1;
         }
         if !self.page.is_null() {
@@ -418,21 +417,18 @@ unsafe fn collect_slab(
         if tv.l0_head == INVALID_BLOCK_NUMBER {
             return Ok(());
         }
-        let mut eb = SiftErrBuf::default();
-        let st = sift_cd_pg_l0_scan_try(
+        let result = sift_pg_base::host_result!(sift_cd_pg_l0_scan_try(
             reader.index,
             part_id as u32,
             tv.l0_head,
             copy_slab_page_cb,
             visit_slab_page_cb,
-            core::ptr::from_mut(reader).cast(),
-            &mut eb,
-        );
+            core::ptr::from_mut(reader).cast()
+        ));
         if let Some(e) = reader.err.take() {
             return Err(e);
         }
-        sift_pg_base::pg::error::check_status(st, &eb)?;
-        Ok(())
+        result
     }
 }
 unsafe fn collect_part(
@@ -638,13 +634,10 @@ pub unsafe extern "C" fn sift_cdi_validation_begin(
             c"sift validation remaps".as_ptr(),
             &mut cx
         ))?;
-        let mut visit = ptr::null_mut();
-        let mut veb = SiftErrBuf::default();
-        let vst = sift_r3_host_alloc_exact_cx(cx, c"sift f2 visit".as_ptr(), &mut visit, &mut veb);
-        if vst != SiftStatus::Ok {
-            pg_mcxt_delete(cx);
-            return Err(err_from_buf(vst, &veb));
-        }
+        let visit = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
+            sift_r3_host_alloc_exact_cx(cx, c"sift f2 visit".as_ptr(), out, eb)
+        })
+        .inspect_err(|_| pg_mcxt_delete(cx))?;
         let mut max_ht = 0u64;
         let mut par_w = -1i32;
         let mut tid_kb = 32usize;

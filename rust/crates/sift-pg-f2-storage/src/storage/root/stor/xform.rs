@@ -47,7 +47,7 @@ pub unsafe fn sift_r3_uniq_dsm_try(
     init_cb: unsafe extern "C" fn(*mut c_void),
 ) -> *mut c_void {
     let mut r = StoreLayout {
-        host: (init_cb as *const ()).cast_mut().cast(),
+        host: crate::host::input_ptr(init_cb as *const ()),
         value: sz as u64,
         ..StoreLayout::new(3, 0, name)
     };
@@ -236,7 +236,7 @@ pub(crate) unsafe fn sift_f2d_l0_gc_submit_try(
         };
         let mut r = StorageAccess {
             context: buf_bytes.cast(),
-            result: apply.cast_mut().cast(),
+            result: crate::host::input_ptr(apply),
             source: ctx.cast(),
             ..StorageAccess::new(9, 0, gc)
         };
@@ -429,8 +429,8 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_hash_try(
             detail: k,
             oid: pgc.typid[idx],
             block: pgc.collation[idx],
-            index: (pgc.def[idx].cast_mut()).cast(),
-            predicate: vals.cast_mut().cast(),
+            index: crate::host::input_ptr(pgc.def[idx]),
+            predicate: crate::host::input_ptr(vals),
             context: scratch.cast(),
             ..ColumnProjection::new(6, 7, pgc.fmgr_buf)
         };

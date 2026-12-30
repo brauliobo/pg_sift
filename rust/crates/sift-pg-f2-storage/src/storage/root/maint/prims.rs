@@ -245,7 +245,6 @@ pub(super) unsafe fn insp_part_open_raw(
         )
     })
 }
-pub(super) use crate::storage::root::maint::host::insp_col_stats_rs as sift_f2s3_insp_col_stats_try;
 pub(super) use crate::storage::root::maint::host::insp_gran_exact_rs as sift_f2s3_insp_gran_exact_try;
 pub(super) unsafe fn insp_scope_lens(
     rel: *mut HostRel,
@@ -254,7 +253,7 @@ pub(super) unsafe fn insp_scope_lens(
     unsafe {
         let mut out: CInspScopeLens = FromZeros::new_zeroed();
         let opened = host_out(false, |output, eb| {
-            f2e_scope_lens(rel, part.cast_mut().cast(), &mut out, output, eb)
+            f2e_scope_lens(rel, crate::host::input_ptr(part), &mut out, output, eb)
         })?;
         if !opened {
             return Err(SiftError::corrupt_index(

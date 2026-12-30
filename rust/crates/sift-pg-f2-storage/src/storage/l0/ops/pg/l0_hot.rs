@@ -372,7 +372,7 @@ pub(crate) unsafe extern "C" fn rs_admit_hot_part(
                     arg: ptr::null_mut(),
                 };
                 let mut ar = PartitionTier {
-                    partition: ((&raw const adm_check).cast_mut()).cast(),
+                    partition: crate::host::input_ptr(&raw const adm_check),
                     value: bytes.saturating_add(rot),
                     ..PartitionTier::new(2, 0, rel)
                 };
@@ -534,7 +534,7 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                 sift_r3_l0_shm_load(&h.io, sh, dir)?;
                 let mut sr = StageRows {
                     value: part_id,
-                    rows: key_lo.cast_mut().cast(),
+                    rows: crate::host::input_ptr(key_lo),
                     ..StageRows::new(2, 6, rel)
                 };
                 sr.append_result()?;

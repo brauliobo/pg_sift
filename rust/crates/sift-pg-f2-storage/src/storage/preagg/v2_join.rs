@@ -26,8 +26,8 @@ use crate::host::{sift_preagg_copy_sketches, sift_preagg_same_cube, sift_preagg_
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_PDIM_DICT32;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_preagg::wire::{
     SIFT_PCUBE_ELEMENTS, SIFT_PCUBE_NULL_GROUPS, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES,
 };
@@ -35,40 +35,7 @@ use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 pub type CopyKeyFn = unsafe fn(arg: *mut c_void, leaf: c_int, key: *mut i64) -> bool;
 use self::part_read_section as sift_part_read_section;
-use crate::host::host_try_unit;
-#[inline]
-unsafe fn sift_r3_part_read_section_try(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    tag: u16,
-    len_out: *mut u64,
-    data_out: *mut *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        *len_out = 0;
-        *data_out = ptr::null_mut();
-        host_try_unit(err, || {
-            *data_out = sift_part_read_section(rel, part, tag, len_out);
-        })
-    }
-}
-#[inline]
-unsafe fn sift_r3_preagg_copy_key_try(
-    cb: CopyKeyFn,
-    arg: *mut c_void,
-    leaf: c_int,
-    key: *mut i64,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        *ok_out = false;
-        host_try_unit(err, || {
-            *ok_out = cb(arg, leaf, key);
-        })
-    }
-}
+use sift_pg_base::pg::pg_try_call;
 fn copy_cells_impl(
     sec: &[u8],
     layout: u32,
@@ -209,17 +176,8 @@ pub unsafe fn sift_rs_preagg_v2_copy_granule(
                                 && (cd.dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE
                                     || cd.dim_kind[d] == SIFT_PDIM_DICT32)
                             {
-                                let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                                    sift_r3_preagg_copy_key_try(
-                                        mk,
-                                        arg,
-                                        c_int::from(cd.dim_leaf[d]),
-                                        &mut grp.keys[d],
-                                        output,
-                                        eb,
-                                    )
-                                })?;
-                                fits = ok;
+                                let key = &raw mut grp.keys[d];
+                                fits = pg_try_call(|| mk(arg, c_int::from(cd.dim_leaf[d]), key))?;
                                 if !fits {
                                     break;
                                 }
@@ -363,9 +321,10 @@ pub unsafe fn sift_rs_preagg_v2_join(
         let mut out_ptr: *mut c_void = ptr::null_mut();
         let res: Result<(), SiftError> = (|| {
             for (i, &p) in parts.iter().enumerate() {
-                let mut slen = 0u64;
-                let sec_ptr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                    sift_r3_part_read_section_try(rel, p, SEC_PREAGG, &mut slen, output, eb)
+                let (sec_ptr, slen) = pg_try_call(|| {
+                    let mut len = 0;
+                    let data: *mut u8 = sift_part_read_section(rel, p, SEC_PREAGG, &mut len);
+                    (data, len)
                 })?;
                 if sec_ptr.is_null() || slen < size_of::<SiftPreaggSecHdr>() as u64 {
                     sift_pg_base::guard::free_opt(sec_ptr);

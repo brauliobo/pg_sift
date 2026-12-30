@@ -63,7 +63,7 @@ pub unsafe fn sift_f2d_pin_zones_try(
             &mut out_c,
         )
     };
-    *out_ptr = out_c.cast_mut().cast();
+    *out_ptr = crate::host::input_ptr(out_c);
     res
 }
 #[inline]

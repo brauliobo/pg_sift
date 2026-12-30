@@ -5,14 +5,13 @@ use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::root::pg_prims::{
     sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_mf_read_range_try,
 };
-use crate::guard::{opt_slice, run_ffi};
 use crate::host::sift_horizon_vacuum_read_end;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_PART_FLAG_BUILT;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::probe_write::{
     GranuleScanRunC, PendDelRecC, ProbeDeadHitC, cic_should_defer_slabs, plan_granule_scan_runs,
     should_probe_part, sort_and_group_probe_hits,
@@ -98,50 +97,45 @@ pub(crate) unsafe fn sift_f2s3_write_plan_gran_runs_rs(
 pub(crate) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
     rel: *mut HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
-    stats: *mut sift_abi::handles::SiftAggScanStats,
-    slots: *const CSiftPartitionEntry,
-    nslots: c_int,
-    hits_in: *const ProbeDeadHitC,
-    nhits: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+    stats: *mut super::write_host::CIndexBulkDeleteResult,
+    slots: &[CSiftPartitionEntry],
+    hits_in: &[ProbeDeadHitC],
+) -> Result<(), SiftError> {
     unsafe {
-        run_ffi(err, || {
-            let len = usize::try_from(nhits).unwrap_or(0);
-            if len == 0 {
-                return Ok(());
+        let len = hits_in.len();
+        if len == 0 {
+            return Ok(());
+        }
+        let mut hits = hits_in.to_vec();
+        let mut recs = vec![
+            PendDelRecC {
+                tid: 0,
+                xmax: 0,
+                cmax: 0
+            };
+            len
+        ];
+        let runs = sort_and_group_probe_hits(&mut hits, &mut recs);
+        let nsl = slots.len();
+        for run in runs {
+            let pslot = usize::from(run.part_slot);
+            if pslot >= nsl {
+                return Err(SiftError::invariant(format!(
+                    "sift: probe part_slot {pslot} out of range {nsl}"
+                )));
             }
-            let mut hits = opt_slice(hits_in, len).to_vec();
-            let mut recs = vec![
-                PendDelRecC {
-                    tid: 0,
-                    xmax: 0,
-                    cmax: 0
-                };
-                len
-            ];
-            let runs = sort_and_group_probe_hits(&mut hits, &mut recs);
-            let nsl = usize::try_from(nslots).unwrap_or(0);
-            for run in runs {
-                let pslot = usize::from(run.part_slot);
-                if pslot >= nsl {
-                    return Err(SiftError::invariant(format!(
-                        "sift: probe part_slot {pslot} out of range {nsl}"
-                    )));
-                }
-                let e = &*slots.add(pslot);
-                let start = usize::try_from(run.start).unwrap_or(0);
-                sift_f2s3_wr_apply_del_bulk_try(
-                    rel,
-                    spec,
-                    stats.cast(),
-                    e,
-                    recs.as_ptr().add(start),
-                    run.count as c_int,
-                )?;
-            }
-            Ok(())
-        })
+            let e = &slots[pslot];
+            let start = usize::try_from(run.start).unwrap_or(0);
+            sift_f2s3_wr_apply_del_bulk_try(
+                rel,
+                spec,
+                stats,
+                e,
+                recs.as_ptr().add(start),
+                run.count as c_int,
+            )?;
+        }
+        Ok(())
     }
 }
 pub(crate) fn sift_f2s3_write_set_cic_scope_rs(validating: bool, deferred_out: *mut bool) {
@@ -194,7 +188,12 @@ unsafe fn try_settled_manifest_impl(
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut mr: CSiftManifestRead = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr))?;
+        sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(
+            rel,
+            ptr::null(),
+            ptr::null(),
+            &mut mr
+        ))?;
         let validating = WRITE_ST.with(|c| c.borrow().cic_scope_validating);
         let mut defer_slabs = false;
         let nu = usize::try_from(mr.n).unwrap_or(0);
@@ -265,7 +264,12 @@ unsafe fn try_settled_manifest_impl(
         }
         if changed {
             sift_host_free(mr.entries);
-            sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr))?;
+            sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(
+                rel,
+                ptr::null(),
+                ptr::null(),
+                &mut mr
+            ))?;
         }
         *out = mr;
         Ok(true)
@@ -278,11 +282,9 @@ pub unsafe fn sift_f2_try_settled_manifest(
     out: *mut CSiftManifestRead,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(rel, false, |res, eb| {
-            run_ffi(eb, || {
-                *res = try_settled_manifest_impl(rel, spec, budget, &mut *(out))?;
-                Ok(())
-            })
+        sift_pg_base::pg::frame::pg_result_out(rel, false, |res| {
+            *res = try_settled_manifest_impl(rel, spec, budget, &mut *out)?;
+            Ok(())
         })
     }
 }

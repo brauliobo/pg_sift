@@ -112,7 +112,7 @@ unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
             };
             let mut br = WriteDeletes {
                 oid: i as u32,
-                snapshot: core::ptr::from_ref(rec).cast_mut().cast(),
+                snapshot: crate::host::input_ptr(core::ptr::from_ref(rec)),
                 page: page_ptr,
                 ..WriteDeletes::new(8, i32::from(legacy), r_ptr)
             };
@@ -212,7 +212,7 @@ pub unsafe fn sift_r3_del_maint_request_fold_try(
 ) -> Result<(), SiftError> {
     let mut r = WriteDeletes {
         result_code: i32::from(wake),
-        snapshot: key_lo.cast_mut().cast(),
+        snapshot: crate::host::input_ptr(key_lo),
         ..WriteDeletes::new(10, 0, rel)
     };
     r.value = part_id;
@@ -225,7 +225,7 @@ pub unsafe fn sift_r3_del_maint_note_parts_try(
     e: *const CPartitionEntryBuf,
 ) -> Result<(), SiftError> {
     let mut r = WriteDeletes {
-        snapshot: e.cast_mut().cast(),
+        snapshot: crate::host::input_ptr(e),
         ..WriteDeletes::new(11, 0, rel)
     };
     unsafe { r.pending_result() }
@@ -235,7 +235,7 @@ pub unsafe fn sift_r3_del_note_flushes_try(
     e: *const CPartitionEntryBuf,
 ) -> Result<(), sift_host::SiftError> {
     let mut r = WriteDeletes {
-        snapshot: e.cast_mut().cast(),
+        snapshot: crate::host::input_ptr(e),
         ..WriteDeletes::new(12, 0, rel)
     };
     unsafe { r.pending_result() }
@@ -316,7 +316,7 @@ pub unsafe fn sift_r3_pend_release_until_quiet(
                 mode: if orphan { 0 } else { blks.len() as i32 },
                 result_code: i32::from(orphan),
                 relation: rel.cast(),
-                state: (blks.as_ptr().cast_mut()).cast(),
+                state: crate::host::input_ptr(blks.as_ptr()),
                 ..Default::default()
             };
 

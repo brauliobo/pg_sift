@@ -355,8 +355,8 @@ pub(crate) unsafe fn pend_del_first_inner(
     let mut r = WriteDeletes {
         oid: page.blk,
         snapshot: x.cast(),
-        page: (&raw const rec).cast_mut().cast(),
-        records: enc.as_ptr().cast_mut().cast(),
+        page: crate::host::input_ptr(&raw const rec),
+        records: crate::host::input_ptr(enc.as_ptr()),
         ..WriteDeletes::new(7, 0, rel)
     };
     unsafe { r.pending_result()? };
@@ -390,8 +390,8 @@ pub(crate) unsafe fn pend_del_place_inner(
         let mut r = WriteDeletes {
             result_code: buf,
             snapshot: x.cast(),
-            page: (&raw const rec).cast_mut().cast(),
-            records: enc.as_ptr().cast_mut().cast(),
+            page: crate::host::input_ptr(&raw const rec),
+            records: crate::host::input_ptr(enc.as_ptr()),
             ..WriteDeletes::new(7, 1, rel)
         };
 
@@ -458,9 +458,9 @@ pub(super) unsafe fn write_new_pages_inner(
                 nb += 1;
             }
             let mut r = WriteDeletes {
-                snapshot: meta.as_ptr().cast_mut().cast(),
+                snapshot: crate::host::input_ptr(meta.as_ptr()),
                 page: batch.as_mut_ptr().cast(),
-                records: enc_ptrs.as_ptr().cast_mut().cast(),
+                records: crate::host::input_ptr(enc_ptrs.as_ptr()),
                 ..WriteDeletes::new(0, nb as i32, rel)
             };
             r.pending_result()?;
@@ -561,8 +561,8 @@ unsafe fn extend_chain_inner(
         let (rec, take) = pd_build_new_rec(page, part_id, waiting, recs, n, &mut enc);
         let mut wr = WriteDeletes {
             oid: page.blk,
-            snapshot: (&raw const rec).cast_mut().cast(),
-            page: enc.as_ptr().cast_mut().cast(),
+            snapshot: crate::host::input_ptr(&raw const rec),
+            page: crate::host::input_ptr(enc.as_ptr()),
             ..WriteDeletes::new(5, 0, rel)
         };
         wr.pending_result()?;
@@ -619,8 +619,8 @@ pub(super) unsafe fn pend_del_append_inner(
                     };
                     let t = pd_put(pg, recs, n, &mut rec, enc.as_mut_ptr());
                     let mut ar = WriteDeletes {
-                        snapshot: (&raw const rec).cast_mut().cast(),
-                        page: enc.as_ptr().cast_mut().cast(),
+                        snapshot: crate::host::input_ptr(&raw const rec),
+                        page: crate::host::input_ptr(enc.as_ptr()),
                         ..WriteDeletes::new(4, buf, rel)
                     };
                     ar.pending_result()?;

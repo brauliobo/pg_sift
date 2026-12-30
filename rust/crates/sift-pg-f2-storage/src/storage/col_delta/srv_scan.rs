@@ -35,8 +35,8 @@ use crate::f2::storage::root::trampolines::sift_f2_pin_exc;
 use crate::host::{sift_f2_undecided, sift_f2_zones_leaves};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::col::{SIFT_COL_CMP_EQ as ABI_COLOP_EQ, SIFT_COLS_INT};
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::col_delta::srv_validate::find_unique_point_row;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
@@ -121,12 +121,11 @@ pub(crate) unsafe fn remap_load_ops_impl(
         )? {
             return Ok(ptr::null_mut());
         }
-        let mut rm = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let st = sift_rs_cd_remap_build(&chain, ops.cast(), &mut rm, &mut eb);
+        let result = sift_pg_base::guard::host_out(ptr::null_mut(), |rm, eb| {
+            sift_rs_cd_remap_build(&chain, ops.cast(), rm, eb)
+        });
         sift_col_delta_chain_free(&mut chain);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
-        Ok(rm)
+        result
     }
 }
 pub(crate) unsafe fn cdi_remap_load_inner(
@@ -404,11 +403,9 @@ unsafe fn point_map_impl(
             return Err(e);
         }
         let mut map = ptr::null_mut();
-        let __r = (|| {
-            sift_rs_col_delta_part_map_take(collector, part_gen, ngranules, &mut map)
-        })();
+        let __r = (|| sift_rs_col_delta_part_map_take(collector, part_gen, ngranules, &mut map))();
         sift_col_delta_collector_free(collector);
-__r?;
+        __r?;
         (*dst).map = map;
         *map_out = map;
         Ok(true)
@@ -460,7 +457,7 @@ pub(crate) unsafe fn scan_begin_part_impl(
         let _g = McxtRestoreGuard::switch_to(sl.cx);
         let map_out =
             sift_cd_pg_snapshot_map_try(rel, e, tv, ver, part, (&raw mut (*cd).xc).cast())?;
-        sl.map = map_out.cast_mut().cast();
+        sl.map = crate::host::input_ptr(map_out);
         sl.built = true;
         Ok(sl.map)
     }
@@ -655,9 +652,7 @@ pub unsafe extern "C" fn sift_cdi_read_tids(
         let mut tids = ptr::null_mut();
         sift_pg_base::host_result!(sift_r3_part_read_tids(rel, part, dir, g, &mut tids))?;
         if gran_remaps(gm) {
-            (|| {
-                sift_rs_cdi_remap_tids(gm, tids, i32::from((*dir.add(g as usize)).nrows))
-            })()?;
+            (|| sift_rs_cdi_remap_tids(gm, tids, i32::from((*dir.add(g as usize)).nrows)))()?;
         }
         Ok(tids)
     })

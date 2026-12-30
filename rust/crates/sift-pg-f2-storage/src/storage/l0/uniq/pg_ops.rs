@@ -44,7 +44,7 @@ pub unsafe fn sift_r3_uniq_insert_state_try(
                 ar.executor_result()?;
                 let ui = ar.heap.cast::<UniqueInsert>();
                 let mut pcx = WriteDeletes {
-                    page: c"sift unique probe".as_ptr().cast_mut().cast(),
+                    page: crate::host::input_ptr(c"sift unique probe".as_ptr()),
                     ..WriteDeletes::new(13, 0, ii_cx)
                 };
                 pcx.delete_result()?;
@@ -102,9 +102,9 @@ pub unsafe fn sift_r3_uniq_stage_row_try(
     heap_tid: *const CItemPointerData,
 ) -> Result<(), SiftError> {
     let mut r = UniqueIndex {
-        heap: values.cast_mut().cast(),
-        key: isnull.cast_mut().cast(),
-        slot: heap_tid.cast_mut().cast(),
+        heap: crate::host::input_ptr(values),
+        key: crate::host::input_ptr(isnull),
+        slot: crate::host::input_ptr(heap_tid),
         ..UniqueIndex::new(4, 0, index)
     };
     unsafe { r.executor_result() }
@@ -145,7 +145,7 @@ pub unsafe fn sift_r3_uniq_wait_conflict_try(
     c: &CUniqConflict,
 ) -> Result<(), SiftError> {
     let mut r = UniqueIndex {
-        heap: (&raw const c.at).cast_mut().cast(),
+        heap: crate::host::input_ptr(&raw const c.at),
         oid: c.xwait,
         block: c.token,
         ..UniqueIndex::new(5, 0, heap)
@@ -263,7 +263,7 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
                     heap: u.row.index.cast(),
                     key: dirty.as_mut_ptr().cast(),
                     slot: keys_buf.as_mut_ptr().cast(),
-                    context: plan.cast_mut().cast(),
+                    context: crate::host::input_ptr(plan),
                     ..UniqueIndex::new(5, u.k.n, heap)
                 };
                 let scan_res = sr.publish_result();
@@ -318,8 +318,8 @@ pub unsafe fn sift_r3_uniq_key_violation_try(
 ) -> Result<(), SiftError> {
     let mut r = UniqueIndex {
         heap: heap.cast(),
-        key: values.cast_mut().cast(),
-        slot: isnull.cast_mut().cast(),
+        key: crate::host::input_ptr(values),
+        slot: crate::host::input_ptr(isnull),
         ..UniqueIndex::new(4, i32::from(building), index)
     };
     unsafe { r.conflict_result() }
@@ -451,7 +451,7 @@ pub unsafe fn sift_r3_uniq_order_violation_try(
                     result_code: mi.ordinal,
                     oid: mi.oid,
                     index: (schema.cols.add(col)).cast(),
-                    heap: ((&raw const cell).cast_mut()).cast(),
+                    heap: crate::host::input_ptr(&raw const cell),
                     ..Default::default()
                 };
 
@@ -528,8 +528,8 @@ pub unsafe fn sift_r3_uniq_build_add_try(
         }
         let mut r = UniqueIndex {
             heap: u.put.cast(),
-            key: values.cast_mut().cast(),
-            slot: isnull.cast_mut().cast(),
+            key: crate::host::input_ptr(values),
+            slot: crate::host::input_ptr(isnull),
             ..UniqueIndex::new(1, u.key.n, u.sort)
         };
         r.sort_result()

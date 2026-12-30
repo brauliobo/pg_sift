@@ -43,7 +43,6 @@ pub struct CCandidateRows {
     pub desc: *mut sift_abi::PgTupleDesc,
 }
 const _: () = assert!(core::mem::size_of::<CValidationShared>() == 72);
-use crate::f2::storage::build::core::build::run_status;
 #[inline]
 fn plan_size(capacity: u32) -> usize {
     core::mem::size_of::<CValidationPlan>() + (capacity as usize) * 8
@@ -329,9 +328,10 @@ unsafe fn validate_parallel(
             let claims = sh_ptr.byte_add(offset).cast::<CValidationPlan>();
             let cur_cx = sift_r3_mcxt_current();
             sift_pg_base::host_result!(sift_r3_bld_small_allocset_try(
-                    cur_cx,
-                    c"sift validation candidates".as_ptr(),
-                    &mut c.cx))?;
+                cur_cx,
+                c"sift validation candidates".as_ptr(),
+                &mut c.cx
+            ))?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(c.cx);
             let cres = sift_r3_val_cands_begin_try(c.cx, VALIDATE_STORE_PAYLOAD_KB);
             c.peak = sift_r3_p1_ctx_mem_allocated(c.cx);
@@ -374,10 +374,12 @@ pub unsafe fn sift_r3_f2_concurrent_build_scan(
     out: *mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    run_status(err, || unsafe {
-        *out = sift_r3_val_concurrent_scan_try(heap, index, scan)?;
-        Ok(())
-    })
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            *out = sift_r3_val_concurrent_scan_try(heap, index, scan)?;
+            Ok(())
+        })
+    }
 }
 pub unsafe fn sift_r3_f2_validation_capture(
     scan: *mut sift_abi::handles::SiftAggScan,
@@ -385,10 +387,12 @@ pub unsafe fn sift_r3_f2_validation_capture(
     out: *mut *mut CBuildSnapshot,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    run_status(err, || unsafe {
-        *out = sift_r3_val_capture_try(scan.cast(), ctx)?;
-        Ok(())
-    })
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            *out = sift_r3_val_capture_try(scan.cast(), ctx)?;
+            Ok(())
+        })
+    }
 }
 pub use crate::f2::storage::build::core::pg::par_val::sift_r3_val_heap_blocks as sift_f2_validation_heap_blocks;
 pub unsafe extern "C" fn sift_rs_f2_validate_worker(
@@ -461,34 +465,35 @@ pub unsafe fn sift_r3_f2_validate_concurrent(
         err,
     }: SiftR3F2ValidateConcurrentArgs,
 ) -> SiftStatus {
-    run_status(err, || unsafe {
-        let mut buf_before = [0u8; BUFFER_USAGE_SIZE];
-        let mut wal_before = [0u8; WAL_USAGE_SIZE];
-        sift_r3_val_snapshot_usage(buf_before.as_mut_ptr(), wal_before.as_mut_ptr());
-        let budget = sift_host_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM as u8, 1, 1);
-        let reference = sift_r3_val_est_snap_space(snapshot);
-        let mut spill: c_int = -1;
-        let plan_ptr = plan_validation(heap, &mut spill)?;
-        let blocks_before = sift_r3_val_heap_blocks(heap);
-        sift_r3_val_progress_start_try(index, (*plan_ptr).selected)?;
-        let ins = sift_r3_val_ins_begin_try(heap, index, info.cast(), state)?;
-        let mut workers = if (*plan_ptr).selected == 0 {
-            0
-        } else {
-            sift_r3_val_workers_try(heap, (*plan_ptr).selected)?
-        };
-        let mut reserved = validation_bytes(&*plan_ptr, (*build).bytes, reference, workers);
-        while reserved > budget && workers > 0 {
-            workers -= 1;
-            reserved = validation_bytes(&*plan_ptr, (*build).bytes, reference, workers);
-        }
-        if reserved > budget {
-            if spill >= 0 {
-                sift_r3_val_file_close(spill);
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            let mut buf_before = [0u8; BUFFER_USAGE_SIZE];
+            let mut wal_before = [0u8; WAL_USAGE_SIZE];
+            sift_r3_val_snapshot_usage(buf_before.as_mut_ptr(), wal_before.as_mut_ptr());
+            let budget = sift_host_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM as u8, 1, 1);
+            let reference = sift_r3_val_est_snap_space(snapshot);
+            let mut spill: c_int = -1;
+            let plan_ptr = plan_validation(heap, &mut spill)?;
+            let blocks_before = sift_r3_val_heap_blocks(heap);
+            sift_r3_val_progress_start_try(index, (*plan_ptr).selected)?;
+            let ins = sift_r3_val_ins_begin_try(heap, index, info.cast(), state)?;
+            let mut workers = if (*plan_ptr).selected == 0 {
+                0
+            } else {
+                sift_r3_val_workers_try(heap, (*plan_ptr).selected)?
+            };
+            let mut reserved = validation_bytes(&*plan_ptr, (*build).bytes, reference, workers);
+            while reserved > budget && workers > 0 {
+                workers -= 1;
+                reserved = validation_bytes(&*plan_ptr, (*build).bytes, reference, workers);
             }
-            scope_free(plan_ptr);
-            sift_r3_val_ins_end(ins, info.cast());
-            return Err(SiftError::limit(
+            if reserved > budget {
+                if spill >= 0 {
+                    sift_r3_val_file_close(spill);
+                }
+                scope_free(plan_ptr);
+                sift_r3_val_ins_end(ins, info.cast());
+                return Err(SiftError::limit(
                 "sift: concurrent validation snapshots exceed the maintenance budget".to_owned(),
                 "Increase maintenance_work_mem for this build.",
             )
@@ -496,53 +501,54 @@ pub unsafe fn sift_r3_f2_validate_concurrent(
                 "Serial validation requires {} bytes, but maintenance_work_mem allows {} bytes.",
                 reserved, budget
             )));
-        }
-        let mut worker_blocks = 0u64;
-        if workers > 0 {
-            workers = validate_parallel(
+            }
+            let mut worker_blocks = 0u64;
+            if workers > 0 {
+                workers = validate_parallel(
+                    heap,
+                    index,
+                    ins,
+                    &mut *(state),
+                    snapshot,
+                    build,
+                    plan_ptr,
+                    spill,
+                    workers,
+                    &mut worker_blocks,
+                )?;
+            }
+            if (*plan_ptr).selected != 0 && workers == 0 {
+                let scanned = AtomicU64::new(0);
+                let build_raw = build
+                    .cast::<u8>()
+                    .add(core::mem::size_of::<CBuildSnapshot>());
+                let build_snap = sift_r3_val_restore_snap_try(build_raw)?;
+                scan_candidates(
+                    heap, index, snapshot, plan_ptr, build_snap, 0, ins, spill, &scanned,
+                )?;
+                (*state).htups = scanned.load(Ordering::Relaxed) as f64;
+            }
+            sift_r3_val_progress_finish_try((*plan_ptr).completed)?;
+            sift_r3_val_log_done(
                 heap,
-                index,
-                ins,
-                &mut *(state),
-                snapshot,
-                build,
-                plan_ptr,
-                spill,
+                blocks_before,
+                worker_blocks,
+                &*plan_ptr,
                 workers,
-                &mut worker_blocks,
-            )?;
-        }
-        if (*plan_ptr).selected != 0 && workers == 0 {
-            let scanned = AtomicU64::new(0);
-            let build_raw = build
-                .cast::<u8>()
-                .add(core::mem::size_of::<CBuildSnapshot>());
-            let build_snap = sift_r3_val_restore_snap_try(build_raw)?;
-            scan_candidates(
-                heap, index, snapshot, plan_ptr, build_snap, 0, ins, spill, &scanned,
-            )?;
-            (*state).htups = scanned.load(Ordering::Relaxed) as f64;
-        }
-        sift_r3_val_progress_finish_try((*plan_ptr).completed)?;
-        sift_r3_val_log_done(
-            heap,
-            blocks_before,
-            worker_blocks,
-            &*plan_ptr,
-            workers,
-            reserved,
-            budget,
-            buf_before.as_ptr(),
-            wal_before.as_ptr(),
-            spill,
-            &*state,
-        );
-        if spill >= 0 {
-            sift_r3_val_file_close(spill);
-        }
-        scope_free(plan_ptr);
-        sift_r3_val_ins_end(ins, info.cast());
-        *out_blocks = worker_blocks;
-        Ok(())
-    })
+                reserved,
+                budget,
+                buf_before.as_ptr(),
+                wal_before.as_ptr(),
+                spill,
+                &*state,
+            );
+            if spill >= 0 {
+                sift_r3_val_file_close(spill);
+            }
+            scope_free(plan_ptr);
+            sift_r3_val_ins_end(ins, info.cast());
+            *out_blocks = worker_blocks;
+            Ok(())
+        })
+    }
 }

@@ -6,15 +6,12 @@ pub mod log;
 pub mod ops;
 pub mod resolve;
 pub mod root_cache;
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice;
 use core::cell::RefCell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_compact::xform_wire::{
-    RootParseErr, XformEvCache, compact_par_share_slices, parse_root_bytes_layout,
-};
+use sift_f2_compact::xform_wire::{RootParseErr, XformEvCache, parse_root_bytes_layout};
 sift_pg_base::pg_backend_local! {
     static EV_CACHE: RefCell<XformEvCache> = const { RefCell::new(XformEvCache::new()) };
 }
@@ -67,52 +64,27 @@ const _: () = assert!(size_of::<CSiftTransformDraft>() == 144);
 pub(crate) unsafe fn sift_rs_xform_parse_root(
     raw: *mut u8,
     len: u64,
-    out_view: *mut CSiftTransformRootView,
-    rc_out: *mut c_int,
-    ver_out: *mut u16,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<CSiftTransformRootView, RootParseErr> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let bytes = opt_slice(raw.cast_const(), len as usize);
-            let (rc, ver) = match parse_root_bytes_layout(bytes) {
-                Ok(l) => {
-                    {
-                        let v = &mut *out_view;
-                        sift_pg_base::guard::copy_opt(
-                            raw.cast::<CSiftTransformRoot>(),
-                            &mut v.root as *mut CSiftTransformRoot,
-                            1,
-                        );
-                        sift_pg_base::guard::copy_opt(
-                            raw.add(size_of::<CSiftTransformRoot>())
-                                .cast::<CSiftTransformDirHdr>(),
-                            &mut v.dir_hdr as *mut CSiftTransformDirHdr,
-                            1,
-                        );
-                        v.dir = if l.ndir > 0 {
-                            raw.add(l.dir_off).cast()
-                        } else {
-                            ptr::null()
-                        };
-                        v.out_idx = if l.nout_idx > 0 {
-                            raw.add(l.out_idx_off).cast()
-                        } else {
-                            ptr::null()
-                        };
-                        v.backing = raw.cast();
-                        v.cache_pin = ptr::null_mut();
-                    }
-                    (0, 0)
-                }
-                Err(RootParseErr::NotRoot) => (1, 0),
-                Err(RootParseErr::UnsupportedVersion(v)) => (2, v),
-                Err(RootParseErr::Truncated) => (3, 0),
-                Err(RootParseErr::InvalidLength) => (4, 0),
-            };
-            rc_out.write(rc);
-            ver_out.write(ver);
-            Ok(())
+        let layout = parse_root_bytes_layout(opt_slice(raw, len as usize))?;
+        Ok(CSiftTransformRootView {
+            root: raw.cast::<CSiftTransformRoot>().read_unaligned(),
+            dir_hdr: raw
+                .add(size_of::<CSiftTransformRoot>())
+                .cast::<CSiftTransformDirHdr>()
+                .read_unaligned(),
+            dir: if layout.ndir > 0 {
+                raw.add(layout.dir_off).cast()
+            } else {
+                ptr::null()
+            },
+            out_idx: if layout.nout_idx > 0 {
+                raw.add(layout.out_idx_off).cast()
+            } else {
+                ptr::null()
+            },
+            backing: raw.cast(),
+            cache_pin: ptr::null_mut(),
         })
     }
 }
@@ -124,35 +96,4 @@ pub struct CParShareSlice {
     pub off: u64,
     pub lo: u32,
     pub hi: u32,
-}
-
-pub(crate) unsafe fn sift_rs_compact_par_share(
-    granule_counts: *const u32,
-    nin: c_int,
-    total: u64,
-    s: u32,
-    nshares: u32,
-    out_slices: *mut CParShareSlice,
-    n_out: *mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let n = nin.max(0) as usize;
-            let counts = opt_slice(granule_counts, n);
-            let slices = compact_par_share_slices(counts, total, s, nshares);
-            let dst = opt_slice_mut(out_slices, n);
-            for (i, sl) in slices.iter().enumerate() {
-                dst[i] = CParShareSlice {
-                    input_idx: sl.input_idx,
-                    count: sl.count,
-                    off: sl.off,
-                    lo: sl.lo,
-                    hi: sl.hi,
-                };
-            }
-            n_out.write(slices.len() as i32);
-            Ok(())
-        })
-    }
 }

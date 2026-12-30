@@ -6,46 +6,20 @@ use super::{
 use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use crate::f2::storage::common::{raw_slice, scope_free, write_opt};
 use crate::f2::storage::l0::rowbuf::{CCell, FROZEN_TRANSACTION_ID};
+use crate::f2::storage::l0::rowbuf::{CPartSpec, rowbuf_new_named_impl};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_l0::proj_algo::{
     ProjRunMergeHeap, proj_carried_sort_unique, proj_cell_hdr, proj_cell_hdr_decode,
     proj_merge_lineage_ok, proj_part_reusable,
 };
 use sift_f2_l0::wire::SIFT_BOUND_BYTES;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_pg_table::types::CRowBuf;
 const PROJ_PART_ID: u32 = 1;
-unsafe fn sift_r3_pa_rowbuf_new_try(
-    layout: *const c_void,
-    out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let mut rb = ptr::null_mut();
-        let st = crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_new_named(
-            layout.cast(),
-            c"sift f2 rowbuf".as_ptr(),
-            &mut rb,
-            err,
-        );
-        *out = rb.cast();
-        st
-    }
-}
-unsafe fn sift_r3_pa_rowbuf_sort_try(
-    rb: *mut CRowBuf,
-    layout: *const c_void,
-) -> Result<(), SiftError> {
-    unsafe { crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(rb.cast(), layout.cast()) };
-    Ok(())
-}
-unsafe fn sift_r3_pa_rowbuf_info(rb: *const CRowBuf, n_out: &mut c_int, mem_out: &mut u64) {
-    let r = unsafe { &*rb.cast::<crate::f2::storage::l0::rowbuf::CRowBuf>() };
-    *n_out = r.n;
-    *mem_out = r.mem_bytes;
+fn new_rows(layout: &CPartSpec) -> Result<*mut CRowBuf, SiftError> {
+    rowbuf_new_named_impl(layout, c"sift f2 rowbuf".as_ptr())
 }
 unsafe fn sift_r3_pa_rowbuf_row(
     rb: *const CRowBuf,
@@ -225,7 +199,7 @@ fn flush_rows_buf(
     index: *mut HostRel,
     layout: *const c_void,
     source: *const c_void,
-    rows: &mut *mut c_void,
+    rows: &mut *mut CRowBuf,
     part_writer: &mut *mut c_void,
     part_gen: &mut u64,
     budget: u64,
@@ -236,18 +210,18 @@ fn flush_rows_buf(
             index,
             layout,
             source,
-            *rows,
+            (*rows).cast(),
             part_writer,
             part_gen,
             budget,
             &mut next_rows,
         )
     }?;
-    *rows = next_rows;
+    *rows = next_rows.cast();
     Ok(())
 }
 fn spill_run_impl(
-    rows: &mut *mut c_void,
+    rows: &mut *mut CRowBuf,
     layout: *const c_void,
     kinds: &[c_int],
     budget: u64,
@@ -256,10 +230,8 @@ fn spill_run_impl(
     unsafe {
         let mut sp = ptr::null_mut();
         sift_r3_pa_spool_new_try(0, &mut sp)?;
-        sift_r3_pa_rowbuf_sort_try((*rows).cast(), layout)?;
-        let mut n = 0;
-        let mut _mem = 0u64;
-        sift_r3_pa_rowbuf_info((*rows).cast(), &mut n, &mut _mem);
+        crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort((*rows).cast(), layout.cast());
+        let n = (&**rows).n;
         let ncols = kinds.len();
         let mut cells = vec![CCell::default(); ncols];
         let mut key = [0u8; SIFT_BOUND_BYTES];
@@ -288,10 +260,10 @@ fn spill_run_impl(
             cells: Vec::new(),
             str_bufs: Vec::new(),
         });
-        sift_r3_proj_rowbuf_free(*rows);
+        sift_r3_proj_rowbuf_free((*rows).cast());
         *rows = ptr::null_mut();
         sift_r3_pa_mem_release(budget);
-        host_result!(sift_r3_pa_rowbuf_new_try(layout, rows))?;
+        *rows = new_rows(&*layout.cast())?;
         Ok(())
     }
 }
@@ -335,9 +307,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
         if tight_mem {
             sift_proj_cursor_max_window(cursor.cast::<ProjCursor>(), 1024);
         }
-        let mut rows = sift_pg_base::guard::host_out(ptr::null_mut(), |rows, eb| {
-            sift_r3_pa_rowbuf_new_try(layout, rows, eb)
-        })?;
+        let mut rows = new_rows(&*layout.cast())?;
         let mut runs: Vec<SpilledRun> = Vec::new();
         let mut part_writer = ptr::null_mut();
         let mut part_gen = 0u64;
@@ -379,9 +349,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                 if !pass {
                     continue;
                 }
-                let mut cur_n = 0;
-                let mut cur_mem = 0u64;
-                sift_r3_pa_rowbuf_info(rows.cast(), &mut cur_n, &mut cur_mem);
+                let rowbuf = &*rows;
                 let run_mem = (runs.len() as u64).saturating_mul(8192);
                 let base_scan = if tight_mem { budget / 2 } else { budget };
                 let min_scan = if tight_mem {
@@ -390,7 +358,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                     budget / 2
                 };
                 let scan_budget = base_scan.saturating_sub(run_mem).max(min_scan);
-                if cur_n > 0 && cur_mem >= scan_budget {
+                if rowbuf.n > 0 && rowbuf.mem_bytes >= scan_budget {
                     spill_run_impl(&mut rows, layout, &kinds, budget, &mut runs)?;
                 }
                 sift_r3_pa_rowbuf_add_try(
@@ -401,8 +369,8 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                     cells.as_ptr(),
                 )?;
                 if sift_proj_cursor_at_granule_end(cursor.cast::<ProjCursor>()) {
-                    sift_r3_pa_rowbuf_info(rows.cast(), &mut cur_n, &mut cur_mem);
-                    if cur_n > 0 && cur_mem >= (scan_budget * 3) / 4 {
+                    let rowbuf = &*rows;
+                    if rowbuf.n > 0 && rowbuf.mem_bytes >= (scan_budget * 3) / 4 {
                         sift_proj_cursor_release_buf(cursor.cast::<ProjCursor>());
                         sift_r3_pa_mem_release(budget);
                         spill_run_impl(&mut rows, layout, &kinds, budget, &mut runs)?;
@@ -413,10 +381,8 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
             cursor = ptr::null_mut();
             sift_r3_pa_mem_release(budget);
             if !runs.is_empty() {
-                let mut cur_n = 0;
-                let mut _cur_mem = 0u64;
-                sift_r3_pa_rowbuf_info(rows.cast(), &mut cur_n, &mut _cur_mem);
-                if cur_n > 0 {
+                let rowbuf = &*rows;
+                if rowbuf.n > 0 {
                     spill_run_impl(&mut rows, layout, &kinds, budget, &mut runs)?;
                 }
                 let nc = kinds.len();
@@ -436,10 +402,8 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                 let base_merge = if tight_mem { budget / 3 } else { budget };
                 let merge_budget = base_merge.saturating_sub(run_mem).max(budget / 4);
                 while let Some(idx) = heap_m.peek_min() {
-                    let mut cur_n = 0;
-                    let mut cur_mem = 0u64;
-                    sift_r3_pa_rowbuf_info(rows.cast(), &mut cur_n, &mut cur_mem);
-                    if cur_n > 0 && cur_mem >= merge_budget {
+                    let rowbuf = &*rows;
+                    if rowbuf.n > 0 && rowbuf.mem_bytes >= merge_budget {
                         flush_rows_buf(
                             index,
                             layout,
@@ -468,10 +432,8 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                 runs.clear();
                 sift_r3_pa_mem_release(budget);
             }
-            let mut cur_n = 0;
-            let mut _cur_mem = 0u64;
-            sift_r3_pa_rowbuf_info(rows.cast(), &mut cur_n, &mut _cur_mem);
-            if cur_n > 0 {
+            let rowbuf = &*rows;
+            if rowbuf.n > 0 {
                 flush_rows_buf(
                     index,
                     layout,
@@ -483,7 +445,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                 )?;
             }
             if !rows.is_null() {
-                sift_r3_proj_rowbuf_free(rows);
+                sift_r3_proj_rowbuf_free(rows.cast());
                 rows = ptr::null_mut();
                 sift_r3_pa_mem_release(budget);
             }
@@ -503,7 +465,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
             sift_proj_cursor_close(cursor.cast::<ProjCursor>());
         }
         if !rows.is_null() {
-            sift_r3_proj_rowbuf_free(rows);
+            sift_r3_proj_rowbuf_free(rows.cast());
         }
         run_res
     }

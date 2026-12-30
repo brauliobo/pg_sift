@@ -78,7 +78,11 @@ pub unsafe extern "C" fn sift_compact_candidates(
 ) -> *mut u64 {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            sift_rs_compact_candidates(opt_slice(parts.cast(), nparts.max(0) as usize), n, out)
+            let (raw, count) =
+                sift_rs_compact_candidates(opt_slice(parts.cast(), nparts.max(0) as usize))?;
+            n.write(count);
+            *out = raw;
+            Ok(())
         })
     }
 }
@@ -91,17 +95,16 @@ pub unsafe extern "C" fn sift_compact_plan_cut(
 ) -> *mut CSiftCompactGroup {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            sift_rs_compact_plan_groups(
+            let (raw, count) = sift_rs_compact_plan_groups(
                 opt_slice(parts.cast(), nparts.max(0) as usize),
-                ptr::null(),
-                0,
-                false,
+                None,
                 budget,
                 cut.cast(),
                 ptr::null(),
-                ngroups,
-                ptr::from_mut(out).cast(),
-            )
+            )?;
+            sift_pg_base::guard::write_opt(ngroups, count);
+            *out = raw.cast();
+            Ok(())
         })
     }
 }
@@ -133,17 +136,16 @@ pub unsafe extern "C" fn sift_compact_plan_chained_cut(
             ptr::null_mut()
         };
         pg_result_out(rel, ptr::null_mut(), |out| {
-            sift_rs_compact_plan_groups(
+            let (raw, count) = sift_rs_compact_plan_groups(
                 opt_slice(parts.cast(), nparts.max(0) as usize),
-                ptr::null(),
-                0,
-                false,
+                None,
                 budget,
                 cut.cast(),
                 chain.cast(),
-                ngroups,
-                ptr::from_mut(out).cast(),
-            )
+            )?;
+            sift_pg_base::guard::write_opt(ngroups, count);
+            *out = raw.cast();
+            Ok(())
         })
     }
 }
@@ -158,17 +160,16 @@ pub unsafe extern "C" fn sift_compact_plan_rewrites_cut(
 ) -> *mut CSiftCompactGroup {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            sift_rs_compact_plan_groups(
+            let (raw, count) = sift_rs_compact_plan_groups(
                 opt_slice(parts.cast(), nparts.max(0) as usize),
-                before.cast(),
-                nbefore,
-                true,
+                Some(opt_slice(before.cast(), nbefore.max(0) as usize)),
                 budget,
                 cut.cast(),
                 ptr::null(),
-                ngroups,
-                ptr::from_mut(out).cast(),
-            )
+            )?;
+            sift_pg_base::guard::write_opt(ngroups, count);
+            *out = raw.cast();
+            Ok(())
         })
     }
 }
@@ -180,16 +181,15 @@ pub unsafe fn sift_compact_plan_all_cut(
     ngroups: &mut c_int,
 ) -> *mut CSiftCompactGroup {
     unsafe {
-        pg_global::call_out(ptr::null_mut(), |out, eb| {
-            sift_rs_compact_plan_all_cut(
-                parts.cast(),
-                nparts,
+        pg_global::result_out(ptr::null_mut(), |out| {
+            let (raw, count) = sift_rs_compact_plan_all_cut(
+                opt_slice(parts.cast(), nparts.max(0) as usize),
                 budget,
                 cut.cast(),
-                ngroups,
-                ptr::from_mut(out).cast(),
-                eb,
-            )
+            )?;
+            *ngroups = count;
+            *out = raw.cast();
+            Ok(())
         })
     }
 }

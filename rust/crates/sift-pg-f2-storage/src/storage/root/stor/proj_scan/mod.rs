@@ -315,7 +315,7 @@ pub unsafe fn sift_r3_pa_eval_row_try(
             }
             let mut pr = ColumnProjection {
                 count: row,
-                index: base.cast_mut().cast(),
+                index: crate::host::input_ptr(base),
                 predicate: rb_ptr.cast_mut(),
                 ..ColumnProjection::new(6, 4, pred)
             };

@@ -43,7 +43,7 @@ impl DeleteMetadata {
     pub(crate) unsafe fn run<T>(op: u32, kind: i32, relation: *const T) -> Self {
         let mut r = Self {
             kind,
-            relation: relation.cast_mut().cast(),
+            relation: crate::host::input_ptr(relation),
             ..Default::default()
         };
         unsafe { r.inspect(op) };
@@ -109,7 +109,7 @@ impl WriteDeletes {
         Self {
             kind,
             mode,
-            relation: relation.cast_mut().cast(),
+            relation: crate::host::input_ptr(relation),
             ..Default::default()
         }
     }
@@ -175,7 +175,7 @@ impl UniqueIndex {
         Self {
             kind,
             mode,
-            index: index.cast_mut().cast(),
+            index: crate::host::input_ptr(index),
             ..Default::default()
         }
     }
@@ -313,7 +313,7 @@ pub(crate) unsafe fn alloc_small_cx(
         relation: parent.cast(),
         ..Default::default()
     };
-    r.page = name.cast_mut().cast();
+    r.page = crate::host::input_ptr(name);
     unsafe { r.delete_result()? };
     Ok(r.snapshot.cast())
 }

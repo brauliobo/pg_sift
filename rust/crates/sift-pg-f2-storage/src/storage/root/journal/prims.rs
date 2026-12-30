@@ -283,10 +283,7 @@ pub unsafe fn sift_f2s3_jrnl_create_pages_try(
     }
 }
 unsafe fn jrnl_meta_blk(index: *mut HostRel) -> Result<u32, SiftError> {
-    let mut m = sift_f2_manifest::wire::SiftColMetaPageData::default();
-    sift_pg_base::guard::call_host(|err| unsafe {
-        crate::f2::storage::root::rel::prims::sift_f2s3_meta_read_direct_try(index, &mut m, err)
-    })?;
+    let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(index)?;
     Ok(m.jrnl_blk)
 }
 pub unsafe fn sift_f2s3_jrnl_write_hdr_try(

@@ -123,7 +123,7 @@ pub(crate) unsafe fn scan_run_granule_impl(
         active_bitmap_init(cands_opt, nu, &mut active[..nwords]);
         if !mask.is_null() {
             let mut iop = CScanOp {
-                p0: mask.cast_mut().cast(),
+                p0: crate::host::input_ptr(mask),
                 p1: active.as_mut_ptr().cast(),
                 n,
                 b0: false,

@@ -21,7 +21,7 @@ use crate::f2::storage::part::base::api::{sift_part_read_section, sift_part_read
 use crate::f2::storage::part::marks::sift_f2_key_spec;
 use crate::f2::storage::root::entry::{sift_f2_part_key_sig, sift_f2_spec_key_sig};
 use crate::storage::compact::runner::hybrid::dict_api::{
-    CSiftDictsEntry, CSiftPartDicts, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD,
+    CSiftPartDicts, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD,
 };
 use crate::storage::compact::runner::hybrid::write_api::sift_hybrid_granule_key_bounds;
 use crate::storage::compact::runner::pg_try::{
@@ -76,23 +76,16 @@ use crate::storage::compact::runner::pg_leaves::{
     sift_f2c_hyb_fold_granule, sift_f2c_hyb_set_io_seq,
 };
 use crate::storage::compact::runner::rust_deps::sift_col_meta_preagg_extrema;
-unsafe fn find_dict_entry(
-    ds: *const CSiftPartDicts,
-    col: c_int,
-    kind: u8,
-) -> *const CSiftDictsEntry {
-    if ds.is_null() {
-        return ptr::null();
-    }
+unsafe fn dict_range(ds: *const CSiftPartDicts, col: c_int, kind: u8) -> Option<(u64, u64)> {
     unsafe {
-        for i in 0..(*ds).n.max(0) as usize {
-            let di = &*(*ds).d.add(i);
-            if c_int::from(di.col) == col && u16::from(di.kind) == kind as u16 {
-                return (*ds).dir.add(i);
-            }
-        }
+        let ds = ds.as_ref()?;
+        let entries = sift_pg_base::guard::opt_slice(ds.d, ds.n.max(0) as usize);
+        let i = entries
+            .iter()
+            .position(|di| c_int::from(di.col) == col && u16::from(di.kind) == u16::from(kind))?;
+        let entry = &*ds.dir.add(i);
+        Some((entry.off, entry.len))
     }
-    ptr::null()
 }
 unsafe fn part_codec_entry_matches(
     rel: *mut HostRel,
@@ -104,31 +97,32 @@ unsafe fn part_codec_entry_matches(
     unsafe {
         let da = sift_part_dicts(rel, a);
         let db = sift_part_dicts(rel, b);
-        let ea = find_dict_entry(da, col, kind);
-        let eb = find_dict_entry(db, col, kind);
-        if eb.is_null() {
+        let Some((off_b, len_b)) = dict_range(db, col, kind) else {
             return true;
-        }
-        if ea.is_null() || (*ea).len != (*eb).len {
+        };
+        let Some((off_a, len_a)) = dict_range(da, col, kind) else {
+            return false;
+        };
+        if len_a != len_b {
             return false;
         }
-        let len = (*ea).len as usize;
+        let len = len_a as usize;
         let ba = pg_alloc(ptr::null_mut(), len.max(1), false);
         let bb = pg_alloc(ptr::null_mut(), len.max(1), false);
         sift_part_read_section_bytes(
             rel,
             a,
             sift_f2d_part_section(a, SEC_DICTS),
-            (*ea).off,
-            (*ea).len,
+            off_a,
+            len_a,
             ba.cast(),
         );
         sift_part_read_section_bytes(
             rel,
             b,
             sift_f2d_part_section(b, SEC_DICTS),
-            (*eb).off,
-            (*eb).len,
+            off_b,
+            len_b,
             bb.cast(),
         );
         let eq = sift_pg_base::guard::opt_slice(ba, len) == sift_pg_base::guard::opt_slice(bb, len);
@@ -200,8 +194,8 @@ pub(crate) unsafe fn hyb_class_helper_try(
                     ) {
                         diff |= 1;
                     }
-                    let has_d = !find_dict_entry(dd, c, SIFT_DICT_KIND_STR as u8).is_null();
-                    let has_p = !find_dict_entry(dp, c, SIFT_DICT_KIND_STR as u8).is_null();
+                    let has_d = dict_range(dd, c, SIFT_DICT_KIND_STR as u8).is_some();
+                    let has_p = dict_range(dp, c, SIFT_DICT_KIND_STR as u8).is_some();
                     if has_d != has_p {
                         diff |= if has_d { 4 } else { 2 };
                     }
@@ -323,14 +317,17 @@ pub(crate) unsafe fn init_inputs(
         let nsort_k = (sp.nsort as usize).min(SIFT_KEY_COLS_MAX);
         let mut kinds = [0i32; SIFT_KEY_COLS_MAX];
         let mut hints = [0u8; SIFT_KEY_COLS_MAX];
-        for k in 0..nsort_k {
-            let sc = usize::from(*sp.sort_cols.add(k));
-            kinds[k] = *sp.kinds.add(sc);
-            hints[k] = if !sp.hints.is_null() {
-                *sp.hints.add(sc)
-            } else {
-                0
-            };
+        let col_kinds = sift_pg_base::guard::opt_slice(sp.kinds, nc as usize);
+        let col_hints = sift_pg_base::guard::opt_slice(sp.hints, nc as usize);
+        for (k, &col) in sift_pg_base::guard::opt_slice(sp.sort_cols, nsort_k)
+            .iter()
+            .enumerate()
+        {
+            let sc = usize::from(col);
+            kinds[k] = col_kinds[sc];
+            if !col_hints.is_empty() {
+                hints[k] = col_hints[sc];
+            }
         }
         if !sift_f2_key_spec(
             kinds.as_ptr(),
@@ -354,12 +351,15 @@ pub(crate) unsafe fn init_inputs(
             .iter()
             .enumerate()
         {
-            if ((*ati).ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
+            let desc = *ati;
+            if (desc.ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
                 return Ok(false);
             }
-            let inp = h.in_parts.add(i);
-            (*inp).d = *ati;
-            let pi = *parts_in.add(i);
+            let h = &*hx;
+            let input = h.in_parts.add(i);
+            let inp = &mut *input;
+            inp.d = desc;
+            let pi = sift_pg_base::guard::opt_slice(parts_in, h.ngens as usize)[i];
             let pid = h.part_id as u32;
             let part = if !pi.is_null() {
                 pi
@@ -370,38 +370,40 @@ pub(crate) unsafe fn init_inputs(
                         .cast::<CSiftPart>();
                     (p, cx_raw)
                 })?;
-                (*inp).cx = cx_out.cast();
+                inp.cx = cx_out.cast();
                 p_out
             };
-            (*inp).part = part;
+            inp.part = part;
             sift_f2c_hyb_set_io_seq(&mut *part);
             let ksig_ok = pg_try(move || sift_f2_part_key_sig(rel, part) == spec_ksig)?;
-            if ((*part).hdr.flags & SIFT_PART_FLAG_UNKEYED) != 0
-                || c_int::from((*part).hdr.ncols) != nc
-                || !ksig_ok
+            let hdr = &(&*part).hdr;
+            if (hdr.flags & SIFT_PART_FLAG_UNKEYED) != 0 || c_int::from(hdr.ncols) != nc || !ksig_ok
             {
                 return Ok(false);
             }
             if !sift_f2d_part_section(part, SEC_ROW_PACK).is_null() {
-                (*inp).force_rewrite = true;
+                inp.force_rewrite = true;
             }
             let dir = pg_try(move || sift_part_granule_dir(rel, part))?;
-            (*inp).dir = dir;
-            let ng = (*part).hdr.ngranules;
-            (*inp).ngranules = ng;
+            inp.dir = dir;
+            let ng = (&*part).hdr.ngranules;
+            inp.ngranules = ng;
             let grows = pg_alloc(
                 ptr::null_mut(),
                 (ng.max(1) as usize) * size_of::<u16>(),
                 false,
             )
             .cast::<u16>();
-            for g in 0..ng as usize {
-                *grows.add(g) = (*dir.add(g)).nrows;
+            for (g, granule) in sift_pg_base::guard::opt_slice(dir, ng as usize)
+                .iter()
+                .enumerate()
+            {
+                grows.add(g).write(granule.nrows);
             }
-            (*inp).grows = grows;
+            inp.grows = grows;
             sift_pg_base::guard::copy_opt(
                 deads.add(i).cast::<u8>(),
-                (&raw mut (*inp).dead).cast::<u8>(),
+                (&raw mut inp.dead).cast::<u8>(),
                 size_of::<CSiftCompactDead>(),
             );
             let (km_blob, km_len) = pg_try(move || {
@@ -409,37 +411,35 @@ pub(crate) unsafe fn init_inputs(
                 let b = sift_part_read_section(rel, part, SEC_KEY_MARKS, &mut l);
                 (b, l)
             })?;
-            (*inp).km_blob = km_blob;
-            (*inp).km_len = km_len;
-            (*inp).km_ok = !km_blob.is_null()
+            inp.km_blob = km_blob;
+            inp.km_len = km_len;
+            inp.km_ok = !km_blob.is_null()
                 && sift_key_marks_open(
                     km_blob.cast(),
                     km_len,
                     (&raw const h.km_spec_ncols).cast(),
                     ng,
-                    (&raw mut (*inp).km).cast(),
+                    (&raw mut inp.km).cast(),
                 )
                 .is_null()
-                && (*inp).km.has_hi;
-            (*inp).tix = input_section_try(rel, part, SEC_TID_INDEX, u64::from(ng) * 24)?;
-            (*inp).zones =
+                && inp.km.has_hi;
+            inp.tix = input_section_try(rel, part, SEC_TID_INDEX, u64::from(ng) * 24)?;
+            inp.zones =
                 input_section_try(rel, part, SEC_ZONES, (nc as u64) * u64::from(ng) * 24)?.cast();
-            (*inp).tid_end =
-                input_section_try(rel, part, SEC_TID_OFFSETS, u64::from(ng) * 4)?.cast();
+            inp.tid_end = input_section_try(rel, part, SEC_TID_OFFSETS, u64::from(ng) * 4)?.cast();
             pg_try_void(move || {
-                sift_hybrid_lookup_open(hx, inp);
-                (*inp).pp = sift_preagg_part_open(rel, part).cast();
-                if !(*inp).pp.is_null() {
-                    (*inp).pa_blob =
-                        sift_part_read_section(rel, part, SEC_PREAGG, &mut (*inp).pa_len);
+                sift_hybrid_lookup_open(hx, input);
+                let inp = &mut *input;
+                inp.pp = sift_preagg_part_open(rel, part).cast();
+                if !inp.pp.is_null() {
+                    inp.pa_blob = sift_part_read_section(rel, part, SEC_PREAGG, &mut inp.pa_len);
                 }
-                (*inp).cs_blob =
-                    sift_part_read_section(rel, part, SEC_COL_STATS, &mut (*inp).cs_len);
-                (*inp).ms_blob =
-                    sift_part_read_section(rel, part, SEC_MERGEABLE_STATS, &mut (*inp).ms_len);
-                (*inp).skip_blob =
-                    sift_part_read_section(rel, part, SEC_SKIP_INDEX, &mut (*inp).skip_len);
-                (*inp).rz = sift_range_zone_read(rel, part, &mut (*inp).nrz).cast();
+                inp.cs_blob = sift_part_read_section(rel, part, SEC_COL_STATS, &mut inp.cs_len);
+                inp.ms_blob =
+                    sift_part_read_section(rel, part, SEC_MERGEABLE_STATS, &mut inp.ms_len);
+                inp.skip_blob =
+                    sift_part_read_section(rel, part, SEC_SKIP_INDEX, &mut inp.skip_len);
+                inp.rz = sift_range_zone_read(rel, part, &mut inp.nrz).cast();
             })?;
             let (excs, ex_len) = pg_try(move || {
                 let mut l = 0u64;
@@ -451,8 +451,9 @@ pub(crate) unsafe fn init_inputs(
                     "The variant exceptions of the part are not whole entries.",
                 ));
             }
-            (*inp).excs = excs.cast();
-            (*inp).nexcs = if !excs.is_null() {
+            let inp = &mut *input;
+            inp.excs = excs.cast();
+            inp.nexcs = if !excs.is_null() {
                 (ex_len as usize / size_of::<CVariantExcSummary>()) as c_int
             } else {
                 0
@@ -469,52 +470,55 @@ pub(crate) unsafe fn init_inputs(
                     )));
                 }
             }
-            (*inp).tstride_sec = ts_sec.cast();
-            (*inp).tstride_len = ts_len;
+            inp.tstride_sec = ts_sec.cast();
+            inp.tstride_len = ts_len;
+            let h = &mut *hx;
             h.has_tstride |= !ts_sec.is_null();
             h.any_tid_hash |= !sift_f2d_part_section(part, SEC_TID_HASH).is_null();
-            if !(*inp).force_rewrite
-                && (!sp.preagg || !(*inp).pp.is_null())
-                && (h.derived.is_null() || !(*inp).derived.is_null())
+            if !inp.force_rewrite
+                && (!sp.preagg || !inp.pp.is_null())
+                && (h.derived.is_null() || !inp.derived.is_null())
             {
-                if (*ati).level >= SIFT_MAX_PART_LEVEL as u8 && (*ati).nrows > best_l2 {
-                    best_l2 = (*ati).nrows;
+                if desc.level >= SIFT_MAX_PART_LEVEL as u8 && desc.nrows > best_l2 {
+                    best_l2 = desc.nrows;
                     dom = i as c_int;
                 }
-                if (*ati).nrows > best_any && best_l2 == 0 {
-                    best_any = (*ati).nrows;
+                if desc.nrows > best_any && best_l2 == 0 {
+                    best_any = desc.nrows;
                     dom = i as c_int;
                 }
             }
         }
+        let h = &mut *hx;
         if !h.derived.is_null() && dom < 0 {
             return Ok(false);
         }
         let dom_u = dom.max(0) as usize;
+        let inputs = sift_pg_base::guard::opt_slice_mut(h.in_parts, h.ngens.max(1) as usize);
         if !h.derived.is_null() {
-            h.derived_cubes = sift_f2c_hyb_derived_preagg((*h.in_parts.add(dom_u)).derived.cast());
+            h.derived_cubes = sift_f2c_hyb_derived_preagg(inputs[dom_u].derived.cast());
         }
         h.dp.dominant = dom_u as c_int;
         h.dp.nparts = h.ngens;
         h.dp.ncols = nc;
-        if (*h.in_parts.add(dom_u)).force_rewrite {
+        if inputs[dom_u].force_rewrite {
             return Ok(false);
         }
-        let dom_part = (*h.in_parts.add(dom_u)).part;
-        for i in 0..h.ngens.max(0) as usize {
+        let dom_part = inputs[dom_u].part;
+        for (i, input) in inputs.iter_mut().enumerate() {
             if i != dom_u {
-                let p = (*h.in_parts.add(i)).part;
+                let p = input.part;
                 let same = pg_try(move || {
                     same_optional_section(rel, dom_part, p, SEC_SCHEMA)
                         && same_optional_section(rel, dom_part, p, SEC_SCHEMA_DEFAULTS)
                 })?;
                 if !same {
-                    (*h.in_parts.add(i)).force_rewrite = true;
+                    input.force_rewrite = true;
                 }
             }
         }
         if sp.preagg {
-            let pp0 = (*h.in_parts.add(dom_u)).pp;
+            let pp0 = inputs[dom_u].pp;
             if pp0.is_null() {
                 return Ok(false);
             }

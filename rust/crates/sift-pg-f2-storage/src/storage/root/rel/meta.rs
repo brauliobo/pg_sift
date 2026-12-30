@@ -1,5 +1,6 @@
+use super::meta_ops::read_meta_inner;
 use crate::abi::{XACT_EVENT_ABORT, XACT_EVENT_PRE_COMMIT};
-use crate::f2::storage::common::{corrupt_err, pg_rs_call, pg_rs_call_out, unsupported_err};
+use crate::f2::storage::common::{corrupt_err, pg_rs_call, unsupported_err};
 use crate::guard::run_ffi;
 use core::cell::RefCell;
 use core::ffi::c_int;
@@ -19,7 +20,6 @@ use sift_f2_wire::caps::{
 };
 use sift_f2_wire::page::SIFT_FSM_BLKNO;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::zero::FromZeros;
 #[derive(Copy, Clone)]
 struct PendingTrackSeal {
     index: u32,
@@ -30,8 +30,8 @@ sift_pg_base::pg_backend_local! {
     static PENDING_SEALS: RefCell<(Vec<PendingTrackSeal>, bool)> = const { RefCell::new((Vec::new(), false)) };
 }
 use super::prims::{
-    meta_maybe_24_info, meta_reg_seal_xact, meta_run_seal_one, sift_f2s3_meta_read_direct_try,
-    sift_f2s3_meta_rel_id, sift_f2s3_meta_upgrade_apply_try,
+    meta_maybe_24_info, meta_reg_seal_xact, meta_run_seal_one, sift_f2s3_meta_rel_id,
+    sift_f2s3_meta_upgrade_apply_try,
 };
 #[inline]
 const fn meta_size(m: &SiftColMetaPageData) -> usize {
@@ -159,13 +159,10 @@ pub unsafe extern "C" fn sift_f2s3_meta_validate_rs(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_meta_preagg_extrema(rel: *mut HostRel) -> bool {
     unsafe {
-        pg_rs_call_out(rel, false, |out, eb| {
-            run_ffi(eb, || {
-                let mut m: SiftColMetaPageData = FromZeros::new_zeroed();
-                sift_pg_base::host_result!(sift_f2s3_meta_read_direct_try(rel, &mut m))?;
-                *out = (m.common.ro_compat_flags & SIFT_ROCOMPAT_PREAGG_EXTREMA) != 0;
-                Ok(())
-            })
+        sift_pg_base::pg::frame::pg_result_out(rel, false, |out| {
+            let m = read_meta_inner(rel)?;
+            *out = (m.common.ro_compat_flags & SIFT_ROCOMPAT_PREAGG_EXTREMA) != 0;
+            Ok(())
         })
     }
 }

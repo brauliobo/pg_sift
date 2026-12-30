@@ -3,9 +3,7 @@ use crate::f2::consts::SIFT_PACKED_MIN_BATCH;
 use crate::f2::manifest::journal_pack::sift_rs_pack_assign_bins;
 use crate::f2::storage::abi::consts::SIFT_COMPAT_PACK_OWNERS;
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::common::{
-    pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out,
-};
+use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
 use crate::f2::storage::root::pg_prims::{
     sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_vac_delay_point_try,
 };
@@ -19,8 +17,8 @@ use crate::host::sift_horizon_vacuum_read_end;
 use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::HostRel;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_agg::f2_root::pack_plan::{
     PackSlotGroup, PackSwapMatch, SIFT_PACKED_MAX_SLOTS, filter_pack_candidates, group_pack_slots,
     match_swap_candidates, plan_next_pack_batch, summarize_pack_bins,
@@ -194,16 +192,7 @@ unsafe fn pack_bins(rel: *mut HostRel, c: &[PackCand]) -> Result<c_int, SiftErro
             groups[g].slots = raw[g].slots;
             groups[g].n = raw[g].n as i32;
         }
-        let mut swapped: c_int = 0;
-        sift_f2s3_pack_commit_batch_try(
-            rel,
-            c.as_ptr(),
-            n as i32,
-            groups.as_ptr(),
-            ng as i32,
-            &mut swapped,
-        )?;
-        Ok(swapped)
+        sift_f2s3_pack_commit_batch_try(rel, &c[..n], &groups[..ng])
     }
 }
 unsafe fn pack_batch(
@@ -215,7 +204,10 @@ unsafe fn pack_batch(
         sift_f2s3_pack_visit(0);
         let caller = sift_f2s3_tail_mcxt_current();
         let mut tmp = ptr::null_mut();
-        sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift pack bin".as_ptr(), &mut tmp))?;
+        sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(
+            c"sift pack bin".as_ptr(),
+            &mut tmp
+        ))?;
         let budget = crate::f2::storage::compact::runner::vac::maint_api::sift_f2_step_budget();
         let from_blks: Vec<u32> = cands.iter().map(|c| c.from).collect();
         let bin_counts: Vec<i32> = bins.iter().map(|b| b.n as i32).collect();
@@ -234,7 +226,8 @@ unsafe fn pack_batch(
                     sift_pg_base::host_result!(sift_f2s3_pack_stage_pace_try(
                         first as i32,
                         bins.len() as i32,
-                        false))?;
+                        false
+                    ))?;
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
                     let r = pack_bins(rel, &cands[at..at + n]);
                     drop(_mcxt);
@@ -245,7 +238,8 @@ unsafe fn pack_batch(
                     sift_pg_base::host_result!(sift_f2s3_pack_stage_pace_try(
                         first as i32,
                         bins.len() as i32,
-                        true))?;
+                        true
+                    ))?;
                 } else {
                     at += bins[b].n;
                     b += 1;
@@ -310,8 +304,9 @@ pub(crate) unsafe fn rehome_packed_try(
         let caller = sift_f2s3_tail_mcxt_current();
         let mut scratch = ptr::null_mut();
         sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(
-                c"sift packed rehome bin".as_ptr(),
-                &mut scratch))?;
+            c"sift packed rehome bin".as_ptr(),
+            &mut scratch
+        ))?;
         let res = (|| -> Result<(), SiftError> {
             let mut cands = Vec::with_capacity(64);
             let nl = usize::try_from(tr.nlists).unwrap_or(0);
@@ -344,7 +339,8 @@ pub(crate) unsafe fn rehome_packed_try(
                         0,
                         0,
                         &mut u,
-                        ptr::null_mut()))?;
+                        ptr::null_mut()
+                    ))?;
                 }
                 sample_tail_peak(tr);
                 drop(_mcxt);
@@ -359,7 +355,8 @@ pub(crate) unsafe fn rehome_packed_try(
                     u64::from(from),
                     0,
                     &mut meta_used,
-                    ptr::null_mut()))?;
+                    ptr::null_mut()
+                ))?;
                 if meta_used != 0 {
                     let e = &(*tr.lists.add(nl - 1)).entry;
                     let mut mr = FromZeros::new_zeroed();

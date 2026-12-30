@@ -8,7 +8,6 @@ use crate::f2::storage::root::rel::meta_api::{
 use crate::f2::storage::root::rel::meta_ops::{
     meta_copies_trigger_inner, read_meta_inner, read_meta_now_inner,
 };
-use crate::f2::storage::root::rel::prims::sift_f2s3_meta_read_direct_try;
 use core::ffi::{c_int, c_void};
 use sift_abi::pg::{FROZEN_XID, USECS_PER_SEC};
 use sift_abi::{HostRel, SiftErrBuf};
@@ -234,7 +233,7 @@ pub(super) unsafe fn trk_seal_step(
                 }
                 return Ok(step);
             }
-            let m = read_meta_direct(index)?;
+            let m = read_meta_inner(index)?;
             let xc = host_out(leaf::RootXidBounds::default(), |out, err| {
                 leaf::f2r_xid_bounds(heap, out, err)
             })?;
@@ -379,11 +378,6 @@ pub(super) unsafe fn trk_state(
 pub(super) unsafe fn trk_close_heap(heap: *mut HostRel) {
     unsafe { leaf::f2r_close_heap(heap) };
 }
-unsafe fn read_meta_direct(index: *mut HostRel) -> Result<SiftColMetaPageData, SiftError> {
-    let mut m = SiftColMetaPageData::default();
-    unsafe { host_result!(sift_f2s3_meta_read_direct_try(index, &mut m)) }?;
-    Ok(m)
-}
 unsafe fn clear_heard_if_set(index: *mut HostRel, state_flags: u32) -> Result<(), SiftError> {
     if (state_flags & (SIFT_META_FLAG_DELETES_HEARD | SIFT_META_FLAG_TRACK_PROBED)) != 0 {
         unsafe { trk_set_heard(index, false, 0, 0, false) }?;
@@ -401,7 +395,7 @@ pub(super) unsafe fn trk_reconcile(index: *mut HostRel) -> Result<(), SiftError>
         })?;
         if !track_on {
             if init {
-                let m = read_meta_direct(index)?;
+                let m = read_meta_inner(index)?;
                 clear_heard_if_set(index, m.state_flags)?;
             }
             if has_hear {
@@ -417,7 +411,7 @@ pub(super) unsafe fn trk_reconcile(index: *mut HostRel) -> Result<(), SiftError>
         })?;
         let res = (|| -> Result<(), SiftError> {
             trk_install(heap.cast(), index, false)?;
-            let m = read_meta_direct(index)?;
+            let m = read_meta_inner(index)?;
             let (whole, w, deaf, _) = hear_whole_info(heap.cast(), index)?;
             if !((m.state_flags & SIFT_META_FLAG_DELETES_HEARD) != 0
                 && whole

@@ -184,16 +184,16 @@ pub unsafe fn sift_r3_f2_build_commit_hands(
     }
 }
 pub unsafe fn sift_r3_f2_build_tiny(bs: *const sift_abi::HostF2Build) -> bool {
-    unsafe { *b_tiny(CBuildPtr(bs.cast_mut().cast())) }
+    unsafe { *b_tiny(CBuildPtr(crate::host::input_ptr(bs))) }
 }
 pub unsafe fn sift_r3_f2_build_note_tiny(bs: *mut sift_abi::HostF2Build, tiny: bool) {
     unsafe { *b_tiny(CBuildPtr(bs.cast())) |= tiny };
 }
 pub unsafe fn sift_r3_f2_build_rows(bs: *const sift_abi::HostF2Build) -> u64 {
-    unsafe { *b_rows(CBuildPtr(bs.cast_mut().cast())) }
+    unsafe { *b_rows(CBuildPtr(crate::host::input_ptr(bs))) }
 }
 pub unsafe fn sift_r3_f2_build_parts_written(bs: *const sift_abi::HostF2Build) -> c_int {
-    unsafe { *CBuildPtr(bs.cast_mut().cast()).parts_written() }
+    unsafe { *CBuildPtr(crate::host::input_ptr(bs)).parts_written() }
 }
 pub unsafe fn sift_r3_f2_build_end(bs: *mut sift_abi::HostF2Build) -> Result<(), SiftError> {
     unsafe {

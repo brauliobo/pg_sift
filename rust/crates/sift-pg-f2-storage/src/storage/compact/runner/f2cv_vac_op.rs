@@ -143,7 +143,7 @@ pub(crate) unsafe fn sift_xform_pg_cache_register(
             oldest: Some(o),
             evict_one: Some(e),
             evict_all: None,
-            counts: (&raw const ROOT_CACHE_COUNTS).cast_mut().cast(),
+            counts: crate::host::input_ptr(&raw const ROOT_CACHE_COUNTS),
             bytes: Some(b),
             ctx: ptr::null_mut(),
         })

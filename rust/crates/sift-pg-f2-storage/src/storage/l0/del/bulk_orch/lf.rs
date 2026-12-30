@@ -28,7 +28,6 @@ pub(super) unsafe fn lf_attempt(
     unsafe {
         let mut guard = UncommittedGuard::new(rel)?;
         let vac_guard = Some(VacReadGuard::begin(rel)?);
-        let mut eb = SiftErrBuf::default();
         let mut entry: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut tv = CPartTailViewBuf([0; 264]);
         let (mut ver, mut cd_appends) = (0u64, 0u64);
@@ -68,7 +67,7 @@ pub(super) unsafe fn lf_attempt(
                 }
             } else {
                 fold_pd = true;
-                check_st(
+                sift_pg_base::guard::call_host(|err| {
                     sift_r3_pend_del_read_chain(
                         rel,
                         part_id,
@@ -83,11 +82,10 @@ pub(super) unsafe fn lf_attempt(
                             released: ptr::null_mut(),
                             nreleased: ptr::null_mut(),
                             out: &mut pend,
-                            err: &mut eb,
+                            err,
                         },
-                    ),
-                    &eb,
-                )?;
+                    )
+                })?;
             }
         } else if n_in == 0 {
             *resolved_out = 0;

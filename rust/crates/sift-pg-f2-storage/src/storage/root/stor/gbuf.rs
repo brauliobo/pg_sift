@@ -438,7 +438,7 @@ pub unsafe fn sift_r3_gb_pin_build_try(
             pin.cx = cx;
             let mut vr = ColumnProjection {
                 index: store.cast(),
-                predicate: d.cast_mut().cast(),
+                predicate: crate::host::input_ptr(d),
                 oid: part_id,
                 ..ColumnProjection::new(9, 0, rel)
             };

@@ -205,10 +205,7 @@ pub unsafe fn sift_f2s3_tail_rel_snap_try(
     need_fsm_stats: bool,
 ) -> Result<CTailRelSnap, sift_host::SiftError> {
     unsafe {
-        let mut m = sift_f2_manifest::wire::SiftColMetaPageData::default();
-        sift_pg_base::host_result!(
-            crate::f2::storage::root::rel::prims::sift_f2s3_meta_read_direct_try(rel, &mut m)
-        )?;
+        let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
         let reusable = crate::f2::manifest::fsm::check::sift_rs_fsm_reusable_blocks(rel)?;
         let mut fsm_shrink = crate::f2::manifest::common::CSiftFsmStats::default();
         if need_fsm_stats {
@@ -403,10 +400,7 @@ pub unsafe fn sift_f2s3_tail_mf_scopes_try(
     nscopes_out: &mut c_int,
     refs_out: &mut *mut CSiftManifestScopeRef,
 ) -> Result<(), sift_host::SiftError> {
-    let mut m = sift_f2_manifest::wire::SiftColMetaPageData::default();
-    sift_pg_base::host_result!(
-        crate::f2::storage::root::rel::prims::sift_f2s3_meta_read_direct_try(rel, &mut m)
-    )?;
+    let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
     let mut refs = core::ptr::null_mut();
     let mut n = 0i32;
     crate::f2::manifest::mf::rt_parts::read_scopes_inner(rel, &m, &mut refs, &mut n)?;

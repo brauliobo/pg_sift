@@ -38,6 +38,15 @@ use crate::f2::storage::root::stor::{
     sift_f2d_tier_refs_try, sift_f2d_tier_release_one_try,
 };
 /* ---- 1. build/loser.c ---- */
+fn exhausted_node() -> CLoserNode {
+    CLoserNode {
+        cursor_idx: -1,
+        _pad: 0,
+        epoch: 0,
+        key_hi: u64::MAX,
+        key_lo: u64::MAX,
+    }
+}
 fn loser_cmp_nodes(lt: &CLoserTree, a: &CLoserNode, b: &CLoserNode) -> c_int {
     unsafe {
         if a.cursor_idx < 0 {
@@ -55,9 +64,10 @@ fn loser_cmp_nodes(lt: &CLoserTree, a: &CLoserNode, b: &CLoserNode) -> c_int {
         if a.key_lo != b.key_lo {
             return if a.key_lo < b.key_lo { -1 } else { 1 };
         }
+        let cursors = sift_pg_base::guard::opt_slice(lt.cursors, lt.k as usize);
         let (ca, cb) = (
-            *lt.cursors.add(a.cursor_idx as usize),
-            *lt.cursors.add(b.cursor_idx as usize),
+            cursors[a.cursor_idx as usize],
+            cursors[b.cursor_idx as usize],
         );
         sift_f2d_stage_cursor_cmp_tail(ca.cast(), cb.cast(), lt.keys_cover_order)
     }
@@ -85,27 +95,15 @@ unsafe fn cursor_epoch_id(
 fn node_for_cursor(lt: &CLoserTree, idx: i32) -> CLoserNode {
     unsafe {
         if idx < 0 {
-            return CLoserNode {
-                cursor_idx: -1,
-                _pad: 0,
-                epoch: 0,
-                key_hi: u64::MAX,
-                key_lo: u64::MAX,
-            };
+            return exhausted_node();
         }
-        let cur = *lt.cursors.add(idx as usize);
-        if cur.is_null() || (*cur).done {
-            return CLoserNode {
-                cursor_idx: -1,
-                _pad: 0,
-                epoch: 0,
-                key_hi: u64::MAX,
-                key_lo: u64::MAX,
-            };
-        }
-        let (key_hi, key_lo, spec) = ((*cur).key_hi, (*cur).key_lo, (*cur).spec);
+        let cursors = sift_pg_base::guard::opt_slice(lt.cursors, lt.k as usize);
+        let Some(cur) = cursors[idx as usize].as_ref().filter(|cur| !cur.done) else {
+            return exhausted_node();
+        };
+        let (key_hi, key_lo, spec) = (cur.key_hi, cur.key_lo, cur.spec);
         let epoch = if !lt.cut.is_null() {
-            cursor_epoch_id(lt.cut.cast(), &*(spec), &*(cur))
+            cursor_epoch_id(lt.cut.cast(), &*spec, cur)
         } else {
             0
         };
@@ -120,16 +118,16 @@ fn node_for_cursor(lt: &CLoserTree, idx: i32) -> CLoserNode {
 }
 fn replay_from_leaf(lt: &mut CLoserTree, mut cand: CLoserNode, leaf_idx: i32) {
     unsafe {
+        let tree = sift_pg_base::guard::opt_slice_mut(lt.tree, lt.k_pow2 as usize);
         let mut p = ((lt.k_pow2 + leaf_idx) >> 1) as usize;
         while p >= 1 {
-            let mut cur = *lt.tree.add(p);
-            if loser_cmp_nodes(lt, &cand, &cur) > 0 {
-                core::mem::swap(&mut cur, &mut cand);
-                *lt.tree.add(p) = cur;
+            let cur = &mut tree[p];
+            if loser_cmp_nodes(lt, &cand, cur) > 0 {
+                core::mem::swap(cur, &mut cand);
             }
             p >>= 1;
         }
-        *lt.tree = cand;
+        tree[0] = cand;
     }
 }
 pub unsafe fn sift_loser_tree_create(
@@ -175,7 +173,7 @@ pub unsafe fn sift_loser_tree_winner(lt: *const CLoserTree) -> *mut c_void {
         let ltr = &*lt;
         let idx = (*ltr.tree).cursor_idx;
         if idx >= 0 {
-            (*ltr.cursors.add(idx as usize)).cast()
+            sift_pg_base::guard::opt_slice(ltr.cursors, ltr.k as usize)[idx as usize].cast()
         } else {
             ptr::null_mut()
         }
@@ -190,7 +188,7 @@ pub unsafe fn sift_rs_loser_tree_advance(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let idx = (*ltr.tree).cursor_idx;
-        let cur = *ltr.cursors.add(idx as usize);
+        let cur = sift_pg_base::guard::opt_slice(ltr.cursors, ltr.k as usize)[idx as usize];
         *exhausted_idx = -1;
         let mut has_next = false;
         sift_f2d_stage_cursor_advance_try(cur.cast(), &mut has_next)?;
@@ -198,13 +196,7 @@ pub unsafe fn sift_rs_loser_tree_advance(
             node_for_cursor(ltr, idx)
         } else {
             *exhausted_idx = idx;
-            CLoserNode {
-                cursor_idx: -1,
-                _pad: 0,
-                epoch: 0,
-                key_hi: u64::MAX,
-                key_lo: u64::MAX,
-            }
+            exhausted_node()
         };
         replay_from_leaf(ltr, cand, idx);
         Ok(())
@@ -275,13 +267,13 @@ pub unsafe fn sift_rs_tier_check_remote(rel: *mut HostRel) -> Result<(), sift_ho
                         "Part {pgen}: its object in the store is not sound: {m}."
                     )));
                 }
-        if tst != SIFT_TIER_OK {
-            sift_f2d_tier_raise_try(
-                tst,
-                msg.as_ptr(),
-                c"cannot check a part in object storage".as_ptr(),
-            )?;
-        }
+                if tst != SIFT_TIER_OK {
+                    sift_f2d_tier_raise_try(
+                        tst,
+                        msg.as_ptr(),
+                        c"cannot check a part in object storage".as_ptr(),
+                    )?;
+                }
             }
         }
         let _ = (TIER_REF_SIZE, SIFT_TIER_FETCH_BATCH, oom_err);

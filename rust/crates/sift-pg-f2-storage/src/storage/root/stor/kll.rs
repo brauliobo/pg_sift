@@ -124,7 +124,7 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(
             }
             let mut cr = StorageAccess {
                 result_code: np as i32,
-                context: (out_vals.as_ptr().cast_mut()).cast(),
+                context: crate::host::input_ptr(out_vals.as_ptr()),
                 ..StorageAccess::new(10, 2, fcinfo)
             };
             cr.access_result()?;
@@ -249,7 +249,7 @@ pub unsafe fn sift_r3_kll_resolve_index_col(
                 };
                 lr.count = att + 1;
                 lr.relation = index.cast();
-                lr.index = r_ptr.cast_mut().cast();
+                lr.index = crate::host::input_ptr(r_ptr);
                 lr.project_result()?;
                 *leaf_out = lr.result_code;
             }

@@ -29,7 +29,7 @@ pub use crate::storage::l0::del::pg::{
 };
 pub use crate::storage::l0::del::route_slab::*;
 use core::ffi::c_int;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_pg_base::pg::frame::pg_result_out;
 pub const SIFT_PEND_DEL_PLAIN: u16 = 1 << 4;
 pub use crate::f2::consts::SIFT_PEND_DEL_WAIT_INDEX;
@@ -285,26 +285,4 @@ pub(crate) unsafe fn sift_r3_del_pd_stamp_unsettled_try(
     unsafe { crate::storage::l0::del::pend::sift_r3_pend_del_stamp(rel, part_id, head, 1, out) }
 }
 pub(crate) use crate::storage::l0::del::delete::sift_r3_del_bulk_range as sift_r3_del_bulk_try;
-pub(crate) unsafe fn sift_r3_del_l0_slab_flush_at_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    blk: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut ignored = false;
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at(
-                rel,
-                part_id,
-                key_lo,
-                spec,
-                blk,
-                &mut ignored,
-            )
-        })
-    }
-}
 pub(crate) use crate::storage::l0::del::slab_flush::next_forced_blocker_impl as sift_r3_del_next_forced_blocker_try;

@@ -26,7 +26,7 @@ use crate::f2::storage::abi::base::CColPred;
 use crate::f2::storage::abi::structs::{
     CSiftF2PartPin, CSiftF2Store, CSiftPartTailView, CSiftPartitionEntry,
 };
-use crate::f2::storage::common::{err_from_buf, pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::common::err_from_buf;
 use core::ffi::{c_char, c_int, c_void};
 pub use pg_op::sift_cd_pg_mcxt_op;
 use pg_op::{
@@ -40,6 +40,7 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 pub(crate) const CD_ATT_TID_REMAP: i16 = 0;
 pub(crate) const CD_LA_INDEXED_DIR: u16 = 1 << 4;
 pub(crate) const CD_PARTENTRY_HAS_COL_DELTA: u32 = 1 << 5;
@@ -166,16 +167,14 @@ pub use sift_pg_base::pg::externs::sift_host_pg_mcxt_create_small;
 pub use sift_pg_table::types::sift_host_mcxt_register_cb;
 #[inline]
 pub fn run_pg<F: FnOnce() -> Result<(), SiftError>>(rel: *mut HostRel, f: F) {
-    unsafe { pg_rs_call(rel, |eb| crate::guard::run_ffi(eb, f)) };
+    unsafe { pg_result(rel, f) };
 }
 #[inline]
 pub fn run_pg_out<T, F: FnOnce() -> Result<T, SiftError>>(rel: *mut HostRel, init: T, f: F) -> T {
     unsafe {
-        pg_rs_call_out(rel, init, |out, eb| {
-            crate::guard::run_ffi(eb, || {
-                *out = f()?;
-                Ok(())
-            })
+        pg_result_out(rel, init, |out| {
+            *out = f()?;
+            Ok(())
         })
     }
 }

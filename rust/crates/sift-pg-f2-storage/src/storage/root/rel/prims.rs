@@ -88,7 +88,6 @@ pub(super) unsafe fn meta_maybe_24_info(
         leaf::f2r_upgrade_info(rel, out, err)
     })
 }
-pub(crate) use crate::f2::storage::root::rel::meta_ops::meta_read_direct_try as sift_f2s3_meta_read_direct_try;
 pub(super) use leaf::f2r_parse_options as sift_f2s3_relops_init_rel_try;
 pub(super) unsafe fn relops_hook(index: *mut HostRel) -> Result<leaf::RootHookRelops, SiftError> {
     host_out(leaf::RootHookRelops::default(), |out, err| unsafe {
@@ -207,7 +206,7 @@ pub(super) unsafe fn rel_val_info(v: *const CColValueWire, kind: i32) -> CSiftCe
         } else if kind == SIFT_CELL_F8 as i32 {
             cell.f = f64::from_bits(vr.v);
         } else {
-            cell.s = vr.v as usize as *const c_char;
+            cell.s = core::ptr::with_exposed_provenance(vr.v as usize);
             cell.slen = vr.len;
         }
         cell
@@ -244,7 +243,7 @@ pub(super) unsafe fn rel_key_of(
         let c = host_out(0, |out, err| {
             leaf::f2r_key_values(
                 r,
-                f.cast_mut().cast(),
+                crate::host::input_ptr(f),
                 vals.as_mut_ptr().cast(),
                 tid,
                 values.cast(),
@@ -253,14 +252,15 @@ pub(super) unsafe fn rel_key_of(
                 err,
             )
         })?;
-        let nkey = (*f).nkey as usize;
-        for k in 0..nkey {
-            let col = (*f).key_cols[k] as usize;
-            *cells.add(col) = rel_val_info((&raw const vals[k]).cast(), *(*f).kinds.add(col));
+        let f = &*f;
+        let kinds = sift_pg_base::guard::opt_slice(f.kinds, f.ncols as usize);
+        for (&col, value) in f.key_cols[..f.nkey as usize].iter().zip(&vals) {
+            let col = col as usize;
+            cells.add(col).write(rel_val_info(value, kinds[col]));
         }
         call_host(|err| {
             crate::f2::storage::l0::rowbuf::sift_r3_row_key(
-                (&raw const (*f).spec).cast(),
+                (&raw const f.spec).cast(),
                 cells.cast(),
                 c,
                 true,
@@ -299,21 +299,28 @@ pub(super) unsafe fn rel_make_row(
         })?;
         let row_vals: *const CColValueWire = c.vals.cast();
         let row_elems: *const *const CColValueWire = c.elems.cast();
-        let ncols = (*f).ncols as usize;
+        let f = &*f;
+        let ncols = f.ncols as usize;
+        let parents = sift_pg_base::guard::opt_slice(f.parent, ncols);
+        let kinds = sift_pg_base::guard::opt_slice(f.kinds, ncols);
         for k in 0..ncols {
-            if *(*f).parent.add(k) < 0 {
-                *cells.add(k) = rel_val_info(row_vals.add(k).cast(), *(*f).kinds.add(k));
+            if parents[k] < 0 {
+                cells.add(k).write(rel_val_info(row_vals.add(k), kinds[k]));
             }
         }
-        if (*f).has_keys {
+        if f.has_keys {
             let no_roots = c.no_roots;
+            let key_leaf = sift_pg_base::guard::opt_slice(f.key_leaf, ncols);
+            let attnos = sift_pg_base::guard::opt_slice(f.key_attno, ncols);
+            let keys = sift_pg_base::guard::opt_slice(f.key, ncols);
+            let lengths = sift_pg_base::guard::opt_slice(f.key_len, ncols);
             let mut docs: Vec<*mut c_void> = Vec::new();
             for k in 0..ncols {
-                if !*(*f).key_leaf.add(k) {
+                if !key_leaf[k] {
                     continue;
                 }
                 let cell = &mut *cells.add(k);
-                let a = (*(*f).key_attno.add(k) - 1) as usize;
+                let a = (attnos[k] - 1) as usize;
                 if !cell.isnull
                     || *isnull.add(a)
                     || (cell.tag != sift_abi::col::SIFT_COLTAG_NONE && (!no_roots || cell.tag != 0))
@@ -329,8 +336,8 @@ pub(super) unsafe fn rel_make_row(
                         c.detoasted.cast(),
                         a as i32,
                         docs[a],
-                        *(*f).key.add(k),
-                        (*(*f).key_len.add(k)) as u32,
+                        keys[k],
+                        lengths[k] as u32,
                         out,
                         err,
                     )
@@ -341,15 +348,15 @@ pub(super) unsafe fn rel_make_row(
                 }
             }
         }
-        if (*f).has_groups {
+        if f.has_groups {
             crate::f2::storage::root::rel::rel::sift_f2_overflow_large_groups(
                 c.schema.cast(),
-                (*f).ncols,
+                f.ncols,
                 cells,
             );
         }
         for k in 0..ncols {
-            let g = *(*f).parent.add(k);
+            let g = parents[k];
             if g >= 0 {
                 let gc = &*cells.add(g as usize);
                 let n = if gc.isnull { 0i64 } else { gc.i };
@@ -361,14 +368,17 @@ pub(super) unsafe fn rel_make_row(
                         false,
                     )?
                     .cast::<CSiftCell>();
-                    let src = *row_elems.add(k);
-                    let kind = *(*f).kinds.add(k);
-                    for j in 0..(n as usize) {
-                        *p.add(j) = rel_val_info(src.add(j).cast(), kind);
+                    let src = sift_pg_base::guard::opt_slice(row_elems, ncols)[k];
+                    let kind = kinds[k];
+                    for (j, value) in sift_pg_base::guard::opt_slice(src, n as usize)
+                        .iter()
+                        .enumerate()
+                    {
+                        p.add(j).write(rel_val_info(value, kind));
                     }
-                    *elem.add(k) = p;
+                    elem.add(k).write(p);
                 } else {
-                    *elem.add(k) = core::ptr::null_mut();
+                    elem.add(k).write(core::ptr::null_mut());
                 }
             }
         }
@@ -376,12 +386,12 @@ pub(super) unsafe fn rel_make_row(
         if writing {
             let det = c.det;
             let mut leaves = 0u64;
-            let nkey = (*f).nkey as usize;
+            let nkey = f.nkey as usize;
             for k in 0..ncols {
-                if (0..nkey).any(|j| (*f).key_cols[j] as usize == k) {
+                if (0..nkey).any(|j| f.key_cols[j] as usize == k) {
                     continue;
                 }
-                let g = *(*f).parent.add(k);
+                let g = parents[k];
                 leaves += if g < 0 {
                     1u64
                 } else {
@@ -394,7 +404,7 @@ pub(super) unsafe fn rel_make_row(
         if !key.is_null() {
             return call_host(|err| {
                 crate::f2::storage::l0::rowbuf::sift_r3_row_key(
-                    (&raw const (*f).spec).cast(),
+                    (&raw const f.spec).cast(),
                     cells.cast(),
                     c.tid,
                     true,
@@ -478,7 +488,7 @@ pub(super) unsafe fn rel_stage_prep(
     tid_in: *const c_void,
 ) -> Result<leaf::RootStageRow, SiftError> {
     host_out(leaf::RootStageRow::default(), |out, err| unsafe {
-        leaf::f2r_stage_row(index, f.cast_mut().cast(), tid_in, out, err)
+        leaf::f2r_stage_row(index, crate::host::input_ptr(f), tid_in, out, err)
     })
 }
 

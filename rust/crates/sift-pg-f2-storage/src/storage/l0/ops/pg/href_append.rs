@@ -672,7 +672,7 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
             let mut tbr = BuildRuntime {
                 kind: 2,
                 mode: 14,
-                state: ((&raw const e).cast_mut()).cast(),
+                state: crate::host::input_ptr(&raw const e),
                 ..Default::default()
             };
 
@@ -849,7 +849,7 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
             if edit.set_l0_slab || edit.set_pend_del {
                 let mut rr = StageRows {
                     value: part_id,
-                    rows: key_lo.cast_mut().cast(),
+                    rows: crate::host::input_ptr(key_lo),
                     ..StageRows::new(1, 10, rel)
                 };
                 rr.flush_result()?;
@@ -861,8 +861,8 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                 };
                 rr.count = i32::from(head_ready);
                 rr.relation = rel.cast();
-                rr.rows = (&raw const e).cast_mut().cast();
-                rr.page = (&raw const tv).cast_mut().cast();
+                rr.rows = crate::host::input_ptr(&raw const e);
+                rr.page = crate::host::input_ptr(&raw const tv);
 
                 rr.flush_result()?;
             }

@@ -535,7 +535,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                         }
                         let mut pr = PartitionTier {
                             partition: jb.cast(),
-                            data: ks.cast_mut().cast(),
+                            data: crate::host::input_ptr(ks),
                             oid: kl,
                             ..PartitionTier::new(13, 0, b)
                         };
@@ -584,7 +584,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
                                 partition: probe.store.cast(),
                                 ..PartitionTier::new(4, 0, rel)
                             };
-                            wr.data = rref.cast_mut().cast();
+                            wr.data = crate::host::input_ptr(rref);
                             wr.source = row_cx.cast();
                             wr.oid = rlen;
                             wr.partition_result()?;

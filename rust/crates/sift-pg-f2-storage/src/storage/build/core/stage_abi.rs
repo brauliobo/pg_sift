@@ -8,9 +8,9 @@ use crate::f2::storage::codec::p1::CF2Rel;
 use crate::f2::storage::l0::rowbuf::{CCell, CPartSpec, CRowBuf};
 use core::ffi::{c_int, c_void};
 use core::sync::atomic::AtomicU32;
+use sift_abi::HostRel;
 pub use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
 pub use sift_abi::pg::BLCKSZ;
-use sift_abi::HostRel;
 pub use sift_f2_part::build_core_stage_abi_types::{
     CLoserNode, CStageHead, CStagePosition, CStageWorkerSlot, SIFT_STAGE_CURSOR_READAHEAD,
     SIFT_STAGE_DIRECT_BUCKETS, SIFT_STAGE_FANIN_CAP, STAGE_EPOCH_FANIN, STAT_BUF_FILE_SEEKS,
@@ -244,7 +244,7 @@ pub fn sift_r3_st_mem_maint_kb() -> usize {
 }
 #[inline]
 pub unsafe fn sift_r3_st_chunk_cx(ptr: *const u8) -> *mut sift_abi::HostMemCtx {
-    unsafe { sift_r3_host_mcxt_chunk_ctx(ptr.cast_mut().cast()) }
+    unsafe { sift_r3_host_mcxt_chunk_ctx(crate::host::input_ptr(ptr)) }
 }
 pub use crate::f2::storage::l0::uniq::sift_r3_uniq_index_nkeyatts as sift_r3_st_index_nkeys;
 #[inline]
@@ -380,7 +380,7 @@ pub unsafe fn sift_r3_st_unique_order_visit_try(
     unsafe {
         crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_order_visit(
             unique.cast(),
-            top.cast_mut().cast(),
+            crate::host::input_ptr(top),
         )
     }
 }

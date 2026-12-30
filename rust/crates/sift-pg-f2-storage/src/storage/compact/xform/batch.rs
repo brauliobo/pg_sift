@@ -22,7 +22,7 @@ use crate::f2::storage::compact::xform::root_cache::CSiftTransformDirEntry;
 use crate::guard::opt_slice;
 use core::cell::RefCell;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_compact::digest::{
     CompactLineageGran, CompactLineageSrc, SIFT_CLNG_GRANULE_CONCAT, SIFT_CLNG_GRANULE_MAP,
     SIFT_CLNG_WHOLE_PARTS,
@@ -61,11 +61,7 @@ fn ev_cache_get_pg(
         Ok((p, bytes.len() as u64))
     })
 }
-fn parse_event_into_view(
-    raw: *mut u8,
-    len: u64,
-    out: *mut CSiftTransformEventView,
-) -> Result<(), SiftError> {
+fn parse_event(raw: *mut u8, len: u64) -> Result<CSiftTransformEventView, SiftError> {
     unsafe {
         compact_visit(CompactVisit::ParseEventBytes);
         let slice = opt_slice(raw, len as usize);
@@ -97,7 +93,7 @@ fn parse_event_into_view(
         {
             let mut hdr = CSiftTransformEvent::default();
             sift_pg_base::guard::copy_opt(raw, ptr::addr_of_mut!(hdr).cast::<u8>(), 80);
-            *out = CSiftTransformEventView {
+            Ok(CSiftTransformEventView {
                 hdr,
                 srcs: opt_off_ptr(raw, lay.srcs_off, lay.nsrc),
                 outs: opt_off_ptr(raw, lay.outs_off, lay.nout),
@@ -114,19 +110,18 @@ fn parse_event_into_view(
                 corr_payload_bytes: 0,
                 _pad1: 0,
                 corr_backing: ptr::null_mut(),
-            };
+            })
         }
-        Ok(())
     }
 }
 fn parse_corr_into_view(
     raw: *mut u8,
     len: u64,
-    out: *mut CSiftTransformEventView,
+    out: &mut CSiftTransformEventView,
 ) -> Result<(), SiftError> {
     unsafe {
         compact_visit(CompactVisit::ParseCorrBytes);
-        let (slice, expect_nc) = (opt_slice(raw, len as usize), (*out).hdr.ncorrections);
+        let (slice, expect_nc) = (opt_slice(raw, len as usize), out.hdr.ncorrections);
         let lay = parse_corr_bytes_layout(slice, expect_nc).map_err(|e| {
             let msg = match e {
                 CorrParseErr::Truncated => "The transformation corrections section is truncated.",
@@ -140,18 +135,18 @@ fn parse_corr_into_view(
             };
             corrupt_err(msg)
         })?;
-        (*out).corrs = if lay.ncorrections > 0 {
+        out.corrs = if lay.ncorrections > 0 {
             raw.add(lay.corrs_off).cast()
         } else {
             ptr::null()
         };
-        (*out).corr_payload = if lay.payload_bytes > 0 {
+        out.corr_payload = if lay.payload_bytes > 0 {
             raw.add(lay.payload_off)
         } else {
             ptr::null()
         };
-        (*out).corr_payload_bytes = lay.payload_bytes;
-        (*out).corr_backing = raw.cast();
+        out.corr_payload_bytes = lay.payload_bytes;
+        out.corr_backing = raw.cast();
         Ok(())
     }
 }
@@ -175,75 +170,46 @@ fn read_event_section_kept(
         Ok((raw.cast(), len))
     }
 }
-unsafe fn init_ev_outputs(
-    out: *mut CSiftTransformEventView,
-    ok_out: *mut bool,
-    msg: &'static str,
-) -> Result<(), SiftError> {
-    if out.is_null() || ok_out.is_null() {
-        return Err(invalid_err(msg));
-    }
-    unsafe {
-        *out = FromZeros::new_zeroed();
-        *ok_out = false;
-    }
-    Ok(())
-}
 pub(crate) unsafe fn sift_rs_xform_read_event_full(
     rel: *mut HostRel,
-    e: *const CSiftTransformDirEntry,
+    de: &CSiftTransformDirEntry,
     load_corrs: bool,
-    out: *mut CSiftTransformEventView,
-    ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<Option<CSiftTransformEventView>, SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            init_ev_outputs(out, ok_out, "null read_event_full arg")?;
-            if e.is_null() {
-                return Ok(());
+        if de.header_blk == INVALID_BLOCK_NUMBER {
+            return Ok(None);
+        }
+        let loc = rel_loc_key(rel);
+        if !load_corrs {
+            let (raw, len) = ev_cache_get_pg(loc, de.event_gen, de.header_blk)?;
+            if !raw.is_null() {
+                return parse_event(raw, len).map(Some);
             }
-            let de = *e;
-            if de.header_blk == INVALID_BLOCK_NUMBER {
-                return Ok(());
-            }
-            let loc = rel_loc_key(rel);
-            if !load_corrs {
-                let (raw, len) = ev_cache_get_pg(loc, de.event_gen, de.header_blk)?;
-                if !raw.is_null() {
-                    parse_event_into_view(raw, len, out)?;
-                    *ok_out = true;
-                    return Ok(());
-                }
-            }
-            with_scratch_mcxt(c"sift transform event part".as_ptr(), |view_cx| {
-                let part = open_part_try(rel, de.header_blk, de.event_gen)?;
-                let (raw, len) = read_event_section_kept(
+        }
+        with_scratch_mcxt(c"sift transform event part".as_ptr(), |view_cx| {
+            let part = open_part_try(rel, de.header_blk, de.event_gen)?;
+            let (raw, len) = read_event_section_kept(
+                rel,
+                part,
+                SEC_TRANSFORM_EVENT,
+                "SEC_TRANSFORM_EVENT",
+                view_cx,
+            )?;
+            let mut view = parse_event(raw, len)?;
+            let raw_sl = opt_slice(raw, len as usize);
+            XFORM_EV_CACHE.with(|c| c.borrow_mut().put(loc, de.event_gen, de.header_blk, raw_sl));
+            let ncorr = view.hdr.ncorrections;
+            if load_corrs && ncorr > 0 {
+                let (craw, clen) = read_event_section_kept(
                     rel,
                     part,
-                    SEC_TRANSFORM_EVENT,
-                    "SEC_TRANSFORM_EVENT",
+                    SEC_TRANSFORM_CORRECTIONS,
+                    "SEC_TRANSFORM_CORRECTIONS",
                     view_cx,
                 )?;
-                parse_event_into_view(raw, len, out)?;
-                let raw_sl = opt_slice(raw, len as usize);
-                XFORM_EV_CACHE
-                    .with(|c| c.borrow_mut().put(loc, de.event_gen, de.header_blk, raw_sl));
-                let ncorr = (*out).hdr.ncorrections;
-                if load_corrs && ncorr > 0 {
-                    let (craw, clen) = read_event_section_kept(
-                        rel,
-                        part,
-                        SEC_TRANSFORM_CORRECTIONS,
-                        "SEC_TRANSFORM_CORRECTIONS",
-                        view_cx,
-                    )?;
-                    parse_corr_into_view(craw, clen, out)?;
-                }
-                Ok(())
-            })?;
-            *ok_out = true;
-            Ok(())
+                parse_corr_into_view(craw, clen, &mut view)?;
+            }
+            Ok(Some(view))
         })
     }
 }
@@ -251,60 +217,38 @@ pub(crate) unsafe fn sift_rs_xform_read_cached_part_ev(
     rel: *mut HostRel,
     part_gen: u64,
     header_blk: u32,
-    out: *mut CSiftTransformEventView,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            if out.is_null() || ok_out.is_null() {
-                return Err(invalid_err("null read_cached_part_ev arg"));
-            }
-            *out = FromZeros::new_zeroed();
-            *ok_out = false;
-            if header_blk == INVALID_BLOCK_NUMBER {
-                return Ok(());
-            }
-            let (raw, len) = ev_cache_get_pg(rel_loc_key(rel), part_gen, header_blk)?;
-            if raw.is_null() {
-                return Ok(());
-            }
-            parse_event_into_view(raw, len, out)?;
-            *ok_out = true;
-            Ok(())
-        })
+) -> Result<Option<CSiftTransformEventView>, SiftError> {
+    if header_blk == INVALID_BLOCK_NUMBER {
+        return Ok(None);
     }
+    let (raw, len) = ev_cache_get_pg(rel_loc_key(rel), part_gen, header_blk)?;
+    if raw.is_null() {
+        return Ok(None);
+    }
+    parse_event(raw, len).map(Some)
 }
 pub(crate) unsafe fn sift_rs_xform_read_part_ev(
     rel: *mut HostRel,
     part: *const CSiftPart,
-    out: *mut CSiftTransformEventView,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<Option<CSiftTransformEventView>, SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            init_ev_outputs(out, ok_out, "null read_part_ev arg")?;
-            if part.is_null() || sift_f2d_part_section(part, SEC_TRANSFORM_EVENT).is_null() {
-                return Ok(());
-            }
-            let (pgen, hblk) = ((*part).hdr.part_gen, (*part).header_blk);
-            let loc = rel_loc_key(rel);
-            let (mut raw, mut len) = ev_cache_get_pg(loc, pgen, hblk)?;
-            if raw.is_null() {
-                let (p, l) = read_sec_try(rel, part, SEC_TRANSFORM_EVENT)?;
-                if p.is_null() {
-                    return Ok(());
-                }
-                raw = p.cast();
-                len = l;
-                let sl = opt_slice(raw, len as usize);
-                XFORM_EV_CACHE.with(|c| c.borrow_mut().put(loc, pgen, hblk, sl));
-            }
-            parse_event_into_view(raw, len, out)?;
-            *ok_out = true;
-            Ok(())
-        })
+        if part.is_null() || sift_f2d_part_section(part, SEC_TRANSFORM_EVENT).is_null() {
+            return Ok(None);
+        }
+        let desc = &*part;
+        let (pgen, hblk) = (desc.hdr.part_gen, desc.header_blk);
+        let loc = rel_loc_key(rel);
+        let (raw, len) = ev_cache_get_pg(loc, pgen, hblk)?;
+        if !raw.is_null() {
+            return parse_event(raw, len).map(Some);
+        }
+        let (raw, len) = read_sec_try(rel, part, SEC_TRANSFORM_EVENT)?;
+        if raw.is_null() {
+            return Ok(None);
+        }
+        let sl = opt_slice(raw.cast::<u8>(), len as usize);
+        XFORM_EV_CACHE.with(|c| c.borrow_mut().put(loc, pgen, hblk, sl));
+        parse_event(raw.cast(), len).map(Some)
     }
 }
 pub unsafe fn sift_transform_draft_free(d: *mut CSiftTransformDraft) {

@@ -1,3 +1,4 @@
+use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
 use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
 use crate::f2::storage::common::{
     limit_err, raw_slice, raw_slice_mut, scope_alloc, scope_alloc_huge,
@@ -121,28 +122,32 @@ pub unsafe fn sift_rs_del_unresolved_waiting_alloc(
     }
 }
 
-pub(crate) unsafe fn sift_rs_del_locate_part_with_cs(
+pub(super) struct PartLocateHit {
+    pub nm: c_int,
+    pub mk: *mut CDvMark,
+    pub dead_rows: *const CDvImage,
+    pub ngranules: u32,
+    pub grows: *mut u16,
+    pub unaborted: bool,
+}
+
+pub(super) unsafe fn sift_rs_del_locate_part_with_cs(
     rel: *mut HostRel,
     d: *const CPartDesc,
     part_id: u64,
-    cs: &CandSet,
+    cs: &CandSet<'_>,
     tid_min: u64,
     tid_max: u64,
     done: *mut bool,
-    mk_out: &mut *mut CDvMark,
-    dead_out: *mut *const CDvImage,
-    rm: *const c_void,
-    ngranules_out: &mut u32,
-    grows_out: &mut *mut u16,
-    unaborted_out: &mut bool,
-    nm_out: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
+    rm: *const CSiftCdRemapMap,
+    mut unaborted: bool,
+) -> Result<PartLocateHit, sift_host::SiftError> {
     unsafe {
         let mut part = ptr::null_mut();
         sift_pg_base::host_result!(sift_r3_part_open_desc(rel, d, part_id as u32, &mut part))?;
         let mut dir = ptr::null_mut();
         sift_pg_base::host_result!(sift_r3_part_granule_dir(rel, part, &mut dir))?;
-        let ng = (*part).hdr.ngranules;
+        let ng = (&*part).hdr.ngranules;
         let grows = scope_alloc((ng.max(1) as usize) * 2, false)?.cast::<u16>();
         let dir_bytes = raw_slice(dir.cast::<u8>(), (ng as usize) * 64);
         let dst = raw_slice_mut(grows, ng as usize);
@@ -153,10 +158,9 @@ pub(crate) unsafe fn sift_rs_del_locate_part_with_cs(
         let dv_blk = *desc_u32_mut(d.cast_mut(), DESC_DV_BLK_OFF);
         let mut dead = ptr::null_mut();
         if dv_blk != INVALID_BLOCK_NUMBER {
-            sift_r3_dv_image_read(rel, d, grows, unaborted_out, &mut dead)?;
+            sift_r3_dv_image_read(rel, d, grows, &mut unaborted, &mut dead)?;
         }
-        let mut nm = 0;
-        sift_r3_del_locate_with_cs(
+        let (mk, nm) = sift_r3_del_locate_with_cs(
             rel,
             part,
             dir,
@@ -164,16 +168,17 @@ pub(crate) unsafe fn sift_rs_del_locate_part_with_cs(
             tid_min,
             tid_max,
             done,
-            mk_out,
             dead.cast_const(),
             rm,
-            &mut nm,
         )?;
-        *ngranules_out = ng;
-        *grows_out = grows;
-        *dead_out = dead.cast_const();
-        *nm_out = nm;
-        Ok(())
+        Ok(PartLocateHit {
+            nm,
+            mk,
+            dead_rows: dead.cast_const(),
+            ngranules: ng,
+            grows,
+            unaborted,
+        })
     }
 }
 
@@ -193,8 +198,8 @@ pub unsafe fn sift_rs_del_locate_part(
     nm_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let cs = CandSet::build(recs, n);
-        sift_rs_del_locate_part_with_cs(
+        let cs = CandSet::build(sift_pg_base::guard::opt_slice(recs, n.max(0) as usize));
+        let hit = sift_rs_del_locate_part_with_cs(
             rel,
             d,
             part_id,
@@ -202,14 +207,16 @@ pub unsafe fn sift_rs_del_locate_part(
             0,
             0,
             done,
-            mk_out,
-            dead_out,
-            rm,
-            ngranules_out,
-            grows_out,
-            unaborted_out,
-            nm_out,
-        )
+            rm.cast(),
+            *unaborted_out,
+        )?;
+        *mk_out = hit.mk;
+        *dead_out = hit.dead_rows;
+        *ngranules_out = hit.ngranules;
+        *grows_out = hit.grows;
+        *unaborted_out = hit.unaborted;
+        *nm_out = hit.nm;
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_del_apply_dv_delta(

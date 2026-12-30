@@ -7,7 +7,8 @@ use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try;
 use crate::f2::storage::l0::del::bulk::{
-    sift_rs_del_combine_recs, sift_rs_del_locate_part_with_cs, sift_rs_del_unresolved_waiting_alloc,
+    PartLocateHit, sift_rs_del_combine_recs, sift_rs_del_locate_part_with_cs,
+    sift_rs_del_unresolved_waiting_alloc,
 };
 use crate::f2::storage::l0::del::delete::CandSet;
 use crate::f2::storage::l0::del::pend::{
@@ -32,8 +33,8 @@ use crate::f2::storage::root::pg_prims::{
 use crate::storage::l0::del::bulk_orch::api::*;
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
 use std::collections::HashSet;
 const SIFT_DEL_LOCKFREE_RETRIES: i64 = 4;
@@ -127,28 +128,18 @@ pub(super) unsafe fn del_entry_tail(
         Ok(true)
     }
 }
-pub(super) struct PartLocateHit {
-    pub nm: c_int,
-    pub mk: *mut CDvMark,
-    pub dead_rows: *const CDvImage,
-    pub ngranules: u32,
-    pub grows: *mut u16,
-    pub unaborted: bool,
-}
-
 unsafe fn locate_part_if_candidate(
     rel: *mut HostRel,
     d: *const CPartDesc,
     part_id: u64,
-    cs: &CandSet,
+    cs: &CandSet<'_>,
     done: &mut [bool],
     remapped: &HashSet<u64>,
     rm_ptr: *const CSiftCdRemapMap,
     pcx: &CxScopeGuard,
 ) -> Result<Option<PartLocateHit>, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
-        check_st(sift_f2_pg_check_interrupts_try(&mut eb), &eb)?;
+        sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try())?;
         let full = pd_full(d);
         let is_remapped = remapped.contains(&((*d).part_gen));
         if !is_remapped && !cs.may_hold(done.as_ptr(), full.tid_min, full.tid_max) {
@@ -160,15 +151,7 @@ unsafe fn locate_part_if_candidate(
             (full.tid_min, full.tid_max)
         };
         pcx.switch();
-        let mut hit = PartLocateHit {
-            nm: 0,
-            mk: ptr::null_mut(),
-            dead_rows: ptr::null(),
-            ngranules: 0,
-            grows: ptr::null_mut(),
-            unaborted: false,
-        };
-        (sift_rs_del_locate_part_with_cs(
+        sift_rs_del_locate_part_with_cs(
             rel,
             d,
             part_id,
@@ -176,15 +159,10 @@ unsafe fn locate_part_if_candidate(
             eff_tid_min,
             eff_tid_max,
             done.as_mut_ptr(),
-            &mut hit.mk,
-            (&raw mut hit.dead_rows),
-            rm_ptr.cast(),
-            &mut hit.ngranules,
-            &mut hit.grows,
-            &mut hit.unaborted,
-            &mut hit.nm,
-        ))?;
-        Ok(Some(hit))
+            rm_ptr,
+            false,
+        )
+        .map(Some)
     }
 }
 
@@ -506,7 +484,10 @@ where
 {
     unsafe {
         let pcx = CxScopeGuard::create_inactive(cx_name)?;
-        let cs = CandSet::build(args.comb.recs, args.comb.n);
+        let cs = CandSet::build(sift_pg_base::guard::opt_slice(
+            args.comb.recs,
+            args.comb.n.max(0) as usize,
+        ));
         for p in 0..args.nparts.max(0) as usize {
             if args.remaining <= 0 || (args.budgeted && sift_f2_pg_maint_step_budget_spent()) {
                 break;
@@ -556,7 +537,6 @@ pub(crate) unsafe fn del_bulk_range_orch(
                 return Ok(0);
             }
         }
-        let mut eb = SiftErrBuf::default();
         let (mem, root_cx) = sift_r3_del_mem_begin_try(c"f2_bulkdelete".as_ptr())?;
         let _mem_guard = MemGuard::enter(root_cx, mem);
         let mut resolved = 0;
@@ -564,7 +544,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
             let mut fell_back_l0 = false;
             for attempt in 0..max_retries {
                 if attempt > 0 {
-                    check_st(sift_f2_pg_check_interrupts_try(&mut eb), &eb)?;
+                    sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try())?;
                     if n_in == 0
                         && sift_r3_del_maint_step_active()
                         && sift_f2_pg_maint_step_budget_spent()

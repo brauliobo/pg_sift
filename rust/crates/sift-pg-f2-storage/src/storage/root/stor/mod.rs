@@ -58,7 +58,7 @@ impl StorageMetadata {
         Self {
             kind,
             mode,
-            relation: relation.cast_mut().cast(),
+            relation: crate::host::input_ptr(relation),
             ..Default::default()
         }
     }
@@ -117,7 +117,7 @@ impl StoreLayout {
         Self {
             kind,
             mode,
-            store: store.cast_mut().cast(),
+            store: crate::host::input_ptr(store),
             ..Default::default()
         }
     }
@@ -180,7 +180,7 @@ impl StorageAccess {
         Self {
             kind,
             mode,
-            relation: relation.cast_mut().cast(),
+            relation: crate::host::input_ptr(relation),
             ..Default::default()
         }
     }
@@ -266,7 +266,7 @@ impl PartitionTier {
         Self {
             kind,
             mode,
-            relation: relation.cast_mut().cast(),
+            relation: crate::host::input_ptr(relation),
             ..Default::default()
         }
     }
@@ -327,7 +327,7 @@ impl ColumnProjection {
         Self {
             kind,
             mode,
-            relation: relation.cast_mut().cast(),
+            relation: crate::host::input_ptr(relation),
             ..Default::default()
         }
     }
@@ -402,7 +402,7 @@ pub(crate) unsafe fn stor_store_info(
     let mut r = StoreLayout {
         kind: 9,
         mode: part,
-        store: store.cast_mut().cast(),
+        store: crate::host::input_ptr(store),
         ..Default::default()
     };
     unsafe { r.inspect() };
@@ -441,7 +441,7 @@ pub(crate) unsafe fn stor_mcxt_create(
 ) -> Result<*mut HostMemCtx, SiftError> {
     let r = sift_pg_base::guard::host_out(
         StorageAccess {
-            context: name.cast_mut().cast(),
+            context: crate::host::input_ptr(name),
             ..StorageAccess::new(2, kind, parent)
         },
         |output, eb| unsafe { sift_pg_f2_stor_op_mcxt(output, eb) },

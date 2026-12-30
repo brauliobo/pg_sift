@@ -391,7 +391,7 @@ unsafe fn scan_granules(
             }
             if !mask.is_null() {
                 let mut eop = CScanOp {
-                    p0: mask.cast_mut().cast(),
+                    p0: crate::host::input_ptr(mask),
                     n: c_int::from((*dir.add(g as usize)).nrows),
                     b0: true,
                     ..Default::default()

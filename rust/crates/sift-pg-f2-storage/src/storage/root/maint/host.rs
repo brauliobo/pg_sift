@@ -48,26 +48,16 @@ impl Drop for PackLocksGuard {
 }
 pub(super) unsafe fn pack_commit_batch_rs(
     rel: *mut HostRel,
-    cands: *const PackCand,
-    n: c_int,
-    groups: *const PackGroupC,
-    ng: c_int,
-    swapped_out: &mut c_int,
-) -> Result<(), SiftError> {
+    cands: &[PackCand],
+    groups: &[PackGroupC],
+) -> Result<c_int, SiftError> {
     unsafe {
-        *swapped_out = 0;
-        let nu = n.max(0) as usize;
-        let ngu = ng.max(0) as usize;
-        let mut fp = false;
-        for i in 0..nu {
-            if (*cands.add(i)).from != INVALID_BLOCK_NUMBER {
-                fp = true;
-            }
-        }
+        let nu = cands.len();
+        let ngu = groups.len();
+        let fp = cands.iter().any(|cand| cand.from != INVALID_BLOCK_NUMBER);
         let mut items: Vec<crate::f2::storage::abi::base::CPackItem> = Vec::with_capacity(nu);
-        for i in 0..nu {
+        for cand in cands {
             let mut it: crate::f2::storage::abi::base::CPackItem = FromZeros::new_zeroed();
-            let cand = &*cands.add(i);
             crate::f2::storage::part::packed::sift_rs_pack_item(
                 rel,
                 (&raw const cand.d).cast(),
@@ -83,7 +73,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
         })?;
         let mut lg = PackLocksGuard {
             rel,
-            groups: (0..ngu).map(|g| (*groups.add(g)).part_id).collect(),
+            groups: groups.iter().map(|g| g.part_id).collect(),
             cl: [false; SIFT_PACKED_MAX_SLOTS],
             pl: [false; SIFT_PACKED_MAX_SLOTS],
             sl,
@@ -91,7 +81,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
             comm: false,
         };
         if fp && !sl {
-            return Ok(());
+            return Ok(0);
         }
         for g in 0..ngu {
             let acquired_out = sift_pg_base::guard::host_out(false, |output, eb| {
@@ -122,11 +112,10 @@ pub(super) unsafe fn pack_commit_batch_rs(
             if !lg.pl[g] {
                 continue;
             }
-            let grp = &*groups.add(g);
+            let grp = &groups[g];
             let first_slot = grp.slots[0] as usize;
-            let (_ver, ent) =
-                find_key_ver_inner(rel, Some(&(*cands.add(first_slot)).key_lo), true)?;
-            if ent.part_id != grp.part_id || ent.key_lo != (*cands.add(first_slot)).key_lo {
+            let (_ver, ent) = find_key_ver_inner(rel, Some(&cands[first_slot].key_lo), true)?;
+            if ent.part_id != grp.part_id || ent.key_lo != cands[first_slot].key_lo {
                 continue;
             }
             ents[g] = ent;
@@ -137,7 +126,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
             let mut li = [0i32; SIFT_PACKED_MAX_SLOTS];
             let mut rb = [INVALID_BLOCK_NUMBER; SIFT_PACKED_MAX_SLOTS];
             let k = sift_f2s3_pack_match_swap_rs(
-                cands,
+                cands.as_ptr(),
                 grp.slots.as_ptr(),
                 grp.n,
                 parts.cast(),
@@ -148,7 +137,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
             ) as usize;
             let r0 = nrel;
             for m in 0..k {
-                let pd = *parts.add(li[m] as usize);
+                let pd = sift_pg_base::guard::opt_slice(parts, np as usize)[li[m] as usize];
                 exp[nupd + m] = pd;
                 upd[nupd + m] = pd;
                 tgts[si[m] as usize] = Some(nupd + m);
@@ -172,8 +161,8 @@ pub(super) unsafe fn pack_commit_batch_rs(
             let before_ret = sift_owner_stats.retired;
             let mut i = 0usize;
             while nu > i {
-                let bin = (*cands.add(i)).bin;
-                let end = i + (i..nu).take_while(|&k| (*cands.add(k)).bin == bin).count();
+                let bin = cands[i].bin;
+                let end = i + (i..nu).take_while(|&k| cands[k].bin == bin).count();
                 let live = tgts[i..end].iter().any(Option::is_some);
                 if live {
                     let mut blk = 0u32;
@@ -219,16 +208,14 @@ pub(super) unsafe fn pack_commit_batch_rs(
                 (nrel as u64) + sift_owner_stats.retired.saturating_sub(before_ret)
             ))?;
         }
-        *swapped_out = nupd as i32;
-        Ok(())
+        Ok(nupd as i32)
     }
 }
 pub(super) unsafe fn insp_pages_exact_rs(
     rel: *mut HostRel,
     nblocks: u32,
-    bytes: *mut u64,
-    data_pages_out: &mut u64,
-) -> Result<(), SiftError> {
+    bytes: &mut [u64],
+) -> Result<u64, SiftError> {
     unsafe {
         let mut dp = 0u64;
         for b in 0..nblocks {
@@ -237,30 +224,29 @@ pub(super) unsafe fn insp_pages_exact_rs(
             let page = &*pb.page.cast::<[u8; BLCKSZ]>();
             let is_new = page[14] == 0 && page[15] == 0;
             if is_new {
-                *bytes.add(17) += BLCKSZ as u64;
+                bytes[17] += BLCKSZ as u64;
                 continue;
             }
             let Ok(pv) = PageReader::open(page) else {
-                *bytes.add(17) += BLCKSZ as u64;
+                bytes[17] += BLCKSZ as u64;
                 continue;
             };
             let pt = pv.opaque().page_type;
             if pt == SiftPageType::Free as u16 {
-                *bytes.add(17) += BLCKSZ as u64;
+                bytes[17] += BLCKSZ as u64;
             } else if pt == SiftPageType::Data as u16 {
                 dp += 1;
             } else {
                 let u = (pv.payload().len() + SIFT_PAGE_DATA_OFFSET) as u64;
                 let cat = sift_f2s3_insp_page_cat_rs(pt) as usize;
-                *bytes.add(cat) += u;
-                *bytes.add(18) += (BLCKSZ as u64).saturating_sub(u);
+                bytes[cat] += u;
+                bytes[18] += (BLCKSZ as u64).saturating_sub(u);
             }
         }
-        *data_pages_out = dp;
-        Ok(())
+        Ok(dp)
     }
 }
-unsafe fn load_col_stats(
+pub(super) unsafe fn load_col_stats(
     rel: *mut HostRel,
     part: *const crate::f2::storage::abi::structs::CSiftPart,
 ) -> Result<Option<crate::f2::storage::meta::stats::SiftColStatsC>, SiftError> {
@@ -283,29 +269,24 @@ unsafe fn load_col_stats(
 pub(super) unsafe fn maint_leaves_part_stats_rs(
     rel: *mut HostRel,
     part: *const crate::f2::storage::abi::structs::CSiftPart,
-    lc: *mut sift_f2_part::rel_view::LeafCensusC,
-    ncols: c_int,
-    has_cs_out: &mut bool,
-) -> Result<(), SiftError> {
+    lc: &mut [sift_f2_part::rel_view::LeafCensusC],
+) -> Result<bool, SiftError> {
     unsafe {
-        let nc = ncols.max(0) as usize;
+        let nc = lc.len();
         let ds = crate::f2::storage::granule::part::read::part_dicts_impl(rel, part)?;
-        if !ds.is_null() {
-            for k in 0..((*ds).n.max(0) as usize) {
-                let e = &*(*ds).dir.add(k);
+        if let Some(ds) = ds.as_ref() {
+            for e in sift_pg_base::guard::opt_slice(ds.dir, ds.n.max(0) as usize) {
                 let col = usize::from(e.col);
                 if col < nc {
-                    (*lc.add(col)).dict_bytes += e.len as i64;
+                    lc[col].dict_bytes += e.len as i64;
                 }
             }
         }
         let cs = load_col_stats(rel, part)?;
-        *has_cs_out = cs.is_some();
         if let Some(cs) = cs {
-            let lim = usize::from((*part).hdr.ncols).min(nc);
-            for k in 0..lim {
+            let lim = usize::from((&*part).hdr.ncols);
+            for (k, row) in lc.iter_mut().take(lim).enumerate() {
                 let st = crate::f2::storage::meta::stats::sift_col_stats_get(&cs, k as i32);
-                let row = &mut *lc.add(k);
                 row.nconst += i64::from(st.chunks[0]);
                 row.nfor += i64::from(st.chunks[1]);
                 row.npack += i64::from(st.chunks[2]);
@@ -313,18 +294,17 @@ pub(super) unsafe fn maint_leaves_part_stats_rs(
                 row.ncodec += i64::from(st.chunks[4]);
                 row.bytes += st.total_bytes as i64;
             }
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
 }
 pub(super) unsafe fn insp_gran_exact_rs(
     rel: *mut HostRel,
     part: *const crate::f2::storage::abi::structs::CSiftPart,
-    leaf: *mut u64,
-    nleaf: c_int,
-    bytes: *mut u64,
-    covered_out: &mut u64,
-) -> Result<(), SiftError> {
+    leaf: &mut [u64],
+    bytes: &mut [u64],
+) -> Result<u64, SiftError> {
     use crate::f2::storage::abi::base::CGranuleDesc;
     use crate::f2::storage::abi::granule::{CChunk, CGranuleView};
     use crate::f2::storage::root::maint::inspect::sift_f2s3_insp_chunk_cat_rs;
@@ -351,44 +331,23 @@ pub(super) unsafe fn insp_gran_exact_rs(
                     i as i32,
                     (&raw mut ch),
                 )?;
-                let clen = u64::from((*ch.ref_).len);
+                let chunk = &*ch.ref_;
+                let clen = u64::from(chunk.len);
                 chs += clen;
-                if i >= 1 && (i as i32) <= nleaf {
-                    *leaf.add(i - 1) += clen;
+                if i >= 1 && i <= leaf.len() {
+                    leaf[i - 1] += clen;
                 } else {
                     let excl = u64::from(ptr::read((&raw const ch._f48).cast::<u32>()));
-                    *bytes.add(6) += excl;
-                    let cat = sift_f2s3_insp_chunk_cat_rs((*ch.ref_).enc) as usize;
-                    *bytes.add(cat) += clen.saturating_sub(excl);
+                    bytes[6] += excl;
+                    let cat = sift_f2s3_insp_chunk_cat_rs(chunk.enc) as usize;
+                    bytes[cat] += clen.saturating_sub(excl);
                 }
             }
             let dlen = u64::from(gd.data_len);
-            *bytes += dlen.saturating_sub(chs);
+            bytes[0] += dlen.saturating_sub(chs);
             cov += dlen;
         }
-        *covered_out = cov;
-        Ok(())
-    }
-}
-pub(super) unsafe fn insp_col_stats_rs(
-    rel: *mut HostRel,
-    part: *const crate::f2::storage::abi::structs::CSiftPart,
-    has_out: &mut bool,
-    encs_out: *mut u16,
-    lens_out: *mut u64,
-    ncols: c_int,
-) -> Result<(), SiftError> {
-    unsafe {
-        let cs = load_col_stats(rel, part)?;
-        *has_out = cs.is_some();
-        if let Some(cs) = cs {
-            for k in 0..(ncols.max(0) as usize) {
-                let st = crate::f2::storage::meta::stats::sift_col_stats_get(&cs, k as i32);
-                *encs_out.add(k) = st.dominant_enc;
-                *lens_out.add(k) = st.total_bytes;
-            }
-        }
-        Ok(())
+        Ok(cov)
     }
 }
 unsafe extern "C" {

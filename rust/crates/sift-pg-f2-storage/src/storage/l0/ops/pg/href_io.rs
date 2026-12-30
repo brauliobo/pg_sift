@@ -12,8 +12,8 @@ use crate::f2::storage::root::stor::stor_globals;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::HostRel;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_base::pg::frame::pg_result;
 pub use sift_pg_table::types::CSiftXlog;
 /// C-ABI mirror of `SiftHrefIo` (632 bytes).
@@ -347,7 +347,7 @@ pub unsafe fn sift_r3_l0h_request_flush_try(
     let mut r = StageRows {
         result_code: i32::from(wake_backoff),
         value: part_id,
-        rows: key_lo.cast_mut().cast(),
+        rows: crate::host::input_ptr(key_lo),
         ..StageRows::new(0, 5, rel)
     };
     unsafe { r.flush_result() }
@@ -371,7 +371,7 @@ pub unsafe fn sift_r3_l0h_vis_pend_del_try(
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut r = StageRows {
-        rows: href.cast_mut().cast(),
+        rows: crate::host::input_ptr(href),
         ..StageRows::new(4, 2, vis)
     };
     unsafe { r.append_result()? };
@@ -385,7 +385,7 @@ pub unsafe fn sift_r3_l0h_heap_fetch_try(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut r = StageRows {
-        rows: href.cast_mut().cast(),
+        rows: crate::host::input_ptr(href),
         ..StageRows::new(4, 3, heap)
     };
     r.page = out.cast();
@@ -400,7 +400,7 @@ pub unsafe fn sift_r3_l0h_heap_hit_try(
     cmin: u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut r = StageRows {
-        rows: href.cast_mut().cast(),
+        rows: crate::host::input_ptr(href),
         oid: xmin,
         block: cmin,
         ..StageRows::new(4, 4, heap)
@@ -477,7 +477,7 @@ pub unsafe fn sift_r3_l0h_io_rdunlock(io: *const CL0PageIO, blk: u32) {
     let mut r = BuildRuntime {
         kind: 2,
         mode: 4,
-        state: io.cast_mut().cast(),
+        state: crate::host::input_ptr(io),
         oid: blk,
         ..Default::default()
     };

@@ -92,7 +92,7 @@ pub unsafe fn sift_r3_bld_epoch_split_try(
     split_out: &mut bool,
 ) -> Result<(), SiftError> {
     let mut r = BuildIndex {
-        index: spec.cast_mut().cast(),
+        index: crate::host::input_ptr(spec),
         ..BuildIndex::new(2, 3, cut)
     };
     r.info = rb.cast();
@@ -126,7 +126,7 @@ pub unsafe fn sift_r3_bld_read_ended_try(
     held_out: &mut bool,
 ) -> Result<(), SiftError> {
     let mut r = BuildIndex {
-        index: tid.cast_mut().cast(),
+        index: crate::host::input_ptr(tid),
         info: del.cast(),
         ..BuildIndex::new(0, 0, heap)
     };
@@ -150,11 +150,11 @@ pub unsafe fn sift_r3_bld_f2_row_try(
     tid64_out: &mut u64,
 ) -> Result<(), SiftError> {
     let mut r = BuildIndex {
-        index: f.cast_mut().cast(),
+        index: crate::host::input_ptr(f),
         info: rowcxt.cast(),
-        state: tid.cast_mut().cast(),
-        slot: values.cast_mut().cast(),
-        fetch: isnull.cast_mut().cast(),
+        state: crate::host::input_ptr(tid),
+        slot: crate::host::input_ptr(values),
+        fetch: crate::host::input_ptr(isnull),
         context: cells.cast(),
         snapshot: elem.cast(),
         worker: key.cast(),
@@ -174,13 +174,13 @@ pub unsafe fn sift_r3_bld_f2_key_of_try(
     key: *mut u8,
 ) -> Result<(), SiftError> {
     let mut r = BuildIndex {
-        index: f.cast_mut().cast(),
+        index: crate::host::input_ptr(f),
         ..BuildIndex::new(1, 1, index)
     };
     r.info = cells.cast();
     r.state = tid.cast_mut();
-    r.slot = values.cast_mut().cast();
-    r.fetch = isnull.cast_mut().cast();
+    r.slot = crate::host::input_ptr(values);
+    r.fetch = crate::host::input_ptr(isnull);
     r.context = key.cast();
     unsafe { r.build_result() }
 }
@@ -224,7 +224,7 @@ pub unsafe fn sift_r3_bld_sample_visit_try(
 ) -> Result<(), SiftError> {
     let mut r = BuildIndex {
         index: info.cast(),
-        info: plan.cast_mut().cast(),
+        info: crate::host::input_ptr(plan),
         state: sample.cast(),
         slot: sample_cx.cast(),
         ..BuildIndex::new(2, 2, heap)
@@ -262,7 +262,7 @@ pub unsafe fn sift_r3_bld_stats_set(
     let mut r = BuildMetadata {
         kind: 1,
         mode: 3,
-        index: stats.cast_mut().cast(),
+        index: crate::host::input_ptr(stats),
         result_code: ranges,
         count: parts_written,
         detail: workers,
@@ -482,7 +482,7 @@ pub unsafe fn sift_r3_bld_ambuild_epilogue_try(
             index: index.cast(),
             info: info.cast(),
             state: res_in.cast(),
-            slot: choices.cast_mut().cast(),
+            slot: crate::host::input_ptr(choices),
             ..BuildIndex::new(3, 5, heap)
         };
         r2.build_result()?;

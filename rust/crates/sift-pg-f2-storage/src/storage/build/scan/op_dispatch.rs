@@ -389,7 +389,7 @@ pub(crate) unsafe fn dispatch_scan_misc(op: c_int, a: *mut CScanOp) {
             1 => sift_f2_pin_unhold(a.pin.cast()),
             3 => {
                 let sp = &*a.p0.cast::<CSiftF2Spans>();
-                if sp.items != (&raw const sp.local).cast_mut().cast() {
+                if sp.items != crate::host::input_ptr(&raw const sp.local) {
                     pg_free(sp.items.cast());
                 }
             }
@@ -498,7 +498,7 @@ pub(super) fn scan_read_l0_slab_page(
                 part_id,
             );
             let data = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_data(
-                pgp.cast_mut().cast(),
+                crate::host::input_ptr(pgp),
             );
             let sl = data.cast::<L0SlabPageHeader>();
             let bad = (*sl).magic != SIFT_L0_SLAB_MAGIC

@@ -196,7 +196,7 @@ pub(super) unsafe fn loc_cb_inner(
                         let accepted_out = sift_pg_base::guard::host_out(false, |output, eb| {
                             f2e_loc_accept(
                                 gb,
-                                entry.cast_mut().cast(),
+                                crate::host::input_ptr(entry),
                                 r,
                                 a.arg,
                                 a.accept.cast_mut(),
@@ -468,8 +468,8 @@ pub(super) unsafe fn loc_point_rs(
                 let result_out = sift_pg_base::guard::host_out(false, |output, eb| {
                     f2e_loc_finish(
                         rel,
-                        v.cast_mut().cast(),
-                        ptr::from_ref(sr.as_ref()).cast_mut().cast(),
+                        crate::host::input_ptr(v),
+                        crate::host::input_ptr(ptr::from_ref(sr.as_ref())),
                         loc.cast(),
                         remap.cast_mut(),
                         check.cast_mut(),

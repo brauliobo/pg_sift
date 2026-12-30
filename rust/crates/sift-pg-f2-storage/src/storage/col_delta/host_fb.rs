@@ -14,7 +14,7 @@ use crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_get;
 use crate::host::sift_col_shred_reset_keys;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, HostTransactionStage, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel, HostTransactionStage};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
 pub unsafe extern "C" fn sift_rs_cd_host_filter_vis(
@@ -254,8 +254,7 @@ struct RestoreGuard {
 impl Drop for RestoreGuard {
     fn drop(&mut self) {
         if !self.rc.is_null() {
-            let mut eb = SiftErrBuf::default();
-            let _ = unsafe { sift_cd_pg_restore_close_try(self.rc, &mut eb) };
+            let _ = unsafe { sift_pg_base::host_result!(sift_cd_pg_restore_close_try(self.rc)) };
             self.rc = ptr::null_mut();
         }
     }

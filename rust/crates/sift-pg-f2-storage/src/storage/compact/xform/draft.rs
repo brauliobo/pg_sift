@@ -17,23 +17,24 @@ pub(crate) unsafe fn write_draft_build_out(
     built: &DraftBuildOut,
 ) -> Result<(), SiftError> {
     unsafe {
-        (*d).populated = true;
-        (*d).part_id = part_id;
-        (*d).flags = built.flags;
-        (*d).nsrc = built.srcs.len() as u32;
-        (*d).nout = built.outs.len() as u32;
-        (*d).nruns = built.runs.len() as u32;
-        (*d).nstates = built.states.len() as u32;
-        (*d).ndicts = built.dicts.len() as u32;
-        (*d).ncodes = built.codes.len() as u32;
-        (*d).ncol_digests = built.col_digests.len() as u32;
-        (*d).srcs = pg_dup_slice(&built.srcs)?.cast();
-        (*d).outs = pg_dup_slice(&built.outs)?.cast();
-        (*d).runs = pg_dup_slice(&built.runs)?.cast();
-        (*d).states = pg_dup_slice(&built.states)?.cast();
-        (*d).dicts = pg_dup_slice(&built.dicts)?.cast();
-        (*d).codes = pg_dup_slice(&built.codes)?;
-        (*d).col_digests = pg_dup_slice(&built.col_digests)?.cast();
+        let d = &mut *d;
+        d.populated = true;
+        d.part_id = part_id;
+        d.flags = built.flags;
+        d.nsrc = built.srcs.len() as u32;
+        d.nout = built.outs.len() as u32;
+        d.nruns = built.runs.len() as u32;
+        d.nstates = built.states.len() as u32;
+        d.ndicts = built.dicts.len() as u32;
+        d.ncodes = built.codes.len() as u32;
+        d.ncol_digests = built.col_digests.len() as u32;
+        d.srcs = pg_dup_slice(&built.srcs)?.cast();
+        d.outs = pg_dup_slice(&built.outs)?.cast();
+        d.runs = pg_dup_slice(&built.runs)?.cast();
+        d.states = pg_dup_slice(&built.states)?.cast();
+        d.dicts = pg_dup_slice(&built.dicts)?.cast();
+        d.codes = pg_dup_slice(&built.codes)?;
+        d.col_digests = pg_dup_slice(&built.col_digests)?.cast();
     }
     Ok(())
 }

@@ -821,7 +821,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                     is_derived,
                     m.failures_consec,
                     m.maint_errcode,
-                    m.maint_errmsg.as_ptr().cast_mut().cast(),
+                    crate::host::input_ptr(m.maint_errmsg.as_ptr()),
                     &mut parts_out,
                     &mut slabs_out,
                     &mut retry_out,

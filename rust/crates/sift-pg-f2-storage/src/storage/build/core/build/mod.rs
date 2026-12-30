@@ -4,7 +4,6 @@ mod run;
 pub(crate) use self::run::build_sample_plan;
 use self::run::{build_ranges, flush_stage_work, serial_end, write_run};
 pub use self::run::{sift_r3_build_cb, sift_r3_build_sample_row};
-use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{CColIn, CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::core::commit::{
@@ -34,7 +33,7 @@ use crate::f2::storage::codec::p1::{
     CF2Rel, sift_r3_p1_build_shared_codecs, sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os,
 };
 use crate::f2::storage::common::{
-    MAX_ALLOC_SIZE, corrupt_err, err_from_buf, scope_alloc, scope_free, status_from_eb,
+    MAX_ALLOC_SIZE, corrupt_err, host_realloc, scope_alloc, scope_free,
 };
 use crate::f2::storage::granule::part::write_abi::SIFT_PART_FLAG_BUILT;
 use crate::f2::storage::l0::rowbuf::{
@@ -131,21 +130,6 @@ pub struct CBuildSample {
     pub inversions: c_int,
     pub boundary_inversion: bool,
     pub last: [u8; SIFT_BOUND_BYTES],
-}
-#[inline]
-pub(crate) fn run_status(
-    err: *mut SiftErrBuf,
-    f: impl FnOnce() -> Result<(), SiftError>,
-) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || f()) }
-}
-#[inline]
-pub(crate) fn check_host(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
-    if st == SiftStatus::Ok {
-        Ok(())
-    } else {
-        Err(err_from_buf(st, eb))
-    }
 }
 /* Additional field accessors on CBuildPtr (offsets verified in probe_w11) */
 #[inline]

@@ -1,6 +1,5 @@
 mod exports;
 pub use self::exports::{sift_r3_part_stream_abort, sift_r3_part_stream_finish};
-use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartBuf, CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::build::core::stream_write::stream_flush_granule_impl;
@@ -20,7 +19,7 @@ use crate::f2::storage::build::stream::{
     sift_r3_saux_meta_minor, sift_r3_stream_point_finish, sift_r3_stream_skip_finish,
 };
 use crate::f2::storage::common::{
-    err_from_buf, maxalign_u64, scope_alloc, scope_alloc_huge, scope_free, status_from_eb,
+    host_realloc, maxalign_u64, scope_alloc, scope_alloc_huge, scope_free,
 };
 use crate::f2::storage::granule::enc::sb_init;
 use crate::f2::storage::granule::part::write_abi::{
@@ -49,7 +48,6 @@ pub(crate) unsafe fn stream_emit_page_impl(
     remaining_pages: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         if *w.cur_ext_blk() == (*w.cur_ext()).nblocks {
             if !(*w.bulk_run()).is_null() {
                 sift_r3_bs_bulk_run_end_try(*w.bulk_run())?;
@@ -72,12 +70,7 @@ pub(crate) unsafe fn stream_emit_page_impl(
                 let new_cap = (*w.ext_cap() * 2).max(16);
                 let bytes = (new_cap as usize) * core::mem::size_of::<CExtent>();
                 let p = if !(*w.extents()).is_null() {
-                    let q =
-                        sift_host_realloc((*w.extents()).cast(), ptr::null_mut(), bytes, &mut eb);
-                    if q.is_null() {
-                        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-                    }
-                    q.cast::<CExtent>()
+                    host_realloc((*w.extents()).cast(), bytes)?.cast::<CExtent>()
                 } else {
                     scope_alloc(bytes, false)?.cast::<CExtent>()
                 };

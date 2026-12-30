@@ -121,7 +121,7 @@ pub unsafe fn sift_r3_stg_host_holds_in(
     let mut r = BuildRuntime {
         kind: 1,
         mode: 12,
-        state: st.cast_mut().cast(),
+        state: crate::host::input_ptr(st),
         value: lo,
         size: hi,
         ..Default::default()
@@ -161,7 +161,7 @@ pub unsafe fn sift_r3_stg_alloc_new_try(
                     kind: 3,
                     mode: 4,
                     relation: cx.cast(),
-                    rows: spec_raw.cast_mut().cast(),
+                    rows: crate::host::input_ptr(spec_raw),
                     page: (st.add(STG_SPEC)).cast(),
                     ..Default::default()
                 };
@@ -440,12 +440,12 @@ pub unsafe fn sift_r3_sf_post_part_flushed_try(
         r1.page = store.cast();
         r1.flush_result()?;
         let mut r2 = StageRows {
-            rows: subs.cast_mut().cast(),
+            rows: crate::host::input_ptr(subs),
             ..StageRows::new(3, 2, rel)
         };
         r2.result_code = i32::from(comp);
         r2.count = nruns;
-        r2.page = cnts.cast_mut().cast();
+        r2.page = crate::host::input_ptr(cnts);
         r2.flush_result()
     }
 }
@@ -470,7 +470,7 @@ pub unsafe fn sift_r3_sf_note_flushes_try(
 ) -> Result<(), SiftError> {
     let mut r = StageRows {
         result_code: n,
-        rows: entries.cast_mut().cast(),
+        rows: crate::host::input_ptr(entries),
         ..StageRows::new(3, 3, rel)
     };
     unsafe { r.flush_result() }

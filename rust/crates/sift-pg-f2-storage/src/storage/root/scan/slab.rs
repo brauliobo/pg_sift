@@ -185,7 +185,7 @@ pub(super) unsafe fn slab_build_part_rs(
             let part_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 f2e_slab_part(
                     rel,
-                    spec.cast_mut().cast(),
+                    crate::host::input_ptr(spec),
                     use_rb.cast(),
                     d_out.cast(),
                     part_id as u32,

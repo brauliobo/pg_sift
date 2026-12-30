@@ -12,8 +12,9 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = false;
-        let hblk = (*part).header_blk;
-        let pgen = (*part).hdr.part_gen;
+        let desc = &*part;
+        let hblk = desc.header_blk;
+        let pgen = desc.hdr.part_gen;
         if crate::f2::storage::compact::runner::xform_rcache_api::rcache_lookup_part_try(
             rel, hblk, pgen, rv_out,
         )? {
@@ -31,16 +32,15 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
                 eb,
             )
         })?;
-        if !raw.is_null() {
-            if crate::f2::storage::compact::runner::xform_rcache_api::parse_root_bytes_try(
-                raw.cast(),
-                len,
-                rv_out,
-            )? {
-                *ok_out = true;
-            } else {
-                crate::f2::storage::abi::base::pg_free(raw);
-            }
+        if !raw.is_null()
+            && let Some(view) =
+                crate::f2::storage::compact::runner::xform_rcache_api::parse_root_bytes_try(
+                    raw.cast(),
+                    len,
+                )?
+        {
+            *rv_out = view;
+            *ok_out = true;
         }
         Ok(())
     }
@@ -52,12 +52,9 @@ pub(super) unsafe fn tail_fsm_u64(
     a: u64,
     b: u64,
 ) -> Result<u64, sift_host::SiftError> {
-    let (mut out, mut eb) = (0u64, SiftErrBuf::default());
-    let st = unsafe {
-        sift_f2s3_tail_fsm_action_try(rel, action, a, b, &mut out, core::ptr::null_mut(), &mut eb)
-    };
-    crate::f2::storage::common::check_eb(st, &eb)?;
-    Ok(out)
+    sift_pg_base::guard::host_out(0, |out, err| unsafe {
+        sift_f2s3_tail_fsm_action_try(rel, action, a, b, out, core::ptr::null_mut(), err)
+    })
 }
 unsafe extern "C" {
     pub fn sift_f2s3_tail_compact_pref_try(

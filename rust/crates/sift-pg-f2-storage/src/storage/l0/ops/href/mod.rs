@@ -14,10 +14,10 @@ use crate::f2::storage::l0::ops::shard_dir::{
 };
 use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
 use crate::f2::storage::l0::ops::{
-    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_GC_APPLIED, SIFT_L0_HOT,
-    SIFT_L0_NOT_HOT, SIFT_L0_REFUSED, SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_HEAPREF,
-    SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, SIFT_L0_SLAB_SHARD_DIR,
-    SIFT_PT_L0_SLAB, SIZEOF_L0_SLAB_HDR, sift_r3_l0_hot_is_dir_try, sift_r3_l0_part_lock_release,
+    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_GC_APPLIED, SIFT_L0_HOT, SIFT_L0_NOT_HOT,
+    SIFT_L0_REFUSED, SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_MAGIC,
+    SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, SIFT_L0_SLAB_SHARD_DIR, SIFT_PT_L0_SLAB,
+    SIZEOF_L0_SLAB_HDR, sift_r3_l0_hot_is_dir_try, sift_r3_l0_part_lock_release,
 };
 use crate::f2::storage::l0::uniq::{CL0HeapRef, CRelFileLocator, SIFT_L0_HEAPREF_CAP};
 use crate::f2::storage::part::base::format_abi::{
@@ -113,8 +113,8 @@ pub(crate) fn sift_r3_l0h_hot_result(hot: u32, out: &mut c_int) -> bool {
 }
 #[inline]
 pub fn href_room(pg: *const c_char) -> u32 {
-    let sl = unsafe { sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>() };
-    let prows = unsafe { (*sl).page_rows } as u32;
+    let sl = unsafe { &*sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>() };
+    let prows = u32::from(sl.page_rows);
     (SIFT_L0_HEAPREF_CAP as u32).saturating_sub(prows)
 }
 pub fn href_verify(pg: *const c_char) -> Option<&'static core::ffi::CStr> {
@@ -125,22 +125,23 @@ pub fn href_verify(pg: *const c_char) -> Option<&'static core::ffi::CStr> {
         let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>();
         let used = sift_r3_pf_page_get_used(pg);
         let ptype = sift_r3_pf_page_opaque_type(pg);
-        let magic = (*sl).magic;
+        let header = &*sl;
+        let magic = header.magic;
         if ptype != SIFT_PT_L0_SLAB || used < SIZEOF_L0_SLAB_HDR || magic != SIFT_L0_SLAB_MAGIC {
             return Some(c"the page is not a slab page");
         }
-        let flags = (*sl).flags;
+        let flags = header.flags;
         if (flags & (SIFT_L0_SLAB_HEAPREF | SIFT_L0_SLAB_REV | SIFT_L0_SLAB_SHARD_DIR))
             != (SIFT_L0_SLAB_HEAPREF | SIFT_L0_SLAB_REV)
         {
             return Some(c"the page is not a heap-reference page of a reverse chain");
         }
-        let prows = ((*sl).page_rows) as u32;
+        let prows = (header.page_rows) as u32;
         if prows > SIFT_L0_HEAPREF_CAP as u32 || used != SIZEOF_L0_SLAB_HDR + prows * 12 {
             return Some(c"the references of the page do not end where pd_lower says");
         }
         let sealed = (flags & SIFT_L0_SLAB_SEALED) != 0;
-        let crc = (*sl).crc32c;
+        let crc = header.crc32c;
         if sealed {
             if (flags & SIFT_L0_SLAB_NOCRC_OPEN) != 0 || !sift_r3_pf_page_sum_ok(pg) {
                 return Some(c"the checksum of the sealed page is wrong");
@@ -165,14 +166,15 @@ pub unsafe fn sift_l0_href_fxid(xid: u32) -> u64 {
 pub unsafe fn sift_l0_href_format(pg: *mut c_char, prev: u32, chain_pages: u16, chain_rows: u32) {
     unsafe {
         let sl = sift_r3_pf_page_data(pg).cast::<L0SlabPageHeader>();
-        *sl = Default::default();
-        (*sl).magic = SIFT_L0_SLAB_MAGIC;
-        (*sl).flags = SIFT_L0_SLAB_REV | SIFT_L0_SLAB_HEAPREF | SIFT_L0_SLAB_NOCRC_OPEN;
-        (*sl).link_blk = prev;
-        (*sl).chain_pages = chain_pages;
-        (*sl).chain_rows = chain_rows;
-        (*sl).min_xid = 0;
-        (*sl).max_xid = 0;
+        sl.write(Default::default());
+        let sl = &mut *sl;
+        sl.magic = SIFT_L0_SLAB_MAGIC;
+        sl.flags = SIFT_L0_SLAB_REV | SIFT_L0_SLAB_HEAPREF | SIFT_L0_SLAB_NOCRC_OPEN;
+        sl.link_blk = prev;
+        sl.chain_pages = chain_pages;
+        sl.chain_rows = chain_rows;
+        sl.min_xid = 0;
+        sl.max_xid = 0;
         sift_r3_pf_page_set_used(pg, SIZEOF_L0_SLAB_HDR);
     }
 }
@@ -180,7 +182,7 @@ pub unsafe fn sift_l0_href_add(pg: *mut c_char, refs: *const CL0HeapRef, k: u32)
     unsafe {
         let sl = sift_r3_pf_page_data(pg).cast::<L0SlabPageHeader>();
         let next = sift_r3_l0h_next_fxid();
-        let prows = ((*sl).page_rows) as usize;
+        let prows = usize::from((&*sl).page_rows);
         let dst = sl.add(1).cast::<CL0HeapRef>().add(prows);
         sift_pg_base::guard::copy_opt(refs, dst, k as usize);
         let mut lo = 0u64;
@@ -198,22 +200,23 @@ pub unsafe fn sift_l0_href_add(pg: *mut c_char, refs: *const CL0HeapRef, k: u32)
                 hi = f;
             }
         }
-        if lo != 0 && ((*sl).min_xid == 0 || lo < (*sl).min_xid) {
-            (*sl).min_xid = lo;
+        let sl = &mut *sl;
+        if lo != 0 && (sl.min_xid == 0 || lo < sl.min_xid) {
+            sl.min_xid = lo;
         }
-        if hi != 0 && ((*sl).max_xid == 0 || hi > (*sl).max_xid) {
-            (*sl).max_xid = hi;
+        if hi != 0 && (sl.max_xid == 0 || hi > sl.max_xid) {
+            sl.max_xid = hi;
         }
         let new_prows = (prows as u32) + k;
-        (*sl).page_rows = new_prows as u16;
-        (*sl).chain_rows += k;
+        sl.page_rows = new_prows as u16;
+        sl.chain_rows += k;
         sift_r3_pf_page_set_used(pg, SIZEOF_L0_SLAB_HDR + new_prows * 12);
     }
 }
 pub unsafe fn sift_l0_href_seal(pg: *mut c_char) {
     unsafe {
-        let sl = sift_r3_pf_page_data(pg).cast::<L0SlabPageHeader>();
-        (*sl).flags = ((*sl).flags | SIFT_L0_SLAB_SEALED) & !SIFT_L0_SLAB_NOCRC_OPEN;
+        let sl = &mut *sift_r3_pf_page_data(pg).cast::<L0SlabPageHeader>();
+        sl.flags = (sl.flags | SIFT_L0_SLAB_SEALED) & !SIFT_L0_SLAB_NOCRC_OPEN;
         sift_r3_pf_page_seal(pg);
     }
 }
@@ -246,10 +249,10 @@ pub unsafe fn sift_r3_l0_href_chain_append(
     unsafe {
         while n > 0 {
             let pg_r = sift_r3_l0h_io_rdlock_try(io, tail, SIFT_PT_L0_SLAB)?;
-            let sl = sift_r3_pf_page_data(pg_r.cast_mut()).cast::<L0SlabPageHeader>();
-            let tail_sealed = (((*sl).flags) & SIFT_L0_SLAB_SEALED) != 0;
-            let mut prev_pages = (*sl).chain_pages;
-            let mut prev_rows = (*sl).chain_rows;
+            let sl = &*sift_r3_pf_page_data(pg_r.cast_mut()).cast::<L0SlabPageHeader>();
+            let tail_sealed = ((sl.flags) & SIFT_L0_SLAB_SEALED) != 0;
+            let mut prev_pages = sl.chain_pages;
+            let mut prev_rows = sl.chain_rows;
             let room = if tail_sealed { 0 } else { href_room(pg_r) };
             sift_r3_l0h_io_rdunlock(io, tail);
             let nfresh = if n <= room {
@@ -281,9 +284,9 @@ pub unsafe fn sift_r3_l0_href_chain_append(
                 let np = sift_r3_l0h_io_rec_page_try(io, nb, SIFT_PT_L0_SLAB, true)?;
                 if !last.is_null() {
                     sift_l0_href_seal(last);
-                    let lsl = sift_r3_pf_page_data(last).cast::<L0SlabPageHeader>();
-                    prev_pages = (*lsl).chain_pages;
-                    prev_rows = (*lsl).chain_rows;
+                    let lsl = &*sift_r3_pf_page_data(last).cast::<L0SlabPageHeader>();
+                    prev_pages = lsl.chain_pages;
+                    prev_rows = lsl.chain_rows;
                 }
                 sift_l0_href_format(np, last_blk, prev_pages + 1, prev_rows);
                 let take = n.min(SIFT_L0_HEAPREF_CAP as u32);

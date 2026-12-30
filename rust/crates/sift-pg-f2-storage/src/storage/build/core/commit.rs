@@ -1,4 +1,3 @@
-use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
 use crate::f2::storage::build::core::stream_finish::part_stream_release_parts_impl;
 use crate::f2::storage::build::core::{
@@ -11,13 +10,11 @@ use crate::f2::storage::build::core::{
     sift_r3_bs_manifest_commit_many_try, sift_r3_bs_needs_unique_sort_try,
     sift_r3_bs_shred_reset_keys_try,
 };
-use crate::f2::storage::common::{
-    err_from_buf, mcxt_alloc, scope_alloc, scope_free, status_from_eb,
-};
+use crate::f2::storage::common::{host_realloc, mcxt_alloc, scope_alloc, scope_free};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{Ordering, fence};
-use sift_abi::{HostF2Build, PgDsaArea, SiftErrBuf, SiftStatus};
+use sift_abi::{HostF2Build, PgDsaArea};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 unsafe fn range_reserve(
@@ -27,7 +24,7 @@ unsafe fn range_reserve(
     cap: &mut usize,
     used: usize,
     need: usize,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut u8, SiftError> {
     unsafe {
         if need > *cap {
             let bytes = sift_r3_bs_alloc_grow_try(*cap, need)?;
@@ -43,14 +40,9 @@ unsafe fn range_reserve(
                 }
                 *ref_slot = next;
             } else {
-                let mut eb = SiftErrBuf::default();
                 let cur = *ref_slot as *mut u8;
                 let p = if !cur.is_null() {
-                    let q = sift_host_realloc(cur, ptr::null_mut(), bytes, &mut eb);
-                    if q.is_null() {
-                        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-                    }
-                    q
+                    host_realloc(cur, bytes)?
                 } else {
                     mcxt_alloc(bs.cx(), bytes, false)?
                 };
@@ -59,37 +51,37 @@ unsafe fn range_reserve(
             *cap = bytes;
         }
         if !dsa.is_null() {
-            Ok(sift_r3_bs_dsa_get_address(dsa, *ref_slot))
+            Ok(sift_r3_bs_dsa_get_address(dsa, *ref_slot).cast())
         } else {
-            Ok((*ref_slot as *mut u8).cast())
+            Ok(*ref_slot as *mut u8)
         }
     }
 }
-unsafe fn range_parts(out: *const CBuildRangeOut, dsa: *mut PgDsaArea) -> *const CPartDesc {
+unsafe fn range_parts(out: &CBuildRangeOut, dsa: *mut PgDsaArea) -> *const CPartDesc {
     unsafe {
-        if (*out).nparts == 1 {
-            &(*out).desc as *const CPartDesc
+        if out.nparts == 1 {
+            &out.desc as *const CPartDesc
         } else if !dsa.is_null() {
-            sift_r3_bs_dsa_get_address(dsa, (*out).parts_ref).cast::<CPartDesc>()
+            sift_r3_bs_dsa_get_address(dsa, out.parts_ref).cast::<CPartDesc>()
         } else {
-            (*out).parts_ref as *const CPartDesc
+            out.parts_ref as *const CPartDesc
         }
     }
 }
-unsafe fn range_free(out: *mut CBuildRangeOut, dsa: *mut PgDsaArea) -> Result<(), SiftError> {
+unsafe fn range_free(out: &mut CBuildRangeOut, dsa: *mut PgDsaArea) -> Result<(), SiftError> {
     unsafe {
-        if (*out).parts_cap != 0 {
+        if out.parts_cap != 0 {
             if !dsa.is_null() {
-                sift_r3_bs_dsa_free_try(dsa, (*out).parts_ref)?;
+                sift_r3_bs_dsa_free_try(dsa, out.parts_ref)?;
             } else {
-                scope_free((*out).parts_ref as *mut u8);
+                scope_free(out.parts_ref as *mut u8);
             }
         }
-        if (*out).dels_cap != 0 {
+        if out.dels_cap != 0 {
             if !dsa.is_null() {
-                sift_r3_bs_dsa_free_try(dsa, (*out).dels_ref)?;
+                sift_r3_bs_dsa_free_try(dsa, out.dels_ref)?;
             } else {
-                scope_free((*out).dels_ref as *mut u8);
+                scope_free(out.dels_ref as *mut u8);
             }
         }
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -209,7 +201,7 @@ pub unsafe fn sift_r3_f2_build_stage_begin(
 }
 pub unsafe fn sift_r3_f2_build_stage_p1_summary(bs: *const HostF2Build) -> *mut c_void {
     unsafe {
-        let st = *CBuildPtr(bs.cast_mut().cast()).stage();
+        let st = *CBuildPtr(crate::host::input_ptr(bs)).stage();
         if st.is_null() {
             ptr::null_mut()
         } else {
@@ -233,7 +225,7 @@ pub unsafe fn sift_r3_f2_build_stage_plan_claims(
     claims: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let st = *CBuildPtr(bs.cast_mut().cast()).stage();
+        let st = *CBuildPtr(crate::host::input_ptr(bs)).stage();
         crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_plan_claims(
             st.cast(),
             claims.cast(),
@@ -279,13 +271,13 @@ pub unsafe fn sift_r3_f2_build_stage_end(bs: *mut HostF2Build) -> Result<(), Sif
     }
 }
 pub unsafe fn sift_r3_f2_build_index(bs: *const HostF2Build) -> *mut c_void {
-    unsafe { CBuildPtr(bs.cast_mut().cast()).index() }
+    unsafe { CBuildPtr(crate::host::input_ptr(bs)).index() }
 }
 pub unsafe fn sift_r3_f2_build_rel(bs: *const HostF2Build) -> *const c_void {
-    unsafe { CBuildPtr(bs.cast_mut().cast()).f().cast() }
+    unsafe { CBuildPtr(crate::host::input_ptr(bs)).f().cast() }
 }
 pub unsafe fn sift_r3_f2_build_part_id(bs: *const HostF2Build, range: c_int) -> u64 {
-    unsafe { (*(*CBuildPtr(bs.cast_mut().cast()).splits()).add(range as usize)).id }
+    unsafe { (*(*CBuildPtr(crate::host::input_ptr(bs)).splits()).add(range as usize)).id }
 }
 pub unsafe fn sift_r3_f2_build_record_part(
     bs: *mut HostF2Build,
@@ -305,47 +297,48 @@ pub unsafe fn sift_r3_f2_build_record_part(
             let pid = (*(*b.splits()).add(range as usize)).id;
             sift_r3_bs_fuse_part_try(fuse, range, pid, desc)?;
         }
+        let out = &mut *out;
         if nended > 0 {
-            let used = ((*out).ndels as usize) * core::mem::size_of::<CPendDelRec>();
+            let used = (out.ndels as usize) * core::mem::size_of::<CPendDelRec>();
             let bytes = (nended as usize) * core::mem::size_of::<CPendDelRec>();
             let dels = range_reserve(
                 b,
                 dsa,
-                &mut (*out).dels_ref,
-                &mut (*out).dels_cap,
+                &mut out.dels_ref,
+                &mut out.dels_cap,
                 used,
                 used + bytes,
             )?
             .cast::<CPendDelRec>();
             sift_pg_base::guard::copy_opt(
                 ended,
-                dels.add((*out).ndels as usize),
+                dels.add(out.ndels as usize),
                 nended.max(0) as usize,
             );
-            (*out).ndels += nended;
+            out.ndels += nended;
         }
-        if (*out).nparts == 0 {
-            (*out).desc = *desc;
+        if out.nparts == 0 {
+            out.desc = *desc;
         } else {
             let sz = core::mem::size_of::<CPartDesc>();
-            let used = ((*out).nparts as usize) * sz;
+            let used = (out.nparts as usize) * sz;
             let parts = range_reserve(
                 b,
                 dsa,
-                &mut (*out).parts_ref,
-                &mut (*out).parts_cap,
+                &mut out.parts_ref,
+                &mut out.parts_cap,
                 used,
                 used + sz,
             )?
             .cast::<CPartDesc>();
-            if (*out).nparts == 1 {
-                *parts = (*out).desc;
+            if out.nparts == 1 {
+                *parts = out.desc;
             }
-            *parts.add((*out).nparts as usize) = *desc;
+            parts.add(out.nparts as usize).write(*desc);
         }
-        (*out).nparts += 1;
+        out.nparts += 1;
         fence(Ordering::Release);
-        (*out).has_part = true;
+        out.has_part = true;
         sift_r3_bs_count_stream_part();
         *b.parts_written() += 1;
         Ok(())
@@ -444,14 +437,14 @@ pub unsafe fn sift_r3_f2_build_abort_ranged(bs: *mut HostF2Build) -> Result<(), 
         );
         let ranges = *b.ranges();
         for r in 0..ranges as usize {
-            let out = (*b.range_out()).add(r);
-            if (*out).has_part {
+            let out = &mut *(*b.range_out()).add(r);
+            if out.has_part {
                 let pid = (*(*b.splits()).add(r)).id;
                 part_stream_release_parts_impl(
                     b.index().cast(),
                     pid,
                     range_parts(out, dsa),
-                    (*out).nparts,
+                    out.nparts,
                 );
             }
             range_free(out, dsa)?;
@@ -474,8 +467,8 @@ pub unsafe fn sift_r3_f2_build_commit_ranged(bs: *mut HostF2Build) -> Result<boo
             .cast::<CManifestEdit>();
         let mut nedits: c_int = 0;
         for r in 0..ranges {
-            let out = (*b.range_out()).add(r);
-            if !(*out).has_part {
+            let out = &*(*b.range_out()).add(r);
+            if !out.has_part {
                 continue;
             }
             let sp = &*(*b.splits()).add(r);
@@ -483,7 +476,7 @@ pub unsafe fn sift_r3_f2_build_commit_ranged(bs: *mut HostF2Build) -> Result<boo
             e.part_id = sp.id;
             e.key_lo = sp.lo.as_ptr();
             e.add_parts = range_parts(out, dsa);
-            e.nadd = (*out).nparts;
+            e.nadd = out.nparts;
             nedits += 1;
         }
         if nedits > 0 {
@@ -496,13 +489,13 @@ pub unsafe fn sift_r3_f2_build_commit_ranged(bs: *mut HostF2Build) -> Result<boo
         scope_free(edits);
         let spec = f2rel_spec(b.f());
         for r in 0..ranges {
-            let out = (*b.range_out()).add(r);
-            if (*out).ndels > 0 {
+            let out = &mut *(*b.range_out()).add(r);
+            if out.ndels > 0 {
                 let sp = &*(*b.splits()).add(r);
                 let recs = if !dsa.is_null() {
-                    sift_r3_bs_dsa_get_address(dsa, (*out).dels_ref).cast::<CPendDelRec>()
+                    sift_r3_bs_dsa_get_address(dsa, out.dels_ref).cast::<CPendDelRec>()
                 } else {
-                    (*out).dels_ref as *const CPendDelRec
+                    out.dels_ref as *const CPendDelRec
                 };
                 let mut blk = 0u32;
                 crate::f2::storage::l0::del::route_slab::sift_r3_del_route(
@@ -510,7 +503,7 @@ pub unsafe fn sift_r3_f2_build_commit_ranged(bs: *mut HostF2Build) -> Result<boo
                     sp.id,
                     sp.lo.as_ptr(),
                     recs,
-                    (*out).ndels,
+                    out.ndels,
                     spec.cast(),
                     &mut blk,
                 )?;

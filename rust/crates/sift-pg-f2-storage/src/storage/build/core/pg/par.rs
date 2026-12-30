@@ -317,8 +317,8 @@ pub unsafe fn sift_r3_par_fuse_par_leader_try(
         count: i32::from(concurrent),
         index: fs.cast(),
         info: dsa.cast(),
-        state: splits.cast_mut().cast(),
-        slot: rout.cast_mut().cast(),
+        state: crate::host::input_ptr(splits),
+        slot: crate::host::input_ptr(rout),
         ..BuildIndex::new(4, 1, fz)
     };
     unsafe { r.parallel_result() }
@@ -419,7 +419,7 @@ pub unsafe fn sift_r3_st_buffile_create_fileset_try(
     name: *const c_char,
 ) -> Result<*mut HostBufFile, SiftError> {
     let mut r = BuildIndex {
-        index: name.cast_mut().cast(),
+        index: crate::host::input_ptr(name),
         ..BuildIndex::new(5, 0, fs)
     };
     unsafe { r.parallel_result()? };
@@ -431,7 +431,7 @@ pub unsafe fn sift_r3_st_buffile_open_fileset_try(
     out: &mut *mut HostBufFile,
 ) -> Result<(), sift_host::SiftError> {
     let mut r = BuildIndex {
-        index: name.cast_mut().cast(),
+        index: crate::host::input_ptr(name),
         ..BuildIndex::new(5, 1, fs)
     };
     unsafe { r.parallel_result() }?;
@@ -443,7 +443,7 @@ pub unsafe fn sift_r3_st_buffile_delete_fileset_try(
     name: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     let mut r = BuildIndex {
-        index: name.cast_mut().cast(),
+        index: crate::host::input_ptr(name),
         ..BuildIndex::new(5, 2, fs)
     };
     unsafe { r.parallel_result() }

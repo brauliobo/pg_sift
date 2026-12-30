@@ -631,8 +631,8 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                 if w.vm.mvcc && tid_max != 0 {
                     let mut pr = ColumnProjection {
                         index: (w.vm.guard.as_mut_ptr()).cast(),
-                        predicate: e.cast_mut().cast(),
-                        context: d.cast_mut().cast(),
+                        predicate: crate::host::input_ptr(e),
+                        context: crate::host::input_ptr(d),
                         ..ColumnProjection::new(5, 1, rel)
                     };
                     pr.buffer_result()?;
@@ -673,8 +673,8 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                 let mut cr = ColumnProjection {
                     kind: 4,
                     relation: rel.cast(),
-                    index: e.cast_mut().cast(),
-                    predicate: tv.cast_mut().cast(),
+                    index: crate::host::input_ptr(e),
+                    predicate: crate::host::input_ptr(tv),
                     context: q.snap.cast(),
                     value: pp.part_gen(),
                     size: plan_manifest_ver(w.view),

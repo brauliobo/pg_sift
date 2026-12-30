@@ -18,14 +18,14 @@ use crate::f2::storage::col_delta::{
     sift_cd_pg_misc_hook, sift_cd_pg_rel_info, sift_cd_pg_stage_action_try,
     sift_cd_pg_stage_fields, sift_cd_pg_stage_upd_prep_try,
 };
-use crate::f2::storage::common::{err_from_buf, pg_alloc_in};
+use crate::f2::storage::common::pg_alloc_in;
 use crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref;
 use crate::f2::storage::l0::ops::sift_r3_stage_cancel_tid;
 use crate::f2::storage::part::prune::sift_f2_key_partitions;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicI64, Ordering};
-use sift_abi::{HostRel, HostTransactionStage, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostTransactionStage};
 use sift_f2_agg::col_delta::srv_validate::CdTxnStageCache;
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
@@ -67,21 +67,20 @@ unsafe fn stage_cache_box_of(
         let b = pg_alloc_in(top_cx, core::mem::size_of::<StageCacheBox>(), true)?
             .cast::<StageCacheBox>();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(top_cx);
-        let mut vcx = ptr::null_mut();
-        let mut veb = SiftErrBuf::default();
-        let vst = crate::f2::storage::root::check::prims::sift_f2s3_chk_mcxt_create_try(
-            c"sift f2 visit".as_ptr(),
-            &mut vcx,
-            &mut veb,
-        );
+        let vcx = sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| {
+            crate::f2::storage::root::check::prims::sift_f2s3_chk_mcxt_create_try(
+                c"sift f2 visit".as_ptr(),
+                out,
+                err,
+            )
+        })?;
         drop(_mcxt);
-        if vst != SiftStatus::Ok {
-            return Err(err_from_buf(vst, &veb));
-        }
         let (inner, own) = sift_pg_base::pg::mcxt::pg_own_box(top_cx, CdTxnStageCache::new())?;
-        (*b).inner = inner;
-        (*b).own = own;
-        (*b).visit_cx = vcx;
+        b.write(StageCacheBox {
+            inner,
+            own,
+            visit_cx: vcx,
+        });
         sift_cd_pg_stage_fields(
             st,
             true,

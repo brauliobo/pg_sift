@@ -335,7 +335,7 @@ pub(crate) unsafe fn load_pred_chunks_impl(
             let mut mop = CScanOp {
                 schema,
                 k: p.col,
-                p0: core::ptr::from_ref(p).cast_mut().cast(),
+                p0: crate::host::input_ptr(core::ptr::from_ref(p)),
                 ..Default::default()
             };
             sift_scan_pg_misc_cb(5, &mut mop);

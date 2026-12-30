@@ -22,6 +22,7 @@ use sift_abi::col::{
     SIFT_COLT_NUMERIC, SIFT_COLTAG_ARRAY, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING,
 };
 use sift_abi::format::SIFT_GRANULE_ROWS;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 static SIFT_ALL_VALID_ZEROES: [bool; SIFT_GRANULE_ROWS] = [false; SIFT_GRANULE_ROWS];
 static SIFT_ZERO_TAGS: [u8; SIFT_GRANULE_ROWS] = [0u8; SIFT_GRANULE_ROWS];
@@ -214,8 +215,9 @@ pub unsafe extern "C" fn sift_f2_decode_payloads(
         } else {
             ptr::null_mut()
         };
+        let cv = &mut *cv;
         let nexc = if n > 0 {
-            sift_f2rs_collect_exc_rows((*cv).isnull, (*cv).tag, n, rows)
+            sift_f2rs_collect_exc_rows(cv.isnull, cv.tag, n, rows)
         } else {
             0
         };
@@ -225,17 +227,20 @@ pub unsafe extern "C" fn sift_f2_decode_payloads(
             let mut er = CExcReader::default();
             xp = sift_alloc0((n as usize) * size_of::<*const c_char>()).cast::<*const c_char>();
             xl = sift_alloc0((n as usize) * size_of::<u32>()).cast::<u32>();
-            for i in 0..nexc as usize {
-                let row = *rows.add(i) as usize;
-                *xp.add(row) = sift_granule_exc_payload_in(v, c, row as i32, &mut er, xl.add(row));
+            let payloads = opt_slice_mut(xp, n as usize);
+            let lengths = opt_slice_mut(xl, n as usize);
+            for &row in opt_slice(rows, nexc as usize) {
+                let row = row as usize;
+                payloads[row] =
+                    sift_granule_exc_payload_in(v, c, row as i32, &mut er, &mut lengths[row]);
             }
             sift_exc_reader_close(&mut er);
         }
         if !rows.is_null() {
             sift_free(rows.cast());
         }
-        (*cv).xpay = xp.cast_const();
-        (*cv).xplen = xl.cast_const();
+        cv.xpay = xp.cast_const();
+        cv.xplen = xl.cast_const();
     }
 }
 #[cfg(feature = "testing")]
@@ -260,7 +265,7 @@ unsafe fn strs_view(
             let dc = sift_alloc(dc_bytes).cast::<u32>();
             let d = sift_alloc(size_of::<CGranuleDict>()).cast::<CGranuleDict>();
             if sift_granule_str_codes_cap(v, c, dc, cap as u32, nl, d) {
-                sift_pg_base::guard::opt_slice_mut(dc.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
+                opt_slice_mut(dc.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
                 cv.dcode = dc.cast_const();
                 cv.dict = d;
                 return;
@@ -279,7 +284,7 @@ unsafe fn strs_view(
             {
                 sift_granule_strs(v, c, sc);
             }
-            for (r, &cell) in sift_pg_base::guard::opt_slice(sc, nu).iter().enumerate() {
+            for (r, &cell) in opt_slice(sc, nu).iter().enumerate() {
                 *sp.add(r) = cell.p;
                 *sl.add(r) = cell.len;
                 *nl.add(r) = cell.isnull;
@@ -340,10 +345,25 @@ unsafe fn sparse_scalar_view<T: Copy>(
             sift_alloc(nru * size_of::<T>()).cast::<T>()
         };
         let dst = sift_alloc(nu * size_of::<T>() + SIFT_VEC_PAD).cast::<T>();
-        sift_pg_base::guard::opt_slice_mut(dst.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
+        opt_slice_mut(dst.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
         point_fn(v, c, rows, nrows as u16, sv, sn);
         scatter(rows, sv, nrows, dst, n);
         dst.cast_const()
+    }
+}
+
+fn scatter_strings(
+    rows: &[u16],
+    cells: &[CStrCell],
+    strings: &mut [*const c_char],
+    lengths: &mut [u32],
+    nulls: &mut [MaybeUninit<bool>],
+) {
+    for ((&row, cell), null) in rows.iter().zip(cells).zip(nulls) {
+        let r = usize::from(row);
+        strings[r] = cell.p;
+        lengths[r] = cell.len;
+        null.write(cell.isnull);
     }
 }
 
@@ -367,12 +387,12 @@ unsafe fn sparse_view(
         } else {
             sift_alloc(nru * size_of::<bool>()).cast::<bool>()
         };
-        let kind = (*cv).kind;
+        let kind = cv.kind;
         if kind == SIFT_CELL_INT {
-            (*cv).i = sparse_scalar_view(v, c, n, rows, nrows, sn, sift_granule_point_ints);
+            cv.i = sparse_scalar_view(v, c, n, rows, nrows, sn, sift_granule_point_ints);
         } else if kind == SIFT_CELL_F8 {
-            (*cv).f = sparse_scalar_view(v, c, n, rows, nrows, sn, sift_granule_point_f8);
-        } else if !codes || !sparse_codes(v, c, n, rows, nrows, sn, &mut *(cv)) {
+            cv.f = sparse_scalar_view(v, c, n, rows, nrows, sn, sift_granule_point_f8);
+        } else if !codes || !sparse_codes(v, c, n, rows, nrows, sn, cv) {
             #[cfg(feature = "testing")]
             note_str_view_alloc();
             let sv = sift_alloc(nru * size_of::<CStrCell>()).cast::<CStrCell>();
@@ -382,15 +402,15 @@ unsafe fn sparse_view(
             {
                 sift_granule_point_strs(v, c, rows, nrows as u16, sv);
             }
-            for j in 0..nru {
-                let r = usize::from(*rows.add(j));
-                let cell = *sv.add(j);
-                *sp.add(r) = cell.p;
-                *sl.add(r) = cell.len;
-                *sn.add(j) = cell.isnull;
-            }
-            (*cv).s = sp.cast_const();
-            (*cv).slen = sl.cast_const();
+            scatter_strings(
+                opt_slice(rows, nru),
+                opt_slice(sv, nru),
+                opt_slice_mut(sp, nu),
+                opt_slice_mut(sl, nu),
+                opt_slice_mut(sn.cast::<MaybeUninit<bool>>(), nru),
+            );
+            cv.s = sp.cast_const();
+            cv.slen = sl.cast_const();
         }
         if !nl.is_null() {
             scatter(rows, sn, nrows, nl, n);
@@ -446,12 +466,12 @@ unsafe fn decode_view(
             sparse_view(memo, v, c, n, codes, rows, nrows, nl, &mut cv);
         } else if cv.kind == SIFT_CELL_INT {
             let iv = sift_alloc(nu * size_of::<i64>() + SIFT_VEC_PAD).cast::<i64>();
-            sift_pg_base::guard::opt_slice_mut(iv.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
+            opt_slice_mut(iv.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
             sift_granule_ints(v, c, iv, nl);
             cv.i = iv.cast_const();
         } else if cv.kind == SIFT_CELL_F8 {
             let fv = sift_alloc(nu * size_of::<f64>() + SIFT_VEC_PAD).cast::<f64>();
-            sift_pg_base::guard::opt_slice_mut(fv.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
+            opt_slice_mut(fv.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
             sift_granule_f8(v, c, fv, nl);
             cv.f = fv.cast_const();
         } else {
@@ -479,17 +499,18 @@ unsafe fn decode_view(
 }
 pub unsafe extern "C" fn sift_f2_view_numeric_exception(cv: *const CColView, r: c_int) -> usize {
     unsafe {
+        let cv = &*cv;
         let ru = r as usize;
-        let len = if (*cv).xpay.is_null() {
+        let len = if cv.xpay.is_null() {
             0
         } else {
-            *(*cv).xplen.add(ru)
+            *cv.xplen.add(ru)
         };
-        if len == 0 && !(*cv).tag.is_null() && *(*cv).tag.add(ru) == SIFT_COLTAG_NUMBER {
+        if len == 0 && !cv.tag.is_null() && *cv.tag.add(ru) == SIFT_COLTAG_NUMBER {
             sift_f2d_view_fail_numeric_exc();
         }
         let pay = if len > 0 {
-            *(*cv).xpay.add(ru)
+            *cv.xpay.add(ru)
         } else {
             ptr::null()
         };
@@ -522,67 +543,77 @@ pub unsafe fn sift_f2_decode_elem_view(
         }
         let (nu, neu) = (n as usize, nelems as usize);
         let def = &*d;
-        let nl = if (*cv).isnull.is_null() {
+        let cv = &mut *cv;
+        let nl = if cv.isnull.is_null() {
             let tg = sift_alloc(nu).cast::<u8>();
             let nl_p = sift_alloc(nu).cast::<bool>();
-            sift_pg_base::guard::opt_slice_mut(nl_p, nu).fill(true);
-            (*cv).kind = cell_kind_of(def.store);
-            if (*cv).kind == SIFT_CELL_INT {
-                (*cv).i = sift_alloc0(nu * size_of::<i64>() + SIFT_VEC_PAD).cast::<i64>();
-            } else if (*cv).kind == SIFT_CELL_F8 {
-                (*cv).f = sift_alloc0(nu * size_of::<f64>() + SIFT_VEC_PAD).cast::<f64>();
+            opt_slice_mut(nl_p, nu).fill(true);
+            cv.kind = cell_kind_of(def.store);
+            if cv.kind == SIFT_CELL_INT {
+                cv.i = sift_alloc0(nu * size_of::<i64>() + SIFT_VEC_PAD).cast::<i64>();
+            } else if cv.kind == SIFT_CELL_F8 {
+                cv.f = sift_alloc0(nu * size_of::<f64>() + SIFT_VEC_PAD).cast::<f64>();
             } else {
-                (*cv).s = sift_alloc0(nu * size_of::<*const c_char>()).cast::<*const c_char>();
-                (*cv).slen = sift_alloc0(nu * size_of::<u32>()).cast::<u32>();
+                cv.s = sift_alloc0(nu * size_of::<*const c_char>()).cast::<*const c_char>();
+                cv.slen = sift_alloc0(nu * size_of::<u32>()).cast::<u32>();
             }
             sift_granule_tags(v, c, tg);
-            (*cv).isnull = nl_p.cast_const();
-            (*cv).tag = tg.cast_const();
+            cv.isnull = nl_p.cast_const();
+            cv.tag = tg.cast_const();
             nl_p
         } else {
-            (*cv).isnull.cast_mut()
+            cv.isnull.cast_mut()
         };
         let sn = sift_alloc(neu * size_of::<bool>()).cast::<bool>();
-        if (*cv).kind == SIFT_CELL_INT {
+        if cv.kind == SIFT_CELL_INT {
             let sv = sift_alloc(neu * size_of::<i64>()).cast::<i64>();
             sift_granule_point_ints(v, c, elems, nelems as u16, sv, sn);
-            scatter(elems, sv, nelems, (*cv).i.cast_mut(), n);
-        } else if (*cv).kind == SIFT_CELL_F8 {
+            scatter(elems, sv, nelems, cv.i.cast_mut(), n);
+        } else if cv.kind == SIFT_CELL_F8 {
             let sv = sift_alloc(neu * size_of::<f64>()).cast::<f64>();
             sift_granule_point_f8(v, c, elems, nelems as u16, sv, sn);
-            scatter(elems, sv, nelems, (*cv).f.cast_mut(), n);
+            scatter(elems, sv, nelems, cv.f.cast_mut(), n);
         } else {
             let sv = sift_alloc(neu * size_of::<CStrCell>()).cast::<CStrCell>();
-            let sp = (*cv).s.cast_mut();
-            let sl = (*cv).slen.cast_mut();
+            let sp = cv.s.cast_mut();
+            let sl = cv.slen.cast_mut();
             sift_granule_point_strs(v, c, elems, nelems as u16, sv);
-            for j in 0..neu {
-                let e = usize::from(*elems.add(j));
-                let cell = *sv.add(j);
-                *sp.add(e) = cell.p;
-                *sl.add(e) = cell.len;
-                *sn.add(j) = cell.isnull;
-            }
+            scatter_strings(
+                opt_slice(elems, neu),
+                opt_slice(sv, neu),
+                opt_slice_mut(sp, nu),
+                opt_slice_mut(sl, nu),
+                opt_slice_mut(sn.cast::<MaybeUninit<bool>>(), neu),
+            );
         }
         scatter(elems, sn, nelems, nl, n);
         if col_def_has_path(def) {
             let mut er = CExcReader::default();
-            let mut xp = (*cv).xpay.cast_mut();
-            let mut xl = (*cv).xplen.cast_mut();
-            for j in 0..neu {
-                let r = usize::from(*elems.add(j));
-                let tag = *(*cv).tag.add(r);
-                if !*nl.add(r) || !(SIFT_COLTAG_STRING..=SIFT_COLTAG_ARRAY).contains(&tag) {
+            let mut xp = cv.xpay.cast_mut();
+            let mut xl = cv.xplen.cast_mut();
+            let tags = opt_slice(cv.tag, nu);
+            let nulls = opt_slice(nl, nu);
+            for &elem in opt_slice(elems, neu) {
+                let r = usize::from(elem);
+                let tag = tags[r];
+                if !nulls[r] || !(SIFT_COLTAG_STRING..=SIFT_COLTAG_ARRAY).contains(&tag) {
                     continue;
                 }
                 if xp.is_null() {
                     xp = sift_alloc0(nu * size_of::<*const c_char>()).cast::<*const c_char>();
                     xl = sift_alloc0(nu * size_of::<u32>()).cast::<u32>();
-                    (*cv).xpay = xp.cast_const();
-                    (*cv).xplen = xl.cast_const();
+                    cv.xpay = xp.cast_const();
+                    cv.xplen = xl.cast_const();
                 }
-                if (*xp.add(r)).is_null() {
-                    *xp.add(r) = sift_granule_exc_payload_in(v, c, r as i32, &mut er, xl.add(r));
+                let payload = &mut opt_slice_mut(xp, nu)[r];
+                if payload.is_null() {
+                    *payload = sift_granule_exc_payload_in(
+                        v,
+                        c,
+                        r as i32,
+                        &mut er,
+                        &mut opt_slice_mut(xl, nu)[r],
+                    );
                 }
             }
             sift_exc_reader_close(&mut er);
@@ -660,18 +691,20 @@ pub unsafe extern "C" fn sift_f2_decode_keyp(
 }
 pub unsafe extern "C" fn sift_f2_rowbuf_view(rb: *const CSiftRowBuf, col: c_int) -> CColView {
     unsafe {
+        let rb = &*rb;
+        let ncols = rb.ncols as usize;
         let cu = col as usize;
         CColView {
-            kind: *(*rb).kinds.add(cu) as u32,
-            i: (*(*rb).i.add(cu)).cast_const(),
-            f: (*(*rb).f.add(cu)).cast_const(),
-            s: (*(*rb).s.add(cu)).cast_const(),
-            slen: (*(*rb).slen.add(cu)).cast_const(),
-            isnull: (*(*rb).isnull.add(cu)).cast_const(),
-            tag: (*(*rb).tag.add(cu)).cast_const(),
+            kind: opt_slice(rb.kinds, ncols)[cu] as u32,
+            i: opt_slice(rb.i, ncols)[cu].cast_const(),
+            f: opt_slice(rb.f, ncols)[cu].cast_const(),
+            s: opt_slice(rb.s, ncols)[cu].cast_const(),
+            slen: opt_slice(rb.slen, ncols)[cu].cast_const(),
+            isnull: opt_slice(rb.isnull, ncols)[cu].cast_const(),
+            tag: opt_slice(rb.tag, ncols)[cu].cast_const(),
             keyp: ptr::null(),
-            xpay: (*(*rb).xpay.add(cu)).cast_const(),
-            xplen: (*(*rb).xplen.add(cu)).cast_const(),
+            xpay: opt_slice(rb.xpay, ncols)[cu].cast_const(),
+            xplen: opt_slice(rb.xplen, ncols)[cu].cast_const(),
             dcode: ptr::null(),
             dict: ptr::null(),
         }

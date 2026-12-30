@@ -483,7 +483,7 @@ pub unsafe fn sift_r3_pa_spool_write_try(
     len: usize,
 ) -> Result<(), SiftError> {
     let mut r = PartitionTier {
-        partition: data.cast_mut().cast(),
+        partition: crate::host::input_ptr(data),
         value: len as u64,
         ..PartitionTier::new(14, 1, sp)
     };

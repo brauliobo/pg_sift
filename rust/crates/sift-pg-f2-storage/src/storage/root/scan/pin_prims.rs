@@ -30,8 +30,8 @@ pub(super) unsafe fn sift_f2s3_pin_win_check_gran_try(
         *data_len_out = gd.data_len;
         let mut eligible_out = false;
         f2e_pin_eligible(
-            schema.cast_mut().cast(),
-            pp.cast_mut().cast(),
+            crate::host::input_ptr(schema),
+            crate::host::input_ptr(pp),
             g,
             want,
             ncols,
@@ -71,7 +71,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
         let mut nexc: c_int = 0;
         crate::f2::storage::part::pin_scan::sift_rs_f2_pin_exc(
             rel,
-            pin.cast_mut().cast(),
+            crate::host::input_ptr(pin),
             &mut nexc,
             &mut exc,
         )?;
@@ -93,7 +93,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_take_table_try(
                 if last_same { last_cf } else { tcf }.cast_mut(),
                 tcf_ok,
                 pp_out,
-                exc.cast_mut().cast(),
+                crate::host::input_ptr(exc),
                 ntpreds,
                 nexc,
                 last_same,
@@ -128,7 +128,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_feed_try(
         crate::guard::call_host(|eb| {
             f2e_pin_reserve(
                 cx,
-                c_part.cast_mut().cast(),
+                crate::host::input_ptr(c_part),
                 decided,
                 wmask.as_mut_ptr(),
                 slot,

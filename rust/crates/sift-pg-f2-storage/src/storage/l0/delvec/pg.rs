@@ -143,8 +143,8 @@ pub unsafe fn sift_r3_dv_write_fn_try(
     nq: c_int,
 ) -> Result<(), SiftError> {
     let mut r = WriteDeletes {
-        snapshot: (write_fn as *const ()).cast_mut().cast(),
-        page: q.cast_mut().cast(),
+        snapshot: crate::host::input_ptr(write_fn as *const ()),
+        page: crate::host::input_ptr(q),
         ..WriteDeletes::new(3, nq, rel)
     };
     unsafe { r.delete_result() }
@@ -182,8 +182,8 @@ pub unsafe fn sift_r3_dv_write_delta_try(
     append: *const CDvAppend,
 ) -> Result<(), SiftError> {
     let mut r = WriteDeletes {
-        snapshot: d.cast_mut().cast(),
-        page: append.cast_mut().cast(),
+        snapshot: crate::host::input_ptr(d),
+        page: crate::host::input_ptr(append),
         ..WriteDeletes::new(9, 0, rel)
     };
     unsafe { r.delete_result() }
@@ -226,7 +226,7 @@ pub unsafe fn sift_r3_dv_write_streams_try(
 ) -> Result<(), SiftError> {
     let mut r = WriteDeletes {
         oid: part_id,
-        snapshot: streams.cast_mut().cast(),
+        snapshot: crate::host::input_ptr(streams),
         page: descs.cast(),
         records: guard.cast(),
         ..WriteDeletes::new(4, n, rel)
@@ -378,7 +378,7 @@ unsafe fn dv_folds_flush(
                 return Ok(0);
             };
             let mut r = WriteDeletes {
-                snapshot: parts.as_ptr().cast_mut().cast(),
+                snapshot: crate::host::input_ptr(parts.as_ptr()),
                 ..WriteDeletes::op(10, parts.len() as i32)
             };
 

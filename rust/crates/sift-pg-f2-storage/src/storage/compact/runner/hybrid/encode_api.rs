@@ -102,8 +102,10 @@ unsafe fn sift_preagg_v2_begin(
     ngranules: u32,
     budget: *const CSiftPreaggBudget,
 ) -> *mut SiftPreaggBuild {
-    (unsafe { crate::host::sift_preagg_v2_begin(plan.cast(), ngranules, budget.cast_mut().cast()) })
-        .cast()
+    (unsafe {
+        crate::host::sift_preagg_v2_begin(plan.cast(), ngranules, crate::host::input_ptr(budget))
+    })
+    .cast()
 }
 #[inline]
 unsafe fn sift_preagg_v2_add_granule(

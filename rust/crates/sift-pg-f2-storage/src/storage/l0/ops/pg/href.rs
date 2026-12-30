@@ -52,9 +52,9 @@ unsafe fn rs_cur_project(
             kind: 1,
             mode: if staged_key.is_null() { 0 } else { 2 },
             heap: st.index.cast(),
-            index: st.f.cast_mut().cast(),
+            index: crate::host::input_ptr(st.f),
             info: st.rowcxt.cast(),
-            state: (core::ptr::from_ref(tid).cast_mut()).cast(),
+            state: crate::host::input_ptr(core::ptr::from_ref(tid)),
             slot: st.values.cast(),
             fetch: st.isnull.cast(),
             context: (st.cells.as_mut_ptr()).cast(),
@@ -197,7 +197,7 @@ pub unsafe fn sift_r3_l0h_href_stage_values_try(
                     };
                     let mut fr = StageRows {
                         result_code: 1,
-                        rows: ((&raw const tid).cast_mut()).cast(),
+                        rows: crate::host::input_ptr(&raw const tid),
                         ..StageRows::new(0, 2, st.cur)
                     };
 
@@ -296,7 +296,7 @@ pub unsafe fn sift_r3_l0h_href_rows_try(
                     |href| {
                         let mut fr = StageRows::new(0, 2, cur);
                         let tid = href.ctid;
-                        fr.rows = (&raw const tid).cast_mut().cast();
+                        fr.rows = crate::host::input_ptr(&raw const tid);
                         fr.flush_result()?;
                         if fr.count != 0 {
                             Ok(Some(CHrefTuple {

@@ -122,7 +122,7 @@ fn build_groups(rb: &mut CRowBuf) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub(super) fn rowbuf_new_named_impl(
+pub(crate) fn rowbuf_new_named_impl(
     spec: &CPartSpec,
     name: *const c_char,
 ) -> Result<*mut CRowBuf, SiftError> {

@@ -14,8 +14,8 @@ use crate::host::{SiftPreaggGranNulls, SiftPreaggSecHdr, SiftPreaggSketchSpec};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32, SIFT_PDIM_INT64};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub use sift_f2_preagg::v2_wire_rules::{
     CCubeDescV2, OFF_PART_HDR_NCOLS, SIFT_PAG_WIRE_COMPACT, SIFT_PAG_WIRE_INVALID,
     SIFT_PAG_WIRE_LEGACY_RC8, SIFT_PAG_WIRE_LEGACY_V2, SIFT_PREAGG_V2_MAX_DIMS,
@@ -88,7 +88,7 @@ pub struct CPreaggGran {
 sift_pg_base::from_zeros!(CPreaggGran);
 const _: () = assert!(size_of::<CPreaggGran>() == 96);
 use crate::f2::storage::part::base::read::sift_part_section;
-use crate::host::host_try_unit;
+use sift_pg_base::pg::pg_try_call;
 #[inline]
 pub(crate) unsafe fn sift_r3_part_read_sec_bytes_try(
     rel: *mut HostRel,
@@ -98,25 +98,10 @@ pub(crate) unsafe fn sift_r3_part_read_sec_bytes_try(
     len: u64,
     out: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        host_try_unit(err, || {
+    unsafe {
+        pg_try_call(|| {
             let sec = sift_part_section(part, tag);
             sift_part_read_section_bytes(rel, part, sec, off, len, out.cast());
-        })
-    })
-}
-#[inline]
-unsafe fn sift_r3_part_sec_len_try(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec: *const c_void,
-    out_len: *mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        *out_len = 0;
-        host_try_unit(err, || {
-            *out_len = sift_part_section_length(rel, part, sec.cast());
         })
     }
 }
@@ -501,9 +486,7 @@ pub unsafe fn sift_rs_preagg_part_open_embedded(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let sec = sift_f2d_part_section(part, tag);
-        let sec_total = sift_pg_base::guard::host_out(0u64, |output, eb| {
-            sift_r3_part_sec_len_try(rel, part, sec.cast(), output, eb)
-        })?;
+        let sec_total = pg_try_call(|| sift_part_section_length(rel, part, sec.cast()))?;
         let raw_pp = pg_alloc_cur(size_of::<CPreaggPart>(), true)?.cast::<CPreaggPart>();
         let pp = &mut *raw_pp;
         pp.part = part;

@@ -313,3 +313,9 @@ pub use methods::CRefreshPolicy;
 mod scan_types;
 #[cfg(feature = "host-pg")]
 pub use scan_types::*;
+
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) fn input_ptr<T, U>(input: *const T) -> *mut U {
+    input.cast::<U>().cast_mut()
+}

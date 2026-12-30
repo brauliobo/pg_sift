@@ -3,7 +3,7 @@ use crate::f2::storage::abi::base::{
     CExtent, CRelFileLocator, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_create,
     sift_f2d_mcxt_delete, sift_f2d_part_read_sec_try, sift_f2d_rel_locator,
 };
-use crate::f2::storage::common::{corrupt_err, pg_rs_call_out};
+use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::compact::xform::root_cache::{
     CSiftManifestScopeRef, CSiftTransformRoot, CSiftTransformRootView, sift_rs_rcache_bytes,
     sift_rs_rcache_est_bytes, sift_rs_rcache_evict_one, sift_rs_rcache_install,
@@ -24,10 +24,11 @@ use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
+use sift_f2_compact::xform_wire::RootParseErr;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 #[cfg(feature = "testing")]
 static XFORM_ROOT_READS: AtomicU64 = AtomicU64::new(0);
 #[cfg(feature = "testing")]
@@ -111,7 +112,9 @@ pub(crate) fn open_part_try(
     part_gen: u64,
 ) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
     let mut part = ptr::null_mut();
-    unsafe { sift_pg_base::host_result!(sift_r3_part_open(rel, header_blk, part_gen, 0, &mut part)) }?;
+    unsafe {
+        sift_pg_base::host_result!(sift_r3_part_open(rel, header_blk, part_gen, 0, &mut part))
+    }?;
     Ok(part)
 }
 pub(crate) fn part_blocks_raw_try(
@@ -197,18 +200,6 @@ pub(crate) fn rcache_install_or_invalidate(
             sift_f2d_rel_locator(rel, &mut loc);
             sift_transform_root_cache_invalidate(&loc);
         }
-    }
-}
-fn guard_bool<F>(ok_out: *mut bool, err: &mut SiftErrBuf, f: F) -> SiftStatus
-where
-    F: FnOnce() -> Result<bool, SiftError>,
-{
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let ok = f()?;
-            *ok_out = ok;
-            Ok(())
-        })
     }
 }
 unsafe extern "C" fn rcache_oldest_cb(_ctx: *mut c_void) -> u64 {
@@ -302,22 +293,19 @@ unsafe fn rcache_lookup_ref_inner(
 pub(crate) unsafe fn parse_root_bytes_try(
     raw: *mut u8,
     len: u64,
-    out: *mut CSiftTransformRootView,
-) -> Result<bool, SiftError> {
-    let (mut rc, mut ver) = (0, 0u16);
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        *out = sift_pg_base::zero::FromZeros::new_zeroed();
-        sift_rs_xform_parse_root(raw.cast(), len, out, &mut rc, &mut ver, &mut eb)
-    };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
-    if rc == 1 {
-        return Ok(false);
+) -> Result<Option<CSiftTransformRootView>, SiftError> {
+    match unsafe { sift_rs_xform_parse_root(raw, len) } {
+        Ok(view) => Ok(Some(view)),
+        Err(error) => {
+            unsafe { pg_free(raw) };
+            match error {
+                RootParseErr::NotRoot => Ok(None),
+                RootParseErr::UnsupportedVersion(ver) => Err(root_parse_err(2, ver)),
+                RootParseErr::Truncated => Err(root_parse_err(3, 0)),
+                RootParseErr::InvalidLength => Err(root_parse_err(4, 0)),
+            }
+        }
     }
-    if rc != 0 {
-        return Err(root_parse_err(rc, ver));
-    }
-    Ok(true)
 }
 
 pub(crate) unsafe fn rcache_lookup_try(
@@ -533,8 +521,9 @@ pub unsafe extern "C" fn sift_transform_read_root(
     out: *mut CSiftTransformRootView,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(rel, false, |ok, eb| {
-            guard_bool(ok, eb, || read_root_try(rel, out))
+        pg_result_out(rel, false, |ok| {
+            *ok = read_root_try(rel, out)?;
+            Ok(())
         })
     }
 }

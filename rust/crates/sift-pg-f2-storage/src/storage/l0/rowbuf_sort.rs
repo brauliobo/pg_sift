@@ -68,42 +68,21 @@ pub struct SiftRowBuf {
 #[inline]
 fn cmp_val_ord(rb: &SiftRowBuf, c: usize, r1: usize, r2: usize) -> Ordering {
     unsafe {
-        let kind = *rb.kinds.add(c);
+        let ncols = rb.ncols as usize;
+        let n = rb.n as usize;
+        let kind = raw_slice(rb.kinds, ncols)[c];
         if kind == SIFT_CELL_INT {
-            let (a, b) = {
-                let col = *rb.i.add(c);
-                (*col.add(r1), *col.add(r2))
-            };
-            return a.cmp(&b);
+            let col = raw_slice(raw_slice(rb.i, ncols)[c], n);
+            return col[r1].cmp(&col[r2]);
         }
         if kind == SIFT_CELL_F8 {
-            let (a, b) = {
-                let col = *rb.f.add(c);
-                (*col.add(r1), *col.add(r2))
-            };
-            return cmp_f8(a, b);
+            let col = raw_slice(raw_slice(rb.f, ncols)[c], n);
+            return cmp_f8(col[r1], col[r2]);
         }
-        let (a, b) = {
-            let sp = *rb.s.add(c);
-            let lp = *rb.slen.add(c);
-            let s1 = *sp.add(r1);
-            let l1 = *lp.add(r1) as usize;
-            let s2 = *sp.add(r2);
-            let l2 = *lp.add(r2) as usize;
-            (
-                if l1 == 0 || s1.is_null() {
-                    &[][..]
-                } else {
-                    sift_pg_base::guard::opt_slice(s1.cast::<u8>(), l1)
-                },
-                if l2 == 0 || s2.is_null() {
-                    &[][..]
-                } else {
-                    sift_pg_base::guard::opt_slice(s2.cast::<u8>(), l2)
-                },
-            )
-        };
-        a.cmp(b)
+        let strings = raw_slice(raw_slice(rb.s, ncols)[c], n);
+        let lengths = raw_slice(raw_slice(rb.slen, ncols)[c], n);
+        let bytes = |row: usize| raw_slice(strings[row].cast::<u8>(), lengths[row] as usize);
+        bytes(r1).cmp(bytes(r2))
     }
 }
 #[inline]
@@ -115,11 +94,13 @@ fn row_cmp_ord(
     r2: usize,
 ) -> Ordering {
     unsafe {
+        let n = rb.n as usize;
+        let nulls = raw_slice(rb.isnull, rb.ncols as usize);
         for (k, &col) in cols.iter().enumerate() {
             let c = usize::from(col);
             let (n1, n2) = {
-                let np = *rb.isnull.add(c);
-                (*np.add(r1), *np.add(r2))
+                let np = raw_slice(nulls[c], n);
+                (np[r1], np[r2])
             };
             let fl = flags[k];
             let ord = if n1 || n2 {
@@ -136,8 +117,8 @@ fn row_cmp_ord(
                 return ord;
             }
         }
-        let (t1, t2) = (*rb.tid.add(r1), *rb.tid.add(r2));
-        t1.cmp(&t2)
+        let tids = raw_slice(rb.tid, n);
+        tids[r1].cmp(&tids[r2])
     }
 }
 pub unsafe fn sift_rowbuf_cmp_val(rb: *const SiftRowBuf, c: c_int, r1: c_int, r2: c_int) -> c_int {
@@ -170,10 +151,11 @@ pub unsafe fn sift_rowbuf_sort_perm(
         let cmp_rows = |a: usize, b: usize| row_cmp_ord(r, cols, &sp.sort_flags, a, b);
         if let Some(&lead_u16) = cols.first() {
             let lead = usize::from(lead_u16);
-            let lead_int = if *r.kinds.add(lead) == SIFT_CELL_INT {
+            let ncols = r.ncols as usize;
+            let lead_int = if raw_slice(r.kinds, ncols)[lead] == SIFT_CELL_INT {
                 Some((
-                    raw_slice(*r.isnull.add(lead), n),
-                    raw_slice(*r.i.add(lead), n),
+                    raw_slice(raw_slice(r.isnull, ncols)[lead], n),
+                    raw_slice(raw_slice(r.i, ncols)[lead], n),
                 ))
             } else {
                 None

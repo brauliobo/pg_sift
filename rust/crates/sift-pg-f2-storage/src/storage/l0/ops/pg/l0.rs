@@ -95,8 +95,8 @@ pub unsafe fn sift_r3_l0_xlog_append_try(
         count: i32::from(rv.is_new),
         oid: size_of::<CXlL0Append>() as u32,
         block: u32::from(rv.batch_bytes),
-        rows: rec.cast_mut().cast(),
-        page: batch.cast_mut().cast(),
+        rows: crate::host::input_ptr(rec),
+        page: crate::host::input_ptr(batch),
         ..StageRows::new(0, 0, rel)
     };
     unsafe { r.append_result() }
@@ -181,7 +181,7 @@ pub unsafe fn sift_r3_l0_xlog_desc_try(buf: *mut u8, xr: *mut c_void) -> Result<
             };
             if let Ok(cs) = CString::new(msg) {
                 let mut r2 = StageRows {
-                    rows: (cs.as_ptr().cast_mut()).cast(),
+                    rows: crate::host::input_ptr(cs.as_ptr()),
                     ..StageRows::new(0, 4, buf)
                 };
                 r2.append_result()?;
@@ -210,7 +210,7 @@ pub unsafe fn sift_r3_l0_manifest_route_try(
     unsafe {
         let mut r = StageRows {
             rows: routing.cast(),
-            page: key.cast_mut().cast(),
+            page: crate::host::input_ptr(key),
             ..StageRows::new(1, 1, rel)
         };
         r.append_result()?;
@@ -244,7 +244,7 @@ pub unsafe fn sift_r3_l0_rowbuf_new_try(
 pub unsafe fn sift_r3_l0_bms_is_member(bms: *const sift_abi::PgBitmapset, x: c_int) -> bool {
     let mut r = BuildRuntime {
         result_code: x,
-        state: bms.cast_mut().cast(),
+        state: crate::host::input_ptr(bms),
         ..Default::default()
     };
     unsafe { r.inspect() };
@@ -290,7 +290,7 @@ pub unsafe fn sift_r3_l0_spool_write_top_try(
     len: usize,
 ) -> Result<(), SiftError> {
     let mut r = StageRows {
-        rows: data.cast_mut().cast(),
+        rows: crate::host::input_ptr(data),
         value: len as u64,
         ..StageRows::new(1, 6, sp)
     };
@@ -399,7 +399,7 @@ pub unsafe fn sift_r3_l0_manifest_lock_part_try(
             mode: 7,
             relation: rel.cast(),
             value: *part_id,
-            rows: (*key_lo).cast_mut().cast(),
+            rows: crate::host::input_ptr(*key_lo),
             page: entry_buf,
             ..StageRows::default()
         };
@@ -434,7 +434,7 @@ pub unsafe fn sift_r3_l0_post_flush_try(
     entry_buf: *const c_void,
 ) -> Result<(), SiftError> {
     let mut r = StageRows {
-        rows: entry_buf.cast_mut().cast(),
+        rows: crate::host::input_ptr(entry_buf),
         ..StageRows::new(2, 2, rel)
     };
     unsafe { r.append_result() }
@@ -447,11 +447,11 @@ pub unsafe fn sift_r3_l0_manifest_route_check_try(
     entry_buf: *mut c_void,
 ) -> Result<bool, SiftError> {
     let mut r = StageRows {
-        rows: key_lo.cast_mut().cast(),
+        rows: crate::host::input_ptr(key_lo),
         ..StageRows::new(1, 2, rel)
     };
     r.value = part_id;
-    r.page = key_hi.cast_mut().cast();
+    r.page = crate::host::input_ptr(key_hi);
     r.buffer = entry_buf;
     unsafe { r.append_result()? };
     Ok(r.result_code != 0)
@@ -463,9 +463,9 @@ pub unsafe fn sift_r3_l0_part_tail_widen_bounds_try(
     bounds: *const CL0Bounds,
 ) -> Result<(), SiftError> {
     let mut r = StageRows {
-        rows: entry_buf.cast_mut().cast(),
-        page: tv_buf.cast_mut().cast(),
-        buffer: bounds.cast_mut().cast(),
+        rows: crate::host::input_ptr(entry_buf),
+        page: crate::host::input_ptr(tv_buf),
+        buffer: crate::host::input_ptr(bounds),
         ..StageRows::new(1, 8, rel)
     };
     unsafe { r.append_result() }
@@ -611,7 +611,7 @@ pub unsafe fn sift_r3_l0s_visit_page_try(
     pg: *const c_char,
 ) -> Result<(), SiftError> {
     let mut r = StageRows {
-        rows: pg.cast_mut().cast(),
+        rows: crate::host::input_ptr(pg),
         oid: blk,
         ..StageRows::new(4, 13, v)
     };
@@ -643,7 +643,7 @@ pub unsafe fn sift_r3_l0s_visit_refs_try(
     n: u32,
 ) -> Result<(), SiftError> {
     let mut r = StageRows {
-        rows: refs.cast_mut().cast(),
+        rows: crate::host::input_ptr(refs),
         oid: n,
         ..StageRows::new(4, 16, v)
     };
@@ -654,7 +654,7 @@ pub unsafe fn sift_r3_l0s_visit_batch_try(
     rec: *const c_void,
 ) -> Result<(), SiftError> {
     let mut r = StageRows {
-        rows: rec.cast_mut().cast(),
+        rows: crate::host::input_ptr(rec),
         ..StageRows::new(4, 17, v)
     };
     unsafe { r.append_result() }
@@ -665,7 +665,7 @@ pub unsafe fn sift_r3_l0s_visit_dels_try(
     n: u16,
 ) -> Result<(), SiftError> {
     let mut r = StageRows {
-        rows: recs.cast_mut().cast(),
+        rows: crate::host::input_ptr(recs),
         oid: u32::from(n),
         ..StageRows::new(4, 18, v)
     };

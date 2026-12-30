@@ -6,6 +6,7 @@ use crate::f2::storage::abi::consts::{
 };
 use crate::f2::storage::abi::structs::{CSiftPartSpec, CSiftRowBuf};
 use crate::f2::storage::common::corrupt_err;
+use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -58,15 +59,19 @@ fn cell_state(c: &CCell) -> u8 {
 }
 fn rowbuf_cell(rb: &CSiftRowBuf, c: usize, idx: usize) -> CCell {
     unsafe {
-        let (kind, nlc) = (*rb.kinds.add(c), *rb.isnull.add(c));
+        let ncols = rb.ncols as usize;
+        let (kind, nlc) = (
+            opt_slice(rb.kinds, ncols)[c],
+            opt_slice(rb.isnull, ncols)[c],
+        );
         let isnull = !nlc.is_null() && *nlc.add(idx);
-        let tgc = *rb.tag.add(c);
+        let tgc = opt_slice(rb.tag, ncols)[c];
         let tag = if !tgc.is_null() { *tgc.add(idx) } else { 0 };
-        let xpc = *rb.xpay.add(c);
+        let xpc = opt_slice(rb.xpay, ncols)[c];
         let (xp, xplen) = if !xpc.is_null() {
             let p = *xpc.add(idx);
             let l = if !p.is_null() {
-                *(*rb.xplen.add(c)).add(idx)
+                *(opt_slice(rb.xplen, ncols)[c]).add(idx)
             } else {
                 0
             };
@@ -83,12 +88,12 @@ fn rowbuf_cell(rb: &CSiftRowBuf, c: usize, idx: usize) -> CCell {
         };
         if !isnull {
             if kind == (SIFT_CELL_INT as i32) {
-                cell.i = *(*rb.i.add(c)).add(idx);
+                cell.i = *(opt_slice(rb.i, ncols)[c]).add(idx);
             } else if kind == (SIFT_CELL_F8 as i32) {
-                cell.f = *(*rb.f.add(c)).add(idx);
+                cell.f = *(opt_slice(rb.f, ncols)[c]).add(idx);
             } else {
-                cell.s = *(*rb.s.add(c)).add(idx);
-                cell.slen = *(*rb.slen.add(c)).add(idx);
+                cell.s = *(opt_slice(rb.s, ncols)[c]).add(idx);
+                cell.slen = *(opt_slice(rb.slen, ncols)[c]).add(idx);
             }
         }
         cell
@@ -187,15 +192,15 @@ fn skip_cell(
 fn compact_bytes_bound(rb: &CSiftRowBuf, from: usize, to: usize) -> u64 {
     unsafe {
         let ncols = rb.ncols as usize;
-        let parent = crate::guard::opt_slice(rb.parent, ncols);
-        let estart = rb.estart;
+        let parent = opt_slice(rb.parent, ncols);
+        let estart = opt_slice(rb.estart, ncols);
         let mut bytes = (SIFT_L0_COMPACT_HDR + 7) as u64
             + ((to - from) as u64) * (10 + (2 * ncols).div_ceil(8) as u64);
         for c in 0..ncols {
             let (lo, hi) = if rb_is_child(parent, c) {
                 let g = parent[c] as usize;
-                let eg = *estart.add(g);
-                ((*eg.add(from)) as usize, (*eg.add(to)) as usize)
+                let eg = opt_slice(estart[g], to + 1);
+                (eg[from] as usize, eg[to] as usize)
             } else {
                 (from, to)
             };
@@ -216,15 +221,15 @@ fn compact_bytes_bound(rb: &CSiftRowBuf, from: usize, to: usize) -> u64 {
 fn encode_compact_buf(rb: &CSiftRowBuf, from: usize, to: usize) -> Vec<u8> {
     unsafe {
         let ncols = rb.ncols as usize;
-        let parent = crate::guard::opt_slice(rb.parent, ncols);
+        let parent = opt_slice(rb.parent, ncols);
         let ngroups = usize::try_from(rb.ngroups).unwrap_or(0);
         let masklen = (2 * count_top_cols(parent, ncols)).div_ceil(8);
         let mut buf = vec![0u8; SIFT_L0_COMPACT_HDR];
         let mut mask = vec![0u8; masklen];
-        let (tids, kinds) = (
-            crate::guard::opt_slice(rb.tid, to),
-            crate::guard::opt_slice(rb.kinds, ncols),
-        );
+        let (tids, kinds) = (opt_slice(rb.tid, to), opt_slice(rb.kinds, ncols));
+        let groups = opt_slice(rb.groups, ngroups);
+        let offsets = opt_slice(rb.child_off, if ngroups == 0 { 0 } else { ngroups + 1 });
+        let estart = opt_slice(rb.estart, ncols);
         let mut prev = 0;
         for (r, &tid) in tids.iter().enumerate().skip(from) {
             if r == from {
@@ -249,15 +254,15 @@ fn encode_compact_buf(rb: &CSiftRowBuf, from: usize, to: usize) -> Vec<u8> {
                     put_cell(&mut buf, kinds[c], &cell);
                 }
             }
-            for gi in 0..ngroups {
-                let g = (*rb.groups.add(gi)) as usize;
-                let co0 = (*rb.child_off.add(gi)) as usize;
-                let co1 = (*rb.child_off.add(gi + 1)) as usize;
-                let eg = *rb.estart.add(g);
-                let e0 = (*eg.add(r)) as usize;
-                let e1 = (*eg.add(r + 1)) as usize;
-                for ci in co0..co1 {
-                    let c = (*rb.children.add(ci)) as usize;
+            for (gi, &group) in groups.iter().enumerate() {
+                let g = group as usize;
+                let co0 = offsets[gi] as usize;
+                let co1 = offsets[gi + 1] as usize;
+                let eg = opt_slice(estart[g], to + 1);
+                let e0 = eg[r] as usize;
+                let e1 = eg[r + 1] as usize;
+                for &child in &opt_slice(rb.children, co1)[co0..] {
+                    let c = child as usize;
                     let ck = kinds[c];
                     for j in e0..e1 {
                         let cell = rowbuf_cell(rb, c, j);
@@ -274,8 +279,8 @@ fn encode_compact_buf(rb: &CSiftRowBuf, from: usize, to: usize) -> Vec<u8> {
         buf[2..4].copy_from_slice(&SIFT_L0_BATCH_ROW_COMPACT.to_ne_bytes());
         let blen = buf.len() as u32;
         buf[4..8].copy_from_slice(&blen.to_ne_bytes());
-        buf[8..12].copy_from_slice(&(*rb.xmin.add(from)).to_ne_bytes());
-        buf[12..16].copy_from_slice(&(*rb.cmin.add(from)).to_ne_bytes());
+        buf[8..12].copy_from_slice(&opt_slice(rb.xmin, to)[from].to_ne_bytes());
+        buf[12..16].copy_from_slice(&opt_slice(rb.cmin, to)[from].to_ne_bytes());
         buf
     }
 }
@@ -296,14 +301,17 @@ pub unsafe fn sift_rs_l0_encode_batches(
         *nrecs = 0;
         *ok_out = false;
         let rbr = &*rb.cast::<CSiftRowBuf>();
-        let (n, xmins, cmins, mut from) = (rbr.n as usize, rbr.xmin, rbr.cmin, 0usize);
+        let n = rbr.n as usize;
+        let xmins = opt_slice(rbr.xmin, n);
+        let cmins = opt_slice(rbr.cmin, n);
+        let mut from = 0;
         let mut out_n: c_int = 0;
         while from != n {
-            let (xm0, cm0) = (*xmins.add(from), *cmins.add(from));
+            let (xm0, cm0) = (xmins[from], cmins[from]);
             let to = from
                 + 1
                 + ((from + 1)..n)
-                    .take_while(|&j| *xmins.add(j) == xm0 && *cmins.add(j) == cm0)
+                    .take_while(|&j| xmins[j] == xm0 && cmins[j] == cm0)
                     .count();
             if ((to - from) as i32) < SIFT_L0_COMPACT_ROWS {
                 if compact_bytes_bound(rbr, from, to) >= (PG_MAX_ALLOC_SIZE as u64) {
@@ -402,7 +410,7 @@ pub unsafe fn sift_rs_l0_decode_batch_cols(
         }
         let rbr = &*rb.cast::<CSiftRowBuf>();
         let ncols = rbr.ncols as usize;
-        let parent = crate::guard::opt_slice(rbr.parent, ncols);
+        let parent = opt_slice(rbr.parent, ncols);
         let ngroups = usize::try_from(rbr.ngroups).unwrap_or(0);
         let (kinds, groups, child_off, children, estart) = (
             rbr.kinds,
@@ -545,8 +553,9 @@ pub unsafe fn sift_rs_l0_batch_tids(
             (bytes as usize) - SIFT_L0_COMPACT_HDR,
         );
         let sp = &*spec.cast::<CSiftPartSpec>();
-        let (ncols, kinds) = (sp.ncols as usize, sp.kinds);
-        let parent = crate::guard::opt_slice(sp.parent, if nrows > 1 { ncols } else { 0 });
+        let ncols = sp.ncols as usize;
+        let kinds = opt_slice(sp.kinds, ncols);
+        let parent = opt_slice(sp.parent, if nrows > 1 { ncols } else { 0 });
         let ntop = count_top_cols(parent, ncols);
         let masklen = (2 * ntop).div_ceil(8);
         let (mut pos, mut tid) = (0usize, 0u64);
@@ -566,7 +575,7 @@ pub unsafe fn sift_rs_l0_batch_tids(
                         continue;
                     }
                     let st = (mask[k / 4] >> (2 * (k % 4))) & 3;
-                    let cell = get_cell(data, &mut pos, *kinds.add(c), st)?;
+                    let cell = get_cell(data, &mut pos, kinds[c], st)?;
                     if c <= usize::from(i16::MAX as u16) && cell.i != 0 {
                         *ne_slot = true;
                     }
@@ -593,7 +602,7 @@ pub unsafe fn sift_rs_l0_batch_tids(
                         continue;
                     }
                     let st = (mask[lk / 4] >> (2 * (lk % 4))) & 3;
-                    let cell = get_cell(data, &mut len_pos, *kinds.add(c), st)?;
+                    let cell = get_cell(data, &mut len_pos, kinds[c], st)?;
                     lk += 1;
                     for &cp in child_pairs[ci..]
                         .iter()
@@ -601,7 +610,7 @@ pub unsafe fn sift_rs_l0_batch_tids(
                     {
                         let col = (cp & 0xFFFF) as usize;
                         ci += 1;
-                        let ck = *kinds.add(col);
+                        let ck = kinds[col];
                         for _ in 0..(cell.i as u32) {
                             let state = take_slice(data, &mut pos, 1)?[0];
                             let _ = get_cell(data, &mut pos, ck, state)?;

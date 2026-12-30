@@ -97,7 +97,7 @@ fn par_emit_rs(s: &mut CPlanStream, page: &CSiftParPlan) -> Result<(), SiftError
             host_result!(f2e_stream_emit(
                 s.emit.cast_mut(),
                 s.arg,
-                ptr::from_ref(page).cast_mut().cast()
+                crate::host::input_ptr(ptr::from_ref(page))
             ))
         })();
         drop(_mcxt);
@@ -230,14 +230,14 @@ where
             }
             let mut tv = CSiftPartTailView::none(false);
             part_tail_read_captured_inner(rel, e, ver, &mut tv)?;
-            f2e_stream_note((&raw const tv).cast_mut().cast(), has_match);
+            f2e_stream_note(crate::host::input_ptr(&raw const tv), has_match);
             stream.cd_view_off = 0;
             if tv.has_col_delta && (tv.col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
                 let mut data_out = ptr::null_mut();
                 let mut clen = 0;
                 host_result!(f2e_stream_delta(
                     rel,
-                    (&raw const tv).cast_mut().cast(),
+                    crate::host::input_ptr(&raw const tv),
                     e.part_id as u32,
                     ver,
                     &mut data_out,
@@ -317,7 +317,7 @@ pub(super) unsafe fn par_stream_parts_rs(
                 sift_pg_base::guard::host_out(false, |output, eb| {
                     f2e_stream_match(
                         match_fn.cast_mut(),
-                        ptr::from_ref(e).cast_mut().cast(),
+                        crate::host::input_ptr(ptr::from_ref(e)),
                         state,
                         output,
                         eb,
@@ -329,10 +329,12 @@ pub(super) unsafe fn par_stream_parts_rs(
                     visit.cast_mut(),
                     state,
                     ptr::from_mut(stream).cast(),
-                    ptr::from_ref(e).cast_mut().cast(),
-                    ptr::from_ref(tv).cast_mut().cast(),
+                    crate::host::input_ptr(ptr::from_ref(e)),
+                    crate::host::input_ptr(ptr::from_ref(tv)),
                     ver,
-                    d.map_or(ptr::null_mut(), |x| ptr::from_ref(x).cast_mut().cast())
+                    d.map_or(ptr::null_mut(), |x| crate::host::input_ptr(ptr::from_ref(
+                        x
+                    )))
                 ))
             },
         )?;
@@ -418,7 +420,7 @@ impl ParPlanAcc {
     unsafe fn add(&mut self, r: &CSiftParPartRef) -> Result<(), SiftError> {
         if !self.stream.is_null() {
             let page = CSiftParPlan {
-                refs: ptr::from_ref(r).cast_mut().cast(),
+                refs: crate::host::input_ptr(ptr::from_ref(r)),
                 ref_bytes: size_of::<CSiftParPartRef>(),
                 nrefs: 1,
                 _pad0: 0,
@@ -485,7 +487,7 @@ impl ParPlanAcc {
                     let mut offset_out = 0;
                     host_result!(f2e_parallel_append(
                         self.shared_si,
-                        ptr::from_ref(tv).cast_mut().cast(),
+                        crate::host::input_ptr(ptr::from_ref(tv)),
                         &mut offset_out
                     ))?;
                     self.last_cd_off = offset_out;
@@ -530,7 +532,7 @@ impl ParPlanAcc {
                 rel,
                 self.scan_s.cast(),
                 self.f.cast_mut(),
-                ptr::from_ref(desc).cast_mut().cast(),
+                crate::host::input_ptr(ptr::from_ref(desc)),
                 e.part_id as u32,
                 &mut count_out,
                 &mut items_out
@@ -712,10 +714,10 @@ pub(super) unsafe fn par_plan_stream_rs(
                     f2e_parallel_wanted(
                         irel.cast(),
                         scan_s.cast(),
-                        ptr::from_ref(e).cast_mut().cast(),
-                        ptr::from_ref(tv).cast_mut().cast(),
+                        crate::host::input_ptr(ptr::from_ref(e)),
+                        crate::host::input_ptr(ptr::from_ref(tv)),
                         d.map_or(ptr::null_mut(), |desc| {
-                            ptr::from_ref(desc).cast_mut().cast()
+                            crate::host::input_ptr(ptr::from_ref(desc))
                         }),
                         output,
                         eb,

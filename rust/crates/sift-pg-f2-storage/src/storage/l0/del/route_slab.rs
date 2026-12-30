@@ -10,12 +10,11 @@ use crate::f2::storage::l0::del::{
     SIFT_PEND_DEL_SETTLED, SIFT_PEND_DEL_WAIT_INDEX, SIFT_PEND_DEL_WAIT_MASK,
     SIFT_PEND_DEL_WAIT_SLAB, SIFT_PEND_DEL_WAITING, del_manifest_find_entry, sift_r3_del_bulk_try,
     sift_r3_del_gate_finish_try, sift_r3_del_global_vis_removable_fxid,
-    sift_r3_del_l0_slab_flush_at_try, sift_r3_del_maint_here_available,
-    sift_r3_del_maint_note_parts_try, sift_r3_del_maint_request_fold_try,
-    sift_r3_del_manifest_find_key_try, sift_r3_del_next_forced_blocker_try,
-    sift_r3_del_page_get_used, sift_r3_del_part_lock_held, sift_r3_del_part_tail_read_try,
-    sift_r3_del_pd_append_try, sift_r3_del_pd_stamp_unsettled_try, sift_r3_del_rel_index_invalid,
-    sift_r3_del_xid_in_progress,
+    sift_r3_del_maint_here_available, sift_r3_del_maint_note_parts_try,
+    sift_r3_del_maint_request_fold_try, sift_r3_del_manifest_find_key_try,
+    sift_r3_del_next_forced_blocker_try, sift_r3_del_page_get_used, sift_r3_del_part_lock_held,
+    sift_r3_del_part_tail_read_try, sift_r3_del_pd_append_try, sift_r3_del_pd_stamp_unsettled_try,
+    sift_r3_del_rel_index_invalid, sift_r3_del_xid_in_progress,
 };
 use crate::f2::storage::l0::delvec::{CChainStamp, xid_is_normal};
 use core::ffi::c_int;
@@ -25,7 +24,6 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_result;
 #[inline]
 fn fxid_is_normal(fx: u64) -> bool {
@@ -254,13 +252,14 @@ fn route_finish_impl(
             }
             sift_pg_base::pg::check_interrupts()?;
             if blocked_slab != INVALID_BLOCK_NUMBER {
-                host_result!(sift_r3_del_l0_slab_flush_at_try(
+                crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at(
                     rel,
                     part_id,
                     cur_key.as_ptr(),
                     spec,
-                    blocked_slab
-                ))?;
+                    blocked_slab,
+                    &mut false,
+                )?;
             }
             let mut resolved = 0;
             sift_r3_del_bulk_try(

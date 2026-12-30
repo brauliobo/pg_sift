@@ -369,202 +369,196 @@ impl Drop for BusyGuard {
 }
 pub(super) unsafe fn trk_trigger_rust(
     fcinfo: *mut sift_abi::HostCallInfo,
-    datum_out: *mut usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *datum_out = 0;
-        run_ffi(err, || {
-            let h = sift_pg_base::guard::host_out(leaf::RootTrigger::default(), |output, eb| {
-                leaf::f2r_trigger(fcinfo, output, eb)
-            })?;
-            if !h.is_row {
-                return Ok(());
-            }
-            let leaf::RootTrigger {
-                td,
-                entry,
-                tg_rel,
-                trig_tup,
-                new_tup,
-                entry_cx,
-                old_state,
-                is_update,
-                test_no_track,
-                muted,
-                ..
-            } = h;
-            let entry_index = h.index_oid;
-            let entry_gen = h.generation;
-            let cur_cid = h.cid;
-            let stage_ep = h.epoch;
-            let tgoid = h.tgoid;
-            if test_no_track {
-                if !muted && entry_index != 0 {
-                    let oc = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
-                        leaf::f2r_open_track(entry_index, output, eb)
-                    })?;
-                    let idx = oc;
-                    let m = read_meta_inner(idx.cast())?;
-                    if (m.state_flags & SIFT_META_FLAG_DELETES_HEARD) != 0 {
-                        set_heard_inner(idx.cast(), false, 0, 0)?;
-                    }
-                    leaf::f2r_mute_track(idx.cast(), entry);
-                }
-                return Ok(());
-            }
-            let mut cur_cx = ptr::null_mut();
-            let mut ctx_ptr: *mut TrackCtxRs = old_state.cast();
-            if !ctx_ptr.is_null() && (*ctx_ptr).busy {
-                let rc = sift_pg_base::guard::host_out(
-                    leaf::RootRecursiveTrack::default(),
-                    |output, eb| leaf::f2r_recursive_track(output, eb),
-                )?;
-                cur_cx = rc.old;
-                let boxed = Box::new(TrackCtxRs {
-                    cid: 0,
-                    generation: 0,
-                    epoch: 0,
-                    cx: rc.cx,
-                    busy: false,
-                    live: false,
-                    own: TrackTargetRs::default(),
-                    copies: Vec::new(),
-                    diff_cx: ptr::null_mut(),
-                    hot: rc.hot,
-                    recursive: true,
-                });
-                ctx_ptr = Box::into_raw(boxed);
-            } else if ctx_ptr.is_null()
-                || (*ctx_ptr).generation != entry_gen
-                || (*ctx_ptr).cid != cur_cid
-                || (*ctx_ptr).epoch != stage_ep
-            {
-                sift_pg_base::guard::drop_raw_box(ctx_ptr);
-                let rc = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
-                    leaf::f2r_reset_track(entry, output, eb)
+        let h = sift_pg_base::guard::host_out(leaf::RootTrigger::default(), |output, eb| {
+            leaf::f2r_trigger(fcinfo, output, eb)
+        })?;
+        if !h.is_row {
+            return Ok(());
+        }
+        let leaf::RootTrigger {
+            td,
+            entry,
+            tg_rel,
+            trig_tup,
+            new_tup,
+            entry_cx,
+            old_state,
+            is_update,
+            test_no_track,
+            muted,
+            ..
+        } = h;
+        let entry_index = h.index_oid;
+        let entry_gen = h.generation;
+        let cur_cid = h.cid;
+        let stage_ep = h.epoch;
+        let tgoid = h.tgoid;
+        if test_no_track {
+            if !muted && entry_index != 0 {
+                let oc = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
+                    leaf::f2r_open_track(entry_index, output, eb)
                 })?;
-                let boxed = Box::new(TrackCtxRs {
-                    cid: 0,
-                    generation: 0,
-                    epoch: 0,
-                    cx: entry_cx.cast(),
-                    busy: false,
-                    live: false,
-                    own: TrackTargetRs::default(),
-                    copies: Vec::new(),
-                    diff_cx: ptr::null_mut(),
-                    hot: rc,
-                    recursive: false,
-                });
-                ctx_ptr = Box::into_raw(boxed);
-                leaf::f2r_publish_track(entry, ctx_ptr.cast(), trk_ctx_release_cb);
-            }
-            (*ctx_ptr).busy = true;
-            let _guard = BusyGuard {
-                ctx: ctx_ptr,
-                entry,
-                mcxt: Some(sift_pg_base::pg::PgMcxtGuard::switch(cur_cx.cast())),
-            };
-            let ctx = &mut *ctx_ptr;
-            if ctx.generation == 0 {
-                let lc = sift_pg_base::guard::host_out(
-                    leaf::RootLiveTarget::default(),
-                    |output, eb| leaf::f2r_live_target(entry_index, output, eb),
-                )?;
-                let live = lc.live;
-                if live {
-                    let idx = lc.idx;
-                    if lc.ready {
-                        setup_target(ctx.cx, idx.cast(), tg_rel.cast(), &mut ctx.own)?;
-                    }
-                    use crate::f2::storage::root::journal::host::sift_jrnl_index_oids;
-                    let mut oids = core::ptr::null_mut();
-                    let noids = sift_pg_base::guard::host_out(0, |output, eb| {
-                        sift_jrnl_index_oids(tg_rel.cast(), &mut oids, output, eb)
-                    })?;
-                    for &cand in sift_pg_base::guard::opt_slice(oids, noids) {
-                        if cand == entry_index {
-                            continue;
-                        }
-                        let cc = sift_pg_base::guard::host_out(
-                            leaf::RootCopyTarget::default(),
-                            |output, eb| leaf::f2r_copy_target(cand, output, eb),
-                        )?;
-                        let cr = cc.idx;
-                        if cr.is_null() {
-                            continue;
-                        }
-                        let copy = cc.copy && meta_copies_trigger_inner(cr.cast(), tgoid)?;
-                        if copy && !cc.skip {
-                            let mut ct = TrackTargetRs::default();
-                            setup_target(ctx.cx, cr.cast(), tg_rel.cast(), &mut ct)?;
-                            ctx.copies.push(ct);
-                        }
-                        leaf::f2r_close_copy(cr.cast(), copy);
-                    }
-                    if !oids.is_null() {
-                        pg_free(oids);
-                    }
-                    ctx.live = ctx.own.index != 0 || !ctx.copies.is_empty();
-                    let dc = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
-                        leaf::f2r_diff_context(ctx.cx, idx.cast(), ctx.live, output, eb)
-                    })?;
-                    ctx.diff_cx = dc.cast();
+                let idx = oc;
+                let m = read_meta_inner(idx.cast())?;
+                if (m.state_flags & SIFT_META_FLAG_DELETES_HEARD) != 0 {
+                    set_heard_inner(idx.cast(), false, 0, 0)?;
                 }
-                ctx.cid = cur_cid;
-                ctx.epoch = stage_ep;
-                ctx.generation = entry_gen;
+                leaf::f2r_mute_track(idx.cast(), entry);
             }
-            if ctx.live {
-                if ctx.own.index != 0 && ctx.own.journal_att != 0 {
+            return Ok(());
+        }
+        let mut cur_cx = ptr::null_mut();
+        let mut ctx_ptr: *mut TrackCtxRs = old_state.cast();
+        if !ctx_ptr.is_null() && (*ctx_ptr).busy {
+            let rc = sift_pg_base::guard::host_out(
+                leaf::RootRecursiveTrack::default(),
+                |output, eb| leaf::f2r_recursive_track(output, eb),
+            )?;
+            cur_cx = rc.old;
+            let boxed = Box::new(TrackCtxRs {
+                cid: 0,
+                generation: 0,
+                epoch: 0,
+                cx: rc.cx,
+                busy: false,
+                live: false,
+                own: TrackTargetRs::default(),
+                copies: Vec::new(),
+                diff_cx: ptr::null_mut(),
+                hot: rc.hot,
+                recursive: true,
+            });
+            ctx_ptr = Box::into_raw(boxed);
+        } else if ctx_ptr.is_null()
+            || (*ctx_ptr).generation != entry_gen
+            || (*ctx_ptr).cid != cur_cid
+            || (*ctx_ptr).epoch != stage_ep
+        {
+            sift_pg_base::guard::drop_raw_box(ctx_ptr);
+            let rc = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
+                leaf::f2r_reset_track(entry, output, eb)
+            })?;
+            let boxed = Box::new(TrackCtxRs {
+                cid: 0,
+                generation: 0,
+                epoch: 0,
+                cx: entry_cx.cast(),
+                busy: false,
+                live: false,
+                own: TrackTargetRs::default(),
+                copies: Vec::new(),
+                diff_cx: ptr::null_mut(),
+                hot: rc,
+                recursive: false,
+            });
+            ctx_ptr = Box::into_raw(boxed);
+            leaf::f2r_publish_track(entry, ctx_ptr.cast(), trk_ctx_release_cb);
+        }
+        (*ctx_ptr).busy = true;
+        let _guard = BusyGuard {
+            ctx: ctx_ptr,
+            entry,
+            mcxt: Some(sift_pg_base::pg::PgMcxtGuard::switch(cur_cx.cast())),
+        };
+        let ctx = &mut *ctx_ptr;
+        if ctx.generation == 0 {
+            let lc =
+                sift_pg_base::guard::host_out(leaf::RootLiveTarget::default(), |output, eb| {
+                    leaf::f2r_live_target(entry_index, output, eb)
+                })?;
+            let live = lc.live;
+            if live {
+                let idx = lc.idx;
+                if lc.ready {
+                    setup_target(ctx.cx, idx.cast(), tg_rel.cast(), &mut ctx.own)?;
+                }
+                use crate::f2::storage::root::journal::host::sift_jrnl_index_oids;
+                let mut oids = core::ptr::null_mut();
+                let noids = sift_pg_base::guard::host_out(0, |output, eb| {
+                    sift_jrnl_index_oids(tg_rel.cast(), &mut oids, output, eb)
+                })?;
+                for &cand in sift_pg_base::guard::opt_slice(oids, noids) {
+                    if cand == entry_index {
+                        continue;
+                    }
+                    let cc = sift_pg_base::guard::host_out(
+                        leaf::RootCopyTarget::default(),
+                        |output, eb| leaf::f2r_copy_target(cand, output, eb),
+                    )?;
+                    let cr = cc.idx;
+                    if cr.is_null() {
+                        continue;
+                    }
+                    let copy = cc.copy && meta_copies_trigger_inner(cr.cast(), tgoid)?;
+                    if copy && !cc.skip {
+                        let mut ct = TrackTargetRs::default();
+                        setup_target(ctx.cx, cr.cast(), tg_rel.cast(), &mut ct)?;
+                        ctx.copies.push(ct);
+                    }
+                    leaf::f2r_close_copy(cr.cast(), copy);
+                }
+                if !oids.is_null() {
+                    pg_free(oids);
+                }
+                ctx.live = ctx.own.index != 0 || !ctx.copies.is_empty();
+                let dc = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
+                    leaf::f2r_diff_context(ctx.cx, idx.cast(), ctx.live, output, eb)
+                })?;
+                ctx.diff_cx = dc.cast();
+            }
+            ctx.cid = cur_cid;
+            ctx.epoch = stage_ep;
+            ctx.generation = entry_gen;
+        }
+        if ctx.live {
+            if ctx.own.index != 0 && ctx.own.journal_att != 0 {
+                journal_ended_inner(
+                    ctx.own.index,
+                    ctx.own.journal_att,
+                    tg_rel.cast(),
+                    trig_tup.cast(),
+                    new_tup.cast(),
+                )?;
+            }
+            for cp in &ctx.copies {
+                if cp.journal_att != 0 {
                     journal_ended_inner(
-                        ctx.own.index,
-                        ctx.own.journal_att,
+                        cp.index,
+                        cp.journal_att,
                         tg_rel.cast(),
                         trig_tup.cast(),
                         new_tup.cast(),
                     )?;
                 }
-                for cp in &ctx.copies {
-                    if cp.journal_att != 0 {
-                        journal_ended_inner(
-                            cp.index,
-                            cp.journal_att,
-                            tg_rel.cast(),
-                            trig_tup.cast(),
-                            new_tup.cast(),
-                        )?;
-                    }
+            }
+            let tc = sift_pg_base::guard::host_out(leaf::RootChainTid::default(), |output, eb| {
+                leaf::f2r_chain_tid(td.cast(), ctx.hot, output, eb)
+            })?;
+            if !tc.heap_only {
+                let tid_buf = [tc.hi, tc.lo, tc.offset];
+                if ctx.own.index != 0 {
+                    stage_for_target(
+                        &ctx.own,
+                        ctx.diff_cx,
+                        td.cast(),
+                        tid_buf.as_ptr().cast(),
+                        is_update,
+                    )?;
                 }
-                let tc =
-                    sift_pg_base::guard::host_out(leaf::RootChainTid::default(), |output, eb| {
-                        leaf::f2r_chain_tid(td.cast(), ctx.hot, output, eb)
-                    })?;
-                if !tc.heap_only {
-                    let tid_buf = [tc.hi, tc.lo, tc.offset];
-                    if ctx.own.index != 0 {
-                        stage_for_target(
-                            &ctx.own,
-                            ctx.diff_cx,
-                            td.cast(),
-                            tid_buf.as_ptr().cast(),
-                            is_update,
-                        )?;
-                    }
-                    for cp in &ctx.copies {
-                        stage_for_target(
-                            cp,
-                            ctx.diff_cx,
-                            td.cast(),
-                            tid_buf.as_ptr().cast(),
-                            is_update,
-                        )?;
-                    }
+                for cp in &ctx.copies {
+                    stage_for_target(
+                        cp,
+                        ctx.diff_cx,
+                        td.cast(),
+                        tid_buf.as_ptr().cast(),
+                        is_update,
+                    )?;
                 }
             }
-            Ok(())
-        })
+        }
+        Ok(())
     }
 }
 pub unsafe extern "C" fn sift_f2r_sql_rs(

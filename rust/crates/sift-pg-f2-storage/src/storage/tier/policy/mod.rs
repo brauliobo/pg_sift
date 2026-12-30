@@ -329,7 +329,7 @@ pub unsafe fn sift_tier_ref_find_batch(
             let mut fo = CTierPgOp {
                 rel,
                 n0: 3,
-                p0: part_gens.cast_mut().cast(),
+                p0: crate::host::input_ptr(part_gens),
                 n1: n,
                 p1: out.cast(),
                 p2: found.cast(),

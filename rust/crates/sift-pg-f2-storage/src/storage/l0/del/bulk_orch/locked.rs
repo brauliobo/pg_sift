@@ -20,7 +20,6 @@ pub(super) unsafe fn del_bulk_locked(
     flush_out: Option<&mut u32>,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let mut guard = UncommittedGuard::new(rel)?;
         let mut entry: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
         if !key_hi.is_null() {
@@ -86,7 +85,7 @@ pub(super) unsafe fn del_bulk_locked(
         let (mut npend_pages, mut settled_pages, mut nsettled_pages) = (0, ptr::null_mut(), 0);
         let mut settled = INVALID_BLOCK_NUMBER;
         if fold && tv.pd_head() != INVALID_BLOCK_NUMBER {
-            check_st(
+            sift_pg_base::guard::call_host(|err| {
                 sift_r3_pend_del_read_chain(
                     rel,
                     part_id,
@@ -101,11 +100,10 @@ pub(super) unsafe fn del_bulk_locked(
                         released: &mut settled_pages,
                         nreleased: &mut nsettled_pages,
                         out: &mut pend,
-                        err: &mut eb,
+                        err,
                     },
-                ),
-                &eb,
-            )?;
+                )
+            })?;
         }
         pend_rb.settled = settled;
         pend_rb.settled_pages = settled_pages;

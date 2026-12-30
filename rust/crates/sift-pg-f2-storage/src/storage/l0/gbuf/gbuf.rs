@@ -213,7 +213,7 @@ pub unsafe fn sift_f2_gbuf_ref(gb_p: *mut c_void) -> *mut c_void {
     gb_p
 }
 pub unsafe fn sift_f2_gbuf_bytes(gb_p: *const c_void) -> usize {
-    let gb = CGbufPtr(gb_p.cast_mut().cast());
+    let gb = CGbufPtr(crate::host::input_ptr(gb_p));
     unsafe { sift_r3_p1_ctx_mem_allocated(gb.cx().cast()) }
 }
 pub unsafe fn sift_f2_gbuf_unref(gb_p: *mut c_void) {

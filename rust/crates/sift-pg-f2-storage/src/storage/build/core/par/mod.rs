@@ -304,7 +304,7 @@ unsafe fn worker_take_codecs(
             sift_r3_f2_build_fuse_attach(
                 bs,
                 sift_r3_bs_dsa_get_address(dsa, sh.fuse_dp),
-                sh.fileset.as_ptr().cast_mut().cast(),
+                crate::host::input_ptr(sh.fileset.as_ptr()),
                 who,
             )?;
         }
@@ -318,7 +318,7 @@ unsafe fn compute_layout(
     nworkers: c_int,
 ) -> Result<ParLayout, SiftError> {
     unsafe {
-        let b = CBuildPtr(leader.cast_mut().cast());
+        let b = CBuildPtr(crate::host::input_ptr(leader));
         let nranges = if staged { *b.ranges() as usize } else { 0 };
         let slot_sz = if staged {
             core::mem::size_of::<CStageWorkerSlot>()

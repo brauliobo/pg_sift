@@ -262,7 +262,7 @@ fn int_in_verdict(
         if !ps.is_null() {
             let mut n = 0u32;
             let ivals = crate::host::sift_f2_pred_i64_set(
-                ps.cast_mut().cast(),
+                crate::host::input_ptr(ps),
                 p as *const SiftColPred,
                 &mut n,
             );

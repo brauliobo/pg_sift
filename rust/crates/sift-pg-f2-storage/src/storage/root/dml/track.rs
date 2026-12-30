@@ -122,7 +122,8 @@ pub unsafe extern "C" fn sift_f2_track_note_unchanged(index: *mut HostRel, new_t
     }
 }
 pub unsafe extern "C" fn sift_f2_track_trigger(fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    unsafe { pg_global::call_out(0usize, |out, eb| sift_f2s3_trk_trigger_try(fcinfo, out, eb)) }
+    unsafe { pg_global::result(|| sift_f2s3_trk_trigger_try(fcinfo)) };
+    0
 }
 pub unsafe extern "C" fn sift_f2_track_install(
     heap: *mut HostRel,

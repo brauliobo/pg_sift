@@ -19,8 +19,8 @@ use crate::f2::storage::root::rel::meta_api::copy_inline_inner;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BUFFER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{SIFT_FIRST_SLAB_BLKNO, SIFT_FIRST_SLAB_BLOCKS, SiftColMetaPageData};
 use sift_f2_wire::caps::{SIFT_COMPAT_PACK_OWNERS, SIFT_FORMAT2_MAJOR};
 use sift_f2_wire::page::{
@@ -317,18 +317,6 @@ pub(crate) unsafe fn meta_init_three_pages(
         let _ = PageWriter::init(&mut *p0.cast::<[u8; BLCKSZ]>(), SiftPageType::Meta, 0, 0);
         sift_partdir_build_root(p1, tail_backed);
         sift_fsm_build_root(p2, SIFT_FIRST_SLAB_BLKNO);
-    }
-}
-pub(crate) unsafe fn meta_read_direct_try(
-    rel: *mut HostRel,
-    out: *mut SiftColMetaPageData,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            *out = read_meta_inner(rel)?;
-            Ok(())
-        })
     }
 }
 pub(crate) use self::meta_upgrade_apply_inner as meta_upgrade_apply_try;

@@ -9,12 +9,12 @@ use crate::f2::storage::abi::structs::{
 use crate::f2::storage::compact::xform::root_cache::{
     CSiftManifestScopeRef, CSiftTransformRootView,
 };
-use crate::storage::compact::runner::pg_try::{CCompactFoldCallbacks, pg_try_into_err};
+use crate::storage::compact::runner::pg_try::{CCompactFoldCallbacks, pg_try};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
@@ -48,27 +48,22 @@ unsafe extern "C" fn root_pin_cb(arg: *mut c_void) {
 pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
     rel: *mut HostRel,
     part_id: u64,
-    at: *const *const T,
-    n: c_int,
-    out_ok: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let at_d = at.cast::<*const CSiftPartDesc>();
+    at: &[*const T],
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        *out_ok = false;
-        pg_try_into_err(err, move || {
+        pg_try(move || {
             let cur = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
             let scratch = sift_mem_allocset_create(cur, c"sift compact plan joinable".as_ptr());
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
-            let cnt = n.max(0) as usize;
-            if let Ok(buf) = crate::f2::storage::common::pg_alloc_in(
+            let cnt = at.len();
+            let joinable = if let Ok(buf) = crate::f2::storage::common::pg_alloc_in(
                 scratch.cast(),
                 cnt.max(1) * size_of::<usize>(),
                 false,
             ) {
                 let src = buf.cast::<*mut sift_pg_col::host::types::CSiftPart>();
-                for i in 0..cnt {
-                    let d = &**at_d.add(i);
+                for (i, &desc) in at.iter().enumerate() {
+                    let d = &*desc.cast::<CSiftPartDesc>();
                     *src.add(i) = crate::f2::storage::part::base::format_exports::sift_part_open(
                         rel,
                         d.header_blk,
@@ -76,16 +71,19 @@ pub(crate) unsafe fn sift_r3_compact_group_joinable_try<T>(
                         part_id as u32,
                     );
                 }
-                *out_ok = crate::storage::compact::runner::part_io::sift_compact_parts_joinable(
+                crate::storage::compact::runner::part_io::sift_compact_parts_joinable(
                     rel,
                     src.cast_const(),
-                    at_d.cast(),
-                    n,
+                    at.as_ptr().cast(),
+                    cnt as c_int,
                     false,
-                );
-            }
+                )
+            } else {
+                false
+            };
             drop(_mcxt);
             crate::host::sift_mem_delete_release(scratch.cast());
+            joinable
         })
     }
 }
@@ -299,7 +297,7 @@ pub(crate) unsafe fn sift_f2c_derived_encode_gran<T>(
             rel,
             ncols,
             preagg_decl.cast(),
-            derived.cast_mut().cast(),
+            crate::host::input_ptr(derived),
             ptr::null(),
             (&raw const rows).cast(),
         );

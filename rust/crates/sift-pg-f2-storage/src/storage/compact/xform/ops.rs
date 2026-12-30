@@ -12,7 +12,7 @@ const CLNG_GRAN_BYTES: usize = 16;
 const CLNG_DICT_BYTES: usize = 16;
 use crate::f2::storage::abi::base::{CRelFileLocator, pg_alloc, sift_f2d_rel_locator};
 use crate::f2::storage::abi::structs::{CSiftCompactLineageSrc, CSiftTransformEventView};
-use crate::f2::storage::common::{err_from_buf, invalid_err, oom_err};
+use crate::f2::storage::common::{invalid_err, oom_err};
 /// C-ABI mirror of `SiftCompactLineageView` (120 bytes).
 pub use crate::f2::storage::compact::lineage::CSiftCompactLineageView;
 use crate::f2::storage::compact::xform::root_cache::{
@@ -88,20 +88,7 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_f2_pg_xform_read_root_try(rel: *mut HostRel, rv_out: *mut CSiftTransformRootView, ok_out: *mut bool);
     pub(crate) fn sift_f2_pg_ledger_has_src_try(prev: *const c_void, src_gen: u64, has_out: *mut bool);
 }
-#[inline]
-pub(crate) unsafe fn sift_f2_pg_u64set_add_try(
-    set: *mut sift_abi::handles::SiftU64Set,
-    val: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    (unsafe {
-        crate::f2::storage::compact::runner::xform_lineage_api::sift_f2_pg_u64set_add_try(
-            set.cast(),
-            val,
-            err,
-        )
-    }) as SiftStatus
-}
+use crate::f2::storage::compact::runner::xform_lineage_api::sift_f2_pg_u64set_add_try;
 pub(crate) fn pg_dup_slice<T: Copy>(src: &[T]) -> Result<*mut T, SiftError> {
     if src.is_empty() {
         return Ok(ptr::null_mut());
@@ -182,13 +169,10 @@ pub(crate) fn read_xform_event_via_c(
 ) -> Result<Option<XformEventData>, SiftError> {
     unsafe {
         let ce = rust_dir_to_c(entry);
-        let mut ev = CSiftTransformEventView::default();
-        let mut ok = false;
-        let mut eb = SiftErrBuf::default();
-        let st = crate::f2::storage::compact::xform::batch::sift_rs_xform_read_event_full(
-            rel, &ce, load_corrs, &mut ev, &mut ok, &mut eb,
-        );
-        PgResolveHost::take_event(st, ok, &eb, &mut ev)
+        let view = crate::f2::storage::compact::xform::batch::sift_rs_xform_read_event_full(
+            rel, &ce, load_corrs,
+        )?;
+        PgResolveHost::take_event(view)
     }
 }
 #[inline]
@@ -397,19 +381,13 @@ struct PgResolveHost {
 }
 impl PgResolveHost {
     fn take_event(
-        st: SiftStatus,
-        ok: bool,
-        eb: &SiftErrBuf,
-        ev: &mut CSiftTransformEventView,
+        view: Option<CSiftTransformEventView>,
     ) -> Result<Option<XformEventData>, SiftError> {
-        if st != SiftStatus::Ok {
-            return Err(err_from_buf(st, eb));
-        }
-        if !ok {
+        let Some(mut ev) = view else {
             return Ok(None);
-        }
-        let res = event_view_to_owned(ev);
-        unsafe { crate::f2::storage::compact::xform::batch::sift_transform_event_free(ev) };
+        };
+        let res = event_view_to_owned(&ev);
+        unsafe { crate::f2::storage::compact::xform::batch::sift_transform_event_free(&mut ev) };
         res.map(Some)
     }
 }
@@ -423,13 +401,11 @@ impl ResolveHost for PgResolveHost {
         header_blk: u32,
     ) -> Result<Option<XformEventData>, SiftError> {
         unsafe {
-            let mut ev = CSiftTransformEventView::default();
-            let mut ok = false;
-            let mut eb = SiftErrBuf::default();
-            let st = crate::f2::storage::compact::xform::batch::sift_rs_xform_read_cached_part_ev(
-                self.rel, part_gen, header_blk, &mut ev, &mut ok, &mut eb,
-            );
-            Self::take_event(st, ok, &eb, &mut ev)
+            let view =
+                crate::f2::storage::compact::xform::batch::sift_rs_xform_read_cached_part_ev(
+                    self.rel, part_gen, header_blk,
+                )?;
+            Self::take_event(view)
         }
     }
     fn read_root(&mut self) -> Result<Option<RootDirData>, SiftError> {
@@ -470,13 +446,10 @@ impl ResolveHost for PgResolveHost {
             if self.part.is_null() {
                 return Ok(None);
             }
-            let mut ev = CSiftTransformEventView::default();
-            let mut ok = false;
-            let mut eb = SiftErrBuf::default();
-            let st = crate::f2::storage::compact::xform::batch::sift_rs_xform_read_part_ev(
-                self.rel, self.part, &mut ev, &mut ok, &mut eb,
-            );
-            Self::take_event(st, ok, &eb, &mut ev)
+            let view = crate::f2::storage::compact::xform::batch::sift_rs_xform_read_part_ev(
+                self.rel, self.part,
+            )?;
+            Self::take_event(view)
         }
     }
     fn ledger_has_src(&mut self, src_gen: u64) -> Result<bool, SiftError> {

@@ -82,11 +82,11 @@ pub unsafe fn sift_r3_l0c_manifest_publish_try(
 unsafe fn slab_init_page(pg: *mut c_char, gen_num: u64, pid: u32, next: u32) {
     unsafe {
         sift_r3_pf_page_init_part(pg, SIFT_PT_L0_SLAB, gen_num, pid);
-        let sl = sift_r3_pf_page_data(pg).cast::<L0SlabPageHeader>();
-        (*sl).magic = SIFT_L0_SLAB_MAGIC;
-        (*sl).link_blk = next;
-        (*sl).min_xid = 0;
-        (*sl).max_xid = 0;
+        let sl = &mut *sift_r3_pf_page_data(pg).cast::<L0SlabPageHeader>();
+        sl.magic = SIFT_L0_SLAB_MAGIC;
+        sl.link_blk = next;
+        sl.min_xid = 0;
+        sl.max_xid = 0;
     }
 }
 unsafe fn slab_place_batch(pg: *mut c_char, rec: *const c_char, pages: c_int, nrows: u32) {
@@ -209,9 +209,9 @@ unsafe fn slab_add_page(
         );
 
         if c.reverse {
-            let sl = sift_r3_pf_page_data(pg).cast::<L0SlabPageHeader>();
-            (*sl).flags = SIFT_L0_SLAB_REV;
-            (*sl).chain_pages = (c.pages + 1) as u16;
+            let sl = &mut *sift_r3_pf_page_data(pg).cast::<L0SlabPageHeader>();
+            sl.flags = SIFT_L0_SLAB_REV;
+            sl.chain_pages = (c.pages + 1) as u16;
         }
         sift_r3_pf_page_set_used(pg, SIZEOF_L0_SLAB_HDR);
         sift_r3_pf_page_seal(pg);
@@ -220,9 +220,9 @@ unsafe fn slab_add_page(
             let (pb, _) = lock_slab_buf(rel, c.tail, pid as u32, true)?;
             let prev = crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 1, pb, false)?;
             {
-                let sl = sift_r3_pf_page_data(prev).cast::<L0SlabPageHeader>();
-                (*sl).link_blk = blk;
-                (*sl).flags |= SIFT_L0_SLAB_SEALED;
+                let sl = &mut *sift_r3_pf_page_data(prev).cast::<L0SlabPageHeader>();
+                sl.link_blk = blk;
+                sl.flags |= SIFT_L0_SLAB_SEALED;
                 sift_r3_pf_page_seal(prev);
             }
         }
@@ -464,20 +464,20 @@ unsafe fn slab_chain_to_append(
                 return Err(corrupt_err("the L0 slab chain loops".to_owned()));
             }
             let (buf, pg) = lock_slab_buf(rel, blk, pid as u32, false)?;
-            let sl = pg.cast::<u8>().add(24).cast::<L0SlabPageHeader>();
-            let flags = (*sl).flags;
+            let sl = &*pg.cast::<u8>().add(24).cast::<L0SlabPageHeader>();
+            let flags = sl.flags;
             c.tail = blk;
             c.reverse = (flags & SIFT_L0_SLAB_REV) != 0;
             c.sealed = (flags & SIFT_L0_SLAB_SEALED) != 0;
             if c.reverse {
-                c.pages = c_int::from((*sl).chain_pages);
-                c.rows = (*sl).chain_rows;
+                c.pages = c_int::from(sl.chain_pages);
+                c.rows = sl.chain_rows;
                 bl_unlock_rel_buf(buf);
                 break;
             }
             c.pages += 1;
-            c.rows += u32::from((*sl).page_rows);
-            blk = (*sl).link_blk;
+            c.rows += u32::from(sl.page_rows);
+            blk = sl.link_blk;
             bl_unlock_rel_buf(buf);
         }
         Ok(c)
@@ -566,9 +566,10 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
                                         part_id as u32,
                                         INVALID_BLOCK_NUMBER,
                                     );
-                                    let sl = sift_r3_pf_page_data(pg).cast::<L0SlabPageHeader>();
-                                    (*sl).flags = SIFT_L0_SLAB_REV;
-                                    (*sl).chain_pages = 1;
+                                    let sl =
+                                        &mut *sift_r3_pf_page_data(pg).cast::<L0SlabPageHeader>();
+                                    sl.flags = SIFT_L0_SLAB_REV;
+                                    sl.chain_pages = 1;
                                     sift_r3_pf_page_set_used(pg, SIZEOF_L0_SLAB_HDR);
                                     sift_r3_pf_page_seal(pg);
                                     slab_place_batch(pg, rec0, 1, 0);
@@ -624,7 +625,7 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
                             inner?;
                             if fused && ndel > 0 {
                                 let mut rr = StageRows {
-                                    rows: key_lo.cast_mut().cast(),
+                                    rows: crate::host::input_ptr(key_lo),
                                     ..StageRows::new(1, 10, rel)
                                 };
                                 rr.value = part_id;

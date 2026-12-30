@@ -4,7 +4,7 @@ use crate::f2::storage::abi::base::{
     sift_f2d_part_section,
 };
 use crate::f2::storage::abi::consts::SIFT_SCOPE_LINEAGE_ORD;
-use crate::f2::storage::abi::structs::{CSiftPart, CSiftTransformEventView};
+use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::common::{invalid_err, oom_err};
 use crate::f2::storage::compact::runner::pg_try::{pg_try, pg_try_void};
 use crate::f2::storage::compact::runner::xform_log_api::{
@@ -78,19 +78,13 @@ fn free_raw_opt(p: *mut u8) {
 unsafe fn parse_raw_or_free(
     raw: *mut u8,
     len: u64,
-    rv: *mut CSiftTransformRootView,
+    rv: &mut CSiftTransformRootView,
 ) -> Result<bool, SiftError> {
-    match unsafe { parse_root_bytes_try(raw, len, rv) } {
-        Ok(true) => Ok(true),
-        Ok(false) => {
-            free_raw_opt(raw.cast());
-            Ok(false)
-        }
-        Err(e) => {
-            free_raw_opt(raw.cast());
-            Err(e)
-        }
-    }
+    let Some(view) = (unsafe { parse_root_bytes_try(raw, len) })? else {
+        return Ok(false);
+    };
+    *rv = view;
+    Ok(true)
 }
 unsafe fn read_part_root_view_try(
     rel: *mut HostRel,
@@ -212,12 +206,7 @@ pub(crate) unsafe fn sift_rs_xform_verify_full(
         let res = (|| -> Result<(), SiftError> {
             for de in dir {
                 sift_pg_base::pg::check_interrupts()?;
-                let mut ev: CSiftTransformEventView = sift_pg_base::zero::FromZeros::new_zeroed();
-                let mut ok = false;
-                sift_pg_base::host_result!(sift_rs_xform_read_event_full(
-                    rel, de, true, &mut ev, &mut ok
-                ))?;
-                if ok {
+                if let Some(mut ev) = sift_rs_xform_read_event_full(rel, de, true)? {
                     sift_transform_event_free(&mut ev);
                 }
             }

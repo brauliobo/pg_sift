@@ -257,7 +257,7 @@ pub unsafe fn sift_f2d_encode_granule_batch_try(
         let mut spec: CSiftPartSpec = sift_pg_base::zero::FromZeros::new_zeroed();
         spec.ncols = rbr.ncols;
         let all = crate::f2::storage::l0::rowbuf::sift_rowbuf_rows(
-            rb.cast_mut().cast(),
+            crate::host::input_ptr(rb),
             cols.as_mut_ptr(),
             ptr::addr_of!(spec).cast(),
         );

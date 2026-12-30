@@ -35,20 +35,12 @@ struct WrApplyCtx {
 unsafe extern "C" fn wr_apply_probe_cb(arg: *mut c_void, hits: *const ProbeDeadHitC, nhits: c_int) {
     unsafe {
         let ctx = &*arg.cast::<WrApplyCtx>();
-        let mut eb = SiftErrBuf::default();
-        let st = sift_f2s3_write_apply_probe_hits_rs(
-            ctx.rel,
-            ctx.spec,
-            ctx.stats.cast(),
-            ctx.slots.as_ptr(),
-            ctx.slots.len() as c_int,
-            hits,
-            nhits,
-            &mut eb,
-        );
-        if st != SiftStatus::Ok {
-            crate::f2::storage::abi::sift_pg_raise_status(ptr::null_mut(), st, &eb);
-        }
+        sift_pg_base::pg::frame::global::result(|| {
+            sift_f2s3_write_apply_probe_hits_rs(
+                ctx.rel, ctx.spec, ctx.stats.cast(), &ctx.slots,
+                opt_slice(hits, nhits.max(0) as usize),
+            )
+        });
     }
 }
 struct WrDeadBuf {
@@ -494,8 +486,8 @@ unsafe fn wr_offer_part_rs(
                 let masks_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     f2e_vac_sparse(
                         rel,
-                        e.cast_mut().cast(),
-                        d.cast_mut().cast(),
+                        crate::host::input_ptr(e),
+                        crate::host::input_ptr(d),
                         rm,
                         sparse_tids,
                         sparse_ntids,
@@ -553,7 +545,7 @@ unsafe fn wr_offer_part_rs(
             f2e_vac_hash(
                 rel,
                 part,
-                d.cast_mut().cast(),
+                crate::host::input_ptr(d),
                 dir.cast(),
                 masks,
                 rm,
