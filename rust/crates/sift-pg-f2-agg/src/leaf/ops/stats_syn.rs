@@ -373,12 +373,14 @@ pub(crate) unsafe fn sift_f2e_pg_repatch_apply(
         arg0: crate::common::host_arg(cd),
         arg1: crate::common::host_arg(o),
         arg2: gran.cast(),
-        arg3: want.cast_mut(),
-        arg4: rows.cast_mut(),
-        arg5: values.cast_mut(),
-        arg6: isnull.cast_mut(),
         ..Default::default()
     };
+    (a.arg3, a.arg4, a.arg5, a.arg6) = (
+        want.cast_mut(),
+        rows.cast_mut(),
+        values.cast_mut(),
+        isnull.cast_mut(),
+    );
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.flag0)
 }

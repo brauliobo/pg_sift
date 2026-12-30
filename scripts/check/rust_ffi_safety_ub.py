@@ -1,4 +1,4 @@
-"""Additional avoidable-unsafe & memory-safety UB gates (aa)-(ar) for rust-ffi-safety.py."""
+"""Additional avoidable-unsafe & memory-safety UB gates (aa)-(as) for rust-ffi-safety.py."""
 
 import re
 
@@ -47,6 +47,10 @@ HOST_OUT_NULL_RE = re.compile(r"\b(?:host_out|(?:pg_)?result_out)\s*\(")
 NULL_CLOSURE_RE = re.compile(
     r"\bptr::null(?:_mut)?\s*\(\s*\)\s*,\s*(?:move\s+)?\|\s*([A-Za-z_]\w*)\b[^|]*\|"
 )
+CSTRING_TEMP_RE = re.compile(
+    r"\b(?:CString::(?:new|from_vec_unchecked|from_vec_with_nul(?:_unchecked)?)|cstring_lossy)\s*\("
+)
+IDENT_PREFIX_RE = re.compile(r"[A-Za-z_]\w*")
 
 
 def _fn_body_span_ub(text, m):
@@ -186,6 +190,55 @@ def scan_rs_extra_ub(prod, rel, crate, line_of, audit):
                     "file": rel, "crate": crate, "line": line_of(m.start()),
                     "detail": f"`{var}.cast()` auto-derefs `&mut *mut T` (NULL); use `ptr::from_mut({var}).cast()`",
                 })
+
+    if ".as_ptr" in prod and ("CString::" in prod or "cstring_lossy" in prod):
+        n = len(prod)
+        for m in CSTRING_TEMP_RE.finditer(prod):
+            end = _find_balanced(prod, m.end() - 1, "(", ")")
+            if end < 0:
+                continue
+            i = end + 1
+            while i < n:
+                while i < n and prod[i].isspace():
+                    i += 1
+                if i < n and prod[i] == "?":
+                    i += 1
+                    continue
+                if i < n and prod[i] == ".":
+                    i += 1
+                    while i < n and prod[i].isspace():
+                        i += 1
+                    im = IDENT_PREFIX_RE.match(prod, i)
+                    if not im:
+                        break
+                    ident = im.group(0)
+                    i = im.end()
+                    while i < n and prod[i].isspace():
+                        i += 1
+                    if prod[i:i + 2] == "::":
+                        j = i + 2
+                        while j < n and prod[j].isspace():
+                            j += 1
+                        if j < n and prod[j] == "<":
+                            gt = _find_balanced(prod, j, "<", ">")
+                            if gt < 0:
+                                break
+                            i = gt + 1
+                    while i < n and prod[i].isspace():
+                        i += 1
+                    if i < n and prod[i] == "(":
+                        cp = _find_balanced(prod, i, "(", ")")
+                        if cp < 0:
+                            break
+                        i = cp + 1
+                        if ident == "as_ptr":
+                            audit["cstring_as_ptr_dangling"].append({
+                                "file": rel, "crate": crate, "line": line_of(m.start()),
+                                "detail": f"temporary `{m.group(0).strip()}...)` immediately `.as_ptr()`'d without a `let` binding",
+                            })
+                            break
+                    continue
+                break
 
 
 def scan_c_stats_hook_uninit(pg_dir, root, strip_c, line_index):

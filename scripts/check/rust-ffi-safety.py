@@ -20,8 +20,9 @@ Hard ratchet gates (default mode exits 1 on any violation):
             and #![forbid(unsafe_code)] crate floor.
   (ao)-(ap) Zero raw `* sizeof` in C palloc/repalloc/MemoryContextAlloc* calls and zero banned
             unsafe C APIs (alloca/scanf/sscanf/atoi/atol/strncpy/strncat/vsprintf) in postgres/ & include/.
-  (aq)-(ar) Zero Option<*ptr> .then_some(...) without is_null() guard and zero host_out/result_out
-            closure auto-deref `<out>.cast()` on `&mut *mut T` initialized to NULL.
+  (aq)-(as) Zero Option<*ptr> .then_some(...) without is_null() guard, zero host_out/result_out
+            closure auto-deref `<out>.cast()` on `&mut *mut T` initialized to NULL, and zero
+            temporary CString::new/cstring_lossy/from_vec_unchecked(...).as_ptr() dangling pointers.
 
 Usage: python3 -I scripts/check/rust-ffi-safety.py [--audit|--json|--selftest|--update-cvoid-baseline|--update-unsafe-baseline]
 """
@@ -134,6 +135,7 @@ def print_audit(gates, audit, elapsed):
         ("c_banned_unsafe_api", "(ap) banned unsafe C APIs (alloca/scanf/atoi/strncpy/vsprintf)"),
         ("option_raw_ptr_some_null", "(aq) Option<*ptr> .then_some(...) without is_null() guard"),
         ("host_out_ptr_autoderef_cast", "(ar) host_out/result_out(null, |out| out.cast()) auto-deref"),
+        ("cstring_as_ptr_dangling", "(as) temporary CString::new/cstring_lossy/from_vec_unchecked(...).as_ptr()"),
     ]
     for key, label in ms_labels:
         items = audit[key]
@@ -545,7 +547,34 @@ def run_selftest():
         assert len(audit["option_raw_ptr_some_null"]) == 2, f"expected 2 option_raw_ptr_some_null, got {audit['option_raw_ptr_some_null']}"
         assert len(audit["host_out_ptr_autoderef_cast"]) == 2, f"expected 2 host_out_ptr_autoderef_cast, got {audit['host_out_ptr_autoderef_cast']}"
 
-    print("rust-ffi-safety: selftest passed (gates a-ar)")
+        # (as) negative (allowed) and positive (caught) cases
+        (root / "rust/crates/sift-core/src/lib.rs").write_text(
+            "pub unsafe fn ok_as(s: &str, v: Vec<u8>) {\n"
+            "    let c1 = CString::new(s).ok();\n"
+            "    if let Some(ref c) = c1 { ffi_use(c.as_ptr()); }\n"
+            "    let c2 = cstring_lossy(s);\n"
+            "    ffi_use(c2.as_ptr());\n"
+            "    let c3 = CString::from_vec_unchecked(v);\n"
+            "    ffi_use(c3.as_ptr());\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        _, audit = scan_rust_safety(root)
+        assert not audit["cstring_as_ptr_dangling"], f"false positive in cstring_as_ptr_dangling: {audit['cstring_as_ptr_dangling']}"
+        (root / "rust/crates/sift-core/src/lib.rs").write_text(
+            "pub unsafe fn bad_as(s: &str, v: Vec<u8>) -> Result<(), ()> {\n"
+            "    let _p1 = CString::new(s).map_err(|_| ())?.as_ptr();\n"
+            "    let _p2 = cstring_lossy(s).as_ptr();\n"
+            "    let _p3 = CString::from_vec_unchecked(v).as_ptr();\n"
+            "    let _p4 = CString::new(s)?.as_c_str().as_ptr();\n"
+            "    Ok(())\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        _, audit = scan_rust_safety(root)
+        assert len(audit["cstring_as_ptr_dangling"]) == 4, f"expected 4 cstring_as_ptr_dangling, got {audit['cstring_as_ptr_dangling']}"
+
+    print("rust-ffi-safety: selftest passed (gates a-as)")
     return 0
 
 
@@ -615,6 +644,7 @@ def main():
             ("while_idx_loop", "al_while_idx"), ("req_macro", "am_req"), ("res_sift_status", "an_res_st"),
             ("c_raw_mul_alloc", "ao_c_mul"), ("c_banned_unsafe_api", "ap_c_api"),
             ("option_raw_ptr_some_null", "aq_opt_null"), ("host_out_ptr_autoderef_cast", "ar_host_out"),
+            ("cstring_as_ptr_dangling", "as_cstr_ptr"),
         )]
     )
     print(f"rust-ffi-safety: {total + len(ratchet_errs)} violation(s) ({summary}, {elapsed:.2f}s)")

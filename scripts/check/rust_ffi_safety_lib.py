@@ -70,6 +70,7 @@ RATCHET_CEILINGS = {
     "c_banned_unsafe_api": 0,
     "option_raw_ptr_some_null": 0,
     "host_out_ptr_autoderef_cast": 0,
+    "cstring_as_ptr_dangling": 0,
 }
 
 GET_UNCHECKED_RE = re.compile(r"\bget_unchecked(?:_mut)?\s*\(")
@@ -534,6 +535,7 @@ def scan_rust_safety(root):
         "c_banned_unsafe_api": c_banned_unsafe_api,
         "option_raw_ptr_some_null": [],
         "host_out_ptr_autoderef_cast": [],
+        "cstring_as_ptr_dangling": [],
     }
     imported_c_syms = defaultdict(set)
 
