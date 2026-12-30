@@ -10,7 +10,8 @@ pub const MORSEL_LANES: usize = 32;
 
 /// One claimed run of contiguous granules within a single part.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct Morsel {
+#[repr(C)]
+pub struct Morsel {
     pub part: u32,
     pub first: u32,
     pub n: u32,
@@ -65,61 +66,27 @@ pub fn drain_lane_atomic(cursor: &AtomicU32, end: u32) -> u32 {
     }
 }
 
-/// Monotonic atomic Top-N threshold (`SiftAtomicBound`), isolated on its own
-/// 128-byte cache-line pair to avoid false sharing with lane cursors.
 #[repr(C, align(128))]
 #[derive(Debug)]
-pub(crate) struct AtomicBound {
-    bits: AtomicU64,
+pub struct MorselLane {
+    pub cursor: AtomicU32,
+    pub end: u32,
 }
-
-impl AtomicBound {
-    pub const fn new(initial: u64) -> Self {
-        Self {
-            bits: AtomicU64::new(initial),
-        }
-    }
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct MorselLanePlan {
+    pub n_lanes: u32,
+    pub total: u32,
+    pub total_work: u64,
+    pub cum_g: u32,
+    pub cum_w: u64,
+    pub next_lane: u32,
+    pub ends: [u32; MORSEL_LANES],
 }
-
-impl Default for AtomicBound {
-    fn default() -> Self {
-        Self::new(0)
-    }
-}
-
-/// Single lane of a [`MorselQueue`], padded to its own 64-byte cache line.
-#[repr(C, align(64))]
-#[derive(Debug)]
-pub(crate) struct MorselLane {
-    cursor: AtomicU32,
-    end: AtomicU32,
-}
-
-impl MorselLane {
-    const fn new() -> Self {
-        Self {
-            cursor: AtomicU32::new(0),
-            end: AtomicU32::new(0),
-        }
-    }
-}
-
-/// Helper for partitioning granules across lanes proportionally to estimated work.
-#[derive(Clone, Debug)]
-pub(crate) struct MorselLanePlan {
-    n_lanes: usize,
-    total: u32,
-    total_work: u64,
-    cum_g: u32,
-    cum_w: u64,
-    next_lane: usize,
-    ends: [u32; MORSEL_LANES],
-}
-
 impl MorselLanePlan {
-    pub fn new(n_lanes: usize, total: u32, total_work: u64) -> Self {
+    pub fn new(n_lanes: u32, total: u32, total_work: u64) -> Self {
         Self {
-            n_lanes: n_lanes.clamp(1, MORSEL_LANES),
+            n_lanes: n_lanes.clamp(1, MORSEL_LANES as u32),
             total,
             total_work,
             cum_g: 0,
@@ -128,22 +95,46 @@ impl MorselLanePlan {
             ends: [0; MORSEL_LANES],
         }
     }
-
+    pub fn for_parts(
+        n_participants: u32,
+        parts: &[u32],
+        weights: &[u64],
+        starts: &mut [core::mem::MaybeUninit<u32>],
+    ) -> Option<Self> {
+        let (mut total, mut total_work) = (0u32, 0u64);
+        for (i, &g) in parts.iter().enumerate() {
+            starts[i].write(total);
+            total = total.checked_add(g)?;
+            if g > 0
+                && let Some(&w) = weights.get(i)
+            {
+                total_work = total_work.saturating_add(if w > 0 { w } else { u64::from(g) });
+            }
+        }
+        starts[parts.len()].write(total);
+        let mut plan = Self::new(n_participants, total, total_work);
+        if plan.n_lanes > 1 {
+            for (&g, &w) in parts.iter().zip(weights) {
+                plan.add(g, w);
+            }
+        }
+        Some(plan)
+    }
     pub fn add(&mut self, ngranules: u32, work: u64) {
         if ngranules == 0 || self.total_work == 0 {
             return;
         }
         let w = if work > 0 { work } else { u64::from(ngranules) };
         while self.next_lane < self.n_lanes {
-            let target =
-                ((self.total_work as f64) * (self.next_lane as f64) / (self.n_lanes as f64)) as u64;
+            let target = ((self.total_work as f64) * f64::from(self.next_lane)
+                / f64::from(self.n_lanes)) as u64;
             if self.cum_w.saturating_add(w) < target {
                 break;
             }
             let rem = target.saturating_sub(self.cum_w);
-            let off = ((rem as f64) / (w as f64) * (ngranules as f64) + 0.5) as u32;
+            let off = ((rem as f64) / (w as f64) * f64::from(ngranules) + 0.5) as u32;
             let prev = if self.next_lane > 1 {
-                self.ends[self.next_lane - 2]
+                self.ends[(self.next_lane - 2) as usize]
             } else {
                 0
             };
@@ -152,141 +143,61 @@ impl MorselLanePlan {
                 .saturating_add(off.min(ngranules))
                 .max(prev)
                 .min(self.total);
-            self.ends[self.next_lane - 1] = pos;
+            self.ends[(self.next_lane - 1) as usize] = pos;
             self.next_lane += 1;
         }
         self.cum_g = self.cum_g.saturating_add(ngranules);
         self.cum_w = self.cum_w.saturating_add(w);
     }
-
     pub fn finish(&mut self) -> &[u32] {
+        let n_lanes = (self.n_lanes as usize).clamp(1, MORSEL_LANES);
         if self.total_work == 0 {
-            for l in 0..self.n_lanes {
-                self.ends[l] =
-                    (u64::from(self.total) * ((l + 1) as u64) / (self.n_lanes as u64)) as u32;
+            for l in 0..n_lanes {
+                self.ends[l] = (u64::from(self.total) * ((l + 1) as u64) / (n_lanes as u64)) as u32;
             }
         } else {
-            while self.next_lane < self.n_lanes {
-                self.ends[self.next_lane - 1] = self.total;
+            while (self.next_lane as usize) < n_lanes {
+                self.ends[(self.next_lane - 1) as usize] = self.total;
                 self.next_lane += 1;
             }
-            self.ends[self.n_lanes - 1] = self.total;
+            self.ends[n_lanes - 1] = self.total;
         }
-        &self.ends[..self.n_lanes]
+        &self.ends[..n_lanes]
     }
 }
-
-/// 32-lane cache-line-aligned guided work-stealing morsel queue (`#[repr(C, align(128))]`).
-#[repr(C, align(128))]
-#[derive(Debug)]
-pub(crate) struct MorselQueue {
-    total: u32,
-    n_parts: u32,
-    n_participants: u32,
-    n_lanes: u32,
-    active_mask: AtomicU32,
-    steal_hint: AtomicU32,
-    lanes: [MorselLane; MORSEL_LANES],
-    topn_theta: AtomicBound,
-    part_start: Vec<u32>,
-}
-
-impl MorselQueue {
-    /// Construct a uniform morsel queue over `granules` (one count per part).
-    pub fn new(granules: &[u32], n_participants: u32) -> Result<Self, &'static str> {
-        Self::new_weighted(granules, None, n_participants)
-    }
-
-    /// Construct a morsel queue partitioning lanes by cumulative estimated `work` per part.
-    pub(crate) fn new_weighted(
-        granules: &[u32],
-        work: Option<&[u64]>,
-        n_participants: u32,
-    ) -> Result<Self, &'static str> {
-        let n_participants = n_participants.max(1);
-        let n_parts = granules.len();
-        let mut part_start = Vec::with_capacity(n_parts + 1);
-        let mut total: u64 = 0;
-        let mut total_work: u64 = 0;
-
-        for (p, &g) in granules.iter().enumerate() {
-            part_start.push(total as u32);
-            total += u64::from(g);
-            if total > u64::from(u32::MAX) {
-                return Err("too many granules in one parallel scan");
-            }
-            if let Some(w_slice) = work
-                && g > 0
-            {
-                let pw = w_slice.get(p).copied().unwrap_or(0);
-                total_work = total_work.saturating_add(if pw > 0 { pw } else { u64::from(g) });
-            }
-        }
-        part_start.push(total as u32);
-        let n_lanes = (n_participants as usize).min(MORSEL_LANES);
-
-        let mut q = Self {
-            total: total as u32,
-            n_parts: n_parts as u32,
-            n_participants,
-            n_lanes: n_lanes as u32,
-            active_mask: AtomicU32::new(0),
-            steal_hint: AtomicU32::new(0),
-            lanes: core::array::from_fn(|_| MorselLane::new()),
-            topn_theta: AtomicBound::new(0),
-            part_start,
-        };
-
-        if let Some(w_slice) = work
-            && total_work > 0
-            && n_lanes > 1
-        {
-            let mut plan = MorselLanePlan::new(n_lanes, q.total, total_work);
-            for (p, &g) in granules.iter().enumerate() {
-                plan.add(g, w_slice.get(p).copied().unwrap_or(0));
-            }
-            let ends = plan.finish();
-            q.set_lanes(ends);
+pub fn lanes(total: u32, ends: &[u32]) -> impl Iterator<Item = MorselLane> + '_ {
+    let mut lo = 0;
+    ends.iter().enumerate().map(move |(i, &end)| {
+        let cursor = AtomicU32::new(lo);
+        lo = if i + 1 == ends.len() {
+            total
         } else {
-            let mut ends = [0u32; MORSEL_LANES];
-            for (l, dst) in ends.iter_mut().enumerate().take(n_lanes) {
-                *dst = (total * ((l + 1) as u64) / (n_lanes as u64)) as u32;
-            }
-            q.set_lanes(&ends[..n_lanes]);
+            end.clamp(lo, total)
+        };
+        MorselLane { cursor, end: lo }
+    })
+}
+#[derive(Debug)]
+pub struct MorselQueue<'a> {
+    pub n_participants: u32,
+    pub active_mask: &'a AtomicU32,
+    pub steal_hint: &'a AtomicU32,
+    pub lanes: &'a [MorselLane],
+    pub part_start: &'a [u32],
+}
+impl MorselQueue<'_> {
+    pub fn drain(&self) -> u32 {
+        let mut drained = 0u32;
+        for (i, lane) in self.lanes.iter().enumerate() {
+            drained = drained.saturating_add(drain_lane_atomic(&lane.cursor, lane.end));
+            self.mark_lane_empty(i as u32);
         }
-        Ok(q)
-    }
-
-    /// Re-partition lanes using monotonic end offsets (`lane_ends.len() >= n_lanes`).
-    pub(crate) fn set_lanes(&mut self, lane_ends: &[u32]) {
-        let mut mask = 0u32;
-        let mut lo = 0u32;
-        let n_lanes = self.n_lanes as usize;
-        for l in 0..n_lanes {
-            let hi = if l + 1 == n_lanes {
-                self.total
-            } else {
-                lane_ends
-                    .get(l)
-                    .copied()
-                    .unwrap_or(self.total)
-                    .max(lo)
-                    .min(self.total)
-            };
-            self.lanes[l].cursor.store(lo, Ordering::Relaxed);
-            self.lanes[l].end.store(hi, Ordering::Relaxed);
-            if lo < hi {
-                mask |= 1u32 << l;
-            }
-            lo = hi;
-        }
-        self.active_mask.store(mask, Ordering::Release);
-        self.steal_hint.store(0, Ordering::Release);
+        drained
     }
 
     fn part_of(&self, g: u32) -> u32 {
         let mut lo = 0usize;
-        let mut hi = self.n_parts as usize;
+        let mut hi = self.part_start.len() - 1;
         while hi - lo > 1 {
             let mid = lo + (hi - lo) / 2;
             if self.part_start[mid] <= g {
@@ -299,7 +210,7 @@ impl MorselQueue {
     }
 
     fn lane_claim(&self, lane: &MorselLane, sharers: u32) -> Option<Morsel> {
-        let end = lane.end.load(Ordering::Acquire);
+        let end = lane.end;
         let mut cur = lane.cursor.load(Ordering::Acquire);
         loop {
             if cur >= end {
@@ -340,11 +251,12 @@ impl MorselQueue {
     /// stealing from another active lane via `active_mask` + `steal_hint` once its
     /// home lane is exhausted.
     pub fn claim(&self, participant: u32) -> Option<Morsel> {
-        if self.n_lanes == 0 || self.total == 0 {
+        let n_lanes = self.lanes.len() as u32;
+        if n_lanes == 0 {
             return None;
         }
-        let own = participant % self.n_lanes;
-        let sharers = self.n_participants.div_ceil(self.n_lanes).max(1);
+        let own = participant % n_lanes;
+        let sharers = self.n_participants.div_ceil(n_lanes).max(1);
 
         if (self.active_mask.load(Ordering::Acquire) & (1u32 << own)) != 0 {
             if let Some(m) = self.lane_claim(&self.lanes[own as usize], sharers) {
@@ -358,7 +270,7 @@ impl MorselQueue {
             if mask == 0 {
                 return None;
             }
-            let hint = self.steal_hint.load(Ordering::Relaxed) % self.n_lanes;
+            let hint = self.steal_hint.load(Ordering::Relaxed) % n_lanes;
             let target = if (mask & (1u32 << hint)) != 0 {
                 hint
             } else {
@@ -374,7 +286,7 @@ impl MorselQueue {
             }
             self.mark_lane_empty(target);
             self.steal_hint
-                .store((target + 1) % self.n_lanes, Ordering::Relaxed);
+                .store((target + 1) % n_lanes, Ordering::Relaxed);
         }
     }
 }

@@ -1,19 +1,8 @@
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use sift_shm::morsel::{MORSEL_LANES, atomic_raise_u64, drain_lane_atomic, morsel_run};
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CMorsel {
-    pub part: u32,
-    pub first: u32,
-    pub n: u32,
-    pub stolen: bool,
-}
-#[repr(C, align(128))]
-#[derive(Debug)]
-pub struct CMorselLane {
-    pub cursor: AtomicU32,
-    pub end: u32,
-}
+use sift_shm::morsel::{MORSEL_LANES, MorselQueue, atomic_raise_u64, lanes};
+pub use sift_shm::morsel::{
+    Morsel as CMorsel, MorselLane as CMorselLane, MorselLanePlan as CMorselLanePlan,
+};
 /// Exact C-ABI layout matching `SiftMorselQueue` in `src/core/scan_types.h`
 /// (`PG_CACHE_LINE_SIZE == 128`):
 /// - `lanes` at offset 128 (32 * 128 = 4096 bytes -> ends at 4224)
@@ -34,66 +23,29 @@ pub struct CMorselQueue {
     pub topn_theta: AtomicU64,
     pub part_start: [u32; 0],
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CMorselLanePlan {
-    pub n_lanes: u32,
-    pub total: u32,
-    pub total_work: u64,
-    pub cum_g: u32,
-    pub cum_w: u64,
-    pub next_lane: u32,
-    pub ends: [u32; MORSEL_LANES],
-}
-#[inline]
-unsafe fn morsel_part_start(q: *const CMorselQueue, idx: u32) -> u32 {
+unsafe fn publish_lanes(q: *mut CMorselQueue, ends: &[u32]) {
     unsafe {
-        *core::ptr::addr_of!((*q).part_start)
-            .cast::<u32>()
-            .add(idx as usize)
-    }
-}
-#[inline]
-unsafe fn morsel_part_of(q: *const CMorselQueue, g: u32) -> u32 {
-    unsafe {
-        let (mut lo, mut hi) = (0u32, (*q).n_parts);
-        while hi - lo > 1 {
-            let mid = lo + (hi - lo) / 2;
-            if morsel_part_start(q, mid) <= g {
-                lo = mid;
-            } else {
-                hi = mid;
+        let total = (&raw const (*q).total).read();
+        let dst = (&raw mut (*q).lanes).cast::<CMorselLane>();
+        let mut mask = 0;
+        for (i, lane) in lanes(total, ends).enumerate() {
+            if lane.cursor.load(Ordering::Relaxed) < lane.end {
+                mask |= 1u32 << i;
             }
+            dst.add(i).write(lane);
         }
-        lo
+        AtomicU32::from_ptr((&raw mut (*q).active_mask).cast()).store(mask, Ordering::Release);
+        AtomicU32::from_ptr((&raw mut (*q).steal_hint).cast()).store(0, Ordering::Release);
     }
 }
 pub unsafe fn sift_morsel_set_lanes(q: *mut CMorselQueue, lane_ends: *const u32) {
-    let Some(q) = (unsafe { q.as_mut() }) else {
-        return;
-    };
-    if lane_ends.is_null() {
+    if q.is_null() || lane_ends.is_null() {
         return;
     }
-    let n_lanes = (q.n_lanes as usize).min(MORSEL_LANES);
-    let total = q.total;
-    let ends = unsafe { sift_pg_base::guard::opt_slice(lane_ends, n_lanes) };
-    let (mut mask, mut lo) = (0u32, 0u32);
-    for (l, &raw_end) in ends.iter().enumerate() {
-        let hi = if l + 1 == n_lanes {
-            total
-        } else {
-            raw_end.max(lo).min(total)
-        };
-        q.lanes[l].cursor.store(lo, Ordering::Relaxed);
-        q.lanes[l].end = hi;
-        if lo < hi {
-            mask |= 1u32 << l;
-        }
-        lo = hi;
+    unsafe {
+        let n = ((&raw const (*q).n_lanes).read() as usize).min(MORSEL_LANES);
+        publish_lanes(q, sift_pg_base::guard::opt_slice(lane_ends, n));
     }
-    q.active_mask.store(mask, Ordering::Release);
-    q.steal_hint.store(0, Ordering::Release);
 }
 pub unsafe fn sift_morsel_lane_plan_init(
     p: *mut CMorselLanePlan,
@@ -101,73 +53,20 @@ pub unsafe fn sift_morsel_lane_plan_init(
     total: u32,
     total_work: u64,
 ) {
-    if p.is_null() {
-        return;
-    }
-    unsafe {
-        *p = CMorselLanePlan {
-            n_lanes: n_lanes.clamp(1, MORSEL_LANES as u32),
-            total,
-            total_work,
-            cum_g: 0,
-            cum_w: 0,
-            next_lane: 1,
-            ends: [0; MORSEL_LANES],
-        };
+    if !p.is_null() {
+        unsafe { p.write(CMorselLanePlan::new(n_lanes, total, total_work)) };
     }
 }
 pub unsafe fn sift_morsel_lane_plan_add(p: *mut CMorselLanePlan, ngranules: u32, work: u64) {
-    if p.is_null() || ngranules == 0 {
-        return;
+    if let Some(plan) = unsafe { p.as_mut() } {
+        plan.add(ngranules, work);
     }
-    let plan = unsafe { &mut *p };
-    if plan.total_work == 0 {
-        return;
-    }
-    let w = if work > 0 { work } else { u64::from(ngranules) };
-    while plan.next_lane < plan.n_lanes {
-        let target =
-            ((plan.total_work as f64) * f64::from(plan.next_lane) / f64::from(plan.n_lanes)) as u64;
-        if plan.cum_w.saturating_add(w) < target {
-            break;
-        }
-        let rem = target.saturating_sub(plan.cum_w);
-        let off = ((rem as f64) / (w as f64) * f64::from(ngranules) + 0.5) as u32;
-        let prev = if plan.next_lane > 1 {
-            plan.ends[(plan.next_lane - 2) as usize]
-        } else {
-            0
-        };
-        let pos = plan
-            .cum_g
-            .saturating_add(off.min(ngranules))
-            .max(prev)
-            .min(plan.total);
-        plan.ends[(plan.next_lane - 1) as usize] = pos;
-        plan.next_lane += 1;
-    }
-    plan.cum_g = plan.cum_g.saturating_add(ngranules);
-    plan.cum_w = plan.cum_w.saturating_add(w);
 }
 pub unsafe fn sift_morsel_lane_plan_finish(p: *mut CMorselLanePlan, q: *mut CMorselQueue) {
-    unsafe {
-        if p.is_null() || q.is_null() {
-            return;
-        }
-        let plan = &mut *p;
-        let n_lanes = (plan.n_lanes as usize).clamp(1, MORSEL_LANES);
-        if plan.total_work == 0 {
-            for l in 0..n_lanes {
-                plan.ends[l] = (u64::from(plan.total) * ((l + 1) as u64) / (n_lanes as u64)) as u32;
-            }
-        } else {
-            while (plan.next_lane as usize) < n_lanes {
-                plan.ends[(plan.next_lane - 1) as usize] = plan.total;
-                plan.next_lane += 1;
-            }
-            plan.ends[n_lanes - 1] = plan.total;
-        }
-        sift_morsel_set_lanes(q, plan.ends.as_ptr());
+    if !q.is_null()
+        && let Some(plan) = unsafe { p.as_mut() }
+    {
+        unsafe { publish_lanes(q, plan.finish()) };
     }
 }
 pub unsafe fn sift_rs_morsel_init_weighted(
@@ -177,98 +76,45 @@ pub unsafe fn sift_rs_morsel_init_weighted(
     work: *const u64,
     n_participants: u32,
 ) -> bool {
-    if q.is_null() || n_participants == 0 {
+    if q.is_null() || n_participants == 0 || (n_parts > 0 && granules.is_null()) {
         return false;
     }
     unsafe {
-        let (mut total, mut total_work) = (0u64, 0u64);
-        let ps = core::ptr::addr_of_mut!((*q).part_start).cast::<u32>();
-        for p in 0..(n_parts as usize) {
-            *ps.add(p) = total as u32;
-            let g = *granules.add(p);
-            total += u64::from(g);
-            if total > u64::from(u32::MAX) {
-                return false;
-            }
-            if !work.is_null() && g > 0 {
-                let w = *work.add(p);
-                total_work = total_work.saturating_add(if w > 0 { w } else { u64::from(g) });
-            }
-        }
-        *ps.add(n_parts as usize) = total as u32;
-        let q_ref = &mut *q;
-        q_ref.total = total as u32;
-        q_ref.n_parts = n_parts;
-        q_ref.n_participants = n_participants;
-        let n_lanes = n_participants.min(MORSEL_LANES as u32);
-        q_ref.n_lanes = n_lanes;
-        q_ref.topn_theta.store(0, Ordering::Relaxed);
-        if !work.is_null() && total_work > 0 && n_lanes > 1 {
-            let mut plan = CMorselLanePlan {
-                n_lanes: 0,
-                total: 0,
-                total_work: 0,
-                cum_g: 0,
-                cum_w: 0,
-                next_lane: 1,
-                ends: [0; MORSEL_LANES],
-            };
-            sift_morsel_lane_plan_init(&mut plan, n_lanes, total as u32, total_work);
-            for p in 0..(n_parts as usize) {
-                sift_morsel_lane_plan_add(&mut plan, *granules.add(p), *work.add(p));
-            }
-            sift_morsel_lane_plan_finish(&mut plan, q);
-        } else {
-            let mut ends = [0u32; MORSEL_LANES];
-            for (l, dst) in ends.iter_mut().enumerate().take(n_lanes as usize) {
-                *dst = (total * ((l + 1) as u64) / u64::from(n_lanes)) as u32;
-            }
-            sift_morsel_set_lanes(q, ends.as_ptr());
-        }
+        let parts = sift_pg_base::guard::opt_slice(granules, n_parts as usize);
+        let weights = sift_pg_base::guard::opt_slice(work, n_parts as usize);
+        let starts =
+            sift_pg_base::guard::opt_slice_mut((&raw mut (*q).part_start).cast(), parts.len() + 1);
+        let Some(mut plan) = CMorselLanePlan::for_parts(n_participants, parts, weights, starts)
+        else {
+            return false;
+        };
+        (&raw mut (*q).total).write(plan.total);
+        (&raw mut (*q).n_parts).write(n_parts);
+        (&raw mut (*q).n_participants).write(n_participants);
+        (&raw mut (*q).n_lanes).write(plan.n_lanes);
+        (&raw mut (*q).topn_theta).write(AtomicU64::new(0));
+        publish_lanes(q, plan.finish());
         true
     }
 }
-unsafe fn morsel_lane_claim(
+pub unsafe fn with_morsel_queue<T>(
     q: *mut CMorselQueue,
-    lane_idx: usize,
-    sharers: u32,
-    m: *mut CMorsel,
-) -> bool {
+    f: impl FnOnce(MorselQueue<'_>) -> T,
+) -> T {
     unsafe {
-        let lane = &(*q).lanes[lane_idx];
-        let end = lane.end;
-        let mut cur = lane.cursor.load(Ordering::Acquire);
-        loop {
-            if cur >= end {
-                break;
-            }
-            let part = morsel_part_of(q, cur);
-            let part_end = morsel_part_start(q, part + 1);
-            let run = morsel_run(end - cur, sharers).min(part_end - cur);
-            match lane.cursor.compare_exchange_weak(
-                cur,
-                cur + run,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            ) {
-                Ok(_) => {
-                    let mr = &mut *m;
-                    mr.part = part;
-                    mr.first = cur - morsel_part_start(q, part);
-                    mr.n = run;
-                    return true;
-                }
-                Err(actual) => cur = actual,
-            }
-        }
-        false
-    }
-}
-#[inline]
-unsafe fn morsel_mark_empty(q: &CMorselQueue, l: u32) {
-    let bit = 1u32 << l;
-    if (q.active_mask.load(Ordering::Acquire) & bit) != 0 {
-        q.active_mask.fetch_and(!bit, Ordering::AcqRel);
+        let n_lanes = ((&raw const (*q).n_lanes).read() as usize).min(MORSEL_LANES);
+        let n_parts = (&raw const (*q).n_parts).read() as usize;
+        let queue = MorselQueue {
+            n_participants: (&raw const (*q).n_participants).read(),
+            active_mask: &*(&raw const (*q).active_mask),
+            steal_hint: &*(&raw const (*q).steal_hint),
+            lanes: sift_pg_base::guard::opt_slice((&raw const (*q).lanes).cast(), n_lanes),
+            part_start: sift_pg_base::guard::opt_slice(
+                (&raw const (*q).part_start).cast(),
+                n_parts + 1,
+            ),
+        };
+        f(queue)
     }
 }
 pub unsafe extern "C" fn sift_morsel_claim(
@@ -276,65 +122,31 @@ pub unsafe extern "C" fn sift_morsel_claim(
     participant: u32,
     m: *mut CMorsel,
 ) -> bool {
-    let (Some(qr), Some(mr)) = (unsafe { q.as_ref() }, unsafe { m.as_mut() }) else {
+    if q.is_null() || m.is_null() {
         return false;
-    };
+    }
     unsafe {
-        let n_lanes = qr.n_lanes;
-        if n_lanes == 0 || qr.total == 0 {
+        let Some(run) = with_morsel_queue(q, |queue| queue.claim(participant)) else {
             return false;
-        }
-        let own = participant % n_lanes;
-        let sharers = qr.n_participants.div_ceil(n_lanes).max(1);
-        if (qr.active_mask.load(Ordering::Acquire) & (1u32 << own)) != 0 {
-            if morsel_lane_claim(q, own as usize, sharers, mr) {
-                mr.stolen = false;
-                return true;
-            }
-            morsel_mark_empty(qr, own);
-        }
-        loop {
-            let mask = qr.active_mask.load(Ordering::Acquire);
-            if mask == 0 {
-                return false;
-            }
-            let hint = qr.steal_hint.load(Ordering::Relaxed) % n_lanes;
-            let target = if (mask & (1u32 << hint)) != 0 {
-                hint
-            } else {
-                let hi = mask & (!0u32 << hint);
-                let chosen = (if hi != 0 { hi } else { mask }).trailing_zeros();
-                qr.steal_hint.store(chosen, Ordering::Relaxed);
-                chosen
-            };
-            if morsel_lane_claim(q, target as usize, qr.n_participants, mr) {
-                mr.stolen = true;
-                return true;
-            }
-            morsel_mark_empty(qr, target);
-            qr.steal_hint
-                .store((target + 1) % n_lanes, Ordering::Relaxed);
-        }
+        };
+        m.write(run);
+        true
     }
 }
 pub unsafe fn sift_morsel_drain(q: *mut CMorselQueue) -> u32 {
-    let Some(qr) = (unsafe { q.as_ref() }) else {
+    if q.is_null() {
         return 0;
-    };
-    let n_lanes = (qr.n_lanes as usize).min(MORSEL_LANES);
-    let mut drained = 0u32;
-    for l in 0..n_lanes {
-        let lane = &qr.lanes[l];
-        drained = drained.saturating_add(drain_lane_atomic(&lane.cursor, lane.end));
-        unsafe { morsel_mark_empty(qr, l as u32) };
     }
-    drained
+    unsafe { with_morsel_queue(q, |queue| queue.drain()) }
 }
 pub unsafe fn sift_morsel_theta_load(q: *mut CMorselQueue) -> u64 {
-    unsafe { q.as_ref() }.map_or(0, |qr| qr.topn_theta.load(Ordering::Relaxed))
+    if q.is_null() {
+        return 0;
+    }
+    unsafe { (&*(&raw const (*q).topn_theta)).load(Ordering::Relaxed) }
 }
 pub unsafe fn sift_morsel_theta_raise(q: *mut CMorselQueue, bits: u64) {
-    if let Some(qr) = unsafe { q.as_ref() } {
-        let _ = atomic_raise_u64(&qr.topn_theta, bits);
+    if !q.is_null() {
+        unsafe { atomic_raise_u64(&*(&raw const (*q).topn_theta), bits) };
     }
 }

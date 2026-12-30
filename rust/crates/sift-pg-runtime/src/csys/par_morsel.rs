@@ -9,19 +9,16 @@ use crate::csys::par_pool::{
 };
 use crate::pg::externs::sift_par_host_pfree;
 use crate::runtime::shm_morsel::{
-    CMorsel, CMorselQueue, sift_morsel_claim, sift_rs_morsel_init_weighted,
+    CMorsel, CMorselQueue, sift_morsel_claim, sift_rs_morsel_init_weighted, with_morsel_queue,
 };
-use crate::runtime::shm_par::{
-    CShmArena, CShmErr, CShmErrLatch, sift_errlatch_get, sift_errlatch_init, sift_errlatch_peek,
-    sift_errlatch_post,
-};
+use crate::runtime::shm_par::{CShmArena, CShmErr};
 use core::ffi::{c_int, c_void};
 use core::mem::offset_of;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_shm::morsel::MORSEL_LANES;
-use std::sync::{Condvar, Mutex};
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::Duration;
 pub const SIFT_PAR_RING_MAX: usize = 512;
 const _: () = assert!(SIFT_PAR_RING_MAX == 2 * SIFT_PAR_MAX_THREADS);
@@ -94,7 +91,7 @@ struct ParRun {
     mode: u32,
     completed: bool,
     nthreads: i32,
-    lt: CShmErrLatch,
+    worker_error: OnceLock<CShmErr>,
     halt: AtomicBool,
     next_part: AtomicU32,
     nparts: u32,
@@ -109,7 +106,7 @@ impl ParRun {
     }
     #[inline]
     fn halted(&self) -> bool {
-        self.halt.load(Ordering::Relaxed) || unsafe { sift_errlatch_peek(&self.lt) }
+        self.halt.load(Ordering::Relaxed)
     }
     fn run_halt(&self) {
         self.halt.store(true, Ordering::Relaxed);
@@ -123,7 +120,10 @@ impl ParRun {
         }
     }
     fn fail(&self, err: &CShmErr) {
-        unsafe { sift_errlatch_post(&self.lt as *const CShmErrLatch as *mut CShmErrLatch, err) };
+        self.worker_error.get_or_init(|| {
+            self.halt.store(true, Ordering::Relaxed);
+            *err
+        });
         self.run_halt();
     }
     #[inline]
@@ -403,8 +403,7 @@ impl ParRun {
         }
     }
     fn ring_close(&self, replay: bool) {
-        let latch_set = unsafe { sift_errlatch_peek(&self.lt) };
-        if self.ops.release_emits && (!self.completed || latch_set) {
+        if self.ops.release_emits && (!self.completed || self.worker_error.get().is_some()) {
             return;
         }
         let Some((mut rel, pub_n, slots)) = self.ring_range() else {
@@ -479,25 +478,25 @@ impl ParRun {
             }
         }
         if !self.q.is_null() {
-            let q = unsafe { &*self.q };
-            let n_lanes = (q.n_lanes as usize).min(MORSEL_LANES);
-            for l in 0..n_lanes {
-                let cur = q.lanes[l].cursor.load(Ordering::Relaxed);
-                if cur < q.lanes[l].end {
-                    out[n] = CParRange {
-                        lo: cur,
-                        hi: q.lanes[l].end,
-                    };
-                    n += 1;
-                }
+            unsafe {
+                with_morsel_queue(self.q, |q| {
+                    for lane in q.lanes {
+                        let lo = lane.cursor.load(Ordering::Relaxed);
+                        if lo < lane.end {
+                            out[n] = CParRange { lo, hi: lane.end };
+                            n += 1;
+                        }
+                    }
+                });
             }
         }
         n as u32
     }
     fn overflowed(&self) -> bool {
-        let mut err = zero_shm_err();
-        let got = unsafe { sift_errlatch_get(&self.lt, &mut err) };
-        got && err.code == SIFT_ERR_WORK_MEM && self.ops.overflow_drain.is_some()
+        self.worker_error
+            .get()
+            .is_some_and(|err| err.code == SIFT_ERR_WORK_MEM)
+            && self.ops.overflow_drain.is_some()
     }
 }
 #[inline]
@@ -608,10 +607,7 @@ pub unsafe fn sift_rs_par_run(
             mode: cfg_ref.mode,
             completed: false,
             nthreads: cfg_ref.nthreads as i32,
-            lt: CShmErrLatch {
-                state: AtomicU32::new(0),
-                first: zero_shm_err(),
-            },
+            worker_error: OnceLock::new(),
             halt: AtomicBool::new(false),
             next_part: AtomicU32::new(0),
             nparts: 0,
@@ -619,7 +615,6 @@ pub unsafe fn sift_rs_par_run(
             err_buf: err,
             leader_status: AtomicU32::new(0),
         };
-        sift_errlatch_init(&mut run.lt);
         if cfg_ref.mode == SIFT_PAR_MODE_RING {
             let slots = if cfg_ref.ring_slots > 0 {
                 cfg_ref.ring_slots
@@ -674,8 +669,7 @@ pub unsafe fn sift_rs_par_run(
             }
             return run.leader_err();
         }
-        let mut werr = zero_shm_err();
-        if sift_errlatch_get(&run.lt, &mut werr) {
+        if let Some(&werr) = run.worker_error.get() {
             if werr.code != SIFT_ERR_WORK_MEM || run.ops.overflow_drain.is_none() {
                 if !run.q.is_null() {
                     sift_par_host_pfree(run.q.cast());

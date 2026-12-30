@@ -4,7 +4,7 @@
 //! lane run bounds, claim protocol validation, lane work sums, and standalone
 //! lane-run self-check on [`crate::morsel::MorselQueue`].
 
-use crate::morsel::{MORSEL_LANES, Morsel, MorselQueue, morsel_run};
+use crate::morsel::{MORSEL_LANES, Morsel, MorselLanePlan, MorselQueue, lanes, morsel_run};
 
 /// Computes skewed Zipf part sizes rotated by `seed` (every 5th part empty).
 pub fn fill_zipf_part_sizes(sizes: &mut [u32], granules: u32, seed: u64) {
@@ -111,8 +111,14 @@ pub fn claim_ok(
 pub fn check_lane_runs() -> Result<(), (u32, u32)> {
     const GRANULES: u32 = 244;
     const PARTICIPANTS: u32 = 8;
-    let Ok(q) = MorselQueue::new(&[GRANULES], PARTICIPANTS) else {
-        return Err((0, 0));
+    let mut plan = MorselLanePlan::new(PARTICIPANTS, GRANULES, 0);
+    let lanes: Vec<_> = lanes(GRANULES, plan.finish()).collect();
+    let q = MorselQueue {
+        n_participants: PARTICIPANTS,
+        active_mask: &core::sync::atomic::AtomicU32::new((1 << PARTICIPANTS) - 1),
+        steal_hint: &core::sync::atomic::AtomicU32::new(0),
+        lanes: &lanes,
+        part_start: &[0, GRANULES],
     };
     let mut first_run = 0u32;
     let mut last_run = 0u32;

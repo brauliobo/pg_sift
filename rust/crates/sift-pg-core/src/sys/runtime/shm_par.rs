@@ -69,43 +69,47 @@ pub struct CShmErrLatch {
     pub first: CShmErr,
 }
 pub unsafe extern "C" fn sift_errlatch_init(latch: *mut CShmErrLatch) {
-    let Some(latch) = (unsafe { latch.as_ref() }) else {
-        return;
-    };
-    latch.state.store(LATCH_IDLE, Ordering::Relaxed);
+    if !latch.is_null() {
+        unsafe { (&raw mut (*latch).state).write(AtomicU32::new(LATCH_IDLE)) };
+    }
 }
 pub unsafe extern "C" fn sift_errlatch_post(latch: *mut CShmErrLatch, err: *const CShmErr) -> bool {
-    let (Some(latch), Some(err)) = (unsafe { latch.as_mut() }, unsafe { err.as_ref() }) else {
-        return false;
-    };
-    if latch
-        .state
-        .compare_exchange(
-            LATCH_IDLE,
-            LATCH_WRITING,
-            Ordering::Relaxed,
-            Ordering::Relaxed,
-        )
-        .is_err()
-    {
+    if latch.is_null() || err.is_null() {
         return false;
     }
-    latch.first = *err;
-    latch.state.store(LATCH_SET, Ordering::Release);
-    true
+    // SAFETY: Only the winner writes the payload. Readers wait for the release store.
+    unsafe {
+        let state = &(*latch).state;
+        if state
+            .compare_exchange(
+                LATCH_IDLE,
+                LATCH_WRITING,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            )
+            .is_err()
+        {
+            return false;
+        }
+        (&raw mut (*latch).first).write(err.read());
+        state.store(LATCH_SET, Ordering::Release);
+        true
+    }
 }
 pub unsafe extern "C" fn sift_errlatch_peek(latch: *const CShmErrLatch) -> bool {
-    unsafe { latch.as_ref() }.is_some_and(|l| l.state.load(Ordering::Relaxed) != LATCH_IDLE)
+    !latch.is_null() && unsafe { (*latch).state.load(Ordering::Relaxed) != LATCH_IDLE }
 }
 pub unsafe extern "C" fn sift_errlatch_get(latch: *const CShmErrLatch, err: *mut CShmErr) -> bool {
-    let (Some(latch), Some(err)) = (unsafe { latch.as_ref() }, unsafe { err.as_mut() }) else {
-        return false;
-    };
-    if latch.state.load(Ordering::Acquire) != LATCH_SET {
+    if latch.is_null() || err.is_null() {
         return false;
     }
-    *err = latch.first;
-    true
+    unsafe {
+        if (*latch).state.load(Ordering::Acquire) != LATCH_SET {
+            return false;
+        }
+        err.write((&raw const (*latch).first).read());
+        true
+    }
 }
 pub unsafe extern "C" fn sift_err_fill(
     err: *mut CShmErr,
