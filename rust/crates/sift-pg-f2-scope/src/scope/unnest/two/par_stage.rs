@@ -18,9 +18,16 @@ pub(crate) unsafe extern "C" fn stream_stop_cb(arg: *mut c_void) {
     let _c = p.cont_mu.lock().unwrap_or_else(|e| e.into_inner());
     p.cont_cv.notify_all();
 }
+/// The leader then leaves the first batch to a worker, so that the failure does not depend on who is faster.
+#[cfg(all(feature = "host-pg", feature = "testing"))]
+fn worker_fails() -> bool {
+    sift_pg_col::test::gucs::SIFT_TEST_STREAM_WORKER_FAIL.load(core::sync::atomic::Ordering::Relaxed)
+}
+/// Folds queued batches until the stream stops. A panic stops the stream: no other thread finishes the batch of this worker.
 pub(crate) unsafe extern "C" fn stream_work_cb(worker: i32, arg: *mut c_void) {
-    sift_pg_base::ffi_catch_or!((), {
-        unsafe {
+    let mut finished = false;
+    unsafe {
+        sift_pg_base::ffi_catch_keep!((), {
             let p = &*arg.cast::<StreamParState>();
             let mut q = p.queue_mu.lock().unwrap_or_else(|e| e.into_inner());
             while !q.stopped {
@@ -28,6 +35,10 @@ pub(crate) unsafe extern "C" fn stream_work_cb(worker: i32, arg: *mut c_void) {
                     q.slot_states[slot_idx] = SlotState::Running;
                     let b_ptr = (&raw const *p.pool[slot_idx]).cast_mut();
                     drop(q);
+                    #[cfg(all(feature = "host-pg", feature = "testing"))]
+                    if worker_fails() {
+                        core::hint::black_box(&p.pool[p.pool.len()]);
+                    }
                     let b = &mut *b_ptr;
                     fold_batch(p, b, worker as usize);
                     q = p.queue_mu.lock().unwrap_or_else(|e| e.into_inner());
@@ -37,8 +48,12 @@ pub(crate) unsafe extern "C" fn stream_work_cb(worker: i32, arg: *mut c_void) {
                     q = p.work_cv.wait(q).unwrap_or_else(|e| e.into_inner());
                 }
             }
+            finished = true;
+        });
+        if !finished {
+            stream_stop_cb(arg);
         }
-    })
+    }
 }
 impl StreamParState {
     fn emit_batch(&mut self, slot_idx: usize) -> Result<(), SiftError> {
@@ -195,6 +210,8 @@ impl StreamParState {
                         q = self.queue_mu.lock().unwrap_or_else(|e| e.into_inner());
                         q.slot_states[work_idx] = SlotState::Done;
                         self.ready_cv.notify_one();
+                    } else if q.stopped {
+                        return Err(SiftError::invariant("a worker of the parallel fold stopped early"));
                     } else {
                         q = self.ready_cv.wait(q).unwrap_or_else(|e| e.into_inner());
                     }
@@ -241,6 +258,10 @@ impl StreamParState {
             q.q.push_back(slot_idx);
             q.inflight += 1;
             self.work_cv.notify_one();
+            #[cfg(all(feature = "host-pg", feature = "testing"))]
+            if worker_fails() {
+                drop(self.ready_cv.wait_timeout_while(q, core::time::Duration::from_secs(10), |q| !q.stopped));
+            }
         }
         self.retire_ready()
     }

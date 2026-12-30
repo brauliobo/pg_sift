@@ -58,6 +58,7 @@ pub static SIFT_TEST_COL_FLOOR_SBS: AtomicI32 = AtomicI32::new(0);
 pub static sift_test_col_merge_error: AtomicI32 = AtomicI32::new(0);
 #[unsafe(no_mangle)]
 pub static sift_test_col_merge_panic: AtomicBool = AtomicBool::new(false);
+pub static SIFT_TEST_STREAM_WORKER_FAIL: AtomicBool = AtomicBool::new(false);
 pub static SIFT_TEST_COL_PARTITION_KB: AtomicI32 = AtomicI32::new(0);
 pub static SIFT_TEST_COL_PASS_KB: AtomicI32 = AtomicI32::new(0);
 #[unsafe(no_mangle)]
@@ -229,6 +230,7 @@ fn register_bool_gucs() -> Result<(), SiftError> {
         (c"sift.test_io_read_stream", c"Testing: off, the blocks of a part are read one ReadBuffer after another in the order a ReadStream would ask for them (the answers are the same).", &raw mut sift_test_io_read_stream, true),
         (c"sift.test_col_open_all", c"Testing: a scan opens every segment of the index, not only those of the partitions that may hold the keys its conditions confine it to (the answer is the same).", &raw mut sift_test_col_open_all, false),
         (c"sift.test_col_merge_panic", c"Testing: a column merge (promotion excepted) PANICs after it wrote the new segment, before it replaces the old ones.", sift_test_col_merge_panic.as_ptr(), false),
+        (c"sift.test_stream_worker_fail", c"Testing: a worker thread of a parallel streamed fold panics at its first batch.", SIFT_TEST_STREAM_WORKER_FAIL.as_ptr(), false),
         (c"sift.test_col_record_partitions", c"Testing: a merge of a key-cut index records no partitions in the directory (an index as 5.0 wrote it); sift_col_adopt_partitions records them.", sift_test_col_record_partitions.as_ptr(), true),
         (c"sift.test_col_gorder_seek", c"Testing: every chunk of an order array is written seekable (a fence key every 32 entries), whatever its bytes.", &raw mut sift_test_col_gorder_seek, false),
         (c"sift.test_conn_no_horizon", c"Testing: the fill of the found flags of a connected index writes stamps without the insert horizon of the parent, as the segments written before it have.", &raw mut sift_test_conn_no_horizon, false),

@@ -266,5 +266,20 @@ FROM pg_temp.stream_plan_info(pg_temp.two_arm_query('w9_t3a_g8'), 4) g8,
      pg_temp.stream_plan_info(pg_temp.two_arm_query('w9_t3a_g32'), 4) g32,
      pg_temp.stream_plan_info(pg_temp.two_arm_query('w9_t3a_g64'), 4) g64;
 
+-- A worker thread fails at its first batch: the query ends with an error instead of waiting for that batch, and the session goes on.
+CREATE FUNCTION pg_temp.stream_failure(q text, threads int) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM * FROM pg_temp.stream_plan_info(q, threads);
+    RETURN 'no error';
+EXCEPTION WHEN OTHERS THEN
+    RETURN SQLSTATE;
+END $$;
+SET statement_timeout = '60s';
+SET sift.test_stream_worker_fail = on;
+SELECT pg_temp.stream_failure(pg_temp.two_arm_query('w9_t3a_short'), 4) AS failed_worker;
+RESET sift.test_stream_worker_fail;
+RESET statement_timeout;
+SELECT pg_temp.stream_parity(pg_temp.two_arm_query('w9_t3a_short'), 4) AS after_the_failure;
+
 DROP TABLE w9_t3a_f63, w9_t3a_f64, w9_t3a_f65, w9_t3a_short, w9_t3a_long, w9_t3a_g8, w9_t3a_g32, w9_t3a_g64, w9_ts_ent, w9_ts_map CASCADE;
 DROP EXTENSION pg_sift;
