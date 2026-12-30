@@ -4,9 +4,9 @@ use crate::manifest::fsm::rt::{
     fsm_h_ctx_info_rs, fsm_h_op_rs, fsm_h_set_flag_rs, read_root_inner,
 };
 use crate::manifest::pg_io::BUFFER_LOCK_SHARE;
-use crate::manifest::{CSiftExtent, opt_page_mut, page_mut, req_mut, require_rel};
+use crate::manifest::{CSiftExtent, opt_page_mut, page_mut, require_rel};
 use core::ffi::c_void;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_fsm::alloc::{
     BestClassInfo, FsmAllocHost, MetaGrowHost, alloc_below_flow, alloc_locked_flow,
     alloc_meta_page_flow, alloc_reused_locked_flow, alloc_stream_flow, check_release_owner_via,
@@ -239,174 +239,95 @@ pub unsafe fn sift_rs_fsm_push_free_run(
 pub unsafe fn sift_rs_fsm_alloc_locked(
     ctx: *mut c_void,
     nblocks: u32,
-    out: *mut CSiftExtent,
-) -> Result<(), sift_host::SiftError> {
-    let Some(dst) = (unsafe { out.as_mut() }) else {
-        return Err(SiftError::invalid("sift_rs_fsm_alloc_locked: null out"));
-    };
+) -> Result<CSiftExtent, sift_host::SiftError> {
     let ext = alloc_locked_flow(&PgFsmHost { ctx }, nblocks)?;
-    *dst = CSiftExtent {
+    Ok(CSiftExtent {
         start: ext.start.as_u32(),
         nblocks: ext.nblocks,
-    };
-    Ok(())
+    })
 }
 pub unsafe fn sift_rs_fsm_alloc_reused_locked(
     ctx: *mut c_void,
     want_blocks: u32,
-    out_found: *mut bool,
-    out: *mut CSiftExtent,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (Some(f_dst), Some(e_dst)) = (out_found.as_mut(), out.as_mut()) else {
-            return Err(SiftError::invalid(
-                "sift_rs_fsm_alloc_reused_locked: null out",
-            ));
-        };
-        match alloc_reused_locked_flow(&PgFsmHost { ctx }, want_blocks)? {
-            Some(ext) => {
-                *f_dst = true;
-                *e_dst = CSiftExtent {
-                    start: ext.start.as_u32(),
-                    nblocks: ext.nblocks,
-                };
-            }
-            None => *f_dst = false,
-        }
-        Ok(())
-    }
+) -> Result<Option<CSiftExtent>, sift_host::SiftError> {
+    Ok(alloc_reused_locked_flow(&PgFsmHost { ctx }, want_blocks)?.map(|ext| CSiftExtent {
+        start: ext.start.as_u32(),
+        nblocks: ext.nblocks,
+    }))
 }
 pub unsafe fn sift_rs_fsm_alloc_below_locked(
     ctx: *mut c_void,
     npages: u64,
     max_blk: u32,
     one_run: bool,
-    out: *mut CSiftExtent,
-    max: i32,
-    out_n: *mut i32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let Some(n_dst) = out_n.as_mut() else {
-            return Err(SiftError::invalid(
-                "sift_rs_fsm_alloc_below_locked: null out_n",
-            ));
+    dst: &mut [CSiftExtent],
+) -> Result<i32, sift_host::SiftError> {
+    let exts = alloc_below_flow(&PgFsmHost { ctx }, npages, max_blk, one_run, dst.len())?;
+    for (slot, e) in dst.iter_mut().zip(exts.iter()) {
+        *slot = CSiftExtent {
+            start: e.start.as_u32(),
+            nblocks: e.nblocks,
         };
-        let exts = alloc_below_flow(
-            &PgFsmHost { ctx },
-            npages,
-            max_blk,
-            one_run,
-            max.max(0) as usize,
-        )?;
-        let dst = opt_slice_mut(out, max.max(0) as usize);
-        for (slot, e) in dst.iter_mut().zip(exts.iter()) {
-            *slot = CSiftExtent {
-                start: e.start.as_u32(),
-                nblocks: e.nblocks,
-            };
-        }
-        *n_dst = exts.len() as i32;
-        Ok(())
     }
+    Ok(exts.len() as i32)
 }
 pub unsafe fn sift_rs_fsm_alloc_stream_locked(
     ctx: *mut c_void,
     nblocks: u64,
     chunk: u32,
-    out: *mut CSiftExtent,
-    max: i32,
-    next_idx: *mut i32,
+    dst: &mut [CSiftExtent],
+    next_idx: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let Some(idx_ref) = next_idx.as_mut() else {
-            return Err(SiftError::invalid(
-                "sift_rs_fsm_alloc_stream_locked: null next_idx",
-            ));
-        };
-        let rem = max.saturating_sub(*idx_ref);
-        check_stream_capacity(nblocks, chunk, rem, max)?;
-        let dst = opt_slice_mut(out, max.max(0) as usize);
-        alloc_stream_flow(
-            &PgFsmHost { ctx },
-            nblocks,
-            chunk,
-            rem.max(0) as usize,
-            |ext| {
-                let pos = *idx_ref as usize;
-                if pos < dst.len() {
-                    dst[pos] = CSiftExtent {
-                        start: ext.start.as_u32(),
-                        nblocks: ext.nblocks,
-                    };
-                    *idx_ref += 1;
-                }
-            },
-        )
-    }
+    let max = dst.len() as i32;
+    let rem = max.saturating_sub(*next_idx);
+    check_stream_capacity(nblocks, chunk, rem, max)?;
+    alloc_stream_flow(
+        &PgFsmHost { ctx },
+        nblocks,
+        chunk,
+        rem.max(0) as usize,
+        |ext| {
+            let pos = *next_idx as usize;
+            if pos < dst.len() {
+                dst[pos] = CSiftExtent {
+                    start: ext.start.as_u32(),
+                    nblocks: ext.nblocks,
+                };
+                *next_idx += 1;
+            }
+        },
+    )
 }
 pub unsafe fn sift_rs_fsm_grow_meta(ctx: *mut c_void) -> Result<(), sift_host::SiftError> {
     grow_meta_flow(&PgFsmHost { ctx })
 }
 pub unsafe fn sift_rs_fsm_alloc_meta_page(
     ctx: *mut c_void,
-    out_blk: *mut u32,
-    out_grew: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (Some(b_dst), Some(g_dst)) = (out_blk.as_mut(), out_grew.as_mut()) else {
-            return Err(SiftError::invalid(
-                "sift_rs_fsm_alloc_meta_page: null output",
-            ));
-        };
-        let (blk, grew) = alloc_meta_page_flow(&PgFsmHost { ctx })?;
-        *b_dst = blk;
-        *g_dst = grew;
-        Ok(())
-    }
+) -> Result<(u32, bool), sift_host::SiftError> {
+    alloc_meta_page_flow(&PgFsmHost { ctx })
 }
-pub unsafe fn sift_rs_fsm_meta_has_spare(
-    rel: *mut HostRel,
-    out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_fsm_meta_has_spare(rel: *mut HostRel) -> Result<bool, sift_host::SiftError> {
     let rel_h = require_rel(rel, "sift_rs_fsm_meta_has_spare")?;
-    let Some(dst) = (unsafe { out.as_mut() }) else {
-        return Err(SiftError::invalid("sift_rs_fsm_meta_has_spare: null out"));
-    };
-    *dst = read_meta_flags_via(&CAbiHost, rel_h)?.0;
-    Ok(())
+    Ok(read_meta_flags_via(&CAbiHost, rel_h)?.0)
 }
 pub unsafe fn sift_rs_fsm_release_room(
     rel: *mut HostRel,
     n: i32,
-    out_room: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let Some(dst) = (unsafe { out_room.as_mut() }) else {
-        return Err(SiftError::invalid(
-            "sift_rs_fsm_release_room: null out_room",
-        ));
-    };
-    *dst = n >= 0
+) -> Result<bool, sift_host::SiftError> {
+    Ok(n >= 0
         && with_shared_root(rel, |rel_h, root_buf| {
             read_queue_release_room_via(&CAbiHost, rel_h, root_buf, n as usize)
-        })?;
-    Ok(())
+        })?)
 }
 pub unsafe fn sift_rs_fsm_struct_release_room(
     rel: *mut HostRel,
     n: i32,
     check_pressure: bool,
-    out_room: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let Some(dst) = (unsafe { out_room.as_mut() }) else {
-        return Err(SiftError::invalid(
-            "sift_rs_fsm_struct_release_room: null out_room",
-        ));
-    };
-    *dst = n >= 0
+) -> Result<bool, sift_host::SiftError> {
+    Ok(n >= 0
         && with_shared_root(rel, |rel_h, root_buf| {
             read_struct_release_room_via(&CAbiHost, rel_h, root_buf, n as usize, check_pressure)
-        })?;
-    Ok(())
+        })?)
 }
 pub unsafe fn sift_rs_fsm_spill_root_slab(
     root_page: *mut u8,
@@ -414,37 +335,28 @@ pub unsafe fn sift_rs_fsm_spill_root_slab(
     existing_chain_blk: u32,
     new_chain_page: *mut u8,
     capacity: u32,
-    out_action: &mut i32,
-    out_new_blk: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    let (rbuf, cbuf, nbuf, act_dst, blk_dst) = unsafe {
+) -> Result<(i32, u32), sift_host::SiftError> {
+    let (rbuf, cbuf, nbuf) = unsafe {
         (
             page_mut(root_page, "root_page")?,
             opt_page_mut(existing_chain_page, "existing_chain_page")?,
             page_mut(new_chain_page, "new_chain_page")?,
-            req_mut(out_action, "sift_rs_fsm_spill_root_slab")?,
-            req_mut(out_new_blk, "sift_rs_fsm_spill_root_slab")?,
         )
     };
-    match plan_spill_root_slab_on_pages(rbuf, cbuf, existing_chain_blk, nbuf, capacity as usize)? {
-        None => {
-            *act_dst = 0;
-            *blk_dst = 0;
-        }
-        Some((0, _)) => {
-            *act_dst = 1;
-            *blk_dst = 0;
-        }
-        Some((1, _)) => {
-            *act_dst = 2;
-            *blk_dst = 0;
-        }
-        Some((_, blk)) => {
-            *act_dst = 3;
-            *blk_dst = blk;
-        }
-    }
-    Ok(())
+    Ok(
+        match plan_spill_root_slab_on_pages(
+            rbuf,
+            cbuf,
+            existing_chain_blk,
+            nbuf,
+            capacity as usize,
+        )? {
+            None => (0, 0),
+            Some((0, _)) => (1, 0),
+            Some((1, _)) => (2, 0),
+            Some((_, blk)) => (3, blk),
+        },
+    )
 }
 
 pub unsafe fn sift_rs_fsm_slab_flip_and_update(
@@ -492,46 +404,13 @@ pub unsafe fn sift_rs_fsm_slab_pick(
     root_page: *const u8,
     prefer_partial: bool,
     skip_hint: u32,
-    read_chain_cb: Option<unsafe fn(*mut c_void, u32, *mut u8, *mut SiftErrBuf) -> SiftStatus>,
-    read_ctx: *mut c_void,
-    out_found: &mut bool,
-    out_owner_blk: &mut u32,
-    out_slab_idx: &mut i32,
-    out_new_hint: &mut u32,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (rbuf, f_dst, o_dst, i_dst, h_dst) = (
-            crate::manifest::page_ref(root_page, "sift_rs_fsm_slab_pick")?,
-            req_mut(out_found, "sift_rs_fsm_slab_pick")?,
-            req_mut(out_owner_blk, "sift_rs_fsm_slab_pick")?,
-            req_mut(out_slab_idx, "sift_rs_fsm_slab_pick")?,
-            req_mut(out_new_hint, "sift_rs_fsm_slab_pick")?,
-        );
-        let Some(cb) = read_chain_cb else {
-            return Err(SiftError::invalid(
-                "sift_rs_fsm_slab_pick: null read_chain_cb",
-            ));
-        };
-        match pick_free_slab_owner(rbuf, prefer_partial, skip_hint, |blk| {
-            let mut buf = [0u8; sift_f2_wire::page::BLCKSZ];
-            sift_pg_base::host_result!(cb(read_ctx, blk, buf.as_mut_ptr()))?;
-            Ok(buf)
-        })? {
-            Some((owner, idx, hint)) => {
-                *f_dst = true;
-                *o_dst = owner;
-                *i_dst = idx as i32;
-                *h_dst = hint;
-            }
-            None => {
-                *f_dst = false;
-                *o_dst = 0;
-                *i_dst = -1;
-                *h_dst = 0;
-            }
-        }
-        Ok(())
-    }
+    mut read_chain: impl FnMut(u32) -> Result<[u8; BLCKSZ], SiftError>,
+) -> Result<Option<(u32, i32, u32)>, SiftError> {
+    let rbuf = unsafe { crate::manifest::page_ref(root_page, "sift_rs_fsm_slab_pick")? };
+    Ok(
+        pick_free_slab_owner(rbuf, prefer_partial, skip_hint, |blk| read_chain(blk))?
+            .map(|(owner, idx, hint)| (owner, idx as i32, hint)),
+    )
 }
 pub unsafe fn sift_rs_fsm_check_release_owner(
     rel: *mut HostRel,

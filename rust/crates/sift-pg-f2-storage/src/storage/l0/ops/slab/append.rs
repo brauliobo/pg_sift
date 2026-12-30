@@ -192,7 +192,6 @@ pub unsafe fn sift_r3_l0_slab_write_part(
             SIFT_TIER_HOT_L0
         };
         let mut ok = true;
-        let mut eb = SiftErrBuf::default();
         if rb.n == 0 {
             (*d).header_blk = INVALID_BLOCK_NUMBER;
             if !admission.is_null() {
@@ -224,10 +223,7 @@ pub unsafe fn sift_r3_l0_slab_write_part(
                 let mut rows = sift_rowbuf_rows(rb_ptr.cast(), cols.cast(), spec.cast());
                 rows.admission = admission.cast();
                 let pgen = if admission.is_null() {
-                    let mut g = 0u64;
-                    let stg = sift_r3_pf_manifest_new_gen_try(rel, &mut g, &mut eb);
-                    sift_pg_base::pg::error::check_status(stg, &eb)?;
-                    g
+                    sift_r3_pf_manifest_new_gen_try(rel)?
                 } else {
                     0
                 };
@@ -334,8 +330,7 @@ pub unsafe fn sift_r3_l0_slab_append(
                 };
                 let mut ready = false;
                 while !ready {
-                    let st_i = sift_host_check_interrupts(&mut eb);
-                    sift_pg_base::pg::error::check_status(st_i, &eb)?;
+                    sift_pg_base::host_result!(sift_host_check_interrupts())?;
                     let rem_recs = (nrecs as u32) - done_recs;
                     let hot = if hot_ok {
                         let (mut applied, mut h) = (0u32, SIFT_L0_NOT_HOT);
@@ -385,21 +380,20 @@ pub unsafe fn sift_r3_l0_slab_append(
                         break;
                     }
                     if hot_ok {
-                        let mut rt: c_int = 0;
-                        let st_s = sift_r3_l0_settle(
+                        let rt = match sift_r3_l0_settle(
                             rel,
                             part_id,
                             key_lo,
                             entry_buf.as_ptr().cast(),
                             false,
                             busy,
-                            &mut rt,
-                            &mut eb,
-                        );
-                        if st_s != SiftStatus::Ok {
-                            sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
-                            return Err(err_from_buf(st_s, &eb));
-                        }
+                        ) {
+                            Ok(v) => v,
+                            Err(e) => {
+                                sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
+                                return Err(e);
+                            }
+                        };
                         if rt == SIFT_L0_HOT {
                             sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
                             continue;
@@ -413,26 +407,21 @@ pub unsafe fn sift_r3_l0_slab_append(
                     }
                     let mut l0_head = INVALID_BLOCK_NUMBER;
                     let mut tail_bounds = CL0Bounds::default();
-                    let st_t = sift_r3_l0_part_tail_read_try(
+                    if let Err(e) = sift_r3_l0_part_tail_read_try(
                         rel,
                         entry_buf.as_ptr().cast(),
                         &mut l0_head,
                         &mut tail_bounds,
                         tv_buf.as_mut_ptr().cast(),
-                        &mut eb,
-                    );
-                    if st_t != SiftStatus::Ok {
+                    ) {
                         sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
-                        return Err(err_from_buf(st_t, &eb));
+                        return Err(e);
                     }
                     if l0_head != INVALID_BLOCK_NUMBER {
                         let mut is_dir = false;
-                        let st_d = crate::guard::run_ffi(&mut eb, || {
-                            sift_r3_l0_slab_is_dir(rel, part_id, l0_head, &mut is_dir)
-                        });
-                        if st_d != SiftStatus::Ok {
+                        if let Err(e) = sift_r3_l0_slab_is_dir(rel, part_id, l0_head, &mut is_dir) {
                             sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);
-                            return Err(err_from_buf(st_d, &eb));
+                            return Err(e);
                         }
                         if is_dir {
                             sift_r3_l0_part_lock_release(rel, part_id, PART_LOCK_CHANGE);

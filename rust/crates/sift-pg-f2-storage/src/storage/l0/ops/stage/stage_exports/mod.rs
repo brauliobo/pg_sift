@@ -102,7 +102,6 @@ pub unsafe extern "C" fn sift_stage_has_pending(rel: *mut sift_abi::HostRel) -> 
 pub unsafe extern "C" fn sift_r3_stage_xact_cb(kind: c_int, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
-            let mut eb = SiftErrBuf::default();
             if kind == 1 {
                 let list: Vec<*mut sift_abi::HostTransactionStage> =
                     STAGES.with(|c| c.borrow().clone());
@@ -117,13 +116,8 @@ pub unsafe extern "C" fn sift_r3_stage_xact_cb(kind: c_int, err: *mut SiftErrBuf
                         let step = if !rel.is_null() && !sift_r3_stg_quarantine_skips(rel.cast()) {
                             flush_rows_and_deletes_impl(rel.cast(), st, true, true)
                         } else {
-                            let rc = sift_pg_base::guard::run_ffi(&mut eb, || {
+                            {
                                 sift_r3_stage_drain_updates(ptr::null_mut(), st)
-                            });
-                            if rc != SiftStatus::Ok {
-                                Err(err_from_buf(rc, &eb))
-                            } else {
-                                Ok(())
                             }
                         };
                         if !rel.is_null() {

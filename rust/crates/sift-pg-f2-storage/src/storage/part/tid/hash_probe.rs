@@ -193,23 +193,24 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
                     crate::f2::storage::part::sec_comp::create_mcxt(c"sift f2 tid directory")?;
                 let dir_ptr =
                     pg_alloc(dcx, core::mem::size_of::<CTidDir>(), false).cast::<CTidDir>();
-                let mut heb = SiftErrBuf::default();
-                let entries = sift_f2d_alloc_huge(dcx, (rows.max(1) as usize) * 8, false, &mut heb)
-                    .cast::<u64>();
-                if dir_ptr.is_null() || entries.is_null() {
-                    sift_f2d_mcxt_delete(dcx);
-                    return Err(oom_err());
-                }
-                let mut seb = SiftErrBuf::default();
-                let scratch = sift_f2d_mcxt_create(
+                let entries =
+                    match sift_f2d_alloc_huge(dcx, (rows.max(1) as usize) * 8, false) {
+                        Ok(p) if !dir_ptr.is_null() => p.cast::<u64>(),
+                        _ => {
+                            sift_f2d_mcxt_delete(dcx);
+                            return Err(oom_err());
+                        }
+                    };
+                let scratch = match sift_f2d_mcxt_create(
                     ptr::null_mut(),
                     c"sift f2 tid directory scratch".as_ptr(),
-                    &mut seb,
-                );
-                if scratch.is_null() {
-                    sift_f2d_mcxt_delete(dcx);
-                    return Err(err_from_buf(SiftStatus::ErrOom, &seb));
-                }
+                ) {
+                    Ok(cx) => cx,
+                    Err(e) => {
+                        sift_f2d_mcxt_delete(dcx);
+                        return Err(e);
+                    }
+                };
                 let mut tids = vec![0u64; SIFT_GRANULE_ROWS];
                 let mut filled = 0usize;
                 let build_res = (|| -> Result<(), sift_host::SiftError> {

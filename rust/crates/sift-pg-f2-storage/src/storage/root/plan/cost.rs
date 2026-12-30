@@ -6,7 +6,7 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_f2_wire::cost_est::{
     AmCostOut, AmCostParams, CostPartCache, CostPartStats, NativeOrderCol, compute_am_cost,
     const_in_runs, estimate_parts_surv, is_integer_leaf, native_order_cols_match,
@@ -143,7 +143,6 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
     unsafe {
         pg_global::call(|eb| {
             run_ffi(eb, || {
-                let _ceb = SiftErrBuf::default();
                 let mut inp = CAmCostPgInput::default();
                 let mut in_arg: CScatteredInArg = FromZeros::new_zeroed();
                 let mut rel = ptr::null_mut();

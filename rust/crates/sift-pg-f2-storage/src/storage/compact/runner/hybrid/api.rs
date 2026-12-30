@@ -112,10 +112,9 @@ unsafe fn decode_rewrites(
                 let inp = &*h.in_parts.add(usize::from(it.p));
                 let gd = &*inp.dir.add(it.g as usize);
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
-                let mut eb = sift_abi::SiftErrBuf::default();
-                let rec =
-                    sift_f2d_alloc_huge(ptr::null_mut(), gd.data_len as usize, false, &mut eb)
-                        .cast::<c_char>();
+                let rec = sift_f2d_alloc_huge(ptr::null_mut(), gd.data_len as usize, false)
+                    .unwrap_or(ptr::null_mut())
+                    .cast::<c_char>();
                 sift_part_read_granule_into(h.rel, inp.part, it.g, ptr::null(), gd, rec);
                 let v = sift_granule_open_part(h.rel, inp.part, rec, gd.data_len, gd);
                 let vers = sift_part_read_vers(h.rel, inp.part, inp.dir, it.g);
@@ -279,13 +278,12 @@ unsafe fn grow_out_grans(
         return out;
     }
     *cap *= 2;
-    let mut eb = sift_abi::SiftErrBuf::default();
     unsafe {
         sift_f2d_repalloc_huge(
             out.cast(),
             (*cap as usize) * size_of::<CSiftHybridOutGran>(),
-            &mut eb,
         )
+        .unwrap_or(ptr::null_mut())
         .cast()
     }
 }
@@ -338,13 +336,12 @@ unsafe fn interleave_side(
             let h = &*hx;
             let mut cap = 64u32;
             let mut ng = 0u32;
-            let mut eb = sift_abi::SiftErrBuf::default();
             let mut out = sift_f2d_alloc_huge(
                 ptr::null_mut(),
                 (cap as usize) * size_of::<CSiftHybridOutGran>(),
                 false,
-                &mut eb,
             )
+            .unwrap_or(ptr::null_mut())
             .cast::<CSiftHybridOutGran>();
             let rn = if !rb.is_null() { (*rb).n } else { 0 };
             let mut rpos = 0;

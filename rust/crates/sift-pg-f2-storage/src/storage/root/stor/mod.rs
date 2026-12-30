@@ -187,19 +187,13 @@ impl StorageAccess {
     pub unsafe fn access_result(&mut self) -> Result<(), SiftError> {
         crate::guard::call_host(|err| unsafe { self.access(err) })
     }
-    pub unsafe fn access_ptr<T>(&mut self, err: *mut SiftErrBuf) -> *mut T {
-        if unsafe { self.access(err) } == SiftStatus::Ok {
-            self.result.cast()
-        } else {
-            core::ptr::null_mut()
-        }
+    pub unsafe fn access_ptr<T>(&mut self) -> Result<*mut T, SiftError> {
+        unsafe { self.access_result()? };
+        Ok(self.result.cast())
     }
-    pub unsafe fn access_ctx_ptr<T>(&mut self, err: *mut SiftErrBuf) -> *mut T {
-        if unsafe { self.access(err) } == SiftStatus::Ok {
-            self.context.cast()
-        } else {
-            core::ptr::null_mut()
-        }
+    pub unsafe fn access_ctx_ptr<T>(&mut self) -> Result<*mut T, SiftError> {
+        unsafe { self.access_result()? };
+        Ok(self.context.cast())
     }
     pub unsafe fn open(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
         unsafe { sift_pg_f2_stor_op2(self, err) }
@@ -472,6 +466,5 @@ pub(crate) unsafe fn stor_mcxt_reg_cb(
 #[inline]
 pub(crate) unsafe fn stor_mcxt_delete(cx: *mut HostMemCtx) {
     let mut r = StorageAccess::new(4, 0, cx);
-    let mut eb = SiftErrBuf::default();
-    let _ = unsafe { sift_pg_f2_stor_op_mcxt(&mut r, &mut eb) };
+    let _ = call_host(|eb| unsafe { sift_pg_f2_stor_op_mcxt(&mut r, eb) });
 }

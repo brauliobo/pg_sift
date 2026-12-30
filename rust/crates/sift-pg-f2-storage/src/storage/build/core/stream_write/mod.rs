@@ -18,7 +18,6 @@ use crate::f2::storage::abi::granule::{CChunkRef, CGranuleIn, sift_f2d_gran_part
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, sift_r3_mcxt_current,
 };
-use crate::f2::storage::build::core::build::run_status;
 use crate::f2::storage::build::core::stream_finish::{
     ensure_gran_arrays_impl, stream_write_bytes_impl,
 };
@@ -53,7 +52,6 @@ use crate::f2::storage::l0::rowbuf::{
     sift_r3_rb_ctx_delete, sift_r3_rb_ctx_reset,
 };
 use crate::f2::storage::part::base::format_abi::payload_pages;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 fn cursor_row_str_bytes(cur: &CStageSliceCursor, r: usize) -> u64 {
     unsafe {
@@ -306,9 +304,7 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
                 && !(*w.rel()).is_null()
                 && cnt >= GRANULE_FRAME_ROWS as i32 * 2
             {
-                let minor = sift_pg_base::guard::host_out(0u32, |output, eb| {
-                    sift_r3_saux_meta_minor(*w.rel(), output, eb)
-                })?;
+                let minor = sift_r3_saux_meta_minor(*w.rel())?;
                 framed_large = minor >= u32::from(SIFT_F2_FMT_2_4);
             }
             let mut gi = CGranuleIn {

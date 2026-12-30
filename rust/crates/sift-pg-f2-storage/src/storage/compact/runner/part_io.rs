@@ -308,19 +308,9 @@ pub unsafe fn sift_rs_compact_merge_due(
 }
 pub unsafe fn sift_compact_merge_neighbours(p_0: *mut sift_abi::HostRel) -> c_int {
     unsafe {
-        crate::f2::storage::common::pg_rs_call_out(p_0, 0, |out, eb| {
-            sift_rs_compact_merge_neighbours(p_0, out, eb)
-        })
-    }
-}
-pub unsafe fn sift_rs_compact_merge_neighbours(
-    rel: *mut sift_abi::HostRel,
-    merged_out: *mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_host_try(err, |eb| {
-            sift_f2d_compact_merge_neighbours_try(rel, merged_out, eb)
+        sift_pg_base::pg::frame::pg_result_out(p_0, 0, |out| {
+            *out = sift_f2d_compact_merge_neighbours_try(p_0)?;
+            Ok(())
         })
     }
 }

@@ -297,7 +297,6 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
                 0
             };
             let der_nc = der_ncubes.max(0) as usize;
-            let mut eb = SiftErrBuf::default();
             for (c, &kind) in kinds.iter().enumerate() {
                 if kind != (SIFT_CELL_STR as i32) {
                     continue;
@@ -305,14 +304,11 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
                 let need_codes = preagg_cubes_need_col(pa_cubes, pa_sketches, pa_nc, c as u16)
                     || preagg_cubes_need_col(der_cubes, der_sketches, der_nc, c as u16);
                 let mut dom_d = ptr::null();
-                let st = sift_f2d_part_dict_load_str_try(
+                sift_pg_base::host_result!(sift_f2d_part_dict_load_str_try(
                     rel,
                     cins[dom].part,
                     c as c_int,
-                    &mut dom_d,
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                    &mut dom_d))?;
                 if dom_d.is_null() && any_part_has_pass {
                     if need_codes {
                         return Ok(());
@@ -327,10 +323,8 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
                         continue;
                     }
                     let mut pd = ptr::null();
-                    let st = sift_f2d_part_dict_load_str_try(
-                        rel, hin.part, c as c_int, &mut pd, &mut eb,
-                    );
-                    sift_pg_base::pg::error::check_status(st, &eb)?;
+                    sift_pg_base::host_result!(sift_f2d_part_dict_load_str_try(
+                        rel, hin.part, c as c_int, &mut pd))?;
                     if !pd.is_null() {
                         loaded_dicts[p] = Some(*pd);
                         if php[p] {

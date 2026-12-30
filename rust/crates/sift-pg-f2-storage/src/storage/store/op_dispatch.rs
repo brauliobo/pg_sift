@@ -619,18 +619,10 @@ pub(super) fn att_bloom(
     }
 }
 pub(super) fn delete_context(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
-    let mut eb = sift_abi::SiftErrBuf::default();
-    let st = unsafe { sift_host_pg_mcxt_delete(cx, &mut eb) };
-    if st != sift_abi::SiftStatus::Ok {
-        return Err(crate::f2::storage::common::err_from_buf(st, &eb));
-    }
+    unsafe { sift_pg_base::host_result!(sift_host_pg_mcxt_delete(cx)) }?;
     Ok(())
 }
 pub(super) fn reset_context(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
-    let mut eb = sift_abi::SiftErrBuf::default();
-    let st = unsafe { sift_host_pg_mcxt_reset(cx, &mut eb) };
-    if st != sift_abi::SiftStatus::Ok {
-        return Err(crate::f2::storage::common::err_from_buf(st, &eb));
-    }
+    unsafe { sift_pg_base::host_result!(sift_host_pg_mcxt_reset(cx)) }?;
     Ok(())
 }

@@ -16,7 +16,7 @@ use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_f2_agg::col_delta::remap_cache::{
     CdRemapCache, CdRemapEntry, CdRemapKey, RemapWriters, remap_tid_bounds, tid_bloom_bits,
 };
@@ -140,7 +140,6 @@ fn ensure_remap_inited() -> Result<(), SiftError> {
         return Ok(());
     }
     let mut cx = ptr::null_mut();
-    let _eb = SiftErrBuf::default();
     unsafe { sift_cd_pg_remap_init_try(&mut cx) }?;
     CD_REMAPS_CX.with(|c| c.set(cx as usize));
     CD_REMAPS_INITED.with(|c| c.set(true));

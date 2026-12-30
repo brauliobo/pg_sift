@@ -9,7 +9,6 @@ use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CC_ALG_NONE, SIFT_CELL_F8, SIFT_CELL_INT, sift_colz_decompress,
 };
-use crate::f2::storage::build::core::build::{check_host, run_status};
 use crate::f2::storage::build::core::stage_abi::{
     CStageScratchSlab, CStageSlice, CStageSliceCursorExt, CStageSliceHdr, SIFT_KEY_DESC,
     SIFT_KEY_NULLS_FIRST, STAGE_CHUNK_ALL_FROZEN, STAGE_COL_ALL_NULL, STAGE_COL_ALL_VALID,

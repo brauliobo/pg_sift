@@ -1,6 +1,6 @@
 use super::maint::sift_f2_part_chunk_refs;
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc};
-use crate::f2::storage::common::{err_from_buf, pg_mcxt_delete};
+use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::part::base::read::sift_part_section;
 use crate::f2::storage::root::cache::{CSiftPlanSnapshot, sift_plan_cache_get};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
@@ -13,7 +13,7 @@ use crate::guard::run_ffi;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_wire::page::BLCKSZ;
 use sift_f2_wire::size_census::{Category, NAMES, chunk_category, page_category, section_category};
 use sift_host::SiftError;
@@ -312,13 +312,13 @@ unsafe extern "C" fn census_derived_cb(
         if ctx.err.is_some() {
             return;
         }
-        let mut part = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let st = sift_f2s3_tail_part_open_desc_try(rel, d, part_id as u32, &mut part, &mut eb);
-        if st != SiftStatus::Ok {
-            ctx.err = Some(err_from_buf(st, &eb));
-            return;
-        }
+        let part = match sift_f2s3_tail_part_open_desc_try(rel, d, part_id as u32) {
+            Ok(p) => p,
+            Err(e) => {
+                ctx.err = Some(e);
+                return;
+            }
+        };
         match stream_bytes(rel, part, ctx.c) {
             Ok(p) => ctx.pages += p,
             Err(e) => ctx.err = Some(e),
@@ -358,9 +358,7 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
                 super::walk_entry_parts(rel, all_ents, nents, c"sift size census part", |e, d| {
                     sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try())?;
                     if (d.ext_flags & SIFT_PART_EXT_REMOTE) == 0 {
-                        let part = sift_pg_base::guard::host_out(ptr::null_mut(), |p, eb| {
-                            sift_f2s3_tail_part_open_desc_try(rel, d, e.part_id as u32, p, eb)
-                        })?;
+                        let part = sift_f2s3_tail_part_open_desc_try(rel, d, e.part_id as u32)?;
                         lp += stream_bytes(rel, part, c)?;
                     }
                     Ok(())

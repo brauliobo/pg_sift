@@ -41,29 +41,26 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 unsafe extern "C" fn scan_part_match_cb(e: *const CSiftPartitionEntry, arg: *mut c_void) -> bool {
-    let s = arg.cast::<CSiftStoreScan>();
-    unsafe { sift_f2_entry_overlaps(e.cast(), (*s).ks.as_ptr().cast()) }
+    unsafe { sift_f2_entry_overlaps(e.cast(), arg.cast()) }
 }
 fn scan_view(s: *mut CSiftStoreScan) -> Result<*const CPlanSnapshot, SiftError> {
     unsafe {
-        let (o, cur_view) = (&*(*s).o, (*s).view);
-        let mut view = cur_view;
+        let sr = &*s;
+        let (o, cx, mut view) = (&*sr.o, sr.cx, sr.view);
         if view.is_null() {
             view = if !o.plan.is_null() {
                 o.plan
             } else {
-                let vm_view = super::op_dispatch_scan::matching_view(
+                super::op_dispatch_scan::matching_view(
                     o.rel,
-                    (*s).store,
+                    sr.store,
                     (scan_part_match_cb as *const ()).cast_mut().cast(),
-                    s.cast(),
-                    (*s).cx,
-                )?;
-                vm_view.cast()
+                    sr.ks.as_ptr().cast_mut().cast(),
+                    cx,
+                )?.cast()
             };
         }
-        let hy_hydrated = super::op_dispatch::hydrate_plan(o.rel, view.cast_mut().cast(), (*s).cx)?;
-        view = hy_hydrated.cast();
+        view = super::op_dispatch::hydrate_plan(o.rel, view.cast_mut().cast(), cx)?.cast();
         (*s).view = view;
         sift_col_delta_scan_set_view((*s).delta.cast(), view.cast());
         Ok(view)
@@ -71,29 +68,24 @@ fn scan_view(s: *mut CSiftStoreScan) -> Result<*const CPlanSnapshot, SiftError> 
 }
 fn run_add_partition(s: *mut CSiftStoreScan, idx: c_int) -> Result<(), SiftError> {
     unsafe {
-        let (e, tv, plist) = {
-            let v = &*(*s).view;
-            (
-                v.partitions.add(idx as usize),
-                v.tails.add(idx as usize),
-                &*v.partlists.add(idx as usize),
-            )
-        };
+        let sr = &*s;
+        let v = &*sr.view;
+        let (i, n) = (idx as usize, v.npartitions as usize);
+        let e = &crate::guard::opt_slice(v.partitions, n)[i];
+        let tv = &crate::guard::opt_slice(v.tails, n)[i];
+        let plist = &crate::guard::opt_slice(v.partlists, n)[i];
         let mut dirty = [false; 2];
-        store_partition_dirty_impl(&*tv, &mut dirty);
-        if !store_partition_in_window_impl(&*s, &*tv, &*e, &dirty) {
+        store_partition_dirty_impl(tv, &mut dirty);
+        if !store_partition_in_window_impl(sr, tv, e, &dirty) {
             return Ok(());
         }
-        let px = pending_index(&*s, (*e).part_id, (*tv).pd_head)?;
-        let apx_updated = super::op_dispatch_scan::append((*s).pxs, px)?;
-        (*s).pxs = apx_updated;
+        let px = pending_index(sr, e.part_id, tv.pd_head)?;
+        (*s).pxs = super::op_dispatch_scan::append((*s).pxs, px)?;
         let parts = crate::guard::opt_slice(plist.parts, plist.nparts.max(0) as usize);
-        let has_cd = (*tv).has_col_delta;
         for d in parts {
-            if store_part_wanted_impl(&*s, has_cd, d, &dirty)? {
+            if store_part_wanted_impl(&*s, tv.has_col_delta, d, &dirty)? {
                 let p = part_new(s, e, d, px)?;
-                let ar_updated = super::op_dispatch_scan::append((*s).run, p.cast())?;
-                (*s).run = ar_updated;
+                (*s).run = super::op_dispatch_scan::append((*s).run, p.cast())?;
             }
         }
         Ok(())
@@ -335,21 +327,24 @@ fn morsel_end(s: &mut CSiftStoreScan) {
         *(m as *mut CMorselPart) = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
-fn drain_run_and_pxs(s: *mut CSiftStoreScan) {
+fn drain_run_and_pxs(s_ptr: *mut CSiftStoreScan) {
     unsafe {
-        dlist_foreach_parts(s, part_close);
-        if !(*s).pxs.is_null() {
-            let _ = super::op_dispatch_scan::release_indexes((*s).pxs, (*s).staged_px.cast_mut());
+        dlist_foreach_parts(s_ptr, part_close);
+        let s = &mut *s_ptr;
+        if !s.pxs.is_null() {
+            let pxs = s.pxs;
+            let _ = super::op_dispatch_scan::release_indexes(pxs, s.staged_px.cast_mut());
             let _ = crate::f2::storage::compact::runner::pg_try::pg_try(move || {
-                super::op_dispatch_scan::list_free((*s).pxs)
+                super::op_dispatch_scan::list_free(pxs)
             });
-            (*s).pxs = ptr::null_mut();
+            s.pxs = ptr::null_mut();
         }
-        if !(*s).run.is_null() {
+        if !s.run.is_null() {
+            let run = s.run;
             let _ = crate::f2::storage::compact::runner::pg_try::pg_try(move || {
-                super::op_dispatch_scan::list_free((*s).run)
+                super::op_dispatch_scan::list_free(run)
             });
-            (*s).run = ptr::null_mut();
+            s.run = ptr::null_mut();
         }
     }
 }
@@ -461,8 +456,9 @@ pub unsafe extern "C" fn sift_f2_store_scan_next_run(
                     while ordered && (*s).next < (*(*s).view).npartitions {
                         let nxt = (*s).next;
                         let same = {
-                            let pts = (*(*s).view).partitions;
-                            (*pts.add(first as usize)).key_lo == (*pts.add(nxt as usize)).key_lo
+                            let view = &*(*s).view;
+                            let pts = crate::guard::opt_slice(view.partitions, view.npartitions as usize);
+                            pts[first as usize].key_lo == pts[nxt as usize].key_lo
                         };
                         if !same {
                             break;
@@ -545,14 +541,14 @@ pub unsafe extern "C" fn sift_f2_store_scan_sink(
     }
 }
 pub unsafe fn sift_f2_store_morsel_set_cdview(
-    s: *mut CSiftStoreScan,
+    s_ptr: *mut CSiftStoreScan,
     read_fn: *mut c_void,
     arg: *mut c_void,
 ) {
     unsafe {
-        if !(*s).morsel.is_null() {
-            (*(*s).morsel).cdview_read = read_fn;
-            (*(*s).morsel).cdview_arg = arg;
+        if let Some(m) = (*s_ptr).morsel.as_mut() {
+            m.cdview_read = read_fn;
+            m.cdview_arg = arg;
         }
     }
 }

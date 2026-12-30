@@ -312,10 +312,7 @@ pub unsafe fn sift_rs_f2_part_key_sig(
             let _f = || {
                 *sig_out = 0;
                 let (mut raw, mut len) = (ptr::null_mut(), 0u64);
-                let mut eb = SiftErrBuf::default();
-                let st =
-                    sift_f2d_part_read_sec_try(rel, part, SEC_SCHEMA, &mut len, &mut raw, &mut eb);
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                sift_pg_base::host_result!(sift_f2d_part_read_sec_try(rel, part, SEC_SCHEMA, &mut len, &mut raw))?;
                 if raw.is_null() {
                     return Ok(());
                 }
@@ -384,7 +381,6 @@ pub unsafe fn sift_rs_f2_key_trusted_gen(
             return Ok(());
         }
         let (mut active_hash, mut change_gen) = (0u32, 0u64);
-        let _eb = SiftErrBuf::default();
         sift_f2d_key_trusted_gen_read(rel, &mut active_hash, &mut change_gen)?;
         let out = if active_hash == 0 {
             0

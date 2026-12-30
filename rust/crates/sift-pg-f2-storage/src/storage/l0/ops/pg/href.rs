@@ -1,11 +1,9 @@
-use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::consts::{
     SIFT_H_ABORTED, SIFT_XSTAT_COMMITTED, SNAPSHOT_MVCC, XACT_ABORTED,
 };
 use crate::f2::storage::build::bl::{BuildIndex, BuildRuntime, StageRows};
 use crate::f2::storage::build::du::unit_to_status;
 use crate::f2::storage::build::metadata_hooks::sift_f2d_pdel_idx_has;
-use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::l0::ops::href_fetch::{
     CHrefTuple, href_prefilter_direct, href_resolve_direct, sift_href_sort_dedup,
     sift_href_unique_blocks,
@@ -188,10 +186,7 @@ pub unsafe fn sift_r3_l0h_href_stage_values_try(
             let stg = &*staged.cast::<CRowBuf>();
             let loop_res = (|| -> Result<(), SiftError> {
                 while { *next } < stg.n && { (*st.rb).mem_bytes } < budget {
-                    let mut ieb = SiftErrBuf::default();
-                    if { sift_host_check_interrupts(&mut ieb) } != SiftStatus::Ok {
-                        return Err(err_from_buf(SiftStatus::ErrCanceled, &ieb));
-                    }
+                    sift_pg_base::pg::check_interrupts()?;
                     let r_idx = { *next } as usize;
                     let t64 = *stg.tid.add(r_idx);
                     let blk = (t64 >> 16) as u32;

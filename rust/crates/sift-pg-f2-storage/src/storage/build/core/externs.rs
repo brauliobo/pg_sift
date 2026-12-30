@@ -1,5 +1,4 @@
 use super::*;
-use crate::f2::storage::common::{err_from_buf, status_from_eb};
 use crate::f2::storage::granule::part::write_abi::{CSecInput, CZone};
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -31,14 +30,7 @@ pub(crate) unsafe fn bs_allocset_create(
     parent: *mut HostMemCtx,
     name: *const c_char,
 ) -> Result<*mut HostMemCtx, SiftError> {
-    unsafe {
-        let mut eb = SiftErrBuf::default();
-        let cx = crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name, &mut eb);
-        if cx.is_null() {
-            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-        }
-        Ok(cx)
-    }
+    unsafe { crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name) }
 }
 
 pub(crate) unsafe fn bs_rowbuf_new(spec: *const CPartSpec) -> Result<*mut CRowBuf, SiftError> {

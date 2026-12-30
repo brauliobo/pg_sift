@@ -4,11 +4,11 @@ pub use self::read::{
     SiftR3WidePrefetchPagesArgs, sift_r3_wide_check, sift_r3_wide_open,
     sift_r3_wide_prefetch_pages, sift_r3_wide_read_bytes, sift_wide_disk_bytes,
 };
-use crate::c::{sift_host_check_interrupts, sift_host_colz_available};
+use crate::c::sift_host_colz_available;
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, sift_colz_decompress, sift_r3_mcxt_current,
 };
-use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_alloc, status_from_eb};
+use crate::f2::storage::common::{corrupt_err, scope_alloc};
 use crate::f2::storage::l0::gbuf::CByteRange;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use crate::f2::storage::part::base::read::{part_read_phys_bytes_impl, sift_part_section};
@@ -56,12 +56,7 @@ fn stream_slot_of(stream_id: u32) -> usize {
     }
 }
 fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let p = unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, false, &mut eb) };
-    if p.is_null() {
-        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-    }
-    Ok(p)
+    unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, false) }
 }
 fn wide_load_stream_dir(
     rel: *mut HostRel,
@@ -261,9 +256,7 @@ fn read_stream_span(
         }
         let loc = *wp.streams.add(slot);
         while len > 0 {
-            let mut eb = SiftErrBuf::default();
-            let st_i = sift_host_check_interrupts(&mut eb);
-            sift_pg_base::pg::error::check_status(st_i, &eb)?;
+            sift_pg_base::pg::check_interrupts()?;
             let bidx = (raw_off / bs) as u32;
             let boff = (raw_off % bs) as u32;
             let take = len.min(bs - boff as u64) as u32;
@@ -343,9 +336,7 @@ fn wide_read_one(
         if gi.virt_off >= end {
             break;
         }
-        let mut eb = SiftErrBuf::default();
-        let st_i = unsafe { sift_host_check_interrupts(&mut eb) };
-        sift_pg_base::pg::error::check_status(st_i, &eb)?;
+        sift_pg_base::pg::check_interrupts()?;
         let g_lo = off.max(gi.virt_off);
         let g_hi = end.min(gi.virt_off + gi.data_len as u64);
         if g_lo >= g_hi {

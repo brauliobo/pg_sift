@@ -4,7 +4,7 @@ pub use self::exports::sift_r3_part_write_joined;
 use crate::f2::storage::abi::base::{CGranuleDesc, CPartBuf, CPartDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::{
-    corrupt_err, err_from_buf, scope_alloc, scope_free, status_from_eb,
+    corrupt_err, scope_alloc, scope_free,
 };
 use crate::f2::storage::granule::part::write::{
     part_add_tstride_section_impl, sift_part_add_section,
@@ -289,7 +289,6 @@ pub unsafe extern "C" fn sift_r3_join_fill(
                 f.at = 0;
                 f.part_idx = 0;
             }
-            let _eb = SiftErrBuf::default();
             while n > 0 {
                 while f.at + 1 < f.ng {
                     let d_at = f.dir.add(f.at as usize);

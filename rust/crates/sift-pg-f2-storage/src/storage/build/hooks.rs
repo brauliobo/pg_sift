@@ -444,13 +444,12 @@ pub unsafe fn sift_f2d_stage_cursor_advance_try(
     cur: *mut c_void,
     has_next: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    *has_next = unsafe {
         crate::f2::storage::build::core::stage_cursor::exports::sift_r3_f2_stage_cursor_advance(
             cur.cast(),
-            has_next,
-            err,
-        )
-    })
+        )?
+    };
+    Ok(())
 }
 #[inline]
 pub unsafe fn sift_f2d_tier_refs_find(refs: *const u8, nrefs: c_int, part_gen: u64) -> *const u8 {

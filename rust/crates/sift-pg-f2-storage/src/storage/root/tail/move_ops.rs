@@ -176,9 +176,7 @@ unsafe fn alloc_below_extents(
     ext: &mut [CExtent],
 ) -> Result<c_int, SiftError> {
     let mut n: c_int = 0;
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
+    (|| {
             sift_f2s3_tail_fsm_alloc_below_try(
                 rel,
                 blocks,
@@ -188,9 +186,7 @@ unsafe fn alloc_below_extents(
                 ext.len() as i32,
                 &mut n,
             )
-        })
-    };
-    check_eb(st, &eb)?;
+        })()?;
     Ok(n)
 }
 unsafe fn move_dv(
@@ -239,15 +235,12 @@ unsafe fn move_dv(
             }
             to.push(dst);
         }
-        let st = sift_f2s3_tail_dv_copy_try(
+        sift_pg_base::host_result!(sift_f2s3_tail_dv_copy_try(
             rel,
             from.as_ptr(),
             to.as_ptr(),
             nf as i32,
-            planned.dv_gen,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+            planned.dv_gen))?;
         Ok(Some(TailDvMove { from, to, stamp }))
     }
 }
@@ -283,8 +276,7 @@ unsafe fn publish_move(
                     if !dv.to.is_empty() {
                         upd.dv_blk = dv.to[0].start;
                     }
-                    let mut eb = SiftErrBuf::default();
-                    let st = sift_f2_pg_mf_commit_update_try(
+                    sift_pg_base::host_result!(sift_f2_pg_mf_commit_update_try(
                         rel,
                         part_id,
                         entry.key_lo.as_ptr(),
@@ -292,10 +284,7 @@ unsafe fn publish_move(
                         (&raw const cur).cast::<CPartDesc>(),
                         1,
                         freed.as_ptr(),
-                        freed.len() as i32,
-                        &mut eb,
-                    );
-                    sift_pg_base::pg::error::check_status(st, &eb)?;
+                        freed.len() as i32))?;
                 }
                 ok
             } else {
@@ -309,12 +298,9 @@ unsafe fn publish_move(
             release_extents(rel, &dv.to)?;
             return Ok(false);
         }
-        let mut eb = SiftErrBuf::default();
-        let st = sift_tail_invalidate(rel, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_pg_base::host_result!(sift_tail_invalidate(rel))?;
         let is_comp = planned.level > 0;
-        let st = sift_tail_request_derived(rel, is_comp, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_pg_base::host_result!(sift_tail_request_derived(rel, is_comp))?;
         Ok(true)
     }
 }
@@ -333,16 +319,7 @@ unsafe fn move_pieces_locked(
         {
             return Ok(PIECES_SKIPPED);
         }
-        let mut eb = SiftErrBuf::default();
-        let mut part_ptr = ptr::null_mut();
-        let st = sift_f2s3_tail_part_open_desc_try(
-            rel,
-            &planned,
-            entry.part_id as u32,
-            &mut part_ptr,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let part_ptr = sift_f2s3_tail_part_open_desc_try(rel, &planned, entry.part_id as u32)?;
         let part = &*part_ptr;
         let pexts = opt_slice(part.extents.cast(), part.hdr.total_extents as usize);
         let want = tail_blocks_from(pexts, cut);
@@ -501,8 +478,7 @@ unsafe fn move_scope(
         if !ok {
             return Ok(PIECES_SKIPPED);
         }
-        let st = sift_tail_invalidate(rel, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_pg_base::host_result!(sift_tail_invalidate(rel))?;
         Ok(PIECES_MOVED)
     }
 }
@@ -555,7 +531,6 @@ pub(super) unsafe fn tail_move_below(
         if n == 0 {
             n = alloc_below_extents(rel, span.blocks, pick.below_cut, &mut ext)?;
         }
-        let mut eb = SiftErrBuf::default();
         if n == 0 {
             return Ok((false, false));
         }
@@ -566,7 +541,7 @@ pub(super) unsafe fn tail_move_below(
             (e.part_id, e.key_lo.as_ptr())
         };
         let mut rewritten = false;
-        let st = sift_f2s3_tail_compact_pref_try(
+        sift_pg_base::host_result!(sift_f2s3_tail_compact_pref_try(
             rel,
             store,
             span.kind,
@@ -578,10 +553,7 @@ pub(super) unsafe fn tail_move_below(
             keep_dead,
             ext.as_ptr(),
             n,
-            &mut rewritten,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+            &mut rewritten))?;
         Ok((true, rewritten))
     }
 }

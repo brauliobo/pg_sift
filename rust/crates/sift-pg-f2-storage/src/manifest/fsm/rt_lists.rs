@@ -26,7 +26,7 @@ use crate::f2::manifest::slab_reclaim_api::sift_fsm_recycle_slabs_batch;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_fsm::wire::SiftFsmSlab;
 use sift_f2_fsm::wire::{SIFT_FSM_PAGE_CAP, SiftFsmExtent};
 use sift_f2_manifest::meta::meta_seal_buf;
@@ -91,8 +91,7 @@ pub(crate) unsafe fn push_class_in_inner(
             sift_rs_fsm_init_list_page(page, cls as u16, 0, head);
             m.class_head[cls as usize] = blk;
         }
-        let mut take = 0i32;
-        sift_rs_fsm_list_insert_sorted(page, ext, n, &mut take)?;
+        let take = sift_rs_fsm_list_insert_sorted(page, ext, n)?;
         m.class_free_extents[cls as usize] =
             m.class_free_extents[cls as usize].wrapping_add(take as u32);
         Ok(take)
@@ -204,32 +203,31 @@ unsafe fn slab_owner_inner(
         }
         let stamp = root_chain_stamp(root);
         let loc = sift_f2_pg_rel_locator(rel).cast::<CRsRelLocator>();
-        let mut owner = INVALID_BLOCK_NUMBER;
-        if !sift_rs_fsm_chain_memo_find(loc, head, stamp, blk, &mut owner) {
-            let mut d = dir_read_inner(rel, root, x)?;
-            let (mut starts, mut ends, mut owners) = (Vec::new(), Vec::new(), Vec::new());
-            for i in 0..d.n as usize {
-                let on_p = *d.on.add(i);
-                if on_p > 0 {
-                    let s = &**d.slab.add(i);
-                    starts.push(s.start);
-                    ends.push(s.start + s.nblocks);
-                    owners.push(*d.blk.add(on_p as usize));
-                }
-            }
-            sift_fsm_dir_free(&mut d);
-            sift_rs_fsm_chain_memo_put(
-                loc,
-                head,
-                stamp,
-                &starts,
-                ends.as_ptr(),
-                owners.as_ptr(),
-                starts.len() as u32,
-            );
-            let _ = sift_rs_fsm_chain_memo_find(loc, head, stamp, blk, &mut owner);
+        if let Some(owner) = sift_rs_fsm_chain_memo_find(loc, head, stamp, blk) {
+            return Ok(owner);
         }
-        Ok(owner)
+        let mut d = dir_read_inner(rel, root, x)?;
+        let (mut starts, mut ends, mut owners) = (Vec::new(), Vec::new(), Vec::new());
+        for i in 0..d.n as usize {
+            let on_p = *d.on.add(i);
+            if on_p > 0 {
+                let s = &**d.slab.add(i);
+                starts.push(s.start);
+                ends.push(s.start + s.nblocks);
+                owners.push(*d.blk.add(on_p as usize));
+            }
+        }
+        sift_fsm_dir_free(&mut d);
+        sift_rs_fsm_chain_memo_put(
+            loc,
+            head,
+            stamp,
+            &starts,
+            ends.as_ptr(),
+            owners.as_ptr(),
+            starts.len() as u32,
+        );
+        Ok(sift_rs_fsm_chain_memo_find(loc, head, stamp, blk).unwrap_or(INVALID_BLOCK_NUMBER))
     }
 }
 pub(crate) unsafe fn slab_contains_in_inner(
@@ -239,32 +237,6 @@ pub(crate) unsafe fn slab_contains_in_inner(
     blk: u32,
 ) -> Result<bool, SiftError> {
     Ok(unsafe { slab_owner_inner(rel, root, x, blk)? } != INVALID_BLOCK_NUMBER)
-}
-#[repr(C)]
-struct SlabPickCtx {
-    rel: *mut HostRel,
-    x: *mut CSiftXlog,
-}
-unsafe fn pick_read_chain_cb(
-    ctx: *mut c_void,
-    blk: u32,
-    out_page: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let pc = &*ctx.cast::<SlabPickCtx>();
-            let p = xlog_registered(pc.x, blk);
-            if !p.is_null() {
-                sift_pg_base::guard::copy_opt(p, out_page, BLCKSZ);
-            } else {
-                let buf = chain_read_buf_inner(pc.rel, blk, BUFFER_LOCK_SHARE)?;
-                sift_pg_base::guard::copy_opt(buf.page, out_page, BLCKSZ);
-            }
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    }
 }
 pub(crate) unsafe fn slab_pick_inner(
     rel: *mut HostRel,
@@ -281,25 +253,23 @@ pub(crate) unsafe fn slab_pick_inner(
         } else {
             0
         };
-        let mut pc = SlabPickCtx { rel, x };
-        let (mut found, mut owner) = (false, 0u32);
-        let (mut idx, mut new_hint) = (-1i32, 0u32);
         *page = root;
         let prefer_partial = !sift_fsm_meta_move_active(rel);
-        sift_rs_fsm_slab_pick(
-            root.cast_const(),
-            prefer_partial,
-            skip,
-            Some(pick_read_chain_cb),
-            (&raw mut pc).cast(),
-            &mut found,
-            &mut owner,
-            &mut idx,
-            &mut new_hint,
-        )?;
-        if !found {
+        let Some((owner, idx, new_hint)) =
+            sift_rs_fsm_slab_pick(root.cast_const(), prefer_partial, skip, |blk| {
+                let mut out_page = [0u8; BLCKSZ];
+                let p = xlog_registered(x, blk);
+                if !p.is_null() {
+                    sift_pg_base::guard::copy_opt(p, out_page.as_mut_ptr(), BLCKSZ);
+                } else {
+                    let buf = chain_read_buf_inner(rel, blk, BUFFER_LOCK_SHARE)?;
+                    sift_pg_base::guard::copy_opt(buf.page, out_page.as_mut_ptr(), BLCKSZ);
+                }
+                Ok(out_page)
+            })?
+        else {
             return Ok(ptr::null_mut());
-        }
+        };
         if owner == SIFT_FSM_BLKNO {
             return Ok(table_slabs_ptr(root_slabs_hdr(root)).add(idx as usize));
         }

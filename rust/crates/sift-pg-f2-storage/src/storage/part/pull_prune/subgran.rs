@@ -450,7 +450,7 @@ pub(super) unsafe fn eval_two_range_cfilt(
                             rows,
                             zmask,
                             |cc, cnt, flive, _flive_nn, fdense| {
-                                let rs = sift_cc_rs_handle(cc);
+                                let rs = sift_cc_rs_handle(cc.cast());
                                 if rs.is_null() {
                                     return SIFT_CFILT_UNSUPPORTED;
                                 }

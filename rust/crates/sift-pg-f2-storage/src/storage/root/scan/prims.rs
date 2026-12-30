@@ -1,6 +1,5 @@
 use crate::f2::storage::abi::base::{CGranuleDesc, CRelFileLocator};
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::l0::delvec::CChainStamp;
 use crate::f2::storage::root::cache::CSiftPlanSnapshot;
 use crate::f2::storage::root::scan::locate::CSiftF2Loc;
 use crate::storage::root::scan::loc::GranuleVisitor;
@@ -171,23 +170,19 @@ pub(super) unsafe fn sift_f2s3_loc_pin_open_try(
     store: *mut sift_pg_table::types::CSiftF2Store,
     desc: *const CSiftPartDesc,
     part_id: u32,
-    pin_out: &mut *mut CSiftF2PartPin,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut p = core::ptr::null_mut();
-    let st = unsafe {
+) -> Result<*mut CSiftF2PartPin, sift_host::SiftError> {
+    let p = sift_pg_base::guard::host_out(core::ptr::null_mut(), |out, err| unsafe {
         crate::f2::storage::l0::gbuf::pin_cache::sift_r3_pin_open(
             rel,
             store,
             desc.cast(),
             part_id,
             false,
-            &mut p,
+            out,
             err,
         )
-    };
-    *pin_out = p.cast();
-    st
+    })?;
+    Ok(p.cast())
 }
 pub(super) unsafe fn sift_f2s3_loc_pin_release(pin: *mut CSiftF2PartPin) {
     unsafe { crate::f2::storage::l0::gbuf::pin_cache::sift_f2_pin_release(pin.cast()) };
@@ -374,64 +369,22 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
     }
 }
 
-pub(super) unsafe fn sift_f2s3_loc_slab_env_try(
-    rel: *mut HostRel,
-    store: *const sift_pg_table::types::CSiftF2Store,
-    snap_ver: u64,
-    entry: *const CSiftPartitionEntry,
-    l0_head_inout: &mut u32,
-    appends_inout: &mut u64,
-    l0_known_inout: &mut bool,
-    head_inout: &mut u32,
-    stamp_inout: &mut CChainStamp,
-    tid_min_inout: &mut u64,
-    tid_max_inout: &mut u64,
-    known_inout: &mut bool,
-    tid: u64,
-    refresh: bool,
-    in_range_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            crate::storage::root::scan::loc::loc_slab_check_rs(
-                rel,
-                store,
-                snap_ver,
-                entry,
-                l0_head_inout,
-                appends_inout,
-                l0_known_inout,
-                head_inout,
-                stamp_inout,
-                tid_min_inout,
-                tid_max_inout,
-                known_inout,
-                tid,
-                refresh,
-                in_range_out,
-            )
-        })
-    }
-}
+pub(super) use crate::storage::root::scan::loc::loc_slab_check_rs as sift_f2s3_loc_slab_env_try;
 pub(super) use crate::storage::root::scan::loc::loc_point_rs as sift_f2s3_loc_point_try;
 pub(super) unsafe fn sift_f2s3_loc_stage_flush_if_try(
     rel: *mut HostRel,
     tid: u64,
-    staged_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         use crate::f2::storage::l0::ops::stage::stage_exports::{
             sift_r3_stage_flush, sift_r3_stage_holds_in,
         };
         let mut holds = false;
-        let st = crate::guard::run_ffi(err, || sift_r3_stage_holds_in(rel, tid, tid, &mut holds));
-        *staged_out = holds;
-        if st == SiftStatus::Ok && holds {
-            return crate::guard::run_ffi(err, || sift_r3_stage_flush(rel));
+        sift_r3_stage_holds_in(rel, tid, tid, &mut holds)?;
+        if holds {
+            sift_r3_stage_flush(rel)?;
         }
-        st
+        Ok(holds)
     }
 }
 pub(super) unsafe fn sift_f2s3_loc_tail_at(

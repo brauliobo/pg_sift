@@ -1,4 +1,3 @@
-use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::common::{host_palloc, host_pfree};
 use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_TOO_LARGE, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
@@ -805,8 +804,7 @@ pub unsafe fn sift_tier_obj_digest(obj: *mut SiftTierObjC, crc: *mut u32, sha: *
         let mut buf = vec![0u8; DIGEST_CHUNK as usize];
         for off in (0..part.stream_len).step_by(DIGEST_CHUNK as usize) {
             let n = DIGEST_CHUNK.min(part.stream_len - off);
-            let mut eb = sift_abi::SiftErrBuf::default();
-            let _ = sift_host_check_interrupts(&mut eb);
+            let _ = sift_pg_base::pg::check_interrupts();
             if let Some(read_fn) = part.read_stream {
                 read_fn(part.arg, off, n, buf.as_mut_ptr().cast());
             }

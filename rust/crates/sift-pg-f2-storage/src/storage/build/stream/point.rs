@@ -252,19 +252,12 @@ fn stream_point_add_impl(
                         nc: usize,
                     ) -> Result<(), SiftError> {
                         unsafe {
-                            let mut eb = SiftErrBuf::default();
                             let bytes = nc * core::mem::size_of::<T>();
                             let p = if !slot.is_null() {
-                                sift_r3_rb_repalloc_huge((*slot).cast(), bytes, &mut eb)
+                                sift_r3_rb_repalloc_huge((*slot).cast(), bytes)?
                             } else {
-                                sift_r3_rb_alloc(cx, bytes, false, true, &mut eb)
+                                sift_r3_rb_alloc(cx, bytes, false, true)?
                             };
-                            if p.is_null() {
-                                return Err(err_from_buf(
-                                    status_from_eb(&eb, SiftStatus::ErrOom),
-                                    &eb,
-                                ));
-                            }
                             *slot = p.cast();
                             Ok(())
                         }

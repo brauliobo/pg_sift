@@ -23,7 +23,7 @@ use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_ZONE_PROMO};
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_f2_agg::f2_root::check_chunks::{
     check_f8_zone_values, check_fsst_integrity, check_int_zone_values, check_key_present_rows,
     check_list_len_body, check_zone_header_meta, chunk_val_class,
@@ -81,7 +81,6 @@ unsafe fn check_fsst(
     unsafe {
         let mut f: CFsstChunk = FromZeros::new_zeroed();
         let mut ok = false;
-        let _eb = SiftErrBuf::default();
         sift_f2s3_chk_fsst_open_try(ck, &mut f, &mut ok)?;
         if !ok {
             return Err(chunk_err(
@@ -147,7 +146,6 @@ fn check_list_len(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut layout: CSiftArrayLayout = FromZeros::new_zeroed();
-        let _eb = SiftErrBuf::default();
         sift_f2s3_chk_array_layout_try(v, c as i32, &mut layout)?;
         let nrows = u32::try_from(ck.nrows).unwrap_or(0);
         let nblocks = (nrows as usize).div_ceil(64);
@@ -320,7 +318,6 @@ unsafe fn check_zone(
 fn check_column(cc: &ChunkCheckState, v: &CGranuleView, g: u32, c: usize) -> Result<(), SiftError> {
     unsafe {
         let mut ck: CChunk = FromZeros::new_zeroed();
-        let mut eb = SiftErrBuf::default();
         sift_f2s3_chk_chunk_open_try(v, (c + 1) as i32, &mut ck)?;
         let res = (|| -> Result<(), SiftError> {
             let vc = chunk_val_class(ck.enc);
@@ -347,9 +344,7 @@ fn check_column(cc: &ChunkCheckState, v: &CGranuleView, g: u32, c: usize) -> Res
             if let Some(read_wide) = cc.read_wide
                 && !ck.exc.is_null()
             {
-                let st =
-                    sift_f2s3_chk_visit_wide_try(cc.rel, read_wide, v, c as i32, ck.nrows, &mut eb);
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                sift_pg_base::host_result!(sift_f2s3_chk_visit_wide_try(cc.rel, read_wide, v, c as i32, ck.nrows))?;
             }
             Ok(())
         })();
@@ -372,7 +367,6 @@ fn row_mark(
             p: ptr::null(),
             len: 0,
         }; sift_abi::format::SIFT_KEY_ORDER_MAX];
-        let _eb = SiftErrBuf::default();
         for (k, kv_slot) in kvs.iter_mut().enumerate().take(nk) {
             let col = (*cc.sort_cols.add(k)) as usize;
             let kind = *cc.kinds.add(col);

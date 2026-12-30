@@ -301,19 +301,9 @@ impl CStreamWriterPtr {
     }
 }
 #[inline]
-pub unsafe fn sift_r3_saux_meta_minor(
-    rel: *mut HostRel,
-    out: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut m = 0u16;
-    let st = unsafe {
-        crate::f2::storage::part::base::format_abi::sift_r3_pf_meta_minor_try(rel, &mut m, err)
-    };
-    if st == SiftStatus::Ok {
-        *out = u32::from(m);
-    }
-    st
+pub unsafe fn sift_r3_saux_meta_minor(rel: *mut HostRel) -> Result<u32, SiftError> {
+    let m = unsafe { crate::f2::storage::part::base::format_abi::sift_r3_pf_meta_minor_try(rel)? };
+    Ok(u32::from(m))
 }
 pub unsafe fn sift_r3_saux_part_buf_reserve(b: *mut CPartBuf, extra: u64) -> Result<(), SiftError> {
     unsafe {
@@ -326,24 +316,18 @@ pub unsafe fn sift_r3_saux_part_buf_reserve(b: *mut CPartBuf, extra: u64) -> Res
                 buf.cap.saturating_add(buf.cap / 2)
             };
             let new_cap = grown.max(need);
-            let mut eb = SiftErrBuf::default();
             let p = if !buf.data.is_null() {
                 crate::f2::storage::abi::base::sift_f2d_repalloc_huge(
                     buf.data.cast(),
                     new_cap as usize,
-                    &mut eb,
-                )
+                )?
             } else {
                 crate::f2::storage::abi::base::sift_f2d_alloc_huge(
                     core::ptr::null_mut(),
                     new_cap as usize,
                     false,
-                    &mut eb,
-                )
+                )?
             };
-            if p.is_null() {
-                return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-            }
             buf.data = p.cast();
             buf.cap = new_cap;
         }
@@ -535,8 +519,7 @@ fn stream_km_add_impl(
         km_save_prev(w, &last)?;
         let rel = w.rel();
         if !rel.is_null() {
-            let mut minor = 0u32;
-            sift_pg_base::host_result!(sift_r3_saux_meta_minor(rel.cast(), &mut minor))?;
+            let minor = sift_r3_saux_meta_minor(rel.cast())?;
             if minor >= u32::from(SIFT_F2_FMT_2_4) {
                 sift_f2_marks_add_granule_sub(
                     w.km_builder(),

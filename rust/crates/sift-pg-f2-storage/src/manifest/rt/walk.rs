@@ -3,9 +3,8 @@ use crate::manifest::core_io::{
     sift_rs_block_walk_dedup, sift_rs_block_walk_lost_pool, sift_rs_block_walk_mark_pool,
 };
 use crate::manifest::core_walk_meta::{
-    sift_rs_bw_free_entries, sift_rs_bw_read_tail, sift_rs_bw_walk_allocator,
-    sift_rs_bw_walk_chain, sift_rs_bw_walk_journal, sift_rs_bw_walk_partdir,
-    sift_rs_bw_walk_partlist,
+    sift_rs_bw_read_tail, sift_rs_bw_walk_allocator, sift_rs_bw_walk_chain,
+    sift_rs_bw_walk_journal, sift_rs_bw_walk_partdir, sift_rs_bw_walk_partlist,
 };
 use crate::manifest::fsm::rt::read_root_inner;
 use crate::manifest::fsm::rt_chain::{dir_read_inner, sift_fsm_dir_free};
@@ -235,9 +234,8 @@ fn walk_chain(
     unsupported: u16,
 ) -> Result<bool, SiftError> {
     let nb = rel_nblocks(w.rel)?;
-    let (mut ok, mut why) = (false, ptr::null());
     let w_ptr = core::ptr::from_mut(w).cast();
-    unsafe {
+    let (ok, why) = unsafe {
         sift_rs_bw_walk_chain(
             w.rel,
             w_ptr,
@@ -250,8 +248,6 @@ fn walk_chain(
             link_off,
             flags_off,
             unsupported,
-            &mut ok,
-            &mut why,
         )
     }?;
     if ok { Ok(true) } else { fail_walk(w, why) }
@@ -401,9 +397,8 @@ fn walk_slab(
 fn walk_partition(run: &mut WalkRun<'_>, e: &SiftPartitionEntry) -> Result<bool, SiftError> {
     unsafe {
         let nb = rel_nblocks(run.w.rel)?;
-        let (mut ok, mut why) = (false, ptr::null());
         let w_ptr = (run.w as *mut CSiftF2BlockWalk).cast();
-        (sift_rs_bw_walk_partlist(
+        let (ok, why) = sift_rs_bw_walk_partlist(
             run.w.rel,
             w_ptr,
             SIFT_BLK_LIST,
@@ -411,9 +406,7 @@ fn walk_partition(run: &mut WalkRun<'_>, e: &SiftPartitionEntry) -> Result<bool,
             e.part_id,
             e.nparts,
             nb,
-            &mut ok,
-            &mut why,
-        ))?;
+        )?;
         if !ok {
             return fail_walk(run.w, why);
         }
@@ -427,19 +420,11 @@ fn walk_partition(run: &mut WalkRun<'_>, e: &SiftPartitionEntry) -> Result<bool,
         let mut tv = CSiftPartTailView::none(false);
         if is_tail_backed(e) && disk_tail_blk(e) != INVALID_BLOCK_NUMBER {
             let tblk = disk_tail_blk(e);
-            let (mut tok, mut twhy) = (false, ptr::null());
-            (sift_rs_bw_read_tail(
-                run.w.rel,
-                tblk,
-                e.part_id as u32,
-                nb,
-                &mut tv,
-                &mut tok,
-                &mut twhy,
-            ))?;
-            if !tok {
+            let (tv_opt, twhy) = sift_rs_bw_read_tail(run.w.rel, tblk, e.part_id as u32, nb)?;
+            let Some(decoded_tv) = tv_opt else {
                 return fail_walk(run.w, twhy);
-            }
+            };
+            tv = decoded_tv;
             emit_one(run.w, SIFT_BLK_PART_TAIL, 0, tblk, 1)?;
         } else {
             part_tail_read_inner(run.w.rel, e, &mut tv)?;
@@ -475,7 +460,7 @@ fn walk_allocator(w: &mut CSiftF2BlockWalk) -> Result<(), SiftError> {
         }
         let nb = rel_nblocks(w.rel)?;
         let w_ptr = core::ptr::from_mut(w).cast();
-        sift_rs_bw_walk_allocator(
+        let (pool_lo, pool_mask) = sift_rs_bw_walk_allocator(
             w.rel,
             w_ptr,
             w.root.as_ptr(),
@@ -485,9 +470,10 @@ fn walk_allocator(w: &mut CSiftF2BlockWalk) -> Result<(), SiftError> {
             SIFT_BLK_FSM_LIST,
             SIFT_BLK_FREE,
             SIFT_BLK_SLAB_FREE,
-            &mut w.pool_lo,
-            &mut w.pool_mask,
-        )
+        )?;
+        w.pool_lo = pool_lo;
+        w.pool_mask = pool_mask;
+        Ok(())
     }
 }
 fn walk_owners(run: &mut WalkRun<'_>) -> Result<bool, SiftError> {
@@ -513,8 +499,6 @@ fn walk_owners(run: &mut WalkRun<'_>) -> Result<bool, SiftError> {
             }
             free_opt(tier);
         }
-        let (mut entries, mut nentries, mut dir_ok, mut why) =
-            (ptr::null_mut(), 0i32, false, ptr::null());
         let nb = rel_nblocks(run.w.rel)?;
         let (rel, root_blk, root_lvl) = (
             run.w.rel,
@@ -522,32 +506,14 @@ fn walk_owners(run: &mut WalkRun<'_>) -> Result<bool, SiftError> {
             run.w.meta.partdir_level,
         );
         let w_ptr = (run.w as *mut CSiftF2BlockWalk).cast();
-        sift_rs_bw_walk_partdir(
-            rel,
-            w_ptr,
-            SIFT_BLK_DIR,
-            root_blk,
-            root_lvl,
-            nb,
-            &mut entries,
-            &mut nentries,
-            &mut dir_ok,
-            &mut why,
-        )?;
-        struct EntriesGuard(*mut SiftPartitionEntry, i32);
-        impl Drop for EntriesGuard {
-            fn drop(&mut self) {
-                unsafe { sift_rs_bw_free_entries(self.0, self.1) };
-            }
-        }
-        let _eg = EntriesGuard(entries, nentries);
+        let (entries, dir_ok, why) =
+            sift_rs_bw_walk_partdir(rel, w_ptr, SIFT_BLK_DIR, root_blk, root_lvl, nb)?;
         let mut ok = if dir_ok { true } else { fail_walk(run.w, why)? };
-        for i in 0..nentries as usize {
+        for ent in &entries {
             if !ok {
                 break;
             }
-            let ent = *entries.add(i);
-            ok = walk_partition(run, &ent)?;
+            ok = walk_partition(run, ent)?;
         }
         if ok {
             if sift_f2r_pg_am_is_derived(run.w.meta.common.am_kind) {
@@ -598,17 +564,14 @@ fn walk_owners(run: &mut WalkRun<'_>) -> Result<bool, SiftError> {
                     }
                     free_opt(refs);
                 }
-                let (mut jok, mut jwhy) = (false, ptr::null());
                 let nb2 = rel_nblocks(run.w.rel)?;
                 let w_ptr2 = (run.w as *mut CSiftF2BlockWalk).cast();
-                sift_rs_bw_walk_journal(
+                let (jok, jwhy) = sift_rs_bw_walk_journal(
                     run.w.rel,
                     w_ptr2,
                     SIFT_BLK_JRNL,
                     run.w.meta.jrnl_blk,
                     nb2,
-                    &mut jok,
-                    &mut jwhy,
                 )?;
                 ok = if jok { true } else { fail_walk(run.w, jwhy)? };
             }

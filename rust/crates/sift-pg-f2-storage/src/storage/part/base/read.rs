@@ -1,7 +1,7 @@
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::{
-    corrupt_err, err_from_buf, scope_alloc, scope_free, status_from_eb,
+    corrupt_err, scope_alloc, scope_free,
 };
 use crate::f2::storage::granule::part::sift_r3_gp_chunk_context;
 use crate::f2::storage::l0::gbuf::CByteRange;
@@ -110,12 +110,8 @@ fn read_stored_section(
     s: &CSecDirEntry,
 ) -> Result<*mut c_char, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let cx = sift_r3_mcxt_current();
-        let out = sift_r3_rb_alloc(cx, (s.len as usize).max(1), false, true, &mut eb);
-        if out.is_null() {
-            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-        }
+        let out = sift_r3_rb_alloc(cx, (s.len as usize).max(1), false, true)?;
         if (s.flags & SIFT_SEC_FLAG_INLINE) != 0 {
             if s.len > 0 {
                 sift_pg_base::guard::copy_opt(
@@ -147,12 +143,8 @@ fn decoded_slot(
         let slot = part_decoded_slot(part);
         let mut decoded = *slot;
         if decoded.is_null() {
-            let mut eb = SiftErrBuf::default();
             let bytes = (part_nsec(part) as usize).max(1) * core::mem::size_of::<CSecDecoded>();
-            let p = sift_r3_rb_alloc(cx.cast(), bytes, true, false, &mut eb);
-            if p.is_null() {
-                return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-            }
+            let p = sift_r3_rb_alloc(cx.cast(), bytes, true, false)?;
             decoded = p.cast();
             *slot = decoded;
         }
@@ -595,11 +587,7 @@ pub unsafe fn sift_r3_part_read_section_kept(
     out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
-        let kept = sift_r3_rb_alloc(cx, (len as usize).max(1), false, false, &mut eb);
-        if kept.is_null() {
-            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-        }
+        let kept = sift_r3_rb_alloc(cx, (len as usize).max(1), false, false)?;
         if let Err(e) = part_read_section_bytes_impl(rel, part, sec, off, len, kept.cast()) {
             scope_free(kept);
             return Err(e);

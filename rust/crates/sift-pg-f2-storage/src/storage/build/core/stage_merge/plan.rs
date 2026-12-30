@@ -471,8 +471,9 @@ pub unsafe extern "C" fn sift_f2_stage_reduce(
     p_6: *mut CStageReduce,
 ) -> c_int {
     unsafe {
-        pg_global::call_out(0, |out, eb| {
-            sift_r3_f2_stage_reduce(p_0, p_1, p_2, p_3, p_4, p_5, p_6, out, eb)
+        pg_global::result_out(0, |out| {
+            *out = sift_r3_f2_stage_reduce(p_0, p_1, p_2, p_3, p_4, p_5, p_6)?;
+            Ok(())
         })
     }
 }
@@ -485,11 +486,9 @@ pub unsafe fn sift_r3_f2_stage_reduce(
     fanin: c_int,
     is_group_parent: *const bool,
     rd: *mut CStageReduce,
-    k_out: *mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_status(err, || unsafe {
-        *k_out = stage_reduce_impl(
+) -> Result<c_int, SiftError> {
+    unsafe {
+        stage_reduce_impl(
             &mut *st,
             merge_cx,
             slices,
@@ -497,9 +496,8 @@ pub unsafe fn sift_r3_f2_stage_reduce(
             fanin,
             is_group_parent,
             &mut *rd,
-        )?;
-        Ok(())
-    })
+        )
+    }
 }
 pub unsafe fn sift_r3_f2_stage_merge_partition(
     st: *mut CF2Stage,
@@ -507,25 +505,20 @@ pub unsafe fn sift_r3_f2_stage_merge_partition(
     part_idx: c_int,
     unique: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        run_status(err, || unsafe {
-            stage_merge_partition_impl(&mut *st, bs, part_idx, unique)
-        })
-    })
+    unsafe { stage_merge_partition_impl(&mut *st, bs, part_idx, unique) }
 }
 pub unsafe fn sift_r3_f2_stage_merge_serial(
     st_ptr: *mut CF2Stage,
     bs: *mut sift_abi::HostF2Build,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_status(err, || unsafe {
+) -> Result<(), SiftError> {
+    unsafe {
         let st = &mut *st_ptr;
         let order = scope_alloc((st.nparts as usize) * 4, false)?.cast::<u32>();
         let mut rem = [0u32; SIFT_STAGE_DIRECT_BUCKETS];
         stage_claim_order_impl(st, order, rem.as_mut_ptr());
         let res = (|| -> Result<(), SiftError> {
-            for i in 0..st.nparts as usize {
-                let p = *order.add(i) as i32;
+            for &p_u in sift_pg_base::guard::opt_slice(order, st.nparts as usize) {
+                let p = p_u as i32;
                 stage_merge_partition_impl(st, bs, p, ptr::null_mut())?;
                 sift_r3_st_progress_build_unit();
                 let b = (p % st.nbuckets) as usize;
@@ -539,15 +532,14 @@ pub unsafe fn sift_r3_f2_stage_merge_serial(
         })();
         scope_free(order);
         res
-    })
+    }
 }
 pub unsafe fn sift_r3_f2_stage_merge_parallel(
     st_ptr: *mut CF2Stage,
     bs: *mut sift_abi::HostF2Build,
     claims: *mut CStageClaims,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_status(err, || unsafe {
+) -> Result<(), SiftError> {
+    unsafe {
         let st = &mut *st_ptr;
         let cl = &*claims;
         let order = sift_r3_bs_dsa_get_address(st.dsa, cl.order).cast::<u32>();
@@ -572,5 +564,5 @@ pub unsafe fn sift_r3_f2_stage_merge_parallel(
         }
         close_reduce(&mut st.reduce, false, 0);
         Ok(())
-    })
+    }
 }

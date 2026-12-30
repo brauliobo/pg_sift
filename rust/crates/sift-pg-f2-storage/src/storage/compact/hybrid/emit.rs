@@ -21,7 +21,7 @@ use crate::f2::storage::meta::stats::{SiftColStatsC, sift_col_stats_get, sift_co
 use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_f2_compact::hybrid_codecs::{
     HybColStatsBuilder, PassPartColStat, hyb_granule_codec_bad, splice_key_marks_bytes,
 };
@@ -210,16 +210,11 @@ pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta(
         }
         let asm = assemble_emit_granule_meta(&ins_meta, &outs_meta, nc, has_tstride);
         let zbytes = asm.zones.len().max(1) * 24;
-        let mut eb_alloc = SiftErrBuf::default();
         let zptr = crate::f2::storage::abi::base::sift_f2d_alloc_huge(
             ptr::null_mut(),
             zbytes,
             false,
-            &mut eb_alloc,
-        );
-        if zptr.is_null() {
-            return Err(oom_err());
-        }
+        )?;
         if !asm.zones.is_empty() {
             sift_pg_base::guard::copy_opt(
                 asm.zones.as_ptr(),

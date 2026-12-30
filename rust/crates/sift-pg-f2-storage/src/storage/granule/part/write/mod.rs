@@ -427,7 +427,6 @@ pub(crate) fn granule_summarize_impl(
         for r in 0..cnt as usize {
             (*tix).blk_bloom |= tid_block_bit(*gi_ref.tid.add(r));
         }
-        let mut eb = SiftErrBuf::default();
         for c in 0..nc as usize {
             let (z, col) = (&mut *zones_out.add(c * zone_stride), &*gcols.add(c));
             let nv = slice_len(gcols, c, cnt);
@@ -441,14 +440,11 @@ pub(crate) fn granule_summarize_impl(
             if !promo.is_null() {
                 let pkind = (*promo).kind;
                 if pkind != SIFT_PROMO_PREFIX_INT && (enc & SIFT_ENC_MASK) == SIFT_CENC_STR_PROMO {
-                    let rc = sift_r3_gpw_promo_zone_try(
+                    sift_pg_base::host_result!(sift_r3_gpw_promo_zone_try(
                         promo,
                         col,
                         cnt,
-                        core::ptr::from_mut(z),
-                        &mut eb,
-                    );
-                    sift_pg_base::pg::error::check_status(rc, &eb)?;
+                        core::ptr::from_mut(z)))?;
                 }
             }
             if (enc & SIFT_ENC_KEY_ALL_ABSENT) != 0 {
@@ -477,41 +473,33 @@ pub(crate) fn granule_summarize_impl(
                 } else {
                     ptr::null()
                 };
-                let rc = sift_r3_gpw_col_stats_granule_try(
+                sift_pg_base::host_result!(sift_r3_gpw_col_stats_granule_try(
                     st_ref.col_stats.cast(),
                     c as i32,
                     col,
                     nv,
                     z.nnull,
                     cref_ptr.cast(),
-                    d.cast(),
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                    d.cast()))?;
             }
             if col.kind != (SIFT_CELL_STR as i32) || col.hint != SIFT_CHINT_UUID {
                 st_ref.comp_bytes += cref_len as u64;
             }
         }
         if !st_ref.mstats.is_null() {
-            let rc = sift_r3_gpw_mstats_granule_try(st_ref.mstats, gcols, nc, cnt, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_pg_base::host_result!(sift_r3_gpw_mstats_granule_try(st_ref.mstats, gcols, nc, cnt))?;
         }
         if !st_ref.agg_totals.is_null() {
-            let rc = sift_r3_gpw_agg_totals_add_try(st_ref.agg_totals, g, cnt, nc, gcols, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_pg_base::host_result!(sift_r3_gpw_agg_totals_add_try(st_ref.agg_totals, g, cnt, nc, gcols))?;
         }
         if !range_types.is_null() {
-            let rc = crate::f2::storage::granule::put::sift_rs_range_zone_build(
+            sift_pg_base::host_result!(crate::f2::storage::granule::put::sift_rs_range_zone_build(
                 st_ref.range_zones,
                 g,
                 cnt,
                 gcols,
                 nc,
-                range_types,
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+                range_types))?;
         }
         *tstride_off = ((*st_ref.tstride).len / core::mem::size_of::<CTimeStride>() as u64) as u32;
         if time_col > 0 {

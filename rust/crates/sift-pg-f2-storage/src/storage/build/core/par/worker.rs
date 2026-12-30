@@ -66,20 +66,16 @@ pub(super) unsafe fn leader_end(
 pub unsafe fn sift_r3_f2_build_workers(
     heap: *mut sift_abi::HostRel,
     info: *mut sift_abi::PgIndexInfo,
-    out: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_status(err, || unsafe {
+) -> Result<c_int, SiftError> {
+    unsafe {
         let (mut req, mut blocks, mut tuples) = (0, 0u32, 0.0f64);
         sift_r3_par_workers_info_try(heap, info, &mut req, &mut blocks, &mut tuples)?;
         if req < 1 || blocks == 0 {
-            *out = 0;
-            return Ok(());
+            return Ok(0);
         }
         let grows = sift_r3_bs_granule_rows() as f64;
-        *out = req.min(((tuples / grows) as c_int) - 1).max(0);
-        Ok(())
-    })
+        Ok(req.min(((tuples / grows) as c_int) - 1).max(0))
+    }
 }
 pub unsafe fn sift_r3_f2_build_par(
     heap: *mut sift_abi::HostRel,
@@ -87,17 +83,14 @@ pub unsafe fn sift_r3_f2_build_par(
     info: *mut sift_abi::PgIndexInfo,
     leader: *mut sift_abi::HostF2Build,
     res: *mut CIndexBuildResult,
-    out_ran: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_status(err, || unsafe {
+) -> Result<bool, SiftError> {
+    unsafe {
         let mut is_uniq = false;
         let mut is_conc = false;
         let mut nworkers = 0;
         sift_r3_bld_info_flags(info, &mut is_uniq, &mut is_conc, &mut nworkers);
         if nworkers < 1 {
-            *out_ran = false;
-            return Ok(());
+            return Ok(false);
         }
         let b = CBuildPtr(leader.cast());
         let staged = *b.ranges() > 1 || is_uniq;
@@ -196,20 +189,13 @@ pub unsafe fn sift_r3_f2_build_par(
                 sift_r3_par_set_col_workers(nlaunched);
                 let mut pscan = ptr::null_mut();
                 sift_r3_par_beginscan_parallel_try(heap, scan_of(sh_ptr), &mut pscan)?;
-                let mut reltuples = 0.0f64;
                 let sort_arg = if !sort.sharedsort.is_null() {
                     (&raw mut sort).cast()
                 } else {
                     ptr::null_mut()
                 };
-                sift_pg_base::host_result!(sift_r3_f2_build_scan(
-                    leader,
-                    info,
-                    pscan.cast(),
-                    true,
-                    sort_arg,
-                    &mut reltuples
-                ))?;
+                let reltuples =
+                    sift_r3_f2_build_scan(leader, info, pscan.cast(), true, sort_arg)?;
                 if ranged {
                     sift_r3_par_barrier_lead_try(&mut phase)?;
                     if stage_check_unique_step(sh, leader)? {
@@ -259,11 +245,7 @@ pub unsafe fn sift_r3_f2_build_par(
                     }
                     sift_r3_f2_build_note_tiny(leader, sh.tiny);
                 } else {
-                    sift_pg_base::host_result!(sift_r3_f2_build_commit_hands(
-                        leader,
-                        (*ldr).parts.cast(),
-                        np
-                    ))?;
+                    sift_r3_f2_build_commit_hands(leader, (*ldr).parts.cast(), np)?;
                 }
                 sift_r3_st_progress_build_unit();
                 (*res).heap_tuples = reltuples + sh.reltuples;
@@ -285,9 +267,8 @@ pub unsafe fn sift_r3_f2_build_par(
             return Err(e);
         }
         leader_end(ldr, &mut phase, leader, live, entered, staged, dsa, false);
-        *out_ran = live;
-        Ok(())
-    })
+        Ok(live)
+    }
 }
 unsafe fn stage_check_unique_step(
     sh: &mut CF2BuildShared,
@@ -344,7 +325,6 @@ pub(super) unsafe fn worker_end(
     unwind: bool,
 ) {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         sift_r3_par_cv_cancel_sleep();
         sift_r3_par_barrier_leave(phase);
         sift_r3_par_worker_clear_abort();
@@ -352,7 +332,7 @@ pub(super) unsafe fn worker_end(
         if !dsa.is_null() {
             sift_r3_par_dsa_detach(dsa);
         }
-        let _ = sift_r3_f2_build_end(bs, &mut eb);
+        let _ = sift_r3_f2_build_end(bs);
         sift_r3_par_worker_leave_globals(outer_b, outer_bulk);
         sift_r3_par_worker_end(w);
     }
@@ -372,24 +352,21 @@ pub unsafe fn sift_r3_f2_build_worker(
     seg: *mut c_void,
     toc: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        run_status(err, || unsafe {
-            let cx = sift_r3_mcxt_current();
-            let mut w: CParWorker = sift_pg_base::zero::FromZeros::new_zeroed();
-            sift_r3_par_worker_begin_try(&mut w, toc)?;
-            let sh_ptr = w.shared.cast::<CF2BuildShared>();
-            let sh = &mut *sh_ptr;
-            let ranged = sh.staged;
-            let (mut outer_b, mut outer_bulk) = (0u32, 0u32);
-            sift_r3_par_worker_enter_globals(
-                w.index,
-                sh.file_private,
-                &mut outer_b,
-                &mut outer_bulk,
-            );
-            let bs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                sift_r3_f2_build_begin(w.heap, w.index, sh.nparticipants, output, eb)
-            })?;
+    unsafe {
+        let cx = sift_r3_mcxt_current();
+        let mut w: CParWorker = sift_pg_base::zero::FromZeros::new_zeroed();
+        sift_r3_par_worker_begin_try(&mut w, toc)?;
+        let sh_ptr = w.shared.cast::<CF2BuildShared>();
+        let sh = &mut *sh_ptr;
+        let ranged = sh.staged;
+        let (mut outer_b, mut outer_bulk) = (0u32, 0u32);
+        sift_r3_par_worker_enter_globals(
+            w.index,
+            sh.file_private,
+            &mut outer_b,
+            &mut outer_bulk,
+        );
+        let bs = sift_r3_f2_build_begin(w.heap, w.index, sh.nparticipants)?;
             sift_r3_par_worker_register_abort(bs);
             if w.restored {
                 let drv = CBuildPtr(bs.cast()).derived_ptr().cast_mut().cast::<u8>();
@@ -463,9 +440,8 @@ pub unsafe fn sift_r3_f2_build_worker(
                 } else {
                     ptr::null_mut()
                 };
-                let reltuples = sift_pg_base::guard::host_out(0.0f64, |output, eb| {
-                    sift_r3_f2_build_scan(bs, w.info, pscan.cast(), false, sort_arg, output, eb)
-                })?;
+                let reltuples =
+                    sift_r3_f2_build_scan(bs, w.info, pscan.cast(), false, sort_arg)?;
                 if ranged && worker_stage_ready(sh, bs, &mut phase)? {
                     sift_r3_par_barrier_finish(&mut phase);
                     worker_take_codecs(sh, bs, dsa)?;
@@ -492,6 +468,5 @@ pub unsafe fn sift_r3_f2_build_worker(
             }
             worker_end(&mut w, &mut phase, bs, dsa, outer_b, outer_bulk, false);
             Ok(())
-        })
-    })
+    }
 }

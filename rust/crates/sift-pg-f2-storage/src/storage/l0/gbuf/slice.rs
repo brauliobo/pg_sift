@@ -9,10 +9,10 @@ use crate::f2::storage::l0::gbuf::{
     sift_r3_gb_part_read_bytes_no_page_try, sift_r3_gb_part_read_ranges_no_page_try,
 };
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
-use crate::guard::{call_host, err_from_uninit};
+use crate::guard::call_host;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 use sift_pg_base::zero::FromZeros;
@@ -29,16 +29,7 @@ fn slice_prefix_len(base: u64, hdrlen: u32, data_len: u32) -> u32 {
     hdrlen + ((data_len - hdrlen) as u64).min(rem_page) as u32
 }
 fn alloc_in(cx: *mut sift_abi::HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::uninit_header();
-    let p = unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, false, eb.as_mut_ptr()) };
-    if p.is_null() {
-        let st = match SiftStatus::from_u32(eb.status) {
-            SiftStatus::Ok => SiftStatus::ErrOom,
-            other => other,
-        };
-        return Err(unsafe { err_from_uninit(st, &eb) });
-    }
-    Ok(p.cast())
+    Ok(unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, false)? }.cast())
 }
 fn read_slice_batch(
     rel: *mut HostRel,

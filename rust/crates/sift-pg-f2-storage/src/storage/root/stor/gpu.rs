@@ -1,4 +1,4 @@
-use crate::c::{sift_host_check_interrupts, sift_host_free};
+use crate::c::sift_host_free;
 use crate::f2::consts::{SIFT_CMAP_DIRECT, SIFT_DICT_KIND_STR, SIFT_KEY_PLAN_EMPTY};
 use crate::f2::storage::abi::base::{CColValue, CPartDesc};
 use crate::f2::storage::abi::consts::SIFT_CHINT_AUTO;
@@ -343,13 +343,7 @@ fn heap_vm_clean(vm: &mut HeapVm, first: u32, last: u32) -> Result<bool, SiftErr
                     - 1,
             ) as u32;
             if (b & 0xFFFF) == 0 {
-                let mut eb = SiftErrBuf::default();
-                if { sift_host_check_interrupts(&mut eb) } != SiftStatus::Ok {
-                    return Err(crate::f2::storage::common::err_from_buf(
-                        SiftStatus::ErrCanceled,
-                        &eb,
-                    ));
-                }
+                sift_pg_base::pg::check_interrupts()?;
             }
             let mut vr = ColumnProjection {
                 oid: b,

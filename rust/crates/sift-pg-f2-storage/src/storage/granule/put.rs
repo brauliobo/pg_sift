@@ -178,9 +178,7 @@ pub unsafe fn sift_rs_granule_chunk_put_buf(
                 if sift_chunk_payload(&*col, n) >= SIFT_CHUNK_WIDE_STR_MIN {
                     let opt = chunk_opts(ir, c);
                     *ref_ = CChunkRef::default();
-                    sift_pg_base::host_result!(sift_f2d_gran_chunk_put_spliced_try(
-                        body, col, n, ref_, &opt
-                    ))?;
+                    sift_f2d_gran_chunk_put_spliced_try(&mut *body, col, n, &mut *ref_, &opt)?;
                     chunk_mark_elems(&mut *ref_, col);
                     return Ok(());
                 }

@@ -322,7 +322,7 @@ unsafe fn point_decode_scalar<T: Copy + Default>(
     nrows: u16,
     out: *mut T,
     isnull: *mut bool,
-    sel_fn: unsafe fn(*const CChunk, *const u32, c_int, *mut T, *mut SiftErrBuf) -> SiftStatus,
+    sel_fn: impl FnOnce(&CChunk, *const u32, c_int, *mut T) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut c = CChunk::default();
@@ -344,7 +344,7 @@ unsafe fn point_decode_scalar<T: Copy + Default>(
                 let mut rank: c_int = 0;
                 let rk = sift_chunk_rank_advance(cr, &mut word, &mut rank, row) as u32;
                 let mut val = T::default();
-                let r = sift_pg_base::host_result!(sel_fn(cr, &rk, 1, &mut val));
+                let r = sel_fn(cr, &rk, 1, &mut val);
                 if r.is_ok() {
                     *out = val;
                 }
@@ -354,19 +354,16 @@ unsafe fn point_decode_scalar<T: Copy + Default>(
             let mut idx = Vec::with_capacity(nr);
             valid_ranks(cr, rows, nr, &mut idx, isnull);
             let mut vals = vec![T::default(); idx.len().max(1)];
-            let r = sift_pg_base::host_result!(sel_fn(
-                cr,
-                idx.as_ptr(),
-                idx.len() as i32,
-                vals.as_mut_ptr()
-            ));
+            let r = sel_fn(cr, idx.as_ptr(), idx.len() as i32, vals.as_mut_ptr());
             if r.is_ok() {
                 let mut k = 0usize;
-                for j in 0..nr {
-                    if *isnull.add(j) {
-                        *out.add(j) = T::default();
+                let isnull_s = sift_pg_base::guard::opt_slice(isnull, nr);
+                let out_s = sift_pg_base::guard::opt_slice_mut(out, nr);
+                for (&nul, dst) in isnull_s.iter().zip(out_s.iter_mut()) {
+                    if nul {
+                        *dst = T::default();
                     } else {
-                        *out.add(j) = vals[k];
+                        *dst = vals[k];
                         k += 1;
                     }
                 }
@@ -386,15 +383,9 @@ pub unsafe fn sift_rs_granule_point_ints(
     isnull: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        point_decode_scalar(
-            v,
-            col,
-            rows,
-            nrows,
-            out,
-            isnull,
-            sift_f2d_gran_chunk_ints_sel_try,
-        )
+        point_decode_scalar(v, col, rows, nrows, out, isnull, |cr, idx, m, dst| {
+            sift_f2d_gran_chunk_ints_sel_try(cr, idx, m, dst)
+        })
     }
 }
 pub unsafe fn sift_rs_granule_point_f8(
@@ -406,15 +397,9 @@ pub unsafe fn sift_rs_granule_point_f8(
     isnull: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        point_decode_scalar(
-            v,
-            col,
-            rows,
-            nrows,
-            out,
-            isnull,
-            sift_f2d_gran_chunk_f8_sel_try,
-        )
+        point_decode_scalar(v, col, rows, nrows, out, isnull, |cr, idx, m, dst| {
+            sift_pg_base::host_result!(sift_f2d_gran_chunk_f8_sel_try(cr, idx, m, dst))
+        })
     }
 }
 pub unsafe fn sift_rs_granule_f8(

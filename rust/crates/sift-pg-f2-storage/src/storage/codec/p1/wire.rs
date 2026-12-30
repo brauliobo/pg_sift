@@ -18,7 +18,7 @@ use crate::f2::storage::codec::p1::{
     sift_r3_p1_mem_delete_release,
 };
 use crate::f2::storage::common::{
-    err_from_buf, invalid_err, raw_slice, scope_alloc, scope_free, status_from_eb,
+    err_from_buf, invalid_err, raw_slice, scope_alloc, scope_free,
 };
 use crate::f2::storage::granule::enc::{cc_policy_tier_impl, sb_append, sb_append_raw, sb_init};
 use crate::f2::storage::granule::enc_str::dict_code_impl;
@@ -140,12 +140,7 @@ pub(crate) unsafe fn rb_ctx_create_named(
     parent: *mut HostMemCtx,
     name: &core::ffi::CStr,
 ) -> Result<*mut HostMemCtx, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let cx = unsafe { sift_r3_rb_ctx_create(parent, name.as_ptr(), &mut eb) };
-    if cx.is_null() {
-        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-    }
-    Ok(cx)
+    unsafe { sift_r3_rb_ctx_create(parent, name.as_ptr()) }
 }
 pub(crate) unsafe fn rb_ctx_create_pair(
     parent: *mut HostMemCtx,
@@ -392,8 +387,7 @@ fn encode_str_dict_sec(
             let ch: [u32; 2] = [len_out as u32, cnt];
             let r: Result<(), SiftError> = (|| {
                 sift_pg_col::gran::host::part_buf_append(sec, ch.as_ptr().cast(), 8)?;
-                let st2 = sift_r3_part_buf_append(sec, ptr_out.cast(), len_out as u64, &mut eb);
-                sift_pg_base::pg::error::check_status(st2, &eb)?;
+                sift_pg_base::host_result!(sift_r3_part_buf_append(sec, ptr_out.cast(), len_out as u64))?;
                 host_result!(sift_f2d_gran_part_buf_pad8(sec))?;
                 Ok(())
             })();

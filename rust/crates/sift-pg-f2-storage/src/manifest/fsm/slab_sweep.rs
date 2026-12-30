@@ -3,9 +3,7 @@ use crate::guard::opt_slice;
 use crate::manifest::fsm::ops::{CRsEmptyVictim, CRsHostMovePlan, CRsSuffixVictim};
 use crate::manifest::fsm::tree::{read_list_page_copy, rehome_list_page, root_snapshot_copy};
 use crate::manifest::pg_io::CFsmCtx;
-use crate::manifest::{
-    opt_page_mut, page_mut, page_ref_and_out, req_mut, req_ref, require_rel, write_out_slice,
-};
+use crate::manifest::{opt_page_mut, page_mut, page_ref, req_ref, require_rel};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use sift_abi::HostRel;
@@ -90,32 +88,28 @@ pub unsafe fn sift_rs_fsm_apply_empty_victim(
     victim: &CRsEmptyVictim,
     hw: u32,
     truncating: bool,
-    out: &mut CRsEmptyDropOut,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<CRsEmptyDropOut, sift_host::SiftError> {
     unsafe {
         let root_buf = page_mut(root_page, "sift_rs_fsm_apply_empty_victim")?;
         let owner_buf = opt_page_mut(owner_page, "owner_page")?;
         let prev_buf = opt_page_mut(prev_page, "prev_page")?;
-        let v = req_ref(victim, "sift_rs_fsm_apply_empty_victim")?;
-        let dst = req_mut(out, "sift_rs_fsm_apply_empty_victim")?;
         let ev = EmptySlabVictim {
-            start: BlockNo::new(v.start),
-            nblocks: v.nblocks,
-            owner_blk: BlockNo::new(v.owner_blk),
-            prev_blk: BlockNo::new(v.prev_blk),
-            lone_host: v.lone_host,
-            nslabs_after: v.nslabs_after,
+            start: BlockNo::new(victim.start),
+            nblocks: victim.nblocks,
+            owner_blk: BlockNo::new(victim.owner_blk),
+            prev_blk: BlockNo::new(victim.prev_blk),
+            lone_host: victim.lone_host,
+            nslabs_after: victim.nslabs_after,
         };
         let res = apply_empty_victim_on_pages(root_buf, owner_buf, prev_buf, &ev, hw, truncating)?;
-        *dst = CRsEmptyDropOut {
+        Ok(CRsEmptyDropOut {
             accepted: res.accepted,
             at_end: res.at_end,
             clear_chain_flag: res.clear_chain_flag,
             _pad: 0,
             new_hw: res.new_hw,
             nblocks: res.nblocks,
-        };
-        Ok(())
+        })
     }
 }
 pub unsafe fn sift_rs_fsm_apply_suffix_victim(
@@ -123,63 +117,37 @@ pub unsafe fn sift_rs_fsm_apply_suffix_victim(
     owner_page: *mut u8,
     victim: &CRsSuffixVictim,
     hw: u32,
-    out: &mut CRsSuffixTrimOut,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<CRsSuffixTrimOut, sift_host::SiftError> {
     unsafe {
         let (root_buf, owner_buf) = (
             page_mut(root_page, "sift_rs_fsm_apply_suffix_victim")?,
             opt_page_mut(owner_page, "owner_page")?,
         );
-        let (v, dst) = (
-            req_ref(victim, "sift_rs_fsm_apply_suffix_victim")?,
-            req_mut(out, "sift_rs_fsm_apply_suffix_victim")?,
-        );
         let sv = SuffixTrimVictim {
-            start: BlockNo::new(v.start),
-            old_nblocks: v.old_nblocks,
-            keep: v.keep,
-            owner_blk: BlockNo::new(v.owner_blk),
-            nslabs: v.nslabs,
+            start: BlockNo::new(victim.start),
+            old_nblocks: victim.old_nblocks,
+            keep: victim.keep,
+            owner_blk: BlockNo::new(victim.owner_blk),
+            nslabs: victim.nslabs,
         };
         let res = apply_suffix_victim_on_pages(root_buf, owner_buf, &sv, hw)?;
-        *dst = CRsSuffixTrimOut {
+        Ok(CRsSuffixTrimOut {
             accepted: res.accepted,
             at_end: res.at_end,
             _pad: [0; 2],
             new_hw: res.new_hw,
             trim_start: res.trim_start,
             trim_nblocks: res.trim_nblocks,
-        };
-        Ok(())
+        })
     }
 }
 pub unsafe fn sift_rs_fsm_validate_host_move(
     owner_page: *const u8,
     plan: &CRsHostMovePlan,
-    out_valid: &mut bool,
-    out_target_idx: &mut u32,
-    out_new_blk: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (obuf, v_dst) =
-            page_ref_and_out(owner_page, out_valid, "sift_rs_fsm_validate_host_move")?;
-        let hp = HostMovePlan::from(req_ref(plan, "sift_rs_fsm_validate_host_move")?);
-        let idx_dst = req_mut(out_target_idx, "sift_rs_fsm_validate_host_move")?;
-        let blk_dst = req_mut(out_new_blk, "sift_rs_fsm_validate_host_move")?;
-        match validate_host_move_target(obuf, &hp)? {
-            Some((at, nb)) => {
-                *v_dst = true;
-                *idx_dst = at as u32;
-                *blk_dst = nb.as_u32();
-            }
-            None => {
-                *v_dst = false;
-                *idx_dst = 0;
-                *blk_dst = BlockNo::INVALID.as_u32();
-            }
-        }
-        Ok(())
-    }
+) -> Result<Option<(u32, u32)>, sift_host::SiftError> {
+    let obuf = unsafe { page_ref(owner_page, "sift_rs_fsm_validate_host_move")? };
+    let hp = HostMovePlan::from(plan);
+    Ok(validate_host_move_target(obuf, &hp)?.map(|(at, nb)| (at as u32, nb.as_u32())))
 }
 
 pub unsafe fn sift_rs_fsm_apply_host_move(
@@ -190,15 +158,14 @@ pub unsafe fn sift_rs_fsm_apply_host_move(
     plan: &CRsHostMovePlan,
     target_idx: u32,
     new_blk: u32,
-    out_ok: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let (obuf, ok_dst) = page_ref_and_out(owner_page, out_ok, "sift_rs_fsm_apply_host_move")?;
-        let hp = HostMovePlan::from(req_ref(plan, "sift_rs_fsm_apply_host_move")?);
+        let obuf = page_ref(owner_page, "sift_rs_fsm_apply_host_move")?;
+        let hp = HostMovePlan::from(plan);
         let rbuf = page_mut(root_page, "root_page")?;
         let pbuf = opt_page_mut(prev_page, "prev_page")?;
         let nbuf = page_mut(new_page, "new_page")?;
-        *ok_dst = apply_host_move_on_pages(
+        apply_host_move_on_pages(
             rbuf,
             obuf,
             pbuf,
@@ -206,8 +173,7 @@ pub unsafe fn sift_rs_fsm_apply_host_move(
             &hp,
             target_idx as usize,
             BlockNo::new(new_blk),
-        )?;
-        Ok(())
+        )
     }
 }
 pub(crate) fn sift_rs_fsm_patch_plan_prev(plan: &mut [CRsEmptyVictim], from_idx: u32) {
@@ -287,17 +253,8 @@ pub(crate) unsafe fn sift_rs_fsm_rehome_sparse_lists_with_floor(
     max_pages: u32,
     scan_max: u32,
     prefetched_floor: Option<Option<BlockNo>>,
-    out_moved: &mut u32,
-    out_scanned: &mut bool,
-    out_parked: Option<&mut bool>,
-) -> Result<(), SiftError> {
-    let (l, m_dst, s_dst) = unsafe {
-        (
-            req_ref(loc, "sift_rs_fsm_rehome_sparse_lists")?,
-            req_mut(out_moved, "sift_rs_fsm_rehome_sparse_lists")?,
-            req_mut(out_scanned, "sift_rs_fsm_rehome_sparse_lists")?,
-        )
-    };
+) -> Result<(u32, bool, bool), SiftError> {
+    let l = unsafe { req_ref(loc, "sift_rs_fsm_rehome_sparse_lists")? };
     let rel_loc: RelLocator = (*l).into();
     let host = PgSparseHost {
         ctx,
@@ -305,18 +262,12 @@ pub(crate) unsafe fn sift_rs_fsm_rehome_sparse_lists_with_floor(
         hw,
         prefetched_floor,
     };
-    let (moved, scanned, parked) = SPARSE_CURSORS.with(|cell| {
+    SPARSE_CURSORS.with(|cell| {
         let mut cursors = cell.borrow_mut();
         let (m, s) = rehome_sparse_lists(&mut cursors, rel_loc, &host, max_pages, scan_max)?;
         let p = cursors.get_mut(rel_loc).parked;
-        Ok::<_, SiftError>((m, s, p))
-    })?;
-    *m_dst = moved;
-    *s_dst = scanned;
-    if let Some(p_dst) = out_parked {
-        *p_dst = parked;
-    }
-    Ok(())
+        Ok((m, s, p))
+    })
 }
 
 pub(crate) fn with_online_reclaim_neg<R>(f: impl FnOnce(&OnlineReclaimNegativeCache) -> R) -> R {
@@ -337,23 +288,12 @@ pub unsafe fn sift_rs_fsm_eval_meta_batch_take(
     pool_lost: bool,
     names_all_extents: bool,
     pool_span: u32,
-    out_limit: &mut i32,
-) -> Result<(), sift_host::SiftError> {
-    let (buf, dst) =
-        unsafe { page_ref_and_out(root_page, out_limit, "sift_rs_fsm_eval_meta_batch_take") }?;
-    *dst = eval_meta_batch_take(buf, pool_lost, names_all_extents, pool_span)?;
-    Ok(())
+) -> Result<i32, sift_host::SiftError> {
+    let buf = unsafe { page_ref(root_page, "sift_rs_fsm_eval_meta_batch_take") }?;
+    eval_meta_batch_take(buf, pool_lost, names_all_extents, pool_span)
 }
-pub unsafe fn sift_rs_fsm_expand_pool_window(
-    lo: u32,
-    mask: u32,
-    pool_span: u32,
-    out: *mut u32,
-    out_cap: u32,
-    out_n: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    let blks = expand_pool_window(lo, mask, pool_span);
-    unsafe { write_out_slice(&blks, out, out_cap as usize, out_n, "expand_pool_window") }
+pub fn sift_rs_fsm_expand_pool_window(lo: u32, mask: u32, pool_span: u32) -> Vec<u32> {
+    expand_pool_window(lo, mask, pool_span)
 }
 pub unsafe fn sift_rs_fsm_slab_set_in_page(
     root_page: *mut u8,
@@ -445,21 +385,13 @@ pub unsafe fn sift_rs_fsm_chain_memo_find(
     head: u32,
     stamp: u64,
     blk: u32,
-    out_owner: *mut u32,
-) -> bool {
-    unsafe {
-        let (Some(l), Some(dst)) = (loc.as_ref(), out_owner.as_mut()) else {
-            return false;
-        };
-        SLAB_MEMOS.with(|cell| {
-            let borrow = cell.borrow();
-            let Some((addrs, _)) = borrow.lookup((*l).into(), head, stamp) else {
-                return false;
-            };
-            *dst = find_slab_owner_in_addrs(addrs, blk).unwrap_or(BlockNo::INVALID.as_u32());
-            true
-        })
-    }
+) -> Option<u32> {
+    let l = unsafe { loc.as_ref()? };
+    SLAB_MEMOS.with(|cell| {
+        let borrow = cell.borrow();
+        let (addrs, _) = borrow.lookup((*l).into(), head, stamp)?;
+        Some(find_slab_owner_in_addrs(addrs, blk).unwrap_or(BlockNo::INVALID.as_u32()))
+    })
 }
 pub unsafe fn sift_rs_fsm_chain_memo_put(
     loc: *const CRsRelLocator,
@@ -529,19 +461,9 @@ pub unsafe fn sift_rs_fsm_stamp_detached_page(
     fence: u64,
     is_queue: bool,
     new_queue_next: u32,
-    out_n: *mut u32,
-    out_old_next: *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    let (buf, n_dst, next_dst) = unsafe {
-        let buf = page_mut(page, "sift_rs_fsm_stamp_detached_page")?;
-        let (Some(n), Some(nx)) = (out_n.as_mut(), out_old_next.as_mut()) else {
-            return Err(SiftError::invalid(
-                "sift_rs_fsm_stamp_detached_page: null output",
-            ));
-        };
-        (buf, n, nx)
-    };
-    let (n, old_next) = stamp_detached_release_page(
+) -> Result<(u32, u32), sift_host::SiftError> {
+    let buf = unsafe { page_mut(page, "sift_rs_fsm_stamp_detached_page")? };
+    stamp_detached_release_page(
         buf,
         blk,
         cls,
@@ -550,10 +472,7 @@ pub unsafe fn sift_rs_fsm_stamp_detached_page(
         fence,
         is_queue,
         new_queue_next,
-    )?;
-    *n_dst = n;
-    *next_dst = old_next;
-    Ok(())
+    )
 }
 pub unsafe fn sift_rs_fsm_advance_struct_head(
     page: *mut u8,

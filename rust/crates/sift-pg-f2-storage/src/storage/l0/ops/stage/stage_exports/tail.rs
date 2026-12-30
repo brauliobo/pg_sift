@@ -108,7 +108,6 @@ pub unsafe fn sift_r3_stage_cancel_tid(
             *out = false;
             return Ok(());
         };
-        let mut eb = SiftErrBuf::default();
         loop {
             let p = (*st_parts_slot(st)).add(first as usize);
             let rb = (*p).rb;
@@ -126,8 +125,7 @@ pub unsafe fn sift_r3_stage_cancel_tid(
             {
                 sift_r3_stage_part_mark_dropped(st, &mut *p, row_idx)?;
             } else {
-                let rc = sift_r3_l0_rowbuf_drop_at_try(rb, row_idx as i32, &mut eb);
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                sift_r3_l0_rowbuf_drop_at_try(rb, row_idx as i32);
                 if row_idx != last {
                     let mslot = tid_htab_find(st, moved, first, last);
                     if !mslot.is_null() {

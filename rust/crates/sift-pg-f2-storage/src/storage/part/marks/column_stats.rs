@@ -496,7 +496,6 @@ pub unsafe fn sift_rs_f2_seed_filter(
     npreds: c_int,
     af: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let _eb = SiftErrBuf::default();
     unsafe { sift_f2d_seed_filter_apply_try(rel, part, d.cast(), preds, npreds, af.cast()) }?;
     Ok(())
 }

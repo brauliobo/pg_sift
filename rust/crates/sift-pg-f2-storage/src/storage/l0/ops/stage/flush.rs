@@ -1,6 +1,6 @@
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::consts::PART_LOCK_CHANGE;
-use crate::f2::storage::common::{err_from_buf, raw_slice, raw_slice_mut, scope_alloc, scope_free};
+use crate::f2::storage::common::{raw_slice, raw_slice_mut, scope_alloc, scope_free};
 use crate::f2::storage::granule::part::write_abi::xid_is_normal;
 use crate::f2::storage::l0::del::route_slab::{
     sift_r3_del_route, sift_r3_del_route_finish, sift_r3_del_route_range,
@@ -20,7 +20,7 @@ use crate::f2::storage::l0::uniq::{
 use core::cell::RefCell;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_l0::del_route::SIFT_BULK_DEL_MIN;
 use sift_f2_l0::l0_stage_algo::{stage_del_run_extent, stage_dels_lower_bound};
 use sift_f2_l0::pend_del::{SIFT_PD_TID_SUCC, SIFT_PD_TID_UPDATED};
@@ -132,15 +132,10 @@ pub unsafe fn sift_r3_stage_flush_deletes(
         if ndels <= 0 {
             return Ok(());
         }
-        let mut eb = SiftErrBuf::default();
         let sc = sift_r3_dv_alloc_scratch_cx(
             sift_r3_uniq_top_xact_cx(),
             c"sift stage deletes".as_ptr(),
-            &mut eb,
-        );
-        if sc.is_null() {
-            return Err(err_from_buf(SiftStatus::ErrOom, &eb));
-        }
+        )?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sc.cast());
         let res = (|| -> Result<(), sift_host::SiftError> {
             let n = ndels as usize;
@@ -188,7 +183,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
                         v, from, to, nupd, at_end, top_xid, &mut recs, &mut nrecs,
                     )?;
                     let mut ok = false;
-                    let rc_d = sift_r3_del_route_range(
+                    let res_d = sift_pg_base::host_result!(sift_r3_del_route_range(
                         rel,
                         part_id,
                         r_lo.as_ptr(),
@@ -196,11 +191,10 @@ pub unsafe fn sift_r3_stage_flush_deletes(
                         recs,
                         nrecs,
                         spec,
-                        &mut ok,
-                        &mut eb,
-                    );
+                        &mut ok
+                    ));
                     scope_free(recs);
-                    sift_pg_base::pg::error::check_status(rc_d, &eb)?;
+                    res_d?;
                     if ok {
                         let _ = sift_r3_sf_del_flush_aux(3, st, (to - i) as u64, ptr::null_mut());
                         i = to;
@@ -222,14 +216,12 @@ pub unsafe fn sift_r3_stage_flush_deletes(
                 if !locked {
                     let _ = sift_r3_sf_del_flush_aux(2, st, 0, ptr::null_mut());
                     let mut id = part_id;
-                    let rc_lp = sift_r3_l0_manifest_lock_part_try(
+                    sift_r3_l0_manifest_lock_part_try(
                         rel,
                         &mut id,
                         &mut key_ptr,
                         e_buf.as_mut_ptr().cast(),
-                        &mut eb,
-                    );
-                    sift_pg_base::pg::error::check_status(rc_lp, &eb)?;
+                    )?;
                 }
                 let ep = e_buf.as_ptr().cast::<u8>();
                 let (e_pid, e_lo, e_hi) =

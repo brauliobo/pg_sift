@@ -1,4 +1,4 @@
-use crate::f2::storage::common::{err_from_buf, scope_free, status_from_eb};
+use crate::f2::storage::common::scope_free;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use crate::f2::storage::l0::uniq::{
     CChainStamp, CItemPointerData, CL0HeapRef, CL0ShardDirData, CRelFileLocator, CUniqSlabKeyFn,
@@ -14,7 +14,7 @@ use crate::f2::storage::l0::uniq::{
 };
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 const SLAB_SLOTS: u32 = 16384;
 const SLAB_SLOTS_MIN: u32 = 256;
@@ -105,19 +105,16 @@ fn tab_to_bloom(f: &mut SlabFilter) {
             f.full = true;
             return;
         }
-        let mut eb = SiftErrBuf::default();
-        let bloom = sift_r3_rb_alloc(
+        let Ok(bloom) = sift_r3_rb_alloc(
             f.cx,
             (bblocks as usize) * SLAB_BLOOM_WORDS * 8,
             true,
             false,
-            &mut eb,
-        )
-        .cast::<u64>();
-        if bloom.is_null() {
+        ) else {
             f.full = true;
             return;
-        }
+        };
+        let bloom = bloom.cast::<u64>();
         rehash_tab(f, |v| bloom_put_fp(bloom, bblocks, v));
         f.tab = ptr::null_mut();
         f.nslots = 0;
@@ -140,12 +137,11 @@ fn tab_grow(f: &mut SlabFilter) {
             tab_to_bloom(f);
             return;
         }
-        let mut eb = SiftErrBuf::default();
-        let tab = sift_r3_rb_alloc(f.cx, (nslots as usize) * 8, true, false, &mut eb).cast::<u64>();
-        if tab.is_null() {
+        let Ok(tab) = sift_r3_rb_alloc(f.cx, (nslots as usize) * 8, true, false) else {
             tab_to_bloom(f);
             return;
-        }
+        };
+        let tab = tab.cast::<u64>();
         rehash_tab(f, |v| tab_insert(tab, nslots, v));
         f.tab = tab;
         f.nslots = nslots;
@@ -205,12 +201,8 @@ fn filter_reset(f: &mut SlabFilter) -> Result<(), SiftError> {
             if !f.tab.is_null() {
                 scope_free(f.tab);
             }
-            let mut eb = SiftErrBuf::default();
-            let tab = sift_r3_rb_alloc(f.cx, (SLAB_SLOTS_MIN as usize) * 8, true, false, &mut eb)
+            let tab = sift_r3_rb_alloc(f.cx, (SLAB_SLOTS_MIN as usize) * 8, true, false)?
                 .cast::<u64>();
-            if tab.is_null() {
-                return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-            }
             f.tab = tab;
             f.nslots = SLAB_SLOTS_MIN;
         } else {
@@ -245,7 +237,6 @@ fn filter_get(index: *mut HostRel, part_id: u64) -> Result<*mut SlabFilter, Sift
         if !sift_r3_uniq_cache_room(8192) {
             return Ok(ptr::null_mut());
         }
-        let mut eb = SiftErrBuf::default();
         let (cx, f) =
             super::parts::uniq_cache_alloc_ctx::<SlabFilter>(c"sift cache unique slab hashes")?;
         let tab: *mut u64 = crate::f2::storage::l0::ops::stage::rb_alloc_typed(
@@ -258,8 +249,7 @@ fn filter_get(index: *mut HostRel, part_id: u64) -> Result<*mut SlabFilter, Sift
         (*f).tab = tab;
         (*f).part_id = part_id;
         (*f).draining_blk = INVALID_BLOCK_NUMBER;
-        let rc = sift_r3_uniq_slab_lru_enter_try(&loc, part_id, f.cast(), &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        sift_r3_uniq_slab_lru_enter_try(&loc, part_id, f.cast())?;
         Ok(f)
     }
 }
@@ -280,17 +270,7 @@ fn filter_fold(
         if (*f).full || n == 0 {
             return Ok(());
         }
-        let mut dummy = false;
-        sift_pg_base::host_result!(sift_r3_uniq_fold_tids_try(
-            heap,
-            tids,
-            n,
-            key_fp,
-            arg,
-            tab_put_fn,
-            f.cast(),
-            &mut dummy
-        ))?;
+        let _ = sift_r3_uniq_fold_tids_try(heap, tids, n, key_fp, arg, tab_put_fn, f.cast())?;
         Ok(())
     }
 }
@@ -673,12 +653,8 @@ pub unsafe fn sift_r3_uniq_slab_prune(
     out: &mut *const c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         if plan_tails(plan.cast()).is_null() {
-            let mut plan_v = plan.cast();
-            let rc = sift_r3_uniq_plan_hydrated_get_try(index, cx, &mut plan_v, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
-            plan = plan_v.cast();
+            plan = sift_r3_uniq_plan_hydrated_get_try(index, cx)?.cast();
         }
         let npart = plan_npartitions(plan.cast());
         let first = sift_r3_uniq_first_reaching(plan, lo);

@@ -74,7 +74,6 @@ unsafe fn load_chain_checked(
 ) -> Result<bool, SiftError> {
     unsafe {
         let (mut loaded, mut recycled, mut why) = (false, false, ptr::null());
-        let _eb = SiftErrBuf::default();
         sift_cd_pg_chain_load_try(
             rel,
             e,
@@ -388,10 +387,7 @@ unsafe fn point_map_impl(
         slot_drop(dst)?;
         let _g = McxtRestoreGuard::switch_to((*dst).cx);
         let mut collector = ptr::null_mut();
-        let mut ceb = SiftErrBuf::default();
-        let cst =
-            crate::guard::run_ffi(&mut ceb, || sift_rs_col_delta_collector_new(&mut collector));
-        sift_pg_base::pg::error::check_status(cst, &ceb)?;
+        sift_rs_col_delta_collector_new(&mut collector)?;
         let (part_gen, ngranules) = ((*pin).part_gen, (*(*pin).part).hdr.ngranules);
         let mut target = CSiftColDeltaTarget {
             part_gen,
@@ -408,12 +404,11 @@ unsafe fn point_map_impl(
             return Err(e);
         }
         let mut map = ptr::null_mut();
-        let mut teb = SiftErrBuf::default();
-        let tst = crate::guard::run_ffi(&mut teb, || {
+        let __r = (|| {
             sift_rs_col_delta_part_map_take(collector, part_gen, ngranules, &mut map)
-        });
+        })();
         sift_col_delta_collector_free(collector);
-        sift_pg_base::pg::error::check_status(tst, &teb)?;
+__r?;
         (*dst).map = map;
         *map_out = map;
         Ok(true)
@@ -644,9 +639,7 @@ pub unsafe extern "C" fn sift_cdi_map_remap_tids(
     run_pg(ptr::null_mut(), || unsafe {
         let gm = sift_cdi_map_granule(map, g);
         if !gm.is_null() {
-            let mut reb = SiftErrBuf::default();
-            let st = crate::guard::run_ffi(&mut reb, || sift_rs_cdi_remap_tids(gm, tids, n));
-            sift_pg_base::pg::error::check_status(st, &reb)?;
+            sift_rs_cdi_remap_tids(gm, tids, n)?;
         }
         Ok(())
     });
@@ -662,11 +655,9 @@ pub unsafe extern "C" fn sift_cdi_read_tids(
         let mut tids = ptr::null_mut();
         sift_pg_base::host_result!(sift_r3_part_read_tids(rel, part, dir, g, &mut tids))?;
         if gran_remaps(gm) {
-            let mut reb = SiftErrBuf::default();
-            let rst = crate::guard::run_ffi(&mut reb, || {
+            (|| {
                 sift_rs_cdi_remap_tids(gm, tids, i32::from((*dir.add(g as usize)).nrows))
-            });
-            sift_pg_base::pg::error::check_status(rst, &reb)?;
+            })()?;
         }
         Ok(tids)
     })

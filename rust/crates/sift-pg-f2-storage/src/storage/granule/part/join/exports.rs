@@ -17,7 +17,6 @@ pub unsafe fn sift_r3_part_write_joined(
     out: *mut CPartDesc,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let mut ng64 = 0u64;
         for i in 0..n as usize {
             ng64 += part_ngranules(*src.add(i)) as u64;
@@ -32,13 +31,7 @@ pub unsafe fn sift_r3_part_write_joined(
         let nc = part_ncols(s0) as u32;
         let cx = sift_r3_mcxt_current();
         let alloc_huge = |bytes: usize, zero: bool| -> Result<*mut c_void, SiftError> {
-            let mut eb2 = SiftErrBuf::default();
-            let p = sift_r3_rb_alloc(cx, bytes.max(1), zero, true, &mut eb2);
-            if p.is_null() {
-                Err(err_from_buf(status_from_eb(&eb2, SiftStatus::ErrOom), &eb2))
-            } else {
-                Ok(p)
-            }
+            sift_r3_rb_alloc(cx, bytes.max(1), zero, true)
         };
         let alloc_huge_t =
             |cnt: usize, zero: bool, elem_sz: usize| -> Result<*mut c_void, SiftError> {
@@ -156,13 +149,10 @@ pub unsafe fn sift_r3_part_write_joined(
             for e in 0..nexc as usize {
                 let mut es = *pe.add(e);
                 es.granule += goff;
-                let rc = sift_r3_gpw_buf_append_try(
+                sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(
                     &mut excs,
                     (&raw const es).cast(),
-                    core::mem::size_of::<CVariantExcSummary>() as u64,
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                    core::mem::size_of::<CVariantExcSummary>() as u64))?;
             }
             if has_tstride {
                 let h = &*pts.cast::<CTStrideHeader>();
@@ -182,13 +172,10 @@ pub unsafe fn sift_r3_part_write_joined(
                     *tstride_off.add((goff + g) as usize) =
                         tstride_total + *off_arr.add(g as usize);
                 }
-                let rc = sift_r3_gpw_buf_append_try(
+                sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(
                     &mut tstrides,
                     pts.add(first_off as usize).cast(),
-                    (h.total_strides as u64) * core::mem::size_of::<CTimeStride>() as u64,
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                    (h.total_strides as u64) * core::mem::size_of::<CTimeStride>() as u64))?;
                 tstride_total += h.total_strides;
             }
             let mn = part_min_xid(p);

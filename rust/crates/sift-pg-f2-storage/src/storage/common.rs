@@ -20,9 +20,9 @@ pub(crate) unsafe fn host_alloc_raw(
     align: usize,
     zero: bool,
 ) -> *mut u8 {
-    let mut eb = SiftErrBuf::default();
     let sz = bytes.max(1);
-    unsafe { sift_host_alloc(cx, ptr::null_mut(), sz, align, zero, &mut eb) }
+    alloc_ptr(|eb| unsafe { sift_host_alloc(cx, ptr::null_mut(), sz, align, zero, eb) })
+        .unwrap_or(ptr::null_mut())
 }
 pub(crate) fn host_palloc(bytes: usize, zero: bool) -> *mut u8 {
     unsafe { host_alloc_raw(ptr::null_mut(), bytes, 8, zero) }
@@ -44,8 +44,8 @@ pub(crate) fn host_palloc_copy(src: &[u8]) -> *mut u8 {
     }
 }
 pub(crate) unsafe fn host_repalloc(ptr_arg: *mut u8, new_bytes: usize) -> *mut u8 {
-    let mut eb = SiftErrBuf::default();
-    unsafe { sift_host_realloc(ptr_arg, ptr::null_mut(), new_bytes.max(1), &mut eb) }
+    alloc_ptr(|eb| unsafe { sift_host_realloc(ptr_arg, ptr::null_mut(), new_bytes.max(1), eb) })
+        .unwrap_or(ptr::null_mut())
 }
 pub(crate) unsafe fn host_pfree<T>(ptr_arg: *mut T) {
     if !ptr_arg.is_null() {
@@ -379,17 +379,41 @@ pub(crate) fn status_from_eb(eb: &SiftErrBuf, fallback: SiftStatus) -> SiftStatu
         fallback
     }
 }
+#[inline]
+pub(crate) fn alloc_ptr<T>(
+    f: impl FnOnce(&mut SiftErrBuf) -> *mut T,
+) -> Result<*mut T, SiftError> {
+    let mut out = ptr::null_mut();
+    crate::guard::call_host(|eb| {
+        out = f(eb);
+        if out.is_null() {
+            let st = sift_abi::SiftStatus::from_u32(eb.status);
+            if st.is_ok() {
+                sift_abi::SiftStatus::ErrOom
+            } else {
+                st
+            }
+        } else {
+            sift_abi::SiftStatus::Ok
+        }
+    })?;
+    Ok(out)
+}
+#[cfg(feature = "host-pg")]
+#[cold]
+#[inline(never)]
+pub(crate) unsafe fn raise_sift_err(e: SiftError) -> ! {
+    let mut eb = SiftErrBuf::zero();
+    let st = unsafe { sift_pg_base::guard::write_error(&mut eb, &e) };
+    drop(e);
+    unsafe { crate::f2::storage::abi::sift_pg_raise_status(ptr::null_mut(), st, &eb) }
+}
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) fn scope_alloc(bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let p = unsafe {
-        crate::f2::storage::abi::granule::sift_f2d_scope_alloc(bytes.max(1), zero, &mut eb)
-    };
-    if p.is_null() {
-        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-    }
-    Ok(p)
+    alloc_ptr(|eb| unsafe {
+        crate::f2::storage::abi::granule::sift_f2d_scope_alloc(bytes.max(1), zero, eb)
+    })
 }
 #[cfg(feature = "host-pg")]
 #[inline]
@@ -398,34 +422,23 @@ pub fn mcxt_alloc(
     bytes: usize,
     zero: bool,
 ) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let p = unsafe { crate::c::sift_host_alloc(cx, ptr::null_mut(), bytes, 0, zero, &mut eb) };
-    if p.is_null() {
-        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-    }
-    Ok(p)
+    alloc_ptr(|eb| unsafe {
+        crate::c::sift_host_alloc(cx, ptr::null_mut(), bytes, 0, zero, eb)
+    })
 }
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn host_realloc(ptr_arg: *mut u8, bytes: usize) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let q = unsafe { crate::c::sift_host_realloc(ptr_arg, ptr::null_mut(), bytes, &mut eb) };
-    if q.is_null() {
-        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-    }
-    Ok(q)
+    alloc_ptr(|eb| unsafe {
+        crate::c::sift_host_realloc(ptr_arg, ptr::null_mut(), bytes, eb)
+    })
 }
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) fn scope_alloc_huge(bytes: usize) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let p = unsafe {
-        crate::f2::storage::abi::granule::sift_f2d_scope_alloc_huge(bytes.max(1), &mut eb)
-    };
-    if p.is_null() {
-        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-    }
-    Ok(p)
+    alloc_ptr(|eb| unsafe {
+        crate::f2::storage::abi::granule::sift_f2d_scope_alloc_huge(bytes.max(1), eb)
+    })
 }
 #[cfg(feature = "host-pg")]
 #[inline]

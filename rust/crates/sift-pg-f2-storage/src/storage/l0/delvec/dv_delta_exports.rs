@@ -6,7 +6,7 @@ use crate::f2::storage::l0::delvec::dv::dv_read_stream_impl;
 use crate::f2::storage::l0::delvec::v2_append::dv_v2_dirty_granules_impl;
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 #[derive(Debug)]
 pub struct SiftR3DvdDeserializeArgs {
     pub bytes: *const c_char,
@@ -290,7 +290,6 @@ pub unsafe fn sift_r3_dv_consolidate(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut total = 0;
-        let _eb = SiftErrBuf::default();
         sift_r3_dv_consolidate_try(rel, part_id, key_lo, &mut total)?;
         *out_total = total;
         Ok(())

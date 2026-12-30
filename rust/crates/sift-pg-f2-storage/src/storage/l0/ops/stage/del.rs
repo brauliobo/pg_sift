@@ -1,5 +1,5 @@
 use crate::f2::storage::common::{
-    corrupt_err, err_from_buf, raw_slice, raw_slice_mut, scope_free, status_from_eb,
+    corrupt_err, raw_slice, raw_slice_mut, scope_free,
 };
 use crate::f2::storage::l0::ops::{
     sift_r3_l0_phase_visit, sift_stage_peek, sift_vis_deleted, st_cx, st_del_htab_cap_mut,
@@ -8,7 +8,7 @@ use crate::f2::storage::l0::ops::{
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{HostRel, HostTransactionStage, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostTransactionStage};
 use sift_f2_l0::l0_stage_algo::{
     del_htab_cap, del_htab_find, del_htab_insert, del_htab_rebuild, del_htab_remove,
 };
@@ -65,13 +65,7 @@ pub fn stage_del_index_reset_impl(st: *mut HostTransactionStage) -> Result<(), S
             *slot = ptr::null_mut();
         }
         if (*slot).is_null() {
-            let mut eb = SiftErrBuf::default();
-            let p = sift_r3_rb_alloc(st_cx(st), (cap as usize) * 4, false, false, &mut eb)
-                .cast::<u32>();
-            if p.is_null() {
-                return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-            }
-            *slot = p;
+            *slot = sift_r3_rb_alloc(st_cx(st), (cap as usize) * 4, false, false)?.cast::<u32>();
         }
         *st_del_htab_cap_mut(st) = cap;
     }

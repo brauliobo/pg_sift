@@ -1,11 +1,11 @@
 use crate::c::{
-    sift_host_buffile_create_temp, sift_host_check_interrupts, sift_host_realloc,
+    sift_host_buffile_create_temp,
     sift_host_stringinfo_reset,
 };
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
-use crate::f2::storage::build::core::build::{check_host, run_status};
+use crate::f2::storage::build::core::build::check_host;
 use crate::f2::storage::build::core::stage_abi::{
     BLCKSZ, CF2Stage, CStageClaims, CStageHead, CStageNode, CStagePosition, CStageSlice,
     CStageSliceIter, CStageWorkerSlot, INDEX_MAX_KEYS, SIFT_EPOCH_NONE, SIFT_STAGE_CHUNK_ROWS,
@@ -33,13 +33,13 @@ use crate::f2::storage::codec::p1::{
     CF2Rel, sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os, sift_r3_p1_summary_begin,
     sift_r3_p1_summary_observe_rowbuf, sift_r3_p1_summary_serialize,
 };
-use crate::f2::storage::common::{err_from_buf, scope_alloc, scope_free, status_from_eb};
+use crate::f2::storage::common::{scope_alloc, scope_free};
 use crate::f2::storage::granule::enc::sb_init;
 use crate::f2::storage::l0::rowbuf::{CPartSpec, CRowBuf, SIFT_BOUND_COMPS, sift_r3_rb_ctx_delete};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 fn work_cap_mode(budget: usize, direct_spill: bool) -> usize {

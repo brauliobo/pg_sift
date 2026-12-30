@@ -15,17 +15,10 @@ pub(crate) unsafe fn rb_alloc_typed<T>(
     count: usize,
     zero: bool,
 ) -> Result<*mut T, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let p =
-        unsafe { sift_r3_rb_alloc(cx, count * core::mem::size_of::<T>(), zero, false, &mut eb) }
-            .cast::<T>();
-    if p.is_null() {
-        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-    }
-    Ok(p)
+    Ok(unsafe { sift_r3_rb_alloc(cx, count * core::mem::size_of::<T>(), zero, false)? }.cast::<T>())
 }
 use crate::f2::storage::common::{
-    MAX_ALLOC_SIZE, err_from_buf, raw_slice, raw_slice_mut, scope_alloc, scope_free, status_from_eb,
+    MAX_ALLOC_SIZE, raw_slice, raw_slice_mut, scope_alloc, scope_free,
 };
 use crate::f2::storage::granule::part::write_abi::FROZEN_XID;
 use crate::f2::storage::l0::ops::stage::del::{
@@ -283,21 +276,12 @@ fn stage_compact(st: *mut HostTransactionStage) -> Result<(), SiftError> {
         }
         let nparts = (*st_nparts_mut(st)) as usize;
         let parts = *st_parts_slot(st);
-        let mut eb = SiftErrBuf::default();
         for i in 0..nparts {
             let p = parts.add(i);
             if (*p).ndropped == 0 {
                 continue;
             }
-            let mut dummy = 0;
-            let rc = sift_r3_l0_rowbuf_drop_if_try(
-                (*p).rb,
-                is_dropped_cb,
-                (*p).dropped.cast(),
-                &mut dummy,
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            let _ = sift_r3_l0_rowbuf_drop_if_try((*p).rb, is_dropped_cb, (*p).dropped.cast());
             sift_r3_l0_bms_free((*p).dropped);
             (*p).dropped = ptr::null_mut();
             (*p).ndropped = 0;
@@ -314,7 +298,6 @@ fn flush_stage_rows_impl(
     at_end: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let _eb = SiftErrBuf::default();
         if *st_total_rows_mut(st) > 0 {
             sift_r3_stg_check_ser_conflict_try(rel)?;
         }
@@ -346,10 +329,9 @@ fn flush_rows_and_deletes_impl(
 }
 fn free_stage(st: *mut HostTransactionStage) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
-        let _ = sift_pg_base::guard::run_ffi(&mut eb, || {
+        let _ = {
             sift_r3_stage_drain_updates(ptr::null_mut(), st)
-        });
+        };
         if !st_host_stage(st).is_null() {
             sift_r3_stg_host_event_try(ptr::null_mut(), st, SIFT_STAGE_FREE, 0, 0)?;
         }
@@ -571,8 +553,7 @@ fn stage_row_impl(
                 );
             }
         }
-        let mut eb = SiftErrBuf::default();
-        let rc = sift_pg_base::guard::run_ffi(&mut eb, || {
+        let __r = (|| {
             sift_r3_rowbuf_add(
                 rb.cast(),
                 tid,
@@ -583,9 +564,9 @@ fn stage_row_impl(
                 cells.cast(),
                 elem.cast(),
             )
-        });
+        })();
         drop(_mcxt);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+__r?;
         {
             let sm = st_sub_max_mut(st);
             if sub > *sm {
@@ -656,7 +637,6 @@ fn add_delete_impl(
     unsafe {
         let ndels_p = st_ndels_mut(st);
         let cap_p = st_capdels_mut(st);
-        let _eb = SiftErrBuf::default();
         if *ndels_p == *cap_p {
             let ncap = ((*cap_p) * 2).max(64);
             let nd: *mut CStageDel = rb_alloc_typed(st_cx(st), ncap as usize, false)?;

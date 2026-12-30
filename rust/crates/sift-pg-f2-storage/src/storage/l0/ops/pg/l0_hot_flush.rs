@@ -3,7 +3,6 @@ use crate::f2::manifest::mf::io::CSiftManifestEdit;
 use crate::f2::manifest::mf::rt_write::manifest_commit_inner;
 use crate::f2::storage::abi::base::{CPartDesc, CRelFileLocator};
 use crate::f2::storage::build::bl::{BuildRuntime, StageRows, bl_dsm_fail};
-use crate::f2::storage::build::du::unit_to_status;
 use crate::f2::storage::compact::runner::part_io::sift_compact_release_outputs_quiet;
 use crate::f2::storage::l0::gc_retire::{sift_l0_dir_release, sift_l0_flush_retire};
 use crate::f2::storage::l0::ops::href_fetch::sift_r3_l0h_href_io_init;
@@ -32,7 +31,7 @@ use core::ffi::c_void;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 unsafe fn hot_flush_commit_clear(rel: *mut HostRel, hf: &mut HotFlushCtx) -> Result<(), SiftError> {
@@ -108,16 +107,10 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     anchor: u32,
     started: *const u64,
-    admitted_out: &mut bool,
-    has_part_out: &mut bool,
-    part_out: &mut CPartDesc,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(bool, bool, CPartDesc), SiftError> {
     unsafe {
-        *admitted_out = false;
-        *has_part_out = false;
-        let res = (|| -> Result<(), SiftError> {
-            let mut hf = HotFlushCtx {
+        let mut admitted = false;
+        let mut hf = HotFlushCtx {
                 rel,
                 part_id,
                 key_lo,
@@ -151,7 +144,7 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                         ptr::null(),
                         false,
                     )?;
-                    *admitted_out = adm;
+                    admitted = adm;
                     if adm {
                         hf.has_part = hf.part.header_blk != INVALID_BLOCK_NUMBER;
                         hot_flush_commit_clear(rel, &mut hf)?;
@@ -239,7 +232,7 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                         },
                         budgeted,
                     )?;
-                    *admitted_out = adm;
+                    admitted = adm;
                     if adm {
                         hf.has_part = hf.part.header_blk != INVALID_BLOCK_NUMBER;
                         if bl_dsm_fail(c"l0_hot_flush") {
@@ -249,9 +242,7 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                             ));
                         }
                         if !shm.is_null() {
-                            let _got = sift_pg_base::guard::host_out(false, |output, eb| {
-                                sift_r3_l0_part_lock_acquire_try(rel, part_id, 0, false, output, eb)
-                            })?;
+                            let _got = sift_r3_l0_part_lock_acquire_try(rel, part_id, 0, false)?;
                             f.flush_now_pages = if sift_r3_sf_maint_here_available() {
                                 SIFT_L0_SLAB_ADAPT_MAX_PAGES
                             } else {
@@ -314,11 +305,7 @@ pub unsafe fn sift_r3_l0_hot_flush_body_try(
                     return Err(e);
                 }
             }
-            *has_part_out = hf.has_part;
-            *part_out = hf.part;
-            Ok(())
-        })();
-        unit_to_status(res, err)
+            Ok((admitted, hf.has_part, hf.part))
     }
 }
 pub unsafe fn sift_r3_l0_hot_flush_post_try(
@@ -326,8 +313,7 @@ pub unsafe fn sift_r3_l0_hot_flush_post_try(
     part_id: u64,
     has_part: bool,
     part_level: u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let mut qr = BuildRuntime {
             kind: 1,
@@ -349,9 +335,9 @@ pub unsafe fn sift_r3_l0_hot_flush_post_try(
                 result_code: i32::from(part_level),
                 ..StageRows::new(2, 4, rel)
             }
-            .append(err);
+            .append_result();
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_r3_l0_hot_test_fatal_try(part_id: u64) -> Result<(), SiftError> {

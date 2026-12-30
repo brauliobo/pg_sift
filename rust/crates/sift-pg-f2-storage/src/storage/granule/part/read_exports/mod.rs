@@ -14,7 +14,7 @@ use crate::f2::storage::abi::granule_gp::{
     sift_r3_mcxt_current,
 };
 use crate::f2::storage::common::{
-    corrupt_err, err_from_buf, maxalign_u64, scope_alloc, status_from_eb,
+    corrupt_err, maxalign_u64, scope_alloc,
 };
 use crate::f2::storage::granule::dec::{
     sift_r3_chunk_nonnull_rows, sift_r3_chunk_validity_len, sift_r3_granule_nonnull_rows,
@@ -75,17 +75,12 @@ pub unsafe fn sift_r3_part_dicts_verify(
         }
         let sec = sift_r3_del_part_section(part, SEC_DICTS);
         let dsr = &*ds;
-        let mut eb = SiftErrBuf::default();
         for i in 0..dsr.n as usize {
-            let st_i = sift_host_check_interrupts(&mut eb);
-            sift_pg_base::pg::error::check_status(st_i, &eb)?;
+            sift_pg_base::host_result!(sift_host_check_interrupts())?;
             let e = &*dsr.dir.add(i);
             let kind = u16::from((*dsr.d.add(i)).kind);
             let parent = sift_r3_mcxt_current();
-            let cx = sift_r3_rb_ctx_create(parent, c"sift f2 check dictionary".as_ptr(), &mut eb);
-            if cx.is_null() {
-                return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-            }
+            let cx = sift_r3_rb_ctx_create(parent, c"sift f2 check dictionary".as_ptr())?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let res = (|| -> Result<(), SiftError> {
                 let mut d = CPartDict {

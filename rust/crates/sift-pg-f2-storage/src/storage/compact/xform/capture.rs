@@ -29,7 +29,7 @@ use crate::f2::storage::part::base::format_exports::sift_r3_part_open;
 use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_f2_compact::dict::is_code_map_identity;
 use sift_f2_compact::lineage_codec::HybridRunGran;
 use sift_f2_compact::skip_splice::{
@@ -561,7 +561,7 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
             if !oi.is_empty() && logged(d.part_gen) {
                 continue;
             }
-            let (mut part, mut eb) = (ptr::null_mut(), SiftErrBuf::default());
+            let mut part = ptr::null_mut();
             sift_pg_base::host_result!(sift_r3_part_open(
                 rel,
                 d.header_blk,
@@ -594,10 +594,9 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs(
                     col_digests: ev.col_digests.cast_mut(),
                     ..CSiftTransformDraft::default()
                 };
-                let st =
-                    crate::guard::run_ffi(&mut eb, || sift_rs_xform_draft_clone(&tmp, &mut dr));
+                let __r = sift_rs_xform_draft_clone(&tmp, &mut dr);
                 sift_transform_event_free(&mut ev);
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+__r?;
                 list.push(dr);
             }
         }

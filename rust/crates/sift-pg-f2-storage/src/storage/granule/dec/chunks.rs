@@ -276,7 +276,7 @@ pub(crate) fn cc_blob_open_impl(
     avail: u32,
     nvals: u32,
     whole: Option<&mut u32>,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<*mut sift_abi::handles::SiftCc, SiftError> {
     let len = blob_len(p, avail, "a codec blob")?;
     if let Some(w) = whole {
         *w = 8 + maxalign(len as usize) as u32;
@@ -286,7 +286,7 @@ pub(crate) fn cc_blob_open_impl(
             p.cast::<u8>().add(8),
             len as usize,
             nvals,
-            core::ptr::from_mut(output).cast(),
+            output,
             eb,
         )
     })
@@ -326,7 +326,7 @@ fn chunk_cc_open_stack<'a>(c: &'a CChunk) -> Result<Option<sift_codec::CcChunk<'
     )?;
     Ok(Some(cc))
 }
-pub(crate) fn chunk_cc_open_impl(c: &CChunk) -> Result<*mut c_void, SiftError> {
+pub(crate) fn chunk_cc_open_impl(c: &CChunk) -> Result<*mut sift_abi::handles::SiftCc, SiftError> {
     if chunk_framed(c) {
         return Ok(ptr::null_mut());
     }

@@ -15,7 +15,7 @@ use crate::f2::storage::l0::uniq::{
     sift_r3_uniq_warm_probe_try,
 };
 use core::ffi::{c_int, c_void};
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 const FOUND_NONE: c_int = 0;
 const FOUND_LIVE: c_int = 1;
@@ -61,9 +61,7 @@ fn buf_push(
 }
 fn spill(index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
-        let rc = sift_r3_uniq_stage_flush_try(index, &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        sift_r3_uniq_stage_flush_try(index)?;
         let loc = sift_r3_uniq_rel_locator(index);
         sift_uniq_shm_release(&loc);
         Ok(())
@@ -202,7 +200,6 @@ pub unsafe fn sift_r3_f2_unique_insert(
     out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let u = sift_r3_uniq_insert_state_try(index, info)?;
         let mut hash = 0u32;
         let mut rk = CUniqKey::default();
@@ -278,8 +275,7 @@ pub unsafe fn sift_r3_f2_unique_insert(
                 }
                 if !reserved {
                     sift_r3_uniq_unlock_page(index, lock);
-                    let frc = sift_r3_uniq_stage_flush_try(index, &mut eb);
-                    sift_pg_base::pg::error::check_status(frc, &eb)?;
+                    sift_r3_uniq_stage_flush_try(index)?;
                     published = true;
                     continue;
                 }
@@ -313,7 +309,6 @@ pub unsafe fn sift_r3_f2_unique_build_begin(
     sort: *mut c_void,
     out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
-    let _eb = SiftErrBuf::default();
     unsafe { sift_r3_uniq_build_begin_try(heap, index, npart, sort, out) }?;
     Ok(())
 }
@@ -322,7 +317,6 @@ pub unsafe fn sift_r3_f2_unique_build_add(
     values: *const usize,
     isnull: *const bool,
 ) -> Result<(), sift_host::SiftError> {
-    let _eb = SiftErrBuf::default();
     unsafe { sift_r3_uniq_build_add_try(u, values, isnull) }?;
     Ok(())
 }

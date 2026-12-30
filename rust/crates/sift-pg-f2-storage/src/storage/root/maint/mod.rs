@@ -7,14 +7,14 @@ pub(crate) mod sql;
 pub(crate) mod sql_ffi;
 use crate::c::sift_host_free;
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::common::{check_eb, pg_mcxt_delete, pg_mcxt_reset};
+use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_mf_read_parts_try;
 use crate::f2::storage::root::tail::prims::{
     sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_mcxt_current,
 };
 use core::ffi::{CStr, c_int};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 pub(crate) unsafe fn walk_entry_parts(
     rel: *mut HostRel,
@@ -26,20 +26,13 @@ pub(crate) unsafe fn walk_entry_parts(
     unsafe {
         let caller = sift_f2s3_tail_mcxt_current();
         let mut cx = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        check_eb(
-            sift_f2s3_chk_mcxt_create_try(cx_name.as_ptr(), &mut cx, &mut eb),
-            &eb,
-        )?;
+        sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(cx_name.as_ptr(), &mut cx))?;
         let res = (|| -> Result<(), SiftError> {
             let nu = usize::try_from(nents).unwrap_or(0);
             for e in sift_pg_base::guard::opt_slice(ents, nu) {
                 let mut raw = ptr::null_mut();
                 let mut np: c_int = 0;
-                check_eb(
-                    sift_f2_pg_mf_read_parts_try(rel, e, &mut raw, &mut np, &mut eb),
-                    &eb,
-                )?;
+                sift_pg_base::host_result!(sift_f2_pg_mf_read_parts_try(rel, e, &mut raw, &mut np))?;
                 let pd = raw.cast::<CSiftPartDesc>();
                 for p in 0..usize::try_from(np).unwrap_or(0) {
                     let d = &*pd.add(p);

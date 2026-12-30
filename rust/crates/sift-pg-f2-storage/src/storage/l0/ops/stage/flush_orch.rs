@@ -81,14 +81,7 @@ impl ScratchTopCx {
         name: *const core::ffi::c_char,
     ) -> Result<Self, SiftError> {
         unsafe {
-            let mut eb = sift_abi::SiftErrBuf::default();
-            let sc = sift_r3_rb_ctx_create(parent, name, &mut eb);
-            if sc.is_null() {
-                return Err(crate::f2::storage::common::err_from_buf(
-                    sift_abi::SiftStatus::ErrOom,
-                    &eb,
-                ));
-            }
+            let sc = sift_r3_rb_ctx_create(parent, name)?;
             let _guard = sift_pg_base::pg::PgMcxtGuard::switch(sc);
             Ok(Self {
                 _guard: Some(_guard),

@@ -1,4 +1,4 @@
-use crate::c::{sift_host_check_interrupts, sift_host_limit_get, sift_host_mem_budget_bytes};
+use crate::c::{sift_host_limit_get, sift_host_mem_budget_bytes};
 use crate::f2::consts::{VALIDATE_QUEUE_BYTES, VALIDATE_STORE_KB};
 use crate::f2::storage::abi::consts::VALIDATE_BLOCKS_PER_WORD;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
@@ -74,7 +74,7 @@ pub struct CCandidateRows {
 const _: () = assert!(core::mem::size_of::<CValidateIndexState>() == 32);
 const _: () = assert!(core::mem::size_of::<CValidationPlan>() == 48);
 const _: () = assert!(core::mem::size_of::<CValidationShared>() == 72);
-use crate::f2::storage::build::core::build::{check_host, run_status};
+use crate::f2::storage::build::core::build::run_status;
 #[inline]
 fn plan_size(capacity: u32) -> usize {
     core::mem::size_of::<CValidationPlan>() + (capacity as usize) * 8
@@ -119,7 +119,6 @@ unsafe fn plan_validation(
         plan.capacity = capacity;
         sift_r3_par_spin_init(&mut plan.lock);
         sift_r3_val_cv_init(plan.ready.as_mut_ptr());
-        let mut eb = SiftErrBuf::default();
         if nwords > capacity {
             *spill = sift_r3_val_open_temp_try()?;
         }
@@ -128,7 +127,7 @@ unsafe fn plan_validation(
             for start in (0..nwords).step_by(capacity as usize) {
                 let count = window_size(plan, start);
                 let bytes = (count as usize) * 8;
-                check_host(sift_host_check_interrupts(&mut eb), &eb)?;
+                sift_pg_base::pg::check_interrupts()?;
                 plan.selected += sift_r3_val_fill_vm_window_try(
                     heap,
                     &mut vm_buf,
@@ -220,14 +219,13 @@ unsafe fn scan_candidates(
     total: &AtomicU64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let (slot, moves) = sift_r3_val_scan_ctx_begin_try(heap, snapshot)?;
         let (mut scan, mut scanned, mut completed) = (ptr::null_mut(), 0u64, 0u32);
         let res = (|| -> Result<(), SiftError> {
             let (mut base, mut bits) = (0u32, 0u64);
             while claim_word(plan_ptr, spill, &mut base, &mut bits)? {
                 let progress = bits.count_ones();
-                check_host(sift_host_check_interrupts(&mut eb), &eb)?;
+                sift_pg_base::pg::check_interrupts()?;
                 while bits != 0 {
                     let first = bits.trailing_zeros();
                     let rest = !(bits >> first);
@@ -315,7 +313,6 @@ unsafe fn validate_parallel(
     worker_blocks: &mut u64,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let ldr = sift_r3_par_enter_try(false)?;
         let offset = maxalign(core::mem::size_of::<CValidationShared>() + (*build).bytes);
         if !sift_r3_val_setup_par_try(
@@ -362,15 +359,10 @@ unsafe fn validate_parallel(
         let par_res = (|| -> Result<(), SiftError> {
             let claims = sh_ptr.byte_add(offset).cast::<CValidationPlan>();
             let cur_cx = sift_r3_mcxt_current();
-            check_host(
-                sift_r3_bld_small_allocset_try(
+            sift_pg_base::host_result!(sift_r3_bld_small_allocset_try(
                     cur_cx,
                     c"sift validation candidates".as_ptr(),
-                    &mut c.cx,
-                    &mut eb,
-                ),
-                &eb,
-            )?;
+                    &mut c.cx))?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(c.cx);
             let cres = sift_r3_val_cands_begin_try(c.cx, VALIDATE_STORE_PAYLOAD_KB);
             c.peak = sift_r3_p1_ctx_mem_allocated(c.cx);

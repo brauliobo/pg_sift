@@ -374,7 +374,6 @@ pub unsafe fn sift_rs_f2_row_key_range(
 ) -> Result<(), sift_host::SiftError> {
     let mut has_hi = false;
     let mut ok = false;
-    let _eb = SiftErrBuf::default();
     unsafe {
         sift_f2d_row_key_prefix_next(
             spec,

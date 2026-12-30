@@ -306,10 +306,8 @@ impl WidePageEmitter {
                     core::mem::size_of::<CWideBlockDesc>(),
                 ))?;
             }
-            let mut eb = SiftErrBuf::default();
             for b in &w.blocks {
-                let rc = sift_host_check_interrupts(&mut eb);
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                sift_pg_base::host_result!(sift_host_check_interrupts())?;
                 let clen = b.bd.comp_len as usize;
                 tmp.read(b.fileno, b.tmp_off, &mut io_buf[..clen])?;
                 self.write(&io_buf[..clen])?;

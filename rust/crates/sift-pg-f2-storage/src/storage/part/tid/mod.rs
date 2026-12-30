@@ -79,12 +79,10 @@ pub unsafe fn sift_tid_hash_alloc(
         };
         let total = (core::mem::size_of::<TidHashHdr>() as u64) + start_bytes + nrows * slot_bytes;
         sift_pg_base::guard::write_opt(len, total);
-        let mut eb = SiftErrBuf::default();
-        let hdr = sift_f2d_alloc_huge(ptr::null_mut(), total as usize, false, &mut eb)
-            .cast::<TidHashHdr>();
-        if hdr.is_null() {
+        let Ok(hdr) = sift_f2d_alloc_huge(ptr::null_mut(), total as usize, false) else {
             return ptr::null_mut();
-        }
+        };
+        let hdr = hdr.cast::<TidHashHdr>();
         let h = TidHashHdr {
             magic: SIFT_TID_HASH_MAGIC,
             version: if v3 {
@@ -210,20 +208,19 @@ pub unsafe extern "C" fn sift_tid_hash_build_begin(
     unsafe {
         let hdr = sift_tid_hash_alloc(nrows, ng, false, len);
         let cap = (nrows.max(1)) as usize;
-        let mut eb = SiftErrBuf::default();
         let bkt = sift_f2d_alloc_huge(
             ptr::null_mut(),
             cap * core::mem::size_of::<u32>(),
             false,
-            &mut eb,
         )
+        .unwrap_or(ptr::null_mut())
         .cast::<u32>();
         let fp = sift_f2d_alloc_huge(
             ptr::null_mut(),
             cap * core::mem::size_of::<u16>(),
             false,
-            &mut eb,
         )
+        .unwrap_or(ptr::null_mut())
         .cast::<u16>();
         (*b).hdr = hdr;
         (*b).bkt = bkt;

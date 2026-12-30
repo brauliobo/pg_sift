@@ -14,12 +14,16 @@ fn fill_str_range(
     len: *mut u32,
     mut get: impl FnMut(u32) -> Result<(*const c_char, u32), SiftError>,
 ) -> Result<(), SiftError> {
-    for k in k0..k1 {
+    let n = (k1 - k0).max(0) as usize;
+    let ptrs = p.cast::<core::mem::MaybeUninit<*const c_char>>();
+    let lens = len.cast::<core::mem::MaybeUninit<u32>>();
+    let (ptrs, lens) = unsafe {
+        (sift_pg_base::guard::opt_slice_mut(ptrs, n), sift_pg_base::guard::opt_slice_mut(lens, n))
+    };
+    for (i, k) in (k0..k1).enumerate() {
         let (sp, sl) = get(k as u32)?;
-        unsafe {
-            *p.add((k - k0) as usize) = sp;
-            *len.add((k - k0) as usize) = sl;
-        }
+        ptrs[i].write(sp);
+        lens[i].write(sl);
     }
     Ok(())
 }
@@ -34,18 +38,10 @@ pub(crate) fn chunk_strs_own_impl(
     unsafe {
         let nn = c.nnonnull;
         let _ = values_hold(c, k0 as i64, k1 as i64)?;
-        let mut eb = SiftErrBuf::default();
         let rf = &*c.ref_;
         match c.enc {
             SIFT_CENC_ALL_NULL => Ok(()),
-            SIFT_CENC_STR_PROMO => {
-                let st = sift_rs_promo_strs(c, k0, k1, p, len, &mut eb);
-                if st != SiftStatus::Ok {
-                    Err(err_from_buf(st, &eb))
-                } else {
-                    Ok(())
-                }
-            }
+            SIFT_CENC_STR_PROMO => decode_promoted_strings(c, k0, k1, p, len),
             SIFT_CENC_STR_INLINE => {
                 body_holds(c, inline_table(c))?;
                 fill_str_range(k0, k1, p, len, |k| inline_str(c, k))
@@ -96,14 +92,11 @@ pub(crate) fn chunk_strs_own_impl(
                     } else {
                         (scope_alloc_t::<u32>(cap, false)?, true)
                     };
-                    let st = crate::guard::run_ffi(&mut eb, || {
-                        sift_rs_cc_blob_u32(codes, codes_len, nn as u32, d.n, code)
-                    });
-                    if st != SiftStatus::Ok {
+                    if let Err(e) = sift_rs_cc_blob_u32(codes, codes_len, nn as u32, d.n, code) {
                         if heap_code {
                             scope_free(code);
                         }
-                        return Err(err_from_buf(st, &eb));
+                        return Err(e);
                     }
                     for k in 0..nn as usize {
                         let cd = *code.add(k) as usize;
@@ -186,14 +179,12 @@ pub(crate) fn chunk_strs_own_impl(
                                 }
                             };
                         }
-                        let rs = sift_cc_rs_handle(lane);
-                        let st = crate::guard::run_ffi(&mut eb, || {
-                            sift_rs_cc_decode_range(rs, k0 as u32, (k1 - k0) as u32, tmp)
-                        });
-                        sift_cc_close(lane.cast());
-                        if st != SiftStatus::Ok {
+                        let rs = sift_cc_rs_handle(lane.cast());
+                        let res = sift_rs_cc_decode_range(rs, k0 as u32, (k1 - k0) as u32, tmp);
+                        sift_cc_close(lane);
+                        if let Err(e) = res {
                             scope_free(tmp);
-                            return Err(err_from_buf(st, &eb));
+                            return Err(e);
                         }
                         for k in k0..k1 {
                             let i = (k - k0) as usize;
@@ -256,8 +247,8 @@ pub(crate) fn chunk_fixed16_sel_impl(
                            lane_off: usize|
          -> Result<(), SiftError> {
             let lane = cc_blob_open_impl(body, body_len, c.nnonnull as u32, whole_out)?;
-            let res = sift_rs_cc_decode_sel(sift_cc_rs_handle(lane), idx, cnt as u32, tmp);
-            sift_cc_close(lane.cast());
+            let res = sift_rs_cc_decode_sel(sift_cc_rs_handle(lane.cast()), idx, cnt as u32, tmp);
+            sift_cc_close(lane);
             res?;
             for k in 0..cnt {
                 sift_pg_base::guard::copy_opt(
@@ -302,12 +293,11 @@ pub(crate) fn chunk_str_one_impl(
                 let pd = part_dict(c, SIFT_DICT_KIND_STR as i32)?;
                 let cc = cc_blob_open_impl(c.body, c.body_len, c.nnonnull as u32, None)?;
                 let mut code = 0i64;
-                let mut eb = SiftErrBuf::default();
-                let st = crate::guard::run_ffi(&mut eb, || {
-                    sift_rs_cc_decode_sel(sift_cc_rs_handle(cc), &uk, 1, &mut code)
-                });
-                sift_cc_close(cc.cast());
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                let __r = (|| {
+                    sift_rs_cc_decode_sel(sift_cc_rs_handle(cc.cast()), &uk, 1, &mut code)
+                })();
+                sift_cc_close(cc);
+__r?;
                 if (code as u64) >= pd.n as u64 {
                     return Err(corrupt_err(
                         "sift: a dictionary code is past its dictionary",

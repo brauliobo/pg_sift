@@ -12,7 +12,7 @@ use crate::f2::storage::part::base::format_abi::*;
 use crate::f2::storage::part::base::{CSecDirEntry, SIFT_SEC_FLAG_INLINE};
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 fn find_sec(secs: &[CSecInput], tag: u16) -> Option<CSecInput> {
@@ -60,7 +60,6 @@ pub(crate) fn dyn_part_build_sec_impl(
             return Ok(false);
         }
         let mut probe = CDynProbe::default();
-        let mut eb = SiftErrBuf::default();
         sift_r3_dyn_probe_rel_try(rel, pin, secs, *nsec, &mut probe)?;
         if !probe.ok {
             return Ok(false);
@@ -138,8 +137,7 @@ pub(crate) fn dyn_part_build_sec_impl(
                     if incomplete {
                         break;
                     }
-                    let rc = sift_host_check_interrupts(&mut eb);
-                    sift_pg_base::pg::error::check_status(rc, &eb)?;
+                    sift_pg_base::host_result!(sift_host_check_interrupts())?;
                     let gd = gdir.add(g);
                     let doff = gd.cast::<u64>().read_unaligned();
                     let dlen = gd_data_len(gd);

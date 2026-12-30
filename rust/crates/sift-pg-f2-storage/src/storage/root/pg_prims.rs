@@ -5,7 +5,7 @@ pub use crate::f2::storage::l0::del::pg_hooks::{
     del_manifest_find_entry, sift_r3_del_manifest_find_entry_try,
 };
 pub use crate::f2::storage::l0::ops::pg::l0::{
-    sift_r3_l0_pace_pay_try, sift_r3_l0_part_lock_acquire_try,
+    sift_r3_l0_part_lock_acquire_try,
 };
 use crate::host::{sift_horizon_vacuum_read_end, sift_part_lock_release};
 use core::ffi::c_int;
@@ -52,12 +52,7 @@ pub struct PartChangeLockGuard {
 }
 impl PartChangeLockGuard {
     pub unsafe fn acquire(rel: *mut HostRel, part_id: u64) -> Result<Self, SiftError> {
-        let mut got = false;
-        unsafe {
-            sift_pg_base::host_result!(sift_r3_l0_part_lock_acquire_try(
-                rel, part_id, 0, false, &mut got
-            ))
-        }?;
+        let _got = unsafe { sift_r3_l0_part_lock_acquire_try(rel, part_id, 0, false)? };
         Ok(Self { rel, part_id })
     }
 }
@@ -105,7 +100,7 @@ pub fn vac_delay_point() -> Result<(), SiftError> {
     unsafe { sift_pg_base::host_result!(sift_f2_pg_vac_delay_point_try()) }
 }
 pub fn pace_pay() -> Result<(), SiftError> {
-    unsafe { sift_pg_base::host_result!(sift_r3_l0_pace_pay_try()) }
+    unsafe { crate::storage::l0::ops::pg::l0::pace_pay() }
 }
 pub unsafe fn meta_manifest_version(rel: *mut HostRel) -> Result<u64, SiftError> {
     sift_pg_base::guard::host_out(0, |ver, eb| unsafe {

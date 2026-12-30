@@ -9,7 +9,7 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::structs::{CSiftDerivedListHdr, CSiftPreaggSecHdr};
 use crate::f2::storage::common::{
-    corrupt_err, err_from_buf, invalid_err, oom_err, unsupported_err,
+    corrupt_err, invalid_err, oom_err, unsupported_err,
 };
 use core::cell::Cell;
 use core::ffi::{c_char, c_int};
@@ -19,7 +19,7 @@ use sift_abi::format::{
     SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_F2_FMT_2_0, SIFT_F2_FMT_2_1,
     SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5,
 };
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_part::sec_comp::{SIFT_SEC_BLK_CACHE_SLOTS, SIFT_SEC_DECOMP_MAX, SiftSecCompression};
 use sift_f2_wire::caps::{
     SIFT_F21_COPART_HYBRID, SIFT_F21_DYN_JSONB, SIFT_F21_GRANULE_SOURCES, SIFT_F21_SEC_COMP,
@@ -151,12 +151,7 @@ fn validate_blocked_hdr(
 pub(crate) unsafe fn create_mcxt(
     name: &core::ffi::CStr,
 ) -> Result<*mut HostMemCtx, sift_host::SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let cx = unsafe { sift_f2d_mcxt_create(ptr::null_mut(), name.as_ptr(), &mut eb) };
-    if cx.is_null() {
-        return Err(err_from_buf(SiftStatus::ErrOom, &eb));
-    }
-    Ok(cx)
+    unsafe { sift_f2d_mcxt_create(ptr::null_mut(), name.as_ptr()) }
 }
 unsafe fn compress_section_blocked(
     sec: &mut CCrcSecInput,
@@ -306,15 +301,7 @@ fn compress_sections_impl(
                 continue;
             }
             if cx.is_null() {
-                let mut eb = SiftErrBuf::default();
-                cx = sift_f2d_mcxt_create(
-                    ptr::null_mut(),
-                    c"sift compressed sections".as_ptr(),
-                    &mut eb,
-                );
-                if cx.is_null() {
-                    return Err(err_from_buf(SiftStatus::ErrOom, &eb));
-                }
+                cx = sift_f2d_mcxt_create(ptr::null_mut(), c"sift compressed sections".as_ptr())?;
             }
             let data = pg_alloc(cx, bound + (comp_hdr_sz as usize), false);
             if data.is_null() {

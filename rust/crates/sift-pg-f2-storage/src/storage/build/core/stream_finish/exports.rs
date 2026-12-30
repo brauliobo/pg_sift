@@ -35,12 +35,9 @@ fn append_buf_sec(sections: &mut [CSecInput], count: &mut c_int, tag: u16, buf: 
 }
 pub unsafe fn sift_r3_part_stream_finish(
     w_raw: *mut c_void,
-    ended_out: &mut *const CPendDelRec,
-    nended_out: &mut c_int,
     desc_out: &mut CPartDesc,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_status(err, || unsafe {
+) -> Result<(*const CPendDelRec, c_int), SiftError> {
+    unsafe {
         let w = CStreamPtr(w_raw.cast());
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(*w.cx());
         let mut secs = [CSecInput::default(); 27];
@@ -65,10 +62,7 @@ pub unsafe fn sift_r3_part_stream_finish(
         };
         let dict_len = if has_dictsec { dictsec.len } else { 0 };
         stream_flush_granule_impl(w)?;
-
-        *ended_out = *w.ended();
-
-        *nended_out = *w.nended();
+        let (ended, nended) = (*w.ended(), *w.nended());
         let mut schema = CStringInfoData {
             data: ptr::null_mut(),
             len: 0,
@@ -149,9 +143,7 @@ pub unsafe fn sift_r3_part_stream_finish(
         let mut fmt21_flags = 0u32;
         if (*w.vers()).len > 0 {
             let allow_compact = if !(*w.rel()).is_null() {
-                let minor = sift_pg_base::guard::host_out(0u32, |output, eb| {
-                    sift_r3_saux_meta_minor(*w.rel(), output, eb)
-                })?;
+                let minor = sift_r3_saux_meta_minor(*w.rel())?;
                 minor >= u32::from(SIFT_F2_FMT_2_4)
             } else {
                 (crate::f2::storage::abi::base::sift_f2d_format_version() as u32)
@@ -537,11 +529,7 @@ pub unsafe fn sift_r3_part_stream_finish(
                 fmt21_flags,
                 &mut hdr_ver,
             )?;
-            sift_pg_base::host_result!(sift_r3_bs_preagg_cell_counts_try(
-                hdr_ver,
-                secs.as_mut_ptr(),
-                &mut nsec
-            ))?;
+            sift_r3_bs_preagg_cell_counts_try(hdr_ver, secs.as_mut_ptr(), &mut nsec)?;
             let fixed = SIFT_PART_HDR_SIZE as u32
                 + (nsec as u32) * (core::mem::size_of::<CSecDirEntry>() as u32);
             let mut pin = make_part_in(
@@ -712,8 +700,8 @@ pub unsafe fn sift_r3_part_stream_finish(
             nbytes <= SIFT_PACKED_SLOT_MAX_BYTES,
         );
         *desc_out = d;
-        Ok(())
-    })
+        Ok((ended, nended))
+    }
 }
 pub unsafe fn sift_r3_part_stream_abort(w_raw: *mut c_void) {
     unsafe {

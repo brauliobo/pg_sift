@@ -3,7 +3,6 @@ pub use self::exports::{sift_r3_part_stream_abort, sift_r3_part_stream_finish};
 use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartBuf, CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::granule::CStringInfoData;
-use crate::f2::storage::build::core::build::run_status;
 use crate::f2::storage::build::core::stream_write::stream_flush_granule_impl;
 use crate::f2::storage::build::core::{
     CStreamPtr, INVALID_BLOCK_NUMBER, SIFT_AUX_BUDGET_SIZE, SIFT_F2_FMT_2_4,
@@ -173,12 +172,7 @@ unsafe fn stream_pad8(w: CStreamPtr, finishing: bool, tail_pages: u64) -> Result
 unsafe fn grow_huge(p: *mut c_void, old: usize, new: usize) -> Result<*mut c_void, SiftError> {
     unsafe {
         let q = if !p.is_null() {
-            let mut eb = SiftErrBuf::default();
-            let r = sift_r3_rb_repalloc_huge(p, new, &mut eb);
-            if r.is_null() {
-                return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-            }
-            r
+            sift_r3_rb_repalloc_huge(p, new)?
         } else {
             scope_alloc_huge(new)?
         };

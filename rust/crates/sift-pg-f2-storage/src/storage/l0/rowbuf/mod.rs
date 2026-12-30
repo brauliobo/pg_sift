@@ -14,7 +14,6 @@ pub(crate) use buf::*;
 pub use buf_granule::*;
 pub use cluster_run::*;
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 impl Default for CCell {
     fn default() -> Self {
@@ -184,15 +183,7 @@ pub(crate) unsafe fn rb_ctx_create_res(
     parent: *mut sift_abi::HostMemCtx,
     name: *const c_char,
 ) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let cx = unsafe { sift_r3_rb_ctx_create(parent, name, &mut eb) };
-    if cx.is_null() {
-        return Err(crate::f2::storage::common::err_from_buf(
-            SiftStatus::ErrOom,
-            &eb,
-        ));
-    }
-    Ok(cx)
+    unsafe { sift_r3_rb_ctx_create(parent, name) }
 }
 #[inline]
 pub unsafe fn sift_r3_rb_ctx_delete(cx: *mut sift_abi::HostMemCtx) {
@@ -202,18 +193,11 @@ use crate::pg::externs::sift_r3_host_alloc_exact_cx;
 #[inline]
 pub unsafe fn sift_r3_rb_ctx_create_exact(
     name: *const c_char,
-    err: &mut SiftErrBuf,
-) -> *mut sift_abi::HostMemCtx {
-    let mut cx = core::ptr::null_mut();
-    let st = unsafe {
+) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
+    sift_pg_base::guard::host_out(core::ptr::null_mut(), |cx, err| unsafe {
         let cur = crate::f2::storage::abi::base::sift_f2d_current_mcxt();
-        sift_r3_host_alloc_exact_cx(cur, name, &mut cx, err)
-    };
-    if st == SiftStatus::Ok {
-        cx
-    } else {
-        core::ptr::null_mut()
-    }
+        sift_r3_host_alloc_exact_cx(cur, name, cx, err)
+    })
 }
 pub use crate::f2::storage::abi::base::sift_f2d_mcxt_create as sift_r3_rb_ctx_create;
 #[inline]
@@ -222,9 +206,8 @@ pub unsafe fn sift_r3_rb_alloc(
     bytes: usize,
     zero: bool,
     _huge: bool,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
-    unsafe { crate::f2::storage::abi::base::sift_f2d_alloc_huge(cx, bytes, zero, err) }
+) -> Result<*mut c_void, sift_host::SiftError> {
+    unsafe { crate::f2::storage::abi::base::sift_f2d_alloc_huge(cx, bytes, zero) }
 }
 pub use crate::f2::storage::abi::base::sift_f2d_repalloc_huge as sift_r3_rb_repalloc_huge;
 #[inline]

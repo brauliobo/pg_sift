@@ -1,4 +1,4 @@
-use crate::f2::storage::common::{err_from_buf, scope_free, status_from_eb};
+use crate::f2::storage::common::scope_free;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use crate::f2::storage::l0::uniq::{
     CRelFileLocator, CUniqPartId, sift_fmix64, sift_fold64, sift_r3_uniq_cache_room,
@@ -8,7 +8,6 @@ use crate::f2::storage::l0::uniq::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
-use sift_abi::{SiftErrBuf, SiftStatus};
 const UNIQ_PERSIST_SHARDS: usize = 16;
 const UNIQ_PERSIST_WAYS: usize = 2;
 const UNIQ_PERSIST_MAX_BYTES: usize = 131_072;
@@ -116,11 +115,7 @@ pub(crate) fn uniq_persist_load_impl(
         if bytes == 0 || bytes > UNIQ_PERSIST_MAX_BYTES || !sift_r3_uniq_cache_room(bytes) {
             return Ok(false);
         }
-        let mut eb = SiftErrBuf::default();
-        let copy = sift_r3_rb_alloc(cx, bytes, false, false, &mut eb).cast::<u64>();
-        if copy.is_null() {
-            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-        }
+        let copy = sift_r3_rb_alloc(cx, bytes, false, false)?.cast::<u64>();
         sift_r3_uniq_lwlock_acq(sh.lock.as_mut_ptr().cast(), false);
         for s in &sh.slots {
             if slot_matches(s, loc, id) && uniq_bloom_bytes(s.nblocks) == bytes {

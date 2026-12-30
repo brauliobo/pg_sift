@@ -114,9 +114,9 @@ unsafe fn batch_push_xform(br: &mut CSiftCompactBatch, dr: CSiftTransformDraft) 
             br.xforms = if br.xforms.is_null() {
                 pg_alloc(ptr::null_mut(), bytes, true).cast()
             } else {
-                let mut eb = sift_abi::SiftErrBuf::default();
-                let p = sift_f2d_repalloc_huge(br.xforms.cast(), bytes, &mut eb);
-                p.cast()
+                sift_f2d_repalloc_huge(br.xforms.cast(), bytes)
+                    .unwrap_or(ptr::null_mut())
+                    .cast()
             };
         }
         *br.xforms.add(br.nxforms as usize) = dr;

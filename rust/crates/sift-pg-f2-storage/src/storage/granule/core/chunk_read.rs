@@ -22,21 +22,13 @@ pub unsafe fn sift_rs_granule_strs_range(
         let span = (k1 - k0).max(1) as usize;
         let mut p_arr: Vec<*const c_char> = vec![ptr::null(); span];
         let mut l_arr: Vec<u32> = vec![0u32; span];
-        let mut seb = SiftErrBuf::default();
-        let sst = sift_f2d_gran_chunk_strs_try(
-            cr,
-            k0,
-            k1,
-            p_arr.as_mut_ptr(),
-            l_arr.as_mut_ptr(),
-            &mut seb,
-        );
-        if sst == SiftStatus::Ok {
+        let res = sift_f2d_gran_chunk_strs_try(cr, k0, k1, p_arr.as_mut_ptr(), l_arr.as_mut_ptr());
+        if res.is_ok() {
             let mut k = 0usize;
-            for i in from..to {
-                let dst = (i - from) as usize;
+            let dst_slice = sift_pg_base::guard::opt_slice_mut(out, (to - from).max(0) as usize);
+            for (i, slot) in (from..to).zip(dst_slice.iter_mut()) {
                 let valid = chunk_row_valid(cr, i);
-                *out.add(dst) = if valid {
+                *slot = if valid {
                     let cell = CStrCell {
                         p: p_arr[k],
                         len: l_arr[k],
@@ -54,8 +46,7 @@ pub unsafe fn sift_rs_granule_strs_range(
             }
         }
         sift_chunk_release_strs(cr);
-        sift_pg_base::pg::error::check_status(sst, &seb)?;
-        Ok(())
+        res
     }
 }
 pub(crate) unsafe fn sift_rs_granule_dict_codes(
@@ -210,14 +201,9 @@ pub fn exc_payload_one(
     let mut er = CExcReader::default();
     let mut len = 0u32;
     let mut p = ptr::null();
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
-            sift_rs_granule_exc_payload_in(v, col, i, &mut er, &mut len, &mut p)
-        })
-    };
+    let res = unsafe { sift_rs_granule_exc_payload_in(v, col, i, &mut er, &mut len, &mut p) };
     unsafe { sift_exc_reader_close(&mut er) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
+    res?;
     Ok((p, len))
 }
 pub unsafe fn sift_rs_granule_exc_payload_in(

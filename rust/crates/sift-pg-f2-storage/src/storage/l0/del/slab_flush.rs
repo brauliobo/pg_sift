@@ -76,7 +76,6 @@ fn collect_slab_tids(
 ) -> Result<Vec<u64>, SiftError> {
     unsafe {
         let mut is_href = false;
-        let mut eb = SiftErrBuf::default();
         sift_r3_l0_slab_is_href(rel, part_id, head, &mut is_href)?;
         let mut tids = if is_href {
             let (mut n, mut refs_ptr) = (0u32, ptr::null_mut());
@@ -88,13 +87,10 @@ fn collect_slab_tids(
                 .collect::<Vec<u64>>()
         } else {
             let mut rb_ptr = ptr::null_mut();
-            let st2 = sift_r3_rowbuf_new_named(
+            sift_pg_base::host_result!(sift_r3_rowbuf_new_named(
                 spec.cast(),
                 c"sift rowbuf".as_ptr(),
-                &mut rb_ptr,
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(st2, &eb)?;
+                &mut rb_ptr))?;
             let _rbg = RowBufGuard(rb_ptr);
             crate::f2::storage::l0::ops::slab::read_slab_rows_into(
                 rel,
@@ -166,7 +162,6 @@ pub(crate) unsafe fn del_slab_flush_impl(
             .collect();
         let (is_dir, is_href) =
             crate::f2::storage::l0::ops::slab::check_slab_dir_href(rel, part_id, tail)?;
-        let mut eb = SiftErrBuf::default();
         if is_dir || !is_href {
             let tids = collect_slab_tids(rel, part_id, tail, spec)?;
             let (nhit, _) = del_slab_hits(&tids, &pd_recs);
@@ -210,16 +205,7 @@ pub(crate) unsafe fn del_slab_flush_impl(
         if nhit == 0 {
             return Ok(-1);
         }
-        let mut got_lock = false;
-        let st_l = sift_r3_l0_part_lock_acquire_try(
-            rel,
-            part_id,
-            PART_LOCK_FLUSH,
-            true,
-            &mut got_lock,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(st_l, &eb)?;
+        let got_lock = sift_r3_l0_part_lock_acquire_try(rel, part_id, PART_LOCK_FLUSH, true)?;
         if !got_lock {
             return Ok(SIFT_DEL_SLAB_BUSY);
         }
@@ -231,9 +217,7 @@ pub(crate) unsafe fn del_slab_flush_impl(
         let mut settled = vec![false; nu];
         let (px_guard, nsettled) = build_settled_deletes(recs, &hit, &mut settled)?;
         let mut rb_ptr = ptr::null_mut();
-        let st_rb =
-            sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb_ptr, &mut eb);
-        sift_pg_base::pg::error::check_status(st_rb, &eb)?;
+        sift_pg_base::host_result!(sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb_ptr))?;
         let rb_guard = RowBufGuard(rb_ptr);
         sift_r3_href_rows(
             rel,
@@ -355,12 +339,7 @@ pub(crate) unsafe fn next_forced_blocker_impl(
         let mut e = CPartitionEntryBuf([0; 192]);
         let mut tv = CPartTailViewBuf([0; 264]);
         let mut k: *const u8 = key_lo.cast_const();
-        sift_pg_base::host_result!(sift_r3_l0_manifest_lock_part_try(
-            rel,
-            part_id,
-            &mut k,
-            (&raw mut e).cast(),
-        ))?;
+        sift_r3_l0_manifest_lock_part_try(rel, part_id, &mut k, (&raw mut e).cast())?;
         let pid = *part_id;
         sift_pg_base::guard::copy_opt(e.key_lo(), key_lo, SIFT_BOUND_BYTES);
         *blocked_slab = INVALID_BLOCK_NO;

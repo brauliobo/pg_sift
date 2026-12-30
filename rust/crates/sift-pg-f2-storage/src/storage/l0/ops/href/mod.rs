@@ -14,7 +14,7 @@ use crate::f2::storage::l0::ops::shard_dir::{
 };
 use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
 use crate::f2::storage::l0::ops::{
-    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_COLD, SIFT_L0_GC_APPLIED, SIFT_L0_HOT,
+    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_GC_APPLIED, SIFT_L0_HOT,
     SIFT_L0_NOT_HOT, SIFT_L0_REFUSED, SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_HEAPREF,
     SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, SIFT_L0_SLAB_SHARD_DIR,
     SIFT_PT_L0_SLAB, SIZEOF_L0_SLAB_HDR, sift_r3_l0_hot_is_dir_try, sift_r3_l0_part_lock_release,
@@ -84,14 +84,14 @@ pub(crate) unsafe fn sift_r3_l0h_chain_takes_try(
             sift_host_buf_release(&mut buf);
             return Ok(false);
         }
-        let exp = sift_pg_base::host_result!(sift_r3_pf_page_expect_try(
+        let exp = sift_r3_pf_page_expect_try(
             rel,
             buf.page.cast(),
             tail,
             SIFT_PT_L0_SLAB,
             0,
             part_id as u32,
-        ));
+        );
         if let Err(e) = exp {
             sift_host_buf_release(&mut buf);
             return Err(e);

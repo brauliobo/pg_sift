@@ -317,9 +317,7 @@ pub unsafe fn sift_r3_bld_ambuild_prelude_try(
             };
             lg.inspect();
         }
-        let nw: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-            sift_r3_f2_build_workers(heap, info, output, eb)
-        })?;
+        let nw = sift_r3_f2_build_workers(heap, info)?;
         sift_r3_bld_forget_file_try(index)?;
         let mut r = BuildIndex {
             result_code: nw,
@@ -411,9 +409,7 @@ pub unsafe fn sift_r3_bld_ambuild_setup_try(
         let mut conc = false;
         let mut nw: c_int = 0;
         sift_r3_bld_info_flags(info, &mut uniq, &mut conc, &mut nw);
-        let bs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_f2_build_begin(heap, index, nw + 1, output, eb)
-        })?;
+        let bs = sift_r3_f2_build_begin(heap, index, nw + 1)?;
         let derived = sift_derived_list_prepare(index);
         let bp = CBuildPtr(bs.cast());
         *bp.field(24) = derived;

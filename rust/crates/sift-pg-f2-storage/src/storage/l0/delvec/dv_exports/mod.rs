@@ -8,7 +8,7 @@ use super::*;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::{
-    corrupt_err, err_from_buf, scope_alloc, scope_free, status_from_eb,
+    corrupt_err, scope_alloc, scope_free,
 };
 use crate::f2::storage::l0::delvec::dv_delta::dvd_read_granule_impl;
 use crate::f2::storage::l0::delvec::write::{
@@ -148,10 +148,8 @@ pub unsafe fn sift_r3_dv_row_deleted(
             true
         } else {
             let mut seen = false;
-            let mut eb = SiftErrBuf::default();
             let xv = *x;
-            let st = sift_r3_dv_vis_deleted_cached_try(xc, xv.xmax, xv.cmax, &mut seen, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            sift_pg_base::host_result!(sift_r3_dv_vis_deleted_cached_try(xc, xv.xmax, xv.cmax, &mut seen))?;
             seen
         };
         *out = res;

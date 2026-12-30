@@ -19,7 +19,7 @@ use self::rehome::run_rehome_impl;
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
 use crate::f2::storage::root::pg_prims::{
-    pace_pay, sift_f2_pg_check_interrupts_try, sift_f2_pg_horizon_vac_begin_try, vac_delay_point,
+    pace_pay, sift_f2_pg_horizon_vac_begin_try, vac_delay_point,
 };
 use crate::guard::{opt_slice, run_ffi};
 use crate::host::{
@@ -29,7 +29,7 @@ use crate::host::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_f2_wire::tail_pass::rehome::Stats;
 use sift_f2_wire::tail_pass::relocate;
 use sift_f2_wire::tail_pass::relocate::{Cursor, Holders, Host, Item, PiecesMove, Policy, Rewrite};
@@ -79,9 +79,7 @@ impl<'t> Host<'t> for RelocateHost {
         Ok(self.snap()?.step_spent)
     }
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe { sift_f2_pg_check_interrupts_try(&mut eb) };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_pg_base::pg::check_interrupts()?;
         Ok(())
     }
     fn pace(&mut self) -> Result<(), SiftError> {
@@ -135,11 +133,7 @@ impl<'t> Host<'t> for RelocateHost {
         unsafe { run_rehome_impl(self.rel) }
     }
     fn open_pass(&mut self) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe {
-            sift_f2s3_chk_mcxt_create_try(c"sift tail relocate".as_ptr(), &mut self.pass, &mut eb)
-        };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        unsafe { sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift tail relocate".as_ptr(), &mut self.pass)) }?;
         self.outer_mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.pass) });
         Ok(())
     }
@@ -160,14 +154,9 @@ impl<'t> Host<'t> for RelocateHost {
         Ok(())
     }
     fn open_run(&mut self) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe {
-            sift_f2s3_chk_mcxt_create_try(c"sift tail move".as_ptr(), &mut self.move_cx, &mut eb)
-        };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        unsafe { sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift tail move".as_ptr(), &mut self.move_cx)) }?;
         self.run_mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.move_cx) });
-        let st = unsafe { sift_f2_pg_horizon_vac_begin_try(self.rel, &mut eb) };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        unsafe { sift_pg_base::host_result!(sift_f2_pg_horizon_vac_begin_try(self.rel)) }?;
         Ok(())
     }
     fn close_run(&mut self) -> Result<(), SiftError> {
@@ -264,9 +253,7 @@ impl<'t> Host<'t> for RelocateHost {
     fn refresh_scopes(&mut self) -> Result<(), SiftError> {
         let s = self.snap()?;
         if s.scoped && !s.standby_blocks_tail {
-            let mut eb = SiftErrBuf::default();
-            let st = unsafe { sift_tail_refresh(self.rel, &mut eb) };
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            unsafe { sift_pg_base::host_result!(sift_tail_refresh(self.rel)) }?;
         }
         Ok(())
     }
@@ -365,7 +352,6 @@ pub unsafe fn sift_tail_write_below_cut(
                     Vec::new()
                 };
                 let mut n: c_int = 0;
-                let mut ceb = SiftErrBuf::default();
                 if max > 0 {
                     sift_f2s3_tail_fsm_alloc_below_try(
                         rel,
@@ -378,10 +364,8 @@ pub unsafe fn sift_tail_write_below_cut(
                     )?;
                 }
                 let ext_ptr = if n > 0 { ext.as_ptr() } else { ptr::null() };
-                let st = sift_f2s3_tail_write_pref_cb_try(
-                    rel, ext_ptr, n, guard, write_fn, arg, &mut ceb,
-                );
-                sift_pg_base::pg::error::check_status(st, &ceb)?;
+                sift_pg_base::host_result!(sift_f2s3_tail_write_pref_cb_try(
+                    rel, ext_ptr, n, guard, write_fn, arg))?;
                 *out = n > 0;
                 Ok(())
             })

@@ -51,7 +51,7 @@ use crate::f2::storage::granule::frame::{
     sift_rs_frames_ints_sel, sift_rs_frames_strs,
 };
 use crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_range;
-use crate::f2::storage::granule::promo::sift_rs_promo_strs;
+use crate::f2::storage::granule::promo::decode_promoted_strings;
 use crate::f2::storage::granule::vec::key_present_check_impl;
 pub(crate) use chunks::*;
 use core::ffi::{c_char, c_int, c_void};
@@ -268,13 +268,8 @@ pub(crate) fn cc_blob_ints_impl(
                 Err(e) => Err(e),
             }
         } else {
-            let st2 = sift_pg_base::guard::run_ffi(&mut eb, || {
+            {
                 sift_rs_cc_decode_range(rs, k0 as u32, m as u32, out)
-            });
-            if st2 != SiftStatus::Ok {
-                Err(err_from_buf(st2, &eb))
-            } else {
-                Ok(())
             }
         };
         sift_rs_cc_drop(rs);

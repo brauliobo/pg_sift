@@ -31,15 +31,11 @@ pub(super) unsafe fn del_bulk_locked(
                 return Ok(-1);
             }
         } else {
-            check_st(
-                sift_r3_l0_manifest_lock_part_try(
-                    rel,
-                    &mut part_id,
-                    &mut key_lo,
-                    (&raw mut entry).cast(),
-                    &mut eb,
-                ),
-                &eb,
+            sift_r3_l0_manifest_lock_part_try(
+                rel,
+                &mut part_id,
+                &mut key_lo,
+                (&raw mut entry).cast(),
             )?;
         }
         let _lock = PartLockRelease {

@@ -16,7 +16,7 @@ use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLTAG_ARRAY, SIFT_COLTAG_OBJECT};
 use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_GRANULE_ROWS, SIFT_KEY_ORDER_MAX};
 use sift_abi::handles::{HeapTupleData, SiftColRel, SiftColSchema, SiftColValue, SiftL0Bounds};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_f2_part::rel_view::{
     TimeLeafMetaC, cell_tag, def_hint, def_kind, def_map_key, def_top_key, parse_skip_decl,
     select_time_leaves,
@@ -149,7 +149,6 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
             run_ffi(eb, || {
-                let mut ceb = SiftErrBuf::default();
                 let (ctx, defs_ptr, is_json_ptr) = rel_build_prep(index)?;
                 if !ctx.cached.is_null() {
                     *out = ctx.cached;
@@ -347,8 +346,7 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                 };
                 pg_free(defs_ptr);
                 pg_free(is_json_ptr);
-                let st = crate::f2::storage::root::leaf::f2r_publish_rel(index, f.cast(), &mut ceb);
-                sift_pg_base::pg::error::check_status(st, &ceb)?;
+                sift_pg_base::host_result!(crate::f2::storage::root::leaf::f2r_publish_rel(index, f.cast()))?;
                 *out = f;
                 Ok(())
             })

@@ -146,14 +146,7 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
         let ncols = usize::from(p.hdr.ncols).max(1);
         let mut want = vec![false; ncols];
         want[col as usize] = true;
-        let mut eb = SiftErrBuf::default();
-        let rec = sift_f2d_alloc_huge(ptr::null_mut(), (*gd).data_len as usize, false, &mut eb);
-        if rec.is_null() {
-            return Err(crate::f2::storage::common::err_from_buf(
-                SiftStatus::ErrOom,
-                &eb,
-            ));
-        }
+        let rec = sift_f2d_alloc_huge(ptr::null_mut(), (*gd).data_len as usize, false)?;
         let _rec_guard = crate::f2::storage::common::PgFreePtr(rec.cast());
         let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut er: CExcReader = sift_pg_base::zero::FromZeros::new_zeroed();

@@ -1,6 +1,6 @@
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::{
-    corrupt_err, err_from_buf, raw_slice, raw_slice_mut, scope_alloc, scope_free, status_from_eb,
+    corrupt_err, raw_slice, raw_slice_mut, scope_alloc, scope_free,
 };
 use crate::f2::storage::l0::delvec::{
     CChainStamp, CDv, CDvDeltaChunkHdr32, CDvGran, CDvGranuleEntry, CDvHeaderData, CDvOps,
@@ -14,7 +14,7 @@ use crate::f2::storage::l0::delvec_wire::sift_dvd_check_stream;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::{CStr, c_char};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_l0::delvec_algo::{
     DvDecodeErr, dv_decode_delta_chunk_hdr, dv_decode_delta_chunk_rows, dv_decode_granule_rows,
     dv_decode_granule_xmax, dv_gran_merge_union,
@@ -395,19 +395,14 @@ pub(crate) fn dvd_deserialize_impl(
             .cast::<CDvGranuleEntry>();
         let dv = scope_alloc(core::mem::size_of::<CDv>(), true)?.cast::<CDv>();
         let gcap = h.ndirty_granules.max(1) as usize;
-        let mut eb = SiftErrBuf::default();
         let cx = sift_r3_mcxt_current();
-        let gran = sift_r3_rb_alloc(
-            cx,
-            gcap * core::mem::size_of::<CDvGran>(),
-            true,
-            true,
-            &mut eb,
-        );
-        if gran.is_null() {
-            scope_free(dv);
-            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-        }
+        let gran = match sift_r3_rb_alloc(cx, gcap * core::mem::size_of::<CDvGran>(), true, true) {
+            Ok(p) => p,
+            Err(e) => {
+                scope_free(dv);
+                return Err(e);
+            }
+        };
         (*dv).part_gen = part_gen;
         (*dv).dv_gen = dv_gen;
         (*dv).ngranules = h.ngranules;

@@ -217,11 +217,7 @@ pub unsafe fn sift_rs_part_try_seal(
         if !{ sift_part_seal_due(d, horizon) } {
             return Ok(());
         }
-        let mut eb = SiftErrBuf::default();
-        let cx = sift_f2d_mcxt_create(ptr::null_mut(), c"sift part seal".as_ptr(), &mut eb);
-        if cx.is_null() {
-            return Err(err_from_buf(SiftStatus::ErrOom, &eb));
-        }
+        let cx = sift_f2d_mcxt_create(ptr::null_mut(), c"sift part seal".as_ptr())?;
         let sealed = {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let res = (|| -> Result<bool, sift_host::SiftError> {

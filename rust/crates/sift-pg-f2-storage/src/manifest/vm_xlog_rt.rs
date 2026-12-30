@@ -179,16 +179,8 @@ pub unsafe extern "C" fn sift_vm_apply_set(
         let page = buf_page(vmbuf);
         let mut idx = [0u16; SIFT_VM_WORDS_PER_PAGE];
         let mut bits = [0u64; SIFT_VM_WORDS_PER_PAGE];
-        let mut init = false;
-        let n = sift_rs_vm_filter_set(
-            page,
-            word_idx,
-            bit_or,
-            nwords,
-            idx.as_mut_ptr(),
-            bits.as_mut_ptr(),
-            &mut init,
-        );
+        let (n, init) =
+            sift_rs_vm_filter_set(page, word_idx, bit_or, nwords, &mut idx, &mut bits);
         if n > 0 {
             if init {
                 sift_pg_base::guard::opt_slice_mut(page, SIFT_RS_BLCKSZ)

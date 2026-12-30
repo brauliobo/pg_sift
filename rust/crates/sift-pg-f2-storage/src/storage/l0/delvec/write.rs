@@ -1,7 +1,7 @@
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};
 use crate::f2::storage::abi::granule::sift_f2d_gran_part_desc_crc;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
-use crate::f2::storage::common::{err_from_buf, limit_err, maxalign, status_from_eb};
+use crate::f2::storage::common::{limit_err, maxalign};
 use crate::f2::storage::l0::delvec::{
     CDv, CDvCoverage, CDvGran, CDvGranuleEntry, CDvHeaderData, CDvOps, CDvQPage, CDvStream,
     CDvWriteFn, CDvXmaxEntry, DESC_DV_BLK_OFF, DESC_DV_GEN_OFF, DESC_DV_MAX_XID_OFF,
@@ -20,7 +20,7 @@ use crate::f2::storage::l0::delvec::{
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -353,11 +353,7 @@ pub(crate) fn dvb_finish_impl(
             };
         check_stream_limit(size)?;
         let cx = sift_r3_mcxt_current();
-        let mut eb = SiftErrBuf::default();
-        let buf = sift_r3_rb_alloc(cx, size as usize, false, true, &mut eb).cast::<u8>();
-        if buf.is_null() {
-            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-        }
+        let buf = sift_r3_rb_alloc(cx, size as usize, false, true)?.cast::<u8>();
         sift_pg_base::guard::opt_slice_mut(buf, total as usize)
             .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         let dirty = buf.add((hdr_sz + cov_sz) as usize).cast::<u64>();

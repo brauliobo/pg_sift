@@ -27,24 +27,19 @@ pub unsafe fn sift_f2d_alloc_huge(
     cx: *mut HostMemCtx,
     bytes: usize,
     zero: bool,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
+) -> Result<*mut c_void, SiftError> {
     let mut r = StorageAccess {
         value: bytes as u64,
         ..StorageAccess::new(0, i32::from(zero), cx)
     };
-    unsafe { r.access_ctx_ptr(err) }
+    unsafe { r.access_ctx_ptr() }
 }
-pub unsafe fn sift_f2d_repalloc_huge(
-    p: *mut c_void,
-    bytes: usize,
-    err: *mut SiftErrBuf,
-) -> *mut c_void {
+pub unsafe fn sift_f2d_repalloc_huge(p: *mut c_void, bytes: usize) -> Result<*mut c_void, SiftError> {
     let mut r = StorageAccess {
         value: bytes as u64,
         ..StorageAccess::new(1, 0, p)
     };
-    unsafe { r.access_ctx_ptr(err) }
+    unsafe { r.access_ctx_ptr() }
 }
 pub fn sift_f2d_top_xact_mcxt() -> *mut HostMemCtx {
     stor_globals().relation.cast()
@@ -52,24 +47,22 @@ pub fn sift_f2d_top_xact_mcxt() -> *mut HostMemCtx {
 pub unsafe fn sift_f2d_mcxt_create(
     parent: *mut HostMemCtx,
     name: *const c_char,
-    err: *mut SiftErrBuf,
-) -> *mut HostMemCtx {
+) -> Result<*mut HostMemCtx, SiftError> {
     let mut r = StorageAccess {
         context: name.cast_mut().cast(),
         ..StorageAccess::new(2, 0, parent)
     };
-    unsafe { r.access_ptr(err) }
+    unsafe { r.access_ptr() }
 }
 pub unsafe fn sift_f2d_mcxt_create_exact(
     parent: *mut HostMemCtx,
     name: *const c_char,
-    err: *mut SiftErrBuf,
-) -> *mut HostMemCtx {
+) -> Result<*mut HostMemCtx, SiftError> {
     let mut r = StorageAccess {
         context: name.cast_mut().cast(),
         ..StorageAccess::new(2, 1, parent)
     };
-    unsafe { r.access_ptr(err) }
+    unsafe { r.access_ptr() }
 }
 pub unsafe fn sift_f2d_pglz_compress(src: *const c_char, slen: i32, dst: *mut c_char) -> i32 {
     let mut r = StorageMetadata {

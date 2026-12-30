@@ -501,7 +501,6 @@ unsafe fn collect_part(
             let p = { (*moves.pages.at(live_pos, false)?.cast::<MoveSlot>()).tid } as usize;
             let part_desc = (*moves.parts).parts.add(p);
             let mut deleted = false;
-            let _deb = SiftErrBuf::default();
             {
                 sift_cd_pg_move_deleted_try(
                     index,

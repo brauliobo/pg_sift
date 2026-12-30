@@ -12,8 +12,9 @@ pub unsafe extern "C" fn sift_f2_stage_cursor_open(
     p_8: *mut CStringInfoData,
 ) -> *mut CStageSliceCursor {
     unsafe {
-        pg_global::call_out(core::ptr::null_mut(), |out, eb| {
-            sift_r3_f2_stage_cursor_open(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, out, eb)
+        pg_global::result_out(core::ptr::null_mut(), |out| {
+            *out = sift_r3_f2_stage_cursor_open(p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8)?;
+            Ok(())
         })
     }
 }
@@ -28,11 +29,9 @@ pub unsafe fn sift_r3_f2_stage_cursor_open(
     spill_file: *mut sift_abi::HostBufFile,
     owns_file: bool,
     comp_scratch: *mut CStringInfoData,
-    out: *mut *mut CStageSliceCursor,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_status(err, || unsafe {
-        *out = stage_cursor_open_impl(
+) -> Result<*mut CStageSliceCursor, SiftError> {
+    unsafe {
+        stage_cursor_open_impl(
             merge_cx,
             slice,
             spec,
@@ -42,9 +41,8 @@ pub unsafe fn sift_r3_f2_stage_cursor_open(
             spill_file,
             owns_file,
             comp_scratch,
-        )?;
-        Ok(())
-    })
+        )
+    }
 }
 pub unsafe extern "C" fn sift_f2_stage_cursor_close(p_0: *mut CStageSliceCursor) {
     unsafe { sift_pg_base::pg::frame::global::result(|| sift_r3_f2_stage_cursor_close(p_0)) };
@@ -52,9 +50,7 @@ pub unsafe extern "C" fn sift_f2_stage_cursor_close(p_0: *mut CStageSliceCursor)
 pub unsafe fn sift_r3_f2_stage_cursor_close(
     cur: *mut CStageSliceCursor,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        run_status(err, || unsafe { stage_cursor_close_impl(cur) })
-    })
+    unsafe { stage_cursor_close_impl(cur) }
 }
 pub unsafe fn sift_r3_f2_stage_cursor_cmp_tail(
     a: &CStageSliceCursor,
@@ -141,33 +137,26 @@ pub unsafe fn sift_r3_f2_stage_cursor_emit(
     del_out: *mut CSliceStageDel,
     has_del_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        run_status(err, || unsafe {
-            stage_cursor_emit_impl(cur, dst_rb, del_out, has_del_out)
-        })
-    })
+    unsafe { stage_cursor_emit_impl(cur, dst_rb, del_out, has_del_out) }
 }
 pub unsafe extern "C" fn sift_f2_stage_cursor_advance(p_0: *mut CStageSliceCursor) -> bool {
     unsafe {
-        pg_global::call_out(false, |out, eb| {
-            sift_r3_f2_stage_cursor_advance(p_0, out, eb)
+        pg_global::result_out(false, |out| {
+            *out = sift_r3_f2_stage_cursor_advance(p_0)?;
+            Ok(())
         })
     }
 }
 pub unsafe fn sift_r3_f2_stage_cursor_advance(
     cur_ptr: *mut CStageSliceCursor,
-    ok_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_status(err, || unsafe {
+) -> Result<bool, SiftError> {
+    unsafe {
         let cur = &mut *cur_ptr;
         cur.row += 1;
         if cur.row < cur.chunk_nrows {
             cursor_set_key_prefix(cur);
-            *ok_out = true;
-            return Ok(());
+            return Ok(true);
         }
-        *ok_out = load_chunk(cur)?;
-        Ok(())
-    })
+        load_chunk(cur)
+    }
 }

@@ -4,7 +4,7 @@ use crate::f2::manifest::col_delta_idx::remap::{sift_cd_remap_by_new, sift_cd_re
 use crate::f2::storage::abi::base::{CGranuleDesc, CPendDelRec};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::codec::p1::fmix64;
-use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_free, status_from_eb};
+use crate::f2::storage::common::{corrupt_err, err_from_buf, scope_free};
 use crate::f2::storage::l0::del::pend::tid_block_bit;
 use crate::f2::storage::l0::delvec::{
     CDvImage, CDvMark, CXidHorizonCacheBuf, SIFT_H_ABORTED, SIFT_H_COMMITTED_OLD, SIFT_H_RUNNING,
@@ -654,13 +654,9 @@ pub(crate) unsafe fn sift_r3_del_locate_with_cs(
             *marks_out = ptr::null_mut();
             *out_n = 0;
         } else {
-            let mut eb = SiftErrBuf::default();
             let cx = sift_r3_mcxt_current();
             let bytes = mk.len() * core::mem::size_of::<CDvMark>();
-            let dst = sift_r3_rb_alloc(cx, bytes, false, true, &mut eb);
-            if dst.is_null() {
-                return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-            }
+            let dst = sift_r3_rb_alloc(cx, bytes, false, true)?;
             sift_pg_base::guard::write_slice(dst.cast::<CDvMark>(), mk.as_ref());
             *marks_out = dst.cast();
             *out_n = mk.len() as i32;

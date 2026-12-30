@@ -210,10 +210,9 @@ pub(crate) unsafe fn hyb_remap_chunk_try(
             let hx = &*hx_p;
             let inp = &*hx.in_parts.add(p as usize);
             let gd = &*inp.dir.add(g as usize);
-            let mut eb = sift_abi::SiftErrBuf::default();
-            let raw_rec =
-                sift_f2d_alloc_huge(ptr::null_mut(), gd.data_len as usize, false, &mut eb)
-                    .cast::<c_char>();
+            let raw_rec = sift_f2d_alloc_huge(ptr::null_mut(), gd.data_len as usize, false)
+                .unwrap_or(ptr::null_mut())
+                .cast::<c_char>();
             sift_part_read_granule_into(hx.rel, inp.part, g, want, gd, raw_rec);
             let v = sift_granule_open_part(hx.rel, inp.part, raw_rec, gd.data_len, gd);
             let nchunks = (*hx.spec).ncols + 1;

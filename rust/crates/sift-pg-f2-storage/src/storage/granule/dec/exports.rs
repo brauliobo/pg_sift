@@ -91,21 +91,6 @@ pub unsafe fn sift_r3_chunk_exc_mask(
         })
     }
 }
-pub(crate) unsafe fn sift_r3_cc_blob_open(
-    p: *const c_char,
-    avail: u32,
-    nvals: u32,
-    whole: *mut u32,
-    out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    let mut w = 0u32;
-    let cc = cc_blob_open_impl(p, avail, nvals, Some(&mut w))?;
-    unsafe {
-        sift_pg_base::guard::write_opt(whole, w);
-        *out = cc;
-    }
-    Ok(())
-}
 pub unsafe fn sift_r3_cc_blob_ints(
     p: *const c_char,
     avail: u32,

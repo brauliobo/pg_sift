@@ -170,7 +170,6 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 (*elem.add((k - npred) as usize)).col
             };
             let mut zp = ptr::null_mut();
-            let _zeb = SiftErrBuf::default();
             sift_f2d_pin_zones_try(index, pin.cast(), leaf, &mut zp)?;
             *zones.add(k as usize) = zp;
             if !zbl.is_null()
@@ -187,7 +186,6 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             for (leaf, &want) in leaves.iter().enumerate().take(part_ncols as usize) {
                 if want && (*zbl.add(leaf)).is_null() {
                     let mut zp = ptr::null_mut();
-                    let _zeb = SiftErrBuf::default();
                     sift_f2d_pin_zones_try(index, pin.cast(), leaf as c_int, &mut zp)?;
                     *zbl.add(leaf) = zp;
                 }
@@ -197,7 +195,6 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         prr.elem_dict_none = edn;
         for k in 0..(nelem as usize) {
             let mut none = false;
-            let _eb = SiftErrBuf::default();
             sift_f2d_elem_dict_none_try(index, part, elem.add(k), &mut none)?;
             *edn.add(k) = none;
         }
@@ -256,7 +253,6 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             sift_pg_base::guard::copy_opt(cf, pcf, npred.max(0) as usize);
             prr.part_cf = pcf;
             let mut cfilt_ok = false;
-            let _eb = SiftErrBuf::default();
             sift_f2d_part_cfilt_try(
                 index,
                 part,
@@ -275,7 +271,6 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 return Ok(());
             }
             let mut skip = ptr::null_mut();
-            let _skeb = SiftErrBuf::default();
             sift_f2d_skip_open_try(index, part, &mut skip)?;
             prr.skip = skip;
             if !skip.is_null() {
@@ -449,7 +444,6 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
             }
             if !zskip && nzt > 0 {
                 let schema = sift_f2d_col_rel_schema(index);
-                let _eb = SiftErrBuf::default();
                 sift_f2d_prune_exclude_part_try(
                     index,
                     zt.cast(),
@@ -486,7 +480,6 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
                     let no_nulls = !zk.is_null() && (*zk.add(at as usize)).nnull == 0;
                     let mut kind: c_int = 0;
                     let mut res: c_int = 0;
-                    let _eb = SiftErrBuf::default();
                     sift_f2d_skip_probe_kind_try(
                         index, part, skip, sqk, at, no_nulls, &mut kind, &mut res,
                     )?;

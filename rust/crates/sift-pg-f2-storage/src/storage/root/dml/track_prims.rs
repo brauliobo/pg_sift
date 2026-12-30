@@ -14,7 +14,7 @@ use sift_abi::pg::{FROZEN_XID, USECS_PER_SEC};
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
-use sift_pg_base::guard::{call_host, host_out};
+use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 
 #[inline]
@@ -276,9 +276,7 @@ pub(super) unsafe fn trk_seal_step(
                     );
                     return Ok(SIFT_MSTEP_DONE);
                 }
-                call_host(|err| {
-                    crate::f2::storage::root::dml::write::track_probe_heap_try(index, heap, err)
-                })?;
+                crate::f2::storage::root::dml::write::track_probe_heap_try(index, heap)?;
                 trk_set_heard(index, true, w.id, 0, true)?;
             } else {
                 trk_set_heard(index, true, w.id, m.track_xid, m.track_xid == 0)?;

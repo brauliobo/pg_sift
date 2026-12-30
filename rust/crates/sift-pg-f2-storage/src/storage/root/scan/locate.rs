@@ -212,10 +212,8 @@ unsafe fn build_tid_index(
         let np = usize::try_from(v.npartitions).unwrap_or(0);
         let mut partitions = Vec::with_capacity(np);
         let mut raw = Vec::new();
-        let mut eb = SiftErrBuf::default();
         for i in 0..np {
-            let st = sift_f2_pg_check_interrupts_try(&mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try())?;
             let e = &*v.partitions.add(i);
             partitions.push((e.part_id, e.manifest_gen));
             let pl = &*v.partlists.add(i);
@@ -388,17 +386,9 @@ pub unsafe fn locate_checked_packed_res(
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut pins = ptr::null_mut();
-        let mut ceb = SiftErrBuf::default();
-        crate::f2::storage::common::check_eb(
-            sift_f2s3_chk_mcxt_create_try(c"sift f2 visit".as_ptr(), &mut pins, &mut ceb),
-            &ceb,
-        )?;
+        sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift f2 visit".as_ptr(), &mut pins))?;
         let res = (|| -> Result<bool, SiftError> {
-            let mut staged = false;
-            crate::f2::storage::common::check_eb(
-                sift_f2s3_loc_stage_flush_if_try(rel, tid, &mut staged, &mut ceb),
-                &ceb,
-            )?;
+            let staged = sift_f2s3_loc_stage_flush_if_try(rel, tid)?;
             let pk = if staged { ptr::null_mut() } else { packed };
             let mut found = false;
             sift_f2s3_loc_point_try(

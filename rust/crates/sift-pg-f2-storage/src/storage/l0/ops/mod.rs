@@ -25,7 +25,8 @@ pub use href::*;
 pub use href_fetch::*;
 pub use shard_dir::*;
 pub use sift_abi::range::SIFT_BOUND_TID_MAX;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
+use sift_host::SiftError;
 pub use slab::*;
 pub use slab_flush::*;
 pub use stage::*;
@@ -181,23 +182,16 @@ pub unsafe fn sift_r3_l0_rowbuf_free(rb: *mut crate::f2::storage::l0::rowbuf_sor
 pub unsafe fn sift_r3_l0_rowbuf_drop_at_try(
     rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     idx: c_int,
-    _err: &mut SiftErrBuf,
-) -> SiftStatus {
+) {
     unsafe { crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_at(rb, idx) };
-    SiftStatus::Ok
 }
 #[inline]
 pub unsafe fn sift_r3_l0_rowbuf_drop_if_try(
     rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     pred: crate::f2::storage::l0::rowbuf_reorder::SiftRowDrop,
     arg: *mut c_void,
-    out: &mut c_int,
-    _err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        *out = crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_if(rb, Some(pred), arg);
-    }
-    SiftStatus::Ok
+) -> c_int {
+    unsafe { crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_drop_if(rb, Some(pred), arg) }
 }
 pub use crate::f2::storage::codec::p1::sift_r3_p1_mem_release_os as sift_r3_l0_mem_release_os;
 #[inline]
@@ -229,16 +223,13 @@ pub unsafe fn sift_r3_l0_manifest_find_key_try(
     rel: *mut HostRel,
     key_lo: *const u8,
     entry_buf: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            crate::f2::storage::l0::del::sift_r3_del_manifest_find_key_try(
-                rel,
-                key_lo,
-                entry_buf.cast(),
-            )
-        })
+        crate::f2::storage::l0::del::sift_r3_del_manifest_find_key_try(
+            rel,
+            key_lo,
+            entry_buf.cast(),
+        )
     }
 }
 pub use crate::f2::storage::l0::ops::pg::l0::{
@@ -249,7 +240,7 @@ pub use crate::f2::storage::l0::ops::pg::l0::{
     sift_r3_l0_hot_table_hot, sift_r3_l0_hot_table_try_c, sift_r3_l0_hot_test_fatal_try,
     sift_r3_l0_hot_write_batches_try, sift_r3_l0_hot_write_refs_try,
     sift_r3_l0_manifest_lock_part_try, sift_r3_l0_manifest_route_check_try,
-    sift_r3_l0_manifest_route_try, sift_r3_l0_note_slab_flush, sift_r3_l0_pace_pay_try,
+    sift_r3_l0_manifest_route_try, sift_r3_l0_note_slab_flush,
     sift_r3_l0_part_lock_acquire_try, sift_r3_l0_part_tail_read_try,
     sift_r3_l0_part_tail_widen_bounds_try, sift_r3_l0_phase_visit, sift_r3_l0_post_flush_try,
     sift_r3_l0_rowbuf_new_try, sift_r3_l0_slab_flush_at_prep_try, sift_r3_l0_spool_close,
@@ -333,22 +324,17 @@ pub(crate) unsafe fn sift_r3_l0_slab_is_href_try(
     rel: *mut HostRel,
     part_id: u64,
     head: u32,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     #[cfg(feature = "testing")]
     {
-        unsafe {
-            sift_pg_base::guard::run_ffi(err, || {
-                href_fetch::sift_r3_l0_slab_is_href(rel, part_id, head, out)
-            })
-        }
+        let mut out = false;
+        unsafe { href_fetch::sift_r3_l0_slab_is_href(rel, part_id, head, &mut out)? };
+        Ok(out)
     }
     #[cfg(not(feature = "testing"))]
     {
-        let _ = (rel, part_id, head, err);
-        *out = false;
-        SiftStatus::Ok
+        let _ = (rel, part_id, head);
+        Ok(false)
     }
 }
 
@@ -359,9 +345,7 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     head: u32,
     started: *const u64,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
     use crate::f2::storage::codec::p1::{sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os};
     use crate::f2::storage::l0::delvec::sift_r3_dv_alloc_scratch_cx;
@@ -369,76 +353,65 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
     use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete;
     unsafe {
         let cur = sift_r3_mcxt_current();
-        let cx = sift_r3_dv_alloc_scratch_cx(cur, c"sift l0 slab flush".as_ptr(), err);
-        if cx.is_null() {
-            return SiftStatus::ErrOom;
-        }
+        let cx = sift_r3_dv_alloc_scratch_cx(cur, c"sift l0 slab flush".as_ptr())?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-        let mut rb = core::ptr::null_mut();
-        let mut st = sift_r3_rowbuf_new_named(spec.cast(), c"sift rowbuf".as_ptr(), &mut rb, err);
-        if st == SiftStatus::Ok {
-            let mut pages = core::ptr::null_mut();
-            let mut npages: c_int = 0;
-            let mut is_href = false;
-            st = slab::sift_r3_l0_slab_read_full(
-                rel,
-                part_id,
-                head,
-                rb.cast(),
-                spec,
-                core::ptr::null_mut(),
-                slab::SiftR3L0SlabReadFullArgs {
-                    tid: 0,
-                    want_cols: core::ptr::null(),
-                    pages: &mut pages,
-                    npages: &mut npages,
-                    out: &mut is_href,
-                    err,
-                },
-            );
-            if st == SiftStatus::Ok {
-                st = sift_pg_base::guard::run_ffi(err, || {
-                    slab::sift_r3_l0_slab_publish(
+        let res = (|| -> Result<bool, SiftError> {
+            let mut rb = core::ptr::null_mut();
+            sift_pg_base::host_result!(sift_r3_rowbuf_new_named(
+                spec.cast(),
+                c"sift rowbuf".as_ptr(),
+                &mut rb
+            ))?;
+            let inner = (|| -> Result<bool, SiftError> {
+                let mut pages = core::ptr::null_mut();
+                let mut npages: c_int = 0;
+                let mut is_href = false;
+                sift_pg_base::guard::call_host(|err| {
+                    slab::sift_r3_l0_slab_read_full(
                         rel,
                         part_id,
-                        key_lo,
-                        spec,
+                        head,
                         rb.cast(),
-                        pages,
-                        npages,
-                        started,
-                        out,
+                        spec,
+                        core::ptr::null_mut(),
+                        slab::SiftR3L0SlabReadFullArgs {
+                            tid: 0,
+                            want_cols: core::ptr::null(),
+                            pages: &mut pages,
+                            npages: &mut npages,
+                            out: &mut is_href,
+                            err,
+                        },
                     )
-                });
-            }
+                })?;
+                let mut out = false;
+                slab::sift_r3_l0_slab_publish(
+                    rel, part_id, key_lo, spec, rb.cast(), pages, npages, started, &mut out,
+                )?;
+                Ok(out)
+            })();
             sift_r3_l0_rowbuf_free(rb.cast());
-        }
+            inner
+        })();
         let freed = sift_r3_p1_ctx_mem_allocated(cx.cast());
         drop(_mcxt);
         sift_r3_rb_ctx_delete(cx.cast());
         sift_r3_p1_mem_release_os(freed);
-        st
+        res
     }
 }
 pub(crate) unsafe fn sift_r3_l0_hot_test_draining_try(
     rel: *mut HostRel,
     part_id: u64,
     anchor: u32,
-    out: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<u32, SiftError> {
     let mut hbuf = crate::f2::storage::l0::ops::pg::href_io::CHrefIo::zeroed();
     unsafe {
         href_fetch::sift_r3_l0h_href_io_init(&raw mut hbuf, rel, part_id as u32);
         let io_ptr = &raw const hbuf.io;
         let mut dir = crate::f2::storage::l0::uniq::CL0ShardDirData::default();
-        let st = sift_pg_base::guard::run_ffi(err, || {
-            shard_dir::sift_r3_l0_dir_read(io_ptr, anchor, &mut dir)
-        });
-        if st == SiftStatus::Ok {
-            *out = dir.draining_slab_blk;
-        }
-        st
+        shard_dir::sift_r3_l0_dir_read(io_ptr, anchor, &mut dir)?;
+        Ok(dir.draining_slab_blk)
     }
 }
 #[inline]

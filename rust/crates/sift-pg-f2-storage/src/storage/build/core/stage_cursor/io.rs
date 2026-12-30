@@ -81,12 +81,7 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
                     core::ptr::from_ref(cur).cast(),
                 ));
                 if !cur.scratch_buf.is_null() {
-                    let mut eb = SiftErrBuf::default();
-                    let q = sift_r3_rb_repalloc_huge(cur.scratch_buf.cast(), new_cap, &mut eb);
-                    if q.is_null() {
-                        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-                    }
-                    q.cast::<c_char>()
+                    sift_r3_rb_repalloc_huge(cur.scratch_buf.cast(), new_cap)?.cast::<c_char>()
                 } else {
                     scope_alloc_huge(new_cap)?.cast::<c_char>()
                 }
@@ -247,11 +242,7 @@ pub(crate) unsafe fn stage_cursor_open_impl(
             }
         } else {
             sift_r3_st_stats_add(STAT_BUF_FILE_SEEKS, 1);
-            let mut eb = SiftErrBuf::default();
-            check_host(
-                sift_host_buffile_seek(spill_file, sl.fileno, sl.offset, 0, &mut eb),
-                &eb,
-            )?;
+            sift_pg_base::host_result!(sift_host_buffile_seek(spill_file, sl.fileno, sl.offset, 0))?;
             if !owns_file {
                 (cur.next_fileno, cur.next_offset) = sift_r3_stage_buffile_tell(spill_file)?;
             }

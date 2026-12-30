@@ -5,7 +5,6 @@ use crate::f2::storage::abi::consts::SIFT_L0_TABLE_HOT_OFF;
 use crate::f2::storage::build::bl::{
     BuildRuntime, StageRows, bl_dsm_fail, bl_phase_visit, sift_rs_l0_apply_page,
 };
-use crate::f2::storage::build::du::unit_to_status;
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::ops::href_fetch::sift_r3_l0h_href_io_init;
 use crate::f2::storage::l0::ops::pg::slab::CHrefIo;
@@ -337,28 +336,24 @@ pub unsafe fn sift_r3_l0_cdi_restore_updates_try(
 pub unsafe fn sift_r3_l0_part_tail_read_try(
     rel: *mut HostRel,
     entry: *const SiftPartitionEntry,
-    l0_head_out: *mut u32,
-    bounds_out: *mut CL0Bounds,
+    l0_head_out: &mut u32,
+    bounds_out: &mut CL0Bounds,
     tv_buf: *mut CSiftPartTailView,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        let res = part_tail_read_inner(
+        let tv = &mut *tv_buf.cast::<CSiftPartTailView>();
+        part_tail_read_inner(
             rel,
             &*entry.cast::<sift_f2_manifest::SiftPartitionEntry>(),
-            &mut *tv_buf.cast::<CSiftPartTailView>(),
+            tv,
+        )?;
+        *l0_head_out = tv.l0_head;
+        sift_pg_base::guard::copy_opt(
+            (&raw const tv.l0_bounds).cast::<u8>(),
+            core::ptr::from_mut(bounds_out).cast::<u8>(),
+            size_of::<CL0Bounds>(),
         );
-        if res.is_ok() {
-            let tv = &*tv_buf.cast::<CSiftPartTailView>();
-
-            *l0_head_out = tv.l0_head;
-            sift_pg_base::guard::copy_opt(
-                (&raw const tv.l0_bounds).cast::<u8>(),
-                bounds_out.cast::<u8>(),
-                size_of::<CL0Bounds>(),
-            );
-        }
-        unit_to_status(res, err)
+        Ok(())
     }
 }
 pub unsafe fn sift_r3_l0_part_lock_acquire_try(
@@ -366,11 +361,9 @@ pub unsafe fn sift_r3_l0_part_lock_acquire_try(
     part_id: u64,
     kind: c_int,
     nowait: bool,
-    got_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     let k = if kind == 0 { 20986 } else { 20987 }; // SIFT_PART_CHANGE=0x51FA, SIFT_PART_FLUSH=0x51FB
-    unsafe {
+    sift_pg_base::guard::host_out(false, |got_out, err| unsafe {
         crate::host::sift_rs_r3_part_lock_acquire(
             rel,
             part_id as u32,
@@ -380,7 +373,7 @@ pub unsafe fn sift_r3_l0_part_lock_acquire_try(
             got_out,
             err,
         )
-    }
+    })
 }
 pub unsafe fn sift_r3_l0_slab_flush_at_prep_try(
     rel: *mut HostRel,
@@ -396,11 +389,10 @@ pub unsafe fn sift_r3_l0_slab_flush_at_prep_try(
 }
 pub unsafe fn sift_r3_l0_manifest_lock_part_try(
     rel: *mut HostRel,
-    part_id: *mut u64,
+    part_id: &mut u64,
     key_lo: &mut *const u8,
     entry_buf: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let mut r = StageRows {
             kind: 1,
@@ -411,12 +403,10 @@ pub unsafe fn sift_r3_l0_manifest_lock_part_try(
             page: entry_buf,
             ..StageRows::default()
         };
-        let st = r.append(err);
-        if st == SiftStatus::Ok {
-            *part_id = r.value;
-            *key_lo = r.rows.cast();
-        }
-        st
+        r.append_result()?;
+        *part_id = r.value;
+        *key_lo = r.rows.cast();
+        Ok(())
     }
 }
 pub unsafe fn sift_r3_l0_note_slab_flush(href: bool) {
@@ -429,12 +419,15 @@ pub unsafe fn sift_r3_l0_note_slab_flush(href: bool) {
     unsafe { r.inspect() };
 }
 pub unsafe fn sift_r3_l0_pace_pay_try(err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe { crate::guard::run_ffi(err, || pace_pay()) }
+}
+pub(crate) unsafe fn pace_pay() -> Result<(), SiftError> {
     let mut r = StageRows {
         kind: 2,
         mode: 1,
         ..Default::default()
     };
-    unsafe { r.append(err) }
+    unsafe { r.append_result() }
 }
 pub unsafe fn sift_r3_l0_post_flush_try(
     rel: *mut HostRel,
@@ -452,9 +445,7 @@ pub unsafe fn sift_r3_l0_manifest_route_check_try(
     key_lo: *const u8,
     key_hi: *const u8,
     entry_buf: *mut c_void,
-    ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     let mut r = StageRows {
         rows: key_lo.cast_mut().cast(),
         ..StageRows::new(1, 2, rel)
@@ -462,11 +453,8 @@ pub unsafe fn sift_r3_l0_manifest_route_check_try(
     r.value = part_id;
     r.page = key_hi.cast_mut().cast();
     r.buffer = entry_buf;
-    let st = unsafe { r.append(err) };
-    if st == SiftStatus::Ok {
-        *ok_out = r.result_code != 0;
-    }
-    st
+    unsafe { r.append_result()? };
+    Ok(r.result_code != 0)
 }
 pub unsafe fn sift_r3_l0_part_tail_widen_bounds_try(
     rel: *mut HostRel,

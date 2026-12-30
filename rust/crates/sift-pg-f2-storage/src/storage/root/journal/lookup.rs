@@ -11,12 +11,12 @@ use super::prims::{
     sift_jrnl_memo_valid,
 };
 use super::{hold_edit_impl, journal_on_impl, unaffected_impl, walk_edits_rust};
-use crate::f2::storage::common::{check_eb, copy_slice_to_pg, pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::common::{copy_slice_to_pg, pg_rs_call, pg_rs_call_out};
 use crate::guard::run_ffi;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_f2_wire::key_journal::dirty::{
     DirtyCollector, JournalMapSpec, MAP_SPECS_MAX, MapSpecMemo, MapSpecSet, capture_map_mode,
     classify_map_edit, make_kind, spec_key_mask,
@@ -46,14 +46,10 @@ unsafe fn tuple_map_hash(
 unsafe fn map_specs(heap: *mut HostRel, index_oid: u32) -> Result<MapSpecSet, SiftError> {
     unsafe {
         sift_f2s3_jrnl_visit(17, 1);
-        let mut eb = SiftErrBuf::default();
         let mut gen_val = 0u64;
-        check_eb(sift_jrnl_memo_begin(true, &mut gen_val, &mut eb), &eb)?;
+        sift_pg_base::host_result!(sift_jrnl_memo_begin(true, &mut gen_val))?;
         let mut meta = CJrnlRelMeta::default();
-        check_eb(
-            sift_f2s3_jrnl_rel_meta_try(heap, ptr::null_mut(), false, &mut meta, &mut eb),
-            &eb,
-        )?;
+        sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(heap, ptr::null_mut(), false, &mut meta))?;
         let heap_oid = meta.relid;
         if let Some(set) = MAP_SPEC_MEMO.with(|m| m.borrow().get(heap_oid, index_oid, gen_val)) {
             return Ok(set);
@@ -111,7 +107,6 @@ unsafe fn capture_maps(
         if set.n == 0 {
             return Ok((0, 0, false));
         }
-        let _eb = SiftErrBuf::default();
         for spec in set.as_slice() {
             let km = spec_key_mask(spec);
             let mode = capture_map_mode(!old.is_null(), !repl.is_null(), attrs, km) as u8;
@@ -163,18 +158,14 @@ pub(crate) unsafe fn journal_ended_inner(
     replacement: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut ceb = SiftErrBuf::default();
         let mut attrs = u64::MAX;
         if !replacement.is_null() {
             sift_f2s3_jrnl_visit(2, 1);
-            let st = sift_f2s3_jrnl_changed_attrs_try(
+            sift_pg_base::host_result!(sift_f2s3_jrnl_changed_attrs_try(
                 heap,
                 old.cast(),
                 replacement.cast(),
-                &mut attrs,
-                &mut ceb,
-            );
-            sift_pg_base::pg::error::check_status(st, &ceb)?;
+                &mut attrs))?;
         }
         let mut old_null = false;
         let mut old_ok = false;
@@ -183,7 +174,7 @@ pub(crate) unsafe fn journal_ended_inner(
         let mut new_ok = false;
         let mut new_k = 0i64;
         let mut tid = 0u64;
-        let st = sift_f2s3_jrnl_ended_keys_try(
+        sift_pg_base::host_result!(sift_f2s3_jrnl_ended_keys_try(
             heap,
             old.cast(),
             replacement.cast(),
@@ -195,10 +186,7 @@ pub(crate) unsafe fn journal_ended_inner(
             &mut new_null,
             &mut new_ok,
             &mut new_k,
-            &mut tid,
-            &mut ceb,
-        );
-        sift_pg_base::pg::error::check_status(st, &ceb)?;
+            &mut tid))?;
         let (tag, spec64, map_complete) = capture_maps(heap, index_oid, old, replacement, attrs)?;
         let op = if !replacement.is_null() {
             SIFT_KJ_ACT_UPDATE
@@ -279,11 +267,8 @@ pub unsafe extern "C" fn sift_f2_journal_added(
                 if !journal_on_impl(index)? {
                     return Ok(());
                 }
-                let mut ceb = SiftErrBuf::default();
                 let mut meta = CJrnlRelMeta::default();
-                let st =
-                    sift_f2s3_jrnl_rel_meta_try(ptr::null_mut(), index, false, &mut meta, &mut ceb);
-                sift_pg_base::pg::error::check_status(st, &ceb)?;
+                sift_pg_base::host_result!(sift_f2s3_jrnl_rel_meta_try(ptr::null_mut(), index, false, &mut meta))?;
                 let index_oid = meta.relid;
                 let id = resolve_identity(heap, index, 0, true)?;
                 let key_att = if id.status == SIFT_JID_OK {

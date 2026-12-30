@@ -489,17 +489,14 @@ pub unsafe fn sift_hybrid_tid_hash_single_pass(
                 );
                 let mut b = CTidHashBuild::default();
                 sift_tid_hash_build_begin(&mut b, nrows, ng, len);
-                let mut eb = SiftErrBuf::default();
                 for (g, og) in cgrs.iter().enumerate() {
                     let (tids, owned) = if !og.tids.is_null() {
                         (og.tids, false)
                     } else {
                         let hin = &cins[usize::from(og.src_part)];
                         let mut tp = ptr::null_mut();
-                        let st = sift_f2d_part_read_tids_try(
-                            h.rel, hin.part, hin.dir, og.src_g, &mut tp, &mut eb,
-                        );
-                        sift_pg_base::pg::error::check_status(st, &eb)?;
+                        sift_pg_base::host_result!(sift_f2d_part_read_tids_try(
+                            h.rel, hin.part, hin.dir, og.src_g, &mut tp))?;
                         (tp, true)
                     };
                     sift_tid_hash_build_add(&mut b, tids, u32::from(cdir[g].nrows));

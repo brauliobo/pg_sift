@@ -4,7 +4,6 @@ use crate::f2::storage::abi::granule::CGranuleView;
 use crate::f2::storage::abi::granule_gp::tier_is_cold;
 use crate::f2::storage::granule::core::{sift_rs_granule_ints, sift_rs_granule_tids_head};
 use core::ffi::c_int;
-use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 
 fn try_morton_cluster(
@@ -237,7 +236,6 @@ fn granule_key_range_impl(
         out.hi.fill(0);
         out.phi.fill(0);
         let mut tids = vec![0u64; n.max(1)];
-        let mut eb = SiftErrBuf::default();
         sift_rs_granule_tids_head(v, n as i32, tids.as_mut_ptr())?;
         let mut ints: [Vec<i64>; SIFT_KEY_ORDER_MAX] = Default::default();
         let mut nulls: [Vec<bool>; SIFT_KEY_ORDER_MAX] = Default::default();
@@ -245,10 +243,9 @@ fn granule_key_range_impl(
             let mut iv = vec![0i64; n.max(1)];
             let mut nv = vec![false; n.max(1)];
             let col = i32::from(*spec.sort_cols.add(k));
-            let st2 = crate::guard::run_ffi(&mut eb, || {
+            (|| {
                 sift_rs_granule_ints(v, col, iv.as_mut_ptr(), nv.as_mut_ptr())
-            });
-            sift_pg_base::pg::error::check_status(st2, &eb)?;
+            })()?;
             ints[k] = iv;
             nulls[k] = nv;
         }

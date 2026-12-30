@@ -1,5 +1,5 @@
 use crate::f2::storage::common::{
-    err_from_buf, raw_slice, raw_slice_mut, scope_free, status_from_eb,
+    raw_slice, raw_slice_mut, scope_free,
 };
 use crate::f2::storage::l0::ops::{
     CL0Bounds, CStageBy, CStagePart, SIFT_BOUND_BYTES, SIFT_BOUND_TID_MAX, SIFT_STAGE_HEAP_REFS,
@@ -16,7 +16,7 @@ use crate::f2::storage::l0::ops::{
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, HostTransactionStage, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostTransactionStage};
 use sift_f2_l0::l0_stage_algo::{stage_part_htab_cap, stage_part_htab_fill, stage_part_htab_find};
 use sift_host::SiftError;
 use sift_pg_base::pg::PgMcxtGuard;
@@ -49,12 +49,7 @@ fn part_htab_rebuild(st: *mut HostTransactionStage) -> Result<(), SiftError> {
         }
         let cap = stage_part_htab_cap(nparts);
         let mask = cap - 1;
-        let mut eb = SiftErrBuf::default();
-        let ht =
-            sift_r3_rb_alloc(st_cx(st), (cap as usize) * 4, true, false, &mut eb).cast::<u32>();
-        if ht.is_null() {
-            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-        }
+        let ht = sift_r3_rb_alloc(st_cx(st), (cap as usize) * 4, true, false)?.cast::<u32>();
         *slot = ht;
         *st_part_htab_mask_mut(st) = mask;
         let ht_s = raw_slice_mut(ht, cap as usize);
@@ -227,7 +222,6 @@ pub unsafe fn sift_r3_stage_part_trim_tail(
     p: &mut CStagePart,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         while rb_n(p.rb) > 0
             && p.ndropped > 0
             && sift_r3_l0_bms_is_member(p.dropped, rb_n(p.rb) - 1)
@@ -236,8 +230,7 @@ pub unsafe fn sift_r3_stage_part_trim_tail(
             p.dropped = sift_r3_l0_bms_del_member(p.dropped, last).cast();
             p.ndropped -= 1;
             *st_ndropped_mut(st) -= 1;
-            let rc = sift_r3_l0_rowbuf_drop_at_try(p.rb, last, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_r3_l0_rowbuf_drop_at_try(p.rb, last);
         }
         Ok(())
     }
@@ -292,15 +285,7 @@ pub unsafe fn sift_r3_stage_forget_prefix(
         if n == 0 {
             return Ok(());
         }
-        let _dummy = sift_pg_base::guard::host_out(0, |output, eb| {
-            sift_r3_l0_rowbuf_drop_if_try(
-                (*p_ptr).rb,
-                prefix_row_cb,
-                (&raw mut n).cast(),
-                output,
-                eb,
-            )
-        })?;
+        let _ = sift_r3_l0_rowbuf_drop_if_try((*p_ptr).rb, prefix_row_cb, (&raw mut n).cast());
         sift_stage_part_changed(st, p_ptr);
         sift_stage_tid_invalidate(st);
         Ok(())
@@ -326,16 +311,11 @@ pub unsafe fn sift_r3_stage_cancel_staged(
         let mut cancelled: c_int = 0;
         for i in 0..nparts {
             let p = parts.add(i);
-            let drop_n = sift_pg_base::guard::host_out(0, |output, eb| {
-                sift_r3_l0_rowbuf_drop_if_try(
-                    (*p).rb,
-                    cancel_row_cb,
-                    (&raw mut ctx).cast(),
-                    output,
-                    eb,
-                )
-            })?;
-            cancelled += drop_n;
+            cancelled += sift_r3_l0_rowbuf_drop_if_try(
+                (*p).rb,
+                cancel_row_cb,
+                (&raw mut ctx).cast(),
+            );
             sift_stage_part_changed(st, p);
         }
         if cancelled == 0 {

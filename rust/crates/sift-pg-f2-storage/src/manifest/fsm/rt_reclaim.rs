@@ -621,9 +621,7 @@ pub(crate) fn queue_new_head_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
     Ok(())
 }
 pub(crate) fn release_room_inner(rel: *mut sift_abi::HostRel, n: c_int) -> Result<bool, SiftError> {
-    let mut room = false;
-    unsafe { sift_rs_fsm_release_room(rel, n, &mut room) }?;
-    Ok(room)
+    unsafe { sift_rs_fsm_release_room(rel, n) }
 }
 pub(crate) fn release_mvcc_in_inner(
     rel: *mut sift_abi::HostRel,

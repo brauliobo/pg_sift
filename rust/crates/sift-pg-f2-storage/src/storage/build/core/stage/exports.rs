@@ -17,12 +17,9 @@ pub unsafe fn sift_r3_f2_stage_begin(
     slots: *mut CStageWorkerSlot,
     shared_pool_used: *mut u64,
     stats: *mut sift_abi::handles::SiftAggScanStats,
-    out: &mut *mut CF2Stage,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_status(err, || unsafe {
+) -> Result<*mut CF2Stage, SiftError> {
+    unsafe {
         sift_r3_st_phase_visit(8);
-        let mut eb = SiftErrBuf::default();
         let cur_cx = sift_r3_mcxt_current();
         let cx = bs_allocset_create(cur_cx, c"sift f2 stage".as_ptr())?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
@@ -39,11 +36,7 @@ pub unsafe fn sift_r3_f2_stage_begin(
                 st.epoch_rows = epoch_window_rows(spec, budget);
             }
             let nkeys = sift_r3_st_index_nkeys(index);
-            let mut umatches = false;
-            check_host(
-                sift_r3_st_unique_order_matches_try(index, f, &mut umatches, &mut eb),
-                &eb,
-            )?;
+            let umatches = sift_r3_st_unique_order_matches_try(index, f)?;
             if umatches {
                 st.key_spec.ncols = nkeys;
                 st.key_spec.kinds = st.key_kinds.as_ptr();
@@ -135,9 +128,8 @@ pub unsafe fn sift_r3_f2_stage_begin(
             Ok(st_ptr)
         })();
         drop(_mcxt);
-        *out = res?;
-        Ok(())
-    })
+        res
+    }
 }
 pub unsafe fn sift_r3_f2_stage_work_full(st: *const CF2Stage, rb: *const CRowBuf) -> bool {
     unsafe { stage_rowbuf_used(&*rb) >= ((*st).work_cap as u64) || sift_r3_st_rowbuf_at_cap(rb, 0) }
@@ -164,9 +156,8 @@ pub unsafe fn sift_r3_f2_stage_claim_order(st: &CF2Stage, order: *mut u32, rem: 
 pub unsafe fn sift_r3_f2_stage_plan_claims(
     st: *const CF2Stage,
     claims: *mut CStageClaims,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_status(err, || unsafe {
+) -> Result<(), SiftError> {
+    unsafe {
         let s = &*st;
         let cl = &mut *claims;
         let dp = sift_r3_bs_dsa_alloc_try(s.dsa, (s.nparts as usize) * 4)?;
@@ -180,7 +171,7 @@ pub unsafe fn sift_r3_f2_stage_plan_claims(
         sift_r3_st_stats_first_claim(s, *order as u64);
         cl.order = dp;
         Ok(())
-    })
+    }
 }
 pub unsafe extern "C" fn sift_f2_stage_flush_work(
     p_0: *mut CF2Stage,
@@ -198,38 +189,29 @@ pub unsafe fn sift_r3_f2_stage_flush_work(
     ended: *const CPendDelRec,
     nended: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        run_status(err, || unsafe {
-            let st = &mut *st_ptr;
-            let rb = &*rb_ptr;
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx);
-            let res = (|| -> Result<(), SiftError> {
-                if rb.n == 0 {
-                    return Ok(());
-                }
-                let mut eb = SiftErrBuf::default();
-                if !st.p1.is_null() {
-                    sift_r3_p1_summary_observe_rowbuf(st.p1.cast(), rb_ptr)?;
-                }
-                if rb.n > st.perm_cap {
-                    let bytes = ((rb.max as usize) + (st.epoch_rows as usize)) * 4;
-                    let p = if !st.perm.is_null() {
-                        let q = sift_host_realloc(st.perm.cast(), ptr::null_mut(), bytes, &mut eb);
-                        if q.is_null() {
-                            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-                        }
-                        q.cast::<c_int>()
-                    } else {
-                        scope_alloc(bytes, false)?.cast::<c_int>()
-                    };
-                    st.perm = p;
-                    st.perm_cap = rb.max;
-                }
-                let spec = f2rel_spec(st.f);
-                check_host(
-                    sift_r3_st_rowbuf_sort_perm_try(rb_ptr, spec, st.perm, &mut eb),
-                    &eb,
-                )?;
+    unsafe {
+        let st = &mut *st_ptr;
+        let rb = &*rb_ptr;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx);
+        let res = (|| -> Result<(), SiftError> {
+            if rb.n == 0 {
+                return Ok(());
+            }
+            if !st.p1.is_null() {
+                sift_r3_p1_summary_observe_rowbuf(st.p1.cast(), rb_ptr)?;
+            }
+            if rb.n > st.perm_cap {
+                let bytes = ((rb.max as usize) + (st.epoch_rows as usize)) * 4;
+                let p = if !st.perm.is_null() {
+                    crate::f2::storage::common::host_realloc(st.perm.cast(), bytes)?.cast::<c_int>()
+                } else {
+                    scope_alloc(bytes, false)?.cast::<c_int>()
+                };
+                st.perm = p;
+                st.perm_cap = rb.max;
+            }
+            let spec = f2rel_spec(st.f);
+            sift_r3_st_rowbuf_sort_perm_try(rb_ptr, spec, st.perm);
                 let epoch_perm = if st.epoch_rows > 0 {
                     st.perm.add(st.perm_cap as usize)
                 } else {
@@ -267,7 +249,7 @@ pub unsafe fn sift_r3_f2_stage_flush_work(
                         };
                         for lo in (cur_lo..hi).step_by(step) {
                             let n = (hi - lo).min(step as c_int);
-                            check_host(sift_host_check_interrupts(&mut eb), &eb)?;
+                            sift_pg_base::pg::check_interrupts()?;
                             store_run(st, rb, &dh, p, lo, n, epoch_perm)?;
                         }
                         cur_lo = cur_lo.max(hi);
@@ -279,16 +261,12 @@ pub unsafe fn sift_r3_f2_stage_flush_work(
                 }
                 flush_res
             })();
-            drop(_mcxt);
-            res
-        })
-    })
+        drop(_mcxt);
+        res
+    }
 }
-pub unsafe fn sift_r3_f2_stage_scan_done(
-    st_ptr: *mut CF2Stage,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_status(err, || unsafe {
+pub unsafe fn sift_r3_f2_stage_scan_done(st_ptr: *mut CF2Stage) -> Result<(), SiftError> {
+    unsafe {
         crate::f2::storage::build::core::stage_abi::sift_r3_st_phase_visit(2);
         let st = &mut *st_ptr;
         if !st.perm.is_null() {
@@ -346,7 +324,7 @@ pub unsafe fn sift_r3_f2_stage_scan_done(
             }
         }
         Ok(())
-    })
+    }
 }
 pub unsafe fn sift_r3_f2_stage_set_shared_codecs(st_ptr: *mut CF2Stage, sc: *mut c_void) {
     unsafe {
@@ -398,21 +376,17 @@ pub unsafe extern "C" fn sift_stage_next(
     p_1: *mut CStageSliceIter,
 ) -> *const CStageSlice {
     unsafe {
-        pg_global::call_out(core::ptr::null(), |out, eb| {
-            sift_r3_stage_next(p_0, p_1, out, eb)
+        pg_global::result_out(core::ptr::null(), |out| {
+            *out = sift_r3_stage_next(p_0, p_1)?;
+            Ok(())
         })
     }
 }
 pub unsafe fn sift_r3_stage_next(
     st: *const CF2Stage,
     it: *mut CStageSliceIter,
-    out: *mut *const CStageSlice,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_status(err, || unsafe {
-        *out = stage_next_impl(&*st, &mut *it)?;
-        Ok(())
-    })
+) -> Result<*const CStageSlice, SiftError> {
+    unsafe { stage_next_impl(&*st, &mut *it) }
 }
 pub unsafe extern "C" fn sift_stage_spill_bucket_name(
     buf: *mut c_char,

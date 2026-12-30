@@ -155,8 +155,7 @@ struct InspectHorizonGuard {
 }
 impl InspectHorizonGuard {
     fn enter(rel: *mut sift_abi::HostRel) -> Result<Self, SiftError> {
-        let mut guarded = false;
-        unsafe { sift_f2i_pg_horizon_guard_try(rel, &mut guarded) }?;
+        let guarded = unsafe { sift_f2i_pg_horizon_guard_try(rel)? };
         Ok(Self { rel, guarded })
     }
 }
@@ -251,20 +250,9 @@ pub unsafe fn sift_f2_inspect_partitions(
             let Some(cb) = visit else {
                 return Ok(true);
             };
-            let mut more = false;
             unsafe {
-                sift_f2i_pg_visit_cb_try(
-                    cb,
-                    rel,
-                    e,
-                    tail,
-                    parts.as_ptr(),
-                    parts.len() as i32,
-                    arg,
-                    &mut more,
-                )
-            }?;
-            Ok(more)
+                sift_f2i_pg_visit_cb_try(cb, rel, e, tail, parts.as_ptr(), parts.len() as i32, arg)
+            }
         })
     })
 }
@@ -273,13 +261,9 @@ pub unsafe extern "C" fn sift_f2_l0_backlog_due(rel: *mut sift_abi::HostRel) -> 
         let mut due = false;
         let _ = inspect_partitions_with(rel, true, |_e, _tail, parts| {
             let (l0_count, l0_bytes, settled) = tally_l0_backlog(parts);
-            if l0_count > 0 {
-                let mut is_due = false;
-                sift_f2i_pg_compact_l0_due_try(l0_count, l0_bytes, settled, &mut is_due)?;
-                if is_due {
-                    due = true;
-                    return Ok(false);
-                }
+            if l0_count > 0 && sift_f2i_pg_compact_l0_due_try(l0_count, l0_bytes, settled) {
+                due = true;
+                return Ok(false);
             }
             Ok(true)
         })?;
@@ -351,15 +335,10 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
             sp.high_water = i64::from(eff_hw);
             let mut cow_dead = 0u64;
             if derived {
-                let mut nparts = 0i32;
-                sift_f2i_pg_derived_space_try(
-                    rel,
-                    &meta,
-                    rel_info.am == SIFT_API_SCOPE,
-                    &mut nparts,
-                    &mut cow_dead,
-                )?;
+                let (nparts, cd) =
+                    sift_f2i_pg_derived_space_try(rel, &meta, rel_info.am == SIFT_API_SCOPE)?;
                 sp.parts = nparts;
+                cow_dead = cd;
             } else {
                 let cnt = inspect_partitions_with(rel, false, |_, _, _| Ok(true))?;
                 sp.parts = cnt.parts as i32;
@@ -384,8 +363,7 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
             sp.bytes = meta.total_bytes as i64;
             sp.last_shrink = meta.last_shrink_at;
             let sb = sift_rs_fsm_shrink_block(rel, meta.shrink_blocked)?;
-            let (mut sb_str, mut cursor) = (ptr::null(), 0u64);
-            sift_f2i_pg_space_extras(rel, sb as u16, &mut sb_str, &mut cursor);
+            let (sb_str, cursor) = sift_f2i_pg_space_extras(rel, sb as u16);
             sp.shrink_blocked_by = sb_str;
             if rel_info.am == SIFT_API_TABLE {
                 let used = meta.next_vblock.min(cursor);

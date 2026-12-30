@@ -8,8 +8,7 @@ use sift_host::SiftError;
 
 use crate::f2::manifest::fsm::rehome_coalesce::sift_fsm_meta_move_set;
 use crate::f2::storage::abi::base::CRelFileLocator;
-use crate::f2::storage::common::{check_eb, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
-use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
+use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
 use crate::guard::run_ffi;
 use crate::host::{
     sift_horizon_vacuum_reading, sift_maint_standby_streams, sift_mem_budget_bytes,
@@ -93,10 +92,7 @@ impl Host for RehomeHost {
     }
 
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: `sift_f2_pg_check_interrupts_try` uses `SIFT_HOST_TRY`.
-        let st = unsafe { sift_f2_pg_check_interrupts_try(&mut eb) };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_pg_base::pg::check_interrupts()?;
         Ok(())
     }
 
@@ -280,16 +276,10 @@ impl Host for RehomeHost {
     fn rehome_holders(&mut self, cut: u32) -> Result<(), SiftError> {
         // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
         unsafe {
-            let mut eb = SiftErrBuf::default();
             let mut move_cx = ptr::null_mut();
-            check_eb(
-                sift_f2s3_chk_mcxt_create_try(
+            sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(
                     c"sift tail header move".as_ptr(),
-                    &mut move_cx,
-                    &mut eb,
-                ),
-                &eb,
-            )?;
+                    &mut move_cx))?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(move_cx);
             let hres = (|| -> Result<(), SiftError> {
                 let n = usize::try_from(self.tail.n).unwrap_or(0);
@@ -324,12 +314,8 @@ impl Host for RehomeHost {
 
     fn open_window(&mut self) -> Result<Lock, SiftError> {
         let mut lock = CTailLockRes::default();
-        let mut eb = SiftErrBuf::default();
         // action 14 = `sift_fsm_tail_lock(rel, false)`.
-        let st = unsafe {
-            sift_f2s3_tail_fsm_action_try(self.rel, 14, 0, 0, ptr::null_mut(), &mut lock, &mut eb)
-        };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        unsafe { sift_pg_base::host_result!(sift_f2s3_tail_fsm_action_try(self.rel, 14, 0, 0, ptr::null_mut(), &mut lock)) }?;
         if !lock.lock_skipped && !lock.standby_skipped {
             // SAFETY: switches into `self.window`.
             self.window_mcxt = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.window) });

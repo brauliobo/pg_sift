@@ -21,10 +21,8 @@ unsafe fn run_key_units_impl(
     next: &AtomicU32,
 ) -> Result<KeyCheckCounts, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let mut spec_ptr = ptr::null();
-        let st = sift_f2s3_chk_store_info_try(rel, &mut spec_ptr, ptr::null_mut(), &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_pg_base::host_result!(sift_f2s3_chk_store_info_try(rel, &mut spec_ptr, ptr::null_mut()))?;
         let part_cx = create_mcxt(c"sift f2 check part")?;
         let (mut counts, nunits) = (KeyCheckCounts::default(), units.len() as u32);
         loop {
@@ -35,8 +33,7 @@ unsafe fn run_key_units_impl(
             let u = &units[i as usize];
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx.0.cast());
             let ures = (|| -> Result<(), SiftError> {
-                let st = sift_f2_pg_check_interrupts_try(&mut eb);
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                sift_pg_base::host_result!(sift_f2_pg_check_interrupts_try())?;
                 if u.l0 {
                     sift_rs_f2_check_l0(rel, spec_ptr, (&raw const u.entry).cast())?;
                 } else {
@@ -100,18 +97,14 @@ unsafe fn check_key_batch(
             let mut ran = false;
             if parallel && units.len() > 1 && max_workers > 0 {
                 let nworkers = max_workers.min((units.len() - 1) as i32);
-                let mut eb = SiftErrBuf::default();
-                let st = sift_f2s3_chk_par_run_try(
+                sift_pg_base::host_result!(sift_f2s3_chk_par_run_try(
                     rel,
                     units.as_ptr().cast(),
                     units.len() as u32,
                     size_of::<KeyCheckUnit>(),
                     nworkers,
                     core::ptr::from_mut(counts).cast(),
-                    &mut ran,
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                    &mut ran))?;
             }
             if !ran {
                 let next = AtomicU32::new(0);
@@ -198,7 +191,6 @@ unsafe fn check_keys_impl(rel: *mut HostRel) -> Result<*mut c_char, SiftError> {
             pg_free(mr.entries);
         }
         run_res?;
-        let _eb = SiftErrBuf::default();
         sift_rs_f2_check_objects(rel)?;
         sift_mem_trim_os();
         let text = format!(
@@ -267,12 +259,9 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_recheck_clear_rs(tracker: *mut c_voi
 }
 unsafe fn check_heap_impl(index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let (mut heap, mut snap, mut cap) = (ptr::null_mut(), ptr::null_mut(), 0i64);
         let mut moves = ptr::null_mut();
-        let st =
-            sift_f2s3_chk_heap_open_try(index, &mut heap, &mut snap, &mut cap, &mut moves, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_pg_base::host_result!(sift_f2s3_chk_heap_open_try(index, &mut heap, &mut snap, &mut cap, &mut moves))?;
         let _close = HeapCloseGuard {
             heap: heap.cast(),
             snap,
@@ -281,14 +270,11 @@ unsafe fn check_heap_impl(index: *mut HostRel) -> Result<(), SiftError> {
         let recheck_cap = (cap / 8 + 1).min(HEAP_RECHECK_BATCH).max(1) as usize;
         let mut tracker = HeapTidTracker::new(cap.max(1) as usize, recheck_cap);
         let tr_ptr = (&raw mut tracker).cast();
-        let st = sift_f2s3_chk_index_scan_try(heap.cast(), index, snap, tr_ptr, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_pg_base::host_result!(sift_f2s3_chk_index_scan_try(heap.cast(), index, snap, tr_ptr))?;
         sift_mem_trim_os();
         tracker.finish_index_pass();
         sift_f2s3_chk_test_bump(1, 1);
-        let st =
-            sift_f2s3_chk_heap_range_scan_try(heap.cast(), index, snap, tr_ptr, moves, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_pg_base::host_result!(sift_f2s3_chk_heap_range_scan_try(heap.cast(), index, snap, tr_ptr, moves))?;
         sift_f2s3_chk_test_bump(2, 1);
         Ok(())
     }

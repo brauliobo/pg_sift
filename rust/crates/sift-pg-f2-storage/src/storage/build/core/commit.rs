@@ -1,6 +1,5 @@
 use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec};
-use crate::f2::storage::build::core::build::check_host;
 use crate::f2::storage::build::core::stream_finish::part_stream_release_parts_impl;
 use crate::f2::storage::build::core::{
     CBuildPtr, CBuildRange, CBuildRangeOut, CManifestEdit, INVALID_DSA_POINTER,
@@ -184,31 +183,24 @@ pub unsafe fn sift_r3_f2_build_stage_begin(
                 let bytes = (*b.ranges() as usize) * core::mem::size_of::<CBuildRangeOut>();
                 *b.range_out() = scope_alloc(bytes, true)?.cast::<CBuildRangeOut>();
             }
-            let mut eb = SiftErrBuf::default();
-            let mut st = ptr::null_mut();
-            check_host(
-                crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_begin(
-                    b.index().cast(),
-                    b.f(),
-                    *b.splits(),
-                    *b.ranges(),
-                    *b.budget() as usize,
-                    parallel,
-                    direct_spill,
-                    est_stage_bytes,
-                    worker_id,
-                    nparticipants,
-                    dsa,
-                    fileset,
-                    slots.cast(),
-                    shared_pool_used.cast(),
-                    stats,
-                    &mut st,
-                    &mut eb,
-                ),
-                &eb,
-            )?;
-            *b.stage() = st.cast();
+            *b.stage() = crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_begin(
+                b.index().cast(),
+                b.f(),
+                *b.splits(),
+                *b.ranges(),
+                *b.budget() as usize,
+                parallel,
+                direct_spill,
+                est_stage_bytes,
+                worker_id,
+                nparticipants,
+                dsa,
+                fileset,
+                slots.cast(),
+                shared_pool_used.cast(),
+                stats,
+            )?
+            .cast();
             Ok(())
         })();
         drop(_mcxt);
@@ -241,15 +233,10 @@ pub unsafe fn sift_r3_f2_build_stage_plan_claims(
     claims: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let st = *CBuildPtr(bs.cast_mut().cast()).stage();
-        check_host(
-            crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_plan_claims(
-                st.cast(),
-                claims.cast(),
-                &mut eb,
-            ),
-            &eb,
+        crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_plan_claims(
+            st.cast(),
+            claims.cast(),
         )
     }
 }
@@ -263,22 +250,18 @@ pub unsafe fn sift_r3_f2_build_stage_merge(
         if st.is_null() {
             return Ok(());
         }
-        let mut eb = SiftErrBuf::default();
-        let st_rc = if !claims.is_null() {
+        if !claims.is_null() {
             crate::f2::storage::build::core::stage_merge::sift_r3_f2_stage_merge_parallel(
                 st.cast(),
                 bs,
                 claims.cast(),
-                &mut eb,
-            )
+            )?;
         } else {
             crate::f2::storage::build::core::stage_merge::sift_r3_f2_stage_merge_serial(
                 st.cast(),
                 bs,
-                &mut eb,
-            )
-        };
-        check_host(st_rc, &eb)?;
+            )?;
+        }
         let fuse = *b.fuse();
         if !fuse.is_null() {
             sift_r3_bs_fuse_flush_try(fuse)?;

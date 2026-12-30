@@ -194,11 +194,12 @@ impl SinkHost for PgCompact<'_> {
             if *nout_p == self.job.cap {
                 self.job.cap = (self.job.cap * 2).max(8);
                 let bytes = (self.job.cap as usize) * size_of::<CSiftPartDesc>();
-                let mut eb = sift_abi::SiftErrBuf::default();
                 let np = if (*out_pp).is_null() {
                     pg_alloc(cx, bytes, false).cast::<CSiftPartDesc>()
                 } else {
-                    sift_f2d_repalloc_huge((*out_pp).cast(), bytes, &mut eb).cast::<CSiftPartDesc>()
+                    sift_f2d_repalloc_huge((*out_pp).cast(), bytes)
+                        .unwrap_or(ptr::null_mut())
+                        .cast::<CSiftPartDesc>()
                 };
                 *out_pp = np;
             }
@@ -303,10 +304,9 @@ impl GranuleHost for PgCompact<'_> {
         unsafe {
             pg_try(move || {
                 let gd = (*ins).dir.add(g as usize);
-                let mut eb = sift_abi::SiftErrBuf::default();
-                let rec =
-                    sift_f2d_alloc_huge(ptr::null_mut(), (*gd).data_len as usize, false, &mut eb)
-                        .cast::<c_char>();
+                let rec = sift_f2d_alloc_huge(ptr::null_mut(), (*gd).data_len as usize, false)
+                    .unwrap_or(ptr::null_mut())
+                    .cast::<c_char>();
                 sift_part_read_granule_into(rel, (*ins).part, g, ptr::null(), gd, rec);
                 *view_ptr = sift_granule_open_part(rel, (*ins).part, rec, (*gd).data_len, gd);
                 *vers_ptr = sift_part_read_vers(rel, (*ins).part, (*ins).dir, g).cast();

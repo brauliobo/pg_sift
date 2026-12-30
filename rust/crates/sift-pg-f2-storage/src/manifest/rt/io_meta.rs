@@ -124,11 +124,8 @@ fn ios_begin_stream(
     mode: u32,
     nblocks: u64,
 ) -> Result<(), SiftError> {
-    let mut fk = 0u8;
-    let mut sk = 0u8;
-    let mut paced = false;
     let nb = sift_f2r_pg_nbuffers();
-    unsafe { sift_rs_ios_mode_policy(mode, nblocks, nb, &mut fk, &mut paced, &mut sk) };
+    let (fk, paced, sk) = sift_rs_ios_mode_policy(mode, nblocks, nb);
     ios.paced = paced;
     ios.bas = ptr::null_mut();
     ios.stream = ptr::null_mut();

@@ -466,18 +466,15 @@ pub(crate) unsafe fn spill_root_slab_inner(
             }
         }
         let mut new_img = [0u8; BLCKSZ];
-        let (mut action, mut new_blk) = (0i32, 0u32);
         let res = sift_rs_fsm_spill_root_slab(
             root,
             chain_page,
             chain_blk,
             new_img.as_mut_ptr(),
             capacity,
-            &mut action,
-            &mut new_blk,
         );
         sift_fsm_dir_free(&mut d);
-        res?;
+        let (action, new_blk) = res?;
         if action == 1 {
             return Ok(false);
         }

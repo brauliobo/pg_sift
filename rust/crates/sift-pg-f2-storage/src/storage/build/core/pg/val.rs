@@ -1,4 +1,3 @@
-use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::consts::{
     VALIDATE_BLOCKS_PER_WORD, VALIDATE_QUEUE_BYTES, VALIDATE_STORE_KB,
 };
@@ -11,7 +10,7 @@ use crate::f2::storage::root::stor::ColumnProjection;
 use crate::storage::build::core::pg::par::sift_r3_par_pcxt_nworkers;
 use core::ffi::{c_int, c_void};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use std::ffi::CString;
 
@@ -191,13 +190,7 @@ pub unsafe fn sift_r3_val_scan_tidrange_try(
                 break;
             }
             rblk = nr.oid;
-            let mut ieb = SiftErrBuf::zero();
-            if { sift_host_check_interrupts(&mut ieb) } != SiftStatus::Ok {
-                return Err(crate::f2::storage::common::err_from_buf(
-                    SiftStatus::ErrCanceled,
-                    &ieb,
-                ));
-            }
+            sift_pg_base::pg::check_interrupts()?;
             *scanned += 1;
             if nr.count == 0 {
                 continue;
@@ -388,13 +381,7 @@ pub unsafe fn sift_r3_val_cands_insert_end_try(
         br.validate_result()?;
         let (sl, hsl, ft) = (br.info, br.state, br.slot);
         loop {
-            let mut ieb = SiftErrBuf::zero();
-            if { sift_host_check_interrupts(&mut ieb) } != SiftStatus::Ok {
-                return Err(crate::f2::storage::common::err_from_buf(
-                    SiftStatus::ErrCanceled,
-                    &ieb,
-                ));
-            }
+            sift_pg_base::pg::check_interrupts()?;
             let mut sr = BuildIndex {
                 index: snap.cast(),
                 info: c.cast(),

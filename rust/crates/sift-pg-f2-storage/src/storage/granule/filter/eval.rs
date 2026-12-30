@@ -165,7 +165,7 @@ pub(super) fn numeric_dense(
                         live,
                         dense,
                         |cc, cnt, flive, flive_nn, fdense| {
-                            let rs = sift_cc_rs_handle(cc);
+                            let rs = sift_cc_rs_handle(cc.cast());
                             cascade_test(rs, &cp.ct, cnt, flive, flive_nn, fdense)
                                 .unwrap_or(SIFT_CFILT_UNSUPPORTED)
                         },
@@ -215,16 +215,16 @@ pub(super) fn numeric_dense(
                     return Ok(SIFT_CFILT_UNSUPPORTED);
                 }
                 let cc = cc_blob_open_impl(c.body, c.body_len, nn, None)?;
-                if cascade_has_nan(sift_cc_rs_handle(cc)) {
-                    sift_cc_close(cc.cast());
+                if cascade_has_nan(sift_cc_rs_handle(cc.cast())) {
+                    sift_cc_close(cc);
                     return Ok(SIFT_CFILT_UNSUPPORTED);
                 }
                 cc
             }
             _ => return Ok(SIFT_CFILT_UNSUPPORTED),
         };
-        let res = cascade_test(sift_cc_rs_handle(cc), &cp.ct, nn, live, live_nn, dense);
-        sift_cc_close(cc.cast());
+        let res = cascade_test(sift_cc_rs_handle(cc.cast()), &cp.ct, nn, live, live_nn, dense);
+        sift_cc_close(cc);
         res
     }
 }
@@ -316,7 +316,7 @@ pub(super) fn dict_dense(
                 });
             }
             let cc = cc_blob_open_impl(codes, codes_len, nn, None)?;
-            let cc_rs = sift_cc_rs_handle(cc);
+            let cc_rs = sift_cc_rs_handle(cc.cast());
             let r = (|| -> Result<c_int, SiftError> {
                 if dc.n_maybe > 0 {
                     let mut local_mb = [0u64; SIFT_CFILT_DENSE_WORDS];
@@ -345,7 +345,7 @@ pub(super) fn dict_dense(
                     dict_eval_matches(cc_rs, dc, live, nn, live_nn, dense)
                 }
             })();
-            sift_cc_close(cc.cast());
+            sift_cc_close(cc);
             r
         })();
         if !own.is_null() {

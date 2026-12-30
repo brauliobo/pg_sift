@@ -403,12 +403,7 @@ pub(crate) fn alloc_inner(
 ) -> Result<CSiftExtent, SiftError> {
     unsafe {
         let mut cg = CtxGuard(ctx_open_shared_inner(rel)?);
-        let mut out = CSiftExtent {
-            start: 0,
-            nblocks: 0,
-        };
-        (sift_rs_fsm_alloc_locked((&raw mut cg.0).cast(), nblocks, &mut out))?;
-        Ok(out)
+        sift_rs_fsm_alloc_locked((&raw mut cg.0).cast(), nblocks)
     }
 }
 pub unsafe extern "C" fn sift_fsm_alloc(rel: *mut sift_abi::HostRel, nblocks: u32) -> CSiftExtent {
@@ -419,9 +414,11 @@ pub(crate) unsafe fn alloc_reused_locked_inner(
     want_blocks: u32,
     out: &mut CSiftExtent,
 ) -> Result<bool, SiftError> {
-    let mut found = false;
-    unsafe { sift_rs_fsm_alloc_reused_locked(c.cast(), want_blocks, &mut found, out) }?;
-    Ok(found)
+    if let Some(ext) = unsafe { sift_rs_fsm_alloc_reused_locked(c.cast(), want_blocks)? } {
+        *out = ext;
+        return Ok(true);
+    }
+    Ok(false)
 }
 pub(crate) fn alloc_below_inner(
     rel: *mut sift_abi::HostRel,
@@ -437,19 +434,10 @@ pub(crate) fn alloc_below_inner(
         ..CFsmCtx::default()
     });
     ctx_lock_inner(&mut cg.0)?;
-    let mut n = 0i32;
     unsafe {
-        sift_rs_fsm_alloc_below_locked(
-            (&raw mut cg.0).cast(),
-            npages,
-            max_blk,
-            one_run,
-            out,
-            max,
-            &mut n,
-        )
-    }?;
-    Ok(n)
+        let dst = sift_pg_base::guard::opt_slice_mut(out, max.max(0) as usize);
+        sift_rs_fsm_alloc_below_locked((&raw mut cg.0).cast(), npages, max_blk, one_run, dst)
+    }
 }
 pub unsafe extern "C" fn sift_fsm_alloc_below(
     rel: *mut sift_abi::HostRel,
@@ -481,14 +469,9 @@ pub(crate) unsafe fn alloc_stream_into_inner(
         }
         let mut cg = CtxGuard(ctx_open_shared_inner(rel)?);
         let mut idx = cur;
-        let res = sift_rs_fsm_alloc_stream_locked(
-            (&raw mut cg.0).cast(),
-            nblocks,
-            chunk,
-            out,
-            max,
-            &mut idx,
-        );
+        let dst = sift_pg_base::guard::opt_slice_mut(out, max.max(0) as usize);
+        let res =
+            sift_rs_fsm_alloc_stream_locked((&raw mut cg.0).cast(), nblocks, chunk, dst, &mut idx);
         ptr::write_volatile(next, idx);
         res
     }

@@ -197,10 +197,9 @@ pub(crate) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
                         fr.own_rec = false;
                     } else if og.spilled && !hx.spill_file.is_null() {
                         let data_len = og.gd.data_len as usize;
-                        let mut eb = sift_abi::SiftErrBuf::default();
-                        let buf =
-                            sift_f2d_alloc_huge(ptr::null_mut(), data_len.max(1), false, &mut eb)
-                                .cast::<c_char>();
+                        let buf = sift_f2d_alloc_huge(ptr::null_mut(), data_len.max(1), false)
+                            .unwrap_or(ptr::null_mut())
+                            .cast::<c_char>();
                         if data_len > 0 {
                             let (fileno, foff) =
                                 sift_f2_compact::hybrid_ops::HybridSpillCursor::seek_pos(
@@ -381,8 +380,8 @@ pub unsafe fn sift_hybrid_granule_key_bounds(
     unsafe {
         let (h, inp) = (&*hx, &*in_part);
         let gd = &*inp.dir.add(g as usize);
-        let mut eb = sift_abi::SiftErrBuf::default();
-        let rec = sift_f2d_alloc_huge(ptr::null_mut(), gd.data_len as usize, false, &mut eb)
+        let rec = sift_f2d_alloc_huge(ptr::null_mut(), gd.data_len as usize, false)
+            .unwrap_or(ptr::null_mut())
             .cast::<c_char>();
         let rb = sift_rowbuf_new(h.spec.cast()).cast::<CSiftRowBuf>();
         let sp = &*h.spec;

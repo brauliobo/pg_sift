@@ -1,6 +1,6 @@
-use super::{CSiftPartTailView, check_c_interrupts, page_mut, page_ref, req_mut};
+use super::{CSiftPartTailView, check_c_interrupts, page_mut, page_ref};
 use crate::c::CAbiHost;
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice;
 use crate::manifest::fsm::tree::read_list_page_copy;
 use crate::manifest::rt::walk::bw_emit_blk_inner;
 use core::ffi::{CStr, c_char, c_void};
@@ -57,21 +57,13 @@ fn finish_walk_blks(
     kind: u32,
     blks: Vec<u32>,
     res: Result<(), &'static str>,
-    ok_dst: &mut bool,
-    why_dst: &mut *const c_char,
-) {
+) -> (bool, *const c_char) {
     for b in blks {
         unsafe { bw_emit_blk_inner(emit_ctx, kind, 0, b, 1) };
     }
     match res {
-        Ok(()) => {
-            *ok_dst = true;
-            *why_dst = ptr::null();
-        }
-        Err(why) => {
-            *ok_dst = false;
-            *why_dst = cstr_of_walk_why(why);
-        }
+        Ok(()) => (true, ptr::null()),
+        Err(why) => (false, cstr_of_walk_why(why)),
     }
 }
 
@@ -87,15 +79,7 @@ pub unsafe fn sift_rs_bw_walk_chain(
     link_off: u32,
     flags_off: i32,
     unsupported: u16,
-    out_ok: &mut bool,
-    out_why: &mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    let (ok_dst, why_dst) = unsafe {
-        (
-            req_mut(out_ok, "sift_rs_bw_walk_chain")?,
-            req_mut(out_why, "sift_rs_bw_walk_chain")?,
-        )
-    };
+) -> Result<(bool, *const c_char), sift_host::SiftError> {
     let spec = WalkChainSpec {
         page_type,
         magic,
@@ -113,8 +97,7 @@ pub unsafe fn sift_rs_bw_walk_chain(
         check_c_interrupts,
         &mut blks,
     )?;
-    finish_walk_blks(emit_ctx, kind, blks, res, ok_dst, why_dst);
-    Ok(())
+    Ok(finish_walk_blks(emit_ctx, kind, blks, res))
 }
 
 pub unsafe fn sift_rs_bw_walk_partdir(
@@ -124,51 +107,17 @@ pub unsafe fn sift_rs_bw_walk_partdir(
     root_blk: u32,
     root_level: u32,
     nblocks: u32,
-    out_entries: *mut *mut SiftPartitionEntry,
-    out_n: *mut i32,
-    out_ok: *mut bool,
-    out_why: *mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(Vec<SiftPartitionEntry>, bool, *const c_char), sift_host::SiftError> {
     unsafe {
-        let (Some(e_dst), Some(n_dst), Some(ok_dst), Some(why_dst)) = (
-            out_entries.as_mut(),
-            out_n.as_mut(),
-            out_ok.as_mut(),
-            out_why.as_mut(),
-        ) else {
-            return Err(SiftError::invalid("sift_rs_bw_walk_partdir: null output"));
-        };
         match walk_partdir_all(root_blk, root_level, nblocks, |blk| read_raw_page(rel, blk))? {
             Ok(walked) => {
                 for b in walked.dir_blks {
                     bw_emit_blk_inner(emit_ctx, dir_kind, 0, b, 1);
                 }
-                let boxed = walked.entries.into_boxed_slice();
-                let len = boxed.len();
-                let p = if len == 0 {
-                    ptr::null_mut()
-                } else {
-                    Box::into_raw(boxed).cast::<SiftPartitionEntry>()
-                };
-                *e_dst = p;
-                *n_dst = len as i32;
-                *ok_dst = true;
-                *why_dst = ptr::null();
+                Ok((walked.entries, true, ptr::null()))
             }
-            Err(why) => {
-                *e_dst = ptr::null_mut();
-                *n_dst = 0;
-                *ok_dst = false;
-                *why_dst = cstr_of_walk_why(why);
-            }
+            Err(why) => Ok((Vec::new(), false, cstr_of_walk_why(why))),
         }
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_bw_free_entries(ptr: *mut SiftPartitionEntry, n: i32) {
-    if !ptr.is_null() && n > 0 {
-        let slice = core::ptr::slice_from_raw_parts_mut(ptr, n as usize);
-        unsafe { sift_pg_base::guard::drop_raw_box(slice) };
     }
 }
 
@@ -180,15 +129,7 @@ pub unsafe fn sift_rs_bw_walk_partlist(
     part_id: u64,
     entry_nparts: u32,
     nblocks: u32,
-    out_ok: &mut bool,
-    out_why: &mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    let (ok_dst, why_dst) = unsafe {
-        (
-            req_mut(out_ok, "sift_rs_bw_walk_partlist")?,
-            req_mut(out_why, "sift_rs_bw_walk_partlist")?,
-        )
-    };
+) -> Result<(bool, *const c_char), sift_host::SiftError> {
     let mut blks = Vec::new();
     let res = walk_partlist_chain_blks(
         manifest_blk,
@@ -199,43 +140,25 @@ pub unsafe fn sift_rs_bw_walk_partlist(
         check_c_interrupts,
         &mut blks,
     )?;
-    finish_walk_blks(emit_ctx, list_kind, blks, res, ok_dst, why_dst);
-    Ok(())
+    Ok(finish_walk_blks(emit_ctx, list_kind, blks, res))
 }
 pub unsafe fn sift_rs_bw_read_tail(
     rel: *mut HostRel,
     blk: u32,
     part_id: u32,
     nblocks: u32,
-    out_tv: &mut CSiftPartTailView,
-    out_ok: &mut bool,
-    out_why: &mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    let (tv_dst, ok_dst, why_dst) = unsafe {
-        (
-            req_mut(out_tv, "sift_rs_bw_read_tail")?,
-            req_mut(out_ok, "sift_rs_bw_read_tail")?,
-            req_mut(out_why, "sift_rs_bw_read_tail")?,
-        )
-    };
+) -> Result<(Option<CSiftPartTailView>, *const c_char), sift_host::SiftError> {
     if blk >= nblocks {
-        *ok_dst = false;
-        *why_dst = cstr_of_walk_why("a page reference lies past the end of the file");
-        return Ok(());
+        return Ok((
+            None,
+            cstr_of_walk_why("a page reference lies past the end of the file"),
+        ));
     }
     let page = read_raw_page(rel, blk)?;
     match walk_check_and_decode_tail(&page, blk, part_id) {
-        Ok(v) => {
-            *tv_dst = CSiftPartTailView::from(v);
-            *ok_dst = true;
-            *why_dst = ptr::null();
-        }
-        Err(why) => {
-            *ok_dst = false;
-            *why_dst = cstr_of_walk_why(why);
-        }
+        Ok(v) => Ok((Some(CSiftPartTailView::from(v)), ptr::null())),
+        Err(why) => Ok((None, cstr_of_walk_why(why))),
     }
-    Ok(())
 }
 pub unsafe fn sift_rs_bw_walk_journal(
     rel: *mut HostRel,
@@ -243,32 +166,22 @@ pub unsafe fn sift_rs_bw_walk_journal(
     jrnl_kind: u32,
     jrnl_blk: u32,
     nblocks: u32,
-    out_ok: &mut bool,
-    out_why: &mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    let (ok_dst, why_dst) = unsafe {
-        (
-            req_mut(out_ok, "sift_rs_bw_walk_journal")?,
-            req_mut(out_why, "sift_rs_bw_walk_journal")?,
-        )
-    };
+) -> Result<(bool, *const c_char), sift_host::SiftError> {
     if jrnl_blk == sift_host::BlockNo::INVALID.as_u32() {
-        *ok_dst = true;
-        *why_dst = ptr::null();
-        return Ok(());
+        return Ok((true, ptr::null()));
     }
     if jrnl_blk >= nblocks {
-        *ok_dst = false;
-        *why_dst = cstr_of_walk_why("a page reference lies past the end of the file");
-        return Ok(());
+        return Ok((
+            false,
+            cstr_of_walk_why("a page reference lies past the end of the file"),
+        ));
     }
     let page = read_raw_page(rel, jrnl_blk)?;
     let (blks, res) = match walk_journal_blocks(&page, jrnl_blk) {
         Ok(blks) => (blks, Ok(())),
         Err(why) => (Vec::new(), Err(why)),
     };
-    finish_walk_blks(emit_ctx, jrnl_kind, blks, res, ok_dst, why_dst);
-    Ok(())
+    Ok(finish_walk_blks(emit_ctx, jrnl_kind, blks, res))
 }
 /* ---- Metapage & Page Expect FFI (`meta.c`) ---- */
 pub unsafe fn sift_rs_f2_check_page_expect(
@@ -377,31 +290,20 @@ pub(crate) unsafe fn sift_rs_vm_filter_set(
     word_idx: *const u16,
     bit_or: *const u64,
     nwords: i32,
-    out_idx: *mut u16,
-    out_bits: *mut u64,
-    out_blank: *mut bool,
-) -> i32 {
+    idx_dst: &mut [u16],
+    bits_dst: &mut [u64],
+) -> (i32, bool) {
     unsafe {
         let n = nwords.max(0) as usize;
-        let (buf, idx_in, bits_in) = {
-            let Ok(buf) = page_ref(page, "sift_rs_vm_filter_set") else {
-                return 0;
-            };
-            (buf, opt_slice(word_idx, n), opt_slice(bit_or, n))
+        let Ok(buf) = page_ref(page, "sift_rs_vm_filter_set") else {
+            return (0, false);
         };
-        let (f_idx, f_bits, blank) = vm_page_filter_set(buf, idx_in, bits_in);
-        let cnt = {
-            if let Some(b_dst) = out_blank.as_mut() {
-                *b_dst = blank;
-            }
-            let idx_dst = opt_slice_mut(out_idx, n);
-            let bits_dst = opt_slice_mut(out_bits, n);
-            let cnt = f_idx.len().min(idx_dst.len()).min(bits_dst.len());
-            idx_dst[..cnt].copy_from_slice(&f_idx[..cnt]);
-            bits_dst[..cnt].copy_from_slice(&f_bits[..cnt]);
-            cnt
-        };
-        cnt as i32
+        let (f_idx, f_bits, blank) =
+            vm_page_filter_set(buf, opt_slice(word_idx, n), opt_slice(bit_or, n));
+        let cnt = f_idx.len().min(idx_dst.len()).min(bits_dst.len());
+        idx_dst[..cnt].copy_from_slice(&f_idx[..cnt]);
+        bits_dst[..cnt].copy_from_slice(&f_bits[..cnt]);
+        (cnt as i32, blank)
     }
 }
 pub(crate) unsafe fn sift_rs_vm_redo_set(
@@ -432,17 +334,9 @@ pub unsafe fn sift_rs_bw_walk_allocator(
     kind_list: u32,
     kind_free: u32,
     kind_slab_free: u32,
-    out_pool_lo: *mut u32,
-    out_pool_mask: *mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(u32, u32), sift_host::SiftError> {
     unsafe {
-        let (rbuf, lo_dst, mask_dst) = {
-            let rbuf = page_ref(root_page, "sift_rs_bw_walk_allocator")?;
-            let (Some(lo), Some(mask)) = (out_pool_lo.as_mut(), out_pool_mask.as_mut()) else {
-                return Err(SiftError::invalid("sift_rs_bw_walk_allocator: null output"));
-            };
-            (rbuf, lo, mask)
-        };
+        let rbuf = page_ref(root_page, "sift_rs_bw_walk_allocator")?;
         let out = walk_allocator_blocks(
             rbuf,
             nblocks,
@@ -460,8 +354,6 @@ pub unsafe fn sift_rs_bw_walk_allocator(
                 Ok(())
             },
         )?;
-        *lo_dst = out.pool_lo;
-        *mask_dst = out.pool_mask;
         for (start, nb) in out.struct_extents {
             bw_emit_blk_inner(emit_ctx, kind_struct, 0, start, nb);
         }
@@ -474,30 +366,12 @@ pub unsafe fn sift_rs_bw_walk_allocator(
         for (start, nb) in out.slab_free_runs {
             bw_emit_blk_inner(emit_ctx, kind_slab_free, 0, start, nb);
         }
-        Ok(())
+        Ok((out.pool_lo, out.pool_mask))
     }
 }
 pub extern "C" fn sift_rs_f2_codec_class(enc: u16) -> u32 {
     f2_codec_class(enc)
 }
-pub unsafe fn sift_rs_ios_mode_policy(
-    mode: u32,
-    nblocks: u64,
-    nbuffers: i32,
-    out_flag_kind: *mut u8,
-    out_paced: *mut bool,
-    out_strat_kind: *mut u8,
-) {
-    let (fk, paced, sk) = io_stream_mode_policy(mode, nblocks, nbuffers);
-    unsafe {
-        if let Some(d) = out_flag_kind.as_mut() {
-            *d = fk;
-        }
-        if let Some(d) = out_paced.as_mut() {
-            *d = paced;
-        }
-        if let Some(d) = out_strat_kind.as_mut() {
-            *d = sk;
-        }
-    }
+pub fn sift_rs_ios_mode_policy(mode: u32, nblocks: u64, nbuffers: i32) -> (u8, bool, u8) {
+    io_stream_mode_policy(mode, nblocks, nbuffers)
 }

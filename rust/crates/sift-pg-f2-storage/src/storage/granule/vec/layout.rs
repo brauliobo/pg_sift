@@ -12,6 +12,8 @@ use sift_granule::granule_algo::{
 
 use super::*;
 use crate::c::CAbiHost;
+use crate::f2::storage::common::err_from_buf;
+use sift_abi::{SiftErrBuf, SiftStatus};
 use crate::f2::storage::common::{maxalign, maxalign_u64, range_within, raw_slice, raw_slice_mut};
 
 const LAYOUT_SCRATCH_SHRINK_LEN: usize = 65_536;

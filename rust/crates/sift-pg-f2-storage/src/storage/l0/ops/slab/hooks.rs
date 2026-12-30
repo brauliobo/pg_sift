@@ -170,7 +170,6 @@ pub unsafe fn sift_r3_l0c_slab_publish_try(
                     part_id,
                     true,
                     (d.level & 0xFF) as u8,
-                    err,
                 );
             }
         }

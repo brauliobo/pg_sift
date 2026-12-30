@@ -6,7 +6,7 @@ use crate::f2::storage::abi::base::{
 #[cfg(feature = "testing")]
 use crate::f2::storage::abi::structs::CSiftPartSpec;
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc};
-use crate::f2::storage::common::{err_from_buf, invalid_err};
+use crate::f2::storage::common::invalid_err;
 use crate::f2::storage::compact::exec::{CSiftCompactDeletes, CSiftDv, CSiftDvGran};
 use crate::f2::storage::compact::runner::part_io::{
     sift_compact_open_input, sift_compact_release_outputs_dv,
@@ -29,7 +29,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::handles::SiftUncommittedGuard;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_compact::compact_exec::{
     AdoptDelRec, collect_set_bit_rows, keep_meanwhile_entry, keep_unsettled_entry,
     run_adopt_deletes,
@@ -208,15 +208,11 @@ fn reserve_deletes_inner(del: &mut CSiftCompactDeletes, more: i64) -> Result<(),
             ));
         }
         let bytes = ((cur_n + more) as usize) * size_of::<CPendDelRec>();
-        let mut eb = SiftErrBuf::default();
         let p = if del.recs.is_null() {
-            sift_f2d_alloc_huge(ptr::null_mut(), bytes, false, &mut eb)
+            sift_f2d_alloc_huge(ptr::null_mut(), bytes, false)?
         } else {
-            sift_f2d_repalloc_huge(del.recs.cast(), bytes, &mut eb)
+            sift_f2d_repalloc_huge(del.recs.cast(), bytes)?
         };
-        if p.is_null() {
-            return Err(err_from_buf(SiftStatus::ErrHostPropagate, &eb));
-        }
         del.recs = p.cast();
         Ok(())
     }

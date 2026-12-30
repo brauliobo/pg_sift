@@ -12,7 +12,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_EXT_SLAB;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use std::collections::HashMap;
@@ -114,12 +114,10 @@ pub unsafe extern "C" fn sift_f2_slab_part(
             run_ffi(eb, || {
                 let dr = &*d;
                 let kept = kept_rows(rel, dr, u64::from(part_id));
-                let mut ceb = SiftErrBuf::default();
                 let (rb, copy_first) = if !kept.is_null() {
                     (kept, true)
                 } else {
-                    let st = sift_f2s3_slab_gate_reread_try(&mut ceb);
-                    sift_pg_base::pg::error::check_status(st, &ceb)?;
+                    sift_pg_base::host_result!(sift_f2s3_slab_gate_reread_try())?;
                     let mut rb_ptr = ptr::null_mut();
                     let mut nrows: c_int = 0;
                     sift_f2s3_slab_read_try(
@@ -181,10 +179,7 @@ unsafe fn slab_desc_read_impl(
         }
         drop(_mcxt_caller);
         let mut scratch = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let st =
-            sift_f2s3_chk_mcxt_create_try(c"sift f2 slab view".as_ptr(), &mut scratch, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift f2 slab view".as_ptr(), &mut scratch))?;
         let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
         let mut part = ptr::null_mut();
         let res = sift_f2s3_slab_build_part_try(rel, store, e.part_id, rb, true, d, &mut part);

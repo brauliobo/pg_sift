@@ -88,18 +88,13 @@ pub(super) fn refresh(
             }
             scope_free(f.covered);
         }
-        let mut eb = SiftErrBuf::default();
         let cbuf = sift_r3_rb_alloc(
             f.cx,
             now.len().max(1) * core::mem::size_of::<Covered>(),
             false,
             false,
-            &mut eb,
-        )
+        )?
         .cast::<Covered>();
-        if cbuf.is_null() {
-            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-        }
         sift_pg_base::guard::write_slice(cbuf, now.as_ref());
         f.covered = cbuf;
         f.ncovered = now.len() as c_int;
@@ -118,11 +113,7 @@ pub(super) fn shallow_snapshot(
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
-        let out = sift_r3_rb_alloc(cx, SIZEOF_PLAN_SNAPSHOT, false, false, &mut eb);
-        if out.is_null() {
-            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-        }
+        let out = sift_r3_rb_alloc(cx, SIZEOF_PLAN_SNAPSHOT, false, false)?;
         sift_pg_base::guard::copy_opt(plan.cast::<u8>(), out.cast::<u8>(), SIZEOF_PLAN_SNAPSHOT);
         *plan_partlists_mut(out) = partlists;
         #[repr(C)]
@@ -208,9 +199,7 @@ pub(crate) fn uniq_cache_alloc_ctx<T>(
     name: &core::ffi::CStr,
 ) -> Result<(*mut c_void, *mut T), SiftError> {
     unsafe {
-        let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_uniq_cache_create_cx_try(name.as_ptr(), ptr::null_mut(), output, eb)
-        })?;
+        let cx = sift_r3_uniq_cache_create_cx_try(name.as_ptr(), ptr::null_mut())?;
         let val: *mut T = crate::f2::storage::l0::ops::stage::rb_alloc_typed(cx, 1, true)?;
         Ok((cx.cast(), val))
     }
@@ -314,13 +303,7 @@ pub unsafe fn sift_r3_uniq_parts_prune(
             .cast::<PartsFilter>();
         if f_ptr.is_null() && allow_cover && sift_r3_uniq_cache_room(8192) {
             let nf = filter_make()?;
-            sift_pg_base::host_result!(sift_r3_uniq_parts_lru_enter_try(
-                &loc,
-                part_key,
-                nf.cast(),
-                &mut entry,
-                &mut used
-            ))?;
+            (entry, used) = sift_r3_uniq_parts_lru_enter_try(&loc, part_key, nf.cast())?;
             f_ptr = nf;
         }
         let lists = if f_ptr.is_null() {

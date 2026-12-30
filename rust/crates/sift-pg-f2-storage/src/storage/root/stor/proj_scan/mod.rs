@@ -595,14 +595,7 @@ pub unsafe fn sift_r3_proj_open_granule_try(
             io.rec = ptr::null_mut();
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
             let r = (|| -> Result<(), SiftError> {
-                let mut eb = SiftErrBuf::default();
-                let rec = sift_f2d_alloc_huge(gcx, gd.data_len as usize, false, &mut eb);
-                if rec.is_null() {
-                    return Err(crate::f2::storage::common::err_from_buf(
-                        SiftStatus::ErrOom,
-                        &eb,
-                    ));
-                }
+                let rec = sift_f2d_alloc_huge(gcx, gd.data_len as usize, false)?;
                 io.rec = rec.cast();
                 { sift_r3_part_read_granule_into(read.rel, read.part, g, want, gd, rec.cast()) }?;
                 {

@@ -13,7 +13,6 @@ use sift_abi::handles::SiftCheck;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::rel_view::{LeafCensusC, census_granule_hdrs, plan_granule_hdr_ranges_gdir};
 use sift_host::SiftError;
-use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_GRANULE_HEADER_BASE: u32 = 16;
@@ -144,9 +143,7 @@ unsafe fn run_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, Si
         let mr = mf_read_range(index, ptr::null(), ptr::null())?;
         let walk_res =
             super::walk_entry_parts(index, mr.entries, mr.n, c"sift leaves part", |e, d| {
-                let part = host_out(ptr::null_mut(), |p, eb| {
-                    sift_f2s3_tail_part_open_desc_try(index, d, e.part_id as u32, p, eb)
-                })?;
+                let part = sift_f2s3_tail_part_open_desc_try(index, d, e.part_id as u32)?;
                 let mut has_cs = false;
                 sift_f2s3_maint_leaves_part_stats_try(
                     index,

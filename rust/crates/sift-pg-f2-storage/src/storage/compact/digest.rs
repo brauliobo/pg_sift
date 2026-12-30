@@ -162,9 +162,7 @@ pub unsafe fn sift_rs_col_lineage_write_allowed(
             *ok_out = false;
             return Ok(());
         }
-        let minor = sift_pg_base::guard::host_out(0u16, |minor, eb| {
-            sift_f2d_meta_resolve_minor_try(rel, minor, eb)
-        })?;
+        let minor = sift_f2d_meta_resolve_minor_try(rel)?;
         *ok_out = minor >= SIFT_F2_FMT_2_4;
         Ok(())
     }

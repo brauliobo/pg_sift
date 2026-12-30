@@ -4,7 +4,6 @@ use crate::f2::storage::abi::consts::{
     SIFT_PART_DESC_DV_TAIL_KNOWN, SIFT_PART_DESC_HAS_DELTA_TAIL,
 };
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
-use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::granule::part::write_abi::CZone;
 use crate::f2::storage::granule::part::{SEC_ZONES, part_ncols, part_ngranules};
 use crate::f2::storage::l0::delvec::dv_exports::{
@@ -24,7 +23,7 @@ use crate::guard::opt_slice;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_HAS_TIME0, SIFT_ZONE_NONE};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_l0::delvec_algo::dv_dirty_zone_bounds;
 use sift_host::SiftError;
 pub(crate) unsafe fn dv_drop_desc(d: *mut CPartDesc) {
@@ -58,14 +57,10 @@ struct ScratchCxGuard {
     scx: *mut sift_abi::HostMemCtx,
 }
 impl ScratchCxGuard {
-    unsafe fn enter(name: &core::ffi::CStr, eb: &mut SiftErrBuf) -> Result<Self, SiftError> {
+    unsafe fn enter(name: &core::ffi::CStr) -> Result<Self, SiftError> {
         unsafe {
             let old = sift_r3_mcxt_current();
-            let scx: *mut sift_abi::HostMemCtx =
-                { sift_r3_dv_alloc_scratch_cx(old, name.as_ptr(), eb) }.cast();
-            if scx.is_null() {
-                return Err(err_from_buf(SiftStatus::ErrOom, eb));
-            }
+            let scx = sift_r3_dv_alloc_scratch_cx(old, name.as_ptr())?;
             let _guard = sift_pg_base::pg::PgMcxtGuard::switch(scx);
             Ok(Self {
                 _guard: Some(_guard),
@@ -92,13 +87,11 @@ pub(crate) unsafe fn dv_settle_part_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut store = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
         sift_r3_dv_settle_aux_try(0, rel, 0, 0, &mut store, ptr::null_mut())?;
         let mut pin = ptr::null_mut();
-        let st1 = sift_r3_pin_open(rel, store, d, part_id, true, &mut pin, &mut eb);
-        sift_pg_base::pg::error::check_status(st1, &eb)?;
+        sift_pg_base::host_result!(sift_r3_pin_open(rel, store, d, part_id, true, &mut pin))?;
         let _pin_guard = PinReleaseGuard(pin);
-        let mut scratch = ScratchCxGuard::enter(c"sift dv settle", &mut eb)?;
+        let mut scratch = ScratchCxGuard::enter(c"sift dv settle")?;
         let mut dv = ptr::null();
         sift_r3_pin_dv(rel, pin, &mut dv)?;
         let (mut stripped, mut settled) = (0u64, ptr::null_mut());
@@ -119,9 +112,7 @@ pub(crate) unsafe fn dv_settle_part_impl(
             dv_drop_desc(d);
         } else {
             scratch._guard = Some(sift_pg_base::pg::PgMcxtGuard::switch(scratch.scx));
-            let mut new_gen = 0u64;
-            let st5 = sift_r3_pf_manifest_new_gen_try(rel, &mut new_gen, &mut eb);
-            sift_pg_base::pg::error::check_status(st5, &eb)?;
+            let new_gen = sift_r3_pf_manifest_new_gen_try(rel)?;
             let mut out_ext = CExtent::default();
             (*settled).dv_gen = new_gen;
             sift_r3_dv_write(rel, settled, part_id, d, &mut out_ext)?;
@@ -136,7 +127,6 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
     d: *mut CPartDesc,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let mut tcol: c_int = -1;
         sift_r3_dv_settle_aux_try(2, rel, 0, 0, ptr::null_mut(), &mut tcol)?;
         let (ndirty, ndead, flags, ext_flags, hdr_blk, ngranules, tmin0, tmax0) = {
@@ -187,21 +177,17 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
                 && ngranules != 0
                 && tcol >= 0
             {
-                let _scratch = ScratchCxGuard::enter(c"sift dv meta", &mut eb)?;
+                let _scratch = ScratchCxGuard::enter(c"sift dv meta")?;
                 let mut part: *mut sift_pg_col::host::types::CSiftPart = ptr::null_mut();
-                let st1 = sift_r3_part_open_desc(rel, d, part_id, &mut part, &mut eb);
-                sift_pg_base::pg::error::check_status(st1, &eb)?;
+                sift_pg_base::host_result!(sift_r3_part_open_desc(rel, d, part_id, &mut part))?;
                 let mut zlen = 0u64;
                 let mut zones_ptr = core::ptr::null_mut();
-                let st2 = sift_r3_part_read_section(
+                sift_pg_base::host_result!(sift_r3_part_read_section(
                     rel,
                     part,
                     SEC_ZONES,
                     &mut zlen,
-                    &mut zones_ptr,
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(st2, &eb)?;
+                    &mut zones_ptr))?;
                 let (p_ng, p_nc) = (part_ngranules(part), u32::from(part_ncols(part)));
                 let need_zlen =
                     u64::from(p_nc) * u64::from(p_ng) * (core::mem::size_of::<CZone>() as u64);

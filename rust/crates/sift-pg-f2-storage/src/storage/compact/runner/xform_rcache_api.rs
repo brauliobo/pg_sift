@@ -3,7 +3,7 @@ use crate::f2::storage::abi::base::{
     CExtent, CRelFileLocator, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_create,
     sift_f2d_mcxt_delete, sift_f2d_part_read_sec_try, sift_f2d_rel_locator,
 };
-use crate::f2::storage::common::{corrupt_err, err_from_buf, pg_rs_call_out};
+use crate::f2::storage::common::{corrupt_err, pg_rs_call_out};
 use crate::f2::storage::compact::xform::root_cache::{
     CSiftManifestScopeRef, CSiftTransformRoot, CSiftTransformRootView, sift_rs_rcache_bytes,
     sift_rs_rcache_est_bytes, sift_rs_rcache_evict_one, sift_rs_rcache_install,
@@ -110,9 +110,8 @@ pub(crate) fn open_part_try(
     header_blk: u32,
     part_gen: u64,
 ) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
-    let (mut part, mut eb) = (ptr::null_mut(), SiftErrBuf::default());
-    let st = unsafe { sift_r3_part_open(rel, header_blk, part_gen, 0, &mut part, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
+    let mut part = ptr::null_mut();
+    unsafe { sift_pg_base::host_result!(sift_r3_part_open(rel, header_blk, part_gen, 0, &mut part)) }?;
     Ok(part)
 }
 pub(crate) fn part_blocks_raw_try(
@@ -165,11 +164,7 @@ where
 {
     unsafe {
         let caller = sift_f2d_current_mcxt();
-        let mut eb = SiftErrBuf::default();
-        let cx = sift_f2d_mcxt_create(caller, name, &mut eb);
-        if cx.is_null() {
-            return Err(err_from_buf(SiftStatus::ErrHostPropagate, &eb));
-        }
+        let cx = sift_f2d_mcxt_create(caller, name)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = f(caller);
         drop(_mcxt);

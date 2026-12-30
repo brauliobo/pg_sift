@@ -17,7 +17,7 @@ pub unsafe extern "C" fn sift_part_stream_push_cursor_row(
     cur: *mut CStageSliceCursor,
 ) {
     unsafe {
-        pg_global::call(|eb| sift_r3_part_stream_push_cursor_row(w.cast(), cur, eb));
+        pg_global::result(|| sift_r3_part_stream_push_cursor_row(w.cast(), cur));
     }
 }
 pub unsafe extern "C" fn sift_part_stream_abort(w: *mut SiftPartStreamWriter) {

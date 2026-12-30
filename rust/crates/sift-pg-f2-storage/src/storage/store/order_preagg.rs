@@ -660,7 +660,7 @@ fn preagg_answered_impl(
             })?;
             Ok(share * vis)
         })();
-        pg_close_rel(rel.cast(), true);
+        pg_close_rel(rel, true);
         res
     }
 }
@@ -712,13 +712,13 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_share(
             let res = match pg_open_rel(sp.route_summary_oid) {
                 Ok(sum) => {
                     let out =
-                        crate::storage::store::op_dispatch_meta::stored_share(base.cast(), sum);
-                    pg_close_rel(sum.cast(), true);
+                        crate::storage::store::op_dispatch_meta::stored_share(base, sum);
+                    pg_close_rel(sum, true);
                     out
                 }
                 Err(e) => Err(e),
             };
-            pg_close_rel(base.cast(), true);
+            pg_close_rel(base, true);
             return res;
         }
         let derived = if sp.derived_list_preagg != 0 {
@@ -741,21 +741,21 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_share(
             let share_res = match pg_open_rel(derived) {
                 Ok(index) => {
                     let out = crate::storage::store::op_dispatch_meta::derived_share(
-                        heap.cast(),
-                        index.cast(),
-                        base.cast(),
+                        heap,
+                        index,
+                        base,
                     );
-                    pg_close_rel(index.cast(), true);
+                    pg_close_rel(index, true);
                     out
                 }
                 Err(e) => Err(e),
             };
             if heap != base {
-                pg_close_rel(heap.cast(), true);
+                pg_close_rel(heap, true);
             }
             share_res
         })();
-        pg_close_rel(base.cast(), true);
+        pg_close_rel(base, true);
         res
     })
 }
@@ -800,7 +800,7 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_read_cost(
             };
             Ok((rel_pages, need_rp, rp))
         })();
-        pg_close_rel(rel.cast(), true);
+        pg_close_rel(rel, true);
         let (rel_pages, need_rp, rp) = res?;
         let (pages, decode_work) = scale_preagg_stored_read_pages(
             rel_pages,

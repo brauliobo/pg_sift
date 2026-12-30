@@ -93,16 +93,17 @@ unsafe fn emit_subpart(
         let sp = &*h.spec;
         let nc = sp.ncols;
         let ng_u = ng.max(1) as usize;
-        let mut eb = sift_abi::SiftErrBuf::default();
         let dir = sift_f2d_alloc_huge(
             ptr::null_mut(),
             ng_u * size_of::<CGranuleDesc>(),
             false,
-            &mut eb,
         )
+        .unwrap_or(ptr::null_mut())
         .cast::<CGranuleDesc>();
-        let tix = sift_f2d_alloc_huge(ptr::null_mut(), ng_u * 24, false, &mut eb);
-        let tid_end = sift_f2d_alloc_huge(ptr::null_mut(), ng_u * size_of::<u32>(), false, &mut eb)
+        let tix = sift_f2d_alloc_huge(ptr::null_mut(), ng_u * 24, false)
+            .unwrap_or(ptr::null_mut());
+        let tid_end = sift_f2d_alloc_huge(ptr::null_mut(), ng_u * size_of::<u32>(), false)
+            .unwrap_or(ptr::null_mut())
             .cast::<u32>();
         let in_ng = pg_alloc(
             ptr::null_mut(),
@@ -563,12 +564,11 @@ unsafe fn append_emitted_part(
             let ncap = h.out_cap * 2;
             let _mcxt =
                 (!h.out_cx.is_null()).then(|| sift_pg_base::pg::PgMcxtGuard::switch(h.out_cx));
-            let mut eb = sift_abi::SiftErrBuf::default();
             *out = sift_f2d_repalloc_huge(
                 (*out).cast(),
                 (ncap as usize) * size_of::<CSiftPartDesc>(),
-                &mut eb,
             )
+            .unwrap_or(ptr::null_mut())
             .cast();
             drop(_mcxt);
             h.out_cap = ncap;

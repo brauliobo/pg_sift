@@ -1,4 +1,3 @@
-use crate::c::sift_host_check_interrupts;
 use crate::f2::consts::SEC_TRANSFORM_EVENT;
 use crate::f2::storage::abi::base::{
     CExtent, INVALID_BLOCK_NUMBER, pg_alloc, pg_free, sift_f2d_fsm_release_try,
@@ -30,7 +29,7 @@ use crate::f2::storage::root::pg_prims::VacReadGuard;
 use crate::guard::opt_slice;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_f2_compact::xform::{RootDirData, compute_prune_plan};
 use sift_f2_compact::xform_wire::OutIdxEntry;
 use sift_f2_wire::transform_log::SiftTransformDirEntry;
@@ -212,13 +211,12 @@ pub(crate) unsafe fn sift_rs_xform_verify_full(
         let dir = opt_slice(rv.dir, rv.dir_hdr.ndir as usize);
         let res = (|| -> Result<(), SiftError> {
             for de in dir {
-                let mut ieb = SiftErrBuf::default();
-                let st = sift_host_check_interrupts(&mut ieb);
-                sift_pg_base::pg::error::check_status(st, &ieb)?;
+                sift_pg_base::pg::check_interrupts()?;
                 let mut ev: CSiftTransformEventView = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut ok = false;
-                let st = sift_rs_xform_read_event_full(rel, de, true, &mut ev, &mut ok, &mut ieb);
-                sift_pg_base::pg::error::check_status(st, &ieb)?;
+                sift_pg_base::host_result!(sift_rs_xform_read_event_full(
+                    rel, de, true, &mut ev, &mut ok
+                ))?;
                 if ok {
                     sift_transform_event_free(&mut ev);
                 }

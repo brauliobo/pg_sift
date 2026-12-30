@@ -233,18 +233,19 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
         let opr = &*out_plan;
         let n_raw = if hr.raw_key_leaf[1] >= 0 { 2 } else { 1 };
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let rc = host_alloc_bytes(size_of::<SiftLookupRawCubeBuild>(), true)
+        let rc_ptr = host_alloc_bytes(size_of::<SiftLookupRawCubeBuild>(), true)
             .cast::<SiftLookupRawCubeBuild>();
-        (*rc).cx = cx;
-        (*rc).gcx = sift_mem_allocset_create(cx, c"sift raw cube granule".as_ptr()).cast();
-        (*rc).h = *hr;
-        (*rc).out_plan = *opr;
-        (*rc).base_ncols = opr.ncols;
-        (*rc).n_raw = n_raw;
-        (*rc).raw_plan = *opr;
-        (*rc).raw_plan.ncols = opr.ncols + n_raw;
-        (*rc).raw_plan.ncubes = 0;
-        (*rc).raw_plan.exempt = 0;
+        let rc = &mut *rc_ptr;
+        rc.cx = cx;
+        rc.gcx = sift_mem_allocset_create(cx, c"sift raw cube granule".as_ptr()).cast();
+        rc.h = *hr;
+        rc.out_plan = *opr;
+        rc.base_ncols = opr.ncols;
+        rc.n_raw = n_raw;
+        rc.raw_plan = *opr;
+        rc.raw_plan.ncols = opr.ncols + n_raw;
+        rc.raw_plan.ncubes = 0;
+        rc.raw_plan.exempt = 0;
         let mut cands: [SiftPreaggCubeDesc; SIFT_PREAGG_MAX_CUBES] = FromZeros::new_zeroed();
         let cands_ptr = (&raw mut cands).cast::<SiftPreaggCubeDesc>();
         let nc = opr.ncubes as usize;
@@ -254,7 +255,7 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
                 h.cast(),
                 opr.ncols,
                 cands_ptr.add(k),
-                &raw mut (*rc).map[k],
+                &raw mut rc.map[k],
             );
         }
         {
@@ -284,14 +285,14 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
             let (kept, _) = deduplicate_raw_cubes(&shapes);
             let mut ex_mask = 0u64;
             for (j, &(src_idx, max_g, is_ex)) in kept.iter().enumerate() {
-                (*rc).raw_plan.cube[j] = cslice[src_idx];
-                (*rc).raw_plan.cube[j].max_groups_per_gran = max_g;
+                rc.raw_plan.cube[j] = cslice[src_idx];
+                rc.raw_plan.cube[j].max_groups_per_gran = max_g;
                 if is_ex && j < 64 {
                     ex_mask |= 1u64 << j;
                 }
             }
-            (*rc).raw_plan.ncubes = kept.len() as i32;
-            (*rc).raw_plan.exempt = ex_mask;
+            rc.raw_plan.ncubes = kept.len() as i32;
+            rc.raw_plan.exempt = ex_mask;
         }
         for i in 0..(n_raw as usize) {
             let Ok((d, _)) = sift_pg_base::pg::mcxt::pg_own_box(
@@ -301,16 +302,16 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
                 drop(_mcxt);
                 return ptr::null_mut();
             };
-            (*rc).dict[i] = d;
+            rc.dict[i] = d;
         }
-        (*rc).budget = CPreaggBudget {
+        rc.budget = CPreaggBudget {
             slack: SIFT_PAG_BUDGET_SLACK,
             cap,
             ..CPreaggBudget::default()
         };
-        (*rc).pa = sift_preagg_v2_begin(&raw const (*rc).raw_plan, ng, &raw mut (*rc).budget);
+        rc.pa = sift_preagg_v2_begin(&raw const rc.raw_plan, ng, &raw mut rc.budget);
         drop(_mcxt);
-        rc
+        rc_ptr
     }
 }
 pub(crate) unsafe fn sift_lookup_elem_str(
@@ -342,7 +343,7 @@ pub(crate) unsafe fn sift_lookup_elem_str(
     }
 }
 pub(crate) unsafe fn sift_lookup_raw_add(
-    rc: *mut SiftLookupRawCubeBuild,
+    rc_ptr: *mut SiftLookupRawCubeBuild,
     g: u32,
     cols: *const SiftColIn,
     dicts: *const *const SiftDictEnc,
@@ -350,27 +351,24 @@ pub(crate) unsafe fn sift_lookup_raw_add(
     selected: *const bool,
     bytes: u64,
 ) -> bool {
-    if rc.is_null() {
+    let Some(rc) = (unsafe { rc_ptr.as_mut() }) else {
         return false;
-    }
+    };
     unsafe {
-        if (*rc).skip {
+        if rc.skip {
             return false;
         }
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*rc).gcx);
-        let base_ncols = (*rc).base_ncols as usize;
-        let raw_ncols = (*rc).raw_plan.ncols as usize;
-        let lg1 = (*rc).h.list_group1;
-        let mut list = cols.add((lg1 - 1) as usize);
-        for c in 0..base_ncols {
-            let cc = cols.add(c);
-            if !(*cc).eoff.is_null() && i16::try_from((*cc).group1).unwrap_or(-1) == lg1 {
-                list = cc;
-                break;
-            }
-        }
-        let base = *(*list).eoff;
-        let n = *(*list).eoff.add(nrows as usize) - base;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rc.gcx);
+        let base_ncols = rc.base_ncols as usize;
+        let raw_ncols = rc.raw_plan.ncols as usize;
+        let lg1 = rc.h.list_group1;
+        let cols_s = opt_slice(cols, base_ncols);
+        let list = cols_s
+            .iter()
+            .find(|cc| !cc.eoff.is_null() && i16::try_from(cc.group1).unwrap_or(-1) == lg1)
+            .unwrap_or(&cols_s[(lg1 - 1) as usize]);
+        let eoff = opt_slice(list.eoff, nrows.max(0) as usize + 1);
+        let n = eoff[nrows as usize] - eoff[0];
         let all = host_alloc_bytes(raw_ncols * size_of::<SiftColIn>(), true).cast::<SiftColIn>();
         let adict = host_alloc_bytes(raw_ncols * size_of::<*const SiftDictEnc>(), true)
             .cast::<*const SiftDictEnc>();
@@ -379,8 +377,8 @@ pub(crate) unsafe fn sift_lookup_raw_add(
             sift_pg_base::guard::copy_opt(dicts, adict, base_ncols);
         }
         let mut ok = true;
-        for i in 0..((*rc).n_raw as usize) {
-            let rleaf = (*rc).h.raw_key_leaf[i] as usize;
+        for i in 0..(rc.n_raw as usize) {
+            let rleaf = rc.h.raw_key_leaf[i] as usize;
             let alloc_n = (n as usize).max(1);
             let code = host_alloc_bytes(alloc_n * size_of::<u32>(), true).cast::<u32>();
             let null_arr = host_alloc_bytes(alloc_n, false).cast::<bool>();
@@ -389,19 +387,21 @@ pub(crate) unsafe fn sift_lookup_raw_add(
             } else {
                 *dicts.add(rleaf)
             };
+            let code_s = opt_slice_mut(code, n as usize);
+            let null_s = opt_slice_mut(null_arr, n as usize);
             for e in 0..n {
                 let mut p = ptr::null();
                 let mut plen: u32 = 0;
-                if !sift_lookup_elem_str(&*cols.add(rleaf), rdict, e, &mut p, &mut plen) {
-                    null_arr.add(e as usize).write(true);
+                if !sift_lookup_elem_str(&cols_s[rleaf], rdict, e, &mut p, &mut plen) {
+                    null_s[e as usize] = true;
                 } else {
-                    null_arr.add(e as usize).write(false);
+                    null_s[e as usize] = false;
                     let mut cval = 0u32;
                     if !raw_dict_intern(rc, i, p, plen, &mut cval) {
                         ok = false;
                         break;
                     }
-                    code.add(e as usize).write(cval);
+                    code_s[e as usize] = cval;
                 }
             }
             if !ok {
@@ -414,22 +414,14 @@ pub(crate) unsafe fn sift_lookup_raw_add(
             col_in.isnull = null_arr;
             all.add(base_ncols + i).write(col_in);
         }
-        if ok && (*rc).h.bypass_leaf >= 0 {
-            let bl = (*rc).h.bypass_leaf as usize;
-            let flag = &*cols.add(bl);
+        if ok && rc.h.bypass_leaf >= 0 {
+            let bl = rc.h.bypass_leaf as usize;
+            let flag = &cols_s[bl];
             let nr = nrows.max(1) as usize;
             let bnull = host_alloc_bytes(nr, false).cast::<bool>();
             let bval = host_alloc_bytes(nr * size_of::<i64>(), true).cast::<i64>();
-            let isnull_opt = if flag.isnull.is_null() {
-                None
-            } else {
-                Some(opt_slice(flag.isnull, nrows.max(0) as usize))
-            };
-            let tags_opt = if flag.tag.is_null() {
-                None
-            } else {
-                Some(opt_slice(flag.tag, nrows.max(0) as usize))
-            };
+            let isnull_opt = (!flag.isnull.is_null()).then(|| opt_slice(flag.isnull, nrows.max(0) as usize));
+            let tags_opt = (!flag.tag.is_null()).then(|| opt_slice(flag.tag, nrows.max(0) as usize));
             extract_bypass_column(
                 isnull_opt,
                 tags_opt,
@@ -444,7 +436,7 @@ pub(crate) unsafe fn sift_lookup_raw_add(
             all.add(bl).write(bcol);
         }
         if ok {
-            let pa = (*rc).pa;
+            let pa = rc.pa;
             pg_global::result(|| sift_rs_preagg_v2_grow(pa, g + 1));
             let mut add_ok = false;
             pg_global::result(|| {
@@ -462,42 +454,40 @@ pub(crate) unsafe fn sift_lookup_raw_add(
             ok = add_ok;
         }
         if !ok {
-            (*rc).skip = true;
+            rc.skip = true;
         }
         drop(_mcxt);
-        MemoryContextReset((*rc).gcx);
+        MemoryContextReset(rc.gcx);
         ok
     }
 }
-pub(crate) unsafe fn sift_lookup_raw_skip_granule(rc: *mut SiftLookupRawCubeBuild, g: u32) {
-    if rc.is_null() {
+pub(crate) unsafe fn sift_lookup_raw_skip_granule(rc_ptr: *mut SiftLookupRawCubeBuild, g: u32) {
+    let Some(rc) = (unsafe { rc_ptr.as_ref() }) else {
         return;
-    }
+    };
     unsafe {
-        if !(*rc).skip && !(*rc).pa.is_null() {
-            let pa = (*rc).pa;
+        if !rc.skip && !rc.pa.is_null() {
+            let pa = rc.pa;
             pg_global::result(|| sift_rs_preagg_v2_skip_granule(&mut *pa, g));
         }
     }
 }
-pub(crate) unsafe fn sift_lookup_raw_abort(rc: *mut SiftLookupRawCubeBuild) {
-    if !rc.is_null() {
-        unsafe { (*rc).skip = true };
+pub(crate) unsafe fn sift_lookup_raw_abort(rc_ptr: *mut SiftLookupRawCubeBuild) {
+    if let Some(rc) = unsafe { rc_ptr.as_mut() } {
+        rc.skip = true;
     }
 }
-pub(crate) unsafe fn sift_lookup_raw_used(rc: *const SiftLookupRawCubeBuild) -> u64 {
-    if rc.is_null() {
+pub(crate) unsafe fn sift_lookup_raw_used(rc_ptr: *const SiftLookupRawCubeBuild) -> u64 {
+    let Some(rc) = (unsafe { rc_ptr.as_ref() }) else {
+        return 0;
+    };
+    if rc.skip {
         return 0;
     }
-    unsafe {
-        if (*rc).skip {
-            return 0;
-        }
-        (*rc).budget.used_exempt
-            + (*rc).budget.used[0]
-            + (*rc).budget.used[1]
-            + lookup_dicts_used_bytes(&(*rc).dict)
-    }
+    rc.budget.used_exempt
+        + rc.budget.used[0]
+        + rc.budget.used[1]
+        + unsafe { lookup_dicts_used_bytes(&rc.dict) }
 }
 #[repr(C)]
 struct RawCopyCtx {
@@ -511,7 +501,8 @@ unsafe fn raw_copy_key(arg: *mut c_void, leaf: c_int, key: *mut i64) -> bool {
             return true;
         }
         let slot = leaf - c_int::from(SIFT_DERIVED_LEAF_BASE);
-        if slot < 0 || slot >= (*c.dst).n_raw {
+        let dst = &mut *c.dst;
+        if slot < 0 || slot >= dst.n_raw {
             return false;
         }
         let dict = &(*c.src).dict[slot as usize];
@@ -523,7 +514,7 @@ unsafe fn raw_copy_key(arg: *mut c_void, leaf: c_int, key: *mut i64) -> bool {
         let len = *dict.off.add((k as usize) + 1) - off;
         let mut code = 0u32;
         if !raw_dict_intern(
-            c.dst,
+            dst,
             slot as usize,
             dict.bytes.add(off as usize),
             len,
@@ -536,99 +527,97 @@ unsafe fn raw_copy_key(arg: *mut c_void, leaf: c_int, key: *mut i64) -> bool {
     }
 }
 pub(crate) unsafe fn sift_lookup_raw_copy_granule(
-    rc: *mut SiftLookupRawCubeBuild,
+    rc_ptr: *mut SiftLookupRawCubeBuild,
     src: *const SiftDerivedListPart,
     g: u32,
     slot: u32,
     gd: *const CGranuleDesc,
 ) -> bool {
     crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_RAW_COPY_GRANULE);
-    if rc.is_null() {
+    let Some(rc) = (unsafe { rc_ptr.as_mut() }) else {
         return false;
-    }
+    };
     unsafe {
-        if (*rc).skip {
+        if rc.skip {
             return false;
         }
-        let rcp = sift_derived_list_raw_cube(src);
-        if rcp.is_null() {
-            (*rc).skip = true;
+        let rcp_ptr = sift_derived_list_raw_cube(src);
+        let Some(rcp) = rcp_ptr.as_ref() else {
+            rc.skip = true;
             return false;
-        }
-        let mut ctx = RawCopyCtx { dst: rc, src: rcp };
+        };
+        let mut ctx = RawCopyCtx {
+            dst: rc_ptr,
+            src: rcp_ptr,
+        };
         let mut dim_from = [[0i8; SIFT_PREAGG_MAX_DIMS]; SIFT_PREAGG_MAX_CUBES];
         if !sift_raw_cube_source_view(
-            &raw const (*rc).raw_plan,
-            (*rc).base_ncols,
-            (*rc).n_raw,
-            &*(*rcp).preagg,
-            &raw mut (*rc).source_view,
+            &raw const rc.raw_plan,
+            rc.base_ncols,
+            rc.n_raw,
+            &*rcp.preagg,
+            &raw mut rc.source_view,
             dim_from.as_mut_ptr(),
         ) {
-            (*rc).skip = true;
+            rc.skip = true;
             return false;
         }
-        let pa = (*rc).pa;
+        let pa_ptr = rc.pa;
         let rel = (*src).source;
-        let sv = &raw const (*rc).source_view;
-        let pa_sec = (*rcp).pa_sec;
+        let sv = &raw const rc.source_view;
+        let pa_sec = rcp.pa_sec;
         let ok = crate::storage::lookup::build_read::copy_granule_with_key(
-            (pa, rel, sv, pa_sec),
+            (pa_ptr, rel, sv, pa_sec),
             (g, slot, gd),
             (Some(raw_copy_key), (&raw mut ctx).cast()),
         );
         if !ok {
-            (*rc).skip = true;
+            rc.skip = true;
             return false;
         }
-        let nc = (*pa).plan.ncubes as usize;
-        for k in 0..nc {
-            let cd = &(*pa).plan.cube[k];
+        let pa = &*pa_ptr;
+        let nc = pa.plan.ncubes as usize;
+        for (k, dmap) in dim_from.iter().enumerate().take(nc) {
+            let cd = &pa.plan.cube[k];
             let csize = cd.cell_size();
-            let buf = opt_slice_mut((*pa).cells[k].data, (*pa).cells[k].len as usize);
-            let first = *(*pa).first[k].add(slot as usize);
-            let last = *(*pa).first[k].add((slot as usize) + 1);
+            let buf = opt_slice_mut(pa.cells[k].data, pa.cells[k].len as usize);
+            let first = *pa.first[k].add(slot as usize);
+            let last = *pa.first[k].add((slot as usize) + 1);
             crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_RAW_ORDER_DIMS);
-            order_copied_dims_cells(buf, first, last, csize, cd.ndims, &dim_from[k]);
+            order_copied_dims_cells(buf, first, last, csize, cd.ndims, dmap);
         }
         true
     }
 }
 pub(crate) unsafe fn sift_lookup_raw_finish(
-    rc: *mut SiftLookupRawCubeBuild,
+    rc_ptr: *mut SiftLookupRawCubeBuild,
     ng: u32,
     images: *const *const SiftDictEnc,
     len_out: *mut u64,
 ) -> *mut c_void {
     unsafe { len_out.write(0) };
-    if rc.is_null() || ng == 0 {
+    let Some(rc) = (unsafe { rc_ptr.as_ref() }).filter(|_| ng > 0) else {
         return ptr::null_mut();
-    }
+    };
     unsafe {
-        if (*rc).skip || (*rc).pa.is_null() {
+        if rc.skip || rc.pa.is_null() {
             return ptr::null_mut();
         }
-        let pa = (*rc).pa;
+        let pa = rc.pa;
         if !images.is_null() {
             let mut remap_ok = false;
             pg_global::result(|| {
-                sift_rs_preagg_v2_remap_images(
-                    &mut *pa,
-                    ng,
-                    images,
-                    (*rc).base_ncols,
-                    &mut remap_ok,
-                )
+                sift_rs_preagg_v2_remap_images(&mut *pa, ng, images, rc.base_ncols, &mut remap_ok)
             });
             if !remap_ok {
                 return ptr::null_mut();
             }
         }
-        let (dwire, dlen, mut rank, nrank) = finish_lookup_dicts(&(*rc).dict, (*rc).n_raw as usize);
+        let (dwire, dlen, mut rank, nrank) = finish_lookup_dicts(&rc.dict, rc.n_raw as usize);
         sift_preagg_v2_rank_leaves(
             &mut *pa,
-            (*rc).base_ncols,
-            (*rc).n_raw,
+            rc.base_ncols,
+            rc.n_raw,
             rank.as_mut_ptr(),
             nrank.as_ptr(),
         );
@@ -644,13 +633,8 @@ pub(crate) unsafe fn sift_lookup_raw_finish(
                 let d0 = opt_slice(dwire[0], dlen[0] as usize);
                 let d1 = opt_slice(dwire[1], dlen[1] as usize);
                 let pa_sl = opt_slice(pa_ptr.cast::<u8>(), pa_len as usize);
-                let wires: Vec<&[u8]> = if (*rc).n_raw >= 2 {
-                    vec![d0, d1]
-                } else {
-                    vec![d0]
-                };
-                let sec =
-                    assemble_raw_cube_section(ng, (*rc).raw_plan.ncubes as u16, &wires, pa_sl);
+                let wires: &[&[u8]] = if rc.n_raw >= 2 { &[d0, d1] } else { &[d0] };
+                let sec = assemble_raw_cube_section(ng, rc.raw_plan.ncubes as u16, wires, pa_sl);
                 let p = host_alloc_bytes(sec.len(), false);
                 if !sec.is_empty() && !p.is_null() {
                     sift_pg_base::guard::write_slice(p, sec.as_ref());
@@ -719,23 +703,24 @@ pub unsafe fn sift_lookup_raw_open(
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut len: u64 = 0;
         let data = sift_part_read_section(rel, part, SEC_LOOKUP_RAW_CUBE, &mut len);
-        let rcp =
+        let rcp_ptr =
             host_alloc_bytes(size_of::<CLookupRawCubePart>(), true).cast::<CLookupRawCubePart>();
+        let rcp = &mut *rcp_ptr;
         let err = sift_rs_lookup_raw_decode_api(
             data.cast(),
             len,
             i32::from((*part).hdr.ncols),
-            &raw mut (*rcp).hdr,
-            (*rcp).dict.as_mut_ptr(),
+            &raw mut rcp.hdr,
+            rcp.dict.as_mut_ptr(),
         );
         if !err.is_null() {
             drop(_mcxt);
             return ptr::null_mut();
         }
         let mut preagg_out = ptr::null_mut();
-        let pa_off = u64::from((*rcp).hdr.preagg_off);
-        let pa_len = u64::from((*rcp).hdr.preagg_len);
-        let n_raw = c_int::from((*rcp).hdr.n_raw);
+        let pa_off = u64::from(rcp.hdr.preagg_off);
+        let pa_len = u64::from(rcp.hdr.preagg_len);
+        let n_raw = c_int::from(rcp.hdr.n_raw);
         sift_pg_base::pg::frame::pg_result(rel, || {
             sift_rs_preagg_part_open_embedded(
                 rel,
@@ -747,10 +732,10 @@ pub unsafe fn sift_lookup_raw_open(
                 &mut preagg_out,
             )
         });
-        (*rcp).preagg = preagg_out;
-        (*rcp).pa_sec = data.add((*rcp).hdr.preagg_off as usize);
-        (*rcp).pa_len = pa_len;
+        rcp.preagg = preagg_out;
+        rcp.pa_sec = data.add(rcp.hdr.preagg_off as usize);
+        rcp.pa_len = pa_len;
         drop(_mcxt);
-        rcp
+        rcp_ptr
     }
 }

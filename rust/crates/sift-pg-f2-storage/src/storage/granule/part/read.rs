@@ -5,7 +5,7 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_CC_ALG_ZSTD, SIFT_CHUNK_ELEMS, SIFT_CHUNK_GROUP_SHIFT,
 };
 use crate::f2::storage::common::{
-    corrupt_err, err_from_buf, maxalign_u64, scope_alloc, scope_free, status_from_eb,
+    corrupt_err, err_from_buf, maxalign_u64, scope_alloc, scope_free,
     unsupported_err,
 };
 use crate::f2::storage::granule::part::{
@@ -42,12 +42,7 @@ pub(super) fn alloc_in(
     zero: bool,
     huge: bool,
 ) -> Result<*mut c_void, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let p = unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, huge, &mut eb) };
-    if p.is_null() {
-        return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-    }
-    Ok(p)
+    unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, huge) }
 }
 fn str_chunks(
     rel: *mut HostRel,

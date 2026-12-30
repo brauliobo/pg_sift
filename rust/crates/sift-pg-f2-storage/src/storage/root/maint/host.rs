@@ -232,11 +232,7 @@ pub(super) unsafe fn insp_pages_exact_rs(
     unsafe {
         let mut dp = 0u64;
         for b in 0..nblocks {
-            let mut ic = SiftErrBuf::default();
-            let st = crate::c::sift_host_check_interrupts(&mut ic);
-            if st != SiftStatus::Ok {
-                return Err(crate::f2::storage::common::err_from_buf(st, &ic));
-            }
+            sift_pg_base::host_result!(crate::c::sift_host_check_interrupts())?;
             let pb = PgBuf::read(rel, b, BUFFER_LOCK_SHARE)?;
             let page = &*pb.page.cast::<[u8; BLCKSZ]>();
             let is_new = page[14] == 0 && page[15] == 0;

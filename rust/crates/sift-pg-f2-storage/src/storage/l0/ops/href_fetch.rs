@@ -53,15 +53,13 @@ pub(crate) unsafe fn sift_r3_l0h_chain_rows_try(
             sift_abi::SIFT_BUF_LOCK_SHARE,
             &mut buf,
         ))?;
-        let res = sift_pg_base::host_result!(
-            crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
-                rel,
-                buf.page.cast(),
-                tail,
-                crate::f2::storage::l0::ops::SIFT_PT_L0_SLAB,
-                0,
-                part_id as u32,
-            )
+        let res = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
+            rel,
+            buf.page.cast(),
+            tail,
+            crate::f2::storage::l0::ops::SIFT_PT_L0_SLAB,
+            0,
+            part_id as u32,
         );
         if res.is_ok() {
             let page = &*buf.page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>();
@@ -308,7 +306,6 @@ pub unsafe fn sift_r3_l0_href_chain_rows(
     out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let _eb = SiftErrBuf::default();
         let mut is_dir = false;
         sift_r3_l0_hot_is_dir_try(rel, tail, &mut is_dir)?;
         if is_dir {

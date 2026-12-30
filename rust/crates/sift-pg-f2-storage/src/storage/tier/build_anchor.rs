@@ -2,11 +2,11 @@ use crate::f2::storage::abi::base::{CExtent, CRelFileLocator, pg_alloc};
 use crate::f2::storage::abi::structs::{
     CSiftCompactCut, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry, CStageSliceCursor,
 };
-use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
+use crate::f2::storage::common::{corrupt_err, oom_err};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 const SIFT_EPOCH_NULL: i64 = i64::MIN;
@@ -193,7 +193,6 @@ pub unsafe fn sift_rs_loser_tree_advance(
         let cur = *ltr.cursors.add(idx as usize);
         *exhausted_idx = -1;
         let mut has_next = false;
-        let _eb = SiftErrBuf::default();
         sift_f2d_stage_cursor_advance_try(cur.cast(), &mut has_next)?;
         let cand = if has_next {
             node_for_cursor(ltr, idx)
@@ -218,7 +217,6 @@ pub unsafe fn sift_rs_f2_stage_check_unique(
     next: *mut c_void,
     ran_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let _eb = SiftErrBuf::default();
     unsafe { sift_f2d_stage_check_unique_try(st_ptr.cast(), bs, next.cast(), ran_out) }?;
     Ok(())
 }
@@ -234,7 +232,6 @@ pub unsafe fn sift_rs_tier_check_remote(rel: *mut HostRel) -> Result<(), sift_ho
     unsafe {
         let mut nents: c_int = 0;
         let mut ents = ptr::null_mut();
-        let _eb = SiftErrBuf::default();
         sift_f2d_mf_read_all_entries_try(rel, &mut nents, &mut ents)?;
         let mut nrefs: c_int = 0;
         let mut refs = ptr::null();
@@ -244,7 +241,6 @@ pub unsafe fn sift_rs_tier_check_remote(rel: *mut HostRel) -> Result<(), sift_ho
             let entry = (ents.cast::<u8>().add(i * PART_ENTRY_SIZE)).cast();
             let mut np: c_int = 0;
             let mut parts = ptr::null_mut();
-            let _peb = SiftErrBuf::default();
             sift_f2d_mf_read_parts_try(rel, entry, &mut np, &mut parts)?;
             for p in 0..(np.max(0) as usize) {
                 let desc = &*parts.cast::<CSiftPartDesc>().add(p);
@@ -279,16 +275,13 @@ pub unsafe fn sift_rs_tier_check_remote(rel: *mut HostRel) -> Result<(), sift_ho
                         "Part {pgen}: its object in the store is not sound: {m}."
                     )));
                 }
-                if tst != SIFT_TIER_OK {
-                    let mut teb = SiftErrBuf::default();
-                    let rst2 = sift_f2d_tier_raise_try(
-                        tst,
-                        msg.as_ptr(),
-                        c"cannot check a part in object storage".as_ptr(),
-                        &mut teb,
-                    );
-                    return Err(err_from_buf(rst2, &teb));
-                }
+        if tst != SIFT_TIER_OK {
+            sift_f2d_tier_raise_try(
+                tst,
+                msg.as_ptr(),
+                c"cannot check a part in object storage".as_ptr(),
+            )?;
+        }
             }
         }
         let _ = (TIER_REF_SIZE, SIFT_TIER_FETCH_BATCH, oom_err);
@@ -382,10 +375,7 @@ pub(crate) unsafe fn sift_rs_tier_host_read(
     len: u64,
     dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_f2d_tier_host_read_try(rel, remote, off, len, dst, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
-    Ok(())
+    unsafe { sift_f2d_tier_host_read_try(rel, remote, off, len, dst) }
 }
 pub unsafe fn sift_rs_tier_host_read_ranges(
     rel: *mut HostRel,

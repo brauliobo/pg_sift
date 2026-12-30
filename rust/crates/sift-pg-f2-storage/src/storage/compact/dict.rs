@@ -1,4 +1,3 @@
-use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{PG_MAX_ALLOC_SIZE, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc};
 use crate::f2::storage::abi::structs::{CSiftColRemap, CSiftPartSpec, CSiftRowBuf};
 use crate::f2::storage::common::{err_from_buf, oom_err};
@@ -115,9 +114,7 @@ fn merge_column(
         out_off.push(0);
         let mut out_n = 0u32;
         while let Some(top) = heap.pop() {
-            let mut ieb = SiftErrBuf::default();
-            let ist = sift_host_check_interrupts(&mut ieb);
-            sift_pg_base::pg::error::check_status(ist, &ieb)?;
+            sift_pg_base::pg::check_interrupts()?;
             let target = top.bytes;
             out_bytes.extend_from_slice(target);
             out_off.push(out_bytes.len() as u32);

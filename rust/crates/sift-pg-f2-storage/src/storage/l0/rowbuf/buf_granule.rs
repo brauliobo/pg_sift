@@ -63,10 +63,9 @@ fn decode_column(
         let kind = *rb.kinds.add(c);
         if num64_scale >= 0 {
             let mut iv = vec![0i64; lcap];
-            let st = sift_pg_base::guard::run_ffi(&mut eb, || {
+            (|| {
                 sift_rs_granule_ints(v, pc, iv.as_mut_ptr(), d.nv.as_mut_ptr())
-            });
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            })()?;
             let m = (to - from).max(1) as usize;
             d.sv = vec![
                 CStrCell {
@@ -119,10 +118,9 @@ fn decode_column(
             sift_pg_base::pg::error::check_status(st, &eb)?;
         } else if kind == SIFT_CELL_F8 as i32 {
             d.fv = vec![0.0; lcap];
-            let st = sift_pg_base::guard::run_ffi(&mut eb, || {
+            (|| {
                 sift_rs_granule_f8(v, pc, d.fv.as_mut_ptr(), d.nv.as_mut_ptr())
-            });
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            })()?;
         } else {
             let m = (to - from).max(1) as usize;
             d.sv = vec![

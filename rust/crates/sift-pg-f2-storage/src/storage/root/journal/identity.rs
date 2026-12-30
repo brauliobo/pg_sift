@@ -26,8 +26,7 @@ pub(crate) unsafe fn peek_bound_att(index: *mut HostRel) -> Result<i16, SiftErro
         sift_pg_base::pg::error::check_status(st, &eb)?;
         let nblocks = rf.blocks as u32;
         let (mut has_r, mut r) = (false, CJrnlColRelCache::default());
-        let st = sift_f2s3_jrnl_col_rel_get_try(index, true, &mut has_r, &mut r, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_pg_base::host_result!(sift_f2s3_jrnl_col_rel_get_try(index, true, &mut has_r, &mut r))?;
         if has_r && r.known {
             return Ok(if r.lineage != 0 { r.key_att } else { 0 });
         }

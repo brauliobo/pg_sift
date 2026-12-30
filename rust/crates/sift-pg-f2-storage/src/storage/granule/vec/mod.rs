@@ -21,7 +21,7 @@ use crate::f2::storage::abi::granule_gp::{
 };
 use crate::f2::storage::codec::core::{sift_rs_cc_decode, sift_rs_cc_decode_range};
 use crate::f2::storage::common::{
-    corrupt_err, err_from_buf, invalid_err, scope_alloc, scope_alloc_t, scope_free, unsupported_err,
+    corrupt_err, invalid_err, scope_alloc, scope_alloc_t, scope_free, unsupported_err,
 };
 use crate::f2::storage::granule::codes::sift_rs_cc_blob_u32;
 use crate::f2::storage::granule::dec::{
@@ -32,7 +32,6 @@ use crate::f2::storage::granule::dec::{
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 pub use layout::*;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_core::sys::simd::agg_kern::SiftStrView;
 #[inline]
@@ -245,23 +244,18 @@ fn cursor_ints(
 ) -> Result<(), SiftError> {
     unsafe {
         if !cur.prepared {
-            cur.cc = chunk_cc_open_impl(&cur.chunk)?;
+            cur.cc = chunk_cc_open_impl(&cur.chunk)?.cast();
             cur.prepared = true;
         }
         if cur.cc.is_null() {
             return chunk_ints_impl(&cur.chunk, k0, k1, out);
         }
-        let mut eb = SiftErrBuf::default();
         let rs = sift_cc_rs_handle(cur.cc);
-        let st = if k1 - k0 == cur.chunk.nnonnull {
-            sift_pg_base::guard::run_ffi(&mut eb, || sift_rs_cc_decode(rs, out))
+        if k1 - k0 == cur.chunk.nnonnull {
+            sift_rs_cc_decode(rs, out)
         } else {
-            sift_pg_base::guard::run_ffi(&mut eb, || {
-                sift_rs_cc_decode_range(rs, k0 as u32, (k1 - k0) as u32, out)
-            })
-        };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
-        Ok(())
+            sift_rs_cc_decode_range(rs, k0 as u32, (k1 - k0) as u32, out)
+        }
     }
 }
 fn cursor_dict_codes(cur: &mut CGranVecCursor, k0: c_int) -> Result<*const u32, SiftError> {

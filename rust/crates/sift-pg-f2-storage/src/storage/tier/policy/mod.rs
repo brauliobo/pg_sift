@@ -107,9 +107,7 @@ unsafe extern "C" {
     pub fn sift_tier_pg_info(op: c_int, a: *mut CTierPgOp);
 }
 pub fn tier_op_c(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_tier_pg_op_try(op, a, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
+    unsafe { sift_pg_base::host_result!(sift_tier_pg_op_try(op, a)) }?;
     Ok(())
 }
 

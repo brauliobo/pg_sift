@@ -30,8 +30,7 @@ use crate::f2::storage::compact::runner::f2cv_op::{
 };
 use crate::f2::storage::tier::policy::{CTierPgOp, sift_tier_pg_info, sift_tier_pg_op_try};
 pub fn sift_f2v_check_interrupts() {
-    let mut eb = SiftErrBuf::default();
-    let _ = unsafe { sift_f2_pg_check_interrupts_try(&mut eb) };
+    let _ = sift_pg_base::pg::check_interrupts();
 }
 pub fn sift_f2v_visit(tag: c_int) {
     sift_f2st_phase_visit(10 + tag);
@@ -146,16 +145,12 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
 ) {
     unsafe {
         run_pg_out(ptr::null_mut(), (), || {
-            let mut eb = SiftErrBuf::default();
             let mut p_op = CTierPgOp {
                 n0: 4,
                 s0: c"sift.drop_parts_before()".as_ptr(),
                 ..Default::default()
             };
-            let st = sift_tier_pg_op_try(22, &mut p_op, &mut eb);
-            if st != sift_abi::SiftStatus::Ok {
-                return Err(crate::f2::storage::common::err_from_buf(st, &eb));
-            }
+            sift_pg_base::host_result!(sift_tier_pg_op_try(22, &mut p_op))?;
             if cutoff == i64::MIN || cutoff == i64::MAX {
                 return pg_ereport(
                     PG_ERROR,
@@ -172,10 +167,7 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
                 s0: c"sift.drop_parts_before()".as_ptr(),
                 ..Default::default()
             };
-            let st = sift_tier_pg_op_try(22, &mut o_op, &mut eb);
-            if st != sift_abi::SiftStatus::Ok {
-                return Err(crate::f2::storage::common::err_from_buf(st, &eb));
-            }
+            sift_pg_base::host_result!(sift_tier_pg_op_try(22, &mut o_op))?;
             let rel = o_op.rel;
             let major = o_op.n1;
             let mut ri = CTierPgOp {
@@ -274,10 +266,7 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
                 s0: resolved_name,
                 ..Default::default()
             };
-            let st2 = sift_tier_pg_op_try(24, &mut col_op, &mut eb);
-            if st2 != sift_abi::SiftStatus::Ok {
-                return Err(crate::f2::storage::common::err_from_buf(st2, &eb));
-            }
+            sift_pg_base::host_result!(sift_tier_pg_op_try(24, &mut col_op))?;
             let attno = col_op.n0 as i16;
             let notnull = col_op.b0;
             let quoted = col_op.s1;
@@ -316,18 +305,13 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
                     )),
                 );
             }
-            let st3 = sift_vac_drop_clock_horizon(
+            sift_pg_base::host_result!(sift_vac_drop_clock_horizon(
                 rel,
                 store,
                 slot,
                 cutoff,
                 &mut clock,
-                &mut horizon,
-                &mut eb,
-            );
-            if st3 != sift_abi::SiftStatus::Ok {
-                return Err(crate::f2::storage::common::err_from_buf(st3, &eb));
-            }
+                &mut horizon))?;
             let unit = (*store).time_unit[slot as usize];
             let cut = crate::f2::storage::compact::core::sift_drop_cutoff_units(clock, unit);
             let r = pg_try(move || {

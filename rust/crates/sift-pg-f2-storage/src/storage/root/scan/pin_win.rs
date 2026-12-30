@@ -247,7 +247,6 @@ unsafe fn list_granule(
             nnull: 0,
             flags: SIFT_ZONE_NONE,
         };
-        let mut eb = SiftErrBuf::default();
         sift_f2s3_pin_win_check_gran_try(
             rel,
             schema,
@@ -269,7 +268,7 @@ unsafe fn list_granule(
         let mut c_part = ptr::null_mut();
         let mut part_gen = 0u64;
         let mut pp_cf = ptr::null();
-        let st = sift_f2s3_pin_win_attach_part_try(
+        sift_pg_base::host_result!(sift_f2s3_pin_win_attach_part_try(
             w.cx,
             schema.cast(),
             pin,
@@ -280,10 +279,7 @@ unsafe fn list_granule(
             host,
             &mut c_part,
             &mut part_gen,
-            &mut pp_cf,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+            &mut pp_cf))?;
         let part_idx = if let Some(last) = w.parts.last()
             && last.pp_cf == pp_cf.cast()
             && last.host == host
@@ -367,8 +363,7 @@ pub unsafe extern "C" fn sift_pin_win_take(
                     let mut preds = ptr::null();
                     let mut npreds: c_int = 0;
                     let mut tids_unneeded = false;
-                    let mut ceb = SiftErrBuf::default();
-                    let st = sift_f2s3_pin_win_take_check_try(
+                    sift_pg_base::host_result!(sift_f2s3_pin_win_take_check_try(
                         s.cast(),
                         pin,
                         pp.cast(),
@@ -380,10 +375,7 @@ pub unsafe extern "C" fn sift_pin_win_take(
                         &mut ok,
                         &mut preds,
                         &mut npreds,
-                        &mut tids_unneeded,
-                        &mut ceb,
-                    );
-                    sift_pg_base::pg::error::check_status(st, &ceb)?;
+                        &mut tids_unneeded))?;
                     if !ok {
                         return Ok(());
                     }

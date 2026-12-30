@@ -10,7 +10,7 @@ use super::prims::{
 use crate::f2::consts::{SEC_SCOPE_ROOT, SEC_TRANSFORM_EVENT};
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::CSiftPart;
-use crate::f2::storage::common::{err_from_buf, pg_mcxt_reset};
+use crate::f2::storage::common::pg_mcxt_reset;
 use crate::f2::storage::compact::xform::ops::sift_f2_pg_xform_root_free;
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView;
 use crate::f2::storage::part::base::read::sift_part_section;
@@ -18,7 +18,7 @@ use crate::guard::opt_slice;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_wire::tail_plan::Extent;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
@@ -28,7 +28,6 @@ pub(super) unsafe fn add_scopes(
     high_water: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let mut nrefs: c_int = 0;
         let mut refs_ptr = ptr::null_mut();
         sift_f2s3_tail_mf_scopes_try(rel, high_water, &mut nrefs, &mut refs_ptr)?;
@@ -154,17 +153,12 @@ pub(super) unsafe fn add_scopes(
                 } else if !root.is_null() {
                     let _mcxt2 = sift_pg_base::pg::PgMcxtGuard::switch(t.scan);
                     let (mut chunks_ptr, mut count) = (ptr::null_mut(), 0u32);
-                    let st = sift_f2s3_tail_scope_root_read_try(
+                    sift_pg_base::host_result!(sift_f2s3_tail_scope_root_read_try(
                         rel,
                         part,
                         root.cast(),
                         &mut chunks_ptr,
-                        &mut count,
-                        &mut eb,
-                    );
-                    if st != SiftStatus::Ok {
-                        return Err(err_from_buf(st, &eb));
-                    }
+                        &mut count))?;
                     let nexts = pr.hdr.total_extents as usize;
                     for ex in opt_slice(pr.extents, nexts) {
                         item.scope_root_blocks += u64::from(ex.nblocks);
@@ -182,24 +176,15 @@ pub(super) unsafe fn add_scopes(
                             continue;
                         }
                         let mut tmp_cx = ptr::null_mut();
-                        let st = sift_f2s3_chk_mcxt_create_try(
+                        sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(
                             c"sift tail scope chunk".as_ptr(),
-                            &mut tmp_cx,
-                            &mut eb,
-                        );
-                        if st != SiftStatus::Ok {
-                            return Err(err_from_buf(st, &eb));
-                        }
+                            &mut tmp_cx))?;
                         let tmp_guard = sift_pg_base::pg::PgMemCtx::from_raw(tmp_cx);
                         let _tmp_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp_cx);
                         let at_limit = resuming && t.n == (*t.resume).limit;
                         let mut chunk = ptr::null_mut();
                         if !at_limit {
-                            let st =
-                                sift_f2s3_tail_scope_extent_open_try(rel, ce, &mut chunk, &mut eb);
-                            if st != SiftStatus::Ok {
-                                return Err(err_from_buf(st, &eb));
-                            }
+                            sift_pg_base::host_result!(sift_f2s3_tail_scope_extent_open_try(rel, ce, &mut chunk))?;
                         }
                         let extra = item.scope_root_blocks
                             + 1

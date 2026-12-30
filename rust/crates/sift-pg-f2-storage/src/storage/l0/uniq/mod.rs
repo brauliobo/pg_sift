@@ -29,7 +29,7 @@ pub use crate::storage::l0::uniq::pg::{
 use core::ffi::{c_char, c_int, c_void};
 pub use persist::*;
 pub use shm::*;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 pub use slab::*;
 pub use unique::*;
 pub const SIFT_UNIQ_BLOOM_BLOCK_WORDS: usize = 8;
@@ -272,19 +272,14 @@ pub use crate::host::sift_dsm_why as sift_r3_uniq_dsm_why;
 pub unsafe fn sift_r3_uniq_cache_create_cx_try(
     name: *const c_char,
     parent: *mut sift_abi::HostMemCtx,
-    out: &mut *mut sift_abi::HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
+    sift_pg_base::guard::host_out(core::ptr::null_mut(), |out, err| unsafe {
         if !parent.is_null() {
             sift_r3_host_cache_create_child(parent, name, out, err)
         } else {
-            let mut h = core::ptr::null_mut();
-            let st = crate::host::sift_rs_r3_cache_create_context(name, &mut h, err);
-            *out = h;
-            st
+            crate::host::sift_rs_r3_cache_create_context(name, out, err)
         }
-    }
+    })
 }
 #[inline]
 pub unsafe fn sift_r3_uniq_cache_delete_cx(cx: *mut sift_abi::HostMemCtx) {
@@ -337,15 +332,8 @@ pub unsafe fn sift_r3_uniq_part_overlaps(d: *const CPartDesc, keys: *const CF2Ke
     unsafe { crate::f2::storage::part::prune::sift_f2_part_overlaps(d.cast(), keys) }
 }
 #[inline]
-pub unsafe fn sift_r3_uniq_stage_flush_try(
-    index: *mut HostRel,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_flush(index)
-        })
-    }
+pub unsafe fn sift_r3_uniq_stage_flush_try(index: *mut HostRel) -> Result<(), sift_host::SiftError> {
+    unsafe { crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_flush(index) }
 }
 pub use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending as sift_r3_uniq_stage_has_pending;
 #[inline]
@@ -412,19 +400,9 @@ pub unsafe fn sift_r3_uniq_slab_lru_enter_try(
     loc: &CRelFileLocator,
     part_id: u64,
     filter: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        sift_r3_uniq_lru_enter_try(
-            false,
-            loc,
-            part_id,
-            filter,
-            core::ptr::null_mut(),
-            core::ptr::null_mut(),
-            err,
-        )
-    }
+) -> Result<(), sift_host::SiftError> {
+    let _ = unsafe { sift_r3_uniq_lru_enter_try(false, loc, part_id, filter)? };
+    Ok(())
 }
 #[inline]
 pub unsafe fn sift_r3_uniq_slab_lru_forget(loc: *const CRelFileLocator) {
@@ -444,11 +422,8 @@ pub unsafe fn sift_r3_uniq_parts_lru_enter_try(
     loc: &CRelFileLocator,
     part_id: u64,
     filter: *mut c_void,
-    entry_out: &mut *mut c_void,
-    used_out: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_r3_uniq_lru_enter_try(true, loc, part_id, filter, entry_out, used_out, err) }
+) -> Result<(*mut c_void, u64), sift_host::SiftError> {
+    unsafe { sift_r3_uniq_lru_enter_try(true, loc, part_id, filter) }
 }
 #[inline]
 pub unsafe fn sift_r3_uniq_parts_lru_forget(loc: *const CRelFileLocator) {

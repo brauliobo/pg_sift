@@ -82,11 +82,7 @@ impl CxScopeGuard {
     }
     pub(super) unsafe fn create_inactive(name: *const c_char) -> Result<Self, SiftError> {
         let old = unsafe { sift_r3_mcxt_current() };
-        let mut eb = SiftErrBuf::default();
-        let cx = unsafe { sift_r3_rb_ctx_create(old, name, &mut eb) };
-        if cx.is_null() {
-            return Err(err_from_buf(SiftStatus::ErrOom, &eb));
-        }
+        let cx = unsafe { sift_r3_rb_ctx_create(old, name)? };
         Ok(Self {
             guard: core::cell::Cell::new(None),
             old,

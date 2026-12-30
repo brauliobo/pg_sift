@@ -10,7 +10,7 @@ use core::ffi::{c_int, c_void};
 use core::sync::atomic::AtomicU32;
 pub use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
 pub use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 pub const SIFT_STAGE_DIRECT_BUCKETS: usize = 64;
 pub const SIFT_STAGE_FANIN_CAP: usize = 64;
 pub const SIFT_STAGE_CURSOR_READAHEAD: usize = 262_144;
@@ -299,18 +299,16 @@ pub use crate::f2::storage::l0::uniq::sift_r3_uniq_index_nkeyatts as sift_r3_st_
 pub unsafe fn sift_r3_st_unique_order_matches_try(
     index: *mut HostRel,
     f: *const CF2Rel,
-    out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, sift_host::SiftError> {
+    let mut out = false;
     unsafe {
-        crate::guard::run_ffi(err, || {
-            crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_order_matches(
-                index,
-                f.cast(),
-                out,
-            )
-        })
+        crate::f2::storage::l0::uniq::unique::sift_r3_f2_unique_order_matches(
+            index,
+            f.cast(),
+            &mut out,
+        )?;
     }
+    Ok(out)
 }
 #[inline]
 pub unsafe fn sift_r3_st_rel_cut(f: *const CF2Rel, cut_out: *mut u8) {
@@ -371,12 +369,10 @@ pub unsafe fn sift_r3_st_rowbuf_sort_perm_try(
     rb: *const CRowBuf,
     spec: *const CPartSpec,
     perm: *mut c_int,
-    _err: &mut SiftErrBuf,
-) -> SiftStatus {
+) {
     unsafe {
         crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort_perm(rb.cast(), spec.cast(), perm);
     }
-    SiftStatus::Ok
 }
 pub use crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add as sift_r3_st_rowbuf_add_try;
 #[inline]

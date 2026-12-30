@@ -8,7 +8,6 @@ pub use self::scan::{
     sift_r3_l0_dir_create, sift_r3_l0_dir_promote, sift_r3_l0_dir_read, sift_r3_l0_flush_publish,
     sift_r3_l0_flush_seal, sift_r3_l0_scan, sift_r3_l0_shard_apply, sift_r3_l0_shm_load,
 };
-use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::ops::href::{
     SIFT_L0_HEAPREF_HARD_PAGES, SIFT_L0_REC_PAGES, SIFT_L0_SLAB_NOCRC_OPEN, sift_l0_href_format,
@@ -27,7 +26,6 @@ use crate::f2::storage::part::base::format_abi::{sift_r3_pf_page_data, sift_r3_p
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
-use sift_abi::SiftErrBuf;
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
 use sift_host::SiftError;
 const SIFT_L0_SHARD_DIR_MAGIC: u32 = 0x4C30_5344;
@@ -131,17 +129,14 @@ pub unsafe fn sift_l0_dir_totals(
     follow_draining: bool,
 ) -> CL0Totals {
     let mut out = CL0Totals::default();
-    let mut eb = SiftErrBuf::default();
     let _ = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
-            crate::f2::storage::l0::gc_retire::sift_rs_l0_dir_totals(
-                io.cast(),
-                anchor,
-                &dir as *const CL0ShardDirData,
-                follow_draining,
-                &mut out as *mut CL0Totals,
-            )
-        })
+        crate::f2::storage::l0::gc_retire::sift_rs_l0_dir_totals(
+            io.cast(),
+            anchor,
+            &dir as *const CL0ShardDirData,
+            follow_draining,
+            &mut out as *mut CL0Totals,
+        )
     };
     out
 }
@@ -373,9 +368,7 @@ fn chain_step(walked: &mut u32, blk: u32) -> Result<(), SiftError> {
             "sift: the L0 chain through block {blk} is longer than {CHAIN_PAGES_MAX} pages"
         )));
     }
-    let mut eb = SiftErrBuf::default();
-    let rc = unsafe { sift_host_check_interrupts(&mut eb) };
-    sift_pg_base::pg::error::check_status(rc, &eb)?;
+    sift_pg_base::pg::check_interrupts()?;
     Ok(())
 }
 fn scan_unlock(io: *const CL0PageIO, v: &CL0ScanVisitor, blk: u32) -> Result<(), SiftError> {

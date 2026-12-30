@@ -166,7 +166,6 @@ pub unsafe fn sift_r3_part_admission_accept(
     bytes: u64,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let _eb = SiftErrBuf::default();
     unsafe { sift_r3_pf_admission_accept_try(rel, adm, bytes, out) }?;
     Ok(())
 }
@@ -189,11 +188,8 @@ pub unsafe fn sift_r3_part_write(
         if dyn_part_build_sec_impl(rel, &pin, secs.as_mut_ptr(), &mut nsec, hdr_ver)? {
             fmt21_flags |= SIFT_PART_F21_DYN_JSONB;
         }
-        let mut eb = SiftErrBuf::default();
         if !fits_header_page(&secs[..nsec as usize]) {
-            let rc =
-                sift_r3_pf_preagg_cell_counts_try(hdr_ver, secs.as_mut_ptr(), &mut nsec, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_r3_pf_preagg_cell_counts_try(hdr_ver, secs.as_mut_ptr(), &mut nsec)?;
         }
         let mut req_compat = 0u64;
         let mut compressed = ptr::null_mut();

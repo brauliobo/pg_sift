@@ -63,7 +63,6 @@ unsafe fn host_load_options_impl(
         let (mut r_raw, mut f_raw, mut skip_s, mut tslice_s) =
             (ptr::null(), ptr::null(), ptr::null(), ptr::null());
         let mut track = false;
-        let _eb = SiftErrBuf::default();
         sift_cd_pg_host_load_info_try(
             rel,
             cx,
@@ -154,7 +153,6 @@ unsafe fn host_load_options_impl(
         st_ref.has_keys = f.has_keys;
         st_ref.nkey = f.nkey;
         st_ref.key_cols = f.key_cols;
-        let _eb2 = SiftErrBuf::default();
         sift_cd_pg_part_spec_clone_try(&f.spec, cx, &mut st_ref.spec)?;
         st_ref.spec.kinds = st_ref.kinds;
         st_ref.spec.hints = st_ref.hints;

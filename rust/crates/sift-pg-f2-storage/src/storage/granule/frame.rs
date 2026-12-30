@@ -5,7 +5,7 @@ use crate::f2::storage::abi::granule::{
     CChunk, CStringInfoData, GRANULE_FRAME_ROWS, SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS,
     SIFT_CFILT_DENSE_WORDS, SIFT_CFILT_UNSUPPORTED, SIFT_ENC_FRAMED, maxalign64, sift_cc_close,
     sift_f2d_gran_bss_decode_f8, sift_f2d_gran_bss_encode_f8, sift_f2d_gran_cc_blob_ints_try,
-    sift_f2d_gran_cc_blob_open_try, sift_f2d_gran_cc_decode_strs_dict_try,
+    sift_f2d_gran_cc_decode_strs_dict_try,
     sift_f2d_gran_cc_decode_strs_into_try, sift_f2d_gran_cc_strs_bytes_try,
     sift_f2d_gran_cfilt_blocks_skipped, sift_f2d_gran_cfilt_framed_begin,
     sift_f2d_gran_cfilt_framed_end, sift_f2d_gran_sb_append, sift_f2d_gran_sb_init,
@@ -13,6 +13,7 @@ use crate::f2::storage::abi::granule::{
     sift_f2d_scope_alloc_huge, sift_f2d_scope_free,
 };
 use crate::f2::storage::common::{corrupt_err, oom_err, unsupported_err};
+use crate::f2::storage::granule::dec::chunks::cc_blob_open_impl;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
@@ -510,7 +511,7 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
     c: *const CChunk,
     live: *const u64,
     dense: *mut u64,
-    mut fn_cb: impl FnMut(*mut c_void, u32, *const u64, u32, *mut u64) -> c_int,
+    mut fn_cb: impl FnMut(*mut sift_abi::handles::SiftCc, u32, *const u64, u32, *mut u64) -> c_int,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -543,16 +544,14 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
                 } else {
                     cntu
                 };
-                let cc = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                    sift_f2d_gran_cc_blob_open_try(p.cast::<c_char>(), len, cntu, output, eb)
-                })?;
+                let cc = cc_blob_open_impl(p.cast::<c_char>(), len, cntu, None)?;
                 let live_ptr = if live.is_null() {
                     ptr::null()
                 } else {
                     live.add(w0)
                 };
                 let fres = fn_cb(cc, cntu, live_ptr, flive_nn, fdense.as_mut_ptr());
-                sift_cc_close(cc.cast());
+                sift_cc_close(cc);
                 if fres == SIFT_CFILT_UNSUPPORTED {
                     ok = false;
                     break;

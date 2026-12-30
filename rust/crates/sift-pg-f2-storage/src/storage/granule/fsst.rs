@@ -1,18 +1,18 @@
 use crate::f2::storage::abi::granule::{
     CChunk, CFsstChunk, COLUMN_PADDING_BYTES, SIFT_DICT_KIND_FSST, SIFT_ENC_PART_DICT,
     SIFT_FSST_CHECKPOINT_MAGIC, SIFT_FSST_CHECKPOINT_ROWS, SIFT_FSST_SIZE, SIFT_FSST_SLACK,
-    maxalign64, sift_cc_close, sift_f2d_gran_cc_blob_open_try, sift_f2d_gran_cc_decode_range_try,
+    maxalign64, sift_cc_close, sift_f2d_gran_cc_decode_range_try,
     sift_f2d_gran_cc_decode_try, sift_f2d_scope_alloc, sift_f2d_scope_free, sift_fsst_decode_strs,
     sift_fsst_read_table,
 };
 use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
 use crate::f2::storage::granule::codes::sift_granule_part_dict;
+use crate::f2::storage::granule::dec::chunks::cc_blob_open_impl;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "testing")]
 pub static SIFT_TEST_FSST_LEN_DECODED: AtomicU64 = AtomicU64::new(0);
@@ -83,12 +83,12 @@ fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::Si
         {
             return Ok(false);
         }
-        host_result!(sift_f2d_gran_cc_blob_open_try(
+        f.lens = cc_blob_open_impl(
             body.add(at as usize).cast::<c_char>(),
             (avail - at) as u32,
             c.nnonnull as u32,
-            &mut f.lens
-        ))?;
+            None,
+        )?.cast();
         f.coded = body.add((at + whole) as usize);
         f.coded_bytes = coded_bytes;
         f.raw_bytes = raw_bytes;
@@ -177,9 +177,7 @@ pub unsafe fn sift_rs_fsst_chunk_offsets(
         }
         let n = nn as usize;
         ensure_fsst_clen_off(fr, n)?;
-        let mut deb = SiftErrBuf::default();
-        let dst = sift_f2d_gran_cc_decode_try(fr.lens.cast(), fr.clen, &mut deb);
-        sift_pg_base::pg::error::check_status(dst, &deb)?;
+        sift_pg_base::host_result!(sift_f2d_gran_cc_decode_try(fr.lens.cast(), fr.clen))?;
         bump_fsst_len_decoded(u64::from(nn));
         *fr.off = 0;
         for (k, &cl) in sift_pg_base::guard::opt_slice(fr.clen, n)
@@ -340,10 +338,7 @@ fn checkpoint_offsets(
         } else {
             *f.checkpoint.add(frame as usize)
         };
-        let mut eb = SiftErrBuf::default();
-        let st =
-            sift_f2d_gran_cc_decode_range_try(f.lens.cast(), base, n, len.as_mut_ptr(), &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_pg_base::host_result!(sift_f2d_gran_cc_decode_range_try(f.lens.cast(), base, n, len.as_mut_ptr()))?;
         bump_fsst_len_decoded(u64::from(n));
         for j in 0..(n as usize) {
             if len[j] < 0 || (len[j] as u64) > u64::from(f.coded_bytes - off[j]) {

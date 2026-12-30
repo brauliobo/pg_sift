@@ -298,60 +298,60 @@ pub unsafe fn sift_lookup_plan_ctx_init(
 ) {
     unsafe {
         *lctx = Default::default();
-        (*lctx).budget = budget;
-        if ledger.is_null() || view.is_null() || (*view).snapshot.is_null() {
+        lctx.budget = budget;
+        let (Some(lr), Some(vr)) = (ledger.as_ref(), view.as_ref()) else {
+            return;
+        };
+        if vr.snapshot.is_null() {
             return;
         }
-        if !(*ledger).lookup_certified {
-            (*lctx).route = lookup_route_open(index, ledger, view, cx);
+        if !lr.lookup_certified {
+            lctx.route = lookup_route_open(index, ledger, view, cx);
             return;
         }
         let synth = make_stamp_part(
-            &(*view).header,
+            &vr.header,
             index.cast(),
-            (*view).where_str,
-            &(*ledger).certified_lookup[0],
-            &(*ledger).certified_lookup[1],
+            vr.where_str,
+            &lr.certified_lookup[0],
+            &lr.certified_lookup[1],
         );
         if !verdict.is_null()
-            && sift_derived_list_stamps_current(verdict, &synth, (*view).snapshot)
+            && sift_derived_list_stamps_current(verdict, &synth, vr.snapshot)
             && verify_first_payload_identity(index, ledger, view, budget)
         {
-            (*lctx).cert_all_clean = true;
+            lctx.cert_all_clean = true;
             return;
         }
-        (*lctx).route = lookup_route_open(index, ledger, view, cx);
+        lctx.route = lookup_route_open(index, ledger, view, cx);
         if !spec.is_null() {
             let mut fk: c_int = -1;
-            let dirty = sift_host_lookup_spec_dirty_view(
+            let dirty_ptr = sift_host_lookup_spec_dirty_view(
                 spec.cast(),
                 view,
                 hdr_of_part(&synth),
                 &mut fk,
                 cx,
             );
-            if !dirty.is_null() {
-                (*lctx).cert_dirty = dirty;
-                (*lctx).cert_fk = fk;
-                (*lctx).cert_any_moved = !(*dirty).entity_unchanged || !(*dirty).lookup_unchanged;
-                if !(*lctx).route.is_null() {
-                    (*lctx).cert_affected_bm = lookup_route_affected(
-                        (*lctx).route,
-                        dirty,
-                        &raw mut (*lctx).cert_route_exact,
+            if let Some(dirty) = dirty_ptr.as_ref() {
+                lctx.cert_dirty = dirty_ptr;
+                lctx.cert_fk = fk;
+                lctx.cert_any_moved = !dirty.entity_unchanged || !dirty.lookup_unchanged;
+                if !lctx.route.is_null() {
+                    lctx.cert_affected_bm = lookup_route_affected(
+                        lctx.route,
+                        dirty_ptr,
+                        &raw mut lctx.cert_route_exact,
                     );
                 }
-                (*lctx).cert_dirty_ready = true;
+                lctx.cert_dirty_ready = true;
             }
         }
     }
 }
-pub unsafe fn sift_lookup_plan_ctx_end(lctx: *mut CLookupPlanCtx) {
-    if lctx.is_null() {
-        return;
-    }
-    unsafe {
-        lookup_route_close((*lctx).route);
+pub unsafe fn sift_lookup_plan_ctx_end(lctx_ptr: *mut CLookupPlanCtx) {
+    if let Some(lctx) = unsafe { lctx_ptr.as_mut() } {
+        unsafe { lookup_route_close(lctx.route) };
         *lctx = Default::default();
     }
 }
@@ -359,20 +359,22 @@ pub unsafe fn sift_lookup_plan_ctx_end(lctx: *mut CLookupPlanCtx) {
 unsafe fn base_part_pruned(
     base: *const u8,
     spec: *const sift_abi::handles::SiftAggSpec,
-    source: *const SiftDerivedSourcePart,
+    source: &SiftDerivedSourcePart,
     ledger: &SiftDerivedLedger,
-    view: *const CDerivedListBuildView,
-    lctx: *const CLookupPlanCtx,
+    view_ptr: *const CDerivedListBuildView,
+    lctx_opt: Option<&CLookupPlanCtx>,
     budget: *mut SiftPlanBudget,
     any_journal_moved: &mut bool,
 ) -> bool {
     *any_journal_moved = false;
     unsafe {
+        let Some(view) = view_ptr.as_ref() else {
+            return false;
+        };
         if base.is_null()
             || !ledger.lookup_certified
-            || view.is_null()
-            || (*view).snapshot.is_null()
-            || (*view).cache_failed
+            || view.snapshot.is_null()
+            || view.cache_failed
         {
             return false;
         }
@@ -382,33 +384,33 @@ unsafe fn base_part_pruned(
         );
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx.cast());
         let mut fk: c_int = -1;
-        let dirty = if !lctx.is_null() && !(*lctx).cert_dirty.is_null() && (*lctx).cert_fk >= 0 {
-            fk = (*lctx).cert_fk;
-            (*lctx).cert_dirty
+        let dirty_ptr = if let Some(lc) = lctx_opt.filter(|lc| !lc.cert_dirty.is_null() && lc.cert_fk >= 0) {
+            fk = lc.cert_fk;
+            lc.cert_dirty
         } else {
-            let mut hdr = (*view).header;
+            let mut hdr = view.header;
             hdr.entity_stamp_lineage = ledger.certified_lookup[0].lineage;
             hdr.entity_stamp_xmin = ledger.certified_lookup[0].xmin;
             hdr.entity_stamp_reserved = ledger.certified_lookup[0].reserved;
             hdr.lookup_stamp_lineage = ledger.certified_lookup[1].lineage;
             hdr.lookup_stamp_xmin = ledger.certified_lookup[1].xmin;
             hdr.lookup_stamp_reserved = ledger.certified_lookup[1].reserved;
-            sift_host_lookup_spec_dirty_view(spec.cast(), view, &hdr, &mut fk, pcx.cast())
+            sift_host_lookup_spec_dirty_view(spec.cast(), view_ptr, &hdr, &mut fk, pcx.cast())
         };
         let mut pruned = false;
-        if !dirty.is_null() {
-            *any_journal_moved = !(*dirty).entity_unchanged || !(*dirty).lookup_unchanged;
-            if (*dirty).lookup_unchanged && (*dirty).entity_exact && !(*dirty).entity_unkeyed_add {
-                if (*dirty).entity_ids.n == 0 {
+        if let Some(dirty) = dirty_ptr.as_ref() {
+            *any_journal_moved = !dirty.entity_unchanged || !dirty.lookup_unchanged;
+            if dirty.lookup_unchanged && dirty.entity_exact && !dirty.entity_unkeyed_add {
+                if dirty.entity_ids.n == 0 {
                     pruned = true;
                 } else {
                     let _ = sift_plan_budget_charge(budget, BLCKSZ as u64);
                     pruned = sift_host_lookup_base_part_pruned(
                         base.cast(),
-                        &(*source).part,
-                        (*source).part_id,
+                        &source.part,
+                        source.part_id,
                         fk,
-                        dirty,
+                        dirty_ptr,
                     );
                 }
             }
@@ -423,54 +425,51 @@ use range::plan_payload_range;
 
 unsafe fn route_range_pruned(
     index: *mut sift_abi::HostRel,
-    lctx: *mut CLookupPlanCtx,
+    lctx_opt: Option<&CLookupPlanCtx>,
     ledger: &SiftDerivedLedger,
-    rec: *const SiftDerivedRecord,
+    rec: &SiftDerivedRecord,
     range: &CDerivedPayloadRange,
     spec: *const sift_abi::handles::SiftAggSpec,
-    view: *const CDerivedListBuildView,
+    view_ptr: *const CDerivedListBuildView,
     verdict: *mut c_void,
     stamps_matched: &mut bool,
 ) -> bool {
     *stamps_matched = false;
     unsafe {
-        if lctx.is_null() || (*lctx).route.is_null() {
+        let Some(lctx) = lctx_opt.filter(|lc| !lc.route.is_null()) else {
             return false;
-        }
+        };
         if ledger.lookup_certified {
-            return (*lctx).cert_dirty_ready
-                && (*lctx).cert_route_exact
-                && lookup_route_payload_clean(
-                    (*lctx).route,
-                    (*lctx).cert_affected_bm,
-                    range.payload_id,
-                );
+            return lctx.cert_dirty_ready
+                && lctx.cert_route_exact
+                && lookup_route_payload_clean(lctx.route, lctx.cert_affected_bm, range.payload_id);
         }
-        if ((*rec).link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS)) != 0 {
+        if (rec.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS)) != 0 {
+            let view = &*view_ptr;
             let synth = make_stamp_part(
-                &(*view).header,
+                &view.header,
                 index.cast(),
-                (*view).where_str,
-                &(*rec).lookup_stamp[0],
-                &(*rec).lookup_stamp[1],
+                view.where_str,
+                &rec.lookup_stamp[0],
+                &rec.lookup_stamp[1],
             );
             if !verdict.is_null()
-                && sift_derived_list_stamps_current(verdict, &synth, (*view).snapshot)
+                && sift_derived_list_stamps_current(verdict, &synth, view.snapshot)
             {
                 *stamps_matched = true;
                 return true;
             }
             let dirty = sift_host_lookup_spec_dirty_view(
                 spec.cast(),
-                view,
+                view_ptr,
                 hdr_of_part(&synth),
                 ptr::null_mut(),
                 sift_f2c_current_mem_ctx(),
             );
             if !dirty.is_null() {
                 let mut exact = false;
-                let bm = lookup_route_affected((*lctx).route, dirty, &mut exact);
-                if exact && lookup_route_payload_clean((*lctx).route, bm, range.payload_id) {
+                let bm = lookup_route_affected(lctx.route, dirty, &mut exact);
+                if exact && lookup_route_payload_clean(lctx.route, bm, range.payload_id) {
                     return true;
                 }
             }
@@ -488,17 +487,19 @@ pub unsafe fn sift_lookup_route_record_pruned(
     stamps_matched: &mut bool,
 ) -> bool {
     *stamps_matched = false;
-    if ledger.is_null() || rec.is_null() || view.is_null() {
+    let (Some(lr), Some(rr)) = (unsafe { (ledger.as_ref(), rec.as_ref()) }) else {
+        return false;
+    };
+    if view.is_null() {
         return false;
     }
     unsafe {
-        let lr = &*ledger;
-        let range = record_payload_range(&*rec);
+        let range = record_payload_range(rr);
         route_range_pruned(
             index,
-            lctx,
+            lctx.as_ref(),
             lr,
-            rec,
+            rr,
             &range,
             spec,
             view,
@@ -540,52 +541,56 @@ pub unsafe fn sift_lookup_plan_part(
 ) -> bool {
     crate::host::f2c_phase_visit(crate::f2::consts::F2C_PV_LOOKUP_PLAN_PART);
     unsafe {
-        let pgen = (*source).part.part_gen;
-        let ng_total = (*source).part.ngranules.max(1);
-        let cert_clean = !lctx.is_null() && (*lctx).cert_all_clean;
-        let budget = if !lctx.is_null() {
-            (*lctx).budget
-        } else {
-            ptr::null_mut()
-        };
-        let route_only = impact.is_null();
-        if !route_only {
-            impact.write(CLookupPartImpact {
+        let src = &*source;
+        let pgen = src.part.part_gen;
+        let ng_total = src.part.ngranules.max(1);
+        let lctx_ref = lctx.as_ref();
+        let cert_clean = lctx_ref.is_some_and(|lc| lc.cert_all_clean);
+        let budget = lctx_ref.map_or(ptr::null_mut(), |lc| lc.budget);
+        let mut imp = impact.as_mut();
+        if let Some(im) = imp.as_deref_mut() {
+            *im = CLookupPartImpact {
                 ngranules: ng_total,
                 ..CLookupPartImpact::default()
-            });
+            };
         }
-        if ledger.is_null() || view.is_null() || (*view).snapshot.is_null() {
-            if route_only {
-                return false;
+        let (Some(lr), Some(vr)) = (ledger.as_ref(), view.as_ref()) else {
+            if let Some(im) = imp {
+                im.dirty_granules = ng_total;
+                im.kinds = SIFT_LOOKUP_IMPACT_FULL;
+                mark_range(dirty_bits, 0, ng_total);
             }
-            (*impact).dirty_granules = ng_total;
-            (*impact).kinds = SIFT_LOOKUP_IMPACT_FULL;
-            mark_range(dirty_bits, 0, ng_total);
+            return false;
+        };
+        if vr.snapshot.is_null() {
+            if let Some(im) = imp {
+                im.dirty_granules = ng_total;
+                im.kinds = SIFT_LOOKUP_IMPACT_FULL;
+                mark_range(dirty_bits, 0, ng_total);
+            }
             return false;
         }
+        let route_only = imp.is_none();
         if route_only
             && !cert_clean
-            && (lctx.is_null()
-                || !(*ledger).lookup_certified
-                || !(*lctx).cert_dirty_ready
-                || !(*lctx).cert_route_exact)
+            && (!lr.lookup_certified
+                || !lctx_ref.is_some_and(|lc| lc.cert_dirty_ready && lc.cert_route_exact))
         {
             return false;
         }
         let (mut any_moved, mut pruned) = (false, false);
         if !cert_clean && !route_only {
-            if !lctx.is_null() && (*lctx).cert_dirty_ready {
-                any_moved = (*lctx).cert_any_moved;
+            if let Some(lc) = lctx_ref.filter(|lc| lc.cert_dirty_ready) {
+                any_moved = lc.cert_any_moved;
             }
-            if lctx.is_null() || !(*lctx).cert_dirty_ready || !(*lctx).cert_route_exact {
+            if !lctx_ref.is_some_and(|lc| lc.cert_dirty_ready && lc.cert_route_exact) {
                 pruned = base_part_pruned(
                     base,
                     spec,
-                    source,
-                    &*(ledger),
+                    src,
+                    lr,
                     view,
-                    lctx,
+                    lctx_ref,
                     budget,
                     &mut any_moved,
                 );
@@ -603,11 +608,11 @@ pub unsafe fn sift_lookup_plan_part(
             let range = record_payload_range(rec_ref);
             let span = range.len.max(1);
             if range.logical_start != covered || range.payload_id == 0 {
-                if route_only {
+                let Some(im) = imp.as_deref_mut() else {
                     return false;
-                }
-                (*impact).dirty_granules += ng_total - covered;
-                (*impact).kinds |= SIFT_LOOKUP_IMPACT_FULL;
+                };
+                im.dirty_granules += ng_total - covered;
+                im.kinds |= SIFT_LOOKUP_IMPACT_FULL;
                 mark_range(dirty_bits, covered, ng_total - covered);
                 bail = true;
                 break;
@@ -627,8 +632,8 @@ pub unsafe fn sift_lookup_plan_part(
             let mut stamps_matched = false;
             if route_range_pruned(
                 index,
-                lctx,
-                &*(ledger),
+                lctx_ref,
+                lr,
                 rec_ref,
                 &range,
                 spec,
@@ -649,14 +654,14 @@ pub unsafe fn sift_lookup_plan_part(
             if route_only {
                 return false;
             }
-            if !lctx.is_null() && (*lctx).cert_dirty_ready && (*lctx).cert_route_exact && !pruned {
+            if lctx_ref.is_some_and(|lc| lc.cert_dirty_ready && lc.cert_route_exact) && !pruned {
                 pruned = base_part_pruned(
                     base,
                     spec,
-                    source,
-                    &*(ledger),
+                    src,
+                    lr,
                     view,
-                    lctx,
+                    lctx_ref,
                     budget,
                     &mut any_moved,
                 );
@@ -686,8 +691,9 @@ pub unsafe fn sift_lookup_plan_part(
                 };
                 pcache = pc;
             }
+            let pc_ref = &mut *pcache;
             let (found, mut view_ok, rdep_ready, mut phys_ng, mut base_es, mut base_ls) =
-                match (*pcache).get(range.payload_id) {
+                match pc_ref.get(range.payload_id) {
                     Some(e) => (
                         true,
                         e.view_ok,
@@ -709,7 +715,7 @@ pub unsafe fn sift_lookup_plan_part(
                 apply_lookup_cert(ledger, rec_ref, &mut base_es, &mut base_ls);
                 let es_b = stamp_to_bytes(&base_es);
                 let ls_b = stamp_to_bytes(&base_ls);
-                if let Some(check_len) = (*pcache).fast_range_clean(
+                if let Some(check_len) = pc_ref.fast_range_clean(
                     range.payload_id,
                     &es_b,
                     &ls_b,
@@ -741,7 +747,7 @@ pub unsafe fn sift_lookup_plan_part(
                 view_ok = sift_derived_list_matches_view(dlp, view);
                 let dh = &*hdr_of_part(dlp);
                 let (es_b, ls_b) = hdr_stamp_bytes(dh);
-                let (entry, _) = (*pcache).get_or_insert(range.payload_id);
+                let (entry, _) = pc_ref.get_or_insert(range.payload_id);
                 entry.phys_ng = phys_ng;
                 entry.view_ok = view_ok;
                 entry.base_entity_stamp = es_b;
@@ -767,38 +773,40 @@ pub unsafe fn sift_lookup_plan_part(
                 dh.lookup_stamp_xmin = ls.xmin;
                 dh.lookup_stamp_reserved = ls.reserved;
             }
-            if !view_ok {
-                all_stamps_current = false;
-                (*impact).dirty_granules += span;
-                (*impact).kinds |= SIFT_LOOKUP_IMPACT_FULL;
-                mark_range(dirty_bits, covered, span);
-                bail = stop_on_first_dirty;
-            } else if !verdict.is_null()
-                && sift_derived_list_stamps_current(verdict, dlp, (*view).snapshot)
-            {
-            } else {
-                let cache = sift_host_lookup_spec_cache(spec.cast(), view);
-                all_stamps_current = false;
-                if cache.is_null() {
-                    (*impact).dirty_granules += span;
-                    (*impact).kinds |= SIFT_LOOKUP_IMPACT_FULL;
+            if let Some(im) = imp.as_deref_mut() {
+                if !view_ok {
+                    all_stamps_current = false;
+                    im.dirty_granules += span;
+                    im.kinds |= SIFT_LOOKUP_IMPACT_FULL;
                     mark_range(dirty_bits, covered, span);
                     bail = stop_on_first_dirty;
+                } else if !verdict.is_null()
+                    && sift_derived_list_stamps_current(verdict, dlp, vr.snapshot)
+                {
                 } else {
-                    bail = plan_payload_range(
-                        &mut *pcache,
-                        range.payload_id,
-                        phys_ng,
-                        dlp,
-                        &range,
-                        span,
-                        cache,
-                        budget,
-                        stop_on_first_dirty,
-                        note_stats,
-                        dirty_bits,
-                        &mut *impact,
-                    );
+                    let cache = sift_host_lookup_spec_cache(spec.cast(), view);
+                    all_stamps_current = false;
+                    if cache.is_null() {
+                        im.dirty_granules += span;
+                        im.kinds |= SIFT_LOOKUP_IMPACT_FULL;
+                        mark_range(dirty_bits, covered, span);
+                        bail = stop_on_first_dirty;
+                    } else {
+                        bail = plan_payload_range(
+                            pc_ref,
+                            range.payload_id,
+                            phys_ng,
+                            dlp,
+                            &range,
+                            span,
+                            cache,
+                            budget,
+                            stop_on_first_dirty,
+                            note_stats,
+                            dirty_bits,
+                            im,
+                        );
+                    }
                 }
             }
             drop(_mcxt);
@@ -814,24 +822,24 @@ pub unsafe fn sift_lookup_plan_part(
         if bail {
             return false;
         }
-        if route_only {
-            return covered == (*source).part.ngranules;
-        }
-        if covered != (*source).part.ngranules {
+        let Some(im) = imp else {
+            return covered == src.part.ngranules;
+        };
+        if covered != src.part.ngranules {
             if covered < ng_total {
-                (*impact).dirty_granules += ng_total - covered;
+                im.dirty_granules += ng_total - covered;
                 mark_range(dirty_bits, covered, ng_total - covered);
             }
-            (*impact).kinds |= SIFT_LOOKUP_IMPACT_FULL;
+            im.kinds |= SIFT_LOOKUP_IMPACT_FULL;
             return false;
         }
-        (*impact).base_pruned = pruned;
-        (*impact).stamps_current = !pruned && all_stamps_current;
-        if (*impact).dirty_granules == 0 {
-            if !(*impact).stamps_current && (any_moved || !pruned) {
-                (*impact).kinds |= SIFT_LOOKUP_IMPACT_UNUSED;
+        im.base_pruned = pruned;
+        im.stamps_current = !pruned && all_stamps_current;
+        if im.dirty_granules == 0 {
+            if !im.stamps_current && (any_moved || !pruned) {
+                im.kinds |= SIFT_LOOKUP_IMPACT_UNUSED;
             }
-            (*impact).reusable = true;
+            im.reusable = true;
             return true;
         }
         false

@@ -177,7 +177,6 @@ fn pad8_strinfo(out: *mut c_void) -> Result<(), sift_host::SiftError> {
         let len = sift_f2d_strinfo_len(out.cast());
         let rem = (8 - (len & 7)) & 7;
         if rem > 0 {
-            let _eb = SiftErrBuf::default();
             sift_f2d_strinfo_append_zeros_try(out, rem)?;
         }
         Ok(())
@@ -187,7 +186,6 @@ fn append_bytes_strinfo(out: *mut c_void, data: &[u8]) -> Result<(), sift_host::
     if data.is_empty() {
         return Ok(());
     }
-    let _eb = SiftErrBuf::default();
     unsafe { sift_f2d_strinfo_append_try(out, data.as_ptr(), data.len() as i32) }?;
     Ok(())
 }
@@ -371,7 +369,6 @@ pub unsafe fn sift_rs_point_dir_build(
         );
         append_bytes_strinfo(out, hdr_bytes)?;
         let cols_bytes = kept.len() * core::mem::size_of::<CPointCol>();
-        let _eb = SiftErrBuf::default();
         sift_f2d_strinfo_append_zeros_try(out, cols_bytes as i32)?;
         let gs = sift_pg_base::guard::opt_slice(gstart, (ng.max(0) as usize) + 1);
         let mut cols = [CPointCol::default(); SIFT_POINT_MAX_COLS];

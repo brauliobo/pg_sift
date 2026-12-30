@@ -163,7 +163,6 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
         let mut nfreed: c_int = 0;
         let mut next: c_int = 0;
         let holdoff = sift_r3_pf_holdoff_count();
-        let mut eb = SiftErrBuf::default();
         let (bw, run) = sift_r3_pf_bulk_open_try(rel, to, nto, false, false)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let copy_res = (|| -> Result<(), SiftError> {
@@ -243,8 +242,7 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
         crate::c::sift_host_free(bw);
         let mut page_img = [0u64; BLCKSZ / 8];
         let page = page_img.as_mut_ptr().cast::<c_char>();
-        let rc = sift_r3_pf_blk_copy_try(rel, part_header_blk(part), page, &mut eb);
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+        sift_pg_base::host_result!(sift_r3_pf_blk_copy_try(rel, part_header_blk(part), page))?;
         let pdata = sift_r3_pf_page_data(page);
         let h = &mut *pdata.cast::<CPartHeaderData>();
         let sdir = pdata.add(h.secdir_off as usize).cast::<CSecDirEntry>();

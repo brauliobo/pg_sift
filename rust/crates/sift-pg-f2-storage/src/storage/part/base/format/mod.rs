@@ -340,8 +340,7 @@ pub(crate) fn part_write_version_impl(
     fmt21_flags: u32,
 ) -> Result<u16, SiftError> {
     if !rel.is_null() {
-        let mut minor = 0u16;
-        unsafe { sift_pg_base::host_result!(sift_r3_pf_meta_minor_try(rel, &mut minor)) }?;
+        let minor = unsafe { sift_r3_pf_meta_minor_try(rel)? };
         if minor >= SIFT_F2_FMT_2_4 {
             return Ok(SIFT_PARTHDR_VERSION_2_4);
         }
@@ -374,7 +373,7 @@ pub(crate) fn part_admit_impl(
         if !ok {
             return Ok(false);
         }
-        sift_pg_base::host_result!(sift_r3_pf_manifest_new_gen_try(rel, &mut pin.part_gen))?;
+        pin.part_gen = sift_r3_pf_manifest_new_gen_try(rel)?;
         Ok(true)
     }
 }
@@ -529,7 +528,6 @@ fn parse_part_impl(
                 (h.ninline_extents as usize) * core::mem::size_of::<CExtent>(),
             );
         }
-        let _eb = SiftErrBuf::default();
         if h.total_extents > h.ninline_extents {
             let mut rest = ptr::null_mut();
             sift_r3_pf_extlist_read_try(
@@ -576,14 +574,7 @@ fn open_packed_impl(
     hint: c_int,
 ) -> Result<*mut sift_pg_col::host::types::CSiftPart, SiftError> {
     unsafe {
-        sift_pg_base::host_result!(sift_r3_pf_page_expect_try(
-            rel,
-            page,
-            blk,
-            SIFT_PT_PACKED_PART,
-            0,
-            0
-        ))?;
+        sift_r3_pf_page_expect_try(rel, page, blk, SIFT_PT_PACKED_PART, 0, 0)?;
         let pdata = sift_r3_pf_page_data(page.cast_mut());
         let pp = &*pdata.cast::<CPackedPageData>();
         let used = sift_r3_pf_page_get_used(page);
@@ -659,14 +650,14 @@ fn open_at_impl(
                 "Block {header_blk}: the descriptor names a packed slot, the page is not a packed page."
             )));
         }
-        sift_pg_base::host_result!(sift_r3_pf_page_expect_try(
+        sift_r3_pf_page_expect_try(
             rel,
             page,
             header_blk,
             SIFT_PT_PARTHDR as u16,
             part_gen,
-            SIFT_PART_ID_ANY
-        ))?;
+            SIFT_PART_ID_ANY,
+        )?;
         if !sift_r3_pf_page_sum_ok(page) {
             return Err(corrupt_err(format!(
                 "Block {header_blk}: the header of the part has the wrong checksum."

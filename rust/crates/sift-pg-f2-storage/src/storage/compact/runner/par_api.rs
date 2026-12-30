@@ -245,10 +245,7 @@ unsafe fn run_share(
             )) {
                 pg_free(wide.ext);
                 pg_free(sub);
-                let mut eb = sift_abi::SiftErrBuf::zero();
-                let st = sift_pg_base::guard::write_error(&mut eb, &e);
-                drop(e);
-                crate::f2::storage::abi::sift_pg_raise_status(ptr::null_mut(), st, &eb);
+                crate::f2::storage::common::raise_sift_err(e);
             }
             pg_free(wide.ext);
         }
@@ -492,10 +489,9 @@ pub unsafe fn sift_compact_par_write(
                 *nout = 0;
                 return Ok(SIFT_COMPACT_PAR_OFF);
             }
-            let mut eb = sift_abi::SiftErrBuf::default();
             for s in 0..nshares {
                 let slot = slot_at((*ldr).parts, cap, s);
-                let _ = crate::guard::run_ffi(&mut eb, || sift_rs_par_res_add(res, &(*slot).res));
+                let _ = sift_rs_par_res_add(res, &(*slot).res);
                 if stopped == 0 && (*slot).nwide > 0 {
                     let nw = (*slot).nwide;
                     let buf =

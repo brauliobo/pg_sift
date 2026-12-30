@@ -3,7 +3,7 @@ use super::types::{
     CScopeMemberArrays, CSiftScopePlanSynopsis, CSiftScopeRouter, CSiftScopeSpan, PG_USECS_PER_DAY,
     SIFT_COLT_DATE, SIFT_DERIVED_READY, SIFT_SSYN_CLUSTERED, SIFT_SSYN_HAS_SUMMARY, run_store,
 };
-use crate::host::{sift_keymap_same_kind, sift_scope_word_type};
+use crate::host::{SiftScopeMetaC, sift_keymap_same_kind, sift_scope_word_type};
 use crate::storage::store::pg::{
     pg_close_rel, pg_errctx_pop, pg_errctx_push, pg_fresh_snap, pg_scope_l2_find,
     pg_synopsis_find_key, pg_synopsis_may_have_key, pg_unreg_snap,
@@ -11,13 +11,14 @@ use crate::storage::store::pg::{
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::handles::SiftScopeLayout;
 use sift_f2_part::store::ops::{
     ScopeMemoKey, ScopePlanMemo, merge_scope_time_windows, twohop_dirty_lookup_pages_cost,
 };
 use sift_host::SiftError;
 const SCOPE_LAYOUT_BYTES: usize = 13216;
-use crate::f2::consts::SCOPE_META_BYTES;
+use sift_pg_base::zero::FromZeros;
 sift_pg_base::pg_backend_local! {
     static SCOPE_MEMO: RefCell<ScopePlanMemo> = RefCell::new(ScopePlanMemo::new());
 }
@@ -92,7 +93,7 @@ fn scope_time_span(
 }
 fn with_scope_meta<F>(base_oid: u32, summary_oid: u32, ord: c_int, f: F) -> Result<bool, SiftError>
 where
-    F: FnOnce(*mut c_void, *const c_void) -> Result<bool, SiftError>,
+    F: FnOnce(*mut HostRel, *const SiftScopeMetaC) -> Result<bool, SiftError>,
 {
     let base = crate::storage::store::pg::pg_try_rel(base_oid)?;
     let summary = if summary_oid != 0 {
@@ -100,7 +101,7 @@ where
             Ok(index) => index,
             Err(e) => {
                 if !base.is_null() {
-                    pg_close_rel(base.cast(), false);
+                    pg_close_rel(base, false);
                 }
                 return Err(e);
             }
@@ -112,27 +113,28 @@ where
     let mut ok = false;
     let mut err_out = None;
     if !base.is_null() && (summary_oid == 0 || !summary.is_null()) {
-        let mut meta = vec![0u8; SCOPE_META_BYTES];
-        match super::op_dispatch_meta::open_scope(owner, base.cast(), meta.as_mut_ptr().cast(), ord)
+        let mut meta = Box::new(SiftScopeMetaC::new_zeroed());
+        let meta = &raw mut *meta;
+        match super::op_dispatch_meta::open_scope(owner, base, meta, ord)
         {
             Ok(opened) => {
                 if opened {
-                    match f(owner, meta.as_ptr().cast()) {
+                    match f(owner, meta) {
                         Ok(v) => ok = v,
                         Err(e) => err_out = Some(e),
                     }
                 }
                 let _ =
-                    super::op_dispatch_meta::close_scope(owner, meta.as_mut_ptr().cast(), opened);
+                    super::op_dispatch_meta::close_scope(owner, meta, opened);
             }
             Err(e) => err_out = Some(e),
         }
     }
     if !summary.is_null() {
-        crate::storage::store::pg::pg_close_index(summary.cast());
+        crate::storage::store::pg::pg_close_index(summary);
     }
     if !base.is_null() {
-        pg_close_rel(base.cast(), false);
+        pg_close_rel(base, false);
     }
     if let Some(e) = err_out {
         return Err(e);
@@ -176,7 +178,7 @@ fn load_fresh_scope_synopsis(
         let unch_unchanged = r?;
         Ok(unch_unchanged)
     })();
-    crate::storage::store::pg::pg_close_index(summary.cast());
+    crate::storage::store::pg::pg_close_index(summary);
     res
 }
 fn scope_memo_stamp(nkeys: c_int) -> Result<Option<(u64, u64, u32)>, SiftError> {
@@ -418,7 +420,7 @@ pub unsafe extern "C" fn sift_rs_scope_key_rows(
                 let res = (|| -> Result<bool, SiftError> {
                     let unch_unchanged = super::op_dispatch_meta::pairs_unchanged(
                         owner,
-                        meta.cast_mut(),
+                        meta,
                         snap,
                         ord,
                     )?;
@@ -457,8 +459,8 @@ pub unsafe extern "C" fn sift_rs_scope_topk_window_in_reach(
         let mut in_reach = true;
         let _ = with_scope_meta(base_oid, summary_oid, ord, |_owner, meta| {
             let op_reachable = super::op_dispatch_meta::topk_reachable(
-                meta.cast_mut(),
-                keys.cast_mut().cast(),
+                meta,
+                keys,
                 nkeys,
                 hi,
                 want,
@@ -531,9 +533,9 @@ pub unsafe extern "C" fn sift_rs_scope_key_summary_state(
                     if !snap.is_null() {
                         let (ed_valid, ed_changed) = super::op_dispatch_meta::pair_edits(
                             owner,
-                            meta.cast_mut(),
+                            meta,
                             snap,
-                            keys.cast_mut().cast(),
+                            keys,
                             ord,
                             nkeys,
                         )?;

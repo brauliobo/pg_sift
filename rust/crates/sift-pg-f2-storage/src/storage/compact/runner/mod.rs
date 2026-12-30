@@ -34,7 +34,7 @@ use sift_abi::format::{
     SIFT_BOUND_BYTES, SIFT_PART_EXT_KEY_MARKS, SIFT_PART_FLAG_PACKED_SLOT,
     SIFT_PART_FLAG_TIME_COLD, SIFT_PART_FLAG_TIME_HOT, SIFT_PART_FLAG_UNKEYED,
 };
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 const PART_DESC_SIZE: usize = 312;
 use crate::f2::storage::abi::consts::PART_ENTRY_SIZE;
@@ -226,7 +226,6 @@ pub(crate) unsafe fn sift_rs_compact_ranges_overlap(
     pruning: bool,
     out_ov: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let _eb = SiftErrBuf::default();
     unsafe {
         sift_f2d_compact_ranges_overlap_try(ranges.cast(), a.cast(), b.cast(), pruning, out_ov)
     }?;

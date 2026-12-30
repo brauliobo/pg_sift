@@ -4,7 +4,7 @@ use crate::f2::manifest::common::SIFT_COMPAT_PACK_OWNERS;
 use crate::f2::manifest::fsm::alloc::sift_rs_fsm_struct_release_room;
 use crate::f2::manifest::fsm::core::sift_fsm_quarantine_note;
 use crate::f2::manifest::fsm::ops::{
-    CRsEmptyVictim, CRsHostMovePlan, CRsStructDrainEval, CRsSuffixVictim,
+    CRsEmptyVictim, CRsHostMovePlan, CRsSuffixVictim,
     sift_rs_fsm_append_queue_entries, sift_rs_fsm_eval_struct_head_drain,
     sift_rs_fsm_validate_struct_entries,
 };
@@ -23,7 +23,7 @@ use crate::f2::manifest::fsm::rt_lists::{
 use crate::f2::manifest::fsm::rt_reclaim::release_mvcc_in_inner;
 use crate::f2::manifest::fsm::rt_slab::{claim_slab_inner, grow_meta_inner};
 use crate::f2::manifest::fsm::slab_sweep::{
-    CRsEmptyDropOut, CRsSuffixTrimOut, sift_rs_fsm_advance_struct_head,
+    sift_rs_fsm_advance_struct_head,
     sift_rs_fsm_apply_empty_victim, sift_rs_fsm_apply_host_move, sift_rs_fsm_apply_suffix_victim,
     sift_rs_fsm_stamp_detached_page, sift_rs_fsm_validate_host_move,
 };
@@ -156,9 +156,7 @@ pub(crate) fn struct_release_room_inner(
     n: c_int,
     check_pressure: bool,
 ) -> Result<bool, SiftError> {
-    let mut room = false;
-    unsafe { sift_rs_fsm_struct_release_room(rel, n, check_pressure, &mut room) }?;
-    Ok(room)
+    unsafe { sift_rs_fsm_struct_release_room(rel, n, check_pressure) }
 }
 use crate::f2::manifest::fsm::rt_slab::stats_fast_inner;
 pub(crate) fn prepare_struct_tail_inner(c: &mut CFsmCtx, n: c_int) -> Result<(), SiftError> {
@@ -211,8 +209,7 @@ fn append_entries_inner(
     n: c_int,
     fence: u64,
 ) -> Result<(), SiftError> {
-    let mut is_queue = false;
-    unsafe {
+    let is_queue = unsafe {
         sift_rs_fsm_append_queue_entries(
             page,
             ext,
@@ -220,7 +217,6 @@ fn append_entries_inner(
             fence,
             sift_f2_pg_f24_write_allowed(),
             sift_f2_pg_format_version() as u16,
-            &mut is_queue,
         )
     }?;
     if is_queue {
@@ -278,19 +274,9 @@ fn fence_batch_inner(
             let mut x = PgXlog::start(rel, INVALID_BUFFER)?;
             let lbuf = read_list_page_inner(rel, blk, b.cls, BUFFER_LOCK_EXCLUSIVE)?;
             let page = x.register_owned(lbuf, 0)?;
-            let (mut n, mut old_next) = (0u32, INVALID_BLOCK_NUMBER);
-            (sift_rs_fsm_stamp_detached_page(
-                page,
-                blk,
-                b.cls,
-                left,
-                b.tail,
-                fence,
-                is_queue,
-                *head,
-                &mut n,
-                &mut old_next,
-            ))?;
+            let (n, old_next) = sift_rs_fsm_stamp_detached_page(
+                page, blk, b.cls, left, b.tail, fence, is_queue, *head,
+            )?;
             left -= n as c_int;
             if is_queue {
                 (sift_rs_fsm_queue_push(&mut forest, blk, page.add(SIFT_PAGE_DATA_OFFSET)))?;
@@ -470,8 +456,7 @@ fn reclaim_struct_head(
             && sift_f2_pg_format_version() >= i32::from(SIFT_F2_FMT_2_4)
             && meta.common.format_minor >= SIFT_F2_FMT_2_4;
         let allow_head = f24_ok && (meta.common.compat_flags & SIFT_F24_FSM_STRUCT_HEAD) != 0;
-        let mut ev = CRsStructDrainEval::default();
-        sift_rs_fsm_eval_struct_head_drain(
+        let ev = sift_rs_fsm_eval_struct_head_drain(
             root.cast_const(),
             page.cast_const(),
             head,
@@ -485,7 +470,6 @@ fn reclaim_struct_head(
             sift_f2_pg_format_version() as u16,
             meta.common.format_minor,
             meta.common.compat_flags,
-            &mut ev,
         )?;
         if ev.kind == 1 || ev.kind == 2 {
             sift_f2_pg_struct_epoch_bump_stat(c_int::from(ev.kind));
@@ -668,11 +652,8 @@ pub(crate) unsafe fn exec_empty_victim_rs(
         } else {
             ptr::null_mut()
         };
-        let mut res = CRsEmptyDropOut::default();
         let hw = sift_fsm_high_water(c);
-        {
-            sift_rs_fsm_apply_empty_victim(root, owner_page, prev_page, v, hw, truncating, &mut res)
-        }?;
+        let res = sift_rs_fsm_apply_empty_victim(root, owner_page, prev_page, v, hw, truncating)?;
         if !res.accepted {
             x.abort();
             return Ok(u32::MAX);
@@ -705,22 +686,12 @@ pub(crate) unsafe fn exec_host_move_rs(
         let root_buf = read_root_inner(c.rel, BUFFER_LOCK_EXCLUSIVE)?;
         let root = x.register_owned(root_buf, 0)?;
         let extra_buf = chain_read_buf_inner(c.rel, p.owner_blk, BUFFER_LOCK_EXCLUSIVE)?;
-        let mut valid = false;
-        let mut target_idx = 0u32;
-        let mut new_blk = INVALID_BLOCK_NUMBER;
-        {
-            sift_rs_fsm_validate_host_move(
-                extra_buf.page.cast_const(),
-                p,
-                &mut valid,
-                &mut target_idx,
-                &mut new_blk,
-            )
-        }?;
-        if !valid {
+        let Some((target_idx, new_blk)) =
+            sift_rs_fsm_validate_host_move(extra_buf.page.cast_const(), p)?
+        else {
             x.abort();
             return Ok(false);
-        }
+        };
         let prev_page = if p.prev_blk != SIFT_FSM_BLKNO {
             let pbuf = chain_read_buf_inner(c.rel, p.prev_blk, BUFFER_LOCK_EXCLUSIVE)?;
             x.register_owned(pbuf, 0)?
@@ -729,20 +700,15 @@ pub(crate) unsafe fn exec_host_move_rs(
         };
         let nbuf = PgBuf::new_blk(c.rel, new_blk)?;
         let new_page = x.register_owned(nbuf, GENERIC_XLOG_FULL_IMAGE)?;
-        let mut ok = false;
-        {
-            sift_rs_fsm_apply_host_move(
-                root,
-                extra_buf.page.cast_const(),
-                prev_page,
-                new_page,
-                p,
-                target_idx,
-                new_blk,
-                &mut ok,
-            )
-        }?;
-        if !ok {
+        if !sift_rs_fsm_apply_host_move(
+            root,
+            extra_buf.page.cast_const(),
+            prev_page,
+            new_page,
+            p,
+            target_idx,
+            new_blk,
+        )? {
             x.abort();
             return Ok(false);
         }
@@ -767,9 +733,8 @@ pub(crate) unsafe fn exec_suffix_victim_rs(
         } else {
             ptr::null_mut()
         };
-        let mut res = CRsSuffixTrimOut::default();
         let hw = sift_fsm_high_water(c);
-        { sift_rs_fsm_apply_suffix_victim(root, owner_page, v, hw, &mut res) }?;
+        let res = sift_rs_fsm_apply_suffix_victim(root, owner_page, v, hw)?;
         if !res.accepted {
             x.abort();
             return Ok(0);

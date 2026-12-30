@@ -1,9 +1,8 @@
 use super::pg_io::{CFsmCtx, pg_call_res, sift_f2_pg_rel_locator};
 use crate::c::sift_host_limit_get;
 use crate::f2::manifest::fsm::rehome_coalesce::sift_fsm_meta_move_active;
-use crate::f2::storage::common::pg_rs_call;
 use crate::manifest::fsm::ops::{
-    CRsEmptyVictim, CRsHostMovePlan, CRsSuffixVictim, sift_rs_fsm_plan_empty_slabs,
+    CRsEmptyVictim, CRsSuffixVictim, sift_rs_fsm_plan_empty_slabs,
     sift_rs_fsm_plan_host_move, sift_rs_fsm_plan_online_reclaim, sift_rs_fsm_plan_suffix_trims,
 };
 use crate::manifest::fsm::rt::{sift_fsm_ctx_exclusive, sift_fsm_high_water};
@@ -19,7 +18,6 @@ use core::ffi::c_void;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::HostRel;
 use sift_host::BlockNo;
-use sift_pg_base::pg::frame::pg_result;
 const SIFT_FSM_RECYCLE_PLAN_MAX: usize = 64;
 const SIFT_FSM_SUFFIX_PLAN_MAX: usize = 32;
 const SIFT_FSM_SPARSE_SCAN_MAX: i64 = 64;
@@ -55,16 +53,7 @@ unsafe fn ctx_info(c: *mut CFsmCtx) -> (*mut c_void, *const CRsRelLocator, u32, 
 unsafe fn relocate_empty_chain_host(c: *mut c_void) -> bool {
     unsafe {
         let (rel, _, hw, _) = ctx_info(c.cast());
-        let mut plan = CRsHostMovePlan {
-            owner_blk: u32::MAX,
-            prev_blk: 0,
-            target_start: 0,
-        };
-        {
-            pg_result(rel.cast(), || {
-                sift_rs_fsm_plan_host_move(rel.cast(), hw, &mut plan)
-            });
-        }
+        let plan = pg_call_res(rel.cast(), || sift_rs_fsm_plan_host_move(rel.cast(), hw));
         if plan.owner_blk == u32::MAX {
             return false;
         }
@@ -79,27 +68,15 @@ fn note_dir_scan(scanned: bool) {
             .fetch_add(1, Ordering::Relaxed);
     }
 }
-unsafe fn run_plan<F>(c: *mut c_void, f: F) -> (u32, bool)
+unsafe fn run_plan<T, F>(c: *mut c_void, f: F) -> (Vec<T>, bool)
 where
-    F: FnOnce(
-        *mut HostRel,
-        u32,
-        *mut u32,
-        *mut bool,
-        *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus,
+    F: FnOnce(*mut HostRel, u32) -> Result<(Vec<T>, bool, bool), sift_host::SiftError>,
 {
     unsafe {
-        let mut nplan = 0u32;
-        let mut scanned = false;
         let (rel, _, hw, _) = ctx_info(c.cast());
-        {
-            pg_rs_call(rel.cast(), |eb| {
-                f(rel.cast(), hw, &mut nplan, &mut scanned, eb)
-            });
-        }
+        let (items, scanned, has_chain) = pg_call_res(rel.cast(), || f(rel.cast(), hw));
         note_dir_scan(scanned);
-        (nplan, scanned)
+        (items, has_chain)
     }
 }
 unsafe fn exec_empty_plan(
@@ -161,37 +138,16 @@ unsafe fn run_batched_plan<T: Copy + Default, const N: usize, P, E>(
     mut exec_fn: E,
 ) -> u32
 where
-    P: FnMut(
-        *mut HostRel,
-        u32,
-        *mut T,
-        u32,
-        *mut u32,
-        *mut bool,
-        *mut bool,
-        *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus,
+    P: FnMut(*mut HostRel, u32, u32) -> Result<(Vec<T>, bool, bool), sift_host::SiftError>,
     E: FnMut(&mut [T]) -> (u32, bool),
 {
     unsafe {
         let mut returned = 0u32;
         let mut left = limit;
         while left > 0 {
-            let mut plan = [T::default(); N];
             let cap = left.min(N as u32);
-            let mut has_chain = false;
-            let (nplan, _) = run_plan(c.cast(), |rel, hw, out_n, out_sc, eb| {
-                plan_fn(
-                    rel,
-                    hw,
-                    plan.as_mut_ptr(),
-                    cap,
-                    out_n,
-                    out_sc,
-                    &mut has_chain,
-                    eb,
-                )
-            });
+            let (mut plan, has_chain) = run_plan(c.cast(), |rel, hw| plan_fn(rel, hw, cap));
+            let nplan = plan.len() as u32;
             if nplan == 0 {
                 if try_host_move && has_chain && relocate_empty_chain_host(c.cast()) {
                     left -= 1;
@@ -199,7 +155,7 @@ where
                 }
                 break;
             }
-            let (batch_got, stop) = exec_fn(&mut plan[..nplan as usize]);
+            let (batch_got, stop) = exec_fn(&mut plan);
             returned = returned.wrapping_add(batch_got);
             if stop {
                 return returned;
@@ -223,11 +179,7 @@ pub unsafe fn sift_fsm_recycle_slabs_batch(c: *mut c_void, limit: u32, truncatin
             c.cast(),
             limit,
             true,
-            |rel, hw, ptr, cap, out_n, out_sc, out_hc, eb| {
-                sift_rs_fsm_plan_empty_slabs(
-                    rel, hw, truncating, ptr, cap, out_n, out_sc, out_hc, eb,
-                )
-            },
+            |rel, hw, cap| sift_rs_fsm_plan_empty_slabs(rel, hw, truncating, cap),
             |slice| exec_empty_plan(c, slice, truncating),
         )
     }
@@ -238,9 +190,7 @@ pub(crate) unsafe fn sift_fsm_trim_slab_suffixes(c: *mut c_void, limit: u32) -> 
             c.cast(),
             limit,
             false,
-            |rel, hw, ptr, cap, out_n, out_sc, _out_hc, eb| {
-                sift_rs_fsm_plan_suffix_trims(rel, hw, ptr, cap, out_n, out_sc, eb)
-            },
+            |rel, hw, cap| sift_rs_fsm_plan_suffix_trims(rel, hw, cap),
             |slice| {
                 let got = exec_suffix_plan(c, slice);
                 (got, got == 0)
@@ -256,11 +206,9 @@ unsafe fn sift_fsm_rehome_sparse_lists_inner(
     out_parked: Option<&mut bool>,
 ) -> u32 {
     unsafe {
-        let mut moved = 0u32;
-        let mut scanned = false;
         let scan_max = sift_host_limit_get(c"fsm_sparse_scan".as_ptr(), scan_default) as u32;
         let (rel, loc, hw, _) = ctx_info(c.cast());
-        pg_result(rel.cast(), || {
+        let (moved, scanned, parked) = pg_call_res(rel.cast(), || {
             sift_rs_fsm_rehome_sparse_lists_with_floor(
                 c,
                 rel.cast(),
@@ -269,11 +217,11 @@ unsafe fn sift_fsm_rehome_sparse_lists_inner(
                 max_pages,
                 scan_max,
                 prefetched_floor,
-                &mut moved,
-                &mut scanned,
-                out_parked,
             )
         });
+        if let Some(p) = out_parked {
+            *p = parked;
+        }
         if scanned {
             sift_fsm_recycle_counters
                 .dir_scans

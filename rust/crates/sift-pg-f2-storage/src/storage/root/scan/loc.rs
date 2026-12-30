@@ -368,17 +368,12 @@ pub(super) unsafe fn loc_point_rs(
                             }
                             #[cfg(feature = "testing")]
                             loc_arg.parts.set(loc_arg.parts.get() + 1);
-                            let pin_ptr =
-                                sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                                    sift_f2s3_loc_pin_open_try(
-                                        rel,
-                                        store,
-                                        d,
-                                        (*entry).part_id as u32,
-                                        output,
-                                        eb,
-                                    )
-                                })?;
+                            let pin_ptr = sift_f2s3_loc_pin_open_try(
+                                rel,
+                                store,
+                                d,
+                                (*entry).part_id as u32,
+                            )?;
                             let pg = LocPinGuard(pin_ptr);
                             let ng = (*(*pg.0).part).hdr.ngranules;
                             let mut hit = false;

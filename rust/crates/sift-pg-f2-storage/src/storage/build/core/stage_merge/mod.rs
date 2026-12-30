@@ -7,7 +7,7 @@ pub use self::plan::{
 use crate::c::{sift_host_buffile_create_temp, sift_host_limit_get, sift_host_realloc};
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::granule::CStringInfoData;
-use crate::f2::storage::build::core::build::{check_host, run_status};
+use crate::f2::storage::build::core::build::check_host;
 use crate::f2::storage::build::core::commit::{
     sift_r3_f2_build_index, sift_r3_f2_build_part_id, sift_r3_f2_build_record_part,
 };
@@ -182,14 +182,11 @@ fn part_sink_finish_part(es: &mut StagePartSink) -> Result<(), SiftError> {
         if sw.is_null() {
             return Ok(());
         }
-        let mut ended = ptr::null();
-        let nended: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-            sift_r3_part_stream_finish(sw, &mut ended, output, &mut es.desc, eb)
-        })?;
+        let (ended, nended) = sift_r3_part_stream_finish(sw, &mut es.desc)?;
         es.unrecorded = true;
         sift_r3_f2_build_record_part(es.bs, es.part_idx, &es.desc, ended, nended)?;
         es.unrecorded = false;
-        sift_pg_base::host_result!(sift_r3_part_stream_free(sw))?;
+        sift_r3_part_stream_free(sw)?;
         es.writer = ptr::null_mut();
         if stage_cut_epoch_kind(&*es.st) != SIFT_EPOCH_NONE {
             sift_r3_st_gate_build_write_try()?;
@@ -203,23 +200,18 @@ unsafe fn part_sink_push_row(
     epoch: i64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         if es.writer.is_null() || es.epoch != epoch {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(es.merge_cx);
             let res = (|| -> Result<(), SiftError> {
                 part_sink_finish_part(es)?;
                 es.epoch = epoch;
-                let w = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                    sift_r3_part_stream_begin(
-                        es.bs,
-                        es.part_idx,
-                        (*es.st).shared_codecs.cast(),
-                        es.est_rows,
-                        es.est_bytes,
-                        output,
-                        eb,
-                    )
-                })?;
+                let w = sift_r3_part_stream_begin(
+                    es.bs,
+                    es.part_idx,
+                    (*es.st).shared_codecs.cast(),
+                    es.est_rows,
+                    es.est_bytes,
+                )?;
                 es.writer = w;
                 if stage_cut_epoch_kind(&*es.st) != SIFT_EPOCH_NONE {
                     let flag = sift_r3_st_epoch_part_flag((*es.st).cut.as_ptr(), epoch);
@@ -230,18 +222,14 @@ unsafe fn part_sink_push_row(
             drop(_mcxt);
             res?;
         }
-        check_host(
-            sift_r3_part_stream_push_cursor_row(es.writer, top, &mut eb),
-            &eb,
-        )
+        sift_r3_part_stream_push_cursor_row(es.writer, top)
     }
 }
 fn part_sink_abort(es: &mut StagePartSink) {
     unsafe {
         if !es.writer.is_null() {
             sift_r3_part_stream_abort(es.writer);
-            let mut eb = SiftErrBuf::default();
-            let _ = sift_r3_part_stream_free(es.writer, &mut eb);
+            let _ = sift_r3_part_stream_free(es.writer);
             es.writer = ptr::null_mut();
         }
         if es.unrecorded {

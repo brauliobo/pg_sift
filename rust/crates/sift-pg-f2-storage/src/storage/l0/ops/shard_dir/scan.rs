@@ -219,7 +219,6 @@ pub unsafe fn sift_r3_l0_dir_create(
 ) -> Result<(), sift_host::SiftError> {
     let mut d = dir_fresh(nshards, dir_gen, draining, dir_flags);
     let mut dir_blk = INVALID_BLOCK_NUMBER;
-    let _eb = SiftErrBuf::default();
     unsafe { sift_r3_l0h_io_alloc_try(io, &mut dir_blk) }?;
     alloc_shards(
         io,
@@ -241,7 +240,6 @@ pub unsafe fn sift_r3_l0_dir_promote(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut dir_blk = INVALID_BLOCK_NUMBER;
-        let _eb = SiftErrBuf::default();
         sift_r3_l0h_io_alloc_try(io, &mut dir_blk)?;
         let mut d = CL0ShardDirData::default();
         let mut min_xid = floor;
@@ -415,7 +413,6 @@ pub unsafe fn sift_r3_l0_flush_publish(
         }
         let mut live = dir_read_impl(fr.io, fr.active_dir)?;
         let mut totals = CL0Totals::default();
-        let _eb = SiftErrBuf::default();
         sift_r3_l0s_dir_totals_try(fr.io, fr.active_dir, live, false, &mut totals)?;
         let cold = totals.rows == 0 && totals.pd_pages == 0; // _pad is pd_pages at offset 12
         let mut v2 = INVALID_BLOCK_NUMBER;

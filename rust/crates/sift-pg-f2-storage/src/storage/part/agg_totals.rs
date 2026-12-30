@@ -2,12 +2,11 @@ use crate::f2::storage::abi::base::{
     CColIn, SEC_AGG_TOTALS, SIFT_CELL_INT, SIFT_CHINT_AUTO, SIFT_CHINT_NUM64, pg_alloc,
     sift_f2d_alloc_huge, sift_f2d_part_read_sec_try, sift_f2d_repalloc_huge,
 };
-use crate::f2::storage::common::err_from_buf;
 #[cfg(feature = "testing")]
 use crate::f2::storage::root::stor::sift_f2d_phase_visit;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_part::agg_totals::{
     AggTotalsCol, AggTotalsHdr, GranSum, SIFT_AGG_TOTALS_MAGIC, SIFT_AGG_TOTALS_VERSION,
     SIFT_AGGTOT_F_HAS_EXC, SIFT_AGGTOT_F_HAS_MINMAX, SIFT_AGGTOT_F_OVERFLOW, i128_add_checked,
@@ -66,17 +65,15 @@ unsafe fn builder_grow(b: *mut CAggTotalsBuilder, need: u32) {
         };
         let old_sz = (br.gcap as usize) * core::mem::size_of::<GranSum>();
         let new_sz = (new_cap as usize) * core::mem::size_of::<GranSum>();
-        let mut eb = SiftErrBuf::default();
         for k in 0..(br.ncols as usize) {
             let tc = &mut *br.cols.add(k);
-            let p = if tc.sums.is_null() {
-                sift_f2d_alloc_huge(ptr::null_mut(), new_sz, false, &mut eb)
+            let Ok(p) = (if tc.sums.is_null() {
+                sift_f2d_alloc_huge(ptr::null_mut(), new_sz, false)
             } else {
-                sift_f2d_repalloc_huge(tc.sums.cast(), new_sz, &mut eb)
-            };
-            if p.is_null() {
+                sift_f2d_repalloc_huge(tc.sums.cast(), new_sz)
+            }) else {
                 return;
-            }
+            };
             sift_pg_base::guard::opt_slice_mut(p.cast::<u8>().add(old_sz), new_sz - old_sz).fill(0);
             tc.sums = p.cast::<GranSum>();
         }
@@ -254,12 +251,10 @@ pub unsafe extern "C" fn sift_part_agg_totals_finish(
         let hdr_bytes = (core::mem::size_of::<AggTotalsHdr>() as u64)
             + nc * (core::mem::size_of::<AggTotalsCol>() as u64);
         let total_bytes = hdr_bytes + nc * col_bytes;
-        let mut eb = SiftErrBuf::default();
-        let buf =
-            sift_f2d_alloc_huge(ptr::null_mut(), total_bytes as usize, false, &mut eb).cast::<u8>();
-        if buf.is_null() {
+        let Ok(buf) = sift_f2d_alloc_huge(ptr::null_mut(), total_bytes as usize, false) else {
             return ptr::null_mut();
-        }
+        };
+        let buf = buf.cast::<u8>();
         let hdr = AggTotalsHdr {
             magic: SIFT_AGG_TOTALS_MAGIC,
             version: SIFT_AGG_TOTALS_VERSION,
@@ -505,12 +500,7 @@ pub unsafe fn sift_rs_part_agg_totals_join(
             + u64::from(ncols) * (core::mem::size_of::<AggTotalsCol>() as u64);
         let col_bytes = u64::from(total_ng) * (core::mem::size_of::<GranSum>() as u64);
         let total_bytes = hdr_bytes + u64::from(ncols) * col_bytes;
-        let mut eb = SiftErrBuf::default();
-        let out =
-            sift_f2d_alloc_huge(ptr::null_mut(), total_bytes as usize, false, &mut eb).cast::<u8>();
-        if out.is_null() {
-            return Err(err_from_buf(SiftStatus::ErrOom, &eb));
-        }
+        let out = sift_f2d_alloc_huge(ptr::null_mut(), total_bytes as usize, false)?.cast::<u8>();
         let ohdr = AggTotalsHdr {
             magic: SIFT_AGG_TOTALS_MAGIC,
             version: SIFT_AGG_TOTALS_VERSION,

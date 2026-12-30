@@ -1,7 +1,7 @@
 use crate::f2::storage::abi::base::{CGranuleDesc, pg_free};
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView, SIFT_ENC_MASK};
 use crate::f2::storage::abi::structs::CSiftPartDesc;
-use crate::f2::storage::common::{check_eb, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
+use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call};
 use crate::f2::storage::part::base::read::sift_part_section;
 use crate::f2::storage::root::pg_prims::{mf_read_parts, mf_read_range};
 use crate::f2::storage::root::tail::prims::{SIFT_PART_EXT_REMOTE, sift_f2s3_chk_mcxt_create_try};
@@ -9,7 +9,6 @@ use crate::f2::storage::source_root::{sift_f2rs_encoding_label, sift_f2rs_top_k_
 use crate::guard::{opt_slice, run_ffi};
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
@@ -159,20 +158,14 @@ unsafe fn emit_choice(
     let c2 = cost.map(cstr_bytes);
     let c3 = cstr_bytes(why);
     let c4 = off.map(cstr_bytes);
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        sift_f2s3_choices_put_row_try(
+    unsafe { sift_pg_base::host_result!(sift_f2s3_choices_put_row_try(
             rsi,
             qname,
             c0.as_ptr().cast(),
             c1.as_ptr().cast(),
             c2.as_ref().map_or(ptr::null(), |v| v.as_ptr().cast()),
             c3.as_ptr().cast(),
-            c4.as_ref().map_or(ptr::null(), |v| v.as_ptr().cast()),
-            &mut eb,
-        )
-    };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
+            c4.as_ref().map_or(ptr::null(), |v| v.as_ptr().cast()))) }?;
     Ok(())
 }
 pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
@@ -184,7 +177,6 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
     unsafe {
         pg_rs_call(rel, |eb| {
             run_ffi(eb, || {
-                let mut ceb = SiftErrBuf::default();
                 let (ncols, nblocks, state_flags, ntier, remote_only) =
                     choices_rel_info(rel, is_index)?;
                 let mut t = Tally::default();
@@ -192,12 +184,9 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                     t.cols = vec![ColTally::default(); usize::try_from(ncols).unwrap_or(0)];
                 }
                 let mut gcx = ptr::null_mut();
-                let st = sift_f2s3_chk_mcxt_create_try(
+                sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(
                     c"sift choices granule".as_ptr(),
-                    &mut gcx,
-                    &mut ceb,
-                );
-                check_eb(st, &ceb)?;
+                    &mut gcx))?;
                 let tally_res = (|| -> Result<(), SiftError> {
                     let mr = mf_read_range(rel, ptr::null(), ptr::null())?;
                     let nmr = usize::try_from(mr.n).unwrap_or(0);
@@ -233,15 +222,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                                 t.remote_bytes += d.nbytes;
                                 continue;
                             }
-                            let mut part_ptr = ptr::null_mut();
-                            let st = sift_f2s3_chk_part_open_try(
-                                rel,
-                                d,
-                                ent.part_id as u32,
-                                &mut part_ptr,
-                                &mut ceb,
-                            );
-                            sift_pg_base::pg::error::check_status(st, &ceb)?;
+                            let part_ptr = sift_f2s3_chk_part_open_try(rel, d, ent.part_id as u32)?;
                             let part = &*part_ptr;
                             t.granules += u64::from(part.hdr.ngranules);
                             for (si, row) in SECTIONS.iter().enumerate() {
@@ -399,14 +380,11 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                             continue;
                         }
                         let mut label_buf = [0u8; 256];
-                        let st = sift_f2s3_choices_col_label_try(
+                        sift_pg_base::host_result!(sift_f2s3_choices_col_label_try(
                             rel,
                             c as c_int,
                             label_buf.as_mut_ptr().cast(),
-                            label_buf.len(),
-                            &mut ceb,
-                        );
-                        sift_pg_base::pg::error::check_status(st, &ceb)?;
+                            label_buf.len()))?;
                         let lbl = CStr::from_ptr(label_buf.as_ptr().cast())
                             .to_string_lossy()
                             .into_owned();

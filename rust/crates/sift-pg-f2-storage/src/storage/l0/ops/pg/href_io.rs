@@ -2,7 +2,6 @@ use crate::f2::manifest::fsm::rt_release::release_inner;
 use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::abi::consts::SIFT_L0_FRESH_MAX;
 use crate::f2::storage::build::bl::{BuildRuntime, StageRows};
-use crate::f2::storage::common::err_from_buf;
 pub use crate::f2::storage::l0::del::pend::CMetaNew;
 use crate::f2::storage::l0::gc_retire::sift_l0_gc_submit;
 use crate::f2::storage::l0::ops::href_fetch::{CHrefHeap, CHrefTuple, CHrefVis};
@@ -14,7 +13,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_pg_base::pg::frame::pg_result;
 pub use sift_pg_table::types::CSiftXlog;
 /// C-ABI mirror of `SiftHrefIo` (632 bytes).
@@ -284,11 +283,9 @@ unsafe extern "C" fn rs_href_rdlock(ctx: *mut c_void, blk: u32, ptype: u16) -> *
         crate::f2::storage::common::pg_rs_call(h.rel, |eb| br.flush(eb));
         let buf = br.detail;
         let pg = br.rows.cast::<c_char>();
-        let mut eb = SiftErrBuf::zero();
-        let st = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
-            h.rel, pg, blk, ptype, 0, h.part_id, &mut eb,
-        );
-        if st != SiftStatus::Ok {
+        if let Err(e) = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
+            h.rel, pg, blk, ptype, 0, h.part_id,
+        ) {
             let mut z = [0u8; 80];
             let mut cr = BuildRuntime {
                 kind: 2,
@@ -300,7 +297,6 @@ unsafe extern "C" fn rs_href_rdlock(ctx: *mut c_void, blk: u32, ptype: u16) -> *
             };
 
             cr.inspect();
-            let e = err_from_buf(st, &eb);
             pg_result(h.rel, move || Err(e));
         }
         h.rd = buf;

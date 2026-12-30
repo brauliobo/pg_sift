@@ -3,6 +3,7 @@ use core::ffi::{c_int, c_void};
 use sift_pg_base::pg::frame::global as pg_global;
 
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_f2_part::probe_write::{PendDelRecC, ProbeDeadHitC};
 
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
@@ -26,34 +27,27 @@ pub(super) fn sift_f2s3_wr_step_spent(budget: u64) -> bool {
 pub(super) unsafe fn sift_f2s3_wr_part_heads_try(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
-    l0_out: &mut u32,
-    pd_out: &mut u32,
-    slab_rows_out: &mut u64,
     want_rows: bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(u32, u32, u64), SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
-            crate::f2::manifest::mf::rt_tail::part_tail_read_inner(rel, &*e.cast(), &mut tv)?;
-            *l0_out = tv.l0_head;
-            *pd_out = if want_rows {
-                sift_abi::pg::INVALID_BLOCK_NUMBER
-            } else {
-                tv.pd_head
-            };
-            let mut rows = 0u64;
-            if want_rows && tv.l0_head != sift_abi::pg::INVALID_BLOCK_NUMBER {
-                crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_rows(
-                    rel,
-                    (*e).part_id,
-                    tv.l0_head,
-                    &mut rows,
-                )?;
-            }
-            *slab_rows_out = rows;
-            Ok(())
-        })
+        let mut tv = crate::f2::manifest::common::CSiftPartTailView::none(false);
+        crate::f2::manifest::mf::rt_tail::part_tail_read_inner(rel, &*e.cast(), &mut tv)?;
+        let l0 = tv.l0_head;
+        let pd = if want_rows {
+            sift_abi::pg::INVALID_BLOCK_NUMBER
+        } else {
+            tv.pd_head
+        };
+        let mut rows = 0u64;
+        if want_rows && tv.l0_head != sift_abi::pg::INVALID_BLOCK_NUMBER {
+            crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_rows(
+                rel,
+                (*e).part_id,
+                tv.l0_head,
+                &mut rows,
+            )?;
+        }
+        Ok((l0, pd, rows))
     }
 }
 pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
@@ -61,51 +55,43 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     e: *const CSiftPartitionEntry,
     action: c_int,
-    changed_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            let changed = if action == 0 {
-                let mut ok = false;
-                crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at(
-                    rel,
-                    (*e).part_id,
-                    (*e).key_lo.as_ptr(),
-                    spec,
-                    sift_abi::pg::INVALID_BLOCK_NUMBER,
-                    &mut ok,
-                )?;
-                ok
-            } else if action == 1 {
-                let mut n = 0;
-                {
-                    crate::f2::storage::l0::del::sift_r3_del_bulk_try(
-                        rel,
-                        (*e).part_id,
-                        (*e).key_lo.as_ptr(),
-                        core::ptr::null(),
-                        core::ptr::null(),
-                        0,
-                        true,
-                        spec,
-                        &mut n,
-                    )
-                }?;
-                n > 0
-            } else {
-                let mut total = 0;
-                crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_consolidate(
-                    rel,
-                    (*e).part_id,
-                    (*e).key_lo.as_ptr(),
-                    &mut total,
-                )?;
-                total > 0
-            };
-            *changed_out = changed;
-            Ok(())
-        })
+        if action == 0 {
+            let mut ok = false;
+            crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at(
+                rel,
+                (*e).part_id,
+                (*e).key_lo.as_ptr(),
+                spec,
+                sift_abi::pg::INVALID_BLOCK_NUMBER,
+                &mut ok,
+            )?;
+            Ok(ok)
+        } else if action == 1 {
+            let mut n = 0;
+            crate::f2::storage::l0::del::sift_r3_del_bulk_try(
+                rel,
+                (*e).part_id,
+                (*e).key_lo.as_ptr(),
+                core::ptr::null(),
+                core::ptr::null(),
+                0,
+                true,
+                spec,
+                &mut n,
+            )?;
+            Ok(n > 0)
+        } else {
+            let mut total = 0;
+            crate::f2::storage::l0::delvec::dv_delta_exports::sift_r3_dv_consolidate(
+                rel,
+                (*e).part_id,
+                (*e).key_lo.as_ptr(),
+                &mut total,
+            )?;
+            Ok(total > 0)
+        }
     }
 }
 pub(super) unsafe fn sift_f2s3_wr_apply_del_bulk_try(
@@ -145,20 +131,17 @@ pub(super) unsafe fn sift_f2s3_wr_probe_index_parts_try(
     callback_state: *mut c_void,
     validate: bool,
     probe_all: bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            crate::storage::root::dml::write_host::wr_probe_index_parts_rs(
-                rel,
-                heap,
-                stats.cast(),
-                callback,
-                callback_state,
-                validate,
-                probe_all,
-            )
-        })
+        crate::storage::root::dml::write_host::wr_probe_index_parts_rs(
+            rel,
+            heap,
+            stats.cast(),
+            callback,
+            callback_state,
+            validate,
+            probe_all,
+        )
     }
 }
 

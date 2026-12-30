@@ -1,7 +1,7 @@
 use crate::c::sift_host_free;
 use crate::f2::storage::abi::consts::SIFT_MAX_PART_LEVEL;
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPartitionEntry};
-use crate::f2::storage::common::{err_from_buf, pg_rs_call_out};
+use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::root::pg_prims::{
     sift_f2_pg_horizon_vac_begin_try, sift_f2_pg_mf_read_range_try,
 };
@@ -146,7 +146,6 @@ pub(crate) unsafe fn sift_f2s3_write_apply_probe_hits_rs(
             ];
             let runs = sort_and_group_probe_hits(&mut hits, &mut recs);
             let nsl = usize::try_from(nslots).unwrap_or(0);
-            let _ceb = SiftErrBuf::default();
             for run in runs {
                 let pslot = usize::from(run.part_slot);
                 if pslot >= nsl {
@@ -219,9 +218,7 @@ unsafe fn try_settled_manifest_impl(
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut mr: CSiftManifestRead = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut eb = SiftErrBuf::default();
-        let st = sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr))?;
         let validating = WRITE_ST.with(|c| c.borrow().cic_scope_validating);
         let mut defer_slabs = false;
         let nu = usize::try_from(mr.n).unwrap_or(0);
@@ -231,16 +228,13 @@ unsafe fn try_settled_manifest_impl(
             for i in 0..nu {
                 let e = &*mr.entries.add(i);
                 part_rows += e.total_rows;
-                let mut l0 = INVALID_BLOCK_NUMBER;
-                let mut pd = INVALID_BLOCK_NUMBER;
-                let mut srows = 0u64;
-                let st = sift_f2s3_wr_part_heads_try(
-                    rel, e, &mut l0, &mut pd, &mut srows, true, &mut eb,
-                );
-                if st != SiftStatus::Ok {
-                    sift_host_free(mr.entries);
-                    return Err(err_from_buf(st, &eb));
-                }
+                let (_, _, srows) = match sift_f2s3_wr_part_heads_try(rel, e, true) {
+                    Ok(v) => v,
+                    Err(err) => {
+                        sift_host_free(mr.entries);
+                        return Err(err);
+                    }
+                };
                 slab_rows += srows;
             }
             let overlay = sift_f2s3_wr_overlay_rows(part_rows);
@@ -255,23 +249,22 @@ unsafe fn try_settled_manifest_impl(
                 break;
             }
             let e = &*mr.entries.add(i);
-            let mut l0 = INVALID_BLOCK_NUMBER;
-            let mut pd = INVALID_BLOCK_NUMBER;
-            let mut dummy = 0u64;
-            let st =
-                sift_f2s3_wr_part_heads_try(rel, e, &mut l0, &mut pd, &mut dummy, false, &mut eb);
-            if st != SiftStatus::Ok {
-                sift_host_free(mr.entries);
-                return Err(err_from_buf(st, &eb));
-            }
+            let (l0, pd, _) = match sift_f2s3_wr_part_heads_try(rel, e, false) {
+                Ok(v) => v,
+                Err(err) => {
+                    sift_host_free(mr.entries);
+                    return Err(err);
+                }
+            };
             for (blk, kind) in [(l0, 0), (pd, 1)] {
                 if !defer_slabs && blk != INVALID_BLOCK_NUMBER {
-                    let mut ch = false;
-                    let st = sift_f2s3_wr_settle_entry_try(rel, spec, e, kind, &mut ch, &mut eb);
-                    if st != SiftStatus::Ok {
-                        sift_host_free(mr.entries);
-                        return Err(err_from_buf(st, &eb));
-                    }
+                    let ch = match sift_f2s3_wr_settle_entry_try(rel, spec, e, kind) {
+                        Ok(v) => v,
+                        Err(err) => {
+                            sift_host_free(mr.entries);
+                            return Err(err);
+                        }
+                    };
                     changed |= ch;
                 }
                 if sift_f2s3_wr_step_spent(budget) {
@@ -281,12 +274,13 @@ unsafe fn try_settled_manifest_impl(
             if sift_f2s3_wr_step_spent(budget) {
                 break;
             }
-            let mut ch = false;
-            let st = sift_f2s3_wr_settle_entry_try(rel, spec, e, 2, &mut ch, &mut eb);
-            if st != SiftStatus::Ok {
-                sift_host_free(mr.entries);
-                return Err(err_from_buf(st, &eb));
-            }
+            let ch = match sift_f2s3_wr_settle_entry_try(rel, spec, e, 2) {
+                Ok(v) => v,
+                Err(err) => {
+                    sift_host_free(mr.entries);
+                    return Err(err);
+                }
+            };
             changed |= ch;
         }
         if sift_f2s3_wr_step_spent(budget) {
@@ -295,8 +289,7 @@ unsafe fn try_settled_manifest_impl(
         }
         if changed {
             sift_host_free(mr.entries);
-            let st = sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            sift_pg_base::host_result!(sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr))?;
         }
         *out = mr;
         Ok(true)
@@ -332,28 +325,21 @@ pub unsafe fn sift_f2_settled_manifest(
 pub(crate) unsafe fn track_probe_heap_try(
     rel: *mut HostRel,
     heap: *mut HostRel,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        run_ffi(eb, || {
-            let mut ceb = SiftErrBuf::default();
-            let st = sift_f2_pg_horizon_vac_begin_try(rel, &mut ceb);
-            sift_pg_base::pg::error::check_status(st, &ceb)?;
-            let mut stats = [0u8; 128];
-            let st = sift_f2s3_wr_probe_index_parts_try(
-                rel,
-                heap,
-                stats.as_mut_ptr().cast(),
-                ptr::null(),
-                ptr::null_mut(),
-                false,
-                true,
-                &mut ceb,
-            );
-            sift_horizon_vacuum_read_end(rel);
-            sift_pg_base::pg::error::check_status(st, &ceb)?;
-            Ok(())
-        })
+        sift_pg_base::host_result!(sift_f2_pg_horizon_vac_begin_try(rel))?;
+        let mut stats = [0u8; 128];
+        let res = sift_f2s3_wr_probe_index_parts_try(
+            rel,
+            heap,
+            stats.as_mut_ptr().cast(),
+            ptr::null(),
+            ptr::null_mut(),
+            false,
+            true,
+        );
+        sift_horizon_vacuum_read_end(rel);
+        res
     }
 }
 pub unsafe extern "C" fn sift_f2_ambulkdelete(

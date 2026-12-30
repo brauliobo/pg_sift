@@ -241,16 +241,6 @@ const _: () = assert!(offset_of!(CSiftScopePlanSynopsis, derived_state) == 48);
 const _: () = assert!(offset_of!(CSiftScopePlanSynopsis, summary_gen) == 80);
 const _: () = assert!(offset_of!(CSiftScopePlanSynopsis, total_granules) == 104);
 const _: () = assert!(offset_of!(CSiftScopePlanSynopsis, median_key_rows) == 120);
-/// Mirror of `SiftScopeL2Root` (104 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftScopeL2Root {
-    pub key: i64,
-    pub row_count: u64,
-    pub _rest: [u8; 88],
-}
-sift_pg_base::from_zeros!(CSiftScopeL2Root);
-const _: () = assert!(size_of::<CSiftScopeL2Root>() == 104);
 /// Mirror of `SiftScopeRouter` (40 bytes: `SiftScopeReadMask` at 0..24 + tail).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -679,16 +669,10 @@ impl StoreMcxtGuard {
         name: &'static core::ffi::CStr,
     ) -> Result<Self, SiftError> {
         let mut cx = core::ptr::null_mut();
-        let mut err = SiftErrBuf::default();
-        let status = unsafe {
-            crate::f2::storage::col_delta::sift_host_pg_mcxt_create_small(
+        unsafe { sift_pg_base::host_result!(crate::f2::storage::col_delta::sift_host_pg_mcxt_create_small(
                 context_or_current(parent),
                 name.as_ptr(),
-                &mut cx,
-                &mut err,
-            )
-        };
-        sift_pg_base::pg::error::check_status(status, &err)?;
+                &mut cx)) }?;
         Ok(Self::owned(cx))
     }
     pub fn switch_to(&mut self) {

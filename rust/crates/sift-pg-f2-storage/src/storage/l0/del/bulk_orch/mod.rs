@@ -92,23 +92,15 @@ pub(super) unsafe fn route_check(
     key_hi: *const u8,
     out_entry: &mut CSiftPartitionEntry,
 ) -> Result<bool, SiftError> {
-    let mut ok = false;
-    let mut eb = SiftErrBuf::default();
-    check_st(
-        unsafe {
-            sift_r3_l0_manifest_route_check_try(
-                rel,
-                part_id,
-                key_lo,
-                key_hi,
-                core::ptr::from_mut(out_entry).cast(),
-                &mut ok,
-                &mut eb,
-            )
-        },
-        &eb,
-    )?;
-    Ok(ok)
+    unsafe {
+        sift_r3_l0_manifest_route_check_try(
+            rel,
+            part_id,
+            key_lo,
+            key_hi,
+            core::ptr::from_mut(out_entry).cast(),
+        )
+    }
 }
 pub(super) unsafe fn del_entry_tail(
     rel: *mut HostRel,

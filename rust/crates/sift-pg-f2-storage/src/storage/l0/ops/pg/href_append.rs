@@ -1,4 +1,4 @@
-use crate::c::{sift_host_check_interrupts, sift_host_free, sift_host_limit_get};
+use crate::c::{sift_host_free, sift_host_limit_get};
 use crate::f2::manifest::common::CSiftPartTailView;
 use crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
 use crate::f2::manifest::mf::io::CSiftManifestEdit;
@@ -7,7 +7,7 @@ use crate::f2::manifest::mf::rt_tail::part_tail_read_inner;
 use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::build::bl::{BuildRuntime, StageRows, bl_dsm_fail};
 use crate::f2::storage::build::du::unit_to_status;
-use crate::f2::storage::common::{err_from_buf, scope_alloc};
+use crate::f2::storage::common::scope_alloc;
 use crate::f2::storage::l0::ops::hot::lock_range_impl;
 use crate::f2::storage::l0::ops::href::{
     SIFT_L0_APPENDED, SIFT_L0_HEAPREF_HARD_PAGES, SIFT_L0_HEAPREF_HARD_ROWS,
@@ -30,7 +30,6 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 #[inline]
 unsafe fn sift_l0_href_room(pg: *const c_char) -> u32 {
     let bytes = unsafe { sift_pg_base::guard::opt_slice(pg.cast::<u8>(), 24 + 18) };
@@ -48,10 +47,7 @@ use crate::storage::l0::ops::pg::href_io::{
 pub unsafe fn sift_r3_l0h_spare_fill_try(h_raw: *mut CHrefIo) -> Result<(), SiftError> {
     unsafe {
         (|| -> Result<(), SiftError> {
-            let mut ieb = SiftErrBuf::default();
-            if { sift_host_check_interrupts(&mut ieb) } != SiftStatus::Ok {
-                return Err(err_from_buf(SiftStatus::ErrCanceled, &ieb));
-            }
+            sift_pg_base::pg::check_interrupts()?;
             let h = &mut *h_raw;
             let gen0 = if h.nbare > 0 {
                 new_gen_inner(h.rel, h.nbare as u32)?
@@ -193,18 +189,14 @@ unsafe fn href_page_takes(
         if sift_l0_page_is_dir(pg) {
             return Ok(false);
         }
-        {
-            host_result!(
-                crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
-                    rel,
-                    pg,
-                    tail,
-                    SIFT_PT_L0_SLAB,
-                    0,
-                    part_id as u32
-                )
-            )
-        }?;
+        crate::f2::storage::part::base::format_abi::sift_r3_pf_page_expect_try(
+            rel,
+            pg,
+            tail,
+            SIFT_PT_L0_SLAB,
+            0,
+            part_id as u32,
+        )?;
         let (soft_rows, hard_rows, hard_pages) = href_eff_limits();
         let oltp = n < SIFT_L0_MICRO_MIN as u32;
         let row_lim = if oltp { hard_rows } else { soft_rows };

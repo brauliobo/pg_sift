@@ -294,9 +294,8 @@ pub unsafe fn sift_r3_dv_ext_append_try(
 pub unsafe fn sift_r3_dv_alloc_scratch_cx(
     parent: *mut sift_abi::HostMemCtx,
     name: *const c_char,
-    err: &mut SiftErrBuf,
-) -> *mut c_void {
-    unsafe { crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name, err).cast() }
+) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
+    unsafe { crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name) }
 }
 #[inline]
 pub unsafe fn sift_r3_dv_delete_release_cx(cx: *mut sift_abi::HostMemCtx) {
@@ -316,15 +315,11 @@ pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut buf = sift_abi::HostBuf::INVALID;
-        let mut eb = SiftErrBuf::default();
-        let st = crate::c::sift_host_buf_read(
+        sift_pg_base::host_result!(crate::c::sift_host_buf_read(
             rel,
             blk,
             sift_abi::SIFT_BUF_LOCK_SHARE,
-            &mut buf,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+            &mut buf))?;
         let res = (|| -> Result<(), sift_host::SiftError> {
             let page = &*buf.page.cast::<[u8; sift_abi::SIFT_RS_BLCKSZ]>();
             let pr = sift_f2_wire::page::PageReader::open(page)?;

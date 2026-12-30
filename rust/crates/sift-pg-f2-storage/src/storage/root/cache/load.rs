@@ -32,15 +32,9 @@ unsafe fn load_snap(
         let mut scopes = ptr::null_mut();
         let mut nscopes: c_int = 0;
         let mut scratch = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        crate::f2::storage::common::check_eb(
-            sift_f2s3_chk_mcxt_create_try(
+        sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(
                 c"sift plan snapshot read".as_ptr(),
-                &mut scratch,
-                &mut eb,
-            ),
-            &eb,
-        )?;
+                &mut scratch))?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
         let res = (|| -> Result<bool, SiftError> {
             let struct_guard = crate::f2::manifest::mf::rt_read::StructReadGuard::begin(rel)?;
@@ -412,8 +406,7 @@ pub(super) unsafe fn build_snap(
             sr.locator = env.locator;
             sr.cx = cx.cast();
             sr.lifecycle_id = sift_rs_plan_cache_register(cx);
-            let rst = sift_host_mcxt_register_cb(cx, snap_card_release_cb, s.cast(), &mut eb);
-            sift_pg_base::pg::error::check_status(rst, &eb)?;
+            sift_pg_base::host_result!(sift_host_mcxt_register_cb(cx, snap_card_release_cb, s.cast()))?;
         } else {
             let id = ensure_lifecycle(s);
             if !sift_rs_plan_cache_is_retired(id) {

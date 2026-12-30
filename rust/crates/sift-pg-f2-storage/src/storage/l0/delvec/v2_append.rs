@@ -1,7 +1,7 @@
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::granule::sift_f2d_gran_part_desc_crc;
 use crate::f2::storage::common::{
-    corrupt_err, err_from_buf, scope_alloc, scope_free, status_from_eb,
+    corrupt_err, scope_alloc, scope_free,
 };
 use crate::f2::storage::l0::delvec::{
     CDvAppend, CDvCoverage, CDvDeltaChunkHdr, CDvDeltaChunkHdr32, CDvHeaderData, CDvMark,
@@ -378,12 +378,8 @@ fn dv_prepare_delta_impl(
             h.crc32c = sift_dvd_base_crc(bytes.as_ptr().cast::<c_char>(), h.pad);
         }
         let hdr_off = 100usize; // offsetof(SiftDvAppend, data) == 100
-        let mut eb = SiftErrBuf::default();
-        let app = sift_r3_rb_alloc(cx, hdr_off + cov_bytes + tail.len(), false, false, &mut eb)
+        let app = sift_r3_rb_alloc(cx, hdr_off + cov_bytes + tail.len(), false, false)?
             .cast::<CDvAppend>();
-        if app.is_null() {
-            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-        }
         let app_hdr = CDvAppend {
             header: h,
             cov,

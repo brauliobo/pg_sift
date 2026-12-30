@@ -370,8 +370,8 @@ pub fn store_open_impl(rel: *mut sift_abi::HostRel) -> Result<*mut CSiftF2Store,
 }
 pub(crate) fn store_from_oid_impl(relid: u32) -> Result<*mut CSiftF2Store, SiftError> {
     let rel = pg_open_rel(relid)?;
-    let res = store_open_impl(rel.cast());
-    pg_close_rel(rel.cast(), false);
+    let res = store_open_impl(rel);
+    pg_close_rel(rel, false);
     res
 }
 #[inline]

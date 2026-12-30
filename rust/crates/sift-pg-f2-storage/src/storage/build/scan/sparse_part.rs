@@ -42,7 +42,7 @@ use core::ptr;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_f2_l0::scan_algo::{coalesce_prefetch_pages, sparse_pred_eval_order};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
@@ -96,9 +96,8 @@ unsafe fn ensure_exc(
             return Ok(());
         }
         let (raw, len) = {
-            let (mut l, mut r, mut eb) = (0u64, ptr::null_mut(), SiftErrBuf::default());
-            let st = sift_r3_part_read_section(rel, part, SEC_VARIANT_EXC, &mut l, &mut r, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            let (mut l, mut r) = (0u64, ptr::null_mut());
+            sift_pg_base::host_result!(sift_r3_part_read_section(rel, part, SEC_VARIANT_EXC, &mut l, &mut r))?;
             (r, l)
         };
         *exc = raw.cast();

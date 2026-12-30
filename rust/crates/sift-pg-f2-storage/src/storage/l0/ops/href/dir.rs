@@ -182,8 +182,7 @@ pub unsafe fn sift_r3_l0_href_append(
         let mut head = INVALID_BLOCK_NUMBER;
         let mut eb = SiftErrBuf::default();
         loop {
-            let rc = sift_host_check_interrupts(&mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_pg_base::host_result!(sift_host_check_interrupts())?;
             let mut applied = 0u32;
             let mut hot = SIFT_L0_NOT_HOT;
             if hot_ok {
@@ -222,21 +221,20 @@ pub unsafe fn sift_r3_l0_href_append(
                 return Err(e);
             }
             if hot_ok {
-                let mut route = SIFT_L0_COLD;
-                let rc = sift_r3_l0_settle(
+                let route = match sift_r3_l0_settle(
                     rel,
                     part_id,
                     key_lo,
                     entry.as_ptr().cast(),
                     true,
                     busy,
-                    &mut route,
-                    &mut eb,
-                );
-                if rc != SiftStatus::Ok {
-                    sift_r3_l0_part_lock_release(rel, part_id, 0);
-                    return Err(err_from_buf(rc, &eb));
-                }
+                ) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        sift_r3_l0_part_lock_release(rel, part_id, 0);
+                        return Err(e);
+                    }
+                };
                 if route == SIFT_L0_HOT {
                     sift_r3_l0_part_lock_release(rel, part_id, 0);
                     continue;

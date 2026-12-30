@@ -14,19 +14,14 @@ use sift_f2_manifest::inspect::CSecDirEntry;
 use sift_f2_manifest::wire::{
     SiftColDeltaAnchor, SiftColMetaPageData, SiftPartDesc, SiftPartitionEntry,
 };
-use sift_pg_base::pg::pg_try_out;
+use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::pg_leaf;
 /* ---- `f2_rt_inspect` wrappers (`sift_f2i_pg_*`) ---- */
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_horizon_guard_try(
     rel: *mut HostRel,
-    out_guarded: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        pg_try_out(out_guarded, false, || {
-            sift_pg_table::host::sift_horizon_read_guard(rel)
-        })
-    }
+) -> Result<bool, sift_host::SiftError> {
+    unsafe { pg_try_call(|| sift_pg_table::host::sift_horizon_read_guard(rel)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_horizon_unguard(rel: *mut HostRel, guarded: bool) {
@@ -42,39 +37,29 @@ pub(crate) unsafe fn sift_f2i_pg_visit_cb_try(
     parts: *const SiftPartDesc,
     nparts: c_int,
     arg: *mut c_void,
-    out_more: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        pg_try_out(out_more, false, || {
-            visit(rel, e.cast(), tail.cast(), parts.cast(), nparts, arg)
-        })
-    }
+) -> Result<bool, sift_host::SiftError> {
+    unsafe { pg_try_call(|| visit(rel, e.cast(), tail.cast(), parts.cast(), nparts, arg)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_derived_space_try(
     rel: *mut HostRel,
     meta: *const SiftColMetaPageData,
     is_scope: bool,
-    out_parts: &mut i32,
-    out_cow_dead: &mut u64,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(i32, u64), sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2InspectDead; p1: meta.cast_mut(), p0: rel, b0: is_scope);
-    let st = unsafe { a.try_call() };
-    *out_parts = if st.is_ok() { a.i0 as i32 } else { 0 };
-    *out_cow_dead = if st.is_ok() { a.u0 } else { 0 };
-    st
+    unsafe { a.try_call()? };
+    Ok((a.i0 as i32, a.u0))
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_space_extras(
     rel: *mut HostRel,
     shrink_blocked: u16,
-    out_shrink_by: &mut *const c_char,
-    out_vblock_cursor: &mut u64,
-) {
+) -> (*const c_char, u64) {
     unsafe {
-        *out_shrink_by = crate::host::sift_api_shrink_blocked_by(shrink_blocked);
-        *out_vblock_cursor =
-            crate::host::sift_lease_vblock_cursor(sift_f2_pg_rel_locator(rel).cast());
+        (
+            crate::host::sift_api_shrink_blocked_by(shrink_blocked),
+            crate::host::sift_lease_vblock_cursor(sift_f2_pg_rel_locator(rel).cast()),
+        )
     }
 }
 #[inline]
@@ -117,12 +102,9 @@ pub(crate) unsafe fn sift_f2i_pg_emit_buffer_try(
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_l0_crowded_try(
     rel: *mut HostRel,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        pg_try_out(out, false, || {
-            crate::f2::storage::compact::runner::vac::maint_api::sift_f2_l0_crowded(rel)
-        })
+        pg_try_call(|| crate::f2::storage::compact::runner::vac::maint_api::sift_f2_l0_crowded(rel))
     }
 }
 #[inline]
@@ -130,10 +112,9 @@ pub(crate) unsafe fn sift_f2i_pg_slab_rows_try(
     rel: *mut HostRel,
     part_id: u64,
     l0_head: u32,
-    out_rows: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u32, sift_host::SiftError> {
     unsafe {
-        pg_try_out(out_rows, 0, || {
+        pg_try_call(|| {
             crate::f2::storage::l0::ops::slab::sift_l0_slab_rows(rel, part_id, l0_head) as u32
         })
     }
@@ -174,10 +155,9 @@ pub(crate) unsafe fn sift_f2i_pg_pend_read_live_try(
 pub(crate) unsafe fn sift_f2i_pg_pdel_idx_build_try(
     tids: *const u64,
     n: c_int,
-    out_px: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*mut c_void, sift_host::SiftError> {
     unsafe {
-        pg_try_out(out_px, ptr::null_mut(), || {
+        pg_try_call(|| {
             crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_build(tids, n).cast()
         })
     }
@@ -191,10 +171,9 @@ pub(crate) unsafe fn sift_f2i_pg_pend_del_pages_try(
     rel: *mut HostRel,
     part_id: u64,
     pd_head: u32,
-    out_pages: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<c_int, sift_host::SiftError> {
     unsafe {
-        pg_try_out(out_pages, 0, || {
+        pg_try_call(|| {
             let (mut n, mut np, mut pages) = (0, 0, ptr::null_mut());
             let recs = crate::f2::storage::l0::del::pend::stamp::sift_pend_del_read(
                 rel, part_id, pd_head, &mut n, &mut pages, &mut np,
@@ -210,10 +189,9 @@ pub(crate) unsafe fn sift_f2i_pg_fold_due_try(
     rel: *mut HostRel,
     cd: *const SiftColDeltaAnchor,
     total_bytes: u64,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        pg_try_out(out, false, || {
+        pg_try_call(|| {
             sift_pg_table::host::sift_f2_fold_due(rel, ptr::read(cd.cast()), total_bytes)
         })
     }
@@ -228,18 +206,11 @@ pub(crate) unsafe fn sift_f2i_pg_compact_due_try(
     l0_crowded: bool,
     want_chain: bool,
     want_dead: bool,
-    out_chain_due: &mut bool,
-    out_dead_due: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(bool, bool), sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2CompactCut; b3: false, b2: want_dead, b1: want_chain, b0: l0_crowded, i0: i64::from(np), u0: part_id);
     (a.p0, a.p1) = (rel.cast(), pd.cast_mut().cast());
-    let st = unsafe { a.try_call() };
-    (*out_chain_due, *out_dead_due) = if st.is_ok() {
-        (a.b3, a.n0 != 0)
-    } else {
-        (false, false)
-    };
-    st
+    unsafe { a.try_call()? };
+    Ok((a.b3, a.n0 != 0))
 }
 unsafe fn part_dirty_granules_rs(
     rel: *mut HostRel,
@@ -367,15 +338,11 @@ pub(crate) unsafe fn sift_f2i_pg_scope_inspect_try(
     header_blk: u32,
     meta_gen: u64,
     scope_ord: u16,
-    out_stream_bytes: &mut u64,
-    out_stale: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(u64, bool), sift_host::SiftError> {
     let mut a =
         pg_leaf!(Cf2OpenPart; p0: rel, n1: u32::from(scope_ord), n0: header_blk, u0: meta_gen);
-    let st = unsafe { a.try_call() };
-    *out_stream_bytes = if st.is_ok() { a.u1 } else { 0 };
-    *out_stale = st.is_ok() && a.b0;
-    st
+    unsafe { a.try_call()? };
+    Ok((a.u1, a.b0))
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_fill_status_row_try(
@@ -389,16 +356,8 @@ pub(crate) unsafe fn sift_f2i_pg_fill_status_row_try(
     unsafe { a.try_call() }
 }
 #[inline]
-pub(crate) fn sift_f2i_pg_compact_l0_due_try(
-    l0_count: i32,
-    l0_bytes: u64,
-    settled: u64,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    *out = crate::f2::storage::compact::core::sift_compact_l0_due(
-        l0_count, l0_bytes, settled, false, 0,
-    );
-    Ok(())
+pub(crate) fn sift_f2i_pg_compact_l0_due_try(l0_count: i32, l0_bytes: u64, settled: u64) -> bool {
+    crate::f2::storage::compact::core::sift_compact_l0_due(l0_count, l0_bytes, settled, false, 0)
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_col_meta_read_now_try(
@@ -420,24 +379,20 @@ pub(crate) unsafe fn sift_f2i_pg_shm_mf_invalidate(rel: *mut HostRel) {
 pub(crate) unsafe fn sift_f2i_pg_maintain_acl_and_lock_try(
     rel: *mut HostRel,
     col: bool,
-    out_got: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2Heap; p0: rel, b0: col);
-    let st = unsafe { a.try_call() };
-    *out_got = st.is_ok() && a.b1;
-    st
+    unsafe { a.try_call()? };
+    Ok(a.b1)
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_maintain_run_try(
     rel: *mut HostRel,
     col: bool,
     force: bool,
-    out_step: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u32, sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2Vacuum; p0: rel, b1: force, b0: col);
-    let st = unsafe { a.try_call() };
-    *out_step = if st.is_ok() { a.n0 } else { 0 };
-    st
+    unsafe { a.try_call()? };
+    Ok(a.n0)
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_maintain_unlock(rel: *mut HostRel, col: bool) {

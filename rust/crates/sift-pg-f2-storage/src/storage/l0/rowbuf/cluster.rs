@@ -15,7 +15,6 @@ use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_cmp_val;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::SiftErrBuf;
 pub(super) use sift_f2_l0::cluster_order::{
     ClusterKind, SIFT_CLUSTER_HASH_SLOTS, SIFT_CLUSTER_MAX_COLS, SIFT_CLUSTER_MAX_NDV,
     SIFT_CLUSTER_MIN_ROWS, SIFT_CLUSTER_MIN_RUN, SIFT_CLUSTER_MIN_SCORE,
@@ -470,7 +469,6 @@ pub(super) fn measure_cols(
                 *slot = *rb.tid.add(r);
             }
             let mut rf = CChunkRef::default();
-            let _eb = SiftErrBuf::default();
             sift_r3_rb_chunk_put_tids_try(&mut s, tid.as_ptr(), n as i32, &mut rf, &opt)?;
             let mut iv = vec![0i64; n];
             let mut fv = vec![0.0f64; n];

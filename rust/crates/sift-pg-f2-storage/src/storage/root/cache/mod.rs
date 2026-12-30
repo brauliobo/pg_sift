@@ -320,9 +320,7 @@ pub(crate) fn ensure_cache_init() -> Result<*mut sift_abi::HostMemCtx, SiftError
         (st.cache_cx, st.dir_cx)
     });
     if cx.is_null() {
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe { sift_f2s3_cache_init_cx_try(&mut cx, &mut eb) };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        unsafe { sift_pg_base::host_result!(sift_f2s3_cache_init_cx_try(&mut cx)) }?;
         CACHE.with(|c| c.borrow_mut().cache_cx = cx);
     }
     if dir_cx.is_null() {
@@ -350,9 +348,7 @@ pub(crate) unsafe fn pin_snap(
         }
         (*s).used = sift_cache_tick();
         CACHE.with(|c| c.borrow_mut().touch(s));
-        let mut eb = SiftErrBuf::default();
-        let rst = sift_host_mcxt_register_cb(mcxt, unpin_cb, s.cast(), &mut eb);
-        sift_pg_base::pg::error::check_status(rst, &eb)?;
+        sift_pg_base::host_result!(sift_host_mcxt_register_cb(mcxt, unpin_cb, s.cast()))?;
         Ok(s)
     }
 }

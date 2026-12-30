@@ -68,10 +68,11 @@ fn tally_one_partition(
     tail: &CSiftPartTailView,
     parts: &[SiftPartDesc],
 ) -> Result<(), SiftError> {
-    let mut slab_rows = 0u32;
-    if tail.l0_head != INVALID_BLOCK_NUMBER {
-        unsafe { sift_f2i_pg_slab_rows_try(rel, e.part_id, tail.l0_head, &mut slab_rows) }?;
-    }
+    let slab_rows = if tail.l0_head != INVALID_BLOCK_NUMBER {
+        unsafe { sift_f2i_pg_slab_rows_try(rel, e.part_id, tail.l0_head)? }
+    } else {
+        0
+    };
     let mut dirty_del = 0i64;
     let mut pend_px = ptr::null_mut();
     if tail.pd_head != INVALID_BLOCK_NUMBER {
@@ -85,9 +86,7 @@ fn tally_one_partition(
         let tids = extract_live_pend_tids(raw_slice);
         dirty_del = tids.len() as i64;
         if !tids.is_empty() {
-            unsafe {
-                sift_f2i_pg_pdel_idx_build_try(tids.as_ptr(), tids.len() as c_int, &mut pend_px)
-            }?;
+            pend_px = unsafe { sift_f2i_pg_pdel_idx_build_try(tids.as_ptr(), tids.len() as c_int)? };
         }
     }
     struct PdelGuard(*mut c_void);
@@ -131,20 +130,17 @@ fn tally_one_partition(
         t.due_note(DUE_SLAB_FLUSH);
     }
     if tail.pd_head != INVALID_BLOCK_NUMBER {
-        let mut pd_pages = 0;
-        unsafe { sift_f2i_pg_pend_del_pages_try(rel, e.part_id, tail.pd_head, &mut pd_pages) }?;
+        let pd_pages = unsafe { sift_f2i_pg_pend_del_pages_try(rel, e.part_id, tail.pd_head)? };
         t.due_note(if pd_pages >= SIFT_PEND_DEL_FOLD_PAGES {
             DUE_PEND_DEL
         } else {
             DUE_PEND_DEL_SHORT
         });
     }
-    if tail.has_col_delta {
-        let mut fold_due = false;
-        unsafe { sift_f2i_pg_fold_due_try(rel, &tail.col_delta, e.total_bytes, &mut fold_due) }?;
-        if fold_due {
-            t.due_note(DUE_COL_DELTA_FOLD);
-        }
+    if tail.has_col_delta
+        && unsafe { sift_f2i_pg_fold_due_try(rel, &tail.col_delta, e.total_bytes)? }
+    {
+        t.due_note(DUE_COL_DELTA_FOLD);
     }
     if (e.flags & SIFT_PARTENTRY_SPLITTING) != 0 {
         t.due_note(DUE_SPLIT);
@@ -155,9 +151,7 @@ fn tally_one_partition(
         let want_chain = !t.due_ranked(chain_due_code);
         let want_dead = !t.due_ranked(DUE_DEAD_REWRITE);
         if want_chain || want_dead {
-            let mut chain_due = false;
-            let mut dead_due = false;
-            unsafe {
+            let (chain_due, dead_due) = unsafe {
                 sift_f2i_pg_compact_due_try(
                     rel,
                     e.part_id,
@@ -166,10 +160,8 @@ fn tally_one_partition(
                     t.l0_crowded,
                     want_chain,
                     want_dead,
-                    &mut chain_due,
-                    &mut dead_due,
-                )
-            }?;
+                )?
+            };
             if chain_due {
                 t.due_note(chain_due_code);
             }
@@ -188,8 +180,7 @@ pub unsafe extern "C" fn sift_rs_f2_fill(
     let (rel, space) = unsafe { ((*r).rel, &*sp) };
     pg_call_res(rel, || {
         let meta = col_meta_read(rel)?;
-        let mut crowded = false;
-        unsafe { sift_f2i_pg_l0_crowded_try(rel, &mut crowded) }?;
+        let crowded = unsafe { sift_f2i_pg_l0_crowded_try(rel)? };
         let mut t = F2Tally {
             l0_crowded: crowded,
             ..F2Tally::default()
@@ -214,18 +205,9 @@ pub unsafe extern "C" fn sift_rs_f2_fill(
                 continue;
             }
             t.scopes += 1;
-            let mut sbytes = 0u64;
-            let mut stale = false;
-            unsafe {
-                sift_f2i_pg_scope_inspect_try(
-                    rel,
-                    sr.header_blk,
-                    sr.meta_gen,
-                    sr.scope_ord,
-                    &mut sbytes,
-                    &mut stale,
-                )
-            }?;
+            let (sbytes, stale) = unsafe {
+                sift_f2i_pg_scope_inspect_try(rel, sr.header_blk, sr.meta_gen, sr.scope_ord)?
+            };
             t.scope_bytes += sbytes as i64;
             if stale {
                 t.stale_scopes += 1;
@@ -307,9 +289,7 @@ pub unsafe extern "C" fn sift_rs_f2_maintain(
                     hint: String::new(),
                 }));
             }
-            let mut got = false;
-            (sift_f2i_pg_maintain_acl_and_lock_try(rel, col, &mut got))?;
-            if !got {
+            if !sift_f2i_pg_maintain_acl_and_lock_try(rel, col)? {
                 let blks = i64::from(rel_nblocks(rel)?);
                 out.busy = true;
                 out.step = SIFT_MSTEP_BUSY;
@@ -328,8 +308,7 @@ pub unsafe extern "C" fn sift_rs_f2_maintain(
             }
             let _ul = MaintUnlock { rel, col };
             let (b_dead, b_cnt, b_blks) = read_shape(rel)?;
-            let mut step = SIFT_MSTEP_DONE;
-            (sift_f2i_pg_maintain_run_try(rel, col, force, &mut step))?;
+            let step = sift_f2i_pg_maintain_run_try(rel, col, force)?;
             if col {
                 out.step = step;
             }

@@ -6,7 +6,7 @@ pub use self::finish::{
 use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
 use crate::f2::storage::abi::granule::{CGranuleIn, CStringInfoData};
 use crate::f2::storage::common::{
-    err_from_buf, invalid_err, scope_alloc, scope_free, status_from_eb,
+    err_from_buf, invalid_err, scope_alloc, scope_free,
 };
 use crate::f2::storage::granule::part::join::inline_sec_bytes;
 use crate::f2::storage::granule::part::write::{
@@ -103,7 +103,6 @@ fn stream_grow(w: &mut CPartRowsWriter, need: c_int) -> Result<(), SiftError> {
 fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
     unsafe {
         let _mcxt = PgMcxtGuard::switch(w.cx.cast());
-        let mut eb = SiftErrBuf::default();
         w.nc = rows.ncols;
         w.col_tmpl = scope_alloc(
             (w.nc.max(1) as usize) * core::mem::size_of::<CColIn>(),
@@ -137,13 +136,10 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
             w.admission = *adm;
             w.has_admission = true;
         }
-        let rc = sift_r3_gpw_range_zone_types_try(
+        sift_pg_base::host_result!(sift_r3_gpw_range_zone_types_try(
             w.rel,
             ptr::from_ref(rows).cast(),
-            &mut w.range_types,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+            &mut w.range_types))?;
         w.kmin = [0xFF; SIFT_BOUND_BYTES];
         w.kmax = [0; SIFT_BOUND_BYTES];
         w.sum = CGranuleSummaryState {
@@ -160,13 +156,10 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
             agg_totals: ptr::null_mut(),
             comp_bytes: 0,
         };
-        let rc = sift_r3_gpw_col_stats_begin_try(
+        sift_pg_base::host_result!(sift_r3_gpw_col_stats_begin_try(
             w.nc as u16,
-            (&raw mut w.sum.col_stats).cast(),
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
-        let rc = sift_r3_gpw_key_marks_begin_try(
+            (&raw mut w.sum.col_stats).cast()))?;
+        sift_pg_base::host_result!(sift_r3_gpw_key_marks_begin_try(
             cols,
             w.sort_cols.as_ptr(),
             w.sort_flags.as_ptr(),
@@ -174,14 +167,10 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
             w.rel,
             !w.single_memory.is_null(),
             w.time_cols[0],
-            &mut w.marks,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+            &mut w.marks))?;
         let mut minor = 0u16;
         if !w.rel.is_null() && w.single_memory.is_null() {
-            let rc = sift_r3_gpw_meta_minor_try(w.rel, &mut minor, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_pg_base::host_result!(sift_r3_gpw_meta_minor_try(w.rel, &mut minor))?;
         }
         if !w.single_rows.is_null()
             && !w.rel.is_null()
@@ -189,16 +178,14 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
             && minor >= SIFT_F2_FMT_2_4
             && rows.nrows >= 64
         {
-            let rc = sift_r3_gpw_mstats_begin_try(w.nc as u16, &mut w.sum.mstats, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_pg_base::host_result!(sift_r3_gpw_mstats_begin_try(w.nc as u16, &mut w.sum.mstats))?;
         }
         if !w.rel.is_null()
             && w.single_memory.is_null()
             && minor >= SIFT_F2_FMT_2_4
             && w.time_cols[0] > 0
         {
-            let rc = sift_r3_gpw_daymask_begin_try(w.rel, w.time_cols[0], &mut w.daymask, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_pg_base::host_result!(sift_r3_gpw_daymask_begin_try(w.rel, w.time_cols[0], &mut w.daymask))?;
         }
         let mut wver = SIFT_PARTHDR_VERSION_2_3;
         if !w.rel.is_null() {
@@ -207,8 +194,7 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
             )?;
         }
         if w.rel.is_null() || wver >= SIFT_PARTHDR_VERSION_2_3 {
-            let rc = sift_r3_gpw_agg_totals_begin_try(w.nc, cols, &mut w.sum.agg_totals, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_pg_base::host_result!(sift_r3_gpw_agg_totals_begin_try(w.nc, cols, &mut w.sum.agg_totals))?;
         }
         w.inited = true;
         Ok(())
@@ -222,36 +208,27 @@ pub(crate) fn part_rows_writer_open_impl(
     tier: c_int,
 ) -> Result<*mut CPartRowsWriter, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let create_ctx = |parent: *mut HostMemCtx,
                           name: &core::ffi::CStr|
          -> Result<*mut HostMemCtx, SiftError> {
-            let mut eb = SiftErrBuf::default();
-            let cx = crate::f2::storage::root::stor::hooks::sift_f2d_mcxt_create_exact(
-                parent,
-                name.as_ptr(),
-                &mut eb,
-            );
-            if cx.is_null() {
-                return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-            }
-            Ok(cx)
+            crate::f2::storage::root::stor::hooks::sift_f2d_mcxt_create_exact(parent, name.as_ptr())
         };
         let cx = create_ctx(
             crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current(),
             c"sift part stream write",
         )?;
-        let w_raw = sift_r3_rb_alloc(
+        let w_raw = match sift_r3_rb_alloc(
             cx,
             core::mem::size_of::<CPartRowsWriter>(),
             true,
             false,
-            &mut eb,
-        );
-        if w_raw.is_null() {
-            crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(cx);
-            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-        }
+        ) {
+            Ok(p) => p,
+            Err(e) => {
+                crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(cx);
+                return Err(e);
+            }
+        };
         let w = w_raw.cast::<CPartRowsWriter>();
         let granule_cx = match create_ctx(cx, c"sift part stream granule encode") {
             Ok(g) => g,
@@ -295,15 +272,13 @@ pub(crate) fn part_rows_writer_append_impl(
         let cold = w.tier >= SIFT_TIER_WARM_L1;
         let mut minor = 0u16;
         if ncol_ids == 0 && cold && !w.rel.is_null() && w.single_memory.is_null() {
-            let rc = sift_r3_gpw_meta_minor_try(w.rel, &mut minor, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_pg_base::host_result!(sift_r3_gpw_meta_minor_try(w.rel, &mut minor))?;
         }
         let mut from = 0;
         while n > from {
             let cnt = rows_granule_len_impl(rows, from)?;
             let g = w.ng;
-            let rc = crate::c::sift_host_check_interrupts(&mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_pg_base::host_result!(crate::c::sift_host_check_interrupts())?;
             stream_grow(w, g + 1)?;
             for c in 0..w.nc as usize {
                 let mut col = *rcols.add(c);
@@ -384,9 +359,7 @@ pub(crate) fn part_rows_writer_append_impl(
             sift_pg_base::pg::error::check_status(rc, &eb)?;
             let gran_len = w.granule.len;
             (*w.dir.add(g as usize)).data_off = w.gdata.len;
-            let rc =
-                sift_r3_gpw_buf_append_try(&mut w.gdata, w.granule.data.cast(), gran_len, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_pg_base::host_result!(sift_r3_gpw_buf_append_try(&mut w.gdata, w.granule.data.cast(), gran_len))?;
             if !w.pa.is_null() {
                 sift_maint_stage(SIFT_PHASE_PREAGG as u32, g as u64, w.ng as u64);
                 let mut ok = false;
@@ -414,27 +387,20 @@ pub(crate) fn part_rows_writer_append_impl(
             };
             if !w.dl.is_null() {
                 sift_maint_stage(SIFT_PHASE_LOOKUP as u32, g as u64, w.ng as u64);
-                let rc = sift_r3_gpw_derived_add_try(
+                sift_pg_base::host_result!(sift_r3_gpw_derived_add_try(
                     w.dl,
                     g,
                     gcols,
                     cnt,
                     w.dicts.cast(),
-                    gran_len,
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                    gran_len))?;
             }
-            let rc = sift_r3_gpw_key_marks_add_try(w.marks, gcols, cnt, &mut eb);
-            sift_pg_base::pg::error::check_status(rc, &eb)?;
+            sift_pg_base::host_result!(sift_r3_gpw_key_marks_add_try(w.marks, gcols, cnt))?;
             if !w.daymask.is_null() {
-                let rc = sift_r3_gpw_daymask_add_try(
+                sift_pg_base::host_result!(sift_r3_gpw_daymask_add_try(
                     w.daymask,
                     gcols.add(w.time_cols[0] as usize - 1),
-                    cnt,
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(rc, &eb)?;
+                    cnt))?;
             }
             let rec = w.gdata.data.add((*w.dir.add(g as usize)).data_off as usize);
             granule_summarize_impl(

@@ -158,9 +158,7 @@ pub(super) unsafe fn part_open_try(
     part_id: u32,
 ) -> Result<*mut CSiftPart, SiftError> {
     let mut out = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_r3_part_open(rel, header_blk, part_gen, part_id, &mut out, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
+    unsafe { sift_pg_base::host_result!(sift_r3_part_open(rel, header_blk, part_gen, part_id, &mut out)) }?;
     Ok(out)
 }
 #[inline]
@@ -182,10 +180,8 @@ unsafe fn add_part(
             let resuming = !t.resume.is_null();
             let mut p = ptr::null_mut();
             if !remote && !(resuming && packed) {
-                let mut eb = SiftErrBuf::default();
                 let pid = (*e).part_id as u32;
-                let st = sift_f2s3_tail_part_open_desc_try(rel, d, pid, &mut p, &mut eb);
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                p = sift_f2s3_tail_part_open_desc_try(rel, d, pid)?;
             }
             let mut exts = Vec::new();
             if !resuming && !remote {
@@ -257,11 +253,9 @@ pub(super) unsafe fn tail_collect(
 ) -> Result<CTail, SiftError> {
     unsafe {
         sift_f2s3_tail_visit(2);
-        let mut eb = SiftErrBuf::default();
         let cx = sift_f2s3_tail_mcxt_current();
         let mut scan_cx = ptr::null_mut();
-        let st = sift_f2s3_chk_mcxt_create_try(c"sift tail holder".as_ptr(), &mut scan_cx, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift tail holder".as_ptr(), &mut scan_cx))?;
         let mut t = CTail {
             resume,
             lists: ptr::null_mut(),
@@ -489,7 +483,6 @@ pub(super) unsafe fn tail_rehome_manifest(
 ) -> Result<bool, SiftError> {
     unsafe {
         sift_f2s3_tail_visit(5);
-        let mut eb = SiftErrBuf::default();
         let mut relist_reserved = false;
         let nlists = usize::try_from(t.nlists).unwrap_or(0);
         let lists = opt_slice(t.lists, nlists);
@@ -527,34 +520,27 @@ pub(super) unsafe fn tail_rehome_manifest(
                     false,
                 )?;
             }
-            let st = sift_f2s3_tail_fsm_action_try(
+            sift_pg_base::host_result!(sift_f2s3_tail_fsm_action_try(
                 rel,
                 3,
                 0,
                 0,
                 ptr::null_mut(),
-                ptr::null_mut(),
-                &mut eb,
-            );
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+                ptr::null_mut()))?;
         }
         if nlists > 0 && !t.resume.is_null() && (*t.resume).directory_done {
             let mut has_sdir = false;
-            let st = sift_f2s3_tail_mf_scopedir_from_try(rel, lo, &mut has_sdir, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            sift_pg_base::host_result!(sift_f2s3_tail_mf_scopedir_from_try(rel, lo, &mut has_sdir))?;
             if has_sdir {
                 let e = &lists[0].entry;
                 sift_f2s3_tail_mf_commit_flag_try(rel, e.part_id, e.key_lo.as_ptr(), false, true)?;
-                let st = sift_f2s3_tail_fsm_action_try(
+                sift_pg_base::host_result!(sift_f2s3_tail_fsm_action_try(
                     rel,
                     3,
                     0,
                     0,
                     ptr::null_mut(),
-                    ptr::null_mut(),
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                    ptr::null_mut()))?;
             }
         }
         Ok(true)

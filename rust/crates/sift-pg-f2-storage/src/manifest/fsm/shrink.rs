@@ -12,7 +12,7 @@ use crate::manifest::fsm_quarantine::{
     SHRINK_LOCK_BUSY, SHRINK_ON_STANDBY, SHRINK_STILL_OPEN, quarantine_peek_inner,
 };
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_f2_fsm::quarantine::{
     TailCoarse, effective_standby_horizon, preview_horizon as fsm_preview_horizon, tail_enough,
 };
@@ -44,7 +44,7 @@ unsafe fn try_lock_truncate_inner(
     attempts: c_int,
 ) -> Result<CSiftTailShrinkResult, SiftError> {
     unsafe {
-        let (mut out, _eb) = (CSiftTailShrinkResult::default(), SiftErrBuf::default());
+        let mut out = CSiftTailShrinkResult::default();
         sift_r3_fsm_try_lock_truncate_try(rel, foreground, attempts, &mut out)?;
         Ok(out)
     }
@@ -136,7 +136,6 @@ unsafe fn tail_shrink_pass(
     relocated: bool,
 ) -> Result<CSiftTailShrinkResult, SiftError> {
     unsafe {
-        let _eb = SiftErrBuf::default();
         sweep_if_due(rel)?;
         if !may_shrink(rel, relocated)? {
             return Ok(CSiftTailShrinkResult::default());

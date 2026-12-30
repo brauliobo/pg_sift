@@ -4,7 +4,7 @@ use crate::f2::storage::common::corrupt_err;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftL0GroupCommit;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::global as pg_global;
 const SIFT_L0_GC_MAX_SHARDS: usize = 8;
 use crate::f2::storage::abi::consts::SIFT_L0_DIR_PD_PAGES;
@@ -207,7 +207,6 @@ pub unsafe fn sift_rs_uniq_filter_begin(
     cx: *mut HostMemCtx,
     out_ptr: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let _eb = SiftErrBuf::default();
     unsafe { sift_f2d_uniq_filter_begin_try(rel, est_rows, cx, out_ptr) }?;
     Ok(())
 }
@@ -220,7 +219,6 @@ pub unsafe fn sift_rs_uniq_filter_add_cols(
     if b.is_null() || nrows == 0 {
         return Ok(());
     }
-    let _eb = SiftErrBuf::default();
     unsafe { sift_f2d_uniq_filter_add_cols_try(b.cast(), cols.cast(), ncols, nrows) }?;
     Ok(())
 }

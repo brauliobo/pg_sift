@@ -1,13 +1,12 @@
 use crate::f2::storage::abi::base::CVariantExcSummary;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
-use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::tail::prims::SIFT_PART_EXT_REMOTE;
 use crate::guard::{opt_slice, run_ffi};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_ZONE_NONE;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -43,13 +42,13 @@ unsafe extern "C" fn collect_part_cb(
             if (d.ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
                 continue;
             }
-            let mut part_ptr = ptr::null_mut();
-            let mut eb = SiftErrBuf::default();
-            let rc = sift_f2s3_chk_part_open_try(rel, d, part_id as u32, &mut part_ptr, &mut eb);
-            if rc != SiftStatus::Ok {
-                st.err = Some(err_from_buf(rc, &eb));
-                return false;
-            }
+            let part_ptr = match sift_f2s3_chk_part_open_try(rel, d, part_id as u32) {
+                Ok(p) => p,
+                Err(e) => {
+                    st.err = Some(e);
+                    return false;
+                }
+            };
             let ng = (*part_ptr).hdr.ngranules;
             st.items.push(ClustPart {
                 desc: *d,
@@ -73,7 +72,6 @@ unsafe fn col_clustering_inner(
     width: f64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut ceb = SiftErrBuf::default();
         let mut state = CollectState {
             items: Vec::new(),
             units: 0,
@@ -124,7 +122,7 @@ unsafe fn col_clustering_inner(
             } else {
                 za.as_mut_ptr()
             };
-            let st = crate::f2::storage::root::leaf::f2r_emit_cluster(
+            sift_pg_base::host_result!(crate::f2::storage::root::leaf::f2r_emit_cluster(
                 rsi,
                 index.cast(),
                 c,
@@ -133,10 +131,7 @@ unsafe fn col_clustering_inner(
                 za.len() as i64,
                 nbad,
                 width,
-                scored,
-                &mut ceb,
-            );
-            sift_pg_base::pg::error::check_status(st, &ceb)?;
+                scored))?;
         }
         let _ = core::mem::size_of::<CClusterZone>();
         Ok(())

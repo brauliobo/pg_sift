@@ -285,7 +285,6 @@ unsafe fn locate_remapped_cb(
                 for d in sift_pg_base::guard::opt_slice(list.parts, list.nparts.max(0) as usize) {
                     if d.part_gen == hit.part_gen {
                         let mut ok = false;
-                        let _oeb = SiftErrBuf::default();
                         sift_cd_pg_locate_ord_try(
                             cur.index,
                             cur.store,
@@ -594,7 +593,6 @@ unsafe fn stage_update_impl(
                 cache.pinned
             } else {
                 let mut p = false;
-                let _heb = SiftErrBuf::default();
                 sift_cd_pg_horizon_pinned_try(index.cast(), &mut p)?;
                 cache.pinned_checked = true;
                 cache.pinned = p;

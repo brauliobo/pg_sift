@@ -3,9 +3,8 @@ use sift_pg_base::zero::FromZeros;
 pub unsafe fn sift_r3_part_stream_push_cursor_row(
     w_raw: *mut c_void,
     cur_raw: *mut CStageSliceCursor,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_status(err, || unsafe {
+) -> Result<(), SiftError> {
+    unsafe {
         let w = CStreamPtr(w_raw.cast());
         let cur = &mut *cur_raw;
         let rb = &mut **w.gbuf();
@@ -167,7 +166,7 @@ pub unsafe fn sift_r3_part_stream_push_cursor_row(
         rb.n += 1;
         *w.gbuf_str_bytes() += row_str;
         Ok(())
-    })
+    }
 }
 pub unsafe fn sift_r3_part_stream_begin(
     bs: *mut sift_abi::HostF2Build,
@@ -175,10 +174,8 @@ pub unsafe fn sift_r3_part_stream_begin(
     shared: *const CBuildSharedCodecs,
     est_rows: u64,
     est_bytes: u64,
-    out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    run_status(err, || unsafe {
+) -> Result<*mut c_void, SiftError> {
+    unsafe {
         let cur_cx = sift_r3_mcxt_current();
         let cx = bs_allocset_create(cur_cx, c"sift f2 stream writer".as_ptr())?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
@@ -192,12 +189,10 @@ pub unsafe fn sift_r3_part_stream_begin(
         *w.rel() = b.index().cast();
         *w.rel_info() = f;
         *w.part_id() = (*(*b.splits()).add(part_idx as usize)).id as u32;
-        let pgen = sift_pg_base::guard::host_out(0u64, |output, eb| {
+        *w.part_gen() =
             crate::f2::storage::build::core::build::exports::sift_r3_f2_build_part_gen(
-                bs, part_idx, output, eb,
-            )
-        })?;
-        *w.part_gen() = pgen;
+                bs, part_idx,
+            )?;
         *w.level() = SIFT_MAX_PART_LEVEL;
         *w.tier() = SIFT_TIER_COLD_L2;
         *w.budget() = *b.budget() as usize;
@@ -234,9 +229,7 @@ pub unsafe fn sift_r3_part_stream_begin(
         *w.col_stats() =
             crate::f2::storage::meta::stats::sift_col_stats_begin((*f).ncols as u16).cast();
         if !(*w.rel()).is_null() {
-            let minor = sift_pg_base::guard::host_out(0u32, |output, eb| {
-                sift_r3_saux_meta_minor(*w.rel(), output, eb)
-            })?;
+            let minor = sift_r3_saux_meta_minor(*w.rel())?;
             if minor >= u32::from(SIFT_F2_FMT_2_4) {
                 *w.mstats() =
                     crate::f2::storage::meta::mstats_build::sift_mstats_begin((*f).ncols as u16)
@@ -258,9 +251,7 @@ pub unsafe fn sift_r3_part_stream_begin(
                 crate::f2::storage::meta::key_marks::sift_key_marks_begin(w.km_spec().cast(), true);
             *w.km_builder() = km.cast();
             if !(*w.rel()).is_null() {
-                let minor = sift_pg_base::guard::host_out(0u32, |output, eb| {
-                    sift_r3_saux_meta_minor(*w.rel(), output, eb)
-                })?;
+                let minor = sift_r3_saux_meta_minor(*w.rel())?;
                 if minor >= u32::from(SIFT_F2_FMT_2_4) {
                     crate::f2::storage::meta::key_marks::sift_key_marks_enable_subgran(
                         km,
@@ -350,9 +341,8 @@ pub unsafe fn sift_r3_part_stream_begin(
             )
         }?;
         *w.uniq_filter() = uf;
-        *out = w_raw.cast();
-        Ok(())
-    })
+        Ok(w_raw.cast())
+    }
 }
 pub unsafe fn sift_r3_part_stream_set_epoch(w_raw: *mut c_void, flags: u32) {
     unsafe {
@@ -361,8 +351,8 @@ pub unsafe fn sift_r3_part_stream_set_epoch(w_raw: *mut c_void, flags: u32) {
         *w.extra_part_flags() = flags;
     }
 }
-pub unsafe fn sift_r3_part_stream_free(w_raw: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    run_status(err, || unsafe {
+pub unsafe fn sift_r3_part_stream_free(w_raw: *mut c_void) -> Result<(), SiftError> {
+    unsafe {
         if w_raw.is_null() {
             return Ok(());
         }
@@ -387,5 +377,5 @@ pub unsafe fn sift_r3_part_stream_free(w_raw: *mut c_void, err: &mut SiftErrBuf)
         sift_r3_rb_ctx_delete(*w.cx());
         sift_r3_p1_mem_release_os(freed);
         Ok(())
-    })
+    }
 }

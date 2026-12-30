@@ -193,10 +193,7 @@ pub unsafe fn sift_transform_preagg_caps(
         }) {
             Ok(h) => h,
             Err(e) => {
-                let mut eb = sift_abi::SiftErrBuf::zero();
-                let st = sift_pg_base::guard::write_error(&mut eb, &e);
-                drop(e);
-                crate::f2::storage::abi::sift_pg_raise_status(ptr::null_mut(), st, &eb);
+                crate::f2::storage::common::raise_sift_err(e);
             }
         };
         let baseoid = crate::storage::compact::runner::f2cv_op::sift_f2v_rel_id(rel);

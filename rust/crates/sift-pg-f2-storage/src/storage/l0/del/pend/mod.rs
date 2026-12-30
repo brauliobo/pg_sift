@@ -4,7 +4,7 @@ use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::consts::WALK_MAX;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::{
-    corrupt_err, err_from_buf, invalid_err, scope_alloc, scope_free, status_from_eb,
+    corrupt_err, invalid_err, scope_alloc, scope_free,
 };
 use crate::f2::storage::l0::del::{
     CPendDelPageData, INVALID_BLOCK_NUMBER, SIFT_PD_CHAIN_UNSETTLED, SIFT_PD_TID_MASK,
@@ -129,13 +129,8 @@ fn pd_decode(page: *const u8, out: &mut [CPendDelRec]) -> Option<usize> {
 }
 pub(crate) fn alloc_huge(bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let cx = sift_r3_mcxt_current();
-        let p = sift_r3_rb_alloc(cx, bytes.max(1), zero, true, &mut eb);
-        if p.is_null() {
-            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-        }
-        Ok(p)
+        sift_r3_rb_alloc(cx, bytes.max(1), zero, true)
     }
 }
 #[inline]

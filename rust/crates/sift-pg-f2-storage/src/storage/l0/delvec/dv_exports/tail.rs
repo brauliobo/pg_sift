@@ -111,11 +111,7 @@ pub unsafe fn sift_r3_dv_read_masks(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let caller = sift_r3_mcxt_current();
-        let mut eb = SiftErrBuf::default();
-        let scratch = sift_r3_dv_alloc_scratch_cx(caller, c"sift vacuum dv walk".as_ptr(), &mut eb);
-        if scratch.is_null() {
-            return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
-        }
+        let scratch = sift_r3_dv_alloc_scratch_cx(caller, c"sift vacuum dv walk".as_ptr())?;
         let masks = scope_alloc(
             (ngranules.max(1) as usize) * core::mem::size_of::<CDvMask>(),
             true,

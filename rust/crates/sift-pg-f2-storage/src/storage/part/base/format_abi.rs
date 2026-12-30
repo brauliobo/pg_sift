@@ -221,14 +221,14 @@ pub(crate) unsafe fn sift_r3_pf_copy_stream_page_try(
     unsafe {
         let mut img = [0u8; BLCKSZ];
         sift_pg_base::host_result!(sift_r3_pf_blk_copy_try(rel, from, img.as_mut_ptr().cast()))?;
-        sift_pg_base::host_result!(sift_r3_pf_page_expect_try(
+        sift_r3_pf_page_expect_try(
             rel,
             img.as_ptr().cast(),
             from,
             SIFT_PT_DATA,
             part_gen,
-            part_id
-        ))?;
+            part_id,
+        )?;
         let (_fresh, dst) = sift_r3_pf_bulk_page_try(bw, core::ptr::null_mut(), to)?;
         opt_slice_mut(dst.cast::<u8>(), BLCKSZ).copy_from_slice(&img);
         Ok(())

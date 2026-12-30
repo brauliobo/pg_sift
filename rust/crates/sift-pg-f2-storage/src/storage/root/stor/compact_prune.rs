@@ -1,4 +1,4 @@
-use crate::c::{sift_host_check_interrupts, sift_host_free};
+use crate::c::sift_host_free;
 use crate::f2::manifest::mf::rt_owners::require_owners_inner;
 use crate::f2::manifest::mf::rt_parts::read_col_delta_inner;
 use crate::f2::manifest::mf::rt_read::collect_range_inner;
@@ -44,7 +44,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_core::sys::root::extent::sift_ext_append;
@@ -209,12 +209,8 @@ fn can_join_e(
 }
 pub unsafe fn sift_f2d_compact_merge_neighbours_try(
     rel: *mut HostRel,
-    merged_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { *merged_out = 0 };
-    let res = (|| -> Result<c_int, SiftError> {
-        unsafe { host_result!(sift_rs_r3_horizon_vac_acquire(rel, false)) }?;
+) -> Result<c_int, SiftError> {
+    unsafe { host_result!(sift_rs_r3_horizon_vac_acquire(rel, false)) }?;
         struct VacG(*mut c_void);
         impl Drop for VacG {
             fn drop(&mut self) {
@@ -263,13 +259,7 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
         let budget = sift_f2_step_budget();
         while next[i] >= 0 && !sift_maint_step_spent(budget) {
             let j = next[i] as usize;
-            let mut eb = SiftErrBuf::zero();
-            if unsafe { sift_host_check_interrupts(&mut eb) } != SiftStatus::Ok {
-                return Err(crate::f2::storage::common::err_from_buf(
-                    SiftStatus::ErrCanceled,
-                    &eb,
-                ));
-            }
+            sift_pg_base::pg::check_interrupts()?;
             sift_maint_stage(SIFT_PHASE_MERGE_NEIGHBOURS as u32, i as u64, n as u64);
             if !can_join_e(&entries[i], &entries[j]) {
                 i = j;
@@ -327,12 +317,6 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
             }
         }
         Ok(merged)
-    })();
-    let (v, st) = unsafe { res_to_status(res, err) };
-    if let Some(m) = v {
-        unsafe { *merged_out = m };
-    }
-    st
 }
 pub unsafe fn sift_f2d_store_open_try(
     rel: *mut HostRel,
@@ -373,8 +357,7 @@ pub unsafe fn sift_f2d_col_rel_schema(index: *mut HostRel) -> *const CSiftColSch
         index: index.cast(),
         ..Default::default()
     };
-    let mut eb = SiftErrBuf::zero();
-    if unsafe { r.probe(&mut eb) } == SiftStatus::Ok {
+    if unsafe { r.probe_result() }.is_ok() {
         r.heap.cast()
     } else {
         ptr::null()
@@ -570,13 +553,12 @@ pub unsafe fn sift_f2d_tier_raise_try(
     st_code: c_int,
     msg: *const c_char,
     what: *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut r = PartitionTier {
         partition: what.cast_mut().cast(),
         ..PartitionTier::new(2, st_code, msg)
     };
-    unsafe { r.tier(err) }
+    unsafe { r.tier_result() }
 }
 pub unsafe fn sift_f2d_tier_host_open_try(
     rel: *mut HostRel,
@@ -689,8 +671,7 @@ pub unsafe fn sift_f2d_tier_host_read_try(
     off: u64,
     len: u64,
     dst: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut r = PartitionTier {
         partition: remote.cast(),
         data: dst.cast(),
@@ -698,7 +679,7 @@ pub unsafe fn sift_f2d_tier_host_read_try(
         size: len,
         ..PartitionTier::new(4, 1, rel)
     };
-    unsafe { r.tier(err) }
+    unsafe { r.tier_result() }
 }
 pub unsafe fn sift_f2d_tier_host_read_ranges_try(
     rel: *mut HostRel,
