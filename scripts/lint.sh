@@ -164,6 +164,7 @@ CHECKS+=(
 	'ring-counter	scripts/check/ring-counter.sh --selftest && scripts/check/ring-counter.sh'
 	'capacity	scripts/check/capacity.sh --selftest && scripts/check/capacity.sh'
 	'complexity	scripts/check/complexity.sh --selftest && scripts/check/complexity.sh'
+	'rust-format	scripts/check/rust-format.sh --selftest && scripts/check/rust-format.sh'
 	'rust-hygiene	python3 -I scripts/check/rust-hygiene.py --selftest && python3 -I scripts/check/rust-hygiene.py'
 	'rust-dedup	python3 -I scripts/check/rust-dedup.py --strict'
 	'rust-ffi-safety	python3 -I scripts/check/rust-ffi-safety.py --selftest && python3 -I scripts/check/rust-ffi-safety.py'

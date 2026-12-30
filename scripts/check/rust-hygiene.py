@@ -58,7 +58,7 @@ PG_CRATES = ALLOWED_UNSAFE_CRATES - {"sift-simd", "sift-shm"}
 # Permanent anti-regression ratchet ceilings (never raise; only lower).
 THREAD_LOCAL_CEILING = 31
 PG_PANIC_CEILING = 1
-INLINE_40_CEILING = 59
+INLINE_40_CEILING = 37
 INLINE_ATTR_RE = re.compile(r"^#\s*\[\s*inline(?:\s*\([^)]*\))?\s*\]$")
 FFI_CRATE = "rust/crates/sift-ffi/"
 SELF_FFI_CRATES = (FFI_CRATE, "rust/crates/sift-pg-runtime/", "rust/crates/sift-pg-core/", "rust/crates/sift-pg-col/", "rust/crates/sift-pg-table/", "rust/crates/sift-pg-f1/", "rust/crates/sift-pg-f2-storage/", "rust/crates/sift-pg-f2-scope/", "rust/crates/sift-pg-f2-agg/", "rust/crates/sift-pg-agg-exec/", "rust/crates/sift-pg-agg-abi/", "rust/crates/sift-pg-agg-plan/", "rust/crates/sift-pg-f2-storage-maint/", "rust/crates/sift-pg-f2-scope-maint/", "rust/crates/sift-pg-agg-plan-cold/")

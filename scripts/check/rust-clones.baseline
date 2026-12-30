@@ -1,1 +1,15 @@
 # rust clones baseline v1
+rust/crates/sift-f2-cube/src/list_cube_dim.rs	54
+rust/crates/sift-f2-derived/src/host_io/v4_write.rs	22
+rust/crates/sift-pg-agg-plan/src/ile/util.rs	13
+rust/crates/sift-pg-agg-plan/src/plan/host/exec/aggregate.rs	20
+rust/crates/sift-pg-f2-agg/src/leaf/ops/map_context.rs	10
+rust/crates/sift-pg-f2-agg/src/leaf/ops/map_expressions.rs	22
+rust/crates/sift-pg-f2-scope-maint/src/cube/build/mod.rs	14
+rust/crates/sift-pg-f2-scope-maint/src/scope/store/list/cube_overlay_scan.rs	11
+rust/crates/sift-pg-f2-scope-maint/src/scope/store/list/cube_rt.rs	24
+rust/crates/sift-pg-f2-scope/src/scope/exec/map_each.rs	42
+rust/crates/sift-pg-f2-storage/src/storage/meta/daymask.rs	21
+rust/crates/sift-pg-f2-storage/src/storage/meta/key_marks.rs	31
+rust/crates/sift-pg-runtime/src/crt/entry.rs	14
+rust/crates/sift-planner/src/hybrid_rank.rs	27
