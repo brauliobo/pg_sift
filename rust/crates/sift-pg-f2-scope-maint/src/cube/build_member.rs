@@ -26,16 +26,15 @@ const fn membership_key(item: SiftMembershipC) -> u64 {
     let run_idx = (item.run as u32) & ((1u32 << 15) - 1);
     ((ord as u64) << 32) | ((inc | run_idx) as u64)
 }
-unsafe fn member_file(
-    cx: *mut HostMemCtx,
-    out: *mut *mut HostBufFile,
-) -> Result<(), sift_host::SiftError> {
+unsafe fn member_file(cx: *mut HostMemCtx) -> Result<*mut HostBufFile, sift_host::SiftError> {
+    let mut out = ptr::null_mut();
     crate::call_host_ptr(|err| unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let st = sift_host_buffile_create_temp(false, out, err);
+        let st = sift_host_buffile_create_temp(false, &mut out, err);
         drop(_mcxt);
         st
-    })
+    })?;
+    Ok(out)
 }
 unsafe fn member_write(m: &mut SiftMembershipsC) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -45,7 +44,7 @@ unsafe fn member_write(m: &mut SiftMembershipsC) -> Result<(), sift_host::SiftEr
             sift_host::sort::sort_unstable_by_key(&mut s[..], |&x| membership_key(x));
         }
         if m.file.is_null() {
-            member_file(m.cx, &mut m.file)?;
+            m.file = member_file(m.cx)?;
         }
         let mut buf = Vec::with_capacity(m.n as usize * 8);
         let items_s = sift_pg_base::guard::opt_slice(m.items, m.n as usize);
@@ -84,7 +83,7 @@ pub unsafe fn sift_sbld_run_uid(mr: &mut SiftMembershipsC, member: i64) -> u32 {
             return u32::from(u16::MAX);
         }
         let uid = mr.nuniq;
-        *tab.add(uid as usize) = member;
+        tab.add(uid as usize).write(member);
         mr.nuniq += 1;
         uid
     }
@@ -163,15 +162,17 @@ pub unsafe fn sift_rs_f2a_sbld_member_put(
         }
         mr.last_key = key;
         let idx = mr.n as usize;
-        *mr.items.add(idx) = SiftMembershipC {
+        mr.items.add(idx).write(SiftMembershipC {
             hi: (ord >> 16) as u16,
             lo: ord as u16,
             run: (run_idx as u16) | if excluded { 0 } else { 1u16 << 15 },
-        };
+        });
         mr.n += 1;
         mr.total += 1;
         mr.row_total += if !mr.runs.is_null() {
-            u64::from((*mr.runs.add(run_idx as usize)).len)
+            u64::from(
+                sift_pg_base::guard::opt_slice(mr.runs, mr.nruns as usize)[run_idx as usize].len,
+            )
         } else {
             1
         };
@@ -216,7 +217,7 @@ unsafe fn member_head(
 }
 unsafe fn member_merge(
     m: &SiftMembershipsC,
-    out: *mut HostBufFile,
+    file: *mut HostBufFile,
     first: u64,
     width: u64,
 ) -> Result<(), sift_host::SiftError> {
@@ -244,7 +245,7 @@ unsafe fn member_merge(
             out_n += 1;
             if out_n == out_buf.len() {
                 crate::call_host_ptr(|err| {
-                    sift_host_buffile_write(out, out_buf.as_ptr().cast::<u8>(), out_n * 8, err)
+                    sift_host_buffile_write(file, out_buf.as_ptr().cast::<u8>(), out_n * 8, err)
                 })?;
                 out_n = 0;
             }
@@ -258,7 +259,7 @@ unsafe fn member_merge(
         }
         if out_n > 0 {
             crate::call_host_ptr(|err| {
-                sift_host_buffile_write(out, out_buf.as_ptr().cast::<u8>(), out_n * 8, err)
+                sift_host_buffile_write(file, out_buf.as_ptr().cast::<u8>(), out_n * 8, err)
             })?;
         }
         Ok(())
@@ -275,7 +276,9 @@ pub unsafe fn sift_rs_f2a_sbld_member_next(
             return Ok(());
         }
         if mr.file.is_null() {
-            mr.head = membership_key(*mr.items.add(mr.pos as usize));
+            mr.head = membership_key(
+                sift_pg_base::guard::opt_slice(mr.items, mr.total as usize)[mr.pos as usize],
+            );
         } else {
             crate::call_host_ptr(|err| {
                 sift_host_buffile_read_exact(
@@ -311,8 +314,7 @@ pub unsafe fn sift_rs_f2a_sbld_member_sort(
                 let nw = w * 2;
                 (nw < mr.total).then_some(nw)
             }) {
-                let mut out = ptr::null_mut();
-                member_file(mr.cx, &mut out)?;
+                let out = member_file(mr.cx)?;
                 let cur_alloc = sift_f2a_mcxt_mem_allocated(mr.cx, false);
                 mr.peak = mr.peak.max(cur_alloc + 2 * BLCKSZ + 48);
                 for first in (0..mr.total).step_by((2 * width) as usize) {

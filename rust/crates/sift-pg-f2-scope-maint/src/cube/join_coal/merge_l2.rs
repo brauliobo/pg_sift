@@ -105,7 +105,7 @@ unsafe fn excl_ensure(
     shape: SiftScopeShapeC,
 ) -> Result<(), SiftError> {
     unsafe {
-        if !(*dstp).is_null() {
+        if !(&*dstp).is_null() {
             return Ok(());
         }
         sift_f2a_phase_visit_join_coal(2);
@@ -237,7 +237,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
             if !sr.dirty_node.is_null() {
                 let mut ndirty = 0u32;
                 for i in 0..(rr.l1_count as usize) {
-                    if *sr.dirty_node.add(i) {
+                    if sift_pg_base::guard::opt_slice(sr.dirty_node, (rr.l1_count) as usize)[i] {
                         ndirty += 1;
                     }
                 }

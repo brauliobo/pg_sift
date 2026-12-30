@@ -6,7 +6,7 @@ pub(super) unsafe fn close_ref(
     k: *mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if usize::from((*k).nrefs) == SIFT_SCOPE_L1_CAP {
+        if usize::from((&*k).nrefs) == SIFT_SCOPE_L1_CAP {
             let release = *v.open_live > *v.acc_room / 2;
             sift_rs_f2a_sbld_flush_l1(b, k, release)?;
         }
@@ -61,8 +61,10 @@ pub(super) unsafe fn em_fold_granule(
         );
         drop(_mcxt_prev);
         if st.is_ok() {
-            *v.stats_core.add(ST_ROW_DECODES) += u64::from(by_rows);
-            *v.stats_core.add(ST_CUBE_READS) += u64::from(!by_rows && gc.is_null());
+            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_ROW_DECODES] +=
+                u64::from(by_rows);
+            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_CUBE_READS] +=
+                u64::from(!by_rows && gc.is_null());
         }
         st
     }
@@ -81,34 +83,11 @@ pub(super) unsafe fn em_fold_rows(
         let st = sift_rs_f2a_em_fold_rows(*v.em_ptr, src, gidx, filt, dual, &mut by_rows);
         drop(_mcxt_prev);
         if st.is_ok() {
-            *v.stats_core.add(ST_ROW_DECODES) += u64::from(by_rows);
+            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_ROW_DECODES] +=
+                u64::from(by_rows);
         }
         st
     }
-}
-pub(super) unsafe fn key_ensure_l1_excl(
-    v: &SiftBuildViewC,
-    sp: &SiftBuildSpecSnapC,
-    k: *mut KeyAccC,
-) -> Result<(), sift_host::SiftError> {
-    if !unsafe { (*k).l1_excl.is_null() } {
-        return Ok(());
-    }
-    let e = unsafe {
-        palloc_in(
-            *v.excl_cx_ptr,
-            size_of::<crate::f2::cube::abi::KeyExclAccC>(),
-            true,
-        )
-    }
-    .cast::<crate::f2::cube::abi::KeyExclAccC>();
-    unsafe {
-        scube_init_group_inner(&mut (*e).all, sbld_l1_shape(sp))?;
-        sift_smonth_init(&mut (*e).months);
-        sift_sday_init(&mut (*e).days);
-        (*k).l1_excl = e;
-    }
-    Ok(())
 }
 pub(super) unsafe fn store_slice(
     b: *mut crate::cube::abi::RustScopeBuild,
@@ -120,10 +99,14 @@ pub(super) unsafe fn store_slice(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let out = sp.output;
-        let direct = !out.is_null() && !(*out).append.is_null();
+        let direct = !out.is_null() && !(&*out).append.is_null();
         let entry_bytes = scope_l0_entry_bytes(sp.time_leaf < 0) as u64;
-        let off = if direct { (*out).len } else { (*v.l0pool).len };
-        let id = u64::from(sp.slice_base) + (*v.entries_pool).len / entry_bytes;
+        let off = if direct {
+            crate::cube::abi::sift_f2a_write_len(out)
+        } else {
+            (&*v.l0pool).len
+        };
+        let id = u64::from(sp.slice_base) + (&*v.entries_pool).len / entry_bytes;
         if id >= u64::from(SIFT_SCOPE_INLINE_SCAN) {
             return Err(crate::err_of_hint(
                 SiftStatus::ErrLimit,
@@ -204,14 +187,14 @@ pub(super) unsafe fn granule_whole(
                     if !status.is_ok() {
                         break;
                     }
-                    *v.stats_core.add(ST_CUBE_READS) += 1;
+                    sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_CUBE_READS] += 1;
                     cube_read = true;
                     let gcr = &gc;
                     if sp.store_l0 && !all_excl {
                         stored = gcr.all;
                         if !gcr.map.is_null() {
                             let _mcxt_old_c = sift_pg_base::pg::PgMcxtGuard::switch(v.gran_cx);
-                            status = scube_init_inner(&raw mut remapped, (*gcr.all).shape);
+                            status = scube_init_inner(&raw mut remapped, (&*gcr.all).shape);
                             if status.is_ok() {
                                 have_remapped = true;
                                 status =
@@ -244,7 +227,7 @@ pub(super) unsafe fn granule_whole(
                     break;
                 }
                 if single {
-                    let coded = !(*k).members_unknown;
+                    let coded = !(&*k).members_unknown;
                     status = sift_rs_f2a_sbld_member_note(k, h.member.min, coded);
                     if !status.is_ok() {
                         break;
@@ -269,7 +252,7 @@ pub(super) unsafe fn granule_whole(
                         let z = ring_zone(h, r);
                         if !ht
                             || !z.has_min_max
-                            || !sift_topk_wants((*k).ring.add(r as usize), z.max)
+                            || !sift_topk_wants((&*k).ring.add(r as usize), z.max)
                         {
                             continue;
                         }
@@ -288,7 +271,8 @@ pub(super) unsafe fn granule_whole(
                                 break;
                             }
                             tail_read[r as usize] = true;
-                            *v.stats_core.add(ST_TAIL_READS) += 1;
+                            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_TAIL_READS] +=
+                                1;
                         }
                         tail_offer(
                             sp,

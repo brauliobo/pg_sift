@@ -27,17 +27,7 @@ unsafe fn merge_excl_into(
     ed: *const SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
     let dst = unsafe {
-        if (*dstp).is_null() {
-            let p = palloc(size_of::<SiftKeyExclC>(), true).cast::<SiftKeyExclC>();
-            let st = scube_init_inner(&mut (*p).all, shape);
-            if !st.is_ok() {
-                pfree(p);
-                return st;
-            }
-            sift_smonth_init(&mut (*p).months);
-            sift_sday_init(&mut (*p).days);
-            *dstp = p;
-        }
+        crate::cube::ensure_key_excl(dstp, shape)?;
         &mut *(*dstp)
     };
     unsafe { sift_rs_f2a_scube_merge(&mut dst.all, ea, ptr::null()) }?;
@@ -371,7 +361,7 @@ pub(super) unsafe fn join_rings(
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         for r in 0..nrings {
             let d = if !depth.is_null() {
-                *depth.add(r as usize)
+                sift_pg_base::guard::opt_slice(depth, nrings as usize)[r as usize]
             } else {
                 0
             };
@@ -408,7 +398,7 @@ pub(super) unsafe fn join_rings(
                     sift_rings_excl_masks(
                         h.as_ptr(),
                         nrings,
-                        (*rec.excl).ring_excl_mask.as_mut_ptr(),
+                        (&mut *rec.excl).ring_excl_mask.as_mut_ptr(),
                     );
                 }
                 rec.topk = slot.data;
@@ -497,12 +487,17 @@ pub(super) unsafe fn join_monthmap(
         for node_s in ns {
             let (si, ni) = (node_s.origin as usize, node_s.idx as usize);
             let from = bases[si][ni] as usize;
-            let has_dirty = !src[si].dirty_refs.is_null() && { *src[si].dirty_refs.add(ni) != 0 };
+            let has_dirty = !src[si].dirty_refs.is_null() && {
+                sift_pg_base::guard::opt_slice(src[si].dirty_refs, (bases[si].len()) as usize)[ni]
+                    != 0
+            };
             if has_dirty {
                 let rr = &*src[si].root;
                 let mut old_nd = SiftScopeL1NodeC::default();
                 sift_f2a_scope_node_at(src[si].meta, rr.l1_first + (ni as u32), &mut old_nd)?;
-                let mask = *src[si].dirty_refs.add(ni);
+                let mask =
+                    sift_pg_base::guard::opt_slice(src[si].dirty_refs, (bases[si].len()) as usize)
+                        [ni];
                 for q in 0..(old_nd.nrefs as usize) {
                     if (mask & (1u64 << q)) == 0 {
                         maps[si][from + q] = total;

@@ -47,7 +47,7 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
                     let mult = if has_mult { cur.get_var() + 1 } else { 1 };
                     for _ in 0..mult {
                         if total < u64::from(max) {
-                            *keys.add(total as usize) = k;
+                            keys.add(total as usize).write(k);
                         }
                         total += 1;
                     }
@@ -199,11 +199,11 @@ pub unsafe extern "C" fn sift_rs_f2a_pck2_iter_next(
 unsafe fn pck2_iter_open_opt(
     s: *const SiftScopeSectionC,
     start_member: Option<i64>,
-    out: *mut *mut SiftPairIterC,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*mut SiftPairIterC, sift_host::SiftError> {
     unsafe {
-        let Some(h) = pck2_begin_open(s, 8, out)? else {
-            return Ok(());
+        let mut out = ptr::null_mut();
+        let Some(h) = pck2_begin_open(s, 8, &mut out)? else {
+            return Ok(out);
         };
         let mut st_box = Pck2IterState {
             s,
@@ -261,21 +261,24 @@ unsafe fn pck2_iter_open_opt(
                 st_box.save_cur(&c);
             }
         }
-        sift_f2a_pck2_make_iter(st_box, out)
+        sift_f2a_pck2_make_iter(st_box, &mut out)?;
+        Ok(out)
     }
 }
 pub unsafe fn sift_rs_f2a_pck2_iter_open(
     s: *const SiftScopeSectionC,
     out: *mut *mut SiftPairIterC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pck2_iter_open_opt(s, None, out) }
+    unsafe { *out = pck2_iter_open_opt(s, None)? };
+    Ok(())
 }
 pub unsafe fn sift_rs_f2a_pck2_iter_open_from(
     s: *const SiftScopeSectionC,
     start_member: i64,
     out: *mut *mut SiftPairIterC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pck2_iter_open_opt(s, Some(start_member), out) }
+    unsafe { *out = pck2_iter_open_opt(s, Some(start_member))? };
+    Ok(())
 }
 struct SpmIterState {
     pm: *const SiftScopePairMapC,

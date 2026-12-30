@@ -2,11 +2,11 @@ use super::*;
 #[inline]
 unsafe fn dset_fold(dst: *mut SiftScopeCubeAccC, src: *const SiftScopeCubeAccC, d: u32) {
     unsafe {
-        let ds = (*src).dset[d as usize];
+        let ds = (&*src).dset[d as usize];
         if ds.is_null() {
             return;
         }
-        if (*ds).overflow {
+        if (&*ds).overflow {
             sift_scube_dset_append(dst, d, ptr::null(), 1);
         } else {
             let mut n = 0u32;
@@ -66,7 +66,7 @@ pub(crate) unsafe fn sift_scube_bytes(a: *const SiftScopeCubeAccC) -> usize {
         for s in 0..SIFT_SCOPE_DSETS_CAP {
             let ds = ar.dset[s];
             if !ds.is_null() {
-                n += size_of::<SiftScopeDSetC>() + ((*ds).cap as usize) * size_of::<i64>();
+                n += size_of::<SiftScopeDSetC>() + ((&*ds).cap as usize) * size_of::<i64>();
             }
         }
         n
@@ -131,7 +131,7 @@ pub unsafe fn sift_scube_dset_ids(
     n_out: &mut u32,
 ) -> *const i64 {
     unsafe {
-        let sp = (*a).dset[d as usize];
+        let sp = (&*a).dset[d as usize];
         if sp.is_null() {
             *n_out = 0;
             return ptr::null();
@@ -161,7 +161,7 @@ unsafe fn dim_note_row_with(
     mut map_key: impl FnMut(u32, i64) -> Result<i64, sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (sr, rr, nk) = (&*s, &*r, u32::from((*d_ptr).nk));
+        let (sr, rr, nk) = (&*s, &*r, u32::from((&*d_ptr).nk));
         let ndims = u32::from(sr.ndims);
         let mut key = [0i64; SIFT_SCOPE_RDIMS_CAP];
         let mut all_present = true;
@@ -176,7 +176,7 @@ unsafe fn dim_note_row_with(
                 all_present = false;
                 break;
             }
-            let raw = *col.add(row as usize);
+            let raw = sift_pg_base::guard::opt_slice(col, rr.n as usize)[row as usize];
             *slot = map_key(comp, raw)?;
         }
         if all_present {
@@ -230,27 +230,37 @@ pub unsafe fn sift_rs_f2a_scube_add_row(
                 valid[mi] = false;
                 continue;
             }
-            let l = &mut *ar.leaf.add(leaf_i);
+            let l = &mut sift_pg_base::guard::opt_slice_mut(
+                ar.leaf,
+                (u32::from(ar.shape.nmeas) - mm_popcount(ar.null_leaves)) as usize,
+            )[leaf_i];
             leaf_i += 1;
             let is_aside = rr.meas[mi].is_null()
                 || (!rr.meas_null[mi].is_null()
-                    && *rr.meas_null[mi].add(row as usize) == SIFT_MEAS_ASIDE);
+                    && sift_pg_base::guard::opt_slice(rr.meas_null[mi], rr.n as usize)
+                        [row as usize]
+                        == SIFT_MEAS_ASIDE);
             if is_aside {
                 valid[mi] = false;
                 l.zflags |= SIFT_SLA_SKIP;
                 continue;
             }
-            let is_valid = rr.meas_null[mi].is_null() || *rr.meas_null[mi].add(row as usize) == 0;
+            let is_valid = rr.meas_null[mi].is_null()
+                || sift_pg_base::guard::opt_slice(rr.meas_null[mi], rr.n as usize)[row as usize]
+                    == 0;
             valid[mi] = is_valid;
             if !is_valid {
                 l.nnull += 1;
                 continue;
             }
-            let v = *rr.meas[mi].add(row as usize);
+            let v = sift_pg_base::guard::opt_slice(rr.meas[mi], rr.n as usize)[row as usize];
             leaf_add_val(&ar.shape, bin_cut, l, m, ar.row_count == l.nnull, v);
         }
-        if !rr.time.is_null() && (rr.time_null.is_null() || *rr.time_null.add(row as usize) == 0) {
-            let t = *rr.time.add(row as usize);
+        if !rr.time.is_null()
+            && (rr.time_null.is_null()
+                || sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[row as usize] == 0)
+        {
+            let t = sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[row as usize];
             time_add_one(
                 &mut ar.has_time,
                 &mut ar.time_min,
@@ -285,7 +295,7 @@ pub unsafe fn sift_rs_f2a_scube_add_rows(
         let row = if sel.is_null() {
             i
         } else {
-            unsafe { *sel.add(i as usize) }
+            unsafe { sift_pg_base::guard::opt_slice(sel, nsel as usize)[i as usize] }
         };
         unsafe { scube_add_row_inner(a, r, row, map, bin_cut) }?;
     }
@@ -323,18 +333,18 @@ pub(super) unsafe fn scube_align(
 ) -> Result<*const SiftScopeCubeAccC, sift_host::SiftError> {
     unsafe {
         *copied = false;
-        let (d_sh, s_sh) = ((*dst).shape, (*src).shape);
+        let (d_sh, s_sh) = ((&*dst).shape, (&*src).shape);
         if d_sh.nmeas < s_sh.nmeas {
             crate::f2::cube::dim::scube_widen_inner(&mut *dst, &s_sh)?;
         } else if s_sh.nmeas < d_sh.nmeas {
             src = scube_own_copy(src, tmp, copied);
             crate::f2::cube::dim::scube_widen_inner(&mut *tmp, &d_sh)?;
         }
-        let (d_sh2, s_sh2) = ((*dst).shape, (*src).shape);
+        let (d_sh2, s_sh2) = ((&*dst).shape, (&*src).shape);
         if d_sh2.dim_bins && (!s_sh2.dim_bins || !mm_eq(d_sh2.bin_meas, s_sh2.bin_meas)) {
             sift_scube_drop_dim_bins(dst);
         }
-        let d_bins_now = (*dst).shape.dim_bins;
+        let d_bins_now = (&*dst).shape.dim_bins;
         if !d_bins_now && s_sh2.dim_bins {
             src = scube_own_copy(src, tmp, copied);
             sift_scube_drop_dim_bins(tmp);
@@ -428,18 +438,23 @@ pub(crate) unsafe fn scube_group_merge_inner(
         let nmeas = u32::from(a.shape.nmeas);
         let has_ext = !de.is_null();
         let has_bins = !db.is_null();
+        let nmeas_usize = usize::from(a.shape.nmeas);
+        let dm = sift_pg_base::guard::opt_slice_mut(dm, nmeas_usize);
+        let sm = sift_pg_base::guard::opt_slice(sm, nmeas_usize);
+        let de = sift_pg_base::guard::opt_slice_mut(de, nmeas_usize);
+        let se = sift_pg_base::guard::opt_slice(se, nmeas_usize);
         let mut had_dst = [0u64; 2];
         let mut src_has = [0u64; 2];
         for m in 0..nmeas {
             let mi = m as usize;
-            let sg = &*sm.add(mi);
+            let sg = &sm[mi];
             if sg.nn == 0 {
                 continue;
             }
             let w = (m >> 6) as usize;
             let bit = 1u64 << (m & 63);
             src_has[w] |= bit;
-            let dg = &mut *dm.add(mi);
+            let dg = &mut dm[mi];
             if dg.nn > 0 {
                 had_dst[w] |= bit;
             }
@@ -466,8 +481,8 @@ pub(crate) unsafe fn scube_group_merge_inner(
                         m,
                         ((flt >> b) & 1) != 0,
                         ((hd >> b) & 1) != 0,
-                        &mut *de.add(mi),
-                        &*se.add(mi),
+                        &mut de[mi],
+                        &se[mi],
                     );
                 }
             }
@@ -580,7 +595,7 @@ pub unsafe fn sift_rs_f2a_scube_merge(
         let sd = dim_at_ptr(src.cast_mut(), i);
         let (dd_ovf, sd_ovf, sd_ng, sd_nk) = unsafe {
             let sd = &*sd;
-            ((*dd).overflow, sd.overflow, sd.ngroups, u32::from(sd.nk))
+            ((&*dd).overflow, sd.overflow, sd.ngroups, u32::from(sd.nk))
         };
         if sd_ovf {
             unsafe { sift_sdim_overflow(dd) };

@@ -190,14 +190,14 @@ pub unsafe fn sift_rs_f2a_emit_begin_section(
     unsafe {
         sift_f2a_scope_write_pad(out)?;
         {
-            let off = (*out).len;
-            *dir.add(*nsec as usize) = SiftScopeSecEntryC {
+            let off = crate::cube::abi::sift_f2a_write_len(out);
+            dir.add(*nsec as usize).write(SiftScopeSecEntryC {
                 tag,
                 flags: 0,
                 pad: 0,
                 off,
                 len: 0,
-            };
+            });
             *start_out = off;
         }
         Ok(())
@@ -211,7 +211,8 @@ pub unsafe extern "C" fn sift_emit_end_section(
 ) {
     unsafe {
         let i = *nsec as usize;
-        (*dir.add(i)).len = (*out).len - start;
+        sift_pg_base::guard::opt_slice_mut(dir, i + 1)[i].len =
+            crate::cube::abi::sift_f2a_write_len(out) - start;
         *nsec += 1;
     }
 }
@@ -275,13 +276,13 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
     unsafe {
         let (or, emr) = (&mut *out, &*em);
         let use64 = emr.l0.len > u64::from(u32::MAX);
-        *dir.add(*nsec as usize) = SiftScopeSecEntryC {
+        dir.add(*nsec as usize).write(SiftScopeSecEntryC {
             tag: SEC_SCOPE_L0_SLICE,
             flags: 0,
             pad: 0,
             off: 0,
             len: 0,
-        };
+        });
         if or.len == 0 {
             sift_rs_f2a_scope_stream_range(out, &emr.l0, 0, emr.l0.len)?;
         } else if !emr.l0.p.is_null() || !emr.l0.read.is_null() || or.len != emr.l0.len {
@@ -432,7 +433,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l1_node(
             0
         };
         sift_f2a_scope_write_pad(out)?;
-        let at = (*out).len - l1_start;
+        let at = crate::cube::abi::sift_f2a_write_len(out) - l1_start;
         emit_aligned_block(
             out,
             nrr.block,
@@ -702,7 +703,7 @@ pub(crate) unsafe fn compute_l1_dayindex_entry(
                 .flatten()
         };
         if let Some(di_sec) = sec
-            && d.node_id < unsafe { (*from_meta).hdr.nl1_nodes }
+            && d.node_id < unsafe { (&*from_meta).hdr.nl1_nodes }
         {
             let off = (L1_DAYINDEX_HDR_LEN as u64)
                 + u64::from(d.node_id) * (L1_DAYINDEX_ENTRY_LEN as u64);

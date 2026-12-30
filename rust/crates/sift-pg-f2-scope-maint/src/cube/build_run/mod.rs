@@ -167,15 +167,15 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(
                 v.local_pool_budget
             };
             *v.pool_budget_ptr = pb;
-            if (*pb).live_cx.is_null() {
-                (*pb).live_cx = v.mcxt;
+            if (&*pb).live_cx.is_null() {
+                (&mut *pb).live_cx = v.mcxt;
             }
         }
         let pool_limit = sbld_pool_limit(&v, &sp);
         sift_rs_f2a_scpool_init_blk(v.l0pool, v.run_cx, pool_limit, SIFT_SCOPE_SPILL_BLK, 1)?;
         sift_rs_f2a_scpool_init_entries(v.entries_pool, v.run_cx)?;
         if sift_f2a_temp_file_limit() == 0 {
-            (*v.entries_pool).limit = (*v.budget as u64).max((*v.entries_pool).limit);
+            (&mut *v.entries_pool).limit = (*v.budget as u64).max((&*v.entries_pool).limit);
         }
         sift_rs_f2a_scpool_init_blk(
             v.l1pool,
@@ -208,10 +208,10 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(
             )?;
             *v.em_ptr = em;
             if !sp.map_meas.is_null() && core::ptr::read_unaligned(sp.map_meas.cast::<u16>()) > 0 {
-                (*em).map_sparse = true;
+                (&mut *em).map_sparse = true;
                 if sp.nrows > 0 {
-                    let min_rows = em_min_rows(true, (*em).shape.ndims);
-                    (*em).max_entries = (sp.nrows / min_rows).min(u64::from(u32::MAX)) as u32;
+                    let min_rows = em_min_rows(true, (&*em).shape.ndims);
+                    (&mut *em).max_entries = (sp.nrows / min_rows).min(u64::from(u32::MAX)) as u32;
                 }
             }
             if !sp.em_dropped.is_null() {
@@ -351,7 +351,9 @@ pub unsafe fn sift_rs_f2a_sbld_key_acc(
         let (mut idx, mut found) = (*v.nactive, false);
         sift_f2a_bld_key_index_insert(b, ord, &mut idx, &mut found)?;
         if found {
-            return Ok(*(*v.keys_ptr).add(idx as usize));
+            return Ok(
+                sift_pg_base::guard::opt_slice(*v.keys_ptr, *v.nactive as usize)[idx as usize],
+            );
         }
         if *v.nactive == *v.capkeys {
             keys_grow(&v);
@@ -359,10 +361,10 @@ pub unsafe fn sift_rs_f2a_sbld_key_acc(
         let mut k = ptr::null_mut();
         sift_rs_f2a_sbld_key_new(b, ord, &mut k)?;
         *v.nactive = idx + 1;
-        *(*v.keys_ptr).add(idx as usize) = k;
-        (*k).idx = idx;
+        (*v.keys_ptr).add(idx as usize).write(k);
+        (&mut *k).idx = idx;
         if *v.nruns > 0 && !sbld_l1_meas_only(&sp) && !sbld_track_pcontrib(&v, &sp) {
-            (*k).l2_from_l1 = true;
+            (&mut *k).l2_from_l1 = true;
         }
         Ok(k)
     }
@@ -446,7 +448,7 @@ pub unsafe fn sift_rs_f2a_sbld_cut_if_full(
         }
         let need = {
             let peak = v.stats_core.add(ST_PEAK_LIVE);
-            *peak = (*peak).max(*v.live as u64);
+            *peak = core::cmp::max(*peak, *v.live as u64);
             *v.live >= *v.acc_room || sift_rs_f2a_sbld_over_budget(b)
         };
         if !need {

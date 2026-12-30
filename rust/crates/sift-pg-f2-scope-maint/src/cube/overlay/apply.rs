@@ -90,7 +90,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
                 return Err(e);
             }
             if patch_res == SIFT_PATCH_OK {
-                let has = (*out).row_count > 0;
+                let has = (&*out).row_count > 0;
                 if !has {
                     sift_scube_free(out);
                 }
@@ -103,7 +103,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
         let mut slot_cut: *const [f64; 2] = ptr::null();
         sift_f2a_meta_overlay_info(m, &mut meta_flags, &mut slot_cut);
         let ex = nodes_cube(m, meta_flags, slot_cut, r, shape, qr, e, edr, out)?;
-        let has = (*out).row_count > 0;
+        let has = (&*out).row_count > 0;
         if !has {
             sift_scube_free(out);
         }
@@ -186,7 +186,7 @@ unsafe fn key_granules_slice(
         let unfilt = if q.is_null() {
             false
         } else {
-            (*q).unfiltered_excl
+            (&*q).unfiltered_excl
         };
         let want_filter =
             (meta_flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0 && !unfilt;
@@ -200,9 +200,9 @@ unsafe fn key_granules_slice(
             let rows = {
                 let p = &mut rows;
                 p.want_filter = want_filter;
-                if !q.is_null() && (*q).has_need {
+                if !q.is_null() && (&*q).has_need {
                     p.has_need = true;
-                    p.need = (*q).need;
+                    p.need = (&*q).need;
                 }
                 p.span = ptr::from_ref(span).cast::<c_void>();
                 &mut rows
@@ -219,8 +219,10 @@ unsafe fn key_granules_slice(
                 if rows.time.is_null() {
                     continue;
                 }
-                let tnull = !rows.time_null.is_null() && { *rows.time_null.add(i as usize) != 0 };
-                let ts = *rows.time.add(i as usize);
+                let tnull = !rows.time_null.is_null() && {
+                    sift_pg_base::guard::opt_slice(rows.time_null, rows.n as usize)[i as usize] != 0
+                };
+                let ts = sift_pg_base::guard::opt_slice(rows.time, rows.n as usize)[i as usize];
                 if !span_has(span, ts, tnull) {
                     continue;
                 }

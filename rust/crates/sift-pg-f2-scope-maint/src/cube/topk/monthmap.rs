@@ -31,7 +31,7 @@ pub unsafe fn sift_rs_f2a_mmap_write(
         let mut data =
             (size_of::<SiftScopeMonthMapHeaderC>() + n * size_of::<SiftScopeMonthBucketC>()) as u64;
         for i in 0..n {
-            let e = &mut *ar.e.add(n - 1 - i);
+            let e = &mut sift_pg_base::guard::opt_slice_mut(ar.e, ar.n as usize)[n - 1 - i];
             if !remap.is_null() && e.n > 0 {
                 let ords = sift_pg_base::guard::opt_slice_mut(e.ord, e.n as usize);
                 for o in ords.iter_mut() {
@@ -128,7 +128,7 @@ unsafe fn monthmap_implicit_months(
         let l2_sec = meta_topk_info(m).l2_sec;
         let mdir_off = sift_f2a_l2_month_dir_off(r);
         let csz = size_of::<SiftScopeMonthCellC>() as u64;
-        let l2_len = (*l2_sec).len;
+        let l2_len = (&*l2_sec).len;
         let cells =
             (r.flags & SIFT_L2_HAS_MONTHS) != 0 && mdir_off + u64::from(r.nmonths) * csz <= l2_len;
         let nc = if cells { u32::from(r.nmonths) } else { 0 };
@@ -156,7 +156,7 @@ unsafe fn monthmap_implicit_months(
                 c_mid = c.month_id;
             }
             let ex_mid = if j > 0 {
-                *excl.add((j - 1) as usize)
+                sift_pg_base::guard::opt_slice(excl, ne as usize)[(j - 1) as usize]
             } else {
                 i32::MIN
             };
@@ -248,12 +248,12 @@ pub(super) unsafe fn monthmap_buckets_inner(
         let mo = monthmap_implicit_months(m, r)?;
         let n = (mo.len() as u32).min(max);
         for (i, &mid) in mo[..n as usize].iter().enumerate() {
-            *out.add(i) = SiftScopeMonthBucketC {
+            out.add(i).write(SiftScopeMonthBucketC {
                 month_id: mid,
                 flags: SIFT_MMAP_LIST16,
                 count: 1,
                 data_off: 0,
-            };
+            });
         }
         Ok(n)
     }
@@ -275,9 +275,9 @@ unsafe fn bucket_granules(
     base: u64,
     h: &SiftScopeMonthMapHeaderC,
     b: &SiftScopeMonthBucketC,
-    out: *mut u32,
-    max: u32,
+    out: &mut [core::mem::MaybeUninit<u32>],
 ) -> Result<u32, sift_host::SiftError> {
+    let max = out.len() as u32;
     unsafe {
         let off = base + u64::from(b.data_off);
         if (b.flags & SIFT_MMAP_BITSET) != 0 {
@@ -298,7 +298,7 @@ unsafe fn bucket_granules(
                 let mut word = u64::from_le_bytes(wb);
                 let bit_base = (chunk_idx as u32) * 64;
                 while word != 0 && n < max {
-                    *out.add(n as usize) = bit_base + word.trailing_zeros();
+                    out[n as usize].write(bit_base + word.trailing_zeros());
                     n += 1;
                     word &= word - 1;
                 }
@@ -314,16 +314,15 @@ unsafe fn bucket_granules(
             } else {
                 sift_pg_base::guard::opt_slice(data.cast::<u8>(), (n as usize) * 2)
             };
-            let out_s = sift_pg_base::guard::opt_slice_mut(out, n as usize);
             for j in 0..(n as usize) {
                 let v = u16::from_ne_bytes([dsl[j * 2], dsl[j * 2 + 1]]);
-                out_s[j] = u32::from(v);
+                out[j].write(u32::from(v));
             }
             pfree(owned);
             return Ok(n);
         }
         if n > 0 {
-            crate::f2::cube::read_bytes(s, off, u64::from(n) * 4, out.cast())?;
+            crate::f2::cube::read_bytes(s, off, u64::from(n) * 4, out.as_mut_ptr().cast())?;
         }
         Ok(n)
     }
@@ -347,7 +346,14 @@ pub(super) unsafe fn monthmap_bucket_granules_inner(
             return Ok(0);
         }
         let (monthmap_sec, base, h) = monthmap_header(m, r)?;
-        bucket_granules(monthmap_sec, base, &h, b, out, max)
+        let out = out.cast::<core::mem::MaybeUninit<u32>>();
+        bucket_granules(
+            monthmap_sec,
+            base,
+            &h,
+            b,
+            sift_pg_base::guard::opt_slice_mut(out, max as usize),
+        )
     }
 }
 pub unsafe fn sift_rs_f2a_scope_monthmap_bucket_granules(
@@ -399,7 +405,14 @@ pub(super) unsafe fn monthmap_granules_inner(
             Ok::<_, sift_host::SiftError>(ord)
         })?;
         if let Some(b) = hit {
-            return bucket_granules(monthmap_sec, base, &h, &b, out, max);
+            let out = out.cast::<core::mem::MaybeUninit<u32>>();
+            return bucket_granules(
+                monthmap_sec,
+                base,
+                &h,
+                &b,
+                sift_pg_base::guard::opt_slice_mut(out, max as usize),
+            );
         }
         Ok(0)
     }

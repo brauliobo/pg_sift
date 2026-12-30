@@ -86,7 +86,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
             return st.map(|()| false);
         }
         let esz = size_of::<SiftScopePartContribEntryC>() as u64;
-        let dir_off = (*pcw_hdr).dir_off;
+        let dir_off = (&*pcw_hdr).dir_off;
         for i in lo..hi {
             let e: SiftScopePartContribEntryC =
                 (crate::f2::cube::read_pod(pcw_sec, dir_off + u64::from(i) * esz))?;
@@ -150,8 +150,8 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
         sift_smonth_sort(&kr.l2_months);
         sift_sday_sort(&kr.l2_days);
         if !kr.excl.is_null() {
-            sift_smonth_sort(&(*kr.excl).months);
-            sift_sday_sort(&(*kr.excl).days);
+            sift_smonth_sort(&(&*kr.excl).months);
+            sift_sday_sort(&(&*kr.excl).days);
         }
         Ok(!out_pcw.is_null() && hi - lo >= 2)
     }
@@ -214,7 +214,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_prepare(
             keys,
             ..
         } = sbld_pcontrib_info(b);
-        if !(*pcw).inited {
+        if !(&*pcw).inited {
             return Ok(());
         }
         sift_f2a_phase_visit_pcontrib(10);
@@ -295,7 +295,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
         let ns = nsrc as usize;
         let mut curs: Vec<SiftPcontribCursorC> = vec![SiftPcontribCursorC::default(); ns];
         for s in 0..ns {
-            let ms = *metas.add(s);
+            let ms = sift_pg_base::guard::opt_slice(metas, ns)[s];
             if let Err(e) = sift_rs_f2a_pcontrib_cursor_init(&mut curs[s], ms) {
                 pfree(metas.cast_mut());
                 return Err(e);
@@ -329,7 +329,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_merge_sources(
             ns,
             |s, ord| {
                 let ms = sources[s];
-                if ord >= (*ms).hdr.nkeys {
+                if ord >= (&*ms).hdr.nkeys {
                     return Ok(None);
                 }
                 let mut r = SiftScopeL2RootC::default();
@@ -541,35 +541,13 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
         if !is_part_aligned(old) || pr.old.is_null() {
             return Ok(());
         }
-        let (l1_first, l1_count) = ((*pr.old).l1_first, (*pr.old).l1_count);
-        if l1_count == 0 {
+        if (&*pr.old).l1_count == 0 {
             return Ok(());
         }
         sift_f2a_phase_visit_pcontrib(13);
-        let n = l1_count as usize;
-        let mut node_pids = vec![0u64; n];
-        let mut dparts: Vec<u64> = Vec::with_capacity(n);
-        let dirty_node_s = sift_pg_base::guard::opt_slice(pr.dirty_node, (l1_count) as usize);
-        for i in 0..l1_count {
-            let mut nd = SiftScopeL1NodeC::default();
-            sift_f2a_scope_node_at(old, l1_first + i, &mut nd)?;
-            let mut pid = 0u64;
-            sift_rs_f2a_scope_node_part_id(old, &nd, &mut pid)?;
-            if pid == 0 {
-                return Ok(());
-            }
-            node_pids[i as usize] = pid;
-            let dn = dirty_node_s[i as usize];
-            let dr = !pr.dirty_refs.is_null() && { *pr.dirty_refs.add(i as usize) != 0 };
-            if dn || dr {
-                dparts.push(pid);
-            }
-        }
-        if dparts.is_empty() {
+        let Some((node_pids, dparts)) = crate::cube::repair_plan::dirty_parts(old, pr)? else {
             return Ok(());
-        }
-        dparts.sort_unstable();
-        dparts.dedup();
+        };
         let mut ncold = 0u32;
         for &pid in &node_pids {
             if dparts.binary_search(&pid).is_err() {
@@ -579,7 +557,7 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
         if ncold == 0 && !force_local {
             return Ok(());
         }
-        let old_flags = (*old).hdr.flags;
+        let old_flags = (&*old).hdr.flags;
         if (old_flags & SIFT_SMETA_L1_MEAS_ONLY) != 0 && ncold > 0 {
             #[cfg(feature = "testing")]
             {
@@ -600,9 +578,9 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
         }
         for (i, &pid) in node_pids.iter().enumerate() {
             if dparts.binary_search(&pid).is_ok() {
-                *pr.dirty_node.add(i) = true;
+                pr.dirty_node.add(i).write(true);
                 if !pr.dirty_refs.is_null() {
-                    *pr.dirty_refs.add(i) = 0;
+                    pr.dirty_refs.add(i).write(0);
                 }
             }
         }

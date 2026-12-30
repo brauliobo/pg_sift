@@ -8,7 +8,7 @@ unsafe fn rebuild_affected_em(
     affected: Option<&[i64]>,
     scan_bits: &[u64],
     pool_inline: u64,
-    out_pool: *mut SiftScopePoolC,
+    out_pool: &mut SiftScopePoolC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -120,16 +120,29 @@ unsafe fn rebuild_affected_em(
                                     );
                                     for r in 0..rb.n {
                                         let ri = r as usize;
-                                        let excl =
-                                            !rb.excluded.is_null() && { *rb.excluded.add(ri) != 0 };
-                                        if !rb.member_null.is_null() && *rb.member_null.add(ri) != 0
+                                        let excl = !rb.excluded.is_null() && {
+                                            sift_pg_base::guard::opt_slice(
+                                                rb.excluded,
+                                                rb.n as usize,
+                                            )[ri]
+                                                != 0
+                                        };
+                                        if !rb.member_null.is_null()
+                                            && sift_pg_base::guard::opt_slice(
+                                                rb.member_null,
+                                                rb.n as usize,
+                                            )[ri]
+                                                != 0
                                         {
                                             continue;
                                         }
                                         if excl && !dual {
                                             continue;
                                         }
-                                        let mem = *rb.member.add(ri);
+                                        let mem = sift_pg_base::guard::opt_slice(
+                                            rb.member,
+                                            rb.n as usize,
+                                        )[ri];
                                         if affected.is_some_and(|a| a.binary_search(&mem).is_err())
                                         {
                                             continue;
@@ -190,8 +203,8 @@ unsafe fn finish_em_merge_into_pool(
     fresh: *const SiftScopeMetaC,
     added_grans: u64,
     pool_inline: u64,
-    out_pool: *mut SiftScopePoolC,
-    rebuilt_pool: &mut MaybeUninit<SiftScopePoolC>,
+    out_pool: &mut SiftScopePoolC,
+    rebuilt_pool: &mut SiftScopePoolC,
     have_rebuilt: bool,
     ok_out: &mut bool,
     merge_fn: impl FnOnce(
@@ -202,31 +215,31 @@ unsafe fn finish_em_merge_into_pool(
     unsafe {
         let mut extras = Vec::with_capacity(2);
         if have_rebuilt {
-            let rlen = (*rebuilt_pool.as_ptr()).len;
+            let rlen = rebuilt_pool.len;
             if rlen > 0 {
-                extras.push(sift_scpool_section(rebuilt_pool.as_ptr()));
+                extras.push(sift_scpool_section(rebuilt_pool));
             }
         }
-        let fresh_em = (*fresh).entity_month;
+        let fresh_em = (&*fresh).entity_month;
         if added_grans > 0 && fresh_em.len > 0 && extras.len() < 2 {
             extras.push(fresh_em);
         }
         let cur_cx = sift_host_current_mcxt();
         if let Err(e) = sift_rs_f2a_scpool_init(out_pool, cur_cx, pool_inline) {
             if have_rebuilt {
-                sift_scpool_close(rebuilt_pool.as_mut_ptr());
+                sift_scpool_close(rebuilt_pool);
             }
             return Err(e);
         }
-        (*out_pool).borrow_source = if !sinfo.output.is_null() {
-            (*sinfo.output).borrow_source
+        out_pool.borrow_source = if !sinfo.output.is_null() {
+            (&*sinfo.output).borrow_source
         } else {
             ptr::null()
         };
         let mut em_wr = crate::f2::cube::pool_writer(out_pool, true);
         let res = merge_fn(&extras, &mut em_wr);
         if have_rebuilt {
-            sift_scpool_close(rebuilt_pool.as_mut_ptr());
+            sift_scpool_close(rebuilt_pool);
         }
         res?;
         *ok_out = true;
@@ -263,7 +276,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
                 continue;
             }
             if !repair_all {
-                let pid = *snap.part_ids.add(p);
+                let pid = sift_pg_base::guard::opt_slice(snap.part_ids, snap.nparts as usize)[p];
                 if pid == 0 || !sift_u64_in_sorted(snap.dirty_part_ids, snap.ndirty_part_ids, pid) {
                     continue;
                 }
@@ -274,8 +287,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
                 any_live_dirty = true;
             }
         }
-        let mut rebuilt_pool =
-            core::mem::MaybeUninit::new(<SiftScopePoolC as FromZeros>::new_zeroed());
+        let mut rebuilt_pool = SiftScopePoolC::new_zeroed();
         let mut have_rebuilt = false;
         if any_live_dirty {
             rebuild_affected_em(
@@ -286,7 +298,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
                 None,
                 &scan_bits,
                 pool_inline,
-                rebuilt_pool.as_mut_ptr(),
+                &mut rebuilt_pool,
                 &mut have_rebuilt,
             )?;
             if !have_rebuilt {
@@ -298,7 +310,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
             fresh,
             added_grans,
             pool_inline,
-            out_pool,
+            &mut *out_pool,
             &mut rebuilt_pool,
             have_rebuilt,
             ok_out,
@@ -307,7 +319,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
                     sift_rs_f2a_em_merge_sections(extras.as_ptr(), extras.len() as u32, em_wr)
                 } else {
                     sift_rs_f2a_em_merge_filtered_parts(
-                        &(*snap.old).entity_month,
+                        &(&*snap.old).entity_month,
                         ptr::null(),
                         0,
                         snap.dirty_part_ids,
@@ -350,7 +362,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
                     src,
                     added_grans,
                     pool_inline,
-                    out_pool,
+                    &mut *out_pool,
                     false,
                     ok_out,
                 );
@@ -370,8 +382,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
         {
             return Ok(());
         }
-        let mut rebuilt_pool =
-            core::mem::MaybeUninit::new(<SiftScopePoolC as FromZeros>::new_zeroed());
+        let mut rebuilt_pool = SiftScopePoolC::new_zeroed();
         let mut have_rebuilt = false;
         if !affected.is_empty() {
             let nwords = (u64::from(snap.all_lo).div_ceil(64) as usize).max(1);
@@ -387,13 +398,13 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
                     Some(&affected),
                     &scan_bits,
                     pool_inline,
-                    rebuilt_pool.as_mut_ptr(),
+                    &mut rebuilt_pool,
                     &mut have_rebuilt,
                 )?;
             }
             if !mok || !have_rebuilt {
                 if have_rebuilt {
-                    sift_scpool_close(rebuilt_pool.as_mut_ptr());
+                    sift_scpool_close(&mut rebuilt_pool);
                 }
                 return Ok(());
             }
@@ -403,7 +414,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
             fresh,
             added_grans,
             pool_inline,
-            out_pool,
+            &mut *out_pool,
             &mut rebuilt_pool,
             have_rebuilt,
             ok_out,

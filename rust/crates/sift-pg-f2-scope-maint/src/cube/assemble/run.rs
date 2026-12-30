@@ -77,13 +77,13 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         let live_old = base - tomb;
         let renumber = snap.new_l0_slices == 0 && tomb > live_old;
         let wide = snap.total_granules > SIFT_TOPK_COMPACT_GRANS as u32;
-        let sub_nkeys = (*snap.sub).nkeys;
+        let sub_nkeys = (&*snap.sub).nkeys;
         let mut by_ord: Vec<*const SiftCubeKeyPlanC> =
             vec![ptr::null(); (sub_nkeys as usize).max(1)];
         for p in 0..(snap.nplans as usize) {
             let pl = snap.plans.add(p);
             let mut ord = -1i32;
-            let st = spm_key_ordinal_res(&*snap.sub, (*pl).key, &mut ord);
+            let st = spm_key_ordinal_res(&*snap.sub, (&*pl).key, &mut ord);
             if !st.is_ok() {
                 pfree(swap);
                 return st;
@@ -182,7 +182,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         sift_rs_f2a_scpool_init_entries(&raw mut entries_pool, cur_cx)?;
         let (pool, entries_pool) = (&mut pool, &mut entries_pool);
         pool.borrow_source = if !sinfo.output.is_null() {
-            (*sinfo.output).borrow_source
+            (&*sinfo.output).borrow_source
         } else {
             ptr::null()
         };
@@ -235,7 +235,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             for pl in sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize) {
                 for i in 0..(pl.nslices as usize) {
                     let sw = pl.slices.cast::<SiftSliceSwapC>().add(i);
-                    let sid = (*sw).slice_id;
+                    let sid = (&*sw).slice_id;
                     if sid >= base {
                         added[(sid - base) as usize] = sw;
                     }

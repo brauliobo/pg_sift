@@ -142,7 +142,10 @@ pub unsafe fn sift_rs_f2a_topk_order_add(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let or = &mut *o;
-        if or.nparts > 0 && *or.base.add(or.nparts as usize - 1) >= base {
+        if or.nparts > 0
+            && sift_pg_base::guard::opt_slice(or.base, or.nparts as usize)[or.nparts as usize - 1]
+                >= base
+        {
             return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope ring: part at granule below the last",
@@ -155,8 +158,8 @@ pub unsafe fn sift_rs_f2a_topk_order_add(
             or.rank = regrow_in(cx, or.rank.cast::<u8>(), bytes).cast::<u32>();
         }
         let idx = or.nparts as usize;
-        *or.base.add(idx) = base;
-        *or.rank.add(idx) = rank;
+        or.base.add(idx).write(base);
+        or.rank.add(idx).write(rank);
         or.nparts += 1;
     }
     Ok(())
@@ -175,7 +178,7 @@ pub unsafe fn sift_topk_wants(h: *mut SiftTopKHeapC, time: i64) -> bool {
     let (hr, root_time) = unsafe {
         let hr = &mut *h;
         let rt = if hr.n > 0 && !hr.e.is_null() {
-            Some((*hr.e).time)
+            Some((&*hr.e).time)
         } else {
             None
         };

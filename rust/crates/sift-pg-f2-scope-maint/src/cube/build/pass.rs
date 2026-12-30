@@ -18,25 +18,14 @@ fn live_rows(
     Ok(())
 }
 unsafe fn part_idx_in(parts: *const SiftScopePartMapEntryC, nparts: u32, gidx: u32) -> u32 {
-    let (mut lo, mut span) = (0u32, nparts);
-    while span > 0 {
-        let half = span >> 1;
-        let mid = lo + half;
-        let p = unsafe { &*parts.add(mid as usize) };
-        if p.base_granule_idx + p.ngranules <= gidx {
-            lo = mid + 1;
-            span -= half + 1;
-        } else {
-            span = half;
-        }
-    }
-    lo
+    unsafe { sift_pg_base::guard::opt_slice(parts, nparts as usize) }
+        .partition_point(|p| p.base_granule_idx + p.ngranules <= gidx) as u32
 }
 unsafe fn part_gen_in(parts: *const SiftScopePartMapEntryC, nparts: u32, gidx: u32) -> u64 {
     unsafe {
         let lo = part_idx_in(parts, nparts, gidx);
         if lo < nparts {
-            (*parts.add(lo as usize)).part_gen
+            sift_pg_base::guard::opt_slice(parts, nparts as usize)[lo as usize].part_gen
         } else {
             0
         }
@@ -94,7 +83,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
             *v.in_granule = false;
             return status;
         }
-        *v.stats_core.add(CUBE_GRANULES) += 1;
+        sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[CUBE_GRANULES] += 1;
         if h.nrows > 0 && (sp.flags & SIFT_SMETA_CLUSTERED_PP) != 0 {
             status = sift_rs_f2a_homes_runs(&mut *v.homes, src, gidx, &h, *v.caller_ptr);
             if status.is_ok() {
@@ -132,7 +121,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
         }
         if status.is_ok() {
             if h.nrows == 0 || (nlive == 0 && !dual) {
-                *v.stats_core.add(ST_SKIPPED) += 1;
+                sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_SKIPPED] += 1;
             } else if nlive == 0 && dual {
                 let mut owners = crate::f2::cube::empty_owners();
                 let (mut first, mut found) = (0u32, false);
@@ -148,7 +137,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                     }
                 }
                 if status.is_ok() {
-                    *v.stats_core.add(ST_SKIPPED) += 1;
+                    sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_SKIPPED] += 1;
                 }
             } else if sp.row_filter || nlive < h.nrows || h.nabsorbed > 0 {
                 let mut touched = false;
@@ -163,14 +152,14 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                 status = first_owner(v.pm, h.member.min, &mut owners, &mut first, &mut found);
                 if status.is_ok() {
                     if found {
-                        *v.stats_core.add(ST_PURE) += 1;
+                        sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_PURE] += 1;
                         status = granule_whole(b, &v, &sp, src, gidx, &h, owners, first, false);
                     } else {
                         if em_want(&v, gidx) && sbld_em_in_shard(&sp, h.member.min) {
                             status = em_fold_granule(&v, &sp, src, gidx, &h, ptr::null(), 0);
                         }
                         if status.is_ok() {
-                            *v.stats_core.add(ST_SKIPPED) += 1;
+                            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_SKIPPED] += 1;
                         }
                     }
                 }
@@ -191,13 +180,13 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                     status = sift_rs_f2a_homes_fit(&*v.homes, v.pm, o, &mut fit);
                 }
                 if status.is_ok() && ord >= 0 && (fit & SIFT_HOMES_LACK) == 0 {
-                    *v.stats_core.add(ST_PURE) += 1;
+                    sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_PURE] += 1;
                     let empty_ow = crate::f2::cube::empty_owners();
                     status = granule_whole(b, &v, &sp, src, gidx, &h, empty_ow, o, false);
                 }
                 if status.is_ok() {
                     if fit != 0 {
-                        *v.stats_core.add(ST_IMPURE) += 1;
+                        sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_IMPURE] += 1;
                         let skip = if (fit & SIFT_HOMES_LACK) != 0 {
                             u32::MAX
                         } else {
@@ -207,7 +196,7 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                         status = granule_cut(b, &v, &sp, src, gidx, &h, skip, &mut _t);
                     } else {
                         if ord < 0 {
-                            *v.stats_core.add(ST_SKIPPED) += 1;
+                            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_SKIPPED] += 1;
                         }
                         if em_want(&v, gidx) {
                             status = em_fold_rows(&v, &sp, src, gidx);
@@ -237,13 +226,13 @@ pub unsafe fn sift_rs_f2a_scope_build_on_granule(
                         );
                     }
                     if status.is_ok() {
-                        *v.stats_core.add(ST_SKIPPED) += 1;
+                        sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_SKIPPED] += 1;
                         if em_want(&v, gidx) {
                             status = em_fold_rows(&v, &sp, src, gidx);
                         }
                     }
                 } else if status.is_ok() {
-                    *v.stats_core.add(ST_IMPURE) += 1;
+                    sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_IMPURE] += 1;
                     let mut _t = false;
                     status = granule_cut(b, &v, &sp, src, gidx, &h, u32::MAX, &mut _t);
                 }
@@ -280,7 +269,7 @@ unsafe fn build_pass_common(
         };
         let gran_at = |idx: u32| -> u32 {
             match gidx {
-                Some((ptr, _)) => *ptr.add(idx as usize),
+                Some((ptr, n)) => sift_pg_base::guard::opt_slice(ptr, n as usize)[idx as usize],
                 None => idx,
             }
         };
@@ -310,7 +299,7 @@ unsafe fn build_pass_common(
                 let (nparts, parts) = (*v.nparts, *v.parts_ptr);
                 let lo = part_idx_in(parts, nparts, gi);
                 if lo < nparts {
-                    let p = &*parts.add(lo as usize);
+                    let p = &sift_pg_base::guard::opt_slice(parts, nparts as usize)[lo as usize];
                     let spans_part = p.base_granule_idx == gi
                         && p.ngranules > 0
                         && (gidx.is_none()

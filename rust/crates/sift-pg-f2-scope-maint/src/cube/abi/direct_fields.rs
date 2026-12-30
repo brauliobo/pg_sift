@@ -18,15 +18,15 @@ pub(crate) unsafe fn sift_f2a_section_len(sec: *const SiftScopeSectionC) -> u64 
     if sec.is_null() {
         return 0;
     }
-    unsafe { (*sec).len }
+    unsafe { (&*sec).len }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_write_len(out: *const SiftScopeWriteC) -> u64 {
-    unsafe { (*out).len }
+    unsafe { (&*out).len }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_scpool_len(p: *const SiftScopePoolC) -> u64 {
-    unsafe { (*p).len }
+    unsafe { (&*p).len }
 }
 #[inline]
 pub(crate) fn sift_f2a_scpool_set_limit(p: &mut SiftScopePoolC, limit: u64) {
@@ -34,18 +34,18 @@ pub(crate) fn sift_f2a_scpool_set_limit(p: &mut SiftScopePoolC, limit: u64) {
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_scsort_len(s: *const SiftScopeSortC) -> u64 {
-    unsafe { (*s).n as u64 }
+    unsafe { (&*s).n as u64 }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_scsort_cap(s: *const SiftScopeSortC) -> u64 {
-    unsafe { (*s).cap as u64 }
+    unsafe { (&*s).cap as u64 }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_em_sec(
     meta: *const SiftScopeMetaC,
 ) -> *const crate::cube::abi::SiftScopeSectionC {
     let m = meta;
-    unsafe { ptr::addr_of!((*m).entity_month) }
+    unsafe { ptr::addr_of!((&*m).entity_month) }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_meta_dict_info(
@@ -341,8 +341,8 @@ pub(crate) unsafe fn sift_f2a_meta_pcontrib_info(
             *excl_len = 0;
         } else {
             *is_part_aligned = is_native_v3(m)
-                || (((*m).hdr.flags & SIFT_SMETA_PART_ALIGNED) != 0
-                    && (*m).part_owner.len == u64::from((*m).hdr.nparts) * 8);
+                || (((&*m).hdr.flags & SIFT_SMETA_PART_ALIGNED) != 0
+                    && (&*m).part_owner.len == u64::from((&*m).hdr.nparts) * 8);
             let m_ref = &*m;
             *has_time = m_ref.hdr.time_leaf >= 0;
             *dual = (m_ref.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
@@ -411,20 +411,20 @@ struct F2aIterBox {
 #[inline]
 unsafe fn iter_box_next(
     arg: *mut F2aIterBox,
-    out: *mut SiftPairRunC,
     f: unsafe extern "C" fn(
         *mut c_void,
         *mut SiftPairRunC,
         *mut bool,
         *mut SiftErrBuf,
     ) -> SiftStatus,
-) -> bool {
-    let b = arg;
+) -> Option<SiftPairRunC> {
+    let state = unsafe { (&*arg).rs_state };
+    let mut run = SiftPairRunC::default();
     let mut has = false;
     unsafe {
-        sift_pg_base::pg::frame::global::call(|eb| f((*b).rs_state, out, &mut has, eb));
+        sift_pg_base::pg::frame::global::call(|eb| f(state, &mut run, &mut has, eb));
     }
-    has
+    has.then_some(run)
 }
 #[inline]
 unsafe fn iter_box_close(arg: *mut F2aIterBox, phase: u32) {
@@ -441,11 +441,15 @@ unsafe fn iter_box_close(arg: *mut F2aIterBox, phase: u32) {
 }
 unsafe extern "C" fn pck2_it_next(arg: *mut c_void, out: *mut SiftPairRunC) -> bool {
     unsafe {
-        iter_box_next(
+        if let Some(run) = iter_box_next(
             arg.cast(),
-            out,
             crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_pck2_iter_next,
-        )
+        ) {
+            *out = run;
+            true
+        } else {
+            false
+        }
     }
 }
 unsafe extern "C" fn pck2_it_close(arg: *mut c_void) {
@@ -453,11 +457,15 @@ unsafe extern "C" fn pck2_it_close(arg: *mut c_void) {
 }
 unsafe extern "C" fn spm_it_next(arg: *mut c_void, out: *mut SiftPairRunC) -> bool {
     unsafe {
-        iter_box_next(
+        if let Some(run) = iter_box_next(
             arg.cast(),
-            out,
             crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_spm_iter_next,
-        )
+        ) {
+            *out = run;
+            true
+        } else {
+            false
+        }
     }
 }
 unsafe extern "C" fn spm_it_close(arg: *mut c_void) {
@@ -465,11 +473,15 @@ unsafe extern "C" fn spm_it_close(arg: *mut c_void) {
 }
 unsafe extern "C" fn route_it_next(arg: *mut c_void, out: *mut SiftPairRunC) -> bool {
     unsafe {
-        iter_box_next(
+        if let Some(run) = iter_box_next(
             arg.cast(),
-            out,
             crate::f2::cube::pair_ckpt::view::sift_rs_f2a_route_iter_next,
-        )
+        ) {
+            *out = run;
+            true
+        } else {
+            false
+        }
     }
 }
 unsafe extern "C" fn route_it_close(arg: *mut c_void) {
@@ -479,8 +491,7 @@ unsafe fn iter_box_alloc<T>(
     state: T,
     next_fn: unsafe extern "C" fn(*mut c_void, *mut SiftPairRunC) -> bool,
     close_fn: unsafe extern "C" fn(*mut c_void),
-    out: *mut *mut SiftPairIterC,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*mut SiftPairIterC, sift_host::SiftError> {
     unsafe {
         let (raw, owner) = sift_pg_base::pg::mcxt::pg_own_box(ptr::null_mut(), state)?;
         let p = crate::f2::cube::palloc(core::mem::size_of::<F2aIterBox>(), true);
@@ -490,15 +501,14 @@ unsafe fn iter_box_alloc<T>(
         }
         let b = p.cast::<F2aIterBox>();
         {
-            (*b).base.next = (next_fn as *const u8).cast();
-            (*b).base.close = (close_fn as *const u8).cast();
-            (*b).base.arg = b.cast();
             let b_ref = &mut *b;
+            b_ref.base.next = (next_fn as *const u8).cast();
+            b_ref.base.close = (close_fn as *const u8).cast();
+            b_ref.base.arg = b.cast();
             b_ref.rs_state = raw.cast();
             b_ref.owner = owner;
-            *out = ptr::addr_of_mut!(b_ref.base);
+            Ok(ptr::addr_of_mut!(b_ref.base))
         }
-        Ok(())
     }
 }
 #[inline]
@@ -506,19 +516,22 @@ pub(crate) unsafe fn sift_f2a_pck2_make_iter<T>(
     state: T,
     out: *mut *mut SiftPairIterC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { iter_box_alloc(state, pck2_it_next, pck2_it_close, out) }
+    unsafe { *out = iter_box_alloc(state, pck2_it_next, pck2_it_close)? };
+    Ok(())
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_pck2_make_spm_iter<T>(
     state: T,
     out: *mut *mut SiftPairIterC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { iter_box_alloc(state, spm_it_next, spm_it_close, out) }
+    unsafe { *out = iter_box_alloc(state, spm_it_next, spm_it_close)? };
+    Ok(())
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_pck2_make_ent_route_iter<T>(
     state: T,
     out: *mut *mut SiftPairIterC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { iter_box_alloc(state, route_it_next, route_it_close, out) }
+    unsafe { *out = iter_box_alloc(state, route_it_next, route_it_close)? };
+    Ok(())
 }

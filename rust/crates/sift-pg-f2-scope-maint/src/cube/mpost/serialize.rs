@@ -176,7 +176,7 @@ impl PartBuildState {
         chi: i64,
     ) -> Self {
         let base_granule = if pl.nspans > 0 {
-            unsafe { (*pl.spans).global_base }
+            unsafe { (&*pl.spans).global_base }
         } else {
             0
         };
@@ -297,7 +297,7 @@ pub(crate) unsafe fn collect_pids_vec(
         {
             if pe.part_gen != 0 && pe.ngranules > 0 {
                 let pid = if !part_ids.is_null() {
-                    *part_ids.add(e)
+                    sift_pg_base::guard::opt_slice(part_ids, nparts as usize)[e]
                 } else {
                     0
                 };

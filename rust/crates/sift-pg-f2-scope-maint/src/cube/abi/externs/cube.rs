@@ -19,9 +19,9 @@ pub unsafe fn sift_f2a_ent_live(
     unsafe {
         let ent = e.cast::<SiftScopeEntityC>();
         if !ent.is_null()
-            && let Some(f) = (*ent).live
+            && let Some(f) = (&*ent).live
         {
-            live = sift_pg_base::pg::pg_try_call(|| f((*ent).arg, gidx, row_ord))?;
+            live = sift_pg_base::pg::pg_try_call(|| f((&*ent).arg, gidx, row_ord))?;
         }
         Ok(live)
     }
@@ -30,7 +30,7 @@ pub unsafe fn sift_f2a_ent_live(
 pub unsafe fn sift_f2a_ent_meta_excl_covered(e: *const sift_abi::HostScopeEntity) -> bool {
     unsafe {
         let ent = e.cast::<SiftScopeEntityC>();
-        !ent.is_null() && (*ent).meta_excl_covered
+        !ent.is_null() && (&*ent).meta_excl_covered
     }
 }
 #[inline]
@@ -45,11 +45,11 @@ pub unsafe fn sift_f2a_ent_ring_zone(
     unsafe {
         let ent = e.cast::<SiftScopeEntityC>();
         if !ent.is_null()
-            && let Some(f) = (*ent).ring_zone
+            && let Some(f) = (&*ent).ring_zone
         {
             let (mut lo, mut hi) = (0i64, 0i64);
             let ok = sift_pg_base::pg::pg_try_call(|| {
-                f((*ent).arg, gidx, ring, &raw mut lo, &raw mut hi)
+                f((&*ent).arg, gidx, ring, &raw mut lo, &raw mut hi)
             })?;
             ok_result = ok;
             if ok {
@@ -75,10 +75,10 @@ pub unsafe fn sift_f2a_ent_scan_ring(
     unsafe {
         let ent = e.cast::<SiftScopeEntityC>();
         if !ent.is_null()
-            && let Some(f) = (*ent).scan_ring
+            && let Some(f) = (&*ent).scan_ring
         {
             n = sift_pg_base::pg::pg_try_call(|| {
-                f((*ent).arg, gidx, ring, impure, key, lo, hi, out)
+                f((&*ent).arg, gidx, ring, impure, key, lo, hi, out)
             })?;
         }
         Ok(n)
@@ -97,9 +97,9 @@ pub unsafe fn sift_f2a_ent_scan_stride(
     unsafe {
         let ent = e.cast::<SiftScopeEntityC>();
         if !ent.is_null()
-            && let Some(f) = (*ent).scan_stride
+            && let Some(f) = (&*ent).scan_stride
         {
-            n = sift_pg_base::pg::pg_try_call(|| f((*ent).arg, gidx, stride, impure, key, out))?;
+            n = sift_pg_base::pg::pg_try_call(|| f((&*ent).arg, gidx, stride, impure, key, out))?;
         }
         Ok(n)
     }
@@ -206,7 +206,9 @@ pub unsafe fn sift_f2a_base_bins_read(
         Ok(sift_pg_base::pg::pg_try_call(|| {
             sift_pg_f2_storage::storage::root::scope_api::sift_scope_base_bins_read(
                 base_bins.cast(),
-                map_meas.cast_mut().cast(),
+                map_meas
+                    .cast::<sift_pg_f2_storage::storage::cube::meas::CMapMeasures>()
+                    .cast_mut(),
                 sec.cast(),
             )
         })?)
@@ -362,10 +364,10 @@ pub unsafe fn sift_f2a_ent_granule_cube_opt(
         let ent = e.cast::<SiftScopeEntityC>();
         *ok_out = false;
         if !ent.is_null()
-            && let Some(f) = (*ent).granule_cube
+            && let Some(f) = (&*ent).granule_cube
         {
             *has_cb_out = true;
-            let ok = sift_pg_base::pg::pg_try_call(|| f((*ent).arg, gidx, month, out, map_out))?;
+            let ok = sift_pg_base::pg::pg_try_call(|| f((&*ent).arg, gidx, month, out, map_out))?;
             *ok_out = ok;
         } else {
             *has_cb_out = false;
@@ -384,9 +386,9 @@ pub unsafe fn sift_f2a_ent_gone_cube(
         let ent = e.cast::<SiftScopeEntityC>();
         Ok(
             if !ent.is_null()
-                && let Some(f) = (*ent).gone_cube
+                && let Some(f) = (&*ent).gone_cube
             {
-                sift_pg_base::pg::pg_try_call(|| f((*ent).arg, key, month, out))?
+                sift_pg_base::pg::pg_try_call(|| f((&*ent).arg, key, month, out))?
             } else {
                 crate::scope::store::over::dv::SIFT_GONE_MANY as u32
             },
@@ -402,11 +404,11 @@ pub unsafe fn sift_f2a_ent_any_dirty(
     unsafe {
         let ent = e.cast::<SiftScopeEntityC>();
         if !ent.is_null()
-            && let Some(f) = (*ent).any_dirty
+            && let Some(f) = (&*ent).any_dirty
         {
             *has_cb_out = true;
             *dirty_out = true;
-            *dirty_out = sift_pg_base::pg::pg_try_call(|| f((*ent).arg))?;
+            *dirty_out = sift_pg_base::pg::pg_try_call(|| f((&*ent).arg))?;
         } else {
             *has_cb_out = false;
             *dirty_out = true;

@@ -89,7 +89,7 @@ fn pool_fit_spill(p: &mut SiftScopePoolC) {
     unsafe {
         let mut room = spill_room(p.limit);
         if p.spill.blk >= SIFT_SCOPE_SPILL_BLK && !p.shared.is_null() {
-            let slim = (*p.shared).limit;
+            let slim = (&*p.shared).limit;
             if slim / 24 > room {
                 room = (slim / 24).min(48 * 1024);
             }
@@ -420,7 +420,8 @@ unsafe fn append_ref(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if p.nrefs > 0 {
-            let prev = &mut *p.refs.add((p.nrefs - 1) as usize);
+            let prev = &mut sift_pg_base::guard::opt_slice_mut(p.refs, p.nrefs as usize)
+                [(p.nrefs - 1) as usize];
             if prev.off + prev.len == p.len && prev.source.off + prev.len == source.off {
                 prev.len += len;
                 p.len += len;
@@ -444,12 +445,12 @@ unsafe fn append_ref(
             .cast::<SiftScopePoolRefC>();
             p.cap_refs = cap;
         }
-        *p.refs.add(p.nrefs as usize) = SiftScopePoolRefC {
+        p.refs.add(p.nrefs as usize).write(SiftScopePoolRefC {
             off: p.len,
             len,
             owned_off: p.owned_len,
             source,
-        };
+        });
         p.nrefs += 1;
         p.len += len;
         Ok(())
@@ -505,7 +506,7 @@ pub unsafe fn sift_rs_f2a_scpool_borrow(
         let mut i = next_pool_ref(from, off);
         while len > 0 {
             let r = if i < from.nrefs {
-                Some(&*from.refs.add(i as usize))
+                Some(&sift_pg_base::guard::opt_slice(from.refs, from.nrefs as usize)[i as usize])
             } else {
                 None
             };

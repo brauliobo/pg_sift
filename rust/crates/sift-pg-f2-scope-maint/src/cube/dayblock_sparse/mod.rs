@@ -50,7 +50,7 @@ fn day_is_singleton(
     all_normal_out: Option<&mut bool>,
 ) -> bool {
     unsafe {
-        let de = &*dt.e.add(idx as usize);
+        let de = &sift_pg_base::guard::opt_slice(dt.e, dt.n as usize)[idx as usize];
         let sh = &dt.shape;
         let (nmeas, mut all_norm) = (usize::from(sh.nmeas), true);
         if de.row_count != 1
@@ -69,7 +69,8 @@ fn day_is_singleton(
             return false;
         }
         for m in 0..nmeas {
-            let l = &*dt.meas.add((de.slot as usize) * nmeas + m);
+            let l =
+                &sift_pg_base::guard::opt_slice(dt.meas.add(de.slot as usize * nmeas), nmeas)[m];
             let is_flt = mm_test(sh.float_meas, m as u32);
             let is_bin = mm_test(sh.bin_meas, m as u32);
             let base_flags = (if is_flt { SIFT_SLA_FLOAT } else { 0 })
@@ -193,14 +194,16 @@ pub(crate) fn sparse_write_day_vec(
         if (vf & SP_ALL_MIDNIGHT) == 0 {
             put_var(out, toff);
         }
-        let de = &*dt.e.add(idx as usize);
+        let de = &sift_pg_base::guard::opt_slice(dt.e, dt.n as usize)[idx as usize];
         let sh = &dt.shape;
         let nmeas = usize::from(sh.nmeas);
         if (vf & SP_ALL_NORMAL) == 0 && nmeas > 0 {
             let mut stat = [0u8; (SIFT_SCOPE_MEAS_CAP as usize).div_ceil(4)];
             let nstat = nmeas.div_ceil(4);
             for m in 0..nmeas {
-                let l = &*dt.meas.add((de.slot as usize) * nmeas + m);
+                let l =
+                    &sift_pg_base::guard::opt_slice(dt.meas.add(de.slot as usize * nmeas), nmeas)
+                        [m];
                 let code = if (l.zflags & SIFT_SLA_SKIP) != 0 {
                     2u8
                 } else if l.nnull > 0 {
@@ -213,7 +216,8 @@ pub(crate) fn sparse_write_day_vec(
             out.extend_from_slice(&stat[..nstat]);
         }
         for m in 0..nmeas {
-            let l = &*dt.meas.add((de.slot as usize) * nmeas + m);
+            let l =
+                &sift_pg_base::guard::opt_slice(dt.meas.add(de.slot as usize * nmeas), nmeas)[m];
             if (l.zflags & SIFT_SLA_SKIP) != 0 || l.nnull > 0 {
                 continue;
             }
@@ -346,6 +350,11 @@ pub(crate) unsafe fn sparse_read_day_mask_inner(
             cr.time_min_cnt = 1;
             cr.time_max_cnt = 1;
         }
+        let leaves = if want {
+            sift_pg_base::guard::opt_slice_mut((&*cube_out).leaf, nmeas)
+        } else {
+            &mut []
+        };
         for m in 0..nmeas {
             let code = if (vf & SP_ALL_NORMAL) != 0 {
                 0
@@ -358,13 +367,13 @@ pub(crate) unsafe fn sparse_read_day_mask_inner(
             }
             if code == 1 {
                 if want && mm_test(meas_mask, m as u32) {
-                    (*(*cube_out).leaf.add(m)).nnull = 1;
+                    leaves[m].nnull = 1;
                 }
                 continue;
             }
             if code == 2 {
                 if want && mm_test(meas_mask, m as u32) {
-                    (*(*cube_out).leaf.add(m)).zflags |= SIFT_SLA_SKIP;
+                    leaves[m].zflags |= SIFT_SLA_SKIP;
                 }
                 continue;
             }
@@ -377,7 +386,7 @@ pub(crate) unsafe fn sparse_read_day_mask_inner(
                 }
                 if want_m {
                     let bits = i64::from_ne_bytes(b);
-                    let l = &mut *(*cube_out).leaf.add(m);
+                    let l = &mut leaves[m];
                     l.min = bits;
                     l.max = bits;
                     l.min_cnt = 1;
@@ -391,7 +400,7 @@ pub(crate) unsafe fn sparse_read_day_mask_inner(
                     break;
                 }
                 if want_m {
-                    let l = &mut *(*cube_out).leaf.add(m);
+                    let l = &mut leaves[m];
                     l.min = v;
                     l.max = v;
                     l.sum = i128_to_a8(i128::from(v));
@@ -406,7 +415,7 @@ pub(crate) unsafe fn sparse_read_day_mask_inner(
                     break;
                 }
                 if want_m && bi < 5 {
-                    (*(*cube_out).leaf.add(m)).bin_n[bi as usize] = 1;
+                    leaves[m].bin_n[bi as usize] = 1;
                 }
             }
         }

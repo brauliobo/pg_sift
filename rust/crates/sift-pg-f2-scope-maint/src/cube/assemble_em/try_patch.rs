@@ -4,7 +4,7 @@ use crate::f2::cube::abi::{SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH};
 use crate::f2::cube::ent_month_read::sift_rs_f2a_em_has_unowned;
 use sift_pg_base::zero::FromZeros;
 unsafe fn concat_sec_vals(
-    out: *mut SiftScopeWriteC,
+    out: &mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,
     nsec: &mut u32,
     tag: u16,
@@ -22,7 +22,7 @@ unsafe fn concat_sec_vals(
     Ok((s0, delta, pool))
 }
 unsafe fn stream_sec_recs(
-    out: *mut SiftScopeWriteC,
+    out: &mut SiftScopeWriteC,
     sec: *const SiftScopeSectionC,
     roff: u64,
     first: u32,
@@ -42,7 +42,7 @@ unsafe fn stream_sec_recs(
     }
 }
 unsafe fn end_sec_footer(
-    out: *mut SiftScopeWriteC,
+    out: &mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,
     nsec: &mut u32,
     s: u64,
@@ -169,7 +169,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         let eligible = !out.is_null()
             && sift_f2_cube::pcontrib_order::try_patch_eligible(
                 sift_f2_cube::pcontrib_order::TryPatchEligibility {
-                    has_borrow: !(*out).borrow.is_null() && !(*out).borrow_source.is_null(),
+                    has_borrow: !(&*out).borrow.is_null() && !(&*out).borrow_source.is_null(),
                     legacy_f2: sinfo.legacy_f2,
                     renumber,
                     nretired_gens: snap.nretired_gens,
@@ -198,12 +198,13 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             }
         }
         for ip in 0..snap.nplans {
-            let pl = &*snap.plans.add(ip as usize);
+            let pl = &sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)[ip as usize];
             if pl.old.is_null() || pl.from_overlay || pl.old_ord >= oldr.hdr.nkeys {
                 return Ok(());
             }
             if ip > 0 {
-                let prev = &*snap.plans.add((ip - 1) as usize);
+                let prev = &sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)
+                    [(ip - 1) as usize];
                 if pl.old_ord <= prev.old_ord {
                     return Ok(());
                 }
@@ -482,7 +483,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         let (mut nsec, mut l0_off64) = (0u32, false);
         sift_rs_f2a_emit_l0_section(out, dir.as_mut_ptr(), &mut nsec, em, &mut l0_off64)?;
         let (mut s, l1_delta, pool_l1) = concat_sec_vals(
-            out,
+            &mut *out,
             dir.as_mut_ptr(),
             &mut nsec,
             SEC_SCOPE_L1,
@@ -492,7 +493,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             pat_l1_pool,
         )?;
         let l1sz = size_of::<SiftScopeL1NodeC>() as u64;
-        stream_sec_recs(out, &oldr.l1, old_l1_roff, 0, old_nnodes, l1sz)?;
+        stream_sec_recs(&mut *out, &oldr.l1, old_l1_roff, 0, old_nnodes, l1sz)?;
         for j in 0..pat_nnodes {
             let mut d: SiftScopeL1NodeC = crate::f2::cube::read_pod(
                 ptr::from_ref(&patched.l1),
@@ -507,12 +508,14 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 d.ref_off
             };
             d.node_id = old_nnodes + j;
-            d.key_ordinal = (*snap.plans.add(d.key_ordinal as usize)).old_ord;
+            d.key_ordinal = sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)
+                [d.key_ordinal as usize]
+                .old_ord;
             sift_emit_relocate_l1_node(&mut d, old_base, at);
             crate::f2::cube::write_pod_st(out, &d)?;
         }
         end_sec_footer(
-            out,
+            &mut *out,
             dir.as_mut_ptr(),
             &mut nsec,
             s,
@@ -532,7 +535,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         dir[nsec as usize].flags = topk_flags;
         sift_emit_end_section(out, dir.as_mut_ptr(), &mut nsec, s);
         let (s_mm, mm_delta, _) = concat_sec_vals(
-            out,
+            &mut *out,
             dir.as_mut_ptr(),
             &mut nsec,
             SEC_SCOPE_MONTHMAP,
@@ -544,7 +547,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         s = s_mm;
         sift_emit_end_section(out, dir.as_mut_ptr(), &mut nsec, s);
         let (s_l2, l2_delta, pool_l2) = concat_sec_vals(
-            out,
+            &mut *out,
             dir.as_mut_ptr(),
             &mut nsec,
             SEC_SCOPE_L2,
@@ -560,7 +563,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         for ip in 0..snap.nplans {
             let ord = plans_s[ip as usize].old_ord;
             stream_sec_recs(
-                out,
+                &mut *out,
                 &oldr.l2,
                 old_l2_roff,
                 cur,
@@ -600,14 +603,22 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             cur = ord + 1;
         }
         stream_sec_recs(
-            out,
+            &mut *out,
             &oldr.l2,
             old_l2_roff,
             cur,
             old_nl2.saturating_sub(cur),
             l2sz,
         )?;
-        end_sec_footer(out, dir.as_mut_ptr(), &mut nsec, s, old_nl2, 0, pool_l2)?;
+        end_sec_footer(
+            &mut *out,
+            dir.as_mut_ptr(),
+            &mut nsec,
+            s,
+            old_nl2,
+            0,
+            pool_l2,
+        )?;
         for (tag, old_s, pat_s, rsz, is_yr) in [
             (
                 SEC_SCOPE_L2_YEAR,
@@ -624,7 +635,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 false,
             ),
         ] {
-            if (*old_s).len > 0 && (*pat_s).len > 0 {
+            if (&*old_s).len > 0 && (&*pat_s).len > 0 {
                 patch_desc_section(
                     out,
                     dir.as_mut_ptr(),
@@ -687,7 +698,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                     let em_secs = [oldr.entity_month, freshr.entity_month];
                     status = sift_rs_f2a_scpool_init(&raw mut em_pool, cur_cx, pool_inline);
                     if status.is_ok() {
-                        em_pool.borrow_source = (*out).borrow_source;
+                        em_pool.borrow_source = (&*out).borrow_source;
                         have_em_pool = true;
                         let mut em_wr = crate::f2::cube::pool_writer(&raw mut em_pool, true);
                         status = sift_rs_f2a_em_merge_sections(
@@ -730,7 +741,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 status = sift_rs_f2a_scpool_init(&raw mut pc_pool, cur_cx, pool_inline);
                 if status.is_ok() {
                     pc_pool_inited = true;
-                    pc_pool.borrow_source = (*out).borrow_source;
+                    pc_pool.borrow_source = (&*out).borrow_source;
                     status = build_patched_pcontrib_pool(
                         old,
                         &pat_pcontrib,

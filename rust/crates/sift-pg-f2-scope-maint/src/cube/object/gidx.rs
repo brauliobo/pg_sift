@@ -110,27 +110,23 @@ unsafe fn read_month_cube_from(
     cbase: u64,
     month: i32,
     need: SiftScopeNeedMaskC,
-    out: *mut SiftScopeCubeAccC,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<Option<SiftScopeCubeAccC>, sift_host::SiftError> {
     unsafe {
         let mut c = SiftScopeMonthCellC::default();
-        match month_cell(sec, dir_off, nmonths, month, &mut c) {
-            Ok(true) => sift_rs_f2a_scube_read_ext(
+        if !month_cell(sec, dir_off, nmonths, month, &mut c)? {
+            return Ok(None);
+        }
+        crate::cube::read_init_opt(|out, ok| {
+            sift_rs_f2a_scube_read_ext(
                 m,
-                ptr::from_ref(sec),
+                sec,
                 cbase + u64::from(c.cube_off),
                 c.cube_len,
                 need,
                 out,
-                ok_out,
-            ),
-            Ok(false) => {
-                *ok_out = false;
-                Ok(())
-            }
-            Err(e) => Err(e),
-        }
+                ok,
+            )
+        })
     }
 }
 pub unsafe fn sift_rs_f2a_scope_key_refs(
@@ -380,7 +376,7 @@ pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
                 ok_out,
             );
         }
-        read_month_cube_from(
+        let cube = read_month_cube_from(
             m,
             &mr.l2,
             base + u64::from(rr.month_dir_off),
@@ -388,9 +384,12 @@ pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
             cbase,
             month,
             need,
-            out,
-            ok_out,
-        )
+        )?;
+        *ok_out = cube.is_some();
+        if let Some(cube) = cube {
+            *out = cube;
+        }
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_scope_key_cube(
@@ -491,7 +490,7 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
             *ok_out = found;
             return Ok(());
         }
-        read_month_cube_from(
+        let cube = read_month_cube_from(
             m,
             &mr.l1,
             base + u64::from(nr.month_dir_off),
@@ -499,8 +498,11 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
             cbase,
             month,
             legacy_need(distinct, dim_bins),
-            out,
-            ok_out,
-        )
+        )?;
+        *ok_out = cube.is_some();
+        if let Some(cube) = cube {
+            *out = cube;
+        }
+        Ok(())
     }
 }

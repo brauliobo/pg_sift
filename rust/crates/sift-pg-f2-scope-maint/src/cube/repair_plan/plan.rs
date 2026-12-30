@@ -121,7 +121,7 @@ pub unsafe fn sift_rs_f2a_psub_begin(
             parts: Vec::new(),
         };
         let (raw, owner) = sift_pg_base::pg::mcxt::pg_own_box(ptr::null_mut(), ctx)?;
-        (*raw).owner = owner;
+        (&mut *raw).owner = owner;
         *out = raw.cast::<c_void>();
         Ok(())
     }
@@ -468,7 +468,7 @@ pub(crate) unsafe fn sift_psub_free(ctx_v: *mut PartSubCtx) {
         if ctx_v.is_null() {
             return;
         }
-        let owner = (*ctx_v).owner;
+        let owner = (&*ctx_v).owner;
         if !owner.is_null() {
             sift_pg_base::pg::externs::sift_rs_owned_drop(owner);
         }

@@ -157,7 +157,7 @@ pub unsafe fn sift_rs_f2a_emit_dayblocks_key(
                     cnt,
                     rr.from_ord,
                     key_ord,
-                    out,
+                    &mut *out,
                     base,
                     entries,
                     ne,
@@ -177,10 +177,14 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_dayblocks(
 ) -> SiftStatus {
     sift_pg_base::ffi_guard!(err, {
         unsafe {
-            emit_dir_section::<SiftScopeDayBlockEntryC>(out, nrecs, |i, b, d, n, c, m| {
-                let rec = recs.add(i as usize);
-                sift_rs_f2a_emit_dayblocks_key(i, rec, out, b, d, n, c, m)
-            })
+            emit_dir_section::<SiftScopeDayBlockEntryC>(
+                &mut *out,
+                nrecs,
+                |out, i, b, d, n, c, m| {
+                    let rec = recs.add(i as usize);
+                    sift_rs_f2a_emit_dayblocks_key(i, rec, out, b, d, n, c, m)
+                },
+            )
         }
     })
 }

@@ -298,7 +298,7 @@ pub(crate) fn meas_cmp_shape(s: &SiftScopeShapeC, m: u32, x: i64, y: i64) -> i32
 }
 #[inline]
 pub(crate) fn bin_idx(s: &SiftScopeShapeC, bin_cut: *const [f64; 2], m: u32, v: i64) -> usize {
-    let cut = unsafe { *bin_cut.add(m as usize) };
+    let cut = unsafe { sift_pg_base::guard::opt_slice(bin_cut, s.nmeas as usize)[m as usize] };
     sift_f2_cube::shape::bin_idx_cut(mm_test(s.float_meas, m), cut, v)
 }
 #[inline]

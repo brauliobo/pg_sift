@@ -38,7 +38,7 @@ pub(crate) unsafe fn seek_fresh_key(
     fbuf: &mut SiftScopeL2RootC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let nkeys = (*fresh).hdr.nkeys;
+        let nkeys = (&*fresh).hdr.nkeys;
         while *fresh_ik < nkeys {
             scope_root_at(fresh, *fresh_ik, fbuf)?;
             if fbuf.scope_key >= key {
@@ -71,8 +71,12 @@ pub(super) unsafe fn peek_merge_step(
         }
         let prev_cx = sift_pg_base::pg::PgMcxtGuard::switch(key_cx);
         let res = sift_pg_base::pg::check_interrupts();
-        let take_left =
-            ip >= snap.nplans || (has && { buf.scope_key < (*snap.plans.add(ip as usize)).key });
+        let take_left = ip >= snap.nplans
+            || (has && {
+                buf.scope_key
+                    < sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)[ip as usize]
+                        .key
+            });
         Ok((
             has,
             PeekStep {
@@ -199,7 +203,8 @@ pub(crate) unsafe fn scope_slice_at(
             ));
         }
         if !mr.slices.is_null() {
-            *out = *mr.slices.add(i as usize);
+            *out =
+                sift_pg_base::guard::opt_slice(mr.slices, (mr.hdr.nl0_slices) as usize)[i as usize];
             return Ok(());
         }
         let esz = size_of::<SiftScopeL0SliceEntryC>() as u64;
@@ -226,7 +231,7 @@ unsafe fn dup_typed<T>(src: *const T, n: usize) -> *mut T {
 fn repair_outputs_keep(p: &mut SiftCubeKeyPlanC) {
     unsafe {
         sift_f2a_phase_visit_refresh(1);
-        let l1c = (*p.old).l1_count as usize;
+        let l1c = (&*p.old).l1_count as usize;
         if !p.dirty_node.is_null() {
             p.dirty_node = dup_typed(p.dirty_node, l1c);
         }
@@ -310,12 +315,12 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
         sift_f2a_mcxt_delete(repair_cx);
         st?;
         sift_rs_f2a_scope_meta_trim(old)?;
-        let (l1_first, l1_count) = ((*pr.old).l1_first, (*pr.old).l1_count);
+        let (l1_first, l1_count) = ((&*pr.old).l1_first, (&*pr.old).l1_count);
         let mut cap = 0u32;
         for i in 0..l1_count {
             let mut nd = SiftScopeL1NodeC::default();
             sift_f2a_scope_node_at(old, l1_first + i, &mut nd)?;
-            let (is_dirty, mask) = pr.node_dirt(i);
+            let (is_dirty, mask) = pr.node_dirt(i, l1_count);
             if !is_dirty && mask == 0 {
                 continue;
             }
@@ -333,10 +338,10 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
                 if !is_dirty && (mask & (1u64 << q)) == 0 {
                     continue;
                 }
-                *pr.drop.add(pr.ndrop as usize) = r.global_granule_idx;
+                pr.drop.add(pr.ndrop as usize).write(r.global_granule_idx);
                 pr.ndrop += 1;
                 if r.slice_id < SIFT_SCOPE_INLINE_SCAN {
-                    *pr.dead_slices.add(pr.ndead as usize) = r.slice_id;
+                    pr.dead_slices.add(pr.ndead as usize).write(r.slice_id);
                     pr.ndead += 1;
                 }
             }
@@ -473,7 +478,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_join_key_stream(
             sift_f2a_rjob_get(job, &raw mut snap);
             snap
         };
-        let (pl, oldr, sub_nkeys) = (&*plan, &*snap.old, (*snap.sub).nkeys);
+        let (pl, oldr, sub_nkeys) = (&*plan, &*snap.old, (&*snap.sub).nkeys);
         let old_meta = if pl.from_overlay {
             oldr.delta_overlay
         } else {
@@ -547,7 +552,7 @@ pub(crate) unsafe fn sift_rs_f2a_ranked_ref(
         let r = &*arg;
         if rf.slice_id < SIFT_SCOPE_INLINE_SCAN {
             rf.slice_id = if rf.slice_id < r.base {
-                *r.rank.add(rf.slice_id as usize)
+                sift_pg_base::guard::opt_slice(r.rank, r.base as usize)[rf.slice_id as usize]
             } else {
                 r.live_old + (rf.slice_id - r.base)
             };

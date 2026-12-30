@@ -106,7 +106,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_gran_cube(
             sift_rs_f2a_sbld_fold_gran_l1_meas(b, k, &*gc, all_excl)?;
         } else if all_excl {
             ensure_l1_excl(&v, &sp, k)?;
-            let l1e = &mut *(*k).l1_excl;
+            let l1e = &mut *(&*k).l1_excl;
 
             merge_gran_tables(
                 &mut l1e.all,
@@ -214,7 +214,8 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
         .cast::<SiftMemberFoldC>();
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         for rn in sift_pg_base::guard::opt_slice(runs, nruns as usize) {
-            let mf = &mut *folds.add(rn.uid as usize);
+            let mf =
+                &mut sift_pg_base::guard::opt_slice_mut(folds, nuniq as usize)[rn.uid as usize];
             let is_excl = rn.excl != 0;
             let (all, mo, dy) = if is_excl {
                 (
@@ -229,7 +230,7 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
                     &mut mf.days as *mut SiftScopeDayTableC,
                 )
             };
-            mf.member = *rr.member.add(rn.start as usize);
+            mf.member = sift_pg_base::guard::opt_slice(rr.member, rr.n as usize)[rn.start as usize];
             let (has_flag, cnt_slot) = if is_excl {
                 (&mut mf.has_excl, &mut mf.nexcl)
             } else {
@@ -275,8 +276,13 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
                     );
                 } else {
                     for r in start..end {
-                        if (rr.time_null.is_null() || *rr.time_null.add(r as usize) == 0)
-                            && !sift_day_time_ok(*rr.time.add(r as usize))
+                        if (rr.time_null.is_null()
+                            || sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)
+                                [r as usize]
+                                == 0)
+                            && !sift_day_time_ok(
+                                sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[r as usize],
+                            )
                         {
                             status = sift_rs_f2a_smonth_add_rows(
                                 mo,
@@ -347,7 +353,7 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
         if sbld_l1_meas_only(&sp) {
             sift_rs_f2a_sbld_cut_excl_l1_meas(b, k, rows, rids.as_ptr(), len, map)?;
         } else {
-            let l1e = &mut *(*k).l1_excl;
+            let l1e = &mut *(&*k).l1_excl;
             sift_rs_f2a_scube_add_rows(
                 &mut l1e.all,
                 rows,
@@ -381,8 +387,11 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_rows(
             let k_ref = &mut *k;
             let arr = k_ref.narrivals;
             for &rid in &rids[..(len as usize)] {
-                if rr.time_null.is_null() || *rr.time_null.add(rid as usize) == 0 {
-                    let ts = *rr.time.add(rid as usize);
+                if rr.time_null.is_null()
+                    || sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[rid as usize]
+                        == 0
+                {
+                    let ts = sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[rid as usize];
                     sift_rs_f2a_mmap_add(&mut k_ref.mmap, sift_scope_month_of(ts), arr)?;
                 }
             }
@@ -425,8 +434,12 @@ pub unsafe fn sift_rs_f2a_sbld_cut_excl_l1_meas(
             )?;
             if !rr.time.is_null() {
                 for &er in sift_pg_base::guard::opt_slice(sel, nsel as usize) {
-                    if (rr.time_null.is_null() || *rr.time_null.add(er as usize) == 0)
-                        && !sift_day_time_ok(*rr.time.add(er as usize))
+                    if (rr.time_null.is_null()
+                        || sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[er as usize]
+                            == 0)
+                        && !sift_day_time_ok(
+                            sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[er as usize],
+                        )
                     {
                         sift_rs_f2a_smonth_add_rows(
                             &mut l1e.months,
@@ -478,7 +491,7 @@ impl MonthAddCursor {
             unsafe {
                 let tr = &mut *t;
                 if self.cur_flat {
-                    let nl_after = (*self.cur_c).null_leaves;
+                    let nl_after = (&*self.cur_c).null_leaves;
                     if !crate::f2::cube::extrema::mm_eq(self.cur_nl, nl_after) {
                         let materialized = crate::f2::cube::extrema::mm_popcount(self.cur_nl)
                             .saturating_sub(crate::f2::cube::extrema::mm_popcount(nl_after));
@@ -512,10 +525,10 @@ impl MonthAddCursor {
                 sift_rs_f2a_smonth_get(t, mid, shape, &mut c)?;
                 self.cur_mid = Some(mid);
                 self.cur_c = c;
-                let cs = (*c).shape;
+                let cs = (&*c).shape;
                 self.cur_flat = cs.ndims == 0 && cs.nrollups == 0 && cs.ndsets == 0;
                 if self.cur_flat {
-                    self.cur_nl = (*c).null_leaves;
+                    self.cur_nl = (&*c).null_leaves;
                 } else {
                     self.cur_before = sift_scube_bytes(c);
                 }

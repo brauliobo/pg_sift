@@ -1,3 +1,4 @@
+use crate::cube::repair_plan::plan::PartSubCtx;
 use crate::f2::cube::abi::{
     SIFT_L1_HAS_BLOOM, SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_MIN_SLICE_ROWS,
     SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_PURE_GRANULE, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_ENTITY_MONTH,
@@ -39,7 +40,7 @@ use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn load_node_refs_and_pid(
     old: *const SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
-    psub: *mut c_void,
+    psub: *mut PartSubCtx,
 ) -> Result<([SiftScopeGranRefC; SIFT_SCOPE_L1_CAP], u32, u64), sift_host::SiftError> {
     unsafe {
         let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
@@ -66,7 +67,7 @@ pub(super) unsafe fn apply_node_patch_and_sub(
     old: *const SiftScopeMetaC,
     nd: &SiftScopeL1NodeC,
     l2: *mut SiftKeySubStateC,
-    psub: *mut c_void,
+    psub: *mut PartSubCtx,
     pid: u64,
     l2_l1_sh: SiftScopeShapeC,
     l2_has_time: bool,
@@ -106,14 +107,21 @@ pub(super) unsafe fn apply_node_patch_and_sub(
         if status.is_ok() && *ok && !psub.is_null() && ng > 0 {
             if !gives_ptr.is_null() {
                 let mut aok = false;
-                *status = sift_rs_f2a_psub_add_many(psub, pid, gives_ptr, ng as u32, &mut aok);
+                *status =
+                    sift_rs_f2a_psub_add_many(psub.cast(), pid, gives_ptr, ng as u32, &mut aok);
                 if status.is_ok() && !aok {
                     *ok = false;
                 }
             }
             if status.is_ok() && *ok {
                 let mut sok = false;
-                *status = sift_rs_f2a_psub_sub_many(psub, pid, grans.as_ptr(), ng as u32, &mut sok);
+                *status = sift_rs_f2a_psub_sub_many(
+                    psub.cast(),
+                    pid,
+                    grans.as_ptr(),
+                    ng as u32,
+                    &mut sok,
+                );
                 if status.is_ok() {
                     *ok = sok;
                 }
@@ -319,17 +327,17 @@ unsafe fn fold_granule(
         for r in 0..rb.n {
             let ri = r as usize;
             if !rb.excluded.is_null() {
-                if *rb.excluded.add(ri) != 0 {
+                if sift_pg_base::guard::opt_slice(rb.excluded, rb.n as usize)[ri] != 0 {
                     continue;
                 }
             }
             if !rb.member_null.is_null() {
-                if *rb.member_null.add(ri) != 0 {
+                if sift_pg_base::guard::opt_slice(rb.member_null, rb.n as usize)[ri] != 0 {
                     continue;
                 }
             }
             if !pure {
-                let mem = *rb.member.add(ri);
+                let mem = sift_pg_base::guard::opt_slice(rb.member, rb.n as usize)[ri];
                 let owns = if let Some((prev_mem, prev_owns)) = last_mem
                     && prev_mem == mem
                 {
@@ -415,7 +423,7 @@ unsafe fn swap_slice(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_row_delta(3);
-        let keeps = (*cube).row_count > 0;
+        let keeps = (&*cube).row_count > 0;
         let res = if keeps {
             put_slice_swap(dl, gref.slice_id, gref.global_granule_idx, cube)
         } else {
@@ -447,7 +455,7 @@ unsafe fn take_node(
     taken: &[u32],
     live: &[u32],
     l2: *mut SiftKeySubStateC,
-    psub: *mut c_void,
+    psub: *mut PartSubCtx,
     patched: *mut SiftKeyNodeRecC,
     found: &mut u32,
     loss: &mut [SiftScopeSubLossC; 4],

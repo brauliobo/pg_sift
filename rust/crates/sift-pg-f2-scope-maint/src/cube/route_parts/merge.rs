@@ -1,6 +1,6 @@
 use super::*;
 unsafe fn route_merge_parts(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut crate::cube::abi::SiftScopeWriteC,
     secs: *const SiftScopeSectionC,
     nsecs: u32,
     raw: bool,
@@ -336,7 +336,7 @@ unsafe fn flush_entity_homes(
     Ok(())
 }
 unsafe fn stream_and_close_one_pool(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut crate::cube::abi::SiftScopeWriteC,
     pool: *mut crate::cube::abi::SiftScopePoolC,
     pad: bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -365,7 +365,7 @@ pub unsafe fn sift_rs_f2a_ent_route_delta_merge(
         let s1 = *new_sec;
         let secs = [s0, s1];
         route_merge_parts(
-            out,
+            &mut *out,
             secs.as_ptr(),
             2,
             false,
@@ -381,7 +381,7 @@ pub unsafe fn sift_rs_f2a_ent_route_union(
     nsecs: u32,
     max_part_gen: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { route_merge_parts(out, secs, nsecs, false, ptr::null(), 0, max_part_gen) }
+    unsafe { route_merge_parts(&mut *out, secs, nsecs, false, ptr::null(), 0, max_part_gen) }
 }
 pub unsafe fn sift_rs_f2a_ent_route_write_parts(
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -389,7 +389,7 @@ pub unsafe fn sift_rs_f2a_ent_route_write_parts(
     max_part_gen: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let plen = (*parts).len;
+        let plen = (&*parts).len;
         if plen / (size_of::<SiftEntRoutePartRecC>() as u64) > u64::from(u32::MAX) {
             return Err(crate::err_of_hint(
                 SiftStatus::ErrLimit,
@@ -397,6 +397,6 @@ pub unsafe fn sift_rs_f2a_ent_route_write_parts(
                 "Split the scope or reduce the number of parts per summary.",
             ));
         }
-        route_merge_parts(out, parts, 1, true, ptr::null(), 0, max_part_gen)
+        route_merge_parts(&mut *out, parts, 1, true, ptr::null(), 0, max_part_gen)
     }
 }

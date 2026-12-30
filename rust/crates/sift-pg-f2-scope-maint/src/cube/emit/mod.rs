@@ -386,12 +386,12 @@ pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
             if !opt.is_null() && mt.n == 1 {
                 same_cube_inline(
                     crate::f2::cube::views::CubeAccView::new(&*all),
-                    crate::f2::cube::views::CubeAccView::new(&(*mt.e).cube),
+                    crate::f2::cube::views::CubeAccView::new(&(&*mt.e).cube),
                     &mut reuse_all,
                 )?;
             }
             if reuse_all {
-                let mid = (*mt.e).month_id;
+                let mid = (&*mt.e).month_id;
                 let cell = SiftScopeMonthCellC {
                     month_id: mid,
                     cube_off: rr.all_cube_off,

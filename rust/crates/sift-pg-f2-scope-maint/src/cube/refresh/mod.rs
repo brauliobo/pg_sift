@@ -125,9 +125,13 @@ unsafe fn key_pairs(
         }
         let mut n = 0u64;
         for i in 0..(pmr.nmembers as usize) {
-            let (off0, off1) = (*pmr.offsets.add(i), *pmr.offsets.add(i + 1));
+            let (off0, off1) = (
+                sift_pg_base::guard::opt_slice(pmr.offsets, pmr.nmembers as usize + 1)[i],
+                sift_pg_base::guard::opt_slice(pmr.offsets, pmr.nmembers as usize + 1)[i + 1],
+            );
             for j in off0..off1 {
-                let ord = (*pmr.key_ordinals.add(j as usize)) as usize;
+                let ord = (sift_pg_base::guard::opt_slice(pmr.key_ordinals, pmr.npairs as usize)
+                    [j as usize]) as usize;
                 if asked[ord] {
                     n += 1;
                 }
@@ -143,16 +147,18 @@ unsafe fn key_pairs(
         for i in 0..(pmr.nmembers as usize) {
             let (mid, off0, off1) = (
                 member_ids_s[i],
-                *pmr.offsets.add(i),
-                *pmr.offsets.add(i + 1),
+                sift_pg_base::guard::opt_slice(pmr.offsets, pmr.nmembers as usize + 1)[i],
+                sift_pg_base::guard::opt_slice(pmr.offsets, pmr.nmembers as usize + 1)[i + 1],
             );
             for j in off0..off1 {
-                let ord = (*pmr.key_ordinals.add(j as usize)) as usize;
+                let ord = (sift_pg_base::guard::opt_slice(pmr.key_ordinals, pmr.npairs as usize)
+                    [j as usize]) as usize;
                 if asked[ord] {
-                    *pairs.add(k) = SiftScopeMemberKeyC {
+                    pairs.add(k).write(SiftScopeMemberKeyC {
                         member: mid,
-                        key: *pmr.scope_keys.add(ord),
-                    };
+                        key: sift_pg_base::guard::opt_slice(pmr.scope_keys, pmr.nkeys as usize)
+                            [ord],
+                    });
                     k += 1;
                 }
             }
@@ -276,7 +282,7 @@ unsafe fn granules_hit(
             let order_s = sift_pg_base::guard::opt_slice(order, nparts as usize);
             for o in 0..(nparts as usize) {
                 let e = (order_s[o]) as usize;
-                let pe = &*parts.add(e);
+                let pe = &sift_pg_base::guard::opt_slice(parts, nparts as usize)[e];
                 let (base, ng) = (pe.base_granule_idx, pe.ngranules);
                 let take = pairs_rest
                     .iter()
@@ -375,18 +381,16 @@ unsafe fn held_granules_hit(
             off_out,
             held_out,
         );
-        if !st.is_ok() || (*held_out).is_null() {
+        if !st.is_ok() || held_out.is_null() {
             return st;
         }
-        for (k, hit_k) in hits.iter_mut().enumerate().take(ndirty as usize) {
-            let off_out = &*off_out;
-            let (o0, mut end) = (*off_out.add(k) as usize, *off_out.add(k + 1) as usize);
-            while end > o0 && *(*held_out).add(end - 1) >= below {
-                end -= 1;
-            }
-            if end > o0 {
-                let sub = sift_pg_base::guard::opt_slice((*held_out).add(o0), end - o0);
-                *hit_k = union_sorted(hit_k, sub);
+        let offsets = sift_pg_base::guard::opt_slice(*off_out, ndirty as usize + 1);
+        let held = sift_pg_base::guard::opt_slice(*held_out, offsets[ndirty as usize] as usize);
+        for (pair, hit_k) in offsets.windows(2).zip(hits) {
+            let sub = &held[pair[0] as usize..pair[1] as usize];
+            let end = sub.partition_point(|&g| g < below);
+            if end > 0 {
+                *hit_k = union_sorted(hit_k, &sub[..end]);
             }
         }
         Ok(())
@@ -401,7 +405,7 @@ unsafe fn resolve_old_key(
 ) -> Result<*const SiftScopeMetaC, sift_host::SiftError> {
     let mut meta = core::ptr::null();
     unsafe {
-        let ov = (*old).delta_overlay;
+        let ov = (&*old).delta_overlay;
         if !ov.is_null() {
             let mut found_p = ptr::null();
             sift_rs_f2a_scope_l2_find_ord(&*ov, key, buf, ord, &mut found_p)?;

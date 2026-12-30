@@ -33,13 +33,17 @@ const fn ext_top2_key_min(row_count: u64) -> u32 {
 fn months_cover(months: &SiftScopeMonthTableC, rows: u64) -> bool {
     let mut in_months = 0u64;
     for i in 0..(months.n as usize) {
-        in_months += unsafe { (*months.e.add(i)).cube.row_count };
+        in_months += unsafe {
+            sift_pg_base::guard::opt_slice(months.e, months.n as usize)[i]
+                .cube
+                .row_count
+        };
     }
     in_months == rows
 }
 #[inline]
 unsafe fn excl_acc_free(e: &mut *mut crate::f2::cube::abi::KeyExclAccC) {
-    if !(*e).is_null() {
+    if !e.is_null() {
         unsafe {
             let ex = &mut **e;
             sift_scube_free(&mut ex.all);
@@ -124,7 +128,7 @@ pub unsafe fn sift_rs_f2a_sbld_encode_l1_node(
             (&mut *k, &mut *n, br)
         };
         let has_members = !kr.members_unknown;
-        let excl = !kr.l1_excl.is_null() && { (*kr.l1_excl).all.row_count > 0 };
+        let excl = !kr.l1_excl.is_null() && { (&*kr.l1_excl).all.row_count > 0 };
         nr.d.flags = if kr.impure {
             SIFT_L1_HAS_IMPURE
         } else {
@@ -254,14 +258,14 @@ pub unsafe fn sift_rs_f2a_sbld_fold_l1_to_l2(
             ..
         } = sbld_l1_info(b);
         let kr = &mut *k;
-        let excl = !kr.l1_excl.is_null() && { (*kr.l1_excl).all.row_count > 0 };
+        let excl = !kr.l1_excl.is_null() && { (&*kr.l1_excl).all.row_count > 0 };
         if excl {
             sift_f2a_sbld_ensure_excl(b, k)?;
         }
         if !l1_meas_only {
             scube_merge_inner(&mut kr.l2_all, &kr.l1_all, ptr::null())?;
             if excl {
-                scube_merge_inner(&mut (*kr.excl).all, &(*kr.l1_excl).all, ptr::null())?;
+                scube_merge_inner(&mut (&mut *kr.excl).all, &(&*kr.l1_excl).all, ptr::null())?;
             }
         }
         if kr.l2_from_l1 {
@@ -274,16 +278,16 @@ pub unsafe fn sift_rs_f2a_sbld_fold_l1_to_l2(
         if excl {
             if !l1_meas_only {
                 sift_rs_f2a_smonth_merge(
-                    &mut (*kr.excl).months,
+                    &mut (&mut *kr.excl).months,
                     shape,
-                    &(*kr.l1_excl).months,
+                    &(&*kr.l1_excl).months,
                     ptr::null(),
                 )?;
             }
             return sift_rs_f2a_sday_merge(
-                &mut (*kr.excl).days,
+                &mut (&mut *kr.excl).days,
                 shape,
-                &(*kr.l1_excl).days,
+                &(&*kr.l1_excl).days,
                 ptr::null(),
             );
         }

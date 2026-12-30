@@ -276,7 +276,7 @@ unsafe fn latest_ring_raw(
     n: u32,
     filtered: bool,
     e: *const sift_abi::HostScopeEntity,
-    out: *mut SiftScopeNewestC,
+    out: &mut [SiftScopeNewestC],
     from_ring: &mut u32,
 ) -> Result<u32, sift_host::SiftError> {
     unsafe {
@@ -311,7 +311,7 @@ unsafe fn latest_ring_raw(
                 let row = slot[idx as usize];
                 let is_live = sift_f2a_ent_live(e, row.gidx, row.row_ord)?;
                 if is_live {
-                    *out.add(set_n) = row;
+                    out[set_n] = row;
                     set_n += 1;
                 }
             }
@@ -323,8 +323,7 @@ unsafe fn latest_ring_raw(
             spill = set_n < (n as usize) && (k == SIFT_SCOPE_TOPK_CAP as u32 || partial);
         }
         if spill {
-            let rem = (n as usize) - set_n;
-            let rest_sl = sift_pg_base::guard::opt_slice_mut(out.add(set_n), rem);
+            let rest_sl = &mut out[set_n..];
             let mut rest = NewestSet { e: rest_sl, n: 0 };
             let b_opt = if bounded { Some(&last) } else { None };
             if ring == 0 {
@@ -352,7 +351,17 @@ pub unsafe fn sift_rs_f2a_scope_latest(
     got_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *got_out = latest_ring_raw(m, r, 0, n, filtered, e, out, &mut *from_ring)?;
+        sift_pg_base::zero::zero_slice(out, n as usize);
+        *got_out = latest_ring_raw(
+            m,
+            r,
+            0,
+            n,
+            filtered,
+            e,
+            sift_pg_base::guard::opt_slice_mut(out, n as usize),
+            &mut *from_ring,
+        )?;
     }
     Ok(())
 }
@@ -384,7 +393,7 @@ pub unsafe fn sift_rs_f2a_scope_latest_ring(
         let want = if !tie_at_cut.is_null() { n + 1 } else { n };
         let mut tmp = vec![SiftScopeNewestC::default(); want as usize];
         let mut fr = 0u32;
-        let got = latest_ring_raw(m, r, ring, want, filtered, e, tmp.as_mut_ptr(), &mut fr)?;
+        let got = latest_ring_raw(m, r, ring, want, filtered, e, &mut tmp, &mut fr)?;
         let kept = got.min(n);
         if kept > 0 {
             sift_pg_base::guard::copy_opt(tmp.as_ptr(), out, kept as usize);

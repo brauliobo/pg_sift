@@ -52,7 +52,7 @@ unsafe fn dir_grow_huge<T>(
     Ok(out.cast::<T>())
 }
 unsafe fn stream_cube(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut crate::cube::abi::SiftScopeWriteC,
     cube: &SiftScopeCubeAccC,
     opt: *mut SiftOptWritersC,
 ) -> Result<u32, sift_host::SiftError> {
@@ -63,7 +63,7 @@ unsafe fn stream_cube(
     }
 }
 unsafe fn copy_or_rebind_cube(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut crate::cube::abi::SiftScopeWriteC,
     m: *const crate::cube::abi::SiftScopeMetaC,
     sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
@@ -81,9 +81,9 @@ unsafe fn copy_or_rebind_cube(
             let mut c0 = ptr::null_mut();
             let mut c1 = ptr::null_mut();
             sift_f2a_meta_opt_info(m, &mut ds, &mut gs, &mut od, &mut c0, &mut c1);
-            (*ds).len == 0 && (*gs).len == 0
+            (&*ds).len == 0 && (&*gs).len == 0
         } else {
-            (*opt).base_src == m
+            (&*opt).base_src == m
         };
         if can_stream {
             sift_f2a_scope_stream_range(out, sec, off, u64::from(len))?;
@@ -156,7 +156,7 @@ unsafe fn copy_dayblock_run(
     cnt: u32,
     old_ord: u32,
     new_ord: u32,
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut crate::cube::abi::SiftScopeWriteC,
     base: u64,
     entries: *mut *mut SiftScopeDayBlockEntryC,
     ne: *mut u32,
@@ -185,7 +185,7 @@ unsafe fn copy_year_from_meta(
     m: *const crate::cube::abi::SiftScopeMetaC,
     old_ord: u32,
     new_ord: u32,
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut crate::cube::abi::SiftScopeWriteC,
     base: u64,
     cells: *mut *mut SiftScopeYearCellC,
     nc: *mut u32,
@@ -245,7 +245,7 @@ pub unsafe fn sift_rs_f2a_emit_years_key(
                     rr.from,
                     rr.from_ord,
                     key_ord,
-                    out,
+                    &mut *out,
                     base,
                     cells,
                     nc,
@@ -261,7 +261,7 @@ pub unsafe fn sift_rs_f2a_emit_years_key(
     }
 }
 unsafe fn write_dir_tail<T>(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut crate::cube::abi::SiftScopeWriteC,
     base: u64,
     dir: *mut T,
     n: u32,
@@ -289,9 +289,10 @@ unsafe fn write_dir_tail<T>(
     }
 }
 unsafe fn emit_dir_section<T>(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut crate::cube::abi::SiftScopeWriteC,
     nrecs: u32,
     mut emit_one: impl FnMut(
+        &mut crate::cube::abi::SiftScopeWriteC,
         u32,
         u64,
         *mut *mut T,
@@ -305,7 +306,7 @@ unsafe fn emit_dir_section<T>(
         let mcxt = sift_host_current_mcxt();
         let (mut dir, mut n, mut cap) = (ptr::null_mut(), 0u32, 0u32);
         for i in 0..nrecs {
-            if let Err(e) = emit_one(i, base, &mut dir, &mut n, &mut cap, mcxt) {
+            if let Err(e) = emit_one(out, i, base, &mut dir, &mut n, &mut cap, mcxt) {
                 pfree(dir);
                 return Err(e);
             }
@@ -321,19 +322,23 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_years(
 ) -> SiftStatus {
     sift_pg_base::ffi_guard!(err, {
         unsafe {
-            emit_dir_section::<SiftScopeYearCellC>(out, nrecs, |i, base, dir, n, cap, mcxt| {
-                sift_rs_f2a_emit_years_key(
-                    i,
-                    recs.add(i as usize),
-                    out,
-                    base,
-                    dir,
-                    n,
-                    cap,
-                    mcxt,
-                    ptr::null_mut(),
-                )
-            })
+            emit_dir_section::<SiftScopeYearCellC>(
+                &mut *out,
+                nrecs,
+                |out, i, base, dir, n, cap, mcxt| {
+                    sift_rs_f2a_emit_years_key(
+                        i,
+                        recs.add(i as usize),
+                        out,
+                        base,
+                        dir,
+                        n,
+                        cap,
+                        mcxt,
+                        ptr::null_mut(),
+                    )
+                },
+            )
         }
     })
 }
@@ -343,7 +348,7 @@ use days::pack_day_table;
 pub use days::*;
 pub use excl::*;
 unsafe fn write_scope_bytes(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut crate::cube::abi::SiftScopeWriteC,
     data: &[u8],
 ) -> Result<u32, sift_host::SiftError> {
     let len = data.len() as u32;

@@ -407,11 +407,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
         Ok(())
     }
 }
-unsafe fn l2_find_ordinal(
-    m: &SiftScopeMetaC,
-    scope_key: i64,
-    out: *mut SiftScopeL2RootC,
-) -> Result<u32, sift_host::SiftError> {
+unsafe fn l2_find_ordinal(m: &SiftScopeMetaC, scope_key: i64) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let nf = (m.keydir.len / 8) as u32;
         let lo = crate::cube::common::lower_bound_u32(nf, |mid| {
@@ -427,9 +423,8 @@ unsafe fn l2_find_ordinal(
         Ok(
             match sift_host::sort::try_binary_search_u64(u64::from(start), u64::from(end), |mid| {
                 let mut scratch = SiftScopeL2RootC::default();
-                let dst = if !out.is_null() { out } else { &mut scratch };
-                let r = root_at(m, mid as u32, dst)?;
-                Ok((*r).scope_key.cmp(&scope_key))
+                let r = root_at(m, mid as u32, &mut scratch)?;
+                Ok((&*r).scope_key.cmp(&scope_key))
             })? {
                 Ok(mid) => mid as u32,
                 Err(_) => u32::MAX,
@@ -446,7 +441,7 @@ pub unsafe fn sift_rs_f2a_scope_l2_find_ord(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mr = m;
-        let ord = l2_find_ordinal(mr, scope_key, out)?;
+        let ord = l2_find_ordinal(mr, scope_key)?;
         sift_pg_base::guard::write_opt(ord_out, ord);
         if ord == u32::MAX {
             *res_out = ptr::null();
@@ -468,7 +463,7 @@ pub unsafe fn sift_rs_f2a_scope_root_ordinal(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mr, rr) = (m, &*r);
-        match l2_find_ordinal(mr, rr.scope_key, ptr::null_mut()) {
+        match l2_find_ordinal(mr, rr.scope_key) {
             Ok(ord) => {
                 *ord_out = ord;
                 Ok(())

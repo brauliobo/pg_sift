@@ -90,7 +90,7 @@ pub(crate) unsafe fn strinfo_append(s: *mut StringInfoDataC, src: *const u8, len
         }
         sift_pg_base::guard::copy_opt(src.cast::<u8>(), sr.data.cast::<u8>().add(cur_len), len);
         sr.len = (cur_len + len) as i32;
-        *sr.data.add(sr.len as usize) = 0;
+        sr.data.add(sr.len as usize).write(0);
     }
 }
 use sift_abi::format::SIFT_GRANULE_ROWS;
@@ -170,11 +170,12 @@ pub(crate) unsafe fn sbld_excl_free(e: &mut *mut KeyExclAccC) {
     let p = *e;
     if !p.is_null() {
         unsafe {
+            let excl = &mut *p;
             crate::f2::cube::free_excl_tables(
-                &mut (*p).all,
+                &mut excl.all,
                 None,
-                &mut (*p).months,
-                &mut (*p).days,
+                &mut excl.months,
+                &mut excl.days,
                 p.cast(),
             );
             *e = ptr::null_mut();
@@ -261,7 +262,7 @@ fn ring_bytes(v: &SiftBuildViewC, k: &KeyAccC) -> usize {
         n += (k.mmap.cap as usize) * size_of::<SiftMonthMapEntryC>()
             + (k.mmap.ht_cap as usize) * size_of::<u32>();
         for i in 0..(k.mmap.n as usize) {
-            let cap = (*k.mmap.e.add(i)).cap as usize;
+            let cap = sift_pg_base::guard::opt_slice(k.mmap.e, k.mmap.n as usize)[i].cap as usize;
             n += cap * size_of::<u32>();
         }
         n
@@ -272,7 +273,7 @@ unsafe fn excl_base_bytes(e: *const KeyExclAccC) -> usize {
         return 0;
     }
     size_of::<KeyExclAccC>() - size_of::<SiftScopeCubeAccC>()
-        + unsafe { sift_scube_bytes(&(*e).all) }
+        + unsafe { sift_scube_bytes(&(&*e).all) }
 }
 unsafe fn excl_l2m_bytes(e: *const KeyExclAccC) -> usize {
     if e.is_null() {
@@ -316,7 +317,7 @@ pub unsafe fn sift_rs_f2a_sbld_account(
         kr.est_base = base;
         kr.est_open = open;
         kr.est_l2m = l2m;
-        *(*v.open_size_ptr).add(kr.idx as usize) = open;
+        (*v.open_size_ptr).add(kr.idx as usize).write(open);
         if kr.nrefs >= SIFT_SCOPE_L1_MIN {
             sift_mheap_remove(v.open_small, kr.idx);
             sift_mheap_set(v.open, kr.idx);
@@ -327,10 +328,10 @@ pub unsafe fn sift_rs_f2a_sbld_account(
             sift_mheap_remove(v.open, kr.idx);
             sift_mheap_remove(v.open_small, kr.idx);
         }
-        *(*v.l2m_size_ptr).add(kr.idx as usize) = l2m;
+        (*v.l2m_size_ptr).add(kr.idx as usize).write(l2m);
         let has_l2m = kr.l2_months.n > 0
             || kr.l2_days.n > 0
-            || (!kr.excl.is_null() && ((*kr.excl).months.n > 0 || (*kr.excl).days.n > 0));
+            || (!kr.excl.is_null() && ((&*kr.excl).months.n > 0 || (&*kr.excl).days.n > 0));
         if has_l2m {
             sift_mheap_set(v.l2m_heap, kr.idx);
         } else {
@@ -498,7 +499,7 @@ unsafe fn unspill_months(
             "scope summary: a damaged spilled month cube",
         )?;
         if (h.nmonths as usize) < ntotal {
-            let excl_months = &mut (*kr.excl).months;
+            let excl_months = &mut (&mut *kr.excl).months;
             merge_range(
                 (h.nmonths as usize)..ntotal,
                 excl_months,

@@ -36,10 +36,11 @@ pub unsafe fn sift_idix_note(ht: *mut u32, cap: u32, base: *const u8, stride: us
         let id = core::ptr::read_unaligned(base.byte_add((slot as usize) * stride).cast::<i32>());
         let mask = cap - 1;
         let mut at = id_hash(id) & mask;
-        while *ht.add(at as usize) != 0 {
+        let ht = sift_pg_base::guard::opt_slice_mut(ht, cap as usize);
+        while ht[at as usize] != 0 {
             at = (at + 1) & mask;
         }
-        *ht.add(at as usize) = slot + 1;
+        ht[at as usize] = slot + 1;
     }
 }
 pub unsafe fn sift_idix_find(
@@ -51,8 +52,9 @@ pub unsafe fn sift_idix_find(
 ) -> i32 {
     let mask = cap - 1;
     let mut at = id_hash(id) & mask;
+    let ht = unsafe { sift_pg_base::guard::opt_slice(ht, cap as usize) };
     loop {
-        let slot = unsafe { *ht.add(at as usize) };
+        let slot = ht[at as usize];
         if slot == 0 {
             return -1;
         }
@@ -105,13 +107,16 @@ pub unsafe fn sift_scube_shape_dim_note(
             ptr::null_mut()
         };
         let cnt = rec_cnt_mut(rec, nk);
-        *cnt = (*cnt).wrapping_add(1);
+        *cnt = u64::wrapping_add(*cnt, 1);
         for m in 0..u32::from(sr.nmeas) {
             let mi = m as usize;
-            if !*valid.add(mi) {
+            if !sift_pg_base::guard::opt_slice(valid, sr.nmeas as usize)[mi] {
                 continue;
             }
-            let (v, g) = (*rr.meas[mi].add(row as usize), &mut *gm.add(mi));
+            let (v, g) = (
+                sift_pg_base::guard::opt_slice(rr.meas[mi], rr.n as usize)[row as usize],
+                &mut sift_pg_base::guard::opt_slice_mut(gm, sr.nmeas as usize)[mi],
+            );
             let first = g.nn == 0;
             g.nn += 1;
             if mm_test(sr.float_meas, m) {
@@ -123,7 +128,7 @@ pub unsafe fn sift_scube_shape_dim_note(
                 }
             }
             if !ge.is_null() {
-                let e = &mut *ge.add(mi);
+                let e = &mut sift_pg_base::guard::opt_slice_mut(ge, sr.nmeas as usize)[mi];
                 ext_add_one2(
                     sr,
                     m,
@@ -140,18 +145,24 @@ pub unsafe fn sift_scube_shape_dim_note(
             if !gb.is_null() && mm_test(sr.bin_meas, m) {
                 let bi = shape_bin_ord(sr, m) as usize;
                 let bidx = bin_idx(sr, bin_cut, m, v);
-                (*gb.add(bi)).bin_n[bidx] += 1;
+                sift_pg_base::guard::opt_slice_mut(
+                    gb,
+                    crate::cube::extrema::shape_nbins(sr) as usize,
+                )[bi]
+                    .bin_n[bidx] += 1;
             }
         }
     }
 }
 pub unsafe fn sift_scube_dim_init_arr(sr: &SiftScopeShapeC, dims: *mut SiftScopeDimC) {
     let nd = usize::from(sr.ndims);
-    for d in 0..nd {
-        unsafe { (*dims.add(d)).nk = 1 };
+    let dims = unsafe { sift_pg_base::guard::opt_slice_mut(dims, nd + usize::from(sr.nrollups)) };
+    let (simple, rollups) = dims.split_at_mut(nd);
+    for dim in simple {
+        dim.nk = 1;
     }
-    for r in 0..usize::from(sr.nrollups) {
-        unsafe { (*dims.add(nd + r)).nk = sr.rollup[r].nd };
+    for (dim, def) in rollups.iter_mut().zip(&sr.rollup) {
+        dim.nk = def.nd;
     }
 }
 #[inline]
@@ -189,7 +200,7 @@ pub unsafe fn sift_rs_f2a_scube_dim_add_row(
             if after >= before {
                 *bio += after - before;
             } else {
-                *bio -= (*bio).min(before - after);
+                *bio -= core::cmp::min(*bio, before - after);
             }
         }
     }
@@ -314,11 +325,11 @@ pub(crate) unsafe fn scube_widen_inner(
             let new_bytes = usize::from(wide.nmeas) * size_of::<SiftScopeLeafAggC>();
             a.leaf = repalloc_or_alloc(a.leaf.cast(), new_bytes).cast::<SiftScopeLeafAggC>();
             for m in u32::from(from.nmeas)..u32::from(wide.nmeas) {
-                *a.leaf.add(m as usize) = SiftScopeLeafAggC {
+                a.leaf.add(m as usize).write(SiftScopeLeafAggC {
                     zflags: leaf_flags(&wide, m),
                     nnull: a.row_count,
                     ..SiftScopeLeafAggC::default()
-                };
+                });
             }
         } else {
             a.null_leaves = mm_or(a.null_leaves, grown);
@@ -460,7 +471,7 @@ pub unsafe fn sift_rs_f2a_scube_dim_merge_dims(
             if after >= before {
                 *bio += after - before;
             } else {
-                *bio -= (*bio).min(before - after);
+                *bio -= core::cmp::min(*bio, before - after);
             }
         }
     }

@@ -73,9 +73,10 @@ pub unsafe fn sift_rs_f2a_em_split(
                 esz,
                 ptr::from_mut(&mut e).cast(),
             )?;
-            let dup = n > 0 && *cuts.add((n - 1) as usize) == e.entity_id;
+            let dup = n > 0
+                && sift_pg_base::guard::opt_slice(cuts, n as usize)[n as usize - 1] == e.entity_id;
             if !dup {
-                *cuts.add(n as usize) = e.entity_id;
+                cuts.add(n as usize).write(e.entity_id);
                 n += 1;
             }
         }
@@ -143,7 +144,7 @@ unsafe fn em_merge_sections_impl(
     ndrop_parts: u32,
     lo: *const i64,
     hi: *const i64,
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut crate::cube::abi::SiftScopeWriteC,
     pool_limit: u64,
     budget: *mut SiftScopePoolBudgetC,
 ) -> Result<(), SiftError> {
@@ -156,7 +157,7 @@ unsafe fn em_merge_sections_impl(
         let mut heap: Vec<usize> = Vec::with_capacity(n);
         for s in 0..n {
             let sec = secs.add(s);
-            if (*sec).len == 0 {
+            if (&*sec).len == 0 {
                 continue;
             }
             let mut hok = false;
@@ -331,7 +332,7 @@ pub unsafe fn sift_rs_f2a_em_merge_sections(
             0,
             ptr::null(),
             ptr::null(),
-            out,
+            &mut *out,
             0,
             ptr::null_mut(),
         )
@@ -358,7 +359,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_range_budget(
             0,
             lo,
             hi,
-            out,
+            &mut *out,
             pool_limit,
             budget,
         )
@@ -391,7 +392,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_filtered_parts(
             ndrop_parts,
             ptr::null(),
             ptr::null(),
-            out,
+            &mut *out,
             0,
             ptr::null_mut(),
         )

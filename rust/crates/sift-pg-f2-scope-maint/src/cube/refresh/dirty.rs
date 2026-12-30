@@ -31,7 +31,7 @@ pub(super) fn pass_list(
             let mut v = v_init;
             while v != 0 {
                 let g = (w as u32) * 64 + v.trailing_zeros();
-                *all.add(n) = g;
+                all.add(n).write(g);
                 n += 1;
                 v &= v - 1;
             }
@@ -121,9 +121,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
         if status.is_ok() {
             for (k, hit_k) in hits.iter().enumerate().take(ndirty as usize) {
                 let dk = dirty.add(k);
-                keys.push((*dk).key);
+                keys.push((&*dk).key);
                 let (hk, nhk): (*const u32, u32) = if !held.is_null() {
-                    let (o0, o1) = (*held_off.add(k) as usize, *held_off.add(k + 1) as usize);
+                    let (o0, o1) = (
+                        sift_pg_base::guard::opt_slice(held_off, ndirty as usize + 1)[k] as usize,
+                        sift_pg_base::guard::opt_slice(held_off, ndirty as usize + 1)[k + 1]
+                            as usize,
+                    );
                     (held.add(o0).cast_const(), (o1 - o0) as u32)
                 } else {
                     (ptr::null(), 0)
@@ -247,7 +251,7 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_member(
             if !more {
                 break;
             }
-            *c.hit.add(ord as usize) = true;
+            c.hit.add(ord as usize).write(true);
         }
     }
 }
@@ -287,7 +291,7 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_fallback(
                     c.err = Some(e);
                     return false;
                 }
-                *c.hit.add(ord as usize) = true;
+                c.hit.add(ord as usize).write(true);
             }
         }
         true
@@ -354,8 +358,12 @@ unsafe fn retire_parts(
             sift_f2a_phase_visit_refresh(6);
             old.hdr.nparts as usize
         };
-        let mut ix: Vec<(u64, usize)> =
-            (0..nparts).map(|p| ((*parts.add(p)).part_gen, p)).collect();
+        let parts = sift_pg_base::guard::opt_slice_mut(parts, nparts);
+        let mut ix: Vec<_> = parts
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.part_gen, i))
+            .collect();
         sift_host::sort::sort_unstable_by_key(&mut ix[..], |&(g, _)| g);
         for &pgen in opt_slice(swap.old_gens, swap.nold as usize) {
             let pos = ix.partition_point(|&(g, _)| g < pgen);
@@ -364,7 +372,7 @@ unsafe fn retire_parts(
                 return Err(crate::err_of(SiftStatus::ErrInvariant, &msg));
             }
             for &(_, idx) in ix[pos..].iter().take_while(|&&(g, _)| g == pgen) {
-                (*parts.add(idx)).part_gen = 0;
+                parts[idx].part_gen = 0;
             }
         }
         Ok(())
@@ -422,9 +430,11 @@ pub(super) unsafe fn prepare_part_swap(
                         hi: pe.base_granule_idx + pe.ngranules,
                     });
                     if !part_ids.is_null() {
-                        let pid = *part_ids.add(p as usize);
+                        let pid =
+                            sift_pg_base::guard::opt_slice(part_ids, oldr.hdr.nparts as usize)
+                                [p as usize];
                         if pid != 0 {
-                            *dirty_part_ids.add(ndirty_part_ids as usize) = pid;
+                            dirty_part_ids.add(ndirty_part_ids as usize).write(pid);
                             ndirty_part_ids += 1;
                         }
                     }
@@ -436,20 +446,22 @@ pub(super) unsafe fn prepare_part_swap(
         let mut total64 = oldr.hdr.total_granules;
         for add in opt_slice(swr.added, swr.nadded as usize) {
             if !part_ids.is_null() {
-                *part_ids.add(nparts as usize) = add.part_id;
+                part_ids.add(nparts as usize).write(add.part_id);
                 if add.part_id != 0 {
-                    *dirty_part_ids.add(ndirty_part_ids as usize) = add.part_id;
+                    dirty_part_ids
+                        .add(ndirty_part_ids as usize)
+                        .write(add.part_id);
                     ndirty_part_ids += 1;
                 }
             }
             if !part_phys_first.is_null() {
-                *part_phys_first.add(nparts as usize) = add.phys_first;
+                part_phys_first.add(nparts as usize).write(add.phys_first);
             }
-            *parts.add(nparts as usize) = SiftScopePartMapEntryC {
+            parts.add(nparts as usize).write(SiftScopePartMapEntryC {
                 part_gen: add.part_gen,
                 base_granule_idx: total64 as u32,
                 ngranules: add.ngranules,
-            };
+            });
             nparts += 1;
             total64 += u64::from(add.ngranules);
             if add.part_gen > max_part_gen {

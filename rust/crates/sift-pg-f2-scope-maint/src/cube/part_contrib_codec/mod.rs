@@ -101,11 +101,12 @@ pub unsafe fn sift_pcontrib_free_excl(ex: *mut *mut SiftKeyExclC) {
         let p = *ex;
         if !p.is_null() {
             *ex = ptr::null_mut();
+            let excl = &mut *p;
             crate::f2::cube::free_excl_tables(
-                &mut (*p).all,
+                &mut excl.all,
                 None,
-                &mut (*p).months,
-                &mut (*p).days,
+                &mut excl.months,
+                &mut excl.days,
                 p.cast(),
             );
         }
@@ -185,7 +186,11 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
         let mut hdr = SiftScopePartContribBlobHdrC::default();
         let mut bounds = SiftScopePartContribBoundsC::default();
         let has_bounds = fill_bounds(months, days, &mut bounds);
-        let has_days = if days.is_null() { false } else { (*days).n > 0 };
+        let has_days = if days.is_null() {
+            false
+        } else {
+            (&*days).n > 0
+        };
         let day_mask = if has_days && has_bounds && bounds.min_day <= bounds.max_day {
             let dr = &*days;
             let slice = sift_pg_base::guard::opt_slice(dr.e, dr.n.max(0) as usize);
@@ -258,7 +263,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
         let has_excl = if excl_all.is_null() {
             false
         } else {
-            (*excl_all).row_count > 0
+            (&*excl_all).row_count > 0
         };
         let hdr_pos = crate::c::sift_host_stringinfo_len(out.cast()) as usize;
         si_append(out, &buf)?;
@@ -485,7 +490,7 @@ unsafe fn fold_months_blob(
     nmonths: u32,
     shape: SiftScopeShapeC,
     months: *mut SiftScopeMonthTableC,
-    all_out: *mut SiftScopeCubeAccC,
+    mut all_out: Option<&mut SiftScopeCubeAccC>,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         crate::f2::cube::native_v3_read::for_each_month_blob_entry(p, nmonths, |mid, slice| {
@@ -495,8 +500,8 @@ unsafe fn fold_months_blob(
                 return Ok(false);
             }
             let mut res: Result<(), sift_host::SiftError> = Ok(());
-            if !all_out.is_null() {
-                res = scube_merge_inner(all_out, &mc, ptr::null());
+            if let Some(all) = all_out.as_deref_mut() {
+                res = scube_merge_inner(all, &mc, ptr::null());
             }
             if res.is_ok() && !months.is_null() {
                 res = sift_rs_f2a_smonth_merge_cube(months, shape, mid, &mc, ptr::null());

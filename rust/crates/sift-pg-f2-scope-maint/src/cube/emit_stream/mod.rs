@@ -71,11 +71,12 @@ pub(crate) unsafe fn key_excl_free(e: &mut *mut SiftKeyExclC) {
     let p = *e;
     if !p.is_null() {
         unsafe {
+            let excl = &mut *p;
             crate::f2::cube::free_excl_tables(
-                &mut (*p).all,
-                Some(&mut (*p).years),
-                &mut (*p).months,
-                &mut (*p).days,
+                &mut excl.all,
+                Some(&mut excl.years),
+                &mut excl.months,
+                &mut excl.days,
                 p.cast(),
             );
             *e = ptr::null_mut();
@@ -282,7 +283,7 @@ pub unsafe fn sift_rs_f2a_scpool_stream_and_close(
     }
 }
 unsafe fn stream_and_close_pool(
-    out: *mut SiftScopeWriteC,
+    out: &mut SiftScopeWriteC,
     p: *mut SiftScopePoolC,
     flag: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -357,15 +358,15 @@ pub unsafe fn sift_emit_stream_opt(st: *mut SiftEmitStreamState) -> *mut SiftOpt
     if st.is_null() {
         ptr::null_mut()
     } else {
-        unsafe { (*st).opt }
+        unsafe { (&*st).opt }
     }
 }
 pub unsafe fn sift_emit_stream_is_shard(st: *const SiftEmitStreamState) -> bool {
-    !st.is_null() && unsafe { (*st).shard_mode }
+    !st.is_null() && unsafe { (&*st).shard_mode }
 }
 pub unsafe fn sift_emit_stream_set_opt(st: *mut SiftEmitStreamState, opt: *mut SiftOptWritersC) {
     if !st.is_null() {
-        unsafe { (*st).opt = opt };
+        unsafe { (&mut *st).opt = opt };
     }
 }
 impl Drop for SiftEmitStreamState {

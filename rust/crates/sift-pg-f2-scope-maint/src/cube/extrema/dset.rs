@@ -174,11 +174,17 @@ pub(crate) fn leaf_merge(
 pub(crate) fn leaf_at(a: &SiftScopeCubeAccC, m: u32) -> SiftScopeLeafAggC {
     unsafe {
         if !mm_any(a.null_leaves) {
-            return *a.leaf.add(m as usize);
+            return sift_pg_base::guard::opt_slice(
+                a.leaf,
+                (u32::from(a.shape.nmeas) - mm_popcount(a.null_leaves)) as usize,
+            )[m as usize];
         }
         if !mm_test(a.null_leaves, m) {
             let slot = m - mm_popcount_below(a.null_leaves, m);
-            return *a.leaf.add(slot as usize);
+            return sift_pg_base::guard::opt_slice(
+                a.leaf,
+                (u32::from(a.shape.nmeas) - mm_popcount(a.null_leaves)) as usize,
+            )[slot as usize];
         }
         SiftScopeLeafAggC {
             zflags: leaf_flags(&a.shape, m),
@@ -208,7 +214,9 @@ pub(crate) fn dim_key_checked(
                 "scope cube: dictionary code outside its part dictionary",
             ));
         }
-        Ok(i64::from(*dm.add(v as usize)))
+        Ok(i64::from(
+            sift_pg_base::guard::opt_slice(dm, mref.nmap[d as usize] as usize)[v as usize],
+        ))
     }
 }
 

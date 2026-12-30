@@ -1,29 +1,29 @@
 use super::*;
-unsafe fn emit_sec_with(
-    out: *mut SiftScopeWriteC,
+pub(super) unsafe fn emit_sec_with(
+    out: &mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,
     nsec: &mut u32,
     tag: u16,
-    body: impl FnOnce() -> Result<(), sift_host::SiftError>,
+    body: impl FnOnce(&mut SiftScopeWriteC, u64) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut s = 0u64;
         sift_rs_f2a_emit_begin_section(out, dir, nsec, tag, &mut s)?;
-        body()?;
+        body(out, s)?;
         sift_emit_end_section(out, dir, nsec, s);
         Ok(())
     }
 }
 unsafe fn emit_stream_sec(
-    out: *mut SiftScopeWriteC,
+    out: &mut SiftScopeWriteC,
     dir: *mut SiftScopeSecEntryC,
     nsec: &mut u32,
     tag: u16,
     sec: *const SiftScopeSectionC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        emit_sec_with(out, dir, nsec, tag, || {
-            sift_rs_f2a_scope_stream_range(out, sec, 0, (*sec).len)
+        emit_sec_with(out, dir, nsec, tag, |out, _| {
+            sift_rs_f2a_scope_stream_range(out, sec, 0, (&*sec).len)
         })
     }
 }
@@ -89,7 +89,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
                 return st;
             }
             hr.flags |= flag;
-            let st = emit_sec_with(out, dir, nsec, tag, || {
+            let st = emit_sec_with(&mut *out, dir, nsec, tag, |out, _| {
                 sift_f2a_scope_write(out, buf.data.cast(), buf.len as u64)
             });
             buf.len = 0;
@@ -177,18 +177,24 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         }
         sift_emit_end_section(out, dir, nsec, s);
         if (hr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && emr.entity_month.len > 0 {
-            emit_stream_sec(out, dir, nsec, SEC_SCOPE_ENTITY_MONTH, &emr.entity_month)?;
+            emit_stream_sec(
+                &mut *out,
+                dir,
+                nsec,
+                SEC_SCOPE_ENTITY_MONTH,
+                &emr.entity_month,
+            )?;
         }
         if emr.route_parts.len > 0 && !emr.route_merge {
-            emit_sec_with(out, dir, nsec, SEC_SCOPE_ENT_ROUTE, || {
+            emit_sec_with(&mut *out, dir, nsec, SEC_SCOPE_ENT_ROUTE, |out, _| {
                 sift_rs_f2a_ent_route_write_parts(out, &emr.route_parts, hr.max_part_gen)
             })
         } else if emr.route_nunion > 0 {
-            emit_sec_with(out, dir, nsec, SEC_SCOPE_ENT_ROUTE, || {
+            emit_sec_with(&mut *out, dir, nsec, SEC_SCOPE_ENT_ROUTE, |out, _| {
                 sift_rs_f2a_ent_route_union(out, emr.route_union, emr.route_nunion, hr.max_part_gen)
             })
         } else if emr.route_merge {
-            emit_sec_with(out, dir, nsec, SEC_SCOPE_ENT_ROUTE, || {
+            emit_sec_with(&mut *out, dir, nsec, SEC_SCOPE_ENT_ROUTE, |out, _| {
                 sift_rs_f2a_ent_route_delta_merge(
                     out,
                     &emr.route_a,
@@ -199,22 +205,28 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
                 )
             })
         } else if emr.route_len > 0 {
-            emit_sec_with(out, dir, nsec, SEC_SCOPE_ENT_ROUTE, || {
+            emit_sec_with(&mut *out, dir, nsec, SEC_SCOPE_ENT_ROUTE, |out, _| {
                 sift_f2a_scope_write(out, emr.route.cast(), emr.route_len)
             })
         } else {
             Ok(())
         }?;
         if emr.pair_ckpt_v2.len > 0 {
-            emit_stream_sec(out, dir, nsec, SEC_SCOPE_PAIR_CKPT_V2, &emr.pair_ckpt_v2)?;
+            emit_stream_sec(
+                &mut *out,
+                dir,
+                nsec,
+                SEC_SCOPE_PAIR_CKPT_V2,
+                &emr.pair_ckpt_v2,
+            )?;
         } else if !emr.pairs.is_null() {
-            emit_sec_with(out, dir, nsec, SEC_SCOPE_PAIR_CKPT_V2, || {
+            emit_sec_with(&mut *out, dir, nsec, SEC_SCOPE_PAIR_CKPT_V2, |out, _| {
                 sift_rs_f2a_pck2_write_pairs(out, emr.pairs)
             })?;
         }
         if emr.member_postings.len > 0 {
             emit_stream_sec(
-                out,
+                &mut *out,
                 dir,
                 nsec,
                 SEC_SCOPE_MEMBER_POSTINGS,
@@ -230,32 +242,38 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
                     ptr::from_ref(&emr.part_contrib),
                 )?;
             } else {
-                emit_stream_sec(out, dir, nsec, SEC_SCOPE_PART_CONTRIB, &emr.part_contrib)?;
+                emit_stream_sec(
+                    &mut *out,
+                    dir,
+                    nsec,
+                    SEC_SCOPE_PART_CONTRIB,
+                    &emr.part_contrib,
+                )?;
             }
         }
         if !emr.absorbed.is_null() {
             let ab = &*emr.absorbed;
             if ab.nentries > 0 || ab.seen != 0 {
-                emit_sec_with(out, dir, nsec, SEC_SCOPE_ABSORBED, || {
+                emit_sec_with(&mut *out, dir, nsec, SEC_SCOPE_ABSORBED, |out, _| {
                     sift_rs_f2a_scope_absorbed_write(out, emr.absorbed)
                 })?;
             }
         }
         if emr.list_cube.len > 0 {
-            emit_stream_sec(out, dir, nsec, SEC_SCOPE_LIST_CUBE, &emr.list_cube)?;
+            emit_stream_sec(&mut *out, dir, nsec, SEC_SCOPE_LIST_CUBE, &emr.list_cube)?;
         }
         if !l1_dayindex.is_empty() && l1_dayindex.len() == (nnodes as usize) {
             let encoded = sift_f2_cube::l1_dayindex::encode_l1_dayindex(l1_dayindex, 0);
             emit_sec_with(
-                out,
+                &mut *out,
                 dir,
                 nsec,
                 crate::f2::consts::SEC_SCOPE_L1_DAYINDEX,
-                || sift_f2a_scope_write(out, encoded.as_ptr().cast(), encoded.len() as u64),
+                |out, _| sift_f2a_scope_write(out, encoded.as_ptr().cast(), encoded.len() as u64),
             )?;
         }
         if !opt.is_null() {
-            let is_v2 = (*opt).v2;
+            let is_v2 = (&*opt).v2;
             if is_v2 {
                 sift_f2a_opt_writers_emit_v2(opt, out, dir, nsec)?;
             } else {
@@ -270,7 +288,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             }
         }
         sift_f2a_scope_write_pad(out)?;
-        let (nsc, dir_off) = (*nsec, (*out).len);
+        let (nsc, dir_off) = (*nsec, crate::cube::abi::sift_f2a_write_len(out));
         let tr = SiftScopeTrailerC {
             magic: SIFT_SMETA_META_MAGIC,
             nsec: nsc,

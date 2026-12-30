@@ -54,10 +54,12 @@ pub unsafe fn sift_rs_f2a_em_rehash(
             for i in 0..ar.n {
                 let h = &*em_slot_at(ar, i).cast::<EmSlotHdrC>();
                 let mut at = em_hash(&h.k) & mask;
-                while *ar.ht.add(at as usize) != 0 {
+                while sift_pg_base::guard::opt_slice_mut(ar.ht, ar.ht_cap as usize)[at as usize]
+                    != 0
+                {
                     at = (at + 1) & mask;
                 }
-                *ar.ht.add(at as usize) = i + 1;
+                ar.ht.add(at as usize).write(i + 1);
             }
         }
         Ok(())

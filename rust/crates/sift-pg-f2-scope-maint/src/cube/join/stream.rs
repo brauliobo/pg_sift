@@ -7,8 +7,7 @@ unsafe fn coalesce_run(
     ns: &[NodeSrc],
     start: usize,
     src: &[SiftJoinSrcC],
-    ref_fn: *const c_void,
-    ref_arg: *mut c_void,
+    remap: Option<&RefMapper<'_>>,
     cur: &mut NodeLoaded,
     next: &mut NodeLoaded,
     out: &mut SiftKeyNodeRecC,
@@ -122,8 +121,7 @@ unsafe fn coalesce_run(
                         &ns[k + 1],
                         &src[ns[k + 1].origin as usize],
                         true,
-                        ref_fn,
-                        ref_arg,
+                        remap,
                     );
                     if !status.is_ok() {
                         break;
@@ -227,6 +225,12 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_join(0);
+        let map = |rf| {
+            let mut mapped = rf;
+            sift_f2a_join_call_ref_fn(ref_fn, ref_arg, rf, &mut mapped)?;
+            Ok(mapped)
+        };
+        let remap = (!ref_fn.is_null()).then_some(&map as &RefMapper<'_>);
         *emitted_out = false;
         let mut spec_shape: SiftScopeShapeC = FromZeros::new_zeroed();
         let (mut spec_flags, mut spec_time_leaf, mut spec_meta_epoch) = (0u32, -1i16, 0u64);
@@ -248,7 +252,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
         let mut cap = 1usize;
         for s in src {
             if !s.root.is_null() {
-                cap += (*s.root).l1_count as usize;
+                cap += (&*s.root).l1_count as usize;
             }
         }
         let mut ns: Vec<NodeSrc> = Vec::with_capacity(cap);
@@ -258,14 +262,18 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             }
             let rr = &*s.root;
             for i in 0..rr.l1_count {
-                let is_dirty = !s.dirty_node.is_null() && { *s.dirty_node.add(i as usize) };
+                let is_dirty = !s.dirty_node.is_null() && {
+                    sift_pg_base::guard::opt_slice(s.dirty_node, (rr.l1_count) as usize)[i as usize]
+                };
                 if is_dirty {
                     continue;
                 }
                 let mut stored = SiftScopeL1NodeC::default();
                 sift_f2a_scope_node_at(s.meta, rr.l1_first + i, &mut stored)?;
                 let nd = if !s.patched_nodes.is_null() {
-                    let pn = &*s.patched_nodes.add(i as usize);
+                    let pn =
+                        &sift_pg_base::guard::opt_slice(s.patched_nodes, (rr.l1_count) as usize)
+                            [i as usize];
                     if !pn.block.is_null() { pn.node } else { stored }
                 } else {
                     stored
@@ -364,13 +372,16 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             }
             let s = &src[ns[i].origin as usize];
             let patched = !s.patched_nodes.is_null() && {
-                !(*s.patched_nodes.add(ns[i].idx as usize)).block.is_null()
+                !sift_pg_base::guard::opt_slice(s.patched_nodes, (&*s.root).l1_count as usize)
+                    [ns[i].idx as usize]
+                    .block
+                    .is_null()
             };
             if next.valid {
                 core::mem::swap(&mut cur, &mut next);
                 next.valid = false;
             } else {
-                status = load_node(&mut cur, &ns[i], s, false, ref_fn, ref_arg);
+                status = load_node(&mut cur, &ns[i], s, false, remap);
                 if !status.is_ok() {
                     break;
                 }
@@ -394,7 +405,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                     &ns[i + 1].nd,
                 );
             if can_coal || bloom_start {
-                status = ensure_refs(&mut cur, &ns[i], s, ref_fn, ref_arg);
+                status = ensure_refs(&mut cur, &ns[i], s, remap);
                 if !status.is_ok() {
                     break;
                 }
@@ -403,8 +414,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                     &ns[i + 1],
                     &src[ns[i + 1].origin as usize],
                     true,
-                    ref_fn,
-                    ref_arg,
+                    remap,
                 );
                 if !status.is_ok() {
                     break;
@@ -440,8 +450,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                     &ns,
                     i,
                     src,
-                    ref_fn,
-                    ref_arg,
+                    remap,
                     &mut cur,
                     &mut next,
                     nr,
@@ -461,8 +470,8 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                     status = sift_rs_f2a_scope_l1_base(ns[i].meta, &ns[i].nd, &mut nr.block_off);
                     nr.from = ns[i].meta.cast::<c_void>();
                 }
-                if status.is_ok() && src_needs_ref_rewrite(s, &ns[i].nd, ref_fn) {
-                    status = ensure_refs(&mut cur, &ns[i], s, ref_fn, ref_arg);
+                if status.is_ok() && src_needs_ref_rewrite(s, &ns[i].nd, remap.is_some()) {
+                    status = ensure_refs(&mut cur, &ns[i], s, remap);
                     if status.is_ok() {
                         status = rewrite_node_refs_buf(nr, cur.blk, cur.blk_len, &cur.refs);
                     }
@@ -499,9 +508,9 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
         }
         if status.is_ok() && !rec.excl.is_null() {
             status = sift_rs_f2a_syear_from_months(
-                &mut (*rec.excl).years,
+                &mut (&mut *rec.excl).years,
                 spec_shape,
-                &(*rec.excl).months,
+                &(&*rec.excl).months,
             );
         }
         if status.is_ok() {

@@ -373,7 +373,7 @@ pub(super) unsafe fn finish_topk_section(
         let start = super::finish::begin_sec(s, SEC_SCOPE_TOPK)?;
         let flags: u32;
         if s.raw_topk {
-            stream_and_close_pool(out, &mut s.topk_pool, &mut s.has_topk_pool)?;
+            stream_and_close_pool(&mut *out, &mut s.topk_pool, &mut s.has_topk_pool)?;
             flags = 0;
         } else if s.topk_dir.is_empty() {
             let mut packed = false;
@@ -393,7 +393,7 @@ pub(super) unsafe fn finish_topk_section(
                 raw_off: s.topk_raw,
                 stored_off: stored_end,
             });
-            stream_and_close_pool(out, &mut s.topk_pool, &mut s.has_topk_pool)?;
+            stream_and_close_pool(&mut *out, &mut s.topk_pool, &mut s.has_topk_pool)?;
             if s.topk_raw <= u64::from(u32::MAX) && stored_end <= u64::from(u32::MAX) {
                 let small: Vec<SiftScopeTopKBlockC> = s
                     .topk_dir

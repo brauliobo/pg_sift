@@ -9,7 +9,14 @@ pub unsafe fn sift_rs_f2a_sbld_emit(
         let em_pool = crate::f2::cube::palloc_in(v.run_cx, size_of::<SiftScopePoolC>(), true)
             .cast::<SiftScopePoolC>();
         let (mut st, mut em_pool_inited) = (ptr::null_mut(), false);
-        let res = build_end_emit(b, out, output, &mut st, em_pool, &mut em_pool_inited);
+        let res = build_end_emit(
+            b,
+            core::ptr::NonNull::new(out),
+            core::ptr::NonNull::new(output),
+            &mut st,
+            em_pool,
+            &mut em_pool_inited,
+        );
         if res.is_ok() {
             if em_pool_inited {
                 sift_scpool_close(em_pool);
@@ -41,8 +48,8 @@ pub unsafe fn sift_rs_f2a_scope_build_end(
             sift_rs_f2a_sbld_runs_end(b, out)?;
         }
         let pb = *v.pool_budget_ptr;
-        if !pb.is_null() && (*pb).live_cx == v.mcxt {
-            (*pb).live_cx = ptr::null_mut();
+        if !pb.is_null() && (&*pb).live_cx == v.mcxt {
+            (&mut *pb).live_cx = ptr::null_mut();
         }
         sift_f2a_bld_mem_end(b);
         sift_f2a_bld_stats_copy(b, stats);

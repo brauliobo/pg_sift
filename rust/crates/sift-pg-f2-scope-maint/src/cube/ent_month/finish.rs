@@ -36,7 +36,7 @@ pub unsafe fn sift_rs_f2a_em_get(
         let h64 = em_hash64(&k);
         let mut at = ((h64 ^ (h64 >> 32)) as u32) & (ar.ht_cap - 1);
         loop {
-            let entry = *ar.ht.add(at as usize);
+            let entry = sift_pg_base::guard::opt_slice_mut(ar.ht, ar.ht_cap as usize)[at as usize];
             if entry == 0 {
                 break;
             }
@@ -168,15 +168,14 @@ pub unsafe fn sift_rs_f2a_em_get(
         set_slot_dim_slot(h, ar.n);
         if !ar.slot_dims.is_null() {
             let ds = em_slot_dims(ar, ar.n);
-            sift_pg_base::guard::opt_slice_mut(ds, ar.ndim_all as usize)
-                .fill_with(sift_pg_base::zero::FromZeros::new_zeroed);
+            sift_pg_base::zero::zero_slice(ds, ar.ndim_all as usize);
             sift_scube_dim_init_arr(&ar.shape, ds);
         }
         ar.n += 1;
         if u64::from(ar.n) * 2 > u64::from(ar.ht_cap) {
             sift_rs_f2a_em_rehash(a, ar.ht_cap * 2)?;
         } else {
-            *ar.ht.add(at as usize) = ar.n;
+            ar.ht.add(at as usize).write(ar.n);
         }
         ar.last_key = k;
         ar.last_idx = ar.n - 1;
@@ -291,12 +290,14 @@ pub(crate) unsafe fn sift_rs_f2a_em_add_row_map(
             Err(e) => return Err(e),
         }
         let ri = row as usize;
-        let month_id =
-            if !rr.time.is_null() && (rr.time_null.is_null() || { *rr.time_null.add(ri) == 0 }) {
-                scope_month_of(*rr.time.add(ri))
-            } else {
-                SIFT_SCOPE_NO_MONTH
-            };
+        let month_id = if !rr.time.is_null()
+            && (rr.time_null.is_null() || {
+                sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[ri] == 0
+            }) {
+            scope_month_of(sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[ri])
+        } else {
+            SIFT_SCOPE_NO_MONTH
+        };
         let k = EmKeyC {
             entity_id,
             part_id: ar.cur_part_id,
@@ -387,7 +388,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_fold_granule(
             }
         }
         if !gcr.all.is_null() {
-            if (*gcr.all).row_count > 0 {
+            if (&*gcr.all).row_count > 0 {
                 return sift_rs_f2a_em_add_cube_map(
                     a,
                     entity_id,
@@ -437,10 +438,8 @@ pub unsafe fn sift_rs_f2a_em_finish(
             return Ok(());
         }
         if !ar.drop_part_id && ar.nparts_seen >= 2 && ar.max_entries != u32::MAX {
-            let raw_entries = u64::from(ar.n)
-                + (0..(ar.nruns as usize))
-                    .map(|r| ar.runs[r].n)
-                    .sum::<u64>();
+            let raw_entries =
+                u64::from(ar.n) + (0..(ar.nruns as usize)).map(|r| ar.runs[r].n).sum::<u64>();
             if raw_entries > u64::from(ar.max_entries)
                 || sift_em_hll_estimate(ar.hll.as_ptr()) > f64::from(ar.max_entries) * 0.85
             {

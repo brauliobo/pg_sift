@@ -29,10 +29,10 @@ unsafe fn alloc_read_pair<A, B>(
         *out_a = palloc((n_a.max(1) as usize) * size_of::<A>(), false).cast::<A>();
         *out_b = palloc((n_b.max(1) as usize) * size_of::<B>(), false).cast::<B>();
         if a_bytes > 0 {
-            sift_f2a_bytes_read(sec, off, a_bytes, (*out_a).cast())?;
+            sift_f2a_bytes_read(sec, off, a_bytes, out_a.cast())?;
         }
         if b_bytes > 0 {
-            return sift_f2a_bytes_read(sec, off + a_bytes, b_bytes, (*out_b).cast());
+            return sift_f2a_bytes_read(sec, off + a_bytes, b_bytes, out_b.cast());
         }
     }
     Ok(())
@@ -57,7 +57,7 @@ unsafe fn read_and_validate_pair<A, B>(
     Ok(())
 }
 unsafe fn write_hdr_and_pair<H, A, B>(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut crate::cube::abi::SiftScopeWriteC,
     hdr: &H,
     a: *const A,
     n_a: u64,
@@ -121,17 +121,16 @@ unsafe fn compact_kept<E: Copy, V>(
     entries: *mut E,
     nentries: u32,
     vals: *mut V,
-    keep: SiftKeepPartFnC,
-    arg: *mut c_void,
+    keep: impl Fn(u64) -> Result<bool, sift_host::SiftError>,
     get_meta: fn(&E) -> (u64, u64, u64),
     set_off: fn(&mut E, u64),
 ) -> Result<(u32, u64), sift_host::SiftError> {
     let (mut w, mut vw) = (0u32, 0u64);
     unsafe {
         for i in 0..nentries {
-            let mut e = *entries.add(i as usize);
+            let mut e = sift_pg_base::guard::opt_slice(entries, nentries as usize)[i as usize];
             let (part_gen, off, len) = get_meta(&e);
-            let ok = sift_f2a_call_keep_part(keep, arg, part_gen)?;
+            let ok = keep(part_gen)?;
             if !ok {
                 continue;
             }
@@ -140,7 +139,7 @@ unsafe fn compact_kept<E: Copy, V>(
             }
             set_off(&mut e, vw);
             vw += len;
-            *entries.add(w as usize) = e;
+            sift_pg_base::guard::opt_slice_mut(entries, nentries as usize)[w as usize] = e;
             w += 1;
         }
     }
@@ -149,7 +148,7 @@ unsafe fn compact_kept<E: Copy, V>(
 unsafe fn insert_entry_slot<E>(arr: &mut *mut E, n: &mut u32, at: u32, val: E) {
     let new_n = (*n + 1) as usize;
     unsafe {
-        *arr = repalloc_or_alloc((*arr).cast(), new_n * size_of::<E>()).cast::<E>();
+        *arr = repalloc_or_alloc(arr.cast(), new_n * size_of::<E>()).cast::<E>();
         let move_n = (*n - at) as usize;
         if move_n > 0 {
             let arr_ref = &*arr;
@@ -159,7 +158,7 @@ unsafe fn insert_entry_slot<E>(arr: &mut *mut E, n: &mut u32, at: u32, val: E) {
                 move_n,
             );
         }
-        *(*arr).add(at as usize) = val;
+        arr.add(at as usize).write(val);
         *n += 1;
     }
 }
@@ -222,7 +221,14 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_write(
             nentries: ar.nentries,
             nrows: ar.nrows,
         };
-        write_hdr_and_pair(out, &h, ar.ent, u64::from(ar.nentries), ar.rows, ar.nrows)?;
+        write_hdr_and_pair(
+            &mut *out,
+            &h,
+            ar.ent,
+            u64::from(ar.nentries),
+            ar.rows,
+            ar.nrows,
+        )?;
         let st = sift_f2a_scope_write_pad(out);
         if !st.is_ok() || ar.seen == 0 {
             return st;
@@ -234,7 +240,7 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_write(
             ncells: ar.ncells,
         };
         write_hdr_and_pair(
-            out,
+            &mut *out,
             &dh,
             ar.deltas,
             u64::from(ar.ndeltas),
@@ -357,12 +363,12 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_keep(
     unsafe {
         sift_f2a_phase_visit_row_delta(12);
         let ar = &mut *a;
+        let retain = |part_gen| sift_f2a_call_keep_part(keep, arg, part_gen);
         let (w, rw) = compact_kept(
             ar.ent,
             ar.nentries,
             ar.rows,
-            keep,
-            arg,
+            retain,
             |e| (e.part_gen, e.off, u64::from(e.n)),
             |e, off| e.off = off,
         )?;
@@ -372,8 +378,7 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_keep(
             ar.deltas,
             ar.ndeltas,
             ar.cells,
-            keep,
-            arg,
+            retain,
             |d| (d.part_gen, d.off, d.n),
             |d, off| d.off = off,
         )?;

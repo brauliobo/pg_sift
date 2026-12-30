@@ -60,8 +60,12 @@ unsafe fn direct_fold_l1_run(
                 )?;
             } else if !rr.time.is_null() {
                 for r in rstart..(rstart + rlen) {
-                    if (rr.time_null.is_null() || *rr.time_null.add(r as usize) == 0)
-                        && !sift_day_time_ok(*rr.time.add(r as usize))
+                    if (rr.time_null.is_null()
+                        || sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[r as usize]
+                            == 0)
+                        && !sift_day_time_ok(
+                            sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[r as usize],
+                        )
                     {
                         sift_rs_f2a_smonth_add_rows(
                             &mut kr.l1_months,
@@ -87,8 +91,11 @@ unsafe fn direct_fold_l1_run(
             if !rr.time.is_null() {
                 let arr = kr.narrivals;
                 for r in rstart..(rstart + rlen) {
-                    if rr.time_null.is_null() || *rr.time_null.add(r as usize) == 0 {
-                        let ts = *rr.time.add(r as usize);
+                    if rr.time_null.is_null()
+                        || sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[r as usize]
+                            == 0
+                    {
+                        let ts = sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[r as usize];
                         sift_rs_f2a_mmap_add(&mut kr.mmap, scope_month_of(ts), arr)?;
                     }
                 }
@@ -98,16 +105,10 @@ unsafe fn direct_fold_l1_run(
     }
 }
 #[inline]
-unsafe fn sel_run_at(
-    runs: *const SiftMemberRunC,
-    sel: *const u32,
-    i: usize,
-    excl: u16,
-) -> SiftMemberRunC {
-    unsafe {
-        let s = *sel.add(i);
-        if !runs.is_null() {
-            *runs.add(s as usize)
+fn sel_run_at(runs: &[SiftMemberRunC], s: u32, excl: u16) -> SiftMemberRunC {
+    {
+        if !runs.is_empty() {
+            runs[s as usize]
         } else {
             SiftMemberRunC {
                 start: s as u16,
@@ -125,14 +126,14 @@ unsafe fn member_rows(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_bld_phase_visit(6);
-        let group = (*m).head >> 31;
+        let group = m.head >> 31;
         let mut n = 0usize;
         loop {
-            let head = (*m).head;
-            *sel.add(n) = (head & (i32::MAX as u64)) as u32;
+            let head = m.head;
+            sel.add(n).write((head & (i32::MAX as u64)) as u32);
             n += 1;
             sift_rs_f2a_sbld_member_next(m)?;
-            if ((*m).head >> 31) != group || n >= SIFT_GRANULE_ROWS {
+            if (m.head >> 31) != group || n >= SIFT_GRANULE_ROWS {
                 break;
             }
         }
@@ -157,8 +158,10 @@ fn offer_run_topk(
         let end = start + u32::from(rn.len);
         for r in start..end {
             let ri = r as usize;
-            if rows.time_null.is_null() || *rows.time_null.add(ri) == 0 {
-                let ts = *rows.time.add(ri);
+            if rows.time_null.is_null()
+                || sift_pg_base::guard::opt_slice(rows.time_null, rows.n as usize)[ri] == 0
+            {
+                let ts = sift_pg_base::guard::opt_slice(rows.time, rows.n as usize)[ri];
                 if sift_topk_wants(k.ring, ts) {
                     sift_topk_offer_excl(k.ring, ts, gidx, r, excl);
                 }
@@ -228,7 +231,7 @@ unsafe fn cut_apply_excl_run(
     gidx: u32,
     rn: &SiftMemberRunC,
     folds: *mut SiftMemberFoldC,
-    seen: *mut u32,
+    seen: &mut [u32],
     pgen: u32,
     dual: bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -236,13 +239,13 @@ unsafe fn cut_apply_excl_run(
         let keep_dual = dual && (sp.flags & SIFT_SMETA_NULL_FILTERED) == 0;
         if !folds.is_null() {
             let uid = usize::from(rn.uid);
-            if *seen.add(uid) != pgen {
-                *seen.add(uid) = pgen;
+            if seen[uid] != pgen {
+                seen[uid] = pgen;
                 let mf = folds.add(uid);
                 fold_member_cube(b, k, mf, true, ptr::null_mut())?;
                 if keep_dual {
-                    let coded = !(*k).members_unknown;
-                    sift_rs_f2a_sbld_member_note(k, (*mf).member, coded)?;
+                    let coded = !(&*k).members_unknown;
+                    sift_rs_f2a_sbld_member_note(k, (&*mf).member, coded)?;
                 }
             }
             if keep_dual {
@@ -252,8 +255,8 @@ unsafe fn cut_apply_excl_run(
         }
         sift_rs_f2a_sbld_cut_excl_rows(b, k, rows, map, u32::from(rn.start), u32::from(rn.len))?;
         if keep_dual {
-            let mem = *(*rows).member.add(usize::from(rn.start));
-            let coded = !(*k).members_unknown;
+            let mem = *(&*rows).member.add(usize::from(rn.start));
+            let coded = !(&*k).members_unknown;
             sift_rs_f2a_sbld_member_note(k, mem, coded)?;
             offer_run_topk(v, sp, &mut *(k), &*rows, gidx, rn, true);
         }
@@ -313,7 +316,7 @@ pub(super) unsafe fn granule_cut(
         if rows.n == 0 {
             return Ok(());
         }
-        *v.stats_core.add(ST_ROW_DECODES) += 1;
+        sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_ROW_DECODES] += 1;
         if sbld_mpost_want(v, gidx)
             && (sp.flags & SIFT_SMETA_CLUSTERED_PP) == 0
             && !(h.member.has_min_max && h.member.nnull == 0 && h.member.min == h.member.max)
@@ -363,25 +366,34 @@ pub(super) unsafe fn granule_cut(
         };
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         while status.is_ok() && r < rows.n {
-            if !rows.member_null.is_null() && *rows.member_null.add(r as usize) != 0 {
+            if !rows.member_null.is_null()
+                && sift_pg_base::guard::opt_slice(rows.member_null, rows.n as usize)[r as usize]
+                    != 0
+            {
                 r += 1;
                 continue;
             }
-            let excl = !rows.excluded.is_null() && *rows.excluded.add(r as usize) != 0;
+            let excl = !rows.excluded.is_null()
+                && sift_pg_base::guard::opt_slice(rows.excluded, rows.n as usize)[r as usize] != 0;
             if excl && !dual {
                 r += 1;
                 continue;
             }
             let start = r;
-            let m = *rows.member.add(r as usize);
+            let m = sift_pg_base::guard::opt_slice(rows.member, rows.n as usize)[r as usize];
             let mut len = 1u32;
             while r + len < rows.n {
                 let ri = (r + len) as usize;
-                if !rows.member_null.is_null() && *rows.member_null.add(ri) != 0 {
+                if !rows.member_null.is_null()
+                    && sift_pg_base::guard::opt_slice(rows.member_null, rows.n as usize)[ri] != 0
+                {
                     break;
                 }
-                let e2 = !rows.excluded.is_null() && *rows.excluded.add(ri) != 0;
-                if e2 != excl || *rows.member.add(ri) != m {
+                let e2 = !rows.excluded.is_null()
+                    && sift_pg_base::guard::opt_slice(rows.excluded, rows.n as usize)[ri] != 0;
+                if e2 != excl
+                    || sift_pg_base::guard::opt_slice(rows.member, rows.n as usize)[ri] != m
+                {
                     break;
                 }
                 len += 1;
@@ -505,6 +517,8 @@ pub(super) unsafe fn granule_cut(
                     .cast::<u32>();
             }
         }
+        let seen = sift_pg_base::guard::opt_slice_mut(seen, mset.nuniq as usize);
+        let runs = sift_pg_base::guard::opt_slice(mset.runs, mset.nruns as usize);
         while status.is_ok() && mset.head != u64::MAX {
             let ord = (mset.head >> 32) as u32;
             let k = match sbld_prepare_key(b, ord) {
@@ -527,12 +541,12 @@ pub(super) unsafe fn granule_cut(
                     if !status.is_ok() {
                         break;
                     }
-                    status = key_ensure_l1_excl(v, sp, k);
+                    status = ensure_l1_excl(v, sp, k);
                     if !status.is_ok() {
                         break;
                     }
-                    for i in 0..(nruns as usize) {
-                        let rn = sel_run_at(mset.runs, sel, i, 1);
+                    for &s in sift_pg_base::guard::opt_slice(sel, nruns as usize) {
+                        let rn = sel_run_at(runs, s, 1);
                         status = cut_apply_excl_run(
                             b, v, sp, k, rows, map, gidx, &rn, folds, seen, pgen, dual,
                         );
@@ -565,7 +579,7 @@ pub(super) unsafe fn granule_cut(
             let sel_s = sift_pg_base::guard::opt_slice(sel, nruns as usize);
             for i in 0..(nruns as usize) {
                 nkey_inc += if !mset.runs.is_null() {
-                    u32::from((*mset.runs.add(sel_s[i] as usize)).len)
+                    u32::from(runs[sel_s[i] as usize].len)
                 } else {
                     1
                 };
@@ -588,13 +602,13 @@ pub(super) unsafe fn granule_cut(
                 }
             }
             loop {
-                for i in 0..(nruns as usize) {
-                    let rn = sel_run_at(mset.runs, sel, i, 0);
+                for &s in sift_pg_base::guard::opt_slice(sel, nruns as usize) {
+                    let rn = sel_run_at(runs, s, 0);
                     let rn = &rn;
                     if fold_members {
                         let uid = usize::from(rn.uid);
-                        if *seen.add(uid) != pgen {
-                            *seen.add(uid) = pgen;
+                        if seen[uid] != pgen {
+                            seen[uid] = pgen;
                             let mf = folds.add(uid);
                             status = fold_member_cube(
                                 b,
@@ -610,8 +624,8 @@ pub(super) unsafe fn granule_cut(
                             if !status.is_ok() {
                                 break;
                             }
-                            let coded = !(*k).members_unknown;
-                            status = sift_rs_f2a_sbld_member_note(k, (*mf).member, coded);
+                            let coded = !(&*k).members_unknown;
+                            status = sift_rs_f2a_sbld_member_note(k, (&*mf).member, coded);
                             if !status.is_ok() {
                                 break;
                             }
@@ -633,8 +647,8 @@ pub(super) unsafe fn granule_cut(
                                 break;
                             }
                         }
-                        if (*k).l1_rows.len == 0
-                            && ((*k).l1_all.row_count > 0 || (independent && nkey_inc >= 8))
+                        if (&*k).l1_rows.len == 0
+                            && ((&*k).l1_all.row_count > 0 || (independent && nkey_inc >= 8))
                         {
                             status = direct_fold_l1_run(sp, k, rows, rids_ptr, rstart, rlen, map);
                         } else {
@@ -645,8 +659,9 @@ pub(super) unsafe fn granule_cut(
                         if !status.is_ok() {
                             break;
                         }
-                        let mem = *rows.member.add(rstart as usize);
-                        let coded = !(*k).members_unknown;
+                        let mem = sift_pg_base::guard::opt_slice(rows.member, rows.n as usize)
+                            [rstart as usize];
+                        let coded = !(&*k).members_unknown;
                         status = sift_rs_f2a_sbld_member_note(k, mem, coded);
                         if !status.is_ok() {
                             break;
@@ -664,7 +679,7 @@ pub(super) unsafe fn granule_cut(
                 let sel_s = sift_pg_base::guard::opt_slice(sel, nruns as usize);
                 for i in 0..(nruns as usize) {
                     nkey_inc += if !mset.runs.is_null() {
-                        u32::from((*mset.runs.add(sel_s[i] as usize)).len)
+                        u32::from(runs[sel_s[i] as usize].len)
                     } else {
                         1
                     };

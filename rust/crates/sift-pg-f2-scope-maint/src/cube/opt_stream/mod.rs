@@ -82,7 +82,7 @@ unsafe fn writer_init_one(
     magic: u32,
     mcxt: *mut HostMemCtx,
     limit: u64,
-    budget: *mut c_void,
+    budget: *mut crate::cube::abi::SiftScopePoolBudgetC,
 ) {
     unsafe {
         let w = &mut *w;
@@ -90,7 +90,7 @@ unsafe fn writer_init_one(
         w.magic = magic;
         w.mcxt = mcxt;
         w.limit = limit;
-        w.budget = budget;
+        w.budget = budget.cast();
     }
 }
 unsafe fn writer_activate(w: &mut SiftOptStreamWriterC) -> Result<(), sift_host::SiftError> {
@@ -157,31 +157,34 @@ pub unsafe fn sift_opt_writers_init(
             SIFT_OPT_STREAM_MAGIC_DSET,
             mcxt,
             limit,
-            budget,
+            budget.cast(),
         );
         writer_init_one(
             ptr::addr_of_mut!(w.group),
             SIFT_OPT_STREAM_MAGIC_GROUP,
             mcxt,
             limit,
-            budget,
+            budget.cast(),
         );
     }
 }
-unsafe fn writer_set_budget_one(w: &mut SiftOptStreamWriterC, budget: *mut c_void) {
-    w.budget = budget;
+unsafe fn writer_set_budget_one(
+    w: &mut SiftOptStreamWriterC,
+    budget: *mut crate::cube::abi::SiftScopePoolBudgetC,
+) {
+    w.budget = budget.cast();
     if w.active && !budget.is_null() {
         unsafe {
-            sift_f2a_scpool_attach_budget(w.payload.as_mut_ptr().cast(), budget);
-            sift_f2a_scpool_attach_budget(w.restarts.as_mut_ptr().cast(), budget);
-            sift_f2a_scpool_attach_budget(w.lengths.as_mut_ptr().cast(), budget);
+            sift_f2a_scpool_attach_budget(w.payload.as_mut_ptr().cast(), budget.cast());
+            sift_f2a_scpool_attach_budget(w.restarts.as_mut_ptr().cast(), budget.cast());
+            sift_f2a_scpool_attach_budget(w.lengths.as_mut_ptr().cast(), budget.cast());
         }
     }
 }
 pub unsafe fn sift_opt_writers_set_budget(w: &mut SiftOptWritersC, budget: *mut c_void) {
     unsafe {
-        writer_set_budget_one(&mut w.dset, budget);
-        writer_set_budget_one(&mut w.group, budget);
+        writer_set_budget_one(&mut w.dset, budget.cast());
+        writer_set_budget_one(&mut w.group, budget.cast());
     }
 }
 unsafe fn opt_read_footer(
@@ -190,7 +193,7 @@ unsafe fn opt_read_footer(
     ft: &mut SiftScopeOptStreamFooterC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let slen = (*sec).len;
+        let slen = (&*sec).len;
         let ft_sz = size_of::<SiftScopeOptStreamFooterC>() as u64;
         if slen < ft_sz {
             return Ok(false);
@@ -224,13 +227,13 @@ unsafe fn writer_seed_one(
     opt_dir: *const SiftScopeSectionC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        if (*sec).len == 0 {
+        if (&*sec).len == 0 {
             return Ok(true);
         }
         let use_dir = if opt_dir.is_null() {
             false
         } else {
-            (*opt_dir).len > 0
+            (&*opt_dir).len > 0
         };
         let dir_sec = if use_dir { opt_dir } else { sec };
         let mut ft = SiftScopeOptStreamFooterC::default();

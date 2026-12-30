@@ -66,7 +66,7 @@ unsafe fn coalesce_end_run(
             refs[nrefs as usize..(nrefs as usize) + cn].copy_from_slice(&cur.refs[..cn]);
             nrefs += cur.nrefs;
             if (nd.flags & SIFT_L1_HAS_IMPURE) != 0 {
-                (*d).flags = SIFT_L1_HAS_IMPURE;
+                (&mut *d).flags = SIFT_L1_HAS_IMPURE;
             }
             let d_ref = &mut *d;
             d_ref.member_lo = d_ref.member_lo.min(nd.member_lo);
@@ -144,9 +144,9 @@ unsafe fn coalesce_end_run(
         if status.is_ok() {
             {
                 if sp.l1_full_shape {
-                    (*d).flags |= SIFT_L1_FULL_SHAPE;
+                    (&mut *d).flags |= SIFT_L1_FULL_SHAPE;
                 }
-                (*d).member_count = mcount_sum.min(u64::from(u32::MAX)) as u32;
+                (&mut *d).member_count = mcount_sum.min(u64::from(u32::MAX)) as u32;
                 strinfo_init(&mut *blk);
                 let all_rows = c_all.row_count;
                 let top2_min = if sp.no_opt_streams {
@@ -156,13 +156,13 @@ unsafe fn coalesce_end_run(
                 };
                 let (ea, em, ed) = if !c_excl.is_null() {
                     (
-                        if (*c_excl).all.row_count > 0 {
-                            ptr::from_ref(&(*c_excl).all)
+                        if (&*c_excl).all.row_count > 0 {
+                            ptr::from_ref(&(&*c_excl).all)
                         } else {
                             ptr::null()
                         },
-                        ptr::from_ref(&(*c_excl).months),
-                        ptr::from_ref(&(*c_excl).days),
+                        ptr::from_ref(&(&*c_excl).months),
+                        ptr::from_ref(&(&*c_excl).days),
                     )
                 } else {
                     (ptr::null(), ptr::null(), ptr::null())
@@ -437,14 +437,15 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                         status = end_node_section(l1_sec, &nj, &mut block);
                     }
                     if status.is_ok() {
+                        let key = &mut *k;
                         status = decode_end_block(
                             sp,
                             &nj.d,
                             &block,
                             ptr::null_mut(),
-                            &mut (*k).l2_months,
-                            &mut (*k).l2_days,
-                            &mut (*k).excl,
+                            &mut key.l2_months,
+                            &mut key.l2_days,
+                            &mut key.excl,
                         );
                     }
                     if status.is_ok() {
@@ -503,7 +504,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                         }
                     }
                     CoalSrcKind::Final => {
-                        nr.block = (*final_blk).data.cast_const();
+                        nr.block = (&*final_blk).data.cast_const();
                     }
                     CoalSrcKind::L1Pool => {
                         if !l1_sec.p.is_null() {
@@ -539,7 +540,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
         }
         if status.is_ok() {
             if let Some((_, k)) = l2_fold {
-                (*k).l2_from_l1 = false;
+                (&mut *k).l2_from_l1 = false;
             }
             *out_nnodes = nout;
             *out_final = final_g;
@@ -590,20 +591,20 @@ unsafe fn settle_tables(
     sh: SiftScopeShapeC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if (*c).row_count > 0 {
+        if (&*c).row_count > 0 {
             sift_scube_sort(c);
         } else {
             sift_scube_free(c);
             scube_init_inner(c, sh)?;
         }
-        if (*m).n > 0 {
+        if (&*m).n > 0 {
             sift_smonth_sort(m);
-        } else if !(*m).e.is_null() || !(*m).ht.is_null() {
+        } else if !(&*m).e.is_null() || !(&*m).ht.is_null() {
             sift_smonth_free(m);
         }
-        if (*d).n > 0 {
+        if (&*d).n > 0 {
             sift_sday_sort(d);
-        } else if !(*d).e.is_null() || !(*d).meas.is_null() || !(*d).ht.is_null() {
+        } else if !(&*d).e.is_null() || !(&*d).meas.is_null() || !(&*d).ht.is_null() {
             sift_sday_free(d);
         }
     }
@@ -694,11 +695,13 @@ pub(super) unsafe fn end_next_key(
             *k_out = ptr::null_mut();
             return Ok(());
         }
-        let k = *(*v.keys_ptr).add(ki as usize);
-        let (k_ord, first, total_nodes) = ((*k).ord, *n, *v.nnodes);
-        while *n < total_nodes && (*(*v.nodes_ptr).add(*n as usize)).pm_ord == k_ord {
-            *n += 1;
-        }
+        let k = sift_pg_base::guard::opt_slice(*v.keys_ptr, nactive as usize)[ki as usize];
+        let (k_ord, first, total_nodes) = ((&*k).ord, *n, *v.nnodes);
+        let records = sift_pg_base::guard::opt_slice(*v.nodes_ptr, total_nodes as usize);
+        *n += records[first as usize..]
+            .iter()
+            .take_while(|node| node.pm_ord == k_ord)
+            .count() as u32;
         *nnodes = *n - first;
         *nodes = SiftScopeSectionC {
             p: if *nnodes > 0 {

@@ -133,7 +133,7 @@ unsafe fn sday_slot(
         }
         if tr.last < tr.n {
             let last_e = tr.e.add(tr.last as usize);
-            if (*last_e).day_id == day_id {
+            if (&*last_e).day_id == day_id {
                 return Ok(last_e);
             }
         }
@@ -175,9 +175,10 @@ unsafe fn sday_slot(
         if tr.shape.nmeas > 0 {
             let nm = usize::from(tr.shape.nmeas);
             let leaf = tr.meas.add((slot as usize) * nm);
-            sift_pg_base::guard::opt_slice_mut(leaf, nm)
-                .fill_with(sift_pg_base::zero::FromZeros::new_zeroed);
-            for m in 0..u32::from(tr.shape.nmeas) {
+            sift_pg_base::zero::zero_slice(leaf, nm);
+            let leaves = sift_pg_base::guard::opt_slice_mut(leaf, nm);
+            for (idx, leaf) in leaves.iter_mut().enumerate() {
+                let m = idx as u32;
                 let zf = (if mm_test(tr.shape.float_meas, m) {
                     SIFT_SLA_FLOAT
                 } else {
@@ -187,7 +188,7 @@ unsafe fn sday_slot(
                 } else {
                     0
                 });
-                (*leaf.add(m as usize)).zflags = zf;
+                leaf.zflags = zf;
             }
         }
         let new_n = tr.n;
@@ -211,24 +212,27 @@ unsafe fn sday_add_leaf_row(
             ptr::null_mut()
         };
         for m in 0..nm {
-            let l = &mut *leaf.add(m);
+            let l = &mut sift_pg_base::guard::opt_slice_mut(leaf, nm)[m];
             let is_aside = r.meas[m].is_null()
                 || (!r.meas_null[m].is_null()
-                    && *r.meas_null[m].add(row as usize) == SIFT_MEAS_ASIDE);
+                    && sift_pg_base::guard::opt_slice(r.meas_null[m], r.n as usize)[row as usize]
+                        == SIFT_MEAS_ASIDE);
             if is_aside {
                 l.zflags |= SIFT_SLA_SKIP;
                 continue;
             }
-            if !r.meas_null[m].is_null() && *r.meas_null[m].add(row as usize) != 0 {
+            if !r.meas_null[m].is_null()
+                && sift_pg_base::guard::opt_slice(r.meas_null[m], r.n as usize)[row as usize] != 0
+            {
                 l.nnull += 1;
                 continue;
             }
-            let v = *r.meas[m].add(row as usize);
+            let v = sift_pg_base::guard::opt_slice(r.meas[m], r.n as usize)[row as usize];
             leaf_add_val(&t.shape, bin_cut, l, m as u32, de.row_count == l.nnull, v);
         }
         let (mut tnn, mut tlo) = (u64::from(de.time_nn), u64::from(de.time_min_cnt));
         let mut thi = u64::from(de.time_max_cnt);
-        let ts = *r.time.add(row as usize);
+        let ts = sift_pg_base::guard::opt_slice(r.time, r.n as usize)[row as usize];
         time_add_one(
             &mut de.has_time,
             &mut de.time_min,
@@ -308,11 +312,12 @@ unsafe fn sday_merge_leaves(
             sift_sday_null_leaves(&t.shape, wp, src_nmeas, src_rows);
             src_leaf = wp;
         }
-        for m in 0..nm {
+        let dst = sift_pg_base::guard::opt_slice_mut(leaf, nm);
+        let src = sift_pg_base::guard::opt_slice(src_leaf, nm);
+        for (m, (dl, sl)) in dst.iter_mut().zip(src).enumerate() {
             if !mm_test(meas_mask, m as u32) {
                 continue;
             }
-            let (dl, sl) = (&mut *leaf.add(m), &*src_leaf.add(m));
             leaf_merge(&t.shape, m as u32, dl, de.row_count, sl, src_rows);
         }
         if src_has_time {

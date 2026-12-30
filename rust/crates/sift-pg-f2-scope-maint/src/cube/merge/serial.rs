@@ -23,7 +23,7 @@ unsafe fn merge_job_allow_part_local(jr: &SiftScopeMergeJobC) -> bool {
         // SAFETY: `sp.source` is non-null and valid for the merge job.
         unsafe {
             sift_f2a_part_source_info(sp.source.cast(), &mut _np, &mut _mg, &mut src_has_owners);
-            return src_has_owners && (*sp.source).multi_part_ids;
+            return src_has_owners && (&*sp.source).multi_part_ids;
         }
     }
     // Parallel merge workers attach without leader-local `part_ids`/`source`
@@ -97,7 +97,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
                 .iter()
                 .enumerate()
             {
-                let sb = *slice_base.add(s);
+                let sb = sift_pg_base::guard::opt_slice(slice_base, nsrc)[s];
                 js[s] = SiftJoinSrcC {
                     meta: &src_meta[s],
                     root: ptr::null(),
@@ -253,7 +253,9 @@ unsafe fn em_unique_entries(sec: &SiftScopeSectionC) -> Result<u32, sift_host::S
         crate::f2::cube::abi::SiftScopeEntityMonthHeaderC::default(),
         false,
     );
-    unsafe { crate::f2::cube::ent_month_read::sift_rs_f2a_em_open_sec_hdr(sec, &mut hdr, &mut ok) }?;
+    unsafe {
+        crate::f2::cube::ent_month_read::sift_rs_f2a_em_open_sec_hdr(sec, &mut hdr, &mut ok)
+    }?;
     if !ok || hdr.nentries == 0 {
         return Ok(0);
     }
@@ -329,7 +331,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         &*job
     };
     let nsrc = jr.nsrc as usize;
-    let m0 = unsafe { &*(*jr.src).meta };
+    let m0 = unsafe { &*(&*jr.src).meta };
     let root_cx = sift_host_current_mcxt();
     let mut total = 0u32;
     let mut part_budget = 0usize;
@@ -375,7 +377,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     let mut all_em = true;
     let mut em_day_masks = true;
     for s in 0..nsrc {
-        let ms = unsafe { &*(*jr.src.add(s)).meta };
+        let ms = unsafe { &*sift_pg_base::guard::opt_slice(jr.src, jr.nsrc as usize)[s].meta };
         if ms.ntopk_rings != m0.ntopk_rings || ((ms.hdr.flags ^ m0.hdr.flags) & !LAYOUT_FLAGS) != 0
         {
             let msg = format!(
@@ -404,7 +406,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         sift_f2a_scope_write_flat_fn(),
         out.cast::<c_void>(),
         if !out.is_null() {
-            unsafe { (*out).len as u64 }
+            unsafe { (&*out).len as u64 }
         } else {
             0
         },
@@ -414,7 +416,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     } else {
         &mut flat
     };
-    if unsafe { (*dest).len } != 0 {
+    if unsafe { (&*dest).len } != 0 {
         return Err(crate::err_of(
             SiftStatus::ErrInvariant,
             "scope merge: the output is not empty",
@@ -428,7 +430,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         first: 0,
         cur_off: 0,
     };
-    unsafe { merge_slices(jr, dest, &mut slice_base, &mut l0) }?;
+    unsafe { merge_slices(jr, &mut *dest, &mut slice_base, &mut l0) }?;
     let mut em: SiftEmitC = FromZeros::new_zeroed();
     let em = unsafe {
         let p = &mut em;
@@ -464,7 +466,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         p.rollup_def = m0.rollup_def.as_ptr();
         p.nrollups_meta = m0.nrollups_meta;
         p.pairs = jr.pm;
-        p.l0.len = (*dest).len;
+        p.l0.len = (&*dest).len;
         p.l0_entries = ptr::null();
         p.l0_entries_sec = SiftScopeSectionC {
             p: ptr::null(),
@@ -612,7 +614,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
     }
     if status.is_ok() {
         let lc_src: Vec<*const SiftScopeMetaC> = (0..nsrc)
-            .map(|i| unsafe { (*jr.src.add(i)).meta })
+            .map(|i| unsafe { sift_pg_base::guard::opt_slice(jr.src, jr.nsrc as usize)[i].meta })
             .collect();
         let lc_d = unsafe { palloc(256, false) }.cast::<c_char>();
         let mut lc_buf = StringInfoDataC {
@@ -676,7 +678,7 @@ pub unsafe fn sift_rs_f2a_merge_keys_serial(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let job = &*job;
-        let (jr, m0, nkeys) = (&*job, &*(*job.src).meta, (*job.pm).nkeys);
+        let (jr, m0, nkeys) = (&*job, &*(&*job.src).meta, (&*job.pm).nkeys);
         let mut depth = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP];
         for r in 0..m0.ntopk_rings {
             depth[r as usize] = sift_f2a_scope_ring_depth(&*jr.spec, nkeys, r);

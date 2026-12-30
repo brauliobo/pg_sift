@@ -20,7 +20,7 @@ pub unsafe fn sift_sdict_init(d: *mut SiftScopeDictC, mcxt: *mut HostMemCtx) {
     }
     unsafe {
         *d = FromZeros::new_zeroed();
-        (*d).mcxt = mcxt;
+        (&mut *d).mcxt = mcxt;
     }
 }
 fn sdict_rehash(d: &mut SiftScopeDictC, nslot: u32) {
@@ -86,10 +86,10 @@ pub unsafe fn sift_sdict_intern(d: *mut SiftScopeDictC, s: *const c_char, len: u
             sift_pg_base::guard::copy_opt(s, dst, len as usize);
         }
         let idx = dr.n as usize;
-        *dr.str_arr.add(idx) = dst;
-        *dr.len.add(idx) = len;
+        dr.str_arr.add(idx).write(dst);
+        dr.len.add(idx).write(len);
         dr.n += 1;
-        *dr.slot.add(slot_idx) = dr.n;
+        dr.slot.add(slot_idx).write(dr.n);
         dr.n - 1
     }
 }

@@ -53,7 +53,7 @@ pub(super) unsafe fn collect_granule_contrib(
                 src = old_src;
             }
         }
-        let shape = if has_spec { spec_shape } else { (*out).shape };
+        let shape = if has_spec { spec_shape } else { (&*out).shape };
         let has_time = oldr.hdr.time_leaf >= 0;
         let dual_excl = (oldr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let null_filt = (oldr.hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0;
@@ -134,13 +134,16 @@ pub(super) unsafe fn collect_granule_contrib(
         let rb = rows.as_rows();
         for r in 0..rb.n {
             let ri = r as usize;
-            let excl = !rb.excluded.is_null() && *rb.excluded.add(ri) != 0;
-            if !rb.member_null.is_null() && *rb.member_null.add(ri) != 0 {
+            let excl = !rb.excluded.is_null()
+                && sift_pg_base::guard::opt_slice(rb.excluded, rb.n as usize)[ri] != 0;
+            if !rb.member_null.is_null()
+                && sift_pg_base::guard::opt_slice(rb.member_null, rb.n as usize)[ri] != 0
+            {
                 continue;
             }
             if !pure {
                 let mut certain = true;
-                let mem = *rb.member.add(ri);
+                let mem = sift_pg_base::guard::opt_slice(rb.member, rb.n as usize)[ri];
                 if !old_member_owned(old, nd, d, pm, key, mem, &mut certain)? {
                     if !certain {
                         return Ok(false);
@@ -159,7 +162,8 @@ pub(super) unsafe fn collect_granule_contrib(
             }
             let has_t = outr.has_time
                 && !rb.time.is_null()
-                && (rb.time_null.is_null() || *rb.time_null.add(ri) == 0);
+                && (rb.time_null.is_null()
+                    || sift_pg_base::guard::opt_slice(rb.time_null, rb.n as usize)[ri] == 0);
             if has_t {
                 sift_rs_f2a_smonth_add_rows(&mut outr.months, outr.shape, rb, &r, 1, map, bin_cut)?;
                 sift_rs_f2a_sday_add_rows(&mut outr.days, outr.l1_sh, &*rb, &r, 1, map, bin_cut)?;

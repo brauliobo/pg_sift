@@ -19,7 +19,9 @@ fn run_start(v: &SiftBuildViewC, i: u32) -> u64 {
     if i == 0 {
         0
     } else {
-        unsafe { *(*v.run_end_ptr).add((i - 1) as usize) }
+        unsafe {
+            sift_pg_base::guard::opt_slice(*v.run_end_ptr, *v.nruns as usize)[(i - 1) as usize]
+        }
     }
 }
 unsafe fn run_write(
@@ -56,8 +58,8 @@ unsafe fn run_write(
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         let track_pc = sbld_track_pcontrib(v, sp);
         for i in 0..nactive {
-            let k = *(*v.keys_ptr).add(i);
-            let (k_ord, first) = ((*k).ord, n);
+            let k = sift_pg_base::guard::opt_slice(*v.keys_ptr, nactive)[i];
+            let (k_ord, first) = ((&*k).ord, n);
             let nodes_sl = sift_pg_base::guard::opt_slice(*v.nodes_ptr, nnodes);
             n += nodes_sl[n..]
                 .iter()
@@ -66,13 +68,13 @@ unsafe fn run_write(
             let _flush_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(flush_cx);
             let mut extra = NodeRecC::default();
             let mut has_extra = false;
-            if (*k).nrefs > 0 {
+            if (&*k).nrefs > 0 {
                 let mut blk = StringInfoDataC::default();
                 *v.evictions += 1;
                 status = sift_rs_f2a_sbld_encode_l1_node(b, k, &raw mut extra, &mut blk);
                 if status.is_ok() {
                     let ex = &mut extra;
-                    ex.block_off = (*v.l1pool).len;
+                    ex.block_off = (&*v.l1pool).len;
                     status = sift_rs_f2a_scpool_append(v.l1pool, blk.data.cast(), blk.len as u64);
                 }
                 if status.is_ok() {
@@ -85,7 +87,7 @@ unsafe fn run_write(
                     has_extra = true;
                 }
             }
-            if status.is_ok() && track_pc && (*k).open_part_id != 0 {
+            if status.is_ok() && track_pc && (&*k).open_part_id != 0 {
                 status = sift_rs_f2a_sbld_pcontrib_flush_key(b, k);
             }
             if status.is_ok() {
@@ -93,7 +95,7 @@ unsafe fn run_write(
                 let has_l2m = k_ref.l2_months.n > 0
                     || k_ref.l2_days.n > 0
                     || (!k_ref.excl.is_null()
-                        && ((*k_ref.excl).months.n > 0 || (*k_ref.excl).days.n > 0));
+                        && ((&*k_ref.excl).months.n > 0 || (&*k_ref.excl).days.n > 0));
                 if has_l2m {
                     status = sift_rs_f2a_sbld_drop_l2_run(b, k);
                 }
@@ -145,9 +147,9 @@ unsafe fn run_write(
                 };
             }
             let nr = *v.nruns as usize;
-            *(*v.run_end_ptr).add(nr) = (*pool).len;
+            (*v.run_end_ptr).add(nr).write((&*pool).len);
             *v.nruns += 1;
-            *v.stats_core.add(ST_RUNS) += 1;
+            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_RUNS] += 1;
         }
         drop(_mcxt);
         status
@@ -161,8 +163,10 @@ pub unsafe fn sift_rs_f2a_sbld_run_cut(
             let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
             let ig = *v.in_granule;
-            *v.stats_core.add(ST_SPLIT_GRANULES) += u64::from(ig);
-            *v.stats_core.add(ST_BETWEEN_GRANULES) += u64::from(!ig);
+            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_SPLIT_GRANULES] +=
+                u64::from(ig);
+            sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_BETWEEN_GRANULES] +=
+                u64::from(!ig);
             let _ = sift_rs_f2a_sbld_room(b, sift_f2a_bld_mem_used(b));
             (v, sp)
         };
@@ -203,7 +207,8 @@ unsafe fn cursors_open(
         out.head.resize(nu, RawHead::default());
         for i in 0..nu {
             out.off[i] = run_start(v, first + (i as u32));
-            out.end[i] = *(*v.run_end_ptr).add((first as usize) + i);
+            out.end[i] = sift_pg_base::guard::opt_slice(*v.run_end_ptr, *v.nruns as usize)
+                [first as usize + i];
             cursor_head(out, i)?;
             out.heap.push(out.head[i].ord, i);
         }
@@ -273,7 +278,7 @@ unsafe fn emit_merged_key(
         };
         let mut status = put_key(v, k, nodes_ptr, nodes.len() as u32, ptr::null(), rec);
         if status.is_ok() {
-            status = append_raw_rec(next, (*k).ord, rec);
+            status = append_raw_rec(next, (&*k).ord, rec);
         }
         status
     }
@@ -366,7 +371,7 @@ unsafe fn runs_merge_level(
                                     &mut folded,
                                 );
                                 if status.is_ok() && !folded {
-                                    if (*k).narrivals > 0 || !nodes.is_empty() {
+                                    if (&*k).narrivals > 0 || !nodes.is_empty() {
                                         status = emit_merged_key(v, next, k, &nodes, &mut rec);
                                         sift_f2a_mcxt_reset(merge_cx);
                                         k = ptr::null_mut();
@@ -391,7 +396,8 @@ unsafe fn runs_merge_level(
                             c.heap.replace_root(c.head[j].ord, j);
                         }
                     }
-                    if status.is_ok() && !k.is_null() && ((*k).narrivals > 0 || !nodes.is_empty()) {
+                    if status.is_ok() && !k.is_null() && ((&*k).narrivals > 0 || !nodes.is_empty())
+                    {
                         status = emit_merged_key(v, next, k, &nodes, &mut rec);
                     }
                     drop(_mcxt);
@@ -402,7 +408,7 @@ unsafe fn runs_merge_level(
                 if !sp.partial {
                     sift_f2a_progress_build_count((first + fan).min(total_runs), total_runs);
                 }
-                *(*v.run_end_ptr).add(nruns as usize) = (*next).len;
+                (*v.run_end_ptr).add(nruns as usize).write((&*next).len);
                 nruns += 1;
             }
             first += fan;
@@ -436,7 +442,7 @@ pub unsafe fn sift_rs_f2a_sbld_runs_end(
         sift_rs_f2a_sbld_run_begin(b)?;
         let cur_pool = raw_pool_at(&v, *v.raw_at);
         sift_rs_f2a_scpool_seal(cur_pool)?;
-        let skip_merge = *v.nruns <= 128 && (*cur_pool).spill.disk_len <= (*v.budget as u64);
+        let skip_merge = *v.nruns <= 128 && (&*cur_pool).spill.disk_len <= (*v.budget as u64);
         if !sp.partial && !skip_merge && *v.nruns > fan {
             sift_f2a_bld_progress_phase(c"spill_merge".as_ptr(), u64::from(*v.nruns));
         }
@@ -473,7 +479,7 @@ pub unsafe fn sift_rs_f2a_sbld_raw_open(
         };
         cursors_open(&v, 0, nruns, &mut state.c)?;
         let (raw, owner) = sift_pg_base::pg::mcxt::pg_own_box(ptr::null_mut(), state)?;
-        (*raw).owner = owner;
+        (&mut *raw).owner = owner;
         *out = raw;
         Ok(())
     }
@@ -501,7 +507,7 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
         let cur_cx = crate::host::sift_host_current_mcxt();
         sift_rs_f2a_scpool_init_entries(pool, cur_cx)?;
         if sift_f2a_temp_file_limit() == 0 {
-            (*pool).limit = *v.budget as u64;
+            (&mut *pool).limit = *v.budget as u64;
         }
         sift_scpool_attach_budget(pool, *v.pool_budget_ptr);
         let mut k = ptr::null_mut();
@@ -533,7 +539,7 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
             itr.c.heap.replace_root(itr.c.head[i].ord, i);
         }
         *nodes = sift_scpool_section(pool);
-        *nnodes = ((*pool).len / (size_of::<NodeRecC>() as u64)) as u32;
+        *nnodes = ((&*pool).len / (size_of::<NodeRecC>() as u64)) as u32;
         *out = k;
         Ok(())
     }
@@ -541,7 +547,7 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
 pub unsafe fn sift_rs_f2a_sbld_raw_close(it: *mut SiftSbldRawIterState) {
     if !it.is_null() {
         unsafe {
-            let owner = (*it).owner;
+            let owner = (&*it).owner;
             if !owner.is_null() {
                 sift_pg_base::pg::externs::sift_rs_owned_drop(owner);
             }

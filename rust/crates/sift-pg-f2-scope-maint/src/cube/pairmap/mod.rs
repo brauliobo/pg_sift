@@ -218,7 +218,7 @@ pub(crate) unsafe fn spm_ordinal_at_res(
         if !pm.probe.is_null() {
             return sift_f2a_probe_ordinal_at(pm.probe, pos, out);
         }
-        *out = *pm.key_ordinals.add(pos as usize);
+        *out = sift_pg_base::guard::opt_slice(pm.key_ordinals, pm.npairs as usize)[pos as usize];
         Ok(())
     }
 }
@@ -267,11 +267,12 @@ pub(crate) unsafe fn spm_key_of_res(
             if ord < pm.base_nkeys {
                 return spm_key_of_res(&*pm.base, ord, out);
             }
-            *out = *pm.extra_keys.add((ord - pm.base_nkeys) as usize);
+            *out = sift_pg_base::guard::opt_slice(pm.extra_keys, pm.nextra_keys as usize)
+                [(ord - pm.base_nkeys) as usize];
             return Ok(());
         }
         if !pm.scope_keys.is_null() {
-            *out = *pm.scope_keys.add(ord as usize);
+            *out = sift_pg_base::guard::opt_slice(pm.scope_keys, pm.nkeys as usize)[ord as usize];
             return Ok(());
         }
         sift_f2a_probe_key_at(pm.probe, ord, out)

@@ -66,7 +66,7 @@ pub unsafe fn sift_f2a_sbld_append_node(
             br.nodes = ptr_new.cast();
             br.capnodes = new_cap;
         }
-        *br.nodes.add(br.nnodes as usize) = *n;
+        br.nodes.add(br.nnodes as usize).write(*n);
         br.nnodes += 1;
         Ok(())
     }
@@ -121,11 +121,12 @@ pub(crate) unsafe fn close_pool_files(p: *mut SiftScopePoolC, fn_ptr: *const c_v
     }
 }
 #[inline]
-unsafe fn close_sort_files(s: *mut SiftScopeSortC, fn_ptr: *const c_void) {
+unsafe fn close_sort_files(s: *mut SiftScopeSortC, mut close: impl FnMut(*mut SiftScopePoolC)) {
     unsafe {
         let s = &mut *s;
-        close_pool_files(&raw mut s.pool[0], fn_ptr);
-        close_pool_files(&raw mut s.pool[1], fn_ptr);
+        for pool in &mut s.pool {
+            close(pool);
+        }
     }
 }
 pub unsafe fn sift_f2a_sbld_end_close_files(
@@ -140,15 +141,16 @@ pub unsafe fn sift_f2a_sbld_end_close_files(
             w_v.cast::<RustEndWork>()
         };
         let w = &mut *w;
-        close_pool_files(&raw mut w.nodes, close_file);
-        close_pool_files(&raw mut w.time_cubes, close_file);
-        close_pool_files(&raw mut w.time_directory, close_file);
-        close_pool_files(&raw mut w.time_block, close_file);
-        close_sort_files(&raw mut w.ordered, close_file);
-        close_sort_files(&raw mut w.time_order, close_file);
-        close_sort_files(&raw mut w.remap, close_file);
+        let close = |p| close_pool_files(p, close_file);
+        close(&raw mut w.nodes);
+        close(&raw mut w.time_cubes);
+        close(&raw mut w.time_directory);
+        close(&raw mut w.time_block);
+        close_sort_files(&raw mut w.ordered, close);
+        close_sort_files(&raw mut w.time_order, close);
+        close_sort_files(&raw mut w.remap, close);
         if !parts_v.is_null() {
-            close_sort_files(parts_v.cast(), close_file);
+            close_sort_files(parts_v.cast(), close);
         }
     }
 }
@@ -183,8 +185,8 @@ pub unsafe fn sift_f2a_sbld_build_close_files(b_v: *mut crate::cube::abi::RustSc
         }
         sift_f2a_sbld_run_close_files(b_v);
         b.closed = true;
-        if !b.pool_budget.is_null() && (*b.pool_budget).live_cx == b.mcxt {
-            (*b.pool_budget).live_cx = ptr::null_mut();
+        if !b.pool_budget.is_null() && (&*b.pool_budget).live_cx == b.mcxt {
+            (&mut *b.pool_budget).live_cx = ptr::null_mut();
         }
         sift_mem_end(&raw mut b.mem);
     }
@@ -210,11 +212,11 @@ pub unsafe fn sift_f2a_sbld_preagg_info(
 ) {
     unsafe {
         let b = &*b_v;
-        *has_part_preagg = !src_v.is_null() && !(*src_v).part_preagg.is_null();
+        *has_part_preagg = !src_v.is_null() && !(&*src_v).part_preagg.is_null();
         *flags = b.spec.flags;
         *shape = b.spec.shape;
         *time_leaf = b.spec.time_leaf;
-        *has_list_meas = !b.spec.list_meas.is_null() && (*b.spec.list_meas).n > 0;
+        *has_list_meas = !b.spec.list_meas.is_null() && (&*b.spec.list_meas).n > 0;
         *store_l0 = b.spec.store_l0;
         *row_filter = b.spec.row_filter;
         *key_shard_n = b.spec.key_shard_n;
@@ -265,7 +267,7 @@ pub unsafe fn sift_f2a_sbld_preagg_head(
         let src_v = &*src_v;
         let f: unsafe extern "C" fn(*mut c_void, u32, *mut SiftScopeGranHeadC) =
             crate::cast_fn_ptr(src_v.head);
-        super::build::gran_src_in_ctx((*b_v).caller, || f(src_v.arg, gidx, head))
+        super::build::gran_src_in_ctx((&*b_v).caller, || f(src_v.arg, gidx, head))
     }
 }
 #[inline]
@@ -282,7 +284,7 @@ pub unsafe fn sift_f2a_sbld_preagg_call(
             let mut f0 = false;
             let st = cube::sift_pg_cube_memory_context_switch_to_12_6(
                 src_v.cast(),
-                (*b_v).caller.cast(),
+                (&*b_v).caller.cast(),
                 ctx,
                 base_gidx,
                 ngranules,
@@ -354,7 +356,9 @@ pub unsafe fn sift_f2a_pcw_pools_abort(p_v: *mut RustPcwPools) {
         let p = &mut *p_v;
         close_pool_files(&raw mut p.blob_pool, ptr::null());
         close_pool_files(&raw mut p.dir_pool, ptr::null());
-        close_sort_files(&raw mut p.entry_sort, ptr::null());
+        close_sort_files(&raw mut p.entry_sort, |pool| {
+            close_pool_files(pool, ptr::null())
+        });
     }
 }
 #[inline]
@@ -452,7 +456,7 @@ pub unsafe fn sift_f2a_merge_job_pcontrib_info(
         *shape = sp.shape;
         *time_leaf = sp.time_leaf;
         *has_multi = part_ids_has_multi(opt_slice(job.part_ids, job.nparts as usize))
-            || (!sp.source.is_null() && (*sp.source).multi_part_ids);
+            || (!sp.source.is_null() && (&*sp.source).multi_part_ids);
         *pool_budget = sp.pool_budget;
         if job.nsrc == 0 {
             return Ok(());

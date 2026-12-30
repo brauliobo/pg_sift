@@ -277,7 +277,7 @@ fn build_and_verify(
                             &mut ok_c,
                         );
                         let sum_ok =
-                            ok_c && !acc.leaf.is_null() && (*acc.leaf).sum.lo as i64 == exp_sum;
+                            ok_c && !acc.leaf.is_null() && (&*acc.leaf).sum.lo as i64 == exp_sum;
                         t.chk(
                             st_c.is_ok() && acc.row_count == exp_cnt && sum_ok,
                             "world key cube parity",

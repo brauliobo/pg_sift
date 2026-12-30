@@ -256,7 +256,8 @@ unsafe fn unpack_block(
             }
         }
         let (mut owned, mut packed) = (ptr::null_mut(), ptr::null());
-        let stored_off = (*b.fences.add(i as usize)).stored_off;
+        let stored_off =
+            sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[i as usize].stored_off;
         sift_f2a_bytes_view(
             ptr::from_ref(&b.disk),
             stored_off,
@@ -324,18 +325,24 @@ unsafe fn topk_load_fences(b: &mut TopKBlocks) -> Result<bool, sift_host::SiftEr
                 small.as_mut_ptr().cast(),
             )?;
             for (i, sm) in small.iter().enumerate() {
-                *b.fences.add(i) = SiftScopeTopKBlock64C {
+                b.fences.add(i).write(SiftScopeTopKBlock64C {
                     raw_off: u64::from(sm.raw_off),
                     stored_off: u64::from(sm.stored_off),
-                };
+                });
             }
         }
-        let (f0, fn_) = (*b.fences, *b.fences.add(n as usize));
+        let (f0, fn_) = (
+            *b.fences,
+            sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[n as usize],
+        );
         if f0.raw_off != 0 || f0.stored_off != 0 || fn_.stored_off != dir {
             return Ok(false);
         }
         for i in 0..n {
-            let (a, z) = (*b.fences.add(i as usize), *b.fences.add(i as usize + 1));
+            let (a, z) = (
+                sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[i as usize],
+                sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[i as usize + 1],
+            );
             if z.raw_off < a.raw_off || z.stored_off < a.stored_off {
                 return Ok(false);
             }

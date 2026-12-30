@@ -106,7 +106,9 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
             } else if !rr.meas_null[mi].is_null() {
                 let mn = rr.meas_null[mi];
                 for &ri in sel_s {
-                    if *mn.add(ri as usize) == SIFT_MEAS_ASIDE {
+                    if sift_pg_base::guard::opt_slice(mn, rr.n as usize)[ri as usize]
+                        == SIFT_MEAS_ASIDE
+                    {
                         mm_set(&mut skip_mask, m);
                         break;
                     }
@@ -123,14 +125,18 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
         let mut sbuf = StackRowBuf::new(&mut kr.l1_rows);
         for &r in sel_s {
             let ri = r as usize;
-            let has_t =
-                !rr.time.is_null() && (rr.time_null.is_null() || { *rr.time_null.add(ri) == 0 });
+            let has_t = !rr.time.is_null()
+                && (rr.time_null.is_null() || {
+                    sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[ri] == 0
+                });
             let mut valid_mask = mm_zero();
             for m in 0..u32::from(sh.nmeas) {
                 let mi = m as usize;
                 if !mm_test(skip_mask, m)
                     && !rr.meas[mi].is_null()
-                    && (rr.meas_null[mi].is_null() || { *rr.meas_null[mi].add(ri) == 0 })
+                    && (rr.meas_null[mi].is_null() || {
+                        sift_pg_base::guard::opt_slice(rr.meas_null[mi], rr.n as usize)[ri] == 0
+                    })
                 {
                     mm_set(&mut valid_mask, m);
                 }
@@ -138,17 +144,21 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
             let mut dset_flags = 0u16;
             let mut dset_val = [0i64; SIFT_SCOPE_DSETS_CAP];
             let mem_valid = !rr.member.is_null()
-                && (rr.member_null.is_null() || { *rr.member_null.add(ri) == 0 });
+                && (rr.member_null.is_null() || {
+                    sift_pg_base::guard::opt_slice(rr.member_null, rr.n as usize)[ri] == 0
+                });
             for d in 0..u32::from(sh.ndsets) {
                 let di = d as usize;
                 let ds_valid = !rr.dset[di].is_null()
-                    && (rr.dset_null[di].is_null() || { *rr.dset_null[di].add(ri) == 0 });
+                    && (rr.dset_null[di].is_null() || {
+                        sift_pg_base::guard::opt_slice(rr.dset_null[di], rr.n as usize)[ri] == 0
+                    });
                 if ds_valid {
                     dset_flags |= 1u16 << (1 + d);
-                    dset_val[di] = *rr.dset[di].add(ri);
+                    dset_val[di] = sift_pg_base::guard::opt_slice(rr.dset[di], rr.n as usize)[ri];
                 } else if d == 0 && rr.dset[0].is_null() && mem_valid {
                     dset_flags |= 1u16 << 1;
-                    dset_val[0] = *rr.member.add(ri);
+                    dset_val[0] = sift_pg_base::guard::opt_slice(rr.member, rr.n as usize)[ri];
                 } else if d == 1 && rr.dset[1].is_null() && rr.dset_filter_meas_p1 > 0 && mem_valid
                 {
                     let fm = u32::from(rr.dset_filter_meas_p1 - 1);
@@ -157,7 +167,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
                         && mm_test(valid_mask, fm)
                     {
                         dset_flags |= 1u16 << 2;
-                        dset_val[1] = *rr.member.add(ri);
+                        dset_val[1] = sift_pg_base::guard::opt_slice(rr.member, rr.n as usize)[ri];
                     }
                 }
             }
@@ -167,7 +177,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
             sbuf.push_pod(&skip_mask)?;
             sbuf.push_pod(&hdr_flags)?;
             if has_t {
-                let t = *rr.time.add(ri);
+                let t = sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[ri];
                 sbuf.push_pod(&t)?;
                 if ht {
                     sift_rs_f2a_mmap_add(&mut kr.mmap, scope_month_of(t), kr.narrivals)?;
@@ -176,7 +186,7 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
             for d in 0..u32::from(sh.ndims) {
                 if (dim_mask & (1u16 << d)) != 0 {
                     let di = d as usize;
-                    let mut v = *rr.dim[di].add(ri);
+                    let mut v = sift_pg_base::guard::opt_slice(rr.dim[di], rr.n as usize)[ri];
                     if !map.is_null() {
                         let mr = &*map;
                         if !mr.map[di].is_null() && v >= 0 {
@@ -187,7 +197,10 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
                                     "scope cube: dictionary code outside its part dictionary",
                                 ));
                             }
-                            v = i64::from(*mr.map[di].add(v as usize));
+                            v = i64::from(
+                                sift_pg_base::guard::opt_slice(mr.map[di], mr.nmap[di] as usize)
+                                    [v as usize],
+                            );
                         }
                     }
                     sbuf.push_var(wire_zig(v))?;

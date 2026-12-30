@@ -15,14 +15,14 @@ pub unsafe fn sift_rs_f2a_sbld_unspill(
             (v, sp)
         };
         loop {
-            if (*k).spill_file < 0 {
+            if (&*k).spill_file < 0 {
                 break;
             }
             sift_pg_base::pg::check_interrupts()?;
             unspill_months(&v, &sp, k)?;
             sift_rs_f2a_sbld_time_cut(b, k, false)?;
         }
-        let spill_arr = (*k).spill_arrival;
+        let spill_arr = (&*k).spill_arrival;
         for j in 0..nnodes {
             let mut node: NodeRecC = FromZeros::new_zeroed();
             sbld_node_at(nodes, j, &mut node)?;
@@ -34,7 +34,7 @@ pub unsafe fn sift_rs_f2a_sbld_unspill(
             let excl_days = if k_ref.excl.is_null() {
                 ptr::null_mut()
             } else {
-                &mut (*k_ref.excl).days as *mut SiftScopeDayTableC
+                &mut (&mut *k_ref.excl).days as *mut SiftScopeDayTableC
             };
             read_spill_node_days(sec, &node, &mut k_ref.l2_days, excl_days)?;
             sift_rs_f2a_sbld_time_cut(b, k, false)?;
@@ -49,7 +49,7 @@ unsafe fn spill_l2_months(
 ) -> Result<(), sift_host::SiftError> {
     let kr = &mut *k;
     let nexcl_months = if !kr.excl.is_null() {
-        unsafe { (*kr.excl).months.n }
+        unsafe { (&*kr.excl).months.n }
     } else {
         0
     };
@@ -65,7 +65,7 @@ unsafe fn spill_l2_months(
     unsafe {
         sift_smonth_sort(&kr.l2_months);
         if h.nexcl_months > 0 {
-            sift_smonth_sort(&(*kr.excl).months);
+            sift_smonth_sort(&(&*kr.excl).months);
         }
     }
     let mut cubes = StringInfoDataC::default();
@@ -77,7 +77,7 @@ unsafe fn spill_l2_months(
      -> Result<(), sift_host::SiftError> {
         for i in 0..count {
             let from = cubes.len as u32;
-            let entry = unsafe { &*entries.add(i) };
+            let entry = unsafe { &sift_pg_base::guard::opt_slice(entries, count)[i] };
             unsafe { sift_rs_f2a_scube_write(ptr::from_mut(&mut cubes).cast(), &entry.cube) }?;
             dir[2 * (base + i)] = entry.month_id as u32;
             dir[2 * (base + i) + 1] = (cubes.len as u32) - from;
@@ -87,7 +87,7 @@ unsafe fn spill_l2_months(
     let mut status = write_months(kr.l2_months.e, h.nmonths as usize, 0);
     if status.is_ok() && h.nexcl_months > 0 {
         status = write_months(
-            unsafe { (*kr.excl).months.e },
+            unsafe { (&*kr.excl).months.e },
             h.nexcl_months as usize,
             h.nmonths as usize,
         );
@@ -95,7 +95,7 @@ unsafe fn spill_l2_months(
     if status.is_ok() {
         h.raw_bytes = cubes.len as u32;
         if !unsafe { *v.spills_open } {
-            let lim = unsafe { (*v.l1pool).limit }.max(u64::from(SIFT_SCOPE_SPILL_BLK) * 2);
+            let lim = unsafe { (&*v.l1pool).limit }.max(u64::from(SIFT_SCOPE_SPILL_BLK) * 2);
             status = unsafe {
                 sift_rs_f2a_scpool_init_blk(
                     v.spills,
@@ -113,7 +113,7 @@ unsafe fn spill_l2_months(
     let mut head_len = 0usize;
     if status.is_ok() {
         kr.spill_file = 0;
-        kr.spill_off = unsafe { (*v.spills).len } as i64;
+        kr.spill_off = unsafe { (&*v.spills).len } as i64;
         status = unsafe { spill_head_write(v.spills, &h, &mut head_len) };
     }
     if status.is_ok() && !dir.is_empty() {
@@ -141,7 +141,7 @@ unsafe fn drop_l2(
     unsafe {
         let track = sbld_track_pcontrib(v, sp);
         let spill = sbld_l1_meas_only(sp) || track;
-        if track && (*k).open_part_id != 0 {
+        if track && (&*k).open_part_id != 0 {
             sift_rs_f2a_sbld_pcontrib_flush_key(b, k)?;
         }
         let spill_bytes = if spill {
@@ -149,17 +149,18 @@ unsafe fn drop_l2(
             spill_l2_months(v, &mut *k, &mut n)?;
             n
         } else {
-            (*k).est_l2m
+            (&*k).est_l2m
         };
-        *v.stats_core.add(ST_L2_SPILLS) += 1;
-        *v.stats_core.add(ST_L2_SPILL_BYTES) += spill_bytes as u64;
+        sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_L2_SPILLS] += 1;
+        sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_L2_SPILL_BYTES] +=
+            spill_bytes as u64;
         let k_ref = &mut *k;
         k_ref.l2_from_l1 = !spill;
         sift_smonth_free(&mut k_ref.l2_months);
         sift_sday_free(&mut k_ref.l2_days);
         if !k_ref.excl.is_null() {
-            sift_smonth_free(&mut (*k_ref.excl).months);
-            sift_sday_free(&mut (*k_ref.excl).days);
+            sift_smonth_free(&mut (&mut *k_ref.excl).months);
+            sift_sday_free(&mut (&mut *k_ref.excl).days);
         }
         sift_rs_f2a_sbld_account(&mut *b, k)
     }
@@ -186,8 +187,8 @@ pub unsafe fn sift_rs_f2a_sbld_drop_l2_run(
         sift_smonth_free(&mut k.l2_months);
         sift_sday_free(&mut k.l2_days);
         if !k.excl.is_null() {
-            sift_smonth_free(&mut (*k.excl).months);
-            sift_sday_free(&mut (*k.excl).days);
+            sift_smonth_free(&mut (&mut *k.excl).months);
+            sift_sday_free(&mut (&mut *k.excl).days);
         }
         Ok(())
     }
@@ -202,7 +203,9 @@ unsafe fn take_evict_key(
         return Ok(None);
     }
     sift_pg_base::pg::error::check_interrupts()?;
-    Ok(Some(unsafe { *(*v.keys_ptr).add(idx as usize) }))
+    Ok(Some(unsafe {
+        sift_pg_base::guard::opt_slice(*v.keys_ptr, *v.nactive as usize)[idx as usize]
+    }))
 }
 unsafe fn drop_largest_l2(
     b: *mut crate::cube::abi::RustScopeBuild,
@@ -235,7 +238,7 @@ unsafe fn flush_largest_open(
         };
         sift_rs_f2a_sbld_flush_l1(b, k, true)?;
         sift_rs_f2a_sbld_account(&mut *b, k)?;
-        *v.stats_core.add(ST_EVICTIONS) += 1;
+        sift_pg_base::guard::opt_slice_mut(v.stats_core, 16)[ST_EVICTIONS] += 1;
         *v.evictions += 1;
         *did_out = true;
         Ok(())
@@ -344,7 +347,8 @@ pub unsafe fn sift_rs_f2a_sbld_measure(b: *mut crate::cube::abi::RustScopeBuild)
         crate::host::sift_progress_build_mem(
             used as u64,
             budget as u64,
-            *v.stats_core.add(ST_RUNS) + *v.stats_core.add(ST_L2_SPILLS),
+            sift_pg_base::guard::opt_slice(v.stats_core, 16)[ST_RUNS]
+                + sift_pg_base::guard::opt_slice(v.stats_core, 16)[ST_L2_SPILLS],
         );
     }
 }
@@ -437,7 +441,7 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
                 if sbld_cut_needed(b, &v, &sp, can_cut, cut_cap) {
                     {
                         let peak = v.stats_core.add(ST_PEAK_LIVE);
-                        *peak = (*peak).max(*v.live as u64);
+                        *peak = core::cmp::max(*peak, *v.live as u64);
                         *over_out = true;
                     }
                     return Ok(());
@@ -469,7 +473,7 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
         }
         {
             let peak = v.stats_core.add(ST_PEAK_LIVE);
-            *peak = (*peak).max(*v.live as u64);
+            *peak = core::cmp::max(*peak, *v.live as u64);
             *over_out = *v.live > *v.acc_room || sbld_cut_needed(b, &v, &sp, can_cut, cut_cap);
         }
         Ok(())
@@ -501,21 +505,22 @@ pub unsafe fn sift_rs_f2a_sbld_ensure_excl(
         Ok(())
     }
 }
-pub(super) unsafe fn ensure_l1_excl(
+pub(crate) unsafe fn ensure_l1_excl(
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     k: *mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
-    if !unsafe { (*k).l1_excl.is_null() } {
+    if !unsafe { (&*k).l1_excl.is_null() } {
         return Ok(());
     }
     let e =
         unsafe { palloc_in(*v.excl_cx_ptr, size_of::<KeyExclAccC>(), true) }.cast::<KeyExclAccC>();
-    unsafe { scube_init_group_inner(&mut (*e).all, sbld_l1_shape(sp)) }?;
     unsafe {
-        sift_smonth_init(&mut (*e).months);
-        sift_sday_init(&mut (*e).days);
-        (*k).l1_excl = e;
+        let excl = &mut *e;
+        scube_init_group_inner(&mut excl.all, sbld_l1_shape(sp))?;
+        sift_smonth_init(&mut excl.months);
+        sift_sday_init(&mut excl.days);
+        (&mut *k).l1_excl = e;
     }
     Ok(())
 }

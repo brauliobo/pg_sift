@@ -24,7 +24,9 @@ unsafe fn topk_ensure_loaded(b: &mut TopKBlocks) -> Result<bool, sift_host::Sift
             let MetaTopkGet { mut topk, .. } = meta_topk_get(b.meta);
             let read_fn = sift_f2a_topk_read_blocks_fn();
             if topk.read == read_fn && topk.arg == ptr::from_mut(b).cast() {
-                let raw_total = (*b.fences.add(b.count as usize)).raw_off;
+                let raw_total = sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)
+                    [b.count as usize]
+                    .raw_off;
                 topk.len = raw_total;
                 sift_f2a_meta_topk_set(b.meta, &topk, cx, b.disk.len, false);
             }
@@ -49,13 +51,18 @@ pub(crate) unsafe fn sift_rs_f2a_scope_topk_read_blocks(
         let (mut lo, mut hi) = (0u32, b.count);
         while lo + 1 < hi {
             let mid = lo + (hi - lo) / 2;
-            if (*b.fences.add(mid as usize)).raw_off <= off {
+            if sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[mid as usize].raw_off
+                <= off
+            {
                 lo = mid;
             } else {
                 hi = mid;
             }
         }
-        let (a, z) = (*b.fences.add(lo as usize), *b.fences.add(lo as usize + 1));
+        let (a, z) = (
+            sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[lo as usize],
+            sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[lo as usize + 1],
+        );
         let stored = (z.stored_off - a.stored_off) as u32;
         let raw = (z.raw_off - a.raw_off) as u32;
         if off + len > z.raw_off {
@@ -131,7 +138,9 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
                 *ok_out = false;
                 return Ok(());
             }
-            topk.len = (*b.fences.add(b.count as usize)).raw_off;
+            topk.len = sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)
+                [b.count as usize]
+                .raw_off;
             sift_f2a_meta_topk_set(m, &topk, b.cx, b.disk.len, false);
             *ok_out = true;
             return Ok(());
@@ -223,15 +232,17 @@ pub unsafe fn sift_rs_f2a_scope_topk_can_append(
             return Ok(false);
         }
         let (prev, last) = (
-            (*b.fences.add((b.count - 1) as usize)).raw_off,
-            (*b.fences.add(b.count as usize)).raw_off,
+            sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[(b.count - 1) as usize]
+                .raw_off,
+            sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[b.count as usize]
+                .raw_off,
         );
         Ok((last - prev) + add_len <= u64::from(b.cap))
     }
 }
 unsafe fn topk_copy_all(
     sec: *const SiftScopeSectionC,
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    mut out: Option<&mut crate::cube::abi::SiftScopeWriteC>,
     dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -241,7 +252,7 @@ unsafe fn topk_copy_all(
         }
         let read_fn = sift_f2a_topk_read_blocks_fn();
         if sr.read != read_fn {
-            if !out.is_null() {
+            if let Some(out) = out.as_deref_mut() {
                 return sift_f2a_scope_stream_range(out, sec, 0, sr.len);
             }
             return sift_f2a_bytes_read(sec, 0, sr.len, dst.cast());
@@ -255,14 +266,15 @@ unsafe fn topk_copy_all(
         }
         for i in 0..b.count {
             let (off, next) = (
-                (*b.fences.add(i as usize)).raw_off,
-                (*b.fences.add(i as usize + 1)).raw_off,
+                sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[i as usize].raw_off,
+                sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[i as usize + 1]
+                    .raw_off,
             );
             let len = next - off;
             if len == 0 {
                 continue;
             }
-            if !out.is_null() {
+            if let Some(out) = out.as_deref_mut() {
                 sift_f2a_scope_stream_range(out, sec, off, len)?;
             } else {
                 sift_rs_f2a_scope_topk_read_blocks(
@@ -292,11 +304,14 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
             if old_topk.len > 0 {
                 sift_f2a_scope_stream_range(out, ptr::from_ref(&old_topk), 0, old_topk.len)?;
             }
-            return topk_copy_all(pat_topk, out, ptr::null_mut());
+            return topk_copy_all(pat_topk, Some(&mut *out), ptr::null_mut());
         }
         let (b, pat) = (&mut *(old_topk.arg.cast::<TopKBlocks>()), &*pat_topk);
         let n = b.count;
-        let (la, lz) = (*b.fences.add((n - 1) as usize), *b.fences.add(n as usize));
+        let (la, lz) = (
+            sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[(n - 1) as usize],
+            sift_pg_base::guard::opt_slice(b.fences, b.count as usize + 1)[n as usize],
+        );
         let (last_raw, last_stored) = (lz.raw_off - la.raw_off, lz.stored_off - la.stored_off);
         let new_raw = last_raw + pat.len;
         *delta_out = lz.raw_off;
@@ -328,11 +343,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
                 sift_pg_base::guard::copy_opt(p, raw.as_mut_ptr(), last_raw as usize);
             }
         }
-        topk_copy_all(
-            pat_topk,
-            ptr::null_mut(),
-            raw.as_mut_ptr().add(last_raw as usize),
-        )?;
+        topk_copy_all(pat_topk, None, raw.as_mut_ptr().add(last_raw as usize))?;
         let have_lz4 = sift_host_colz_available(SIFT_CC_ALG_LZ4);
         let comp = if last_stored < last_raw && new_raw > 0 && have_lz4 {
             lz4_try_compress(&raw).filter(|c| new_raw <= (c.len() as u64).saturating_mul(255))

@@ -130,27 +130,23 @@ unsafe fn v3_find_run_in_part(
 unsafe fn v3_part_dir_find_at_inner(
     m: *const crate::cube::abi::SiftScopeMetaC,
     partition_id: u64,
-    pidx_out: *mut u64,
-    out: &mut ScopePartitionV3C,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<Option<(u64, ScopePartitionV3C)>, sift_host::SiftError> {
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(9);
         let info = query_v3_info(m);
         let p_sz = size_of::<ScopePartitionV3C>() as u64;
+        let mut out = ScopePartitionV3C::default();
         match sift_host::sort::try_binary_search_u64(0, info.root_v3.npartitions, |mid| {
             sift_f2a_bytes_read(
                 info.part_dir,
                 info.root_v3.directory_off + mid * p_sz,
                 p_sz,
-                ptr::from_mut(out).cast(),
+                ptr::from_mut(&mut out).cast(),
             )?;
             Ok(out.partition_id.cmp(&partition_id))
         })? {
-            Ok(mid) => {
-                sift_pg_base::guard::write_opt(pidx_out, mid);
-                Ok(true)
-            }
-            Err(_) => Ok(false),
+            Ok(mid) => Ok(Some((mid, out))),
+            Err(_) => Ok(None),
         }
     }
 }
@@ -162,7 +158,12 @@ pub unsafe fn sift_rs_f2a_v3_part_dir_find_at(
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *ok_out = v3_part_dir_find_at_inner(m, partition_id, pidx_out, &mut *out)?;
+        let found = v3_part_dir_find_at_inner(m, partition_id)?;
+        *ok_out = found.is_some();
+        if let Some((index, part)) = found {
+            sift_pg_base::guard::write_opt(pidx_out, index);
+            *out = part;
+        }
         Ok(())
     }
 }
@@ -176,12 +177,10 @@ pub unsafe fn sift_rs_f2a_v3_resolve_local(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(10);
-        let mut sp = ScopePartitionV3C::default();
-        let found = v3_part_dir_find_at_inner(m, partition_id, ptr::null_mut(), &mut sp)?;
-        if !found {
+        let Some((_, sp)) = v3_part_dir_find_at_inner(m, partition_id)? else {
             *ok_out = false;
             return Ok(());
-        }
+        };
         let info = query_v3_info(m);
         let mut run = ScopeGenerationRunV3C::default();
         let hit = v3_find_run_in_part(info.part_dir, &sp, local_granule, &mut run)?;

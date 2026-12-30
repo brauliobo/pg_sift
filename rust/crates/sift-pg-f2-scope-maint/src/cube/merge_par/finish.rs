@@ -3,7 +3,6 @@ use super::stitch::{
     rebind_one_cube, stitch_descs, stitch_excl, stitch_l1_nodes, stitch_roots_and_topk,
 };
 use super::*;
-use crate::scope::store::spill_handoff::CSiftHandoffReader;
 use core::mem::MaybeUninit;
 struct StitchTarget {
     pay: (u64, u64),
@@ -33,7 +32,7 @@ impl StitchTarget {
     }
 }
 unsafe fn copy_and_stitch_descs<T>(
-    hr: *mut c_void,
+    hr: *mut CSiftHandoffReader,
     io_buf: &mut [u8],
     key_ord_base: u32,
     t: StitchTarget,
@@ -66,7 +65,7 @@ unsafe fn append_pod_and_inc<T>(
     }
 }
 unsafe fn stitch_opt_shard(
-    hr: *mut c_void,
+    hr: *mut CSiftHandoffReader,
     raw_len: u64,
     ft: &SiftParShardFooterC,
     st: *mut SiftEmitStreamState,
@@ -84,7 +83,7 @@ unsafe fn stitch_opt_shard(
             len: raw_len,
             off: 0,
             read: sift_f2a_handoff_read_cb(),
-            arg: hr,
+            arg: hr.cast(),
         };
         let make_cur = |desc_off: u64,
                         data_off: u64,
@@ -135,32 +134,20 @@ unsafe fn stitch_opt_shard(
             let take = (ft.nkeys - done).min(SHARD_ROOT_BATCH as u32) as usize;
             sift_pg_base::pg::check_interrupts()?;
             sift_f2a_handoff_read(
-                hr,
+                hr.cast(),
                 ft.root_off + u64::from(done) * rsz,
                 (take as u64) * rsz,
                 roots.as_mut_ptr().cast(),
             )?;
-            let mut batch_topk = 0u32;
-            for (i, r) in roots.iter().enumerate().take(take) {
-                tlens[i] = if (r.flags & SIFT_L2_HAS_TOPK) != 0 {
-                    sift_rings_bytes(r, info.nrings, info.wide)
-                } else {
-                    0
-                };
-                batch_topk += tlens[i];
-            }
-            if batch_topk > 0 {
-                if (batch_topk as usize) > topk_buf.len() {
-                    topk_buf.resize((batch_topk as usize).max(4096), 0);
-                }
-                sift_f2a_handoff_read(
-                    hr,
-                    ft.topk_off + topk_pos,
-                    u64::from(batch_topk),
-                    topk_buf.as_mut_ptr().cast(),
-                )?;
-                topk_pos += u64::from(batch_topk);
-            }
+            super::read_topk_batch(
+                hr,
+                ft.topk_off,
+                &mut topk_pos,
+                info,
+                &roots[..take],
+                &mut tlens,
+                topk_buf,
+            )?;
             let mut toff = 0usize;
             for (i, r_in) in roots.iter().enumerate().take(take) {
                 let k = done + i as u32;
@@ -249,7 +236,7 @@ unsafe fn stitch_opt_shard(
             ));
         }
         if info.has_time && ft.ndays > 0 {
-            let day_base = (*info.day_wr).len;
+            let day_base = (&*info.day_wr).len;
             let day_tgt = StitchTarget::new(
                 (ft.day_off, ft.day_len),
                 info.day_wr,
@@ -272,7 +259,7 @@ unsafe fn stitch_opt_shard(
                 ft.nexcl_dbs,
             );
             while let Some(mut db) = db_cur.next()? {
-                let new_off = (*info.excl_wr).len;
+                let new_off = (&*info.excl_wr).len;
                 shard_copy_to_write(
                     hr,
                     ft.excl_off + db.off,
@@ -409,7 +396,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                         l1_node_base,
                         &mut io_buf,
                     )?;
-                    let mm_byte_base = (*info.mm_wr).len;
+                    let mm_byte_base = (&*info.mm_wr).len;
                     shard_copy_to_write(
                         hr.as_mut_ptr().cast(),
                         ft.mm_off,
@@ -435,7 +422,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                     } else {
                         let l2_byte_base = if ft.l2_len > 0 {
                             sift_f2a_scope_write_pad(info.l2_wr)?;
-                            let base = (*info.l2_wr).len;
+                            let base = (&*info.l2_wr).len;
                             shard_copy_to_write(
                                 hr.as_mut_ptr().cast(),
                                 ft.l2_off,
@@ -445,7 +432,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                             )?;
                             base
                         } else {
-                            (*info.l2_wr).len
+                            (&*info.l2_wr).len
                         };
                         stitch_roots_and_topk(
                             hr.as_mut_ptr().cast(),
@@ -458,7 +445,7 @@ pub(crate) unsafe fn sift_rs_f2a_par_stitch_shards(
                             &mut topk_buf,
                         )?;
                         if info.has_time {
-                            let (year_base, day_base) = ((*info.year_wr).len, (*info.day_wr).len);
+                            let (year_base, day_base) = ((&*info.year_wr).len, (&*info.day_wr).len);
                             let hr_p = hr.as_mut_ptr().cast();
                             let y_off = offset_of!(SiftScopeYearCellC, cube_off);
                             let d_off = offset_of!(SiftScopeDayBlockEntryC, off);
@@ -596,7 +583,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_finish(
             shm,
         };
         let (has_em, shards_cb, members_cb) = (
-            (*plan).em_ranges > 0,
+            (&*plan).em_ranges > 0,
             sift_f2a_par_stitch_shards_cb(),
             sift_f2a_par_stitch_members_cb(),
         );
@@ -619,6 +606,6 @@ unsafe fn rebind_exclusion(
     scratch: &mut ReusableStringInfo,
 ) -> Result<(), sift_host::SiftError> {
     let source = base + *offset;
-    *offset = unsafe { (*writer).len };
+    *offset = unsafe { (&*writer).len };
     unsafe { rebind_one_cube(section, source, *len, writer, opt, len, scratch) }
 }

@@ -10,11 +10,8 @@ pub(crate) fn sort_slots_by_key(a: &mut SiftEntityMonthAccC) {
         let ssz = a.slot_size;
         let mut order: Vec<usize> = (0..n).collect();
         sift_host::sort::sort_unstable_by(&mut order[..], &mut |&ia, &ib| {
-            let (ka, kb) = (
-                &(*a.slots.add(ia * ssz).cast::<EmSlotHdrC>()).k,
-                &(*a.slots.add(ib * ssz).cast::<EmSlotHdrC>()).k,
-            );
-            em_key_cmp(ka, kb)
+            let key = |i: usize| &(&*em_slot_at(a, i as u32).cast::<EmSlotHdrC>()).k;
+            em_key_cmp(key(ia), key(ib))
         });
         crate::f2::cube::permute_fixed_records(a.slots.cast::<u8>(), n, ssz, &order);
     }
@@ -161,7 +158,7 @@ impl EmCursor {
             }
             self.in_f.pos = ((c.p as usize) - (self.in_f.buf as usize)) as u32;
             let clen = (meta >> 4) as u32;
-            if !self.acc.is_null() && (*self.acc).drop_part_id {
+            if !self.acc.is_null() && (&*self.acc).drop_part_id {
                 self.k.part_id = 0;
             }
             if u64::from(self.in_f.pos) + u64::from(clen) + u64::from(dmlen)
@@ -363,7 +360,7 @@ pub(super) unsafe fn em_merge(
                     EmSink::Finish(eo, max_entries, abort_flag) => {
                         if eo.n >= *max_entries {
                             if !abort_flag.is_null() {
-                                (*(*abort_flag).cast::<AtomicU32>()).store(1, AtomicOrd::Relaxed);
+                                (*(&*abort_flag).cast::<AtomicU32>()).store(1, AtomicOrd::Relaxed);
                             }
                             ok = false;
                         } else {

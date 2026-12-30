@@ -11,7 +11,8 @@ pub(super) unsafe fn dir_push<T>(
         if *n == *cap {
             *arr = dir_grow_huge(dir_mcxt, *arr, &mut *cap, init_cap)?;
         }
-        *(*arr).add(*n as usize) = val;
+        let entries = *arr;
+        entries.add(*n as usize).write(val);
         *n += 1;
     }
     Ok(())
@@ -20,7 +21,7 @@ unsafe fn copy_excl_from_meta(
     m: *const crate::cube::abi::SiftScopeMetaC,
     old_ord: u32,
     new_ord: u32,
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut crate::cube::abi::SiftScopeWriteC,
     base: u64,
     keys: &mut *mut SiftScopeExclKeyC,
     nk: &mut u32,
@@ -135,8 +136,9 @@ impl ExclCopyCtx {
             }?;
             let at = unsafe { sift_f2a_write_len(self.out) } - self.base;
             let (off, len) = get_cube(&cell);
-            let new_len =
-                unsafe { copy_or_rebind_cube(self.out, self.m, self.excl, off, len, self.opt) }?;
+            let new_len = unsafe {
+                copy_or_rebind_cube(&mut *self.out, self.m, self.excl, off, len, self.opt)
+            }?;
             set_cube(&mut cell, at, new_len);
             unsafe { dir_push(self.dir_mcxt, cells, n, cap, init_cap, cell) }?;
         }
@@ -157,7 +159,7 @@ pub(super) unsafe fn emit_year_table_cells(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         for ye in sift_pg_base::guard::opt_slice(yt.e, yt.n.max(0) as usize) {
-            let (at, clen) = stream_cube_at(out, base, &ye.cube, opt)?;
+            let (at, clen) = stream_cube_at(&mut *out, base, &ye.cube, opt)?;
             let cell = SiftScopeYearCellC {
                 key_ord,
                 year: ye.year,
@@ -171,7 +173,7 @@ pub(super) unsafe fn emit_year_table_cells(
     }
 }
 unsafe fn stream_cube_at(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut crate::cube::abi::SiftScopeWriteC,
     base: u64,
     cube: &SiftScopeCubeAccC,
     opt: *mut SiftOptWritersC,
@@ -209,7 +211,7 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
                 rr.from,
                 rr.from_ord,
                 key_ord,
-                out,
+                &mut *out,
                 base,
                 keys,
                 nk,
@@ -265,7 +267,7 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
             ));
         }
         ek.all_off = sift_f2a_write_len(out) - base;
-        ek.all_len = stream_cube(out, &ex.all, opt)?;
+        ek.all_len = stream_cube(&mut *out, &ex.all, opt)?;
         ek.year_dir_off = *ny;
         ek.nyears = ex.years.n as u16;
         emit_year_table_cells(
@@ -275,7 +277,7 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
         ek.month_dir_off = *nm;
         ek.nmonths = ex.months.n as u16;
         for me in sift_pg_base::guard::opt_slice(ex.months.e, ex.months.n.max(0) as usize) {
-            let (at, clen) = stream_cube_at(out, base, &me.cube, opt)?;
+            let (at, clen) = stream_cube_at(&mut *out, base, &me.cube, opt)?;
             let cell = SiftScopeExclMonthCellC {
                 month_id: me.month_id,
                 cube_len: clen,

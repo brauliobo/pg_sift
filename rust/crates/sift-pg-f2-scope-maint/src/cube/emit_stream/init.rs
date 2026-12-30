@@ -190,13 +190,13 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
         };
         let s = &mut *raw;
         if !s.opt.is_null() {
-            (*s.opt).v2 = emr.opt_stream_v2;
+            (&mut *s.opt).v2 = emr.opt_stream_v2;
         }
         s.local_out = zero_write();
         s.local_out.append = sift_f2a_scope_write_flat_fn();
         s.local_out.arg = flat.cast();
         s.local_out.len = if !flat.is_null() {
-            (*flat).len as u64
+            (&*flat).len as u64
         } else {
             0
         };
@@ -207,7 +207,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
         };
         s.raw_topk =
             (emr.hdr.flags & SIFT_SMETA_L2_ONLY) != 0 && sift_host_colz_available(SIFT_CC_ALG_ZSTD);
-        let bsrc = (*s.out).borrow_source;
+        let bsrc = (&*s.out).borrow_source;
         let bfn = sift_f2a_scpool_borrow_fn();
         s.topk_pool.borrow_source = bsrc;
         s.topk_wr.borrow = bfn;
@@ -267,15 +267,15 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_shard_begin(
                 return Err(e);
             }
         };
-        (*raw).out = l1_out;
-        (*raw).l1_start = (*l1_out).len;
+        (&mut *raw).out = l1_out;
+        (&mut *raw).l1_start = (&*l1_out).len;
         drop(_mcxt);
         *st_out = raw;
         Ok(())
     }
 }
 unsafe fn stream_put_ring_as(
-    out: *mut StringInfoDataC,
+    out: &mut StringInfoDataC,
     rec: &SiftKeyRecC,
     wide: bool,
     nrings: u32,
@@ -306,7 +306,7 @@ unsafe fn stream_put_ring_as(
                 order: ptr::null(),
             };
             let mut _wlen = 0u32;
-            sift_rs_f2a_topk_write(&h, wide, out.cast(), &mut _wlen)?;
+            sift_rs_f2a_topk_write(&h, wide, ptr::from_mut(out).cast(), &mut _wlen)?;
         }
         Ok(())
     }

@@ -202,7 +202,7 @@ pub unsafe fn sift_rings_excl_masks(rings: *const SiftTopKHeapC, nrings: u32, ma
         } else {
             0
         };
-        unsafe { *masks.add(r as usize) = m };
+        unsafe { masks.add(r as usize).write(m) };
     }
 }
 pub(super) struct MetaTopkInfo {
@@ -336,7 +336,7 @@ impl<'a> IdixTable<'a> {
                 *self.unsorted,
                 self.ht,
                 self.ht_cap,
-                self.entries,
+                self.entries.cast(),
                 self.stride,
                 new_n,
                 lo,
@@ -348,7 +348,7 @@ unsafe fn idix_after_insert(
     unsorted: bool,
     ht: &mut *mut u32,
     ht_cap: &mut u32,
-    entries: *const c_void,
+    entries: *const u8,
     stride: usize,
     n: u32,
     lo: u32,
@@ -393,8 +393,7 @@ pub(crate) unsafe fn scope_topk_get_ring_inner(
                 "scope rings are read before sift_scope_meta_ensure_topk unpacked them",
             ));
         }
-        sift_pg_base::guard::opt_slice_mut(out, SIFT_SCOPE_TOPK_CAP)
-            .fill_with(sift_pg_base::zero::FromZeros::new_zeroed);
+        sift_pg_base::zero::zero_slice(out, SIFT_SCOPE_TOPK_CAP);
         if !sift_scope_ring_present(m, &*r, ring) {
             *n_out = 0;
             return Ok(());
@@ -471,7 +470,10 @@ pub unsafe fn sift_rs_f2a_mmap_add(
     ordinal: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let last_hit = ar.last < ar.n && { (*ar.e.add(ar.last as usize)).month_id == month_id };
+        let last_hit = ar.last < ar.n && {
+            sift_pg_base::guard::opt_slice(ar.e, ar.n as usize)[ar.last as usize].month_id
+                == month_id
+        };
         let mut lo = if last_hit {
             ar.last
         } else if ar.unsorted {
@@ -487,7 +489,9 @@ pub unsafe fn sift_rs_f2a_mmap_add(
             sift_pg_base::guard::opt_slice(ar.e, ar.n as usize)
                 .partition_point(|e| e.month_id < month_id) as u32
         };
-        let missing = lo == ar.n || { (*ar.e.add(lo as usize)).month_id != month_id };
+        let missing = lo == ar.n || {
+            sift_pg_base::guard::opt_slice(ar.e, ar.n as usize)[lo as usize].month_id != month_id
+        };
         if missing {
             if ar.n == ar.cap {
                 ar.cap = if ar.cap == 0 { 8 } else { ar.cap * 2 };
@@ -507,26 +511,28 @@ pub unsafe fn sift_rs_f2a_mmap_add(
             }
             .prepare_insert(&mut lo, MMAP_SORTED_MAX)?;
             ar.n += 1;
-            *ar.e.add(lo as usize) = SiftMonthMapEntryC {
+            ar.e.add(lo as usize).write(SiftMonthMapEntryC {
                 month_id,
                 n: 0,
                 cap: 0,
                 pad: 0,
                 ord: ptr::null_mut(),
-            };
+            });
             idix_after_insert(
                 ar.unsorted,
                 &mut ar.ht,
                 &mut ar.ht_cap,
-                ar.e.cast::<c_void>(),
+                ar.e.cast(),
                 size_of::<SiftMonthMapEntryC>(),
                 ar.n,
                 lo,
             )?;
         }
         ar.last = lo;
-        let e = &mut *ar.e.add(lo as usize);
-        let dup_last = e.n > 0 && { *e.ord.add((e.n - 1) as usize) == ordinal };
+        let e = &mut sift_pg_base::guard::opt_slice_mut(ar.e, ar.n as usize)[lo as usize];
+        let dup_last = e.n > 0 && {
+            sift_pg_base::guard::opt_slice(e.ord, e.n as usize)[(e.n - 1) as usize] == ordinal
+        };
         if dup_last {
             return Ok(());
         }
@@ -538,7 +544,7 @@ pub unsafe fn sift_rs_f2a_mmap_add(
             )
             .cast::<u32>();
         }
-        *e.ord.add(e.n as usize) = ordinal;
+        e.ord.add(e.n as usize).write(ordinal);
         e.n += 1;
         Ok(())
     }
@@ -565,7 +571,7 @@ unsafe fn remap_arrival(
     unsafe {
         crate::f2::cube::abi::sift_f2a_bld_phase_visit(9);
         let rsz = size_of::<SiftArrivalRangeC>() as u64;
-        let mut hi = ((*ranges).len / rsz) as u32;
+        let mut hi = ((&*ranges).len / rsz) as u32;
         let mut lo = 0u32;
         let read_range = |idx: u32| -> Result<SiftArrivalRangeC, sift_host::SiftError> {
             crate::f2::cube::read_pod(ranges, u64::from(idx) * rsz)

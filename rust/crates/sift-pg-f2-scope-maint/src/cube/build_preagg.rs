@@ -77,10 +77,8 @@ fn key_takes_part(ctx: &PreaggPartCtx, ord: u32) -> bool {
         if ctx.base_gidx >= ctx.mask_all_lo && ctx.base_gidx < ctx.mask_all_hi {
             return true;
         }
-        let (lo, hi) = (
-            *ctx.mask_off.add(ord as usize),
-            *ctx.mask_off.add(ord as usize + 1),
-        );
+        let offsets = sift_pg_base::guard::opt_slice(ctx.mask_off.add(ord as usize), 2);
+        let (lo, hi) = (offsets[0], offsets[1]);
         sift_pg_base::guard::opt_slice(ctx.mask_gidx.add(lo as usize), (hi - lo) as usize)
             .binary_search(&ctx.base_gidx)
             .is_ok()
@@ -107,24 +105,23 @@ unsafe fn mask_aligns_part(
         if all_lo < end_gidx && all_hi > base_gidx {
             return false;
         }
-        for ord in 0..(nkeys as usize) {
-            let (start, end) = (*off.add(ord), *off.add(ord + 1));
-            let lo = start
-                + sift_pg_base::guard::opt_slice(
-                    gidx.add(start as usize),
-                    end.saturating_sub(start) as usize,
-                )
-                .partition_point(|&g| g < base_gidx) as u32;
-            if lo == end {
+        for pair in sift_pg_base::guard::opt_slice(off, nkeys as usize + 1).windows(2) {
+            let (start, end) = (pair[0], pair[1]);
+            let granules = sift_pg_base::guard::opt_slice(
+                gidx.add(start as usize),
+                end.saturating_sub(start) as usize,
+            );
+            let lo = granules.partition_point(|&g| g < base_gidx);
+            let Some(&v_lo) = granules.get(lo) else {
                 continue;
-            }
-            let v_lo = *gidx.add(lo as usize);
+            };
             if v_lo >= end_gidx {
                 continue;
             }
-            if v_lo != base_gidx || lo + ngranules > end || {
-                *gidx.add((lo + ngranules - 1) as usize) != end_gidx - 1
-            } {
+            if v_lo != base_gidx
+                || lo + ngranules as usize > granules.len()
+                || granules[lo + ngranules as usize - 1] != end_gidx - 1
+            {
                 return false;
             }
         }
@@ -185,7 +182,10 @@ fn fill_cell_group(
             }
             if !gb.is_null() && mm_test(sh.bin_meas, m) && (la.zflags & SIFT_SLA_BINS) != 0 {
                 let ord = shape_bin_ord(sh, m) as usize;
-                let gbo = &mut *gb.add(ord);
+                let gbo = &mut sift_pg_base::guard::opt_slice_mut(
+                    gb,
+                    crate::cube::extrema::shape_nbins(sh) as usize,
+                )[ord];
                 for b in 0..5 {
                     gbo.bin_n[b] += la.bin_n[b];
                 }
@@ -420,7 +420,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
             &mut mask_off,
             &mut mask_gidx,
         );
-        let nkeys = (*pm).nkeys;
+        let nkeys = (&*pm).nkeys;
         if !mask_aligns_part(
             has_mask,
             mask_all_lo,

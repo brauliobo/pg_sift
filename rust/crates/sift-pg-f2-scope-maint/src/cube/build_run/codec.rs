@@ -1,10 +1,10 @@
 use super::*;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
-unsafe fn len_open(out: *mut StringInfoDataC, at_out: &mut u32) {
-    let at = unsafe { (*out).len } as u32;
-    *at_out = at;
-    unsafe { strinfo_append(out, ptr::from_ref(&at).cast(), 4) };
+unsafe fn len_open(out: &mut StringInfoDataC) -> u32 {
+    let at = out.len as u32;
+    unsafe { put_u32(out, at) };
+    at
 }
 fn len_close(out: &mut StringInfoDataC, at: u32) {
     unsafe {
@@ -16,25 +16,24 @@ fn len_close(out: &mut StringInfoDataC, at: u32) {
         );
     }
 }
-unsafe fn put_u32(out: *mut StringInfoDataC, v: u32) {
+unsafe fn put_u32(out: &mut StringInfoDataC, v: u32) {
     unsafe { strinfo_append(out, ptr::from_ref(&v).cast(), 4) };
 }
 unsafe fn put_cube(
-    out: *mut StringInfoDataC,
+    out: &mut StringInfoDataC,
     c: *const SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut at = 0u32;
-        len_open(out, &mut at);
-        let st = sift_rs_f2a_scube_dump(out.cast(), c);
+        let at = len_open(out);
+        let st = sift_rs_f2a_scube_dump(ptr::from_mut(out).cast(), c);
         if st.is_ok() {
-            len_close(&mut *(out), at);
+            len_close(out, at);
         }
         st
     }
 }
 unsafe fn sday_dump(
-    out: *mut StringInfoDataC,
+    out: &mut StringInfoDataC,
     days: *const SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -182,6 +181,7 @@ pub unsafe fn sift_rs_f2a_key_tables_put(
     days: *const SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let out = &mut *out;
         put_cube(out, all)?;
         let mr = &*months;
         put_u32(out, mr.n);
@@ -189,16 +189,15 @@ pub unsafe fn sift_rs_f2a_key_tables_put(
             put_u32(out, entry.month_id as u32);
             put_cube(out, &entry.cube)?;
         }
-        let mut at = 0u32;
-        len_open(out, &mut at);
+        let at = len_open(out);
         let st = sday_dump(out, days);
         if st.is_ok() {
-            len_close(&mut *(out), at);
+            len_close(out, at);
         }
         st
     }
 }
-unsafe fn put_rings(out: *mut StringInfoDataC, ring: &[SiftTopKHeapC]) {
+unsafe fn put_rings(out: &mut StringInfoDataC, ring: &[SiftTopKHeapC]) {
     unsafe {
         for rq in ring {
             let dropped = u8::from(rq.dropped);
@@ -215,7 +214,7 @@ unsafe fn put_rings(out: *mut StringInfoDataC, ring: &[SiftTopKHeapC]) {
         }
     }
 }
-unsafe fn put_mmap(out: *mut StringInfoDataC, mr: &SiftMonthMapAccC) {
+unsafe fn put_mmap(out: &mut StringInfoDataC, mr: &SiftMonthMapAccC) {
     unsafe {
         put_u32(out, mr.n);
         for entry in opt_slice(mr.e, mr.n as usize) {
@@ -288,18 +287,14 @@ pub(super) unsafe fn rd_bytes(
         Ok(())
     }
 }
-unsafe fn rd_u32(r: &mut RawRd, out: &mut u32) -> Result<(), sift_host::SiftError> {
+unsafe fn rd_u32(r: &mut RawRd) -> Result<u32, sift_host::SiftError> {
     let mut b = [0u8; 4];
-    let st = unsafe { rd_bytes(r, b.as_mut_ptr(), 4) };
-    if st.is_ok() {
-        *out = u32::from_ne_bytes(b);
-    }
-    st
+    unsafe { rd_bytes(r, b.as_mut_ptr(), 4) }?;
+    Ok(u32::from_ne_bytes(b))
 }
-unsafe fn rd_blob(r: &mut RawRd, ptr_out: &mut *const c_char) -> Result<u32, sift_host::SiftError> {
+unsafe fn rd_blob(r: &mut RawRd) -> Result<(*const c_char, u32), sift_host::SiftError> {
     unsafe {
-        let mut len = 0u32;
-        rd_u32(r, &mut len)?;
+        let len = rd_u32(r)?;
         let rem = r.end.offset_from(r.p) as usize;
         if rem < len as usize {
             return Err(crate::err_of(
@@ -307,9 +302,9 @@ unsafe fn rd_blob(r: &mut RawRd, ptr_out: &mut *const c_char) -> Result<u32, sif
                 "scope build: a damaged run record",
             ));
         }
-        *ptr_out = r.p.cast::<c_char>();
+        let p = r.p.cast::<c_char>();
         r.p = r.p.add(len as usize);
-        Ok(len)
+        Ok((p, len))
     }
 }
 unsafe fn rd_and_merge_cube(
@@ -318,8 +313,7 @@ unsafe fn rd_and_merge_cube(
     merge_fn: impl FnOnce(*const SiftScopeCubeAccC) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut p = ptr::null();
-        let len = rd_blob(r, &mut p)?;
+        let (p, len) = rd_blob(r)?;
         let mut c = SiftScopeCubeAccC::default();
         let ok = sift_rs_f2a_scube_undump(p, len, &raw mut c)?;
         if !ok {
@@ -349,19 +343,16 @@ unsafe fn fold_tables(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         fold_cube(r, all)?;
-        let mut nmonths = 0u32;
-        rd_u32(r, &mut nmonths)?;
+        let nmonths = rd_u32(r)?;
         for _ in 0..nmonths {
-            let mut mo_u = 0u32;
-            rd_u32(r, &mut mo_u)?;
+            let mo_u = rd_u32(r)?;
             rd_and_merge_cube(
                 r,
                 "scope build: a damaged month cube in a run record",
                 |c| sift_rs_f2a_smonth_merge_cube(months, shape, mo_u as i32, c, ptr::null()),
             )?;
         }
-        let mut p = ptr::null();
-        let len = rd_blob(r, &mut p)?;
+        let (p, len) = rd_blob(r)?;
         let ok = sday_undump(p, len, shape, days)?;
         if !ok {
             return Err(crate::err_of(
@@ -401,8 +392,8 @@ unsafe fn fold_rings(
     unsafe {
         let nrings = (*v.nrings) as usize;
         for q in 0..nrings {
-            let (mut n, mut dropped, mut excl_bits) = (0u32, 0u8, 0u64);
-            rd_u32(r, &mut n)?;
+            let (mut dropped, mut excl_bits) = (0u8, 0u64);
+            let n = rd_u32(r)?;
             rd_bytes(r, &mut dropped, 1)?;
             rd_bytes(r, ptr::from_mut(&mut excl_bits).cast::<u8>(), 8)?;
             let rq = k.ring.add(q);
@@ -412,24 +403,20 @@ unsafe fn fold_rings(
                 let is_excl = ((excl_bits >> i) & 1) != 0;
                 sift_topk_offer_excl(rq, e.time, e.gidx, e.row_ord, is_excl);
             }
-            (*rq).dropped |= dropped != 0;
+            (&mut *rq).dropped |= dropped != 0;
         }
         Ok(())
     }
 }
-unsafe fn rd_u32_val(r: &mut RawRd) -> Result<u32, sift_host::SiftError> {
-    let mut v = 0u32;
-    unsafe { rd_u32(r, &mut v) }?;
-    Ok(v)
-}
+
 unsafe fn fold_mmap(r: &mut RawRd, k: *mut KeyAccC, base: u32) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let n = rd_u32_val(r)?;
+        let n = rd_u32(r)?;
         for _ in 0..n {
-            let (mo_u, nord) = rd_u32_val(r).and_then(|m| Ok((m, rd_u32_val(r)?)))?;
+            let (mo_u, nord) = (rd_u32(r)?, rd_u32(r)?);
             for _ in 0..nord {
-                let o = rd_u32_val(r)?;
-                sift_rs_f2a_mmap_add(&mut (*k).mmap, mo_u as i32, base + o)?;
+                let o = rd_u32(r)?;
+                sift_rs_f2a_mmap_add(&mut (&mut *k).mmap, mo_u as i32, base + o)?;
             }
         }
         Ok(())
@@ -472,13 +459,13 @@ pub(super) unsafe fn fold_key_body(
         if st.is_ok() && rk.has_excl {
             st = sift_rs_f2a_sbld_ensure_excl(b, k);
             if st.is_ok() {
-                let ex = &mut *(*k).excl;
+                let ex = &mut *(&*k).excl;
                 st = fold_tables(sp.shape, r, &mut ex.all, &mut ex.months, &mut ex.days);
             }
         }
         st?;
         fold_rings(v, r, &mut *(k))?;
-        let narr = (*k).narrivals;
+        let narr = (&*k).narrivals;
         fold_mmap(r, k, narr)?;
         if r.p != r.end {
             return Err(crate::err_of(

@@ -21,7 +21,9 @@ unsafe fn inspect_row(
         crate::call_host_ptr(|err| {
             cube::sift_pg_cube_part_open(
                 rel.cast(),
-                core::ptr::from_ref(sref).cast_mut().cast(),
+                core::ptr::from_ref(sref)
+                    .cast::<sift_abi::ffi::CSiftManifestScopeRef>()
+                    .cast_mut(),
                 m.as_mut_ptr().cast(),
                 &raw mut a_value0,
                 &raw mut a_value1,
@@ -48,7 +50,9 @@ unsafe fn inspect_row(
                 rsi.cast(),
                 rel.cast(),
                 base.cast(),
-                core::ptr::from_ref(sref).cast_mut().cast(),
+                core::ptr::from_ref(sref)
+                    .cast::<sift_abi::ffi::CSiftManifestScopeRef>()
+                    .cast_mut(),
                 m.as_mut_ptr().cast(),
                 i64::from(topk_keys),
                 bytes,
@@ -162,6 +166,9 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
         }
     })
 }
+fn remap_run(runs: &[F2aRemapRunC], pos: u32) -> Option<&F2aRemapRunC> {
+    runs.get(runs.partition_point(|r| r.new_base + r.ngranules <= pos))
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2a_remap_gidx(
     runs: *const F2aRemapRunC,
@@ -170,22 +177,12 @@ pub unsafe extern "C" fn sift_rs_f2a_remap_gidx(
     out_ok: *mut bool,
 ) -> u32 {
     unsafe {
-        let lo = crate::f2::cube::abi::pg::f2a_lower_bound(nruns, gidx, |m| {
-            let r = *runs.add(m as usize);
-            r.new_base + r.ngranules
-        });
-        if lo < nruns {
-            let r = *runs.add(lo as usize);
-            if gidx >= r.new_base && gidx < r.new_base + r.ngranules {
-                {
-                    *out_ok = true
-                };
-                return r.old_base + (gidx - r.new_base);
-            }
+        let runs = sift_pg_base::guard::opt_slice(runs, nruns as usize);
+        if let Some(r) = remap_run(runs, gidx).filter(|r| gidx >= r.new_base) {
+            *out_ok = true;
+            return r.old_base + (gidx - r.new_base);
         }
-        {
-            *out_ok = false
-        };
+        *out_ok = false;
         0
     }
 }
@@ -198,17 +195,11 @@ pub unsafe extern "C" fn sift_rs_f2a_remap_mmask_step(
     old_first_out: *mut u32,
 ) -> u32 {
     unsafe {
-        let lo = crate::f2::cube::abi::pg::f2a_lower_bound(nruns, abs_pos, |m| {
-            let r = *runs.add(m as usize);
-            r.new_base + r.ngranules
-        });
-        if lo >= nruns {
+        let runs = sift_pg_base::guard::opt_slice(runs, nruns as usize);
+        let Some(r) = remap_run(runs, abs_pos) else {
             return 0;
-        }
-        let r = *runs.add(lo as usize);
-        {
-            *old_first_out = r.old_base + (abs_pos - r.new_base)
         };
+        *old_first_out = r.old_base + (abs_pos - r.new_base);
         rem.min(r.new_base + r.ngranules - abs_pos)
     }
 }

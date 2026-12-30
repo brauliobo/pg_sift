@@ -343,7 +343,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_months(
             |_, e| {
                 if e.month_id != SIFT_SCOPE_NO_MONTH && (n == 0 || last_month != e.month_id) {
                     if n < max {
-                        *months.add(n as usize) = e.month_id;
+                        months.add(n as usize).write(e.month_id);
                     }
                     last_month = e.month_id;
                     n += 1;
@@ -449,25 +449,33 @@ impl EmSecCur {
                         }
                     } else {
                         while self.drop_pos < self.ndrop
-                            && *self.drop_ents.add(self.drop_pos as usize) < self.cur.entity_id
+                            && sift_pg_base::guard::opt_slice(self.drop_ents, self.ndrop as usize)
+                                [self.drop_pos as usize]
+                                < self.cur.entity_id
                         {
                             self.drop_pos += 1;
                         }
                         if part_hit
                             && self.drop_pos < self.ndrop
-                            && *self.drop_ents.add(self.drop_pos as usize) == self.cur.entity_id
+                            && sift_pg_base::guard::opt_slice(self.drop_ents, self.ndrop as usize)
+                                [self.drop_pos as usize]
+                                == self.cur.entity_id
                         {
                             continue;
                         }
                     }
                 } else if !self.drop_ents.is_null() {
                     while self.drop_pos < self.ndrop
-                        && *self.drop_ents.add(self.drop_pos as usize) < self.cur.entity_id
+                        && sift_pg_base::guard::opt_slice(self.drop_ents, self.ndrop as usize)
+                            [self.drop_pos as usize]
+                            < self.cur.entity_id
                     {
                         self.drop_pos += 1;
                     }
                     if self.drop_pos < self.ndrop
-                        && *self.drop_ents.add(self.drop_pos as usize) == self.cur.entity_id
+                        && sift_pg_base::guard::opt_slice(self.drop_ents, self.ndrop as usize)
+                            [self.drop_pos as usize]
+                            == self.cur.entity_id
                     {
                         continue;
                     }

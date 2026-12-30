@@ -11,7 +11,7 @@ use crate::f2::cube::abi::{
     sift_f2a_pcw_pools_close, sift_f2a_pcw_pools_create, sift_f2a_pcw_pools_fields,
     sift_f2a_phase_visit_pcontrib, sift_f2a_refresh_job_dirty_parts_info,
     sift_f2a_sbld_ensure_excl, sift_f2a_sbld_pcontrib_info, sift_f2a_sbld_pcontrib_set_ready,
-    sift_f2a_scope_node_at, sift_f2a_scope_part_at, sift_f2a_scope_root_at, sift_f2a_scpool_append,
+    sift_f2a_scope_part_at, sift_f2a_scope_root_at, sift_f2a_scpool_append,
     sift_f2a_scpool_append_section, sift_f2a_scpool_attach_budget, sift_f2a_scpool_close,
     sift_f2a_scpool_init, sift_f2a_scpool_len, sift_f2a_scpool_seal, sift_f2a_scpool_section,
     sift_f2a_scsort_close, sift_f2a_scsort_finish, sift_f2a_scsort_put, sift_f2a_spec_join_info,
@@ -146,11 +146,11 @@ pub unsafe fn sift_scope_part_id_in(
             let half = span >> 1;
             let mid = lo + half;
             let idx = if !order.is_null() {
-                *order.add(mid as usize)
+                sift_pg_base::guard::opt_slice(order, nparts as usize)[mid as usize]
             } else {
                 mid
             };
-            let p = &*parts.add(idx as usize);
+            let p = &sift_pg_base::guard::opt_slice(parts, nparts as usize)[idx as usize];
             if p.base_granule_idx + p.ngranules <= gidx {
                 lo = mid + 1;
                 span -= half + 1;
@@ -160,11 +160,11 @@ pub unsafe fn sift_scope_part_id_in(
         }
         if lo < nparts {
             let idx = if !order.is_null() {
-                *order.add(lo as usize)
+                sift_pg_base::guard::opt_slice(order, nparts as usize)[lo as usize]
             } else {
                 lo
             };
-            *owners.add(idx as usize)
+            sift_pg_base::guard::opt_slice(owners, nparts as usize)[idx as usize]
         } else {
             0
         }
@@ -312,7 +312,7 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_set_borrow_source(
         if w.is_null() || out.is_null() {
             return;
         }
-        let borrow_source = (*out).borrow_source;
+        let borrow_source = (&*out).borrow_source;
         if borrow_source.is_null() {
             return;
         }

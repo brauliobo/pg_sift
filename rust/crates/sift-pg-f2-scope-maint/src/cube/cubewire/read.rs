@@ -104,7 +104,7 @@ unsafe fn get_dim(
                         c.bad = true;
                         return;
                     }
-                    let gmp = &mut *gm.add(mi);
+                    let gmp = &mut sift_pg_base::guard::opt_slice_mut(gm, nmeas as usize)[mi];
                     gmp.nn = nn;
                     if mm_test(ar.shape.float_meas, m) {
                         let mut b = [0u8; 8];
@@ -114,7 +114,7 @@ unsafe fn get_dim(
                         gmp.val.sum = i128_to_a8(wire_unzig128(c.get_var128()));
                     }
                     if !ext.is_null() {
-                        let ep = &mut *ext.add(mi);
+                        let ep = &mut sift_pg_base::guard::opt_slice_mut(ext, nmeas as usize)[mi];
                         ep.min = wire_unzig(c.get_var());
                         ep.max = wire_unzig(c.get_var());
                     }
@@ -131,7 +131,7 @@ unsafe fn get_dim(
                                 return;
                             }
                             if !gb.is_null() {
-                                (*gb).bin_n[b] = bv;
+                                (&mut *gb).bin_n[b] = bv;
                             }
                         }
                     }
@@ -141,7 +141,7 @@ unsafe fn get_dim(
                     let mi = m as usize;
                     let nn = c.get_var();
                     let s128 = wire_unzig128(c.get_var128());
-                    let gmp = &mut *gm.add(mi);
+                    let gmp = &mut sift_pg_base::guard::opt_slice_mut(gm, nmeas as usize)[mi];
                     gmp.nn = nn;
                     if mm_test(ar.shape.float_meas, m) {
                         let mut b = [0u8; 8];
@@ -151,7 +151,7 @@ unsafe fn get_dim(
                         gmp.val.sum = i128_to_a8(s128);
                     }
                     if !ext.is_null() {
-                        let ep = &mut *ext.add(mi);
+                        let ep = &mut sift_pg_base::guard::opt_slice_mut(ext, nmeas as usize)[mi];
                         ep.min = wire_unzig(c.get_var());
                         ep.max = wire_unzig(c.get_var());
                     }
@@ -165,7 +165,7 @@ unsafe fn get_dim(
 }
 unsafe fn get_dsets(c: &mut WireCurC, a: *mut SiftScopeCubeAccC, signed64: bool) {
     unsafe {
-        let ndsets = u32::from((*a).shape.ndsets);
+        let ndsets = u32::from((&*a).shape.ndsets);
         for d in 0..ndsets {
             if !sift_opt_get_one_dset(c, a, d, signed64) {
                 c.bad = true;
@@ -314,7 +314,8 @@ unsafe fn get_payload(
                 if len == 0 || c.p >= c.end {
                     c.bad = true;
                 } else {
-                    ar.shape.ndsets = *p.add(len as usize - 1) as u8;
+                    ar.shape.ndsets =
+                        sift_pg_base::guard::opt_slice(p, len as usize)[len as usize - 1] as u8;
                     if ar.shape.ndsets == 0 || usize::from(ar.shape.ndsets) > SIFT_SCOPE_DSETS_CAP {
                         c.bad = true;
                     }
@@ -456,7 +457,7 @@ unsafe fn read_ext_kind(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if (pmask & wmask) == 0 {
-            (*a).partial = true;
+            (&mut *a).partial = true;
             return Ok(true);
         }
         if m.is_null() {
@@ -479,11 +480,11 @@ unsafe fn read_ext_kind(
         if (pmask & !wmask) != 0
             || (!is_dset
                 && (mm_any(mm_andnot(
-                    mm_low_bits(u32::from((*a).shape.nmeas)),
+                    mm_low_bits(u32::from((&*a).shape.nmeas)),
                     want_meas,
-                )) || (!dim_bins && mm_any((*a).shape.bin_meas))))
+                )) || (!dim_bins && mm_any((&*a).shape.bin_meas))))
         {
-            (*a).partial = true;
+            (&mut *a).partial = true;
         }
         Ok(true)
     }
@@ -501,7 +502,10 @@ unsafe fn load_ext_streams(
             return Ok(false);
         };
         let want_d = need_dset_mask(need);
-        let (ndims, nrollups) = (u32::from((*a).shape.ndims), u32::from((*a).shape.nrollups));
+        let (ndims, nrollups) = (
+            u32::from((&*a).shape.ndims),
+            u32::from((&*a).shape.nrollups),
+        );
         let want_g = crate::f2::cube::extrema::need_group_mask(need, ndims, nrollups);
         let want_meas = mm_or(need.meas_mask, need.map_mask);
         if (h.flags & SIFT_SCUBE_EXTERNAL_DSETS) != 0 && dmask != 0 {
@@ -682,7 +686,7 @@ pub(crate) unsafe fn scube_read_ext_inner(
                 }
                 res = Ok(ok);
             } else {
-                (*a).partial = true;
+                (&mut *a).partial = true;
             }
         }
         if !owned.is_null() {

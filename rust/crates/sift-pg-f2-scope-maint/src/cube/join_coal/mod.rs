@@ -167,7 +167,7 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
             && ar.row_count <= u64::from(u32::MAX)
         {
             let dyr = &*days;
-            let m0_sh = &(*mr.e).cube.shape;
+            let m0_sh = &(&*mr.e).cube.shape;
             if dyr.n > 0 && !mm_any(dyr.shape.float_meas) && shape_equal_ref(&dyr.shape, m0_sh) {
                 let mut drows = 0u64;
                 let mut mrows = 0u64;
@@ -210,7 +210,7 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
             }
         }
         if !days.is_null() {
-            if (*days).n > 0 {
+            if (&*days).n > 0 {
                 dr.day_off = blkr.len as u32;
                 sift_rs_f2a_l1_days_write(days, blk.cast())?;
                 dr.day_len = (blkr.len as u32) - dr.day_off;
@@ -241,7 +241,7 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full(
     excl_days: *const SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let rc = (*all).row_count;
+        let rc = (&*all).row_count;
         sift_rs_f2a_l1_encode_full_ex(
             blk,
             d,
@@ -515,15 +515,13 @@ pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
                 while *cmembers_cap < need {
                     *cmembers_cap *= 2;
                 }
-                *cmembers = repalloc_or_alloc(
-                    (*cmembers).cast(),
-                    (*cmembers_cap as usize) * size_of::<i64>(),
-                )
-                .cast::<i64>();
+                *cmembers =
+                    repalloc_or_alloc(cmembers.cast(), (*cmembers_cap as usize) * size_of::<i64>())
+                        .cast::<i64>();
             }
             sift_pg_base::guard::copy_opt(
                 src_ptr.cast::<u8>(),
-                (*cmembers).add(*ncmembers as usize).cast::<u8>(),
+                cmembers.add(*ncmembers as usize).cast::<u8>(),
                 ndr.bloom_len as usize,
             );
             *ncmembers = need;
@@ -536,8 +534,8 @@ pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
                     tmp.cast::<u8>(),
                     ndr.bloom_len as usize,
                 );
-                for j in 0..(*ncmembers as usize) {
-                    sift_bloom_add(tmp, nb, *(*cmembers).add(j));
+                for &member in sift_pg_base::guard::opt_slice(*cmembers, *ncmembers as usize) {
+                    sift_bloom_add(tmp, nb, member);
                 }
                 let pop = bloom_popcount(tmp, ptr::null(), ndr.bloom_len);
                 if bloom_pop_fits(pop, ndr.bloom_len) {
@@ -561,7 +559,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
                 };
                 if ndr.bloom_len == cbl && bloom_pop_fits(pop, cbl) {
                     let dst_b =
-                        sift_pg_base::guard::opt_slice_mut((*cbloom).cast::<u8>(), cbl as usize);
+                        sift_pg_base::guard::opt_slice_mut((&*cbloom).cast::<u8>(), cbl as usize);
                     let src_b = sift_pg_base::guard::opt_slice(src_ptr.cast::<u8>(), cbl as usize);
                     for (db, &sb) in dst_b.iter_mut().zip(src_b.iter()) {
                         *db |= sb;

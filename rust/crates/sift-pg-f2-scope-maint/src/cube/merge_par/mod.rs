@@ -38,6 +38,7 @@ use crate::f2::cube::pool::sift_rs_f2a_scpool_append;
 use crate::f2::cube::topk::sift_rings_bytes;
 use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
+use crate::scope::store::spill_handoff::CSiftHandoffReader;
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
@@ -87,8 +88,36 @@ fn format_shard_name(prefix: *const c_char, idx: u32) -> ShardNameBuf {
     out.buf[pos + d_copy] = 0;
     out
 }
+unsafe fn read_topk_batch(
+    reader: *mut CSiftHandoffReader,
+    base: u64,
+    pos: &mut u64,
+    info: &SiftEmitStreamStitchC,
+    roots: &[SiftScopeL2RootC],
+    lengths: &mut [u32],
+    buf: &mut Vec<u8>,
+) -> Result<(), sift_host::SiftError> {
+    let mut len = 0u32;
+    for (r, size) in roots.iter().zip(lengths) {
+        *size = if (r.flags & SIFT_L2_HAS_TOPK) != 0 {
+            unsafe { sift_rings_bytes(r, info.nrings, info.wide) }
+        } else {
+            0
+        };
+        len += *size;
+    }
+    if len == 0 {
+        return Ok(());
+    }
+    if len as usize > buf.len() {
+        buf.resize(len as usize, 0);
+    }
+    unsafe { sift_f2a_handoff_read(reader.cast(), base + *pos, u64::from(len), buf.as_mut_ptr()) }?;
+    *pos += u64::from(len);
+    Ok(())
+}
 unsafe fn shard_copy_to_write(
-    hr: *mut c_void,
+    hr: *mut CSiftHandoffReader,
     mut off: u64,
     mut len: u64,
     dst: *mut crate::cube::abi::SiftScopeWriteC,
@@ -98,7 +127,7 @@ unsafe fn shard_copy_to_write(
     while len > 0 {
         let take = cap.min(len);
         sift_pg_base::pg::check_interrupts()?;
-        unsafe { sift_f2a_handoff_read(hr, off, take, buf.as_mut_ptr().cast()) }?;
+        unsafe { sift_f2a_handoff_read(hr.cast(), off, take, buf.as_mut_ptr().cast()) }?;
         unsafe { sift_f2a_scope_write(dst, buf.as_ptr().cast(), take) }?;
         off += take;
         len -= take;
@@ -118,7 +147,7 @@ unsafe fn key_weight(
         let src_s = sift_pg_base::guard::opt_slice(job.src, job.nsrc as usize);
         for s in 0..(job.nsrc as usize) {
             let m = src_s[s].meta;
-            let nkeys = (*m).hdr.nkeys;
+            let nkeys = (&*m).hdr.nkeys;
             if cursor[s] < nkeys {
                 scope_root_at(m, cursor[s], &mut rbuf[s])?;
                 if rbuf[s].scope_key == key {
@@ -166,8 +195,8 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
             return Ok(());
         }
         let (m0, nkeys, total_grans) = (
-            &*(*jr.src).meta,
-            (*jr.pm).nkeys,
+            &*(&*jr.src).meta,
+            (&*jr.pm).nkeys,
             sift_f2a_scope_merge_granules(job),
         );
         pr.nsrc = jr.nsrc;
@@ -362,7 +391,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
     shm: *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (jr, pr, m0) = (&*job, &mut *plan, &*(*(*job).src).meta);
+        let (jr, pr, m0) = (&*job, &mut *plan, &*(*(&*job).src).meta);
         let has_time = m0.hdr.time_leaf >= 0;
         let has_excl = (m0.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let mut part_budget = 0usize;

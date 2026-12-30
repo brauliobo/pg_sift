@@ -52,10 +52,10 @@ unsafe fn count_dirty_granules(
     if p.old.is_null() || p.dirty_node.is_null() {
         return Ok(0);
     }
-    let (l1_first, l1_count) = unsafe { ((*p.old).l1_first, (*p.old).l1_count) };
+    let (l1_first, l1_count) = unsafe { ((&*p.old).l1_first, (&*p.old).l1_count) };
     let mut total = 0u64;
     for i in 0..l1_count {
-        let (dn, mask) = unsafe { p.node_dirt(i) };
+        let (dn, mask) = unsafe { p.node_dirt(i, l1_count) };
         if !dn && mask == 0 {
             continue;
         }
@@ -76,6 +76,32 @@ fn restore_dirty_masks(p: &mut SiftCubeKeyPlanC, saved_node: &[bool], saved_refs
         unsafe { sift_pg_base::guard::write_slice(p.dirty_refs, sr.as_ref()) };
     }
 }
+pub(super) unsafe fn dirty_parts(
+    old: *const SiftScopeMetaC,
+    p: &SiftCubeKeyPlanC,
+) -> Result<Option<(Vec<u64>, Vec<u64>)>, sift_host::SiftError> {
+    unsafe {
+        let root = &*p.old;
+        let mut node_pids = Vec::with_capacity(root.l1_count as usize);
+        let mut dparts = Vec::new();
+        for i in 0..root.l1_count {
+            let nd = crate::f2::cube::scope_node_at_val(old, root.l1_first + i)?;
+            let mut pid = 0;
+            sift_f2a_scope_node_part_id(old, &nd, &mut pid)?;
+            if pid == 0 {
+                return Ok(None);
+            }
+            node_pids.push(pid);
+            let (dirty, mask) = p.node_dirt(i, root.l1_count);
+            if dirty || mask != 0 {
+                dparts.push(pid);
+            }
+        }
+        dparts.sort_unstable();
+        dparts.dedup();
+        Ok((!dparts.is_empty()).then_some((node_pids, dparts)))
+    }
+}
 unsafe fn estimate_part_local(
     old: *const SiftScopeMetaC,
     p: &SiftCubeKeyPlanC,
@@ -84,32 +110,13 @@ unsafe fn estimate_part_local(
     ncold_out: &mut u32,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let (l1_first, n) = ((*p.old).l1_first, (*p.old).l1_count);
+        let (l1_first, n) = ((&*p.old).l1_first, (&*p.old).l1_count);
         if !is_part_aligned(old) || n == 0 {
             return Ok(false);
         }
-        let mut node_pids = vec![0u64; n as usize];
-        let mut dparts: Vec<u64> = Vec::new();
-        let dirty_node_s = sift_pg_base::guard::opt_slice(p.dirty_node, (n) as usize);
-        for i in 0..n {
-            let nd = crate::f2::cube::scope_node_at_val(old, l1_first + i)?;
-            let mut pid = 0u64;
-            sift_f2a_scope_node_part_id(old, &nd, &mut pid)?;
-            if pid == 0 {
-                return Ok(false);
-            }
-            node_pids[i as usize] = pid;
-            let dn = dirty_node_s[i as usize];
-            let dr = !p.dirty_refs.is_null() && { *p.dirty_refs.add(i as usize) != 0 };
-            if dn || dr {
-                dparts.push(pid);
-            }
-        }
-        if dparts.is_empty() {
+        let Some((node_pids, dparts)) = dirty_parts(old, p)? else {
             return Ok(false);
-        }
-        dparts.sort_unstable();
-        dparts.dedup();
+        };
         let mut ncold = 0u32;
         let mut part_live = 0u64;
         for i in 0..n {
@@ -152,7 +159,7 @@ unsafe fn plan_meas_only_repair(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pr = &mut *p;
-        let n = (*pr.old).l1_count as usize;
+        let n = (&*pr.old).l1_count as usize;
         let saved_node = sift_pg_base::guard::opt_slice(pr.dirty_node, n).to_vec();
         let saved_refs = if !pr.dirty_refs.is_null() {
             Some(sift_pg_base::guard::opt_slice(pr.dirty_refs, n).to_vec())
@@ -214,7 +221,7 @@ unsafe fn plan_meas_only_repair(
             for i in 0..n {
                 dirty_node_s[i] = true;
                 if !pr.dirty_refs.is_null() {
-                    *pr.dirty_refs.add(i) = 0;
+                    pr.dirty_refs.add(i).write(0);
                 }
             }
         }
@@ -239,7 +246,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
         if pr.old.is_null() || pr.dirty_node.is_null() {
             return Ok(());
         }
-        let (l1_first, l1_count) = ((*pr.old).l1_first, (*pr.old).l1_count);
+        let (l1_first, l1_count) = ((&*pr.old).l1_first, (&*pr.old).l1_count);
         let ret_slice = if nretired > 0 && !retired.is_null() {
             sift_pg_base::guard::opt_slice(retired, nretired as usize)
         } else {
@@ -250,7 +257,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
         let mut exact_grans = 0u64;
         let mut exact_live = 0u64;
         for i in 0..l1_count {
-            let (dn, mask) = pr.node_dirt(i);
+            let (dn, mask) = pr.node_dirt(i, l1_count);
             if dn {
                 ndirty_nodes += 1;
             }
@@ -355,11 +362,14 @@ unsafe fn sub_cube_dsets_exact(
         }
         let mut w = 0u32;
         for i in 0..dsr.n {
-            let id = unsafe { *dsr.ids.add(i as usize) };
+            let id =
+                unsafe { sift_pg_base::guard::opt_slice(dsr.ids, (dsr.n) as usize)[i as usize] };
             let mut is_gone = false;
             unsafe { sift_f2a_call_dset_gone(gone, d, id, month, part_id, &mut is_gone) }?;
             if !is_gone {
-                unsafe { *dsr.ids.add(w as usize) = id };
+                unsafe {
+                    sift_pg_base::guard::opt_slice_mut(dsr.ids, (dsr.n) as usize)[w as usize] = id
+                };
                 w += 1;
             }
         }

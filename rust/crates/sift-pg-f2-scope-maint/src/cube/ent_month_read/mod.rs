@@ -149,7 +149,9 @@ fn em_out_part_slot(eo: &mut EmOutC, part_id: u64) -> u32 {
         let cached = eo.pad0;
         if cached > 0
             && cached <= eo.npart_ids
-            && *eo.part_ids.add((cached - 1) as usize) == part_id
+            && sift_pg_base::guard::opt_slice(eo.part_ids, (eo.npart_ids) as usize)
+                [(cached - 1) as usize]
+                == part_id
         {
             return cached;
         }
@@ -504,7 +506,7 @@ pub unsafe fn sift_rs_f2a_em_find_entity(
 #[inline]
 pub(crate) unsafe fn em_clear_leaf_top2(acc: *mut SiftScopeCubeAccC) {
     unsafe {
-        if acc.is_null() || (*acc).leaf.is_null() {
+        if acc.is_null() || (&*acc).leaf.is_null() {
             return;
         }
         let acc = &*acc;
@@ -521,7 +523,7 @@ unsafe fn em_merge_cube(
     c: *mut SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let compat = sift_scope_shape_compatible(&(*acc).shape, &(*c).shape);
+        let compat = sift_scope_shape_compatible(&(&*acc).shape, &(&*c).shape);
         if !compat {
             sift_scube_free(c);
             return Err(crate::err_of(

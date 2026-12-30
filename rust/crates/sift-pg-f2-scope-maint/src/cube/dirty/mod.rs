@@ -231,7 +231,7 @@ pub(crate) unsafe fn view_l1_node_span(
         let mut l1b = 0u64;
         sift_rs_f2a_scope_l1_base(old, nd, &mut l1b)?;
         crate::f2::cube::bytes_view(
-            ptr::from_ref(&(*old).l1),
+            ptr::from_ref(&(&*old).l1),
             l1b + u64::from(rel_off),
             u64::from(len),
         )
@@ -301,27 +301,34 @@ pub unsafe fn sift_rs_f2a_scope_held_granules(
         kg.dedup();
         let out = palloc(kg.len().max(1) * size_of::<u32>(), false).cast::<u32>();
         let off_p = palloc(((n as usize) + 1) * size_of::<u32>(), true).cast::<u32>();
+        let offsets = sift_pg_base::guard::opt_slice_mut(off_p, n as usize + 1);
         for (w, &val) in kg.iter().enumerate() {
-            *out.add(w) = val as u32;
-            *off_p.add(((val >> 32) as usize) + 1) += 1;
+            out.add(w).write(val as u32);
+            offsets[(val >> 32) as usize + 1] += 1;
         }
         for k in 0..(n as usize) {
-            *off_p.add(k + 1) += *off_p.add(k);
+            offsets[k + 1] += offsets[k];
         }
         *off = off_p;
         *res_out = out;
         Ok(())
     }
 }
-fn take_key(v: &[SiftScopeMemberKeyC], i: &mut usize, key: i64, out: *mut i64) -> u32 {
-    unsafe {
+fn take_key(
+    v: &[SiftScopeMemberKeyC],
+    i: &mut usize,
+    key: i64,
+    out: &mut [core::mem::MaybeUninit<i64>],
+) -> u32 {
+    {
         sift_f2a_phase_visit_dirty(4);
         let mut n = 0u32;
+        let mut previous = None;
         while *i < v.len() && v[*i].key == key {
             let mem = v[*i].member;
-            let dup = n > 0 && { *out.add((n - 1) as usize) == mem };
-            if !dup {
-                *out.add(n as usize) = mem;
+            if previous != Some(mem) {
+                out[n as usize].write(mem);
+                previous = Some(mem);
                 n += 1;
             }
             *i += 1;
@@ -380,8 +387,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
         }
         let nedited = c.len();
         for i in 0..(nh as usize) {
-            let cur_m = (*held.add(i)).member;
-            let dup = i > 0 && { (*held.add(i - 1)).member == cur_m };
+            let cur_m = sift_pg_base::guard::opt_slice(held, nh as usize)[i].member;
+            let dup = i > 0 && {
+                sift_pg_base::guard::opt_slice(held, nh as usize)[i - 1].member == cur_m
+            };
             if !dup {
                 note_owners(pm, cur_m, &mut h)?;
             }
@@ -395,6 +404,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
         let total = (c.len() + h.len()).max(1);
         let dd = palloc(total * size_of::<SiftScopeDirtyC>(), false).cast::<SiftScopeDirtyC>();
         let mem = palloc(total * size_of::<i64>(), false).cast::<i64>();
+        let slots = mem.cast::<core::mem::MaybeUninit<i64>>();
+        let slots = sift_pg_base::guard::opt_slice_mut(slots, total);
         let mut edited: Vec<i64> = c[..nedited].iter().map(|x| x.key).collect();
         edited.sort_unstable();
         sift_host::sort::sort_unstable_by(&mut c[..], &mut |a, b| {
@@ -414,20 +425,20 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
                 h[j].key
             };
             let at = edited.partition_point(|&x| x < key);
-            let nm_k = take_key(&c, &mut i, key, mem.add(u));
+            let nm_k = take_key(&c, &mut i, key, &mut slots[u..]);
             let m_ptr = mem.add(u);
             u += nm_k as usize;
-            let nh_k = take_key(&h, &mut j, key, mem.add(u));
+            let nh_k = take_key(&h, &mut j, key, &mut slots[u..]);
             let h_ptr = mem.add(u);
             u += nh_k as usize;
-            *dd.add(nd) = SiftScopeDirtyC {
+            dd.add(nd).write(SiftScopeDirtyC {
                 key,
                 members: m_ptr,
                 nmembers: nm_k,
                 held: h_ptr,
                 nheld: nh_k,
                 rows_only: at == edited.len() || edited[at] != key,
-            };
+            });
             nd += 1;
         }
         *out = dd;
@@ -436,7 +447,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
     }
 }
 pub(crate) unsafe fn key_excl_free(e: &mut *mut SiftKeyExclC) {
-    if !(*e).is_null() {
+    if !e.is_null() {
         unsafe {
             let ex = &mut **e;
             sift_scube_free(&mut ex.all);

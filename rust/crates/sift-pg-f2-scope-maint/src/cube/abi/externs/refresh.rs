@@ -32,7 +32,7 @@ pub unsafe fn sift_f2a_rjob_get(job: *const RustRefreshJob, out: *mut SiftRefres
 #[inline]
 pub unsafe fn sift_f2a_rjob_spec_info(job: *const RustRefreshJob, out: *mut SiftRefreshSpecInfoC) {
     unsafe {
-        fill_refresh_spec_info(&(*job).spec, &mut *out);
+        fill_refresh_spec_info(&(&*job).spec, &mut *out);
     }
 }
 #[inline]
@@ -47,7 +47,7 @@ pub unsafe fn sift_f2a_refresh_spec_info_raw(
 #[inline]
 pub unsafe fn sift_f2a_rjob_set_base_order(job: *mut RustRefreshJob, base_order: *mut u32) {
     unsafe {
-        (*job).base_order = base_order;
+        (&mut *job).base_order = base_order;
     }
 }
 #[inline]
@@ -75,7 +75,7 @@ pub unsafe fn sift_f2a_rjob_set_plans(
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_rjob_sub_granules_ptr(job: *mut RustRefreshJob) -> *mut u64 => &raw mut (*job).sub_granules;
+    pub sift_f2a_rjob_sub_granules_ptr(job: *mut RustRefreshJob) -> *mut u64 => ptr::from_mut(&mut (&mut *job).sub_granules);
 }
 #[inline]
 pub unsafe fn sift_f2a_rjob_add_stats(
@@ -363,7 +363,7 @@ pub unsafe fn sift_f2a_bld_key_index_insert(
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_bld_mem_used(vb: *mut RustScopeBuild) -> usize => sift_mem_used(&raw mut (*vb).mem);
+    pub sift_f2a_bld_mem_used(vb: *mut RustScopeBuild) -> usize => sift_mem_used(ptr::from_mut(&mut (&mut *vb).mem));
 }
 #[inline]
 pub unsafe fn sift_f2a_bld_env_info(
@@ -373,7 +373,7 @@ pub unsafe fn sift_f2a_bld_env_info(
     soft_out: &mut usize,
 ) -> bool {
     unsafe {
-        let env = (*vb).spec.envelope;
+        let env = (&*vb).spec.envelope;
         if env.is_null() {
             return false;
         }
@@ -385,12 +385,12 @@ pub unsafe fn sift_f2a_bld_env_info(
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_bld_mem_pressure_ok(vb: *const RustScopeBuild) -> bool => sift_mem_shared_pressure(&raw const (*vb).mem) == 0;
+    pub sift_f2a_bld_mem_pressure_ok(vb: *const RustScopeBuild) -> bool => sift_mem_shared_pressure(ptr::from_ref(&(&*vb).mem)) == 0;
 }
 #[inline]
 pub unsafe fn sift_f2a_bld_mem_end(vb: *mut RustScopeBuild) {
     unsafe {
-        sift_mem_end(&raw mut (*vb).mem);
+        sift_mem_end(ptr::from_mut(&mut (&mut *vb).mem));
     }
 }
 
@@ -550,14 +550,14 @@ pub unsafe fn sift_f2a_bld_source_active(
     has_write_owners: &mut bool,
 ) {
     unsafe {
-        let src = (*vb).spec.source;
+        let src = (&*vb).spec.source;
         *has_source = !src.is_null();
-        *has_write_owners = !src.is_null() && !(*src).write_owners.is_null();
-        *active_gen = if src.is_null() { 0 } else { (*src).active_gen };
+        *has_write_owners = !src.is_null() && !(&*src).write_owners.is_null();
+        *active_gen = if src.is_null() { 0 } else { (&*src).active_gen };
         *active_part_id = if src.is_null() {
             0
         } else {
-            (*src).active_part_id
+            (&*src).active_part_id
         };
     }
 }
@@ -581,7 +581,7 @@ pub unsafe fn sift_f2a_bld_src_tail_ring(
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_bld_src_has_preagg(src: *const SiftScopeGranSourceC) -> bool => !(*src).part_preagg.is_null();
+    pub sift_f2a_bld_src_has_preagg(src: *const SiftScopeGranSourceC) -> bool => !(&*src).part_preagg.is_null();
 }
 
 unsafe extern "C" fn f2a_cmp_u32(a: *const c_void, b: *const c_void) -> i32 {

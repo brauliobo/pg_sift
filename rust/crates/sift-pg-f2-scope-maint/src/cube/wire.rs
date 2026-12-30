@@ -542,7 +542,9 @@ pub fn get_leaf_ext_top2(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
         if c.bad {
             break;
         }
-        let l = unsafe { &mut *a.leaf.add(m as usize) };
+        let l = unsafe {
+            &mut sift_pg_base::guard::opt_slice_mut(a.leaf, (nmeas) as usize)[m as usize]
+        };
         let nn = a.row_count.saturating_sub(l.nnull);
         if mm_test(min2_mask, m) {
             get_top2_pack(c, nn.saturating_sub(u64::from(l.min_cnt)), &mut l.min2_pack);
@@ -658,7 +660,10 @@ pub fn get_dim_ext_counts_nnc(
             if c.bad {
                 break;
             }
-            let nn = (*rec.add(m_off).cast::<crate::f2::cube::abi::SiftScopeGroupMC>()).nn;
+            let nn = (&*rec
+                .byte_add(m_off)
+                .cast::<crate::f2::cube::abi::SiftScopeGroupMC>())
+                .nn;
             let ext = &mut *rec
                 .add(e_off)
                 .cast::<crate::f2::cube::abi::SiftScopeGroupExtC>();

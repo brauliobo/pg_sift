@@ -209,8 +209,7 @@ unsafe fn init_view(
         cube.leaf = leaf;
         let count = usize::from(shape.nmeas);
         if count > 0 {
-            sift_pg_base::guard::opt_slice_mut(leaf, count)
-                .fill_with(sift_pg_base::zero::FromZeros::new_zeroed);
+            sift_pg_base::zero::zero_slice(leaf, count);
             for (m, value) in sift_pg_base::guard::opt_slice_mut(leaf, count)
                 .iter_mut()
                 .enumerate()
@@ -228,30 +227,24 @@ pub(crate) unsafe fn init_cube(
     let bytes = usize::from(shape.nmeas) * size_of::<SiftScopeLeafAggC>();
     unsafe { init_view(a, shape, palloc(bytes, false).cast()) }
 }
-unsafe fn init_status(result: Result<(), SiftError>) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| match result {
-        Ok(()) => SiftStatus::Ok,
-        Err(e) => unsafe { crate::guard::write_error(err, &e) },
-    })
-}
 pub unsafe fn sift_rs_f2a_scube_init_group(
     a: *mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { init_status(init_group(a, shape)) }
+    unsafe { init_group(a, shape) }
 }
 pub unsafe fn sift_rs_f2a_scube_view(
     a: *mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
     leaf: *mut SiftScopeLeafAggC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { init_status(init_view(a, shape, leaf)) }
+    unsafe { init_view(a, shape, leaf) }
 }
 pub unsafe fn sift_rs_f2a_scube_init(
     a: *mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { init_status(init_cube(a, shape)) }
+    unsafe { init_cube(a, shape) }
 }
 pub(crate) use self::{
     sift_rs_f2a_scube_init as scube_init_inner,
@@ -273,15 +266,15 @@ fn grow_leaves(a: &mut SiftScopeCubeAccC, need: SiftMeasMaskC) {
             let mu = m as u32;
             if mm_test(add, mu) {
                 to -= 1;
-                *a.leaf.add(to as usize) = SiftScopeLeafAggC {
+                a.leaf.add(to as usize).write(SiftScopeLeafAggC {
                     zflags: leaf_flags(&a.shape, mu),
                     nnull: a.row_count,
                     ..SiftScopeLeafAggC::default()
-                };
+                });
             } else if !mm_test(a.null_leaves, mu) {
                 to -= 1;
                 n -= 1;
-                *a.leaf.add(to as usize) = *a.leaf.add(n as usize);
+                core::ptr::copy(a.leaf.add(n as usize), a.leaf.add(to as usize), 1);
             }
             m -= 1;
         }
@@ -294,7 +287,9 @@ fn row_leaves(a: &mut SiftScopeCubeAccC, r: &SiftScopeRowsC, row: u32) {
         let mi = m as usize;
         let is_null_1 = !r.meas[mi].is_null()
             && !r.meas_null[mi].is_null()
-            && unsafe { *r.meas_null[mi].add(row as usize) } == 1;
+            && unsafe {
+                sift_pg_base::guard::opt_slice(r.meas_null[mi], r.n as usize)[row as usize]
+            } == 1;
         if !is_null_1 {
             mm_set(&mut need, m);
         }
@@ -305,7 +300,13 @@ pub unsafe fn sift_scube_fold_leaves(dr: &mut SiftScopeCubeAccC, sr: &SiftScopeC
     unsafe {
         if !mm_any(sr.null_leaves) && !mm_any(dr.null_leaves) {
             for m in 0..u32::from(dr.shape.nmeas) {
-                let (dl, sl) = (&mut *dr.leaf.add(m as usize), &*sr.leaf.add(m as usize));
+                let (dl, sl) = (
+                    &mut sift_pg_base::guard::opt_slice_mut(
+                        dr.leaf,
+                        (u32::from(dr.shape.nmeas) - mm_popcount(dr.null_leaves)) as usize,
+                    )[m as usize],
+                    &sift_pg_base::guard::opt_slice(sr.leaf, (sr.shape.nmeas) as usize)[m as usize],
+                );
                 leaf_merge(&dr.shape, m, dl, dr.row_count, sl, sr.row_count);
             }
             return;
@@ -324,7 +325,10 @@ pub unsafe fn sift_scube_fold_leaves(dr: &mut SiftScopeCubeAccC, sr: &SiftScopeC
         for m in 0..u32::from(dr.shape.nmeas) {
             if !mm_test(dr.null_leaves, m) {
                 let o = leaf_at(sr, m);
-                let dl = &mut *dr.leaf.add(i);
+                let dl = &mut sift_pg_base::guard::opt_slice_mut(
+                    dr.leaf,
+                    (u32::from(dr.shape.nmeas) - mm_popcount(dr.null_leaves)) as usize,
+                )[i];
                 leaf_merge(&dr.shape, m, dl, dr.row_count, &o, sr.row_count);
                 i += 1;
             }
@@ -398,7 +402,7 @@ pub(crate) unsafe fn sift_scube_clear(a: *mut SiftScopeCubeAccC) {
         let ndall = ndim_all(ar) as usize;
         let mut keep = [ZERO_DIM; SIFT_SCOPE_DIMS_CAP + SIFT_SCOPE_ROLLUPS_CAP];
         for (i, slot) in keep.iter_mut().enumerate().take(ndall) {
-            let mut d = *dim_at_ptr(a, i as u32);
+            let mut d = *dim_at_ptr(ar, i as u32);
             d.ngroups = 0;
             d.overflow = false;
             d.unsorted = false;
@@ -416,16 +420,16 @@ pub(crate) unsafe fn sift_scube_clear(a: *mut SiftScopeCubeAccC) {
                 ar.leaf = ptr::null_mut();
             }
             {
-                let _ = scube_init_group_inner(a, shape);
+                let _ = scube_init_group_inner(ar, shape);
             }
         } else {
             let leaf = ar.leaf;
             {
-                let _ = scube_view_inner(a, shape, leaf);
+                let _ = scube_view_inner(ar, shape, leaf);
             }
         }
         for (i, d) in keep[..ndall].iter().enumerate() {
-            *dim_at_ptr(a, i as u32) = *d;
+            *dim_at_ptr(ar, i as u32) = *d;
         }
         for (s, &ds) in sets[..usize::from(ar.shape.ndsets)].iter().enumerate() {
             ar.dset[s] = ds;
@@ -442,12 +446,12 @@ pub(crate) unsafe fn sift_scube_free_tables(a: *mut SiftScopeCubeAccC) {
     unsafe {
         let ar = &mut *a;
         for i in 0..ndim_all(ar) {
-            sift_sdim_release(dim_at_ptr(a, i));
+            sift_sdim_release(dim_at_ptr(ar, i));
         }
         for s in 0..SIFT_SCOPE_DSETS_CAP {
             let ds = ar.dset[s];
             if !ds.is_null() {
-                pfree((*ds).ids);
+                pfree((&*ds).ids);
                 pfree(ds);
             }
         }

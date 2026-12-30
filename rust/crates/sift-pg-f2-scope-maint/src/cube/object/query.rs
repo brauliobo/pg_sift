@@ -170,24 +170,14 @@ unsafe fn with_dayblock_view(
     }
 }
 
-unsafe fn footer_nonempty_or_false<T>(
+fn nonempty_footer<T>(
     sec: &SiftScopeSectionC,
     meta_epoch: u64,
-    ok_out: *mut bool,
 ) -> Result<Option<(u32, u64)>, SiftError> {
-    unsafe {
-        if sec.len == 0 {
-            *ok_out = false;
-            return Ok(None);
-        }
-        match footer_count_off(sec, meta_epoch, size_of::<T>() as u64)? {
-            Some((cnt, off)) if cnt > 0 => Ok(Some((cnt, off))),
-            _ => {
-                *ok_out = false;
-                Ok(None)
-            }
-        }
+    if sec.len == 0 {
+        return Ok(None);
     }
+    Ok(footer_count_off(sec, meta_epoch, size_of::<T>() as u64)?.filter(|&(cnt, _)| cnt > 0))
 }
 
 pub(crate) unsafe fn sift_rs_f2a_scope_key_year_cube_mask_with_root(
@@ -236,8 +226,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_key_year_cube_mask_with_root(
             }
         }
         let Some((cnt, off)) =
-            footer_nonempty_or_false::<SiftScopeYearCellC>(&mr.l2_year, mr.hdr.meta_epoch, ok_out)?
+            nonempty_footer::<SiftScopeYearCellC>(&mr.l2_year, mr.hdr.meta_epoch)?
         else {
+            *ok_out = false;
             return Ok(());
         };
         let lo = crate::f2::cube::lower_bound_u32(cnt, |mid| {
@@ -433,12 +424,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_key_dayrange_cube_mask_with_root(
                     *ok_out = false;
                     return Ok(());
                 }
-                let Some((cnt, off)) = footer_nonempty_or_false::<SiftScopeDayBlockEntryC>(
-                    &mr.dayblocks,
-                    mr.hdr.meta_epoch,
-                    ok_out,
-                )?
+                let Some((cnt, off)) =
+                    nonempty_footer::<SiftScopeDayBlockEntryC>(&mr.dayblocks, mr.hdr.meta_epoch)?
                 else {
+                    *ok_out = false;
                     return Ok(());
                 };
                 let (mut any, mut ok) = (false, false);

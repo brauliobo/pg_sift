@@ -150,8 +150,11 @@ fn em_hll_union(a: &mut SiftEntityMonthAccC) {
     } else {
         &mut a.global_hll
     };
-    for i in 0..EM_HLL_M {
-        let reg = unsafe { &*a.shared_hll.add(i).cast::<AtomicU8>() };
+    let shared = a.shared_hll.cast::<AtomicU8>();
+    for (i, reg) in unsafe { sift_pg_base::guard::opt_slice(shared, EM_HLL_M) }
+        .iter()
+        .enumerate()
+    {
         let v = reg.fetch_max(dst[i], AtomicOrd::Relaxed);
         if v > dst[i] {
             dst[i] = v;
@@ -170,7 +173,7 @@ fn em_too_sparse(a: &SiftEntityMonthAccC) -> bool {
     }
 }
 #[inline]
-fn em_slot_at(a: &SiftEntityMonthAccC, idx: u32) -> *mut c_char {
+pub(crate) fn em_slot_at(a: &SiftEntityMonthAccC, idx: u32) -> *mut c_char {
     unsafe { a.slots.add((idx as usize) * a.slot_size) }
 }
 #[inline]
@@ -344,13 +347,13 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
             let state = if rr.meas_null[mi].is_null() {
                 0
             } else {
-                *rr.meas_null[mi].add(ri)
+                sift_pg_base::guard::opt_slice(rr.meas_null[mi], rr.n as usize)[ri]
             };
             if rr.meas[mi].is_null() || state == SIFT_MEAS_ASIDE {
                 mm_set(&mut h.skip_mask, m);
                 continue;
             }
-            let elm = &mut *el.add(mi);
+            let elm = &mut sift_pg_base::guard::opt_slice_mut(el, sh.nmeas as usize)[mi];
             if state != 0 {
                 elm.nnull += 1;
                 if ar.bin_slot[mi] >= 0 && ar.has_cut {
@@ -359,7 +362,7 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
                 continue;
             }
             valid[mi] = true;
-            let v = *rr.meas[mi].add(ri);
+            let v = sift_pg_base::guard::opt_slice(rr.meas[mi], rr.n as usize)[ri];
             let first = h.row_count == elm.nnull;
             if mm_test(sh.float_meas, m) {
                 let mut sum_f = f64::from_bits(elm.sum.lo);
@@ -412,10 +415,12 @@ pub unsafe fn sift_rs_f2a_em_slot_add_row(
             drop(_mcxt);
             st?;
         }
-        let has_t =
-            !rr.time.is_null() && (rr.time_null.is_null() || { *rr.time_null.add(ri) == 0 });
+        let has_t = !rr.time.is_null()
+            && (rr.time_null.is_null() || {
+                sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[ri] == 0
+            });
         if has_t {
-            let ts = *rr.time.add(ri);
+            let ts = sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[ri];
             em_time_add(h, ts, ts, 1, 1, 1);
             sift_em_dm_add_row(&mut *h, em_slot_dmasks(ar, slot), &sh, valid.as_ptr(), ts);
         } else {
@@ -435,7 +440,7 @@ unsafe fn add_slot_bins(
 ) {
     let bn = unsafe { em_slot_bins(a, slot, bin_slot) };
     for (b, &cnt) in bin_n.iter().enumerate() {
-        unsafe { *bn.add(b) += cnt };
+        unsafe { sift_pg_base::guard::opt_slice_mut(bn, bin_n.len())[b] += cnt };
     }
     mm_set(&mut h.bin_mask, m);
 }
@@ -451,7 +456,10 @@ unsafe fn em_slot_add_cube(
         let sh = a.shape;
         for m in 0..u32::from(sh.nmeas) {
             let mi = m as usize;
-            let (o, elm) = (&*src.leaf.add(mi), &mut *el.add(mi));
+            let (o, elm) = (
+                &sift_pg_base::guard::opt_slice(src.leaf, (sh.nmeas) as usize)[mi],
+                &mut sift_pg_base::guard::opt_slice_mut(el, sh.nmeas as usize)[mi],
+            );
             if (o.zflags & SIFT_SLA_SKIP) != 0 {
                 mm_set(&mut h.skip_mask, m);
                 if mm_test(sh.float_meas, m) {

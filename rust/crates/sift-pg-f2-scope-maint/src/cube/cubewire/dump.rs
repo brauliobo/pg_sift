@@ -84,8 +84,8 @@ fn get_leaf_nn(
     len: u32,
     h: &SiftScopeCubeHeaderC,
     meas_mask: SiftMeasMaskC,
-    nnull_out: *mut u64,
-    zflags_out: *mut u16,
+    nnull_out_s: &mut [core::mem::MaybeUninit<u64>],
+    zflags_out_s: &mut [core::mem::MaybeUninit<u16>],
 ) -> bool {
     unsafe {
         let mut c = WireCurC::from_raw(p, len as usize);
@@ -114,10 +114,6 @@ fn get_leaf_nn(
         }
         let nulls = get_null_leaves(&mut c, h, &mut shape);
         let float_bits = (h.flags & SIFT_SCUBE_FLOAT_BITS) != 0;
-        let zflags_out_s =
-            sift_pg_base::guard::opt_slice_mut(zflags_out, (u32::from(h.nleaf_aggs)) as usize);
-        let nnull_out_s =
-            sift_pg_base::guard::opt_slice_mut(nnull_out, (u32::from(h.nleaf_aggs)) as usize);
         for m in 0..u32::from(h.nleaf_aggs) {
             if c.bad {
                 break;
@@ -132,8 +128,8 @@ fn get_leaf_nn(
                 h.row_count,
                 float_bits,
             );
-            zflags_out_s[m as usize] = l.zflags;
-            nnull_out_s[m as usize] = l.nnull;
+            zflags_out_s[m as usize].write(l.zflags);
+            nnull_out_s[m as usize].write(l.nnull);
             if mm_any(meas_mask) {
                 let mut rw = rem.to_wire();
                 rw.clear(m);
@@ -172,6 +168,10 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
         }
         *row_count_out = h.row_count;
         *nmeas_out = h.nleaf_aggs;
+        let nnull_out = nnull_out.cast::<core::mem::MaybeUninit<u64>>();
+        let nnull_out = sift_pg_base::guard::opt_slice_mut(nnull_out, usize::from(h.nleaf_aggs));
+        let zflags_out = zflags_out.cast::<core::mem::MaybeUninit<u16>>();
+        let zflags_out = sift_pg_base::guard::opt_slice_mut(zflags_out, usize::from(h.nleaf_aggs));
         if (h.flags & SIFT_SCUBE_LZ4) == 0 {
             let ok = h.comp_len == h.raw_len
                 && get_leaf_nn(
@@ -257,7 +257,7 @@ pub unsafe fn sift_rs_f2a_scube_dump(
         }
         for s in 0..u32::from(ar.shape.ndsets) {
             let ds = ar.dset[s as usize];
-            let ovf = if ds.is_null() { false } else { (*ds).overflow };
+            let ovf = if ds.is_null() { false } else { (&*ds).overflow };
             let mut n = 0u32;
             let ids = if ovf {
                 ptr::null()
@@ -362,7 +362,7 @@ pub unsafe fn sift_rs_f2a_scube_undump(
             };
             if ng > 0 {
                 sift_dim_size(a, &mut *d_ptr, ng);
-                sift_pg_base::guard::copy_opt(gsl.as_ptr(), (*d_ptr).groups.cast::<u8>(), gbytes);
+                sift_pg_base::guard::copy_opt(gsl.as_ptr(), (&*d_ptr).groups.cast::<u8>(), gbytes);
             }
         }
         for s in 0..u32::from(shape.ndsets) {

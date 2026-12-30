@@ -349,14 +349,14 @@ unsafe fn decode_end_block(
             }
         }
         if (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0 && nd.excl_len > 0 {
-            if (*c_excl).is_null() {
+            if (&*c_excl).is_null() {
                 let e = palloc(size_of::<KeyExclAccC>(), true).cast::<KeyExclAccC>();
-                scube_init_inner(&mut (*e).all, l1_sh)?;
+                scube_init_inner(&mut (&mut *e).all, l1_sh)?;
                 *c_excl = e;
             }
             let mut ea = SiftScopeCubeAccC::default();
             let (owned, bytes) = view_block(block, nd.excl_off, nd.excl_len)?;
-            let (mut ok, ce) = (false, *c_excl);
+            let (mut ok, ce) = (false, &mut **c_excl);
             let res = sift_rs_f2a_l1_excl_fold(
                 bytes,
                 nd.excl_len,
@@ -365,8 +365,8 @@ unsafe fn decode_end_block(
                 } else {
                     ptr::null_mut()
                 },
-                &mut (*ce).months,
-                &mut (*ce).days,
+                &mut ce.months,
+                &mut ce.days,
                 &mut ok,
             );
             pfree(owned);
@@ -378,7 +378,7 @@ unsafe fn decode_end_block(
                 ));
             }
             if !c_all.is_null() {
-                let res = sift_rs_f2a_scube_merge(&mut (*ce).all, &raw const ea, ptr::null());
+                let res = sift_rs_f2a_scube_merge(&mut ce.all, &raw const ea, ptr::null());
                 sift_scube_free(&raw mut ea);
                 res?;
             }
@@ -408,7 +408,7 @@ unsafe fn fold_coalesced_to_l2(
             if ce.months.n > 0 || ce.days.n > 0 {
                 if kr.excl.is_null() {
                     let e = palloc(size_of::<KeyExclAccC>(), true).cast::<KeyExclAccC>();
-                    scube_init_inner(&mut (*e).all, l1_sh)?;
+                    scube_init_inner(&mut (&mut *e).all, l1_sh)?;
                     kr.excl = e;
                 }
                 let ke = &mut *kr.excl;
@@ -453,7 +453,7 @@ pub unsafe fn sift_rs_f2a_sbld_l2_from_nodes(
             )?;
             sift_rs_f2a_sbld_time_cut(b, k, false)?;
         }
-        (*k).l2_from_l1 = false;
+        (&mut *k).l2_from_l1 = false;
         Ok(())
     }
 }

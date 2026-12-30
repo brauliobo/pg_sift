@@ -58,7 +58,7 @@ pub unsafe fn sift_rs_f2a_mpost_init(
         ar.mcxt = mcxt;
         ar.budget = budget;
         if !budget.is_null() {
-            let blim = (*budget).limit;
+            let blim = (&*budget).limit;
             if blim > 0 {
                 lim = lim.min(blim / (4 * rsz));
             }
@@ -269,7 +269,9 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_rows(
         let mut uniq = Vec::with_capacity(n as usize);
         let members_s = sift_pg_base::guard::opt_slice(members, n as usize);
         for i in 0..(n as usize) {
-            let is_null = !member_null.is_null() && { *member_null.add(i) != 0 };
+            let is_null = !member_null.is_null() && {
+                sift_pg_base::guard::opt_slice(member_null, n as usize)[i] != 0
+            };
             if !is_null {
                 uniq.push(members_s[i]);
             }
@@ -314,7 +316,7 @@ pub(crate) unsafe fn sift_mpost_build_layout(
                 let pid = if part_ids.is_null() {
                     0
                 } else {
-                    *part_ids.add(e)
+                    sift_pg_base::guard::opt_slice(part_ids, nparts as usize)[e]
                 };
                 (pe.part_gen != 0 && pe.ngranules > 0 && pid == part_id).then_some(pe)
             });
@@ -327,11 +329,11 @@ pub(crate) unsafe fn sift_mpost_build_layout(
         let mut local = 0u32;
         let mut hash: u64 = 0x9E37_79B9_7F4A_7C15;
         for (ns, pe) in matches.enumerate() {
-            *spans.add(ns) = SiftMpostSpanC {
+            spans.add(ns).write(SiftMpostSpanC {
                 global_base: pe.base_granule_idx,
                 local_base: local,
                 ngranules: pe.ngranules,
-            };
+            });
             local += pe.ngranules;
             hash = hash.wrapping_mul(1_315_423_911) ^ pe.part_gen ^ (u64::from(pe.ngranules) << 32);
         }

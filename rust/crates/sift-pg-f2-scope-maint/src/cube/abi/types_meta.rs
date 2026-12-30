@@ -80,15 +80,15 @@ impl SiftCubeKeyPlanC {
     /// Whole-node dirtiness and the dirty reference mask of L1 node `i`.
     ///
     /// # Safety
-    /// `dirty_node`, and `dirty_refs` when non-null, must hold more than `i` elements.
-    pub(crate) unsafe fn node_dirt(&self, i: u32) -> (bool, u64) {
+    /// `dirty_node`, and `dirty_refs` when non-null, must each hold `count` elements.
+    pub(crate) unsafe fn node_dirt(&self, i: u32, count: u32) -> (bool, u64) {
         unsafe {
             (
-                *self.dirty_node.add(i as usize),
+                sift_pg_base::guard::opt_slice(self.dirty_node, count as usize)[i as usize],
                 if self.dirty_refs.is_null() {
                     0
                 } else {
-                    *self.dirty_refs.add(i as usize)
+                    sift_pg_base::guard::opt_slice(self.dirty_refs, count as usize)[i as usize]
                 },
             )
         }

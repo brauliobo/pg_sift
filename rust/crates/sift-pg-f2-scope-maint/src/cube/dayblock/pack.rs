@@ -67,7 +67,11 @@ pub unsafe fn sift_rs_f2a_syear_from_months(
         let (yr_tbl, mr) = (&mut *y, &*months);
         for me in sift_pg_base::guard::opt_slice(mr.e, mr.n.max(0) as usize) {
             let yr = sift_scope_year_of(me.month_id);
-            let need_new = yr_tbl.n == 0 || { (*yr_tbl.e.add((yr_tbl.n - 1) as usize)).year != yr };
+            let need_new = yr_tbl.n == 0 || {
+                sift_pg_base::guard::opt_slice(yr_tbl.e, yr_tbl.n as usize)[yr_tbl.n as usize - 1]
+                    .year
+                    != yr
+            };
             if need_new {
                 if yr_tbl.n == yr_tbl.cap {
                     yr_tbl.cap = if yr_tbl.cap == 0 { 4 } else { yr_tbl.cap * 2 };
@@ -77,12 +81,17 @@ pub unsafe fn sift_rs_f2a_syear_from_months(
                     )
                     .cast::<SiftScopeYearEntryC>();
                 }
-                let ent = &mut *yr_tbl.e.add(yr_tbl.n as usize);
-                ent.year = yr;
-                scube_init_inner(&mut ent.cube, shape)?;
+                let mut cube = SiftScopeCubeAccC::default();
+                scube_init_inner(&mut cube, shape)?;
+                yr_tbl
+                    .e
+                    .add(yr_tbl.n as usize)
+                    .write(SiftScopeYearEntryC { year: yr, cube });
                 yr_tbl.n += 1;
             }
-            let dst_cube = ptr::addr_of_mut!((*yr_tbl.e.add((yr_tbl.n - 1) as usize)).cube);
+            let dst_cube = &mut sift_pg_base::guard::opt_slice_mut(yr_tbl.e, yr_tbl.n as usize)
+                [yr_tbl.n as usize - 1]
+                .cube;
             scube_merge_inner(dst_cube, &me.cube, ptr::null())?;
         }
         Ok(())
@@ -105,7 +114,7 @@ pub(crate) fn sday_write_cube_vec(
     out: &mut Vec<u8>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let de = &*t.e.add(idx as usize);
+        let de = &sift_pg_base::guard::opt_slice(t.e, t.n as usize)[idx as usize];
         let cshape = SiftScopeShapeC {
             nmeas: t.shape.nmeas,
             float_meas: t.shape.float_meas,
@@ -139,7 +148,10 @@ pub(super) fn day_pack_mode_for_range(
         return (choose_day_pack_mode(nentries, 0, force_dense), 0);
     }
     let cand_singletons = (0..nentries)
-        .filter(|&i| unsafe { (*dtr.e.add((start + i) as usize)).row_count == 1 })
+        .filter(|&i| unsafe {
+            sift_pg_base::guard::opt_slice(dtr.e, dtr.n as usize)[(start + i) as usize].row_count
+                == 1
+        })
         .count() as u32;
     if cand_singletons == 0 {
         return (choose_day_pack_mode(nentries, 0, force_dense), 0);
@@ -166,7 +178,8 @@ pub(crate) fn dayblock_pack_month_vec(
     let mstart_day = sift_scope_day_of(sift_scope_month_start(month_id));
     let mut mask = 0u32;
     for i in 0..nentries {
-        let de = unsafe { &*dtr.e.add((start + i) as usize) };
+        let de =
+            unsafe { &sift_pg_base::guard::opt_slice(dtr.e, dtr.n as usize)[(start + i) as usize] };
         let d = de.day_id - mstart_day;
         if !(0..31).contains(&d) {
             return Err(crate::err_of(
@@ -316,7 +329,7 @@ pub(crate) unsafe fn dayblock_put_inner(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if *any {
-            if !sift_scope_shape_compatible(&(*out).shape, &(*c).shape) {
+            if !sift_scope_shape_compatible(&(&*out).shape, &(&*c).shape) {
                 sift_scube_free(c);
                 return Ok(false);
             }

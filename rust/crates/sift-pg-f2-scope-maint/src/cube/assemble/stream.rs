@@ -138,7 +138,8 @@ pub(super) fn refresh_run_stream_assembly(
                     out_ord += 1;
                     ik += 1;
                 } else {
-                    let pl = &*snap.plans.add(ip as usize);
+                    let pl = &sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)
+                        [ip as usize];
                     let mut fbuf = SiftScopeL2RootC::default();
                     let has_f = seek_fresh_key(fresh, &mut fresh_ik, pl.key, &mut fbuf)?;
                     let same = has_o && obuf.scope_key == pl.key;
@@ -310,7 +311,7 @@ pub(super) fn refresh_run_stream_assembly(
                         sift_rs_f2a_scpool_init(&raw mut em_pool, cur_cx, pool_inline)?;
                         let emp = &mut em_pool;
                         emp.borrow_source = if !sinfo.output.is_null() {
-                            (*sinfo.output).borrow_source
+                            (&*sinfo.output).borrow_source
                         } else {
                             ptr::null()
                         };

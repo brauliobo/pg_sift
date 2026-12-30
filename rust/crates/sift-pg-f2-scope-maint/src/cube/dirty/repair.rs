@@ -157,12 +157,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
         let mut seen_all = mm_zero();
         let mut ok = true;
         let mut status: Result<(), sift_host::SiftError> = Ok(());
-        let (l1_first, l1_count) = ((*pr.old).l1_first, (*pr.old).l1_count);
+        let (l1_first, l1_count) = ((&*pr.old).l1_first, (&*pr.old).l1_count);
         for i in 0..l1_count {
             if !ok || !status.is_ok() {
                 break;
             }
-            if !pr.dirty_node.is_null() && *pr.dirty_node.add(i as usize) {
+            if !pr.dirty_node.is_null()
+                && sift_pg_base::guard::opt_slice(pr.dirty_node, (l1_count) as usize)[i as usize]
+            {
                 continue;
             }
             let mut n_all = SiftScopeCubeAccC::default();
@@ -181,9 +183,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
             if !status.is_ok() {
                 break;
             }
-            let has_patched = !patched.is_null() && { !(*patched.add(i as usize)).block.is_null() };
+            let has_patched = !patched.is_null() && {
+                !sift_pg_base::guard::opt_slice(patched, l1_count as usize)[i as usize]
+                    .block
+                    .is_null()
+            };
             if has_patched {
-                let pr_rec = &*patched.add(i as usize);
+                let pr_rec =
+                    &sift_pg_base::guard::opt_slice(patched, l1_count as usize)[i as usize];
                 let nd = &pr_rec.node;
                 let blk = pr_rec.block;
                 status = sift_rs_f2a_scube_read_bytes(
@@ -246,7 +253,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
                                     break;
                                 }
                                 status = project_cube_to_shape(
-                                    &mut (*ex.months.e.add(j)).cube,
+                                    &mut sift_pg_base::guard::opt_slice_mut(
+                                        ex.months.e,
+                                        ex.months.n as usize,
+                                    )[j]
+                                        .cube,
                                     l2r.l1_sh,
                                 );
                             }
@@ -445,7 +456,7 @@ impl ColdSource<'_> {
         cubes: bool,
     ) -> Result<bool, sift_host::SiftError> {
         unsafe {
-            let has_time = (*self.old).hdr.time_leaf >= 0;
+            let has_time = (&*self.old).hdr.time_leaf >= 0;
             for i in 0..self.root.l1_count {
                 let mut node = SiftScopeL1NodeC::default();
                 sift_f2a_scope_node_at(self.old, self.root.l1_first + i, &mut node)?;
@@ -480,7 +491,7 @@ impl ColdSource<'_> {
                             self.old,
                             &node,
                             true,
-                            &mut (*tables.excl).days,
+                            &mut (&mut *tables.excl).days,
                             &mut ok,
                         )?;
                         if !ok {

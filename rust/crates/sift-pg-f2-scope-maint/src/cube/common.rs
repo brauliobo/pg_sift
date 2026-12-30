@@ -18,14 +18,7 @@ pub(crate) unsafe fn palloc(bytes: usize, zero: bool) -> *mut u8 {
 }
 #[inline]
 pub(crate) unsafe fn repalloc_or_alloc(p: *mut u8, new_bytes: usize) -> *mut u8 {
-    unsafe {
-        if p.is_null() {
-            palloc(new_bytes, false)
-        } else {
-            let mut eb = SiftErrBuf::uninit_header();
-            sift_host_realloc(p, ptr::null_mut(), new_bytes.max(1), eb.as_mut_ptr())
-        }
-    }
+    unsafe { regrow_in(ptr::null_mut(), p, new_bytes) }
 }
 #[inline]
 pub(crate) unsafe fn regrow_in(cx: *mut HostMemCtx, p: *mut u8, new_bytes: usize) -> *mut u8 {
@@ -172,17 +165,18 @@ pub(crate) unsafe fn ensure_key_excl(
     shape: abi::SiftScopeShapeC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if !(*ex).is_null() {
+        if !(&*ex).is_null() {
             return Ok(());
         }
         let p = palloc(core::mem::size_of::<abi::SiftKeyExclC>(), true).cast::<abi::SiftKeyExclC>();
-        let st = cube::scube_init_inner(&mut (*p).all, shape);
+        let excl = &mut *p;
+        let st = cube::scube_init_inner(&mut excl.all, shape);
         if !st.is_ok() {
             pfree(p);
             return st;
         }
-        cube::sift_smonth_init(&mut (*p).months);
-        dayblock::sift_sday_init(&mut (*p).days);
+        cube::sift_smonth_init(&mut excl.months);
+        dayblock::sift_sday_init(&mut excl.days);
         *ex = p;
         Ok(())
     }
@@ -246,12 +240,14 @@ pub(crate) unsafe fn for_each_timed_row(
             let row = if sel.is_null() {
                 i
             } else {
-                *sel.add(i as usize)
+                sift_pg_base::guard::opt_slice(sel, nsel as usize)[i as usize]
             };
-            if !rr.time_null.is_null() && *rr.time_null.add(row as usize) != 0 {
+            if !rr.time_null.is_null()
+                && sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[row as usize] != 0
+            {
                 continue;
             }
-            let ts = *rr.time.add(row as usize);
+            let ts = sift_pg_base::guard::opt_slice(rr.time, rr.n as usize)[row as usize];
             on_row(row, ts)?;
         }
         Ok(())
@@ -323,13 +319,13 @@ pub(crate) unsafe fn pg_vec_push_in<T>(
             let ncap = if *cap == 0 { init_cap } else { *cap * 2 };
             *ptr = regrow_in(
                 mcxt,
-                (*ptr).cast(),
+                ptr.cast(),
                 (ncap as usize) * core::mem::size_of::<T>(),
             )
             .cast::<T>();
             *cap = ncap;
         }
-        (*ptr).add(*len as usize).write(val);
+        ptr.add(*len as usize).write(val);
         *len += 1;
     }
 }
@@ -341,16 +337,7 @@ pub(crate) unsafe fn pg_vec_push<T>(
     init_cap: u32,
     val: T,
 ) {
-    unsafe {
-        if *len == *cap {
-            let ncap = if *cap == 0 { init_cap } else { *cap * 2 };
-            *ptr = repalloc_or_alloc((*ptr).cast(), (ncap as usize) * core::mem::size_of::<T>())
-                .cast::<T>();
-            *cap = ncap;
-        }
-        (*ptr).add(*len as usize).write(val);
-        *len += 1;
-    }
+    unsafe { pg_vec_push_in(ptr::null_mut(), ptr, len, cap, init_cap, val) }
 }
 pub(crate) unsafe fn permute_fixed_records(
     buf: *mut u8,

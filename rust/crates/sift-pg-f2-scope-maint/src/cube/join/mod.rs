@@ -93,10 +93,10 @@ fn newest_cmp(a: &SiftScopeNewestC, b: &SiftScopeNewestC) -> core::cmp::Ordering
         .then_with(|| a.row_ord.cmp(&b.row_ord))
 }
 #[inline]
-fn src_needs_ref_rewrite(s: &SiftJoinSrcC, nd: &SiftScopeL1NodeC, ref_fn: *const c_void) -> bool {
+fn src_needs_ref_rewrite(s: &SiftJoinSrcC, nd: &SiftScopeL1NodeC, remap: bool) -> bool {
     s.gidx_shift != 0
         || !s.part_gidx_map.is_null()
-        || ((s.slice_base != 0 || !ref_fn.is_null()) && (nd.flags & SIFT_L1_HAS_IMPURE) != 0)
+        || ((s.slice_base != 0 || remap) && (nd.flags & SIFT_L1_HAS_IMPURE) != 0)
 }
 fn decode_refs_buf(
     p: *const c_char,
@@ -380,12 +380,13 @@ impl NodeLoaded {
         }
     }
 }
+type RefMapper<'a> =
+    dyn Fn(SiftScopeGranRefC) -> Result<SiftScopeGranRefC, sift_host::SiftError> + 'a;
 unsafe fn ensure_refs(
     nl: &mut NodeLoaded,
     ns: &NodeSrc,
     s: &SiftJoinSrcC,
-    ref_fn: *const c_void,
-    ref_arg: *mut c_void,
+    remap: Option<&RefMapper<'_>>,
 ) -> Result<(), sift_host::SiftError> {
     if nl.refs_decoded {
         return Ok(());
@@ -411,10 +412,8 @@ unsafe fn ensure_refs(
         if rf.slice_id < SIFT_SCOPE_INLINE_SCAN {
             rf.slice_id += s.slice_base;
         }
-        if !ref_fn.is_null() {
-            let mut mapped = rf;
-            unsafe { sift_f2a_join_call_ref_fn(ref_fn, ref_arg, rf, &mut mapped) }?;
-            rf = mapped;
+        if let Some(map) = remap {
+            rf = map(rf)?;
         }
         nl.refs[q] = rf;
     }
@@ -426,12 +425,13 @@ unsafe fn load_node(
     ns: &NodeSrc,
     s: &SiftJoinSrcC,
     need_refs: bool,
-    ref_fn: *const c_void,
-    ref_arg: *mut c_void,
+    remap: Option<&RefMapper<'_>>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let patched = if !s.patched_nodes.is_null() {
-            let p = &*s.patched_nodes.add(ns.idx as usize);
+            let p =
+                &sift_pg_base::guard::opt_slice(s.patched_nodes, ((&*s.root).l1_count) as usize)
+                    [ns.idx as usize];
             if !p.block.is_null() { Some(p) } else { None }
         } else {
             None
@@ -456,7 +456,7 @@ unsafe fn load_node(
                 ));
             }
             let blen = (bend - u64::from(old_base)) as u32;
-            let l1_sec = &(*ns.meta).l1;
+            let l1_sec = &(&*ns.meta).l1;
             if !l1_sec.p.is_null() {
                 if blk_off > l1_sec.len || u64::from(blen) > l1_sec.len - blk_off {
                     return Err(crate::err_of(
@@ -484,7 +484,7 @@ unsafe fn load_node(
         nl.refs_decoded = false;
         nl.valid = true;
         if need_refs {
-            return ensure_refs(nl, ns, s, ref_fn, ref_arg);
+            return ensure_refs(nl, ns, s, remap);
         }
         Ok(())
     }

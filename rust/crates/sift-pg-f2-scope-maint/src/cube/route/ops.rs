@@ -101,7 +101,7 @@ pub(crate) unsafe fn ent_route_lookup_inner(
     }
 }
 unsafe fn meta_route_info(
-    m: *const c_void,
+    m: *const crate::cube::abi::SiftScopeMetaC,
 ) -> (
     *const SiftScopeSectionC,
     *const SiftScopeSectionC,
@@ -130,7 +130,7 @@ pub unsafe fn sift_rs_f2a_scope_ent_route(
 ) -> Result<u32, sift_host::SiftError> {
     let mut kind = 0;
     unsafe {
-        let (ent_route, _, _, _) = meta_route_info(m);
+        let (ent_route, _, _, _) = meta_route_info(m.cast());
         let mut n = 0u32;
         let st = ent_route_lookup_inner(ent_route, entity_id, homes, max, &mut n);
         if st.is_ok() {
@@ -155,8 +155,8 @@ pub unsafe fn sift_rs_f2a_scope_member_keys(
     out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (_, member_keys, pair_ckpt_v2, _) = meta_route_info(m);
-        if (*pair_ckpt_v2).len > 0 {
+        let (_, member_keys, pair_ckpt_v2, _) = meta_route_info(m.cast());
+        if (&*pair_ckpt_v2).len > 0 {
             return crate::f2::cube::pair_ckpt::iter::sift_rs_f2a_pck2_lookup(
                 (pair_ckpt_v2.cast::<c_void>()).cast(),
                 member,
@@ -173,8 +173,8 @@ pub unsafe fn sift_rs_f2a_scope_member_keys_exact(
     exact_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (_, member_keys, pair_ckpt_v2, flags) = meta_route_info(m);
-        if (*pair_ckpt_v2).len > 0 {
+        let (_, member_keys, pair_ckpt_v2, flags) = meta_route_info(m.cast());
+        if (&*pair_ckpt_v2).len > 0 {
             return crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_exact(
                 (pair_ckpt_v2.cast::<c_void>()).cast(),
                 exact_out,
@@ -200,7 +200,7 @@ pub unsafe fn sift_rs_f2a_scope_ent_route_gen(
     max_part_gen: &mut u64,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let (ent_route, _, _, _) = meta_route_info(m);
+        let (ent_route, _, _, _) = meta_route_info(m.cast());
         let mut v = SiftRouteViewC::default();
         match ent_route_view_open_inner(ent_route, &mut v) {
             Ok(true) => {
@@ -218,8 +218,8 @@ pub unsafe fn sift_rs_f2a_scope_member_pairmap(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = ptr::null_mut();
-        let (_, member_keys, pair_ckpt_v2, _) = meta_route_info(m);
-        if (*pair_ckpt_v2).len > 0 {
+        let (_, member_keys, pair_ckpt_v2, _) = meta_route_info(m.cast());
+        if (&*pair_ckpt_v2).len > 0 {
             return crate::f2::cube::pair_ckpt::view::sift_rs_f2a_pck2_pairmap(
                 (pair_ckpt_v2.cast::<c_void>()).cast(),
                 out,

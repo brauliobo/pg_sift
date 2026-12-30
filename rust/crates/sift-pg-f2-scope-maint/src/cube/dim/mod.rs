@@ -157,7 +157,7 @@ fn dim_grow(s: &SiftScopeShapeC, d: &mut SiftScopeDimC, need: u32) {
 pub unsafe fn sift_sdim_overflow(d: *mut SiftScopeDimC) {
     unsafe {
         sift_sdim_release(d);
-        (*d).overflow = true;
+        (&mut *d).overflow = true;
     }
 }
 pub unsafe fn sift_sdim_group_for(
@@ -256,11 +256,7 @@ pub unsafe fn sift_sdim_merge(
                 ddr.groups = palloc(bytes, false).cast::<c_char>();
                 ddr.cap = sdr.ngroups;
             }
-            sift_pg_base::guard::copy_opt(
-                sdr.groups.cast::<u8>(),
-                ddr.groups.cast::<u8>(),
-                bytes,
-            );
+            sift_pg_base::guard::copy_opt(sdr.groups.cast::<u8>(), ddr.groups.cast::<u8>(), bytes);
             ddr.ngroups = sdr.ngroups;
             return;
         }

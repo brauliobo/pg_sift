@@ -91,7 +91,7 @@ pub unsafe extern "C" fn sift_f2a_time_cell_cmp(a: *const c_void, b: *const c_vo
     )
 }
 unsafe fn save_time(
-    order: *mut c_void,
+    order: *mut crate::cube::abi::SiftScopeSortC,
     cubes: *mut crate::cube::abi::SiftScopePoolC,
     months: &mut SiftScopeMonthTableC,
     days: &mut SiftScopeDayTableC,
@@ -99,7 +99,7 @@ unsafe fn save_time(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_build_time(0);
-        let (mn, dn) = ((*months).n, (*days).n);
+        let (mn, dn) = (months.n, days.n);
         let mut buf = crate::f2::cube::stringinfo_new(1024);
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         for i in 0..(mn + dn) {
@@ -121,11 +121,11 @@ unsafe fn save_time(
             }
             if is_day {
                 let j = i - mn;
-                cell.day = (*(*days).e.add(j as usize)).day_id;
+                cell.day = sift_pg_base::guard::opt_slice(days.e, dn as usize)[j as usize].day_id;
                 cell.month = scope_month_of(sift_scope_day_start(cell.day));
                 status = sift_rs_f2a_sday_write_cube(days, j, ptr::from_mut(&mut buf).cast());
             } else {
-                let me = &*(*months).e.add(i as usize);
+                let me = &sift_pg_base::guard::opt_slice(months.e, mn as usize)[i as usize];
                 cell.month = me.month_id;
                 status = sift_rs_f2a_scube_write(ptr::from_mut(&mut buf).cast(), &me.cube);
             }
@@ -137,7 +137,7 @@ unsafe fn save_time(
             if !status.is_ok() {
                 break;
             }
-            status = sift_f2a_scsort_put(order, ptr::from_ref(&cell).cast());
+            status = sift_f2a_scsort_put(order.cast(), ptr::from_ref(&cell).cast());
             if !status.is_ok() {
                 break;
             }
@@ -184,18 +184,24 @@ pub unsafe fn sift_rs_f2a_sbld_time_cut(
             sift_f2a_scpool_init_blk(cubes, mcxt, (budget / 4) as u64, SIFT_SCOPE_SPILL_BLK, 1)?;
             sift_f2a_scpool_attach_budget(cubes, pool_budget);
         }
-        save_time(order, cubes, &mut kr.l2_months, &mut kr.l2_days, false)?;
+        save_time(
+            order.cast(),
+            cubes,
+            &mut kr.l2_months,
+            &mut kr.l2_days,
+            false,
+        )?;
         if !kr.excl.is_null() {
             return {
                 let ex = &mut *kr.excl;
-                save_time(order, cubes, &mut ex.months, &mut ex.days, true)
+                save_time(order.cast(), cubes, &mut ex.months, &mut ex.days, true)
             };
         }
         Ok(())
     }
 }
 unsafe fn write_cube(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut crate::cube::abi::SiftScopeWriteC,
     cube: *const SiftScopeCubeAccC,
     len_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -229,12 +235,12 @@ unsafe fn end_year(out: &mut TimeOutput, excl: bool) -> Result<(), sift_host::Si
             return Ok(());
         }
         let wr = if excl { out.st.excl_wr } else { out.st.year_wr };
-        let (key_ord, root_nm) = (*out.st.nkeys, (*out.root).nmonths);
+        let (key_ord, root_nm) = (*out.st.nkeys, (&*out.root).nmonths);
         let cube_off = sift_f2a_write_len(wr);
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         if excl || root_nm > 1 {
             let mut cube_len = 0u32;
-            status = write_cube(wr, &out.year.cube, &mut cube_len);
+            status = write_cube(&mut *wr, &out.year.cube, &mut cube_len);
             if status.is_ok() {
                 let cell = SiftScopeYearCellC {
                     key_ord,
@@ -282,7 +288,7 @@ unsafe fn end_month(
             let n_ptr = if excl {
                 &mut out.excl.nmonths
             } else {
-                &mut (*out.root).nmonths
+                &mut (&mut *out.root).nmonths
             };
             if *n_ptr == u16::MAX {
                 return Err(crate::err_of_hint(
@@ -304,7 +310,7 @@ unsafe fn end_month(
             if excl {
                 let cube_off = sift_f2a_write_len(out.st.excl_wr);
                 let mut cube_len = 0u32;
-                { write_cube(out.st.excl_wr, cube, &mut cube_len) }?;
+                { write_cube(&mut *out.st.excl_wr, cube, &mut cube_len) }?;
                 let cell = SiftScopeExclMonthCellC {
                     month_id: month,
                     cube_len,
@@ -320,7 +326,13 @@ unsafe fn end_month(
                 let block_wr_ptr = out.block_wr.as_mut_ptr().cast::<u8>();
                 let cube_off = sift_f2a_write_len(block_wr_ptr.cast()) as u32;
                 let mut cube_len = 0u32;
-                { write_cube(block_wr_ptr.cast(), cube, &mut cube_len) }?;
+                {
+                    write_cube(
+                        &mut *block_wr_ptr.cast::<crate::cube::abi::SiftScopeWriteC>(),
+                        cube,
+                        &mut cube_len,
+                    )
+                }?;
                 let cell = SiftScopeMonthCellC {
                     month_id: month,
                     cube_off,
@@ -493,7 +505,7 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
             st: FromZeros::new_zeroed(),
             block_wr: [0u64; 11],
             directory: dir_pool,
-            root: &mut (*rec).root,
+            root: &mut (&mut *rec).root,
             excl: SiftScopeExclKeyC::default(),
             year: FromZeros::new_zeroed(),
             have_year: false,
@@ -514,12 +526,16 @@ pub unsafe fn sift_rs_f2a_sbld_time_emit(
         sift_f2a_scpool_seal(cubes_pool)?;
         let (kr, recr) = (&mut *k, &mut *rec);
         let block_wr_ptr = out.block_wr.as_mut_ptr().cast::<u8>();
-        write_cube(block_wr_ptr.cast(), &kr.l2_all, &mut recr.root.all_cube_len)?;
+        write_cube(
+            &mut *block_wr_ptr.cast::<crate::cube::abi::SiftScopeWriteC>(),
+            &kr.l2_all,
+            &mut recr.root.all_cube_len,
+        )?;
         if !recr.excl.is_null() {
             let ex = &*recr.excl;
             out.excl.key_ord = *out.st.nkeys;
             out.excl.all_off = sift_f2a_write_len(out.st.excl_wr);
-            write_cube(out.st.excl_wr, &ex.all, &mut out.excl.all_len)?;
+            write_cube(&mut *out.st.excl_wr, &ex.all, &mut out.excl.all_len)?;
             out.excl.year_dir_off = *out.st.nexcl_years;
             out.excl.month_dir_off = *out.st.nexcl_months;
             out.excl.ring_excl_mask = ex.ring_excl_mask;

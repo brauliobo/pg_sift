@@ -166,7 +166,7 @@ unsafe extern "C" fn jump_write(arg: *mut c_void, bytes: *const c_void, n: u64) 
             let sl = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), 8);
             if sl == j.trigger {
                 j.jumped = true;
-                (*j.out).len += 0x1_0000_0000u64;
+                (&mut *j.out).len += 0x1_0000_0000u64;
             }
         }
     }
@@ -303,7 +303,7 @@ fn scenario_ceilings(t: &mut TCheck) {
         m.monthmap = empty_section();
         m.monthmap.len = sp.tail_off + mm.len() as u64;
         m.monthmap.read = (sparse_read as *const u8).cast();
-        m.monthmap.arg = (&raw const sp).cast_mut().cast();
+        m.monthmap.arg = (&raw const sp).cast::<core::ffi::c_void>().cast_mut();
         let mut nm = 0u32;
         let _ = super::topk::monthmap::sift_rs_f2a_scope_monthmap_nmonths(
             (&raw const m),
@@ -396,7 +396,7 @@ fn scenario_probed(t: &mut TCheck) {
                 for q in 0..(hi - lo) {
                     let (mut hk, mut pord, mut pk) = (0i64, 0u32, 0i64);
                     {
-                        let hord = *(*held).key_ordinals.add((lo + q) as usize);
+                        let hord = *(&*held).key_ordinals.add((lo + q) as usize);
                         let _ = super::pairmap::sift_rs_f2a_spm_key_of(held, hord, &mut hk);
                         let _ = super::pairmap::sift_rs_f2a_spm_ordinal_at(
                             &*probed,
@@ -456,12 +456,14 @@ fn scenario_probed(t: &mut TCheck) {
         let held_ref = &*held;
         let want = [
             *held_ref.scope_keys,
-            *held_ref.scope_keys.add(held_ref.nkeys as usize / 2),
-            *held_ref.scope_keys.add(held_ref.nkeys as usize - 1),
+            sift_pg_base::guard::opt_slice(held_ref.scope_keys, held_ref.nkeys as usize)
+                [held_ref.nkeys as usize / 2],
+            sift_pg_base::guard::opt_slice(held_ref.scope_keys, held_ref.nkeys as usize)
+                [held_ref.nkeys as usize - 1],
         ];
         let mut sub = ptr::null_mut();
         let _ = super::pairmap::sift_rs_f2a_spm_probed_subset(&*probed, want.as_ptr(), 3, &mut sub);
-        let sub_nkeys = (*sub).nkeys;
+        let sub_nkeys = (&*sub).nkeys;
         t.chk(sub_nkeys <= 3, "probed subset nkeys");
         for member in -5i64..2200 {
             let mut it = super::empty_owners();
@@ -489,7 +491,7 @@ fn scenario_probed(t: &mut TCheck) {
             for w in 0..sub_nkeys {
                 let mut owns = false;
                 {
-                    let sk = *(*sub).scope_keys.add(w as usize);
+                    let sk = *(&*sub).scope_keys.add(w as usize);
                     let _ =
                         super::pairmap::diff::sift_rs_f2a_spm_owns_key(held, member, sk, &mut owns);
                 }
@@ -502,8 +504,8 @@ fn scenario_probed(t: &mut TCheck) {
         let line = {
             let s = format!(
                 "probed members={} pairs={}",
-                (*held).nmembers,
-                (*held).npairs
+                (&*held).nmembers,
+                (&*held).npairs
             );
             let _ = super::pairmap::sift_rs_f2a_spm_free(sub);
             let _ = super::pairmap::sift_rs_f2a_spm_free(probed);
@@ -631,7 +633,7 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
                 "cube merge nrows",
             );
             let same_l0 =
-                (*a.leaf).nnull == (*ab.leaf).nnull && (*a.leaf).sum.lo == (*ab.leaf).sum.lo;
+                (&*a.leaf).nnull == (&*ab.leaf).nnull && (&*a.leaf).sum.lo == (&*ab.leaf).sum.lo;
             t.chk(same_l0, "cube merge leaf0 count");
             let mut si = stringinfo_new(256);
             let (st_w, st_r, ok_r) = {

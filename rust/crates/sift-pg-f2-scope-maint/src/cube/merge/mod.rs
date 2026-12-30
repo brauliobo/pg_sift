@@ -63,7 +63,7 @@ pub(crate) unsafe fn scope_root_at(
         let mr = &*m;
         let rsz = size_of::<SiftScopeL2RootC>() as u64;
         if !mr.roots.is_null() {
-            *out = *mr.roots.add(idx as usize);
+            *out = sift_pg_base::guard::opt_slice(mr.roots, mr.hdr.nkeys as usize)[idx as usize];
             return Ok(());
         }
         sift_f2a_bytes_read(
@@ -113,7 +113,8 @@ pub(crate) unsafe fn sift_rs_f2a_merge_entries_read(
         }
         let job = &*l0.job;
         while len > 0 {
-            let src = &*job.src.add(l0.source as usize);
+            let src =
+                &sift_pg_base::guard::opt_slice(job.src, job.nsrc as usize)[l0.source as usize];
             let (m, i) = (&*src.meta, pos - l0.first);
             let take = ((len / esz) as u32).min(m.hdr.nl0_slices - i);
             if take == 0 {
@@ -156,7 +157,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_entries_read(
 }
 unsafe fn merge_slices(
     job: &SiftScopeMergeJobC,
-    out: *mut SiftScopeWriteC,
+    out: &mut SiftScopeWriteC,
     base: &mut [u32],
     l0: &mut MergeL0,
 ) -> Result<(), sift_host::SiftError> {
@@ -165,7 +166,7 @@ unsafe fn merge_slices(
         l0.job = job;
         let esz = size_of::<SiftScopeL0SliceEntryC>() as u64;
         for (s, base_s) in base.iter_mut().enumerate().take(job.nsrc as usize) {
-            let m = &*(*job.src.add(s)).meta;
+            let m = &*sift_pg_base::guard::opt_slice(job.src, job.nsrc as usize)[s].meta;
             let total = u64::from(l0.n) + u64::from(m.hdr.nl0_slices);
             if total >= u64::from(SIFT_SCOPE_INLINE_SCAN) {
                 let msg = format!("scope summary has {total} level-0 slices");
@@ -221,7 +222,7 @@ unsafe fn merge_slices(
     }
 }
 fn stream_l0_run(
-    out: *mut SiftScopeWriteC,
+    out: &mut SiftScopeWriteC,
     m: &SiftScopeMetaC,
     start: u64,
     bytes: u64,
@@ -252,7 +253,7 @@ unsafe fn find_first_root_ge(
     pos_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let mut rbuf = SiftScopeL2RootC::default();
-    *pos_out = crate::cube::common::lower_bound_u32((*m).hdr.nkeys, |mid| {
+    *pos_out = crate::cube::common::lower_bound_u32((&*m).hdr.nkeys, |mid| {
         unsafe { scope_root_at(m, mid, &mut rbuf) }?;
         Ok(rbuf.scope_key < target)
     })?;

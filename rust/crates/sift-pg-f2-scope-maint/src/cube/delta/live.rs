@@ -65,7 +65,7 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
                     };
                     let mut mst: Result<(), sift_host::SiftError> = Ok(());
                     if !ex.is_null() {
-                        if (*ex).row_count > 0 {
+                        if (&*ex).row_count > 0 {
                             if have {
                                 mst = scube_merge_inner(out, ex, ptr::null());
                             } else {
@@ -151,7 +151,7 @@ unsafe fn node_live(
     ndead: u64,
     q: &SiftScopeQueryNeedsC,
     e: *const sift_abi::HostScopeEntity,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
     st_out: &mut SiftScopeDeltaStatsC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
@@ -170,7 +170,7 @@ unsafe fn node_live(
             }
         }
         if !ok {
-            let shape = (*out).shape;
+            let shape = out.shape;
             let mut rebuilt = SiftScopeCubeAccC::default();
             if let Err(e) = scube_init_inner(&raw mut rebuilt, shape) {
                 sift_scube_free(out);
@@ -198,7 +198,7 @@ unsafe fn node_live(
             sift_scube_free(out);
             *out = rebuilt;
         }
-        if (*out).row_count > 0 {
+        if out.row_count > 0 {
             return Ok(true);
         }
         sift_scube_free(out);
@@ -226,7 +226,7 @@ unsafe fn sum_nodes(
             let nd = crate::f2::cube::scope_node_at_val(m, r.l1_first + n)?;
             let nrefs = nd.nrefs as usize;
             if !l1_ok {
-                let shape = (*sum).shape;
+                let shape = (&*sum).shape;
                 for i in 0..nrefs {
                     if want.is_none_or(|w| w[at + i] != 0) {
                         granule_contribution(
@@ -273,7 +273,7 @@ unsafe fn sum_nodes(
                     nd_dead,
                     q,
                     e,
-                    &raw mut nc,
+                    &mut nc,
                     st_out,
                 )?
             };
@@ -299,7 +299,7 @@ unsafe fn gone_taken_out(
     r: &SiftScopeL2RootC,
     q: &SiftScopeQueryNeedsC,
     e: *const sift_abi::HostScopeEntity,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
     st_out: &mut SiftScopeDeltaStatsC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
@@ -350,11 +350,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
         }
         if has_any_dirty && !any_dirty {
             str_mut.clean = true;
-            return Ok((*out).row_count > 0);
+            return Ok((&*out).row_count > 0);
         }
-        match gone_taken_out(m, rr, qr, e, out, str_mut) {
+        match gone_taken_out(m, rr, qr, e, &mut *out, str_mut) {
             Ok(true) => {
-                return Ok((*out).row_count > 0);
+                return Ok((&*out).row_count > 0);
             }
             Ok(false) => {}
             Err(e) => {
@@ -478,7 +478,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
             }
         }
         if total > SIFT_SCOPE_DELTA_ROOT_MAX || !ok {
-            let shape = (*out).shape;
+            let shape = (&*out).shape;
             let mut sum = SiftScopeCubeAccC::default();
             if let Err(e) = scube_init_inner(&raw mut sum, shape) {
                 sift_scube_free(out);
@@ -506,6 +506,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
             }
             *out = sum;
         }
-        Ok((*out).row_count > 0)
+        Ok((&*out).row_count > 0)
     }
 }

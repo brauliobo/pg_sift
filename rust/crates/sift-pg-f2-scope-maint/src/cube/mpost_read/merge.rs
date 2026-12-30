@@ -25,7 +25,7 @@ unsafe fn build_layout_index(
             let part_id = if part_ids.is_null() {
                 0
             } else {
-                *part_ids.add(e)
+                sift_pg_base::guard::opt_slice(part_ids, nparts as usize)[e]
             };
             inputs.push(MpostPartMapInput {
                 part_id,
@@ -77,6 +77,7 @@ unsafe fn filter_entries_for_pids(
     out_layout: &MpostLayoutIndex,
     parts: *const SiftScopePartMapEntryC,
     part_ids: *const u64,
+    nparts: u32,
     pids: &[u64],
 ) -> (Vec<SiftScopePartMapEntryC>, Vec<u64>) {
     // SAFETY: `entry_idx` values come from `build_layout_index` over `(parts, part_ids)`.
@@ -86,11 +87,11 @@ unsafe fn filter_entries_for_pids(
         for &pid in pids {
             for sp in out_layout.spans(pid) {
                 let idx = sp.entry_idx as usize;
-                f_parts.push(*parts.add(idx));
+                f_parts.push(sift_pg_base::guard::opt_slice(parts, nparts as usize)[idx]);
                 f_pids.push(if part_ids.is_null() {
                     0
                 } else {
-                    *part_ids.add(idx)
+                    sift_pg_base::guard::opt_slice(part_ids, nparts as usize)[idx]
                 });
             }
         }
@@ -174,7 +175,7 @@ unsafe fn decode_meta_part_cached(
             return Ok(true);
         };
         let pl = fill_layout_c(idx, pid, span_buf);
-        decode_part_to_acc(&(*m).member_postings, hdr, part, &pl, ptr::null(), acc)
+        decode_part_to_acc(&(&*m).member_postings, hdr, part, &pl, ptr::null(), acc)
     }
 }
 
@@ -220,7 +221,12 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
             free_job_tmp(srcs, metas);
             return Ok(());
         }
-        let any = (0..(nsrc as usize)).any(|s| (*(*metas.add(s))).member_postings.len > 0);
+        let any = (0..(nsrc as usize)).any(|s| {
+            (*(sift_pg_base::guard::opt_slice(metas, nsrc as usize)[s]))
+                .member_postings
+                .len
+                > 0
+        });
         if !any {
             free_job_tmp(srcs, metas);
             return Ok(());
@@ -367,6 +373,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                                 &out_layout,
                                 out_parts,
                                 out_part_ids,
+                                out_nparts,
                                 &merge_pids_vec,
                             );
                             sift_rs_f2a_mpost_finish_ver(
@@ -404,7 +411,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                             let wk = &workers[source_idx as usize];
                             mw_copy_part_verbatim(
                                 w,
-                                &(*wk.meta).member_postings,
+                                &(&*wk.meta).member_postings,
                                 &wk.hdr,
                                 &wk.parts[part_idx as usize],
                                 sum.gen_hash,
@@ -614,8 +621,13 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                             )?;
                             let pool_res = (|| -> Result<(), SiftError> {
                                 let mut tmp_sec = crate::f2::cube::empty_section();
-                                let (f_parts, f_pids) =
-                                    filter_entries_for_pids(&out_layout, parts, part_ids, &[pid]);
+                                let (f_parts, f_pids) = filter_entries_for_pids(
+                                    &out_layout,
+                                    parts,
+                                    part_ids,
+                                    nparts,
+                                    &[pid],
+                                );
                                 sift_rs_f2a_mpost_finish(
                                     acc,
                                     f_parts.as_ptr(),

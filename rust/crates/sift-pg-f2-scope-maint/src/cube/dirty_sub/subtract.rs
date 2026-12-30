@@ -77,7 +77,7 @@ unsafe fn repair_l2_from_slices(
         scube_init_inner(&raw mut repair.0, l2r.shape)?;
         let mut seen = mm_zero();
         let mut exact = true;
-        let (l1_first, l1_count) = ((*p.old).l1_first, (*p.old).l1_count);
+        let (l1_first, l1_count) = ((&*p.old).l1_first, (&*p.old).l1_count);
         let dirty_nodes = sift_pg_base::guard::opt_slice(p.dirty_node, l1_count as usize);
         let dirty_refs = sift_pg_base::guard::opt_slice(p.dirty_refs, l1_count as usize);
         for i in 0..l1_count {
@@ -204,7 +204,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             sift_scope_sub_state_free(l2);
             return Err(e);
         }
-        let (l1_first, l1_count) = ((*pr.old).l1_first, (*pr.old).l1_count);
+        let (l1_first, l1_count) = ((&*pr.old).l1_first, (&*pr.old).l1_count);
         let mut patched: *mut SiftKeyNodeRecC = ptr::null_mut();
         let mut widened: Vec<bool> = Vec::new();
         if !pr.dirty_refs.is_null() {
@@ -244,13 +244,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             }
         };
         let run_res = (|| -> Result<(), SiftError> {
-            let dirty_node_s =
-                sift_pg_base::guard::opt_slice_mut(pr.dirty_node, (l1_count) as usize);
             for i in 0..l1_count {
                 if !exact {
                     break;
                 }
-                let (all_dirty, mask) = pr.node_dirt(i);
+                let (all_dirty, mask) = pr.node_dirt(i, l1_count);
                 if !all_dirty && mask == 0 {
                     continue;
                 }
@@ -355,8 +353,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                             }
                         }
                         if exact {
-                            dirty_node_s[i as usize] = true;
-                            *pr.dirty_refs.add(i as usize) = 0;
+                            sift_pg_base::guard::opt_slice_mut(pr.dirty_node, l1_count as usize)
+                                [i as usize] = true;
+                            pr.dirty_refs.add(i as usize).write(0);
                         }
                     }
                 }

@@ -55,7 +55,7 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
                     hdr.nmonths,
                     shape,
                     mp,
-                    ap,
+                    ap.as_mut(),
                 )? {
                     return Ok(false);
                 }
@@ -250,7 +250,7 @@ pub(crate) unsafe fn load_cold_opts(
             dual,
         };
         if lo == hi {
-            let rflags = (*r).flags;
+            let rflags = (&*r).flags;
             if (rflags & SIFT_L2_PART_LOCAL) != 0 && shape_needs_pcontrib(&shape) {
                 return Ok(None);
             }
@@ -390,7 +390,7 @@ pub(crate) unsafe fn load_cold_opts(
                     crate::f2::cube::dayblock::sift_sday_clear(tables.days);
                 }
                 if !tables.excl.is_null() {
-                    crate::f2::cube::dayblock::sift_sday_clear(&mut (*tables.excl).days);
+                    crate::f2::cube::dayblock::sift_sday_clear(&mut (&mut *tables.excl).days);
                 }
                 if !source.fold(&mut tables, false)? {
                     return Ok(None);
@@ -404,8 +404,8 @@ pub(crate) unsafe fn load_cold_opts(
             sift_sday_sort(tables.days);
         }
         if !tables.excl.is_null() {
-            sift_smonth_sort(&(*tables.excl).months);
-            sift_sday_sort(&(*tables.excl).days);
+            sift_smonth_sort(&(&*tables.excl).months);
+            sift_sday_sort(&(&*tables.excl).days);
         }
         Ok(Some(tables))
     }

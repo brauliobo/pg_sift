@@ -19,7 +19,7 @@ pub(crate) unsafe fn sift_scpool_find_source(
         if i == p.nrefs {
             return None;
         }
-        let r = &*p.refs.add(i as usize);
+        let r = &sift_pg_base::guard::opt_slice(p.refs, p.nrefs as usize)[i as usize];
         if off < r.off || len > r.off + r.len - off {
             return None;
         }
@@ -106,7 +106,7 @@ pub unsafe fn sift_rs_f2a_scpool_read(
                 pool_read_owned(p, owned_off, take, out.cast())?;
                 take
             } else {
-                let r = *p.refs.add(i as usize);
+                let r = sift_pg_base::guard::opt_slice(p.refs, p.nrefs as usize)[i as usize];
                 if off < r.off {
                     let take = len.min(r.off - off);
                     let owned_off = r.owned_off - (r.off - off);
@@ -139,7 +139,7 @@ pub(crate) unsafe fn sift_scpool_section(p: *const SiftScopePoolC) -> SiftScopeS
             len: pr.len,
             off: 0,
             read: sift_f2a_scpool_read_fn(),
-            arg: p.cast_mut().cast(),
+            arg: p.cast::<core::ffi::c_void>().cast_mut(),
         }
     } else {
         SiftScopeSectionC {
@@ -254,7 +254,7 @@ pub(crate) unsafe fn sift_scsort_init(
     unique: bool,
 ) {
     unsafe {
-        let blim = (*budget).limit;
+        let blim = (&*budget).limit;
         let max_bytes = (blim / 16).clamp(BLCKSZ as u64, 16 * (BLCKSZ as u64));
         *s = sift_pg_base::zero::FromZeros::new_zeroed();
         let sr = &mut *s;
@@ -269,7 +269,7 @@ pub(crate) unsafe fn sift_scsort_init(
 }
 unsafe fn sort_pool(s: &mut SiftScopeSortC, idx: usize) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let lim = (*s.budget).limit;
+        let lim = (&*s.budget).limit;
         let p = &mut s.pool[idx] as *mut SiftScopePoolC;
         let st = sift_rs_f2a_scpool_init_blk(p, s.cx, lim, BLCKSZ as u32, 2);
         if st.is_ok() {
@@ -391,7 +391,7 @@ unsafe fn sort_merge(s: &mut SiftScopeSortC) -> Result<(), sift_host::SiftError>
     let sz = u64::from(s.size);
     let src_ptr = &mut s.pool[active] as *mut SiftScopePoolC;
     let dst_ptr = &mut s.pool[next] as *mut SiftScopePoolC;
-    let src_len = unsafe { (*src_ptr).len };
+    let src_len = unsafe { (&*src_ptr).len };
     let mut pos = 0u64;
     let head0 = s.items;
     let head1 = unsafe { s.items.add(s.size as usize) };

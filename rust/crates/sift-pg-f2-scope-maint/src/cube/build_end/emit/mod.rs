@@ -4,8 +4,8 @@ pub use self::exports::sift_rs_f2a_sbld_emit;
 use super::*;
 unsafe fn build_end_emit(
     b: *mut crate::cube::abi::RustScopeBuild,
-    out: *mut StringInfoDataC,
-    output: *mut SiftScopeWriteC,
+    flat: Option<core::ptr::NonNull<StringInfoDataC>>,
+    stream: Option<core::ptr::NonNull<SiftScopeWriteC>>,
     stp: &mut *mut SiftEmitStreamState,
     em_pool: *mut SiftScopePoolC,
     em_pool_inited: &mut bool,
@@ -33,9 +33,9 @@ unsafe fn build_end_emit(
                 pfree((*v.l2m_size_ptr).cast::<c_void>());
                 *v.l2m_size_ptr = ptr::null_mut();
             }
-            if !(*v.homes).runs.is_null() {
-                pfree((*v.homes).runs.cast::<c_void>());
-                (*v.homes).runs = ptr::null_mut();
+            if !(&*v.homes).runs.is_null() {
+                pfree((&*v.homes).runs.cast::<c_void>());
+                (&mut *v.homes).runs = ptr::null_mut();
             }
             let mut em: SiftEmitC = FromZeros::new_zeroed();
             let mut base_bins: SiftScopeBaseBinsC = FromZeros::new_zeroed();
@@ -71,7 +71,7 @@ unsafe fn build_end_emit(
                     1
                 };
                 p.hdr.flags = sp.flags
-                    | if (*v.list_cube).len > 0 {
+                    | if (&*v.list_cube).len > 0 {
                         SIFT_SMETA_LIST_CUBE
                     } else {
                         0
@@ -112,10 +112,10 @@ unsafe fn build_end_emit(
                     );
                     p.hdr.reserved[0] = u64::from_ne_bytes(d);
                 }
-                p.l0 = if !output.is_null() && (*output).len != 0 {
+                p.l0 = if let Some(len) = stream.map(|w| w.as_ref().len).filter(|&len| len != 0) {
                     SiftScopeSectionC {
                         p: ptr::null(),
-                        len: (*output).len,
+                        len,
                         off: 0,
                         read: ptr::null(),
                         arg: ptr::null_mut(),
@@ -146,8 +146,14 @@ unsafe fn build_end_emit(
             };
             let _out_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(v.out_cx);
             let mut st = ptr::null_mut();
-            let res_begin =
-                sift_rs_f2a_emit_stream_begin(out, output, em, pool_limit, v.run_cx, &mut st);
+            let res_begin = sift_rs_f2a_emit_stream_begin(
+                flat.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr),
+                stream.map_or(ptr::null_mut(), core::ptr::NonNull::as_ptr),
+                em,
+                pool_limit,
+                v.run_cx,
+                &mut st,
+            );
             drop(_out_mcxt);
             res_begin?;
             *stp = st;
@@ -188,7 +194,7 @@ unsafe fn build_end_emit(
                 em.hdr.flags &= !(SIFT_SMETA_ENTITY_MONTH | SIFT_SMETA_EM_DAY_MASKS);
             }
             let mut out_pcw = SiftPartContribWriterC::default();
-            let l1_lim = (*v.l1pool).limit;
+            let l1_lim = (&*v.l1pool).limit;
             sift_rs_f2a_sbld_pcontrib_prepare(b, &raw mut out_pcw, l1_lim.min(pool_limit))?;
             let nactive = (*v.nactive) as usize;
             let nnodes = (*v.nnodes) as usize;
@@ -218,7 +224,7 @@ unsafe fn build_end_emit(
             let mut key_cx = ptr::null_mut();
             sift_f2a_allocset_exact_create(v.run_cx, c"scope build end key".as_ptr(), &mut key_cx)?;
             sift_f2a_bld_register_key_cb(b, key_cx);
-            let (nruns, pm_nkeys) = (*v.nruns, (*v.pm).nkeys);
+            let (nruns, pm_nkeys) = (*v.nruns, (&*v.pm).nkeys);
             if !sp.partial {
                 let total = if nruns > 0 { pm_nkeys } else { nactive as u32 };
                 sift_f2a_bld_progress_phase(c"summaries".as_ptr(), u64::from(total));
@@ -276,12 +282,12 @@ unsafe fn build_end_emit(
                 let mut slot = StringInfoDataC::default();
                 let key_res = (|| -> Result<(), sift_host::SiftError> {
                     settle_key(&sp, k)?;
-                    let raw_n = ev_n + u32::from((*k).nrefs > 0);
-                    let fuse_l2_coal = (*k).l2_from_l1 && evictions > 0 && raw_n > 1;
-                    if (*k).l2_from_l1 && !fuse_l2_coal {
+                    let raw_n = ev_n + u32::from((&*k).nrefs > 0);
+                    let fuse_l2_coal = (&*k).l2_from_l1 && evictions > 0 && raw_n > 1;
+                    if (&*k).l2_from_l1 && !fuse_l2_coal {
                         sift_rs_f2a_sbld_l2_from_nodes(b, k, &l1_sec, &ev_nodes, ev_n)?;
                     }
-                    if (*k).spill_file >= 0 {
+                    if (&*k).spill_file >= 0 {
                         sift_rs_f2a_sbld_unspill(b, k, &l1_sec, &ev_nodes, ev_n)?;
                     }
                     sift_scsort_init(
@@ -292,7 +298,7 @@ unsafe fn build_end_emit(
                         cmp_u32_cb,
                         false,
                     );
-                    if (*k).nrefs > 0 {
+                    if (&*k).nrefs > 0 {
                         has_final = true;
                         sift_rs_f2a_sbld_encode_l1_node(b, k, &raw mut final_node, &mut final_blk)?;
                         sift_rs_f2a_sbld_fold_l1_to_l2(b, k)?;
@@ -352,14 +358,14 @@ unsafe fn build_end_emit(
                             )?;
                         }
                         rec.nnodes = raw_n;
-                        rec.root.member_count = (*k).member_total.min(u64::from(u32::MAX)) as u32;
+                        rec.root.member_count = (&*k).member_total.min(u64::from(u32::MAX)) as u32;
                     }
                     if has_final && !final_blk.data.is_null() {
                         pfree(final_blk.data);
                         final_blk.data = ptr::null_mut();
                     }
                     let part_local =
-                        pc_folded && !sp.partial && !sp.legacy_f2 && (*v.end_time_order).n == 0;
+                        pc_folded && !sp.partial && !sp.legacy_f2 && (&*v.end_time_order).n == 0;
                     sift_rs_f2a_sbld_time_cut(b, k, true)?;
                     let kr = &mut *k;
                     rec.root.scope_key = kr.scope_key;
@@ -392,7 +398,7 @@ unsafe fn build_end_emit(
                         if kr.l2_months.n > 0 {
                             rec.root.flags |= SIFT_L2_HAS_MONTHS;
                         }
-                        if (*v.end_time_order).n == 0 {
+                        if (&*v.end_time_order).n == 0 {
                             let top2_min = if sift_emit_stream_is_shard(st) || sp.no_opt_streams {
                                 2
                             } else {
@@ -418,7 +424,7 @@ unsafe fn build_end_emit(
                             rec.l2_days = &mut kr.l2_days;
                         }
                     }
-                    if !kr.excl.is_null() && (*kr.excl).all.row_count > 0 {
+                    if !kr.excl.is_null() && (&*kr.excl).all.row_count > 0 {
                         let er = &*kr.excl;
                         excl_rec.all = er.all;
                         excl_rec.months = er.months;
@@ -445,7 +451,7 @@ unsafe fn build_end_emit(
                                 sift_rings_excl_masks(
                                     kr.ring,
                                     nrings,
-                                    (*rec.excl).ring_excl_mask.as_mut_ptr(),
+                                    (&mut *rec.excl).ring_excl_mask.as_mut_ptr(),
                                 );
                             }
                             rec.topk = slot.data;
@@ -456,7 +462,7 @@ unsafe fn build_end_emit(
                         }
                         ring_res?;
                     }
-                    if (*v.end_time_order).n > 0 {
+                    if (&*v.end_time_order).n > 0 {
                         sift_rs_f2a_sbld_time_emit(b, st.cast::<c_void>(), k, rec)?;
                     }
                     if mmap_stored(&kr.mmap, final_g, u32::from(rec.root.nmonths)) {
@@ -508,7 +514,7 @@ unsafe fn build_end_emit(
                     sift_syear_free(l2_years);
                 }
                 if !rec.excl.is_null() {
-                    sift_syear_free(&mut (*rec.excl).years);
+                    sift_syear_free(&mut (&mut *rec.excl).years);
                 }
                 if !slot.data.is_null() {
                     pfree(slot.data);
@@ -543,8 +549,8 @@ unsafe fn build_end_emit(
             }
             pfree((*v.keys_ptr).cast::<c_void>());
             *v.keys_ptr = ptr::null_mut();
-            let homes_parts = (*v.homes).parts.as_mut_ptr().cast::<SiftScopeSortC>();
-            if (*homes_parts).n > 0 {
+            let homes_parts = (&mut *v.homes).parts.as_mut_ptr().cast::<SiftScopeSortC>();
+            if (&*homes_parts).n > 0 {
                 sift_rs_f2a_scsort_finish(homes_parts, &mut em.route_parts)?;
             }
             em.dim_desc = sp.dim_desc;
@@ -570,7 +576,7 @@ unsafe fn build_end_emit(
                 )?;
             }
             let mut mp_pool: SiftScopePoolC = FromZeros::new_zeroed();
-            let mp_active = (*v.mpost).active;
+            let mp_active = (&*v.mpost).active;
             if mp_active {
                 sift_rs_f2a_scpool_init(&raw mut mp_pool, v.run_cx, l1_lim)?;
                 sift_scpool_attach_budget(&raw mut mp_pool, *v.pool_budget_ptr);

@@ -173,9 +173,9 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 }
                 part_ok[pi] = true;
                 for (e, sc) in stage_cov.iter_mut().enumerate() {
-                    let pgen = (*parts.add(e)).part_gen;
+                    let pgen = sift_pg_base::guard::opt_slice(parts, nparts as usize)[e].part_gen;
                     let pid = if !part_ids.is_null() {
-                        *part_ids.add(e)
+                        sift_pg_base::guard::opt_slice(part_ids, nparts as usize)[e]
                     } else {
                         0
                     };
@@ -296,9 +296,10 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 }
                 if ok {
                     for (e, sc) in stage_cov.iter_mut().enumerate() {
-                        let pgen = (*parts.add(e)).part_gen;
+                        let pgen =
+                            sift_pg_base::guard::opt_slice(parts, nparts as usize)[e].part_gen;
                         let pid = if !part_ids.is_null() {
-                            *part_ids.add(e)
+                            sift_pg_base::guard::opt_slice(part_ids, nparts as usize)[e]
                         } else {
                             0
                         };
@@ -314,7 +315,7 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
             if !covered.is_null() {
                 for (e, &sc) in stage_cov.iter().enumerate() {
                     if sc {
-                        *covered.add(e) = true;
+                        sift_pg_base::guard::opt_slice_mut(covered, nparts as usize)[e] = true;
                     }
                 }
             }

@@ -6,7 +6,8 @@ use core::ptr;
 #[inline]
 pub unsafe fn sift_f2a_mpost_close_files(a: *mut SiftMpostAccC, close_file: *const c_void) {
     unsafe {
-        let recs = &mut *(&raw mut (*a).recs).cast::<SiftScopeSortC>();
+        let acc = &mut *a;
+        let recs = &mut *ptr::from_mut(&mut acc.recs).cast::<SiftScopeSortC>();
         let unwind = close_file == f2a_cb_ptr(3);
         for i in 0..2 {
             let fp = &raw mut recs.pool[i].spill.file;
@@ -42,7 +43,7 @@ pub unsafe fn sift_f2a_gran_source_runs_opt(
     n_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let ok = !src.is_null() && !(*src).runs.is_null();
+        let ok = !src.is_null() && !(&*src).runs.is_null();
         *has_cb = ok;
         *n_out = 0;
         if !ok {
@@ -73,7 +74,7 @@ pub unsafe fn sift_f2a_scpool_meta(
 #[inline]
 pub unsafe fn sift_f2a_scpool_set_len(p: *mut SiftScopePoolC, len: u64) {
     unsafe {
-        (*p).len = len;
+        (&mut *p).len = len;
     }
 }
 pub unsafe fn sift_f2a_mpost_collect_source_parts(
@@ -196,7 +197,7 @@ pub unsafe fn sift_f2a_merge_job_mpost_info(
         *srcs_out = ptr::null();
         *metas_out = ptr::null();
         *part_source = sp.source.cast();
-        *has_part_source = !sp.source.is_null() && (*sp.source).nparts > 0;
+        *has_part_source = !sp.source.is_null() && (&*sp.source).nparts > 0;
         *parts = job.parts;
         *part_ids = job.part_ids;
         *nparts = job.nparts;
@@ -214,7 +215,7 @@ pub unsafe fn sift_f2a_merge_job_mpost_info(
         let marr_s = sift_pg_base::guard::opt_slice_mut(marr, n);
         for i in 0..n {
             sarr_s[i] = job.src.add(i).cast();
-            marr_s[i] = (*job.src.add(i)).meta;
+            marr_s[i] = sift_pg_base::guard::opt_slice(job.src, job.nsrc as usize)[i].meta;
         }
         *srcs_out = sarr.cast_const();
         *metas_out = marr.cast_const();
@@ -270,12 +271,12 @@ pub unsafe fn sift_f2a_pck2_probe_write(
     handled_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let pr = (*pm).probe.cast::<SiftScopePairProbeC>();
+        let pr = (&*pm).probe.cast::<SiftScopePairProbeC>();
         if !pr.is_null()
-            && let Some(f) = (*pr).write_pck2
+            && let Some(f) = (&*pr).write_pck2
         {
             *handled_out = true;
-            sift_pg_base::pg::pg_try_call(|| f((*pr).arg, out))?;
+            sift_pg_base::pg::pg_try_call(|| f((&*pr).arg, out))?;
         } else {
             *handled_out = false;
         }
@@ -309,7 +310,7 @@ pub unsafe fn sift_f2a_cow_probe_scan_range(
         crate::call_host_ptr(|err| {
             let mut f0 = false;
             let st =
-                cube::sift_pg_cube_scan_range((*pm).probe.cast(), ctx, lo, hi, &raw mut f0, err);
+                cube::sift_pg_cube_scan_range((&*pm).probe.cast(), ctx, lo, hi, &raw mut f0, err);
             if st == SiftStatus::Ok {
                 *used_lazy_out = f0;
             }
@@ -320,7 +321,7 @@ pub unsafe fn sift_f2a_cow_probe_scan_range(
 #[inline]
 pub unsafe extern "C" fn sift_f2a_buffile_close_slot(fp: *mut *mut sift_abi::HostBufFile) {
     unsafe {
-        if !fp.is_null() && !(*fp).is_null() {
+        if !fp.is_null() && !(&*fp).is_null() {
             BufFileClose(*fp);
             *fp = ptr::null_mut();
         }

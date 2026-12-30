@@ -379,8 +379,8 @@ unsafe fn cow_stage_emit_member(
             st.rcap = ncap;
         }
         for j in 0..(nr as usize) {
-            *st.keys.add(st.nruns as usize) = keys[j];
-            *st.mults.add(st.nruns as usize) = mults[j];
+            st.keys.add(st.nruns as usize).write(keys[j]);
+            st.mults.add(st.nruns as usize).write(mults[j]);
             st.nruns += 1;
             if mults[j] > 1 {
                 st.has_mult = true;
@@ -390,7 +390,9 @@ unsafe fn cow_stage_emit_member(
         st.members[st.nmembers as usize] = member;
         st.nmembers += 1;
         st.run_off[st.nmembers as usize] = st.nruns;
-        if nr != 1 || *st.mults.add(start as usize) != 1 {
+        if nr != 1
+            || sift_pg_base::guard::opt_slice(st.mults, (st.nruns) as usize)[start as usize] != 1
+        {
             st.all_single = false;
         }
         *new_members += 1;

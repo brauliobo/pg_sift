@@ -14,9 +14,8 @@ unsafe extern "C" fn dj_write_cb(arg: *mut u8, src: *const u8, len: u64) {
     let _ = buf.append(slice);
 }
 #[inline]
-unsafe fn reset_delta_out(out: *mut StringInfoDataC) {
+unsafe fn reset_delta_out(out: &mut StringInfoDataC) {
     unsafe {
-        let out = &mut *out;
         out.len = 0;
         out.cursor = 0;
         if !out.data.is_null() {
@@ -86,7 +85,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
                 }
             }
         }
-        reset_delta_out(sinfo.delta_out);
+        reset_delta_out(&mut *sinfo.delta_out);
         let zero_sec = crate::f2::cube::empty_section();
         let mut delta_em = *em;
         delta_em.l0 = zero_sec;
@@ -161,7 +160,8 @@ pub(super) unsafe fn refresh_try_delta_journal(
                     out_keys += 1;
                     ovi += 1;
                 } else {
-                    let pl = &*snap.plans.add(ip as usize);
+                    let pl = &sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize)
+                        [ip as usize];
                     let mut fbuf = SiftScopeL2RootC::default();
                     let has_f = seek_fresh_key(fresh, &mut fresh_ik, pl.key, &mut fbuf)?;
                     ip += 1;
@@ -226,7 +226,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
         if res.is_err() || dj_state.exceeded() {
             sift_emit_stream_abort(dst);
             let _ = sift_rs_f2a_pcw_close(delta_pcw);
-            reset_delta_out(sinfo.delta_out);
+            reset_delta_out(&mut *sinfo.delta_out);
             return res.map(|()| false);
         }
         let pcw_res = sift_rs_f2a_pcw_finish(
@@ -240,7 +240,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
         if let Err(e) = pcw_res {
             sift_emit_stream_abort(dst);
             let _ = sift_rs_f2a_pcw_close(delta_pcw);
-            reset_delta_out(sinfo.delta_out);
+            reset_delta_out(&mut *sinfo.delta_out);
             return Err(e);
         }
         let fin_res = sift_rs_f2a_emit_stream_finish(dst, &mut delta_em);
@@ -248,7 +248,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
         fin_res?;
         let raw_buf = dj_state.as_slice();
         if dj_state.exceeded() || out_keys == 0 || raw_buf.is_empty() {
-            reset_delta_out(sinfo.delta_out);
+            reset_delta_out(&mut *sinfo.delta_out);
             return Ok(false);
         }
         si_append(sinfo.delta_out.cast(), raw_buf)?;

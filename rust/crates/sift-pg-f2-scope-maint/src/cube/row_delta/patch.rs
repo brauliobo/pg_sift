@@ -25,7 +25,7 @@ unsafe fn spec_row_delta_info(
 unsafe fn with_l2_and_psub(
     old: *const SiftScopeMetaC,
     p: *mut SiftCubeKeyPlanC,
-    on_loaded: impl FnOnce(&mut SiftKeySubStateC, *mut c_void) -> Result<(), sift_host::SiftError>,
+    on_loaded: impl FnOnce(&mut SiftKeySubStateC, *mut PartSubCtx) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pr = &*p;
@@ -39,7 +39,7 @@ unsafe fn with_l2_and_psub(
             sift_scope_sub_state_free(&mut l2);
             return Err(e);
         }
-        on_loaded(&mut l2, psub)
+        on_loaded(&mut l2, psub.cast())
     }
 }
 unsafe fn finish_patch_plan(
@@ -47,7 +47,7 @@ unsafe fn finish_patch_plan(
     old: *const SiftScopeMetaC,
     p: *mut SiftCubeKeyPlanC,
     l2: *mut SiftKeySubStateC,
-    psub: *mut c_void,
+    psub: *mut PartSubCtx,
     gone: &SiftDsetGoneC,
     dl: &mut Delta,
     patched: *mut SiftKeyNodeRecC,
@@ -90,7 +90,7 @@ unsafe fn finish_patch_plan(
         dl.free_all(keep);
         if !keep {
             sift_scope_sub_state_free(l2);
-            let l1_count = (*(*p).old).l1_count as usize;
+            let l1_count = (*(&*p).old).l1_count as usize;
             let patched_s = sift_pg_base::guard::opt_slice(patched, l1_count);
             for i in 0..l1_count {
                 let blk = patched_s[i].block;
@@ -184,7 +184,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_take_rows(
                 sift_scope_sub_state_free(l2);
                 return Err(e);
             }
-            let (l1_first, l1_count) = ((*pr.old).l1_first, (*pr.old).l1_count);
+            let (l1_first, l1_count) = ((&*pr.old).l1_first, (&*pr.old).l1_count);
             let raw_u32_slice = |p: *const u32, n: u32| -> &[u32] {
                 if n > 0 && !p.is_null() {
                     sift_pg_base::guard::opt_slice(p, n as usize)
@@ -220,7 +220,7 @@ unsafe fn run_l1_patch_loop(
     old: *const SiftScopeMetaC,
     p: *mut SiftCubeKeyPlanC,
     l2: *mut SiftKeySubStateC,
-    psub: *mut c_void,
+    psub: *mut PartSubCtx,
     dl: &mut Delta,
     l1_first: u32,
     l1_count: u32,
@@ -308,7 +308,7 @@ unsafe fn patch_mem_node(
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     hits: &[u32],
     l2: *mut SiftKeySubStateC,
-    psub: *mut c_void,
+    psub: *mut PartSubCtx,
     patched: *mut SiftKeyNodeRecC,
     found: &mut u32,
     loss: &mut [SiftScopeSubLossC; 4],
@@ -382,13 +382,17 @@ unsafe fn patch_mem_node(
             let (mut live_rows, mut rem_rows) = (0u32, 0u32);
             for r in 0..rb.n {
                 let ri = r as usize;
-                if !rb.excluded.is_null() && *rb.excluded.add(ri) != 0 {
+                if !rb.excluded.is_null()
+                    && sift_pg_base::guard::opt_slice(rb.excluded, rb.n as usize)[ri] != 0
+                {
                     continue;
                 }
-                if !rb.member_null.is_null() && *rb.member_null.add(ri) != 0 {
+                if !rb.member_null.is_null()
+                    && sift_pg_base::guard::opt_slice(rb.member_null, rb.n as usize)[ri] != 0
+                {
                     continue;
                 }
-                let mem = *rb.member.add(ri);
+                let mem = sift_pg_base::guard::opt_slice(rb.member, rb.n as usize)[ri];
                 let mut now_owned = false;
                 status = sift_rs_f2a_spm_owns_key(dl.pm, mem, dl.key, &mut now_owned);
                 if status.is_err() {
@@ -522,7 +526,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_membership(
                 slices: Vec::new(),
                 sub_granules,
             };
-            let (l1_first, l1_count) = ((*pr.old).l1_first, (*pr.old).l1_count);
+            let (l1_first, l1_count) = ((&*pr.old).l1_first, (&*pr.old).l1_count);
             let hits_s = sift_pg_base::guard::opt_slice(hits, nhits as usize);
             let gone = sift_dset_gone_dirty(d);
             if run_l1_patch_loop(
@@ -595,9 +599,9 @@ pub unsafe fn sift_scope_slice_swaps(
             let slices = pl.slices.cast::<SiftSliceSwapC>();
             for i in 0..(pl.nslices as usize) {
                 let s = slices.add(i);
-                let sid = (*s).slice_id;
+                let sid = (&*s).slice_id;
                 if sid < nl0 {
-                    *swap.add(sid as usize) = s;
+                    sift_pg_base::guard::opt_slice_mut(swap, nl0 as usize)[sid as usize] = s;
                 }
             }
         }

@@ -267,15 +267,17 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_stage_flush(
                 put_var(&mut encoded, nd as u64);
             }
             for j in 0..nd {
-                let k = *str_m.keys.add(r0 + j);
+                let k = sift_pg_base::guard::opt_slice(str_m.keys, str_m.nruns as usize)[r0 + j];
                 if j == 0 {
                     put_var(&mut encoded, wire_zig(k));
                 } else {
-                    let prev = *str_m.keys.add(r0 + j - 1);
+                    let prev = sift_pg_base::guard::opt_slice(str_m.keys, str_m.nruns as usize)
+                        [r0 + j - 1];
                     put_var(&mut encoded, (k as u64).wrapping_sub(prev as u64));
                 }
                 if (bflags & SIFT_PCK2_BLK_HAS_MULT) != 0 {
-                    let mult = *str_m.mults.add(r0 + j);
+                    let mult =
+                        sift_pg_base::guard::opt_slice(str_m.mults, str_m.nruns as usize)[r0 + j];
                     put_var(&mut encoded, mult - 1);
                 }
             }
@@ -303,12 +305,12 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_stage_flush(
         if *nblocks == *bcap {
             *bcap = if *bcap == 0 { 16 } else { *bcap * 2 };
             *blocks = repalloc_or_alloc(
-                (*blocks).cast(),
+                blocks.cast(),
                 (*bcap as usize) * size_of::<SiftPairBlockV2C>(),
             )
             .cast::<SiftPairBlockV2C>();
         }
-        *(*blocks).add(*nblocks as usize) = blk;
+        blocks.add(*nblocks as usize).write(blk);
         *nblocks += 1;
         str_m.nmembers = 0;
         str_m.nruns = 0;
@@ -388,7 +390,8 @@ pub unsafe fn sift_rs_f2a_pck2_write_iter(
                 stage.members[stage.nmembers as usize] = cur_member;
                 stage.nmembers += 1;
                 stage.run_off[stage.nmembers as usize] = stage.nruns;
-                let first_mult = *stage.mults.add(cur_start as usize);
+                let first_mult = sift_pg_base::guard::opt_slice(stage.mults, stage.nruns as usize)
+                    [cur_start as usize];
                 if nd != 1 || first_mult != 1 {
                     stage.all_single = false;
                 }
@@ -423,8 +426,8 @@ pub unsafe fn sift_rs_f2a_pck2_write_iter(
                     repalloc_or_alloc(stage.mults.cast(), (ncap as usize) * 8).cast::<u64>();
                 stage.rcap = ncap;
             }
-            *stage.keys.add(stage.nruns as usize) = run.key;
-            *stage.mults.add(stage.nruns as usize) = run.mult;
+            stage.keys.add(stage.nruns as usize).write(run.key);
+            stage.mults.add(stage.nruns as usize).write(run.mult);
             stage.nruns += 1;
             if run.mult > 1 {
                 stage.has_mult = true;
@@ -442,7 +445,8 @@ pub unsafe fn sift_rs_f2a_pck2_write_iter(
                 stage.members[stage.nmembers as usize] = cur_member;
                 stage.nmembers += 1;
                 stage.run_off[stage.nmembers as usize] = stage.nruns;
-                let first_mult = *stage.mults.add(cur_start as usize);
+                let first_mult = sift_pg_base::guard::opt_slice(stage.mults, stage.nruns as usize)
+                    [cur_start as usize];
                 if nd != 1 || first_mult != 1 {
                     stage.all_single = false;
                 }

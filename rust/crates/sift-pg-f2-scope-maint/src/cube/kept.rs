@@ -40,8 +40,8 @@ pub unsafe fn sift_rs_f2a_refresh_kept_init(
         let mut pool_limit = 0u64;
         let mut pool_budget = ptr::null_mut();
         sift_f2a_spec_pool_info(spec, &mut pool_limit, &mut pool_budget);
-        let job = job;
-        let kept_pool = (&raw mut (*job).kept).cast();
+        let job = &mut *job;
+        let kept_pool = ptr::from_mut(&mut job.kept).cast();
         let limit = sift_refresh_pool_inline(spec);
         let mcxt = sift_host_current_mcxt();
         sift_f2a_scpool_init(kept_pool, mcxt, limit)?;
@@ -135,8 +135,8 @@ pub unsafe fn sift_rs_f2a_refresh_kept_spool(
                 return st;
             }
         }
-        let job = job;
-        let kept_pool = (&raw mut (*job).kept).cast::<u8>();
+        let job = &mut *job;
+        let kept_pool = ptr::from_mut(&mut job.kept).cast::<u8>();
         pr.kept_off = sift_f2a_scpool_len(kept_pool.cast());
         pr.kept_len = buf.len as u32;
         let st = sift_f2a_scpool_append(kept_pool.cast(), buf.data.cast(), buf.len as u64);
@@ -156,7 +156,7 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
         }
         sift_f2a_phase_visit_kept_load();
         let job = &*job;
-        let kept_pool: *mut c_void = (&raw const job.kept).cast_mut().cast();
+        let kept_pool: *mut c_void = (&raw const job.kept).cast::<core::ffi::c_void>().cast_mut();
         let shape = job.spec.shape;
         let klen = pr.kept_len as usize;
         let buf = palloc(klen, false).cast::<c_char>();
@@ -262,7 +262,7 @@ pub unsafe fn sift_rs_f2a_refresh_free_plans(
                 let pr = &mut *p;
                 if !pr.patched_nodes.is_null() {
                     if !pr.old.is_null() {
-                        let l1_count = (*pr.old).l1_count as usize;
+                        let l1_count = (&*pr.old).l1_count as usize;
                         let patched_nodes_s =
                             sift_pg_base::guard::opt_slice(pr.patched_nodes, l1_count);
                         for j in 0..l1_count {

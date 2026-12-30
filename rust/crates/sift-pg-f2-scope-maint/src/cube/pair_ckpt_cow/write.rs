@@ -10,7 +10,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
         }
         if p.h.nblocks == 0 {
             if !p.edits.is_null() {
-                if (*p.edits).nmembers > 0 {
+                if (&*p.edits).nmembers > 0 {
                     return sift_rs_f2a_pck2_write_pairs(out, p.edits);
                 }
             }
@@ -91,7 +91,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                     )
                     .cast::<SiftPairBlockV2C>();
                 }
-                *blocks.add(nblocks as usize) = out_blk;
+                blocks.add(nblocks as usize).write(out_blk);
                 nblocks += 1;
                 continue;
             }
@@ -212,8 +212,8 @@ pub unsafe fn sift_rs_f2a_cow_materialize(
 }
 pub(crate) unsafe fn sift_rs_f2a_cow_close(arg: *mut CowOverlayState) {
     unsafe {
-        if !arg.is_null() && !(*arg).owner.is_null() {
-            sift_pg_base::pg::externs::sift_rs_owned_drop((*arg).owner);
+        if !arg.is_null() && !(&*arg).owner.is_null() {
+            sift_pg_base::pg::externs::sift_rs_owned_drop((&*arg).owner);
         }
     }
 }
@@ -242,7 +242,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
         let mcxt = sift_host_current_mcxt();
         let repeat =
             (h.flags & SIFT_PCK2_MULT) != 0 || (!edits.is_null() && { sift_spm_has_repeat(edits) });
-        let nkeys = hint_nkeys + if !edits.is_null() { (*edits).nkeys } else { 0 };
+        let nkeys = hint_nkeys + if !edits.is_null() { (&*edits).nkeys } else { 0 };
         let state = CowOverlayState {
             owner: ptr::null_mut(),
             mcxt,
@@ -259,7 +259,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
             has_mat: false,
         };
         let (raw, owner) = sift_pg_base::pg::mcxt::pg_own_box(mcxt, state)?;
-        (*raw).owner = owner;
+        (&mut *raw).owner = owner;
         let st =
             sift_f2a_cow_init_probe(raw.cast(), h.nmembers as u32, nkeys, h.npairs, repeat, out);
         if !st.is_ok() {
@@ -369,7 +369,7 @@ pub unsafe extern "C" fn sift_f2a_cow_node_ent_cb(ctx: *mut c_void, member: i64,
             *c.ents = repalloc_or_alloc((*c.ents).cast(), (new_cap as usize) * 8).cast::<i64>();
             *c.cap = new_cap;
         }
-        *(*c.ents).add(*c.n as usize) = member;
+        (*c.ents).add(*c.n as usize).write(member);
         *c.n += 1;
     }
 }

@@ -56,7 +56,10 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
             *ok_out = false;
             return Ok(());
         }
-        let (first_day, last_day) = ((*dtr.e).day_id, (*dtr.e.add((dtr.n - 1) as usize)).day_id);
+        let (first_day, last_day) = (
+            (&*dtr.e).day_id,
+            sift_pg_base::guard::opt_slice(dtr.e, dtr.n as usize)[(dtr.n - 1) as usize].day_id,
+        );
         let first_mid = scope_month_of(sift_scope_day_start(first_day));
         let last_mid = scope_month_of(sift_scope_day_start(last_day));
         let span = i64::from(last_mid) - i64::from(first_mid);

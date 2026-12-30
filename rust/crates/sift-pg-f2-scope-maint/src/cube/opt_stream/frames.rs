@@ -20,7 +20,7 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
             cache1,
         } = meta_opt_info(m);
         let sec = if is_dset { dset_sec } else { group_sec };
-        let use_dir = (*opt_dir).len > 0;
+        let use_dir = (&*opt_dir).len > 0;
         let dir_sec = if use_dir { opt_dir } else { sec };
         let cache = &mut *(if is_dset { cache0 } else { cache1 });
         if !cache.ft_valid {
@@ -40,7 +40,7 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
             return Ok(false);
         }
         let pay_lim = if use_dir {
-            (*sec).len
+            (&*sec).len
         } else {
             cache.ft.restarts_off
         };
@@ -108,7 +108,7 @@ pub unsafe fn sift_rs_f2a_opt_stream_verify(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if (*sec).len == 0 {
+        if (&*sec).len == 0 {
             *ok_out = true;
             return Ok(());
         }
@@ -159,7 +159,7 @@ pub(crate) fn put_one_dset_vec(out: &mut Vec<u8>, a: &SiftScopeCubeAccC, d: u32)
     unsafe {
         let ds = a.dset[d as usize];
         if !ds.is_null() {
-            if (*ds).overflow {
+            if (&*ds).overflow {
                 put_var(out, u64::MAX);
                 return;
             }
@@ -267,7 +267,7 @@ pub unsafe fn sift_opt_get_dset_frame(
     want_mask: u8,
 ) -> bool {
     unsafe {
-        let ndsets = u32::from((*a).shape.ndsets);
+        let ndsets = u32::from((&*a).shape.ndsets);
         let mut c = WireCurC::from_raw(p, len as usize);
         let mask = c.get_u8();
         if c.bad || mask != expect_mask || (mask >> ndsets) != 0 {

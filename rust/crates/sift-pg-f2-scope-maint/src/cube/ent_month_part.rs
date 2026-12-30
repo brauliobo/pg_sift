@@ -10,6 +10,7 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::common::{EM_HLL_M, em_min_rows};
 use crate::f2::cube::dirty::{mm_any, mm_set, mm_test, mm_zero};
+use crate::f2::cube::ent_month::em_slot_at;
 use crate::f2::cube::extrema::{dim_key_checked, mm_popcount};
 use crate::f2::cube::wire::{WireCurC, put_mm, put_u8, put_var, si_append, wire_unzig, wire_zig};
 use crate::f2::cube::{palloc, pfree, regrow_in};
@@ -161,23 +162,26 @@ unsafe fn em_part_row(
             values[n] = k.part_id as i64;
             n += 1;
         }
-        let has_t = !r.time.is_null() && (r.time_null.is_null() || { *r.time_null.add(ri) == 0 });
+        let has_t = !r.time.is_null()
+            && (r.time_null.is_null() || {
+                sift_pg_base::guard::opt_slice(r.time_null, r.n as usize)[ri] == 0
+            });
         if has_t {
             flags |= 2;
-            ts = *r.time.add(ri);
+            ts = sift_pg_base::guard::opt_slice(r.time, r.n as usize)[ri];
         }
         for m in 0..u32::from(a.shape.nmeas) {
             let mi = m as usize;
             let state = if r.meas_null[mi].is_null() {
                 0
             } else {
-                *r.meas_null[mi].add(ri)
+                sift_pg_base::guard::opt_slice(r.meas_null[mi], r.n as usize)[ri]
             };
             if r.meas[mi].is_null() || state == SIFT_MEAS_ASIDE {
                 mm_set(&mut skip, m);
             } else if state == 0 {
                 mm_set(&mut valid, m);
-                values[n] = *r.meas[mi].add(ri);
+                values[n] = sift_pg_base::guard::opt_slice(r.meas[mi], r.n as usize)[ri];
                 n += 1;
             }
         }
@@ -185,7 +189,7 @@ unsafe fn em_part_row(
             let di = d as usize;
             if !r.dim[di].is_null() {
                 dims |= 1u8 << d;
-                let raw_v = *r.dim[di].add(ri);
+                let raw_v = sift_pg_base::guard::opt_slice(r.dim[di], r.n as usize)[ri];
                 let dk = dim_key_checked(map, d, raw_v)?;
                 values[n] = dk;
                 n += 1;
@@ -312,19 +316,22 @@ pub unsafe fn sift_rs_f2a_em_collapse_parts(
             let n = ar.n as usize;
             let ssz = ar.slot_size;
             for i in 0..n {
-                (*ar.slots.add(i * ssz).cast::<EmSlotHdrC>()).k.part_id = 0;
+                (&mut *em_slot_at(ar, i as u32).cast::<EmSlotHdrC>())
+                    .k
+                    .part_id = 0;
             }
             crate::f2::cube::ent_month::spill::sort_slots_by_key(ar);
             let mut out = 0usize;
             for i in 0..n {
-                let cur = ar.slots.add(i * ssz);
+                let cur = em_slot_at(ar, i as u32);
                 let same = out > 0 && {
-                    let prev = &(*ar.slots.add((out - 1) * ssz).cast::<EmSlotHdrC>()).k;
-                    let curk = &(*cur.cast::<EmSlotHdrC>()).k;
+                    let prev = &(&*em_slot_at(ar, (out - 1) as u32).cast::<EmSlotHdrC>()).k;
+                    let curk = &(&*cur.cast::<EmSlotHdrC>()).k;
                     em_key_cmp(prev, curk) == Ordering::Equal
                 };
                 if same {
-                    sift_f2a_em_merge_slot(a, ar.slots.add((out - 1) * ssz), cur)?;
+                    let prev = em_slot_at(ar, (out - 1) as u32);
+                    sift_f2a_em_merge_slot(ar, prev, cur)?;
                 } else {
                     if out != i {
                         sift_pg_base::guard::copy_opt(
@@ -340,7 +347,7 @@ pub unsafe fn sift_rs_f2a_em_collapse_parts(
                 let ndim = ar.ndim_all as usize;
                 let mut owner = vec![0u32; ar.cap as usize];
                 for j in 0..out {
-                    let ds = slot_dim_slot(&*ar.slots.add(j * ssz).cast::<EmSlotHdrC>());
+                    let ds = slot_dim_slot(&*em_slot_at(ar, j as u32).cast::<EmSlotHdrC>());
                     owner[ds as usize] = (j + 1) as u32;
                 }
                 let zero_dim = SiftScopeDimC {
@@ -354,14 +361,14 @@ pub unsafe fn sift_rs_f2a_em_collapse_parts(
                     groups: ptr::null_mut(),
                 };
                 for j in 0..out {
-                    let hj = &mut *ar.slots.add(j * ssz).cast::<EmSlotHdrC>();
+                    let hj = &mut *em_slot_at(ar, j as u32).cast::<EmSlotHdrC>();
                     let src = slot_dim_slot(hj) as usize;
                     if src == j {
                         continue;
                     }
                     if owner[j] != 0 {
                         let k = (owner[j] - 1) as usize;
-                        let hk = &mut *ar.slots.add(k * ssz).cast::<EmSlotHdrC>();
+                        let hk = &mut *em_slot_at(ar, k as u32).cast::<EmSlotHdrC>();
                         for d in 0..ndim {
                             let pj = ar.slot_dims.add(j * ndim + d);
                             let ps = ar.slot_dims.add(src * ndim + d);
@@ -371,8 +378,12 @@ pub unsafe fn sift_rs_f2a_em_collapse_parts(
                         owner[src] = (k + 1) as u32;
                     } else {
                         for d in 0..ndim {
-                            *ar.slot_dims.add(j * ndim + d) = *ar.slot_dims.add(src * ndim + d);
-                            *ar.slot_dims.add(src * ndim + d) = zero_dim;
+                            core::ptr::copy(
+                                ar.slot_dims.add(src * ndim + d),
+                                ar.slot_dims.add(j * ndim + d),
+                                1,
+                            );
+                            ar.slot_dims.add(src * ndim + d).write(zero_dim);
                         }
                         owner[src] = 0;
                     }
@@ -381,7 +392,7 @@ pub unsafe fn sift_rs_f2a_em_collapse_parts(
                 }
             }
             ar.n = out as u32;
-            sift_f2a_em_rehash(a, ar.ht_cap)?;
+            sift_f2a_em_rehash(ar, ar.ht_cap)?;
         }
         Ok(true)
     }
@@ -515,7 +526,7 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
                     ar.parts[p].frame.data = ptr::null_mut();
                     ar.parts[p].frame.len = 0;
                     ar.parts[p].frame.maxlen = 0;
-                    *ar.pend.add(ar.npend as usize) = ar.parts[p];
+                    ar.pend.add(ar.npend as usize).write(ar.parts[p]);
                     ar.npend += 1;
                 }
                 ar.parted = false;
@@ -524,7 +535,8 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
                 break;
             }
             let (pf_f, pf_n, pf_used) = {
-                let pf = &*ar.pend.add((ar.npend - 1) as usize);
+                let pf = &sift_pg_base::guard::opt_slice(ar.pend, (ar.npend) as usize)
+                    [(ar.npend - 1) as usize];
                 (pf.f, pf.n, pf.used)
             };
             if pf_n > u64::from(ar.cap - ar.n) {
@@ -573,8 +585,9 @@ pub unsafe fn sift_rs_f2a_em_drain_parts(
             if !status.is_ok() || ar.sparse {
                 break;
             }
+            let pend = sift_pg_base::guard::opt_slice_mut(ar.pend, ar.npend as usize);
             ar.npend -= 1;
-            sift_f2a_buffile_close_slot(&mut (*ar.pend.add(ar.npend as usize)).f);
+            sift_f2a_buffile_close_slot(&mut pend[ar.npend as usize].f);
             in_f.pos = 0;
             in_f.len = 0;
         }
@@ -589,7 +602,7 @@ pub unsafe fn sift_em_part_local_sparse(ar: &SiftEntityMonthAccC) -> bool {
     let mut rows = 0u64;
     let mut ents = 0u64;
     for i in 0..(ar.n as usize) {
-        let h = unsafe { &*ar.slots.add(i * ar.slot_size).cast::<EmSlotHdrC>() };
+        let h = unsafe { &*em_slot_at(ar, i as u32).cast::<EmSlotHdrC>() };
         if h.k.part_id != ar.cur_part_id {
             rows += h.row_count;
             ents += 1;
@@ -628,16 +641,18 @@ pub unsafe fn sift_rs_f2a_em_fold_rows(
                 break;
             }
             let ri = r as usize;
-            let excl = !rb.excluded.is_null() && { *rb.excluded.add(ri) != 0 };
+            let excl = !rb.excluded.is_null() && {
+                sift_pg_base::guard::opt_slice(rb.excluded, rb.n as usize)[ri] != 0
+            };
             if !rb.member_null.is_null() {
-                if *rb.member_null.add(ri) != 0 {
+                if sift_pg_base::guard::opt_slice(rb.member_null, rb.n as usize)[ri] != 0 {
                     continue;
                 }
             }
             if excl && !dual {
                 continue;
             }
-            let mem = *rb.member.add(ri);
+            let mem = sift_pg_base::guard::opt_slice(rb.member, rb.n as usize)[ri];
             sift_f2a_em_add_row_map(a, mem, rb, r, map, u8::from(excl))?;
         }
         *ok_out = true;

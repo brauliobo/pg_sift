@@ -148,7 +148,7 @@ impl RoutePartCur {
         unsafe {
             self.valid = false;
             if !self.raw.is_null() {
-                let rlen = (*self.raw).len;
+                let rlen = (&*self.raw).len;
                 if self.raw_pos < rlen {
                     let rsz = size_of::<SiftEntRoutePartRecC>() as u64;
                     sift_f2a_bytes_read(
@@ -247,7 +247,7 @@ impl RoutePartCur {
         fallback_gen: u64,
     ) -> Result<(), sift_host::SiftError> {
         unsafe {
-            if sec.is_null() || (*sec).len == 0 {
+            if sec.is_null() || (&*sec).len == 0 {
                 return Ok(());
             }
             let ok = ent_route_view_open_inner(sec, &mut self.v)?;
@@ -351,7 +351,7 @@ unsafe fn kway_next(
     Ok(true)
 }
 unsafe fn write_empty_route_parts(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
+    out: &mut crate::cube::abi::SiftScopeWriteC,
     max_part_gen: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {

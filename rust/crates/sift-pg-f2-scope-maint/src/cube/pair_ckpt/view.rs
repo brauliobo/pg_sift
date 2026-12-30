@@ -315,8 +315,8 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_probe_key_at(arg: *mut Pck2ProbeState, pos
 pub(crate) unsafe fn sift_rs_f2a_pck2_probe_close(arg: *mut Pck2ProbeState) {
     unsafe {
         sift_f2a_phase_visit_pck2(20);
-        if !arg.is_null() && !(*arg).owner.is_null() {
-            sift_pg_base::pg::externs::sift_rs_owned_drop((*arg).owner);
+        if !arg.is_null() && !(&*arg).owner.is_null() {
+            sift_pg_base::pg::externs::sift_rs_owned_drop((&*arg).owner);
         }
     }
 }
@@ -395,7 +395,7 @@ pub unsafe fn sift_rs_f2a_pck2_pairmap(
             raw_buf: Vec::new(),
         };
         let (raw, owner) = sift_pg_base::pg::mcxt::pg_own_box(mcxt, state)?;
-        (*raw).owner = owner;
+        (&mut *raw).owner = owner;
         let res = sift_f2a_pck2_init_probe(
             raw.cast(),
             h.nmembers as u32,

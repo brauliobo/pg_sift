@@ -59,7 +59,7 @@ pub unsafe fn sift_f2a_probe_box_new(
         let mut a_ptr2: *mut u8 = core::ptr::null_mut();
         let st = unsafe {
             cube::sift_pg_cube_palloc0(
-                vt.cast_mut().cast(),
+                vt.cast::<sift_abi::handles::F2aProbeVtable>().cast_mut(),
                 rs_state,
                 (&raw mut a_ptr2).cast(),
                 npairs,
@@ -75,8 +75,8 @@ pub unsafe fn sift_f2a_probe_box_new(
     })
 }
 #[inline]
-unsafe fn box_state(arg: *mut c_void) -> *mut c_void {
-    unsafe { *arg.cast::<*mut c_void>() }
+unsafe fn box_state<T>(arg: *mut T) -> *mut u8 {
+    unsafe { *arg.cast::<*mut u8>() }
 }
 unsafe fn pck2_out<T: Default + Copy>(
     f: impl FnOnce(*mut T) -> Result<(), sift_host::SiftError>,
@@ -139,7 +139,7 @@ unsafe extern "C" fn cow_pr_lookup(
 }
 unsafe extern "C" fn cow_pr_ord(arg: *mut c_void, pos: u64) -> u32 {
     let st = unsafe { box_state(arg) };
-    crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_ordinal_at(st, pos)
+    crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_ordinal_at(st.cast(), pos)
 }
 unsafe extern "C" fn cow_pr_key(arg: *mut c_void, pos: u32) -> i64 {
     unsafe {
@@ -251,30 +251,6 @@ unsafe extern "C" fn route_pr_close(arg: *mut c_void) {
         crate::f2::cube::pfree(arg);
     }
 }
-fn indexed_probe_vt(
-    lower_bound: *const c_void,
-    member_at: *const c_void,
-    ordinal_at: *const c_void,
-    key_at: *const c_void,
-    close: *const c_void,
-    nsingle: u32,
-    repeat: bool,
-    has_multi: bool,
-    first_multi: i64,
-) -> F2aProbeVtableC {
-    F2aProbeVtableC {
-        lower_bound,
-        member_at,
-        ordinal_at,
-        key_at,
-        close,
-        nsingle,
-        repeat,
-        has_multi,
-        first_multi,
-        ..F2aProbeVtableC::default()
-    }
-}
 #[inline]
 pub(crate) unsafe fn sift_f2a_pck2_init_probe(
     state: *mut c_void,
@@ -287,17 +263,18 @@ pub(crate) unsafe fn sift_f2a_pck2_init_probe(
     first_multi: i64,
     out: *mut *mut SiftScopePairMapC,
 ) -> Result<(), sift_host::SiftError> {
-    let vt = indexed_probe_vt(
-        pck2_pr_lb as *const c_void,
-        pck2_pr_mem as *const c_void,
-        pck2_pr_ord as *const c_void,
-        pck2_pr_key as *const c_void,
-        pck2_pr_close as *const c_void,
+    let vt = F2aProbeVtableC {
+        lower_bound: pck2_pr_lb as *const _,
+        member_at: pck2_pr_mem as *const _,
+        ordinal_at: pck2_pr_ord as *const _,
+        key_at: pck2_pr_key as *const _,
+        close: pck2_pr_close as *const _,
         nsingle,
         repeat,
         has_multi,
         first_multi,
-    );
+        ..F2aProbeVtableC::default()
+    };
     unsafe { sift_f2a_probe_box_new(&vt, state, nmembers, nkeys, npairs, out) }
 }
 #[inline]
@@ -344,17 +321,18 @@ pub(crate) unsafe fn sift_f2a_route_init_probe(
             let v = &*v;
             (v.h.nentities, v.h.nhome_keys)
         };
-        let vt = indexed_probe_vt(
-            ptr::null(),
-            route_pr_mem as *const c_void,
-            route_pr_ord as *const c_void,
-            route_pr_key as *const c_void,
-            route_pr_close as *const c_void,
+        let vt = F2aProbeVtableC {
+            lower_bound: ptr::null(),
+            member_at: route_pr_mem as *const _,
+            ordinal_at: route_pr_ord as *const _,
+            key_at: route_pr_key as *const _,
+            close: route_pr_close as *const _,
             nsingle,
             repeat,
             has_multi,
             first_multi,
-        );
+            ..F2aProbeVtableC::default()
+        };
         sift_f2a_probe_box_new(&vt, view.cast(), nmembers, nkeys, npairs, out)
     }
 }

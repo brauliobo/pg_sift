@@ -393,7 +393,10 @@ impl KeyIdxTab {
                 if s.used {
                     let mut p = Self::hash_u32(s.ord) & mask;
                     loop {
-                        let dst = unsafe { &mut *self.slots.add(p as usize) };
+                        let dst = unsafe {
+                            &mut sift_pg_base::guard::opt_slice_mut(self.slots, (self.cap) as usize)
+                                [p as usize]
+                        };
                         if !dst.used {
                             *dst = s;
                             self.len += 1;
@@ -410,7 +413,9 @@ impl KeyIdxTab {
         let mask = self.cap - 1;
         let mut p = Self::hash_u32(ord) & mask;
         loop {
-            let slot = unsafe { &mut *self.slots.add(p as usize) };
+            let slot = unsafe {
+                &mut sift_pg_base::guard::opt_slice_mut(self.slots, (self.cap) as usize)[p as usize]
+            };
             if !slot.used {
                 slot.used = true;
                 slot.ord = ord;

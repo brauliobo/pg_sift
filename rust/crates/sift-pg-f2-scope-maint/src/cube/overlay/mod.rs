@@ -156,27 +156,27 @@ pub unsafe fn sift_rs_f2a_scope_overlay_classify(
         };
         for i in 0..n {
             if !kept.is_null() {
-                if *kept.add(i as usize) {
+                if sift_pg_base::guard::opt_slice(kept, n as usize)[i as usize] {
                     continue;
                 }
             }
-            let mem = *changed.add(i as usize);
+            let mem = sift_pg_base::guard::opt_slice(changed, n as usize)[i as usize];
             let mut own = false;
             sift_f2a_ent_owns(e, mem, key, &mut own)?;
             let was = old_member(m, r, e, key, mem)?;
-            *or.changed.add(or.nchanged as usize) = mem;
+            or.changed.add(or.nchanged as usize).write(mem);
             or.nchanged += 1;
             if own {
-                *or.own.add(or.nown as usize) = mem;
+                or.own.add(or.nown as usize).write(mem);
                 or.nown += 1;
             }
             if was == OldMember::Maybe {
                 or.exact = false;
             } else if was == OldMember::No && own {
-                *or.added.add(or.nadded as usize) = mem;
+                or.added.add(or.nadded as usize).write(mem);
                 or.nadded += 1;
             } else if was == OldMember::Yes && !own {
-                *or.removed.add(or.nremoved as usize) = mem;
+                or.removed.add(or.nremoved as usize).write(mem);
                 or.nremoved += 1;
             }
         }
@@ -246,17 +246,17 @@ unsafe fn node_has_dead(
 unsafe fn row_wanted(rows: &SiftScopeRowsC, i: usize, dead: *const u8, month: i32) -> bool {
     unsafe {
         if !dead.is_null() {
-            if *dead.add(i) != 0 {
+            if sift_pg_base::guard::opt_slice(dead, rows.n as usize)[i] != 0 {
                 return false;
             }
         }
         if !rows.excluded.is_null() {
-            if *rows.excluded.add(i) != 0 {
+            if sift_pg_base::guard::opt_slice(rows.excluded, rows.n as usize)[i] != 0 {
                 return false;
             }
         }
         if !rows.member_null.is_null() {
-            if *rows.member_null.add(i) != 0 {
+            if sift_pg_base::guard::opt_slice(rows.member_null, rows.n as usize)[i] != 0 {
                 return false;
             }
         }
@@ -267,11 +267,11 @@ unsafe fn row_wanted(rows: &SiftScopeRowsC, i: usize, dead: *const u8, month: i3
             return false;
         }
         if !rows.time_null.is_null() {
-            if *rows.time_null.add(i) != 0 {
+            if sift_pg_base::guard::opt_slice(rows.time_null, rows.n as usize)[i] != 0 {
                 return false;
             }
         }
-        scope_month_of(*rows.time.add(i)) == month
+        scope_month_of(sift_pg_base::guard::opt_slice(rows.time, rows.n as usize)[i]) == month
     }
 }
 unsafe fn scan_node(

@@ -18,15 +18,23 @@ pub(crate) unsafe fn scube_group_sub_inner(
         );
         let rem_cnt = {
             let dc = rec_cnt_mut(drec, nk);
-            *dc = (*dc).wrapping_sub(*rec_cnt_mut(srec.cast_mut(), nk));
+            *dc = u64::wrapping_sub(*dc, *rec_cnt_mut(srec.cast_mut(), nk));
             *dc
         };
+        let nmeas = usize::from(a.shape.nmeas);
+        let nbins = crate::cube::extrema::shape_nbins(&a.shape) as usize;
+        let dm = sift_pg_base::guard::opt_slice_mut(dm, nmeas);
+        let sm = sift_pg_base::guard::opt_slice(sm, nmeas);
+        let de = sift_pg_base::guard::opt_slice_mut(de, nmeas);
+        let se = sift_pg_base::guard::opt_slice(se, nmeas);
+        let db = sift_pg_base::guard::opt_slice_mut(db, nbins);
+        let sb = sift_pg_base::guard::opt_slice(sb, nbins);
         for m in 0..u32::from(a.shape.nmeas) {
             let mi = m as usize;
-            let (dg, sg) = (&mut *dm.add(mi), &*sm.add(mi));
+            let (dg, sg) = (&mut dm[mi], &sm[mi]);
             dg.nn = dg.nn.wrapping_sub(sg.nn);
-            if !de.is_null() {
-                let (dex, sex) = (&mut *de.add(mi), &*se.add(mi));
+            if !de.is_empty() {
+                let (dex, sex) = (&mut de[mi], &se[mi]);
                 if crate::cube::extrema::dset::ext_sub2_rec(&a.shape, m, sg.nn > 0, dg.nn, dex, sex)
                 {
                     mm_set(ext_loss, m);
@@ -44,9 +52,9 @@ pub(crate) unsafe fn scube_group_sub_inner(
                 let s = i128_from_a8(dg.val.sum).wrapping_sub(i128_from_a8(sg.val.sum));
                 dg.val.sum = i128_to_a8(s);
             }
-            if !db.is_null() && mm_test(a.shape.bin_meas, m) {
+            if !db.is_empty() && mm_test(a.shape.bin_meas, m) {
                 let bi = shape_bin_ord(&a.shape, m) as usize;
-                let (dbin, sbin) = (&mut *db.add(bi), &*sb.add(bi));
+                let (dbin, sbin) = (&mut db[bi], &sb[bi]);
                 for b in 0..5 {
                     if dbin.bin_n[b] < sbin.bin_n[b] {
                         return Err(crate::err_of(
@@ -72,8 +80,8 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
         let (mut tmp, mut copied) = (NONE_CUBE.0, false);
         let meas_mask = mm_or(need.meas_mask, need.map_mask);
         let (init_ndims, init_nrollups) = (
-            u32::from((*dst).shape.ndims),
-            u32::from((*dst).shape.nrollups),
+            u32::from((&*dst).shape.ndims),
+            u32::from((&*dst).shape.nrollups),
         );
         let groups = need_group_mask(need, init_ndims, init_nrollups);
         let src = match scube_align(dst, src_in, &mut tmp, &mut copied) {
@@ -166,7 +174,7 @@ pub unsafe fn sift_rs_f2a_scube_sub_tracked(
         for i in 0..ndall {
             let dd = dim_at_ptr(dst, i);
             let sd = dim_at_ptr(src.cast_mut(), i);
-            let (dd_ovf, sd_ovf) = ((*dd).overflow, (*sd).overflow);
+            let (dd_ovf, sd_ovf) = ((&*dd).overflow, (&*sd).overflow);
             if (groups & (1u16 << i)) == 0 || dd_ovf {
                 continue;
             }
@@ -216,7 +224,7 @@ pub unsafe extern "C" fn sift_scube_group(
     key: i64,
 ) -> *const c_char {
     unsafe {
-        let sh = ptr::addr_of!((*a).shape);
+        let sh = ptr::addr_of!((&*a).shape);
         let d_ptr = dim_at_ptr(a.cast_mut(), dim);
         sift_sdim_sort(&*sh, d_ptr);
         if let Ok(at) = sift_sdim_search(&*sh, &*d_ptr, &[key]) {
@@ -247,8 +255,8 @@ pub(crate) unsafe fn sift_smonth_clear(t: *mut SiftScopeMonthTableC) {
 pub unsafe extern "C" fn sift_smonth_free(t: *mut SiftScopeMonthTableC) {
     unsafe {
         sift_smonth_clear(t);
-        pfree((*t).e);
-        pfree((*t).ht);
+        pfree((&*t).e);
+        pfree((&*t).ht);
         *t = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
@@ -267,7 +275,8 @@ pub unsafe fn sift_rs_f2a_smonth_get(
     unsafe {
         let tr = &mut *t;
         if tr.last < tr.n {
-            let last_ent = &mut *tr.e.add(tr.last as usize);
+            let last_ent =
+                &mut sift_pg_base::guard::opt_slice_mut(tr.e, (tr.n) as usize)[tr.last as usize];
             if last_ent.month_id == month_id {
                 *out = &mut last_ent.cube;
                 return Ok(());
@@ -277,7 +286,7 @@ pub unsafe fn sift_rs_f2a_smonth_get(
         let (found, mut at) = crate::f2::cube::topk::IdixTable::from_months(tr).lookup(month_id);
         if found {
             tr.last = at;
-            *out = ptr::addr_of_mut!((*tr.e.add(at as usize)).cube);
+            *out = &mut sift_pg_base::guard::opt_slice_mut(tr.e, tr.n as usize)[at as usize].cube;
             return Ok(());
         }
         if tr.n == tr.cap {
@@ -290,8 +299,11 @@ pub unsafe fn sift_rs_f2a_smonth_get(
         crate::f2::cube::topk::IdixTable::from_months(tr)
             .prepare_insert(&mut at, SMONTH_SORTED_MAX)?;
         tr.n += 1;
-        let ent = &mut *tr.e.add(at as usize);
-        ent.month_id = month_id;
+        tr.e.add(at as usize).write(SiftScopeMonthEntryC {
+            month_id,
+            cube: SiftScopeCubeAccC::default(),
+        });
+        let ent = &mut sift_pg_base::guard::opt_slice_mut(tr.e, tr.n as usize)[at as usize];
         scube_init_inner(&mut ent.cube, shape)?;
         tr.bytes += sift_scube_bytes(&ent.cube) - size_of::<SiftScopeCubeAccC>();
         let new_n = tr.n;
@@ -318,7 +330,9 @@ pub unsafe extern "C" fn sift_smonth_find(
             &mut found,
         );
         if found {
-            ptr::addr_of!((*t_ref.e.add(at as usize)).cube)
+            ptr::addr_of!(
+                sift_pg_base::guard::opt_slice(t_ref.e, t_ref.n as usize)[at as usize].cube
+            )
         } else {
             ptr::null()
         }
@@ -348,7 +362,7 @@ pub unsafe fn sift_rs_f2a_smonth_add_rows(
                      cur_nl: SiftMeasMaskC| {
             if !cur_c.is_null() {
                 if cur_flat {
-                    let nl_after = (*cur_c).null_leaves;
+                    let nl_after = (&*cur_c).null_leaves;
                     if !mm_eq(cur_nl, nl_after) {
                         let materialized =
                             mm_popcount(cur_nl).saturating_sub(mm_popcount(nl_after));
@@ -372,10 +386,10 @@ pub unsafe fn sift_rs_f2a_smonth_add_rows(
                 smonth_get_inner(t, mid, shape, &mut c)?;
                 cur_mid = Some(mid);
                 cur_c = c;
-                let cs = (*c).shape;
+                let cs = (&*c).shape;
                 cur_flat = cs.ndims == 0 && cs.nrollups == 0 && cs.ndsets == 0;
                 if cur_flat {
-                    cur_nl = (*c).null_leaves;
+                    cur_nl = (&*c).null_leaves;
                 } else {
                     cur_before = sift_scube_bytes(c);
                 }

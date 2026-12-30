@@ -61,7 +61,7 @@ use crate::f2::cube::ring_io::{
 use crate::f2::cube::route::{sift_rs_f2a_scope_ent_route, sift_rs_f2a_scope_member_keys};
 use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftStatus;
 use sift_pg_base::guard::opt_slice;
@@ -87,7 +87,7 @@ unsafe fn em_collect_section_ents(
     out: &mut Vec<i64>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let slen = (*sec).len;
+        let slen = (&*sec).len;
         let hsz = size_of::<SiftScopeEntityMonthHeaderC>() as u64;
         if slen < hsz {
             return Ok(());
@@ -262,9 +262,9 @@ unsafe fn em_collect_affected_ents(
             if pl.old.is_null() || pl.dirty_node.is_null() {
                 continue;
             }
-            let (l1_first, l1_count) = ((*pl.old).l1_first, (*pl.old).l1_count);
+            let (l1_first, l1_count) = ((&*pl.old).l1_first, (&*pl.old).l1_count);
             for i in 0..l1_count {
-                if !*pl.dirty_node.add(i as usize) {
+                if !sift_pg_base::guard::opt_slice(pl.dirty_node, (l1_count) as usize)[i as usize] {
                     continue;
                 }
                 let mut nd = SiftScopeL1NodeC::default();
@@ -456,7 +456,7 @@ unsafe fn em_fold_whole(
         sift_f2a_gran_source_cube_direct(src, g, &raw mut gc)?;
         let gcr = &gc;
         if has_time && h.time.nnull == 0 {
-            let no_mo = gcr.months.is_null() || (*gcr.months).n == 0;
+            let no_mo = gcr.months.is_null() || (&*gcr.months).n == 0;
             if no_mo {
                 return Ok(());
             }

@@ -118,7 +118,7 @@ unsafe fn sub_day_table(
             let Some(dj) = de_idx else {
                 return false;
             };
-            let de = &mut *dr.e.add(dj);
+            let de = &mut sift_pg_base::guard::opt_slice_mut(dr.e, (dr.n) as usize)[dj];
             if de.row_count < se.row_count {
                 return false;
             }
@@ -129,8 +129,11 @@ unsafe fn sub_day_table(
             let rem_rc = de.row_count - se.row_count;
             for m in 0..dnm {
                 let (dl, sl) = (
-                    &mut *dr.meas.add((de.slot as usize) * dnm + m),
-                    &*sr.meas.add((se.slot as usize) * snm + m),
+                    &mut sift_pg_base::guard::opt_slice_mut(
+                        dr.meas.add(de.slot as usize * dnm),
+                        dnm,
+                    )[m],
+                    &sift_pg_base::guard::opt_slice(sr.meas.add(se.slot as usize * snm), snm)[m],
                 );
                 let fl = mm_test(dr.shape.float_meas, m as u32);
                 let gross = dl.sum_f;
@@ -213,9 +216,9 @@ unsafe fn sub_day_table(
         let mut w = 0usize;
         for j in 0..(dr.n as usize) {
             {
-                let e = *dr.e.add(j);
+                let e = sift_pg_base::guard::opt_slice_mut(dr.e, (dr.n) as usize)[j];
                 if e.row_count > 0 {
-                    *dr.e.add(w) = e;
+                    dr.e.add(w).write(e);
                     w += 1;
                 }
             }
@@ -260,7 +263,7 @@ unsafe fn sub_cube_proj(
     loss: *mut SiftScopeSubLossC,
     as_l1: bool,
 ) -> Result<u32, SiftError> {
-    let (dsh, ssh) = unsafe { (&(*dst).shape, &(*src).shape) };
+    let (dsh, ssh) = unsafe { (&(&*dst).shape, &(&*src).shape) };
     let mut mask = 0u32;
     if !as_l1 || shape_equal_ref(dsh, ssh) {
         unsafe { sift_rs_f2a_scube_sub_tracked(dst, src, need_all_mask(), loss, &mut mask) }?;
@@ -320,10 +323,10 @@ unsafe fn sub_month_table(
         }
         let mut w = 0usize;
         for j in 0..(dr.n as usize) {
-            let ej = &mut *dr.e.add(j);
+            let ej = &mut sift_pg_base::guard::opt_slice_mut(dr.e, (dr.n) as usize)[j];
             if ej.cube.row_count > 0 {
                 if w != j {
-                    *dr.e.add(w) = *ej;
+                    dr.e.add(w).write(*ej);
                 }
                 w += 1;
             } else {
@@ -420,7 +423,9 @@ pub unsafe fn sift_rs_f2a_scope_fold_row(
         scube_add_row_inner(all, rows, r, map, bin_cut)?;
         let has_t = dr.has_time
             && !rr.time.is_null()
-            && (rr.time_null.is_null() || { *rr.time_null.add(r as usize) == 0 });
+            && (rr.time_null.is_null() || {
+                sift_pg_base::guard::opt_slice(rr.time_null, rr.n as usize)[r as usize] == 0
+            });
         if has_t {
             { sift_rs_f2a_smonth_add_rows(months, dr.shape, rows, &r, 1, map, bin_cut) }?;
             sift_rs_f2a_sday_add_rows(days, dr.l1_sh, &*rows, &r, 1, map, bin_cut)?;
