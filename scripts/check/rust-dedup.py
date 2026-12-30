@@ -3,7 +3,7 @@
 
 Modes:
   rust-dedup.py                Print summary counts of duplicates, wave dirs, and Rust-only no_mangle fns.
-  rust-dedup.py --strict       Fail (exit 1) if any duplicate struct/const/extern or wave-prefixed dir exists.
+  rust-dedup.py --strict       Fail (exit 1) and list every place if any duplicate struct/const/extern or wave-prefixed dir exists.
   rust-dedup.py --diff <ref>   Integration gate: fail (exit 1) if HEAD introduces ANY new duplicate
                                struct/const/extern/helper or wave-prefixed directory compared to <ref>.
 """
@@ -34,22 +34,23 @@ WAVE_DIR_RE = re.compile(r"^(r3_|flip\d+_|f2[a-f]_|agg\d+_|tbc_)|_ffi$")
 
 
 def scan_files(file_texts):
-    structs = collections.Counter()
-    consts = collections.Counter()
-    externs = collections.Counter()
+    structs, consts, externs = (collections.defaultdict(list) for _ in range(3))
     wave_dirs = set()
 
-    for rel, text in file_texts:
+    for path, text in file_texts:
+        rel = path.split("/src/", 1)[1]
         parts = pathlib.PurePosixPath(rel).parts
         if len(parts) > 1 and WAVE_DIR_RE.search(parts[0]):
             wave_dirs.add(parts[0])
         if "pg_leaf_calls!" in text:
-            externs.update(item[4] for item in leaf_imports(text, rel, "", int))
+            for item in leaf_imports(text, rel, "", int):
+                externs[item[4]].append(path)
         in_extern = False
         depth = 0
         impl_type = None
         impl_depth = 0
-        for line in rust_leaves(text).splitlines():
+        for n, line in enumerate(rust_leaves(text).splitlines(), 1):
+            at = f"{path}:{n}"
             s = line.strip()
             if s.startswith(('unsafe extern "C" {', 'extern "C" {')):
                 in_extern = True
@@ -60,7 +61,7 @@ def scan_files(file_texts):
             if in_extern:
                 m = FN_RE.match(line)
                 if m:
-                    externs[m.group(1)] += 1
+                    externs[m.group(1)].append(at)
                 depth += s.count("{") - s.count("}")
                 if depth <= 0:
                     in_extern = False
@@ -68,7 +69,7 @@ def scan_files(file_texts):
             if impl_type is not None:
                 m = CONST_RE.match(line)
                 if m:
-                    consts[f"{impl_type}::{m.group(1)}"] += 1
+                    consts[f"{impl_type}::{m.group(1)}"].append(at)
                 impl_depth += s.count("{") - s.count("}")
                 if impl_depth <= 0:
                     impl_type = None
@@ -82,11 +83,11 @@ def scan_files(file_texts):
                 continue
             m = STRUCT_RE.match(line)
             if m:
-                structs[m.group(1)] += 1
+                structs[m.group(1)].append(at)
                 continue
             m = CONST_RE.match(line)
             if m:
-                consts[m.group(1)] += 1
+                consts[m.group(1)].append(at)
 
     return structs, consts, externs, sorted(wave_dirs)
 
@@ -94,7 +95,7 @@ def scan_files(file_texts):
 def load_worktree():
     items = []
     for src in (ROOT / prefix for prefix in FFI_SRCS):
-        items += [(p.relative_to(src).as_posix(), p.read_text(errors="replace")) for p in sorted(src.rglob("*.rs"))]
+        items += [(p.relative_to(ROOT).as_posix(), p.read_text(errors="replace")) for p in sorted(src.rglob("*.rs"))]
     return items
 
 
@@ -120,12 +121,12 @@ def load_git_ref(ref):
         size = int(out[pos:nl].decode().split()[2])
         data = out[nl + 1 : nl + 1 + size].decode("utf-8", errors="replace")
         pos = nl + 1 + size + 1
-        items.append((n.split("/src/", 1)[1], data))
+        items.append((n, data))
     return items
 
 
-def dup_count(counter):
-    return sum(v - 1 for v in counter.values() if v > 1)
+def dup_count(places):
+    return sum(len(v) - 1 for v in places.values())
 
 
 def main():
@@ -148,9 +149,10 @@ def main():
             ("const", c_cur, c_ref),
             ("extern", e_cur, e_ref),
         ]:
-            for name, cnt in sorted(cur.items()):
-                if cnt > 1 and cnt > ref.get(name, 0):
-                    regressions.append(f"  new duplicate {label}: {name} ({ref.get(name, 0)} -> {cnt})")
+            for name, places in sorted(cur.items()):
+                old = len(ref.get(name, ()))
+                if len(places) > max(1, old):
+                    regressions.append(f"  new duplicate {label}: {name} ({old} -> {len(places)}): {', '.join(places)}")
         for d in sorted(set(w_cur) - set(w_ref)):
             regressions.append(f"  new wave-prefixed dir: {d}")
         if regressions:
@@ -172,7 +174,13 @@ def main():
     if args.strict:
         total = dup_count(s_cur) + dup_count(c_cur) + dup_count(e_cur) + len(w_cur)
         if total > 0:
-            print("rust-dedup: STRICT FAIL — duplicates or wave dirs remain", file=sys.stderr)
+            print("rust-dedup: STRICT FAIL: keep one definition of each name and import it in the other places", file=sys.stderr)
+            for label, places in (("struct", s_cur), ("const", c_cur), ("extern", e_cur)):
+                for name, at in sorted(places.items()):
+                    if len(at) > 1:
+                        print(f"  {label} {name}: {', '.join(at)}", file=sys.stderr)
+            for d in w_cur:
+                print(f"  wave-prefixed dir: {d}", file=sys.stderr)
             return 1
     return 0
 
