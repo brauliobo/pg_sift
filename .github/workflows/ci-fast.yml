@@ -1,6 +1,6 @@
 name: ci-fast
 
-# The short answer for every push to 6.0, in about 10 minutes: the Rust and quick checks, one PostgreSQL 18 build, the smoke and behavior tests in both formats, and the regression tests the
+# The short answer for every push to 6.0, in under 8 minutes: the Rust and quick checks, one PostgreSQL 18 build, the smoke and behavior tests in both formats, and the regression tests the
 # changes since the last run whose tests passed can break, within a time budget. ci.yml is the broad run. The Rust archive is built by ci-rust.yml under the cache keys of ci.yml, so the
 # run of ci.yml that starts later on the same sources takes it from the cache.
 on:
@@ -13,7 +13,7 @@ permissions:
   actions: write
 
 # At most three runs at once: the last digit of the run number picks one of three groups, a group runs one at a time, and up to 100 wait in it. A run that started is never cancelled and one that
-# waits is not replaced, so each push has a run of its own. A run uses at most three runners at a time
+# waits is not replaced, so each push has a run of its own. A run uses at most four runners at a time
 concurrency:
   group: >-
     ci-fast-${{ github.ref }}-${{
@@ -53,14 +53,9 @@ jobs:
         run: scripts/ci/fast-scope.sh
 
   checks:
-    name: Checks and unit tests
+    name: Lints
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    env:
-      RUSTFLAGS: -D warnings
-      CARGO_INCREMENTAL: 0
-      CARGO_PROFILE_DEV_DEBUG: 0
-      CARGO_PROFILE_TEST_DEBUG: 0
     steps:
       - uses: actions/checkout@v6
 
@@ -87,8 +82,19 @@ jobs:
           git fetch -q --depth=1 origin "$BEFORE"
           python3 -I scripts/check/rust-loc.py --base "$BEFORE" | tail -n 1 >> "$GITHUB_STEP_SUMMARY"
 
+  cargo:
+    name: Cargo checks and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      RUSTFLAGS: -D warnings
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v6
+
       - name: Check the workspace
-        if: ${{ !cancelled() }}
         run: cargo check --manifest-path rust/Cargo.toml --workspace
 
       - name: Check the PostgreSQL library
@@ -106,10 +112,9 @@ jobs:
           (( ${#crates[@]} > 0 ))
           cargo test --manifest-path rust/Cargo.toml --no-fail-fast --quiet "${crates[@]/#/-p=}"
 
+  # not after `scope`: a push that needs no PostgreSQL job changes no Rust either, and its archive comes from the cache
   rust:
     name: Rust
-    needs: scope
-    if: ${{ needs.scope.outputs.postgresql == 'true' }}
     uses: ./.github/workflows/ci-rust.yml
     with:
       arm: false
@@ -118,6 +123,7 @@ jobs:
   postgresql:
     name: PostgreSQL 18 ${{ matrix.suite }}
     needs: [scope, rust]
+    if: ${{ needs.scope.outputs.postgresql == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -180,18 +186,16 @@ jobs:
           scripts/ci/build.sh "$RUNNER_TEMP/bin" testing
           echo "SIFT_PREBUILT_ROOT=$RUNNER_TEMP/bin/root-testing" >> "$GITHUB_ENV"
 
+      # both formats at once, each on a cluster of its own
       - name: Smoke and behavior tests
         if: ${{ matrix.suite == 'smoke' }}
-        env:
-          SIFT_TMP: ${{ runner.temp }}/smoke
-        run: scripts/pgtest.sh smoke
-
-      - name: Smoke and behavior tests in Format 1
-        if: ${{ !cancelled() && matrix.suite == 'smoke' && env.SIFT_PREBUILT_ROOT != '' }}
-        env:
-          SIFT_TMP: ${{ runner.temp }}/smoke-f1
-          SIFT_FORMAT: 1
-        run: scripts/pgtest.sh smoke
+        run: |
+          log=$RUNNER_TEMP/smoke-f1.log rc=0
+          SIFT_TMP=$RUNNER_TEMP/smoke-f1 SIFT_PORT=56500 SIFT_FORMAT=1 scripts/pgtest.sh smoke >"$log" 2>&1 & format1=$!
+          SIFT_TMP=$RUNNER_TEMP/smoke SIFT_PORT=56100 SIFT_PORT_MAX=56499 scripts/pgtest.sh smoke || rc=$?
+          wait "$format1" || { rc=$?; echo "::error::Format 1 failed"; }
+          echo "::group::Format 1"; cat "$log"; echo "::endgroup::"
+          exit "$rc"
 
       - name: Regression tests of the changes
         if: ${{ matrix.suite == 'affected' }}
