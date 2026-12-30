@@ -11,7 +11,7 @@ use crate::plan::abi::rewrite::{
     agg_spec_rows_fetch, zero_col,
 };
 use crate::plan::bridge::pg::{
-    lappend, list_copy_head, list_len, list_make3, list_nth, list_to_vec, make_var, tag_of,
+    lappend, list_copy_head, list_len, list_make3, list_nth, list_ptrs, make_var, tag_of,
 };
 use crate::plan::host::client::{field_pointer, read};
 use crate::plan::host::fields::FD_SIFTORDEROPS_LEAD_ATT;
@@ -132,17 +132,17 @@ fn worst_first(p: &CAggPlan) -> Result<bool, SiftError> {
     let r0 = nodes::relation(p.rel.cast());
     let relid = (r0[0] & 0xFFFF) as u32;
     let mut bound = false;
-    for ri in list_to_vec(r0[3] as usize as *mut sift_abi::PgList)? {
-        let op = nodes::restriction(ri)[0] as usize as *mut sift_abi::PgNode;
+    for ri in list_ptrs(r0[3] as usize as *const sift_abi::PgNode) {
+        let op = nodes::restriction(crate::plan::join::pg::u64_p(ri))[0] as usize
+            as *mut sift_abi::PgNode;
         if tag_of(op) != TAG_OPER_EXPR {
             continue;
         }
         let eo = nodes::operator(op);
-        if list_len(eo[3] as usize as *mut sift_abi::PgNode) == 2
-            && catalog::pg_try_cat_operator_info(eo[0])?.1 as u32 == F_EQSEL
-        {
-            let x0 = list_nth(eo[3] as usize as *mut sift_abi::PgNode, 0)?.cast::<c_void>();
-            let x1 = list_nth(eo[3] as usize as *mut sift_abi::PgNode, 1)?.cast::<c_void>();
+        let e_args = eo[3] as usize as *mut sift_abi::PgNode;
+        if list_len(e_args) == 2 && catalog::pg_try_cat_operator_info(eo[0])?.1 as u32 == F_EQSEL {
+            let x0 = list_nth(e_args, 0)?.cast::<c_void>();
+            let x1 = list_nth(e_args, 1)?.cast::<c_void>();
             bound |= (is_att(x0.cast(), relid, lead) && tag_of(x1.cast()) == TAG_CONST)
                 || (tag_of(x0.cast()) == TAG_CONST && is_att(x1.cast(), relid, lead));
         }
@@ -150,12 +150,12 @@ fn worst_first(p: &CAggPlan) -> Result<bool, SiftError> {
     if !bound {
         return Ok(false);
     }
-    let atts: [c_int; 2] = [lead, a1];
+    let mut atts: [c_int; 2] = [lead, a1];
     Ok(invoke::bool_u32_bool_ptr_int(
         sift_agg_rel_sorted_by as *mut sift_abi::PgNode,
         u64::from(p.relid),
         u64::from(p.is_table),
-        atts.as_ptr().cast_mut().cast(),
+        atts.as_mut_ptr().cast(),
         2,
     )? != 0)
 }
@@ -241,10 +241,13 @@ pub fn rows_path(
         let mut est_groups = 1.0f64;
         if ap.spec.topk_ties {
             let mut exprs = ptr::null_mut::<sift_abi::PgNode>();
-            for sgc in list_to_vec(list_copy_head(sc.cast(), ap.spec.ntopk)?.cast())? {
+            for sgc in list_ptrs(list_copy_head(sc.cast(), ap.spec.ntopk)?.cast()) {
                 exprs = (lappend(
                     exprs.cast(),
-                    throwing::sort_expression(sgc, tl.cast())? as usize as u64,
+                    crate::plan::join::pg::u64_p(throwing::sort_expression(
+                        crate::plan::join::pg::u64_p(sgc),
+                        tl.cast(),
+                    )?),
                 )?)
                 .cast();
             }
@@ -397,10 +400,8 @@ fn rows_target_add(
     if heap_att <= 0 {
         return Ok(());
     }
-    for e in list_to_vec((*target_exprs).cast())? {
-        if tag_of(e as usize as *mut sift_abi::PgNode) == TAG_VAR
-            && (read::var_attno(e as usize as *mut sift_abi::PgNode) as i64 as i32) == heap_att
-        {
+    for e in list_ptrs((*target_exprs).cast()) {
+        if tag_of(e) == TAG_VAR && (read::var_attno(e) as i64 as i32) == heap_att {
             return Ok(());
         }
     }

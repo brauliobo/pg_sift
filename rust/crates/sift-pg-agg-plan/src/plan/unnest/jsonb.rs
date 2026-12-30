@@ -20,8 +20,8 @@ use crate::plan::unnest::host::{
 use crate::plan::unnest::host::{
     bms_equal, bms_is_empty, bms_make_singleton, cb_finish, check_stack_and_interrupts, expr_type,
     get_element_type, get_opcode, lappend, lappend_int, lappend_oid, list_len, list_nth,
-    list_nth_int, list_nth_oid, make_string_cstr, mutator_recurse, node_inspect, pg_copy, pg_equal,
-    pull_varnos, text_datum_to_cstr,
+    make_string_cstr, mutator_recurse, node_inspect, pg_copy, pg_equal, pull_varnos,
+    text_datum_to_cstr,
 };
 use crate::plan::unnest::host_plan::{agg_plan_view, rel_info, rte_fetch};
 pub use crate::plan::unnest::jsonb_seed::{
@@ -104,13 +104,18 @@ pub fn unnest_rte_col_inner(
 ) -> Result<c_int, SiftError> {
     unsafe {
         let target = sift_pg_base::cstr::cstr_bytes(name);
-        let n = list_len(rte.names.cast())?;
-        for at in 0..n {
-            let ns = node_inspect(list_nth(rte.names.cast(), at)?)?.cstr;
+        let names = crate::plan::unnest::host::list_ptrs(rte.names.cast());
+        let n = names.len() as c_int;
+        let mut kinds = crate::plan::unnest::host::list_ints(rte.kinds.cast());
+        for (at, (nm, typ)) in names
+            .zip(crate::plan::unnest::host::list_oids(rte.types.cast()))
+            .enumerate()
+        {
+            let ns = node_inspect(nm)?.cstr;
             let cur = sift_pg_base::cstr::cstr_bytes(ns);
-            let k = !rte.kinds.is_null() && list_nth_int(rte.kinds.cast(), at)? != 0;
-            if cur == target && list_nth_oid(rte.types.cast(), at)? == typid && k == kind {
-                return Ok(at);
+            let k = kinds.next().is_some_and(|v| v != 0);
+            if cur == target && typ == typid && k == kind {
+                return Ok(at as c_int);
             }
         }
         if n as usize == SIFT_AGG_XELEM_COLS {
@@ -196,9 +201,11 @@ pub fn unnest_rte_function_inner(
     }
     out.r#fn = SAGG_E_RECORDSET;
     out.names = rt.ptrs[1].cast();
-    for c in 0..rt.i32s[0] {
-        let t = list_nth_oid(rt.ptrs[2].cast(), c)?;
-        if list_nth_int(rt.ptrs[3].cast(), c)? != -1 {
+    for (t, tm) in crate::plan::unnest::host::list_oids(rt.ptrs[2].cast())
+        .zip(crate::plan::unnest::host::list_ints(rt.ptrs[3].cast()))
+        .take(rt.i32s[0].max(0) as usize)
+    {
+        if tm != -1 {
             return Ok(false);
         }
         out.types = lappend_oid(out.types.cast(), t)?.cast();
@@ -291,11 +298,11 @@ unsafe extern "C" fn outer_terms_cb(
             let c = &mut *ctx.cast::<OuterTermsCtx>();
             let ni = node_inspect(n.cast())?;
             if ni.tag == TAG_PARAM {
-                let np = list_len(c.par_param.cast())?;
-                for k in 0..np {
-                    let id = list_nth_int(c.par_param.cast(), k)?;
+                for (id, arg) in crate::plan::unnest::host::list_ints(c.par_param.cast())
+                    .zip(crate::plan::unnest::host::list_ptrs(c.args.cast()))
+                {
                     if ni.i32s[0] == PARAM_EXEC && ni.i32s[1] == id {
-                        return pg_copy(list_nth(c.args.cast(), k)?);
+                        return pg_copy(arg);
                     }
                 }
                 c.ok = false;
@@ -380,12 +387,16 @@ pub unsafe fn seed_recordset(
                 }
             }
         }
-        let n = list_len(rte.names.cast())?;
-        for c in 0..n as usize {
-            let s = node_inspect(list_nth(rte.names.cast(), c as i32)?)?.cstr;
+        let names_iter = crate::plan::unnest::host::list_ptrs(rte.names.cast());
+        let n = names_iter.len() as c_int;
+        let mut kinds = crate::plan::unnest::host::list_ints(rte.kinds.cast());
+        for (c, (nm, t)) in names_iter
+            .zip(crate::plan::unnest::host::list_oids(rte.types.cast()))
+            .enumerate()
+        {
+            let s = node_inspect(nm)?.cstr;
             let leaf = sift_agg_unnest_member_leaf(pv.leaves, att, e.group_leaf, s);
-            let t = list_nth_oid(rte.types.cast(), c as i32)?;
-            let kind = !rte.kinds.is_null() && list_nth_int(rte.kinds.cast(), c as i32)? != 0;
+            let kind = kinds.next().is_some_and(|v| v != 0);
             if leaf < 0 || (!kind && !sift_agg_leaf_holds(t, -1, cols.add(leaf as usize))) {
                 return Ok(false);
             }

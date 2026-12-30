@@ -1,7 +1,6 @@
 use crate::guard::opt_slice;
 use crate::plan::abi::scope::CScopePlan;
 use crate::plan::scope::periods::window::{expr_grain, window_extract_bound};
-use crate::plan::scope::pg_leaf::list_nth;
 use core::ffi::c_int;
 use sift_scope_plan::window::{WindowBoundItem, windows_partial_month_count, windows_whole_units};
 #[derive(Clone, Copy, Debug, Default)]
@@ -30,10 +29,12 @@ unsafe fn collect_window_bounds(
     let strats = unsafe { opt_slice(plan.spec.bound_strat, nlo + nhi) };
     let mut lo_vec = Vec::with_capacity(np * nlo);
     let mut hi_vec = Vec::with_capacity(np * nhi);
-    for pi in 0..np {
-        for (i, &st) in strats.iter().enumerate().take(nlo) {
-            let e = list_nth((plan.lo_exprs) as usize as u64, (pi * nlo + i) as i32)? as usize
-                as *mut sift_abi::PgNode;
+    let mut lo_iter =
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(plan.lo_exprs.cast()) };
+    let mut hi_iter =
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(plan.hi_exprs.cast()) };
+    for _ in 0..np {
+        for (&st, e) in strats[..nlo].iter().zip(&mut lo_iter) {
             let b = window_extract_bound(e, st)?;
             lo_vec.push(WindowBoundItem {
                 is_const: b.is_const,
@@ -43,10 +44,8 @@ unsafe fn collect_window_bounds(
                 strat: b.strat,
             });
         }
-        for i in 0..nhi {
-            let e = list_nth((plan.hi_exprs) as usize as u64, (pi * nhi + i) as i32)? as usize
-                as *mut sift_abi::PgNode;
-            let b = window_extract_bound(e, strats[nlo + i])?;
+        for (&st, e) in strats[nlo..nlo + nhi].iter().zip(&mut hi_iter) {
+            let b = window_extract_bound(e, st)?;
             hi_vec.push(WindowBoundItem {
                 is_const: b.is_const,
                 is_null: b.is_null,

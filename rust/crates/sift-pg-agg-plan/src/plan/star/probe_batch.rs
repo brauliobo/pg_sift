@@ -144,8 +144,8 @@ unsafe fn probe_hashed<const N: usize>(
         let mut k = [[ProbeCell::default(); N]; PROBE_AHEAD];
         let mut slot = [0u32; PROBE_AHEAD];
         let mut keyed = [false; PROBE_AHEAD];
-        let (mut hits, n, mut r0) = (0u32, u32::from(p.n), 0u32);
-        while r0 < n {
+        let (mut hits, n) = (0u32, u32::from(p.n));
+        for r0 in (0..n).step_by(PROBE_AHEAD) {
             let m = (n - r0).min(PROBE_AHEAD as u32) as usize;
             for i in 0..m {
                 let r = r0 + i as u32;
@@ -175,7 +175,6 @@ unsafe fn probe_hashed<const N: usize>(
                 *match_out.add(r) = res;
                 hits += u32::from(res != 0);
             }
-            r0 += PROBE_AHEAD as u32;
         }
         hits
     }
@@ -406,9 +405,8 @@ unsafe fn probe_memo_loop<const N: usize, const W: usize, const ALL_VALID: bool>
         };
         let count = count.min(N);
         let n = u32::from(p.n);
-        let mut r0 = 0u32;
         with_star_cache(|cache| {
-            while r0 < n {
+            for r0 in (0..n).step_by(PROBE_AHEAD) {
                 let m = (n - r0).min(PROBE_AHEAD as u32) as usize;
                 let mut nmiss = 0usize;
                 for i in 0..m {
@@ -479,7 +477,6 @@ unsafe fn probe_memo_loop<const N: usize, const W: usize, const ALL_VALID: bool>
                     *match_out.add(miss_r[j] as usize) = row;
                     hits += u32::from(row != 0);
                 }
-                r0 += PROBE_AHEAD as u32;
             }
             hits
         })

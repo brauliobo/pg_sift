@@ -504,6 +504,27 @@ pub fn query_replace_kids(
         flags as u64,
     )?)
 }
+#[inline]
+pub(crate) fn copy_node(n: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    if n.is_null() {
+        return Ok(core::ptr::null_mut());
+    }
+    throwing::copy(n)
+}
+#[inline]
+pub(crate) fn list_ptrs(
+    l: *const sift_abi::PgNode,
+) -> sift_pg_base::pg::ast::PgListPtrIter<sift_abi::PgNode> {
+    // SAFETY: Caller guarantees `l` is null or a live PostgreSQL pointer `List`.
+    unsafe { sift_pg_base::pg::ast::list_iter_ptr(l.cast()) }
+}
+#[inline]
+pub(crate) fn expr_kid_ptrs(
+    n: *mut sift_abi::PgNode,
+    mutator: bool,
+) -> Result<impl ExactSizeIterator<Item = *mut sift_abi::PgNode>, SiftError> {
+    Ok(expr_kids(n, mutator)?.map(|k| k as usize as *mut sift_abi::PgNode))
+}
 pub fn list_to_vec(l: *mut PgList) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
     Ok(sift_host::StackVec::from_slice(ap_host::ptr_list_slice(
         l.cast_const(),

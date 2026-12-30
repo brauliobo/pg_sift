@@ -70,12 +70,7 @@ const JSONPATH_OID: u32 = 4072;
 fn jpi_raises(v: &mut [u64; 8]) -> Result<bool, SiftError> {
     let mut a = [0u64; 8];
     let mut b = [0u64; 8];
-    let ty = native::jsonpath_raw(
-        4,
-        v.as_ptr().cast_mut().cast(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    )?[0];
+    let ty = native::jsonpath_raw(4, v.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?[0];
     match ty {
         JPI_ROOT | JPI_CURRENT | JPI_KEY | JPI_ANY_ARRAY | JPI_ANY_KEY | JPI_ANY | JPI_NULL
         | JPI_STRING | JPI_NUMERIC | JPI_BOOL => {}
@@ -98,12 +93,10 @@ fn jpi_raises(v: &mut [u64; 8]) -> Result<bool, SiftError> {
         }
         _ => return Ok(true),
     }
-    Ok(native::jsonpath_bool(
-        1,
-        v.as_ptr().cast_mut().cast(),
-        a.as_mut_ptr().cast(),
-        ptr::null_mut(),
-    )? && jpi_raises(&mut a)?)
+    Ok(
+        native::jsonpath_bool(1, v.as_ptr().cast(), a.as_mut_ptr().cast(), ptr::null_mut())?
+            && jpi_raises(&mut a)?,
+    )
 }
 pub fn jsp_raises_const(path_const: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let mut v = [0u64; 8];
@@ -118,12 +111,7 @@ pub fn jsp_raises_const(path_const: *const sift_abi::PgNode) -> Result<bool, Sif
     jpi_raises(&mut v)
 }
 fn jpi_str_eq(v: &[u64; 8], want: &[u8]) -> Result<bool, SiftError> {
-    let w = native::jsonpath_raw(
-        4,
-        v.as_ptr().cast_mut().cast(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    )?;
+    let w = native::jsonpath_raw(4, v.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
     let len = w[3] as usize;
     if len != want.len() || w[2] == 0 {
         return Ok(false);
@@ -132,41 +120,24 @@ fn jpi_str_eq(v: &[u64; 8], want: &[u8]) -> Result<bool, SiftError> {
     Ok(bytes == want)
 }
 fn jpi_is_current_type(v: &[u64; 8]) -> Result<bool, SiftError> {
-    let w = native::jsonpath_raw(
-        4,
-        v.as_ptr().cast_mut().cast(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    )?;
+    let w = native::jsonpath_raw(4, v.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
     if w[0] != JPI_CURRENT {
         return Ok(false);
     }
     let mut nxt = [0u64; 8];
     if !native::jsonpath_bool(
         1,
-        v.as_ptr().cast_mut().cast(),
+        v.as_ptr().cast(),
         nxt.as_mut_ptr().cast(),
         ptr::null_mut(),
     )? {
         return Ok(false);
     }
-    let nw = native::jsonpath_raw(
-        4,
-        nxt.as_ptr().cast_mut().cast(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    )?;
+    let nw = native::jsonpath_raw(4, nxt.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
     Ok(nw[0] == JPI_TYPE && nw[1] == 0)
 }
 fn jpi_type_cmp(cmp: &[u64; 8], op: u64, want: &[u8]) -> Result<bool, SiftError> {
-    if native::jsonpath_raw(
-        4,
-        cmp.as_ptr().cast_mut().cast(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    )?[0]
-        != op
-    {
+    if native::jsonpath_raw(4, cmp.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?[0] != op {
         return Ok(false);
     }
     let mut l = [0u64; 8];
@@ -176,18 +147,8 @@ fn jpi_type_cmp(cmp: &[u64; 8], op: u64, want: &[u8]) -> Result<bool, SiftError>
         l.as_mut_ptr().cast(),
         r.as_mut_ptr().cast(),
     )?;
-    let lw = native::jsonpath_raw(
-        4,
-        l.as_ptr().cast_mut().cast(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    )?;
-    let rw = native::jsonpath_raw(
-        4,
-        r.as_ptr().cast_mut().cast(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    )?;
+    let lw = native::jsonpath_raw(4, l.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
+    let rw = native::jsonpath_raw(4, r.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
     if jpi_is_current_type(&l)? && rw[0] == JPI_STRING && rw[1] == 0 {
         jpi_str_eq(&r, want)
     } else if jpi_is_current_type(&r)? && lw[0] == JPI_STRING && lw[1] == 0 {
@@ -217,17 +178,12 @@ pub fn jp_const_numeric_impl(
     let mut more = false;
     while native::jsonpath_bool(
         1,
-        v.as_ptr().cast_mut().cast(),
+        v.as_ptr().cast(),
         next.as_mut_ptr().cast(),
         ptr::null_mut(),
     )? {
         more = true;
-        let nw = native::jsonpath_raw(
-            4,
-            next.as_ptr().cast_mut().cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )?;
+        let nw = native::jsonpath_raw(4, next.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
         if nw[0] != JPI_KEY || matched >= plen {
             break;
         }
@@ -245,28 +201,18 @@ pub fn jp_const_numeric_impl(
     if !more {
         return Ok(false);
     }
-    let mut nw = native::jsonpath_raw(
-        4,
-        next.as_ptr().cast_mut().cast(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    )?;
+    let mut nw = native::jsonpath_raw(4, next.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
     if nw[0] == JPI_ANY_KEY && (matched + 1 == plen || plen == 0) {
         let cur = next;
         if !native::jsonpath_bool(
             1,
-            cur.as_ptr().cast_mut().cast(),
+            cur.as_ptr().cast(),
             next.as_mut_ptr().cast(),
             ptr::null_mut(),
         )? {
             return Ok(false);
         }
-        nw = native::jsonpath_raw(
-            4,
-            next.as_ptr().cast_mut().cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )?;
+        nw = native::jsonpath_raw(4, next.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?;
     } else if matched != plen || plen == 0 {
         return Ok(false);
     }
@@ -275,23 +221,13 @@ pub fn jp_const_numeric_impl(
     }
     let mut flt = [0u64; 8];
     leaf::json_arg(next.as_ptr().cast(), flt.as_mut_ptr().cast())?;
-    let fty = native::jsonpath_raw(
-        4,
-        flt.as_ptr().cast_mut().cast(),
-        ptr::null_mut(),
-        ptr::null_mut(),
-    )?[0];
+    let fty = native::jsonpath_raw(4, flt.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?[0];
     let (op, node) = if fty == JPI_AND {
         (JPI_NOT_EQUAL, flt)
     } else if fty == JPI_NOT {
         let mut or_nd = [0u64; 8];
         leaf::json_arg(flt.as_ptr().cast(), or_nd.as_mut_ptr().cast())?;
-        if native::jsonpath_raw(
-            4,
-            or_nd.as_ptr().cast_mut().cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )?[0]
+        if native::jsonpath_raw(4, or_nd.as_ptr().cast(), ptr::null_mut(), ptr::null_mut())?[0]
             != JPI_OR
         {
             return Ok(false);

@@ -63,8 +63,8 @@ fn walk_outer_cols(
             if lup > 0 {
                 *ok &= lup == 1 && att > 0;
                 let mut seen = false;
-                for i in 0..list_len((*cols).cast()) {
-                    if same_col(list_nth((*cols).cast(), i), n)? {
+                for col in unsafe { list_iter_ptr::<sift_abi::PgNode>((*cols).cast()) } {
+                    if same_col(col, n)? {
                         seen = true;
                         break;
                     }
@@ -104,8 +104,10 @@ fn mutate_key_cols(
         if node_tag(n) == TAG_VAR {
             let vv = pg_fields::var_info(n.cast());
             if ((vv >> 32) & 0xffff) as u32 == up {
-                for i in 0..list_len(cols.cast()) {
-                    if same_col(list_nth(cols.cast(), i), n)? {
+                for (i, col) in
+                    unsafe { list_iter_ptr::<sift_abi::PgNode>(cols.cast()) }.enumerate()
+                {
+                    if same_col(col, n)? {
                         let v = copy_object(n)?;
                         remap_var(v, Some(1), Some((i + 1) as u64), None);
                         return Ok(MutAction::Replace(v));
@@ -555,8 +557,7 @@ pub fn keys_query_build(
     fd_set_ptr(q, FD_QUERY_JOINTREE, jt);
     let mut tlist: *mut PgList = ptr::null_mut();
     let mut dcl: *mut PgList = ptr::null_mut();
-    for i in 0..list_len(cols.cast()) {
-        let cv = list_nth(cols.cast(), i);
+    for (i, cv) in unsafe { list_iter_ptr::<sift_abi::PgNode>(cols.cast()) }.enumerate() {
         let vv = pg_fields::var_info(cv.cast());
         let vno = (vv & 0xffff) as usize;
         let vatt = ((vv >> 16) & 0xffff) as i16;
@@ -650,13 +651,14 @@ pub fn keys_order_apply(
             continue;
         }
         let mut probe: *mut sift_abi::PgNode = ptr::null_mut();
-        let nkp = list_len(keys.cast()).min(list_len(probes.cast()));
-        for i in 0..nkp {
-            let k = list_nth(keys.cast(), i);
+        for (k, p) in unsafe {
+            list_iter_ptr::<sift_abi::PgNode>(keys.cast())
+                .zip(list_iter_ptr::<sift_abi::PgNode>(probes.cast()))
+        } {
             if node_tag(k) == TAG_VAR
                 && i32::from(((pg_fields::var_info(k.cast()) >> 16) & 0xffff) as i16) == ikeys[c]
             {
-                probe = list_nth(probes.cast(), i);
+                probe = p;
                 break;
             }
         }
@@ -668,9 +670,12 @@ pub fn keys_order_apply(
             break;
         }
         let mut sgc: *mut sift_abi::PgNode = ptr::null_mut();
-        for i in 0..list_len(cols.cast()) {
-            if same_col(list_nth(cols.cast(), i), probe)? {
-                sgc = list_nth(dcl, i);
+        for (col, dc) in unsafe {
+            list_iter_ptr::<sift_abi::PgNode>(cols.cast())
+                .zip(list_iter_ptr::<sift_abi::PgNode>(dcl.cast()))
+        } {
+            if same_col(col, probe)? {
+                sgc = dc;
                 break;
             }
         }

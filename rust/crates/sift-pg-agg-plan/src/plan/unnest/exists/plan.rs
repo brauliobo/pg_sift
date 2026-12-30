@@ -25,8 +25,8 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host::{
     bms_is_subset, lappend, list_copy, list_len, list_make1, list_make3, list_nth,
-    list_nth_cell_ptr_addr, list_nth_oid, make_bool_const, make_opclause, make_var, mcxt_alloc,
-    node_children, node_inspect, pg_copy, pg_equal, pg_globals,
+    list_nth_cell_ptr_addr, make_bool_const, make_opclause, make_var, mcxt_alloc, node_children,
+    node_inspect, pg_copy, pg_equal, pg_globals,
 };
 use crate::plan::unnest::host_plan::{
     agg_plan_view, extra_having, fact_ok, for_each_source_plan, plan_add_path, rel_info, root_info,
@@ -93,13 +93,16 @@ fn merge_declared(
         rte.base = one.base;
         rte.key = one.key;
     }
-    for c in 0..list_len(one.names.cast())? {
-        let s = node_inspect(list_nth(one.names.cast(), c)?)?.cstr;
-        let at = unnest_rte_col_inner(rte, s, list_nth_oid(one.types.cast(), c)?, false)?;
+    for (c, (name_node, typ)) in crate::plan::unnest::host::list_ptrs(one.names.cast())
+        .zip(crate::plan::unnest::host::list_oids(one.types.cast()))
+        .enumerate()
+    {
+        let s = node_inspect(name_node)?.cstr;
+        let at = unnest_rte_col_inner(rte, s, typ, false)?;
         if at < 0 {
             return Ok(false);
         }
-        b.map[c as usize] = at;
+        b.map[c] = at;
     }
     Ok(true)
 }
@@ -123,13 +126,19 @@ fn reuse_fixed_stream(
     let mut own_types = [0u32; SIFT_AGG_XELEM_COLS];
     let mut one_types = [0u32; SIFT_AGG_XELEM_COLS];
     if fn_kind == SAGG_E_RECORDSET {
-        for j in 0..n_own {
-            own_names[j] = node_inspect(list_nth(own.names.cast(), j as i32)?)?.cstr;
-            own_types[j] = list_nth_oid(own.types.cast(), j as i32)?;
+        for (j, (nm, typ)) in crate::plan::unnest::host::list_ptrs(own.names.cast())
+            .zip(crate::plan::unnest::host::list_oids(own.types.cast()))
+            .enumerate()
+        {
+            own_names[j] = node_inspect(nm)?.cstr;
+            own_types[j] = typ;
         }
-        for c in 0..n_one {
-            one_names[c] = node_inspect(list_nth(one.names.cast(), c as i32)?)?.cstr;
-            one_types[c] = list_nth_oid(one.types.cast(), c as i32)?;
+        for (c, (nm, typ)) in crate::plan::unnest::host::list_ptrs(one.names.cast())
+            .zip(crate::plan::unnest::host::list_oids(one.types.cast()))
+            .enumerate()
+        {
+            one_names[c] = node_inspect(nm)?.cstr;
+            one_types[c] = typ;
         }
     }
     let reused = unsafe {
@@ -336,10 +345,9 @@ unsafe fn build_exists_quals(
     unsafe {
         let own = *pv.elem_rel;
         let mut ok = true;
-        let ntests = list_len((*pv.tests).cast())?;
         let res = (|| -> Result<bool, SiftError> {
-            for i in 0..ntests {
-                let b = &mut *list_nth((*pv.tests).cast(), i)?.cast::<TestBuilt>();
+            for item in crate::plan::unnest::host::list_ptrs((*pv.tests).cast()) {
+                let b = &mut *item.cast::<TestBuilt>();
                 *pv.elem_rel = b.elem_rel.cast();
                 *pv.elem_map = b.map.as_ptr();
                 *pv.elem_stream = b.test.stream;
@@ -390,9 +398,10 @@ pub unsafe fn unnest_test_info_inner(
     unsafe {
         let mut dims = [0i32; SIFT_AGG_XTESTS];
         let mut ndims = [0i32; SIFT_AGG_XTESTS];
-        let n = list_len((*pv.tests).cast())? as usize;
-        for i in 0..n {
-            let b = &*list_nth((*pv.tests).cast(), i as i32)?.cast::<TestBuilt>();
+        let tests_iter = crate::plan::unnest::host::list_ptrs((*pv.tests).cast());
+        let n = tests_iter.len();
+        for (i, item) in tests_iter.enumerate() {
+            let b = &*item.cast::<TestBuilt>();
             dims[i] = b.test.dim;
             ndims[i] = b.test.ndims;
         }
@@ -631,9 +640,10 @@ pub unsafe fn unnest_exists_cost_inner(p: *mut sift_abi::PgNode) -> Result<f64, 
     unsafe {
         let mut test_ops = [0.0f64; SIFT_AGG_XTESTS];
         let mut parts = [0i32; SIFT_AGG_XTESTS];
-        let n = list_len((*pv.tests).cast())? as usize;
-        for i in 0..n {
-            let b = &*list_nth((*pv.tests).cast(), i as i32)?.cast::<TestBuilt>();
+        let tests_iter = crate::plan::unnest::host::list_ptrs((*pv.tests).cast());
+        let n = tests_iter.len();
+        for (i, item) in tests_iter.enumerate() {
+            let b = &*item.cast::<TestBuilt>();
             let array_test =
                 (*b.cand).sp.is_null() && array_test_call_inner((*b.cand).node.cast())?;
             test_ops[i] = if array_test {

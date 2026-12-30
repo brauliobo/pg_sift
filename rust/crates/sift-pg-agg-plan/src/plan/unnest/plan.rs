@@ -55,15 +55,14 @@ pub fn quals_in_order_inner(
     root: *mut sift_abi::HostPlannerInfo,
     infos: *mut sift_abi::PgList,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut ordered = ptr::null_mut();
+    let mut ordered: *mut sift_abi::PgNode = ptr::null_mut();
     for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(infos.cast()) } {
         let ri = i_item;
         let rin = node_inspect(ri)?;
         let c_pt = crate::plan::host::pg::qual_cost(rin.ptrs[0].cast(), root.cast(), 0)?.per_tuple;
-        let olen = list_len(ordered)?;
         let mut at = 0;
-        while at < olen {
-            let ori = node_inspect(list_nth(ordered, at)?)?;
+        for ord_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(ordered.cast()) } {
+            let ori = node_inspect(ord_item)?;
             if c_pt
                 < crate::plan::host::pg::qual_cost(ori.ptrs[0].cast(), root.cast(), 0)?.per_tuple
             {

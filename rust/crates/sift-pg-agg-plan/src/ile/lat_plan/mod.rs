@@ -8,7 +8,7 @@ use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_CONST, TAG_PROJECTION_PATH, TAG_VAR, copy_object, expr_type, index_opt_keys, list_append,
-    list_concat, list_copy, list_len, list_nth, node_tag, pg_globals, u64_ptr,
+    list_concat, list_copy, list_len, node_tag, pg_globals, u64_ptr,
 };
 use crate::ile::pg::{remap_var, set_join_quals};
 use crate::ile_pg_entry;
@@ -149,15 +149,12 @@ pub fn init_dim_query(
     set_join_quals(q, rq.cast());
     fd_set(q, FD_QUERY_LIMITCOUNT, 0);
     let mut keys_out: *mut PgList = ptr::null_mut();
-    for i in 0..list_len(t.keys.cast()) {
+    for (i, key) in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(t.keys.cast()) }
+            .enumerate()
+    {
         let nm = format!("sift_key{}\0", i + 1);
-        let te = native::state_ptr(
-            copy_object(list_nth(t.keys.cast(), i))?,
-            8,
-            0,
-            nm.as_ptr().cast_mut().cast(),
-            0,
-        )?;
+        let te = native::state_ptr(copy_object(key)?, 8, 0, nm.as_ptr().cast_mut().cast(), 0)?;
         tl = list_append(tl.cast(), te)?.cast();
         keys_out = list_append(keys_out, te)?;
     }
@@ -252,8 +249,10 @@ pub fn dimension_query(
         }
         fd_set(q, FD_QUERY_HASDISTINCTON, 1);
     }
-    for i in 0..list_len(tl) {
-        fd_set(list_nth(tl, i), FD_TARGETENTRY_RESNO, (i + 1) as u64);
+    for (i, te) in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(tl.cast()) }.enumerate()
+    {
+        fd_set(te, FD_TARGETENTRY_RESNO, (i + 1) as u64);
     }
     Ok(q)
 }
@@ -311,8 +310,9 @@ pub fn ranked_query(
     fd_set_ptr(inn, FD_QUERY_SORTCLAUSE, ptr::null_mut::<c_void>());
     let mut cols: *mut PgList = ptr::null_mut();
     let mut tlist: *mut PgList = ptr::null_mut();
-    for i in 0..list_len(in_tl) {
-        let te = list_nth(in_tl, i);
+    for (i, te) in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(in_tl.cast()) }
+        .enumerate()
+    {
         fd_set(te, FD_TARGETENTRY_RESNO, (i + 1) as u64);
         if (pg_fields::target_info(te.cast()) & 1) == 0 {
             let rn = native::make_ptr(7, te, 2, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
@@ -427,9 +427,12 @@ pub fn keyed_query(
             leaf::add_target((&raw mut tl).cast(), ex, rn)?;
         }
     }
-    for i in 0..list_len(t.probes.cast()) {
+    for (i, pr) in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(t.probes.cast()) }
+            .enumerate()
+    {
         let nm = format!("sift_key{}\0", i + 1);
-        let p = key_cols_impl(list_nth(t.probes.cast(), i), cols)?;
+        let p = key_cols_impl(pr, cols)?;
         leaf::add_target((&raw mut tl).cast(), p, nm.as_ptr().cast_mut().cast())?;
     }
     fd_set_ptr(q, FD_QUERY_TARGETLIST, tl);
@@ -469,7 +472,18 @@ pub fn dimension_rel(
         leaf::add_column(target, col)?;
     }
     out.nkeys = list_len(t.keys.cast());
-    for k in 0..(out.nkeys.clamp(0, 8) as usize) {
+    for (k, ((((key, probe), coll), op), ns)) in unsafe {
+        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(t.keys.cast())
+            .zip(sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
+                t.probes.cast(),
+            ))
+            .zip(sift_pg_base::pg::ast::list_iter_oid(t.colls.cast()))
+            .zip(sift_pg_base::pg::ast::list_iter_oid(t.ops.cast()))
+            .zip(sift_pg_base::pg::ast::list_iter_int(t.null_safe.cast()))
+    }
+    .take(8)
+    .enumerate()
+    {
         let attno = (nvis - out.nkeys + (k as i32) + 1) as i16;
         let kte = native::expression_ptr(ptl.cast(), 15, i64::from(attno) as u64)?;
         if kte.is_null() {
@@ -487,11 +501,11 @@ pub fn dimension_rel(
         )?;
         leaf::add_column(target, col)?;
         out.key[k] = col.cast_const().cast();
-        out.probe[k] = list_nth(t.probes.cast(), k as i32);
-        out.coll[k] = crate::plan::host::client::list_oid(t.colls.cast(), k as i64) as u32;
-        out.op[k] = crate::plan::host::client::list_oid(t.ops.cast(), k as i64) as u32;
-        out.null_safe[k] = crate::plan::host::client::list_int(t.null_safe.cast(), k as i64) != 0;
-        let orig_kt = expr_type(list_nth(t.keys.cast(), k as i32))?;
+        out.probe[k] = probe;
+        out.coll[k] = coll;
+        out.op[k] = op;
+        out.null_safe[k] = ns != 0;
+        let orig_kt = expr_type(key)?;
         if ktype != orig_kt {
             let eq = native::type_cache_raw(u64::from(ktype))?[5] as u32;
             out.op[k] = eq;
@@ -606,11 +620,12 @@ pub unsafe fn sift_agg_lateral_adopt(
     dim_paths: *const PgList,
     dim_plans: *const PgList,
 ) -> Result<(), sift_host::SiftError> {
-    let n = list_len(dim_paths.cast()).min(list_len(dim_plans.cast()));
-    for i in 0..n {
-        let p = list_nth(dim_paths.cast(), i);
+    for (p, plan) in unsafe {
+        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(dim_paths.cast()).zip(
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(dim_plans.cast()),
+        )
+    } {
         let parent = native::join_path_raw(2, p, 0, 0, 0, 0, 0, 0, 0)?[7];
-        let plan = list_nth(dim_plans.cast(), i);
         leaf::register_lateral(root, parent, plan)?;
     }
     Ok(())

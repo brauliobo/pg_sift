@@ -161,10 +161,13 @@ pub fn unique_index_on(
                 } else {
                     ptr::null_mut()
                 };
-                let mut k = 0usize;
                 let lim = (nkey + nord).min(keys.len());
-                while k < lim && !ukey_is(&keys[k], varno, attno, e, opfs[n], colls[n])? {
-                    k += 1;
+                let mut k = lim;
+                for (i, key) in keys[..lim].iter().enumerate() {
+                    if ukey_is(key, varno, attno, e, opfs[n], colls[n])? {
+                        k = i;
+                        break;
+                    }
                 }
                 if k == lim
                     || ((k >= nkey || keys[k].null_safe)

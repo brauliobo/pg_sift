@@ -443,8 +443,8 @@ fn outer_matches_via_member(
         }
         let mems = scope_pg::equivalence(ec, 1)?[1];
         let (mut has_via, mut has_out) = (false, false);
-        for j in 0..list_len(mems)? {
-            let em_ex = scope_pg::equivalence(list_nth(mems, j)?, 2)?[0];
+        for mem in crate::plan::scope::pg_leaf::list_ptrs(mems) {
+            let em_ex = scope_pg::equivalence(mem, 2)?[0];
             if !has_via && is_rel_var(em_ex, rti, via_member)? {
                 has_via = true;
             }

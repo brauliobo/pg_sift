@@ -212,7 +212,7 @@ pub fn scan_price(
         && !pl.ops.is_null()
         && exec::host_operation(
             exec::HostOperation::Scope,
-            pl.ops.cast_mut().cast(),
+            pl.ops.cast(),
             11,
             [nodes::indexoptinfo_indexoid_fields(ix.cast())?.0],
         )?[0]
@@ -465,9 +465,10 @@ pub fn input_layout(
                     n_dn += 1;
                 }
             }
-            for i in 0..list_len((s.join_filter_refs) as usize as u64)? {
-                let dj_idx =
-                    list_nth_int(list_nth((s.join_filter_refs) as usize as u64, i)?, 0)? as usize;
+            for rf in
+                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(s.join_filter_refs.cast())
+            {
+                let dj_idx = list_nth_int(rf as usize as u64, 0)? as usize;
                 if let Some(dj) = dim_joins.get(dj_idx)
                     && dj.left
                     && dj.nfilters > 0

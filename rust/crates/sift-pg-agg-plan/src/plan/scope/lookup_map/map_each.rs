@@ -221,11 +221,11 @@ pub fn map_fact_ji_check(
 ) -> Result<bool, SiftError> {
     let all_base = scope_pg::planner_query(root.cast())?.1;
     let f_ji = scope_pg::relation_shape(fact.cast_mut())?.2;
-    let nji = list_len(f_ji)?;
+    let ji_iter = crate::plan::scope::pg_leaf::list_ptrs(f_ji);
     let mut pool = Vec::new();
-    let mut jis = Vec::with_capacity(nji.max(0) as usize);
-    for i in 0..nji {
-        let req0 = nodes::restrict_info_fields(list_nth(f_ji, i)?)?.2;
+    let mut jis = Vec::with_capacity(ji_iter.len());
+    for item in ji_iter {
+        let req0 = nodes::restrict_info_fields(item)?.2;
         let req = bms_intersect(req0, all_base)?;
         let off = pool.len() as u32;
         for r in crate::plan::scope::pg_leaf::bms_members(req) {
@@ -404,15 +404,15 @@ pub fn expected_path(
     suffix: &str,
 ) -> Result<Option<String>, SiftError> {
     unsafe {
-        let ncols = cat::tail::schema_col(p.cast_mut().cast(), 0, 0)?[0] as i32;
+        let ncols = cat::tail::schema_col(p.cast(), 0, 0)?[0] as i32;
         if ncols <= 0 {
             return Ok(None);
         }
         let mut col_name: Option<String> = None;
         for c in 0..ncols {
-            let ci = cat::tail::schema_col(p.cast_mut().cast(), 0, c as u64)?;
+            let ci = cat::tail::schema_col(p.cast(), 0, c as u64)?;
             if (ci[1] as u16 as i16 as i32) == att {
-                let np = cat::tail::schema_col(p.cast_mut().cast(), 1, c as u64)?[0] as usize
+                let np = cat::tail::schema_col(p.cast(), 1, c as u64)?[0] as usize
                     as *mut sift_abi::PgNode;
                 if !np.is_null() {
                     col_name = Some((guard::cstr_or_empty(np.cast::<c_char>())).to_owned());
@@ -518,9 +518,10 @@ pub fn map_eval_slot_row(p: &CScopePlan, slot_m: i32) -> Result<*mut sift_abi::P
     let m_id = scope_pg::relation_base(p.map_rel.cast())?.0 as u32;
     let key_ptr = p.layout.meas_key[slot_m as usize].as_ptr();
     let mut row = 0u64;
-    for i in 0..list_len((p.map_out_exprs) as usize as u64)? {
-        let e = list_nth((p.map_out_exprs) as usize as u64, i)?;
-        let c = eval_map_key_expr(m_id, key_ptr, e)?;
+    for e in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(p.map_out_exprs.cast()) }
+    {
+        let c = eval_map_key_expr(m_id, key_ptr, e as usize as u64)?;
         row = lappend(row, c)?;
     }
     Ok(u2p(row))
@@ -552,18 +553,13 @@ pub fn map_leaf_cast_ok_pg(p: &CScopePlan, typid: u32) -> Result<bool, SiftError
     if path < 1 {
         return Ok(false);
     }
-    let ncols = cat::tail::schema_col(core::ptr::from_ref(p).cast_mut().cast(), 0, 0)?[0] as i32;
+    let ncols = cat::tail::schema_col(core::ptr::from_ref(p).cast(), 0, 0)?[0] as i32;
     if ncols <= 0 || path > ncols {
         return Ok(false);
     }
-    let ci = cat::tail::schema_col(
-        core::ptr::from_ref(p).cast_mut().cast(),
-        0,
-        (path - 1) as u64,
-    )?;
+    let ci = cat::tail::schema_col(core::ptr::from_ref(p).cast(), 0, (path - 1) as u64)?;
     let col_ty = (ci[1] >> 32) as u32;
-    let o_fl =
-        exec::host_operation(exec::HostOperation::Store, p.ops.cast_mut().cast(), 100, [])?[0];
+    let o_fl = exec::host_operation(exec::HostOperation::Store, p.ops.cast(), 100, [])?[0];
     let int_casts = (o_fl & 1024) != 0 && (o_fl & 2048) != 0;
     Ok(map_leaf_cast_ok(col_ty, typid, int_casts))
 }
@@ -754,11 +750,12 @@ pub fn const_lists_equal(
     a: *const sift_abi::PgNode,
     b: *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let n =
-        list_len((a.cast_mut()) as usize as u64)?.min(list_len((b.cast_mut()) as usize as u64)?);
-    for i in 0..n {
-        let ca_n = list_nth((a.cast_mut()) as usize as u64, i)?;
-        let cb_n = list_nth((b.cast_mut()) as usize as u64, i)?;
+    for (ca_p, cb_p) in unsafe {
+        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(a.cast()).zip(
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(b.cast()),
+        )
+    } {
+        let (ca_n, cb_n) = (ca_p as usize as u64, cb_p as usize as u64);
         let ca = scope_pg::constant(ca_n, 0)?;
         let cb = scope_pg::constant(cb_n, 0)?;
         if ca[0] != cb[0] {
@@ -799,4 +796,56 @@ pub unsafe extern "C" fn sift_agg_scope_const_lists_equal(
     b: *const c_void,
 ) -> bool {
     unsafe { scope_pg_call(false, || const_lists_equal(a.cast(), b.cast())) }
+}
+pub fn lookup_build_path(p: *mut CScopePlan, k: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let pl = unsafe { &*p };
+    let view = crate::plan::views::ScopePlanView::new(pl);
+    let lr = &view.lookup_rels()[k as usize];
+    let lrel = lr.rel;
+    let l_id = scope_pg::relation_base(lrel.cast())?.0;
+    let pt = cat::empty_target()?;
+    for j in 0..lr.nkeys as usize {
+        let v = super::make_lookup_key_var(l_id, &lr.keys[j])?;
+        let _ = cat::add_column(pt, v)?;
+    }
+    let mk_idx = super::lookup_map_key_idx(lr);
+    let m_id = if !pl.map_rel.is_null() {
+        scope_pg::relation_base(pl.map_rel.cast())?.0 as u32
+    } else {
+        0
+    };
+    for item in unsafe {
+        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
+            view.lookups()[k as usize].out_exprs.cast(),
+        )
+    } {
+        let mut pe = crate::plan::scope::dim_compose::dimension_groups::strip_nullingrels(
+            crate::plan::join::pg::u64_p(item),
+        )?;
+        if !pl.map_rel.is_null() && mk_idx >= 0 && mentions_rel(pe, m_id)? {
+            let mk = &lr.keys[mk_idx as usize];
+            let dv = super::make_lookup_key_var(l_id, mk)?;
+            let repl = if mk.r#type != OID_TEXT || mk.coll != DEFAULT_COLLATION_OID as u32 {
+                cat::relabel(dv, u64::MAX)?
+            } else {
+                dv
+            };
+            pe = cat::cat_ap_var_mut_cb(
+                pe,
+                2,
+                u64::from(m_id),
+                1,
+                repl,
+                0,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                0,
+            )?
+            .0;
+        }
+        let _ = cat::add_column(pt, pe as usize as *mut sift_abi::PgNode)?;
+    }
+    let _ = cat::cost_target(pl.root.cast(), pt)?;
+    let ch = scope_pg::relation_shape(lrel.cast())?.3;
+    Ok(cat::project_path(pl.root.cast(), lrel.cast(), ch, pt)?)
 }

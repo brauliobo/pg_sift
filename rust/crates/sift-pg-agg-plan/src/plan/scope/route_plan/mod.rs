@@ -1,4 +1,4 @@
-use sift_pg_base::pg::ast::list_iter_oid;
+use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
 #[cfg(feature = "host-pg")]
 pub mod plan;
 use crate::plan::abi::scope::CSiftScopeLeg;
@@ -501,11 +501,7 @@ pub unsafe extern "C" fn sift_agg_scope_route_explain(
                 crate::plan::host::scope::summary::spec_key_name(index, ord as u64)?,
             ));
             let label = cstr_to_pg(&format!("{rname} ({kname})"))?;
-            let _ = exec::explain_text(
-                es.cast(),
-                c"Scope Route".as_ptr().cast_mut().cast(),
-                label.cast(),
-            )?;
+            let _ = exec::explain_text(es.cast(), c"Scope Route".as_ptr().cast(), label.cast())?;
             let _ = cat::index_close(index, PG_LOCK_ACCESS_SHARE)?;
             let match_str = if rt.once {
                 c"Once per member".as_ptr()
@@ -514,18 +510,18 @@ pub unsafe extern "C" fn sift_agg_scope_route_explain(
             };
             let _ = exec::explain_text(
                 es.cast(),
-                c"Scope Row Matching".as_ptr().cast_mut().cast(),
-                match_str.cast_mut().cast(),
+                c"Scope Row Matching".as_ptr().cast(),
+                match_str.cast(),
             )?;
             if analyze && !rt.router.is_null() {
                 let _ = exec::explain_integer(
                     es.cast(),
-                    c"Scope Granules Kept".as_ptr().cast_mut().cast(),
+                    c"Scope Granules Kept".as_ptr().cast(),
                     rt.kept as u64,
                 )?;
                 let _ = exec::explain_integer(
                     es.cast(),
-                    c"Scope Granules Total".as_ptr().cast_mut().cast(),
+                    c"Scope Granules Total".as_ptr().cast(),
                     rt.total as u64,
                 )?;
             }
@@ -792,13 +788,11 @@ pub unsafe extern "C" fn sift_agg_scope_unread(ps: *const c_void) -> *const c_ch
             if col_am == 0 || sift_agg_scope_planned(ps) {
                 return Ok(ptr::null());
             }
-            let rtab = nodes::plannedstmt_plantree_fields((ps.cast_mut()) as usize as u64)?.2;
-            let nr = list_len(rtab)?;
+            let rtab = nodes::plannedstmt_plantree_fields((ps.cast_mut()) as usize as u64)?.2
+                as usize as *const sift_pg_sys::List;
             let guc = guc_snapshot()?.0;
-            for i in 0..nr {
-                let Some(rel_oid) =
-                    unread_plain_rel_oid(list_nth(rtab, i)? as usize as *mut sift_abi::PgNode)?
-                else {
+            for rtab_item in list_iter_ptr::<sift_abi::PgNode>(rtab) {
+                let Some(rel_oid) = unread_plain_rel_oid(rtab_item)? else {
                     continue;
                 };
                 let oid = tail::relation_must_exist(rel_oid)?;
@@ -814,8 +808,7 @@ pub unsafe extern "C" fn sift_agg_scope_unread(ps: *const c_void) -> *const c_ch
                     let index = cat::index_open(u64::from(ixoid))?;
                     let ixrels = collect_index_scope_rels(index, core::ptr::null_mut())?;
                     let mut holds = false;
-                    for k in 0..nr {
-                        let rr = list_nth(rtab, k)? as usize as *mut sift_abi::PgNode;
+                    for rr in list_iter_ptr::<sift_abi::PgNode>(rtab) {
                         let rr0 = scope_pg::range_entry(rr)?;
                         let rr1 = scope_pg::range_relation(rr)?;
                         if (rr0.0 & 0xF) == 5
@@ -830,8 +823,7 @@ pub unsafe extern "C" fn sift_agg_scope_unread(ps: *const c_void) -> *const c_ch
                         let hs = run_stmt_has(&h, p2u(ps), 2)?;
                         let mut rls = false;
                         if !hs {
-                            for k in 0..nr {
-                                let rr = list_nth(rtab, k)? as usize as *mut sift_abi::PgNode;
+                            for rr in list_iter_ptr::<sift_abi::PgNode>(rtab) {
                                 if (scope_pg::range_entry(rr)?.0 & 0xF) == 5
                                     && nodes::relid_has_rls(scope_pg::range_relation(rr)?.0)? != 0
                                 {

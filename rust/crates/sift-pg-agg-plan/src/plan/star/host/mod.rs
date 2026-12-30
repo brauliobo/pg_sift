@@ -295,8 +295,7 @@ pub fn lazy_probe(
         let mut unique_slots = [0u32; VEC_LEN];
         let mut uncached = [0u32; VEC_LEN];
         let mut skeys = [0u8; (2 * SIFT_STAR_MAX_KEYS + 1) * SKEY_BYTES];
-        let mut base = 0u32;
-        while base < pn {
+        for base in (0..pn).step_by(VEC_LEN) {
             let chunk = (pn - base).min(VEC_LEN as u32);
             let (mut npending, mut nunique, mut nuncached) = (0u32, 0u32, 0u32);
             hits += sift_rs_lazy_probe_chunk(
@@ -342,7 +341,7 @@ pub fn lazy_probe(
                 }
             }
             let mut u = 0u32;
-            while u < nuncached {
+            while let Some(&slot) = uncached[..(nuncached as usize)].get(u as usize) {
                 let end_excl = sift_rs_lazy_range_end(&view, uncached.as_ptr(), nuncached, u);
                 let _ = crate::plan::host::pg::reset_context(probe_cx)?;
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(probe_cx.cast());
@@ -418,7 +417,7 @@ pub fn lazy_probe(
                     }
                     let _ = star_lazy::rescan(
                         lz.cast(),
-                        skeys.as_ptr().cast_mut().cast(),
+                        skeys.as_mut_ptr().cast(),
                         (spec.nconst + spec.nkeys + 1) as u64,
                         1,
                     )?;
@@ -438,9 +437,9 @@ pub fn lazy_probe(
                         (*(*view.memo).add(slot as usize)).row = rid;
                         Ok(())
                     };
-                    let (mut cur, mut cur_has_winner) = (0usize, false);
+                    let (mut rem, mut cur_has_winner) = (slots, false);
                     let forward = 1;
-                    while cur < slots.len() {
+                    while !rem.is_empty() {
                         if star_lazy::next_slot(lz.cast(), 1, forward)? == 0 {
                             break;
                         }
@@ -450,29 +449,29 @@ pub fn lazy_probe(
                             continue;
                         }
                         let kv = star_lazy::int_key(u64::from(spec.key_typid[lk]), kd.0)? as i64;
-                        while cur < slots.len() {
-                            let ck = (*(*view.memo).add(slots[cur] as usize)).key.ival[lk];
+                        while let Some((&s, rest)) = rem.split_first() {
+                            let ck = (*(*view.memo).add(s as usize)).key.ival[lk];
                             if ck >= kv {
                                 break;
                             }
                             finish_slot(
-                                slots[cur],
+                                s,
                                 if cur_has_winner {
                                     best_slot
                                 } else {
                                     ptr::null_mut()
                                 },
                             )?;
-                            cur += 1;
+                            rem = rest;
                             cur_has_winner = false;
                             if !best_slot.is_null() {
                                 let _ = crate::plan::host::pg::clear_tuple(best_slot)?;
                             }
                         }
-                        if cur >= slots.len() {
+                        let Some((&cur_slot, rest)) = rem.split_first() else {
                             break;
-                        }
-                        let ck = (*(*view.memo).add(slots[cur] as usize)).key.ival[lk];
+                        };
+                        let ck = (*(*view.memo).add(cur_slot as usize)).key.ival[lk];
                         if ck > kv {
                             continue;
                         }
@@ -485,8 +484,8 @@ pub fn lazy_probe(
                             }
                         }
                         if spec.ntb == 0 {
-                            finish_slot(slots[cur], lz_slot)?;
-                            cur += 1;
+                            finish_slot(cur_slot, lz_slot)?;
+                            rem = rest;
                         } else if !cur_has_winner
                             || slot_better(lz.cast(), spec, lz_slot, best_slot)?
                         {
@@ -495,21 +494,19 @@ pub fn lazy_probe(
                             cur_has_winner = true;
                         }
                     }
-                    while cur < slots.len() {
+                    for &s in rem {
                         finish_slot(
-                            slots[cur],
+                            s,
                             if cur_has_winner {
                                 best_slot
                             } else {
                                 ptr::null_mut()
                             },
                         )?;
-                        cur += 1;
                         cur_has_winner = false;
                     }
                     u = end_excl;
                 } else {
-                    let slot = uncached[u as usize];
                     let (mut ivals, mut svals) = ([0i64; SIFT_STAR_MAX_KEYS], zero_svals());
                     let hash = {
                         sift_rs_lazy_extract_slot_keys(
@@ -536,7 +533,7 @@ pub fn lazy_probe(
                     }
                     let _ = star_lazy::rescan(
                         lz.cast(),
-                        skeys.as_ptr().cast_mut().cast(),
+                        skeys.as_mut_ptr().cast(),
                         (spec.nconst + spec.nkeys) as u64,
                         0,
                     )?;
@@ -581,7 +578,6 @@ pub fn lazy_probe(
                 npending,
                 match_out,
             );
-            base += VEC_LEN as u32;
         }
         Ok(hits)
     }

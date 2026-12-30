@@ -7,9 +7,9 @@ use crate::plan::abi::rewrite::{
 };
 use crate::plan::bridge::ast_helpers::{add_sort_clause_impl, group_exprs_ptr, ungroup_expr_impl};
 use crate::plan::bridge::pg::{
-    bms_free, bms_is_member, copy_object, cstr_eq, expr_kids, expr_replace_kids,
+    bms_free, bms_is_member, copy_node, copy_object, cstr_eq, expr_kid_ptrs, expr_replace_kids,
     expr_type_mod_coll, lappend, lappend_int, list_concat, list_copy, list_copy_head, list_free,
-    list_len, list_make1, list_make1_oid, list_member, list_nth, list_nth_oid, list_to_vec,
+    list_len, list_make1, list_make1_oid, list_member, list_nth, list_nth_oid, list_ptrs,
     make_ands_explicit, make_ands_implicit, make_arg_list, make_null_const, make_tlist_entry,
     pg_equal, pstrdup_bytes, rt_fetch, run_pg, tag_of, tlist_add, vec_to_list,
 };
@@ -49,16 +49,16 @@ fn pullable_sub(s: *mut PgNode) -> Result<bool, SiftError> {
         && throwing::volatile(s)? == 0)
 }
 fn deep_mutator(
-    n: u64,
+    n: *mut PgNode,
     levels: &mut Vec<*mut PgNode>,
     unsafe_flag: &mut bool,
 ) -> Result<u64, SiftError> {
     let _ = catalog::check_stack()?;
-    if n == 0 || tag_of(n as usize as *mut PgNode) == TAG_QUERY {
-        return Ok(n);
+    if n.is_null() || tag_of(n) == TAG_QUERY {
+        return Ok(u64_p(n));
     }
-    if tag_of(n as usize as *mut PgNode) == TAG_VAR {
-        let v0 = nodes::var(n as usize as *mut PgNode);
+    if tag_of(n) == TAG_VAR {
+        let v0 = nodes::var(n);
         let lvl = v0[2] as u32 as usize;
         if lvl < levels.len() {
             let outer_idx = levels.len() - 1 - lvl;
@@ -78,17 +78,18 @@ fn deep_mutator(
                 new_levels.truncate(cut);
                 if let Some(&top_q) = new_levels.last() {
                     let cname = nodes::rte_source(rte.cast())[1] as usize as *mut PgNode;
-                    for cte in list_to_vec(read::query_cte_list(top_q))? {
-                        let ct = nodes::cte(cte);
+                    for cte in list_ptrs(read::query_cte_list(top_q).cast()) {
+                        let ct = nodes::cte(u64_p(cte));
                         let mat = ct[2] & 0xFF;
                         let rec = ((ct[2] >> 8) & 1) != 0;
                         let rc = ct[3] as i64 as i32;
+                        let csub = ct[1] as usize as *mut PgNode;
                         if cstr_eq(ct[0] as usize as *mut PgNode, cname)
                             && !rec
                             && (mat == 2 || (rc == 1 && mat != 1))
-                            && pullable_sub(ct[1] as usize as *mut PgNode)?
+                            && pullable_sub(csub)?
                         {
-                            body = (ct[1] as usize as *mut PgNode).cast();
+                            body = csub;
                             break;
                         }
                     }
@@ -106,30 +107,30 @@ fn deep_mutator(
                 };
                 if att <= 0 || (!body.is_null() && te.is_null()) {
                     *unsafe_flag = true;
-                    return Ok(n);
+                    return Ok(u64_p(n));
                 }
-                let e = if !body.is_null() {
-                    (read::tle_expr(te)).cast::<c_void>()
+                let e: *mut PgNode = if !body.is_null() {
+                    read::tle_expr(te).cast()
                 } else {
                     list_nth(
                         nodes::rte_join(rte.cast())[0] as usize as *mut PgNode,
                         i32::from(att) - 1,
                     )?
-                    .cast::<c_void>()
+                    .cast()
                 };
                 if !body.is_null() {
                     new_levels.push(body.cast());
                 }
-                return deep_mutator(e as usize as u64, &mut new_levels, unsafe_flag);
+                return deep_mutator(e, &mut new_levels, unsafe_flag);
             }
         }
     }
-    let kids = expr_kids(n as usize as *mut PgNode, true)?;
+    let kids = expr_kid_ptrs(n, true)?;
     let mut nkids = sift_host::StackVec::<u64, 16>::with_capacity(kids.len());
     for k in kids {
         nkids.push(deep_mutator(k, levels, unsafe_flag)?);
     }
-    expr_replace_kids(n as usize as *mut PgNode, &nkids)
+    expr_replace_kids(n, &nkids)
 }
 fn lp_walk(
     n: *mut PgNode,
@@ -161,8 +162,8 @@ fn lp_walk(
                 return Ok(true);
             }
         }
-        for k in expr_kids(n, false)? {
-            if lp_walk(k as usize as *mut PgNode, rti, jrti, mode, from, aggs)? {
+        for k in expr_kid_ptrs(n, false)? {
+            if lp_walk(k, rti, jrti, mode, from, aggs)? {
                 return Ok(true);
             }
         }
@@ -176,8 +177,8 @@ fn lp_walk(
             _ => (v0[2] as u32) == 0 && (v0[0] as u32) == rti && (v0[1] as i64 as i16) <= 0,
         });
     }
-    for k in expr_kids(n, false)? {
-        if lp_walk(k as usize as *mut PgNode, rti, jrti, mode, from, aggs)? {
+    for k in expr_kid_ptrs(n, false)? {
+        if lp_walk(k, rti, jrti, mode, from, aggs)? {
             return Ok(true);
         }
     }
@@ -187,8 +188,8 @@ fn lp_mut(
     n: *mut PgNode,
     rti: u32,
     mode: i32,
-    from: &[u64],
-    to: &[u64],
+    from: &[*mut PgNode],
+    to: &[*mut PgNode],
     sub: *mut PgNode,
 ) -> Result<u64, SiftError> {
     if n.is_null() {
@@ -214,22 +215,22 @@ fn lp_mut(
             return Ok(n as usize as u64);
         }
         for (i, &k) in from.iter().enumerate() {
-            if pg_equal(n, k as usize as *mut PgNode)? {
-                return copy_object(to[i] as usize as *mut PgNode);
+            if pg_equal(n, k)? {
+                return copy_object(to[i]);
             }
         }
     }
     if mode == 3 && t == TAG_AGGREF {
         for (i, &k) in from.iter().enumerate() {
-            if k as usize as *mut PgNode == n || pg_equal(k as usize as *mut PgNode, n)? {
-                return copy_object(to[i] as usize as *mut PgNode);
+            if k == n || pg_equal(k, n)? {
+                return copy_object(to[i]);
             }
         }
     }
-    let kids = expr_kids(n, true)?;
+    let kids = expr_kid_ptrs(n, true)?;
     let mut nkids = sift_host::StackVec::<u64, 16>::with_capacity(kids.len());
     for k in kids {
-        nkids.push(lp_mut(k as usize as *mut PgNode, rti, mode, from, to, sub)?);
+        nkids.push(lp_mut(k, rti, mode, from, to, sub)?);
     }
     expr_replace_kids(n, &nkids)
 }
@@ -243,60 +244,49 @@ fn lp_ext_dispatch(
     io_u8: &mut [u8],
 ) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
+    let (ap, bp) = (a as usize as *mut PgNode, b as usize as *mut PgNode);
     match op {
-        300 => {
-            out[0] = crate::plan::host::client::fd_get(
-                a as usize as *mut PgNode,
-                fields::FD_QUERY_GROUPCLAUSE,
-            )
-        }
+        300 => out[0] = crate::plan::host::client::fd_get(ap, fields::FD_QUERY_GROUPCLAUSE),
         301 => {
-            let ge = throwing::sort_expression(
-                b,
-                read::query_target_list(a as usize as *mut PgNode).cast(),
-            )?;
-            out[0] = ungroup_expr_impl(a as usize as *mut PgNode, ge)?;
+            let ge = throwing::sort_expression(b, read::query_target_list(ap).cast())?;
+            out[0] = ungroup_expr_impl(ap, ge)?;
         }
         302 => {
-            out[0] = nodes::rte_alias(
-                rt_fetch(
-                    b as u32,
-                    read::query_rtable(a as usize as *mut PgNode).cast(),
-                )?
-                .cast(),
-            )[0] & 0xFFFF_FFFF
+            out[0] = nodes::rte_alias(rt_fetch(b as u32, read::query_rtable(ap).cast())?.cast())[0]
+                & 0xFFFF_FFFF
         }
         303 => {
-            let inputs = crate::plan::host::pg::make_or_copy(1, b as *mut _)?;
+            let inputs = crate::plan::host::pg::make_or_copy(1, bp)?;
             set::target_list(inputs, ptr::null_mut());
             let mut all = false;
             let read = unsafe {
                 sift_cte_cols_read(
-                    (a as usize as *mut PgNode).cast(),
+                    ap.cast(),
                     (c as u32 as u64) as u32,
-                    (1) != 0,
+                    true,
                     core::ptr::null_mut(),
                     (&raw mut all).cast(),
                 )
             }
             .map(|p| p.cast::<sift_abi::PgNode>())?;
             let mut kept = ptr::null_mut::<PgNode>();
-            let parents = list_make1(a as usize as *mut PgNode)?.cast::<PgList>();
-            for te in list_to_vec(read::query_target_list(b as usize as *mut PgNode))? {
-                let t = nodes::target_entry(te);
+            let parents = list_make1(ap)?.cast::<PgList>();
+            for te in list_ptrs(read::query_target_list(bp).cast()) {
+                let te_u = u64_p(te);
+                let t = nodes::target_entry(te_u);
                 let rn = t[1] as i64 as i32;
                 let kept_col = all || (!read.is_null() && bms_is_member(rn, read.cast())?);
                 if (t[2] >> 32) != 0
                     || kept_col
                     || throwing::sublink(t[0] as usize as *mut PgNode)? != 0
                 {
-                    kept = lappend(kept.cast(), te)?.cast();
+                    kept = lappend(kept.cast(), te_u)?.cast();
                 }
             }
-            let r1 = safety_pred::query_qual_may_raise_impl(a as *mut _, inputs)?;
+            let r1 = safety_pred::query_qual_may_raise_impl(ap, inputs)?;
             let r2 = safety_pred::cte_body_expr_may_raise_stack_impl(
                 parents,
-                b as *mut _,
+                bp,
                 kept.cast(),
                 ptr::null_mut(),
                 true,
@@ -308,27 +298,21 @@ fn lp_ext_dispatch(
         }
         304 => {
             let mut dummy = ptr::null_mut::<PgNode>();
-            out[0] = u64::from(lp_walk(
-                a as usize as *mut PgNode,
-                b as u32,
-                0,
-                c,
-                ptr::null_mut(),
-                unsafe { &mut *(&raw mut dummy).cast() },
-            )?);
+            out[0] = u64::from(lp_walk(ap, b as u32, 0, c, ptr::null_mut(), &mut dummy)?);
         }
         305 => {
-            let mut levels = vec![a as usize as *mut PgNode];
+            let mut levels = vec![ap];
             let mut unsf = false;
-            let e = deep_mutator(b, &mut levels, &mut unsf)?;
+            let e = deep_mutator(bp, &mut levels, &mut unsf)?;
             out[0] = if unsf { 0 } else { e };
         }
         306 => {
-            if tag_of(a as usize as *mut PgNode) == TAG_OPER_EXPR {
-                let e = nodes::operator(a as usize as *mut PgNode);
-                if list_len(e[3] as usize as *mut PgNode) == 2 {
-                    let va = list_nth(e[3] as usize as *mut PgNode, 0)?.cast::<c_void>();
-                    let vb = list_nth(e[3] as usize as *mut PgNode, 1)?.cast::<c_void>();
+            if tag_of(ap) == TAG_OPER_EXPR {
+                let e = nodes::operator(ap);
+                let e_args = e[3] as usize as *mut PgNode;
+                if list_len(e_args) == 2 {
+                    let va = list_nth(e_args, 0)?.cast::<c_void>();
+                    let vb = list_nth(e_args, 1)?.cast::<c_void>();
                     if tag_of(va.cast()) == TAG_VAR && tag_of(vb.cast()) == TAG_VAR {
                         let (rv, lv) = if read::var_no(va) == b {
                             (va, vb)
@@ -359,27 +343,22 @@ fn lp_ext_dispatch(
         307 => {
             let from = vec_to_list(in_u64)?;
             let mut aggs = ptr::null_mut::<PgNode>();
-            let q0 = nodes::query(a as usize as *mut PgNode);
-            let q1 = nodes::grouping(a as usize as *mut PgNode);
+            let (q0, q1) = (nodes::query(ap), nodes::grouping(ap));
             let jt_q = read::from_quals(q0[2] as usize as *mut PgNode);
-            let ug_tl = ungroup_expr_impl(a as usize as *mut PgNode, q0[3] as usize as *mut PgNode)?
-                as usize as *mut PgNode;
-            let ug_h = ungroup_expr_impl(a as usize as *mut PgNode, q1[2] as usize as *mut PgNode)?
-                as usize as *mut PgNode;
-            if !lp_walk(jt_q.cast(), b as u32, c as u32, 3, from, unsafe {
-                &mut *(&raw mut aggs).cast()
-            })? && !lp_walk(ug_tl, b as u32, c as u32, 3, from, unsafe {
-                &mut *(&raw mut aggs).cast()
-            })? && !lp_walk(ug_h, b as u32, c as u32, 3, from, unsafe {
-                &mut *(&raw mut aggs).cast()
-            })? {
+            let ug_tl =
+                ungroup_expr_impl(ap, q0[3] as usize as *mut PgNode)? as usize as *mut PgNode;
+            let ug_h =
+                ungroup_expr_impl(ap, q1[2] as usize as *mut PgNode)? as usize as *mut PgNode;
+            if !lp_walk(jt_q.cast(), b as u32, c as u32, 3, from, &mut aggs)?
+                && !lp_walk(ug_tl, b as u32, c as u32, 3, from, &mut aggs)?
+                && !lp_walk(ug_h, b as u32, c as u32, 3, from, &mut aggs)?
+            {
                 out[0] = 1;
                 out[1] = u64_p(aggs);
             }
         }
         308 => {
-            let a0 = nodes::aggregate(a as usize as *mut PgNode);
-            let a1 = nodes::aggregate_options(a as usize as *mut PgNode);
+            let (a0, a1) = (nodes::aggregate(ap), nodes::aggregate_options(ap));
             let fnoid = a0[0] as u32;
             let fi = catalog::function_info(u64::from(fnoid))?;
             let t = if a1[0] != 0 {
@@ -406,25 +385,25 @@ fn lp_ext_dispatch(
                 io_u8[1..1 + nl].copy_from_slice(&bs[..nl]);
             }
         }
-        309 => out[0] = u64::from(((nodes::rte(a as usize as *mut PgNode)[0] >> 20) & 1) == 0),
+        309 => out[0] = u64::from(((nodes::rte(ap)[0] >> 20) & 1) == 0),
         310 => {
             if c == 1 {
-                let icoll = nodes::operator(a as usize as *mut PgNode)[2] >> 32;
+                let icoll = nodes::operator(ap)[2] >> 32;
                 let v0 = read::const_value(in_u64[0] as usize as *mut PgNode);
                 let v1 = read::const_value(in_u64[1] as usize as *mut PgNode);
                 out[0] = catalog::call_binary_bool(b, icoll, v0, v1)?;
             } else {
-                let eo = nodes::operator(b as usize as *mut PgNode);
-                let a0 = list_nth(eo[3] as usize as *mut PgNode, 0)?.cast::<c_void>();
-                let a1 = list_nth(eo[3] as usize as *mut PgNode, 1)?.cast::<c_void>();
+                let eo = nodes::operator(bp);
+                let e_args = eo[3] as usize as *mut PgNode;
+                let a0 = list_nth(e_args, 0)?.cast::<c_void>();
+                let a1 = list_nth(e_args, 1)?.cast::<c_void>();
                 let lv = if read::var_no(a0) == c as u32 as u64 {
                     a1
                 } else {
                     a0
                 };
                 let lno = read::var_no(lv) as u32;
-                let lrte = rt_fetch(lno, read::query_rtable(a as usize as *mut PgNode).cast())?
-                    .cast::<c_void>();
+                let lrte = rt_fetch(lno, read::query_rtable(ap).cast())?.cast::<c_void>();
                 let r0 = nodes::rte(lrte.cast());
                 let rk = ((r0[0] >> 8) & 0xFF) as u8;
                 let inh = ((r0[0] >> 16) & 1) != 0;
@@ -440,9 +419,8 @@ fn lp_ext_dispatch(
                         collid: (eo[2] >> 32) as u32,
                         null_safe: false,
                     };
-                    let q_quals = make_ands_implicit(
-                        (read::from_quals(read::query_jointree(a as usize as *mut PgNode))).cast(),
-                    )?;
+                    let q_quals =
+                        make_ands_implicit((read::from_quals(read::query_jointree(ap))).cast())?;
                     let all_q =
                         list_concat(list_copy(in_u64[0] as usize as *mut PgNode)?, q_quals)?;
                     out[0] = invoke::bool_u32_u32_int_ptr_ptr(
@@ -466,7 +444,7 @@ fn lp_ext_dispatch(
         312 => match c {
             2 => {
                 let ag = crate::plan::host::pg::make_or_copy(20, ptr::null_mut())?;
-                let (et, _, ec) = expr_type_mod_coll(a as usize as *mut PgNode)?;
+                let (et, _, ec) = expr_type_mod_coll(ap)?;
                 set::agg_function(ag, in_u64[0], in_u64[1]);
                 set::agg_collations(ag, u64::from(ec), u64::from(ec));
                 set::agg_types(ag, list_make1_oid(et)?, 0);
@@ -476,29 +454,16 @@ fn lp_ext_dispatch(
                 set::agg_numbers(ag, (-1i64) as u64, (-1i64) as u64);
                 out[0] = u64_p(ag);
             }
-            3 => {
-                out[0] = lp_mut(
-                    copy_object(a as usize as *mut PgNode)? as usize as *mut PgNode,
-                    b as u32,
-                    1,
-                    &[],
-                    &[],
-                    ptr::null_mut(),
-                )?
-            }
+            3 => out[0] = lp_mut(copy_node(ap)?, b as u32, 1, &[], &[], ptr::null_mut())?,
             4 => {
                 out[0] = crate::plan::bridge::pg::make_named_binop(
                     true, b"/\0", NUMERICOID, NUMERICOID, NUMERICOID, a, b,
                 )?;
             }
             5 => {
-                let cp = copy_object(a as usize as *mut PgNode)?;
-                set::agg_location(
-                    cp as usize as *mut PgNode,
-                    nodes::aggregate_options(cp as usize as *mut PgNode)[3] & 0xFFFF,
-                    (-1i64) as u64,
-                );
-                out[0] = cp;
+                let cp = copy_node(ap)?;
+                set::agg_location(cp, nodes::aggregate_options(cp)[3] & 0xFFFF, (-1i64) as u64);
+                out[0] = u64_p(cp);
             }
             _ => {
                 let (join, rti, sub, cte) = (
@@ -512,18 +477,18 @@ fn lp_ext_dispatch(
                     in_u64[6] as usize as *mut PgNode,
                     in_u64[9] as usize as *mut PgNode,
                 );
-                let gm_from = list_to_vec(in_u64[8] as usize as *mut PgList)?;
-                let gm_to = list_to_vec(in_u64[10] as usize as *mut PgList)?;
-                let am_from = list_to_vec(in_u64[11] as usize as *mut PgList)?;
-                let am_to = list_to_vec(in_u64[12] as usize as *mut PgList)?;
-                let rt = read::query_rtable(a as usize as *mut PgNode).cast::<c_void>();
+                let gm_from: Vec<_> = list_ptrs(in_u64[8] as usize as *const PgNode).collect();
+                let gm_to: Vec<_> = list_ptrs(in_u64[10] as usize as *const PgNode).collect();
+                let am_from: Vec<_> = list_ptrs(in_u64[11] as usize as *const PgNode).collect();
+                let am_to: Vec<_> = list_ptrs(in_u64[12] as usize as *const PgNode).collect();
+                let rt = read::query_rtable(ap).cast::<c_void>();
                 let rte = rt_fetch(rti, rt.cast())?.cast::<c_void>();
                 let jrti = (nodes::join(join)[0] >> 32) as u32;
                 let jrte = rt_fetch(jrti, rt.cast())?.cast::<c_void>();
-                let gep = unsafe { group_exprs_ptr(a as *const sift_pg_sys::Query) };
+                let gep = unsafe { group_exprs_ptr(ap.cast()) };
                 if !gep.is_null() {
-                    let ge = unsafe { (*gep).cast::<c_void>() };
-                    let nge = lp_mut(ge.cast(), 0, 2, &gm_from, &gm_to, ptr::null_mut())? as usize
+                    let ge = unsafe { (*gep).cast::<PgNode>() };
+                    let nge = lp_mut(ge, 0, 2, &gm_from, &gm_to, ptr::null_mut())? as usize
                         as *mut PgNode;
                     unsafe { *gep = nge.cast() };
                 }
@@ -539,16 +504,16 @@ fn lp_ext_dispatch(
                         none,
                     )
                 };
-                let query = a as usize as *mut PgNode;
-                let ntl = remap(read::query_target_list(query).cast())? as usize as *mut PgNode;
-                let nh = remap(read::query_having_qual(query).cast())?;
-                set::target_list(a as usize as *mut PgNode, ntl);
+                let ntl = remap(read::query_target_list(ap).cast())? as usize as *mut PgNode;
+                let nh = remap(read::query_having_qual(ap).cast())?;
+                set::target_list(ap, ntl);
                 set::having(a, nh);
                 if c != 0 {
                     let tie = list_nth(in_u64[5] as usize as *mut PgNode, 0)?.cast::<c_void>();
                     let eo = nodes::operator(tie.cast());
-                    let a0 = list_nth(eo[3] as usize as *mut PgNode, 0)?.cast::<c_void>();
-                    let a1 = list_nth(eo[3] as usize as *mut PgNode, 1)?.cast::<c_void>();
+                    let e_args = eo[3] as usize as *mut PgNode;
+                    let a0 = list_nth(e_args, 0)?.cast::<c_void>();
+                    let a1 = list_nth(e_args, 1)?.cast::<c_void>();
                     let lv = if read::var_no(a0) == u64::from(rti) {
                         a1
                     } else {
@@ -557,10 +522,7 @@ fn lp_ext_dispatch(
                     let lno = read::var_no(lv) as u32;
                     let dc = list_concat(
                         list_copy(in_u64[7] as usize as *mut PgNode)?,
-                        make_ands_implicit(
-                            (read::from_quals(read::query_jointree(a as usize as *mut PgNode)))
-                                .cast(),
-                        )?,
+                        make_ands_implicit((read::from_quals(read::query_jointree(ap))).cast())?,
                     )?;
                     let sl = key_sublink_impl(
                         a,
@@ -582,8 +544,8 @@ fn lp_ext_dispatch(
                 let mut tl = ptr::null_mut::<PgList>();
                 let mut resno = 0i16;
                 let sub_orig_tl = read::query_target_list(sub).cast::<c_void>();
-                for rv in list_to_vec(kvs)? {
-                    let att = read::var_attno(rv as usize as *mut PgNode);
+                for rv in list_ptrs(kvs.cast()) {
+                    let att = read::var_attno(rv);
                     let te_orig = throwing::tle_by_resno(sub_orig_tl.cast(), att)?;
                     resno += 1;
                     let te = tlist_add(
@@ -597,48 +559,39 @@ fn lp_ext_dispatch(
                         add_sort_clause_impl(te, tl.cast(), false)?,
                     )?;
                     set::group_clause(sub, gc);
-                    set::var_source(
-                        rv,
-                        read::var_no(rv as usize as *mut PgNode),
-                        i64::from(resno) as u64,
-                    );
+                    set::var_source(u64_p(rv), read::var_no(rv), i64::from(resno) as u64);
                 }
-                let gcl_vec = list_to_vec(gclauses.cast())?;
-                for (gi, &e) in gm_from.iter().enumerate() {
-                    let g = copy_object(gcl_vec[gi] as usize as *mut PgNode)?;
+                for (&e, gcl) in gm_from.iter().zip(list_ptrs(gclauses)) {
+                    let g = copy_node(gcl)?;
                     resno += 1;
                     let te = make_tlist_entry(
-                        lp_mut(e as usize as *mut PgNode, rti, 0, &[], &[], sub)?,
+                        lp_mut(e, rti, 0, &[], &[], sub)?,
                         resno,
                         pstrdup_bytes(format!("g{resno}").as_bytes())?,
                         false,
                     )?;
                     tl = lappend(tl.cast(), te)?.cast();
                     let sref = throwing::assign_group_ref(te as usize as *mut PgNode, tl.cast())?;
-                    let g0 = nodes::sort_group(g);
-                    set::sort_operators(
-                        g as usize as *mut PgNode,
-                        sref,
-                        (g0[1] & 0xFFFF_FFFF) | (g0[2] << 32),
-                    );
-                    let gc = lappend(read::query_group_clause(sub).cast(), g)?;
+                    let g0 = nodes::sort_group(u64_p(g));
+                    set::sort_operators(g, sref, (g0[1] & 0xFFFF_FFFF) | (g0[2] << 32));
+                    let gc = lappend(read::query_group_clause(sub).cast(), u64_p(g))?;
                     set::group_clause(sub, gc);
                 }
-                for pa in list_to_vec(in_u64[13] as usize as *mut PgList)? {
+                for pa in list_ptrs(in_u64[13] as usize as *const PgNode) {
                     resno += 1;
                     let te = make_tlist_entry(
-                        lp_mut(pa as usize as *mut PgNode, rti, 0, &[], &[], sub)?,
+                        lp_mut(pa, rti, 0, &[], &[], sub)?,
                         resno,
                         pstrdup_bytes(format!("p{resno}").as_bytes())?,
                         false,
                     )?;
                     tl = lappend(tl.cast(), te)?.cast();
                 }
-                for pc in list_to_vec(pushed.cast())? {
+                for pc in list_ptrs(pushed) {
                     let sq = read::from_quals(read::query_jointree(sub));
                     let nq = make_ands_explicit(lappend(
                         make_ands_implicit(sq.cast())?,
-                        lp_mut(pc as usize as *mut PgNode, rti, 0, &[], &[], sub)?,
+                        lp_mut(pc, rti, 0, &[], &[], sub)?,
                     )?)?;
                     set::query_quals(sub, nq);
                 }
@@ -654,25 +607,21 @@ fn lp_ext_dispatch(
                     nleft,
                 )?;
                 let (mut names, mut right) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>());
-                for te in list_to_vec(tl)? {
-                    let t = nodes::target_entry(te);
+                for te in list_ptrs(tl.cast()) {
+                    let t = nodes::target_entry(u64_p(te));
                     names = (lappend(
                         names.cast(),
                         throwing::make_string(t[3] as usize as *mut PgNode)?,
                     )?)
                     .cast();
                     right = (lappend_int(right.cast(), t[1] as i64 as i32)?).cast();
-                    aliases = lappend(
-                        aliases,
-                        throwing::var_from_entry(u64::from(rti), te as usize as *mut PgNode)?,
-                    )?;
+                    aliases = lappend(aliases, throwing::var_from_entry(u64::from(rti), te)?)?;
                 }
                 if !cte.is_null() {
                     set::cte_list(
                         a,
                         crate::plan::host::pg::delete_ptr(
-                            (read::query_cte_list(a as usize as *mut PgNode).cast::<c_void>())
-                                .cast(),
+                            (read::query_cte_list(ap).cast::<c_void>()).cast(),
                             cte,
                         )?,
                     );

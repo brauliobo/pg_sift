@@ -6,7 +6,7 @@ use crate::plan::abi::star::{
 };
 use crate::plan::bridge::support::host_alloc_in;
 use crate::plan::consts::SSC_INT;
-use crate::plan::star::dense::sift_star_dense_next;
+use crate::plan::star::dense::star_dense_slots;
 use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::ptr;
@@ -55,10 +55,8 @@ pub unsafe fn sift_star_keep_exact(d_ptr: *mut CSiftStarDim) {
         }
         let mut vals: Vec<i64> = Vec::with_capacity(d.ndistinct as usize);
         if d.dense {
-            let mut s = sift_star_dense_next(d, 0);
-            while s < u64::from(d.dcap) {
+            for s in star_dense_slots(d) {
                 vals.push(d.dbase.wrapping_add(s as i64));
-                s = sift_star_dense_next(d, s + 1);
             }
         } else {
             for &h in sift_pg_base::guard::opt_slice(d.head, d.ht_cap as usize) {

@@ -341,14 +341,12 @@ impl SemiPlanHost for S1SemiHost {
     fn col_key_indexed(&self, relid: u32, attno: i16) -> Result<bool, SiftError> {
         let rel = custom_scan::relation_open(u64::from(relid))?;
         let ixl = star_leaves::relation_indexes(rel)?.cast::<PgList>();
-        let nix = pg_fields::length(ixl.cast_const()) as i64;
         let mut found = false;
-        for i in 0..nix {
-            let ixid = star_leaves::index_oid_at(ixl.cast(), i)?;
-            if star_leaves::store_ops_for_oid(ixid, 0)?.0 == 0 {
+        for ixid in unsafe { sift_pg_base::pg::ast::list_iter_oid(ixl.cast()) } {
+            if star_leaves::store_ops_for_oid(u64::from(ixid), 0)?.0 == 0 {
                 continue;
             }
-            let ix = star_leaves::index_open(ixid)?.0;
+            let ix = star_leaves::index_open(u64::from(ixid))?.0;
             let hdr = crate::plan::s1::qual::index_key_columns(ix)?;
             let keys = unsafe { opt_slice(hdr.0 as usize as *const i16, hdr.1 as usize) };
             if keys.contains(&attno) {

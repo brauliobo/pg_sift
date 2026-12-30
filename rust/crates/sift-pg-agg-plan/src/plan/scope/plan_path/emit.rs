@@ -40,7 +40,7 @@ pub fn candidate_cost(p: *const CScopePlan) -> Result<f64, SiftError> {
                         pl.spec.ord as u64,
                         keys as usize as u64,
                         1,
-                        (pl.scope.cast_mut()) as usize as u64,
+                        pl.scope as usize as u64,
                     ],
                 )?;
                 if kr[0] != 0 {
@@ -187,8 +187,8 @@ pub fn summary_groups(p: &CScopePlan) -> Result<f64, SiftError> {
         } else {
             1.0f64.to_bits()
         };
-        for i in 0..list_len((r6.2) as usize as u64)? {
-            let expr = cat::sort_expression(list_nth((r6.2) as usize as u64, i)?, tlist)?;
+        for sgc in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(r6.2.cast()) {
+            let expr = cat::sort_expression(sgc as usize as u64, tlist)?;
             if key_var(p, expr)? {
                 if p.spec.by_key && !p.spec.key_given {
                     keys = f64::from_bits(tail::estimate_groups(
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn sift_agg_scope_parts_kept(
 ) -> *mut c_void {
     unsafe {
         scope_pg_call(ptr::null_mut(), || {
-            let priv_l = nodes::plan_initplan_fields(cs.cast_mut().cast())?.3;
+            let priv_l = nodes::plan_initplan_fields(cs.cast())?.3;
             let n = if priv_l != 0 {
                 list_len(list_nth(priv_l, 0)?)?
             } else {
@@ -399,8 +399,8 @@ pub fn add_path_parts(
         }
         let mut leaves = 0u64;
         if !p.leaf.is_null() {
-            for i in 0..nparts {
-                let part = &*u2p::<CScopePlan>(list_nth(parts, i)?);
+            for part_u in crate::plan::scope::pg_leaf::list_ptrs(parts) {
+                let part = &*u2p::<CScopePlan>(part_u);
                 leaves = lappend(leaves, (part.leaf) as usize as u64)?;
             }
             let _ = tail::plan_cost_op(
@@ -414,8 +414,8 @@ pub fn add_path_parts(
         }
         let (mut scopes, mut scans, mut prices) = (0u64, 0u64, 0u64);
         let (mut st_cost, mut tot_cost) = (0.0f64, 0.0f64);
-        for i in 0..nparts {
-            let part_ptr = u2p::<CScopePlan>(list_nth(parts, i)?);
+        for part_u in crate::plan::scope::pg_leaf::list_ptrs(parts) {
+            let part_ptr = u2p::<CScopePlan>(part_u);
             let part = &mut *part_ptr;
             part.spec.once = part.once;
             scopes = lappend(
@@ -433,7 +433,7 @@ pub fn add_path_parts(
                 let js = (f64::from_bits(in_rows) / frows).min(1.0);
                 let lead = exec::host_operation(
                     exec::HostOperation::Scope,
-                    part.ops.cast_mut().cast(),
+                    part.ops.cast(),
                     12,
                     [u64::from(part.spec.relid), u64::from(is_tab)],
                 )?[0] as i64 as i16;

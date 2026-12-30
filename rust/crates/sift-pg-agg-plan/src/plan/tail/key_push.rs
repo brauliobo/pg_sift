@@ -11,10 +11,10 @@ use crate::plan::bridge::ast_helpers::{
 use crate::plan::bridge::pg::{
     bms_is_empty, bms_is_member, bms_make_singleton, copy_object, expr_type_mod_coll, lappend,
     lappend_int, lappend_oid, lcons, list_len, list_make1, list_make1_int, list_make1_oid,
-    list_make2, list_nth, list_nth_int, list_nth_oid, list_to_vec, make_alias, make_and_qual,
-    make_ands_explicit, make_bool_const, make_const, make_int4_const, make_int8_const,
-    make_null_test, make_opclause, make_rtr, make_string_node, make_tlist_entry, make_var,
-    pstrdup_bytes, rt_fetch, run_pg, tag_of, tlist_add,
+    list_make2, list_nth, list_ptrs, make_alias, make_and_qual, make_ands_explicit,
+    make_bool_const, make_const, make_int4_const, make_int8_const, make_null_test, make_opclause,
+    make_rtr, make_string_node, make_tlist_entry, make_var, pstrdup_bytes, rt_fetch, run_pg,
+    tag_of, tlist_add,
 };
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::bridge::rewrite::u2p;
@@ -88,11 +88,12 @@ fn build_grouped_sub(
             make_ands_explicit(rest)?
         },
     );
-    for eq in list_to_vec(eqs.cast())? {
-        let (_, inv, _) = run_key_eq(eq)?;
-        let eo = nodes::operator(eq as usize as *mut sift_abi::PgNode);
-        let a0 = list_nth(eo[3] as usize as *mut sift_abi::PgNode, 0)?.cast::<c_void>();
-        let a1 = list_nth(eo[3] as usize as *mut sift_abi::PgNode, 1)?.cast::<c_void>();
+    for eq in list_ptrs(eqs.cast()) {
+        let (_, inv, _) = run_key_eq(crate::plan::join::pg::u64_p(eq))?;
+        let eo = nodes::operator(eq);
+        let e_args = eo[3] as usize as *mut sift_abi::PgNode;
+        let a0 = list_nth(e_args, 0)?.cast::<c_void>();
+        let a1 = list_nth(e_args, 1)?.cast::<c_void>();
         let inner_left = throwing::strip_relabel(a0.cast())? == inv;
         let outer = copy_object(if inner_left { a1.cast() } else { a0.cast() })?;
         let _ = throwing::increment_levels(outer, (-1i64) as u64, 1)?;
@@ -122,8 +123,8 @@ fn build_grouped_sub(
         .cast();
         mark_col = copy_object(v as usize as *mut sift_abi::PgNode)?;
     }
-    for te in list_to_vec(read::query_target_list(g))? {
-        let t = nodes::target_entry(te);
+    for te in list_ptrs(read::query_target_list(g).cast()) {
+        let t = nodes::target_entry(crate::plan::join::pg::u64_p(te));
         let nm = if t[3] != 0 {
             t[3] as usize as *mut sift_abi::PgNode
         } else {
@@ -362,10 +363,7 @@ fn run_filter_pt(
             }
             12 => {
                 let g = snap_cell.borrow();
-                crate::plan::star::plan::star_compile_restore(
-                    p.cast(),
-                    (&raw const *g).cast_mut().cast(),
-                )?;
+                crate::plan::star::plan::star_compile_restore(p.cast(), (&raw const *g).cast())?;
             }
             _ => {}
         }
@@ -400,10 +398,7 @@ pub fn compile_filter_impl(p: *mut CAggPlan, mut filter: u64) -> Result<Option<i
             Default::default()
         };
         if quals.is_null() || reg_res.ok == 0 {
-            crate::plan::star::plan::star_compile_restore(
-                p.cast(),
-                (&raw const snap).cast_mut().cast(),
-            )?;
+            crate::plan::star::plan::star_compile_restore(p.cast(), (&raw const snap).cast())?;
             filter = cols_api::plan_json_vars_or_test_rs(p.cast(), orig, false, true)?;
             let dq = derived_qual(p, filter as usize as *mut sift_abi::PgNode)?;
             quals = if !dq.is_null() {
@@ -417,10 +412,7 @@ pub fn compile_filter_impl(p: *mut CAggPlan, mut filter: u64) -> Result<Option<i
                 Default::default()
             };
             if quals.is_null() || reg_res.ok == 0 {
-                crate::plan::star::plan::star_compile_restore(
-                    p.cast(),
-                    (&raw const snap).cast_mut().cast(),
-                )?;
+                crate::plan::star::plan::star_compile_restore(p.cast(), (&raw const snap).cast())?;
                 return Ok(None);
             }
         }
@@ -428,10 +420,7 @@ pub fn compile_filter_impl(p: *mut CAggPlan, mut filter: u64) -> Result<Option<i
         let Some((append_new, fclause)) =
             freg_commit_slot(reg_res.id as i64 as i32, ap.spec.nfilters)
         else {
-            crate::plan::star::plan::star_compile_restore(
-                p.cast(),
-                (&raw const snap).cast_mut().cast(),
-            )?;
+            crate::plan::star::plan::star_compile_restore(p.cast(), (&raw const snap).cast())?;
             return Ok(None);
         };
         if append_new {
@@ -705,15 +694,10 @@ fn build_values_and_join_rs(
     let mut val_names = list_make1(make_string_node(b"_key")? as usize as *mut sift_abi::PgNode)?;
     let kn = pstrdup_bytes(b"_key\0")?;
     let key_tle = tlist_add(&mut inner_tlist, copy_object(key_var)?, kn, false)?;
-    for (idx, agg) in list_to_vec(inner_aggs.cast())?.into_iter().enumerate() {
+    for (idx, agg) in list_ptrs(inner_aggs.cast()).enumerate() {
         let s = format!("_a{}", idx + 1);
         let nm = pstrdup_bytes(s.as_bytes())?;
-        tlist_add(
-            &mut inner_tlist,
-            copy_object(agg as usize as *mut sift_abi::PgNode)?,
-            nm,
-            false,
-        )?;
+        tlist_add(&mut inner_tlist, copy_object(agg)?, nm, false)?;
         sub_names = lappend(sub_names, make_string_node(s.as_bytes())?)?;
     }
     let inner = single_rel_query_impl(
@@ -739,20 +723,28 @@ fn build_values_and_join_rs(
     );
     let s0 = nodes::set_operation(set);
     let s1 = nodes::set_columns(set);
-    for c in 0..ncols {
-        if col_is_const[c as usize] == 0 {
+    for (c, ((col_t, col_tm), col_c)) in unsafe {
+        sift_pg_base::pg::ast::list_iter_oid(s0[3] as usize as *const _)
+            .zip(sift_pg_base::pg::ast::list_iter_int(
+                s1[0] as usize as *const _,
+            ))
+            .zip(sift_pg_base::pg::ast::list_iter_oid(
+                s1[1] as usize as *const _,
+            ))
+    }
+    .take(ncols as usize)
+    .enumerate()
+    {
+        if col_is_const[c] == 0 {
             continue;
         }
         val_names = lappend(
             val_names,
             make_string_node(format!("_c{}", c + 1).as_bytes())?,
         )?;
-        ct = lappend_oid(ct, list_nth_oid(s0[3], c)?)?;
-        ctm = lappend_int(
-            ctm,
-            list_nth_int(s1[0] as usize as *mut sift_abi::PgNode, c)?,
-        )?;
-        cc = lappend_oid(cc, list_nth_oid(s1[1], c)?)?;
+        ct = lappend_oid(ct, col_t)?;
+        ctm = lappend_int(ctm, col_tm)?;
+        cc = lappend_oid(cc, col_c)?;
     }
     set::column_types(rte_val, ct, ctm);
     set::eref(rte_val, make_alias(b"_sift_ub", val_names)?);
@@ -768,27 +760,21 @@ fn build_values_and_join_rs(
         unsafe { &mut *(&raw mut refs).cast() },
     )?;
     let mut vlists = ptr::null_mut::<sift_abi::PgNode>();
-    for (arm_i, rf) in list_to_vec(refs.cast())?.into_iter().enumerate() {
+    for (arm_i, rf) in list_ptrs(refs.cast()).enumerate() {
         let aq = nodes::rte_source(
-            rt_fetch(
-                read::range_index(rf as usize as *mut sift_abi::PgNode) as u32,
-                read::query_rtable(q).cast(),
-            )?
-            .cast(),
+            rt_fetch(read::range_index(rf) as u32, read::query_rtable(q).cast())?.cast(),
         )[0] as usize as *mut sift_abi::PgNode;
         let mut row = list_make1(
             copy_object(meta[7 + arm_i] as usize as *mut sift_abi::PgNode)? as usize
                 as *mut sift_abi::PgNode,
         )?;
         let atl = read::query_target_list(aq).cast::<c_void>();
-        for c in 0..ncols {
-            if col_is_const[c as usize] != 0 {
-                row = lappend(
-                    row,
-                    copy_object(
-                        (read::tle_expr(list_nth(atl.cast(), c)?.cast::<c_void>())).cast(),
-                    )?,
-                )?;
+        for (c, te) in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(atl.cast()) }
+            .take(ncols as usize)
+            .enumerate()
+        {
+            if col_is_const[c] != 0 {
+                row = lappend(row, copy_object((read::tle_expr(te)).cast())?)?;
             }
         }
         vlists = (lappend(vlists.cast(), (row) as usize as u64)?).cast();

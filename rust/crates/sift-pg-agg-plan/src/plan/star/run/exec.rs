@@ -235,13 +235,13 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
                     pm.1 as f64
                 };
                 let maxp = star_leaves::star_run_star_join_parts()? as u32;
-                let mut n = 2u32;
-                while n < maxp
-                    && sift_star_table_est(rd_shape, er / f64::from(n), avs) > (budget as f64)
-                {
-                    n <<= 1;
-                }
-                nparts = n;
+                nparts = core::iter::successors(Some(2u32), |&n| (n < maxp).then_some(n << 1))
+                    .find(|&n| {
+                        n >= maxp
+                            || sift_star_table_est(rd_shape, er / f64::from(n), avs)
+                                <= (budget as f64)
+                    })
+                    .unwrap_or(maxp);
             }
             if r.radix[d].is_null() {
                 r.radix[d] = star_leaves::star_radix_new(r.cx.cast())?.cast();

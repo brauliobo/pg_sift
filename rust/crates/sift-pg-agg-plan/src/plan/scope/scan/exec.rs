@@ -142,17 +142,15 @@ pub fn scan_begin(node: *mut PgNode, estate: *mut PgNode, eflags: i32) -> Result
         2 => c"PostgreSQL plans no workers for the statement or its table, or an expression it computes is not parallel safe".as_ptr(),
         _ => ptr::null(),
     };
-        for i in 0..list_len(scopes)? {
-            if bms_is_member(i, kept)? {
+        for (i, ((scope, scan), price)) in crate::plan::scope::pg_leaf::list_ptrs(scopes)
+            .zip(crate::plan::scope::pg_leaf::list_ptrs(scans))
+            .zip(crate::plan::scope::pg_leaf::list_ptrs(prices))
+            .enumerate()
+        {
+            if bms_is_member(i as i32, kept)? {
                 let idx = rt.nsources;
                 rt.nsources += 1;
-                scan_source_begin(
-                    &mut rt.sources[idx],
-                    node,
-                    list_nth(scopes, i)?,
-                    list_nth(scans, i)?,
-                    list_nth(prices, i)?,
-                )?;
+                scan_source_begin(&mut rt.sources[idx], node, scope, scan, price)?;
             }
         }
         if rt.nsources == 0 {
@@ -667,8 +665,8 @@ pub fn scan_run(node: *mut PgNode, st: &mut ScopeScanRt) -> Result<(), SiftError
         let desc = exec::slot_desc(ps1.0)?;
         let by_key = (*st.sources[0].spec).by_key;
         st.started = true;
-        st.gcx = exec::create_context(ps0.2, c"sift agg scope groups".as_ptr().cast_mut().cast())?
-            as usize as u64;
+        st.gcx =
+            exec::create_context(ps0.2, c"sift agg scope groups".as_ptr().cast())? as usize as u64;
         let (keys, n) = run_keys(st, ps0.0)?;
         st.nscope_keys = i64::from(n);
         let _mcxt_g =
@@ -823,11 +821,11 @@ pub fn scan_explain(
         c"Index".as_ptr()
     };
     let rname = tail::relation_name(u64::from(sp.relid))?;
-    let _ = exec::explain_label(es, lbl.cast_mut().cast(), rname)?;
+    let _ = exec::explain_label(es, lbl.cast(), rname)?;
     if st.nsources != 1 {
         let _ = exec::explain_count(
             es,
-            c"Partitions Considered".as_ptr().cast_mut().cast(),
+            c"Partitions Considered".as_ptr().cast(),
             st.nsources as u64,
         )?;
     }
@@ -849,19 +847,11 @@ pub fn scan_explain(
     } else {
         c"Member scan".as_ptr()
     };
-    let _ = exec::explain_label(
-        es,
-        c"Scope Source".as_ptr().cast_mut().cast(),
-        src_lbl.cast_mut().cast(),
-    )?;
+    let _ = exec::explain_label(es, c"Scope Source".as_ptr().cast(), src_lbl.cast())?;
     if !st.started || !st.fallback.is_null() {
         return Ok(());
     }
-    let _ = exec::explain_count(
-        es,
-        c"Scope Members".as_ptr().cast_mut().cast(),
-        st.members as u64,
-    )?;
+    let _ = exec::explain_count(es, c"Scope Members".as_ptr().cast(), st.members as u64)?;
     if st.nsources == 1 && src.router != 0 {
         let rc = exec::host_operation(
             exec::HostOperation::Store,
@@ -869,12 +859,8 @@ pub fn scan_explain(
             3,
             [src.router],
         )?;
-        let _ = exec::explain_count(es, c"Scope Granules Kept".as_ptr().cast_mut().cast(), rc[0])?;
-        let _ = exec::explain_count(
-            es,
-            c"Scope Granules Total".as_ptr().cast_mut().cast(),
-            rc[1],
-        )?;
+        let _ = exec::explain_count(es, c"Scope Granules Kept".as_ptr().cast(), rc[0])?;
+        let _ = exec::explain_count(es, c"Scope Granules Total".as_ptr().cast(), rc[1])?;
     }
     let unnest = spec_is_unnest(src.scan_spec)?;
     let _ = exec::explain_union(

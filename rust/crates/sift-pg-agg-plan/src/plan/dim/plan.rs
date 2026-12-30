@@ -287,8 +287,7 @@ pub unsafe fn sift_dimcache_try(
 }
 fn multi_readable(t: &SiftDimTry, stamps: &[DimStamp]) -> Result<bool, SiftError> {
     for (i, s) in stamps.iter().enumerate() {
-        let a = sift_pg_base::req!(ca::Locator; oid0: 4, oid1: s.index, arg0: t.stamps[i].heap.cast(), arg1: (&raw const s.stamp).cast_mut().cast(), arg2: t.snap.cast()).run()?;
-        if !a.flag0 {
+        if !crate::plan::dim::cache::dim_locator(4, s.index, t.stamps[i].heap, &s.stamp, t.snap)? {
             return Ok(false);
         }
     }
@@ -299,8 +298,7 @@ fn multi_stamp(t: &mut SiftDimTry) -> Result<bool, SiftError> {
         return Ok(true);
     }
     for s in &mut t.stamps {
-        let a = sift_pg_base::req!(ca::Locator; oid0: 5, oid1: s.index, arg0: s.heap.cast(), arg1: (&raw mut s.stamp).cast(), arg2: t.snap.cast()).run()?;
-        if !a.flag0 {
+        if !crate::plan::dim::cache::dim_locator(5, s.index, s.heap, &raw mut s.stamp, t.snap)? {
             return Ok(false);
         }
         s.stamped = true;

@@ -120,16 +120,26 @@ pub(crate) fn list_ptrs(
     unsafe { sift_pg_base::pg::ast::list_iter_ptr(l.cast()) }
 }
 #[inline]
+pub(crate) fn list_ints(l: *const sift_abi::PgNode) -> sift_pg_base::pg::ast::PgListIntIter {
+    // SAFETY: Caller guarantees `l` is null or a live PostgreSQL `IntList`.
+    unsafe { sift_pg_base::pg::ast::list_iter_int(l.cast()) }
+}
+#[inline]
+pub(crate) fn list_oids(l: *const sift_abi::PgNode) -> sift_pg_base::pg::ast::PgListOidIter {
+    // SAFETY: Caller guarantees `l` is null or a live PostgreSQL `OidList`.
+    unsafe { sift_pg_base::pg::ast::list_iter_oid(l.cast()) }
+}
+#[inline]
 pub(crate) fn bms_members<'a>(b: *const sift_abi::PgNode) -> sift_pg_base::pg::ast::PgBmsIter<'a> {
     // SAFETY: Caller guarantees `b` is null or a live PostgreSQL `Bitmapset`.
     unsafe { sift_pg_base::pg::ast::bms_iter(b.cast()) }
 }
 #[inline]
 pub(crate) fn planner_info(
-    root: *mut sift_abi::PgNode,
+    root: *const sift_abi::PgNode,
 ) -> Result<requests::PlannerInfo, SiftError> {
     requests::PlannerInfo {
-        arg0: root,
+        arg0: root.cast_mut(),
         ..Default::default()
     }
     .execute()

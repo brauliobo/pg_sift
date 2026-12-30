@@ -15,7 +15,7 @@ use crate::plan::node::pipe::exports::{
     sift_agg_pipe_dim_slot, sift_agg_vec_col, sift_agg_vec_fclause,
 };
 use crate::plan::unnest::host::{
-    cstr_to_text_datum, list_concat, list_copy, list_len, list_make2, list_nth, mcxt_alloc,
+    cstr_to_text_datum, list_concat, list_copy, list_make2, list_nth, mcxt_alloc,
     mcxt_alloc_aligned, mcxt_current, node_inspect, pull_var_clause, requests,
 };
 use crate::plan::unnest::host_plan::{pgexpr_item, throw_errdata, xdim_key_col};
@@ -502,9 +502,8 @@ unsafe fn vars_raising(
     read: *const *mut sift_abi::PgNode,
 ) -> Result<c_int, SiftError> {
     let vars = pull_var_clause(e.cast(), PVC_RECURSE_PLACEHOLDERS)?;
-    let n = list_len(vars.cast())?;
-    for i in 0..n {
-        let vn = node_inspect(list_nth(vars.cast(), i)?)?;
+    for v in crate::plan::unnest::host::list_ptrs(vars.cast()) {
+        let vn = node_inspect(v)?;
         let att = (vn.i32s[1] - 1) as usize;
         let col = unsafe { slot_raising(di, pipe.rslot[att], read) };
         if col >= 0 {
@@ -520,9 +519,7 @@ unsafe fn first_read(
     read: *const *mut sift_abi::PgNode,
     col_out: &mut c_int,
 ) -> Result<u32, SiftError> {
-    let n = list_len(conds.cast())?;
-    for i in 0..n {
-        let e = list_nth(conds.cast(), i)?;
+    for (i, e) in crate::plan::unnest::host::list_ptrs(conds.cast()).enumerate() {
         let c = unsafe { vars_raising(pipe, di, e, read)? };
         *col_out = c;
         if c >= 0 {

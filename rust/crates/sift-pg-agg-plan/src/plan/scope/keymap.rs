@@ -1,4 +1,5 @@
 use crate::c::sift_host_free;
+use crate::guard::call_host;
 use crate::hooks::sift_cc_policy_default;
 use crate::hooks::{pg_alloc_cur, pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset};
 use crate::hooks::{sift_cdict_create, sift_cdict_find, sift_rs_cdict_intern};
@@ -23,8 +24,15 @@ pub use sift_pg_base::abi::engine::{CSiftCDictHead, CSiftKeyMap};
 pub unsafe extern "C" fn sift_keymap_column_refusal(typid: u32, collation: u32) -> *const c_char {
     let mut res = ptr::null();
     crate::plan::bridge::support::pg_call(|| {
-        let a = sift_pg_base::req!(planner::ConnIntegerType; value0: u64::from(typid), value1: u64::from(collation)).run()?;
-        let f = a.value2;
+        let mut f = 0u64;
+        call_host(|e| unsafe {
+            planner::sift_pg_plan_conn_integer_type(
+                u64::from(typid),
+                u64::from(collation),
+                &raw mut f,
+                e,
+            )
+        })?;
         res = sift_rs_keymap_column_refusal(typid, (f & 1) != 0, (f & 2) != 0, (f & 4) != 0);
         Ok(())
     });
@@ -35,11 +43,12 @@ fn km_value_bytes(
     d: usize,
 ) -> Result<(*const c_char, u32, *mut sift_abi::PgNode), SiftError> {
     if typid == UUIDOID {
-        let a = sift_pg_base::req!(planner::DatumGetUuidp; value0: d as u64).run()?;
-        return Ok((a.arg1.cast(), UUID_LEN, ptr::null_mut()));
+        let mut p1 = ptr::null_mut();
+        call_host(|e| unsafe { planner::sift_pg_plan_datum_get_uuidp(&raw mut p1, d as u64, e) })?;
+        return Ok((p1.cast(), UUID_LEN, ptr::null_mut()));
     }
-    let a = sift_pg_base::req!(planner::PgDetoastDatumPacked; value0: d as u64).run()?;
-    Ok((a.arg1.cast(), a.value1 as u32, a.arg2))
+    let (p1, p2, len) = planner::detoast_packed(d as u64)?;
+    Ok((p1.cast(), len, p2))
 }
 pub unsafe extern "C" fn sift_member_hash(typid: u32, d: usize) -> u64 {
     unsafe {
@@ -187,14 +196,13 @@ pub unsafe extern "C" fn sift_keymap_open(
     unsafe {
         let mut out = ptr::null_mut();
         crate::plan::bridge::support::pg_call(|| {
-            let a = sift_pg_base::req!(planner::KeystoreFind; number1: i64::from(att), arg0: rel.cast(), value3: 1).run()?;
-            let (store, typid, coll) = (a.value0 as u32, a.value1 as u32, a.value2 as u32);
+            let (an_p, rn_p, store, typid, coll) = planner::keystore_find(rel.cast(), att, true)?;
             if !sift_keymap_type(typid) {
                 return Ok(());
             }
             if store == 0 {
-                let an = sift_pg_base::cstr::cstr_lossy(a.arg1.cast());
-                let rn = sift_pg_base::cstr::cstr_lossy(a.arg2.cast());
+                let an = sift_pg_base::cstr::cstr_lossy(an_p.cast());
+                let rn = sift_pg_base::cstr::cstr_lossy(rn_p.cast());
                 return Err(err_sqlstate(
                     b"42704",
                     format!(
@@ -225,8 +233,7 @@ pub unsafe extern "C" fn sift_keymap_open(
 pub unsafe extern "C" fn sift_keymap_transient(rel: *mut c_void, att: i16) -> *mut CSiftKeyMap {
     let mut out = ptr::null_mut();
     crate::plan::bridge::support::pg_call(|| {
-        let a = sift_pg_base::req!(planner::KeystoreFind; number1: i64::from(att), arg0: rel.cast(), value3: 0).run()?;
-        let (typid, coll) = (a.value1 as u32, a.value2 as u32);
+        let (_, _, _, typid, coll) = planner::keystore_find(rel.cast(), att, false)?;
         if !sift_keymap_type(typid) {
             return Ok(());
         }
@@ -538,9 +545,20 @@ pub unsafe extern "C" fn sift_scope_keystores(
         let mut keys: *mut sift_abi::PgNode = ptr::null_mut();
         let mut opened: Vec<*mut sift_abi::PgNode> = Vec::with_capacity(n.max(0) as usize);
         for i in 0..n {
-            let ra = sift_pg_base::req!(planner::ScopeRelation; number1: i64::from(i), arg0: heap.cast(), arg1: index.cast(), arg2: specs.cast()).run()?;
-            let rel = ra.arg3;
-            let (member, key) = (ra.number2 as i16, ra.number3 as i16);
+            let (mut rel, mut member, mut key) = (ptr::null_mut(), 0i64, 0i64);
+            call_host(|e| unsafe {
+                planner::sift_pg_plan_scope_relation(
+                    heap.cast(),
+                    index.cast(),
+                    specs.cast(),
+                    &raw mut rel,
+                    i64::from(i),
+                    &raw mut member,
+                    &raw mut key,
+                    e,
+                )
+            })?;
+            let (member, key) = (member as i16, key as i16);
             for att in [member, key] {
                 if column_is_keymap_type(rel, att as usize as *const sift_abi::PgNode) != 0 {
                     keys = planner::keystore_need(keys, rel, att)?;

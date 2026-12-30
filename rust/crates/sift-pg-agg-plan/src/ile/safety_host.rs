@@ -542,18 +542,17 @@ impl RaiseHost for IleSafetyHost {
             u64_ptr::<c_void>(w[3]),
             u64_ptr::<c_void>(w[4]),
         );
-        let n = list_len(opnos.cast_const().cast());
-        let mut out = Vec::with_capacity(n.max(0) as usize);
-        for i in 0..n {
-            let opno = host::client::list_oid(opnos.cast(), i as i64);
-            let opf = host::client::list_oid(opfs.cast(), i as i64);
-            let ic = host::client::list_oid(colls.cast(), i as i64) as u32;
-            let tw = native::operators_raw(2, opno, 0, 0, 0)?;
-            let fid = leaf::family_proc(opf, tw[0], tw[1], BTORDER_PROC)? as u32;
-            let pair = leaf::list_pair(
-                list_nth(largs.cast_const().cast(), i),
-                list_nth(rargs.cast_const().cast(), i),
-            )?;
+        let opnos_iter = unsafe { sift_pg_base::pg::ast::list_iter_oid(opnos.cast()) };
+        let mut out = Vec::with_capacity(opnos_iter.len());
+        for ((((opno, opf), ic), la), ra) in opnos_iter
+            .zip(unsafe { sift_pg_base::pg::ast::list_iter_oid(opfs.cast()) })
+            .zip(unsafe { sift_pg_base::pg::ast::list_iter_oid(colls.cast()) })
+            .zip(unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(largs.cast()) })
+            .zip(unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(rargs.cast()) })
+        {
+            let tw = native::operators_raw(2, u64::from(opno), 0, 0, 0)?;
+            let fid = leaf::family_proc(u64::from(opf), tw[0], tw[1], BTORDER_PROC)? as u32;
+            let pair = leaf::list_pair(la, ra)?;
             out.push(Call {
                 fid,
                 args: pair,
@@ -764,15 +763,16 @@ impl RaiseHost for IleSafetyHost {
         }
         let parse = rw[1];
         let rtable = pg_fields::rtable(parse as *const _).cast::<sift_abi::PgNode>();
-        let len = list_len(rtable);
+        let rtable_iter =
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(rtable.cast()) };
         let all_base = native::planner_raw(root as *mut _)?[0] as usize as *mut sift_abi::PgNode;
         let has_setop = fields::query((parse as usize as *const sift_abi::PgNode).cast())[4] != 0;
         let base_empty = native::expression_bool(all_base, 8, 0)?;
         let arr = u64_ptr::<*mut sift_abi::PgNode>(rw[6]);
         let arr_sz = rw[7] as i32;
-        let mut rtes = Vec::with_capacity(len.max(0) as usize);
-        for rti in 1..=len {
-            let rte = list_nth(rtable, rti - 1);
+        let mut rtes = Vec::with_capacity(rtable_iter.len());
+        for (idx, rte) in rtable_iter.enumerate() {
+            let rti = (idx + 1) as i32;
             let rel = if rti < arr_sz {
                 // SAFETY: `rti < simple_rel_array_size`.
                 unsafe { *arr.add(rti as usize) }

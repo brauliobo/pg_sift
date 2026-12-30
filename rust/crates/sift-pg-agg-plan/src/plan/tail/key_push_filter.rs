@@ -1,7 +1,7 @@
 #![cfg(feature = "host-pg")]
 use crate::plan::bridge::ast_helpers::single_rel_query_impl;
 use crate::plan::bridge::pg::{
-    copy_object, list_make1, list_make2, list_nth, make_ands_explicit, make_string_node,
+    copy_node, copy_object, list_make1, list_make2, list_nth, make_ands_explicit, make_string_node,
     make_tlist_entry, pstrdup_bytes, run_pg,
 };
 use crate::plan::bridge::pt::PtRestHost;
@@ -20,14 +20,14 @@ fn make_key_subquery(
     dv: *mut sift_abi::PgNode,
     dconds: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let rte = copy_object(drte)? as usize as *mut sift_abi::PgNode;
-    let out = copy_object(dv)?;
-    let quals = copy_object(dconds)? as usize as *mut sift_abi::PgNode;
+    let rte = copy_node(drte)?;
+    let out = copy_node(dv)?;
+    let quals = copy_node(dconds)?;
     if d != 1 {
         let _ = throwing::change_vars(quals, u64::from(d))?;
-        let att = read::var_attno(out as usize as *mut sift_abi::PgNode);
-        set::var_source(out, 1, att);
-        set::var_syntax(out, 1, att);
+        let att = read::var_attno(out);
+        set::var_source(u64_p(out), 1, att);
+        set::var_syntax(u64_p(out), 1, att);
     }
     let funcs = nodes::rte_join(rte)[1];
     set::functions(rte, funcs, u64::from(!perminfos.is_null()));
@@ -36,7 +36,7 @@ fn make_key_subquery(
         rte,
         perminfos,
         make_ands_explicit(quals)?,
-        list_make1(make_tlist_entry(out, 1, kn, false)? as usize as *mut sift_abi::PgNode)?,
+        list_make1(make_tlist_entry(u64_p(out), 1, kn, false)? as usize as *mut sift_abi::PgNode)?,
     )
 }
 pub fn key_sublink_impl(
@@ -53,43 +53,33 @@ pub fn key_sublink_impl(
         ptr::null_mut::<sift_abi::PgNode>()
     } else {
         let qp = read::query_rteperminfos(q as usize as *mut sift_abi::PgNode).cast::<c_void>();
-        (list_make1(
-            copy_object(throwing::permissions(qp.cast(), drte)?)? as usize as *mut sift_abi::PgNode,
-        )?)
-        .cast()
+        (list_make1(copy_node(throwing::permissions(qp.cast(), drte)?)?)?).cast()
     };
     let k = make_key_subquery(drte, perms.cast(), d, dv, dconds)?;
-    let sl = (crate::plan::host::pg::make_or_copy(19, ptr::null_mut())?) as usize as u64;
-    let op = copy_object(eq)?;
-    let p = (crate::plan::host::pg::make_or_copy(8, ptr::null_mut())?) as usize as u64;
+    let sl = crate::plan::host::pg::make_or_copy(19, ptr::null_mut())?;
+    let op = copy_node(eq)?;
+    let p = crate::plan::host::pg::make_or_copy(8, ptr::null_mut())?;
     let v0 = nodes::var(dv);
     let v1 = nodes::var_source(dv);
-    set::param(
-        p as usize as *mut sift_abi::PgNode,
-        1,
-        (v0[2] >> 32) | ((v1[0] & 0xFFFF_FFFF) << 32),
-    );
-    set::param_collation(p as usize as *mut sift_abi::PgNode, v0[3] & 0xFFFF_FFFF);
-    let a0 = list_nth(
-        (read::op_args(op as usize as *mut sift_abi::PgNode)).cast(),
-        0,
-    )?
-    .cast::<c_void>();
+    set::param(p, 1, (v0[2] >> 32) | ((v1[0] & 0xFFFF_FFFF) << 32));
+    set::param_collation(p, v0[3] & 0xFFFF_FFFF);
+    let a0 = list_nth((read::op_args(op)).cast(), 0)?.cast::<c_void>();
     let s0 = throwing::strip_relabel(a0.cast())?;
     let new_args = if (read::var_no(s0) as u32) == d {
-        list_make2(p, copy_object(key)?)?
+        list_make2(u64_p(p), copy_object(key)?)?
     } else {
-        list_make2(copy_object(key)?, p)?
+        list_make2(copy_object(key)?, u64_p(p))?
     };
-    set::operator_args(op, new_args, 0);
-    set::sublink_type(sl, 2);
-    set::sublink_body(sl, k, op);
+    set::operator_args(u64_p(op), new_args, 0);
+    let sl_u = u64_p(sl);
+    set::sublink_type(sl_u, 2);
+    set::sublink_body(sl_u, k, u64_p(op));
     set::operator_name(
-        sl as usize as *mut sift_abi::PgNode,
+        sl,
         list_make1(make_string_node(b"=")? as usize as *mut sift_abi::PgNode)?,
     );
-    set::sublink_location(sl, (-1i64) as u64);
-    Ok(sl)
+    set::sublink_location(sl_u, (-1i64) as u64);
+    Ok(sl_u)
 }
 fn make_key_array_saop(
     drte: *mut sift_abi::PgNode,
@@ -127,22 +117,18 @@ pub unsafe extern "C" fn sift_agg_key_push(q: *mut c_void) -> bool {
                         in_u64[3] as usize as *mut sift_abi::PgNode,
                     )?;
                 } else if op == 2 {
+                    let bp = b as usize as *mut sift_abi::PgNode;
                     let qp = read::query_rteperminfos(a as usize as *mut sift_abi::PgNode)
                         .cast::<c_void>();
                     let perms = if d == 1 {
-                        copy_object(qp.cast())? as usize as *mut sift_abi::PgNode
-                    } else if nodes::rte(b as usize as *mut sift_abi::PgNode)[3] == 0 {
+                        copy_node(qp.cast())?
+                    } else if nodes::rte(bp)[3] == 0 {
                         ptr::null_mut()
                     } else {
-                        (list_make1(copy_object(throwing::permissions(
-                            qp.cast(),
-                            b as usize as *mut sift_abi::PgNode,
-                        )?)? as usize
-                            as *mut sift_abi::PgNode)?)
-                        .cast()
+                        (list_make1(copy_node(throwing::permissions(qp.cast(), bp)?)?)?).cast()
                     };
                     out[0] = make_key_array_saop(
-                        b as usize as *mut sift_abi::PgNode,
+                        bp,
                         perms,
                         c as u32,
                         in_u64[0] as usize as *mut sift_abi::PgNode,

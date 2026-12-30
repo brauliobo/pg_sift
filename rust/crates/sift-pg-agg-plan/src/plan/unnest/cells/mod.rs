@@ -135,15 +135,13 @@ pub unsafe fn filter_cols(
     unsafe {
         let (spec, mut cols) = (&*spec_ptr, 0u64);
         let cx = mcxt_current()?;
-        for f in 0..spec.nfilters {
+        for (f, filt) in crate::plan::unnest::host::list_ptrs(spec.filter.cast())
+            .take(spec.nfilters.max(0) as usize)
+            .enumerate()
+        {
             let mut cl: CSiftClause = sift_pg_base::zero::FromZeros::new_zeroed();
-            let bound = clause_bind(
-                cx,
-                list_nth(spec.filter.cast(), f)?.cast(),
-                spec_ptr,
-                &mut cl,
-            )?;
-            if skip_dist_nn && filter_dist_only_notnull(spec_ptr, f)? {
+            let bound = clause_bind(cx, filt.cast(), spec_ptr, &mut cl)?;
+            if skip_dist_nn && filter_dist_only_notnull(spec_ptr, f as c_int)? {
                 continue;
             }
             if !bound {

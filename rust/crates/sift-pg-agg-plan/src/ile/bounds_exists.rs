@@ -189,18 +189,20 @@ fn same_srf_contract(outer: &CSiftAggElemRte, inner: &CSiftAggElemRte) -> Result
     if outer.r#fn != SAGG_E_RECORDSET {
         return Ok(true);
     }
-    let ni = list_len(inner.names.cast());
-    let no = list_len(outer.names.cast());
-    for i in 0..ni {
-        let iname = cstr_ref(native::string_value_ptr(list_nth(inner.names.cast(), i))?.cast());
-        let itype = crate::plan::host::client::list_oid(inner.types, i as i64) as u32;
+    for (in_node, itype) in unsafe {
+        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(inner.names.cast())
+            .zip(sift_pg_base::pg::ast::list_iter_oid(inner.types.cast()))
+    } {
+        let iname = cstr_ref(native::string_value_ptr(in_node)?.cast());
         if itype == TEXTOID || itype == JSONBOID {
             continue;
         }
         let mut found = false;
-        for j in 0..no {
-            let oname = cstr_ref(native::string_value_ptr(list_nth(outer.names.cast(), j))?.cast());
-            let otype = crate::plan::host::client::list_oid(outer.types, j as i64) as u32;
+        for (on_node, otype) in unsafe {
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(outer.names.cast())
+                .zip(sift_pg_base::pg::ast::list_iter_oid(outer.types.cast()))
+        } {
+            let oname = cstr_ref(native::string_value_ptr(on_node)?.cast());
             if oname == iname && otype == itype {
                 found = true;
                 break;

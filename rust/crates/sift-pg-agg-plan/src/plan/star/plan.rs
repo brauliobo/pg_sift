@@ -338,9 +338,9 @@ pub fn star_compile_snap(
 
 pub fn star_compile_restore(
     p: *mut sift_abi::PgNode,
-    snap_u64: *mut sift_abi::PgNode,
+    snap_u64: *const sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    let x_u64 = star_plan::tail::truncate(p, snap_u64)?;
+    let x_u64 = star_plan::tail::truncate(p, snap_u64.cast_mut())?;
     if x_u64.is_null() {
         return Ok(());
     }

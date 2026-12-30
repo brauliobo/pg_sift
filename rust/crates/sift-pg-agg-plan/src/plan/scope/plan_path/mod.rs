@@ -216,13 +216,12 @@ fn compile_walk(n: *mut sift_abi::PgNode, p: *mut CScopePlan) -> Result<bool, Si
                 return Ok(false);
             }
         }
-        for i in 0..list_len((pl.key_rel_group_exprs) as usize as u64)? {
-            if expr_eq(
-                n,
-                list_nth((pl.key_rel_group_exprs) as usize as u64, i)? as usize
-                    as *mut sift_abi::PgNode,
-            )? {
-                sift_rs_scope_plan_add_col(p, n, -6 - 1 - i * 8);
+        for (i, item) in
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(pl.key_rel_group_exprs.cast())
+                .enumerate()
+        {
+            if expr_eq(n, item)? {
+                sift_rs_scope_plan_add_col(p, n, -6 - 1 - (i as i32) * 8);
                 return Ok(false);
             }
         }
@@ -305,7 +304,7 @@ pub fn plan_fact_rinfo_clause(
     let in_sum = !pl.summary_index.is_null()
         && nodes::implied(
             list_make1(cl)?,
-            nodes::indexoptinfo_indexoid_fields(pl.summary_index.cast_mut().cast())?.3,
+            nodes::indexoptinfo_indexoid_fields(pl.summary_index.cast())?.3,
         )? != 0;
     if in_ix || in_sum {
         return Ok((ptr::null_mut(), true));
@@ -418,8 +417,8 @@ pub fn plan_pairs_groups_ok(p: *mut CScopePlan) -> Result<bool, SiftError> {
         }
         let r6 = scope_pg::planner_query(pl.root.cast())?;
         let tlist = scope_pg::query_shape(r6.0)?[3];
-        for i in 0..list_len((r6.2) as usize as u64)? {
-            let g = cat::sort_expression(list_nth((r6.2) as usize as u64, i)?, tlist)?;
+        for sgc in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(r6.2.cast()) {
+            let g = cat::sort_expression(sgc as usize as u64, tlist)?;
             if !key_var(p, g)?
                 && bms_is_member(pid, nodes::varnos(pl.root.cast(), g as usize as u64)?)?
             {
@@ -599,7 +598,7 @@ fn topk_order(p: *mut CScopePlan, sgc: u64) -> Result<bool, SiftError> {
     } else {
         exec::host_operation(
             exec::HostOperation::Scope,
-            pl.scope.cast_mut().cast(),
+            pl.scope.cast(),
             3,
             [(pl.irel) as usize as u64, col as u64],
         )?[0]
@@ -677,7 +676,7 @@ fn topk_fetch_key(p: *mut CScopePlan) -> Result<bool, SiftError> {
         if col > 0
             && exec::host_operation(
                 exec::HostOperation::Scope,
-                pl.ops.cast_mut().cast(),
+                pl.ops.cast(),
                 10,
                 [irel_oid, u64::from(pl.index.is_null()), col as u64, cls],
             )?[0]
@@ -697,15 +696,14 @@ fn topk_output(p: *mut CScopePlan, target: *mut sift_abi::PgNode) -> Result<bool
         let fid = scope_pg::relation_base(pl.fact.cast())?.0 as u32;
         let fact_oid = scope_pg::range_relation(rte_fetch(pl.root.cast(), fid)?)?.0;
         let exprs = nodes::pathtarget_exprs((target) as usize as u64)?;
-        let nexprs = list_len(exprs)?;
+        let exprs_iter = crate::plan::scope::pg_leaf::list_ptrs(exprs);
         let mut fetch = false;
         let mut dim_needed = vec![false; pl.ndim_rels.max(0) as usize];
         pl.scan_spec = FromZeros::new_zeroed();
         let _ = exec::set_aggspec_relid((&raw mut pl.scan_spec).cast(), relid)?;
         pl.scan_spec.is_table = pl.index.is_null();
-        pl.scan_spec.key = pg_alloc_typed::<CSiftAggCol>(nexprs.max(1) as usize, false)?;
-        for i in 0..nexprs {
-            let e = list_nth(exprs, i)?;
+        pl.scan_spec.key = pg_alloc_typed::<CSiftAggCol>(exprs_iter.len().max(1), false)?;
+        for e in exprs_iter {
             let is_key = key_var(p, u2p(e))?;
             let is_var = tag(e)? == 1;
             let col = if is_key || !is_var {
@@ -723,7 +721,7 @@ fn topk_output(p: *mut CScopePlan, target: *mut sift_abi::PgNode) -> Result<bool
                 && col >= 1
                 && exec::host_operation(
                     exec::HostOperation::Scope,
-                    pl.ops.cast_mut().cast(),
+                    pl.ops.cast(),
                     10,
                     [
                         relid,
@@ -774,7 +772,7 @@ fn topk_output(p: *mut CScopePlan, target: *mut sift_abi::PgNode) -> Result<bool
                 if fcol > 0
                     && exec::host_operation(
                         exec::HostOperation::Scope,
-                        pl.ops.cast_mut().cast(),
+                        pl.ops.cast(),
                         10,
                         [
                             relid,

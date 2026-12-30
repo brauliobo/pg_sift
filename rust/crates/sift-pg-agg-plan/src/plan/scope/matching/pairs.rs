@@ -136,8 +136,10 @@ pub fn joined_by_member(p: *const CScopePlan, fk: i16) -> Result<bool, SiftError
             let e0 = scope_pg::equivalence(ec, 0)?;
             let mems = e0[1];
             let mut extra = 0i32;
-            for j in 0..list_len(mems)? {
-                let em_relids = scope_pg::equivalence(list_nth(mems, j)?, 3)?[2];
+            let mems_iter = crate::plan::scope::pg_leaf::list_ptrs(mems);
+            let nmems = mems_iter.len() as i32;
+            for mem in mems_iter {
+                let em_relids = scope_pg::equivalence(mem, 3)?[2];
                 if pl.folded != 0 && bms_is_member(pl.folded as i32, em_relids)? {
                     extra += 1;
                 } else {
@@ -150,12 +152,12 @@ pub fn joined_by_member(p: *const CScopePlan, fk: i16) -> Result<bool, SiftError
                     }
                 }
             }
-            if (e0[0] & (2 | 4)) == 0 && (pl.route || list_len(mems)? - extra == 2) {
+            if (e0[0] & (2 | 4)) == 0 && (pl.route || nmems - extra == 2) {
                 let (mut has_fact, mut is_vars, mut has_folded, mut pairs_ty) =
                     (false, true, pl.folded_member_att == 0, 0u32);
-                for j in 0..list_len(mems)? {
-                    let em_expr = scope_pg::equivalence(list_nth(mems, j)?, 2)?[0] as usize
-                        as *mut sift_abi::PgNode;
+                for mem in crate::plan::scope::pg_leaf::list_ptrs(mems) {
+                    let em_expr =
+                        scope_pg::equivalence(mem, 2)?[0] as usize as *mut sift_abi::PgNode;
                     let v = nodes::plain_var(em_expr)?;
                     if v == 0 || !bms_is_empty(scope_pg::variable(v, 0)?[3])? {
                         is_vars = false;
@@ -390,9 +392,8 @@ pub fn match_covers(
         let c = copy_obj(nodes::restrict_info_fields(item)?.0)?;
         let _ = cat::change_vars(c, a0.0, b0.0)?;
         let mut found = false;
-        for j in 0..list_len(b0.1)? {
-            let rb = nodes::restrict_info_fields(list_nth(b0.1, j)?)?.0 as usize
-                as *mut sift_abi::PgNode;
+        for bitem in crate::plan::scope::pg_leaf::list_ptrs(b0.1) {
+            let rb = nodes::restrict_info_fields(bitem)?.0 as usize as *mut sift_abi::PgNode;
             if expr_eq(c as usize as *mut sift_abi::PgNode, rb)? {
                 found = true;
                 break;

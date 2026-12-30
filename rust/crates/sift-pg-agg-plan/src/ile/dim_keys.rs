@@ -546,11 +546,12 @@ fn find_tlist_expr(
     tl: *const PgList,
     e: *const sift_abi::PgNode,
 ) -> Result<Option<i32>, SiftError> {
-    for i in 0..list_len(tl.cast()) {
-        let te = list_nth(tl.cast(), i);
+    for (i, te) in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(tl.cast()) }.enumerate()
+    {
         let te_ex = pg_fields::target_expr(te.cast()).cast::<c_void>();
         if nodes_equal(te_ex.cast_const().cast(), e)? {
-            return Ok(Some(i + 1));
+            return Ok(Some(i as i32 + 1));
         }
     }
     Ok(None)
@@ -748,9 +749,11 @@ pub unsafe extern "C" fn sift_agg_dim_keys_filter(
             }
             let ex = &*x;
             let nd = ex.ndims.clamp(0, 16) as usize;
-            let np = list_len(custom_plans.cast());
-            for d in 0..(np.max(0) as usize).min(nd) {
-                let plan = list_nth(custom_plans.cast(), d as i32);
+            for (d, plan) in
+                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(custom_plans.cast())
+                    .take(nd)
+                    .enumerate()
+            {
                 let xd = &ex.dim[d];
                 if (xd.mode != SAGG_J_SEMI_EQUI && xd.mode != SAGG_J_INNER_EQUI) || xd.probed {
                     continue;

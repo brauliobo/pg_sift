@@ -48,10 +48,11 @@ pub unsafe fn sift_rs_scope_plan_add_col(
             let Some(plan) = p.as_mut() else {
                 return Ok(());
             };
-            let len = list_len((plan.scan_tlist) as usize as u64)?;
-            for i in 0..len {
-                let te = list_nth((plan.scan_tlist) as usize as u64, i)?;
-                let te_expr = nodes::target_entry_fields(te)?.0 as usize as *mut sift_abi::PgNode;
+            for te in
+                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(plan.scan_tlist.cast())
+            {
+                let te_expr = nodes::target_entry_fields(te as usize as u64)?.0 as usize
+                    as *mut sift_abi::PgNode;
                 if expr_eq(te_expr, e)? {
                     return Ok(());
                 }
@@ -83,15 +84,18 @@ pub unsafe fn sift_rs_scope_plan_order_target_plan(
             if ncols == 0 {
                 return Ok(());
             }
-            let nt = list_len((target_exprs.cast_mut()) as usize as u64)?.max(0) as usize;
-            let mut tmatches = vec![-1i32; nt];
-            for (ti, tm) in tmatches.iter_mut().enumerate() {
-                let e = list_nth((target_exprs.cast_mut()) as usize as u64, ti as c_int)? as usize
-                    as *mut sift_abi::PgNode;
-                for i in 0..ncols {
-                    let te = list_nth((plan.scan_tlist) as usize as u64, i as c_int)?;
+            let target_iter =
+                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(target_exprs.cast());
+            let mut tmatches = vec![-1i32; target_iter.len()];
+            for (tm, e) in tmatches.iter_mut().zip(target_iter) {
+                for (i, te) in
+                    sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(plan.scan_tlist.cast())
+                        .take(ncols)
+                        .enumerate()
+                {
                     if expr_eq(
-                        nodes::target_entry_fields(te)?.0 as usize as *mut sift_abi::PgNode,
+                        nodes::target_entry_fields(te as usize as u64)?.0 as usize
+                            as *mut sift_abi::PgNode,
                         e,
                     )? {
                         *tm = i as i32;
@@ -507,16 +511,14 @@ impl ScopePlanHost for DirectUpperHost {
     fn compile_partitioned(&mut self, mode: ScopeCompileMode) -> bool {
         let leaves =
             unsafe { sift_agg_live_leaves(self.root, (*self.plan).fact.cast_const().cast()) };
-        let nleaves = list_len((leaves) as usize as u64).unwrap_or(0);
+        let leaves_iter =
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(leaves.cast()) };
+        let nleaves = leaves_iter.len() as i32;
         let mut parts = 0u64;
-        let mut part_ptrs: Vec<*mut CScopePlan> = Vec::with_capacity(nleaves.max(0) as usize);
+        let mut part_ptrs: Vec<*mut CScopePlan> = Vec::with_capacity(leaves_iter.len());
         let mut first_part: *const CScopePlan = ptr::null();
         let mut ok = true;
-        for i in 0..nleaves {
-            let Ok(leaf) = list_nth((leaves) as usize as u64, i) else {
-                ok = false;
-                break;
-            };
+        for leaf in leaves_iter {
             let Ok(part) = pg_alloc_typed::<CScopePlan>(1, false) else {
                 ok = false;
                 break;
@@ -524,7 +526,7 @@ impl ScopePlanHost for DirectUpperHost {
             part_ptrs.push(part);
             unsafe {
                 sift_pg_base::guard::copy_opt(self.plan, part, 1);
-                (*part).leaf = u2p(leaf);
+                (*part).leaf = leaf.cast();
             }
             if !unsafe { compile_relation_direct(part, first_part, self.extra, self.out, mode) }
                 || !key_count_ok(part, nleaves).unwrap_or(false)

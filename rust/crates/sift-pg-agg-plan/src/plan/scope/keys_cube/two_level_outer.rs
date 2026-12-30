@@ -90,7 +90,7 @@ fn pf_bin_cuts(p: *const CScopePlan, vidx: u8) -> Result<Option<[f64; 2]>, SiftE
         return Ok(None);
     }
     let raw_vleaf = pl.layout.list_cubes[gi].val_leaf[usize::from(vidx)];
-    let ci = cat::tail::schema_col(p.cast_mut().cast(), 0, u64::from(raw_vleaf))?;
+    let ci = cat::tail::schema_col(p.cast(), 0, u64::from(raw_vleaf))?;
     if !pl.summary.is_null() && ci[2] != 0 {
         let val_path = unsafe { crate::guard::cstr_or_empty(addr_ptr(ci[2])) };
         let mut opts = SiftScopeOptionsC {
@@ -204,14 +204,14 @@ fn match_pf_bin_pred(
         if be.1 != 0 {
             return Ok(None);
         }
-        let n = list_len(be.0)?;
-        if n == 0 {
+        let args = crate::plan::scope::pg_leaf::list_ptrs(be.0);
+        if args.len() == 0 {
             return Ok(None);
         }
         let mut cur_v: Option<u8> = None;
         let mut mask = 0x1Fu8;
-        for i in 0..n {
-            let Some((v, m)) = match_pf_bin_pred(p, list_nth(be.0, i)?, sub_rti, cols)? else {
+        for arg in args {
+            let Some((v, m)) = match_pf_bin_pred(p, arg, sub_rti, cols)? else {
                 return Ok(None);
             };
             if let Some(prev) = cur_v {

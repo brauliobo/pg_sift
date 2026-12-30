@@ -35,8 +35,7 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    bms_add, expr_eq, expr_type_mod_coll, guc_snapshot, list_len, list_nth, list_nth_int, p2u,
-    pg_alloc_typed, u2p,
+    bms_add, expr_eq, expr_type_mod_coll, guc_snapshot, list_len, p2u, pg_alloc_typed, u2p,
 };
 use crate::plan::scope::plan_driver::{
     sift_rs_scope_plan_add_col, sift_rs_scope_plan_order_target_plan,
@@ -222,7 +221,15 @@ pub unsafe fn sift_rs_scope_plan_compile_agg(
                         g.arg = plain_agg_col(m, OID_INT8, 0);
                         g.fclause = bmask + 1;
                     } else if distinct_count(p, a, &mut g)?
-                        || distinct_member_phv(p, a, single_arg, aggfilter, has_distinct, restype, &mut g)?
+                        || distinct_member_phv(
+                            p,
+                            a,
+                            single_arg,
+                            aggfilter,
+                            has_distinct,
+                            restype,
+                            &mut g,
+                        )?
                     {
                     } else if !aggfilter.is_null() {
                         let kr1 = tail::unfiltered_aggregate_kind(a)?;
@@ -347,28 +354,31 @@ pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
             if !compile_periods(p)? {
                 return Ok(());
             }
-            let nlo = list_len((plan.lo_strats) as usize as u64)?;
-            let nhi = list_len((plan.hi_strats) as usize as u64)?;
-            plan.spec.nlo = nlo;
-            plan.spec.nhi = nhi;
-            let total = (nlo + nhi).max(0) as usize;
-            if total > 0 {
-                let buf = pg_alloc_typed::<c_int>(total, false)?;
-                let dst = opt_slice_mut(buf, total);
-                for i in 0..nlo as usize {
-                    dst[i] = list_nth_int((plan.lo_strats) as usize as u64, i as c_int)?;
-                }
-                for i in 0..nhi as usize {
-                    dst[nlo as usize + i] =
-                        list_nth_int((plan.hi_strats) as usize as u64, i as c_int)?;
-                }
-                plan.spec.bound_strat = buf;
-            }
-            plan.spec.ranged = nlo > 0 || nhi > 0;
+            fill_bound_strats(plan)?;
             ok = true;
             Ok(())
         })();
         ok
+    }
+}
+pub(crate) unsafe fn fill_bound_strats(plan: &mut CScopePlan) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let lo_iter = sift_pg_base::pg::ast::list_iter_int(plan.lo_strats.cast());
+        let hi_iter = sift_pg_base::pg::ast::list_iter_int(plan.hi_strats.cast());
+        let (nlo, nhi) = (lo_iter.len() as c_int, hi_iter.len() as c_int);
+        plan.spec.nlo = nlo;
+        plan.spec.nhi = nhi;
+        let total = (nlo + nhi).max(0) as usize;
+        if total > 0 {
+            let buf = pg_alloc_typed::<c_int>(total, false)?;
+            let dst = opt_slice_mut(buf, total);
+            for (slot, val) in dst.iter_mut().zip(lo_iter.chain(hi_iter)) {
+                *slot = val;
+            }
+            plan.spec.bound_strat = buf;
+        }
+        plan.spec.ranged = nlo > 0 || nhi > 0;
+        Ok(())
     }
 }
 unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
@@ -381,15 +391,20 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
             let mut grouped = false;
             let r6 = scope_pg::planner_query(plan.root.cast())?;
             let tlist_ptr: *mut sift_abi::PgNode = u2p(scope_pg::query_shape(r6.0)?[3]);
-            let ng = crate::plan::pb::list_len(r6.2.cast());
-            let nkr = crate::plan::pb::list_len(plan.key_rel_group_exprs.cast());
-            for gi in 0..ng {
-                let sgc = crate::plan::pb::list_nth(r6.2.cast(), gi);
+            let kr_iter = sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
+                plan.key_rel_group_exprs.cast(),
+            );
+            let nkr = kr_iter.len() as c_int;
+            for sgc in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(r6.2.cast()) {
                 let g = crate::plan::host::pg::sort_expression(sgc, tlist_ptr)?;
                 let mut kr_idx = -1;
-                for ki in 0..nkr {
-                    if expr_eq(g, crate::plan::pb::list_nth(plan.key_rel_group_exprs.cast(), ki))? {
-                        kr_idx = ki;
+                for (ki, ke) in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
+                    plan.key_rel_group_exprs.cast(),
+                )
+                .enumerate()
+                {
+                    if expr_eq(g, ke)? {
+                        kr_idx = ki as c_int;
                         break;
                     }
                 }
@@ -453,8 +468,7 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
             if nkr > 0 {
                 let kgs = pg_alloc_typed::<CScopeKeyGroup>(nkr as usize, false)?;
                 let dst = opt_slice_mut(kgs, nkr.max(0) as usize);
-                for (i, slot) in dst.iter_mut().enumerate() {
-                    let ke = crate::plan::pb::list_nth(plan.key_rel_group_exprs.cast(), i as c_int);
+                for (slot, ke) in dst.iter_mut().zip(kr_iter) {
                     let (ty, _, coll) = expr_type_mod_coll(p2u(ke))?;
                     *slot = CScopeKeyGroup { r#type: ty, coll };
                 }
@@ -484,14 +498,14 @@ unsafe fn compile_band_period_gsets(
     tlist_ptr: *mut sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
     let plan = unsafe { &mut *p };
-    let ngsets = list_len(gsets)?;
-    if ngsets != 2 && ngsets != 3 {
+    let gsets_iter = crate::plan::scope::pg_leaf::list_ptrs(gsets);
+    let ngsets = gsets_iter.len();
+    if !matches!(ngsets, 2 | 3) {
         return Ok(false);
     }
     let mut band_ref = 0i32;
     let mut period_refs = sift_host::StackVec::<i32, 32>::new();
-    for gi in 0..crate::plan::pb::list_len(proc_gc.cast()) {
-        let sgc = crate::plan::pb::list_nth(proc_gc.cast(), gi);
+    for sgc in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(proc_gc.cast()) } {
         let g = crate::plan::host::pg::sort_expression(sgc, tlist_ptr)?;
         let sref = crate::plan::pb::backend::query::tail::sgc_info(sgc).sort_ref as i32;
         let g_base = unwrap_phv(g);
@@ -512,13 +526,9 @@ unsafe fn compile_band_period_gsets(
     period_refs.sort_unstable();
     let (mut has_band_period, mut has_period, mut has_empty) = (false, false, false);
     let mut refs = Vec::new();
-    for i in 0..ngsets {
-        let set = list_nth(gsets, i)?;
-        let slen = list_len(set)?;
+    for set in gsets_iter {
         refs.clear();
-        for j in 0..slen {
-            refs.push(list_nth_int(set, j)?);
-        }
+        refs.extend(crate::plan::scope::pg_leaf::list_ints(set));
         refs.sort_unstable();
         refs.dedup();
         if refs.is_empty() {
@@ -539,33 +549,30 @@ unsafe fn compile_band_period_gsets(
             return Ok(false);
         }
     }
-    let flags = if band_ref != 0
-        && period_refs.is_empty()
-        && ngsets == 2
-        && has_band_period
-        && has_empty
-    {
-        SCOPE_GSET_BAND_ROLLUP | SCOPE_GSET_GRAND_TOTAL
-    } else if band_ref != 0
-        && !period_refs.is_empty()
-        && ngsets == 2
-        && has_band_period
-        && has_period
-    {
-        SCOPE_GSET_BAND_ROLLUP
-    } else if band_ref != 0
-        && !period_refs.is_empty()
-        && ngsets == 3
-        && has_band_period
-        && has_period
-        && has_empty
-    {
-        SCOPE_GSET_BAND_ROLLUP | SCOPE_GSET_GRAND_TOTAL
-    } else if band_ref == 0 && !period_refs.is_empty() && ngsets == 2 && has_period && has_empty {
-        SCOPE_GSET_GRAND_TOTAL
-    } else {
-        return Ok(false);
-    };
+    let flags =
+        if band_ref != 0 && period_refs.is_empty() && ngsets == 2 && has_band_period && has_empty {
+            SCOPE_GSET_BAND_ROLLUP | SCOPE_GSET_GRAND_TOTAL
+        } else if band_ref != 0
+            && !period_refs.is_empty()
+            && ngsets == 2
+            && has_band_period
+            && has_period
+        {
+            SCOPE_GSET_BAND_ROLLUP
+        } else if band_ref != 0
+            && !period_refs.is_empty()
+            && ngsets == 3
+            && has_band_period
+            && has_period
+            && has_empty
+        {
+            SCOPE_GSET_BAND_ROLLUP | SCOPE_GSET_GRAND_TOTAL
+        } else if band_ref == 0 && !period_refs.is_empty() && ngsets == 2 && has_period && has_empty
+        {
+            SCOPE_GSET_GRAND_TOTAL
+        } else {
+            return Ok(false);
+        };
     plan.spec.gset_flags = flags;
     Ok(true)
 }

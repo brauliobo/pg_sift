@@ -8,8 +8,8 @@ use crate::plan::abi::star::{
 use crate::plan::bridge::support::{host_alloc_in, host_free_ptr, host_realloc_ptr};
 use crate::plan::consts::{MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE, SSC_INT};
 use crate::plan::star::dense::{
-    arena_grown_of, sift_star_dense_finish, sift_star_dense_free, sift_star_dense_next,
-    sift_star_dense_put, sift_star_dense_reserve,
+    arena_grown_of, sift_star_dense_finish, sift_star_dense_free, sift_star_dense_put,
+    sift_star_dense_reserve, star_dense_slots,
 };
 use crate::plan::star::push::sift_star_keep_exact;
 use core::ffi::c_int;
@@ -305,18 +305,14 @@ fn leave_dense(d: &mut CSiftStarDim) -> bool {
         let mut h: CSiftStarDim = FromZeros::new_zeroed();
         sift_star_dim_init(&raw mut h, &d.shape);
         h.dense = false;
-        let mut cap = 64u32;
-        while cap < d.nrows && cap <= u32::MAX / 2 {
-            cap *= 2;
-        }
+        let cap = d.nrows.clamp(64, 1u32 << 31).next_power_of_two();
         let hash_slots = table_bytes(&h.shape, cap, d.nrows, 0, 0);
         let (hash_total, overlap) = (hash_slots + d.arena_cap, old_bytes + hash_slots);
         if hash_total > limit || overlap > limit {
             return false;
         }
         grow_to(&mut h, cap);
-        let mut s = sift_star_dense_next(d, 0);
-        while s < u64::from(d.dcap) {
+        for s in star_dense_slots(d) {
             let i = h.nrows as usize;
             h.nrows += 1;
             *h.null[0].add(i) = 0;
@@ -337,7 +333,6 @@ fn leave_dense(d: &mut CSiftStarDim) -> bool {
                     };
                 }
             }
-            s = sift_star_dense_next(d, s + 1);
         }
         h.arena = d.arena;
         h.arena_used = d.arena_used;
@@ -418,10 +413,7 @@ fn range_index(d: &mut CSiftStarDim) {
         });
         let nrng = ps.len() as u32;
         d.nrng = nrng;
-        let mut rng_size = 1u32;
-        while rng_size < nrng {
-            rng_size *= 2;
-        }
+        let rng_size = nrng.max(1).next_power_of_two();
         d.rng_size = rng_size;
         let n_alloc = (nrng as usize).max(1);
         d.rng_ord = host_alloc_in(ptr::null_mut(), n_alloc * 4, false).cast();
@@ -452,7 +444,7 @@ fn key_index_room_n(d: &mut CSiftStarDim, need_rows: u32, rehash_n: u32) {
         if !d.head.is_null() && u64::from(d.ht_cap) >= min_cap {
             return;
         }
-        let mut cap = if d.head.is_null() {
+        let cap = if d.head.is_null() {
             let hint = u64::from(d.cap.max(need_rows)).saturating_mul(2);
             let mut c = hint.next_power_of_two().max(16);
             let limit = d.shape.budget.min(MAX_ALLOC_SIZE);
@@ -465,10 +457,8 @@ fn key_index_room_n(d: &mut CSiftStarDim, need_rows: u32, rehash_n: u32) {
             c
         } else {
             (u64::from(d.ht_cap) * 2).max(16)
-        };
-        while cap < min_cap {
-            cap *= 2;
         }
+        .max(min_cap.next_power_of_two());
         host_free_ptr(d.head);
         d.head = ptr::null_mut();
         d.ht_cap = cap as u32;
@@ -677,17 +667,17 @@ pub unsafe fn sift_rs_star_dim_finish(
             d.finished = true;
             return SiftStatus::Ok;
         }
-        let mut ht_cap = 16u32;
-        while ht_cap < 2 * d.nrows {
-            ht_cap *= 2;
-        }
+        let ht_cap = (2 * d.nrows).max(16).next_power_of_two();
         d.ht_cap = ht_cap;
         d.head = host_alloc_in(ptr::null_mut(), (ht_cap as usize) * 4, true).cast();
         d.next = host_alloc_in(ptr::null_mut(), (d.nrows as usize).max(1) * 4, true).cast();
         let (mask, mut inserted) = (ht_cap - 1, 0u32);
         for i in (0..d.nrows).rev() {
             if (i & 1023) == 0 && sift_host_interrupt_pending() {
-                crate::try_status!(sift_host_check_interrupts(err));
+                let st = sift_host_check_interrupts(err);
+                if st != SiftStatus::Ok {
+                    return st;
+                }
             }
             if star_row_null_key(d, i) {
                 continue;

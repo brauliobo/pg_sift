@@ -40,7 +40,7 @@ fn setup_columns(sh: *mut sift_abi::PgNode, ptr: *mut RustHybState) -> Result<()
         let (tlist, is_table, store_index, tsch_att_first, scanrelid) = {
             let st = &*ptr;
             (
-                st.scan_tlist as usize as *mut sift_abi::PgList,
+                st.scan_tlist.cast::<sift_abi::PgList>(),
                 st.is_table,
                 st.store_index as usize as *mut sift_abi::PgNode,
                 st.tsch_att_first,
@@ -231,11 +231,7 @@ fn keep_row(
             } else {
                 0
             };
-            (
-                (*ptr).cols.len(),
-                (*ptr).chunk_cxt as usize as *mut sift_abi::PgNode,
-                vb,
-            )
+            ((*ptr).cols.len(), (*ptr).chunk_cxt, vb)
         };
         let Some(va) = (*ptr).chunk_buf.push(key, sc, nh, ncols, vbytes, budget) else {
             return Ok(());
@@ -278,10 +274,7 @@ fn row_sink(sh: *mut sift_abi::PgNode, b_ptr: *mut sift_abi::PgNode) -> Result<(
         if sel_kind == Some(GSEL_EMPTY) {
             return Ok(());
         }
-        let (fetch_heap, chunk_cxt) = (
-            (*ptr).fetch_heap,
-            (*ptr).chunk_cxt as usize as *mut sift_abi::PgNode,
-        );
+        let (fetch_heap, chunk_cxt) = ((*ptr).fetch_heap, (*ptr).chunk_cxt);
         let views = b.cols.cast::<CColView>();
         if sel_kind == Some(GSEL_SPARSE_SEL) {
             let used = crate::plan::host::pg::allocated(chunk_cxt, 0)? as usize;
@@ -323,13 +316,13 @@ fn or_sink_scan(sh: *mut sift_abi::PgNode, b_ptr: *mut sift_abi::PgNode) -> Resu
         let ptr = hyb_state_ptr(sh)?;
         let b = &*b_ptr.cast::<CSiftHybridBatch>();
         let (slot, chunk_cxt, covered, exact_quals, heap, heapslot, or_rows, out_tid_ptr, ncols) = (
-            (*ptr).scan_slot as usize as *mut sift_abi::PgNode,
-            (*ptr).chunk_cxt as usize as *mut sift_abi::PgNode,
+            (*ptr).scan_slot,
+            (*ptr).chunk_cxt,
             (*ptr).covered,
             (*ptr).exact_quals,
             (*ptr).heap as usize as *mut sift_abi::PgNode,
-            (*ptr).heapslot as usize as *mut sift_abi::PgNode,
-            (*ptr).or_rows as usize as *mut sift_abi::PgNode,
+            (*ptr).heapslot,
+            (*ptr).or_rows,
             (*ptr).out_tid_ptr,
             (*ptr).cols.len(),
         );
@@ -444,7 +437,7 @@ fn fill_chunk(
         let (chunk_cxt, run, plan, scored, rank, k) = {
             (*ptr).chunk_buf.reset(rows_budget, false);
             (
-                (*ptr).chunk_cxt as usize as *mut sift_abi::PgNode,
+                (*ptr).chunk_cxt,
                 (*ptr).run,
                 (*ptr).plan,
                 (*ptr).scored,

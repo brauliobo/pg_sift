@@ -193,8 +193,9 @@ pub unsafe fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> Result<b
             return Ok(true);
         }
         let (mut attno, mut vartype, mut ok) = (0i32, 0u32, true);
-        for i in 0..vlen {
-            let clause = list_nth(spec.vqual.cast(), i)?;
+        for clause in
+            crate::plan::unnest::host::list_ptrs(spec.vqual.cast()).take(vlen.max(0) as usize)
+        {
             if spec.naggs == 0 && vqual_absent_leaf_inner(clause.cast())? >= 0 {
                 continue;
             }
@@ -334,10 +335,10 @@ pub unsafe fn cells_may_raise_inner(spec_ptr: *const CSiftAggSpec) -> Result<boo
         }
         if !spec.ext.is_null() {
             let jexpr = (*spec.ext).jexpr;
-            for i in 0..list_len(jexpr.cast())? {
+            for (i, je) in crate::plan::unnest::host::list_ptrs(jexpr.cast()).enumerate() {
                 if month_expr_jexpr_inner(
                     spec_ptr,
-                    i,
+                    i as c_int,
                     rdim,
                     true,
                     ptr::null_mut(),
@@ -347,7 +348,7 @@ pub unsafe fn cells_may_raise_inner(spec_ptr: *const CSiftAggSpec) -> Result<boo
                 )? {
                     continue;
                 }
-                if !cells_pgexpr_ok_inner(list_nth(jexpr.cast(), i)?)? {
+                if !cells_pgexpr_ok_inner(je)? {
                     return Ok(true);
                 }
             }
@@ -502,12 +503,8 @@ pub unsafe fn elem_cells_ok_f2_inner(
             }
         }
         if ok && !spec.ext.is_null() {
-            for j in 0..list_len((*spec.ext).jexpr.cast())? as usize {
-                if !jexpr_ok[j] {
-                    ok = false;
-                    break;
-                }
-            }
+            let n = crate::plan::unnest::host::list_ptrs((*spec.ext).jexpr.cast()).len();
+            ok = jexpr_ok[..n].iter().all(|&b| b);
         }
         if ok && allow_month && !spec.ext.is_null() {
             let resid = (*spec.ext).resid;

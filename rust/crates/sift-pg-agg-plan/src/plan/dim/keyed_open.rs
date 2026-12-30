@@ -58,10 +58,10 @@ fn custom_type_walk(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
 fn heap_btree_meta(
     heap: *mut HostRel,
     btree: *mut sift_abi::PgNode,
-) -> Result<ca::Predicate, SiftError> {
+) -> Result<(ca::Predicate, CRelFileLocator, CRelFileLocator), SiftError> {
     let (mut loc_h, mut loc_b) = (CRelFileLocator::default(), CRelFileLocator::default());
     let ha = sift_pg_base::req!(ca::Predicate; oid0: 2, arg0: heap.cast(), arg1: btree, arg4: (&raw mut loc_h).cast(), arg5: (&raw mut loc_b).cast()).run()?;
-    Ok(ha)
+    Ok((ha, loc_h, loc_b))
 }
 fn keyed_is_type_sensitive(
     inner: *mut sift_abi::PgNode,
@@ -72,7 +72,7 @@ fn keyed_is_type_sensitive(
     let scan_ps = ia.outer;
     let sa = snapshot::plan_state(scan_ps, false)?;
     let scan_plan = sa.plan;
-    let ha = heap_btree_meta(heap, btree)?;
+    let (ha, _, _) = heap_btree_meta(heap, btree)?;
     let (natts, desc, pred) = (ha.index0, ha.arg3, ha.arg2);
     for i in 0..natts {
         let aa = ca::Attr {
@@ -192,7 +192,7 @@ fn keyed_shape(
     }
     let heap = sb.relation;
     let btree = sb.child_or_index;
-    let ha = heap_btree_meta(heap.cast(), btree)?;
+    let (ha, _, _) = heap_btree_meta(heap.cast(), btree)?;
     if !ha.flag0 || dimcache_unstable(ha.arg2)? {
         return Ok(None);
     }
@@ -218,8 +218,7 @@ fn keyed_open_inner(ps: *mut sift_abi::PgNode, k: &mut RsKeyedDim) -> Result<boo
         let sig = CStr::from_ptr(id_a.identity.cast::<c_char>())
             .to_string_lossy()
             .into_owned();
-        let (mut loc_h, mut loc_b) = (CRelFileLocator::default(), CRelFileLocator::default());
-        let ha = sift_pg_base::req!(ca::Predicate; oid0: 2, arg0: heap, arg1: btree, arg4: (&raw mut loc_h).cast(), arg5: (&raw mut loc_b).cast()).run()?;
+        let (ha, loc_h, loc_b) = heap_btree_meta(heap.cast(), btree)?;
         if shm_attach(true)?
             && let Some((se, st)) = shm_epochs()
         {

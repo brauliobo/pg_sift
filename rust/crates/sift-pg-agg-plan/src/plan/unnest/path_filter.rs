@@ -604,13 +604,12 @@ unsafe fn string_parts(
 ) -> Result<*mut sift_abi::PgList, SiftError> {
     let mut astext = false;
     let mt = unsafe { unnest_member_type_inner(c.p, c.rte, ptr::null(), &mut astext)? };
-    let n = list_len(strings.cast())?;
-    if strings.is_null() || n as usize > SIFT_AGG_XPARTS || mt != TEXTOID || astext {
+    let strings_iter = crate::plan::unnest::host::list_ptrs(strings.cast());
+    if strings.is_null() || strings_iter.len() > SIFT_AGG_XPARTS || mt != TEXTOID || astext {
         return Ok(ptr::null_mut());
     }
     let mut preds = ptr::null_mut();
-    for i in 0..n {
-        let s = list_nth(strings.cast(), i)?;
+    for s in strings_iter {
         preds = lappend(
             preds,
             unnest_cmp_pred_inner(0, TEXTOID, SCMP_EQ, (s) as usize as u64)?,
@@ -632,14 +631,15 @@ unsafe fn int_parts(
     unsafe {
         let mut astext = false;
         let typ = unnest_member_type_inner(c.p, c.rte, ptr::null(), &mut astext)?;
-        let n = list_len(ints.cast())?;
-        if n as usize > SIFT_AGG_XPARTS {
+        let ints_iter = crate::plan::unnest::host::list_ptrs(ints.cast());
+        let n = ints_iter.len() as i32;
+        if ints_iter.len() > SIFT_AGG_XPARTS {
             return Ok(ptr::null_mut());
         }
         let mut raw = [0i64; SIFT_AGG_XPARTS];
         let mut valid = [0i64; SIFT_AGG_XPARTS];
-        for i in 0..n as usize {
-            raw[i] = node_inspect(list_nth(ints.cast(), i as i32)?)?.u64s[0] as i64;
+        for (i, item) in ints_iter.enumerate() {
+            raw[i] = node_inspect(item)?.u64s[0] as i64;
         }
         let nv = sift_rs_un_path_validate_ints(
             raw.as_ptr(),
@@ -747,12 +747,11 @@ pub unsafe extern "C" fn sift_agg_unnest_path_bounds(
     pg_call_ret(ptr::null_mut(), || unsafe {
         let x = &*x_ptr;
         let mut bounds = ptr::null_mut();
-        for i in 0..list_len(x.test_quals.cast())? {
-            let test = list_nth(x.test_quals.cast(), i)?;
+        for (i, test) in crate::plan::unnest::host::list_ptrs(x.test_quals.cast()).enumerate() {
             if !list_nth(test.cast(), 1)?.is_null() {
                 collect_path_bound(
                     list_nth(test.cast(), 0)?.cast(),
-                    x.test[i as usize].stream,
+                    x.test[i].stream,
                     &mut bounds,
                 )?;
             }

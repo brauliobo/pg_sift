@@ -16,8 +16,8 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_VAR as TAG_VAR, requests,
 };
 use crate::plan::unnest::host::{
-    lappend, list_len, list_make1, list_nth, list_nth_int, make_bool_expr, mcxt_alloc,
-    mcxt_repalloc, node_inspect, rs_own,
+    lappend, list_len, list_make1, list_nth, make_bool_expr, mcxt_alloc, mcxt_repalloc,
+    node_inspect, rs_own,
 };
 use crate::plan::unnest::host_plan::{pgexpr_eval, pgexpr_info, pgexpr_open, throw_errdata};
 use crate::plan::unnest::test_dim_exec::{
@@ -93,23 +93,24 @@ unsafe fn elem_eval_open_exec(
 ) -> Result<*mut SiftAggElemEval, SiftError> {
     unsafe {
         let ee = mcxt_alloc(cx, size_of::<SiftAggElemEval>(), true)?.cast::<SiftAggElemEval>();
-        let nsteps = list_len(quals.cast())?;
+        let quals_iter = crate::plan::unnest::host::list_ptrs(quals.cast());
+        let nsteps = quals_iter.len() as c_int;
         (*ee).cx = cx;
         (*ee).nsteps = nsteps;
         (*ee).step = mcxt_alloc(cx, (nsteps.max(1) as usize) * size_of::<ElemStep>(), true)?.cast();
         let mut max_nvec = 0;
-        for k in 0..nsteps {
-            let q = list_nth(quals.cast(), k)?;
-            let st = &mut *(*ee).step.add(k as usize);
+        for (k, q) in quals_iter.enumerate() {
+            let st = &mut *(*ee).step.add(k);
             let qn = node_inspect(q)?;
             if qn.tag == TAG_LIST {
                 let ints = list_nth(q.cast(), 1)?;
-                let nin = list_len(ints.cast())? / 2;
+                let mut ints_iter = crate::plan::unnest::host::list_ints(ints.cast());
+                let nin = (ints_iter.len() / 2) as c_int;
                 let mut pin = [CSiftAggPgIn::default(); SIFT_AGG_MAX_COLS];
                 for i in 0..nin as usize {
-                    st.pcol[i] = list_nth_int(ints.cast(), (2 * i) as i32)?;
+                    st.pcol[i] = ints_iter.next().unwrap_or(0);
                     pin[i] = CSiftAggPgIn {
-                        typid: list_nth_int(ints.cast(), (2 * i + 1) as i32)? as u32,
+                        typid: ints_iter.next().unwrap_or(0) as u32,
                         scale: 0,
                     };
                 }
@@ -201,24 +202,16 @@ pub unsafe extern "C" fn sift_agg_elem_eval_where_mask(
                 if !st.pg.is_null() {
                     return Ok(false);
                 }
-                let mut p = 0usize;
-                while p < st.clause.npred as usize {
-                    let group = st.clause.pred[p].group;
+                for grp in st.clause.pred[..st.clause.npred as usize]
+                    .chunk_by(|a, b| a.group != 0 && a.group == b.group)
+                {
                     let mut gmask = 0u8;
-                    loop {
-                        let pr = &st.clause.pred[p];
+                    for pr in grp {
                         let mut pmask = 0u8;
                         if st.ecol[pr.vec as usize] != col || !pm_fn(pr, ctx, &mut pmask) {
                             return Ok(false);
                         }
                         gmask |= pmask;
-                        p += 1;
-                        if !(group != 0
-                            && p < st.clause.npred as usize
-                            && st.clause.pred[p].group == group)
-                        {
-                            break;
-                        }
                     }
                     cmask &= gmask;
                 }
@@ -417,9 +410,7 @@ pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
         (*t).x = x;
         (*t).rs_buf = sift_rs_un_row_tests_buf_new();
         let _ = rs_own(cx, (*t).rs_buf.cast(), sift_rs_un_row_tests_buf_drop)?;
-        let n_tq = list_len((*x).test_quals.cast())?;
-        for k in 0..n_tq as usize {
-            let tq = list_nth((*x).test_quals.cast(), k as i32)?;
+        for (k, tq) in crate::plan::unnest::host::list_ptrs((*x).test_quals.cast()).enumerate() {
             let parts = list_nth(tq.cast(), 0)?;
             for quals in crate::plan::unnest::host::list_ptrs(parts.cast()) {
                 let idx = (*t).nparts[k] as usize;
@@ -740,10 +731,9 @@ pub unsafe extern "C" fn sift_agg_ext_required_elems(
             eqs = part_equalities(x.elem_where.cast(), eqs)?;
             *calls = !eqs.is_null();
         }
-        for k in 0..list_len(x.test_quals.cast())? {
-            let tq = list_nth(x.test_quals.cast(), k)?;
+        for (k, tq) in crate::plan::unnest::host::list_ptrs(x.test_quals.cast()).enumerate() {
             let n = list_len(eqs.cast())?;
-            if x.test[k as usize].stream == s && test_required(x, k)? {
+            if x.test[k].stream == s && test_required(x, k as c_int)? {
                 let parts = list_nth(tq.cast(), 0)?;
                 for item in crate::plan::unnest::host::list_ptrs(parts.cast()) {
                     eqs = part_equalities(item.cast(), eqs)?;

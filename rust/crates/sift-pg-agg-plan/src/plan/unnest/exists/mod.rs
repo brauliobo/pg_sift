@@ -29,8 +29,8 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host::{
     bms_is_empty, cb_finish, get_commutator, get_negator, lappend, list_len, list_make1,
-    list_make2, list_member_ptr, list_nth, list_nth_int, make_ands_explicit, make_ands_implicit,
-    mcxt_alloc, mcxt_current, mutator_recurse, node_children, node_inspect, pg_copy, pg_equal,
+    list_make2, list_member_ptr, list_nth, make_ands_explicit, make_ands_implicit, mcxt_alloc,
+    mcxt_current, mutator_recurse, node_children, node_inspect, pg_copy, pg_equal,
 };
 use crate::plan::unnest::host_plan::{agg_plan_view, safety_flag};
 use crate::plan::unnest::jsonb::unnest_exists_rte_inner;
@@ -92,7 +92,7 @@ impl TestStreams {
 pub fn sub_rel(
     sub: *const sift_abi::HostPlannerInfo,
 ) -> Result<*mut sift_abi::HostRelOptInfo, SiftError> {
-    let sz = crate::plan::unnest::host::planner_info(sub.cast_mut().cast())?.i32s[0];
+    let sz = crate::plan::unnest::host::planner_info(sub.cast())?.i32s[0];
     let mut one: *mut u8 = core::ptr::null_mut();
     for r in 1..sz {
         let rel = crate::plan::unnest::host::planner_rel(sub.cast_mut().cast(), 0, r)?.arg0;
@@ -123,7 +123,7 @@ fn exists_subplan(
     {
         return Ok(ptr::null());
     }
-    let subroots = crate::plan::unnest::host::planner_info(root.cast_mut().cast())?.arg1;
+    let subroots = crate::plan::unnest::host::planner_info(root.cast())?.arg1;
     let sub = list_nth(subroots.cast(), sp.i32s[2] - 1)?;
     *sub_out = sub.cast();
     let mut spr = requests::PlannerInfo::default();
@@ -525,8 +525,7 @@ fn test_first(
     } else {
         test_first(root, list_nth(args.cast(), 0)?.cast(), test_dims)?
     };
-    for i in 1..list_len(args.cast())? {
-        let a = list_nth(args.cast(), i)?;
+    for a in crate::plan::unnest::host::list_ptrs(args.cast()).skip(1) {
         let mut one = CSiftAggElemRte::default();
         let mut r2 = false;
         let arm_ok = !crate::plan::unnest::host::contain_subplans(a.cast())?
@@ -716,16 +715,17 @@ fn cmp_op_of(opno: u32, op_out: &mut c_int) -> Result<bool, SiftError> {
     let mut os = [0i32; 16];
     let mut ns = [0i32; 16];
     let l1 = crate::plan::host::inlines::sift_op_strategies(u64::from(opno))?;
-    let no = (list_len(l1.cast())? as usize).min(16);
-    for i in 0..no {
-        os[i] = list_nth_int(l1.cast(), i as i32)?;
+    let mut no = 0usize;
+    for s in crate::plan::unnest::host::list_ints(l1.cast()).take(16) {
+        os[no] = s;
+        no += 1;
     }
     let mut nn = 0usize;
     if neg != 0 {
         let l2 = crate::plan::host::inlines::sift_op_strategies(u64::from(neg))?;
-        nn = (list_len(l2.cast())? as usize).min(16);
-        for i in 0..nn {
-            ns[i] = list_nth_int(l2.cast(), i as i32)?;
+        for s in crate::plan::unnest::host::list_ints(l2.cast()).take(16) {
+            ns[nn] = s;
+            nn += 1;
         }
     }
     Ok(sift_rs_un_exists_cmp_op(&os[..no], &ns[..nn], op_out))
@@ -756,12 +756,8 @@ unsafe fn outer_cmp(
     {
         return Ok(false);
     }
-    let np = list_len(sp.ptrs[1].cast())? as usize;
-    let mut pids = Vec::with_capacity(np);
-    for i in 0..np {
-        pids.push(list_nth_int(sp.ptrs[1].cast(), i as i32)?);
-    }
-    let k = sift_rs_un_exists_find_param(&pids[..np], rn.i32s[1]);
+    let pids: Vec<i32> = crate::plan::unnest::host::list_ints(sp.ptrs[1].cast()).collect();
+    let k = sift_rs_un_exists_find_param(&pids, rn.i32s[1]);
     if k < 0 {
         return Ok(false);
     }

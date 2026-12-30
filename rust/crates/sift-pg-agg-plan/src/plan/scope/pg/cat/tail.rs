@@ -26,7 +26,7 @@ pub fn unfiltered_aggregate_kind(a: *mut sift_abi::PgNode) -> Result<(u64, u64),
     Ok((ap.action, ap.lookup))
 }
 pub fn json_measure_leaf(
-    a: *mut sift_abi::PgNode,
+    a: *const sift_abi::PgNode,
     b: u64,
     value0: u64,
     value1: u64,
@@ -34,12 +34,12 @@ pub fn json_measure_leaf(
 ) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
-    let args = [value0, value1, value2, 0, 0, 0, 0, 0, 0];
+    let mut args = [value0, value1, value2, 0, 0, 0, 0, 0, 0];
     ap.action = 4;
-    ap.object = a.cast();
+    ap.object = a.cast_mut().cast();
     ap.descriptor = u2p(b).cast();
     ap.flags = b;
-    ap.context = args.as_ptr().cast_mut().cast();
+    ap.context = args.as_mut_ptr().cast();
     operations::scope_catalog(&mut ap)?;
     Ok((ap.action, ap.lookup, ap.flags, ap.type_id))
 }
@@ -83,7 +83,7 @@ pub fn lax_jsonpath_filter(a: u64, b: u64) -> Result<(u64, u64, u64, u64), SiftE
     out[0] = match_lax_jsonpath_filter(a, b, &mut out)?;
     Ok((out[0], out[1], out[2], out[3]))
 }
-pub fn schema_col(a: *mut sift_abi::PgNode, b: u64, value0: u64) -> Result<[u64; 4], SiftError> {
+pub fn schema_col(a: *const sift_abi::PgNode, b: u64, value0: u64) -> Result<[u64; 4], SiftError> {
     let out = cat_ops::schema_col(a, b, value0 as i64)?;
     Ok(out)
 }
@@ -112,11 +112,11 @@ pub fn attribute_type(a: u64, value0: u64) -> Result<[u64; 4], SiftError> {
 pub fn catalog_state() -> Result<(u64, u64, u64, u64), SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
-    let args = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let mut args = [0, 0, 0, 0, 0, 0, 0, 0, 0];
     ap.action = 2;
     ap.object = core::ptr::null_mut();
     ap.flags = 100;
-    ap.context = args.as_ptr().cast_mut().cast();
+    ap.context = args.as_mut_ptr().cast();
     operations::scope_catalog(&mut ap)?;
     Ok((ap.action, ap.lookup, ap.flags, ap.type_id))
 }
@@ -440,7 +440,7 @@ pub fn compile_scan_fact(
     ap.action = 5;
     ap.object = a.cast();
     ap.flags = 0;
-    ap.context = args.as_ptr().cast_mut().cast();
+    ap.context = args.as_mut_ptr().cast();
     operations::scope_catalog(&mut ap)?;
     Ok(ap.action)
 }
@@ -473,11 +473,11 @@ pub fn plan_memo_state() -> Result<(u64, u64, u64), SiftError> {
 pub fn watched_snapshot() -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
-    let args = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let mut args = [0, 0, 0, 0, 0, 0, 0, 0, 0];
     ap.action = 2;
     ap.object = core::ptr::null_mut();
     ap.flags = 101;
-    ap.context = args.as_ptr().cast_mut().cast();
+    ap.context = args.as_mut_ptr().cast();
     operations::scope_catalog(&mut ap)?;
     Ok(ap.object.cast())
 }
@@ -700,7 +700,7 @@ pub fn member_array_bytes(
     ap.action = 3;
     ap.kind = 1;
     ap.object = a.cast();
-    ap.context = args.as_ptr().cast_mut().cast();
+    ap.context = args.as_mut_ptr().cast();
     operations::scope_catalog(&mut ap)?;
     Ok(ap.action)
 }
@@ -725,14 +725,14 @@ pub fn construct_array(
 pub fn hash_value(value0: *mut sift_abi::PgNode, value2: u64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
-    let args = [(value0) as usize as u64, 950, value2, 0, 0, 0, 0, 0, 0];
+    let mut args = [(value0) as usize as u64, 950, value2, 0, 0, 0, 0, 0, 0];
     ap.action = 3;
     ap.kind = 7;
     host_op!(
         ap,
         scope_catalog,
         u[1] = [0],
-        p[2] = [args.as_ptr().cast_mut().cast::<sift_abi::PgNode>()]
+        p[2] = [args.as_mut_ptr().cast::<sift_abi::PgNode>()]
     )?;
     Ok(ap.action)
 }
@@ -740,11 +740,11 @@ pub fn snapshot_is_mvcc(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let mut out = [0u64; 4];
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
-    let args = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let mut args = [0, 0, 0, 0, 0, 0, 0, 0, 0];
     ap.action = 2;
     ap.object = a.cast();
     ap.flags = 102;
-    ap.context = args.as_ptr().cast_mut().cast();
+    ap.context = args.as_mut_ptr().cast();
     operations::scope_catalog(&mut ap)?;
     if a.is_null() && 102 != 101 {
         out = [ap.action, ap.lookup, ap.flags, ap.type_id];
@@ -767,11 +767,11 @@ pub fn dependent_objects(
     let mut out = [0u64; 4];
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
-    let args = [value0, value1, value2, 0, 0, 0, 0, 0, 0];
+    let mut args = [value0, value1, value2, 0, 0, 0, 0, 0, 0];
     ap.action = 2;
     ap.object = a.cast();
     ap.flags = b;
-    ap.context = args.as_ptr().cast_mut().cast();
+    ap.context = args.as_mut_ptr().cast();
     operations::scope_catalog(&mut ap)?;
     if a.is_null() && b != 101 {
         out = [ap.action, ap.lookup, ap.flags, ap.type_id];
@@ -786,11 +786,11 @@ pub fn access_method_dependents(a: *mut sift_abi::PgNode, value0: u64) -> Result
     let mut out = [0u64; 4];
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 
-    let args = [value0, 2753, 0, 0, 0, 0, 0, 0, 0];
+    let mut args = [value0, 2753, 0, 0, 0, 0, 0, 0, 0];
     ap.action = 2;
     ap.object = a.cast();
     ap.flags = 2601;
-    ap.context = args.as_ptr().cast_mut().cast();
+    ap.context = args.as_mut_ptr().cast();
     operations::scope_catalog(&mut ap)?;
     if a.is_null() && 2601 != 101 {
         out = [ap.action, ap.lookup, ap.flags, ap.type_id];
@@ -837,8 +837,8 @@ pub fn text_to_cstring(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
 pub fn attribute_type_of(a: u64, value0: u64) -> Result<u64, SiftError> {
     pg::attribute_type(a, value0 as i64)
 }
-pub fn text_datum(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    pg::text_datum(a)
+pub fn text_datum(a: *const sift_abi::PgNode) -> Result<u64, SiftError> {
+    pg::text_datum(a.cast_mut())
 }
 pub fn relation_indexes(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::relation_indexes(a)
@@ -891,6 +891,6 @@ pub fn text_with_len(
 pub fn index_predicate(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::index_predicate(a)
 }
-pub fn cstring_to_text(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    pg::text_datum(a)
+pub fn cstring_to_text(a: *const sift_abi::PgNode) -> Result<u64, SiftError> {
+    pg::text_datum(a.cast_mut())
 }

@@ -599,9 +599,9 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                         scan_tlist = lappend(scan_tlist, te as usize as u64)?;
                     }
                     let outer_expr = copy_obj(list_nth(cpriv_in, 6)?)?;
-                    let mut priv_out = list_make1(list_nth(cpriv_in, 0)?)?;
-                    for i in 1..6 {
-                        priv_out = lappend(priv_out, list_nth(cpriv_in, i)?)?;
+                    let mut priv_out = 0u64;
+                    for item in crate::plan::scope::pg_leaf::list_ptrs(cpriv_in).take(6) {
+                        priv_out = lappend(priv_out, item)?;
                     }
                     priv_out = lappend(priv_out, list_nth(cpriv_in, 7)?)?;
                     priv_out = lappend(priv_out, list_nth(cpriv_in, 8)?)?;

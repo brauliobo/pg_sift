@@ -28,13 +28,7 @@ pub fn pext_match_json(
         *key_out = u2p(found.3);
         true
     };
-    let r = tail::json_measure_leaf(
-        p.cast_mut().cast(),
-        (arg.cast_mut()) as usize as u64,
-        1,
-        0,
-        0,
-    )?;
+    let r = tail::json_measure_leaf(p.cast(), (arg.cast_mut()) as usize as u64, 1, 0, 0)?;
     if r.0 != 0 {
         return Ok(report(r, r.2));
     }
@@ -42,7 +36,7 @@ pub fn pext_match_json(
     if bt == 12 {
         let ci = nodes::coerce_via_io_fields(bare)?;
         if let Some((alt_ty, _)) = measure_json_retry_cast(true, ci.1 as u32, 0) {
-            let r2 = tail::json_measure_leaf(p.cast_mut().cast(), bare, 2, u64::from(alt_ty), 0)?;
+            let r2 = tail::json_measure_leaf(p.cast(), bare, 2, u64::from(alt_ty), 0)?;
             if r2.0 != 0 {
                 return Ok(report(r2, ci.1));
             }
@@ -52,13 +46,8 @@ pub fn pext_match_json(
         if list_len(fe.0)? == 1
             && let Some((alt_ty, alt_fn)) = measure_json_retry_cast(false, 0, fe.1 as u32)
         {
-            let r2 = tail::json_measure_leaf(
-                p.cast_mut().cast(),
-                bare,
-                3,
-                u64::from(alt_ty),
-                u64::from(alt_fn),
-            )?;
+            let r2 =
+                tail::json_measure_leaf(p.cast(), bare, 3, u64::from(alt_ty), u64::from(alt_fn))?;
             if r2.0 != 0 {
                 return Ok(report(r2, fe.2));
             }
@@ -492,10 +481,10 @@ pub fn scope_facts_joininfo_ok(
 ) -> Result<bool, SiftError> {
     let (mut pool, sjs) = pack_special_joins(scope_pg::planner_join_info(root)?.1)?;
     let f_ji = scope_pg::relation_shape(fact)?.2;
-    let nji = list_len(f_ji)?;
-    let mut jis = Vec::with_capacity(nji.max(0) as usize);
-    for i in 0..nji {
-        let req = nodes::restrict_info_fields(list_nth(f_ji, i)?)?.2;
+    let ji_iter = crate::plan::scope::pg_leaf::list_ptrs(f_ji);
+    let mut jis = Vec::with_capacity(ji_iter.len());
+    for item in ji_iter {
+        let req = nodes::restrict_info_fields(item)?.2;
         let off = pool.len() as u32;
         for r in crate::plan::scope::pg_leaf::bms_members(req) {
             pool.push(r as u32);
@@ -605,8 +594,8 @@ pub fn dim_join_edge(
         }
         let mems = scope_pg::equivalence(ec, 1)?[1];
         let (mut dv, mut fv, mut touches_d, mut bad) = (0u64, 0u64, false, false);
-        for j in 0..list_len(mems)? {
-            let em = scope_pg::equivalence(list_nth(mems, j)?, 3)?;
+        for mem in crate::plan::scope::pg_leaf::list_ptrs(mems) {
+            let em = scope_pg::equivalence(mem, 3)?;
             if (em[1] & 3) != 0 {
                 continue;
             }

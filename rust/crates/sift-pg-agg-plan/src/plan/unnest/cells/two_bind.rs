@@ -8,8 +8,8 @@ use crate::plan::host::unnest::node_inspect_hint;
 use crate::plan::unnest::cells::two_dead::coll_det;
 use crate::plan::unnest::host::{
     TAG_ALTSUBPLAN, cb_finish, get_tle_by_resno, lappend, lappend_int, list_len, list_member,
-    list_nth, list_nth_int, mutator_recurse, node_children, node_inspect, pg_copy, requests,
-    strip_relabel_const, text_bytes_equal,
+    list_nth, mutator_recurse, node_children, node_inspect, pg_copy, requests, strip_relabel_const,
+    text_bytes_equal,
 };
 use crate::plan::unnest::host::{
     UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_CONST as TAG_CONST,
@@ -477,11 +477,7 @@ pub unsafe extern "C" fn sift_two_bind_dead_lookup_plan(
         if !ok_res? {
             return Ok(());
         }
-        let nuk = list_len(scan.unique_keys.cast())? as usize;
-        let mut uks = Vec::with_capacity(nuk);
-        for i in 0..nuk {
-            uks.push(list_nth_int(scan.unique_keys.cast(), i as i32)?);
-        }
+        let uks: Vec<i32> = crate::plan::unnest::host::list_ints(scan.unique_keys.cast()).collect();
         let mut bound = CSiftTwoDeadLookupPlan {
             lookup_relid: 0,
             out_attnum: [0; SIFT_STAR_MAX_PAY],

@@ -67,12 +67,7 @@ pub unsafe fn sift_agg_scope_scale_acc(
             }
             let combine = |into: *mut CAggAcc, from: *const CAggAcc| {
                 let accumulators = [into as usize as u64, from as usize as u64];
-                exec::host_operation(
-                    exec::HostOperation::Group,
-                    a.cast_mut().cast(),
-                    8,
-                    accumulators,
-                )
+                exec::host_operation(exec::HostOperation::Group, a.cast(), 8, accumulators)
             };
             let mut res = CAggAcc::default();
             let (mut step, mut m) = (*ac, mult);

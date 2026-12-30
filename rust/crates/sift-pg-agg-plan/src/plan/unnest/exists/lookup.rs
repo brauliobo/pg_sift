@@ -336,8 +336,8 @@ fn clause_null_on_rel(expr: *const sift_abi::PgNode, lk_rti: u32) -> Result<bool
             );
         }
         if ni.i32s[0] == AND_EXPR || ni.i32s[0] == OR_EXPR {
-            for i in 0..alen {
-                if !clause_null_on_rel(list_nth(ni.ptrs[0].cast(), i)?.cast(), lk_rti)? {
+            for arg in crate::plan::unnest::host::list_ptrs(ni.ptrs[0].cast()) {
+                if !clause_null_on_rel(arg.cast(), lk_rti)? {
                     return Ok(false);
                 }
             }
@@ -376,16 +376,16 @@ fn clause_rejects_null_rel(
     if ni.tag == TAG_BOOLEXPR {
         let alen = list_len(ni.ptrs[0].cast())?;
         if ni.i32s[0] == AND_EXPR {
-            for i in 0..alen {
-                if clause_rejects_null_rel(list_nth(ni.ptrs[0].cast(), i)?.cast(), lk_rti)? {
+            for arg in crate::plan::unnest::host::list_ptrs(ni.ptrs[0].cast()) {
+                if clause_rejects_null_rel(arg.cast(), lk_rti)? {
                     return Ok(true);
                 }
             }
             return Ok(false);
         }
         if ni.i32s[0] == OR_EXPR {
-            for i in 0..alen {
-                if !clause_rejects_null_rel(list_nth(ni.ptrs[0].cast(), i)?.cast(), lk_rti)? {
+            for arg in crate::plan::unnest::host::list_ptrs(ni.ptrs[0].cast()) {
+                if !clause_rejects_null_rel(arg.cast(), lk_rti)? {
                     return Ok(false);
                 }
             }

@@ -491,9 +491,7 @@ fn pick_ix(
             spec.dir = FORWARD_SCAN;
         }
         let ixl = star_leaves::relation_indexes(heap)?.cast::<PgList>();
-        let nix = pg_fields::length(ixl.cast_const()) as i64;
-        for i in 0..nix {
-            let ioid = star_leaves::index_oid_at(ixl.cast(), i)? as u32;
+        for ioid in unsafe { sift_pg_base::pg::ast::list_iter_oid(ixl.cast()) } {
             if !pix.is_null() && ioid == scix {
                 continue;
             }

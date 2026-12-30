@@ -185,15 +185,10 @@ pub unsafe fn hybrid_visible_batch_impl(
     }
     dirty.sort_unstable();
     let max_off = (SIFT_OFFMASK_WORDS * 64) as u32;
-    let mut i = 0usize;
-    while i < dirty.len() {
-        let blk = dirty[i].0;
-        let mut j = i + 1;
-        while j < dirty.len() && dirty[j].0 == blk {
-            j += 1;
-        }
+    for group in dirty.chunk_by(|a, b| a.0 == b.0) {
+        let blk = group[0].0;
         let mut offmask = [0u64; SIFT_OFFMASK_WORDS];
-        for &(_, r) in &dirty[i..j] {
+        for &(_, r) in group {
             let off = (tids[r] & 0xFFFF) as u32;
             if off > 0 && off <= max_off {
                 let idx = (off - 1) as usize;
@@ -201,7 +196,7 @@ pub unsafe fn hybrid_visible_batch_impl(
             }
         }
         let _ = exec::vis_filter_page(vis, u64::from(blk), offmask.as_mut_ptr().cast())?;
-        for &(_, r) in &dirty[i..j] {
+        for &(_, r) in group {
             let off = (tids[r] & 0xFFFF) as u32;
             let keep = if off > 0 && off <= max_off {
                 let idx = (off - 1) as usize;
@@ -213,7 +208,6 @@ pub unsafe fn hybrid_visible_batch_impl(
                 live_s[r >> 6] &= !(1u64 << (r & 63));
             }
         }
-        i = j;
     }
     Ok(())
 }

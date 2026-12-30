@@ -57,7 +57,7 @@ pub fn foreign_key_info(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError>
     let f0 = arr_rw(fd_addr(a, FD_FOREIGNKEYCACHEINFO_CONFKEY), 2, 0, false, 0) & 0xFFFF;
     Ok([cr, cfr, (nk & 0xFFFF_FFFF) | (k0 << 16) | (f0 << 32), oid])
 }
-pub fn schema_col(sp: *mut sift_abi::PgNode, v1: u64, idx: i64) -> Result<[u64; 4], SiftError> {
+pub fn schema_col(sp: *const sift_abi::PgNode, v1: u64, idx: i64) -> Result<[u64; 4], SiftError> {
     let ix = fd_ptr(sp, FD_SCOPEPLAN_INDEX);
     let irel = fd_ptr(sp, FD_SCOPEPLAN_IREL);
     let ops = fd_ptr(sp, FD_SCOPEPLAN_OPS);
@@ -435,12 +435,12 @@ pub fn star_dim_try(a: *mut sift_abi::PgNode, in_u64: &[u64; 9]) -> Result<[u64;
     }
 }
 pub fn aggplan_spec_fields(
-    a: *mut sift_abi::PgNode,
+    a: *const sift_abi::PgNode,
     in_u64: &[u64; 9],
 ) -> Result<[u64; 4], SiftError> {
     let g = |i: usize| in_u64[i];
     {
-        let ext = field_pointer(fd_addr(a, FD_AGGPLAN_SPEC), FD_SIFTAGGSPEC_EXT);
+        let ext = field_pointer(fd_addr(a.cast_mut(), FD_AGGPLAN_SPEC), FD_SIFTAGGSPEC_EXT);
         let di = if g(0) == 0 { g(1) } else { g(1) >> 16 };
         let xd = fd_addr(ext, FD_SIFTAGGEXT_DIM)
             .wrapping_byte_add((di * struct_size(SZ_SIFTAGGXDIM)) as usize);

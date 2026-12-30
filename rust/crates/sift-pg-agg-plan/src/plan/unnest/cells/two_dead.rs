@@ -71,11 +71,10 @@ unsafe fn expr_true_when_mapped(
         return Ok(true);
     }
     if ni.tag == TAG_BOOLEXPR && ni.i32s[0] == AND_EXPR {
-        let alen = list_len(ni.ptrs[0].cast())?;
-        for i in 0..alen {
-            if !unsafe {
-                expr_true_when_mapped(list_nth(ni.ptrs[0].cast(), i)?.cast(), x, mapped_rcol_io)?
-            } {
+        let args = crate::plan::unnest::host::list_ptrs(ni.ptrs[0].cast());
+        let alen = args.len();
+        for arg in args {
+            if !unsafe { expr_true_when_mapped(arg.cast(), x, mapped_rcol_io)? } {
                 return Ok(false);
             }
         }
@@ -225,18 +224,16 @@ pub unsafe extern "C" fn sift_two_unused_left_dim(
         let nd = (x.ndims as usize).min(SIFT_STAR_MAX_DIMS);
         let mut elig = 0u32;
         let mut guards = [0u32; SIFT_STAR_MAX_DIMS];
-        for d in 0..nd {
+        for (d, state) in crate::plan::unnest::host::list_ptrs(states.cast())
+            .take(nd)
+            .enumerate()
+        {
             let xd = &x.dim[d];
             guards[d] = xd.guard_dims;
             if xd.at_most_one
                 && xd.npay == 0
                 && x.on[d].is_null()
-                && !safety_flag(
-                    14,
-                    list_nth(states.cast(), d as i32)?,
-                    ptr::null(),
-                    i32::from(xd.probed),
-                )?
+                && !safety_flag(14, state, ptr::null(), i32::from(xd.probed))?
             {
                 elig |= 1u32 << (d as u32);
             }
@@ -383,8 +380,10 @@ fn build_dead_lookup(
                 out.key_mask |= 1u32 << (k as u32);
             }
         }
-        for s in 0..njexpr {
-            let expr = list_nth(x.jexpr.cast(), s)?;
+        for (s, expr) in crate::plan::unnest::host::list_ptrs(x.jexpr.cast())
+            .take(njexpr.max(0) as usize)
+            .enumerate()
+        {
             let mut other = ptr::null_mut();
             if mapped_elem(x, mapped_rcol, expr.cast(), &mut other, true)?.is_none() {
                 continue;
@@ -393,7 +392,7 @@ fn build_dead_lookup(
                 && col.src == SAGG_SRC_DIM
                 && col.dim == d
             {
-                *out.jexpr_dead_pay.add(s as usize) = col.slot as i8;
+                *out.jexpr_dead_pay.add(s) = col.slot as i8;
             }
         }
         for q in crate::plan::unnest::host::list_ptrs(x.resid.cast()) {

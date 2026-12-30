@@ -132,12 +132,7 @@ pub fn exec_scope_key_op(
     for (i, &v) in extra.iter().take(2).enumerate() {
         args[5 + i] = v;
     }
-    exec::host_operation(
-        exec::HostOperation::Scope,
-        p.scope.cast_mut().cast(),
-        op_b,
-        args,
-    )
+    exec::host_operation(exec::HostOperation::Scope, p.scope.cast(), op_b, args)
 }
 pub fn cover_ext(
     op: u32,
@@ -301,7 +296,7 @@ pub fn cover_ext(
                             let kv = cat::tail::integer_key(kc[1], kc[2])?;
                             ok = exec::host_operation(
                                 exec::HostOperation::Scope,
-                                p.scope.cast_mut().cast(),
+                                p.scope.cast(),
                                 0,
                                 [
                                     u64::from(p.spec.relid),
@@ -332,13 +327,9 @@ pub fn cover_ext(
                     let kc_ok = !p.key_expr.is_null()
                         && tag((p.key_expr) as usize as u64)? == 2
                         && scope_pg::constant((p.key_expr) as usize as u64, 0)?[0] == 0;
-                    let has_fn = exec::host_operation(
-                        exec::HostOperation::Scope,
-                        p.scope.cast_mut().cast(),
-                        1,
-                        [],
-                    )?[0]
-                        != 2;
+                    let has_fn =
+                        exec::host_operation(exec::HostOperation::Scope, p.scope.cast(), 1, [])?[0]
+                            != 2;
                     let ok = p.spec.ranged && p.spec.nhi > 0 && has_fn && kc_ok;
                     out[0] = u64::from(ok);
                     out[1] = p.spec.nhi as u64;
@@ -490,8 +481,7 @@ pub fn resolve_semi(
     )?;
     let mut folded = sift_agg_scope_folded_semi(root, u2p(base));
     let mut folded_att: i16 = 0;
-    let has_exec =
-        exec::host_operation(exec::HostOperation::Scope, scope.cast_mut(), 4, [])?[0] != 0;
+    let has_exec = exec::host_operation(exec::HostOperation::Scope, scope.cast(), 4, [])?[0] != 0;
     if folded == 0 && has_exec {
         let h = PgScopeHost::new(&cover_ext);
         let (best, att) = run_cover_semi(&h, p2u(root), base)?;

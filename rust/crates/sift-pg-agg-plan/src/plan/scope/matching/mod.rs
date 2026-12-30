@@ -439,8 +439,8 @@ fn one_path(a: u64, c: &Cond, varno: i32, leg: &CSiftScopeLeg) -> Result<*mut Pg
     } else {
         list_copy(c.rest as usize as *mut PgNode)?
     };
-    for i in 0..list_len((leg.pred) as usize as u64)? {
-        let pc = list_nth((leg.pred) as usize as u64, i)?;
+    for pc_ptr in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(leg.pred.cast()) } {
+        let pc = pc_ptr as usize as u64;
         if is_not_null(pc, 1, leg.member)? {
             let nn = copy_obj(pc)?;
             let _ = cat::change_vars(nn, 1, varno as u64)?;

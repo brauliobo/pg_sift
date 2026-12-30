@@ -29,8 +29,8 @@ pub fn start_scan(sh: *mut sift_abi::PgNode, ptr: *mut RustHybState) -> Result<(
             let _ = exec::hybrid_fields(sh, heap, text_index, dv)?;
             let ts = exec::begin_or_rows(sh)?;
             (*ptr).vis_open = true;
-            (*ptr).or_rows = (ts.0) as usize as u64;
-            (*ptr).or_slot = (ts.1) as usize as u64;
+            (*ptr).or_rows = ts.0;
+            (*ptr).or_slot = ts.1;
             (*ptr).or_taken_max = hyb_or_taken_max(wm_kb);
             (*ptr).or_taken.clear();
             (*ptr).scan_columns = covered;
@@ -122,11 +122,8 @@ pub fn store_row(
 ) -> Result<(), SiftError> {
     unsafe {
         let _ = exec::set_output_tid(sh, key)?;
-        let (ncols, out_tid_ptr, heapslot) = (
-            (*ptr).cols.len(),
-            (*ptr).out_tid_ptr,
-            (*ptr).heapslot as usize as *mut sift_abi::PgNode,
-        );
+        let (ncols, out_tid_ptr, heapslot) =
+            ((*ptr).cols.len(), (*ptr).out_tid_ptr, (*ptr).heapslot);
         let mut score_datum = None;
         for c in 0..ncols {
             let col = (&(*ptr).cols)[c];
@@ -199,8 +196,8 @@ pub fn hybrid_next(
             (*ptr).point,
             (*ptr).ranked,
             (*ptr).or_matches,
-            (*ptr).or_rows as usize as *mut sift_abi::PgNode,
-            (*ptr).or_slot as usize as *mut sift_abi::PgNode,
+            (*ptr).or_rows,
+            (*ptr).or_slot,
         );
         if empty {
             return Ok(core::ptr::null_mut());
@@ -215,7 +212,7 @@ pub fn hybrid_next(
             if has_rank {
                 return next_a(sh, ptr, slot, true);
             }
-            let mk_ptr = (*ptr).matches_ptr as usize as *mut CSiftMatchKeys;
+            let mk_ptr = (*ptr).matches_ptr;
             loop {
                 let (mut key, mut sc) = (0u64, 0.0f32);
                 if !match_keys_next_impl(mk_ptr, &mut key, &mut sc)? {

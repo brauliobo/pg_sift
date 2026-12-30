@@ -325,20 +325,14 @@ fn rewrite_unique_left_lookup(q: *mut sift_abi::PgNode) -> Result<bool, SiftErro
     let eo = crate::plan::host::pg::ast_expand_rte(inner, 1)?;
     let (names, cols) = (eo.names, eo.columns);
     let mut tlist = ptr::null_mut();
-    for i in 0..list_len(names.cast())? {
-        let name = node_inspect(list_nth(names.cast(), i)?)?
-            .cstr
-            .cast_mut()
-            .cast();
+    for (i, (name_node, col)) in crate::plan::unnest::host::list_ptrs(names.cast())
+        .zip(crate::plan::unnest::host::list_ptrs(cols.cast()))
+        .enumerate()
+    {
+        let name = node_inspect(name_node)?.cstr.cast_mut().cast();
         tlist = lappend(
             tlist,
-            crate::plan::host::pg::target_entry(
-                list_nth(cols.cast(), i)?,
-                i64::from(i + 1),
-                name,
-                0,
-                0,
-            )?,
+            crate::plan::host::pg::target_entry(col, (i + 1) as i64, name, 0, 0)?,
         )?;
     }
     let mut st = SiftStatus::Ok;
@@ -620,7 +614,7 @@ pub fn exists_inits_cost_inner(
     root: *const sift_abi::HostPlannerInfo,
     inits: *const sift_abi::PgNode,
 ) -> Result<f64, SiftError> {
-    let subplans = crate::plan::unnest::host::planner_info(root.cast_mut().cast())?.arg2;
+    let subplans = crate::plan::unnest::host::planner_info(root.cast())?.arg2;
     let nsp = list_len(subplans.cast())?;
     let mut cost = 0.0f64;
     for item in crate::plan::unnest::host::list_ptrs(inits.cast()) {

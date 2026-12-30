@@ -105,15 +105,15 @@ pub struct RustHybPar {
 pub struct RustHybState {
     pub cs: u64,
     pub estate: u64,
-    pub snap: u64,
-    pub es_query_cxt: u64,
-    pub vis_ptr: u64,
+    pub snap: *mut sift_abi::PgNode,
+    pub es_query_cxt: *mut sift_abi::PgNode,
+    pub vis_ptr: *mut sift_abi::PgNode,
     pub par_ptr: u64,
-    pub matches_ptr: u64,
+    pub matches_ptr: *mut CSiftMatchKeys,
     pub pm_ptr: u64,
     pub out_tid_ptr: u64,
-    pub scan_slot: u64,
-    pub tuple_cx: u64,
+    pub scan_slot: *mut sift_abi::PgNode,
+    pub tuple_cx: *mut sift_abi::PgNode,
     pub scanrelid: u32,
     pub dir: u32,
     pub host: u32,
@@ -134,22 +134,22 @@ pub struct RustHybState {
     pub store_index: u64,
     pub ops: u64,
     pub tsch_att_first: *const c_int,
-    pub queries: Vec<u64>,
+    pub queries: Vec<*mut sift_abi::PgNode>,
     pub pushed_quals: u64,
-    pub priced_quals: u64,
-    pub scan_tlist: u64,
-    pub heap_quals: u64,
+    pub priced_quals: *mut sift_abi::PgNode,
+    pub scan_tlist: *mut sift_abi::PgNode,
+    pub heap_quals: *mut sift_abi::PgNode,
     pub residual_state: u64,
     pub exists_state: u64,
     pub nexists: i32,
     pub hints_taken: i32,
     pub hints_exact: bool,
-    pub qual_econtext: u64,
-    pub rt_econtext: u64,
-    pub heapslot: u64,
+    pub qual_econtext: *mut sift_abi::PgNode,
+    pub rt_econtext: *mut sift_abi::PgNode,
+    pub heapslot: *mut sift_abi::PgNode,
     pub cxt: u64,
-    pub chunk_cxt: u64,
-    pub table_quals: u64,
+    pub chunk_cxt: *mut sift_abi::PgNode,
+    pub table_quals: *mut sift_abi::PgNode,
     pub keys: u64,
     pub rtkeys: u64,
     pub nkeys: i32,
@@ -160,7 +160,7 @@ pub struct RustHybState {
     pub nhint: i32,
     pub nhrt: i32,
     pub hint_caps: Vec<i32>,
-    pub scan_keys: u64,
+    pub scan_keys: *mut sift_abi::PgNode,
     pub nscan: i32,
     pub key_scale: f64,
     pub exts: Vec<Box<RustHybExt>>,
@@ -179,8 +179,8 @@ pub struct RustHybState {
     pub has_par_scan: bool,
     pub par_b_only: bool,
     pub shared_dir: u64,
-    pub ist: u64,
-    pub bound_queries: Vec<u64>,
+    pub ist: *mut sift_abi::PgNode,
+    pub bound_queries: Vec<*mut sift_abi::PgNode>,
     pub plan: u64,
     pub rank: u64,
     pub run: u64,
@@ -191,8 +191,8 @@ pub struct RustHybState {
     pub parts_skipped: u64,
     pub point_verifies: u64,
     pub stats: CSiftHybridStats,
-    pub or_rows: u64,
-    pub or_slot: u64,
+    pub or_rows: *mut sift_abi::PgNode,
+    pub or_slot: *mut sift_abi::PgNode,
     pub or_taken: HashSet<u64>,
     pub or_taken_max: usize,
     pub or_overflow: bool,
@@ -202,9 +202,9 @@ pub struct RustHybState {
     pub spec: u64,
     pub group_desc: u64,
     pub ngroup: i32,
-    pub gcx: u64,
-    pub batch_cx: u64,
-    pub group: u64,
+    pub gcx: *mut sift_abi::PgNode,
+    pub batch_cx: *mut sift_abi::PgNode,
+    pub group: *mut sift_abi::PgNode,
     pub fold: u64,
     pub ran: bool,
     pub reads_score: bool,
@@ -227,15 +227,15 @@ impl Default for RustHybState {
         Self {
             cs: 0,
             estate: 0,
-            snap: 0,
-            es_query_cxt: 0,
-            vis_ptr: 0,
+            snap: core::ptr::null_mut(),
+            es_query_cxt: core::ptr::null_mut(),
+            vis_ptr: core::ptr::null_mut(),
             par_ptr: 0,
-            matches_ptr: 0,
+            matches_ptr: core::ptr::null_mut(),
             pm_ptr: 0,
             out_tid_ptr: 0,
-            scan_slot: 0,
-            tuple_cx: 0,
+            scan_slot: core::ptr::null_mut(),
+            tuple_cx: core::ptr::null_mut(),
             scanrelid: 0,
             dir: 0,
             host: 0,
@@ -258,20 +258,20 @@ impl Default for RustHybState {
             tsch_att_first: core::ptr::null(),
             queries: Vec::new(),
             pushed_quals: 0,
-            priced_quals: 0,
-            scan_tlist: 0,
-            heap_quals: 0,
+            priced_quals: core::ptr::null_mut(),
+            scan_tlist: core::ptr::null_mut(),
+            heap_quals: core::ptr::null_mut(),
             residual_state: 0,
             exists_state: 0,
             nexists: 0,
             hints_taken: 0,
             hints_exact: false,
-            qual_econtext: 0,
-            rt_econtext: 0,
-            heapslot: 0,
+            qual_econtext: core::ptr::null_mut(),
+            rt_econtext: core::ptr::null_mut(),
+            heapslot: core::ptr::null_mut(),
             cxt: 0,
-            chunk_cxt: 0,
-            table_quals: 0,
+            chunk_cxt: core::ptr::null_mut(),
+            table_quals: core::ptr::null_mut(),
             keys: 0,
             rtkeys: 0,
             nkeys: 0,
@@ -282,7 +282,7 @@ impl Default for RustHybState {
             nhint: 0,
             nhrt: 0,
             hint_caps: Vec::new(),
-            scan_keys: 0,
+            scan_keys: core::ptr::null_mut(),
             nscan: 0,
             key_scale: 1.0,
             exts: Vec::new(),
@@ -301,7 +301,7 @@ impl Default for RustHybState {
             has_par_scan: false,
             par_b_only: false,
             shared_dir: 0,
-            ist: 0,
+            ist: core::ptr::null_mut(),
             bound_queries: Vec::new(),
             plan: 0,
             rank: 0,
@@ -313,8 +313,8 @@ impl Default for RustHybState {
             parts_skipped: 0,
             point_verifies: 0,
             stats: CSiftHybridStats::default(),
-            or_rows: 0,
-            or_slot: 0,
+            or_rows: core::ptr::null_mut(),
+            or_slot: core::ptr::null_mut(),
             or_taken: HashSet::new(),
             or_taken_max: 0,
             or_overflow: false,
@@ -324,9 +324,9 @@ impl Default for RustHybState {
             spec: 0,
             group_desc: 0,
             ngroup: 0,
-            gcx: 0,
-            batch_cx: 0,
-            group: 0,
+            gcx: core::ptr::null_mut(),
+            batch_cx: core::ptr::null_mut(),
+            group: core::ptr::null_mut(),
             fold: 0,
             ran: false,
             reads_score: false,
@@ -371,15 +371,15 @@ pub fn hyb_state_attach(
     let mut st = Box::new(RustHybState::default());
     st.cs = p[1];
     st.estate = p[3];
-    st.es_query_cxt = p[7];
-    st.vis_ptr = p[8];
+    st.es_query_cxt = p[7] as usize as *mut sift_abi::PgNode;
+    st.vis_ptr = p[8] as usize as *mut sift_abi::PgNode;
     st.par_ptr = p[9];
-    st.matches_ptr = p[10];
+    st.matches_ptr = p[10] as usize as *mut CSiftMatchKeys;
     st.pm_ptr = p[11];
     st.out_tid_ptr = p[13];
-    st.scan_slot = p[14];
-    st.tuple_cx = p[18];
-    st.snap = p[22];
+    st.scan_slot = p[14] as usize as *mut sift_abi::PgNode;
+    st.tuple_cx = p[18] as usize as *mut sift_abi::PgNode;
+    st.snap = p[22] as usize as *mut sift_abi::PgNode;
     st.scanrelid = (p[23] & 0xffff_ffff) as u32;
     let raw = Box::into_raw(st);
     let _ = crate::plan::s1::hybrid::exec::attach_state(
@@ -508,7 +508,7 @@ pub fn hyb_start_or_tail(
     }
 }
 pub fn hyb_matches_ptr(ptr: &RustHybState) -> *mut CSiftMatchKeys {
-    ptr.matches_ptr as usize as *mut CSiftMatchKeys
+    ptr.matches_ptr
 }
 pub fn hyb_pm_ptr(ptr: &RustHybState) -> *mut CSiftPageMatch {
     ptr.pm_ptr as usize as *mut CSiftPageMatch

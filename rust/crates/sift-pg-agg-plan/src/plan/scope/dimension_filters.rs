@@ -7,11 +7,12 @@ use crate::plan::scope::dim_compose::dimension_groups::{
 };
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
-    bms_add, bms_count, bms_free, copy_obj, expr_eq, lappend, lappend_int, list_len, list_nth,
-    pg_alloc_typed, rel_at, u2p,
+    bms_add, bms_count, bms_free, copy_obj, expr_eq, lappend, lappend_int, pg_alloc_typed, rel_at,
+    u2p,
 };
 use core::ffi::{CStr, c_int};
 use core::ptr;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_scope_plan::plan_core::{encode_dim_join_filter, measure_json_store_ok};
 pub unsafe fn sift_agg_scope_measure_json(
     p: *mut CScopePlan,
@@ -200,16 +201,15 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
                     continue;
                 }
                 let d = dim_rel_layout_dim(p, k as c_int)?;
-                let nrefs = list_len((plan.spec.join_filter_refs) as usize as u64)?;
+                let refs_iter =
+                    list_iter_ptr::<sift_abi::PgNode>(plan.spec.join_filter_refs.cast());
+                let nrefs = refs_iter.len();
                 if d < 0 || nrefs >= 0x7FFF {
                     return Ok(());
                 }
                 let dj = &mut opt_slice_mut(plan.spec.dim_joins, nd)[k];
-                let nflt = list_len((dj.filter_exprs) as usize as u64)?;
                 let mut slot = 0i32;
-                while slot < nflt {
-                    let e = list_nth((dj.filter_exprs) as usize as u64, slot)? as usize
-                        as *mut sift_abi::PgNode;
+                for e in list_iter_ptr::<sift_abi::PgNode>(dj.filter_exprs.cast()) {
                     if expr_eq(e, filter.cast_mut())? {
                         break;
                     }
@@ -228,15 +228,12 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
                 if (0..32).contains(&d) {
                     plan.spec.dim_mask |= 1u32 << (d as u32);
                 }
-                let nr = nrefs.max(0) as usize;
-                let mut rk = vec![0i32; nr];
-                let mut rs = vec![0i32; nr];
-                for i in 0..nr {
-                    let rf = list_nth((plan.spec.join_filter_refs) as usize as u64, i as c_int)?
-                        as usize as *mut sift_abi::PgNode;
+                let mut rk = Vec::with_capacity(nrefs);
+                let mut rs = Vec::with_capacity(nrefs);
+                for rf in refs_iter {
                     let (k_i, s_i) = pext_ref_pair(rf)?;
-                    rk[i] = k_i;
-                    rs[i] = s_i;
+                    rk.push(k_i);
+                    rs.push(s_i);
                 }
                 let (_, is_new, fc) = encode_dim_join_filter(&rk, &rs, k as i32, slot, d);
                 if is_new {

@@ -504,8 +504,11 @@ fn case_late(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
                     || native_ast::subplans((native_ast::case_default(ex.cast())) as *const _)?
                         != 0;
                 let whens = u64_ptr::<sift_abi::PgNode>(native_ast::case_arms(ex.cast()));
-                for j in 0..list_len(whens.cast_const().cast()) {
-                    let w = list_nth(whens.cast_const().cast(), j);
+                for (j, w) in unsafe {
+                    sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(whens.cast())
+                }
+                .enumerate()
+                {
                     late |= (j > 0
                         && native_ast::subplans((native_ast::when_expr(w.cast())) as *const _)?
                             != 0)
@@ -515,10 +518,12 @@ fn case_late(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
             }
             TAG_COALESCE => {
                 let cargs = u64_ptr::<sift_abi::PgNode>(native_ast::coalesce_args(ex.cast()));
-                for j in 1..list_len(cargs.cast_const().cast()) {
-                    late |=
-                        native_ast::subplans((list_nth(cargs.cast_const().cast(), j)) as *const _)?
-                            != 0;
+                for arg in unsafe {
+                    sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(cargs.cast())
+                }
+                .skip(1)
+                {
+                    late |= native_ast::subplans(arg.cast())? != 0;
                 }
             }
             _ => {

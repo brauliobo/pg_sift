@@ -435,8 +435,8 @@ pub unsafe fn sift_agg_unnest_tests_exact_safe(
         return Ok(false);
     }
     for tq in unsafe { list_iter_ptr::<sift_abi::PgNode>((x.test_quals).cast()) } {
-        for j in 0..3 {
-            if planned_expr_may_raise_impl(u64_ptr(pw[0]), list_nth(tq, j))? {
+        for part in unsafe { list_iter_ptr::<sift_abi::PgNode>(tq.cast()) }.take(3) {
+            if planned_expr_may_raise_impl(u64_ptr(pw[0]), part)? {
                 return Ok(false);
             }
         }
@@ -530,8 +530,7 @@ fn shallow_call_raises(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
         } else {
             pg_fields::op_args(copy.cast()).cast()
         };
-        for i in 0..list_len(args) {
-            let a = list_nth(args, i);
+        for (i, a) in unsafe { list_iter_ptr::<sift_abi::PgNode>(args.cast()) }.enumerate() {
             if node_tag(a) != TAG_CONST {
                 let prm = quiet_param_impl(a)?;
                 client::list_replace(args.cast(), i as i64, prm);

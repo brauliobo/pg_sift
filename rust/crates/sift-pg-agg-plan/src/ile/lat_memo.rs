@@ -174,9 +174,12 @@ fn fence_deferred_keys(keys: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let mut sub_from: *mut PgList = ptr::null_mut();
     let mut lat_rtes: *mut PgList = ptr::null_mut();
     let mut out_from = list_append(ptr::null_mut(), native::upper_ptr(16, 1, 0, 0, 0, 0, 0, 0)?)?;
-    for idx in 0..n {
+    for (idx, rte) in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(rtable.cast()) }
+            .take(n)
+            .enumerate()
+    {
         let i = idx + 1;
-        let rte = list_nth(rtable.cast_const().cast(), idx as i32);
         let rw = fields::rte((rte).cast());
         let is_lat = ((native_ast::rte_flags(rte.cast())? >> 19) & 1) != 0;
         if is_lat && rw[0] == RTE_FUNCTION {

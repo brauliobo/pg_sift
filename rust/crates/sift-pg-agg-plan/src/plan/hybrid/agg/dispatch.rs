@@ -8,9 +8,12 @@ use crate::plan::s1::exec::executor;
 use crate::plan::s1::hybrid::exec;
 use core::mem;
 use sift_planner::hybrid_scan::HybridParChunkBudgetArgs;
-fn release_groups(group: u64, context: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    if group != 0 {
-        exec::group_free(group)?;
+fn release_groups(
+    group: *mut sift_abi::PgNode,
+    context: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
+    if !group.is_null() {
+        exec::group_free(u64_p(group))?;
     }
     if !context.is_null() {
         pg::delete_context(context)?;
@@ -86,7 +89,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         (*ptr).ngroup,
                         (*ptr).spec,
                         (*ptr).group_desc,
-                        (*ptr).tuple_cx as usize as *mut sift_abi::PgNode,
+                        (*ptr).tuple_cx,
                     )
                 };
                 if par_attached {
@@ -119,7 +122,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 }
                 if !ran {
                     let st_snap = &*ptr;
-                    let es_query_cxt = st_snap.es_query_cxt as usize as *mut sift_abi::PgNode;
+                    let es_query_cxt = st_snap.es_query_cxt;
                     let ops = st_snap.ops;
                     let heap = st_snap.heap;
                     let store_index = st_snap.store_index;
@@ -148,10 +151,10 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         opt_slice(ptr, ncols)
                     };
                     let leaves: Vec<c_int> = fcols.iter().map(|c| c.leaf).collect();
-                    (*ptr).gcx = u64_p(gcx);
-                    (*ptr).batch_cx = u64_p(batch_cx);
+                    (*ptr).gcx = gcx;
+                    (*ptr).batch_cx = batch_cx;
                     (*ptr).ran = true;
-                    (*ptr).group = u64_p(group);
+                    (*ptr).group = group;
                     (*ptr).fold = fold;
                     (*ptr).scored = reads_score;
                     (*ptr).leaves = leaves;
@@ -165,7 +168,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 check_interrupts()?;
                 let _ = pg::clear_tuple(slot)?;
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tuple_cx.cast());
-                let group = (*ptr).group as usize as *mut sift_abi::PgNode;
+                let group = (*ptr).group;
                 if exec::slot_info(group, slot)? != 0 {
                     for i in ngroup..natts {
                         let _ = executor::set_slot_value(slot, i as u64, 0, true)?;
@@ -181,14 +184,14 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 agg_par_shutdown(sh, ptr, true)?;
                 hybrid_finish(sh)?;
                 let cxt = (*ptr).cxt as usize as *mut sift_abi::PgNode;
-                release_groups((*ptr).group, (*ptr).gcx as usize as *mut sift_abi::PgNode)?;
+                release_groups((*ptr).group, (*ptr).gcx)?;
                 let _ = pg::reset_context(cxt)?;
                 let _ = exec::add_scan_stats(sh, 1)?;
                 {
                     let st = &mut *ptr;
-                    st.group = 0;
-                    st.gcx = 0;
-                    st.batch_cx = 0;
+                    st.group = core::ptr::null_mut();
+                    st.gcx = core::ptr::null_mut();
+                    st.batch_cx = core::ptr::null_mut();
                     st.granules_seen = 0;
                     st.granules_skipped = 0;
                     st.parts_skipped = 0;
@@ -215,7 +218,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 agg_par_shutdown(sh, ptr, false)?;
                 hybrid_finish(sh)?;
                 let heap = (*ptr).heap as usize as *mut sift_abi::PgNode;
-                release_groups((*ptr).group, (*ptr).gcx as usize as *mut sift_abi::PgNode)?;
+                release_groups((*ptr).group, (*ptr).gcx)?;
                 hybrid_close(sh)?;
                 let _ = exec::table_close(heap)?;
             }
@@ -270,7 +273,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         fs.1,
                         st.recheck_all,
                         st.point_rows,
-                        st.group as usize as *mut sift_abi::PgNode,
+                        st.group,
                         ps,
                     )
                 };
@@ -443,8 +446,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         (
                             (*par.hdr).n_units,
                             (*par.hdr).blk_step,
-                            (*ptr).es_query_cxt as usize as *mut sift_abi::PgNode,
-                            (*ptr).gcx as usize as *mut sift_abi::PgNode,
+                            (*ptr).es_query_cxt,
+                            (*ptr).gcx,
                             (*ptr).par_bound,
                             (*ptr).par_empty,
                             (*ptr).spec,
@@ -461,7 +464,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                             es_query_cxt,
                             c"sift hybrid agg par fold".as_ptr().cast_mut().cast(),
                         )?;
-                        (*ptr).gcx = u64_p(gcx);
+                        (*ptr).gcx = gcx;
                     }
                     if !par_bound {
                         {

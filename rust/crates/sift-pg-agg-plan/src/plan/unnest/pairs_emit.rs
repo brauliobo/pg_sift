@@ -14,8 +14,7 @@ use crate::plan::abi::unnest::{
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::SIFT_GATHER_NONE;
 use crate::plan::unnest::host::{
-    get_typlenbyvalalign, list_len, list_nth, mcxt_alloc, node_inspect, pull_var_clause, requests,
-    rs_own,
+    get_typlenbyvalalign, mcxt_alloc, node_inspect, pull_var_clause, requests, rs_own,
 };
 use crate::plan::unnest::host_plan::{pgexpr_derive, pgexpr_info, pipe_gated, pipe_run};
 use crate::plan::unnest::late::late_probe_check_inner;
@@ -259,8 +258,9 @@ pub unsafe extern "C" fn sift_un_emit_late_row_stage(
         } else if at == SIFT_UN_FN_EXISTS && !x.resid.is_null() {
             let mut pos: u32 = if x.elem.semi { 1 } else { 0 };
             if !x.elem.semi {
-                'outer: for i in 0..list_len(x.resid.cast())? {
-                    let e = list_nth(x.resid.cast(), i)?;
+                'outer: for (i, e) in
+                    crate::plan::unnest::host::list_ptrs(x.resid.cast()).enumerate()
+                {
                     let vars = pull_var_clause(e.cast(), PVC_RECURSE_PLACEHOLDERS)?;
                     for item in crate::plan::unnest::host::list_ptrs(vars.cast()) {
                         let vn = node_inspect(item)?;
@@ -380,13 +380,12 @@ unsafe fn emit_late_pair_inner(
             outer.derive_on,
             on.as_mut_ptr(),
         );
-        for j in 0..list_len(x.jexpr.cast())? {
-            let jx = list_nth(x.jexpr.cast(), j)?;
+        for (j, jx) in crate::plan::unnest::host::list_ptrs(x.jexpr.cast()).enumerate() {
             let vars = pull_var_clause(jx.cast(), PVC_RECURSE_PLACEHOLDERS)?;
-            off[j as usize] = false;
+            off[j] = false;
             for item in crate::plan::unnest::host::list_ptrs(vars.cast()) {
                 let vn = node_inspect(item)?;
-                off[j as usize] |= !slot_holds(
+                off[j] |= !slot_holds(
                     &x.elem,
                     &di,
                     opt_slice(on.as_ptr(), di.nderive.max(0) as usize),

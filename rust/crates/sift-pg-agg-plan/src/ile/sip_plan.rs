@@ -588,15 +588,17 @@ fn sip_rel_paths_body(
             continue;
         }
         let mems = u64_ptr::<c_void>(ecw[3]);
-        let nm = list_len(mems.cast_const().cast());
         let coll = ecw[4] as u32;
-        for fi in 0..nm {
-            let fw = native::member_raw(list_nth(mems.cast_const().cast(), fi))?;
+        for fmem in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(mems.cast()) }
+        {
+            let fw = native::member_raw(fmem)?;
             if fw[0] != 0 {
                 continue;
             }
-            for di in 0..nm {
-                let dw = native::member_raw(list_nth(mems.cast_const().cast(), di))?;
+            for dmem in
+                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(mems.cast()) }
+            {
+                let dw = native::member_raw(dmem)?;
                 if dw[0] == 0
                     && sip_try_join(root, rel.cast(), u64_ptr(fw[1]), u64_ptr(dw[1]), coll, true)?
                 {

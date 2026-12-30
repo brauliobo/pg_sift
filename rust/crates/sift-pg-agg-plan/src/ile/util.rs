@@ -395,10 +395,9 @@ pub fn node_hash_impl(n: *const sift_abi::PgNode) -> Result<u64, SiftError> {
     }
 }
 pub fn list_hash_impl(l: *const PgList) -> Result<u64, SiftError> {
-    let n = list_len(l.cast());
-    let mut h = n as u64;
-    for i in 0..n {
-        let item = list_nth(l.cast(), i);
+    let iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(l.cast()) };
+    let mut h = iter.len() as u64;
+    for item in iter {
         h = sift_rs_hash_combine64(h, node_hash_impl(item)?);
     }
     Ok(h)

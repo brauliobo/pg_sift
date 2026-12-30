@@ -465,11 +465,7 @@ pub unsafe fn group_exprs_ptr(q: *const sift_pg_sys::Query) -> *mut *mut sift_pg
     use sift_pg_sys as pg;
     unsafe {
         let table = pg::pg_query_rtable(q);
-        for index in 0..pg::pg_list_len(table) {
-            let Some(rte_ptr) = pg::pg_list_nth_ptr::<sift_abi::PgNode>(table, index) else {
-                continue;
-            };
-            let rte = rte_ptr.cast::<pg::RangeTblEntry>();
+        for rte in sift_pg_base::pg::ast::list_iter_ptr::<pg::RangeTblEntry>(table) {
             if pg::pg_rte_kind(rte) == pg::pg_layout().sift_rte_group {
                 return pg::pg_ap_field(FD_RANGETBLENTRY_GROUPEXPRS)
                     .addr(rte.cast())

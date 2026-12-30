@@ -78,10 +78,7 @@ fn regrid(d: &mut CSiftStarDim, base: i64, cap: u64) {
             h
         };
         let old_dcap = u64::from(d.dcap);
-        let old_words = old_dcap.div_ceil(64) as usize;
-        let dhas_s = c_slice(d.dhas, old_words);
-        let mut s = star_dense_next_slot(dhas_s, old_dcap, 0);
-        while s < old_dcap {
+        for s in star_dense_slots(d) {
             let t = (d.dbase.wrapping_add(s as i64).wrapping_sub(base)) as u64;
             set_bit(has, t, true);
             for c in 0..(sh.npay as usize) {
@@ -97,7 +94,6 @@ fn regrid(d: &mut CSiftStarDim, base: i64, cap: u64) {
                     *len[c].add(t as usize) = *d.dlen[c].add(s as usize);
                 }
             }
-            s = star_dense_next_slot(dhas_s, old_dcap, s + 1);
         }
         let cur_b = dense_bytes_of(&sh, old_dcap, d.arena_cap);
         let new_b = dense_bytes_of(&sh, cap, 0);
@@ -118,6 +114,14 @@ pub unsafe fn sift_star_dense_next(d_ptr: &CSiftStarDim, s: u64) -> u64 {
         (d, c_slice(d.dhas, u64::from(d.dcap).div_ceil(64) as usize))
     };
     star_dense_next_slot(dhas_s, u64::from(d.dcap), s)
+}
+pub(crate) unsafe fn star_dense_slots(d: &CSiftStarDim) -> impl Iterator<Item = u64> + '_ {
+    let dcap = u64::from(d.dcap);
+    let dhas = unsafe { c_slice(d.dhas, dcap.div_ceil(64) as usize) };
+    core::iter::successors(Some(star_dense_next_slot(dhas, dcap, 0)), move |&s| {
+        Some(star_dense_next_slot(dhas, dcap, s + 1))
+    })
+    .take_while(move |&s| s < dcap)
 }
 fn widen_payload(d: &mut CSiftStarDim, shape: &CSiftStarShape) {
     for c in 0..(shape.npay as usize) {

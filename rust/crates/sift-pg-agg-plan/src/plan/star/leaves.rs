@@ -497,10 +497,11 @@ pub fn dim_leaves_open(
         -1
     };
     let ixl = star_leaves::relation_indexes(heap.cast())?.cast::<PgList>();
-    let nix = (pg_fields::length(ixl.cast_const()) as usize).min(127);
     let mut oids = [0u32; 128];
-    for i in 0..nix {
-        oids[i] = star_leaves::index_oid_at(ixl.cast(), i as i64)? as u32;
+    let mut nix = 0usize;
+    for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid(ixl.cast()) }.take(127) {
+        oids[nix] = oid;
+        nix += 1;
     }
     let nquals = pg_fields::length(quals.cast()) as usize;
     let estate = star_leaves::planstate_state(ps)?;

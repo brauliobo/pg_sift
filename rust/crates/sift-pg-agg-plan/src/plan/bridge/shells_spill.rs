@@ -128,7 +128,15 @@ pub unsafe fn sift_star_radix_stream_nulls(
                 host_result!(sift_rs_star_dim_finish(&mut batch))?;
                 {
                     let _outer = sift_pg_base::pg::PgMcxtGuard::switch(outer);
-                    sift_pg_base::req!(planner::SiftStarUnmatchedFn; number1: i64::from(d), arg0: emit.cast_mut(), arg1: ctx, arg2: (&raw mut batch).cast()).execute()?;
+                    crate::guard::call_host(|e| {
+                        planner::sift_pg_plan_sift_star_unmatched_fn(
+                            emit.cast_mut(),
+                            ctx,
+                            (&raw mut batch).cast(),
+                            i64::from(d),
+                            e,
+                        )
+                    })?;
                 }
                 pg_mcxt_reset(cx.cast());
                 sift_star_dim_init(&mut batch, sh);
@@ -285,18 +293,25 @@ pub unsafe extern "C" fn sift_rs_plan_length_vars_node(
                                     ncols: nc as c_int,
                                 });
                             if (0..SIFT_AGG_JVIRT_SPAN).contains(&leaf) {
-                                let a = sift_pg_base::req!(planner::MakeVar; value0: u64::from(relid), number1: i64::from(SIFT_AGG_JHELD_VATT + leaf), value1: u64::from(INT4OID)).run()?;
-                                out = a.value0 as usize as *mut sift_abi::PgNode;
+                                out = crate::plan::host::pg::make_var(
+                                    u64::from(relid),
+                                    i64::from(SIFT_AGG_JHELD_VATT + leaf),
+                                    u64::from(INT4OID),
+                                    -1,
+                                    0,
+                                    0,
+                                )?;
                                 return Ok(());
                             }
                         }
                     }
                 }
             }
-            let a =
-                sift_pg_base::req!(planner::ExpressionTreeMutator; arg0: n.cast(), arg2: p.cast())
-                    .run()?;
-            out = a.value0 as usize as *mut sift_abi::PgNode;
+            let mut v = 0u64;
+            crate::guard::call_host(|e| {
+                planner::sift_pg_plan_expression_tree_mutator(n.cast(), p.cast(), &raw mut v, e)
+            })?;
+            out = v as usize as *mut sift_abi::PgNode;
             Ok(())
         });
         out.cast()

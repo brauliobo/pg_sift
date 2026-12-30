@@ -206,10 +206,11 @@ pub unsafe fn dim_test_open_inner(
                 if xd.kx[c] > 0 {
                     let ke = list_nth(x.kexpr.cast(), xd.kx[c] - 1)?;
                     let (_, vars) = pgexpr_vars(ke, 1, 0)?;
-                    let knin = list_len(vars.cast())?;
+                    let vars_iter = crate::plan::unnest::host::list_ptrs(vars.cast());
+                    let knin = vars_iter.len() as i32;
                     let mut kpin = [CSiftAggPgIn::default(); SIFT_AGG_MAX_COLS];
-                    for j in 0..knin as usize {
-                        let vn = node_inspect(list_nth(vars.cast(), j as i32)?)?;
+                    for (j, var) in vars_iter.enumerate() {
+                        let vn = node_inspect(var)?;
                         let ri = (vn.i32s[1] - 1) as usize;
                         let rc = &x.rcol[ri];
                         lk.krcol[c][j] = ri as c_int;
@@ -623,8 +624,7 @@ pub unsafe fn dim_test_eval_inner(
                 *row_idx.add(i) = row;
             }
         }
-        let mut at = lo - (lo % 64);
-        while at < hi {
+        for at in ((lo - (lo % 64))..hi).step_by(VEC_LEN) {
             let cnt = (hi - at).min(VEC_LEN as u32);
             let words = cnt.div_ceil(64) as usize;
             let idx = if !par.is_null() {
@@ -647,7 +647,6 @@ pub unsafe fn dim_test_eval_inner(
                 any |= bs.mask[w];
             }
             if any == 0 {
-                at += VEC_LEN as u32;
                 continue;
             }
             let mut mdims = [ptr::null::<CSiftStarDim>(); SIFT_STAR_MAX_DIMS];
@@ -820,14 +819,12 @@ pub unsafe fn dim_test_eval_inner(
                 }
             }
             if any == 0 {
-                at += VEC_LEN as u32;
                 continue;
             }
             let res_pred = &mut *dr.res;
             eval_pred(x, star, dr, res_pred, ev, col, idx, at, cnt, &mdims, &bs)?;
             let (_, isnull, vals) = pgexpr_info(res_pred.pg.cast(), ptr::null_mut(), 0)?;
             sift_rs_un_dim_apply_res(keep, at / 64, bs.mask.as_ptr(), cnt, isnull, vals.cast());
-            at += VEC_LEN as u32;
         }
         Ok(())
     }

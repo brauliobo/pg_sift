@@ -85,14 +85,13 @@ pub fn subst_subplan(
                 return Ok(MutAction::Replace(copy_object(n)?));
             }
             if kind == PARAM_EXEC {
-                for k in 0..list_len(par_param.cast_const().cast()) {
-                    if crate::plan::host::client::list_int(par_param.cast(), k as i64) as i64 as i32
-                        == pid
-                    {
-                        return Ok(MutAction::Replace(copy_object(list_nth(
-                            sp_args.cast_const().cast(),
-                            k,
-                        ))?));
+                for (p, arg) in unsafe {
+                    sift_pg_base::pg::ast::list_iter_int(par_param.cast()).zip(
+                        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(sp_args.cast()),
+                    )
+                } {
+                    if p == pid {
+                        return Ok(MutAction::Replace(copy_object(arg)?));
                     }
                 }
             }
@@ -780,9 +779,11 @@ impl ExistsPlanHost for IleExHost {
                     (native::vars_ptr(pr as *mut _)?).cast()
                 };
                 let voff = vars.len() as u32;
-                let nv = list_len(vlist.cast());
-                for vi in 0..nv {
-                    let v = list_nth(vlist.cast(), vi);
+                let viter = unsafe {
+                    sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(vlist.cast())
+                };
+                let nv = viter.len() as u32;
+                for v in viter {
                     let vv = pg_fields::var_info(v.cast());
                     let role = leaf::join_role(self.sh.cast(), v)? as i64 as i32;
                     vars.push(ExProbeVarIr {
@@ -797,7 +798,7 @@ impl ExistsPlanHost for IleExHost {
                     kexpr_ok: ke_ok,
                     probe_expr_ok: pr_ok,
                     var_off: voff,
-                    var_len: nv as u32,
+                    var_len: nv,
                 });
             }
             dims.push(ExTestDimIr {
@@ -887,14 +888,16 @@ impl ExistsPlanHost for IleExHost {
                 let kty = pg_fields::var_type((jd.key[0]) as *const _) as u32;
                 if katt >= 1 && kty == DATERANGEOID {
                     let vlists = u64_ptr::<c_void>(rw[5]);
-                    let nr = list_len(vlists.cast_const().cast());
+                    let vrows = unsafe {
+                        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(vlists.cast())
+                    };
+                    let nr = vrows.len();
                     let col = i32::from(katt) - 1;
                     let mut all_ok = (1..=64).contains(&nr);
-                    for i in 0..nr {
+                    for row in vrows {
                         if !all_ok {
                             break;
                         }
-                        let row = list_nth(vlists.cast_const().cast(), i);
                         if col >= list_len(row) {
                             all_ok = false;
                             break;
@@ -908,8 +911,10 @@ impl ExistsPlanHost for IleExHost {
                         all_ok = (kv >> 32) == 0 && kv as u32 == DATERANGEOID;
                     }
                     if all_ok {
-                        for i in 0..nr {
-                            let c = list_nth(list_nth(vlists.cast_const().cast(), i), col);
+                        for row in unsafe {
+                            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(vlists.cast())
+                        } {
+                            let c = list_nth(row, col);
                             let dw = native::literal_raw(c as *mut _, 6, 1082)?;
                             let fl = dw[1];
                             let empty = (fl & 1) != 0;

@@ -476,14 +476,13 @@ pub unsafe fn sift_rs_star_radix_fit(
             } else {
                 0.0
             };
-            let mut want = nparts;
-            while want < max_parts {
-                let est = sift_star_table_est(sh, (rx.nrows as f64) / f64::from(want), avg_str);
-                if est <= (sh.budget as f64) {
-                    break;
-                }
-                want <<= 1;
-            }
+            let want = core::iter::successors(Some(nparts), |&w| (w < max_parts).then_some(w << 1))
+                .find(|&w| {
+                    w >= max_parts
+                        || sift_star_table_est(sh, (rx.nrows as f64) / f64::from(w), avg_str)
+                            <= (sh.budget as f64)
+                })
+                .unwrap_or(max_parts);
             if want > nparts {
                 radix_repart(rx, sh, want)?;
                 nparts = want;

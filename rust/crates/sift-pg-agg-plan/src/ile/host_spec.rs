@@ -184,8 +184,11 @@ fn ext_unpack(l: *const PgList) -> Result<*mut CSiftAggExt, SiftError> {
         x.late_where = list_nth(l.cast(), 14).cast();
         x.first_quals = list_nth(l.cast(), 15).cast();
         let nd = x.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
-        for d in 0..nd {
-            x.on[d] = (list_nth(on_l, d as i32)).cast();
+        for (d, item) in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(on_l.cast())
+            .take(nd)
+            .enumerate()
+        {
+            x.on[d] = item.cast();
         }
         let ll = list_length(l) as i32;
         x.test_inits = if ll > 16 {
@@ -195,8 +198,11 @@ fn ext_unpack(l: *const PgList) -> Result<*mut CSiftAggExt, SiftError> {
         };
         if ll > 17 {
             let sk = list_nth(l.cast(), 17);
-            for d in 0..nd {
-                x.dim[d].scope_keys = (list_nth(sk, d as i32)).cast();
+            for (d, item) in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(sk.cast())
+                .take(nd)
+                .enumerate()
+            {
+                x.dim[d].scope_keys = item.cast();
             }
         }
         Ok(xp)
@@ -654,17 +660,16 @@ pub unsafe extern "C" fn sift_agg_spec_of_source(
                 own.filter =
                     mutate_src_vars(own.filter.cast(), sp, source, table, index_var)?.cast();
                 let mut pgx: *mut PgList = ptr::null_mut();
-                for i in 0..(list_length(own.pgexpr.cast()) as i32) {
-                    let item = list_nth(own.pgexpr.cast_const().cast(), i);
+                for item in
+                    sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(own.pgexpr.cast())
+                {
                     let ii = list_copy(list_nth(item, 1).cast())?;
-                    let mut at = 1i32;
                     let ilen = list_length(ii) as i32;
-                    while at < ilen {
+                    for at in (1..ilen).step_by(SIFT_AGG_PGX_INTS as usize) {
                         if int_at(ii, at + 3) as u32 == SAGG_SRC_ATTR {
                             let mapped = spec_source_attno(sp, source, int_at(ii, at) as i16);
                             leaf::replace_int(ii, at as u64, i64::from(mapped) as u64)?;
                         }
-                        at += SIFT_AGG_PGX_INTS;
                     }
                     let pair = list_make_ptrs(&[list_nth(item, 0), ii.cast()])?;
                     pgx = list_append(pgx, pair)?;
@@ -744,9 +749,12 @@ pub unsafe fn sift_agg_ext_resolve(
 ) -> Result<(), sift_host::SiftError> {
     let ex = unsafe { &mut *x };
     let nd = ex.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
-    for d in 0..nd {
+    for (d, p) in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(custom_plans.cast()) }
+            .take(nd)
+            .enumerate()
+    {
         let xd = &mut ex.dim[d];
-        let p = list_nth(custom_plans.cast(), d as i32);
         for k in 0..(xd.nkeys.clamp(0, xd.kcol.len() as i32) as usize) {
             xd.kcol[k] = if xd.kres[k] > 0 {
                 xd.kres[k] as i16

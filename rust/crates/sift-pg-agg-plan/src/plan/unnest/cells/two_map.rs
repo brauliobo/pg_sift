@@ -712,19 +712,14 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
             ext.keys[i as usize] = kp;
         }
         if !spine_cell_keys.is_null() {
-            let nsk = list_len(spine_cell_keys.cast())?;
-            if nsk as usize > SIFT_STAR_MAX_KEYS {
+            let cell_keys = crate::plan::unnest::host::list_ptrs(spine_cell_keys.cast());
+            if cell_keys.len() > SIFT_STAR_MAX_KEYS {
                 return Ok(false);
             }
-            let njk = list_len(spine_join_keys.cast())?;
-            for s in 0..nsk {
-                let ck = list_nth(spine_cell_keys.cast(), s)?;
-                let okey = if !spine_join_keys.is_null() && s < njk {
-                    spine_key_in_outer(
-                        outer,
-                        outer_inputs,
-                        list_nth(spine_join_keys.cast(), s)?.cast(),
-                    )?
+            let mut join_keys = crate::plan::unnest::host::list_ptrs(spine_join_keys.cast());
+            for ck in cell_keys {
+                let okey = if let Some(jk) = join_keys.next() {
+                    spine_key_in_outer(outer, outer_inputs, jk.cast())?
                 } else {
                     -1
                 };

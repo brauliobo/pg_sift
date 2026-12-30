@@ -9,7 +9,6 @@ use crate::plan::host::rewrite::{catalog, throwing};
 use crate::plan::host::{fields, invoke};
 use core::ffi::c_void;
 use core::{mem, ptr};
-use sift_abi::PgList;
 
 use sift_abi::pg::INT8OID;
 use sift_cost::plan_tail::run_plan_tail_entry;
@@ -32,8 +31,8 @@ use crate::plan::abi::rewrite::{
 };
 use crate::plan::bridge::pg::{
     bms_add_member, bms_copy, bms_is_empty, bms_is_member, bms_is_subset, bms_make_singleton,
-    copy_object, expr_kids, expr_type_mod_coll, lappend, lappend_oid, list_len, list_nth,
-    list_to_vec, make_tlist_entry, make_var, palloc, run_pg, tag_of, tlist_add,
+    copy_node, copy_object, expr_kid_ptrs, expr_type_mod_coll, lappend, lappend_oid, list_len,
+    list_nth, list_ptrs, make_tlist_entry, make_var, palloc, run_pg, tag_of, tlist_add,
 };
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::bridge::rewrite::u2p;
@@ -55,19 +54,18 @@ fn window_aggref(wf: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let w0 = nodes::window_function(wf);
     let w1 = nodes::window_collation(wf as usize as *mut sift_abi::PgNode);
     let (mut args, mut argtypes) = (ptr::null_mut::<sift_abi::PgNode>(), 0u64);
-    for (i, arg) in list_to_vec(w0[2] as usize as *mut PgList)?
-        .into_iter()
-        .enumerate()
-    {
+    for (i, arg) in list_ptrs(w0[2] as usize as *const sift_abi::PgNode).enumerate() {
         args = (lappend(
             args.cast(),
-            make_tlist_entry(arg, (i + 1) as i16, ptr::null_mut(), false)?,
+            make_tlist_entry(
+                crate::plan::join::pg::u64_p(arg),
+                (i + 1) as i16,
+                ptr::null_mut(),
+                false,
+            )?,
         )?)
         .cast();
-        argtypes = lappend_oid(
-            argtypes,
-            expr_type_mod_coll(arg as usize as *mut sift_abi::PgNode)?.0,
-        )?;
+        argtypes = lappend_oid(argtypes, expr_type_mod_coll(arg)?.0)?;
     }
     set::agg_function(a, w0[0] & 0xFFFF_FFFF, w0[0] >> 32);
     set::agg_collations(a, w1[0], w1[1]);
@@ -144,10 +142,12 @@ fn dim_wide_ref(p: *mut CAggPlan, v: *mut sift_abi::PgNode, entry: u64) -> Resul
         return Ok(false);
     }
     let (mut d, mut drel) = (-1i32, ptr::null_mut());
-    for i in 0..x.ndims {
-        let cand = list_nth(ap.dim_rels.cast(), i)?.cast::<c_void>();
+    for (i, cand) in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ap.dim_rels.cast()) }
+        .take(x.ndims.max(0) as usize)
+        .enumerate()
+    {
         if (read::relopt_relid(cand) & 0xFFFF) as u32 == vno {
-            d = i;
+            d = i as i32;
             drel = cand;
             break;
         }
@@ -387,8 +387,8 @@ fn join_quals_for_oj(jt: *mut sift_abi::PgNode, oj: u32) -> Result<u64, SiftErro
         };
     }
     if t == TAG_FROM_EXPR {
-        for item in list_to_vec(read::from_list(jt))? {
-            let q = join_quals_for_oj(item as usize as *mut sift_abi::PgNode, oj)?;
+        for item in list_ptrs(read::from_list(jt).cast()) {
+            let q = join_quals_for_oj(item, oj)?;
             if q != 0 {
                 return Ok(q);
             }
@@ -405,8 +405,8 @@ fn fact_present_expr(p: *mut CAggPlan, oj: u32) -> Result<u64, SiftError> {
     let root = ap.root.cast::<c_void>();
     let parse = read::planner_parse(root).cast::<c_void>();
     let jt = read::query_jointree(parse);
-    for sj in list_to_vec(read::planner_joins(root))? {
-        let s0 = nodes::special_join(sj);
+    for sj in list_ptrs(read::planner_joins(root).cast()) {
+        let s0 = nodes::special_join(crate::plan::join::pg::u64_p(sj));
         let sj_oj = s0[0] as u32;
         let sj_jt = s0[0] >> 32;
         if sj_oj == oj
@@ -464,28 +464,22 @@ fn ph_ext(
     in_u64: &[u64],
 ) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
+    let (ap, bp) = (
+        a as usize as *mut sift_abi::PgNode,
+        b as usize as *mut sift_abi::PgNode,
+    );
     match d {
-        1 => {
-            out[0] = (catalog::outer_nulling(
-                a as usize as *mut sift_abi::PgNode,
-                b as usize as *mut sift_abi::PgNode,
-            )?) as usize as u64
-        }
+        1 => out[0] = (catalog::outer_nulling(ap, bp)?) as usize as u64,
         2 => {
             out[0] = invoke::bool_ptr_ptr(
                 sift_agg_placeholder_is_expr as *mut sift_abi::PgNode,
-                a as usize as *mut sift_abi::PgNode,
-                b as usize as *mut sift_abi::PgNode,
+                ap,
+                bp,
             )?
         }
-        3 => {
-            out[0] = crate::plan::host::client::fd_get(
-                a as usize as *mut sift_abi::PgNode,
-                fields::FD_PLANNERINFO_JOIN_INFO_LIST,
-            )
-        }
+        3 => out[0] = crate::plan::host::client::fd_get(ap, fields::FD_PLANNERINFO_JOIN_INFO_LIST),
         4 => {
-            let rte = catalog::planner_rte(b, a as usize as *mut sift_abi::PgNode)?;
+            let rte = catalog::planner_rte(b, ap)?;
             out[0] = if (nodes::rte(rte)[0] & 0xFF) == 4 {
                 4
             } else {
@@ -503,10 +497,10 @@ fn ph_ext(
                 && unsafe { (*agg_ext_stream(ap.xseed, ap.elem_stream)).left }
             {
                 let erelid = (nodes::relation(ap.elem_rel.cast())[0] & 0xFFFF) as i32;
-                for sj in list_to_vec(
-                    nodes::planner_relations(ap.root.cast())[3] as usize as *mut PgList,
-                )? {
-                    let s0 = nodes::special_join(sj);
+                for sj in list_ptrs(
+                    nodes::planner_relations(ap.root.cast())[3] as usize as *const sift_abi::PgNode,
+                ) {
+                    let s0 = nodes::special_join(crate::plan::join::pg::u64_p(sj));
                     if (s0[0] >> 32) == 1
                         && bms_is_member(erelid, s0[2] as usize as *mut sift_abi::PgBitmapset)?
                     {
@@ -549,9 +543,9 @@ fn ph_ext(
             out[0] = make_var(erelid, SIFT_AGG_ELEM_PRESENT, INT8OID, -1, 0, 0)?;
         }
         10 => {
-            let bj = copy_object(a as usize as *mut sift_abi::PgNode)?;
-            set::placeholder(bj as usize as *mut sift_abi::PgNode, 0, b);
-            out[0] = bj;
+            let bj = copy_node(ap)?;
+            set::placeholder(bj, 0, b);
+            out[0] = crate::plan::join::pg::u64_p(bj);
         }
         _ => {}
     }
@@ -565,8 +559,8 @@ fn has_phv_walk(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if tag_of(n) == TAG_PHV {
         return Ok(true);
     }
-    for k in expr_kids(n, false)? {
-        if has_phv_walk(k as usize as *mut sift_abi::PgNode)? {
+    for k in expr_kid_ptrs(n, false)? {
+        if has_phv_walk(k)? {
             return Ok(true);
         }
     }
@@ -579,10 +573,10 @@ pub(crate) fn ph_below_join(n: *mut sift_abi::PgNode) -> bool {
 
 pub(crate) fn below_join_strip_mut(n: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     tree::mutate_expr(n, &mut |x| {
-        if ph_below_join(x as usize as *mut sift_abi::PgNode) {
+        let xp = x as usize as *mut sift_abi::PgNode;
+        if ph_below_join(xp) {
             return Ok(Some(below_join_strip_mut(
-                nodes::placeholder(x as usize as *mut sift_abi::PgNode)[0] as usize
-                    as *mut sift_abi::PgNode,
+                nodes::placeholder(xp)[0] as usize as *mut sift_abi::PgNode,
             )?));
         }
         Ok(None)
@@ -597,8 +591,8 @@ fn nonstrict_below_join_walk(n: *mut sift_abi::PgNode) -> Result<bool, SiftError
         let pe = nodes::placeholder(n)[0] as usize as *mut sift_abi::PgNode;
         return Ok(invoke::bool_ptr(agg_node_null_on_null as *mut sift_abi::PgNode, pe)? == 0);
     }
-    for k in expr_kids(n, false)? {
-        if nonstrict_below_join_walk(k as usize as *mut sift_abi::PgNode)? {
+    for k in expr_kid_ptrs(n, false)? {
+        if nonstrict_below_join_walk(k)? {
             return Ok(true);
         }
     }
@@ -606,13 +600,14 @@ fn nonstrict_below_join_walk(n: *mut sift_abi::PgNode) -> Result<bool, SiftError
 }
 
 pub fn placeholder_values_impl(p: *mut CAggPlan, n: u64) -> Result<(bool, u64), SiftError> {
-    if n == 0
+    let np = n as usize as *mut sift_abi::PgNode;
+    if np.is_null()
         || p.is_null()
         || unsafe { (*p).root.is_null() }
         || nodes::planner_params(unsafe { (*p).root.cast() })[1] == 0
-        || !has_phv_walk(n as usize as *mut sift_abi::PgNode)?
+        || !has_phv_walk(np)?
     {
-        return Ok((true, copy_object(n as usize as *mut sift_abi::PgNode)?));
+        return Ok((true, copy_object(np)?));
     }
     let _ext = PtRestHost::bind(|_, a, b, c, d, u, _| ph_ext(p, a, b, c, d, u));
     let host = PtRestHost::new(&_ext);

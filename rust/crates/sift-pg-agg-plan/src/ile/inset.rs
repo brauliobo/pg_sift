@@ -219,11 +219,8 @@ pub unsafe extern "C" fn sift_agg_text_cost(
 ) -> f64 {
     ile_pg_entry!(0.0, {
         let mut queries: *mut PgList = ptr::null_mut();
-        for i in 0..super::pg::list_len(arms.cast()) {
-            queries = crate::ile::pg::list_concat(
-                queries,
-                crate::ile::pg::list_nth(arms.cast(), i).cast(),
-            )?;
+        for arm in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgList>(arms.cast()) } {
+            queries = crate::ile::pg::list_concat(queries, arm)?;
         }
         let rw = native::rel_info_raw(rel as *mut _)?;
         let tuples = f64::from_bits(rw[4]);

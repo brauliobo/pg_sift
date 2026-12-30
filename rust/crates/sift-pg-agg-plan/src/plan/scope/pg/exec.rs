@@ -23,11 +23,11 @@ fn padded<const N: usize>(values: [u64; N]) -> [u64; 16] {
 }
 pub fn host_operation<const N: usize>(
     operation: HostOperation,
-    target: *mut sift_abi::PgNode,
+    target: *const sift_abi::PgNode,
     action: u64,
     values: [u64; N],
 ) -> Result<[u64; 4], SiftError> {
-    let args = padded(values);
+    let mut args = padded(values);
     let mut ap = crate::plan::host::operations::ApScopeExec {
         action: operation as u64,
         ..Default::default()
@@ -36,7 +36,7 @@ pub fn host_operation<const N: usize>(
         ap,
         scope_exec,
         u[1] = [action],
-        p = [target, u2p(action), args.as_ptr().cast_mut().cast()]
+        p = [target.cast_mut(), u2p(action), args.as_mut_ptr().cast()]
     )?;
     Ok([ap.action, ap.mode, ap.flags, ap.count])
 }
@@ -45,13 +45,13 @@ fn explain<const N: usize>(
     is_union: bool,
     values: [u64; N],
 ) -> Result<(), SiftError> {
-    let args = padded(values);
+    let mut args = padded(values);
     let mut ap = crate::plan::host::operations::ApScopeExec::default();
     host_op!(
         ap,
         scope_exec,
         u = [0, u64::from(is_union)],
-        p = [state, ptr::null_mut(), args.as_ptr().cast_mut().cast()]
+        p = [state, ptr::null_mut(), args.as_mut_ptr().cast()]
     )
 }
 fn union_memo<const N: usize>(
@@ -59,7 +59,7 @@ fn union_memo<const N: usize>(
     action: u64,
     values: [u64; N],
 ) -> Result<crate::plan::host::operations::ApScopeExec, SiftError> {
-    let args = padded(values);
+    let mut args = padded(values);
     let mut ap = crate::plan::host::operations::ApScopeExec {
         kind: memo as usize as i64,
         ..Default::default()
@@ -68,7 +68,7 @@ fn union_memo<const N: usize>(
         ap,
         scope_exec,
         u = [2, action],
-        p = [memo, ptr::null_mut(), args.as_ptr().cast_mut().cast()]
+        p = [memo, ptr::null_mut(), args.as_mut_ptr().cast()]
     )?;
     Ok(ap)
 }
@@ -114,7 +114,7 @@ pub fn exec_ap_scope_exec_2_24(
 ) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeExec::default();
 
-    let args = [
+    let mut args = [
         2,
         value1,
         value2,
@@ -137,7 +137,7 @@ pub fn exec_ap_scope_exec_2_24(
             ap,
             scope_exec,
             u = [1],
-            p = [a, b, args.as_ptr().cast_mut().cast()]
+            p = [a, b, args.as_mut_ptr().cast()]
         )?;
         Ok(ap.action)
     }
@@ -152,7 +152,7 @@ pub fn exec_ap_scope_exec_1_24(
 ) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeExec::default();
 
-    let args = [
+    let mut args = [
         1,
         value1,
         value2,
@@ -174,7 +174,7 @@ pub fn exec_ap_scope_exec_1_24(
         ap,
         scope_exec,
         u = [1],
-        p = [a, b, args.as_ptr().cast_mut().cast()]
+        p = [a, b, args.as_mut_ptr().cast()]
     )?;
     Ok((ap.scope.cast(), ap.state.cast()))
 }
@@ -185,13 +185,13 @@ pub fn exec_ap_scope_exec_0_24(
 ) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeExec::default();
 
-    let args = [0, 0, 0, 0, 0, 0, 0, value7, 0, 0, 0, 0, 0, 0, 0, 0];
+    let mut args = [0, 0, 0, 0, 0, 0, 0, value7, 0, 0, 0, 0, 0, 0, 0, 0];
     {
         host_op!(
             ap,
             scope_exec,
             u = [1],
-            p = [a, b, args.as_ptr().cast_mut().cast()]
+            p = [a, b, args.as_mut_ptr().cast()]
         )?;
         Ok(ap.action)
     }
@@ -402,18 +402,18 @@ pub fn explainstate_analyze(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> 
 }
 pub fn explain_text(
     a: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-    value1: *mut sift_abi::PgNode,
+    value0: *const sift_abi::PgNode,
+    value1: *const sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    pg::explain_text(a, value0, value1)?;
+    pg::explain_text(a, value0.cast_mut(), value1.cast_mut())?;
     Ok(())
 }
 pub fn explain_integer(
     a: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
+    value0: *const sift_abi::PgNode,
     value1: u64,
 ) -> Result<(), SiftError> {
-    pg::explain_integer(a, value0, value1 as i64)?;
+    pg::explain_integer(a, value0.cast_mut(), value1 as i64)?;
     Ok(())
 }
 pub fn init_qual(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
@@ -428,9 +428,9 @@ pub fn exec_qual(
 }
 pub fn create_context(
     a: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
+    value0: *const sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::create_context(a, value0)
+    pg::create_context(a, value0.cast_mut())
 }
 pub fn delete_context(a: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     pg::delete_context(a)?;
@@ -520,18 +520,18 @@ pub fn end_node(a: *mut sift_abi::PgNode) -> Result<(), SiftError> {
 }
 pub fn explain_label(
     a: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-    value1: *mut sift_abi::PgNode,
+    value0: *const sift_abi::PgNode,
+    value1: *const sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    pg::explain_text(a, value0, value1)?;
+    pg::explain_text(a, value0.cast_mut(), value1.cast_mut())?;
     Ok(())
 }
 pub fn explain_count(
     a: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
+    value0: *const sift_abi::PgNode,
     value1: u64,
 ) -> Result<(), SiftError> {
-    pg::explain_integer(a, value0, value1 as i64)?;
+    pg::explain_integer(a, value0.cast_mut(), value1 as i64)?;
     Ok(())
 }
 pub fn explain_scan(

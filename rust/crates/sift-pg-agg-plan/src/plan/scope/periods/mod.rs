@@ -209,10 +209,8 @@ fn periods_ext(
                 let p = &*a.cast::<CScopePlan>();
                 let pr_id = scope_pg::relation_base(p.period_rel.cast())?.0;
                 let f_ji = scope_pg::relation_shape(p.fact.cast())?.2;
-                let nji = list_len(f_ji)?;
                 let (mut quals, mut ok) = (0u64, true);
-                for i in 0..nji {
-                    let ri = list_nth(f_ji, i)?;
+                for ri in crate::plan::scope::pg_leaf::list_ptrs(f_ji) {
                     let rinfo = nodes::restrict_info_fields(ri)?;
                     if bms_is_member(pr_id as i32, rinfo.2)? {
                         let mr = cat::cat_ap_var_mut_cb(
@@ -595,10 +593,12 @@ pub fn try_key_rels(
                         let pt = cat::empty_target()?;
                         let mv = cat::make_var(rv0[0], rv1[0], rv1[1], rv1[2], rv0[1])?;
                         let _ = cat::add_column(pt, mv)?;
-                        for i in 0..list_len((p.key_rel_group_exprs) as usize as u64)? {
-                            let ge =
-                                copy_obj(list_nth((p.key_rel_group_exprs) as usize as u64, i)?)?
-                                    as usize as *mut PgNode;
+                        for item in unsafe {
+                            sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(
+                                p.key_rel_group_exprs.cast(),
+                            )
+                        } {
+                            let ge = copy_obj(item as usize as u64)? as usize as *mut PgNode;
                             let _ = cat::add_column(pt, ge)?;
                         }
                         let _ = cat::cost_target(root.cast(), pt)?;

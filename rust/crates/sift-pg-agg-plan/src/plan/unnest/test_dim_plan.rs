@@ -52,12 +52,11 @@ fn semi_chained_key_rel(
         return Ok(0);
     }
     let join_info = pinfo.arg5;
-    let nji = list_len(join_info.cast())?;
     let mut krelid = 0u32;
     for r in bms_members(relids.cast()) {
         let mut semi = false;
-        for i in 0..nji {
-            let sj = node_inspect(list_nth(join_info.cast(), i)?)?;
+        for ji in crate::plan::unnest::host::list_ptrs(join_info.cast()) {
+            let sj = node_inspect(ji)?;
             if sj.i32s[0] == JOIN_SEMI && bms_is_member(r, sj.ptrs[0].cast())? {
                 semi = true;
             }

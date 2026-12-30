@@ -30,7 +30,7 @@ use crate::plan::unnest::host::{
 use crate::plan::unnest::host::{
     agg_key_generic, agg_type_native, bms_add_member, bms_free, bms_is_member, bms_num_members,
     contain_subplans, contain_volatile, expr_type, get_tle_by_resno, list_len, list_nth,
-    list_nth_int, mcxt_current, node_children, node_inspect, pull_var_clause, strip_relabel_const,
+    mcxt_current, node_children, node_inspect, pull_var_clause, strip_relabel_const,
     text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::{
@@ -169,8 +169,7 @@ fn two_elem_where_cols(elem_where: *const sift_abi::PgList) -> Result<(u64, u64,
         }
         if node_inspect(q)?.tag == TAG_LIST {
             let ints = list_nth(q.cast(), 1)?;
-            for j in 0..(list_len(ints.cast())? / 2) {
-                let c = list_nth_int(ints.cast(), 2 * j)?;
+            for c in crate::plan::unnest::host::list_ints(ints.cast()).step_by(2) {
                 if c >= 0 && (c as usize) < SIFT_AGG_XELEM_COLS {
                     other_cols |= 1u64 << (c as u32);
                 }
@@ -366,18 +365,19 @@ pub unsafe fn two_bin_pred(
         let s = strip_relabel_const(pred.cast())?;
         let sn = node_inspect(s.cast())?;
         if sn.tag == TAG_BOOLEXPR {
-            let alen = list_len(sn.ptrs[0].cast())?;
+            let atoms = crate::plan::unnest::host::list_ptrs(sn.ptrs[0].cast());
+            let alen = atoms.len();
             if (sn.i32s[0] != AND_EXPR && sn.i32s[0] != OR_EXPR)
                 || alen < 1
-                || alen as usize > SIFT_TWO_BIN_MAX_CLAUSES
+                || alen > SIFT_TWO_BIN_MAX_CLAUSES
             {
                 return Ok(false);
             }
             bp.is_or = sn.i32s[0] == OR_EXPR;
-            for i in 0..alen {
+            for atom in atoms {
                 let idx = bp.nclauses as usize;
                 if !two_bin_atom(
-                    list_nth(sn.ptrs[0].cast(), i)?.cast(),
+                    atom.cast(),
                     sub_tlist,
                     inner_tlist,
                     inner,

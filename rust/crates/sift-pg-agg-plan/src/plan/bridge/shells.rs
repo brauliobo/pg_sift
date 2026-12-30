@@ -1,4 +1,5 @@
 use crate::c::sift_host_free;
+use crate::guard::call_host;
 use crate::hooks::pg_alloc_in;
 use crate::plan::abi::star::{
     CSiftStarProbe, CSiftStarPush, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SSP_NONE,
@@ -164,12 +165,32 @@ pub fn hybrid_b_loop(
 ) -> Result<u64, SiftError> {
     let mut chunks = 0u64;
     loop {
-        let a = sift_pg_base::req!(planner::HybridChunk; variant: chunk_sub, arg0: run, arg1: src_fn.cast_mut(), arg2: src_arg, value0: u64::from(reads_score)).run()?;
-        if a.value0 == 0 {
+        let mut more = u64::from(reads_score);
+        call_host(|e| unsafe {
+            if chunk_sub == 0 {
+                planner::sift_pg_plan_hybrid_b_chunk(
+                    run,
+                    src_fn.cast_mut(),
+                    src_arg,
+                    &raw mut more,
+                    e,
+                )
+            } else {
+                planner::sift_pg_plan_hybrid_b_chunk_pages(
+                    run,
+                    src_fn.cast_mut(),
+                    src_arg,
+                    &raw mut more,
+                    e,
+                )
+            }
+        })?;
+        if more == 0 {
             break;
         }
-        sift_pg_base::req!(planner::HybridBEmit; arg0: run, arg1: fold.cast_mut(), arg2: fold_arg)
-            .execute()?;
+        call_host(|e| unsafe {
+            planner::sift_pg_plan_hybrid_b_emit(run, fold.cast_mut(), fold_arg, e)
+        })?;
         chunks += 1;
     }
     Ok(chunks)
@@ -228,11 +249,27 @@ pub unsafe extern "C" fn sift_asof_probe(
                     ));
                 }
                 if step == SIFT_ASOF_ACT_NEED_RETAIN {
-                    sift_pg_base::req!(planner::SiftAsofRetain; arg0: (*s).retain.cast_mut().cast(), arg1: (*s).ctx.cast(), value0: retain_tag).execute()?;
+                    call_host(|e| {
+                        planner::sift_pg_plan_sift_asof_retain(
+                            (*s).retain.cast_mut().cast(),
+                            (*s).ctx.cast(),
+                            retain_tag,
+                            e,
+                        )
+                    })?;
                     continue;
                 }
-                let a = sift_pg_base::req!(planner::SiftAsofNext; arg0: (*s).next.cast_mut().cast(), arg1: (*s).ctx.cast(), arg2: (&raw mut (*s).b).cast()).run()?;
-                if a.value0 == 0 {
+                let mut more = 0u64;
+                call_host(|e| {
+                    planner::sift_pg_plan_sift_asof_next(
+                        (*s).next.cast_mut().cast(),
+                        (*s).ctx.cast(),
+                        (&raw mut (*s).b).cast(),
+                        &raw mut more,
+                        e,
+                    )
+                })?;
+                if more == 0 {
                     (*s).eof = true;
                     (*s).b.n = 0;
                 }

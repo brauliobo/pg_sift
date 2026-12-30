@@ -492,7 +492,7 @@ pub fn hybrid_open(
     let mut queries = Vec::with_capacity(nqueries.max(0) as usize);
     for i in 0..nqueries {
         let qe = pg_fields::nth(cexprs.cast_const(), i64::from(i));
-        queries.push((crate::plan::host::pg::init_expr(qe, sh)?) as usize as u64);
+        queries.push(crate::plan::host::pg::init_expr(qe, sh)?);
     }
     let text_index = exec::index_open(u64::from(text_oid))?;
     let heap_relid = star_leaves::relation_info(heap)?;
@@ -668,23 +668,27 @@ pub fn hybrid_open(
     st.est = est;
     st.heap = (heap) as usize as u64;
     st.heap_decide = true;
-    st.scan_tlist = (scan_tlist) as usize as u64;
+    st.scan_tlist = scan_tlist.cast();
     st.text_index = u64_p(text_index);
     st.store_index = u64_p(store_index);
     st.ops = u64_p(ops);
     st.tsch_att_first = tsch_att_first;
     st.queries = queries;
     st.pushed_quals = pushed_l;
-    st.priced_quals = if has_ep { rl } else { 0 };
-    st.heap_quals = u64_p(heap_quals);
+    st.priced_quals = if has_ep {
+        rl as usize as *mut sift_abi::PgNode
+    } else {
+        ptr::null_mut()
+    };
+    st.heap_quals = heap_quals;
     st.residual_state = u64_p(residual_state);
     st.exists_state = u64_p(exists_state);
     st.nexists = ex_forms.len() as i32;
-    st.qual_econtext = u64_p(qual_econtext);
-    st.rt_econtext = u64_p(rt_econtext);
-    st.heapslot = u64_p(heapslot);
+    st.qual_econtext = qual_econtext;
+    st.rt_econtext = rt_econtext;
+    st.heapslot = heapslot;
     st.cxt = u64_p(cxt);
-    st.table_quals = table_quals;
+    st.table_quals = table_quals as usize as *mut sift_abi::PgNode;
     st.keys = keys;
     st.rtkeys = rtkeys;
     st.nkeys = nkeys;
@@ -707,7 +711,7 @@ pub fn eval_quals(
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
         let (rt_ec, cxt, store_index, keys, rtkeys, nkeys, nrt, nhint, sizeof_sk, est_rows) = (
-            (*ptr).rt_econtext as usize as *mut sift_abi::PgNode,
+            (*ptr).rt_econtext,
             (*ptr).cxt as usize as *mut sift_abi::PgNode,
             (*ptr).store_index as usize as *mut sift_abi::PgNode,
             (*ptr).keys,
@@ -731,7 +735,7 @@ pub fn eval_quals(
 
         (*ptr).exact_quals = true;
         (*ptr).ext_preds.clear();
-        (*ptr).scan_keys = u64_p(scan_keys);
+        (*ptr).scan_keys = scan_keys;
         (*ptr).nscan = 0;
         (*ptr).key_scale = 1.0;
 

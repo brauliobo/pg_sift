@@ -136,7 +136,7 @@ pub fn route_share_summary(
     let fl = if ops.is_null() {
         0
     } else {
-        exec::host_operation(exec::HostOperation::Store, ops.cast_mut(), 100, [])?[0]
+        exec::host_operation(exec::HostOperation::Store, ops.cast(), 100, [])?[0]
     };
     if (fl & (1 | 2 | 8)) != (1 | 2 | 8) || relid == 0 {
         ROUTE_WHY.with(|c| c.set(route_why_ptr(1) as usize));
@@ -210,7 +210,7 @@ pub fn route_share_summary(
         } else if n > 0 && summary_oid != 0 && has_v && live_rows > 0 {
             let kr = exec::host_operation(
                 exec::HostOperation::Store,
-                ops.cast_mut(),
+                ops.cast(),
                 5,
                 [
                     u64::from(relid),
@@ -249,7 +249,7 @@ pub fn route_share_summary(
         {
             let er = exec::host_operation(
                 exec::HostOperation::Store,
-                ops.cast_mut(),
+                ops.cast(),
                 6,
                 [
                     u64::from(summary_oid),
@@ -652,7 +652,14 @@ pub(crate) fn route_attach_impl(p: *mut sift_abi::PgNode) -> Result<(), SiftErro
                     } else {
                         0
                     };
-                    for d in 0..c {
+                    for (d, dim) in unsafe {
+                        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
+                            ap2.1 as usize as *const _,
+                        )
+                    }
+                    .take(c.max(0) as usize)
+                    .enumerate()
+                    {
                         let xd = nodes::plan_spec_fields(a, d as u64)?;
                         if (xd.0 & 0xFFFF) == 0 {
                             continue;
@@ -678,7 +685,6 @@ pub(crate) fn route_attach_impl(p: *mut sift_abi::PgNode) -> Result<(), SiftErro
                         {
                             continue;
                         }
-                        let dim = list_nth(ap2.1, d)? as usize as *mut sift_abi::PgNode;
                         let fa = if is_tab {
                             fatt
                         } else {
@@ -725,7 +731,7 @@ pub(crate) fn route_attach_impl(p: *mut sift_abi::PgNode) -> Result<(), SiftErro
                                     summary_oid: sums[i],
                                     ord: ords[i],
                                     keys: ptr::null_mut(),
-                                    dim: d,
+                                    dim: d as i32,
                                     joined,
                                     once: mode == 3,
                                     _pad0: [0; 2],

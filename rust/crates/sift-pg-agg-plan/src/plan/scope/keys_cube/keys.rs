@@ -508,8 +508,8 @@ pub fn rm_ext(
             }
             103 => {
                 let mut all = true;
-                for i in 0..list_len((a) as usize as u64)? {
-                    let cp = copy_obj(list_nth((a) as usize as u64, i)?)?;
+                for item_a in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(a.cast()) {
+                    let cp = copy_obj(item_a as usize as u64)?;
                     let _ = cat::change_vars(cp, 1, c as u64)?;
                     let mut found = false;
                     for item in crate::plan::scope::pg_leaf::list_ptrs(b) {

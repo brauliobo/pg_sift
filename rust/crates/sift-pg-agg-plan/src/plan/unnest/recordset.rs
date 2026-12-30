@@ -53,11 +53,11 @@ pub struct RecFnView {
     pub key: *mut *mut u64,
     pub desc: *mut sift_abi::PgTupleDesc,
 }
-pub fn recfn_view(f: *mut sift_abi::PgNode) -> Result<RecFnView, SiftError> {
+pub fn recfn_view(f: *const sift_abi::PgNode) -> Result<RecFnView, SiftError> {
     let mut ptrs = [ptr::null_mut::<u8>(); 23];
     let mut r = requests::RecordFunction::default();
     r.i32s[0] = 13;
-    r.arg0 = f;
+    r.arg0 = f.cast_mut();
     r.arg1 = ptrs.as_mut_ptr().cast();
     r.execute()?;
     Ok(RecFnView {
@@ -389,9 +389,9 @@ unsafe fn recfn_next_inner(
             let mut k = 0u32;
             if fn_kind == SAGG_E_MEMBERS {
                 let ejbv_base = (*rv.elem_jbv).cast::<u8>();
-                while k < room {
+                for idx in 0..room {
                     let dst = if !ejbv_base.is_null() {
-                        ejbv_base.add((k as usize) * jbv_sz).cast()
+                        ejbv_base.add((idx as usize) * jbv_sz).cast()
                     } else {
                         ptr::null_mut()
                     };
@@ -413,7 +413,7 @@ unsafe fn recfn_next_inner(
                             cx,
                             &mut *ev.add(ord_slot as usize),
                             INT8OID,
-                            k,
+                            idx,
                             *rv.ord,
                             false,
                         )?;
@@ -431,7 +431,7 @@ unsafe fn recfn_next_inner(
                                 let ftype = kout.i32s[0];
                                 if ftype >= 0 && ftype != JBV_NULL {
                                     let v = &mut *ev.add(c);
-                                    let ku = k as usize;
+                                    let ku = idx as usize;
                                     *v.valid.add(ku >> 6) |= 1u64 << (ku & 63);
                                     match ftype {
                                         JBV_STRING => {
@@ -468,15 +468,15 @@ unsafe fn recfn_next_inner(
                             }
                         }
                     }
-                    k += 1;
                 }
+                k = room;
                 *rv.jrem -= k;
                 if *rv.jrem == 0 {
                     *rv.jit = ptr::null_mut();
                     *rv.jb = ptr::null_mut();
                 }
-            } else {
-                while k < max && !ts_ptr.is_null() {
+            } else if !ts_ptr.is_null() {
+                for idx in 0..max {
                     let mut gr = requests::RecordFunction::default();
                     gr.i32s[0] = 6;
                     gr.arg0 = f;
@@ -484,6 +484,7 @@ unsafe fn recfn_next_inner(
                     if gout.u64s[0] == 0 {
                         break;
                     }
+                    k = idx + 1;
                     let vals = gout.arg0.cast::<u64>();
                     let nulls = gout.arg1.cast::<bool>();
                     *rv.ord += 1;
@@ -492,22 +493,22 @@ unsafe fn recfn_next_inner(
                             cx,
                             &mut *ev.add(ord_slot as usize),
                             INT8OID,
-                            k,
+                            idx,
                             *rv.ord,
                             false,
                         )?;
                     }
                     if fn_kind >= SAGG_E_EACH {
-                        put_cell(cx, &mut *ev, TEXTOID, k, *vals, *nulls)?;
+                        put_cell(cx, &mut *ev, TEXTOID, idx, *vals, *nulls)?;
                         let mut cr = requests::Datum::default();
                         cr.i32s[0] = 0;
                         cr.u64s[0] = *vals;
                         cr.i32s[1] = 0;
                         cr.i32s[2] = -1;
-                        *(*rv.key).add(k as usize) = cr.execute()?.u64s[0];
+                        *(*rv.key).add(idx as usize) = cr.execute()?.u64s[0];
                         let vn = *nulls.add(1);
-                        *(*rv.val_null).add(k as usize) = vn;
-                        *(*rv.val).add(k as usize) = if vn {
+                        *(*rv.val_null).add(idx as usize) = vn;
+                        *(*rv.val).add(idx as usize) = if vn {
                             0
                         } else {
                             let mut vr = requests::Datum::default();
@@ -518,7 +519,7 @@ unsafe fn recfn_next_inner(
                             vr.execute()?.u64s[0]
                         };
                         if kind_slot >= 0 {
-                            let jt = json_type_inner(*(*rv.val).add(k as usize))?;
+                            let jt = json_type_inner(*(*rv.val).add(idx as usize))?;
                             let kd = if jt == JBV_NULL {
                                 SIFT_ELEM_KIND_JNULL
                             } else {
@@ -528,12 +529,11 @@ unsafe fn recfn_next_inner(
                                 cx,
                                 &mut *ev.add(kind_slot as usize),
                                 INT8OID,
-                                k,
+                                idx,
                                 kd as u64,
                                 false,
                             )?;
                         }
-                        k += 1;
                         continue;
                     }
                     let mut dc = 0usize;
@@ -544,10 +544,9 @@ unsafe fn recfn_next_inner(
                         let is_pres = *rv.present.add(c);
                         let val_d = if is_pres { 1u64 } else { *vals.add(dc) };
                         let val_n = if is_pres { false } else { *nulls.add(dc) };
-                        put_cell(cx, &mut *ev.add(c), *rv.r#type.add(c), k, val_d, val_n)?;
+                        put_cell(cx, &mut *ev.add(c), *rv.r#type.add(c), idx, val_d, val_n)?;
                         dc += 1;
                     }
-                    k += 1;
                 }
             }
             for c in 0..ncols {

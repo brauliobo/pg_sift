@@ -20,9 +20,9 @@ pub fn grouppathextradata_havingqual(a: *mut sift_abi::PgNode) -> Result<u64, Si
     Ok(fd_get(n, FD_GROUPPATHEXTRADATA_HAVINGQUAL))
 }
 pub fn indexoptinfo_indexoid_fields(
-    a: *mut sift_abi::PgNode,
+    a: *const sift_abi::PgNode,
 ) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = a as *const sift_abi::PgNode;
+    let n = a;
     let oid = fd_get(n, FD_INDEXOPTINFO_INDEXOID);
     let am = fd_get(n, FD_INDEXOPTINFO_RELAM);
     let uq = fd_get(n, FD_INDEXOPTINFO_UNIQUE);
@@ -81,8 +81,8 @@ pub fn path_startup_cost_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftErro
             | (u64::from(pt == 11) << 3),
     ))
 }
-pub fn plan_initplan_fields(a: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = a as *const sift_abi::PgNode;
+pub fn plan_initplan_fields(a: *const sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
+    let n = a;
     let ip = fd_get(n, FD_PLAN_INITPLAN);
     let ql = fd_get(n, FD_PLAN_QUAL);
     let (_, _, pt, _, _) = node_tags(n, false);
@@ -177,13 +177,13 @@ pub fn aggplan_spec_ext_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError
 pub fn plan_spec_fields(a: u64, b: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let args = [0, b, 0, 0, 0, 0, 0, 0, 0];
-    let out = cat_ops::aggplan_spec_fields(n.cast_mut().cast(), &args)?;
+    let out = cat_ops::aggplan_spec_fields(n, &args)?;
     Ok((out[0], out[1], out[2], out[3]))
 }
 pub fn plan_spec_ext_fields(a: u64, b: u64) -> Result<(u64, u64, u64), SiftError> {
     let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let args = [1, b, 0, 0, 0, 0, 0, 0, 0];
-    let out = cat_ops::aggplan_spec_fields(n.cast_mut().cast(), &args)?;
+    let out = cat_ops::aggplan_spec_fields(n, &args)?;
     Ok((out[0], out[1], out[2]))
 }
 pub fn plan_lefttree_fields(a: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {

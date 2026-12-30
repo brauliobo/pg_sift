@@ -247,8 +247,8 @@ unsafe fn late_gate_cb(
                     false,
                 )?
                 .cast::<*mut sift_abi::PgNode>();
-                for i in 0..len {
-                    *ptrs.add(i as usize) = list_nth(kids, i)?;
+                for (i, kid) in crate::plan::unnest::host::list_ptrs(kids).enumerate() {
+                    *ptrs.add(i) = kid;
                 }
                 *out = kind;
                 *out.add(1) = (ptrs.cast::<c_void>()) as usize as u64;
@@ -477,7 +477,7 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
         let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
             let lp = mcxt_alloc(ptr::null_mut(), size_of::<SiftAggLateProbe>(), true)?
                 .cast::<SiftAggLateProbe>();
-            let rv = recfn_view(rec.cast_mut().cast())?;
+            let rv = recfn_view(rec.cast())?;
             (*lp).rec = rec;
             let mut sr = requests::TupleExec::default();
             sr.i32s[0] = 5;
@@ -491,7 +491,8 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
                 wr.arg1 = estate.cast();
                 (*lp).r#where = wr.execute()?.arg0.cast();
             }
-            let nitems = list_len(items.cast())?;
+            let items_iter = crate::plan::unnest::host::list_ptrs(items.cast());
+            let nitems = items_iter.len() as c_int;
             (*lp).nitems = nitems;
             (*lp).item = mcxt_alloc(
                 ptr::null_mut(),
@@ -499,10 +500,9 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
                 true,
             )?
             .cast();
-            for i in 0..nitems {
-                let it = list_nth(items.cast(), i)?;
+            for (i, it) in items_iter.enumerate() {
                 let it_len = list_len(it)?;
-                let li = &mut *(*lp).item.add(i as usize);
+                let li = &mut *(*lp).item.add(i);
                 let args = if it_len == 2 {
                     list_nth(it, 1)?
                 } else {
@@ -514,19 +514,20 @@ pub unsafe extern "C" fn sift_agg_late_probe_open(
                 qr.arg1 = estate.cast();
                 li.filter = qr.execute()?.arg0.cast();
                 li.raises = it_len == 1;
-                li.nargs = list_len(args)?;
+                let args_iter = crate::plan::unnest::host::list_ptrs(args);
+                li.nargs = args_iter.len() as c_int;
                 li.args = mcxt_alloc(
                     ptr::null_mut(),
                     (li.nargs.max(1) as usize) * size_of::<*mut sift_abi::PgNode>(),
                     true,
                 )?
                 .cast();
-                for a in 0..li.nargs {
+                for (a, arg) in args_iter.enumerate() {
                     let mut ar = requests::TupleExec::default();
                     ar.i32s[0] = 7;
-                    ar.arg0 = list_nth(args, a)?;
+                    ar.arg0 = arg;
                     ar.arg1 = estate.cast();
-                    *li.args.add(a as usize) = ar.execute()?.arg0.cast();
+                    *li.args.add(a) = ar.execute()?.arg0.cast();
                 }
             }
             Ok(lp.cast())
@@ -541,7 +542,7 @@ unsafe fn set_member_slot(
     k: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let rv = recfn_view(lp.rec.cast_mut().cast())?;
+        let rv = recfn_view(lp.rec.cast())?;
         let v = i32::from(*rv.r#fn >= SAGG_E_EACH);
         let mut r = requests::TupleExec::default();
         r.i32s[0] = 10;

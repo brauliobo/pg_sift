@@ -113,10 +113,9 @@ fn clause_has_later_dim(
     at: i32,
 ) -> Result<bool, SiftError> {
     let vars = native::vars_ptr(clause as *mut _)?;
-    let n = list_len(vars);
-    let mut roles = Vec::with_capacity(n.max(0) as usize);
-    for i in 0..n {
-        let v = list_nth(vars, i);
+    let viter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(vars.cast()) };
+    let mut roles = Vec::with_capacity(viter.len());
+    for v in viter {
         let vno = (pg_fields::var_info(v.cast()) & 0xffff) as u32;
         let r = if vno == relid {
             at

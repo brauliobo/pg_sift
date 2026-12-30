@@ -26,7 +26,6 @@ use crate::ile::pg::{
 use crate::plan::abi::join::{CSiftAggJoinShape, CSiftAggLateralDim};
 use crate::plan::consts::FORWARD_SCAN;
 use crate::plan::dim::lateral_memo::{CLatDimPlan, CLatKeyedPlan};
-use crate::plan::host::client;
 use crate::plan::host::pg::bms_free;
 use crate::plan::join::pg::u64_p;
 use core::ffi::{c_int, c_void};
@@ -157,10 +156,10 @@ impl LatPlanHost for IleLatHost {
         let conjs = u64_ptr::<c_void>(native_ast::implicit(
             (native_ast::quals(q.cast_const())) as *const _,
         )?);
-        let n = list_len(conjs.cast_const().cast());
-        let mut out = Vec::with_capacity(n.max(0) as usize);
-        for i in 0..n {
-            let qual = list_nth(conjs.cast_const().cast(), i);
+        let conjs_iter =
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(conjs.cast()) };
+        let mut out = Vec::with_capacity(conjs_iter.len());
+        for qual in conjs_iter {
             let ns = native::operand_bool(14, qual, 0, 0, ptr::null_mut())?
                 && node_tag(native::operand_ptr(13, qual, 0, 0, ptr::null_mut())?)
                     == LAT_PLAN_HOST_TAG_DISTINCT_EXPR;
@@ -372,16 +371,25 @@ impl LatPlanHost for IleLatHost {
         } else {
             ptr::null_mut()
         };
-        let nk_keys = list_len(self.t.keys.cast()).clamp(0, 8) as usize;
         let mut ks = Vec::with_capacity(32);
-        for k in 0..nk_keys {
+        for (((expr, opno), collid), ns) in unsafe {
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(self.t.keys.cast())
+                .zip(sift_pg_base::pg::ast::list_iter_oid(self.t.ops.cast()))
+                .zip(sift_pg_base::pg::ast::list_iter_oid(self.t.colls.cast()))
+                .zip(sift_pg_base::pg::ast::list_iter_int(
+                    self.t.null_safe.cast(),
+                ))
+        }
+        .take(8)
+        {
             ks.push(CSiftAggKey {
-                expr: list_nth(self.t.keys.cast(), k as i32).cast(),
-                opno: client::list_oid(self.t.ops.cast(), k as i64) as u32,
-                collid: client::list_oid(self.t.colls.cast(), k as i64) as u32,
-                null_safe: client::list_int(self.t.null_safe.cast(), k as i64) != 0,
+                expr: expr.cast(),
+                opno,
+                collid,
+                null_safe: ns != 0,
             });
         }
+        let nk_keys = ks.len();
         let src_oid = pg_fields::relid(self.source.cast()) as u32;
         let uniq = unsafe {
             super::keys_src::sift_agg_unique_key_under(

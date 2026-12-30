@@ -199,7 +199,7 @@ fn row_weight(
         }
         let dr = crate::plan::scope::pg::exec::host_operation(
             crate::plan::scope::pg::exec::HostOperation::Fold,
-            member.cast_mut().cast(),
+            member.cast(),
             u64::from(row),
             [u64::from(wt.col.typid), 0, 8],
         )?;
@@ -297,7 +297,7 @@ fn scale_agg_cell(
         let (ac, acc_r, vec_r) = (&*a, &mut *acc, &*v);
         let fl = crate::plan::scope::pg::exec::host_operation(
             crate::plan::scope::pg::exec::HostOperation::Fold,
-            a.cast_mut().cast(),
+            a.cast(),
             acc as usize as u64,
             [v as usize as u64, u64::from(r)],
         )?[0];
@@ -314,7 +314,7 @@ fn scale_agg_cell(
                 if sum_wide {
                     let _ = crate::plan::scope::pg::exec::host_operation(
                         crate::plan::scope::pg::exec::HostOperation::Fold,
-                        a.cast_mut().cast(),
+                        a.cast(),
                         acc as usize as u64,
                         [v as usize as u64, u64::from(r), 1],
                     )?;
@@ -326,30 +326,18 @@ fn scale_agg_cell(
         }
         if vec_r.r#type == SVEC_F64 {
             let mut cols = [0i64; 3];
-            let fr = crate::plan::scope::pg::exec::host_operation(
-                crate::plan::scope::pg::exec::HostOperation::Fold,
-                a.cast_mut().cast(),
-                acc as usize as u64,
-                [
-                    v as usize as u64,
-                    u64::from(r),
-                    2,
-                    cols.as_mut_ptr() as usize as u64,
-                ],
-            )?;
+            let fold_fsum = |op: u64, ptr: *const i64| {
+                crate::plan::scope::pg::exec::host_operation(
+                    crate::plan::scope::pg::exec::HostOperation::Fold,
+                    a.cast(),
+                    acc as usize as u64,
+                    [v as usize as u64, u64::from(r), op, ptr as usize as u64],
+                )
+            };
+            let fr = fold_fsum(2, cols.as_mut_ptr())?;
             if (fr[1] as i64) >= 0 {
                 scale_fsum_cols(&mut cols, extra);
-                let _ = crate::plan::scope::pg::exec::host_operation(
-                    crate::plan::scope::pg::exec::HostOperation::Fold,
-                    a.cast_mut().cast(),
-                    acc as usize as u64,
-                    [
-                        v as usize as u64,
-                        u64::from(r),
-                        3,
-                        cols.as_ptr() as usize as u64,
-                    ],
-                )?;
+                let _ = fold_fsum(3, cols.as_ptr())?;
             }
             acc_r.n = (((acc_r.n as u64) & !SIFT_AGG_FSUM_COUNT_MASK) | u64::from(extra)) as i64;
         } else if sum_wide {
@@ -357,7 +345,7 @@ fn scale_agg_cell(
             step.n = 1;
             let _ = crate::plan::scope::pg::exec::host_operation(
                 crate::plan::scope::pg::exec::HostOperation::Fold,
-                a.cast_mut().cast(),
+                a.cast(),
                 (&raw mut step) as usize as u64,
                 [v as usize as u64, u64::from(r), 4],
             )?;
@@ -366,7 +354,7 @@ fn scale_agg_cell(
                 let kind = crate::plan::scope::pg::exec::HostOperation::Fold;
                 crate::plan::scope::pg::exec::host_operation(
                     kind,
-                    a.cast_mut().cast(),
+                    a.cast(),
                     into as usize as u64,
                     operands,
                 )
@@ -385,14 +373,14 @@ fn scale_agg_cell(
         } else {
             let val = crate::plan::scope::pg::exec::host_operation(
                 crate::plan::scope::pg::exec::HostOperation::Fold,
-                a.cast_mut().cast(),
+                a.cast(),
                 acc as usize as u64,
                 [v as usize as u64, u64::from(r), 7],
             )?[0] as i64;
             let (lo, hi) = scale_i64_to_i128(val, extra);
             let _ = crate::plan::scope::pg::exec::host_operation(
                 crate::plan::scope::pg::exec::HostOperation::Fold,
-                a.cast_mut().cast(),
+                a.cast(),
                 acc as usize as u64,
                 [v as usize as u64, u64::from(r), 6, lo, hi as u64],
             )?;

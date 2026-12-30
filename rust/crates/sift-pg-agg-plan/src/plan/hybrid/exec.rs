@@ -356,11 +356,8 @@ fn pull_or_match_row(
 }
 fn fill_point_row(ptr: *mut RustHybState, r: usize) -> Result<(), SiftError> {
     unsafe {
-        let (batch_cx, heapslot, ncols) = (
-            (*ptr).batch_cx as usize as *mut sift_abi::PgNode,
-            (*ptr).heapslot as usize as *mut sift_abi::PgNode,
-            (*ptr).point_cols.len(),
-        );
+        let (batch_cx, heapslot, ncols) =
+            ((*ptr).batch_cx, (*ptr).heapslot, (*ptr).point_cols.len());
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(batch_cx.cast());
         for ci in 0..ncols {
             let (attno, typid, scale) = {
@@ -447,14 +444,12 @@ fn flush_point_batch(
     live: &[u64; POINT_BATCH / 64],
     n: usize,
 ) -> Result<(), SiftError> {
-    let (ops, fold, batch_cx, views_p) = {
-        (
-            ptr.ops,
-            ptr.fold,
-            ptr.batch_cx as usize as *mut sift_abi::PgNode,
-            ptr.point_views.as_ptr() as usize as i64,
-        )
-    };
+    let (ops, fold, batch_cx, views_p) = (
+        ptr.ops,
+        ptr.fold,
+        ptr.batch_cx,
+        ptr.point_views.as_ptr() as usize as i64,
+    );
     let mut io_f: [f64; 4] = [n as f64, 0.0, 0.0, 0.0];
     exec::fold_scored(
         sh,

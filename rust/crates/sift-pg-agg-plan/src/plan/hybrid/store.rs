@@ -3,8 +3,7 @@ use crate::plan::consts::TAG_VAR;
 use crate::plan::consts::{SIFT_HYB_ARRAY_GUESS, SIFT_TIDB_POINT_MAX};
 use crate::plan::host::pg;
 use crate::plan::hybrid::bitmask::{
-    CItemPointerData, CSiftMatchKeys, hybrid_visible_batch_impl, match_keys_next_impl,
-    sift_hybrid_tid_of_core,
+    CItemPointerData, hybrid_visible_batch_impl, match_keys_next_impl, sift_hybrid_tid_of_core,
 };
 use crate::plan::hybrid::chooser;
 pub use crate::plan::hybrid::quals::hybrid_open;
@@ -39,13 +38,8 @@ const fn dir_to_u32(d: HybridDir) -> u32 {
 }
 pub fn hybrid_close(sh: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let ptr = hyb_state_ptr(sh)?;
-    let (heapslot, text_index, store_index) = unsafe {
-        (
-            (*ptr).heapslot as usize as *mut sift_abi::PgNode,
-            (*ptr).text_index,
-            (*ptr).store_index,
-        )
-    };
+    let (heapslot, text_index, store_index) =
+        unsafe { ((*ptr).heapslot, (*ptr).text_index, (*ptr).store_index) };
     let _ = pg::drop_slot(heapslot)?;
     let _ = exec::index_close(text_index)?;
     if store_index != 0 {
@@ -61,7 +55,7 @@ pub fn has_store_quals(
         (
             (*ptr).is_table,
             (*ptr).ops as usize as *mut sift_abi::PgNode,
-            (*ptr).table_quals as usize as *mut sift_abi::PgNode,
+            (*ptr).table_quals,
             (*ptr).nscan,
             (*ptr).ext_preds.len(),
         )
@@ -92,7 +86,7 @@ pub fn hybrid_bind(sh: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
             (*ptr).or_col_empty = or_col_empty;
             (*ptr).empty = empty;
             (
-                (*ptr).rt_econtext as usize as *mut sift_abi::PgNode,
+                (*ptr).rt_econtext,
                 (*ptr).text_index as usize as *mut sift_abi::PgNode,
                 (*ptr).has_par_scan,
                 (*ptr).shared_dir as usize as *mut sift_abi::PgNode,
@@ -103,7 +97,7 @@ pub fn hybrid_bind(sh: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
         };
         let mut qtexts = Vec::with_capacity(q_states.len());
         for qs in q_states {
-            let ev = executor::evaluate(qs as usize as *mut sift_abi::PgNode, rt_ec)?;
+            let ev = executor::evaluate(qs, rt_ec)?;
             if empty || ev.1 != 0 {
                 (*ptr).empty = true;
                 return Ok(false);
@@ -122,10 +116,11 @@ pub fn hybrid_bind(sh: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
         let mut bq = Vec::with_capacity(qtexts.len());
         for qt in qtexts {
             let txt = executor::packed_bytes(qt)?;
-            bq.push(
-                (exec::state_query(ist, txt.0 as usize as *mut sift_abi::PgNode, txt.1)?) as usize
-                    as u64,
-            );
+            bq.push(exec::state_query(
+                ist,
+                txt.0 as usize as *mut sift_abi::PgNode,
+                txt.1,
+            )?);
         }
         let nq = bq.len() as u64;
         let plan = if has_par_scan {
@@ -148,8 +143,8 @@ pub fn hybrid_bind(sh: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
             scan_keys,
             mut nscan,
         ) = {
-            (*ptr).chunk_cxt = (chunk_cxt) as usize as u64;
-            (*ptr).ist = (ist) as usize as u64;
+            (*ptr).chunk_cxt = chunk_cxt;
+            (*ptr).ist = ist;
             (*ptr).bound_queries = bq;
             (*ptr).plan = (plan) as usize as u64;
             (
@@ -160,7 +155,7 @@ pub fn hybrid_bind(sh: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
                 (*ptr).nexists,
                 (*ptr).est[0],
                 (*ptr).key_scale,
-                (*ptr).scan_keys as usize as *mut sift_abi::PgNode,
+                (*ptr).scan_keys,
                 (*ptr).nscan,
             )
         };
@@ -200,7 +195,7 @@ pub fn hybrid_bind(sh: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
         }
         if plan.is_null() && !has_store_quals(sh, ptr)? {
             let (bq_p, bq_n) = (
-                (*ptr).bound_queries.as_ptr().cast_mut().cast::<c_void>(),
+                (*ptr).bound_queries.as_mut_ptr().cast::<c_void>(),
                 (*ptr).bound_queries.len() as u64,
             );
             let io_out = exec::plan_bind(ist, bq_p.cast(), bq_n, SIFT_BIND_SCORE)?;
@@ -218,8 +213,8 @@ pub fn hybrid_bind_candidates(
         let ptr = hyb_state_ptr(sh)?;
         let (mut plan, ist, bq_p, bq_n) = (
             (*ptr).plan,
-            (*ptr).ist as usize as *mut sift_abi::PgNode,
-            (*ptr).bound_queries.as_ptr().cast_mut().cast::<c_void>(),
+            (*ptr).ist,
+            (*ptr).bound_queries.as_mut_ptr().cast::<c_void>(),
             (*ptr).bound_queries.len() as u64,
         );
         if plan == 0 {
@@ -259,9 +254,9 @@ pub fn hybrid_finish(sh: *mut sift_abi::PgNode) -> Result<(), SiftError> {
             (*ptr).started,
             (*ptr).rank as usize as *mut sift_abi::PgNode,
             (*ptr).vis_open,
-            (*ptr).ist as usize as *mut sift_abi::PgNode,
-            (*ptr).or_rows as usize as *mut sift_abi::PgNode,
-            (*ptr).or_slot as usize as *mut sift_abi::PgNode,
+            (*ptr).ist,
+            (*ptr).or_rows,
+            (*ptr).or_slot,
             (*ptr).run,
             (*ptr).granules_skipped,
         );
@@ -293,14 +288,14 @@ pub fn hybrid_finish(sh: *mut sift_abi::PgNode) -> Result<(), SiftError> {
             let _ = exec::hybrid_end(run)?;
         }
         let _ = exec::release_visibility_buffer(sh)?;
-        (*ptr).or_rows = 0;
-        (*ptr).or_slot = 0;
+        (*ptr).or_rows = ptr::null_mut();
+        (*ptr).or_slot = ptr::null_mut();
         (*ptr).or_taken.clear();
         (*ptr).or_overflow = false;
         (*ptr).rank = 0;
         (*ptr).plan = 0;
         (*ptr).run = 0;
-        (*ptr).ist = 0;
+        (*ptr).ist = ptr::null_mut();
         (*ptr).vis_open = false;
         (*ptr).started = false;
         Ok(())
@@ -311,8 +306,8 @@ pub fn hybrid_unscored_plan(sh: *mut sift_abi::PgNode) -> Result<(), SiftError> 
         let ptr = hyb_state_ptr(sh)?;
         let (scored_plan, ist, bq_p, bq_n) = (
             (*ptr).plan,
-            (*ptr).ist as usize as *mut sift_abi::PgNode,
-            (*ptr).bound_queries.as_ptr().cast_mut().cast::<c_void>(),
+            (*ptr).ist,
+            (*ptr).bound_queries.as_mut_ptr().cast::<c_void>(),
             (*ptr).bound_queries.len() as u64,
         );
         let io_out = (exec::plan_bind(ist, bq_p.cast(), bq_n, 0)?) as usize as u64;
@@ -338,8 +333,8 @@ fn scan_struct_of(
         CSiftHybridScan {
             heap: st.heap as usize as *mut sift_abi::HostRel,
             index: st.store_index as usize as *mut sift_abi::HostRel,
-            snap: st.snap as usize as *mut sift_abi::HostSnap,
-            keys: (st.scan_keys as usize as *mut sift_abi::PgNode).cast(),
+            snap: st.snap.cast(),
+            keys: st.scan_keys.cast(),
             nkeys: st.nscan,
             ext_preds: if st.ext_preds.is_empty() {
                 ptr::null()
@@ -362,7 +357,7 @@ fn scan_struct_of(
             granules_skipped: gsk as *mut u64,
             parts_skipped: ps as *mut u64,
             heap_decide: !br.is_null() && st.heap_decide,
-            quals: (st.table_quals as usize as *const sift_abi::PgNode).cast(),
+            quals: st.table_quals.cast(),
         }
     }
 }
@@ -400,7 +395,7 @@ pub fn hybrid_runtime_route(sh: *mut sift_abi::PgNode, agg: bool) -> Result<bool
         let (residual, scored, priced_quals, ranked) = (
             state.residual,
             state.scored,
-            state.priced_quals as usize as *mut sift_abi::PgNode,
+            state.priced_quals,
             state.plan_ranked,
         );
         let (cur_dir, host, est, key_scale) = (state.dir, state.host, state.est, state.key_scale);
@@ -504,14 +499,14 @@ pub fn hybrid_heap_check(
         (*ptr).fetched = true;
         (*ptr).fetched_tid = f.1;
         (
-            (*ptr).qual_econtext as usize as *mut sift_abi::PgNode,
-            (*ptr).heapslot as usize as *mut sift_abi::PgNode,
-            (*ptr).heap_quals as usize as *mut sift_abi::PgNode,
+            (*ptr).qual_econtext,
+            (*ptr).heapslot,
+            (*ptr).heap_quals,
             (*ptr).residual_state as usize as *mut sift_abi::PgNode,
             (*ptr).exists_state as usize as *mut sift_abi::PgNode,
             (*ptr).hints_exact,
-            (*ptr).scan_slot as usize as *mut sift_abi::PgNode,
-            (*ptr).scan_tlist as usize as *mut sift_abi::PgList,
+            (*ptr).scan_slot,
+            (*ptr).scan_tlist.cast::<sift_abi::PgList>(),
         )
     };
     if !quals {
@@ -585,9 +580,9 @@ pub fn hybrid_rest_row(
         let (taken, overflow, qual_ec, heapslot, heap_quals) = (
             (*ptr).or_taken.contains(&fetched_key),
             (*ptr).or_overflow,
-            (*ptr).qual_econtext as usize as *mut sift_abi::PgNode,
-            (*ptr).heapslot as usize as *mut sift_abi::PgNode,
-            (*ptr).heap_quals as usize as *mut sift_abi::PgNode,
+            (*ptr).qual_econtext,
+            (*ptr).heapslot,
+            (*ptr).heap_quals,
         );
         if taken {
             return Ok(false);
@@ -606,7 +601,7 @@ pub fn hybrid_recheck_tid(
 ) -> Result<bool, SiftError> {
     let ptr = hyb_state_ptr(sh)?;
     let (chunk_cxt, plan) = unsafe { ((*ptr).chunk_cxt, (*ptr).plan) };
-    Ok(exec::recheck_row(sh, tid_ptr, chunk_cxt, plan, 1)? != 0)
+    Ok(exec::recheck_row(sh, tid_ptr, chunk_cxt as usize as u64, plan, 1)? != 0)
 }
 pub fn hybrid_next_candidate(
     sh: *mut sift_abi::PgNode,
@@ -615,7 +610,7 @@ pub fn hybrid_next_candidate(
 ) -> Result<bool, SiftError> {
     unsafe {
         let ptr = hyb_state_ptr(sh)?;
-        let mk_ptr = (*ptr).matches_ptr as usize as *mut CSiftMatchKeys;
+        let mk_ptr = (*ptr).matches_ptr;
         loop {
             let (mut k, mut sc) = (0u64, 0.0f32);
             if !match_keys_next_impl(mk_ptr, &mut k, &mut sc)? {
@@ -801,7 +796,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
             241 => {
                 let ptr = hyb_state_ptr(r.subject as usize as *mut sift_abi::PgNode)?;
                 let (vis, b) = (
-                    (*ptr).vis_ptr as usize as *mut sift_abi::PgNode,
+                    (*ptr).vis_ptr,
                     &*(r.input as usize as *const CSiftHybridBatch),
                 );
                 hybrid_visible_batch_impl(

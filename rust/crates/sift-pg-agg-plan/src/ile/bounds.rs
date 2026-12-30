@@ -436,12 +436,11 @@ impl BoundsHost for IleBoundsHost {
             return Ok(Vec::new());
         }
         let l = append_and_quals_impl(ptr::null_mut(), u64_ptr(quals))?;
-        let n = list_len(l);
-        let mut out = Vec::with_capacity(n.max(0) as usize);
-        for i in 0..n {
-            out.push(u64_p(list_nth(l, i)));
-        }
-        Ok(out)
+        Ok(
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(l.cast()) }
+                .map(|p| u64_p(p))
+                .collect(),
+        )
     }
     fn rte_values_int_range(&self, v: u64, rtable: u64) -> Result<Option<IRange>, SiftError> {
         let vv = pg_fields::var_info(v as *const _);

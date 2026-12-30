@@ -14,7 +14,7 @@ use crate::plan::node::ca::{self, Request};
 use crate::plan::node::snapshot;
 use crate::plan::node::{
     FIRST_NORMAL_OBJECT_ID, OwnedSlot, RECORDARRAYOID, RECORDOID, pg_alloc_cx, pg_list_free,
-    pg_list_len, pg_list_nth, pg_list_nth_oid, pg_mcxt_create, pg_mcxt_register, rs_out,
+    pg_list_nth, pg_mcxt_create, pg_mcxt_register, rs_out,
 };
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -356,10 +356,8 @@ pub fn journal_index(heap: *mut HostRel) -> Result<u32, SiftError> {
     }
     .run()?;
     let oids = a.arg1;
-    let n = pg_list_len(oids.cast())?;
     let mut found = 0u32;
-    for i in 0..n {
-        let ioid = pg_list_nth_oid(oids.cast(), i)?;
+    for ioid in unsafe { sift_pg_base::pg::ast::list_iter_oid(oids.cast()) } {
         let c = sift_pg_base::req!(ca::Covers; oid1: ioid, arg0: heap.cast()).run()?;
         if c.flag0 {
             found = ioid;
@@ -375,9 +373,26 @@ pub fn index_loc_and_hash(ioid: u32) -> Result<(CRelFileLocator, u32), SiftError
         sift_pg_base::req!(ca::Locator; oid0: 3, oid1: ioid, arg0: (&raw mut loc).cast()).run()?;
     Ok((loc, a.oid2))
 }
+pub(crate) fn dim_locator(
+    op: u32,
+    index: u32,
+    heap: *mut HostRel,
+    stamp: *const CSiftConnStamp,
+    snap: *mut sift_abi::HostSnap,
+) -> Result<bool, SiftError> {
+    Ok(ca::Locator {
+        oid0: op,
+        oid1: index,
+        arg0: heap.cast(),
+        arg1: stamp.cast_mut().cast(),
+        arg2: snap.cast(),
+        ..Default::default()
+    }
+    .run()?
+    .flag0)
+}
 pub fn dimcache_readable(t: &SiftDimTry, stamp: &CSiftConnStamp) -> Result<bool, SiftError> {
-    let a = sift_pg_base::req!(ca::Locator; oid0: 4, oid1: t.index, arg0: t.heap.cast(), arg1: core::ptr::from_ref(stamp).cast_mut().cast(), arg2: t.snap.cast()).run()?;
-    Ok(a.flag0)
+    dim_locator(4, t.index, t.heap, stamp, t.snap)
 }
 pub fn dimcache_journal_try(
     t: &mut SiftDimTry,
@@ -407,8 +422,7 @@ pub fn dimcache_journal_stamp(t: &mut SiftDimTry) -> Result<bool, SiftError> {
     if t.stamped {
         return Ok(true);
     }
-    let a = sift_pg_base::req!(ca::Locator; oid0: 5, oid1: t.index, arg0: t.heap.cast(), arg1: (&raw mut t.stamp).cast(), arg2: t.snap.cast()).run()?;
-    t.stamped = a.flag0;
+    t.stamped = dim_locator(5, t.index, t.heap, &raw mut t.stamp, t.snap)?;
     Ok(t.stamped)
 }
 #[derive(Debug)]

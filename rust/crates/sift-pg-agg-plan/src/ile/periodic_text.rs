@@ -372,10 +372,9 @@ pub unsafe extern "C" fn sift_agg_text_match(
             *branches = ptr::null_mut();
             let rw = native::rel_paths_raw(rel as *mut _)?;
             let ixs = u64_ptr::<c_void>(rw[0]);
-            let nix = list_len(ixs.cast_const().cast());
             let mut has_text_idx = false;
-            for i in 0..nix {
-                if text_index_ok(list_nth(ixs.cast_const().cast(), i))? {
+            for ix in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ixs.cast()) {
+                if text_index_ok(ix)? {
                     has_text_idx = true;
                     break;
                 }
@@ -391,15 +390,12 @@ pub unsafe extern "C" fn sift_agg_text_match(
             } else {
                 list_append(ptr::null_mut(), clause.cast())?.cast()
             };
-            let nc = list_len(clauses.cast_const().cast());
             let mut text: *mut sift_abi::PgNode = ptr::null_mut();
             let mut out_br: *mut PgList = ptr::null_mut();
-            for c in 0..nc {
-                let branch = list_nth(clauses.cast_const().cast(), c);
+            for branch in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(clauses.cast()) {
                 let mut found: *mut sift_abi::PgNode = ptr::null_mut();
                 let mut q: *mut sift_abi::PgNode = ptr::null_mut();
-                for i in 0..nix {
-                    let ix = list_nth(ixs.cast_const().cast(), i);
+                for ix in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ixs.cast()) {
                     let ixw = native::index_info_raw(ix as *mut _)?;
                     if text_index_ok(ix)?
                         && leaf::relation_kind(ixw[1])? == u64::from(RELKIND_INDEX)
@@ -812,8 +808,12 @@ pub unsafe fn sift_agg_text_open(
                         )?;
                     }
                 } else {
-                    for i in 0..narms {
-                        let armi = list_nth(sp.text_queries.cast_const().cast(), i as i32);
+                    for (i, armi) in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
+                        sp.text_queries.cast(),
+                    )
+                    .take(narms)
+                    .enumerate()
+                    {
                         let plan = native::rank_ptr(2, ist, armi, 0, 0)?;
                         tr.plans[i] = plan;
                         if plan.is_null() {

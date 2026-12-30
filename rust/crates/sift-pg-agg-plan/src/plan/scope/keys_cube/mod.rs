@@ -35,8 +35,8 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     PgScopeHost, TryAuxCtx, bms_is_member, copy_obj, cstr_to_pg, expr_eq, expr_type_mod_coll,
-    init_aux_scope_plan, lappend, lcons, list_len, list_make1, list_nth, list_nth_oid, p2u,
-    pg_alloc_typed, rte_fetch, scope_pg_call, strip_relabel, tag, text_datum_to_string, u2p,
+    init_aux_scope_plan, lappend, lcons, list_len, list_make1, list_nth, p2u, pg_alloc_typed,
+    rte_fetch, scope_pg_call, strip_relabel, tag, text_datum_to_string, u2p,
 };
 use crate::plan::scope::plan_driver::sift_agg_scope_compile_summary_rel;
 use crate::plan::scope::plan_path::emit::add_path_parts;
@@ -207,29 +207,25 @@ fn walk_dim_rec(
     match action {
         2 => {
             let kids = host.ext0(DE_WALK_EXPR_NODE, n, 0, 0)?[0];
-            let nk = host.slist_len(kids)?;
-            for i in 0..nk {
+            for kid in crate::plan::scope::pg_leaf::list_ptrs(kids) {
                 if st.bad {
                     break;
                 }
-                walk_dim_rec(host, p, root, host.slist_nth(kids, i)?, st)?;
+                walk_dim_rec(host, p, root, kid, st)?;
             }
             host.slist_free(kids)?;
             Ok(())
         }
         3 => {
             let saved_len = st.subparams.len();
-            let np = host.slist_len(aux)?;
-            for i in 0..np {
-                st.subparams.push(host.slist_nth_int(aux, i)?);
-            }
+            st.subparams
+                .extend(crate::plan::scope::pg_leaf::list_ints(aux));
             let kids = host.ext0(DE_WALK_EXPR_NODE, n, 0, 0)?[0];
-            let nk = host.slist_len(kids)?;
-            for i in 0..nk {
+            for kid in crate::plan::scope::pg_leaf::list_ptrs(kids) {
                 if st.bad {
                     break;
                 }
-                walk_dim_rec(host, p, root, host.slist_nth(kids, i)?, st)?;
+                walk_dim_rec(host, p, root, kid, st)?;
             }
             host.slist_free(kids)?;
             st.subparams.truncate(saved_len);
@@ -435,7 +431,8 @@ pub(super) fn lc_prepare_schema_ex(
             return Ok(None);
         }
         let rtf_info = nodes::rangetblfunction_funcexpr_fields(rtf.cast())?;
-        let nnames = list_len(rtf_info.1)?;
+        let names_iter = crate::plan::scope::pg_leaf::list_ptrs(rtf_info.1);
+        let nnames = names_iter.len() as i32;
         if nnames <= 0 || nnames > SCOPE_MAX_LC_COLS_C as i32 {
             return Ok(None);
         }
@@ -443,10 +440,12 @@ pub(super) fn lc_prepare_schema_ex(
         pl.lc_col_str[..nnames as usize].fill(-1);
         pl.lc_col_val[..nnames as usize].fill(-1);
         let lc = pl.layout.list_cubes[matched as usize];
-        for att in 0..nnames as usize {
-            let cn_ptr = nodes::string_value(list_nth(rtf_info.1, att as i32)?)?;
+        for (att, (nm, ct)) in names_iter
+            .zip(crate::plan::scope::pg_leaf::list_oids(rtf_info.2))
+            .enumerate()
+        {
+            let cn_ptr = nodes::string_value(nm)?;
             let cn = guard::cstr_or_empty(cn_ptr.cast::<c_char>());
-            let ct = list_nth_oid(rtf_info.2, att as i32)?;
             if ct == OID_TEXT {
                 pl.lc_col_str[att] = find_lc_leaf(p, &lc.str_leaf[..lc.nstr as usize], &wp, cn)?;
             }
@@ -459,7 +458,7 @@ pub(super) fn lc_prepare_schema_ex(
 }
 fn find_lc_leaf(p: *const CScopePlan, leaves: &[u16], wp: &str, cn: &str) -> Result<i8, SiftError> {
     for (idx, &leaf) in leaves.iter().enumerate() {
-        let ci = cat::tail::schema_col(p.cast_mut().cast(), 0, u64::from(leaf))?;
+        let ci = cat::tail::schema_col(p.cast(), 0, u64::from(leaf))?;
         if ci[2] != 0 {
             let lp = unsafe { guard::cstr_or_empty(u2p::<c_char>(ci[2])) };
             if lc_path_matches_col(lp.as_bytes(), wp.as_bytes(), cn.as_bytes()) {

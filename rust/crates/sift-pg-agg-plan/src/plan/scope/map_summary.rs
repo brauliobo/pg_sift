@@ -6,7 +6,7 @@ use crate::plan::scope::lookup_map::map_each::{
     const_lists_equal, fn_rel_path, map_eval_slot_row, map_inspect_bin_node, map_key_safe,
     map_prepare_cands, map_slot_passes_quals,
 };
-use crate::plan::scope::pg_leaf::{expr_eq, lappend, list_len, list_nth, scope_pg_call, u2p};
+use crate::plan::scope::pg_leaf::{expr_eq, lappend, scope_pg_call, u2p};
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -69,13 +69,11 @@ fn find_in_expr_list(
     list: *const sift_abi::PgNode,
     target: *const sift_abi::PgNode,
 ) -> Result<Option<c_int>, SiftError> {
-    let len = list_len((list.cast_mut()) as usize as u64)?;
-    for i in 0..len {
-        if expr_eq(
-            list_nth((list.cast_mut()) as usize as u64, i)? as usize as *mut sift_abi::PgNode,
-            target.cast_mut(),
-        )? {
-            return Ok(Some(i));
+    for (i, item) in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(list.cast()) }.enumerate()
+    {
+        if expr_eq(item, target.cast_mut())? {
+            return Ok(Some(i as c_int));
         }
     }
     Ok(None)
@@ -164,15 +162,13 @@ pub unsafe fn sift_agg_scope_map_each_finalize(p: *mut CScopePlan) -> bool {
             let mut static_inj = plan.spec.nmap_groups > 0;
             let mut has_map_lookup = false;
             if plan.has_map_distinct_id && nactive > 1 {
-                'outer: for i in 0..nactive {
-                    if !static_inj {
-                        break;
-                    }
-                    let ri = list_nth((plan.spec.map_slot_vals) as usize as u64, i as c_int)?
-                        as usize as *mut sift_abi::PgNode;
-                    for j in 0..i {
-                        let rj = list_nth((plan.spec.map_slot_vals) as usize as u64, j as c_int)?
-                            as usize as *mut sift_abi::PgNode;
+                let rows: Vec<_> = sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
+                    plan.spec.map_slot_vals.cast(),
+                )
+                .take(nactive)
+                .collect();
+                'outer: for (i, &ri) in rows.iter().enumerate() {
+                    for &rj in &rows[..i] {
                         if const_lists_equal(ri, rj)? {
                             static_inj = false;
                             break 'outer;
@@ -249,10 +245,9 @@ fn eval_map_bin_filter_rec(
         3 | 4 => {
             let is_and = kind == 3;
             let mut acc = if is_and { 31 } else { 0 };
-            let len = list_len((args.cast_mut()) as usize as u64)?;
-            for i in 0..len {
-                let sub = list_nth((args.cast_mut()) as usize as u64, i)? as usize
-                    as *mut sift_abi::PgNode;
+            for sub in
+                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(args.cast()) }
+            {
                 let Some(bm) = eval_map_bin_filter_rec(p, sub)? else {
                     return Ok(None);
                 };

@@ -8,7 +8,7 @@ use crate::plan::abi::rewrite::{
     REWRITE_TAG_SORT_PATH as TAG_SORT_PATH, REWRITE_TAG_VAR as TAG_VAR, TAG_SUBQ_PATH,
 };
 use crate::plan::bridge::pg::{
-    lappend, list_concat_copy, list_copy, list_len, list_member, list_nth, list_to_vec, pg_equal,
+    lappend, list_concat_copy, list_copy, list_len, list_member, list_nth, list_ptrs, pg_equal,
     run_pg, tag_of,
 };
 use crate::plan::bridge::pt::PtRestHost;
@@ -78,11 +78,11 @@ struct OrderBuild {
 }
 fn trivial_target(rel: *mut sift_abi::PgNode, rti: u32) -> Result<bool, SiftError> {
     let mut attno = 1i16;
-    for n in list_to_vec(nodes::relation_target(rel)[1] as usize as *mut PgList)? {
-        if tag_of(n as usize as *mut sift_abi::PgNode) != TAG_VAR {
+    for n in list_ptrs(nodes::relation_target(rel)[1] as usize as *const sift_abi::PgNode) {
+        if tag_of(n) != TAG_VAR {
             return Ok(false);
         }
-        let v0 = nodes::var(n as usize as *mut sift_abi::PgNode);
+        let v0 = nodes::var(n);
         if (v0[0] as u32) != rti || (v0[1] as i64 as i16) != attno {
             return Ok(false);
         }
@@ -105,8 +105,8 @@ fn wanted_orders(
     }
     let parse = read::planner_parse(root).cast::<c_void>();
     let tl = read::query_target_list(parse).cast::<c_void>();
-    for wc in list_to_vec(read::query_window_clause(parse))? {
-        let w = nodes::window_clause(wc);
+    for wc in list_ptrs(read::query_window_clause(parse).cast()) {
+        let w = nodes::window_clause(crate::plan::join::pg::u64_p(wc));
         let sc = list_concat_copy(
             w[1] as usize as *mut sift_abi::PgNode,
             w[2] as usize as *mut sift_abi::PgNode,
@@ -395,11 +395,11 @@ pub fn order_paths_impl(
     if list_len(wanted) == 1 && list_len(list_nth(wanted, 0)?.cast()) == 1 && max_items >= 1 {
         let pks = list_nth(wanted, 0)?.cast::<c_void>();
         let pk = list_nth(pks.cast(), 0)?.cast::<c_void>();
-        let pathlist = list_to_vec(read::relopt_pathlist(out_rel))?;
+        let pathlist: Vec<_> = list_ptrs(read::relopt_pathlist(out_rel).cast()).collect();
         let (mut has_custom, mut cheapest) = (false, 0.0f64);
         for &path in &pathlist {
-            if tag_of(path as usize as *mut sift_abi::PgNode) == TAG_CUSTOM_PATH {
-                let tc = f64::from_bits(read::path_total(path as usize as *mut sift_abi::PgNode));
+            if tag_of(path) == TAG_CUSTOM_PATH {
+                let tc = f64::from_bits(read::path_total(path));
                 if !has_custom || tc < cheapest {
                     cheapest = tc;
                 }
@@ -411,18 +411,18 @@ pub fn order_paths_impl(
         }
         let (mut added, mut handled) = (Vec::new(), true);
         let pk_info = nodes::pathkey(pk.cast());
-        let members = list_to_vec(pk_info[2] as usize as *mut PgList)?;
+        let members: Vec<_> = list_ptrs(pk_info[2] as usize as *const sift_abi::PgNode).collect();
         for &path in &pathlist {
-            if tag_of(path as usize as *mut sift_abi::PgNode) != TAG_CUSTOM_PATH {
+            if tag_of(path) != TAG_CUSTOM_PATH {
                 continue;
             }
-            let p0 = nodes::path(path as *const _);
-            let p1 = nodes::path_cost(path as *const _);
-            let p2 = nodes::path_children(path as *const _);
+            let p0 = nodes::path(path.cast());
+            let p1 = nodes::path_cost(path.cast());
+            let p2 = nodes::path_children(path.cast());
+            let p2_1 = p2[1] as usize as *mut sift_abi::PgNode;
             if (force && f64::from_bits(p1[2]) > cheapest * 1.01)
                 || f64::from_bits(p1[0]) < 2.0
-                || (p2[1] as usize as *mut sift_abi::PgNode != methods.group.cast()
-                    && p2[1] as usize as *mut sift_abi::PgNode != methods.push.cast())
+                || (p2_1 != methods.group.cast() && p2_1 != methods.push.cast())
                 || ((p0[0] >> 16) & 1) != 0
             {
                 continue;
@@ -432,22 +432,21 @@ pub fn order_paths_impl(
                 continue;
             }
             let sp = unsafe { &mut *s };
-            let scan_tl = list_to_vec(list_nth(p2[2] as usize as *mut sift_abi::PgNode, 1)?)?;
+            let scan_tl: Vec<_> =
+                list_ptrs(list_nth(p2[2] as usize as *mut sift_abi::PgNode, 1)?.cast()).collect();
             let (mut pos, mut sortop) = (-1i32, 0u32);
             for &em in &members {
-                let e = nodes::member(em as usize as *mut sift_abi::PgNode);
-                if e[2] != 0 || tag_of(e[0] as usize as *mut sift_abi::PgNode) != TAG_VAR {
+                let e = nodes::member(em);
+                let e0 = e[0] as usize as *mut sift_abi::PgNode;
+                if e[2] != 0 || tag_of(e0) != TAG_VAR {
                     continue;
                 }
                 for (k, &te) in scan_tl.iter().enumerate() {
                     if k as i32 >= sp.nkeys {
                         break;
                     }
-                    let tex =
-                        (read::tle_expr(te as usize as *mut sift_abi::PgNode)).cast::<c_void>();
-                    if tag_of(tex.cast()) == TAG_VAR
-                        && pg_equal(tex.cast(), e[0] as usize as *mut sift_abi::PgNode)?
-                    {
+                    let tex = (read::tle_expr(te)).cast::<c_void>();
+                    if tag_of(tex.cast()) == TAG_VAR && pg_equal(tex.cast(), e0)? {
                         pos = k as i32;
                         sortop = catalog::sort_operator(pk.cast(), e[1])? as u32;
                         break;
@@ -471,13 +470,7 @@ pub fn order_paths_impl(
                 collid: pk_info[1] as u32,
                 nulls_first: (pk_info[0] >> 32) != 0,
             };
-            added.push(make_ordered_copy(
-                root,
-                path as usize as *mut sift_abi::PgNode,
-                pks.cast(),
-                s,
-                paid,
-            )?);
+            added.push(make_ordered_copy(root, path, pks.cast(), s, paid)?);
             free_spec_pub(s)?;
         }
         if handled {

@@ -12,7 +12,6 @@ use crate::ile::pg::{
     u64_ptr,
 };
 use crate::ile_pg_entry;
-use crate::plan::host::client;
 use crate::plan::join::pg::u64_p;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -99,10 +98,12 @@ fn set_op_sorts_raise(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let w = fields::set_columns((n.cast_mut()).cast());
     let ct = u64_ptr::<c_void>(w[0]);
     let gc = u64_ptr::<c_void>(w[1]);
-    let nitems = list_len(ct.cast_const().cast()).min(list_len(gc.cast_const().cast()));
-    for i in 0..nitems {
-        let oid = client::list_oid(ct.cast(), i as i64) as u32;
-        if cmp_raises(oid, list_nth(gc.cast_const().cast(), i))? {
+    for (oid, grp) in unsafe {
+        sift_pg_base::pg::ast::list_iter_oid(ct.cast()).zip(sift_pg_base::pg::ast::list_iter_ptr::<
+            sift_abi::PgNode,
+        >(gc.cast()))
+    } {
+        if cmp_raises(oid, grp)? {
             return Ok(true);
         }
     }
@@ -167,13 +168,12 @@ pub fn aggref_raises_impl(a: *const sift_abi::PgNode) -> Result<bool, SiftError>
     }
     if (fnoid == F_JSON_AGG || fnoid == F_JSON_AGG_STRICT) && !variadic && !star && !args.is_null()
     {
-        let n = list_len(args.cast_const().cast());
-        let te0 = list_nth(args.cast_const().cast(), 0);
+        let mut args_iter =
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(args.cast()) };
+        let te0 = args_iter.next().unwrap_or(ptr::null_mut());
         let mut one = (pg_fields::target_info(te0.cast()) & 1) == 0;
-        for i in 1..n {
-            one &= (pg_fields::target_info((list_nth(args.cast_const().cast(), i)) as *const _)
-                & 1)
-                != 0;
+        for arg in args_iter {
+            one &= (pg_fields::target_info(arg.cast()) & 1) != 0;
         }
         let ex0 = pg_fields::target_expr(te0.cast()).cast::<sift_abi::PgNode>();
         return Ok(!one || !json_value_type_safe(expr_type(ex0)?, false));
@@ -506,13 +506,9 @@ pub(crate) fn planned_rinfos_may_raise_impl(
     root: *mut sift_abi::HostPlannerInfo,
     rinfos: *const PgList,
 ) -> Result<bool, SiftError> {
-    let n = list_len(rinfos.cast());
-    if n == 0 {
-        return Ok(false);
-    }
     let mut cl: *mut PgList = ptr::null_mut();
-    for i in 0..n {
-        let riw = native::restriction_raw(list_nth(rinfos.cast(), i))?;
+    for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(rinfos.cast()) } {
+        let riw = native::restriction_raw(ri)?;
         if (riw[6] & 1) == 0 {
             cl = list_append(cl, u64_ptr(riw[0]))?;
         }

@@ -306,12 +306,11 @@ pub fn agg_json_value_type_safe(t: u32, is_jsonb: bool) -> bool {
     json_value_type_safe(t, is_jsonb)
 }
 fn build_object_raises(args: *mut sift_abi::PgNode, is_jsonb: bool) -> Result<bool, SiftError> {
-    let n = list_len(args);
-    if n % 2 != 0 {
+    let iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(args.cast()) };
+    if iter.len() % 2 != 0 {
         return Ok(true);
     }
-    for i in 0..n {
-        let a = list_nth(args, i);
+    for (i, a) in iter.enumerate() {
         let et = expr_type(a)?;
         let t = leaf::base_type(et)? as u32;
         if i % 2 == 0 {
