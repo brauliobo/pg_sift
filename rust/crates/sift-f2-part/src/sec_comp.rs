@@ -1,7 +1,12 @@
 //! Whole-section and 64 KiB blocked section compression (`SFBS` v1) matching
 //! `src/col/f2/part/sec_comp.c`.
 
+use core::mem::offset_of;
+
 use sift_abi::SiftStatus;
+use sift_f2_wire::abi_consts::derived_cube::SIFT_DERIVED_MAGIC;
+use sift_f2_wire::abi_consts::preagg_scope::SIFT_PREAGG_MAGIC;
+use sift_f2_wire::abi_structs_abi_types::{CSiftDerivedListHdr, CSiftPreaggSecHdr};
 use sift_f2_wire::caps::{
     SIFT_F21_GRANULE_SOURCES, SIFT_F24_MERGEABLE_STATS, SIFT_F24_PAG2_COMPACT, SIFT_F24_PREAGG_CELL_COUNTS,
     SIFT_F24_SOA_PAG2, SIFT_F25_PAG2_SEEK,
@@ -481,7 +486,10 @@ pub(crate) fn prepare_sections<H: Codecs>(
         }
         if s.tag == SiftSectionTag::SecGranuleSourceGens as u16 {
             req_compat |= SIFT_F21_GRANULE_SOURCES;
-        } else if s.tag == SiftSectionTag::SecPreagg as u16 || s.tag == SiftSectionTag::SecPreaggRollup as u16 {
+        } else if s.tag == SiftSectionTag::SecPreagg as u16
+            || s.tag == SiftSectionTag::SecPreaggRollup as u16
+            || s.tag == SiftSectionTag::SecDerivedList as u16
+        {
             req_compat |= preagg_compat_from_raw(s);
         } else if s.tag == SiftSectionTag::SecMergeableStats as u16 {
             req_compat |= SIFT_F24_MERGEABLE_STATS;
@@ -533,15 +541,25 @@ pub(crate) fn prepare_sections<H: Codecs>(
     Ok(req_compat)
 }
 
+/// The preaggregates of a section: the whole section, or a range that a derived list names.
+fn preaggs_of(s: &SecInput) -> Option<&[u8]> {
+    if s.tag != SiftSectionTag::SecDerivedList as u16 {
+        return Some(&s.data);
+    }
+    let hdr = s.data.get(..size_of::<CSiftDerivedListHdr>())?;
+    let at = le::u32_at(hdr, offset_of!(CSiftDerivedListHdr, preagg_off)) as usize;
+    let len = le::u32_at(hdr, offset_of!(CSiftDerivedListHdr, preagg_len)) as usize;
+    let known = le::u32_at(hdr, 0) == SIFT_DERIVED_MAGIC && at >= hdr.len();
+    s.data.get(at..at.checked_add(len)?).filter(|_| known)
+}
+
 fn preagg_compat_from_raw(s: &SecInput) -> u64 {
-    const PAG2_MAGIC: u32 = 0x3247_4150;
-    if (s.flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED)) != 0 || s.data.len() < 8 {
+    let encoded = s.flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED) != 0;
+    let hdr = preaggs_of(s).and_then(|raw| raw.get(..size_of::<CSiftPreaggSecHdr>()));
+    let Some(hdr) = hdr.filter(|hdr| !encoded && le::u32_at(hdr, 0) == SIFT_PREAGG_MAGIC) else {
         return 0;
-    }
-    if le::u32_at(&s.data, 0) != PAG2_MAGIC {
-        return 0;
-    }
-    let ver = le::u16_at(&s.data, 4);
+    };
+    let ver = le::u16_at(hdr, 4);
     if ver >= 9 {
         SIFT_F24_PAG2_COMPACT | SIFT_F24_SOA_PAG2 | SIFT_F25_PAG2_SEEK
     } else if ver >= 8 {
