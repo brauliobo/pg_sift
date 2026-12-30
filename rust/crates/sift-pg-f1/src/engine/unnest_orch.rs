@@ -2,6 +2,7 @@ use crate::engine::preagg_orch::{AggAccC, SiftSrcRollupC, extreme_acc};
 use crate::engine::unnest::sift_rs_eng_unnest_apply_need;
 use core::ffi::{c_int, c_void};
 use sift_abi::agg::{SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SVEC_I64, SVEC_STRVIEW};
+use sift_host::SiftError;
 use sift_pg_base::abi::consts_shared::SAGG_SRC_ELEM;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 const UN_ROWS_ONLY: c_int = -1;
@@ -130,10 +131,9 @@ pub unsafe fn sift_rs_eng_unnest_emit_tested(
     held: *const u64,
     pidx: *mut u32,
     eidx: *mut u32,
-    emit_cb: unsafe extern "C" fn(ctx: *mut c_void, m: u32),
-    heap_cb: unsafe extern "C" fn(ctx: *mut c_void, row: u32),
-    ctx: *mut c_void,
-) {
+    mut emit_pairs: impl FnMut(u32) -> Result<(), SiftError>,
+    mut emit_heap: impl FnMut(u32) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
     unsafe {
         let words = n.div_ceil(64) as usize;
         let mask_sl = opt_slice(mask, words);
@@ -150,22 +150,23 @@ pub unsafe fn sift_rs_eng_unnest_emit_tested(
                 eidx_sl[m as usize] = gather_none;
                 m += 1;
                 if m == batch_max {
-                    emit_cb(ctx, m);
+                    emit_pairs(m)?;
                     m = 0;
                 }
             }
         }
         if m > 0 {
-            emit_cb(ctx, m);
+            emit_pairs(m)?;
         }
         for (w, (&mw, &hw)) in mask_sl.iter().zip(held_sl).enumerate() {
             let mut bits = mw & !hw;
             while bits != 0 {
                 let b = bits.trailing_zeros();
                 bits &= bits - 1;
-                heap_cb(ctx, (w as u32) * 64 + b);
+                emit_heap((w as u32) * 64 + b)?;
             }
         }
+        Ok(())
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -284,18 +285,18 @@ pub unsafe fn sift_rs_eng_unnest_bq_split(n: u32, mask: *mut u64, poison: *const
 pub unsafe fn sift_rs_eng_unnest_walk_bits(
     n: u32,
     bits: *const u64,
-    cb: unsafe extern "C" fn(ctx: *mut c_void, row: u32),
-    ctx: *mut c_void,
-) {
+    mut visit: impl FnMut(u32) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
     unsafe {
         for (w, &word) in opt_slice(bits, n.div_ceil(64) as usize).iter().enumerate() {
             let mut b = word;
             while b != 0 {
                 let bit = b.trailing_zeros();
                 b &= b - 1;
-                cb(ctx, (w as u32) * 64 + bit);
+                visit((w as u32) * 64 + bit)?;
             }
         }
+        Ok(())
     }
 }
 #[allow(clippy::too_many_arguments)]

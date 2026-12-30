@@ -69,43 +69,6 @@ impl Default for UnTestMetaC {
         }
     }
 }
-struct WalkCtx {
-    u: *mut UnRun,
-    b: *const SiftAggBatchC,
-    ntests: c_int,
-    nst: c_int,
-    row_tests: bool,
-    b_tags: *const u64,
-    err: Option<SiftError>,
-}
-unsafe extern "C" fn walk_emit_pairs_cb(cp: *mut c_void, m: u32) {
-    unsafe {
-        let ctx = &mut *cp.cast::<WalkCtx>();
-        if ctx.err.is_some() {
-            return;
-        }
-        if let Err(e) = batch::emit_pairs(&mut *ctx.u, m) {
-            ctx.err = Some(e);
-        }
-    }
-}
-unsafe extern "C" fn walk_heap_cb(cp: *mut c_void, row: u32) {
-    unsafe {
-        let ctx = &mut *cp.cast::<WalkCtx>();
-        if ctx.err.is_some() {
-            return;
-        }
-        let res = if ctx.ntests > 0 {
-            let tag = opt_slice(ctx.b_tags, (row as usize) + 1)[row as usize];
-            tests_from_heap_impl(ctx.u, ctx.ntests, ctx.nst, ctx.row_tests, tag, row)
-        } else {
-            batch::emit_heap_row(&mut *ctx.u, &*ctx.b, row as usize)
-        };
-        if let Err(e) = res {
-            ctx.err = Some(e);
-        }
-    }
-}
 #[allow(clippy::too_many_arguments)]
 fn heap_flags_impl(
     u: *mut UnRun,
@@ -286,32 +249,35 @@ fn unnest_batch_impl(u: *mut UnRun, b: *const SiftAggBatchC, eb: *const c_void) 
             batch::set_flags(&mut *u, &meta, bi.n)?;
         }
         batch::filter_batch(&mut *u, input, elements)?;
-        let mut wctx =
-            WalkCtx { u, b, ntests: bi.ntests, nst: bi.nst, row_tests: bi.row_tests, b_tags: bi.b_tags, err: None };
+        let bi = &bi;
+        let emit_heap = move |row: u32| {
+            if bi.ntests == 0 {
+                return batch::emit_heap_row(&mut *u, input, row as usize);
+            }
+            let tag = opt_slice(bi.b_tags, row as usize + 1)[row as usize];
+            tests_from_heap_impl(u, bi.ntests, bi.nst, bi.row_tests, tag, row)
+        };
+        let n = bi.n as u32;
         if bi.row_tests {
-            sift_rs_eng_unnest_emit_tested(
-                bi.n as u32,
+            let emit_pairs = move |m| batch::emit_pairs(&mut *u, m);
+            return sift_rs_eng_unnest_emit_tested(
+                n,
                 UNNEST_BATCH_ROWS,
                 NO_GATHER,
                 bi.bs_mask,
                 bi.held,
                 bi.pidx,
                 bi.eidx,
-                walk_emit_pairs_cb,
-                walk_heap_cb,
-                (&raw mut wctx).cast(),
+                emit_pairs,
+                emit_heap,
             );
-        } else if !eb.is_null() {
-            let mut fallback = [0u64; SIFT_VEC_WORDS];
-            batch::emit_elements(&mut *u, &**elements, fallback.as_mut_ptr())?;
-            sift_rs_eng_unnest_walk_bits(bi.n as u32, fallback.as_ptr(), walk_heap_cb, (&raw mut wctx).cast());
-        } else {
-            sift_rs_eng_unnest_walk_bits(bi.n as u32, bi.bs_mask, walk_heap_cb, (&raw mut wctx).cast());
         }
-        if let Some(e) = wctx.err {
-            return Err(e);
+        if eb.is_null() {
+            return sift_rs_eng_unnest_walk_bits(n, bi.bs_mask, emit_heap);
         }
-        Ok(())
+        let mut fallback = [0u64; SIFT_VEC_WORDS];
+        batch::emit_elements(&mut *u, &**elements, fallback.as_mut_ptr())?;
+        sift_rs_eng_unnest_walk_bits(n, fallback.as_ptr(), emit_heap)
     }
 }
 pub(super) unsafe fn unnest_read_impl(
