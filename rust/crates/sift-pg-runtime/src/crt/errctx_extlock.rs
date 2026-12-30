@@ -315,7 +315,7 @@ pub unsafe fn sift_rs_r3_check_step(
 pub(crate) use self::sift_r3_host_check_dispatch_rel as sift_rs_r3_check_relation;
 pub(crate) fn sift_rs_r3_check_validate_max(max_problems: i32) -> Result<(), SiftError> {
     if max_problems < 1 {
-        return Err(SiftError::invalid_param("max_problems must be at least 1"));
+        return Err(SiftError::invalid("max_problems must be at least 1"));
     }
     Ok(())
 }

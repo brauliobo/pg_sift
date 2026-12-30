@@ -379,8 +379,9 @@ unsafe extern "C" fn container_reset_cb(arg: *mut c_void) {
                 }
                 s.tracked_bytes = s.tracked_bytes.saturating_sub(last_self);
                 s.update_total();
+                let cache_root = s.cache_root;
                 let root_slot = &mut s.inline_containers[0];
-                if cx != s.cache_root && !root_slot.cx.is_null() && root_slot.last_head == cx {
+                if cx != cache_root && !root_slot.cx.is_null() && root_slot.last_head == cx {
                     root_slot.last_head = if sift_r3_host_mcxt_parent(cx) == root_slot.cx {
                         sift_r3_host_mcxt_nextchild(cx)
                     } else {
