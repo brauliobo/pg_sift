@@ -25,6 +25,7 @@ pub(crate) use sift_abi::pg::{
     DATEOID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
 };
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_f1_col::engine::gorder::UnitColumns;
 use sift_host::SiftError;
 pub(crate) use sift_pg_agg_exec::compat::agg_pwt_ffi::abi_par::{SIFT_CMP_GT, SIFT_TOURN_MAX_KEYS};
 pub(crate) use sift_pg_agg_exec::compat::agg1_exec_ffi::SIFT_AGG_MAX_KEYS;
@@ -92,11 +93,6 @@ pub(super) struct SiftStoreQualsC {
     pub clauses: *mut sift_abi::PgList,
     pub estate: *mut sift_abi::PgExecutorState,
 }
-#[derive(Copy, Clone, Debug)]
-pub(crate) struct UCol {
-    pub att: i16,
-    pub typid: u32,
-}
 pub(crate) struct WalkHost {
     pub sh: *const SiftF1GWalkShapeC,
     pub lay: *const SiftSrcLayoutC,
@@ -114,8 +110,7 @@ pub(crate) struct WalkHost {
     pub att: [i16; SIFT_AGG_MAX_KEYS],
     pub byval: [bool; SIFT_AGG_MAX_KEYS],
     pub typlen: [i16; SIFT_AGG_MAX_KEYS],
-    pub ucol: Vec<UCol>,
-    pub ucol_leaf: Vec<c_int>,
+    pub ucol: UnitColumns,
     pub ukeys: bool,
     pub uquals: bool,
     pub quals: *mut sift_abi::PgList,
@@ -269,21 +264,16 @@ pub(crate) unsafe fn pin_values(
     *att = vi.8 as i16;
     Ok(nel)
 }
-pub(crate) fn ucol_add(p: &mut WalkHost, att: i16) -> Result<bool, SiftError> {
-    if p.ucol.iter().any(|u| u.att == att) {
-        return Ok(true);
-    }
-    let leaf = unsafe { int_leaf(p.lay, p.index, att)? };
-    if leaf < 0 {
-        return Ok(false);
-    }
-    let rtd = unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(att), p0: p.heap).try_run()? };
-    p.ucol.push(UCol {
-        att,
-        typid: rtd.u32s_0,
-    });
-    p.ucol_leaf.push(leaf);
-    Ok(true)
+pub(crate) unsafe fn ucol_add(p: &mut WalkHost, att: i16) -> Result<bool, SiftError> {
+    p.ucol.add(att, || {
+        let leaf = unsafe { int_leaf(p.lay, p.index, att)? };
+        if leaf < 0 {
+            return Ok(None);
+        }
+        let rtd =
+            unsafe { pg_leaf!(RootDescriptor; i32s_0: i32::from(att), p0: p.heap).try_run()? };
+        Ok(Some((leaf, rtd.u32s_0)))
+    })
 }
 pub(crate) unsafe fn walk_shape_init(
     sh: &SiftF1GWalkShapeC,
@@ -336,7 +326,6 @@ unsafe fn gw_prepare_quals(
     grouped: c_int,
     has_quals: *mut bool,
     uquals: *mut bool,
-    nucol: *mut c_int,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     status_from_res(
@@ -363,7 +352,7 @@ unsafe fn gw_prepare_quals(
                 for a in unsafe { sift_pg_base::pg::ast::bms_iter(atts.cast()) } {
                     let att = (a + FIRST_LOW_INVALID_ATTNO) as i16;
                     if att != p.heap_att {
-                        p.uquals &= ucol_add(p, att)?;
+                        p.uquals &= unsafe { ucol_add(p, att)? };
                     }
                 }
                 let req = unsafe {
@@ -376,7 +365,6 @@ unsafe fn gw_prepare_quals(
             unsafe {
                 *has_quals = !p.quals.is_null();
                 *uquals = p.uquals;
-                *nucol = p.ucol.len() as i32;
             }
             Ok(())
         })(),
@@ -513,10 +501,10 @@ unsafe fn gw_fill_unit(
             } else {
                 key_datum(p.typid, lead_key)
             };
-            let tot = p.ucol.len() * (m as usize);
+            let tot = p.ucol.as_slice().len() * (m as usize);
             let ust_sl = opt_slice(ust, tot);
             let uv_sl = opt_slice(uv, tot);
-            for (c, uc) in p.ucol.iter().enumerate() {
+            for (c, uc) in p.ucol.as_slice().iter().enumerate() {
                 let at = c * (m as usize) + (kk as usize);
                 let isn = ust_sl[at] == 2;
                 let u_idx = (uc.att - 1) as usize;

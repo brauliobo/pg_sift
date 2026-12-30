@@ -8,6 +8,7 @@ use crate::amscan::ord_merge_cut_group::{
 use crate::amscan::{SiftOrdBoundC, SiftOrdMergeC};
 use crate::common::host_out;
 use crate::consts::SIFT_GORD_EXACT;
+use crate::engine::pg::gorder::WalkHost;
 use crate::engine::sift_rs_eng_walk_budget_calc;
 use crate::scan::SiftColZoneTestC;
 use crate::scan::prune::sift_rs_col_zone_rows;
@@ -40,8 +41,6 @@ pub struct GWalkRunSpec {
     pub bound: *const SiftOrdBoundC,
     pub has_clauses: bool,
     pub ukeys: bool,
-    pub nucol: c_int,
-    pub ucol_leaf: *const c_int,
     pub zone: *const SiftColZoneTestC,
     pub nzone: c_int,
     pub relpages: f64,
@@ -68,7 +67,6 @@ pub struct GWalkHostCbs {
         grouped: c_int,
         has_quals_out: *mut bool,
         uquals_out: *mut bool,
-        nucol_out: *mut c_int,
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
     pub fetch_confirm: unsafe fn(
@@ -309,9 +307,19 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
         let grouped = sift_ordm_group(&*m);
         let mut has_quals = false;
         let mut uquals = false;
-        let nucol: c_int = host_out(sp.nucol, |output, eb| {
-            (cb.prepare_quals)(host, grouped, &mut has_quals, &mut uquals, output, eb)
-        })?;
+        sift_pg_base::host_result!((cb.prepare_quals)(
+            host,
+            grouped,
+            &mut has_quals,
+            &mut uquals
+        ))?;
+        let leaves: Vec<c_int> = (&*host.cast::<WalkHost>())
+            .ucol
+            .as_slice()
+            .iter()
+            .map(|column| column.leaf)
+            .collect();
+        let nc = leaves.len();
         let mut cur = CursorState {
             m,
             budget: sp.budget,
@@ -390,13 +398,9 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                         }
                     }
                     exact_cnt = src_v.len();
-                    let nc = nucol.max(0) as usize;
                     uv.resize(nc * exact_cnt + 16, 0);
                     ust.resize(nc * exact_cnt + 1, 0);
-                    for (c, &leaf_c) in sift_pg_base::guard::opt_slice(sp.ucol_leaf, nc)
-                        .iter()
-                        .enumerate()
-                    {
+                    for (c, &leaf_c) in leaves.iter().enumerate() {
                         sift_pg_base::guard::call_host(|__err| {
                             sift_rs_ordm_values(
                                 cur.m,
@@ -414,7 +418,6 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                 let mut kk = 0usize;
                 let mut tmp_val = [0usize; SIFT_AGG_MAX_KEYS];
                 let mut tmp_nul = [false; SIFT_AGG_MAX_KEYS];
-                let nc = nucol.max(0) as usize;
                 for i in 0..gn {
                     let e = gr.ent[i];
                     if !e.exact {

@@ -197,8 +197,7 @@ pub(crate) unsafe fn begin_walk(
         att: [0; SIFT_AGG_MAX_KEYS],
         byval: [false; SIFT_AGG_MAX_KEYS],
         typlen: [0; SIFT_AGG_MAX_KEYS],
-        ucol: Vec::new(),
-        ucol_leaf: Vec::new(),
+        ucol: Default::default(),
         ukeys: true,
         uquals: true,
         quals: ptr::null_mut(),
@@ -217,7 +216,7 @@ pub(crate) unsafe fn begin_walk(
         p.byval[i] = rtd.b3;
         if i as c_int != sh.lead {
             let att_i = p.att[i];
-            p.ukeys &= int_key_type(k.typid) && ucol_add(&mut p, att_i)?;
+            p.ukeys &= int_key_type(k.typid) && unsafe { ucol_add(&mut p, att_i)? };
         }
     }
     for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sh.clauses.cast()) } {
@@ -339,8 +338,6 @@ pub(crate) unsafe fn begin_walk(
         },
         has_clauses: !sh.clauses.is_null(),
         ukeys: raw_r.ukeys,
-        nucol: raw_r.ucol_leaf.len() as c_int,
-        ucol_leaf: raw_r.ucol_leaf.as_ptr(),
         zone: raw_r.zone.as_ptr(),
         nzone: raw_r.nzone,
         relpages,
