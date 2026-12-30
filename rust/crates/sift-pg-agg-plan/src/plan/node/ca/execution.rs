@@ -21,38 +21,32 @@ request!(
         (&raw mut a.arg6).cast()
     )
 );
-request!(
-    Init {
-        arg0: Ptr,
-        arg1: Ptr,
-        arg2: Ptr,
-        arg3: Ptr,
-        index0: i32,
-        value0: u64,
-        value1: u64,
-        value2: u64
-    } | a,
-    err | sift_ca_init(
-        a.arg0.cast(),
-        a.arg1.cast(),
-        (&raw mut a.arg2).cast(),
-        (&raw mut a.arg3).cast(),
-        a.index0,
-        a.value0,
-        a.value1,
-        a.value2,
-        err
-    )
-);
-request!(
-    Source {
-        flag0: bool,
-        arg0: Ptr,
-        index0: i32,
-        oid1: u32
-    } | a,
-    err | sift_ca_source(a.flag0, a.arg0.cast(), a.index0, a.oid1, err)
-);
+pub fn init_scan(
+    st: Ptr,
+    estate: Ptr,
+    eflags: i32,
+    v0: u64,
+    v1: u64,
+    v2: u64,
+) -> Result<Ptr, SiftError> {
+    let (mut spec, mut tmp) = (core::ptr::null_mut(), core::ptr::null_mut());
+    unsafe {
+        sift_pg_base::host_result!(sift_ca_init(
+            st.cast(),
+            estate.cast(),
+            &raw mut spec,
+            &raw mut tmp,
+            eflags,
+            v0,
+            v1,
+            v2
+        ))?;
+    }
+    Ok(spec.cast())
+}
+pub fn open_source(is_tbl: bool, st: Ptr, idx: i32, oid: u32) -> Result<(), SiftError> {
+    unsafe { sift_pg_base::host_result!(sift_ca_source(is_tbl, st.cast(), idx, oid)) }
+}
 request!(
     Child {
         flag0: bool,
@@ -91,15 +85,16 @@ request!(
         err
     )
 );
-request!(
-    ScanRows {
-        arg0: Ptr,
-        arg1: Ptr,
-        arg2: Ptr,
-        index0: i32
-    } | a,
-    err | sift_ca_scan_rows(a.arg0.cast(), a.arg1.cast(), a.arg2.cast(), a.index0, err)
-);
+pub fn scan_rows(st: Ptr, estate: Ptr, star: Ptr, idx: i32) -> Result<(), SiftError> {
+    unsafe {
+        sift_pg_base::host_result!(sift_ca_scan_rows(
+            st.cast(),
+            estate.cast(),
+            star.cast(),
+            idx
+        ))
+    }
+}
 request!(
     ScanArms {
         arg0: Ptr,
@@ -117,21 +112,12 @@ request!(
         err
     )
 );
-request!(
-    Fetch {
-        flag0: bool,
-        arg0: Ptr,
-        index0: i32
-    } | a,
-    err | sift_ca_fetch(a.flag0, a.arg0.cast(), a.index0, err)
-);
-request!(
-    Close {
-        arg0: Ptr,
-        index0: i32
-    } | a,
-    err | sift_ca_close(a.arg0.cast(), a.index0, err)
-);
+pub fn fetch_source(close: bool, st: Ptr, idx: i32) -> Result<(), SiftError> {
+    unsafe { sift_pg_base::host_result!(sift_ca_fetch(close, st.cast(), idx)) }
+}
+pub fn close_source(st: Ptr, idx: i32) -> Result<(), SiftError> {
+    unsafe { sift_pg_base::host_result!(sift_ca_close(st.cast(), idx)) }
+}
 request!(
     Unnest {
         arg0: Ptr,
@@ -151,38 +137,19 @@ request!(
         err
     )
 );
-request!(
-    Exact {
-        flag0: bool,
-        arg0: Ptr,
-        arg1: Ptr,
-        index0: i32
-    } | a,
-    err | sift_ca_exact(
-        &raw mut a.flag0,
-        a.arg0.cast(),
-        a.arg1.cast(),
-        a.index0,
-        err
-    )
-);
-request!(
-    Enter {
-        flag0: bool,
-        arg0: Ptr,
-        arg1: Ptr
-    } | a,
-    err | sift_ca_enter(a.flag0, a.arg0.cast(), a.arg1.cast(), err)
-);
-request!(
-    Route {
-        flag0: bool,
-        arg0: Ptr,
-        arg1: Ptr,
-        index1: i32
-    } | a,
-    err | sift_ca_route(a.flag0, a.arg0.cast(), a.arg1.cast(), a.index1, err)
-);
+pub fn exact_paths(st: Ptr, paths: Ptr, idx: i32) -> Result<bool, SiftError> {
+    let mut ok = false;
+    unsafe {
+        sift_pg_base::host_result!(sift_ca_exact(&raw mut ok, st.cast(), paths.cast(), idx))?
+    };
+    Ok(ok)
+}
+pub fn enter_source(fallback: bool, st: Ptr, estate: Ptr) -> Result<(), SiftError> {
+    unsafe { sift_pg_base::host_result!(sift_ca_enter(fallback, st.cast(), estate.cast())) }
+}
+pub fn route_scan(reset: bool, st: Ptr, estate: Ptr, flags: i32) -> Result<(), SiftError> {
+    unsafe { sift_pg_base::host_result!(sift_ca_route(reset, st.cast(), estate.cast(), flags)) }
+}
 request!(
     Star {
         flag0: bool,
@@ -253,14 +220,9 @@ request!(
     } | a,
     err | sift_ca_bounds(&raw mut a.offset, a.state.cast(), &raw mut a.count, err)
 );
-request!(
-    Rows {
-        flag0: bool,
-        flag1: bool,
-        arg0: Ptr
-    } | a,
-    err | sift_ca_rows(a.flag0, a.flag1, a.arg0.cast(), err)
-);
+pub fn rows_op(f0: bool, f1: bool, st: Ptr) -> Result<(), SiftError> {
+    unsafe { sift_pg_base::host_result!(sift_ca_rows(f0, f1, st.cast())) }
+}
 request!(
     RowBatch {
         arg0: Ptr,
@@ -292,14 +254,9 @@ request!(
     } | a,
     err | sift_ca_finish(a.flag0, a.arg0.cast(), a.arg1.cast(), err)
 );
-request!(
-    Topk {
-        flag0: bool,
-        arg0: Ptr,
-        arg1: Ptr
-    } | a,
-    err | sift_ca_topk(a.flag0, a.arg0.cast(), a.arg1.cast(), err)
-);
+pub fn topk_op(f0: bool, st: Ptr, estate: Ptr) -> Result<(), SiftError> {
+    unsafe { sift_pg_base::host_result!(sift_ca_topk(f0, st.cast(), estate.cast())) }
+}
 request!(
     Estimate {
         state: Ptr,
@@ -308,40 +265,32 @@ request!(
     } | a,
     err | sift_ca_estimate(a.state.cast(), a.context.cast(), &raw mut a.bytes, err)
 );
-request!(
-    Next {
-        found: bool,
-        flag1: bool,
-        flag2: bool,
-        state: Ptr,
-        slot: Ptr
-    } | a,
-    err | sift_ca_next(
-        &raw mut a.found,
-        a.flag1,
-        a.flag2,
-        a.state.cast(),
-        a.slot.cast(),
-        err
-    )
-);
-request!(
-    Order {
-        found: bool,
-        flag1: bool,
-        flag2: bool,
-        state: Ptr,
-        slot: Ptr
-    } | a,
-    err | sift_ca_order(
-        &raw mut a.found,
-        a.flag1,
-        a.flag2,
-        a.state.cast(),
-        a.slot.cast(),
-        err
-    )
-);
+pub fn next_row_op(f1: bool, f2: bool, state: Ptr, slot: Ptr) -> Result<bool, SiftError> {
+    let mut found = false;
+    unsafe {
+        sift_pg_base::host_result!(sift_ca_next(
+            &raw mut found,
+            f1,
+            f2,
+            state.cast(),
+            slot.cast()
+        ))?;
+    }
+    Ok(found)
+}
+pub fn order_op(f1: bool, f2: bool, state: Ptr, slot: Ptr) -> Result<bool, SiftError> {
+    let mut found = false;
+    unsafe {
+        sift_pg_base::host_result!(sift_ca_order(
+            &raw mut found,
+            f1,
+            f2,
+            state.cast(),
+            slot.cast()
+        ))?;
+    }
+    Ok(found)
+}
 request!(
     Fallback {
         state: Ptr,
@@ -374,14 +323,9 @@ request!(
         err
     )
 );
-request!(
-    End {
-        flag0: bool,
-        flag1: bool,
-        arg0: Ptr
-    } | a,
-    err | sift_ca_end(a.flag0, a.flag1, a.arg0.cast(), err)
-);
+pub fn end_scan(f0: bool, f1: bool, st: Ptr) -> Result<(), SiftError> {
+    unsafe { sift_pg_base::host_result!(sift_ca_end(f0, f1, st.cast())) }
+}
 request!(
     FuseParams {
         flag0: bool,
@@ -412,27 +356,22 @@ request!(
         &raw mut a.index1
     )
 );
-request!(
-    ExplainOnly {
-        flag0: bool,
-        arg0: Ptr,
-        arg1: Ptr,
-        index1: i32,
-        value0: u64,
-        value1: u64,
-        oid1: u32
-    } | a,
-    _err | sift_ca_explain_only(
-        a.flag0,
-        a.arg0.cast(),
-        a.arg1.cast(),
-        a.index1,
-        a.value0,
-        a.value1,
-        a.oid1
-    )
-);
-request!(Clear { arg0: Ptr } | a, _err | sift_ca_clear(a.arg0.cast()));
+pub fn explain_only(
+    f0: bool,
+    st: Ptr,
+    estate: Ptr,
+    eflags: i32,
+    v0: u64,
+    v1: u64,
+    oid1: u32,
+) -> Result<(), SiftError> {
+    sift_pg_base::guard::call_host(|_| unsafe {
+        sift_ca_explain_only(f0, st.cast(), estate.cast(), eflags, v0, v1, oid1)
+    })
+}
+pub fn clear_state(st: Ptr) -> Result<(), SiftError> {
+    sift_pg_base::guard::call_host(|_| unsafe { sift_ca_clear(st.cast()) })
+}
 request!(
     Execution {
         ran: bool,
@@ -542,25 +481,17 @@ request!(
         a.index
     )
 );
-request!(
-    SetKeys {
-        arg0: Ptr,
-        arg1: Ptr
-    } | a,
-    _err | sift_ca_set_keys(a.arg0.cast(), a.arg1.cast())
-);
-request!(
-    Sources {
-        arg0: Ptr,
-        arg1: Ptr,
-        index1: i32
-    } | a,
-    err | sift_ca_sources(a.arg0.cast(), (&raw mut a.arg1).cast(), a.index1, err)
-);
-request!(
-    Entered { arg0: Ptr } | a,
-    _err | sift_ca_entered(a.arg0.cast())
-);
+pub fn set_keys_ctx(st: Ptr, cx: Ptr) -> Result<(), SiftError> {
+    sift_pg_base::guard::call_host(|_| unsafe { sift_ca_set_keys(st.cast(), cx.cast()) })
+}
+pub fn alloc_sources(st: Ptr, n: i32) -> Result<Ptr, SiftError> {
+    let mut spec = core::ptr::null_mut();
+    unsafe { sift_pg_base::host_result!(sift_ca_sources(st.cast(), &raw mut spec, n))? };
+    Ok(spec.cast())
+}
+pub fn mark_entered(st: Ptr) -> Result<(), SiftError> {
+    sift_pg_base::guard::call_host(|_| unsafe { sift_ca_entered(st.cast()) })
+}
 request!(
     ScanRoute {
         flag0: bool,
@@ -569,30 +500,19 @@ request!(
     } | a,
     _err | sift_ca_scan_route(a.flag0, &raw mut a.flag1, a.arg0.cast())
 );
-request!(
-    Avgs {
-        arg0: Ptr,
-        index1: i32
-    } | a,
-    _err | sift_ca_avgs(a.arg0.cast(), a.index1)
-);
-request!(
-    Ran {
-        arg0: Ptr,
-        arg1: Ptr,
-        arg2: Ptr
-    } | a,
-    _err | sift_ca_ran(a.arg0.cast(), a.arg1.cast(), a.arg2.cast())
-);
-request!(
-    KeepCtx {
-        flag0: bool,
-        arg0: Ptr,
-        arg1: Ptr,
-        index1: i32
-    } | a,
-    _err | sift_ca_keep_ctx(&raw mut a.flag0, a.arg0.cast(), a.arg1.cast(), a.index1)
-);
+pub fn set_avgs(st: Ptr, avgs: i32) -> Result<(), SiftError> {
+    sift_pg_base::guard::call_host(|_| unsafe { sift_ca_avgs(st.cast(), avgs) })
+}
+pub fn mark_ran(st: Ptr, rcx: Ptr, gcx: Ptr) -> Result<(), SiftError> {
+    sift_pg_base::guard::call_host(|_| unsafe { sift_ca_ran(st.cast(), rcx.cast(), gcx.cast()) })
+}
+pub fn keep_ctx(st: Ptr, estate: Ptr, idx: i32) -> Result<bool, SiftError> {
+    let mut keep = false;
+    sift_pg_base::guard::call_host(|_| unsafe {
+        sift_ca_keep_ctx(&raw mut keep, st.cast(), estate.cast(), idx)
+    })?;
+    Ok(keep)
+}
 request!(
     Skipped {
         fetch: bool,
@@ -611,14 +531,9 @@ request!(
         &raw mut a.skipped
     )
 );
-request!(
-    Totals {
-        arg0: Ptr,
-        arg1: *mut usize,
-        arg2: *mut bool
-    } | a,
-    _err | sift_ca_totals(a.arg0.cast(), a.arg1.cast(), a.arg2)
-);
+pub fn set_totals(st: Ptr, totals: *mut usize, tnull: *mut bool) -> Result<(), SiftError> {
+    sift_pg_base::guard::call_host(|_| unsafe { sift_ca_totals(st.cast(), totals.cast(), tnull) })
+}
 request!(
     Values {
         state: Ptr,
@@ -640,10 +555,9 @@ request!(
         a.slot.cast()
     )
 );
-request!(
-    Deferred { arg0: Ptr } | a,
-    _err | sift_ca_deferred(a.arg0.cast())
-);
+pub fn mark_deferred(st: Ptr) -> Result<(), SiftError> {
+    sift_pg_base::guard::call_host(|_| unsafe { sift_ca_deferred(st.cast()) })
+}
 request!(
     Done {
         ran: bool,

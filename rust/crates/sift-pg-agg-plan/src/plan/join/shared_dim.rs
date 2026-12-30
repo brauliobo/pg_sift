@@ -198,10 +198,11 @@ pub(crate) fn cb_mutate_rewrite_expr(ctx: *mut sift_abi::PgNode, n: u64) -> Resu
         let pkind = (p35[0] & 0xffff_ffff) as u32;
         let pid = (p35[0] >> 32) as i32;
         let mut pnos = [0i32; 64];
-        let np_all = list_len(c.params.cast())?.min(64);
-        for (i, slot) in pnos.iter_mut().take(np_all).enumerate() {
-            let nlp = list_nth(c.params.cast(), i)?.cast::<c_void>();
-            *slot = join_host::structs::tail::nestloop_param(nlp.cast())?.0 as c_int;
+        let p_iter =
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(c.params.cast()) };
+        let np_all = p_iter.len().min(64);
+        for (slot, nlp) in pnos[..np_all].iter_mut().zip(p_iter) {
+            *slot = join_host::structs::tail::nestloop_param(nlp)?.0 as c_int;
         }
         if c.mode == 0 || c.mode == 4 {
             c.ok = false;
@@ -228,10 +229,8 @@ pub(crate) fn cb_mutate_rewrite_expr(ctx: *mut sift_abi::PgNode, n: u64) -> Resu
 }
 fn plain_projection(plan: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let tl = join_host::structs::tail::plan(plan)?[1] as usize as *mut sift_abi::PgNode;
-    let n = list_len(tl.cast())?;
-    for i in 0..n {
-        let te = list_nth(tl.cast(), i)?.cast::<c_void>();
-        let expr = join_host::structs::target(te.cast())?[0] as usize as *mut sift_abi::PgNode;
+    for te in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(tl.cast()) } {
+        let expr = join_host::structs::target(te)?[0] as usize as *mut sift_abi::PgNode;
         let tag = pg_node_tag(expr)?;
         if tag != 1 && tag != 2 {
             return Ok(false);
@@ -302,10 +301,8 @@ fn canon_projection(
     if join_host::returns_set(tl)? != 0 {
         return Ok(false);
     }
-    let n = list_len(tl.cast())?;
-    for i in 0..n {
-        let te = list_nth(tl.cast(), i)?.cast::<c_void>();
-        let t40 = join_host::structs::target(te.cast())?;
+    for te in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(tl.cast()) } {
+        let t40 = join_host::structs::target(te)?;
         let _ = write!(buf, ":{}", t40[1] as i64 as i32);
         if !canon_node(buf, t40[0], c)? {
             return Ok(false);
@@ -386,11 +383,10 @@ pub extern "C" fn sift_dimcache_keyed_identity(
         let uid = join_host::complex::transaction_info(0)?.1 as u32;
         let mut buf = String::new();
         let _ = write!(buf, "keyed:{uid}:{raw_tag}");
-        let np = list_len(prms.cast())?;
-        for i in 0..np {
-            let nlp = list_nth(prms.cast(), i)?.cast::<c_void>();
-            let pval = join_host::structs::tail::nestloop_param(nlp.cast())?.1 as usize
-                as *mut sift_abi::PgNode;
+        for nlp in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(prms.cast()) }
+        {
+            let pval =
+                join_host::structs::tail::nestloop_param(nlp)?.1 as usize as *mut sift_abi::PgNode;
             let va = pg_var_info(pval)?;
             let _ = write!(buf, ":{}:{}:{}", va.2, va.4, va.5);
         }
@@ -413,11 +409,10 @@ fn canon_nest_params(
     params: *mut sift_abi::PgNode,
     c: &mut RewriteCtx,
 ) -> Result<bool, SiftError> {
-    let n = list_len(params.cast())?;
-    let _ = write!(buf, ":{n}");
-    for i in 0..n {
-        let nlp = list_nth(params.cast(), i)?.cast::<c_void>();
-        let pval = join_host::structs::tail::nestloop_param(nlp.cast())?.1;
+    let iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(params.cast()) };
+    let _ = write!(buf, ":{}", iter.len());
+    for nlp in iter {
+        let pval = join_host::structs::tail::nestloop_param(nlp)?.1;
         if !canon_node(buf, pval, c)? {
             return Ok(false);
         }
@@ -514,8 +509,11 @@ fn plan_canon_str_cx(
                     d93[0] as u32, d93[1] as i64 as i32, d93[2] as u32
                 );
             }
-            for i in 0..(ncps as usize) {
-                if !plan_canon_str_cx(list_nth(cps.cast(), i)?.cast(), cx, buf)? {
+            for cp in
+                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(cps.cast()) }
+                    .take(ncps.max(0) as usize)
+            {
+                if !plan_canon_str_cx(cp, cx, buf)? {
                     return Ok(false);
                 }
             }
@@ -839,10 +837,10 @@ pub fn sift_agg_shared_dim_open(
         };
         let qual_s = pg_node_to_string(qual)?;
         let key_s = pg_node_to_string(key)?;
-        let npay = list_len(pay.cast())?.min(SHARED_DIM_MAX_PAY);
-        let mut pay_owned: Vec<String> = Vec::with_capacity(npay);
-        for i in 0..npay {
-            pay_owned.push(pg_node_to_string(u64_p(list_nth(pay.cast(), i)?))?);
+        let p_iter = sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(pay.cast());
+        let mut pay_owned: Vec<String> = Vec::with_capacity(p_iter.len().min(SHARED_DIM_MAX_PAY));
+        for item in p_iter.take(SHARED_DIM_MAX_PAY) {
+            pay_owned.push(pg_node_to_string(u64_p(item))?);
         }
         let pay_refs: Vec<&str> = pay_owned.iter().map(String::as_str).collect();
         let shape = shape_from_c(sh);

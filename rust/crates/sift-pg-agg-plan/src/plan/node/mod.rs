@@ -264,41 +264,50 @@ pub fn pg_lappend(
     list: *mut PgList,
     elem: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let a = sift_pg_base::req!(ca::List; arg0: list.cast(), arg2: elem).run()?;
-    Ok(a.arg1)
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_base::pg::server::lappend(list, elem.cast()).cast()
+        })
+    }
 }
 #[inline]
 pub fn pg_lappend_int(list: *mut PgList, v: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let a = sift_pg_base::req!(ca::List; arg0: list.cast(), index0: v, flag2: true).run()?;
-    Ok(a.arg1)
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend_int(list, v).cast())
+    }
 }
 #[inline]
 pub fn pg_lappend_oid(list: *mut PgList, oid: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let a = sift_pg_base::req!(ca::List; arg0: list.cast(), oid1: oid, flag1: true).run()?;
-    Ok(a.arg1)
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::lappend_oid(list, oid).cast())
+    }
 }
 #[inline]
 pub fn pg_list_make2(
     x: *mut sift_abi::PgNode,
     y: *mut sift_abi::PgNode,
 ) -> Result<*mut PgList, SiftError> {
-    let a = sift_pg_base::req!(ca::List; index1: 1, arg0: x, arg2: y).run()?;
-    Ok(a.arg1.cast())
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let l = sift_pg_base::pg::server::lappend(ptr::null_mut(), x.cast());
+            sift_pg_base::pg::server::lappend(l, y.cast())
+        })
+    }
 }
 #[inline]
 pub fn pg_list_copy(list: *const PgList) -> Result<*mut PgList, SiftError> {
-    let a = sift_pg_base::req!(ca::List; index1: 3, arg0: list.cast_mut().cast()).run()?;
-    Ok(a.arg1.cast())
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::list_copy(list)) }
 }
 #[inline]
 pub fn pg_list_concat(l1: *mut PgList, l2: *mut PgList) -> Result<*mut PgList, SiftError> {
-    let a = sift_pg_base::req!(ca::List; index1: 4, arg0: l1.cast(), arg2: l2.cast()).run()?;
-    Ok(a.arg1.cast())
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::list_concat(l1, l2.cast_const()))
+    }
 }
 #[inline]
 pub fn pg_list_free(list: *mut PgList) -> Result<(), SiftError> {
     if !list.is_null() {
-        sift_pg_base::req!(ca::List; index1: 5, arg0: list.cast()).execute()?;
+        unsafe { sift_pg_base::pg::externs::list_free(list) };
     }
     Ok(())
 }
@@ -307,31 +316,23 @@ pub fn pg_bms_add(
     bms: *mut sift_abi::PgBitmapset,
     x: i32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let a = sift_pg_base::req!(ca::List; arg0: bms.cast(), index0: x, flag0: true).run()?;
-    Ok(a.arg1)
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::bms_add_member(bms, x).cast())
+    }
 }
 #[inline]
 pub fn pg_bms_free(bms: *mut sift_abi::PgBitmapset) -> Result<(), SiftError> {
     if !bms.is_null() {
-        sift_pg_base::req!(ca::List; index1: 6, arg0: bms.cast()).execute()?;
+        unsafe { sift_pg_base::pg::externs::bms_free(bms) };
     }
     Ok(())
-}
-#[inline]
-pub fn pg_bms_next(bms: *const sift_abi::PgBitmapset, prev: i32) -> Result<i32, SiftError> {
-    if bms.is_null() {
-        return Ok(-1);
-    }
-    let a = sift_pg_base::req!(ca::Members; arg0: bms.cast_mut().cast(), index0: prev).run()?;
-    Ok(a.index1)
 }
 #[inline]
 pub fn pg_bms_subset(
     sub: *const sift_abi::PgNode,
     sup: *const sift_abi::PgBitmapset,
 ) -> Result<bool, SiftError> {
-    let a = sift_pg_base::req!(ca::Members; flag0: true, arg0: sub.cast_mut(), arg1: sup.cast_mut().cast()).run()?;
-    Ok(a.index1 != 0)
+    Ok(unsafe { sift_pg_base::pg::externs::bms_is_subset(sub.cast(), sup) })
 }
 pub fn arm_state(
     state: *mut sift_abi::PgNode,

@@ -7,7 +7,7 @@ use super::{
 };
 use super::{
     TAG_MATERIAL_PATH, TAG_RESULT, TAG_RINFO, TAG_SUBQUERY_PATH, TAG_UNIQUE_PATH, bms_membership,
-    list_len, list_nth, node_tag, pg_expr_walk,
+    node_tag, pg_expr_walk,
 };
 pub use crate::plan::abi::rewrite::CSiftAggCostIn;
 use crate::plan::consts::{
@@ -321,9 +321,10 @@ pub(crate) fn aggs_row_cost_rs(
         for je in unsafe { list_iter_ptr::<sift_abi::PgNode>((ext.jexpr).cast()) } {
             let va = backend::run::expression_vars(je.cast())?;
             let mut has_dim = false;
-            let nv = list_len(va.cast());
-            for j in 0..nv {
-                let vi = query::var_info(list_nth(va.cast(), j).cast());
+            let va_iter = unsafe { list_iter_ptr::<sift_abi::PgNode>(va.cast()) };
+            let nv = va_iter.len();
+            for v in va_iter {
+                let vi = query::var_info(v.cast());
                 let idx = vi.attno as i32;
                 if idx >= 1 && idx <= ext.nrcol && ext.rcol[(idx - 1) as usize].src == SAGG_SRC_DIM
                 {
@@ -370,7 +371,7 @@ fn cheap_native_path(
     is_table: bool,
 ) -> Result<bool, SiftError> {
     while !path.is_null() && node_tag(path.cast()) == TAG_PROJ_PATH {
-        let pe = query::tail::path_extra(path.cast_mut().cast());
+        let pe = query::tail::path_extra(path.cast());
         path = pe.outer.cast();
     }
     if path.is_null() {
@@ -382,11 +383,11 @@ fn cheap_native_path(
     if tag == TAG_BITMAP_HEAP_PATH {
         return Ok(is_table || allvis >= 1.0);
     }
-    let pi = query::tail::path_info(path.cast_mut().cast());
+    let pi = query::tail::path_info(path.cast());
     if tag != TAG_INDEX_PATH || (!is_table && pi.tag == TAG_INDEX_ONLY_SCAN && allvis < 1.0) {
         return Ok(false);
     }
-    let pe = query::tail::path_extra(path.cast_mut().cast());
+    let pe = query::tail::path_extra(path.cast());
     let ix = pe.outer;
     let clauses = pe.inner;
     let ii = query::index_info(ix.cast());
@@ -484,15 +485,14 @@ pub fn open_cost_rs(
     Ok(open_cost_exact(cached, is_map, gc.operator_cost))
 }
 pub(super) fn two_shared_savings_rs(arm_paths: *const sift_abi::PgList) -> f64 {
-    let cap = list_len(arm_paths.cast());
-    if cap <= 1 {
+    let iter = unsafe { list_iter_ptr::<sift_abi::PgNode>(arm_paths.cast()) };
+    if iter.len() <= 1 {
         return 0.0;
     }
-    let mut owns = Vec::with_capacity(cap as usize);
-    for i in 0..cap {
-        let mut p = list_nth(arm_paths.cast(), i);
+    let mut owns = Vec::with_capacity(iter.len());
+    for mut p in iter {
         while !p.is_null() && matches!(node_tag(p.cast()), TAG_SUBQUERY_PATH | TAG_PROJ_PATH) {
-            let pe = query::tail::path_extra(p);
+            let pe = query::tail::path_extra(p.cast_const());
             p = pe.outer;
         }
         if p.is_null() || node_tag(p.cast()) != TAG_CUSTOM_PATH {
@@ -505,7 +505,7 @@ pub(super) fn two_shared_savings_rs(arm_paths: *const sift_abi::PgList) -> f64 {
         if pi.parallel != 0 {
             continue;
         }
-        let pe = query::tail::path_extra(p);
+        let pe = query::tail::path_extra(p.cast_const());
         let mut children = 0.0;
         for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((pe.outer).cast()) } {
             let cpi = query::tail::path_info(item.cast());
@@ -527,7 +527,7 @@ fn unwrap_dim_scan(mut p: *const sift_abi::PgNode) -> *const sift_abi::handles::
                 | TAG_MATERIAL_PATH
         )
     {
-        let pe = query::tail::path_extra(p.cast::<u8>().cast_mut().cast());
+        let pe = query::tail::path_extra(p.cast());
         p = pe.outer.cast();
     }
     p.cast()
@@ -537,7 +537,7 @@ pub(super) fn two_dim_cost_rs(arm_paths: *const sift_abi::PgList) -> Result<f64,
     let mut extra = 0.0f64;
     for mut p in unsafe { list_iter_ptr::<sift_abi::PgNode>((arm_paths).cast()) } {
         while !p.is_null() && matches!(node_tag(p.cast()), TAG_SUBQUERY_PATH | TAG_PROJ_PATH) {
-            let pe = query::tail::path_extra(p);
+            let pe = query::tail::path_extra(p.cast_const());
             p = pe.outer;
         }
         if p.is_null() || node_tag(p.cast()) != TAG_CUSTOM_PATH {
@@ -560,7 +560,7 @@ pub(super) fn two_dim_cost_rs(arm_paths: *const sift_abi::PgList) -> Result<f64,
             if scan.is_null() {
                 continue;
             }
-            let spi = query::tail::path_info(scan.cast_mut().cast());
+            let spi = query::tail::path_info(scan.cast());
             if spi.tag == TAG_RESULT || spi.parent.is_null() {
                 continue;
             }

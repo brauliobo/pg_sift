@@ -1,6 +1,6 @@
 //! Live C-ABI cutover for `src/agg/ffi.h` (replaces `src/host_pg/agg_exec_datum.c`).
 
-use crate::plan::node::ca::{self, Request};
+use crate::plan::node::ca;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 
@@ -67,8 +67,13 @@ fn cstring_text_datum(ptr: *const u8, len: u32) -> Result<usize, SiftError> {
 }
 
 fn numeric_wire(digits: &[u16], weight: i32, sign: u16, scale: i32) -> Result<usize, SiftError> {
-    let a = sift_pg_base::req!(ca::Numeric; oid0: digits.len() as u32, oid1: weight as u16 as u32, oid2: u32::from(sign), oid3: scale as u16 as u32, index0: digits.len() as i32, arg0: digits.as_ptr().cast_mut().cast()).run()?;
-    Ok(a.value0 as usize)
+    Ok(ca::numeric_datum(
+        digits.as_ptr(),
+        digits.len() as i32,
+        weight as u16 as u32,
+        u32::from(sign),
+        scale as u16 as u32,
+    )? as usize)
 }
 
 fn datum_copy_cur(d: usize, byval: bool, typlen: i16) -> Result<usize, SiftError> {
@@ -76,8 +81,7 @@ fn datum_copy_cur(d: usize, byval: bool, typlen: i16) -> Result<usize, SiftError
 }
 
 pub fn toast_raw_size(d: usize) -> Result<usize, SiftError> {
-    let a = sift_pg_base::req!(ca::RawSize; value0: d as u64).run()?;
-    Ok(a.value0 as usize)
+    Ok(ca::raw_size(d as u64)? as usize)
 }
 
 #[inline]
@@ -99,8 +103,8 @@ fn detoast_packed(d: usize) -> Result<(*const u8, u32), SiftError> {
             }
         }
     }
-    let a = sift_pg_base::req!(ca::Text; value0: d as u64).run()?;
-    Ok((a.arg0.cast::<u8>(), a.oid0))
+    let (ptr, len) = ca::detoast_text(d as u64)?;
+    Ok((ptr.cast::<u8>(), len))
 }
 
 pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<usize, SiftError> {

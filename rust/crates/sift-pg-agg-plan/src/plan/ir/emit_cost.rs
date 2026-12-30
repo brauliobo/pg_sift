@@ -3,11 +3,11 @@ use crate::plan::abi::star::{SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SIFT_STAR_M
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::support::{
-    agg_plan_fields, index_key_at, list_len, list_nth, page_cost_or_alignment, path_fields,
-    plan_fields, planned_statement_fields, prunes_partitions_at_start,
-    relation_tuples_or_operator_cost, set_left_plan, set_list_item, set_plan_tree, set_right_plan,
-    set_subquery_plan, sift_agg_rel_card_view, sift_star_chunks, sift_star_parts_split,
-    sift_store_ops_for_oid, spec_part_source,
+    agg_plan_fields, index_key_at, page_cost_or_alignment, path_fields, plan_fields,
+    planned_statement_fields, prunes_partitions_at_start, relation_tuples_or_operator_cost,
+    set_left_plan, set_list_item, set_plan_tree, set_right_plan, set_subquery_plan,
+    sift_agg_rel_card_view, sift_star_chunks, sift_star_parts_split, sift_store_ops_for_oid,
+    spec_part_source,
 };
 use crate::plan::cost::scope::{
     SiftRsPartLeafPrice, SiftRsStarDimPassIn, sift_rs_price_partitioned_scan,
@@ -26,24 +26,22 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_agg_abi::plan_star::CSiftStarShape;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 /* ---- 2. Partitioned Scan Pricing ---- */
-fn leaves_alike(
-    p: *const sift_abi::PgNode,
-    part_leaves: *const PgList,
-    n: c_int,
-) -> Result<bool, SiftError> {
-    let lead = list_nth(part_leaves.cast(), 0);
+fn leaves_alike(p: *const sift_abi::PgNode, part_leaves: *const PgList) -> Result<bool, SiftError> {
+    let lead = unsafe { list_iter_ptr::<sift_abi::PgNode>(part_leaves.cast()) }
+        .next()
+        .unwrap_or(ptr::null_mut());
     let m0 = spec_part_source(p, lead, 0);
     let oid0 = (m0 >> 32) as u32;
     let tbl0 = (m0 & 1) != 0;
     let nc0 = ((m0 >> 8) & 0xff) as i32;
     let nkc0 = ((m0 >> 16) & 0xff) as i32;
     let ops0 = unsafe { sift_store_ops_for_oid(oid0, tbl0) };
-    for k in 0..n {
-        let leaf = list_nth(part_leaves.cast(), k);
-        let mk = spec_part_source(p, leaf, i64::from(k));
+    for (k, leaf) in unsafe { list_iter_ptr::<sift_abi::PgNode>(part_leaves.cast()) }.enumerate() {
+        let mk = spec_part_source(p, leaf, k as i64);
         let oid = (mk >> 32) as u32;
         let tbl = (mk & 1) != 0;
         if unsafe { sift_store_ops_for_oid(oid, tbl) } != ops0 || tbl != tbl0 {
@@ -100,8 +98,9 @@ fn sum_leaves_rs(
     let mut pi = [ptr::null_mut::<PgList>(); 16];
     let _ = agg_plan_fields(p, pi.as_mut_ptr().cast());
     let part_leaves = pi[3].cast_const();
-    let n = list_len(part_leaves.cast());
-    let alike = n > 8 && leaves_alike(p, part_leaves, n)?;
+    let leaf_iter = unsafe { list_iter_ptr::<sift_abi::PgNode>(part_leaves.cast()) };
+    let n = leaf_iter.len() as c_int;
+    let alike = n > 8 && leaves_alike(p, part_leaves)?;
     let start_prune = prunes_partitions_at_start(p) != 0;
     let prune_share = if start_prune {
         let a = sift_pg_base::req!(planner::AggPartPruneStartShare; arg0: p.cast_mut(), number1: i64::from(n)).run()?;
@@ -109,52 +108,36 @@ fn sum_leaves_rs(
     } else {
         1.0
     };
-    let mut leaves = vec![SiftRsPartLeafPrice::default(); n.max(0) as usize];
+    let mut leaves = vec![SiftRsPartLeafPrice::default(); leaf_iter.len()];
     if alike {
-        let (mut min_i, mut max_i, med_i) = (0, 0, n / 2);
+        let (mut min_i, mut max_i, med_i) = (0usize, 0usize, leaf_iter.len() / 2);
+        let (mut min_l, mut max_l, mut med_l) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         let (mut min_t, mut max_t) = (-1.0f64, -1.0f64);
-        for k in 0..n {
-            let leaf = list_nth(part_leaves.cast(), k);
+        for (k, leaf) in leaf_iter.enumerate() {
             let t = f64::from_bits(relation_tuples_or_operator_cost(leaf)).max(0.0);
-            leaves[k as usize].tuples = t;
+            leaves[k].tuples = t;
             if k == 0 || t < min_t {
                 min_t = t;
                 min_i = k;
+                min_l = leaf;
             }
             if k == 0 || t > max_t {
                 max_t = t;
                 max_i = k;
+                max_l = leaf;
+            }
+            if k == med_i {
+                med_l = leaf;
             }
         }
-        price_leaf_one(
-            p,
-            list_nth(part_leaves.cast(), min_i),
-            min_i,
-            kind,
-            groups,
-            &mut leaves[min_i as usize],
-        )?;
+        price_leaf_one(p, min_l, min_i as c_int, kind, groups, &mut leaves[min_i])?;
         if med_i != min_i && med_i != max_i {
-            price_leaf_one(
-                p,
-                list_nth(part_leaves.cast(), med_i),
-                med_i,
-                kind,
-                groups,
-                &mut leaves[med_i as usize],
-            )?;
+            price_leaf_one(p, med_l, med_i as c_int, kind, groups, &mut leaves[med_i])?;
         }
         if max_i != min_i {
-            price_leaf_one(
-                p,
-                list_nth(part_leaves.cast(), max_i),
-                max_i,
-                kind,
-                groups,
-                &mut leaves[max_i as usize],
-            )?;
+            price_leaf_one(p, max_l, max_i as c_int, kind, groups, &mut leaves[max_i])?;
         }
-        let tmpl = leaves[med_i as usize];
+        let tmpl = leaves[med_i];
         for l in &mut leaves {
             if l.alone == 0.0 && l.open == 0.0 && l.run == 0.0 {
                 let tups = l.tuples;
@@ -163,15 +146,8 @@ fn sum_leaves_rs(
             }
         }
     } else {
-        for k in 0..n {
-            price_leaf_one(
-                p,
-                list_nth(part_leaves.cast(), k),
-                k,
-                kind,
-                groups,
-                &mut leaves[k as usize],
-            )?;
+        for (k, (leaf, slot)) in leaf_iter.zip(leaves.iter_mut()).enumerate() {
+            price_leaf_one(p, leaf, k as c_int, kind, groups, slot)?;
         }
     }
     let cpu_op = f64::from_bits(relation_tuples_or_operator_cost(ptr::null()));
@@ -376,13 +352,13 @@ fn star_dim_bytes_and_reads(
                     1.0
                 };
             } else {
-                let mut parts = 2.0f64;
-                while parts < maxparts
-                    && sift_star_table_est(&sh, rows / parts, strs) > (budget as f64) / 2.0
-                {
-                    parts *= 2.0;
-                }
-                passes = parts;
+                passes = core::iter::successors(Some(2.0f64), |&p| {
+                    (p < maxparts
+                        && sift_star_table_est(&sh, rows / p, strs) > (budget as f64) / 2.0)
+                        .then_some(p * 2.0)
+                })
+                .last()
+                .unwrap_or(2.0);
             }
         }
         Ok((1.0, passes, bytes))
@@ -410,15 +386,15 @@ pub(crate) fn star_pass_cost_impl(
     scan: f64,
     passes: *mut f64,
 ) -> Result<f64, SiftError> {
-    let n = list_len(children.cast()) as usize;
+    let child_iter = unsafe { list_iter_ptr::<sift_abi::PgNode>(children.cast()) };
+    let n = child_iter.len();
     let mut dims = [SiftRsStarDimPassIn {
         reads: 0.0,
         parts: 0.0,
         bytes: 0.0,
         reread_cost: 0.0,
     }; SIFT_STAR_MAX_DIMS];
-    for (d, slot) in dims.iter_mut().enumerate().take(n) {
-        let child = list_nth(children.cast(), d as i32);
+    for (d, (slot, child)) in dims.iter_mut().zip(child_iter).enumerate() {
         let mut pi = [0u64; 6];
         let _ = path_fields(child, pi.as_mut_ptr().cast());
         let (reads, parts, bytes) =
@@ -503,11 +479,9 @@ fn rank_sort_ok(
     }
 }
 fn rank_walk_list(plans: *mut PgList, parallel: bool) -> Result<(), SiftError> {
-    let n = list_len(plans.cast());
-    for i in 0..n {
-        let p = list_nth(plans.cast(), i);
+    for (i, p) in unsafe { list_iter_ptr::<sift_abi::PgNode>(plans.cast()) }.enumerate() {
         let np = rank_walk(p, false, parallel)?;
-        let _ = set_list_item(plans.cast(), np, 10 + i64::from(i));
+        let _ = set_list_item(plans.cast(), np, 10 + i as i64);
     }
     Ok(())
 }
@@ -552,9 +526,7 @@ pub unsafe extern "C" fn sift_agg_rank_sorts(stmt: *mut c_void) {
         let _ = set_plan_tree(stmt.cast_const().cast(), top);
         let subs = si[1];
         let par_needed = !si[2].is_null();
-        let n = list_len(subs.cast());
-        for i in 0..n {
-            let sp = list_nth(subs.cast(), i);
+        for (i, sp) in unsafe { list_iter_ptr::<sift_abi::PgNode>(subs.cast()) }.enumerate() {
             let par = if par_needed && !sp.is_null() {
                 let mut pi = [0u64; 10];
                 let _ = plan_fields(sp, pi.as_mut_ptr().cast());
@@ -563,7 +535,7 @@ pub unsafe extern "C" fn sift_agg_rank_sorts(stmt: *mut c_void) {
                 false
             };
             let nsp = rank_walk(sp, false, par)?;
-            let _ = set_list_item(subs.cast(), nsp, 10 + i64::from(i));
+            let _ = set_list_item(subs.cast(), nsp, 10 + i as i64);
         }
         Ok(())
     });

@@ -4,8 +4,8 @@ use super::range::{
     range_join_clause_vars, range_join_dim_range_consts, range_join_list_vals, range_join_strip_var,
 };
 use super::{
-    PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, WalkCtrl, list_len, list_nth, list_nth_int,
-    node_tag, pg_equal, walk_query_tree,
+    PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, WalkCtrl, list_len, list_nth, node_tag,
+    pg_equal, walk_query_tree,
 };
 use crate::hooks::sift_rs_win_validate_rolling_frame;
 use crate::hooks::{SiftRsWinParseFrameArgs, sift_rs_win_parse_frame, sift_rs_win_prefix_func_ok};
@@ -35,7 +35,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggWindowSpec;
 use sift_pg_agg_abi::exec_window::CSiftWinVal;
 use sift_pg_agg_exec::win::stream_abi;
-use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
+use sift_pg_base::pg::ast::{list_iter_int, list_iter_oid, list_iter_ptr};
 use sift_vec::scope_plan::rewrite_keyrels::{ScopeKeys, ScopeRewrite, run_scope_rewrite};
 use std::collections::HashSet;
 const USECS_PER_DAY_F: f64 = 86_400_000_000.0;
@@ -157,11 +157,12 @@ pub(super) fn range_join_periods_rs(
                     ) {
                         let nl = list_len(los);
                         if nl > 0 && nl == list_len(his) {
-                            for i in 0..nl {
-                                let (Some(mut lo), Some(mut hi)) = (
-                                    period_const_day(list_nth(los, i)),
-                                    period_const_day(list_nth(his, i)),
-                                ) else {
+                            for (lo_n, hi_n) in list_iter_ptr::<sift_abi::PgNode>(los.cast())
+                                .zip(list_iter_ptr::<sift_abi::PgNode>(his.cast()))
+                            {
+                                let (Some(mut lo), Some(mut hi)) =
+                                    (period_const_day(lo_n), period_const_day(hi_n))
+                                else {
                                     continue;
                                 };
                                 if lo_strict {
@@ -269,12 +270,14 @@ fn win_clause_prefix_of(
     pref: *const sift_abi::PgNode,
     full: *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let np = list_len(pref);
-    if np > list_len(full) {
+    if list_len(pref) > list_len(full) {
         return Ok(false);
     }
-    for i in 0..np {
-        if !pg_equal(list_nth(pref, i), list_nth(full, i))? {
+    for (p, f) in unsafe {
+        list_iter_ptr::<sift_abi::PgNode>(pref.cast())
+            .zip(list_iter_ptr::<sift_abi::PgNode>(full.cast()))
+    } {
+        if !pg_equal(p, f)? {
             return Ok(false);
         }
     }
@@ -285,7 +288,6 @@ pub(super) fn win_compat_order_rs(
     target_exprs: *const PgList,
     best_out: *mut *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let n = list_len(wcs.cast());
     let mut best = list_nth(wcs.cast(), 0);
     let get_wc = |w: *mut sift_abi::PgNode| {
         let wi = query::node_fields::window(w);
@@ -297,8 +299,7 @@ pub(super) fn win_compat_order_rs(
         ) // (frameOptions, orderClause, partitionClause, winref)
     };
     let mut best_ord_len = list_len(get_wc(best).1);
-    for i in 1..n {
-        let wc = list_nth(wcs.cast(), i);
+    for wc in unsafe { list_iter_ptr::<sift_abi::PgNode>(wcs.cast()) }.skip(1) {
         let olen = list_len(get_wc(wc).1);
         if olen > best_ord_len {
             best = wc;
@@ -306,8 +307,7 @@ pub(super) fn win_compat_order_rs(
         }
     }
     let (_, best_ord, best_part, _) = get_wc(best);
-    for i in 0..n {
-        let wc = list_nth(wcs.cast(), i);
+    for wc in unsafe { list_iter_ptr::<sift_abi::PgNode>(wcs.cast()) } {
         let (fopts, ord, part, winref) = get_wc(wc);
         if !pg_equal(part, best_part)? || !win_clause_prefix_of(ord, best_ord)? {
             return Ok(false);
@@ -352,12 +352,7 @@ fn scope_i32_to_list(v: &[i32]) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(l)
 }
 fn scope_list_to_i32(il: *const sift_abi::PgNode) -> Vec<i32> {
-    let n = list_len(il) as usize;
-    let mut v = Vec::with_capacity(n);
-    for i in 0..n {
-        v.push(list_nth_int(il.cast(), i as i32));
-    }
-    v
+    unsafe { list_iter_int(il.cast()).collect() }
 }
 pub(super) fn scope_spec_pack_rs(
     s: *const sift_abi::PgNode,

@@ -467,10 +467,9 @@ impl GraceJoin {
         let want = expect
             .checked_div(self.budget)
             .map_or(u64::from(SIFT_SPILL_MAX_PARTS), |q| q + 1);
-        let mut n = SIFT_SPILL_MIN_PARTS;
-        while n < SIFT_SPILL_MAX_PARTS && u64::from(n) < want.saturating_mul(2) {
-            n <<= 1;
-        }
+        let n = (want.saturating_mul(2).min(u64::from(SIFT_SPILL_MAX_PARTS)) as u32)
+            .next_power_of_two()
+            .clamp(SIFT_SPILL_MIN_PARTS, SIFT_SPILL_MAX_PARTS);
         let cap = (self.budget / (2 * 8192)).max(u64::from(SIFT_SPILL_MIN_PARTS)) as u32;
         n.min(cap)
     }

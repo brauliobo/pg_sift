@@ -137,7 +137,7 @@ pub(crate) fn fuse_scan_arm(
     is_part: bool,
 ) -> *mut sift_abi::PgNode {
     let sp = if is_part {
-        let a = (p2u(spec) + (index as u64) * 40) as usize as *mut sift_abi::PgNode;
+        let a = unsafe { spec.cast::<u8>().add(index * 40) }.cast::<sift_abi::PgNode>();
         field_pointer(a, FD_SIFTAGGSCANARM_SPEC)
     } else {
         let ar = u2p(arr_rw(

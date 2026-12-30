@@ -70,10 +70,11 @@ fn cte_touches_sift(
     let pids = join_host::structs::planner_params(cur)?[3] as usize as *mut sift_abi::PgNode;
     let subplans = join_host::complex::tail::planned_subplans(root)?.1;
     let nsub = list_len(subplans.cast())?;
-    let npids = list_len(pids.cast())?;
-    for i in 0..list_len(ctes.cast())? {
-        if join_host::structs::cte(list_nth(ctes.cast(), i)?.cast(), rte1)?[1] != 0 && i < npids {
-            let pid = list_nth_int(pids.cast(), i)?;
+    for (cte, pid) in unsafe {
+        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ctes.cast())
+            .zip(sift_pg_base::pg::ast::list_iter_int(pids.cast()))
+    } {
+        if join_host::structs::cte(cte, rte1)?[1] != 0 {
             return Ok(pid > 0
                 && (pid as usize) <= nsub
                 && plan_has_sift(list_nth(subplans.cast(), (pid - 1) as usize)?.cast())?);
@@ -600,17 +601,17 @@ pub fn bagg_plan_path(
         keys_out = list_append(keys_out, u64_p(entry))?;
     }
     let mut aggs_out = 0u64;
-    let aggs_in = list_nth(priv_l.cast(), 2)?.cast::<c_void>();
-    for i in 0..list_len(aggs_in.cast())? {
-        let item = list_nth(aggs_in.cast(), i)?.cast::<c_void>();
-        let meta = list_nth(item.cast(), 0)?.cast::<c_void>();
-        let marg =
-            cb_mutate_remap_outer(rp.cast(), pg_copy_object(list_nth(item.cast(), 1)?.cast())?)?;
-        let mfilt =
-            cb_mutate_remap_outer(rp.cast(), pg_copy_object(list_nth(item.cast(), 2)?.cast())?)?;
+    let aggs_in = list_nth(priv_l.cast(), 2)?;
+    for (i, item) in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(aggs_in.cast()) }
+            .enumerate()
+    {
+        let meta = list_nth(item, 0)?;
+        let marg = cb_mutate_remap_outer(rp.cast(), pg_copy_object(list_nth(item, 1)?.cast())?)?;
+        let mfilt = cb_mutate_remap_outer(rp.cast(), pg_copy_object(list_nth(item, 2)?.cast())?)?;
         let gref = if list_nth_int(meta.cast(), 3)? != 0 {
             join_host::complex::copy(
-                list_nth(item.cast(), 3)?.cast(),
+                list_nth(item, 3)?.cast(),
                 (i + 1) as u64,
                 list_nth_int(meta.cast(), 1)? as u32 as u64,
             )?

@@ -18,7 +18,6 @@ use sift_host::SiftError;
 unsafe extern "C" {
     pub fn sift_ap_pb_cb(idx: u32) -> *mut c_void;
 }
-pub use crate::pg::p2u;
 #[inline]
 pub fn op_d(sub: u64, k: u64, mut a: ApPlanHooks) -> Result<ApPlanHooks, SiftError> {
     a.action = sub;

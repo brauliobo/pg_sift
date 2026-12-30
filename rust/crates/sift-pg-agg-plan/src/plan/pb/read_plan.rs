@@ -46,10 +46,10 @@ fn plan_under_wrappers(mut p: *const sift_abi::PgNode) -> *const sift_abi::PgNod
         }
         let tag = node_tag(p);
         if tag == TAG_LIMIT || tag == TAG_MATERIAL || tag == TAG_MEMOIZE || tag == TAG_RESULT {
-            let pi = query::tail::plan_info(p.cast_mut());
+            let pi = query::tail::plan_info(p);
             p = pi.left;
         } else if tag == TAG_SUBQUERY_SCAN {
-            let pe = query::tail::plan_extra(p.cast_mut());
+            let pe = query::tail::plan_extra(p);
             p = pe.children;
         } else {
             return p;
@@ -67,7 +67,7 @@ fn plan_cached_probe_run_cost(
         return Ok(-1.0);
     }
     let tag = node_tag(scan);
-    let pi = query::tail::plan_info(scan.cast_mut());
+    let pi = query::tail::plan_info(scan);
     let lefttree = pi.left;
     let scan_qual = pi.qual;
     let scan_rows = pi.rows;
@@ -76,10 +76,10 @@ fn plan_cached_probe_run_cost(
         && !lefttree.is_null()
         && node_tag(lefttree) == TAG_BITMAP_INDEX_SCAN
     {
-        let lpe = query::tail::plan_extra(lefttree);
+        let lpe = query::tail::plan_extra(lefttree.cast_const());
         lpe.index_or_join as u32
     } else if tag == TAG_INDEX_SCAN || tag == TAG_INDEX_ONLY_SCAN {
-        let pe = query::tail::plan_extra(scan.cast_mut());
+        let pe = query::tail::plan_extra(scan);
         pe.index_or_join as u32
     } else {
         0
@@ -87,7 +87,7 @@ fn plan_cached_probe_run_cost(
     if indexid == 0 {
         return Ok(-1.0);
     }
-    let spe = query::tail::plan_extra(scan.cast_mut());
+    let spe = query::tail::plan_extra(scan);
     let scanrelid = spe.relid as u32;
     let indexqual = spe.children;
     let Some((idx_am, _, _, _)) = rel_class_info(indexid)? else {
@@ -105,7 +105,7 @@ fn plan_cached_probe_run_cost(
                 0.0
             });
     }
-    let psi = query::tail::pstmt_info(stmt.cast_mut());
+    let psi = query::tail::pstmt_info(stmt);
     let rtable = psi.rtable;
     if scanrelid == 0 || (scanrelid as i32) > list_len(rtable.cast()) {
         return Ok(-1.0);
@@ -126,7 +126,7 @@ fn plan_cached_probe_run_cost(
         && !lefttree.is_null()
         && node_tag(lefttree) == TAG_BITMAP_INDEX_SCAN
     {
-        let lpi = query::tail::plan_info(lefttree);
+        let lpi = query::tail::plan_info(lefttree.cast_const());
         fetch_rows = fetch_rows.max(lpi.rows);
     } else if (tag == TAG_INDEX_SCAN || tag == TAG_INDEX_ONLY_SCAN) && !scan_qual.is_null() {
         let count = list_len(indexqual) as i64;
@@ -164,10 +164,10 @@ fn plan_cached_probe_run_cost(
     ))
 }
 fn is_lateral_jsonb_unnest(stmt: *const sift_abi::PgNode, fs: *const sift_abi::PgNode) -> bool {
-    let pe = query::tail::plan_extra(fs.cast_mut());
+    let pe = query::tail::plan_extra(fs);
     let (mut funcs, scanrelid) = (pe.children, pe.relid as i32);
     if funcs.is_null() && scanrelid > 0 {
-        let psi = query::tail::pstmt_info(stmt.cast_mut());
+        let psi = query::tail::pstmt_info(stmt);
         let rtable = psi.rtable;
         if scanrelid <= list_len(rtable.cast()) {
             let rti = query::rte_info(list_nth(rtable.cast(), scanrelid - 1));
@@ -206,7 +206,7 @@ fn rewritten_unnest_fanout(plan: *const sift_abi::PgNode) -> Result<f64, SiftErr
                 return Ok(fa);
             }
         }
-        let pe = query::tail::plan_extra(plan.cast_mut());
+        let pe = query::tail::plan_extra(plan);
         for item in unsafe {
             sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((pe.children).cast())
         } {
@@ -217,14 +217,14 @@ fn rewritten_unnest_fanout(plan: *const sift_abi::PgNode) -> Result<f64, SiftErr
         }
     }
     if tag == TAG_SUBQUERY_SCAN {
-        let pe = query::tail::plan_extra(plan.cast_mut());
+        let pe = query::tail::plan_extra(plan);
         let f = rewritten_unnest_fanout(pe.children)?;
         if f > 0.0 {
             return Ok(f);
         }
     }
     if tag == TAG_APPEND || tag == TAG_MERGE_APPEND {
-        let pe = query::tail::plan_extra(plan.cast_mut());
+        let pe = query::tail::plan_extra(plan);
         for item in unsafe {
             sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((pe.children).cast())
         } {
@@ -234,7 +234,7 @@ fn rewritten_unnest_fanout(plan: *const sift_abi::PgNode) -> Result<f64, SiftErr
             }
         }
     }
-    let pi = query::tail::plan_info(plan.cast_mut());
+    let pi = query::tail::plan_info(plan);
     if !pi.left.is_null() {
         let f = rewritten_unnest_fanout(pi.left)?;
         if f > 0.0 {
@@ -255,7 +255,7 @@ fn cte_scan_source_att(
     if node.is_null() || depth >= 16 || attno <= 0 {
         return None;
     }
-    let pi = query::tail::plan_info(node.cast_mut());
+    let pi = query::tail::plan_info(node);
     if !pi.qual.is_null() || (attno as i32) > list_len(pi.targets.cast()) {
         return None;
     }
@@ -269,7 +269,7 @@ fn cte_scan_source_att(
     let vatt = vi.attno as i16;
     let tag = node_tag(node);
     if tag == TAG_CTE_SCAN {
-        let pe = query::tail::plan_extra(node.cast_mut());
+        let pe = query::tail::plan_extra(node);
         return Some((pe.cte_plan_id as i32, vatt));
     }
     if matches!(
@@ -285,11 +285,11 @@ fn same_cte_self_join(node: *const sift_abi::PgNode) -> bool {
     if tag != TAG_HASHJOIN && tag != TAG_MERGEJOIN {
         return false;
     }
-    let pi = query::tail::plan_info(node.cast_mut());
+    let pi = query::tail::plan_info(node);
     if !pi.qual.is_null() {
         return false;
     }
-    let pe = query::tail::plan_extra(node.cast_mut());
+    let pe = query::tail::plan_extra(node);
     let (jtype, joinqual, clauses) = (pe.index_or_join, pe.join_qual, pe.children);
     if (jtype != JOIN_INNER && jtype != JOIN_SEMI) || !joinqual.is_null() || clauses.is_null() {
         return false;
@@ -336,11 +336,11 @@ fn plan_cte_scan_est_rows(stmt: *const sift_abi::PgNode, node: *const sift_abi::
     if stmt.is_null() || node.is_null() || node_tag(node) != TAG_CTE_SCAN {
         return 0.0;
     }
-    let pi = query::tail::plan_info(node.cast_mut());
+    let pi = query::tail::plan_info(node);
     let node_rows = pi.rows;
-    let pe = query::tail::plan_extra(node.cast_mut());
+    let pe = query::tail::plan_extra(node);
     let cte_id = pe.cte_plan_id as i32;
-    let psi = query::tail::pstmt_info(stmt.cast_mut());
+    let psi = query::tail::pstmt_info(stmt);
     let subplans = psi.subplans;
     if cte_id <= 0 || cte_id > list_len(subplans.cast()) {
         return node_rows;
@@ -350,12 +350,12 @@ fn plan_cte_scan_est_rows(stmt: *const sift_abi::PgNode, node: *const sift_abi::
         return node_rows;
     }
     let mut est = node_rows;
-    let spi = query::tail::plan_info(sub);
+    let spi = query::tail::plan_info(sub.cast_const());
     let (left, mut inner) = (spi.left, spi.right);
     if !inner.is_null() && !left.is_null() {
         let stag = node_tag(sub);
         let is_semi = (stag == TAG_MERGEJOIN || stag == TAG_HASHJOIN || stag == TAG_NESTLOOP) && {
-            let spe = query::tail::plan_extra(sub);
+            let spe = query::tail::plan_extra(sub.cast_const());
             spe.index_or_join == JOIN_SEMI
         };
         while !inner.is_null() {
@@ -363,14 +363,14 @@ fn plan_cte_scan_est_rows(stmt: *const sift_abi::PgNode, node: *const sift_abi::
             if itag != TAG_HASH && itag != TAG_SORT && itag != TAG_MATERIAL {
                 break;
             }
-            let ipi = query::tail::plan_info(inner);
+            let ipi = query::tail::plan_info(inner.cast_const());
             if ipi.left.is_null() {
                 break;
             }
             inner = ipi.left;
         }
         if !inner.is_null() {
-            let ipi = query::tail::plan_info(inner);
+            let ipi = query::tail::plan_info(inner.cast_const());
             let itag = node_tag(inner);
             let ok_kind = itag == TAG_UNIQUE
                 || itag == TAG_AGG
@@ -380,7 +380,7 @@ fn plan_cte_scan_est_rows(stmt: *const sift_abi::PgNode, node: *const sift_abi::
                         TAG_INDEX_ONLY_SCAN | TAG_INDEX_SCAN | TAG_BITMAP_HEAP_SCAN
                     ));
             if ipi.rows > est && ok_kind {
-                let lpi = query::tail::plan_info(left);
+                let lpi = query::tail::plan_info(left.cast_const());
                 if lpi.rows > 0.0 {
                     est = est.max(ipi.rows.min(lpi.rows));
                 }
@@ -397,7 +397,7 @@ fn plan_equiv_walk(
     if node.is_null() {
         return Ok((0.0, 1.0, 0.0, false));
     }
-    let pi = query::tail::plan_info(node.cast_mut());
+    let pi = query::tail::plan_info(node);
     let (lefttree, righttree, node_rows, node_total) = (pi.left, pi.right, pi.rows, pi.total);
     let tag = node_tag(node);
     if tag == TAG_CTE_SCAN {
@@ -410,9 +410,9 @@ fn plan_equiv_walk(
         return Ok((node_total, rs, eff, false));
     }
     if tag == TAG_NESTLOOP && !lefttree.is_null() && !righttree.is_null() {
-        let pe = query::tail::plan_extra(node.cast_mut());
+        let pe = query::tail::plan_extra(node);
         let nest_params = pe.children;
-        let rpi = query::tail::plan_info(righttree);
+        let rpi = query::tail::plan_info(righttree.cast_const());
         let r_ext_param = rpi.ext_param;
         let gc = query::guc_costs();
         let cpu_tup = gc.tuple_cost;
@@ -448,13 +448,13 @@ fn plan_equiv_walk(
         }
     }
     if tag == TAG_SUBQUERY_SCAN {
-        let pe = query::tail::plan_extra(node.cast_mut());
+        let pe = query::tail::plan_extra(node);
         let sub = pe.children;
         let (sc, ss, srows, sp) = plan_equiv_walk(stmt, sub, unnest_fanout)?;
         let sub_total = if sub.is_null() {
             0.0
         } else {
-            let spi = query::tail::plan_info(sub);
+            let spi = query::tail::plan_info(sub.cast_const());
             spi.total
         };
         return Ok((
@@ -465,14 +465,14 @@ fn plan_equiv_walk(
         ));
     }
     if tag == TAG_APPEND || tag == TAG_MERGE_APPEND {
-        let pe = query::tail::plan_extra(node.cast_mut());
+        let pe = query::tail::plan_extra(node);
         let plans = pe.children;
         let (mut sum, mut raw, mut w_rows, mut s_rows, mut e_rows) = (0.0, 0.0, 0.0, 0.0, 0.0);
         let mut any_probe = false;
         for ch in
             unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((plans).cast()) }
         {
-            let cpi = query::tail::plan_info(ch);
+            let cpi = query::tail::plan_info(ch.cast_const());
             let (cc, cs, crows, cp) = plan_equiv_walk(stmt, ch, unnest_fanout)?;
             sum += cc;
             raw += cpi.total;
@@ -494,13 +494,13 @@ fn plan_equiv_walk(
     let ltot = if lefttree.is_null() {
         0.0
     } else {
-        let lpi = query::tail::plan_info(lefttree);
+        let lpi = query::tail::plan_info(lefttree.cast_const());
         lpi.total
     };
     let rtot = if righttree.is_null() {
         0.0
     } else {
-        let rpi = query::tail::plan_info(righttree);
+        let rpi = query::tail::plan_info(righttree.cast_const());
         rpi.total
     };
     let scale = ls * rs;
@@ -527,12 +527,12 @@ pub fn plan_equiv_cost_rs(
     if plain.is_null() {
         return Ok(0.0);
     }
-    let ppsi = query::tail::pstmt_info(plain.cast_mut());
+    let ppsi = query::tail::pstmt_info(plain);
     if ppsi.plan.is_null() {
         return Ok(0.0);
     }
     let fanout = if !rewritten.is_null() {
-        let rpsi = query::tail::pstmt_info(rewritten.cast_mut());
+        let rpsi = query::tail::pstmt_info(rewritten);
         rewritten_unnest_fanout(rpsi.plan)?
     } else {
         -1.0
@@ -566,8 +566,8 @@ pub fn plan_no_costlier_plain_rs(
     fuzz: f64,
     plain_cost_out: Option<&mut f64>,
 ) -> Result<bool, SiftError> {
-    let rpsi = query::tail::pstmt_info(rewritten.cast_mut());
-    let ppsi = query::tail::pstmt_info(plain.cast_mut());
+    let rpsi = query::tail::pstmt_info(rewritten);
+    let ppsi = query::tail::pstmt_info(plain);
     let pa = backend::sift_range::compare_paths(rpsi.plan, ppsi.plan)?;
     let (da, db, ca, cb) = (
         pa.left_disabled as i32,

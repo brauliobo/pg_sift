@@ -4,11 +4,11 @@ use crate::plan::abi::ir::{SiftRsCatalog, SiftRsPathCost, SiftRsQueryIr};
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::support::{
-    aggref_fields, bool_expr_fields, const_fields, cte_fields, func_expr_fields, list_len,
-    list_nth, node_kind, null_test_fields, op_expr_fields, param_fields, path_fields,
-    planner_fields, query_fields, range_table_fields, relation_fields, restrict_fields,
-    sift_pg_cost_params, sift_pg_path_disabled_nodes, sift_pg_plan_caps, sort_group_fields,
-    strip_relabel_node, target_entry_fields, var_fields,
+    aggref_fields, bool_expr_fields, const_fields, cte_fields, func_expr_fields, node_kind,
+    null_test_fields, op_expr_fields, param_fields, path_fields, planner_fields, query_fields,
+    range_table_fields, relation_fields, restrict_fields, sift_pg_cost_params,
+    sift_pg_path_disabled_nodes, sift_pg_plan_caps, sort_group_fields, strip_relabel_node,
+    target_entry_fields, var_fields,
 };
 pub use crate::plan::consts::{AGG_REFUSE_WHERE_WORD as AGG_REFUSE_WHERE, F_JSONB_TYPEOF};
 pub use crate::plan::consts::{
@@ -76,9 +76,10 @@ fn extract_list_node_expr(
 ) -> Result<u32, SiftError> {
     let (typid, kind, sub, opno, max_args) = spec;
     let mut args = [0u32; 8];
-    let n = (list_len(al.cast()) as usize).min(max_args.min(8));
-    for (i, slot) in args.iter_mut().enumerate().take(n) {
-        *slot = extract_expr_ir(ir, list_nth(al.cast(), i as i32), next_pg_id, depth + 1)?;
+    let iter = unsafe { list_iter_ptr::<sift_abi::PgNode>(al.cast()) };
+    let n = iter.len().min(max_args.min(8));
+    for (slot, a) in args[..n].iter_mut().zip(iter) {
+        *slot = extract_expr_ir(ir, a, next_pg_id, depth + 1)?;
     }
     Ok(unsafe {
         sift_rs_query_ir_add_node_expr(crate::plan::ir::builder::SiftRsQueryIrAddNodeExprArgs {
@@ -299,10 +300,10 @@ pub fn extract_expr_ir(
                 };
                 let al = fi[4] as usize as *const PgList;
                 let mut args = [0u32; 4];
-                let n = (list_len(al.cast()) as usize).min(args.len());
-                for (i, slot) in args.iter_mut().enumerate().take(n) {
-                    *slot =
-                        extract_expr_ir(ir, list_nth(al.cast(), i as i32), next_pg_id, depth + 1)?;
+                let iter = list_iter_ptr::<sift_abi::PgNode>(al.cast());
+                let n = iter.len().min(args.len());
+                for (slot, a) in args[..n].iter_mut().zip(iter) {
+                    *slot = extract_expr_ir(ir, a, next_pg_id, depth + 1)?;
                 }
                 Ok(sift_rs_query_ir_add_node_expr(
                     crate::plan::ir::builder::SiftRsQueryIrAddNodeExprArgs {
@@ -416,9 +417,7 @@ pub fn extract_query_ir_impl(
                 let rtable = qi[2].cast_const();
                 let sra_sz = rinfo[2] as usize;
                 let sra = rinfo[3] as usize as *const *const sift_abi::PgNode;
-                let nrte = list_len(rtable.cast());
-                for i in 0..nrte {
-                    let rte = list_nth(rtable.cast(), i);
+                for (i, rte) in list_iter_ptr::<sift_abi::PgNode>(rtable.cast()).enumerate() {
                     let mut ri = [0u64; 7];
                     let _ = range_table_fields(rte, ri.as_mut_ptr().cast());
                     let rti = (i + 1) as u32;
@@ -512,12 +511,9 @@ pub fn extract_query_ir_impl(
                         let _ = query_fields(cq, bqi.as_mut_ptr().cast());
                         dim_like = (bqi[1] & 1024) == 0 && (bqi[1] & 8192) == 0;
                         let brt = bqi[2] as usize as *const PgList;
-                        for j in 0..list_len(brt.cast()) {
+                        for brte in list_iter_ptr::<sift_abi::PgNode>(brt.cast()) {
                             let mut bri = [0u64; 7];
-                            let _ = range_table_fields(
-                                list_nth(brt.cast(), j),
-                                bri.as_mut_ptr().cast(),
-                            );
+                            let _ = range_table_fields(brte, bri.as_mut_ptr().cast());
                             if bri[0] == RTE_RELATION && sift_agg_rel_scannable(bri[1] as u32) {
                                 has_scan = true;
                                 break;
@@ -585,9 +581,9 @@ pub fn extract_query_ir_impl(
                 let mut sr = [ptr::null_mut::<PgList>(); 12];
                 let _ = relation_fields(rel, sr.as_mut_ptr().cast());
                 let bris = sr[7].cast_const();
-                for i in 0..list_len(bris.cast()) {
+                for (i, bri) in list_iter_ptr::<sift_abi::PgNode>(bris.cast()).enumerate() {
                     let mut rii = [0u64; 3];
-                    let _ = restrict_fields(list_nth(bris.cast(), i), rii.as_mut_ptr().cast());
+                    let _ = restrict_fields(bri, rii.as_mut_ptr().cast());
                     let eid = extract_expr_ir(ir, p_u64(rii[0]), &mut next_pg_id, 0)?;
                     let qid = next_pg_id;
                     next_pg_id += 1;

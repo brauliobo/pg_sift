@@ -29,7 +29,7 @@ use crate::plan::abi::rewrite::{
 };
 use crate::plan::bridge::pg::{
     bms_add_member, bms_is_empty, bms_is_member, copy_object, expr_kids, lappend, lappend_oid,
-    list_len, list_nth, pg_equal, run_pg, tag_of, tlist_add,
+    list_nth, pg_equal, run_pg, tag_of, tlist_add,
 };
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::bridge::rewrite::u2p;
@@ -70,18 +70,21 @@ fn path_build_ext(
     _i: &[i32],
 ) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
+    let a_p = a as usize as *mut sift_abi::PgNode;
+    let b_p = b as usize as *mut sift_abi::PgNode;
+    let c_p = c as usize as *mut sift_abi::PgNode;
     match d {
         1 => {
             if b == 1 {
-                let p0 = nodes::path(a as *const _);
+                let p0 = nodes::path(a_p.cast());
                 let pi_null = ((p0[0] >> 18) & 1) != 0;
                 let not_pa = ((p0[0] >> 16) & 1) == 0;
                 let psafe = ((p0[0] >> 17) & 1) != 0;
                 out[0] = u64::from(pi_null) | (u64::from(not_pa) << 1) | (u64::from(psafe) << 2);
                 out[1] = p0[3];
             } else {
-                let p2 = nodes::path_children(a as *const _);
-                let t = tag_of(a as usize as *mut sift_abi::PgNode);
+                let p2 = nodes::path_children(a_p.cast());
+                let t = tag_of(a_p);
                 if matches!(t, 62 | 63 | 64) {
                     out[0] = p2[0];
                     out[1] = p2[1];
@@ -90,26 +93,21 @@ fn path_build_ext(
                 }
             }
         }
-        2 => {
-            out[0] = catalog::compare_total(
-                a as usize as *mut sift_abi::PgNode,
-                b as usize as *mut sift_abi::PgNode,
-            )?
-        }
+        2 => out[0] = catalog::compare_total(a_p, b_p)?,
         3 => {
             out[0] = (catalog::sort_path(
-                a as usize as *mut sift_abi::PgNode,
-                b as usize as *mut sift_abi::PgNode,
-                c as usize as *mut sift_abi::PgNode,
+                a_p,
+                b_p,
+                c_p,
                 in_u64[0] as usize as *mut sift_abi::PgNode,
                 (-1.0f64).to_bits(),
             )?) as usize as u64
         }
         4 => {
-            let g2 = nodes::path_children(c as *const _);
+            let g2 = nodes::path_children(c_p.cast());
             let fresh = catalog::grouping_path(
-                a as usize as *mut sift_abi::PgNode,
-                b as usize as *mut sift_abi::PgNode,
+                a_p,
+                b_p,
                 in_u64[0] as usize as *mut sift_abi::PgNode,
                 copy_object(in_u64[1] as usize as *mut sift_abi::PgNode)? as usize
                     as *mut sift_abi::PgNode,
@@ -118,49 +116,39 @@ fn path_build_ext(
             )?;
             let pp = in_u64[2];
             let target = in_u64[3] as usize as *mut sift_abi::PgNode;
-            let out_tgt = nodes::relation_target(b as usize as *mut sift_abi::PgNode)[0] as usize
-                as *mut sift_abi::PgNode;
+            let out_tgt = nodes::relation_target(b_p)[0] as usize as *mut sift_abi::PgNode;
             if pp != 0 {
                 set::path_parent(
                     fresh,
-                    b as usize as *mut sift_abi::PgNode,
-                    crate::plan::host::client::fd_get(
-                        c as usize as *mut sift_abi::PgNode,
-                        fields::FD_PATH_PATHTARGET,
-                    ),
+                    b_p,
+                    crate::plan::host::client::fd_get(c_p, fields::FD_PATH_PATHTARGET),
                 );
-                out[0] =
-                    catalog::project_path(a as usize as *mut sift_abi::PgNode, b, fresh, target)?;
+                out[0] = catalog::project_path(a_p, b, fresh, target)?;
             } else if target != out_tgt
                 && !pg_equal(
                     (read::target_exprs(target)).cast(),
                     (read::target_exprs(out_tgt)).cast(),
                 )?
             {
-                out[0] =
-                    catalog::project_path(a as usize as *mut sift_abi::PgNode, b, fresh, target)?;
+                out[0] = catalog::project_path(a_p, b, fresh, target)?;
             } else {
-                out[0] = (fresh) as usize as u64;
+                out[0] = fresh as usize as u64;
             }
         }
-        6 => out[0] = catalog::pathkeys_contained(a, b as usize as *mut sift_abi::PgNode)?,
+        6 => out[0] = catalog::pathkeys_contained(a, b_p)?,
         7 => {
-            let a2 = nodes::path_children(b as *const _);
+            let a2 = nodes::path_children(b_p.cast());
             let groups = f64::from_bits(a2[1]).max(1.0);
             let sub_rows = f64::from_bits(read::path_rows(a2[0] as usize as *mut sift_abi::PgNode));
             let cost = f64::from_bits(invoke::f64_ptr_f64(
                 sift_agg_distinct_sort_cost as *mut sift_abi::PgNode,
-                a as usize as *mut sift_abi::PgNode,
+                a_p,
                 (sub_rows / groups).to_bits(),
             )?);
-            let p1 = nodes::path_cost(b as *const _);
+            let p1 = nodes::path_cost(b_p.cast());
             let ns = f64::from_bits(p1[1]) + cost;
             let nt = f64::from_bits(p1[2]) + groups * cost;
-            set::path_cost(
-                b as usize as *mut sift_abi::PgNode,
-                ns.to_bits(),
-                nt.to_bits(),
-            );
+            set::path_cost(b_p, ns.to_bits(), nt.to_bits());
             out[0] = u64::from(cost > 0.0);
         }
         _ => {}
@@ -207,11 +195,10 @@ pub fn spec_collect_params_impl(
         collect_params_impl(ri[1] as usize as *mut sift_abi::PgNode, out)?;
         r = (ri[0] as usize as *mut sift_abi::PgNode).cast();
     }
-    for &item in leaf::p_list_slice(sp.pgexpr.cast()) {
-        collect_params_impl(
-            list_nth(item as usize as *mut sift_abi::PgNode, 0)?.cast(),
-            out,
-        )?;
+    for item in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(sp.pgexpr.cast()) }
+    {
+        collect_params_impl(list_nth(item, 0)?.cast(), out)?;
     }
     if sp.ext.is_null() {
         return Ok(());
@@ -221,12 +208,13 @@ pub fn spec_collect_params_impl(
     for n in [x.r#where, x.heap_where, x.jexpr] {
         collect_params_impl(n.cast(), out)?;
     }
-    for &tq in leaf::p_list_slice(x.test_quals.cast()) {
-        for idx in 0..list_len(tq as usize as *mut sift_abi::PgNode).min(4) {
-            collect_params_impl(
-                list_nth(tq as usize as *mut sift_abi::PgNode, idx)?.cast(),
-                out,
-            )?;
+    for tq in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(x.test_quals.cast()) }
+    {
+        for q in
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(tq.cast()) }.take(4)
+        {
+            collect_params_impl(q, out)?;
         }
     }
     Ok(())

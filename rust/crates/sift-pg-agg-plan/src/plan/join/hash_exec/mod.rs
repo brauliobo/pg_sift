@@ -59,9 +59,10 @@ pub fn join_plan_path(
         nkeys as i32,
     ])?;
     let (mut oexprs, mut iexprs, mut resid_out, mut post_out) = (0u64, 0u64, 0u64, 0u64);
-    for i in 0..nkeys {
-        let ok = list_nth(okeys.cast(), i)?.cast::<c_void>();
-        let ik = list_nth(ikeys.cast(), i)?.cast::<c_void>();
+    for (ok, ik) in unsafe {
+        sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(okeys.cast())
+            .zip(sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(ikeys.cast()))
+    } {
         let resno = |tl, k| -> Result<i32, SiftError> {
             Ok(if pg_node_tag(k)? == 1 {
                 child_resno(tl, u64_p(k))?
@@ -69,33 +70,36 @@ pub fn join_plan_path(
                 0
             })
         };
-        let (ores, ires) = (resno(otl, ok.cast())?, resno(itl, ik.cast())?);
+        let (ores, ires) = (resno(otl, ok)?, resno(itl, ik)?);
         let quad = list_make_ints(&[
             ores,
             ires,
-            pg_expr_type(ok.cast())? as i32,
-            pg_expr_type(ik.cast())? as i32,
+            pg_expr_type(ok)? as i32,
+            pg_expr_type(ik)? as i32,
         ])?;
         ints = list_concat(ints, quad)?;
         let mut orm = JoinRemap::new(otl, 0, false);
         let mut irm = JoinRemap::new(0, itl, true);
         let oe = if ores == 0 {
-            cb_mutate_remap_join_vars((&raw mut orm).cast(), pg_copy_object(ok.cast())?)?
+            cb_mutate_remap_join_vars((&raw mut orm).cast(), pg_copy_object(ok)?)?
         } else {
             0
         };
         let ie = if ires == 0 {
-            cb_mutate_remap_join_vars((&raw mut irm).cast(), pg_copy_object(ik.cast())?)?
+            cb_mutate_remap_join_vars((&raw mut irm).cast(), pg_copy_object(ik)?)?
         } else {
             0
         };
         oexprs = list_append(oexprs, oe)?;
         iexprs = list_append(iexprs, ie)?;
     }
-    let ntl = list_len(tlist.cast())?;
-    ints = u64_p(list_append_int(ints as usize as *mut PgNode, ntl as i32)?);
-    for i in 0..ntl {
-        let v = join_host::structs::target(list_nth(tlist.cast(), i)?.cast())?[0];
+    let tl_iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(tlist.cast()) };
+    ints = u64_p(list_append_int(
+        ints as usize as *mut PgNode,
+        tl_iter.len() as i32,
+    )?);
+    for te in tl_iter {
+        let v = join_host::structs::target(te)?[0];
         let o = child_resno(otl, v)?;
         let pair = if o > 0 {
             list_make_ints(&[0, o])?
@@ -408,14 +412,24 @@ fn build_from_puller(
             (sel.all_active, sel.mask)
         };
         let nwords = usize::from(nrows).div_ceil(64);
-        let mut r = next_active_row(all_active, &mask_copy[..nwords], nrows, 0);
         let need_reset = st.has_kexpr[1];
-        let mut reset_n = 0u16;
-        while r < nrows {
+        let rows = core::iter::successors(
+            Some(next_active_row(all_active, &mask_copy[..nwords], nrows, 0))
+                .filter(|&r| r < nrows),
+            |&r| {
+                Some(next_active_row(
+                    all_active,
+                    &mask_copy[..nwords],
+                    nrows,
+                    r + 1,
+                ))
+                .filter(|&n| n < nrows)
+            },
+        );
+        for (reset_n, r) in rows.enumerate() {
             if need_reset || (reset_n & 63) == 0 {
                 join_host::reset_expr_context(ecxt)?;
             }
-            reset_n = reset_n.wrapping_add(1);
             let (key_null, mt) = {
                 let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast()) };
                 pipe_batch_slot_at(&st.ibatch, r, st.vslot[1])?;
@@ -437,7 +451,6 @@ fn build_from_puller(
                     )? != 0;
                 }
             }
-            r = next_active_row(all_active, &mask_copy[..nwords], nrows, r + 1);
         }
     }
     Ok(())
@@ -663,11 +676,7 @@ pub fn join_cscan_exec(
                 let iexprs = list_nth(priv_l.cast(), 2)?.cast::<c_void>();
                 let resid = list_nth(priv_l.cast(), 3)?.cast::<c_void>();
                 let post = list_nth(priv_l.cast(), 4)?.cast::<c_void>();
-                let nints = list_len(ints.cast())?;
-                let mut ia = Vec::with_capacity(nints.max(5));
-                for i in 0..nints {
-                    ia.push(list_nth_int(ints.cast(), i)?);
-                }
+                let ia: Vec<i32> = sift_pg_base::pg::ast::list_iter_int(ints.cast()).collect();
                 let ops = join_host::init_node(
                     list_nth(p2[2] as usize as *mut sift_abi::PgList, 0)?.cast(),
                     a,
@@ -704,14 +713,18 @@ pub fn join_cscan_exec(
                 let (nkeys, nout) = (hdr.nkeys as usize, hdr.nout as usize);
                 let mut ke0 = vec![ptr::null_mut(); nkeys.max(1)];
                 let mut ke1 = vec![ptr::null_mut(); nkeys.max(1)];
-                for k in 0..nkeys {
-                    let oe = list_nth(oexprs.cast(), k)?.cast::<c_void>();
-                    let ie = list_nth(iexprs.cast(), k)?.cast::<c_void>();
+                for (k, (oe, ie)) in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(oexprs.cast())
+                    .zip(sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(
+                        iexprs.cast(),
+                    ))
+                    .take(nkeys)
+                    .enumerate()
+                {
                     if !oe.is_null() {
-                        ke0[k] = join_host::init_expr(oe.cast(), node)?.cast();
+                        ke0[k] = join_host::init_expr(oe, node)?.cast();
                     }
                     if !ie.is_null() {
-                        ke1[k] = join_host::init_expr(ie.cast(), node)?.cast();
+                        ke1[k] = join_host::init_expr(ie, node)?.cast();
                     }
                 }
                 let resid_qual = if !resid.is_null() {

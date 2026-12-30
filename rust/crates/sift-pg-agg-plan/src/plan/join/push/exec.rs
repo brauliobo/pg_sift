@@ -7,8 +7,8 @@ use crate::plan::host::join as join_host;
 use crate::plan::join::lookup_found::explain_lookup_reads;
 use crate::plan::join::pg::{JoinScanStep, u64_p};
 use crate::plan::join::pg::{
-    list_append, list_copy, list_len, list_make_ptrs, list_nth, mcxt_delete, mcxt_reset,
-    pg_copy_object, pg_drop_owned_slot, pg_own_box, pg_var_info,
+    list_append, list_copy, list_make_ptrs, list_nth, mcxt_delete, mcxt_reset, pg_copy_object,
+    pg_drop_owned_slot, pg_own_box, pg_var_info,
 };
 use crate::plan::scope::route_cache::CSiftAggScopeRoute;
 use core::ffi::{CStr, c_int, c_void};
@@ -163,10 +163,8 @@ fn push_begin(
             )?;
         }
         let mut cps = 0u64;
-        let ncp = list_len(custom_plans.cast())?;
-        for i in 0..ncp {
-            let child = list_nth(custom_plans.cast(), i)?.cast::<c_void>();
-            let ps = join_host::init_node(child.cast(), estate, eflags as i64 as u64)?;
+        for child in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(custom_plans.cast()) {
+            let ps = join_host::init_node(child, estate, eflags as i64 as u64)?;
             cps = list_append(cps, u64_p(ps))?;
         }
         join_host::structs::tail::update_state(node, cps as usize as *mut sift_abi::PgNode, 1)?[0];
@@ -412,8 +410,7 @@ fn push_run(
                     false,
                 )?;
             } else {
-                let mut from = 0i32;
-                while from < n {
+                for from in (0..n).step_by(chunk.max(1) as usize) {
                     join_host::ext::tail::count(0)?[0];
                     mcxt_reset(chunk_cx.cast())?;
                     let take = chunk.min(n - from);
@@ -430,7 +427,6 @@ fn push_run(
                             true,
                         )?;
                     }
-                    from += chunk;
                 }
             }
             Ok(())
@@ -514,9 +510,8 @@ fn push_end(node: *mut sift_abi::PgNode) -> Result<(), SiftError> {
         let st = unsafe { &mut *raw.cast::<PushState>() };
         push_release(st)?;
         let cps = join_host::structs::tail::update_state(node, ptr::null_mut(), 0)?[1];
-        let ncp = list_len(cps.cast())?;
-        for i in 0..ncp {
-            join_host::end_node(list_nth(cps.cast(), i)?.cast())?;
+        for cp in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(cps.cast()) } {
+            join_host::end_node(cp)?;
         }
         if !st.heap.is_null() {
             join_host::close_table(st.heap, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;

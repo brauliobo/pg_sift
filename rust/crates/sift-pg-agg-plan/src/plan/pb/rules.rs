@@ -70,7 +70,7 @@ pub fn path_is_agg_rs(mut p: *const sift_abi::PgNode) -> bool {
     loop {
         match node_tag(p.cast()) {
             TAG_PROJ_PATH | TAG_GATHER_PATH | TAG_GATHER_MERGE_PATH => {
-                let pe = query::tail::path_extra(p.cast_mut().cast());
+                let pe = query::tail::path_extra(p.cast());
                 p = pe.outer.cast();
             }
             TAG_CUSTOM_PATH => return is_agg_path_rs(p.cast()),

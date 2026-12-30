@@ -5,8 +5,8 @@ use crate::plan::host::join as join_host;
 use crate::plan::join::asof::{CSiftAsofBatch, sift_asof_stats};
 use crate::plan::join::pg::{JoinScanStep, u64_p};
 use crate::plan::join::pg::{
-    cscan_end_owned, list_len, list_make_ptrs, list_nth, list_nth_int, mcxt_create_small,
-    mcxt_delete, mcxt_reset, opt_cstr, pg_cfi, pg_own_box,
+    cscan_end_owned, list_make_ptrs, list_nth, mcxt_create_small, mcxt_delete, mcxt_reset,
+    opt_cstr, pg_cfi, pg_own_box,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -390,11 +390,7 @@ pub fn asof_cscan_exec(
                     as *mut sift_abi::PgNode;
                 let p2 = join_host::structs::tail::scan(plan)?;
                 let ints = list_nth(p2[3] as usize as *mut sift_abi::PgList, 0)?.cast::<c_void>();
-                let nints = list_len(ints.cast())?;
-                let mut ia = Vec::with_capacity(nints.max(13));
-                for i in 0..nints {
-                    ia.push(list_nth_int(ints.cast(), i)?);
-                }
+                let ia: Vec<i32> = sift_pg_base::pg::ast::list_iter_int(ints.cast()).collect();
                 let mut hdr = [0i32; 13];
                 hdr.copy_from_slice(&ia[..13]);
                 let fps = join_host::init_node(

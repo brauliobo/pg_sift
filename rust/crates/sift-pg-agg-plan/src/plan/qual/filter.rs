@@ -7,7 +7,7 @@ use crate::plan::abi::rewrite::{
 };
 use crate::plan::bridge::pg::{
     bms_equal, bms_is_empty, copy_object, lappend, list_concat, list_len, list_make1, list_make2,
-    list_nth, list_to_vec, make_var, run_pg, tag_of,
+    list_nth, make_var, run_pg, tag_of,
 };
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::cte::cols_api;
@@ -43,8 +43,16 @@ pub fn index_complete_impl(p: *const CAggPlan) -> Result<bool, SiftError> {
         return Ok(true);
     }
     let mut cl = ptr::null_mut::<sift_abi::PgNode>();
-    for ri in list_to_vec(nodes::relation(ap.rel.cast())[3] as usize as *mut PgList)? {
-        cl = lappend(cl.cast(), nodes::restriction(ri)[0])?.cast();
+    for ri in unsafe {
+        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
+            (nodes::relation(ap.rel.cast())[3] as usize as *const PgList).cast(),
+        )
+    } {
+        cl = lappend(
+            cl.cast(),
+            nodes::restriction(crate::plan::join::pg::u64_p(ri))[0],
+        )?
+        .cast();
     }
     Ok(catalog::implied(indpred, cl.cast())? != 0)
 }
@@ -90,8 +98,12 @@ fn fast_plain_btree_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
         ptr::null_mut::<sift_abi::PgNode>(),
         ptr::null_mut::<sift_abi::PgNode>(),
     );
-    for ri in list_to_vec(r0[3] as usize as *mut PgList)? {
-        let rf = nodes::restriction(ri);
+    for ri in unsafe {
+        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
+            (r0[3] as usize as *const PgList).cast(),
+        )
+    } {
+        let rf = nodes::restriction(crate::plan::join::pg::u64_p(ri));
         if (rf[1] & 1) != 0
             || !bms_is_empty(rf[2])
             || !bms_equal(rf[3], r0[1])?
@@ -177,7 +189,7 @@ fn fast_plain_btree_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
         if !ap.index.is_null() {
             let nk = ((nodes::index(ap.index.cast())[1] >> 16) & 0xFFFF) as i32;
             if col.attno >= 1 && col.attno <= nk {
-                kqs = lappend(kqs.cast(), ri)?.cast();
+                kqs = lappend(kqs.cast(), crate::plan::join::pg::u64_p(ri))?.cast();
             }
         }
         fqs = (lappend(

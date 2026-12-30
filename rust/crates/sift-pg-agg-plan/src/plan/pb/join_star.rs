@@ -300,7 +300,7 @@ pub(super) fn join_path_always_read_first_rs(
     if p.is_null() {
         return Ok(false);
     }
-    let pi = query::tail::path_info(p);
+    let pi = query::tail::path_info(p.cast_const());
     if !pi.params.is_null() {
         return Ok(false);
     }

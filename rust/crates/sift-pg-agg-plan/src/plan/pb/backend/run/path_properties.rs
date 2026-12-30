@@ -7,10 +7,10 @@ use sift_pg_base::pg::pg_try_call;
 pub(crate) struct WhyRow {
     pub(crate) store: *mut sift_abi::PgNode,
     pub(crate) desc: *mut sift_abi::PgNode,
-    pub(crate) name: *mut sift_abi::PgNode,
-    pub(crate) slug: *mut sift_abi::PgNode,
-    pub(crate) reason: *mut sift_abi::PgNode,
-    pub(crate) action: *mut sift_abi::PgNode,
+    pub(crate) name: *const core::ffi::c_char,
+    pub(crate) slug: *const core::ffi::c_char,
+    pub(crate) reason: *const core::ffi::c_char,
+    pub(crate) action: *const core::ffi::c_char,
     pub(crate) candidate: *mut sift_abi::PgNode,
     pub(crate) used: u64,
     pub(crate) name_len: u64,
@@ -26,10 +26,10 @@ impl WhyRow {
             .ptrs((
                 self.store,
                 self.desc,
-                self.name,
-                self.slug,
-                self.reason,
-                self.action,
+                self.name.cast_mut(),
+                self.slug.cast_mut(),
+                self.reason.cast_mut(),
+                self.action.cast_mut(),
                 self.candidate,
             ))
             .with_u(&[0, 0, self.used, self.name_len, self.reason_len])
@@ -42,10 +42,10 @@ impl WhyRow {
 pub(crate) struct RefusalNote {
     pub(crate) context: *mut sift_abi::HostMemCtx,
     pub(crate) list: *mut sift_abi::PgList,
-    pub(crate) name: *mut sift_abi::PgNode,
-    pub(crate) slug: *mut sift_abi::PgNode,
-    pub(crate) reason: *mut sift_abi::PgNode,
-    pub(crate) candidate: *mut sift_abi::PgNode,
+    pub(crate) name: *const core::ffi::c_char,
+    pub(crate) slug: *const core::ffi::c_char,
+    pub(crate) reason: *const core::ffi::c_char,
+    pub(crate) candidate: *const core::ffi::c_char,
     pub(crate) name_len: u64,
     pub(crate) reason_len: u64,
     pub(crate) oid: u64,
@@ -61,20 +61,14 @@ impl RefusalNote {
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.context.cast()) };
         let nt = pg::alloc_zero(struct_size(SZ_SIFTREFUSALNOTE))?;
         let arm = unsafe {
-            pg_try_call(|| {
-                pnstrdup(self.name.cast(), self.name_len as usize).cast::<sift_abi::PgNode>()
-            })
+            pg_try_call(|| pnstrdup(self.name, self.name_len as usize).cast::<sift_abi::PgNode>())
         }?;
         let rsn = unsafe {
             pg_try_call(|| {
-                pnstrdup(self.reason.cast(), self.reason_len as usize).cast::<sift_abi::PgNode>()
+                pnstrdup(self.reason, self.reason_len as usize).cast::<sift_abi::PgNode>()
             })
         }?;
-        let cand = if self.candidate.is_null() {
-            core::ptr::null_mut::<sift_abi::PgNode>()
-        } else {
-            copy_string(self.candidate)?.cast()
-        };
+        let cand = crate::plan::pb::pg_pstrdup_c(self.candidate)?;
         let (coid, cam) = (self.oid, self.am);
         let copy_name = |oid, lookup| -> Result<*mut sift_abi::PgNode, SiftError> {
             if oid == 0 {
@@ -90,7 +84,7 @@ impl RefusalNote {
         let cname = copy_name(coid, get_rel_name as *mut sift_abi::PgNode)?;
         let cam_n = copy_name(cam, get_am_name as *mut sift_abi::PgNode)?;
         fd_set_ptr(nt, FD_SIFTREFUSALNOTE_ARM, arm);
-        fd_set_ptr(nt, FD_SIFTREFUSALNOTE_SLUG, self.slug);
+        fd_set_ptr(nt, FD_SIFTREFUSALNOTE_SLUG, self.slug.cast_mut());
         fd_set_ptr(nt, FD_SIFTREFUSALNOTE_REASON, rsn);
         fd_set_ptr(nt, FD_SIFTREFUSALNOTE_CANDIDATE, cand);
         fd_set(nt, FD_SIFTREFUSALNOTE_CANDIDATE_OID, coid);
@@ -110,17 +104,22 @@ impl RefusalNote {
     }
 }
 pub(crate) struct RefusalNotice {
-    pub(crate) slug: *mut sift_abi::PgNode,
-    pub(crate) reason: *mut sift_abi::PgNode,
-    pub(crate) name: *mut sift_abi::PgNode,
-    pub(crate) action: *mut sift_abi::PgNode,
+    pub(crate) slug: *const core::ffi::c_char,
+    pub(crate) reason: *const core::ffi::c_char,
+    pub(crate) name: *const core::ffi::c_char,
+    pub(crate) action: *const core::ffi::c_char,
     pub(crate) reason_len: u64,
     pub(crate) name_len: u64,
 }
 impl RefusalNotice {
     pub(crate) fn execute(self) -> Result<(), SiftError> {
         let ap = crate::plan::host::operations::ApPlanHooks::default()
-            .ptrs((self.slug, self.reason, self.name, self.action))
+            .ptrs((
+                self.slug.cast_mut(),
+                self.reason.cast_mut(),
+                self.name.cast_mut(),
+                self.action.cast_mut(),
+            ))
             .with_u(&[0, 0, self.reason_len, self.name_len]);
         op_d(1, 2, ap)?;
         Ok(())
@@ -142,17 +141,20 @@ pub(crate) fn scope_context(
     Ok(cur.cast())
 }
 pub(crate) fn scope_placed(
-    plan: *mut sift_abi::PgNode,
+    plan: *const sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let rt = fd_ptr(plan, FD_PLANNEDSTMT_RTABLE);
     let pi = fd_ptr(plan, FD_PLANNEDSTMT_PERMINFOS);
     unsafe { pg_try_call(|| u64::from(ExecCheckPermissions(rt.cast(), pi.cast(), true))) }?;
-    crate::plan::host::invoke::ptr_ptr(sift_agg_scope_placed as *mut sift_abi::PgNode, plan)
+    crate::plan::host::invoke::ptr_ptr(
+        sift_agg_scope_placed as *mut sift_abi::PgNode,
+        plan.cast_mut(),
+    )
 }
 pub(crate) fn scope_unread(
-    plan: *mut sift_abi::PgNode,
+    plan: *const sift_abi::PgNode,
 ) -> Result<(*mut sift_abi::PgNode, bool), SiftError> {
-    let p = plan;
+    let p = plan.cast_mut();
     let planned =
         crate::plan::host::invoke::bool_ptr(sift_agg_scope_planned as *mut sift_abi::PgNode, p)?;
     let unread =
@@ -173,13 +175,14 @@ pub(crate) fn note_candidate(
     let co = fd_get(note, FD_SIFTREFUSALNOTE_CANDIDATE_OID);
     Ok((sl, co as u32))
 }
-pub(crate) fn scope_planned(plan: *mut sift_abi::PgNode, whole: bool) -> Result<bool, SiftError> {
+pub(crate) fn scope_planned(plan: *const sift_abi::PgNode, whole: bool) -> Result<bool, SiftError> {
+    let p = plan.cast_mut();
     let planned = if whole {
-        crate::plan::host::invoke::bool_ptr(sift_agg_scope_planned as *mut sift_abi::PgNode, plan)?
+        crate::plan::host::invoke::bool_ptr(sift_agg_scope_planned as *mut sift_abi::PgNode, p)?
     } else {
         crate::plan::host::invoke::bool_ptr(
             sift_agg_scope_scan_planned as *mut sift_abi::PgNode,
-            plan,
+            p,
         )?
     };
     Ok(planned != 0)
@@ -187,13 +190,18 @@ pub(crate) fn scope_planned(plan: *mut sift_abi::PgNode, whole: bool) -> Result<
 pub(crate) fn explain_row(
     store: *mut sift_abi::PgNode,
     desc: *mut sift_abi::PgNode,
-    slug: *mut sift_abi::PgNode,
-    text: *mut sift_abi::PgNode,
-    action: *mut sift_abi::PgNode,
+    slug: *const core::ffi::c_char,
+    text: *const core::ffi::c_char,
+    action: *const core::ffi::c_char,
     limit: bool,
 ) -> Result<(), SiftError> {
-    let mut ap = crate::plan::host::operations::ApPlanHooks::default()
-        .ptrs((store, desc, slug, text, action));
+    let mut ap = crate::plan::host::operations::ApPlanHooks::default().ptrs((
+        store,
+        desc,
+        slug.cast_mut(),
+        text.cast_mut(),
+        action.cast_mut(),
+    ));
     ap.flags = u64::from(limit);
     op_d(1, 4, ap)?;
     Ok(())
@@ -622,7 +630,7 @@ pub(crate) fn touch_transaction() -> Result<(), SiftError> {
     Ok(())
 }
 pub(crate) fn extra_children(
-    plan: *mut sift_abi::PgNode,
+    plan: *const sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(unsafe {
         pg_try_call(|| (sift_plan_extra_children(plan.cast())).cast::<sift_abi::PgNode>())

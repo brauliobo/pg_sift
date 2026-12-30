@@ -108,10 +108,9 @@ pub struct QualSet {
 }
 impl QualSet {
     fn build(quals: *const sift_abi::PgList) -> Result<Self, SiftError> {
-        let n = list_len(quals.cast()) as usize;
-        let mut ents = Vec::with_capacity(n);
-        for i in 0..n {
-            let q = list_nth(quals.cast(), i as i32);
+        let iter = unsafe { list_iter_ptr::<sift_abi::PgNode>(quals.cast()) };
+        let mut ents = Vec::with_capacity(iter.len());
+        for q in iter {
             let h = backend::sift_range::index_paths::node_hash(q.cast())?;
             ents.push((h, q.cast_const()));
         }
@@ -119,12 +118,11 @@ impl QualSet {
         Ok(Self { ents })
     }
     fn has(&self, hash: u64, q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-        let mut lo = self.ents.partition_point(|&(h, _)| h < hash);
-        while lo < self.ents.len() && self.ents[lo].0 == hash {
-            if pg_equal(self.ents[lo].1, q)? {
+        let lo = self.ents.partition_point(|&(h, _)| h < hash);
+        for &(_, node) in self.ents[lo..].iter().take_while(|&&(h, _)| h == hash) {
+            if pg_equal(node, q)? {
                 return Ok(true);
             }
-            lo += 1;
         }
         Ok(false)
     }

@@ -225,8 +225,7 @@ pub(super) fn off_key_sel_rs(
         }
         if n_all - n_rest == 1 {
             let mut lead_sel = -1.0;
-            for i in 0..n_all {
-                let r = list_nth(baserestrict.cast(), i);
+            for r in unsafe { list_iter_ptr::<sift_abi::PgNode>(baserestrict.cast()) } {
                 if !list_member_ptr(rest.cast(), r) {
                     let rii = query::restrict_info(r);
                     if (rii.flags & 1) == 0 && rii.selectivity > 0.0 && rii.selectivity <= 1.0 {

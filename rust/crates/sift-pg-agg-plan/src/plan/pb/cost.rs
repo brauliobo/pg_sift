@@ -60,9 +60,12 @@ pub fn card_mixed_groups_rs(
     d: &mut [f64],
     rows: f64,
 ) -> Result<f64, SiftError> {
-    for (i, slot) in d.iter_mut().enumerate() {
+    for (slot, expr) in d
+        .iter_mut()
+        .zip(unsafe { list_iter_ptr::<sift_abi::PgNode>(group_exprs.cast()) })
+    {
         if *slot < 0.0 {
-            let one = pg_list_make1(list_nth(group_exprs.cast(), i as i32))?;
+            let one = pg_list_make1(expr)?;
             let res = pg::estimate_groups(root.cast(), one, rows);
             let _ = pg_list_free(one.cast());
             let eg = res?;
@@ -249,8 +252,7 @@ pub fn cte_root_rs(
         let pi = query::planner_info(owner);
         let ql = query::query_lists(pi.parse.cast());
         let ctes = ql.ctes;
-        for ndx in 0..list_len(ctes.cast()) {
-            let cte = list_nth(ctes.cast(), ndx);
+        for (ndx, cte) in list_iter_ptr::<sift_abi::PgNode>(ctes.cast()).enumerate() {
             let ci = query::node_fields::cte(cte);
             let nm = ci.name.cast::<c_char>();
             if !nm.is_null() && CStr::from_ptr(nm).to_bytes() == target {

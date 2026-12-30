@@ -9,8 +9,8 @@ use crate::plan::abi::rewrite::{
     agg_kind_distinct,
 };
 use crate::plan::bridge::pg::{
-    copy_object, expr_kids, expr_replace_kids, list_len, list_make2, list_nth, list_to_vec, palloc,
-    run_pg, tag_of,
+    copy_object, expr_kids, expr_replace_kids, list_len, list_make2, list_nth, palloc, run_pg,
+    tag_of,
 };
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::bridge::rewrite::u2p;
@@ -528,10 +528,10 @@ fn pt_ext_dispatch(
                 0 => {
                     let par_id = read::relopt_relid(b) & 0xFFFF;
                     let mut one_lvl = true;
-                    for app in
-                        list_to_vec(nodes::planner_limits(a.cast())[2] as usize as *mut PgList)?
-                    {
-                        let a0 = nodes::append_relation(app as usize as *mut sift_abi::PgNode);
+                    for app in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
+                        (nodes::planner_limits(a.cast())[2] as usize as *const PgList).cast(),
+                    ) {
+                        let a0 = nodes::append_relation(app);
                         if a0[0] == par_id {
                             let crte = catalog::planner_rte(a0[1], a)?;
                             if ((nodes::rte(crte)[0] >> 8) & 0xFF) as u8

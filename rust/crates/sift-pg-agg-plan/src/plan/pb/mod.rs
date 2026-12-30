@@ -286,7 +286,7 @@ pub fn pg_equal(x: *const sift_abi::PgNode, y: *const sift_abi::PgNode) -> Resul
     Ok(pg::ast_equal(x.cast_mut(), y.cast_mut())? != 0)
 }
 pub fn pg_pstrdup(s: &str) -> Result<*mut c_char, SiftError> {
-    Ok(pg::duplicate_n(s.as_ptr().cast_mut().cast(), s.len() as u64)?.cast())
+    sift_pg_base::pg::gateway::pstrdup_checked(s)
 }
 pub fn pg_check_interrupts() -> Result<(), SiftError> {
     pg::ast_check_stack().map(|_| ())

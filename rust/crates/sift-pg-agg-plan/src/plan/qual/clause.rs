@@ -7,7 +7,7 @@ use crate::plan::consts::{SIFT_LIKE_OTHER, SPO_EQ};
 use crate::plan::expr::compile;
 use crate::plan::qual::predicate_map::{filter_num_map, filter_op_of, filter_pred_kind};
 use crate::plan::s1::ast;
-use crate::plan::s1::host::{S1Io, pg_make_i32_const, pg_make_null_const};
+use crate::plan::s1::host::{pg_make_i32_const, pg_make_null_const};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -32,15 +32,15 @@ use crate::plan::consts::{
 };
 struct FBuild {
     cx: *mut sift_abi::HostMemCtx,
-    spec: u64,
+    spec: *mut CSiftAggSpec,
     fcol: *mut CSiftAggCol,
     nfcols: *mut c_int,
     add: bool,
     params: bool,
     exec_params: bool,
     allow_unbound: bool,
-    param_list: u64,
-    estate: u64,
+    param_list: *mut sift_abi::PgNode,
+    estate: *mut sift_abi::PgNode,
     ngroups: c_int,
     canon: *mut sift_abi::PgNode,
 }
@@ -63,7 +63,7 @@ impl FBuild {
             let vartypmod = native_ast::typmod(var.cast_const())? as i32;
             let mut col = CSiftAggCol::default();
             let _ = ast::spec_column(
-                self.spec as usize as *mut sift_abi::PgNode,
+                self.spec.cast(),
                 u64::from(vartype),
                 vartypmod as u32 as u64,
                 (&mut col as *mut CSiftAggCol).cast(),
@@ -97,9 +97,7 @@ impl FBuild {
     }
     fn btree_op(opno: u32) -> Result<Option<u32>, SiftError> {
         let list = ast::op_strategies(u64::from(opno))?.cast::<PgList>();
-        let len = pg_fields::length(list.cast_const()) as i64;
-        for i in 0..len {
-            let st = ast::list_int(list.cast(), i)? as i32;
+        for st in unsafe { sift_pg_base::pg::ast::list_iter_int(list.cast()) } {
             if let Some(op) = filter_op_of(st) {
                 return Ok(Some(op));
             }
@@ -240,8 +238,8 @@ impl FBuild {
                 }
                 let res = ast::param_or_const_value(
                     (arg1) as usize as u64,
-                    self.estate,
-                    self.param_list,
+                    crate::plan::join::pg::u64_p(self.estate),
+                    crate::plan::join::pg::u64_p(self.param_list),
                     i64::from(self.allow_unbound),
                 )?;
                 if res.0 == 0 {
@@ -367,9 +365,7 @@ impl FBuild {
                     grp = self.ngroups;
                 }
                 let args = native_ast::bool_args(q.cast_const()) as usize as *mut PgList;
-                let n = pg_fields::length(args.cast_const()) as i64;
-                for i in 0..n {
-                    let arm = pg_fields::nth(args.cast_const(), i);
+                for arm in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(args.cast()) {
                     if !self.add_pred(arm.cast(), grp, out)? {
                         return Ok(false);
                     }
@@ -546,9 +542,7 @@ impl FBuild {
         out: &mut CSiftClause,
     ) -> Result<bool, SiftError> {
         *out = FromZeros::new_zeroed();
-        let len = pg_fields::length(quals.cast_const()) as i64;
-        for i in 0..len {
-            let q = pg_fields::nth(quals.cast_const(), i);
+        for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(quals.cast()) } {
             if !self.add_pred(q.cast(), 0, out)? {
                 return Ok(false);
             }
@@ -563,61 +557,65 @@ pub enum ParamSource {
     Executor,
     Detached,
 }
-pub fn bind_clause(source: ParamSource, r: &mut S1Io) -> Result<(), SiftError> {
-    let cx = r.subject as usize as *mut sift_abi::PgNode;
-    let quals = r.input as usize as *mut sift_abi::PgNode;
-    let spec_ptr = r.context as usize as *mut CSiftAggSpec;
-    let out_ptr = r.target as usize as *mut CSiftClause;
+#[allow(clippy::too_many_arguments)]
+pub fn bind_clause(
+    source: ParamSource,
+    cx: *mut sift_abi::PgNode,
+    quals: *const sift_abi::PgNode,
+    spec_ptr: *mut CSiftAggSpec,
+    out_ptr: *mut CSiftClause,
+    extra_a: *mut sift_abi::PgNode,
+    extra_b: *mut sift_abi::PgNode,
+    allow_unbound: bool,
+) -> Result<bool, SiftError> {
     let (spec, out) = unsafe { (&mut *spec_ptr, &mut *out_ptr) };
     let (mut local_fc, mut local_nf) = (spec.fcol, spec.nfcols);
     let mut b = if matches!(source, ParamSource::Detached) {
         FBuild {
             cx: cx.cast(),
-            spec: r.context,
+            spec: spec_ptr,
             fcol: local_fc.as_mut_ptr(),
             nfcols: &mut local_nf,
             add: false,
             params: false,
             exec_params: false,
             allow_unbound: false,
-            param_list: 0,
-            estate: 0,
+            param_list: ptr::null_mut(),
+            estate: ptr::null_mut(),
             ngroups: 0,
             canon: ptr::null_mut(),
         }
     } else {
         FBuild {
             cx: cx.cast(),
-            spec: r.context,
+            spec: spec_ptr,
             fcol: spec.fcol.as_mut_ptr(),
             nfcols: &mut spec.nfcols,
             add: true,
             params: matches!(source, ParamSource::Planner),
             exec_params: matches!(source, ParamSource::Executor),
-            allow_unbound: matches!(source, ParamSource::Executor) && r.mode != 0,
+            allow_unbound: matches!(source, ParamSource::Executor) && allow_unbound,
             param_list: if matches!(source, ParamSource::Executor) {
-                r.data
+                extra_a
             } else {
-                0
+                ptr::null_mut()
             },
             estate: if matches!(source, ParamSource::Executor) {
-                r.callback
+                extra_b
             } else {
-                0
+                ptr::null_mut()
             },
             ngroups: 0,
             canon: if matches!(source, ParamSource::None | ParamSource::Planner) {
-                r.data as usize as *mut sift_abi::PgNode
+                extra_a
             } else {
                 ptr::null_mut()
             },
         }
     };
-    r.out[0] = u64::from(b.build_clause(quals.cast(), out)?);
-    Ok(())
+    b.build_clause(quals.cast_mut().cast(), out)
 }
-pub fn filter_as_case_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    let a = r.subject as usize as *mut PgNode;
+pub fn filter_as_case(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let args = pg_fields::agg_args(a.cast_const()).cast::<PgList>();
     let aggfilter = native_ast::agg_filter(a.cast_const());
     let fl = native_ast::agg_flags(a.cast_const());
@@ -626,8 +624,7 @@ pub fn filter_as_case_entry(r: &mut S1Io) -> Result<(), SiftError> {
     let has_distinct = ((fl >> 11) & 1) != 0;
     let nargs = pg_fields::length(args.cast_const());
     if has_order || has_distinct || nargs > 1 || !compile::pgexpr_exec(aggfilter)? {
-        r.out[0] = 0;
-        return Ok(());
+        return Ok(ptr::null_mut());
     }
     let arg = if is_star {
         pg_make_i32_const(1)? as usize as *mut PgNode
@@ -643,6 +640,5 @@ pub fn filter_as_case_entry(r: &mut S1Io) -> Result<(), SiftError> {
     let ce = ast::make_case(u64::from(ctype), u64::from(ccoll), cw_list, def, 0)?;
     let flags = if is_star { 2 | 32 } else { 2 | 16 };
     let fnoid = if is_star { 2147u64 } else { 0 };
-    r.out[0] = (ast::copy_aggregate(a.cast(), fnoid, ce, flags)?) as usize as u64;
-    Ok(())
+    ast::copy_aggregate(a.cast(), fnoid, ce, flags)
 }

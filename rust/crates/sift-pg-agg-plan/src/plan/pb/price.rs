@@ -216,16 +216,17 @@ pub fn sets_groups_rs(
                 crate::guard::opt_slice(ptr, nsets)
             }
         };
-        let nge = list_len(group_exprs.cast());
         for &mask in masks {
             if mask == 0 {
                 total += 1.0;
                 continue;
             }
             let mut set_exprs: *mut sift_abi::PgNode = ptr::null_mut();
-            for j in 0..nge {
+            for (j, expr) in
+                unsafe { list_iter_ptr::<sift_abi::PgNode>(group_exprs.cast()) }.enumerate()
+            {
                 if (mask & (1u32 << j)) != 0 {
-                    set_exprs = pg_lappend(set_exprs, list_nth(group_exprs.cast(), j))?;
+                    set_exprs = pg_lappend(set_exprs, expr)?;
                 }
             }
             if set_exprs.is_null() {

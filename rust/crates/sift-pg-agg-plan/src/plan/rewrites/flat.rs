@@ -308,8 +308,14 @@ fn lookup_col_mut(
     }
     if tag_of(n) == TAG_VAR {
         let mut at = 0i32;
-        while !pg_equal(list_nth(vars, at)?.cast(), n)? {
-            at += 1;
+        for (idx, v) in
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(vars.cast()) }
+                .enumerate()
+        {
+            if pg_equal(v, n)? {
+                at = idx as i32;
+                break;
+            }
         }
         let v0 = nodes::var(n);
         let v1 = nodes::var_source(n);

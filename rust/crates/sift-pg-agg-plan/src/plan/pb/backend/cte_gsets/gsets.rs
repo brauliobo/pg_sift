@@ -7,7 +7,7 @@ use crate::plan::host::client::{
     fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node, pull_vars,
 };
 use crate::plan::host::client::{list_length, read};
-use crate::plan::host::inlines::{copy_string, host_op};
+use crate::plan::host::inlines::host_op;
 use crate::plan::host::{inspect, pg};
 use core::ffi::c_void;
 use sift_pg_base::pg::pg_try_call;
@@ -199,7 +199,7 @@ pub(crate) fn scope_advice(p: Ptr, dm: Ptr, fa: i64, mb: i64) -> Result<(), Sift
             qatt(tb, fa)?,
             qls
         );
-        let sql_p = copy_string(sql.as_ptr().cast_mut().cast())?;
+        let sql_p = sift_pg_base::pg::gateway::pstrdup_checked(sql.trim_end_matches('\0'))?;
         let rows = f64::from_bits(read::relopt_rows(rl)) as i64;
         pg_try_call(|| {
             sift_stats_index_advice(

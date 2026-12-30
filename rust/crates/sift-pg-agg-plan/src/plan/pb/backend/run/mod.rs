@@ -23,7 +23,6 @@ use crate::plan::host::client::{
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, list_node};
 use crate::plan::host::externs::tuplestore_tuple_count;
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines::copy_string;
 use crate::plan::host::pg;
 use crate::plan::ir::extract_grain::sift_agg_distinct_semi_scope;
 use crate::plan::order::latest::{sift_agg_first_value_distinct, sift_agg_window_cut};
@@ -67,11 +66,7 @@ unsafe extern "C" {
 }
 pub fn fill_scope_rel(dst: *mut sift_abi::PgNode, v: &SiftRsScopeRelView) -> Result<(), SiftError> {
     let dup = |p: *const core::ffi::c_char| -> Result<*mut sift_abi::PgNode, SiftError> {
-        if p.is_null() {
-            Ok(core::ptr::null_mut())
-        } else {
-            Ok(copy_string(p.cast_mut().cast())?)
-        }
+        Ok(crate::plan::pb::pg_pstrdup_c(p)?.cast())
     };
     fd_set_ptr(dst, FD_SIFTSCOPEREL_SCHEMA, dup(v.schema)?);
     fd_set_ptr(dst, FD_SIFTSCOPEREL_NAME, dup(v.name)?);
@@ -442,13 +437,13 @@ pub(crate) fn prepared_plan(
 }
 pub(crate) fn replan(
     raw: *mut sift_abi::PgNode,
-    sql: *mut sift_abi::PgNode,
+    sql: *const core::ffi::c_char,
     types: *mut sift_abi::PgNode,
     params: *mut sift_abi::PgNode,
     count: i32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let ap = crate::plan::host::operations::ApPlanHooks::default()
-        .ptrs((raw, sql, types, params))
+        .ptrs((raw, sql.cast_mut(), types, params))
         .with_i(&[i64::from(count)]);
     Ok(op_d(0, 0, ap)?.query.cast())
 }

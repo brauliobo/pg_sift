@@ -129,22 +129,26 @@ pub(crate) fn fn_call2_coll(finfo: Ptr, coll: u32, a: u64, b: u64) -> Result<boo
 #[inline]
 pub(crate) fn explain_group(
     es: Ptr,
-    label: Ptr,
+    label: *const core::ffi::c_char,
     labeled: bool,
     close: bool,
 ) -> Result<(), SiftError> {
     unsafe {
         if close {
-            c_try(|| ExplainCloseGroup(label.cast(), label.cast(), labeled, es.cast()))
+            c_try(|| ExplainCloseGroup(label, label, labeled, es.cast()))
         } else {
-            c_try(|| ExplainOpenGroup(label.cast(), label.cast(), labeled, es.cast()))
+            c_try(|| ExplainOpenGroup(label, label, labeled, es.cast()))
         }
     }
 }
 
 #[inline]
-pub(crate) fn explain_text(es: Ptr, label: Ptr, val: Ptr) -> Result<(), SiftError> {
-    unsafe { c_try(|| ExplainPropertyText(label.cast(), val.cast(), es.cast())) }
+pub(crate) fn explain_text(
+    es: Ptr,
+    label: *const core::ffi::c_char,
+    val: *const core::ffi::c_char,
+) -> Result<(), SiftError> {
+    unsafe { c_try(|| ExplainPropertyText(label, val, es.cast())) }
 }
 
 #[inline]
@@ -153,28 +157,38 @@ pub(crate) fn explain_int(es: Ptr, label: Ptr, unit: Ptr, val: i64) -> Result<()
 }
 
 #[inline]
-pub(crate) fn explain_uint(es: Ptr, label: Ptr, unit: Ptr, val: u64) -> Result<(), SiftError> {
-    unsafe { c_try(|| ExplainPropertyUInteger(label.cast(), unit.cast(), val, es.cast())) }
+pub(crate) fn explain_uint(
+    es: Ptr,
+    label: *const core::ffi::c_char,
+    unit: *const core::ffi::c_char,
+    val: u64,
+) -> Result<(), SiftError> {
+    unsafe { c_try(|| ExplainPropertyUInteger(label, unit, val, es.cast())) }
 }
 
 #[inline]
 pub(crate) fn explain_float(
     es: Ptr,
-    label: Ptr,
-    unit: Ptr,
+    label: *const core::ffi::c_char,
+    unit: *const core::ffi::c_char,
     val: f64,
     ndigits: i32,
 ) -> Result<(), SiftError> {
-    unsafe { c_try(|| ExplainPropertyFloat(label.cast(), unit.cast(), val, ndigits, es.cast())) }
+    unsafe { c_try(|| ExplainPropertyFloat(label, unit, val, ndigits, es.cast())) }
 }
 
 #[inline]
-pub(crate) fn explain_list(es: Ptr, label: Ptr, data: Ptr, nested: bool) -> Result<(), SiftError> {
+pub(crate) fn explain_list(
+    es: Ptr,
+    label: *const core::ffi::c_char,
+    data: Ptr,
+    nested: bool,
+) -> Result<(), SiftError> {
     unsafe {
         if nested {
-            c_try(|| ExplainPropertyListNested(label.cast(), data.cast(), es.cast()))
+            c_try(|| ExplainPropertyListNested(label, data.cast(), es.cast()))
         } else {
-            c_try(|| ExplainPropertyList(label.cast(), data.cast(), es.cast()))
+            c_try(|| ExplainPropertyList(label, data.cast(), es.cast()))
         }
     }
 }

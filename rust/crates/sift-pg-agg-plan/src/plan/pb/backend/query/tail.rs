@@ -164,7 +164,7 @@ pub struct PathInfo {
     pub startup: f64,
     pub total: f64,
 }
-pub fn path_info(p0: *mut sift_abi::PgNode) -> PathInfo {
+pub fn path_info(p0: *const sift_abi::PgNode) -> PathInfo {
     let par = fd_ptr(p0, FD_PATH_PARENT);
     let pi = fd_ptr(p0, FD_PATH_PARAM_INFO);
     let pt = fd_get(p0, FD_PATH_PATHTYPE);
@@ -191,26 +191,26 @@ pub struct PathExtra {
     pub outer: *mut sift_abi::PgNode,
     pub inner: *mut sift_abi::PgNode,
 }
-pub fn path_extra(p0: *mut sift_abi::PgNode) -> PathExtra {
+pub fn path_extra(p0: *const sift_abi::PgNode) -> PathExtra {
     let pt = node_tags(p0, false).3;
-    let outer = u2p(match pt {
-        22 => fd_get(p0, FD_PROJECTIONPATH_SUBPATH),
-        20 => fd_get(p0, FD_GATHERPATH_SUBPATH),
-        21 => fd_get(p0, FD_GATHERMERGEPATH_SUBPATH),
-        36 => fd_get(p0, FD_LIMITPATH_SUBPATH),
-        8 => fd_get(p0, FD_SUBQUERYSCANPATH_SUBPATH),
-        24 => fd_get(p0, FD_SORTPATH_SUBPATH),
-        25 => fd_get(p0, FD_INCREMENTALSORTPATH_SPATH_SUBPATH),
-        18 => fd_get(p0, FD_MEMOIZEPATH_SUBPATH),
-        28 => fd_get(p0, FD_AGGPATH_SUBPATH),
-        19 => fd_get(p0, FD_UNIQUEPATH_SUBPATH),
-        17 => fd_get(p0, FD_MATERIALPATH_SUBPATH),
-        3 => fd_get(p0, FD_BITMAPHEAPPATH_BITMAPQUAL),
-        2 => fd_get(p0, FD_INDEXPATH_INDEXINFO),
-        10 => fd_get(p0, FD_CUSTOMPATH_CUSTOM_PATHS),
-        11..=13 => fd_get(p0, FD_JOINPATH_OUTERJOINPATH),
-        _ => 0,
-    });
+    let outer = match pt {
+        22 => fd_ptr(p0, FD_PROJECTIONPATH_SUBPATH),
+        20 => fd_ptr(p0, FD_GATHERPATH_SUBPATH),
+        21 => fd_ptr(p0, FD_GATHERMERGEPATH_SUBPATH),
+        36 => fd_ptr(p0, FD_LIMITPATH_SUBPATH),
+        8 => fd_ptr(p0, FD_SUBQUERYSCANPATH_SUBPATH),
+        24 => fd_ptr(p0, FD_SORTPATH_SUBPATH),
+        25 => fd_ptr(p0, FD_INCREMENTALSORTPATH_SPATH_SUBPATH),
+        18 => fd_ptr(p0, FD_MEMOIZEPATH_SUBPATH),
+        28 => fd_ptr(p0, FD_AGGPATH_SUBPATH),
+        19 => fd_ptr(p0, FD_UNIQUEPATH_SUBPATH),
+        17 => fd_ptr(p0, FD_MATERIALPATH_SUBPATH),
+        3 => fd_ptr(p0, FD_BITMAPHEAPPATH_BITMAPQUAL),
+        2 => fd_ptr(p0, FD_INDEXPATH_INDEXINFO),
+        10 => fd_ptr(p0, FD_CUSTOMPATH_CUSTOM_PATHS),
+        11..=13 => fd_ptr(p0, FD_JOINPATH_OUTERJOINPATH),
+        _ => ptr::null_mut(),
+    };
     let inner = if pt == 2 {
         fd_ptr(p0, FD_INDEXPATH_INDEXCLAUSES)
     } else if (11..=13).contains(&pt) {
@@ -232,7 +232,7 @@ pub struct PlanInfo {
     pub rows: f64,
     pub total: f64,
 }
-pub fn plan_info(p0: *mut sift_abi::PgNode) -> PlanInfo {
+pub fn plan_info(p0: *const sift_abi::PgNode) -> PlanInfo {
     let lt = fd_ptr(p0, FD_PLAN_LEFTTREE);
     let rt = fd_ptr(p0, FD_PLAN_RIGHTTREE);
     let tl = fd_ptr(p0, FD_PLAN_TARGETLIST);
@@ -262,18 +262,18 @@ pub struct PlanExtra {
     pub relid: u64,
     pub cte_plan_id: i64,
 }
-pub fn plan_extra(p0: *mut sift_abi::PgNode) -> PlanExtra {
+pub fn plan_extra(p0: *const sift_abi::PgNode) -> PlanExtra {
     let pt = node_tags(p0, false).2;
     match pt {
         18 | 19 => {
-            let iq = fd_get(
+            let iq = fd_ptr(
                 p0,
                 if pt == 18 {
                     FD_INDEXSCAN_INDEXQUAL
                 } else {
                     FD_INDEXONLYSCAN_INDEXQUAL
                 },
-            ) as usize as *mut sift_abi::PgNode;
+            );
             let id = fd_get(
                 p0,
                 if pt == 18 {
@@ -291,14 +291,14 @@ pub fn plan_extra(p0: *mut sift_abi::PgNode) -> PlanExtra {
             }
         }
         1 | 2 => {
-            let cl = fd_get(
+            let cl = fd_ptr(
                 p0,
                 if pt == 1 {
                     FD_HASHJOIN_HASHCLAUSES
                 } else {
                     FD_MERGEJOIN_MERGECLAUSES
                 },
-            ) as usize as *mut sift_abi::PgNode;
+            );
             let jq = fd_ptr(p0, FD_JOIN_JOINQUAL);
             let jt = fd_get(p0, FD_JOIN_JOINTYPE);
             PlanExtra {
@@ -315,31 +315,31 @@ pub fn plan_extra(p0: *mut sift_abi::PgNode) -> PlanExtra {
             ..Default::default()
         },
         9 => PlanExtra {
-            children: p0,
+            children: p0.cast_mut(),
             cte_plan_id: fd_get(p0, FD_CTESCAN_CTEPLANID) as i64,
             ..Default::default()
         },
         33 => PlanExtra {
-            children: p0,
+            children: p0.cast_mut(),
             index_or_join: fd_get(p0, FD_BITMAPINDEXSCAN_INDEXID),
             ..Default::default()
         },
         25 => PlanExtra {
-            children: p0,
+            children: p0.cast_mut(),
             relid: fd_get(p0, FD_SCAN_SCANRELID),
             ..Default::default()
         },
         _ => PlanExtra {
-            children: u2p(match pt {
-                20 => fd_get(p0, FD_CUSTOMSCAN_CUSTOM_PLANS),
-                7 => fd_get(p0, FD_SUBQUERYSCAN_SUBPLAN),
-                21 => fd_get(p0, FD_APPEND_APPENDPLANS),
-                22 => fd_get(p0, FD_MERGEAPPEND_MERGEPLANS),
-                23 => fd_get(p0, FD_BITMAPAND_BITMAPPLANS),
-                24 => fd_get(p0, FD_BITMAPOR_BITMAPPLANS),
-                3 => fd_get(p0, FD_NL_NESTPARAMS),
-                _ => 0,
-            }),
+            children: match pt {
+                20 => fd_ptr(p0, FD_CUSTOMSCAN_CUSTOM_PLANS),
+                7 => fd_ptr(p0, FD_SUBQUERYSCAN_SUBPLAN),
+                21 => fd_ptr(p0, FD_APPEND_APPENDPLANS),
+                22 => fd_ptr(p0, FD_MERGEAPPEND_MERGEPLANS),
+                23 => fd_ptr(p0, FD_BITMAPAND_BITMAPPLANS),
+                24 => fd_ptr(p0, FD_BITMAPOR_BITMAPPLANS),
+                3 => fd_ptr(p0, FD_NL_NESTPARAMS),
+                _ => ptr::null_mut(),
+            },
             ..Default::default()
         },
     }
@@ -351,7 +351,7 @@ pub struct PstmtInfo {
     pub rtable: *mut PgList,
     pub command: u64,
 }
-pub fn pstmt_info(p0: *mut sift_abi::PgNode) -> PstmtInfo {
+pub fn pstmt_info(p0: *const sift_abi::PgNode) -> PstmtInfo {
     let pt = fd_ptr(p0, FD_PLANNEDSTMT_PLANTREE);
     let sp = fd_ptr(p0, FD_PLANNEDSTMT_SUBPLANS);
     let rt = fd_ptr(p0, FD_PLANNEDSTMT_RTABLE);

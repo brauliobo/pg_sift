@@ -1,6 +1,6 @@
 use super::backend;
 use super::backend::query;
-use super::{bms_is_member, list_len, list_nth, list_nth_int, pg_pstrdup};
+use super::{bms_is_member, list_len, pg_pstrdup};
 use crate::plan::consts::{JOIN_SEMI, RELKIND_FOREIGN_TABLE, RELKIND_VIEW};
 use crate::plan::consts::{
     RELKIND_MATVIEW_WORD as RELKIND_MATVIEW, RELKIND_RELATION_WORD as RELKIND_RELATION,
@@ -11,7 +11,7 @@ use crate::plan::host::pg;
 use core::ffi::c_char;
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::ast::{list_iter_int, list_iter_ptr};
 pub fn scope_compile_member_rollup_rs(
     p: *mut sift_abi::PgNode,
     tlist: *mut sift_abi::PgList,
@@ -50,12 +50,10 @@ pub fn scope_compile_member_rollup_rs(
     period_refs.sort_unstable();
     let (mut has_member, mut has_total) = (false, false);
     let mut refs = sift_host::StackVec::<i32, 32>::new();
-    for i in 0..2 {
-        let set = list_nth(gsets.cast(), i);
-        let slen = list_len(set.cast()) as usize;
+    for set in unsafe { list_iter_ptr::<sift_abi::PgNode>(gsets.cast()) }.take(2) {
         refs.clear();
-        for j in 0..slen {
-            refs.push(list_nth_int(set.cast(), j as i32));
+        for r in unsafe { list_iter_int(set.cast()) } {
+            refs.push(r);
         }
         refs.sort_unstable();
         let mut ulen = 0usize;

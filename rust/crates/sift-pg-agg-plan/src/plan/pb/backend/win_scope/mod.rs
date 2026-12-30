@@ -3,7 +3,7 @@ use sift_pg_base::pg::pg_try_call;
 pub mod range_win;
 #[cfg(feature = "host-pg")]
 pub mod scope_summary;
-use super::{bridge, p2u, u2p};
+use super::{bridge, u2p};
 use crate::guard;
 use crate::hooks::{sift_derived_plan_base_oid, sift_store_ops_for_oid, sift_store_ops_may_own};
 use crate::plan::fuse::show::sift_agg_scope_const_keys;
@@ -100,7 +100,8 @@ pub fn collect_legs_buf(
             if *cnt >= 64 {
                 break;
             }
-            let lg = (p2u(leg_buf.as_ptr()) + (l as u64) * 48) as usize as *mut sift_abi::PgNode;
+            let lg = unsafe { leg_buf.as_mut_ptr().cast::<u8>().add((l as usize) * 48) }
+                .cast::<sift_abi::PgNode>();
             let rel = fd_get(lg, FD_SIFTSCOPELEG_REL);
             let vrel = fd_get(lg, FD_SIFTSCOPELEG_VIA_REL);
             let key = fd_get(lg, FD_SIFTSCOPELEG_KEY);
@@ -243,13 +244,13 @@ pub(crate) fn band_details(
     let na = fd_get(sp, FD_SCOPEPLAN_SPEC_NAGGS) as usize;
     let nc = fd_get(sp, FD_SCOPEPLAN_SPEC_NCOLS) as usize;
     let cols = fd_ptr(sp, FD_SCOPEPLAN_SPEC_COL);
-    let aggs = fd_get(sp, FD_SCOPEPLAN_SPEC_AGG);
+    let aggs = fd_ptr(sp, FD_SCOPEPLAN_SPEC_AGG).cast::<u8>();
     let hk = (0..nc).any(|i| arr_rw(cols, 4, i as u64, false, 1) as i64 == -3);
     let ks = pg::alloc((na.max(1) * 4) as u64)?;
     let fs = pg::alloc((na.max(1) * 4) as u64)?;
     let as_ = pg::alloc((na.max(1) * 4) as u64)?;
     for j in 0..na {
-        let ag = (aggs + (j as u64) * 424) as usize as *mut sift_abi::PgNode;
+        let ag = unsafe { aggs.add(j * 424) }.cast::<sift_abi::PgNode>();
         arr_rw(ks, 4, j as u64, true, fd_get(ag, FD_SIFTAGGCALL_KIND));
         arr_rw(fs, 4, j as u64, true, fd_get(ag, FD_SIFTAGGCALL_FCLAUSE));
         arr_rw(as_, 4, j as u64, true, fd_get(ag, FD_SIFTAGGCALL_ARG_ATTNO));

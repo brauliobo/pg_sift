@@ -215,10 +215,11 @@ fn var_is_map_key(p: *const CAggPlan, kv: *mut sift_abi::PgNode) -> Result<bool,
     }
     // SAFETY: `xseed` is valid.
     let x = unsafe { &*ap.xseed };
-    let n_dims = x.ndims.min(list_len(ap.dim_rels.cast()));
-    for d in 0..n_dims {
-        let xd = &x.dim[d as usize];
-        let drel = list_nth(ap.dim_rels.cast(), d)?.cast::<c_void>();
+    for (d, drel) in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ap.dim_rels.cast()) }
+        .take(x.ndims.max(0) as usize)
+        .enumerate()
+    {
+        let xd = &x.dim[d];
         let dm = xd.mode == SAGG_J_INNER_EQUI
             && bms_is_member(varno as i32, read::relopt_relids(drel).cast())?;
         for k in 0..xd.nkeys as usize {

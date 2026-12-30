@@ -15,8 +15,7 @@ use crate::plan::abi::rewrite::{
 };
 use crate::plan::bridge::ast_helpers::base_type_oid;
 use crate::plan::bridge::pg::{
-    expr_kids, lappend_oid, list_copy_head, list_len, list_nth, list_to_vec, palloc, pg_equal,
-    run_pg, tag_of,
+    expr_kids, lappend_oid, list_copy_head, list_len, list_nth, palloc, pg_equal, run_pg, tag_of,
 };
 use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::{
@@ -64,18 +63,15 @@ fn compile_keys(p: *mut CAggPlan, group_exprs: *mut sift_abi::PgNode) -> Result<
         let glen = list_len(group_exprs);
         ap.spec.key = palloc((glen * 2).max(1) as usize * mem::size_of::<CSiftAggCol>())?.cast();
         ap.key_bit = palloc(glen.max(1) as usize * 4)?.cast();
-        for (idx, out_e) in list_to_vec(group_exprs.cast())?.into_iter().enumerate() {
+        for (idx, out_e) in
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(group_exprs.cast()).enumerate()
+        {
             *ap.key_bit.add(idx) = -1;
-            let is_nn_const = tag_of(out_e as usize as *mut sift_abi::PgNode) == TAG_CONST
-                && ((nodes::constant(out_e as usize as *mut sift_abi::PgNode)[2] >> 32) & 1) == 0;
+            let is_nn_const =
+                tag_of(out_e) == TAG_CONST && ((nodes::constant(out_e)[2] >> 32) & 1) == 0;
             if (is_nn_const && !sets)
-                || affine_key(p, out_e)?
-                || (!sets
-                    && invoke::date_shift_key(
-                        p.cast(),
-                        out_e as usize as *mut sift_abi::PgNode,
-                        group_exprs,
-                    )? != 0)
+                || affine_key(p, out_e as usize as u64)?
+                || (!sets && invoke::date_shift_key(p.cast(), out_e, group_exprs)? != 0)
             {
                 continue;
             }
@@ -84,7 +80,7 @@ fn compile_keys(p: *mut CAggPlan, group_exprs: *mut sift_abi::PgNode) -> Result<
                 ap.root.cast(),
                 idx as u64,
             )? as i64 as i32;
-            let (ph_ok, e, unm) = placeholder_key_impl(p, out_e as usize as *mut sift_abi::PgNode)?;
+            let (ph_ok, e, unm) = placeholder_key_impl(p, out_e)?;
             ap.unmatched_null = unm;
             let k_ptr = ap.spec.key.add(ap.spec.nkeys as usize);
             let ok = ph_ok
@@ -106,7 +102,7 @@ fn compile_keys(p: *mut CAggPlan, group_exprs: *mut sift_abi::PgNode) -> Result<
             };
             *ap.key_bit.add(idx) = bit;
             if bit >= 0 {
-                add_scan_var(p, out_e as usize as *mut sift_abi::PgNode)?;
+                add_scan_var(p, out_e)?;
             }
         }
         let nconst = invoke::int_ptr_int(
@@ -126,11 +122,13 @@ fn compile_keys(p: *mut CAggPlan, group_exprs: *mut sift_abi::PgNode) -> Result<
             return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, ptr::null_mut()));
         }
         ap.spec.constant_groups = cg;
-        let nsets_in = list_len(q1[1] as usize as *mut sift_abi::PgNode);
-        ap.spec.set_mask = palloc(nsets_in.max(1) as usize * 4)?.cast();
-        for set in list_to_vec(q1[1] as usize as *mut PgList)? {
+        let gsets_iter = sift_pg_base::pg::ast::list_iter_ptr::<PgList>(
+            (q1[1] as usize as *const PgList).cast(),
+        );
+        ap.spec.set_mask = palloc(gsets_iter.len().max(1) * 4)?.cast();
+        for set in gsets_iter {
             let mut mask = 0u32;
-            for r in list_to_vec(set as usize as *mut PgList)? {
+            for r in sift_pg_base::pg::ast::list_iter_int(set.cast()) {
                 let k = key_index_of(p, r as u32)?;
                 if k < 0 {
                     return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, ptr::null_mut()));
@@ -265,9 +263,9 @@ pub fn compile_head_impl(
         {
             return Ok(agg_refused_at(ap, AGG_REFUSE_OTHER, ptr::null_mut()));
         }
-        for e in list_to_vec(exprs.cast())? {
-            if reads_outside_scan_tlist(e as usize as *mut sift_abi::PgNode, p)? {
-                return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, u2p(e)));
+        for e in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(exprs.cast()) {
+            if reads_outside_scan_tlist(e, p)? {
+                return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, e.cast()));
             }
         }
         if !having.is_null() && reads_outside_scan_tlist(having, p)? {
@@ -305,11 +303,7 @@ pub fn compile_on_impl(
         }
         if !compile_quals_impl(p)? {
             agg_refused_at(ap, AGG_REFUSE_WHERE, ptr::null_mut())
-        } else if {
-            let mut io = crate::plan::s1::host::S1Io::handles([(&raw const ap.spec).cast()]);
-            crate::plan::qual::jsonb::eval::json_type_clash_entry(&mut io)?;
-            io.out[0] != 0
-        } {
+        } else if crate::plan::qual::jsonb::eval::json_type_clash(&raw const ap.spec)? {
             agg_refused_at(ap, AGG_REFUSE_JSONB, ptr::null_mut())
         } else if !crate::plan::order::jsonb::json_cast_order_ok_impl(p.cast())? {
             agg_refused_at(ap, AGG_REFUSE_JSON_ORDER, ptr::null_mut())

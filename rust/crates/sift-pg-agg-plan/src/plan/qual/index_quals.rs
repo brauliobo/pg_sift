@@ -14,7 +14,7 @@ use crate::plan::abi::rewrite::{
 use crate::plan::bridge::ast_helpers::base_type_oid;
 use crate::plan::bridge::pg::{
     bms_equal, bms_is_empty, copy_object, expr_kids, expr_replace_kids, expr_type_mod_coll,
-    lappend, list_concat, list_len, list_make1, list_make2, list_member_int, list_nth, list_to_vec,
+    lappend, list_concat, list_len, list_make1, list_make2, list_member_int, list_nth,
     make_bool_const, make_const, make_opclause, make_var, tag_of,
 };
 use crate::plan::bridge::rewrite::u2p;
@@ -50,6 +50,7 @@ use sift_abi::pg::{
 use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::SiftColDef;
+use sift_pg_base::pg::ast::list_iter_ptr;
 fn stable_op_rs(n: *mut PgNode) -> Result<bool, SiftError> {
     let t = tag_of(n);
     if t == TAG_CONST || t == TAG_PARAM {
@@ -100,7 +101,7 @@ pub fn present_leaf_rs(p: *const CAggPlan, att: i32) -> Result<i32, SiftError> {
         Ok(-1)
     }
 }
-fn doc_pres_of(p: *const CAggPlan, nt: u64) -> Result<Option<(i32, i32)>, SiftError> {
+fn doc_pres_of(p: *const CAggPlan, nt: *mut PgNode) -> Result<Option<(i32, i32)>, SiftError> {
     unsafe {
         let ap = &*p;
         if ap.is_table || ap.colrel.is_null() || ap.ops.is_null() {
@@ -114,22 +115,19 @@ fn doc_pres_of(p: *const CAggPlan, nt: u64) -> Result<Option<(i32, i32)>, SiftEr
         let exact_vals = (jbits & 1) != 0;
         let doc_pres = ((jbits >> 1) & 1) != 0;
         let is_unnest = !ap.xseed.is_null() && (*ap.xseed).unnest;
-        let nt0 = nodes::null_test(nt as usize as *mut PgNode);
-        if !doc_pres
-            || (!exact_vals && is_unnest)
-            || nt0[2] != 0
-            || tag_of(nt0[1] as usize as *mut PgNode) != TAG_VAR
-        {
+        let nt0 = nodes::null_test(nt);
+        let arg = nt0[1] as usize as *mut PgNode;
+        if !doc_pres || (!exact_vals && is_unnest) || nt0[2] != 0 || tag_of(arg) != TAG_VAR {
             return Ok(None);
         }
-        let v0 = nodes::var(nt0[1] as usize as *mut PgNode);
+        let v0 = nodes::var(arg);
         if (v0[2] >> 32) as u32 == JSONBOID {
             let rel = plan_rel_impl(p)?;
             let mut att: c_int = 0;
             if invoke::bool_ptr_ptr_ptr(
                 sift_agg_json_doc_att as *mut PgNode,
                 (&raw const rel).cast_mut().cast(),
-                nt0[1] as usize as *mut PgNode,
+                arg,
                 (&raw mut att).cast(),
             )? != 0
             {
@@ -169,12 +167,12 @@ fn chosen_alts_mut(n: *mut PgNode, rows: f64) -> Result<u64, SiftError> {
     }
     let mut best = ptr::null_mut::<PgNode>();
     let mut best_cost = f64::INFINITY;
-    for sp in list_to_vec(nodes::alternative_plans(n)[0].cast())? {
-        let st = f64::from_bits(nodes::subplan_inputs(sp)[3]);
-        let pc = f64::from_bits(nodes::subplan_cost(sp as usize as *mut PgNode)[0]);
+    for sp in unsafe { list_iter_ptr::<PgNode>(nodes::alternative_plans(n)[0].cast()) } {
+        let st = f64::from_bits(nodes::subplan_inputs(crate::plan::join::pg::u64_p(sp))[3]);
+        let pc = f64::from_bits(nodes::subplan_cost(sp)[0]);
         let c = st + rows * pc;
         if best.is_null() || c < best_cost {
-            best = (sp as usize as *mut PgNode).cast();
+            best = sp;
             best_cost = c;
         }
     }
@@ -197,8 +195,15 @@ fn unsafe_initplan_walk(n: *mut PgNode, root: *mut PgNode) -> Result<bool, SiftE
             let pid = pm[1] as i64 as i32;
             let mut r = root;
             while !r.is_null() {
-                for sp in list_to_vec(nodes::planner_params(r.cast())[2] as usize as *mut PgList)? {
-                    if list_member_int(nodes::subplan_inputs(sp)[2], pid)? {
+                for sp in unsafe {
+                    list_iter_ptr::<PgNode>(
+                        (nodes::planner_params(r.cast())[2] as usize as *const PgList).cast(),
+                    )
+                } {
+                    if list_member_int(
+                        nodes::subplan_inputs(crate::plan::join::pg::u64_p(sp))[2],
+                        pid,
+                    )? {
                         return Ok(invoke::bool_ptr_ptr(initplan_ok as *mut PgNode, r, n)? == 0);
                     }
                 }
@@ -206,8 +211,12 @@ fn unsafe_initplan_walk(n: *mut PgNode, root: *mut PgNode) -> Result<bool, SiftE
             }
             let mut r = read::planner_parent(root);
             while !r.is_null() {
-                for it in list_to_vec(nodes::planner_params(r.cast())[3] as usize as *mut PgList)? {
-                    if nodes::planner_param(it as usize as *mut PgNode)[0] as i32 == pid {
+                for it in unsafe {
+                    list_iter_ptr::<PgNode>(
+                        (nodes::planner_params(r.cast())[3] as usize as *const PgList).cast(),
+                    )
+                } {
+                    if nodes::planner_param(it)[0] as i32 == pid {
                         return Ok(false);
                     }
                 }
@@ -226,13 +235,14 @@ fn unsafe_initplan_walk(n: *mut PgNode, root: *mut PgNode) -> Result<bool, SiftE
 fn ql_ext_tail(
     op: u32,
     p_ptr: *mut CAggPlan,
-    a: u64,
     b: u64,
+    b_p: *mut PgNode,
     c: i32,
     in_u64: &[u64],
     in_i32: &[i32],
     out: &mut [u64; 4],
 ) -> Result<(), SiftError> {
+    let a_p = p_ptr.cast::<PgNode>();
     match op {
         914 => {
             let ap = unsafe { &*p_ptr };
@@ -250,33 +260,15 @@ fn ql_ext_tail(
                 } else {
                     ptr::null_mut()
                 };
-                if invoke::bool_ptr_ptr(
-                    sift_agg_unnest_test_ri as *mut PgNode,
-                    a as usize as *mut PgNode,
-                    b as usize as *mut PgNode,
-                )? != 0
+                if invoke::bool_ptr_ptr(sift_agg_unnest_test_ri as *mut PgNode, a_p, b_p)? != 0
                     || (!indpred.is_null() && catalog::implied(list_make1(cl)?, indpred)? != 0)
                 {
                     out[0] = 1;
-                } else if unsafe {
-                    sift_agg_marker_take(
-                        (a as usize as *mut PgNode).cast(),
-                        (b as usize as *mut PgNode).cast(),
-                    )
-                }? {
+                } else if unsafe { sift_agg_marker_take(a_p.cast(), b_p.cast()) }? {
                     out[0] = 2;
                 } else if !pc
-                    && (unsafe {
-                        sift_agg_tid_qual(
-                            (a as usize as *mut PgNode).cast(),
-                            (b as usize as *mut PgNode).cast(),
-                        )
-                    }? || unsafe {
-                        sift_agg_text_qual(
-                            (a as usize as *mut PgNode).cast(),
-                            (b as usize as *mut PgNode).cast(),
-                        )
-                    }?)
+                    && (unsafe { sift_agg_tid_qual(a_p.cast(), b_p.cast()) }?
+                        || unsafe { sift_agg_text_qual(a_p.cast(), b_p.cast()) }?)
                 {
                     out[0] = 3;
                 }
@@ -293,48 +285,50 @@ fn ql_ext_tail(
                         || ((b >> 32) == 0 && ap.spec.tid_range));
                 let mut mn = if sc { SIFT_BQ_SCAN } else { SIFT_BQ_HEAP };
                 let mut mx = mn;
-                for k in vb..va {
+                for (idx, vq) in unsafe { list_iter_ptr::<PgNode>(ap.spec.vqual.cast()) }
+                    .skip(vb.max(0) as usize)
+                    .take((va - vb).max(0) as usize)
+                    .enumerate()
+                {
                     let sk = if bqs >= 0 && va == vb + 1 {
                         bqs
                     } else {
-                        let vq = list_nth(ap.spec.vqual.cast(), k)?.cast::<c_void>();
-                        invoke::clause_stage(a as usize as *mut PgNode, vq.cast())? as i64 as i32
+                        invoke::clause_stage(a_p, vq)? as i64 as i32
                     };
                     mn = if sc {
                         SIFT_BQ_SCAN
-                    } else if k == vb {
+                    } else if idx == 0 {
                         sk
                     } else {
                         mn.min(sk)
                     };
-                    mx = if k == vb && !sc { sk } else { mx.max(sk) };
+                    mx = if idx == 0 && !sc { sk } else { mx.max(sk) };
                 }
                 out[0] = mn as u32 as u64;
                 out[1] = mx as u32 as u64;
             } else {
                 let rf = nodes::restriction(b);
+                let rf0 = rf[0] as usize as *mut PgNode;
                 let pc = (rf[1] & 1) != 0;
                 let rs = !pc
                     && crate::ile::safety_pred::planned_expr_may_raise_after_impl(
                         ap.root,
-                        rf[0] as *mut _,
+                        rf0.cast(),
                         ptr::null_mut(),
                     )?;
-                let ct = tag_of(rf[0] as usize as *mut PgNode);
+                let ct = tag_of(rf0);
                 let ar = if ct == TAG_OPER_EXPR {
-                    read::op_args(rf[0] as usize as *mut PgNode).cast::<c_void>()
+                    read::op_args(rf0).cast::<PgList>()
                 } else if ct == TAG_FUNC_EXPR {
-                    read::func_args(rf[0] as usize as *mut PgNode).cast::<c_void>()
+                    read::func_args(rf0).cast::<PgList>()
                 } else {
                     ptr::null_mut()
                 };
                 let mut hd = false;
                 let vq_len = list_len(ap.spec.vqual.cast());
                 if vq_len > c - 2 {
-                    for x in list_to_vec(ar.cast())? {
-                        if tag_of(x as usize as *mut PgNode) == TAG_VAR
-                            && (nodes::var(x as usize as *mut PgNode)[2] >> 32) as u32 == JSONBOID
-                        {
+                    for x in unsafe { list_iter_ptr::<PgNode>(ar.cast()) } {
+                        if tag_of(x) == TAG_VAR && (nodes::var(x)[2] >> 32) as u32 == JSONBOID {
                             hd = true;
                         }
                     }
@@ -355,18 +349,13 @@ fn ql_ext_tail(
                 if ap.spec.vqual_ordered {
                     if b != 0 {
                         ap.why = AGG_REFUSE_WHERE;
-                        ap.why_at = u2p(b);
+                        ap.why_at = b_p.cast();
                         ok = false;
                     } else {
-                        for q in list_to_vec(ap.spec.vqual.cast())? {
-                            if invoke::plan_ok(
-                                a as usize as *mut PgNode,
-                                q as usize as *mut PgNode,
-                                ap.root.cast(),
-                            )? == 0
-                            {
+                        for q in unsafe { list_iter_ptr::<PgNode>(ap.spec.vqual.cast()) } {
+                            if invoke::plan_ok(a_p, q, ap.root.cast())? == 0 {
                                 ap.why = AGG_REFUSE_WHERE;
-                                ap.why_at = u2p(q);
+                                ap.why_at = q.cast();
                                 ok = false;
                                 break;
                             }
@@ -377,7 +366,7 @@ fn ql_ext_tail(
                     && in_i32[1] >= 0
                     && !ap.spec.vqual_ordered
                     && !ap.spec.vqual.is_null()
-                    && invoke::stable_vector(a as usize as *mut PgNode, ap.spec.vqual.cast())? == 0
+                    && invoke::stable_vector(a_p, ap.spec.vqual.cast())? == 0
                 {
                     ap.why = AGG_REFUSE_WHERE;
                     ok = false;
@@ -398,11 +387,8 @@ fn ql_ext_tail(
                     }
                 }
                 if ok {
-                    let _ = invoke::void_ptr(
-                        sift_agg_marker_joins as *mut PgNode,
-                        a as usize as *mut PgNode,
-                    )?;
-                    ok = unsafe { sift_agg_compile_text((a as usize as *mut PgNode).cast()) }?
+                    let _ = invoke::void_ptr(sift_agg_marker_joins as *mut PgNode, a_p)?;
+                    ok = unsafe { sift_agg_compile_text(a_p.cast()) }?
                         && !(ap.spec.tid_range && !ap.text.is_null());
                 }
                 out[0] = u64::from(ok);
@@ -423,18 +409,14 @@ fn ql_ext_tail(
                 }
                 1 => out[0] = (tests_bool_qual_impl(p_ptr, b)?) as usize as u64,
                 2 => {
-                    let qt = tag_of(b as usize as *mut PgNode);
+                    let qt = tag_of(b_p);
                     let arg = if qt == TAG_NULL_TEST {
-                        read::null_arg(b as usize as *mut PgNode)
+                        read::null_arg(b_p)
                     } else if qt == TAG_OPER_EXPR {
-                        list_nth((read::op_args(b as usize as *mut PgNode)).cast(), 0)?
-                            .cast::<c_void>()
+                        list_nth((read::op_args(b_p)).cast(), 0)?.cast::<c_void>()
                     } else if qt == TAG_SAOP {
-                        list_nth(
-                            nodes::comparison(b as usize as *mut PgNode)[2] as usize as *mut PgNode,
-                            0,
-                        )?
-                        .cast::<c_void>()
+                        list_nth(nodes::comparison(b_p)[2] as usize as *mut PgNode, 0)?
+                            .cast::<c_void>()
                     } else {
                         ptr::null_mut()
                     };
@@ -453,29 +435,27 @@ fn ql_ext_tail(
                     let is_u = !ap.xseed.is_null() && unsafe { (*ap.xseed).unnest };
                     let hd = ap.is_table
                         && is_u
-                        && throwing::subplans(b as usize as *mut PgNode)? == 0
-                        && !crate::ile::safety_pred::has_any_param_impl(b as *mut _)?;
+                        && throwing::subplans(b_p)? == 0
+                        && !crate::ile::safety_pred::has_any_param_impl(b_p.cast())?;
                     let tjson =
                         !ap.ops.is_null() && ((nodes::features(ap.ops.cast())[0] >> 2) & 1) != 0;
                     let skip = c == 4
                         || hd
                         || (ap.is_table && !tjson)
-                        || crate::plan::cte::cols::plan_unnest_keys_rs(a as usize as *mut PgNode)?;
+                        || crate::plan::cte::cols::plan_unnest_keys_rs(a_p)?;
                     if !skip {
                         let rel = plan_rel_impl(p_ptr)?;
                         out[0] = (invoke::ptr_ptr_ptr(
                             sift_agg_json_qual as *mut PgNode,
                             (&raw const rel).cast_mut().cast(),
-                            b as usize as *mut PgNode,
+                            b_p,
                         )?) as usize as u64;
                     }
                     out[1] = u64::from(hd);
                 }
                 5 => ap.spec.jsonqual = lappend(ap.spec.jsonqual.cast(), b)?.cast(),
                 6 => {
-                    out[0] = u64::from(unsafe {
-                        sift_agg_text_clause(ap.rel.cast(), (b as usize as *mut PgNode).cast())
-                    }?)
+                    out[0] = u64::from(unsafe { sift_agg_text_clause(ap.rel.cast(), b_p.cast()) }?)
                 }
                 7 => ap.batch_quals = lappend(ap.batch_quals.cast(), b)?.cast(),
                 8 => ap.heap_rows = true,
@@ -483,8 +463,8 @@ fn ql_ext_tail(
                     let mut rest = 0u64;
                     out[0] = (unsafe {
                         sift_agg_tests_contains_quals(
-                            (a as usize as *mut PgNode).cast(),
-                            (b as usize as *mut PgNode).cast(),
+                            a_p.cast(),
+                            b_p.cast(),
                             (&raw mut rest).cast(),
                         )
                     }?
@@ -496,22 +476,14 @@ fn ql_ext_tail(
                     let ts = invoke::ptr_ptr_ptr(
                         sift_agg_contains_quals as *mut PgNode,
                         (&raw const rel).cast_mut().cast(),
-                        b as usize as *mut PgNode,
+                        b_p,
                     )?;
                     out[0] = (ts) as usize as u64;
                     if ts.is_null() {
-                        out[1] = cols_api::plan_json_vars_or_test_rs(
-                            a as usize as *mut PgNode,
-                            b,
-                            true,
-                            true,
-                        )?;
+                        out[1] = cols_api::plan_json_vars_or_test_rs(a_p, b, true, true)?;
                     }
                 }
-                11 => {
-                    ap.spec.indexqual =
-                        (list_concat(ap.spec.indexqual.cast(), b as usize as *mut PgNode)?).cast()
-                }
+                11 => ap.spec.indexqual = (list_concat(ap.spec.indexqual.cast(), b_p)?).cast(),
                 12 => ap.spec.indexqual = lappend(ap.spec.indexqual.cast(), b)?.cast(),
                 _ => {}
             }
@@ -520,28 +492,21 @@ fn ql_ext_tail(
             let ap = unsafe { &mut *p_ptr };
             if ap.batch_ok {
                 let rows = f64::from_bits(nodes::relation_cost(ap.rel.cast())[1]).max(1.0);
-                let jt =
-                    cols_api::plan_json_vars_or_test_rs(a as usize as *mut PgNode, b, true, true)?;
-                let dn = cols_api::doc_nulls_as_presence_rs(a as usize as *mut PgNode, jt)? as usize
-                    as *mut PgNode;
-                let ul = invoke::ptr_ptr_ptr(
-                    sift_agg_unnest_length_vars as *mut PgNode,
-                    a as usize as *mut PgNode,
-                    dn,
-                )?;
+                let jt = cols_api::plan_json_vars_or_test_rs(a_p, b, true, true)?;
+                let dn = cols_api::doc_nulls_as_presence_rs(a_p, jt)? as usize as *mut PgNode;
+                let ul = invoke::ptr_ptr_ptr(sift_agg_unnest_length_vars as *mut PgNode, a_p, dn)?;
                 let cl = chosen_alts_mut(ul, rows)? as usize as *mut PgNode;
                 let relid = nodes::relation(ap.rel.cast())[0] & 0xFFFF;
                 let _ = throwing::change_vars(cl, relid)?;
                 let mut jb = false;
                 if !ap.xseed.is_null() && unsafe { (*ap.xseed).unnest } {
                     let vs = throwing::var_clause(cl, PVC_RECURSE_PLACEHOLDERS as u64)?;
-                    for v in list_to_vec(vs.cast())? {
-                        jb |= (nodes::var(v as usize as *mut PgNode)[2] >> 32) as u32 == JSONBOID;
+                    for v in unsafe { list_iter_ptr::<PgNode>(vs.cast()) } {
+                        jb |= (nodes::var(v)[2] >> 32) as u32 == JSONBOID;
                     }
                 }
                 if !jb {
-                    let st2 = invoke::plan_stage(a as usize as *mut PgNode, cl, ap.root.cast())?
-                        as i64 as i32;
+                    let st2 = invoke::plan_stage(a_p, cl, ap.root.cast())? as i64 as i32;
                     if st2 >= 0 {
                         let mut imp = 0i32;
                         ap.spec.vqual =
@@ -555,16 +520,14 @@ fn ql_ext_tail(
                             } else {
                                 ptr::null_mut()
                             };
-                            let uk = crate::plan::cte::cols::plan_unnest_keys_rs(
-                                a as usize as *mut PgNode,
-                            )?;
+                            let uk = crate::plan::cte::cols::plan_unnest_keys_rs(a_p)?;
                             let ln = if uk {
                                 ptr::null_mut::<PgNode>()
                             } else {
                                 (invoke::ptr_ptr_ptr(
                                     sift_agg_json_length_qual as *mut PgNode,
                                     (&raw const rel).cast_mut().cast(),
-                                    b as usize as *mut PgNode,
+                                    b_p,
                                 )?)
                                 .cast()
                             };
@@ -601,13 +564,12 @@ pub fn ql_ext_dispatch(
 ) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
     let p_ptr = u2p::<CAggPlan>(a);
+    let a_p = p_ptr.cast::<PgNode>();
+    let b_p = b as usize as *mut PgNode;
     match op {
         900 => {
             if c == 1 {
-                out[0] = u64::from(cols_api::plan_opfamily_rs(
-                    a as usize as *mut PgNode,
-                    b as i32,
-                ));
+                out[0] = u64::from(cols_api::plan_opfamily_rs(a_p, b as i32));
             } else {
                 let ap = unsafe { &*p_ptr };
                 let amsearch =
@@ -625,30 +587,22 @@ pub fn ql_ext_dispatch(
         }
         901 => match c {
             0 => {
-                let t = tag_of(b as usize as *mut PgNode);
-                out[0] = u64::from(
-                    t == TAG_CONST || t == TAG_PARAM || stable_op_rs(b as usize as *mut PgNode)?,
-                );
+                let t = tag_of(b_p);
+                out[0] = u64::from(t == TAG_CONST || t == TAG_PARAM || stable_op_rs(b_p)?);
             }
-            2 => {
-                out[0] = u64::from(
-                    tag_of(b as usize as *mut PgNode) == TAG_PARAM
-                        && nodes::parameter(b as usize as *mut PgNode)[0] == 0,
-                )
-            }
-            3 => out[0] = u64::from(tag_of(b as usize as *mut PgNode) == TAG_PARAM),
+            2 => out[0] = u64::from(tag_of(b_p) == TAG_PARAM && nodes::parameter(b_p)[0] == 0),
+            3 => out[0] = u64::from(tag_of(b_p) == TAG_PARAM),
             _ => {
                 let inf = unsafe { (*p_ptr).in_filter };
-                let sb = stable_op_rs(b as usize as *mut PgNode)?;
-                let t = tag_of(b as usize as *mut PgNode);
+                let sb = stable_op_rs(b_p)?;
+                let t = tag_of(b_p);
                 let ok = if t == TAG_PARAM {
-                    let pk = nodes::parameter(b as usize as *mut PgNode)[0];
+                    let pk = nodes::parameter(b_p)[0];
                     pk == 0 || (!inf && pk == 1)
                 } else if sb {
                     !inf
                 } else {
-                    t == TAG_CONST
-                        && ((nodes::constant(b as usize as *mut PgNode)[2] >> 32) & 1) == 0
+                    t == TAG_CONST && ((nodes::constant(b_p)[2] >> 32) & 1) == 0
                 };
                 out[0] = u64::from(ok);
                 out[1] = u64::from(sb);
@@ -657,19 +611,11 @@ pub fn ql_ext_dispatch(
         902 => {
             let mut col = zero_col();
             let inf = unsafe { (*p_ptr).in_filter };
-            let ok = (cols_api::plan_column_rs(
-                a as usize as *mut PgNode,
-                b as usize as *mut PgNode,
-                c != 0,
-                (&raw mut col).cast(),
-            )? && (col.jmember == 0 || inf))
+            let ok = (cols_api::plan_column_rs(a_p, b_p, c != 0, (&raw mut col).cast())?
+                && (col.jmember == 0 || inf))
                 || (inf
-                    && expr_type_mod_coll(b as usize as *mut PgNode)?.0 == BOOLOID
-                    && cols_api::plan_expr_column_rs(
-                        a as usize as *mut PgNode,
-                        b,
-                        (&raw mut col).cast(),
-                    )?);
+                    && expr_type_mod_coll(b_p)?.0 == BOOLOID
+                    && cols_api::plan_expr_column_rs(a_p, b, (&raw mut col).cast())?);
             out[0] = u64::from(ok);
             out[1] = u64::from(col.attno as u32) | (u64::from(col.typid) << 32);
             out[2] = u64::from(col.scale as u32) | (u64::from(col.jleaf as u32) << 32);
@@ -680,7 +626,7 @@ pub fn ql_ext_dispatch(
                     sift_store_table_operand_exact as *mut PgNode,
                     b,
                     c as i64 as u64,
-                    a as usize as *mut PgNode,
+                    a_p,
                     in_u64[0],
                 )?;
             } else {
@@ -719,8 +665,8 @@ pub fn ql_ext_dispatch(
                 let nk = ct == NUMERICOID
                     && on_const_nn
                     && sift_col_numeric_key_fits(sc, read::const_value(on) as usize);
-                let icoll = if tag_of(b as usize as *mut PgNode) == TAG_OPER_EXPR {
-                    nodes::operator(b as usize as *mut PgNode)[2] >> 32
+                let icoll = if tag_of(b_p) == TAG_OPER_EXPR {
+                    nodes::operator(b_p)[2] >> 32
                 } else {
                     0
                 };
@@ -730,15 +676,14 @@ pub fn ql_ext_dispatch(
             }
         }
         904 => {
-            let q = copy_object(a as usize as *mut PgNode)?;
+            let q = copy_object(a_p)?;
             let (ct, fam) = (in_u64[3] as u32, in_u64[4] as u32);
             let mut args = if in_u64[5] != 0 {
                 list_make2(b, in_u64[0])?.cast::<PgList>()
             } else {
                 read::op_args(q as usize as *mut PgNode)
             };
-            let iv = idx_var_rs(b as usize as *mut PgNode, in_u64[2] as i32 - 1)? as usize
-                as *mut PgNode;
+            let iv = idx_var_rs(b_p, in_u64[2] as i32 - 1)? as usize as *mut PgNode;
             crate::plan::host::client::list_replace(args, 0, iv);
             set::operator_args(q, args.cast(), in_u64[1]);
             set::operator_function(q, catalog::operator_info(in_u64[1])?[0]);
@@ -789,25 +734,25 @@ pub fn ql_ext_dispatch(
             out[0] = q;
         }
         905 => match c {
-            -1 => out[0] = u64::from(tag_of(a as usize as *mut PgNode) == TAG_SAOP),
+            -1 => out[0] = u64::from(tag_of(a_p) == TAG_SAOP),
             -2 => out[0] = u64::from(xtime_pair(a as u32, b as u32)),
             0 => {
-                let s = nodes::comparison(a as usize as *mut PgNode);
+                let s = nodes::comparison(a_p);
                 out = [s[3], s[0], s[1], s[2]];
             }
             _ => {
-                let q = copy_object(a as usize as *mut PgNode)?;
+                let q = copy_object(a_p)?;
                 let args = nodes::comparison(q as usize as *mut PgNode)[2] as usize as *mut PgList;
-                let iv = idx_var_rs(b as usize as *mut PgNode, c - 1)? as usize as *mut PgNode;
+                let iv = idx_var_rs(b_p, c - 1)? as usize as *mut PgNode;
                 crate::plan::host::client::list_replace(args, 0, iv);
                 out[0] = q;
             }
         },
-        906 => out[0] = u64::from(doc_pres_of(p_ptr, b)?.is_some()),
+        906 => out[0] = u64::from(doc_pres_of(p_ptr, b_p)?.is_some()),
         907 => {
             if c == -1 {
-                if let Some((att, leaf)) = doc_pres_of(p_ptr, b)? {
-                    let q = copy_object(b as usize as *mut PgNode)?;
+                if let Some((att, leaf)) = doc_pres_of(p_ptr, b_p)? {
+                    let q = copy_object(b_p)?;
                     let ap = unsafe { &*p_ptr };
                     let relid = (nodes::relation(ap.rel.cast())[0] & 0xFFFF) as u32;
                     let pr = make_var(
@@ -820,12 +765,7 @@ pub fn ql_ext_dispatch(
                     )? as usize as *mut PgNode;
                     let mut col = zero_col();
                     if !ap.in_filter
-                        || cols_api::plan_column_rs(
-                            a as usize as *mut PgNode,
-                            pr,
-                            false,
-                            (&raw mut col).cast(),
-                        )?
+                        || cols_api::plan_column_rs(a_p, pr, false, (&raw mut col).cast())?
                     {
                         let arg = if ap.in_filter {
                             idx_var_rs(pr, att - 1)?
@@ -837,11 +777,8 @@ pub fn ql_ext_dispatch(
                     }
                 }
             } else {
-                let q = copy_object(a as usize as *mut PgNode)?;
-                set::null_arg(
-                    q as usize as *mut PgNode,
-                    idx_var_rs(b as usize as *mut PgNode, c - 1)?,
-                );
+                let q = copy_object(a_p)?;
+                set::null_arg(q as usize as *mut PgNode, idx_var_rs(b_p, c - 1)?);
                 out[0] = q;
             }
         }
@@ -853,7 +790,7 @@ pub fn ql_ext_dispatch(
                 out[0] = (invoke::ptr_ptr_ptr(
                     sift_agg_json_text_qual as *mut PgNode,
                     (&raw const rel).cast_mut().cast(),
-                    b as usize as *mut PgNode,
+                    b_p,
                 )?) as usize as u64;
             }
         }
@@ -869,8 +806,8 @@ pub fn ql_ext_dispatch(
         911 => {
             if c == 2 {
                 out[0] = u64::from(crate::ile::safety_pred::planned_expr_may_raise_after_impl(
-                    a as *mut _,
-                    b as *mut _,
+                    a_p.cast(),
+                    b_p.cast(),
                     ptr::null_mut(),
                 )?);
             } else {
@@ -878,10 +815,7 @@ pub fn ql_ext_dispatch(
                 out[0] = if c == 0 { ri[0] } else { ri[1] & 1 };
                 out[1] = ri[1] >> 8;
                 out[2] = if c == 0 {
-                    crate::plan::host::client::fd_get(
-                        b as usize as *mut PgNode,
-                        fields::FD_RELOPTINFO_BASERESTRICTINFO,
-                    )
+                    crate::plan::host::client::fd_get(b_p, fields::FD_RELOPTINFO_BASERESTRICTINFO)
                 } else {
                     ri[0]
                 };
@@ -903,19 +837,16 @@ pub fn ql_ext_dispatch(
             let reloptkind = (r0[0] >> 16) & 0xFF;
             let mut gt = !ap.xseed.is_null() && (nodes::planner_global(root.cast())[1] & 1) != 0;
             let (mut cl, mut fq) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>());
-            for ri in list_to_vec(r0[3] as usize as *mut PgList)? {
-                let rf = nodes::restriction(ri);
+            let bri = r0[3] as usize as *mut PgNode;
+            for ri in unsafe { list_iter_ptr::<PgNode>(bri.cast()) } {
+                let rf = nodes::restriction(crate::plan::join::pg::u64_p(ri));
                 let pc = (rf[1] & 1) != 0;
                 gt |= pc;
                 cl = lappend(cl.cast(), rf[0])?.cast();
                 if !pc
                     && bms_is_empty(rf[2])
                     && bms_equal(rf[3], r0[1])?
-                    && invoke::bool_ptr_ptr(
-                        sift_agg_unnest_test_ri as *mut PgNode,
-                        a as usize as *mut PgNode,
-                        ri as usize as *mut PgNode,
-                    )? == 0
+                    && invoke::bool_ptr_ptr(sift_agg_unnest_test_ri as *mut PgNode, a_p, ri)? == 0
                 {
                     fq = (lappend(fq.cast(), copy_object(rf[0] as usize as *mut PgNode)?)?).cast();
                 }
@@ -935,35 +866,33 @@ pub fn ql_ext_dispatch(
             {
                 ap.why = AGG_REFUSE_WHERE;
             } else {
-                let ord = invoke::ptr_ptr_ptr(
-                    sift_agg_quals_in_order as *mut PgNode,
-                    root.cast(),
-                    r0[3] as usize as *mut PgNode,
-                )?;
+                let ord =
+                    invoke::ptr_ptr_ptr(sift_agg_quals_in_order as *mut PgNode, root.cast(), bri)?;
                 let (mut tx, mut rs) = (ptr::null_mut::<PgNode>(), ptr::null_mut::<PgNode>());
-                for ri in list_to_vec(ord.cast())? {
+                for ri in unsafe { list_iter_ptr::<PgNode>(ord.cast()) } {
                     let mut br = 0u64;
-                    let pc = (nodes::restriction(ri)[1] & 1) != 0;
+                    let ri_u = crate::plan::join::pg::u64_p(ri);
+                    let pc = (nodes::restriction(ri_u)[1] & 1) != 0;
                     if !pc
                         && reloptkind == u64::from(RELOPT_BASEREL)
                         && !invoke::ptr_ptr_ptr_ptr(
                             sift_agg_text_match as *mut PgNode,
                             rel.cast(),
-                            ri as usize as *mut PgNode,
+                            ri,
                             (&raw mut br).cast(),
                         )?
                         .is_null()
                     {
-                        tx = lappend(tx.cast(), ri)?.cast();
+                        tx = lappend(tx.cast(), ri_u)?.cast();
                     } else {
-                        rs = lappend(rs.cast(), ri)?.cast();
+                        rs = lappend(rs.cast(), ri_u)?.cast();
                     }
                 }
                 out[0] = 1;
                 out[1] = (list_concat(tx.cast(), rs.cast())?) as usize as u64;
             }
         }
-        914..=917 => ql_ext_tail(op, p_ptr, a, b, c, in_u64, in_i32, &mut out)?,
+        914..=917 => ql_ext_tail(op, p_ptr, b, b_p, c, in_u64, in_i32, &mut out)?,
         _ => {}
     }
     Ok(out)

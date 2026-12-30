@@ -4,7 +4,7 @@ use sift_pg_base::pg::pg_try_call;
 pub mod fuse;
 #[cfg(feature = "host-pg")]
 pub mod join_inputs;
-use super::{bridge, p2u, pb_cb, u2p};
+use super::{bridge, pb_cb, u2p};
 use crate::abi::consts::{PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_DIM};
 use crate::hooks::{
     sift_agg_join_is_sip_path, sift_agg_join_need_block, sift_agg_join_own_paths,
@@ -254,10 +254,10 @@ pub(crate) fn join_inputs(
         return Ok(None);
     }
     let fno = u64::from(sift_abi::pg::FIRST_NORMAL_OID);
-    let n = list_length(sop.cast()).min(list_length(sre.cast())) as i64;
-    for i in 0..n {
-        let on = crate::plan::host::client::list_oid(sop.cast(), i);
-        let e = list_node(sre.cast(), i).cast();
+    for (on, e) in
+        unsafe { list_iter_oid(sop.cast()).zip(list_iter_ptr::<sift_abi::PgNode>(sre.cast())) }
+    {
+        let on = u64::from(on);
         let et = pg::expression_info(e)?;
         let hc = pg::hash_operators(on)?;
         let eq = hc.rhs;

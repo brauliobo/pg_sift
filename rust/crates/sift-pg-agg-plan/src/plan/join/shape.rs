@@ -74,13 +74,12 @@ pub fn join_make_dims(
 ) -> Result<bool, SiftError> {
     let r1 = join_host::structs::planner_relids(root)?;
     let sj_list = r1[2] as usize as *mut PgNode;
-    let nsj = list_len(sj_list.cast())?;
-    let mut sjs = Vec::with_capacity(nsj);
-    for i in 0..nsj {
-        let sj = list_nth(sj_list.cast(), i)?.cast::<c_void>();
-        let s0 = join_host::structs::tail::special_join(sj.cast())?;
-        let s1 = join_host::structs::tail::join_sides(sj.cast(), 0)?;
-        let cb_r = join_host::structs::tail::join_sides(sj.cast(), 1)?[3];
+    let sj_iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(sj_list.cast()) };
+    let mut sjs = Vec::with_capacity(sj_iter.len());
+    for sj in sj_iter {
+        let s0 = join_host::structs::tail::special_join(sj)?;
+        let s1 = join_host::structs::tail::join_sides(sj, 0)?;
+        let cb_r = join_host::structs::tail::join_sides(sj, 1)?[3];
         sjs.push(SpecialJoinDesc {
             jointype: s0[0] as i32,
             ojrelid: s0[1] as u32,
@@ -190,9 +189,8 @@ pub fn join_one_dim(
         return Ok(false);
     }
     let frelid = (join_host::structs::relation(sh.fact.cast())?[0] >> 32) as u32;
-    let nsj = list_len(sj_list.cast())?;
-    for i in 0..nsj {
-        let s0 = join_host::structs::tail::special_join(list_nth(sj_list.cast(), i)?.cast())?;
+    for sj in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(sj_list.cast()) } {
+        let s0 = join_host::structs::tail::special_join(sj)?;
         if bms_is_member(s0[2] as usize as *mut sift_abi::PgBitmapset, frelid)?
             || bms_is_member(s0[3] as usize as *mut sift_abi::PgBitmapset, frelid)?
         {
@@ -340,10 +338,8 @@ pub fn join_elem_nest_ok(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
             return Ok(false);
         }
     }
-    let nr = list_len(sh.resid)?;
-    for i in 0..nr {
-        let ri = list_nth(sh.resid, i)?.cast::<c_void>();
-        let cr = join_host::structs::restriction(ri.cast(), 0)?[2];
+    for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(sh.resid.cast()) } {
+        let cr = join_host::structs::restriction(ri, 0)?[2];
         if bms_overlap(cr, en)? {
             return Ok(false);
         }
@@ -562,12 +558,12 @@ pub fn join_chain_dims(
                         .cast()
                 };
                 let rel_pl = join_host::structs::relation_paths(rel)?[0] as usize as *mut PgNode;
-                let npl = list_len(rel_pl.cast())?;
-                let mut pgp = Vec::with_capacity(npl);
-                for i in 0..npl {
-                    let p = list_nth(rel_pl.cast(), i)?.cast::<c_void>();
-                    if join_host::complex::tail::path_info(p.cast())?[3] == 0 {
-                        pgp.push(dim_load_at(root, sh, dd, p.cast(), rows, cpu_op)?);
+                let pl_iter =
+                    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(rel_pl.cast()) };
+                let mut pgp = Vec::with_capacity(pl_iter.len());
+                for p in pl_iter {
+                    if join_host::complex::tail::path_info(p)?[3] == 0 {
+                        pgp.push(dim_load_at(root, sh, dd, p, rows, cpu_op)?);
                     }
                 }
                 let is_semi_pure = de.mode == SAGG_J_SEMI_EQUI && (fl[e] & 3) == 0 && de.nkeys > 0;
@@ -578,14 +574,14 @@ pub fn join_chain_dims(
                     pd.cast(),
                     u64::from(!is_semi_pure),
                 )?;
-                let nc = list_len(cands.cast())?;
-                let mut cp = Vec::with_capacity(nc);
-                let mut cn = Vec::with_capacity(nc);
-                for i in 0..nc {
-                    let p = list_nth(cands.cast(), i)?.cast::<c_void>();
-                    cp.push(dim_load_at(root, sh, dd, p.cast(), rows, cpu_op)?);
-                    let is_nest = (join_host::complex::tail::path_info(p.cast())?[0] & 0xff) == 2;
-                    cn.push(is_nest && !list_member_ptr(rel_pl.cast(), p.cast())?);
+                let c_iter =
+                    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(cands.cast()) };
+                let mut cp = Vec::with_capacity(c_iter.len());
+                let mut cn = Vec::with_capacity(c_iter.len());
+                for p in c_iter {
+                    cp.push(dim_load_at(root, sh, dd, p, rows, cpu_op)?);
+                    let is_nest = (join_host::complex::tail::path_info(p)?[0] & 0xff) == 2;
+                    cn.push(is_nest && !list_member_ptr(rel_pl.cast(), p)?);
                 }
                 let base_cost = dim_load_at(root, sh, de, pe.cast(), rows, cpu_op)?
                     + dim_load_at(root, sh, dd, pd.cast(), rows, cpu_op)?;
@@ -637,10 +633,8 @@ pub fn join_elem_keys_late(root: *mut PgNode, sh: &mut CSiftAggJoinShape) -> Res
             if non_elem {
                 break;
             }
-            let nl = list_len((lst).cast())?;
-            for j in 0..nl {
-                let ri = list_nth((lst).cast(), j)?.cast::<c_void>();
-                let cl = join_host::structs::restriction(ri.cast(), 0)?[0] as usize as *mut PgNode;
+            for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(lst.cast()) } {
+                let cl = join_host::structs::restriction(ri, 0)?[0] as usize as *mut PgNode;
                 let vn = pg_pull_varnos(root, cl)?;
                 non_elem |= bms_overlap(vn, u64_p(drels))? && !bms_overlap(vn, elem)?;
             }
@@ -774,10 +768,10 @@ pub fn join_rows_shape_ok(root: *mut PgNode, sh: &CSiftAggJoinShape) -> Result<b
 }
 pub fn join_outer_covered_ok(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
     let mut any_td = false;
-    let ntd = list_len(sh.test_dims)?;
-    for i in 0..ntd {
-        let td = list_nth(sh.test_dims, i)?.cast::<c_void>();
-        any_td |= unsafe { (&*td.cast::<CSiftAggExistsTestDim>()).outer_covered };
+    for td in unsafe {
+        sift_pg_base::pg::ast::list_iter_ptr::<CSiftAggExistsTestDim>(sh.test_dims.cast())
+    } {
+        any_td |= unsafe { (*td).outer_covered };
     }
     Ok(outer_covered_ok(
         sh.outer_covered,

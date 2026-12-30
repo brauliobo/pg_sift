@@ -9,7 +9,7 @@ use crate::plan::host::join as join_host;
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
     CSiftAggFoundFact, CSiftAggFoundStats, CSiftLookupReads, bms_add, bms_members, list_len,
-    list_nth, pg_call, pg_call_ret,
+    pg_call, pg_call_ret,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -440,10 +440,8 @@ pub fn explain_lookup_reads(
             return Ok(());
         }
         let mut r = CSiftLookupReads::default();
-        let nd = list_len(dims.cast())?;
-        for i in 0..nd {
-            let ps = list_nth(dims.cast(), i)?.cast::<c_void>();
-            cb_lookup_reads_walk((&raw mut r).cast(), ps.cast())?;
+        for ps in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(dims.cast()) {
+            cb_lookup_reads_walk((&raw mut r).cast(), ps)?;
         }
         let items = [
             (

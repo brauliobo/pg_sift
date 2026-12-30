@@ -58,7 +58,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_ca_append(flag0: *mut bool, flag1: *mut bool, flag2: *mut bool, arg0: *mut *mut PgNode, arg1: *mut *mut PgNode, arg2: *mut *mut PgNode, index0: *mut i32, oid0: *mut u32, oid1: *mut u32, oid2: *mut u32, input_p0: *mut PgNode, input_p3: *mut PgNode);
     pub(super) fn sift_ca_register(arg0: *mut PgNode, arg1: *mut PgNode, arg2: *mut PgNode);
     pub(super) fn sift_ca_aggref(flag0: bool, arg0: *mut PgNode, arg1: *mut PgNode, arg2: *mut PgNode, arg3: *mut PgNode, arg4: *mut *mut PgNode, index0: i32, oid1: u32, oid2: u32, oid3: u32, oid4: u32);
-    pub(super) fn sift_ca_list(flag0: bool, flag1: bool, flag2: bool, arg0: *mut PgNode, arg1: *mut *mut PgNode, arg2: *mut PgNode, index0: i32, index1: i32, oid1: u32);
     pub(super) fn sift_ca_custom(flag0: bool, flag1: bool, flag2: *mut bool, flag3: bool, flag4: bool, arg0: *mut *mut PgNode, arg1: *mut *mut PgNode, arg2: *mut *mut PgNode, arg3: *mut *mut PgNode, input_p0: *mut PgNode);
     pub(super) fn sift_ca_change_var(arg0: *mut PgNode, arg1: *mut *mut PgNode, index0: i32);
     pub(super) fn sift_ca_quals(arg0: *mut *mut PgNode, arg1: *mut *mut PgNode, arg2: *mut *mut PgNode, arg3: *mut *mut PgNode, arg4: *mut *mut PgNode, arg5: *mut *mut PgNode, arg6: *mut *mut PgNode, input_b0: bool);

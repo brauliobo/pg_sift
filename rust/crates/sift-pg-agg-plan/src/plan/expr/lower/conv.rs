@@ -388,9 +388,12 @@ impl ConvCtx {
             VX_TAG_FUNC => self.func_node(e, &info),
             VX_TAG_BOOL => {
                 let mut acc: *mut CSiftVexprNode = ptr::null_mut();
-                for i in 0..info.detail {
-                    let arg = self.list_nth(info.args.cast(), i)?;
-                    let x = self.conv(arg)?;
+                for arg in unsafe {
+                    sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(info.args.cast())
+                }
+                .take(info.detail.max(0) as usize)
+                {
+                    let x = self.conv(arg.cast_const())?;
                     if !Self::is_bool(x) {
                         return Ok(ptr::null_mut());
                     }
@@ -478,9 +481,12 @@ impl ConvCtx {
                     return Ok(ptr::null_mut());
                 }
                 let mut args = Vec::with_capacity(n as usize);
-                for i in 0..n {
-                    let a = self.list_nth(info.args.cast(), i)?;
-                    args.push(self.conv(a)?);
+                for a in unsafe {
+                    sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(info.args.cast())
+                }
+                .take(n as usize)
+                {
+                    args.push(self.conv(a.cast_const())?);
                 }
                 let rty = if !args[0].is_null() {
                     unsafe { (*args[0]).r#type }
@@ -569,11 +575,12 @@ pub fn compile_quals(
         let mut ctx = start_ctx(keep, relid, params, input, out.cast())?;
         let mut root: *mut CSiftVexprNode = ptr::null_mut();
         let loop_res = (|| -> Result<Option<bool>, SiftError> {
-            for i in 0..nclauses {
-                let clause = ctx.list_nth(clauses.cast(), i)?;
+            for clause in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(clauses.cast())
+                .take(nclauses.max(0) as usize)
+            {
                 if vx_qual_prepass(
                     keep.cast(),
-                    clause.cast_mut().cast(),
+                    clause.cast(),
                     params.cast(),
                     out.cast(),
                     relid,
@@ -582,7 +589,7 @@ pub fn compile_quals(
                     ctx.has_insets = true;
                     continue;
                 }
-                let x = ctx.conv(clause)?;
+                let x = ctx.conv(clause.cast_const())?;
                 if !ConvCtx::is_bool(x) {
                     ctx.has_insets = false;
                     return Ok(Some(false));

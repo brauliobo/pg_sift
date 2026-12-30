@@ -1,7 +1,7 @@
 use super::misc::{exec_begin_res, exec_rebind_vqual_res, exec_reset_res};
 use super::{
     SIFT_STAR_MAX_DIMS, SSO_SCAN, pg_alloc_cx, pg_free, pg_gucs, pg_lappend, pg_list_free,
-    pg_list_len, pg_list_make2, pg_list_nth, pg_mcxt_create,
+    pg_list_len, pg_list_make2, pg_mcxt_create,
 };
 use crate::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
 use crate::c::{sift_host_hash_bytes_ext, sift_host_limit_get};
@@ -38,12 +38,7 @@ fn agg_run_end(st: *mut sift_abi::PgNode) -> Result<usize, SiftError> {
     unsafe {
         let a = crate::plan::node::snapshot::run_state(st)?;
         if !a.parallel.is_null() {
-            ca::End {
-                arg0: st,
-                flag0: true,
-                ..Default::default()
-            }
-            .execute()?;
+            ca::end_scan(true, false, st)?;
         }
         if !a.topk.is_null() {
             sift_agg_topk_run_end(a.topk);
@@ -52,18 +47,13 @@ fn agg_run_end(st: *mut sift_abi::PgNode) -> Result<usize, SiftError> {
             sift_agg_rows_end(a.rows);
         }
         if !a.order.is_null() {
-            ca::End {
-                arg0: st,
-                flag1: true,
-                ..Default::default()
-            }
-            .execute()?;
+            ca::end_scan(false, true, st)?;
         }
         if !a.batch.is_null() {
             crate::plan::node::snapshot::end_batch(st)?;
         }
         for k in 0..(a.sources.max(0)) {
-            sift_pg_base::req!(ca::Fetch; index0: k, flag0: true, arg0: st).execute()?;
+            ca::fetch_source(true, st, k)?;
         }
         crate::plan::node::snapshot::end_gpu(st)?;
         if !a.group.is_null() {
@@ -128,8 +118,15 @@ fn bind_params_local(st: *mut sift_abi::PgNode) -> Result<(), SiftError> {
 pub fn exec_begin_init(a: &mut CExecArgs) -> Result<(), SiftError> {
     let st = a.st;
     let gucs = pg_gucs()?;
-    let b = sift_pg_base::req!(ca::Init; arg0: st.cast(), arg1: a.ptr_a.cast(), index0: a.i32_a, value0: gucs.value0, value1: gucs.value3, value2: gucs.value4).run()?;
-    let spec = b.arg2.cast::<CSiftAggSpec>();
+    let spec = ca::init_scan(
+        st.cast(),
+        a.ptr_a.cast(),
+        a.i32_a,
+        gucs.value0,
+        gucs.value3,
+        gucs.value4,
+    )?
+    .cast::<CSiftAggSpec>();
     exec_begin_res(spec, st.cast())?;
     a.ptr_b = spec.cast();
     Ok(())
@@ -149,20 +146,14 @@ pub fn exec_run_prep(
             let ok = crate::plan::node::snapshot::path_avgs(st.cast(), a.ptr_a.cast())?;
             if !ok.valid {
                 super::direct::fuse_detach(st.cast())?;
-                ca::Enter {
-                    arg0: st.cast(),
-                    flag0: true,
-                    ..Default::default()
-                }
-                .execute()?;
+                ca::enter_source(true, st.cast(), ptr::null_mut())?;
                 a.flag_a = true;
                 return Ok(None);
             }
         }
         let rcx = pg_mcxt_create(0, info.query_context.cast(), c"sift agg run")?;
         let gcx = pg_mcxt_create(0, rcx, c"sift agg groups")?;
-        sift_pg_base::req!(ca::Ran; arg0: st.cast(), arg1: rcx.cast(), arg2: gcx.cast())
-            .execute()?;
+        ca::mark_ran(st.cast(), rcx.cast(), gcx.cast())?;
         drop(qcx_guard);
         let rcx_guard = sift_pg_base::pg::PgMcxtGuard::switch(rcx);
         let spec = &*snap.spec.cast::<CSiftAggSpec>();
@@ -201,13 +192,11 @@ pub fn exec_run_rows_source(a: &mut CExecArgs) -> Result<(), SiftError> {
         let snap = crate::plan::node::snapshot::aggregate(st.cast())?;
         let rm = crate::plan::node::snapshot::run_state(st.cast())?;
         sift_agg_rows_source(rm.rows, a.i32_a as u32);
-        let kc =
-            sift_pg_base::req!(ca::KeepCtx; arg0: st.cast(), arg1: a.ptr_a.cast(), index1: a.i32_a)
-                .run()?;
+        let keep = ca::keep_ctx(st.cast(), a.ptr_a.cast(), a.i32_a)?;
         if !agg_parallel(st.cast(), snap.parallel)? {
             let star = snap.star;
             if star.is_null() {
-                sift_pg_base::req!(ca::ScanRows; index0: a.i32_a, arg0: st.cast(), arg1: a.ptr_a.cast()).execute()?;
+                ca::scan_rows(st.cast(), a.ptr_a.cast(), ptr::null_mut(), a.i32_a)?;
             } else {
                 let mut pass = 0u32;
                 loop {
@@ -230,7 +219,7 @@ pub fn exec_run_rows_source(a: &mut CExecArgs) -> Result<(), SiftError> {
                                 ..Default::default()
                             }
                             .execute()?;
-                            sift_pg_base::req!(ca::ScanRows; index0: a.i32_a, arg0: st.cast(), arg1: a.ptr_a.cast(), arg2: star).execute()?;
+                            ca::scan_rows(st.cast(), a.ptr_a.cast(), star, a.i32_a)?;
                         }
                         Ok(())
                     })();
@@ -246,8 +235,8 @@ pub fn exec_run_rows_source(a: &mut CExecArgs) -> Result<(), SiftError> {
                 .execute()?;
             }
         }
-        if kc.flag0 {
-            sift_pg_base::req!(ca::Fetch; index0: a.i32_a, arg0: st.cast()).execute()?;
+        if keep {
+            ca::fetch_source(false, st.cast(), a.i32_a)?;
         }
         Ok(())
     }
@@ -269,7 +258,7 @@ pub fn exec_run_rows_finish(a: &mut CExecArgs) -> Result<(), SiftError> {
                     "the aggregates of the whole set of a row Top-N have no row",
                 ));
             }
-            sift_pg_base::req!(ca::Totals; arg0: st.cast(), arg1: totals.cast(), arg2: tnull.cast()).execute()?;
+            ca::set_totals(st.cast(), totals.cast(), tnull.cast())?;
         }
         if rf.fetch {
             crate::plan::node::snapshot::new_batch(st.cast(), a.ptr_a.cast())?;
@@ -281,8 +270,7 @@ pub fn exec_begin_sources(a: &mut CExecArgs) -> Result<(), SiftError> {
     unsafe {
         let st = a.st;
         let nsources = a.i32_b;
-        let sa = sift_pg_base::req!(ca::Sources; arg0: st.cast(), index1: nsources).run()?;
-        let spec = &*sa.arg1.cast::<CSiftAggSpec>();
+        let spec = &*ca::alloc_sources(st.cast(), nsources)?.cast::<CSiftAggSpec>();
         for k in 0..(nsources.max(0) as usize) {
             let oid = if spec.nparts > 0 {
                 *spec.part_index.add(k)
@@ -294,7 +282,7 @@ pub fn exec_begin_sources(a: &mut CExecArgs) -> Result<(), SiftError> {
             } else {
                 spec.is_table
             };
-            sift_pg_base::req!(ca::Source; arg0: st.cast(), index0: k as i32, oid1: oid, flag0: is_tbl).execute()?;
+            ca::open_source(is_tbl, st.cast(), k as i32, oid)?;
         }
         let n0 = crate::plan::node::snapshot::scan_node(st.cast())?;
         if (a.i32_a & EXEC_FLAG_EXPLAIN_ONLY) == 0 {
@@ -320,12 +308,7 @@ pub fn exec_run_single_and_topk(a: &mut CExecArgs) -> Result<(), SiftError> {
             let snap = crate::plan::node::snapshot::aggregate(st.cast())?;
             let spec = &*snap.spec.cast::<CSiftAggSpec>();
             if spec.topk > 0 {
-                ca::Topk {
-                    arg0: st.cast(),
-                    flag0: true,
-                    ..Default::default()
-                }
-                .execute()?;
+                ca::topk_op(true, st.cast(), ptr::null_mut())?;
             }
         }
         Ok(())
@@ -383,7 +366,7 @@ pub fn exec_end_stats_and_teardown(a: &mut CExecArgs) -> Result<(), SiftError> {
                 .execute()?;
             }
             for k in 0..snap.sources {
-                sift_pg_base::req!(ca::Close; index0: k, arg0: st.cast()).execute()?;
+                ca::close_source(st.cast(), k)?;
             }
         }
         Ok(())
@@ -452,21 +435,13 @@ pub fn exec_begin_after_formats(a: &mut CExecArgs) -> Result<(), SiftError> {
         };
         a.flag_b = !paths.is_null();
         if !paths.is_null() && (a.i32_a & EXEC_FLAG_EXPLAIN_ONLY) == 0 {
-            let pa = sift_pg_base::req!(ca::Exact; index0: 0, arg0: st.cast(), arg1: paths.cast())
-                .run()?;
-            if !pa.flag0 {
-                ca::Enter {
-                    arg0: st.cast(),
-                    flag0: true,
-                    ..Default::default()
-                }
-                .execute()?;
+            if !ca::exact_paths(st.cast(), paths.cast(), 0)? {
+                ca::enter_source(true, st.cast(), ptr::null_mut())?;
                 a.flag_a = true;
                 return Ok(());
             }
         }
-        sift_pg_base::req!(ca::Route; arg0: st.cast(), arg1: a.ptr_a.cast(), index1: a.i32_a)
-            .execute()?;
+        ca::route_scan(false, st.cast(), a.ptr_a.cast(), a.i32_a)?;
         let gucs = pg_gucs()?;
         let rchk = ca::ScanRoute {
             arg0: st.cast(),
@@ -475,8 +450,7 @@ pub fn exec_begin_after_formats(a: &mut CExecArgs) -> Result<(), SiftError> {
         }
         .run()?;
         if !rchk.flag1 {
-            sift_pg_base::req!(ca::Route; flag0: true, arg0: st.cast(), index1: a.i32_a)
-                .execute()?;
+            ca::route_scan(true, st.cast(), ptr::null_mut(), a.i32_a)?;
         }
         for k in 0..nsources {
             let sa = ca::Runtime {
@@ -493,12 +467,7 @@ pub fn exec_begin_after_formats(a: &mut CExecArgs) -> Result<(), SiftError> {
             }
         }
         if !paths.is_null() && (a.i32_a & EXEC_FLAG_EXPLAIN_ONLY) != 0 && spec.ext.is_null() {
-            ca::Enter {
-                arg0: st.cast(),
-                flag0: true,
-                ..Default::default()
-            }
-            .execute()?;
+            ca::enter_source(true, st.cast(), ptr::null_mut())?;
         }
         Ok(())
     }
@@ -526,20 +495,23 @@ pub fn exec_begin_star_and_tail(a: &mut CExecArgs) -> Result<(), SiftError> {
             let leader_reads = !(gucs.flag3 && snap.parallel_aware && spec.par_strategy != 0);
             let mut children = [ptr::null_mut::<sift_abi::PgNode>(); SIFT_STAR_MAX_DIMS];
             let mut cps = n0.children;
-            for d in 0..(ext.ndims.max(0) as usize) {
-                if d >= SIFT_STAR_MAX_DIMS {
-                    return Err(SiftError::invariant(
-                        "a star join has more dimensions than the planner allows",
-                    ));
-                }
-                if leader_reads {
-                    let pl = pg_list_nth(p1.chain_or_operators.cast(), d)?;
+            let ndims = ext.ndims.max(0) as usize;
+            if ndims > SIFT_STAR_MAX_DIMS {
+                return Err(SiftError::invariant(
+                    "a star join has more dimensions than the planner allows",
+                ));
+            }
+            if leader_reads {
+                for (d, pl) in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
+                    p1.chain_or_operators.cast(),
+                )
+                .take(ndims)
+                .enumerate()
+                {
                     let ia = sift_pg_base::req!(ca::Child; arg1: a.ptr_a.cast(), arg2: pl, index0: a.i32_a, flag0: (a.i32_a & EXEC_FLAG_EXPLAIN_ONLY) == 0 && ext.dim[d].probed).run()?;
                     children[d] = ia.arg3.cast();
                     cps = pg_lappend(cps.cast(), children[d].cast())?;
                 }
-            }
-            if leader_reads {
                 sift_pg_base::req!(ca::Custom; flag4: true, state: st.cast(), rewritten: cps)
                     .execute()?;
             }
@@ -559,7 +531,7 @@ pub fn exec_begin_star_and_tail(a: &mut CExecArgs) -> Result<(), SiftError> {
         } else {
             0
         };
-        sift_pg_base::req!(ca::Avgs; arg0: st.cast(), index1: path_avgs).execute()?;
+        ca::set_avgs(st.cast(), path_avgs)?;
         let n0 = crate::plan::node::snapshot::scan_node(st.cast())?;
         a.flag_a = !a.flag_a && (n0.outside_probe || spec.par_strategy != 0);
         Ok(())
@@ -623,7 +595,15 @@ pub fn exec_register_arm(a: &mut CExecArgs) -> Result<(), SiftError> {
             ..Default::default()
         }
         .run()?;
-        sift_pg_base::req!(ca::ExplainOnly; arg0: st.cast(), arg1: a.ptr_a.cast(), value0: parts_sig, value1: sig, oid1: a.u32_a, index1: a.i32_a, flag0: !cp.flag0).execute()?;
+        ca::explain_only(
+            !cp.flag0,
+            st.cast(),
+            a.ptr_a.cast(),
+            a.i32_a,
+            parts_sig,
+            sig,
+            a.u32_a,
+        )?;
         ca::Describe {
             arg0: st.cast(),
             arg1: a.ptr_a.cast(),
@@ -657,20 +637,10 @@ fn initialize_rows(
     parallel: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     if has_aggs {
-        ca::Rows {
-            arg0: st,
-            flag0: true,
-            ..Default::default()
-        }
-        .execute()?;
+        ca::rows_op(true, false, st)?;
     }
     if agg_parallel(st, parallel)? {
-        ca::Rows {
-            arg0: st,
-            flag1: true,
-            ..Default::default()
-        }
-        .execute()?;
+        ca::rows_op(false, true, st)?;
     }
     Ok(())
 }

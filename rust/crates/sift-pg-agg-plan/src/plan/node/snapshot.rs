@@ -82,11 +82,11 @@ pub(crate) fn parallel_attached(state: Ptr) -> Result<ParallelAttached, SiftErro
 pub(crate) fn path_avgs(state: Ptr, estate: Ptr) -> Result<ca::Retain, SiftError> {
     sift_pg_base::req!(ca::Retain; state, estate).run()
 }
-pub(crate) fn next_batch(state: Ptr, slot: Ptr) -> Result<ca::Next, SiftError> {
-    sift_pg_base::req!(ca::Next; state, slot).run()
+pub(crate) fn next_batch(state: Ptr, slot: Ptr) -> Result<bool, SiftError> {
+    ca::next_row_op(false, false, state, slot)
 }
-pub(crate) fn next_ordered(state: Ptr, slot: Ptr) -> Result<ca::Order, SiftError> {
-    sift_pg_base::req!(ca::Order; state, slot).run()
+pub(crate) fn next_ordered(state: Ptr, slot: Ptr) -> Result<bool, SiftError> {
+    ca::order_op(false, false, state, slot)
 }
 pub(crate) fn fallback_slot(state: Ptr) -> Result<ca::Fallback, SiftError> {
     sift_pg_base::req!(ca::Fallback; state).run()
@@ -159,10 +159,10 @@ pub(crate) fn hold_pairs(aggregate: Ptr, held: Ptr) -> Result<(), SiftError> {
     sift_pg_base::req!(ca::GenInfo; oid0: 8, index0: 3, arg0: aggregate, arg1: held).execute()
 }
 pub(crate) fn enter_sources(state: Ptr, estate: Ptr) -> Result<(), SiftError> {
-    sift_pg_base::req!(ca::Enter; arg0: state, arg1: estate).execute()
+    ca::enter_source(false, state, estate)
 }
 pub(crate) fn new_rows(state: Ptr) -> Result<(), SiftError> {
-    sift_pg_base::req!(ca::Rows; arg0: state).execute()
+    ca::rows_op(false, false, state)
 }
 pub(crate) fn new_batch(state: Ptr, estate: Ptr) -> Result<(), SiftError> {
     sift_pg_base::req!(ca::RowBatch; arg0: state, arg1: estate).execute()
@@ -174,10 +174,10 @@ pub(crate) fn scan(state: Ptr, estate: Ptr) -> Result<(), SiftError> {
     sift_pg_base::req!(ca::Finish; arg0: state, arg1: estate).execute()
 }
 pub(crate) fn order_sweep(state: Ptr, estate: Ptr) -> Result<(), SiftError> {
-    sift_pg_base::req!(ca::Topk; arg0: state, arg1: estate).execute()
+    ca::topk_op(false, state, estate)
 }
 pub(crate) fn end_batch(state: Ptr) -> Result<(), SiftError> {
-    sift_pg_base::req!(ca::End; arg0: state).execute()
+    ca::end_scan(false, false, state)
 }
 pub(crate) fn parallel_summary(state: Ptr, summary: Ptr) -> Result<(), SiftError> {
     direct::par_summary(state, summary)
@@ -186,16 +186,16 @@ pub(crate) fn end_gpu(state: Ptr) -> Result<(), SiftError> {
     direct::gpu_end(state)
 }
 pub(crate) fn set_keys_context(state: Ptr, context: Ptr) -> Result<(), SiftError> {
-    sift_pg_base::req!(ca::SetKeys; arg0: state, arg1: context).execute()
+    ca::set_keys_ctx(state, context)
 }
 pub(crate) fn mark_entered(state: Ptr) -> Result<(), SiftError> {
-    sift_pg_base::req!(ca::Entered; arg0: state).execute()
+    ca::mark_entered(state)
 }
 pub(crate) fn reset_run(state: Ptr) -> Result<(), SiftError> {
-    sift_pg_base::req!(ca::Clear; arg0: state).execute()
+    ca::clear_state(state)
 }
 pub(crate) fn clear_deferred(state: Ptr) -> Result<(), SiftError> {
-    sift_pg_base::req!(ca::Deferred; arg0: state).execute()
+    ca::mark_deferred(state)
 }
 pub(crate) fn mark_cohort_run(_state: Ptr, cohort: Ptr) -> Result<(), SiftError> {
     direct::cohort_mark_ran(cohort);

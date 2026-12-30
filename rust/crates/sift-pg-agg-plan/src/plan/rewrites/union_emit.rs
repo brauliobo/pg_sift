@@ -9,7 +9,7 @@ use crate::plan::bridge::ast_helpers::case_when_impl;
 use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::bridge::pg::{
     copy_object, expr_type_mod_coll, lappend, lappend_int, lappend_oid, list_copy, list_len,
-    list_make1, list_make2, list_nth, list_to_vec, make_alias, make_and_qual, make_andclause,
+    list_make1, list_make2, list_nth, make_alias, make_and_qual, make_andclause,
     make_ands_explicit, make_const, make_from_expr, make_int4_const, make_null_const,
     make_opclause, make_orclause, make_rtr, make_string_node, make_var, palloc0, pg_equal, tag_of,
     vec_to_list,
@@ -275,8 +275,10 @@ pub fn emit_collapsed_body_impl(
     let mut bid_var = ptr::null_mut::<PgNode>();
     let mut outputs = ptr::null_mut::<PgNode>();
     let mut exprs = vec![ptr::null_mut::<PgNode>(); narms];
-    for tle in list_to_vec(read::query_target_list(qu))? {
-        let te = copy_object(tle as usize as *mut PgNode)?;
+    for tle in unsafe {
+        sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(read::query_target_list(qu).cast())
+    } {
+        let te = copy_object(tle)?;
         let t0 = nodes::target_entry(te);
         let col = (t0[1] as i64 as i32) - 1;
         if (t0[2] >> 32) != 0 || col < 0 || col as usize >= col_strategies.len() {

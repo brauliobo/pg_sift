@@ -382,8 +382,10 @@ impl ConvCtx {
                 return Ok(ptr::null_mut());
             }
             let mut acc: *mut CSiftVexprNode = ptr::null_mut();
-            for i in 0..nel {
-                let raw_e = self.list_nth(el_list, i)?;
+            for raw_e in
+                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(el_list.cast()) }
+                    .take(nel as usize)
+            {
                 let literal = inspect_literal(raw_e.cast(), 4)?;
                 let unwrapped = literal.arg;
                 if unwrapped.is_null() {

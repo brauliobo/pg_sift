@@ -433,13 +433,15 @@ pub fn bagg_cscan_exec(
                 (naggs.max(1) * size_of::<CSiftAggCall>()) as u64,
             )?
             .cast();
-            for k in 0..nkeys {
-                let item = list_nth(keys_in.cast(), k)?.cast::<c_void>();
-                let expr = list_nth(item.cast(), 2)?.cast::<c_void>();
+            for (k, item) in
+                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(keys_in.cast()) }
+                    .take(nkeys)
+                    .enumerate()
+            {
+                let expr = list_nth(item, 2)?;
                 let typid = pg_expr_type(expr.cast())?;
-                let dres =
-                    join_host::integer_value(list_nth(item.cast(), 0)?.cast())? as i64 as i32;
-                let coll = join_host::integer_value(list_nth(item.cast(), 1)?.cast())? as u32;
+                let dres = join_host::integer_value(list_nth(item, 0)?.cast())? as i64 as i32;
+                let coll = join_host::integer_value(list_nth(item, 1)?.cast())? as u32;
                 let (scale, attno) = setup_col(
                     st,
                     false,
@@ -462,17 +464,19 @@ pub fn bagg_cscan_exec(
                     };
                 }
             }
-            for j in 0..naggs {
-                let item = list_nth(aggs_in.cast(), j)?.cast::<c_void>();
-                let meta = list_nth(item.cast(), 0)?.cast::<c_void>();
+            for (j, item) in
+                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(aggs_in.cast()) }
+                    .take(naggs)
+                    .enumerate()
+            {
+                let meta = list_nth(item, 0)?;
                 let kind = list_nth_int(meta.cast(), 0)? as u32;
                 let atyp = list_nth_int(meta.cast(), 1)? as u32;
                 let rtyp = list_nth_int(meta.cast(), 2)? as u32;
                 let is_gen = list_nth_int(meta.cast(), 3)? != 0;
-                let dres =
-                    join_host::integer_value(list_nth(item.cast(), 1)?.cast())? as i64 as i32;
-                let arg = list_nth(item.cast(), 2)?.cast::<c_void>();
-                let filt = list_nth(item.cast(), 3)?.cast::<c_void>();
+                let dres = join_host::integer_value(list_nth(item, 1)?.cast())? as i64 as i32;
+                let arg = list_nth(item, 2)?;
+                let filt = list_nth(item, 3)?;
                 let (scale, attno) = setup_col(
                     st,
                     true,

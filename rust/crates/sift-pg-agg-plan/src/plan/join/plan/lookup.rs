@@ -11,8 +11,8 @@ use crate::plan::abi::join::{
 use crate::plan::host::{client, fields, join as join_host};
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
-    bms_free, bms_is_member, bms_members, bms_num_members, list_append, list_len, list_nth, p_u64,
-    pg_call, pg_call_ret, pg_expr_type, pg_node_tag, pg_plain_var, pg_pull_varnos, pg_var_info,
+    bms_free, bms_is_member, bms_members, bms_num_members, list_append, list_len, p_u64, pg_call,
+    pg_call_ret, pg_expr_type, pg_node_tag, pg_plain_var, pg_pull_varnos, pg_var_info,
 };
 use crate::plan::join::push::push_small_side;
 use crate::plan::join::shape::{
@@ -81,11 +81,8 @@ fn shape_ok(
     if preagg_am != 0 {
         let ixs = join_host::structs::relation_subquery(sh.fact.cast())?[2] as usize
             as *mut sift_abi::PgNode;
-        let nix = list_len(ixs.cast())?;
-        for i in 0..nix {
-            if (join_host::structs::tail::index(list_nth(ixs.cast(), i)?.cast())?[1] as u32)
-                == preagg_am
-            {
+        for ix in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ixs.cast()) } {
+            if (join_host::structs::tail::index(ix)?[1] as u32) == preagg_am {
                 has_preagg = true;
             }
         }
@@ -134,10 +131,10 @@ fn shape_ok(
             | (u32::from(d.mode == SAGG_J_SEMI_EQUI && push_small_side(root, d.rel.cast())?) << 5)
             | (u32::from(k_needs) << 6);
     }
-    let nr = list_len(sh.resid)?;
-    let mut rvars = Vec::with_capacity(nr);
-    for i in 0..nr {
-        let ri = list_nth(sh.resid, i)?.cast::<sift_abi::PgNode>();
+    let resid_iter =
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(sh.resid.cast()) };
+    let mut rvars = Vec::with_capacity(resid_iter.len());
+    for ri in resid_iter {
         let cl = join_host::structs::restriction(ri, 0)?[0] as usize as *mut sift_abi::PgNode;
         rvars.push(bms_relmask(
             pg_pull_varnos(root, cl)? as usize as *mut sift_abi::PgNode

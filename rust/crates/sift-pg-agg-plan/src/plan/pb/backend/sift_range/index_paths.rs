@@ -238,8 +238,12 @@ pub fn dimension_at(
     let ext = field_pointer(spec, FD_SIFTAGGSPEC_EXT);
     let g3 = snapshot::planner_constants();
     let xdim_sz = (g3.store_sizes >> 16) & 0xFFFF;
-    let xd = (p2u(fd_addr(ext, FD_SIFTAGGEXT_DIM)) + (position as u64) * xdim_sz) as usize
-        as *mut sift_abi::PgNode;
+    let xd = unsafe {
+        fd_addr(ext, FD_SIFTAGGEXT_DIM)
+            .cast::<u8>()
+            .add((position as usize) * (xdim_sz as usize))
+    }
+    .cast::<sift_abi::PgNode>();
     let pr = fd_get(xd, FD_SIFTAGGXDIM_PROBED);
     let nk = fd_get(xd, FD_SIFTAGGXDIM_NKEYS);
     if pr == 0 && (nk as i64) > 0 {

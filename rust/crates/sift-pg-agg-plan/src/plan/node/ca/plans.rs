@@ -343,31 +343,6 @@ request!(
     )
 );
 request!(
-    List {
-        flag0: bool,
-        flag1: bool,
-        flag2: bool,
-        arg0: Ptr,
-        arg1: Ptr,
-        arg2: Ptr,
-        index0: i32,
-        index1: i32,
-        oid1: u32
-    } | a,
-    err | sift_ca_list(
-        a.flag0,
-        a.flag1,
-        a.flag2,
-        a.arg0.cast(),
-        &raw mut a.arg1,
-        a.arg2.cast(),
-        a.index0,
-        a.index1,
-        a.oid1,
-        err
-    )
-);
-request!(
     Custom {
         flag0: bool,
         flag1: bool,
@@ -400,28 +375,6 @@ request!(
         index0: i32
     } | a,
     err | sift_ca_change_var(a.arg0.cast(), (&raw mut a.arg1).cast(), a.index0, err)
-);
-request!(
-    Members {
-        flag0: bool,
-        arg0: Ptr,
-        arg1: Ptr,
-        index0: i32,
-        index1: i32
-    } | a,
-    _err | {
-        a.index1 = if a.flag0 {
-            i32::from(sift_pg_base::pg::externs::bms_is_subset(
-                a.arg0.cast(),
-                a.arg1.cast(),
-            ))
-        } else {
-            sift_pg_base::pg::ast::bms_iter(a.arg0.cast())
-                .find(|&x| x > a.index0)
-                .unwrap_or(-1)
-        };
-        SiftStatus::Ok
-    }
 );
 request!(
     Window {

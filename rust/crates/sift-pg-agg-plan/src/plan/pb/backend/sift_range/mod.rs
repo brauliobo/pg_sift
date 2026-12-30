@@ -4,7 +4,7 @@ use sift_pg_base::pg::pg_try_call;
 pub mod index_paths;
 #[cfg(feature = "host-pg")]
 pub mod range;
-use super::{bridge, op_d, p2u, u2p};
+use super::{bridge, op_d, u2p};
 use crate::hooks::{
     sift_agg_col_scan_rel_paths, sift_agg_ext_kind, sift_agg_par_participants,
     sift_agg_path_avg_needs_check, sift_agg_preagg_granule_cells, sift_agg_unforced,

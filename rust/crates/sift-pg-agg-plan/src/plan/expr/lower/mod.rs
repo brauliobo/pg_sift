@@ -83,9 +83,7 @@ pub fn vx_inspect(expr: *const sift_abi::PgNode) -> Result<VxInspect, SiftError>
         } else if tag == l.t_param {
             let pt = u64::from(sys::pg_param_type(e.cast()));
             kind = 4;
-            detail = i64::from(
-                client::fd_get(expr.cast_mut().cast(), fields::FD_PARAM_PARAMTYPMOD) as i32,
-            );
+            detail = i64::from(client::fd_get(expr.cast(), fields::FD_PARAM_PARAMTYPMOD) as i32);
             typid = pt;
             base = inlines::sift_base_type(pt)?;
         } else if tag == l.t_relabeltype {
@@ -333,11 +331,11 @@ pub fn vx_list_nth(
     list: *const sift_abi::PgList,
     idx: c_int,
 ) -> Result<*const sift_abi::PgNode, SiftError> {
-    let mut item = ptr::null_mut();
-    sift_pg_base::guard::call_host(|_| unsafe {
-        vx::sift_vx_nth(list.cast_mut().cast(), i64::from(idx), &raw mut item)
-    })?;
-    Ok(item.cast_const().cast())
+    Ok(
+        unsafe { sift_pg_base::pg::ast::list_nth::<sift_abi::PgNode>(list.cast(), idx as usize) }
+            .unwrap_or(ptr::null_mut())
+            .cast_const(),
+    )
 }
 
 #[inline]
@@ -635,7 +633,8 @@ pub unsafe fn sift_rs_vexpr_quals(
     }
     Ok(())
 }
-unsafe fn input_init_mode(inp: *mut CSiftAggInput, src: *mut u8, mode: i64) {
+unsafe fn input_init_mode(inp: *mut CSiftAggInput, src: *const u8, mode: i64) {
+    let src = src.cast_mut();
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |_| {
             *inp = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -652,7 +651,7 @@ pub unsafe extern "C" fn sift_agg_input_init_info(
     inp: *mut CSiftAggInput,
     ix: *const sift_abi::HostIndexOptInfo,
 ) {
-    unsafe { input_init_mode(inp, ix.cast_mut().cast(), 0) };
+    unsafe { input_init_mode(inp, ix.cast(), 0) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_input_init_rel(inp: *mut CSiftAggInput, index: *mut HostRel) {
@@ -760,11 +759,7 @@ pub unsafe extern "C" fn sift_agg_vexpr_quals(
     let mut ok = false;
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            let mut length_count: i64 = Default::default();
-            let st = vx::sift_vx_length(clauses.cast_mut().cast(), &raw mut length_count);
-            if st != SiftStatus::Ok {
-                return st;
-            }
+            let length_count = sift_pg_base::pg::ast::list_len(clauses.cast());
             sift_pg_base::guard::run_ffi(eb, || {
                 sift_rs_vexpr_quals(
                     cxt,

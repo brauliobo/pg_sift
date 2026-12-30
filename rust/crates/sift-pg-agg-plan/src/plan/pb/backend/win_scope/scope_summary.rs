@@ -1,6 +1,5 @@
 use super::*;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node};
-use crate::plan::host::inlines::copy_string;
 use crate::plan::host::{inspect, invoke, operations, pg};
 use core::ffi::c_void;
 use sift_pg_base::pg::pg_try_call;
@@ -283,8 +282,8 @@ pub(crate) fn explain_scope_marker(
         let kns = unsafe {
             sift_pg_base::guard::cstr_or_empty(field_pointer(s_o, FD_SIFTSCOPESPEC_KEY_NAME).cast())
         };
-        let msg = format!("{rns} ({kns})\0");
-        let mp = copy_string(msg.as_ptr().cast_mut().cast())?;
+        let msg = format!("{rns} ({kns})");
+        let mp = sift_pg_base::pg::gateway::pstrdup_checked(&msg)?.cast();
         exp_txt(c"Scope Index", mp)?;
         pg::index_close(ix, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
         let ck = crate::plan::host::invoke::int_ptr(
@@ -389,8 +388,8 @@ pub(crate) fn join_equivalence(
             }?;
             let s1 = unsafe { sift_pg_base::guard::cstr_or_empty(dk.cast()) };
             let s2s = unsafe { sift_pg_base::guard::cstr_or_empty(do_.cast()) };
-            let msg = format!("({s1} = {s2s})\0");
-            return copy_string(msg.as_ptr().cast_mut().cast());
+            let msg = format!("({s1} = {s2s})");
+            return Ok(sift_pg_base::pg::gateway::pstrdup_checked(&msg)?.cast());
         }
     }
     Ok(ptr::null_mut())

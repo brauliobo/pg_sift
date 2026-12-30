@@ -3,7 +3,6 @@ use crate::hooks::pg_fields;
 use crate::plan::join::pg::u64_p;
 use crate::plan::s1::ast;
 use crate::plan::s1::qual::jsonb;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{PgList, PgNode};
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -261,10 +260,9 @@ impl JqVarsHost for S1JqHost<'_> {
         } else {
             0
         };
-        let nw = pg_fields::length(cargs.cast_const()) as i64;
-        let mut out_whens = Vec::with_capacity(nw as usize);
-        for i in 0..nw {
-            let w = pg_fields::nth(cargs.cast_const(), i).cast::<PgNode>();
+        let iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(cargs.cast()) };
+        let mut out_whens = Vec::with_capacity(iter.len());
+        for (i, w) in iter.enumerate() {
             let we = native_ast::when_expr(w.cast_const());
             let wr = native_ast::when_result(w.cast_const());
             let pg = if carg0 == 0 && i == 0 {
@@ -308,12 +306,12 @@ impl JqVarsHost for S1JqHost<'_> {
         let args = native_ast::coalesce_args(n.0 as *const _) as usize as *mut PgList;
         let cty = native_ast::coalesce_type(n.0 as *const _);
         let ccoll = native_ast::collation(n.0 as *const _)?;
-        let na = pg_fields::length(args.cast_const()) as i64;
-        let mut out_args = Vec::with_capacity(na as usize);
-        for i in 0..na {
+        let iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(args.cast()) };
+        let mut out_args = Vec::with_capacity(iter.len());
+        for (i, a) in iter.enumerate() {
             vs.truth = false;
             vs.guarded = fl.guarded || i > 0;
-            out_args.push(vars_step(native_ast::nth(args.cast_const(), i), vs)?);
+            out_args.push(vars_step(u64_p(a), vs)?);
         }
         vs.truth = old_t;
         vs.guarded = old_g;
@@ -383,125 +381,130 @@ pub fn collect_vatt_tree(root: *mut PgNode, out: &mut Vec<i32>) -> Result<(), Si
     }
     Ok(())
 }
-pub fn json_payload_member_entry(r: &mut S1Io) -> Result<(), SiftError> {
+pub fn json_payload_member(
+    payload: *const c_char,
+    len: u32,
+    keys: *const PgList,
+    cx: *mut PgNode,
+) -> Result<(bool, *const c_char, u32), SiftError> {
     unsafe {
-        let (payload, len, keys, cx) = (
-            r.subject as usize as *mut PgNode,
-            r.input,
-            r.context as usize as *mut PgList,
-            r.target as usize as *mut PgNode,
-        );
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-        let mut jb = crate::plan::host::pg::context_alloc(cx, len.max(1))?;
-        let mut jlen = len;
+        let mut jb = crate::plan::host::pg::context_alloc(cx, u64::from(len).max(1))?;
+        let mut jlen = u64::from(len);
         sift_pg_base::guard::copy_opt(payload.cast::<u8>(), jb.cast::<u8>(), len as usize);
-        let nk = pg_fields::length(keys.cast_const()) as i64;
-        for i in 0..nk {
-            let step = jsonb::string_value(jb, pg_fields::nth(keys.cast_const(), i))?;
+        for key in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(keys.cast()) {
+            let step = jsonb::string_value(jb, key)?;
             jb = step.0;
             jlen = u64_p(step.1);
             if jb.is_null() {
                 break;
             }
         }
-        r.out[0] = u64::from(!jb.is_null());
-        r.out[1] = u64_p(jb);
-        r.out[2] = jlen;
+        Ok((!jb.is_null(), jb.cast_const().cast(), jlen as u32))
     }
-    Ok(())
 }
-pub fn json_doc_att_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    if let Some(att) = doc_of(r.subject, r.input)? {
-        r.out[0] = 1;
-        r.out[1] = att as u32 as u64;
+pub fn json_member(
+    e: *const PgNode,
+    as_text: bool,
+) -> Result<Option<(*const PgNode, *const c_char)>, SiftError> {
+    let Some((p, _)) = jq_run(u8::from(as_text), 0, 0, u64_p(e))? else {
+        return Ok(None);
+    };
+    let snode = make_pg_string(&p.keys[0])? as usize as *mut PgNode;
+    let key = jsonb::jsonb_string_value(snode)? as usize as *const c_char;
+    Ok(Some((p.doc.0 as usize as *const PgNode, key)))
+}
+pub fn doc_chain(e: *const PgNode) -> Result<(*const PgNode, *mut PgNode), SiftError> {
+    let Some((p, _)) = jq_run(2, 0, 0, u64_p(e))? else {
+        return Ok((ptr::null(), ptr::null_mut()));
+    };
+    Ok((
+        p.doc.0 as usize as *const PgNode,
+        keys_to_pg_list(&p.keys)? as usize as *mut PgNode,
+    ))
+}
+pub fn json_qual(rel: *const PgNode, clause: *const PgNode) -> Result<*mut PgNode, SiftError> {
+    let Some((p, _)) = jq_run(3, 0, u64_p(rel), u64_p(clause))? else {
+        return Ok(ptr::null_mut());
+    };
+    let nodes = [
+        make_pg_int(if p.kind == 1 { JQ_EXISTS } else { JQ_TYPE })?,
+        make_pg_int(i64::from(p.att))?,
+        make_pg_string(&p.keys[0])?,
+        make_pg_int(i64::from(p.mask as i32))?,
+    ];
+    Ok(pg_node_list(&nodes, false)? as usize as *mut PgNode)
+}
+pub fn bind_json_column(
+    mode: u8,
+    rel: *const PgNode,
+    e: *const PgNode,
+    out: *mut CSiftAggCol,
+) -> Result<bool, SiftError> {
+    if let Some((_, col)) = jq_run(mode, 0, u64_p(rel), u64_p(e))? {
+        unsafe { *out = col };
+        return Ok(true);
     }
-    Ok(())
+    Ok(false)
 }
-pub fn json_member_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    if let Some((p, _)) = jq_run(u8::from(r.mode != 0), 0, 0, r.subject)? {
-        let snode = make_pg_string(&p.keys[0])? as usize as *mut PgNode;
-        r.out[0] = 1;
-        r.out[1] = p.doc.0;
-        r.out[2] = jsonb::jsonb_string_value(snode)?;
-    }
-    Ok(())
-}
-pub fn doc_chain_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    if let Some((p, _)) = jq_run(2, 0, 0, r.subject)? {
-        r.out[0] = p.doc.0;
-        r.out[1] = keys_to_pg_list(&p.keys)?;
-    }
-    Ok(())
-}
-pub fn json_qual_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    if let Some((p, _)) = jq_run(3, 0, r.subject, r.input)? {
-        let nodes = [
-            make_pg_int(if p.kind == 1 { JQ_EXISTS } else { JQ_TYPE })?,
-            make_pg_int(i64::from(p.att))?,
-            make_pg_string(&p.keys[0])?,
-            make_pg_int(i64::from(p.mask as i32))?,
-        ];
-        r.out[0] = pg_node_list(&nodes, false)?;
-    }
-    Ok(())
-}
-fn bind_json_column(mode: u8, r: &mut S1Io) -> Result<(), SiftError> {
-    if let Some((_, col)) = jq_run(mode, 0, r.subject, r.input)? {
-        unsafe { *(r.context as usize as *mut CSiftAggCol) = col };
-        r.out[0] = 1;
-    }
-    Ok(())
-}
-pub fn json_map_member_entry(r: &mut S1Io) -> Result<(), SiftError> {
+pub fn json_map_member(
+    rel: *const PgNode,
+    e: *const PgNode,
+    out: *mut CSiftAggCol,
+) -> Result<(bool, *mut PgNode), SiftError> {
     unsafe {
-        let fl = ((jsonb::features(r.subject)?.0 >> 32) & 3) as u8;
-        if let Some((p, col)) = jq_run(7, fl, r.subject, r.input)? {
+        let rel_u = u64_p(rel);
+        let fl = ((jsonb::features(rel_u)?.0 >> 32) & 3) as u8;
+        if let Some((p, col)) = jq_run(7, fl, rel_u, u64_p(e))? {
             let mut pl = keys_to_pg_list(&p.keys)? as usize as *mut PgNode;
             if p.kind == 4 {
                 let c = pg_make_const(INT8OID, p.num_val as u64, -1, 8, false, true, 0, false)?
                     as usize as *mut PgNode;
                 pl = ast::append(pl, c)?;
             }
-            *(r.context as usize as *mut CSiftAggCol) = col;
-            r.out[0] = 1;
-            r.out[1] = u64_p(pl);
+            *out = col;
+            return Ok((true, pl));
         }
     }
-    Ok(())
+    Ok((false, ptr::null_mut()))
 }
-pub fn json_vars_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    let (rel, e, mfn, marg) = (r.subject, r.input, r.context, r.target);
-    if e == 0 || !expr_has_jsonb(e)? {
-        r.out[0] = native_ast::copy(e as *const _)?;
-        return Ok(());
+pub fn json_vars(
+    rel: *const PgNode,
+    e: *const PgNode,
+    values: bool,
+    truth: bool,
+    member: *const PgNode,
+    arg: *mut PgNode,
+) -> Result<*mut PgNode, SiftError> {
+    let e_u = u64_p(e);
+    if e.is_null() || !expr_has_jsonb(e_u)? {
+        return Ok(native_ast::copy(e)? as usize as *mut PgNode);
     }
     let mut vs = VarsState {
-        rel,
-        values: (r.mode & 1) != 0,
-        truth: (r.mode & 2) != 0,
+        rel: u64_p(rel),
+        values,
+        truth,
         presence: false,
         guarded: false,
-        member_fn: mfn,
-        member_arg: marg,
+        member_fn: u64_p(member),
+        member_arg: u64_p(arg),
         unguarded_members: 0,
     };
-    let out = vars_step(e, &mut vs)?;
+    let out = vars_step(e_u, &mut vs)?;
     if vs.unguarded_members != 0 {
         let _ = ast::bms_free(vs.unguarded_members as usize as *mut PgNode)?;
     }
-    r.out[0] = out;
-    Ok(())
+    Ok(out as usize as *mut PgNode)
 }
-pub fn json_type_col_entry(r: &mut S1Io) -> Result<(), SiftError> {
+pub fn json_type_col(
+    rel: *const PgNode,
+    v: *const PgNode,
+    out_ptr: *mut CSiftAggCol,
+) -> Result<bool, SiftError> {
     unsafe {
-        let (rel, v, out_ptr) = (
-            r.subject,
-            r.input as usize as *mut PgNode,
-            r.context as usize as *mut PgNode,
-        );
-        let vatt = ((pg_fields::var_info(v.cast_const()) >> 16) & 0xffff) as i16 as i32;
-        let vt = pg_fields::var_type(v.cast_const()) as u32;
-        let sch = rel_leaves_schema(rel)?;
+        let vatt = ((pg_fields::var_info(v) >> 16) & 0xffff) as i16 as i32;
+        let vt = pg_fields::var_type(v) as u32;
+        let sch = rel_leaves_schema(u64_p(rel))?;
         let leaf = (vatt - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN;
         if !sch.is_null() && leaf >= 0 && leaf < (*sch).ncols {
             let att = i32::from((*(*sch).cols.add(leaf as usize)).attno);
@@ -510,7 +513,7 @@ pub fn json_type_col_entry(r: &mut S1Io) -> Result<(), SiftError> {
                     && vatt < SIFT_AGG_JPRES_VATT + SIFT_AGG_JVIRT_SPAN);
             let is_int =
                 vatt >= SIFT_AGG_JINT_VATT && vatt < SIFT_AGG_JINT_VATT + SIFT_AGG_JVIRT_SPAN;
-            *out_ptr.cast::<CSiftAggCol>() = CSiftAggCol {
+            *out_ptr = CSiftAggCol {
                 attno: att,
                 typid: vt,
                 scale: 0,
@@ -525,80 +528,75 @@ pub fn json_type_col_entry(r: &mut S1Io) -> Result<(), SiftError> {
                 derive: 0,
                 collid: 0,
             };
-            r.out[0] = 1;
+            return Ok(true);
         }
     }
-    Ok(())
+    Ok(false)
 }
-pub fn json_type_clash_entry(r: &mut S1Io) -> Result<(), SiftError> {
+pub fn json_type_clash(s: *const CSiftAggSpec) -> Result<bool, SiftError> {
     unsafe {
-        let s = &*(r.subject as usize as *const CSiftAggSpec);
+        let s = &*s;
         let (mut vatts, pgl) = (Vec::new(), (s.pgexpr).cast::<PgList>());
-        for i in 0..(pg_fields::length(pgl.cast_const()) as i64) {
-            let ints =
-                pg_fields::nth((pg_fields::nth(pgl.cast_const(), i)).cast(), 1).cast::<PgList>();
-            let ilen = pg_fields::length(ints.cast_const()) as i64;
-            let mut at = 1i64;
-            while at < ilen {
-                let va = ast::list_int(ints.cast(), at)? as i32;
+        for item in sift_pg_base::pg::ast::list_iter_ptr::<PgList>(pgl.cast()) {
+            let ints = pg_fields::nth(item.cast_const(), 1).cast::<PgList>();
+            for va in sift_pg_base::pg::ast::list_iter_int(ints.cast())
+                .skip(1)
+                .step_by(SIFT_AGG_PGX_INTS as usize)
+            {
                 if va >= SIFT_AGG_JLEAF_VATT {
                     vatts.push(va);
                 }
-                at += SIFT_AGG_PGX_INTS;
             }
         }
         let vql = (s.vqual).cast::<PgList>();
-        for i in 0..(pg_fields::length(vql.cast_const()) as i64) {
-            collect_vatt_tree(pg_fields::nth(vql.cast_const(), i), &mut vatts)?;
+        for q in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(vql.cast()) {
+            collect_vatt_tree(q, &mut vatts)?;
         }
-        r.out[0] = u64::from(jsonb_spec_type_clash(s, &vatts));
+        Ok(jsonb_spec_type_clash(s, &vatts))
     }
-    Ok(())
 }
-pub fn json_text_unambiguous_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    unsafe {
-        let p = r.subject as usize as *const c_char;
-        r.out[0] = u64::from(if p.is_null() {
-            false
-        } else {
-            jsonb_text_unambiguous(CStr::from_ptr(p).to_bytes())
-        });
+pub fn json_text_unambiguous(p: *const c_char) -> bool {
+    if p.is_null() {
+        false
+    } else {
+        jsonb_text_unambiguous(unsafe { CStr::from_ptr(p) }.to_bytes())
     }
-    Ok(())
 }
-pub fn json_text_qual_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    let (rel, op) = (r.subject, r.input as usize as *mut PgNode);
-    if let Some((p, _)) = jq_run(8, 0, rel, u64_p(op))? {
-        let coll = pg_fields::op_collation(op.cast_const());
-        let (_, _, index_v) = s1_special_vars()?;
-        let v = ast::make_var(
-            u64::from(index_v),
-            u64::from(TEXTOID),
-            coll,
-            i64::from(SIFT_AGG_JTEXT_VATT + p.leaf),
-            -1,
-        )?;
-        let rhs = native_ast::copy(p.aux.0 as *const _)? as usize as *mut PgNode;
-        let cp = native_ast::copy(op.cast_const())?;
-        r.out[0] = jsonb::set_opexpr_args(cp, ast::list2(v, rhs)?)?;
-    }
-    Ok(())
+pub fn json_text_qual(rel: *const PgNode, op: *const PgNode) -> Result<*mut PgNode, SiftError> {
+    let Some((p, _)) = jq_run(8, 0, u64_p(rel), u64_p(op))? else {
+        return Ok(ptr::null_mut());
+    };
+    let coll = pg_fields::op_collation(op);
+    let (_, _, index_v) = s1_special_vars()?;
+    let v = ast::make_var(
+        u64::from(index_v),
+        u64::from(TEXTOID),
+        coll,
+        i64::from(SIFT_AGG_JTEXT_VATT + p.leaf),
+        -1,
+    )?;
+    let rhs = native_ast::copy(p.aux.0 as *const _)? as usize as *mut PgNode;
+    let cp = native_ast::copy(op)?;
+    Ok(jsonb::set_opexpr_args(cp, ast::list2(v, rhs)?)? as usize as *mut PgNode)
 }
-pub fn json_append_scankeys_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    let (jsonqual, reloid, keys, nkeys_ptr) = (
-        r.subject as usize as *mut PgList,
-        r.input,
-        r.context as usize as *mut PgNode,
-        r.target as usize as *mut PgNode,
-    );
+pub fn json_append_scankeys(
+    jsonqual: *mut PgList,
+    reloid: u32,
+    is_table: bool,
+    keys: *mut PgNode,
+    nkeys_ptr: *mut c_int,
+) -> Result<(), SiftError> {
     if jsonqual.is_null() {
         return Ok(());
     }
-    let is_table = r.mode != 0;
-    let n = pg_fields::length(jsonqual.cast_const()) as i64;
-    for i in 0..n {
-        let q = pg_fields::nth(jsonqual.cast_const(), i);
-        let _ = jsonb::append_json_scan_key(q, reloid, u64::from(is_table), keys, nkeys_ptr)?;
+    for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(jsonqual.cast()) } {
+        let _ = jsonb::append_json_scan_key(
+            q,
+            u64::from(reloid),
+            u64::from(is_table),
+            keys,
+            nkeys_ptr.cast(),
+        )?;
     }
     Ok(())
 }
@@ -619,29 +617,9 @@ pub fn json_vars_mutate_entry(r: &mut S1Io) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn contains_quals_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = contains_quals(r.subject, r.input)?;
-    Ok(())
+pub fn json_presence(rel: *const PgNode, clause: *const PgNode) -> Result<c_int, SiftError> {
+    Ok(jq_run(4, 0, u64_p(rel), u64_p(clause))?.map_or(0, |(p, _)| p.vatt))
 }
-pub fn rel_leaves_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = u64_p(rel_leaves_schema(r.subject)?.cast_mut().cast::<c_void>());
-    Ok(())
-}
-pub fn expr_has_jsonb_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = u64::from(expr_has_jsonb(r.subject)?);
-    Ok(())
-}
-pub fn json_presence_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = jq_run(4, 0, r.subject, r.input)?.map_or(0, |(p, _)| p.vatt as i64 as u64);
-    Ok(())
-}
-pub fn values_exact_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = u64::from(jsonb::features(r.subject)?.1 != 0);
-    Ok(())
-}
-pub fn json_group_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    bind_json_column(5, r)
-}
-pub fn json_read_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    bind_json_column(6, r)
+pub fn values_exact(rel: *const PgNode) -> Result<bool, SiftError> {
+    Ok(jsonb::features(u64_p(rel))?.1 != 0)
 }

@@ -56,8 +56,11 @@ pub fn scope_compile_bin_band_rs(
             return Ok(true);
         }
         let one = pg_list_make1(c)?;
-        for i in 0..*nbands {
-            if backend::win_scope::band_equal(list_nth((*vals).cast(), i as i32), one)? {
+        for (i, v) in unsafe { list_iter_ptr::<sift_abi::PgNode>((*vals).cast()) }
+            .take(*nbands)
+            .enumerate()
+        {
+            if backend::win_scope::band_equal(v, one)? {
                 masks[i] |= eff;
                 return Ok(true);
             }

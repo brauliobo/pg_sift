@@ -3,13 +3,14 @@ use super::backend::query;
 use super::refuse::{arms_restore_rs, arms_save_rs};
 use super::rules_cte::cte_rewrite_rs;
 use super::{
-    PB_TAG_FROMEXPR as TAG_FROMEXPR, PB_TAG_JOINEXPR as TAG_JOINEXPR, list_len, list_nth, node_tag,
+    PB_TAG_FROMEXPR as TAG_FROMEXPR, PB_TAG_JOINEXPR as TAG_JOINEXPR, list_len, node_tag,
     pg_copy_object, pg_mcxt_delete,
 };
 use crate::plan::consts::{JOIN_INNER, JOIN_LEFT, RTE_CTE, RTE_SUBQUERY_WORD as RTE_SUBQUERY};
 use crate::plan::host::{invoke, pg};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_planner::{cte_alt_agg_ok, cte_alt_order_ok};
 const JOIN_RIGHT: u64 = 3;
 #[derive(Copy, Clone, Default, Debug)]
@@ -68,11 +69,11 @@ pub fn stmt_total_cost(stmt: *const sift_abi::PgNode) -> f64 {
     if stmt.is_null() {
         return 0.0;
     }
-    let psi = query::tail::pstmt_info(stmt.cast_mut());
+    let psi = query::tail::pstmt_info(stmt);
     if psi.plan.is_null() {
         return 0.0;
     }
-    let pi = query::tail::plan_info(psi.plan);
+    let pi = query::tail::plan_info(psi.plan.cast_const());
     pi.total
 }
 pub fn trial_reset_arms(
@@ -390,8 +391,8 @@ pub(super) fn resolve_values_rtes_rs(
     }
     let qi = query::query_info(q);
     let rtable = qi.rtable;
-    for idx in 0..list_len(rtable.cast()) {
-        let rte = list_nth(rtable.cast(), idx);
+    for (idx, rte) in unsafe { list_iter_ptr::<sift_abi::PgNode>(rtable.cast()) }.enumerate() {
+        let idx = idx as i32;
         let rti = query::rte_info(rte);
         let is_cand = (rti.kind == RTE_CTE && (rti.flags & 4) == 0)
             || (rti.kind == RTE_SUBQUERY && !rti.subquery.is_null());

@@ -19,6 +19,7 @@ use sift_abi::pg::{
 use sift_cost::card_real_pred_bound;
 use sift_cost::card_stats::CARD_MAX_PREDS;
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_ptr;
 const SCP_IS_NULL: c_int = 0;
 const SCP_IS_NOT_NULL: c_int = 1;
 const SCP_KEY_EXISTS: c_int = 2;
@@ -414,10 +415,9 @@ pub fn build_card_query(
     relid: u32,
     ix: *const sift_abi::HostIndexOptInfo,
 ) -> Result<CardQueryBuf, SiftError> {
-    let n = list_len(clauses.cast());
-    let mut out = CardQueryBuf::new(n.max(1) as usize);
-    for i in 0..n {
-        let ri = list_nth(clauses.cast(), i);
+    let iter = unsafe { list_iter_ptr::<sift_abi::PgNode>(clauses.cast()) };
+    let mut out = CardQueryBuf::new(iter.len().max(1));
+    for ri in iter {
         let rii = query::restrict_info(ri.cast());
         if !card_expr_pred(&mut out, rii.clause.cast(), relid, ix)? {
             out.rest = pg_lappend(out.rest, ri)?;

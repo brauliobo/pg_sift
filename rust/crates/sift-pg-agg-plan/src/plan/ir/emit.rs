@@ -5,8 +5,7 @@ use crate::plan::bridge::ast_helpers::sift_agg_query_has_or;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::support::{
-    aggref_fields, cur_mcxt, list_len, list_nth, node_kind, query_fields, range_table_fields,
-    target_entry_fields,
+    aggref_fields, cur_mcxt, node_kind, query_fields, range_table_fields, target_entry_fields,
 };
 pub use crate::plan::consts::{CMD_SELECT, CMD_UTILITY, RTE_RELATION_WORD as RTE_RELATION};
 use crate::plan::cte::exports::{
@@ -18,6 +17,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::zero::FromZeros;
 pub const SIFT_HOOK_PLANNER_TOP: u8 = 0;
 pub const SIFT_RANK_MIN_ROWS: f64 = 1024.0;
@@ -202,10 +202,8 @@ pub fn plan_kept_dimensions(
     }
 }
 pub fn single_plain_rel_rte(rtable: *const PgList) -> Option<(u32, bool)> {
-    let n = list_len(rtable.cast());
     let mut only: Option<(u32, bool)> = None;
-    for i in 0..n {
-        let rte = list_nth(rtable.cast(), i);
+    for rte in unsafe { list_iter_ptr::<sift_abi::PgNode>(rtable.cast()) } {
         let mut ri = [0u64; 7];
         let _ = range_table_fields(rte, ri.as_mut_ptr().cast());
         if (ri[2] & 32) != 0 {
@@ -219,10 +217,9 @@ pub fn single_plain_rel_rte(rtable: *const PgList) -> Option<(u32, bool)> {
     only
 }
 pub fn query_has_lateral_rte(rtable: *const PgList) -> bool {
-    let n = list_len(rtable.cast());
-    for i in 0..n {
+    for rte in unsafe { list_iter_ptr::<sift_abi::PgNode>(rtable.cast()) } {
         let mut ri = [0u64; 7];
-        let _ = range_table_fields(list_nth(rtable.cast(), i), ri.as_mut_ptr().cast());
+        let _ = range_table_fields(rte, ri.as_mut_ptr().cast());
         if (ri[2] & 1) != 0 {
             return true;
         }
@@ -230,10 +227,9 @@ pub fn query_has_lateral_rte(rtable: *const PgList) -> bool {
     false
 }
 pub fn tlist_has_func_expr(tlist: *const PgList) -> bool {
-    let n = list_len(tlist.cast());
-    for i in 0..n {
+    for te in unsafe { list_iter_ptr::<sift_abi::PgNode>(tlist.cast()) } {
         let mut ti = [ptr::null_mut::<c_void>(); 5];
-        let _ = target_entry_fields(list_nth(tlist.cast(), i), ti.as_mut_ptr().cast());
+        let _ = target_entry_fields(te, ti.as_mut_ptr().cast());
         let k = node_kind(ti[0].cast_const().cast());
         if !matches!(k, 1 | 2 | 9) {
             return true;
@@ -265,13 +261,9 @@ pub fn plan_statement_impl(
                 if !has_sec {
                     let mut may_factor = false;
                     if (fl & 1024) != 0 {
-                        let n = list_len(tlist.cast());
-                        'outer: for i in 0..n {
+                        'outer: for te in list_iter_ptr::<sift_abi::PgNode>(tlist.cast()) {
                             let mut ti = [ptr::null_mut::<c_void>(); 5];
-                            let _ = target_entry_fields(
-                                list_nth(tlist.cast(), i),
-                                ti.as_mut_ptr().cast(),
-                            );
+                            let _ = target_entry_fields(te, ti.as_mut_ptr().cast());
                             let expr = ti[0].cast_const();
                             let k = node_kind(expr.cast());
                             if k == 9 {
@@ -282,13 +274,9 @@ pub fn plan_statement_impl(
                                     break;
                                 }
                                 let aargs = ai[1].cast_const();
-                                let na = list_len(aargs.cast());
-                                for j in 0..na {
+                                for aarg in list_iter_ptr::<sift_abi::PgNode>(aargs.cast()) {
                                     let mut ati = [ptr::null_mut::<c_void>(); 5];
-                                    let _ = target_entry_fields(
-                                        list_nth(aargs.cast(), j),
-                                        ati.as_mut_ptr().cast(),
-                                    );
+                                    let _ = target_entry_fields(aarg, ati.as_mut_ptr().cast());
                                     if node_kind(ati[0].cast_const().cast()) == 4 {
                                         may_factor = true;
                                         break 'outer;

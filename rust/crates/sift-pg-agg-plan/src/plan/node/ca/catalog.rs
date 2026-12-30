@@ -1,29 +1,34 @@
 use super::*;
-request!(
-    Numeric {
-        arg0: Ptr,
-        index0: i32,
-        value0: u64,
-        oid0: u32,
-        oid1: u32,
-        oid2: u32,
-        oid3: u32
-    } | a,
-    err | sift_ca_numeric(
-        a.arg0.cast(),
-        a.index0,
-        &raw mut a.value0,
-        a.oid0,
-        a.oid1,
-        a.oid2,
-        a.oid3,
-        err
-    )
-);
-request!(
-    RawSize { value0: u64 } | a,
-    err | sift_ca_raw_size(&raw mut a.value0, err)
-);
+pub fn numeric_datum(
+    digits: *const u16,
+    len: i32,
+    weight: u32,
+    sign: u32,
+    scale: u32,
+) -> Result<u64, SiftError> {
+    let mut val = 0u64;
+    unsafe {
+        sift_pg_base::host_result!(sift_ca_numeric(
+            digits.cast_mut().cast(),
+            len,
+            &raw mut val,
+            len as u32,
+            weight,
+            sign,
+            scale
+        ))?;
+    }
+    Ok(val)
+}
+pub fn raw_size(mut val: u64) -> Result<u64, SiftError> {
+    unsafe { sift_pg_base::host_result!(sift_ca_raw_size(&raw mut val))? };
+    Ok(val)
+}
+pub fn detoast_text(val: u64) -> Result<(Ptr, u32), SiftError> {
+    let (mut ptr, mut len) = (core::ptr::null_mut(), 0u32);
+    unsafe { sift_pg_base::host_result!(sift_ca_text(&raw mut ptr, val, &raw mut len))? };
+    Ok((ptr, len))
+}
 request!(
     ImageHash {
         flag0: bool,
@@ -41,14 +46,6 @@ request!(
         value1: u64
     } | a,
     err | sift_ca_image_eq(a.flag0, a.index0, &raw mut a.value0, a.value1, err)
-);
-request!(
-    Text {
-        arg0: Ptr,
-        value0: u64,
-        oid0: u32
-    } | a,
-    err | sift_ca_text((&raw mut a.arg0).cast(), a.value0, &raw mut a.oid0, err)
 );
 request!(
     Serialize {

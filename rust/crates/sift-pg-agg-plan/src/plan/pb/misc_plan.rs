@@ -44,7 +44,7 @@ pub fn plan_top_arm_used_rs(p: *const sift_abi::PgNode, arm: u32) -> bool {
         return false;
     }
     let tag = node_tag(p);
-    let pi = query::tail::plan_info(p.cast_mut());
+    let pi = query::tail::plan_info(p);
     let lefttree = pi.left;
     let kids: *mut sift_abi::PgNode = if tag == TAG_CUSTOM_SCAN {
         if plan_arm_rs(p) == arm {
@@ -56,7 +56,7 @@ pub fn plan_top_arm_used_rs(p: *const sift_abi::PgNode, arm: u32) -> bool {
         if !is_scope_scan_rs(p) {
             return false;
         }
-        let pe = query::tail::plan_extra(p.cast_mut());
+        let pe = query::tail::plan_extra(p);
         pe.children
     } else {
         match tag {
@@ -64,7 +64,7 @@ pub fn plan_top_arm_used_rs(p: *const sift_abi::PgNode, arm: u32) -> bool {
             | TAG_WINDOWAGG | TAG_PROJECTSET | TAG_UNIQUE | TAG_MATERIAL | TAG_GATHER
             | TAG_GATHER_MERGE => return plan_top_arm_used_rs(lefttree, arm),
             TAG_APPEND | TAG_MERGE_APPEND => {
-                let pe = query::tail::plan_extra(p.cast_mut());
+                let pe = query::tail::plan_extra(p);
                 pe.children
             }
             _ => return false,
@@ -129,7 +129,7 @@ fn collect_derived_node(
         return Ok(());
     }
     let tag = node_tag(plan);
-    let pi = query::tail::plan_info(plan.cast_mut());
+    let pi = query::tail::plan_info(plan);
     let (lefttree, righttree, init_plan) = (pi.left, pi.right, pi.init_plan);
     let mut kids: *mut sift_abi::PgNode = ptr::null_mut();
     if tag == TAG_CUSTOM_SCAN {
@@ -138,17 +138,17 @@ fn collect_derived_node(
         drop(_old_mcxt);
         let _ = pg_mcxt_reset(scratch);
         res?;
-        let pe = query::tail::plan_extra(plan.cast_mut());
+        let pe = query::tail::plan_extra(plan);
         kids = pe.children;
     } else if tag == TAG_SUBQUERY_SCAN {
-        let pe = query::tail::plan_extra(plan.cast_mut());
+        let pe = query::tail::plan_extra(plan);
         collect_derived_node(pe.children, subplans, scratch, oids, ams)?;
     } else if tag == TAG_APPEND
         || tag == TAG_MERGE_APPEND
         || tag == TAG_BITMAP_AND
         || tag == TAG_BITMAP_OR
     {
-        let pe = query::tail::plan_extra(plan.cast_mut());
+        let pe = query::tail::plan_extra(plan);
         kids = pe.children;
     }
     for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((kids).cast()) } {
@@ -180,7 +180,7 @@ pub fn stmt_collect_derived_rs(
     )?;
     let mut oids = Vec::new();
     let mut ams = Vec::new();
-    let psi = query::tail::pstmt_info(ps.cast_mut());
+    let psi = query::tail::pstmt_info(ps);
     let plan_tree = psi.plan;
     let subplans = psi.subplans;
     let res = (|| -> Result<(), SiftError> {

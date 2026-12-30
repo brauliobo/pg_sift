@@ -33,15 +33,13 @@ fn reorder_and_cluster(
         AFILT_W_IO_WARM
     };
     let mut a = 0usize;
-    while a < n {
-        let b = (seg_end[a] as usize).min(n);
+    while let Some(&end) = seg_end[..n].get(a) {
+        let b = (end as usize).min(n);
         for j in (a + 1)..b {
-            let mut k = j;
-            while k > a {
+            for k in (a + 1..=j).rev() {
                 if slot_rank(st, order, k, w_io) < slot_rank(st, order, k - 1, w_io) * hysteresis {
                     order.swap(k, k - 1);
                     *reorders += 1;
-                    k -= 1;
                 } else {
                     break;
                 }
@@ -193,13 +191,16 @@ pub unsafe fn sift_afilt_reset(
             bufs.order[i] = i as i32;
         }
         let mut i = 0usize;
-        while i < n {
-            let mut j = i + 1;
-            if bufs.st[i].barrier_group == 0 {
-                while j < n && bufs.st[j].barrier_group == 0 {
-                    j += 1;
-                }
-            }
+        while let Some(first) = bufs.st[..n].get(i) {
+            let j = if first.barrier_group == 0 {
+                i + 1
+                    + bufs.st[i + 1..n]
+                        .iter()
+                        .take_while(|s| s.barrier_group == 0)
+                        .count()
+            } else {
+                i + 1
+            };
             bufs.seg_start[i..j].fill(i as i32);
             bufs.seg_end[i..j].fill(j as i32);
             i = j;

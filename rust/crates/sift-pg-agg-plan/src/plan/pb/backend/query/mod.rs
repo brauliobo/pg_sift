@@ -2,7 +2,6 @@
 pub mod node_fields;
 #[cfg(feature = "host-pg")]
 pub mod tail;
-use super::u2p;
 use crate::hooks::sift_cache_used_in_xact;
 use crate::plan::cost::model::SiftRsPbCostParams;
 use crate::plan::host::client::fd_ptr;

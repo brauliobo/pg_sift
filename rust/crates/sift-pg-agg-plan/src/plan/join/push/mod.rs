@@ -98,11 +98,8 @@ fn class_vars(ec: *mut sift_abi::PgNode, j: &mut PushJoin) -> Result<bool, SiftE
     if has_volatile || list_len(members.cast())? != 2 {
         return Ok(false);
     }
-    let nsrc = list_len(sources.cast())?;
-    for i in 0..nsrc {
-        let ri = list_nth(sources.cast(), i)?.cast::<c_void>();
-        let clause =
-            join_host::structs::restriction(ri.cast(), 0)?[0] as usize as *mut sift_abi::PgNode;
+    for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(sources.cast()) } {
+        let clause = join_host::structs::restriction(ri, 0)?[0] as usize as *mut sift_abi::PgNode;
         if pg_node_tag(clause)? != 4 {
             return Ok(false);
         }
@@ -142,12 +139,11 @@ fn find_join(root: *mut sift_abi::PgNode, j: &mut PushJoin) -> Result<bool, Sift
     };
     j.semi = !j.semi_rhs.is_null();
     let mut joining = ptr::null_mut();
-    let nec = list_len(eq_classes.cast())?;
-    for i in 0..nec {
-        let ec = list_nth(eq_classes.cast(), i)?.cast::<c_void>();
-        let eci = join_host::structs::equivalence(ec.cast())?;
+    for ec in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(eq_classes.cast()) }
+    {
+        let eci = join_host::structs::equivalence(ec)?;
         let has_const = (eci[0] & 1) != 0;
-        let ec_relids = join_host::equivalenceclass_ec_relids(ec.cast())?;
+        let ec_relids = join_host::equivalenceclass_ec_relids(ec)?;
         if !has_const
             && bms_is_member(ec_relids.cast(), fact_relid)?
             && bms_is_member(ec_relids.cast(), dim_relid)?
@@ -627,13 +623,11 @@ pub fn charge_probes(
         return Ok(());
     }
     let pathlist = join_host::structs::relation_paths(out)?[0] as usize as *mut sift_abi::PgNode;
-    let np = list_len(pathlist.cast())?;
     let fact_allvis = f64::from_bits(join_host::structs::relation_partitions(fact, 0)?[2]);
     let gucs = pg_cost_gucs()?;
-    for i in 0..np {
-        let p = list_nth(pathlist.cast(), i)?.cast::<c_void>();
+    for p in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(pathlist.cast()) } {
         let mut loops = 1.0;
-        let probe = fact_probe(p.cast(), fact, &mut loops)?;
+        let probe = fact_probe(p, fact, &mut loops)?;
         if probe.is_null() {
             continue;
         }
@@ -742,16 +736,14 @@ fn fact_rinfos_may_raise(
     root: *mut sift_abi::PgNode,
     rinfos: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let n = list_len(rinfos.cast())?;
     let mut ctx = StripNowCtx {
         hdr: ExprCbHeader {
             step: cb_mutate_strip_safe_now,
         },
         root: root.cast(),
     };
-    for i in 0..n {
-        let ri = list_nth(rinfos.cast(), i)?.cast::<c_void>();
-        let r48 = join_host::structs::restriction(ri.cast(), 0)?;
+    for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(rinfos.cast()) } {
+        let r48 = join_host::structs::restriction(ri, 0)?;
         let pseudoconst = ((r48[1] >> 3) & 1) != 0;
         if pseudoconst {
             continue;
@@ -886,15 +878,10 @@ pub(crate) fn join_push_paths_impl(
         }
         add_push_path(r.cast(), &j, orel.cast(), ex.cast(), ptr::null_mut())?;
         let ixs = join_host::structs::relation_subquery(fact)?[2] as usize as *mut sift_abi::PgNode;
-        let nix = list_len(ixs.cast())?;
-        for i in 0..nix {
-            add_push_path(
-                r.cast(),
-                &j,
-                orel.cast(),
-                ex.cast(),
-                list_nth(ixs.cast(), i)?,
-            )?;
+        for ix in unsafe {
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::HostIndexOptInfo>(ixs.cast())
+        } {
+            add_push_path(r.cast(), &j, orel.cast(), ex.cast(), ix)?;
         }
     }
     Ok(())

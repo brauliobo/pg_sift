@@ -89,12 +89,11 @@ pub unsafe extern "C" fn sift_agg_bind_params(
             spec.text_queries = bind_param_node_res(spec.text_queries.cast(), params)?.cast();
             spec.topk_count = bind_param_node_res(spec.topk_count.cast(), params)?.cast();
             spec.skip = bind_param_node_res(spec.skip.cast(), params)?.cast();
-            let npg = pg_list_len(spec.pgexpr.cast())?;
             let mut pgexpr = ptr::null_mut();
-            for i in 0..npg {
-                let item = pg_list_nth(spec.pgexpr.cast(), i)?;
-                let e0 = bind_param_node_res(pg_list_nth(item.cast(), 0)?, params)?;
-                let e1 = pg_list_nth(item.cast(), 1)?;
+            for item in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(spec.pgexpr.cast())
+            {
+                let e0 = bind_param_node_res(pg_list_nth(item, 0)?, params)?;
+                let e1 = pg_list_nth(item, 1)?;
                 let pair = pg_list_make2(e0, e1)?;
                 pgexpr = pg_lappend(pgexpr, pair.cast())?.cast();
             }

@@ -5,9 +5,9 @@ use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::shells::CSiftAggXElem;
 use crate::plan::bridge::support::{BinaryOperator, binary_operator};
 use crate::plan::bridge::support::{
-    agg_plan_seed_fields, const_fields, func_expr_fields, list_len, list_nth, list_nth_oid,
-    node_kind, restrict_clause, sift_agg_class, sift_agg_key_bin, sift_f4_datum_wide,
-    sift_strip_relabel_const, string_value, strip_relabel_node, var_fields,
+    agg_plan_seed_fields, const_fields, func_expr_fields, node_kind, restrict_clause,
+    sift_agg_class, sift_agg_key_bin, sift_f4_datum_wide, sift_strip_relabel_const, string_value,
+    strip_relabel_node, var_fields,
 };
 use crate::plan::qual::scan_keys::*;
 use crate::plan::qual::time_bounds::{
@@ -332,10 +332,9 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
         if vars.is_null() {
             return Ok(());
         }
-        let n = list_len(vars.cast());
         let mut first = (0u32, 0i16, 0u32);
-        for idx in 0..n {
-            let node = list_nth(vars.cast(), idx);
+        for node in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(vars.cast()) }
+        {
             if node_kind(node) != 1 {
                 ref_var = ptr::null();
                 break;
@@ -431,19 +430,23 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
                 return Ok(());
             }
             if kind == 2 {
-                let n = list_len(r.names.cast());
-                for c in 0..n {
-                    let t = list_nth_oid(r.types, c);
+                let mut ncols = 0;
+                for (c, (t, snode)) in sift_pg_base::pg::ast::list_iter_oid(r.types.cast())
+                    .zip(sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
+                        r.names.cast(),
+                    ))
+                    .enumerate()
+                {
                     if !sift_agg_table_elem_type(t) {
                         return Ok(());
                     }
-                    xe.col_leaf[c as usize] = -1;
-                    xe.col_type[c as usize] = t;
-                    let snode = list_nth(r.names.cast(), c);
+                    xe.col_leaf[c] = -1;
+                    xe.col_type[c] = t;
                     let sptr = string_value(snode) as usize as *mut sift_abi::PgNode;
                     *names = planner::lappend_str((*names).cast(), sptr.cast())?.cast();
+                    ncols = (c + 1) as i32;
                 }
-                xe.ncols = n;
+                xe.ncols = ncols;
                 ok = true;
                 return Ok(());
             }

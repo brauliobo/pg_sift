@@ -175,37 +175,36 @@ pub unsafe extern "C" fn vx_ext_cast_to_datum(
                             have_nan = true;
                         }
                         out[row] = nan_d;
-                    } else if from == SVEC_I32 {
-                        let v = *(*a).data.cast::<i32>().add(row);
-                        let st = sift_row_int4(bcx.cast(), v, &mut out[row], &mut host_err, eb);
-                        if st != SiftStatus::Ok {
-                            return st;
-                        }
-                    } else if from == SVEC_I64 {
-                        let v = *(*a).data.cast::<i64>().add(row);
-                        let st = sift_row_int8(bcx.cast(), v, &mut out[row], &mut host_err, eb);
-                        if st != SiftStatus::Ok {
-                            return st;
-                        }
                     } else {
-                        let w128 = if from == SVEC_NUM64 {
+                        let st = if from == SVEC_I32 {
+                            let v = *(*a).data.cast::<i32>().add(row);
+                            sift_row_int4(bcx.cast(), v, &mut out[row], &mut host_err, eb)
+                        } else if from == SVEC_I64 {
                             let v = *(*a).data.cast::<i64>().add(row);
-                            SiftW128C {
-                                lo: v as u64,
-                                hi: if v < 0 { -1 } else { 0 },
-                            }
+                            sift_row_int8(bcx.cast(), v, &mut out[row], &mut host_err, eb)
                         } else {
-                            let v = *(*a).data.cast::<CSiftI128>().add(row);
-                            SiftW128C { lo: v.lo, hi: v.hi }
+                            let w128 = if from == SVEC_NUM64 {
+                                let v = *(*a).data.cast::<i64>().add(row);
+                                SiftW128C {
+                                    lo: v as u64,
+                                    hi: if v < 0 { -1 } else { 0 },
+                                }
+                            } else {
+                                let v = *(*a).data.cast::<CSiftI128>().add(row);
+                                SiftW128C { lo: v.lo, hi: v.hi }
+                            };
+                            sift_col_w128_to_decimal(w128, scale_from, text.as_mut_ptr().cast());
+                            sift_row_parse(
+                                bcx.cast(),
+                                text.as_ptr().cast(),
+                                &mut out[row],
+                                &mut host_err,
+                                eb,
+                            )
                         };
-                        sift_col_w128_to_decimal(w128, scale_from, text.as_mut_ptr().cast());
-                        sift_pg_base::try_status!(sift_row_parse(
-                            bcx.cast(),
-                            text.as_ptr().cast(),
-                            &mut out[row],
-                            &mut host_err,
-                            eb,
-                        ));
+                        if st != SiftStatus::Ok {
+                            return st;
+                        }
                     }
                 }
             }
@@ -244,13 +243,10 @@ pub unsafe extern "C" fn vx_ext_cmp_numeric(
                     let bit = rows.trailing_zeros() as usize;
                     rows &= rows - 1;
                     let (row, mut order) = (64 * w + bit, 0);
-                    sift_pg_base::try_status!(sift_row_numeric_cmp(
-                        l[row],
-                        r[row],
-                        &mut order,
-                        &mut host_err,
-                        eb
-                    ));
+                    let st = sift_row_numeric_cmp(l[row], r[row], &mut order, &mut host_err, eb);
+                    if st != SiftStatus::Ok {
+                        return st;
+                    }
                     out_s[w] |= u64::from(cmp_op_holds(cmp, order)) << bit;
                 }
             }

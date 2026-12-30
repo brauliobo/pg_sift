@@ -14,6 +14,7 @@ use super::{
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_planner::cte_lateral_beats;
 const CTE_COST_FUZZ: f64 = 1.01;
 const CTE_PROPAGATE_SINGLE: u32 = 1 << 0;
@@ -87,7 +88,10 @@ pub(super) fn plan_cte_alt_rs(
     let _cx_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let (alt, fences) = prepare_fences(alt_orig, w)?;
     let mut plain = unsafe { *plain_out };
-    let mut trial = sift_pg_base::req!(CteTrial; cx);
+    let mut trial = CteTrial {
+        cx,
+        ..Default::default()
+    };
     let wi = backend::cte_gsets::cte_dependencies::walk_flags(w);
     let union_collapsed = (wi.flags & 1) != 0;
     let full_join_order = (wi.flags & 4) != 0;
@@ -288,7 +292,10 @@ pub(super) fn plan_dim_alt_rs(
     plain_out: *mut *mut PgNode,
     plain_cx: *mut *mut sift_abi::HostMemCtx,
 ) -> Result<*mut PgNode, SiftError> {
-    let mut trial = sift_pg_base::req!(CteTrial; cx);
+    let mut trial = CteTrial {
+        cx,
+        ..Default::default()
+    };
     let mut pcx: *mut sift_abi::HostMemCtx = ptr::null_mut();
     let caller = unsafe { sift_pg_base::pg::mcxt_current() };
     let _trial_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(trial.cx) };
@@ -432,7 +439,10 @@ pub(super) fn plan_lateral_share_alt_rs(
     best_cx: *mut sift_abi::HostMemCtx,
     mut plain: *const PgNode,
 ) -> Result<*mut PgNode, SiftError> {
-    let mut trial = sift_pg_base::req!(CteTrial; cx: lcx);
+    let mut trial = CteTrial {
+        cx: lcx,
+        ..Default::default()
+    };
     let _trial_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(trial.cx) };
     let plain_q = if plain.is_null() && !join_origins.is_null() {
         pg_copy_object(lat.cast())?
@@ -504,13 +514,13 @@ fn query_matches_union_buckets_shape(q: *mut PgNode) -> bool {
     {
         return false;
     }
-    let nrtes = list_len(qi.rtable.cast());
-    if nrtes < 2 {
+    let rtes = unsafe { list_iter_ptr::<PgNode>(qi.rtable.cast()) };
+    if rtes.len() < 2 {
         return false;
     }
     let mut sub_arm_found = false;
-    for i in 0..nrtes {
-        let rti = query::rte_info(list_nth(qi.rtable.cast(), i));
+    for rte in rtes {
+        let rti = query::rte_info(rte);
         if rti.kind != RTE_SUBQUERY || rti.subquery.is_null() {
             return false;
         }
@@ -553,7 +563,10 @@ pub(super) fn plan_union_buckets_alt_rs(
         return Ok(ptr::null_mut());
     }
     let cx = backend::cte_gsets::named_context(caller, "sift union buckets plan")?;
-    let mut trial = sift_pg_base::req!(CteTrial; cx);
+    let mut trial = CteTrial {
+        cx,
+        ..Default::default()
+    };
     let (alt, ok, max_arms) = {
         let _trial_guard = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(trial.cx) };
         let alt = pg_copy_object(pp.parse.cast())?;

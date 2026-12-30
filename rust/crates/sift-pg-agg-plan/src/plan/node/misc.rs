@@ -156,8 +156,11 @@ pub unsafe extern "C" fn sift_agg_window_finish_tlist(
                     native_ast::window_args(expr as *const _) as usize as *const sift_abi::PgNode;
                 let mut a_args = ptr::null_mut();
                 let mut a_types = ptr::null_mut();
-                for j in 0..pg_list_len(wargs.cast())? {
-                    let arg = pg_list_nth(wargs.cast(), j)?;
+                for (j, arg) in unsafe {
+                    sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(wargs.cast())
+                }
+                .enumerate()
+                {
                     let mut ta = ca::Entry::default();
 
                     ta.index1 = (j + 1) as i32;
@@ -228,9 +231,12 @@ pub fn exec_begin_res(
         (*x).heap_qual = qa.arg5.cast();
         (*x).item = items.cast();
     }
-    for i in 0..nitems {
-        let item = pg_list_nth(spec.pgexpr.cast(), i)?;
-        let e0 = pg_list_nth(item.cast(), 0)?;
+    for (i, item) in
+        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(spec.pgexpr.cast()) }
+            .take(nitems)
+            .enumerate()
+    {
+        let e0 = pg_list_nth(item, 0)?;
         if super::direct::pgexpr_exec(e0)? {
             let oa = sift_pg_base::req!(ca::Expression; arg0: spec_ptr.cast(), arg1: cx, arg2: ps, index0: i as i32).run()?;
             unsafe { *items.add(i) = oa.arg3 };
@@ -238,10 +244,11 @@ pub fn exec_begin_res(
     }
     if !spec.ext.is_null() {
         let jexpr = unsafe { (*spec.ext).jexpr };
-        let nj = pg_list_len(jexpr.cast())?;
+        let j_iter =
+            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(jexpr.cast()) };
+        let nj = j_iter.len();
         let mut joined: *mut *mut sift_abi::PgNode = ptr::null_mut();
-        for i in 0..nj {
-            let e = pg_list_nth(jexpr.cast(), i)?;
+        for (i, e) in j_iter.enumerate() {
             if super::direct::pgexpr_exec(e)? {
                 if joined.is_null() {
                     joined =

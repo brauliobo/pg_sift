@@ -1,6 +1,6 @@
 use super::{
-    SAGG_COUNT_ROWS, SAGG_SRC_ATTR, cstring_lossy, pg_lappend, pg_list_len, pg_list_nth,
-    pg_list_nth_int, pg_strdup_cx, rs_out, rs_void,
+    SAGG_COUNT_ROWS, SAGG_SRC_ATTR, cstring_lossy, pg_lappend, pg_list_len, pg_list_nth_int,
+    pg_strdup_cx, rs_out, rs_void,
 };
 use crate::abi::consts::RTE_SUBQUERY;
 use crate::guard::opt_slice;
@@ -44,11 +44,7 @@ pub fn explain_text(
 ) -> Result<(), SiftError> {
     let p = cstring_lossy(prop);
     let v = cstring_lossy(val);
-    super::direct::explain_text(
-        es.cast(),
-        p.as_ptr().cast_mut().cast(),
-        v.as_ptr().cast_mut().cast(),
-    )
+    super::direct::explain_text(es.cast(), p.as_ptr(), v.as_ptr())
 }
 fn explain_int(
     es: *mut sift_abi::PgExplainState,
@@ -76,9 +72,8 @@ pub fn explain_uint(
     let u = unit.map(cstring_lossy);
     super::direct::explain_uint(
         es.cast(),
-        p.as_ptr().cast_mut().cast(),
-        u.as_ref()
-            .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast()),
+        p.as_ptr(),
+        u.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
         val,
     )
 }
@@ -89,7 +84,7 @@ pub fn explain_list(
     nested: bool,
 ) -> Result<(), SiftError> {
     let p = cstring_lossy(prop);
-    super::direct::explain_list(es.cast(), p.as_ptr().cast_mut().cast(), list.cast(), nested)
+    super::direct::explain_list(es.cast(), p.as_ptr(), list.cast(), nested)
 }
 pub fn emit_explain_ops(
     es: *mut sift_abi::PgExplainState,
@@ -99,21 +94,11 @@ pub fn emit_explain_ops(
         match op {
             ExplainOp::OpenGroup { label, labeled } => {
                 let l = cstring_lossy(label);
-                super::direct::explain_group(
-                    es.cast(),
-                    l.as_ptr().cast_mut().cast(),
-                    *labeled,
-                    false,
-                )?;
+                super::direct::explain_group(es.cast(), l.as_ptr(), *labeled, false)?;
             }
             ExplainOp::CloseGroup { label, labeled } => {
                 let l = cstring_lossy(label);
-                super::direct::explain_group(
-                    es.cast(),
-                    l.as_ptr().cast_mut().cast(),
-                    *labeled,
-                    true,
-                )?;
+                super::direct::explain_group(es.cast(), l.as_ptr(), *labeled, true)?;
             }
             ExplainOp::PropText { prop, val } => explain_text(es, prop, val)?,
             ExplainOp::PropInt { prop, unit, val } => explain_int(es, prop, unit.as_deref(), *val)?,
@@ -130,9 +115,8 @@ pub fn emit_explain_ops(
                 let u = unit.as_deref().map(cstring_lossy);
                 super::direct::explain_float(
                     es.cast(),
-                    p.as_ptr().cast_mut().cast(),
-                    u.as_ref()
-                        .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast()),
+                    p.as_ptr(),
+                    u.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
                     *val,
                     *ndigits,
                 )?;
@@ -324,21 +308,22 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
             if spec.text_indexoid != 0 {
                 let ra = sift_pg_base::req!(ca::Column; oid0: 1, oid1: spec.text_indexoid).run()?;
                 let idx = cstr_owned(ra.arg0.cast::<c_char>());
-                let narms = pg_list_len(spec.text_queries.cast())?;
-                let nested = narms > 1;
+                let arms = sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(
+                    spec.text_queries.cast(),
+                );
+                let nested = arms.len() > 1;
                 let mut sb = String::new();
-                for i in 0..narms {
-                    let arm = pg_list_nth(spec.text_queries.cast(), i)?;
-                    let nq = pg_list_len(arm.cast())?;
-                    let paren = nested && nq > 1;
+                for arm in arms {
+                    let qs_iter =
+                        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(arm.cast());
+                    let paren = nested && qs_iter.len() > 1;
                     if !sb.is_empty() {
                         sb.push_str(" OR ");
                     }
                     if paren {
                         sb.push('(');
                     }
-                    for j in 0..nq {
-                        let q = pg_list_nth(arm.cast(), j)?;
+                    for (j, q) in qs_iter.enumerate() {
                         if j > 0 {
                             sb.push_str(" AND ");
                         }
@@ -414,8 +399,9 @@ pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
         let custom_ps = ca.children;
         let ndims = (ext.ndims.max(0) as usize).min(ext.dim.len());
         let (mut names, mut first_rows) = (ptr::null_mut(), 0i64);
-        for (d, dim) in ext.dim.iter().take(ndims).enumerate() {
-            let child = pg_list_nth(custom_ps.cast(), d)?;
+        for (dim, child) in ext.dim.iter().take(ndims).zip(unsafe {
+            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(custom_ps.cast())
+        }) {
             names = dimension_names(child, dim.mode, es, names)?;
             if dim.first_row {
                 first_rows += 1;
@@ -427,8 +413,9 @@ pub unsafe extern "C" fn sift_agg_explain_lookup_joins(
         let (is_text, verbose, analyze, _) = explain_meta(es)?;
         if analyze {
             let (mut read, mut loaded, mut index_scans, mut probes) = (0u64, 0u64, 0u64, 0u64);
-            for (d, dim) in ext.dim.iter().take(ndims).enumerate() {
-                let child = pg_list_nth(custom_ps.cast(), d)?;
+            for (dim, child) in ext.dim.iter().take(ndims).zip(unsafe {
+                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(custom_ps.cast())
+            }) {
                 let ra = snapshot::lookup_reads(child)?;
                 read += ra.read;
                 loaded += ra.loaded;
@@ -467,39 +454,29 @@ fn explain_grouping_res(
             return Ok(());
         }
         let (is_text, _, _, _) = explain_meta(es)?;
-        let nk = pg_list_len(keys)?;
         let nsets = spec.nsets.max(0) as usize;
         if is_text {
-            let mut kstrs = Vec::with_capacity(nk);
-            for i in 0..nk {
-                kstrs.push(cstr_owned(pg_list_nth(keys, i)?.cast::<c_char>()));
-            }
+            let kstrs: Vec<String> = sift_pg_base::pg::ast::list_iter_ptr::<c_char>(keys.cast())
+                .map(|p| cstr_owned(p))
+                .collect();
             let krefs: Vec<&str> = kstrs.iter().map(String::as_str).collect();
             let masks = opt_slice(spec.set_mask, nsets);
             let txt = format_grouping_sets_text(&krefs, masks);
             return explain_text(es, "Grouping Sets", &txt);
         }
-        super::direct::explain_group(
-            es.cast(),
-            c"Grouping Sets".as_ptr().cast_mut().cast(),
-            false,
-            false,
-        )?;
+        super::direct::explain_group(es.cast(), c"Grouping Sets".as_ptr(), false, false)?;
         for &mask in opt_slice(spec.set_mask, nsets) {
             let mut set = ptr::null_mut();
-            for j in 0..nk {
+            for (j, key) in
+                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(keys.cast()).enumerate()
+            {
                 if (mask & (1u32 << j)) != 0 {
-                    set = pg_lappend(set, pg_list_nth(keys, j)?)?.cast();
+                    set = pg_lappend(set, key)?.cast();
                 }
             }
             explain_list(es, "Grouping Set", set, true)?;
         }
-        super::direct::explain_group(
-            es.cast(),
-            c"Grouping Sets".as_ptr().cast_mut().cast(),
-            false,
-            true,
-        )?;
+        super::direct::explain_group(es.cast(), c"Grouping Sets".as_ptr(), false, true)?;
         Ok(())
     }
 }
@@ -543,8 +520,10 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
             let oid0 = spec_part_oid(spec, 0);
             let tbl0 = spec_part_is_table(spec, 0);
             let mut keys = ptr::null_mut();
-            for i in 0..nkeys {
-                let tle = pg_list_nth(tlist.cast(), i)?;
+            for (i, tle) in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(tlist.cast())
+                .take(nkeys)
+                .enumerate()
+            {
                 let e = pg_fields::target_expr(tle as *const _);
                 let col = &*spec.key.add(i);
                 let mut comp = col.derive > 0;

@@ -347,8 +347,7 @@ fn mstats_pg_fresh(
     let ri = query::rel_info(rel.cast());
     let relid = ri.relid as u32;
     let mut pg_est = Vec::with_capacity(d.len());
-    for i in 0..d.len() {
-        let expr = list_nth(group_exprs.cast(), i as i32);
+    for expr in unsafe { list_iter_ptr::<sift_abi::PgNode>(group_exprs.cast()) }.take(d.len()) {
         let stripped = strip_relabel(expr.cast())?;
         let leaf = leaf_of(ix, relid, stripped)?;
         let Some(cs) = leaf_stats(sv, leaf)? else {
@@ -385,8 +384,8 @@ pub fn card_groups_rs(
     let ri = query::rel_info(rel.cast());
     let relid = ri.relid as u32;
     let mut dim_key_rels: *mut sift_abi::PgBitmapset = ptr::null_mut();
-    for i in 0..nge {
-        let ex = backend::run::expression_vars((list_nth(group_exprs.cast(), i as i32)).cast())?;
+    for expr in unsafe { list_iter_ptr::<sift_abi::PgNode>(group_exprs.cast()) } {
+        let ex = backend::run::expression_vars(expr.cast())?;
         let vars = ex;
         let mut dim_only = !vars.is_null();
         for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((vars).cast()) } {
@@ -414,10 +413,13 @@ pub fn card_groups_rs(
     let mut d = vec![-1.0f64; nge];
     let mut known = 0usize;
     let res = (|| -> Result<(), SiftError> {
-        for i in 0..nge {
-            let stripped = strip_relabel((list_nth(group_exprs.cast(), i as i32)).cast())?;
-            d[i] = key_groups(root, rel, ix, view, &cq, stripped, rows, dim_key_rels)?;
-            if d[i] >= 0.0 {
+        for (slot, expr) in d
+            .iter_mut()
+            .zip(unsafe { list_iter_ptr::<sift_abi::PgNode>(group_exprs.cast()) })
+        {
+            let stripped = strip_relabel(expr.cast())?;
+            *slot = key_groups(root, rel, ix, view, &cq, stripped, rows, dim_key_rels)?;
+            if *slot >= 0.0 {
                 known += 1;
             }
         }

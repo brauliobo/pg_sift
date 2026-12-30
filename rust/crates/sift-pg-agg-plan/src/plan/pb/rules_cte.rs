@@ -7,7 +7,7 @@ use super::rules::{
 use super::{
     PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC,
     PB_TAG_JOINEXPR as TAG_JOINEXPR, PB_TAG_PHV as TAG_PHV, PB_TAG_QUERY as TAG_QUERY,
-    PB_TAG_RTE as TAG_RTE, WalkCtrl, list_len, list_member_int, list_nth, list_nth_int, node_tag,
+    PB_TAG_RTE as TAG_RTE, WalkCtrl, list_len, list_member_int, list_nth_int, node_tag,
     pg_check_interrupts, pg_copy_object, pg_equal, pg_expr_mut, pg_lappend, walk_query_tree,
 };
 use crate::plan::consts::{
@@ -263,8 +263,7 @@ pub fn const_keys_as_written_rs(p: *const sift_abi::PgNode) -> Result<bool, Sift
     let ori = query::rel_info(out_rel.cast());
     let target = ori.target;
     let exprs = ori.target_exprs;
-    for i in 0..list_len(exprs.cast()) {
-        let e = list_nth(exprs.cast(), i);
+    for (i, e) in unsafe { list_iter_ptr::<sift_abi::PgNode>(exprs.cast()) }.enumerate() {
         let k = const_of(e);
         if k.is_null() {
             continue;
@@ -281,10 +280,10 @@ fn key_bit_of(p: *const sift_abi::PgNode, ref_id: u32) -> i32 {
     let pi = query::planner_info(api.root.cast());
     let proc_gc = pi.group_clause;
     let key_bit = api.key_bit.cast::<i32>();
-    for i in 0..list_len(proc_gc.cast()) {
-        let si = query::tail::sgc_info(list_nth(proc_gc.cast(), i));
+    for (i, sgc) in unsafe { list_iter_ptr::<sift_abi::PgNode>(proc_gc.cast()) }.enumerate() {
+        let si = query::tail::sgc_info(sgc);
         if si.sort_ref as u32 == ref_id {
-            return unsafe { *key_bit.add(i as usize) };
+            return unsafe { *key_bit.add(i) };
         }
     }
     -1
@@ -317,9 +316,12 @@ pub(crate) fn const_grouping_ok_rs(
     } else {
         &[]
     };
-    for i in 0..n {
-        let ba = key_bit_of(p, list_nth_int(s_refs.cast(), i) as u32);
-        let bb = key_bit_of(p, list_nth_int(g_refs.cast(), i) as u32);
+    for (sr, gr) in unsafe {
+        sift_pg_base::pg::ast::list_iter_int(s_refs.cast())
+            .zip(sift_pg_base::pg::ast::list_iter_int(g_refs.cast()))
+    } {
+        let ba = key_bit_of(p, sr as u32);
+        let bb = key_bit_of(p, gr as u32);
         if !const_key_same_set_presence(masks, ba, bb) {
             return Ok(false);
         }
@@ -363,12 +365,11 @@ pub(super) fn const_key_groupings_rs(
             &[]
         };
         let key_bit = api.key_bit.cast::<i32>();
-        for i in 0..list_len(proc_gc.cast()) {
-            let kb = *key_bit.add(i as usize);
+        for (i, sgc) in list_iter_ptr::<sift_abi::PgNode>(proc_gc.cast()).enumerate() {
+            let kb = *key_bit.add(i);
             if kb < nkeys {
                 continue;
             }
-            let sgc = list_nth(proc_gc.cast(), i);
             let ge = pg::sort_expression(sgc, tlist.cast())?;
             let c = const_of(ge);
             if c.is_null() {

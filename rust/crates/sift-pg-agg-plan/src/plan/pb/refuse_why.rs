@@ -38,17 +38,17 @@ pub fn plan_has_rs(
         return Ok(true);
     }
     let tag = node_tag(p.cast());
-    let pi = query::tail::plan_info(p.cast_mut().cast());
+    let pi = query::tail::plan_info(p.cast());
     let lefttree = pi.left;
     let righttree = pi.right;
     let init_plan = pi.init_plan;
     if tag == TAG_SUBQUERY_SCAN {
-        let pe = query::tail::plan_extra(p.cast_mut().cast());
+        let pe = query::tail::plan_extra(p.cast());
         if plan_has_rs(pe.children, subplans, test)? {
             return Ok(true);
         }
     } else {
-        let kids = backend::run::path_properties::extra_children(p.cast_mut().cast())?;
+        let kids = backend::run::path_properties::extra_children(p.cast())?;
         for item in
             unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((kids).cast()) }
         {
@@ -91,15 +91,13 @@ fn why_arms_rs(ps: *const sift_abi::handles::PlanState) -> Result<bool, SiftErro
     let mut derived_done = false;
     let mut winners: Vec<ArmPrice> = Vec::new();
     if !ps.is_null() {
-        let psi = query::tail::pstmt_info(ps.cast_mut().cast());
+        let psi = query::tail::pstmt_info(ps.cast());
         let plan_tree = psi.plan;
         let subplans = psi.subplans;
         for a in &mut top {
             if a.name == "scope" {
-                let planned = backend::run::path_properties::scope_planned(
-                    ps.cast_mut().cast(),
-                    a.scan.is_infinite(),
-                )?;
+                let planned =
+                    backend::run::path_properties::scope_planned(ps.cast(), a.scan.is_infinite())?;
                 a.used = planned;
             } else if a.candidate_oid != 0 || a.name.starts_with("sift_") {
                 if !derived_done {
@@ -160,7 +158,7 @@ fn tables_have_source(
 ) -> Result<bool, SiftError> {
     let cat = query::catalog_oids();
     let tbl_am = cat.table_am as u32;
-    let psi = query::tail::pstmt_info(ps.cast_mut().cast());
+    let psi = query::tail::pstmt_info(ps.cast());
     let rtable = psi.rtable;
     for rte in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((rtable).cast()) }
     {
@@ -199,7 +197,7 @@ fn reads_index(p: *const sift_abi::PgNode, amoid: u32) -> Result<bool, SiftError
         return Ok(is_agg_scan_rs(p.cast()));
     }
     if tag == TAG_INDEX_SCAN || tag == TAG_INDEX_ONLY_SCAN || tag == TAG_BITMAP_INDEX_SCAN {
-        let pe = query::tail::plan_extra(p.cast_mut().cast());
+        let pe = query::tail::plan_extra(p.cast());
         let ix = pe.index_or_join;
         let am = pg::relation_am(ix)? as u32;
         return Ok(am == amoid);
@@ -216,7 +214,7 @@ fn why_index_arm(
 ) -> Result<(), SiftError> {
     let cat = query::catalog_oids();
     let amoid = cat.col_am as u32;
-    let psi = query::tail::pstmt_info(ps.cast_mut().cast());
+    let psi = query::tail::pstmt_info(ps.cast());
     let plan_tree = psi.plan;
     let subplans = psi.subplans;
     let cmd_type = psi.command;
@@ -272,13 +270,7 @@ fn why_index_arm(
             None,
         );
     }
-    let again = backend::run::replan(
-        raw.cast(),
-        sql.cast_mut().cast(),
-        ptypes.cast_mut(),
-        params.cast(),
-        nparams,
-    )?;
+    let again = backend::run::replan(raw.cast(), sql, ptypes.cast_mut(), params.cast(), nparams)?;
     if !again.is_null() {
         let apsi = query::tail::pstmt_info(again.cast());
         if plan_has_rs(apsi.plan, apsi.subplans, &|n| reads_index(n.cast(), amoid))? {
@@ -314,7 +306,7 @@ fn why_select(
     nparams: i32,
     params: *mut sift_abi::handles::ParamListInfoData,
 ) -> Result<(), SiftError> {
-    let placed = backend::run::path_properties::scope_placed(ps.cast_mut().cast())?;
+    let placed = backend::run::path_properties::scope_placed(ps.cast())?;
     let placed_why = placed.cast::<c_char>();
     if !placed_why.is_null() {
         let why_s = unsafe { cstr_opt(placed_why) }.unwrap_or("").to_string();
@@ -334,8 +326,7 @@ fn why_select(
     }
     let has_scope_arm = REFUSE.with(|r| r.borrow().arms.iter().any(|a| a.name == "scope"));
     if !has_scope_arm {
-        let (unread_ptr, planned) =
-            backend::run::path_properties::scope_unread(ps.cast_mut().cast())?;
+        let (unread_ptr, planned) = backend::run::path_properties::scope_unread(ps.cast())?;
         let unread_p = unread_ptr.cast::<c_char>();
         if !unread_p.is_null() {
             let unread = unsafe { cstr_opt(unread_p) };
@@ -442,9 +433,9 @@ pub fn refusal_slugs_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftE
         backend::run::path_properties::explain_row(
             store.cast(),
             desc.cast(),
-            slug.cast_mut().cast(),
-            text.cast_mut().cast(),
-            action.cast_mut().cast(),
+            slug,
+            text,
+            action,
             limit,
         )?;
         i += 1;
@@ -598,12 +589,10 @@ fn emit_arm(
             backend::run::path_properties::WhyRow {
                 store: why_store,
                 desc: why_desc.cast(),
-                name: name.as_ptr().cast_mut().cast(),
-                slug: slug_p.cast_mut().cast(),
-                reason: reason
-                    .as_ref()
-                    .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast()),
-                action: action_p.cast_mut().cast(),
+                name: name.as_ptr().cast(),
+                slug: slug_p,
+                reason: reason.as_ref().map_or(ptr::null(), |s| s.as_ptr().cast()),
+                action: action_p,
                 candidate: cname.cast(),
                 used: u64::from(used),
                 name_len: name.len() as u64,
@@ -626,10 +615,10 @@ fn emit_arm(
             let new_list = backend::run::path_properties::RefusalNote {
                 context: explain_cx,
                 list: REFUSE.with(|r| r.borrow().explained).cast(),
-                name: name.as_ptr().cast_mut().cast(),
-                slug: slug_p.cast_mut().cast(),
-                reason: rsn.as_ptr().cast_mut().cast(),
-                candidate: cand_lbl.cast_mut().cast(),
+                name: name.as_ptr().cast(),
+                slug: slug_p,
+                reason: rsn.as_ptr().cast(),
+                candidate: cand_lbl,
                 name_len: name.len() as u64,
                 reason_len: rsn.len() as u64,
                 oid: arm.map_or(0, |a| a.candidate_oid as u64),
@@ -648,10 +637,10 @@ fn emit_arm(
             && notice
         {
             backend::run::path_properties::RefusalNotice {
-                slug: slug_p.cast_mut().cast(),
-                reason: rsn.as_ptr().cast_mut().cast(),
-                name: name.as_ptr().cast_mut().cast(),
-                action: action.map_or(c"".as_ptr(), |_| action_p).cast_mut().cast(),
+                slug: slug_p,
+                reason: rsn.as_ptr().cast(),
+                name: name.as_ptr().cast(),
+                action: action.map_or(c"".as_ptr(), |_| action_p),
                 reason_len: rsn.len() as u64,
                 name_len: name.len() as u64,
             }

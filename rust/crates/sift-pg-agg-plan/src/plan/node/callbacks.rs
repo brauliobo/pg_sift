@@ -34,18 +34,14 @@ pub unsafe extern "C" fn sift_ca_agg_group_next(
     rs_out(|| {
         let snap = crate::plan::node::snapshot::aggregate(arg.cast())?;
         if agg_parallel(arg.cast(), snap.parallel)? {
-            let pn =
-                sift_pg_base::req!(ca::Next; state: arg.cast(), slot: slot.cast(), flag1: true)
-                    .run()?;
-            return Ok(pn.found);
+            return ca::next_row_op(true, false, arg.cast(), slot.cast());
         }
         let sl = crate::plan::node::snapshot::result_slot(arg.cast(), slot.cast())?;
         let vals = sl.values.cast::<usize>();
         let nulls = sl.nulls.cast::<bool>();
         let mut grp = sl.group.cast::<CSiftAggGroup>();
         while !unsafe { sift_agg_group_next(grp, vals, nulls) } {
-            let np = sift_pg_base::req!(ca::Next; flag2: true, state: arg.cast()).run()?;
-            if !np.found {
+            if !ca::next_row_op(false, true, arg.cast(), ptr::null_mut())? {
                 return Ok(false);
             }
             let sl2 = crate::plan::node::snapshot::result_slot(arg.cast(), slot.cast())?;
@@ -66,7 +62,7 @@ pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut ScanState) -> *mut sift_abi::
             }
             let mut rm = crate::plan::node::snapshot::run_state(ss.cast())?;
             if spec.nord > 0 && rm.order.is_null() {
-                sift_pg_base::req!(ca::Order; state: ss.cast(), slot, flag1: true).execute()?;
+                ca::order_op(true, false, ss.cast(), slot)?;
                 rm = super::snapshot::run_state(ss.cast())?;
             }
             crate::plan::node::clear_slot(slot.cast())?;
@@ -75,8 +71,7 @@ pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut ScanState) -> *mut sift_abi::
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptm.cast::<HostMemCtx>());
             let got = if !rm.rows.is_null() {
                 if !rm.batch.is_null() {
-                    let bn = crate::plan::node::snapshot::next_batch(ss.cast(), slot)?;
-                    bn.found
+                    crate::plan::node::snapshot::next_batch(ss.cast(), slot)?
                 } else {
                     let rn = crate::plan::node::snapshot::next_row(ss.cast())?;
                     if rn.found {
@@ -97,12 +92,9 @@ pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut ScanState) -> *mut sift_abi::
                     }
                 }
             } else if !rm.topk.is_null() {
-                let tn = sift_pg_base::req!(ca::Order; flag2: true, state: ss.cast(), slot: slot)
-                    .run()?;
-                tn.found
+                ca::order_op(false, true, ss.cast(), slot)?
             } else if !rm.order.is_null() {
-                let on = crate::plan::node::snapshot::next_ordered(ss.cast(), slot)?;
-                on.found
+                crate::plan::node::snapshot::next_ordered(ss.cast(), slot)?
             } else {
                 sift_ca_agg_group_next(ss.cast(), slot.cast())
             };
@@ -126,8 +118,7 @@ pub unsafe extern "C" fn sift_ca_agg_exec(
             let mut snap = crate::plan::node::snapshot::aggregate(node.cast())?;
             if snap.deferred {
                 crate::plan::node::snapshot::clear_deferred(node.cast())?;
-                sift_pg_base::req!(ca::Route; flag0: true, arg0: node.cast(), index1: snap.flags)
-                    .execute()?;
+                ca::route_scan(true, node.cast(), ptr::null_mut(), snap.flags)?;
                 for k in 0..snap.sources {
                     sift_pg_base::req!(ca::Runtime; flag3: true, arg0: node.cast(), index0: k)
                         .execute()?;
