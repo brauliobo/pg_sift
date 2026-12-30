@@ -10,6 +10,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
+use std::cell::Cell;
 
 use sift_abi::{HostMemCtx, HostMemTracker, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
 use sift_f1_store::dirchain::ChainRef;
@@ -25,6 +26,10 @@ use sift_pg_f1::dml::tomb_dv::{
 use sift_pg_table::{col_delta_fold_group::sift_col_delta_fold_apply_group, types::CSiftRowBuf};
 use sift_rs::f2::lock_vm_vac::{CSiftPartDesc, sift_rs_vm_words_mark, sift_vac_order_chunks};
 
+thread_local! {
+    static MEMORY_IS_FULL: Cell<bool> = const { Cell::new(false) };
+}
+
 /// # Safety
 /// Test-only C-ABI allocator stub matching `sift_host_alloc`.
 #[unsafe(no_mangle)]
@@ -36,6 +41,9 @@ pub unsafe extern "C" fn sift_host_alloc(
     zero: bool,
     _err: *mut SiftErrBuf,
 ) -> *mut c_void {
+    if MEMORY_IS_FULL.get() {
+        return ptr::null_mut();
+    }
     let a = align.max(16);
     let total = bytes.saturating_add(a);
     let layout = Layout::from_size_align(total, a).unwrap();
@@ -86,6 +94,33 @@ fn damaged_deletion_record_is_an_error() {
         // SAFETY: the record is refused before `rows` is written.
         assert!(unsafe { sift_dv_rows(&rec, rows.as_mut_ptr()) }.is_err());
         assert_eq!(rows, [7]);
+    }
+}
+
+#[test]
+fn deletion_records_that_cannot_be_written_are_an_error() {
+    for (memory_is_full, rows) in [(true, [3u32, 7, 15]), (false, [7, 3, 15])] {
+        let (mut out, mut nout, mut cap) = (ptr::null_mut(), 0u32, 0u32);
+        MEMORY_IS_FULL.set(memory_is_full);
+        // SAFETY: `out` is empty and grows through the allocator stub.
+        let written = unsafe {
+            sift_dv_encode(SiftDvEncodeArgs {
+                out: &mut out,
+                nout: &mut nout,
+                cap: &mut cap,
+                cxt: ptr::null_mut(),
+                generation: 1,
+                part: 0,
+                xid: 1001,
+                cid: 0,
+                rows: &rows,
+                n: rows.len() as u32,
+            })
+        };
+        MEMORY_IS_FULL.set(false);
+        assert!(written.is_err());
+        assert!(out.is_null());
+        assert_eq!((nout, cap), (0, 0));
     }
 }
 
