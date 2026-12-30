@@ -130,7 +130,8 @@ pub unsafe fn sift_rs_cd_remap_build(
         let _f = || {
             let mut v: Vec<CSiftCdRemap> = Vec::new();
             let mut seq = 0u32;
-            let mut recs = Box::<CSiftColDeltaRecs>::new_uninit();
+            let mut recs =
+                Box::new(<CSiftColDeltaRecs as sift_pg_base::zero::FromZeros>::new_zeroed());
             for i in 0..ch.npages as usize {
                 let page_ptr = ch.arena.add(i * BLCKSZ);
                 let buf = &*page_ptr.cast::<[u8; BLCKSZ]>();
@@ -140,8 +141,8 @@ pub unsafe fn sift_rs_cd_remap_build(
                 let end = buf
                     .as_ptr()
                     .add(SIFT_PAGE_DATA_OFFSET + page_get_used(buf) as usize);
-                sift_col_delta_recs_init_hdrs(recs.as_mut_ptr(), first, end);
-                let recs_ref = recs.assume_init_mut();
+                sift_col_delta_recs_init_hdrs(&mut *recs, first, end);
+                let recs_ref = &mut *recs;
                 let (mut rec, mut h) = (ptr::null(), SiftColDeltaEntryHdr::default());
                 while sift_col_delta_recs_next(recs_ref, &mut rec, &mut h) {
                     let mut mv = CSiftColDeltaMove::default();

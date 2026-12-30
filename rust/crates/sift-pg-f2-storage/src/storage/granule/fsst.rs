@@ -224,20 +224,20 @@ fn ensure_fsst_clen_off(fr: &mut CFsstChunk, n: usize) -> Result<(), sift_host::
         Ok(())
     }
 }
-unsafe fn open_fsst_chunk(
+unsafe fn open_fsst_chunk<'a>(
     c: *const CChunk,
-    f: &mut core::mem::MaybeUninit<CFsstChunk>,
-) -> Result<&mut CFsstChunk, sift_host::SiftError> {
+    f: &'a mut CFsstChunk,
+) -> Result<&'a mut CFsstChunk, sift_host::SiftError> {
     unsafe {
         let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_rs_fsst_chunk_open(c, f.as_mut_ptr(), output, eb)
+            sift_rs_fsst_chunk_open(c, f, output, eb)
         })?;
         if !ok {
             return Err(corrupt_err(
                 "sift: the symbol table of a string chunk is damaged",
             ));
         }
-        Ok(f.assume_init_mut())
+        Ok(f)
     }
 }
 pub(crate) unsafe fn sift_rs_fsst_chunk_offsets_for(
@@ -412,7 +412,7 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_select(
     unsafe {
         let cnt = n.max(0) as usize;
         let cr = &*c;
-        let mut f = core::mem::MaybeUninit::new(<CFsstChunk as FromZeros>::new_zeroed());
+        let mut f = <CFsstChunk as FromZeros>::new_zeroed();
         let fr = open_fsst_chunk(c, &mut f)?;
         let res = (|| -> Result<(), sift_host::SiftError> {
             let idx_slice = if cnt == 0 {
@@ -485,7 +485,7 @@ pub unsafe fn sift_rs_fsst_chunk_range(
                 cr.nnonnull
             )));
         }
-        let mut f = core::mem::MaybeUninit::new(<CFsstChunk as FromZeros>::new_zeroed());
+        let mut f = <CFsstChunk as FromZeros>::new_zeroed();
         let fr = open_fsst_chunk(c, &mut f)?;
         let res = (|| -> Result<(), sift_host::SiftError> {
             let cnt = n as usize;

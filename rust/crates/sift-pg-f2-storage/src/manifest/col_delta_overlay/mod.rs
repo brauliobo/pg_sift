@@ -245,10 +245,9 @@ pub(super) unsafe fn collect_entry(
         if (h.flags & SIFT_CDENT_FLAG_BATCH) == 0 {
             return collect_record_inner(c, p, h);
         }
-        let mut recs = Box::<CSiftColDeltaRecs>::new_uninit();
-        let recs_ptr = recs.as_mut_ptr();
-        sift_col_delta_recs_init_hdrs(recs_ptr, p, p.add(h.rec_bytes as usize));
-        let recs_ref = recs.assume_init_mut();
+        let mut recs = Box::new(<CSiftColDeltaRecs as sift_pg_base::zero::FromZeros>::new_zeroed());
+        sift_col_delta_recs_init_hdrs(&mut *recs, p, p.add(h.rec_bytes as usize));
+        let recs_ref = &mut *recs;
         let (mut row, mut rec) = (SiftColDeltaEntryHdr::default(), ptr::null());
         while sift_col_delta_recs_next(recs_ref, &mut rec, &mut row) {
             if !rec.is_null() {

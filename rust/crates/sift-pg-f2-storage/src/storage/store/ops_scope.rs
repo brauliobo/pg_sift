@@ -10,7 +10,6 @@ use crate::storage::store::pg::{
 };
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::handles::SiftScopeLayout;
 use sift_f2_part::store::ops::{
@@ -378,8 +377,8 @@ pub unsafe extern "C" fn sift_rs_scope_key_rows(
                 return Ok(false);
             }
             let ks = crate::guard::opt_slice(keys, nkeys.max(0) as usize);
-            let mut syn = MaybeUninit::<CSiftScopePlanSynopsis>::zeroed();
-            let syn_ref = syn.assume_init_mut();
+            let mut syn: CSiftScopePlanSynopsis = sift_pg_base::zero::FromZeros::new_zeroed();
+            let syn_ref = &mut syn;
             if load_fresh_scope_synopsis(summary_oid, ord, syn_ref)? {
                 let mut total = 0u64;
                 for &k in ks {
@@ -478,8 +477,8 @@ pub unsafe extern "C" fn sift_rs_scope_key_summary_state(
     unsafe {
         run_store(ptr::null_mut(), false, || {
             let ks = crate::guard::opt_slice(keys, nkeys.max(0) as usize);
-            let mut syn = MaybeUninit::<CSiftScopePlanSynopsis>::zeroed();
-            let syn_ref = syn.assume_init_mut();
+            let mut syn: CSiftScopePlanSynopsis = sift_pg_base::zero::FromZeros::new_zeroed();
+            let syn_ref = &mut syn;
             if load_fresh_scope_synopsis(summary_oid, ord, syn_ref)? {
                 let mut pub_v = false;
                 for &k in ks {
@@ -588,8 +587,8 @@ pub unsafe extern "C" fn sift_rs_scope_route_share_est(
             return false;
         }
         run_store(ptr::null_mut(), false, || {
-            let mut syn = MaybeUninit::<CSiftScopePlanSynopsis>::zeroed();
-            let syn_ref = syn.assume_init_mut();
+            let mut syn: CSiftScopePlanSynopsis = sift_pg_base::zero::FromZeros::new_zeroed();
+            let syn_ref = &mut syn;
             if !load_fresh_scope_synopsis(summary_oid, ord, syn_ref)? {
                 return Ok(false);
             }

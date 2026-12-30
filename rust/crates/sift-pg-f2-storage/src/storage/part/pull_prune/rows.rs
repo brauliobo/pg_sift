@@ -57,15 +57,15 @@ unsafe fn prune_rows_zone(
                 {
                     return Ok(true);
                 }
-                let mut cp_buf = core::mem::MaybeUninit::<CCfiltPred>::zeroed();
+                let mut cp_buf: CCfiltPred = sift_pg_base::zero::FromZeros::new_zeroed();
                 if !sift_f2d_cfilt_compile(
-                    cp_buf.as_mut_ptr().cast(),
+                    (&raw mut cp_buf).cast(),
                     sc_cols.add(p.col as usize).cast(),
                     p,
                 ) {
                     return Ok(true);
                 }
-                if sat && !subgran::push_fused_cfilt(&mut fused, cp_buf.assume_init()) {
+                if sat && !subgran::push_fused_cfilt(&mut fused, cp_buf) {
                     fused.clear();
                     sat = false;
                 }

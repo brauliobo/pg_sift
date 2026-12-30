@@ -83,6 +83,7 @@ pub struct CCfiltPred {
     pub part: *const CR3DictPredCache,
     pub fsst_part: *const CFsstPredCache,
 }
+sift_pg_base::from_zeros!(CCfiltPred);
 /// C-ABI mirror of `SiftFsstPredCache` (64 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

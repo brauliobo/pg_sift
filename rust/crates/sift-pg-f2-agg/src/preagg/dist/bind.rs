@@ -28,7 +28,7 @@ pub unsafe fn sift_agg_preagg_elem_bind_init(
         if eb.is_null() || o.is_null() {
             return false;
         }
-        ptr::write_bytes(eb, 0, 1);
+        *eb = sift_pg_base::zero::FromZeros::new_zeroed();
         (*eb).vq_month_dim = -1;
         (*eb).range_month_dim = -1;
         (*eb).month_key_dim = -1;

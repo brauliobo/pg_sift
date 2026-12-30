@@ -128,27 +128,19 @@ pub(crate) unsafe fn sift_rs_cc_blob_u32(
         res
     }
 }
-unsafe fn open_dict_codes_chunk(
+unsafe fn open_dict_codes_chunk<'a>(
     v: *const CGranuleView,
     col: c_int,
-    c: &mut core::mem::MaybeUninit<CChunk>,
+    c: &'a mut CChunk,
     dict: *mut CGranuleDict,
-) -> Result<Option<(&mut CChunk, *const c_char, u32)>, sift_host::SiftError> {
+) -> Result<Option<(&'a mut CChunk, *const c_char, u32)>, sift_host::SiftError> {
     unsafe {
         let (mut blob, mut blob_len, mut opened) = (ptr::null(), 0u32, false);
-        sift_rs_chunk_open_dict_codes(
-            v,
-            col,
-            c.as_mut_ptr(),
-            dict,
-            &mut blob,
-            &mut blob_len,
-            &mut opened,
-        )?;
+        sift_rs_chunk_open_dict_codes(v, col, c, dict, &mut blob, &mut blob_len, &mut opened)?;
         if !opened {
             return Ok(None);
         }
-        Ok(Some((c.assume_init_mut(), blob, blob_len)))
+        Ok(Some((c, blob, blob_len)))
     }
 }
 pub unsafe fn sift_rs_granule_str_codes_cap(
@@ -162,7 +154,7 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *coded_out = false;
-        let mut c = core::mem::MaybeUninit::new(<CChunk as FromZeros>::new_zeroed());
+        let mut c = <CChunk as FromZeros>::new_zeroed();
         let Some((cr, blob, blob_len)) = open_dict_codes_chunk(v, col, &mut c, dict)? else {
             return Ok(());
         };
@@ -254,7 +246,7 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             *coded_out = false;
-            let mut c = core::mem::MaybeUninit::new(<CChunk as FromZeros>::new_zeroed());
+            let mut c = <CChunk as FromZeros>::new_zeroed();
             let Some((cr, blob, blob_len)) = open_dict_codes_chunk(v, col, &mut c, dict)? else {
                 return Ok(());
             };
@@ -525,7 +517,7 @@ pub unsafe fn sift_rs_granule_point_str_codes(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *coded_out = false;
-        let mut c = core::mem::MaybeUninit::new(<CChunk as FromZeros>::new_zeroed());
+        let mut c = <CChunk as FromZeros>::new_zeroed();
         let Some((cr, blob, blob_len)) = open_dict_codes_chunk(v, col, &mut c, dict)? else {
             return Ok(());
         };
