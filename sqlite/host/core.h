@@ -176,6 +176,8 @@ extern void *palloc0(Size size);
 extern void *palloc_extended(Size size, int flags);
 extern void *repalloc(void *p, Size size);
 extern void *repalloc_huge(void *p, Size size);
+#define palloc_array(type, count) ((type *) palloc(mul_size(sizeof(type), (Size) (count))))
+#define repalloc_array(pointer, type, count) ((type *) repalloc((pointer), mul_size(sizeof(type), (Size) (count))))
 extern void pfree(void *p);
 extern char *pstrdup(const char *s);
 extern char *pnstrdup(const char *s, Size len);

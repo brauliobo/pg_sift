@@ -26,10 +26,10 @@ fn fsst_c_table_longest_match_and_fallback() {
 #[test]
 fn fsst_c_table_train_bridge_roundtrip() {
     let samples: Vec<&[u8]> = vec![
-        b"https://example.com/api/v1/users",
-        b"https://example.com/api/v1/orders",
-        b"https://example.com/api/v1/products",
-        b"https://example.com/api/v1/reviews",
+        b"https://example.com/api/data/users",
+        b"https://example.com/api/data/orders",
+        b"https://example.com/api/data/products",
+        b"https://example.com/api/data/reviews",
     ];
     let (trained, _permille) = FsstTable::train(&samples);
     let mut c_tbl = SiftFsst::default();
