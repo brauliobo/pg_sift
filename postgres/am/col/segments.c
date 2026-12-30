@@ -305,7 +305,16 @@ SiftStatus sift_pg_f1_search_sys_cache1(uint64 oid, uint64 *out_result, int64 *o
 	}
 	*out_result = ok);
 }
-SiftStatus sift_pg_f1_varstr_cmp(void *ptr, int64 attno, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, TupleDesc desc = RelationGetDescr((Relation) ptr); SIFT_INVARIANT(attno >= 1 && attno <= desc->natts, "varstr_cmp: attno %lld out of range", (long long) attno); *out_result = varstr_cmp("a", 1, "B", 1, TupleDescAttr(desc, (int) attno - 1)->attcollation) < 0); }
+SiftStatus
+sift_pg_f1_varstr_cmp(void *ptr, int64 attno, uint64 *out_result, SiftErrBuf *err)
+{
+	CF_TRY(err,
+		   TupleDesc desc = RelationGetDescr((Relation) ptr);
+		   SIFT_INVARIANT(attno >= 1 && attno <= desc->natts,
+						  "varstr_cmp: attno %lld out of range", (long long) attno);
+		   *out_result = varstr_cmp("a", 1, "B", 1,
+									TupleDescAttr(desc, (int) attno - 1)->attcollation) < 0);
+}
 SiftStatus sift_pg_f1_col_is_array_type(uint64 value, void *ptr, uint64 *out_result, bool *out_flag, bool *out_flag2, bool *out_flag3, SiftErrBuf *err) {
 	CF_TRY(err, Oid ty = (Oid) value, elem = sift_col_is_array_type(ty) ? get_element_type(ty) : InvalidOid;
 		   *out_result = (*out_flag = sift_col_is_array_type(ty),
