@@ -204,7 +204,7 @@ pub unsafe fn scope_users_vec(index: u32) -> Result<std::vec::Vec<u32>, SiftErro
         })?;
         let uinfo = unsafe { cm_rel_info(user) };
         let ok = unsafe { sift_col_is_index(user) } || (uinfo.am == scope_am && uinfo.heap_oid != idx_rel);
-        if ok && host_out(false, |o, eb| unsafe { super::ffi::sift_sc_has_specs(user, o, eb) }).unwrap_or(false) {
+        if ok && host_out(false, |o, eb| unsafe { super::ffi::sift_sc_has_specs(user, o, eb) })? {
             users.push(oid);
         }
         unsafe { sift_cpg_index_close(user, ACCESS_SHARE_LOCK) };

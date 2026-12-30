@@ -36,6 +36,7 @@ struct PairScanRs {
     has_keys: bool,
     out: Vec<CSiftScopePair>,
     cur: i64,
+    err: Option<SiftError>,
 }
 impl PairScanRs {
     fn new(snap: *mut sift_abi::HostSnap, keys: &[i64], has_keys: bool) -> Self {
@@ -51,6 +52,7 @@ impl PairScanRs {
             has_keys,
             out: Vec::new(),
             cur: 0,
+            err: None,
         }
     }
 }
@@ -93,10 +95,12 @@ unsafe extern "C" fn sc_scan_pair_cb(arg: *mut c_void, m: i64, k: i64) {
 unsafe extern "C" fn sc_probe_key_cb(arg: *mut c_void, slot: *mut c_void) -> bool {
     unsafe {
         let ps = &mut *arg.cast::<PairScanRs>();
-        if let Ok(Some(m)) = conn_slot_code_rs(slot.cast(), ps.member, ps.kma) {
-            ps.out.push(CSiftScopePair { member: m, key: ps.cur });
+        match conn_slot_code_rs(slot.cast(), ps.member, ps.kma) {
+            Ok(Some(member)) => ps.out.push(CSiftScopePair { member, key: ps.cur }),
+            Ok(None) => {}
+            Err(e) => ps.err = Some(e),
         }
-        true
+        ps.err.is_none()
     }
 }
 unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs) -> Result<(), SiftError> {
@@ -123,7 +127,8 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs) -> Result<(), SiftError> {
             let mut res = Ok(());
             for i in 0..ps.keys.len() {
                 ps.cur = ps.keys[i];
-                res = conn_probe_key_rs(p, &mut scan, ps.cur, sc_probe_key_cb, core::ptr::from_mut(ps).cast());
+                res = conn_probe_key_rs(p, &mut scan, ps.cur, sc_probe_key_cb, core::ptr::from_mut(ps).cast())
+                    .and_then(|()| ps.err.take().map_or(Ok(()), Err));
                 if res.is_err() {
                     break;
                 }
