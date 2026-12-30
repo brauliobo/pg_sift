@@ -1,5 +1,5 @@
 use crate::abi::spec::CSiftAggSpec;
-use crate::abi::vec::{CSiftBatchSel, CSiftStrView};
+use crate::abi::vec::{CSiftBatchSel, CSiftGranuleDict, CSiftStrView, SVEC_DICT32};
 use crate::c::sift_host_limit_get;
 use crate::common::{agg_class_of_oid, vec_is_valid};
 use crate::consts::{
@@ -263,28 +263,36 @@ pub unsafe fn sift_rs_par_words_sink(
                                 len: SIFT_STR_NULL,
                             };
                         } else {
-                            let sv = &*v.data.cast::<CSiftStrView>().add(r);
-                            let bytes = sv.as_bytes();
+                            let bytes = if v.r#type == SVEC_DICT32 {
+                                let d = &*v.dict.cast::<CSiftGranuleDict>();
+                                let code =
+                                    core::ptr::read_unaligned(v.data.cast::<u32>().add(r)) as usize;
+                                let o0 = *d.off.add(code) as usize;
+                                let o1 = *d.off.add(code + 1) as usize;
+                                crate::guard::opt_slice(d.bytes.cast::<u8>().add(o0), o1 - o0)
+                            } else {
+                                (&*v.data.cast::<CSiftStrView>().add(r)).as_bytes()
+                            };
+                            let blen = bytes.len() as u32;
                             if bytes.len() <= INLINE_BYTES {
                                 let off = idx * INLINE_BYTES;
                                 w.inl[j][off..off + bytes.len()].copy_from_slice(bytes);
                                 let ptr_in = w.inl[j].as_ptr().add(off);
                                 w.str_ref[j][idx] = CSiftStrRef {
                                     p: ptr_in,
-                                    len: sv.len,
+                                    len: blen,
                                 };
                             } else {
                                 w.str_ref[j][idx] = CSiftStrRef {
                                     p: bytes.as_ptr(),
-                                    len: sv.len,
+                                    len: blen,
                                 };
                             }
                         }
                     } else {
                         let valid = vec_is_valid(v, r);
                         let word = if valid {
-                            (core::ptr::read_unaligned(v.data.cast::<i64>().add(r)) as u64)
-                                ^ SIGN_FLIP
+                            (v.int_at(r) as u64) ^ SIGN_FLIP
                         } else {
                             NULL_WORD
                         };
@@ -301,7 +309,7 @@ pub unsafe fn sift_rs_par_words_sink(
                     w.sum[m][idx] = if w.slot_valid[m] {
                         u64::from(valid)
                     } else if valid {
-                        core::ptr::read_unaligned(v.data.cast::<i64>().add(r)) as u64
+                        v.int_at(r) as u64
                     } else {
                         0
                     };

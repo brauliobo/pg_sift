@@ -8,8 +8,8 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::agg::{
     SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32,
     SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR,
-    SAGG_GEN_PG, SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_SUM, SAGG_SUM_DISTINCT, SVEC_DICT32,
-    SVEC_I32, SVEC_I64, SVEC_STRVIEW, SVEC_UUID,
+    SAGG_GEN_PG, SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_SUM, SAGG_SUM_DISTINCT, SVEC_BOOL,
+    SVEC_DICT32, SVEC_I32, SVEC_I64, SVEC_STRVIEW, SVEC_UUID,
 };
 use sift_abi::pg::{
     BOOLOID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID,
@@ -421,6 +421,10 @@ fn hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 {
                 buf[..8].copy_from_slice(&u.hi.to_be_bytes());
                 buf[8..].copy_from_slice(&u.lo.to_be_bytes());
                 hash_bytes(&CAbiHost, &buf)
+            }
+            SVEC_BOOL => {
+                let d = u64::from(*v.data.cast::<u8>().add(r) != 0);
+                approx_hash_simple_datum(typid, d)
             }
             _ => {
                 let d = core::ptr::read_unaligned(v.data.cast::<u64>().add(r));

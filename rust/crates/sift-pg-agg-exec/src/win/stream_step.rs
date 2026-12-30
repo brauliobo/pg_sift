@@ -1,4 +1,4 @@
-use crate::abi::vec::{SVEC_F64, SVEC_I32};
+use crate::abi::vec::SVEC_F64;
 use crate::c::{sift_host_buffile_close, sift_host_free, sift_host_limit_get};
 use crate::common::{aggk, pg_alloc_bytes};
 use crate::group::abi::SIFT_SEL_SLACK;
@@ -48,15 +48,7 @@ fn norm_col(w: &mut CSiftWindowExec, c: usize, v: &CSiftVec) {
         for (j, dst) in d.iter_mut().enumerate() {
             let r = sel.map_or(j, |s| usize::from(s[j]));
             let valid = vv.is_valid(r);
-            let x = if valid {
-                if vv.ty() == SVEC_I32 {
-                    i64::from(vv.i32s()[r])
-                } else {
-                    vv.i64s()[r]
-                }
-            } else {
-                0
-            };
+            let x = if valid { vv.int_at(r) } else { 0 };
             *dst = x;
             dv[j >> 6] |= u64::from(valid) << (j & 63);
         }

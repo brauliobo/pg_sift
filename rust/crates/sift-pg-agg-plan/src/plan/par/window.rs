@@ -1,6 +1,6 @@
 use core::ffi::c_int;
 use core::mem::size_of;
-use sift_abi::agg::{SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64};
+use sift_abi::agg::{SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_NUM256};
 use sift_pg_agg_abi::vector::CSiftVec;
 use sift_pg_agg_exec::win::partsort::{
     SIFT_CELL_STATE_NAN, SIFT_CELL_STATE_NULL, SIFT_CELL_STATE_VALUE,
@@ -10,8 +10,10 @@ const ITEM_ROWS_MAX: u64 = 16_384;
 const ITEM_ROWS_MIN: u64 = 128;
 pub fn sift_rs_par_win_elem_size(t: u32) -> usize {
     match t {
+        SVEC_BOOL => 1,
         SVEC_I32 => 4,
         SVEC_I64 | SVEC_F64 | SVEC_NUM64 => 8,
+        SVEC_NUM256 => 32,
         _ => 16,
     }
 }
@@ -80,13 +82,7 @@ pub unsafe fn sift_rs_par_win_vec_cell(v: *const CSiftVec, r: u32, null_out: *mu
         if is_null {
             return 0;
         }
-        if vec.r#type == SVEC_I32 {
-            i64::from(core::ptr::read_unaligned(
-                vec.data.cast::<i32>().add(r as usize),
-            ))
-        } else {
-            core::ptr::read_unaligned(vec.data.cast::<i64>().add(r as usize))
-        }
+        vec.int_at(r as usize)
     }
 }
 #[derive(Debug)]

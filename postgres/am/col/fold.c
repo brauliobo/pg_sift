@@ -473,7 +473,7 @@ SiftStatus sift_cm_fold_emit(void *p0, uint64 b_n, SiftErrBuf *eb) {
 			FoldBin *bn = &f->bins[i];
 			uint32 er;
 			sift_datebin_raise(sift_datebin_batch(&bn->bin, &f->bs, bn->src, bn->out, &er)), (bn->vec = *bn->src),
-				(bn->vec.data = bn->out);
+				(bn->vec.data = bn->out), (bn->vec.type = SVEC_I64);
 		}(void) (f->a.emit && f->scope_member
 					 ? (sift_agg_scope_emit(f->a.spec->scope_weights, f->scope_member, &f->bs, f->keyvec, f->argvec,
 											f->a.emit, f->a.emit_arg),

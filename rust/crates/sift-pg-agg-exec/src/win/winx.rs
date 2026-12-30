@@ -1,4 +1,4 @@
-use crate::abi::vec::{CSiftI128, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128};
+use crate::abi::vec::{CSiftI128, SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128};
 use crate::c::sift_host_buffile_close;
 use crate::common::f8_takes;
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -176,11 +176,7 @@ impl RsWinx {
             if !crate::common::vec_is_valid(v, r) {
                 return None;
             }
-            Some(if v.r#type == SVEC_I32 {
-                i64::from(core::ptr::read_unaligned(v.data.cast::<i32>().add(r)))
-            } else {
-                core::ptr::read_unaligned(v.data.cast::<i64>().add(r))
-            })
+            Some(v.int_at(r))
         }
     }
     unsafe fn cell_at(arg_type: u32, v_ptr: *const CSiftVec, r: usize) -> WinxCell {
@@ -205,6 +201,7 @@ impl RsWinx {
                     let x = (((p.hi as u64 as u128) << 64) | u128::from(p.lo)) as i128;
                     WinxCell::from_i128(x)
                 }
+                SVEC_BOOL => WinxCell::from_i128(i128::from(*v.data.cast::<u8>().add(r) != 0)),
                 SVEC_I32 => WinxCell::from_i128(i128::from(core::ptr::read_unaligned(
                     v.data.cast::<i32>().add(r),
                 ))),
@@ -403,11 +400,7 @@ impl RsWinx {
                         }
                     }
                     _ => {
-                        let x = if fn_spec.arg_type == SVEC_I32 {
-                            i64::from(core::ptr::read_unaligned(v.data.cast::<i32>().add(r)))
-                        } else {
-                            core::ptr::read_unaligned(v.data.cast::<i64>().add(r))
-                        };
+                        let x = v.int_at(r);
                         if winx_is_var(fn_spec.kind) {
                             if !sift_winvar_int_add(&raw mut s.vi, x) {
                                 return Err(range_error(

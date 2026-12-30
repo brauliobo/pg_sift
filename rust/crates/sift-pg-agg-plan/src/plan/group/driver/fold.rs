@@ -7,7 +7,9 @@ use crate::hooks::{
 use crate::hooks::{group_sum_f64_batch, sift_rs_group_ext_fold_row, sift_rs_group_ext_plain};
 use crate::plan::group::node::host_gen_plain;
 use core::ptr;
-use sift_abi::agg::{SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW};
+use sift_abi::agg::{
+    SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_NUM64, SVEC_NUM128, SVEC_NUM256, SVEC_STRVIEW,
+};
 use sift_agg_vexpr::agg_root::group_sum_f64_exact_batch;
 use sift_agg_vexpr::group::{
     Acc, FoldErr, SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_GROUPING,
@@ -43,6 +45,7 @@ fn vec_nan_at(v: &CSiftVec, r: usize) -> bool {
 fn argext_cmp_key(cmp: &CSiftVec, r: usize) -> u64 {
     unsafe {
         match cmp.r#type {
+            SVEC_BOOL => ord_u64_of_i64(i64::from(*cmp.data.cast::<u8>().add(r) != 0)),
             SVEC_I32 => {
                 let v = core::ptr::read_unaligned(cmp.data.cast::<i32>().add(r));
                 ord_u64_of_i64(i64::from(v))

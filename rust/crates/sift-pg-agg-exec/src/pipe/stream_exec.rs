@@ -1,6 +1,6 @@
 use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::check_interrupts;
-use crate::abi::vec::CSiftBatchSel;
+use crate::abi::vec::{CSiftBatchSel, SVEC_I64};
 use crate::common::{pg_alloc_in, pg_run_void};
 use crate::guard::opt_slice;
 use crate::host::{sift_agg_input_bind, sift_col_nan_numeric, sift_rs_stream_build_spec};
@@ -165,6 +165,7 @@ pub unsafe extern "C" fn sift_stream_feed_next_rs(
             }
             *fd.binvec.add(k) = *src_v;
             (*fd.binvec.add(k)).data = (*fd.binout.add(k)).cast();
+            (*fd.binvec.add(k)).r#type = SVEC_I64;
             *fd.keyvec.add(key_i) = fd.binvec.add(k);
         }
         let nfilters = sp.nfilters.max(0) as usize;

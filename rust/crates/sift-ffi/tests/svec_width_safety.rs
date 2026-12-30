@@ -1,0 +1,144 @@
+//! Regression tests for narrow `CSiftVec` and `CSiftStarDim.dpay` element widths.
+
+use core::ptr;
+use sift_pg_agg_exec::abi::vec::CSiftBatchSel;
+use sift_pg_agg_exec::win::datebin::sift_datebin_batch;
+use sift_pg_agg_exec::win::tseries::CSiftDateBin;
+use sift_pg_agg_exec::{CSiftVec, SVEC_BOOL, SVEC_I32, SVEC_NUM256};
+use sift_pg_agg_plan::plan::join::lookup_found::{
+    CSiftAggFound, CSiftConnKeys, sift_agg_found_apply,
+};
+use sift_pg_agg_plan::plan::par::window::{sift_rs_par_win_elem_size, sift_rs_par_win_vec_cell};
+use sift_pg_base::zero::FromZeros;
+
+#[test]
+fn narrow_svec_datebin_par_win_and_found_apply() {
+    assert_eq!(sift_rs_par_win_elem_size(SVEC_BOOL), 1);
+    assert_eq!(sift_rs_par_win_elem_size(SVEC_NUM256), 32);
+
+    // 1. SVEC_BOOL 1-byte vector in sift_rs_par_win_vec_cell.
+    let mut bool_buf = [0u8, 1, 0, 1];
+    let bool_vec = CSiftVec {
+        data: bool_buf.as_mut_ptr(),
+        len: 4,
+        all_valid: true,
+        dense: true,
+        r#type: SVEC_BOOL,
+        ..CSiftVec::default()
+    };
+    let mut is_null = 1u8;
+    // SAFETY: `bool_vec` covers 4 valid 1-byte lanes.
+    unsafe {
+        assert_eq!(sift_rs_par_win_vec_cell(&bool_vec, 0, &mut is_null), 0);
+        assert_eq!(is_null, 0);
+        assert_eq!(sift_rs_par_win_vec_cell(&bool_vec, 1, &mut is_null), 1);
+        assert_eq!(sift_rs_par_win_vec_cell(&bool_vec, 3, &mut is_null), 1);
+    }
+
+    // 2. SVEC_I32 4-byte DATE source in sift_datebin_batch.
+    let mut days = [0i32, 1, 2, 10];
+    let date_vec = CSiftVec {
+        data: days.as_mut_ptr().cast(),
+        len: 4,
+        all_valid: true,
+        dense: true,
+        r#type: SVEC_I32,
+        ..CSiftVec::default()
+    };
+    let mut bs: CSiftBatchSel = FromZeros::new_zeroed();
+    bs.n_raw = 4;
+    bs.n_active = 4;
+    bs.all_active = true;
+    bs.mask[0] = 0b1111;
+    let bin = CSiftDateBin {
+        stride_us: 86_400_000_000,
+        origin: 0,
+        date_source: true,
+        out_date: true,
+        stride_status: 0,
+    };
+    let mut out = [0i64; 4];
+    let mut err_row = 0u32;
+    // SAFETY: `date_vec` has 4 i32 lanes and `out` has 4 i64 slots.
+    let st = unsafe { sift_datebin_batch(&bin, &bs, &date_vec, out.as_mut_ptr(), &mut err_row) };
+    assert_eq!(st, 0);
+    assert_eq!(out, [0, 1, 2, 10]);
+
+    // 3. SVEC_BOOL flag + SVEC_I32 key in sift_agg_found_apply.
+    let mut keys = [10i32, 20, 30, 40];
+    let key_vec = CSiftVec {
+        data: keys.as_mut_ptr().cast(),
+        len: 4,
+        all_valid: true,
+        dense: true,
+        r#type: SVEC_I32,
+        ..CSiftVec::default()
+    };
+    let mut present_keys = [30i64];
+    let empty_keys = CSiftConnKeys {
+        keys: ptr::null_mut(),
+        kept: ptr::null_mut(),
+        added: ptr::null_mut(),
+        n: 0,
+        cap: 0,
+        nkept: 0,
+    };
+    let found = CSiftAggFound {
+        conn: 0,
+        mode: 0,
+        changed: empty_keys,
+        present: CSiftConnKeys {
+            keys: present_keys.as_mut_ptr(),
+            n: 1,
+            cap: 1,
+            ..empty_keys
+        },
+    };
+    // SAFETY: `bool_vec`, `key_vec`, `found`, and `bs` cover 4 rows.
+    unsafe { sift_agg_found_apply(&found, &bool_vec, &key_vec, &mut bs) };
+    // Row 0: flag=0 not present -> dropped; row 1: flag=1 -> kept;
+    // row 2: flag=0 key=30 present -> kept; row 3: flag=1 -> kept.
+    assert_eq!(bs.mask[0], 0b1110);
+}
+
+#[cfg(feature = "host-pg")]
+#[test]
+fn preagg_dict_str_vec_narrow_widths_no_overflow() {
+    use sift_pg_agg_exec::SVEC_DICT32;
+    use sift_pg_f2_agg::preagg::elem::dicts::sift_agg_preagg_dict_str_vec;
+
+    let mut bool_buf = [0xAAu8; 16];
+    let mut bvec = CSiftVec {
+        data: bool_buf.as_mut_ptr(),
+        len: 4,
+        all_valid: true,
+        dense: true,
+        r#type: SVEC_BOOL,
+        ..CSiftVec::default()
+    };
+    // SAFETY: `bvec` points to a 16-byte buffer; writing 4 SVEC_BOOL lanes must only touch bytes 0..4.
+    unsafe {
+        sift_agg_preagg_dict_str_vec(&mut bvec, ptr::null(), 1, 0);
+        sift_agg_preagg_dict_str_vec(&mut bvec, ptr::null(), 0, 1);
+        sift_agg_preagg_dict_str_vec(&mut bvec, ptr::null(), 7, 2);
+        sift_agg_preagg_dict_str_vec(&mut bvec, ptr::null(), 0, 3);
+    }
+    assert_eq!(&bool_buf[..4], &[1, 0, 1, 0]);
+    assert_eq!(&bool_buf[4..], &[0xAA; 12]);
+
+    let mut d32_buf = [0xDEAD_BEEFu32; 4];
+    let mut dvec = CSiftVec {
+        data: d32_buf.as_mut_ptr().cast(),
+        len: 2,
+        all_valid: true,
+        dense: true,
+        r#type: SVEC_DICT32,
+        ..CSiftVec::default()
+    };
+    // SAFETY: `dvec` points to 4 u32 lanes; writing 2 SVEC_DICT32 lanes must only touch lanes 0..2.
+    unsafe {
+        sift_agg_preagg_dict_str_vec(&mut dvec, ptr::null(), 42, 0);
+        sift_agg_preagg_dict_str_vec(&mut dvec, ptr::null(), 99, 1);
+    }
+    assert_eq!(d32_buf, [42, 99, 0xDEAD_BEEF, 0xDEAD_BEEF]);
+}

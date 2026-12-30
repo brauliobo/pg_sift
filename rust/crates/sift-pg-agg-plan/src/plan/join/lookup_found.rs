@@ -187,8 +187,6 @@ pub unsafe fn sift_agg_found_apply(
     unsafe {
         let (found, fv, kv) = (&*f, flag, key);
         let anti = found.mode == SAGG_J_ANTI_EQUI;
-        let fdata = fv.data.cast::<i64>();
-        let kdata = kv.data.cast::<i64>();
         let nraw = sel.n_raw as usize;
         for r in 0..nraw {
             let word = r >> 6;
@@ -196,9 +194,9 @@ pub unsafe fn sift_agg_found_apply(
             if (sel.mask[word] & bit) == 0 {
                 continue;
             }
-            let k = *kdata.add(r);
+            let k = kv.int_at(r);
             let matched = kv.valid_at(r)
-                && ((fv.valid_at(r) && *fdata.add(r) != 0 && !conn_keys_has(&found.changed, k))
+                && ((fv.valid_at(r) && fv.int_at(r) != 0 && !conn_keys_has(&found.changed, k))
                     || conn_keys_has(&found.present, k));
             if matched == anti {
                 sel.mask[word] &= !bit;

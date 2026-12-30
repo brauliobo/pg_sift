@@ -324,7 +324,7 @@ fn dim_pay_read(dim: &CSiftStarDim, pay: usize, row: usize) -> (bool, i64, f64, 
         );
     }
     let bits = if dim.dense {
-        unsafe { dim.dpay[pay].cast::<u64>().add(row).read_unaligned() }
+        unsafe { sift_pg_agg_plan::plan::abi::star::star_dense_bits(dim, pay, row as u32) }
     } else {
         unsafe { *dim.col[dim.shape.nkeys as usize + pay].add(row) }
     };

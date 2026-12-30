@@ -124,6 +124,7 @@ pub(crate) unsafe fn bin_keys_impl(
             }
             b.vec = *b.src;
             b.vec.data = b.out.cast();
+            b.vec.r#type = SVEC_I64;
             if (*bs).n_active == 0 {
                 b.vec.valid = b.nulls;
                 b.vec.all_valid = false;

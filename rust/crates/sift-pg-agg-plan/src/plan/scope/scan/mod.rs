@@ -171,17 +171,7 @@ fn vec_valid_at(v: &CSiftVec, row: u16) -> bool {
     unsafe { ((*v.valid.add(idx) >> (row & 63)) & 1) != 0 }
 }
 fn vec_int_at(v: &CSiftVec, row: u16) -> i64 {
-    unsafe {
-        match v.r#type {
-            SVEC_I64 => core::ptr::read_unaligned(v.data.cast::<i64>().add(row as usize)),
-            SVEC_I32 => i64::from(core::ptr::read_unaligned(
-                v.data.cast::<i32>().add(row as usize),
-            )),
-            _ => i64::from(core::ptr::read_unaligned(
-                v.data.cast::<i16>().add(row as usize),
-            )),
-        }
-    }
+    unsafe { v.int_at(row as usize) }
 }
 fn row_weight(
     w: *const CSiftScopeWeights,

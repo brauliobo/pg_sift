@@ -1,4 +1,4 @@
-use crate::abi::vec::{CSiftBatchSel, CSiftI128, CSiftInterval16};
+use crate::abi::vec::{CSiftBatchSel, CSiftI128, CSiftInterval16, SVEC_I32};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::sweep::state::SDB_OK;
 use crate::win::tseries::{CSiftDateBin, sift_datebin_batch_run, sift_datebin_row};
@@ -185,11 +185,10 @@ pub unsafe extern "C" fn sift_datebin_batch(
 ) -> u32 {
     unsafe {
         let db = &*b;
-        if db.stride_status == SDB_OK && !db.date_source && !db.out_date {
+        let (sel, v) = (&*bs, &*in_v);
+        if db.stride_status == SDB_OK && !db.date_source && !db.out_date && v.r#type != SVEC_I32 {
             return sift_datebin_batch_run(b, bs, in_v, out, err_row);
         }
-        let (sel, v) = (&*bs, &*in_v);
-        let x = v.data.cast::<i64>();
         let n_words = usize::from(sel.n_raw).div_ceil(64);
         for w in 0..n_words {
             let mut bits = sel.mask[w];
@@ -200,7 +199,7 @@ pub unsafe extern "C" fn sift_datebin_batch(
                 let r = (w << 6) + bits.trailing_zeros() as usize;
                 bits &= bits - 1;
                 if crate::common::vec_is_valid(v, r) {
-                    let st = sift_datebin_one(b, *x.add(r), out.add(r));
+                    let st = sift_datebin_one(b, v.int_at(r), out.add(r));
                     if st != SDB_OK {
                         *err_row = r as u32;
                         return st;

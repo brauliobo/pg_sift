@@ -115,7 +115,7 @@ static void leaf_b_bin_key(const SiftAggBin *bin, bool truncated, bool out_date,
 	b.date_source &= !truncated, b.out_date = out_date;
 	for (uint16 r = 0; r < v->len; r++)
 		bs.mask[r >> 6] |= UINT64CONST(1) << (r & 63);
-	sift_datebin_raise(sift_datebin_batch(&b, &bs, v, out, &err_row)), v->data = out;
+	sift_datebin_raise(sift_datebin_batch(&b, &bs, v, out, &err_row)), v->data = out, v->type = SVEC_I64;
 }
 #include "postgres/ffi.h"
 static inline F2CardView * sift_f2_card_view_alloc(uint32 ncols, uint32 nparts, uint32 nsample, MemoryContext card_cx, Oid relid)

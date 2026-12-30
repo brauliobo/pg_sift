@@ -6,7 +6,9 @@ use crate::preagg::elem_month::{
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use core::ffi::{c_int, c_void};
 use sift_abi::SiftErrBuf;
-use sift_pg_agg_exec::{CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_I32, SVEC_STRVIEW};
+use sift_pg_agg_exec::{
+    CSiftGranuleDict, CSiftStrView, CSiftVec, SVEC_BOOL, SVEC_DICT32, SVEC_I32, SVEC_STRVIEW,
+};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
 pub fn sift_agg_preagg_fn_map(fn_id: u32) -> bool {
     fn_id >= SAGG_E_EACH
@@ -184,9 +186,9 @@ pub unsafe extern "C" fn sift_agg_preagg_dict_str_vec(
             let (start, end) = (*d.off.add(code), *d.off.add(code + 1));
             let sv = make_strview(d.bytes.add(start as usize), end - start);
             *vr.data.cast::<CSiftStrView>().add(idx) = sv;
-        } else if vr.r#type == sift_abi::agg::SVEC_BOOL {
+        } else if vr.r#type == SVEC_BOOL {
             *vr.data.cast::<u8>().add(idx) = u8::from(code_key != 0);
-        } else if vr.r#type == SVEC_I32 {
+        } else if vr.r#type == SVEC_I32 || vr.r#type == SVEC_DICT32 {
             core::ptr::write_unaligned(vr.data.cast::<i32>().add(idx), code_key as i32);
         } else {
             core::ptr::write_unaligned(vr.data.cast::<i64>().add(idx), code_key);
