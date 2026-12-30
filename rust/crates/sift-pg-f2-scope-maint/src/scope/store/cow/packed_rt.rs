@@ -664,7 +664,9 @@ pub(crate) unsafe fn write_root_object(
             + u64::from(tree.hot_hdr_off)
             + u64::from(tree.hot_hdr_len);
         let (Some(rfn), Some(wfn)) = ((*pk).read, (*pk).write_at) else {
-            return sift_abi::SiftStatus::ErrInvariant;
+            return Err(sift_host::SiftError::invariant(
+                "packed scope writer callbacks missing",
+            ));
         };
         let pk_arg = (*pk).arg;
         rfn(
