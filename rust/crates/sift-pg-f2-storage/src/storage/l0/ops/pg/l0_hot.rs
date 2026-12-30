@@ -414,10 +414,9 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
             } else {
                 { sift_r3_l0_dir_promote(&h.io, anchor, SIFT_L0_SHARD_ABS_MAX as u32, floor, &mut dir) }?;
             }
-            let mut d = <crate::f2::storage::l0::uniq::CL0ShardDirData as sift_pg_base::zero::FromZeros>::new_zeroed();
+            let mut d = GcL0ShardDirData::default();
             { sift_r3_l0_dir_read(&h.io, dir, &mut d) }?;
-            let d_gc: GcL0ShardDirData = ptr::read((&raw const d));
-            let totals = sift_l0_dir_totals((&raw const h.io).cast(), dir, d_gc, false);
+            let totals = sift_l0_dir_totals((&raw const h.io).cast(), dir, d, false);
             let empty_b = if anchor == INVALID_BLOCK_NUMBER {
                 let store = store_open_impl(rel)?;
                 let spec = stor_store_info(store.cast(), 1).kinds;

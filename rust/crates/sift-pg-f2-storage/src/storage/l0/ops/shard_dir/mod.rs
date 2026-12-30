@@ -8,6 +8,7 @@ pub use self::scan::{
     sift_r3_l0_dir_promote, sift_r3_l0_dir_read, sift_r3_l0_flush_publish, sift_r3_l0_flush_seal, sift_r3_l0_scan,
     sift_r3_l0_shard_apply, sift_r3_l0_shm_load,
 };
+use crate::f2::storage::abi::consts::SIFT_L0_DIR_PD_PAGES;
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::ops::href::{
     SIFT_L0_HEAPREF_HARD_PAGES, SIFT_L0_REC_PAGES, SIFT_L0_SLAB_NOCRC_OPEN, sift_l0_href_format, sift_l0_href_seal,
@@ -26,8 +27,6 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
 use sift_host::SiftError;
-const SIFT_L0_SHARD_DIR_MAGIC: u32 = 0x4C30_5344;
-use crate::f2::storage::abi::consts::SIFT_L0_DIR_PD_PAGES;
 const SIFT_L0_HOT_SLOTS: usize = 2048;
 const SIFT_L0_HOT_PROBES: usize = 32;
 const SIFT_L0_PAGE_DATA_OFFSET: usize = 24;
@@ -225,20 +224,9 @@ fn dir_format(pg: *mut c_char, d: &CL0ShardDirData, floor: u64) {
         );
     }
 }
-fn dir_fresh(nshards: u32, dgen: u64, draining: u32, dir_flags: u16) -> CL0ShardDirData {
-    let mut d =
-        CL0ShardDirData { dir_magic: SIFT_L0_SHARD_DIR_MAGIC, nshards: nshards as u16, ..CL0ShardDirData::default() };
-    let dp = (&raw mut d).cast::<u8>();
-    unsafe {
-        dp.add(6).cast::<u16>().write_unaligned(dir_flags | SIFT_L0_DIR_PD_PAGES);
-        d.dir_gen = dgen;
-        d.draining_slab_blk = draining;
-        for s in 0..8usize {
-            d.slab_tail[s] = INVALID_BLOCK_NUMBER;
-            dp.add(104 + s * 4).cast::<u32>().write_unaligned(INVALID_BLOCK_NUMBER); // pd_tail[s]
-        }
-    }
-    d
+fn dir_fresh(nshards: u32, dir_gen: u64, draining_slab_blk: u32, flags: u16) -> CL0ShardDirData {
+    let dir_flags = flags | SIFT_L0_DIR_PD_PAGES;
+    CL0ShardDirData { nshards: nshards as u16, dir_flags, dir_gen, draining_slab_blk, ..CL0ShardDirData::default() }
 }
 fn dir_write(io: *const CL0PageIO, blk: u32, d: &CL0ShardDirData, floor: u64) -> Result<(), SiftError> {
     unsafe {
@@ -257,10 +245,9 @@ fn alloc_shards(
     href: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let dp = core::ptr::from_mut(d).cast::<u8>();
         for s in from..nshards {
             sift_r3_l0h_io_alloc_try(io, &mut d.slab_tail[s])?;
-            dp.add(56 + s * 2).cast::<u16>().write_unaligned(1); // slab_pages[s]
+            d.slab_pages[s] = 1;
         }
         for i in (from..nshards).step_by(SIFT_L0_REC_PAGES) {
             sift_r3_l0h_io_rec_begin_try(io)?;
@@ -294,19 +281,14 @@ fn dir_read_impl(io: *const CL0PageIO, blk: u32) -> Result<CL0ShardDirData, Sift
     }
 }
 fn shm_install(shm: &CL0ShardShm, dir_blk: u32, d: &CL0ShardDirData) {
-    unsafe {
-        let dp = core::ptr::from_ref(d).cast::<u8>();
-        for s in 0..8usize {
-            shm.tail[s].store(d.slab_tail[s], Ordering::Relaxed);
-            let pd_t = dp.add(104 + s * 4).cast::<u32>().read_unaligned();
-            shm.pd_tail[s].store(pd_t, Ordering::Relaxed);
-        }
-        let dflags = dp.add(6).cast::<u16>().read_unaligned();
-        shm.nshards.store(d.nshards as u32, Ordering::Relaxed);
-        shm.heapref.store(u32::from((dflags & SIFT_L0_DIR_HEAPREF) != 0), Ordering::Relaxed);
-        fence(Ordering::SeqCst);
-        shm.dir_blk.store(dir_blk, Ordering::Release);
+    for s in 0..SIFT_L0_SHARD_ABS_MAX {
+        shm.tail[s].store(d.slab_tail[s], Ordering::Relaxed);
+        shm.pd_tail[s].store(d.pd_tail[s], Ordering::Relaxed);
     }
+    shm.nshards.store(u32::from(d.nshards), Ordering::Relaxed);
+    shm.heapref.store(u32::from((d.dir_flags & SIFT_L0_DIR_HEAPREF) != 0), Ordering::Relaxed);
+    fence(Ordering::SeqCst);
+    shm.dir_blk.store(dir_blk, Ordering::Release);
 }
 #[inline]
 fn key_hash(loc: &CRelFileLocator, part_id: u64) -> u32 {

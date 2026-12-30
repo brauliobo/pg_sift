@@ -183,25 +183,11 @@ pub struct CL0HeapRef {
     pub flags: u16,
     pub xmin: u32,
 }
-pub use crate::f2::storage::l0::delvec::CChainStamp;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CL0ShardDirData {
-    pub dir_magic: u32,
-    pub nshards: u16,
-    pub _pad0: u16,
-    pub dir_gen: u64,
-    pub draining_slab_blk: u32,
-    pub _pad1: u32,
-    pub slab_tail: [u32; SIFT_L0_SHARD_ABS_MAX],
-    pub _mid: [u8; 16],
-    pub slab_rows: [u64; SIFT_L0_SHARD_ABS_MAX],
-    pub _tail: [u8; 16],
-}
-sift_pg_base::from_zeros!(CL0ShardDirData);
 pub use crate::abi::sift_types::SiftPlanPartList as CPlanPartList;
 pub use crate::f2::storage::col_delta::CF2KeyRange;
+pub use crate::f2::storage::l0::delvec::CChainStamp;
 pub use crate::f2::storage::part::prune::CF2KeySet;
+pub use sift_f2_l0::l0_wire::L0ShardDirData as CL0ShardDirData;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CUniqConflict {
@@ -230,7 +216,6 @@ const _: () = {
     assert!(core::mem::offset_of!(CL0HeapRef, xmin) == 8);
 };
 const _: () = assert!(core::mem::size_of::<CChainStamp>() == 32);
-const _: () = assert!(core::mem::size_of::<CL0ShardDirData>() == 152);
 const _: () = assert!(core::mem::size_of::<CPlanPartList>() == 32);
 const _: () = assert!(core::mem::size_of::<CF2KeyRange>() == 104);
 const _: () = assert!(core::mem::size_of::<CF2KeySet>() == 1816);

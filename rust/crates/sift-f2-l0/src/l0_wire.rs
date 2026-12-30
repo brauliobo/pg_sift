@@ -119,8 +119,9 @@ impl L0SlabPageHeader {
 }
 
 /// Wire 152-byte `SiftL0ShardDirData` (`"L0SD"`).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub(crate) struct L0ShardDirData {
+pub struct L0ShardDirData {
     pub dir_magic: u32,
     pub nshards: u16,
     pub dir_flags: u16,
@@ -133,6 +134,14 @@ pub(crate) struct L0ShardDirData {
     pub pd_tail: [u32; SIFT_L0_SHARD_ABS_MAX],
     pub pd_pages: [u16; SIFT_L0_SHARD_ABS_MAX],
 }
+
+const _: () = {
+    assert!(size_of::<L0ShardDirData>() == SIFT_L0_SHARD_DIR_SIZE);
+    assert!(core::mem::offset_of!(L0ShardDirData, slab_pages) == 56);
+    assert!(core::mem::offset_of!(L0ShardDirData, slab_rows) == 72);
+    assert!(core::mem::offset_of!(L0ShardDirData, pd_tail) == 104);
+    assert!(core::mem::offset_of!(L0ShardDirData, pd_pages) == 136);
+};
 
 impl Default for L0ShardDirData {
     fn default() -> Self {

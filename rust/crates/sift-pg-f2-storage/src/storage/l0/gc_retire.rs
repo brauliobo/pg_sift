@@ -2,7 +2,6 @@ use crate::f2::storage::abi::base::{CRelFileLocator, INVALID_BLOCK_NUMBER};
 use crate::f2::storage::abi::structs::CSiftL0Flush;
 use crate::f2::storage::common::corrupt_err;
 use core::ffi::{c_int, c_void};
-use core::ptr;
 use sift_abi::handles::SiftL0GroupCommit;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::global as pg_global;
@@ -18,7 +17,6 @@ pub struct CL0Totals {
 }
 pub use crate::f2::storage::l0::uniq::CL0ShardDirData;
 const _: () = assert!(core::mem::size_of::<CL0Totals>() == 16);
-const _: () = assert!(core::mem::size_of::<CL0ShardDirData>() == 152);
 use crate::f2::storage::build::granule_hooks::{
     sift_f2d_l0_dir_release_try, sift_f2d_uniq_filter_add_cols_try, sift_f2d_uniq_filter_begin_try,
     sift_f2d_uniq_filter_finish,
@@ -130,18 +128,11 @@ pub unsafe fn sift_rs_l0_dir_totals(
         let mut dirs = 0u32;
         loop {
             totals.pages += 1;
-            let raw = (&raw const dir).cast::<u8>();
-            let nshards = usize::from(ptr::read_unaligned(raw.add(4).cast::<u16>()));
-            let (dir_flags, draining) =
-                (ptr::read_unaligned(raw.add(6).cast::<u16>()), ptr::read_unaligned(raw.add(16).cast::<u32>()));
-            for s in 0..nshards {
-                let stail = ptr::read_unaligned(raw.add(24 + s * 4).cast::<u32>());
-                let spages = u32::from(ptr::read_unaligned(raw.add(56 + s * 2).cast::<u16>()));
-                let ptail = ptr::read_unaligned(raw.add(104 + s * 4).cast::<u32>());
-                let mut pd_pages = u32::from(ptr::read_unaligned(raw.add(136 + s * 2).cast::<u16>()));
-                if (dir_flags & SIFT_L0_DIR_PD_PAGES) == 0 && pd_pages > SIFT_PEND_DEL_PAGES_MAX {
+            for s in 0..usize::from(dir.nshards) {
+                let mut pd_pages = u32::from(dir.pd_pages[s]);
+                if (dir.dir_flags & SIFT_L0_DIR_PD_PAGES) == 0 && pd_pages > SIFT_PEND_DEL_PAGES_MAX {
                     let mut pages = 0u32;
-                    let mut blk = ptail;
+                    let mut blk = dir.pd_tail[s];
                     while blk != INVALID_BLOCK_NUMBER {
                         pages += 1;
                         if pages > u32::from(u16::MAX) {
@@ -156,12 +147,12 @@ pub unsafe fn sift_rs_l0_dir_totals(
                     pd_pages = pages;
                 }
                 let mut crows = 0u64;
-                sift_f2d_l0_slab_chain_rows_try(io, stail, &mut crows)?;
+                sift_f2d_l0_slab_chain_rows_try(io, dir.slab_tail[s], &mut crows)?;
                 totals.rows += crows;
-                totals.pages += spages + pd_pages;
+                totals.pages += u32::from(dir.slab_pages[s]) + pd_pages;
                 totals.pd_pages += pd_pages;
             }
-            if !follow_draining || draining == INVALID_BLOCK_NUMBER {
+            if !follow_draining || dir.draining_slab_blk == INVALID_BLOCK_NUMBER {
                 break;
             }
             dirs += 1;
@@ -170,7 +161,7 @@ pub unsafe fn sift_rs_l0_dir_totals(
                     "sift: the L0 directory chain through block {anchor} loops back on itself"
                 )));
             }
-            sift_f2d_l0_dir_read_try(io, draining, (&raw mut dir).cast())?;
+            sift_f2d_l0_dir_read_try(io, dir.draining_slab_blk, (&raw mut dir).cast())?;
         }
         *out = totals;
         Ok(())

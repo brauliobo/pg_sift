@@ -523,7 +523,7 @@ fn filter_refresh(
             f.draining_sealed = false;
             f.draining_shard = [SlabTail::default(); SIFT_L0_SHARD_ABS_MAX];
             for i in 0..dir.nshards as usize {
-                active_rows += dir.slab_rows[i];
+                active_rows += u64::from(dir.slab_rows[i]);
             }
             if (f.count as u64) > 2 * active_rows + 8192 {
                 filter_reset(f)?;

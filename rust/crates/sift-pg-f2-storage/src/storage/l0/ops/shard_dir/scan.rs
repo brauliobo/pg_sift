@@ -36,7 +36,6 @@ pub(crate) fn l0_scan_impl(
                     d.nshards
                 )));
             }
-            let dp = (&raw const d).cast::<u8>();
             for s in 0..d.nshards as usize {
                 if v.slab.is_some() {
                     let spg = sift_r3_l0h_io_rdlock_try(io, d.slab_tail[s], SIFT_PT_L0_SLAB)?;
@@ -52,8 +51,7 @@ pub(crate) fn l0_scan_impl(
                     if !scan_slab_chain(io, d.slab_tail[s], v, ptr::null())? || visit_stop(v)? {
                         return Ok(());
                     }
-                    let pd_tail = dp.add(104 + s * 4).cast::<u32>().read_unaligned();
-                    scan_pd_chain(io, pd_tail, v)?;
+                    scan_pd_chain(io, d.pd_tail[s], v)?;
                 }
             }
             blk = if follow_draining && !visit_stop(v)? { d.draining_slab_blk } else { INVALID_BLOCK_NUMBER };
@@ -242,8 +240,8 @@ pub unsafe fn sift_r3_l0_dir_promote(
                 href = (flags & SIFT_L0_SLAB_HEAPREF) != 0;
                 d = dir_fresh(nshards, 1, INVALID_BLOCK_NUMBER, if href { SIFT_L0_DIR_HEAPREF } else { 0 });
                 d.slab_tail[0] = cold_tail;
-                d._mid[..2].copy_from_slice(&cpages.to_le_bytes());
-                d.slab_rows[0] = crows as u64;
+                d.slab_pages[0] = cpages;
+                d.slab_rows[0] = crows;
             }
             min_xid = fxid_older(min_xid, smn);
             blk = prev;
@@ -292,14 +290,13 @@ pub unsafe fn sift_r3_l0_flush_seal(
         let fr = &mut *f;
         fr.active_dir = INVALID_BLOCK_NUMBER;
         let old = dir_read_impl(fr.io, fr.old_dir)?;
-        let old_flags = old._pad0;
         let mut active = INVALID_BLOCK_NUMBER;
         sift_r3_l0_dir_create(
             fr.io,
             old.nshards as u32,
             fr.old_dir,
             old.dir_gen + 1,
-            old_flags,
+            old.dir_flags,
             fr.floor,
             &mut active,
         )?;
@@ -325,13 +322,11 @@ pub unsafe fn sift_r3_l0_flush_seal(
             sift_r3_l0s_gc_unlock_shards(fr.gc, held.as_ptr(), nheld);
         }
         let old2 = dir_read_impl(fr.io, fr.old_dir)?;
-        let op = (&raw const old2).cast::<u8>();
         let mut targets: Vec<(u32, bool)> = Vec::with_capacity(17);
         for s in 0..old2.nshards as usize {
             targets.push((old2.slab_tail[s], false));
-            let pd_t = op.add(104 + s * 4).cast::<u32>().read_unaligned();
-            if pd_t != INVALID_BLOCK_NUMBER {
-                targets.push((pd_t, true));
+            if old2.pd_tail[s] != INVALID_BLOCK_NUMBER {
+                targets.push((old2.pd_tail[s], true));
             }
         }
         targets.push((fr.old_dir, false));
