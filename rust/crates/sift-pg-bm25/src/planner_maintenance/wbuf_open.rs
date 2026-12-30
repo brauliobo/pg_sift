@@ -101,25 +101,44 @@ pub(crate) fn wbuf_open_add(
     let base = ((tag >> 1) as usize) & (WBUF_OPEN_SLOTS - 1);
     for i in 0..WBUF_OPEN_PROBES {
         let s = slot_ref(t, base + i);
-        if s.tag.load(Ordering::Relaxed) == tag {
+        if s.tag.load(Ordering::Acquire) == tag {
             s.ndocs.fetch_add(ndocs, Ordering::Relaxed);
             s.sum_dl.fetch_add(sum_dl, Ordering::Relaxed);
             return Ok(());
         }
     }
-    for _attempt in 0..16 {
+    for attempt in 0..1024 {
+        let mut first_empty = None;
+        let mut saw_busy = false;
         for i in 0..WBUF_OPEN_PROBES {
             let s = slot_ref(t, base + i);
-            let cur = s.tag.load(Ordering::Relaxed);
+            let cur = s.tag.load(Ordering::Acquire);
             if cur == tag {
                 s.ndocs.fetch_add(ndocs, Ordering::Relaxed);
                 s.sum_dl.fetch_add(sum_dl, Ordering::Relaxed);
                 return Ok(());
             }
-            if cur == 0
-                && s.tag
-                    .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Relaxed)
-                    .is_ok()
+            if cur == 1 {
+                saw_busy = true;
+            } else if cur == 0 && first_empty.is_none() {
+                first_empty = Some(i);
+            }
+        }
+        // Wait for any in-flight initializer in the probe window before claiming a slot,
+        // so concurrent first writers to a new open buffer do not create duplicate slots.
+        if saw_busy {
+            if attempt >= 16 {
+                std::thread::yield_now();
+            } else {
+                spin_loop();
+            }
+            continue;
+        }
+        if let Some(i) = first_empty {
+            let s = slot_ref(t, base + i);
+            if s.tag
+                .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Relaxed)
+                .is_ok()
             {
                 s.ndocs.store(ndocs, Ordering::Relaxed);
                 s.sum_dl.store(sum_dl, Ordering::Relaxed);
@@ -127,9 +146,11 @@ pub(crate) fn wbuf_open_add(
                 s.tag.store(tag, Ordering::Release);
                 return Ok(());
             }
+            spin_loop();
+            continue;
         }
         let s = slot_ref(t, base);
-        let cur = s.tag.load(Ordering::Relaxed);
+        let cur = s.tag.load(Ordering::Acquire);
         if cur == tag {
             s.ndocs.fetch_add(ndocs, Ordering::Relaxed);
             s.sum_dl.fetch_add(sum_dl, Ordering::Relaxed);
@@ -159,12 +180,9 @@ pub(crate) fn wbuf_open_clear(loc: &CRelFileLocator, seg_gen: u64) -> Result<(),
     let base = ((tag >> 1) as usize) & (WBUF_OPEN_SLOTS - 1);
     for i in 0..WBUF_OPEN_PROBES {
         let s = slot_ref(t, base + i);
-        if s.tag
-            .compare_exchange(tag, 0, Ordering::AcqRel, Ordering::Relaxed)
-            .is_ok()
-        {
-            return Ok(());
-        }
+        let _ = s
+            .tag
+            .compare_exchange(tag, 0, Ordering::AcqRel, Ordering::Relaxed);
     }
     Ok(())
 }
@@ -178,16 +196,38 @@ pub(crate) fn wbuf_open_totals(
     let t = open_table()?;
     let tag = wbuf_open_tag(loc, seg_gen);
     let base = ((tag >> 1) as usize) & (WBUF_OPEN_SLOTS - 1);
-    for i in 0..WBUF_OPEN_PROBES {
-        let s = slot_ref(t, base + i);
-        if s.tag.load(Ordering::Acquire) == tag {
-            fence(Ordering::Acquire);
-            let nd = s.ndocs.load(Ordering::Relaxed);
-            let dl = s.sum_dl.load(Ordering::Relaxed);
-            fence(Ordering::Acquire);
-            if s.tag.load(Ordering::Acquire) == tag {
-                return Ok(Some((nd, dl)));
+    for attempt in 0..64 {
+        let mut found = false;
+        let mut retry = false;
+        let (mut tot_nd, mut tot_dl) = (0u64, 0u64);
+        for i in 0..WBUF_OPEN_PROBES {
+            let s = slot_ref(t, base + i);
+            let cur = s.tag.load(Ordering::Acquire);
+            if cur == 1 {
+                retry = true;
+                break;
             }
+            if cur == tag {
+                fence(Ordering::Acquire);
+                let nd = s.ndocs.load(Ordering::Relaxed);
+                let dl = s.sum_dl.load(Ordering::Relaxed);
+                fence(Ordering::Acquire);
+                if s.tag.load(Ordering::Acquire) != tag {
+                    retry = true;
+                    break;
+                }
+                tot_nd += nd;
+                tot_dl += dl;
+                found = true;
+            }
+        }
+        if !retry {
+            return Ok(found.then_some((tot_nd, tot_dl)));
+        }
+        if attempt >= 16 {
+            std::thread::yield_now();
+        } else {
+            spin_loop();
         }
     }
     Ok(None)

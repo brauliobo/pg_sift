@@ -124,6 +124,12 @@ check "the lagging standby prevents both page and truncate WAL after reclamation
 		 WHERE relfilenode = $filenode)
 	 AND NOT EXISTS (SELECT FROM pg_get_wal_records_info('$lsn', pg_current_wal_flush_lsn())
 		 WHERE resource_manager = 'Storage' AND record_type = 'TRUNCATE')")" = t
+# Stop background maintenance before resuming replay and running the burst probes,
+# so async tail_shrink on the extended t_col cannot emit an AccessExclusiveLock
+# into the burst WAL stream and deadlock with the standby reader (streaming delay = -1).
+sql primary "ALTER SYSTEM SET sift.async_maintenance = off" "SELECT pg_reload_conf()" >/dev/null || bail "disable maintenance failed"
+wait_for "[[ \$(sql primary \"SELECT current_setting('sift.async_maintenance') = 'off' AND NOT EXISTS (SELECT 1 FROM sift.activity() WHERE kind = 'worker')\") == t ]]" 15 \
+	|| bail "maintenance workers did not stop"
 sql standby "SELECT pg_wal_replay_resume()" >/dev/null || bail "standby replay resume failed"
 catchup primary standby || bail "standby did not replay WAL markers"
 
