@@ -1,0 +1,126 @@
+//! Overflow-safe typed allocation and growth helpers over PostgreSQL `MemoryContext`s.
+//!
+//! Every byte-size calculation checks `count <= isize::MAX` and uses `checked_mul`
+//! so `count * size_of::<T>()` can never wrap silently. Host-backed helpers route
+//! through `MCXT_ALLOC_NO_OOM` / `SIFT_HOST_TRY` and return `Result<_, SiftError>`.
+
+use core::mem::{align_of, size_of};
+
+use sift_host::SiftError;
+
+use crate::zero::FromZeros;
+
+#[cfg(feature = "host-pg")]
+use sift_abi::HostMemCtx;
+
+#[cfg(feature = "host-pg")]
+use super::gateway::{palloc_aligned_in_checked, repalloc_checked};
+
+/// Computes `count * size_of::<T>()` with overflow and `isize::MAX` bounds checks.
+///
+/// Returns `Ok(0)` when `count == 0` or `T` is zero-sized (as long as
+/// `count <= isize::MAX as usize`).
+#[inline]
+pub fn checked_array_bytes<T>(count: usize) -> Result<usize, SiftError> {
+    if count > isize::MAX as usize {
+        return Err(SiftError::oom(
+            "allocation element count exceeds isize::MAX",
+            "Reduce requested element count.",
+        ));
+    }
+    count
+        .checked_mul(size_of::<T>())
+        .filter(|&b| b <= isize::MAX as usize)
+        .ok_or_else(|| {
+            SiftError::oom(
+                "allocation byte size overflow",
+                "Reduce requested element count.",
+            )
+        })
+}
+
+/// Computes a safe grown element capacity at least `min_cap` (doubling `cur_cap`
+/// when possible) clamped to `max_cap.min(isize::MAX as usize)`.
+#[inline]
+pub fn checked_grow_cap(cur_cap: usize, min_cap: usize, max_cap: usize) -> Result<usize, SiftError> {
+    let limit = max_cap.min(isize::MAX as usize);
+    if min_cap > limit {
+        return Err(SiftError::oom(
+            "requested capacity exceeds maximum limit",
+            "Reduce requested capacity.",
+        ));
+    }
+    let doubled = cur_cap.checked_mul(2).unwrap_or(limit).min(limit);
+    Ok(doubled.max(min_cap).max(1))
+}
+
+/// Zero-initializes the newly grown tail `old_count..` of `slice`.
+#[inline]
+pub fn zero_grown_tail<T: FromZeros>(slice: &mut [T], old_count: usize) {
+    if let Some(tail) = slice.get_mut(old_count..) {
+        tail.fill_with(T::new_zeroed);
+    }
+}
+
+/// Generic overflow-checked typed allocation core, parameterized by the raw
+/// byte allocator `(bytes, align) -> Result<*mut u8, SiftError>`.
+#[inline]
+pub fn alloc_typed_with<T>(
+    count: usize,
+    alloc: impl FnOnce(usize, usize) -> Result<*mut u8, SiftError>,
+) -> Result<*mut T, SiftError> {
+    let bytes = checked_array_bytes::<T>(count)?;
+    let ptr = alloc(bytes, align_of::<T>())?;
+    Ok(ptr.cast::<T>())
+}
+
+/// Generic overflow-checked typed reallocation core, parameterized by the raw
+/// byte reallocator `(ptr, new_bytes) -> Result<*mut u8, SiftError>`.
+#[inline]
+pub fn grow_typed_with<T>(
+    ptr: *mut T,
+    new_count: usize,
+    realloc: impl FnOnce(*mut u8, usize) -> Result<*mut u8, SiftError>,
+) -> Result<*mut T, SiftError> {
+    let bytes = checked_array_bytes::<T>(new_count)?;
+    let out = realloc(ptr.cast::<u8>(), bytes)?;
+    Ok(out.cast::<T>())
+}
+
+/// Allocates space for `count` elements of `T` in `cx` (or `CurrentMemoryContext`
+/// when null) with `align_of::<T>()` alignment and overflow protection.
+#[cfg(feature = "host-pg")]
+#[inline]
+pub fn alloc_typed_in<T>(
+    cx: *mut HostMemCtx,
+    count: usize,
+    zero: bool,
+) -> Result<*mut T, SiftError> {
+    alloc_typed_with::<T>(count, |bytes, align| {
+        palloc_aligned_in_checked(cx, bytes, align, zero)
+    })
+}
+
+/// Allocates space for `count` elements of `T` in `CurrentMemoryContext` with
+/// `align_of::<T>()` alignment and overflow protection.
+#[cfg(feature = "host-pg")]
+#[inline]
+pub fn alloc_typed<T>(count: usize, zero: bool) -> Result<*mut T, SiftError> {
+    alloc_typed_in::<T>(core::ptr::null_mut(), count, zero)
+}
+
+/// Reallocates `ptr` to hold `new_count` elements of `T` inside `SIFT_HOST_TRY`,
+/// checking `new_count * size_of::<T>()` for overflow.
+///
+/// If `ptr` is null, allocates a fresh buffer in `CurrentMemoryContext`.
+///
+/// # Safety
+/// When non-null, `ptr` must be a live PostgreSQL `palloc`-allocated pointer.
+#[cfg(feature = "host-pg")]
+#[inline]
+pub unsafe fn grow_typed<T>(ptr: *mut T, new_count: usize) -> Result<*mut T, SiftError> {
+    grow_typed_with::<T>(ptr, new_count, |raw, bytes| {
+        // SAFETY: caller upholds `repalloc_checked` pointer contract.
+        unsafe { repalloc_checked(raw, bytes) }
+    })
+}

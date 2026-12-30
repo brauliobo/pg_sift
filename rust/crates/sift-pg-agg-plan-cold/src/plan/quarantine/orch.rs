@@ -92,16 +92,11 @@ fn shared_flag(key: &CQuarKey, unflaggable: bool) -> bool {
         }
         with_shm_lock(q.cast(), false, |v| {
             let idx = sift_rs_quar_find(v, key);
-            if idx >= 0 {
-                let ent = &*v.entry.add(idx as usize);
-                if unflaggable {
-                    ent.unflaggable
-                } else {
-                    ent.persisted
-                }
-            } else {
-                false
-            }
+            let entries = opt_slice(v.entry, v.max_entries.max(0) as usize);
+            usize::try_from(idx)
+                .ok()
+                .and_then(|i| entries.get(i))
+                .is_some_and(|ent| if unflaggable { ent.unflaggable } else { ent.persisted })
         })
     }
 }
@@ -327,8 +322,8 @@ pub unsafe fn sift_rs_quar_orch_reason(
                 if act != 0 {
                     with_shm_lock(q.cast(), false, |lv| {
                         let idx = sift_rs_quar_find(lv, &key);
-                        if idx >= 0 {
-                            let ent = &*lv.entry.add(idx as usize);
+                        let entries = opt_slice(lv.entry, lv.max_entries.max(0) as usize);
+                        if let Some(ent) = usize::try_from(idx).ok().and_then(|i| entries.get(i)) {
                             buf.copy_from_slice(&ent.reason);
                             buf[C_QUAR_REASON_LEN - 1] = 0;
                         }
@@ -440,16 +435,21 @@ pub unsafe fn sift_rs_quar_orch_skip(
         let mut slot_idx = -1i32;
         let newly_created =
             sift_rs_quar_skip_local(local, &key, oid, now_us, kind, persisted, &mut slot_idx);
-        if newly_created && slot_idx >= 0 {
-            let ent = &mut *local.add(slot_idx as usize);
-            let _ = sift_quar_host_meta_info_try(
-                index,
-                &mut ent.sqlerrcode,
-                ent.reason.as_mut_ptr().cast(),
-                ent.reason.len(),
-            )?;
-            if !persisted && !shared_flag(&key, false) {
-                ask_persist_inner(index);
+        if newly_created {
+            let local_sl = sift_pg_base::guard::opt_slice_mut(local, sift_quarantine::QUAR_LOCAL);
+            if let Some(ent) = usize::try_from(slot_idx)
+                .ok()
+                .and_then(|i| local_sl.get_mut(i))
+            {
+                let _ = sift_quar_host_meta_info_try(
+                    index,
+                    &mut ent.sqlerrcode,
+                    ent.reason.as_mut_ptr().cast(),
+                    ent.reason.len(),
+                )?;
+                if !persisted && !shared_flag(&key, false) {
+                    ask_persist_inner(index);
+                }
             }
         }
         sift_rs_quar_unpublished_set(true);

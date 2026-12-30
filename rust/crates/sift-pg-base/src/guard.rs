@@ -63,12 +63,13 @@ pub unsafe fn run_ffi_raw(
     data: *mut u8,
     call: unsafe fn(*mut u8) -> Result<(), SiftError>,
 ) -> SiftStatus {
-    match panic::catch_unwind(AssertUnwindSafe(|| unsafe { call(data) })) {
-        Ok(Ok(())) => SiftStatus::Ok,
-        // SAFETY: guaranteed by `run_ffi_raw`'s safety contract.
-        Ok(Err(e)) => unsafe { report_error(err_out, e) },
-        // SAFETY: guaranteed by `run_ffi_raw`'s safety contract.
-        Err(payload) => unsafe { report_panic(err_out, payload) },
+    // SAFETY: guaranteed by `run_ffi_raw`'s safety contract.
+    unsafe {
+        match panic::catch_unwind(AssertUnwindSafe(|| call(data))) {
+            Ok(Ok(())) => SiftStatus::Ok,
+            Ok(Err(e)) => report_error(err_out, e),
+            Err(payload) => report_panic(err_out, payload),
+        }
     }
 }
 
@@ -257,6 +258,56 @@ pub unsafe fn write_error(err_out: *mut SiftErrBuf, e: &SiftError) -> SiftStatus
     }
     e.status()
 }
+
+/// Checks a `(SiftStatus, &SiftErrBuf)` pair from a host call, returning `Ok(())`
+/// for `SiftStatus::Ok` or `Err(err_from_buf(st, eb))` otherwise.
+#[inline]
+pub fn check_status(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
+    st.into_result().map_err(|err| err_from_buf(err, eb))
+}
+
+/// Translates `Result<(), SiftError>` into `SiftStatus`, writing any error into
+/// `err_out` (if non-null).
+///
+/// # Safety
+/// `err_out` must be null or a valid, writable, properly aligned `*mut SiftErrBuf`.
+#[inline]
+pub unsafe fn result_to_status(
+    err_out: *mut SiftErrBuf,
+    res: Result<(), SiftError>,
+) -> SiftStatus {
+    match res {
+        Ok(()) => SiftStatus::Ok,
+        // SAFETY: caller upholds `err_out` contract.
+        Err(e) => unsafe { write_error(err_out, &e) },
+    }
+}
+
+/// Translates `Result<T, SiftError>` into `SiftStatus`, writing the `Ok` value into
+/// `out` (if non-null and aligned) or the `Err` into `err_out` (if non-null).
+///
+/// # Safety
+/// - `out` must be null or a valid, aligned, writable pointer to `T`.
+/// - `err_out` must be null or a valid, writable, properly aligned `*mut SiftErrBuf`.
+#[inline]
+pub unsafe fn status_out<T>(
+    res: Result<T, SiftError>,
+    out: *mut T,
+    err_out: *mut SiftErrBuf,
+) -> SiftStatus {
+    // SAFETY: caller upholds `out` and `err_out` contracts; `write_opt` checks null & alignment.
+    unsafe {
+        match res {
+            Ok(val) => {
+                write_opt(out, val);
+                SiftStatus::Ok
+            }
+            Err(e) => write_error(err_out, &e),
+        }
+    }
+}
+
+pub use crate::pg::error::check_interrupts;
 
 /// # Safety
 /// `err_out` must be null or a valid, writable `SiftErrBuf`.
@@ -753,21 +804,20 @@ pub unsafe fn export_vec_parts(
     out_len: *mut usize,
     out_cap: *mut usize,
 ) {
-    if out_ptr.is_null() || !out_ptr.is_aligned() {
-        // SAFETY: `write_opt` checks null and alignment before writing.
-        unsafe {
-            write_opt(out_len, 0);
-            write_opt(out_cap, 0);
-        }
-        return;
+    let mut ptr = core::ptr::null_mut();
+    let mut len = 0usize;
+    let mut cap = 0usize;
+    if !out_ptr.is_null() && out_ptr.is_aligned() {
+        ptr = buf.as_mut_ptr();
+        len = buf.len();
+        cap = buf.capacity();
+        core::mem::forget(buf);
     }
-    let ptr = buf.as_mut_ptr();
-    let len = buf.len();
-    let cap = buf.capacity();
-    core::mem::forget(buf);
-    // SAFETY: `out_ptr` is non-null and aligned; `write_opt` checks `out_len`/`out_cap`.
+    // SAFETY: `write_opt` checks null and alignment for all three out pointers.
     unsafe {
-        *out_ptr = ptr;
+        if !out_ptr.is_null() && out_ptr.is_aligned() {
+            *out_ptr = ptr;
+        }
         write_opt(out_len, len);
         write_opt(out_cap, cap);
     }

@@ -5,8 +5,10 @@ use core::marker::PhantomData;
 use core::ptr;
 
 use sift_pg_sys::{
-    Bitmapset, Expr, List, Node, PlannerInfo, RelabelType, pg_bitmap_words, pg_cell_int, pg_layout,
-    pg_list_len, pg_list_nth_cell, pg_list_nth_ptr, pg_node_tag, pg_relabel_arg,
+    Bitmapset, Expr, List, Node, RelabelType, Var, pg_bitmap_words, pg_cell_int, pg_layout,
+    pg_list_len, pg_list_nth_cell, pg_list_nth_ptr, pg_node_tag, pg_relabel_arg, pg_var_attno,
+    pg_var_collid, pg_var_levelsup, pg_var_location, pg_var_no, pg_var_nosyn, pg_var_type,
+    pg_var_typmod,
 };
 
 use super::externs;
@@ -25,15 +27,6 @@ pub unsafe fn node_tag(node: *const Node) -> i32 {
     unsafe { pg_node_tag(node) }
 }
 
-/// Returns `true` when `node` is non-null and its `NodeTag` equals `tag`.
-///
-/// # Safety
-/// If non-null, `node` must point to a live PostgreSQL `Node`.
-#[inline(always)]
-pub unsafe fn node_is(node: *const Node, tag: i32) -> bool {
-    !node.is_null() && unsafe { pg_node_tag(node) } == tag
-}
-
 /// Strips outer `RelabelType` wrappers from an expression without FFI hops.
 ///
 /// # Safety
@@ -46,6 +39,47 @@ pub unsafe fn strip_relabel(mut expr: *mut Expr) -> *mut Expr {
         expr = unsafe { pg_relabel_arg(expr.cast::<RelabelType>()) };
     }
     expr
+}
+
+/// Decoded fields of a PostgreSQL `Var` node (zero-FFI).
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct PgVarInfo {
+    pub varno: i32,
+    pub varattno: i16,
+    pub varlevelsup: u32,
+    pub vartype: u32,
+    pub vartypmod: i32,
+    pub varcollid: u32,
+    pub varnosyn: u32,
+    pub location: i32,
+}
+
+/// Decodes a PostgreSQL `Var` node without FFI hops, returning `None` if `var`
+/// is null or its `NodeTag` is not `T_Var`.
+///
+/// # Safety
+/// If non-null, `var` must point to a live PostgreSQL `Node`.
+#[inline]
+pub unsafe fn var_info(var: *const Var) -> Option<PgVarInfo> {
+    if var.is_null() {
+        return None;
+    }
+    // SAFETY: Caller guarantees `var` is a live `Node`; we verify tag `T_Var` before reading `Var` fields.
+    unsafe {
+        if pg_node_tag(var.cast::<Node>()) != pg_layout().t_var {
+            return None;
+        }
+        Some(PgVarInfo {
+            varno: pg_var_no(var),
+            varattno: pg_var_attno(var),
+            varlevelsup: pg_var_levelsup(var),
+            vartype: pg_var_type(var),
+            vartypmod: pg_var_typmod(var),
+            varcollid: pg_var_collid(var),
+            varnosyn: pg_var_nosyn(var),
+            location: pg_var_location(var),
+        })
+    }
 }
 
 /// Returns the length of a nullable PostgreSQL `List` (`NIL` has length 0).
@@ -162,7 +196,7 @@ pub unsafe fn list_iter_int(list: *const List) -> PgListIntIter {
     }
 }
 
-pub use crate::pg::list::PgListOidIter;
+pub use crate::pg::list::{PgListOidIter, list_oids};
 
 /// Iterates over every `Oid` element in a PostgreSQL `OidList`.
 ///
@@ -174,6 +208,18 @@ pub unsafe fn list_iter_oid(list: *const List) -> PgListOidIter {
     unsafe { PgListOidIter::new(list.cast()) }
 }
 
+/// Frees the cells of a PostgreSQL `List` via `list_free()` (no-op for `NIL`).
+///
+/// # Safety
+/// `list` must be null (`NIL`) or a live PostgreSQL `List` owned by the caller.
+#[inline(always)]
+pub unsafe fn list_free(list: *mut List) {
+    if !list.is_null() {
+        // SAFETY: Caller guarantees `list` is a live PostgreSQL `List`.
+        unsafe { externs::list_free(list.cast()) };
+    }
+}
+
 /// Returns `true` when `bms` is null or has no set bits (zero FFI).
 ///
 /// # Safety
@@ -182,25 +228,6 @@ pub unsafe fn list_iter_oid(list: *const List) -> PgListOidIter {
 pub unsafe fn bms_is_empty(bms: *const Bitmapset) -> bool {
     // SAFETY: Caller guarantees `bms` is null or a live `Bitmapset`.
     unsafe { pg_bitmap_words(bms) }.iter().all(|&w| w == 0)
-}
-
-/// Returns `true` when non-negative `member` is set in `bms` (zero FFI).
-///
-/// # Safety
-/// `bms` must be null or a live PostgreSQL `Bitmapset`.
-#[inline(always)]
-pub unsafe fn bms_contains(bms: *const Bitmapset, member: i32) -> bool {
-    if member < 0 || bms.is_null() {
-        return false;
-    }
-    let bit = member as usize;
-    let word_bits = usize::BITS as usize;
-    let word_idx = bit / word_bits;
-    // SAFETY: Caller guarantees `bms` is a live `Bitmapset`.
-    let words = unsafe { pg_bitmap_words(bms) };
-    words
-        .get(word_idx)
-        .is_some_and(|&w| (w & (1usize << (bit % word_bits))) != 0)
 }
 
 /// Zero-FFI iterator over all set member indices in a PostgreSQL `Bitmapset`.
@@ -293,27 +320,4 @@ pub unsafe fn nodes_equal(a: *const Node, b: *const Node) -> bool {
 pub unsafe fn contain_volatile(clause: *mut Node) -> bool {
     // SAFETY: Caller guarantees `clause` is null or a live `Node`.
     unsafe { server::contain_volatile_functions(clause.cast()) }
-}
-
-/// Returns `true` if `clause` contains any mutable (volatile or stable) function call.
-///
-/// # Safety
-/// `clause` must be null or a live `Node`.
-#[inline(always)]
-pub unsafe fn contain_mutable(clause: *mut Node) -> bool {
-    // SAFETY: Caller guarantees `clause` is null or a live `Node`.
-    unsafe { externs::contain_mutable_functions(clause) }
-}
-
-/// Simplifies constant subexpressions via `eval_const_expressions()`.
-///
-/// # Safety
-/// `root` may be null; `node` must be null or a live `Node`. May `ereport(ERROR)`.
-#[inline(always)]
-pub unsafe fn eval_const_expr(root: *mut PlannerInfo, node: *mut Node) -> *mut Node {
-    if node.is_null() {
-        return ptr::null_mut();
-    }
-    // SAFETY: Caller guarantees `root` and `node` are valid for `eval_const_expressions`.
-    unsafe { externs::eval_const_expressions(root, node) }
 }

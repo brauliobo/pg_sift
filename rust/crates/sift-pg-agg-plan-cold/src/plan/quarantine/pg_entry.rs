@@ -195,7 +195,7 @@ pub unsafe fn quar_init_rs(ptr_raw: *mut sift_abi::PgNode) {
     }
 }
 /* ---- QSet host helpers (replaces core_qset_pg.c) ---- */
-fn pg_try<T: Default>(f: impl FnOnce() -> Result<T, sift_host::SiftError>) -> T {
+pub(crate) fn pg_try<T: Default>(f: impl FnOnce() -> Result<T, sift_host::SiftError>) -> T {
     let mut out = T::default();
     unsafe {
         pg_global::result(|| {
@@ -368,12 +368,12 @@ pub unsafe extern "C" fn sift_quar_table() -> *mut c_void {
             return cur.cast();
         }
         let q = pg_try(|| entry_pg_quarantine_set(false, 0)).cast::<CQuarShm>();
-        if q.is_null() {
-            QUAR_UNAVAIL.set(true);
-        } else {
-            let tranche = i32::from(ptr::read_unaligned((*q).lock.as_ptr().cast::<u16>()));
+        if let Some(qref) = sift_pg_base::opt_ref(q) {
+            let tranche = i32::from(ptr::read_unaligned(qref.lock.as_ptr().cast::<u16>()));
             core_tranche_register(tranche, c"sift_quarantine_2".as_ptr());
             QUAR_SHARED.set(q);
+        } else {
+            QUAR_UNAVAIL.set(true);
         }
         q.cast()
     }
@@ -504,8 +504,11 @@ pub unsafe fn flags_lru_ptr() -> *mut SiftCacheLru {
             FLAG_KIND.with(|fk| {
                 let kp = fk.get();
                 unsafe {
-                    (*kp).ctx = lp.cast();
-                    (*lp).kind = kp.cast();
+                    if let (Some(k), Some(l)) = (sift_pg_base::opt_mut(kp), sift_pg_base::opt_mut(lp))
+                    {
+                        k.ctx = lp.cast();
+                        l.kind = kp.cast();
+                    }
                 }
             });
             FLAGS_LRU_INIT.set(true);
@@ -515,7 +518,10 @@ pub unsafe fn flags_lru_ptr() -> *mut SiftCacheLru {
 }
 pub unsafe fn flag_forget_rs(arg: *mut CFlagForget) {
     unsafe {
-        let idx = (*arg).index;
+        let Some(f) = sift_pg_base::opt_ref(arg) else {
+            return;
+        };
+        let idx = f.index;
         let lru = flags_lru_ptr();
         let m = sift_cache_lru_find(lru, (&raw const idx).cast());
         if !m.is_null() {

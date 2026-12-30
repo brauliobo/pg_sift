@@ -3,18 +3,11 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 #[inline]
 pub fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
-    #[cfg(feature = "host-pg")]
-    {
-        crate::guard::err_from_buf(st, eb)
-    }
-    #[cfg(not(feature = "host-pg"))]
-    {
-        SiftError::from_err_buf(st, eb)
-    }
+    crate::guard::err_from_buf(st, eb)
 }
 #[inline]
 pub fn check_status(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
-    st.into_result().map_err(|err| err_from_buf(err, eb))
+    crate::guard::check_status(st, eb)
 }
 #[inline]
 pub fn pg_try(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {

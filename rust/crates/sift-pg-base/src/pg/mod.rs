@@ -19,6 +19,7 @@ mod leaf;
 pub mod list;
 #[cfg(feature = "host-pg")]
 pub mod mcxt;
+pub mod mem;
 #[cfg(feature = "host-pg")]
 pub mod owned;
 #[cfg(feature = "host-pg")]
@@ -31,6 +32,8 @@ pub mod server;
 pub mod try_call;
 #[cfg(feature = "host-pg")]
 pub mod types;
+#[cfg(feature = "host-pg")]
+pub use ast::{PgVarInfo, contain_volatile, expr_type, list_free, node_tag, strip_relabel, var_info};
 pub use error::{check_interrupts, err_from_buf, pg_try};
 #[cfg(feature = "host-pg")]
 pub use gateway::{
@@ -45,10 +48,13 @@ pub use list::{
 };
 #[cfg(feature = "host-pg")]
 pub use mcxt::{PgMcxtGuard, PgMemCtx, mcxt_current, mcxt_switch};
+pub use mem::{checked_array_bytes, checked_grow_cap, zero_grown_tail};
+#[cfg(feature = "host-pg")]
+pub use mem::{alloc_typed, alloc_typed_in, grow_typed};
 #[cfg(feature = "host-pg")]
 pub use owned::PgOwned;
 #[cfg(feature = "host-pg")]
-pub use rel::{PgRel, PgRelKind};
+pub use rel::{PgRel, PgRelInfo, PgRelKind, rel_info};
 #[cfg(feature = "host-pg")]
 pub use scratch::{alloc_slice_in, alloc_val_in};
 #[cfg(feature = "host-pg")]

@@ -16,7 +16,7 @@ use crate::plan::quarantine::pg_entry::{
     CFlagForget, CFlagMemo, GetCurrentTimestamp, IsTransactionState, IsUnderPostmaster,
     LocalExecuteInvalidationMessage, MyDatabaseId, ON_CORRUPTION_OPTS, QUAR_XACT_HOOKED,
     RecoveryInProgress, RelationClose, RelationIdGetRelation, SIFT_META_QUARANTINED, flags_lru_ptr,
-    is_parallel_worker, quar_host_lock, quar_host_unlock, rel_fields, sift_on_corruption,
+    is_parallel_worker, pg_try, quar_host_lock, quar_host_unlock, rel_fields, sift_on_corruption,
     sift_quar_is_sift_index, sift_quar_local, sift_quar_table, unpack_sql_state,
 };
 use crate::plan::quarantine::sql::sift_rs_quar_collect_and_reap;
@@ -45,15 +45,15 @@ pub unsafe fn quar_host_meta_flagged_try(
             let relid = rf.oid;
             let lru = flags_lru_ptr();
             let existing = sift_cache_lru_find(lru, (&raw const relid).cast());
-            if !existing.is_null() {
+            if let Some(memo) = sift_pg_base::opt_ref(existing.cast::<CFlagMemo>()) {
                 sift_cache_lru_touch(lru, existing);
-                return Ok((*existing.cast::<CFlagMemo>()).flagged);
+                return Ok(memo.flagged);
             }
             let (_, flags, _, _) = entry_pg_meta_format(index, false)?;
             let flagged = (flags & SIFT_META_QUARANTINED) != 0;
             let entry = sift_cache_lru_enter(lru, (&raw const relid).cast());
-            if !entry.is_null() {
-                (*entry.cast::<CFlagMemo>()).flagged = flagged;
+            if let Some(memo) = sift_pg_base::opt_mut(entry.cast::<CFlagMemo>()) {
+                memo.flagged = flagged;
             }
             let rd_indexcxt = rf.index_cxt;
             let f = host_alloc_in(
@@ -63,10 +63,10 @@ pub unsafe fn quar_host_meta_flagged_try(
                 false,
             )
             .cast::<CFlagForget>();
-            if !f.is_null() {
-                (*f).cb.arg = f.cast();
-                (*f).cb.next = ptr::null_mut();
-                (*f).index = relid;
+            if let Some(forget) = sift_pg_base::opt_mut(f) {
+                forget.cb.arg = f.cast();
+                forget.cb.next = ptr::null_mut();
+                forget.index = relid;
                 entry_pg_quarantine_worker(3, 0, rd_indexcxt.cast(), f.cast(), 0)?;
             }
             return Ok(flagged);
@@ -102,8 +102,8 @@ unsafe fn flag_index_core(index: *mut HostRel) -> Result<(), SiftError> {
             let mut v = crate::plan::quarantine::orch::shm_view_zero();
             quar_host_lock(q.cast(), false, &mut v);
             let idx = sift_rs_quar_find(&v, &key);
-            if idx >= 0 {
-                let ent = &*v.entry.add(idx as usize);
+            let entries = sift_pg_base::guard::opt_slice(v.entry, v.max_entries.max(0) as usize);
+            if let Some(ent) = usize::try_from(idx).ok().and_then(|i| entries.get(i)) {
                 code = ent.sqlerrcode;
                 let n = ent.reason.len().min(reason.len() - 1);
                 for i in 0..n {
@@ -136,16 +136,6 @@ pub unsafe fn quar_host_flag_index_try(
         }
         res
     }
-}
-fn pg_try<T: Default>(f: impl FnOnce() -> Result<T, SiftError>) -> T {
-    let mut out = T::default();
-    unsafe {
-        pg_global::result(|| {
-            out = f()?;
-            Ok(())
-        });
-    }
-    out
 }
 unsafe extern "C" fn dispatch_ask_cb(
     index_oid: u32,

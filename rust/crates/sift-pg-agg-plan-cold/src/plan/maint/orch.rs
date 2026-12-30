@@ -1,8 +1,6 @@
 use crate::guard::opt_slice;
-use crate::hooks::pg_alloc_u8 as pg_alloc;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int};
-use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::ffi::CSiftExtent;
@@ -107,8 +105,8 @@ pub unsafe fn sift_rs_maint_inputs(
     unsafe {
         let n_u = n.max(0) as usize;
         let sl = segs;
-        let gens_ptr =
-            pg_alloc(ptr::null_mut(), n_u.max(1) * size_of::<u64>(), false)?.cast::<u64>();
+        let gens_ptr = sift_pg_base::pg::mem::alloc_typed::<u64>(n_u.max(1), false)?;
+        let gens_sl = sift_pg_base::guard::opt_slice_mut(gens_ptr, n_u.max(1));
         let mut release_vec: Vec<CSiftExtent> = Vec::new();
         let mut total_bytes = 0u64;
         for (i, seg) in sl.iter().enumerate() {
@@ -118,25 +116,24 @@ pub unsafe fn sift_rs_maint_inputs(
             })?;
             let exts = opt_slice(ext_p, k.max(0) as usize);
             release_vec.extend_from_slice(exts);
-            *gens_ptr.add(i) = seg.generation;
+            if let Some(slot) = gens_sl.get_mut(i) {
+                *slot = seg.generation;
+            }
             total_bytes = total_bytes.saturating_add(seg.bytes);
         }
-        let rel_ptr = pg_alloc(
-            ptr::null_mut(),
-            release_vec.len().max(1) * size_of::<CSiftExtent>(),
-            false,
-        )?
-        .cast::<CSiftExtent>();
+        let rel_ptr =
+            sift_pg_base::pg::mem::alloc_typed::<CSiftExtent>(release_vec.len().max(1), false)?;
         sift_pg_base::guard::write_slice(rel_ptr, release_vec.as_ref());
-        if let Some(o) = out.as_mut() {
-            *o = CSiftMaintInputs {
+        sift_pg_base::guard::write_opt(
+            out,
+            CSiftMaintInputs {
                 gens: gens_ptr,
                 release: rel_ptr,
                 nrelease: release_vec.len() as i32,
                 _pad: 0,
                 bytes: total_bytes,
-            };
-        }
+            },
+        );
         Ok(())
     }
 }

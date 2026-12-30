@@ -7,7 +7,7 @@ use sift_maint::step_policy::{
     derived_trigger_name, format_rebuild_reasons, maint_pool_name, pacer_mode_name,
     worker_blocker_message,
 };
-use sift_maint::types::MaintMode;
+use sift_maint::types::{MAINT_SLOTS, MaintMode};
 use sift_pg_agg_abi::sys::shm_maint::{SIFT_MAINT_OUTCOMES, SIFT_SLOT_QUEUED};
 use sift_pg_core::sys::runtime::maint::sched::SIFT_MAINT_REL_BUCKETS;
 pub const SIFT_MAINT_REL_OBS: usize = 512;
@@ -71,32 +71,35 @@ unsafe fn ring_slot(counter: *mut u32, n: usize) -> usize {
     let atomic = unsafe { &*counter.cast::<AtomicU32>() };
     (atomic.fetch_add(1, Ordering::Relaxed) as usize) % n
 }
-fn rel_obs_find_locked(v: &CMaintObsView, db: u32, rel: u32, create: bool) -> *mut CMaintRelObs {
+fn rel_obs_find_locked<'a>(
+    v: &'a CMaintObsView,
+    db: u32,
+    rel: u32,
+    create: bool,
+) -> Option<&'a mut CMaintRelObs> {
     unsafe {
         sift_maint_host_phase_visit_obs(0);
-        let mut empty = -1isize;
-        for i in 0..SIFT_MAINT_REL_OBS {
-            let e = &*v.rel_obs.add(i);
+        let obs = sift_pg_base::guard::opt_slice_mut(v.rel_obs, SIFT_MAINT_REL_OBS);
+        let mut empty: Option<usize> = None;
+        for (i, e) in obs.iter().enumerate() {
             if e.db == db && e.rel == rel {
-                return v.rel_obs.add(i);
+                return obs.get_mut(i);
             }
-            if empty < 0 && e.db == 0 {
-                empty = i as isize;
+            if empty.is_none() && e.db == 0 {
+                empty = Some(i);
             }
         }
         if !create {
-            return ptr::null_mut();
+            return None;
         }
-        let idx = if empty >= 0 {
-            empty as usize
-        } else {
-            ring_slot(v.rel_obs_next, SIFT_MAINT_REL_OBS)
+        let idx = empty.unwrap_or_else(|| ring_slot(v.rel_obs_next, SIFT_MAINT_REL_OBS));
+        let dst = obs.get_mut(idx)?;
+        *dst = CMaintRelObs {
+            db,
+            rel,
+            ..CMaintRelObs::default()
         };
-        let dst = v.rel_obs.add(idx);
-        *dst = CMaintRelObs::default();
-        (*dst).db = db;
-        (*dst).rel = rel;
-        dst
+        Some(dst)
     }
 }
 pub unsafe fn sift_maint_obs_read(
@@ -108,18 +111,20 @@ pub unsafe fn sift_maint_obs_read(
 ) -> bool {
     unsafe {
         sift_maint_host_phase_visit_obs(1);
-        *out = CMaintRelObs::default();
+        sift_pg_base::guard::write_opt(out, CMaintRelObs::default());
         let v = obs_view(m);
         sift_maint_host_lock(m);
-        let e = rel_obs_find_locked(&v, db, rel, false);
-        let found = !e.is_null();
-        if found {
-            sift_pg_base::guard::copy_opt(e, out, 1);
-        }
+        let found = if let Some(e) = rel_obs_find_locked(&v, db, rel, false) {
+            sift_pg_base::guard::write_opt(out, *e);
+            true
+        } else {
+            false
+        };
         let mut next = 0i64;
-        let mut i = *v.rel_head.add(rel_bucket(db, rel));
-        while i >= 0 {
-            let s = &*v.slot.add(i as usize);
+        let rel_head = sift_pg_base::guard::opt_slice(v.rel_head, SIFT_MAINT_REL_BUCKETS);
+        let slots = sift_pg_base::guard::opt_slice(v.slot, MAINT_SLOTS);
+        let mut i = rel_head.get(rel_bucket(db, rel)).copied().unwrap_or(-1);
+        while let Some(s) = usize::try_from(i).ok().and_then(|idx| slots.get(idx)) {
             if s.db == db
                 && s.rel == rel
                 && s.state == SIFT_SLOT_QUEUED
@@ -144,25 +149,17 @@ pub fn sift_maint_rel_obs_note_run(
     rebuilt_batches: u64,
     trigger: u32,
 ) {
-    unsafe {
-        let m = sift_maint_table();
-        if m.is_null() || db == 0 || rel == 0 {
-            return;
-        }
-        let v = obs_view(m);
-        sift_maint_host_lock(m);
-        let e = rel_obs_find_locked(&v, db, rel, true);
-        (*e).runs = (*e).runs.wrapping_add(1);
-        (*e).total_bytes_written = (*e).total_bytes_written.wrapping_add(bytes_written);
-        (*e).last_bytes_written = bytes_written;
-        (*e).total_ms = (*e).total_ms.wrapping_add(elapsed_ms);
-        (*e).reused_batches = (*e).reused_batches.wrapping_add(reused_batches);
-        (*e).rebuilt_batches = (*e).rebuilt_batches.wrapping_add(rebuilt_batches);
+    with_rel_obs_entry(db, rel, |e| {
+        e.runs = e.runs.wrapping_add(1);
+        e.total_bytes_written = e.total_bytes_written.wrapping_add(bytes_written);
+        e.last_bytes_written = bytes_written;
+        e.total_ms = e.total_ms.wrapping_add(elapsed_ms);
+        e.reused_batches = e.reused_batches.wrapping_add(reused_batches);
+        e.rebuilt_batches = e.rebuilt_batches.wrapping_add(rebuilt_batches);
         if trigger != 0 {
-            (*e).last_trigger = trigger as u8;
+            e.last_trigger = trigger as u8;
         }
-        sift_maint_host_unlock(m);
-    }
+    });
 }
 fn with_rel_obs_entry(db: u32, rel: u32, f: impl FnOnce(&mut CMaintRelObs)) {
     if db == 0 || rel == 0 {
@@ -175,8 +172,9 @@ fn with_rel_obs_entry(db: u32, rel: u32, f: impl FnOnce(&mut CMaintRelObs)) {
     unsafe {
         let v = obs_view(m);
         sift_maint_host_lock(m);
-        let e = rel_obs_find_locked(&v, db, rel, true);
-        f(&mut *e);
+        if let Some(e) = rel_obs_find_locked(&v, db, rel, true) {
+            f(e);
+        }
         sift_maint_host_unlock(m);
     }
 }
@@ -238,15 +236,11 @@ pub fn sift_maint_rel_obs_synced_ver(
     unsafe {
         let v = obs_view(m);
         sift_maint_host_lock(m);
-        let e = rel_obs_find_locked(&v, db, rel, false);
-        let ver = if !e.is_null()
-            && (*e).synced_index_relnum == index_relnum
-            && (*e).synced_base_relnum == base_relnum
-        {
-            (*e).synced_base_ver
-        } else {
-            0
-        };
+        let ver = rel_obs_find_locked(&v, db, rel, false)
+            .filter(|e| {
+                e.synced_index_relnum == index_relnum && e.synced_base_relnum == base_relnum
+            })
+            .map_or(0, |e| e.synced_base_ver);
         sift_maint_host_unlock(m);
         ver
     }
@@ -408,20 +402,22 @@ pub fn sift_maint_history_note_step(
         let v = obs_view(m);
         sift_maint_host_lock(m);
         if e.kind == SIFT_MK_DERIVED_REFRESH && (e.trigger == 0 || e.bytes_written == 0) {
-            let obs = rel_obs_find_locked(&v, db, rel, false);
-            if !obs.is_null() {
+            if let Some(obs) = rel_obs_find_locked(&v, db, rel, false) {
                 if e.trigger == 0 {
-                    e.trigger = (*obs).last_trigger;
+                    e.trigger = obs.last_trigger;
                 }
                 if e.bytes_written == 0 {
-                    e.bytes_written = (*obs).last_bytes_written as i64;
+                    e.bytes_written = obs.last_bytes_written as i64;
                 }
             }
         }
         *v.history_seq = (*v.history_seq).wrapping_add(1);
         e.seq = *v.history_seq;
         let idx = ring_slot(v.history_next, SIFT_MAINT_HISTORY_SLOTS);
-        *v.history.add(idx) = e;
+        let history = sift_pg_base::guard::opt_slice_mut(v.history, SIFT_MAINT_HISTORY_SLOTS);
+        if let Some(slot) = history.get_mut(idx) {
+            *slot = e;
+        }
         sift_maint_host_unlock(m);
     }
 }
@@ -436,18 +432,20 @@ pub unsafe fn sift_rs_maint_history_collect(
             return 0;
         }
         let v = obs_view(m);
+        let out_sl = crate::guard::opt_slice_mut(out_rows, SIFT_MAINT_HISTORY_SLOTS);
         let mut n = 0usize;
         sift_maint_host_lock(m);
         for &e in sift_pg_base::guard::opt_slice(v.history, SIFT_MAINT_HISTORY_SLOTS) {
             if e.seq != 0 && e.db == db && (filter_rel == 0 || e.rel == filter_rel) {
-                *out_rows.add(n) = e;
-                n += 1;
+                if let Some(slot) = out_sl.get_mut(n) {
+                    *slot = e;
+                    n += 1;
+                }
             }
         }
         sift_maint_host_unlock(m);
         if n > 1 {
-            let slice = crate::guard::opt_slice_mut(out_rows, n);
-            sift_host::sort::sort_unstable_by_key(&mut slice[..], |b| core::cmp::Reverse(b.seq));
+            sift_host::sort::sort_unstable_by_key(&mut out_sl[..n], |b| core::cmp::Reverse(b.seq));
         }
         n as i32
     }
@@ -518,16 +516,8 @@ fn write_opt_cstr(msg: Option<String>, buf: *mut c_char, buf_len: usize) -> usiz
     let Some(s) = msg else {
         return 0;
     };
-    if buf.is_null() || buf_len == 0 {
-        return 0;
-    }
-    let bytes = s.as_bytes();
-    let copy_len = bytes.len().min(buf_len - 1);
-    unsafe {
-        sift_pg_base::guard::copy_opt(bytes.as_ptr().cast::<c_char>(), buf, copy_len);
-        *buf.add(copy_len) = 0;
-    }
-    copy_len
+    let out = unsafe { sift_pg_base::guard::opt_slice_mut(buf.cast::<u8>(), buf_len) };
+    sift_pg_base::cstr::write_cstr_buf(out, s.as_bytes())
 }
 type BlockerFmtFn = fn(CapacityBlockerMessageArgs) -> Option<String>;
 fn format_diag_blocker(

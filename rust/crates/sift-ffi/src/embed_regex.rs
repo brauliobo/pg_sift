@@ -5,12 +5,13 @@
 use core::ffi::c_char;
 use core::ffi::{c_int, c_long, c_uint, c_void};
 use core::ptr;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 
 #[cfg(feature = "host-embed")]
 use sift_bm25::regex::{REG_EXACT, REG_NOMATCH, REG_PREFIX, error_message};
 use sift_bm25::regex::{REG_OKAY, REG_UBACKREF, RegMatch, Regex, RegexError};
+use sift_pg_base::ffi_catch_or;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::{opt_mut, opt_ref};
 
 const REMAGIC: c_int = 0xfed7;
 
@@ -34,8 +35,8 @@ struct EmbedRegMatch {
 /// Compiles a UCS-4 (`pg_wchar`) pattern into `re`.
 ///
 fn regcomp_inner(re: *mut EmbedRegexT, pattern: *const u32, len: usize, cflags: c_int) -> c_int {
-    let res = catch_unwind(AssertUnwindSafe(|| {
-        let Some(re) = (unsafe { re.as_mut() }) else {
+    ffi_catch_or!(RegexError::Assert.code(), {
+        let Some(re) = (unsafe { opt_mut(re) }) else {
             return RegexError::InvArg.code();
         };
         if len > 0 && pattern.is_null() {
@@ -54,8 +55,7 @@ fn regcomp_inner(re: *mut EmbedRegexT, pattern: *const u32, len: usize, cflags: 
             }
             Err(e) => e.code(),
         }
-    }));
-    res.unwrap_or_else(|_| RegexError::Assert.code())
+    })
 }
 
 /// # Safety
@@ -94,21 +94,19 @@ fn regexec_inner(
     len: usize,
     search_start: usize,
     nmatch: usize,
-    pmatch: *mut c_void,
+    pmatch: *mut EmbedRegMatch,
 ) -> c_int {
-    let res = catch_unwind(AssertUnwindSafe(|| {
-        let Some(re) = (unsafe { re.as_ref() }) else {
+    ffi_catch_or!(RegexError::Assert.code(), {
+        let Some(re) = (unsafe { opt_ref(re) }) else {
             return RegexError::InvArg.code();
         };
         if len > 0 && data.is_null() {
             return RegexError::InvArg.code();
         }
-        let rx_ptr = re.posix.cast::<Regex>();
-        if rx_ptr.is_null() {
+        // SAFETY: `re.posix` was allocated by `pg_regcomp` and is exclusively accessed during exec.
+        let Some(rx) = (unsafe { opt_mut(re.posix.cast::<Regex>()) }) else {
             return RegexError::InvArg.code();
-        }
-        // SAFETY: `rx_ptr` was allocated by `pg_regcomp` and is exclusively accessed during exec.
-        let rx = unsafe { &mut *rx_ptr };
+        };
         // SAFETY: `data` is valid for `len` elements when `len > 0` per caller contract.
         let slice = unsafe { opt_slice(data, len) };
 
@@ -127,12 +125,7 @@ fn regexec_inner(
             Ok(()) => {
                 if !match_slice.is_empty() && !pmatch.is_null() {
                     // SAFETY: `pmatch` is non-null and valid for `nmatch` `EmbedRegMatch` entries.
-                    let out = unsafe {
-                        {
-                            let ptr: *mut EmbedRegMatch = pmatch.cast();
-                            opt_slice_mut(ptr, nmatch)
-                        }
-                    };
+                    let out = unsafe { opt_slice_mut(pmatch, nmatch) };
                     for (dst, src) in out.iter_mut().zip(match_slice.iter()) {
                         dst.rm_so = src.rm_so as c_long;
                         dst.rm_eo = src.rm_eo as c_long;
@@ -142,8 +135,7 @@ fn regexec_inner(
             }
             Err(e) => e.code(),
         }
-    }));
-    res.unwrap_or_else(|_| RegexError::Assert.code())
+    })
 }
 
 /// Executes a compiled regex against `data[..len]` starting at `search_start`.
@@ -164,7 +156,7 @@ pub unsafe extern "C" fn pg_regexec(
     pmatch: *mut c_void,
     _eflags: c_int,
 ) -> c_int {
-    regexec_inner(re, data, len, search_start, nmatch, pmatch)
+    regexec_inner(re, data, len, search_start, nmatch, pmatch.cast())
 }
 
 /// # Safety
@@ -181,7 +173,7 @@ pub unsafe extern "C" fn sift_embed_regexec(
     pmatch: *mut c_void,
     _eflags: c_int,
 ) -> c_int {
-    regexec_inner(re, data, len, search_start, nmatch, pmatch)
+    regexec_inner(re, data, len, search_start, nmatch, pmatch.cast())
 }
 
 /// Extracts the mandatory literal prefix of `re`, allocating `*string` with `palloc`.
@@ -195,26 +187,26 @@ pub unsafe extern "C" fn pg_regprefix(
     string: *mut *mut u32,
     slength: *mut usize,
 ) -> c_int {
-    let res = catch_unwind(AssertUnwindSafe(|| {
-        let Some(re) = (unsafe { re.as_ref() }) else {
+    ffi_catch_or!(RegexError::Assert.code(), {
+        let Some(re) = (unsafe { opt_ref(re) }) else {
             return RegexError::InvArg.code();
         };
         if string.is_null() || slength.is_null() {
             return RegexError::InvArg.code();
         }
-        let rx_ptr = re.posix.cast::<Regex>();
-        if rx_ptr.is_null() {
+        // SAFETY: `re.posix` is a live `Regex` allocated by `pg_regcomp`.
+        let Some(rx) = (unsafe { opt_ref(re.posix.cast::<Regex>()) }) else {
             return REG_NOMATCH;
-        }
-        // SAFETY: `rx_ptr` is a live `Regex` allocated by `pg_regcomp`.
-        let rx = unsafe { &*rx_ptr };
+        };
         let Some(pfx) = rx.prefix() else {
             return REG_NOMATCH;
         };
         let n = pfx.chars.len();
         let src_ptr = pfx.chars.as_ptr();
         let exact = pfx.exact;
-        let bytes = n.saturating_mul(core::mem::size_of::<u32>());
+        let Ok(bytes) = sift_pg_base::pg::mem::checked_array_bytes::<u32>(n) else {
+            return RegexError::ESpace.code();
+        };
         // SAFETY: No live Rust heap allocations are held across `palloc`; `palloc` returns a
         // writable buffer of `bytes` bytes (or longjmps cleanly on OOM).
         let dst = unsafe { sift_pg_base::palloc(bytes) }.cast::<u32>();
@@ -224,24 +216,23 @@ pub unsafe extern "C" fn pg_regprefix(
         // SAFETY: `src_ptr` and `dst` are valid, non-overlapping buffers of `n` `u32` elements.
         unsafe {
             sift_pg_base::guard::copy_opt(src_ptr, dst, n);
-            *string = dst;
-            *slength = n;
+            sift_pg_base::guard::write_opt(string, dst);
+            sift_pg_base::guard::write_opt(slength, n);
         }
         if exact { REG_EXACT } else { REG_PREFIX }
-    }));
-    res.unwrap_or_else(|_| RegexError::Assert.code())
+    })
 }
 
 fn regfree_inner(re: *mut EmbedRegexT) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        let Some(re) = (unsafe { re.as_mut() }) else {
+    ffi_catch_or!((), {
+        let Some(re) = (unsafe { opt_mut(re) }) else {
             return;
         };
         // SAFETY: `re.posix` was created via `Box::into_raw` in `pg_regcomp`.
         unsafe { sift_pg_base::guard::drop_raw_box(re.posix.cast::<Regex>()) };
         re.magic = 0;
         re.posix = ptr::null_mut();
-    }));
+    });
 }
 
 /// Frees the compiled regex owned by `re`.
@@ -274,17 +265,11 @@ pub unsafe extern "C" fn pg_regerror(
     errbuf: *mut c_char,
     errbuf_size: usize,
 ) -> usize {
-    let res = catch_unwind(AssertUnwindSafe(|| {
-        let msg = error_message(errcode);
-        let bytes = msg.as_bytes();
-        if errbuf_size > 0 && !errbuf.is_null() {
-            let copy_len = bytes.len().min(errbuf_size - 1);
-            // SAFETY: `errbuf` is non-null and writable for `errbuf_size` bytes.
-            let out = unsafe { opt_slice_mut(errbuf.cast::<u8>(), errbuf_size) };
-            out[..copy_len].copy_from_slice(&bytes[..copy_len]);
-            out[copy_len] = 0;
-        }
+    ffi_catch_or!(1, {
+        let bytes = error_message(errcode).as_bytes();
+        // SAFETY: `errbuf` is valid for `errbuf_size` writable bytes per caller contract.
+        let out = unsafe { opt_slice_mut(errbuf.cast::<u8>(), errbuf_size) };
+        let _ = sift_pg_base::cstr::write_cstr_buf(out, bytes);
         bytes.len() + 1
-    }));
-    res.unwrap_or(1)
+    })
 }

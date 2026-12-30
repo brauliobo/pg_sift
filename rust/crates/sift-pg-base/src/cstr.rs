@@ -58,3 +58,18 @@ pub fn cstring_lossy(bytes: impl AsRef<[u8]>) -> std::ffi::CString {
     // SAFETY: every NUL byte was replaced above, so `sanitized` contains no interior NULs.
     unsafe { std::ffi::CString::from_vec_unchecked(sanitized) }
 }
+
+/// Copies up to `dst.len().saturating_sub(1)` bytes of `src` into `dst` and
+/// writes a trailing NUL byte, returning the number of non-NUL bytes written.
+///
+/// Returns `0` without writing when `dst` is empty.
+#[inline]
+pub fn write_cstr_buf(dst: &mut [u8], src: &[u8]) -> usize {
+    if dst.is_empty() {
+        return 0;
+    }
+    let copy_len = src.len().min(dst.len() - 1);
+    dst[..copy_len].copy_from_slice(&src[..copy_len]);
+    dst[copy_len] = 0;
+    copy_len
+}

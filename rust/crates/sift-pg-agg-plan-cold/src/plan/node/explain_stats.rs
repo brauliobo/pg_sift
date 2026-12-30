@@ -13,6 +13,7 @@ use sift_agg_vexpr::explain::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExplainStats, CSiftAggSpec};
+use sift_pg_base::{require_ref, slice_i32};
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_explain_topn_groups(
     spec_ptr: *const CSiftAggSpec,
@@ -20,7 +21,7 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
 ) {
     unsafe {
         rs_void(|| {
-            let spec = &*spec_ptr;
+            let spec = require_ref(spec_ptr, "spec")?;
             let (_, _, analyze, _) = explain_meta(es)?;
             let k = if spec.topk_count.is_null() || analyze {
                 i64::from(spec.topk)
@@ -45,11 +46,14 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
             if topk_items.is_empty() || topk_items.iter().any(|item| item.pos >= spec.nkeys) {
                 return Ok(());
             }
+            let keys = slice_i32(spec.key, spec.nkeys);
             let oid0 = spec_part_oid(spec, 0);
             let tbl0 = spec_part_is_table(spec, 0);
             let mut labels = ptr::null_mut();
             for item in topk_items {
-                let col = &*spec.key.add(item.pos as usize);
+                let Some(col) = keys.get(item.pos as usize) else {
+                    return Ok(());
+                };
                 let Some(qname) = explain_col_name(oid0, tbl0, col, true)? else {
                     return Ok(());
                 };
@@ -123,7 +127,7 @@ pub unsafe extern "C" fn sift_agg_explain(
 ) {
     unsafe {
         rs_void(|| {
-            let s = &*st_ptr;
+            let s = require_ref(st_ptr, "explain_stats")?;
             let (is_text, verbose, _, sift_wanted) = explain_meta(es)?;
             let need_names = (s.planned_preagg_oid != 0 || s.actual_preagg_oid != 0)
                 && (sift_wanted || !is_text);

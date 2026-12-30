@@ -23,22 +23,7 @@ pub fn alloc_slice_in<'a, T: FromZeros>(
     if len == 0 {
         return Ok(&mut []);
     }
-    let elem_size = core::mem::size_of::<T>();
-    if len > isize::MAX as usize {
-        return Err(SiftError::oom(
-            "allocation element count exceeds isize::MAX",
-            "Reduce requested element count.",
-        ));
-    }
-    let bytes = len
-        .checked_mul(elem_size)
-        .filter(|&b| b <= isize::MAX as usize)
-        .ok_or_else(|| {
-            SiftError::oom(
-                "allocation byte size overflow",
-                "Reduce requested element count.",
-            )
-        })?;
+    let bytes = super::mem::checked_array_bytes::<T>(len)?;
     let ptr = palloc_aligned_in_checked(cx, bytes, core::mem::align_of::<T>(), true)?;
     // SAFETY: `palloc_aligned_in_checked` returned a non-null, zero-initialized
     // allocation of at least `bytes` bytes aligned to `align_of::<T>()`, and

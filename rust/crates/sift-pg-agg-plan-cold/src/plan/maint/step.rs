@@ -23,9 +23,7 @@ sift_pg_base::pg_backend_local! {
 pub unsafe fn sift_rs_maint_step_watch_list(out: *mut u32) -> c_int {
     STEP_WATCH.with(|w| {
         let w = w.borrow();
-        for i in 0..w.nrels {
-            unsafe { *out.add(i) = w.rels[i] };
-        }
+        unsafe { sift_pg_base::guard::write_slice(out, &w.rels[..w.nrels]) };
         w.nrels as i32
     })
 }
@@ -96,19 +94,16 @@ pub fn sift_rs_vac_holds_get_seq(db: u32, rel: u32, seq_out: &mut u64) -> bool {
 pub unsafe fn sift_rs_vac_holds_drain(min_subxid: u32, out: *mut CBackendRelHold) -> c_int {
     let mut tmp = [BackendRelHold::default(); REL_HELD_MAX];
     let n = REL_HOLDS.with(|t| t.borrow_mut().drain_matching(min_subxid, &mut tmp));
-    if !out.is_null() {
-        for (i, h) in tmp.iter().take(n).enumerate() {
-            unsafe {
-                *out.add(i) = CBackendRelHold {
-                    db: h.db,
-                    rel: h.rel,
-                    subxid: h.subxid,
-                    sweep_seq: h.sweep_seq,
-                    settled: h.settled,
-                    _pad: [0; 7],
-                };
-            }
-        }
+    let dst = unsafe { sift_pg_base::guard::opt_slice_mut(out, n) };
+    for (slot, h) in dst.iter_mut().zip(tmp.iter().take(n)) {
+        *slot = CBackendRelHold {
+            db: h.db,
+            rel: h.rel,
+            subxid: h.subxid,
+            sweep_seq: h.sweep_seq,
+            settled: h.settled,
+            _pad: [0; 7],
+        };
     }
     n as i32
 }
@@ -157,8 +152,9 @@ pub unsafe fn sift_rs_maint_build_matches(
         if build.is_null() || local_build.is_null() {
             return false;
         }
-        for (i, &a) in opt_slice(build, max_len).iter().enumerate() {
-            let b = *local_build.add(i);
+        let lhs = opt_slice(build, max_len);
+        let rhs = opt_slice(local_build, max_len);
+        for (&a, &b) in lhs.iter().zip(rhs.iter()) {
             if a != b {
                 return false;
             }
@@ -166,7 +162,6 @@ pub unsafe fn sift_rs_maint_build_matches(
                 return true;
             }
         }
-        let _ = ptr::null::<u8>();
         true
     }
 }
@@ -221,9 +216,7 @@ pub unsafe fn sift_rs_maint_acct_snapshot(
             sift_pg_base::guard::write_opt(total_out, a.total);
             sift_pg_base::guard::write_opt(written_out, a.written);
             sift_pg_base::guard::write_opt(objects_out, a.objects);
-            if !wal_delta_out.is_null() {
-                *wal_delta_out = a.wal_delta(cur_wal);
-            }
+            sift_pg_base::guard::write_opt(wal_delta_out, a.wal_delta(cur_wal));
             sift_pg_base::guard::write_opt(aux_out, a.aux_workers);
             sift_pg_base::guard::write_opt(horizon_out, a.unsettled_horizon);
         }

@@ -1,11 +1,11 @@
 use core::ffi::c_void;
-use core::panic::AssertUnwindSafe;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::{HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
-use sift_host::{Host, RelHandle, SiftError};
+use sift_host::{Host, RelHandle};
 use sift_pg_base::c::CAbiHost;
-use sift_pg_base::guard::run_ffi;
-use std::panic;
+use sift_pg_base::ffi_catch_or;
+use sift_pg_base::guard::{run_ffi, write_opt};
+use sift_pg_base::require_mut;
 static HANDLE_LIVE: AtomicU64 = AtomicU64::new(0);
 static HANDLE_DROPPED: AtomicU64 = AtomicU64::new(0);
 static UNWIND_DROPS: AtomicU64 = AtomicU64::new(0);
@@ -27,9 +27,7 @@ pub unsafe extern "C" fn sift_rs_selftest_roundtrip(
 ) -> SiftStatus {
     unsafe {
         let f = || {
-            let slot = out.as_mut().ok_or_else(|| {
-                SiftError::invalid("sift_rs_selftest_roundtrip: out pointer must not be null")
-            })?;
+            let slot = require_mut(out, "out")?;
             let pc = sift_simd::popcount_u64(x) as u64;
             *slot = x.wrapping_mul(3).wrapping_add(pc);
             Ok(())
@@ -90,12 +88,12 @@ pub unsafe extern "C" fn sift_rs_selftest_handle_drop(ptr: *mut c_void) {
     if ptr.is_null() {
         return;
     }
-    let _ = panic::catch_unwind(AssertUnwindSafe(|| {
+    ffi_catch_or!((), {
         // SAFETY: `ptr` was created with `Box::into_raw` in `sift_rs_selftest_handle_new`.
         unsafe { sift_pg_base::guard::drop_raw_box(ptr.cast::<SelftestHandle>()) };
         HANDLE_LIVE.fetch_sub(1, Ordering::Relaxed);
         HANDLE_DROPPED.fetch_add(1, Ordering::Relaxed);
-    }));
+    });
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_selftest_counts(
@@ -104,15 +102,9 @@ pub unsafe extern "C" fn sift_rs_selftest_counts(
     unwind_drops_out: *mut u64,
 ) {
     unsafe {
-        if let Some(p) = live_out.as_mut() {
-            *p = HANDLE_LIVE.load(Ordering::Relaxed);
-        }
-        if let Some(p) = dropped_out.as_mut() {
-            *p = HANDLE_DROPPED.load(Ordering::Relaxed);
-        }
-        if let Some(p) = unwind_drops_out.as_mut() {
-            *p = UNWIND_DROPS.load(Ordering::Relaxed);
-        }
+        write_opt(live_out, HANDLE_LIVE.load(Ordering::Relaxed));
+        write_opt(dropped_out, HANDLE_DROPPED.load(Ordering::Relaxed));
+        write_opt(unwind_drops_out, UNWIND_DROPS.load(Ordering::Relaxed));
     }
 }
 #[unsafe(no_mangle)]

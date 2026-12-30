@@ -106,34 +106,6 @@ impl<T> PgOwned<T> {
         self.slot = core::ptr::null_mut();
         (ptr, slot)
     }
-
-    /// Borrows a `PgOwned`-backed pointer immutably if non-null.
-    ///
-    /// # Safety
-    /// When non-null, `p` must point to a live, properly aligned `T` that is not
-    /// mutably aliased for the duration of `'a`.
-    #[inline]
-    pub unsafe fn try_from_ptr<'a>(p: *mut T) -> Option<&'a T> {
-        if p.is_null() || !p.is_aligned() {
-            return None;
-        }
-        // SAFETY: `p` is non-null and aligned; caller upholds validity and aliasing for `'a`.
-        unsafe { p.as_ref() }
-    }
-
-    /// Borrows a `PgOwned`-backed pointer mutably if non-null.
-    ///
-    /// # Safety
-    /// When non-null, `p` must point to a live, properly aligned `T` that is
-    /// exclusively accessible for the duration of `'a`.
-    #[inline]
-    pub unsafe fn try_from_ptr_mut<'a>(p: *mut T) -> Option<&'a mut T> {
-        if p.is_null() || !p.is_aligned() {
-            return None;
-        }
-        // SAFETY: `p` is non-null and aligned; caller upholds validity and exclusivity for `'a`.
-        unsafe { p.as_mut() }
-    }
 }
 
 impl<T> Drop for PgOwned<T> {
