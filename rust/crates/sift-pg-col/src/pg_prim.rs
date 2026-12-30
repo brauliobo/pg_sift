@@ -53,7 +53,7 @@ sift_pg_base::pg_try_status_fns! {
     pub sift_cpg_table_open(oid: u32, mode: c_int, out: *mut *mut HostRel) => *out = pg_server::table_open(oid, mode);
     pub sift_cpg_index_open(oid: u32, mode: c_int, out: *mut *mut HostRel) => *out = pg_server::index_open(oid, mode);
     pub sift_cpg_rel_nblocks(rel: *mut HostRel, out: *mut u32) => *out = pg_server::RelationGetNumberOfBlocksInFork(rel, 0);
-    pub sift_cpg_active_snap(out: *mut *mut sift_abi::HostSnap) => *out = pg_server::GetActiveSnapshot();
+    pub sift_cpg_active_snap(out: *mut *mut sift_abi::HostSnap) => *out = if pg_server::ActiveSnapshotSet() { pg_server::GetActiveSnapshot() } else { core::ptr::null_mut() };
     pub sift_cpg_cur_xid(out: *mut u32) => *out = pg_externs::GetCurrentTransactionId();
     pub sift_cpg_cur_cid(used: bool, out: *mut u32) => *out = pg_externs::GetCurrentCommandId(used);
     pub sift_cpg_slot_create(heap: *mut HostRel, out: *mut *mut sift_abi::HostSlot) => *out = pg_server::table_slot_create(heap, core::ptr::null_mut());

@@ -597,21 +597,31 @@ SIFT_PG_LEAF(sift_entry_pg_owner_state, (int32 arg_i320, void **arg_p2, void **a
 		CurrentResourceOwner = (*arg_p2);
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_entry_pg_segment_open, (bool arg_b0, int32 arg_i320, uint32 arg_u320, void *arg_p0, uint64 arg_u640, void **arg_p4, SiftErrBuf *err)) {
-	MemoryContext old = arg_b0 ? MemoryContextSwitchTo(sift_pg_backend_context()) : CurrentMemoryContext;
-	ResourceOwner saved = CurrentResourceOwner;
-	dsm_segment *seg;
-	if (arg_i320 == 0) {
-		CurrentResourceOwner = NULL;
-		seg = dsm_attach(arg_u320);
-		CurrentResourceOwner = saved;
-		SIFT_INVARIANT(seg != NULL, "sift: the pinned shared table %s is gone", (const char *) arg_p0);
-	} else {
-		seg = dsm_create((Size) arg_u640, 0);
-		dsm_pin_mapping(seg);
+	MemoryContext volatile old = CurrentMemoryContext;
+	ResourceOwner volatile saved = CurrentResourceOwner;
+	dsm_segment *volatile seg = NULL;
+	PG_TRY();
+	{
+		if (arg_b0)
+			MemoryContextSwitchTo(sift_pg_backend_context());
+		if (arg_i320 == 0) {
+			CurrentResourceOwner = NULL;
+			seg = dsm_attach(arg_u320);
+			CurrentResourceOwner = saved;
+			SIFT_INVARIANT(seg != NULL, "sift: the pinned shared table %s is gone", (const char *) arg_p0);
+		} else {
+			seg = dsm_create((Size) arg_u640, 0);
+			dsm_pin_mapping(seg);
+		}
+		(*arg_p4) = seg;
 	}
-	(*arg_p4) = seg;
-	if (arg_b0)
-		MemoryContextSwitchTo(old);
+	PG_FINALLY();
+	{
+		CurrentResourceOwner = saved;
+		if (arg_b0)
+			MemoryContextSwitchTo(old);
+	}
+	PG_END_TRY();
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_entry_pg_segment_pin, (bool arg_b0, void *arg_p4, void *arg_p1, void *arg_p2, bool arg_b1, SiftErrBuf *err)) {
 	MemoryContext old = arg_b0 ? MemoryContextSwitchTo(sift_pg_backend_context()) : CurrentMemoryContext;

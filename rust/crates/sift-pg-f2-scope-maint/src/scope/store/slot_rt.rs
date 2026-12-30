@@ -159,32 +159,32 @@ pub(crate) unsafe fn sift_f2s_slot_exc(
     n_out: &mut u32,
 ) -> *const CVariantExcSummary {
     unsafe {
-        let s = &mut *s_ptr.cast::<CScopeSlotFull>();
-        if (s.d.section_flags & (SIFT_PART_DESC_KNOWN_SECTIONS | SIFT_PART_DESC_VARIANT_EXC))
+        let s_full = s_ptr.cast::<CScopeSlotFull>();
+        if ((*s_full).d.section_flags
+            & (SIFT_PART_DESC_KNOWN_SECTIONS | SIFT_PART_DESC_VARIANT_EXC))
             == SIFT_PART_DESC_KNOWN_SECTIONS
         {
             *n_out = 0;
             return ptr::null();
         }
-        if !s.exc_read {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p_ptr));
+        if !(*s_full).exc_read {
             let part = slot_part_open(p_ptr, s_ptr);
             let (mut raw, mut len) = (ptr::null_mut(), 0u64);
-            let p_ptr = &*p_ptr;
-            crate::pg_result(p_ptr.rel, || {
-                sift_pg_w5a_part_read_section(p_ptr.rel, part, SEC_VARIANT_EXC, &mut raw, &mut len)
+            let (rel, mcxt) = ((*p_ptr).rel, sift_pg_mcxt_of(p_ptr));
+            crate::pg_result(rel, || {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
+                sift_pg_w5a_part_read_section(rel, part, SEC_VARIANT_EXC, &mut raw, &mut len)
             });
-            s.exc = raw.cast();
-            s.nexc = if raw.is_null() {
+            (*s_full).exc = raw.cast();
+            (*s_full).nexc = if raw.is_null() {
                 0
             } else {
                 (len / (size_of::<CVariantExcSummary>() as u64)) as u32
             };
-            s.exc_read = true;
-            drop(_mcxt);
+            (*s_full).exc_read = true;
         }
-        *n_out = s.nexc;
-        s.exc
+        *n_out = (*s_full).nexc;
+        (*s_full).exc
     }
 }
 pub(crate) unsafe fn sift_f2s_slot_leaf_exact(

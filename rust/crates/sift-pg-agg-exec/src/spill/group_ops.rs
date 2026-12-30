@@ -432,16 +432,16 @@ unsafe fn vec_row_bytes(
         }
         let data: *const u8 = v.data.cast();
         if v.vtype == (SVEC_STRVIEW as i32) {
-            let len: u32 = ptr::read(data.add((r as usize) * 16).cast::<u32>());
+            let len: u32 = ptr::read_unaligned(data.add((r as usize) * 16).cast::<u32>());
             return Ok(4 + len as u64);
         }
         if v.vtype == (SVEC_DICT32 as i32) {
             let off: *const u32 = (*v.dict.cast::<crate::abi::vec::CSiftGranuleDict>()).off;
-            let c: u32 = ptr::read(data.add((r as usize) * 4).cast::<u32>());
+            let c: u32 = ptr::read_unaligned(data.add((r as usize) * 4).cast::<u32>());
             return Ok(4 + (*off.add(c as usize + 1) - *off.add(c as usize)) as u64);
         }
         if v.vtype == (SVEC_DATUM as i32) && !v.typbyval {
-            let d: usize = ptr::read(data.add((r as usize) * 8).cast::<usize>());
+            let d: usize = ptr::read_unaligned(data.add((r as usize) * 8).cast::<usize>());
             return sift_r3_sp_datum_size(d, v.typlen);
         }
         Ok(8)

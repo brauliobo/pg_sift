@@ -109,8 +109,18 @@ unsafe fn unit_leaf(
 }
 unsafe fn slot_grow(a: &mut *mut GOrdPairC, cap: &mut u32) -> Result<(), SiftError> {
     unsafe {
-        *cap = (*cap * 2).max(256);
-        *a = pg_realloc((*a).cast(), *cap as usize * size_of::<GOrdPairC>())?.cast();
+        let new_cap = cap
+            .checked_mul(2)
+            .ok_or_else(|| {
+                SiftError::oom(
+                    "ordered group slot capacity overflow",
+                    "Reduce ordered group cardinality.",
+                )
+            })?
+            .max(256);
+        let bytes = sift_pg_base::pg::mem::checked_array_bytes::<GOrdPairC>(new_cap as usize)?;
+        *a = pg_realloc((*a).cast(), bytes)?.cast();
+        *cap = new_cap;
         Ok(())
     }
 }

@@ -654,11 +654,18 @@ F2_LEAF(SiftStatus, sift_f2_pg_lock_op_try, (int op, SiftF2PgIo *io, SiftErrBuf 
 		} else if (op == 4)
 			io->u1 = BufFileReadMaybeEOF((BufFile *) io->p1, io->p2, (Size) io->u0, true);
 		else if (op == 5) {
-			ResourceOwner oo = CurrentResourceOwner;
-			if (spill_resowner)
-				CurrentResourceOwner = spill_resowner;
-			BufFileClose((BufFile *) io->p1);
-			CurrentResourceOwner = oo;
+			ResourceOwner volatile oo = CurrentResourceOwner;
+			PG_TRY();
+			{
+				if (spill_resowner)
+					CurrentResourceOwner = spill_resowner;
+				BufFileClose((BufFile *) io->p1);
+			}
+			PG_FINALLY();
+			{
+				CurrentResourceOwner = oo;
+			}
+			PG_END_TRY();
 		} else if (op == 6) {
 			if (spill_resowner) {
 				ResourceOwnerRelease(spill_resowner, RESOURCE_RELEASE_BEFORE_LOCKS, false, true);

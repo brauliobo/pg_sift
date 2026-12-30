@@ -1,6 +1,6 @@
 use super::abi::{
     CTwoKeyValue, CTwoPreaggCtx, TWO_MAX_AGGS, TWO_MAX_COLS, TWO_MAX_KEYS, TWO_STAR_MAX_DIMS,
-    TWO_SVEC_STRVIEW, vec_cell_size,
+    TWO_SVEC_BOOL, TWO_SVEC_I32, TWO_SVEC_STRVIEW, vec_cell_size,
 };
 use super::comp::{sift_two_payload_equal, two_preagg_lookup_init_mult, two_preagg_lookup_next};
 use super::spine_emit::eval_two_jexpr;
@@ -539,10 +539,22 @@ impl PeriodRowCache {
                 let i = m.trailing_zeros() as usize;
                 m &= m - 1;
                 let v = &mut ctx.rvec[i];
-                if v.r#type == TWO_SVEC_STRVIEW {
-                    ptr::write_unaligned(v.data.cast::<CTwoKeyValue>().add(nu), self.vals[i]);
-                } else {
-                    ptr::write_unaligned(v.data.cast::<u64>().add(nu), self.vals[i].words[0]);
+                match v.r#type {
+                    TWO_SVEC_STRVIEW => {
+                        ptr::write_unaligned(v.data.cast::<CTwoKeyValue>().add(nu), self.vals[i]);
+                    }
+                    TWO_SVEC_I32 => {
+                        ptr::write_unaligned(
+                            v.data.cast::<i32>().add(nu),
+                            self.vals[i].words[0] as i32,
+                        );
+                    }
+                    TWO_SVEC_BOOL => {
+                        *v.data.cast::<u8>().add(nu) = u8::from(self.vals[i].words[0] != 0);
+                    }
+                    _ => {
+                        ptr::write_unaligned(v.data.cast::<u64>().add(nu), self.vals[i].words[0]);
+                    }
                 }
                 *ctx.rvalid[i].add(nu >> 6) |= bit;
             }

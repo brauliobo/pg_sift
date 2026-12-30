@@ -71,19 +71,20 @@ unsafe fn sift_sday_merge_cube(
 use super::common::union_u16;
 unsafe fn slot_preagg(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) -> *const CPreaggPart {
     unsafe {
-        let s = &mut *s_ptr.cast::<CScopeSlotFull>();
-        if !s.preagg_read {
-            let _context = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p_ptr));
+        let s_full = s_ptr.cast::<CScopeSlotFull>();
+        if !(*s_full).preagg_read {
             let part = slot_part_open(p_ptr, s_ptr);
             let mut pp: *const CPreaggCubesPrefix = ptr::null();
-            let p_ptr = &*p_ptr;
-            crate::pg_result(p_ptr.rel, || {
-                sift_pg_preagg_part_open(p_ptr.rel, part, &mut pp)
+            let rel = (*p_ptr).rel;
+            let mcxt = sift_pg_mcxt_of(p_ptr);
+            crate::pg_result(rel, || {
+                let _context = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
+                sift_pg_preagg_part_open(rel, part, &mut pp)
             });
-            s.preagg = pp.cast();
-            s.preagg_read = true;
+            (*s_full).preagg = pp.cast();
+            (*s_full).preagg_read = true;
         }
-        s.preagg
+        (*s_full).preagg
     }
 }
 unsafe fn nonnull_rows(
@@ -367,20 +368,20 @@ pub(crate) unsafe fn sift_f2s_slot_gdir(
     s_ptr: *mut CScopeSlot,
 ) -> *const CSiftGranuleDesc {
     unsafe {
-        let s = &mut *s_ptr.cast::<CScopeSlotFull>();
-        if s.gdir.is_null() {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p_ptr));
+        let s_full = s_ptr.cast::<CScopeSlotFull>();
+        if (*s_full).gdir.is_null() {
             let part = slot_part_open(p_ptr, s_ptr);
-            s.count = (*part).hdr.ngranules;
+            (*s_full).count = (*part).hdr.ngranules;
             let mut gd = ptr::null();
-            let p_ptr = &*p_ptr;
-            crate::pg_result(p_ptr.rel, || {
-                sift_pg_w5a_part_granule_dir(p_ptr.rel, part, &mut gd)
+            let rel = (*p_ptr).rel;
+            let mcxt = sift_pg_mcxt_of(p_ptr);
+            crate::pg_result(rel, || {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
+                sift_pg_w5a_part_granule_dir(rel, part, &mut gd)
             });
-            s.gdir = gd.cast_mut();
-            drop(_mcxt);
+            (*s_full).gdir = gd.cast_mut();
         }
-        s.gdir
+        (*s_full).gdir
     }
 }
 pub(crate) unsafe fn sift_f2s_slot_gdesc(
@@ -461,21 +462,20 @@ pub(crate) unsafe fn sift_f2s_slot_phys(
     leaf: i32,
 ) -> i32 {
     unsafe {
-        let s = &mut *s_ptr.cast::<CScopeSlotFull>();
-        if !s.map_read {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p_ptr));
+        let s_full = s_ptr.cast::<CScopeSlotFull>();
+        if !(*s_full).map_read {
             let part = slot_part_open(p_ptr, s_ptr);
             let mut mp = ptr::null_mut();
-            let p_ptr = &*p_ptr;
-            crate::pg_result(p_ptr.rel, || {
-                sift_pg_w5a_build_col_map(p_ptr.store.cast(), p_ptr.rel, part, &mut mp)
+            let (rel, store, mcxt) = ((*p_ptr).rel, (*p_ptr).store, sift_pg_mcxt_of(p_ptr));
+            crate::pg_result(rel, || {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
+                sift_pg_w5a_build_col_map(store.cast(), rel, part, &mut mp)
             });
-            s.map = mp;
-            s.map_read = true;
-            drop(_mcxt);
+            (*s_full).map = mp;
+            (*s_full).map_read = true;
         }
         let mut phys = leaf;
-        sift_pg_w5a_col_map_info(s.map, leaf, &mut phys, ptr::null_mut(), ptr::null_mut());
+        sift_pg_w5a_col_map_info((*s_full).map, leaf, &mut phys, ptr::null_mut(), ptr::null_mut());
         phys
     }
 }
@@ -785,33 +785,35 @@ pub(crate) unsafe fn sift_f2s_slot_dv(
     g: u32,
 ) -> *const CScopeDvGran {
     unsafe {
-        let s = &mut *s_ptr.cast::<CScopeSlotFull>();
-        if s.d.dv_blk == INVALID_BLOCK_NUMBER {
+        let s_full = s_ptr.cast::<CScopeSlotFull>();
+        if (*s_full).d.dv_blk == INVALID_BLOCK_NUMBER {
             return ptr::null();
         }
-        if !s.dv_read {
+        if !(*s_full).dv_read {
             let dir = sift_f2s_slot_gdir(p_ptr, s_ptr);
             let part = slot_part_open(p_ptr, s_ptr);
             let part_ng = ((*part).hdr.ngranules) as usize;
-            let rows: Vec<u16> = (0..part_ng).map(|i| (*dir.add(i)).nrows).collect();
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p_ptr));
             let mut dv = ptr::null_mut();
-            let p_ptr = &*p_ptr;
-            crate::pg_result(p_ptr.rel, || {
+            let (rel, mcxt) = ((*p_ptr).rel, sift_pg_mcxt_of(p_ptr));
+            let part_id = (*s_full).part_id as u32;
+            let mut dv_stream_len = (*s_full).dv_stream_len;
+            crate::pg_result(rel, || {
+                let rows: Vec<u16> = (0..part_ng).map(|i| (*dir.add(i)).nrows).collect();
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
                 sift_pg_w5a_dv_read_stream(
-                    p_ptr.rel,
-                    &s.d,
-                    s.part_id as u32,
+                    rel,
+                    &(*s_full).d,
+                    part_id,
                     rows.as_ptr(),
-                    &mut s.dv_stream_len,
+                    &mut dv_stream_len,
                     &mut dv,
                 )
             });
-            s.dv = dv;
-            s.dv_read = true;
-            drop(_mcxt);
+            (*s_full).dv_stream_len = dv_stream_len;
+            (*s_full).dv = dv;
+            (*s_full).dv_read = true;
         }
-        sift_pg_w5a_dv_granule(s.dv, g)
+        sift_pg_w5a_dv_granule((*s_full).dv, g)
     }
 }
 pub(crate) unsafe fn sift_f2s_parts_in_manifest(mr_ptr: *const CManifestRead) -> i32 {

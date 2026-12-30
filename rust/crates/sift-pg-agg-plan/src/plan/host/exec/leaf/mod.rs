@@ -613,7 +613,13 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                     }? as i64;
                     let ok = if nk > 0 {
                         let snap = unsafe {
-                            pg_try_call(|| (GetActiveSnapshot()).cast::<sift_abi::PgNode>())
+                            pg_try_call(|| {
+                                if ActiveSnapshotSet() {
+                                    (GetActiveSnapshot()).cast::<sift_abi::PgNode>()
+                                } else {
+                                    ptr::null_mut()
+                                }
+                            })
                         }?;
                         invoke::bool_ptr_ptr_int_ptr_ptr_int_ptr_int_ptr(
                             pm,

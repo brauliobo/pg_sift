@@ -117,19 +117,21 @@ unsafe fn host_load_options_impl(
             *att_first.add(a) = -1;
         }
         for i in (0..nc).rev() {
-            let a = (*(*schema).cols.add(i)).attno as usize;
+            let attno = (*(*schema).cols.add(i)).attno;
             let mut is_json = false;
             sift_cd_pg_col_info(
                 ptr::null_mut(),
                 r_raw.cast(),
-                a as c_int,
+                c_int::from(attno),
                 ptr::null_mut(),
                 ptr::null_mut(),
                 ptr::null_mut(),
                 &mut is_json,
             );
-            *leaf_attno.add(i) = a as i16;
-            *att_first.add(a) = i as c_int;
+            *leaf_attno.add(i) = attno;
+            if attno >= 0 && (attno as usize) <= natts {
+                *att_first.add(attno as usize) = i as c_int;
+            }
             st_ref.has_jsonb = st_ref.has_jsonb || is_json;
         }
         st_ref.att_first = att_first;

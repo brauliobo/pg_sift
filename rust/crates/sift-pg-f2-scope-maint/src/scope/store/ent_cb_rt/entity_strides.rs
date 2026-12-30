@@ -219,10 +219,12 @@ unsafe extern "C" fn ent_dead_rows(
                 0,
                 &mut all,
             );
-            let _dcx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*dcx_slot).cast());
+            drop(_mcxt);
             let sc = &*p.sc.cast::<CScopeCfgFull>();
             let mut gathered = ptr::null_mut();
+            let dcx = (*dcx_slot).cast();
             crate::pg_result(p.rel, || {
+                let _dcx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(dcx);
                 sift_rs_f2b_gather_dead_rows(
                     (&raw const all).cast(),
                     opt_slice(ords, nd as usize),
@@ -233,8 +235,6 @@ unsafe extern "C" fn ent_dead_rows(
                     &mut gathered,
                 )
             });
-            drop(_dcx_mcxt);
-            drop(_mcxt);
             *entry = gathered.cast();
         }
         *r_out = **entry;

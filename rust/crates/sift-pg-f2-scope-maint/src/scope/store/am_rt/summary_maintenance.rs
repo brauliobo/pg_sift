@@ -507,12 +507,11 @@ unsafe fn release_old_blocks(
     cx: *mut sift_abi::HostMemCtx,
 ) {
     unsafe {
-        if vec.n > 0 {
-            crate::pg_result(index, || {
-                sift_pg_w6a_fsm_release(index, vec.ext.cast_const().cast(), vec.n)
-            });
-        }
+        let (ext, n) = (vec.ext.cast_const().cast(), vec.n);
         drop(old_cx);
+        if n > 0 {
+            crate::pg_result(index, || sift_pg_w6a_fsm_release(index, ext, n));
+        }
         delete_mcxt(index, cx);
     }
 }

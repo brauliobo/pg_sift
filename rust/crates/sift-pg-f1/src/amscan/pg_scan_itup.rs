@@ -106,17 +106,22 @@ pub(crate) unsafe fn scan_begin_pg_try(
                 unsafe { col_rel_scan_info(idx.cast())? };
             let rm = unsafe { rel_meta_info(idx.cast())? };
             unsafe {
-                let first_dst =
-                    palloc_cur((natts + 1) as usize * size_of::<c_int>(), false)?.cast::<c_int>();
-                sift_pg_base::guard::copy_opt(first_src, first_dst, (natts + 1).max(0) as usize);
+                let first_len = natts.max(0) as usize + 1;
+                let first_bytes = sift_pg_base::pg::mem::checked_array_bytes::<c_int>(first_len)?;
+                let first_dst = palloc_cur(first_bytes, false)?.cast::<c_int>();
+                sift_pg_base::guard::copy_opt(first_src, first_dst, first_len);
                 (*so).first = first_dst;
                 (*so).natts = natts;
-                let defs_dst = palloc_cur(ncols as usize * size_of::<SiftColDef>(), false)?
-                    .cast::<SiftColDef>();
-                sift_pg_base::guard::copy_opt(cols, defs_dst, ncols.max(0) as usize);
+                let defs_len = ncols.max(0) as usize;
+                let defs_bytes =
+                    sift_pg_base::pg::mem::checked_array_bytes::<SiftColDef>(defs_len.max(1))?;
+                let defs_dst = palloc_cur(defs_bytes, false)?.cast::<SiftColDef>();
+                sift_pg_base::guard::copy_opt(cols, defs_dst, defs_len);
                 (*so).defs = defs_dst;
-                (*so).preds = palloc_cur(nkeys.max(1) as usize * size_of::<SiftColPredC>(), false)?
-                    .cast::<SiftColPredC>();
+                let preds_bytes = sift_pg_base::pg::mem::checked_array_bytes::<SiftColPredC>(
+                    nkeys.max(1) as usize,
+                )?;
+                (*so).preds = palloc_cur(preds_bytes, false)?.cast::<SiftColPredC>();
                 if (*so).heap.is_null() {
                     (*so).heap = table_open(rm.indrelid, ACCESS_SHARE_LOCK)?;
                 }
@@ -205,7 +210,15 @@ pub(crate) unsafe fn scan_begin_pg_try(
                         recheck = true;
                     }
                     if !wt.is_null() {
-                        let tot = ((*so).ndtids + nw) as usize * size_of::<CItemPointerData>();
+                        let new_n = (*so).ndtids.checked_add(nw).ok_or_else(|| {
+                            SiftError::oom(
+                                "column scan point TID buffer overflow",
+                                "Narrow scan predicates.",
+                            )
+                        })?;
+                        let tot = sift_pg_base::pg::mem::checked_array_bytes::<CItemPointerData>(
+                            new_n as usize,
+                        )?;
                         let dst = if (*so).dtids.is_null() {
                             palloc_cur(tot, false)?
                         } else {
@@ -218,7 +231,7 @@ pub(crate) unsafe fn scan_begin_pg_try(
                             nw as usize,
                         );
                         (*so).dtids = dst;
-                        (*so).ndtids += nw;
+                        (*so).ndtids = new_n;
                         recheck = true;
                     }
                     if sift_col_point_lazy((*so).src) {

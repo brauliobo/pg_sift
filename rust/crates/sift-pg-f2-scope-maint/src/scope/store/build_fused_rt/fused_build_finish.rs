@@ -160,12 +160,11 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_flush(fz_ptr: *mut CF2ScopeFuse) {
             );
             let (mut f, stride) = (ptr::null_mut(), (*fz.h).max_participants);
             if fz.fs.is_null() {
-                let prev = sift_pg_base::pg::PgMcxtGuard::switch(fz.cx.cast());
-                crate::pg_result(fz.index, || sift_pg_w6b_buffile_create_temp(&mut f));
-                {
-                    drop(prev);
-                    *fz.local.add((s * stride + fz.who) as usize) = f.cast();
-                }
+                crate::pg_result(fz.index, || {
+                    let _prev = sift_pg_base::pg::PgMcxtGuard::switch(fz.cx.cast());
+                    sift_pg_w6b_buffile_create_temp(&mut f)
+                });
+                *fz.local.add((s * stride + fz.who) as usize) = f.cast();
             } else {
                 let ord = (*fuse_scope_ptr(fz.h, s)).ord;
                 let who = fz.who;

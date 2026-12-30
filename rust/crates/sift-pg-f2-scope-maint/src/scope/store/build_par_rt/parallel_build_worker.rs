@@ -194,11 +194,12 @@ pub unsafe extern "C" fn sift_rs_f2b_par_pool_detach_cb(pool_raw: *mut c_void) {
 }
 pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
     unsafe {
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_w6b_top_xact_mcxt());
         let mut ldr_raw = ptr::null_mut();
         crate::pg_result(par.storage.summaries.cast(), || {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_w6b_top_xact_mcxt());
             sift_pg_w6b_par_enter(&mut ldr_raw)
         });
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_w6b_top_xact_mcxt());
         let ldr = ldr_raw.cast::<CParLeader>();
         let mut header: ParShared = ptr::read(hdr);
         let size = layout_par(par, &mut header);

@@ -484,7 +484,8 @@ SiftStatus sift_sc_validate_group(Oid heap, TransactionId *xmin, const Oid *jour
 		List *group = NIL;
 		for (int i = 0; i < count; i++)
 			group = lappend_oid(group, journals[i]);
-		JournalPhase phase = {"waiting for the writers of the table", linitial_oid(group)};
+		JournalPhase phase = {"waiting for the writers of the table",
+		                      group != NIL ? linitial_oid(group) : InvalidOid};
 		ErrorContextCallback cb = {
 		    .previous = error_context_stack, .callback = jphase_ctx, .arg = &phase};
 		error_context_stack = &cb;

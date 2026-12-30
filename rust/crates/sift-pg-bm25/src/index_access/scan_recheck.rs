@@ -828,14 +828,20 @@ pub(crate) unsafe fn cscan_eval_param_attrs_inner(
     pg_handles: *mut CScanHead,
 ) -> (bool, *mut CSiftAttrTest, c_int) {
     unsafe {
-        let h = &*pg_handles;
-        let src = h.attr_ptr.cast::<CSiftAttrTest>();
-        let at = palloc((h.nattr as usize) * core::mem::size_of::<CSiftAttrTest>())
-            .cast::<CSiftAttrTest>();
+        let (src, nattr, nattr_base) = (
+            (*pg_handles).attr_ptr.cast::<CSiftAttrTest>(),
+            (*pg_handles).nattr,
+            (*pg_handles).nattr_base,
+        );
+        if nattr <= 0 || src.is_null() {
+            return (false, ptr::null_mut(), 0);
+        }
+        let n = nattr as usize;
+        let at = palloc(n * core::mem::size_of::<CSiftAttrTest>()).cast::<CSiftAttrTest>();
         let mut m = 0usize;
-        for i in 0..(h.nattr as usize) {
+        for i in 0..n {
             let mut t = *src.add(i);
-            if (i as c_int) < h.nattr_base {
+            if (i as c_int) < nattr_base {
                 let ev = requests::ScanAction::run_checked(|r| {
                     r.action = 2;
                     r.index = i as i64;

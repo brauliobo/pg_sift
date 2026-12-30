@@ -533,7 +533,13 @@ pub(crate) fn spec_unpack_impl(
 }
 #[inline]
 fn spec_source_attno(spec: &CSiftAggSpec, source: i32, attno: i16) -> i16 {
-    if spec.nparts > 0 && attno > 0 && i32::from(attno) <= spec.part_ncols {
+    if spec.nparts > 0
+        && source >= 0
+        && source < spec.nparts
+        && !spec.part_attno.is_null()
+        && attno > 0
+        && i32::from(attno) <= spec.part_ncols
+    {
         let idx = (source as usize) * (spec.part_ncols as usize) + (attno as usize) - 1;
         unsafe { *spec.part_attno.add(idx) }
     } else {

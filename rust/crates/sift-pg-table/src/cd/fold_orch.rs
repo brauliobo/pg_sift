@@ -259,16 +259,17 @@ pub unsafe extern "C" fn trail_page_at_cb(
     nr: *mut u32,
 ) -> *const c_char {
     unsafe {
-        let t = &mut *ctx.cast::<Trail>();
-        let pr = crate::common::tbl_pg_val(t.rel, || {
-            sift_rs_trail_read_page(t.rs.cast(), i, trail_read_blk_cb, ctx)
+        let t_ptr = ctx.cast::<Trail>();
+        let (rel, rs, part_id) = ((*t_ptr).rel, (*t_ptr).rs, (*t_ptr).part_id);
+        let pr = crate::common::tbl_pg_val(rel, || {
+            sift_rs_trail_read_page(rs.cast(), i, trail_read_blk_cb, ctx)
         });
         sift_pg_base::guard::write_opt(nr, pr.nrec);
         sift_pg_base::guard::write_opt(fs, pr.first_seq);
         if !pr.why.is_null() {
-            sift_pg_cd_corrupt_why(t.rel, pr.why, t.part_id);
+            sift_pg_cd_corrupt_why(rel, pr.why, part_id);
         }
-        t.last_page = pr.page;
+        (*t_ptr).last_page = pr.page;
         pr.page
     }
 }
@@ -361,33 +362,44 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_open(
         // Register the MemoryContext drop callback before any diverging PG call
         // so `FoldState` (and its owned `Vec`s / `Trail`s) cannot leak on `ereport`.
         sift_pg_cd_own(f_ptr.cast(), fold_state_drop);
-        let f = &mut *f_ptr;
-        if trail_open(&mut f.trail, rel, e, None) {
+        if trail_open(&mut (*f_ptr).trail, rel, e, None) {
             let live = sift_col_delta_sorted_gens(parts, np);
             let mut why = ptr::null();
-            f.idx =
-                sift_col_delta_fold_idx_new(f.gens.as_ptr(), f.gens.len() as c_int, f.trail.npages);
+            let (gens_ptr, ngens, npages) = (
+                (*f_ptr).gens.as_ptr(),
+                (*f_ptr).gens.len() as c_int,
+                (*f_ptr).trail.npages,
+            );
+            let idx = sift_col_delta_fold_idx_new(gens_ptr, ngens, npages);
+            (*f_ptr).idx = idx;
+            let trail_rs = (*f_ptr).trail.rs;
+            let folded_leaf_ptr = (*f_ptr).folded_leaf.as_mut_ptr();
+            let hz = (*f_ptr).hz;
+            let (mut has_folds, mut delta_cut, mut nrecords) = (false, 0u64, 0u32);
             pg_result(rel, || {
                 sift_rs_fold_open_scan(FoldOpenScanReq {
-                    trail: f.trail.rs,
-                    gens: f.gens.as_ptr(),
-                    ngens: f.gens.len() as c_int,
+                    trail: trail_rs,
+                    gens: gens_ptr,
+                    ngens,
                     live,
                     nlive: np,
-                    hz: &f.hz,
-                    idx: f.idx,
-                    folded_leaf: f.folded_leaf.as_mut_ptr(),
+                    hz: &hz,
+                    idx,
+                    folded_leaf: folded_leaf_ptr,
                     ncols,
                     read_fn: trail_read_blk_cb,
                     read_ctx: (&raw mut (*f_ptr).trail).cast(),
                     hook_fn: fo_open_hook_cb,
                     hook_ctx: f_ptr.cast(),
-                    has_folds_out: &mut f.has_folds,
-                    delta_cut_out: &mut f.delta_cut,
-                    nrecords_out: &mut f.nrecords,
+                    has_folds_out: &mut has_folds,
+                    delta_cut_out: &mut delta_cut,
+                    nrecords_out: &mut nrecords,
                     why_out: &mut why,
                 })
             });
+            (*f_ptr).has_folds = has_folds;
+            (*f_ptr).delta_cut = delta_cut;
+            (*f_ptr).nrecords = nrecords;
             sift_host_free(live);
             if !why.is_null() {
                 sift_pg_cd_corrupt_why(rel, why, sift_pg_cd_entry_part_id(e.cast()));

@@ -14,7 +14,6 @@ pub use crate::scope::exec::run::summary_read::{list_cube_run, read_summary};
 use crate::shared::{
     CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeLeafAggC, SiftScopeShapeC,
 };
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR};
 use sift_f2_agg::scope::exec::{bin_band_agg_mask, bin_band_rows};
@@ -782,16 +781,23 @@ pub unsafe fn add_row(
                 let new_cap = if st.cap_pending == 0 {
                     16
                 } else {
-                    st.cap_pending * 2
+                    st.cap_pending.checked_mul(2).ok_or_else(|| {
+                        SiftError::oom(
+                            "pending scope cube buffer capacity overflow",
+                            "Reduce scope join key cardinality.",
+                        )
+                    })?
                 };
-                st.pcubes = pg_realloc(
-                    st.pcubes.cast(),
-                    new_cap as usize * size_of::<SiftScopeCubeAccC>(),
-                )?
-                .cast();
-                st.pkey = pg_realloc(st.pkey.cast(), new_cap as usize * size_of::<i64>())?.cast();
-                st.pmonth =
-                    pg_realloc(st.pmonth.cast(), new_cap as usize * size_of::<i32>())?.cast();
+                let cubes_bytes = sift_pg_base::pg::mem::checked_array_bytes::<SiftScopeCubeAccC>(
+                    new_cap.max(1) as usize,
+                )?;
+                let key_bytes =
+                    sift_pg_base::pg::mem::checked_array_bytes::<i64>(new_cap.max(1) as usize)?;
+                let month_bytes =
+                    sift_pg_base::pg::mem::checked_array_bytes::<i32>(new_cap.max(1) as usize)?;
+                st.pcubes = pg_realloc(st.pcubes.cast(), cubes_bytes)?.cast();
+                st.pkey = pg_realloc(st.pkey.cast(), key_bytes)?.cast();
+                st.pmonth = pg_realloc(st.pmonth.cast(), month_bytes)?.cast();
                 st.cap_pending = new_cap;
             }
             let idx = st.npending as usize;

@@ -355,11 +355,18 @@ int sift_ks_drop_page_events(void)
 	    .value;
 }
 SiftStatus sift_ks_drop_file_open_try(File *fd, SiftErrBuf *eb) { SIFT_LEAF_TRY_ERR(eb,
-		ResourceOwner saved = CurrentResourceOwner;
+		ResourceOwner volatile saved = CurrentResourceOwner;
 		PrepareTempTablespaces();
-		CurrentResourceOwner = TopTransactionResourceOwner;
-		*fd = OpenTemporaryFile(false);
-		CurrentResourceOwner = saved;
+		PG_TRY();
+		{
+			CurrentResourceOwner = TopTransactionResourceOwner;
+			*fd = OpenTemporaryFile(false);
+		}
+		PG_FINALLY();
+		{
+			CurrentResourceOwner = saved;
+		}
+		PG_END_TRY();
 	); }
 static void ks_check_io(ssize_t transferred, Size expected, const char *action) {
 	if (transferred != (ssize_t) expected)
@@ -368,17 +375,20 @@ static void ks_check_io(ssize_t transferred, Size expected, const char *action) 
 }
 SiftStatus sift_ks_drop_file_write_try(File fd, const uint64 *data, Size n, uint64 offset_elems, SiftErrBuf *eb)
 {
-	Size bytes = n * sizeof(uint64);
-	off_t offset = offset_elems * sizeof(uint64);
-	CF_TRY(eb, ks_check_io(FileWrite(fd, (void *) data, bytes, offset, WAIT_EVENT_BUFFILE_WRITE),
-	                       bytes, "write"));
+	CF_TRY(eb, {
+		Size bytes = mul_size(n, sizeof(uint64));
+		off_t offset = (off_t) mul_size((Size) offset_elems, sizeof(uint64));
+		ks_check_io(FileWrite(fd, (void *) data, bytes, offset, WAIT_EVENT_BUFFILE_WRITE),
+		            bytes, "write");
+	});
 }
 SiftStatus sift_ks_drop_file_read_try(File fd, uint64 *data, Size n, uint64 offset_elems, SiftErrBuf *eb)
 {
-	Size bytes = n * sizeof(uint64);
-	off_t offset = offset_elems * sizeof(uint64);
-	CF_TRY(eb,
-	       ks_check_io(FileRead(fd, data, bytes, offset, WAIT_EVENT_BUFFILE_READ), bytes, "read"));
+	CF_TRY(eb, {
+		Size bytes = mul_size(n, sizeof(uint64));
+		off_t offset = (off_t) mul_size((Size) offset_elems, sizeof(uint64));
+		ks_check_io(FileRead(fd, data, bytes, offset, WAIT_EVENT_BUFFILE_READ), bytes, "read");
+	});
 }
 void sift_ks_drop_file_close(File fd) { FileClose(fd); }
 bool sift_ks_top_xid_valid(void) { return TransactionIdIsValid(GetTopTransactionIdIfAny()); }

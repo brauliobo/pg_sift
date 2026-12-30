@@ -254,9 +254,16 @@ pub(super) unsafe fn build_cb_impl(
         b.pages_seen += 1;
     }
     if b.nrows == b.maxrows {
-        b.maxrows *= 2;
-        b.rows = unsafe { repalloc(b.rows.cast(), b.maxrows as usize * size_of::<SiftColRowC>())? }
-            .cast();
+        let new_max = b.maxrows.checked_mul(2).ok_or_else(|| {
+            SiftError::oom(
+                "column build row buffer capacity overflow",
+                "Reduce rows per page.",
+            )
+        })?;
+        let bytes =
+            sift_pg_base::pg::mem::checked_array_bytes::<SiftColRowC>(new_max.max(1) as usize)?;
+        b.rows = unsafe { repalloc(b.rows.cast(), bytes)? }.cast();
+        b.maxrows = new_max;
     }
     let mut row = SiftColRowC::default();
     unsafe {

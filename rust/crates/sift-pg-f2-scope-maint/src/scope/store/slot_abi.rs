@@ -452,19 +452,15 @@ pub(crate) unsafe fn slot_part_open(
 ) -> *mut sift_pg_col::host::types::CSiftPart {
     let s = unsafe { &mut *s_ptr };
     if s.part.is_null() {
-        let _mcxt = unsafe {
-            sift_pg_base::pg::PgMcxtGuard::switch(crate::scope::store::delta::rt::sift_pg_mcxt_of(
-                p_ptr,
-            ))
-        };
         let mut part = core::ptr::null_mut();
         unsafe {
-            let p_ptr = &*p_ptr;
-            crate::pg_result(p_ptr.rel, || {
-                sift_pg_w5a_part_open_desc(p_ptr.rel, &s.d, s.part_id as u32, &mut part)
+            let rel = (*p_ptr).rel;
+            let mcxt = crate::scope::store::delta::rt::sift_pg_mcxt_of(p_ptr);
+            crate::pg_result(rel, || {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
+                sift_pg_w5a_part_open_desc(rel, &s.d, s.part_id as u32, &mut part)
             });
         }
-        drop(_mcxt);
         s.part = part;
     }
     s.part

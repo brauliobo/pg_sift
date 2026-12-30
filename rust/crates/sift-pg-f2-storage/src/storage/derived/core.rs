@@ -407,7 +407,10 @@ unsafe fn deps_pool_lookup(
             return false;
         }
         let id = (code - 1) as usize;
-        let (start, end) = (*offs.add(id), *offs.add(id + 1));
+        let (start, end) = (
+            ptr::read_unaligned(offs.add(id)),
+            ptr::read_unaligned(offs.add(id + 1)),
+        );
         if end < start {
             return false;
         }
