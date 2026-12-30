@@ -45,7 +45,7 @@ pub(crate) unsafe fn zones_init_input(
         if let Some(po) = params_out {
             *po = if !es.is_null() {
                 let mut ec = leaf::preaggregate::EsQueryCxt::new(es.cast());
-                let _ = pg_try(|eb| ec.call(eb));
+                pg_try(|eb| ec.call(eb))?;
                 ec.arg2.cast()
             } else {
                 ptr::null_mut()
@@ -70,7 +70,7 @@ pub(crate) unsafe fn sift_pg_zones_or_and_ranges(
     unsafe {
         let mut has_or = false;
         let mut io = leaf::primitives::IsOrclause404::new(clause.cast_mut());
-        let _ = pg_try(|eb| io.call(eb));
+        pg_try(|eb| io.call(eb))?;
         if io.flag0 {
             pg_try(|eb| {
                 sift_pg_f2_scope::scope::unnest::where_eval::sift_rs_agg_or_zone_test(
@@ -108,7 +108,7 @@ pub(crate) unsafe fn src_index_par_plan(
     unsafe {
         pg_try(|eb| leaf::preaggregate::struct_epoch_hold(irel.cast(), estate.cast(), eb))?;
         let mut ei = leaf::preaggregate::EsQueryCxt::new(estate.cast());
-        let _ = pg_try(|eb| ei.call(eb));
+        pg_try(|eb| ei.call(eb))?;
         let mut is = leaf::custom_scan::IndexBeginscan {
             arg0: heap.cast(),
             arg1: irel.cast(),
@@ -118,15 +118,15 @@ pub(crate) unsafe fn src_index_par_plan(
         pg_try(|eb| is.call(eb))?;
         let scan = is.arg0;
         let mut rs = leaf::preaggregate::IndexRescan::new(scan.cast());
-        let _ = pg_try(|eb| rs.call(eb));
+        pg_try(|eb| rs.call(eb))?;
         let mut sr = leaf::custom_scan::F2ScanSetScopeRouter::new(
             scan.cast(),
             ptr::null_mut::<u8>().cast(),
             out.cast(),
         );
-        let _ = pg_try(|eb| sr.call(eb));
+        pg_try(|eb| sr.call(eb))?;
         let mut es = leaf::custom_scan::IndexEndscan::new(scan.cast());
-        let _ = pg_try(|eb| es.call(eb));
+        pg_try(|eb| es.call(eb))?;
         Ok(())
     }
 }

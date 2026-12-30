@@ -395,7 +395,7 @@ pub(crate) unsafe fn ps_fallback_scan(
             }
         }
         let mut es = leaf::custom_scan::TableEndscan::new(scan.cast());
-        let _ = pg_try(|eb| es.call(eb));
+        pg_try(|eb| es.call(eb))?;
         let mut ps = leaf::custom_scan::TuplesortPerformsort::new(br.sort.cast());
         pg_try(|eb| ps.call(eb))
     }
@@ -404,31 +404,32 @@ pub(crate) unsafe fn ps_fallback_scan(
 pub(crate) unsafe fn ps_cleanup(b: *mut CProjSortBody) -> Result<(), SiftError> {
     unsafe {
         let br = &mut *b;
+        let mut res = Ok(());
         if !br.sort.is_null() {
-            let _ = pg_try(|eb| leaf::custom_scan::tuplesort_end(br.sort.cast(), eb));
+            res = res.and(pg_try(|eb| leaf::custom_scan::tuplesort_end(br.sort.cast(), eb)));
         }
         if !br.rel_scan.is_null() {
-            let _ = pg_try(|eb| leaf::custom_scan::table_endscan(br.rel_scan, eb));
+            res = res.and(pg_try(|eb| leaf::custom_scan::table_endscan(br.rel_scan, eb)));
         }
         if !br.fetch.is_null() {
-            let _ = pg_try(|eb| leaf::custom_scan::table_index_fetch_end(br.fetch, eb));
+            res = res.and(pg_try(|eb| leaf::custom_scan::table_index_fetch_end(br.fetch, eb)));
         }
         for slot in [br.vet_slot, br.sort_slot] {
             if !slot.is_null() {
-                let _ = pg_try(|eb| {
+                res = res.and(pg_try(|eb| {
                     leaf::custom_scan::exec_drop_single_tuple_table_slot(slot.cast(), eb)
-                });
+                }));
             }
         }
         if br.vmbuf != INVALID_BUFFER {
             let mut bv = leaf::custom_scan::BufferIsValid::new(br.vmbuf);
-            let _ = pg_try(|eb| bv.call(eb));
+            res = res.and(pg_try(|eb| bv.call(eb)));
         }
         let start = offset_of!(CProjSortBody, sort);
         let end = offset_of!(CProjSortBody, began);
         opt_slice_mut(b.cast::<u8>().add(start), end - start).fill(0);
         br.vmbuf = INVALID_BUFFER;
-        Ok(())
+        res
     }
 }
 
@@ -440,7 +441,7 @@ pub(crate) unsafe fn ps_explain(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut an = leaf::custom_scan::Analyze::new(es.cast());
-        let _ = pg_try(|eb| an.call(eb));
+        pg_try(|eb| an.call(eb))?;
         let analyze = an.flag0;
         if !br.derived.is_null() {
             let mut ae = leaf::custom_scan::AggProjAmExplain::new(
@@ -448,16 +449,16 @@ pub(crate) unsafe fn ps_explain(
                 br.derived.cast(),
                 es.cast(),
             );
-            let _ = pg_try(|eb| ae.call(eb));
+            pg_try(|eb| ae.call(eb))?;
         }
-        let _ = pg_try(|eb| {
+        pg_try(|eb| {
             leaf::custom_scan::explain_property_text(
                 es.cast(),
                 c"Projection".as_ptr().cast_mut(),
                 pname.cast_mut(),
                 eb,
             )
-        });
+        })?;
         let sp = &*br.spec;
         if sp.ios {
             let mut ep = leaf::custom_scan::ExplainPropertyBool::new(
@@ -465,7 +466,7 @@ pub(crate) unsafe fn ps_explain(
                 es.cast(),
                 c"Index Only".as_ptr().cast_mut(),
             );
-            let _ = pg_try(|eb| ep.call(eb));
+            pg_try(|eb| ep.call(eb))?;
         }
         if analyze && br.began {
             let src = if !br.scan.is_null() {
@@ -475,21 +476,21 @@ pub(crate) unsafe fn ps_explain(
             } else {
                 c"Base relation with bounded sort"
             };
-            let _ = pg_try(|eb| {
+            pg_try(|eb| {
                 leaf::custom_scan::explain_property_text(
                     es.cast(),
                     c"Source".as_ptr().cast_mut(),
                     src.as_ptr().cast_mut(),
                     eb,
                 )
-            });
+            })?;
             if sp.ios && !br.scan.is_null() {
                 let mut ep = leaf::custom_scan::ExplainPropertyInteger::new(
                     br.nfetch,
                     es.cast(),
                     c"Heap Fetches".as_ptr().cast_mut(),
                 );
-                let _ = pg_try(|eb| ep.call(eb));
+                pg_try(|eb| ep.call(eb))?;
             }
             for (k, v) in [
                 (c"Projection Parts Sought", i64::from(st.nseeked)),
@@ -506,7 +507,7 @@ pub(crate) unsafe fn ps_explain(
                     es.cast(),
                     k.as_ptr().cast_mut(),
                 );
-                let _ = pg_try(|eb| ep.call(eb));
+                pg_try(|eb| ep.call(eb))?;
             }
         }
         Ok(())

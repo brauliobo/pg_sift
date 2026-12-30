@@ -127,26 +127,26 @@ pub(crate) unsafe fn sift_pg_zones_unpack_clause(
                 ov.use_or = !arr || a.use_or;
                 if !arr {
                     let mut gc = leaf::primitives::GetCommutator::new(8, ov.opno);
-                    let _ = pg_try(|eb| gc.call(eb));
+                    pg_try(|eb| gc.call(eb))?;
                     ov.comm_opno = gc.oid0;
                 }
-                let strip = |n| {
+                let strip = |n| -> Result<_, SiftError> {
                     let mut sr = leaf::primitives::LeafAStripRelabel::new(n);
-                    let _ = pg_try(|eb| sr.call(eb));
-                    sr.arg0
+                    pg_try(|eb| sr.call(eb))?;
+                    Ok(sr.arg0)
                 };
-                let etype = |n| {
+                let etype = |n| -> Result<_, SiftError> {
                     let mut et = leaf::primitives::ExprType::new(3, n);
-                    let _ = pg_try(|eb| et.call(eb));
-                    et.oid0
+                    pg_try(|eb| et.call(eb))?;
+                    Ok(et.oid0)
                 };
-                ov.lhs = strip(a0.cast()).cast();
-                ov.rhs = strip(a1.cast()).cast();
-                ov.lhs_type = etype(a0.cast());
-                ov.rhs_type = etype(a1.cast());
+                ov.lhs = strip(a0.cast())?.cast();
+                ov.rhs = strip(a1.cast())?.cast();
+                ov.lhs_type = etype(a0.cast())?;
+                ov.rhs_type = etype(a1.cast())?;
                 if arr {
                     let mut ge = leaf::primitives::GetElementType::new(1, ov.rhs_type);
-                    let _ = pg_try(|eb| ge.call(eb));
+                    pg_try(|eb| ge.call(eb))?;
                     ov.rhs_elem_type = ge.oid0;
                 }
                 fill_zvar(ov.lhs, ov, 0);

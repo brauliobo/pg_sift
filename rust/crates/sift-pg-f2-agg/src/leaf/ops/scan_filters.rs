@@ -260,20 +260,20 @@ pub(crate) unsafe fn sift_pg_mem_init_info(
     let path = mp.arg0;
     let mut nm =
         leaf::preaggregate::AggMemberNumericMatch::new(i32::from(cr.jmember), spec_p.cast());
-    let _ = pg_try(|eb| unsafe { nm.call(eb) });
+    pg_try(|eb| unsafe { nm.call(eb) })?;
     mr.path = path.cast();
     mr.doc_att = if sr.is_table {
         cr.attno as i16
     } else {
         let mut ik = leaf::primitives::RdIndex::new(i32::from(cr.attno), sr.host.cast());
-        let _ = pg_try(|eb| unsafe { ik.call(eb) });
+        pg_try(|eb| unsafe { ik.call(eb) })?;
         ik.index1 as i16
     };
     if !mr.length {
         let plen = unsafe { pg_list_len(path.cast()) };
         let mut sv =
             leaf::primitives::StrVal::new(unsafe { pg_list_nth(path.cast(), plen - 1) }.cast());
-        let _ = pg_try(|eb| unsafe { sv.call(eb) });
+        pg_try(|eb| unsafe { sv.call(eb) })?;
         let name: *const c_char = sv.arg0.cast();
         mr.name = name;
         mr.len = unsafe { sift_pg_base::cstr::cstr_bytes(name).len() as u32 };
@@ -491,7 +491,8 @@ pub(crate) unsafe fn sflt_late_jexpr_raise(
                     ptr::null_mut(),
                     arg.cast_mut(),
                 );
-                if pg_try(|eb| unsafe { chk.call(eb) }).is_ok() && chk.index1 >= 0 {
+                pg_try(|eb| unsafe { chk.call(eb) })?;
+                if chk.index1 >= 0 {
                     hit = true;
                     break;
                 }
@@ -512,7 +513,7 @@ pub(crate) unsafe fn sflt_late_jexpr_raise(
             };
             res?;
             let mut ev = leaf::preaggregate::AggPipeEvalExpr::new(p.cast(), b.cast(), mt.arg0.cast());
-            let _ = pg_try(|eb| unsafe { ev.call(eb) });
+            pg_try(|eb| unsafe { ev.call(eb) })?;
         }
     }
     Ok(())
