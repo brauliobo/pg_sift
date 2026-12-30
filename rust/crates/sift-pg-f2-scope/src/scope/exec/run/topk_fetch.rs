@@ -2,12 +2,12 @@ use super::abi::{
     CScopeTopkDim, SCOPE_COL_HEAP, SCOPE_COL_KEY, SCOPE_TOPK_MAX, SIFT_SMETA_NULL_FILTERED,
 };
 use super::topk::{cell_datum, convert_int_fk, rel_schema_first, topn_multi};
-use crate::f2::scope::common::Datum;
+use crate::f2::scope::common::{Datum, ScopeViewBorrowed};
 use crate::scope::exec::run::core::scope_key_datum;
 use crate::scope::exec::run::pg::{
     btree_close, btree_eq_col, btree_eval, btree_open, btree_probe, css_meta, datum_copy,
-    eval_expr, init_expr, list_first_int, list_len, list_nth, pg_alloc, scope_view, slot_col,
-    tlist_varattno, type_ops,
+    eval_expr, init_expr, list_first_int, list_len, list_nth, pg_alloc, slot_col, tlist_varattno,
+    type_ops,
 };
 use crate::shared::{CScopeSpec, ExecCSiftAggSpec as CSiftAggSpec};
 use core::ffi::{c_char, c_void};
@@ -67,8 +67,8 @@ pub unsafe fn topk_run(
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut sp = *sp_in;
-        let sv = scope_view(sc);
-        let meta_flags = (*sv.meta).hdr.flags;
+        let sv = ScopeViewBorrowed::from_scope(sc);
+        let meta_flags = sv.meta_flags();
         if sp.excl_col == 0 && (meta_flags & SIFT_SMETA_NULL_FILTERED) != 0 {
             *fallback =
                 c"the summary leaves out the rows of a column the statement does not exclude"
@@ -96,9 +96,9 @@ pub unsafe fn topk_run(
         sp.limit = (limit + offset) as i32;
         sp.offset = offset as i32;
         let (cols, first, indkey) = rel_schema_first(rel, sp.is_table)?;
-        let is_patched = |lf: i32| -> bool {
-            !sv.patched_leaves.is_null() && *sv.patched_leaves.add(lf as usize)
-        };
+        let patched_leaves = sv.raw().patched_leaves;
+        let is_patched =
+            |lf: i32| -> bool { !patched_leaves.is_null() && *patched_leaves.add(lf as usize) };
         let mut patched = sp.tie_col > 0 && is_patched(*first.add(sp.tie_col as usize));
         let nk = scan_spec.nkeys.max(0) as usize;
         let nd = sp.ntopk_dims.max(0) as usize;

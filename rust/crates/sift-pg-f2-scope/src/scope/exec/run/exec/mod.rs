@@ -7,8 +7,8 @@ use crate::scope::exec::run::dim_fetch::{
     dim_input_datum, scope_acc_datum, scope_agg_datum, scope_col_check,
 };
 use crate::scope::exec::run::pg::{
-    list_const, list_nth, pg_mcxt_reset, pg_realloc, push_row_raw, scan_col_typid, scope_view,
-    scube_copy, state_tail,
+    list_const, list_nth, pg_mcxt_reset, pg_realloc, push_row_raw, scan_col_typid, scube_copy,
+    state_tail,
 };
 pub use crate::scope::exec::run::summary_read::{list_cube_run, read_summary};
 use crate::shared::{
@@ -615,7 +615,7 @@ pub unsafe fn emit_row(
         let d1m = if !st.merge.is_null() {
             crate::f2::scope::exec::merge::sift_scope_merge_dset1_meas(st.merge.cast())
         } else if !st.sc.is_null() {
-            scope_view(st.sc).dset_filter_meas
+            crate::f2::scope::common::ScopeViewBorrowed::from_scope(st.sc).dset_filter_meas()
         } else {
             st.dset1_meas
         };
@@ -857,7 +857,8 @@ pub unsafe fn add_row(
                 )
             } else if !st.merge.is_null() {
                 let d1m = if !st.sc.is_null() {
-                    scope_view(st.sc).dset_filter_meas
+                    crate::f2::scope::common::ScopeViewBorrowed::from_scope(st.sc)
+                        .dset_filter_meas()
                 } else {
                     -1
                 };

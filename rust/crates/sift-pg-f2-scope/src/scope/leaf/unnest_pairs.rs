@@ -203,31 +203,29 @@ pub(crate) unsafe fn t_pg_unique_id(
     typid: u32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let att = if !sr.index.is_null() {
-            let mut ik = leaf::primitives::RdIndex::new(attno, sr.index.cast());
-            unsafe { ik.call(err) };
-            ik.index1
-        } else {
-            attno
-        };
-        if att <= 0 {
-            *ok_out = false;
-            return SiftStatus::Ok;
-        }
-        let (st, rm) =
-            unsafe { leaf::primitives::RelationGetDescr::new(sr.heap.cast()).with_status(err) };
-        sift_pg_base::try_status!(st);
-        let (st, tc) = unsafe { leaf::primitives::LookupTypeCache::new(5, typid).with_status(err) };
-        sift_pg_base::try_status!(st);
-        let (st, uq) = unsafe {
-            leaf::custom_scan::AggUniqueColumn::new(rm.oid0, tc.oid0, att).with_status(err)
-        };
-        if st == SiftStatus::Ok {
-            *ok_out = uq.flag0;
-        }
-        st
-    })
+    let att = if !sr.index.is_null() {
+        unsafe { leaf::primitives::RdIndex::new(attno, sr.index.cast()).query() }.index1
+    } else {
+        attno
+    };
+    if att <= 0 {
+        *ok_out = false;
+        return Ok(());
+    }
+    let rm = crate::scope::leaf::call_host_init(
+        leaf::primitives::RelationGetDescr::new(sr.heap.cast()),
+        |r, e| unsafe { r.call(e) },
+    )?;
+    let tc = crate::scope::leaf::call_host_init(
+        leaf::primitives::LookupTypeCache::new(5, typid),
+        |r, e| unsafe { r.call(e) },
+    )?;
+    let uq = crate::scope::leaf::call_host_init(
+        leaf::custom_scan::AggUniqueColumn::new(rm.oid0, tc.oid0, att),
+        |r, e| unsafe { r.call(e) },
+    )?;
+    *ok_out = uq.flag0;
+    Ok(())
 }
 #[inline]
 pub(crate) unsafe fn t_pg_node_natts(
@@ -325,44 +323,44 @@ pub(crate) unsafe fn t_pg_slot_ops(
     vals_out: *mut *mut usize,
     nulls_out: *mut *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        if op == 3 {
-            let mut mk = leaf::custom_scan::MakeSingleTupleTableSlot::new(ad.cast());
-            crate::try_status!(unsafe { mk.call(err) });
-            let mut an = leaf::custom_scan::ExecStoreAllNullTuple::new(mk.arg0.cast());
-            let st = unsafe { an.call(err) };
-            if st == SiftStatus::Ok {
-                *mk_out = an.arg0.cast();
+    if op == 3 {
+        let mk = crate::scope::leaf::call_host_init(
+            leaf::custom_scan::MakeSingleTupleTableSlot::new(ad.cast()),
+            |r, e| unsafe { r.call(e) },
+        )?;
+        let an = crate::scope::leaf::call_host_init(
+            leaf::custom_scan::ExecStoreAllNullTuple::new(mk.arg0.cast()),
+            |r, e| unsafe { r.call(e) },
+        )?;
+        *mk_out = an.arg0.cast();
+        return Ok(());
+    }
+    unsafe {
+        match op {
+            0 => {
+                leaf::custom_scan::ExecClearTuple::new(s.cast()).query();
             }
-            return st;
+            1 => {
+                leaf::custom_scan::ExecStoreVirtualTuple::new(s.cast()).query();
+            }
+            2 if !s.is_null() => {
+                leaf::custom_scan::ExecDropSingleTupleTableSlot::new(s.cast()).query();
+            }
+            _ => {}
         }
+    }
+    if !vals_out.is_null() || !nulls_out.is_null() {
+        let sl = unsafe { leaf::custom_scan::TtsValues::new(21, s.cast()).query() };
         unsafe {
-            match op {
-                0 => {
-                    leaf::custom_scan::ExecClearTuple::new(s.cast()).query();
-                }
-                1 => {
-                    leaf::custom_scan::ExecStoreVirtualTuple::new(s.cast()).query();
-                }
-                2 if !s.is_null() => {
-                    leaf::custom_scan::ExecDropSingleTupleTableSlot::new(s.cast()).query();
-                }
-                _ => {}
+            if !vals_out.is_null() {
+                *vals_out = sl.arg0.cast();
+            }
+            if !nulls_out.is_null() {
+                *nulls_out = sl.arg1.cast();
             }
         }
-        if !vals_out.is_null() || !nulls_out.is_null() {
-            let sl = unsafe { leaf::custom_scan::TtsValues::new(21, s.cast()).query() };
-            unsafe {
-                if !vals_out.is_null() {
-                    *vals_out = sl.arg0.cast();
-                }
-                if !nulls_out.is_null() {
-                    *nulls_out = sl.arg1.cast();
-                }
-            }
-        }
-        SiftStatus::Ok
-    })
+    }
+    Ok(())
 }
 #[inline]
 pub(crate) unsafe fn t_pg_spine_rescan(spine: *mut c_void) -> Result<(), sift_host::SiftError> {

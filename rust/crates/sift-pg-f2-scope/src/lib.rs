@@ -12,5 +12,5 @@ mod f2 {
     pub use crate::{consts, cube, scope};
 }
 #[cfg(feature = "host-pg")]
-use sift_pg_base::{abi, c, guard, pg, try_status};
+use sift_pg_base::{abi, c, guard, pg};
 mod host_callbacks;

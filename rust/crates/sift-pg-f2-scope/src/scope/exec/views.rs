@@ -472,4 +472,19 @@ impl<'a> ScopeViewBorrowed<'a> {
     pub fn meta_ptr(&self) -> *const SiftScopeMetaC {
         self.raw.meta
     }
+
+    #[inline]
+    pub const fn nchanged(&self) -> u32 {
+        self.raw.nchanged
+    }
+
+    #[inline]
+    pub const fn parts_ptr(&self) -> *mut crate::scope::store::structs::CScopeParts {
+        self.raw.parts
+    }
+
+    #[inline]
+    pub const fn entity_ptr(&self) -> *const sift_abi::HostScopeEntity {
+        self.raw.entity
+    }
 }

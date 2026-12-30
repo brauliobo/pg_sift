@@ -11,7 +11,7 @@ use crate::scope::exec::run::pg::{
     EntityOp, child_next, css_meta, decode_scope_key, deconstruct_array_raw, encode_scope_key,
     eval_expr, f2s_pg_entity_op, f2s_pg_live_key_members, init_and_eval_expr, list_nth, pg_alloc,
     pg_pfree, rel_close, rel_info, rel_open, scope_dict_count, scope_dict_find, scope_dict_get_raw,
-    scope_l2_find, scope_view, scube_free, sift_f2e_pg_varlena_bytes, slot_col,
+    scope_l2_find, scube_free, sift_f2e_pg_varlena_bytes, slot_col,
 };
 pub use crate::scope::exec::run::window::*;
 use crate::scope::leaf::call_host_init;
@@ -77,15 +77,11 @@ pub fn sort_dedup_key_idx(keys: &[i64]) -> (Vec<i64>, Vec<u32>) {
 }
 
 pub unsafe fn scope_key_code(typid: Oid, km: *mut u8, d: Datum) -> Result<i64, SiftError> {
-    let mut out = 0i64;
-    unsafe { encode_scope_key(typid, km, d, &mut out) }?;
-    Ok(out)
+    unsafe { encode_scope_key(typid, km, d) }
 }
 
 pub unsafe fn scope_key_datum(typid: Oid, km: *mut u8, code: i64) -> Result<Datum, SiftError> {
-    let mut out = 0usize;
-    unsafe { decode_scope_key(typid, km, code, &mut out) }?;
-    Ok(out)
+    unsafe { decode_scope_key(typid, km, code) }
 }
 
 unsafe fn prepare_set(
@@ -105,7 +101,7 @@ unsafe fn prepare_set(
         }
         let (elem_type, elems, nulls, n) = deconstruct_array_raw(arr)?;
         set.empty = n == 0;
-        let sv = scope_view(sc);
+        let sv = crate::f2::scope::common::ScopeViewBorrowed::from_scope(sc);
         if funcid == 0 {
             let mut vals = Vec::with_capacity(n);
             for i in 0..n {
@@ -120,7 +116,7 @@ unsafe fn prepare_set(
                         _ => {
                             let mut len = 0u32;
                             let p = sift_f2e_pg_varlena_bytes(d as *const c_char, &mut len);
-                            let v = scope_dict_find(sv.meta, p, len)?;
+                            let v = scope_dict_find(sv.meta_ptr(), p, len)?;
                             if v >= 0 {
                                 vals.push(v);
                             } else {
@@ -158,10 +154,10 @@ unsafe fn prepare_set(
         targets.sort();
         targets.dedup();
         set.missing = true;
-        let ndict = scope_dict_count(sv.meta)?;
+        let ndict = scope_dict_count(sv.meta_ptr())?;
         let mut matched = Vec::new();
         for code in 0..ndict {
-            let Some((s_ptr, len, owned)) = scope_dict_get_raw(sv.meta, code)? else {
+            let Some((s_ptr, len, owned)) = scope_dict_get_raw(sv.meta_ptr(), code)? else {
                 continue;
             };
             let _owned = PfreeGuard(owned);
@@ -238,11 +234,11 @@ pub unsafe fn dim_set_init_preds(
         if pr.nvals <= 0 {
             return Ok(out);
         }
-        let sv = scope_view(sc);
+        let sv = crate::f2::scope::common::ScopeViewBorrowed::from_scope(sc);
         let mut vals = Vec::with_capacity(pr.nvals as usize);
         for pv in sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize) {
             let code = if is_str {
-                scope_dict_find(sv.meta, pv.v.s, pv.len)?
+                scope_dict_find(sv.meta_ptr(), pv.v.s, pv.len)?
             } else {
                 pv.v.i
             };
@@ -401,10 +397,14 @@ unsafe fn members_covered_impl(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 key,
-                &mut live,
-                &mut nlive,
-                &mut got_live,
-            );
+            )
+            .map(|opt| {
+                if let Some((p, n)) = opt {
+                    live = p;
+                    nlive = n;
+                    got_live = true;
+                }
+            });
             if ret.is_ok() && got_live {
                 let lsl = crate::guard::opt_slice(live, nlive as usize);
                 let vsl = crate::guard::opt_slice(vals, nvals as usize);
@@ -458,9 +458,9 @@ pub unsafe fn verify_member_cover(
             *fallback = c"member coverage proof requires a single bound scope key".as_ptr();
             return Ok(false);
         }
-        let sv = scope_view(sc);
-        let owner = if !sv.summary.is_null() {
-            sv.summary
+        let sv = crate::f2::scope::common::ScopeViewBorrowed::from_scope(sc);
+        let owner = if !sv.raw().summary.is_null() {
+            sv.raw().summary
         } else {
             base.cast()
         };
@@ -653,22 +653,9 @@ unsafe fn fetch_live_key_members(
     key: i64,
 ) -> Result<(*mut i64, i32, bool), SiftError> {
     unsafe {
-        let (mut live, mut nlive, mut got) = (ptr::null_mut::<i64>(), 0i32, false);
-        if let Err(e) = f2s_pg_live_key_members(
-            base,
-            owner,
-            sp.is_table,
-            sp.ord,
-            snap,
-            km,
-            key,
-            &mut live,
-            &mut nlive,
-            &mut got,
-        ) {
-            pg_pfree(live);
-            return Err(e);
+        match f2s_pg_live_key_members(base, owner, sp.is_table, sp.ord, snap, km, key)? {
+            Some((live, nlive)) => Ok((live, nlive, true)),
+            None => Ok((ptr::null_mut(), 0, false)),
         }
-        Ok((live, nlive, got))
     }
 }

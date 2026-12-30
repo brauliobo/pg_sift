@@ -73,17 +73,14 @@ pub unsafe fn sift_f2_scope_select_dim(
     cube: *const SiftScopeCubeAccC,
     use_rollup: i32,
     dim_mask: u32,
-    sd_out: *mut *const SiftScopeDimC,
-    nk_out: &mut u32,
-    rdims_out: *mut u8,
-    dim_slot: *mut i32,
-) -> bool {
+) -> Option<(
+    *const SiftScopeDimC,
+    u32,
+    [u8; SIFT_SCOPE_RDIMS_CAP],
+    [i32; SIFT_SCOPE_DIMS_CAP],
+)> {
     unsafe {
-        if cube.is_null() || sd_out.is_null() || dim_slot.is_null() {
-            return false;
-        }
-        crate::guard::opt_slice_mut(dim_slot, SIFT_SCOPE_DIMS_CAP).fill(-1);
-        let c = &*cube;
+        let c = cube.as_ref()?;
         let mut r_nds = [0u8; SIFT_SCOPE_ROLLUPS_CAP];
         let mut r_dims = [[0u8; SIFT_SCOPE_RDIMS_CAP]; SIFT_SCOPE_ROLLUPS_CAP];
         let mut r_ovf = [false; SIFT_SCOPE_ROLLUPS_CAP];
@@ -100,7 +97,7 @@ pub unsafe fn sift_f2_scope_select_dim(
         {
             *slot = c.dim[d].overflow;
         }
-        let Some(sel) = select_dim_level(SelectDimLevelArgs {
+        let sel = select_dim_level(SelectDimLevelArgs {
             use_rollup,
             dim_mask,
             ndims: c.shape.ndims,
@@ -109,22 +106,13 @@ pub unsafe fn sift_f2_scope_select_dim(
             rollup_dims: &r_dims,
             rollup_overflow: &r_ovf,
             dim_overflow: &d_ovf,
-        }) else {
-            return false;
-        };
+        })?;
         let sd_ptr: *const SiftScopeDimC = if sel.is_rollup {
             ptr::addr_of!(c.rollup[sel.idx])
         } else {
             ptr::addr_of!(c.dim[sel.idx])
         };
-        *sd_out = sd_ptr;
-        *nk_out = sel.nk;
-        sift_pg_base::guard::opt_slice_mut(dim_slot, SIFT_SCOPE_DIMS_CAP)
-            .copy_from_slice(&sel.dim_slot);
-        if !rdims_out.is_null() {
-            sift_pg_base::guard::copy_opt(sel.rdims.as_ptr(), rdims_out, sel.nk as usize);
-        }
-        true
+        Some((sd_ptr, sel.nk, sel.rdims, sel.dim_slot))
     }
 }
 pub unsafe fn sift_rs_scope_dist_window_split(

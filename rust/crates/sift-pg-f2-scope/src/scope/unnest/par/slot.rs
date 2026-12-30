@@ -4,8 +4,8 @@ use crate::shared::{CSiftF2ExtBatch, CSiftStrView, CSiftUnSlot, CSiftVec, SIFT_A
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{fmt, ptr};
+use sift_abi::SiftStatus;
 use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -204,11 +204,10 @@ pub(super) unsafe fn own_strings(
     v: &mut CSiftVec,
     n: usize,
     mask: *const u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         if v.r#type != SVEC_STRVIEW {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         for i in 0..n {
             if !bit_ptr(mask, i as u32) || (!v.all_valid && !bit_ptr(v.valid, i as u32)) {
@@ -221,10 +220,7 @@ pub(super) unsafe fn own_strings(
             let len = sv.len as usize;
             if len > *left {
                 let alloc_sz = len.max(STRING_BLOCK);
-                let p = u_pg_alloc(cx, ptr::null_mut(), 0, alloc_sz, 0, false, err);
-                if p.is_null() {
-                    return status_from_err(err);
-                }
+                let p = u_pg_alloc_rs(cx, ptr::null_mut(), 0, alloc_sz, 0, false)?;
                 *at = p.cast();
                 *left = alloc_sz;
             }
@@ -234,7 +230,7 @@ pub(super) unsafe fn own_strings(
             *at = (*at).add(len);
             *left -= len;
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub(super) fn slot_materialize_dict(sl: &mut UnParSlotFull) {
@@ -269,65 +265,58 @@ pub(super) unsafe fn alloc_slot(
     nel: usize,
     eused: u32,
     types: &[u32; MAX_UNNEST_COLUMNS + MAX_UNNEST_ELEMENTS],
-    err: *mut SiftErrBuf,
-) -> Result<Box<UnParSlotFull>, SiftStatus> {
+) -> Result<Box<UnParSlotFull>, sift_host::SiftError> {
     unsafe {
         let mut sl: Box<UnParSlotFull> = Box::new(UnParSlotFull::default());
         sl.base.ncols = ncols as c_int;
         sl.base.nel = nel as c_int;
-        sl.base.strings =
-            sift_f2agg_mcxt_create(cx, c"sift unnest slot strings".as_ptr(), err).cast();
-        if sl.base.strings.is_null() {
-            return Err(status_from_err(err));
-        }
+        sl.base.strings = crate::scope::leaf::call_host_init(ptr::null_mut(), |out, err| {
+            let p = sift_f2agg_mcxt_create(cx, c"sift unnest slot strings".as_ptr(), err);
+            if p.is_null() {
+                status_from_err(err)
+            } else {
+                *out = p.cast();
+                SiftStatus::Ok
+            }
+        })?;
         for i in 0..ncols {
             let w = sift_gather_width(types[i]);
-            sl.base.data[i] = u_pg_alloc(
+            sl.base.data[i] = u_pg_alloc_rs(
                 cx,
                 ptr::null_mut(),
                 0,
                 VEC_LEN * w + UN_VEC_PAD,
                 UN_VEC_ALIGN,
                 false,
-                err,
-            );
-            sl.base.valid[i] = u_pg_alloc(
+            )?
+            .cast();
+            sl.base.valid[i] = u_pg_alloc_rs(
                 cx,
                 ptr::null_mut(),
                 0,
                 (VEC_WORDS + 1) * size_of::<u64>(),
                 0,
                 true,
-                err,
-            )
+            )?
             .cast();
-            if sl.base.data[i].is_null() || sl.base.valid[i].is_null() {
-                return Err(status_from_err(err));
-            }
         }
         let ew = (SIFT_UN_CHUNK_ELEMS as usize).div_ceil(64) + 1;
         sl.base.ebits =
-            u_pg_alloc(cx, ptr::null_mut(), 0, ew * size_of::<u64>(), 0, true, err).cast();
-        if sl.base.ebits.is_null() {
-            return Err(status_from_err(err));
-        }
+            u_pg_alloc_rs(cx, ptr::null_mut(), 0, ew * size_of::<u64>(), 0, true)?.cast();
         for c in 0..nel {
             if ((eused >> c) & 1) != 0 {
                 let w = sift_gather_width(types[ncols + c]);
-                sl.base.edata[c] = u_pg_alloc(
+                sl.base.edata[c] = u_pg_alloc_rs(
                     cx,
                     ptr::null_mut(),
                     0,
                     (SIFT_UN_CHUNK_ELEMS as usize) * w + UN_VEC_PAD,
                     UN_VEC_ALIGN,
                     false,
-                    err,
-                );
+                )?
+                .cast();
                 sl.base.evalid[c] =
-                    u_pg_alloc(cx, ptr::null_mut(), 0, ew * size_of::<u64>(), 0, true, err).cast();
-                if sl.base.edata[c].is_null() || sl.base.evalid[c].is_null() {
-                    return Err(status_from_err(err));
-                }
+                    u_pg_alloc_rs(cx, ptr::null_mut(), 0, ew * size_of::<u64>(), 0, true)?.cast();
             }
         }
         Ok(sl)

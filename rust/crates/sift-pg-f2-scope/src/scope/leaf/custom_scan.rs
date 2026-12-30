@@ -2,12 +2,14 @@ use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::exec::run::abi::CScopeStateTail;
 use crate::host::{pg_mcxt_alloc, pg_pfree, sift_host_pg_mcxt_delete};
+use crate::scope::leaf::call_host_init;
 use crate::shared::{INT4_LESS_OP, SiftScopeShapeC};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::{BYTEAOID, INT4OID};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::abi::consts_shared::C_COLLATION_OID;
 use sift_pg_f2_storage::storage::leaf;
 #[repr(C)]
@@ -101,56 +103,37 @@ pub(crate) unsafe fn store_result_row(
         st3
     })
 }
-pub(crate) unsafe fn scan_column_type(
-    st: *mut sift_abi::PgCustomScanState,
-    i0: i32,
-    oid_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut m = leaf::custom_scan::Spec::new(st.cast());
-    unsafe { m.call(err) };
-    let scan_slot = m.arg8;
-
-    let mut sl = leaf::custom_scan::TtsValues::new(21, scan_slot);
-    unsafe { sl.call(err) };
-    let mut at = leaf::primitives::TupleDescAttr::new(9, i0 + 1, sl.arg2);
+pub(crate) unsafe fn scan_column_type(st: *mut sift_abi::PgCustomScanState, i0: i32) -> u32 {
     unsafe {
-        at.call(err);
-        *oid_out = at.oid0;
+        let m = leaf::custom_scan::Spec::new(st.cast()).query();
+        let sl = leaf::custom_scan::TtsValues::new(21, m.arg8).query();
+        leaf::primitives::TupleDescAttr::new(9, i0 + 1, sl.arg2)
+            .query()
+            .oid0
     }
-    SiftStatus::Ok
 }
 #[inline]
 pub(crate) unsafe fn fallback_reason(
     st: *mut sift_abi::PgCustomScanState,
     f0: bool,
     f1: bool,
-    s_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> *const c_char {
     unsafe {
-        let mut m = leaf::custom_scan::Spec::new(st.cast());
-        m.call(err);
-        let mut r = leaf::custom_scan::AggScopeRepairReason::new(f0, f1);
-        {
-            r.call(err);
-            *s_out = r.arg0.cast();
-        }
-        SiftStatus::Ok
+        let _ = leaf::custom_scan::Spec::new(st.cast()).query();
+        leaf::custom_scan::AggScopeRepairReason::new(f0, f1)
+            .query()
+            .arg0
+            .cast()
     }
 }
 pub(crate) unsafe fn start_memory_tracking(
     st: *mut sift_abi::PgCustomScanState,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mut m = leaf::custom_scan::Spec::new(st.cast());
-        unsafe { m.call(err) };
-        let tail: *mut CScopeStateTail = m.arg0.cast();
-
-        let tr = unsafe { &mut *tail };
-
-        if true && !tr.mt_init {
-            let mut mi = leaf::primitives::MemInit {
+) -> Result<(), SiftError> {
+    let m = unsafe { leaf::custom_scan::Spec::new(st.cast()).query() };
+    let tr = unsafe { &mut *m.arg0.cast::<CScopeStateTail>() };
+    if !tr.mt_init {
+        call_host_init(
+            leaf::primitives::MemInit {
                 arg0: (&raw mut tr.mt).cast(),
                 arg1: (c"agg_scope_summary".as_ptr().cast_mut()).cast(),
                 arg2: tr.rcx.cast(),
@@ -158,12 +141,12 @@ pub(crate) unsafe fn start_memory_tracking(
                 index1: 1,
                 index2: 1,
                 ..Default::default()
-            };
-            crate::try_status!(unsafe { mi.call(err) });
-            tr.mt_init = true;
-        }
-        SiftStatus::Ok
-    })
+            },
+            |r, e| unsafe { r.call(e) },
+        )?;
+        tr.mt_init = true;
+    }
+    Ok(())
 }
 
 pub(crate) unsafe fn f2s_pg_merge_op(
@@ -175,119 +158,131 @@ pub(crate) unsafe fn f2s_pg_merge_op(
     key_byval: *mut bool,
     p_out: *mut *mut u8,
     sz_out: *mut usize,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let mc: *mut F2sMergePgCtx = (*ptr_io).cast();
-        if op == 0 {
-            if !mc.is_null() {
-                let r = unsafe { &*mc };
-                if !r.sort.is_null() {
-                    unsafe {
-                        leaf::custom_scan::EndSort::new(r.sort.cast()).query();
-                        for slot in [r.put, r.get] {
-                            leaf::custom_scan::ExecDropSingleTupleTableSlot::new(slot.cast())
-                                .query();
-                        }
-                    }
-                    let _ft =
-                        unsafe { leaf::custom_scan::FreeTupleDesc::new(r.desc.cast()).query() };
-                }
-                unsafe { sift_host_pg_mcxt_delete(r.cx, ptr::null_mut()) };
-            }
-            return SiftStatus::Ok;
-        }
-        if op == 1 {
+) -> Result<(), SiftError> {
+    let mc: *mut F2sMergePgCtx = (*ptr_io).cast();
+    if op == 0 {
+        if !mc.is_null() {
             let r = unsafe { &*mc };
-            unsafe {
-                *p_out = r.buffer.cast();
-                *p_out.add(1) = r.grp_cx.cast();
-                *p_out.add(2) = r.compare.cast();
+            if !r.sort.is_null() {
+                unsafe {
+                    leaf::custom_scan::EndSort::new(r.sort.cast()).query();
+                    for slot in [r.put, r.get] {
+                        leaf::custom_scan::ExecDropSingleTupleTableSlot::new(slot.cast()).query();
+                    }
+                    leaf::custom_scan::FreeTupleDesc::new(r.desc.cast()).query();
+                }
             }
-            return SiftStatus::Ok;
+            unsafe { sift_host_pg_mcxt_delete(r.cx, ptr::null_mut()) };
         }
-        if op == 2 {
-            let mut c1 = leaf::primitives::MemAllocsetCreate::new(
-                ptr::null_mut::<core::ffi::c_void>().cast(),
+        return Ok(());
+    }
+    if op == 1 {
+        let r = unsafe { &*mc };
+        unsafe {
+            *p_out = r.buffer.cast();
+            *p_out.add(1) = r.grp_cx.cast();
+            *p_out.add(2) = r.compare.cast();
+        }
+        return Ok(());
+    }
+    if op == 2 {
+        let c1 = call_host_init(
+            leaf::primitives::MemAllocsetCreate::new(
+                ptr::null_mut::<c_void>().cast(),
                 (c"sift scope merge".as_ptr().cast_mut()).cast(),
-            );
-            crate::try_status!(unsafe { c1.call(err) });
-            let cx: *mut HostMemCtx = c1.arg0.cast();
-            let m: *mut F2sMergePgCtx =
-                unsafe { pg_mcxt_alloc(cx, size_of::<F2sMergePgCtx>(), 0, true, err) }.cast();
-            if m.is_null() {
-                return SiftStatus::ErrOom;
+            ),
+            |r, e| unsafe { r.call(e) },
+        )?;
+        let cx: *mut HostMemCtx = c1.arg0.cast();
+        let m: *mut F2sMergePgCtx = call_host_init(ptr::null_mut(), |out, err| {
+            let p = unsafe { pg_mcxt_alloc(cx, size_of::<F2sMergePgCtx>(), 0, true, err) };
+            if p.is_null() {
+                SiftStatus::ErrOom
+            } else {
+                *out = p.cast();
+                SiftStatus::Ok
             }
-            let mut c2 = leaf::primitives::MemAllocsetCreate::new(
+        })?;
+        let c2 = call_host_init(
+            leaf::primitives::MemAllocsetCreate::new(
                 cx.cast(),
                 (c"sift scope buffered rows".as_ptr().cast_mut()).cast(),
-            );
-            crate::try_status!(unsafe { c2.call(err) });
-            let mut mb = leaf::primitives::MemBudgetBytes::new(SIFT_BUDGET_WORK_MEM, 1, 2);
-            unsafe {
-                mb.call(err);
-                (*m).cx = cx;
-                (*m).buffer = c2.arg0.cast();
-                *sz_out = mb.value0 as usize;
-                *key_len = 0;
-                *key_byval = true;
-            }
-            if flag {
-                let mut tc = leaf::primitives::LookupTypeCache306::new(6, key_type);
-                crate::try_status!(unsafe { tc.call(err) });
-                let mut ti = leaf::primitives::GetTyplenbyval::new(key_type);
-                crate::try_status!(unsafe { ti.call(err) });
-                unsafe {
-                    (*m).compare = tc.arg0.cast();
-                    (*m).key_lt = tc.oid0;
-                    *key_len = ti.index0 as i16;
-                    *key_byval = ti.flag0;
-                }
-            }
-            *ptr_io = m.cast();
-            return SiftStatus::Ok;
+            ),
+            |r, e| unsafe { r.call(e) },
+        )?;
+        let mb =
+            unsafe { leaf::primitives::MemBudgetBytes::new(SIFT_BUDGET_WORK_MEM, 1, 2).query() };
+        let m_ref = unsafe { &mut *m };
+        m_ref.cx = cx;
+        m_ref.buffer = c2.arg0.cast();
+        unsafe {
+            *sz_out = mb.value0 as usize;
+            *key_len = 0;
+            *key_byval = true;
         }
-        if op == 3 {
-            let r = unsafe { &mut *mc };
-            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(r.cx) };
-            let mut td_a =
-                leaf::custom_scan::CreateTemplateTupleDesc::new(if flag { 3 } else { 2 });
-            let st = unsafe { td_a.call(err) };
-            if st != SiftStatus::Ok {
-                return st;
+        if flag {
+            let tc = call_host_init(
+                leaf::primitives::LookupTypeCache306::new(6, key_type),
+                |r, e| unsafe { r.call(e) },
+            )?;
+            let ti = call_host_init(
+                leaf::primitives::GetTyplenbyval::new(key_type),
+                |r, e| unsafe { r.call(e) },
+            )?;
+            m_ref.compare = tc.arg0.cast();
+            m_ref.key_lt = tc.oid0;
+            unsafe {
+                *key_len = ti.index0 as i16;
+                *key_byval = ti.flag0;
             }
-            r.desc = td_a.arg0.cast();
-            let mut c = 0i32;
-            if flag {
-                c += 1;
-                let mut e = leaf::custom_scan::TupleDescInitEntry {
+        }
+        *ptr_io = m.cast();
+        return Ok(());
+    }
+    if op == 3 {
+        let r = unsafe { &mut *mc };
+        let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(r.cx) };
+        let td_a = call_host_init(
+            leaf::custom_scan::CreateTemplateTupleDesc::new(if flag { 3 } else { 2 }),
+            |req, e| unsafe { req.call(e) },
+        )?;
+        r.desc = td_a.arg0.cast();
+        let mut c = 0i32;
+        if flag {
+            c += 1;
+            let _ = unsafe {
+                leaf::custom_scan::TupleDescInitEntry {
                     oid1: key_type,
                     index1: c,
                     index2: -1,
                     arg0: r.desc.cast(),
                     arg1: (c"key".as_ptr().cast_mut()).cast(),
-                };
-                let _ = unsafe { e.call(err) };
-            }
-            for (name, ty) in [(c"month", INT4OID), (c"state", BYTEAOID)] {
-                c += 1;
-                let mut e = leaf::custom_scan::TupleDescInitEntry {
+                }
+                .query()
+            };
+        }
+        for (name, ty) in [(c"month", INT4OID), (c"state", BYTEAOID)] {
+            c += 1;
+            let _ = unsafe {
+                leaf::custom_scan::TupleDescInitEntry {
                     oid1: ty,
                     index1: c,
                     index2: -1,
                     arg0: r.desc.cast(),
                     arg1: name.as_ptr().cast_mut().cast(),
-                };
-                let _ = unsafe { e.call(err) };
-            }
-            let mut fin = leaf::custom_scan::TupdescFinalize::new(r.desc.cast());
-            let _ = unsafe { fin.call(err) };
-            let cols: [i16; 2] = [1, 2];
-            let ops: [u32; 2] = [if flag { r.key_lt } else { INT4_LESS_OP }, INT4_LESS_OP];
-            let coll: [u32; 2] = [if flag { C_COLLATION_OID } else { 0 }, 0];
-            let nf: [bool; 2] = [false, false];
-            let env = unsafe { leaf::primitives::Catalog230::default().query() };
-            let wm = (env.index0 / 2).max(64);
-            let mut ts = leaf::custom_scan::TuplesortBeginHeap {
+                }
+                .query()
+            };
+        }
+        let _ = unsafe { leaf::custom_scan::TupdescFinalize::new(r.desc.cast()).query() };
+        let cols: [i16; 2] = [1, 2];
+        let ops: [u32; 2] = [if flag { r.key_lt } else { INT4_LESS_OP }, INT4_LESS_OP];
+        let coll: [u32; 2] = [if flag { C_COLLATION_OID } else { 0 }, 0];
+        let nf: [bool; 2] = [false, false];
+        let env = unsafe { leaf::primitives::Catalog230::default().query() };
+        let wm = (env.index0 / 2).max(64);
+        let ts = call_host_init(
+            leaf::custom_scan::TuplesortBeginHeap {
                 index1: if flag { 2 } else { 1 },
                 index2: wm,
                 arg0: r.desc.cast(),
@@ -295,33 +290,34 @@ pub(crate) unsafe fn f2s_pg_merge_op(
                 arg2: ops.as_ptr().cast_mut().cast(),
                 arg3: coll.as_ptr().cast_mut().cast(),
                 arg4: nf.as_ptr().cast_mut().cast(),
-            };
-            let st = unsafe { ts.call(err) };
-            if st != SiftStatus::Ok {
-                return st;
-            }
-            r.sort = ts.arg0.cast();
-            let slot = |minimal| {
-                let mut request = leaf::custom_scan::MakeSingleTupleTableSlot::new(r.desc.cast());
-                request.flag0 = minimal;
-                unsafe { request.call(err) };
-                request.arg0
-            };
-            r.put = slot(false).cast();
-            r.get = slot(true).cast();
-            let mut gc = leaf::primitives::MemAllocsetCreate::new(
+            },
+            |req, e| unsafe { req.call(e) },
+        )?;
+        r.sort = ts.arg0.cast();
+        let make_slot = |minimal| {
+            let mut request = leaf::custom_scan::MakeSingleTupleTableSlot::new(r.desc.cast());
+            request.flag0 = minimal;
+            unsafe { request.query().arg0 }
+        };
+        r.put = make_slot(false).cast();
+        r.get = make_slot(true).cast();
+        let gc = call_host_init(
+            leaf::primitives::MemAllocsetCreate::new(
                 r.cx.cast(),
                 (c"sift scope merge grp".as_ptr().cast_mut()).cast(),
-            );
-            let st = unsafe { gc.call(err) };
-            r.grp_cx = gc.arg0.cast();
-            drop(_mcxt);
-            return st;
-        }
-        let r = unsafe { &*mc };
-        let mut pf = leaf::custom_scan::TuplesortPerformsort::new(r.sort.cast());
-        unsafe { pf.call(err) }
-    })
+            ),
+            |req, e| unsafe { req.call(e) },
+        )?;
+        r.grp_cx = gc.arg0.cast();
+        drop(_mcxt);
+        return Ok(());
+    }
+    let r = unsafe { &*mc };
+    call_host_init(
+        leaf::custom_scan::TuplesortPerformsort::new(r.sort.cast()),
+        |req, e| unsafe { req.call(e) },
+    )
+    .map(drop)
 }
 pub(crate) unsafe fn f2s_pg_merge_sort_io(
     ptr_in: *mut F2sMergePgCtx,
@@ -332,77 +328,88 @@ pub(crate) unsafe fn f2s_pg_merge_sort_io(
     pay_io: &mut *const u8,
     pay_len_io: &mut usize,
     got_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mc = unsafe { &*ptr_in };
-        if is_put {
-            let plen = *pay_len_io;
-            let b = unsafe { pg_mcxt_alloc(mc.cx, 4 + plen, 0, false, err) };
-            if b.is_null() {
-                return SiftStatus::ErrOom;
+) -> Result<(), SiftError> {
+    let mc = unsafe { &*ptr_in };
+    if is_put {
+        let plen = *pay_len_io;
+        let b = call_host_init(ptr::null_mut(), |out, err| {
+            let p = unsafe { pg_mcxt_alloc(mc.cx, 4 + plen, 0, false, err) };
+            if p.is_null() {
+                SiftStatus::ErrOom
+            } else {
+                *out = p;
+                SiftStatus::Ok
             }
-            unsafe {
-                b.cast::<u32>().write_unaligned(((4 + plen) as u32) << 2);
-                if plen > 0 {
-                    sift_pg_base::guard::copy_opt(*pay_io, b.cast::<u8>().add(4), plen);
-                }
+        })?;
+        unsafe {
+            b.cast::<u32>().write_unaligned(((4 + plen) as u32) << 2);
+            if plen > 0 {
+                sift_pg_base::guard::copy_opt(*pay_io, b.cast::<u8>().add(4), plen);
             }
-            let mut cl = leaf::custom_scan::ExecClearTuple::new(mc.put.cast());
-            unsafe { cl.call(err) };
-            let mut sl = leaf::custom_scan::TtsValues::new(21, mc.put.cast());
-            unsafe { sl.call(err) };
+            leaf::custom_scan::ExecClearTuple::new(mc.put.cast()).query();
+            let sl = leaf::custom_scan::TtsValues::new(21, mc.put.cast()).query();
             let vals: *mut usize = sl.arg0.cast();
             let nulls: *mut bool = sl.arg1.cast();
             let mut c = 0usize;
-            unsafe {
-                if has_key {
-                    *vals.add(c) = *key_io;
-                    *nulls.add(c) = false;
-                    c += 1;
-                }
-                *vals.add(c) = (*mo_io as u32) as usize;
-                *nulls.add(c) = false;
-                c += 1;
-                *vals.add(c) = b as usize;
-                *nulls.add(c) = false;
-            }
-            let mut sv = leaf::custom_scan::ExecStoreVirtualTuple::new(mc.put.cast());
-            unsafe { sv.call(err) };
-            let mut pt =
-                leaf::custom_scan::TuplesortPuttupleslot::new(mc.sort.cast(), mc.put.cast());
-            let st = unsafe { pt.call(err) };
-            unsafe { pg_pfree(b) };
-            return st;
-        }
-        let mut gt = leaf::custom_scan::TuplesortGettupleslot::new(mc.sort.cast(), mc.get.cast());
-        let st = unsafe { gt.call(err) };
-        sift_pg_base::try_status!(st);
-        *got_out = gt.flag0;
-        if gt.flag0 {
-            let mut c = 0i32;
             if has_key {
+                *vals.add(c) = *key_io;
+                *nulls.add(c) = false;
                 c += 1;
-                let (st, val, _) = unsafe { crate::host::pg_slot_getattr(mc.get.cast(), c, err) };
-                sift_pg_base::try_status!(st);
-                *key_io = val as usize;
-            } else {
-                *key_io = 0;
             }
+            *vals.add(c) = (*mo_io as u32) as usize;
+            *nulls.add(c) = false;
             c += 1;
-            let (st, mo_val, _) = unsafe { crate::host::pg_slot_getattr(mc.get.cast(), c, err) };
-            sift_pg_base::try_status!(st);
-            *mo_io = mo_val as i32;
-            c += 1;
-            let (st, pay_val, _) = unsafe { crate::host::pg_slot_getattr(mc.get.cast(), c, err) };
-            sift_pg_base::try_status!(st);
-            let mut dt = leaf::primitives::PgDetoastDatumPacked::new(3, pay_val);
-            crate::try_status!(unsafe { dt.call(err) });
-
-            *pay_io = dt.arg0.cast();
-            *pay_len_io = dt.oid0 as usize;
+            *vals.add(c) = b as usize;
+            *nulls.add(c) = false;
+            leaf::custom_scan::ExecStoreVirtualTuple::new(mc.put.cast()).query();
         }
-        SiftStatus::Ok
-    })
+        let res = call_host_init(
+            leaf::custom_scan::TuplesortPuttupleslot::new(mc.sort.cast(), mc.put.cast()),
+            |req, e| unsafe { req.call(e) },
+        )
+        .map(drop);
+        unsafe { pg_pfree(b) };
+        return res;
+    }
+    let gt = call_host_init(
+        leaf::custom_scan::TuplesortGettupleslot::new(mc.sort.cast(), mc.get.cast()),
+        |req, e| unsafe { req.call(e) },
+    )?;
+    *got_out = gt.flag0;
+    if gt.flag0 {
+        let mut c = 0i32;
+        if has_key {
+            c += 1;
+            let val = call_host_init(0u64, |out, err| {
+                let (st, v, _) = unsafe { crate::host::pg_slot_getattr(mc.get.cast(), c, err) };
+                *out = v;
+                st
+            })?;
+            *key_io = val as usize;
+        } else {
+            *key_io = 0;
+        }
+        c += 1;
+        let mo_val = call_host_init(0u64, |out, err| {
+            let (st, v, _) = unsafe { crate::host::pg_slot_getattr(mc.get.cast(), c, err) };
+            *out = v;
+            st
+        })?;
+        *mo_io = mo_val as i32;
+        c += 1;
+        let pay_val = call_host_init(0u64, |out, err| {
+            let (st, v, _) = unsafe { crate::host::pg_slot_getattr(mc.get.cast(), c, err) };
+            *out = v;
+            st
+        })?;
+        let dt = call_host_init(
+            leaf::primitives::PgDetoastDatumPacked::new(3, pay_val),
+            |req, e| unsafe { req.call(e) },
+        )?;
+        *pay_io = dt.arg0.cast();
+        *pay_len_io = dt.oid0 as usize;
+    }
+    Ok(())
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) f2s_pg_datum_op(op: i32, fval: f64, lo: u64, hi: i64, i0: i32, i1: i32, k0: i64, s: *const c_char, out: &mut Datum, err: *mut SiftErrBuf) -> SiftStatus => leaf::primitives::f2s_pg_datum_op(op, fval, lo, hi, i0, i1, k0, s, out, err);

@@ -2,9 +2,9 @@ use crate::f2::cube::abi::{
     SiftScopeDictMapC, SiftScopeEditC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthTableC,
     SiftScopeRowsC,
 };
-use crate::f2::scope::common::Datum;
+use crate::f2::scope::common::{Datum, ScopeViewBorrowed};
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
-use crate::scope::exec::run::pg::{cstring_to_text, pg_pfree, scope_view};
+use crate::scope::exec::run::pg::{cstring_to_text, pg_pfree};
 use crate::shared::{SiftScopeCubeAccC, SiftScopeShapeC};
 use core::ffi::c_char;
 use core::ptr;
@@ -357,18 +357,21 @@ pub unsafe fn scope_root_at_or_find(
     scratch: *mut SiftScopeL2RootC,
 ) -> Result<Option<i64>, SiftError> {
     unsafe {
-        let sv = scope_view(sc);
-        let got = if by_idx {
-            scope_root_at(sv.meta, arg as u32, scratch)?
-        } else {
-            scope_l2_find(&*sv.meta, arg, scratch)?
-        };
-        if got.is_null() {
+        let sv = ScopeViewBorrowed::from_scope(sc);
+        let Some(meta) = sv.meta else {
             return Ok(None);
-        }
+        };
+        let got = if by_idx {
+            scope_root_at(meta, arg as u32, scratch)?
+        } else {
+            scope_l2_find(meta, arg, scratch)?
+        };
+        let Some(got_ref) = got.as_ref() else {
+            return Ok(None);
+        };
         if got != scratch.cast_const() {
-            *scratch = *got;
+            *scratch = *got_ref;
         }
-        Ok(Some((*got).scope_key))
+        Ok(Some(got_ref.scope_key))
     }
 }

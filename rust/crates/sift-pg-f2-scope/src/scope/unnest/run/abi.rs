@@ -26,6 +26,40 @@ pub fn status_from_err(err: *const SiftErrBuf) -> SiftStatus {
     }
     SiftStatus::ErrOom
 }
+#[inline]
+pub(crate) unsafe fn u_pg_alloc_rs(
+    cx: *mut sift_abi::HostMemCtx,
+    old: *mut u8,
+    ob: usize,
+    nb: usize,
+    align: usize,
+    zero: bool,
+) -> Result<*mut u8, sift_host::SiftError> {
+    crate::scope::leaf::call_host_init(core::ptr::null_mut(), |out, err| {
+        let p = unsafe { u_pg_alloc(cx, old.cast(), ob, nb, align, zero, err) };
+        if p.is_null() {
+            status_from_err(err)
+        } else {
+            *out = p.cast();
+            SiftStatus::Ok
+        }
+    })
+}
+#[inline]
+pub(crate) unsafe fn u_pg_mcxt_create_rs(
+    parent: *mut sift_abi::HostMemCtx,
+    name: &'static core::ffi::CStr,
+) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
+    crate::scope::leaf::call_host_init(core::ptr::null_mut(), |out, err| {
+        let p = unsafe { crate::pg::externs::sift_f2agg_mcxt_create(parent, name.as_ptr(), err) };
+        if p.is_null() {
+            status_from_err(err)
+        } else {
+            *out = p;
+            SiftStatus::Ok
+        }
+    })
+}
 /// C-ABI mirror of `SiftF2PullStats` (`src/col/f2/pull.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

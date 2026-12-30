@@ -14,32 +14,34 @@ pub(crate) unsafe fn u_pg_estate_open(
     u: *mut CUnRun,
     heap: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let ur = &mut *u;
-        let mut ce = leaf::custom_scan::CreateExecutorState::default();
-        let st = ce.call(err);
-        sift_pg_base::try_status!(st);
+        let ce = crate::scope::leaf::call_host_init(
+            leaf::custom_scan::CreateExecutorState::default(),
+            |r, e| r.call(e),
+        )?;
         ur.estate = ce.arg0.cast();
-        let mut ei = leaf::preaggregate::EsQueryCxt::new(ur.estate.cast());
-        ei.call(err);
+        let ei = leaf::preaggregate::EsQueryCxt::new(ur.estate.cast()).query();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ei.arg0.cast());
         let sp = &*ur.spec;
         ur.hqual = (*sp.exec.cast::<CSiftAggExec>()).heap_qual;
-        let mut rm = leaf::primitives::RelationGetDescr::new(heap.cast());
-        let mut st = rm.call(err);
-        if st == SiftStatus::Ok {
-            let mut sl = leaf::custom_scan::MakeSingleTupleTableSlot::new(rm.arg1.cast());
-            st = sl.call(err);
+        let rm = crate::scope::leaf::call_host_init(
+            leaf::primitives::RelationGetDescr::new(heap.cast()),
+            |r, e| r.call(e),
+        )?;
+        let sl = crate::scope::leaf::call_host_init(
+            leaf::custom_scan::MakeSingleTupleTableSlot::new(rm.arg1.cast()),
+            |r, e| r.call(e),
+        )?;
             ur.hrow = sl.arg0.cast();
-        }
-        if st == SiftStatus::Ok {
-            let mut ec = leaf::custom_scan::AggExecContext::new(ur.spec.cast_mut().cast());
-            st = ec.call(err);
+            let ec = crate::scope::leaf::call_host_init(
+                leaf::custom_scan::AggExecContext::new(ur.spec.cast_mut().cast()),
+                |r, e| r.call(e),
+            )?;
             ur.econtext = ec.arg0.cast();
-        }
         drop(_mcxt);
-        st
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn u_pg_prep_in_estate(
     es: *mut sift_abi::PgExplainState,

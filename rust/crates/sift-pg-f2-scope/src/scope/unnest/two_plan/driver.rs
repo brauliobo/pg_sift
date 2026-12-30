@@ -1,5 +1,5 @@
 pub(crate) use super::cov::{ts_can_add_inner, ts_cov_inner};
-use crate::f2::scope::common::{Datum, check_interrupts};
+use crate::f2::scope::common::Datum;
 use crate::f2::scope::unnest::run::abi::sift_agg_genkeys_bytes;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::sift_f2_unnest_close;
@@ -29,7 +29,6 @@ use crate::shared::{CSiftAggExt, CSiftAggSpec, CSiftBatchSel, CSiftF2GranOffer, 
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftStatus;
 use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
 use sift_pg_base::abi::sift_types::CAggAcc;
 use sift_vec::VEC_WORDS;
@@ -49,7 +48,7 @@ pub(crate) unsafe fn ts_fold_output(
     agg: *const Datum,
     agg_valid: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let plan = &*plan_raw;
         let arm = &plan.arms[arm_idx as usize];
         let nkeys = (*(*arm.state).spec).nkeys;
@@ -73,14 +72,16 @@ pub(crate) unsafe fn ts_fold_output(
             }
         }
         if spine.is_null() {
-            return sift_rs_two_fold_values(
-                fold.cast(),
-                inputs.cast(),
-                values.as_ptr(),
-                nulls.as_ptr(),
-                ptr::null_mut(),
-                err,
-            );
+            return crate::call_host_ptr(|err| {
+                sift_rs_two_fold_values(
+                    fold.cast(),
+                    inputs.cast(),
+                    values.as_ptr(),
+                    nulls.as_ptr(),
+                    ptr::null_mut(),
+                    err,
+                )
+            });
         }
         let (mut pvals, mut pnulls) = (ptr::null_mut(), ptr::null_mut());
         let nsk = if spine_keys.is_null() {
@@ -90,10 +91,7 @@ pub(crate) unsafe fn ts_fold_output(
         };
         if *probed_spine {
             let mut mk = ptr::null_mut();
-            crate::try_status!(crate::status_of(
-                err,
-                t_pg_slot_ops(ptr::null_mut(), probe, -1, &mut mk, &mut pvals, &mut pnulls)
-            ));
+            t_pg_slot_ops(ptr::null_mut(), probe, -1, &mut mk, &mut pvals, &mut pnulls)?;
             let mut same = true;
             for si in 0..nsk {
                 let vn = sift_r3_pg_list_nth(spine_keys, si);
@@ -108,23 +106,22 @@ pub(crate) unsafe fn ts_fold_output(
             if same {
                 let ls = *last_spine;
                 if !ls.is_null() {
-                    return sift_rs_two_fold_values(
-                        fold.cast(),
-                        inputs.cast(),
-                        values.as_ptr(),
-                        nulls.as_ptr(),
-                        ls,
-                        err,
-                    );
+                    return crate::call_host_ptr(|err| {
+                        sift_rs_two_fold_values(
+                            fold.cast(),
+                            inputs.cast(),
+                            values.as_ptr(),
+                            nulls.as_ptr(),
+                            ls,
+                            err,
+                        )
+                    });
                 }
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         let mut mk = ptr::null_mut();
-        crate::try_status!(crate::status_of(
-            err,
-            t_pg_slot_ops(ptr::null_mut(), probe, 0, &mut mk, &mut pvals, &mut pnulls)
-        ));
+        t_pg_slot_ops(ptr::null_mut(), probe, 0, &mut mk, &mut pvals, &mut pnulls)?;
         for si in 0..nsk {
             let vn = sift_r3_pg_list_nth(spine_keys, si);
             let mut vi = CUNodeInfo::default();
@@ -133,38 +130,40 @@ pub(crate) unsafe fn ts_fold_output(
             *pvals.add(i) = values[i];
             *pnulls.add(i) = nulls[i];
         }
-        crate::try_status!(crate::status_of(
-            err,
-            t_pg_slot_ops(
-                ptr::null_mut(),
-                probe,
-                1,
-                &mut mk,
-                ptr::null_mut(),
-                ptr::null_mut()
-            )
-        ));
-        crate::try_status!(sift_rs_two_hash_probe(spine.cast(), probe.cast(), err));
-        let mut sp = ptr::null_mut();
-        crate::try_status!(sift_rs_two_hash_next(spine.cast(), &mut sp, err));
+        t_pg_slot_ops(
+            ptr::null_mut(),
+            probe,
+            1,
+            &mut mk,
+            ptr::null_mut(),
+            ptr::null_mut(),
+        )?;
+        crate::call_host_ptr(|err| sift_rs_two_hash_probe(spine.cast(), probe.cast(), err))?;
+        let mut sp = crate::scope::leaf::call_host_init(ptr::null_mut(), |sp_out, err| {
+            sift_rs_two_hash_next(spine.cast(), sp_out, err)
+        })?;
         *last_spine = sp.cast();
         *probed_spine = reuse_spine;
         while !sp.is_null() {
-            crate::try_status!(sift_rs_two_fold_values(
-                fold.cast(),
-                inputs.cast(),
-                values.as_ptr(),
-                nulls.as_ptr(),
-                sp.cast(),
-                err,
-            ));
-            crate::try_status!(sift_rs_two_hash_next(spine.cast(), &mut sp, err));
+            crate::call_host_ptr(|err| {
+                sift_rs_two_fold_values(
+                    fold.cast(),
+                    inputs.cast(),
+                    values.as_ptr(),
+                    nulls.as_ptr(),
+                    sp.cast(),
+                    err,
+                )
+            })?;
+            sp = crate::scope::leaf::call_host_init(ptr::null_mut(), |sp_out, err| {
+                sift_rs_two_hash_next(spine.cast(), sp_out, err)
+            })?;
             if !sp.is_null() {
                 *probed_spine = false;
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn ts_emit_par_row(
     plan_raw: *const StreamPlan,
@@ -502,41 +501,32 @@ pub(crate) unsafe fn ts_scan_driver(
     rejected_ptr: *mut bool,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let plan = &*plan_raw;
         let ast_p = plan.base().state;
         let ast = &mut *ast_p;
         let src = &*ast.sources;
-        let scan_cx = sift_f2agg_mcxt_create(cx, c"sift two streaming scan".as_ptr(), err);
-        if scan_cx.is_null() {
-            return status_from_err(err);
-        }
+        let scan_cx = u_pg_mcxt_create_rs(cx, c"sift two streaming scan")?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scan_cx);
-        let mut codes = ptr::null_mut();
-        let mut st = crate::status_of(err, t_pg_genkeys_new(scan_cx, ast.spec, &mut codes));
-        if st != SiftStatus::Ok {
-            drop(_mcxt);
-            MemoryContextDelete(scan_cx);
-            return st;
-        }
-        let mut coded = 0u32;
-        let base_nkeys = (*ast.spec).nkeys.max(0) as usize;
-        if !codes.is_null() {
-            for k in 0..base_nkeys {
-                if sift_agg_genkeys_is(codes.cast(), k as c_int) {
-                    coded |= 1u32 << k;
+        let run_res = (|| -> Result<(), sift_host::SiftError> {
+            let mut codes = ptr::null_mut();
+            t_pg_genkeys_new(scan_cx, ast.spec, &mut codes)?;
+            let mut coded = 0u32;
+            let base_nkeys = (*ast.spec).nkeys.max(0) as usize;
+            if !codes.is_null() {
+                for k in 0..base_nkeys {
+                    if sift_agg_genkeys_is(codes.cast(), k as c_int) {
+                        coded |= 1u32 << k;
+                    }
                 }
             }
-        }
-        let mut spec_copy: CSiftAggSpec = *src.spec;
-        let mut x_copy: CSiftAggExt = *spec_copy.ext;
-        x_copy.resid = plan.resid.cast();
-        spec_copy.ext = &raw mut x_copy;
-        let (mut keys, mut nkeys, mut in_keys_max) = (src.keys, src.nkeys, 0i32);
-        let snap = t_pg_ast_meta(ast_p, ptr::null_mut(), ptr::null_mut(), &mut in_keys_max);
-        if !ast.star.is_null() && !src.index.is_null() {
-            st = crate::status_of(
-                err,
+            let mut spec_copy: CSiftAggSpec = *src.spec;
+            let mut x_copy: CSiftAggExt = *spec_copy.ext;
+            x_copy.resid = plan.resid.cast();
+            spec_copy.ext = &raw mut x_copy;
+            let (mut keys, mut nkeys, mut in_keys_max) = (src.keys, src.nkeys, 0i32);
+            let snap = t_pg_ast_meta(ast_p, ptr::null_mut(), ptr::null_mut(), &mut in_keys_max);
+            if !ast.star.is_null() && !src.index.is_null() {
                 u_pg_star_scan_keys(
                     ast.star,
                     src.index,
@@ -545,31 +535,10 @@ pub(crate) unsafe fn ts_scan_driver(
                     in_keys_max,
                     &mut keys,
                     &mut nkeys,
-                ),
-            );
-            if st != SiftStatus::Ok {
-                drop(_mcxt);
-                MemoryContextDelete(scan_cx);
-                return st;
+                )?;
             }
-        }
-        let u_raw = u_pg_alloc(
-            scan_cx,
-            ptr::null_mut(),
-            0,
-            size_of::<CUnRun>(),
-            64,
-            true,
-            err,
-        );
-        if u_raw.is_null() {
-            drop(_mcxt);
-            MemoryContextDelete(scan_cx);
-            return status_from_err(err);
-        }
-        let u = &mut *u_raw.cast::<CUnRun>();
-        st = crate::status_of(
-            err,
+            let u_raw = u_pg_alloc_rs(scan_cx, ptr::null_mut(), 0, size_of::<CUnRun>(), 64, true)?;
+            let u = &mut *u_raw.cast::<CUnRun>();
             unnest_open_run_inner(
                 u,
                 &spec_copy,
@@ -582,108 +551,113 @@ pub(crate) unsafe fn ts_scan_driver(
                 snap,
                 &mut ast.stats,
                 ast.star,
-            ),
-        );
-        if st != SiftStatus::Ok {
-            drop(_mcxt);
-            MemoryContextDelete(scan_cx);
-            return st;
-        }
-        let cov = cov_raw;
-        if !cov.is_null() {
-            let cr = &*cov;
-            u.two_cov = cov;
-            u.cov_date_col = -1;
-            let mut need_date = false;
-            for e in sift_pg_base::guard::opt_slice(cr.entries, cr.nentries.max(0) as usize) {
-                if !e.whole_granule && e.nmonths > 0 {
-                    need_date = true;
-                    break;
-                }
-            }
-            if need_date {
-                for (i, c) in sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize)
-                    .iter()
-                    .enumerate()
-                {
-                    if c.leaf == cr.date_leaf && !c.month && !c.json && c.mask == 0 {
-                        u.cov_date_col = i as c_int;
+            )?;
+            let cov = cov_raw;
+            if !cov.is_null() {
+                let cr = &*cov;
+                u.two_cov = cov;
+                u.cov_date_col = -1;
+                let mut need_date = false;
+                for e in sift_pg_base::guard::opt_slice(cr.entries, cr.nentries.max(0) as usize) {
+                    if !e.whole_granule && e.nmonths > 0 {
+                        need_date = true;
                         break;
                     }
                 }
-                if u.cov_date_col < 0 {
-                    *rejected_ptr = true;
+                if need_date {
+                    for (i, c) in sift_pg_base::guard::opt_slice(u.cols, u.ncols as usize)
+                        .iter()
+                        .enumerate()
+                    {
+                        if c.leaf == cr.date_leaf && !c.month && !c.json && c.mask == 0 {
+                            u.cov_date_col = i as c_int;
+                            break;
+                        }
+                    }
+                    if u.cov_date_col < 0 {
+                        *rejected_ptr = true;
+                    }
                 }
+                u.ps.gran_sink = Some(stream_cov_gran_skip);
+                u.ps.gran_arg = cov.cast_mut().cast();
             }
-            u.ps.gran_sink = Some(stream_cov_gran_skip);
-            u.ps.gran_arg = cov.cast_mut().cast();
-        }
-        if !*rejected_ptr && !u.where_empty {
-            let ust = &u.st[0];
-            let (grp, el0) = (&mut *u.ps.group, &*ust.el);
-            for c in 0..(grp.nchild.max(0) as usize) {
-                let cs = ust.child_slot[c] as usize;
-                if grp.child[c].vec_type == SVEC_STRVIEW && el0.col_valid_type[cs] == 0 {
-                    grp.child[c].vec_type = SVEC_DICT32;
+            let mut inner_res = Ok(());
+            if !*rejected_ptr && !u.where_empty {
+                let ust = &u.st[0];
+                let (grp, el0) = (&mut *u.ps.group, &*ust.el);
+                for c in 0..(grp.nchild.max(0) as usize) {
+                    let cs = ust.child_slot[c] as usize;
+                    if grp.child[c].vec_type == SVEC_STRVIEW && el0.col_valid_type[cs] == 0 {
+                        grp.child[c].vec_type = SVEC_DICT32;
+                    }
                 }
-            }
-            u.stream_rejected = rejected_ptr;
-            {
+                u.stream_rejected = rejected_ptr;
                 (*u.pipe).sink = (batch_cb as *const u8).cast();
                 (*u.pipe).sink_arg = ctx;
-            }
-            u.ps.router = src.router.cast();
-            xtest_open_inner(u);
-            st = sift_r3_rs_pull_begin(u.host.cast(), u.snap, &u.ps, &mut u.pull, err);
-            if st == SiftStatus::Ok {
-                let reuse = !spine.is_null() && stable_spine_keys(plan, spine_keys, coded);
-                let allow_par = cov.is_null() || !(*cov).partial_arms;
-                let disj = complete && src.router.is_null();
-                if setup_par(ctx, codes, coded, reuse, allow_par, disj) {
-                    while st == SiftStatus::Ok && !*rejected_ptr {
-                        let mut b_ptr = ptr::null();
-                        st = sift_r3_rs_pull_next(u.pull, &mut b_ptr, err);
-                        if st != SiftStatus::Ok || b_ptr.is_null() {
-                            break;
-                        }
-                        if let Err(ist) = check_interrupts(err) {
-                            st = ist;
-                            break;
-                        }
-                        let b = &*b_ptr;
-                        if !cov.is_null() && (*cov).partial_arms {
-                            let cr = &*cov;
-                            let mut mask = cr.all_arms_mask;
-                            if !b.part.is_null() {
-                                let pgen = (*b.part).part_gen;
-                                let e = two_cov_find(cov, pgen, b.granule);
-                                if !e.is_null() && (*e).whole_granule {
-                                    mask &= !(*e).arm_mask;
+                u.ps.router = src.router.cast();
+                xtest_open_inner(u);
+                inner_res = crate::call_host_ptr(|err| {
+                    sift_r3_rs_pull_begin(u.host.cast(), u.snap, &u.ps, &mut u.pull, err)
+                });
+                if inner_res.is_ok() {
+                    let reuse = !spine.is_null() && stable_spine_keys(plan, spine_keys, coded);
+                    let allow_par = cov.is_null() || !(*cov).partial_arms;
+                    let disj = complete && src.router.is_null();
+                    if setup_par(ctx, codes, coded, reuse, allow_par, disj) {
+                        while inner_res.is_ok() && !*rejected_ptr {
+                            let b_ptr =
+                                match crate::scope::leaf::call_host_init(ptr::null(), |bp, err| {
+                                    sift_r3_rs_pull_next(u.pull, bp, err)
+                                }) {
+                                    Ok(p) => p,
+                                    Err(e) => {
+                                        inner_res = Err(e);
+                                        break;
+                                    }
+                                };
+                            if b_ptr.is_null() {
+                                break;
+                            }
+                            if let Err(e) = crate::f2::scope::common::check_interrupts_rs() {
+                                inner_res = Err(e);
+                                break;
+                            }
+                            let b = &*b_ptr;
+                            if !cov.is_null() && (*cov).partial_arms {
+                                let cr = &*cov;
+                                let mut mask = cr.all_arms_mask;
+                                if !b.part.is_null() {
+                                    let pgen = (*b.part).part_gen;
+                                    let e = two_cov_find(cov, pgen, b.granule);
+                                    if !e.is_null() && (*e).whole_granule {
+                                        mask &= !(*e).arm_mask;
+                                    }
                                 }
+                                if mask == 0 {
+                                    continue;
+                                }
+                                active_arms_cb(ctx, mask);
                             }
-                            if mask == 0 {
-                                continue;
-                            }
-                            active_arms_cb(ctx, mask);
+                            inner_res = unnest_batch_inner(u, b);
                         }
-                        st = crate::status_of(err, unnest_batch_inner(u, b));
+                        if inner_res.is_ok() {
+                            finish_cb(ctx);
+                        }
+                        let par_batches = cleanup_cb(ctx);
+                        sift_rs_two_fold_set_stream_parallel_batches(fold.cast(), par_batches);
                     }
-                    if st == SiftStatus::Ok {
-                        finish_cb(ctx);
+                    let pe_res = unnest_pull_end_inner(u);
+                    if inner_res.is_ok() {
+                        inner_res = pe_res;
                     }
-                    let par_batches = cleanup_cb(ctx);
-                    sift_rs_two_fold_set_stream_parallel_batches(fold.cast(), par_batches);
-                }
-                let pe_st = crate::status_of(err, unnest_pull_end_inner(u));
-                if st == SiftStatus::Ok {
-                    st = pe_st;
                 }
             }
-        }
-        sift_f2_unnest_close(u_raw.cast());
+            sift_f2_unnest_close(u_raw.cast());
+            inner_res
+        })();
         drop(_mcxt);
         MemoryContextDelete(scan_cx);
         *ok_out = !*rejected_ptr;
-        st
-    })
+        run_res
+    }
 }

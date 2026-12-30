@@ -120,8 +120,7 @@ unsafe fn open_nth_source(
             if saved.km.is_null() {
                 st.km = ptr::null_mut();
             } else {
-                let mut new_km = ptr::null_mut();
-                plan_keymap(spec.summary_oid, st.rel, spec.ord, &mut new_km)?;
+                let new_km = plan_keymap(spec.summary_oid, st.rel, spec.ord)?;
                 st.km = new_km.cast();
             }
         } else {
@@ -138,8 +137,7 @@ unsafe fn open_nth_source(
         crate::host::sift_errctx_push(&mut ctx, rid);
         let res = (|| -> Result<bool, SiftError> {
             let mut es_ptr = estate.cast();
-            let mut rr_dml = 0i64;
-            repeatable_read_state(&mut es_ptr, &mut rr_dml)?;
+            let rr_dml = repeatable_read_state(&mut es_ptr)?;
             if rr_dml != 0 {
                 st.fallback = c"REPEATABLE READ after own DML".as_ptr();
                 return Ok(false);
@@ -366,10 +364,11 @@ unsafe fn read_open_sources(
             rel: st.rel,
             km: st.km,
         };
-        let mut merge = ptr::null_mut();
-        if opened.len() != 1 {
-            sift_rs_scope_merge_begin(spec, &mut merge)?;
-        }
+        let merge = if opened.len() != 1 {
+            sift_rs_scope_merge_begin(spec)?
+        } else {
+            ptr::null_mut()
+        };
         st.merge = merge;
         st.w_cur = w;
         let mut ok = true;
@@ -476,11 +475,7 @@ unsafe fn finish_run(
         let spec_v = unsafe { SpecView::from_ptr(st.spec) };
         let has_dist = spec_v.is_some_and(|v| v.has_agg_kind(true));
         let has_minmax = spec_v.is_some_and(|v| v.has_agg_kind(false));
-        let mut reason = ptr::null();
-        let mut eb = SiftErrBuf::uninit_header();
-        let _ =
-            unsafe { fallback_reason(st_ptr, has_dist, has_minmax, &mut reason, eb.as_mut_ptr()) };
-        st.fallback = reason;
+        st.fallback = unsafe { fallback_reason(st_ptr, has_dist, has_minmax) };
     }
     unsafe {
         let _ = crate::host::sift_mem_used((&raw mut st.mt).cast());
@@ -585,22 +580,16 @@ unsafe fn scope_run_impl(
                 st.km = saved.km;
                 st.sc = ptr::null_mut();
                 if run_res.is_ok() && from_summary && spec.nlookups > 0 {
-                    let mut lk_ok = false;
-                    match sift_rs_scope_lookup_prepare(
-                        st_ptr,
-                        spec_p.cast(),
-                        &mut st.lookup,
-                        &mut lk_ok,
-                    ) {
+                    match sift_rs_scope_lookup_prepare(st_ptr, spec_p.cast(), &mut st.lookup) {
                         Err(e) => {
                             run_res = Err(e);
                             from_summary = false;
                         }
-                        Ok(()) if !lk_ok => {
+                        Ok(false) => {
                             fallback = c"dimension values cannot be resolved".as_ptr();
                             from_summary = false;
                         }
-                        Ok(()) => {}
+                        Ok(true) => {}
                     }
                 }
                 if run_res.is_ok() && from_summary && nperiods > 0 {

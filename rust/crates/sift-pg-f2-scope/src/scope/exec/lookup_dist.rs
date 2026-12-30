@@ -12,8 +12,8 @@ use crate::shared::{SiftScopeCubeAccC, SiftScopeGroupMC};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostScope;
 use sift_abi::pg::BOOLOID;
-use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::merge_lookup::{
     LOOKUP_FILTER_COLL_TAG, SAGG_COUNT_DISTINCT, SCOPE_FCLAUSE_DIST_NOTNULL, SCOPE_LKEY_DIM_INT,
     SCOPE_LKEY_MAP_KEY, SCOPE_LKEY_MEMBER, SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN,
@@ -31,8 +31,7 @@ fn probe_lookup_table(
     member_id: i64,
     map_key: Datum,
     inexact: &mut bool,
-    err: *mut SiftErrBuf,
-) -> Result<Option<usize>, SiftStatus> {
+) -> Result<Option<usize>, sift_host::SiftError> {
     unsafe {
         let tbl = &ls.tables[k];
         let mut ik = [0i64; SCOPE_LOOKUP_MAX_KEYS];
@@ -59,26 +58,17 @@ fn probe_lookup_table(
                         *inexact = true;
                         return Ok(None);
                     }
-                    let (mut td, mut found) = (0usize, false);
-                    crate::check_status(crate::status_of(
-                        err,
-                        pg_lookup_dict_text(sc, dv as u32, &mut td, &mut found),
-                    ))?;
-                    if !found {
+                    let Some(td) = pg_lookup_dict_text(sc, dv as u32)? else {
                         return Ok(None);
-                    }
+                    };
                     tk[j] = td;
                 }
             }
         }
         let mask = tbl.cap - 1;
-        let mut h = (table_tuple_hash(ls.pg_ctx, tbl, &ik, &tk)
-            .map_err(|e| crate::status_of(err, Err(e)))? as usize)
-            & mask;
+        let mut h = (table_tuple_hash(ls.pg_ctx, tbl, &ik, &tk)? as usize) & mask;
         while tbl.used[h] != 0 {
-            if table_tuple_eq(ls.pg_ctx, tbl, h, &ik, &tk)
-                .map_err(|e| crate::status_of(err, Err(e)))?
-            {
+            if table_tuple_eq(ls.pg_ctx, tbl, h, &ik, &tk)? {
                 return Ok(Some(h));
             }
             h = (h + 1) & mask;
@@ -97,8 +87,7 @@ pub(crate) fn resolve_all_lookups(
     lvals: &mut [Datum],
     lnulls: &mut [bool],
     inexact: &mut bool,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     if lookup_specs.len() > 16 {
         *inexact = true;
         return Ok(false);
@@ -111,7 +100,7 @@ pub(crate) fn resolve_all_lookups(
     let mut slots = [None::<usize>; 16];
     for (k, lk) in lookup_specs.iter().enumerate() {
         let hit = probe_lookup_table(
-            ls, k, lk, sc, dim_keys, dim_slot, member_id, map_key, inexact, err,
+            ls, k, lk, sc, dim_keys, dim_slot, member_id, map_key, inexact,
         )?;
         if *inexact || (hit.is_none() && !lk.left) {
             return Ok(false);
@@ -151,8 +140,7 @@ fn lookup_bucket_hash(
     dnulls: &[bool],
     lvals: &[Datum],
     lnulls: &[bool],
-    err: *mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
+) -> Result<u32, sift_host::SiftError> {
     let mut hash = fmix64(map_grp as u64) as u32;
     if info.by_month {
         hash ^= fmix64((bucket as u32 as u64).wrapping_add(0x9e37_79b9_7f4a_7c15)) as u32;
@@ -166,7 +154,6 @@ fn lookup_bucket_hash(
         dvals,
         dnulls,
         1,
-        err,
     )?;
     for (i, lg) in ls.group_specs.iter().enumerate() {
         if !lg.is_key {
@@ -175,14 +162,7 @@ fn lookup_bucket_hash(
         let h = if lnulls[i] {
             0x517c_c1b7u32
         } else {
-            let mut hv = 0u32;
-            crate::check_status(unsafe {
-                crate::status_of(
-                    err,
-                    pg_lookup_group_hash(ls.pg_ctx.cast(), i as i32, lvals[i], &mut hv),
-                )
-            })?;
-            hv
+            unsafe { pg_lookup_group_hash(ls.pg_ctx.cast(), i as i32, lvals[i]) }?
         };
         hash = mix_hash_component(
             hash,
@@ -206,10 +186,9 @@ pub(crate) fn find_or_add_bucket(
     lnulls: &[bool],
     create: bool,
     inexact: &mut bool,
-    err: *mut SiftErrBuf,
-) -> Result<Option<usize>, SiftStatus> {
+) -> Result<Option<usize>, sift_host::SiftError> {
     let hash = lookup_bucket_hash(
-        info, ext, ls, map_grp, bucket, member_id, dvals, dnulls, lvals, lnulls, err,
+        info, ext, ls, map_grp, bucket, member_id, dvals, dnulls, lvals, lnulls,
     )?;
     let mut mask = acc.ht_cap - 1;
     let mut h = (hash as usize) & mask;
@@ -227,8 +206,7 @@ pub(crate) fn find_or_add_bucket(
                 &b.dnulls,
                 dvals,
                 dnulls,
-            )
-            .map_err(|e| crate::status_of(err, Err(e)))?;
+            )?;
         }
         if same {
             for (i, lg) in ls.group_specs.iter().enumerate() {
@@ -239,24 +217,13 @@ pub(crate) fn find_or_add_bucket(
                     same = false;
                     break;
                 }
-                if !lnulls[i] {
-                    let mut eq = false;
-                    crate::check_status(unsafe {
-                        crate::status_of(
-                            err,
-                            pg_lookup_group_eq(
-                                ls.pg_ctx.cast(),
-                                i as i32,
-                                b.lvals[i],
-                                lvals[i],
-                                &mut eq,
-                            ),
-                        )
-                    })?;
-                    if !eq {
-                        same = false;
-                        break;
-                    }
+                if !lnulls[i]
+                    && !unsafe {
+                        pg_lookup_group_eq(ls.pg_ctx.cast(), i as i32, b.lvals[i], lvals[i])
+                    }?
+                {
+                    same = false;
+                    break;
                 }
             }
         }
@@ -290,7 +257,6 @@ pub(crate) fn find_or_add_bucket(
                 &item.dnulls,
                 &item.lvals,
                 &item.lnulls,
-                err,
             )?;
             let mut nh = (ih as usize) & mask;
             while acc.ht[nh] != 0 {
@@ -436,13 +402,12 @@ impl LookupAccum {
         bucket: i32,
         grain: u32,
         inexact: &mut bool,
-        err: *mut SiftErrBuf,
-    ) -> Result<bool, SiftStatus> {
+    ) -> Result<bool, sift_host::SiftError> {
         unsafe {
             let ls = &*pg_scope_ext_lookup_ptr(ext).cast::<LookupState>();
             let w_cur = pg_scope_ext_w_cur(ext);
             let Some(prep) = crate::f2::scope::exec::map_dim::query_ent_month_dist(
-                sp, sc, w_cur, grain, bucket, cube, &mut *err,
+                sp, sc, w_cur, grain, bucket, cube,
             )?
             else {
                 *inexact = true;
@@ -462,9 +427,7 @@ impl LookupAccum {
                     return Ok(false);
                 }
             }
-            if !crate::f2::scope::exec::map_dim::prepare_gone_checked(sc, prep.span, inexact)
-                .map_err(|e| crate::status_of(&mut *err, Err(e)))?
-            {
+            if !crate::f2::scope::exec::map_dim::prepare_gone_checked(sc, prep.span, inexact)? {
                 return Ok(false);
             }
             let mut rvals = vec![0usize; info.ngroup_dims.max(0) as usize];
@@ -479,7 +442,6 @@ impl LookupAccum {
                 cube,
                 c"sift lookup distinct entity",
                 inexact,
-                err,
                 |ei, ec, inexact| {
                     let seq = (ei + 1) as i32;
                     if info.has_dim_usage {
@@ -510,8 +472,7 @@ impl LookupAccum {
                                     &mut rvals,
                                     &mut rnulls,
                                     inexact,
-                                )
-                                .map_err(|e| crate::status_of(&mut *err, Err(e)))?
+                                )?
                             {
                                 continue;
                             }
@@ -548,7 +509,6 @@ impl LookupAccum {
                                     &mut lvals,
                                     &mut lnulls,
                                     inexact,
-                                    err,
                                 )? {
                                     continue;
                                 }
@@ -559,7 +519,7 @@ impl LookupAccum {
                                 };
                                 if let Some(b_idx) = find_or_add_bucket(
                                     info, ext, ls, self, mgrp, bucket, 0, &rvals, &rnulls, &lvals,
-                                    &lnulls, false, inexact, err,
+                                    &lnulls, false, inexact,
                                 )? {
                                     accumulate_dim_member_dist(
                                         sp,
@@ -602,14 +562,13 @@ impl LookupAccum {
                                 &mut lvals,
                                 &mut lnulls,
                                 inexact,
-                                err,
                             )? {
                                 continue;
                             }
                             let map_grp = self.slot_grp[s];
                             if let Some(b_idx) = find_or_add_bucket(
                                 info, ext, ls, self, map_grp, bucket, 0, &rvals, &rnulls, &lvals,
-                                &lnulls, false, inexact, err,
+                                &lnulls, false, inexact,
                             )? {
                                 let b = &mut self.buckets[b_idx];
                                 for (j, ad) in self.aggs_desc.iter().enumerate() {

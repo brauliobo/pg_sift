@@ -13,7 +13,7 @@ use crate::f2::scope::store::over::core::CSiftF2sSink;
 use crate::scope::exec::run::core::{bucket_datum, bucket_ok, date_utc_bucket_safe};
 use crate::scope::exec::run::pg::{
     EntityOp, f2s_pg_entity_op, pg_pfree, scope_entity_month_cube, scope_key_cube,
-    scope_root_ordinal_checked, scope_view, scope_window_cube, scube_distinct, scube_dset_ids,
+    scope_root_ordinal_checked, scope_window_cube, scube_distinct, scube_dset_ids,
     scube_flatten_leaves, scube_free, scube_merge, scube_take_out,
 };
 use crate::shared::{CScopeSpec, ExecCSiftAggCall as CSiftAggCall, SiftScopeCubeAccC};
@@ -126,11 +126,13 @@ where
         if w.empty {
             return Ok(true);
         }
-        let sv = scope_view(sc);
-        let m = &*sv.meta;
+        let sv = crate::f2::scope::common::ScopeViewBorrowed::from_scope(sc);
+        let Some(m) = sv.meta else {
+            return Ok(false);
+        };
         if q.distinct
             || sp.dim_mask != 0
-            || sv.nchanged > 0
+            || sv.nchanged() > 0
             || sv.need_summary_excl()
             || m.hdr.time_leaf < 0
             || m.dayblocks.len == 0
@@ -204,7 +206,7 @@ where
                 }
             }
         }
-        let key_ord = scope_root_ordinal_checked(sv.meta, root)?;
+        let key_ord = scope_root_ordinal_checked(sv.meta_ptr(), root)?;
         let months = key_months(sc, root, key, &q, Some(w), inexact)?;
         if *inexact {
             return Ok(false);
@@ -216,21 +218,21 @@ where
             hi: scope_day_end(d_hi),
         };
         let ndays = (d_hi - d_lo + 1) as u32;
-        let cfg = (*sv.parts).sc;
+        let cfg = (*sv.parts_ptr()).sc;
         let mut gone = SinkGuard(CSiftF2sSink::days(&*cfg, d_lo, ndays)?);
         let mut added = SinkGuard(CSiftF2sSink::days(&*cfg, d_lo, ndays)?);
         let f2b_span = to_f2b_span(span);
         let mut ok = !sv.any_dirty()
             || crate::scope::store::over::dv::sift_rs_f2b_gone_sink(
-                sv.parts,
+                sv.parts_ptr(),
                 key,
                 f2b_span,
                 &mut gone.0,
             )? != SIFT_GONE_ABORT as i32;
         if ok && sv.has_added_cube() {
             crate::scope::store::over::core::sift_rs_f2b_rowset_sink(
-                sv.parts,
-                sv.added.cast_mut(),
+                sv.parts_ptr(),
+                sv.raw().added.cast_mut(),
                 key,
                 f2b_span,
                 &mut added.0,
@@ -240,7 +242,9 @@ where
         let is_v3_pl = if key_ord != u32::MAX && m.delta_overlay.is_null() {
             let mut pl = false;
             crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_key_is_part_local(
-                sv.meta, key_ord, &mut pl,
+                sv.meta_ptr(),
+                key_ord,
+                &mut pl,
             )?;
             pl
         } else {
@@ -258,7 +262,7 @@ where
         let loop_res = (|| -> Result<(), SiftError> {
             if batched_v3 && ok && !months.is_empty() {
                 ok = read_days_cubes_pair(
-                    sv.meta,
+                    sv.meta_ptr(),
                     key_ord,
                     true,
                     d_lo,
@@ -279,7 +283,7 @@ where
                 check_interrupts_rs()?;
                 if !batched_v3 && lo <= hi && key_ord != u32::MAX {
                     ok = read_days_cubes_pair(
-                        sv.meta,
+                        sv.meta_ptr(),
                         key_ord,
                         is_v3_pl,
                         lo,
@@ -546,11 +550,13 @@ pub unsafe fn dist_check(
         if sc.is_null() {
             return Ok(false);
         }
-        let sv = scope_view(sc);
-        if sv.nchanged > 0 || sv.any_dirty() || !sv.added.is_null() {
+        let sv = crate::f2::scope::common::ScopeViewBorrowed::from_scope(sc);
+        if sv.nchanged() > 0 || sv.any_dirty() || sv.has_added() {
             return Ok(false);
         }
-        let meta = &*sv.meta;
+        let Some(meta) = sv.meta else {
+            return Ok(false);
+        };
         if c.shape.ndsets == 0
             || c.dset[0].is_null()
             || (*c.dset[0]).overflow
@@ -578,7 +584,7 @@ pub unsafe fn dist_check(
             if dp.has_whole {
                 let mut ec = SiftScopeCubeAccC::default();
                 if scope_entity_month_cube(
-                    sv.meta,
+                    sv.meta_ptr(),
                     eid,
                     dp.whole_lo,
                     dp.whole_hi,

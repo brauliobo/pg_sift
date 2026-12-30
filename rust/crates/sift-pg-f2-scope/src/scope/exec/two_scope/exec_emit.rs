@@ -30,7 +30,7 @@ use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID,
     TIMESTAMPTZOID, USECS_PER_DAY,
 };
-use sift_abi::{HostBufFile, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, SiftStatus};
 use sift_f2_agg::two_scope::{
     AggAccC, BuildOneGroupAccArgs, SIFT_SCOPE_LIST_ENUM_MAX, TwoScopeAccPlanC, build_one_group_acc,
 };
@@ -500,8 +500,7 @@ unsafe fn emit_one_target(
         };
         pg_mcxt_reset(batch_cx);
         if !spine_cx.is_null() {
-            let mut eb = SiftErrBuf::uninit_header();
-            let _ = reset_expression_context(spine_cx.cast(), eb.as_mut_ptr());
+            reset_expression_context(spine_cx.cast());
         }
         upd_res
     }
@@ -592,11 +591,14 @@ pub unsafe fn two_scope_emit_groups(
         let mut probe_slot = ptr::null_mut();
         let mut spine_cx = ptr::null_mut();
         if !spine_hash.is_null() {
-            make_tuple_slot(arm_desc.cast(), &mut probe_slot)?;
-            if let Err(e) = make_expression_context(&mut spine_cx) {
-                let _ = drop_tuple_slot(probe_slot);
-                return Err(e);
-            }
+            probe_slot = make_tuple_slot(arm_desc.cast())?;
+            spine_cx = match make_expression_context() {
+                Ok(cx) => cx,
+                Err(e) => {
+                    let _ = drop_tuple_slot(probe_slot);
+                    return Err(e);
+                }
+            };
         }
         let batch_cx = match pg_mcxt_create(ptr::null_mut(), c"sift two scope emit".as_ptr()) {
             Ok(cx) => cx,
@@ -605,8 +607,7 @@ pub unsafe fn two_scope_emit_groups(
                     let _ = drop_tuple_slot(probe_slot);
                 }
                 if !spine_cx.is_null() {
-                    let mut eb = SiftErrBuf::uninit_header();
-                    let _ = free_expression_context(spine_cx, eb.as_mut_ptr());
+                    free_expression_context(spine_cx);
                 }
                 return Err(e);
             }
@@ -656,7 +657,7 @@ pub unsafe fn two_scope_emit_groups(
                 }
                 if !spine_hash.is_null() {
                     build_probe_slot(tp, sc, &g, probe_slot.cast(), arm_desc, batch_cx)?;
-                    spine_next_group(spine_hash.cast(), probe_slot, 0, ptr::null_mut())?;
+                    let _ = spine_next_group(spine_hash.cast(), probe_slot, 0)?;
                     loop {
                         let sp = two_spine_next(spine_hash.cast())?;
                         if sp.is_null() {
@@ -704,8 +705,7 @@ pub unsafe fn two_scope_emit_groups(
             let _ = drop_tuple_slot(probe_slot);
         }
         if !spine_cx.is_null() {
-            let mut eb = SiftErrBuf::uninit_header();
-            let _ = free_expression_context(spine_cx, eb.as_mut_ptr());
+            free_expression_context(spine_cx);
         }
         pg_mcxt_delete(batch_cx);
         let _ = SAGG_COUNT_STAR;

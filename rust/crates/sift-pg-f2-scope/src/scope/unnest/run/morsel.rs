@@ -177,10 +177,13 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_start(
         }
         let lk = if is_stream {
             let mut out = ptr::null();
-            crate::try_status!(crate::status_of(
+            let st = crate::status_of(
                 &mut *err,
-                u_pg_pdel_lookup(lookup.unwrap_unchecked(), arg, &mut out)
-            ));
+                u_pg_pdel_lookup(lookup.unwrap_unchecked(), arg, &mut out),
+            );
+            if st != SiftStatus::Ok {
+                return st;
+            }
             out
         } else {
             sift_f2_staged_index(staged, nstaged as c_int).cast()

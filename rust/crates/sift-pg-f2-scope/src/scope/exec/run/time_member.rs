@@ -9,7 +9,7 @@ use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::exec::run::core::date_utc_bucket_safe;
 use crate::scope::exec::run::pg::{
     EntityOp, f2s_pg_entity_op, scope_key_cube, scope_months_live_vec,
-    scope_overlay_classify_checked, scope_root_ordinal_checked, scope_view, scope_window_cube,
+    scope_overlay_classify_checked, scope_root_ordinal_checked, scope_window_cube,
     scube_flatten_leaves, scube_free, scube_merge,
 };
 use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC};
@@ -98,26 +98,32 @@ pub unsafe fn key_months(
     inexact: &mut bool,
 ) -> Result<Vec<i32>, SiftError> {
     unsafe {
-        let sv = scope_view(sc);
+        let sv = crate::f2::scope::common::ScopeViewBorrowed::from_scope(sc);
         let zero = SiftScopeL2RootC {
             scope_key: key,
             ..SiftScopeL2RootC::default()
         };
         let r_ptr = if root.is_null() { &zero } else { root };
-        let mut all = scope_months_live_vec(sv.meta, r_ptr, sv.entity)?;
-        if sv.nchanged == 0 {
+        let mut all = scope_months_live_vec(sv.meta_ptr(), r_ptr, sv.entity_ptr())?;
+        if sv.nchanged() == 0 {
             return Ok(all);
         }
-        let mut ed =
-            scope_overlay_classify_checked(sv.meta, root, key, sv.entity, sv.changed, sv.nchanged)?;
-        let em_len = (*sv.meta).entity_month.len;
+        let mut ed = scope_overlay_classify_checked(
+            sv.meta_ptr(),
+            root,
+            key,
+            sv.entity_ptr(),
+            sv.raw().changed,
+            sv.nchanged(),
+        )?;
+        let em_len = sv.meta.map_or(0, |m| m.entity_month.len);
         let mut need: Vec<i64> = Vec::new();
         for &eid in sift_pg_base::guard::opt_slice(ed.own, ed.nown as usize) {
             let mut mbuf = [0i32; 512];
             let mut got = 0u32;
             if em_len > 0 {
                 if let Err(e) = crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_months(
-                    &*sv.meta,
+                    &*sv.meta_ptr(),
                     eid,
                     true,
                     q.unfiltered_excl,
@@ -295,9 +301,11 @@ where
         if w.empty {
             return Ok(true);
         }
-        let sv = scope_view(sc);
-        let m = &*sv.meta;
-        let key_ord = scope_root_ordinal_checked(sv.meta, root)?;
+        let sv = crate::f2::scope::common::ScopeViewBorrowed::from_scope(sc);
+        let Some(m) = sv.meta else {
+            return Ok(false);
+        };
+        let key_ord = scope_root_ordinal_checked(sv.meta_ptr(), root)?;
         let months = key_months(sc, root, key, &q, Some(w), inexact)?;
         if *inexact {
             return Ok(false);
@@ -341,7 +349,7 @@ where
             if grain == GRAIN_YEAR
                 && bk_whole
                 && sp.dim_mask == 0
-                && sv.nchanged == 0
+                && sv.nchanged() == 0
                 && !sv.any_dirty()
                 && !sv.need_summary_excl()
                 && m.l2_year.len > 0
@@ -358,10 +366,18 @@ where
                     distinct: q.distinct,
                     dim_bins: q.dim_bins,
                 };
-                read_year_stored_into(sv.meta, key_ord, bk, need_m, false, !q.distinct, &mut acc)?;
+                read_year_stored_into(
+                    sv.meta_ptr(),
+                    key_ord,
+                    bk,
+                    need_m,
+                    false,
+                    !q.distinct,
+                    &mut acc,
+                )?;
                 if q.unfiltered_excl && m.excl.len > 0 {
                     read_year_stored_into(
-                        sv.meta,
+                        sv.meta_ptr(),
                         key_ord,
                         bk,
                         need_m,

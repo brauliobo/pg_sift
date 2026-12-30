@@ -223,6 +223,22 @@ unsafe fn ent_month_fallback_ok(
     }
 }
 
+unsafe fn read_ent_month_cube_checked(
+    meta: *const crate::f2::cube::abi::SiftScopeMetaC,
+    eid: i64,
+    mo_lo: i32,
+    mo_hi: i32,
+    excl_zero: bool,
+    shape: crate::shared::SiftScopeShapeC,
+) -> Result<Option<SiftScopeCubeAccC>, SiftError> {
+    check_interrupts_rs()?;
+    let mut ec = SiftScopeCubeAccC::default();
+    let got = unsafe {
+        scope_entity_month_cube(meta, eid, mo_lo, mo_hi, true, excl_zero, shape, &mut ec)?
+    };
+    Ok(got.then_some(ec))
+}
+
 unsafe fn collect_dim_groups(
     tp: &mut TwoScopePlan,
     sc: *mut sift_abi::HostScope,
@@ -233,20 +249,9 @@ unsafe fn collect_dim_groups(
 ) -> Result<bool, SiftError> {
     unsafe {
         f2s_pg_phase_visit(PV_TWO_DIM);
-        let (mut sd, mut nk) = (ptr::null(), 0u32);
-        let mut rdims = [0u8; 4];
-        let mut dim_slot = [-1i32; SIFT_SCOPE_DIMS_CAP];
-        if !sift_f2_scope_select_dim(
-            c,
-            -1,
-            tp.dim_mask,
-            &mut sd,
-            &mut nk,
-            rdims.as_mut_ptr(),
-            dim_slot.as_mut_ptr(),
-        ) {
+        let Some((sd, nk, _, dim_slot)) = sift_f2_scope_select_dim(c, -1, tp.dim_mask) else {
             return Ok(false);
-        }
+        };
         let avg_slot = (*tp.lm).avg_slot;
         if tp.need_bins
             && (!c.shape.dim_bins
@@ -321,32 +326,23 @@ unsafe fn collect_dim_groups(
             let ids_p = scube_dset_ids(c, 0, &mut nent);
             let ids = crate::guard::opt_slice(ids_p, nent as usize);
             for (ei, &eid) in ids.iter().enumerate() {
-                check_interrupts_rs()?;
-                let mut ec = SiftScopeCubeAccC::default();
-                if !scope_entity_month_cube(
+                let Some(mut ec) = read_ent_month_cube_checked(
                     sv.meta_ptr(),
                     eid,
                     mo_lo,
                     mo_hi,
-                    true,
                     tp.excl_col == 0,
                     c.shape,
-                    &mut ec,
-                )? {
+                )?
+                else {
                     continue;
-                }
-                let (mut esd, mut enk) = (ptr::null(), 0u32);
-                let mut erdims = [0u8; 4];
-                let mut edim_slot = [-1i32; SIFT_SCOPE_DIMS_CAP];
-                if !sift_f2_scope_select_dim(
-                    &ec,
-                    -1,
-                    tp.dim_mask,
-                    &mut esd,
-                    &mut enk,
-                    erdims.as_mut_ptr(),
-                    edim_slot.as_mut_ptr(),
-                ) || ((*ec.leaf.add(usize::from(avg_slot))).zflags
+                };
+                let Some((esd, enk, _, edim_slot)) = sift_f2_scope_select_dim(&ec, -1, tp.dim_mask)
+                else {
+                    scube_free(&mut ec);
+                    return Ok(false);
+                };
+                if ((*ec.leaf.add(usize::from(avg_slot))).zflags
                     & sift_f2_cube::shape::SIFT_SLA_SKIP)
                     != 0
                 {
@@ -426,20 +422,17 @@ unsafe fn collect_flat_group(
             let ids_p = scube_dset_ids(c, 0, &mut n);
             let ids = crate::guard::opt_slice(ids_p, n as usize);
             for &eid in ids {
-                check_interrupts_rs()?;
-                let mut ec = SiftScopeCubeAccC::default();
-                if !scope_entity_month_cube(
+                let Some(mut ec) = read_ent_month_cube_checked(
                     sv.meta_ptr(),
                     eid,
                     mo_lo,
                     mo_hi,
-                    true,
                     tp.excl_col == 0,
                     c.shape,
-                    &mut ec,
-                )? {
+                )?
+                else {
                     continue;
-                }
+                };
                 let lf = &*ec.leaf.add(avg_slot);
                 if (lf.zflags & sift_f2_cube::shape::SIFT_SLA_SKIP) != 0 {
                     scube_free(&mut ec);

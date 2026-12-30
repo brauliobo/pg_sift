@@ -104,9 +104,7 @@ pub(crate) fn table_tuple_hash(
         let h = if lkey_is_int(tbl.key_kind[j]) {
             fmix64(ik[j] as u64) as u32
         } else {
-            let mut hv = 0u32;
-            unsafe { pg_lookup_text_hash(pg_ctx.cast(), tbl.key_coll[j], tk[j], &mut hv) }?;
-            hv
+            unsafe { pg_lookup_text_hash(pg_ctx.cast(), tbl.key_coll[j], tk[j]) }?
         };
         hash = mix_hash_component(
             hash,
@@ -129,20 +127,10 @@ pub(crate) fn table_tuple_eq(
             if tbl.ikeys[base + j] != ik[j] {
                 return Ok(false);
             }
-        } else {
-            let mut eq = false;
-            unsafe {
-                pg_lookup_text_eq(
-                    pg_ctx.cast(),
-                    tbl.key_coll[j],
-                    tbl.tkeys[base + j],
-                    tk[j],
-                    &mut eq,
-                )
-            }?;
-            if !eq {
-                return Ok(false);
-            }
+        } else if !unsafe {
+            pg_lookup_text_eq(pg_ctx.cast(), tbl.key_coll[j], tbl.tkeys[base + j], tk[j])
+        }? {
+            return Ok(false);
         }
     }
     Ok(true)
@@ -241,16 +229,13 @@ pub unsafe fn sift_f2_scope_lookup_free(ls_ptr: *mut *mut c_void) {
 pub unsafe fn sift_rs_scope_lookup_prepare(
     css: *mut sift_abi::PgCustomScanState,
     sp: *const sift_abi::handles::SiftAggSpec,
-    out: &mut *mut c_void,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+    slot: &mut *mut c_void,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        sift_f2_scope_lookup_free(out);
+        sift_f2_scope_lookup_free(slot);
         let mut info = ScopeSpecInfo::default();
         read_spec_info(sp.cast(), ptr::null(), &mut info);
-        let mut budget = 0usize;
-        let mut pg_ctx = ptr::null_mut();
-        pg_lookup_ctx_new(css, sp.cast(), &mut budget, &mut pg_ctx)?;
+        let (budget, pg_ctx) = pg_lookup_ctx_new(css, sp.cast())?;
         let nlookups = info.nlookups.max(0) as usize;
         let nlg = info.nlookup_groups.max(0) as usize;
         let nmap = info.nmap_active.max(0) as usize;
@@ -282,13 +267,13 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
                 break;
             }
             used_bytes += init_bytes;
-            let mut tbl_ok = false;
-            if let Err(e) =
-                pg_lookup_begin_table(pg_ctx.cast(), css, sp.cast(), k as i32, &mut tbl_ok)
-            {
-                pg_lookup_ctx_free(pg_ctx.cast());
-                return Err(e);
-            }
+            let tbl_ok = match pg_lookup_begin_table(pg_ctx.cast(), css, sp.cast(), k as i32) {
+                Ok(v) => v,
+                Err(e) => {
+                    pg_lookup_ctx_free(pg_ctx.cast());
+                    return Err(e);
+                }
+            };
             if !tbl_ok {
                 failed = true;
                 break;
@@ -320,8 +305,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
                     pg_lookup_ctx_free(pg_ctx.cast());
                     return Err(e);
                 }
-                let mut row_st = 0i32;
-                let st = pg_lookup_next_row(
+                let row_st = match pg_lookup_next_row(
                     pg_ctx.cast(),
                     sp.cast(),
                     k as i32,
@@ -333,12 +317,13 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
                     crate::nullable_mut(&mut on),
                     &mut used_bytes,
                     budget,
-                    &mut row_st,
-                );
-                if st.is_err() {
-                    pg_lookup_ctx_free(pg_ctx.cast());
-                    return st;
-                }
+                ) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        pg_lookup_ctx_free(pg_ctx.cast());
+                        return Err(e);
+                    }
+                };
                 match row_st {
                     0 => break,
                     2 => continue,
@@ -383,8 +368,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         }
         if failed {
             pg_lookup_ctx_free(pg_ctx.cast());
-            *ok_out = false;
-            return Ok(());
+            return Ok(false);
         }
         let mut group_specs = Vec::with_capacity(nlg);
         for s in 0..nlg {
@@ -396,51 +380,51 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         }
         let mut group_null_val = vec![0usize; nlg];
         let mut group_null_isnull = vec![false; nlg];
-        let mut grp_ok = false;
-        if let Err(e) = pg_lookup_init_groups(pg_ctx.cast(), sp.cast(), &mut grp_ok) {
-            pg_lookup_ctx_free(pg_ctx.cast());
-            return Err(e);
-        }
+        let grp_ok = match pg_lookup_init_groups(pg_ctx.cast(), sp.cast()) {
+            Ok(v) => v,
+            Err(e) => {
+                pg_lookup_ctx_free(pg_ctx.cast());
+                return Err(e);
+            }
+        };
         if !grp_ok {
             pg_lookup_ctx_free(pg_ctx.cast());
-            *ok_out = false;
-            return Ok(());
+            return Ok(false);
         }
         let mut map_null_vals = vec![Vec::new(); nlg];
         let mut map_null_nulls = vec![Vec::new(); nlg];
-        let eval_null =
-            |s: usize, v: &mut Datum, n: &mut bool| -> Result<(), sift_host::SiftError> {
-                pg_lookup_eval_null(pg_ctx.cast(), css, s as i32, v, n)
-            };
-        // Consume expr_list in lookup_groups order to match lookup_append_nulls.
-        for (s, gs) in group_specs.iter().enumerate() {
-            let lspec = usize::try_from(gs.lookup)
-                .ok()
-                .and_then(|k| spec_v.and_then(|v| v.lookup_join_spec(k)))
-                .unwrap_or_default();
-            if !lspec.left {
-                continue;
-            }
-            if gs.has_map_key {
-                if nmap == 0 {
+        let eval_null = |s: usize| -> Result<(Datum, bool), sift_host::SiftError> {
+            pg_lookup_eval_null(pg_ctx.cast(), css, s as i32)
+        };
+        let fill_nulls = (|| -> Result<(), sift_host::SiftError> {
+            for (s, gs) in group_specs.iter().enumerate() {
+                let lspec = usize::try_from(gs.lookup)
+                    .ok()
+                    .and_then(|k| spec_v.and_then(|v| v.lookup_join_spec(k)))
+                    .unwrap_or_default();
+                if !lspec.left {
                     continue;
                 }
-                let mut mv = vec![0usize; nmap];
-                let mut mn = vec![false; nmap];
-                for ms in 0..nmap {
-                    if let Err(e) = eval_null(s, &mut mv[ms], &mut mn[ms]) {
-                        pg_lookup_ctx_free(pg_ctx.cast());
-                        return Err(e);
+                if gs.has_map_key {
+                    if nmap == 0 {
+                        continue;
                     }
-                }
-                map_null_vals[s] = mv;
-                map_null_nulls[s] = mn;
-            } else {
-                if let Err(e) = eval_null(s, &mut group_null_val[s], &mut group_null_isnull[s]) {
-                    pg_lookup_ctx_free(pg_ctx.cast());
-                    return Err(e);
+                    let mut mv = vec![0usize; nmap];
+                    let mut mn = vec![false; nmap];
+                    for ms in 0..nmap {
+                        (mv[ms], mn[ms]) = eval_null(s)?;
+                    }
+                    map_null_vals[s] = mv;
+                    map_null_nulls[s] = mn;
+                } else {
+                    (group_null_val[s], group_null_isnull[s]) = eval_null(s)?;
                 }
             }
+            Ok(())
+        })();
+        if let Err(e) = fill_nulls {
+            pg_lookup_ctx_free(pg_ctx.cast());
+            return Err(e);
         }
         let state = Box::new(LookupState {
             pg_ctx,
@@ -452,8 +436,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
             map_null_vals,
             map_null_nulls,
         });
-        *out = Box::into_raw(state).cast();
-        *ok_out = true;
-        Ok(())
+        *slot = Box::into_raw(state).cast();
+        Ok(true)
     }
 }

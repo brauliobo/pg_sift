@@ -6,7 +6,7 @@ pub use super::topk_fetch::topk_run;
 use crate::f2::cube::abi::{
     SiftScopeEditC, SiftScopeL2RootC, SiftScopeNeedMaskC, SiftScopeNewestC,
 };
-use crate::f2::scope::common::{Datum, Oid};
+use crate::f2::scope::common::{Datum, Oid, ScopeViewBorrowed};
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::f2::scope::store::over::core::CSiftF2ScopeCell;
 use crate::host::agg_class_of_oid;
@@ -14,7 +14,7 @@ use crate::scope::exec::run::core::{PfreeGuard, meta_topk_in_reach_impl};
 use crate::scope::exec::run::pg::{
     EntityOp, cstring_to_text, f2s_pg_datum_op, f2s_pg_entity_op, relation_store_shape,
     scope_excl_cube_checked, scope_key_cube, scope_l2_find, scope_months_live_vec, scope_need,
-    scope_root_ordinal_checked, scope_view, scube_free,
+    scope_root_ordinal_checked, scube_free,
 };
 use crate::scope::leaf::call_host_init;
 use crate::shared::{CScopeSpec, SiftScopeCubeAccC};
@@ -102,13 +102,13 @@ unsafe fn excl_time_never_null(
     root: *const SiftScopeL2RootC,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let sv = scope_view(sc);
-        let key_ord = scope_root_ordinal_checked(sv.meta, root)?;
+        let sv = ScopeViewBorrowed::from_scope(sc);
+        let key_ord = scope_root_ordinal_checked(sv.meta_ptr(), root)?;
         if key_ord == u32::MAX {
             return Ok(true);
         }
         let mut ex = SiftScopeCubeAccC::default();
-        if !scope_excl_cube_checked(sv.meta, key_ord, SIFT_SCOPE_NO_MONTH, false, &mut ex)? {
+        if !scope_excl_cube_checked(sv.meta_ptr(), key_ord, SIFT_SCOPE_NO_MONTH, false, &mut ex)? {
             return Ok(true);
         }
         let ex_rows = ex.row_count;
@@ -126,7 +126,7 @@ unsafe fn excl_time_never_null(
                     break;
                 }
                 let mut yc = SiftScopeCubeAccC::default();
-                if scope_excl_cube_checked(sv.meta, key_ord, yr, true, &mut yc)? {
+                if scope_excl_cube_checked(sv.meta_ptr(), key_ord, yr, true, &mut yc)? {
                     in_years = in_years.wrapping_add(yc.row_count);
                     scube_free(&mut yc);
                 }
@@ -138,7 +138,10 @@ unsafe fn excl_time_never_null(
         if in_years == 0 {
             let (mut em, mut nem) = (ptr::null_mut(), 0u32);
             crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_months(
-                sv.meta, key_ord, &mut em, &mut nem,
+                sv.meta_ptr(),
+                key_ord,
+                &mut em,
+                &mut nem,
             )?;
             let _em = PfreeGuard(em);
             let mut in_m = 0u64;
@@ -148,7 +151,7 @@ unsafe fn excl_time_never_null(
                 }
                 let mo = *em.add(i);
                 let mut mc = SiftScopeCubeAccC::default();
-                if scope_excl_cube_checked(sv.meta, key_ord, mo, false, &mut mc)? {
+                if scope_excl_cube_checked(sv.meta_ptr(), key_ord, mo, false, &mut mc)? {
                     in_m = in_m.wrapping_add(mc.row_count);
                     scube_free(&mut mc);
                 }
@@ -166,11 +169,14 @@ pub unsafe fn known_timed(
     excl: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let sv = scope_view(sc);
-        if root.is_null() || sv.nchanged != 0 {
+        let sv = ScopeViewBorrowed::from_scope(sc);
+        let Some(root_ref) = root.as_ref() else {
+            return Ok(false);
+        };
+        if sv.nchanged() != 0 {
             return Ok(false);
         }
-        let rf = (*root).flags;
+        let rf = root_ref.flags;
         if (rf & SIFT_L2_NULL_TIME_KNOWN) == 0 || (rf & SIFT_L2_HAS_NULL_TIME) != 0 {
             return Ok(false);
         }
@@ -179,7 +185,7 @@ pub unsafe fn known_timed(
         if added_nt {
             return Ok(false);
         }
-        let excl_len = (*sv.meta).excl.len;
+        let excl_len = sv.meta.map_or(0, |m| m.excl.len);
         if !excl || excl_len == 0 {
             return Ok(true);
         }
@@ -194,22 +200,27 @@ unsafe fn time_never_null(
     stored: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let sv = scope_view(sc);
-        if root.is_null() || (stored && sv.nchanged > 0) {
+        let sv = ScopeViewBorrowed::from_scope(sc);
+        let Some(root_ref) = root.as_ref() else {
+            return Ok(false);
+        };
+        if stored && sv.nchanged() > 0 {
             return Ok(false);
         }
-        let m = &*sv.meta;
+        let Some(m) = sv.meta else {
+            return Ok(false);
+        };
         let dual_unfiltered = !stored
             && (m.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0
             && (m.hdr.flags & SIFT_SMETA_NULL_FILTERED) == 0;
-        if sv.nchanged == 0 && ((*root).flags & SIFT_L2_NULL_TIME_KNOWN) != 0 {
+        if sv.nchanged() == 0 && (root_ref.flags & SIFT_L2_NULL_TIME_KNOWN) != 0 {
             let mut added_nt = false;
             crate::f2::scope::store::added_rows::sift_rs_f2b_added_null_time(
                 sc,
                 key,
                 &mut added_nt,
             )?;
-            if ((*root).flags & SIFT_L2_HAS_NULL_TIME) != 0 || added_nt {
+            if (root_ref.flags & SIFT_L2_HAS_NULL_TIME) != 0 || added_nt {
                 return Ok(false);
             }
             if !dual_unfiltered || m.excl.len == 0 || excl_time_never_null(sc, root)? {
@@ -227,7 +238,7 @@ unsafe fn time_never_null(
             ..CSiftScopeQueryNeeds::default()
         };
         let all = if stored {
-            (*root).row_count
+            root_ref.row_count
         } else {
             let (mut c, mut exact) = (SiftScopeCubeAccC::default(), false);
             if !scope_key_cube(sc, key, &q, &mut c, &mut exact)? {
@@ -237,7 +248,7 @@ unsafe fn time_never_null(
             scube_free(&mut c);
             rc
         };
-        let months = scope_months_live_vec(sv.meta, root, sv.entity)?;
+        let months = scope_months_live_vec(sv.meta_ptr(), root, sv.entity_ptr())?;
         let mut in_months = 0u64;
         for mo in months {
             if in_months >= all {
@@ -248,7 +259,7 @@ unsafe fn time_never_null(
             let got = if stored {
                 let mut h = false;
                 crate::f2::cube::object::sift_rs_f2a_scope_key_cube_mask_stored(
-                    sv.meta,
+                    sv.meta_ptr(),
                     root,
                     q.month,
                     SiftScopeNeedMaskC::default(),
@@ -279,10 +290,13 @@ unsafe fn topn_collect_key(
     why: &mut *const c_char,
 ) -> Result<Option<Vec<TopRowC>>, SiftError> {
     unsafe {
-        let sv = scope_view(sc);
+        let sv = ScopeViewBorrowed::from_scope(sc);
+        let Some(meta) = sv.meta else {
+            return Ok(None);
+        };
         let mut rbuf = SiftScopeL2RootC::default();
-        let root = scope_l2_find(&*sv.meta, key, &mut rbuf)?;
-        let edited = sv.nchanged > 0;
+        let root = scope_l2_find(meta, key, &mut rbuf)?;
+        let edited = sv.nchanged() > 0;
         let want = if edited { sp.limit * 2 } else { sp.limit } as u32;
         let lo = if w.ranged { w.lo } else { i64::MIN };
         let hi = if w.ranged && !w.hi_max {
@@ -298,7 +312,7 @@ unsafe fn topn_collect_key(
             || sp.leaf_not_null
             || (ring == 0 && sp.nulls_first && time_never_null(sc, root, key, sp.excl_col > 0)?);
         if !crate::f2::cube::topk::sift_scope_ring_serves(
-            sv.meta,
+            sv.meta_ptr(),
             ring as u32,
             sp.nulls_first,
             not_null,
@@ -322,7 +336,7 @@ unsafe fn topn_collect_key(
             }
         }
         if !root.is_null() && w.ranged && hi < i64::MAX && ring == 0 && !edited {
-            if !meta_topk_in_reach_impl(sv.meta, &key, 1, hi, want as i32)? {
+            if !meta_topk_in_reach_impl(sv.meta_ptr(), &key, 1, hi, want as i32)? {
                 *why =
                     c"the rows of the key above the window are more than a read of its ring takes"
                         .as_ptr();
@@ -344,12 +358,12 @@ unsafe fn topn_collect_key(
                     ptr::null_mut()
                 };
                 crate::f2::cube::topk::sift_rs_f2a_scope_latest_ring(
-                    sv.meta,
+                    sv.meta_ptr(),
                     &*root,
                     ring as u32,
                     req,
                     false,
-                    sv.entity,
+                    sv.entity_ptr(),
                     rows.as_mut_ptr(),
                     &mut from_ring,
                     tac_ptr,
@@ -386,11 +400,11 @@ unsafe fn topn_collect_key(
             let mut ties_ptr = ptr::null_mut();
             let mut nties = 0u32;
             crate::f2::cube::topk::sift_rs_f2a_scope_ring_ties(
-                sv.meta,
+                sv.meta_ptr(),
                 root,
                 ring as u32,
                 cut_time,
-                sv.entity,
+                sv.entity_ptr(),
                 &mut ties_ptr,
                 &mut nties,
             )?;
@@ -408,7 +422,7 @@ unsafe fn topn_collect_key(
         }
         if edited && !flat.is_empty() {
             let mut m: Vec<CSiftF2ScopeCell> = vec![FromZeros::new_zeroed(); flat.len()];
-            let ml = sv.member_leaf;
+            let ml = sv.raw().member_leaf;
             crate::f2::scope::store::map_cells::sift_rs_f2b_scope_cells(
                 sc,
                 flat.as_ptr().cast(),
@@ -539,13 +553,13 @@ unsafe fn topn_collect_key(
             };
             let mut ed = SiftScopeEditC::default();
             crate::f2::cube::overlay::sift_rs_f2a_scope_overlay_classify(
-                sv.meta,
+                sv.meta_ptr(),
                 root,
                 key,
-                sv.entity,
-                sv.changed,
+                sv.entity_ptr(),
+                sv.raw().changed,
                 ptr::null(),
-                sv.nchanged,
+                sv.nchanged(),
                 &mut ed,
             )?;
             let (gained, ng) = if ed.exact {

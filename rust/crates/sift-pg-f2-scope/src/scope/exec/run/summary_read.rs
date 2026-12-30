@@ -511,8 +511,8 @@ unsafe fn read_scope_op(
         let st = state_tail(st_ptr);
         let sp_p = st.spec.cast();
         let q_p = core::ptr::from_ref(q).cast();
-        let (mut ok, mut inexact, mut fallback) = (false, false, ptr::null());
-        match op {
+        let (mut inexact, mut fallback) = (false, ptr::null());
+        let ok = match op {
             ScopeReadOp::Months(root, key) => {
                 crate::f2::scope::exec::read::sift_rs_scope_read_months(
                     sc,
@@ -528,8 +528,7 @@ unsafe fn read_scope_op(
                     &mut st.keys_read,
                     &mut inexact,
                     &mut fallback,
-                    &mut ok,
-                )?;
+                )?
             }
             ScopeReadOp::Merged(keys_ptr, nkeys) => {
                 crate::f2::scope::exec::read::sift_rs_scope_read_merged(
@@ -544,10 +543,9 @@ unsafe fn read_scope_op(
                     &mut st.keys_read,
                     &mut st.merged_keys,
                     &mut inexact,
-                    &mut ok,
-                )?;
+                )?
             }
-        }
+        };
         let st = state_tail(st_ptr);
         st.inexact |= inexact;
         if !fallback.is_null() {
@@ -631,8 +629,7 @@ pub unsafe fn read_summary(
                 } else {
                     0
                 };
-                let mut ok = false;
-                crate::f2::scope::exec::lookup_exec::sift_rs_scope_lookup_read_member(
+                return crate::f2::scope::exec::lookup_exec::sift_rs_scope_lookup_read_member(
                     sc,
                     st.spec.cast(),
                     (&raw const st.dx).cast(),
@@ -647,9 +644,7 @@ pub unsafe fn read_summary(
                     &mut st.keys_read,
                     &mut st.inexact,
                     &mut st.fallback,
-                    &mut ok,
-                )?;
-                return Ok(ok);
+                );
             }
             let mut rollup = SiftScopeCubeAccC::default();
             let mut has_rollup = false;
@@ -756,11 +751,8 @@ pub unsafe fn read_summary(
                     emit_res?;
                 } else {
                     let saved = st.merge;
-                    let mut km_ptr = ptr::null_mut();
-                    crate::f2::scope::exec::merge::sift_rs_scope_merge_begin(
-                        st.spec.cast(),
-                        &mut km_ptr,
-                    )?;
+                    let km_ptr =
+                        crate::f2::scope::exec::merge::sift_rs_scope_merge_begin(st.spec.cast())?;
                     st.merge = km_ptr;
                     let loop_res = read_grp_months(&grp.keys, &mut ok);
                     st.merge = saved;

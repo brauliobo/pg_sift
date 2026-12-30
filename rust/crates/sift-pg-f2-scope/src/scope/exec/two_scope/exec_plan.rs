@@ -27,7 +27,6 @@ use crate::f2::scope::exec::run::pg::{
 use crate::f2::scope::exec::run::time_member::key_months;
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::f2::scope::store::list::meas_exec::CSiftScopeListMeasures;
-use crate::scope::leaf::call_host_init;
 use crate::shared::{CSiftAggScopeRoute, CSiftAggSpec, SiftMeasMaskC};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -100,8 +99,6 @@ unsafe fn eligible_impl(inner_spec: *const CSiftAggSpec) -> Result<bool, SiftErr
                     store_p,
                     (&raw mut cfg).cast(),
                     route.ord,
-                    0,
-                    ptr::null_mut(),
                 )?;
                 let w0 = list_nth(ext.elem_where.cast(), 0);
                 let mut ew_ok = false;
@@ -112,29 +109,12 @@ unsafe fn eligible_impl(inner_spec: *const CSiftAggSpec) -> Result<bool, SiftErr
                     ) {
                         let lf = ext.elem.col_leaf[c];
                         if lf >= 0 {
-                            element_leaf_supported(
-                                store_p,
-                                ptr::null_mut(),
-                                ptr::null_mut(),
-                                ptr::null_mut(),
-                                lf,
-                                0,
-                                &mut ew_ok,
-                            )?;
+                            ew_ok = element_leaf_supported(store_p, lf)?;
                         }
                         break;
                     }
                 }
-                let mut lp_ok = false;
-                pair_layout_supported(
-                    store_p,
-                    (&raw mut cfg).cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    &mut lp_ok,
-                )?;
+                let lp_ok = pair_layout_supported(store_p, (&raw mut cfg).cast())?;
                 Ok(lp_ok
                     && ew_ok
                     && check_inner_joins_common(s, &*store_p.cast(), &cfg, ptr::null_mut(), None)?)
@@ -188,18 +168,7 @@ unsafe fn level_impl(
         if store_p.is_null() {
             return Ok(false);
         }
-        let ready = call_host_init(0i64, |out, err| {
-            scope_readiness(
-                index.cast(),
-                snap.cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                out,
-                err,
-            )
-        })?;
+        let ready = scope_readiness(index.cast(), snap.cast())?;
         if ready != SIFT_SCOPE_READY as i64 {
             return Ok(false);
         }
@@ -237,24 +206,15 @@ unsafe fn level_impl(
             };
             let mut cfg: CSiftF2ScopeCfg = FromZeros::new_zeroed();
             let mut list_copy: CSiftScopeListMeasures = FromZeros::new_zeroed();
-            storage_read_step(
-                summary.cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                0,
-                ptr::null_mut(),
-            )?;
+            let _ = storage_read_step(summary.cast(), ptr::null_mut(), ptr::null_mut(), 0, 0)?;
             let open_meta_res = (|| -> Result<bool, SiftError> {
                 let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
-                let mut opened = false;
-                storage_read_step(
+                let opened = storage_read_step(
                     (&raw mut storage).cast(),
                     (&raw mut meta).cast(),
                     ptr::null_mut(),
                     1,
                     ord,
-                    &mut opened,
                 )?;
                 if !opened {
                     return Ok(false);
@@ -266,8 +226,6 @@ unsafe fn level_impl(
                         store_p,
                         (&raw mut cfg).cast(),
                         ord,
-                        0,
-                        ptr::null_mut(),
                     )?;
                     if !crate::f2::scope::store::cfg::maps::sift_f2s_maps_of(
                         (&raw mut cfg).cast(),

@@ -331,27 +331,23 @@ pub(crate) unsafe fn u_pg_bq_open(
     cb: unsafe extern "C" fn(*mut c_void, *const CSiftAggInCol) -> *const CSiftVec,
     arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let ur = unsafe { &mut *u };
-        let mut inp = [0u64; 1400];
-        let mut ii = leaf::custom_scan::AggInputInitRel::new(
-            !ur.table,
-            inp.as_mut_ptr().cast(),
-            ur.host.cast(),
-        );
-        crate::try_status!(unsafe { ii.call(err) });
-        let mut a = leaf::custom_scan::AggBqOpen::new(
+    let ur = unsafe { &mut *u };
+    let mut inp = [0u64; 1400];
+    crate::scope::leaf::call_host_init(
+        leaf::custom_scan::AggInputInitRel::new(!ur.table, inp.as_mut_ptr().cast(), ur.host.cast()),
+        |r, e| unsafe { r.call(e) },
+    )?;
+    let a = crate::scope::leaf::call_host_init(
+        leaf::custom_scan::AggBqOpen::new(
             u.cast(),
             inp.as_mut_ptr().cast(),
             core::ptr::with_exposed_provenance_mut(cb as usize),
             arg,
-        );
-        let st = unsafe { a.call(err) };
-        if st == SiftStatus::Ok {
-            ur.bq = a.arg0;
-        }
-        st
-    })
+        ),
+        |r, e| unsafe { r.call(e) },
+    )?;
+    ur.bq = a.arg0;
+    Ok(())
 }
 #[inline]
 pub(crate) unsafe fn u_pg_bq_filter(

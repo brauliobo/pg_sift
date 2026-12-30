@@ -24,7 +24,7 @@ use sift_abi::{HostMemCtx, PgExprContext, PgList, SiftErrBuf, SiftStatus};
 unsafe fn ts_finish_fact_cb(arg: *mut c_void) {
     unsafe { (*arg.cast::<StreamFoldState>()).finish_fact() };
 }
-unsafe extern "C" fn ts_par_emit_cb(
+unsafe fn ts_par_emit_cb(
     arg: *mut c_void,
     a: i32,
     row: u16,
@@ -77,7 +77,7 @@ fn ts_serial_one_row(
     let row_id = if id_valid { key[id] } else { 0 };
     if f.have_fact && (f.id_valid != id_valid || f.id != row_id) {
         f.finish_fact();
-        if f.rejected || f.cb_status != SiftStatus::Ok {
+        if f.rejected || f.cb_err.is_some() {
             return false;
         }
     }
@@ -109,7 +109,7 @@ fn ts_serial_one_row(
             }
         }
     }
-    !f.rejected && f.cb_status == SiftStatus::Ok
+    !f.rejected && f.cb_err.is_none()
 }
 unsafe fn ts_serial_cb(
     arg: *mut c_void,
@@ -120,7 +120,7 @@ unsafe fn ts_serial_cb(
 ) {
     unsafe {
         let f = &mut *arg.cast::<StreamFoldState>();
-        if f.rejected || f.cb_status != SiftStatus::Ok {
+        if f.rejected || f.cb_err.is_some() {
             return;
         }
         let result = ts_serial_rows(
@@ -133,7 +133,7 @@ unsafe fn ts_serial_cb(
             |key, valid, take, score| ts_serial_one_row(f, key, valid, take, score),
         );
         if let Err(e) = result {
-            f.cb_status = sift_pg_base::guard::write_error(f.err, &e);
+            f.cb_err = Some(e);
         }
     }
 }
@@ -145,18 +145,14 @@ unsafe extern "C" fn ts_batch_cb(
 ) {
     unsafe {
         let f = &mut *arg.cast::<StreamFoldState>();
-        if f.rejected || f.cb_status != SiftStatus::Ok {
+        if f.rejected || f.cb_err.is_some() {
             return;
         }
         if !f.codes.is_null() {
             let mut new_keys: *const *mut CSiftVec = keys;
             let mut rej = false;
-            let st = crate::status_of(
-                f.err,
-                ts_genkeys_prep(f.codes, f.budget, bs, keys, &mut new_keys, &mut rej),
-            );
-            if st != SiftStatus::Ok {
-                f.cb_status = st;
+            if let Err(e) = ts_genkeys_prep(f.codes, f.budget, bs, keys, &mut new_keys, &mut rej) {
+                f.cb_err = Some(e);
                 return;
             }
             if rej {
@@ -183,26 +179,22 @@ unsafe extern "C" fn ts_batch_cb(
                         return;
                     }
                     f.finish_fact();
-                    if f.rejected || f.cb_status != SiftStatus::Ok {
+                    if f.rejected || f.cb_err.is_some() {
                         return;
                     }
                 }
             }
             let mut handled = false;
-            let st = crate::status_of(
-                f.err,
-                sift_rs_two_stream_par_batch(f.par.cast(), bs, keys, args, &mut handled),
-            );
-            if st != SiftStatus::Ok {
-                f.cb_status = st;
+            if let Err(e) = sift_rs_two_stream_par_batch(f.par.cast(), bs, keys, args, &mut handled)
+            {
+                f.cb_err = Some(e);
                 return;
             }
             if handled {
                 return;
             }
-            let st = crate::status_of(f.err, sift_rs_two_stream_par_flush(f.par.cast(), false));
-            if st != SiftStatus::Ok {
-                f.cb_status = st;
+            if let Err(e) = sift_rs_two_stream_par_flush(f.par.cast(), false) {
+                f.cb_err = Some(e);
                 return;
             }
         }
@@ -223,23 +215,19 @@ unsafe fn ts_setup_par_cb(
         f.coded = coded;
         f.reuse_spine = reuse_spine;
         if !f.fold.is_null() {
-            let st = crate::status_of(
-                f.err,
-                sift_rs_two_stream_outer_plan(
-                    &mut f.outer_plan,
-                    &*f.plan
-                        .cast::<crate::f2::scope::unnest::two_plan::StreamPlan>(),
-                    f.inputs,
-                    f.fold,
-                    f.spine,
-                    f.spine_keys,
-                    f.codes,
-                    f.coded,
-                    disjoint_outer,
-                ),
-            );
-            if st != SiftStatus::Ok {
-                f.cb_status = st;
+            if let Err(e) = sift_rs_two_stream_outer_plan(
+                &mut f.outer_plan,
+                &*f.plan
+                    .cast::<crate::f2::scope::unnest::two_plan::StreamPlan>(),
+                f.inputs,
+                f.fold,
+                f.spine,
+                f.spine_keys,
+                f.codes,
+                f.coded,
+                disjoint_outer,
+            ) {
+                f.cb_err = Some(e);
                 return false;
             }
         }
@@ -249,25 +237,21 @@ unsafe fn ts_setup_par_cb(
         };
         let has_outer = !op_ptr.is_null();
         if allow_par {
-            let st = crate::status_of(
-                f.err,
-                sift_rs_two_stream_par_new(
-                    f.plan.cast(),
-                    f.codes,
-                    f.coded,
-                    ts_serial_cb,
-                    ts_finish_fact_cb,
-                    ts_par_emit_cb,
-                    ts_par_emit_words_cb,
-                    arg,
-                    &raw mut f.rejected,
-                    f.fold,
-                    op_ptr.cast(),
-                    &mut f.par,
-                ),
-            );
-            if st != SiftStatus::Ok {
-                f.cb_status = st;
+            if let Err(e) = sift_rs_two_stream_par_new(
+                f.plan.cast(),
+                f.codes,
+                f.coded,
+                ts_serial_cb,
+                ts_finish_fact_cb,
+                ts_par_emit_cb,
+                ts_par_emit_words_cb,
+                arg,
+                &raw mut f.rejected,
+                f.fold,
+                op_ptr.cast(),
+                &mut f.par,
+            ) {
+                f.cb_err = Some(e);
                 return false;
             }
         }
@@ -278,12 +262,8 @@ unsafe fn ts_setup_par_cb(
                 f.cell_bytes += obytes;
                 let mut pinfo = CStreamParPlanInfo::default();
                 two_par_plan_info(f.plan.cast(), op_ptr.cast(), &mut pinfo);
-                let st = crate::status_of(
-                    f.err,
-                    pg_two_par_fold_partials(f.fold.cast(), pinfo.outer_disjoint),
-                );
-                if st != SiftStatus::Ok {
-                    f.cb_status = st;
+                if let Err(e) = pg_two_par_fold_partials(f.fold.cast(), pinfo.outer_disjoint) {
+                    f.cb_err = Some(e);
                     return false;
                 }
             }
@@ -303,30 +283,25 @@ unsafe fn ts_active_arms_cb(arg: *mut c_void, mask: u32) {
 unsafe fn ts_finish_scan_cb(arg: *mut c_void) {
     unsafe {
         let f = &mut *arg.cast::<StreamFoldState>();
-        if f.cb_status == SiftStatus::Ok {
-            let st = crate::status_of(f.err, sift_rs_two_stream_par_flush(f.par.cast(), true));
-            if st != SiftStatus::Ok {
-                f.cb_status = st;
+        if f.cb_err.is_none() {
+            if let Err(e) = sift_rs_two_stream_par_flush(f.par.cast(), true) {
+                f.cb_err = Some(e);
                 return;
             }
         }
-        if f.cb_status == SiftStatus::Ok && f.have_fact && !f.rejected {
+        if f.cb_err.is_none() && f.have_fact && !f.rejected {
             f.finish_fact();
         }
-        if f.cb_status == SiftStatus::Ok && !f.outer.is_null() && !f.rejected {
+        if f.cb_err.is_none() && !f.outer.is_null() && !f.rejected {
             let mut ok = false;
-            let st = crate::status_of(
-                f.err,
-                sift_rs_two_stream_outer_emit(
-                    &mut f.outer_scratch,
-                    f.fold,
-                    f.outer.cast(),
-                    f.codes,
-                    &mut ok,
-                ),
-            );
-            if st != SiftStatus::Ok {
-                f.cb_status = st;
+            if let Err(e) = sift_rs_two_stream_outer_emit(
+                &mut f.outer_scratch,
+                f.fold,
+                f.outer.cast(),
+                f.codes,
+                &mut ok,
+            ) {
+                f.cb_err = Some(e);
             }
         }
     }
@@ -352,17 +327,14 @@ unsafe fn stream_scan_entry(
     cov: *const SiftTwoCoverage,
     complete: bool,
     cx: *mut HostMemCtx,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut info = CStreamParPlanInfo::default();
         two_par_plan_info(plan.cast(), ptr::null(), &mut info);
         let narms = info.narms as usize;
         let init_bytes = (narms * STREAM_INIT_CELLS * size_of::<StreamCell>()) as u64;
         if init_bytes > info.hash_mem_bytes {
-            *ok_out = false;
-            return SiftStatus::Ok;
+            return Ok(false);
         }
         let active_arms = if narms == 32 {
             u32::MAX
@@ -395,35 +367,31 @@ unsafe fn stream_scan_entry(
             have_fact: false,
             id_valid: false,
             rejected: false,
-            err,
-            cb_status: SiftStatus::Ok,
+            cb_err: None,
         });
         let ctx_ptr = (&raw mut *state).cast();
-        crate::try_status!(crate::status_of(
-            err,
-            ts_scan_driver(
-                plan.cast(),
-                fold.cast(),
-                spine.cast(),
-                spine_keys,
-                cov.cast(),
-                complete,
-                cx,
-                ctx_ptr,
-                ts_setup_par_cb,
-                ts_batch_cb,
-                ts_active_arms_cb,
-                ts_finish_scan_cb,
-                ts_cleanup_cb,
-                &raw mut state.rejected,
-                ok_out
-            )
-        ));
-        if state.cb_status != SiftStatus::Ok {
-            return state.cb_status;
+        let mut ok_dummy = false;
+        ts_scan_driver(
+            plan.cast(),
+            fold.cast(),
+            spine.cast(),
+            spine_keys,
+            cov.cast(),
+            complete,
+            cx,
+            ctx_ptr,
+            ts_setup_par_cb,
+            ts_batch_cb,
+            ts_active_arms_cb,
+            ts_finish_scan_cb,
+            ts_cleanup_cb,
+            &raw mut state.rejected,
+            &mut ok_dummy,
+        )?;
+        if let Some(e) = state.cb_err {
+            return Err(e);
         }
-        *ok_out = !state.rejected;
-        SiftStatus::Ok
+        Ok(!state.rejected)
     }
 }
 pub unsafe extern "C" fn sift_rs_two_stream_can_add(

@@ -5,7 +5,6 @@ use core::ptr;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
 use crate::f2::scope::common::Datum;
@@ -234,8 +233,7 @@ unsafe fn build_kvecs(
     kptrs: &mut [*mut c_void; SIFT_AGG_MAX_KEYS],
     storage: &mut [core::mem::MaybeUninit<CSiftStrView>],
     kvalid: &mut [[u64; VEC_WORDS]; SIFT_AGG_MAX_KEYS],
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let s = &*(*p.plan).outer;
@@ -260,8 +258,8 @@ unsafe fn build_kvecs(
                 av: &mut bool,
                 out: *mut T,
                 zero: T,
-                mut map_word: impl FnMut(i64) -> Result<T, SiftStatus>,
-            ) -> SiftStatus {
+                mut map_word: impl FnMut(i64) -> Result<T, sift_host::SiftError>,
+            ) -> Result<(), sift_host::SiftError> {
                 // SAFETY: caller guarantees `gp`, `gidx_ptr`, and `out` cover `n` rows, and `k < SIFT_AGG_MAX_KEYS`.
                 unsafe {
                     let (kv_ptr, kbit, has_gidx) =
@@ -284,16 +282,13 @@ unsafe fn build_kvecs(
                             *kv_ptr.add(r >> 6) &= !(1u64 << (r & 63));
                             out.add(r).write(zero);
                         } else {
-                            match map_word(*group.key.as_ptr().add(k)) {
-                                Ok(v) => out.add(r).write(v),
-                                Err(st) => return st,
-                            }
+                            out.add(r).write(map_word(*group.key.as_ptr().add(k))?);
                         }
                     }
                 }
-                SiftStatus::Ok
+                Ok(())
             }
-            let st = match vt {
+            match vt {
                 SVEC_I32 => fill_kvec_col(
                     gp,
                     gidx_ptr,
@@ -304,7 +299,7 @@ unsafe fn build_kvecs(
                     data.cast::<i32>(),
                     0,
                     |w| Ok(w as i32),
-                ),
+                )?,
                 SVEC_BOOL => fill_kvec_col(
                     gp,
                     gidx_ptr,
@@ -315,7 +310,7 @@ unsafe fn build_kvecs(
                     data.cast::<u8>(),
                     0,
                     |w| Ok(u8::from(w != 0)),
-                ),
+                )?,
                 SVEC_STRVIEW => {
                     let mut codes_seen = [-1i64; 64];
                     let mut views = [CSiftStrView::empty(); 64];
@@ -338,16 +333,14 @@ unsafe fn build_kvecs(
                                 let d = sift_agg_genkeys_datum(codes.cast(), c_int::from(src), w);
                                 let mut ptr = ptr::null();
                                 let mut len = 0u32;
-                                let st =
-                                    crate::status_of(err, t_pg_detoast_str(d, &mut ptr, &mut len));
-                                st.into_result()?;
+                                t_pg_detoast_str(d, &mut ptr, &mut len)?;
                                 let view = make_str_view(ptr.cast::<u8>(), len);
                                 codes_seen[slot] = w;
                                 views[slot] = view;
                                 Ok(view)
                             }
                         },
-                    )
+                    )?
                 }
                 SVEC_DATUM => fill_kvec_col(
                     gp,
@@ -365,7 +358,7 @@ unsafe fn build_kvecs(
                             sift_agg_genkeys_datum(codes.cast(), c_int::from(src), w)
                         })
                     },
-                ),
+                )?,
                 _ => fill_kvec_col(
                     gp,
                     gidx_ptr,
@@ -376,9 +369,8 @@ unsafe fn build_kvecs(
                     data.cast::<i64>(),
                     0,
                     Ok,
-                ),
-            };
-            crate::try_status!(st);
+                )?,
+            }
             kvecs[k] = CSiftVec {
                 data: data.cast(),
                 valid: if av {
@@ -400,7 +392,7 @@ unsafe fn build_kvecs(
             };
             kptrs[k] = (&raw mut kvecs[k]).cast();
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 
@@ -434,11 +426,10 @@ impl OuterKvecScratch {
         dist_agg: c_int,
         dv: *mut u8,
         cells: u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus {
+    ) -> Result<(), sift_host::SiftError> {
         // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
-            crate::try_status!(build_kvecs(
+            build_kvecs(
                 p,
                 groups,
                 gidx,
@@ -448,18 +439,19 @@ impl OuterKvecScratch {
                 &mut self.kptrs,
                 &mut self.storage,
                 &mut self.kvalid,
-                err
-            ));
+            )?;
 
-            sift_rs_two_fold_merge_vecs(SiftRsTwoFoldMergeVecsArgs {
-                f: fold.cast(),
-                keyvec: self.kptrs.as_ptr(),
-                acc: acc.cast(),
-                n: n as u16,
-                distinct: dist_agg,
-                dist_arg: dv.cast(),
-                cells,
-                err,
+            crate::call_host_ptr(|err| {
+                sift_rs_two_fold_merge_vecs(SiftRsTwoFoldMergeVecsArgs {
+                    f: fold.cast(),
+                    keyvec: self.kptrs.as_ptr(),
+                    acc: acc.cast(),
+                    n: n as u16,
+                    distinct: dist_agg,
+                    dist_arg: dv.cast(),
+                    cells,
+                    err,
+                })
             })
         }
     }
@@ -475,97 +467,93 @@ pub(crate) unsafe fn two_outer_emit_table(
     cells: u32,
     values: &[StreamOuterDistinct],
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-        unsafe {
-            if groups.is_empty() {
-                return SiftStatus::Ok;
-            }
-            let p = &*p_raw;
-            let s = &*(*p.plan).outer;
-            let nkeys = s.nkeys.max(0) as usize;
-            if scratch
-                .as_ref()
-                .is_none_or(|sc| sc.storage.len() < nkeys * VEC_LEN)
-            {
-                *scratch = Some(Box::new(OuterKvecScratch::new(nkeys)));
-            }
-            let sc = scratch.as_mut().unwrap_or_else(|| unreachable!());
-            crate::try_status!(sc.merge_into(
-                p,
-                fold,
-                groups,
-                None,
-                groups.len(),
-                codes,
-                acc.as_ptr().cast(),
-                -1,
-                ptr::null_mut(),
-                u64::from(cells),
-                err
-            ));
-            if values.is_empty() {
-                return SiftStatus::Ok;
-            }
-            let mut m = p.distinct;
-            let mut dbuf_i64 = [core::mem::MaybeUninit::<i64>::uninit(); VEC_LEN];
-            let mut dbuf_i32 = [core::mem::MaybeUninit::<i32>::uninit(); VEC_LEN];
-            let mut gidx = [core::mem::MaybeUninit::<u16>::uninit(); VEC_LEN];
-            let nvalues = values.len();
-            let single_dist = p.distinct.count_ones() == 1;
-            let gidx_ptr = gidx.as_mut_ptr().cast::<u16>();
-            let d32_ptr = dbuf_i32.as_mut_ptr().cast::<i32>();
-            let d64_ptr = dbuf_i64.as_mut_ptr().cast::<i64>();
-            while m != 0 {
-                let j = m.trailing_zeros() as usize;
-                m &= m - 1;
-                let dt = (*s.agg.add(j)).arg.typid;
-                let dvt = vec_type_of_oid(dt);
-                let is_i32 = dvt == SVEC_I32;
-                let mut n = 0usize;
-                for (i, d) in values.iter().enumerate() {
-                    if single_dist || usize::from(d.agg) == j {
-                        *gidx_ptr.add(n) = d.group;
-                        let w = outer_datum_word(dt, d.value);
-                        if is_i32 {
-                            *d32_ptr.add(n) = w as i32;
-                        } else {
-                            *d64_ptr.add(n) = w;
-                        }
-                        n += 1;
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if groups.is_empty() {
+            return Ok(());
+        }
+        let p = &*p_raw;
+        let s = &*(*p.plan).outer;
+        let nkeys = s.nkeys.max(0) as usize;
+        if scratch
+            .as_ref()
+            .is_none_or(|sc| sc.storage.len() < nkeys * VEC_LEN)
+        {
+            *scratch = Some(Box::new(OuterKvecScratch::new(nkeys)));
+        }
+        let sc = scratch.as_mut().unwrap_or_else(|| unreachable!());
+        sc.merge_into(
+            p,
+            fold,
+            groups,
+            None,
+            groups.len(),
+            codes,
+            acc.as_ptr().cast(),
+            -1,
+            ptr::null_mut(),
+            u64::from(cells),
+        )?;
+        if values.is_empty() {
+            return Ok(());
+        }
+        let mut m = p.distinct;
+        let mut dbuf_i64 = [core::mem::MaybeUninit::<i64>::uninit(); VEC_LEN];
+        let mut dbuf_i32 = [core::mem::MaybeUninit::<i32>::uninit(); VEC_LEN];
+        let mut gidx = [core::mem::MaybeUninit::<u16>::uninit(); VEC_LEN];
+        let nvalues = values.len();
+        let single_dist = p.distinct.count_ones() == 1;
+        let gidx_ptr = gidx.as_mut_ptr().cast::<u16>();
+        let d32_ptr = dbuf_i32.as_mut_ptr().cast::<i32>();
+        let d64_ptr = dbuf_i64.as_mut_ptr().cast::<i64>();
+        while m != 0 {
+            let j = m.trailing_zeros() as usize;
+            m &= m - 1;
+            let dt = (*s.agg.add(j)).arg.typid;
+            let dvt = vec_type_of_oid(dt);
+            let is_i32 = dvt == SVEC_I32;
+            let mut n = 0usize;
+            for (i, d) in values.iter().enumerate() {
+                if single_dist || usize::from(d.agg) == j {
+                    *gidx_ptr.add(n) = d.group;
+                    let w = outer_datum_word(dt, d.value);
+                    if is_i32 {
+                        *d32_ptr.add(n) = w as i32;
+                    } else {
+                        *d64_ptr.add(n) = w;
                     }
-                    if n > 0 && (n == VEC_LEN || i + 1 == nvalues) {
-                        let mut dv = CSiftVec::default();
-                        dv.data = if is_i32 {
-                            d32_ptr.cast()
-                        } else {
-                            d64_ptr.cast()
-                        };
-                        dv.len = n as u16;
-                        dv.all_valid = true;
-                        dv.dense = true;
-                        dv.r#type = dvt;
-                        let gidx_init = crate::guard::opt_slice(gidx_ptr, n);
-                        crate::try_status!(sc.merge_into(
-                            p,
-                            fold,
-                            groups,
-                            Some(gidx_init),
-                            n,
-                            codes,
-                            ptr::null(),
-                            j as i32,
-                            (&raw mut dv).cast(),
-                            0,
-                            err
-                        ));
-                        n = 0;
-                    }
+                    n += 1;
+                }
+                if n > 0 && (n == VEC_LEN || i + 1 == nvalues) {
+                    let mut dv = CSiftVec::default();
+                    dv.data = if is_i32 {
+                        d32_ptr.cast()
+                    } else {
+                        d64_ptr.cast()
+                    };
+                    dv.len = n as u16;
+                    dv.all_valid = true;
+                    dv.dense = true;
+                    dv.r#type = dvt;
+                    let gidx_init = crate::guard::opt_slice(gidx_ptr, n);
+                    sc.merge_into(
+                        p,
+                        fold,
+                        groups,
+                        Some(gidx_init),
+                        n,
+                        codes,
+                        ptr::null(),
+                        j as i32,
+                        (&raw mut dv).cast(),
+                        0,
+                    )?;
+                    n = 0;
                 }
             }
-            SiftStatus::Ok
         }
-    })
+        Ok(())
+    }
 }
 
 pub(crate) unsafe fn two_outer_mark_spine(p_raw: *const StreamOuterPlan, matched: &[u64]) {
@@ -899,15 +887,7 @@ pub(crate) fn pg_two_par_finalize(
     );
 }
 pub(crate) unsafe fn pg_two_par_emit_result(
-    emit_cb: unsafe extern "C" fn(
-        *mut c_void,
-        i32,
-        u16,
-        *const *mut CSiftVec,
-        u32,
-        *const usize,
-        u32,
-    ),
+    emit_cb: unsafe fn(*mut c_void, i32, u16, *const *mut CSiftVec, u32, *const usize, u32),
     emit_words_cb: unsafe fn(*mut c_void, i32, *const i64, u32, *const usize, u32),
     arg: *mut c_void,
     naggs: i32,

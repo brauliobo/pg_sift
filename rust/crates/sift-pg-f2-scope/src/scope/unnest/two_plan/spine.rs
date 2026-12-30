@@ -18,7 +18,6 @@ use crate::host::{
 use crate::shared::{CSiftTwoGranCov, CSiftVec};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::SiftStatus;
 use sift_abi::agg::{SVEC_I32, SVEC_I64};
 use sift_agg_vexpr::group::{Acc, fsum_add, fsum_combine};
 use sift_f2_agg::unnest::two_stream_exec::{
@@ -237,50 +236,40 @@ pub(crate) unsafe fn outer_add_lit(
     d: usize,
     word_out: &mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let is_str = t == UN_OID_TEXT || t == UN_OID_VARCHAR;
         let mut sv = crate::shared::CSiftStrView::empty();
         if is_str {
             let (mut ptr, mut len) = (ptr::null(), 0u32);
-            crate::try_status!(crate::status_of(
-                err,
-                t_pg_detoast_str(d, &mut ptr, &mut len)
-            ));
+            t_pg_detoast_str(d, &mut ptr, &mut len)?;
             let bytes = sift_pg_base::guard::opt_slice(ptr.cast::<u8>(), len as usize);
             for (i, existing) in out.lit_sv.iter().enumerate() {
                 if existing.len == len && existing.as_bytes() == bytes {
                     *word_out = -((i as i64) + 1);
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
             }
-            let copy = u_pg_alloc(
+            let copy = u_pg_alloc_rs(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 0,
                 (len as usize).max(1),
                 0,
                 false,
-                err,
-            );
-            if copy.is_null() {
-                return status_from_err(err);
-            }
+            )?;
             if len > 0 {
                 sift_pg_base::guard::copy_opt(bytes.as_ptr(), copy.cast::<u8>(), len as usize);
             }
             sv = make_str_view(copy.cast::<u8>(), len);
         }
         let mut copied = 0usize;
-        crate::try_status!(crate::status_of(
-            err,
-            u_pg_datum_copy(ptr::null_mut(), d, false, -1, &mut copied)
-        ));
+        u_pg_datum_copy(ptr::null_mut(), d, false, -1, &mut copied)?;
         let idx = out.lit_sv.len();
         out.lit_sv.push(sv);
         out.lit_datum.push(copied);
         *word_out = -((idx as i64) + 1);
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn spine_build(
     out: &mut StreamOuterPlan,

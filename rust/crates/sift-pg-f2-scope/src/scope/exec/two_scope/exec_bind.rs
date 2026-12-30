@@ -208,18 +208,14 @@ pub(super) unsafe fn check_inner_joins_common(
                         if crate::host::sift_star_dim_range(t.rdim, b, &mut lb, &mut hb)
                             && la.max(lb) <= ha.min(hb)
                         {
-                            let mut peq = false;
                             let oa = (*dim.rng_ord.add(a as usize)) as i32;
                             let ob = (*dim.rng_ord.add(b as usize)) as i32;
-                            dimension_predicates_match(
+                            if dimension_predicates_match(
                                 t.rdim.cast_mut().cast(),
-                                ptr::null_mut(),
                                 oa,
                                 ob,
                                 i64::from(mask),
-                                &mut peq,
-                            )?;
-                            if peq {
+                            )? {
                                 return Ok(false);
                             }
                         }
@@ -395,17 +391,11 @@ pub(super) unsafe fn bind_list_and_aggs(tp: &mut TwoScopePlan) -> Result<bool, S
                     if eleaf < 0 {
                         return Ok(false);
                     }
-                    let (mut sp_bytes, mut sp_len, mut cl_ok) = (ptr::null_mut(), 0i64, false);
-                    clause_text_equality(
-                        tp.inner_spec.cast_mut().cast(),
-                        ext.agg_fclause[j],
-                        &mut sp_bytes,
-                        &mut sp_len,
-                        &mut cl_ok,
-                    )?;
-                    if !cl_ok {
+                    let Some((sp_bytes, sp_len)) =
+                        clause_text_equality(tp.inner_spec.cast_mut().cast(), ext.agg_fclause[j])?
+                    else {
                         return Ok(false);
-                    }
+                    };
                     let needle = crate::guard::opt_slice(sp_bytes.cast::<u8>(), sp_len as usize);
                     let mut eidx = -1i32;
                     for e in 0..usize::from(lm.nenums) {
@@ -500,16 +490,12 @@ pub(super) unsafe fn bind_quals_and_dims(
             tp.cfg.predicate,
             keys.cast(),
         ];
-        let mut npred_i = 0i64;
-        let mut ok_q = false;
-        bind_index_quals(
+        let (npred_i, ok_q) = bind_index_quals(
             tp.index.cast(),
             heap.cast(),
             tp.inner_spec.cast_mut().cast(),
             nkeys,
             p_arr.as_mut_ptr().cast(),
-            &mut npred_i,
-            &mut ok_q,
         )?;
         if !ok_q {
             return Ok(false);
@@ -531,17 +517,7 @@ pub(super) unsafe fn bind_quals_and_dims(
                 && tp.cfg.owner.is_null()
             {
                 let attno = i32::from((*cols.add(pr.col as usize)).attno);
-                let mut ex_ok = false;
-                excluded_column_supported(
-                    tp.index.cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    tp.ord,
-                    attno,
-                    &mut ex_ok,
-                )?;
-                if ex_ok {
+                if excluded_column_supported(tp.index.cast(), tp.ord, attno)? {
                     tp.excl_col = attno;
                     continue;
                 }

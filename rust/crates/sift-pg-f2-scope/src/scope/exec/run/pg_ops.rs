@@ -21,23 +21,19 @@ pub unsafe fn rel_open(
     is_table: bool,
     try_open: bool,
 ) -> Result<*mut HostRel, SiftError> {
-    call_host_init(ptr::null_mut(), |out, err| unsafe {
-        open_relation(oid, is_table, try_open, out, err)
-    })
-    .map(|p| p.cast())
+    unsafe { open_relation(oid, is_table, try_open) }.map(|p| p.cast())
 }
 
 #[inline]
 pub unsafe fn rel_close(rel: *mut HostRel, is_table: bool, unlock: bool) {
     if !rel.is_null() {
-        let _ = unsafe { close_relation(is_table, unlock, rel) };
+        unsafe { close_relation(is_table, unlock, rel) };
     }
 }
 
 #[inline]
 pub unsafe fn rel_info(rel: *mut HostRel) -> (bool, u32) {
-    let (mut oid_d, mut is_tbl) = (0usize, 0i64);
-    let _ = unsafe { relation_identity(rel, &mut oid_d, &mut is_tbl) };
+    let (oid_d, is_tbl) = unsafe { relation_identity(rel) };
     (is_tbl != 0, oid_d as u32)
 }
 
@@ -71,10 +67,7 @@ pub unsafe fn plan_arm_att_typid(arm_desc: *mut u8, att: i32) -> Result<u32, Sif
 
 #[inline]
 pub unsafe fn scan_col_typid(st_ptr: *mut PgCustomScanState, col: i32) -> u32 {
-    let mut typid = 0u32;
-    let mut eb = SiftErrBuf::uninit_header();
-    let _ = unsafe { scan_column_type(st_ptr, col, &mut typid, eb.as_mut_ptr()) };
-    typid
+    unsafe { scan_column_type(st_ptr, col) }
 }
 
 #[inline]
@@ -93,33 +86,17 @@ pub unsafe fn btree_open(
     snap: *mut HostSnap,
     rel: *mut HostRel,
 ) -> Result<(*mut u8, u32, bool), SiftError> {
-    let (mut bctx, mut ktype, mut ok) = (ptr::null_mut(), 0u32, false);
-    unsafe {
-        btree_cursor_open(
-            &mut bctx,
-            oid,
-            is_table,
-            snap,
-            rel.cast(),
-            &mut ktype,
-            &mut ok,
-        )
-    }?;
-    Ok((bctx, ktype, ok))
+    unsafe { btree_cursor_open(oid, is_table, snap, rel.cast()) }
 }
 
 #[inline]
 pub unsafe fn btree_eq_col(cd: Datum, slot: *mut u8, att: i32) -> Result<bool, SiftError> {
-    let mut eq = false;
-    unsafe { btree_cursor_matches(cd, slot, (att as isize as *mut c_void).cast(), &mut eq) }?;
-    Ok(eq)
+    unsafe { btree_cursor_matches(cd, slot, (att as isize as *mut c_void).cast()) }
 }
 
 #[inline]
 pub unsafe fn btree_probe(bctx: &mut *mut u8, kdat: Datum) -> Result<(*mut u8, bool), SiftError> {
-    let (mut slot, mut hit) = (ptr::null_mut::<c_void>(), false);
-    unsafe { btree_cursor_probe(bctx, kdat, (&raw mut slot).cast(), &mut hit) }?;
-    Ok((slot.cast(), hit))
+    unsafe { btree_cursor_probe(bctx, kdat) }
 }
 
 #[inline]
@@ -129,15 +106,13 @@ pub unsafe fn btree_eval(
     ec: *mut u8,
     es: *mut u8,
 ) -> Result<(Datum, bool), SiftError> {
-    let (mut val, mut isnull) = (0usize, false);
-    unsafe { btree_cursor_eval(bctx, use_slot, ec, es, (&raw mut val).cast(), &mut isnull) }?;
-    Ok((val, isnull))
+    unsafe { btree_cursor_eval(bctx, use_slot, ec, es) }
 }
 
 #[inline]
 pub unsafe fn btree_close(bctx: &mut *mut u8) {
     if !bctx.is_null() {
-        let _ = unsafe { btree_cursor_close(bctx) };
+        unsafe { btree_cursor_close(bctx) };
     }
 }
 
@@ -153,31 +128,22 @@ pub unsafe fn two_slot_op(
 
 #[inline]
 pub unsafe fn two_store_of(index: *mut HostRel) -> Result<*mut u8, SiftError> {
-    let mut out = ptr::null_mut();
-    unsafe { index_store_pointer(index.cast(), &mut out) }?;
-    Ok(out)
+    unsafe { index_store_pointer(index.cast()) }
 }
 
 #[inline]
 pub unsafe fn two_star_dim(star: *mut u8, d: i32) -> Result<*mut u8, SiftError> {
-    let mut out = ptr::null_mut();
-    unsafe { star_dimension_pointer(star, d, &mut out) }?;
-    Ok(out)
+    unsafe { star_dimension_pointer(star, d) }
 }
 
 #[inline]
 pub unsafe fn two_spine_next(spine_hash: *mut u8) -> Result<*mut u8, SiftError> {
-    let mut out = ptr::null_mut();
-    unsafe { spine_next_group(spine_hash, ptr::null_mut(), 1, &mut out) }?;
-    Ok(out)
+    unsafe { spine_next_group(spine_hash, ptr::null_mut(), 1) }
 }
 
 #[inline]
 pub unsafe fn two_base_type_ex(oid: u32, elem_mode: i32) -> Result<u32, SiftError> {
-    call_host_init(0i64, |base_i, err| unsafe {
-        base_type(oid as i32, elem_mode, base_i, err)
-    })
-    .map(|v| v as u32)
+    unsafe { base_type(oid as i32, elem_mode) }
 }
 
 #[inline]
@@ -192,26 +158,12 @@ pub unsafe fn two_cfg_meta_op(
     meta: *mut u8,
     subop: i32,
 ) -> Result<bool, SiftError> {
-    let mut ok = false;
-    unsafe { storage_read_step(cfg, store, meta, subop, 0, &mut ok) }?;
-    Ok(ok)
+    unsafe { storage_read_step(cfg, store, meta, subop, 0) }
 }
 
 #[inline]
 pub unsafe fn two_const_unpack(expr: *const u8) -> Result<(bool, u32, Datum, bool), SiftError> {
-    let (mut c_val, mut c_null, mut c_type, mut is_c, mut ke) =
-        (0usize, true, 0i64, false, ptr::null_mut());
-    unsafe {
-        constant_fields(
-            expr.cast_mut(),
-            (&raw mut c_val).cast(),
-            (&raw mut c_null).cast(),
-            &mut ke,
-            &mut c_type,
-            &mut is_c,
-        )
-    }?;
-    Ok((is_c, c_type as u32, c_val, c_null))
+    Ok(unsafe { constant_fields(expr.cast_mut()) })
 }
 
 #[inline]

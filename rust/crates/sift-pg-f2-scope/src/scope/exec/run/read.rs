@@ -1,5 +1,5 @@
 use crate::f2::cube::abi::SiftScopeL2RootC;
-use crate::f2::scope::common::{Datum, ScopeAggAccC};
+use crate::f2::scope::common::{Datum, ScopeAggAccC, ScopeViewBorrowed};
 use crate::f2::scope::exec::map_each::EntMonthInfo;
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::exec::run::abi::{
@@ -10,7 +10,7 @@ use crate::scope::exec::run::exec::{
     add_row, emit_map_dim_bucket, emit_map_each_group, emit_zero_row,
 };
 use crate::scope::exec::run::pg::{
-    const_lists_equal, scope_key_cube, scope_root_at_or_find, scope_view, scube_dset_ids,
+    const_lists_equal, scope_key_cube, scope_root_at_or_find, scube_dset_ids,
 };
 use crate::scope::exec::run::time_member::read_ent_cube;
 use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
@@ -108,7 +108,7 @@ pub(crate) unsafe fn pg_scope_read_cube_cb(
 }
 
 pub(crate) unsafe fn pg_scope_map_slot_lists_equal(sp: *const CScopeSpec, i: i32, j: i32) -> bool {
-    let msv = unsafe { (*sp).map_slot_vals };
+    let msv = unsafe { (&*sp).map_slot_vals };
     unsafe { const_lists_equal(msv.cast(), i, j) }
 }
 
@@ -118,15 +118,18 @@ pub(crate) unsafe fn pg_scope_ent_month_info(sc: *const HostScope, out: &mut Ent
             *out = EntMonthInfo::default();
             return;
         }
-        let sv = scope_view(sc);
-        let m = &*sv.meta;
+        let sv = ScopeViewBorrowed::from_scope(sc);
+        let Some(m) = sv.meta else {
+            *out = EntMonthInfo::default();
+            return;
+        };
+        let has_entity = !sv.parts_ptr().is_null();
         *out = EntMonthInfo {
-            has_entity: !sv.parts.is_null(),
+            has_entity,
             has_em: (m.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && m.entity_month.len > 0,
             has_em_days: (m.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0,
             need_summary_excl: sv.need_summary_excl(),
-            has_live_changes: !sv.parts.is_null()
-                && (sv.nchanged > 0 || sv.any_dirty() || !sv.added.is_null()),
+            has_live_changes: has_entity && (sv.nchanged() > 0 || sv.any_dirty() || sv.has_added()),
         };
     }
 }
@@ -159,10 +162,10 @@ pub(crate) unsafe fn pg_scope_em_day_presence(
     hit: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sv = scope_view(sc);
+        let sv = ScopeViewBorrowed::from_scope(sc);
         let mut any_row = false;
         crate::f2::cube::ent_month_day::sift_rs_f2a_scope_entity_month_day_presence(
-            sv.meta.cast(),
+            sv.meta_ptr().cast(),
             id,
             d_lo,
             d_hi,
@@ -194,9 +197,9 @@ pub(crate) unsafe fn pg_scope_em_month_presence(
     hit: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sv = scope_view(sc);
+        let sv = ScopeViewBorrowed::from_scope(sc);
         crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_month_presence(
-            sv.meta,
+            sv.meta_ptr(),
             id,
             mo_lo,
             mo_hi,
@@ -310,8 +313,12 @@ pub(crate) unsafe fn pg_scope_prepare_gone(
     span: ScopeSpanC,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
-    let sv = unsafe { scope_view(sc) };
-    crate::f2::scope::store::over::dv::sift_rs_f2b_prepare_gone(sv.parts, to_f2b_span(span), ok_out)
+    let sv = unsafe { ScopeViewBorrowed::from_scope(sc) };
+    crate::f2::scope::store::over::dv::sift_rs_f2b_prepare_gone(
+        sv.parts_ptr(),
+        to_f2b_span(span),
+        ok_out,
+    )
 }
 
 pub(crate) unsafe fn pg_scope_read_ent_cube_impl(

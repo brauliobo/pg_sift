@@ -10,7 +10,6 @@ use crate::shared::CSiftVec;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::parallel_streams::two_stream_mix64;
 use sift_pg_base::abi::sift_types::CAggAcc;
 #[derive(Copy, Clone, Debug, Default)]
@@ -70,8 +69,7 @@ pub(crate) struct StreamFoldState {
     pub(crate) have_fact: bool,
     pub(crate) id_valid: bool,
     pub(crate) rejected: bool,
-    pub(crate) err: *mut SiftErrBuf,
-    pub(crate) cb_status: SiftStatus,
+    pub(crate) cb_err: Option<sift_host::SiftError>,
 }
 pub(crate) use crate::f2::scope::unnest::two_plan::driver::{
     ts_can_add_inner, ts_cov_inner, ts_emit_par_row, ts_finalize_cell, ts_first_row_id,
@@ -224,7 +222,7 @@ impl StreamFoldState {
     }
     pub(crate) fn finish_fact(&mut self) {
         unsafe {
-            if self.cb_status != SiftStatus::Ok {
+            if self.cb_err.is_some() {
                 return;
             }
             let narms = self.info.narms as usize;
@@ -275,18 +273,14 @@ impl StreamFoldState {
                         && sift_two_stream_outer_can_fit(self.outer.cast(), total_cells);
                     if !fits {
                         let mut ok = false;
-                        let st = crate::status_of(
-                            self.err,
-                            sift_rs_two_stream_outer_emit(
-                                &mut self.outer_scratch,
-                                self.fold,
-                                self.outer.cast(),
-                                self.codes,
-                                &mut ok,
-                            ),
-                        );
-                        if st != SiftStatus::Ok {
-                            self.cb_status = st;
+                        if let Err(e) = sift_rs_two_stream_outer_emit(
+                            &mut self.outer_scratch,
+                            self.fold,
+                            self.outer.cast(),
+                            self.codes,
+                            &mut ok,
+                        ) {
+                            self.cb_err = Some(e);
                             return;
                         }
                         sift_two_stream_outer_reset(self.outer.cast());
@@ -313,24 +307,20 @@ impl StreamFoldState {
                                 key_valid: cell.valid,
                                 arm: a as u8,
                             };
-                            let st = crate::status_of(
-                                self.err,
-                                ts_finalize_cell(
-                                    self.plan.cast(),
-                                    self.codes,
-                                    self.coded,
-                                    cell.key.as_ptr(),
-                                    cell.valid,
-                                    cell.acc.as_ptr(),
-                                    true,
-                                    &mut row,
-                                    ptr::null_mut(),
-                                    ptr::null_mut(),
-                                    ptr::null_mut(),
-                                ),
-                            );
-                            if st != SiftStatus::Ok {
-                                self.cb_status = st;
+                            if let Err(e) = ts_finalize_cell(
+                                self.plan.cast(),
+                                self.codes,
+                                self.coded,
+                                cell.key.as_ptr(),
+                                cell.valid,
+                                cell.acc.as_ptr(),
+                                true,
+                                &mut row,
+                                ptr::null_mut(),
+                                ptr::null_mut(),
+                                ptr::null_mut(),
+                            ) {
+                                self.cb_err = Some(e);
                                 return;
                             }
                             sift_two_stream_outer_add_words(self.outer.cast(), &row, fact);
@@ -354,35 +344,30 @@ impl StreamFoldState {
                         let mut agg_d = [0usize; STREAM_MAX_AGGS];
                         let mut agg_valid = 0u32;
                         let mut key_d = [0usize; SIFT_AGG_MAX_KEYS];
-                        let st = crate::status_of(
-                            self.err,
-                            ts_finalize_cell(
-                                self.plan.cast(),
-                                self.codes,
-                                self.coded,
-                                cell.key.as_ptr(),
-                                cell.valid,
-                                cell.acc.as_ptr(),
-                                false,
-                                ptr::null_mut(),
-                                agg_d.as_mut_ptr(),
-                                &mut agg_valid,
-                                key_d.as_mut_ptr(),
-                            ),
-                        );
-                        if st != SiftStatus::Ok {
-                            self.cb_status = st;
+                        if let Err(e) = ts_finalize_cell(
+                            self.plan.cast(),
+                            self.codes,
+                            self.coded,
+                            cell.key.as_ptr(),
+                            cell.valid,
+                            cell.acc.as_ptr(),
+                            false,
+                            ptr::null_mut(),
+                            agg_d.as_mut_ptr(),
+                            &mut agg_valid,
+                            key_d.as_mut_ptr(),
+                        ) {
+                            self.cb_err = Some(e);
                             return;
                         }
-                        let st = self.fold_output(
+                        if let Err(e) = self.fold_output(
                             a as i32,
                             key_d.as_ptr(),
                             cell.valid,
                             agg_d.as_ptr(),
                             agg_valid,
-                        );
-                        if st != SiftStatus::Ok {
-                            self.cb_status = st;
+                        ) {
+                            self.cb_err = Some(e);
                             return;
                         }
                     }
@@ -399,26 +384,23 @@ impl StreamFoldState {
         valid: u32,
         agg: *const Datum,
         agg_valid: u32,
-    ) -> SiftStatus {
+    ) -> Result<(), sift_host::SiftError> {
         unsafe {
-            crate::status_of(
-                self.err,
-                ts_fold_output(
-                    self.plan.cast(),
-                    self.fold,
-                    self.inputs,
-                    self.spine,
-                    self.probe,
-                    self.spine_keys,
-                    &mut self.last_spine,
-                    self.reuse_spine,
-                    &mut self.probed_spine,
-                    a,
-                    key_d,
-                    valid,
-                    agg,
-                    agg_valid,
-                ),
+            ts_fold_output(
+                self.plan.cast(),
+                self.fold,
+                self.inputs,
+                self.spine,
+                self.probe,
+                self.spine_keys,
+                &mut self.last_spine,
+                self.reuse_spine,
+                &mut self.probed_spine,
+                a,
+                key_d,
+                valid,
+                agg,
+                agg_valid,
             )
         }
     }
@@ -432,7 +414,7 @@ impl StreamFoldState {
         agg: *const Datum,
         agg_valid: u32,
     ) {
-        if self.cb_status != SiftStatus::Ok {
+        if self.cb_err.is_some() {
             return;
         }
         let mut key_d = [0usize; SIFT_AGG_MAX_KEYS];
@@ -448,9 +430,8 @@ impl StreamFoldState {
                 key_d.as_mut_ptr(),
             );
         }
-        let st = self.fold_output(a, key_d.as_ptr(), valid, agg, agg_valid);
-        if st != SiftStatus::Ok {
-            self.cb_status = st;
+        if let Err(e) = self.fold_output(a, key_d.as_ptr(), valid, agg, agg_valid) {
+            self.cb_err = Some(e);
         }
     }
 }

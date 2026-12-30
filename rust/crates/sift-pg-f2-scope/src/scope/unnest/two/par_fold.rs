@@ -313,7 +313,7 @@ pub(crate) struct StreamParState {
     ),
     pub(crate) finish_fact_cb: unsafe fn(*mut c_void),
     pub(crate) emit_cb:
-        unsafe extern "C" fn(*mut c_void, i32, u16, *const *mut CSiftVec, u32, *const usize, u32),
+        unsafe fn(*mut c_void, i32, u16, *const *mut CSiftVec, u32, *const usize, u32),
     pub(crate) emit_words_cb: unsafe fn(*mut c_void, i32, *const i64, u32, *const usize, u32),
     pub(crate) arg: *mut c_void,
     pub(crate) rejected_ptr: *mut bool,

@@ -356,7 +356,7 @@ unsafe fn bind_arm(
     arm_idx: usize,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *ok_out = false;
         let is_base = arm_idx == plan.base_idx;
         let base_state = plan.arms[plan.base_idx].state;
@@ -369,22 +369,16 @@ unsafe fn bind_arm(
         let mut bp: CSiftAggPipe = FromZeros::new_zeroed();
         let (a_star, b_star) = ((*arm_state).star, (*base_state).star);
         if !a_star.is_null() {
-            crate::try_status!(crate::status_of(
-                err,
-                u_pg_star_attach(a_star, &mut ap, false)
-            ));
+            u_pg_star_attach(a_star, &mut ap, false)?;
         }
         if !b_star.is_null() {
-            crate::try_status!(crate::status_of(
-                err,
-                u_pg_star_attach(b_star, &mut bp, false)
-            ));
+            u_pg_star_attach(b_star, &mut bp, false)?;
         }
         let ynd = y.ndims.max(0) as usize;
         let xnd = x.ndims.max(0) as usize;
         for j in 0..ynd {
             if bp.dim[j].is_null() || !bp.found[j].is_null() || !(*bp.dim[j]).finished {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         let arm = &mut plan.arms[arm_idx];
@@ -395,7 +389,7 @@ unsafe fn bind_arm(
         for d in 0..xnd {
             let a_p = ap.dim[d];
             if a_p.is_null() || !ap.found[d].is_null() || !(*a_p).finished {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             let a = &*a_p;
             if !is_base
@@ -416,7 +410,7 @@ unsafe fn bind_arm(
             if j < ynd {
                 used |= 1u32 << j;
             } else if xnd == ynd {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         if xnd < ynd {
@@ -504,7 +498,7 @@ unsafe fn bind_arm(
                     }
                 }
                 if arm.dim[d] < 0 && m == 0 {
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
                 used |= m;
             }
@@ -515,7 +509,7 @@ unsafe fn bind_arm(
             let yd = &y.dim[j];
             let opt = yd.mode == UN_J_LEFT_EQUI && b.unique_keys;
             if ((used >> j) & 1) == 0 && !opt {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             if opt && (b.nrows > 0 || !b.lazy.is_null()) {
                 for k in 0..(yd.nkeys.max(0) as usize) {
@@ -524,7 +518,7 @@ unsafe fn bind_arm(
             }
         }
         if !live_lk && !plan.residual {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let nj = if x.jexpr.is_null() {
             0
@@ -536,7 +530,7 @@ unsafe fn bind_arm(
             let pg_ok = t_pg_node_pred(q, ptr::null(), 5)
                 && (!t_pg_node_pred(q, ptr::null(), 6) || same_expr_nodes(arm.state, q, q));
             if !pg_ok && !(t_pg_node_pred(q, ptr::null(), 4) && two_stream_date_key(x, q, &ap)) {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         for k in 0..(spec.nkeys.max(0) as usize) {
@@ -559,7 +553,7 @@ unsafe fn bind_arm(
                 j += 1;
             }
             if j == bspec.nkeys.max(0) as usize {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             arm.key[k] = j as c_int;
             arm.key_mask |= 1u32 << j;
@@ -574,16 +568,16 @@ unsafe fn bind_arm(
                 || aa.fclause != ba.fclause
                 || !same_col(arm, bspec, &aa.arg, &ba.arg)
             {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         for f in 0..(spec.nfcols.max(0) as usize) {
             if !same_col(arm, bspec, &spec.fcol[f], &bspec.fcol[f]) {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         if !t_pg_node_pred(spec.filter, bspec.filter, 0) {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let nr = if x.resid.is_null() {
             0
@@ -625,12 +619,16 @@ unsafe fn bind_arm(
                 arm.notnull |= 1u32 << k;
             } else {
                 if t_pg_node_pred(q, ptr::null(), 2) {
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
-                common = sift_r3_pg_list_append_in(cur_cx, common.cast(), q, err).cast();
-                if err.status != 0 {
-                    return status_from_err(err);
-                }
+                common = crate::scope::leaf::call_host_init(ptr::null_mut(), |out, err| {
+                    *out = sift_r3_pg_list_append_in(cur_cx, common.cast(), q, err).cast();
+                    if (*err).status != 0 {
+                        status_from_err(err)
+                    } else {
+                        SiftStatus::Ok
+                    }
+                })?;
             }
         }
         if is_base {
@@ -638,8 +636,8 @@ unsafe fn bind_arm(
         }
         let res_ptr = plan.resid;
         *ok_out = same_resid(&plan.arms[arm_idx], bspec, common.cast(), res_ptr);
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn two_stream_bind_inner(
     plan: &mut StreamPlan,
