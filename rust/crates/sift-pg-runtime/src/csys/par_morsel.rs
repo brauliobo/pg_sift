@@ -120,10 +120,7 @@ impl ParRun {
         }
     }
     fn fail(&self, err: &CShmErr) {
-        self.worker_error.get_or_init(|| {
-            self.halt.store(true, Ordering::Relaxed);
-            *err
-        });
+        let _ = self.worker_error.set(*err);
         self.run_halt();
     }
     #[inline]
@@ -142,11 +139,11 @@ impl ParRun {
     }
     #[inline]
     fn scratch_arena(&self, t: i32) -> *mut CShmArena {
-        unsafe { &mut (*self.ar).w[t as usize].scratch as *mut CShmArena }
+        unsafe { &raw mut (*self.ar).w[t as usize].scratch }
     }
     #[inline]
     fn work_arena(&self, t: i32) -> *mut CShmArena {
-        unsafe { &mut (*self.ar).w[t as usize].work as *mut CShmArena }
+        unsafe { &raw mut (*self.ar).w[t as usize].work }
     }
     fn phase1_loop(&self, t: i32) {
         unsafe {

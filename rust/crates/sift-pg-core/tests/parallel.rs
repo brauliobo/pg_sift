@@ -129,3 +129,55 @@ fn workers_claim_each_granule_once_across_lane_counts() {
         }
     }
 }
+
+#[test]
+fn drain_and_claims_split_every_granule_once() {
+    #[repr(align(256))]
+    struct Storage([MaybeUninit<u8>; 4608]);
+    let mut storage = Storage([MaybeUninit::uninit(); 4608]);
+    let queue = storage.0.as_mut_ptr().cast();
+    let parts = [4096, 0, 8192, 1];
+    for _ in 0..50 {
+        unsafe {
+            assert!(sift_rs_morsel_init_weighted(
+                queue,
+                parts.len() as u32,
+                parts.as_ptr(),
+                std::ptr::null(),
+                4
+            ));
+            with_morsel_queue(queue, |q| {
+                let barrier = std::sync::Barrier::new(4);
+                let taken: u32 = std::thread::scope(|scope| {
+                    let (q, barrier) = (&q, &barrier);
+                    let handles: Vec<_> = (0..4)
+                        .map(|worker| {
+                            scope.spawn(move || {
+                                barrier.wait();
+                                if worker == 0 {
+                                    return q.claim(0).map_or(0, |m| m.n) + q.drain();
+                                }
+                                std::iter::from_fn(|| q.claim(worker)).map(|m| m.n).sum()
+                            })
+                        })
+                        .collect();
+                    handles.into_iter().map(|h| h.join().unwrap()).sum()
+                });
+                assert_eq!(taken, parts.iter().sum::<u32>());
+                assert_eq!(q.claim(0), None);
+            });
+        }
+    }
+}
+
+#[test]
+fn queue_rejects_more_granules_than_a_cursor_holds() {
+    #[repr(align(256))]
+    struct Storage([MaybeUninit<u8>; 4608]);
+    let mut storage = Storage([MaybeUninit::uninit(); 4608]);
+    let parts = [u32::MAX, 1];
+    let queue = storage.0.as_mut_ptr().cast();
+    assert!(!unsafe {
+        sift_rs_morsel_init_weighted(queue, 2, parts.as_ptr(), std::ptr::null(), 2)
+    });
+}

@@ -29,10 +29,13 @@ unsafe fn publish_lanes(q: *mut CMorselQueue, ends: &[u32]) {
         let dst = (&raw mut (*q).lanes).cast::<CMorselLane>();
         let mut mask = 0;
         for (i, lane) in lanes(total, ends).enumerate() {
-            if lane.cursor.load(Ordering::Relaxed) < lane.end {
+            let lo = lane.cursor.into_inner();
+            if lo < lane.end {
                 mask |= 1u32 << i;
             }
-            dst.add(i).write(lane);
+            let slot = dst.add(i);
+            AtomicU32::from_ptr((&raw mut (*slot).cursor).cast()).store(lo, Ordering::Relaxed);
+            (&raw mut (*slot).end).write(lane.end);
         }
         AtomicU32::from_ptr((&raw mut (*q).active_mask).cast()).store(mask, Ordering::Release);
         AtomicU32::from_ptr((&raw mut (*q).steal_hint).cast()).store(0, Ordering::Release);
@@ -92,7 +95,7 @@ pub unsafe fn sift_rs_morsel_init_weighted(
         (&raw mut (*q).n_parts).write(n_parts);
         (&raw mut (*q).n_participants).write(n_participants);
         (&raw mut (*q).n_lanes).write(plan.n_lanes);
-        (&raw mut (*q).topn_theta).write(AtomicU64::new(0));
+        AtomicU64::from_ptr((&raw mut (*q).topn_theta).cast()).store(0, Ordering::Relaxed);
         publish_lanes(q, plan.finish());
         true
     }
