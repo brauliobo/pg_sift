@@ -18,11 +18,12 @@ pub unsafe trait FromZeros: Sized {
     }
 }
 
-/// Zero-initializes `count` elements of `T` starting at `dst` (no-op if null or zero).
+/// Zero-initializes `count` elements of `T` starting at `dst` (no-op if null, zero, or overflow).
 ///
 /// # Safety
 /// For a non-null destination and a byte count within `isize::MAX`, the range must be exclusively writable.
 #[inline]
+#[cfg_attr(feature = "testing", track_caller)]
 pub unsafe fn zero_slice<T>(dst: *mut T, count: usize) {
     // SAFETY: caller upholds `fill_bytes` contract.
     unsafe { fill_bytes(dst, 0, count) };
@@ -33,10 +34,9 @@ pub unsafe fn zero_slice<T>(dst: *mut T, count: usize) {
 /// # Safety
 /// For a non-null destination and a byte count within `isize::MAX`, the range must be exclusively writable.
 #[inline]
+#[cfg_attr(feature = "testing", track_caller)]
 pub unsafe fn fill_bytes<T>(dst: *mut T, byte: u8, count: usize) {
-    let Some(bytes) = count.checked_mul(core::mem::size_of::<T>()) else {
-        return;
-    };
+    let bytes = count.saturating_mul(core::mem::size_of::<T>());
     // SAFETY: caller guarantees `dst` is writable for `bytes` bytes; using
     // `MaybeUninit<u8>` avoids creating an `&mut [u8]` over uninitialized storage.
     unsafe {

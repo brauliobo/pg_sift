@@ -4,14 +4,9 @@ use core::mem::{align_of, size_of};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+pub use sift_pg_base::guard::write_opt;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::pg::frame::global as pg_global;
-#[inline]
-pub unsafe fn write_opt<T>(out: *mut T, val: T) {
-    if let Some(slot) = unsafe { out.as_mut() } {
-        *slot = val;
-    }
-}
 #[inline]
 pub unsafe fn req_ref<'a, T>(p: *const T, what: &str) -> Result<&'a T, SiftError> {
     unsafe { p.as_ref() }.ok_or_else(|| SiftError::invalid(format!("{what}: null pointer")))

@@ -22,6 +22,7 @@ pub(crate) unsafe fn initialized_slot<'a, T>(ptr: *const T, index: usize) -> &'a
 pub(crate) unsafe fn output_slots<'a, T>(ptr: *mut T, len: usize) -> &'a mut [core::mem::MaybeUninit<T>] {
     unsafe { crate::guard::opt_slice_mut(ptr.cast(), len) }
 }
+#[cfg_attr(feature = "testing", track_caller)]
 pub unsafe fn opt_slice<'a, T>(p: *const T, len: usize) -> Option<&'a [T]> {
     if p.is_null() {
         None
@@ -32,6 +33,7 @@ pub unsafe fn opt_slice<'a, T>(p: *const T, len: usize) -> Option<&'a [T]> {
     }
 }
 #[inline]
+#[cfg_attr(feature = "testing", track_caller)]
 pub unsafe fn opt_slice_mut<'a, T>(p: *mut T, len: usize) -> Option<&'a mut [T]> {
     if p.is_null() {
         None

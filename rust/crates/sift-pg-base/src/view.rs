@@ -27,8 +27,9 @@ fn null_arg_err(what: &'static str) -> SiftError {
 /// # Safety
 /// When non-null and aligned, `p` must be initialized and readable for `'a`.
 #[inline]
+#[cfg_attr(feature = "testing", track_caller)]
 pub unsafe fn opt_ref<'a, T>(p: *const T) -> Option<&'a T> {
-    if p.is_null() || !p.is_aligned() {
+    if !crate::guard::usable(p, 1) {
         return None;
     }
     // SAFETY: `p` is non-null and aligned; caller upholds initialization and aliasing for `'a`.
@@ -41,8 +42,9 @@ pub unsafe fn opt_ref<'a, T>(p: *const T) -> Option<&'a T> {
 /// When non-null and aligned, `p` must be initialized and exclusively
 /// accessible for `'a`.
 #[inline]
+#[cfg_attr(feature = "testing", track_caller)]
 pub unsafe fn opt_mut<'a, T>(p: *mut T) -> Option<&'a mut T> {
-    if p.is_null() || !p.is_aligned() {
+    if !crate::guard::usable(p, 1) {
         return None;
     }
     // SAFETY: `p` is non-null and aligned; caller upholds initialization and exclusivity for `'a`.
@@ -56,6 +58,7 @@ pub unsafe fn opt_mut<'a, T>(p: *mut T) -> Option<&'a mut T> {
 /// When `n > 0` and `p` is non-null and aligned, `p` must be valid for `n as usize` readable
 /// `T` elements for `'a`.
 #[inline]
+#[cfg_attr(feature = "testing", track_caller)]
 pub unsafe fn slice_i32<'a, T>(p: *const T, n: i32) -> &'a [T] {
     let len = usize::try_from(n).unwrap_or(0);
     // SAFETY: `len` is 0 when `n <= 0`; otherwise caller guarantees `p` holds `len` readable `T`.
@@ -69,6 +72,7 @@ pub unsafe fn slice_i32<'a, T>(p: *const T, n: i32) -> &'a [T] {
 /// When `n > 0` and `p` is non-null and aligned, `p` must be exclusively accessible for `n as usize` initialized
 /// `T` elements for `'a`.
 #[inline]
+#[cfg_attr(feature = "testing", track_caller)]
 pub unsafe fn slice_i32_mut<'a, T>(p: *mut T, n: i32) -> &'a mut [T] {
     let len = usize::try_from(n).unwrap_or(0);
     // SAFETY: `len` is 0 when `n <= 0`; otherwise caller guarantees `p` holds `len` writable `T`.

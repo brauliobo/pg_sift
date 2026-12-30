@@ -229,9 +229,10 @@ pub unsafe fn take_raw_box<T: ?Sized>(p: *mut T) -> Option<Box<T>> {
 /// When `*slot` is non-null and aligned, it must have been produced by `Box::into_raw` for `T`
 /// and must not have another owning alias.
 #[inline]
+#[cfg_attr(feature = "testing", track_caller)]
 pub unsafe fn take_raw_box_opt<T>(slot: &mut *mut T) -> Option<Box<T>> {
     let p = core::mem::replace(slot, core::ptr::null_mut());
-    if p.is_null() || !p.is_aligned() {
+    if !usable(p, 1) {
         return None;
     }
     // SAFETY: caller guarantees `p` came from `Box::into_raw::<T>` and is uniquely owned.
@@ -261,9 +262,10 @@ pub unsafe fn drop_raw_box<T: ?Sized>(p: *mut T) {
 /// When `*slot` is non-null and aligned, it must have been produced by `Box::into_raw` for `T`
 /// and must not have another owning alias.
 #[inline]
+#[cfg_attr(feature = "testing", track_caller)]
 pub unsafe fn drop_raw_box_opt<T>(slot: &mut *mut T) {
     let p = core::mem::replace(slot, core::ptr::null_mut());
-    if !p.is_null() && p.is_aligned() {
+    if usable(p, 1) {
         // SAFETY: caller upholds `drop_raw_box` ownership contract.
         unsafe { drop_raw_box(p) };
     }
@@ -287,8 +289,9 @@ pub fn boxed_array<T, const N: usize>(mut init: impl FnMut() -> T) -> Box<[T; N]
 /// # Safety
 /// A non-null, aligned `out` must be writable for one `T`.
 #[inline]
+#[cfg_attr(feature = "testing", track_caller)]
 pub unsafe fn write_opt<T>(out: *mut T, val: T) {
-    if !out.is_null() && out.is_aligned() {
+    if usable(out, 1) {
         // SAFETY: caller upholds `out` contract.
         unsafe { out.write(val) };
     }
@@ -555,18 +558,47 @@ pub fn diverge_abort(context: &'static str) -> ! {
     std::process::abort()
 }
 
+/// Whether `ptr` holds `len` elements to access: false for a null pointer, no elements, a misaligned
+/// pointer or a size past `isize::MAX`. Test builds stop the process at the last two and name the caller.
+#[inline(always)]
+#[cfg_attr(feature = "testing", track_caller)]
+pub fn usable<T>(ptr: *const T, len: usize) -> bool {
+    if ptr.is_null() || len == 0 {
+        return false;
+    }
+    let fits = ptr.is_aligned() && len.saturating_mul(core::mem::size_of::<T>()) <= isize::MAX as usize;
+    #[cfg(feature = "testing")]
+    if !fits {
+        refuse(ptr.addr(), len, core::mem::align_of::<T>(), core::any::type_name::<T>());
+    }
+    fits
+}
+
+/// Aborts instead of panicking, so that no callback can turn the refusal into its fallback value.
+#[cfg(feature = "testing")]
+#[cold]
+#[inline(never)]
+#[track_caller]
+fn refuse(addr: usize, len: usize, align: usize, ty: &'static str) -> ! {
+    use std::io::Write;
+    let at = core::panic::Location::caller();
+    let past = addr % align;
+    let _ = writeln!(
+        std::io::stderr(),
+        "sift fatal: {at}: {len} elements of {ty} at {past} bytes past an alignment of {align} cannot be accessed"
+    );
+    std::process::abort()
+}
+
 /// Converts a nullable `(ptr, len)` pair into an immutable slice (`&[]` if null, zero-length,
 /// misaligned, or exceeding `isize::MAX` bytes).
 ///
 /// # Safety
 /// When `len > 0 && !ptr.is_null()`, `ptr` must be valid for `len` readable `T` elements.
 #[inline]
+#[cfg_attr(feature = "testing", track_caller)]
 pub unsafe fn opt_slice<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
-    if len == 0
-        || ptr.is_null()
-        || !ptr.is_aligned()
-        || len.saturating_mul(core::mem::size_of::<T>()) > isize::MAX as usize
-    {
+    if !usable(ptr, len) {
         &[]
     } else {
         // SAFETY: `ptr` is non-null, aligned for `T`, `len > 0`, byte size <= `isize::MAX`,
@@ -582,12 +614,9 @@ pub unsafe fn opt_slice<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
 /// Accepted ranges must contain initialized elements exclusively accessible for `'a`.
 /// Use `MaybeUninit<T>` for uninitialized storage.
 #[inline]
+#[cfg_attr(feature = "testing", track_caller)]
 pub unsafe fn opt_slice_mut<'a, T>(ptr: *mut T, len: usize) -> &'a mut [T] {
-    if len == 0
-        || ptr.is_null()
-        || !ptr.is_aligned()
-        || len.saturating_mul(core::mem::size_of::<T>()) > isize::MAX as usize
-    {
+    if !usable(ptr, len) {
         &mut []
     } else {
         // SAFETY: `ptr` is non-null, aligned for `T`, `len > 0`, byte size <= `isize::MAX`,
@@ -601,6 +630,7 @@ pub unsafe fn opt_slice_mut<'a, T>(ptr: *mut T, len: usize) -> &'a mut [T] {
 /// # Safety
 /// For nonempty input with non-null `dst`, `dst` must be aligned and exclusively writable for `src.len()` elements.
 #[inline]
+#[cfg_attr(feature = "testing", track_caller)]
 pub unsafe fn write_slice<T: Copy>(dst: *mut T, src: &[T]) {
     if !src.is_empty() && !dst.is_null() {
         // SAFETY: the caller supplies storage, which need not be initialized.
@@ -660,15 +690,9 @@ pub unsafe fn opt_cstr_bytes<'a>(ptr: *const c_char) -> &'a [u8] {
 /// For distinct, non-null, aligned pointers and a byte size within `isize::MAX`,
 /// `src` must be readable and `dst` writable for `len` elements. The regions may overlap.
 #[inline]
+#[cfg_attr(feature = "testing", track_caller)]
 pub unsafe fn copy_opt<T>(src: *const T, dst: *mut T, len: usize) {
-    if len == 0
-        || src.is_null()
-        || dst.is_null()
-        || core::ptr::eq(src, dst)
-        || !src.is_aligned()
-        || !dst.is_aligned()
-        || len.saturating_mul(core::mem::size_of::<T>()) > isize::MAX as usize
-    {
+    if src.is_null() || dst.is_null() || core::ptr::eq(src, dst) || !usable(src, len) || !usable(dst, len) {
         return;
     }
     // SAFETY: both ranges are aligned and valid for the requested transfer.
@@ -721,13 +745,9 @@ pub unsafe fn export_vec_parts(mut buf: Vec<u8>, out_ptr: *mut *mut u8, out_len:
 /// For inputs passing the checks above, `(ptr, len, cap)`
 /// must have been produced by a `Vec<T>` using the global allocator and not yet reclaimed.
 #[inline]
+#[cfg_attr(feature = "testing", track_caller)]
 pub unsafe fn reclaim_vec<T>(ptr: *mut T, len: usize, cap: usize) -> Vec<T> {
-    if ptr.is_null()
-        || !ptr.is_aligned()
-        || cap == 0
-        || len > cap
-        || cap.saturating_mul(core::mem::size_of::<T>()) > isize::MAX as usize
-    {
+    if !usable(ptr, cap) || len > cap {
         return Vec::new();
     }
     // SAFETY: `ptr` is non-null and aligned, `cap > 0`, `len <= cap`, byte capacity <= `isize::MAX`,

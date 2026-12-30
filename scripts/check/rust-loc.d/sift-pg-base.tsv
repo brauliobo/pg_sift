@@ -1,4 +1,4 @@
-9364
+9383
 +38	bug fixes of the guard review: arguments and owned values that safe code could keep or swap, and their tests
 +102	a guard costs fewer instructions when nothing fails: its failures moved to functions of their own, and a test counts the instructions
 +32	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -7,3 +7,4 @@
 +60	revert of 319dd1d563, crash in HAVING with a sub-select
 +88	typed locks for values in shared memory, used by the leases
 +7	bug fix: allocations follow the alignment of their type, checked at compile time
++19	test builds stop at a misaligned pointer or an impossible size and name the caller

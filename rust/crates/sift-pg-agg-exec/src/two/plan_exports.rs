@@ -27,11 +27,11 @@ pub struct CTwoArmRunDecision {
     pub allow_bail: bool,
     pub bail_no_cube: bool,
 }
-#[inline]
+#[cfg_attr(feature = "testing", track_caller)]
 pub unsafe fn opt_slice<'a, T>(ptr: *const T, len: i32) -> &'a [T] {
     unsafe { crate::guard::opt_slice(ptr, len.max(0) as usize) }
 }
-#[inline]
+#[cfg_attr(feature = "testing", track_caller)]
 pub unsafe fn opt_slice_mut<'a, T>(ptr: *mut T, len: i32) -> &'a mut [T] {
     unsafe { crate::guard::opt_slice_mut(ptr, len.max(0) as usize) }
 }

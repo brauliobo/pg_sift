@@ -415,12 +415,7 @@ pub(crate) unsafe fn opt_raw_slice<'a, T>(ptr_arg: *const T, len: usize) -> Opti
     if ptr_arg.is_null() { None } else { Some(unsafe { raw_slice(ptr_arg, len) }) }
 }
 #[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn write_opt<T>(out: *mut T, val: T) {
-    if let Some(p) = unsafe { out.as_mut() } {
-        *p = val;
-    }
-}
+pub(crate) use sift_pg_base::guard::write_opt;
 #[cfg(feature = "host-pg")]
 pub unsafe fn sift_f2_str_cmp(a: *const c_char, alen: u32, b: *const c_char, blen: u32) -> c_int {
     let sa = if alen == 0 { &[][..] } else { unsafe { sift_pg_base::guard::opt_slice(a.cast::<u8>(), alen as usize) } };
