@@ -464,11 +464,9 @@ fn read_plain_aux(
     take: u64,
     dst: *mut u8,
 ) -> Result<(), SiftError> {
-    {
-        reader_sub_read(
+    reader_sub_read(
             r, stream_id, blob_off, blob_len, raw_len, 0, false, loc, take, dst,
         )
-    }
 }
 pub(crate) unsafe fn sift_rs_f2b_ctree_read_em_dir(
     r_ptr: *mut CScopeChunkReader,

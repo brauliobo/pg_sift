@@ -233,15 +233,13 @@ pub unsafe extern "C" fn sift_rs_proj_validate(
         let base = &*base_ptr;
         let cols = sift_proj_columns_of_store(base.rel, base.store.cast());
         let mut spec = <CSiftProjSpec as sift_pg_base::zero::FromZeros>::new_zeroed();
-        {
-            sift_derived_proj_spec(
+        sift_derived_proj_spec(
                 index,
                 base_ptr.cast(),
                 (&raw const cols).cast(),
                 (&raw mut spec).cast(),
                 creating,
             )
-        }
     }
 }
 pub unsafe extern "C" fn sift_rs_proj_prepare(
@@ -281,11 +279,9 @@ pub unsafe extern "C" fn sift_rs_proj_prepare(
         let indkey = if base.rel == heap {
             ptr::null()
         } else {
-            {
-                stor_rel_info(base.rel, ptr::null_mut())
+            stor_rel_info(base.rel, ptr::null_mut())
                     .descriptor
                     .cast::<i16>()
-            }
         };
         let mut bloom: u64 = 0;
         for i in 0..(*p).layout.nlay as usize {

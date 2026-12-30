@@ -116,9 +116,7 @@ pub unsafe extern "C" fn sift_r3_stage_xact_cb(kind: c_int, err: *mut SiftErrBuf
                         let step = if !rel.is_null() && !sift_r3_stg_quarantine_skips(rel.cast()) {
                             flush_rows_and_deletes_impl(rel.cast(), st, true, true)
                         } else {
-                            {
-                                sift_r3_stage_drain_updates(ptr::null_mut(), st)
-                            }
+                            sift_r3_stage_drain_updates(ptr::null_mut(), st)
                         };
                         if !rel.is_null() {
                             sift_r3_stg_rel_close(rel.cast());

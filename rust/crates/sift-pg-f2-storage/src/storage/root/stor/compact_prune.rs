@@ -761,11 +761,9 @@ struct AnchorMemo {
 }
 #[inline]
 fn anchors_lru() -> *mut SiftCacheLru {
-    {
-        crate::f2::storage::root::stor::stor_sift_globals()
+    crate::f2::storage::root::stor::stor_sift_globals()
             .anchors
             .cast()
-    }
 }
 pub unsafe fn sift_f2d_anchor_lru_evict() -> bool {
     unsafe { sift_cache_lru_evict(anchors_lru().cast()) }

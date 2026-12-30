@@ -242,11 +242,9 @@ pub unsafe fn sift_r3_pa_write_setup_try(
                 let indkey = if base.rel == heap {
                     ptr::null()
                 } else {
-                    {
-                        stor_rel_info(base.rel, ptr::null_mut())
+                    stor_rel_info(base.rel, ptr::null_mut())
                             .descriptor
                             .cast::<i16>()
-                    }
                 };
                 let leaf_attno = s0.parent.cast::<i16>();
                 for c in 0..s0.mode as usize {

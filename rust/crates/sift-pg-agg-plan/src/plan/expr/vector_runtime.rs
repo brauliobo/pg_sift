@@ -518,14 +518,12 @@ unsafe fn run_str_match(
                         4 => SiftLikeShape::Equal,
                         _ => SiftLikeShape::Other,
                     };
-                    {
-                        sift_like_shape_holds(
+                    sift_like_shape_holds(
                             sh,
                             (&raw const pat.nd).cast::<SiftLikeNeedle>(),
                             sb.as_ptr(),
                             sl,
                         )
-                    }
                 } else if pat.shape == SIFT_LIKE_CONTAINS {
                     let lv = {
                         sift_like_test(

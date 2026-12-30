@@ -447,13 +447,11 @@ unsafe fn explain_groups_inner(
         }
         let mut line = group_order_explain_text(ord.groups, sp.nord, ord.batches, spills);
         line.push('\0');
-        {
-            host_result!(explain_text(
+        host_result!(explain_text(
                 es,
                 c"Group Order".as_ptr(),
                 line.as_ptr().cast::<c_char>(),
             ))
-        }
     }
 }
 pub unsafe extern "C" fn sift_agg_explain_groups(

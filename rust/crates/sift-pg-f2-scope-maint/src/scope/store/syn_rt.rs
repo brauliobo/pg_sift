@@ -85,9 +85,7 @@ pub(crate) unsafe fn ctree_verify_part(
         let mut opened = false;
         ((|| sift_rs_f2b_scope_open_part(rel, part, (&raw mut m).cast(), 0, &mut opened))())?;
         if !opened {
-            return {
-                sift_pg_seg_corrupt(rel, part_gen, c"The scope summary does not open.".as_ptr())
-            };
+            return sift_pg_seg_corrupt(rel, part_gen, c"The scope summary does not open.".as_ptr());
         }
         let r = &mut *m.chunk_reader.cast::<CScopeChunkReader>();
         r.verify = true;
@@ -144,13 +142,11 @@ pub(crate) unsafe fn ctree_verify_part(
         }
         if !ok_dset || !ok_grp {
             let _ = sift_rs_f2a_scope_meta_close(&mut m);
-            return {
-                sift_pg_seg_corrupt(
+            return sift_pg_seg_corrupt(
                     rel,
                     part_gen,
                     c"Invalid scope optional stream directory.".as_ptr(),
-                )
-            };
+                );
         }
         sift_rs_f2a_scope_meta_close(&mut m)
     }

@@ -446,13 +446,11 @@ pub(crate) unsafe extern "C" fn sift_r3_file_del(
         if let Err(e) = fs::remove_file(&path_s)
             && e.kind() != std::io::ErrorKind::NotFound
         {
-            return {
-                write_tier_err(
+            return write_tier_err(
                     err,
                     SIFT_TIER_E_IO,
                     &format!("deleting object {key_s}: {e}"),
-                )
-            };
+                );
         }
         sync_parent_dir(Path::new(&path_s));
         SIFT_TIER_OK

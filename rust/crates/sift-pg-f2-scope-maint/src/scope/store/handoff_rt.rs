@@ -516,8 +516,7 @@ unsafe fn rewrite_l1_section(
             }
             let sw_off = (*sw.cast::<CScopeWrite>()).len - sec_start;
             let mut is64 = false;
-            status = {
-                sift_rs_f2b_handoff_patch_l1_node(
+            status = sift_rs_f2b_handoff_patch_l1_node(
                     &mut nd,
                     &mut merged,
                     slen,
@@ -525,8 +524,7 @@ unsafe fn rewrite_l1_section(
                     sw_off,
                     &mut hi[k],
                     &mut is64,
-                )
-            };
+                );
             if status.is_err() {
                 break;
             }

@@ -45,12 +45,10 @@ pub unsafe fn sift_lookup_route_validate_header(sec: *const c_void, len: u64) ->
             {
                 return c"the lookup routing reverse postings lie outside the section".as_ptr();
             }
-            return {
-                sift_rdep_validate_header(
+            return sift_rdep_validate_header(
                     (sec.byte_add(h.rdep_off as usize)).cast(),
                     u64::from(h.rdep_len),
-                )
-            };
+                );
         }
         if h.rdep_off != 0 || gens_end > len {
             return c"the lookup routing directory offsets are invalid".as_ptr();

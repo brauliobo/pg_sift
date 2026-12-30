@@ -855,8 +855,7 @@ pub(crate) unsafe fn sift_rs_f1_cube_seg_leaf(sink: *const SiftF1UnitSinkC) -> c
     let s = unsafe { &*sink.cast::<SiftF1UnitSinkC>() };
     let c = unsafe { &*s.arg.cast::<CubeState>() };
     let pl: Vec<c_int> = c.preds.iter().map(|p| p.leaf).collect();
-    {
-        sift_rs_eng_cube_seg_leaf(
+    sift_rs_eng_cube_seg_leaf(
             c.hist_leaf,
             c.hist_text,
             c.nkeys as c_int,
@@ -864,5 +863,4 @@ pub(crate) unsafe fn sift_rs_f1_cube_seg_leaf(sink: *const SiftF1UnitSinkC) -> c
             c.dist_leaf,
             &pl,
         )
-    }
 }
