@@ -50,7 +50,7 @@ pub const fn cc_words(n: u32, w: u32) -> usize {
 
 /// Stride in `u32` words for a block of `r` rows (`1..=32`) at bit-width `w`.
 #[inline]
-pub(crate) const fn pack_stride(r: u32, w: u32) -> usize {
+pub const fn pack_stride(r: u32, w: u32) -> usize {
     if r == 32 {
         32 * (w as usize)
     } else {
@@ -290,7 +290,7 @@ fn unpack32_bytes_delta_map<T: Copy>(
 }
 
 /// Zero-allocation vertical 32-lane bit-unpacker directly into `dst[..n]` (`u32`).
-pub(crate) fn unpack32_bytes_u32(src_bytes: &[u8], w: u32, base: u32, dst: &mut [u32]) {
+pub fn unpack32_bytes_u32(src_bytes: &[u8], w: u32, base: u32, dst: &mut [u32]) {
     unpack32_bytes_map(src_bytes, w, base, dst, |v| base.wrapping_add(v));
 }
 
@@ -378,11 +378,36 @@ pub(crate) fn unpack_delta_range_i64(
     });
 }
 
+pub fn filter_vertical_rows(
+    src: &[u8],
+    width: u32,
+    rows: u32,
+    out: &mut [u64],
+    matches: impl Fn(u32) -> bool,
+) {
+    if width == 0 {
+        let mask = if matches(0) { u64::MAX } else { 0 };
+        out[..(rows as usize).div_ceil(2)].fill(mask);
+        if rows & 1 != 0 {
+            out[(rows / 2) as usize] &= u64::from(u32::MAX);
+        }
+        return;
+    }
+    out[..(rows as usize).div_ceil(2)].fill(0);
+    for_each_byte_row(src, width, rows, |r, vals| {
+        let mut mask = 0u32;
+        for (lane, &value) in vals.iter().enumerate() {
+            mask |= u32::from(matches(value)) << lane;
+        }
+        out[r >> 1] |= u64::from(mask) << ((r & 1) * 32);
+    });
+}
+
 /// Fused vertical bit-unpack + range filter (`unpack_range32_scalar`).
 ///
 /// Sets bit `i` in `bits` iff `val[i].wrapping_sub(lo) <= span` for `i < rows * 32`.
 /// Writes `ceil(rows / 2)` words to `bits`.
-pub(crate) fn unpack_range32_bytes(
+pub fn unpack_range32_bytes(
     src_bytes: &[u8],
     w: u32,
     rows: u32,
@@ -390,30 +415,7 @@ pub(crate) fn unpack_range32_bytes(
     span: u32,
     bits: &mut [u64],
 ) {
-    let nwords = (rows as usize).div_ceil(2);
-    for slot in bits.iter_mut().take(nwords) {
-        *slot = 0;
-    }
-    if rows == 0 {
-        return;
-    }
-    if w == 0 {
-        if 0u32.wrapping_sub(lo) <= span {
-            for r in 0..rows as usize {
-                bits[r >> 1] |= u64::from(u32::MAX) << ((r & 1) * 32);
-            }
-        }
-        return;
-    }
-    for_each_byte_row(src_bytes, w, rows, |r, vals| {
-        let mut m = 0u32;
-        for (l, &x) in vals.iter().enumerate() {
-            if x.wrapping_sub(lo) <= span {
-                m |= 1u32 << l;
-            }
-        }
-        bits[r >> 1] |= u64::from(m) << ((r & 1) * 32);
-    });
+    filter_vertical_rows(src_bytes, w, rows, bits, |x| x.wrapping_sub(lo) <= span);
 }
 
 /// Reads a single element at index `i` from a vertical bit-packed byte stream.
