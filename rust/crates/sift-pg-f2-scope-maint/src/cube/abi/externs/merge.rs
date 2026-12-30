@@ -9,13 +9,14 @@ pub unsafe fn sift_f2a_scope_write_borrow(
     sec: *const SiftScopeSectionC,
     off: u64,
     len: u64,
-    borrowed_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
+        let out = &*out;
         let f: unsafe extern "C" fn(*mut u8, *const SiftScopeSectionC, u64, u64) -> bool =
-            crate::cast_fn_ptr((*out).borrow);
-        *borrowed_out = sift_pg_base::pg::pg_try_call(|| f((*out).arg.cast(), sec, off, len))?;
-        Ok(())
+            crate::cast_fn_ptr(out.borrow);
+        Ok(sift_pg_base::pg::pg_try_call(|| {
+            f(out.arg.cast(), sec, off, len)
+        })?)
     }
 }
 #[inline]
@@ -34,7 +35,7 @@ pub unsafe fn sift_f2a_l0_dir_debug_log(
         let mut a_flag0: bool = Default::default();
         let mut a_flag1: bool = Default::default();
         cube_reads::sift_pg_cube_read_emit_usage(
-            em.cast_mut().cast(),
+            em.cast(),
             &raw mut a_index0,
             &raw mut a_value0,
             &raw mut a_value1,
@@ -54,7 +55,7 @@ pub unsafe fn sift_f2a_l0_dir_debug_log(
             i32::from(a_flag1),
             entry_hash
         );
-        cube_reads::sift_pg_cube_read_debug(msg.as_ptr().cast_mut().cast());
+        cube_reads::sift_pg_cube_read_debug(msg.as_ptr().cast());
     }
     #[cfg(not(feature = "testing"))]
     let _ = (em, visited, memberships, entry_hash);
@@ -235,9 +236,9 @@ pub unsafe fn sift_f2a_join_call_ref_fn(
         crate::call_host_ptr(|err| {
             let mut p3: *mut u8 = out.cast();
             cube::sift_pg_cube_sift_scope_gran_ref(
-                fn_ptr.cast_mut(),
+                fn_ptr,
                 arg,
-                (&raw const rf).cast_mut().cast(),
+                (&raw const rf).cast(),
                 (&raw mut p3).cast(),
                 err,
             )
@@ -361,8 +362,8 @@ pub unsafe fn sift_f2a_merge_spec_info(
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_merge_call_keys_fn(keys_fn: *const c_void, job: *const SiftScopeMergeJobC, slice_base: *const u32, wide: bool, st: *mut c_void, root_cx: *mut HostMemCtx, arg: *mut c_void) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| cube::sift_pg_cube_sift_scope_merge_keys_fn(keys_fn.cast_mut(), job.cast_mut().cast(), slice_base.cast_mut().cast(), st.cast(), root_cx.cast(), arg, wide, err));
-    pub sift_f2a_merge_call_months_fn(months_fn: *const c_void, out: *mut SiftScopeWriteC, arg: *mut c_void) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| cube::sift_pg_cube_sift_scope_merge_months_fn(months_fn.cast_mut(), out.cast(), arg, err));
+    pub sift_f2a_merge_call_keys_fn(keys_fn: *const c_void, job: *const SiftScopeMergeJobC, slice_base: *const u32, wide: bool, st: *mut c_void, root_cx: *mut HostMemCtx, arg: *mut c_void) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| cube::sift_pg_cube_sift_scope_merge_keys_fn(keys_fn, job.cast(), slice_base.cast(), st.cast(), root_cx.cast(), arg, wide, err));
+    pub sift_f2a_merge_call_months_fn(months_fn: *const c_void, out: *mut SiftScopeWriteC, arg: *mut c_void) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| cube::sift_pg_cube_sift_scope_merge_months_fn(months_fn, out.cast(), arg, err));
 }
 #[inline]
 pub unsafe fn sift_f2a_slc_merge(
@@ -547,7 +548,7 @@ pub unsafe fn sift_f2a_handoff_reader_close(
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_handoff_delete_file(fs: *mut sift_abi::PgSharedFileSet, name: *const c_char) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_buf_file_delete_file_set(fs.cast(), name.cast_mut().cast(), err) });
+    pub sift_f2a_handoff_delete_file(fs: *mut sift_abi::PgSharedFileSet, name: *const c_char) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_buf_file_delete_file_set(fs.cast(), name.cast(), err) });
 }
 #[inline]
 pub unsafe fn sift_f2a_merge_job_range_done(
@@ -563,11 +564,12 @@ pub unsafe fn sift_f2a_merge_job_await_ranges(
     job: *const SiftScopeMergeJobC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let job_ref = &*job;
         let f: unsafe extern "C" fn(*const SiftScopeMergeJobC, *mut u8) =
-            crate::cast_fn_ptr((*job).await_ranges);
-        sift_pg_base::pg::pg_try_call(|| f(job, (*job).range_arg.cast()))
+            crate::cast_fn_ptr(job_ref.await_ranges);
+        sift_pg_base::pg::pg_try_call(|| f(job, job_ref.range_arg.cast()))
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_par_stitch_hook(idx: u32, info: *const SiftEmitStreamStitchC) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { cube::sift_pg_cube_scope_par_merge_stitch_hook(info.cast_mut().cast(), idx, err) });
+    pub sift_f2a_par_stitch_hook(idx: u32, info: *const SiftEmitStreamStitchC) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { cube::sift_pg_cube_scope_par_merge_stitch_hook(info.cast(), idx, err) });
 }

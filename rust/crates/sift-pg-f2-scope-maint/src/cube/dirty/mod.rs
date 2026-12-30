@@ -283,8 +283,9 @@ pub unsafe fn sift_rs_f2a_scope_held_granules(
         sift_f2a_phase_visit_dirty(3);
         let hr = &*held;
         let mut kg: Vec<u64> = Vec::new();
+        let dirty_s = sift_pg_base::guard::opt_slice(dirty, (n) as usize);
         for k in 0..n {
-            let dk = &*dirty.add(k as usize);
+            let dk = &dirty_s[k as usize];
             for &hm in sift_pg_base::guard::opt_slice(dk.held, dk.nheld as usize) {
                 let start =
                     sift_scope_member_lower(hr.v.cast(), size_of::<SiftScopeRowHitC>(), hr.n, hm);

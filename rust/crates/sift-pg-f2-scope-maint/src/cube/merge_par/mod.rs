@@ -110,14 +110,14 @@ unsafe fn key_weight(
     o: u32,
     cursor: &mut [u32],
     rbuf: &mut [SiftScopeL2RootC],
-    w_out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u64, sift_host::SiftError> {
     unsafe {
         let mut key = 0i64;
         spm_key_of_res(&*job.pm, o, &mut key)?;
         let (mut w, mut nhave) = (0u64, 0u32);
+        let src_s = sift_pg_base::guard::opt_slice(job.src, job.nsrc as usize);
         for s in 0..(job.nsrc as usize) {
-            let m = (*job.src.add(s)).meta;
+            let m = src_s[s].meta;
             let nkeys = (*m).hdr.nkeys;
             if cursor[s] < nkeys {
                 scope_root_at(m, cursor[s], &mut rbuf[s])?;
@@ -128,8 +128,7 @@ unsafe fn key_weight(
                 }
             }
         }
-        *w_out = if nhave > 1 { 4 * w } else { w };
-        Ok(())
+        Ok(if nhave > 1 { 4 * w } else { w })
     }
 }
 pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
@@ -156,8 +155,9 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
             return Ok(());
         }
         let (mut total_l0, mut total_l1) = (0u64, 0u64);
+        let src_s = sift_pg_base::guard::opt_slice(jr.src, jr.nsrc as usize);
         for s in 0..(jr.nsrc as usize) {
-            let m = &*(*jr.src.add(s)).meta;
+            let m = &*src_s[s].meta;
             pr.slice_base[s] = total_l0 as u32;
             total_l0 += u64::from(m.hdr.nl0_slices);
             total_l1 += u64::from(m.hdr.nl1_nodes);
@@ -195,8 +195,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
         let mut total_w = 0u64;
         for o in 0..nkeys {
             sift_pg_base::pg::error::check_interrupts()?;
-            let mut w = 0u64;
-            key_weight(jr, o, &mut cursor, &mut rbuf, &mut w)?;
+            let w = key_weight(jr, o, &mut cursor, &mut rbuf)?;
             total_w += w;
         }
         cursor.fill(0);
@@ -211,8 +210,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
             };
             let target_w = rem_w.div_ceil(rem_slots).max(1);
             sift_pg_base::pg::error::check_interrupts()?;
-            let mut w = 0u64;
-            key_weight(jr, o, &mut cursor, &mut rbuf, &mut w)?;
+            let w = key_weight(jr, o, &mut cursor, &mut rbuf)?;
             rem_w = rem_w.saturating_sub(w);
             if w > heavy_thresh {
                 if o > cur_lo
@@ -339,8 +337,9 @@ unsafe fn merge_members(
     unsafe {
         sift_f2a_phase_visit_merge_par(0);
         let mut secs = Vec::with_capacity(job.nsrc as usize);
+        let src_s = sift_pg_base::guard::opt_slice(job.src, job.nsrc as usize);
         for s in 0..(job.nsrc as usize) {
-            secs.push((*(*job.src.add(s)).meta).entity_month);
+            secs.push((*src_s[s].meta).entity_month);
         }
         let lo = if range == 0 {
             ptr::null()

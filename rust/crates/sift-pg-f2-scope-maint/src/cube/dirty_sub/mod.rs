@@ -108,8 +108,9 @@ unsafe fn sub_day_table(
         let snm = usize::from(sr.shape.nmeas);
         for se in sift_pg_base::guard::opt_slice(sr.e, sr.n as usize) {
             let mut de_idx: Option<usize> = None;
+            let e_s = sift_pg_base::guard::opt_slice(dr.e, dr.n as usize);
             for j in 0..(dr.n as usize) {
-                if (*dr.e.add(j)).day_id == se.day_id {
+                if e_s[j].day_id == se.day_id {
                     de_idx = Some(j);
                     break;
                 }
@@ -351,15 +352,9 @@ unsafe fn old_member_owned(
         }
         if (oldr.hdr.flags & SIFT_SMETA_CLUSTERED_11) != 0 && oldr.ent_route.len > 0 {
             let mut homes = [0i64; 4];
-            let (mut nh, mut kind) = (0u32, 0u32);
-            sift_rs_f2a_scope_ent_route(
-                old.cast(),
-                member,
-                homes.as_mut_ptr(),
-                4,
-                &mut nh,
-                &mut kind,
-            )?;
+            let mut nh = 0u32;
+            let kind =
+                sift_rs_f2a_scope_ent_route(old.cast(), member, homes.as_mut_ptr(), 4, &mut nh)?;
             if kind != 0 && nh > 0 {
                 return Ok(homes[0] == key);
             }

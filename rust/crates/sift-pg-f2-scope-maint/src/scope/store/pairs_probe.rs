@@ -69,6 +69,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
     out: *mut CSiftScopeMergeSrc,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
+        let out = &mut *out;
         let _f = || {
             *out = CSiftScopeMergeSrc {
                 meta: m,
@@ -116,15 +117,15 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
                 }
             }
             if contig {
-                (*out).gidx_shift = shift0;
+                out.gidx_shift = shift0;
             } else {
                 sift_host::sort::sort_unstable_by_key(&mut map[..], |x| x.local_base);
                 let pg_map = host_palloc(map.len() * size_of::<CSiftPartGidxMap>(), false)?
                     as *mut CSiftPartGidxMap;
                 {
                     sift_pg_base::guard::write_slice(pg_map, map.as_ref());
-                    (*out).part_gidx_map = pg_map as *const CSiftPartGidxMap;
-                    (*out).npart_gidx_map = np;
+                    out.part_gidx_map = pg_map as *const CSiftPartGidxMap;
+                    out.npart_gidx_map = np;
                 }
             }
             Ok(())

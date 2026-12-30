@@ -35,9 +35,10 @@ unsafe fn coalesce_end_run(
             let st = scube_init_inner(&raw mut c_all, sbld_l1_shape(sp));
             sift_smonth_init(&raw mut c_months);
             sift_sday_init(&raw mut c_days);
-            (*d).flags = SIFT_L1_ALL_PURE;
-            (*d).member_lo = first_nd.d.member_lo;
-            (*d).member_hi = first_nd.d.member_hi;
+            let d_ref = &mut *d;
+            d_ref.flags = SIFT_L1_ALL_PURE;
+            d_ref.member_lo = first_nd.d.member_lo;
+            d_ref.member_hi = first_nd.d.member_hi;
             st
         };
         st?;
@@ -67,8 +68,9 @@ unsafe fn coalesce_end_run(
             if (nd.flags & SIFT_L1_HAS_IMPURE) != 0 {
                 (*d).flags = SIFT_L1_HAS_IMPURE;
             }
-            (*d).member_lo = (*d).member_lo.min(nd.member_lo);
-            (*d).member_hi = (*d).member_hi.max(nd.member_hi);
+            let d_ref = &mut *d;
+            d_ref.member_lo = d_ref.member_lo.min(nd.member_lo);
+            d_ref.member_hi = d_ref.member_hi.max(nd.member_hi);
             mcount_sum += u64::from(nd.member_count);
             status = sift_rs_f2a_join_coal_fold_members(
                 nd,
@@ -633,13 +635,14 @@ pub(super) unsafe fn settle_key(
 pub(super) unsafe fn release_key_acc(k: *mut KeyAccC) {
     unsafe {
         sift_sbld_release_open_l1(k);
-        sift_scube_free(&mut (*k).l2_all);
-        sift_smonth_free(&mut (*k).l2_months);
-        sift_sday_free(&mut (*k).l2_days);
-        sbld_excl_free(&mut (*k).excl);
-        sift_mmap_free(&mut (*k).mmap);
-        if !(*k).ring.is_null() {
-            pfree((*k).ring);
+        let k_ref = &mut *k;
+        sift_scube_free(&mut k_ref.l2_all);
+        sift_smonth_free(&mut k_ref.l2_months);
+        sift_sday_free(&mut k_ref.l2_days);
+        sbld_excl_free(&mut k_ref.excl);
+        sift_mmap_free(&mut k_ref.mmap);
+        if !k_ref.ring.is_null() {
+            pfree(k_ref.ring);
         }
         pfree(k);
     }

@@ -215,7 +215,8 @@ pub(super) unsafe fn sift_host_derived_chain_read_first(
                 first.cast::<u8>(),
                 LEGACY_RECORD_BYTES,
             );
-            if (*first).link.src_gen == 0 || (*first).link.derived_gen != (*first).part.part_gen {
+            let first = &*first;
+            if first.link.src_gen == 0 || first.link.derived_gen != first.part.part_gen {
                 sift_host_derived_corrupt_blk(
                     index,
                     blk,
@@ -396,12 +397,13 @@ unsafe extern "C" fn legacy_fill_page(
         crate::host::sift_page_init_part(img, SIFT_PT_DERIVED_LINK as _, w.pgen, 0);
         let p = img.add(SIFT_PAGE_DATA_OFFSET).cast::<CDerivedLinkPageHdr>();
         let n = if l.n == 0 { 0u16 } else { count as u16 };
-        (*p).magic = SIFT_DERIVED_LINK_MAGIC;
-        (*p).n = n;
-        (*p).reserved = 0;
-        (*p).crc32c = 0;
-        (*p).next = next;
-        (*p).header = l.header;
+        let p_ref = &mut *p;
+        p_ref.magic = SIFT_DERIVED_LINK_MAGIC;
+        p_ref.n = n;
+        p_ref.reserved = 0;
+        p_ref.crc32c = 0;
+        p_ref.next = next;
+        p_ref.header = l.header;
         let dst = p.cast::<u8>().add(LINK_HEADER_SIZE);
         for i in 0..usize::from(n) {
             sift_pg_base::guard::copy_opt(
@@ -427,8 +429,9 @@ unsafe fn ledger_has_flag(l: &SiftDerivedLedger, flag: u32) -> bool {
                 out.has_slices
             };
         }
+        let records_s = sift_pg_base::guard::opt_slice(l.records, l.n as usize);
         for i in 0..(l.n as usize) {
-            if ((*l.records.add(i)).link.flags & flag) != 0 {
+            if (records_s[i].link.flags & flag) != 0 {
                 return true;
             }
         }

@@ -25,8 +25,7 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
         let cache = &mut *(if is_dset { cache0 } else { cache1 });
         if !cache.ft_valid {
             let ok = if use_dir {
-                let mut r = false;
-                sift_f2a_opt_dir_read_footer(dir_sec.cast(), expect_magic, &mut cache.ft, &mut r)?;
+                let r = sift_f2a_opt_dir_read_footer(dir_sec.cast(), expect_magic, &mut cache.ft)?;
                 r
             } else {
                 opt_read_footer(sec, expect_magic, &mut cache.ft)?
@@ -86,13 +85,13 @@ pub(crate) unsafe fn opt_stream_read_frame_inner(
         #[cfg(feature = "testing")]
         if count_stats {
             {
-                let st = sift_f2_scope_opt_stats.as_ptr();
+                let st = &mut *sift_f2_scope_opt_stats.as_ptr();
                 if is_dset {
-                    (*st).dset_stream_reads += 1;
-                    (*st).dset_stream_bytes += i64::from(flen);
+                    st.dset_stream_reads += 1;
+                    st.dset_stream_bytes += i64::from(flen);
                 } else {
-                    (*st).lazy_group_reads += 1;
-                    (*st).lazy_group_bytes += i64::from(flen);
+                    st.lazy_group_reads += 1;
+                    st.lazy_group_bytes += i64::from(flen);
                 }
             }
         }
@@ -131,7 +130,8 @@ pub unsafe fn sift_opt_dset_present_mask(a: &SiftScopeCubeAccC) -> u8 {
         for d in 0..usize::from(ar.shape.ndsets) {
             let ds = ar.dset[d];
             if !ds.is_null() {
-                let (ovf, n) = ((*ds).overflow, (*ds).n);
+                let ds = &*ds;
+                let (ovf, n) = (ds.overflow, ds.n);
                 if ovf || n > 0 {
                     mask |= 1u8 << d;
                 }

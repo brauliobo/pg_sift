@@ -300,23 +300,28 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
             let mut by_cslab: BTreeMap<u32, Vec<(usize, i64, i32)>> = BTreeMap::new();
             let mut elem_strs: Vec<[Option<&[u8]>; SIFT_SLC_MAX_STR]> = Vec::new();
             let mut elem_vals: Vec<[Option<f64>; SIFT_SLC_MAX_VAL]> = Vec::new();
+            let time_s = sift_pg_base::guard::opt_slice(a.time, n);
+            let row_s = sift_pg_base::guard::opt_slice(a.row, n);
+            let member_s = sift_pg_base::guard::opt_slice(a.member, n);
+            let src_s = sift_pg_base::guard::opt_slice(a.src, n);
+            let g_s = sift_pg_base::guard::opt_slice(a.g, n);
             for i in 0..n {
                 if !a.time_null.is_null() && *a.time_null.add(i) != 0 {
                     continue;
                 }
                 let tb = if is_day {
-                    scope_day_of(*a.time.add(i))
+                    scope_day_of(time_s[i])
                 } else {
-                    scope_month_of(*a.time.add(i))
+                    scope_month_of(time_s[i])
                 };
                 if ranged && (tb < t_lo || tb > t_hi) {
                     continue;
                 }
-                let m = *a.member.add(i);
+                let m = member_s[i];
                 if !keys.iter().any(|&sk| sift_f2s_owns(p_ptr, m, sk)) {
                     continue;
                 }
-                let src = *a.src.add(i);
+                let src = src_s[i];
                 if (src & SIFT_F2S_SRC_CACHED_SLAB) != 0 {
                     by_cslab
                         .entry(src & !SIFT_F2S_SRC_CACHED_SLAB)
@@ -329,7 +334,7 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
                         break;
                     }
                     let rb_ptr = (*a.bufs.add(src as usize)).cast::<CRowBuf>();
-                    let r = (*a.row.add(i)) as usize;
+                    let r = (row_s[i]) as usize;
                     if !extract_and_add_rowbuf(
                         p_ptr,
                         add_lcb.cast(),
@@ -347,8 +352,8 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
                     }
                 } else {
                     let slot_idx = src & !SIFT_F2S_SRC_PART;
-                    let g = *a.g.add(i);
-                    let row_ord = *a.row.add(i);
+                    let g = g_s[i];
+                    let row_ord = row_s[i];
                     if row_ord > u32::from(u16::MAX) {
                         ok = false;
                         break;

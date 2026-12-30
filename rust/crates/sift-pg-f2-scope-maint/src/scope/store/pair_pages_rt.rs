@@ -212,10 +212,11 @@ unsafe fn prcb(
     b: u64,
 ) -> Result<*const PBlk, sift_host::SiftError> {
     unsafe {
+        let col = &mut *col;
         let s = (b as usize) & (F2B_PCC - 1);
-        let file = (*col).file;
-        let tag_ptr = &mut (*col).tag[s];
-        let data_ptr = &mut (*col).data[s];
+        let file = col.file;
+        let tag_ptr = &mut col.tag[s];
+        let data_ptr = &mut col.data[s];
         prb(&mut *p, file, b, tag_ptr, data_ptr)?;
         Ok(data_ptr as *const PBlk)
     }
@@ -303,12 +304,13 @@ unsafe extern "C" fn poat_cb(a: *mut c_void, pos: u64) -> u32 {
     unsafe {
         let p = a.cast::<PPages>();
         Phase::OrdinalAt.visit();
+        let p_ref = &mut *p;
         #[cfg(feature = "testing")]
-        if !((*p).probe.quiet) {
-            (*p).nords += 1;
+        if !(p_ref.probe.quiet) {
+            p_ref.nords += 1;
         }
-        if (*p).packed {
-            return *(*p).sords.add(pos as usize);
+        if p_ref.packed {
+            return *p_ref.sords.add(pos as usize);
         }
         read_cached_elem(
             p,
@@ -334,28 +336,32 @@ unsafe extern "C" fn plb_cb(a: *mut c_void, m: i64) -> u32 {
                     let hi = (F2B_FAN as u32).min((*p).cnt[lvu] - f);
                     let blk_no = (*p).base[lvu] + u64::from(f / (F2B_FAN as u32));
                     let pg = if lv > 0 {
-                        let file = (*p).mem.file;
-                        let mut last_v = (*p).last[lvu];
-                        let mut fence = (*p).fences[lvu];
+                        let p_ref = &*p;
+                        let file = p_ref.mem.file;
+                        let mut last_v = p_ref.last[lvu];
+                        let mut fence = p_ref.fences[lvu];
                         prb(&mut *p, file, blk_no, &mut last_v, &mut fence)?;
-                        (*p).last[lvu] = last_v;
-                        (*p).fences[lvu] = fence;
-                        &raw const (*p).fences[lvu]
+                        let p_ref = &mut *p;
+                        p_ref.last[lvu] = last_v;
+                        p_ref.fences[lvu] = fence;
+                        &raw const p_ref.fences[lvu]
                     } else {
                         prcb(p, &raw mut (*p).mem, blk_no)?
                     };
+                    let p_ref = &mut *p;
                     #[cfg(feature = "testing")]
-                    if !(*p).probe.quiet {
-                        (*p).mp = (*p).mp.max(((*p).reqs - st_r) as u32);
+                    if !p_ref.probe.quiet {
+                        p_ref.mp = p_ref.mp.max((p_ref.reqs - st_r) as u32);
                     }
                     let mut ids = [0i64; F2B_FAN];
                     let sp_arr = (*pg).raw.as_ptr().cast::<SiftScopeMemberSpanC>();
+                    let sp_arr_s = sift_pg_base::guard::opt_slice(sp_arr, hi as usize);
                     for k in 0..(hi as usize) {
-                        ids[k] = (*sp_arr.add(k)).id;
+                        ids[k] = sp_arr_s[k].id;
                     }
                     f += sift_rs_f2b_pair_pages_bsearch(&ids[..hi as usize], m);
-                    if f == (*p).cnt[lvu] {
-                        res = (*p).sref.nmembers;
+                    if f == p_ref.cnt[lvu] {
+                        res = p_ref.sref.nmembers;
                         return Ok(());
                     }
                     if lv > 0 {

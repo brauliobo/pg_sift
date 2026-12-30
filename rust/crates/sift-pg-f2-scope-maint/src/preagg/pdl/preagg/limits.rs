@@ -49,7 +49,7 @@ pub(crate) unsafe fn sift_preagg_family_predicate_hash(predicate: *const sift_ab
         return 0;
     }
     pg_call_val(|| {
-        let a = sift_pdl_pg_node_to_string(predicate.cast_mut().cast())?;
+        let a = sift_pdl_pg_node_to_string(predicate.cast())?;
         let sp = a;
         let bytes = unsafe { sift_pg_base::cstr::cstr_bytes(sp) };
         let mut h = fmix64((bytes.len() as u64) + 1);
@@ -62,7 +62,7 @@ pub(crate) unsafe fn sift_preagg_family_predicate_hash(predicate: *const sift_ab
 }
 pub(crate) use crate::f2::preagg::pdl::derived_run::sift_host_derived_check_interrupts as sift_host_preagg_check_interrupts;
 pub(crate) unsafe fn sift_host_preagg_fail_corrupt(msg: *const c_char) -> ! {
-    pg_call(|| sift_pdl_pg_fail_corrupt(msg.cast_mut().cast()));
+    pg_call(|| sift_pdl_pg_fail_corrupt(msg.cast()));
     sift_pg_base::guard::diverge_abort("sift_host_preagg_fail_corrupt")
 }
 #[cfg(feature = "testing")]
@@ -80,7 +80,7 @@ pub(crate) fn sift_host_preagg_is_parallel_worker() -> bool {
     sift_pdl_parallel_worker() != 0
 }
 pub unsafe fn sift_r3_chunk_ctx(p: *const c_void) -> *mut c_void {
-    sift_pdl_chunk_context(p)
+    sift_pdl_chunk_context(p).cast()
 }
 pub use sift_pg_base::pg::mcxt_switch as sift_r3_memctx_switch;
 pub unsafe fn sift_r3_memctx_delete(cx: *mut sift_abi::HostMemCtx) {
@@ -195,11 +195,11 @@ pub(crate) unsafe fn sift_host_preagg_cd_prior_granule(
         let a = sift_pdl_pg_col_delta_read_captured_chain(
             base.cast(),
             entry.cast_mut(),
-            tail.cast_mut().cast(),
+            tail.cast(),
             snap.cast(),
             inputs.cast_mut(),
-            store.cast_mut().cast(),
-            (&raw const applied).cast_mut().cast(),
+            store.cast(),
+            (&raw const applied).cast(),
             part_gen,
             att_bloom,
             version,
@@ -222,15 +222,15 @@ pub(crate) unsafe fn sift_host_preagg_stamp_part(
         dlp.source = index.cast();
         dlp.hdr = *hdr;
         dlp.where_str = where_str.cast_mut();
-        let hp = (&raw mut dlp.hdr).cast::<CPdlDerivedListHdr>();
+        let hp = &mut *((&raw mut dlp.hdr).cast::<CPdlDerivedListHdr>());
         if !where_str.is_null() {
-            (*hp).where_str_len = CStr::from_ptr(where_str).to_bytes().len() as u32;
+            hp.where_str_len = CStr::from_ptr(where_str).to_bytes().len() as u32;
         }
         if !e_stamp.is_null() {
-            (*hp).entity_stamp = *e_stamp;
+            hp.entity_stamp = *e_stamp;
         }
         if !l_stamp.is_null() {
-            (*hp).lookup_stamp = *l_stamp;
+            hp.lookup_stamp = *l_stamp;
         }
         *out = dlp;
     }
@@ -269,13 +269,7 @@ pub(crate) unsafe fn sift_host_preagg_packed_dv_deser(
             let gr = sift_pdl_pg_f2_granule_rows();
             grow = gr as u32;
         }
-        let a = sift_pdl_pg_decode_dv(
-            hdr.cast_mut().cast(),
-            dir.cast_mut(),
-            len,
-            rows,
-            u64::from(grow),
-        )?;
+        let a = sift_pdl_pg_decode_dv(hdr.cast(), dir.cast_mut(), len, rows, u64::from(grow))?;
         let dv = a.1.cast::<CDv>();
         let pgen = unsafe { (*part).hdr.part_gen };
         if dv.is_null() {
@@ -285,7 +279,7 @@ pub(crate) unsafe fn sift_host_preagg_packed_dv_deser(
                 unsafe { core::ffi::CStr::from_ptr(a.0.cast()) }.to_string_lossy()
             };
             let msg = format!("The packed pre-aggregate has an invalid deletion vector: {why}.\0");
-            sift_pdl_pg_seg_corrupt(index.cast(), msg.as_ptr().cast_mut().cast(), pgen)?;
+            sift_pdl_pg_seg_corrupt(index.cast(), msg.as_ptr().cast(), pgen)?;
         }
         let mut dead = 0u64;
         let ndirty = unsafe { (*dv).ndirty };
@@ -311,7 +305,7 @@ pub(crate) unsafe fn sift_host_preagg_serialize_dv(
     len_out: *mut u32,
 ) -> *mut c_char {
     pg_call_val(|| {
-        let a = sift_pdl_pg_serialize_dv(dv.cast_mut().cast())?;
+        let a = sift_pdl_pg_serialize_dv(dv.cast())?;
         unsafe { *len_out = a.1 as u32 };
         Ok(a.0.cast())
     })
@@ -326,12 +320,13 @@ pub(crate) unsafe fn sift_host_preagg_serialize_packed_dv(
         pg_call_val(|| {
             let mut dead = 0u64;
             if !slice.is_null() {
-                for i in 0..(((*slice).ndirty) as usize) {
-                    dead += ((*(*slice).gran.add(i)).ndead) as u64;
+                let slice = &*slice;
+                for i in 0..((slice.ndirty) as usize) {
+                    dead += ((*slice.gran.add(i)).ndead) as u64;
                 }
             }
             *ndead_out = dead;
-            let a = sift_pdl_pg_serialize_dv_chain(slice.cast_mut().cast(), dir_off.cast_mut())?;
+            let a = sift_pdl_pg_serialize_dv_chain(slice.cast(), dir_off.cast_mut())?;
             *len_out = a.1;
             Ok(a.0)
         })
@@ -359,7 +354,7 @@ pub(crate) unsafe fn sift_host_preagg_cd_part_dv_deser(
         for g in 0..(ng as usize) {
             unsafe { *rows.add(g) = (*dir.add(g)).nrows };
         }
-        let a = sift_pdl_pg_read_dv(hdr.cast_mut().cast(), rows.cast(), len, src_gen, h_dv_gen)?;
+        let a = sift_pdl_pg_read_dv(hdr.cast(), rows.cast(), len, src_gen, h_dv_gen)?;
         Ok(a.cast())
     })
 }

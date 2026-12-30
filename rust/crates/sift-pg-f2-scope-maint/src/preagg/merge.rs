@@ -211,6 +211,7 @@ pub unsafe fn sift_rs_preagg_pack_subtracted_cells(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let cd = &mut *cd;
         let (cd_r, dist_base) = (*cd, dist_out.len as u32);
         let total = (ncells as usize) * cd_r.cell_size();
         let raw_slice = if total == 0 || cells_raw.is_null() {
@@ -234,8 +235,8 @@ pub unsafe fn sift_rs_preagg_pack_subtracted_cells(
         if let Some((nlive, new_flags)) = res {
             let ok1 = c_bytes.is_empty() || part_buf_append(&mut *cells_out, &c_bytes);
             let ok2 = d_bytes.is_empty() || part_buf_append(&mut *dist_out, &d_bytes);
-            (*cd).flags = new_flags;
-            (*cd).max_groups_per_gran = nlive;
+            cd.flags = new_flags;
+            cd.max_groups_per_gran = nlive;
             *nlive_out = nlive;
             *ok_out = ok1 && ok2;
         } else {

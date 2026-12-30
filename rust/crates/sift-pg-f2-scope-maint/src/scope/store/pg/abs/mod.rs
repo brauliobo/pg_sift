@@ -85,11 +85,13 @@ pub(crate) unsafe fn sift_pg_xid_horizon_settled_batch(
             );
             let g = &*dg;
             let xmax = g.xmax.cast::<DvXmaxEntry>();
+            let settled_out_s =
+                sift_pg_base::guard::opt_slice_mut(settled_out, g.ndead.max(0) as usize);
             for i in 0..g.ndead.max(0) as usize {
                 let settled = xmax.is_null()
                     || (*xmax.add(i)).xmax == 0
                     || crate::host::sift_xid_horizon_status(&mut hc, (*xmax.add(i)).xmax) == 1;
-                *settled_out.add(i) = settled;
+                settled_out_s[i] = settled;
             }
         })
     }
@@ -109,11 +111,15 @@ pub unsafe extern "C" fn sift_rs_f2b_abs_find_cb(
             sift_f2s_phase_visit(116);
             let pid = (*entry).part_id as u32;
             for &pj in sift_pg_base::guard::opt_slice(parts, np.max(0) as usize) {
+                let gens_s = sift_pg_base::guard::opt_slice(c.gens, c.n as usize);
+                let descs_s = sift_pg_base::guard::opt_slice_mut(c.descs, c.n as usize);
+                let pids_s = sift_pg_base::guard::opt_slice_mut(c.pids, c.n as usize);
+                let found_s = sift_pg_base::guard::opt_slice_mut(c.found, c.n as usize);
                 for i in 0..c.n as usize {
-                    if *c.gens.add(i) == pj.part_gen {
-                        *c.descs.add(i) = pj;
-                        *c.pids.add(i) = pid;
-                        *c.found.add(i) = true;
+                    if gens_s[i] == pj.part_gen {
+                        descs_s[i] = pj;
+                        pids_s[i] = pid;
+                        found_s[i] = true;
                     }
                 }
             }
@@ -234,7 +240,7 @@ pub(crate) unsafe fn sift_pg_deltas_unread_part(
         sift_pg_base::guard::call_host(|err| {
             crate::scope::store::pg::storage::sift_f2s_pg_col_delta_data_head(
                 rel.cast(),
-                (&raw const tv).cast_mut().cast(),
+                (&raw const tv).cast(),
                 u64::from(pid),
                 ver,
                 &raw mut ha_u3,
@@ -308,7 +314,7 @@ pub(crate) unsafe fn sift_pg_cd_settled_part_map(
         let mut a_p2 = core::ptr::null_mut();
         let st2 = crate::scope::store::pg::storage::sift_f2s_pg_palloc(
             rel.cast(),
-            (&raw const chain).cast_mut().cast(),
+            (&raw const chain).cast(),
             part_gen,
             u64::from(ng),
             hz_u64,
@@ -403,7 +409,7 @@ pub(crate) unsafe fn sift_pg_pair_edits_count(
             let st = crate::scope::store::pg::storage::sift_f2s_pg_scope_vouch(
                 i64::from(ord),
                 rel.cast(),
-                stamp.as_ptr().cast_mut().cast(),
+                stamp.as_ptr().cast(),
                 snap,
                 &raw mut va_i1,
                 err,
@@ -416,7 +422,7 @@ pub(crate) unsafe fn sift_pg_pair_edits_count(
             let st2 = crate::scope::store::pg::storage::sift_f2s_pg_scope_changed(
                 i64::from(ord),
                 rel.cast(),
-                stamp.as_ptr().cast_mut().cast(),
+                stamp.as_ptr().cast(),
                 snap,
                 core::ptr::null_mut(),
                 core::ptr::null_mut(),

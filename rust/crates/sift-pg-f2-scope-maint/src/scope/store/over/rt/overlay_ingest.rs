@@ -193,19 +193,21 @@ pub(crate) unsafe fn add_unnamed_slot(
     dead: *const c_void,
 ) {
     unsafe {
+        let d_ref = &*d;
+        let p_ptr = &mut *p_ptr;
         let mut part = ptr::null_mut();
-        let ng = if (*d).ngranules == 0 {
-            crate::pg_result((*p_ptr).rel, || {
-                sift_pg_w5a_part_open_desc((*p_ptr).rel, d, part_id as u32, &mut part)
+        let ng = if d_ref.ngranules == 0 {
+            crate::pg_result(p_ptr.rel, || {
+                sift_pg_w5a_part_open_desc(p_ptr.rel, d, part_id as u32, &mut part)
             });
             (*part).hdr.ngranules
         } else {
-            (*d).ngranules
+            d_ref.ngranules
         };
         if ng == 0 {
             return;
         }
-        let p = &mut *p_ptr;
+        let p = p_ptr;
         if p.n + p.nadd == p.cap {
             let nc = (p.cap * 2).max(16);
             pg_rs_call(p.rel, |eb| {
@@ -223,15 +225,15 @@ pub(crate) unsafe fn add_unnamed_slot(
                 SiftStatus::Ok
             });
         }
-        let sl = p.s.add((p.n + p.nadd) as usize);
+        let sl = &mut *(p.s.add((p.n + p.nadd) as usize));
         p.nadd += 1;
         *sl = sift_pg_base::zero::FromZeros::new_zeroed();
-        (*sl).part_gen = (*d).part_gen;
-        (*sl).part_id = part_id;
-        (*sl).d = *d;
-        (*sl).ng = ng;
-        (*sl).part = part;
-        (*sl).bridge_dead = dead;
+        sl.part_gen = d_ref.part_gen;
+        sl.part_id = part_id;
+        sl.d = *d;
+        sl.ng = ng;
+        sl.part = part;
+        sl.bridge_dead = dead;
     }
 }
 unsafe fn overlay_open_inner(
@@ -323,13 +325,15 @@ unsafe fn overlay_open_inner(
         };
         *parts_field::<*mut bool>(p_ptr, OFF_PARTS_READ_SLAB) = rs_arr;
         sift_f2s_gen_map_init(&mut part_at, mr_n as u32);
+        let entries_s = sift_pg_base::guard::opt_slice(mr.entries, mr_n);
         for k in 0..mr_n {
-            sift_f2s_gen_map_put(&mut part_at, (*mr.entries.add(k)).part_id + 1, k as u32);
+            sift_f2s_gen_map_put(&mut part_at, entries_s[k].part_id + 1, k as u32);
         }
         let mask = if have_mask {
             let mk = sift_f2s_keys_mask(p_ptr, &p.added_span);
+            let s_s = sift_pg_base::guard::opt_slice(p.s, (p.n + p.nadd) as usize);
             for i in 0..(p.n + p.nadd) as usize {
-                let sl = &*p.s.add(i);
+                let sl = &s_s[i];
                 let mut k = 0u32;
                 if sift_f2s_gen_map_find(&part_at, sl.part_id + 1, &mut k)
                     && (i >= p.n as usize || sift_rmask_want_span(mk.cast(), sl.base, sl.ng))
@@ -346,11 +350,16 @@ unsafe fn overlay_open_inner(
         let px_built = *parts_field::<*mut bool>(p_ptr, OFF_PARTS_PX_BUILT);
         let (mut npend, mut eligible, mut rows, mut ok) =
             (u64::from(p.bridge_rows), 0u64, 0u64, true);
+        let tails_s = sift_pg_base::guard::opt_slice(p.tails, mr_n);
+        let entries_s = sift_pg_base::guard::opt_slice(mr.entries, mr_n);
+        let read_slab_s = sift_pg_base::guard::opt_slice_mut(read_slab, mr_n);
+        let px_part_s = sift_pg_base::guard::opt_slice_mut(px_part, mr_n);
+        let px_built_s = sift_pg_base::guard::opt_slice_mut(px_built, mr_n);
         for k in 0..mr_n {
             if !ok {
                 break;
             }
-            let (e, tail) = (&*mr.entries.add(k), &*p.tails.add(k));
+            let (e, tail) = (&entries_s[k], &tails_s[k]);
             let keys_ok = !span_empty(p.added_span)
                 && !ks_empty
                 && (!use_ks || sift_pg_w5a_entry_overlaps(e, ks.as_ptr().cast()));
@@ -378,8 +387,8 @@ unsafe fn overlay_open_inner(
                     tail.l0_bounds.time_min[1],
                     tail.l0_bounds.time_max[1],
                 );
-            *read_slab.add(k) = sl_ok;
-            let cd_flags = (*p.tails.add(k)).col_delta.flags;
+            read_slab_s[k] = sl_ok;
+            let cd_flags = tails_s[k].col_delta.flags;
             wanted[k] = keys_ok
                 && (wanted[k] || tail.has_col_delta)
                 && sift_rs_f2b_entry_meets_span(
@@ -416,8 +425,8 @@ unsafe fn overlay_open_inner(
             let rs = sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx);
             sift_pg_base::guard::free_opt(dead);
             rs?;
-            *px_part.add(k) = idx;
-            *px_built.add(k) = true;
+            px_part_s[k] = idx;
+            px_built_s[k] = true;
             npend += ndead.max(0) as u64;
             ok = npend <= cap;
         }
@@ -478,11 +487,15 @@ unsafe fn overlay_open_inner(
                     let rs = sift_pg_w5a_part_read_vers(p.rel, part, dir, g, &mut vers);
                     drop(_mcxt);
                     rs?;
+                    let vers_s = sift_pg_base::guard::opt_slice(
+                        vers,
+                        usize::from((*dir.add(g as usize)).nrows),
+                    );
                     for r in 0..usize::from((*dir.add(g as usize)).nrows) {
                         if unseen > budget {
                             break;
                         }
-                        let v = *vers.add(r);
+                        let v = vers_s[r];
                         if !sift_pg_w5a_vis_inserted_cached(xc.cast(), v[0], v[1]) {
                             unseen += 1;
                         }
@@ -604,11 +617,13 @@ unsafe fn overlay_open_inner(
                 }
             }
         }
+        let read_slab_s = sift_pg_base::guard::opt_slice(read_slab, mr_n);
+        let px_part_s = sift_pg_base::guard::opt_slice(px_part, mr_n);
         for k in 0..mr_n {
             if !aok {
                 break;
             }
-            if !*read_slab.add(k) {
+            if !read_slab_s[k] {
                 continue;
             }
             aok = sift_f2s_added_slab_cached(
@@ -616,7 +631,7 @@ unsafe fn overlay_open_inner(
                 p_ptr,
                 mr.entries.add(k),
                 p.tails.add(k),
-                *px_part.add(k),
+                px_part_s[k],
                 p_cx,
                 &mut rows,
                 cap,

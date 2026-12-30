@@ -712,8 +712,10 @@ pub(super) unsafe fn open_merge_readers(
         mr.readers = alloc_zero(size_of::<CHandoffReader>() * n).cast();
         mr.metas = alloc_zero(size_of::<SiftScopeMetaC>() * n).cast();
         mr.src = alloc_zero(size_of::<SiftScopeMergeSrcC>() * n).cast();
+        let out_len_s = sift_pg_base::guard::opt_slice(out_len, (np) as usize);
+        let src_s = sift_pg_base::guard::opt_slice_mut(mr.src, (np) as usize);
         for who in 0..np {
-            let (len, r) = (*out_len.add(who as usize), mr.readers.add(who as usize));
+            let (len, r) = (out_len_s[who as usize], mr.readers.add(who as usize));
             handoff_open(sh, who, MODE_BUILD, len, r);
             let sec = SiftScopeSectionC {
                 p: ptr::null(),
@@ -726,7 +728,7 @@ pub(super) unsafe fn open_merge_readers(
             let _ = sift_scope_meta_open_range(meta, &sec, 0);
             let mut src = SiftScopeMergeSrcC::default();
             src.meta = meta;
-            *mr.src.add(who as usize) = src;
+            src_s[who as usize] = src;
         }
     }
 }

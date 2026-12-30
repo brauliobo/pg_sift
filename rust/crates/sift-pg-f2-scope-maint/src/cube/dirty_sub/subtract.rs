@@ -164,8 +164,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             return Ok(());
         }
         let mut l2: SiftKeySubStateC = FromZeros::new_zeroed();
-        let mut lok = false;
-        sift_rs_f2a_scope_load_l2_state(old, pr.old, ord, &raw mut l2, &mut lok)?;
+        let lok = sift_rs_f2a_scope_load_l2_state(old, pr.old, ord, &raw mut l2)?;
         if !lok {
             return Ok(());
         }
@@ -245,16 +244,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
             }
         };
         let run_res = (|| -> Result<(), SiftError> {
+            let dirty_node_s =
+                sift_pg_base::guard::opt_slice_mut(pr.dirty_node, (l1_count) as usize);
             for i in 0..l1_count {
                 if !exact {
                     break;
                 }
-                let all_dirty = *pr.dirty_node.add(i as usize);
-                let mask = if !pr.dirty_refs.is_null() {
-                    *pr.dirty_refs.add(i as usize)
-                } else {
-                    0
-                };
+                let (all_dirty, mask) = pr.node_dirt(i);
                 if !all_dirty && mask == 0 {
                     continue;
                 }
@@ -359,7 +355,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                             }
                         }
                         if exact {
-                            *pr.dirty_node.add(i as usize) = true;
+                            dirty_node_s[i as usize] = true;
                             *pr.dirty_refs.add(i as usize) = 0;
                         }
                     }
@@ -387,22 +383,26 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                 }
             }
             if exact && losses.time_all && !widened.is_empty() {
+                let patched_s = sift_pg_base::guard::opt_slice_mut(patched, (l1_count) as usize);
+                let dirty_refs_s =
+                    sift_pg_base::guard::opt_slice_mut(pr.dirty_refs, (l1_count) as usize);
+                let dirty_node_s =
+                    sift_pg_base::guard::opt_slice_mut(pr.dirty_node, (l1_count) as usize);
                 for i in 0..l1_count {
                     if !exact {
                         break;
                     }
-                    let has_blk =
-                        widened[i as usize] && !(*patched.add(i as usize)).block.is_null();
+                    let has_blk = widened[i as usize] && !patched_s[i as usize].block.is_null();
                     if !has_blk {
                         continue;
                     }
                     let mut node = SiftScopeL1NodeC::default();
                     sift_f2a_scope_node_at(old, l1_first + i, &mut node)?;
                     let mask = {
-                        let pi = &mut *patched.add(i as usize);
+                        let pi = &mut patched_s[i as usize];
                         pfree(pi.block.cast_mut());
                         *pi = sift_pg_base::zero::FromZeros::new_zeroed();
-                        *pr.dirty_refs.add(i as usize)
+                        dirty_refs_s[i as usize]
                     };
                     let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
                     let mut nr = 0u32;
@@ -432,8 +432,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
                         }
                     }
                     if exact {
-                        *pr.dirty_node.add(i as usize) = true;
-                        *pr.dirty_refs.add(i as usize) = 0;
+                        dirty_node_s[i as usize] = true;
+                        dirty_refs_s[i as usize] = 0;
                     }
                 }
             }
@@ -491,8 +491,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_subtract_key(
         } else {
             sift_scope_sub_state_free(l2);
             if !patched.is_null() {
+                let patched_s = sift_pg_base::guard::opt_slice(patched, l1_count as usize);
                 for i in 0..(l1_count as usize) {
-                    let blk = (*patched.add(i)).block;
+                    let blk = patched_s[i].block;
                     if !blk.is_null() {
                         pfree(blk.cast_mut());
                     }

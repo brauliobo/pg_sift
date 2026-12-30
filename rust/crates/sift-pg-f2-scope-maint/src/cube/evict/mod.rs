@@ -253,8 +253,9 @@ fn ring_bytes(v: &SiftBuildViewC, k: &KeyAccC) -> usize {
     unsafe {
         let nrings = (*v.nrings) as usize;
         let mut n = nrings * size_of::<SiftTopKHeapC>();
+        let ring_s = sift_pg_base::guard::opt_slice(k.ring, nrings);
         for q in 0..nrings {
-            let cap = (*k.ring.add(q)).cap as usize;
+            let cap = ring_s[q].cap as usize;
             n += cap * size_of::<SiftScopeNewestC>();
         }
         n += (k.mmap.cap as usize) * size_of::<SiftMonthMapEntryC>()
@@ -277,7 +278,10 @@ unsafe fn excl_l2m_bytes(e: *const KeyExclAccC) -> usize {
     if e.is_null() {
         return 0;
     }
-    unsafe { sift_smonth_bytes(&(*e).months) + sift_sday_bytes(&(*e).days) }
+    unsafe {
+        let e = &*e;
+        sift_smonth_bytes(&e.months) + sift_sday_bytes(&e.days)
+    }
 }
 unsafe fn excl_acc_bytes(e: *const KeyExclAccC) -> usize {
     unsafe { excl_base_bytes(e) + excl_l2m_bytes(e) }

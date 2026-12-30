@@ -56,11 +56,11 @@ pub(crate) unsafe fn sift_host_test_list_emit_cell(
         let mut v = [0u64; 7];
         let n = [n0, false, !has_meas, !has_bins, false, false, n1];
         if !n0 {
-            let t = sift_pdl_pg_test_text(i64::from(l0), p0.cast_mut().cast())?;
+            let t = sift_pdl_pg_test_text(i64::from(l0), p0.cast())?;
             v[0] = t;
         }
         if !n1 {
-            let t = sift_pdl_pg_test_text(i64::from(l1), p1.cast_mut().cast())?;
+            let t = sift_pdl_pg_test_text(i64::from(l1), p1.cast())?;
             v[6] = t;
         }
         v[1] = fact_cnt as u64;

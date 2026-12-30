@@ -262,21 +262,15 @@ pub(crate) unsafe fn sift_rs_preagg_build_dict_remap(
     old_d: &SiftDictEnc,
     new_d: &SiftDictEnc,
     remap_out: *mut u32,
-    out_ok: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (ov, nv) = (borrow_one_dict(old_d), borrow_one_dict(new_d));
-        let res = build_dict_remap(&ov, &nv);
-
-        if let Some(rm) = res {
-            if !rm.is_empty() {
-                opt_slice_mut(remap_out, rm.len()).copy_from_slice(&rm);
-            }
-            *out_ok = true;
-        } else {
-            *out_ok = false;
+        let Some(rm) = build_dict_remap(&ov, &nv) else {
+            return Ok(false);
+        };
+        if !rm.is_empty() {
+            opt_slice_mut(remap_out, rm.len()).copy_from_slice(&rm);
         }
-
-        Ok(())
+        Ok(true)
     }
 }

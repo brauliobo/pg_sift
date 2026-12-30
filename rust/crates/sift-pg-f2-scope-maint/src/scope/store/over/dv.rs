@@ -433,9 +433,8 @@ fn gone_one(
         let cacheable = sift_f2b_hook_gone_cacheable(p);
         if cacheable {
             let mut what = 0i32;
-            let mut hit = false;
-            crate::scope::store::over::probe_cache::sift_rs_f2b_gone_cache_get(
-                p, scope_key, span, out, &mut what, &mut hit,
+            let hit = crate::scope::store::over::probe_cache::sift_rs_f2b_gone_cache_get(
+                p, scope_key, span, out, &mut what,
             )?;
             if hit {
                 return Ok(what);
@@ -489,9 +488,7 @@ pub fn sift_rs_f2b_gone_cube(
     scope_key: i64,
     month: i32,
     out: *mut c_void,
-    what_out: &mut i32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<i32, sift_host::SiftError> {
     let what = gone_one(arg, scope_key, span_month(month), SIFT_GONE_MANY, out)?;
-    *what_out = what;
-    Ok(())
+    Ok(what)
 }

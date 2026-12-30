@@ -130,12 +130,13 @@ pub(super) unsafe fn delta_park(
         }
         let prev = PARKED.with(|p| p.get());
         if !prev.is_null() {
+            let prev = &mut *prev;
             {
-                if !(*prev).ckpt.cx.is_null() {
-                    sift_f2s_checkpoint_diff_free((&raw mut (*prev).ckpt).cast());
+                if !prev.ckpt.cx.is_null() {
+                    sift_f2s_checkpoint_diff_free((&raw mut prev.ckpt).cast());
                 }
                 let _eb = SiftErrBuf::default();
-                sift_pg_base::pg::mcxt::pg_mcxt_delete(((*prev).cx).cast());
+                sift_pg_base::pg::mcxt::pg_mcxt_delete((prev.cx).cast());
             }
         }
         let mg = meta_part_gen(&*m);

@@ -44,23 +44,24 @@ pub unsafe extern "C" fn sift_preagg_v2_begin(
     unsafe {
         let b = host_alloc_array::<CPreaggBuild>(1, true);
         let cur_cx = sift_f2c_current_mem_ctx().cast::<u8>();
-        (*b).own.slack = SIFT_PAG_BUDGET_SLACK;
-        (*b).budget = if !budget.is_null() {
+        let b_ref = &mut *b;
+        b_ref.own.slack = SIFT_PAG_BUDGET_SLACK;
+        b_ref.budget = if !budget.is_null() {
             budget
         } else {
-            &raw mut (*b).own
+            &raw mut b_ref.own
         };
-        (*b).cx = cur_cx.cast();
-        (*b).gcx =
+        b_ref.cx = cur_cx.cast();
+        b_ref.gcx =
             sift_mem_allocset_create(cur_cx.cast(), c"sift preagg v2 granule".as_ptr()).cast();
-        (*b).plan = *plan;
-        (*b).ng = ngranules;
-        sift_part_buf_reserve(&raw mut (*b).dist, 1024);
-        (*b).flags = compute_plan_flags(&*plan);
+        b_ref.plan = *plan;
+        b_ref.ng = ngranules;
+        sift_part_buf_reserve(&raw mut b_ref.dist, 1024);
+        b_ref.flags = compute_plan_flags(&*plan);
         let nc = ((*plan).ncubes.max(0) as usize)
-            .min((*b).first.len())
-            .min((*b).cells.len());
-        for (first_slot, cell_slot) in (*b).first.iter_mut().zip((*b).cells.iter_mut()).take(nc) {
+            .min(b_ref.first.len())
+            .min(b_ref.cells.len());
+        for (first_slot, cell_slot) in b_ref.first.iter_mut().zip(b_ref.cells.iter_mut()).take(nc) {
             *first_slot =
                 host_alloc_bytes(((ngranules as usize) + 1) * size_of::<u32>(), true).cast::<u32>();
             sift_part_buf_reserve(ptr::from_mut(cell_slot), 1024);
@@ -147,19 +148,20 @@ pub(crate) unsafe fn sift_preagg_stream_begin(
     unsafe {
         let s = host_alloc_array::<CPreaggStream>(1, true);
         let cur_cx = sift_f2c_current_mem_ctx().cast::<u8>();
-        (*s).plan = *plan;
-        (*s).budget = budget;
-        (*s).opener = if (*budget).cap != 0 {
+        let s_ref = &mut *s;
+        s_ref.plan = *plan;
+        s_ref.budget = budget;
+        s_ref.opener = if (*budget).cap != 0 {
             runs
         } else {
             ptr::null()
         };
-        (*s).cx = cur_cx.cast();
-        (*s).run_cx =
+        s_ref.cx = cur_cx.cast();
+        s_ref.run_cx =
             sift_mem_allocset_create(cur_cx.cast(), c"sift preagg stream run".as_ptr()).cast();
-        (*s).flags = compute_plan_flags(&*plan);
+        s_ref.flags = compute_plan_flags(&*plan);
         pg_global::result(|| {
-            sift_rs_preagg_stream_new(plan, sift_nan_next.as_ptr(), &raw mut (*s).rs)
+            sift_rs_preagg_stream_new(plan, sift_nan_next.as_ptr(), &raw mut s_ref.rs)
         });
         (*s).reset_cb = PgMcxtCallback {
             func: Some(stream_free_cb),
@@ -211,24 +213,25 @@ unsafe fn stream_section(
         let b = sift_preagg_v2_begin(&raw const sr.plan, 1, sr.budget);
         let mut ncells = [0u32; SIFT_PREAGG_MAX_CUBES];
         let mut max_groups = 0u64;
-        (*b).member_rows = sr.member_rows;
+        let b_ref = &mut *b;
+        b_ref.member_rows = sr.member_rows;
         pg_global::result(|| {
             sift_rs_preagg_stream_emit_run(
                 sr.rs.cast(),
                 sr.plan.ncubes,
                 sr.budget,
-                (*b).cells.as_mut_ptr(),
-                &raw mut (*b).dist,
+                b_ref.cells.as_mut_ptr(),
+                &raw mut b_ref.dist,
                 ncells.as_mut_ptr(),
-                (*b).cube_flags.as_mut_ptr(),
+                b_ref.cube_flags.as_mut_ptr(),
                 sr.cube_elems.as_mut_ptr(),
                 reset_after,
             )
         });
         let nc = sr.plan.ncubes.max(0) as usize;
         for k in 0..nc {
-            *(*b).first[k].add(1) = ncells[k];
-            (*b).cube_elems[k] = sr.cube_elems[k];
+            *b_ref.first[k].add(1) = ncells[k];
+            b_ref.cube_elems[k] = sr.cube_elems[k];
             if u64::from(ncells[k]) > max_groups {
                 max_groups = u64::from(ncells[k]);
             }
@@ -342,7 +345,10 @@ pub(crate) unsafe fn sift_preagg_stream_add(
             }
         }
         if ok {
-            pg_global::result(|| sift_rs_preagg_stream_end_granule(sr.rs.cast(), &mut ok));
+            pg_global::result(|| {
+                ok = sift_rs_preagg_stream_end_granule(sr.rs.cast())?;
+                Ok(())
+            });
         }
         ok
     }
@@ -448,18 +454,19 @@ pub(crate) unsafe fn sift_preagg_images_begin(
             *active.add(nactive as usize) = bit;
             nactive += 1;
         }
-        (*images).cx = cx.cast();
-        (*images).ncols = ncols;
-        (*images).provisional = host_alloc_array::<SiftDictEnc>(ncap, true);
+        let images_ref = &mut *images;
+        images_ref.cx = cx.cast();
+        images_ref.ncols = ncols;
+        images_ref.provisional = host_alloc_array::<SiftDictEnc>(ncap, true);
         for i in 0..(nactive.max(0) as usize) {
             let c = *active.add(i) as usize;
-            *dicts.add(c) = (*images).provisional.add(c);
+            *dicts.add(c) = images_ref.provisional.add(c);
         }
         pg_global::result(|| {
             sift_rs_preagg_images_new(
                 ncols,
                 opt_slice(active, nactive.max(0) as usize),
-                &raw mut (*images).rs,
+                &raw mut images_ref.rs,
             )
         });
         sift_host_free(active);
@@ -481,14 +488,15 @@ pub(crate) unsafe fn sift_preagg_image_intern(
 ) -> bool {
     let mut ok = false;
     unsafe {
+        let images = &*images;
         pg_global::result(|| {
             sift_rs_preagg_image_intern(
-                (*images).rs.cast(),
+                images.rs.cast(),
                 leaf,
                 bytes,
                 len,
                 code_out,
-                &raw mut (*(*images).provisional.add(leaf as usize)).n,
+                &raw mut (*images.provisional.add(leaf as usize)).n,
                 &mut ok,
             )
         });
@@ -505,13 +513,14 @@ pub(crate) unsafe fn sift_preagg_image_add_dict(
         return true;
     }
     unsafe {
-        for i in 0..(*src).n {
+        let src = &*src;
+        for i in 0..src.n {
             let mut code = 0u32;
             if !sift_preagg_image_intern(
                 images,
                 leaf,
-                *(*src).p.add(i as usize),
-                *(*src).len.add(i as usize),
+                *src.p.add(i as usize),
+                *src.len.add(i as usize),
                 &mut code,
             ) {
                 return false;
@@ -575,15 +584,16 @@ pub(crate) unsafe fn sift_preagg_images_finish(
     dicts: *mut *const SiftDictEnc,
 ) -> bool {
     unsafe {
+        let images = &*images;
         for c in sift_pg_base::pg::ast::bms_iter(leaves.cast()) {
-            let prov_n = (*(*images).provisional.add(c as usize)).n;
+            let prov_n = (*images.provisional.add(c as usize)).n;
             if prov_n > 0 {
                 sift_stat_add(SIFT_STAT_PREAGG_DICT_SORT_VALUES, i64::from(prov_n));
             }
             let mut ok = false;
             pg_global::result(|| {
                 sift_rs_preagg_image_finish_leaf(
-                    (*images).rs.cast(),
+                    images.rs.cast(),
                     c,
                     dicts.add(c as usize),
                     &mut ok,
@@ -614,16 +624,17 @@ pub(crate) unsafe fn sift_preagg_remap_prior_image_key(
         if pd.is_null() {
             return false;
         }
+        let pd = &*pd;
         let old_code = (*key) as u32;
-        if old_code >= (*pd).n {
+        if old_code >= pd.n {
             return false;
         }
         let mut new_code = 0u32;
         if !sift_preagg_image_intern(
             ctx.images.cast(),
             leaf,
-            *(*pd).p.add(old_code as usize),
-            *(*pd).len.add(old_code as usize),
+            *pd.p.add(old_code as usize),
+            *pd.len.add(old_code as usize),
             &mut new_code,
         ) {
             return false;

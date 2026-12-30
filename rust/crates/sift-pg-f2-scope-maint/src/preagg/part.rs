@@ -237,8 +237,10 @@ pub(crate) unsafe fn preagg_patch_points(
         return true;
     }
     unsafe {
+        let rows_s = sift_pg_base::guard::opt_slice(rows, usize::from(n));
+        let nulls_s = sift_pg_base::guard::opt_slice_mut(nulls, usize::from(n));
         for i in 0..usize::from(n) {
-            let p = sift_col_delta_find_row(gm.cast(), (leaf + 1) as i16, *rows.add(i));
+            let p = sift_col_delta_find_row(gm.cast(), (leaf + 1) as i16, rows_s[i]);
             if p.is_null() {
                 continue;
             }
@@ -263,7 +265,7 @@ pub(crate) unsafe fn preagg_patch_points(
                     }
                 };
             } else {
-                *nulls.add(i) = isnull;
+                nulls_s[i] = isnull;
                 if u32::from(want) == SIFT_CELL_INT {
                     core::ptr::write_unaligned(
                         vals.cast::<i64>().add(i),

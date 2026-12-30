@@ -153,8 +153,9 @@ fn em_out_part_slot(eo: &mut EmOutC, part_id: u64) -> u32 {
         {
             return cached;
         }
+        let part_ids_s = sift_pg_base::guard::opt_slice(eo.part_ids, (eo.npart_ids) as usize);
         for i in 0..eo.npart_ids {
-            if *eo.part_ids.add(i as usize) == part_id {
+            if part_ids_s[i as usize] == part_id {
                 let slot = i + 1;
                 eo.pad0 = slot;
                 return slot;
@@ -326,26 +327,22 @@ pub unsafe fn sift_rs_f2a_em_open_sec_hdr(
 }
 pub unsafe fn sift_rs_f2a_em_has_parts(
     sec: *const SiftScopeSectionC,
-    has_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (mut hdr, mut ok) = (SiftScopeEntityMonthHeaderC::default(), false);
         sift_rs_f2a_em_open_sec_hdr(sec, &mut hdr, &mut ok)?;
-        *has_out = ok && hdr.npart_ids > 0;
-        Ok(())
+        Ok(ok && hdr.npart_ids > 0)
     }
 }
 pub unsafe fn sift_rs_f2a_em_has_unowned(
     sec: *const SiftScopeSectionC,
-    has_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        *has_out = false;
         let mut hdr = SiftScopeEntityMonthHeaderC::default();
         let mut ok = false;
         let st = sift_rs_f2a_em_open_sec_hdr(sec, &mut hdr, &mut ok);
         if !st.is_ok() || !ok || hdr.npart_ids == 0 {
-            return st;
+            return st.map(|()| false);
         }
         let mut buf = [SiftScopeEntityMonthEntryC::default(); 64];
         let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
@@ -361,11 +358,10 @@ pub unsafe fn sift_rs_f2a_em_has_unowned(
                 )?;
             }
             if buf[off].part_slot == 0 {
-                *has_out = true;
-                return Ok(());
+                return Ok(true);
             }
         }
-        Ok(())
+        Ok(false)
     }
 }
 pub unsafe fn sift_rs_f2a_em_nentries(
@@ -511,8 +507,10 @@ pub(crate) unsafe fn em_clear_leaf_top2(acc: *mut SiftScopeCubeAccC) {
         if acc.is_null() || (*acc).leaf.is_null() {
             return;
         }
-        for m in 0..usize::from((*acc).shape.nmeas) {
-            let l = &mut *(*acc).leaf.add(m);
+        let acc = &*acc;
+        let leaf_s = sift_pg_base::guard::opt_slice_mut(acc.leaf, usize::from(acc.shape.nmeas));
+        for m in 0..usize::from(acc.shape.nmeas) {
+            let l = &mut leaf_s[m];
             l.min2_pack = 0;
             l.max2_pack = 0;
         }

@@ -147,8 +147,10 @@ pub unsafe extern "C" fn sift_proj_part_spec(
             .cast::<*mut u16>()
             .write(sort_ptr);
         let flags_arr = base.add(PARTSPEC_OFF_SORT_FLAGS);
+        let sort_ptr_s = sift_pg_base::guard::opt_slice_mut(sort_ptr, spec.nkeys.max(0) as usize);
+        let flags_arr_s = sift_pg_base::guard::opt_slice_mut(flags_arr, spec.nkeys.max(0) as usize);
         for i in 0..(spec.nkeys.max(0) as usize) {
-            *sort_ptr.add(i) = i as u16;
+            sort_ptr_s[i] = i as u16;
             let mut f = 0u8;
             if spec.key[i].desc {
                 f |= SIFT_KEY_DESC as u8;
@@ -156,7 +158,7 @@ pub unsafe extern "C" fn sift_proj_part_spec(
             if spec.key[i].nulls_first {
                 f |= SIFT_KEY_NULLS_FIRST as u8;
             }
-            *flags_arr.add(i) = f;
+            flags_arr_s[i] = f;
         }
     }
 }

@@ -12,7 +12,7 @@ pub unsafe extern "C" fn sift_derived_identity(
     unsafe {
         pg_call_val(|| {
             let ops = derived_ops_rs(index.cast())?;
-            let sh = sift_pdl_pg_describe_columns(index.cast(), ops.cast_mut().cast())?;
+            let sh = sift_pdl_pg_describe_columns(index.cast(), ops.cast())?;
             let mut h = SiftDerivedLinkHeader {
                 spec_hash: sh as u32,
                 link_mode: PDL_DERIVED_PART_1TO1,
@@ -25,11 +25,12 @@ pub unsafe extern "C" fn sift_derived_identity(
             {
                 h.link_mode = PDL_DERIVED_GRANULE_LINKS;
             }
-            let brel = (*base).rel;
+            let base = &*base;
+            let brel = base.rel;
             if !brel.is_null() {
                 h.base_relnumber = sift_pdl_rel_number(brel.cast());
                 h.base_spc_oid = sift_pdl_tablespace(brel.cast());
-                h.base_schema_hash = sift_pdl_schema_hash((*base).store.cast());
+                h.base_schema_hash = sift_pdl_schema_hash(base.store.cast());
             }
             Ok(h)
         })

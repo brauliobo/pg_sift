@@ -18,8 +18,8 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
         if spec.is_null() || pag_sec.is_null() || pag_len < size_of::<SiftPreaggSecHdr>() as u64 {
             return ptr::null_mut();
         }
-        let cspec = spec;
-        if (*cspec).ncond_streams == 0 {
+        let cspec = &*spec;
+        if cspec.ncond_streams == 0 {
             return ptr::null_mut();
         }
         let raw = pag_sec.cast::<u8>();
@@ -50,14 +50,14 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
             );
         }
         let cb = sift_preagg_cond_build_begin(
-            &(*cspec).plan as *const crate::preagg::plan::SiftPreaggPlan,
-            (*cspec).cond_streams.as_ptr().cast(),
-            (*cspec).ncond_streams,
+            &cspec.plan as *const crate::preagg::plan::SiftPreaggPlan,
+            cspec.cond_streams.as_ptr().cast(),
+            cspec.ncond_streams,
             if by_granule { ng } else { 1 },
         );
-        let ncols = (*cspec).plan.ncols;
+        let ncols = cspec.plan.ncols;
         let want = host_alloc_bytes(ncols.max(1) as usize, true).cast::<bool>();
-        for lf in sift_pg_base::pg::ast::bms_iter((*cspec).input_leaves.cast()) {
+        for lf in sift_pg_base::pg::ast::bms_iter(cspec.input_leaves.cast()) {
             *want.add(lf as usize) = true;
         }
         let phys_want = sift_preagg_physical_columns(input, want);
@@ -163,31 +163,31 @@ pub(crate) unsafe fn sift_preagg_f24_append_sections(
         if sift_format_write_ceiling < c_int::from(SIFT_F2_FMT_2_4) {
             return;
         }
-        let cspec = spec;
+        let cspec = &*spec;
         if sift_format_version < c_int::from(SIFT_F2_FMT_2_4)
-            && (*cspec).plan.ncubes <= 1
-            && (*cspec).ncond_streams == 0
+            && cspec.plan.ncubes <= 1
+            && cspec.ncond_streams == 0
         {
             return;
         }
         let mut dict_domains = 0u16;
         if (link_flags & SIFT_DERIVED_BASE_DICT_REF) != 0 {
             dict_domains |= SIFT_CFAM_DICT_BASE_REF;
-        } else if !(*cspec).dict_leaves.is_null() {
+        } else if !cspec.dict_leaves.is_null() {
             dict_domains |= SIFT_CFAM_DICT_OWN;
         }
-        if !(*cspec).image_leaves.is_null() {
+        if !cspec.image_leaves.is_null() {
             dict_domains |= SIFT_CFAM_DICT_IMAGE32;
         }
-        let pred_hash = sift_preagg_family_predicate_hash((*cspec).predicate);
+        let pred_hash = sift_preagg_family_predicate_hash(cspec.predicate);
         let mut fm_len = 0u64;
         let fm_data = sift_preagg_family_meta_serialize(
             pag_sec.data.cast(),
             pag_sec.len,
-            (*cspec).granularity as u8,
+            cspec.granularity as u8,
             dict_domains,
             pred_hash,
-            (*cspec).ncond_streams as u16,
+            cspec.ncond_streams as u16,
             cube_elems,
             member_rows,
             &mut fm_len,
@@ -203,7 +203,7 @@ pub(crate) unsafe fn sift_preagg_f24_append_sections(
             };
             *nsections += 1;
         }
-        if (*cspec).ncond_streams > 0
+        if cspec.ncond_streams > 0
             && !input.is_null()
             && !dir.is_null()
             && *nsections < max_sections
@@ -218,7 +218,7 @@ pub(crate) unsafe fn sift_preagg_f24_append_sections(
                 pag_sec.len,
                 first_gran,
                 ng,
-                (*cspec).granularity == SIFT_PREAGG_GRANULE as i32,
+                cspec.granularity == SIFT_PREAGG_GRANULE as i32,
                 &mut cs_len,
             );
             if !cs_data.is_null() {
@@ -268,7 +268,8 @@ pub unsafe extern "C" fn sift_preagg_cond_open(
             return ptr::null_mut();
         }
         let cp = host_alloc_array::<SiftPreaggCondPart>(1, true);
-        (*cp).hdr = hdr;
+        let cp_ref = &mut *cp;
+        cp_ref.hdr = hdr;
         let raw_u8 = raw.cast::<u8>();
         if hdr.nstreams > 0 {
             let st = host_alloc_bytes(s_bytes, false).cast::<SiftPreaggCondStreamDesc>();
@@ -277,7 +278,7 @@ pub unsafe extern "C" fn sift_preagg_cond_open(
                 st.cast(),
                 s_bytes,
             );
-            (*cp).streams = st;
+            cp_ref.streams = st;
         }
         if hdr.nentries > 0 {
             let en = host_alloc_bytes(e_bytes, false).cast::<SiftPreaggCondEntry>();
@@ -286,7 +287,7 @@ pub unsafe extern "C" fn sift_preagg_cond_open(
                 en.cast(),
                 e_bytes,
             );
-            (*cp).entries = en;
+            cp_ref.entries = en;
         }
         sift_host_free(raw);
         cp

@@ -195,19 +195,20 @@ pub(super) fn entity_open_index(
     }
     let mut blocked = false;
     if !idx.is_null()
-        && sift_pdl_btree_usable(idx, snap) != 0
+        && sift_pdl_btree_usable(idx.cast(), snap) != 0
         && entity_btree_matches(r, idx.cast(), ty)?
     {
         *result = idx;
         return Ok(true);
     }
     if !idx.is_null() {
-        if sift_pdl_xmin_pending(idx, snap) != 0 && entity_btree_matches(r, idx.cast(), ty)? {
+        if sift_pdl_xmin_pending(idx.cast(), snap) != 0 && entity_btree_matches(r, idx.cast(), ty)?
+        {
             blocked = true;
         }
-        sift_pdl_pg_index_close(idx, PDL_ACCESS_SHARE_LOCK)?;
+        sift_pdl_pg_index_close(idx.cast(), PDL_ACCESS_SHARE_LOCK)?;
     }
-    let il = sift_pdl_pg_relation_get_index_list(r.heap[0])?;
+    let il = sift_pdl_pg_relation_get_index_list(r.heap[0].cast())?;
     let oids = il;
     for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid(oids.cast()) } {
         if oid == r.unique {
@@ -219,17 +220,19 @@ pub(super) fn entity_open_index(
             continue;
         }
         if !idx2.is_null()
-            && sift_pdl_btree_usable(idx2, snap) != 0
+            && sift_pdl_btree_usable(idx2.cast(), snap) != 0
             && entity_btree_matches(r, idx2.cast(), ty)?
         {
             *result = idx2;
             break;
         }
         if !idx2.is_null() {
-            if sift_pdl_xmin_pending(idx2, snap) != 0 && entity_btree_matches(r, idx2.cast(), ty)? {
+            if sift_pdl_xmin_pending(idx2.cast(), snap) != 0
+                && entity_btree_matches(r, idx2.cast(), ty)?
+            {
                 blocked = true;
             }
-            sift_pdl_pg_index_close(idx2, PDL_ACCESS_SHARE_LOCK)?;
+            sift_pdl_pg_index_close(idx2.cast(), PDL_ACCESS_SHARE_LOCK)?;
         }
     }
     list_free_pg(oids.cast())?;
@@ -245,16 +248,16 @@ pub(super) fn scan_entity_fallback(c: *mut CDerivedListCache) -> Result<bool, Si
     let pk_type = unsafe { core::ptr::read_unaligned(ptrs[1].cast::<u32>()) };
     let hc = sift_pdl_pg_hash_create(
         256,
-        c"sift derived entity fallback".as_ptr().cast_mut().cast(),
+        c"sift derived entity fallback".as_ptr().cast(),
         unsafe { (*c).cx.cast() },
         size_of::<i64>() as u64,
         size_of::<EntityFullEntry>() as u64,
     )?;
     let entity_full = hc;
     unsafe { *ptrs[3].cast::<*mut c_void>() = entity_full };
-    let bs = sift_pdl_pg_table_beginscan(heap, unsafe { (*c).snap.cast() })?;
+    let bs = sift_pdl_pg_table_beginscan(heap.cast(), unsafe { (*c).snap.cast() })?;
     let scan = bs;
-    let sl = sift_pdl_pg_table_slot_create(heap, core::ptr::null_mut())?;
+    let sl = sift_pdl_pg_table_slot_create(heap.cast(), core::ptr::null_mut())?;
     let slot = sl;
     let mut ok = true;
     loop {
@@ -275,7 +278,7 @@ pub(super) fn scan_entity_fallback(c: *mut CDerivedListCache) -> Result<bool, Si
             break;
         }
         let key = entity_pk_i64(pk_type, pk_val);
-        let hs = sift_pdl_pg_hash_search(1, entity_full, (&raw const key).cast_mut().cast())?;
+        let hs = sift_pdl_pg_hash_search(1, entity_full, (&raw const key).cast())?;
         if hs.1 != 0 {
             ok = false;
             break;
@@ -318,13 +321,14 @@ pub(super) fn entity_ensure_scan(
         const _: () = assert!(core::mem::offset_of!(CacheScanInit, init) == 504);
         let init_flag = &raw mut (*c.cast::<CacheScanInit>()).init;
         if !(*init_flag) {
+            let c_ref = &*c;
             let _ = sift_pdl_pg_ixscan_init2(
                 i64::from(r.entity_pk),
                 i64::from(r.entity_attr),
                 scan_ptr,
                 r.heap[0],
-                (*c).entity_idx.cast(),
-                (*c).snap.cast(),
+                c_ref.entity_idx.cast(),
+                c_ref.snap.cast(),
             )?;
             *init_flag = true;
         }
@@ -338,28 +342,29 @@ pub(super) fn derived_header(
     let mut h = <CPdlDerivedListHdr as sift_pg_base::zero::FromZeros>::new_zeroed();
     let hp = &raw mut h;
     unsafe {
-        (*hp).magic = SIFT_DERIVED_MAGIC;
-        (*hp).version = SIFT_DERIVED_VERSION as u16;
-        (*hp).entity_relid = rel_oid(r.heap[0].cast());
-        (*hp).entity_jrnl_oid = rel_oid(r.journal[0].cast());
-        (*hp).entity_rel_loc = rel_loc(r.heap[0].cast());
-        (*hp).entity_jrnl_loc = rel_loc(r.journal[0].cast());
-        (*hp).entity_stamp = *(view.stamps_raw.as_ptr().add(16).cast::<SiftConnStamp>());
-        (*hp).lookup_relid = rel_oid(r.heap[1].cast());
-        (*hp).lookup_jrnl_oid = rel_oid(r.journal[1].cast());
-        (*hp).lookup_rel_loc = rel_loc(r.heap[1].cast());
-        (*hp).lookup_jrnl_loc = rel_loc(r.journal[1].cast());
-        (*hp).lookup_stamp = *(view.stamps_raw.as_ptr().add(32).cast::<SiftConnStamp>());
-        (*hp).fk_leaf = r.fk as i16;
-        (*hp).list_group1 = (r.group + 1) as i16;
-        (*hp).bypass_leaf = r.bypass as i16;
-        (*hp).n_out = if r.out[1] != 0 { 2 } else { 1 };
-        (*hp).raw_key_leaf = [r.raw[0] as i16, r.raw[1] as i16];
-        (*hp).out_attnum = r.out;
-        (*hp).entity_pk_attnum = r.entity_pk;
-        (*hp).entity_attr_attnum = r.entity_attr;
-        (*hp).lk_attr_attnum = r.lk_attr;
-        (*hp).lk_key_attnum = r.key;
+        let hp = &mut *hp;
+        hp.magic = SIFT_DERIVED_MAGIC;
+        hp.version = SIFT_DERIVED_VERSION as u16;
+        hp.entity_relid = rel_oid(r.heap[0].cast());
+        hp.entity_jrnl_oid = rel_oid(r.journal[0].cast());
+        hp.entity_rel_loc = rel_loc(r.heap[0].cast());
+        hp.entity_jrnl_loc = rel_loc(r.journal[0].cast());
+        hp.entity_stamp = *(view.stamps_raw.as_ptr().add(16).cast::<SiftConnStamp>());
+        hp.lookup_relid = rel_oid(r.heap[1].cast());
+        hp.lookup_jrnl_oid = rel_oid(r.journal[1].cast());
+        hp.lookup_rel_loc = rel_loc(r.heap[1].cast());
+        hp.lookup_jrnl_loc = rel_loc(r.journal[1].cast());
+        hp.lookup_stamp = *(view.stamps_raw.as_ptr().add(32).cast::<SiftConnStamp>());
+        hp.fk_leaf = r.fk as i16;
+        hp.list_group1 = (r.group + 1) as i16;
+        hp.bypass_leaf = r.bypass as i16;
+        hp.n_out = if r.out[1] != 0 { 2 } else { 1 };
+        hp.raw_key_leaf = [r.raw[0] as i16, r.raw[1] as i16];
+        hp.out_attnum = r.out;
+        hp.entity_pk_attnum = r.entity_pk;
+        hp.entity_attr_attnum = r.entity_attr;
+        hp.lk_attr_attnum = r.lk_attr;
+        hp.lk_key_attnum = r.key;
     }
     h
 }
@@ -482,7 +487,7 @@ pub(super) fn unchanged_rel(
         && rls == 0
         && list_lookup_journal_rs(journal.cast(), heap_oid)?;
     if ok && !stamp.is_null() {
-        let unc = sift_pdl_pg_jrnl_unchanged(heap, journal, stamp.cast_mut().cast(), snap)?;
+        let unc = sift_pdl_pg_jrnl_unchanged(heap, journal, stamp.cast(), snap)?;
         if unc == 0 {
             let mask = if !lookup_dlp.is_null() {
                 let dlp = unsafe { &*lookup_dlp };
@@ -496,13 +501,7 @@ pub(super) fn unchanged_rel(
             } else {
                 attrs
             };
-            let unaf = sift_pdl_pg_f2_journal_unaffected(
-                heap,
-                journal,
-                stamp.cast_mut().cast(),
-                snap,
-                mask,
-            )?;
+            let unaf = sift_pdl_pg_f2_journal_unaffected(heap, journal, stamp.cast(), snap, mask)?;
             ok = unaf != 0;
         }
     }

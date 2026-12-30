@@ -328,11 +328,12 @@ fn put_planned_chunk(
             )?;
             #[cfg(feature = "testing")]
             {
-                let st = crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats.as_ptr();
+                let st = &mut *crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats
+                    .as_ptr();
                 if add_total {
-                    (*st).last_total_chunks += 1;
+                    st.last_total_chunks += 1;
                 }
-                (*st).last_reused_chunks += 1;
+                st.last_reused_chunks += 1;
             }
             #[cfg(not(feature = "testing"))]
             let _ = add_total;

@@ -40,10 +40,11 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
         sift_pg_base::guard::call_host(|err| {
             host_try_copy(err, || {
                 slot_rt::sift_f2s_gen_map_init(&mut part_to_aff, naff.max(4));
+                let aff_s = sift_pg_base::guard::opt_slice(aff, (naff) as usize);
                 for a in 0..naff {
                     slot_rt::sift_f2s_gen_map_put(
                         &mut part_to_aff,
-                        (*aff.add(a as usize)).part_id + 1,
+                        aff_s[a as usize].part_id + 1,
                         a,
                     );
                 }
@@ -65,20 +66,22 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
                     err,
                 )
             })?;
+            let retired_s = sift_pg_base::guard::opt_slice(d.retired, d.nretired as usize);
             for i in 0..d.nretired as usize {
                 sift_pg_base::guard::call_host(|err| {
                     storage::sift_f2s_pg_u64set_add(
                         retired_set.as_mut_ptr().cast(),
-                        *d.retired.add(i),
+                        retired_s[i],
                         err,
                     )
                 })?;
             }
+            let added_s = sift_pg_base::guard::opt_slice(d.added, d.nadded as usize);
             for i in 0..d.nadded as usize {
                 sift_pg_base::guard::call_host(|err| {
                     storage::sift_f2s_pg_u64set_add(
                         added_set.as_mut_ptr().cast(),
-                        (*d.added.add(i)).part_gen,
+                        added_s[i].part_gen,
                         err,
                     )
                 })?;
@@ -135,8 +138,9 @@ pub(crate) unsafe fn sift_pg_w4_preagg_candidates(
                     return Err(e);
                 }
             };
-            for (i, oid) in sift_pg_base::pg::ast::list_iter_oid(oids.cast()).enumerate() {
-                *p.add(i) = oid;
+            let p_s = sift_pg_base::guard::opt_slice_mut(p, n);
+            for (slot, oid) in p_s.iter_mut().zip(sift_pg_base::pg::ast::list_iter_oid(oids.cast())) {
+                *slot = oid;
             }
             p
         } else {
@@ -167,12 +171,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
     }
     let mut a1_u1: u64 = 0;
     sift_pg_base::guard::call_host(|err| unsafe {
-        storage::sift_f2s_pg_predicate_implied_by(
-            pp,
-            scope_pred.cast_mut().cast(),
-            &raw mut a1_u1,
-            err,
-        )
+        storage::sift_f2s_pg_predicate_implied_by(pp, scope_pred.cast(), &raw mut a1_u1, err)
     })?;
     if a1_u1 == 0 {
         *ok_out = false;
@@ -180,12 +179,7 @@ pub(crate) unsafe fn sift_pg_w4_preagg_pred_exact(
     }
     let mut a2_u1: u64 = 0;
     sift_pg_base::guard::call_host(|err| unsafe {
-        storage::sift_f2s_pg_predicate_implied_by(
-            scope_pred.cast_mut().cast(),
-            pp,
-            &raw mut a2_u1,
-            err,
-        )
+        storage::sift_f2s_pg_predicate_implied_by(scope_pred.cast(), pp, &raw mut a2_u1, err)
     })?;
     *ok_out = a2_u1 != 0;
     Ok(())
@@ -245,10 +239,7 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
         if let Some(msg) = reason {
             if creating {
                 return sift_pg_base::guard::call_host(|err| {
-                    access::sift_f2s_pg_error_w6a_validate_index_shape(
-                        msg.as_ptr().cast_mut().cast(),
-                        err,
-                    )
+                    access::sift_f2s_pg_error_w6a_validate_index_shape(msg.as_ptr().cast(), err)
                 });
             }
             return Ok(());
@@ -261,8 +252,10 @@ pub(crate) unsafe fn sift_pg_w6a_validate_index_shape(
             &mut nvars,
         )?;
         let n = nvars.min(max_attnos).max(0) as usize;
+        let pred_attnos_s = sift_pg_base::guard::opt_slice_mut(pred_attnos, n);
+        let atts_s = sift_pg_base::guard::opt_slice(atts, n);
         for i in 0..n {
-            *pred_attnos.add(i) = *atts.add(i) as i16;
+            pred_attnos_s[i] = atts_s[i] as i16;
         }
         *nattnos_out = n as i32;
         *ok_out = true;

@@ -224,8 +224,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_decode_group_prep(
                 if code.is_null() || kn.is_null() {
                     return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
                 }
-                let mut got = false;
-                sift_pg_granule_str_codes(v, key, code, kn, gd, &mut got)?;
+                let got = sift_pg_granule_str_codes(v, key, code, kn, gd)?;
                 if !got {
                     let nbytes = (acc as usize) * size_of::<CSiftStrCell>();
                     let raw = crate::f2::scope::store::common::host_palloc(nbytes, false)?;
@@ -474,7 +473,7 @@ unsafe fn route_want_slots(
         let m = &*p.meta;
         let (mut rgen, mut use_er) = (0u64, false);
         if m.ent_route.len > 0 {
-            sift_rs_f2a_scope_ent_route_gen(p.meta.cast(), &mut rgen, &mut use_er)?;
+            use_er = sift_rs_f2a_scope_ent_route_gen(p.meta.cast(), &mut rgen)?;
         }
         let use_mk = !use_er && (m.pair_ckpt_v2.len > 0 || m.member_keys.len > 0);
         if !use_er && !use_mk {
@@ -485,14 +484,12 @@ unsafe fn route_want_slots(
         for &mem in members {
             let mut nh = 0u32;
             if use_er {
-                let mut rk = 0u32;
-                sift_rs_f2a_scope_ent_route(
+                let rk = sift_rs_f2a_scope_ent_route(
                     p.meta.cast(),
                     mem,
                     homes.as_mut_ptr(),
                     64,
                     &mut nh,
-                    &mut rk,
                 )?;
                 if rk == SIFT_ROUTE_NONE {
                     continue;
@@ -510,8 +507,9 @@ unsafe fn route_want_slots(
         }
         let mut want = vec![false; p.n as usize];
         let mg = if use_er { rgen } else { m.hdr.max_part_gen };
+        let s_s = sift_pg_base::guard::opt_slice(p.s, p.n as usize);
         for i in 0..(p.n as usize) {
-            if (*p.s.add(i)).part_gen > mg {
+            if s_s[i].part_gen > mg {
                 want[i] = true;
             }
         }
@@ -539,14 +537,8 @@ unsafe fn route_want_slots(
                     let mut nd_buf = SiftScopeL1NodeC::default();
                     sift_f2a_scope_node_at(p.meta, r.l1_first + ni, &mut nd_buf)?;
                     let nd_ptr = &raw const nd_buf;
-                    let mut hits = false;
-                    sift_rs_f2a_scope_node_hits_any(
-                        p.meta,
-                        nd_ptr,
-                        &sm,
-                        sm.len() as u32,
-                        &mut hits,
-                    )?;
+                    let hits =
+                        sift_rs_f2a_scope_node_hits_any(p.meta, nd_ptr, &sm, sm.len() as u32)?;
                     if !hits {
                         continue;
                     }
@@ -575,17 +567,17 @@ pub(crate) unsafe fn members_cubes_try_em_or_route(
     has: *mut bool,
     handled_out: &mut bool,
     ws_out: &mut Vec<bool>,
-    has_ws_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
+    let mut has_ws = false;
     unsafe {
         *handled_out = false;
-        *has_ws_out = false;
         if n > F2B_BM {
-            return sift_pg_invariant_fail(c"scope entity: batch exceeds limit".as_ptr());
+            return sift_pg_invariant_fail(c"scope entity: batch exceeds limit".as_ptr())
+                .map(|()| false);
         }
         if n == 0 {
             *handled_out = true;
-            return Ok(());
+            return Ok(has_ws);
         }
         let p = &*p_ptr;
         let sc = &*p.sc.cast::<CScopeCfgFull>();
@@ -623,14 +615,14 @@ pub(crate) unsafe fn members_cubes_try_em_or_route(
                     }
                 }
                 *handled_out = true;
-                return Ok(());
+                return Ok(has_ws);
             }
         }
         if let Some(v) = route_want_slots(p_ptr, mems)? {
             *ws_out = v;
-            *has_ws_out = true;
+            has_ws = true;
         }
-        Ok(())
+        Ok(has_ws)
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_span_rows_decode_time(

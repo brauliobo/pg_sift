@@ -41,10 +41,11 @@ pub(crate) unsafe fn sift_preagg_want_predicate(
 ) {
     unsafe {
         let inp = &*input;
-        let store = (*(*inp).base).store;
-        for bit in sift_pg_base::pg::ast::bms_iter((*(*inp).predicate).attrs.cast()) {
+        let inp = &*inp;
+        let store = (*inp.base).store;
+        for bit in sift_pg_base::pg::ast::bms_iter((*inp.predicate).attrs.cast()) {
             let first = c_int::from(
-                *(*(*inp).base)
+                *(*inp.base)
                     .leaf
                     .offset((bit + FIRST_LOW_INVALID_HEAP_ATTNUM) as isize),
             );
@@ -62,14 +63,15 @@ pub(crate) unsafe fn sift_preagg_physical_columns(
 ) -> *mut bool {
     unsafe {
         let inp = &*input.cast::<super::abi::CPreaggPartInput>();
-        let store_ncols = (*(*(*inp).base).store).spec.ncols;
-        let part_ncols = if !(*inp).part.is_null() {
-            c_int::from((*(*inp).part).hdr.ncols)
+        let inp = &*inp;
+        let store_ncols = (*(*inp.base).store).spec.ncols;
+        let part_ncols = if !inp.part.is_null() {
+            c_int::from((*inp.part).hdr.ncols)
         } else {
             0
         };
-        let remap_phys = if !(*inp).remap.is_null() {
-            (*(*inp).remap).phys
+        let remap_phys = if !inp.remap.is_null() {
+            (*inp.remap).phys
         } else {
             ptr::null()
         };
@@ -97,8 +99,10 @@ pub(super) unsafe fn compute_pred_masks(
         let pw = host_alloc_array::<bool>(ncols, true);
         sift_preagg_want_predicate(input.cast(), pw);
         let mut any_non_pred = false;
+        let want_s = sift_pg_base::guard::opt_slice(want, ncols);
+        let pw_s = sift_pg_base::guard::opt_slice(pw, ncols);
         for c in 0..ncols {
-            if *want.add(c) && !*pw.add(c) {
+            if want_s[c] && !pw_s[c] {
                 any_non_pred = true;
                 break;
             }
@@ -128,7 +132,8 @@ pub(crate) unsafe fn sift_preagg_dv_granule_newly_dead(
                 ptr::null()
             };
             if !dg.is_null() {
-                ((*dg).rows as *const u16, (*dg).ndead)
+                let dg = &*dg;
+                (dg.rows as *const u16, dg.ndead)
             } else {
                 (ptr::null(), 0)
             }
@@ -267,6 +272,29 @@ pub(crate) unsafe fn sift_preagg_read_granule(
         )
     }
 }
+/// Points `enc` at `n` strings stored back to back in `bytes` and delimited by `off[0..=n]`.
+pub(crate) unsafe fn dict_enc_set_items(
+    enc: &mut SiftDictEnc,
+    n: usize,
+    bytes: *const c_char,
+    off: *const u32,
+) {
+    unsafe {
+        let (p, len) = (
+            host_alloc_array::<*const c_char>(n, false),
+            host_alloc_array::<u32>(n, false),
+        );
+        for (k, w) in sift_pg_base::guard::opt_slice(off, n + 1)
+            .windows(2)
+            .enumerate()
+        {
+            p.add(k).write(bytes.add(w[0] as usize));
+            len.add(k).write(w[1] - w[0]);
+        }
+        enc.p = p;
+        enc.len = len;
+    }
+}
 pub(crate) unsafe fn sift_preagg_index_dictionary(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -277,19 +305,10 @@ pub(crate) unsafe fn sift_preagg_index_dictionary(
         if base.is_null() {
             return ptr::null_mut();
         }
-        let n = (*base).n as usize;
+        let base = &*base;
         let d = host_alloc_array::<SiftDictEnc>(1, true);
-        let p_arr = host_alloc_array::<*const c_char>(n, false);
-        let l_arr = host_alloc_array::<u32>(n, false);
-        for k in 0..n {
-            let o0 = *(*base).off.add(k);
-            let o1 = *(*base).off.add(k + 1);
-            *p_arr.add(k) = (*base).bytes.add(o0 as usize);
-            *l_arr.add(k) = o1 - o0;
-        }
-        (*d).n = (*base).n;
-        (*d).p = p_arr;
-        (*d).len = l_arr;
+        (*d).n = base.n;
+        dict_enc_set_items(&mut *d, base.n as usize, base.bytes, base.off);
         d
     }
 }
@@ -301,10 +320,10 @@ pub(crate) unsafe fn sift_preagg_part_dicts(
     dicts: *mut *const SiftDictEnc,
 ) -> *mut sift_abi::PgBitmapset {
     unsafe {
-        let cspec = spec;
+        let cspec = &*spec;
         let cremap = remap;
-        let mut local = bms_copy((*cspec).image_leaves.cast());
-        for leaf in sift_pg_base::pg::ast::bms_iter((*cspec).dict_leaves.cast()) {
+        let mut local = bms_copy(cspec.image_leaves.cast());
+        for leaf in sift_pg_base::pg::ast::bms_iter(cspec.dict_leaves.cast()) {
             let phys = if !cremap.is_null() {
                 c_int::from(*(*cremap).phys.add(leaf as usize))
             } else {
@@ -338,6 +357,7 @@ pub(crate) unsafe fn sift_preagg_add_granule(
     images: *mut CPreaggImage,
 ) -> bool {
     unsafe {
+        let gd_ref = &*gd;
         let store_ncols = (*(*(*input).base).store).spec.ncols;
         let cols = host_alloc_bytes(
             (store_ncols.max(1) as usize) * size_of::<SiftColIn>(),
@@ -345,7 +365,7 @@ pub(crate) unsafe fn sift_preagg_add_granule(
         )
         .cast::<SiftColIn>();
         let mut selected = ptr::null();
-        let mut nrows = c_int::from((*gd).nrows);
+        let mut nrows = c_int::from(gd_ref.nrows);
         if sift_preagg_read_granule(
             input.cast(),
             spec,
@@ -368,7 +388,7 @@ pub(crate) unsafe fn sift_preagg_add_granule(
                     cols,
                     nrows,
                     dicts,
-                    u64::from((*gd).data_len),
+                    u64::from(gd_ref.data_len),
                     selected,
                 );
             }
@@ -379,7 +399,7 @@ pub(crate) unsafe fn sift_preagg_add_granule(
                     nrows,
                     dicts,
                     selected,
-                    u64::from((*gd).data_len),
+                    u64::from(gd_ref.data_len),
                 );
             }
             return sift_preagg_v2_add_selected(
@@ -389,7 +409,7 @@ pub(crate) unsafe fn sift_preagg_add_granule(
                 nrows,
                 dicts,
                 selected,
-                u64::from((*gd).data_len),
+                u64::from(gd_ref.data_len),
             );
         }
         if !lookup.is_null() {

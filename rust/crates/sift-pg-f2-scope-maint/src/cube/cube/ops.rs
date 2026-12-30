@@ -26,8 +26,9 @@ pub unsafe fn sift_scube_copy(dst: *mut SiftScopeCubeAccC, src: *const SiftScope
         )
         .cast::<SiftScopeLeafAggC>();
         dr.null_leaves = SiftMeasMaskC::default();
+        let leaf_s = sift_pg_base::guard::opt_slice_mut(dr.leaf, usize::from(sr.shape.nmeas));
         for m in 0..u32::from(sr.shape.nmeas) {
-            *dr.leaf.add(m as usize) = leaf_at(sr, m);
+            leaf_s[m as usize] = leaf_at(sr, m);
         }
         for i in 0..ndim_all(sr) {
             let (sd, dd) = (&*dim_at_ptr(src.cast_mut(), i), &mut *dim_at_ptr(dst, i));
@@ -578,12 +579,8 @@ pub unsafe fn sift_rs_f2a_scube_merge(
         let dd = dim_at_ptr(dst, i);
         let sd = dim_at_ptr(src.cast_mut(), i);
         let (dd_ovf, sd_ovf, sd_ng, sd_nk) = unsafe {
-            (
-                (*dd).overflow,
-                (*sd).overflow,
-                (*sd).ngroups,
-                u32::from((*sd).nk),
-            )
+            let sd = &*sd;
+            ((*dd).overflow, sd.overflow, sd.ngroups, u32::from(sd.nk))
         };
         if sd_ovf {
             unsafe { sift_sdim_overflow(dd) };

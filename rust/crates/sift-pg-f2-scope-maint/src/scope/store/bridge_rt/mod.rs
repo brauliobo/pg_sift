@@ -366,8 +366,9 @@ pub unsafe fn sift_f2s_bridge_begin(
                     1,
                 );
             }
+            let outputs_s = sift_pg_base::guard::opt_slice(outputs, nnew as usize);
             for j in 0..nnew as usize {
-                e.new_gens[j] = (*outputs.add(j)).part_gen;
+                e.new_gens[j] = outputs_s[j].part_gen;
                 e.new_dv_sigs[j] = new_sigs[j];
             }
             slot += si * SIFT_BRIDGE_STRIPE_SLOTS as i32;

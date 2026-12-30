@@ -122,10 +122,11 @@ pub unsafe fn sift_preagg_cd_slot(sec: *const c_void, slot: u32) -> SiftPreaggCd
         if st.is_null() || ((*st).flags & SIFT_GSTATE_HAS_DELTA) == 0 {
             return SiftPreaggCdDigestC::default();
         }
+        let st = &*st;
         SiftPreaggCdDigestC {
-            delta_cut: (*st).delta_cut,
-            h0: (*st).hash_lo,
-            h1: (*st).hash_hi,
+            delta_cut: st.delta_cut,
+            h0: st.hash_lo,
+            h1: st.hash_hi,
         }
     }
 }
@@ -148,8 +149,9 @@ pub(crate) unsafe fn sift_preagg_cd_serialize(
         }
         let dv_ndead = if !dv.is_null() {
             let arr = host_alloc_array::<u32>(ng as usize, true);
+            let arr_s = sift_pg_base::guard::opt_slice_mut(arr, (ng) as usize);
             for g in 0..ng {
-                *arr.add(g as usize) = sift_host_derived_dv_gran_ndead(dv, start + g);
+                arr_s[g as usize] = sift_host_derived_dv_gran_ndead(dv, start + g);
             }
             arr
         } else {
@@ -191,10 +193,11 @@ pub(crate) unsafe fn sift_preagg_dv_source_aligned(
             return false;
         }
         let (mut covered, mut sum_ndead) = (0u32, 0u64);
-        let mut seen_target = (*s).ndead == 0;
-        let mut pos = sift_derived_lower(previous, (*s).src_gen);
+        let s_ref = &*s;
+        let mut seen_target = s_ref.ndead == 0;
+        let mut pos = sift_derived_lower(previous, s_ref.src_gen);
         let mut item = SiftDerivedRecord::default();
-        while sift_derived_next_record(previous, (*s).src_gen, &mut pos, &mut item) {
+        while sift_derived_next_record(previous, s_ref.src_gen, &mut pos, &mut item) {
             let rlen = record_granule_span(&item);
             let phys = record_slice_offset(&item);
             let bad =
@@ -204,12 +207,12 @@ pub(crate) unsafe fn sift_preagg_dv_source_aligned(
                 || item.granule != covered
                 || (item.link.flags & bad) != 0
                 || (item.link.flags & SIFT_DERIVED_BATCH_DV) == 0
-                || item.link.src_dv_gen > (*s).dv_gen
-                || item.link.src_ndead > (*s).ndead
+                || item.link.src_dv_gen > s_ref.dv_gen
+                || item.link.src_ndead > s_ref.ndead
             {
                 return false;
             }
-            if item.link.src_dv_gen == (*s).dv_gen && item.link.src_ndead == (*s).ndead {
+            if item.link.src_dv_gen == s_ref.dv_gen && item.link.src_ndead == s_ref.ndead {
                 seen_target = true;
             }
             let part = sift_part_open_desc(index, &item.part, SIFT_DERIVED_PART_ID);
@@ -225,26 +228,26 @@ pub(crate) unsafe fn sift_preagg_dv_source_aligned(
                 );
                 let (mut slice_ndead, mut ok) = (0u64, false);
                 if !hdr.is_null() {
-                    let h = hdr.cast::<super::abi::CDvHeaderData>();
+                    let h = &*hdr.cast::<super::abi::CDvHeaderData>();
                     if len >= size_of::<super::abi::CDvHeaderData>() as u64
                         && len <= u64::from(u32::MAX)
-                        && (*h).part_gen == (*s).src_gen
-                        && (*h).dv_gen != 0
-                        && (*h).dv_gen <= (*s).dv_gen
-                        && ((*h).flags & 2u16) != 0
-                        && ((*h).flags & 8u16) == 0
-                        && u64::from(phys) + u64::from(rlen) <= u64::from((*h).ngranules)
+                        && h.part_gen == s_ref.src_gen
+                        && h.dv_gen != 0
+                        && h.dv_gen <= s_ref.dv_gen
+                        && (h.flags & 2u16) != 0
+                        && (h.flags & 8u16) == 0
+                        && u64::from(phys) + u64::from(rlen) <= u64::from(h.ngranules)
                     {
-                        if phys == 0 && rlen == (*h).ngranules {
-                            slice_ndead = (*h).ndead_total;
+                        if phys == 0 && rlen == h.ngranules {
+                            slice_ndead = h.ndead_total;
                             ok = true;
                         } else {
                             let (mut base_len, mut ent_off) = (0u32, 0u32);
                             if sift_dvd_check_stream(
                                 hdr.cast(),
                                 len as u32,
-                                (*s).src_gen,
-                                (*h).dv_gen,
+                                s_ref.src_gen,
+                                h.dv_gen,
                                 &mut base_len,
                             )
                             .is_null()
@@ -254,8 +257,12 @@ pub(crate) unsafe fn sift_preagg_dv_source_aligned(
                                 let ents = hdr
                                     .byte_add(ent_off as usize)
                                     .cast::<super::abi::CDvGranuleEntry>();
-                                for i in 0..((*h).ndirty_granules as usize) {
-                                    let e = &*ents.add(i);
+                                let ents_s = sift_pg_base::guard::opt_slice(
+                                    ents,
+                                    h.ndirty_granules as usize,
+                                );
+                                for i in 0..(h.ndirty_granules as usize) {
+                                    let e = &ents_s[i];
                                     if e.granule_id >= phys && e.granule_id < phys + rlen {
                                         slice_ndead += u64::from(e.ndead);
                                     }
@@ -273,7 +280,7 @@ pub(crate) unsafe fn sift_preagg_dv_source_aligned(
             }
             covered += rlen;
         }
-        covered == (*s).ngranules && seen_target && sum_ndead == u64::from((*s).ndead)
+        covered == s_ref.ngranules && seen_target && sum_ndead == u64::from(s_ref.ndead)
     }
 }
 pub(crate) unsafe fn sift_preagg_cd_folded_matches(
@@ -290,6 +297,7 @@ pub(crate) unsafe fn sift_preagg_cd_folded_matches(
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_FOLDED_MATCHES);
     unsafe {
+        let s = &*s;
         if r.is_null() {
             return false;
         }
@@ -308,8 +316,8 @@ pub(crate) unsafe fn sift_preagg_cd_folded_matches(
                 span,
                 rr.link.src_dv_gen,
                 rr.link.src_ndead,
-                (*s).dv_gen,
-                (*s).ndead,
+                s.dv_gen,
+                s.ndead,
                 relevant_fold,
                 dv_aligned,
                 !folded_gs.is_null(),

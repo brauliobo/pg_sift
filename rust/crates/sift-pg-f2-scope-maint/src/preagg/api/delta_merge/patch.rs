@@ -181,8 +181,9 @@ unsafe fn load_patch_inputs_arr(
     }
     unsafe {
         let arr = host_alloc_array::<SiftContribPatchInputC>(n as usize, true);
+        let parts_s = sift_pg_base::guard::opt_slice(parts, n as usize);
         for i in 0..(n as usize) {
-            if !load_patch_input(index, *parts.add(i), ncols, arr.add(i)) {
+            if !load_patch_input(index, parts_s[i], ncols, arr.add(i)) {
                 return false;
             }
         }
@@ -212,8 +213,9 @@ unsafe fn load_patch_input(
         } else {
             ptr::null_mut()
         };
+        let dicts_s = sift_pg_base::guard::opt_slice_mut(dicts, (ncols) as usize);
         for c in 0..ncols {
-            *dicts.add(c as usize) = sift_part_dict_load(index, part, c, SIFT_DICT_KIND_STR as i32);
+            dicts_s[c as usize] = sift_part_dict_load(index, part, c, SIFT_DICT_KIND_STR as i32);
         }
         *out = SiftContribPatchInputC {
             sec_data: sec.cast(),

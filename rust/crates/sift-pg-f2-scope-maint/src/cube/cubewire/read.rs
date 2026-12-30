@@ -184,6 +184,7 @@ unsafe fn get_payload(
     need: SiftScopeNeedMaskC,
 ) -> bool {
     unsafe {
+        let a_ref = &mut *a;
         let mut c = WireCurC::from_raw(p, len as usize);
         let wire_dim_bins = (h.flags & SIFT_SCUBE_DIM_BINS) != 0;
         let float_bits = (h.flags & SIFT_SCUBE_FLOAT_BITS) != 0;
@@ -200,10 +201,10 @@ unsafe fn get_payload(
             ..SiftScopeShapeC::default()
         };
         *a = sift_pg_base::zero::FromZeros::new_zeroed();
-        (*a).shape = s;
-        (*a).leaf = palloc(usize::from(s.nmeas) * size_of::<SiftScopeLeafAggC>(), true)
+        a_ref.shape = s;
+        a_ref.leaf = palloc(usize::from(s.nmeas) * size_of::<SiftScopeLeafAggC>(), true)
             .cast::<SiftScopeLeafAggC>();
-        (*a).row_count = h.row_count;
+        a_ref.row_count = h.row_count;
         let ar = &mut *a;
         if (h.flags & SIFT_SCUBE_COMPACT) != 0 {
             get_time_compact(&mut c, &mut ar.has_time, &mut ar.time_min, &mut ar.time_max);
@@ -234,11 +235,12 @@ unsafe fn get_payload(
             }
         }
         let nulls = get_null_leaves(&mut c, h, &mut ar.shape);
+        let leaf_s = sift_pg_base::guard::opt_slice_mut(ar.leaf, (u32::from(s.nmeas)) as usize);
         for mi in 0..u32::from(s.nmeas) {
             if c.bad {
                 break;
             }
-            let l = &mut *ar.leaf.add(mi as usize);
+            let l = &mut leaf_s[mi as usize];
             get_leaf(&mut c, l, &mut ar.shape, mi, nulls, h.row_count, float_bits);
         }
         if !c.bad && (h.flags & SIFT_SCUBE_EXTREMA_COUNTS) != 0 {

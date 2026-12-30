@@ -172,8 +172,7 @@ unsafe fn lz4_write_col(
 
 pub(crate) unsafe fn sift_f2b_hook_spill_finish_lz4(
     w_ptr: *mut c_void,
-    total_out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u64, sift_host::SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let w = w_ptr.cast::<CSiftScopeSpill>();
@@ -216,8 +215,9 @@ pub(crate) unsafe fn sift_f2b_hook_spill_finish_lz4(
             )
         })?;
         let dir_bytes = lz4_dir_bytes(sp.nblks);
-        *total_out = ft.dir_off + dir_bytes + (size_of::<Lz4Footer>() as u64);
-        sift_f2b_hook_spill_free(w_ptr)
+        let total = ft.dir_off + dir_bytes + (size_of::<Lz4Footer>() as u64);
+        sift_f2b_hook_spill_free(w_ptr)?;
+        Ok(total)
     }
 }
 
@@ -291,12 +291,13 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_log_read(
         // SAFETY: `r` and `name` are valid.
         let (nm, sp) = unsafe {
             let bytes = sift_pg_base::cstr::cstr_bytes(name);
-            let n = bytes.len().min((*r).name.len() - 1);
-            sift_pg_base::guard::copy_opt(bytes.as_ptr(), (*r).name.as_mut_ptr().cast::<u8>(), n);
-            (*r).name[n] = 0;
+            let r = &mut *r;
+            let n = bytes.len().min(r.name.len() - 1);
+            sift_pg_base::guard::copy_opt(bytes.as_ptr(), r.name.as_mut_ptr().cast::<u8>(), n);
+            r.name[n] = 0;
             (
                 sift_pg_base::cstr::cstr_lossy(name),
-                &*(*r).lz4.as_ptr().cast::<CSiftScopeSpill>(),
+                &*r.lz4.as_ptr().cast::<CSiftScopeSpill>(),
             )
         };
         debug1_str(&format!(
@@ -315,9 +316,10 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_log_consumed(r: *const CSiftHandoffRe
     {
         // SAFETY: `r` is valid.
         let (nm, sp) = unsafe {
+            let r = &*r;
             (
-                CStr::from_ptr((*r).name.as_ptr()).to_string_lossy(),
-                &*(*r).lz4.as_ptr().cast::<CSiftScopeSpill>(),
+                CStr::from_ptr(r.name.as_ptr()).to_string_lossy(),
+                &*r.lz4.as_ptr().cast::<CSiftScopeSpill>(),
             )
         };
         debug1_str(&format!(

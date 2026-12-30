@@ -110,8 +110,8 @@ pub(super) fn raw_col_name(node: *const sift_abi::PgNode) -> *const c_char {
 }
 pub(super) fn strip_relabel_const(
     node: *const sift_abi::PgNode,
-) -> Result<*const c_void, SiftError> {
-    Ok(sift_pdl_pg_strip_relabel_const(node.cast_mut().cast()).cast())
+) -> Result<*const sift_abi::PgNode, SiftError> {
+    Ok(sift_pdl_pg_strip_relabel_const(node))
 }
 pub(super) fn resolve_cond_leaf(
     node: *const sift_abi::PgNode,
@@ -124,8 +124,7 @@ pub(super) fn resolve_cond_leaf(
         if name.is_null() {
             return Ok(-1);
         }
-        let an =
-            sift_pdl_pg_get_attnum(name.cast_mut().cast(), u64::from(rel_oid(ctx.heap.cast())))?;
+        let an = sift_pdl_pg_get_attnum(name.cast(), u64::from(rel_oid(ctx.heap.cast())))?;
         let att = an as i16;
         let leaf = if att > 0 {
             i32::from(unsafe { *ctx.att_leaf.add(att as usize) })
@@ -170,8 +169,8 @@ pub(super) fn parse_cond_binop(
         let nl = ao[1] as *const u8;
         let opn = if ao[0] != 0 && list_len(nl.cast()) == 1 {
             let n0 = list_nth_ptr(nl.cast(), 0);
-            if sift_pdl_node_tag(n0) == 19 {
-                sift_pdl_string(n0)
+            if sift_pdl_node_tag(n0.cast()) == 19 {
+                sift_pdl_string(n0.cast())
             } else {
                 ptr::null()
             }
@@ -205,7 +204,7 @@ pub(super) fn parse_cond_binop(
     let mut leaf = resolve_cond_leaf(lhs.cast(), ctx, &mut sleaf)?;
     let cnode = if leaf >= 0 {
         if ctx.is_raw {
-            rhs
+            rhs.cast()
         } else {
             strip_relabel_const(rhs.cast())?
         }
@@ -214,7 +213,7 @@ pub(super) fn parse_cond_binop(
         if leaf >= 0 {
             swapped = true;
             if ctx.is_raw {
-                lhs
+                lhs.cast()
             } else {
                 strip_relabel_const(lhs.cast())?
             }
@@ -230,7 +229,7 @@ pub(super) fn parse_cond_binop(
     if ctx.is_raw {
         sift_pdl_literal(cnode, (&raw mut lit).cast());
     } else {
-        sift_pdl_pg_const_literal(cnode.cast_mut(), (&raw mut lit).cast())?;
+        sift_pdl_pg_const_literal(cnode.cast(), (&raw mut lit).cast())?;
     }
     let col = unsafe { &*(*ctx.schema).cols.cast::<CPdlColDef>().add(sleaf as usize) };
     let mut t = <SiftPreaggCondTermC as sift_pg_base::zero::FromZeros>::new_zeroed();
@@ -398,7 +397,7 @@ pub unsafe extern "C" fn sift_rs_pdl_preagg_hash(
             }
         }
         let cs = CString::new(s).unwrap_or_default();
-        sift_pdl_pg_append_string_info_string(out.cast(), cs.as_ptr().cast_mut().cast())
+        sift_pdl_pg_append_string_info_string(out.cast(), cs.as_ptr().cast())
     });
 }
 #[unsafe(no_mangle)]
@@ -472,7 +471,7 @@ pub(crate) unsafe fn sift_preagg_verdict(index: *mut sift_abi::HostRel) -> *mut 
         let cache = palloc_pg(size_of::<SiftJournalVerdict>(), true)?.cast::<SiftJournalVerdict>();
         let hc = sift_pdl_pg_hash_create(
             8,
-            c"sift lookup verdicts".as_ptr().cast_mut().cast(),
+            c"sift lookup verdicts".as_ptr().cast(),
             sift_pdl_current_context().cast(),
             size_of::<JournalKey>() as u64,
             size_of::<JournalEntry>() as u64,
@@ -518,18 +517,18 @@ pub unsafe fn sift_derived_list_stamps_current(
                 STAMPS_PREFIX_LEN,
             );
             let hs = sift_pdl_pg_hash_search(1, (*verdict).entries.cast(), (&raw mut key).cast())?;
-            let entry = hs.0.cast::<JournalEntry>();
+            let entry = &mut *hs.0.cast::<JournalEntry>();
             if hs.1 == 0 {
                 if sift_pdl_parallel_worker() == 0 {
                     crate::host::sift_f2_journal_flush();
                 }
                 let cur = sift_derived_list_mvcc_ok(lookup, snap);
-                (*entry).current = cur;
+                entry.current = cur;
                 if cur {
                     sift_derived_list_unlock(lookup);
                 }
             }
-            Ok((*entry).current)
+            Ok(entry.current)
         })
     }
 }

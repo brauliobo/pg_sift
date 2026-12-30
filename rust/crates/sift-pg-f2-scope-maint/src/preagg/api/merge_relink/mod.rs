@@ -59,7 +59,7 @@ use crate::shared::{
     CDerivedListBuildView, CDerivedListHdr, CPartIn, CPreaggPart, CSecInput,
     CSiftCompactLineageGran, CSiftCompactLineageView, SiftPartDesc,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::CSiftGranuleDesc;
@@ -193,27 +193,29 @@ unsafe fn open_list_merge_payload(
     any_base_ref: &mut bool,
 ) -> bool {
     unsafe {
+        let r_ref = &*r;
+        let srcs = &mut *srcs;
         let range = record_payload_range(&*r);
-        let p = (*srcs).n as usize;
-        if ((*r).link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_GRANULE_PAYLOAD)) != 0 {
+        let p = srcs.n as usize;
+        if (r_ref.link.flags & (SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_GRANULE_PAYLOAD)) != 0 {
             return false;
         }
-        *all_base_ref &= ((*r).link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
-        *any_base_ref |= ((*r).link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
-        *(*srcs).recs.add(p) = r;
-        *(*srcs).lineage.add(p) = si;
-        let sp = sift_part_open_desc(index, &(*r).part, SIFT_DERIVED_PART_ID).cast::<CPart>();
-        *(*srcs).parts.add(p) = sp;
+        *all_base_ref &= (r_ref.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
+        *any_base_ref |= (r_ref.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
+        *srcs.recs.add(p) = r;
+        *srcs.lineage.add(p) = si;
+        let sp = sift_part_open_desc(index, &r_ref.part, SIFT_DERIVED_PART_ID).cast::<CPart>();
+        *srcs.parts.add(p) = sp;
         let dlp = sift_derived_list_open(index, sp.cast());
-        *(*srcs).dlps.add(p) = dlp;
-        (*srcs).n += 1;
+        *srcs.dlps.add(p) = dlp;
+        srcs.n += 1;
         if dlp.is_null() || (*dlp).preagg.is_null() {
             return false;
         }
         let pa = (*dlp).preagg.cast::<CPreaggPart>();
         range.physical_start + range.len <= (*pa).hdr.ngranules
             && sift_derived_list_matches_view(dlp, (*build).lookup_view.cast())
-            && (p == 0 || sift_merge_lookup_headers_match(*(*srcs).dlps, dlp))
+            && (p == 0 || sift_merge_lookup_headers_match(*srcs.dlps, dlp))
     }
 }
 unsafe fn open_list_merge_sources(
@@ -232,7 +234,8 @@ unsafe fn open_list_merge_sources(
     any_base_ref: &mut bool,
 ) -> bool {
     unsafe {
-        let ns = (*lin).hdr.nsources as usize;
+        let lin = &*lin;
+        let ns = lin.hdr.nsources as usize;
         let src_gran_base = host_alloc_array::<u32>(ns, false);
         let mut any_clean = false;
         sift_f2c_phase_visit(62);
@@ -241,23 +244,27 @@ unsafe fn open_list_merge_sources(
             return false;
         }
         let mut at = 0u32;
+        let src_gran_base_s = sift_pg_base::guard::opt_slice_mut(src_gran_base, ns);
+        let sources_s = sift_pg_base::guard::opt_slice(lin.sources, ns);
         for i in 0..ns {
-            *src_gran_base.add(i) = at;
-            at += (*(*lin).sources.add(i)).ngranules;
+            src_gran_base_s[i] = at;
+            at += sources_s[i].ngranules;
         }
         let ngu = ng as usize;
-        (*srcs).recs = host_alloc_array::<*const SiftDerivedRecord>(ngu, false);
-        (*srcs).lineage = host_alloc_array::<u32>(ngu, false);
-        (*srcs).parts = host_alloc_array::<*mut CPart>(ngu, false);
-        (*srcs).dlps = host_alloc_array::<*mut SiftDerivedListPart>(ngu, true);
-        (*srcs).gmap = host_alloc_array::<CSiftCompactLineageGran>(ngu, false);
+        let srcs_ref = &mut *srcs;
+        srcs_ref.recs = host_alloc_array::<*const SiftDerivedRecord>(ngu, false);
+        srcs_ref.lineage = host_alloc_array::<u32>(ngu, false);
+        srcs_ref.parts = host_alloc_array::<*mut CPart>(ngu, false);
+        srcs_ref.dlps = host_alloc_array::<*mut SiftDerivedListPart>(ngu, true);
+        srcs_ref.gmap = host_alloc_array::<CSiftCompactLineageGran>(ngu, false);
+        let gstate_s = sift_pg_base::guard::opt_slice_mut(gstate, (ng) as usize);
         for g in 0..ng {
             let gm = &*lgmap.add(g as usize);
             let (si, sg) = (gm.src_idx, gm.src_granule);
-            let src = &*(*lin).sources.add(si as usize);
+            let src = &*lin.sources.add(si as usize);
             let last = (*srcs).n - 1;
             if (gm.flags & SIFT_CLNG_GRAN_EXACT) == 0 {
-                *gstate.add(g as usize) = SIFT_MLU_DIRTY;
+                gstate_s[g as usize] = SIFT_MLU_DIRTY;
                 continue;
             }
             if last < 0
@@ -283,8 +290,9 @@ unsafe fn open_list_merge_sources(
                     return false;
                 }
             }
-            let cur_p = ((*srcs).n - 1) as usize;
-            let r = *(*srcs).recs.add(cur_p);
+            let srcs_ref = &*srcs;
+            let cur_p = (srcs_ref.n - 1) as usize;
+            let r = *srcs_ref.recs.add(cur_p);
             let dv_miss = (*r).link.src_dv_gen != src.dv_gen || (*r).link.src_ndead != src.ndead;
             if !sift_merge_gran_clean(
                 index,
@@ -299,16 +307,16 @@ unsafe fn open_list_merge_sources(
                 relevant_fold,
                 dv_miss,
             ) {
-                *gstate.add(g as usize) = SIFT_MLU_DIRTY;
+                gstate_s[g as usize] = SIFT_MLU_DIRTY;
                 continue;
             }
-            *(*srcs).gmap.add(g as usize) = CSiftCompactLineageGran {
+            *srcs_ref.gmap.add(g as usize) = CSiftCompactLineageGran {
                 src_idx: cur_p as u32,
                 src_granule: sg,
                 flags: gm.flags,
                 reserved: 0,
             };
-            *gstate.add(g as usize) = SIFT_MLU_CLEAN;
+            gstate_s[g as usize] = SIFT_MLU_CLEAN;
             any_clean = true;
         }
         any_clean
@@ -356,18 +364,20 @@ unsafe fn merge_lookup_parts(
         ) && !(any_base_ref && !all_base_ref)
         {
             let mut usable = true;
+            let gstate_s = sift_pg_base::guard::opt_slice_mut(gstate, ng as usize);
+            let gmap_s = sift_pg_base::guard::opt_slice(srcs.gmap, ng as usize);
             for g in 0..(ng as usize) {
-                if *gstate.add(g) == SIFT_MLU_DIRTY {
+                if gstate_s[g] == SIFT_MLU_DIRTY {
                     continue;
                 }
-                let gm = &*srcs.gmap.add(g);
+                let gm = &gmap_s[g];
                 let r = *srcs.recs.add(gm.src_idx as usize);
                 let st = sift_merge_lookup_check_slot(
                     &mut lplan,
                     r,
                     record_payload_slot(&*r, gm.src_granule),
                 );
-                *gstate.add(g) = st;
+                gstate_s[g] = st;
                 if st == SIFT_MLU_UNUSABLE {
                     usable = false;
                     break;

@@ -242,14 +242,13 @@ pub(crate) fn pack_tail_and_patch(
         pack_opt_rng(dset_rng, SIFT_OPT_STREAM_MAGIC_DSET, old_dset)?;
         pack_opt_rng(lazy_rng, SIFT_OPT_STREAM_MAGIC_GROUP, old_lazy)?;
         if opt_dir_rng.raw_len > 0 && !stopped() {
-            sift_rs_f2b_pack_opt_dir(
+            opt_dir_rng.blob_len = sift_rs_f2b_pack_opt_dir(
                 raw_obj,
                 opt_dir_rng.raw_off,
                 opt_dir_rng.raw_len,
                 out,
                 old_ctree.cast(),
                 &mut opt_dir_rng.blob_off,
-                &mut opt_dir_rng.blob_len,
             )?;
         }
         let mut pack_aux_region = |start: u64,
@@ -300,7 +299,7 @@ pub(crate) fn pack_tail_and_patch(
         };
         if em_raw_len > 0 && has_mark {
             em_off = out_len_of(out);
-            sift_rs_f2b_em_pack(
+            em_len = sift_rs_f2b_em_pack(
                 raw_obj,
                 em_start,
                 em_raw_len,
@@ -308,7 +307,6 @@ pub(crate) fn pack_tail_and_patch(
                 pair_data,
                 old_ctree.cast(),
                 out,
-                &mut em_len,
             )?;
         } else if !pack_aux_region(em_start, em_raw_len, old_em_quad, &mut em_off, &mut em_len)? {
             return Ok(false);

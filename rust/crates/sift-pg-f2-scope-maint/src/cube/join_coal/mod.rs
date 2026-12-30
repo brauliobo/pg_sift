@@ -172,11 +172,13 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
                 let mut drows = 0u64;
                 let mut mrows = 0u64;
                 let mut shape_ok = true;
+                let e_s = sift_pg_base::guard::opt_slice(dyr.e, dyr.n as usize);
                 for i in 0..(dyr.n as usize) {
-                    drows += (*dyr.e.add(i)).row_count;
+                    drows += e_s[i].row_count;
                 }
+                let e_s = sift_pg_base::guard::opt_slice(mr.e, mr.n as usize);
                 for i in 0..(mr.n as usize) {
-                    let mc = &(*mr.e.add(i)).cube;
+                    let mc = &e_s[i].cube;
                     if !shape_equal_ref(&dyr.shape, &mc.shape) {
                         shape_ok = false;
                         break;

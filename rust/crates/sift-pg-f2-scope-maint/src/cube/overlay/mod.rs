@@ -93,8 +93,8 @@ unsafe fn old_member(
 ) -> Result<OldMember, sift_host::SiftError> {
     unsafe {
         if !r.is_null() {
-            let (mut answered, mut owns) = (false, false);
-            sift_f2a_ent_old_owns(e, member, key, &mut answered, &mut owns)?;
+            let mut answered = false;
+            let owns = sift_f2a_ent_old_owns(e, member, key, &mut answered)?;
             if answered {
                 return Ok(if owns { OldMember::Yes } else { OldMember::No });
             }
@@ -188,10 +188,11 @@ pub unsafe fn sift_scope_edit_free(ed: *mut SiftScopeEditC) {
         return;
     }
     unsafe {
-        pfree((*ed).changed);
-        pfree((*ed).own);
-        pfree((*ed).added);
-        pfree((*ed).removed);
+        let ed = &mut *ed;
+        pfree(ed.changed);
+        pfree(ed.own);
+        pfree(ed.added);
+        pfree(ed.removed);
         *ed = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
@@ -293,20 +294,21 @@ unsafe fn scan_node(
         for gr in &refs[..n as usize] {
             let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
             let rows = {
-                let p = &raw mut rows;
-                (*p).want_filter = want_filter;
-                (*p).has_need = q.has_need;
-                (*p).need = q.need;
+                let p = &mut rows;
+                p.want_filter = want_filter;
+                p.has_need = q.has_need;
+                p.need = q.need;
                 &mut rows
             };
             let (mut dead, mut map) = (ptr::null(), ptr::null());
             sift_f2a_ent_granule_rows(e, gr.global_granule_idx, rows, &mut dead, &mut map)?;
             let rows = rows.as_rows();
+            let member_s = sift_pg_base::guard::opt_slice(rows.member, (rows.n) as usize);
             for i in 0..rows.n {
                 if !(row_wanted(rows, i as usize, dead, q.month)) {
                     continue;
                 }
-                let mem = *rows.member.add(i as usize);
+                let mem = member_s[i as usize];
                 let mut owns = false;
                 sift_f2a_ent_owns(e, mem, r.scope_key, &mut owns)?;
                 if !owns || has_member(opt_slice(ed.own, ed.nown as usize), ed.nown, mem) {
@@ -344,15 +346,12 @@ unsafe fn nodes_cube(
                     false
                 };
                 let has_rel = if l1_ok {
-                    let mut hit = false;
                     sift_f2a_scope_node_hits_any(
                         m,
                         &nd,
                         sift_pg_base::guard::opt_slice(ed.changed, ed.nchanged as usize),
                         ed.nchanged,
-                        &mut hit,
-                    )?;
-                    hit
+                    )?
                 } else {
                     false
                 };
@@ -361,9 +360,7 @@ unsafe fn nodes_cube(
                     scan_node(m, meta_flags, slot_cut, rr, &nd, q, e, ed, out)?;
                 } else {
                     let mut c: SiftScopeCubeAccC = FromZeros::new_zeroed();
-                    let mut got = false;
-                    sift_f2a_scope_node_gross_cube(m, &nd, q, &raw mut c, &mut got)?;
-                    if got {
+                    if sift_f2a_scope_node_gross_cube(m, &nd, q, &raw mut c)? {
                         let mres = if l1_meas {
                             sift_rs_f2a_scube_merge_leaves(out, &c)
                         } else {

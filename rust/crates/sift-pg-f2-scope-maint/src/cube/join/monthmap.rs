@@ -528,8 +528,9 @@ pub(super) unsafe fn join_monthmap(
             }
         }
         if status.is_ok() && acc.n > 0 && (total > 1 || acc.n > nl2_months) {
+            let e_s = sift_pg_base::guard::opt_slice(acc.e, acc.n as usize);
             for i in 0..(acc.n as usize) {
-                let ent = &*acc.e.add(i);
+                let ent = &e_s[i];
                 if ent.n > 1 {
                     sift_pg_base::guard::opt_slice_mut(ent.ord, ent.n as usize).sort_unstable();
                 }

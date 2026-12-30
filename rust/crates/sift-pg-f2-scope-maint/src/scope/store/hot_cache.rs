@@ -621,10 +621,11 @@ pub(crate) fn hot_finish_commit(
     used: u64,
 ) {
     unsafe {
+        let h = &mut *h;
         if !sift_cache_commit() {
             with_hot(|_st| {
-                if (*h).slot.in_use && (*h).slot.used == used && (*h).slot.cx == cx {
-                    sift_pin_cache_drop(pool, &raw mut (*h).slot);
+                if h.slot.in_use && h.slot.used == used && h.slot.cx == cx {
+                    sift_pin_cache_drop(pool, &raw mut h.slot);
                 }
             });
         }
@@ -641,11 +642,12 @@ pub(crate) fn hot_hit(
             st.counts.misses += 1;
             return false;
         }
+        let h = &mut *h;
         st.counts.hits += 1;
         if !pin.is_null() {
-            *pin = sift_pin_cache_pin(pool, &raw mut (*h).slot, sift_f2b_hook_current_mcxt());
+            *pin = sift_pin_cache_pin(pool, &raw mut h.slot, sift_f2b_hook_current_mcxt());
         } else {
-            sift_pin_cache_touch(pool, &raw mut (*h).slot);
+            sift_pin_cache_touch(pool, &raw mut h.slot);
         }
         true
     }
@@ -657,11 +659,11 @@ pub(crate) unsafe fn sift_scope_hot_sub_get(key: &CScopeHotSubKey, len: &mut u32
             let idx = sub_find(st, &k);
             let hit = idx != HOT_SUB_NONE;
             if xs_on() {
-                let xs = sift_scope_xs.as_ptr();
+                let xs = &mut *sift_scope_xs.as_ptr();
                 if hit {
-                    (*xs).hot_sub.hit += 1;
+                    xs.hot_sub.hit += 1;
                 } else {
-                    (*xs).hot_sub.miss += 1;
+                    xs.hot_sub.miss += 1;
                 }
             }
             if !hit {

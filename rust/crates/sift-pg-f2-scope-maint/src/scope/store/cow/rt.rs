@@ -234,10 +234,9 @@ pub(crate) unsafe fn sift_f2b_hook_cow_same_payload(
     s_ptr: *const CScopeCowSpan,
     packed: *const c_void,
     packed_off: u64,
-    same_out: &mut bool,
-) -> Result<(), SiftError> {
+) -> Result<bool, SiftError> {
+    let mut same = true;
     unsafe {
-        *same_out = true;
         let (old, s) = (&mut *old_ptr, &*s_ptr);
         let rel = old.rel;
         let part = cow_span_part(old, s)?;
@@ -256,11 +255,11 @@ pub(crate) unsafe fn sift_f2b_hook_cow_same_payload(
             )?;
             sift_f2b_hook_cow_plan_read_packed(packed.cast(), packed_off + off, n, b.as_mut_ptr())?;
             if a[..n as usize] != b[..n as usize] {
-                *same_out = false;
+                same = false;
                 break;
             }
         }
-        Ok(())
+        Ok(same)
     }
 }
 
@@ -393,11 +392,9 @@ pub(crate) unsafe fn sift_f2b_hook_cow_flush_batch(
         sift_pg_maint_objects(desc.nbytes);
         count_cow_bytes(desc.nbytes);
         let (mut part_off, first_idx) = (0u64, *idxs);
+        let idxs_s = sift_pg_base::guard::opt_slice(idxs, nb as usize);
         for k in 0..(nb as usize) {
-            let s = &mut *dir
-                .add(1)
-                .cast::<CScopeCowSpan>()
-                .add(*idxs.add(k) as usize);
+            let s = &mut *dir.add(1).cast::<CScopeCowSpan>().add(idxs_s[k] as usize);
             s.part_gen = desc.part_gen;
             s.part_bytes = desc.nbytes;
             s.header_blk = desc.header_blk;
@@ -546,8 +543,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_link_run(
     let mut p1 = ptr::null_mut();
     unsafe { sift_pg_part_open_desc(rel, root.cast(), 0, &mut p1) }?;
     let mut dj = CScopeDeltaJournalHdr::default();
-    let mut is_dj = false;
-    sift_rs_f2b_dj_read_hdr(rel, p1, &mut dj, &mut is_dj)?;
+    let is_dj = sift_rs_f2b_dj_read_hdr(rel, p1, &mut dj)?;
     let frozen = sift_pg_frozen_fxid();
     if is_dj {
         let mut base_rec: SiftDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();

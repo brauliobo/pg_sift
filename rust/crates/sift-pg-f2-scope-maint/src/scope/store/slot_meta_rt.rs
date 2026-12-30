@@ -76,8 +76,9 @@ unsafe fn slot_preagg(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) -> *const
             let _context = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p_ptr));
             let part = slot_part_open(p_ptr, s_ptr);
             let mut pp: *const CPreaggCubesPrefix = ptr::null();
-            crate::pg_result((*p_ptr).rel, || {
-                sift_pg_preagg_part_open((*p_ptr).rel, part, &mut pp)
+            let p_ptr = &*p_ptr;
+            crate::pg_result(p_ptr.rel, || {
+                sift_pg_preagg_part_open(p_ptr.rel, part, &mut pp)
             });
             s.preagg = pp.cast();
             s.preagg_read = true;
@@ -102,8 +103,9 @@ unsafe fn nonnull_rows(
             return 0;
         }
         if ez.nnull == 0 {
+            let out_s = sift_pg_base::guard::opt_slice_mut(out, (u32::from(gd.nrows)) as usize);
             for i in 0..u32::from(gd.nrows) {
-                *out.add(i as usize) = i as u16;
+                out_s[i as usize] = i as u16;
             }
             return u32::from(gd.nrows);
         }
@@ -259,6 +261,7 @@ pub(crate) unsafe fn sift_f2s_preagg_single_day(
     days: *mut c_void,
 ) -> bool {
     unsafe {
+        let all_ref = &mut *all;
         let (p, s) = (&*p_ptr, &*s_ptr.cast::<CScopeSlotFull>());
         let sc = &*p.sc.cast::<CScopeCfgFull>();
         if p.excl_leaf >= 0
@@ -341,17 +344,17 @@ pub(crate) unsafe fn sift_f2s_preagg_single_day(
                 sc.shape.nmeas as i32,
                 &sc.shape,
                 &mut row_count,
-                (*all).leaf,
+                all_ref.leaf,
                 &mut ok,
             )
         });
         if !ok {
             return false;
         }
-        (*all).row_count = row_count;
-        (*all).has_time = sc.time_leaf >= 0;
-        (*all).time_min = tmin;
-        (*all).time_max = tmax;
+        all_ref.row_count = row_count;
+        all_ref.has_time = sc.time_leaf >= 0;
+        all_ref.time_min = tmin;
+        all_ref.time_max = tmax;
         if sc.time_leaf >= 0 {
             sift_smonth_merge_cube(months.cast(), sc.shape, month_id, all, ptr::null());
             sift_sday_merge_cube(days.cast(), sc.shape, day_id, all, ptr::null());
@@ -370,8 +373,9 @@ pub(crate) unsafe fn sift_f2s_slot_gdir(
             let part = slot_part_open(p_ptr, s_ptr);
             s.count = (*part).hdr.ngranules;
             let mut gd = ptr::null();
-            crate::pg_result((*p_ptr).rel, || {
-                sift_pg_w5a_part_granule_dir((*p_ptr).rel, part, &mut gd)
+            let p_ptr = &*p_ptr;
+            crate::pg_result(p_ptr.rel, || {
+                sift_pg_w5a_part_granule_dir(p_ptr.rel, part, &mut gd)
             });
             s.gdir = gd.cast_mut();
             drop(_mcxt);
@@ -395,14 +399,15 @@ pub(crate) unsafe fn sift_f2s_slot_gdesc(
         let part_ng = unsafe { (*part).hdr.ngranules };
         let gsz = size_of::<CSiftGranuleDesc>() as u64;
         unsafe {
-            crate::pg_result((*p_ptr).rel, || -> Result<(), sift_host::SiftError> {
+            let p_ptr = &*p_ptr;
+            crate::pg_result(p_ptr.rel, || -> Result<(), sift_host::SiftError> {
                 if sec.is_null()
                     || part_ng < s.phys_first + s.ng
                     || (*sec).len != u64::from(part_ng) * gsz
                     || g >= s.end
                 {
                     return sift_pg_w5a_seg_corrupt(
-                        (*p_ptr).rel,
+                        p_ptr.rel,
                         s.part_gen,
                         c"The granule directory does not hold granule.".as_ptr(),
                     );
@@ -427,7 +432,7 @@ pub(crate) unsafe fn sift_f2s_slot_gdesc(
                 })?;
                 s.gdir = buf;
                 sift_pg_part_read_sec_bytes(
-                    (*p_ptr).rel,
+                    p_ptr.rel,
                     part,
                     sec,
                     u64::from(g) * gsz,
@@ -461,8 +466,9 @@ pub(crate) unsafe fn sift_f2s_slot_phys(
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p_ptr));
             let part = slot_part_open(p_ptr, s_ptr);
             let mut mp = ptr::null_mut();
-            crate::pg_result((*p_ptr).rel, || {
-                sift_pg_w5a_build_col_map((*p_ptr).store.cast(), (*p_ptr).rel, part, &mut mp)
+            let p_ptr = &*p_ptr;
+            crate::pg_result(p_ptr.rel, || {
+                sift_pg_w5a_build_col_map(p_ptr.store.cast(), p_ptr.rel, part, &mut mp)
             });
             s.map = mp;
             s.map_read = true;
@@ -496,7 +502,8 @@ unsafe fn slot_col_zones(
     } as usize)
         * zsz;
     unsafe {
-        crate::pg_result((*p_ptr).rel, || -> Result<(), sift_host::SiftError> {
+        let p_ptr = &*p_ptr;
+        crate::pg_result(p_ptr.rel, || -> Result<(), sift_host::SiftError> {
             if s.zones.is_null() {
                 let mut z = ptr::null_mut();
                 sift_pg_base::guard::call_host(|eb| {
@@ -522,7 +529,7 @@ unsafe fn slot_col_zones(
                 let bytes = (part_ng as usize) * zsz;
                 if sec.is_null() || (*sec).len != (ncols as u64) * (bytes as u64) {
                     return sift_pg_w5a_corrupt(
-                        (*p_ptr).rel,
+                        p_ptr.rel,
                         c"The zones of part are not those of its granules.".as_ptr(),
                     );
                 }
@@ -546,7 +553,7 @@ unsafe fn slot_col_zones(
                 }
                 *s.zones.add(phys as usize) = zp;
                 let off = (phys as u64) * (bytes as u64) + u64::from(s.first) * (zsz as u64);
-                sift_pg_part_read_sec_bytes((*p_ptr).rel, part, sec, off, len as u64, zp.cast())?;
+                sift_pg_part_read_sec_bytes(p_ptr.rel, part, sec, off, len as u64, zp.cast())?;
             }
             Ok(())
         });
@@ -635,8 +642,10 @@ pub(crate) unsafe fn sift_f2s_slot_excl(p_ptr: *mut CScopeParts, s_ptr: *mut CSc
                     s.excl_zones = ez;
                     SiftStatus::Ok
                 });
+                let excl_zones_s =
+                    sift_pg_base::guard::opt_slice_mut(s.excl_zones, (part_ng) as usize);
                 for g in 0..part_ng {
-                    *s.excl_zones.add(g as usize) = missing_zone(p_ptr, s_ptr, p.excl_leaf, g);
+                    excl_zones_s[g as usize] = missing_zone(p_ptr, s_ptr, p.excl_leaf, g);
                 }
             }
             let nnull: u64 = (0..part_ng as usize)
@@ -650,8 +659,10 @@ pub(crate) unsafe fn sift_f2s_slot_excl(p_ptr: *mut CScopeParts, s_ptr: *mut CSc
 pub(crate) unsafe fn sift_f2s_plan_part_map(plan: &CPlanSnapshot, gm: &mut CGenMap) {
     unsafe {
         sift_f2s_gen_map_init(gm, plan.npartitions.max(0) as u32);
+        let partitions_s =
+            sift_pg_base::guard::opt_slice(plan.partitions, plan.npartitions.max(0) as usize);
         for k in 0..plan.npartitions.max(0) as usize {
-            sift_f2s_gen_map_put(gm, (*plan.partitions.add(k)).part_id + 1, k as u32);
+            sift_f2s_gen_map_put(gm, partitions_s[k].part_id + 1, k as u32);
         }
     }
 }
@@ -692,8 +703,9 @@ pub(crate) unsafe fn sift_f2s_stored_visibility(
         let xmin = sift_pg_vis_snap_xmin((*p_ptr).snap);
         sift_f2s_parts_visibility_begin(p_ptr, plan_ptr);
         let p = &*p_ptr;
-        for i in 0..(p.n + p.nadd).max(0) as usize {
-            let s = &mut *p.s.add(i).cast::<CScopeSlotFull>();
+        let s_s = sift_pg_base::guard::opt_slice_mut(p.s, (p.n + p.nadd).max(0) as usize);
+        for slot in s_s {
+            let s = &mut *core::ptr::from_mut(slot).cast::<CScopeSlotFull>();
             let mut k = 0u32;
             if !(sift_f2s_gen_map_find(&p.part_id_map, s.part_id + 1, &mut k)) {
                 s.partition = -1;
@@ -784,9 +796,10 @@ pub(crate) unsafe fn sift_f2s_slot_dv(
             let rows: Vec<u16> = (0..part_ng).map(|i| (*dir.add(i)).nrows).collect();
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p_ptr));
             let mut dv = ptr::null_mut();
-            crate::pg_result((*p_ptr).rel, || {
+            let p_ptr = &*p_ptr;
+            crate::pg_result(p_ptr.rel, || {
                 sift_pg_w5a_dv_read_stream(
-                    (*p_ptr).rel,
+                    p_ptr.rel,
                     &s.d,
                     s.part_id as u32,
                     rows.as_ptr(),

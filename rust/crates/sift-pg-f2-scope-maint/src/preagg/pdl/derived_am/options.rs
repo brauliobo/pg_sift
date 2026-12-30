@@ -17,14 +17,14 @@ pub unsafe extern "C" fn sift_derived_parse_options(
 ) -> *mut c_void {
     pg_call_val(|| {
         let a = sift_pdl_pg_build_reloptions(
-            tab.cast_mut(),
+            tab.cast(),
             opts,
             u64::from(validate),
             u64::from(kind),
             size as u64,
             n as u64,
         )?;
-        let out = a;
+        let out: *mut c_void = a.cast();
         if validate && !out.is_null() {
             let sc = unsafe { (*out.cast::<CPdlDerivedOptions>()).scale };
             if sc < 0.0 && sc != -1.0 {
@@ -128,7 +128,7 @@ pub unsafe extern "C" fn sift_derived_drop_bases(
                             u64::from(oid),
                             u64::from(rel_oid(base.rel.cast())),
                         )?;
-                        let la = sift_pdl_pg_lappend(changed, p2)?;
+                        let la = sift_pdl_pg_lappend(changed, p2.cast())?;
                         changed = la;
                     } else {
                         derived_request_rs(index.cast())?;
@@ -194,11 +194,10 @@ pub unsafe extern "C" fn sift_derived_renamed_base(heap: *mut sift_abi::HostRel,
                     let nsn = sift_pdl_pg_namespace_name(ns)?;
                     nsn
                 } else {
-                    ptr::null_mut()
+                    ptr::null()
                 };
-                let qq =
-                    sift_pdl_pg_quote_qualified_identifier(schema_ptr, name_ptr.cast_mut().cast())?;
-                sift_pdl_pg_col_set_option(index, c"base".as_ptr().cast_mut().cast(), qq)?;
+                let qq = sift_pdl_pg_quote_qualified_identifier(schema_ptr, name_ptr.cast())?;
+                sift_pdl_pg_col_set_option(index, c"base".as_ptr(), qq)?;
             }
             sift_pdl_pg_index_close(index, PDL_NO_LOCK)?;
         }
@@ -247,11 +246,7 @@ pub unsafe extern "C" fn sift_rs_pdl_ambulkdelete(
             let cs = sift_pdl_pg_concurrent_validation_start(heap.cast(), index.cast())?;
             let custom = cs != 0;
             if !(unsafe { (*ops).prepare_concurrent_scan }).is_null() {
-                sift_pdl_pg_prepare_concurrent_scan(
-                    ops.cast_mut().cast(),
-                    heap.cast(),
-                    index.cast(),
-                )?;
+                sift_pdl_pg_prepare_concurrent_scan(ops.cast(), heap.cast(), index.cast())?;
                 let def = sift_pdl_pg_tbl_defer_derived_build(u64::from(rel_oid(index.cast())))?;
                 if !derived_async_build_rs(index.cast()) && def == 0 {
                     let mut base = derived_bind_rs(heap.cast(), index.cast())?;
@@ -261,7 +256,7 @@ pub unsafe extern "C" fn sift_rs_pdl_ambulkdelete(
                         u64::from(rel_oid(heap.cast())),
                         u64::from(rel_oid(index.cast())),
                     )?;
-                    sift_pdl_set_workers(ii, pw as usize);
+                    sift_pdl_set_workers(ii.cast(), pw as usize);
                     let r = populate_index(heap.cast(), index.cast(), &base, true, ii.cast());
                     let _ = derived_base_close_rs(&mut base, heap.cast());
                     r?;
@@ -387,12 +382,7 @@ pub unsafe extern "C" fn sift_rs_pdl_ambuild(
         }
         let _ = derived_validate_spec(heap, index, &base, true, !sync)?;
         if !(unsafe { (*ops).prepare_build }).is_null() {
-            sift_pdl_pg_prepare_build(
-                ops.cast_mut().cast(),
-                heap.cast(),
-                index.cast(),
-                info.cast(),
-            )?;
+            sift_pdl_pg_prepare_build(ops.cast(), heap.cast(), index.cast(), info.cast())?;
         }
         derived_depend_rs(index, old, base.rel.cast())?;
         sift_pdl_pg_col_meta_init(

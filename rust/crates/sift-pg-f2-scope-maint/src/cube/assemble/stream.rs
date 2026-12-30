@@ -282,8 +282,7 @@ pub(super) fn refresh_run_stream_assembly(
                 let old_dm = (oldr.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0;
                 let fresh_dm = (fresh.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0;
                 let fresh_has_em = (fresh.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0;
-                let mut has_unowned = false;
-                sift_rs_f2a_em_has_unowned(&oldr.entity_month, &mut has_unowned)?;
+                let has_unowned = sift_rs_f2a_em_has_unowned(&oldr.entity_month)?;
                 if has_unowned {
                     if added_grans == 0 || fresh_has_em {
                         sift_rs_f2a_refresh_part_local_em(

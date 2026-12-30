@@ -30,12 +30,13 @@ pub unsafe fn sift_rs_f2a_sbld_unspill(
                 continue;
             }
             sift_pg_base::pg::check_interrupts()?;
-            let excl_days = if (*k).excl.is_null() {
+            let k_ref = &mut *k;
+            let excl_days = if k_ref.excl.is_null() {
                 ptr::null_mut()
             } else {
-                &mut (*(*k).excl).days as *mut SiftScopeDayTableC
+                &mut (*k_ref.excl).days as *mut SiftScopeDayTableC
             };
-            read_spill_node_days(sec, &node, &mut (*k).l2_days, excl_days)?;
+            read_spill_node_days(sec, &node, &mut k_ref.l2_days, excl_days)?;
             sift_rs_f2a_sbld_time_cut(b, k, false)?;
         }
         Ok(())
@@ -152,12 +153,13 @@ unsafe fn drop_l2(
         };
         *v.stats_core.add(ST_L2_SPILLS) += 1;
         *v.stats_core.add(ST_L2_SPILL_BYTES) += spill_bytes as u64;
-        (*k).l2_from_l1 = !spill;
-        sift_smonth_free(&mut (*k).l2_months);
-        sift_sday_free(&mut (*k).l2_days);
-        if !(*k).excl.is_null() {
-            sift_smonth_free(&mut (*(*k).excl).months);
-            sift_sday_free(&mut (*(*k).excl).days);
+        let k_ref = &mut *k;
+        k_ref.l2_from_l1 = !spill;
+        sift_smonth_free(&mut k_ref.l2_months);
+        sift_sday_free(&mut k_ref.l2_days);
+        if !k_ref.excl.is_null() {
+            sift_smonth_free(&mut (*k_ref.excl).months);
+            sift_sday_free(&mut (*k_ref.excl).days);
         }
         sift_rs_f2a_sbld_account(&mut *b, k)
     }
@@ -167,25 +169,25 @@ pub unsafe fn sift_rs_f2a_sbld_drop_l2_run(
     k: *mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let k = &mut *k;
         let (v, sp) = {
             let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
             (v, sp)
         };
         let spill = sbld_track_pcontrib(&v, &sp)
-            || (sbld_l1_meas_only(&sp)
-                && (shape_needs_pcontrib(&sp.shape) || (*k).spill_file >= 0));
+            || (sbld_l1_meas_only(&sp) && (shape_needs_pcontrib(&sp.shape) || k.spill_file >= 0));
         if spill {
             let mut _n = 0usize;
             spill_l2_months(&v, &mut *k, &mut _n)?;
         } else {
-            (*k).l2_from_l1 = true;
+            k.l2_from_l1 = true;
         }
-        sift_smonth_free(&mut (*k).l2_months);
-        sift_sday_free(&mut (*k).l2_days);
-        if !(*k).excl.is_null() {
-            sift_smonth_free(&mut (*(*k).excl).months);
-            sift_sday_free(&mut (*(*k).excl).days);
+        sift_smonth_free(&mut k.l2_months);
+        sift_sday_free(&mut k.l2_days);
+        if !k.excl.is_null() {
+            sift_smonth_free(&mut (*k.excl).months);
+            sift_sday_free(&mut (*k.excl).days);
         }
         Ok(())
     }
@@ -256,14 +258,13 @@ unsafe fn fit_l2(
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     room: usize,
-    dropped_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
+    let mut dropped = false;
     unsafe {
-        *dropped_out = false;
         let (open_live, l2m_live) = (*v.open_live, *v.l2m_live);
         let left = room.saturating_sub(open_live);
         if !l2_can_drop(v, sp) || l2m_live <= left {
-            return Ok(());
+            return Ok(dropped);
         }
         loop {
             if *v.l2m_live <= (left * 3) / 4 {
@@ -274,9 +275,9 @@ unsafe fn fit_l2(
             if !did {
                 break;
             }
-            *dropped_out = true;
+            dropped = true;
         }
-        Ok(())
+        Ok(dropped)
     }
 }
 #[inline]
@@ -419,8 +420,7 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
         for _ in 0..max_iter {
             let mut room = evict_room(&v);
             let mut evicted = false;
-            let mut dropped = false;
-            fit_l2(b, &v, &sp, room, &mut dropped)?;
+            let dropped = fit_l2(b, &v, &sp, room)?;
             if dropped {
                 evicted = true;
                 room = evict_room(&v);
@@ -433,8 +433,7 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
                 }
                 evicted = true;
                 let r2 = evict_room(&v);
-                let mut d2 = false;
-                fit_l2(b, &v, &sp, r2, &mut d2)?;
+                fit_l2(b, &v, &sp, r2)?;
                 if sbld_cut_needed(b, &v, &sp, can_cut, cut_cap) {
                     {
                         let peak = v.stats_core.add(ST_PEAK_LIVE);
@@ -445,8 +444,7 @@ pub unsafe fn sift_rs_f2a_sbld_evict_if_over(
                 }
                 room = evict_room(&v);
             }
-            let mut d3 = false;
-            fit_l2(b, &v, &sp, room, &mut d3)?;
+            let d3 = fit_l2(b, &v, &sp, room)?;
             if !d3 && !evicted {
                 break;
             }
@@ -483,7 +481,8 @@ pub unsafe fn sift_rs_f2a_sbld_ensure_excl(
     k: *mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if !(*k).excl.is_null() {
+        let k = &mut *k;
+        if !k.excl.is_null() {
             return Ok(());
         }
         let (v, sp) = {
@@ -494,10 +493,11 @@ pub unsafe fn sift_rs_f2a_sbld_ensure_excl(
         let cur = sift_host_current_mcxt();
         let cx = if cur == v.acc_cx { *v.excl_cx_ptr } else { cur };
         let e = palloc_in(cx, size_of::<KeyExclAccC>(), true).cast::<KeyExclAccC>();
-        scube_init_group_inner(&mut (*e).all, sp.shape)?;
-        sift_smonth_init(&mut (*e).months);
-        sift_sday_init(&mut (*e).days);
-        (*k).excl = e;
+        let e_ref = &mut *e;
+        scube_init_group_inner(&mut e_ref.all, sp.shape)?;
+        sift_smonth_init(&mut e_ref.months);
+        sift_sday_init(&mut e_ref.days);
+        k.excl = e;
         Ok(())
     }
 }

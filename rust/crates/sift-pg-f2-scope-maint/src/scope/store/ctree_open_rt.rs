@@ -209,9 +209,10 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
             r.cow_parts = cp.cast();
             r.cow_ends = ce.cast();
             let mut end = 0u64;
+            let cow_ends_s = sift_pg_base::guard::opt_slice_mut(r.cow_ends, cn);
             for i in 0..cn {
                 end += (*cow.add(1).cast::<CScopeCowSpan>().add(i)).len;
-                *r.cow_ends.add(i) = end;
+                cow_ends_s[i] = end;
             }
         }
         let mut first = [0u8; 4096];

@@ -337,6 +337,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_check_dirty(
     spec_out: &mut *const c_void,
 ) -> c_int {
     unsafe {
+        let ledger = &*ledger;
         let ops = sift_derived_ops(index);
         let lp = lplanner_buf;
         *spec_out = ptr::null();
@@ -360,25 +361,26 @@ pub(crate) unsafe fn sift_host_derived_inspect_check_dirty(
                         true,
                         lp.cast(),
                     );
-                    if (*lp).ready {
-                        if !(*ledger).lookup_certified {
+                    let lp = &*lp;
+                    if lp.ready {
+                        if !ledger.lookup_certified {
                             dirty.lookup_dirty = true;
                         } else {
                             let mut dlp =
                                 <SiftDerivedListPart as sift_pg_base::zero::FromZeros>::new_zeroed(
                                 );
                             sift_host_preagg_stamp_part(
-                                (&raw const (*lp).view.header).cast(),
+                                (&raw const lp.view.header).cast(),
                                 index,
-                                (*lp).view.where_str,
-                                &(*ledger).certified_lookup[0],
-                                &(*ledger).certified_lookup[1],
+                                lp.view.where_str,
+                                &ledger.certified_lookup[0],
+                                &ledger.certified_lookup[1],
                                 &mut dlp,
                             );
                             if !sift_host_preagg_is_parallel_worker() {
                                 sift_f2_journal_flush();
                             }
-                            if sift_derived_list_mvcc_ok(&dlp, (*lp).view.snapshot) {
+                            if sift_derived_list_mvcc_ok(&dlp, lp.view.snapshot) {
                                 sift_derived_list_unlock(&dlp);
                             } else {
                                 dirty.lookup_dirty = true;
@@ -415,9 +417,10 @@ unsafe fn add_base_parts_leaf(
             sift_f2c_current_mem_ctx().cast(),
             0,
         );
-        let pl = *plan;
-        for i in 0..(*pl).npartitions {
-            let list = &*(*pl).partlists.add(i as usize);
+        let pl = &*(*plan);
+        let partlists_s = sift_pg_base::guard::opt_slice(pl.partlists, (pl.npartitions) as usize);
+        for i in 0..pl.npartitions {
+            let list = &partlists_s[i as usize];
             for j in 0..(list.nparts as usize) {
                 let p = list.parts.add(j);
                 if !sealed_only || (*p).level == 0 {
@@ -456,27 +459,29 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
                     (&raw mut splan).cast(),
                 )
             {
-                (*dirty).dirty_parts = i64::from(splan.dirty_parts);
-                (*dirty).dirty_granules = splan.dirty_granules as i64;
-                (*dirty).dirty_rows = splan.dirty_rows as i64;
-                (*dirty).est_rewrite_bytes = splan.est_rewrite_bytes as i64;
-                (*dirty).metadata_only_handoff = splan.metadata_only_handoff;
-                (*dirty).full_rebuild = !splan.can_handoff
+                let dirty_ref = &mut *dirty;
+                dirty_ref.dirty_parts = i64::from(splan.dirty_parts);
+                dirty_ref.dirty_granules = splan.dirty_granules as i64;
+                dirty_ref.dirty_rows = splan.dirty_rows as i64;
+                dirty_ref.est_rewrite_bytes = splan.est_rewrite_bytes as i64;
+                dirty_ref.metadata_only_handoff = splan.metadata_only_handoff;
+                dirty_ref.full_rebuild = !splan.can_handoff
                     && splan.total_chunks > 0
                     && splan.dirty_chunks >= splan.total_chunks;
-                (*dirty).pairs_dirty = splan.pairs_dirty;
-                (*dirty).pairs_lock_busy = splan.pairs_lock_busy;
+                dirty_ref.pairs_dirty = splan.pairs_dirty;
+                dirty_ref.pairs_lock_busy = splan.pairs_lock_busy;
             } else {
                 let bver = sift_col_meta_read(base_rel).manifest_version;
                 (*dirty).full_rebuild = true;
                 if state != SIFT_DERIVED_READY || bver > (*full).header.synced_base_manifest_version
                 {
                     add_base_parts_leaf(base_rel.cast(), &mut plan, false, dirty);
-                    if (*dirty).dirty_parts == 0
+                    let dirty_ref = &mut *dirty;
+                    if dirty_ref.dirty_parts == 0
                         && bver > (*full).header.synced_base_manifest_version
                     {
-                        (*dirty).dirty_parts = 1;
-                        (*dirty).dirty_granules = 1;
+                        dirty_ref.dirty_parts = 1;
+                        dirty_ref.dirty_granules = 1;
                     }
                 }
             }
@@ -502,6 +507,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
                     lp.cast(),
                 );
             }
+            let lp_ref = &mut *lp;
             sift_derived_dirty_plan_build(
                 heap,
                 index,
@@ -510,13 +516,13 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
                 spec,
                 prev,
                 plan.cast(),
-                if (*lp).ready {
-                    (&raw mut (*lp).view)
+                if lp_ref.ready {
+                    (&raw mut lp_ref.view)
                 } else {
                     ptr::null_mut()
                 },
-                if (*lp).ready {
-                    (*lp).verdict
+                if lp_ref.ready {
+                    lp_ref.verdict
                 } else {
                     (*full).verdict
                 },
@@ -529,25 +535,28 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
                 0,
                 &raw mut dplan,
             );
-            (*dirty).dirty_parts = dplan.dirty_parts as i64;
-            (*dirty).dirty_granules = dplan.candidate_granules as i64;
-            (*dirty).dirty_rows = dplan.dirty_rows as i64;
-            (*dirty).est_rewrite_bytes = dplan.est_rewrite_bytes as i64;
-            (*dirty).lookup_kinds = dplan.lookup_kinds;
-            (*dirty).lookup_dirty_parts = dplan.lookup_dirty_parts as i64;
-            (*dirty).lookup_dirty_granules = dplan.lookup_dirty_granules as i64;
-            (*dirty).full_rebuild = state != SIFT_DERIVED_READY
+            let dirty_ref = &mut *dirty;
+            dirty_ref.dirty_parts = dplan.dirty_parts as i64;
+            dirty_ref.dirty_granules = dplan.candidate_granules as i64;
+            dirty_ref.dirty_rows = dplan.dirty_rows as i64;
+            dirty_ref.est_rewrite_bytes = dplan.est_rewrite_bytes as i64;
+            dirty_ref.lookup_kinds = dplan.lookup_kinds;
+            dirty_ref.lookup_dirty_parts = dplan.lookup_dirty_parts as i64;
+            dirty_ref.lookup_dirty_granules = dplan.lookup_dirty_granules as i64;
+            dirty_ref.full_rebuild = state != SIFT_DERIVED_READY
                 || !is_inc_check(dplan.parts.cast(), dplan.nparts, dplan.dirty_parts);
             sift_derived_dirty_plan_free(&raw mut dplan);
             if (*dirty).base_behind && (*dirty).dirty_parts == 0 && (*dirty).dirty_granules == 0 {
                 add_base_parts_leaf(base_rel.cast(), &mut plan, true, dirty);
-                if (*dirty).dirty_parts > 0 {
-                    (*dirty).full_rebuild = false;
+                let dirty_ref = &mut *dirty;
+                if dirty_ref.dirty_parts > 0 {
+                    dirty_ref.full_rebuild = false;
                 }
             }
         }
-        (*dirty).exact = true;
-        (*dirty).dirty_known = true;
+        let dirty_ref = &mut *dirty;
+        dirty_ref.exact = true;
+        dirty_ref.dirty_known = true;
         sift_horizon_read_unguard(base_rel, base_guarded);
     }
 }
@@ -579,12 +588,12 @@ pub(crate) unsafe fn sift_host_derived_spec_prepare_lookup(
 ) -> bool {
     unsafe {
         *status_out = SIFT_LOOKUP_OK;
-        let pa = spec;
-        if (*ops).kind != SIFT_AM_PREAGG || (*pa).lookup.decl.is_null() {
+        let pa = &*spec;
+        if (*ops).kind != SIFT_AM_PREAGG || pa.lookup.decl.is_null() {
             return false;
         }
         let view = host_alloc_array::<CDerivedListBuildView>(1, false);
-        *view = sift_derived_list_prepare_on((&raw const (*pa).lookup).cast(), defer_busy);
+        *view = sift_derived_list_prepare_on((&raw const pa.lookup).cast(), defer_busy);
         *status_out = (*view).status;
         if (*view).status != SIFT_LOOKUP_OK {
             sift_derived_list_view_end(view);
@@ -655,19 +664,20 @@ pub(crate) unsafe fn sift_host_derived_capture_epochs_pg(
 ) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CAPTURE_EPOCHS);
     unsafe {
+        let ledger = &mut *ledger;
         let pv = crate::f2::preagg::views::PlanSnapshotView::new(&*plan);
         let cap: usize = pv
             .partlists()
             .iter()
             .map(|list| list.nparts.max(0) as usize)
             .sum();
-        (*ledger).validated.part_gen = pv.raw().manifest_version;
-        (*ledger).validated.count = 0;
-        (*ledger).has_dv = false;
+        ledger.validated.part_gen = pv.raw().manifest_version;
+        ledger.validated.count = 0;
+        ledger.has_dv = false;
         if cap == 0 {
             return;
         }
-        (*ledger).epochs = host_alloc_array::<SiftDerivedEpoch>(cap, false);
+        ledger.epochs = host_alloc_array::<SiftDerivedEpoch>(cap, false);
         for (pe, list) in pv.partitions().iter().zip(pv.partlists().iter()) {
             let pid = pe.part_id as u32;
             for part in crate::f2::preagg::views::PlanSnapshotView::partlist_parts(list) {
@@ -678,10 +688,10 @@ pub(crate) unsafe fn sift_host_derived_capture_epochs_pg(
                 }
             }
         }
-        if (*ledger).validated.count > 1 {
+        if ledger.validated.count > 1 {
             qsort(
-                (*ledger).epochs.cast(),
-                (*ledger).validated.count as usize,
+                ledger.epochs.cast(),
+                ledger.validated.count as usize,
                 size_of::<SiftDerivedEpoch>(),
                 epoch_cmp,
             );

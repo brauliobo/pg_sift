@@ -186,9 +186,9 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
                 };
             }
             if e.tag == SEC_SCOPE_L1 {
-                let (mut nr, mut ro, mut pl, mut o64, mut ok) = (0u32, 0u64, 0u64, false, false);
-                sift_rs_f2b_read_footer_meta(
-                    raw_obj, e, 104, &mut nr, &mut ro, &mut pl, &mut o64, &mut ok,
+                let (mut nr, mut ro, mut pl, mut o64) = (0u32, 0u64, 0u64, false);
+                let ok = sift_rs_f2b_read_footer_meta(
+                    raw_obj, e, 104, &mut nr, &mut ro, &mut pl, &mut o64,
                 )?;
                 if ok {
                     kl.l1_descs_base = ro;
@@ -200,8 +200,8 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
             if e.tag == SEC_SCOPE_L2 && !have_cold_end {
                 cold_end = e.off;
                 have_cold_end = true;
-                let (mut nr, mut ro, mut pl, mut ok) = (0u32, 0u64, 0u64, false);
-                sift_rs_f2b_read_footer_meta(
+                let (mut nr, mut ro, mut pl) = (0u32, 0u64, 0u64);
+                let ok = sift_rs_f2b_read_footer_meta(
                     raw_obj,
                     e,
                     104,
@@ -209,7 +209,6 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
                     &mut ro,
                     &mut pl,
                     ptr::null_mut(),
-                    &mut ok,
                 )?;
                 if ok {
                     kl.l2_roots_base = ro;

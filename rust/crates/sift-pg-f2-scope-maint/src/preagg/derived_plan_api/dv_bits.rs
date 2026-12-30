@@ -76,12 +76,13 @@ pub(super) unsafe fn check_part_lineage(
     att_bloom: u64,
 ) -> Option<u64> {
     unsafe {
+        let s = &*s;
         if previous.is_null()
             || (*previous).n == 0
-            || (*s).patched
-            || (*s).part.dv_blk != INVALID_BLOCK_NUMBER
-            || (*s).part.ndead != 0
-            || (*s).part.col_delta_nblocks != 0
+            || s.patched
+            || s.part.dv_blk != INVALID_BLOCK_NUMBER
+            || s.part.ndead != 0
+            || s.part.col_delta_nblocks != 0
         {
             return None;
         }
@@ -92,24 +93,26 @@ pub(super) unsafe fn check_part_lineage(
         let mut lin = CSiftCompactLineageView::default();
         let mut has = sift_compact_lineage_read_desc(
             base_rel.cast(),
-            &(*s).part,
-            (*s).part_id,
+            &s.part,
+            s.part_id,
             previous,
             &raw mut lin,
         );
         if has {
             let lv = &lin;
-            if lv.hdr.out_nrows != (*s).part.nrows {
+            if lv.hdr.out_nrows != s.part.nrows {
                 has = false;
             } else if by_granule
                 && (lv.hdr.flags & (SIFT_CLNG_GRANULE_MAP | SIFT_CLNG_GRANULE_CONCAT as u32)) != 0
             {
                 let mut any_present = false;
+                let sources_s =
+                    sift_pg_base::guard::opt_slice(lv.sources, (lv.hdr.nsources) as usize);
                 for k in 0..lv.hdr.nsources {
                     if !has {
                         break;
                     }
-                    let src_gen = (*lv.sources.add(k as usize)).src_gen;
+                    let src_gen = sources_s[k as usize].src_gen;
                     let sr = sift_derived_record(previous, src_gen);
                     if sr.is_null() {
                         continue;
@@ -124,8 +127,8 @@ pub(super) unsafe fn check_part_lineage(
             } else if !lv.grans.is_null()
                 && !lv.gran_att_bloom.is_null()
                 && att_bloom != 0
-                && lv.hdr.ngranules == (*s).part.ngranules
-                && (*s).part.ngranules > 0
+                && lv.hdr.ngranules == s.part.ngranules
+                && s.part.ngranules > 0
             {
                 let si = (*lv.grans).src_idx;
                 let sr = if si < lv.hdr.nsources {
@@ -134,25 +137,30 @@ pub(super) unsafe fn check_part_lineage(
                     ptr::null()
                 };
                 has = !sr.is_null() && ((*sr).link.flags & SIFT_DERIVED_UNSETTLED_DV) == 0;
-                for g in 0..(*s).part.ngranules {
+                let grans_s = sift_pg_base::guard::opt_slice(lv.grans, (s.part.ngranules) as usize);
+                let gran_att_bloom_s =
+                    sift_pg_base::guard::opt_slice(lv.gran_att_bloom, (s.part.ngranules) as usize);
+                for g in 0..s.part.ngranules {
                     if !has {
                         break;
                     }
-                    let gr = &*lv.grans.add(g as usize);
+                    let gr = &grans_s[g as usize];
                     if (gr.flags & SIFT_CLNG_GRAN_EXACT) == 0
                         || gr.src_idx != si
                         || gr.src_granule != g
-                        || (*lv.gran_att_bloom.add(g as usize) & att_bloom) != 0
+                        || (gran_att_bloom_s[g as usize] & att_bloom) != 0
                     {
                         has = false;
                     }
                 }
             } else {
+                let sources_s =
+                    sift_pg_base::guard::opt_slice(lv.sources, (lv.hdr.nsources) as usize);
                 for k in 0..lv.hdr.nsources {
                     if !has {
                         break;
                     }
-                    let sr = sift_derived_record(previous, (*lv.sources.add(k as usize)).src_gen);
+                    let sr = sift_derived_record(previous, sources_s[k as usize].src_gen);
                     if sr.is_null() || ((*sr).link.flags & SIFT_DERIVED_UNSETTLED_DV) != 0 {
                         has = false;
                     }
@@ -162,8 +170,9 @@ pub(super) unsafe fn check_part_lineage(
         let payload_bytes = if has {
             let lv = &lin;
             let mut bytes = 0u64;
+            let sources_s = sift_pg_base::guard::opt_slice(lv.sources, (lv.hdr.nsources) as usize);
             for k in 0..lv.hdr.nsources {
-                let src_gen = (*lv.sources.add(k as usize)).src_gen;
+                let src_gen = sources_s[k as usize].src_gen;
                 bytes = bytes.saturating_add(super::dv_diff::ledger_part_bytes(previous, src_gen));
             }
             Some(bytes)
@@ -183,7 +192,8 @@ unsafe fn dv_cache_get(
     r: *const SiftDerivedRecord,
 ) -> *mut CDvCacheEntry {
     unsafe {
-        let (dgen, cur_len) = ((*r).link.derived_gen, *len);
+        let r = &*r;
+        let (dgen, cur_len) = (r.link.derived_gen, *len);
         for i in 0..cur_len {
             let e = (*cache).add(i);
             if (*e).derived_gen == dgen {
@@ -202,7 +212,7 @@ unsafe fn dv_cache_get(
         let e = (*cache).add(cur_len);
         *e = CDvCacheEntry {
             derived_gen: dgen,
-            dpart: sift_part_open_desc(index, &(*r).part, 0),
+            dpart: sift_part_open_desc(index, &r.part, 0),
             dicts_checked: false,
             dicts_ok: false,
             dv_loaded: false,
@@ -228,7 +238,8 @@ unsafe fn diff_dv_inner(
     reasons: &mut u16,
 ) {
     unsafe {
-        let desc = &(*source).part;
+        let source = &*source;
+        let desc = &source.part;
         let has_dv = desc.dv_blk != INVALID_BLOCK_NUMBER;
         let unsettled = has_dv && (desc.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0;
         let (mut remap, mut dicts, mut local, mut has_pred) =
@@ -248,13 +259,15 @@ unsafe fn diff_dv_inner(
         let cur_dv = if has_dv && !unsettled {
             let grows =
                 host_alloc_bytes((ng.max(1) as usize) * size_of::<u16>(), false).cast::<u16>();
+            let grows_s = sift_pg_base::guard::opt_slice_mut(grows, (ng) as usize);
+            let dir_s = sift_pg_base::guard::opt_slice(dir, (ng) as usize);
             for g in 0..ng {
-                *grows.add(g as usize) = (*dir.add(g as usize)).nrows;
+                grows_s[g as usize] = dir_s[g as usize].nrows;
             }
             sift_dv_read(
                 sift_host_derived_base_rel(base.cast()).cast(),
                 desc,
-                (*source).part_id,
+                source.part_id,
                 grows,
             )
         } else {
@@ -485,8 +498,9 @@ pub(super) unsafe fn diff_preagg_dv_bits(
     budget: &mut SiftPlanBudget,
 ) {
     unsafe {
+        let source_ref = &*source;
         let base_rel = sift_host_derived_base_rel(base.cast());
-        let bpart = sift_part_open_desc(base_rel.cast(), &(*source).part, (*source).part_id);
+        let bpart = sift_part_open_desc(base_rel.cast(), &source_ref.part, source_ref.part_id);
         let dir = sift_part_granule_dir(base_rel.cast(), bpart);
         let _ = sift_plan_budget_charge(
             budget,
@@ -507,7 +521,7 @@ pub(super) unsafe fn diff_preagg_dv_bits(
                 dirty_bits,
                 &mut *(reasons),
             );
-            if (*source).patched || has_batch_cd {
+            if source_ref.patched || has_batch_cd {
                 if sift_preagg_cd_dirty_granules(
                     index, base, preagg, plan, previous, source, dirty_bits,
                 ) > 0

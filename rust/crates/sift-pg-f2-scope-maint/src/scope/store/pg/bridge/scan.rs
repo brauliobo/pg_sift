@@ -67,8 +67,7 @@ pub(crate) unsafe fn sift_pg_over_cx_ensure(
 }
 pub(crate) unsafe fn sift_pg_over_gcx_reset(
     p: *mut crate::scope::store::structs::CScopeParts,
-    out: &mut *mut sift_abi::HostMemCtx,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
     let mut cx = ptr::null_mut();
     unsafe {
         sift_pg_over_cx_ensure(
@@ -78,10 +77,10 @@ pub(crate) unsafe fn sift_pg_over_gcx_reset(
             &mut cx,
         )?
     };
-    *out = cx;
     sift_pg_base::guard::call_host(|err| unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_memory_context_reset(cx, err)
-    })
+    })?;
+    Ok(cx)
 }
 /* ---- Scan / Build / Bridge / W4 / V3 / Pck2 Bridges ---- */
 pub(crate) unsafe fn sift_pg_scan_parts_new(
@@ -396,10 +395,11 @@ pub(crate) unsafe fn sift_pg_w5b_bridge_deletes<D, B>(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let p = &*p;
         crate::scope::store::pg::pg_try_copy(|| {
             *ok_out = crate::scope::store::bridge_rt::sift_f2s_bridge_deletes(
-                (*p).rel,
-                (*p).snap,
+                p.rel,
+                p.snap,
                 d.cast(),
                 part_id,
                 sig,
@@ -416,14 +416,14 @@ pub(crate) unsafe fn sift_pg_v3_prebuilt_open(
     rel: *mut HostRel,
     ord: i32,
     old: *mut c_void,
-    found_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
+    let mut found = false;
     unsafe {
-        *found_out = false;
         crate::scope::store::pg::pg_try_copy(|| {
-            *found_out = crate::scope::store::cur_rt::sift_f2s_prebuilt(rel, ord, old.cast())
+            found = crate::scope::store::cur_rt::sift_f2s_prebuilt(rel, ord, old.cast())
         })
-    }
+    }?;
+    Ok(found)
 }
 pub(crate) unsafe fn sift_pg_v3_spec_for_flip(
     rel: *mut HostRel,

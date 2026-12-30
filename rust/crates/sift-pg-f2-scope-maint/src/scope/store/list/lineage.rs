@@ -78,6 +78,10 @@ pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
         let want_en = opt_slice(want_enum, nen);
         let em_ptrs = opt_slice(enum_meas, nen);
         let enl_ptrs = opt_slice(enum_nl, nen);
+        let avg_nl_s = sift_pg_base::guard::opt_slice_mut(avg_nl, nr);
+        let cnt_nl_s = sift_pg_base::guard::opt_slice_mut(cnt_nl, nr);
+        let avg_meas_s = sift_pg_base::guard::opt_slice_mut(avg_meas, nr);
+        let cnt_meas_s = sift_pg_base::guard::opt_slice_mut(cnt_meas, nr);
         for i in 0..nr {
             let row = at_sl.map_or(i, |a| usize::from(a[i]));
             let parent_aside = !ptags.is_null() && *ptags.add(row) != 0;
@@ -123,10 +127,10 @@ pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
             );
             if folded.aside {
                 if want_avg {
-                    *avg_nl.add(i) = MEAS_ASIDE;
+                    avg_nl_s[i] = MEAS_ASIDE;
                 }
                 if want_cnt {
-                    *cnt_nl.add(i) = MEAS_ASIDE;
+                    cnt_nl_s[i] = MEAS_ASIDE;
                 }
                 for j in 0..nen {
                     if want_en[j] {
@@ -135,12 +139,12 @@ pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
                 }
             } else if folded.cnt > 0 {
                 if want_avg {
-                    *avg_meas.add(i) = folded.avg_bits;
-                    *avg_nl.add(i) = 0;
+                    avg_meas_s[i] = folded.avg_bits;
+                    avg_nl_s[i] = 0;
                 }
                 if want_cnt {
-                    *cnt_meas.add(i) = folded.cnt as i64;
-                    *cnt_nl.add(i) = 0;
+                    cnt_meas_s[i] = folded.cnt as i64;
+                    cnt_nl_s[i] = 0;
                 }
                 for j in 0..nen {
                     if want_en[j] {

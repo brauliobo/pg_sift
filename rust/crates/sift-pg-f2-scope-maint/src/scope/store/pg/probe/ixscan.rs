@@ -210,8 +210,9 @@ impl ProberState {
                     })
                 })?;
                 if got {
+                    let hit_s = sift_pg_base::guard::opt_slice(hit, nhit as usize);
                     for i in 0..nhit as usize {
-                        if let Err(e) = sink(key, *hit.add(i)) {
+                        if let Err(e) = sink(key, hit_s[i]) {
                             sift_pin_cache_unpin(pin);
                             return Err(e);
                         }

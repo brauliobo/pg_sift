@@ -453,8 +453,9 @@ unsafe extern "C" fn fill_slice_cb(a: *mut c_void, o: u64, l: u64, d: *mut c_cha
 unsafe fn note_part_blocks(p: &CSiftPart) {
     unsafe {
         let mut b = 1u64 + (p.nextlist_pages as u64);
+        let extents_s = sift_pg_base::guard::opt_slice(p.extents, p.hdr.total_extents as usize);
         for i in 0..(p.hdr.total_extents as usize) {
-            b += u64::from((*p.extents.add(i)).nblocks);
+            b += u64::from(extents_s[i].nblocks);
         }
         count_extent_bytes(b * (BLCKSZ as u64));
     }
@@ -663,12 +664,13 @@ pub(crate) unsafe fn write_root_object(
             + u64::from(nextents) * (size_of::<CScopeChunkExtent>() as u64)
             + u64::from(tree.hot_hdr_off)
             + u64::from(tree.hot_hdr_len);
-        let (Some(rfn), Some(wfn)) = ((*pk).read, (*pk).write_at) else {
+        let pk_ref = &*pk;
+        let (Some(rfn), Some(wfn)) = (pk_ref.read, pk_ref.write_at) else {
             return Err(sift_host::SiftError::invariant(
                 "packed scope writer callbacks missing",
             ));
         };
-        let pk_arg = (*pk).arg;
+        let pk_arg = pk_ref.arg;
         rfn(
             pk_arg,
             tree.chunks_off,

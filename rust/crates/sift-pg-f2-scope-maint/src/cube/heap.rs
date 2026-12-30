@@ -91,8 +91,9 @@ pub unsafe fn sift_mheap_free(h: *mut SiftMaxHeapC) {
         return;
     }
     unsafe {
-        pfree((*h).ord);
-        pfree((*h).pos);
+        let h = &*h;
+        pfree(h.ord);
+        pfree(h.pos);
     }
 }
 unsafe fn with_mheap_view(h: *mut SiftMaxHeapC, f: impl FnOnce(&mut MaxHeapView<'_>)) {
@@ -125,7 +126,10 @@ pub unsafe fn sift_mheap_top(h: *const SiftMaxHeapC) -> u32 {
     if h.is_null() {
         return u32::MAX;
     }
-    unsafe { if (*h).n == 0 { u32::MAX } else { *(*h).ord } }
+    unsafe {
+        let h = &*h;
+        if h.n == 0 { u32::MAX } else { *h.ord }
+    }
 }
 pub fn sift_newest_cmp(ar: &SiftScopeNewestC, br: &SiftScopeNewestC) -> i32 {
     newest_cmp(&ar.as_newest(), &br.as_newest())

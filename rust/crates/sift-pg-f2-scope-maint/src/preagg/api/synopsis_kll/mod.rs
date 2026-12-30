@@ -128,16 +128,17 @@ pub unsafe extern "C" fn sift_preagg_sample_soa_cube(
     fallback: f64,
 ) -> CPreaggSoaSample {
     unsafe {
-        let cd = &(*pp).cube[k as usize];
-        let sec = sift_part_section((*pp).part, (*pp).sec_tag);
-        let ng = (*pp).hdr.ngranules;
+        let pp = &*pp;
+        let cd = &pp.cube[k as usize];
+        let sec = sift_part_section(pp.part, pp.sec_tag);
+        let ng = pp.hdr.ngranules;
         let nsample = ng.min(4);
         let mut out = CPreaggSoaSample {
             cells: fallback,
             blocks: 0,
             lead_keys: 0,
         };
-        if sec.is_null() || (*pp).wire_layout != SIFT_PAG_WIRE_SOA || ng == 0 {
+        if sec.is_null() || pp.wire_layout != SIFT_PAG_WIRE_SOA || ng == 0 {
             return out;
         }
         let mut total_cells = 0u64;
@@ -151,15 +152,15 @@ pub unsafe extern "C" fn sift_preagg_sample_soa_cube(
             } else {
                 ((u64::from(i) * u64::from(ng - 1)) / u64::from(nsample - 1)) as u32
             };
-            if u64::from(cd.gran_dir_off) + (u64::from(g) + 2) * 4 > (*pp).sec_len {
+            if u64::from(cd.gran_dir_off) + (u64::from(g) + 2) * 4 > pp.sec_len {
                 break;
             }
             let mut span = [0u32; 2];
             sift_part_read_section_bytes(
                 index,
-                (*pp).part,
+                pp.part,
                 sec,
-                (*pp).sec_base + u64::from(cd.gran_dir_off) + u64::from(g) * 4,
+                pp.sec_base + u64::from(cd.gran_dir_off) + u64::from(g) * 4,
                 8,
                 span.as_mut_ptr().cast(),
             );
@@ -171,15 +172,15 @@ pub unsafe extern "C" fn sift_preagg_sample_soa_cube(
                 sampled += 1;
                 continue;
             }
-            if u64::from(cd.cells_off) + u64::from(span[1]) > (*pp).sec_len {
+            if u64::from(cd.cells_off) + u64::from(span[1]) > pp.sec_len {
                 continue;
             }
             let wire = host_alloc_bytes(wlen as usize, false);
             sift_part_read_section_bytes(
                 index,
-                (*pp).part,
+                pp.part,
                 sec,
-                (*pp).sec_base + u64::from(cd.cells_off) + u64::from(span[0]),
+                pp.sec_base + u64::from(cd.cells_off) + u64::from(span[0]),
                 wlen,
                 wire.cast(),
             );
@@ -340,9 +341,10 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
             return false;
         }
         let lr = &*ledger;
-        (*out).hdr.magic = SIFT_PREAGG_SYNOPSIS_MAGIC;
-        (*out).hdr.version = SIFT_PREAGG_SYNOPSIS_VERSION;
-        (*out).hdr.link_hdr = lr.header;
+        let out_ref = &mut *out;
+        out_ref.hdr.magic = SIFT_PREAGG_SYNOPSIS_MAGIC;
+        out_ref.hdr.version = SIFT_PREAGG_SYNOPSIS_VERSION;
+        out_ref.hdr.link_hdr = lr.header;
         if lr.header.derived_state != SIFT_DERIVED_READY
             || lr.header.total_linked_rows == 0
             || lr.n <= 0
@@ -427,18 +429,19 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                         && (*pp).hdr.ncubes > 0
                         && ((*pp).hdr.ncubes as usize) <= SIFT_PREAGG_MAX_CUBES
                     {
-                        (*out).hdr.ncubes = (*pp).hdr.ncubes;
-                        (*out).hdr.sample_part_bytes = samples[0].part.nbytes;
-                        (*out).hdr.flags |= u32::from(SIFT_PSYN_HAS_CUBE_STATS);
+                        let out_ref = &mut *out;
+                        out_ref.hdr.ncubes = (*pp).hdr.ncubes;
+                        out_ref.hdr.sample_part_bytes = samples[0].part.nbytes;
+                        out_ref.hdr.flags |= u32::from(SIFT_PSYN_HAS_CUBE_STATS);
                         for k in 0..((*pp).hdr.ncubes as usize) {
                             let (st_bytes, st_est_cells) =
                                 sift_preagg_part_cube_stats(pp, k as c_int);
                             let sample =
                                 sift_preagg_sample_soa_cube(index, pp, k as c_int, st_est_cells);
-                            (*out).cube[k].cube_bytes = st_bytes;
-                            (*out).cube[k].cube_cells = (sample.cells + 0.5).max(0.0) as u64;
-                            (*out).cube[k].soa_blocks = sample.blocks;
-                            (*out).cube[k].lead_keys = sample.lead_keys;
+                            out_ref.cube[k].cube_bytes = st_bytes;
+                            out_ref.cube[k].cube_cells = (sample.cells + 0.5).max(0.0) as u64;
+                            out_ref.cube[k].soa_blocks = sample.blocks;
+                            out_ref.cube[k].lead_keys = sample.lead_keys;
                         }
                     }
                 }
@@ -547,6 +550,7 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_decode(
     out: *mut SiftPreaggCostSynopsisC,
 ) -> bool {
     unsafe {
+        let out = &mut *out;
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let m = &*meta.cast::<super::abi::CColMetaPageData>();
         let mut hdr: SiftPreaggCostSynopsisHdrC = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -580,14 +584,14 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_decode(
         if cube_size == 0 || !links_ok || !crc_ok {
             return false;
         }
-        (*out).hdr = hdr;
+        out.hdr = hdr;
         let base = tail
             .cast::<u8>()
             .add(size_of::<SiftPreaggCostSynopsisHdrC>());
         for k in 0..usize::from(hdr.ncubes) {
             sift_pg_base::guard::copy_opt(
                 base.add(k * cube_size),
-                (&raw mut (*out).cube[k]).cast::<u8>(),
+                (&raw mut out.cube[k]).cast::<u8>(),
                 cube_size,
             );
         }
@@ -639,9 +643,10 @@ unsafe fn kll_fold_part(
     sketch: *mut c_void,
 ) -> bool {
     unsafe {
-        let part = sift_part_open_desc(index, &(*record).part, SIFT_DERIVED_PART_ID);
+        let record_ref = &*record;
+        let part = sift_part_open_desc(index, &record_ref.part, SIFT_DERIVED_PART_ID);
         let sliced = record_is_slice(&*record);
-        let tag = if sliced && ((*record).link.flags & SIFT_DERIVED_PART_PARTIALS) != 0 {
+        let tag = if sliced && (record_ref.link.flags & SIFT_DERIVED_PART_PARTIALS) != 0 {
             sift_f2_wire::tags::SiftSectionTag::SecPreaggRollup as u16
         } else {
             sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16
@@ -650,14 +655,16 @@ unsafe fn kll_fold_part(
         if pp.is_null() {
             return false;
         }
+        let pp_ref = &*pp;
         let at =
-            sift_preagg_quantile_sketch_column(&(*pp).cube[0], (*pp).sketches[0].as_ptr(), leaf);
+            sift_preagg_quantile_sketch_column(&pp_ref.cube[0], pp_ref.sketches[0].as_ptr(), leaf);
         let mut g0 = 0u32;
         let mut g1 = 0u32;
-        if at < 0 || !sift_preagg_quantile_granules(record, (*pp).hdr.ngranules, &mut g0, &mut g1) {
+        if at < 0 || !sift_preagg_quantile_granules(record, pp_ref.hdr.ngranules, &mut g0, &mut g1)
+        {
             return false;
         }
-        let cd = &(*pp).cube[0];
+        let cd = &pp_ref.cube[0];
         let csz = cd.cell_size();
         let sk_base = cd.refs_offset();
         for g in g0..g1 {

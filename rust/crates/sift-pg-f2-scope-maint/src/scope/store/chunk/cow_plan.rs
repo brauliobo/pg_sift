@@ -149,9 +149,10 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
         sift_f2b_hook_write_meta(packed.cast(), &mut packed_len, &mut hm, &mut hmr, &mut rr);
         let dir_sz = sift_scope_cow_size(n as u32) as usize;
         let dir = host_palloc(dir_sz, true)?.cast::<CScopeCowDir>();
-        (*dir).len = packed_len;
-        (*dir).n = n as u32;
-        (*dir).version = SIFT_SCOPE_COW_VERSION;
+        let dir_ref = &mut *dir;
+        dir_ref.len = packed_len;
+        dir_ref.n = n as u32;
+        dir_ref.version = SIFT_SCOPE_COW_VERSION;
         let out_spans = cow_spans_mut(dir);
         let mut at = 0u64;
         for (i, &in_s) in in_spans.iter().enumerate() {
@@ -179,13 +180,8 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
                     let prev = &prior_spans[p];
                     let mut matched = false;
                     if prev.tag == s.tag && prev.len == s.len && prev.crc == s.crc {
-                        sift_f2b_hook_cow_same_payload(
-                            old.cast(),
-                            prev,
-                            packed,
-                            in_s.off,
-                            &mut matched,
-                        )?;
+                        matched =
+                            sift_f2b_hook_cow_same_payload(old.cast(), prev, packed, in_s.off)?;
                     }
                     if matched {
                         s.part_gen = prev.part_gen;

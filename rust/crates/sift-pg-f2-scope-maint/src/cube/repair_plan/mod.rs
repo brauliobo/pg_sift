@@ -55,12 +55,7 @@ unsafe fn count_dirty_granules(
     let (l1_first, l1_count) = unsafe { ((*p.old).l1_first, (*p.old).l1_count) };
     let mut total = 0u64;
     for i in 0..l1_count {
-        let dn = unsafe { *p.dirty_node.add(i as usize) };
-        let mask = if !p.dirty_refs.is_null() {
-            unsafe { *p.dirty_refs.add(i as usize) }
-        } else {
-            0
-        };
+        let (dn, mask) = unsafe { p.node_dirt(i) };
         if !dn && mask == 0 {
             continue;
         }
@@ -95,6 +90,7 @@ unsafe fn estimate_part_local(
         }
         let mut node_pids = vec![0u64; n as usize];
         let mut dparts: Vec<u64> = Vec::new();
+        let dirty_node_s = sift_pg_base::guard::opt_slice(p.dirty_node, (n) as usize);
         for i in 0..n {
             let nd = crate::f2::cube::scope_node_at_val(old, l1_first + i)?;
             let mut pid = 0u64;
@@ -103,7 +99,7 @@ unsafe fn estimate_part_local(
                 return Ok(false);
             }
             node_pids[i as usize] = pid;
-            let dn = *p.dirty_node.add(i as usize);
+            let dn = dirty_node_s[i as usize];
             let dr = !p.dirty_refs.is_null() && { *p.dirty_refs.add(i as usize) != 0 };
             if dn || dr {
                 dparts.push(pid);
@@ -214,8 +210,9 @@ unsafe fn plan_meas_only_repair(
             }
         }
         if !solved {
+            let dirty_node_s = sift_pg_base::guard::opt_slice_mut(pr.dirty_node, n);
             for i in 0..n {
-                *pr.dirty_node.add(i) = true;
+                dirty_node_s[i] = true;
                 if !pr.dirty_refs.is_null() {
                     *pr.dirty_refs.add(i) = 0;
                 }
@@ -253,12 +250,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
         let mut exact_grans = 0u64;
         let mut exact_live = 0u64;
         for i in 0..l1_count {
-            let dn = *pr.dirty_node.add(i as usize);
-            let mask = if !pr.dirty_refs.is_null() {
-                *pr.dirty_refs.add(i as usize)
-            } else {
-                0
-            };
+            let (dn, mask) = pr.node_dirt(i);
             if dn {
                 ndirty_nodes += 1;
             }

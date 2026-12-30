@@ -274,8 +274,9 @@ pub(crate) unsafe fn sift_f2a_em_close_parts(
             ar.parted = false;
         }
         if !ar.pend.is_null() {
-            for i in 0..ar.npend as usize {
-                close_slot(ptr::addr_of_mut!((*ar.pend.add(i)).f));
+            let pend_s = sift_pg_base::guard::opt_slice_mut(ar.pend, ar.npend as usize);
+            for pe in pend_s {
+                close_slot(ptr::addr_of_mut!(pe.f));
             }
         }
         ar.npend = 0;
@@ -295,9 +296,11 @@ pub(crate) unsafe fn sift_f2a_merge_job_em_metas(
         if arr.is_null() {
             return Err(crate::err_of(SiftStatus::ErrOom, "palloc failed"));
         }
+        let arr_s = sift_pg_base::guard::opt_slice_mut(arr, n);
+        let src_s = sift_pg_base::guard::opt_slice(jr.src, n);
         for i in 0..n {
             {
-                *arr.add(i) = (*jr.src.add(i)).meta
+                arr_s[i] = src_s[i].meta
             };
         }
         {
@@ -484,8 +487,9 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
             &mut b,
         )?;
         crate::f2::cube::build::sift_rs_f2a_scope_build_seed_dict(&mut *b, j.old)?;
+        let base_order_s = sift_pg_base::guard::opt_slice(j.base_order, j.nparts as usize);
         for o in 0..j.nparts as usize {
-            let i = *j.base_order.add(o) as usize;
+            let i = base_order_s[o] as usize;
             let pe = *j.parts.add(i);
             let mut pb = 0u32;
             add_part_owned_at(&mut *b, pe.part_gen, pe.ngranules, j.part_ids, i, &mut pb)?;
@@ -652,11 +656,12 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep(
         let mut rdep_h = ptr::null_mut();
         { sift_f2a_rdep_begin(max_bytes, &mut rdep_h) }?;
         let mut overflow = false;
+        let parts_s = sift_pg_base::guard::opt_slice(wr.parts, (wr.nparts) as usize);
         for pi in 0..wr.nparts {
             if overflow {
                 break;
             }
-            let p = &*wr.parts.add(pi as usize);
+            let p = &parts_s[pi as usize];
             if (p.flags & SIFT_MPOST_PART_COARSE) != 0 || p.block_count == 0 {
                 continue;
             }

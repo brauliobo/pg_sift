@@ -182,6 +182,8 @@ pub(super) unsafe fn parts_match(
                 .count() as u32
         };
         let mut found = 0u32;
+        let partlists_s =
+            sift_pg_base::guard::opt_slice(plan.partlists, plan.npartitions.max(0) as usize);
         for k in 0..plan.npartitions.max(0) as usize {
             if settled {
                 if plan.tails.is_null() {
@@ -192,7 +194,7 @@ pub(super) unsafe fn parts_match(
                     return false;
                 }
             }
-            let pl = &*plan.partlists.add(k);
+            let pl = &partlists_s[k];
             for j in 0..pl.nparts.max(0) as usize {
                 let pd = &*pl.parts.add(j);
                 let at_wm = (m.hdr.flags & SIFT_SMETA_L2_ONLY) == 0 || pd.level >= 2;

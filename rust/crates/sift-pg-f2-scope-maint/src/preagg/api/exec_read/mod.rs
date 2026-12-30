@@ -194,8 +194,9 @@ use crate::host::granule_cd_att_bit as cd_att_bit;
 #[inline]
 unsafe fn f2_delta_attnum(store: *const CF2Store, leaf: c_int) -> i16 {
     unsafe {
-        if (*(*store).host).host_kind == SIFT_F2_HOST_TABLE {
-            *(*store).leaf_attno.add(leaf as usize)
+        let store = &*store;
+        if (*store.host).host_kind == SIFT_F2_HOST_TABLE {
+            *store.leaf_attno.add(leaf as usize)
         } else {
             (leaf + 1) as i16
         }
@@ -218,13 +219,14 @@ unsafe fn patch_leaf(store: *const CF2Store, attnum: i16) -> c_int {
         return -1;
     }
     unsafe {
-        if (*(*store).host).host_kind == SIFT_F2_HOST_TABLE {
-            if c_int::from(attnum) <= (*store).natts {
-                *(*store).att_first.add(attnum as usize)
+        let store = &*store;
+        if (*store.host).host_kind == SIFT_F2_HOST_TABLE {
+            if c_int::from(attnum) <= store.natts {
+                *store.att_first.add(attnum as usize)
             } else {
                 -1
             }
-        } else if c_int::from(attnum - 1) < (*store).ncols {
+        } else if c_int::from(attnum - 1) < store.ncols {
             c_int::from(attnum - 1)
         } else {
             -1
@@ -239,18 +241,19 @@ unsafe fn patch_relevant(
     store: *const CF2Store,
 ) -> bool {
     unsafe {
-        if (*p).attnum == SIFT_CD_ATT_TID_REMAP || (cd_att_bit((*p).attnum) & att_bloom) == 0 {
+        let p = &*p;
+        if p.attnum == SIFT_CD_ATT_TID_REMAP || (cd_att_bit(p.attnum) & att_bloom) == 0 {
             return false;
         }
         if inputs.is_null() || store.is_null() {
             return true;
         }
-        let leaf = patch_leaf(store, (*p).attnum);
+        let leaf = patch_leaf(store, p.attnum);
         if leaf < 0 {
             return false;
         }
         bms_is_member(leaf, inputs)
-            || ((((*p).flags & SIFT_CDCOL_GROUP_REPLACE) != 0
+            || (((p.flags & SIFT_CDCOL_GROUP_REPLACE) != 0
                 || (*(*store).host).host_kind == SIFT_F2_HOST_TABLE)
                 && preagg_input_has_att(
                     inputs,
@@ -290,11 +293,12 @@ pub(super) unsafe fn cd_granule_digest_exec(
             return SiftPreaggCdDigestC::default();
         }
         let (mut h0, mut h1) = (0u64, 0u64);
+        let cols_s = sift_pg_base::guard::opt_slice_mut(cols, ncols as usize);
         for i in 0..(ncols as usize) {
-            let c = cols.add(i);
-            sift_granule_state_digest_finish(true, &mut (*c).hash_lo, &mut (*c).hash_hi);
-            h0 ^= (*c).hash_lo;
-            h1 ^= (*c).hash_hi;
+            let c = &mut cols_s[i];
+            sift_granule_state_digest_finish(true, &mut c.hash_lo, &mut c.hash_hi);
+            h0 ^= c.hash_lo;
+            h1 ^= c.hash_hi;
         }
         sift_host_free(cols);
         SiftPreaggCdDigestC {
@@ -318,26 +322,26 @@ unsafe fn rowbuf_write_cell_val(
     slen: u32,
 ) {
     unsafe {
+        let rb = &*rb;
         let (li, iu) = (leaf_idx as usize, idx as usize);
-        *(*(*rb).isnull.add(li)).add(iu) = isnull;
-        if tag != 0 && (*(*rb).tag.add(li)).is_null() {
-            *(*rb).tag.add(li) =
-                MemoryContextAllocZero((*rb).cx.cast(), arr_len.max(1) as usize).cast();
+        *(*rb.isnull.add(li)).add(iu) = isnull;
+        if tag != 0 && (*rb.tag.add(li)).is_null() {
+            *rb.tag.add(li) = MemoryContextAllocZero(rb.cx.cast(), arr_len.max(1) as usize).cast();
         }
-        if !(*(*rb).tag.add(li)).is_null() {
-            *(*(*rb).tag.add(li)).add(iu) = tag;
+        if !(*rb.tag.add(li)).is_null() {
+            *(*rb.tag.add(li)).add(iu) = tag;
         }
         if kind == SIFT_CELL_INT as i32 {
-            *(*(*rb).i.add(li)).add(iu) = if isnull { 0 } else { iv };
+            *(*rb.i.add(li)).add(iu) = if isnull { 0 } else { iv };
         } else if kind == SIFT_CELL_F8 as i32 {
-            *(*(*rb).f.add(li)).add(iu) = if isnull { 0.0 } else { fv };
+            *(*rb.f.add(li)).add(iu) = if isnull { 0.0 } else { fv };
         } else {
-            *(*(*rb).slen.add(li)).add(iu) = if isnull { 0 } else { slen };
+            *(*rb.slen.add(li)).add(iu) = if isnull { 0 } else { slen };
             if isnull {
-                *(*(*rb).s.add(li)).add(iu) = ptr::null();
+                *(*rb.s.add(li)).add(iu) = ptr::null();
             } else {
-                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*rb).cx.cast());
-                *(*(*rb).s.add(li)).add(iu) = pnstrdup(s, slen as usize);
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rb.cx.cast());
+                *(*rb.s.add(li)).add(iu) = pnstrdup(s, slen as usize);
                 drop(_mcxt);
             }
         }
@@ -345,17 +349,34 @@ unsafe fn rowbuf_write_cell_val(
 }
 unsafe fn rowbuf_elem_parent(rb: *const CRowBuf, leaf_idx: u16) -> i16 {
     unsafe {
-        if (*rb).parent.is_null() || (*rb).estart.is_null() {
+        let rb = &*rb;
+        if rb.parent.is_null() || rb.estart.is_null() {
             return -1;
         }
-        let pcol = *(*rb).parent.add(leaf_idx as usize);
-        if pcol < 0
-            || c_int::from(pcol) >= (*rb).ncols
-            || (*(*rb).estart.add(pcol as usize)).is_null()
-        {
+        let pcol = *rb.parent.add(leaf_idx as usize);
+        if pcol < 0 || c_int::from(pcol) >= rb.ncols || (*rb.estart.add(pcol as usize)).is_null() {
             return -1;
         }
         pcol
+    }
+}
+/// Moves column array `*slot` into a copy whose elements `off..off + old_cnt` of `total` become `new_cnt` long.
+unsafe fn resize_elem_slot<T>(
+    rb: &CRowBuf,
+    slot: *mut *mut T,
+    (off, old_cnt, new_cnt, total): (u32, u32, u32, u32),
+) {
+    unsafe {
+        *slot = sift_cdi_resize_elem_arr(
+            (*slot).cast(),
+            size_of::<T>(),
+            off,
+            old_cnt,
+            new_cnt,
+            total,
+            rb.cx.cast(),
+        )
+        .cast();
     }
 }
 unsafe extern "C" fn rowbuf_group_cell_cb(
@@ -368,6 +389,7 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
     arg: *mut c_void,
 ) {
     unsafe {
+        let cell = &*cell;
         let g = &mut *arg.cast::<RowBufGroupPatchCtx>();
         let (rb, li) = (g.rb, leaf_idx as usize);
         if c_int::from(leaf_idx) >= (*rb).ncols
@@ -382,7 +404,8 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
                 return;
             }
             let al = if elem_idx == 0 {
-                let es = *(*rb).estart.add(pcol as usize);
+                let rb_ref = &*rb;
+                let es = *rb_ref.estart.add(pcol as usize);
                 let off = *es.add(g.row as usize);
                 let old_cnt = *es.add(g.row as usize + 1) - off;
                 let total = *es.add(g.nrows as usize);
@@ -396,82 +419,26 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
                     g.elem_span_set = true;
                 }
                 if elem_count != old_cnt {
-                    *(*rb).isnull.add(li) = sift_cdi_resize_elem_arr(
-                        (*(*rb).isnull.add(li)).cast(),
-                        size_of::<bool>(),
-                        off,
-                        old_cnt,
-                        elem_count,
-                        total,
-                        (*rb).cx.cast(),
-                    )
-                    .cast();
-                    if !(*(*rb).tag.add(li)).is_null() {
-                        *(*rb).tag.add(li) = sift_cdi_resize_elem_arr(
-                            (*(*rb).tag.add(li)).cast(),
-                            size_of::<u8>(),
-                            off,
-                            old_cnt,
-                            elem_count,
-                            total,
-                            (*rb).cx.cast(),
-                        )
-                        .cast();
+                    let span = (off, old_cnt, elem_count, total);
+                    resize_elem_slot(rb_ref, rb_ref.isnull.add(li), span);
+                    if !(*rb_ref.tag.add(li)).is_null() {
+                        resize_elem_slot(rb_ref, rb_ref.tag.add(li), span);
                     }
-                    let resize_pair =
-                        |ptr_slot: *mut *mut *const c_char, len_slot: *mut *mut u32| {
-                            *ptr_slot = sift_cdi_resize_elem_arr(
-                                (*ptr_slot).cast(),
-                                size_of::<*const c_char>(),
-                                off,
-                                old_cnt,
-                                elem_count,
-                                total,
-                                (*rb).cx.cast(),
-                            )
-                            .cast();
-                            *len_slot = sift_cdi_resize_elem_arr(
-                                (*len_slot).cast(),
-                                size_of::<u32>(),
-                                off,
-                                old_cnt,
-                                elem_count,
-                                total,
-                                (*rb).cx.cast(),
-                            )
-                            .cast();
-                        };
-                    let rk = *(*rb).kinds.add(li);
+                    let rk = *rb_ref.kinds.add(li);
                     if rk == SIFT_CELL_INT as i32 {
-                        *(*rb).i.add(li) = sift_cdi_resize_elem_arr(
-                            (*(*rb).i.add(li)).cast(),
-                            size_of::<i64>(),
-                            off,
-                            old_cnt,
-                            elem_count,
-                            total,
-                            (*rb).cx.cast(),
-                        )
-                        .cast();
+                        resize_elem_slot(rb_ref, rb_ref.i.add(li), span);
                     } else if rk == SIFT_CELL_F8 as i32 {
-                        *(*rb).f.add(li) = sift_cdi_resize_elem_arr(
-                            (*(*rb).f.add(li)).cast(),
-                            size_of::<f64>(),
-                            off,
-                            old_cnt,
-                            elem_count,
-                            total,
-                            (*rb).cx.cast(),
-                        )
-                        .cast();
+                        resize_elem_slot(rb_ref, rb_ref.f.add(li), span);
                     } else {
-                        resize_pair((*rb).s.add(li), (*rb).slen.add(li));
+                        resize_elem_slot(rb_ref, rb_ref.s.add(li), span);
+                        resize_elem_slot(rb_ref, rb_ref.slen.add(li), span);
                     }
-                    if !(*(*rb).xpay.add(li)).is_null() {
-                        resize_pair((*rb).xpay.add(li), (*rb).xplen.add(li));
+                    if !(*rb_ref.xpay.add(li)).is_null() {
+                        resize_elem_slot(rb_ref, rb_ref.xpay.add(li), span);
+                        resize_elem_slot(rb_ref, rb_ref.xplen.add(li), span);
                     }
-                    *(*rb).nelem.add(li) = new_total;
-                    *(*rb).ecap.add(li) = new_total;
+                    *rb_ref.nelem.add(li) = new_total;
+                    *rb_ref.ecap.add(li) = new_total;
                 }
                 new_total
             } else {
@@ -493,28 +460,30 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
             idx,
             arr_len,
             kind as i32,
-            (*cell).isnull,
-            (*cell).tag,
-            (*cell).i,
-            (*cell).f,
-            (*cell).s,
-            (*cell).slen,
+            cell.isnull,
+            cell.tag,
+            cell.i,
+            cell.f,
+            cell.s,
+            cell.slen,
         );
         let iu = idx as usize;
-        if !(*cell).xp.is_null() {
-            if (*(*rb).xpay.add(li)).is_null() {
+        if !cell.xp.is_null() {
+            let rb_ref = &*rb;
+            if (*rb_ref.xpay.add(li)).is_null() {
                 let cap = arr_len.max(1) as usize;
-                *(*rb).xpay.add(li) =
-                    MemoryContextAllocZero((*rb).cx.cast(), cap * size_of::<*const c_char>())
+                *rb_ref.xpay.add(li) =
+                    MemoryContextAllocZero(rb_ref.cx.cast(), cap * size_of::<*const c_char>())
                         .cast();
-                *(*rb).xplen.add(li) =
-                    MemoryContextAllocZero((*rb).cx.cast(), cap * size_of::<u32>()).cast();
+                *rb_ref.xplen.add(li) =
+                    MemoryContextAllocZero(rb_ref.cx.cast(), cap * size_of::<u32>()).cast();
             }
-            *(*(*rb).xpay.add(li)).add(iu) = (*cell).xp;
-            *(*(*rb).xplen.add(li)).add(iu) = (*cell).xplen;
+            *(*rb_ref.xpay.add(li)).add(iu) = cell.xp;
+            *(*rb_ref.xplen.add(li)).add(iu) = cell.xplen;
         } else if !(*(*rb).xpay.add(li)).is_null() {
-            *(*(*rb).xpay.add(li)).add(iu) = ptr::null();
-            *(*(*rb).xplen.add(li)).add(iu) = 0;
+            let rb_ref = &*rb;
+            *(*rb_ref.xpay.add(li)).add(iu) = ptr::null();
+            *(*rb_ref.xplen.add(li)).add(iu) = 0;
         }
     }
 }
@@ -561,12 +530,13 @@ pub(super) unsafe fn cd_apply_rowbuf_exec(
             sift_cdi_walk_group(p, rowbuf_group_cell_cb, (&raw mut ctx).cast());
             if ctx.elem_span_set && ctx.elem_new_cnt != ctx.elem_old_cnt {
                 let delta = i64::from(ctx.elem_new_cnt) - i64::from(ctx.elem_old_cnt);
-                let es = *(*rb).estart.add(ctx.elem_pcol as usize);
+                let rb_ref = &*rb;
+                let es = *rb_ref.estart.add(ctx.elem_pcol as usize);
                 let offsets = sift_pg_base::guard::opt_slice_mut(es, nrows as usize + 1);
                 for offset in &mut offsets[ctx.row as usize + 1..] {
                     *offset = (i64::from(*offset) + delta) as u32;
                 }
-                *(*rb).nelem.add(ctx.elem_pcol as usize) = offsets[nrows as usize];
+                *rb_ref.nelem.add(ctx.elem_pcol as usize) = offsets[nrows as usize];
             }
         }
         let wanted = opt_slice(want, (*rb).ncols.max(0) as usize);
@@ -594,8 +564,9 @@ pub(super) unsafe fn cd_apply_rowbuf_exec(
                     continue;
                 }
                 let pkind = c_int::from(((*p).flags >> 1) & 3);
-                if (!(*rb).parent.is_null() && *(*rb).parent.add(li) >= 0)
-                    || (!isnull && pkind != *(*rb).kinds.add(li))
+                let rb_ref = &*rb;
+                if (!rb_ref.parent.is_null() && *rb_ref.parent.add(li) >= 0)
+                    || (!isnull && pkind != *rb_ref.kinds.add(li))
                 {
                     return false;
                 }
@@ -652,23 +623,25 @@ unsafe fn leaf_has_cd_patch(
         return false;
     }
     unsafe {
+        let store_ref = &*store;
+        let gm = &*gm;
         let a0 = f2_delta_attnum(store, leaf);
-        if a0 > 0 && ((*gm).attnum_bloom & cd_att_bit(a0)) != 0 {
+        if a0 > 0 && (gm.attnum_bloom & cd_att_bit(a0)) != 0 {
             return true;
         }
-        if !(*store).spec.parent.is_null() {
-            let par = *(*store).spec.parent.add(leaf as usize);
+        if !store_ref.spec.parent.is_null() {
+            let par = *store_ref.spec.parent.add(leaf as usize);
             if par >= 0 {
                 let ap = f2_delta_attnum(store, c_int::from(par));
-                if ap > 0 && ((*gm).attnum_bloom & cd_att_bit(ap)) != 0 {
+                if ap > 0 && (gm.attnum_bloom & cd_att_bit(ap)) != 0 {
                     return true;
                 }
             }
         }
-        let attno = *(*store).leaf_attno.add(leaf as usize) as usize;
-        let first_leaf = *(*store).att_first.add(attno);
+        let attno = *store_ref.leaf_attno.add(leaf as usize) as usize;
+        let first_leaf = *store_ref.att_first.add(attno);
         let af = f2_delta_attnum(store, first_leaf);
-        af > 0 && ((*gm).attnum_bloom & cd_att_bit(af)) != 0
+        af > 0 && (gm.attnum_bloom & cd_att_bit(af)) != 0
     }
 }
 unsafe fn try_passthrough_dcode(
@@ -679,12 +652,12 @@ unsafe fn try_passthrough_dcode(
     n: c_int,
 ) -> bool {
     unsafe {
+        let col = &mut *col;
         if dict.is_null() || phys < 0 || phys >= c_int::from((*(*view).hdr).nchunks) - 1 {
             return false;
         }
-        let cref = granule_hdr_chunk((*view).hdr, (phys + 1) as usize);
-        if ((*cref).enc & SIFT_ENC_MASK) != SIFT_CENC_DICT_CODE
-            || ((*cref).enc & SIFT_ENC_PART_DICT) == 0
+        let cref = &*(granule_hdr_chunk((*view).hdr, (phys + 1) as usize));
+        if (cref.enc & SIFT_ENC_MASK) != SIFT_CENC_DICT_CODE || (cref.enc & SIFT_ENC_PART_DICT) == 0
         {
             return false;
         }
@@ -701,16 +674,16 @@ unsafe fn try_passthrough_dcode(
         {
             return false;
         }
-        (*col).dcode = codes;
-        (*col).isnull = isnull;
-        (*col).s = ptr::null();
-        (*col).slen = ptr::null();
-        if ((*cref).flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) != 0 {
+        col.dcode = codes;
+        col.isnull = isnull;
+        col.s = ptr::null();
+        col.slen = ptr::null();
+        if (cref.flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) != 0 {
             let tags = host_alloc_bytes(cap, false);
             let _ = sift_granule_tags(view, phys, tags);
-            (*col).tag = tags;
+            col.tag = tags;
         } else {
-            (*col).tag = ptr::null();
+            col.tag = ptr::null();
         }
         true
     }
@@ -727,8 +700,9 @@ unsafe fn encode_dictionaries(
     selected: *const bool,
 ) -> bool {
     unsafe {
-        let store = (*(*input).base).store;
-        let ncols = (*store).ncols.max(0) as usize;
+        let input = &*input;
+        let store = &*(*input.base).store;
+        let ncols = store.ncols.max(0) as usize;
         let dictionaries = opt_slice(dicts, ncols);
         let passthrough = opt_slice(passthrough, ncols);
         for leaf in sift_pg_base::pg::ast::bms_iter((*spec).dict_leaves.cast()) {
@@ -746,9 +720,9 @@ unsafe fn encode_dictionaries(
             } else {
                 nrows
             };
-            if bms_is_member(leaf, (*input).local_dicts.cast()) {
-                let schema_v = crate::f2::preagg::views::PreaggSchemaView::new(&*(*store).schema);
-                let strip = !(*store).headerless
+            if bms_is_member(leaf, input.local_dicts.cast()) {
+                let schema_v = crate::f2::preagg::views::PreaggSchemaView::new(&*store.schema);
+                let strip = !store.headerless
                     && schema_v
                         .col(ul)
                         .is_some_and(|c| c.r#type == SIFT_COLT_BYTEA);
@@ -769,8 +743,8 @@ unsafe fn encode_dictionaries(
                 }
                 continue;
             }
-            let phys = if !(*input).remap.is_null() {
-                c_int::from(*(*(*input).remap).phys.add(ul))
+            let phys = if !input.remap.is_null() {
+                c_int::from(*(*input.remap).phys.add(ul))
             } else {
                 leaf
             };
@@ -780,15 +754,16 @@ unsafe fn encode_dictionaries(
             if (dict).is_null() {
                 return false;
             }
-            if (*col).s.is_null() && n > 0 && pass {
+            let col_ref = &mut *col;
+            if col_ref.s.is_null() && n > 0 && pass {
                 let nu = n as usize;
                 let sv = host_alloc_array::<CStrCell>(nu, false);
                 let sp = host_alloc_array::<*const c_char>(nu, false);
                 let sl = host_alloc_array::<u32>(nu, false);
                 let nv = host_alloc_array::<bool>(nu, false);
-                (*col).s = sp;
-                (*col).slen = sl;
-                (*col).isnull = nv;
+                col_ref.s = sp;
+                col_ref.slen = sl;
+                col_ref.isnull = nv;
                 sift_granule_strs_range(view, phys, 0, n, sv);
                 let strings =
                     sift_pg_base::guard::opt_slice_mut(sp.cast::<MaybeUninit<*const c_char>>(), nu);

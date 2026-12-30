@@ -200,8 +200,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
 pub unsafe fn sift_rs_f2a_scope_topk_can_append(
     old: *const crate::cube::abi::SiftScopeMetaC,
     add_len: u64,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let MetaTopkGet {
             topk,
@@ -210,29 +209,24 @@ pub unsafe fn sift_rs_f2a_scope_topk_can_append(
             ..
         } = meta_topk_get(old);
         if !topk_raw.is_null() {
-            *ok_out = false;
-            return Ok(());
+            return Ok(false);
         }
         let read_fn = sift_f2a_topk_read_blocks_fn();
         if topk.read != read_fn {
-            *ok_out = !topk_packed;
-            return Ok(());
+            return Ok(!topk_packed);
         }
         let b = &mut *(topk.arg.cast::<TopKBlocks>());
         if !b.loaded && !topk_ensure_loaded(b)? {
-            *ok_out = false;
-            return Ok(());
+            return Ok(false);
         }
         if b.count == 0 {
-            *ok_out = false;
-            return Ok(());
+            return Ok(false);
         }
         let (prev, last) = (
             (*b.fences.add((b.count - 1) as usize)).raw_off,
             (*b.fences.add(b.count as usize)).raw_off,
         );
-        *ok_out = (last - prev) + add_len <= u64::from(b.cap);
-        Ok(())
+        Ok((last - prev) + add_len <= u64::from(b.cap))
     }
 }
 unsafe fn topk_copy_all(

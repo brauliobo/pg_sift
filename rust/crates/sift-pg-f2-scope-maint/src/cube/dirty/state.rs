@@ -104,13 +104,12 @@ pub unsafe fn sift_scope_apply_repair(
             let (ash, rsh) = (ar.shape, rr.shape);
             for d in 0..total_d {
                 let sd = repair_dim(rr, d);
-                let dd = repair_dim(ar, d);
-                if (*dd).overflow {
+                let dd = &*(repair_dim(ar, d));
+                if dd.overflow {
                     continue;
                 }
                 sift_sdim_sort(&rsh, sd);
-                let (dd_ng, dd_nk, sd_nk) =
-                    ((*dd).ngroups, u32::from((*dd).nk), u32::from((*sd).nk));
+                let (dd_ng, dd_nk, sd_nk) = (dd.ngroups, u32::from(dd.nk), u32::from((*sd).nk));
                 for j in 0..dd_ng {
                     let to = dim_rec(&ash, &*dd, j);
                     let key = {
@@ -184,9 +183,10 @@ pub unsafe fn sift_rs_f2a_scope_sub_state_ensure_excl(
         if s.excl.is_null() {
             let ex = palloc(size_of::<SiftKeyExclC>(), true).cast::<SiftKeyExclC>();
             s.excl = ex;
-            scube_init_inner(&mut (*ex).all, s.shape)?;
-            sift_smonth_init(&mut (*ex).months);
-            sift_sday_init(&mut (*ex).days);
+            let ex = &mut *ex;
+            scube_init_inner(&mut ex.all, s.shape)?;
+            sift_smonth_init(&mut ex.months);
+            sift_sday_init(&mut ex.days);
         }
         Ok(())
     }
@@ -361,18 +361,14 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
     r: *const SiftScopeL2RootC,
     ord: u32,
     l2: *mut SiftKeySubStateC,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let (oldr, rr) = {
-            *ok_out = false;
-            (&*old, &*r)
-        };
+        let (oldr, rr) = { (&*old, &*r) };
         let mut all: SiftScopeCubeAccC = FromZeros::new_zeroed();
         let mut have = false;
         sift_f2a_scope_key_cube(old, r, SIFT_SCOPE_NO_MONTH, &raw mut all, &mut have)?;
         if !have {
-            return Ok(());
+            return Ok(false);
         }
         let has_time = oldr.hdr.time_leaf >= 0;
         let dual_excl = (oldr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
@@ -383,10 +379,10 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
             let mut all_drop = all;
             sift_scube_free(&mut all_drop);
             let Some(mut tables) = loaded? else {
-                return Ok(());
+                return Ok(false);
             };
             if tables.all.is_null() {
-                return Ok(());
+                return Ok(false);
             }
             sift_rs_f2a_scope_sub_state_init(l2, shape, has_time, dual_excl, null_filt)?;
             let l2r = &mut *l2;
@@ -398,8 +394,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
                 sift_rs_f2a_sday_merge(&mut l2r.days, l2r.shape, tables.days, ptr::null())?;
             }
             l2r.excl = core::mem::take(&mut tables.excl);
-            *ok_out = true;
-            return Ok(());
+            return Ok(true);
         }
         if let Err(e) =
             sift_rs_f2a_scope_sub_state_init(l2, all.shape, has_time, dual_excl, null_filt)
@@ -432,7 +427,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
             for cell in &cells {
                 let (off, len) = (cbase + u64::from(cell.cube_off), u64::from(cell.cube_len));
                 if off > oldr.l2.len || len > oldr.l2.len - off {
-                    return Ok(());
+                    return Ok(false);
                 }
                 let Some(mut mc) = crate::f2::cube::cube::ops::read_cube_opt(
                     old,
@@ -442,7 +437,7 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
                     need_all_mask(),
                 )?
                 else {
-                    return Ok(());
+                    return Ok(false);
                 };
                 let res = sift_rs_f2a_smonth_merge_cube(
                     &mut l2r.months,
@@ -461,7 +456,6 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
         if l2r.dual_excl && oldr.excl.len > 0 {
             sift_f2a_scope_excl_merge_key(old, ord, l2r.shape, &mut l2r.excl)?;
         }
-        *ok_out = true;
-        Ok(())
+        Ok(true)
     }
 }

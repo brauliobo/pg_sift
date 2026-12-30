@@ -40,13 +40,14 @@ pub unsafe extern "C" fn sift_f2_scope_close(sc: *mut CScopeHandle) {
         let own_heap = heap != rel;
         {
             crate::pg_result(rel, || sift_pg_w4_close_reader(sc));
-            let summary = (*sc).summary;
+            let sc_ref = &*sc;
+            let summary = sc_ref.summary;
             if !summary.is_null() {
                 sift_pg_w4_horizon_end(summary.cast());
                 sift_pg_w4_horizon_end(rel);
                 sift_pg_w4_rel_close_nolock(summary.cast());
             }
-            let cx = (*sc).cx;
+            let cx = sc_ref.cx;
             pg_global::call(|eb| sift_host_pg_mcxt_delete(cx, eb));
             if own_heap {
                 sift_pg_w4_table_close_nolock(heap);

@@ -186,15 +186,13 @@ unsafe fn scan_granule_strides<C>(
             if !want_stride(ctx, &strides[s]) {
                 continue;
             }
-            let mut nr = 0u32;
-            sift_f2a_ent_scan_stride(
+            let nr = sift_f2a_ent_scan_stride(
                 e,
                 gr.global_granule_idx,
                 s as u32,
                 gr.slice_id != SIFT_SCOPE_PURE_GRANULE,
                 scope_key,
                 rows.as_mut_ptr(),
-                &mut nr,
             )?;
             for &row in &rows[..nr as usize] {
                 on_row(ctx, row);
@@ -221,15 +219,8 @@ unsafe fn ring_granules(
         let refs = read_key_refs(m, r)?;
         let mut g = Vec::with_capacity(refs.len());
         for &gr in &refs {
-            let (mut zmin, mut zmax, mut ok) = (0i64, 0i64, false);
-            sift_f2a_ent_ring_zone(
-                e,
-                gr.global_granule_idx,
-                ring,
-                &mut zmin,
-                &mut zmax,
-                &mut ok,
-            )?;
+            let (mut zmin, mut zmax) = (0i64, 0i64);
+            let ok = sift_f2a_ent_ring_zone(e, gr.global_granule_idx, ring, &mut zmin, &mut zmax)?;
             if !ok || zmax < lo || zmin > hi || bound.is_some_and(|b| zmin > b.time) {
                 continue;
             }
@@ -258,8 +249,7 @@ unsafe fn ring_walk(
             if set.n == set.e.len() && rg.zmax < set.e[0].time {
                 break;
             }
-            let mut nr = 0u32;
-            sift_f2a_ent_scan_ring(
+            let nr = sift_f2a_ent_scan_ring(
                 e,
                 rg.gr.global_granule_idx,
                 ring,
@@ -268,7 +258,6 @@ unsafe fn ring_walk(
                 i64::MIN,
                 i64::MAX,
                 rows.as_mut_ptr(),
-                &mut nr,
             )?;
             for &row in &rows[..nr as usize] {
                 if bound.is_none_or(|b| NewestSet::cmp_item(&row, b) < 0) {
@@ -320,8 +309,7 @@ unsafe fn latest_ring_raw(
                     continue;
                 }
                 let row = slot[idx as usize];
-                let mut is_live = false;
-                sift_f2a_ent_live(e, row.gidx, row.row_ord, &mut is_live)?;
+                let is_live = sift_f2a_ent_live(e, row.gidx, row.row_ord)?;
                 if is_live {
                     *out.add(set_n) = row;
                     set_n += 1;
@@ -461,8 +449,7 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
             let g = ring_granules(m, rr, ring, e, value, value, None)?;
             let mut rows = vec![SiftScopeNewestC::default(); 1usize << SIFT_GRANULE_ROW_BITS];
             for rg in g {
-                let mut nr = 0u32;
-                sift_f2a_ent_scan_ring(
+                let nr = sift_f2a_ent_scan_ring(
                     e,
                     rg.gr.global_granule_idx,
                     ring,
@@ -471,7 +458,6 @@ pub unsafe fn sift_rs_f2a_scope_ring_ties(
                     value,
                     value,
                     rows.as_mut_ptr(),
-                    &mut nr,
                 )?;
                 ties.extend_from_slice(&rows[..nr as usize]);
             }

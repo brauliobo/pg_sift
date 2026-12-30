@@ -44,36 +44,41 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
     sink: *const CPreaggRangeSink,
 ) {
     unsafe {
-        let base_rel = (*base).rel;
+        let spec_ref = &*spec;
+        let desc_ref = &*desc;
+        let base_ref = &*base;
+        let base_rel = base_ref.rel;
         let part = sift_part_open_desc(base_rel, desc, part_id).cast::<CPart>();
+        let part_ref = &*part;
         let dir = sift_part_granule_dir(base_rel, part.cast());
         let outer = sift_f2c_current_mem_ctx().cast::<c_void>();
-        let remap = match (*(*(*base).store).host).build_col_remap {
+        let remap = match (*(*base_ref.store).host).build_col_remap {
             Some(f) => f(
-                (*base).store.cast_const().cast(),
+                base_ref.store.cast_const().cast(),
                 base_rel.cast(),
                 part.cast_const().cast(),
                 outer.cast(),
             ),
             None => ptr::null_mut(),
         };
-        let has_lookup = !(*spec).lookup.decl.is_null();
-        let by_granule = (*spec).granularity == SIFT_PREAGG_GRANULE as i32;
-        let granule_links = (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
+        let has_lookup = !spec_ref.lookup.decl.is_null();
+        let by_granule = spec_ref.granularity == SIFT_PREAGG_GRANULE as i32;
+        let build_ref = &*build;
+        let granule_links = build_ref.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
         let batch = by_granule || has_lookup;
-        let target = preagg_batch_target((*build).budget);
-        let previous = (*build).previous;
+        let target = preagg_batch_target(build_ref.budget);
+        let previous = build_ref.previous;
         let mut old = if !previous.is_null() {
-            sift_derived_record(previous, (*desc).part_gen)
+            sift_derived_record(previous, desc_ref.part_gen)
         } else {
             ptr::null()
         };
-        let mut predicate = sift_derived_predicate_begin(heap, (*spec).predicate);
+        let mut predicate = sift_derived_predicate_begin(heap, spec_ref.predicate);
         let gran_cx = sift_mem_allocset_create(outer.cast(), c"sift preagg base granule".as_ptr());
         let prior_cx =
             sift_mem_allocset_create(outer.cast(), c"sift preagg previous payload".as_ptr());
         let batch_cx = sift_mem_allocset_create(outer.cast(), c"sift preagg payload".as_ptr());
-        let ncols = (*spec).plan.ncols as usize;
+        let ncols = spec_ref.plan.ncols as usize;
         let dicts = host_alloc_array::<*const SiftDictEnc>(ncols, true);
         let want = host_alloc_array::<bool>(ncols, true);
         let mut pred_want: *mut bool = ptr::null_mut();
@@ -95,52 +100,54 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
         };
         let runs = CPreaggSectionOpener {
             index,
-            ncols: (*spec).plan.ncols,
-            level: (*desc).level,
+            ncols: spec_ref.plan.ncols,
+            level: desc_ref.level,
             _pad0: [0; 3],
-            granule_rows: (*part).hdr.granule_rows,
+            granule_rows: part_ref.hdr.granule_rows,
             _pad1: 0,
         };
         let mut prior_dv: *const CDv = ptr::null();
         input.cd_map = sift_preagg_cd_load_part(
             base_rel.cast(),
-            (*build).plan.cast(),
+            build_ref.plan.cast(),
             part_id,
-            (*desc).part_gen,
-            (*part).hdr.ngranules,
-            (*spec).att_bloom,
+            desc_ref.part_gen,
+            part_ref.hdr.ngranules,
+            spec_ref.att_bloom,
         );
         let span_ng = if !sink.is_null() {
-            (*desc).ngranules
+            desc_ref.ngranules
         } else {
             end - first
         };
         let mut part_partials = !by_granule
             && (has_lookup
                 || (span_ng > 1
-                    && (((*spec).stream_caps.summary_flags & (1u32 << 1)) != 0
-                        || sift_preagg_plan_keeps_fact_lists(&(*spec).plan)
+                    && ((spec_ref.stream_caps.summary_flags & (1u32 << 1)) != 0
+                        || sift_preagg_plan_keeps_fact_lists(&spec_ref.plan)
                         || !input.cd_map.is_null()
-                        || ((*spec).granularity == SIFT_PREAGG_PART as i32 && base_rel == heap)
+                        || (spec_ref.granularity == SIFT_PREAGG_PART as i32 && base_rel == heap)
                         || (!old.is_null()
                             && ((*old).link.flags & SIFT_DERIVED_PART_PARTIALS) != 0))));
         if !by_granule && !part_partials {
             old = ptr::null();
         }
-        if ((*desc).flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0
-            && (*desc).dv_blk != INVALID_BLOCK_NUMBER
+        if (desc_ref.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0
+            && desc_ref.dv_blk != INVALID_BLOCK_NUMBER
         {
-            let ngp = (*part).hdr.ngranules as usize;
+            let ngp = part_ref.hdr.ngranules as usize;
             let grows = host_alloc_array::<u16>(ngp, false);
+            let grows_s = sift_pg_base::guard::opt_slice_mut(grows, ngp);
+            let dir_s = sift_pg_base::guard::opt_slice(dir, ngp);
             for g in 0..ngp {
-                *grows.add(g) = (*dir.add(g)).nrows;
+                grows_s[g] = dir_s[g].nrows;
             }
             input.dv = sift_dv_read(base_rel, desc, part_id, grows).cast();
         }
         if !old.is_null()
             && !by_granule
             && ((*old).link.flags & SIFT_DERIVED_PART_PARTIALS) == 0
-            && !(has_lookup && (*old).part.ngranules == (*part).hdr.ngranules)
+            && !(has_lookup && (*old).part.ngranules == part_ref.hdr.ngranules)
             && !(granule_links && ((*old).link.flags & SIFT_DERIVED_BATCH_DV) != 0)
         {
             old = ptr::null();
@@ -155,13 +162,13 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                     index,
                     old,
                     prior_part,
-                    (*part).hdr.ngranules,
-                    (*part).hdr.nrows,
+                    part_ref.hdr.ngranules,
+                    part_ref.hdr.nrows,
                     dir,
                 )
                 .cast();
             } else {
-                prior_dv = sift_preagg_cd_part_dv(index, old, dir, (*part).hdr.ngranules).cast();
+                prior_dv = sift_preagg_cd_part_dv(index, old, dir, part_ref.hdr.ngranules).cast();
                 if (*old).link.src_dv_gen != 0 && prior_dv.is_null() {
                     old = ptr::null();
                 }
@@ -170,7 +177,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
         input.local_dicts =
             sift_preagg_part_dicts(base_rel, part.cast(), remap.cast(), spec, dicts);
         let has_local_dicts = !input.local_dicts.is_null();
-        for leaf in sift_pg_base::pg::ast::bms_iter((*spec).input_leaves.cast()) {
+        for leaf in sift_pg_base::pg::ast::bms_iter(spec_ref.input_leaves.cast()) {
             *want.add(leaf as usize) = true;
         }
         let phys_want = sift_preagg_physical_columns((&raw const input).cast(), want);
@@ -192,10 +199,10 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
             && (*previous).header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
         let mut repack_set = DerivedRepackSet::default();
         let repack_sliced = first == 0
-            && end == (*desc).ngranules
+            && end == desc_ref.ngranules
             && !old.is_null()
             && (by_granule || slice_partials)
-            && part_repack_payloads(previous, (*desc).part_gen, &mut repack_set);
+            && part_repack_payloads(previous, desc_ref.part_gen, &mut repack_set);
         if repack_sliced && slice_partials {
             repack_set.all = true;
         }
@@ -245,7 +252,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                 {
                     &prior.rec as *const SiftDerivedRecord
                 } else {
-                    sift_derived_granule_record(previous, (*desc).part_gen, start)
+                    sift_derived_granule_record(previous, desc_ref.part_gen, start)
                 };
                 if !reuse.is_null() && ((*reuse).link.flags & SIFT_DERIVED_GRANULE_PAYLOAD) == 0 {
                     let range = record_payload_range(&*reuse);
@@ -257,7 +264,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                         && range.payload_id != 0
                         && start == range.logical_start
                         && r_stop == r_end
-                        && (*spec).lookup.decl.is_null()
+                        && spec_ref.lookup.decl.is_null()
                         && ((*reuse).link.flags & SIFT_DERIVED_BATCH_DV) != 0
                         && range_clean_in_plan((*build).plan_dirty_bits, start, r_end)
                     {
@@ -352,7 +359,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                                 if stop == r_stop {
                                     stop = repack_rebuild_stop(
                                         previous,
-                                        (*desc).part_gen,
+                                        desc_ref.part_gen,
                                         r_stop,
                                         end,
                                         repack_sliced,
@@ -368,7 +375,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                         if stop == 0 {
                             stop = repack_rebuild_stop(
                                 previous,
-                                (*desc).part_gen,
+                                desc_ref.part_gen,
                                 r_stop,
                                 end,
                                 repack_sliced,
@@ -380,7 +387,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
             }
             if has_local_dicts {
                 let img_reuse = if !old.is_null() {
-                    sift_derived_granule_record(previous, (*desc).part_gen, start)
+                    sift_derived_granule_record(previous, desc_ref.part_gen, start)
                 } else {
                     ptr::null()
                 };
@@ -450,14 +457,15 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                     }
                 }
                 if !img_ok {
-                    images = sift_preagg_images_begin(input.local_dicts, (*spec).plan.ncols, dicts)
-                        .cast();
+                    images =
+                        sift_preagg_images_begin(input.local_dicts, spec_ref.plan.ncols, dicts)
+                            .cast();
                 }
             }
             let lookup = if has_lookup {
                 sift_derived_list_begin_on_view(
-                    (&(*spec).lookup as *const super::super::abi::CListLookupSource).cast(),
-                    &(*spec).plan as *const super::super::super::plan::SiftPreaggPlan,
+                    (&spec_ref.lookup as *const super::super::abi::CListLookupSource).cast(),
+                    &spec_ref.plan as *const super::super::super::plan::SiftPreaggPlan,
                     stop - start,
                     (*build).lookup_view.cast(),
                     by_granule || part_partials,
@@ -469,7 +477,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
             };
             let stream = if !by_granule && !has_lookup && !part_partials {
                 sift_preagg_stream_begin(
-                    &(*spec).plan,
+                    &spec_ref.plan,
                     &mut budget,
                     if images.is_null() { &runs } else { ptr::null() },
                 )
@@ -480,7 +488,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                 ptr::null_mut()
             } else {
                 sift_preagg_v2_begin(
-                    &(*spec).plan,
+                    &spec_ref.plan,
                     if batch {
                         (stop - start).min(16)
                     } else {
@@ -504,9 +512,9 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                 let cur_cd = if !input.cd_map.is_null() {
                     sift_preagg_cd_granule_digest(
                         sift_col_delta_gran_map(input.cd_map.cast(), g).cast(),
-                        (*spec).att_bloom,
-                        (*spec).input_leaves,
-                        (*base).store.cast(),
+                        spec_ref.att_bloom,
+                        spec_ref.input_leaves,
+                        base_ref.store.cast(),
                     )
                 } else {
                     SiftPreaggCdDigestC::default()
@@ -528,7 +536,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                     {
                         &prior.rec as *const SiftDerivedRecord
                     } else {
-                        sift_derived_granule_record(previous, (*desc).part_gen, g)
+                        sift_derived_granule_record(previous, desc_ref.part_gen, g)
                     };
                     ensure_prior_source(
                         &mut prior,
@@ -579,7 +587,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                             images,
                             prior_dicts: prior.src.prior_dicts,
                             local: input.local_dicts.cast_const().cast(),
-                            ncols: (*spec).plan.ncols,
+                            ncols: spec_ref.plan.ncols,
                             _pad0: 0,
                         };
                         batch_record.link.flags |=
@@ -640,8 +648,9 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                         {
                             sift_preagg_refresh_stats.summary_granules_reused += 1;
                         }
-                        (*build).scanned_bytes += u64::from((*gd).data_len);
-                        copied_rows += u64::from((*gd).nrows);
+                        let gd_ref = &*gd;
+                        (*build).scanned_bytes += u64::from(gd_ref.data_len);
+                        copied_rows += u64::from(gd_ref.nrows);
                         reused = true;
                     }
                 }
@@ -663,14 +672,16 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                         dicts,
                         images.cast(),
                     );
-                    (*build).granules_read += 1;
-                    (*build).base_rows_rescanned += u64::from((*gd).nrows);
+                    let build_ref = &mut *build;
+                    build_ref.granules_read += 1;
+                    let gd_ref = &*gd;
+                    build_ref.base_rows_rescanned += u64::from(gd_ref.nrows);
                     #[cfg(feature = "testing")]
                     {
-                        sift_preagg_refresh_stats.base_rows_rescanned += i64::from((*gd).nrows);
+                        sift_preagg_refresh_stats.base_rows_rescanned += i64::from(gd_ref.nrows);
                     }
-                    (*build).scanned_bytes += u64::from((*gd).data_len);
-                    decoded_rows += u64::from((*gd).nrows);
+                    build_ref.scanned_bytes += u64::from(gd_ref.data_len);
+                    decoded_rows += u64::from(gd_ref.nrows);
                 }
                 rows += u64::from((*gd).nrows);
                 g += 1;
@@ -733,10 +744,11 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                 && (complete || by_granule)
                 && images_ok
                 && (images.is_null()
-                    || sift_preagg_v2_remap_images(&mut *pa, g - start, dicts, (*spec).plan.ncols))
+                    || sift_preagg_v2_remap_images(&mut *pa, g - start, dicts, spec_ref.plan.ncols))
             {
                 let emit_part_partials = part_partials
-                    && (!sink.is_null() || (start == 0 && g == (*desc).ngranules && g - start > 1));
+                    && (!sink.is_null()
+                        || (start == 0 && g == desc_ref.ngranules && g - start > 1));
                 if emit_part_partials {
                     partials.data = (sift_preagg_v2_finish_ng(pa, g - start, &mut partials.len))
                         .cast_const()
@@ -748,8 +760,8 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                             dicts,
                             g - start,
                             rows,
-                            (*part).hdr.granule_rows,
-                            (*desc).level,
+                            part_ref.hdr.granule_rows,
+                            desc_ref.level,
                             &mut partials,
                             &mut sec,
                         );
@@ -786,7 +798,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                         } else {
                             1
                         },
-                        granule_rows: (*part).hdr.granule_rows,
+                        granule_rows: part_ref.hdr.granule_rows,
                         flags: batch_record.link.flags
                             | if use_partials_for_sink {
                                 SIFT_DERIVED_PART_PARTIALS
@@ -815,8 +827,8 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                         dicts,
                         g - start,
                         rows,
-                        (*part).hdr.granule_rows,
-                        (*desc).level,
+                        part_ref.hdr.granule_rows,
+                        desc_ref.level,
                         &mut partials,
                         &mut sec,
                     );

@@ -311,10 +311,11 @@ pub(super) unsafe fn test_scope_keys(fcinfo: *mut HostCallInfo) -> usize {
             }
             let nmeas = cube.shape.nmeas as usize;
             let mut sums = [0usize; 128];
+            let leaf_s = sift_pg_base::guard::opt_slice(cube.leaf, nmeas.min(128));
             for m in 0..nmeas.min(128) {
                 let is_f = ((cube.shape.float_meas.w[m >> 6] >> (m & 63)) & 1) != 0;
                 let val = {
-                    let lf = &*cube.leaf.add(m);
+                    let lf = &leaf_s[m];
                     if is_f {
                         lf.sum_f
                     } else {
@@ -400,8 +401,10 @@ pub(super) unsafe fn test_scope_latest(fcinfo: *mut HostCallInfo) -> usize {
         let times_ptr =
             alloc_buf((got.max(1) as usize) * core::mem::size_of::<usize>()).cast::<usize>();
         {
+            let times_ptr_s = sift_pg_base::guard::opt_slice_mut(times_ptr, got as usize);
+            let out_ptr_s = sift_pg_base::guard::opt_slice(out_ptr, got as usize);
             for i in 0..got as usize {
-                *times_ptr.add(i) = (*out_ptr.add(i)).time as usize;
+                times_ptr_s[i] = out_ptr_s[i].time as usize;
             }
             let arr = array_datum(times_ptr.cast(), i64::from(got), u64::from(INT8OID));
             scope_open_rt::sift_f2_scope_close(sc);

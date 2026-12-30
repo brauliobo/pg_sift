@@ -71,14 +71,13 @@ unsafe fn plan_base_impact(
     out: *mut CSiftScopeImpactPlan,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mut delta_only, mut bloom) = (false, 0u64);
-        sift_pg_cur_delta_and_bloom(
+        let mut delta_only = false;
+        let bloom = sift_pg_cur_delta_and_bloom(
             base.cast(),
             index,
             core::ptr::from_ref(meta).cast(),
             plan_ptr.cast(),
             &mut delta_only,
-            &mut bloom,
         )?;
         if delta_only {
             (*out).delta_only_exempt = true;
@@ -145,17 +144,19 @@ unsafe fn plan_base_impact(
         let mut any_cd = false;
         let mut pinfos: Vec<ImpactPartInfoC> = Vec::new();
         let nparts = plan.npartitions.max(0) as usize;
+        let partitions_s = sift_pg_base::guard::opt_slice(plan.partitions, nparts);
+        let partlists_s = sift_pg_base::guard::opt_slice(plan.partlists, nparts);
         for i in 0..nparts {
             let has_cd = !plan.tails.is_null() && (*plan.tails.add(i)).has_col_delta;
             any_cd |= has_cd;
-            let pe = &*plan.partitions.add(i);
+            let pe = &partitions_s[i];
             if pe.total_dead == 0
                 && pe.manifest_gen <= meta.hdr.max_part_gen
                 && !dirty_part_ids.contains(&pe.part_id)
             {
                 continue;
             }
-            let pl = &*plan.partlists.add(i);
+            let pl = &partlists_s[i];
             for j in 0..(pl.nparts.max(0) as usize) {
                 let mut pd = *pl.parts.add(j);
                 let ng = pd.ngranules.max(1);

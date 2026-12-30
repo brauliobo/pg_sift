@@ -100,9 +100,10 @@ pub(crate) unsafe fn sift_sday_clear(t: *mut SiftScopeDayTableC) {
 pub unsafe extern "C" fn sift_sday_free(t: *mut SiftScopeDayTableC) {
     unsafe {
         sift_sday_clear(t);
-        pfree((*t).e);
-        pfree((*t).meas);
-        pfree((*t).ht);
+        let t_ref = &*t;
+        pfree(t_ref.e);
+        pfree(t_ref.meas);
+        pfree(t_ref.ht);
         *t = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }

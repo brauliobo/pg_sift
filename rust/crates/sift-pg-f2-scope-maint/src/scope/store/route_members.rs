@@ -477,9 +477,10 @@ pub(crate) unsafe fn sift_scope_pck2_cursor_close(c: *mut CSiftScopePck2Cursor) 
         return;
     }
     unsafe {
-        if !(*c).owned.is_null() {
-            host_pfree((*c).owned);
-            (*c).owned = ptr::null_mut();
+        let c = &mut *c;
+        if !c.owned.is_null() {
+            host_pfree(c.owned);
+            c.owned = ptr::null_mut();
         }
     }
 }
@@ -488,11 +489,9 @@ pub(crate) fn sift_rs_f2b_pck2_cursor_lookup(
     member: i64,
     keys: *mut i64,
     max: u32,
-    count_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u32, sift_host::SiftError> {
     let cnt = pck2_lookup_inner(cur, member, keys, max)?;
-    *count_out = cnt;
-    Ok(())
+    Ok(cnt)
 }
 pub(super) fn copy_slice_to_pg<T: Copy>(src: &[T], min_elems: usize) -> Result<*mut T, SiftError> {
     let n = src.len().max(min_elems);

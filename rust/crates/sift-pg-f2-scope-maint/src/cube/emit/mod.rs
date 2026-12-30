@@ -141,8 +141,9 @@ pub unsafe fn sift_rs_f2a_sdict_write(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut off = 0u64;
+        let len_s = sift_pg_base::guard::opt_slice(dr.len, (dr.n) as usize);
         for i in 0..dr.n {
-            let l = u64::from(*dr.len.add(i as usize));
+            let l = u64::from(len_s[i as usize]);
             if l > u64::from(u32::MAX) - off {
                 return Err(crate::err_of_hint(
                     SiftStatus::ErrLimit,
@@ -155,17 +156,17 @@ pub unsafe fn sift_rs_f2a_sdict_write(
         let mut hdr = Vec::with_capacity(((dr.n as usize) + 2) * 4);
         hdr.extend_from_slice(&dr.n.to_ne_bytes());
         off = 0;
+        let len_s = sift_pg_base::guard::opt_slice(dr.len, (dr.n) as usize);
         for i in 0..dr.n {
             hdr.extend_from_slice(&(off as u32).to_ne_bytes());
-            off += u64::from(*dr.len.add(i as usize));
+            off += u64::from(len_s[i as usize]);
         }
         hdr.extend_from_slice(&(off as u32).to_ne_bytes());
         si_append(out.cast(), &hdr)?;
+        let str_arr_s = sift_pg_base::guard::opt_slice(dr.str_arr, (dr.n) as usize);
+        let len_s = sift_pg_base::guard::opt_slice(dr.len, (dr.n) as usize);
         for i in 0..dr.n {
-            let (sp, sl) = (
-                *dr.str_arr.add(i as usize),
-                *dr.len.add(i as usize) as usize,
-            );
+            let (sp, sl) = (str_arr_s[i as usize], len_s[i as usize] as usize);
             if sl > 0 {
                 let slice = sift_pg_base::guard::opt_slice(sp.cast::<u8>(), sl);
                 si_append(out.cast(), slice)?;
@@ -181,13 +182,15 @@ pub unsafe fn sift_rs_f2a_sdict_write_stream(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (dr, mut total) = (&*d, 0u64);
+        let len_s = sift_pg_base::guard::opt_slice(dr.len, (dr.n) as usize);
         for i in 0..dr.n {
-            total += u64::from(*dr.len.add(i as usize));
+            total += u64::from(len_s[i as usize]);
         }
         let is_wide = total > u64::from(u32::MAX);
         *wide = is_wide;
         sift_f2a_scope_write(out, ptr::from_ref(&dr.n).cast(), 4)?;
         let mut off = 0u64;
+        let len_s = sift_pg_base::guard::opt_slice(dr.len, dr.n as usize);
         for i in 0..=dr.n {
             let st = if is_wide {
                 sift_f2a_scope_write(out, ptr::from_ref(&off).cast(), 8)
@@ -197,14 +200,13 @@ pub unsafe fn sift_rs_f2a_sdict_write_stream(
             };
             st?;
             if i < dr.n {
-                off += u64::from(*dr.len.add(i as usize));
+                off += u64::from(len_s[i as usize]);
             }
         }
+        let str_arr_s = sift_pg_base::guard::opt_slice(dr.str_arr, (dr.n) as usize);
+        let len_s = sift_pg_base::guard::opt_slice(dr.len, (dr.n) as usize);
         for i in 0..dr.n {
-            let (sp, sl) = (
-                *dr.str_arr.add(i as usize),
-                u64::from(*dr.len.add(i as usize)),
-            );
+            let (sp, sl) = (str_arr_s[i as usize], u64::from(len_s[i as usize]));
             if sl > 0 {
                 sift_f2a_scope_write(out, sp.cast(), sl)?;
             }
@@ -240,8 +242,9 @@ pub unsafe fn sift_rs_f2a_put_refs(
     unsafe {
         let mut buf = Vec::with_capacity((n as usize) * 8);
         let mut prev = 0i64;
+        let refs_s = sift_pg_base::guard::opt_slice(refs, (n) as usize);
         for i in 0..n {
-            let rf = *refs.add(i as usize);
+            let rf = refs_s[i as usize];
             let g = i64::from(rf.global_granule_idx);
             let d = if i == 0 { g } else { g - prev };
             put_var(&mut buf, wire_zig(d));
@@ -254,8 +257,9 @@ pub unsafe fn sift_rs_f2a_put_refs(
 pub unsafe fn sift_scope_months_cover(months: &SiftScopeMonthTableC, rows: u64) -> bool {
     unsafe {
         let (mt, mut in_months) = (months, 0u64);
+        let e_s = sift_pg_base::guard::opt_slice(mt.e, (mt.n) as usize);
         for i in 0..mt.n {
-            in_months += (*mt.e.add(i as usize)).cube.row_count;
+            in_months += e_s[i as usize].cube.row_count;
         }
         in_months == rows
     }
@@ -275,9 +279,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_write_months_ex(
             (&mut *blk, &*months)
         };
         let mut cells = Vec::with_capacity(mt.n as usize);
+        let e_s = sift_pg_base::guard::opt_slice(mt.e, (mt.n) as usize);
         for i in 0..mt.n {
             let mut at = br.len as u32;
-            let me = &*mt.e.add(i as usize);
+            let me = &e_s[i as usize];
             sift_rs_f2a_scube_write_ex(blk.cast(), &me.cube, opt, top2_min_rows)?;
             let len = (br.len as u32) - at;
             if opt.is_null() && mt.n == 1 && len == all_len {

@@ -55,8 +55,9 @@ pub(crate) unsafe fn sift_f2a_meta_dict_info(
 ) {
     let m = meta;
     unsafe {
-        *sec_out = ptr::addr_of!((*m).dict);
-        *wide_out = ((*m).hdr.flags & SIFT_SMETA_DICT64) != 0;
+        let m = &*m;
+        *sec_out = ptr::addr_of!(m.dict);
+        *wide_out = (m.hdr.flags & SIFT_SMETA_DICT64) != 0;
     }
 }
 #[inline]
@@ -67,8 +68,9 @@ pub(crate) unsafe fn sift_f2a_meta_excl_info(
 ) {
     let m = meta;
     unsafe {
-        *sec_out = ptr::addr_of!((*m).excl);
-        *flags_out = (*m).hdr.flags;
+        let m = &*m;
+        *sec_out = ptr::addr_of!(m.excl);
+        *flags_out = m.hdr.flags;
     }
 }
 #[inline]
@@ -80,9 +82,10 @@ pub(crate) unsafe fn sift_f2a_meta_rmask_counts(
 ) {
     let m = meta;
     unsafe {
-        *total_granules = (*m).hdr.total_granules;
-        *nkeys = (*m).hdr.nkeys;
-        *nparts = (*m).hdr.nparts;
+        let m = &*m;
+        *total_granules = m.hdr.total_granules;
+        *nkeys = m.hdr.nkeys;
+        *nparts = m.hdr.nparts;
     }
 }
 #[inline]
@@ -94,9 +97,10 @@ pub(crate) unsafe fn sift_f2a_meta_dayblock_emit_secs(
 ) {
     let m = meta;
     unsafe {
-        *l2_year = ptr::addr_of!((*m).l2_year);
-        *dayblocks = ptr::addr_of!((*m).dayblocks);
-        *excl = ptr::addr_of!((*m).excl);
+        let m = &*m;
+        *l2_year = ptr::addr_of!(m.l2_year);
+        *dayblocks = ptr::addr_of!(m.dayblocks);
+        *excl = ptr::addr_of!(m.excl);
     }
 }
 #[inline]
@@ -260,11 +264,12 @@ pub(crate) unsafe fn sift_f2a_meta_opt_info(
 ) {
     let m = meta.cast_mut();
     unsafe {
-        *dset_sec = ptr::addr_of!((*m).dset_streams);
-        *group_sec = ptr::addr_of!((*m).lazy_groups);
-        *opt_dir = ptr::addr_of!((*m).opt_dir);
-        *cache0 = ptr::addr_of_mut!((*m).opt_cache[0]);
-        *cache1 = ptr::addr_of_mut!((*m).opt_cache[1]);
+        let m = &mut *m;
+        *dset_sec = ptr::addr_of!(m.dset_streams);
+        *group_sec = ptr::addr_of!(m.lazy_groups);
+        *opt_dir = ptr::addr_of!(m.opt_dir);
+        *cache0 = ptr::addr_of_mut!(m.opt_cache[0]);
+        *cache1 = ptr::addr_of_mut!(m.opt_cache[1]);
     }
 }
 #[inline]
@@ -275,8 +280,9 @@ pub(crate) unsafe fn sift_f2a_meta_rollups_info(
 ) {
     let m = meta;
     unsafe {
-        *nrollups_out = (*m).nrollups_meta;
-        sift_pg_base::guard::copy_opt((*m).rollup_def.as_ptr(), defs_out, SIFT_SCOPE_ROLLUPS_CAP);
+        let m = &*m;
+        *nrollups_out = m.nrollups_meta;
+        sift_pg_base::guard::copy_opt(m.rollup_def.as_ptr(), defs_out, SIFT_SCOPE_ROLLUPS_CAP);
     }
 }
 #[inline]
@@ -305,14 +311,15 @@ pub(crate) unsafe fn sift_f2a_meta_v3_info(
     let m = meta;
     unsafe {
         *is_v3 = is_native_v3(m);
-        *nparts = (*m).hdr.nparts;
-        *root_v3 = (*m).root_v3;
-        *part_dir = ptr::addr_of!((*m).part_dir);
-        *key_part_route = ptr::addr_of!((*m).key_part_route);
-        *part_cubes = ptr::addr_of!((*m).part_cubes);
-        *partmap = ptr::addr_of!((*m).partmap);
-        *part_owner = ptr::addr_of!((*m).part_owner);
-        *part_contrib = ptr::addr_of!((*m).part_contrib);
+        let m = &*m;
+        *nparts = m.hdr.nparts;
+        *root_v3 = m.root_v3;
+        *part_dir = ptr::addr_of!(m.part_dir);
+        *key_part_route = ptr::addr_of!(m.key_part_route);
+        *part_cubes = ptr::addr_of!(m.part_cubes);
+        *partmap = ptr::addr_of!(m.partmap);
+        *part_owner = ptr::addr_of!(m.part_owner);
+        *part_contrib = ptr::addr_of!(m.part_contrib);
     }
 }
 #[inline]
@@ -336,10 +343,11 @@ pub(crate) unsafe fn sift_f2a_meta_pcontrib_info(
             *is_part_aligned = is_native_v3(m)
                 || (((*m).hdr.flags & SIFT_SMETA_PART_ALIGNED) != 0
                     && (*m).part_owner.len == u64::from((*m).hdr.nparts) * 8);
-            *has_time = (*m).hdr.time_leaf >= 0;
-            *dual = ((*m).hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
-            *l2_sec = ptr::addr_of!((*m).l2);
-            *excl_len = (*m).excl.len;
+            let m_ref = &*m;
+            *has_time = m_ref.hdr.time_leaf >= 0;
+            *dual = (m_ref.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
+            *l2_sec = ptr::addr_of!(m_ref.l2);
+            *excl_len = m_ref.excl.len;
         }
     }
 }
@@ -354,11 +362,12 @@ pub(crate) unsafe fn sift_f2a_meta_topk_get(
 ) {
     let m = meta;
     unsafe {
-        *topk = (*m).topk;
-        *topk_raw = (*m).topk_raw;
-        *topk_packed = (*m).topk_packed;
-        *nkeys = (*m).hdr.nkeys;
-        *ntopk_rings = (*m).ntopk_rings;
+        let m = &*m;
+        *topk = m.topk;
+        *topk_raw = m.topk_raw;
+        *topk_packed = m.topk_packed;
+        *nkeys = m.hdr.nkeys;
+        *ntopk_rings = m.ntopk_rings;
     }
 }
 #[inline]
@@ -371,10 +380,11 @@ pub(crate) unsafe fn sift_f2a_meta_topk_set(
 ) {
     let m = meta;
     unsafe {
-        (*m).topk = *topk;
-        (*m).topk_cx = topk_cx;
-        (*m).topk_stored = topk_stored;
-        (*m).topk_packed = topk_packed;
+        let m = &mut *m;
+        m.topk = *topk;
+        m.topk_cx = topk_cx;
+        m.topk_stored = topk_stored;
+        m.topk_packed = topk_packed;
     }
 }
 #[inline]
@@ -421,9 +431,10 @@ unsafe fn iter_box_close(arg: *mut F2aIterBox, phase: u32) {
     let b = arg;
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_pck2(phase);
-        if !(*b).owner.is_null() {
-            sift_pg_base::pg::externs::sift_rs_owned_drop((*b).owner);
-            (*b).owner = ptr::null_mut();
+        let b_ref = &mut *b;
+        if !b_ref.owner.is_null() {
+            sift_pg_base::pg::externs::sift_rs_owned_drop(b_ref.owner);
+            b_ref.owner = ptr::null_mut();
         }
         crate::f2::cube::pfree(b);
     }
@@ -482,9 +493,10 @@ unsafe fn iter_box_alloc<T>(
             (*b).base.next = (next_fn as *const u8).cast();
             (*b).base.close = (close_fn as *const u8).cast();
             (*b).base.arg = b.cast();
-            (*b).rs_state = raw.cast();
-            (*b).owner = owner;
-            *out = ptr::addr_of_mut!((*b).base);
+            let b_ref = &mut *b;
+            b_ref.rs_state = raw.cast();
+            b_ref.owner = owner;
+            *out = ptr::addr_of_mut!(b_ref.base);
         }
         Ok(())
     }

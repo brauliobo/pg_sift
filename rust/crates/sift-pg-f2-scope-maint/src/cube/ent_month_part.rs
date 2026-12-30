@@ -98,17 +98,14 @@ pub unsafe fn sift_rs_f2a_em_aborted(
 }
 pub unsafe fn sift_rs_f2a_em_part_open(
     a: *mut SiftEntityMonthAccC,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let ar = &mut *a;
         if ar.parted {
-            *ok_out = true;
-            return Ok(());
+            return Ok(true);
         }
         if ar.nparts == 0 || ar.part_used + ar.part_bits > 32 {
-            *ok_out = false;
-            return Ok(());
+            return Ok(false);
         }
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ar.mcxt);
         ar.parts
@@ -138,8 +135,7 @@ pub unsafe fn sift_rs_f2a_em_part_open(
         }
         drop(_mcxt);
         status?;
-        *ok_out = true;
-        Ok(())
+        Ok(true)
     }
 }
 unsafe fn em_part_row(
@@ -253,8 +249,7 @@ pub unsafe fn sift_rs_f2a_em_add_row_key(
             let must_spill = if used > ar.budget + ar.budget / 4 {
                 true
             } else {
-                let mut opened = false;
-                sift_rs_f2a_em_part_open(a, &mut opened)?;
+                let opened = sift_rs_f2a_em_part_open(a)?;
                 !opened
             };
             if must_spill {
@@ -299,19 +294,15 @@ pub unsafe fn sift_em_hll_estimate(hll: *const u8) -> f64 {
 }
 pub unsafe fn sift_rs_f2a_em_collapse_parts(
     a: *mut SiftEntityMonthAccC,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let ar = {
-            *ok_out = false;
-            &mut *a
-        };
+        let ar = { &mut *a };
         if ar.drop_part_id || ar.nparts_seen < 2 || ar.max_entries == u32::MAX {
-            return Ok(());
+            return Ok(false);
         }
         let est = sift_em_hll_estimate(ar.global_hll.as_ptr());
         if est > f64::from(ar.max_entries) + f64::from(ar.max_entries / 4) {
-            return Ok(());
+            return Ok(false);
         }
         ar.drop_part_id = true;
         ar.cur_part_id = 0;
@@ -392,8 +383,7 @@ pub unsafe fn sift_rs_f2a_em_collapse_parts(
             ar.n = out as u32;
             sift_f2a_em_rehash(a, ar.ht_cap)?;
         }
-        *ok_out = true;
-        Ok(())
+        Ok(true)
     }
 }
 unsafe fn em_replay_row(

@@ -342,8 +342,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
         };
         let oldr = &*snap.old;
         if !snap.part_ids.is_null() && snap.ndirty_part_ids > 0 {
-            let mut has_parts = false;
-            sift_rs_f2a_em_has_parts(&oldr.entity_month, &mut has_parts)?;
+            let has_parts = sift_rs_f2a_em_has_parts(&oldr.entity_month)?;
             if has_parts {
                 return sift_rs_f2a_refresh_part_local_em(
                     job,
@@ -359,8 +358,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
         }
         let mut old_entries = 0u32;
         sift_rs_f2a_em_nentries(&oldr.entity_month, &mut old_entries)?;
-        let (mut affected, mut cok) = (Vec::new(), false);
-        em_collect_affected_ents(&snap, fresh, added_grans, &mut affected, &mut cok)?;
+        let mut affected = Vec::new();
+        let cok = em_collect_affected_ents(&snap, fresh, added_grans, &mut affected)?;
         if !cok {
             return Ok(());
         }
@@ -377,15 +376,8 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
         if !affected.is_empty() {
             let nwords = (u64::from(snap.all_lo).div_ceil(64) as usize).max(1);
             let mut scan_bits = vec![0u64; nwords];
-            let mut mok = false;
-            em_mark_affected_granules(
-                &snap,
-                src,
-                &affected,
-                live_old_grans,
-                &mut scan_bits,
-                &mut mok,
-            )?;
+            let mok =
+                em_mark_affected_granules(&snap, src, &affected, live_old_grans, &mut scan_bits)?;
             if mok {
                 rebuild_affected_em(
                     job,

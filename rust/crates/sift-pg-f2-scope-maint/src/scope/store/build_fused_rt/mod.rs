@@ -61,14 +61,16 @@ pub(crate) unsafe fn dim_plan_bytes(plan: *const CScopeDimPlan) -> usize {
         if plan.is_null() {
             return 0;
         }
-        let ndict = (*plan).ndict;
+        let plan = &*plan;
+        let ndict = plan.ndict;
         if ndict == 0 {
             return 0;
         }
-        let lens = *(&raw const (*plan)._ptrs[1]).cast::<*const u32>();
+        let lens = *(&raw const plan._ptrs[1]).cast::<*const u32>();
         let mut total = 0usize;
+        let lens_s = sift_pg_base::guard::opt_slice(lens, ndict as usize);
         for k in 0..ndict as usize {
-            total += (*lens.add(k)) as usize;
+            total += (lens_s[k]) as usize;
         }
         total
     }
@@ -223,12 +225,13 @@ unsafe fn fuse_begin_inner(
         let mut h_raw = ptr::null_mut();
         sift_pg_w6b_alloc_huge(size, true, &mut h_raw)?;
         let h = h_raw.cast::<CFuseHdr>();
-        (*h).nscopes = n as i32;
-        (*h).nranges = nranges;
-        (*h).max_participants = max_p;
-        (*h).nparticipants = 1;
-        (*h).lens_off = lens_off;
-        (*h).merge_parts_dp = 0;
+        let h_ref = &mut *h;
+        h_ref.nscopes = n as i32;
+        h_ref.nranges = nranges;
+        h_ref.max_participants = max_p;
+        h_ref.nparticipants = 1;
+        h_ref.lens_off = lens_off;
+        h_ref.merge_parts_dp = 0;
         for i in 0..n {
             let fs = &mut *fuse_scope_ptr(h, i as i32);
             fs.ord = ords[i];
@@ -250,8 +253,9 @@ unsafe fn fuse_begin_inner(
         let owned =
             crate::f2::scope::store::common::host_alloc_cur_a8(n * size_of::<*mut c_void>(), true)
                 .cast::<*mut SiftScopePairMapC>();
+        let owned_s = sift_pg_base::guard::opt_slice_mut(owned, n);
         for i in 0..n {
-            *owned.add(i) = pms[i];
+            owned_s[i] = pms[i];
         }
         let local = crate::f2::scope::store::common::host_alloc_cur_a8(
             n * max_p as usize * size_of::<*mut c_void>(),
@@ -261,16 +265,17 @@ unsafe fn fuse_begin_inner(
         let fz =
             crate::f2::scope::store::common::host_alloc_cur_a8(size_of::<CF2ScopeFuse>(), true)
                 .cast::<CF2ScopeFuse>();
-        (*fz).heap = heap;
-        (*fz).index = index;
-        (*fz).h = h;
-        (*fz).size = size;
-        (*fz).snap = snap;
-        (*fz).snap_owner = sift_pg_w6b_current_resowner().cast();
-        (*fz).cx = sift_host_current_mcxt().cast();
-        (*fz).owned = owned;
-        (*fz).nowned = n as i32;
-        (*fz).local = local.cast();
+        let fz_ref = &mut *fz;
+        fz_ref.heap = heap;
+        fz_ref.index = index;
+        fz_ref.h = h;
+        fz_ref.size = size;
+        fz_ref.snap = snap;
+        fz_ref.snap_owner = sift_pg_w6b_current_resowner().cast();
+        fz_ref.cx = sift_host_current_mcxt().cast();
+        fz_ref.owned = owned;
+        fz_ref.nowned = n as i32;
+        fz_ref.local = local.cast();
         Ok(fz)
     }
 }
@@ -339,9 +344,10 @@ pub(super) unsafe fn decide_one(
         let pm = fuse_pm_view(fz.h, fs);
         let mut cl_flags = 0u32;
         crate::pg_result(fz.index, || {
+            let store = &*store;
             sift_rs_f2b_fuse_clustering(
                 sift_spm_cluster_auto(&pm),
-                (*store).nkey > 0 && i32::from((*store).key_cols[0]) == cfg.member_leaf,
+                store.nkey > 0 && i32::from(store.key_cols[0]) == cfg.member_leaf,
                 pm.nmembers,
                 pm.nkeys,
                 codecs.total_rows,
@@ -569,15 +575,19 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_attach(
         .cast::<CF2ScopeFuse>();
     let mut snap = ptr::null_mut();
     unsafe {
-        crate::pg_result(index, || sift_pg_w6b_tx_snapshot(&mut snap));
-        (*fz).heap = heap;
-        (*fz).index = index;
-        (*fz).h = at.cast();
-        (*fz).fs = fs.cast();
-        (*fz).cx = sift_host_current_mcxt().cast();
-        (*fz).snap = snap;
-        (*fz).snap_owner = sift_pg_w6b_current_resowner().cast();
-        (*fz).who = who;
+        crate::pg_result(index, || {
+            snap = sift_pg_w6b_tx_snapshot()?;
+            Ok(())
+        });
+        let fz = &mut *fz;
+        fz.heap = heap;
+        fz.index = index;
+        fz.h = at.cast();
+        fz.fs = fs.cast();
+        fz.cx = sift_host_current_mcxt().cast();
+        fz.snap = snap;
+        fz.snap_owner = sift_pg_w6b_current_resowner().cast();
+        fz.who = who;
     }
     fz
 }
@@ -629,8 +639,9 @@ pub(super) unsafe fn worker_builders_init(fz: &mut CF2ScopeFuse, store: *mut CF2
         fz.wb = crate::f2::scope::store::common::host_alloc_cur_a8(bytes, true).cast();
         fz.flush_order = fz.wb.add(nscopes as usize).cast::<i32>();
         let mut scope_nkeys = [0u32; SIFT_SCOPE_MAX];
+        let wb_s = sift_pg_base::guard::opt_slice_mut(fz.wb, (nscopes) as usize);
         for s in 0..nscopes {
-            let (fs, wb) = (&mut *fuse_scope_ptr(fz.h, s), &mut *fz.wb.add(s as usize));
+            let (fs, wb) = (&mut *fuse_scope_ptr(fz.h, s), &mut wb_s[s as usize]);
             let mut spec = fs.spec;
             wb.pm = fuse_pm_view(fz.h, fs);
             scope_nkeys[s as usize] = wb.pm.nkeys;

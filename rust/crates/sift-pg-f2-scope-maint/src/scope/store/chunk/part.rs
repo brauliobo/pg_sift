@@ -22,23 +22,17 @@ pub(crate) unsafe fn sift_rs_f2b_read_footer_meta(
     recs_off: &mut u64,
     pool_len: &mut u64,
     off64: *mut bool,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let ent = *e;
-        match read_footer_meta_inner(obj, ent, rec_size)? {
-            Some((nr, ro, pl, o64)) => {
-                *nrec = nr;
-                *recs_off = ro;
-                *pool_len = pl;
-                sift_pg_base::guard::write_opt(off64, o64);
-                *ok_out = true;
-            }
-            None => {
-                *ok_out = false;
-            }
-        }
-        Ok(())
+        let Some((nr, ro, pl, o64)) = read_footer_meta_inner(obj, ent, rec_size)? else {
+            return Ok(false);
+        };
+        *nrec = nr;
+        *recs_off = ro;
+        *pool_len = pl;
+        sift_pg_base::guard::write_opt(off64, o64);
+        Ok(true)
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_partition_stream_ex(
@@ -477,11 +471,10 @@ pub(crate) unsafe fn sift_rs_f2b_chunk_key_bound(
     kl_ptr: *const CScopeKeyLayout,
     key: i64,
     upper: bool,
-    bound_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u32, sift_host::SiftError> {
     let kl = unsafe { *kl_ptr };
     let mut r = [0u8; 8];
-    *bound_out = crate::cube::common::lower_bound_u32(kl.nkeys, |mid| {
+    Ok(crate::cube::common::lower_bound_u32(kl.nkeys, |mid| {
         raw_read(
             kl.obj,
             kl.l2_roots_base + u64::from(mid) * u64::from(L2_ROOT_SIZE),
@@ -489,6 +482,5 @@ pub(crate) unsafe fn sift_rs_f2b_chunk_key_bound(
         )?;
         let sk = le_i64(&r, 0);
         Ok(sk < key || (upper && sk == key))
-    })?;
-    Ok(())
+    })?)
 }

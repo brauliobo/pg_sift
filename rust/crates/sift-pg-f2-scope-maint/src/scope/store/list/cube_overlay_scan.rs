@@ -382,8 +382,7 @@ impl<'a> GranScanCtx<'a> {
                 let mut len = vec![0i64; og.nr];
                 let mut ln = vec![false; og.nr];
                 sift_pg_granule_ints(&og.gv.v, og.pp, len.as_mut_ptr(), ln.as_mut_ptr())?;
-                let mut tok = false;
-                sift_pg_granule_tags_exact(&og.gv.v, og.pp, og.nr as u32, &mut tok)?;
+                let tok = sift_pg_granule_tags_exact(&og.gv.v, og.pp, og.nr as u32)?;
                 if !tok {
                     return Ok(false);
                 }
@@ -399,8 +398,7 @@ impl<'a> GranScanCtx<'a> {
                 for j in 0..usize::from(self.grp.nstr) {
                     sc_vecs[j] = vec![sift_pg_base::zero::FromZeros::new_zeroed(); ne];
                     sift_pg_granule_strs(&og.gv.v, og.sp[j], sc_vecs[j].as_mut_ptr())?;
-                    let mut st_ok = false;
-                    sift_pg_granule_tags_exact(&og.gv.v, og.sp[j], ne as u32, &mut st_ok)?;
+                    let st_ok = sift_pg_granule_tags_exact(&og.gv.v, og.sp[j], ne as u32)?;
                     if !st_ok {
                         return Ok(false);
                     }
@@ -427,8 +425,7 @@ impl<'a> GranScanCtx<'a> {
                             vn_vecs[j].as_mut_ptr(),
                         )?;
                     }
-                    let mut vt_ok = false;
-                    sift_pg_granule_tags_exact(&og.gv.v, og.vp[j], ne as u32, &mut vt_ok)?;
+                    let vt_ok = sift_pg_granule_tags_exact(&og.gv.v, og.vp[j], ne as u32)?;
                     if !vt_ok {
                         return Ok(false);
                     }

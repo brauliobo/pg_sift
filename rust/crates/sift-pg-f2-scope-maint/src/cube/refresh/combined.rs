@@ -29,14 +29,8 @@ unsafe fn plan_combined_key(
         pr.key = key;
         if !r.is_null() {
             if !oldr.delta_overlay.is_null() {
-                resolve_old_key(
-                    old,
-                    key,
-                    &mut pr.old_root,
-                    &mut r_ord,
-                    &mut pr.from_overlay,
-                    &mut key_old,
-                )?;
+                key_old =
+                    resolve_old_key(old, key, &mut pr.old_root, &mut r_ord, &mut pr.from_overlay)?;
                 r = &pr.old_root;
             } else {
                 pr.old_root = *r;
@@ -73,6 +67,7 @@ unsafe fn plan_combined_key(
         }
         let mut any = false;
         if !r.is_null() && (!retired.is_empty() || !d.is_null()) {
+            let dirty_node_s = sift_pg_base::guard::opt_slice_mut(pr.dirty_node, (l1c) as usize);
             for i in 0..l1c {
                 let (nd, hits_node) = load_node_and_hits(key_old, pr.old_root.l1_first + i, d)?;
                 let mut nt = 0u32;
@@ -93,7 +88,7 @@ unsafe fn plan_combined_key(
                 if nt > 0 || (!meas_only && hits_node) {
                     any = true;
                     if !meas_only || nt == u32::from(nd.nrefs) {
-                        *pr.dirty_node.add(i as usize) = true;
+                        dirty_node_s[i as usize] = true;
                         if !pr.dirty_refs.is_null() {
                             *pr.dirty_refs.add(i as usize) = 0;
                         }
@@ -232,8 +227,9 @@ unsafe fn finish_part_swap_job(
                     );
                 } else {
                     let mut total_mask = 0u64;
+                    let plans_s = sift_pg_base::guard::opt_slice(plans, nkeys as usize);
                     for p in 0..(nkeys as usize) {
-                        total_mask += u64::from((*plans.add(p)).nmask);
+                        total_mask += u64::from(plans_s[p].nmask);
                     }
                     if sinfo.has_defer_rebuild
                         && sinfo.mem_budget > 0

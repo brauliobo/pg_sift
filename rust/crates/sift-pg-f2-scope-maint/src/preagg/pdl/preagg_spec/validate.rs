@@ -11,7 +11,8 @@ pub(super) fn preagg_spec(
         let measures = pa_opt_str(opt, |o| o.measures);
         let sketches = pa_opt_str(opt, |o| o.sketches);
         let grouping_sets = pa_opt_str(opt, |o| o.grouping_sets);
-        let store = (*base).store.cast();
+        let base_ref = &*base;
+        let store = base_ref.store.cast();
         let mut phys_schema = *(sift_pdl_schema(store) as *const CColSchema);
         phys_schema.ncols = sift_pdl_store_ncols(store) as i32;
         let schema_v = crate::f2::preagg::views::PreaggSchemaView::new(&phys_schema);
@@ -42,9 +43,10 @@ pub(super) fn preagg_spec(
         let ex = sift_pdl_pg_relation_get_index_expressions(index.cast())?;
         let exprs = ex as *const u8;
         let indkey = sift_pdl_indkey(index.cast());
-        let (base_leaf, mut expr_i) = ((*base).leaf, 0i32);
+        let (base_leaf, mut expr_i) = (base_ref.leaf, 0i32);
+        let indkey_s = sift_pg_base::guard::opt_slice(indkey, keys);
         for i in 0..keys {
-            let mut att = *indkey.add(i);
+            let mut att = indkey_s[i];
             let kind = if att > 0 {
                 let lf = i32::from(*base_leaf.add(att as usize));
                 schema_v.col_i32(lf).map_or(0, |col| {
@@ -90,7 +92,9 @@ pub(super) fn preagg_spec(
                 }
             }
         }
-        let nbase_dims = (*s).plan.cube[0].ndims;
+        let s_ref = &mut *s;
+        let nbase_dims = s_ref.plan.cube[0].ndims;
+        let measure_s = sift_pg_base::guard::opt_slice(paths.measure, d.paths.nmeasures as usize);
         for m in 0..(d.paths.nmeasures as usize) {
             if d.filter_expr[m].is_null() {
                 continue;
@@ -99,7 +103,7 @@ pub(super) fn preagg_spec(
             let mleaf = if func == SPM_COUNT_STAR {
                 SIFT_PREAGG_COND_COUNT_STAR as i32
             } else {
-                *paths.measure.add(m)
+                measure_s[m]
             };
             let mkind = if func == SPM_COUNT_STAR {
                 0
@@ -114,9 +118,9 @@ pub(super) fn preagg_spec(
                 && (func == SPM_COUNT_STAR || mkind != 0)
                 && preagg_cond_parse_raw_rs(d.filter_expr[m], heap, base_leaf, schema, &mut cp)?
             {
-                let cur_n = (*s).ncond_streams;
+                let cur_n = s_ref.ncond_streams;
                 let found = sift_preagg_cond_find_stream(
-                    (*s).cond_streams.as_ptr().cast(),
+                    s_ref.cond_streams.as_ptr().cast(),
                     cur_n,
                     &cp,
                     mleaf,
@@ -134,15 +138,15 @@ pub(super) fn preagg_spec(
                         mleaf as u16,
                     );
                     desc[338] = mkind;
-                    (*s).cond_streams[cur_n as usize] = desc;
-                    (*s).ncond_streams += 1;
+                    s_ref.cond_streams[cur_n as usize] = desc;
+                    s_ref.ncond_streams += 1;
                     for t in 0..(cp.nterms as usize) {
-                        let nb = bms_add_pg((*s).input_leaves, i32::from(cp.terms[t].leaf))?;
-                        (*s).input_leaves = nb;
+                        let nb = bms_add_pg(s_ref.input_leaves, i32::from(cp.terms[t].leaf))?;
+                        s_ref.input_leaves = nb;
                     }
                     if func != SPM_COUNT_STAR {
-                        let nb = bms_add_pg((*s).input_leaves, mleaf)?;
-                        (*s).input_leaves = nb;
+                        let nb = bms_add_pg(s_ref.input_leaves, mleaf)?;
+                        s_ref.input_leaves = nb;
                     }
                     continue;
                 }
@@ -154,7 +158,7 @@ pub(super) fn preagg_spec(
         }
         let heap_oid = rel_oid(heap.cast());
         for &name in &d.filters {
-            let an = sift_pdl_pg_get_attnum(name.cast_mut().cast(), u64::from(heap_oid))?;
+            let an = sift_pdl_pg_get_attnum(name.cast(), u64::from(heap_oid))?;
             let att = an as i16;
             let lf = if att > 0 {
                 i32::from(*base_leaf.add(att as usize))
@@ -184,7 +188,8 @@ pub(super) fn preagg_spec(
             for item in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(items.cast()) {
                 let mut kll = false;
                 let lf = sketch_leaf(item, &mut kll);
-                let nsk = (*s).plan.cube[0].nsketches as usize;
+                let s_ref = &mut *s;
+                let nsk = s_ref.plan.cube[0].nsketches as usize;
                 if lf.is_null() || nsk == SIFT_PREAGG_MAX_SKETCHES {
                     return Ok(Some(
                         "Expected hll(column) or kll(column) in sketches.".to_owned(),
@@ -196,14 +201,14 @@ pub(super) fn preagg_spec(
                     lf,
                     kll,
                     SIFT_KLL_K_DEFAULT,
-                    (&raw mut (*s).plan.sketches[0][nsk]),
+                    (&raw mut s_ref.plan.sketches[0][nsk]),
                 );
                 if !why_sk.is_null() {
                     return Ok(Some(cstr_to_str(why_sk).to_owned()));
                 }
-                (*s).plan.cube[0].nsketches += 1;
-                (*s).stream_caps.sketch_flags |= SIFT_PSTREAM_MERGE_ONLY;
-                (*s).stream_caps.summary_flags |= SIFT_PSTREAM_MERGE_ONLY;
+                s_ref.plan.cube[0].nsketches += 1;
+                s_ref.stream_caps.sketch_flags |= SIFT_PSTREAM_MERGE_ONLY;
+                s_ref.stream_caps.summary_flags |= SIFT_PSTREAM_MERGE_ONLY;
             }
         }
         let mut include_leaves = [0; SIFT_PREAGG_MAX_MEAS];
@@ -266,7 +271,7 @@ pub(super) fn preagg_spec(
             for k in 0..(nsets as usize) {
                 for j in 0..(set_ndims[k] as usize) {
                     let name = dim_names[k * SIFT_PREAGG_MAX_DIMS + j];
-                    let an = sift_pdl_pg_get_attnum(name.cast_mut().cast(), u64::from(heap_oid))?;
+                    let an = sift_pdl_pg_get_attnum(name.cast(), u64::from(heap_oid))?;
                     let att = an as i16;
                     let lf = if att > 0 {
                         i32::from(*base_leaf.add(att as usize))
@@ -464,7 +469,7 @@ pub unsafe extern "C" fn sift_preagg_index_prepare(
                 s,
                 base,
                 preagg_index_granularity_rs(index.cast()),
-                pr,
+                pr.cast(),
             );
             Ok(s.cast())
         })

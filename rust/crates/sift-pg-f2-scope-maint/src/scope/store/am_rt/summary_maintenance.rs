@@ -629,8 +629,10 @@ pub(crate) unsafe fn sift_scope_am_release_superseded(
                 )
                 .cast();
                 let spans = (nd as *const CScopeCowDir).add(1).cast::<CScopeCowSpan>();
+                let new_blks_s = sift_pg_base::guard::opt_slice_mut(new_blks, new_n as usize);
+                let spans_s = sift_pg_base::guard::opt_slice(spans, new_n as usize);
                 for i in 0..new_n as usize {
-                    *new_blks.add(i) = (*spans.add(i)).header_blk;
+                    new_blks_s[i] = spans_s[i].header_blk;
                 }
             }
             let (mut drop_refs, mut ndrop) = (ptr::null_mut(), 0u32);

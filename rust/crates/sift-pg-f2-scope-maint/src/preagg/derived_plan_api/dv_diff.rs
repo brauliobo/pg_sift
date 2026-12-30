@@ -100,32 +100,34 @@ unsafe fn plan_set_full_part(
     dirty_bits: *mut u64,
 ) {
     unsafe {
+        let pp = &mut *pp;
+        let source = &*source;
         sift_pg_base::guard::free_opt(dirty_bits);
-        (*pp).dirty_granules = ng;
+        pp.dirty_granules = ng;
         let old_ndead = if !old.is_null() {
             (*old).link.src_ndead
         } else {
             0
         };
-        let (mut dr, mut rr) = (0u64, (*pp).rebuild_reasons);
+        let (mut dr, mut rr) = (0u64, pp.rebuild_reasons);
         pg_global::result(|| {
             sift_rs_derived_full_part_dirty_rows(
                 !old.is_null(),
-                (*source).part.nrows,
-                (*source).part.ndead,
+                source.part.nrows,
+                source.part.ndead,
                 u64::from(old_ndead),
-                (*pp).lookup_dirty_granules,
+                pp.lookup_dirty_granules,
                 rr,
-                (*source).patched,
+                source.patched,
                 &mut dr,
                 &mut rr,
             )
         });
-        (*pp).dirty_rows = dr;
-        (*pp).rebuild_reasons = rr;
-        (*pp).candidate_rows = (*source).part.nrows;
-        (*pp).candidate_bytes = (*source).part.nbytes;
-        (*pp).est_rewrite_bytes = (*source).part.nbytes;
+        pp.dirty_rows = dr;
+        pp.rebuild_reasons = rr;
+        pp.candidate_rows = source.part.nrows;
+        pp.candidate_bytes = source.part.nbytes;
+        pp.est_rewrite_bytes = source.part.nbytes;
     }
 }
 unsafe fn plan_one_part(
@@ -168,10 +170,11 @@ unsafe fn plan_one_part(
             || (*previous).header.link_mode != SIFT_DERIVED_GRANULE_LINKS
             || (!old.is_null() && record_granule_span(&*old) > 0);
         *pp = sift_pg_base::zero::FromZeros::new_zeroed();
-        (*pp).source = *sr;
-        (*pp).has_old = !old.is_null();
-        (*pp).covered = covered;
-        (*pp).ngranules = ng;
+        let pp_ref = &mut *pp;
+        pp_ref.source = *sr;
+        pp_ref.has_old = !old.is_null();
+        pp_ref.covered = covered;
+        pp_ref.ngranules = ng;
         if !old.is_null() {
             *matched_gens += 1;
         }
@@ -202,15 +205,15 @@ unsafe fn plan_one_part(
                         impact: ptr::null_mut(),
                     }))
             {
-                (*pp).reuse = true;
-                (*pp).source.reuse = true;
+                pp_ref.reuse = true;
+                pp_ref.source.reuse = true;
                 return;
             }
-            (*pp).dirty_granules = ng;
-            (*pp).candidate_rows = sr.part.nrows;
-            (*pp).candidate_bytes = sr.part.nbytes;
-            (*pp).est_rewrite_bytes = sr.part.nbytes;
-            (*pp).rebuild_reasons |= if old.is_null() {
+            pp_ref.dirty_granules = ng;
+            pp_ref.candidate_rows = sr.part.nrows;
+            pp_ref.candidate_bytes = sr.part.nbytes;
+            pp_ref.est_rewrite_bytes = sr.part.nbytes;
+            pp_ref.rebuild_reasons |= if old.is_null() {
                 SIFT_DREBUILD_NEW_PART
             } else {
                 SIFT_DREBUILD_FULL_PART
@@ -235,15 +238,15 @@ unsafe fn plan_one_part(
                 dirty_bits,
                 &mut limpact,
             );
-            (*pp).lookup_kinds = limpact.kinds;
+            pp_ref.lookup_kinds = limpact.kinds;
             if !lookup_current {
-                (*pp).lookup_dirty_granules = limpact.dirty_granules;
-                (*pp).rebuild_reasons |= SIFT_DREBUILD_LOOKUP;
+                pp_ref.lookup_dirty_granules = limpact.dirty_granules;
+                pp_ref.rebuild_reasons |= SIFT_DREBUILD_LOOKUP;
             }
         }
         if base_current && lookup_current {
-            (*pp).reuse = true;
-            (*pp).source.reuse = true;
+            pp_ref.reuse = true;
+            pp_ref.source.reuse = true;
             sift_pg_base::guard::free_opt(dirty_bits);
             return;
         }
@@ -256,8 +259,8 @@ unsafe fn plan_one_part(
             && lookup_current
             && derived_records_unsettled_carry_ok(previous, pgen, by_granule);
         if can_carry {
-            (*pp).unsettled_carry = true;
-            (*pp).defer_reasons |= SIFT_DDEFER_UNSETTLED_CARRY;
+            pp_ref.unsettled_carry = true;
+            pp_ref.defer_reasons |= SIFT_DDEFER_UNSETTLED_CARRY;
             sift_pg_base::guard::free_opt(dirty_bits);
             return;
         }
@@ -269,10 +272,10 @@ unsafe fn plan_one_part(
                 by_granule,
                 if !preagg.is_null() { sm.att_bloom } else { 0 },
             ) {
-                (*pp).has_lineage = true;
-                (*pp).rebuild_reasons |= SIFT_DREBUILD_LINEAGE;
-                (*pp).dirty_granules = 0;
-                (*pp).est_rewrite_bytes = if lineage_bytes > 0 {
+                pp_ref.has_lineage = true;
+                pp_ref.rebuild_reasons |= SIFT_DREBUILD_LINEAGE;
+                pp_ref.dirty_granules = 0;
+                pp_ref.est_rewrite_bytes = if lineage_bytes > 0 {
                     lineage_bytes
                 } else {
                     sr.part.nbytes
@@ -320,7 +323,7 @@ unsafe fn plan_one_part(
                 base_current,
                 has_bcd,
                 dirty_bits,
-                &raw mut (*pp).rebuild_reasons,
+                &raw mut pp_ref.rebuild_reasons,
                 &mut dg,
                 &mut cand_rows,
                 &mut cand_bytes,
@@ -329,9 +332,9 @@ unsafe fn plan_one_part(
             drop(_mcxt);
             MemoryContextDelete(tmp.cast());
             if dg == 0 && g_start == 0 {
-                if !base_current && lookup_current && (*pp).rebuild_reasons == 0 {
-                    (*pp).reuse = true;
-                    (*pp).source.reuse = true;
+                if !base_current && lookup_current && pp_ref.rebuild_reasons == 0 {
+                    pp_ref.reuse = true;
+                    pp_ref.source.reuse = true;
                     sift_host_free(dirty_bits);
                     return;
                 }
@@ -339,22 +342,22 @@ unsafe fn plan_one_part(
                 dg = ng;
                 cand_rows = sr.part.nrows;
                 cand_bytes = sr.part.nbytes;
-                (*pp).rebuild_reasons |= SIFT_DREBUILD_DICT_OR_META;
+                pp_ref.rebuild_reasons |= SIFT_DREBUILD_DICT_OR_META;
             }
             let mut payload_bytes = ledger_part_bytes(previous, pgen);
             if payload_bytes == 0 {
                 payload_bytes = sr.part.nbytes;
             }
-            (*pp).dirty_bits = dirty_bits;
-            (*pp).nwords = nwords;
-            (*pp).dirty_granules = dg;
+            pp_ref.dirty_bits = dirty_bits;
+            pp_ref.nwords = nwords;
+            pp_ref.dirty_granules = dg;
             let old_ndead = u64::from((*old).link.src_ndead);
             let dead_delta = sr.part.ndead.abs_diff(old_ndead);
-            let has_non_dead = (*pp).lookup_dirty_granules > 0
-                || ((*pp).rebuild_reasons & (SIFT_DREBUILD_LOOKUP | SIFT_DREBUILD_DICT_OR_META))
+            let has_non_dead = pp_ref.lookup_dirty_granules > 0
+                || (pp_ref.rebuild_reasons & (SIFT_DREBUILD_LOOKUP | SIFT_DREBUILD_DICT_OR_META))
                     != 0
-                || (sr.part.ndead == 0 && ((*pp).rebuild_reasons & SIFT_DREBUILD_COL_DELTA) != 0);
-            (*pp).dirty_rows = derived_dirty_rows(
+                || (sr.part.ndead == 0 && (pp_ref.rebuild_reasons & SIFT_DREBUILD_COL_DELTA) != 0);
+            pp_ref.dirty_rows = derived_dirty_rows(
                 if dead_delta > 0 {
                     dead_delta
                 } else {
@@ -363,9 +366,9 @@ unsafe fn plan_one_part(
                 cand_rows,
                 has_non_dead,
             );
-            (*pp).candidate_rows = cand_rows;
-            (*pp).candidate_bytes = cand_bytes;
-            (*pp).est_rewrite_bytes =
+            pp_ref.candidate_rows = cand_rows;
+            pp_ref.candidate_bytes = cand_bytes;
+            pp_ref.est_rewrite_bytes =
                 (payload_bytes * u64::from(dg) + u64::from(ng) - 1) / u64::from(ng);
             return;
         }
@@ -428,13 +431,14 @@ unsafe fn plan_budget_full(
     in_window_done: c_int,
 ) -> bool {
     unsafe {
-        if for_health || in_window_done == 0 || !(*out).has_work_after {
+        let out = &*out;
+        if for_health || in_window_done == 0 || !out.has_work_after {
             return false;
         }
         if budget.exhausted {
             return true;
         }
-        if scan_cap > 0 && scan_cap < u64::MAX && (*out).candidate_bytes >= scan_cap {
+        if scan_cap > 0 && scan_cap < u64::MAX && out.candidate_bytes >= scan_cap {
             return true;
         }
         sift_maint_step_active() && sift_host_derived_step_budget_spent()
@@ -457,6 +461,8 @@ unsafe fn plan_defer_budget_part(
     matched_gens: &mut c_int,
 ) -> bool {
     unsafe {
+        let pp = &mut *pp;
+        let out = &mut *out;
         let sr = &*source;
         let pgen = sr.part.part_gen;
         let old = if !previous.is_null() {
@@ -476,14 +482,14 @@ unsafe fn plan_defer_budget_part(
                 (plan, preagg),
             );
         *pp = sift_pg_base::zero::FromZeros::new_zeroed();
-        (*pp).source = *sr;
-        (*pp).has_old = !old.is_null();
-        (*pp).covered = covered;
-        (*pp).ngranules = sr.part.ngranules.max(1);
+        pp.source = *sr;
+        pp.has_old = !old.is_null();
+        pp.covered = covered;
+        pp.ngranules = sr.part.ngranules.max(1);
         if !old.is_null() {
             *matched_gens += 1;
         }
-        (*out).total_rows += sr.part.nrows;
+        out.total_rows += sr.part.nrows;
         if base_current
             && (lookup_view.is_null()
                 || sift_lookup_plan_part(SiftLookupPlanPartArgs {
@@ -501,13 +507,13 @@ unsafe fn plan_defer_budget_part(
                     impact: ptr::null_mut(),
                 }))
         {
-            (*pp).reuse = true;
-            (*pp).source.reuse = true;
+            pp.reuse = true;
+            pp.source.reuse = true;
             return false;
         }
-        (*pp).budget_deferred = true;
-        (*pp).defer_reasons = SIFT_DDEFER_BUDGET;
-        (*out).defer_reasons |= SIFT_DDEFER_BUDGET;
+        pp.budget_deferred = true;
+        pp.defer_reasons = SIFT_DDEFER_BUDGET;
+        out.defer_reasons |= SIFT_DDEFER_BUDGET;
         true
     }
 }

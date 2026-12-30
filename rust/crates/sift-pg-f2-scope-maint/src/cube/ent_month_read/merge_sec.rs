@@ -40,8 +40,9 @@ pub unsafe fn sift_rs_f2a_em_split(
         let mut hdr = SiftScopeEntityMonthHeaderC::default();
         let mut sources = 0u32;
         let mut total = 0u64;
+        let metas_s = sift_pg_base::guard::opt_slice(metas, (nsrc) as usize);
         for s in 0..nsrc {
-            let m = &*(*metas.add(s as usize));
+            let m = &*(metas_s[s as usize]);
             if (m.hdr.flags & SIFT_SMETA_ENTITY_MONTH) == 0 {
                 return Ok(());
             }
@@ -377,8 +378,9 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_filtered_parts(
     unsafe {
         let mut all = Vec::with_capacity((nextras as usize) + 1);
         all.push(*old_sec);
+        let extras_s = sift_pg_base::guard::opt_slice(extras, nextras as usize);
         for i in 0..(nextras as usize) {
-            all.push(*extras.add(i));
+            all.push(extras_s[i]);
         }
         em_merge_sections_impl(
             all.as_ptr(),

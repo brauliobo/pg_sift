@@ -170,14 +170,9 @@ pub(crate) unsafe fn sift_f2s_slot_exc(
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_mcxt_of(p_ptr));
             let part = slot_part_open(p_ptr, s_ptr);
             let (mut raw, mut len) = (ptr::null_mut(), 0u64);
-            crate::pg_result((*p_ptr).rel, || {
-                sift_pg_w5a_part_read_section(
-                    (*p_ptr).rel,
-                    part,
-                    SEC_VARIANT_EXC,
-                    &mut raw,
-                    &mut len,
-                )
+            let p_ptr = &*p_ptr;
+            crate::pg_result(p_ptr.rel, || {
+                sift_pg_w5a_part_read_section(p_ptr.rel, part, SEC_VARIANT_EXC, &mut raw, &mut len)
             });
             s.exc = raw.cast();
             s.nexc = if raw.is_null() {
@@ -260,8 +255,7 @@ unsafe fn read_headers(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot, g: u32, 
                     c"Granule of the scope base lies outside its section.".as_ptr(),
                 );
             };
-            let mut hdrs = ptr::null_mut();
-            sift_pg_w5a_batch_alloc(&*p_ptr, cx, (n as usize) * (hdrlen as usize), &mut hdrs)?;
+            let hdrs = sift_pg_w5a_batch_alloc(&*p_ptr, cx, (n as usize) * (hdrlen as usize))?;
             *parts_field::<*mut c_char>(p_ptr, OFF_PARTS_BATCH_HEADERS) = hdrs;
             sift_pg_w5a_part_read_ranges(p.rel, s.part, ranges.as_ptr(), n as i32, hdrs)?;
             #[cfg(feature = "testing")]
@@ -398,8 +392,7 @@ pub(crate) unsafe fn sift_f2s_project(
                     })
                     .collect();
                 let cur_cx = super::pg_leaf::sift_host_current_mcxt();
-                let mut buf = ptr::null_mut();
-                sift_pg_w5a_batch_alloc(&*p_ptr, cur_cx, bytes, &mut buf)?;
+                let buf = sift_pg_w5a_batch_alloc(&*p_ptr, cur_cx, bytes)?;
                 sift_pg_w5a_part_read_ranges(
                     p.rel,
                     s.part,
@@ -465,11 +458,12 @@ pub(crate) unsafe fn sift_f2s_members_any_owned(
         let mut found = false;
         crate::pg_try_fn(p.rel, || {
             let (mut have, mut prev) = (false, 0i64);
+            let member_s = sift_pg_base::guard::opt_slice(member, n as usize);
             for i in 0..n as usize {
                 if !member_null.is_null() && *member_null.add(i) != 0 {
                     continue;
                 }
-                let m = *member.add(i);
+                let m = member_s[i];
                 if have && m == prev {
                     continue;
                 }
@@ -639,9 +633,10 @@ pub(crate) unsafe fn sift_f2s_slot_granule_cols(
         let gd = *sift_f2s_slot_gdesc(p_ptr, s_ptr, g);
         *gd_out = gd;
         let mut rec = ptr::null_mut();
-        crate::pg_try_fn((*p_ptr).rel, || {
+        let p_ptr = &*p_ptr;
+        crate::pg_try_fn(p_ptr.rel, || {
             sift_pg_w5a_mcxt_alloc_huge(gd.data_len as usize, &mut rec)?;
-            sift_pg_w5a_part_read_granule_into((*p_ptr).rel, part, g, want, &gd, rec.cast())
+            sift_pg_w5a_part_read_granule_into(p_ptr.rel, part, g, want, &gd, rec.cast())
         });
         rec.cast()
     }

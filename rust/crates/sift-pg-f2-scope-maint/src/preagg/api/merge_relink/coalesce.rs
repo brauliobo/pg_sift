@@ -221,8 +221,10 @@ pub(super) unsafe fn coalesce_carried_runs(
                         break 'work;
                     }
                     if !(*base_dicts.add(ul)).is_null() {
+                        let inputs_s = sift_pg_base::guard::opt_slice(inputs, n);
+                        let part_codes_s = sift_pg_base::guard::opt_slice(part_codes, n);
                         for i in 0..n {
-                            *(*inputs.add(i)).codes.add(ul) = *part_codes.add(i);
+                            *inputs_s[i].codes.add(ul) = part_codes_s[i];
                         }
                     }
                 }

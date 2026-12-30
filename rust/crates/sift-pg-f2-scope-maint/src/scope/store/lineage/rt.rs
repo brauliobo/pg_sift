@@ -274,8 +274,8 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_has_folded_run(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = false;
-        let (mut has_root, mut res) = (false, false);
-        sift_pg_transform_has_folded_check(rel, ret, nret, donly, rows, &mut has_root, &mut res)?;
+        let mut has_root = false;
+        let res = sift_pg_transform_has_folded_check(rel, ret, nret, donly, rows, &mut has_root)?;
         if has_root {
             *out = res;
             return Ok(());
@@ -315,8 +315,9 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_retired_lossless_run(
         let nadd = d.nadded as usize;
         let mut add_g = Vec::with_capacity(nadd);
         let mut add_set = HashSet::with_capacity(nadd);
+        let added_s = sift_pg_base::guard::opt_slice(d.added, nadd);
         for i in 0..nadd {
-            let g = (*d.added.add(i)).part_gen;
+            let g = added_s[i].part_gen;
             add_g.push(g);
             add_set.insert(g);
         }
@@ -326,8 +327,9 @@ pub(crate) unsafe fn sift_f2b_hook_lineage_retired_lossless_run(
         let mut xf_sr: Vec<u64> = Vec::new();
         if !pts_ptr.is_null() {
             let pts = &*pts_ptr;
+            let s_s = sift_pg_base::guard::opt_slice(pts.s, (pts.n + pts.nadd).max(0) as usize);
             for i in 0..((pts.n + pts.nadd).max(0) as usize) {
-                let sl = &*pts.s.add(i);
+                let sl = &s_s[i];
                 if !add_set.contains(&sl.part_gen) {
                     continue;
                 }
@@ -422,8 +424,8 @@ pub(crate) unsafe fn sift_f2b_hook_foreach_summary_run(
             sift_host_free(refs);
         }
         status?;
-        let (mut oids, mut noids) = (ptr::null_mut(), 0i32);
-        sift_pg_collect_derived_oids(rel, false, &mut oids, &mut noids)?;
+        let mut oids = ptr::null_mut();
+        let noids = sift_pg_collect_derived_oids(rel, false, &mut oids)?;
         let mut ok = true;
         for i in 0..(noids.max(0) as usize) {
             let mut one_ok = false;
@@ -515,11 +517,10 @@ unsafe fn lineage_prune_in_cx(
     unsafe {
         let mut mver = u64::MAX;
         let mut mack = u64::MAX;
-        let mut has_root = false;
-        sift_pg_transform_root_exists(rel, &mut has_root)?;
+        let has_root = sift_pg_transform_root_exists(rel)?;
         if has_root {
-            let (mut oids, mut noids) = (ptr::null_mut(), 0i32);
-            sift_pg_collect_derived_oids(rel, true, &mut oids, &mut noids)?;
+            let mut oids = ptr::null_mut();
+            let noids = sift_pg_collect_derived_oids(rel, true, &mut oids)?;
             for i in 0..(noids.max(0) as usize) {
                 let (mut sv, mut ack) = (0u64, 0u64);
                 let (mut hl, mut q, mut ok, mut warn) = (false, false, false, false);
@@ -574,8 +575,7 @@ unsafe fn lineage_prune_in_cx(
         if sift_f2s_lineage_has_consumers(rel.cast()) {
             return Ok(());
         }
-        let mut root_now = false;
-        sift_pg_transform_root_exists(rel, &mut root_now)?;
+        let root_now = sift_pg_transform_root_exists(rel)?;
         let narr: Vec<u64> = named.into_iter().collect();
         if root_now {
             return sift_pg_transform_prune_gens(rel, narr.as_ptr(), narr.len() as u32, mver, mack);

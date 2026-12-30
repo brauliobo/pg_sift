@@ -1,12 +1,12 @@
 use core::ffi::c_void;
 unsafe extern "C" {
     #[cfg(feature = "testing")]
-    pub(crate) fn sift_pg_cube_read_debug(p_0: *mut core::ffi::c_char);
+    pub(crate) fn sift_pg_cube_read_debug(p_0: *const core::ffi::c_char);
     #[cfg(feature = "testing")]
-    pub(crate) fn sift_pg_cube_read_pool_usage(p_0: *mut c_void, i_0: *mut i64, u_0: *mut u64);
+    pub(crate) fn sift_pg_cube_read_pool_usage(p_0: *const c_void, i_0: *mut i64, u_0: *mut u64);
     #[cfg(feature = "testing")]
     pub(crate) fn sift_pg_cube_read_emit_usage(
-        p_0: *mut c_void,
+        p_0: *const c_void,
         i_0: *mut i64,
         u_0: *mut u64,
         u_1: *mut u64,
@@ -17,9 +17,9 @@ unsafe extern "C" {
 }
 sift_pg_base::pg_extern! {
     pub(crate) fn sift_pg_cube_read_f2a_phase_visit(n_0: u32);
-    pub(crate) fn sift_pg_cube_read_hdr(p_0: *mut c_void, p_1: *mut *mut c_void, n_1: *mut u32);
+    pub(crate) fn sift_pg_cube_read_hdr(p_0: *const c_void, p_1: *mut *mut c_void, n_1: *mut u32);
     pub(crate) fn sift_pg_cube_read_internal_rebuild(p_0: *mut c_void, p_1: *mut c_void);
-    pub(crate) fn sift_pg_cube_read_scope_spill_init_blk(p_0: *mut c_void, p_1: *mut c_void, p_2: *mut c_void, n_1: u32, n_2: u32);
+    pub(crate) fn sift_pg_cube_read_scope_spill_init_blk(p_0: *mut c_void, p_1: *mut c_void, p_2: *const c_void, n_1: u32, n_2: u32);
     pub(crate) fn sift_pg_cube_read_scope_spill_free(p_0: *mut c_void);
     pub(crate) fn sift_pg_cube_read_fn(p_0: *mut c_void, p_1: *mut c_void);
     pub(crate) fn sift_pg_cube_read_limit_or(u_0: *mut u64);

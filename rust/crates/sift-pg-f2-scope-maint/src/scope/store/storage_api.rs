@@ -316,7 +316,12 @@ pub(crate) unsafe fn sift_f2s_expect_refs(
     nscope: i32,
 ) -> *mut CSiftManifestScopeRef {
     let mut ret_val = ptr::null_mut();
-    unsafe { crate::pg_result(rel, || sift_rs_f2b_expect_refs(rel, nscope, &mut ret_val)) };
+    unsafe {
+        crate::pg_result(rel, || {
+            ret_val = sift_rs_f2b_expect_refs(rel, nscope)?;
+            Ok(())
+        })
+    };
     ret_val
 }
 pub(crate) unsafe fn sift_f2s_commit_scopes(
@@ -352,7 +357,12 @@ pub(crate) unsafe fn sift_f2s_readiness_memo(
     snap: *mut sift_abi::HostSnap,
 ) -> i32 {
     let mut ret_val = 0i32;
-    unsafe { crate::pg_result(rel, || sift_rs_f2b_readiness_memo(rel, snap, &mut ret_val)) };
+    unsafe {
+        crate::pg_result(rel, || {
+            ret_val = sift_rs_f2b_readiness_memo(rel, snap)?;
+            Ok(())
+        })
+    };
     ret_val
 }
 pub unsafe extern "C" fn sift_f2s_derived_readiness(

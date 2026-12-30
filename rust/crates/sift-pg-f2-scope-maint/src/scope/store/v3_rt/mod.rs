@@ -230,8 +230,9 @@ pub(crate) unsafe fn sift_f2b_hook_v3_plan_diff_run(
         pl.skipped_parts = sc.sp;
         pl.dirty_nman = sc.dn;
         sift_pg_gen_map_init(&mut pl.named, sc.nruns.max(1))?;
+        let runs_s = sift_pg_base::guard::opt_slice(pl.runs, (sc.nruns) as usize);
         for r in 0..sc.nruns {
-            let g = (*pl.runs.add(r as usize)).part_gen;
+            let g = runs_s[r as usize].part_gen;
             let mut hv = 0u32;
             if g != 0 && !(sift_pg_gen_map_find((&raw const pl.named).cast(), g, &mut hv)) {
                 sift_pg_gen_map_put(&mut pl.named, g, r);
@@ -416,8 +417,9 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
             _pad: 0,
         };
         sift_pg_gen_map_init(&mut pdm, (np.max(1)) as u32)?;
+        let pts_s = sift_pg_base::guard::opt_slice(pts, np.max(0) as usize);
         for j in 0..np.max(0) as usize {
-            let pg = (*pts.add(j)).part_gen;
+            let pg = pts_s[j].part_gen;
             if pg != 0 {
                 sift_pg_gen_map_put(&mut pdm, pg, j as u32);
             }

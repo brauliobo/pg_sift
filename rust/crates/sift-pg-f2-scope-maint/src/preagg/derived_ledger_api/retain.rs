@@ -114,6 +114,7 @@ pub(crate) unsafe fn derived_retire_push(
     horizon: u64,
 ) {
     unsafe {
+        let ext_s = sift_pg_base::guard::opt_slice(ext, (n) as usize);
         for i in 0..n {
             if (*nbatch as usize) == SIFT_FSM_QUEUE_CAP {
                 sift_fsm_release(index, batch, *nbatch, horizon);
@@ -121,7 +122,7 @@ pub(crate) unsafe fn derived_retire_push(
             }
             let at = *nbatch as usize;
             *nbatch += 1;
-            batch.add(at).write(*ext.add(i as usize));
+            batch.add(at).write(ext_s[i as usize]);
         }
     }
 }
@@ -133,17 +134,20 @@ pub(crate) unsafe fn derived_retain_superseded(
 ) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_RETAIN_SUPERSEDED);
     unsafe {
-        if (*build).checked_missing_prev && !(*build).has_missing_prev {
+        let previous_ref = &*previous;
+        let build_ref = &mut *build;
+        if build_ref.checked_missing_prev && !build_ref.has_missing_prev {
             return;
         }
         let retain = sift_host_derived_u64set_new_retain(base_rel, pending);
         if retain.is_null() {
             return;
         }
-        let cur = &raw mut (*build).ledger;
-        if (*cur).output.is_null() {
-            let cur_n = (*cur).n.max(0) as usize;
-            let prev_n = (*previous).n.max(0) as usize;
+        let cur = &raw mut build_ref.ledger;
+        let cur_ref = &*cur;
+        if cur_ref.output.is_null() {
+            let cur_n = cur_ref.n.max(0) as usize;
+            let prev_n = previous_ref.n.max(0) as usize;
             let cur_gens = if cur_n > 0 {
                 host_alloc_array::<u64>(cur_n, false)
             } else {
@@ -163,7 +167,9 @@ pub(crate) unsafe fn derived_retain_superseded(
                 ptr::null_mut()
             };
             for k in 0..cur_n {
-                cur_gens.add(k).write((*(*cur).records.add(k)).link.src_gen);
+                cur_gens
+                    .add(k)
+                    .write((*cur_ref.records.add(k)).link.src_gen);
             }
             let mut b = SiftDerivedRecord::default();
             for k in 0..prev_n {
@@ -172,26 +178,28 @@ pub(crate) unsafe fn derived_retain_superseded(
             }
             let mut nret: c_int = 0;
             let lim = rset.mask + 1;
+            let key_s = sift_pg_base::guard::opt_slice(rset.key, (lim) as usize);
             for s in 0..lim {
                 if ((*rset.used.add((s / 64) as usize) >> (s % 64)) & 1) != 0 {
-                    ret_gens.add(nret as usize).write(*rset.key.add(s as usize));
+                    ret_gens.add(nret as usize).write(key_s[s as usize]);
                     nret += 1;
                 }
             }
             let mut nkept: c_int = 0;
             pg_global::result(|| {
                 sift_rs_derived_filter_retained(
-                    opt_slice(cur_gens, (*cur).n.max(0) as usize),
-                    opt_slice(prev_gens, (*previous).n.max(0) as usize),
-                    (*previous).n,
+                    opt_slice(cur_gens, cur_ref.n.max(0) as usize),
+                    opt_slice(prev_gens, previous_ref.n.max(0) as usize),
+                    previous_ref.n,
                     opt_slice(ret_gens, nret.max(0) as usize),
                     SIFT_DERIVED_CONTRIB_GEN_BASE,
-                    opt_slice_mut(indices, (*previous).n.max(0) as usize),
+                    opt_slice_mut(indices, previous_ref.n.max(0) as usize),
                     &mut nkept,
                 )
             });
+            let indices_s = sift_pg_base::guard::opt_slice(indices, (nkept) as usize);
             for k in 0..nkept {
-                let idx = *indices.add(k as usize);
+                let idx = indices_s[k as usize];
                 let br = sift_derived_get(previous, idx, &raw mut b);
                 (*br).link.flags |= SIFT_DERIVED_RETAINED;
                 append_record(build, &*br, true);
@@ -204,7 +212,7 @@ pub(crate) unsafe fn derived_retain_superseded(
             return;
         }
         let merged = sift_spool_budget(((*build).budget / 16) as usize);
-        let out_p = &mut *(*cur).output.cast::<CDerivedOutput>();
+        let out_p = &mut *cur_ref.output.cast::<CDerivedOutput>();
         sift_spool_rewind(out_p.records.cast());
         let mut i: c_int = 0;
         let mut j: c_int = 0;
@@ -212,7 +220,7 @@ pub(crate) unsafe fn derived_retain_superseded(
         let mut a = SiftDerivedRecord::default();
         let mut b = SiftDerivedRecord::default();
         let (mut have_a, mut have_b, mut skip_gen) = (false, false, 0u64);
-        while i < (*cur).n || have_b || j < (*previous).n {
+        while i < (*cur).n || have_b || j < previous_ref.n {
             if !have_a && i < (*cur).n {
                 sift_spool_read(
                     out_p.records.cast(),
@@ -221,7 +229,7 @@ pub(crate) unsafe fn derived_retain_superseded(
                 );
                 have_a = true;
             }
-            while !have_b && j < (*previous).n {
+            while !have_b && j < previous_ref.n {
                 let br = sift_derived_get(previous, j, &raw mut b);
                 j += 1;
                 if !is_synthetic_gen((*br).link.src_gen)
@@ -278,18 +286,19 @@ pub(crate) unsafe fn derived_note_prev_tail(
         return;
     }
     unsafe {
-        if (*build).has_missing_prev {
+        let build = &mut *build;
+        if build.has_missing_prev {
             return;
         }
         let mut tail = SiftDerivedRecord::default();
         while pos < (*previous).n {
-            let tr = sift_derived_get(previous, pos, &raw mut tail);
+            let tr = &*(sift_derived_get(previous, pos, &raw mut tail));
             pos += 1;
-            if is_synthetic_gen((*tr).link.src_gen) {
+            if is_synthetic_gen(tr.link.src_gen) {
                 break;
             }
-            if (*tr).link.src_gen != last_prev_gen {
-                (*build).has_missing_prev = true;
+            if tr.link.src_gen != last_prev_gen {
+                build.has_missing_prev = true;
                 break;
             }
         }

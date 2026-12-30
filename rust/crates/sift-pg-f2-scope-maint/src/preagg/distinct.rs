@@ -134,8 +134,9 @@ pub(crate) fn dist_grow(a: &mut SiftPreaggDistinct) {
         if a.packed {
             let slots = dist_slots_ptr(a);
             sift_pg_base::guard::opt_slice_mut(slots, 2 * usize::from(cap)).fill(0);
+            let vals_s = sift_pg_base::guard::opt_slice(a.vals, usize::from(a.n));
             for i in 0..a.n {
-                let v = *a.vals.add(usize::from(i));
+                let v = vals_s[usize::from(i)];
                 let at = dist_probe(a, v);
                 *slots.add(at) = i + 1;
             }
@@ -372,6 +373,7 @@ pub unsafe extern "C" fn sift_preagg_distinct_unpack(
             let mut sp = Span::new(slice_b);
             let n = it.n;
             let mut last = 0i64;
+            let values_s = sift_pg_base::guard::opt_slice_mut(values, (n) as usize);
             for i in 0..n {
                 let v = if i == 0 && it.mode == SIFT_PDIST_I64_DELTA {
                     let Some(raw) = sp.take(8) else {
@@ -395,7 +397,7 @@ pub unsafe extern "C" fn sift_preagg_distinct_unpack(
                 }
                 last = v;
                 if i < cap {
-                    *values.add(i as usize) = v;
+                    values_s[i as usize] = v;
                 }
             }
             return if sp.remaining() != 0 {

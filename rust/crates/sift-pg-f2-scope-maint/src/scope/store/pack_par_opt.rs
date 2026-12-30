@@ -281,14 +281,12 @@ pub(crate) unsafe fn sift_rs_f2b_opt_copy_old_sub(
     old_blob_len: u64,
     comp_buf: &mut *mut u8,
     comp_cap: &mut usize,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let oe = *old_ent;
         let clen = oe.comp_len & !SIFT_SCOPE_OPT_RAW_BIT;
         if clen == 0 || oe.blob_off + u64::from(clen) > old_blob_len {
-            *ok_out = false;
-            return Ok(());
+            return Ok(false);
         }
         let mut eb = SiftErrBuf::default();
         let (buf_ref, cap_ref) = (&mut *comp_buf, &mut *comp_cap);
@@ -311,16 +309,16 @@ pub(crate) unsafe fn sift_rs_f2b_opt_copy_old_sub(
             *buf_ref = new_p.cast::<u8>();
             *cap_ref = clen as usize;
         }
+        let buf_ref_ref = &*buf_ref;
         crate::scope::store::pg_leaf::ctree_packed_read(
             old_ctree.cast(),
             old_blob_off + oe.blob_off,
             u64::from(clen),
-            (*buf_ref).cast(),
+            buf_ref_ref.cast(),
         )?;
-        super::write_scope_data(out, (*buf_ref).cast(), u64::from(clen))?;
+        super::write_scope_data(out, buf_ref_ref.cast(), u64::from(clen))?;
         (*ent).comp_len = oe.comp_len;
-        *ok_out = true;
-        Ok(())
+        Ok(true)
     }
 }
 fn opt_try_cow_reuse(
@@ -497,13 +495,11 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
             );
         }
         let mut old_cnt = 0u32;
-        let mut old_ptr = ptr::null_mut();
-        sift_rs_f2b_opt_read_old_ents(
+        let old_ptr = sift_rs_f2b_opt_read_old_ents(
             old_ctree.cast(),
             old_blob_off,
             old_blob_len,
             &mut old_cnt,
-            &mut old_ptr,
         )?;
         let mut old_ents: Vec<CScopeOptSubEntry> = Vec::new();
         if !old_ptr.is_null() && old_cnt > 0 {
@@ -548,7 +544,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
                         if opt_try_cow_reuse(out, base_off, ent, oe, old_blob_off, old_blob_len)? {
                             return Ok(());
                         }
-                        sift_rs_f2b_opt_copy_old_sub(
+                        reused = sift_rs_f2b_opt_copy_old_sub(
                             old_ctree,
                             out,
                             ent,
@@ -557,7 +553,6 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
                             old_blob_len,
                             comp_buf,
                             comp_cap,
-                            &mut reused,
                         )?;
                     }
                     if !reused {

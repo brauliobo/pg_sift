@@ -404,16 +404,14 @@ pub(crate) unsafe fn v3_route_read_hdr_inner(
 pub unsafe fn sift_rs_f2a_v3_meta_open(
     m: *mut crate::cube::abi::SiftScopeMetaC,
     lazy: bool,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(5);
         let info = query_v3_info(m);
         let pd_len = sift_f2a_section_len(info.part_dir);
         let rsz = size_of::<ScopeRootV3C>() as u64;
         if pd_len < rsz {
-            *ok_out = false;
-            return Ok(());
+            return Ok(false);
         }
         let root: ScopeRootV3C = (crate::f2::cube::read_pod(info.part_dir, 0))?;
         sift_f2a_meta_v3_set_root(&mut *m, &root);
@@ -426,8 +424,7 @@ pub unsafe fn sift_rs_f2a_v3_meta_open(
             || root.directory_off != rsz
             || root.npartitions > (pd_len - rsz) / p_sz
         {
-            *ok_out = false;
-            return Ok(());
+            return Ok(false);
         }
         let (pdir_end, mut total_runs) = (root.directory_off + root.npartitions * p_sz, 0u64);
         for p in 0..root.npartitions {
@@ -436,8 +433,7 @@ pub unsafe fn sift_rs_f2a_v3_meta_open(
             if sp.generation_runs_off != pdir_end + total_runs * run_sz
                 || sp.generation_runs_count > (pd_len - pdir_end) / run_sz - total_runs
             {
-                *ok_out = false;
-                return Ok(());
+                return Ok(false);
             }
             total_runs += sp.generation_runs_count;
         }
@@ -446,8 +442,7 @@ pub unsafe fn sift_rs_f2a_v3_meta_open(
             || runs_end + root.nstreams * st_sz != pd_len
             || total_runs != u64::from(info.nparts)
         {
-            *ok_out = false;
-            return Ok(());
+            return Ok(false);
         }
         if !lazy {
             let (owned, bytes) = crate::f2::cube::bytes_view(info.part_dir, 0, pd_len)?;
@@ -456,8 +451,7 @@ pub unsafe fn sift_rs_f2a_v3_meta_open(
                 pfree(owned);
             }
             if crc != root.crc32c {
-                *ok_out = false;
-                return Ok(());
+                return Ok(false);
             }
         }
         let route_len = sift_f2a_section_len(info.key_part_route);
@@ -466,14 +460,11 @@ pub unsafe fn sift_rs_f2a_v3_meta_open(
             let mut rhdr = ScopeKeyPartRouteHdrC::default();
             let rok = v3_route_read_hdr_inner(m, &mut rhdr)?;
             if !rok || rhdr.payload_bytes != cubes_len {
-                *ok_out = false;
-                return Ok(());
+                return Ok(false);
             }
         } else if cubes_len != 0 {
-            *ok_out = false;
-            return Ok(());
+            return Ok(false);
         }
-        *ok_out = true;
-        Ok(())
+        Ok(true)
     }
 }

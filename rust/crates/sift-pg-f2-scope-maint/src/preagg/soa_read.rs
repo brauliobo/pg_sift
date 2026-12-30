@@ -376,6 +376,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_into(
         if cd.is_null() || cells_buf.is_null() || ncells_out.is_null() {
             return false;
         }
+        let cells_buf = &mut *cells_buf;
         if wlen == 0 {
             *ncells_out = 0;
             return true;
@@ -392,7 +393,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_into(
                 return None;
             }
             written_bytes = total_bytes;
-            let dst = (*cells_buf).data.add((*cells_buf).len as usize);
+            let dst = cells_buf.data.add(cells_buf.len as usize);
             Some(sift_pg_base::guard::opt_slice_mut(dst, total_bytes))
         }) else {
             return false;
@@ -417,7 +418,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_into(
             }
         }
         if res.ncells > 0 {
-            (*cells_buf).len += written_bytes as u64;
+            cells_buf.len += written_bytes as u64;
         }
         *ncells_out = res.ncells as u32;
         true

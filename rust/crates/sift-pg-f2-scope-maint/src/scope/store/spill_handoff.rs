@@ -84,12 +84,13 @@ pub(crate) unsafe fn sift_handoff_writer_init(
     mcxt: *mut HostMemCtx,
 ) {
     unsafe {
+        let w = &mut *w;
         *w = sift_pg_base::zero::FromZeros::new_zeroed();
-        (*w).shm = shm;
-        (*w).cap = cap;
-        (*w).fs = fs;
-        (*w).name = name;
-        (*w).mcxt = mcxt;
+        w.shm = shm;
+        w.cap = cap;
+        w.fs = fs;
+        w.name = name;
+        w.mcxt = mcxt;
     }
 }
 pub(crate) unsafe fn sift_handoff_writer_set_budget(
@@ -186,7 +187,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_finish(
         };
         if !w.file.is_null() {
             sift_f2b_hook_handoff_log_write(w.name, w.lz4.as_ptr().cast());
-            sift_f2b_hook_spill_finish_lz4(w.lz4.as_mut_ptr().cast(), &mut res.disk_len)?;
+            res.disk_len = sift_f2b_hook_spill_finish_lz4(w.lz4.as_mut_ptr().cast())?;
             crate::scope::store::types::gate_scope_handoff_end()?;
         }
         if !w.budget.is_null() && w.budget_held > 0 {

@@ -245,8 +245,9 @@ pub unsafe fn sift_rs_f2a_emit_object(
             | SIFT_SMETA_TOPK_DELTA;
         hdr.flags &= !(SIFT_SMETA_OFF64 | SIFT_SMETA_L0_OFF64 | SIFT_SMETA_L1_OFF64);
         let mut total_nodes = 0usize;
+        let recs_s = sift_pg_base::guard::opt_slice(recs, nrecs as usize);
         for i in 0..(nrecs as usize) {
-            total_nodes += (*recs.add(i)).nnodes as usize;
+            total_nodes += recs_s[i].nnodes as usize;
         }
         let mut descs = vec![SiftScopeL1NodeC::default(); total_nodes.max(1)];
         let mut l1_hi = vec![0u32; total_nodes.max(1)];
@@ -256,8 +257,9 @@ pub unsafe fn sift_rs_f2a_emit_object(
         let mut s = 0u64;
         sift_rs_f2a_emit_begin_section(out, dir.as_mut_ptr(), &mut nsec, SEC_SCOPE_L1, &mut s)?;
         let mut nnodes = 0u32;
+        let recs_s = sift_pg_base::guard::opt_slice_mut(recs, (nrecs) as usize);
         for i in 0..nrecs {
-            let r = &mut *recs.add(i as usize);
+            let r = &mut recs_s[i as usize];
             r.root.l1_first = nnodes;
             r.root.l1_count = r.nnodes;
             for j in 0..r.nnodes {
@@ -304,14 +306,14 @@ pub unsafe fn sift_rs_f2a_emit_object(
         )?;
         sift_emit_end_section(out, dir.as_mut_ptr(), &mut nsec, s);
         emit_wrapped_sec(out, dir.as_mut_ptr(), &mut nsec, SEC_SCOPE_TOPK, |_| {
-            let mut topk_flags = 0u32;
-            sift_rs_f2a_scope_topk_write(out, recs, nrecs, nrings, wide, &mut topk_flags)?;
+            let topk_flags = sift_rs_f2a_scope_topk_write(out, recs, nrecs, nrings, wide)?;
             dir[nsec as usize].flags = topk_flags as u16;
             Ok(())
         })?;
         emit_wrapped_sec(out, dir.as_mut_ptr(), &mut nsec, SEC_SCOPE_MONTHMAP, |s| {
+            let recs_s = sift_pg_base::guard::opt_slice_mut(recs, (nrecs) as usize);
             for i in 0..nrecs {
-                let r = &mut *recs.add(i as usize);
+                let r = &mut recs_s[i as usize];
                 if (r.root.flags & SIFT_L2_HAS_MONTHMAP) == 0 {
                     continue;
                 }
@@ -356,8 +358,9 @@ pub unsafe fn sift_rs_f2a_emit_object(
             }
             let pool_l2 = (*out).len - s;
             sift_f2a_scope_write_pad(out)?;
+            let recs_s = sift_pg_base::guard::opt_slice(recs, (nrecs) as usize);
             for i in 0..nrecs {
-                crate::f2::cube::write_pod_st(out, &(*recs.add(i as usize)).root)?;
+                crate::f2::cube::write_pod_st(out, &recs_s[i as usize].root)?;
             }
             crate::f2::cube::write_sec_footer_st(out, nrecs, 0, pool_l2)
         })?;

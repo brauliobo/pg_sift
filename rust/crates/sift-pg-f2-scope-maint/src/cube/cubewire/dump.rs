@@ -114,6 +114,10 @@ fn get_leaf_nn(
         }
         let nulls = get_null_leaves(&mut c, h, &mut shape);
         let float_bits = (h.flags & SIFT_SCUBE_FLOAT_BITS) != 0;
+        let zflags_out_s =
+            sift_pg_base::guard::opt_slice_mut(zflags_out, (u32::from(h.nleaf_aggs)) as usize);
+        let nnull_out_s =
+            sift_pg_base::guard::opt_slice_mut(nnull_out, (u32::from(h.nleaf_aggs)) as usize);
         for m in 0..u32::from(h.nleaf_aggs) {
             if c.bad {
                 break;
@@ -128,8 +132,8 @@ fn get_leaf_nn(
                 h.row_count,
                 float_bits,
             );
-            *zflags_out.add(m as usize) = l.zflags;
-            *nnull_out.add(m as usize) = l.nnull;
+            zflags_out_s[m as usize] = l.zflags;
+            nnull_out_s[m as usize] = l.nnull;
             if mm_any(meas_mask) {
                 let mut rw = rem.to_wire();
                 rw.clear(m);
@@ -297,14 +301,12 @@ pub unsafe fn sift_rs_f2a_scube_undump(
     p: *const c_char,
     len: u32,
     a: *mut SiftScopeCubeAccC,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut c = WireCurC::from_raw(p, len as usize);
         let mut shape = SiftScopeShapeC::default();
         if !raw_take_pod(&mut c, &mut shape) {
-            *ok_out = false;
-            return Ok(());
+            return Ok(false);
         }
         scube_init_group_inner(a, shape)?;
         let ar = &mut *a;
@@ -349,8 +351,9 @@ pub unsafe fn sift_rs_f2a_scube_undump(
                 break;
             }
             let nk = {
-                (*d_ptr).overflow = ovf;
-                u32::from((*d_ptr).nk)
+                let d_ptr_ref = &mut *d_ptr;
+                d_ptr_ref.overflow = ovf;
+                u32::from(d_ptr_ref.nk)
             };
             let gbytes = (ng as usize) * rec_size(&shape, nk);
             let Some(gsl) = raw_take(&mut c, gbytes) else {
@@ -392,7 +395,6 @@ pub unsafe fn sift_rs_f2a_scube_undump(
                 }
             }
         }
-        *ok_out = ok && c.p == c.end;
-        Ok(())
+        Ok(ok && c.p == c.end)
     }
 }

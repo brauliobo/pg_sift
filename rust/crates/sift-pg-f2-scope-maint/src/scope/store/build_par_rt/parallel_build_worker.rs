@@ -141,10 +141,10 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(
                     metas: ptr::null_mut(),
                     src: ptr::null_mut(),
                 };
-                let wcp = &raw mut wc;
-                (*wcp).cx = mcx;
-                (*wcp).mr = &mut mr;
-                (*wcp).mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(mcx));
+                let wcp = &mut wc;
+                wcp.cx = mcx;
+                wcp.mr = &mut mr;
+                wcp.mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(mcx));
                 let mut pm = sift_f2s_pair_attach(
                     (*sh).pairs.as_ptr().cast(),
                     sh.byte_add((*sh).pairs_off).cast(),
@@ -168,11 +168,11 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(
                 );
                 let _ = sift_pg_w6b_mem_used(&mut mem);
                 close_probe(&pm);
-                (*wcp).mr = ptr::null_mut();
+                wcp.mr = ptr::null_mut();
                 close_merge_readers(&mut mr);
-                (*wcp).cx = ptr::null_mut();
+                wcp.cx = ptr::null_mut();
                 sift_pg_w6b_mem_end(&mut mem);
-                (*wcp).mcxt.take();
+                wcp.mcxt.take();
                 sift_pg_w6b_mem_delete_release(mcx);
             }
         }
@@ -427,8 +427,8 @@ pub(crate) unsafe fn sift_f2s_par_build(
         if par.nworkers == 0 || (par.pool.is_null() && !launch(par, &hdr)) {
             return false;
         }
-        let pool = par.pool;
-        let ldr = (*pool).leader;
+        let pool = &mut *par.pool;
+        let ldr = pool.leader;
         let sh = &mut *(*ldr).shared.cast::<ParShared>();
         let parts = (*ldr).parts.cast::<CHandoffLen>();
         sh.nrings = cfg.nrings;
@@ -488,7 +488,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
             sh.spec.key_shard_n = sh.nparticipants as u32;
         }
         let ev = sift_pg_w6b_par_barrier_event();
-        sift_pg_w6b_par_barrier_lead((*pool).phase.as_mut_ptr().cast(), ev);
+        sift_pg_w6b_par_barrier_lead(pool.phase.as_mut_ptr().cast(), ev);
         participate(
             &par.storage,
             par.heap,
@@ -501,7 +501,7 @@ pub(crate) unsafe fn sift_f2s_par_build(
         let aborted = sift_pg_w6a_maint_step_lock_waiter();
         if !aborted {
             Phase::CollectObjects.visit();
-            sift_pg_w6b_par_barrier_lead((*pool).phase.as_mut_ptr().cast(), ev);
+            sift_pg_w6b_par_barrier_lead(pool.phase.as_mut_ptr().cast(), ev);
             if sh.report_progress {
                 sift_pg_w6b_progress_phase(SIFT_F2_PHASE_SCOPE);
             }
@@ -582,8 +582,8 @@ pub(crate) unsafe fn sift_f2s_par_build(
                     RANGE_DONE_PGSTAT.with(|c| c.set(true));
                 }
             }
-            sift_pg_w6b_par_barrier_lead((*pool).phase.as_mut_ptr().cast(), ev);
-            sift_pg_w6b_par_barrier_finish((*pool).phase.as_mut_ptr().cast());
+            sift_pg_w6b_par_barrier_lead(pool.phase.as_mut_ptr().cast(), ev);
+            sift_pg_w6b_par_barrier_finish(pool.phase.as_mut_ptr().cast());
             if sh.merge_active {
                 job.await_ranges = (finish_ranges_cb as *const u8).cast();
                 job.range_arg = ldr.cast();

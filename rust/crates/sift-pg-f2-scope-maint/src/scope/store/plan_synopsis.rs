@@ -87,6 +87,7 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_decode(
         if meta.is_null() || out.is_null() {
             return false;
         }
+        let out = &mut *out;
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut hdr = SiftScopePlanSynopsisHdr::default();
         let hdr_ok = sift_f2b_hook_syn_tail_check(
@@ -116,12 +117,12 @@ pub(crate) unsafe fn sift_scope_plan_synopsis_decode(
         if !valid {
             return false;
         }
-        (*out).hdr = hdr;
+        out.hdr = hdr;
         if hdr.ntop_keys > 0 {
             let src = tail.cast::<u8>().add(size_of::<SiftScopePlanSynopsisHdr>());
             sift_pg_base::guard::copy_opt(
                 src.cast::<SiftScopePlanSynopsisKey>(),
-                (*out).top_keys.as_mut_ptr(),
+                out.top_keys.as_mut_ptr(),
                 usize::from(hdr.ntop_keys),
             );
         }

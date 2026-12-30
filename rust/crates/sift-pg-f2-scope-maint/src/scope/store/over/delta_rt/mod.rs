@@ -90,8 +90,9 @@ pub(crate) unsafe fn slot_dv_stamp(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSl
         } else {
             let mut st = CChainStamp::default();
             unsafe {
-                crate::pg_result((*p_ptr).rel, || {
-                    sift_pg_w5a_dv_stamp((*p_ptr).rel, s.d.dv_blk, &mut st)
+                let p_ptr = &*p_ptr;
+                crate::pg_result(p_ptr.rel, || {
+                    sift_pg_w5a_dv_stamp(p_ptr.rel, s.d.dv_blk, &mut st)
                 })
             };
             s.dv_stamp = st;
@@ -381,9 +382,12 @@ pub(crate) unsafe fn cache_slab_entry(
             let float_mm = CSiftMeasMask {
                 w: sc.shape.float_meas.w,
             };
+            let rb_tid_s = sift_pg_base::guard::opt_slice(rb_tid, rb.n as usize);
+            let rb_xmin_s = sift_pg_base::guard::opt_slice(rb_xmin, rb.n as usize);
+            let rb_cmin_s = sift_pg_base::guard::opt_slice(rb_cmin, rb.n as usize);
             for r in 0..rb.n as usize {
-                if !sift_pg_w5a_vis_inserted_cached(xc.cast(), *rb_xmin.add(r), *rb_cmin.add(r))
-                    || (!px.is_null() && sift_pg_w5a_pdel_idx_has(px, *rb_tid.add(r)))
+                if !sift_pg_w5a_vis_inserted_cached(xc.cast(), rb_xmin_s[r], rb_cmin_s[r])
+                    || (!px.is_null() && sift_pg_w5a_pdel_idx_has(px, rb_tid_s[r]))
                     || (p.excl_leaf >= 0 && !*(*rb.isnull.add(p.excl_leaf as usize)).add(r))
                 {
                     continue;
@@ -395,7 +399,7 @@ pub(crate) unsafe fn cache_slab_entry(
                     continue;
                 }
                 *val.columns.member.add(n) = member;
-                *val.tid.add(n) = *rb_tid.add(r);
+                *val.tid.add(n) = rb_tid_s[r];
                 *val.raw_row.add(n) = r as u32;
                 if val.columns.has_time {
                     let tl = sc.time_leaf as usize;

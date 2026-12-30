@@ -118,11 +118,12 @@ fn ndim_all(a: &SiftScopeCubeAccC) -> u32 {
 #[inline]
 fn dim_at_ptr(a: *mut SiftScopeCubeAccC, i: u32) -> *mut SiftScopeDimC {
     unsafe {
-        let ndims = u32::from((*a).shape.ndims);
+        let a = &mut *a;
+        let ndims = u32::from(a.shape.ndims);
         if i < ndims {
-            ptr::addr_of_mut!((*a).dim[i as usize])
+            ptr::addr_of_mut!(a.dim[i as usize])
         } else {
-            ptr::addr_of_mut!((*a).rollup[(i - ndims) as usize])
+            ptr::addr_of_mut!(a.rollup[(i - ndims) as usize])
         }
     }
 }
@@ -429,9 +430,10 @@ pub(crate) unsafe fn sift_scube_clear(a: *mut SiftScopeCubeAccC) {
         for (s, &ds) in sets[..usize::from(ar.shape.ndsets)].iter().enumerate() {
             ar.dset[s] = ds;
             if !ds.is_null() {
-                (*ds).n = 0;
-                (*ds).sorted = 0;
-                (*ds).overflow = false;
+                let ds = &mut *ds;
+                ds.n = 0;
+                ds.sorted = 0;
+                ds.overflow = false;
             }
         }
     }
@@ -457,8 +459,9 @@ pub(crate) unsafe fn sift_scube_free_tables(a: *mut SiftScopeCubeAccC) {
 pub unsafe extern "C" fn sift_scube_free(a: *mut SiftScopeCubeAccC) {
     unsafe {
         sift_scube_free_tables(a);
-        pfree((*a).leaf);
-        (*a).leaf = ptr::null_mut();
+        let a = &mut *a;
+        pfree(a.leaf);
+        a.leaf = ptr::null_mut();
     }
 }
 pub mod ops;

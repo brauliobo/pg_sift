@@ -329,14 +329,12 @@ unsafe fn copy_cube_in_cx(
 pub(crate) unsafe fn sift_f2b_hook_scube_copy_in_cx(
     cube: *const c_void,
     cx_out: &mut *mut HostMemCtx,
-    copy_out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*mut c_void, sift_host::SiftError> {
     let mut cx = ptr::null_mut();
     unsafe { sift_pg_cache_create_cx(c"sift cache scope cube".as_ptr(), &mut cx) }?;
     let copy = unsafe { copy_cube_in_cx(cx, cube)? };
     *cx_out = cx;
-    *copy_out = copy;
-    Ok(())
+    Ok(copy)
 }
 /* ---- 2. tid_memo & gone_parts_key ---- */
 pub(crate) unsafe fn sift_f2b_hook_tid_slot_info(

@@ -241,9 +241,10 @@ fn range_fill_dsets(
             None
         };
         let res: Result<bool, sift_host::SiftError> = (|| {
+            let ids_s = sift_pg_base::guard::opt_slice(ids, nent as usize);
             for ei in 0..(nent as usize) {
                 sift_pg_base::pg::error::check_interrupts()?;
-                let ent_id = *ids.add(ei);
+                let ent_id = ids_s[ei];
                 if !removed.is_empty() && removed.binary_search(&ent_id).is_ok() {
                     continue;
                 }

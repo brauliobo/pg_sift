@@ -344,8 +344,9 @@ pub(crate) unsafe fn sift_f2b_np_fill_inputs(
                 nparts: pl.nparts as u32,
                 has_col_delta: has_cd,
             };
+            let parts_s = sift_pg_base::guard::opt_slice(pl.parts, pl.nparts.max(0) as usize);
             for j in 0..pl.nparts.max(0) as usize {
-                *gens.add(n) = (*pl.parts.add(j)).part_gen;
+                *gens.add(n) = parts_s[j].part_gen;
                 n += 1;
             }
         }
@@ -430,13 +431,12 @@ pub(crate) unsafe fn sift_f2b_np_skippable(
     mask_ready: &mut bool,
     can_prune: &mut bool,
     mask: *mut CScopeReadMask,
-    ok: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let p = &*p_ptr;
         let meta = meta_ptr;
         let mut pe = SiftScopePartMapEntryC::default();
-        let e = sift_scope_part_at(meta, entry, &mut pe);
+        let e = &*(sift_scope_part_at(meta, entry, &mut pe));
         if !*mask_ready {
             *mask_ready = true;
             *can_prune = !p.added_span.all && !time_dirty;
@@ -453,9 +453,7 @@ pub(crate) unsafe fn sift_f2b_np_skippable(
                 );
             }
         }
-        *ok =
-            *can_prune && !sift_rmask_want_span(mask.cast(), (*e).base_granule_idx, (*e).ngranules);
-        Ok(())
+        Ok(*can_prune && !sift_rmask_want_span(mask.cast(), e.base_granule_idx, e.ngranules))
     }
 }
 pub(crate) unsafe fn sift_f2b_np_add(
@@ -482,15 +480,11 @@ pub(crate) unsafe fn sift_f2b_np_add(
         }
     };
     unsafe {
-        let sl = sift_f2s_parts_add(
-            p_ptr.cast(),
-            pd,
-            part_id,
-            (*e).base_granule_idx,
-            (*e).ngranules,
-        );
-        (*sl).bridge_dead = dead_idx;
-        (*sl).phys_first = sift_v3_part_phys_first_at(meta, entry);
+        let e = &*e;
+        let sl = sift_f2s_parts_add(p_ptr.cast(), pd, part_id, e.base_granule_idx, e.ngranules);
+        let sl = &mut *sl;
+        sl.bridge_dead = dead_idx;
+        sl.phys_first = sift_v3_part_phys_first_at(meta, entry);
     }
     Ok(())
 }

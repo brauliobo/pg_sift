@@ -216,7 +216,7 @@ pub(super) fn covering(
                 return Ok(false);
             }
             if !where_pred.is_null() {
-                let imp = sift_pdl_pg_predicate_implied_by(where_pred, predicate)?;
+                let imp = sift_pdl_pg_predicate_implied_by(where_pred, predicate.cast())?;
                 if imp == 0 {
                     if let Some(r) = reject.as_deref_mut() {
                         r.code = PDL_ERR_INVALID_OBJ_DEF;
@@ -290,9 +290,9 @@ pub(super) fn required_attrs(
     index: *mut sift_abi::HostRel,
 ) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
     let pr = sift_pdl_pg_relation_get_index_predicate(index.cast())?;
-    let attrs = sift_pdl_pg_pull_varattnos(pr, ptr::null_mut())?;
+    let attrs = sift_pdl_pg_pull_varattnos(pr.cast(), ptr::null_mut())?;
     let ex = sift_pdl_pg_relation_get_index_expressions(index.cast())?;
-    let mut req = sift_pdl_pg_pull_varattnos(ex, attrs)?;
+    let mut req = sift_pdl_pg_pull_varattnos(ex.cast(), attrs)?;
     let natts = sift_pdl_index_natts(index.cast()) as i32;
     let indkey = sift_pdl_indkey(index.cast());
     for i in 0..natts {
@@ -335,7 +335,7 @@ pub(crate) fn derived_bound_rs(
         base.required = required_attrs(index)?.cast();
         base.leaf = palloc_pg(((natts + 1) as usize) * size_of::<i16>(), false)?.cast();
         let pr = sift_pdl_pg_relation_get_index_predicate(index.cast())?;
-        if !covering(heap, index, &mut base, pr, None)? {
+        if !covering(heap, index, &mut base, pr.cast(), None)? {
             base.rel = ptr::null_mut();
         }
     }
@@ -380,7 +380,7 @@ pub(crate) fn derived_base_names_rs(name: *const c_char) -> Result<*mut c_void, 
     if name.is_null() {
         return Ok(ptr::null_mut());
     }
-    let a = sift_pdl_pg_split_identifier_string(name.cast_mut().cast(), u64::from(b'.'))?;
+    let a = sift_pdl_pg_split_identifier_string(name.cast(), u64::from(b'.'))?;
     let names = a.0;
     if a.1 == 0 || names.is_null() || list_len(names.cast()) > 2 {
         ereport_err(
@@ -392,7 +392,7 @@ pub(crate) fn derived_base_names_rs(name: *const c_char) -> Result<*mut c_void, 
             None,
         )?;
     }
-    Ok(names)
+    Ok(names.cast())
 }
 pub(crate) fn derived_named_base_rs(
     heap: *mut sift_abi::HostRel,
@@ -401,7 +401,7 @@ pub(crate) fn derived_named_base_rs(
     let names = derived_base_names_rs(name)?;
     let nlen = list_len(names.cast());
     let schema = if nlen == 2 {
-        let ns = sift_pdl_pg_get_namespace_oid(list_nth_ptr(names.cast(), 0), 1)?;
+        let ns = sift_pdl_pg_get_namespace_oid(list_nth_ptr(names.cast(), 0).cast(), 1)?;
         if ns == 0 {
             return Ok(0);
         }
@@ -413,7 +413,7 @@ pub(crate) fn derived_named_base_rs(
     let mut heaps = mk;
     if sift_pdl_is_partition(heap.cast()) != 0 {
         let anc = sift_pdl_pg_get_partition_ancestors(u64::from(rel_oid(heap.cast())))?;
-        let cc = sift_pdl_pg_list_concat(heaps, anc)?;
+        let cc = sift_pdl_pg_list_concat(heaps.cast(), anc)?;
         heaps = cc;
     }
     let last_name = list_nth_ptr(names.cast(), nlen - 1);
@@ -426,7 +426,7 @@ pub(crate) fn derived_named_base_rs(
             let n = sift_pdl_pg_get_rel_namespace(u64::from(oid))?;
             n as u32
         };
-        let rl = sift_pdl_pg_get_relname_relid(last_name, u64::from(ns_oid))?;
+        let rl = sift_pdl_pg_get_relname_relid(last_name.cast(), u64::from(ns_oid))?;
         let idx = rl as u32;
         if idx != 0 {
             let am_a = sift_pdl_pg_relid_relam(u64::from(idx))?;
@@ -461,7 +461,7 @@ pub(crate) fn derived_partition_base_rs(
         if ip != 0 && am_a as u32 == col_am {
             let pa = sift_pdl_pg_get_partition_ancestors(u64::from(idx))?;
             let parents = pa;
-            let mem = sift_pdl_pg_list_member_oid(parents, u64::from(base));
+            let mem = sift_pdl_pg_list_member_oid(parents.cast(), u64::from(base));
             if mem != 0 {
                 result = idx;
             }

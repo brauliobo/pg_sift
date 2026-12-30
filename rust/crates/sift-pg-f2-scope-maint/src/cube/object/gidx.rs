@@ -57,6 +57,7 @@ pub unsafe fn sift_rs_f2a_scope_node_refs(
             crate::f2::cube::bytes_view(ptr::from_ref(&mr.l1), ref_off, u64::from(nr.ref_len))?;
         let mut c = WireCurC::from_raw(view, nr.ref_len as usize);
         let mut prev = 0i64;
+        let out_s = sift_pg_base::guard::opt_slice_mut(out, (u32::from(nr.nrefs)) as usize);
         for i in 0..u32::from(nr.nrefs) {
             let g = c.get_var();
             let slice = (c.get_var() as u32).wrapping_sub(1);
@@ -71,7 +72,7 @@ pub unsafe fn sift_rs_f2a_scope_node_refs(
             if prev < 0 || prev > i64::from(u32::MAX) {
                 c.bad = true;
             }
-            *out.add(i as usize) = SiftScopeGranRefC {
+            out_s[i as usize] = SiftScopeGranRefC {
                 global_granule_idx: prev as u32,
                 slice_id: slice,
             };
@@ -273,34 +274,28 @@ pub unsafe fn sift_rs_f2a_scope_node_hits_any(
     n: *const SiftScopeL1NodeC,
     sorted: &[i64],
     nm: u32,
-    hit_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let nr = &*n;
         if nm == 0 {
-            *hit_out = false;
-            return Ok(());
+            return Ok(false);
         }
         let vals = sorted;
         if vals[vals.len() - 1] < nr.member_lo || vals[0] > nr.member_hi {
-            *hit_out = false;
-            return Ok(());
+            return Ok(false);
         }
         let lo = vals.partition_point(|&v| v < nr.member_lo);
         if nr.bloom_len == 0 {
-            *hit_out = lo < vals.len() && vals[lo] <= nr.member_hi;
-            return Ok(());
+            return Ok(lo < vals.len() && vals[lo] <= nr.member_hi);
         }
         for &v in vals[lo..].iter().take_while(|&&v| v <= nr.member_hi) {
             let mut has = false;
             sift_rs_f2a_scope_node_has_member(m, n, v, &mut has)?;
             if has {
-                *hit_out = true;
-                return Ok(());
+                return Ok(true);
             }
         }
-        *hit_out = false;
-        Ok(())
+        Ok(false)
     }
 }
 unsafe fn month_cell(
@@ -482,8 +477,9 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
                 return st;
             }
             let mut found = false;
+            let e_s = sift_pg_base::guard::opt_slice_mut(months.e, months.n as usize);
             for i in 0..(months.n as usize) {
-                let ent = &mut *months.e.add(i);
+                let ent = &mut e_s[i];
                 if ent.month_id == month {
                     *out = ent.cube;
                     ent.cube = sift_pg_base::zero::FromZeros::new_zeroed();

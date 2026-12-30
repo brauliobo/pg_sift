@@ -149,8 +149,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
             if !section_find(objr, tr.dir_off, dir, SEC_SCOPE_MAP_MEAS, &mut maps) {
                 return Ok(());
             }
-            let mut ok = false;
-            sift_f2a_map_meas_read(mr.map_meas.as_mut_ptr().cast(), &maps, &mut ok)?;
+            let ok = sift_f2a_map_meas_read(mr.map_meas.as_mut_ptr().cast(), &maps)?;
             if !ok {
                 return Ok(());
             }
@@ -158,12 +157,10 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
         {
             let mut base_bins = hdr_sec;
             if section_find(objr, tr.dir_off, dir, SEC_SCOPE_BASE_BINS, &mut base_bins) {
-                let mut ok = false;
-                sift_f2a_base_bins_read(
+                let ok = sift_f2a_base_bins_read(
                     mr.base_bins.as_mut_ptr().cast(),
                     mr.map_meas.as_ptr().cast(),
                     &base_bins,
-                    &mut ok,
                 )?;
                 if !ok {
                     return Ok(());
@@ -176,8 +173,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
             if !section_find(objr, tr.dir_off, dir, SEC_SCOPE_LIST_MEAS, &mut lists) {
                 return Ok(());
             }
-            let mut ok = false;
-            sift_f2a_list_meas_read(mr, &lists, &mut ok)?;
+            let ok = sift_f2a_list_meas_read(mr, &lists)?;
             if !ok {
                 return Ok(());
             }
@@ -302,8 +298,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
             if !section_find(objr, tr.dir_off, dir, SEC_SCOPE_PART_DIR, &mut mr.part_dir) {
                 return Ok(());
             }
-            let mut ok = false;
-            sift_rs_f2a_v3_meta_open(ptr::from_mut(mr), lazy, &mut ok)?;
+            let ok = sift_rs_f2a_v3_meta_open(ptr::from_mut(mr), lazy)?;
             if !ok {
                 return Ok(());
             }

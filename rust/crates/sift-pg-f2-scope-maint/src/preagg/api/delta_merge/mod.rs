@@ -423,12 +423,13 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
                 rel: (*gran).rel,
                 gran,
             };
-            crate::pg_result((*gran).rel, || {
+            let gran_ref = &mut *gran;
+            crate::pg_result(gran_ref.rel, || {
                 sift_rs_preagg_v2_subtract_exec(
                     &*cd,
                     work,
                     ncells,
-                    (*gran).dist.len as u32,
+                    gran_ref.dist.len as u32,
                     &mut patch_dist,
                     &rv,
                     rows,
@@ -449,9 +450,9 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
             });
             if ok {
                 if patch_dist.len > 0 {
-                    let _prev = sift_pg_base::pg::PgMcxtGuard::switch((*gran).cx.cast());
+                    let _prev = sift_pg_base::pg::PgMcxtGuard::switch(gran_ref.cx.cast());
                     sift_part_buf_append(
-                        &raw mut (*gran).dist,
+                        &raw mut gran_ref.dist,
                         patch_dist.data.cast(),
                         patch_dist.len as usize,
                     );
@@ -460,7 +461,7 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
                 if ncells > 0 {
                     sift_pg_base::guard::copy_opt(
                         work,
-                        (*gran).cells.cast::<u8>(),
+                        gran_ref.cells.cast::<u8>(),
                         (u64::from(ncells) * size) as usize,
                     );
                 }
@@ -485,6 +486,7 @@ pub unsafe extern "C" fn sift_preagg_v2_repatch(
     nrows: u16,
 ) -> bool {
     unsafe {
+        let gran = &*gran;
         let cdr = &*cd;
         if cdr.nsketches != 0
             || cdr.meas_kind[m as usize] != SIFT_PMEAS_INT64
@@ -494,7 +496,7 @@ pub unsafe extern "C" fn sift_preagg_v2_repatch(
         }
         let size = cdr.cell_size() as u64;
         let mut rv = <SiftDeltaRowValsC as sift_pg_base::zero::FromZeros>::new_zeroed();
-        let ncells = (*gran).ncells;
+        let ncells = gran.ncells;
         let work = host_alloc_bytes((u64::from(ncells.max(1)) * size) as usize, false);
         let edim = [false; SIFT_PREAGG_MAX_DIMS];
         let emeas = [false; SIFT_PREAGG_MAX_MEAS];
@@ -519,7 +521,7 @@ pub unsafe extern "C" fn sift_preagg_v2_repatch(
         }
         if ncells > 0 {
             sift_pg_base::guard::copy_opt(
-                (*gran).cells.cast::<u8>(),
+                gran.cells.cast::<u8>(),
                 work,
                 (u64::from(ncells) * size) as usize,
             );
@@ -533,7 +535,7 @@ pub unsafe extern "C" fn sift_preagg_v2_repatch(
         if ok && ncells > 0 {
             sift_pg_base::guard::copy_opt(
                 work,
-                (*gran).cells.cast::<u8>(),
+                gran.cells.cast::<u8>(),
                 (u64::from(ncells) * size) as usize,
             );
         }
@@ -729,8 +731,9 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
             }
             work_mcxt.take();
             *sec = CSecInput::default();
-            (*sec).tag = sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16;
-            (*sec).data = sift_preagg_v2_assemble(
+            let sec_ref = &mut *sec;
+            sec_ref.tag = sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16;
+            sec_ref.data = sift_preagg_v2_assemble(
                 ncubes,
                 cd,
                 ptr::null(),
@@ -739,7 +742,7 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
                 first_ptrs,
                 cells_buf,
                 &dist_buf,
-                &raw mut (*sec).len,
+                &raw mut sec_ref.len,
             )
             .cast();
             *nsections = 1;

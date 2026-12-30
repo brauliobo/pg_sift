@@ -114,7 +114,8 @@ unsafe fn canon_plan(p_ptr: *mut CScopeParts) -> *const CSiftScopeDimPlan {
                     }
                     let mut n = 0u32;
                     sift_rs_f2a_scope_dict_count(p.meta.cast(), &mut n)?;
-                    sift_pg_w4_cdict_create(cx, &mut (*pl).lookup)?;
+                    let pl_ref = &mut *pl;
+                    sift_pg_w4_cdict_create(cx, &mut pl_ref.lookup)?;
                     let cap = n.max(1) as usize;
                     let ds = crate::f2::scope::store::common::host_palloc(
                         cap * size_of::<*mut c_char>(),
@@ -126,8 +127,8 @@ unsafe fn canon_plan(p_ptr: *mut CScopeParts) -> *const CSiftScopeDimPlan {
                     if ds.is_null() || dl.is_null() {
                         return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
                     }
-                    (*pl).dict_str = ds;
-                    (*pl).dict_len = dl;
+                    pl_ref.dict_str = ds;
+                    pl_ref.dict_len = dl;
                     for c in 0..n {
                         let (mut owned, mut s_p, mut slen) =
                             (ptr::null_mut::<c_char>(), ptr::null::<c_char>(), 0u32);
@@ -140,7 +141,7 @@ unsafe fn canon_plan(p_ptr: *mut CScopeParts) -> *const CSiftScopeDimPlan {
                         )?;
                         *dl.add(c as usize) = slen;
                         let mut interned = 0u32;
-                        sift_pg_w4_cdict_intern((*pl).lookup, s_p, slen, &mut interned)?;
+                        sift_pg_w4_cdict_intern(pl_ref.lookup, s_p, slen, &mut interned)?;
                         if interned != c {
                             return sift_pg_invariant_fail(
                                 c"scope object: repeated dictionary string".as_ptr(),
@@ -164,7 +165,7 @@ unsafe fn canon_plan(p_ptr: *mut CScopeParts) -> *const CSiftScopeDimPlan {
                             cp
                         };
                     }
-                    (*pl).ndict = n;
+                    pl_ref.ndict = n;
                     plan_ptr = pl;
                     Ok(())
                 });
@@ -196,8 +197,9 @@ unsafe fn get_flag_str(p: *mut CScopeParts, code: u32, len: &mut u32) -> *const 
         if plan.is_null() || code >= (*plan).ndict {
             return ptr::null();
         }
-        *len = *(*plan).dict_len.add(code as usize);
-        *(*plan).dict_str.add(code as usize)
+        let plan = &*plan;
+        *len = *plan.dict_len.add(code as usize);
+        *plan.dict_str.add(code as usize)
     }
 }
 pub(crate) unsafe fn sift_f2s_dims_decode(
@@ -254,13 +256,14 @@ pub(crate) unsafe fn sift_f2s_dims_decode(
                         );
                     } else {
                         let cells = load_granule_str_cells(v, phys, nr.max(1) as usize)?;
+                        let out_s = sift_pg_base::guard::opt_slice_mut(out, nsel as usize);
                         for i in 0..nsel as usize {
                             let row = if at.is_null() {
                                 i
                             } else {
                                 usize::from(*at.add(i))
                             };
-                            *out.add(i) = if cells[row].isnull {
+                            out_s[i] = if cells[row].isnull {
                                 SIFT_SCOPE_DIM_DICT_NULL
                             } else {
                                 let canon =
@@ -532,15 +535,8 @@ unsafe fn load_granule_str_codes(
         let mut codes = vec![0u32; n];
         let mut nl = vec![false; n];
         let mut gd: CSiftGranuleDict = FromZeros::new_zeroed();
-        let mut coded = false;
-        sift_pg_granule_str_codes(
-            v,
-            phys,
-            codes.as_mut_ptr(),
-            nl.as_mut_ptr(),
-            &mut gd,
-            &mut coded,
-        )?;
+        let coded =
+            sift_pg_granule_str_codes(v, phys, codes.as_mut_ptr(), nl.as_mut_ptr(), &mut gd)?;
         Ok((codes, nl, gd, coded))
     }
 }

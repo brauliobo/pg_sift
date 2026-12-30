@@ -200,7 +200,7 @@ pub unsafe fn sift_f2a_refresh_set_dirty_out(
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub sift_f2a_refresh_walk_touched(pm: *const SiftScopePairMapC, src: *const crate::cube::abi::SiftScopeGranSourceC, lo: u32, hi: u32, ctx: *mut c_void) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_pck2_walk_touched(pm.cast_mut().cast(), src.cast_mut().cast(), ctx, lo, hi, true, err,) });
+    pub sift_f2a_refresh_walk_touched(pm: *const SiftScopePairMapC, src: *const crate::cube::abi::SiftScopeGranSourceC, lo: u32, hi: u32, ctx: *mut c_void) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_pck2_walk_touched(pm.cast(), src.cast(), ctx, lo, hi, true, err,) });
 }
 
 #[inline]
@@ -214,14 +214,15 @@ pub unsafe fn sift_f2a_gran_source_member_mask(
     has_cb_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let ok = !(*src).member_mask.is_null();
+        let src = &*src;
+        let ok = !src.member_mask.is_null();
         *has_cb_out = ok;
         if !ok {
             return Ok(());
         }
         let f: unsafe extern "C" fn(*mut c_void, *const i64, u32, u32, u32, *mut bool) =
-            crate::cast_fn_ptr((*src).member_mask);
-        sift_pg_base::pg::pg_try_call(|| f((*src).arg, members, nmembers, base, ng, keep))
+            crate::cast_fn_ptr(src.member_mask);
+        sift_pg_base::pg::pg_try_call(|| f(src.arg, members, nmembers, base, ng, keep))
     }
 }
 
@@ -377,8 +378,9 @@ pub unsafe fn sift_f2a_bld_env_info(
             return false;
         }
         *used_out = sift_mem_used(env);
-        *budget_out = (*env).budget;
-        *soft_out = (*env).soft_limit;
+        let env = &*env;
+        *budget_out = env.budget;
+        *soft_out = env.soft_limit;
         true
     }
 }
@@ -532,7 +534,7 @@ pub unsafe fn sift_f2a_bld_testing_log_fanout(
                 b.gran_peak,
                 b.directory_hash
             );
-            cube_reads::sift_pg_cube_read_debug(msg.as_ptr().cast_mut().cast());
+            cube_reads::sift_pg_cube_read_debug(msg.as_ptr().cast());
         }
     }
     #[cfg(not(feature = "testing"))]
@@ -570,10 +572,11 @@ pub unsafe fn sift_f2a_bld_src_tail_ring(
     nt_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let src = &*src;
         *nt_out = 0;
         let f: unsafe extern "C" fn(*mut c_void, u32, u32, u32, *mut SiftScopeTailC) -> u32 =
-            crate::cast_fn_ptr((*src).tail_ring);
-        *nt_out = sift_pg_base::pg::pg_try_call(|| f((*src).arg, gidx, ring, max, out))?;
+            crate::cast_fn_ptr(src.tail_ring);
+        *nt_out = sift_pg_base::pg::pg_try_call(|| f(src.arg, gidx, ring, max, out))?;
         Ok(())
     }
 }

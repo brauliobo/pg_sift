@@ -300,8 +300,9 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
             };
             let sc = &*p.sc.cast::<CScopeCfgFull>();
             let mut recs = Vec::with_capacity(SIFT_SCOPE_L1_CAP);
+            let cands_s = sift_pg_base::guard::opt_slice_mut(sp.cands, sp.ncands as usize);
             for i in 0..sp.ncands as usize {
-                let cand = &mut *sp.cands.add(i);
+                let cand = &mut cands_s[i];
                 let mut preagg_bytes = 0u64;
                 let got = collect_part_records(
                     &mut cand.stored,

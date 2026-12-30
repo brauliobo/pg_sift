@@ -174,8 +174,9 @@ pub unsafe fn sift_rs_f2a_scope_build_begin(
         }
         *v.nrings = nrings;
         let pm_nkeys = (*pm).nkeys;
+        let depth_s = sift_pg_base::guard::opt_slice_mut(v.depth, (nrings) as usize);
         for r in 0..nrings {
-            *v.depth.add(r as usize) = sift_rs_f2a_scope_ring_depth(&*spec, pm_nkeys, r);
+            depth_s[r as usize] = sift_rs_f2a_scope_ring_depth(&*spec, pm_nkeys, r);
         }
         *v.spec_flags = if nrings > 1 {
             sp.flags | SIFT_SMETA_MULTI_TOPK
@@ -480,8 +481,7 @@ pub(super) unsafe fn sbld_prepare_key(
 ) -> Result<*mut KeyAccC, sift_host::SiftError> {
     unsafe {
         sift_rs_f2a_sbld_cut_if_full(b)?;
-        let mut k = ptr::null_mut();
-        sift_rs_f2a_sbld_key_acc(b, ord, &mut k)?;
+        let k = sift_rs_f2a_sbld_key_acc(b, ord)?;
         sift_rs_f2a_sbld_part_switch(b, k)?;
         Ok(k)
     }

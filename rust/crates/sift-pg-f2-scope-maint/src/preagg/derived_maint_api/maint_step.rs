@@ -217,8 +217,9 @@ unsafe fn derived_step_impl(indexoid: u32, res: *mut CManifestMaintainResult) ->
         }
         let blocks_before = open.blocks_before;
         if !res.is_null() {
-            (*res).blocks_before = i64::from(blocks_before);
-            (*res).blocks_after = i64::from(blocks_before);
+            let res = &mut *res;
+            res.blocks_before = i64::from(blocks_before);
+            res.blocks_after = i64::from(blocks_before);
         }
         sift_host_derived_step_watch_rel(open.heapoid);
         sift_host_derived_step_watch_rel(indexoid);
@@ -385,8 +386,9 @@ pub unsafe extern "C" fn sift_derived_maintain(indexoid: u32, res: *mut CManifes
                 break;
             }
         }
-        (*res).blocks_before = blocks_before;
-        (*res).busy = (*res).step == SIFT_MSTEP_BUSY as u32;
+        let res_ref = &mut *res;
+        res_ref.blocks_before = blocks_before;
+        res_ref.busy = res_ref.step == SIFT_MSTEP_BUSY as u32;
         sift_host_derived_maintain_close(heap.cast());
     }
 }

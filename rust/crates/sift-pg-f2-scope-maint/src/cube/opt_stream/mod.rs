@@ -85,11 +85,12 @@ unsafe fn writer_init_one(
     budget: *mut c_void,
 ) {
     unsafe {
+        let w = &mut *w;
         *w = sift_pg_base::zero::FromZeros::new_zeroed();
-        (*w).magic = magic;
-        (*w).mcxt = mcxt;
-        (*w).limit = limit;
-        (*w).budget = budget;
+        w.magic = magic;
+        w.mcxt = mcxt;
+        w.limit = limit;
+        w.budget = budget;
     }
 }
 unsafe fn writer_activate(w: &mut SiftOptStreamWriterC) -> Result<(), sift_host::SiftError> {
@@ -150,15 +151,16 @@ pub unsafe fn sift_opt_writers_init(
     budget: *mut c_void,
 ) {
     unsafe {
+        let w = &mut *w;
         writer_init_one(
-            ptr::addr_of_mut!((*w).dset),
+            ptr::addr_of_mut!(w.dset),
             SIFT_OPT_STREAM_MAGIC_DSET,
             mcxt,
             limit,
             budget,
         );
         writer_init_one(
-            ptr::addr_of_mut!((*w).group),
+            ptr::addr_of_mut!(w.group),
             SIFT_OPT_STREAM_MAGIC_GROUP,
             mcxt,
             limit,
@@ -233,8 +235,7 @@ unsafe fn writer_seed_one(
         let dir_sec = if use_dir { opt_dir } else { sec };
         let mut ft = SiftScopeOptStreamFooterC::default();
         let ok = if use_dir {
-            let mut r = false;
-            sift_f2a_opt_dir_read_footer(opt_dir.cast(), w.magic, &mut ft, &mut r)?;
+            let r = sift_f2a_opt_dir_read_footer(opt_dir.cast(), w.magic, &mut ft)?;
             r
         } else {
             opt_read_footer(sec, w.magic, &mut ft)?

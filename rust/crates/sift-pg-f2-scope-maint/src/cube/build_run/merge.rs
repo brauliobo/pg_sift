@@ -80,7 +80,8 @@ unsafe fn run_write(
                 }
                 if status.is_ok() {
                     sift_sbld_release_open_l1(k);
-                    (*k).first_arrival = (*k).narrivals;
+                    let k_ref = &mut *k;
+                    k_ref.first_arrival = k_ref.narrivals;
                     has_extra = true;
                 }
             }
@@ -88,10 +89,11 @@ unsafe fn run_write(
                 status = sift_rs_f2a_sbld_pcontrib_flush_key(b, k);
             }
             if status.is_ok() {
-                let has_l2m = (*k).l2_months.n > 0
-                    || (*k).l2_days.n > 0
-                    || (!(*k).excl.is_null()
-                        && ((*(*k).excl).months.n > 0 || (*(*k).excl).days.n > 0));
+                let k_ref = &*k;
+                let has_l2m = k_ref.l2_months.n > 0
+                    || k_ref.l2_days.n > 0
+                    || (!k_ref.excl.is_null()
+                        && ((*k_ref.excl).months.n > 0 || (*k_ref.excl).days.n > 0));
                 if has_l2m {
                     status = sift_rs_f2a_sbld_drop_l2_run(b, k);
                 }
@@ -241,15 +243,16 @@ unsafe fn fold_raw_for_merge(
         }
         let mut run_nodes = crate::f2::cube::empty_section();
         fold_key_body(b, v, sp, k, r, &rk, &mut run_nodes)?;
-        (*k).l2_from_l1 |= rk.l2_from_l1;
-        let narr = (*k).narrivals;
+        let k = &mut *k;
+        k.l2_from_l1 |= rk.l2_from_l1;
+        let narr = k.narrivals;
         for j in 0..rk.nnodes {
             let mut node: NodeRecC = FromZeros::new_zeroed();
             sbld_node_at(&run_nodes, j, &mut node)?;
             node.first_arrival += narr;
             nodes.push(node);
         }
-        (*k).narrivals += rk.narrivals;
+        k.narrivals += rk.narrivals;
         *folded_out = true;
         Ok(())
     }
@@ -445,9 +448,9 @@ pub unsafe fn sift_rs_f2a_sbld_runs_end(
                 runs_merge_level(b, &v, &sp, fan)?;
             }
         }
-        let p = raw_pool_at(&v, *v.raw_at);
-        let cap_slots = sift_scpool_read_slots((*v.env_cap / 4) as u64, (*p).spill.blk).max(2);
-        (*p).spill.nslots = cap_slots.min((*v.nruns).min(fan).max(1));
+        let p = &mut *(raw_pool_at(&v, *v.raw_at));
+        let cap_slots = sift_scpool_read_slots((*v.env_cap / 4) as u64, p.spill.blk).max(2);
+        p.spill.nslots = cap_slots.min((*v.nruns).min(fan).max(1));
         sift_rs_f2a_sbld_emit(b, out, sp.output)
     }
 }

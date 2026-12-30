@@ -587,18 +587,19 @@ pub unsafe fn sift_rs_test_preagg_cube_diff(
         let mut cells = 0usize;
         for c in 0..gran.ncells {
             let gh = pag_group(cd, gran.cells, c);
-            if (*gh).row_count == 0 {
+            let gh_ref = &*gh;
+            if gh_ref.row_count == 0 {
                 continue;
             }
             cells += 1;
             let mut found: *const OGrp = ptr::null();
             for gi in sift_pg_base::guard::opt_slice(grp, ng) {
-                if gi.mask == (*gh).dim_null_mask && gi.key == (*gh).keys {
+                if gi.mask == gh_ref.dim_null_mask && gi.key == gh_ref.keys {
                     found = gi;
                     break;
                 }
             }
-            if found.is_null() || (*found).rows != (*gh).row_count {
+            if found.is_null() || (*found).rows != gh_ref.row_count {
                 bad += 1;
                 continue;
             }
@@ -629,15 +630,16 @@ pub unsafe extern "C" fn sift_rs_test_preagg_check_part(
     arg: *mut CCheckTally,
 ) {
     unsafe {
+        let pd = &*pd;
         let t = &mut *arg;
-        let p = sift_part_open(rel, (*pd).header_blk, (*pd).part_gen, part_id as u32);
+        let p = sift_part_open(rel, pd.header_blk, pd.part_gen, part_id as u32);
         let pp = sift_preagg_part_open(rel, p.cast());
         t.parts += 1;
         if pp.is_null() {
             return;
         }
         t.with_preagg += 1;
-        if ((*pd).ext_flags & (SIFT_PART_EXT_PREAGG)) == 0 {
+        if (pd.ext_flags & (SIFT_PART_EXT_PREAGG)) == 0 {
             t.mismatched += 1;
         }
         t.cubes += c_int::from((*pp).hdr.ncubes);
@@ -669,8 +671,9 @@ fn dim_cube(pp: *const CPreaggPart, dim: c_int) -> c_int {
         return -1;
     }
     unsafe {
-        for k in 0..usize::from((*pp).hdr.ncubes) {
-            let c = &(*pp).cube[k];
+        let pp = &*pp;
+        for k in 0..usize::from(pp.hdr.ncubes) {
+            let c = &pp.cube[k];
             if c.ndims == 1 && c_int::from(c.dim_leaf[0]) == dim {
                 return k as i32;
             }
@@ -699,9 +702,10 @@ pub unsafe extern "C" fn sift_rs_test_preagg_index_part(
     arg: *mut CPreaggIndexArg,
 ) {
     unsafe {
+        let pd_ref = &*pd;
         let a = &mut *arg;
-        let p = sift_part_open(rel, (*pd).header_blk, (*pd).part_gen, part_id as u32);
-        let dv = if (*pd).dv_blk != INVALID_BLOCK_NUMBER {
+        let p = sift_part_open(rel, pd_ref.header_blk, pd_ref.part_gen, part_id as u32);
+        let dv = if pd_ref.dv_blk != INVALID_BLOCK_NUMBER {
             sift_dv_read(rel, pd, part_id as u32, f2t_dir_rows(rel, p))
         } else {
             ptr::null_mut()
@@ -758,10 +762,11 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
     arg: *mut CPreaggExclArg,
 ) {
     unsafe {
+        let pd_ref = &*pd;
         let a = &mut *arg;
-        let p = sift_part_open(rel, (*pd).header_blk, (*pd).part_gen, part_id as u32);
+        let p = sift_part_open(rel, pd_ref.header_blk, pd_ref.part_gen, part_id as u32);
         let dir = sift_part_granule_dir(rel, p.cast());
-        let dv = if (*pd).dv_blk != INVALID_BLOCK_NUMBER {
+        let dv = if pd_ref.dv_blk != INVALID_BLOCK_NUMBER {
             sift_dv_read(rel, pd, part_id as u32, f2t_dir_rows(rel, p))
         } else {
             ptr::null_mut()

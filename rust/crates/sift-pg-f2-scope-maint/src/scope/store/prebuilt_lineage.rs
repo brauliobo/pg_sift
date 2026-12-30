@@ -177,6 +177,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let log = &mut *log;
         *log = sift_pg_base::zero::FromZeros::new_zeroed();
         *ok_out = false;
         let hdr_sz = size_of::<CSiftLineageLogHdr>() as u64;
@@ -195,8 +196,8 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
             if hdr_sz != len {
                 return Ok(());
             }
-            (*log).hdr = hdr;
-            (*log).raw = raw;
+            log.hdr = hdr;
+            log.raw = raw;
             *ok_out = true;
             return Ok(());
         }
@@ -211,6 +212,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
         let mut off = hdr_sz;
         let (mut prev_seq, mut valid) = (0u64, true);
         let ev_hdr_sz = size_of::<CSiftLineageEventHdr>() as u64;
+        let events_s = sift_pg_base::guard::opt_slice_mut(events, nev);
         for i in 0..nev {
             if len - off < ev_hdr_sz {
                 valid = false;
@@ -310,7 +312,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
                 valid = false;
                 break;
             }
-            let ev = &mut *events.add(i);
+            let ev = &mut events_s[i];
             ev.hdr = eh;
             ev.old_parts = old_parts;
             ev.new_parts = new_parts;
@@ -321,10 +323,10 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
             host_pfree(events as *mut u8);
             return Ok(());
         }
-        (*log).hdr = hdr;
-        (*log).nevents = u32::from(hdr.nevents);
-        (*log).events = events;
-        (*log).raw = raw;
+        log.hdr = hdr;
+        log.nevents = u32::from(hdr.nevents);
+        log.events = events;
+        log.raw = raw;
         *ok_out = true;
         Ok(())
     }
@@ -334,8 +336,9 @@ pub unsafe fn sift_f2s_lineage_free(log: *mut CSiftLineageLog) {
         return;
     }
     unsafe {
-        host_pfree((*log).events as *mut u8);
-        host_pfree((*log).raw as *mut u8);
+        let log = &mut *log;
+        host_pfree(log.events as *mut u8);
+        host_pfree(log.raw as *mut u8);
         *log = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }

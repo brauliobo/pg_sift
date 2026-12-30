@@ -542,7 +542,12 @@ pub unsafe extern "C" fn sift_scope_am_current(
 }
 pub(crate) unsafe fn sift_scope_am_links_base_rows(index: *mut sift_abi::HostRel) -> bool {
     let mut flags = 0u32;
-    unsafe { crate::pg_result(index, || sift_pg_w6a_col_meta_ro_compat(index, &mut flags)) };
+    unsafe {
+        crate::pg_result(index, || {
+            flags = sift_pg_w6a_col_meta_ro_compat(index)?;
+            Ok(())
+        })
+    };
     (flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS as u32) != 0
 }
 pub unsafe fn sift_scope_am_stored_share(base: *mut u8, summary: *mut sift_abi::HostRel) -> f64 {

@@ -341,7 +341,8 @@ pub(crate) unsafe fn sift_f2a_route_init_probe(
         }
         let (nmembers, nkeys) = {
             sift_pg_base::guard::copy_opt(v, view.cast::<SiftRouteViewC>(), 1);
-            ((*v).h.nentities, (*v).h.nhome_keys)
+            let v = &*v;
+            (v.h.nentities, v.h.nhome_keys)
         };
         let vt = indexed_probe_vt(
             ptr::null(),

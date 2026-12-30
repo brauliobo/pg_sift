@@ -123,8 +123,9 @@ pub(crate) unsafe fn close_pool_files(p: *mut SiftScopePoolC, fn_ptr: *const c_v
 #[inline]
 unsafe fn close_sort_files(s: *mut SiftScopeSortC, fn_ptr: *const c_void) {
     unsafe {
-        close_pool_files(&raw mut (*s).pool[0], fn_ptr);
-        close_pool_files(&raw mut (*s).pool[1], fn_ptr);
+        let s = &mut *s;
+        close_pool_files(&raw mut s.pool[0], fn_ptr);
+        close_pool_files(&raw mut s.pool[1], fn_ptr);
     }
 }
 pub unsafe fn sift_f2a_sbld_end_close_files(
@@ -138,13 +139,14 @@ pub unsafe fn sift_f2a_sbld_end_close_files(
         } else {
             w_v.cast::<RustEndWork>()
         };
-        close_pool_files(&raw mut (*w).nodes, close_file);
-        close_pool_files(&raw mut (*w).time_cubes, close_file);
-        close_pool_files(&raw mut (*w).time_directory, close_file);
-        close_pool_files(&raw mut (*w).time_block, close_file);
-        close_sort_files(&raw mut (*w).ordered, close_file);
-        close_sort_files(&raw mut (*w).time_order, close_file);
-        close_sort_files(&raw mut (*w).remap, close_file);
+        let w = &mut *w;
+        close_pool_files(&raw mut w.nodes, close_file);
+        close_pool_files(&raw mut w.time_cubes, close_file);
+        close_pool_files(&raw mut w.time_directory, close_file);
+        close_pool_files(&raw mut w.time_block, close_file);
+        close_sort_files(&raw mut w.ordered, close_file);
+        close_sort_files(&raw mut w.time_order, close_file);
+        close_sort_files(&raw mut w.remap, close_file);
         if !parts_v.is_null() {
             close_sort_files(parts_v.cast(), close_file);
         }
@@ -260,9 +262,10 @@ pub unsafe fn sift_f2a_sbld_preagg_head(
     head: *mut SiftScopeGranHeadC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let src_v = &*src_v;
         let f: unsafe extern "C" fn(*mut c_void, u32, *mut SiftScopeGranHeadC) =
-            crate::cast_fn_ptr((*src_v).head);
-        super::build::gran_src_in_ctx((*b_v).caller, || f((*src_v).arg, gidx, head))
+            crate::cast_fn_ptr(src_v.head);
+        super::build::gran_src_in_ctx((*b_v).caller, || f(src_v.arg, gidx, head))
     }
 }
 #[inline]
@@ -278,7 +281,7 @@ pub unsafe fn sift_f2a_sbld_preagg_call(
         crate::call_host_ptr(|err| {
             let mut f0 = false;
             let st = cube::sift_pg_cube_memory_context_switch_to_12_6(
-                src_v.cast_mut().cast(),
+                src_v.cast(),
                 (*b_v).caller.cast(),
                 ctx,
                 base_gidx,
@@ -325,14 +328,15 @@ pub unsafe fn sift_f2a_pcw_pools_create(
         crate::call_host_ptr(|err| {
             crate::host::sift_host_mcxt_register_cb(own_cx, pcw_pools_reset_cb, p.cast(), err)
         })?;
+        let p_ref = &mut *p;
         crate::f2::cube::pool::sift_rs_f2a_scpool_init(
-            &raw mut (*p).blob_pool,
+            &raw mut p_ref.blob_pool,
             own_cx,
             pool_inline,
         )?;
-        crate::f2::cube::pool::sift_scpool_attach_budget(&raw mut (*p).blob_pool, budget);
+        crate::f2::cube::pool::sift_scpool_attach_budget(&raw mut p_ref.blob_pool, budget);
         crate::f2::cube::pool::sort::sift_scsort_init(
-            &raw mut (*p).entry_sort,
+            &raw mut p_ref.entry_sort,
             own_cx,
             budget,
             core::mem::size_of::<SiftScopePartContribEntryC>() as u32,
@@ -461,8 +465,10 @@ pub unsafe fn sift_f2a_merge_job_pcontrib_info(
         if arr.is_null() {
             return Err(crate::err_of(SiftStatus::ErrOom, "palloc failed"));
         }
+        let arr_s = sift_pg_base::guard::opt_slice_mut(arr, job.nsrc as usize);
+        let src_s = sift_pg_base::guard::opt_slice(job.src, job.nsrc as usize);
         for i in 0..job.nsrc as usize {
-            *arr.add(i) = (*job.src.add(i)).meta;
+            arr_s[i] = src_s[i].meta;
         }
         *metas_out = arr.cast_const();
         Ok(())

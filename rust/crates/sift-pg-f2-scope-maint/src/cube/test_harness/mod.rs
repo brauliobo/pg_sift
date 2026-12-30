@@ -453,10 +453,11 @@ fn scenario_probed(t: &mut TCheck) {
             && super::pairmap::diff::sift_spm_first_multi(held, &mut first)
                 == super::pairmap::diff::sift_spm_first_multi(probed, &mut first);
         t.chk(same_meta, "probed cluster/first_multi mismatch");
+        let held_ref = &*held;
         let want = [
-            *(*held).scope_keys,
-            *(*held).scope_keys.add((*held).nkeys as usize / 2),
-            *(*held).scope_keys.add((*held).nkeys as usize - 1),
+            *held_ref.scope_keys,
+            *held_ref.scope_keys.add(held_ref.nkeys as usize / 2),
+            *held_ref.scope_keys.add(held_ref.nkeys as usize - 1),
         ];
         let mut sub = ptr::null_mut();
         let _ = super::pairmap::sift_rs_f2a_spm_probed_subset(&*probed, want.as_ptr(), 3, &mut sub);

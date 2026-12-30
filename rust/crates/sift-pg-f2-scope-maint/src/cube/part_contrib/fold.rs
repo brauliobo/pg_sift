@@ -59,10 +59,8 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
     k: *mut KeyAccC,
     out_pcw: *mut SiftPartContribWriterC,
     key_ord: u32,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        *ok_out = false;
         let SbldPcontribInfo {
             shape,
             time_leaf,
@@ -73,7 +71,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
             ..
         } = sbld_pcontrib_info(b);
         if !pcw_ready {
-            return Ok(());
+            return Ok(false);
         }
         let kr = {
             sift_f2a_phase_visit_pcontrib(9);
@@ -85,7 +83,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
         let mut hi = 0u32;
         let st = sift_rs_f2a_pcontrib_key_range(pcw_sec, &*pcw_hdr, kr.ord, &mut lo, &mut hi);
         if !st.is_ok() || lo == hi {
-            return st;
+            return st.map(|()| false);
         }
         let esz = size_of::<SiftScopePartContribEntryC>() as u64;
         let dir_off = (*pcw_hdr).dir_off;
@@ -113,7 +111,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
                 if !ex.is_null() {
                     sift_pcontrib_free_excl(&mut ex);
                 }
-                return st;
+                return st.map(|()| false);
             }
             if !fok {
                 if !ex.is_null() {
@@ -128,7 +126,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
                 let st = sift_f2a_sbld_ensure_excl(b, k);
                 if !st.is_ok() {
                     sift_pcontrib_free_excl(&mut ex);
-                    return st;
+                    return st.map(|()| false);
                 }
                 let (kex, exr) = (&mut *kr.excl, &*ex);
                 let mut mst = scube_merge_inner(&mut kex.all, &exr.all, ptr::null());
@@ -155,9 +153,7 @@ pub unsafe fn sift_rs_f2a_sbld_pcontrib_fold_key(
             sift_smonth_sort(&(*kr.excl).months);
             sift_sday_sort(&(*kr.excl).days);
         }
-        *ok_out = !out_pcw.is_null() && hi - lo >= 2;
-
-        Ok(())
+        Ok(!out_pcw.is_null() && hi - lo >= 2)
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_part_switch(
@@ -514,8 +510,10 @@ pub unsafe fn sift_refresh_all_parts_dirty(job: &crate::cube::abi::RustRefreshJo
             return true;
         }
         sift_f2a_phase_visit_pcontrib(12);
+        let parts_s = sift_pg_base::guard::opt_slice(parts, nparts as usize);
+        let part_ids_s = sift_pg_base::guard::opt_slice(part_ids, nparts as usize);
         for i in 0..(nparts as usize) {
-            let (pgen, pid) = ((*parts.add(i)).part_gen, *part_ids.add(i));
+            let (pgen, pid) = (parts_s[i].part_gen, part_ids_s[i]);
             let dirty = if pgen != 0 {
                 sift_u64_in_sorted(dirty_part_ids, ndirty_part_ids, pid)
             } else {
@@ -551,6 +549,7 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
         let n = l1_count as usize;
         let mut node_pids = vec![0u64; n];
         let mut dparts: Vec<u64> = Vec::with_capacity(n);
+        let dirty_node_s = sift_pg_base::guard::opt_slice(pr.dirty_node, (l1_count) as usize);
         for i in 0..l1_count {
             let mut nd = SiftScopeL1NodeC::default();
             sift_f2a_scope_node_at(old, l1_first + i, &mut nd)?;
@@ -560,7 +559,7 @@ pub unsafe fn sift_rs_f2a_plan_drops_part_local(
                 return Ok(());
             }
             node_pids[i as usize] = pid;
-            let dn = *pr.dirty_node.add(i as usize);
+            let dn = dirty_node_s[i as usize];
             let dr = !pr.dirty_refs.is_null() && { *pr.dirty_refs.add(i as usize) != 0 };
             if dn || dr {
                 dparts.push(pid);

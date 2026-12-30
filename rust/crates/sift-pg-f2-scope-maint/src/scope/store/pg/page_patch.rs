@@ -113,9 +113,8 @@ unsafe fn open_patch_page(
         *x_n += 1;
         *wk_out = ra_p2.cast();
         *orig_out = ra_p3.cast();
-        if crate::scope::store::pg::reads::sift_f2s_pg_test_dsm_fail(
-            c"scope_flip".as_ptr().cast_mut().cast(),
-        ) != 0
+        if crate::scope::store::pg::reads::sift_f2s_pg_test_dsm_fail(c"scope_flip".as_ptr().cast())
+            != 0
         {
             return sift_pg_base::guard::call_host(|err| {
                 crate::scope::store::pg::access::sift_f2s_pg_error_flip_page(err)
@@ -139,7 +138,7 @@ unsafe fn checked_patch_page(
         storage::sift_f2s_pg_page_expect(
             rel.cast(),
             orig.cast(),
-            part.cast_mut().cast(),
+            part.cast(),
             u64::from(blk),
             ptype,
             err,
@@ -156,12 +155,10 @@ unsafe fn patch_range(
     data: *const u8,
     len: u64,
     zt: u64,
-    delta_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u32, sift_host::SiftError> {
     let tot = len + zt;
     if tot == 0 {
-        *delta_out = 0;
-        return Ok(());
+        return Ok(0);
     }
     let mut off = soff;
     let mut done = 0u64;
@@ -173,12 +170,7 @@ unsafe fn patch_range(
         let page_idx = (off / PAGE_PAYLOAD_U64) as u32;
         let mut ba: u64 = 0;
         sift_pg_base::guard::call_host(|err| unsafe {
-            storage::sift_f2s_pg_part_page_block(
-                part.cast_mut().cast(),
-                u64::from(page_idx),
-                &raw mut ba,
-                err,
-            )
+            storage::sift_f2s_pg_part_page_block(part.cast(), u64::from(page_idx), &raw mut ba, err)
         })?;
         let blk = ba as u32;
         let (orig, wk) = unsafe { checked_patch_page(x, x_n, rel, part, blk, DATA_PAGE_TYPE) }?;
@@ -189,7 +181,8 @@ unsafe fn patch_range(
                 "Block {blk}: in-place scope patch [{ip}, {}) exceeds used {used}.\0",
                 ip + tk
             );
-            return unsafe { sift_pg_seg_corrupt(rel, (*part).hdr.part_gen, msg.as_ptr().cast()) };
+            return unsafe { sift_pg_seg_corrupt(rel, (*part).hdr.part_gen, msg.as_ptr().cast()) }
+                .map(|()| 0);
         }
         let (gw_p1, _) = unsafe { page_get_data(wk.cast()) };
         let dst = unsafe { gw_p1.cast::<u8>().add(ip as usize) };
@@ -213,8 +206,7 @@ unsafe fn patch_range(
         off += tk;
         done += tk;
     }
-    *delta_out = (oc ^ !0u32) ^ (nc ^ !0u32);
-    Ok(())
+    Ok((oc ^ !0u32) ^ (nc ^ !0u32))
 }
 pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
     rel: *mut HostRel,
@@ -238,9 +230,7 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
         })?;
         let mut cd = 0u32;
         if !inl {
-            let mut d1 = 0u32;
-            let mut d2 = 0u32;
-            unsafe {
+            let d1 = unsafe {
                 patch_range(
                     x,
                     &mut x_n,
@@ -250,8 +240,9 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
                     cth.cast::<u8>(),
                     size_of::<CScopeChunkTreeHdr>() as u64,
                     0,
-                    &mut d1,
-                )?;
+                )?
+            };
+            let d2 = unsafe {
                 patch_range(
                     x,
                     &mut x_n,
@@ -261,9 +252,8 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
                     nd.cast::<u8>(),
                     u64::from(nl),
                     hsp - u64::from(nl),
-                    &mut d2,
-                )?;
-            }
+                )?
+            };
             cd = sift_rs_f2b_crc32c_shift_zeros(
                 d1,
                 sec.len - size_of::<CScopeChunkTreeHdr>() as u64,
@@ -272,7 +262,10 @@ pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
                 sec.len - (u64::from(r.hdr.hot_hdr_off) + hsp),
             );
         }
-        let (hblk, pgen) = unsafe { ((*pt).header_blk, (*pt).hdr.part_gen) };
+        let (hblk, pgen) = unsafe {
+            let pt = &*pt;
+            (pt.header_blk, pt.hdr.part_gen)
+        };
         let (orig, hp) =
             unsafe { checked_patch_page(x, &mut x_n, rel, pt, hblk, SIFT_PT_PARTHDR) }?;
         let mut suma_u1: u64 = 0;
@@ -594,7 +587,7 @@ pub(crate) unsafe fn sift_pg_fileset_init_files(
         sift_pg_base::guard::call_host(|err| unsafe {
             crate::scope::store::pg::access::sift_f2s_pg_file_set_create(
                 fs,
-                nm.cast_mut().cast(),
+                nm.cast(),
                 &raw mut fa_i0,
                 err,
             )
@@ -617,7 +610,7 @@ pub(crate) unsafe fn sift_pg_fileset_open_files(
         sift_pg_base::guard::call_host(|err| unsafe {
             crate::scope::store::pg::access::sift_f2s_pg_file_set_open(
                 fs.cast(),
-                nm.cast_mut().cast(),
+                nm.cast(),
                 &raw mut fa_i0,
                 err,
             )

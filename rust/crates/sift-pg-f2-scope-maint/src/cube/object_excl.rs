@@ -396,12 +396,13 @@ pub unsafe fn sift_rs_f2a_scope_excl_months(
         let nm = usize::from(ek.nmonths);
         let out = palloc(nm * size_of::<i32>(), false).cast::<i32>();
         let mc_sz = size_of::<SiftScopeExclMonthCellC>() as u64;
+        let out_s = sift_pg_base::guard::opt_slice_mut(out, nm);
         for i in 0..nm {
             let mc: SiftScopeExclMonthCellC = crate::f2::cube::read_pod(
                 excl_sec,
                 ft.months_off + (u64::from(ek.month_dir_off) + i as u64) * mc_sz,
             )?;
-            *out.add(i) = mc.month_id;
+            out_s[i] = mc.month_id;
         }
         *months = out;
         *n_out = u32::from(ek.nmonths);

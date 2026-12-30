@@ -127,12 +127,7 @@ pub(super) fn call_ops_validate(
     base: *const CDerivedBase,
     creating: bool,
 ) -> Result<bool, SiftError> {
-    let a = sift_pdl_pg_validate(
-        ops.cast_mut().cast(),
-        index.cast(),
-        base.cast_mut().cast(),
-        u64::from(creating),
-    )?;
+    let a = sift_pdl_pg_validate(ops.cast(), index.cast(), base.cast(), u64::from(creating))?;
     Ok(a != 0)
 }
 pub(crate) fn call_ops_prepare(
@@ -143,10 +138,10 @@ pub(crate) fn call_ops_prepare(
     creating: bool,
 ) -> Result<*mut c_void, SiftError> {
     let a = sift_pdl_pg_prepare(
-        ops.cast_mut().cast(),
+        ops.cast(),
         heap.cast(),
         index.cast(),
-        base.cast_mut().cast(),
+        base.cast(),
         u64::from(creating),
     )?;
     Ok(a)
@@ -157,12 +152,7 @@ pub(crate) fn call_ops_base_error(
     index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
 ) -> Result<*const c_char, SiftError> {
-    let a = sift_pdl_pg_base_error(
-        ops.cast_mut().cast(),
-        heap.cast(),
-        index.cast(),
-        base.cast_mut().cast(),
-    )?;
+    let a = sift_pdl_pg_base_error(ops.cast(), heap.cast(), index.cast(), base.cast())?;
     Ok(a.cast())
 }
 pub(crate) fn call_ops_covers(
@@ -170,7 +160,7 @@ pub(crate) fn call_ops_covers(
     index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
 ) -> Result<bool, SiftError> {
-    let a = sift_pdl_pg_covers(ops.cast_mut().cast(), index.cast(), base.cast_mut().cast())?;
+    let a = sift_pdl_pg_covers(ops.cast(), index.cast(), base.cast())?;
     Ok(a != 0)
 }
 pub(super) fn derived_validate_spec(
@@ -253,7 +243,7 @@ pub(super) fn derived_is_building(index: *mut sift_abi::HostRel) -> Result<bool,
             rel_name(index.cast())
         );
         let cm = CString::new(msg).unwrap_or_default();
-        sift_pdl_pg_subxact_warn_free(e, cm.as_ptr().cast_mut().cast())?;
+        sift_pdl_pg_subxact_warn_free(e, cm.as_ptr().cast())?;
         return Ok(false);
     }
     Ok(ctx.building)
@@ -278,7 +268,7 @@ pub(crate) fn derived_request_rs(index: *mut sift_abi::HostRel) -> Result<(), Si
         },
         ..CPdlRefreshPolicy::default()
     };
-    sift_pdl_pg_f2_queue_refresh_wake(index.cast(), (&raw const pol).cast_mut().cast(), 0)
+    sift_pdl_pg_f2_queue_refresh_wake(index.cast(), (&raw const pol).cast(), 0)
 }
 pub(crate) fn derived_request_delayed_rs(index: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     if derived_async_build_rs(index.cast()) && derived_is_building(index)? {
@@ -287,7 +277,7 @@ pub(crate) fn derived_request_delayed_rs(index: *mut sift_abi::HostRel) -> Resul
     if derived_refresh_mode_rs(index.cast()) == PDL_DERIVED_ASYNC {
         let mut pol = derived_policy_rs(index.cast(), 0, 0);
         pol.trigger = f64::MAX;
-        sift_pdl_pg_f2_queue_refresh(index.cast(), (&raw const pol).cast_mut().cast(), 0)?;
+        sift_pdl_pg_f2_queue_refresh(index.cast(), (&raw const pol).cast(), 0)?;
     }
     Ok(())
 }
@@ -303,7 +293,7 @@ pub(super) fn populate_index(
         sift_pdl_pg_progress_build(
             if conc { index.cast() } else { heap.cast() },
             index.cast(),
-            c"scan".as_ptr().cast_mut().cast(),
+            c"scan".as_ptr().cast(),
         )?;
     }
     unsafe {
@@ -385,7 +375,7 @@ pub(super) fn run_subxact_warn(
     if !a.is_null() {
         let msg = format!("derived index \"{}\" {what}", rel_name(index.cast()));
         let cm = CString::new(msg).unwrap_or_default();
-        sift_pdl_pg_subxact_warn_free(a, cm.as_ptr().cast_mut().cast())?;
+        sift_pdl_pg_subxact_warn_free(a, cm.as_ptr().cast())?;
         return Ok(true);
     }
     Ok(false)
@@ -427,7 +417,7 @@ pub(super) fn visit_derived_deps(
             u64::from(true),
         )?
     } else {
-        base
+        base.cast()
     };
     let il = sift_pdl_pg_relation_get_index_list(heap)?;
     let indexes = il;
@@ -523,7 +513,7 @@ pub(super) fn request_derived_index(
 
                 sift_pdl_pg_f2_queue_refresh(
                     index,
-                    (&raw const pol).cast_mut().cast(),
+                    (&raw const pol).cast(),
                     u64::from(rel_oid(base.cast())),
                 )?;
             } else if derived_async_build_rs(index.cast()) && derived_is_building(index.cast())? {

@@ -57,8 +57,7 @@ pub unsafe fn sift_rs_f2a_em_get(
             at = (at + 1) & (ar.ht_cap - 1);
         }
         if ar.n == ar.max_entries {
-            let mut collapsed = false;
-            sift_rs_f2a_em_collapse_parts(a, &mut collapsed)?;
+            let collapsed = sift_rs_f2a_em_collapse_parts(a)?;
             if collapsed {
                 k.part_id = 0;
                 return sift_rs_f2a_em_get(a, k, part_ok, slot_out);
@@ -81,8 +80,7 @@ pub unsafe fn sift_rs_f2a_em_get(
         if (ar.hll_adds & (EM_CHECK_STRIDE as u32 - 1)) == 0 {
             em_hll_union(ar);
             if em_too_sparse(ar) {
-                let mut collapsed = false;
-                sift_rs_f2a_em_collapse_parts(a, &mut collapsed)?;
+                let collapsed = sift_rs_f2a_em_collapse_parts(a)?;
                 if collapsed {
                     k.part_id = 0;
                     return sift_rs_f2a_em_get(a, k, part_ok, slot_out);
@@ -92,8 +90,7 @@ pub unsafe fn sift_rs_f2a_em_get(
             }
         }
         if part_ok && ar.n > 0 && em_mem_used(ar) + em_slot_width(ar) > ar.budget {
-            let mut opened = false;
-            sift_rs_f2a_em_part_open(a, &mut opened)?;
+            let opened = sift_rs_f2a_em_part_open(a)?;
             if opened {
                 return Ok(());
             }
@@ -127,8 +124,7 @@ pub unsafe fn sift_rs_f2a_em_get(
             cap = (cap as usize).min(max_by_b).max((ar.cap as usize).max(1)) as u32;
             if ar.n > 0 && (cap == ar.n || (cap as usize) * width + overhead > ar.budget) {
                 if part_ok {
-                    let mut opened = false;
-                    sift_rs_f2a_em_part_open(a, &mut opened)?;
+                    let opened = sift_rs_f2a_em_part_open(a)?;
                     if opened {
                         return Ok(());
                     }
@@ -426,8 +422,7 @@ pub unsafe fn sift_rs_f2a_em_finish(
         }
         em_hll_union(ar);
         if em_too_sparse(ar) {
-            let mut collapsed = false;
-            sift_rs_f2a_em_collapse_parts(a, &mut collapsed)?;
+            let collapsed = sift_rs_f2a_em_collapse_parts(a)?;
             if !collapsed {
                 sift_em_drop(a);
                 return Ok(());
@@ -449,8 +444,7 @@ pub unsafe fn sift_rs_f2a_em_finish(
             if raw_entries > u64::from(ar.max_entries)
                 || sift_em_hll_estimate(ar.hll.as_ptr()) > f64::from(ar.max_entries) * 0.85
             {
-                let mut collapsed = false;
-                sift_rs_f2a_em_collapse_parts(a, &mut collapsed)?;
+                let _collapsed = sift_rs_f2a_em_collapse_parts(a)?;
             }
         }
         while ar.nruns + u32::from(ar.n != 0) > ar.fan_in {

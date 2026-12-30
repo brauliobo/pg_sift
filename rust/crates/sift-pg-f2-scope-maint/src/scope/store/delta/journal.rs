@@ -136,12 +136,10 @@ pub(crate) fn sift_rs_f2b_dj_read_hdr(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
     out: &mut CScopeDeltaJournalHdr,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     let out_ref = &mut *out;
     let ok = read_dj_hdr_inner(rel, part, out_ref)?;
-    *ok_out = ok;
-    Ok(())
+    Ok(ok)
 }
 pub(crate) unsafe fn sift_rs_f2b_dj_open(
     rel: *mut HostRel,

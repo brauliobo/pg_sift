@@ -304,8 +304,7 @@ pub unsafe extern "C" fn sift_f2a_preagg_emit_cell(
                 if !key_takes_part(ctx, ord) {
                     continue;
                 }
-                let mut k = ptr::null_mut();
-                sift_f2a_sbld_preagg_key_acc(ctx.b, ord, &mut k)?;
+                let k = sift_f2a_sbld_preagg_key_acc(ctx.b, ord)?;
                 let (tk_idx, added) = if let Some(&idx) = ctx.touched_map.get(&ord) {
                     (idx, false)
                 } else {
@@ -323,8 +322,9 @@ pub unsafe extern "C" fn sift_f2a_preagg_emit_cell(
                     if kr.nrefs > 0 {
                         sift_rs_f2a_sbld_flush_l1(ctx.b, k, false)?;
                     }
+                    let ring_s = sift_pg_base::guard::opt_slice_mut(kr.ring, ctx.nrings as usize);
                     for q in 0..(ctx.nrings as usize) {
-                        sift_topk_invalidate(&mut *kr.ring.add(q));
+                        sift_topk_invalidate(&mut ring_s[q]);
                     }
                 }
                 sift_f2a_sbld_preagg_fold_key(ctx.b, k, &gc, cr.member, !kr.members_unknown)?;
@@ -512,8 +512,7 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
                 sift_f2a_sbld_preagg_mpost_note(&mut *b, base_gidx + (g as u32), head)?;
             }
             for tk in &ctx.touched {
-                let mut k = ptr::null_mut();
-                sift_f2a_sbld_preagg_key_acc(b, tk.ord, &mut k)?;
+                let k = sift_f2a_sbld_preagg_key_acc(b, tk.ord)?;
                 let kr = &mut *k;
                 if !kr.members.is_null() && !kr.members_unknown && kr.nmembers > 0 {
                     let s = sift_pg_base::guard::opt_slice_mut(kr.members, kr.nmembers as usize);

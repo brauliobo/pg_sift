@@ -4,8 +4,7 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
     n: *const SiftScopeL1NodeC,
     q: *const SiftScopeQueryNeedsC,
     out: *mut SiftScopeCubeAccC,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (mr, nr, qr) = (&*m, &*n, &*q);
         let mut have = false;
@@ -18,7 +17,7 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
                     if have {
                         sift_scube_free(out);
                     }
-                    return st;
+                    return st.map(|()| false);
                 }
                 base + u64::from(nr.excl_off)
             } else {
@@ -37,7 +36,7 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
                     if have {
                         sift_scube_free(out);
                     }
-                    return st;
+                    return st.map(|()| false);
                 }
                 let mut ea = SiftScopeCubeAccC::default();
                 let mut em = SiftScopeMonthTableC::default();
@@ -56,7 +55,7 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
                     if have {
                         sift_scube_free(out);
                     }
-                    return st;
+                    return st.map(|()| false);
                 }
                 if ok {
                     let ex = if qr.month == SIFT_SCOPE_NO_MONTH {
@@ -82,13 +81,12 @@ pub unsafe fn sift_rs_f2a_scope_node_gross_cube(
                         if have {
                             sift_scube_free(out);
                         }
-                        return mst;
+                        return mst.map(|()| false);
                     }
                 }
             }
         }
-        *ok_out = have;
-        Ok(())
+        Ok(have)
     }
 }
 pub unsafe fn sift_rs_f2a_scope_key_gross_cube(
@@ -157,8 +155,7 @@ unsafe fn node_live(
     st_out: &mut SiftScopeDeltaStatsC,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let mut have = false;
-        sift_rs_f2a_scope_node_gross_cube(m, nd, q, out, &mut have)?;
+        let have = sift_rs_f2a_scope_node_gross_cube(m, nd, q, out)?;
         if !have {
             return Ok(false);
         }
@@ -262,8 +259,7 @@ unsafe fn sum_nodes(
             );
             let mut nc = SiftScopeCubeAccC::default();
             let got = if ncov == SIFT_COV_DIRECT {
-                let mut ok = false;
-                sift_rs_f2a_scope_node_gross_cube(m, &nd, q, &raw mut nc, &mut ok)?;
+                let ok = sift_rs_f2a_scope_node_gross_cube(m, &nd, q, &raw mut nc)?;
                 ok
             } else {
                 node_live(
@@ -308,8 +304,7 @@ unsafe fn gone_taken_out(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut gone = SiftScopeCubeAccC::default();
-        let mut what = 0u32;
-        sift_f2a_ent_gone_cube(e, r.scope_key, q.month, &raw mut gone, &mut what)?;
+        let what = sift_f2a_ent_gone_cube(e, r.scope_key, q.month, &raw mut gone)?;
         st_out.aborted = what == SIFT_GONE_ABORT;
         if what == SIFT_GONE_NONE as u32 {
             return Ok(true);
@@ -337,18 +332,16 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
     e: *const sift_abi::HostScopeEntity,
     out: *mut SiftScopeCubeAccC,
     st_out: *mut SiftScopeDeltaStatsC,
-    has_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (rr, qr, str_mut) = {
             *st_out = SiftScopeDeltaStatsC::default();
-            *has_out = false;
             (&*r, &*q, &mut *st_out)
         };
         let mut have = false;
         sift_rs_f2a_scope_key_gross_cube(m, r, q, out, &mut have)?;
         if !have {
-            return Ok(());
+            return Ok(false);
         }
         let (mut has_any_dirty, mut any_dirty) = (false, true);
         if let Err(e) = sift_f2a_ent_any_dirty(e, &mut has_any_dirty, &mut any_dirty) {
@@ -357,13 +350,11 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
         }
         if has_any_dirty && !any_dirty {
             str_mut.clean = true;
-            *has_out = (*out).row_count > 0;
-            return Ok(());
+            return Ok((*out).row_count > 0);
         }
         match gone_taken_out(m, rr, qr, e, out, str_mut) {
             Ok(true) => {
-                *has_out = (*out).row_count > 0;
-                return Ok(());
+                return Ok((*out).row_count > 0);
             }
             Ok(false) => {}
             Err(e) => {
@@ -373,7 +364,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
         }
         if str_mut.aborted {
             sift_scube_free(out);
-            return Ok(());
+            return Ok(false);
         }
         let mut nrefs = 0u32;
         if let Err(e) = sift_rs_f2a_scope_key_refs(m, &*r, ptr::null_mut(), &mut nrefs) {
@@ -515,7 +506,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_object_cube_live(
             }
             *out = sum;
         }
-        *has_out = (*out).row_count > 0;
-        Ok(())
+        Ok((*out).row_count > 0)
     }
 }

@@ -104,8 +104,9 @@ unsafe fn has_dict_distinct(
     dict_leaves: *const sift_abi::PgBitmapset,
 ) -> bool {
     unsafe {
-        for k in 0..((*pp).hdr.ncubes as usize) {
-            let cd = &(*pp).cube[k];
+        let pp = &*pp;
+        for k in 0..(pp.hdr.ncubes as usize) {
+            let cd = &pp.cube[k];
             for d in 0..(cd.ndistinct as usize) {
                 if bms_is_member(c_int::from(cd.dist_leaf[d]), dict_leaves.cast()) {
                     return true;
@@ -192,15 +193,18 @@ unsafe fn union_dictionary(
         let parts = host_alloc_bytes(n.max(1) * size_of::<*const c_void>(), false)
             .cast::<*const sift_pg_col::host::types::CSiftPart>();
         let codes = host_alloc_array::<*const u32>(n, true);
+        let parts_s = sift_pg_base::guard::opt_slice_mut(parts, n);
+        let inputs_s = sift_pg_base::guard::opt_slice(inputs, n);
         for p in 0..n {
-            *parts.add(p) = (*inputs.add(p)).part.cast();
+            parts_s[p] = inputs_s[p].part.cast();
         }
         if !sift_preagg_union_part_dicts(index, leaf, parts, n as c_int, image, out, codes) {
             return false;
         }
         if !(*out).is_null() {
+            let inputs_s = sift_pg_base::guard::opt_slice(inputs, n);
             for p in 0..n {
-                *(*inputs.add(p)).codes.add(leaf as usize) = *codes.add(p);
+                *inputs_s[p].codes.add(leaf as usize) = *codes.add(p);
             }
         }
         true
@@ -215,10 +219,11 @@ unsafe fn extend_dicts_with_corrs(
     corrs: *const CTransformPreaggCorrs,
 ) -> bool {
     unsafe {
+        let spec_ref = &*spec;
         if corrs.is_null() || (*corrs).ncorrs == 0 {
             return true;
         }
-        let ncols = (*spec).plan.ncols as usize;
+        let ncols = spec_ref.plan.ncols as usize;
         let mut ctx = CorrDictExtendCtx {
             spec,
             dicts,
@@ -227,7 +232,7 @@ unsafe fn extend_dicts_with_corrs(
             new_dicts: ptr::null_mut(),
         };
         let is_dict = host_alloc_array::<bool>(ncols, true);
-        for leaf in sift_pg_base::pg::ast::bms_iter((*spec).dict_leaves.cast()) {
+        for leaf in sift_pg_base::pg::ast::bms_iter(spec_ref.dict_leaves.cast()) {
             if (leaf as usize) < ncols {
                 *is_dict.add(leaf as usize) = true;
             }
@@ -238,9 +243,9 @@ unsafe fn extend_dicts_with_corrs(
                 opt_slice((*corrs).corrs.cast(), (*corrs).ncorrs as usize),
                 (*corrs).payload,
                 (*corrs).payload_bytes,
-                opt_slice(dicts.cast(), (*spec).plan.ncols.max(0) as usize),
-                opt_slice(is_dict, (*spec).plan.ncols.max(0) as usize),
-                (*spec).plan.ncols,
+                opt_slice(dicts.cast(), spec_ref.plan.ncols.max(0) as usize),
+                opt_slice(is_dict, spec_ref.plan.ncols.max(0) as usize),
+                spec_ref.plan.ncols,
                 |leaf, s| sift_pg_base::pg::pg_try_call(|| corr_intern_one(&mut ctx, leaf, s)),
             )?;
             Ok(())
@@ -257,32 +262,36 @@ unsafe fn extend_dicts_with_corrs(
         }
         for g_leaf in sift_pg_base::pg::ast::bms_iter(ctx.grown.cast()) {
             let ul = g_leaf as usize;
-            let old_d = *dicts.add(ul);
+            let old_d = &*(*dicts.add(ul));
             let new_d = *ctx.new_dicts.add(ul);
-            let remap = host_alloc_bytes(((*old_d).n.max(1) as usize) * size_of::<u32>(), false)
-                .cast::<u32>();
-            pg_global::result(|| sift_rs_preagg_build_dict_remap(&*old_d, &*new_d, remap, &mut ok));
+            let remap =
+                host_alloc_bytes((old_d.n.max(1) as usize) * size_of::<u32>(), false).cast::<u32>();
+            pg_global::result(|| {
+                ok = sift_rs_preagg_build_dict_remap(&*old_d, &*new_d, remap)?;
+                Ok(())
+            });
             if !ok {
                 return false;
             }
+            let inputs_s = sift_pg_base::guard::opt_slice(inputs, n);
             for i in 0..n {
-                let slot = (*inputs.add(i)).codes.add(ul);
+                let slot = inputs_s[i].codes.add(ul);
                 if (*slot).is_null() {
                     *slot = remap;
                 } else {
-                    let sd =
-                        sift_preagg_index_dictionary(index, (*inputs.add(i)).part.cast(), g_leaf);
+                    let sd = sift_preagg_index_dictionary(index, inputs_s[i].part.cast(), g_leaf);
                     if sd.is_null() {
                         return false;
                     }
+                    let sd = &*sd;
                     let composed =
-                        host_alloc_bytes(((*sd).n.max(1) as usize) * size_of::<u32>(), false)
+                        host_alloc_bytes((sd.n.max(1) as usize) * size_of::<u32>(), false)
                             .cast::<u32>();
                     pg_global::result(|| {
                         sift_rs_preagg_compose_dict_remap(
-                            opt_slice(*slot, (*sd).n as usize),
-                            opt_slice(remap, (*old_d).n as usize),
-                            opt_slice_mut(composed, (*sd).n as usize),
+                            opt_slice(*slot, sd.n as usize),
+                            opt_slice(remap, old_d.n as usize),
+                            opt_slice_mut(composed, sd.n as usize),
                             &mut ok,
                         )
                     });
@@ -316,26 +325,28 @@ pub(super) unsafe fn merge_opened_parts(
     runs: *mut c_void,
 ) -> bool {
     unsafe {
-        let (nu, ncols) = (n as usize, (*spec).plan.ncols as usize);
+        let spec_ref = &*spec;
+        let out = &mut *out;
+        let (nu, ncols) = (n as usize, spec_ref.plan.ncols as usize);
         let inputs = host_alloc_array::<PreaggMergeInput>(nu, false);
         let parts = host_alloc_array::<CPreaggMergePart>(nu, false);
         let dicts = host_alloc_array::<*mut SiftDictEnc>(ncols, true);
         let dictionaries = SiftPreaggMergeDictsC {
             base: dicts.cast(),
             derived: ptr::null(),
-            ncols: (*spec).plan.ncols,
+            ncols: spec_ref.plan.ncols,
             nderived: 0,
         };
         let mut sec = [CSecInput::default(); 3];
         sec[0].tag = sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16;
-        let mode = if (*spec).granularity == SIFT_PREAGG_GRANULE as i32 {
+        let mode = if spec_ref.granularity == SIFT_PREAGG_GRANULE as i32 {
             SIFT_PREAGG_GRANULE
         } else {
             SIFT_PREAGG_PART
         };
         let mut pin = CPartIn::default();
         pin.part_id = SIFT_DERIVED_PART_ID;
-        pin.level = u16::from((*out).part.level.max(1));
+        pin.level = u16::from(out.part.level.max(1));
         pin.ncols = ncols as u16;
         pin.sections = sec.as_ptr();
         pin.nsections = 1;
@@ -346,16 +357,18 @@ pub(super) unsafe fn merge_opened_parts(
                 sift_merge_width = n as u64;
             }
         }
+        let src_parts_s = sift_pg_base::guard::opt_slice(src_parts, nu);
+        let src_nrows_s = sift_pg_base::guard::opt_slice(src_nrows, nu);
         for i in 0..nu {
             let codes = host_alloc_array::<*const u32>(ncols, true);
             inputs.add(i).write(PreaggMergeInput {
-                part: (*src_parts.add(i)).cast(),
+                part: src_parts_s[i].cast(),
                 codes,
                 derived_codes: [ptr::null(); 2],
             });
             parts.add(i).write(CPreaggMergePart {
                 rel: index,
-                part: sift_preagg_part_open(index, (*src_parts.add(i)).cast_mut()),
+                part: sift_preagg_part_open(index, src_parts_s[i].cast_mut()),
                 cube: 0,
                 first_gran: 0,
                 ngrans: 0,
@@ -363,15 +376,15 @@ pub(super) unsafe fn merge_opened_parts(
                 remap: Some(merge_remap_code),
                 remap_arg: inputs.add(i).cast(),
             });
-            pin.nrows += *src_nrows.add(i);
+            pin.nrows += src_nrows_s[i];
         }
-        for leaf in sift_pg_base::pg::ast::bms_iter((*spec).dict_leaves.cast()) {
+        for leaf in sift_pg_base::pg::ast::bms_iter(spec_ref.dict_leaves.cast()) {
             let ul = leaf as usize;
             if base_dict_ref {
                 if base.is_null()
                     || base_part.is_null()
                     || lin.is_null()
-                    || bms_is_member(leaf, (*spec).image_leaves.cast())
+                    || bms_is_member(leaf, spec_ref.image_leaves.cast())
                 {
                     return false;
                 }
@@ -391,7 +404,7 @@ pub(super) unsafe fn merge_opened_parts(
                 leaf,
                 inputs,
                 nu,
-                bms_is_member(leaf, (*spec).image_leaves.cast()),
+                bms_is_member(leaf, spec_ref.image_leaves.cast()),
                 dicts.add(ul),
             ) {
                 return false;
@@ -426,7 +439,7 @@ pub(super) unsafe fn merge_opened_parts(
                 sec[0].data.cast(),
                 sec[0].len,
                 dictionaries.base,
-                (*spec).plan.ncols,
+                spec_ref.plan.ncols,
                 pin.ngranules,
                 false,
                 corrs.cast(),
@@ -442,11 +455,12 @@ pub(super) unsafe fn merge_opened_parts(
         }
         if !rollup_tags.is_null() {
             let rparts = host_alloc_array::<CPreaggMergePart>(nu, false);
+            let rollup_tags_s = sift_pg_base::guard::opt_slice(rollup_tags, nu);
             for i in 0..nu {
                 let p = sift_preagg_part_open_section(
                     index,
                     (*inputs.add(i)).part.cast_mut().cast(),
-                    *rollup_tags.add(i),
+                    rollup_tags_s[i],
                 );
                 if p.is_null() {
                     return false;
@@ -483,7 +497,7 @@ pub(super) unsafe fn merge_opened_parts(
                     rdata,
                     rlen,
                     dictionaries.base,
-                    (*spec).plan.ncols,
+                    spec_ref.plan.ncols,
                     rng,
                     true,
                     corrs.cast(),
@@ -505,19 +519,20 @@ pub(super) unsafe fn merge_opened_parts(
                 ..CSecInput::default()
             };
             pin.nsections += 1;
-            (*out).link.flags |= SIFT_DERIVED_PART_PARTIALS;
+            out.link.flags |= SIFT_DERIVED_PART_PARTIALS;
             if (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS {
                 pin.ngranules =
                     core::ptr::read_unaligned(&raw const (*rdata.cast::<PreaggSecHdr>()).ngranules);
             }
         }
         if (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS {
-            (*out).link.flags |= SIFT_DERIVED_BATCH_DV;
+            out.link.flags |= SIFT_DERIVED_BATCH_DV;
         }
         if base_dict_ref {
-            (*out).link.flags |= SIFT_DERIVED_BASE_DICT_REF;
+            out.link.flags |= SIFT_DERIVED_BASE_DICT_REF;
         } else {
-            let dictsec = sift_dicts_section(dictionaries.base, (*spec).plan.ncols, 0, ptr::null());
+            let dictsec =
+                sift_dicts_section(dictionaries.base, spec_ref.plan.ncols, 0, ptr::null());
             if dictsec.len > 0 {
                 let didx = pin.nsections as usize;
                 sec[didx] = CSecInput {
@@ -539,16 +554,16 @@ pub(super) unsafe fn merge_opened_parts(
         }
         let pgen = sift_manifest_new_gen(index, 1);
         pin.part_gen = pgen;
-        (*out).link.derived_gen = pgen;
+        out.link.derived_gen = pgen;
         (*(&raw mut pin._pad3).cast::<bool>()) = true;
-        (*out).part = sift_part_write(index, &pin);
+        out.part = sift_part_write(index, &pin);
         #[cfg(feature = "testing")]
         {
-            sift_preagg_refresh_stats.payload_bytes_written += (*out).part.nbytes as i64;
+            sift_preagg_refresh_stats.payload_bytes_written += out.part.nbytes as i64;
         }
         sift_uncommitted_guard_track_part(
             derived_build_guard_ptr(build),
-            &(*out).part,
+            &out.part,
             SIFT_DERIVED_PART_ID,
         );
         true

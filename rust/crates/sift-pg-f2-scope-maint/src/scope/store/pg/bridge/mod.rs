@@ -437,15 +437,16 @@ pub(crate) unsafe fn sift_pg_over_live_cube_store(
 pub(crate) unsafe fn sift_pg_over_rowset_new_room(
     p: *mut crate::scope::store::structs::CScopeParts,
     total: u32,
-    rowset_out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*mut c_void, sift_host::SiftError> {
+    let mut rowset = core::ptr::null_mut();
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
             let a = crate::scope::store::over::rt::sift_f2s_rowset_new(p, false);
             crate::scope::store::over::rt::sift_f2s_rowset_room(a, total);
-            *rowset_out = a.cast();
+            rowset = a.cast();
         })
-    }
+    }?;
+    Ok(rowset)
 }
 pub(crate) unsafe fn sift_pg_over_rowset_append_rows<R>(
     rowset: *mut c_void,
@@ -458,9 +459,10 @@ pub(crate) unsafe fn sift_pg_over_rowset_append_rows<R>(
             crate::scope::store::over::rt::sift_f2s_rowset_room(rowset.cast(), n);
         })?;
         let rr = &*r.cast::<CScopeRowsFull>();
+        let rows_s = sift_pg_base::guard::opt_slice(rows, n as usize);
         for i in 0..n as usize {
             if rr.excluded.is_null() || *rr.excluded.add(i) == 0 {
-                let row_id = *rows.add(i);
+                let row_id = rows_s[i];
                 crate::scope::store::pg::pg_try_copy(|| {
                     crate::scope::store::over::rt::sift_f2s_rowset_append(
                         rowset.cast(),

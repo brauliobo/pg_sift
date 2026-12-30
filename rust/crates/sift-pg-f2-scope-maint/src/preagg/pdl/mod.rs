@@ -81,16 +81,14 @@ pub(crate) fn ereport_pg(
     hint: Option<&str>,
 ) -> Result<(), SiftError> {
     let cm = sift_pg_base::cstr::cstring_lossy(msg);
-    let opt_ptr = |opt: Option<&str>| -> (Option<CString>, *mut c_void) {
+    let opt_ptr = |opt: Option<&str>| -> (Option<CString>, *const c_char) {
         let cs = opt.and_then(|s| CString::new(s).ok());
-        let p = cs
-            .as_ref()
-            .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
+        let p = cs.as_ref().map_or(ptr::null(), |s| s.as_ptr());
         (cs, p)
     };
     let (_cd, p1) = opt_ptr(detail);
     let (_ch, p2) = opt_ptr(hint);
-    sift_pdl_pg_ereport(elevel, cm.as_ptr().cast_mut().cast(), p1, p2, code)
+    sift_pdl_pg_ereport(elevel, cm.as_ptr(), p1, p2, code)
 }
 #[inline]
 pub(crate) fn ereport_err(
@@ -149,8 +147,8 @@ pub(crate) fn raw_col_name_node(node: *const sift_abi::PgNode) -> *const c_char 
         return ptr::null();
     }
     let f0 = list_nth_ptr(fields.cast(), 0);
-    if sift_pdl_node_tag(f0) == 19 {
-        sift_pdl_string(f0)
+    if sift_pdl_node_tag(f0.cast()) == 19 {
+        sift_pdl_string(f0.cast())
     } else {
         ptr::null()
     }
@@ -195,7 +193,7 @@ pub(crate) fn palloc_pg(bytes: usize, zero: bool) -> Result<*mut c_void, SiftErr
 #[inline]
 pub(crate) fn pstrdup_str(s: &str) -> Result<*mut c_char, SiftError> {
     let cs = CString::new(s).unwrap_or_default();
-    sift_pdl_pg_pstrdup(cs.as_ptr().cast_mut().cast())
+    sift_pdl_pg_pstrdup(cs.as_ptr().cast())
 }
 pub unsafe extern "C" fn sift_rs_pdl_subxact_cb(arg: *mut c_void) {
     let kind = unsafe { ptr::read_unaligned(arg.cast::<i32>()) };

@@ -106,7 +106,10 @@ pub(crate) unsafe fn sift_f2s_dims_finalize(
 ) -> bool {
     let mut ret_val = false;
     unsafe {
-        pg_global::result(|| sift_rs_f2b_dims_finalize(raw, nraw, cfg, spec, plan, &mut ret_val));
+        pg_global::result(|| {
+            ret_val = sift_rs_f2b_dims_finalize(raw, nraw, cfg, spec, plan)?;
+            Ok(())
+        });
     }
     ret_val
 }

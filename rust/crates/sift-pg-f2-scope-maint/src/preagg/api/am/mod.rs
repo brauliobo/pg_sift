@@ -107,17 +107,19 @@ pub unsafe extern "C" fn sift_preagg_reuse_part(
     }
     let mut reusable = false;
     unsafe {
-        let part = &(*source).part;
+        let old = &*old;
+        let source = &*source;
+        let part = &source.part;
         pg_global::result(|| {
             sift_rs_preagg_record_reusable(
-                (*old).link.flags,
-                (*old).link.src_dv_gen,
-                (*old).link.src_ndead,
+                old.link.flags,
+                old.link.src_dv_gen,
+                old.link.src_ndead,
                 part.dv_blk != INVALID_BLOCK_NUMBER,
                 (part.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0,
                 part.dv_gen,
                 part.ndead as u32,
-                (*source).patched,
+                source.patched,
                 sift_preagg_index_granularity(index) == SIFT_PREAGG_GLOBAL,
                 &mut reusable,
             )
@@ -135,6 +137,7 @@ pub unsafe extern "C" fn sift_preagg_packed_dv(
     dir: *const CSiftGranuleDesc,
 ) -> *mut sift_abi::handles::SiftDv {
     unsafe {
+        let record = &*record;
         let mut len = 0u64;
         let hdr = sift_part_read_section(
             index,
@@ -145,10 +148,10 @@ pub unsafe extern "C" fn sift_preagg_packed_dv(
         let mut verdict: c_int = 0;
         pg_global::result(|| {
             sift_rs_preagg_packed_dv_check(
-                (*record).link.flags,
-                (*record).link.src_gen,
-                (*record).link.src_dv_gen,
-                (*record).link.src_ndead,
+                record.link.flags,
+                record.link.src_gen,
+                record.link.src_dv_gen,
+                record.link.src_ndead,
                 record_is_slice(&*record),
                 hdr.cast(),
                 len,
@@ -218,11 +221,11 @@ pub(crate) unsafe fn sift_preagg_dv_slice(
                 k += 1;
             }
         }
-        let dst = out;
+        let dst = &mut *out;
         *dst = *cdv;
-        (*dst).ngranules = ng;
-        (*dst).ndirty = ndirty as c_int;
-        (*dst).gran = grans;
+        dst.ngranules = ng;
+        dst.ndirty = ndirty as c_int;
+        dst.gran = grans;
         *grans_out = grans.cast();
         true
     }
@@ -253,15 +256,16 @@ unsafe fn read_list_hdr(
             hdr.cast(),
         );
         let mut where_str: *mut c_char = ptr::null_mut();
-        if (*hdr).where_str_len > 0 {
-            let wlen = (*hdr).where_str_len as usize;
+        let hdr = &*hdr;
+        if hdr.where_str_len > 0 {
+            let wlen = hdr.where_str_len as usize;
             where_str = host_alloc_bytes(wlen + 1, false).cast::<c_char>();
             sift_part_read_section_bytes(
                 index,
                 part,
                 sec,
-                u64::from((*hdr).where_str_off),
-                u64::from((*hdr).where_str_len),
+                u64::from(hdr.where_str_off),
+                u64::from(hdr.where_str_len),
                 where_str.cast(),
             );
             *where_str.add(wlen) = 0;
@@ -313,16 +317,17 @@ pub(crate) unsafe fn sift_preagg_certified_lookup_current(
         let where_str = read_list_hdr(index, &first.part, &mut hdr, ptr::null_mut());
         hdr.flags &= !SIFT_DERIVED_LIST_BYPASS_ONLY;
         let mut lookup = <SiftDerivedListPart as sift_pg_base::zero::FromZeros>::new_zeroed();
+        let ledger_ref = &*ledger;
         sift_host_preagg_stamp_part(
             (&raw const hdr).cast(),
             index,
             where_str,
-            &(*ledger).certified_lookup[0],
-            &(*ledger).certified_lookup[1],
+            &ledger_ref.certified_lookup[0],
+            &ledger_ref.certified_lookup[1],
             &mut lookup,
         );
-        if !(*ledger).verdict.is_null() {
-            current = sift_derived_list_stamps_current((*ledger).verdict, &lookup, snap);
+        if !ledger_ref.verdict.is_null() {
+            current = sift_derived_list_stamps_current(ledger_ref.verdict, &lookup, snap);
         } else {
             if !sift_host_preagg_is_parallel_worker() {
                 sift_f2_journal_flush();
@@ -334,7 +339,7 @@ pub(crate) unsafe fn sift_preagg_certified_lookup_current(
         }
         drop(_mcxt);
         MemoryContextDelete(cx.cast());
-        sift_host_preagg_verdict_cert_set((*ledger).verdict.cast(), snap, current);
+        sift_host_preagg_verdict_cert_set(ledger_ref.verdict.cast(), snap, current);
         current
     }
 }
@@ -346,6 +351,7 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_IN_SOURCE_CURRENT);
     unsafe {
+        let old = &*old;
         if !sift_host_preagg_index_has_lookup(index) {
             return true;
         }
@@ -353,13 +359,13 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
         if snap.is_null() {
             return false;
         }
-        if (*old).link.derived_gen == 0 {
+        if old.link.derived_gen == 0 {
             let cbase = base.cast::<crate::preagg::api::abi::CDerivedBase>();
             let table_global = !cbase.is_null()
                 && !(*cbase).store.is_null()
                 && (*(*(*cbase).store).host).host_kind == 1
                 && sift_preagg_index_granularity(index) == 2;
-            return ((*old).link.flags & SIFT_DERIVED_SRC_PATCHED) != 0 && table_global;
+            return (old.link.flags & SIFT_DERIVED_SRC_PATCHED) != 0 && table_global;
         }
         let mut cert_stamps = [SiftConnStamp::default(); 2];
         let v_cert = !verdict.is_null()
@@ -376,7 +382,7 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let mut hdr = <CDerivedListHdr as sift_pg_base::zero::FromZeros>::new_zeroed();
         let mut part = ptr::null_mut();
-        let where_str = read_list_hdr(index, &(*old).part, &mut hdr, &mut part);
+        let where_str = read_list_hdr(index, &old.part, &mut hdr, &mut part);
         let mut lookup = <SiftDerivedListPart as sift_pg_base::zero::FromZeros>::new_zeroed();
         if v_cert {
             let mut cert_hdr = hdr;
@@ -404,16 +410,15 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
                 current = sift_derived_list_stamps_current(verdict.cast(), &lookup, snap);
             }
         } else {
-            let has_stamps = ((*old).link.flags
-                & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS))
-                != 0;
+            let has_stamps =
+                (old.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS)) != 0;
             let es = if has_stamps {
-                &raw const (*old).lookup_stamp[0]
+                &raw const old.lookup_stamp[0]
             } else {
                 ptr::null()
             };
             let ls = if has_stamps {
-                &raw const (*old).lookup_stamp[1]
+                &raw const old.lookup_stamp[1]
             } else {
                 ptr::null()
             };

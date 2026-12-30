@@ -106,10 +106,11 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
             let mut offset = [0i32; GRANULE_DIR_LEVELS];
             let mut levels: c_int = 0;
             let mut npages: c_int = 0;
+            let previous_ref = &*previous;
             derived_tree_shape_levels(
                 V4_BRANCH_CAP as i32,
                 GRANULE_DIR_LEVELS as c_int,
-                (*previous).nleaves,
+                previous_ref.nleaves,
                 count.as_mut_ptr(),
                 offset.as_mut_ptr(),
                 &mut levels,
@@ -124,7 +125,7 @@ pub(crate) unsafe fn sift_derived_v4_dir_write(
                 .cast::<DerivedBranchEntry>();
                 sift_derived_v4_read_root_branches(
                     index,
-                    (*previous).root_blk,
+                    previous_ref.root_blk,
                     0,
                     root_branches,
                     nroot,
@@ -182,9 +183,10 @@ pub unsafe extern "C" fn sift_derived_quarantine_guard(
 }
 pub unsafe extern "C" fn sift_derived_predicate_end(p: *mut SiftDerivedPredicateC) {
     unsafe {
-        if !(*p).estate.is_null() {
-            ExecDropSingleTupleTableSlot((*p).slot.cast());
-            FreeExecutorState((*p).estate);
+        let p = &*p;
+        if !p.estate.is_null() {
+            ExecDropSingleTupleTableSlot(p.slot.cast());
+            FreeExecutorState(p.estate);
         }
     }
 }

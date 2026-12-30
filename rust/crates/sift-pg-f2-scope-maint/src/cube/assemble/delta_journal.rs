@@ -16,10 +16,11 @@ unsafe extern "C" fn dj_write_cb(arg: *mut u8, src: *const u8, len: u64) {
 #[inline]
 unsafe fn reset_delta_out(out: *mut StringInfoDataC) {
     unsafe {
-        (*out).len = 0;
-        (*out).cursor = 0;
-        if !(*out).data.is_null() {
-            *(*out).data = 0;
+        let out = &mut *out;
+        out.len = 0;
+        out.cursor = 0;
+        if !out.data.is_null() {
+            *out.data = 0;
         }
     }
 }
@@ -34,10 +35,8 @@ pub(super) unsafe fn refresh_try_delta_journal(
     track_pcontrib: bool,
     wide: bool,
     pool_inline: u64,
-    used_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        *used_out = false;
         let (oldr, freshr) = (&*old, &*fresh);
         let ov = MetaView::new(oldr).delta_overlay();
         let ov_nkeys = ov.map_or(0, |m| m.hdr.nkeys);
@@ -56,20 +55,20 @@ pub(super) unsafe fn refresh_try_delta_journal(
             || oldr.excl.len != 0
             || freshr.excl.len != 0
         {
-            return Ok(());
+            return Ok(false);
         }
         if oldr.delta_base_nbytes > 0
             && dj_should_compact(oldr.delta_journal_bytes, u64::from(oldr.delta_base_nbytes))
         {
-            return Ok(());
+            return Ok(false);
         }
         let plans = sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize);
         for (i, pl) in plans.iter().enumerate() {
             if pl.old.is_null() || pl.from_overlay || pl.old_ord >= oldr.hdr.nkeys {
-                return Ok(());
+                return Ok(false);
             }
             if i > 0 && pl.old_ord <= plans[i - 1].old_ord {
-                return Ok(());
+                return Ok(false);
             }
             if let Some(ov_meta) = ov {
                 let mut tmp_r = SiftScopeL2RootC::default();
@@ -83,7 +82,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
                     &mut found_p,
                 )?;
                 if !found_p.is_null() {
-                    return Ok(());
+                    return Ok(false);
                 }
             }
         }
@@ -228,7 +227,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
             sift_emit_stream_abort(dst);
             let _ = sift_rs_f2a_pcw_close(delta_pcw);
             reset_delta_out(sinfo.delta_out);
-            return res;
+            return res.map(|()| false);
         }
         let pcw_res = sift_rs_f2a_pcw_finish(
             delta_pcw,
@@ -250,10 +249,9 @@ pub(super) unsafe fn refresh_try_delta_journal(
         let raw_buf = dj_state.as_slice();
         if dj_state.exceeded() || out_keys == 0 || raw_buf.is_empty() {
             reset_delta_out(sinfo.delta_out);
-            return Ok(());
+            return Ok(false);
         }
         si_append(sinfo.delta_out.cast(), raw_buf)?;
-        *used_out = true;
-        Ok(())
+        Ok(true)
     }
 }

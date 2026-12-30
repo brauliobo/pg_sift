@@ -163,7 +163,6 @@ unsafe fn replace_rows_inner(
         }
         let mut gd: sift_abi::ffi::CSiftGranuleDesc = FromZeros::new_zeroed();
         let rec = super::slot_rt::sift_f2s_slot_granule_cols(p_ptr, s_ptr, g, want, &mut gd);
-        let mut rb = ptr::null_mut();
         let xmin = super::query_rt::sift_pg_vis_snap_xmin(p.snap);
         let mut vers: *mut [u32; 2] = ptr::null_mut();
         if !super::slot_abi::sift_pg_w5a_vis_granule_inserts_settled(&s.d, &gd, xmin) {
@@ -171,7 +170,7 @@ unsafe fn replace_rows_inner(
             super::slot_abi::sift_pg_w5a_part_read_vers(p.rel, s.part, gdir, g, &mut vers)?;
         }
         Phase::ReplaceRows.visit();
-        sift_pg_replace_patch_rb(p_ptr, s_ptr, gm, want, rows, n, rec, &gd, &mut rb)?;
+        let rb = sift_pg_replace_patch_rb(p_ptr, s_ptr, gm, want, rows, n, rec, &gd)?;
         if !crate::scope::store::over::delta_rt::sift_f2s_rows_exact(p_ptr, rb) {
             record_replace_fallback(
                 c"delta_unsupported_patch".as_ptr(),
@@ -188,8 +187,9 @@ unsafe fn replace_rows_inner(
             if !vers.is_null() {
                 let xc =
                     super::slot_abi::parts_field::<c_void>(p_ptr, super::slot_abi::OFF_PARTS_XC);
+                let rows_s = sift_pg_base::guard::opt_slice(rows, n as usize);
                 for i in 0..n as usize {
-                    let r = usize::from(*rows.add(i));
+                    let r = usize::from(rows_s[i]);
                     let rv = *vers.add(r);
                     ins_vec[i] =
                         super::slot_abi::sift_pg_w5a_vis_inserted_cached(xc.cast(), rv[0], rv[1]);
@@ -319,8 +319,7 @@ unsafe fn replacements_inner(
                 ptr::null()
             };
             let mut rdr = [0u64; 3];
-            let mut map = ptr::null();
-            sift_pg_replace_delta_open(p_ptr, k, part, &mut mt, rdr.as_mut_ptr().cast(), &mut map)?;
+            let map = sift_pg_replace_delta_open(p_ptr, k, part, &mut mt, rdr.as_mut_ptr().cast())?;
             if mt.peak_bytes > mt.budget || mt.admit_denied {
                 ok = false;
             } else if !map.is_null() {
@@ -373,8 +372,7 @@ unsafe fn replacements_inner(
                     })?;
                     s.replaced = rp.cast();
                     while ok {
-                        let mut gm = ptr::null();
-                        sift_pg_replace_delta_next(rdr.as_mut_ptr().cast(), &mut gm)?;
+                        let gm = sift_pg_replace_delta_next(rdr.as_mut_ptr().cast())?;
                         if gm.is_null() {
                             break;
                         }

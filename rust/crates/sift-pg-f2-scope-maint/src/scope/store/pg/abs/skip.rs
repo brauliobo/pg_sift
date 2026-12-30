@@ -15,12 +15,12 @@ pub(crate) unsafe fn sift_pg_mc_gran_spans(
     plan: *const sift_abi::handles::Plan,
     sp_buf: *mut c_void,
     items_out: &mut *const [u32; 2],
-    n_out: &mut i32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<i32, sift_host::SiftError> {
+    let mut nspans = 0;
     let mcxt = unsafe { sift_pg_base::pg::mcxt::mcxt_current() };
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
-            *n_out = crate::host::sift_f2_granule_spans(
+            nspans = crate::host::sift_f2_granule_spans(
                 rel,
                 part,
                 f.cast(),
@@ -31,7 +31,8 @@ pub(crate) unsafe fn sift_pg_mc_gran_spans(
             );
             *items_out = *(sp_buf.cast::<*const [u32; 2]>());
         })
-    }
+    }?;
+    Ok(nspans)
 }
 pub(crate) unsafe fn sift_pg_mc_skip_open(
     rel: *mut HostRel,
@@ -67,8 +68,8 @@ pub(crate) unsafe fn sift_pg_mc_skip_open(
             let mut da_u1: u64 = 0;
             sift_pg_base::guard::call_host(|err| {
                 crate::scope::store::pg::storage::sift_f2s_pg_dict_pred_prepare(
-                    (&raw const pr).cast_mut().cast(),
-                    dt.cast_mut().cast(),
+                    (&raw const pr).cast(),
+                    dt.cast(),
                     &raw mut da_p2,
                     &raw mut da_u1,
                     err,
@@ -122,8 +123,8 @@ pub(crate) unsafe fn sift_pg_mc_zone_verdict(
     mz: *const CSiftZone,
     nrows: u16,
     ps_cx: *mut HostMemCtx,
-    none_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
+    let mut none = false;
     let pr = CColPred {
         col: lf,
         op: COL_CMP_IN,
@@ -135,7 +136,7 @@ pub(crate) unsafe fn sift_pg_mc_zone_verdict(
         crate::scope::store::pg::pg_try_copy(|| {
             let mut ps: crate::shared::CSiftPredSet = sift_pg_base::zero::FromZeros::new_zeroed();
             ps.cx = ps_cx;
-            *none_out = matches!(
+            none = matches!(
                 crate::host::sift_f2_zone_verdict(
                     def.cast(),
                     (&raw const pr).cast(),
@@ -147,5 +148,6 @@ pub(crate) unsafe fn sift_pg_mc_zone_verdict(
                 crate::shared::ZoneVerdict::ZNone
             );
         })
-    }
+    }?;
+    Ok(none)
 }

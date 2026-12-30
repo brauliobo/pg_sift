@@ -497,8 +497,9 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
                     return false;
                 }
                 let slots = p.s.cast::<CScopeSlotFull>();
+                let slots_s = sift_pg_base::guard::opt_slice_mut(slots, p.n.max(0) as usize);
                 for i in 0..p.n.max(0) as usize {
-                    let slot = &mut *slots.add(i);
+                    let slot = &mut slots_s[i];
                     slot.dirty = slot.part_gen != 0
                         && (slot.d.dv_blk != INVALID_BLOCK_NUMBER || slot.unseen);
                     p.any_dirty |= slot.dirty;

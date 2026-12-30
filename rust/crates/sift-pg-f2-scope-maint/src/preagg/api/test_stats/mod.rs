@@ -202,10 +202,11 @@ unsafe fn accum_preagg_section(
         if sec.is_null() {
             return;
         }
+        let sec = &*sec;
         agg.parts += 1;
         agg.rows += (*part).hdr.nrows as i64;
-        agg.stored_bytes += (*sec).len as i64;
-        if ((*sec).flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED)) != 0 {
+        agg.stored_bytes += sec.len as i64;
+        if (sec.flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED)) != 0 {
             agg.compressed = true;
         }
         let Some((raw_ptr, raw_len, layout, hdr)) = read_preagg_section_raw(rel, part, tag) else {
@@ -458,11 +459,12 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
     out: &mut CTestPreaggRunOut,
 ) -> bool {
     unsafe {
+        let d_ref = &*d;
         let o = &mut *out;
         *o = CTestPreaggRunOut::default();
-        let p = sift_part_open(rel, (*d).header_blk, (*d).part_gen, part_id);
+        let p = sift_part_open(rel, d_ref.header_blk, d_ref.part_gen, part_id);
         let pp = sift_preagg_part_open(rel, p.cast());
-        let dv = if (*d).dv_blk != INVALID_BLOCK_NUMBER {
+        let dv = if d_ref.dv_blk != INVALID_BLOCK_NUMBER {
             sift_dv_read(rel, d, part_id, f2t_dir_rows(rel, p))
         } else {
             ptr::null_mut()
@@ -477,8 +479,9 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
         let v = sift_granule_open_part(rel, p, rec, gd.data_len, &gd);
         let mut k: c_int = -1;
         if !pp.is_null() {
-            for c in 0..c_int::from((*pp).hdr.ncubes) {
-                if (*pp).cube[c as usize].ndims == 1 {
+            let pp = &*pp;
+            for c in 0..c_int::from(pp.hdr.ncubes) {
+                if pp.cube[c as usize].ndims == 1 {
                     k = c;
                     break;
                 }
@@ -487,6 +490,7 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
         if k < 0 || dg.is_null() {
             return false;
         }
+        let dg = &*dg;
         let mut gran = CPreaggGran::default();
         sift_preagg_gran_read(rel, pp, k, g, &mut gran);
         let reads = all_reads();
@@ -495,20 +499,21 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
             cd,
             &mut gran,
             (&raw const v),
-            (*dg).rows,
-            (*dg).ndead as u16,
+            dg.rows,
+            dg.ndead as u16,
             &reads,
         ) {
             o.fallback = true;
-            o.ndead = (*dg).ndead;
+            o.ndead = dg.ndead;
             o.nrows = c_int::from(gd.nrows);
             let cap = 1228u32.min((u32::from(gd.nrows) * 15) / 100);
-            o.delta_ok = c_int::from(((*dg).ndead as u32) <= cap);
+            o.delta_ok = c_int::from((dg.ndead as u32) <= cap);
             return true;
         }
         let dead = host_alloc_bytes(usize::from(gd.nrows).max(1), true).cast::<bool>();
-        for i in 0..((*dg).ndead as usize) {
-            *dead.add(usize::from(*(*dg).rows.add(i))) = true;
+        let rows_s = sift_pg_base::guard::opt_slice(dg.rows, dg.ndead as usize);
+        for i in 0..(dg.ndead as usize) {
+            *dead.add(usize::from(rows_s[i])) = true;
         }
         let csz = cd.cell_size();
         let mut cells: c_int = 0;
@@ -541,6 +546,7 @@ pub unsafe fn sift_rs_test_f2_tstride_verify(
             let mut m: c_int = 0;
             let st = sift_part_read_tstride(rel, part, g, &mut m);
             let mut ok = m == (cnt + SIFT_TSTRIDE_ROWS - 1) / SIFT_TSTRIDE_ROWS;
+            let st_s = sift_pg_base::guard::opt_slice(st, (m) as usize);
             for k in 0..m {
                 if !ok {
                     break;
@@ -549,7 +555,7 @@ pub unsafe fn sift_rs_test_f2_tstride_verify(
                     + i64::from(k) * i64::from(SIFT_TSTRIDE_ROWS);
                 let end = (first + i64::from(SIFT_TSTRIDE_ROWS))
                     .min(i64::from(g) * (SIFT_GRANULE_ROWS as i64) + i64::from(cnt));
-                let s = &*st.add(k as usize);
+                let s = &st_s[k as usize];
                 ok = s.time_min == first && s.time_max == end - 1;
             }
             if ok {
@@ -568,7 +574,8 @@ pub unsafe fn sift_rs_test_f2_part_digest_one(
     ngranules_out: &mut u32,
 ) -> u32 {
     unsafe {
-        let part = sift_part_open(rel, (*pd).header_blk, (*pd).part_gen, part_id);
+        let pd = &*pd;
+        let part = sift_part_open(rel, pd.header_blk, pd.part_gen, part_id);
         let mut dlen = 0u64;
         let dicts = sift_part_read_section(rel, part.cast(), SEC_DICTS, &mut dlen);
         let mut cap: usize = (dlen as usize).max(4096);
@@ -613,8 +620,9 @@ pub unsafe fn sift_rs_test_f2_order_scan(
     unsafe {
         let o = &mut *out;
         *o = COrderScanOut::default();
+        let parts_s = sift_pg_base::guard::opt_slice(parts, nparts as usize);
         for i in 0..(nparts as usize) {
-            let pd = &*parts.add(i);
+            let pd = &parts_s[i];
             let p = sift_part_open(rel, pd.header_blk, pd.part_gen, part_id);
             let (mut started, mut prev_null, mut have_val) = (false, false, false);
             let (mut null_run_done, mut part_first, mut part_broken) = (false, false, false);

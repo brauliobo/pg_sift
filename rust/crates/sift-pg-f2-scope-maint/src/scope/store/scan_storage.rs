@@ -91,8 +91,7 @@ pub(crate) use super::storage_rt::sift_f2b_hook_write_sections_run as sift_rs_f2
 pub(crate) unsafe fn sift_rs_f2b_expect_refs(
     rel: *mut HostRel,
     nscope: i32,
-    out: &mut *mut CSiftManifestScopeRef,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*mut CSiftManifestScopeRef, sift_host::SiftError> {
     unsafe {
         let mut old = ptr::null_mut();
         let n = {
@@ -103,8 +102,9 @@ pub(crate) unsafe fn sift_rs_f2b_expect_refs(
         let alloc_n = nscope.max(1) as usize;
         let cur = host_palloc(alloc_n * size_of::<CSiftManifestScopeRef>(), true)?
             as *mut CSiftManifestScopeRef;
+        let cur_s = sift_pg_base::guard::opt_slice_mut(cur, nscope.max(0) as usize);
         for s in 0..(nscope.max(0) as usize) {
-            (*cur.add(s)).scope_ord = s as u16;
+            cur_s[s].scope_ord = s as u16;
         }
         for &entry in sift_pg_base::guard::opt_slice(old, n.max(0) as usize) {
             if i32::from(entry.scope_ord) < nscope {
@@ -112,8 +112,7 @@ pub(crate) unsafe fn sift_rs_f2b_expect_refs(
             }
         }
         host_pfree(old as *mut u8);
-        *out = cur;
-        Ok(())
+        Ok(cur)
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_commit_scopes(
@@ -252,8 +251,7 @@ fn readiness_memo_eval(
 pub(crate) unsafe fn sift_rs_f2b_readiness_memo(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
-    status_out: &mut i32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<i32, sift_host::SiftError> {
     let (mut is_ser, mut is_mvcc, mut has_memo) = (false, false, false);
     let (mut epoch, mut inval) = (0u64, 0u64);
     let (mut bo, mut so, mut cid, mut scid) = (0u32, 0u32, 0u32, 0u32);
@@ -293,8 +291,7 @@ pub(crate) unsafe fn sift_rs_f2b_readiness_memo(
             scid,
         )?
     };
-    *status_out = status;
-    Ok(())
+    Ok(status)
 }
 pub(crate) unsafe fn sift_rs_f2b_derived_readiness(
     base: *mut sift_abi::HostRel,
@@ -302,8 +299,7 @@ pub(crate) unsafe fn sift_rs_f2b_derived_readiness(
     snap: *mut sift_abi::HostSnap,
     status_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    let mut base_status = SIFT_SCOPE_READY;
-    unsafe { sift_f2b_hook_base_readiness(base.cast(), snap.cast(), &mut base_status) }?;
+    let base_status = unsafe { sift_f2b_hook_base_readiness(base.cast(), snap.cast()) }?;
     let status = if base_status != SIFT_SCOPE_READY {
         base_status
     } else {

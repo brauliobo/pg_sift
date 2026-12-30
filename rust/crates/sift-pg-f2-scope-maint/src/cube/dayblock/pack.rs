@@ -9,20 +9,20 @@ pub(crate) fn day_entry_as_cube_direct(
     unsafe {
         let nm = usize::from(cshape.nmeas);
         let mut acc: SiftScopeCubeAccC = FromZeros::new_zeroed();
-        let p = &raw mut acc;
-        (*p).shape = cshape;
-        (*p).leaf = if nm > 0 {
+        let p = &mut acc;
+        p.shape = cshape;
+        p.leaf = if nm > 0 {
             days.meas.add((de.slot as usize) * nm)
         } else {
             ptr::null_mut()
         };
-        (*p).row_count = de.row_count;
-        (*p).has_time = de.has_time;
-        (*p).time_min = de.time_min;
-        (*p).time_max = de.time_max;
-        (*p).time_nn = u64::from(de.time_nn);
-        (*p).time_min_cnt = u64::from(de.time_min_cnt);
-        (*p).time_max_cnt = u64::from(de.time_max_cnt);
+        p.row_count = de.row_count;
+        p.has_time = de.has_time;
+        p.time_min = de.time_min;
+        p.time_max = de.time_max;
+        p.time_nn = u64::from(de.time_nn);
+        p.time_min_cnt = u64::from(de.time_min_cnt);
+        p.time_max_cnt = u64::from(de.time_max_cnt);
         acc
     }
 }
@@ -91,8 +91,9 @@ pub unsafe fn sift_rs_f2a_syear_from_months(
 pub unsafe fn sift_syear_free(y: *mut SiftScopeYearTableC) {
     unsafe {
         let yr = &mut *y;
-        for i in 0..yr.n {
-            sift_scube_free(ptr::addr_of_mut!((*yr.e.add(i as usize)).cube));
+        let e_s = sift_pg_base::guard::opt_slice_mut(yr.e, yr.n as usize);
+        for e in e_s {
+            sift_scube_free(ptr::addr_of_mut!(e.cube));
         }
         pfree(yr.e);
         *y = sift_pg_base::zero::FromZeros::new_zeroed();

@@ -48,8 +48,9 @@ unsafe fn member_write(m: &mut SiftMembershipsC) -> Result<(), sift_host::SiftEr
             member_file(m.cx, &mut m.file)?;
         }
         let mut buf = Vec::with_capacity(m.n as usize * 8);
+        let items_s = sift_pg_base::guard::opt_slice(m.items, m.n as usize);
         for i in 0..(m.n as usize) {
-            let val = membership_key(*m.items.add(i));
+            let val = membership_key(items_s[i]);
             buf.extend_from_slice(&val.to_ne_bytes());
         }
         if !buf.is_empty() {
@@ -72,8 +73,9 @@ pub unsafe fn sift_sbld_run_uid(mr: &mut SiftMembershipsC, member: i64) -> u32 {
             mr.mtab = palloc_in(mr.cx, 64 * size_of::<i64>(), false).cast();
         }
         let tab = mr.mtab.cast::<i64>();
+        let tab_s = sift_pg_base::guard::opt_slice(tab, mr.nuniq as usize);
         for i in 0..(mr.nuniq as usize) {
-            if *tab.add(i) == member {
+            if tab_s[i] == member {
                 return i as u32;
             }
         }

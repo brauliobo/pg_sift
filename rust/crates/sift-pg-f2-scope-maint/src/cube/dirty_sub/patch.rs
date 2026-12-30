@@ -208,6 +208,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
+        let out = &mut *out;
         *time_widened = false;
         *ok_out = false;
         let ndr = &*nd;
@@ -444,9 +445,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_patch_node(
         if members.is_null() {
             d.member_count = ndr.member_count;
         }
-        (*out).node = d;
-        (*out).block = new_blk.data.cast_const();
-        (*out).block_len = new_blk.len as u32;
+        out.node = d;
+        out.block = new_blk.data.cast_const();
+        out.block_len = new_blk.len as u32;
         *time_widened = day_widened;
         *ok_out = true;
         Ok(())

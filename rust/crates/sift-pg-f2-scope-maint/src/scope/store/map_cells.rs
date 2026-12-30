@@ -84,7 +84,7 @@ pub unsafe fn sift_rs_f2b_map_part_code(
         let (mut known, mut code) = (false, -1i32);
         sift_f2b_hook_map_part_code_get(s.cast(), slot, &mut known, &mut code);
         if !known {
-            sift_f2b_hook_map_part_dict_code(p, s.cast(), m, key_leaf, &mut code)?;
+            code = sift_f2b_hook_map_part_dict_code(p, s.cast(), m, key_leaf)?;
         }
         *code_out = code;
         Ok(())

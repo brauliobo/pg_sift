@@ -83,9 +83,12 @@ pub unsafe fn sift_pag_plan_derived(
         pl.exempt = (1u64 << pl.ncubes) - 1;
         let mut best: [(c_int, u8, u32); PAG_MAP_ROW_DIMS] = [(0, 0, 0); PAG_MAP_ROW_DIMS];
         if month >= 0 {
+            let row_card_s = sift_pg_base::guard::opt_slice(row_card, first.max(0) as usize);
+            let cols_s = sift_pg_base::guard::opt_slice(r.cols, first.max(0) as usize);
+            let dicts_s = sift_pg_base::guard::opt_slice(dicts, first.max(0) as usize);
             for c in 0..(first.max(0) as usize) {
                 let ci_i = c as i32;
-                let (rc, col) = (*row_card.add(c), &*r.cols.add(c));
+                let (rc, col) = (row_card_s[c], &cols_s[c]);
                 if ci_i == fk
                     || ci_i == month
                     || rc == 0
@@ -98,7 +101,7 @@ pub unsafe fn sift_pag_plan_derived(
                 let (card, kind) = if col.kind == SIFT_CELL_INT {
                     (u32::from(rc), SIFT_PDIM_INT64)
                 } else {
-                    let dp = *dicts.add(c);
+                    let dp = dicts_s[c];
                     if sift_pag_dict_codes_kept(col, dp.as_ref()) {
                         ((*dp).n, SIFT_PDIM_DICT32)
                     } else {
@@ -552,11 +555,12 @@ pub(crate) unsafe fn sift_pag_add_map_row_cubes(
                 let g1 = (*r.cols.add(el as usize)).group1;
                 let mut emitted = 0usize;
                 for pass in 0..2 {
+                    let cols_s = sift_pg_base::guard::opt_slice(r.cols, r.ncols.max(0) as usize);
                     for sec in 0..(r.ncols.max(0) as usize) {
                         if emitted >= 2 || (pl.ncubes as usize) >= SIFT_PREAGG_MAX_CUBES {
                             break;
                         }
-                        let sec_g1 = (*r.cols.add(sec)).group1;
+                        let sec_g1 = cols_s[sec].group1;
                         let sec_flags = elem_cube_flags(r, dicts, sec);
                         if sec as i32 == el || sec_g1 != g1 || sec_flags != SIFT_PCUBE_KIND {
                             continue;

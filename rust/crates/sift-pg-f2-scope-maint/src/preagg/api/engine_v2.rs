@@ -295,7 +295,10 @@ pub unsafe extern "C" fn sift_preagg_dist_read(
     pp: *const CPreaggPart,
     dref: *const crate::shared::SiftPreaggDistRef,
 ) -> *mut u8 {
-    unsafe { sift_preagg_dist_span_read(rel, pp, u64::from((*dref).off), u64::from((*dref).len)) }
+    unsafe {
+        let dref = &*dref;
+        sift_preagg_dist_span_read(rel, pp, u64::from(dref.off), u64::from(dref.len))
+    }
 }
 pub unsafe extern "C" fn sift_preagg_gran_dist_read(
     rel: *mut sift_abi::HostRel,
@@ -303,13 +306,15 @@ pub unsafe extern "C" fn sift_preagg_gran_dist_read(
     dref: *const crate::shared::SiftPreaggDistRef,
 ) -> *mut u8 {
     unsafe {
-        if ((*dref).mode & SIFT_PDIST_PATCHED) != 0 {
-            if (*dref).len > 0 {
-                return (*gran).dist.data.add((*dref).off as usize);
+        let dref_ref = &*dref;
+        let gran = &*gran;
+        if (dref_ref.mode & SIFT_PDIST_PATCHED) != 0 {
+            if dref_ref.len > 0 {
+                return gran.dist.data.add(dref_ref.off as usize);
             }
             return ptr::null_mut();
         }
-        sift_preagg_dist_read(rel, (*gran).pp, dref)
+        sift_preagg_dist_read(rel, gran.pp, dref)
     }
 }
 pub unsafe extern "C" fn sift_preagg_gran_dist_batch_read(

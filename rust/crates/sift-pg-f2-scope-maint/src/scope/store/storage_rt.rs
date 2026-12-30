@@ -349,8 +349,8 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
         let storage = CSiftScopeStorage::new(base.cast(), sum.cast());
         let mut sref = CSiftManifestScopeRef::default();
         let mut hdr = SiftDerivedLinkHeader::default();
-        let (mut found, mut has_ref) = (false, false);
-        sift_pg_scope_am_ref_header(&storage, &mut sref, &mut hdr, &mut found, &mut has_ref)?;
+        let mut found = false;
+        let has_ref = sift_pg_scope_am_ref_header(&storage, &mut sref, &mut hdr, &mut found)?;
         if !has_ref {
             *st_out = if found && hdr.derived_state == SIFT_DERIVED_STALE {
                 SIFT_SCOPE_STALE
@@ -390,8 +390,10 @@ pub(crate) unsafe fn sift_f2b_hook_readiness_eval_uncached(
                 let nparts_base = pl.npartitions.max(0) as usize;
                 let mut lg = Vec::new();
                 for list in opt_slice(pl.partlists, nparts_base) {
+                    let parts_s =
+                        sift_pg_base::guard::opt_slice(list.parts, list.nparts.max(0) as usize);
                     for j in 0..(list.nparts.max(0) as usize) {
-                        lg.push((*list.parts.add(j)).part_gen);
+                        lg.push(parts_s[j].part_gen);
                     }
                 }
                 let mut mg = Vec::with_capacity(m.hdr.nparts as usize);

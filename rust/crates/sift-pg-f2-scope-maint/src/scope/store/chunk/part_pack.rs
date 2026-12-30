@@ -271,13 +271,11 @@ pub(crate) unsafe fn sift_rs_f2b_opt_read_old_ents(
     old_blob_off: u64,
     old_blob_len: u64,
     old_cnt_out: &mut u32,
-    ents_out: &mut *mut CScopeOptSubEntry,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*mut CScopeOptSubEntry, sift_host::SiftError> {
     unsafe {
         *old_cnt_out = 0;
-        *ents_out = ptr::null_mut();
         if old_ctree.is_null() || old_blob_len < 8 {
-            return Ok(());
+            return Ok(ptr::null_mut());
         }
         let (mut om, mut oc) = (0u32, 0u32);
         crate::scope::store::pg_leaf::ctree_packed_read(
@@ -287,7 +285,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_read_old_ents(
             (&raw mut om).cast(),
         )?;
         if om != SIFT_SCOPE_OPT_VAR_BIT {
-            return Ok(());
+            return Ok(ptr::null_mut());
         }
         crate::scope::store::pg_leaf::ctree_packed_read(
             old_ctree,
@@ -297,7 +295,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_read_old_ents(
         )?;
         let esz = size_of::<CScopeOptSubEntry>() as u64;
         if oc == 0 || u64::from(oc) * esz + 8 > old_blob_len {
-            return Ok(());
+            return Ok(ptr::null_mut());
         }
         let oidx = old_blob_off + old_blob_len - 4 - u64::from(oc) * esz;
         let ents = host_palloc((oc as usize) * size_of::<CScopeOptSubEntry>(), false)?
@@ -309,8 +307,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_read_old_ents(
             ents.cast::<c_void>().cast(),
         )?;
         *old_cnt_out = oc;
-        *ents_out = ents;
-        Ok(())
+        Ok(ents)
     }
 }
 pub unsafe fn sift_scope_preserve_stream_direct(
@@ -512,8 +509,8 @@ pub(crate) unsafe fn sift_rs_f2b_fill_chunk_keys(
             let mut k1 = ks.k1;
             if ks.reused > 0 && !old_chunks.is_empty() {
                 let was = &old_chunks[usize::from(ks.reused - 1)];
-                sift_rs_f2b_chunk_key_bound(kl_ptr, was.key_lo, false, &mut k0)?;
-                sift_rs_f2b_chunk_key_bound(kl_ptr, was.key_hi, true, &mut k1)?;
+                k0 = sift_rs_f2b_chunk_key_bound(kl_ptr, was.key_lo, false)?;
+                k1 = sift_rs_f2b_chunk_key_bound(kl_ptr, was.key_hi, true)?;
             } else if stable_cow && !old_chunks.is_empty() {
                 if k0 < min_k {
                     k0 = min_k;
@@ -521,8 +518,7 @@ pub(crate) unsafe fn sift_rs_f2b_fill_chunk_keys(
                 for seg in &arr[(c + 1)..] {
                     if seg.reused > 0 && seg.has_keys {
                         let nxt = &old_chunks[usize::from(seg.reused - 1)];
-                        let mut upper = 0u32;
-                        sift_rs_f2b_chunk_key_bound(kl_ptr, nxt.key_lo, false, &mut upper)?;
+                        let upper = sift_rs_f2b_chunk_key_bound(kl_ptr, nxt.key_lo, false)?;
                         if k1 > upper {
                             k1 = upper;
                         }

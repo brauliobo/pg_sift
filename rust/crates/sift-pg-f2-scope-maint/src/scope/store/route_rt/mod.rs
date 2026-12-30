@@ -386,10 +386,11 @@ pub(super) unsafe fn route_meta_acquire(
     }
     unsafe {
         *local = sift_pg_base::zero::FromZeros::new_zeroed();
-        (*local).slot.cx = cx;
-        (*local).slot.in_use = true;
-        (*local).meta = meta;
-        (*local).reader = reader;
+        let local = &mut *local;
+        local.slot.cx = cx;
+        local.slot.in_use = true;
+        local.meta = meta;
+        local.reader = reader;
     }
     let used = unsafe { sift_cache_cx_bytes(cx) };
     if unsafe { sift_cache_limit_bytes() == 0 || !sift_pg_cache_room(used) } {

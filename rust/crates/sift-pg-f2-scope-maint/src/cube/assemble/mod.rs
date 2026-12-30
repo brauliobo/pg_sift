@@ -239,8 +239,9 @@ fn repair_outputs_keep(p: &mut SiftCubeKeyPlanC) {
         if !p.patched_pcontrib.is_null() {
             let n = p.npatched_pcontrib as usize;
             p.patched_pcontrib = dup_typed(p.patched_pcontrib, n);
+            let patched_pcontrib_s = sift_pg_base::guard::opt_slice_mut(p.patched_pcontrib, n);
             for j in 0..n {
-                let pc = &mut *p.patched_pcontrib.add(j);
+                let pc = &mut patched_pcontrib_s[j];
                 if !pc.bytes.is_null() {
                     pc.bytes = dup_typed(pc.bytes, pc.len as usize);
                 }
@@ -248,8 +249,9 @@ fn repair_outputs_keep(p: &mut SiftCubeKeyPlanC) {
         }
         if !p.patched_nodes.is_null() {
             p.patched_nodes = dup_typed(p.patched_nodes, l1c);
+            let patched_nodes_s = sift_pg_base::guard::opt_slice_mut(p.patched_nodes, l1c);
             for j in 0..l1c {
-                let pn = &mut *p.patched_nodes.add(j);
+                let pn = &mut patched_nodes_s[j];
                 if !pn.block.is_null() {
                     pn.block = dup_typed(pn.block, pn.block_len as usize);
                 }
@@ -313,12 +315,7 @@ pub(crate) unsafe fn sift_rs_f2a_plan_drops_ex(
         for i in 0..l1_count {
             let mut nd = SiftScopeL1NodeC::default();
             sift_f2a_scope_node_at(old, l1_first + i, &mut nd)?;
-            let is_dirty = *pr.dirty_node.add(i as usize);
-            let mask = if !pr.dirty_refs.is_null() {
-                *pr.dirty_refs.add(i as usize)
-            } else {
-                0
-            };
+            let (is_dirty, mask) = pr.node_dirt(i);
             if !is_dirty && mask == 0 {
                 continue;
             }

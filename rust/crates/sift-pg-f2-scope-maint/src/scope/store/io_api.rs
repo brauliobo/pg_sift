@@ -105,7 +105,10 @@ pub(crate) unsafe fn sift_scope_dj_read_hdr(
 ) -> bool {
     let mut ok = false;
     unsafe {
-        sift_pg_base::pg::frame::pg_result(rel, || sift_rs_f2b_dj_read_hdr(rel, part, out, &mut ok))
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            ok = sift_rs_f2b_dj_read_hdr(rel, part, out)?;
+            Ok(())
+        })
     };
     ok
 }
@@ -167,7 +170,10 @@ pub(crate) unsafe fn sift_scope_pck2_cursor_lookup(
 ) -> u32 {
     let mut cnt = 0u32;
     unsafe {
-        pg_global::result(|| sift_rs_f2b_pck2_cursor_lookup(&mut *c, member, keys, max, &mut cnt));
+        pg_global::result(|| {
+            cnt = sift_rs_f2b_pck2_cursor_lookup(&mut *c, member, keys, max)?;
+            Ok(())
+        });
     }
     cnt
 }
@@ -255,7 +261,12 @@ pub(crate) unsafe fn sift_f2s_member_add(
     key: *const i64,
 ) -> bool {
     let mut ok = false;
-    unsafe { pg_global::result(|| sift_rs_f2b_member_add(r, member, key, &mut ok)) };
+    unsafe {
+        pg_global::result(|| {
+            ok = sift_rs_f2b_member_add(r, member, key)?;
+            Ok(())
+        })
+    };
     ok
 }
 pub unsafe extern "C" fn sift_f2s_key_members(

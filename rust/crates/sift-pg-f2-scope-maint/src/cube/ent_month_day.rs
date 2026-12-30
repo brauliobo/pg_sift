@@ -269,10 +269,12 @@ pub unsafe fn sift_em_dm_add_row(
         let Some(dbit) = em_dm_day_bit(hr, sift_scope_day_of(ts)) else {
             return;
         };
+        let valid_s = sift_pg_base::guard::opt_slice(valid, usize::from(shr.nmeas));
+        let dm_s = sift_pg_base::guard::opt_slice_mut(dm, usize::from(shr.nmeas));
         for m in 0..usize::from(shr.nmeas) {
-            if *valid.add(m) {
+            if valid_s[m] {
                 {
-                    *dm.add(m) |= dbit
+                    dm_s[m] |= dbit
                 };
             }
         }
@@ -303,10 +305,12 @@ pub unsafe fn sift_em_dm_add_cube(
         let Some(dbit) = em_dm_day_bit(hr, d0) else {
             return;
         };
+        let leaf_s = sift_pg_base::guard::opt_slice(sr.leaf, usize::from(shr.nmeas));
+        let dm_s = sift_pg_base::guard::opt_slice_mut(dm, usize::from(shr.nmeas));
         for m in 0..usize::from(shr.nmeas) {
-            if sr.row_count > { (*sr.leaf.add(m)).nnull } {
+            if sr.row_count > { leaf_s[m].nnull } {
                 {
-                    *dm.add(m) |= dbit
+                    dm_s[m] |= dbit
                 };
             }
         }
@@ -324,8 +328,10 @@ pub unsafe fn sift_em_dm_merge_slot(
         if shr.day_unknown() {
             dhr.set_day_unknown(true);
         }
+        let ddm_s = sift_pg_base::guard::opt_slice_mut(ddm, nmeas as usize);
+        let sdm_s = sift_pg_base::guard::opt_slice(sdm, nmeas as usize);
         for m in 0..(nmeas as usize) {
-            *ddm.add(m) |= *sdm.add(m);
+            ddm_s[m] |= sdm_s[m];
         }
     }
 }

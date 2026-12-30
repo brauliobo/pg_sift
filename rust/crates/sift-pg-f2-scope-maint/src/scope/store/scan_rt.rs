@@ -134,14 +134,7 @@ unsafe fn capture_entry(
         Phase::CaptureEntry.visit();
         sift_pg_source_begin(c_buf.as_mut_ptr().cast(), entry);
         loop {
-            let mut has = false;
-            sift_pg_source_next(
-                scan.rel,
-                entry,
-                c_buf.as_mut_ptr().cast(),
-                &mut pg,
-                &mut has,
-            )?;
+            let has = sift_pg_source_next(scan.rel, entry, c_buf.as_mut_ptr().cast(), &mut pg)?;
             if !has {
                 break;
             }

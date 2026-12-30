@@ -11,8 +11,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
     unsafe {
         let mut local = SiftScopeDeltaStatsC::default();
         let st_ptr = if st_in.is_null() { &mut local } else { st_in };
-        let mut have = false;
-        sift_rs_f2a_scope_object_cube_live(m, r, q, e, out, st_ptr, &mut have)?;
+        let have = sift_rs_f2a_scope_object_cube_live(m, r, q, e, out, st_ptr)?;
         if (*st_ptr).aborted {
             *has_out = false;
             return Ok(());

@@ -115,8 +115,9 @@ pub(crate) unsafe fn sift_f2s_parts_new(
             *parts_field::<i32>(p_ptr, OFF_PARTS_DEC_SLOT) = -1;
             *parts_field::<i32>(p_ptr, OFF_PARTS_BATCH_SLOT) = -1;
             let xcache = parts_field::<CScopeExcl>(p_ptr, OFF_PARTS_XCACHE);
+            let xcache_s = sift_pg_base::guard::opt_slice_mut(xcache, SIFT_F2S_EXCL_SLOTS);
             for i in 0..SIFT_F2S_EXCL_SLOTS {
-                (*xcache.add(i)).slot = -1;
+                xcache_s[i].slot = -1;
             }
             SiftStatus::Ok
         });
@@ -181,11 +182,12 @@ pub(crate) unsafe fn sift_f2s_parts_add(
         p.n += 1;
         let s = p.s.add(idx);
         *s = sift_pg_base::zero::FromZeros::new_zeroed();
-        (*s).part_gen = (*d).part_gen;
-        (*s).part_id = part_id;
-        (*s).d = *d;
-        (*s).base = base;
-        (*s).ng = ng;
+        let s_ref = &mut *s;
+        s_ref.part_gen = (*d).part_gen;
+        s_ref.part_id = part_id;
+        s_ref.d = *d;
+        s_ref.base = base;
+        s_ref.ng = ng;
         s
     }
 }
@@ -324,8 +326,9 @@ pub(crate) fn with_probe_quiet<R>(p: &CScopeParts, f: impl FnOnce() -> R) -> R {
             ptr::null_mut()
         };
         let saved = if !pr.is_null() {
-            let q = (*pr).quiet;
-            (*pr).quiet = true;
+            let pr_ref = &mut *pr;
+            let q = pr_ref.quiet;
+            pr_ref.quiet = true;
             q
         } else {
             false
@@ -379,9 +382,10 @@ pub(crate) unsafe fn decode_sel(
         let part = slot_part_open(p_ptr, s_ptr);
         let ncols = (*part).hdr.ncols as usize;
         let mut want = vec![false; ncols.max(1)];
-        let want_extra = (*r_ptr).want_extra;
-        let mask = if (*r_ptr).has_need {
-            (*r_ptr).need
+        let r_ptr_ref = &*r_ptr;
+        let want_extra = r_ptr_ref.want_extra;
+        let mask = if r_ptr_ref.has_need {
+            r_ptr_ref.need
         } else {
             p.need
         };
@@ -397,7 +401,7 @@ pub(crate) unsafe fn decode_sel(
             dset_filter_meas: ph.dset_filter_meas as i16,
             ndsets: ph.shape.ndsets,
             has_at: !at.is_null(),
-            r_want_filter: (*r_ptr).want_filter,
+            r_want_filter: r_ptr_ref.want_filter,
             em_needed,
             has_mem_gidx: *parts_field::<bool>(p_ptr, OFF_PARTS_HAS_MEM_GIDX),
             has_pm: !p.pm.is_null(),

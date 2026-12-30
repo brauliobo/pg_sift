@@ -16,7 +16,7 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
         let spec_sig =
             sift_lookup_spec_sig(hv.lk_attr_attnum, hv.lk_key_attnum[0], hv.lk_key_attnum[1]);
         let spec64 = kj_make_spec(hv.lk_attr_attnum, hv.lk_key_attnum[0], hv.lk_key_attnum[1]);
-        let jk = sift_pdl_pg_f2_journal_key(rv.heap[0], rv.journal[0])?;
+        let jk = sift_pdl_pg_f2_journal_key(rv.heap[0].cast(), rv.journal[0].cast())?;
         let ev =
             unsafe { &mut *entry.cast::<crate::f2::preagg::lookup::deps::SiftLookupDirtyView>() };
         let copy_bloom = |src: &[u8; 40],
@@ -49,7 +49,7 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
             let r = sift_pdl_pg_f2_journal_dirty(
                 rv.heap[idx],
                 rv.journal[idx],
-                stamp.cast_mut().cast(),
+                stamp.cast(),
                 snap.cast(),
                 (&raw mut d).cast(),
                 us[0],
@@ -141,7 +141,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
                 1,
                 1,
                 val_buf.as_mut_ptr().cast(),
-                c"sift lookup validation".as_ptr().cast_mut().cast(),
+                c"sift lookup validation".as_ptr().cast(),
                 lp.cx.cast(),
                 1,
                 0,
@@ -172,9 +172,10 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
             let ok = false;
             if !cache.is_null() {
                 let mut bv = <CDerivedListBuildView as FromZeros>::new_zeroed();
-                bv.snapshot = (*cache).snap;
-                bv.header = (*cache).h;
-                bv.where_str = (*cache).r.where_str.cast_mut();
+                let cache_ref = &*cache;
+                bv.snapshot = cache_ref.snap;
+                bv.header = cache_ref.h;
+                bv.where_str = cache_ref.r.where_str.cast_mut();
                 let res = sift_pg_base::pg::pg_try_call(|| {
                     sift_derived_list_matches_view(lookup, &raw const bv)
                         && sift_derived_list_refs_current(
@@ -268,7 +269,7 @@ pub unsafe fn sift_host_lookup_begin_for_index(
                             let sd = sift_pdl_pg_pag_sample_distinct(
                                 i64::from(rnrows),
                                 SIFT_PAG_DERIVED_CARD as i64,
-                                rcols.add(c * 120).cast_mut().cast(),
+                                rcols.add(c * 120).cast(),
                             )?;
                             *card.add(c) = sd as u8;
                         }
@@ -288,7 +289,7 @@ pub(crate) unsafe fn sift_host_lookup_entity_full_find(
     key: i64,
 ) -> *const c_void {
     pg_call_val(|| {
-        let hs = sift_pdl_pg_hash_search(0, entity_full, (&raw const key).cast_mut().cast())?;
+        let hs = sift_pdl_pg_hash_search(0, entity_full, (&raw const key).cast())?;
         if hs.0.is_null() {
             Ok(ENTITY_ATTR_NULL)
         } else {
@@ -525,7 +526,8 @@ pub unsafe extern "C" fn sift_list_lookup_reset(index: *mut sift_abi::HostRel, b
             if !current.is_null() && cstr_to_str(lookup) == cstr_to_str(current) {
                 return Ok(());
             }
-            let d = list_lookup_parse_rs(lookup, unnest)?.cast::<crate::shared::CListLookupDecl>();
+            let d =
+                &*(list_lookup_parse_rs(lookup, unnest)?.cast::<crate::shared::CListLookupDecl>());
             let e1 = sift_pdl_pg_sys_cache_get_attr(PDL_ANUM_INDPRED, index.cast())?;
             let e2 = sift_pdl_pg_sys_cache_get_attr(PDL_ANUM_INDPRS, index.cast())?;
             let fact = rel_indrelid(index.cast());
@@ -538,8 +540,8 @@ pub unsafe extern "C" fn sift_list_lookup_reset(index: *mut sift_abi::HostRel, b
             };
             for i in 0..2 {
                 let cr = sift_pdl_pg_conn_relation_oid(
-                    ((*d).schema[i]).cast(),
-                    ((*d).relation[i]).cast(),
+                    (d.schema[i]).cast(),
+                    (d.relation[i]).cast(),
                     u64::from(fact),
                     PDL_NO_LOCK,
                     1,

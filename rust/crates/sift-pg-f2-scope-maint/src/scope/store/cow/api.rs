@@ -123,7 +123,12 @@ pub(crate) unsafe extern "C" fn sift_ctree_read(
 /* ---- spool / lz4file / handoff ---- */
 pub(crate) unsafe fn sift_scope_spool_new(mem: *mut u8, kind: i32) -> *mut ScopeSpool {
     let mut s = ptr::null_mut();
-    unsafe { pg_global::result(|| sift_rs_f2b_spool_new(mem, kind, &mut s)) };
+    unsafe {
+        pg_global::result(|| {
+            s = sift_rs_f2b_spool_new(mem, kind)?;
+            Ok(())
+        })
+    };
     s
 }
 pub(crate) unsafe fn sift_scope_spool_put(s: *mut ScopeSpool, a: i64, b: i64) {
@@ -167,7 +172,12 @@ pub(crate) unsafe extern "C" fn sift_lz4w_write(arg: *mut c_void, bytes: *const 
 }
 pub(crate) unsafe fn sift_lz4w_finish(w: *mut c_void) -> u64 {
     let mut total = 0u64;
-    unsafe { crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_lz4w_finish(w, &mut total)) };
+    unsafe {
+        crate::pg_try_fn(ptr::null_mut(), || {
+            total = sift_rs_f2b_lz4w_finish(w)?;
+            Ok(())
+        })
+    };
     total
 }
 pub(crate) unsafe fn sift_lz4r_open(r: *mut c_void, f: *mut HostBufFile, disk_len: u64) {

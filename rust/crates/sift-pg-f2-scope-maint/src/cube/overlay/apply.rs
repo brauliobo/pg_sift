@@ -198,19 +198,20 @@ unsafe fn key_granules_slice(
             }
             let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
             let rows = {
-                let p = &raw mut rows;
-                (*p).want_filter = want_filter;
+                let p = &mut rows;
+                p.want_filter = want_filter;
                 if !q.is_null() && (*q).has_need {
-                    (*p).has_need = true;
-                    (*p).need = (*q).need;
+                    p.has_need = true;
+                    p.need = (*q).need;
                 }
-                (*p).span = ptr::from_ref(span).cast::<c_void>();
+                p.span = ptr::from_ref(span).cast::<c_void>();
                 &mut rows
             };
             let (mut dead, mut map) = (ptr::null(), ptr::null());
             sift_f2a_ent_granule_rows(e, gidx, rows, &mut dead, &mut map)?;
             let rows = rows.as_rows();
             read += 1;
+            let member_s = sift_pg_base::guard::opt_slice(rows.member, (rows.n) as usize);
             for i in 0..rows.n {
                 if !row_wanted(rows, i as usize, dead, SIFT_SCOPE_NO_MONTH) {
                     continue;
@@ -223,7 +224,7 @@ unsafe fn key_granules_slice(
                 if !span_has(span, ts, tnull) {
                     continue;
                 }
-                let mem = *rows.member.add(i as usize);
+                let mem = member_s[i as usize];
                 if skip.binary_search(&mem).is_ok() {
                     continue;
                 }
@@ -247,8 +248,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
     nchanged: u32,
     span: SiftScopeSpanC,
     acc: *mut SiftScopeCubeAccC,
-    read_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u32, sift_host::SiftError> {
     unsafe {
         if span.all {
             return Err(crate::err_of(
@@ -257,8 +257,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
             ));
         }
         if span_empty(&span) {
-            *read_out = 0;
-            return Ok(());
+            return Ok(0);
         }
         let mut own = Vec::with_capacity(nchanged as usize);
         for &mem in sift_pg_base::guard::opt_slice(changed, nchanged.max(0) as usize) {
@@ -287,7 +286,6 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
             sift_scube_free(&mut added);
             mres?;
         }
-        *read_out = read;
-        Ok(())
+        Ok(read)
     }
 }

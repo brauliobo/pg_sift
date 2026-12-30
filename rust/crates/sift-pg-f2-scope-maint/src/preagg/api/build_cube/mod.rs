@@ -140,6 +140,7 @@ unsafe fn open_packed_source(
     prior_dv: *const CDv,
 ) -> PackedPreaggSource {
     unsafe {
+        let spec_ref = &*spec;
         let mut source = PackedPreaggSource::zero();
         if old.is_null()
             || (*old).link.derived_gen == 0
@@ -157,7 +158,7 @@ unsafe fn open_packed_source(
         }
         if remap_local && !local.is_null() && ((*old).link.flags & SIFT_DERIVED_BASE_DICT_REF) == 0
         {
-            let ncols = (*spec).plan.ncols as usize;
+            let ncols = spec_ref.plan.ncols as usize;
             let pd = host_alloc_array::<*const SiftDictEnc>(ncols, true);
             source.prior_dicts = pd;
             for c in sift_pg_base::pg::ast::bms_iter(local.cast()) {
@@ -190,33 +191,33 @@ unsafe fn open_packed_source(
         } else {
             prior_dv
         };
-        if !(*spec).lookup.decl.is_null() {
+        if !spec_ref.lookup.decl.is_null() {
             let dlp = sift_derived_list_open(index, part.cast());
             if dlp.is_null()
                 || !sift_derived_list_matches_plan(
                     dlp.cast(),
-                    &(*spec).plan as *const super::super::plan::SiftPreaggPlan,
-                    (*spec).plan.ncols,
+                    &spec_ref.plan as *const super::super::plan::SiftPreaggPlan,
+                    spec_ref.plan.ncols,
                 )
             {
                 return PackedPreaggSource::zero();
             }
-            let hdr_mut = (&raw mut (*dlp).hdr).cast::<crate::shared::CDerivedListHdr>();
+            let hdr_mut = &mut *((&raw mut (*dlp).hdr).cast::<crate::shared::CDerivedListHdr>());
             let mut s0 = crate::preagg::derived::abi::SiftConnStamp {
-                lineage: (*hdr_mut).entity_stamp_lineage,
-                xmin: (*hdr_mut).entity_stamp_xmin,
+                lineage: hdr_mut.entity_stamp_lineage,
+                xmin: hdr_mut.entity_stamp_xmin,
                 reserved: 0,
             };
             let mut s1 = crate::preagg::derived::abi::SiftConnStamp {
-                lineage: (*hdr_mut).lookup_stamp_lineage,
-                xmin: (*hdr_mut).lookup_stamp_xmin,
+                lineage: hdr_mut.lookup_stamp_lineage,
+                xmin: hdr_mut.lookup_stamp_xmin,
                 reserved: 0,
             };
             apply_lookup_cert(build.previous, old, &mut s0, &mut s1);
-            (*hdr_mut).entity_stamp_lineage = s0.lineage;
-            (*hdr_mut).entity_stamp_xmin = s0.xmin;
-            (*hdr_mut).lookup_stamp_lineage = s1.lineage;
-            (*hdr_mut).lookup_stamp_xmin = s1.xmin;
+            hdr_mut.entity_stamp_lineage = s0.lineage;
+            hdr_mut.entity_stamp_xmin = s0.xmin;
+            hdr_mut.lookup_stamp_lineage = s1.lineage;
+            hdr_mut.lookup_stamp_xmin = s1.xmin;
             source.lookup = dlp;
             source.preagg = (*dlp).preagg.cast();
             let lv = build.lookup_view.cast::<CDerivedListBuildView>();
@@ -224,21 +225,22 @@ unsafe fn open_packed_source(
                 sift_derived_list_stamps_current((*build.previous).verdict, dlp, (*lv).snapshot);
             if !source.lookup_current {
                 source.lookup_stale = sift_derived_list_stale_slots(
-                    (&(*spec).lookup as *const super::abi::CListLookupSource).cast(),
-                    (*spec).plan.ncols,
+                    (&spec_ref.lookup as *const super::abi::CListLookupSource).cast(),
+                    spec_ref.plan.ncols,
                     lv,
                     dlp,
                     (*build.previous).verdict,
                 );
             }
-        } else if (*spec).granularity != SIFT_PREAGG_GRANULE as i32 {
-            source.preagg = if ((*old).link.flags & SIFT_DERIVED_PART_PARTIALS) != 0 {
+        } else if spec_ref.granularity != SIFT_PREAGG_GRANULE as i32 {
+            let old_ref = &*old;
+            source.preagg = if (old_ref.link.flags & SIFT_DERIVED_PART_PARTIALS) != 0 {
                 sift_preagg_part_open_section(
                     index,
                     part.cast(),
                     sift_f2_wire::tags::SiftSectionTag::SecPreaggRollup as u16,
                 )
-            } else if ((*old).link.flags & SIFT_DERIVED_BATCH_DV) != 0 {
+            } else if (old_ref.link.flags & SIFT_DERIVED_BATCH_DV) != 0 {
                 sift_preagg_part_open(index, part.cast())
             } else {
                 ptr::null_mut()
@@ -328,15 +330,17 @@ unsafe fn granule_clean_in_prior(
     gran_cx: *mut sift_abi::HostMemCtx,
 ) -> bool {
     unsafe {
+        let input_ref = &*input;
+        let spec = &*spec;
         let range = record_payload_range(rec);
         let pslot = record_range_slot(range, g);
         let prior_slot = if prior.batch_dv { pslot } else { g };
-        let cur_cd = if !(*input).cd_map.is_null() {
+        let cur_cd = if !input_ref.cd_map.is_null() {
             sift_preagg_cd_granule_digest(
-                sift_col_delta_gran_map((*input).cd_map.cast(), g).cast(),
-                (*spec).att_bloom,
-                (*spec).input_leaves,
-                (*(*input).base).store.cast(),
+                sift_col_delta_gran_map(input_ref.cd_map.cast(), g).cast(),
+                spec.att_bloom,
+                spec.input_leaves,
+                (*input_ref.base).store.cast(),
             )
         } else {
             SiftPreaggCdDigestC::default()
@@ -353,7 +357,7 @@ unsafe fn granule_clean_in_prior(
         if !cd_equal(sift_preagg_cd_slot(prior.cd, pslot), cur_cd) {
             return false;
         }
-        if sift_dv_granule_equal(prior.dv, prior_slot, (*input).dv, g) {
+        if sift_dv_granule_equal(prior.dv, prior_slot, input_ref.dv, g) {
             return true;
         }
         sift_preagg_dv_diff_excluded(
@@ -362,7 +366,7 @@ unsafe fn granule_clean_in_prior(
             g,
             prior.dv.cast(),
             prior_slot,
-            (*input).dv.cast(),
+            input_ref.dv.cast(),
             pred_want,
             pred_phys,
             gran_cx,

@@ -454,9 +454,10 @@ unsafe fn take_node(
     time_lost: &mut [bool; 4],
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
+        let l2_ref = &*l2;
         sift_f2a_phase_visit_row_delta(6);
         let (refs, _nr, pid) = load_node_refs_and_pid(old, nd, psub)?;
-        let (l2_shape, l2_l1_sh, l2_has_time) = ((*l2).shape, (*l2).l1_sh, (*l2).has_time);
+        let (l2_shape, l2_l1_sh, l2_has_time) = (l2_ref.shape, l2_ref.l1_sh, l2_ref.has_time);
         let mut grans: Vec<SiftKeySubStateC> = Vec::with_capacity(SIFT_SCOPE_L1_CAP);
         let mut gives: Vec<SiftKeySubStateC> = Vec::with_capacity(SIFT_SCOPE_L1_CAP);
         let mut ok = true;

@@ -87,8 +87,9 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_PREAGG_INDEX_MERGE);
     unsafe {
-        let desc = &(*src).part;
-        if (*src).patched
+        let src_ref = &*src;
+        let desc = &src_ref.part;
+        if src_ref.patched
             || desc.dv_blk != INVALID_BLOCK_NUMBER
             || desc.ndead != 0
             || desc.col_delta_nblocks != 0
@@ -97,18 +98,19 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         }
         let cbase = base.cast::<CDerivedBase>();
         let spec = opaque.cast::<CPreaggIndexSpec>();
+        let spec_ref = &*spec;
         let base_rel = (*cbase).rel;
         let mut lin = CSiftCompactLineageView::default();
-        if !sift_compact_lineage_read_desc(base_rel, desc, (*src).part_id, previous, &mut lin) {
+        if !sift_compact_lineage_read_desc(base_rel, desc, src_ref.part_id, previous, &mut lin) {
             return false;
         }
         if sift_merge_try_col_lineage_carry(opaque.cast(), desc, &lin, previous, build) {
             return true;
         }
-        let by_granule = (*spec).granularity == SIFT_PREAGG_GRANULE as i32;
-        let part = sift_part_open_desc(base_rel, desc, (*src).part_id).cast::<CPart>();
+        let by_granule = spec_ref.granularity == SIFT_PREAGG_GRANULE as i32;
+        let part = sift_part_open_desc(base_rel, desc, src_ref.part_id).cast::<CPart>();
         let relevant_fold = (lin.hdr.flags & SIFT_CLNG_DELTA_FOLDED) != 0
-            && (lin.hdr.folded_att_bloom & (*spec).att_bloom) != 0;
+            && (lin.hdr.folded_att_bloom & spec_ref.att_bloom) != 0;
         let folded_gs = if relevant_fold {
             if !lin.event_folded_gs.is_null() {
                 lin.event_folded_gs
@@ -128,8 +130,8 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         let corrs_complete = have_corrs && corrs_buf.complete;
         let corrs_max_seq = if have_corrs { corrs_buf.max_seq } else { 0 };
         let use_relink = by_granule
-            || !(*spec).lookup.decl.is_null()
-            || ((*spec).granularity == SIFT_PREAGG_PART as i32
+            || !spec_ref.lookup.decl.is_null()
+            || (spec_ref.granularity == SIFT_PREAGG_PART as i32
                 && (*previous).header.link_mode == SIFT_DERIVED_GRANULE_LINKS
                 && (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS
                 && sift_merge_sources_sliced(&lin, previous));
@@ -155,7 +157,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
             sift_transform_preagg_corrs_free(&mut corrs_buf);
             return ok;
         }
-        if (*spec).ncond_streams > 0
+        if spec_ref.ncond_streams > 0
             || (lin.hdr.flags & SIFT_CLNG_WHOLE_PARTS) == 0
             || lin.hdr.out_nrows != desc.nrows
         {
@@ -169,7 +171,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         let filters = host_alloc_array::<SiftPreaggCorrFilterC>(n, true);
         let rollup_tags = host_alloc_array::<u16>(n, false);
         let (mut any_corr, mut all_base_ref, mut any_base_ref) = (false, true, false);
-        let mut all_global_members = (*spec).granularity == SIFT_PREAGG_GLOBAL;
+        let mut all_global_members = spec_ref.granularity == SIFT_PREAGG_GLOBAL;
         let mut any_part_partials = false;
         let mut can_rollup = (lin.hdr.flags & SIFT_CLNG_GRANULE_CONCAT as u32) != 0;
         let (mut slot_base, mut rows) = (0u32, 0u64);
@@ -190,7 +192,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
                 0,
                 s.ngranules,
                 folded_gs,
-                (*spec).att_bloom,
+                spec_ref.att_bloom,
                 relevant_fold,
                 false,
             ) {
@@ -204,7 +206,7 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
                         0,
                         s.ngranules,
                         folded_gs,
-                        (*spec).att_bloom,
+                        spec_ref.att_bloom,
                         relevant_fold,
                         true,
                     );
@@ -231,7 +233,8 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
                 });
                 any_corr = true;
             }
-            let has_pp = ((*m).link.flags & SIFT_DERIVED_PART_PARTIALS) != 0;
+            let m_ref = &*m;
+            let has_pp = (m_ref.link.flags & SIFT_DERIVED_PART_PARTIALS) != 0;
             any_part_partials |= has_pp;
             can_rollup &= has_pp || s.ngranules == 1;
             *rollup_tags.add(i) = if has_pp {
@@ -239,23 +242,23 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
             } else {
                 sift_f2_wire::tags::SiftSectionTag::SecPreagg as u16
             };
-            all_base_ref &= ((*m).link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
-            any_base_ref |= ((*m).link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
-            all_global_members &= ((*m).link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0;
+            all_base_ref &= (m_ref.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
+            any_base_ref |= (m_ref.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0;
+            all_global_members &= (m_ref.link.flags & SIFT_DERIVED_GLOBAL_MEMBER) != 0;
             slot_base += s.ngranules;
-            *src_parts.add(i) = sift_part_open_desc(index, &(*m).part, SIFT_DERIVED_PART_ID);
+            *src_parts.add(i) = sift_part_open_desc(index, &m_ref.part, SIFT_DERIVED_PART_ID);
             let sr = if s.live_rows != 0 || s.ndead != 0 {
                 s.live_rows
             } else {
-                (*m).part.nrows
+                m_ref.part.nrows
             };
             *src_nrows.add(i) = sr;
             rows += sr;
         }
-        let keeps_facts = sift_preagg_plan_keeps_fact_lists(&(*spec).plan);
-        let want_pp = (*spec).granularity == SIFT_PREAGG_PART as i32
+        let keeps_facts = sift_preagg_plan_keeps_fact_lists(&spec_ref.plan);
+        let want_pp = spec_ref.granularity == SIFT_PREAGG_PART as i32
             && desc.ngranules > 1
-            && (((*spec).stream_caps.summary_flags & SIFT_PSTREAM_EXTREMA) != 0
+            && ((spec_ref.stream_caps.summary_flags & SIFT_PSTREAM_EXTREMA) != 0
                 || keeps_facts
                 || any_part_partials);
         let keep_pp = want_pp && can_rollup && slot_base == desc.ngranules;

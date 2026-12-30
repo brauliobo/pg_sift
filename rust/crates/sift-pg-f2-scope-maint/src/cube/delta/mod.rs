@@ -168,12 +168,11 @@ unsafe fn rows_cube(
         let impure = gref.slice_id != SIFT_SCOPE_PURE_GRANULE;
         let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
         let rows = {
-            let p = &raw mut rows;
-            (*p).want_filter = (mr.hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL))
-                != 0
+            let p = &mut rows;
+            p.want_filter = (mr.hdr.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0
                 && !q.unfiltered_excl;
-            (*p).has_need = q.has_need;
-            (*p).need = q.need;
+            p.has_need = q.has_need;
+            p.need = q.need;
             &mut rows
         };
         let (mut dead, mut map) = (ptr::null(), ptr::null());

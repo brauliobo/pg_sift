@@ -236,14 +236,15 @@ pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
             }
             return true;
         }
-        if !(*msrc).rdep_dirty_ready {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*msrc).cx.cast());
+        let msrc = &mut *msrc;
+        if !msrc.rdep_dirty_ready {
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(msrc.cx.cast());
             let ng = (*(*src).part).hdr.ngranules;
-            (*msrc).rdep_dirty_bm = eval_rdep_dirty_bm(src, cache, ng);
+            msrc.rdep_dirty_bm = eval_rdep_dirty_bm(src, cache, ng);
             drop(_mcxt);
-            (*msrc).rdep_dirty_ready = true;
+            msrc.rdep_dirty_ready = true;
         }
-        if rdep_bm_bit_clear((*msrc).rdep_dirty_bm, g) {
+        if rdep_bm_bit_clear(msrc.rdep_dirty_bm, g) {
             #[cfg(feature = "testing")]
             {
                 crate::preagg::sift_preagg_refresh_stats.lookup_exact_matches += 1;

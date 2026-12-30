@@ -46,8 +46,9 @@ pub(crate) unsafe fn sift_pg_rel_indkey_find(base: *mut c_void, natts: i32, att:
         let mut a_p1 = ptr::null_mut();
         let _ = reads::sift_f2s_pg_rel_indkey_find(base.cast(), &raw mut a_p1);
         let vals = a_p1.cast::<i16>();
+        let vals_s = sift_pg_base::guard::opt_slice(vals, natts.max(0) as usize);
         for i in 0..natts.max(0) as usize {
-            if *vals.add(i) == att {
+            if vals_s[i] == att {
                 return i as i32;
             }
         }
@@ -69,7 +70,7 @@ pub(crate) unsafe fn sift_pg_pull_var_attnos(
 
     let mut a_p1 = core::ptr::null_mut();
     sift_pg_base::guard::call_host(|err| unsafe {
-        storage::sift_f2s_pg_pull_var_clause(pred.cast_mut().cast(), &raw mut a_p1, err)
+        storage::sift_f2s_pg_pull_var_clause(pred.cast(), &raw mut a_p1, err)
     })?;
     let vars = a_p1;
     let it = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(vars.cast()) };
@@ -155,11 +156,7 @@ unsafe fn pred_lf(
                 .add(lf as usize))
             .name;
             return sift_pg_base::guard::call_host(|err| {
-                access::sift_f2s_pg_error_pred_lf(
-                    ((c"column".as_ptr().cast() as *const c_void).cast_mut()).cast(),
-                    name.cast_mut().cast(),
-                    err,
-                )
+                access::sift_f2s_pg_error_pred_lf(c"column".as_ptr(), name.cast(), err)
             });
         }
         *ph_out = ph;
@@ -185,11 +182,7 @@ unsafe fn pred_null_match(
         );
         if res < 0 {
             return unsafe {
-                access::sift_f2s_pg_error_pred_lf(
-                    ((c"value in column".as_ptr().cast() as *const c_void).cast_mut()).cast(),
-                    ((d.name.cast() as *const c_void).cast_mut()).cast(),
-                    err,
-                )
+                access::sift_f2s_pg_error_pred_lf(c"value in column".as_ptr(), d.name, err)
             };
         }
         *ok_out = res != 0;
@@ -249,8 +242,8 @@ unsafe fn pred_match(
                     i64::from(row),
                     p.cast(),
                     pr.slot.cast(),
-                    v.cast_mut().cast(),
-                    cv_ptr.cast_mut().cast(),
+                    v.cast(),
+                    cv_ptr.cast(),
                     err,
                 )
             })?;
@@ -285,7 +278,8 @@ pub(crate) unsafe fn sift_pg_pred_init(
         let natts =
             sift_pg_sys::pg_tupdesc_natts(sift_pg_sys::pg_relation_desc(p.heap.cast())) as usize;
         let leaves = common::host_palloc((natts + 1) * size_of::<i32>(), true)?.cast::<i32>();
-        (*pr).leaves = leaves;
+        let pr_ref = &mut *pr;
+        pr_ref.leaves = leaves;
         let mut atts_arr = ptr::null_mut();
         let mut nvars = 0i32;
         sift_pg_pull_var_attnos(sc.predicate, &mut atts_arr, &mut nvars)?;
@@ -296,8 +290,8 @@ pub(crate) unsafe fn sift_pg_pred_init(
                     lf = api::sift_f2s_predicate_col(p.rel, p.store, att as i16);
                 })
             })?;
-            if !sift_pg_list_has_int((*pr).atts, att) {
-                sift_pg_list_append_int((&raw mut (*pr).atts).cast(), att)?;
+            if !sift_pg_list_has_int(pr_ref.atts, att) {
+                sift_pg_list_append_int((&raw mut pr_ref.atts).cast(), att)?;
             }
             *leaves.add(att as usize) = lf;
         }
@@ -306,7 +300,7 @@ pub(crate) unsafe fn sift_pg_pred_init(
         let mut nt_u2: u64 = 0;
         sift_pg_base::guard::call_host(|err| {
             storage::sift_f2s_pg_null_test(
-                sc.predicate.cast_mut().cast(),
+                sc.predicate.cast(),
                 &raw mut nt_i0,
                 &raw mut nt_u1,
                 &raw mut nt_u2,
@@ -319,8 +313,8 @@ pub(crate) unsafe fn sift_pg_pred_init(
             let cols = (*(*(p.store.cast::<CF2Store>())).schema).cols;
             let plain = maps::sift_f2s_plain_leaf(cols.add(lf as usize).cast());
             if plain {
-                (*pr).null_leaf = lf;
-                (*pr).want_null = nt_u2 != 0;
+                pr_ref.null_leaf = lf;
+                pr_ref.want_null = nt_u2 != 0;
                 is_nt = true;
             }
         }
@@ -332,7 +326,7 @@ pub(crate) unsafe fn sift_pg_pred_init(
             let mut ei_p5 = ptr::null_mut();
             sift_pg_base::guard::call_host(|err| {
                 storage::sift_f2s_pg_create_executor_state(
-                    sc.predicate.cast_mut().cast(),
+                    sc.predicate.cast(),
                     ds.cast(),
                     &raw mut ei_p2,
                     &raw mut ei_p3,
@@ -341,11 +335,12 @@ pub(crate) unsafe fn sift_pg_pred_init(
                     err,
                 )
             })?;
-            (*pr).null_leaf = -1;
-            (*pr).es = ei_p2.cast();
-            (*pr).qual = ei_p3.cast();
-            (*pr).ctx = ei_p4.cast();
-            (*pr).slot = ei_p5.cast();
+            let pr_ref = &mut *pr;
+            pr_ref.null_leaf = -1;
+            pr_ref.es = ei_p2.cast();
+            pr_ref.qual = ei_p3.cast();
+            pr_ref.ctx = ei_p4.cast();
+            pr_ref.slot = ei_p5.cast();
         }
         *out = pr.cast();
         Ok(())
@@ -467,7 +462,7 @@ pub(crate) unsafe fn sift_pg_pred_filter(
             sift_pg_base::guard::call_host(|err| {
                 storage::sift_f2s_pg_chunk_open_col(
                     i64::from(ph),
-                    v.cast_mut().cast(),
+                    v.cast(),
                     ch.as_mut_ptr().cast(),
                     &raw mut exc_i,
                     &raw mut exc_p,
@@ -532,11 +527,7 @@ pub(crate) unsafe fn sift_pg_pred_filter(
             );
             if fres < 0 {
                 return sift_pg_base::guard::call_host(|err| {
-                    access::sift_f2s_pg_error_pred_lf(
-                        ((c"value in column".as_ptr().cast() as *const c_void).cast_mut()).cast(),
-                        ((d.name.cast() as *const c_void).cast_mut()).cast(),
-                        err,
-                    )
+                    access::sift_f2s_pg_error_pred_lf(c"value in column".as_ptr(), d.name, err)
                 });
             }
             r.excluded = ex;
@@ -576,6 +567,7 @@ pub(crate) unsafe fn sift_pg_pred_filter(
                 })?;
             }
         }
+        let ex_s = sift_pg_base::guard::opt_slice_mut(ex, r.n as usize);
         for i in 0..r.n as usize {
             let prev = !r.excluded.is_null() && *r.excluded.add(i) != 0;
             let excl = if prev {
@@ -590,7 +582,7 @@ pub(crate) unsafe fn sift_pg_pred_filter(
                 pred_match(p, vs.as_ptr(), s, v, ptr::null(), rw, &mut mt)?;
                 !mt
             };
-            *ex.add(i) = u8::from(excl);
+            ex_s[i] = u8::from(excl);
         }
         r.excluded = ex;
         *any_out = true;

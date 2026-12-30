@@ -236,7 +236,8 @@ pub(crate) unsafe fn drop_if_unchanged(
     used: u64,
 ) {
     unsafe {
-        if (*slot).in_use && (*slot).cx == cx && (*slot).used == used {
+        let slot_ref = &*slot;
+        if slot_ref.in_use && slot_ref.cx == cx && slot_ref.used == used {
             sift_pin_cache_drop(pool, slot);
         }
     }
@@ -406,6 +407,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                             if !kept.is_null() {
                                 let mut i = 0usize;
                                 let mut k = 0usize;
+                                let kept_s = sift_pg_base::guard::opt_slice_mut(kept, total);
                                 for out_i in 0..total {
                                     let mp = if k == add.len()
                                         || (i < had_pairs.len() && had_pairs[i] <= add[k])
@@ -418,7 +420,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                                         k += 1;
                                         v
                                     };
-                                    *kept.add(out_i) = mp;
+                                    kept_s[out_i] = mp;
                                 }
                                 sift_cache_adopt(cx);
                                 let claimed = with_memo(|st| {

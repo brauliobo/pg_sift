@@ -142,14 +142,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
                 out.ckpt_members = hd.nmembers;
                 out.ckpt_pairs = hd.npairs;
                 if (old.hdr.flags & SIFT_SMETA_CODED_MEM) == 0 {
-                    sift_pg_v3_range_resume_start(
-                        ow,
-                        cfg.ord,
-                        old_ptr.cast(),
-                        sn,
-                        &mut sm,
-                        &mut res,
-                    )?;
+                    res = sift_pg_v3_range_resume_start(ow, cfg.ord, old_ptr.cast(), sn, &mut sm)?;
                 }
             }
         }
@@ -236,6 +229,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
+        let ch_ptr = &mut *ch_ptr;
         let ow = sift_pg_scope_am_owner(st_ptr);
         *fb = ptr::null();
         *ok_out = false;
@@ -358,8 +352,8 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
         };
         *eo = ed.cast();
         *ch_ptr = Default::default();
-        (*ch_ptr).keys = keys_copy;
-        (*ch_ptr).n = tk;
+        ch_ptr.keys = keys_copy;
+        ch_ptr.n = tk;
         sift_f2b_hook_checkpoint_diff_free(&raw mut d);
         *ok_out = true;
         Ok(())

@@ -483,8 +483,9 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_close(sp_ptr: *mut CSiblingPreagg) 
             return;
         }
         let sp = &mut *sp_ptr;
+        let cands_s = sift_pg_base::guard::opt_slice_mut(sp.cands, sp.ncands.max(0) as usize);
         for i in 0..sp.ncands.max(0) as usize {
-            sift_pg_w4_preagg_close(&mut (*sp.cands.add(i)).stored);
+            sift_pg_w4_preagg_close(&mut cands_s[i].stored);
         }
         let cx = sp.cx;
         pg_global::call(|eb| sift_host_pg_mcxt_delete(cx, eb));

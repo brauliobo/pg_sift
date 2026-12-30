@@ -189,8 +189,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
     nrecs: u32,
     nrings: u32,
     wide: bool,
-    flags_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let n = nrecs.div_ceil(SIFT_SCOPE_KEY_BLOCK);
         let start = sift_f2a_write_len(out);
@@ -203,11 +202,8 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
         if n <= 1 {
             write_block_vec(&mut block, 0, rec_sl, nrings, wide)?;
             let lz4 = pack_block_vec(&mut block, true)?;
-            let st = crate::f2::cube::write_bytes_st(out, &block);
-            if st.is_ok() {
-                *flags_out = if lz4 { SIFT_SEC_LZ4 } else { 0 };
-            }
-            return st;
+            crate::f2::cube::write_bytes_st(out, &block)?;
+            return Ok(if lz4 { SIFT_SEC_LZ4 } else { 0 });
         }
         let mut dir = vec![SiftScopeTopKBlock64C::default(); n as usize + 1];
         let mut raw = 0u64;
@@ -238,8 +234,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_write(
         };
         let mut flags = 0u32;
         blocks::write_topk_fences_dir(out, &dir, &mut flags)?;
-        *flags_out = flags;
-        Ok(())
+        Ok(flags)
     }
 }
 unsafe fn unpack_block(

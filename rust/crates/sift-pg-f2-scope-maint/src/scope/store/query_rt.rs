@@ -306,27 +306,26 @@ pub(crate) unsafe fn sift_f2b_hook_rowset_index_prep(
     nr: &mut u32,
     rf: &mut *const u32,
     mem: &mut *const i64,
-    pm_out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*mut c_void, sift_host::SiftError> {
+    let mut pm = core::ptr::null_mut();
     let a = unsafe { &*a_ptr };
     *nr = a.nruns;
     *rf = a.run_first;
     *mem = a.member;
-    *pm_out = ptr::null_mut();
     if a.nruns == 0 {
-        return Ok(());
+        return Ok(pm);
     }
     let mut x = ptr::null_mut();
     unsafe { sift_pg_over_pairs_get(p_ptr.cast(), &mut x) }?;
     let p = unsafe { &*p_ptr.cast::<CScopeParts>() };
     unsafe {
-        *pm_out = if !(*x).base.is_null() {
+        pm = if !(*x).base.is_null() {
             p.pm_object
         } else {
             x.cast()
         };
     }
-    Ok(())
+    Ok(pm)
 }
 pub(crate) unsafe fn sift_f2b_hook_rowset_run_info(
     a_ptr: *const CScopeRowSet,
@@ -401,8 +400,9 @@ pub(crate) unsafe fn sift_f2b_hook_pend_need_mask(
         let p = &*p_ptr;
         let xmin = sift_pg_vis_snap_xmin(p.snap);
         let mr_n = (*mr_ptr.cast::<crate::scope::store::types::CManifestRead>()).n;
+        let tails_s = sift_pg_base::guard::opt_slice(p.tails, mr_n.max(0) as usize);
         for k in 0..(mr_n.max(0) as usize) {
-            if (*p.tails.add(k)).pd_head != INVALID_BLOCK_NUMBER {
+            if tails_s[k].pd_head != INVALID_BLOCK_NUMBER {
                 return true;
             }
         }
@@ -503,8 +503,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_part_dict_code(
     s_ptr: *mut CScopeSlot,
     m_ptr: *const CSiftScopeMapMeasure,
     key_leaf: i32,
-    code_out: &mut i32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<i32, sift_host::SiftError> {
     let mut part = ptr::null_mut();
     unsafe { sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part)? };
     let (rel, m) = unsafe { ((*p_ptr).rel, &*m_ptr) };
@@ -521,8 +520,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_part_dict_code(
         unsafe { (*s.map_codes.cast::<CMapDispatch>()).bucket[bkt].set(u32::from(m.slot)) };
     }
     s.map_code_known.set(u32::from(m.slot));
-    *code_out = code;
-    Ok(())
+    Ok(code)
 }
 pub(crate) unsafe fn sift_f2b_hook_granule_open_for_cells(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,

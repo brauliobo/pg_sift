@@ -428,8 +428,9 @@ pub unsafe fn sift_rs_f2a_l1_excl_write(
         sift_smonth_sort(months);
         let mr = &*months;
         put_var(&mut raw, u64::from(mr.n));
+        let e_s = sift_pg_base::guard::opt_slice(mr.e, (mr.n) as usize);
         for i in 0..mr.n {
-            let me = &*mr.e.add(i as usize);
+            let me = &e_s[i as usize];
             cb.clear();
             scube_write_ex_vec(&mut cb, &me.cube, ptr::null_mut(), 2)?;
             put_var(&mut raw, wire_zig(i64::from(me.month_id)));

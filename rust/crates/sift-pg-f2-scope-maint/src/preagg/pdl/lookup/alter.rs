@@ -44,7 +44,7 @@ pub unsafe extern "C" fn sift_list_lookup_journal_alter(
             if !list_lookup_option_ptr(user.cast()).is_null() {
                 let uname = rel_name(user.cast());
                 let iname = rel_name(index.cast());
-                sift_pdl_pg_index_close(user, PDL_ACCESS_SHARE_LOCK)?;
+                sift_pdl_pg_index_close(user.cast(), PDL_ACCESS_SHARE_LOCK)?;
                 ereport_err(
                     PDL_ERR_DEP_OBJECTS,
                     &format!("cannot change track_changes on list_lookup journal \"{iname}\""),
@@ -52,7 +52,7 @@ pub unsafe extern "C" fn sift_list_lookup_journal_alter(
                     None,
                 )?;
             }
-            sift_pdl_pg_index_close(user, PDL_ACCESS_SHARE_LOCK)
+            sift_pdl_pg_index_close(user.cast(), PDL_ACCESS_SHARE_LOCK)
         })
     });
 }
@@ -60,7 +60,7 @@ pub unsafe extern "C" fn sift_list_lookup_journal_alter(
 pub unsafe extern "C" fn sift_list_lookup_check_type(heap: u32, col: *const c_char) {
     pg_call(|| {
         f2c_phase_visit(166);
-        let an = sift_pdl_pg_get_attnum(col.cast_mut().cast(), u64::from(heap))?;
+        let an = sift_pdl_pg_get_attnum(col.cast(), u64::from(heap))?;
         let att = an as i16;
         if att <= 0 {
             return Ok(());

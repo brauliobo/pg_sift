@@ -144,8 +144,7 @@ pub(crate) unsafe fn sift_f2b_hook_dv_apply_granule(
             ..Default::default()
         };
         if nmissing > 0 {
-            let mut gcx = ptr::null_mut();
-            sift_pg_over_gcx_reset(p_ptr, &mut gcx)?;
+            let gcx = sift_pg_over_gcx_reset(p_ptr)?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
             let st = sift_pg_over_decode_rows(p_ptr, s_ptr, g, missing, nmissing, &mut r);
             drop(_mcxt);
@@ -314,9 +313,11 @@ pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
                 }
                 let dv = (*s_ptr).dv;
                 if !dv.is_null() {
-                    let nd = (*dv).ndirty;
+                    let dv = &*dv;
+                    let nd = dv.ndirty;
+                    let gran_s = sift_pg_base::guard::opt_slice(dv.gran, nd.max(0) as usize);
                     for d in 0..(nd.max(0) as usize) {
-                        let g = (*(*dv).gran.add(d)).granule_id;
+                        let g = gran_s[d].granule_id;
                         if g >= s.phys_first
                             && g < s.phys_first + s.ng
                             && rmask_want(mask, s.base + (g - s.phys_first))
@@ -398,7 +399,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_begin(
     unsafe {
         let gone_cx = (*p_ptr).gone_cx;
         *old_cx = Some(sift_pg_base::pg::PgMcxtGuard::switch(gone_cx));
-        sift_pg_over_rowset_new_room(p_ptr, total, rowset)?;
+        *(rowset) = sift_pg_over_rowset_new_room(p_ptr, total)?;
         let pg = crate::f2::scope::store::common::host_palloc(SIFT_PART_READ_PAGE_SIZE, true)?;
         if pg.is_null() {
             return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
@@ -421,8 +422,7 @@ pub(crate) unsafe fn sift_f2b_hook_gone_materialize_gran(
         let s_ptr = p.s.add(slot_idx as usize);
         let mut part = ptr::null_mut();
         sift_pg_over_slot_part(p_ptr, s_ptr, &mut part)?;
-        let mut gcx = ptr::null_mut();
-        sift_pg_over_gcx_reset(p_ptr, &mut gcx)?;
+        let gcx = sift_pg_over_gcx_reset(p_ptr)?;
         let mut r = SiftScopeRowsFullC::default();
         r.want_filter = p.meta_excl_covered;
         let _g_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
@@ -549,10 +549,11 @@ pub(crate) unsafe fn sift_f2b_hook_gone_excl_keys(
                     if b.is_null() {
                         return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
                     }
+                    let b_s = sift_pg_base::guard::opt_slice_mut(b, (m_nkeys) as usize);
                     for i in 0..m_nkeys {
                         let mut sc = SiftScopeL2RootC::default();
                         sift_f2a_scope_root_at(p.meta, i, &mut sc)?;
-                        *b.add(i as usize) = sc.scope_key;
+                        b_s[i as usize] = sc.scope_key;
                     }
                     b
                 } else {

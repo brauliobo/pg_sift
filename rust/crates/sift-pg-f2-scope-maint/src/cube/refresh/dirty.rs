@@ -410,8 +410,9 @@ pub(super) unsafe fn prepare_part_swap(
         let mut ndirty_part_ids = 0u32;
         sift_rs_f2a_v3_copy_parts(old, parts, part_ids, part_phys_first)?;
         retire_parts(&*(old), swr, parts)?;
+        let parts_s = sift_pg_base::guard::opt_slice(parts, (oldr.hdr.nparts) as usize);
         for p in 0..oldr.hdr.nparts {
-            let pe = &*parts.add(p as usize);
+            let pe = &parts_s[p as usize];
             if pe.part_gen == 0 {
                 let mut old_pe = SiftScopePartMapEntryC::default();
                 sift_f2a_scope_part_at(old, p, &mut old_pe)?;

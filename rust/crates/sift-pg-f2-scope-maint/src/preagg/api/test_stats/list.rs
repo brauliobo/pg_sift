@@ -27,7 +27,7 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
             return;
         }
         let pa = *dl.byte_add(DLP_OFF_PREAGG).cast::<*const CPreaggPart>();
-        let d0 = sift_derived_list_dict(dl.cast(), 0);
+        let d0 = &*(sift_derived_list_dict(dl.cast(), 0));
         let d1 = if paired {
             sift_derived_list_dict(dl.cast(), 1)
         } else {
@@ -56,18 +56,19 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
                     let n0 = (gh.dim_null_mask & 1) != 0;
                     let (p0, l0) = if !n0 {
                         let code = gh.keys[0] as usize;
-                        let o0 = *(*d0).off.add(code);
-                        let o1 = *(*d0).off.add(code + 1);
-                        ((*d0).bytes.add(o0 as usize).cast_const(), o1 - o0)
+                        let o0 = *d0.off.add(code);
+                        let o1 = *d0.off.add(code + 1);
+                        (d0.bytes.add(o0 as usize).cast_const(), o1 - o0)
                     } else {
                         (ptr::null(), 0)
                     };
                     let n1 = !paired || (gh.dim_null_mask & 2) != 0;
                     let (p1, l1) = if paired && !n1 {
                         let code = gh.keys[1] as usize;
-                        let o0 = *(*d1).off.add(code);
-                        let o1 = *(*d1).off.add(code + 1);
-                        ((*d1).bytes.add(o0 as usize).cast_const(), o1 - o0)
+                        let d1 = &*d1;
+                        let o0 = *d1.off.add(code);
+                        let o1 = *d1.off.add(code + 1);
+                        (d1.bytes.add(o0 as usize).cast_const(), o1 - o0)
                     } else {
                         (ptr::null(), 0)
                     };
@@ -130,11 +131,11 @@ pub unsafe fn sift_rs_test_derived_list_report_cubes(
         let fk_leaf = core::ptr::read_unaligned(hdr_base.add(DLH_OFF_FK_LEAF).cast::<u16>());
         let preagg_off = core::ptr::read_unaligned(hdr_base.add(DLH_OFF_PREAGG_OFF).cast::<u32>());
         let preagg_len = core::ptr::read_unaligned(hdr_base.add(DLH_OFF_PREAGG_LEN).cast::<u64>());
-        let pa = *dl.byte_add(DLP_OFF_PREAGG).cast::<*const CPreaggPart>();
-        let ng = (*pa).hdr.ngranules;
+        let pa = &*(*dl.byte_add(DLP_OFF_PREAGG).cast::<*const CPreaggPart>());
+        let ng = pa.hdr.ngranules;
         let bytes = ((ng as usize) + 1) * size_of::<u32>();
-        for k in 0..usize::from((*pa).hdr.ncubes) {
-            let cd = &(*pa).cube[k];
+        for k in 0..usize::from(pa.hdr.ncubes) {
+            let cd = &pa.cube[k];
             let dir = host_alloc_bytes(bytes, false).cast::<u32>();
             sift_part_read_section_bytes(
                 rel,

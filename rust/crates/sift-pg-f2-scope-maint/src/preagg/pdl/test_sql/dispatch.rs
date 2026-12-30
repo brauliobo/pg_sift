@@ -8,7 +8,11 @@ fn with_derived_ledger<R>(
     oid: u32,
     lock: u64,
     guard_horizon: bool,
-    f: impl FnOnce(*mut c_void, &mut CColMetaPageData, &mut SiftDerivedLedger) -> Result<R, SiftError>,
+    f: impl FnOnce(
+        *mut sift_abi::HostRel,
+        &mut CColMetaPageData,
+        &mut SiftDerivedLedger,
+    ) -> Result<R, SiftError>,
 ) -> Result<R, SiftError> {
     let index = sift_pdl_pg_index_open(u64::from(oid), lock, u64::from(true))?;
     let guarded = if guard_horizon {
@@ -228,7 +232,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                 paired: id == 10 && nargs > 1 && args[1] != 0,
             };
             sift_pdl_pg_test_for_each_part(rel, ptr::null_mut(), (&raw mut ctx).cast())?;
-            sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
+            sift_pdl_pg_index_close(rel.cast(), PDL_NO_LOCK)?;
             Ok(0)
         }
         13 => Ok(sift_pdl_entity_batches() as u64),
@@ -488,7 +492,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             let cg = sift_pdl_pg_f2t_compact_gens(fcinfo.cast(), rel)?;
             let gens = cg.1;
             let ng = cg.0;
-            let isc = sift_pdl_pg_col_is_index(rel)?;
+            let isc = sift_pdl_pg_col_is_index(rel.cast())?;
             let f2 = isc != 0;
             let mut spec = [0u8; 176];
             sift_pdl_pg_f2t_spec(
@@ -547,8 +551,8 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
 
             let rr = sift_pdl_pg_f2t_record_result(
                 fcinfo.cast(),
-                v.as_ptr().cast_mut().cast(),
-                [false; 13].as_ptr().cast_mut().cast(),
+                v.as_ptr().cast(),
+                [false; 13].as_ptr().cast(),
             )?;
             Ok(rr)
         }
@@ -561,7 +565,7 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             sift_pdl_pg_f2t_require_nonnull(
                 4,
                 fcinfo.cast(),
-                c"deleted_meanwhile".as_ptr().cast_mut().cast(),
+                c"deleted_meanwhile".as_ptr().cast(),
             )?;
             sift_pdl_pg_f2t_arg_bound(2, fcinfo.cast(), lo.as_mut_ptr().cast())?;
             if nargs > 5 && !isnull[5] && args[5] != 0 {
@@ -725,9 +729,9 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
             let ts = sift_pdl_pg_text_to_cstring(args[1])?;
             let op = unsafe { cstr_to_str(ts) };
             let loc = [
-                sift_pdl_tablespace(rel),
-                sift_pdl_database(rel),
-                sift_pdl_rel_number(rel),
+                sift_pdl_tablespace(rel.cast()),
+                sift_pdl_database(rel.cast()),
+                sift_pdl_rel_number(rel.cast()),
             ];
             let r: i64 = match op {
                 "add" => {

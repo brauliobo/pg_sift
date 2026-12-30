@@ -218,8 +218,7 @@ fn merge_passes(s: &mut ScopeSpool, run_rows: u32) -> Result<(), SiftError> {
 pub(crate) unsafe fn sift_rs_f2b_spool_new(
     mem: *mut u8,
     kind: i32,
-    spool_out: &mut *mut ScopeSpool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*mut ScopeSpool, sift_host::SiftError> {
     unsafe {
         let (mut root_cx, mut budget) = (ptr::null_mut(), 0usize);
         sift_f2b_hook_mem_info(mem.cast(), &mut root_cx, &mut budget);
@@ -277,8 +276,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_new(
         };
         let (raw, owner) = sift_pg_base::pg::mcxt::pg_own_box(root_cx, spool)?;
         (*raw).owner = owner;
-        *spool_out = raw;
-        Ok(())
+        Ok(raw)
     }
 }
 pub(crate) fn sift_scope_spool_spilled(s: &ScopeSpool) -> bool {
@@ -474,8 +472,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_remap_codes(
         let pairs = *pairs_io;
         let spilled = sift_scope_spool_spilled(&*pairs);
         if spilled {
-            let mut mapped = ptr::null_mut();
-            sift_rs_f2b_spool_new(mem, 3, &mut mapped)?;
+            let mapped = sift_rs_f2b_spool_new(mem, 3)?;
             let mut src = SpoolRef(pairs);
             let mut dst = SpoolRef(mapped);
             src.sort()?;

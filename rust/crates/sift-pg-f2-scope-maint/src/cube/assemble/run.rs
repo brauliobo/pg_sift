@@ -50,8 +50,9 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             dead[i as usize] = sl.cube_len == 0;
         }
         for pl in sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize) {
+            let dead_slices_s = sift_pg_base::guard::opt_slice(pl.dead_slices, pl.ndead as usize);
             for i in 0..(pl.ndead as usize) {
-                let sid = (*pl.dead_slices.add(i)) as usize;
+                let sid = (dead_slices_s[i]) as usize;
                 dead[sid] = true;
             }
         }
@@ -187,6 +188,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
         };
         let esz = size_of::<SiftScopeL0SliceEntryC>() as u64;
         let mut nentries = 0u32;
+        let swap_s = sift_pg_base::guard::opt_slice(swap, (base) as usize);
         for i in 0..base {
             let mut e = SiftScopeL0SliceEntryC::default();
             scope_slice_at(old, i, &mut e)?;
@@ -196,7 +198,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             if dead[i as usize] {
                 e = SiftScopeL0SliceEntryC::default();
             } else {
-                let sw = *swap.add(i as usize);
+                let sw = swap_s[i as usize];
                 if !sw.is_null() {
                     let swr = &*sw;
                     e = swr.entry;
@@ -331,8 +333,7 @@ pub unsafe fn sift_rs_f2a_refresh_run(
                 ));
             }
         }
-        let mut fast_done = false;
-        super::delta_journal::refresh_try_delta_journal(
+        let mut fast_done = super::delta_journal::refresh_try_delta_journal(
             job,
             &snap,
             &sinfo,
@@ -343,7 +344,6 @@ pub unsafe fn sift_rs_f2a_refresh_run(
             track_pcontrib,
             wide,
             pool_inline,
-            &mut fast_done,
         )?;
         let old_bloated =
             !fast_done && crate::cube::assemble_em::try_patch::try_patch_old_bloated(oldr)?;

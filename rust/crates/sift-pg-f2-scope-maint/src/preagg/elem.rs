@@ -331,11 +331,12 @@ unsafe fn list_dims(
     unsafe {
         let g1 = (l + 1) as u16;
         let mut nd = 0usize;
+        let cols_s = sift_pg_base::guard::opt_slice(rows.cols, rows.ncols.max(0) as usize);
         for c in 0..(rows.ncols.max(0) as usize) {
             if nd >= SIFT_PREAGG_MAX_DIMS {
                 break;
             }
-            let col = &*rows.cols.add(c);
+            let col = &cols_s[c];
             let is_str = col.group1 == g1 && elem_cube_flags(rows, dicts, c) != 0;
             if declared && !declared_dim(rows, c as i32) {
                 continue;
@@ -390,8 +391,9 @@ pub(crate) unsafe fn pick_enum_leaf(
         }
         let mut best: c_int = -1;
         let mut best_card = u32::MAX;
+        let cols_s = sift_pg_base::guard::opt_slice(rows.cols, rows.ncols.max(0) as usize);
         for c in 0..(rows.ncols.max(0) as usize) {
-            if (*rows.cols.add(c)).group1 != group1 || listed(dims, c as i32) {
+            if cols_s[c].group1 != group1 || listed(dims, c as i32) {
                 continue;
             }
             if elem_cube_flags(rows, dicts, c) != SIFT_PCUBE_KIND {

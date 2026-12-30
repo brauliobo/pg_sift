@@ -669,13 +669,8 @@ pub unsafe fn sift_rs_preagg_stream_fold_rows(
 }
 pub unsafe fn sift_rs_preagg_stream_end_granule(
     handle: *mut StreamFoldState,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let st = &mut *handle;
-        *ok_out = st.end_granule();
-    }
-    Ok(())
+) -> Result<bool, sift_host::SiftError> {
+    Ok(unsafe { &mut *handle }.end_granule())
 }
 pub unsafe fn sift_rs_preagg_stream_emit_run(
     handle: *mut StreamFoldState,

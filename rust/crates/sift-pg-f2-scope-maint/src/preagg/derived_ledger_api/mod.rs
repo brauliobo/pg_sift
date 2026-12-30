@@ -150,14 +150,15 @@ pub unsafe extern "C" fn sift_derived_get(
     r: *mut SiftDerivedRecord,
 ) -> *mut SiftDerivedRecord {
     unsafe {
-        let out_p = (*ledger).output.cast::<CDerivedOutput>();
+        let ledger = &*ledger;
+        let out_p = ledger.output.cast::<CDerivedOutput>();
         let sp = if !out_p.is_null() {
             (*out_p).records
         } else {
-            (*ledger).input
+            ledger.input
         };
         if sp.is_null() {
-            r.write(*(*ledger).records.add(i as usize));
+            r.write(*ledger.records.add(i as usize));
         } else {
             sift_spool_seek(
                 sp.cast(),
@@ -175,15 +176,19 @@ pub unsafe extern "C" fn sift_derived_lower(
 ) -> c_int {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_LOWER);
     unsafe {
-        if (*ledger).output.is_null() && (*ledger).input.is_null() && !(*ledger).records.is_null() {
-            let n = (*ledger).n.max(0) as usize;
-            return crate::guard::opt_slice((*ledger).records, n)
+        let ledger = &*ledger;
+        if ledger.output.is_null() && ledger.input.is_null() && !ledger.records.is_null() {
+            let n = ledger.n.max(0) as usize;
+            return crate::guard::opt_slice(ledger.records, n)
                 .partition_point(|r| r.link.src_gen < target_gen) as c_int;
         }
     }
     let mut pos: c_int = 0;
     unsafe {
-        pg_global::result(|| sift_rs_derived_lower_io(ledger.cast_mut(), target_gen, &mut pos));
+        pg_global::result(|| {
+            pos = sift_rs_derived_lower_io(ledger.cast_mut(), target_gen)?;
+            Ok(())
+        });
     }
     pos
 }
@@ -214,7 +219,8 @@ unsafe fn record_at(
 ) -> *const SiftDerivedRecord {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_RECORD_AT);
     unsafe {
-        if i == (*ledger).n {
+        let ledger_ref = &*ledger;
+        if i == ledger_ref.n {
             return ptr::null();
         }
         let mut item = SiftDerivedRecord::default();
@@ -222,8 +228,8 @@ unsafe fn record_at(
         if (*rec).link.src_gen != src_gen {
             return ptr::null();
         }
-        if (*ledger).input.is_null() {
-            return (*ledger).records.add(i as usize);
+        if ledger_ref.input.is_null() {
+            return ledger_ref.records.add(i as usize);
         }
         let copy = host_alloc_array::<SiftDerivedRecord>(1, false);
         copy.write(*rec);
@@ -249,7 +255,10 @@ pub unsafe fn sift_derived_granule_record(
             return sift_derived_record(ledger, src_gen);
         }
         let mut lo: c_int = 0;
-        pg_global::result(|| sift_rs_derived_granule_pos_io(ledger, src_gen, g, &mut lo));
+        pg_global::result(|| {
+            lo = sift_rs_derived_granule_pos_io(ledger, src_gen, g)?;
+            Ok(())
+        });
         record_at(ledger, lo, src_gen)
     }
 }
@@ -298,10 +307,11 @@ pub(super) unsafe fn append_record(
     carried: bool,
 ) {
     unsafe {
-        let l = &mut (*build).ledger;
+        let build_ref = &mut *build;
+        let l = &mut build_ref.ledger;
         let max_records = (PG_MAX_ALLOC_SIZE / size_of::<SiftDerivedRecord>()) as i32;
-        if !(*build).mem.is_null() {
-            sift_host_derived_mem_used((*build).mem.cast());
+        if !build_ref.mem.is_null() {
+            sift_host_derived_mem_used(build_ref.mem.cast());
         }
         if l.n == max_records {
             sift_host_derived_too_many_parts();
@@ -322,9 +332,10 @@ pub(super) unsafe fn append_record(
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(
                     sift_host_derived_build_guard_cx(build.cast()),
                 );
-                let cap = ((*build).capacity * 2).max(16).min(max_records);
+                let build_ref = &mut *build;
+                let cap = (build_ref.capacity * 2).max(16).min(max_records);
                 l.records = sift_host_derived_repalloc_records(l.records, cap);
-                (*build).capacity = cap;
+                build_ref.capacity = cap;
                 drop(_mcxt);
             }
             if l.header.link_mode != SIFT_DERIVED_GRANULE_LINKS
@@ -491,12 +502,13 @@ pub unsafe fn sift_derived_carry_records(
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_CARRY_RECORDS);
     let mut item = SiftDerivedRecord::default();
     unsafe {
-        let pgen = (*s).part.part_gen;
+        let s = &*s;
+        let pgen = s.part.part_gen;
         while sift_derived_next_record(previous, pgen, pos, &raw mut item) {
             append_record(build.cast(), &item, true);
         }
-        if (*s).reuse {
-            sift_derived_progress_carried(build.cast(), (*s).part.nrows);
+        if s.reuse {
+            sift_derived_progress_carried(build.cast(), s.part.nrows);
         }
     }
 }
@@ -514,26 +526,28 @@ pub(crate) unsafe fn derived_finish_source(
     more: &mut bool,
 ) {
     unsafe {
+        let s = &*s;
         let delta_written = (*build).source_written_bytes;
         (*build).source_written_bytes = 0;
         let is_preagg = sift_host_derived_ops_kind(ops.cast()) == SIFT_AM_PREAGG;
         let budget_hit = !(*build).yielded && sift_derived_budget_hit(build);
         let mut out = SiftFinishSourceOutC::default();
         pg_global::result(|| {
+            let build_ref = &*build;
             sift_rs_derived_finish_source(
                 is_preagg,
-                (*build).ledger.header.link_mode,
-                (*s).part.part_gen,
-                (*s).part.nbytes,
-                (*s).part.ngranules,
+                build_ref.ledger.header.link_mode,
+                s.part.part_gen,
+                s.part.nbytes,
+                s.part.ngranules,
                 !old.is_null(),
-                (*build).ledger.header.total_derived_bytes - before_bytes,
+                build_ref.ledger.header.total_derived_bytes - before_bytes,
                 delta_written,
                 before_scanned,
-                (*build).scanned_bytes,
+                build_ref.scanned_bytes,
                 merged,
-                (*build).yielded,
-                (*build).yield_granule,
+                build_ref.yielded,
+                build_ref.yield_granule,
                 budget_hit,
                 &mut out,
             )
@@ -544,24 +558,21 @@ pub(crate) unsafe fn derived_finish_source(
                 out.preagg_stat_merges as i64;
             sift_preagg_refresh_stats.summary_granules_reused += out.preagg_stat_granules as i64;
         }
-        (*build).scanned_bytes += out.add_scanned_bytes;
+        let build_ref = &mut *build;
+        build_ref.scanned_bytes += out.add_scanned_bytes;
         if out.inc_reused_batches {
-            (*build).reused_batches += 1;
+            build_ref.reused_batches += 1;
         } else {
-            (*build).rebuilt_batches += 1;
-            (*build).written_bytes += out.add_written_bytes;
+            build_ref.rebuilt_batches += 1;
+            build_ref.written_bytes += out.add_written_bytes;
         }
         if out.copy_suffix {
-            derived_copy_granule_suffix(
-                previous,
-                (*s).part.part_gen,
-                (*build).yield_granule,
-                build,
-            );
+            derived_copy_granule_suffix(previous, s.part.part_gen, (*build).yield_granule, build);
         }
-        if (*build).yielded {
-            (*build).yielded = false;
-            (*build).yield_granule = 0;
+        let build_ref = &mut *build;
+        if build_ref.yielded {
+            build_ref.yielded = false;
+            build_ref.yield_granule = 0;
         }
         next_cursor.write(SiftDerivedResumeCursor {
             src_gen: out.next_cursor_gen,

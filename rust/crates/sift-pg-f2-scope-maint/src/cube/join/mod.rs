@@ -337,13 +337,13 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
         }
         let mut rec: SiftKeyRecC = FromZeros::new_zeroed();
         let rec = {
-            let p = &raw mut rec;
-            (*p).root = *rr;
-            (*p).from_ord = ord;
-            (*p).from = m;
-            (*p).topk_wide = (mr.hdr.flags & SIFT_SMETA_TOPK_WIDE) != 0;
-            (*p).l2block_len = (l2_end - u64::from(l2_base)) as u32;
-            (*p).l2block_off = rr.all_cube_off;
+            let p = &mut rec;
+            p.root = *rr;
+            p.from_ord = ord;
+            p.from = m;
+            p.topk_wide = (mr.hdr.flags & SIFT_SMETA_TOPK_WIDE) != 0;
+            p.l2block_len = (l2_end - u64::from(l2_base)) as u32;
+            p.l2block_off = rr.all_cube_off;
             &mut rec
         };
         sift_rs_f2a_emit_stream_key_finish(st, rec)

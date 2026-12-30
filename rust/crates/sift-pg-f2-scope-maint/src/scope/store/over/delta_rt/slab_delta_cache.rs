@@ -82,8 +82,9 @@ unsafe fn cached_slab_cells_inner(
                     c"scope cached slab: winning Top-K row tid not found in heap".as_ptr(),
                 );
             }
+            let order_s = sift_pg_base::guard::opt_slice(order, cnt);
             for q in 0..cnt {
-                let off = (*order.add(q)).offset_from(base) as usize;
+                let off = order_s[q].offset_from(base) as usize;
                 sift_pg_w5a_rowbuf_copy_cells(
                     rb,
                     at_arr[q] as i32,
@@ -104,12 +105,13 @@ unsafe fn cached_slab_cells_inner(
                 p.snap,
                 &mut href,
             )?;
+            let order_s = sift_pg_base::guard::opt_slice(order, cnt);
             for q in 0..cnt {
-                let raw_r = *a.row.add((*(*order.add(q))).row as usize);
+                let raw_r = *a.row.add((*(order_s[q])).row as usize);
                 if raw_r >= (*rb).n as u32 {
                     return sift_pg_invariant_fail(c"scope cached slab: row out of range".as_ptr());
                 }
-                let off = (*order.add(q)).offset_from(base) as usize;
+                let off = order_s[q].offset_from(base) as usize;
                 sift_pg_w5a_rowbuf_copy_cells(
                     rb,
                     raw_r as i32,
@@ -169,12 +171,14 @@ pub(crate) unsafe fn fold_dv_entry(
         } else {
             0
         };
+        let member_s = sift_pg_base::guard::opt_slice(e.member, e.nrows as usize);
+        let time_null_s = sift_pg_base::guard::opt_slice(e.time_null, e.nrows as usize);
         for i in 0..e.nrows as usize {
-            if !sift_f2s_owns(p_ptr, *e.member.add(i), scope_key) {
+            if !sift_f2s_owns(p_ptr, member_s[i], scope_key) {
                 continue;
             }
             let t = if !e.time.is_null() { *e.time.add(i) } else { 0 };
-            if !span.all && (e.time.is_null() || !span_has(&span, t, *e.time_null.add(i) != 0)) {
+            if !span.all && (e.time.is_null() || !span_has(&span, t, time_null_s[i] != 0)) {
                 continue;
             }
             sift_f2s_sink_add(k.cast(), (&raw const rows).cast(), i as u32, t);

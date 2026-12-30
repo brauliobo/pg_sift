@@ -460,13 +460,13 @@ fn window_cube_impl(
         }
         if !served {
             if xs_on() {
-                let xs = sift_scope_xs.as_ptr();
-                (*xs).slice_fallbacks += 1;
-                if (*xs).slice_why.is_null() {
-                    (*xs).slice_why = if !flat_need(q) {
+                let xs = &mut *sift_scope_xs.as_ptr();
+                xs.slice_fallbacks += 1;
+                if xs.slice_why.is_null() {
+                    xs.slice_why = if !flat_need(q) {
                         c"dims".as_ptr()
-                    } else if !(*xs).range_why.is_null() {
-                        (*xs).range_why
+                    } else if !xs.range_why.is_null() {
+                        xs.range_why
                     } else if !rest_subtracts(sc, q) {
                         c"minmax_distinct_or_float".as_ptr()
                     } else {

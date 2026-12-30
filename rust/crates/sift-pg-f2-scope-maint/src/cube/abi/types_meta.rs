@@ -76,6 +76,24 @@ pub struct SiftCubeKeyPlanC {
     pub npatched_pcontrib: u32,
     pub patched_pcontrib: *mut SiftPatchedPartContribC,
 }
+impl SiftCubeKeyPlanC {
+    /// Whole-node dirtiness and the dirty reference mask of L1 node `i`.
+    ///
+    /// # Safety
+    /// `dirty_node`, and `dirty_refs` when non-null, must hold more than `i` elements.
+    pub(crate) unsafe fn node_dirt(&self, i: u32) -> (bool, u64) {
+        unsafe {
+            (
+                *self.dirty_node.add(i as usize),
+                if self.dirty_refs.is_null() {
+                    0
+                } else {
+                    *self.dirty_refs.add(i as usize)
+                },
+            )
+        }
+    }
+}
 /// C-ABI mirror of `SiftScopeRowHits`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

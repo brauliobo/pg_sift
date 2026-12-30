@@ -562,9 +562,10 @@ pub(super) unsafe fn granule_cut(
                 0
             };
             let mut nkey_inc = 0u32;
+            let sel_s = sift_pg_base::guard::opt_slice(sel, nruns as usize);
             for i in 0..(nruns as usize) {
                 nkey_inc += if !mset.runs.is_null() {
-                    u32::from((*mset.runs.add(*sel.add(i) as usize)).len)
+                    u32::from((*mset.runs.add(sel_s[i] as usize)).len)
                 } else {
                     1
                 };
@@ -660,9 +661,10 @@ pub(super) unsafe fn granule_cut(
                 if !status.is_ok() {
                     break;
                 }
+                let sel_s = sift_pg_base::guard::opt_slice(sel, nruns as usize);
                 for i in 0..(nruns as usize) {
                     nkey_inc += if !mset.runs.is_null() {
-                        u32::from((*mset.runs.add(*sel.add(i) as usize)).len)
+                        u32::from((*mset.runs.add(sel_s[i] as usize)).len)
                     } else {
                         1
                     };

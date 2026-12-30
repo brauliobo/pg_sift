@@ -168,8 +168,9 @@ pub(crate) unsafe fn sift_derived_dirty_plan_free(plan: *mut CDerivedDirtyPlan) 
         return;
     }
     unsafe {
-        if !(*plan).cx.is_null() {
-            MemoryContextDelete((*plan).cx.cast());
+        let plan = &mut *plan;
+        if !plan.cx.is_null() {
+            MemoryContextDelete(plan.cx.cast());
             *plan = sift_pg_base::zero::FromZeros::new_zeroed();
         }
     }
@@ -360,26 +361,26 @@ pub(crate) unsafe fn derived_parallel_refresh(
             );
         }
         if ran {
-            let l = &raw mut (*build).ledger;
+            let l = &(*build).ledger;
             let mut lineage_cursor = SiftDerivedResumeCursor::default();
             let mut pending = core::ptr::null_mut();
             let mut lineage_yielded = false;
             let mut lineage_more = false;
             let mut lineage_deferred = false;
-            let gran_links = (*l).header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
+            let gran_links = l.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
             (*build).rebuilt_batches += if can_range_split {
-                (*l).n as u64
+                l.n as u64
             } else {
                 scan.ndirty_parts as u64
             };
             (*build).written_bytes += (*build).source_written_bytes;
             (*build).source_written_bytes = 0;
+            let parts_s = sift_pg_base::guard::opt_slice(dplan.parts, (n) as usize);
+            let state_s = sift_pg_base::guard::opt_slice(state, (n) as usize);
             for i in 0..n {
-                let disp = c_int::from(*state.add(i as usize));
+                let disp = c_int::from(state_s[i as usize]);
                 if disp != SIFT_DPART_LINEAGE && disp != SIFT_DPART_REBUILD {
-                    let old = if disp == SIFT_DPART_UNSETTLED_CARRY
-                        && (*dplan.parts.add(i as usize)).has_old
-                    {
+                    let old = if disp == SIFT_DPART_UNSETTLED_CARRY && parts_s[i as usize].has_old {
                         sift_derived_record(previous, (*parts.add(i as usize)).part.part_gen)
                     } else {
                         ptr::null()
@@ -398,8 +399,8 @@ pub(crate) unsafe fn derived_parallel_refresh(
                         })
                     });
                 } else if disp == SIFT_DPART_LINEAGE {
-                    let pp = dplan.parts.add(i as usize);
-                    let old = if (*pp).has_old {
+                    let pp = &parts_s[i as usize];
+                    let old = if pp.has_old {
                         sift_derived_record(previous, (*parts.add(i as usize)).part.part_gen)
                     } else {
                         ptr::null()
@@ -407,7 +408,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     if lineage_yielded {
                         lineage_deferred = true;
                         *defer_reasons |= SIFT_DDEFER_BUDGET;
-                        let defer_disp = if (*pp).has_old && (*pp).covered {
+                        let defer_disp = if pp.has_old && pp.covered {
                             PartDisp::DeferredCarry as c_int
                         } else {
                             SIFT_DPART_DEFERRED_PENDING
@@ -436,7 +437,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     }
                     let before_bytes = (*build).ledger.header.total_derived_bytes;
                     let before_scanned = (*build).scanned_bytes;
-                    (*build).plan_dirty_bits = (*pp).dirty_bits;
+                    (*build).plan_dirty_bits = pp.dirty_bits;
                     let merged = sift_host_derived_ops_merge_or_build(
                         ops.cast(),
                         heap,
@@ -483,7 +484,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
                 }
                 sift_spool_close(pending.cast());
             }
-            sift_derived_order_ledger(&mut *l);
+            sift_derived_order_ledger(&mut (*build).ledger);
             if sift_maint_step_lock_waiter() {
                 *defer_reasons |= SIFT_DDEFER_LOCK_WAITER;
             } else {

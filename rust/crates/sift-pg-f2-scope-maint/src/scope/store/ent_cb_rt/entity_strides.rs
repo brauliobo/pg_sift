@@ -50,7 +50,7 @@ unsafe extern "C" fn ent_strides(arg: *mut c_void, gidx: u32, out: *mut *const C
             let res: Result<(), sift_host::SiftError> = (|| {
                 if time_col == sc.time_leaf + 1 {
                     let part = slot_part_open(p_ptr, s);
-                    sift_pg_w5a_part_read_tstride(p.rel, part, g, &mut st, &mut n)?;
+                    n = sift_pg_w5a_part_read_tstride(p.rel, part, g, &mut st)?;
                 }
                 if st.is_null() {
                     let r = &*stride_rows(p_ptr, s, g);
@@ -277,10 +277,11 @@ unsafe extern "C" fn ent_granule_rows(
                             SiftStatus::Ok
                         }
                     });
+                    let r_ptr_ref = &*r_ptr;
                     sift_rs_f2b_mark_dead_flags(
                         opt_slice(ords, nd as usize),
-                        opt_slice_mut(flags, (*r_ptr).n as usize),
-                        (*r_ptr).n,
+                        opt_slice_mut(flags, r_ptr_ref.n as usize),
+                        r_ptr_ref.n,
                     );
                     *dead = flags;
                 }

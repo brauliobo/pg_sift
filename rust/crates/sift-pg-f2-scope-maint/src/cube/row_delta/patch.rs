@@ -30,8 +30,7 @@ unsafe fn with_l2_and_psub(
     unsafe {
         let pr = &*p;
         let mut l2: SiftKeySubStateC = FromZeros::new_zeroed();
-        let mut lok = false;
-        sift_rs_f2a_scope_load_l2_state(old, pr.old, pr.old_ord, &raw mut l2, &mut lok)?;
+        let lok = sift_rs_f2a_scope_load_l2_state(old, pr.old, pr.old_ord, &raw mut l2)?;
         if !lok {
             return Ok(());
         }
@@ -92,8 +91,9 @@ unsafe fn finish_patch_plan(
         if !keep {
             sift_scope_sub_state_free(l2);
             let l1_count = (*(*p).old).l1_count as usize;
+            let patched_s = sift_pg_base::guard::opt_slice(patched, l1_count);
             for i in 0..l1_count {
-                let blk = (*patched.add(i)).block;
+                let blk = patched_s[i].block;
                 if !blk.is_null() {
                     pfree(blk.cast_mut());
                 }
@@ -316,11 +316,12 @@ unsafe fn patch_mem_node(
     next_new_sid: &mut u32,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
+        let l2_ref = &*l2;
         if (nd.flags & SIFT_L1_HAS_BLOOM) == 0 && nd.bloom_len > 0 {
             return Ok(false);
         }
         let (mut refs, _nr, pid) = load_node_refs_and_pid(old, nd, psub)?;
-        let (l2_shape, l2_l1_sh, l2_has_time) = ((*l2).shape, (*l2).l1_sh, (*l2).has_time);
+        let (l2_shape, l2_l1_sh, l2_has_time) = (l2_ref.shape, l2_ref.l1_sh, l2_ref.has_time);
         let dmems = if d.nmembers > 0 && !d.members.is_null() {
             sift_pg_base::guard::opt_slice(d.members, d.nmembers as usize)
         } else {
@@ -570,8 +571,9 @@ pub unsafe fn sift_scope_free_taken(p: *mut SiftCubeKeyPlanC) {
         sift_f2a_phase_visit_row_delta(9);
         let pr = &mut *p;
         let slices = pr.slices.cast::<SiftSliceSwapC>();
+        let slices_s = sift_pg_base::guard::opt_slice(slices, pr.nslices as usize);
         for i in 0..(pr.nslices as usize) {
-            pfree((*slices.add(i)).bytes.cast::<u8>());
+            pfree(slices_s[i].bytes.cast::<u8>());
         }
         pfree(pr.slices);
         pfree(pr.taken);

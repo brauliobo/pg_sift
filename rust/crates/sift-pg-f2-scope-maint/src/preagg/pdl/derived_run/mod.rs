@@ -78,7 +78,7 @@ pub(crate) unsafe fn sift_derived_read_root_branches_raw(
         let bytes = (n as usize) * size_of::<DerivedBranchEntry>();
         if !sum_ok || header.magic != magic || i32::from(header.n) != n || used < start + bytes {
             let msg = format!("Block {root_blk} has an invalid derived root branch.\0");
-            sift_pdl_pg_corrupt(index.cast(), msg.as_ptr().cast_mut().cast())?;
+            sift_pdl_pg_corrupt(index.cast(), msg.as_ptr().cast())?;
         }
         unsafe {
             sift_pg_base::guard::copy_opt(pg_data.as_ptr().add(start), out.cast::<u8>(), bytes);
@@ -154,7 +154,7 @@ pub(crate) unsafe fn sift_derived_guard_handle_err(
                 cstr_to_str(what)
             );
             let cm = CString::new(msg).unwrap_or_default();
-            sift_pdl_pg_subxact_warn_free(e, cm.as_ptr().cast_mut().cast())
+            sift_pdl_pg_subxact_warn_free(e, cm.as_ptr().cast())
         });
     }
 }
@@ -178,9 +178,9 @@ pub unsafe extern "C" fn sift_derived_scalar_datum(
         let val = unsafe { sift_derived_cell_value((&raw const cell).cast(), kind) };
         let a = sift_pdl_pg_f2_slot_patch_datum(
             i64::from(leaf),
-            store.cast_mut().cast(),
+            store.cast(),
             att.cast(),
-            (&raw const val).cast_mut().cast(),
+            (&raw const val).cast(),
             cx.cast(),
             u64::from(cell.slen),
         )?;
@@ -214,9 +214,9 @@ pub unsafe extern "C" fn sift_derived_predicate_pass(
     pg_call_val(|| {
         let a = sift_pdl_pg_predicate_eval(
             i64::from(r),
-            p.cast_mut().cast(),
-            base.cast_mut().cast(),
-            rows.cast_mut().cast(),
+            p.cast(),
+            base.cast(),
+            rows.cast(),
             unknown.cast(),
         )?;
         Ok(a != 0)
@@ -287,7 +287,7 @@ pub(crate) fn sift_host_derived_too_many_parts() -> ! {
     sift_pg_base::guard::diverge_abort("sift_host_derived_too_many_parts")
 }
 pub unsafe fn sift_host_derived_corrupt(index: *mut sift_abi::HostRel, msg: *const c_char) -> ! {
-    pg_call(|| sift_pdl_pg_corrupt(index.cast(), msg.cast_mut().cast()));
+    pg_call(|| sift_pdl_pg_corrupt(index.cast(), msg.cast()));
     sift_pg_base::guard::diverge_abort("sift_host_derived_corrupt")
 }
 pub unsafe fn sift_host_derived_corrupt_fmt(
@@ -318,7 +318,7 @@ pub unsafe fn sift_host_derived_seg_corrupt(
     gen_v: u64,
     msg: *const c_char,
 ) -> ! {
-    pg_call(|| sift_pdl_pg_seg_corrupt(index.cast(), msg.cast_mut().cast(), gen_v));
+    pg_call(|| sift_pdl_pg_seg_corrupt(index.cast(), msg.cast(), gen_v));
     sift_pg_base::guard::diverge_abort("sift_host_derived_seg_corrupt")
 }
 pub(crate) fn sift_host_derived_check_interrupts() {
@@ -412,15 +412,16 @@ pub(crate) unsafe fn sift_host_derived_check_bind_base(
     pg_call(|| {
         let b = derived_bind_rs(heap, index)?;
         unsafe {
+            let info_out = &mut *info_out;
             *base_buf = b;
-            (*info_out).has_rel = !b.rel.is_null();
-            (*info_out).rel = b.rel;
-            (*info_out).relnumber = if b.rel.is_null() {
+            info_out.has_rel = !b.rel.is_null();
+            info_out.rel = b.rel;
+            info_out.relnumber = if b.rel.is_null() {
                 0
             } else {
                 sift_pdl_rel_number(b.rel.cast())
             };
-            (*info_out).spc_oid = if b.rel.is_null() {
+            info_out.spc_oid = if b.rel.is_null() {
                 0
             } else {
                 sift_pdl_tablespace(b.rel.cast())
@@ -442,6 +443,6 @@ pub(crate) unsafe fn sift_host_derived_note_unusable_pg(
         } else {
             PDL_AGG_REFUSE_UNLINKED
         };
-        sift_pdl_pg_agg_arms_noted(index.cast(), arm.cast_mut().cast(), why)
+        sift_pdl_pg_agg_arms_noted(index.cast(), arm.cast(), why)
     });
 }

@@ -148,8 +148,8 @@ unsafe fn mark_keys(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         for &key in keys {
-            let (mut scratch, mut found) = (SiftScopeL2RootC::default(), false);
-            sift_f2a_scope_l2_find(&*m, key, &mut scratch, &mut found)?;
+            let mut scratch = SiftScopeL2RootC::default();
+            let found = sift_f2a_scope_l2_find(&*m, key, &mut scratch)?;
             if found {
                 mark_key(m, &scratch, span, words)?;
             }

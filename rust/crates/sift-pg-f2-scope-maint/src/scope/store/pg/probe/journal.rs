@@ -260,7 +260,7 @@ pub(crate) unsafe fn sift_pg_w5b_journal_probe(
             snap,
             codec.cast(),
             (&raw mut ctx.pred).cast(),
-            keys.cast_mut().cast(),
+            keys.cast(),
             (&raw mut ctx).cast(),
             u64::from(journal),
             u64::from(btree),
@@ -298,8 +298,9 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
         ) as i32;
         let vals = inda_p1.cast::<i16>();
         let find_att = |att: i16| -> i16 {
+            let vals_s = sift_pg_base::guard::opt_slice(vals, nkey.max(0) as usize);
             for i in 0..nkey.max(0) as usize {
-                if *vals.add(i) == att {
+                if vals_s[i] == att {
                     return (i + 1) as i16;
                 }
             }
@@ -373,9 +374,11 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
             };
             init_skey(sk[msk_idx].as_mut_ptr().cast(), mp, ma)?;
             init_skey(sk[ksk_idx].as_mut_ptr().cast(), kp, ka)?;
+            let pair_changed_s =
+                sift_pg_base::guard::opt_slice(p.pair_changed, p.npair_changed as usize);
             for i in 0..p.npair_changed as usize {
                 sift_pg_base::pg::error::check_interrupts()?;
-                let m = *p.pair_changed.add(i);
+                let m = pair_changed_s[i];
                 let md = set_skey_id(sk[msk_idx].as_mut_ptr().cast(), ma.typid, mm, m)?;
                 let item_res: Result<(), sift_host::SiftError> = (|| {
                     if bm {

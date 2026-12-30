@@ -512,6 +512,8 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_append_cached_slab(
         let nm_c = usize::from(ce.columns.nmeas);
         let check_keys = !rs.only_keys.is_null();
         let mut eb = SiftErrBuf::uninit_header();
+        let raw_row_s = sift_pg_base::guard::opt_slice(ce.raw_row, ce.columns.nrows as usize);
+        let tid_s = sift_pg_base::guard::opt_slice(ce.tid, ce.columns.nrows as usize);
         for i in 0..(ce.columns.nrows as usize) {
             if !sb.all && ce.columns.has_time {
                 let tn = *ce.columns.time_null.add(i);
@@ -535,9 +537,9 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_append_cached_slab(
             *rs.member.add(k) = mem;
             *rs.src.add(k) = SIFT_F2S_SRC_CACHED_SLAB | cidx;
             *rs.g.add(k) = 0;
-            *rs.row.add(k) = *ce.raw_row.add(i);
+            *rs.row.add(k) = raw_row_s[i];
             if !rs.tid.is_null() {
-                *rs.tid.add(k) = *ce.tid.add(i);
+                *rs.tid.add(k) = tid_s[i];
             }
             if !rs.time.is_null() && !ce.columns.time.is_null() {
                 *rs.time.add(k) = *ce.columns.time.add(i);

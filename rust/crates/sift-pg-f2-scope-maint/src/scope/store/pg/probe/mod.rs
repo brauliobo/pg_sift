@@ -161,7 +161,7 @@ pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
             frame::pg_rs_call(rel, |eb| {
                 storage::sift_f2s_pg_col_delta_page_hdr(
                     i64::from(i),
-                    (&raw const chain).cast_mut().cast(),
+                    (&raw const chain).cast(),
                     &raw mut a_u2,
                     eb,
                 )
@@ -282,8 +282,8 @@ pub(crate) unsafe fn push_input_table(
     let mut a_u2: u64 = 0;
     sift_pg_base::guard::call_host(|err| unsafe {
         storage::sift_f2s_pg_conn_relation_oid(
-            schema.cast_mut().cast(),
-            name.cast_mut().cast(),
+            schema.cast(),
+            name.cast(),
             u64::from(fact),
             &raw mut a_u2,
             err,
@@ -406,9 +406,7 @@ pub(crate) unsafe fn sift_pg_w5b_check_pair_types(
         let tm = unsafe { rel_attr_meta(rel, member) }.typid;
         let tk = unsafe { rel_attr_meta(rel, key) }.typid;
         if !crate::scope::store::pg::phase_stats::sift_pg_w4_pair_types(tm, tk) {
-            return unsafe {
-                access::sift_f2s_pg_error_w5b_check_pair_types(what.cast_mut().cast(), err)
-            };
+            return unsafe { access::sift_f2s_pg_error_w5b_check_pair_types(what.cast(), err) };
         }
         SiftStatus::Ok
     })
@@ -504,7 +502,7 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
         }
         let mut fna_u1: u64 = 0;
         let _ = sift_pg_base::guard::call_host(|err| {
-            storage::sift_f2s_pg_w5b_key_index(sk.as_ptr().cast_mut().cast(), &raw mut fna_u1, err)
+            storage::sift_f2s_pg_w5b_key_index(sk.as_ptr().cast(), &raw mut fna_u1, err)
         });
         let eq_oid = fna_u1 as u32;
         let check_leads = |ix: *mut c_void| -> Result<bool, sift_host::SiftError> {

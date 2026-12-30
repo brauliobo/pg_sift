@@ -95,9 +95,9 @@ pub(super) fn eval_lookup_btree(
             }
             expr = list_nth_ptr(indexprs.cast(), expr_idx);
             expr_idx += 1;
-            let ec = sift_pdl_pg_eval_const_expressions(expr)?;
-            expr = ec;
-            sift_pdl_pg_fix_opfuncids(expr)?;
+            let ec = sift_pdl_pg_eval_const_expressions(expr.cast())?;
+            expr = ec.cast();
+            sift_pdl_pg_fix_opfuncids(ec)?;
         }
         if k >= 0 && (cand.mask & (1u32 << (k as u32))) == 0 {
             let np = cand.nprobe as usize;
@@ -240,13 +240,14 @@ pub(super) fn pack_lookup_probe(
         let ma = sift_pdl_pg_memory_context_alloc_zero(cx, bytes as u64)?;
         let probe = ma as *mut LookupProbeHdr;
         *size_out = bytes;
-        (*probe).index = if !cand.idx.is_null() {
+        let probe_ref = &mut *probe;
+        probe_ref.index = if !cand.idx.is_null() {
             rel_oid(cand.idx.cast())
         } else {
             0
         };
-        (*probe).mask = cand.mask;
-        (*probe).nkeys = cand.nprobe;
+        probe_ref.mask = cand.mask;
+        probe_ref.nkeys = cand.nprobe;
         let mut args = probe.cast::<u8>().add(size_of::<LookupProbeHdr>());
         for i in 0..nprobe {
             let mut sko = [0u64; 5];
@@ -279,7 +280,7 @@ pub(crate) fn derived_lookup_plan_rs(
     size: &mut usize,
     status: &mut c_int,
 ) -> Result<*mut c_void, SiftError> {
-    let il = sift_pdl_pg_relation_get_index_list(r.heap[1])?;
+    let il = sift_pdl_pg_relation_get_index_list(r.heap[1].cast())?;
     let oids = il;
     let mut best = BtreeCand::default();
     let mut blocked = false;
@@ -289,7 +290,7 @@ pub(crate) fn derived_lookup_plan_rs(
             blocked = true;
             continue;
         }
-        if !idx.is_null() && sift_pdl_xmin_pending(idx, snap) != 0 {
+        if !idx.is_null() && sift_pdl_xmin_pending(idx.cast(), snap) != 0 {
             blocked = true;
         }
         let mut cand = BtreeCand::default();
@@ -302,7 +303,7 @@ pub(crate) fn derived_lookup_plan_rs(
             }
             best = cand;
         } else if !idx.is_null() {
-            sift_pdl_pg_index_close(idx, PDL_ACCESS_SHARE_LOCK)?;
+            sift_pdl_pg_index_close(idx.cast(), PDL_ACCESS_SHARE_LOCK)?;
         }
     }
     list_free_pg(oids.cast())?;
@@ -336,13 +337,15 @@ pub(crate) fn derived_lookup_open_probe_rs(
             u64::from(probe.index),
             PDL_ACCESS_SHARE_LOCK,
             u64::from(true),
-        )?;
+        )?
+        .cast();
         bf.btree_mask = probe.mask;
         bf.nprobe = probe.nkeys;
         let dyn_arr = ptrs[6].cast::<i8>();
         let sk_base = ptrs[7].cast::<u8>();
         let sk_stride = sift_pdl_scan_key_size();
         let mut args = (probe_raw.cast::<u8>().add(size_of::<LookupProbeHdr>())).cast_mut();
+        let dyn_arr_s = sift_pg_base::guard::opt_slice_mut(dyn_arr, probe.nkeys as usize);
         for i in 0..(probe.nkeys as usize) {
             let key = &probe.keys[i];
             let arg = if key.dynamic < 0 {
@@ -352,7 +355,7 @@ pub(crate) fn derived_lookup_open_probe_rs(
             } else {
                 0
             };
-            *dyn_arr.add(i) = key.dynamic;
+            dyn_arr_s[i] = key.dynamic;
             sift_pdl_pg_scan_key_entry_initialize(
                 0,
                 i64::from(key.att),
@@ -443,8 +446,9 @@ pub unsafe fn sift_derived_cache_probe(
                 return Ok(e.cast());
             }
             *scratch = CPdlLookupEntry::default();
-            mcxt_reset((*c).scratch_cx)?;
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*c).scratch_cx);
+            let c_ref = &*c;
+            mcxt_reset(c_ref.scratch_cx)?;
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(c_ref.scratch_cx);
             let dyn_arr = ptrs[6].cast::<i8>();
             let sk_base = ptrs[7].cast::<u8>();
             let sk_stride = sift_pdl_scan_key_size();
@@ -455,23 +459,21 @@ pub unsafe fn sift_derived_cache_probe(
             {
                 if dk >= 0 {
                     let k = dk as usize;
-                    let ct = sift_pdl_pg_cstring_to_text_with_len(
-                        kv.p[k].cast_mut().cast(),
-                        u64::from(kv.len[k]),
-                    )?;
+                    let ct =
+                        sift_pdl_pg_cstring_to_text_with_len(kv.p[k].cast(), u64::from(kv.len[k]))?;
                     sift_pdl_scan_argument((sk_base.add(i * sk_stride)).cast(), ct as usize);
                 }
             }
             drop(_mcxt);
             let lscan_p = ptrs[8].cast::<*mut c_void>();
             if (*lscan_p).is_null() {
-                let _mcxt2 = sift_pg_base::pg::PgMcxtGuard::switch((*c).scan_cx);
-                let r = &*(&raw const (*c).r).cast::<CPdlListLookupResolved>();
+                let _mcxt2 = sift_pg_base::pg::PgMcxtGuard::switch(c_ref.scan_cx);
+                let r = &*(&raw const c_ref.r).cast::<CPdlListLookupResolved>();
                 let bs = sift_pdl_pg_index_beginscan(
                     i64::from(bf.nprobe),
-                    r.heap[1],
-                    bf.btree,
-                    (*c).snap.cast(),
+                    r.heap[1].cast(),
+                    bf.btree.cast(),
+                    c_ref.snap.cast(),
                 )?;
                 *lscan_p = bs;
                 drop(_mcxt2);

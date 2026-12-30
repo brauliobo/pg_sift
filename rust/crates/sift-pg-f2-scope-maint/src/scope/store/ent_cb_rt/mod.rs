@@ -438,10 +438,11 @@ unsafe fn src_runs_inner(
             mem_n,
             m_buf.as_mut_ptr(),
         );
+        let out_s = sift_pg_base::guard::opt_slice_mut(out, n as usize);
         for i in 0..n as usize {
             let (mut key, mut multi) = (0i64, false);
             sift_rs_f2a_spm_primary_key(pm, m_buf[i], &mut multi, &mut key)?;
-            *out.add(i) = CEntHome {
+            out_s[i] = CEntHome {
                 entity_id: m_buf[i],
                 home: key,
             };
@@ -554,12 +555,13 @@ pub(crate) unsafe extern "C" fn ent_owns_count(
                     }
                 }
             } else {
+                let keys_s = sift_pg_base::guard::opt_slice(keys, nkeys as usize);
                 for j in 0..nkeys as usize {
                     if semi && owners > 0 {
                         break;
                     }
                     let mut hit = false;
-                    sift_rs_f2a_spm_owns_key(pm_ptr, member, *keys.add(j), &mut hit)?;
+                    sift_rs_f2a_spm_owns_key(pm_ptr, member, keys_s[j], &mut hit)?;
                     if hit {
                         owners += 1;
                     }

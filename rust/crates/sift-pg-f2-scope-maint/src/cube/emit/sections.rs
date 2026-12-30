@@ -64,8 +64,7 @@ pub unsafe fn sift_rs_f2a_scope_stream_range(
             return Ok(());
         }
         if !or.borrow.is_null() {
-            let mut borrowed = false;
-            sift_f2a_scope_write_borrow(out, section, off, len, &mut borrowed)?;
+            let borrowed = sift_f2a_scope_write_borrow(out, section, off, len)?;
             if borrowed {
                 or.len += len;
                 return Ok(());
@@ -153,8 +152,7 @@ pub(super) unsafe fn emit_aligned_block(
         let or = &mut *out;
         if p.is_null() && delta == 0 && !or.borrow.is_null() && !sec.is_null() {
             if bytes_fit(&*sec, off, aligned) {
-                let mut borrowed = false;
-                sift_f2a_scope_write_borrow(out, sec, off, aligned, &mut borrowed)?;
+                let borrowed = sift_f2a_scope_write_borrow(out, sec, off, aligned)?;
                 if borrowed {
                     or.len += aligned;
                     return Ok(());
@@ -393,8 +391,9 @@ pub unsafe fn sift_emit_parts(
             emr.hdr.nparts = n;
             emr.hdr.max_part_gen = 0;
         }
+        let parts_s = sift_pg_base::guard::opt_slice(parts, (n) as usize);
         for i in 0..n {
-            let pg = (*parts.add(i as usize)).part_gen;
+            let pg = parts_s[i as usize].part_gen;
             if pg > emr.hdr.max_part_gen {
                 emr.hdr.max_part_gen = pg;
             }

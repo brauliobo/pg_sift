@@ -170,14 +170,12 @@ unsafe fn decode_one_list(
                 el_ffi[k].code = code_vecs[k].as_ptr();
                 el_ffi[k].cnull = cnull_vecs[k].as_ptr();
                 let mut gd: CSiftGranuleDict = FromZeros::new_zeroed();
-                let mut coded = false;
-                sift_pg_granule_str_codes(
+                let coded = sift_pg_granule_str_codes(
                     v,
                     ephys,
                     code_vecs[k].as_mut_ptr(),
                     cnull_vecs[k].as_mut_ptr(),
                     &mut gd,
-                    &mut coded,
                 )?;
                 if coded {
                     let (gd_part, mut pd) = (gd.part, ptr::null());

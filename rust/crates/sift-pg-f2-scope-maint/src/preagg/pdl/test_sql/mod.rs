@@ -59,7 +59,7 @@ pub(super) fn fc_args(fcinfo: *mut sift_abi::HostCallInfo) -> (usize, [u64; 8], 
 }
 pub(super) fn cstr_text_datum(s: &str) -> Result<u64, SiftError> {
     let cs = CString::new(s).unwrap_or_default();
-    Ok(sift_pdl_pg_test_text(-1, cs.as_ptr().cast_mut().cast())?)
+    Ok(sift_pdl_pg_test_text(-1, cs.as_ptr().cast())?)
 }
 pub(super) fn result_row_op(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -67,20 +67,10 @@ pub(super) fn result_row_op(
     vals: &[u64],
     nulls: &[bool],
 ) -> Result<u64, SiftError> {
-    let ps = [
-        fcinfo,
-        vals.as_ptr().cast_mut().cast(),
-        nulls.as_ptr().cast_mut().cast(),
-    ];
     if op == 1 {
-        let a = sift_pdl_pg_result_row(ps[0].cast(), ps[1].cast(), ps[2].cast())?;
-        Ok(a)
+        sift_pdl_pg_result_row(fcinfo.cast(), vals.as_ptr(), nulls.as_ptr())
     } else {
-        Ok(sift_pdl_pg_tuple_result(
-            ps[0].cast(),
-            ps[1].cast(),
-            ps[2].cast(),
-        )?)
+        sift_pdl_pg_tuple_result(fcinfo.cast(), vals.as_ptr().cast(), nulls.as_ptr().cast())
     }
 }
 pub(super) fn result_row(
@@ -120,8 +110,8 @@ pub(super) fn return_stats_ptrs(
 pub(super) fn f2t_open_index_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
     lock: u64,
-) -> Result<*mut c_void, SiftError> {
-    Ok(sift_pdl_pg_f2t_open_index(fcinfo.cast(), lock)?.cast())
+) -> Result<*mut sift_abi::HostRel, SiftError> {
+    sift_pdl_pg_f2t_open_index(fcinfo.cast(), lock)
 }
 pub(super) fn f2t_srf_begin_rs(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -134,11 +124,7 @@ pub(super) fn f2t_srf_put_rs(
     vals: &[u64],
     nulls: &[bool],
 ) -> Result<(), SiftError> {
-    sift_pdl_pg_f2t_srf_put(
-        rsi.cast(),
-        vals.as_ptr().cast_mut().cast(),
-        nulls.as_ptr().cast_mut().cast(),
-    )
+    sift_pdl_pg_f2t_srf_put(rsi.cast(), vals.as_ptr().cast(), nulls.as_ptr().cast())
 }
 pub(super) fn f2t_find_parts_rs(
     rel: *mut sift_abi::HostRel,

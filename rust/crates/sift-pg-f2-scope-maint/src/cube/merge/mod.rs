@@ -127,8 +127,9 @@ pub(crate) unsafe fn sift_rs_f2a_merge_entries_read(
                 u64::from(take) * esz,
                 e.cast(),
             )?;
+            let e_s = sift_pg_base::guard::opt_slice_mut(e, (take) as usize);
             for j in 0..take {
-                let ej = &mut *e.add(j as usize);
+                let ej = &mut e_s[j as usize];
                 if ej.cube_len > 0 {
                     ej.cube_off = l0.cur_off as u32;
                     l0.cur_off += u64::from(ej.cube_len);

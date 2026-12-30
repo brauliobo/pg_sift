@@ -225,15 +225,14 @@ pub(crate) unsafe fn sift_f2b_hook_handoff_rewrite_mpost_run(
         let pdirs_bytes = (pdirs.len() * size_of::<CMemberPostPart>()) as u64;
         sift_f2b_hook_bytes_read(mp_sec, h.parts_off, pdirs_bytes, pdirs.as_mut_ptr().cast())?;
         for pd in &mut pdirs {
-            let (mut gh, mut bg, mut ng) = (0u64, 0u32, 0u32);
-            sift_pg_mpost_build_layout(
+            let (mut gh, mut bg) = (0u64, 0u32);
+            let ng = sift_pg_mpost_build_layout(
                 pd.part_id,
                 np_ptr.cast(),
                 pids_ptr,
                 plan.new_nparts,
                 &mut gh,
                 &mut bg,
-                &mut ng,
             )?;
             if ng == pd.ngranules {
                 pd.part_gen_hash = gh;
@@ -666,8 +665,7 @@ unsafe fn rewrite_topk_section(
             sift_host_free(rb.data);
         }
         status?;
-        let mut sec_flags = 0u32;
-        sift_rs_f2a_scope_topk_write(sw, recs.as_mut_ptr(), nk as u32, nrg, wn, &mut sec_flags)?;
+        let sec_flags = sift_rs_f2a_scope_topk_write(sw, recs.as_mut_ptr(), nk as u32, nrg, wn)?;
         *flags_out = sec_flags as u16;
         for k in 0..nk {
             roots[k].topk_off = recs[k].root.topk_off;

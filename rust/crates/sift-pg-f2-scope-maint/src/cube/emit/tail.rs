@@ -115,8 +115,9 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         st_meta?;
         if !emr.dict_src.is_null() {
             let (ds, mut total) = (&*emr.dict_src, 0u64);
+            let len_s = sift_pg_base::guard::opt_slice(ds.len, (ds.n) as usize);
             for i in 0..ds.n {
-                total += u64::from(*ds.len.add(i as usize));
+                total += u64::from(len_s[i as usize]);
             }
             if total > u64::from(u32::MAX) {
                 hr.flags |= SIFT_SMETA_DICT64;
@@ -258,9 +259,10 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
             if is_v2 {
                 sift_f2a_opt_writers_emit_v2(opt, out, dir, nsec)?;
             } else {
+                let opt_ref = &mut *opt;
                 let streams = [
-                    (ptr::addr_of_mut!((*opt).dset), SEC_SCOPE_DSET_STREAMS),
-                    (ptr::addr_of_mut!((*opt).group), SEC_SCOPE_LAZY_GROUPS),
+                    (ptr::addr_of_mut!(opt_ref.dset), SEC_SCOPE_DSET_STREAMS),
+                    (ptr::addr_of_mut!(opt_ref.group), SEC_SCOPE_LAZY_GROUPS),
                 ];
                 for (stream_ptr, tag) in streams {
                     sift_rs_f2a_opt_stream_emit(stream_ptr, out, dir.cast(), nsec, tag)?;

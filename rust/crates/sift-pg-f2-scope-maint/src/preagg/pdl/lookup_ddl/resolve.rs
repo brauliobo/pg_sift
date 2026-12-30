@@ -34,12 +34,14 @@ pub(super) fn find_journal(
                 (&raw mut jid).cast(),
                 1,
             )?;
-            let rdy = sift_pdl_pg_f2_journal_ready(heap.cast(), j)?;
+            let rdy = sift_pdl_pg_f2_journal_ready(heap.cast(), j.cast())?;
             if rdy != 0 {
                 if jid.status == PDL_JID_OK {
                     if ddl {
-                        let cl =
-                            sift_pdl_pg_conditional_lock_relation(j, PDL_SHARE_UPDATE_EXCL_LOCK)?;
+                        let cl = sift_pdl_pg_conditional_lock_relation(
+                            j.cast(),
+                            PDL_SHARE_UPDATE_EXCL_LOCK,
+                        )?;
                         if cl == 0 {
                             ereport_err(
                                 PDL_ERR_LOCK_NOT_AVAIL,
@@ -59,7 +61,7 @@ pub(super) fn find_journal(
                             (&raw mut jid2).cast(),
                             1,
                         )?;
-                        let rdy2 = sift_pdl_pg_f2_journal_ready(heap.cast(), j)?;
+                        let rdy2 = sift_pdl_pg_f2_journal_ready(heap.cast(), j.cast())?;
                         if !journal_index_rs(j.cast(), heap_oid)?
                             || rdy2 == 0
                             || jid2.status != PDL_JID_OK
@@ -97,22 +99,23 @@ pub(super) fn find_journal(
                 }
             }
         }
-        sift_pdl_pg_index_close(j, PDL_ACCESS_SHARE_LOCK)?;
+        sift_pdl_pg_index_close(j.cast(), PDL_ACCESS_SHARE_LOCK)?;
     }
     list_free_pg(oids.cast())?;
     if found.is_null() && ddl && candidate != 0 {
         sift_pdl_pg_lock_relation_oid(u64::from(heap_oid), PDL_SHARE_UPDATE_EXCL_LOCK)?;
         sift_pdl_pg_col_drain_writers(u64::from(heap_oid), PDL_SHARE_LOCK)?;
         sift_pdl_pg_lock_relation_oid(u64::from(heap_oid), PDL_SHARE_LOCK)?;
-        found = sift_pdl_pg_try_index_open(u64::from(candidate), PDL_SHARE_UPDATE_EXCL_LOCK)?;
+        found =
+            sift_pdl_pg_try_index_open(u64::from(candidate), PDL_SHARE_UPDATE_EXCL_LOCK)?.cast();
         if !found.is_null()
             && journal_index_rs(found.cast(), heap_oid)?
             && !unsafe { crate::host::sift_index_quarantined(found.cast()) }
         {
-            sift_pdl_pg_f2_track_install(heap.cast(), found, 0)?;
-            sift_pdl_pg_f2_journal_enable(i64::from(ref_key), heap.cast(), found)?;
+            sift_pdl_pg_f2_track_install(heap.cast(), found.cast(), 0)?;
+            sift_pdl_pg_f2_journal_enable(i64::from(ref_key), heap.cast(), found.cast())?;
         } else if !found.is_null() {
-            sift_pdl_pg_index_close(found, PDL_SHARE_UPDATE_EXCL_LOCK)?;
+            sift_pdl_pg_index_close(found.cast(), PDL_SHARE_UPDATE_EXCL_LOCK)?;
             found = ptr::null_mut();
         }
         sift_pdl_pg_unlock_relation_oid(u64::from(heap_oid), PDL_SHARE_LOCK)?;
@@ -156,7 +159,7 @@ pub(super) fn resolve_col(
     ddl: bool,
 ) -> Result<i16, SiftError> {
     unsafe {
-        let an = sift_pdl_pg_attname_att_num(rel.cast(), col.cast_mut().cast())?;
+        let an = sift_pdl_pg_attname_att_num(rel.cast(), col.cast())?;
         let att = an as i16;
         if att <= 0 {
             if ddl {
@@ -244,10 +247,11 @@ pub(super) fn match_leaf(
     }
     let _idx = -1i32;
     unsafe {
-        let ncols = ((*s).ncols).max(0) as usize;
+        let s = &*s;
+        let ncols = (s.ncols).max(0) as usize;
         let mut metas = Vec::with_capacity(ncols.max(1));
         for i in 0..ncols {
-            let d = &*(*s).cols.cast::<CPdlColDef>().add(i);
+            let d = &*s.cols.cast::<CPdlColDef>().add(i);
             metas.push(CSchemaLeafMeta {
                 att_name: sift_pdl_attname(base.cast(), (d.attno - 1) as usize),
                 path: d.path,
@@ -272,8 +276,8 @@ pub(super) fn open_lookup_heap(
 ) -> Result<*mut c_void, SiftError> {
     let oid = if wait_lock {
         let a = sift_pdl_pg_conn_relation_oid(
-            schema.cast_mut().cast(),
-            name.cast_mut().cast(),
+            schema.cast(),
+            name.cast(),
             u64::from(fact),
             PDL_ACCESS_SHARE_LOCK,
             u64::from(!ddl),
@@ -284,8 +288,8 @@ pub(super) fn open_lookup_heap(
         a as u32
     } else {
         let a = sift_pdl_pg_conn_relation_oid(
-            schema.cast_mut().cast(),
-            name.cast_mut().cast(),
+            schema.cast(),
+            name.cast(),
             u64::from(fact),
             PDL_NO_LOCK,
             1,
@@ -300,8 +304,8 @@ pub(super) fn open_lookup_heap(
             return Ok(ptr::null_mut());
         }
         let a2 = sift_pdl_pg_conn_relation_oid(
-            schema.cast_mut().cast(),
-            name.cast_mut().cast(),
+            schema.cast(),
+            name.cast(),
             u64::from(fact),
             PDL_NO_LOCK,
             1,
@@ -313,7 +317,7 @@ pub(super) fn open_lookup_heap(
         }
         oid
     };
-    sift_pdl_pg_relation_open(u64::from(oid), PDL_NO_LOCK, u64::from(true))
+    sift_pdl_pg_relation_open(u64::from(oid), PDL_NO_LOCK, u64::from(true)).map(|p| p.cast())
 }
 pub(crate) fn list_lookup_resolved_close_rs(
     r: &mut CPdlListLookupResolved,
@@ -321,10 +325,10 @@ pub(crate) fn list_lookup_resolved_close_rs(
 ) -> Result<(), SiftError> {
     for i in 0..2 {
         if !r.journal[i].is_null() {
-            sift_pdl_pg_index_close(r.journal[i], lock)?;
+            sift_pdl_pg_index_close(r.journal[i].cast(), lock)?;
         }
         if !r.heap[i].is_null() {
-            sift_pdl_pg_relation_close(r.heap[i], lock)?;
+            sift_pdl_pg_relation_close(r.heap[i].cast(), lock)?;
         }
     }
     Ok(())
@@ -457,7 +461,7 @@ pub(crate) fn list_lookup_resolve_rs(
     if r.entity_pk == 0 || r.entity_attr == 0 || r.lk_attr == 0 {
         return Ok(PDL_LOOKUP_BIND);
     }
-    let uq = sift_pdl_pg_col_row_key_unique(i64::from(r.entity_pk), r.heap[0])?;
+    let uq = sift_pdl_pg_col_row_key_unique(i64::from(r.entity_pk), r.heap[0].cast())?;
     r.unique = uq as u32;
     if r.unique == 0 {
         if ddl {

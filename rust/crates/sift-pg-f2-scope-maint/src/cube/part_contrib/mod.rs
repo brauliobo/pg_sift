@@ -382,10 +382,10 @@ unsafe fn pcw_push_entry(
         );
         let esz = size_of::<SiftScopePartContribEntryC>() as u64;
         let mut ost = PcontribOrderState::from_pad(wr.pad);
-        let pools_ptr = wr.p.cast::<crate::cube::abi::pg::RustPcwPools>();
+        let pools_ptr = &mut *wr.p.cast::<crate::cube::abi::pg::RustPcwPools>();
         let prev = if ost.mode == sift_f2_cube::pcontrib_order::PCW_MODE_ORDERED && wr.nentries > 0
         {
-            Some(((*pools_ptr).last_key_ord, (*pools_ptr).last_part_id))
+            Some((pools_ptr.last_key_ord, pools_ptr.last_part_id))
         } else {
             None
         };
@@ -417,8 +417,8 @@ unsafe fn pcw_push_entry(
                 sift_f2a_scsort_put(entry_sort, ptr::from_ref(&e).cast())?;
             }
         }
-        (*pools_ptr).last_key_ord = key_ord;
-        (*pools_ptr).last_part_id = part_id;
+        pools_ptr.last_key_ord = key_ord;
+        pools_ptr.last_part_id = part_id;
         wr.pad = ost.to_pad();
         wr.nentries += 1;
         Ok(())

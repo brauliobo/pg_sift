@@ -7,7 +7,7 @@ unsafe extern "C" {
     fn pdl_spool_spilled(sp: *const c_void) -> bool;
 }
 pub(super) fn run_schedule(
-    s: *mut CSchedule,
+    s_ptr: *mut CSchedule,
     walk: *const c_void,
     walk_rel: *mut c_void,
     info: *const sift_abi::PgIndexInfo,
@@ -15,31 +15,26 @@ pub(super) fn run_schedule(
 ) -> Result<(), SiftError> {
     unsafe {
         f2c_phase_visit(150);
-        let p = &raw mut (*s).leader;
+        let s = &mut *s_ptr;
         let concurrent = !info.is_null() && sift_pdl_concurrent(info.cast()) != 0;
-        let heap = rel_oid((*p).heap.cast());
-        let index = rel_oid((*p).index.cast());
+        let heap = rel_oid(s.leader.heap.cast());
+        let index = rel_oid(s.leader.index.cast());
         let workers = rp.workers;
         let bytes = sift_rs_derived_sched_window_bytes(workers);
         let asz = sift_pdl_pg_spool_arena_size(CLAIM_BYTES as u64)?;
         let arena_sz = asz as usize;
-        let mut ldr: *mut c_void = ptr::null_mut();
-        if (*s).progress {
-            sift_pdl_pg_f2_progress_parts(
-                (*p).index.cast(),
-                (*s).vst.rows,
-                (*s).vst.nparts as u64,
-            )?;
+        let mut ldr: *mut sift_abi::handles::SiftParLeader = ptr::null_mut();
+        if s.progress {
+            sift_pdl_pg_f2_progress_parts(s.leader.index.cast(), s.vst.rows, s.vst.nparts as u64)?;
         } else {
-            crate::host::sift_progress_build_phase(c"scan".as_ptr(), (*s).vst.rows);
+            crate::host::sift_progress_build_phase(c"scan".as_ptr(), s.vst.rows);
         }
         let body_res = (|| -> Result<(), SiftError> {
             if workers > 0 {
                 let snapshot = if !info.is_null() {
                     ptr::null_mut()
                 } else {
-                    let sn = sift_pdl_pg_active_snapshot_set()?;
-                    sn
+                    sift_pdl_pg_active_snapshot_set()?
                 };
                 crate::host::sift_f2_journal_flush();
                 let pe = sift_pdl_pg_par_enter(u64::from(concurrent))?;
@@ -47,7 +42,7 @@ pub(super) fn run_schedule(
                 let ps = sift_pdl_pg_par_setup(
                     i64::from(workers),
                     ldr,
-                    c"sift_preagg_span_worker".as_ptr().cast_mut().cast(),
+                    c"sift_preagg_span_worker".as_ptr().cast(),
                     snapshot,
                     bytes as u64,
                     arena_sz as u64,
@@ -55,12 +50,12 @@ pub(super) fn run_schedule(
                 if ps != 0 {
                     let mut lf = [0u64; 5];
                     sift_pdl_leader(ldr, lf.as_mut_ptr().cast());
-                    let w = lf[0] as *mut CClaimWindow;
+                    let w = &mut *(lf[0] as *mut CClaimWindow);
                     let pcxt = lf[2] as *mut u8;
                     let seg = lf[3] as *mut u8;
                     let launch = ldr;
                     ptr::write(
-                        w.cast::<ParCommonHead>(),
+                        core::ptr::from_mut(w).cast::<ParCommonHead>(),
                         ParCommonHead {
                             heapoid: if !info.is_null() { heap } else { 0 },
                             indexoid: index,
@@ -68,22 +63,22 @@ pub(super) fn run_schedule(
                             _pad: [0; 3],
                         },
                     );
-                    (*w).refresh_heap = if !info.is_null() { 0 } else { heap };
-                    (*w).base = rel_oid(walk_rel.cast());
-                    sift_pdl_pg_shared_file_set_init((&raw mut (*w).files).cast(), seg.cast())?;
-                    sift_pdl_pg_par_barrier_init((&raw mut (*w).barrier).cast())?;
+                    w.refresh_heap = if !info.is_null() { 0 } else { heap };
+                    w.base = rel_oid(walk_rel.cast());
+                    sift_pdl_pg_shared_file_set_init((&raw mut w.files).cast(), seg.cast())?;
+                    sift_pdl_pg_par_barrier_init((&raw mut w.barrier).cast())?;
                     sift_pdl_pg_par_barrier_join(
-                        (&raw mut (*p).phase).cast(),
-                        (&raw mut (*w).barrier).cast(),
+                        (&raw mut s.leader.phase).cast(),
+                        (&raw mut w.barrier).cast(),
                         pcxt.cast(),
                     )?;
                     ldr = ptr::null_mut();
                     let pl = sift_pdl_pg_par_launch(
                         i64::from(workers),
                         launch,
-                        c"sift_preagg".as_ptr().cast_mut().cast(),
-                        (*p).index.cast(),
-                        (&raw mut (*p).phase).cast(),
+                        c"sift_preagg".as_ptr().cast(),
+                        s.leader.index.cast(),
+                        (&raw mut s.leader.phase).cast(),
                     )?;
                     if pl != 0 {
                         ldr = launch;
@@ -101,96 +96,98 @@ pub(super) fn run_schedule(
             } else {
                 1
             };
-            (*s).participants = participants;
+            s.participants = participants;
             if !ldr.is_null() {
                 sift_pdl_pg_par_barrier_await(
                     i64::from(participants),
-                    (&raw mut (*p).phase).cast(),
+                    (&raw mut s.leader.phase).cast(),
                 )?;
             }
             let win = if !ldr.is_null() {
                 lf[0] as *mut CClaimWindow
             } else {
-                let ma = sift_pdl_pg_memory_context_alloc_zero((*s).scratch, bytes as u64)?;
+                let ma = sift_pdl_pg_memory_context_alloc_zero(s.scratch, bytes as u64)?;
                 ma as *mut CClaimWindow
             };
-            (*p).window = win;
-            (*win).n = 0;
-            (*win).link_mode = (*(*s).build).ledger.header.link_mode;
-            (*win).budget =
+            s.leader.window = win;
+            let win_ref = &mut *win;
+            win_ref.n = 0;
+            win_ref.link_mode = (*s.build).ledger.header.link_mode;
+            win_ref.budget =
                 crate::host::sift_mem_par_budget(SIFT_BUDGET_MAINT_MEM, participants, 1);
             if !ldr.is_null() {
-                (*p).arena = (lf[1] as *mut u8).cast();
+                s.leader.arena = (lf[1] as *mut u8).cast();
                 sift_pdl_pg_spool_arena_init((lf[1] as *mut u8).cast(), CLAIM_BYTES as u64)?;
             }
-            participant_begin(p)?;
+            participant_begin(&raw mut s.leader)?;
+            let s_raw = core::ptr::from_mut(s);
             sift_pg_base::pg::pg_try_call(|| {
-                sift_rs_derived_sched_dispatch(s, walk.cast(), rp.use_sort);
+                sift_rs_derived_sched_dispatch(s_raw, walk.cast(), rp.use_sort);
             })?;
             if !ldr.is_null() {
                 sift_pdl_pg_par_wait(ldr)?;
             }
             #[cfg(feature = "testing")]
             {
-                let out = (*(*s).build)
+                let out = (*s.build)
                     .ledger
                     .output
                     .cast::<crate::f2::preagg::derived_ledger_api::CDerivedOutput>();
                 if !out.is_null() {
-                    let spill = if !(*out).sort.is_null() {
-                        crate::host::sift_bsort_spilled_bytes((*out).sort.cast())
+                    let out = &*out;
+                    let spill = if !out.sort.is_null() {
+                        crate::host::sift_bsort_spilled_bytes(out.sort.cast())
                     } else {
-                        pdl_spool_temp_bytes((*out).records)
+                        pdl_spool_temp_bytes(out.records)
                     };
                     if spill > 0 {
                         crate::host::sift_f2_build_add_derived_temp(spill);
                     }
-                    if pdl_spool_spilled((*out).pending) {
+                    if pdl_spool_spilled(out.pending) {
                         crate::host::sift_f2_build_add_derived_temp(pdl_spool_temp_bytes(
-                            (*out).pending,
+                            out.pending,
                         ));
                     }
                     use crate::f2::scope::store::pg_leaf::debug1_str;
-                    let schedule = &*s;
-                    let build = &*schedule.build;
+                    let build = &*s.build;
                     let dsm = if ldr.is_null() { 0 } else { bytes + arena_sz };
                     debug1_str(&format!(
                         "sift preagg source: windows={} lists={} descriptors={} scratch={}",
-                        schedule.pages, schedule.reads, schedule.window, schedule.peak
+                        s.pages, s.reads, s.window, s.peak
                     ));
                     debug1_str(&format!(
                         "sift preagg schedule: planned={workers} launched={} parts={} visits={} claims={} reads={} records={} dsm={dsm} sorted={}",
                         participants - 1,
-                        schedule.vst.nparts,
-                        schedule.vst.visits,
-                        schedule.claimed,
+                        s.vst.nparts,
+                        s.vst.visits,
+                        s.claimed,
                         build.granules_read,
                         build.ledger.n,
-                        i32::from(!(*out).sort.is_null())
+                        i32::from(!out.sort.is_null())
                     ));
-                    crate::host::sift_f2_build_set_derived_workers((*s).participants - 1);
-                    crate::host::sift_f2_build_set_derived_parts((*s).vst.nparts, (*out).written);
+                    crate::host::sift_f2_build_set_derived_workers(s.participants - 1);
+                    crate::host::sift_f2_build_set_derived_parts(s.vst.nparts, out.written);
                 }
             }
             Ok(())
         })();
         if let Err(e) = body_res {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(guard_cx_of((*s).build));
-            (*(*s).build).mem = ptr::null_mut();
-            let _ = sift_pdl_pg_fsm_note_orphans((*p).index.cast());
-            let _ = sift_pdl_pg_par_barrier_leave((&raw mut (*p).phase).cast());
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(guard_cx_of(s.build));
+            (*s.build).mem = ptr::null_mut();
+            let _ = sift_pdl_pg_fsm_note_orphans(s.leader.index.cast());
+            let _ = sift_pdl_pg_par_barrier_leave((&raw mut s.leader.phase).cast());
             if !ldr.is_null() {
                 let _ = sift_pdl_pg_par_end(ldr);
             }
-            if !(*p).cx.is_null() {
-                let _ = participant_end(p);
+            if !s.leader.cx.is_null() {
+                let _ = participant_end(&raw mut s.leader);
             }
             return Err(e);
         }
         if !ldr.is_null() {
             sift_pdl_pg_par_end(ldr)?;
         }
-        participant_end(p)
+        participant_end(&raw mut s.leader)
     }
 }
 pub(crate) unsafe fn sift_derived_schedule(

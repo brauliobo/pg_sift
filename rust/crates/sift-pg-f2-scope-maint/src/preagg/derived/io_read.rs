@@ -293,8 +293,7 @@ pub(crate) unsafe fn sift_rs_derived_cursor_read_node_io(
 pub(crate) unsafe fn sift_rs_derived_lower_io(
     ledger: *mut SiftDerivedLedger,
     target_gen: u64,
-    pos_out: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         let (n, hv, hp, hg) = {
             let l = &*ledger;
@@ -314,22 +313,18 @@ pub(crate) unsafe fn sift_rs_derived_lower_io(
             l.hint_gen = target_gen;
             l.hint_valid = true;
         }
-        *pos_out = pos as i32;
-
-        Ok(())
+        Ok(pos as i32)
     }
 }
 pub(crate) unsafe fn sift_rs_derived_granule_pos_io(
     ledger: *const SiftDerivedLedger,
     src_gen: u64,
     granule: u32,
-    pos_out: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<c_int, sift_host::SiftError> {
     let n = unsafe { (*ledger).n.max(0) as usize };
     let mut r = CRecReader(ledger.cast_mut());
     let pos = granule_record_pos_io(&mut r, n, src_gen, granule)?;
-    *pos_out = pos as i32;
-    Ok(())
+    Ok(pos as i32)
 }
 pub(crate) unsafe fn sift_rs_derived_ledgers_equal_io(
     a: *const SiftDerivedLedger,
@@ -385,10 +380,11 @@ pub(crate) unsafe fn sift_rs_derived_retirement_diff_io(
     sink_ctx: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let (cur_n, prev_n, lm) = unsafe {
+        let ledger = &*ledger;
         (
-            (*ledger).n.max(0) as usize,
+            ledger.n.max(0) as usize,
             (*previous).n.max(0) as usize,
-            (*ledger).header.link_mode,
+            ledger.header.link_mode,
         )
     };
     let mut cur_r = CRecReader(ledger.cast_mut());

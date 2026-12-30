@@ -409,8 +409,7 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
     pair_data: u64,
     old_ctree: *mut c_void,
     out: *mut crate::cube::abi::SiftScopeWriteC,
-    bytes_out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u64, sift_host::SiftError> {
     unsafe {
         let (mut old_em_start, mut old_em_off, mut old_spans_ptr) = (0u64, 0u64, ptr::null());
         let mut old_nspans = 0u32;
@@ -451,8 +450,7 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
         };
         if ctx.try_reuse_whole_em(section_len)? {
             let total = ctx.finish(section_len, len, section_len, pair_data)?;
-            *bytes_out = total;
-            return Ok(());
+            return Ok(total);
         }
         if !old_spans.is_empty() {
             let lo = old_spans.iter().take_while(|s| s.entries == 0).count();
@@ -488,8 +486,7 @@ pub(crate) unsafe fn sift_rs_f2b_em_pack(
             section_len,
             pair_data,
         )?;
-        *bytes_out = total;
-        Ok(())
+        Ok(total)
     }
 }
 pub unsafe fn sift_scope_em_decode(

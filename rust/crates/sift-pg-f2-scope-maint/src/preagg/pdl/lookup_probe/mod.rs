@@ -273,7 +273,7 @@ pub(crate) fn derived_scan_lookup_rs(c: *mut CDerivedListCache) -> Result<bool, 
         let r = &*(&raw const (*c).r).cast::<CPdlListLookupResolved>();
         let ptrs = cache_ptrs(c.cast());
         let ef = &*ptrs[9].cast::<ExecFields>();
-        let bs = sift_pdl_pg_table_beginscan(r.heap[1], (*c).snap.cast())?;
+        let bs = sift_pdl_pg_table_beginscan(r.heap[1].cast(), (*c).snap.cast())?;
         let scan = bs;
         let mut arg = ScanLookupArg {
             kind: 0,
@@ -338,10 +338,10 @@ pub(super) fn match_const_scankey(
     };
     for clause in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(qual.cast()) }
     {
-        let tag = sift_pdl_node_tag(clause);
+        let tag = sift_pdl_node_tag(clause.cast());
         if tag == 12 {
             let mut oo = [0u64; 4];
-            sift_pdl_operator(clause, oo.as_mut_ptr().cast());
+            sift_pdl_operator(clause.cast(), oo.as_mut_ptr());
             let args = oo[3] as *mut u8;
             if list_len(args.cast()) != 2 {
                 continue;
@@ -350,10 +350,12 @@ pub(super) fn match_const_scankey(
             let rhs = list_nth_ptr(args.cast(), 1);
             let mut con = ptr::null_mut();
             let mut use_op = 0u32;
-            if index_col_matches(lhs.cast(), att, expr)? && sift_pdl_node_tag(rhs) == 2 {
+            if index_col_matches(lhs.cast(), att, expr)? && sift_pdl_node_tag(rhs.cast()) == 2 {
                 con = rhs;
                 use_op = oo[0] as u32;
-            } else if index_col_matches(rhs.cast(), att, expr)? && sift_pdl_node_tag(lhs) == 2 {
+            } else if index_col_matches(rhs.cast(), att, expr)?
+                && sift_pdl_node_tag(lhs.cast()) == 2
+            {
                 con = lhs;
                 let cm = sift_pdl_pg_get_commutator(oo[0])?;
                 use_op = cm as u32;
@@ -362,7 +364,7 @@ pub(super) fn match_const_scankey(
                 continue;
             }
             let mut co = [0u64; 5];
-            sift_pdl_constant(con, co.as_mut_ptr().cast());
+            sift_pdl_constant(con.cast(), co.as_mut_ptr());
             if co[1] != 0 {
                 continue;
             }
@@ -407,11 +409,11 @@ pub(super) fn match_const_scankey(
             *cbyval = co[4] != 0;
             return Ok(true);
         } else if opcintype == PDL_BOOLOID {
-            let nc = sift_pdl_pg_is_notclause(clause);
+            let nc = sift_pdl_pg_is_notclause(clause.cast());
             let neg = nc != 0;
             if tag == 1 || neg {
                 let inner = if neg {
-                    let na = sift_pdl_pg_get_notclausearg(clause);
+                    let na = sift_pdl_pg_get_notclausearg(clause.cast());
                     na as *mut u8
                 } else {
                     clause.cast()

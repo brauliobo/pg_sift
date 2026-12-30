@@ -142,8 +142,9 @@ pub unsafe fn sift_em_share(a: &mut SiftEntityMonthAccC, flag: *mut u32, hll: *m
 pub unsafe fn sift_em_set_shard(a: *mut SiftEntityMonthAccC, shard_id: u32, shard_n: u32) {
     if !a.is_null() {
         unsafe {
-            (*a).shard_id = shard_id;
-            (*a).shard_n = shard_n;
+            let a = &mut *a;
+            a.shard_id = shard_id;
+            a.shard_n = shard_n;
         }
     }
 }

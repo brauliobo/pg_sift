@@ -40,8 +40,7 @@ unsafe fn sec_key_bound(
     rec_size: u32,
     key_ord: u32,
     upper: bool,
-    pos_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u32, sift_host::SiftError> {
     let (hi, rsz) = (nrec, u64::from(rec_size));
     let read_ko = |idx: u32| -> Result<u32, sift_host::SiftError> {
         unsafe { crate::f2::cube::read_pod(sec, recs_off + u64::from(idx) * rsz) }
@@ -49,26 +48,25 @@ unsafe fn sec_key_bound(
     if lo < nrec {
         let ko = read_ko(lo)?;
         if (!upper && ko >= key_ord) || (upper && ko > key_ord) {
-            *pos_out = lo;
-            return Ok(());
+            return Ok(lo);
         }
         if upper && ko == key_ord {
             let scan_end = nrec.min(lo + 8);
             for p in lo + 1..scan_end {
                 let ko = read_ko(p)?;
                 if ko > key_ord {
-                    *pos_out = p;
-                    return Ok(());
+                    return Ok(p);
                 }
             }
             lo = scan_end;
         }
     }
-    *pos_out = sift_host::sort::try_partition_point_usize(lo as usize, hi as usize, |mid| {
-        let ko = read_ko(mid as u32)?;
-        Ok(ko < key_ord || (upper && ko == key_ord))
-    })? as u32;
-    Ok(())
+    Ok(
+        sift_host::sort::try_partition_point_usize(lo as usize, hi as usize, |mid| {
+            let ko = read_ko(mid as u32)?;
+            Ok(ko < key_ord || (upper && ko == key_ord))
+        })? as u32,
+    )
 }
 pub(super) unsafe fn patch_desc_section(
     out: *mut SiftScopeWriteC,
@@ -130,15 +128,11 @@ pub(super) unsafe fn patch_desc_section(
                 *out_n += count;
                 Ok(())
             };
+        let plans_s = sift_pg_base::guard::opt_slice(snap.plans, (snap.nplans) as usize);
         for ip in 0..snap.nplans {
-            let ord = (*snap.plans.add(ip as usize)).old_ord;
-            let (mut lo, mut hi) = (0u32, 0u32);
-            sec_key_bound(
-                old_sec, old_roff, cur, old_nrec, rec_size, ord, false, &mut lo,
-            )?;
-            sec_key_bound(
-                old_sec, old_roff, lo, old_nrec, rec_size, ord, true, &mut hi,
-            )?;
+            let ord = plans_s[ip as usize].old_ord;
+            let lo = sec_key_bound(old_sec, old_roff, cur, old_nrec, rec_size, ord, false)?;
+            let hi = sec_key_bound(old_sec, old_roff, lo, old_nrec, rec_size, ord, true)?;
             stream_old_recs(cur, lo.saturating_sub(cur), &mut new_nrec)?;
             for idx in pi..pat_nrec {
                 let ko: u32 = crate::f2::cube::read_pod(pat_sec, pat_roff + u64::from(idx) * rsz)?;
@@ -275,11 +269,11 @@ pub(super) unsafe fn build_patched_pcontrib_pool(
                 *out_n += count;
                 Ok(())
             };
+        let plans_s = sift_pg_base::guard::opt_slice(snap.plans, (snap.nplans) as usize);
         for ip in 0..snap.nplans {
-            let ord = (*snap.plans.add(ip as usize)).old_ord;
+            let ord = plans_s[ip as usize].old_ord;
             if old_nentries > 0 {
-                let (mut lo, mut hi) = (0u32, 0u32);
-                sec_key_bound(
+                let lo = sec_key_bound(
                     &oldr.key_part_route,
                     old_dir_off,
                     cur,
@@ -287,9 +281,8 @@ pub(super) unsafe fn build_patched_pcontrib_pool(
                     esz as u32,
                     ord,
                     false,
-                    &mut lo,
                 )?;
-                sec_key_bound(
+                let hi = sec_key_bound(
                     &oldr.key_part_route,
                     old_dir_off,
                     lo,
@@ -297,7 +290,6 @@ pub(super) unsafe fn build_patched_pcontrib_pool(
                     esz as u32,
                     ord,
                     true,
-                    &mut hi,
                 )?;
                 append_old_entries(cur, lo.saturating_sub(cur), &mut out_n)?;
                 cur = hi;

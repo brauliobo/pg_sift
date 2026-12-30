@@ -185,7 +185,10 @@ pub(crate) unsafe extern "C" fn sift_f2s_gone_cube(
 ) -> i32 {
     let mut r = 0i32;
     unsafe {
-        pg_global::result(|| sift_rs_f2b_gone_cube(arg, k, m, o, &mut r));
+        pg_global::result(|| {
+            r = sift_rs_f2b_gone_cube(arg, k, m, o)?;
+            Ok(())
+        });
     }
     r
 }

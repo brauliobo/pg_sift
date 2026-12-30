@@ -14,9 +14,10 @@ unsafe fn cd_check_record_granules(
     stop_first: bool,
 ) -> u32 {
     unsafe {
-        let cspec = spec;
-        let att_bloom = (*cspec).att_bloom;
-        let inputs = (*cspec).input_leaves as *const sift_abi::PgBitmapset;
+        let record_ref = &*record;
+        let cspec = &*spec;
+        let att_bloom = cspec.att_bloom;
+        let inputs = cspec.input_leaves as *const sift_abi::PgBitmapset;
         let store: *mut u8 = (*base.cast::<super::super::abi::CDerivedBase>())
             .store
             .cast();
@@ -24,16 +25,17 @@ unsafe fn cd_check_record_granules(
         let mut cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
         let mut _mcxt = None;
         let mut sec: *mut c_void = ptr::null_mut();
-        if (*record).link.derived_gen != 0 && ((*record).link.flags & SIFT_DERIVED_BATCH_CD) != 0 {
+        if record_ref.link.derived_gen != 0 && (record_ref.link.flags & SIFT_DERIVED_BATCH_CD) != 0
+        {
             cx = sift_mem_allocset_create(old_cx.cast(), c"sift preagg cd check".as_ptr()).cast();
             _mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx));
-            let part = sift_part_open_desc(index, &(*record).part, SIFT_DERIVED_PART_ID);
+            let part = sift_part_open_desc(index, &record_ref.part, SIFT_DERIVED_PART_ID);
             sec = sift_preagg_cd_read(index, record, part).cast();
         } else if cd_map.is_null() {
             return 0;
         }
         let mut dirty = 0u32;
-        let base_g = (*record).granule - record_slice_offset(&*record);
+        let base_g = record_ref.granule - record_slice_offset(&*record);
         for g in start..(start + ng) {
             let gm = if !cd_map.is_null() {
                 sift_col_delta_gran_map(cd_map.cast(), g).cast()
@@ -282,11 +284,12 @@ pub(crate) unsafe fn sift_preagg_cd_part_dv(
         if hdr.is_null() {
             return ptr::null();
         }
+        let old_ref = &*old;
         crate::f2::preagg::pdl::preagg::sift_host_preagg_cd_part_dv_deser(
             hdr.cast(),
             len,
-            (*old).link.src_gen,
-            (*old).link.src_dv_gen,
+            old_ref.link.src_gen,
+            old_ref.link.src_dv_gen,
             dir,
             ng,
         )
@@ -303,10 +306,11 @@ pub(crate) unsafe fn sift_preagg_dicts_match(
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_DICTS_MATCH);
     unsafe {
-        if !local.is_null() && ((*old).link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0 {
+        let old = &*old;
+        if !local.is_null() && (old.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0 {
             return false;
         }
-        if ((*old).link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0 {
+        if (old.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0 {
             return true;
         }
         let mut all_same = true;
@@ -346,10 +350,11 @@ pub(crate) unsafe fn sift_preagg_image_deletes_preserved(
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_IMAGE_DELETES);
     unsafe {
         if !old.is_null() {
-            let odv = old;
-            let ndirty = (*odv).ndirty;
+            let odv = &*old;
+            let ndirty = odv.ndirty;
+            let gran_s = sift_pg_base::guard::opt_slice(odv.gran, (ndirty) as usize);
             for i in 0..ndirty {
-                let dg = &*(*odv).gran.add(i as usize);
+                let dg = &gran_s[i as usize];
                 let g = base_g + dg.granule_id;
                 if g < start || g >= stop {
                     continue;
@@ -364,9 +369,10 @@ pub(crate) unsafe fn sift_preagg_image_deletes_preserved(
                 }
                 let mut sub_ok = false;
                 pg_global::result(|| {
+                    let bg = &*bg;
                     sift_rs_preagg_sorted_u16_subset(
                         opt_slice(dg.rows, dg.ndead.max(0) as usize),
-                        opt_slice((*bg).rows, (*bg).ndead.max(0) as usize),
+                        opt_slice(bg.rows, bg.ndead.max(0) as usize),
                         &mut sub_ok,
                     )
                 });
@@ -385,9 +391,9 @@ pub(crate) unsafe fn sift_preagg_image_deletes_preserved(
                 cbase,
             );
             if watch != 0 {
-                let cspec = spec.cast::<super::super::abi::CPreaggIndexSpec>();
-                let att_bloom = (*cspec).att_bloom;
-                let inputs = (*cspec).input_leaves as *const sift_abi::PgBitmapset;
+                let cspec = &*spec.cast::<super::super::abi::CPreaggIndexSpec>();
+                let att_bloom = cspec.att_bloom;
+                let inputs = cspec.input_leaves as *const sift_abi::PgBitmapset;
                 let old_cd = sift_preagg_cd_read(index, old_rec, part);
                 let base_slot = (*old_rec).granule - record_slice_offset(&*old_rec);
                 for g in start..stop {

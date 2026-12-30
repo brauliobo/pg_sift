@@ -314,9 +314,10 @@ unsafe fn bucket_granules(
             } else {
                 sift_pg_base::guard::opt_slice(data.cast::<u8>(), (n as usize) * 2)
             };
+            let out_s = sift_pg_base::guard::opt_slice_mut(out, n as usize);
             for j in 0..(n as usize) {
                 let v = u16::from_ne_bytes([dsl[j * 2], dsl[j * 2 + 1]]);
-                *out.add(j) = u32::from(v);
+                out_s[j] = u32::from(v);
             }
             pfree(owned);
             return Ok(n);

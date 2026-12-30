@@ -44,8 +44,9 @@ pub unsafe extern "C" fn sift_preagg_merge_dictionary(
     unsafe {
         *out = ptr::null_mut();
         let mut total = 0u64;
+        let source_s = sift_pg_base::guard::opt_slice(source, n.max(0) as usize);
         for p in 0..(n.max(0) as usize) {
-            total += u64::from((**source.add(p)).n);
+            total += u64::from((*source_s[p]).n);
         }
         if total == 0 {
             return true;
@@ -81,15 +82,17 @@ pub(crate) unsafe fn sift_preagg_union_part_dicts(
         let nu = n.max(0) as usize;
         let source = host_alloc_array::<*const SiftPartDictC>(nu, false);
         let empty = SiftPartDictC::default();
+        let source_s = sift_pg_base::guard::opt_slice_mut(source, nu);
+        let parts_s = sift_pg_base::guard::opt_slice(parts, nu);
         for p in 0..nu {
-            let d = sift_part_dict_load(index, *parts.add(p), leaf, SIFT_DICT_KIND_STR as i32);
+            let d = sift_part_dict_load(index, parts_s[p], leaf, SIFT_DICT_KIND_STR as i32);
             if d.is_null() {
                 if !image {
                     return false;
                 }
-                *source.add(p) = &empty;
+                source_s[p] = &empty;
             } else {
-                *source.add(p) = d;
+                source_s[p] = d;
             }
         }
         if !sift_preagg_merge_dictionary(source, n, out) {
@@ -98,9 +101,11 @@ pub(crate) unsafe fn sift_preagg_union_part_dicts(
         if !(*out).is_null() {
             sift_stat_add(SIFT_STAT_PREAGG_DICT_MERGE_VALUES, i64::from((**out).nrows));
             let mut at = 0usize;
+            let part_codes_s = sift_pg_base::guard::opt_slice_mut(part_codes, nu);
+            let source_s = sift_pg_base::guard::opt_slice(source, nu);
             for p in 0..nu {
-                *part_codes.add(p) = (**out).row_codes.add(at);
-                at += (**source.add(p)).n as usize;
+                part_codes_s[p] = (**out).row_codes.add(at);
+                at += (*source_s[p]).n as usize;
             }
         }
         true
@@ -396,8 +401,9 @@ pub unsafe extern "C" fn sift_preagg_merge_parts(
         let mut ng: u64 = if by_granule { 0 } else { 1 };
         let mut flags = 0u32;
         *len = 0;
+        let parts_s = sift_pg_base::guard::opt_slice(parts, n.max(0) as usize);
         for p in 0..(n.max(0) as usize) {
-            let mp = &*parts.add(p);
+            let mp = &parts_s[p];
             let src = mp.part;
             if src.is_null()
                 || u64::from(mp.first_gran) + u64::from(mp.ngrans) > u64::from((*src).hdr.ngranules)
@@ -447,14 +453,14 @@ pub(crate) unsafe fn sift_preagg_global_subtract_ledger(
             if nr >= nret {
                 break;
             }
-            let r = sift_derived_get(previous, i, &mut item);
-            if ((*r).link.flags & SIFT_DERIVED_GLOBAL_MEMBER) == 0 {
+            let r = &*(sift_derived_get(previous, i, &mut item));
+            if (r.link.flags & SIFT_DERIVED_GLOBAL_MEMBER) == 0 {
                 continue;
             }
-            let cur = sift_derived_record(current, (*r).link.src_gen);
-            if cur.is_null() || (*cur).link.derived_gen != (*r).link.derived_gen {
+            let cur = sift_derived_record(current, r.link.src_gen);
+            if cur.is_null() || (*cur).link.derived_gen != r.link.derived_gen {
                 *retired.add(nr as usize) =
-                    sift_part_open_desc(index, &(*r).part, SIFT_DERIVED_PART_ID);
+                    sift_part_open_desc(index, &r.part, SIFT_DERIVED_PART_ID);
                 nr += 1;
             }
         }

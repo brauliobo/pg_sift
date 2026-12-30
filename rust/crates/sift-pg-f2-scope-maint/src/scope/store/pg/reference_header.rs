@@ -6,17 +6,17 @@ pub(crate) unsafe fn sift_pg_scope_am_ref_header(
     sref: *mut CSiftManifestScopeRef,
     hdr: *mut sift_f2_wire::caps::SiftDerivedLinkHeader,
     found_out: &mut bool,
-    has_ref_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
+    let mut has_ref = false;
     unsafe {
-        *has_ref_out = false;
         crate::scope::store::pg::pg_try_copy(|| {
-            *has_ref_out = crate::scope::store::am_rt::sift_scope_am_ref_header(
+            has_ref = crate::scope::store::am_rt::sift_scope_am_ref_header(
                 st.cast(),
                 sref,
                 hdr.cast(),
                 found_out,
             )
         })
-    }
+    }?;
+    Ok(has_ref)
 }

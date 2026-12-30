@@ -39,12 +39,13 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
         let mut pp_ptr = ptr::null();
         sift_pg_preagg_part_open(p.rel, part_ptr, &mut pp_ptr)?;
         let cols = (*st.schema).cols;
+        let cols_s = sift_pg_base::guard::opt_slice(cols, (st.ncols) as usize);
         for v in 0..st.ncols {
             let key = sift_f2b_hook_mm_key_leaf(p.store.cast(), v);
             if key < 0 || !sift_f2b_hook_cfg_map_selected(p.store, p.sc.cast(), v) {
                 continue;
             }
-            let par = i32::from((*cols.add(v as usize)).parent);
+            let par = i32::from(cols_s[v as usize].parent);
             let (k, vp, ppp) = phys_direct_triple(p_ptr, s_ptr, key, v, par)?;
             if k < 0 || vp < 0 {
                 continue;
@@ -161,14 +162,12 @@ pub(crate) unsafe fn sift_f2b_hook_mm_count(
                             let mut kn = vec![false; ne as usize];
                             let mut gdct: CSiftGranuleDict =
                                 sift_pg_base::zero::FromZeros::new_zeroed();
-                            let mut got_codes = false;
-                            sift_pg_granule_str_codes(
+                            let got_codes = sift_pg_granule_str_codes(
                                 &gv,
                                 k,
                                 cds.as_mut_ptr(),
                                 kn.as_mut_ptr(),
                                 &mut gdct,
-                                &mut got_codes,
                             )?;
                             if !got_codes || !gdct.part {
                                 return Ok(false);

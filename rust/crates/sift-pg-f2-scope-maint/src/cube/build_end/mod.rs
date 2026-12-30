@@ -441,14 +441,15 @@ pub unsafe fn sift_rs_f2a_sbld_l2_from_nodes(
             let mut block = crate::f2::cube::empty_section();
             end_node_section(l1r, &node, &mut block)?;
             sift_pg_base::pg::error::check_interrupts()?;
+            let k_ref = &mut *k;
             decode_end_block(
                 &sp,
                 &node.d,
                 &block,
                 ptr::null_mut(),
-                &mut (*k).l2_months,
-                &mut (*k).l2_days,
-                &mut (*k).excl,
+                &mut k_ref.l2_months,
+                &mut k_ref.l2_days,
+                &mut k_ref.excl,
             )?;
             sift_rs_f2a_sbld_time_cut(b, k, false)?;
         }

@@ -292,18 +292,19 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
                 if c.is_null() {
                     return None;
                 }
-                sift_pin_cache_fill(pool, &raw mut (*c).slot, cx);
-                (*c).locator = pk.locator;
-                (*c).summary = pk.summary;
-                (*c).version = pk.version;
-                (*c).gen_id = pk.gen_id;
-                (*c).vis = vis;
-                (*c).ord = pk.ord;
-                (*c).leaf = pk.leaf;
-                (*c).path_meas = pk.path_meas;
-                (*c).need = pk.need;
-                (*c).cubes = cubes_raw;
-                (*c).cubes_owner = cubes_owner;
+                let c_ref = &mut *c;
+                sift_pin_cache_fill(pool, &raw mut c_ref.slot, cx);
+                c_ref.locator = pk.locator;
+                c_ref.summary = pk.summary;
+                c_ref.version = pk.version;
+                c_ref.gen_id = pk.gen_id;
+                c_ref.vis = vis;
+                c_ref.ord = pk.ord;
+                c_ref.leaf = pk.leaf;
+                c_ref.path_meas = pk.path_meas;
+                c_ref.need = pk.need;
+                c_ref.cubes = cubes_raw;
+                c_ref.cubes_owner = cubes_owner;
                 Some((c, cx))
             });
             let Some(pair) = claimed else {
@@ -313,7 +314,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
             pair
         };
         if !cube.is_null() {
-            sift_f2b_hook_scube_copy_in_cx(cube, &mut cube_cx, &mut cube_copy)?;
+            cube_copy = sift_f2b_hook_scube_copy_in_cx(cube, &mut cube_cx)?;
             if !cube_cx.is_null() {
                 sift_cache_adopt_in(cube_cx, slot_cx);
             }
@@ -322,13 +323,14 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
         let (old_cx, commit_info) = with_gone(|st| {
             let pool = &raw mut *st.pool;
             {
-                if !(*slot_ptr).slot.in_use
-                    || (*slot_ptr).slot.cx != slot_cx
-                    || (*slot_ptr).cubes.is_null()
+                let slot_ptr_ref = &mut *slot_ptr;
+                if !slot_ptr_ref.slot.in_use
+                    || slot_ptr_ref.slot.cx != slot_cx
+                    || slot_ptr_ref.cubes.is_null()
                 {
                     return (cube_cx, None);
                 }
-                let map = &mut *(*slot_ptr).cubes;
+                let map = &mut *slot_ptr_ref.cubes;
                 let old_cx = map
                     .insert(
                         gk,
@@ -338,8 +340,8 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
                         },
                     )
                     .map_or(ptr::null_mut(), |old| old.cx);
-                sift_pin_cache_touch(pool, &raw mut (*slot_ptr).slot);
-                (old_cx, Some((pool, (*slot_ptr).slot.used)))
+                sift_pin_cache_touch(pool, &raw mut slot_ptr_ref.slot);
+                (old_cx, Some((pool, slot_ptr_ref.slot.used)))
             }
         });
         if !old_cx.is_null() {
@@ -391,8 +393,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_get(
     span: CSiftScopeSpan,
     out: *mut c_void,
     result_out: &mut i32,
-    found_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut pk = CGonePartsKey::default();
         sift_f2b_hook_gone_parts_key(&*p, &mut pk);
@@ -419,15 +420,13 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_get(
             None
         });
         let Some(cb) = hit_cube else {
-            *found_out = false;
-            return Ok(());
+            return Ok(false);
         };
         *result_out = if cb.is_null() { 0 } else { 1 };
         if !cb.is_null() {
             crate::cube::cube::sift_scube_copy(out.cast(), cb.cast());
         }
-        *found_out = true;
-        Ok(())
+        Ok(true)
     }
 }
 /* ---- 3. probe_cache.c ---- */

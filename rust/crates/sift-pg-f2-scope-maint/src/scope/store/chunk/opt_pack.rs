@@ -43,14 +43,8 @@ fn load_old_opt_ents(
 ) -> Result<Vec<CScopeOptSubEntry>, SiftError> {
     unsafe {
         let mut old_cnt = 0u32;
-        let mut old_ptr = ptr::null_mut();
-        sift_rs_f2b_opt_read_old_ents(
-            old_ctree,
-            old_blob_off,
-            old_blob_len,
-            &mut old_cnt,
-            &mut old_ptr,
-        )?;
+        let old_ptr =
+            sift_rs_f2b_opt_read_old_ents(old_ctree, old_blob_off, old_blob_len, &mut old_cnt)?;
         let mut vec = Vec::new();
         if !old_ptr.is_null() && old_cnt > 0 {
             vec.extend_from_slice(sift_pg_base::guard::opt_slice(old_ptr, old_cnt as usize));
@@ -317,14 +311,12 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_dir(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     old_ctree: *mut c_void,
     new_blob_off: &mut u64,
-    bytes_out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u64, sift_host::SiftError> {
     unsafe {
         let (base_off, _, has_mark_reused, _) = crate::scope::store::scope_write_meta(out);
         *new_blob_off = base_off;
-        *bytes_out = 0;
         if raw_len == 0 {
-            return Ok(());
+            return Ok(0);
         }
         let blk_u64 = SIFT_SCOPE_OPT_DIR_BLK as u64;
         let nblk = raw_len.div_ceil(blk_u64) as u32;
@@ -379,8 +371,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_dir(
                 {
                     continue;
                 }
-                let mut copied = false;
-                crate::scope::store::pack_par_opt::sift_rs_f2b_opt_copy_old_sub(
+                reused = crate::scope::store::pack_par_opt::sift_rs_f2b_opt_copy_old_sub(
                     old_ctree.cast(),
                     out,
                     ent,
@@ -389,9 +380,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_dir(
                     old_blob_len,
                     &mut copy_buf,
                     &mut copy_cap,
-                    &mut copied,
                 )?;
-                reused = copied;
             }
             if !reused {
                 let clen = if has_lz4 {
@@ -416,7 +405,6 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_dir(
         }
         finish_opt_entries(out, &ents, nblk)?;
         let final_len = crate::scope::store::scope_write_meta(out).0;
-        *bytes_out = final_len - base_off;
-        Ok(())
+        Ok(final_len - base_off)
     }
 }

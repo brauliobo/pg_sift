@@ -251,7 +251,8 @@ fn member_key_at(keys: &[i64], i: usize) -> i64 {
 }
 pub(crate) unsafe fn sift_f2s_selected_key(r: *const CSiftF2MemberRead, key: i64) -> *const i64 {
     unsafe {
-        let (keys_ptr, nkeys) = ((*r).keys, (*r).nkeys as usize);
+        let r = &*r;
+        let (keys_ptr, nkeys) = (r.keys, r.nkeys as usize);
         if keys_ptr.is_null() || nkeys == 0 {
             return ptr::null();
         }
@@ -279,26 +280,22 @@ pub(crate) unsafe fn sift_rs_f2b_member_add(
     r_ptr: *mut CSiftF2MemberRead,
     member: i64,
     key_ptr: *const i64,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (r, key_val) = (&mut *r_ptr, *key_ptr);
         if r.last.weight > 0 && r.last.id == member {
             if r.key == key_val {
-                *ok_out = true;
-                return Ok(());
+                return Ok(true);
             }
             if !r.by_key {
                 r.last.weight += 1;
                 r.key = key_val;
-                *ok_out = true;
-                return Ok(());
+                return Ok(true);
             }
         }
         r.total += 1;
         if r.total > r.limit {
-            *ok_out = false;
-            return Ok(());
+            return Ok(false);
         }
         if r.last.weight > 0 {
             sift_f2b_hook_spool_write_row(r.rows, &raw const r.last)?;
@@ -315,8 +312,7 @@ pub(crate) unsafe fn sift_rs_f2b_member_add(
         };
         (*r.out.add(group as usize)).n += 1;
         r.key = key_val;
-        *ok_out = true;
-        Ok(())
+        Ok(true)
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_member_finish(
@@ -347,8 +343,9 @@ pub(crate) unsafe fn sift_rs_f2b_member_finish(
             (*r.out).n = r.total;
             return Ok(());
         }
+        let out_s = sift_pg_base::guard::opt_slice_mut(r.out, groups as usize);
         for i in 0..(groups as usize) {
-            let m = &mut *r.out.add(i);
+            let m = &mut out_s[i];
             if m.n > 0 {
                 m.member = host_palloc((m.n as usize) * size_of::<usize>(), false)?.cast::<usize>();
                 if weighted {

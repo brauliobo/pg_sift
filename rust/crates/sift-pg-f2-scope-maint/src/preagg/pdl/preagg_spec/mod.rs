@@ -62,7 +62,7 @@ pub(super) fn option_items(value: *const c_char) -> Result<*mut c_void, SiftErro
     if value.is_null() {
         return Ok(ptr::null_mut());
     }
-    let a = sift_pdl_pg_parse_select(value.cast_mut().cast())?;
+    let a = sift_pdl_pg_parse_select(value.cast())?;
     if a.is_null() {
         ereport_err(
             PDL_ERR_INVALID_PARAM,
@@ -79,8 +79,8 @@ pub(super) fn column_name(node: *const sift_abi::PgNode) -> *const c_char {
 pub(super) fn call_name(funcname: *const sift_abi::PgList) -> &'static str {
     if list_len(funcname.cast()) == 1 {
         let f0 = list_nth_ptr(funcname.cast(), 0);
-        if sift_pdl_node_tag(f0) == 19 {
-            return unsafe { cstr_to_str(sift_pdl_string(f0)) };
+        if sift_pdl_node_tag(f0.cast()) == 19 {
+            return unsafe { cstr_to_str(sift_pdl_string(f0.cast())) };
         }
     }
     ""
@@ -182,20 +182,20 @@ pub(super) fn read_measure(d: &mut PreaggDecl, node: *mut sift_abi::PgNode) -> b
             return false;
         }
         let a0 = list_nth_ptr(args.cast(), 0);
-        if sift_pdl_node_tag(a0) != 14 {
+        if sift_pdl_node_tag(a0.cast()) != 14 {
             return false;
         }
         let mut lf = column_name(a0.cast());
-        let fields = sift_pdl_column_fields(a0);
+        let fields = sift_pdl_column_fields(a0.cast());
         if distinct && list_len(fields.cast()) == 2 {
             let f0 = list_nth_ptr(fields.cast(), 0);
             let f1 = list_nth_ptr(fields.cast(), 1);
-            if sift_pdl_node_tag(f0) == 19
-                && sift_pdl_node_tag(f1) == 19
-                && unsafe { cstr_to_str(sift_pdl_string(f0)) } == "fact"
+            if sift_pdl_node_tag(f0.cast()) == 19
+                && sift_pdl_node_tag(f1.cast()) == 19
+                && unsafe { cstr_to_str(sift_pdl_string(f0.cast())) } == "fact"
             {
                 fact = true;
-                lf = sift_pdl_string(f1);
+                lf = sift_pdl_string(f1.cast());
             }
         }
         if lf.is_null() {
@@ -232,7 +232,7 @@ pub(super) fn dimension_names(value: *const c_char) -> Result<*mut c_void, SiftE
     if value.is_null() {
         return Ok(ptr::null_mut());
     }
-    let a = sift_pdl_pg_split_identifier_string(value.cast_mut().cast(), u64::from(b','))?;
+    let a = sift_pdl_pg_split_identifier_string(value.cast(), u64::from(b','))?;
     if a.1 == 0 || (list_len(a.0.cast()) as usize) > SIFT_PREAGG_MAX_DIMS {
         ereport_err(
             PDL_ERR_INVALID_PARAM,
@@ -241,13 +241,13 @@ pub(super) fn dimension_names(value: *const c_char) -> Result<*mut c_void, SiftE
             None,
         )?;
     }
-    Ok(a.0)
+    Ok(a.0.cast())
 }
 pub(super) fn read_measures(d: &mut PreaggDecl, value: *const c_char) -> Result<bool, SiftError> {
     let items = option_items(value)?;
     for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<core::ffi::c_void>(items.cast()) } {
         let mut ro = [0u64; 2];
-        sift_pdl_target(item, ro.as_mut_ptr().cast());
+        sift_pdl_target(item.cast(), ro.as_mut_ptr());
         if ro[0] != 0 || !read_measure(d, core::ptr::with_exposed_provenance_mut(ro[1] as usize)) {
             return Ok(false);
         }
@@ -328,15 +328,18 @@ pub(super) fn date_bin_dimension(
     let a0 = list_nth_ptr(args.cast(), 0);
     let a1 = list_nth_ptr(args.cast(), 1);
     let a2 = list_nth_ptr(args.cast(), 2);
-    if sift_pdl_node_tag(a0) != 2 || sift_pdl_node_tag(a1) != 1 || sift_pdl_node_tag(a2) != 2 {
+    if sift_pdl_node_tag(a0.cast()) != 2
+        || sift_pdl_node_tag(a1.cast()) != 1
+        || sift_pdl_node_tag(a2.cast()) != 2
+    {
         return Ok(0);
     }
     let mut c0 = [0u64; 5];
     let mut v1 = [0u64; 4];
     let mut c2 = [0u64; 5];
-    sift_pdl_constant(a0, c0.as_mut_ptr().cast());
-    sift_pdl_var(a1, v1.as_mut_ptr().cast());
-    sift_pdl_constant(a2, c2.as_mut_ptr().cast());
+    sift_pdl_constant(a0.cast(), c0.as_mut_ptr());
+    sift_pdl_var(a1.cast(), v1.as_mut_ptr());
+    sift_pdl_constant(a2.cast(), c2.as_mut_ptr());
     if c0[1] != 0 || c2[1] != 0 || (v1[2] as i16) <= 0 {
         return Ok(0);
     }
@@ -357,11 +360,11 @@ pub(super) fn expression_dimension(
     expr: *const sift_abi::PgNode,
     att_out: &mut i16,
 ) -> Result<i32, SiftError> {
-    let dt = sift_pdl_pg_agg_date_trunc_source(expr.cast_mut().cast())?;
+    let dt = sift_pdl_pg_agg_date_trunc_source(expr.cast())?;
     let src = dt.1;
-    if !src.is_null() && sift_pdl_node_tag(src) == 1 {
+    if !src.is_null() && sift_pdl_node_tag(src.cast()) == 1 {
         let mut vo = [0u64; 4];
-        sift_pdl_var(src, vo.as_mut_ptr().cast());
+        sift_pdl_var(src.cast(), vo.as_mut_ptr());
         let att = vo[2] as i16;
         if att > 0 {
             *att_out = att;
@@ -372,7 +375,7 @@ pub(super) fn expression_dimension(
 }
 pub(super) fn sketch_leaf(item: *const c_void, kll: &mut bool) -> *const c_char {
     let mut ro = [0u64; 2];
-    sift_pdl_target(item, ro.as_mut_ptr().cast());
+    sift_pdl_target(item.cast(), ro.as_mut_ptr());
     let val = ro[1] as *const u8;
     if val.is_null() || sift_pdl_node_tag(val.cast()) != 15 {
         return ptr::null();

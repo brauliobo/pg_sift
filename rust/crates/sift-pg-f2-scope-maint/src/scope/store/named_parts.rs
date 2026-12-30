@@ -192,7 +192,6 @@ impl NamedPartsHost for NamedPartsHostState {
         Ok(Some(handle))
     }
     fn skippable(&mut self, entry: u32) -> Result<bool, SiftError> {
-        let mut ok = false;
         unsafe {
             sift_f2b_np_skippable(
                 self.p.cast(),
@@ -202,10 +201,8 @@ impl NamedPartsHost for NamedPartsHostState {
                 &mut self.mask_ready,
                 &mut self.can_prune,
                 &mut self.mask,
-                &mut ok,
-            )?;
+            )
         }
-        Ok(ok)
     }
     fn add(
         &mut self,
@@ -235,8 +232,7 @@ unsafe fn run_named_parts(
     p: *mut c_void,
     plan: *const sift_abi::handles::Plan,
     meta: *const c_void,
-    missing_out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u64, sift_host::SiftError> {
     unsafe {
         let (mut nparts_cnt, mut ngens, mut nnamed) = (0u32, 0u32, 0u32);
         sift_f2b_np_plan_counts(
@@ -306,8 +302,7 @@ unsafe fn run_named_parts(
             state.mask.want,
             &mut state.dead,
         )?;
-        *missing_out = r.missing;
-        Ok(())
+        Ok(r.missing)
     }
 }
 pub(crate) unsafe fn sift_f2s_named_parts(
@@ -322,7 +317,10 @@ pub(crate) unsafe fn sift_f2s_named_parts(
         } else {
             (*p.cast::<ScopePartsRelHead>()).rel
         };
-        crate::pg_result(rel, || run_named_parts(p.cast(), plan, m, &mut missing));
+        crate::pg_result(rel, || {
+            missing = run_named_parts(p.cast(), plan, m)?;
+            Ok(())
+        });
         missing
     }
 }

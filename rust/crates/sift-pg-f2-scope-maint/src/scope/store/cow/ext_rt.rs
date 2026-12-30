@@ -545,8 +545,8 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if !oo {
-            let (mut xe, mut xn, mut handled) = (ptr::null_mut(), 0i32, false);
-            sift_pg_transform_part_blocks(rel, part_ptr, keep, &mut xe, &mut xn, &mut handled)?;
+            let (mut xe, mut xn) = (ptr::null_mut(), 0i32);
+            let handled = sift_pg_transform_part_blocks(rel, part_ptr, keep, &mut xe, &mut xn)?;
             if handled {
                 *n_out = xn;
                 *ext_out = xe.cast();
@@ -610,8 +610,9 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
             )
         });
         if status.is_ok() {
+            let drop_idx_s = sift_pg_base::guard::opt_slice(drop_idx, ndrop as usize);
             for k in 0..(ndrop as usize) {
-                let idx = (*drop_idx.add(k)) as usize;
+                let idx = (drop_idx_s[k]) as usize;
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 let (mut ep, mut dt, mut dnb) = (ptr::null_mut(), ptr::null_mut(), 0i32);
                 status = sift_rs_f2b_scope_extent_open(rel, ex.add(idx), &mut ep);

@@ -168,15 +168,17 @@ unsafe fn members_cubes_scan_inner(
             len: 0,
             ..FromZeros::new_zeroed()
         }; SIFT_SCOPE_MEMBERS_BATCH];
+        let members_s =
+            sift_pg_base::guard::opt_slice(members, (n as usize).min(SIFT_SCOPE_MEMBERS_BATCH));
         for i in 0..(n as usize).min(SIFT_SCOPE_MEMBERS_BATCH) {
             sift_scube_init(out.add(i), sc.shape);
             if !mem.is_null() {
                 let mut slen = 0u32;
-                let s = sift_f2s_mem_bytes(mem.cast(), *members.add(i), &mut slen);
+                let s = sift_f2s_mem_bytes(mem.cast(), members_s[i], &mut slen);
                 vals[i].v = s as usize as u64;
                 vals[i].len = slen;
             } else {
-                vals[i].v = (*members.add(i)) as u64;
+                vals[i].v = (members_s[i]) as u64;
             }
         }
         let mut tm = CF2TimeWin {
@@ -252,7 +254,7 @@ unsafe fn members_cubes_scan_inner(
                     let mut used_spans = false;
                     if s.map.is_null() {
                         used_spans = true;
-                        sift_pg_mc_gran_spans(
+                        ns = sift_pg_mc_gran_spans(
                             p.rel,
                             part,
                             f_buf.as_ptr().cast(),
@@ -260,7 +262,6 @@ unsafe fn members_cubes_scan_inner(
                             plan_buf.as_ptr().cast(),
                             sp_buf.as_mut_ptr().cast(),
                             &mut items,
-                            &mut ns,
                         )?;
                     }
                     if ns > 0 {
@@ -306,8 +307,7 @@ unsafe fn members_cubes_scan_inner(
                                         let mz =
                                             sift_f2s_slot_zone(p_ptr, s_ptr, sc.member_leaf, g);
                                         let nrows = (*gdir.add(g as usize)).nrows;
-                                        let mut is_none = false;
-                                        sift_pg_mc_zone_verdict(
+                                        let is_none = sift_pg_mc_zone_verdict(
                                             def,
                                             lf,
                                             vals.as_ptr(),
@@ -315,7 +315,6 @@ unsafe fn members_cubes_scan_inner(
                                             &mz,
                                             nrows,
                                             out_cx.cast(),
-                                            &mut is_none,
                                         )?;
                                         if is_none {
                                             continue;
@@ -428,8 +427,7 @@ unsafe fn members_cubes_inner(
             let chunk = (total - first).min(SIFT_SCOPE_MEMBERS_BATCH);
             let mut handled = false;
             let mut ws_buf: Vec<bool> = Vec::new();
-            let mut has_ws = false;
-            super::maps_rt::members_cubes_try_em_or_route(
+            let has_ws = super::maps_rt::members_cubes_try_em_or_route(
                 arg,
                 members.add(first),
                 chunk as u32,
@@ -438,7 +436,6 @@ unsafe fn members_cubes_inner(
                 has.add(first),
                 &mut handled,
                 &mut ws_buf,
-                &mut has_ws,
             )?;
             if !handled {
                 let ws_ptr = if has_ws { ws_buf.as_ptr() } else { ptr::null() };

@@ -56,8 +56,9 @@ pub unsafe fn sift_preagg_copy_sketches(
             group.byte_add(sk_off).cast::<SiftPreaggSketchRef>(),
             &mut *data,
         );
+        let sk_ptr_s = sift_pg_base::guard::opt_slice_mut(sk_ptr, usize::from(c.nsketches));
         for s in 0..usize::from(c.nsketches) {
-            let r = &mut *sk_ptr.add(s);
+            let r = &mut sk_ptr_s[s];
             if r.len == 0 {
                 continue;
             }

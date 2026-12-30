@@ -111,11 +111,12 @@ pub unsafe fn sift_preagg_write_payload(
     build: *mut SiftDerivedBuildPrefix,
 ) {
     unsafe {
-        (*part_in).bulk_tail = true;
+        let part_in_ref = &mut *part_in;
+        part_in_ref.bulk_tail = true;
         let pgen = sift_manifest_new_gen(index, 1);
-        (*part_in).part_gen = pgen;
+        part_in_ref.part_gen = pgen;
         record.link.derived_gen = pgen;
-        (*(&raw mut (*part_in)._pad3).cast::<bool>()) = true;
+        (*(&raw mut part_in_ref._pad3).cast::<bool>()) = true;
         record.part = sift_part_write(index, part_in);
         #[cfg(feature = "testing")]
         {
@@ -199,15 +200,18 @@ pub(super) unsafe fn write_cube(
     build: *mut SiftDerivedBuildPrefix,
 ) {
     unsafe {
-        let granularity = (*spec).granularity;
-        let has_lookup = !(*spec).lookup.decl.is_null();
-        let has_dicts = !(*spec).dict_leaves.is_null();
-        let ncols = (*spec).plan.ncols;
-        let has_local = !(*input).local_dicts.is_null();
-        let has_remap = !(*input).remap.is_null();
-        let input_dv = (*input).dv.cast::<u8>();
-        let granule_rows = (*(*input).part).hdr.granule_rows;
-        let compress_alg = (*(*(*input).base).store).spec.compress_alg;
+        let input_ref = &*input;
+        let spec_ref = &*spec;
+        let desc = &*desc;
+        let granularity = spec_ref.granularity;
+        let has_lookup = !spec_ref.lookup.decl.is_null();
+        let has_dicts = !spec_ref.dict_leaves.is_null();
+        let ncols = spec_ref.plan.ncols;
+        let has_local = !input_ref.local_dicts.is_null();
+        let has_remap = !input_ref.remap.is_null();
+        let input_dv = input_ref.dv.cast::<u8>();
+        let granule_rows = (*input_ref.part).hdr.granule_rows;
+        let compress_alg = (*(*input_ref.base).store).spec.compress_alg;
         let has_partials = !partials.data.is_null() || partials.fill.is_some();
         let cp = compute_write_cube_plan(ComputeWriteCubePlanArgs {
             granularity: granularity as u8,
@@ -224,13 +228,13 @@ pub(super) unsafe fn write_cube(
             record_granule: record.granule,
             record_flags: record.link.flags,
             ng,
-            desc_ngranules: (*desc).ngranules,
+            desc_ngranules: desc.ngranules,
         });
         let mut sections = [CSecInput::default(); 9];
         sections[0] = sec;
         let mut pin = CPartIn::default();
         pin.part_id = SIFT_DERIVED_PART_ID;
-        pin.level = u16::from((*desc).level);
+        pin.level = u16::from(desc.level);
         pin.ncols = ncols as u16;
         pin.nrows = rows;
         pin.ngranules = cp.out_ngranules;
@@ -255,8 +259,8 @@ pub(super) unsafe fn write_cube(
                 let cd_data = sift_preagg_cd_serialize(
                     cd_digests,
                     input_dv.cast(),
-                    (*desc).dv_gen,
-                    ((*desc).flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0,
+                    desc.dv_gen,
+                    (desc.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0,
                     record.granule,
                     ng,
                     &mut has_cd,
@@ -366,13 +370,15 @@ pub unsafe extern "C" fn sift_preagg_index_part(
     build: *mut SiftDerivedBuildPrefix,
 ) {
     unsafe {
-        let part = &(*source).part;
+        let source = &*source;
+        let part = &source.part;
         let spec = opaque.cast::<CPreaggIndexSpec>();
         let cbase = base.cast::<CDerivedBase>();
         let granularity = (*spec).granularity;
         let has_lookup = !(*spec).lookup.decl.is_null();
-        let old = if !(*build).previous.is_null() {
-            sift_derived_record((*build).previous, part.part_gen)
+        let build_ref = &mut *build;
+        let old = if !build_ref.previous.is_null() {
+            sift_derived_record(build_ref.previous, part.part_gen)
         } else {
             ptr::null()
         };
@@ -380,22 +386,22 @@ pub unsafe extern "C" fn sift_preagg_index_part(
         let unsettled = has_dv && (part.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0;
         let by_granule = granularity == SIFT_PREAGG_GRANULE as i32;
         let gran_links =
-            by_granule || (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
-        let first = if gran_links && (*build).resume_granule < part.ngranules {
-            (*build).resume_granule
+            by_granule || build_ref.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
+        let first = if gran_links && build_ref.resume_granule < part.ngranules {
+            build_ref.resume_granule
         } else {
             0
         };
         let mut record = init_source_record(part, has_dv, unsettled);
-        (*build).resume_granule = 0;
-        if (*source).patched && (*cbase).rel == heap && granularity == SIFT_PREAGG_GLOBAL {
+        build_ref.resume_granule = 0;
+        if source.patched && (*cbase).rel == heap && granularity == SIFT_PREAGG_GLOBAL {
             record.link.flags |= SIFT_DERIVED_SRC_PATCHED;
             sift_derived_append(build.cast(), &record);
             return;
         }
         if first == 0
             && unsettled
-            && !(*source).patched
+            && !source.patched
             && !old.is_null()
             && derived_records_unsettled_carry_ok((*build).previous, part.part_gen, gran_links)
             && sift_preagg_index_source_current(
@@ -430,7 +436,7 @@ pub unsafe extern "C" fn sift_preagg_index_part(
                 || (gran_links && record_granule_span(&*old) != part.ngranules));
         let old_has_pp = !old.is_null() && ((*old).link.flags & SIFT_DERIVED_PART_PARTIALS) != 0;
         if first == 0 && !by_granule && !has_lookup && !old_has_bcd && !old_sliced {
-            let folded = if (*source).patched {
+            let folded = if source.patched {
                 (part.ngranules == 1 || old_has_pp)
                     && sift_preagg_try_fold_cd_delta(
                         heap,
@@ -438,7 +444,7 @@ pub unsafe extern "C" fn sift_preagg_index_part(
                         base.cast(),
                         opaque.cast(),
                         part,
-                        (*source).part_id,
+                        source.part_id,
                         build,
                     )
             } else {
@@ -449,7 +455,7 @@ pub unsafe extern "C" fn sift_preagg_index_part(
                         base.cast(),
                         opaque.cast(),
                         part,
-                        (*source).part_id,
+                        source.part_id,
                         build,
                     )
             };
@@ -463,7 +469,7 @@ pub unsafe extern "C" fn sift_preagg_index_part(
             index,
             cbase,
             part,
-            (*source).part_id,
+            source.part_id,
             spec,
             record,
             first,
@@ -501,7 +507,8 @@ pub(crate) unsafe fn sift_preagg_build_range(
     sink: *const CPreaggRangeSink,
 ) {
     unsafe {
-        let part = &(*source).part;
+        let source = &*source;
+        let part = &source.part;
         let has_dv = part.dv_blk != INVALID_BLOCK_NUMBER;
         let unsettled = has_dv && (part.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0;
         let record = init_source_record(part, has_dv, unsettled);
@@ -510,7 +517,7 @@ pub(crate) unsafe fn sift_preagg_build_range(
             index,
             base,
             part,
-            (*source).part_id,
+            source.part_id,
             spec,
             record,
             first,

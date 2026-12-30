@@ -80,6 +80,7 @@ pub(crate) unsafe fn sift_topk_read(
 ) {
     unsafe {
         let mut prev_time = 0i64;
+        let out_s = sift_pg_base::guard::opt_slice_mut(out, (n) as usize);
         for i in 0..n {
             let mut entry = if wide {
                 let mut e = SiftScopeTopKEntryWideC::default();
@@ -113,7 +114,7 @@ pub(crate) unsafe fn sift_topk_read(
                 entry.time = (prev_time as u64).wrapping_sub(entry.time as u64) as i64;
             }
             prev_time = entry.time;
-            *out.add(i as usize) = entry;
+            out_s[i as usize] = entry;
         }
     }
 }
@@ -548,8 +549,9 @@ pub unsafe fn sift_mmap_free(a: *mut SiftMonthMapAccC) {
             return;
         }
         let ar = &mut *a;
+        let e_s = sift_pg_base::guard::opt_slice(ar.e, (ar.n) as usize);
         for i in 0..ar.n {
-            pfree((*ar.e.add(i as usize)).ord.cast::<c_void>());
+            pfree(e_s[i as usize].ord.cast::<c_void>());
         }
         pfree(ar.e);
         pfree(ar.ht);

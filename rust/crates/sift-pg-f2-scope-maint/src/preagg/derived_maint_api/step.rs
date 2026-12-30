@@ -304,8 +304,9 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx) {
             ptr::null()
         };
         if !old.is_null() {
-            build.ledger.corr_ack_seq = (*old).corr_ack_seq;
-            build.ledger.next_slice_id = (*old).next_slice_id;
+            let old = &*old;
+            build.ledger.corr_ack_seq = old.corr_ack_seq;
+            build.ledger.next_slice_id = old.next_slice_id;
         }
         let building = !c.same || prev.header.derived_state == SIFT_DERIVED_BUILDING;
         let is_global = kind == SIFT_AM_PREAGG && sift_host_derived_is_preagg_global(c.index);
@@ -545,14 +546,15 @@ pub(crate) unsafe fn sift_derived_refresh(
         } else {
             -1
         };
-        (*build).budget = sift_host_derived_maint_budget_bytes();
-        (*build).ledger.has_diag = true;
-        sift_host_derived_identity(base, index, &mut (*build).ledger.header);
+        let build_ref = &mut *build;
+        build_ref.budget = sift_host_derived_maint_budget_bytes();
+        build_ref.ledger.has_diag = true;
+        sift_host_derived_identity(base, index, &mut build_ref.ledger.header);
         let mut plan: *const c_void = ptr::null();
         let mut current = false;
         if populate && !base_rel.is_null() && !has_build_op && info.is_null() {
             sift_derived_ledger_read(index, meta_buf.as_ptr().cast(), &mut previous, true);
-            if sift_derived_same_base(&(*build).ledger.header, &previous.header)
+            if sift_derived_same_base(&build_ref.ledger.header, &previous.header)
                 && previous.header.derived_state == SIFT_DERIVED_READY
             {
                 let mut mver = 0u64;
@@ -566,7 +568,7 @@ pub(crate) unsafe fn sift_derived_refresh(
                     plan.cast(),
                     &previous,
                     meta_snap.derived_links,
-                    &mut (*build).ledger,
+                    &mut build_ref.ledger,
                 ) {
                     current =
                         derived_epochs_sufficient(index, ops, meta_buf.as_ptr().cast(), &previous);
@@ -576,10 +578,10 @@ pub(crate) unsafe fn sift_derived_refresh(
         if !current {
             sift_derived_previous(index, meta_buf.as_ptr().cast(), &mut previous);
         }
-        let same = sift_derived_same_base(&(*build).ledger.header, &previous.header);
+        let same = sift_derived_same_base(&build_ref.ledger.header, &previous.header);
         let scope_snapshot =
             !base_rel.is_null() && populate && kind == SIFT_AM_SCOPE && (!same || previous.n == 0);
-        let same_mode = ((*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
+        let same_mode = (build_ref.ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS)
             == (previous.header.link_mode == SIFT_DERIVED_GRANULE_LINKS);
         sift_host_derived_build_guard_init(build.cast(), index);
         let mut ctx = RefreshTryCtx {
@@ -623,8 +625,9 @@ pub(crate) unsafe fn sift_derived_refresh(
             && !step.is_null()
             && *step != SIFT_MSTEP_BUSY
             && *step != SIFT_MSTEP_DEFERRED;
+        let build_ref = &*build;
         let eff_trigger =
-            sift_derived_effective_trigger(sift_maint_step_active(), (*build).trigger as c_int);
+            sift_derived_effective_trigger(sift_maint_step_active(), build_ref.trigger as c_int);
         sift_host_derived_refresh_finish_obs(
             index,
             base_rel.cast(),
@@ -634,11 +637,11 @@ pub(crate) unsafe fn sift_derived_refresh(
             kind == SIFT_AM_SCOPE,
             step_done,
             step_active_run,
-            (*build).ledger.header.derived_state,
-            (*build).ledger.header.synced_base_manifest_version,
-            (*build).written_bytes,
-            (*build).reused_batches,
-            (*build).rebuilt_batches,
+            build_ref.ledger.header.derived_state,
+            build_ref.ledger.header.synced_base_manifest_version,
+            build_ref.written_bytes,
+            build_ref.reused_batches,
+            build_ref.rebuilt_batches,
             eff_trigger,
             refresh_start,
             bridge_pin,
@@ -647,12 +650,12 @@ pub(crate) unsafe fn sift_derived_refresh(
         );
         let unch = sift_f2_derived::orchestrate::eval_payload_unchanged(
             ctx.changed,
-            (*build).written_bytes,
-            (*build).rebuilt_batches,
+            build_ref.written_bytes,
+            build_ref.rebuilt_batches,
             previous.n,
-            (*build).ledger.n,
+            build_ref.ledger.n,
             previous.header.total_derived_bytes,
-            (*build).ledger.header.total_derived_bytes,
+            build_ref.ledger.header.total_derived_bytes,
         );
         LAST_REFRESH_PAYLOAD_UNCHANGED.store(unch, Ordering::Relaxed);
         ctx.changed

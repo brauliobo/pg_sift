@@ -180,8 +180,9 @@ pub unsafe fn sift_f2_scope_reads_any(rel: *mut HostRel, leaves: *const i16, n: 
             } else {
                 ptr::null()
             };
+            let leaves_s = sift_pg_base::guard::opt_slice(leaves, n.max(0) as usize);
             for i in 0..n.max(0) as usize {
-                if sift_f2s_reads_leaf(store, &sc, layout, i32::from(*leaves.add(i))) {
+                if sift_f2s_reads_leaf(store, &sc, layout, i32::from(leaves_s[i])) {
                     return true;
                 }
             }
@@ -214,7 +215,10 @@ pub(crate) unsafe fn sift_f2s_ready(rel: *mut HostRel, store: *const CF2Store, o
             return ok;
         }
         let mut res = false;
-        crate::pg_result(rel, || sift_pg_w4_scope_ready_check(rel, ord, &mut res));
+        crate::pg_result(rel, || {
+            res = sift_pg_w4_scope_ready_check(rel, ord)?;
+            Ok(())
+        });
         res
     }
 }
@@ -347,8 +351,9 @@ pub unsafe extern "C" fn sift_f2s_storage_cfg(
                 cfg_ptr.cast(),
                 false,
             );
-            sift_pg_rel_locator_copy(storage.summaries.cast(), &mut (*cfg_ptr).summary);
-            (*cfg_ptr).owner = storage.summaries.cast();
+            let cfg_ptr = &mut *cfg_ptr;
+            sift_pg_rel_locator_copy(storage.summaries.cast(), &mut cfg_ptr.summary);
+            cfg_ptr.owner = storage.summaries.cast();
         }
     }
 }

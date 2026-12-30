@@ -176,14 +176,13 @@ unsafe fn em_old_keys(
         }
         if oldr.ent_route.len > 0 {
             let mut big = Vec::new();
-            let (mut nh, mut rc) = (0u32, 0u32);
-            sift_rs_f2a_scope_ent_route(
+            let mut nh = 0u32;
+            let rc = sift_rs_f2a_scope_ent_route(
                 snap.old.cast(),
                 e,
                 kbuf.as_mut_ptr(),
                 kbuf.len() as u32,
                 &mut nh,
-                &mut rc,
             )?;
             if rc != SIFT_ROUTE_NONE && nh > 0 {
                 let slice = if (nh as usize) > kbuf.len() {
@@ -195,7 +194,6 @@ unsafe fn em_old_keys(
                         big.as_mut_ptr(),
                         nh,
                         &mut nh2,
-                        &mut rc,
                     )?;
                     &big[..nh2 as usize]
                 } else {
@@ -235,10 +233,8 @@ unsafe fn em_collect_affected_ents(
     fresh: *const SiftScopeMetaC,
     added_grans: u64,
     out: &mut Vec<i64>,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        *ok_out = false;
         let (oldr, freshr) = (&*snap.old, &*fresh);
         if added_grans > 0 && freshr.entity_month.len > 0 {
             em_collect_section_ents(&freshr.entity_month, out)?;
@@ -260,8 +256,9 @@ unsafe fn em_collect_affected_ents(
                 out.push(eid);
             }
         }
+        let plans_s = sift_pg_base::guard::opt_slice(snap.plans, snap.nplans as usize);
         for p in 0..(snap.nplans as usize) {
-            let pl = &*snap.plans.add(p);
+            let pl = &plans_s[p];
             if pl.old.is_null() || pl.dirty_node.is_null() {
                 continue;
             }
@@ -294,7 +291,7 @@ unsafe fn em_collect_affected_ents(
                 } else if nd.member_count > 0 {
                     if snap.sub.is_null() {
                         out.clear();
-                        return Ok(());
+                        return Ok(false);
                     }
                     let (mut pg_ents, mut pg_n, mut pg_cap) = (ptr::null_mut(), 0u32, 0u32);
                     let st = sift_rs_f2a_pck2_collect_node_ents(
@@ -318,8 +315,7 @@ unsafe fn em_collect_affected_ents(
         }
         out.sort_unstable();
         out.dedup();
-        *ok_out = true;
-        Ok(())
+        Ok(true)
     }
 }
 unsafe fn em_mark_affected_granules(
@@ -328,10 +324,8 @@ unsafe fn em_mark_affected_granules(
     affected: &[i64],
     live_old_grans: u64,
     scan_bits: &mut [u64],
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        *ok_out = false;
         let nwords = (u64::from(snap.all_lo).div_ceil(64) as usize).max(1);
         let mut live_bits = vec![0u64; nwords];
         for pe in opt_slice(snap.parts, snap.nparts as usize) {
@@ -363,13 +357,11 @@ unsafe fn em_mark_affected_granules(
             for i in 0..rbuf.l1_count {
                 let mut nd = SiftScopeL1NodeC::default();
                 sift_f2a_scope_node_at(snap.old, rbuf.l1_first + i, &mut nd)?;
-                let mut hits = false;
-                sift_rs_f2a_scope_node_hits_any(
+                let hits = sift_rs_f2a_scope_node_hits_any(
                     snap.old,
                     &nd,
                     &affected,
                     affected.len() as u32,
-                    &mut hits,
                 )?;
                 if !hits {
                     continue;
@@ -399,7 +391,7 @@ unsafe fn em_mark_affected_granules(
                                     pid,
                                 )
                             {
-                                return Ok(());
+                                return Ok(false);
                             }
                         }
                         bit_set(scan_bits, g);
@@ -409,7 +401,7 @@ unsafe fn em_mark_affected_granules(
         }
         if !unmapped.is_empty() {
             if live_old_grans > EM_UNMAPPED_SCAN_MAX {
-                return Ok(());
+                return Ok(false);
             }
             for g in 0..snap.all_lo {
                 if !bit_test(&live_bits, g) || bit_test(scan_bits, g) {
@@ -425,8 +417,7 @@ unsafe fn em_mark_affected_granules(
                 }
             }
         }
-        *ok_out = true;
-        Ok(())
+        Ok(true)
     }
 }
 unsafe fn em_fold_whole(

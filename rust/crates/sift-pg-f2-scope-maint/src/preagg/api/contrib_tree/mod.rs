@@ -166,12 +166,14 @@ unsafe fn extract_part_key_bounds(
             .cells
             .byte_add(((gran.ncells - 1) as usize) * csz)
             .cast::<crate::shared::SiftPreaggGroupHdr>();
-        (*lo).dim_null_mask = u32::from(first.dim_null_mask);
-        (*lo).ndims = u32::from(cd.ndims);
-        (*lo).keys = first.keys;
-        (*hi).dim_null_mask = u32::from(last.dim_null_mask);
-        (*hi).ndims = u32::from(cd.ndims);
-        (*hi).keys = last.keys;
+        let lo = &mut *lo;
+        lo.dim_null_mask = u32::from(first.dim_null_mask);
+        lo.ndims = u32::from(cd.ndims);
+        lo.keys = first.keys;
+        let hi = &mut *hi;
+        hi.dim_null_mask = u32::from(last.dim_null_mask);
+        hi.ndims = u32::from(cd.ndims);
+        hi.keys = last.keys;
         sift_host_free(gran.cells);
         true
     }
@@ -185,6 +187,7 @@ unsafe fn merge_contrib_parts(
     nsections: &mut c_int,
 ) -> bool {
     unsafe {
+        let sec_ref = &mut *sec;
         let ncols = si.ncols;
         let mut inputs = <[ContribDictInput; SIFT_CONTRIB_FANOUT + 1] as FromZeros>::new_zeroed();
         let mut parts = <[CPreaggMergePart; SIFT_CONTRIB_FANOUT + 1] as FromZeros>::new_zeroed();
@@ -243,15 +246,15 @@ unsafe fn merge_contrib_parts(
             ncols,
             nderived: 0,
         };
-        (*sec).data = sift_preagg_merge_parts(
+        sec_ref.data = sift_preagg_merge_parts(
             parts.as_ptr(),
             nm,
             SIFT_PREAGG_PART as i32,
             &merge_dicts,
-            &raw mut (*sec).len,
+            &raw mut sec_ref.len,
         )
         .cast();
-        if (*sec).data.is_null() {
+        if sec_ref.data.is_null() {
             return false;
         }
         sift_stat_add(SIFT_STAT_GLOBAL_ROLLUP_INPUTS, i64::from(nm));
@@ -496,13 +499,11 @@ unsafe fn build_contrib_node(
                         sift_merge_width = u64::from(nchildren as u32);
                     }
                 }
+                let children_s = sift_pg_base::guard::opt_slice(children, nch);
                 for i in 0..nch {
-                    src_parts[i] = sift_part_open_desc(
-                        index,
-                        &(*children.add(i)).rec.part,
-                        SIFT_DERIVED_PART_ID,
-                    )
-                    .cast();
+                    src_parts[i] =
+                        sift_part_open_desc(index, &children_s[i].rec.part, SIFT_DERIVED_PART_ID)
+                            .cast();
                 }
                 if !merge_contrib_parts(
                     index,
@@ -585,14 +586,15 @@ unsafe fn build_contrib_node(
             rec.link.src_ndead = (level << 16) | (nchildren as u32);
             rec.link.flags = SIFT_DERIVED_CONTRIB_NODE;
             rec.granule = stream_caps;
-            rec.lookup_stamp[0].lineage = (*children).src_gen_lo;
+            let children_ref = &*children;
+            rec.lookup_stamp[0].lineage = children_ref.src_gen_lo;
             rec.lookup_stamp[1].lineage = (*children.add(nch - 1)).src_gen_hi;
             let written = sift_part_open_desc(index, &rec.part, SIFT_DERIVED_PART_ID);
             let pa = sift_preagg_part_open(index, written);
             let has_keys = extract_part_key_bounds(index, pa, &mut key_lo, &mut key_hi);
             *out_node = ContribNodeRef {
                 rec,
-                src_gen_lo: (*children).src_gen_lo,
+                src_gen_lo: children_ref.src_gen_lo,
                 src_gen_hi: (*children.add(nch - 1)).src_gen_hi,
                 stream_caps,
                 _pad0: 0,

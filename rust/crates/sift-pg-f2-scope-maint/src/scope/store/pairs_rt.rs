@@ -326,8 +326,7 @@ unsafe fn object_pairs_in_rdr(
                 sift_pg_ed_one_hop_scan(p_ptr, cpm, &mut out_pm)?;
                 out_pm
             } else {
-                let mut lv = ptr::null_mut();
-                sift_pg_v3_probe_edited(p_ptr, &mut lv)?;
+                let mut lv = sift_pg_v3_probe_edited(p_ptr)?;
                 pr = !lv.is_null();
                 if !pr {
                     lv = read_pairs(p, &mut pr)?;
@@ -367,11 +366,9 @@ unsafe fn object_pairs_in_rdr(
             p.npair_changed = 0;
             p.pair_unknown = ptr::null();
             p.npair_unknown = 0;
-            let mut ov_pm = ptr::null_mut();
-            sift_pg_pck2_overlay_pm(
+            let ov_pm = sift_pg_pck2_overlay_pm(
                 (&raw const (*p.meta).pair_ckpt_v2).cast(),
                 (*p.meta).hdr.nkeys,
-                &mut ov_pm,
             )?;
             p.pm_object = ov_pm.cast();
             ov_pm
@@ -399,7 +396,7 @@ unsafe fn object_pairs_in_rdr(
                 if !pr {
                     let mut got_all = false;
                     if !live_has_probe {
-                        sift_pg_v3_all_pair_edits(p_ptr, &mut ach, &mut nunk, &mut got_all)?;
+                        got_all = sift_pg_v3_all_pair_edits(p_ptr, &mut ach, &mut nunk)?;
                     }
                     if got_all {
                         unk = ach;
@@ -573,17 +570,18 @@ unsafe fn object_pairs_in_rdr(
                                     sift_cache_delete_context(cx);
                                 } else {
                                     sift_cache_adopt(cx);
-                                    sift_pin_cache_fill(&raw mut *st.pool, &raw mut (*sl).slot, cx);
-                                    (*sl).index = oid;
-                                    (*sl).relnumber = sc.summary.rel_number;
-                                    (*sl).gen_id = p.membership_epoch;
-                                    (*sl).pm = c;
-                                    (*sl).keys = ks;
-                                    (*sl).nkeys = nk;
-                                    (*sl).unknown = ku;
-                                    (*sl).nunknown = nunk;
+                                    let sl = &mut *sl;
+                                    sift_pin_cache_fill(&raw mut *st.pool, &raw mut sl.slot, cx);
+                                    sl.index = oid;
+                                    sl.relnumber = sc.summary.rel_number;
+                                    sl.gen_id = p.membership_epoch;
+                                    sl.pm = c;
+                                    sl.keys = ks;
+                                    sl.nkeys = nk;
+                                    sl.unknown = ku;
+                                    sl.nunknown = nunk;
                                     if !sift_cache_commit() {
-                                        sift_pin_cache_drop(&raw mut *st.pool, &raw mut (*sl).slot);
+                                        sift_pin_cache_drop(&raw mut *st.pool, &raw mut sl.slot);
                                     }
                                 }
                             });

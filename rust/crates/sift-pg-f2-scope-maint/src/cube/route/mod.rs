@@ -110,8 +110,9 @@ pub unsafe fn sift_rs_f2a_homes_fit(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (sr, mut fit) = (s, 0u32);
+        let runs_s = sift_pg_base::guard::opt_slice(sr.runs, (sr.nruns) as usize);
         for i in 0..sr.nruns {
-            let ent = (*sr.runs.add(i as usize)).entity_id;
+            let ent = runs_s[i as usize].entity_id;
             let mut it = crate::f2::cube::empty_owners();
             spm_owners_res(pm, ent, &mut it)?;
             let mut has = false;

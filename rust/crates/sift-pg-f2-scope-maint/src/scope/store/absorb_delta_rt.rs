@@ -54,8 +54,9 @@ pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
             return rs;
         }
         let mut gens: Vec<u64> = Vec::new();
+        let ent_s = sift_pg_base::guard::opt_slice(a.ent, a.nentries as usize);
         for i in 0..(a.nentries as usize) {
-            let g = (*a.ent.add(i)).part_gen;
+            let g = ent_s[i].part_gen;
             if gens.last().copied() != Some(g) {
                 gens.push(g);
             }
@@ -97,7 +98,8 @@ pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
                 let (d_rows, d_n) = if dg.is_null() {
                     (ptr::null(), 0u32)
                 } else {
-                    ((*dg).rows.cast_const(), (*dg).ndead as u32)
+                    let dg = &*dg;
+                    (dg.rows.cast_const(), dg.ndead as u32)
                 };
                 if n > 0
                     && !sift_rs_f2b_verify_absorbed_subset(

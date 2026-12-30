@@ -46,12 +46,13 @@ unsafe fn open_base_no_remap(
     base_rel_out: &mut *mut c_void,
 ) -> *mut super::abi::CPart {
     unsafe {
-        let base_rel = (*base).rel;
+        let base = &*base;
+        let base_rel = base.rel;
         *base_rel_out = base_rel.cast();
         let bpart = sift_part_open_desc(base_rel, part, part_id).cast::<super::abi::CPart>();
-        let has_remap = match (*(*(*base).store).host).build_col_remap {
+        let has_remap = match (*(*base.store).host).build_col_remap {
             Some(f) => !f(
-                (*base).store.cast(),
+                base.store.cast(),
                 base_rel.cast(),
                 bpart.cast(),
                 sift_f2c_current_mem_ctx().cast(),
@@ -74,8 +75,10 @@ unsafe fn read_part_dv(
 ) -> *mut c_void {
     unsafe {
         let grows = host_alloc_bytes((ng.max(1) as usize) * size_of::<u16>(), false).cast::<u16>();
+        let grows_s = sift_pg_base::guard::opt_slice_mut(grows, (ng) as usize);
+        let dir_s = sift_pg_base::guard::opt_slice(dir, (ng) as usize);
         for g in 0..ng {
-            *grows.add(g as usize) = (*dir.add(g as usize)).nrows;
+            grows_s[g as usize] = dir_s[g as usize].nrows;
         }
         sift_dv_read(base_rel, part, part_id, grows).cast()
     }
@@ -97,23 +100,26 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
     unsafe {
+        let part_ref = &*part;
         let cbase = base;
         let cspec = spec;
+        let cspec_ref = &*cspec;
         let store_ncols = (*(*cbase).store).spec.ncols;
-        let old = if !(*build).previous.is_null() {
-            sift_derived_record((*build).previous, (*part).part_gen)
+        let build_ref = &*build;
+        let old = if !build_ref.previous.is_null() {
+            sift_derived_record(build_ref.previous, part_ref.part_gen)
         } else {
             ptr::null()
         };
-        let has_dv = (*part).dv_blk != INVALID_BLOCK_NUMBER;
-        let cur_dv_gen = if has_dv { (*part).dv_gen } else { 0 };
-        let cur_ndead = if has_dv { (*part).ndead } else { 0 };
+        let has_dv = part_ref.dv_blk != INVALID_BLOCK_NUMBER;
+        let cur_dv_gen = if has_dv { part_ref.dv_gen } else { 0 };
+        let cur_ndead = if has_dv { part_ref.ndead } else { 0 };
         let bad_old =
             SIFT_DERIVED_HAS_WHERE_EXC | SIFT_DERIVED_BASE_DICT_REF | SIFT_DERIVED_UNSETTLED_DV;
-        if (*cspec).granularity == SIFT_PREAGG_GLOBAL
-            || (*cspec).ncond_streams > 0
-            || !(*cspec).predicate.is_null()
-            || !(*cspec).dict_leaves.is_null()
+        if cspec_ref.granularity == SIFT_PREAGG_GLOBAL
+            || cspec_ref.ncond_streams > 0
+            || !cspec_ref.predicate.is_null()
+            || !cspec_ref.dict_leaves.is_null()
             || old.is_null()
             || (*old).link.derived_gen == 0
             || (*old).part.ngranules != 1
@@ -131,11 +137,11 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
         let ng = (*bpart).hdr.ngranules;
         let cd_map = sift_preagg_cd_load_part(
             base_rel.cast(),
-            (*build).plan.cast(),
+            build_ref.plan.cast(),
             part_id,
-            (*part).part_gen,
+            part_ref.part_gen,
             ng,
-            (*cspec).att_bloom,
+            cspec_ref.att_bloom,
         );
         if cd_map.is_null() {
             return false;
@@ -146,13 +152,13 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work_cx.cast());
         let ok = (|| {
             let dir = sift_part_granule_dir(base_rel.cast(), bpart.cast());
-            let dv = if has_dv && ((*part).flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0 {
+            let dv = if has_dv && (part_ref.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0 {
                 read_part_dv(base_rel.cast(), part, part_id, dir, ng)
             } else {
                 ptr::null_mut()
             };
             let want = host_alloc_bytes(store_ncols.max(1) as usize, true).cast::<bool>();
-            for lf in sift_pg_base::pg::ast::bms_iter((*cspec).input_leaves.cast()) {
+            for lf in sift_pg_base::pg::ast::bms_iter(cspec_ref.input_leaves.cast()) {
                 *want.add(lf as usize) = true;
             }
             let _ = (
@@ -171,8 +177,8 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                 cd_map,
                 dv.cast(),
                 want,
-                (*cspec).att_bloom,
-                (*cspec).input_leaves,
+                cspec_ref.att_bloom,
+                cspec_ref.input_leaves,
                 cd_digests,
                 work_cx.cast(),
                 gran_cx.cast(),
@@ -204,7 +210,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                 pa_len,
                 1,
                 false,
-                (*part).part_gen,
+                part_ref.part_gen,
                 ng,
                 &corr_buf,
                 &mut out_data,
@@ -236,7 +242,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                     rlen,
                     ng,
                     true,
-                    (*part).part_gen,
+                    part_ref.part_gen,
                     ng,
                     &corr_buf,
                     &mut rollup_out,
@@ -264,7 +270,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
             }
             let gran_links = (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS;
             let mut record = SiftDerivedRecord::default();
-            record.link.src_gen = (*part).part_gen;
+            record.link.src_gen = part_ref.part_gen;
             record.link.src_ndead = cur_ndead as u32;
             record.link.src_dv_gen = cur_dv_gen;
             record.link.flags = (if !rollup_out.is_null() {
@@ -277,7 +283,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
                 cd_digests,
                 dv,
                 cur_dv_gen,
-                ((*part).flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0,
+                (part_ref.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0,
                 0,
                 ng,
                 &mut has_cd,
@@ -298,9 +304,9 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
             }
             let mut pin = CPartIn::default();
             pin.part_id = SIFT_DERIVED_PART_ID;
-            pin.level = u16::from((*part).level);
-            pin.ncols = (*cspec).plan.ncols as u16;
-            pin.nrows = (*part).nrows;
+            pin.level = u16::from(part_ref.level);
+            pin.ncols = cspec_ref.plan.ncols as u16;
+            pin.nrows = part_ref.nrows;
             pin.ngranules = if gran_links { ng } else { 1 };
             pin.sections = sections.as_ptr();
             pin.nsections = nsections;
@@ -312,8 +318,8 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
             {
                 sift_preagg_refresh_stats.base_rows_rescanned += fold_rows as i64;
             }
-            if (*part).nrows > fold_rows {
-                sift_derived_progress_carried(build, (*part).nrows - fold_rows);
+            if part_ref.nrows > fold_rows {
+                sift_derived_progress_carried(build, part_ref.nrows - fold_rows);
             }
             true
         })();
@@ -332,14 +338,16 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
     unsafe {
+        let part_ref = &*part;
         let cbase = base;
         let cspec = spec;
+        let cspec_ref = &*cspec;
         let store_ncols = (*(*cbase).store).spec.ncols;
-        let has_predicate = !(*cspec).predicate.is_null();
-        let dv_settled = ((*part).flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0
-            && (*part).dv_blk != INVALID_BLOCK_NUMBER;
+        let has_predicate = !cspec_ref.predicate.is_null();
+        let dv_settled = (part_ref.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0
+            && part_ref.dv_blk != INVALID_BLOCK_NUMBER;
         let old = if !(*build).previous.is_null() {
-            sift_derived_record((*build).previous, (*part).part_gen)
+            sift_derived_record((*build).previous, part_ref.part_gen)
         } else {
             ptr::null()
         };
@@ -347,28 +355,31 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
             | SIFT_DERIVED_BASE_DICT_REF
             | SIFT_DERIVED_UNSETTLED_DV
             | SIFT_DERIVED_PART_PARTIALS;
-        if (*cspec).ncond_streams > 0
+        if cspec_ref.ncond_streams > 0
             || !dv_settled
-            || (*part).ndead == 0
+            || part_ref.ndead == 0
             || old.is_null()
             || (*old).link.derived_gen == 0
             || ((*old).link.flags & bad_old) != 0
         {
             return false;
         }
-        if (*old).link.src_dv_gen == 0 && (*old).link.src_ndead != 0 {
+        let old_ref = &*old;
+        if old_ref.link.src_dv_gen == 0 && old_ref.link.src_ndead != 0 {
             return false;
         }
-        if (*old).link.src_dv_gen != 0
-            && ((*part).ndead < u64::from((*old).link.src_ndead)
+        if old_ref.link.src_dv_gen != 0
+            && (part_ref.ndead < u64::from(old_ref.link.src_ndead)
                 || !sift_preagg_part_delta_ok(
-                    (*part).nrows,
-                    (*part).ndead - u64::from((*old).link.src_ndead),
+                    part_ref.nrows,
+                    part_ref.ndead - u64::from(old_ref.link.src_ndead),
                 ))
         {
             return false;
         }
-        if (*old).link.src_dv_gen == 0 && !sift_preagg_part_delta_ok((*part).nrows, (*part).ndead) {
+        if old_ref.link.src_dv_gen == 0
+            && !sift_preagg_part_delta_ok(part_ref.nrows, part_ref.ndead)
+        {
             return false;
         }
         let mut base_rel = ptr::null_mut();
@@ -543,10 +554,10 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                 nsections += 1;
             }
             let mut record = SiftDerivedRecord::default();
-            record.link.src_gen = (*part).part_gen;
-            record.link.src_ndead = (*part).ndead as u32;
-            record.link.src_dv_gen = (*part).dv_gen;
-            record.link.flags = if (*cspec).granularity == SIFT_PREAGG_GLOBAL {
+            record.link.src_gen = part_ref.part_gen;
+            record.link.src_ndead = part_ref.ndead as u32;
+            record.link.src_dv_gen = part_ref.dv_gen;
+            record.link.flags = if cspec_ref.granularity == SIFT_PREAGG_GLOBAL {
                 (*old).link.flags & SIFT_DERIVED_GLOBAL_MEMBER
             } else if ngrans == 0 {
                 (*old).link.flags & (SIFT_DERIVED_PART_PARTIALS | SIFT_DERIVED_BATCH_CD)
@@ -556,9 +567,9 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
             if ngrans > 0 {
                 let mut pin = CPartIn::default();
                 pin.part_id = SIFT_DERIVED_PART_ID;
-                pin.level = u16::from((*part).level);
-                pin.ncols = (*cspec).plan.ncols as u16;
-                pin.nrows = (*part).nrows;
+                pin.level = u16::from(part_ref.level);
+                pin.ncols = cspec_ref.plan.ncols as u16;
+                pin.nrows = part_ref.nrows;
                 pin.ngranules = 1;
                 pin.sections = sections.as_ptr();
                 pin.nsections = nsections;
@@ -566,12 +577,13 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                 sift_preagg_write_payload(index, &mut pin, &mut record, build);
                 sift_derived_append(build.cast(), &record);
             } else {
-                record.link.derived_gen = (*old).link.derived_gen;
-                record.part = (*old).part;
+                let old_ref = &*old;
+                record.link.derived_gen = old_ref.link.derived_gen;
+                record.part = old_ref.part;
                 #[cfg(feature = "testing")]
                 {
                     sift_preagg_refresh_stats.summary_granules_reused +=
-                        i64::from((*part).ngranules);
+                        i64::from(part_ref.ngranules);
                 }
                 sift_derived_append_carried(build.cast(), &record);
             }
@@ -594,8 +606,8 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
             {
                 sift_preagg_refresh_stats.base_rows_rescanned += fold_rows as i64;
             }
-            if (*part).nrows > fold_rows {
-                sift_derived_progress_carried(build, (*part).nrows - fold_rows);
+            if part_ref.nrows > fold_rows {
+                sift_derived_progress_carried(build, part_ref.nrows - fold_rows);
             }
             true
         })();

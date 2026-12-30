@@ -466,11 +466,13 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
         }
         #[cfg(feature = "testing")]
         let mut dirty = 0;
+        let mr_dirty_s = sift_pg_base::guard::opt_slice(v3p.mr_dirty, mr.n.max(0) as usize);
+        let entries_s = sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize);
         for k in 0..mr.n.max(0) as usize {
-            if v3f && !*v3p.mr_dirty.add(k) {
+            if v3f && !mr_dirty_s[k] {
                 continue;
             }
-            let e = &*mr.entries.add(k);
+            let e = &entries_s[k];
             let pid = e.part_id;
             let (mut parts, mut np) = (ptr::null_mut::<CSiftPartDesc>(), 0i32);
             sift_pg_manifest_read_parts(rel, e, &mut parts, &mut np)?;
@@ -542,9 +544,10 @@ pub(crate) unsafe fn sift_f2b_hook_diff_parts_run(
             }
             sift_pg_base::guard::free_opt(parts);
         }
+        let runs_s = sift_pg_base::guard::opt_slice(v3p.runs, (nold) as usize);
         for e in 0..nold {
             let gen_id = if v3f {
-                (*v3p.runs.add(e as usize)).part_gen
+                runs_s[e as usize].part_gen
             } else {
                 let mut pe = SiftScopePartMapEntryC::default();
                 sift_f2a_scope_part_at(old_ptr, e, &mut pe)?;

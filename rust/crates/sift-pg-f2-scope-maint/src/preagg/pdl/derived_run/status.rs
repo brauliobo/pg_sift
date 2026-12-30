@@ -136,9 +136,9 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
                 | (u64::from(busy) << 3);
             sift_pdl_pg_status_row(
                 row,
-                (&raw const meta).cast_mut().cast(),
-                vals.as_ptr().cast_mut().cast(),
-                strs.as_ptr().cast_mut().cast(),
+                (&raw const meta).cast(),
+                vals.as_ptr().cast(),
+                strs.as_ptr().cast(),
                 fl,
             )
         });
@@ -203,6 +203,7 @@ pub(crate) unsafe fn sift_host_derived_step_open(
     out: *mut CStepOpen,
 ) -> bool {
     unsafe {
+        let out = &mut *out;
         pg_call_val(|| {
             {
                 *out = CStepOpen::default()
@@ -210,11 +211,11 @@ pub(crate) unsafe fn sift_host_derived_step_open(
             let hr = sift_pdl_pg_index_get_relation(u64::from(indexoid), 1)?;
             let heapoid = hr as u32;
             {
-                (*out).heapoid = heapoid
+                out.heapoid = heapoid
             };
             if heapoid == 0 {
                 {
-                    (*out).status = PDL_MSTEP_GONE
+                    out.status = PDL_MSTEP_GONE
                 };
                 return Ok(false);
             }
@@ -224,7 +225,7 @@ pub(crate) unsafe fn sift_host_derived_step_open(
             )?;
             if lh == 0 {
                 {
-                    (*out).status = PDL_MSTEP_BUSY
+                    out.status = PDL_MSTEP_BUSY
                 };
                 return Ok(false);
             }
@@ -232,7 +233,7 @@ pub(crate) unsafe fn sift_host_derived_step_open(
             if heap.is_null() {
                 sift_pdl_pg_unlock_relation_oid(u64::from(heapoid), PDL_ACCESS_SHARE_LOCK)?;
                 {
-                    (*out).status = PDL_MSTEP_GONE
+                    out.status = PDL_MSTEP_GONE
                 };
                 return Ok(false);
             }
@@ -243,7 +244,7 @@ pub(crate) unsafe fn sift_host_derived_step_open(
             if li == 0 {
                 sift_pdl_pg_table_close(heap, PDL_ACCESS_SHARE_LOCK)?;
                 {
-                    (*out).status = PDL_MSTEP_BUSY
+                    out.status = PDL_MSTEP_BUSY
                 };
                 return Ok(false);
             }
@@ -267,13 +268,13 @@ pub(crate) unsafe fn sift_host_derived_step_open(
                 }
                 sift_pdl_pg_table_close(heap, PDL_ACCESS_SHARE_LOCK)?;
                 {
-                    (*out).status = PDL_MSTEP_GONE
+                    out.status = PDL_MSTEP_GONE
                 };
                 return Ok(false);
             }
             let has_idx = || -> Result<bool, SiftError> {
                 let il = sift_pdl_pg_relation_get_index_list(heap)?;
-                let m = sift_pdl_pg_list_member_oid(il, u64::from(indexoid));
+                let m = sift_pdl_pg_list_member_oid(il.cast(), u64::from(indexoid));
                 Ok(m != 0)
             };
             if !has_idx()? {
@@ -282,7 +283,7 @@ pub(crate) unsafe fn sift_host_derived_step_open(
                     sift_pdl_pg_index_close(index, PDL_SHARE_UPDATE_EXCL_LOCK)?;
                     sift_pdl_pg_table_close(heap, PDL_ACCESS_SHARE_LOCK)?;
                     {
-                        (*out).status = PDL_MSTEP_BUSY
+                        out.status = PDL_MSTEP_BUSY
                     };
                     return Ok(false);
                 }
@@ -302,16 +303,16 @@ pub(crate) unsafe fn sift_host_derived_step_open(
                 sift_pdl_pg_index_close(index, PDL_SHARE_UPDATE_EXCL_LOCK)?;
                 sift_pdl_pg_table_close(heap, PDL_ACCESS_SHARE_LOCK)?;
                 {
-                    (*out).status = PDL_MSTEP_BUSY
+                    out.status = PDL_MSTEP_BUSY
                 };
                 return Ok(false);
             }
             {
-                (*out).heap = heap.cast();
-                (*out).index = index.cast();
-                (*out).locks = locks;
-                (*out).blocks_before = rel_nblocks(index.cast());
-                (*out).status = PDL_MSTEP_DONE;
+                out.heap = heap.cast();
+                out.index = index.cast();
+                out.locks = locks;
+                out.blocks_before = rel_nblocks(index.cast());
+                out.status = PDL_MSTEP_DONE;
             }
             Ok(true)
         })
@@ -329,7 +330,7 @@ pub(crate) fn sift_host_derived_maintain_open(indexoid: u32) -> *mut c_void {
             u64::from(false),
         )?;
         sift_pdl_pg_inspect_maintain_table_acl(heap, u64::from(indexoid))?;
-        Ok(heap)
+        Ok(heap.cast())
     })
 }
 pub(crate) unsafe fn sift_host_derived_maintain_close(heap: *mut sift_abi::HostRel) {

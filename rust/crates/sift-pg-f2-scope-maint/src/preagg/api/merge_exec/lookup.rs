@@ -14,35 +14,38 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
     unsafe {
+        let spec_ref = &*spec;
+        let base_ref = &*base;
         let desc = &(*src).part;
         let (ng, ns) = (desc.ngranules, (*lin).hdr.nsources as usize);
-        let (ncols, base_rel) = ((*spec).plan.ncols as usize, (*base).rel);
+        let (ncols, base_rel) = (spec_ref.plan.ncols as usize, base_ref.rel);
         let dir = sift_part_granule_dir(base_rel, base_part.cast());
         let outer = sift_f2c_current_mem_ctx().cast::<u8>();
-        let remap = match (*(*(*base).store).host).build_col_remap {
+        let remap = match (*(*base_ref.store).host).build_col_remap {
             Some(f) => f(
-                (*base).store.cast(),
+                base_ref.store.cast(),
                 base_rel.cast(),
                 base_part.cast(),
                 outer.cast(),
             ),
             None => ptr::null(),
         };
-        if !(*spec).image_leaves.is_null() || !remap.is_null() {
+        if !spec_ref.image_leaves.is_null() || !remap.is_null() {
             return false;
         }
         let base_dicts = host_alloc_array::<*const SiftDictEnc>(ncols, true);
         let src_codes = host_alloc_array::<*mut *const u32>(ns, true);
         let nsrcs = srcs.n as usize;
         let sections = host_alloc_array::<*const c_char>(nsrcs, false);
-        if !(*spec).dict_leaves.is_null() {
+        if !spec_ref.dict_leaves.is_null() {
             if !all_base_ref {
                 return false;
             }
+            let src_codes_s = sift_pg_base::guard::opt_slice_mut(src_codes, ns);
             for i in 0..ns {
-                *src_codes.add(i) = host_alloc_array::<*const u32>(ncols, true);
+                src_codes_s[i] = host_alloc_array::<*const u32>(ncols, true);
             }
-            for leaf in sift_pg_base::pg::ast::bms_iter((*spec).dict_leaves.cast()) {
+            for leaf in sift_pg_base::pg::ast::bms_iter(spec_ref.dict_leaves.cast()) {
                 let ul = leaf as usize;
                 if !load_lineage_dict_for_leaf(
                     base_rel.cast(),
@@ -55,51 +58,56 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
                 ) {
                     return false;
                 }
+                let lineage_s = sift_pg_base::guard::opt_slice(srcs.lineage, nsrcs);
+                let dlps_s = sift_pg_base::guard::opt_slice(srcs.dlps, nsrcs);
                 for p in 0..nsrcs {
-                    let li = *srcs.lineage.add(p) as usize;
+                    let li = lineage_s[p] as usize;
                     if !(*(*src_codes.add(li)).add(ul)).is_null()
-                        && has_dict_distinct(
-                            (*(*srcs.dlps.add(p))).preagg.cast(),
-                            (*spec).dict_leaves,
-                        )
+                        && has_dict_distinct((*(dlps_s[p])).preagg.cast(), spec_ref.dict_leaves)
                     {
                         return false;
                     }
                 }
             }
         }
+        let dlps_s = sift_pg_base::guard::opt_slice(srcs.dlps, nsrcs);
         for p in 0..nsrcs {
             if !sift_derived_list_matches_plan(
-                (*srcs.dlps.add(p)).cast(),
-                &(*spec).plan as *const super::super::super::plan::SiftPreaggPlan,
-                (*spec).plan.ncols,
+                dlps_s[p].cast(),
+                &spec_ref.plan as *const super::super::super::plan::SiftPreaggPlan,
+                spec_ref.plan.ncols,
             ) {
                 return false;
             }
         }
+        let parts_s = sift_pg_base::guard::opt_slice(srcs.parts, nsrcs);
+        let dlps_s = sift_pg_base::guard::opt_slice(srcs.dlps, nsrcs);
+        let sections_s = sift_pg_base::guard::opt_slice_mut(sections, nsrcs);
         for p in 0..nsrcs {
-            let sp = (*srcs.parts.add(p)).cast::<u8>();
+            let sp = parts_s[p].cast::<u8>();
             let ssec = sift_part_section(
                 sp.cast(),
                 sift_f2_wire::tags::SiftSectionTag::SecDerivedList as u16,
             );
-            let pa = (*(*srcs.dlps.add(p))).preagg.cast::<CPreaggPart>();
-            *sections.add(p) = sift_part_view_section(index, sp.cast(), ssec)
+            let pa = (*(dlps_s[p])).preagg.cast::<CPreaggPart>();
+            sections_s[p] = sift_part_view_section(index, sp.cast(), ssec)
                 .cast::<c_char>()
                 .add((*pa).sec_base as usize);
         }
         let mut any_dirty = false;
+        let gstate_s = sift_pg_base::guard::opt_slice(gstate, ng as usize);
         for g in 0..(ng as usize) {
-            any_dirty |= *gstate.add(g) == SIFT_MLU_DIRTY;
+            any_dirty |= gstate_s[g] == SIFT_MLU_DIRTY;
         }
+        let build_ref = &mut *build;
         let lookup = sift_derived_list_begin_on_view(
-            (&(*spec).lookup as *const super::super::abi::CListLookupSource).cast(),
-            &(*spec).plan as *const super::super::super::plan::SiftPreaggPlan,
+            (&spec_ref.lookup as *const super::super::abi::CListLookupSource).cast(),
+            &spec_ref.plan as *const super::super::super::plan::SiftPreaggPlan,
             ng,
-            (*build).lookup_view.cast(),
+            build_ref.lookup_view.cast(),
             true,
-            (*spec).granularity == SIFT_PREAGG_GRANULE as i32,
-            (*build).budget,
+            spec_ref.granularity == SIFT_PREAGG_GRANULE as i32,
+            build_ref.budget,
         );
         if lookup.is_null() {
             return false;
@@ -119,10 +127,10 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         let (mut pred_want, mut pred_phys) = (ptr::null_mut(), ptr::null_mut());
         let mut gran_cx: *mut sift_abi::HostMemCtx = ptr::null_mut();
         if any_dirty {
-            predicate = sift_derived_predicate_begin(heap, (*spec).predicate.cast());
+            predicate = sift_derived_predicate_begin(heap, spec_ref.predicate.cast());
             input.predicate = &predicate;
             want = host_alloc_array::<bool>(ncols, true);
-            for leaf in sift_pg_base::pg::ast::bms_iter((*spec).input_leaves.cast()) {
+            for leaf in sift_pg_base::pg::ast::bms_iter(spec_ref.input_leaves.cast()) {
                 *want.add(leaf as usize) = true;
             }
             phys_want = sift_preagg_physical_columns((&raw const input).cast(), want);
@@ -139,18 +147,20 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
                 .cast();
         }
         let mut complete = true;
+        let gstate_s = sift_pg_base::guard::opt_slice(gstate, (ng) as usize);
+        let gmap_s = sift_pg_base::guard::opt_slice(srcs.gmap, (ng) as usize);
         for g in 0..ng {
             if !complete {
                 break;
             }
             sift_host_preagg_check_interrupts();
-            let gs = *gstate.add(g as usize);
+            let gs = gstate_s[g as usize];
             let gd = dir.add(g as usize);
             if gs == SIFT_MLU_DIRTY {
                 let mut selected = ptr::null();
                 let mut nrows = c_int::from((*gd).nrows);
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx);
-                let sncols = (*(*base).store).spec.ncols as usize;
+                let sncols = (*base_ref.store).spec.ncols as usize;
                 let cols =
                     host_alloc_bytes(sncols.max(1) * size_of::<crate::shared::CColIn>(), false);
                 if sift_preagg_read_granule(
@@ -183,15 +193,16 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
                 }
                 drop(_mcxt);
                 MemoryContextReset(gran_cx);
-                (*build).granules_read += 1;
-                (*build).base_rows_rescanned += u64::from((*gd).nrows);
+                build_ref.granules_read += 1;
+                let gd_ref = &*gd;
+                build_ref.base_rows_rescanned += u64::from(gd_ref.nrows);
                 #[cfg(feature = "testing")]
                 {
-                    sift_preagg_refresh_stats.base_rows_rescanned += i64::from((*gd).nrows);
+                    sift_preagg_refresh_stats.base_rows_rescanned += i64::from(gd_ref.nrows);
                 }
-                (*build).scanned_bytes += u64::from((*gd).data_len);
+                build_ref.scanned_bytes += u64::from(gd_ref.data_len);
             } else {
-                let gm = &*srcs.gmap.add(g as usize);
+                let gm = &gmap_s[g as usize];
                 let p = gm.src_idx as usize;
                 let pslot = record_payload_slot(&**srcs.recs.add(p), gm.src_granule);
                 let li = *srcs.lineage.add(p) as usize;
@@ -257,7 +268,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
             } else {
                 0
             }
-            | if all_base_ref && !(*spec).dict_leaves.is_null() {
+            | if all_base_ref && !spec_ref.dict_leaves.is_null() {
                 SIFT_DERIVED_BASE_DICT_REF
             } else {
                 0

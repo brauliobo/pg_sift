@@ -126,10 +126,11 @@ pub unsafe extern "C" fn sift_derived_inspect_parts(
             .cast::<c_int>();
         let n = sift_derived_payload_reps(ledger.records, ledger.n, false, reps);
         if let Some(cb) = visit {
+            let reps_s = sift_pg_base::guard::opt_slice(reps, (n) as usize);
             for i in 0..n {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
                 sift_host_derived_check_interrupts();
-                let idx = *reps.add(i as usize);
+                let idx = reps_s[i as usize];
                 cb(
                     index,
                     u64::from(part_id),
@@ -175,22 +176,23 @@ unsafe fn compute_derived_state(
 pub(crate) unsafe fn derived_ledger_gens(ledger: *const SiftDerivedLedger) -> c_int {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_LEDGER_GENS);
     unsafe {
-        if (*ledger).gens_valid {
-            return (*ledger).gens;
+        let ledger_ref = &*ledger;
+        if ledger_ref.gens_valid {
+            return ledger_ref.gens;
         }
         let mut n: c_int = 0;
         let mut prev = 0u64;
         let mut item = SiftDerivedRecord::default();
-        for i in 0..(*ledger).n {
+        for i in 0..ledger_ref.n {
             let pgen = (*sift_derived_get(ledger, i, &raw mut item)).link.src_gen;
             if !is_synthetic_gen(pgen) && pgen != prev {
                 n += 1;
             }
             prev = pgen;
         }
-        let ml = ledger.cast_mut();
-        (*ml).gens = n;
-        (*ml).gens_valid = true;
+        let ml = &mut *ledger.cast_mut();
+        ml.gens = n;
+        ml.gens_valid = true;
         n
     }
 }
@@ -332,6 +334,7 @@ unsafe extern "C" fn status_read_cb(
     out: *mut CDerivedStatusReadOut,
 ) {
     unsafe {
+        let out = &mut *out;
         let guarded = sift_horizon_read_guard(index);
         let mut ledger = SiftDerivedLedger::default();
         let mut scope_root = SiftDerivedRecord::default();
@@ -367,8 +370,8 @@ unsafe extern "C" fn status_read_cb(
             sroot_ptr,
             state,
         );
-        (*out).state = state;
-        (*out).dirty = dirty;
+        out.state = state;
+        out.dirty = dirty;
         if state == SIFT_DERIVED_READY {
             let needs = sift_derived_lag_asks_refresh(&dirty, mi.is_scope)
                 && sift_derived_needs_refresh(heap, index);
@@ -386,36 +389,36 @@ unsafe extern "C" fn status_read_cb(
                 text.as_mut_ptr(),
                 text.len(),
             );
-            (*out).lagging = has_lag;
+            out.lagging = has_lag;
             if has_lag && check_lag {
-                (*out).derived_lag = sift_host_derived_pstrdup(text.as_ptr());
+                out.derived_lag = sift_host_derived_pstrdup(text.as_ptr());
             }
         }
         if ledger.has_diag {
-            (*out).has_slack = true;
-            (*out).slack_bytes = ledger.total_slack_bytes as i64;
+            out.has_slack = true;
+            out.slack_bytes = ledger.total_slack_bytes as i64;
         } else if mi.derived_links == 0 {
-            (*out).has_slack = true;
-            (*out).slack_bytes = 0;
+            out.has_slack = true;
+            out.slack_bytes = 0;
         } else if mi.is_scope && mi.derived_links == 1 && has_scope_root {
-            (*out).has_slack = true;
-            (*out).slack_bytes = sift_derived_slack_bytes(&scope_root, 1) as i64;
+            out.has_slack = true;
+            out.slack_bytes = sift_derived_slack_bytes(&scope_root, 1) as i64;
         } else if mi.is_scope
             && !ledger.v3
             && sift_derived_within_diag_budget(u64::from(mi.derived_links), 0, 0, 1, 0)
         {
             let mut full = <SiftDerivedLedger as sift_pg_base::zero::FromZeros>::new_zeroed();
             sift_derived_ledger_read(index, meta.cast(), &mut full, false);
-            (*out).has_slack = true;
-            (*out).slack_bytes = sift_derived_slack_bytes(full.records, full.n) as i64;
+            out.has_slack = true;
+            out.slack_bytes = sift_derived_slack_bytes(full.records, full.n) as i64;
             if !full.records.is_null() {
                 sift_host_free(full.records);
                 sift_host_free(full.blocks);
             }
             sift_pg_base::guard::free_opt(full.epochs);
         }
-        (*out).live_rows = ledger.header.total_linked_rows as i64;
-        (*out).data_bytes = ledger.header.total_derived_bytes as i64;
+        out.live_rows = ledger.header.total_linked_rows as i64;
+        out.data_bytes = ledger.header.total_derived_bytes as i64;
         sift_horizon_read_unguard(index, guarded);
     }
 }

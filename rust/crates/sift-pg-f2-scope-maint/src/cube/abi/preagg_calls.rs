@@ -151,8 +151,8 @@ pub(crate) unsafe fn sift_f2a_scope_l2_find(
     meta: &crate::cube::abi::SiftScopeMetaC,
     key: i64,
     out: *mut SiftScopeL2RootC,
-    found_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
+    let mut found = false;
     unsafe {
         let mut ptr_out = core::ptr::null();
         let st = crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(
@@ -163,13 +163,14 @@ pub(crate) unsafe fn sift_f2a_scope_l2_find(
             &mut ptr_out,
         );
         if st.is_ok() {
-            *found_out = !ptr_out.is_null();
+            found = !ptr_out.is_null();
             if !ptr_out.is_null() && ptr_out != out.cast_const() {
                 sift_pg_base::guard::copy_opt(ptr_out, out, 1);
             }
         }
         st
-    }
+    }?;
+    Ok(found)
 }
 #[inline]
 pub(crate) unsafe fn sift_f2a_scpool_close(

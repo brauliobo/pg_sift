@@ -281,10 +281,11 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_stage_flush(
             }
         }
         if !buf.is_null() {
-            (*buf).len = 0;
-            (*buf).cursor = 0;
-            if !(*buf).data.is_null() {
-                *(*buf).data = 0;
+            let buf_ref = &mut *buf;
+            buf_ref.len = 0;
+            buf_ref.cursor = 0;
+            if !buf_ref.data.is_null() {
+                *buf_ref.data = 0;
             }
             si_append(buf.cast(), &encoded)?;
         }

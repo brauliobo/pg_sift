@@ -119,9 +119,10 @@ unsafe fn live_tail_part(
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LIVE_TAIL_PART);
     *tail_dir = false;
     unsafe {
+        let previous_ref = &*previous;
         let (mut ptype, mut pgen) = (0u16, 0u64);
         sift_host_derived_tail_page_peek(index, hw - 1, &mut ptype, &mut pgen);
-        let pn = (*previous).n;
+        let pn = previous_ref.n;
         let rgens = if pn > 0 {
             let p = host_alloc_array::<u64>(pn as usize, false);
             let mut item = SiftDerivedRecord::default();
@@ -139,7 +140,7 @@ unsafe fn live_tail_part(
             pgen,
             skip_gen_from,
             hw,
-            opt_slice((*previous).blocks, (*previous).nblocks.max(0) as usize),
+            opt_slice(previous_ref.blocks, previous_ref.nblocks.max(0) as usize),
             opt_slice(rgens, pn.max(0) as usize),
             &mut rec_idx,
         );
@@ -428,9 +429,10 @@ pub unsafe fn sift_rs_derived_move_tail_attempts(
                 if want_data == 0 || nto > 0 {
                     let np = nparts.max(0) as usize;
                     let [te, eo, il] = alloc_u32_triples(np);
+                    let parts_s = sift_pg_base::guard::opt_slice(parts, np);
                     for i in 0..np {
                         let mut pi = CPartTailInfo::default();
-                        sift_host_derived_part_tail_info((*parts.add(i)).cast(), &mut pi);
+                        sift_host_derived_part_tail_info(parts_s[i].cast(), &mut pi);
                         te.add(i).write(pi.total_extents);
                         eo.add(i).write(pi.extents_off);
                         il.add(i).write(pi.inline_meta_len);
@@ -598,8 +600,9 @@ pub unsafe extern "C" fn sift_derived_move_idle_tail(
         drop(cand_parts_vec);
         drop(kept_idx);
         let mut max_dir = 0u32;
-        for i in 0..((*previous).nblocks as usize) {
-            max_dir = max_dir.max(*(*previous).blocks.add(i) + 1);
+        let previous_ref = &*previous;
+        for i in 0..(previous_ref.nblocks as usize) {
+            max_dir = max_dir.max(*previous_ref.blocks.add(i) + 1);
         }
         sift_host_derived_try_move_tail_loop(
             index, previous, &mut next, parts_pg, nparts, cut, span_cut, hw, max_dir, reusable,

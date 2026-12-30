@@ -8,12 +8,13 @@ unsafe fn sub_months_dsets_exact(
 ) -> Result<u32, sift_host::SiftError> {
     unsafe {
         let mut rem = 0u32;
+        let e_s = sift_pg_base::guard::opt_slice_mut(months.e, months.n as usize);
         for i in 0..(months.n as usize) {
             let mut ml = SiftScopeSubLossC {
                 dsets,
                 ..Default::default()
             };
-            let me = &mut *months.e.add(i);
+            let me = &mut e_s[i];
             sub_cube_dsets_exact(&mut me.cube, gone, me.month_id, part_id, &mut ml)?;
             rem |= ml.dsets;
         }
@@ -253,11 +254,12 @@ pub unsafe fn sift_rs_f2a_psub_sub_many(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         psub_with_entry(ctx_v.cast(), pid, ng, &mut *ok_out, |e| {
+            let grans_s = sift_pg_base::guard::opt_slice(grans, ng as usize);
             for i in 0..(ng as usize) {
                 let mut sok = false;
                 sift_rs_f2a_scope_sub_gran_into(
                     &mut e.st,
-                    &*grans.add(i),
+                    &grans_s[i],
                     &mut e.loss_all,
                     &mut e.time_all,
                     &mut e.loss_mo,
@@ -308,8 +310,9 @@ pub unsafe fn sift_rs_f2a_psub_add_many(
     unsafe {
         sift_f2a_phase_visit_repair_plan();
         psub_with_entry(ctx_v.cast(), pid, n, &mut *ok_out, |e| {
+            let adds_s = sift_pg_base::guard::opt_slice(adds, n as usize);
             for i in 0..(n as usize) {
-                sift_rs_f2a_scope_add_gran_into(&mut e.st, &*adds.add(i))?;
+                sift_rs_f2a_scope_add_gran_into(&mut e.st, &adds_s[i])?;
             }
             Ok(true)
         })

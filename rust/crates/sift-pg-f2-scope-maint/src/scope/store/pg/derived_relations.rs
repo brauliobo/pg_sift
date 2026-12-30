@@ -82,14 +82,14 @@ pub(crate) unsafe fn sift_pg_source_next(
     e: *const CSiftPartitionEntry,
     c: *mut c_void,
     pg: *mut CSourcePage,
-    has_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
+    let mut has = false;
     unsafe {
-        *has_out = false;
         crate::scope::store::pg::pg_try_copy(|| {
-            *has_out = crate::host::sift_source_next(rel, e.cast(), c.cast(), pg.cast())
+            has = crate::host::sift_source_next(rel, e.cast(), c.cast(), pg.cast())
         })
-    }
+    }?;
+    Ok(has)
 }
 /* ---- Catalog / Open / Snapshot / Plan / Maint / Granule / Keystore / Par Leaves ---- */
 #[inline]
@@ -106,13 +106,11 @@ pub(crate) unsafe fn sift_pg_w4_table_open_fact(
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_table_open_fact_nowait(
     rel: *mut HostRel,
-    heap_out: &mut *mut HostRel,
-) -> Result<(), sift_host::SiftError> {
-    *heap_out = call_host_out(ptr::null_mut(), |p, err| unsafe {
+) -> Result<*mut HostRel, sift_host::SiftError> {
+    Ok(call_host_out(ptr::null_mut(), |p, err| unsafe {
         storage::sift_f2s_pg_f2s_table_open_fact_nowait(rel.cast(), p, err)
     })?
-    .cast();
-    Ok(())
+    .cast())
 }
 pub(crate) unsafe fn sift_pg_w6a_lock_heap_nowait(
     index: *mut HostRel,
@@ -205,9 +203,9 @@ pub(crate) unsafe fn sift_pg_w5b_scope_changed<K>(
         storage::sift_f2s_pg_scope_changed(
             i64::from(ord),
             rel.cast(),
-            stamp.cast_mut().cast(),
+            stamp.cast(),
             snap,
-            keys.cast_mut().cast(),
+            keys.cast(),
             km,
             changed.cast(),
             u64::from(cap),
@@ -240,7 +238,7 @@ unsafe fn scope_rel_or_hop_index(
                 13 => storage::sift_f2s_pg_scope_relation_index(
                     heap.cast(),
                     index.cast(),
-                    spec.cast_mut().cast(),
+                    spec.cast(),
                     &raw mut a_i1,
                     &raw mut a_i2,
                     &raw mut a_p3,
@@ -251,7 +249,7 @@ unsafe fn scope_rel_or_hop_index(
                     i64::from(hop),
                     heap.cast(),
                     index.cast(),
-                    spec.cast_mut().cast(),
+                    spec.cast(),
                     &raw mut a_i1,
                     &raw mut a_i2,
                     &raw mut a_p3,
@@ -286,7 +284,7 @@ pub(crate) unsafe fn sift_pg_split_ident(
         let mut a_u1: u64 = 0;
         unsafe {
             let st = storage::sift_f2s_pg_split_identifier_string(
-                val.cast_mut().cast(),
+                val.cast(),
                 &raw mut a_p1,
                 &raw mut a_u1,
                 err,
@@ -320,17 +318,18 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w6b_latest_snapshot(out: &mut *mut sift_abi::HostSnap) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { storage::sift_f2s_pg_register_snapshot_w6b_latest_snapshot(out, err) });
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_tx_snapshot(
-    out: &mut *mut sift_abi::HostSnap,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn sift_pg_w6b_tx_snapshot()
+-> Result<*mut sift_abi::HostSnap, sift_host::SiftError> {
+    let mut found = core::ptr::null_mut();
     unsafe {
         crate::call_host_ptr(|err| {
             let mut a_p0 = core::ptr::null_mut();
             let st = storage::sift_f2s_pg_register_snapshot_w6b_tx_snapshot(&raw mut a_p0, err);
-            *out = a_p0.cast();
+            found = a_p0.cast();
             st
         })
-    }
+    }?;
+    Ok(found)
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5b_maint_snap(reg: bool, out: &mut *mut sift_abi::HostSnap) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { storage::sift_f2s_pg_vacuum_maint_snap(u64::from(reg), out, err) });

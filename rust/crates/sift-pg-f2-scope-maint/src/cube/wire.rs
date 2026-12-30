@@ -268,8 +268,10 @@ fn cube_dims_any_ext(a: &SiftScopeCubeAccC, check_top2: bool, top2_min: u32) -> 
                 let rec = dim_rec(&a.shape, d, g);
                 let gm = rec_m_mut(rec, nk);
                 let ge = rec_ext_mut(&a.shape, rec, nk);
+                let gm_s = sift_pg_base::guard::opt_slice(gm, usize::from(a.shape.nmeas));
+                let ge_s = sift_pg_base::guard::opt_slice(ge, usize::from(a.shape.nmeas));
                 for m in 0..usize::from(a.shape.nmeas) {
-                    let (nn, ext) = ((*gm.add(m)).nn, *ge.add(m));
+                    let (nn, ext) = (gm_s[m].nn, ge_s[m]);
                     let hit = if check_top2 {
                         nn >= u64::from(top2_min)
                             && (ext_want_top2_bound(
@@ -413,8 +415,9 @@ pub fn get_leaf_ext_counts(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
         if c.bad {
             return;
         }
+        let leaf_s = sift_pg_base::guard::opt_slice_mut(a.leaf, (nmeas) as usize);
         for m in 0..nmeas {
-            let l = &mut *a.leaf.add(m as usize);
+            let l = &mut leaf_s[m as usize];
             let nn = a.row_count.saturating_sub(l.nnull);
             if nn == 0 || (l.zflags & SIFT_SLA_SKIP) != 0 {
                 continue;
@@ -442,6 +445,7 @@ pub fn get_leaf_ext_counts(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
                 break;
             }
             let mask = if side == 0 { min_mask } else { max_mask };
+            let leaf_s = sift_pg_base::guard::opt_slice_mut(a.leaf, (nmeas) as usize);
             for m in 0..nmeas {
                 if c.bad {
                     break;
@@ -452,7 +456,7 @@ pub fn get_leaf_ext_counts(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
                         c.bad = true;
                         break;
                     }
-                    let l = &mut *a.leaf.add(m as usize);
+                    let l = &mut leaf_s[m as usize];
                     if side == 0 {
                         l.min_cnt = v as u32;
                     } else {
@@ -461,12 +465,13 @@ pub fn get_leaf_ext_counts(c: &mut WireCurC, a: &mut SiftScopeCubeAccC) {
                 }
             }
         }
+        let leaf_s = sift_pg_base::guard::opt_slice(a.leaf, (nmeas) as usize);
         for m in 0..nmeas {
             if c.bad {
                 break;
             }
             if mm_test(nonconst, m) {
-                let l = &*a.leaf.add(m as usize);
+                let l = &leaf_s[m as usize];
                 let nn = a.row_count - l.nnull;
                 if u64::from(l.min_cnt) > nn || u64::from(l.max_cnt) > nn - u64::from(l.min_cnt) {
                     c.bad = true;

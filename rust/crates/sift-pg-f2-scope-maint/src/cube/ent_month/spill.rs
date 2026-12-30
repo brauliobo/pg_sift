@@ -441,7 +441,7 @@ pub unsafe fn sift_rs_f2a_em_spill(
         if sparse_hit {
             let mut collapsed = false;
             if tfl != 0 && !aborted {
-                sift_rs_f2a_em_collapse_parts(a, &mut collapsed)?;
+                collapsed = sift_rs_f2a_em_collapse_parts(a)?;
             }
             if collapsed {
                 if em_mem_used(ar) <= ar.budget {

@@ -426,8 +426,9 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
         {
             sift_test_dirty_plan_builds += 1;
         }
-        (*out).cx = cx.cast();
-        (*out).cursor = cursor;
+        let out_ref = &mut *out;
+        out_ref.cx = cx.cast();
+        out_ref.cursor = cursor;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let mut n = nsources;
         if sources.is_null() {
@@ -440,8 +441,8 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
                 &mut n,
             );
         }
-        (*out).nparts = n;
-        (*out).parts =
+        out_ref.nparts = n;
+        out_ref.parts =
             host_alloc_bytes((n.max(1) as usize) * size_of::<SiftDerivedPartPlan>(), true)
                 .cast::<SiftDerivedPartPlan>();
         if !for_health && n > 0 {
@@ -450,7 +451,7 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
             } else {
                 0
             };
-            (*out).target_gen = if tgt != 0 {
+            out_ref.target_gen = if tgt != 0 {
                 tgt
             } else {
                 (*sources.add((n - 1) as usize)).part.part_gen
@@ -472,11 +473,12 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
         let mut in_window_done: c_int = 0;
         let skip_check_src = !lookup_view.is_null();
         for i in 0..n {
-            let pp = (*out).parts.add(i as usize);
+            let out_ref = &*out;
+            let pp = out_ref.parts.add(i as usize);
             let src = sources.add(i as usize);
             let before = !for_health && derived_cursor_before(&cursor, (*src).part.part_gen);
             let after =
-                !for_health && (*out).target_gen != 0 && (*src).part.part_gen > (*out).target_gen;
+                !for_health && out_ref.target_gen != 0 && (*src).part.part_gen > out_ref.target_gen;
             dv_diff::plan_step_part(
                 heap,
                 index,
@@ -514,24 +516,25 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
             cursor = SiftDerivedResumeCursor::default();
             matched_gens = 0;
             in_window_done = 0;
-            (*out).total_rows = 0;
-            (*out).dirty_parts = 0;
-            (*out).dirty_rows = 0;
-            (*out).candidate_granules = 0;
-            (*out).candidate_rows = 0;
-            (*out).candidate_bytes = 0;
-            (*out).est_rewrite_bytes = 0;
-            (*out).admit_bytes = 0;
-            (*out).lookup_dirty_parts = 0;
-            (*out).lookup_dirty_granules = 0;
-            (*out).lookup_kinds = 0;
-            (*out).rebuild_reasons = 0;
-            (*out).defer_reasons = 0;
-            (*out).has_work_after = false;
-            (*out).plan_budget_deferred = false;
-            (*out).last_planned_gen = 0;
-            (*out).cursor = cursor;
-            (*out).target_gen = if n > 0 {
+            let out_ref = &mut *out;
+            out_ref.total_rows = 0;
+            out_ref.dirty_parts = 0;
+            out_ref.dirty_rows = 0;
+            out_ref.candidate_granules = 0;
+            out_ref.candidate_rows = 0;
+            out_ref.candidate_bytes = 0;
+            out_ref.est_rewrite_bytes = 0;
+            out_ref.admit_bytes = 0;
+            out_ref.lookup_dirty_parts = 0;
+            out_ref.lookup_dirty_granules = 0;
+            out_ref.lookup_kinds = 0;
+            out_ref.rebuild_reasons = 0;
+            out_ref.defer_reasons = 0;
+            out_ref.has_work_after = false;
+            out_ref.plan_budget_deferred = false;
+            out_ref.last_planned_gen = 0;
+            out_ref.cursor = cursor;
+            out_ref.target_gen = if n > 0 {
                 (*sources.add((n - 1) as usize)).part.part_gen
             } else {
                 0
@@ -581,8 +584,9 @@ pub(crate) unsafe fn sift_derived_dirty_plan_build(
             let prev_gens = derived_ledger_gens(previous);
             if prev_gens > matched_gens {
                 let diff = (prev_gens - matched_gens) as u64;
-                (*out).dirty_parts = diff;
-                (*out).candidate_granules = diff;
+                let out_ref = &mut *out;
+                out_ref.dirty_parts = diff;
+                out_ref.candidate_granules = diff;
             }
         }
         drop(_mcxt);

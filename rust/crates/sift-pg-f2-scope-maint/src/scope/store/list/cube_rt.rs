@@ -52,8 +52,7 @@ unsafe fn tags_exact_or_invalidate(
     gi: u8,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let mut tok = false;
-        sift_pg_granule_tags_exact(v, ph, n, &mut tok)?;
+        let tok = sift_pg_granule_tags_exact(v, ph, n)?;
         if !tok {
             sift_rs_slc_builder_invalidate(lcb, gi);
         }
@@ -127,8 +126,9 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_detect(
                 complete: 1,
                 ..CSiftScopeListCubeGroup::default()
             };
+            let cols_s = sift_pg_base::guard::opt_slice(cols, (st.ncols) as usize);
             for c in 0..st.ncols {
-                let cd = &*cols.add(c as usize);
+                let cd = &cols_s[c as usize];
                 if i32::from(cd.parent) != p
                     || !sift_f2b_hook_cfg_kept(st_ptr, cfg.spec, c)
                     || cd.kind != SIFT_COLK_SCALAR
@@ -211,8 +211,7 @@ unsafe fn slc_scan_grp(
         let mut len = vec![0i64; nr.max(1)];
         let mut ln = vec![false; nr.max(1)];
         sift_pg_granule_ints(v, pp, len.as_mut_ptr(), ln.as_mut_ptr())?;
-        let mut tok = false;
-        sift_pg_granule_tags_exact(v, pp, nr as u32, &mut tok)?;
+        let tok = sift_pg_granule_tags_exact(v, pp, nr as u32)?;
         if !tok {
             sift_rs_slc_builder_invalidate(lcb, gi);
             return Ok(());

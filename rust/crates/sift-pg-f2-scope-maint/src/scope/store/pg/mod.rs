@@ -159,7 +159,7 @@ pub(crate) unsafe fn pg_open_keymap_rel(
             12 => crate::scope::store::pg::storage::sift_f2s_pg_scope_relation(
                 heap,
                 ix,
-                spec.cast_mut().cast(),
+                spec.cast(),
                 &raw mut a_i1,
                 &raw mut a_i2,
                 &raw mut a_p3,
@@ -168,7 +168,7 @@ pub(crate) unsafe fn pg_open_keymap_rel(
             13 => crate::scope::store::pg::storage::sift_f2s_pg_scope_relation_index(
                 heap,
                 ix,
-                spec.cast_mut().cast(),
+                spec.cast(),
                 &raw mut a_i1,
                 &raw mut a_i2,
                 &raw mut a_p3,

@@ -666,8 +666,9 @@ pub(crate) unsafe fn sift_host_derived_u64set_build_from_parts(
     unsafe {
         let set = host_alloc_bytes(1080, false).cast::<u8>();
         sift_u64set_init(set.cast(), (nparts.max(1)) as u64);
+        let parts_s = sift_pg_base::guard::opt_slice(parts, nparts as usize);
         for i in 0..(nparts as usize) {
-            let p = (*parts.add(i)).cast::<CPart>();
+            let p = parts_s[i].cast::<CPart>();
             let _ = sift_u64set_add(set.cast(), (*p).hdr.part_gen);
         }
         set.cast()
@@ -680,8 +681,9 @@ pub(crate) unsafe fn sift_host_derived_u64set_from_array(
     unsafe {
         let set = host_alloc_bytes(1080, false).cast::<u8>();
         sift_u64set_init(set.cast(), u64::from(nkept.max(1)));
+        let kept_s = sift_pg_base::guard::opt_slice(kept, nkept as usize);
         for i in 0..(nkept as usize) {
-            let _ = sift_u64set_add(set.cast(), *kept.add(i));
+            let _ = sift_u64set_add(set.cast(), kept_s[i]);
         }
         set.cast()
     }

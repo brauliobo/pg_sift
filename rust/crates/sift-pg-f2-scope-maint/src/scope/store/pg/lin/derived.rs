@@ -38,18 +38,17 @@ pub(crate) unsafe fn sift_pg_collect_derived_oids(
     rel: *mut HostRel,
     preagg: bool,
     oids_out: &mut *mut u32,
-    n_out: &mut i32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<i32, sift_host::SiftError> {
+    let mut n = 0;
     *oids_out = ptr::null_mut();
-    *n_out = 0;
 
     let v = unsafe { collect_derived_vec(rel, preagg)? };
     let mut nu = 0u32;
     unsafe { crate::scope::store::pg::pg_copy_slice_out(&v, oids_out, &mut nu)? };
     if !v.is_empty() {
-        *n_out = nu as i32;
+        n = nu as i32;
     }
-    Ok(())
+    Ok(n)
 }
 pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
     unsafe {
@@ -274,7 +273,7 @@ pub(crate) unsafe fn sift_pg_key_members_run(
             sift_pg_base::guard::call_host(|err| {
                 crate::scope::store::pg::access::sift_f2s_pg_mem_init_sub(
                     (&raw mut r.mem).cast(),
-                    c"agg_scope_dedup".as_ptr().cast_mut().cast(),
+                    c"agg_scope_dedup".as_ptr().cast(),
                     cx,
                     share as u64,
                     err,
@@ -362,11 +361,10 @@ pub(crate) unsafe fn sift_pg_cur_delta_and_bloom(
     meta: *const c_void,
     plan: *const sift_abi::handles::Plan,
     delta_only_out: &mut bool,
-    bloom_out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u64, sift_host::SiftError> {
+    let mut bloom = 0;
     unsafe {
         *delta_only_out = false;
-        *bloom_out = 0;
         crate::scope::store::pg::pg_try_copy(|| {
             let d_only = crate::scope::store::cur_rt::sift_f2s_delta_only(
                 base,
@@ -392,7 +390,7 @@ pub(crate) unsafe fn sift_pg_cur_delta_and_bloom(
                     0,
                     &mut cfg,
                 );
-                *bloom_out = crate::scope::store::cur_rt::sift_f2s_read_bloom(
+                bloom = crate::scope::store::cur_rt::sift_f2s_read_bloom(
                     base.cast(),
                     store.cast(),
                     &cfg,
@@ -400,7 +398,8 @@ pub(crate) unsafe fn sift_pg_cur_delta_and_bloom(
                 );
             }
         })
-    }
+    }?;
+    Ok(bloom)
 }
 pub(crate) unsafe fn sift_pg_cur_lineage_handoff_extra(
     base: *mut sift_abi::HostRel,
@@ -443,8 +442,10 @@ pub(crate) unsafe fn sift_pg_cur_lineage_handoff_extra(
                     return Err(e);
                 }
             };
+            let gens_s = sift_pg_base::guard::opt_slice_mut(gens, n);
+            let extra_added_s = sift_pg_base::guard::opt_slice(hplan.extra_added, n);
             for i in 0..n {
-                *gens.add(i) = (*hplan.extra_added.add(i)).part_gen;
+                gens_s[i] = extra_added_s[i].part_gen;
             }
             *extra_gens_out = gens;
         }
@@ -533,8 +534,7 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
 pub(crate) unsafe fn sift_pg_w4_scope_ready_check(
     rel: *mut HostRel,
     ord: i32,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let spec = crate::scope::store::pg::phase_stats::sift_pg_scope_spec_at(rel, ord);
         let mut pairs = ptr::null_mut();
@@ -564,8 +564,7 @@ pub(crate) unsafe fn sift_pg_w4_scope_ready_check(
             })?;
             ok = ja_u1 != 0;
         }
-        *ok_out = ok;
-        Ok(())
+        Ok(ok)
     }
 }
 #[inline]

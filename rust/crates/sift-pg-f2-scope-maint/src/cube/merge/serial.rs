@@ -49,8 +49,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
         let nsrc = jr.nsrc as usize;
         let mut src_meta: Vec<SiftScopeMetaC> = Vec::with_capacity(nsrc.max(1));
         let mut src_win: Vec<MergeSrcWin> = (0..nsrc.max(1)).map(|_| MergeSrcWin::new()).collect();
+        let src_s = sift_pg_base::guard::opt_slice(jr.src, nsrc);
         for s in 0..nsrc {
-            src_meta.push(*(*jr.src.add(s)).meta);
+            src_meta.push(*src_s[s].meta);
         }
         for (s, meta) in src_meta.iter_mut().enumerate().take(nsrc) {
             merge_win_setup(meta, src_win.as_mut_ptr().add(s));
@@ -291,8 +292,9 @@ unsafe fn merge_entity_months(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut secs = Vec::with_capacity(job.nsrc as usize);
+        let src_s = sift_pg_base::guard::opt_slice(job.src, job.nsrc as usize);
         for s in 0..(job.nsrc as usize) {
-            let em_sec = (*(*job.src.add(s)).meta).entity_month;
+            let em_sec = (*src_s[s].meta).entity_month;
             if em_sec.len > 0 {
                 secs.push(em_sec);
             }
@@ -673,7 +675,8 @@ pub unsafe fn sift_rs_f2a_merge_keys_serial(
     root_cx: *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (jr, m0, nkeys) = (&*job, &*(*(*job).src).meta, (*(*job).pm).nkeys);
+        let job = &*job;
+        let (jr, m0, nkeys) = (&*job, &*(*job.src).meta, (*job.pm).nkeys);
         let mut depth = [0u32; SIFT_SCOPE_TOPK_RINGS_CAP];
         for r in 0..m0.ntopk_rings {
             depth[r as usize] = sift_f2a_scope_ring_depth(&*jr.spec, nkeys, r);

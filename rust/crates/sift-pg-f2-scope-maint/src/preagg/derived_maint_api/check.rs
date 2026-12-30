@@ -144,9 +144,10 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
         let reps = host_alloc_bytes((ledger.n.max(1) as usize) * size_of::<c_int>(), false)
             .cast::<c_int>();
         let nreps = sift_derived_payload_reps(ledger.records, ledger.n, true, reps);
+        let reps_s = sift_pg_base::guard::opt_slice(reps, (nreps) as usize);
         for k in 0..nreps {
             sift_host_derived_check_interrupts();
-            let i = *reps.add(k as usize);
+            let i = reps_s[k as usize];
             let r = &*ledger.records.add(i as usize);
             let saved = sift_pg_base::pg::mcxt_current();
             let _mcxt_saved = sift_pg_base::pg::PgMcxtGuard::switch(part_cx.cast());

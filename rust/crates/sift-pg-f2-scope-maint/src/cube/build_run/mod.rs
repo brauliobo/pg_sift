@@ -309,28 +309,31 @@ pub unsafe fn sift_rs_f2a_sbld_key_new(
         spm_key_of_res(&*v.pm, ord, &mut sk)?;
         let k = palloc(size_of::<KeyAccC>(), true).cast::<KeyAccC>();
         let ring = palloc(size_of::<SiftTopKHeapC>() * nrings, true).cast::<SiftTopKHeapC>();
+        let ring_s = sift_pg_base::guard::opt_slice_mut(ring, nrings);
+        let depth_s = sift_pg_base::guard::opt_slice(v.depth, nrings);
         for q in 0..nrings {
-            *ring.add(q) = SiftTopKHeapC {
+            ring_s[q] = SiftTopKHeapC {
                 e: ptr::null_mut(),
                 n: 0,
                 cap: 0,
-                depth: *v.depth.add(q),
+                depth: depth_s[q],
                 dropped: false,
                 invalid: false,
                 excl_bits: 0,
                 order: ring_order.cast::<SiftTopKOrderC>(),
             };
         }
-        (*k).ring = ring;
-        (*k).ord = ord;
-        (*k).scope_key = sk;
-        (*k).spill_file = -1;
-        scube_init_group_inner(&mut (*k).l1_all, sbld_l1_shape(&sp))?;
-        scube_init_group_inner(&mut (*k).l2_all, sp.shape)?;
-        sift_smonth_init(&mut (*k).l1_months);
-        sift_smonth_init(&mut (*k).l2_months);
-        sift_sday_init(&mut (*k).l1_days);
-        sift_sday_init(&mut (*k).l2_days);
+        let k_ref = &mut *k;
+        k_ref.ring = ring;
+        k_ref.ord = ord;
+        k_ref.scope_key = sk;
+        k_ref.spill_file = -1;
+        scube_init_group_inner(&mut k_ref.l1_all, sbld_l1_shape(&sp))?;
+        scube_init_group_inner(&mut k_ref.l2_all, sp.shape)?;
+        sift_smonth_init(&mut k_ref.l1_months);
+        sift_smonth_init(&mut k_ref.l2_months);
+        sift_sday_init(&mut k_ref.l1_days);
+        sift_sday_init(&mut k_ref.l2_days);
         *out = k;
         Ok(())
     }
@@ -338,8 +341,7 @@ pub unsafe fn sift_rs_f2a_sbld_key_new(
 pub unsafe fn sift_rs_f2a_sbld_key_acc(
     b: *mut crate::cube::abi::RustScopeBuild,
     ord: u32,
-    out: &mut *mut KeyAccC,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*mut KeyAccC, sift_host::SiftError> {
     unsafe {
         let (v, sp) = {
             let v = bld_view(&mut *b);
@@ -349,8 +351,7 @@ pub unsafe fn sift_rs_f2a_sbld_key_acc(
         let (mut idx, mut found) = (*v.nactive, false);
         sift_f2a_bld_key_index_insert(b, ord, &mut idx, &mut found)?;
         if found {
-            *out = *(*v.keys_ptr).add(idx as usize);
-            return Ok(());
+            return Ok(*(*v.keys_ptr).add(idx as usize));
         }
         if *v.nactive == *v.capkeys {
             keys_grow(&v);
@@ -363,8 +364,7 @@ pub unsafe fn sift_rs_f2a_sbld_key_acc(
         if *v.nruns > 0 && !sbld_l1_meas_only(&sp) && !sbld_track_pcontrib(&v, &sp) {
             (*k).l2_from_l1 = true;
         }
-        *out = k;
-        Ok(())
+        Ok(k)
     }
 }
 pub unsafe fn sift_rs_f2a_scope_ring_depth(

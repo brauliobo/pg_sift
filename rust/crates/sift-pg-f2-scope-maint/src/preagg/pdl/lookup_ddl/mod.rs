@@ -23,13 +23,13 @@ pub(crate) fn list_lookup_option_ptr(index: *const sift_abi::HostRel) -> *const 
         }
         return opt_str_at(opts.cast(), unsafe { (*opts).list_lookup });
     }
-    let Ok(isc) = sift_pdl_pg_col_is_index(index.cast_mut().cast()) else {
+    let Ok(isc) = sift_pdl_pg_col_is_index(index.cast()) else {
         return ptr::null();
     };
     if isc == 0 {
         return ptr::null();
     }
-    let Ok(co) = sift_pdl_pg_col_options(index.cast_mut().cast()) else {
+    let Ok(co) = sift_pdl_pg_col_options(index.cast()) else {
         return ptr::null();
     };
     if co == 0 {
@@ -75,7 +75,8 @@ pub(crate) fn list_lookup_parse_rs(
         }
         if !where_tail.is_null() {
             let rw = sift_pdl_pg_parse_where(where_tail.cast())?;
-            (*d).where_sql = rw.0.cast();
+            let d = &mut *d;
+            d.where_sql = rw.0.cast();
             if rw.2 == 0 {
                 syntax_error("a WHERE expression")?;
             }
@@ -99,13 +100,10 @@ pub(crate) fn list_lookup_parse_rs(
             };
             if is_bypass {
                 wp = skip_ws(wp.add(6));
-                let id = sift_pdl_pg_ident_take(
-                    wp.cast_mut().cast(),
-                    c" \t\n\r\x0c\x0b".as_ptr().cast_mut().cast(),
-                )?;
+                let id = sift_pdl_pg_ident_take(wp.cast(), c" \t\n\r\x0c\x0b".as_ptr().cast())?;
                 wp = id.0.cast();
                 let byp = id.1.cast::<c_char>();
-                (*d).bypass = byp;
+                d.bypass = byp;
                 if byp.is_null() || *byp == 0 {
                     syntax_error("a name")?;
                 }
@@ -191,7 +189,7 @@ pub(crate) fn walk_unverified_const_call(node: *mut sift_abi::PgNode, _arg: *mut
     if let Some((fid, args)) = extract_fid_args(node, tag)
         && fid >= 16384
     {
-        let all_const = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(args.cast()) }
+        let all_const = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(args.cast()) }
             .all(|arg| sift_pdl_node_tag(arg) == 2);
         if all_const {
             return true;
@@ -221,14 +219,14 @@ pub(crate) fn mut_simplify_notnull_coalesce(
                 let e = mut_simplify_notnull_coalesce(arg.cast(), lookup);
                 let la = sift_pdl_pg_lappend(newargs, e)?;
                 newargs = la;
-                if sift_pdl_node_tag(e) == 1 {
+                if sift_pdl_node_tag(e.cast()) == 1 {
                     let mut vo = [0u64; 4];
-                    sift_pdl_var(e, vo.as_mut_ptr().cast());
+                    sift_pdl_var(e.cast(), vo.as_mut_ptr());
                     let att = vo[2] as i32;
                     if vo[0] == 1
                         && att >= 1
                         && att <= natts
-                        && sift_pdl_not_null(lookup, (att - 1) as usize) != 0
+                        && sift_pdl_not_null(lookup.cast(), (att - 1) as usize) != 0
                     {
                         break;
                     }
@@ -236,9 +234,9 @@ pub(crate) fn mut_simplify_notnull_coalesce(
             }
             if list_len(newargs.cast()) == 1 {
                 let only = list_nth_ptr(newargs.cast(), 0);
-                let et = sift_pdl_pg_expr_type(only)?;
-                let ec = sift_pdl_pg_expr_collation(only)?;
-                let em1 = sift_pdl_pg_expr_typmod(only)?;
+                let et = sift_pdl_pg_expr_type(only.cast())?;
+                let ec = sift_pdl_pg_expr_collation(only.cast())?;
+                let em1 = sift_pdl_pg_expr_typmod(only.cast())?;
                 let em2 = sift_pdl_pg_expr_typmod(node.cast())?;
                 if et == ctype && ec == ccoll && em1 == em2 {
                     return Ok(only);
@@ -264,7 +262,7 @@ pub(crate) struct OwnerPredSubCtx {
 pub(crate) fn subxact_owner_predicate(arg: *mut OwnerPredSubCtx) {
     pg_call(|| {
         let p = unsafe { &mut *arg };
-        let a = sift_pdl_pg_prepare_where(p.index.cast(), p.lookup, p.text.cast_mut().cast(), 0)?;
+        let a = sift_pdl_pg_prepare_where(p.index.cast(), p.lookup, p.text.cast(), 0)?;
         p.qual = a.0.cast();
         Ok(())
     });
@@ -291,7 +289,7 @@ pub(crate) fn list_lookup_predicate_rs(
     let in_par = sift_pdl_parallel_mode() != 0;
     let in_tx = (sift_pdl_maintenance_flags() & 128) != 0;
     if in_par || !in_tx {
-        let a = sift_pdl_pg_try_prepare_where(index.cast(), lookup, text.cast_mut().cast())?;
+        let a = sift_pdl_pg_try_prepare_where(index.cast(), lookup, text.cast())?;
         *qual_out = a.0;
         return Ok(a.1 != 0);
     }
@@ -363,7 +361,7 @@ pub(crate) fn list_lookup_open_index_rs(
     if rel.is_null() && !ddl {
         sift_pdl_pg_unlock_relation_oid(u64::from(oid), PDL_ACCESS_SHARE_LOCK)?;
     }
-    Ok((true, rel))
+    Ok((true, rel.cast()))
 }
 #[unsafe(no_mangle)]
 pub static sift_vtbl_f2_scope_preagg_pdl_pg_lookup_ddl: sift_pg_base::FnTable<9> =

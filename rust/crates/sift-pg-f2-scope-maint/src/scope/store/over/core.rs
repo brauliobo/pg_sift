@@ -107,15 +107,13 @@ pub unsafe fn sift_rs_f2b_rowset_index(
     a: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (mut nruns, mut run_first, mut member, mut pm) =
-            (0u32, ptr::null(), ptr::null(), ptr::null_mut());
-        sift_f2b_hook_rowset_index_prep(
+        let (mut nruns, mut run_first, mut member) = (0u32, ptr::null(), ptr::null());
+        let pm = sift_f2b_hook_rowset_index_prep(
             p.cast(),
             a.cast(),
             &mut nruns,
             &mut run_first,
             &mut member,
-            &mut pm,
         )?;
         if nruns == 0 {
             return Ok(());

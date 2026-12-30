@@ -75,8 +75,9 @@ pub(crate) unsafe fn sift_f2b_hook_mm_key_leaf(st_ptr: *const CF2Store, v: i32) 
         {
             return -1;
         }
+        let cols_s = sift_pg_base::guard::opt_slice(cols, (st.ncols) as usize);
         for k in 0..st.ncols {
-            let kd = &*cols.add(k as usize);
+            let kd = &cols_s[k as usize];
             if kd.parent == d.parent && sift_pg_def_map_key(kd) {
                 return k;
             }

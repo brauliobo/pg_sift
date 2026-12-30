@@ -100,11 +100,12 @@ pub(crate) fn reader_cached(
     #[cfg(feature = "testing")]
     if !r.verify && reused {
         unsafe {
-            let st = crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats.as_ptr();
+            let st =
+                &mut *crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats.as_ptr();
             if hit {
-                (*st).reused_hot_hits += 1;
+                st.reused_hot_hits += 1;
             } else {
-                (*st).reused_hot_misses += 1;
+                st.reused_hot_misses += 1;
             }
         }
     }
@@ -362,10 +363,11 @@ fn decode_sub_raw(
             }
             #[cfg(feature = "testing")]
             {
-                let st = crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats.as_ptr();
-                (*st).decompressed_bytes += i64::from(raw_len);
+                let st = &mut *crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats
+                    .as_ptr();
+                st.decompressed_bytes += i64::from(raw_len);
                 if reused && !r.verify {
-                    (*st).reused_decompressed_bytes += i64::from(raw_len);
+                    st.reused_decompressed_bytes += i64::from(raw_len);
                 }
             }
             #[cfg(not(feature = "testing"))]

@@ -251,8 +251,10 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                 return Ok(());
             }
             let mut workers: Vec<WorkerMpostSrc> = Vec::with_capacity(nsrc as usize);
+            let srcs_s = sift_pg_base::guard::opt_slice(srcs, nsrc as usize);
+            let metas_s = sift_pg_base::guard::opt_slice(metas, nsrc as usize);
             for s in 0..(nsrc as usize) {
-                let (msrc, m) = (*srcs.add(s), *metas.add(s));
+                let (msrc, m) = (srcs_s[s], metas_s[s]);
                 let mr = &*m;
                 if mr.member_postings.len == 0 {
                     continue;

@@ -303,6 +303,7 @@ pub(crate) unsafe fn sift_rs_f2b_dim_plan_unpack(
     plan: *mut CSiftScopeDimPlan,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let plan = &mut *plan;
         let nu = n as usize;
         let dict_str = if nu > 0 {
             host_palloc(nu * size_of::<*mut c_char>(), false)? as *mut *mut c_char
@@ -320,9 +321,9 @@ pub(crate) unsafe fn sift_rs_f2b_dim_plan_unpack(
             *dict_str.add(k) = data.add(off);
             off += l as usize;
         }
-        (*plan).ndict = n;
-        (*plan).dict_str = dict_str;
-        (*plan).dict_len = dict_len;
+        plan.ndict = n;
+        plan.dict_str = dict_str;
+        plan.dict_len = dict_len;
         Ok(())
     }
 }
@@ -335,9 +336,9 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
     cfg: *mut c_void,
     spec: *mut sift_abi::handles::SiftAggSpec,
     plan: *mut CSiftScopeDimPlan,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
+        let plan = &mut *plan;
         let explicit = sift_f2b_hook_dims_cfg_explicit(cfg.cast());
         if !explicit && nraw > 1 {
             let sl = sift_pg_base::guard::opt_slice_mut(raw, nraw as usize);
@@ -345,11 +346,12 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
         }
         let mut cands: Vec<CSiftDimCand> = Vec::with_capacity(SIFT_SCOPE_DIMS_CAP);
         let mut total_cells = 0u32;
+        let raw_s = sift_pg_base::guard::opt_slice(raw, nraw as usize);
         for i in 0..(nraw as usize) {
             if cands.len() >= SIFT_SCOPE_DIMS_CAP {
                 break;
             }
-            let c = *raw.add(i);
+            let c = raw_s[i];
             if c.desc.wide_dict != 0 || total_cells + c.card <= SIFT_F2S_DIM_CELL_BUDGET {
                 if c.desc.wide_dict == 0 {
                     total_cells += c.card;
@@ -381,24 +383,20 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
             if c.desc.kind == SIFT_SDIM_DICT {
                 for it in sift_pg_base::guard::opt_slice(c.dict, c.ndict as usize) {
                     if it.len > SIFT_F2S_DIM_STR_MAX {
-                        *ok_out = false;
-                        return Ok(());
+                        return Ok(false);
                     }
                     if !add_str(item_bytes(it)) {
-                        *ok_out = false;
-                        return Ok(());
+                        return Ok(false);
                     }
                 }
             } else if c.desc.kind == SIFT_SDIM_ARR_FLAGS {
                 for b in 0..(c.nflags as usize) {
                     let len = c.flag_len[b];
                     if len > SIFT_F2S_DIM_STR_MAX {
-                        *ok_out = false;
-                        return Ok(());
+                        return Ok(false);
                     }
                     if !add_str(&c.flag_str[b][..(len as usize)]) {
-                        *ok_out = false;
-                        return Ok(());
+                        return Ok(false);
                     }
                 }
             }
@@ -415,9 +413,9 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
                 *dict_str.add(k) = cp as *mut c_char;
                 *dict_len.add(k) = s.len() as u32;
             }
-            (*plan).dict_str = dict_str;
-            (*plan).dict_len = dict_len;
-            (*plan).ndict = all_strs.len() as u32;
+            plan.dict_str = dict_str;
+            plan.dict_len = dict_len;
+            plan.ndict = all_strs.len() as u32;
         }
         for c in &mut cands {
             if c.desc.kind == SIFT_SDIM_ARR_FLAGS {
@@ -428,7 +426,7 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
                         c.flag_len[b],
                     );
                     if code < 0 {
-                        return sift_f2b_hook_dims_flag_invariant();
+                        return sift_f2b_hook_dims_flag_invariant().map(|()| false);
                     }
                     c.desc.flag_codes[b] = code as u32;
                 }
@@ -480,8 +478,7 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
             rollups.as_ptr(),
             rollups.len() as u32,
         );
-        *ok_out = true;
-        Ok(())
+        Ok(true)
     }
 }
 pub(crate) use crate::scope::store::dims::lin_rt::sift_f2b_hook_dims_from_p1_run as sift_rs_f2b_dims_from_p1;

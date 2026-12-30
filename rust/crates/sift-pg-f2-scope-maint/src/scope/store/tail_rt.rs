@@ -346,7 +346,7 @@ unsafe fn relocate_tail_exec(
         if wd > 0 {
             let mx = wd.min(SIFT_TAIL_MAX_PIECES) as usize;
             to.resize(mx, CSiftExtent::default());
-            sift_pg_fsm_alloc_below(ix.cast(), wd, cut, to.as_mut_ptr(), mx as i32, &mut nto)?;
+            nto = sift_pg_fsm_alloc_below(ix.cast(), wd, cut, to.as_mut_ptr(), mx as i32)?;
             if nto > 0 {
                 sift_pg_uncommitted_track_extents(guard, to.as_ptr(), nto)?;
             }
@@ -356,7 +356,7 @@ unsafe fn relocate_tail_exec(
             meta_ok = true;
             for done in (0..wm).step_by(SIFT_FSM_META_SLAB as usize) {
                 let target = done.saturating_add(SIFT_FSM_META_SLAB).min(wm);
-                sift_pg_fsm_move_meta_below(ix.cast(), cut, target, &mut meta_ok)?;
+                meta_ok = sift_pg_fsm_move_meta_below(ix.cast(), cut, target)?;
                 if !meta_ok {
                     break;
                 }

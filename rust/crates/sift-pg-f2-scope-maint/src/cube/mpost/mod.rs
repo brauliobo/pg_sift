@@ -115,8 +115,9 @@ pub unsafe fn sift_mpost_note_coarse(a: &mut SiftMpostAccC, part_id: u64, lo: i6
         if !ar.active {
             return;
         }
+        let coarse_s = sift_pg_base::guard::opt_slice_mut(ar.coarse, ar.ncoarse as usize);
         for i in 0..(ar.ncoarse as usize) {
-            let ci = &mut *ar.coarse.add(i);
+            let ci = &mut coarse_s[i];
             if ci.part_id == part_id {
                 ci.member_lo = ci.member_lo.min(lo);
                 ci.member_hi = ci.member_hi.max(hi);
@@ -221,8 +222,9 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_granule(
                     mpost_degrade_granule(&mut *a, part_id, hr);
                     return Ok(());
                 }
+                let runs_s = sift_pg_base::guard::opt_slice(hsr.runs, hsr.nruns as usize);
                 for i in 0..(hsr.nruns as usize) {
-                    let ent = (*hsr.runs.add(i)).entity_id;
+                    let ent = runs_s[i].entity_id;
                     sift_rs_f2a_mpost_note(a, part_id, ent, gidx)?;
                 }
                 return Ok(());
@@ -265,10 +267,11 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_note_rows(
             return Ok(());
         }
         let mut uniq = Vec::with_capacity(n as usize);
+        let members_s = sift_pg_base::guard::opt_slice(members, n as usize);
         for i in 0..(n as usize) {
             let is_null = !member_null.is_null() && { *member_null.add(i) != 0 };
             if !is_null {
-                uniq.push(*members.add(i));
+                uniq.push(members_s[i]);
             }
         }
         if uniq.is_empty() {

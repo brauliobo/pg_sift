@@ -79,7 +79,7 @@ pub fn sift_derived_flush_requests() {
                 if !base.is_null() {
                     let r = (|| -> Result<(), SiftError> {
                         if demand.journal {
-                            preagg_request_lookup_rs(base)?;
+                            preagg_request_lookup_rs(base.cast())?;
                         }
                         if demand.changes != 0 {
                             let mut live = 0u64;
@@ -96,7 +96,7 @@ pub fn sift_derived_flush_requests() {
                                     &mut have_live,
                                 )
                             };
-                            let _ = visit_derived_deps(base, Some(&mut cb))?;
+                            let _ = visit_derived_deps(base.cast(), Some(&mut cb))?;
                         }
                         Ok(())
                     })();

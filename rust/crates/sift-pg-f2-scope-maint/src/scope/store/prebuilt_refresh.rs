@@ -498,8 +498,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
     unsafe {
         let mut cfg: CScopeCfgFull = ptr::read_unaligned(base_ptr.cast::<CScopeCfgFull>());
         let mut old: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
-        let mut found = false;
-        sift_pg_v3_prebuilt_open(rel, cfg.ord, (&raw mut old).cast(), &mut found)?;
+        let found = sift_pg_v3_prebuilt_open(rel, cfg.ord, (&raw mut old).cast())?;
         if !found {
             count_rebuilt_refresh();
             return sift_pg_v3_build_one(heap, rel, store, base_ptr.cast(), mr, snap, ref_out);

@@ -69,7 +69,7 @@ pub(crate) fn derived_cache_prepare_view_rs(
             } else {
                 PDL_ACCESS_SHARE_LOCK
             };
-            sift_pdl_pg_index_close(entity, lk)?;
+            sift_pdl_pg_index_close(entity.cast(), lk)?;
         }
         for i in 0..2 {
             unsafe {
@@ -115,7 +115,7 @@ pub(crate) fn derived_cache_open_rs(
             (*c).str_cx = mcxt_create(cx, c"sift derived list strings", false)?;
             let gx = sift_pdl_pg_mem_generation_create(
                 cx.cast(),
-                c"sift derived list lookup".as_ptr().cast_mut().cast(),
+                c"sift derived list lookup".as_ptr().cast(),
             )?;
             (*c).lookup_cx = gx.cast();
             (*c).scan_cx = mcxt_create(cx, c"sift derived list scan", false)?;
@@ -230,7 +230,7 @@ pub(crate) fn derived_cache_open_rs(
         let estate = es;
         unsafe { (*ptrs[9].cast::<ExecFields>()).estate = estate.cast() };
         let ttbl = sift_pdl_tuple_table(c.cast());
-        let sl = sift_pdl_pg_table_slot_create(r.heap[1], ttbl)?;
+        let sl = sift_pdl_pg_table_slot_create(r.heap[1].cast(), ttbl)?;
         let iq = sift_pdl_pg_exec_init_qual(r.qual.cast())?;
         unsafe {
             let ef = &mut *ptrs[9].cast::<ExecFields>();
@@ -297,7 +297,7 @@ pub(super) fn clear_lookup_columns(
     old: *const OldLookupDeps,
 ) -> Result<(), SiftError> {
     f2c_phase_visit(162);
-    sift_pdl_pg_dependencies(index.cast(), old.cast_mut().cast())
+    sift_pdl_pg_dependencies(index.cast(), old.cast())
 }
 pub(super) fn depend_on_lookup(
     index: *mut sift_abi::HostRel,
@@ -305,7 +305,7 @@ pub(super) fn depend_on_lookup(
 ) -> Result<(), SiftError> {
     f2c_phase_visit(163);
     sift_pdl_pg_lock_relation_oid(u64::from(r.unique), PDL_ACCESS_SHARE_LOCK)?;
-    let uq = sift_pdl_pg_col_row_key_unique(i64::from(r.entity_pk), r.heap[0])?;
+    let uq = sift_pdl_pg_col_row_key_unique(i64::from(r.entity_pk), r.heap[0].cast())?;
     if uq as u32 != r.unique {
         ereport_err(
             PDL_ERR_INVALID_OBJ_DEF,
@@ -322,7 +322,7 @@ pub(super) fn depend_on_lookup(
             if i == 0 { i64::from(r.entity_pk) } else { 0 },
             r.heap[i],
             r.journal[i],
-            c"list_lookup".as_ptr().cast_mut().cast(),
+            c"list_lookup".as_ptr().cast(),
             (&raw mut jid).cast(),
         )?;
         let au = sift_pdl_pg_list_append_unique_oid(unique, u64::from(jid.unique_oid))?;
@@ -354,12 +354,12 @@ pub(super) fn depend_on_lookup(
     for att in [r.lk_attr, r.key[0], r.key[1], r.out[0], r.out[1]] {
         if att != 0 {
             let mv = sift_pdl_pg_make_var(i64::from(att), r.heap[1])?;
-            let la = sift_pdl_pg_lappend(columns, mv)?;
-            columns = la;
+            let la = sift_pdl_pg_lappend(columns.cast(), mv)?;
+            columns = la.cast();
         }
     }
     let rte = sift_pdl_pg_make_range_table(u64::from(rel_oid(r.heap[1].cast())))?;
-    sift_pdl_pg_object_address_set(0, columns, rte, u64::from(idx_oid), 0, 1)?;
+    sift_pdl_pg_object_address_set(0, columns, rte.cast(), u64::from(idx_oid), 0, 1)?;
     for i in 0..2 {
         sift_pdl_pg_conn_depend(index.cast(), r.journal[i])?;
     }
@@ -406,7 +406,7 @@ pub unsafe fn sift_host_lookup_seg_corrupt(
         } else {
             fmt
         };
-        pg_call(|| sift_pdl_pg_seg_corrupt(rel.cast(), msg.cast_mut().cast(), gen_v));
+        pg_call(|| sift_pdl_pg_seg_corrupt(rel.cast(), msg.cast(), gen_v));
         sift_pg_base::guard::diverge_abort("sift_pdl_pg_seg_corrupt")
     }
 }
@@ -418,9 +418,9 @@ pub(crate) unsafe fn sift_host_lookup_unavailable_status(
         pg_call(|| {
             let s = &*source;
             let stage = cstr_to_str(crate::host::sift_rs_lookup_stage_name(status));
-            let decl = s.decl.cast::<crate::shared::CListLookupDecl>();
-            let r0 = cstr_to_str((*decl).relation[0]);
-            let r1 = cstr_to_str((*decl).relation[1]);
+            let decl = &*s.decl.cast::<crate::shared::CListLookupDecl>();
+            let r0 = cstr_to_str(decl.relation[0]);
+            let r1 = cstr_to_str(decl.relation[1]);
             ereport_err(
                 PDL_ERR_OBJ_NOT_IN_STATE,
                 &format!(

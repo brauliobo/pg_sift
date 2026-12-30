@@ -338,26 +338,29 @@ unsafe extern "C" fn list_scan_part_cb(
                 pv_exact = pe && ve;
             }
             let part_ncols = ((*part).hdr.ncols) as usize;
+            let cand_bad_s = sift_pg_base::guard::opt_slice_mut(cand_bad, (ncands) as usize);
+            let cand_leaves_s = sift_pg_base::guard::opt_slice(cand_leaves, (ncands) as usize);
+            let cand_exact_s = sift_pg_base::guard::opt_slice_mut(cand_exact, (ncands) as usize);
             for ci in 0..ncands {
-                if *cand_bad.add(ci as usize) {
+                if cand_bad_s[ci as usize] {
                     continue;
                 }
-                let ephys = phys_direct(p_ptr, s, i32::from(*cand_leaves.add(ci as usize)))?;
+                let ephys = phys_direct(p_ptr, s, i32::from(cand_leaves_s[ci as usize]))?;
                 if pphys < 0 || ephys < 0 {
-                    *cand_bad.add(ci as usize) = true;
+                    cand_bad_s[ci as usize] = true;
                     continue;
                 }
                 let mut e_exact = false;
                 sift_pg_slot_leaf_exact(p_ptr, s.cast(), ephys, &mut e_exact)?;
                 if !pv_exact || !e_exact {
-                    *cand_exact.add(ci as usize) = false;
+                    cand_exact_s[ci as usize] = false;
                 }
                 let mut dict = ptr::null();
                 sift_pg_part_dict_load(p.rel, part, ephys, &mut dict)?;
                 if !dict.is_null() {
                     let d = &*dict;
                     if d.n > SIFT_PAG_ENUM_SLOTS {
-                        *cand_bad.add(ci as usize) = true;
+                        cand_bad_s[ci as usize] = true;
                         continue;
                     }
                     for c in 0..d.n as usize {
@@ -372,7 +375,8 @@ unsafe extern "C" fn list_scan_part_cb(
                         c"sift list enum scan",
                         false,
                     )?;
-                    let (ng, pf) = ((*s).ng, (*s).phys_first);
+                    let s = &*s;
+                    let (ng, pf) = (s.ng, s.phys_first);
                     for off in 0..ng {
                         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                         let (mut cells, mut n) = (ptr::null_mut::<CSiftStrCell>(), 0u32);

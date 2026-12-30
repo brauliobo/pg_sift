@@ -266,8 +266,9 @@ pub(crate) unsafe fn sift_f2s_refresh_cap_diff(diff: *mut CSiftF2PartDiff, cap: 
             return false;
         }
         let (mut take, mut bytes) = (0u32, 0u64);
+        let added_bytes_s = sift_pg_base::guard::opt_slice(d.added_bytes, (d.nadded) as usize);
         for i in 0..d.nadded {
-            let pb = (*d.added_bytes.add(i as usize)).max(BLCKSZ as u64);
+            let pb = added_bytes_s[i as usize].max(BLCKSZ as u64);
             if take >= min_take && bytes.saturating_add(pb) > cap {
                 break;
             }

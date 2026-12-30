@@ -678,13 +678,14 @@ pub(crate) unsafe fn refresh_write_budgeted(
                 summary.cast(),
                 started,
             );
-            if ((*out_ref).flags & SIFT_SCOPEREF_ACTIVE) != 0 {
+            let out_ref_ref = &*out_ref;
+            if (out_ref_ref.flags & SIFT_SCOPEREF_ACTIVE) != 0 {
                 note_scope_build_ledger(storage, &spec, ranged, diff.partial);
                 if ranged && changed.n > 0 && (old.hdr.flags & SIFT_SMETA_CODED_MEM) == 0 {
                     let g = if !summary.is_null() {
                         (*summary).part_gen
                     } else {
-                        (*out_ref).meta_gen
+                        out_ref_ref.meta_gen
                     };
                     sift_f2s_range_resume_record(
                         owner,

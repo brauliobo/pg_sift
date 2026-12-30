@@ -52,12 +52,11 @@ pub(super) unsafe fn load_node_and_hits(
         let mut hits = false;
         if !d.is_null() {
             let dr = &*d;
-            sift_rs_f2a_scope_node_hits_any(
+            hits = sift_rs_f2a_scope_node_hits_any(
                 key_old,
                 &nd,
                 opt_slice(dr.members, dr.nmembers as usize),
                 dr.nmembers,
-                &mut hits,
             )?;
         }
         Ok((nd, hits))
@@ -140,9 +139,10 @@ unsafe fn key_pairs(
         )
         .cast::<SiftScopeMemberKeyC>();
         let mut k = 0usize;
+        let member_ids_s = sift_pg_base::guard::opt_slice(pmr.member_ids, pmr.nmembers as usize);
         for i in 0..(pmr.nmembers as usize) {
             let (mid, off0, off1) = (
-                *pmr.member_ids.add(i),
+                member_ids_s[i],
                 *pmr.offsets.add(i),
                 *pmr.offsets.add(i + 1),
             );
@@ -210,9 +210,10 @@ unsafe fn granules_hit(
         };
         let mut all: Vec<MemberKey> = Vec::new();
         for (k, dr) in opt_slice(dirty, ndirty as usize).iter().enumerate() {
+            let members_s = sift_pg_base::guard::opt_slice(dr.members, dr.nmembers as usize);
             for i in 0..(dr.nmembers as usize) {
                 all.push(MemberKey {
-                    member: *dr.members.add(i),
+                    member: members_s[i],
                     k: k as u32,
                 });
             }
@@ -272,8 +273,9 @@ unsafe fn granules_hit(
         let mut pairs_rest = ctx.pairs.as_slice();
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         if !all.is_empty() {
+            let order_s = sift_pg_base::guard::opt_slice(order, nparts as usize);
             for o in 0..(nparts as usize) {
-                let e = (*order.add(o)) as usize;
+                let e = (order_s[o]) as usize;
                 let pe = &*parts.add(e);
                 let (base, ng) = (pe.base_granule_idx, pe.ngranules);
                 let take = pairs_rest
@@ -377,7 +379,8 @@ unsafe fn held_granules_hit(
             return st;
         }
         for (k, hit_k) in hits.iter_mut().enumerate().take(ndirty as usize) {
-            let (o0, mut end) = (*(*off_out).add(k) as usize, *(*off_out).add(k + 1) as usize);
+            let off_out = &*off_out;
+            let (o0, mut end) = (*off_out.add(k) as usize, *off_out.add(k + 1) as usize);
             while end > o0 && *(*held_out).add(end - 1) >= below {
                 end -= 1;
             }
@@ -395,27 +398,25 @@ unsafe fn resolve_old_key(
     buf: *mut SiftScopeL2RootC,
     ord: *mut u32,
     from_ov: *mut bool,
-    meta_out: &mut *const SiftScopeMetaC,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*const SiftScopeMetaC, sift_host::SiftError> {
+    let mut meta = core::ptr::null();
     unsafe {
-        *meta_out = ptr::null();
         let ov = (*old).delta_overlay;
         if !ov.is_null() {
             let mut found_p = ptr::null();
             sift_rs_f2a_scope_l2_find_ord(&*ov, key, buf, ord, &mut found_p)?;
             if !found_p.is_null() {
                 *from_ov = true;
-                *meta_out = ov;
-                return Ok(());
+                return Ok(ov);
             }
         }
         *from_ov = false;
         let mut found_p = ptr::null();
         sift_rs_f2a_scope_l2_find_ord(&*old, key, buf, ord, &mut found_p)?;
         if !found_p.is_null() {
-            *meta_out = old;
+            meta = old;
         }
-        Ok(())
+        Ok(meta)
     }
 }
 unsafe fn plan_dirty_key(
@@ -434,14 +435,12 @@ unsafe fn plan_dirty_key(
     unsafe {
         let (oldr, dr, pr) = (&*old, &*d, &mut *p);
         let meas_only = (oldr.hdr.flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
-        let mut key_old = ptr::null();
-        resolve_old_key(
+        let key_old = resolve_old_key(
             old,
             dr.key,
             &mut pr.old_root,
             &mut pr.old_ord,
             &mut pr.from_overlay,
-            &mut key_old,
         )?;
         pr.key = dr.key;
         pr.old = if !key_old.is_null() {
@@ -493,6 +492,8 @@ unsafe fn plan_dirty_key(
                     }
                 }
             }
+            let dirty_node_s = sift_pg_base::guard::opt_slice_mut(pr.dirty_node, (l1c) as usize);
+            let dirty_refs_s = sift_pg_base::guard::opt_slice_mut(pr.dirty_refs, (l1c) as usize);
             for i in 0..l1c {
                 let (nd, hits_node) = load_node_and_hits(key_old, pr.old_root.l1_first + i, d)?;
                 let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
@@ -503,25 +504,25 @@ unsafe fn plan_dirty_key(
                         sift_rs_f2a_scope_node_refs(key_old, &nd, refs.as_mut_ptr(), &mut _nr)?;
                         for (q, r) in refs.iter().enumerate().take(usize::from(nd.nrefs)) {
                             if hits.binary_search(&r.global_granule_idx).is_ok() {
-                                *pr.dirty_refs.add(i as usize) |= 1u64 << q;
+                                dirty_refs_s[i as usize] |= 1u64 << q;
                                 nt += 1;
                             }
                         }
                     }
                     if nt == u32::from(nd.nrefs) {
-                        *pr.dirty_node.add(i as usize) = true;
-                        *pr.dirty_refs.add(i as usize) = 0;
+                        dirty_node_s[i as usize] = true;
+                        dirty_refs_s[i as usize] = 0;
                     }
                 } else {
-                    *pr.dirty_node.add(i as usize) = hits_node;
+                    dirty_node_s[i as usize] = hits_node;
                     let mut _nr = 0u32;
                     sift_rs_f2a_scope_node_refs(key_old, &nd, refs.as_mut_ptr(), &mut _nr)?;
                     for r in refs.iter().take(usize::from(nd.nrefs)) {
-                        if *pr.dirty_node.add(i as usize) {
+                        if dirty_node_s[i as usize] {
                             break;
                         }
                         if hits.binary_search(&r.global_granule_idx).is_ok() {
-                            *pr.dirty_node.add(i as usize) = true;
+                            dirty_node_s[i as usize] = true;
                         }
                     }
                 }

@@ -155,9 +155,9 @@ pub unsafe fn sift_rs_f2a_refresh_kept_load(
             return Ok(());
         }
         sift_f2a_phase_visit_kept_load();
-        let job = job;
-        let kept_pool: *mut c_void = (&raw const (*job).kept).cast_mut().cast();
-        let shape = (*job).spec.shape;
+        let job = &*job;
+        let kept_pool: *mut c_void = (&raw const job.kept).cast_mut().cast();
+        let shape = job.spec.shape;
         let klen = pr.kept_len as usize;
         let buf = palloc(klen, false).cast::<c_char>();
         let st = crate::f2::cube::pool::sort::sift_rs_f2a_scpool_read(
@@ -252,9 +252,9 @@ pub unsafe fn sift_rs_f2a_refresh_free_plans(
     job: *mut crate::cube::abi::RustRefreshJob,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let job = job;
-        let kept_pool = (&raw mut (*job).kept).cast::<u8>();
-        let (plans, nplans) = ((*job).plans, (*job).nplans);
+        let job = &mut *job;
+        let kept_pool = (&raw mut job.kept).cast::<u8>();
+        let (plans, nplans) = (job.plans, job.nplans);
         if !plans.is_null() {
             for i in 0..(nplans as usize) {
                 let p = plans.add(i);
@@ -263,8 +263,10 @@ pub unsafe fn sift_rs_f2a_refresh_free_plans(
                 if !pr.patched_nodes.is_null() {
                     if !pr.old.is_null() {
                         let l1_count = (*pr.old).l1_count as usize;
+                        let patched_nodes_s =
+                            sift_pg_base::guard::opt_slice(pr.patched_nodes, l1_count);
                         for j in 0..l1_count {
-                            let blk = (*pr.patched_nodes.add(j)).block;
+                            let blk = patched_nodes_s[j].block;
                             if !blk.is_null() {
                                 pfree(blk.cast_mut());
                             }
@@ -287,8 +289,12 @@ pub unsafe fn sift_rs_f2a_refresh_free_plans(
                 }
                 sift_f2a_scope_free_taken(p);
                 if !pr.patched_pcontrib.is_null() {
+                    let patched_pcontrib_s = sift_pg_base::guard::opt_slice(
+                        pr.patched_pcontrib,
+                        pr.npatched_pcontrib as usize,
+                    );
                     for j in 0..(pr.npatched_pcontrib as usize) {
-                        let b = (*pr.patched_pcontrib.add(j)).bytes;
+                        let b = patched_pcontrib_s[j].bytes;
                         if !b.is_null() {
                             pfree(b);
                         }

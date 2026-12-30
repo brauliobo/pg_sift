@@ -312,9 +312,10 @@ pub unsafe fn sift_rs_f2a_emit_stream_key_finish(
                 s.mcxt,
                 s.opt,
             )?;
+            let tmp_ekeys_s = sift_pg_base::guard::opt_slice_mut(s.tmp_ekeys, (nk) as usize);
             for i in 0..nk {
-                (*s.tmp_ekeys.add(i as usize)).year_dir_off += s.nexcl_years;
-                (*s.tmp_ekeys.add(i as usize)).month_dir_off += s.nexcl_months;
+                tmp_ekeys_s[i as usize].year_dir_off += s.nexcl_years;
+                tmp_ekeys_s[i as usize].month_dir_off += s.nexcl_months;
             }
             macro_rules! push_excl {
             ($(($pool:ident, $tmp:ident, $cnt:expr, $ty:ty, $tot:ident)),+ $(,)?) => {

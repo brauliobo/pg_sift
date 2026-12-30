@@ -224,8 +224,9 @@ pub unsafe fn sift_rs_f2a_pcontrib_encode(
                 if !months.is_null() {
                     let mr = &*months;
                     mn = mr.n;
+                    let e_s = sift_pg_base::guard::opt_slice(mr.e, (mr.n) as usize);
                     for i in 0..mr.n {
-                        mrows += (*mr.e.add(i as usize)).cube.row_count;
+                        mrows += e_s[i as usize].cube.row_count;
                     }
                 }
                 if months.is_null() || mn == 0 || mrows != ar.row_count {
@@ -314,11 +315,12 @@ pub(crate) unsafe fn sift_rs_f2a_pcontrib_encode_state_with_days(
         let (ea, em, ed) = if ex.is_null() {
             (ptr::null(), ptr::null(), ptr::null())
         } else {
-            sift_sday_sort(&(*ex).days);
+            let ex = &*ex;
+            sift_sday_sort(&ex.days);
             (
-                ptr::addr_of!((*ex).all),
-                ptr::addr_of!((*ex).months),
-                ptr::addr_of!((*ex).days),
+                ptr::addr_of!(ex.all),
+                ptr::addr_of!(ex.months),
+                ptr::addr_of!(ex.days),
             )
         };
         let st = sift_rs_f2a_pcontrib_encode(all, months, days, ea, em, ed, out.cast());

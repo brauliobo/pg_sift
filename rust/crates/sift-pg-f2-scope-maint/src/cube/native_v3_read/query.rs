@@ -141,8 +141,9 @@ pub unsafe fn sift_rs_f2a_v3_excl_cube(
             return Ok(());
         }
         let ran = with_v3_excl_months(m, key_ord, |months| {
+            let e_s = sift_pg_base::guard::opt_slice(months.e, (months.n) as usize);
             for i in 0..months.n {
-                let me = &*months.e.add(i as usize);
+                let me = &e_s[i as usize];
                 if me.month_id == month && me.cube.row_count > 0 {
                     v3_merge_cube_acc(out, &mut have, &me.cube)?;
                     break;
@@ -205,8 +206,9 @@ unsafe fn v3_excl_month_range_inner(
         }
         let ran = with_v3_excl_months(m, key_ord, |months| {
             let mut have = false;
+            let e_s = sift_pg_base::guard::opt_slice(months.e, (months.n) as usize);
             for i in 0..months.n {
-                let me = &*months.e.add(i as usize);
+                let me = &e_s[i as usize];
                 if me.month_id >= lo_m && me.month_id <= hi_m && me.cube.row_count > 0 {
                     if let Err(e) = v3_merge_cube_acc(out, &mut have, &me.cube) {
                         if have {
@@ -337,8 +339,10 @@ pub unsafe fn sift_rs_f2a_v3_excl_months(
             sift_smonth_sort(months);
             let n = months.n as usize;
             let out = palloc(n * size_of::<i32>(), false).cast::<i32>();
+            let out_s = sift_pg_base::guard::opt_slice_mut(out, n);
+            let e_s = sift_pg_base::guard::opt_slice(months.e, n);
             for i in 0..n {
-                *out.add(i) = (*months.e.add(i)).month_id;
+                out_s[i] = e_s[i].month_id;
             }
             *months_out = out;
             *n_out = months.n;

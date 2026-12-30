@@ -756,8 +756,8 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
     new_all_len: u32,
     opt: *mut SiftOptWritersC,
     blk: *mut c_void,
-    mdir_rel_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u32, sift_host::SiftError> {
+    let mut mdir_rel_result = 0;
     unsafe {
         let mut cells = vec![SiftScopeMonthCellC::default(); nmonths as usize];
         if nmonths > 0 {
@@ -806,8 +806,9 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
         }
         let st = si_append(blk, &out_buf);
         if st.is_ok() {
-            *mdir_rel_out = mdir_rel;
+            mdir_rel_result = mdir_rel;
         }
         st
-    }
+    }?;
+    Ok(mdir_rel_result)
 }

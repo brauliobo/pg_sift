@@ -179,14 +179,13 @@ pub(crate) unsafe fn sift_f2b_hook_delta_key_cube_unchanged(
     if !hit {
         unsafe {
             let mut dstats = SiftScopeDeltaStatsC::default();
-            sift_rs_f2a_scope_object_cube_live(
+            hv = sift_rs_f2a_scope_object_cube_live(
                 &sc.meta,
                 rb,
                 qq_ptr.cast::<SiftScopeQueryNeedsC>(),
                 (&raw const sc.entity).cast(),
                 out_ptr.cast::<SiftScopeCubeAccC>(),
                 &mut dstats,
-                &mut hv,
             )?;
             let is_exact = !dstats.aborted;
             *ex = is_exact;
@@ -302,7 +301,6 @@ pub(crate) unsafe fn sift_f2b_hook_delta_slice_cube(
             all: false,
             hi_open: false,
         };
-        let mut read_n = 0u32;
         sift_rs_f2a_scope_overlay_slice(
             (&raw const sc.meta),
             r,
@@ -313,7 +311,6 @@ pub(crate) unsafe fn sift_f2b_hook_delta_slice_cube(
             sc.nchanged,
             span,
             out_ptr,
-            &mut read_n,
         )?;
         let got = (*out_ptr).row_count > 0;
         *has = got;
@@ -519,8 +516,10 @@ pub(crate) unsafe fn sift_f2b_hook_delta_dset_cand_ids(
         let sc = &*sc_ptr;
         let (p, cand) = (&*sc.entity.arg, &*cand_ptr);
         let d0 = cand.dset[0];
-        let can_use =
-            !(cand.shape.ndsets == 0 || d0.is_null() || { (*d0).overflow || (*d0).n > 512 });
+        let can_use = !(cand.shape.ndsets == 0 || d0.is_null() || {
+            let d0 = &*d0;
+            d0.overflow || d0.n > 512
+        });
         *ok = can_use;
         if !can_use {
             return;
@@ -869,8 +868,9 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
             return Ok(());
         }
         let mut pk: Vec<*const CSiftScopeNewest> = Vec::with_capacity(cnt as usize);
+        let grp_s = sift_pg_base::guard::opt_slice(grp, cnt as usize);
         for q in 0..(cnt as usize) {
-            let idx = (*grp.add(q)).offset_from(rows) as usize;
+            let idx = grp_s[q].offset_from(rows) as usize;
             pk.push(as_rows.add(idx));
         }
         let slot_idx = (g0.src & !SIFT_F2S_SRC_PART) as usize;

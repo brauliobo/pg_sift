@@ -128,11 +128,12 @@ pub(crate) unsafe fn refresh_incremental(
             &mut journal_lagged,
         ) {
             let mut ckpt_reason = ptr::null();
-            let mn = (*mr).n.max(0) as usize;
+            let mr = &*mr;
+            let mn = mr.n.max(0) as usize;
             let mut ebytes = vec![0u64; mn.max(1)];
             for k in 0..mn {
                 ebytes[k] =
-                    core::ptr::read_unaligned((*mr).entries.byte_add(k * 192 + 136).cast::<u64>());
+                    core::ptr::read_unaligned(mr.entries.byte_add(k * 192 + 136).cast::<u64>());
             }
             let rebuild_steps = sift_rs_f2b_refresh_rebuild_steps(
                 opt_slice(ebytes.as_ptr(), (mn as u32) as usize),
@@ -587,7 +588,10 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
             rel
         } else {
             let mut h = ptr::null_mut();
-            crate::pg_result(rel, || sift_pg_w6b_table_open_fact_nowait(rel, &mut h));
+            crate::pg_result(rel, || {
+                h = sift_pg_w6b_table_open_fact_nowait(rel)?;
+                Ok(())
+            });
             if h.is_null() {
                 return 0;
             }
@@ -641,6 +645,8 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
                         crate::pg_result(rel, || sift_pg_w6b_scope_keystores(heap, rel));
                         keystores_ensured = true;
                     }
+                    let expect_all_s =
+                        sift_pg_base::guard::opt_slice(expect_all, (nscope) as usize);
                     for s in 0..nscope {
                         if sift_pg_w6b_maint_step_spent(budget) {
                             break;
@@ -656,7 +662,7 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
                             sift_f2s_build_scratch(build, heap, rel, store.cast(), &sc, &mr, snap);
                         crate::pg_result(rel, || sift_pg_w6b_pace_pay());
                         if (built.flags & SIFT_SCOPEREF_ACTIVE) != 0 {
-                            expect[n_built] = *expect_all.add(s as usize);
+                            expect[n_built] = expect_all_s[s as usize];
                             news[n_built] = built;
                             n_built += 1;
                         }

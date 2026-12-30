@@ -701,11 +701,12 @@ pub(crate) unsafe fn sift_f2s_dims_seed(
     unsafe {
         if !plan.is_null() && (*plan).ndict > 0 {
             crate::pg_try_fn(core::ptr::null_mut(), || {
+                let plan_ref = &*plan;
                 sift_pg_w4_build_seed_strs(
                     &mut *b,
-                    (*plan).dict_str.cast(),
-                    (*plan).dict_len,
-                    (*plan).ndict,
+                    plan_ref.dict_str.cast(),
+                    plan_ref.dict_len,
+                    plan_ref.ndict,
                 )
             });
         }

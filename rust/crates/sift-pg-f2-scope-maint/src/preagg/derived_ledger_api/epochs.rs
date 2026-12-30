@@ -208,14 +208,15 @@ unsafe fn read_ledger(
         let mut mi = CDerivedMetaInfo::default();
         sift_host_derived_meta_info(index, meta.cast(), &mut mi);
         *ledger = sift_pg_base::zero::FromZeros::new_zeroed();
-        (*ledger).links_base_rows = (mi.ro_compat_flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS) != 0;
-        (*ledger).scope_absorbed = (mi.compat_flags & SIFT_F24_SCOPE_ABSORBED) != 0;
+        let ledger_ref = &mut *ledger;
+        ledger_ref.links_base_rows = (mi.ro_compat_flags & SIFT_ROCOMPAT_SCOPE_BASE_ROWS) != 0;
+        ledger_ref.scope_absorbed = (mi.compat_flags & SIFT_F24_SCOPE_ABSORBED) != 0;
         if mi.derived_link_blk == INVALID_BLOCK_NUMBER {
             return;
         }
         if header_only && !mi.has_dir {
             let _ =
-                sift_derived_ledger_first(index, meta, &raw mut (*ledger).header, ptr::null_mut());
+                sift_derived_ledger_first(index, meta, &raw mut ledger_ref.header, ptr::null_mut());
             return;
         }
         let spool_budget = sift_host_derived_maint_budget_div(2);
@@ -227,18 +228,19 @@ unsafe fn read_ledger(
                 spool_budget as u64,
             );
         if use_spool {
-            (*ledger).input = sift_spool_budget(spool_budget).cast();
+            ledger_ref.input = sift_spool_budget(spool_budget).cast();
         }
         if !header_only && mi.is_preagg {
-            (*ledger).verdict = sift_host_derived_preagg_verdict(index);
+            ledger_ref.verdict = sift_host_derived_preagg_verdict(index);
         }
         if mi.has_dir {
             sift_derived_dir_read(index, meta.cast(), ledger, header_only, ptr::null_mut());
-            if !(*ledger).verdict.is_null() {
+            let ledger_ref = &*ledger;
+            if !ledger_ref.verdict.is_null() {
                 sift_host_derived_preagg_verdict_certify(
-                    (*ledger).verdict,
-                    (*ledger).lookup_certified,
-                    (*ledger).certified_lookup.as_ptr(),
+                    ledger_ref.verdict,
+                    ledger_ref.lookup_certified,
+                    ledger_ref.certified_lookup.as_ptr(),
                 );
             }
             return;
@@ -270,8 +272,9 @@ unsafe fn read_ledger_rec(
     idx: usize,
 ) -> Result<SiftDerivedRecord, sift_host::SiftError> {
     unsafe {
-        if !(*led).records.is_null() {
-            return Ok(*(*led).records.add(idx));
+        let led_ref = &*led;
+        if !led_ref.records.is_null() {
+            return Ok(*led_ref.records.add(idx));
         }
         sift_pg_base::pg::pg_try_call(|| {
             let mut rec = <SiftDerivedRecord as sift_pg_base::zero::FromZeros>::new_zeroed();
@@ -290,17 +293,18 @@ pub unsafe fn sift_rs_derived_retirement_diff_build(
 
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_RETIREMENT_DIFF);
     unsafe {
+        let ledger_ref = &*ledger;
         if previous.is_null()
             || (*previous).n == 0
-            || (!(*ledger).input.is_null() && (*ledger).input == (*previous).input)
-            || (!(*ledger).records.is_null() && (*ledger).records == (*previous).records)
+            || (!ledger_ref.input.is_null() && ledger_ref.input == (*previous).input)
+            || (!ledger_ref.records.is_null() && ledger_ref.records == (*previous).records)
         {
             return ptr::null_mut();
         }
         let budget = sift_host_derived_maint_budget_div(8);
-        let cur_n = (*ledger).n.max(0) as usize;
+        let cur_n = ledger_ref.n.max(0) as usize;
         let prev_n = (*previous).n.max(0) as usize;
-        let link_mode = (*ledger).header.link_mode;
+        let link_mode = ledger_ref.header.link_mode;
         let live_cap = (budget / 32).max(4096);
         let retired_cap = (budget / 512).max(256);
 
@@ -459,6 +463,7 @@ pub unsafe fn sift_rs_derived_retire_records(
 ) {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_RETIRE_RECORDS);
     unsafe {
+        let previous = &*previous;
         let part_cx = sift_mem_allocset_create(
             sift_f2c_current_mem_ctx(),
             c"sift derived retirement".as_ptr(),
@@ -521,8 +526,9 @@ pub unsafe fn sift_rs_derived_retire_records(
         } else {
             &[]
         };
-        for i in 0..((*previous).nblocks as usize) {
-            let blk = *(*previous).blocks.add(i);
+        let blocks_s = sift_pg_base::guard::opt_slice(previous.blocks, previous.nblocks as usize);
+        for i in 0..(previous.nblocks as usize) {
+            let blk = blocks_s[i];
             if sorted_blks.binary_search(&blk).is_err() {
                 let one = SiftExtentC {
                     start: blk,
@@ -542,15 +548,16 @@ pub(crate) unsafe fn derived_ledger_write_cost(
 ) -> u64 {
     use crate::f2::consts::LINK_CAP;
     unsafe {
-        let mut extents = (*previous).nblocks as u64;
-        for i in 0..((*previous).n as usize) {
-            let r = &*(*previous).records.add(i);
+        let previous = &*previous;
+        let mut extents = previous.nblocks as u64;
+        let records_s = sift_pg_base::guard::opt_slice(previous.records, previous.n as usize);
+        for i in 0..(previous.n as usize) {
+            let r = &records_s[i];
             if r.link.derived_gen != 0 {
                 extents += sift_host_derived_part_extents_cost(index, &r.part);
             }
         }
-        let chain_pages =
-            (((*previous).n as u64).max(1) + 1 + LINK_CAP as u64 - 1) / LINK_CAP as u64;
+        let chain_pages = ((previous.n as u64).max(1) + 1 + LINK_CAP as u64 - 1) / LINK_CAP as u64;
         let releases = (extents + (SIFT_FSM_QUEUE_CAP as u64) - 1) / (SIFT_FSM_QUEUE_CAP as u64);
         sift_maint_page_write_cost(index, 4 + chain_pages + 5 * releases)
     }
@@ -563,13 +570,14 @@ pub(crate) unsafe fn sift_derived_ledger_write_below(
     below: u32,
 ) {
     unsafe {
+        let ledger_ref = &*ledger;
         let mut reuse_syn = false;
         if !previous.is_null()
-            && (*ledger).n == (*previous).n
-            && (*ledger).n > 0
-            && (*ledger).header.link_mode == (*previous).header.link_mode
-            && (*ledger).header.total_linked_rows == (*previous).header.total_linked_rows
-            && (*ledger).header.total_derived_bytes == (*previous).header.total_derived_bytes
+            && ledger_ref.n == (*previous).n
+            && ledger_ref.n > 0
+            && ledger_ref.header.link_mode == (*previous).header.link_mode
+            && ledger_ref.header.total_linked_rows == (*previous).header.total_linked_rows
+            && ledger_ref.header.total_derived_bytes == (*previous).header.total_derived_bytes
         {
             pg_global::result(|| {
                 sift_rs_derived_ledgers_equal_io(ledger, previous, true, &mut reuse_syn)
@@ -601,9 +609,10 @@ pub(crate) unsafe fn derived_dir_touched_pages(
             let rset = &*moved_gens;
             gens = host_alloc_array::<u64>(rset.n as usize, false);
             let lim = rset.mask + 1;
+            let key_s = sift_pg_base::guard::opt_slice(rset.key, (lim) as usize);
             for s in 0..lim {
                 if ((*rset.used.add((s >> 6) as usize) >> (s & 63)) & 1) != 0 {
-                    gens.add(nmoved as usize).write(*rset.key.add(s as usize));
+                    gens.add(nmoved as usize).write(key_s[s as usize]);
                     nmoved += 1;
                 }
             }
@@ -661,14 +670,15 @@ pub(crate) unsafe fn sift_derived_dir_write(
         let has_old =
             !previous.is_null() && (*previous).keyed && !(*previous).v4 && (*previous).nleaves > 0;
         let old = if has_old {
+            let previous_ref = &*previous;
             shape_of(
-                (*previous).n,
-                (*previous).nleaves,
-                (*previous).leaf_end,
+                previous_ref.n,
+                previous_ref.nleaves,
+                previous_ref.leaf_end,
                 true,
-                (*previous).lookup_certified,
-                (*previous).v3,
-                (*previous).v4,
+                previous_ref.lookup_certified,
+                previous_ref.v3,
+                previous_ref.v4,
             )
         } else {
             <DirShape as FromZeros>::new_zeroed()

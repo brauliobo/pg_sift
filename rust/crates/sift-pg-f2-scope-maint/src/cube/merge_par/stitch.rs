@@ -477,7 +477,7 @@ pub(super) unsafe fn rebind_l2_root(
         r.all_cube_len = scratch.len() as u32;
         let mut mdir_rel = 0u32;
         if r.nmonths > 0 {
-            sift_rs_f2a_opt_rebind_months(
+            mdir_rel = sift_rs_f2a_opt_rebind_months(
                 ptr::null(),
                 lr_sec,
                 base + u64::from(r.month_dir_off),
@@ -489,7 +489,6 @@ pub(super) unsafe fn rebind_l2_root(
                 r.all_cube_len,
                 opt,
                 scratch.as_mut_ptr().cast(),
-                &mut mdir_rel,
             )?;
         }
         sift_f2a_scope_write_pad(l2_wr)?;

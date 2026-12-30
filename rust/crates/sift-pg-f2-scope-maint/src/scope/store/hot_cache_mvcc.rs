@@ -88,11 +88,11 @@ pub(crate) unsafe fn sift_scope_dv_delta_get(
             let is_exact = !v.is_null() && { dv_stamp_eq(&(*chosen).key, key) };
             *exact = is_exact;
             if xs_on() {
-                let xs = sift_scope_xs.as_ptr();
+                let xs = &mut *sift_scope_xs.as_ptr();
                 if is_exact {
-                    (*xs).dv_delta.hit += 1;
+                    xs.dv_delta.hit += 1;
                 } else {
-                    (*xs).dv_delta.miss += 1;
+                    xs.dv_delta.miss += 1;
                 }
             }
             v
@@ -354,8 +354,8 @@ pub(crate) unsafe fn sift_scope_slab_cache_get(
                 }
             }
             let pool = &raw mut *st.slab_cache;
-            let xs = sift_scope_xs.as_ptr();
-            let (sh, sm) = (&raw mut (*xs).slab.hit, &raw mut (*xs).slab.miss);
+            let xs = &mut *sift_scope_xs.as_ptr();
+            let (sh, sm) = (&raw mut xs.slab.hit, &raw mut xs.slab.miss);
             if finish_mvcc_hit(st, pool, hit, sh, sm, pin) {
                 (*hit).val
             } else {
@@ -415,8 +415,8 @@ pub(crate) unsafe fn sift_rs_f2b_live_cube_get(
                 })
                 .map_or(ptr::null_mut(), |e| e as *mut LiveCubeSlot);
             let pool = &raw mut *st.live_cache;
-            let xs = sift_scope_xs.as_ptr();
-            let (lh, lm) = (&raw mut (*xs).live_cube.hit, &raw mut (*xs).live_cube.miss);
+            let xs = &mut *sift_scope_xs.as_ptr();
+            let (lh, lm) = (&raw mut xs.live_cube.hit, &raw mut xs.live_cube.miss);
             if !finish_mvcc_hit(st, pool, hit, lh, lm, ptr::null_mut()) {
                 return None;
             }
@@ -511,12 +511,13 @@ pub(crate) fn sift_scope_exact_cache_put(locator: &CRelFileLocator, part_gen: u6
             if e.is_null() {
                 return None;
             }
-            (*e).part_gen = part_gen;
-            (*e).exact_mask = mask;
-            (*e).h.locator = loc;
-            (*e).h.relhash = 0;
-            (*e).h.has_relhash = false;
-            Some((pool, &raw mut (*e).h, (*e).h.slot.used))
+            let e = &mut *e;
+            e.part_gen = part_gen;
+            e.exact_mask = mask;
+            e.h.locator = loc;
+            e.h.relhash = 0;
+            e.h.has_relhash = false;
+            Some((pool, &raw mut e.h, e.h.slot.used))
         });
         if let Some((pool, h, used)) = claimed {
             hot_finish_commit(pool, h, ptr::null_mut(), used);

@@ -40,12 +40,14 @@ pub(crate) unsafe fn sift_f2b_hook_v3_attach_lazy_run(
             return Err(crate::err_of(SiftStatus::ErrOom, "out of memory"));
         }
         p.slot_order = so;
+        let slot_order_s = sift_pg_base::guard::opt_slice_mut(p.slot_order, (p.n.max(0)) as usize);
         for i in 0..p.n.max(0) {
-            *p.slot_order.add(i as usize) = i;
+            slot_order_s[i as usize] = i;
         }
         sift_pg_gen_map_init(&mut p.part_id_map, (mr.n.max(1)) as u32)?;
+        let entries_s = sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize);
         for k in 0..mr.n.max(0) as usize {
-            let pid = (*mr.entries.add(k)).part_id;
+            let pid = entries_s[k].part_id;
             sift_pg_gen_map_put(&mut p.part_id_map, pid + 1, k as u32);
         }
         Ok(())
@@ -123,8 +125,10 @@ pub(super) unsafe fn refresh_parts_in_cx(
                 for i in 0..(df.nadded as usize) {
                     fp.push((*df.added.cast::<CScopeNewPart>().add(i)).part_id);
                 }
+                let absorbing_s =
+                    sift_pg_base::guard::opt_slice(df.absorbing, df.nabsorbing as usize);
                 for i in 0..(df.nabsorbing as usize) {
-                    fp.push(*df.absorbing.add(i));
+                    fp.push(absorbing_s[i]);
                 }
                 fp.sort_unstable();
                 fp.dedup();
@@ -193,11 +197,12 @@ pub(super) unsafe fn refresh_parts_in_cx(
         } else {
             &raw const named
         };
+        let entries_s = sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize);
         for k in 0..mr.n.max(0) as usize {
             if !md.is_null() && !*md.add(k) {
                 continue;
             }
-            let e = &*mr.entries.add(k);
+            let e = &entries_s[k];
             let (mut pts, mut np) = (ptr::null_mut(), 0i32);
             sift_pg_manifest_read_parts(rel, e, &mut pts, &mut np)?;
             Phase::RefreshManifestPart.visit();

@@ -12,9 +12,7 @@ fn em_next_entry(
     month_lo: i32,
     month_hi: i32,
     e: &mut SiftScopeEntityMonthEntryC,
-    found_out: &mut bool,
-) -> Result<(), SiftError> {
-    *found_out = false;
+) -> Result<bool, SiftError> {
     while *at < hdr.nentries {
         unsafe {
             read_em_entry_fast(
@@ -26,7 +24,7 @@ fn em_next_entry(
         }?;
         *at += 1;
         if e.entity_id != entity_id {
-            return Ok(());
+            return Ok(false);
         }
         if (e.is_excl == 0 && !include_live) || (e.is_excl != 0 && !include_excl) {
             continue;
@@ -34,10 +32,9 @@ fn em_next_entry(
         if month_lo != SIFT_SCOPE_NO_MONTH && (e.month_id < month_lo || e.month_id > month_hi) {
             continue;
         }
-        *found_out = true;
-        return Ok(());
+        return Ok(true);
     }
-    Ok(())
+    Ok(false)
 }
 
 pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
@@ -254,8 +251,7 @@ unsafe fn for_each_em_entry(
     unsafe { sift_rs_f2a_em_find_entity(&mr.entity_month, &hdr, entity_id, &mut at) }?;
     let mut e = SiftScopeEntityMonthEntryC::default();
     loop {
-        let mut found = false;
-        em_next_entry(
+        let found = em_next_entry(
             MetaView::new(mr),
             &hdr,
             &mut at,
@@ -265,7 +261,6 @@ unsafe fn for_each_em_entry(
             month_lo,
             month_hi,
             &mut e,
-            &mut found,
         )?;
         if !found || !on_entry(&hdr, &e)? {
             break;

@@ -327,8 +327,10 @@ pub unsafe fn sift_host_derived_inspect_meta_info(
             if !b.rel.is_null() {
                 let bmeta = sift_col_meta_read(b.rel);
                 let guarded = sift_horizon_read_guard(b.rel);
-                let plan =
-                    sift_plan_cache_get::<CPlanSnapshotPrefix>(b.rel, sift_f2c_current_mem_ctx());
+                let plan = &*(sift_plan_cache_get::<CPlanSnapshotPrefix>(
+                    b.rel,
+                    sift_f2c_current_mem_ctx(),
+                ));
                 o.base_npartitions = bmeta.npartitions;
                 o.base_total_rows = bmeta.total_rows;
                 o.base_manifest_ver = bmeta.manifest_version;
@@ -344,8 +346,10 @@ pub unsafe fn sift_host_derived_inspect_meta_info(
                         sift_host_derived_rel_relnumber(b.rel),
                     );
                 }
-                for i in 0..((*plan).npartitions as usize) {
-                    if ((*(*plan).partitions.add(i)).flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
+                let partitions_s =
+                    sift_pg_base::guard::opt_slice(plan.partitions, plan.npartitions as usize);
+                for i in 0..(plan.npartitions as usize) {
+                    if (partitions_s[i].flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
                         o.has_base_col_delta = true;
                         break;
                     }

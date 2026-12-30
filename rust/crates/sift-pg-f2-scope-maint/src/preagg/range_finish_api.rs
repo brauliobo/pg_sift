@@ -103,14 +103,14 @@ unsafe fn sift_part_in_memory(
 #[inline]
 unsafe fn read_spec_info(spec: *const CPreaggIndexSpec) -> PreaggSpecInfo {
     unsafe {
-        let s = spec.cast::<super::api::abi::CPreaggIndexSpec>();
+        let s = &*spec.cast::<super::api::abi::CPreaggIndexSpec>();
         PreaggSpecInfo {
-            granularity: (*s).granularity,
-            ncols: (*s).plan.ncols,
-            has_lookup: !(*s).lookup.decl.is_null(),
-            summary_flags: (*s).stream_caps.summary_flags,
-            plan: &raw const (*s).plan,
-            input_leaves_ptr: (&raw const (*s).input_leaves).cast_mut(),
+            granularity: s.granularity,
+            ncols: s.plan.ncols,
+            has_lookup: !s.lookup.decl.is_null(),
+            summary_flags: s.stream_caps.summary_flags,
+            plan: &raw const s.plan,
+            input_leaves_ptr: (&raw const s.input_leaves).cast_mut(),
         }
     }
 }
@@ -142,15 +142,17 @@ unsafe extern "C" fn read_range_cb(arg: *const c_void, at: c_int) -> CPreaggMerg
         let range = &*inputs.ranges.add(at as usize);
         let part = host_alloc_array::<CSiftPart>(1, true);
         let secdir = host_alloc_array::<CSecDirEntry>(1, true);
-        (*part).hdr.ncols = inputs.ncols as u16;
-        (*part).hdr.ngranules = range.ngranules;
-        (*part).hdr.nsec = 1;
-        (*secdir).tag = SEC_PREAGG;
-        (*secdir).flags = SIFT_SEC_FLAG_INLINE;
-        (*secdir).len = range.len;
-        (*part).secdir = secdir;
-        (*part).inline_payload = (inputs.read)(inputs.arg, at).cast_mut().cast::<c_char>();
-        (*part).inline_len = range.len as u32;
+        let part_ref = &mut *part;
+        part_ref.hdr.ncols = inputs.ncols as u16;
+        part_ref.hdr.ngranules = range.ngranules;
+        part_ref.hdr.nsec = 1;
+        let secdir_ref = &mut *secdir;
+        secdir_ref.tag = SEC_PREAGG;
+        secdir_ref.flags = SIFT_SEC_FLAG_INLINE;
+        secdir_ref.len = range.len;
+        part_ref.secdir = secdir;
+        part_ref.inline_payload = (inputs.read)(inputs.arg, at).cast_mut().cast::<c_char>();
+        part_ref.inline_len = range.len as u32;
         CPreaggMergePart {
             rel: inputs.index,
             part: sift_preagg_part_open(inputs.index, part),
@@ -323,8 +325,9 @@ pub(crate) unsafe fn sift_preagg_write_ranges(
         if !data.is_null() || !by_granule {
             write_one_range(index, part, &info, whole, data.cast(), partials, build);
         } else {
+            let ranges_s = sift_pg_base::guard::opt_slice(ranges, (n.max(0)) as usize);
             for i in 0..n.max(0) {
-                let r = *ranges.add(i as usize);
+                let r = ranges_s[i as usize];
                 if r.len != 0 {
                     let empty: CSecInput = sift_pg_base::zero::FromZeros::new_zeroed();
                     write_one_range(index, part, &info, r, read(arg, i).cast(), empty, build);
@@ -342,7 +345,7 @@ pub(crate) unsafe fn sift_preagg_spec_mark_inputs(
         let info = read_spec_info(spec.cast());
         let plan = &*info.plan;
         let b = &*base.cast::<SiftDerivedBaseC>();
-        let store = b.store.cast::<super::api::abi::CF2Store>();
+        let store = &*b.store.cast::<super::api::abi::CF2Store>();
         let mut leaves = *info.input_leaves_ptr;
         for k in 0..plan.ncubes.max(0) as usize {
             let c = &plan.cube[k];
@@ -365,12 +368,12 @@ pub(crate) unsafe fn sift_preagg_spec_mark_inputs(
         for bit in sift_pg_base::pg::ast::bms_iter(b.required.cast()) {
             let att = (bit + FIRST_LOW_INVALID_HEAP_ATTR) as usize;
             let first = c_int::from(*b.leaf.add(att));
-            let attno = c_int::from(*(*store).leaf_attno.add(first as usize));
+            let attno = c_int::from(*store.leaf_attno.add(first as usize));
             let n = sift_f2_store_attr_leaves(b.store.cast(), attno);
             leaves = bms_add_range(leaves, first, first + n - 1);
         }
         for leaf in sift_pg_base::pg::ast::bms_iter(leaves.cast()) {
-            let parent = c_int::from((*(*(*store).schema).cols.add(leaf as usize)).parent);
+            let parent = c_int::from((*(*store.schema).cols.add(leaf as usize)).parent);
             if parent >= 0 {
                 leaves = bms_add_member(leaves, parent);
             }
@@ -399,10 +402,11 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
         let ndeltas = if st.is_null() { 0 } else { (*st).ndeltas };
         let mut item = SiftDerivedRecord::default();
         if (*build).partial_step {
+            let build_ref = &*build;
             let keep_root = sift_f2_preagg::global_finish::keep_root(
-                (*build).has_missing_prev,
-                (*build).global_member_invalidated,
-                (*build).repacked_global_delta,
+                build_ref.has_missing_prev,
+                build_ref.global_member_invalidated,
+                build_ref.repacked_global_delta,
                 ndeltas,
             );
             let out_p = (*current).output.cast::<SiftDerivedOutputPrefix>();
@@ -513,13 +517,14 @@ pub unsafe extern "C" fn sift_preagg_index_finish(
             } else if step == SIFT_GLOBAL_SUBTRACT_ROWS {
                 let mut sec: [CSecInput; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut nsections: c_int = 0;
+                let st_ref = &*st;
                 incremental = sift_preagg_dv_subtract_section(
                     index,
-                    (*st).base_rel.cast(),
+                    st_ref.base_rel.cast(),
                     opaque.cast(),
                     prior,
-                    (*st).deltas.cast(),
-                    (*st).ndeltas,
+                    st_ref.deltas.cast(),
+                    st_ref.ndeltas,
                     sec.as_mut_ptr(),
                     &mut nsections,
                 );

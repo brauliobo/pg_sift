@@ -298,8 +298,7 @@ unsafe fn build_end_emit(
                         sift_rs_f2a_sbld_fold_l1_to_l2(b, k)?;
                         sift_sbld_release_open_l1(k);
                     }
-                    let mut pc_folded = false;
-                    sift_rs_f2a_sbld_pcontrib_fold_key(b, k, &raw mut out_pcw, ki, &mut pc_folded)?;
+                    let pc_folded = sift_rs_f2a_sbld_pcontrib_fold_key(b, k, &raw mut out_pcw, ki)?;
                     sift_rs_f2a_emit_stream_key_begin(&mut *st)?;
                     if evictions > 0 && raw_n > 1 {
                         let mut mtotal = 0u64;

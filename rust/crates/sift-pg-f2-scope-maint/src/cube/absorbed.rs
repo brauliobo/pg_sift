@@ -131,8 +131,7 @@ unsafe fn compact_kept<E: Copy, V>(
         for i in 0..nentries {
             let mut e = *entries.add(i as usize);
             let (part_gen, off, len) = get_meta(&e);
-            let mut ok = false;
-            sift_f2a_call_keep_part(keep, arg, part_gen, &mut ok)?;
+            let ok = sift_f2a_call_keep_part(keep, arg, part_gen)?;
             if !ok {
                 continue;
             }
@@ -153,7 +152,12 @@ unsafe fn insert_entry_slot<E>(arr: &mut *mut E, n: &mut u32, at: u32, val: E) {
         *arr = repalloc_or_alloc((*arr).cast(), new_n * size_of::<E>()).cast::<E>();
         let move_n = (*n - at) as usize;
         if move_n > 0 {
-            ptr::copy((*arr).add(at as usize), (*arr).add(at as usize + 1), move_n);
+            let arr_ref = &*arr;
+            ptr::copy(
+                arr_ref.add(at as usize),
+                arr_ref.add(at as usize + 1),
+                move_n,
+            );
         }
         *(*arr).add(at as usize) = val;
         *n += 1;

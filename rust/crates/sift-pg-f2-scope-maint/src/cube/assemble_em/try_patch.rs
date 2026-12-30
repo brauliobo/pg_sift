@@ -192,8 +192,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             return Ok(());
         }
         if (oldr.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && oldr.entity_month.len > 0 {
-            let mut has_unowned = false;
-            sift_rs_f2a_em_has_unowned(&oldr.entity_month, &mut has_unowned)?;
+            let has_unowned = sift_rs_f2a_em_has_unowned(&oldr.entity_month)?;
             if has_unowned {
                 return Ok(());
             }
@@ -397,7 +396,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         let (mut pat_l2_pool, mut old_l1_off64, mut pat_l1_off64) = (0u64, false, false);
         let (mut f1, mut f2, mut f3, mut f4) = (false, false, false, false);
         if open_ok && patched.hdr.nkeys == snap.nplans {
-            sift_rs_f2a_scope_topk_can_append(old, patched.topk.len, &mut can_append)?;
+            can_append = sift_rs_f2a_scope_topk_can_append(old, patched.topk.len)?;
             if can_append {
                 let l1sz = size_of::<SiftScopeL1NodeC>() as u32;
                 let l2sz = size_of::<SiftScopeL2RootC>() as u32;
@@ -557,8 +556,9 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         s = s_l2;
         let l2sz = size_of::<SiftScopeL2RootC>() as u64;
         let mut cur = 0u32;
+        let plans_s = sift_pg_base::guard::opt_slice(snap.plans, (snap.nplans) as usize);
         for ip in 0..snap.nplans {
-            let ord = (*snap.plans.add(ip as usize)).old_ord;
+            let ord = plans_s[ip as usize].old_ord;
             stream_sec_recs(
                 out,
                 &oldr.l2,

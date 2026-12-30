@@ -21,8 +21,8 @@ pub(crate) unsafe fn sift_pg_w5a_cdi_snapshot_map(
     sift_pg_base::guard::call_host(|err| unsafe {
         crate::scope::store::pg::storage::sift_f2s_pg_cdi_snapshot_map(
             rel,
-            e.cast_mut().cast(),
-            tail.cast_mut().cast(),
+            e.cast(),
+            tail.cast(),
             part,
             xc.cast(),
             version,
@@ -43,46 +43,44 @@ pub(crate) unsafe fn sift_pg_replace_delta_open(
     part: *mut sift_pg_col::host::types::CSiftPart,
     mt: *mut sift_pg_base::abi::engine::CMemTracker,
     rdr_buf: *mut c_void,
-    map_out: &mut *const c_void,
-) -> Result<(), sift_host::SiftError> {
-    {
-        sift_pg_base::guard::call_host(|err| {
-            let mut a_p4 = core::ptr::null_mut();
-            unsafe {
-                let st = crate::scope::store::pg::storage::sift_f2s_pg_open(
-                    i64::from(k),
-                    p.cast(),
-                    part,
-                    mt.cast(),
-                    rdr_buf.cast(),
-                    &raw mut a_p4,
-                    err,
-                );
-                *map_out = a_p4;
-                st
-            }
-        })
-    }
+) -> Result<*const c_void, sift_host::SiftError> {
+    let mut map = core::ptr::null();
+    sift_pg_base::guard::call_host(|err| {
+        let mut a_p4 = core::ptr::null_mut();
+        unsafe {
+            let st = crate::scope::store::pg::storage::sift_f2s_pg_open(
+                i64::from(k),
+                p.cast(),
+                part,
+                mt.cast(),
+                rdr_buf.cast(),
+                &raw mut a_p4,
+                err,
+            );
+            map = a_p4;
+            st
+        }
+    })?;
+    Ok(map)
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_replace_delta_next(
     rdr_buf: *mut c_void,
-    gm_out: &mut *const c_void,
-) -> Result<(), sift_host::SiftError> {
-    {
-        sift_pg_base::guard::call_host(|err| {
-            let mut a_p1 = core::ptr::null_mut();
-            unsafe {
-                let st = crate::scope::store::pg::storage::sift_f2s_pg_next(
-                    rdr_buf.cast(),
-                    &raw mut a_p1,
-                    err,
-                );
-                *gm_out = a_p1;
-                st
-            }
-        })
-    }
+) -> Result<*const c_void, sift_host::SiftError> {
+    let mut gm = core::ptr::null();
+    sift_pg_base::guard::call_host(|err| {
+        let mut a_p1 = core::ptr::null_mut();
+        unsafe {
+            let st = crate::scope::store::pg::storage::sift_f2s_pg_next(
+                rdr_buf.cast(),
+                &raw mut a_p1,
+                err,
+            );
+            gm = a_p1;
+            st
+        }
+    })?;
+    Ok(gm)
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_l0_slab_stamp(
@@ -174,7 +172,7 @@ pub(crate) unsafe fn sift_pg_mem_code_lookup_raw(
             crate::scope::store::pg::storage::sift_f2s_pg_keystore_find_code(
                 map,
                 store.cast(),
-                s.cast_mut().cast(),
+                s.cast(),
                 u64::from(len),
                 &raw mut a_i0,
                 &raw mut a_u2,
@@ -204,7 +202,7 @@ pub(crate) unsafe fn sift_pg_keystore_word_codes(
         let st = unsafe {
             crate::scope::store::pg::storage::sift_f2s_pg_keystore_word_codes(
                 st_p.cast(),
-                w.cast_mut().cast(),
+                w.cast(),
                 m.cast(),
                 n,
                 cap,
@@ -247,7 +245,7 @@ pub(crate) unsafe fn sift_pg_cdict_intern(
         let st = unsafe {
             crate::scope::store::pg::storage::sift_f2s_pg_cdict_intern(
                 seen.cast(),
-                s.cast_mut().cast(),
+                s.cast(),
                 u64::from(len),
                 &raw mut a_u2,
                 err,
@@ -328,7 +326,7 @@ pub(crate) unsafe fn sift_pg_dsa_alloc_copy(
             unsafe {
                 let st = crate::scope::store::pg::storage::sift_f2s_pg_dsa_allocate(
                     dsa,
-                    src.cast_mut().cast(),
+                    src.cast(),
                     len as u64,
                     &raw mut a_u2,
                     err,
@@ -418,7 +416,7 @@ pub(crate) unsafe fn sift_pg_w6b_par_launch(
         crate::scope::store::pg::storage::sift_f2s_pg_par_launch(
             i64::from(nworkers),
             ldr.cast(),
-            label.cast_mut().cast(),
+            label.cast(),
             idx,
             phase.cast(),
             &raw mut result_i1,
@@ -464,8 +462,8 @@ pub(crate) unsafe fn sift_pg_mpost_build_layout(
     nparts: u32,
     gen_hash_out: &mut u64,
     base_out: &mut u32,
-    ngran_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u32, sift_host::SiftError> {
+    let mut ngran = 0;
     unsafe {
         crate::scope::store::pg::pg_try_copy(|| {
             let mut pl: crate::f2::cube::abi::SiftMpostLayoutC =
@@ -483,12 +481,13 @@ pub(crate) unsafe fn sift_pg_mpost_build_layout(
             } else {
                 0
             };
-            *ngran_out = pl.ngranules;
+            ngran = pl.ngranules;
             if !pl.spans.is_null() {
                 crate::c::sift_host_free(pl.spans);
             }
         })
-    }
+    }?;
+    Ok(ngran)
 }
 pub(crate) unsafe fn sift_pg_fuse_par_merge_plan<J>(
     job: *const J,
@@ -522,7 +521,7 @@ pub(crate) unsafe fn sift_pg_fuse_par_merge_worker<J>(
         sift_pg_base::guard::call_host(|err| {
             crate::scope::store::pg::access::sift_f2s_pg_mem_init_sub(
                 (&raw mut mem).cast(),
-                c"scope_fused_par_merge".as_ptr().cast_mut().cast(),
+                c"scope_fused_par_merge".as_ptr().cast(),
                 scx,
                 mem_budget,
                 err,

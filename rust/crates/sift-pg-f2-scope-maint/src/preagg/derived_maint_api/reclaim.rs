@@ -139,11 +139,12 @@ unsafe fn derived_tail_pinned(
             &mut ncheck,
         );
         let mut r = SiftDerivedRecord::default();
+        let cidx_s = sift_pg_base::guard::opt_slice(cidx, (ncheck) as usize);
         for k in 0..ncheck {
             if pinned {
                 break;
             }
-            let rec = sift_derived_get(&previous, *cidx.add(k as usize), &raw mut r);
+            let rec = sift_derived_get(&previous, cidx_s[k as usize], &raw mut r);
             let p = sift_host_derived_open_part_rec(index, &*rec);
             pinned = sift_derived_part_touches_tail(p, cut, ptr::null_mut());
         }

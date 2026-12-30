@@ -52,6 +52,7 @@ pub(crate) unsafe fn ent_route_view_homes_inner(
         route_member_inner(v, at, &mut span)?;
         let count = (span.end - span.first) as u32;
         let take = count.min(max);
+        let homes_s = sift_pg_base::guard::opt_slice_mut(homes, (take) as usize);
         for i in 0..take {
             let mut ord = 0u32;
             sift_rs_f2a_route_ordinal(
@@ -61,7 +62,7 @@ pub(crate) unsafe fn ent_route_view_homes_inner(
             )?;
             let mut hk = 0i64;
             sift_rs_f2a_route_key(ptr::from_ref(v).cast_mut(), ord, &mut hk)?;
-            *homes.add(i as usize) = hk;
+            homes_s[i as usize] = hk;
         }
         *count_out = count;
         Ok(())
@@ -126,15 +127,15 @@ pub unsafe fn sift_rs_f2a_scope_ent_route(
     homes: *mut i64,
     max: u32,
     nhomes: &mut u32,
-    kind_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u32, sift_host::SiftError> {
+    let mut kind = 0;
     unsafe {
         let (ent_route, _, _, _) = meta_route_info(m);
         let mut n = 0u32;
         let st = ent_route_lookup_inner(ent_route, entity_id, homes, max, &mut n);
         if st.is_ok() {
             *nhomes = n;
-            *kind_out = if n == 0 {
+            kind = if n == 0 {
                 0
             } else if n == 1 {
                 1
@@ -143,7 +144,8 @@ pub unsafe fn sift_rs_f2a_scope_ent_route(
             };
         }
         st
-    }
+    }?;
+    Ok(kind)
 }
 pub unsafe fn sift_rs_f2a_scope_member_keys(
     m: *const c_void,
@@ -196,21 +198,16 @@ pub unsafe fn sift_rs_f2a_scope_member_keys_exact(
 pub unsafe fn sift_rs_f2a_scope_ent_route_gen(
     m: *const c_void,
     max_part_gen: &mut u64,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (ent_route, _, _, _) = meta_route_info(m);
         let mut v = SiftRouteViewC::default();
         match ent_route_view_open_inner(ent_route, &mut v) {
             Ok(true) => {
                 *max_part_gen = v.h.max_part_gen;
-                *ok_out = true;
-                Ok(())
+                Ok(true)
             }
-            Ok(false) => {
-                *ok_out = false;
-                Ok(())
-            }
+            Ok(false) => Ok(false),
             Err(st) => Err(st),
         }
     }
