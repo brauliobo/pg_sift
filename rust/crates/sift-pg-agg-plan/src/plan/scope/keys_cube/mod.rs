@@ -700,7 +700,7 @@ pub fn list_cube_finalize(p: *mut CScopePlan) -> Result<bool, SiftError> {
         if !pl.spec.list_cube {
             return Ok(true);
         }
-        let whole = sift_agg_scope_windows_whole_units(p);
+        let whole = sift_agg_scope_windows_whole_units(pl);
         Ok(lc_finalize_flags_ok(
             sift_vec::scope_plan::cube_dim_engine::LcFinalizeFlagsOkArgs {
                 has_dim_usage: pl.spec.has_dim_usage,

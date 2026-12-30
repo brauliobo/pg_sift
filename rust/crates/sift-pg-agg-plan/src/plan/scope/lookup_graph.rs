@@ -125,7 +125,7 @@ pub unsafe fn sift_agg_scope_finalize_lookups(p: *mut CScopePlan) -> bool {
             let kinds: Vec<u32> = aggs.iter().map(|a| a.kind).collect();
             let fclauses: Vec<i32> = aggs.iter().map(|a| a.fclause).collect();
             let has_keys_col = view.spec().cols().contains(&-3);
-            let whole = sift_agg_scope_windows_whole_units(p);
+            let whole = sift_agg_scope_windows_whole_units(plan);
             ok = finalize_lookups(
                 plan.spec.nlookups,
                 !plan.leaf.is_null(),

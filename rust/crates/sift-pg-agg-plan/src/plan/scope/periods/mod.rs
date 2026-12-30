@@ -234,7 +234,7 @@ fn periods_ext(
                 out[1] = quals;
             }
             109 => {
-                out[0] = u64::from(compile_window_qual(a.cast(), u2p(b))?);
+                out[0] = u64::from(compile_window_qual(&mut *a.cast::<CScopePlan>(), u2p(b))?);
             }
             110 => {
                 let tt = c as u32;

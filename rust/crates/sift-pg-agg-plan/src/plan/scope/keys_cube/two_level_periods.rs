@@ -302,7 +302,7 @@ pub(super) unsafe fn compile_union_period_quals(
                 if mr.1 == 0 || tag(mr.0)? != ST_OPEXPR {
                     return Ok(false);
                 }
-                if !compile_window_qual(cand, addr_ptr(mr.0))? {
+                if !compile_window_qual(pl, addr_ptr(mr.0))? {
                     return Ok(false);
                 }
             }

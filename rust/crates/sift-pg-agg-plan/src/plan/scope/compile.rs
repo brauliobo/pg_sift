@@ -1,4 +1,4 @@
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice_mut;
 use crate::plan::abi::scope::{
     CScopeKeyGroup, CScopePlan, CScopeSpec, CSiftScopeOpsPrefix, SCOPE_GSET_BAND_ROLLUP,
     SCOPE_GSET_GRAND_TOTAL, pg_regrow_array, plain_agg_col,
@@ -46,6 +46,7 @@ use crate::plan::scope::plan_path::{
     measure_col, measure_of, member_var, plan_agg_prep, plan_fact_rinfo_clause, plan_inspect_qual,
     plan_out_walk_and_exprs,
 };
+use crate::plan::views::ScopePlanView;
 use core::ffi::c_int;
 use core::ptr;
 use sift_pg_agg_abi::acc::CSiftAggCall;
@@ -338,7 +339,7 @@ pub unsafe fn compile_fact_quals_rs(p: *mut CScopePlan) -> bool {
                         )
                         .unwrap_or(false)
                 } else {
-                    (is_op && compile_window_qual(p, clause)?)
+                    (is_op && compile_window_qual(plan, clause)?)
                         || { sift_agg_scope_compile_dim_qual(p, clause) }
                         || compile_member_cover(p, clause.cast())?
                         || crate::plan::pb::scope::scope_compile_bin_qual_rs(
@@ -412,7 +413,7 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
                 if key_var(p, g)? && !plan.spec.by_key {
                     plan.spec.by_key = true;
                     sift_rs_scope_plan_add_col(p, g, SCOPE_COL_KEY);
-                } else if month_group(p, g)? {
+                } else if month_group(plan, g)? {
                     sift_rs_scope_plan_add_col(p, g, SCOPE_COL_MONTH);
                 } else if !plan.spec.by_member
                     && member_var(p, g)?
@@ -424,11 +425,7 @@ unsafe fn compile_groups_rs(p: *mut CScopePlan) -> bool {
                     || sift_agg_scope_compile_dim_out_group(p, g)
                 {
                     let mut slot = plan.spec.ngroup_dims - 1;
-                    for (i, dg) in crate::plan::views::ScopePlanView::new(plan)
-                        .dim_groups()
-                        .iter()
-                        .enumerate()
-                    {
+                    for (i, dg) in ScopePlanView::new(plan).dim_groups().iter().enumerate() {
                         if expr_eq(g, dg.expr.cast())? {
                             slot = i as c_int;
                         }
@@ -576,11 +573,7 @@ unsafe fn compile_band_period_gsets(
     plan.spec.gset_flags = flags;
     Ok(true)
 }
-unsafe fn has_keys_col(plan: &CScopePlan) -> bool {
-    let cols = unsafe { opt_slice(plan.spec.col, plan.spec.ncols.max(0) as usize) };
-    cols.contains(&SCOPE_COL_KEYS)
-}
-unsafe fn simple_gset_shape_ok(plan: &CScopePlan) -> bool {
+fn simple_gset_shape_ok(plan: &CScopePlan, cols: &[i32]) -> bool {
     plan.spec.key_given
         && !plan.spec.key_array
         && !plan.spec.by_key
@@ -593,16 +586,16 @@ unsafe fn simple_gset_shape_ok(plan: &CScopePlan) -> bool {
         && plan.spec.nkey_rel_groups == 0
         && plan.leaf.is_null()
         && !plan.spec.has_member_subset
-        && !unsafe { has_keys_col(plan) }
+        && !cols.contains(&SCOPE_COL_KEYS)
 }
-unsafe fn finalize_bin_bands_rs(p: *mut CScopePlan) -> bool {
-    let plan = unsafe { &mut *p };
+unsafe fn finalize_bin_bands_rs(plan: &mut CScopePlan) -> bool {
     if plan.spec.nbin_bands == 0 || !plan.has_distinct_agg {
-        return crate::plan::pb::scope::scope_finalize_bin_bands_rs(p.cast()).unwrap_or(false);
+        return crate::plan::pb::scope::scope_finalize_bin_bands_rs(ptr::from_mut(plan).cast())
+            .unwrap_or(false);
     }
     if !plan.layout.has_entity_month
         || !plan.layout.has_dsets
-        || !unsafe { simple_gset_shape_ok(plan) }
+        || !simple_gset_shape_ok(plan, ScopePlanView::new(plan).spec().cols())
     {
         return false;
     }
@@ -616,7 +609,7 @@ unsafe fn finalize_bin_bands_rs(p: *mut CScopePlan) -> bool {
             *m &= qm;
         }
     }
-    let aggs = unsafe { opt_slice(plan.spec.agg, plan.spec.naggs.max(0) as usize) };
+    let aggs = ScopePlanView::new(plan).aggs();
     for a in aggs {
         match a.kind {
             SAGG_COUNT_STAR if a.fclause <= 64 => {}
@@ -627,11 +620,11 @@ unsafe fn finalize_bin_bands_rs(p: *mut CScopePlan) -> bool {
     }
     true
 }
-unsafe fn gset_flags_ok(plan: &CScopePlan) -> bool {
+fn gset_flags_ok(plan: &CScopePlan, cols: &[i32], aggs: &[CSiftAggCall]) -> bool {
     if plan.spec.gset_flags == 0 {
         return true;
     }
-    if !unsafe { simple_gset_shape_ok(plan) } {
+    if !simple_gset_shape_ok(plan, cols) {
         return false;
     }
     if (plan.spec.gset_flags & SCOPE_GSET_GRAND_TOTAL) != 0
@@ -641,7 +634,6 @@ unsafe fn gset_flags_ok(plan: &CScopePlan) -> bool {
         if !plan.layout.has_dsets {
             return false;
         }
-        let aggs = unsafe { opt_slice(plan.spec.agg, plan.spec.naggs.max(0) as usize) };
         if aggs
             .iter()
             .any(|a| a.kind == SAGG_COUNT_DISTINCT && a.fclause != 0)
@@ -682,8 +674,11 @@ pub unsafe fn compile_target_rs(
                 && (!plan.spec.map_each || sift_agg_scope_map_each_finalize(p))
                 && (!plan.spec.list_cube || list_cube_finalize(p)?)
                 && sift_agg_scope_finalize_lookups(p)
-                && finalize_bin_bands_rs(p)
-                && gset_flags_ok(plan)
+                && finalize_bin_bands_rs(plan)
+                && {
+                    let view = ScopePlanView::new(plan);
+                    gset_flags_ok(plan, view.spec().cols(), view.aggs())
+                }
                 && key_count_ok(p, 1)?
                 && sift_rs_scope_plan_validate_target_plan(p);
             if !step_ok {

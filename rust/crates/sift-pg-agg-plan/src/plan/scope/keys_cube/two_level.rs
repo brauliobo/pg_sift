@@ -383,7 +383,7 @@ unsafe fn compile_inner_spec(
             if union_period_col(union_period_relid, ptr_addr(expr), union_period_atts)? != 0 {
                 continue;
             }
-            if month_group(p, expr)? {
+            if month_group(pl, expr)? {
                 continue;
             }
             let (t, bare) = strip_relabel(ptr_addr(expr))?;
@@ -446,7 +446,7 @@ unsafe fn compile_inner_spec(
                     continue;
                 }
             }
-            if month_group(p, addr_ptr(e))? {
+            if month_group(pl, addr_ptr(e))? {
                 cols_out[resno - 1] = InnerCol::Month;
                 continue;
             }

@@ -185,13 +185,9 @@ pub unsafe fn reset_plan_spec(p: *mut CScopePlan, ord: c_int) {
         plan.has_distinct_agg = false;
     }
 }
-fn extract_agg_target_vecs(plan: &CScopePlan) -> (u8, Vec<u32>, Vec<i32>, Vec<i32>) {
-    let grain = if plan.spec.by_month {
-        expr_grain(plan.month_expr.cast_const().cast()).unwrap_or(0) as u8
-    } else {
-        0
-    };
-    let aggs = unsafe { opt_slice(plan.spec.agg, plan.spec.naggs.max(0) as usize) };
+fn extract_agg_target_vecs(
+    aggs: &[sift_pg_agg_abi::acc::CSiftAggCall],
+) -> (Vec<u32>, Vec<i32>, Vec<i32>) {
     let (mut kinds, mut fclauses, mut attnos) = (
         Vec::with_capacity(aggs.len()),
         Vec::with_capacity(aggs.len()),
@@ -202,7 +198,7 @@ fn extract_agg_target_vecs(plan: &CScopePlan) -> (u8, Vec<u32>, Vec<i32>, Vec<i3
         fclauses.push(a.fclause);
         attnos.push(a.arg.attno);
     }
-    (grain, kinds, fclauses, attnos)
+    (kinds, fclauses, attnos)
 }
 pub unsafe fn sift_rs_scope_plan_validate_target_plan(p: *mut CScopePlan) -> bool {
     let mut ok = false;
@@ -210,7 +206,13 @@ pub unsafe fn sift_rs_scope_plan_validate_target_plan(p: *mut CScopePlan) -> boo
         let Some(plan) = (unsafe { p.as_mut() }) else {
             return Ok(());
         };
-        let (grain, kinds, fclauses, attnos) = extract_agg_target_vecs(plan);
+        let grain = if plan.spec.by_month {
+            unsafe { expr_grain(plan.month_expr.cast()) }.unwrap_or(0) as u8
+        } else {
+            0
+        };
+        let (kinds, fclauses, attnos) =
+            extract_agg_target_vecs(crate::plan::views::ScopePlanView::new(plan).aggs());
         if let Some(new_dm) = validate_summary_target(
             plan.spec.grouped_const,
             plan.spec.key_given,

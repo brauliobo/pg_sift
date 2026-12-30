@@ -190,7 +190,7 @@ pub unsafe fn sift_agg_scope_map_each_finalize(p: *mut CScopePlan) -> bool {
                     });
                 }
             }
-            let whole = sift_agg_scope_windows_whole_units(p);
+            let whole = sift_agg_scope_windows_whole_units(plan);
             if let Some(need_id) = finalize_map_each(
                 plan.spec.naggs,
                 plan.has_map_distinct_ent,
