@@ -76,13 +76,13 @@ typedef struct SiftTournOps
 	void		(*frontier_next) (void *src, SiftTournament *t, const SiftTopNSchedTok *tok);
 	void		(*scan) (void *src, SiftTournament *t, const SiftTopNSchedTok *tok);
 } SiftTournOps;
-#define sift_tourn_free ((void (*)(SiftTournament *t)) sift_vtbl_agg_exec_host_pg[193])
+#define sift_tourn_free ((void (*)(SiftTournament *t)) sift_vtbl_agg_exec_host_pg[192])
 extern void sift_tourn_page_frontier(SiftTournament *t, uint32 capacity);
-#define sift_tourn_push ((bool (*)(SiftTournament *t, SiftTournKind kind, uint32 part_slot, uint32 local_g, uint32 part_idx, const SiftTournBound *k0, const SiftTournBound *k1)) sift_vtbl_agg_exec_host_pg[197])
-#define sift_tourn_offer ((bool (*)(SiftTournament *t, const SiftTopNWinRow *row)) sift_vtbl_agg_exec_host_pg[195])
+#define sift_tourn_push ((bool (*)(SiftTournament *t, SiftTournKind kind, uint32 part_slot, uint32 local_g, uint32 part_idx, const SiftTournBound *k0, const SiftTournBound *k1)) sift_vtbl_agg_exec_host_pg[196])
+#define sift_tourn_offer ((bool (*)(SiftTournament *t, const SiftTopNWinRow *row)) sift_vtbl_agg_exec_host_pg[194])
 extern void sift_tourn_run(SiftTournament *t, const SiftTournOps *ops, void *src);
-#define sift_tourn_finish ((void (*)(SiftTournament *t)) sift_vtbl_agg_exec_host_pg[192])
-#define sift_tourn_next ((bool (*)(SiftTournament *t, SiftTopNWinRow *row)) sift_vtbl_agg_exec_host_pg[194])
+#define sift_tourn_finish ((void (*)(SiftTournament *t)) sift_vtbl_agg_exec_host_pg[191])
+#define sift_tourn_next ((bool (*)(SiftTournament *t, SiftTopNWinRow *row)) sift_vtbl_agg_exec_host_pg[193])
 typedef struct SiftAggTopNSpec
 {
 	Oid			indexoid;		/* the index, or the sift_table when is_table */
@@ -162,7 +162,7 @@ extern bool sift_agg_row_batch_next(SiftAggRowBatch *b, SiftAggRows *rows, const
 typedef struct TwoHash TwoHash;
 typedef void (*SiftTwoPairFn) (void *arg, TupleTableSlot *cell, TupleTableSlot *spine);
 extern void sift_two_hash_join_spilled(TwoHash *h, TupleDesc cell_desc, SiftTwoPairFn emit, void *arg);
-#define sift_two_hash_probe ((void (*)(TwoHash *h, TupleTableSlot *cell)) sift_vtbl_agg_exec_host_pg[209])
+#define sift_two_hash_probe ((void (*)(TwoHash *h, TupleTableSlot *cell)) sift_vtbl_agg_exec_host_pg[208])
 extern TupleTableSlot *sift_two_hash_next(TwoHash *h);
 typedef enum TwoDimKind
 {
@@ -188,8 +188,8 @@ extern TwoFold *sift_two_stream_cov(const SiftAggSpec *spec, List *inputs, List 
                                    ExprContext *fold_cx, ExprContext *hash_cx, MemoryContext cx, TupleDesc desc, struct TwoHash *shared_hash,
                                    TwoFold *existing_fold, const struct SiftTwoCoverage *cov, int *streamed);
 extern bool sift_two_fold_arm_projection_raises(PlanState *arm);
-#define sift_two_fold_outer_spec ((SiftAggSpec * (*)(const SiftAggSpec *spec, const struct SiftTwoExtPlan *plan, bool left_spine, MemoryContext cx)) sift_vtbl_agg_exec_host_pg[207])
-#define sift_two_fold_new ((TwoFold * (*)(const SiftAggSpec *spec, List *inputs, ExprContext *econtext, MemoryContext cx, TupleDesc desc)) sift_vtbl_agg_exec_host_pg[206])
+#define sift_two_fold_outer_spec ((SiftAggSpec * (*)(const SiftAggSpec *spec, const struct SiftTwoExtPlan *plan, bool left_spine, MemoryContext cx)) sift_vtbl_agg_exec_host_pg[206])
+#define sift_two_fold_new ((TwoFold * (*)(const SiftAggSpec *spec, List *inputs, ExprContext *econtext, MemoryContext cx, TupleDesc desc)) sift_vtbl_agg_exec_host_pg[205])
 extern SiftAggGroup *sift_two_fold_group(TwoFold *f);
 extern void sift_two_fold_add_dist_pieces(TwoFold *f, uint64 rewrite_ids);
 typedef struct TwoState
@@ -238,9 +238,9 @@ typedef struct TwoState
 	bool		ran;
 	const char *fallback_reason;
 } TwoState;
-#define sift_two_bind_plan_hash ((void (*)(const TwoState *st, int a, TwoHash *hash, struct SiftTwoExtPlan *plan)) sift_vtbl_agg_exec_host_pg[201])
+#define sift_two_bind_plan_hash ((void (*)(const TwoState *st, int a, TwoHash *hash, struct SiftTwoExtPlan *plan)) sift_vtbl_agg_exec_host_pg[200])
 struct SiftAggState;
-#define sift_two_arm_star_open ((bool (*)(struct SiftAggState *ist, const struct SiftTwoExtPlan *plan)) sift_vtbl_agg_exec_host_pg[200])
+#define sift_two_arm_star_open ((bool (*)(struct SiftAggState *ist, const struct SiftTwoExtPlan *plan)) sift_vtbl_agg_exec_host_pg[199])
 extern TwoFold *sift_two_open_fold(TwoState *st);
 typedef struct TwoArm
 {

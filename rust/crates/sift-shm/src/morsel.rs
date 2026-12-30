@@ -110,11 +110,7 @@ impl MorselLanePlan {
                 self.ends[l] = (u64::from(self.total) * ((l + 1) as u64) / (self.n_lanes as u64)) as u32;
             }
         } else {
-            while self.next_lane < self.n_lanes {
-                self.ends[self.next_lane - 1] = self.total;
-                self.next_lane += 1;
-            }
-            self.ends[self.n_lanes - 1] = self.total;
+            self.ends[self.next_lane - 1..self.n_lanes].fill(self.total);
         }
         &self.ends[..self.n_lanes]
     }
@@ -314,18 +310,18 @@ impl<'a> MorselQueue<'a> {
         let lane = &self.head.lanes[lane as usize];
         let end = lane.end.load(Ordering::Relaxed);
         let mut cur = lane.cursor.load(Ordering::Acquire);
-        while cur < end {
+        loop {
+            if cur >= end {
+                return None;
+            }
             let part = self.part_of(cur);
             let n = morsel_run(end - cur, sharers).min(self.start_of(part + 1) - cur);
+            let first = cur - self.start_of(part);
             match lane.cursor.compare_exchange_weak(cur, cur + n, Ordering::AcqRel, Ordering::Acquire) {
-                Ok(_) => {
-                    let first = cur - self.start_of(part);
-                    return Some(Morsel { part, first, n, stolen });
-                }
+                Ok(_) => return Some(Morsel { part, first, n, stolen }),
                 Err(actual) => cur = actual,
             }
         }
-        None
     }
 
     #[inline]

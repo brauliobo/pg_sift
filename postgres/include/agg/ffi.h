@@ -449,7 +449,7 @@ extern void sift_agg_test_item_gate(void);
 #endif
 #define SIFT_GATHER_NONE	UINT32_MAX
 #define sift_gather_width ((size_t (*)(SiftVecType t)) sift_vtbl_agg_exec_host_pg[108])
-#define sift_vec_gather ((void (*)(SiftVec *out, uint64 *out_valid, void *out_data, const SiftVec *src, const uint32 *idx, uint32 n)) sift_vtbl_agg_exec_host_pg[212])
+#define sift_vec_gather ((void (*)(SiftVec *out, uint64 *out_valid, void *out_data, const SiftVec *src, const uint32 *idx, uint32 n)) sift_vtbl_agg_exec_host_pg[211])
 static inline Node *
 sift_cscan_create_state(Size size, const CustomExecMethods *methods, const CustomScan *cscan, const TupleTableSlotOps *slot_ops)
 {

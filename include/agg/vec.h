@@ -499,10 +499,10 @@ typedef struct SiftVexprOut
 	const uint64 *true_bits;
 	const uint64 *known_bits;
 } SiftVexprOut;
-#define sift_vexpr_compile ((bool (*)(const SiftVexprNode *root, SiftVexprProg *out)) sift_vtbl_agg_exec_host_pg[213])
-#define sift_vexpr_ctx_new ((SiftVexprCtx * (*)(MemoryContext cxt)) sift_vtbl_agg_exec_host_pg[215])
-#define sift_vexpr_ctx_free ((void (*)(SiftVexprCtx *ctx)) sift_vtbl_agg_exec_host_pg[214])
-#define sift_vexpr_eval ((void (*)(SiftVexprCtx *ctx, const SiftVexprProg *prog, const SiftVexprIn *in, const uint64 *active, uint16 n, SiftVexprOut *out)) sift_vtbl_agg_exec_host_pg[216])
+#define sift_vexpr_compile ((bool (*)(const SiftVexprNode *root, SiftVexprProg *out)) sift_vtbl_agg_exec_host_pg[212])
+#define sift_vexpr_ctx_new ((SiftVexprCtx * (*)(MemoryContext cxt)) sift_vtbl_agg_exec_host_pg[214])
+#define sift_vexpr_ctx_free ((void (*)(SiftVexprCtx *ctx)) sift_vtbl_agg_exec_host_pg[213])
+#define sift_vexpr_eval ((void (*)(SiftVexprCtx *ctx, const SiftVexprProg *prog, const SiftVexprIn *in, const uint64 *active, uint16 n, SiftVexprOut *out)) sift_vtbl_agg_exec_host_pg[215])
 extern uint16 sift_vexpr_filter(SiftVexprCtx *ctx, const SiftVexprProg *prog, const SiftVexprIn *in, uint64 *active, uint16 n);
 static inline SiftStrView
 sift_vstr_make(const char *p, uint32 len)

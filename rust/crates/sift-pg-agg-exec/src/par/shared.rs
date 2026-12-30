@@ -10,6 +10,7 @@ use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::handles::{Barrier, FileSet};
 use sift_agg_exec::par::chunk_pool::{ChunkPool, NO_CHUNK, head_chunk, head_word, reserve};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::runtime::shm_morsel::morsel_queue;
 use sift_shm::morsel::{MorselHead, MorselQueue};
 
@@ -86,7 +87,7 @@ impl<'a> ParHdr<'a> {
     }
     #[inline]
     pub fn dist_totals(self) -> &'a [DistTotal] {
-        unsafe { core::slice::from_raw_parts(self.area(self.dist_off), self.n_dist as usize) }
+        unsafe { opt_slice(self.area(self.dist_off), self.n_dist as usize) }
     }
     #[inline]
     pub fn plain_slot(self, pid: u32) -> *mut u8 {
@@ -167,7 +168,7 @@ impl<'a> Chunk<'a> {
     /// Every writer of the exchange has finished: the participants passed the scan barrier.
     pub unsafe fn committed(self) -> &'a [u8] {
         let len = self.hdr.committed.load(Ordering::Acquire) as usize;
-        unsafe { core::slice::from_raw_parts(self.payload, len) }
+        unsafe { opt_slice(self.payload, len) }
     }
 }
 

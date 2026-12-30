@@ -11,7 +11,7 @@ pub unsafe fn morsel_queue_sized<'a>(head: *const MorselHead, n_parts: u32) -> M
     unsafe {
         let starts = head.add(1).cast::<AtomicU32>();
         let len = (n_parts as usize) + 1;
-        MorselQueue::new(&*head, core::slice::from_raw_parts(starts, len))
+        MorselQueue::new(&*head, sift_pg_base::guard::opt_slice(starts, len))
     }
 }
 
