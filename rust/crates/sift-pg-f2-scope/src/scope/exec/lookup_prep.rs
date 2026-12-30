@@ -41,6 +41,7 @@ pub(crate) struct LookupTable {
     pub(crate) key_coll: [Oid; SCOPE_LOOKUP_MAX_KEYS],
     pub(crate) cap: usize,
     pub(crate) nrows: usize,
+    pub(crate) has_dups: bool,
     pub(crate) used: Vec<u8>,
     pub(crate) ikeys: Vec<i64>,
     pub(crate) tkeys: Vec<Datum>,
@@ -190,11 +191,15 @@ fn table_insert(
         tbl.cap = new_cap;
         *used_bytes = *used_bytes + new_bytes - old_bytes;
     }
+    let allow_dups = nk == 1 && tbl.key_kind[0] == SCOPE_LKEY_MEMBER;
     let mask = tbl.cap - 1;
     let mut h = (table_tuple_hash(pg_ctx, tbl, ik, tk)? as usize) & mask;
     while tbl.used[h] != 0 {
-        if table_tuple_eq(pg_ctx, tbl, h, ik, tk)? {
-            return Ok(false);
+        if (!allow_dups || !tbl.has_dups) && table_tuple_eq(pg_ctx, tbl, h, ik, tk)? {
+            if !allow_dups {
+                return Ok(false);
+            }
+            tbl.has_dups = true;
         }
         h = (h + 1) & mask;
     }
@@ -285,6 +290,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
                 key_coll: spec.key_coll,
                 cap,
                 nrows: 0,
+                has_dups: false,
                 used: vec![0u8; cap],
                 ikeys: vec![0i64; cap * nk],
                 tkeys: vec![0usize; cap * nk],

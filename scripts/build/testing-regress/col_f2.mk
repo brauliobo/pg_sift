@@ -392,6 +392,7 @@ TESTING_REGRESS += col/f2/scope_summary_partial_dim_stored
 TESTING_REGRESS += col/f2/scope_summary_post_oj_lookup_filter
 TESTING_REGRESS += col/f2/scope_summary_r_last10_unlock
 TESTING_REGRESS += col/f2/scope_summary_shifted_month_map
+TESTING_REGRESS += col/f2/scope_summary_stored_no_join_fb
 TESTING_REGRESS += col/f2/scope_tail_root_below_cut
 TESTING_REGRESS += col/f2/scope_text_codes_lagged
 TESTING_REGRESS += col/f2/scope_topk_multiblock_refresh

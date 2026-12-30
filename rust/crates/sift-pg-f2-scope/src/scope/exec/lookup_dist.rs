@@ -26,9 +26,8 @@ use sift_f2_agg::scope::merge_lookup::{
     mix_hash_component,
 };
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
-fn probe_lookup_table(
-    ls: &LookupState,
-    k: usize,
+fn extract_lookup_keys(
+    tbl: &crate::f2::scope::exec::lookup_prep::LookupTable,
     lk: &LookupJoinSpec,
     sc: *const HostScope,
     dim_keys: *const i64,
@@ -36,9 +35,9 @@ fn probe_lookup_table(
     member_id: i64,
     map_key: Datum,
     inexact: &mut bool,
-) -> Result<Option<usize>, sift_host::SiftError> {
+) -> Result<Option<([i64; SCOPE_LOOKUP_MAX_KEYS], [usize; SCOPE_LOOKUP_MAX_KEYS])>, sift_host::SiftError>
+{
     unsafe {
-        let tbl = &ls.tables[k];
         let mut ik = [0i64; SCOPE_LOOKUP_MAX_KEYS];
         let mut tk = [0usize; SCOPE_LOOKUP_MAX_KEYS];
         for j in 0..tbl.nkeys {
@@ -70,16 +69,95 @@ fn probe_lookup_table(
                 }
             }
         }
-        let mask = tbl.cap - 1;
-        let mut h = (table_tuple_hash(ls.pg_ctx, tbl, &ik, &tk)? as usize) & mask;
-        while tbl.used[h] != 0 {
-            if table_tuple_eq(ls.pg_ctx, tbl, h, &ik, &tk)? {
-                return Ok(Some(h));
-            }
-            h = (h + 1) & mask;
-        }
-        Ok(None)
+        Ok(Some((ik, tk)))
     }
+}
+fn probe_lookup_table(
+    ls: &LookupState,
+    k: usize,
+    lk: &LookupJoinSpec,
+    sc: *const HostScope,
+    dim_keys: *const i64,
+    dim_slot: *const i32,
+    member_id: i64,
+    map_key: Datum,
+    inexact: &mut bool,
+) -> Result<Option<usize>, sift_host::SiftError> {
+    let tbl = &ls.tables[k];
+    let Some((ik, tk)) =
+        extract_lookup_keys(tbl, lk, sc, dim_keys, dim_slot, member_id, map_key, inexact)?
+    else {
+        return Ok(None);
+    };
+    let mask = tbl.cap - 1;
+    let mut h = (table_tuple_hash(ls.pg_ctx, tbl, &ik, &tk)? as usize) & mask;
+    while tbl.used[h] != 0 {
+        if table_tuple_eq(ls.pg_ctx, tbl, h, &ik, &tk)? {
+            return Ok(Some(h));
+        }
+        h = (h + 1) & mask;
+    }
+    Ok(None)
+}
+fn probe_lookup_table_all(
+    ls: &LookupState,
+    k: usize,
+    lk: &LookupJoinSpec,
+    sc: *const HostScope,
+    dim_keys: *const i64,
+    dim_slot: *const i32,
+    member_id: i64,
+    map_key: Datum,
+    out: &mut Vec<usize>,
+    inexact: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    let tbl = &ls.tables[k];
+    let Some((ik, tk)) =
+        extract_lookup_keys(tbl, lk, sc, dim_keys, dim_slot, member_id, map_key, inexact)?
+    else {
+        return Ok(());
+    };
+    let mask = tbl.cap - 1;
+    let mut h = (table_tuple_hash(ls.pg_ctx, tbl, &ik, &tk)? as usize) & mask;
+    while tbl.used[h] != 0 {
+        if table_tuple_eq(ls.pg_ctx, tbl, h, &ik, &tk)? {
+            out.push(h);
+            if !tbl.has_dups {
+                break;
+            }
+        }
+        h = (h + 1) & mask;
+    }
+    Ok(())
+}
+fn fill_lookup_groups(
+    ls: &LookupState,
+    slots: &[Option<usize>; 16],
+    map_slot: i32,
+    lvals: &mut [Datum],
+    lnulls: &mut [bool],
+) -> bool {
+    for (s, lg) in ls.group_specs.iter().enumerate() {
+        let k = lg.lookup as usize;
+        if let Some(slot) = slots[k] {
+            let idx = slot * ls.tables[k].nout + (lg.attr as usize);
+            lvals[s] = ls.tables[k].vals[idx];
+            lnulls[s] = ls.tables[k].nulls[idx];
+        } else if lg.has_map_key && map_slot >= 0 && !ls.map_null_vals[s].is_empty() {
+            lvals[s] = ls.map_null_vals[s][map_slot as usize];
+            lnulls[s] = ls.map_null_nulls[s][map_slot as usize];
+        } else {
+            lvals[s] = ls.group_null_val[s];
+            lnulls[s] = ls.group_null_isnull[s];
+        }
+        if lg.typid == BOOLOID
+            && lg.coll == LOOKUP_FILTER_COLL_TAG
+            && (lnulls[s] || lvals[s] == 0)
+        {
+            return false;
+        }
+    }
+    true
 }
 pub(crate) fn resolve_all_lookups(
     ls: &LookupState,
@@ -112,27 +190,81 @@ pub(crate) fn resolve_all_lookups(
         }
         slots[k] = hit;
     }
-    for (s, lg) in ls.group_specs.iter().enumerate() {
-        let k = lg.lookup as usize;
-        if let Some(slot) = slots[k] {
-            let idx = slot * ls.tables[k].nout + (lg.attr as usize);
-            lvals[s] = ls.tables[k].vals[idx];
-            lnulls[s] = ls.tables[k].nulls[idx];
-        } else if lg.has_map_key && map_slot >= 0 && !ls.map_null_vals[s].is_empty() {
-            lvals[s] = ls.map_null_vals[s][map_slot as usize];
-            lnulls[s] = ls.map_null_nulls[s][map_slot as usize];
-        } else {
-            lvals[s] = ls.group_null_val[s];
-            lnulls[s] = ls.group_null_isnull[s];
+    Ok(fill_lookup_groups(ls, &slots, map_slot, lvals, lnulls))
+}
+pub(crate) fn for_each_lookup_match<F>(
+    ls: &LookupState,
+    lookup_specs: &[LookupJoinSpec],
+    sc: *const HostScope,
+    dim_keys: *const i64,
+    dim_slot: *const i32,
+    member_id: i64,
+    map_slot: i32,
+    lvals: &mut [Datum],
+    lnulls: &mut [bool],
+    inexact: &mut bool,
+    mut on_match: F,
+) -> Result<(), sift_host::SiftError>
+where
+    F: FnMut(&[Datum], &[bool], &mut bool) -> Result<(), sift_host::SiftError>,
+{
+    if lookup_specs.len() > 16 {
+        *inexact = true;
+        return Ok(());
+    }
+    let any_dups = (0..lookup_specs.len()).any(|k| ls.tables[k].has_dups);
+    if !any_dups {
+        if resolve_all_lookups(
+            ls, lookup_specs, sc, dim_keys, dim_slot, member_id, map_slot, lvals, lnulls, inexact,
+        )? {
+            on_match(lvals, lnulls, inexact)?;
         }
-        if lg.typid == BOOLOID
-            && lg.coll == LOOKUP_FILTER_COLL_TAG
-            && (lnulls[s] || lvals[s] == 0)
-        {
-            return Ok(false);
+        return Ok(());
+    }
+    let map_key = if map_slot >= 0 {
+        ls.map_key_datums[map_slot as usize]
+    } else {
+        0
+    };
+    let n = lookup_specs.len();
+    let mut matches: Vec<Vec<usize>> = Vec::with_capacity(n);
+    for (k, lk) in lookup_specs.iter().enumerate() {
+        let mut hits = Vec::new();
+        probe_lookup_table_all(
+            ls, k, lk, sc, dim_keys, dim_slot, member_id, map_key, &mut hits, inexact,
+        )?;
+        if *inexact || (hits.is_empty() && !lk.left) {
+            return Ok(());
+        }
+        matches.push(hits);
+    }
+    let mut cursor = [0usize; 16];
+    let mut slots = [None::<usize>; 16];
+    loop {
+        for k in 0..n {
+            slots[k] = matches[k].get(cursor[k]).copied();
+        }
+        if fill_lookup_groups(ls, &slots, map_slot, lvals, lnulls) {
+            on_match(lvals, lnulls, inexact)?;
+            if *inexact {
+                return Ok(());
+            }
+        }
+        let mut carry = true;
+        for k in (0..n).rev() {
+            let len = matches[k].len().max(1);
+            if cursor[k] + 1 < len {
+                cursor[k] += 1;
+                carry = false;
+                break;
+            }
+            cursor[k] = 0;
+        }
+        if carry {
+            break;
         }
     }
-    Ok(true)
+    Ok(())
 }
 fn lookup_bucket_hash(
     info: &ScopeSpecInfo,
@@ -530,6 +662,20 @@ impl LookupAccum {
                 *inexact = true;
                 return Ok(false);
             };
+            if std::env::var_os("SIFT_TRACE_DIST").is_some() {
+                eprintln!(
+                    "SIFT_TRACE_DIST count_distinct: has_dim={} map_each={} ids_len={} mo_lo={} mo_hi={} nedges={} has_whole={} live={} buckets={}",
+                    info.has_dim_usage,
+                    info.map_each,
+                    prep.ids.as_slice().len(),
+                    prep.mo_lo,
+                    prep.mo_hi,
+                    prep.dp.nedges,
+                    prep.dp.has_whole,
+                    prep.has_live_changes,
+                    self.buckets.len()
+                );
+            }
             let mut dim_slot = [-1i32; SIFT_SCOPE_DIMS_CAP];
             if info.has_dim_usage {
                 let Some((_, _, slots, _)) =
@@ -564,6 +710,14 @@ impl LookupAccum {
                     let seq = (ei + 1) as i32;
                     if info.has_dim_usage {
                         let esd_ptr = sift_f2_scope_ent_dim_view(sp, ec);
+                        if std::env::var_os("SIFT_TRACE_DIST").is_some() && ei < 3 {
+                            eprintln!(
+                                "SIFT_TRACE_DIST cb ei={ei} rc={} esd_null={} ngroups={}",
+                                ec.row_count,
+                                esd_ptr.is_null(),
+                                if esd_ptr.is_null() { 0 } else { (*esd_ptr).ngroups }
+                            );
+                        }
                         if esd_ptr.is_null() {
                             *inexact = true;
                             return Ok(());

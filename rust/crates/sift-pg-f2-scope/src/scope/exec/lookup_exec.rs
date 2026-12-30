@@ -6,8 +6,8 @@ use crate::f2::scope::exec::dimension_filter::{
     sift_f2_scope_ext_cell_matches, sift_rs_scope_resolve_dim_out,
 };
 use crate::f2::scope::exec::lookup_dist::{
-    accumulate_cube_slot, accumulate_dim_member_dist, find_or_add_bucket, lookup_dim_slots_ok,
-    resolve_all_lookups,
+    accumulate_cube_slot, accumulate_dim_member_dist, find_or_add_bucket, for_each_lookup_match,
+    lookup_dim_slots_ok,
 };
 use crate::f2::scope::exec::lookup_prep::{
     LookupAccum, LookupBucket, LookupState, SIFT_SCOPE_LAYOUT_MEAS, pg_lookup_emit_bucket,
@@ -108,7 +108,7 @@ impl LookupAccum {
         }
         self.map_gen
     }
-    fn resolve_and_find_bucket(
+    fn for_each_bucket<F>(
         &mut self,
         info: &ScopeSpecInfo,
         ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
@@ -121,12 +121,19 @@ impl LookupAccum {
         mgrp: i32,
         bucket: i32,
         inexact: &mut bool,
-    ) -> Result<Option<usize>, sift_host::SiftError> {
+        mut on_bucket: F,
+    ) -> Result<(), sift_host::SiftError>
+    where
+        F: FnMut(&mut Self, usize, &mut bool) -> Result<(), sift_host::SiftError>,
+    {
+        let lookup_specs = core::mem::take(&mut self.lookup_specs);
+        let dvals = core::mem::take(&mut self.dvals);
+        let dnulls = core::mem::take(&mut self.dnulls);
         let mut lvals = core::mem::take(&mut self.lvals);
         let mut lnulls = core::mem::take(&mut self.lnulls);
-        let ok = resolve_all_lookups(
+        let res = for_each_lookup_match(
             ls,
-            &self.lookup_specs,
+            &lookup_specs,
             sc,
             keys,
             dim_slot,
@@ -135,25 +142,23 @@ impl LookupAccum {
             &mut lvals,
             &mut lnulls,
             inexact,
+            |lv, ln, inexact| {
+                let Some(b_idx) = find_or_add_bucket(
+                    info, ext, ls, self, mgrp, bucket, member_id, &dvals, &dnulls, lv, ln, true,
+                    inexact,
+                )?
+                else {
+                    return Ok(());
+                };
+                on_bucket(self, b_idx, inexact)
+            },
         );
-        self.lvals = lvals;
-        self.lnulls = lnulls;
-        if !ok? {
-            return Ok(None);
-        }
-        let dvals = core::mem::take(&mut self.dvals);
-        let dnulls = core::mem::take(&mut self.dnulls);
-        let lvals = core::mem::take(&mut self.lvals);
-        let lnulls = core::mem::take(&mut self.lnulls);
-        let b_res = find_or_add_bucket(
-            info, ext, ls, self, mgrp, bucket, member_id, &dvals, &dnulls, &lvals, &lnulls, true,
-            inexact,
-        );
+        self.lookup_specs = lookup_specs;
         self.dvals = dvals;
         self.dnulls = dnulls;
         self.lvals = lvals;
         self.lnulls = lnulls;
-        b_res
+        res
     }
     fn accum_dim_slot(
         &mut self,
@@ -179,7 +184,7 @@ impl LookupAccum {
         } else {
             0
         };
-        let Some(b_idx) = self.resolve_and_find_bucket(
+        self.for_each_bucket(
             info,
             ext,
             ls,
@@ -191,54 +196,53 @@ impl LookupAccum {
             mgrp,
             bucket,
             inexact,
-        )?
-        else {
-            return Ok(());
-        };
-        let b = &mut self.buckets[b_idx];
-        if info.map_distinct_id && map_slot >= 0 {
-            if b.map_gen == map_gen {
-                *inexact = true;
-                return Ok(());
-            }
-            b.map_gen = map_gen;
-        }
-        unsafe {
-            sift_f2_scope_map_dim_acc(
-                sp,
-                sc,
-                dx,
-                ext,
-                shape,
-                rv.keys,
-                dim_slot.as_ptr(),
-                rv.cnt,
-                rv.gm,
-                rv.ge,
-                rv.gb,
-                attno,
-                b.aggs.as_mut_ptr(),
-                &mut b.has_rows,
-                inexact,
-            );
-        }
-        if !*inexact && member_seq > 0 && self.has_dist {
-            accumulate_dim_member_dist(
-                sp,
-                &self.aggs_desc,
-                sc,
-                dx,
-                ext,
-                rv.keys,
-                dim_slot.as_ptr(),
-                rv.gm,
-                attno,
-                member_seq,
-                b,
-                inexact,
-            );
-        }
-        Ok(())
+            |acc, b_idx, inexact| {
+                let b = &mut acc.buckets[b_idx];
+                if info.map_distinct_id && map_slot >= 0 {
+                    if b.map_gen == map_gen {
+                        *inexact = true;
+                        return Ok(());
+                    }
+                    b.map_gen = map_gen;
+                }
+                unsafe {
+                    sift_f2_scope_map_dim_acc(
+                        sp,
+                        sc,
+                        dx,
+                        ext,
+                        shape,
+                        rv.keys,
+                        dim_slot.as_ptr(),
+                        rv.cnt,
+                        rv.gm,
+                        rv.ge,
+                        rv.gb,
+                        attno,
+                        b.aggs.as_mut_ptr(),
+                        &mut b.has_rows,
+                        inexact,
+                    );
+                }
+                if !*inexact && member_seq > 0 && acc.has_dist {
+                    accumulate_dim_member_dist(
+                        sp,
+                        &acc.aggs_desc,
+                        sc,
+                        dx,
+                        ext,
+                        rv.keys,
+                        dim_slot.as_ptr(),
+                        rv.gm,
+                        attno,
+                        member_seq,
+                        b,
+                        inexact,
+                    );
+                }
+                Ok(())
+            },
+        )
     }
     fn add_cube(
         &mut self,
@@ -374,7 +378,7 @@ impl LookupAccum {
                     if c.row_count <= lf.nnull {
                         continue;
                     }
-                    let Some(b_idx) = self.resolve_and_find_bucket(
+                    self.for_each_bucket(
                         info,
                         ext,
                         ls,
@@ -386,28 +390,33 @@ impl LookupAccum {
                         self.slot_grp[s],
                         bucket,
                         inexact,
-                    )?
-                    else {
-                        if *inexact {
-                            return Ok(());
-                        }
-                        continue;
-                    };
-                    let b = &mut self.buckets[b_idx];
-                    if info.map_distinct_id {
-                        if b.map_gen == mgen {
-                            *inexact = true;
-                            return Ok(());
-                        }
-                        b.map_gen = mgen;
-                    }
-                    accumulate_cube_slot(info, &self.aggs_desc, c, attno, member_seq, b, inexact);
+                        |acc, b_idx, inexact| {
+                            let b = &mut acc.buckets[b_idx];
+                            if info.map_distinct_id {
+                                if b.map_gen == mgen {
+                                    *inexact = true;
+                                    return Ok(());
+                                }
+                                b.map_gen = mgen;
+                            }
+                            accumulate_cube_slot(
+                                info,
+                                &acc.aggs_desc,
+                                c,
+                                attno,
+                                member_seq,
+                                b,
+                                inexact,
+                            );
+                            Ok(())
+                        },
+                    )?;
                     if *inexact {
                         return Ok(());
                     }
                 }
             } else if is_member {
-                let Some(b_idx) = self.resolve_and_find_bucket(
+                self.for_each_bucket(
                     info,
                     ext,
                     ls,
@@ -419,19 +428,19 @@ impl LookupAccum {
                     0,
                     bucket,
                     inexact,
-                )?
-                else {
-                    return Ok(());
-                };
-                accumulate_cube_slot(
-                    info,
-                    &self.aggs_desc,
-                    c,
-                    0,
-                    member_seq,
-                    &mut self.buckets[b_idx],
-                    inexact,
-                );
+                    |acc, b_idx, inexact| {
+                        accumulate_cube_slot(
+                            info,
+                            &acc.aggs_desc,
+                            c,
+                            0,
+                            member_seq,
+                            &mut acc.buckets[b_idx],
+                            inexact,
+                        );
+                        Ok(())
+                    },
+                )?;
             } else {
                 *inexact = true;
             }
