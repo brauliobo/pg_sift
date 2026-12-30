@@ -9,6 +9,7 @@
 #include "test/common/pgshim.h"
 
 extern void kt_cpu_init(void);
+extern void kt_cpu_level(SiftSimdLevel level);
 
 typedef pg_prng_state CcgRng;
 
@@ -192,19 +193,11 @@ digest(uint64 seed, int rounds)
 	return h;
 }
 
-/* The kernels of a level: the codec's table */
-static void
-set_level(SiftSimdLevel level)
-{
-	sift_cck = sift_cc_kernels_for(level);
-}
-
 /* sift._test_cc_equiv(seed int8, iters int4): chunk digests at every level the CPU supports that differ from the scalar level's */
 static uint64
 equiv(uint64 seed, int rounds)
 {
 	pg_prng_state rs;
-	const SiftCcKernels *saved = sift_cck;
 	uint64		mismatches = 0,
 				bad = 0;
 
@@ -221,18 +214,18 @@ equiv(uint64 seed, int rounds)
 
 			if (!policy_at(p, &pol))
 				continue;
-			set_level(SIFT_SIMD_SCALAR);
+			kt_cpu_level(SIFT_SIMD_SCALAR);
 			want = chunk_digest(&c, &pol, &bad);
 			for (int l = SIFT_SIMD_AVX2; l <= sift_cpu.detected; l++)
 			{
-				set_level((SiftSimdLevel) l);
+				kt_cpu_level((SiftSimdLevel) l);
 				mismatches += chunk_digest(&c, &pol, &bad) != want;
 			}
 		}
 		pfree(c.v);
 		pfree(c.nulls);
 	}
-	sift_cck = saved;
+	kt_cpu_level(sift_cpu.detected);
 	return mismatches + bad;
 }
 
@@ -331,10 +324,10 @@ check_same_blob(void)
 	initStringInfo(&out);
 	sift_cc_encode(&out, SIFT_CC_INT, keys, COUNT, NULL, &pol, NULL);
 	cc = sift_cc_open(CurrentMemoryContext, (const uint8 *) out.data, out.len, true);
-	set_level(SIFT_SIMD_SCALAR);
+	kt_cpu_level(SIFT_SIMD_SCALAR);
 	sift_cc_decode(cc, scalar);
 	sift_cc_filter(cc, 100, 900, a);
-	set_level(sift_cpu.detected);
+	kt_cpu_level(sift_cpu.detected);
 	sift_cc_decode(cc, vector);
 	sift_cc_filter(cc, 100, 900, b);
 	SIFT_CHECK(memcmp(scalar, vector, COUNT * sizeof(int64)) == 0);
@@ -343,120 +336,21 @@ check_same_blob(void)
 	pfree(out.data);
 }
 
-static void
-check_write_kernels(void)
-{
-	static const uint32 sizes[] = {0, 1, 2, 7, 8, 15, 16, 31, 32, 33, 63, 64, 65, 129, 1025};
-	const SiftCcKernels *sc = sift_cc_kernels_for(SIFT_SIMD_SCALAR);
-	pg_prng_state rs;
-
-	pg_prng_seed(&rs, 0x51F7141AULL);
-	for (int l = SIFT_SIMD_AVX2; l <= sift_cpu.detected; l++)
-	{
-		const SiftCcKernels *vk = sift_cc_kernels_for((SiftSimdLevel) l);
-
-		for (size_t si = 0; si < lengthof(sizes); si++)
-		{
-			uint32		n = sizes[si];
-			int64	   *v = palloc0((n + 8) * sizeof(int64));
-			uint32	   *s_u32 = palloc0((n + 64) * sizeof(uint32));
-			uint32	   *v_u32 = palloc0((n + 64) * sizeof(uint32));
-			double	   *d = palloc0((n + 8) * sizeof(double));
-			uint8	   *s_bss = palloc0((n + 1) * 8);
-			uint8	   *v_bss = palloc0((n + 1) * 8);
-			uint8	   *flags = palloc0(n + 64);
-			uint8	   *s_bm = palloc0((n + 7) / 8 + 8);
-			uint8	   *v_bm = palloc0((n + 7) / 8 + 8);
-			int64		smn, smx, sdmin, sdmax, vmn, vmx, vdmin, vdmax;
-			uint32		sruns, vruns;
-
-			for (uint32 i = 0; i < n; i++)
-			{
-				uint64		r = pg_prng_uint64(&rs);
-
-				v[i] = (int64) (r & 0xFFFFF) - 500000;
-				d[i] = (double) v[i] * 0.125 + (double) (r & 7) * 1e-6;
-				flags[i] = (r % 5 == 0) ? 0 : (uint8) (1 + (r & 0x7F));
-			}
-			sc->i64_stats_delta(v, n, &smn, &smx, &sdmin, &sdmax, &sruns);
-			vk->i64_stats_delta(v, n, &vmn, &vmx, &vdmin, &vdmax, &vruns);
-			SIFT_CHECK(smn == vmn && smx == vmx && sdmin == vdmin && sdmax == vdmax && sruns == vruns);
-
-			sc->sub_base_u32(v, n, smn, s_u32);
-			vk->sub_base_u32(v, n, smn, v_u32);
-			SIFT_CHECK(memcmp(s_u32, v_u32, n * sizeof(uint32)) == 0);
-
-			sc->delta_u32(v, n, sdmin, s_u32);
-			vk->delta_u32(v, n, sdmin, v_u32);
-			SIFT_CHECK(memcmp(s_u32, v_u32, n * sizeof(uint32)) == 0);
-
-			sc->bss_encode_f8(d, n, s_bss);
-			vk->bss_encode_f8(d, n, v_bss);
-			SIFT_CHECK(memcmp(s_bss, v_bss, (size_t) n * 8) == 0);
-			if (n > 0)
-			{
-				double	   *rt = palloc0((n + 8) * sizeof(double));
-
-				vk->bss_decode_f8(v_bss, n, 0, n, rt);
-				SIFT_CHECK(memcmp(d, rt, (size_t) n * sizeof(double)) == 0);
-				pfree(rt);
-			}
-
-			for (int inv = 0; inv < 2; inv++)
-			{
-				sc->bytes_to_bits(flags, n, inv != 0, s_bm);
-				vk->bytes_to_bits(flags, n, inv != 0, v_bm);
-				SIFT_CHECK(memcmp(s_bm, v_bm, (n + 7) / 8) == 0);
-			}
-			SIFT_CHECK(sc->count_nonzero_u8(flags, n) == vk->count_nonzero_u8(flags, n));
-
-			pfree(v);
-			pfree(s_u32);
-			pfree(v_u32);
-			pfree(d);
-			pfree(s_bss);
-			pfree(v_bss);
-			pfree(flags);
-			pfree(s_bm);
-			pfree(v_bm);
-		}
-		for (uint32 W = 0; W <= 32; W++)
-		{
-			uint32		rows = 35;
-			uint32		mask = W >= 32 ? ~0u : (1u << W) - 1;
-			uint32	   *src = palloc0(rows * 32 * sizeof(uint32));
-			uint32		words = (32 * W + 32 * ((3 * W + 31) / 32));
-			uint32	   *sp = palloc0((words + 32) * sizeof(uint32));
-			uint32	   *vp = palloc0((words + 32) * sizeof(uint32));
-
-			for (uint32 i = 0; i < rows * 32; i++)
-				src[i] = pg_prng_uint32(&rs) & mask;
-			sc->pack32(src, W, rows, sp);
-			vk->pack32(src, W, rows, vp);
-			SIFT_CHECK(memcmp(sp, vp, words * sizeof(uint32)) == 0);
-			pfree(src);
-			pfree(sp);
-			pfree(vp);
-		}
-	}
-}
-
 int
 main(void)
 {
 	uint64		scalar;
 
 	kt_cpu_init();
-	set_level(SIFT_SIMD_SCALAR);
+	kt_cpu_level(SIFT_SIMD_SCALAR);
 	scalar = digest(7, 40);
 	for (int l = SIFT_SIMD_AVX2; l <= SIFT_SIMD_TOP; l++)
 	{
-		set_level((SiftSimdLevel) Min(l, sift_cpu.detected));
+		kt_cpu_level((SiftSimdLevel) Min(l, sift_cpu.detected));
 		SIFT_CHECK(digest(7, 40) == scalar);
 	}
-	set_level(sift_cpu.detected);
+	kt_cpu_level(sift_cpu.detected);
 	SIFT_CHECK(equiv(11, 40) == 0);
-	check_write_kernels();
 	check_same_blob();
 	check_damaged();
 	return 0;

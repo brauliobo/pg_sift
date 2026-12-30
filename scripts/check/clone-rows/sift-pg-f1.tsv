@@ -235,7 +235,6 @@
 19	fn	sift_cchunk_tag_bits
 3	fn	sift_col_bit_test
 11	fn	sift_col_dv_settled
-8	fn	sift_col_kernels_for
 10	fn	sift_col_log_header
 14	fn	sift_col_net_write
 8	fn	sift_col_open_index

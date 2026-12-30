@@ -522,9 +522,6 @@ queries! {
     meta_floor_get = sift_pg_f1_meta_floor_get(ptr: *mut c_void, meta: *const SiftMetaPageData, scope: i64) -> (out_result: *mut c_void);
     meta_floor_set = sift_pg_f1_meta_floor_set(meta: *mut SiftMetaPageData, scope: i64, stamp: *const c_void) -> ();
     conn_fill_begin_rs = sift_pg_f1_conn_fill_begin_rs(ptr: *mut c_void) -> (out_result: u64, out_ptr: *mut SiftColFill);
-    zone_range = sift_pg_f1_zone_range(mn: *const i64, mx: *const i64, value: u64, lo: i64, hi: i64, ptr: *mut u64) -> ();
-    zone_notnull = sift_pg_f1_zone_notnull(nnull: *const u32, nvals: *const u32, value: u64, keep: *mut u64) -> ();
-    zone_set = sift_pg_f1_zone_set(set: *const c_void, value: u64, fold: *const u64, keep: *mut u64) -> ();
     rd_locator = sift_pg_f1_rd_locator(seg: *const SiftColSegment) -> (out_result: u64, out_value: u64);
     unit = sift_pg_f1_unit(ptr: *const SiftColSegment, value: u64) -> (out_result: *mut u64);
     fill_u = sift_pg_f1_fill_u(ptr: *mut SiftCUnitView, seg: *mut c_void, value: u64) -> ();
@@ -567,9 +564,6 @@ queries! {
     base = sift_pg_f1_base(ptr: *mut SiftF1Src) -> ();
     store_ops_register = sift_pg_f1_store_ops_register() -> ();
     col_jitter = sift_pg_f1_col_jitter() -> ();
-    bits_count = sift_pg_f1_bits_count(bits: *const u64, nw: u64) -> (out_result: u64);
-    bits_to_idx = sift_pg_f1_bits_to_idx(bits: *const u64, nw: u64, base: u64, idx: *mut u32) -> (out_result: u64);
-    bits_to_flags = sift_pg_f1_bits_to_flags(nulls: *const u64, value: u64, dst: *mut u8) -> ();
     reader_rd_locator = sift_pg_f1_reader_rd_locator(loc: *mut c_void, src: *const crate::abi::src::SiftColSourceC) -> (out_result: u64, out_loc: *mut CRelFileLocator);
     reader_parent = sift_pg_f1_reader_parent(cx: *mut HostMemCtx) -> (out_result: *mut HostMemCtx);
     sr_ahead = sift_pg_f1_sr_ahead(seg: *mut sift_pg_col::host::types::SiftColSegmentC, ptr: *mut c_void) -> ();

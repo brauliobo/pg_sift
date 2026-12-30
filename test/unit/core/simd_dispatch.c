@@ -375,7 +375,6 @@ test_like_rebind_and_parity(const SiftSimdLevel *levels, int nlevels)
 
 	sift_like_needle_borrow(&nd, (const uint8 *) "needle", 6, true);
 	sift_cpu_set_level(SIFT_SIMD_SCALAR);
-	SIFT_CHECK(sift_like_simd == sift_like_simd_for(SIFT_SIMD_SCALAR));
 	ref_pos = sift_like_find(&nd, (const uint8 *) hay, hlen);
 	ref_hi = sift_like_has_high((const uint8 *) hay, hlen);
 	ref_fhi = sift_like_fold_ascii((const uint8 *) hay, ref_fold, hlen);
@@ -384,7 +383,6 @@ test_like_rebind_and_parity(const SiftSimdLevel *levels, int nlevels)
 	for (int li = 0; li < nlevels; li++)
 	{
 		sift_cpu_set_level(levels[li]);
-		SIFT_CHECK(sift_like_simd == sift_like_simd_for(sift_cpu.active));
 		SIFT_CHECK(sift_like_find(&nd, (const uint8 *) hay, hlen) == ref_pos);
 		SIFT_CHECK(sift_like_has_high((const uint8 *) hay, hlen) == ref_hi);
 		memset(got_fold, 0, sizeof(got_fold));
@@ -652,7 +650,6 @@ main(void)
 
 	sift_cpu_init();
 	sift_init();
-	sift_cc_kernels_init();
 	sift_cf_simd_init();
 	sift_like_simd_init();
 	sift_aggk_hash_init();

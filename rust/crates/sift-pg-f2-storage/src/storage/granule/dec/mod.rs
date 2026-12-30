@@ -3,7 +3,7 @@ pub mod decode;
 pub mod exports;
 use crate::f2::storage::abi::granule::{
     CChunk, CChunkRef, CExcHeader, CGranuleDict, CGranulePartDict, CGranuleView, COLUMN_PADDING_BYTES, CStrCell,
-    SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD, SIFT_EXC_KINDS_PACKED, SIFT_EXC_MASKED, sift_f2d_gran_bss_decode_f8,
+    SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD, SIFT_EXC_KINDS_PACKED, SIFT_EXC_MASKED,
 };
 use crate::f2::storage::abi::granule_gp::{
     CAlpRd, CArena, CArenaErr, CArenaScope, CKeyPresentHdr, CStrOwn, CVariantExcEntry, FLOAT_BYTE_STREAM_SPLIT,

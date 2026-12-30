@@ -604,25 +604,13 @@ test_arena_full(const Suite *s)
 	printf("test_filter: %d of %d (granule, column) filters need more than 256 bytes\n", full, ts.n);
 }
 
-/* The distinct levels the CPU runs, by the kernel tables they pick (the dispatch of tools/colcodec/ccshim.c) */
-static int
-levels(SiftSimdLevel lv[3])
-{
-	int			n = 0;
-
-	for (int l = SIFT_SIMD_SCALAR; l <= (int) sift_cpu.detected; l++)
-		if (!n || sift_cc_kernels_for(l) != sift_cc_kernels_for(lv[n - 1]) || sift_col_kernels_for(l) != sift_col_kernels_for(lv[n - 1]) ||
-			(l >= SIFT_SIMD_AVX2) != (lv[n - 1] >= SIFT_SIMD_AVX2))
-			lv[n++] = l;
-	return n;
-}
+extern void kt_cpu_level(SiftSimdLevel level);
+extern int	kt_cpu_levels(SiftSimdLevel lv[3]);
 
 static void
 level_use(SiftSimdLevel l)
 {
-	sift_cpu.active = l;
-	sift_cck = sift_cc_kernels_for(l);
-	sift_colk = sift_col_kernels_for(l);
+	kt_cpu_level(l);
 	sift_cf_simd = sift_cf_simd_for(l);
 	sift_like_simd = sift_like_simd_for(l);
 }
@@ -760,7 +748,7 @@ test_cc_kernels(void)
 	CcSuite		s = {.cases = palloc0(5 * lengthof(policies) * sizeof(CcCase))};
 	uint64		traps = sift_test_trap_count();
 	SiftSimdLevel lv[3];
-	int			nlv = levels(lv),
+	int			nlv = kt_cpu_levels(lv),
 				handled = 0;
 
 	level_use(lv[0]);
@@ -877,7 +865,7 @@ static void
 test_levels(Suite *s)
 {
 	SiftSimdLevel lv[3];
-	int			nlv = levels(lv);
+	int			nlv = kt_cpu_levels(lv);
 	uint64		traps = sift_test_trap_count();
 
 	for (int i = 0; i < nlv; i++)

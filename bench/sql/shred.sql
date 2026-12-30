@@ -56,20 +56,4 @@ INSERT INTO out SELECT 'long arrays (500 items): jsonb_to_recordset', best('SELE
 INSERT INTO out SELECT 'wide documents (82 keys): read the jsonb (one key)', best('SELECT sum((doc #>> ''{deep,a,b}'')::int8) FROM sparse', :ndocs, :rounds), 'docs/s';
 INSERT INTO out SELECT 'wide documents (82 keys): shred 3 paths', best(format('SELECT sum(sift._test_shred_count(doc, %L)) FROM sparse', :'spec_sparse'), :ndocs, :rounds), 'docs/s';
 
--- the kernels, per level the CPU supports (elements per second, 4096 elements in L1/L2 and 4 Mi elements from memory)
-DO $$
-DECLARE lv text; k text; n int; r float8;
-BEGIN
-	FOREACH lv IN ARRAY ARRAY['scalar', 'avx2', 'avx512'] LOOP
-		EXECUTE format('SET sift.simd = %L', lv);
-		CONTINUE WHEN sift._test_shred_kern_level() <> lv;
-		FOREACH k IN ARRAY ARRAY['state_counts', 'state_bits', 'minmax_i64', 'minmax_f64', 'expand_parents'] LOOP
-			FOREACH n IN ARRAY ARRAY[4096, 4194304] LOOP
-				r := sift._test_shred_kern_rate(k, n, greatest(2, (400000000 / n)));
-				INSERT INTO out VALUES (format('kernel %s, %s elements, %s', k, n, lv), r, 'elements/s');
-			END LOOP;
-		END LOOP;
-	END LOOP;
-	RESET sift.simd;
-END $$;
 SELECT metric, round(per_s), unit FROM out;

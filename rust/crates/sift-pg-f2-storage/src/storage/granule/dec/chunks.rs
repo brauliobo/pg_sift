@@ -1,6 +1,6 @@
 use super::*;
 use sift_granule::selection::Validity;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub(crate) fn chunk_close_impl(c: &mut CChunk) {
     unsafe {
         if (c.owned & SIFT_CHUNK_OWN_EXC) != 0 {
@@ -388,7 +388,9 @@ pub(crate) fn chunk_f8_impl(c: &CChunk, k0: c_int, k1: c_int, out: *mut f64) -> 
                     sift_rs_frames_f8(c, k0, k1, out)
                 } else {
                     body_holds(c, (c.nnonnull as u64) * 8)?;
-                    sift_f2d_gran_bss_decode_f8(c.body.cast::<u8>(), c.nnonnull as u32, k0 as u32, n as u32, out);
+                    let nvals = c.nnonnull as usize;
+                    let planes = opt_slice(c.body.cast::<u8>(), nvals * 8);
+                    sift_simd::codec::bss_decode_f8(planes, nvals, k0 as usize, opt_slice_mut(out, n as usize));
                     Ok(())
                 }
             }

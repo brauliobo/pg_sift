@@ -5,16 +5,13 @@ COL_KERNELS =
 
 BITMAP_KERNELS =
 
-TESTS += bm25/kernels/simd bm25/kernels/score bm25/kernels/attr_window col/kernels_simd
+TESTS += bm25/kernels/simd bm25/kernels/score bm25/kernels/attr_window
 LIB_bm25/kernels/simd = $(SIMD_CPU) $(BM25_KERNELS)
 LIB_bm25/kernels/attr_window = $(LIB_bm25/kernels/simd)
 FX_bm25/kernels/attr_window = $(SIMD_FX)
 LIB_bm25/kernels/score = $(LIB_bm25/kernels/simd)
-LIB_col/kernels_simd = $(SIMD_CPU) $(COL_KERNELS) $(BITMAP_KERNELS)
 FX_bm25/kernels/simd = $(SIMD_FX)
 FX_bm25/kernels/score = $(SIMD_FX)
-FX_col/kernels_simd = $(SIMD_FX)
-AUTOSTUB += col/kernels_simd
 
 AGG_KERNELS =
 

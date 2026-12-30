@@ -4,6 +4,7 @@ use core::sync::atomic::{AtomicI32, Ordering};
 const HAVE_NEON_BOOL: bool = cfg!(target_arch = "aarch64");
 pub const SIFT_SIMD_MAX_C: c_int = if cfg!(target_arch = "aarch64") { 1 } else { 2 };
 const SIFT_SIMD_AUTO: c_int = SIFT_SIMD_MAX_C + 1;
+use sift_abi::SiftRsCpu;
 pub use sift_pg_base::abi::engine::{CAtomicSiftCpu, CSiftCpu};
 use sift_pg_base::cpu::run_rebinds;
 pub use sift_pg_base::cpu::{sift_cpu, sift_cpu_register, sift_simd_level_name};
@@ -14,7 +15,13 @@ unsafe extern "C" {
 fn apply_level() {
     let det = sift_cpu.detected.load(Ordering::Relaxed);
     let guc = SIMD_GUC.load(Ordering::Relaxed);
-    sift_cpu.active.store(guc.min(det), Ordering::Relaxed);
+    let active = guc.min(det);
+    sift_cpu.active.store(active, Ordering::Relaxed);
+    sift_simd::rebind(&SiftRsCpu {
+        flags: sift_cpu.flags.load(Ordering::Relaxed),
+        detected: det as u32,
+        active: active as u32,
+    });
     run_rebinds();
 }
 unsafe extern "C" fn simd_assign(newval: c_int, _extra: *mut c_void) {

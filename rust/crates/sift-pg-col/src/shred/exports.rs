@@ -21,7 +21,6 @@ use crate::{
 };
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use core::sync::atomic::Ordering;
 #[cfg(feature = "host-pg")]
 use sift_abi::col::SIFT_COLTAG_UNKNOWN;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
@@ -216,8 +215,13 @@ pub unsafe extern "C" fn sift_shred_expand_parents(doc: *const CSiftShredDoc, g:
         let Some(gr) = sift_pg_base::guard::opt_slice(doc.grp, gu + 1).get(gu) else {
             return;
         };
-        let colk = &*crate::colk::SIFT_COLK_STORAGE.load(Ordering::Acquire);
-        (colk.expand_parents)(gr.end, gr.pn, parent);
+        let ends = sift_pg_base::guard::opt_slice(gr.end, gr.pn as usize);
+        let rows = ends.last().map_or(0, |&end| end as usize);
+        let mut from = 0;
+        for (p, &end) in ends.iter().enumerate() {
+            sift_pg_base::guard::opt_slice_mut(parent, rows)[from..end as usize].fill(p as u32);
+            from = end as usize;
+        }
     }
 }
 pub unsafe fn sift_rs_shred_held_int(payload: *const c_char, len: u32, out: *mut i64) -> c_int {

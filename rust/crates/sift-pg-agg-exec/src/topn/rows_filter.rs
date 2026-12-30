@@ -3,10 +3,8 @@ use crate::common::aggk;
 use crate::consts::{FLOAT4OID, INT2OID};
 use crate::leaf::sift_r3_rows_text_worst_bytes;
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::shared::externs::sift_colk;
 use crate::topn::rows::{
-    CSiftAggRows, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SIFT_COLW_32, bound_value, one_key, rows_worst,
-    sift_r3_rows_datum_f4_wide,
+    CSiftAggRows, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, bound_value, one_key, rows_worst, sift_r3_rows_datum_f4_wide,
 };
 use crate::views::{DictView, SelView, VecView};
 use core::ptr;
@@ -63,13 +61,8 @@ pub unsafe fn simd_filter_key0(
                 return false;
             }
             if lo <= hi {
-                ((*sift_colk).range[SIFT_COLW_32])(
-                    k0.data.cast(),
-                    u32::from(bs.n_raw),
-                    u64::from(lo),
-                    u64::from(hi - lo),
-                    keep.as_mut_ptr(),
-                );
+                let codes = k0.values::<u32>(usize::from(bs.n_raw));
+                sift_simd::codec::range_u32(codes, lo, hi - lo, &mut keep);
             }
             for w in 0..words {
                 let valid_w = k0_valid.map_or(u64::MAX, |vs| vs[w]);

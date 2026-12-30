@@ -14,36 +14,31 @@ use crate::shred::exports::{
     sift_shred_expand_parents, sift_shred_free, sift_shred_in_row, sift_shred_leave, sift_shred_pay,
 };
 use crate::shred::host::sift_shred_pay_jsonb;
-use crate::shred::kern::sift_shred_init;
 use crate::shred::pg::{sift_rs_shred_jsonb, sift_rs_shred_value_rc};
 use crate::shred::recheck::{sift_rs_shred_recheck_create, sift_shred_recheck_begin};
+use core::cmp::Ordering;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::float::f8_order;
 use sift_abi::{HostCallInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_sys::pg::{double_to_shortest_decimal_buf, float_to_shortest_decimal_buf};
-use std::time::Instant;
 const STATE_NAMES: [&str; 4] = ["absent", "null", "value", "overflow"];
 use crate::common::{SRC_JSONCAST, SRC_TEXTIO};
 unsafe extern "C" {
-    fn sift_cpg_shred_kern_run(
-        which: c_int,
-        state: *const u8,
-        val: *const i64,
-        end: *const u32,
-        np: u32,
-        n: u32,
-        counts: *mut u32,
-        nulls: *mut u64,
-        ovf: *mut u64,
-        parent: *mut u32,
-        mn_i: *mut i64,
-        mx_i: *mut i64,
-        mn_f: *mut f64,
-        mx_f: *mut f64,
-    ) -> i64;
     fn sift_cpg_errdata_msg(edata: *const sift_abi::PgErrorData) -> *const c_char;
+}
+fn state_counts(states: &[u8]) -> [u32; 4] {
+    let mut counts = [0; 4];
+    states.iter().for_each(|&state| counts[usize::from(state & 3)] += 1);
+    counts
+}
+fn value_bounds<T: Copy>(states: &[u8], vals: &[T], order: impl Fn(T, T) -> Ordering) -> Option<(T, T)> {
+    let set = states.iter().zip(vals).filter(|&(&state, _)| state == SIFT_SHRED_VALUE).map(|(_, &val)| val);
+    set.map(|val| (val, val)).reduce(|(lo, hi), (val, _)| {
+        (if order(val, lo).is_lt() { val } else { lo }, if order(val, hi).is_gt() { val } else { hi })
+    })
 }
 fn fmt_f64_pg(v: f64) -> String {
     unsafe {
@@ -336,35 +331,19 @@ pub unsafe fn sift_rs_test_shred_summary(
                     let n = (*sh_ref.doc.grp.add(cd.group as usize)).n;
                     (cd, col, n)
                 };
-                let mut counts = [0u32; 4];
-                let (mut mn_i, mut mx_i, mut mn_f, mut mx_f) = (0i64, 0i64, 0.0f64, 0.0f64);
-                let mut run_k = |which: c_int| {
-                    sift_cpg_shred_kern_run(
-                        which,
-                        col.state,
-                        col.val.cast(),
-                        ptr::null(),
-                        0,
-                        n,
-                        counts.as_mut_ptr(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        &mut mn_i,
-                        &mut mx_i,
-                        &mut mn_f,
-                        &mut mx_f,
-                    )
+                let states = sift_pg_base::guard::opt_slice(col.state, n as usize);
+                let counts = state_counts(states);
+                let lo_hi = if cd.ty == SIFT_SHRED_FLOAT4 || cd.ty == SIFT_SHRED_FLOAT8 {
+                    let vals: *const f64 = col.val.cast();
+                    let vals = sift_pg_base::guard::opt_slice(vals, n as usize);
+                    value_bounds(states, vals, f8_order).map(|(lo, hi)| (fmt_f64_pg(lo), fmt_f64_pg(hi)))
+                } else if is_textual(cd.ty) {
+                    None
+                } else {
+                    let vals: *const i64 = col.val.cast();
+                    let vals = sift_pg_base::guard::opt_slice(vals, n as usize);
+                    value_bounds(states, vals, |a, b| a.cmp(&b)).map(|(lo, hi)| (lo.to_string(), hi.to_string()))
                 };
-                run_k(0);
-                let mut lo_hi: Option<(String, String)> = None;
-                if cd.ty == SIFT_SHRED_FLOAT4 || cd.ty == SIFT_SHRED_FLOAT8 {
-                    if run_k(3) != 0 {
-                        lo_hi = Some((fmt_f64_pg(mn_f), fmt_f64_pg(mx_f)));
-                    }
-                } else if !is_textual(cd.ty) && run_k(2) != 0 {
-                    lo_hi = Some((format!("{mn_i}"), format!("{mx_i}")));
-                }
                 let cname = sift_pg_base::guard::cstr_or_empty(cd.name);
                 let nulls = [false, false, false, false, false, lo_hi.is_none(), lo_hi.is_none()];
                 let (d5, d6) = match &lo_hi {
@@ -386,98 +365,17 @@ pub unsafe fn sift_rs_test_shred_summary(
         })
     }
 }
-pub unsafe fn sift_rs_test_shred_kern_rate(name: *const c_char, n_in: c_int, iters: c_int) -> Result<f64, SiftError> {
-    unsafe {
-        if n_in < 4 || iters < 0 {
-            return Err(SiftError::invalid("sift._test_shred_kern_rate: n must be at least 4 and iters at least 0"));
-        }
-        let kname = sift_pg_base::guard::cstr_or_empty(name);
-        let which = match kname {
-            "state_counts" => 0,
-            "state_bits" => 1,
-            "minmax_i64" => 2,
-            "minmax_f64" => 3,
-            "expand_parents" => 4,
-            _ => {
-                return Err(SiftError::invalid(format!("unknown kernel \"{kname}\"")));
-            }
-        };
-        let n = n_in as usize;
-        let np = n / 4;
-        let mut state = vec![0u8; n + 64];
-        let mut val = vec![0i64; n + 8];
-        let mut end = vec![0u32; np + 1];
-        let mut parent = vec![0u32; n + 16];
-        let mut nulls = vec![0u64; n / 8 + 16];
-        let mut ovf = vec![0u64; n / 8 + 16];
-        let mut rng = 7u64;
-        for i in 0..n {
-            rng = rng.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-            let r1 = (rng >> 32) as u32;
-            rng = rng.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
-            let r2 = (rng >> 32) as u32;
-            state[i] = if r1 % 8 != 0 { SIFT_SHRED_VALUE } else { (r2 % 4) as u8 };
-            val[i] = i64::from(r2);
-        }
-        for p in 0..np {
-            end[p] = ((p + 1) * 4) as u32;
-        }
-        sift_shred_init();
-        let mut counts = [0u32; 4];
-        let (mut mn_i, mut mx_i, mut mn_f, mut mx_f) = (0i64, 0i64, 0.0f64, 0.0f64);
-        let mut sink = 0i64;
-        let t0 = Instant::now();
-        for _ in 0..iters {
-            sink = sink.wrapping_add(sift_cpg_shred_kern_run(
-                which,
-                state.as_ptr(),
-                val.as_ptr(),
-                end.as_ptr(),
-                np as u32,
-                n as u32,
-                counts.as_mut_ptr(),
-                nulls.as_mut_ptr(),
-                ovf.as_mut_ptr(),
-                parent.as_mut_ptr(),
-                &mut mn_i,
-                &mut mx_i,
-                &mut mn_f,
-                &mut mx_f,
-            ));
-        }
-        core::hint::black_box(sink);
-        let secs = t0.elapsed().as_secs_f64().max(1e-9);
-        Ok((n as f64) * (iters as f64) / secs)
-    }
-}
 pub unsafe fn sift_rs_test_shred_count_vals(sh: &CSiftShred) -> i64 {
     unsafe {
         let spec = &*sh.spec;
         let mut total = 0i64;
-        let mut counts = [0u32; 4];
-        let (mut mn_i, mut mx_i, mut mn_f, mut mx_f) = (0i64, 0i64, 0.0f64, 0.0f64);
         let ncols = spec.ncols as usize;
         let defs = sift_pg_base::guard::opt_slice(spec.cols, ncols);
         let cols = sift_pg_base::guard::opt_slice(sh.doc.col, ncols);
         for (def, col) in defs.iter().zip(cols) {
             let n = (*sh.doc.grp.add(def.group as usize)).n;
             let st = col.state;
-            sift_cpg_shred_kern_run(
-                0,
-                st,
-                ptr::null(),
-                ptr::null(),
-                0,
-                n,
-                counts.as_mut_ptr(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut mn_i,
-                &mut mx_i,
-                &mut mn_f,
-                &mut mx_f,
-            );
+            let counts = state_counts(sift_pg_base::guard::opt_slice(st, n as usize));
             total += i64::from(counts[SIFT_SHRED_VALUE as usize]);
         }
         total

@@ -36,6 +36,15 @@ pub struct CSiftVec {
 }
 sift_pg_base::from_zeros!(CSiftVec);
 impl CSiftVec {
+    /// The first `rows` values, whose type the caller knows from `type`.
+    ///
+    /// # Safety
+    /// `data` must hold `rows` initialized values of `T` for `'a`.
+    #[inline]
+    pub unsafe fn values<'a, T>(&self, rows: usize) -> &'a [T] {
+        let data: *const T = self.data.cast();
+        unsafe { sift_pg_base::guard::opt_slice(data, rows) }
+    }
     #[inline]
     pub const fn empty_typed(ty: u32) -> Self {
         Self {

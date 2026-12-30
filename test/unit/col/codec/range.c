@@ -151,7 +151,6 @@ main(int argc, char **argv)
 
 	sift_rng_seed(&r, argc > 1 ? strtoull(argv[1], NULL, 10) : 91);
 	kt_cpu_init();
-	sift_cc_kernels_init();
 	pgshim_keep();
 	for (int g = 0; g <= CCG_NGEN; g++)
 		for (size_t si = 0; si < lengthof(sizes); si++)

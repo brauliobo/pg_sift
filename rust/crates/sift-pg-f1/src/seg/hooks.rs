@@ -47,8 +47,8 @@ unsafe extern "C" {
     pub fn sift_r3_seg_note_corrupt_rel(seg: *const SiftColSegmentC);
 }
 pub(crate) use crate::leaf::segment_callbacks::{
-    sift_r3_colk_zone_notnull, sift_r3_colk_zone_range, sift_r3_colk_zone_set, sift_r3_f1bm_colz_decompress,
-    sift_r3_live_audit, sift_r3_live_corrupt_report, sift_r3_live_repair, sift_r3_make_stringinfo, sift_r3_sr_point,
+    sift_r3_f1bm_colz_decompress, sift_r3_live_audit, sift_r3_live_corrupt_report, sift_r3_live_repair,
+    sift_r3_make_stringinfo, sift_r3_sr_point,
 };
 #[inline]
 pub(crate) unsafe fn seg_direct_status(

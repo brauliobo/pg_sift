@@ -151,15 +151,12 @@ pub unsafe fn sift_r3_f2_str_pred_try(p: *const CColPred, s: *const c_char, len:
 const _: fn(*const CColIn) = |_| {};
 unsafe extern "C" {
     pub fn sift_f2d_gran_cc_min_max(cc: *const SiftCc, min_out: *mut i64, max_out: *mut i64);
-    pub fn sift_f2d_gran_bss_encode_f8(vals: *const f64, cnt: u32, planes: *mut u8);
-    pub fn sift_f2d_gran_bss_decode_f8(planes: *const u8, cnt: u32, lo: u32, n: u32, out: *mut f64);
     pub fn sift_f2d_gran_dict_stat_code_u32();
     pub fn sift_f2d_gran_cfilt_framed_begin();
     pub fn sift_f2d_gran_cfilt_framed_end();
     pub fn sift_f2d_gran_cfilt_blocks_skipped();
     pub fn sift_r3_arena_enter(sc: *mut CArenaScope, a: *mut CArena, err: *mut CArenaErr);
     pub fn sift_r3_arena_leave(sc: *mut CArenaScope);
-    pub fn sift_r3_bytes_to_bits(flags: *const u8, n: u32, invert: bool, out: *mut u8);
     pub fn sift_r3_cfilt_stat_add(id: c_int, delta: u64);
     pub fn sift_r3_cfilt_shm_ensure();
 }
@@ -189,7 +186,6 @@ sift_pg_base::pg_status! {
 sift_pg_base::pg_extern! {
     pub fn sift_f2d_gran_part_desc_crc(rec: *const u8, hdrlen: usize) -> u32;
     pub fn sift_r3_mask_to_sel16(out: *mut u16, words: *const u64, n: u16) -> u16;
-    pub fn sift_r3_count_nonzero_u8(flags: *const u8, n: u32) -> u32;
     pub fn sift_f2d_gran_double_shortest(v: f64, out: *mut c_char) -> c_int;
     pub fn sift_f2d_gran_prefix_get_head_try(b: *const c_char, end: *const c_char, px: *mut CPromoPrefix, consumed: *mut usize, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_f2d_gran_part_dicts_of(part: *const SiftPart) -> *const CPartDicts;

@@ -18,7 +18,7 @@ TMP=${SIFT_TMP:-/tmp/sift-hardened-$$}
 WORK=$TMP/hardened
 QUICK_TESTS=(col/shred/values bm25/verify/corrupt bm25/query/errors col/f2/preagg_buckets col/f2/proj_ddl_acid agg/unnest_col_delta)
 if [[ ${1:-} == --quick ]]; then TESTS=(${QUICK_TESTS[@]+"${QUICK_TESTS[@]}"}); else TESTS=("$@"); fi
-(( ${#TESTS[@]} )) || TESTS=(bm25/kernels/filter col/shred/values col/shred/kernels col/shred/diff
+(( ${#TESTS[@]} )) || TESTS=(bm25/kernels/filter col/shred/values col/shred/diff
 	bm25/verify/corrupt bm25/store/corrupt bm25/query/errors bm25/phrase_positions bm25/position_blocks bm25/index/build_postings table/basic table/agg/basic col/f2/preagg_buckets col/f2/proj_ddl_acid agg/unnest_col_delta)
 export SIFT_HARDEN=${SIFT_HARDEN:-1}
 # the trap flavor, not the ASan flavor scripts/ci.sh full exports

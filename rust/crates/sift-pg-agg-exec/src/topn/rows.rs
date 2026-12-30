@@ -24,7 +24,6 @@ use sift_vec::VEC_WORDS;
 const SHORT_TEXT_MAX: usize = 126;
 pub use crate::abi::par::SIFT_AGG_ROWS_ALL;
 const SIFT_AGG_ROWS_ADDR_BITS: u32 = 48;
-pub const SIFT_COLW_32: usize = 2;
 pub use crate::abi::win_topn::CSiftF2Bound;
 #[repr(C)]
 #[derive(Debug)]

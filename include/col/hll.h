@@ -1,12 +1,9 @@
 #ifndef SIFT_COL_HLL_H
 #define SIFT_COL_HLL_H
 extern void (*const sift_vtbl_col_host[])(void);
-extern void (*const sift_vtbl_col_kern[])(void);
 extern void (*const sift_vtbl_core_host[])(void);
-extern void (*const sift_vtbl_f1_kernels[])(void);
 extern void (*const sift_vtbl_f1_wide[])(void);
 extern void (*const sift_vtbl_f2_storage_host[])(void);
-extern void (*const sift_vtbl_f2_storage_kern[])(void);
 extern void (*const sift_vtbl_runtime_host[])(void);
 typedef struct SiftColSchema SiftColSchema;
 typedef struct SiftColDef SiftColDef;
@@ -123,40 +120,6 @@ extern void sift_cc_decode_strs_into(const uint8 *blob, Size len, uint32 n, uint
 #define sift_cc_sum_a ((bool (*)(SiftArena *a, SiftErr *err, const SiftCc *c, const uint64 *bits, int64 *sum, uint64 *count)) sift_vtbl_runtime_host[35])
 #define sift_cc_decode_strs_dict_a ((bool (*)(SiftArena *a, SiftErr *err, const uint8 *blob, Size len, uint32 n, uint32 min_n, Size min_bytes, uint32 **off, char **bytes, const void *ddict)) sift_vtbl_runtime_host[15])
 #define sift_cc_decode_bits_a ((bool (*)(SiftArena *a, SiftErr *err, const uint8 *blob, Size len, uint32 nbits, uint64 *words)) sift_vtbl_runtime_host[4])
-typedef struct SiftCcKernels
-{
-	void		(*unpack32) (const uint32 *src, uint32 W, uint32 rows, uint32 base, uint32 *dst);
-	void		(*pack32) (const uint32 *src, uint32 W, uint32 rows, uint32 *dst);
-	void		(*i64_stats_delta) (const int64 *v, uint32 n, int64 *mn, int64 *mx, int64 *dmin, int64 *dmax, uint32 *nruns);
-	void		(*sub_base_u32) (const int64 *v, uint32 n, int64 base, uint32 *dst);
-	void		(*delta_u32) (const int64 *v, uint32 n, int64 dmin, uint32 *dst);
-	void		(*unpack_range32) (const uint32 *src, uint32 W, uint32 rows, uint32 lo, uint32 span, uint64 *bits);
-	void		(*prefix32) (const uint32 *a, uint32 n, uint32 *dst, uint32 first, uint32 add);
-	void		(*prefix64) (const uint32 *a, uint32 n, int64 *dst, int64 first, int64 add);
-	uint32		(*max32) (const uint32 *a, uint32 n);
-	void		(*alp_keys_f8) (int64 *dst, const uint32 *u, uint32 n, int64 dbase, double div);
-	void		(*alp_keys_f4) (int64 *dst, const uint32 *u, uint32 n, int64 dbase, float div);
-	void		(*rle_expand32) (const uint32 *vals, const uint32 *lens, uint32 nruns, uint32 *dst);
-	void		(*scale32) (uint32 *a, uint32 n, uint32 base, uint32 mul);
-	void		(*scale64) (int64 *a, uint32 n, int64 base, int64 mul);
-	void		(*alp_f8) (double *dst, const uint32 *u, uint32 n, int64 dbase, double div);
-	void		(*alp_f4) (double *dst, const uint32 *u, uint32 n, int64 dbase, float div);
-	void		(*range[4]) (const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
-	void		(*for_i64[4]) (const void *a, uint32 n, int64 base, int64 *dst);
-	void		(*for_i64_sel[4]) (const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
-	void		(*gather_u32) (const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst);
-	void		(*f8_from_keys) (int64 *a, uint32 n);
-	void		(*bss_decode_f8) (const uint8 *planes, uint32 nvals, uint32 k0, uint32 n, double *out);
-	void		(*bss_encode_f8) (const double *vals, uint32 n, uint8 *planes);
-	void		(*bytes_to_bits) (const uint8 *flags, uint32 n, bool invert, uint8 *out);
-	uint32		(*count_nonzero_u8) (const uint8 *a, uint32 n);
-	bool		(*alprd_decode_f8) (const uint8 *codes, uint64 clen, const uint8 *rights, uint64 rlen,
-									const uint16 *dict, uint8 nd, uint8 rb, uint8 tz,
-									uint32 k0, uint32 n, double *out);
-} SiftCcKernels;
-extern PGDLLIMPORT const SiftCcKernels *sift_cck;
-#define sift_cc_kernels_for ((const SiftCcKernels *(*)(SiftSimdLevel level)) sift_vtbl_f2_storage_kern[0])
-#define sift_cc_kernels_init ((void (*)(void)) sift_vtbl_f2_storage_kern[1])
 static inline uint32
 get32(const uint8 *p)
 {
@@ -382,17 +345,6 @@ extern void sift_shred_string(SiftShred *sh, const char *s, int len);
 extern void sift_shred_number(SiftShred *sh, const char *text, int len);
 extern void sift_shred_finish(SiftShred *sh);
 #define sift_shred_expand_parents ((void (*)(const SiftShredDoc *doc, int g, uint32 *parent)) sift_vtbl_col_host[6])
-typedef struct SiftShredKernels
-{
-	void		(*state_counts) (const uint8 *state, uint32 n, uint32 counts[4]);
-	void		(*state_bits) (const uint8 *state, uint32 n, uint64 *nulls, uint64 *ovf);
-	bool		(*minmax_i64) (const uint8 *state, const int64 *val, uint32 n, int64 *min, int64 *max);
-	bool		(*minmax_f64) (const uint8 *state, const double *val, uint32 n, double *min, double *max);
-} SiftShredKernels;
-extern PGDLLIMPORT const SiftShredKernels *sift_shred_kern;
-#define sift_shred_kernels_for ((const SiftShredKernels *(*)(SiftSimdLevel level)) sift_vtbl_col_kern[1])
-#define sift_shred_init ((void (*)(void)) sift_vtbl_col_kern[0])		/* registers the dispatch rebind; called from _PG_init */
-extern const SiftShredKernels sift_shred_kernels_scalar;
 #define SIFT_COL_PAD			64
 #define SIFT_COL_SELWORDS		8	/* bit vectors are padded to 512 bits */
 #define SIFT_COL_IDXPAD			16	/* entries of room bits_to_idx needs after the last position it returns */
@@ -407,39 +359,6 @@ sift_col_bit_clear(uint64 *bits, uint32 i)
 {
 	bits[i >> 6] &= ~(UINT64CONST(1) << (i & 63));
 }
-#define SIFT_COLW_8				0
-#define SIFT_COLW_16			1
-#define SIFT_COLW_32			2
-#define SIFT_COLW_64			3
-typedef struct SiftColKernels
-{
-	void		(*range[4]) (const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
-	void		(*lut[3]) (const void *a, uint32 n, const uint64 *lutbits, uint64 *bits);
-	void		(*bits_and) (uint64 *dst, const uint64 *src, uint32 nwords);
-	void		(*bits_or) (uint64 *dst, const uint64 *src, uint32 nwords);
-	void		(*bits_andnot) (uint64 *dst, const uint64 *src, uint32 nwords);
-	uint64		(*bits_count) (const uint64 *a, uint32 nwords);
-	uint64		(*bits_and_count) (const uint64 *a, const uint64 *b, uint32 nwords);
-	uint32		(*bits_to_idx) (const uint64 *bits, uint32 nwords, uint32 base, uint32 *idx);
-	void		(*zone_range) (const int64 *mn, const int64 *mx, uint32 n, int64 lo, int64 hi, uint64 *keep);
-	void		(*zone_set) (const uint64 (*set)[4], uint32 n, const uint64 *probe, uint64 *keep);
-	void		(*zone_notnull) (const uint32 *nnull, const uint32 *nvals, uint32 n, uint64 *keep);
-	void		(*unpack) (const uint8 *src, uint32 bits, uint32 n, uint32 *dst);
-	void		(*for_i64[4]) (const void *a, uint32 n, int64 base, int64 *dst);
-	void		(*for_i64_sel[4]) (const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
-	void		(*gather_u32) (const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst);
-	void		(*int_stats) (const int64 *a, uint32 n, int64 *mn, int64 *mx, int64 *sum, uint64 *sq);
-	void		(*gather_stats) (const int64 *a, const uint32 *idx, uint32 n, int64 *sum, int64 *mn, int64 *mx);
-	void		(*f8_from_keys) (int64 *a, uint32 n);
-	void		(*bits_to_flags) (const uint64 *bits, uint32 n, uint8 *flags);
-	void		(*expand_parents) (const uint32 *end, uint32 np, uint32 *parent);
-	void		(*str_contains) (uint64 *out, const char *bytes, const uint32 *off, uint32 n, const char *needle, uint32 m, bool fold);
-	void		(*anc_match) (const int64 *a, uint32 n, uint64 c, uint64 flip, uint64 bmin, uint64 bmax, uint64 *bits);
-	void		(*anc_match32) (const uint32 *a, uint32 n, uint32 base, uint32 c, uint32 bmin, uint32 bmax, uint64 *bits);
-} SiftColKernels;
-extern PGDLLIMPORT const SiftColKernels *sift_colk;
-#define sift_col_kernels_for ((const SiftColKernels *(*)(SiftSimdLevel level)) sift_vtbl_f1_kernels[0])
-#define sift_col_kernels_init ((void (*)(void)) sift_vtbl_f1_kernels[1])
 #include "core/host.h"
 typedef __int128 sift_w128 __attribute__((aligned(8)));
 typedef unsigned __int128 sift_wu128 __attribute__((aligned(8)));

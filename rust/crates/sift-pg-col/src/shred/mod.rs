@@ -5,7 +5,6 @@ pub mod exports;
 pub mod host;
 #[cfg(feature = "host-pg")]
 pub mod jsonb_values;
-pub mod kern;
 #[cfg(feature = "host-pg")]
 pub mod pg;
 #[cfg(feature = "host-pg")]

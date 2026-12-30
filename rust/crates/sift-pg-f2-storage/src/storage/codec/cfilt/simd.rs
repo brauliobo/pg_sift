@@ -1,10 +1,10 @@
-use crate::f2::storage::codec::kern::CSiftCpu;
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use sift_abi::{SIFT_CPU_AVX2, SIFT_CPU_AVX512, SIFT_SIMD_AVX2, SIFT_SIMD_AVX512};
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 use sift_abi::{SIFT_CPU_NEON, SIFT_SIMD_NEON};
 use sift_codec::kernels::{filter_vertical_rows, pack_stride};
+use sift_pg_base::abi::engine::CSiftCpu;
 use sift_pg_base::cpu::sift_cpu_register;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use sift_pg_core::sys::simd::cfilt_kern::{

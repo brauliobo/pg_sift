@@ -38,6 +38,7 @@ pub use avx2::{
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 pub use avx2_filter::{
     lut_u32_avx2, range_u8_avx2, range_u16_avx2, range_u32_avx2, range_u64_avx2, zone_notnull_avx2, zone_range_avx2,
+    zone_set_avx2,
 };
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 pub use avx512::{
@@ -393,6 +394,17 @@ pub fn zone_notnull_scalar(nnull: &[u32], nvals: &[u32], keep: &mut [u64]) {
     }
 }
 
+#[inline(always)]
+fn zone_set_by(sets: &[[u64; 4]], keep: &mut [u64], hit: impl Fn(&[u64; 4]) -> bool) {
+    for (w, (slot, zones)) in keep.iter_mut().zip(sets.chunks(64)).enumerate() {
+        *slot &= pack_word(zones.iter().map(&hit)) | !bit_tail_mask(sets.len(), w);
+    }
+}
+
+pub fn zone_set_scalar(sets: &[[u64; 4]], probe: &[u64; 4], keep: &mut [u64]) {
+    zone_set_by(sets, keep, |set| set.iter().zip(probe).any(|(a, b)| a & b != 0));
+}
+
 // ---------------------------------------------------------------------------
 // Public dispatched wrappers
 // ---------------------------------------------------------------------------
@@ -501,4 +513,9 @@ pub fn zone_notnull(nnull: &[u32], nvals: &[u32], keep: &mut [u64]) {
         x86 use_avx512 => zone_notnull_avx512,
         x86 use_avx2 => zone_notnull_avx2
     )
+}
+
+/// Clears bit `i` of `keep` when `sets[i]` and `probe` have no bit in common.
+pub fn zone_set(sets: &[[u64; 4]], probe: &[u64; 4], keep: &mut [u64]) {
+    dispatch!(zone_set_scalar(sets, probe, keep), x86 use_avx2 => zone_set_avx2)
 }

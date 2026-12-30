@@ -19,6 +19,8 @@ typedef SiftRng CcgRng;
 #include "test/unit/col/codec/gen.h"
 
 extern void kt_cpu_init(void);
+extern void kt_cpu_level(SiftSimdLevel level);
+extern int	kt_cpu_levels(SiftSimdLevel lv[3]);
 
 #define WORKERS		4
 #define ARENA_CAP	(2u << 20)
@@ -836,23 +838,6 @@ test_same_errors(SiftRng *r, const Corpus *c)
 	free(blob);
 }
 
-static void
-set_level(SiftSimdLevel level)
-{
-	sift_cck = sift_cc_kernels_for(level);
-}
-
-static int
-levels(SiftSimdLevel lv[3])
-{
-	int			n = 0;
-
-	for (int l = SIFT_SIMD_SCALAR; l <= SIFT_SIMD_AVX512; l++)
-		if (!n || sift_cc_kernels_for((SiftSimdLevel) l) != sift_cc_kernels_for(lv[n - 1]))
-			lv[n++] = (SiftSimdLevel) l;
-	return n;
-}
-
 /* A list the part's dictionary does not shrink (random or no bytes) leaves the output as it was, so the plain list written after it is the whole blob */
 static void
 test_dict_refused(SiftRng *r, const void *cdict)
@@ -962,9 +947,8 @@ main(int argc, char **argv)
 
 	sift_rng_seed(&r, argc > 1 ? strtoull(argv[1], NULL, 10) : 78);
 	kt_cpu_init();
-	sift_cc_kernels_init();
-	nlevels = levels(lv);
-	set_level(lv[0]);
+	nlevels = kt_cpu_levels(lv);
+	kt_cpu_level(lv[0]);
 	c.cases = build_cases(&r, &c.ncases);
 	build_strings(&r, &c);
 	check_coverage();
@@ -977,7 +961,7 @@ main(int argc, char **argv)
 #endif
 	for (int l = 0; l < nlevels; l++)
 	{
-		set_level(lv[l]);
+		kt_cpu_level(lv[l]);
 		unit_run_workers(WORKERS, worker, &c);
 	}
 	for (int w = 0; w < WORKERS; w++)
@@ -987,7 +971,7 @@ main(int argc, char **argv)
 		for (int i = 0; i < 8; i++)
 			hist[i] += c.outcomes[w][i];
 	}
-	set_level(lv[nlevels - 1]);
+	kt_cpu_level(lv[nlevels - 1]);
 	test_small_arena(&c);
 	test_same_errors(&r, &c);
 	SIFT_CHECK(sift_test_trap_count() == 0);

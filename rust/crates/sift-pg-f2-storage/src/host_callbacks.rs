@@ -1,9 +1,4 @@
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_kern: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    crate::storage::codec::kern::sift_cc_kernels_for as *const (),
-    crate::storage::codec::kern::sift_cc_kernels_init as *const (),
-]);
-#[unsafe(no_mangle)]
 pub static sift_vtbl_f2_storage_host: sift_pg_base::FnTable<15> = sift_pg_base::FnTable([
     crate::storage::codec::cfilt::simd::sift_cf_simd_for as *const (),
     crate::storage::meta::stats::sift_col_stats_size as *const (),

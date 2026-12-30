@@ -42,7 +42,7 @@ fn f8_est_bss(vals: *const f64, nn: u32, alg: c_int) -> u64 {
         let mut bss = [0u8; SIFT_F8_BSS_SAMPLE * 8];
         let mut zout = [0u8; SIFT_F8_BSS_SAMPLE * 8 + 256];
         let sn = f8_take_sample(vals, nn, &mut samp, SIFT_F8_BSS_WIN);
-        sift_f2d_gran_bss_encode_f8(samp.as_ptr(), sn, bss.as_mut_ptr());
+        sift_simd::codec::bss_encode_f8(&samp[..sn as usize], &mut bss[..sn as usize * 8]);
         let zlen =
             host_colz_compress(alg, 0, bss.as_ptr().cast(), (sn as usize) * 8, zout.as_mut_ptr().cast(), zout.len());
         if zlen > 0 {
@@ -152,7 +152,7 @@ fn put_f8_pick(
                     return Ok(true);
                 }
                 let planes = scope_alloc((nn as usize) * 8, false)?.cast::<u8>();
-                sift_f2d_gran_bss_encode_f8(vals, nn as u32, planes);
+                sift_simd::codec::bss_encode_f8(opt_slice(vals, nn as usize), opt_slice_mut(planes, nn as usize * 8));
                 let r = sb_append_raw(s, planes, (nn as usize) * 8);
                 scope_free(planes);
                 r?;

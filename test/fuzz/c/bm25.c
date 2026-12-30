@@ -249,7 +249,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	if (mode == 2 && j.len < 25)
 		return 0;
 	run = mode == 0 ? blob_run : mode == 1 ? checked_run : mode == 2 ? term_run : chunk_run;
-	nl = fz_levels(lv);
+	nl = kt_cpu_levels(lv);
 	for (int isa = 0; isa < SIFT_NISA; isa++)
 	{
 		uint8	   *copy;

@@ -3,8 +3,8 @@ use crate::c::{sift_host_colz_available, sift_host_colz_bound, sift_host_stringi
 use crate::codec_policy::SiftCcPolicy;
 use crate::f2::storage::abi::base::CColIn;
 use crate::f2::storage::abi::granule::{
-    CChunkOpts, CChunkRef, CExcHeader, CStringInfoData, GRANULE_FRAME_ROWS, sift_f2d_gran_bss_encode_f8,
-    sift_f2d_gran_sb_append, sift_f2d_gran_sb_init, sift_f2d_gran_sb_pad8,
+    CChunkOpts, CChunkRef, CExcHeader, CStringInfoData, GRANULE_FRAME_ROWS, sift_f2d_gran_sb_append,
+    sift_f2d_gran_sb_init, sift_f2d_gran_sb_pad8,
 };
 use crate::f2::storage::abi::granule_gp::{
     CCcInfo, CChunkSplices, CKeyPresentHdr, CVariantExcEntry, FLOAT_BYTE_STREAM_SPLIT, SIFT_ALP_RD_DICT,
@@ -21,7 +21,7 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_EXC_MASK_WORDS, SIFT_EXC_SPARSE_MAX, SIFT_GRANULE_ROWS, SIFT_KP_ARRAY16, SIFT_KP_BITMAP, SIFT_KP_NEG_ARRAY16,
     SIFT_NULL_SPARSE_MAX_DIV, SIFT_TIER_COLD_L2, SIFT_TIER_WARM_L1, col_in_key_leaf, col_in_promo, col_in_xpay,
     exc_block_len, exc_kind, host_colz_compress, sift_alp_npatch, sift_cc_policy_default, sift_r3_alp_put_try,
-    sift_r3_bytes_to_bits, sift_r3_count_nonzero_u8, tier_is_cold,
+    tier_is_cold,
 };
 use crate::f2::storage::codec::core::{SiftRsCcEncodeArgs, sift_rs_cc_buf_free, sift_rs_cc_encode};
 use crate::f2::storage::common::{
@@ -235,7 +235,7 @@ fn put_flags_bitmap(
     unsafe {
         let nbytes = ((n + 7) / 8) as usize;
         let bm = scope_alloc(nbytes.max(1), false)?.cast::<u8>();
-        sift_r3_bytes_to_bits(flags, n as u32, invert, bm);
+        sift_simd::bits::bytes_to_bits(opt_slice(flags, n as usize), invert, opt_slice_mut(bm, nbytes));
         let r = (|| {
             sb_append_raw(s, bm, nbytes)?;
             if pad8 {
@@ -256,7 +256,7 @@ fn put_validity(
     let nn = if isnull.is_null() {
         n
     } else {
-        n - unsafe { sift_r3_count_nonzero_u8(isnull.cast::<u8>(), n as u32) as i32 }
+        n - sift_simd::bits::count_nonzero_u8(unsafe { opt_slice(isnull.cast::<u8>(), n as usize) }) as i32
     };
     rf.nnonnull = nn as u32;
     if nn == n {

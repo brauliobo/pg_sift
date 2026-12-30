@@ -15,7 +15,6 @@
 
 #include "col/hll.h"
 #include "harness.h"
-#include "ccshim.h"
 
 typedef SiftRng CcgRng;
 #define ccg_next sift_rng_next
@@ -267,14 +266,14 @@ test_chunk(SiftRng *r, Chunk *c, int ngen)
 			SiftCcInfo i2;
 			StringInfoData s2;
 
-			cc_use_level(levels[l]);
+			kt_cpu_level(levels[l]);
 			check_open(c, oa.cc, policies[p], ref, refb, r, l == 0);
 			initStringInfo(&s2);
 			sift_cc_encode(&s2, c->kind, c->v, c->n, c->nulls, &pol, &i2);
 			CHECK(s2.len == s.len && !memcmp(s2.data, s.data, s.len), "%s: bytes written differ at level %d", policies[p], l);
 			pfree(s2.data);
 		}
-		cc_use_level(levels[nlevels - 1]);
+		kt_cpu_level(levels[nlevels - 1]);
 		sift_cc_close(oa.cc);
 		free(blob);
 		free(ref);
@@ -338,7 +337,7 @@ test_alternating(SiftRng *r, int scale)
 	}
 }
 
-#include "test_kernels.h"
+#include "test_strs.h"
 
 static void
 test_bits(SiftRng *r, int scale)
@@ -408,13 +407,11 @@ main(int argc, char **argv)
 
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	sift_rng_seed(&r, argc > 2 ? (uint64) atoll(argv[2]) : 20260101);
-	cc_init();
-	nlevels = cc_levels(levels);
+	kt_cpu_init();
+	nlevels = kt_cpu_levels(levels);
 	printf("levels tested: %d (detected %s)\n", nlevels, kt_level_name[sift_cpu.detected]);
 
 	test_policy();
-	for (int l = 1; l < nlevels; l++)
-		test_kernels_level(&r, levels[l], 3000 * scale);
 	test_roundtrip(&r, scale);
 	test_alternating(&r, scale);
 	test_strs(&r, scale);

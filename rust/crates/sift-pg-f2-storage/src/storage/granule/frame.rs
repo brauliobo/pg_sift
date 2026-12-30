@@ -3,11 +3,11 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::granule::{
     CChunk, CStringInfoData, GRANULE_FRAME_ROWS, SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS, SIFT_CFILT_DENSE_WORDS,
-    SIFT_CFILT_UNSUPPORTED, SIFT_ENC_FRAMED, maxalign64, sift_cc_close, sift_f2d_gran_bss_decode_f8,
-    sift_f2d_gran_bss_encode_f8, sift_f2d_gran_cc_blob_ints_try, sift_f2d_gran_cc_decode_strs_dict_try,
-    sift_f2d_gran_cc_decode_strs_into_try, sift_f2d_gran_cc_strs_bytes_try, sift_f2d_gran_cfilt_blocks_skipped,
-    sift_f2d_gran_cfilt_framed_begin, sift_f2d_gran_cfilt_framed_end, sift_f2d_gran_sb_append, sift_f2d_gran_sb_init,
-    sift_f2d_gran_sb_pad8, sift_f2d_gran_sb_spaces, sift_f2d_scope_free,
+    SIFT_CFILT_UNSUPPORTED, SIFT_ENC_FRAMED, maxalign64, sift_cc_close, sift_f2d_gran_cc_blob_ints_try,
+    sift_f2d_gran_cc_decode_strs_dict_try, sift_f2d_gran_cc_decode_strs_into_try, sift_f2d_gran_cc_strs_bytes_try,
+    sift_f2d_gran_cfilt_blocks_skipped, sift_f2d_gran_cfilt_framed_begin, sift_f2d_gran_cfilt_framed_end,
+    sift_f2d_gran_sb_append, sift_f2d_gran_sb_init, sift_f2d_gran_sb_pad8, sift_f2d_gran_sb_spaces,
+    sift_f2d_scope_free,
 };
 use crate::f2::storage::common::{corrupt_err, unsupported_err};
 use crate::f2::storage::granule::dec::chunks::cc_blob_open_impl;
@@ -263,7 +263,7 @@ pub(crate) unsafe fn sift_rs_frame_f8_put(
     unsafe {
         let raw_bytes = (cnt.max(0) as usize) * 8;
         let mut planes = vec![0u8; raw_bytes];
-        sift_f2d_gran_bss_encode_f8(vals, cnt as u32, planes.as_mut_ptr());
+        sift_simd::codec::bss_encode_f8(opt_slice(vals, cnt.max(0) as usize), &mut planes);
         let mut hdr = [0u32, raw_bytes as u32, raw_bytes as u32];
         let cap = if alg > 0 { sift_f2d_colz_bound(alg, raw_bytes) } else { 0 };
         let mut buf = if cap > 0 { vec![0u8; cap] } else { Vec::new() };
@@ -348,12 +348,11 @@ pub(crate) unsafe fn sift_rs_frames_f8(
                 }
             }
             if hi > lo {
-                sift_f2d_gran_bss_decode_f8(
-                    planes.as_ptr(),
-                    cnt as u32,
-                    lo as u32,
-                    (hi - lo) as u32,
-                    out.add((base + lo - k0) as usize),
+                sift_simd::codec::bss_decode_f8(
+                    &planes,
+                    cnt as usize,
+                    lo as usize,
+                    opt_slice_mut(out.add((base + lo - k0) as usize), (hi - lo) as usize),
                 );
             }
             Ok(())

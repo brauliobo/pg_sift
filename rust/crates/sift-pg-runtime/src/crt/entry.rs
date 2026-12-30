@@ -9,7 +9,6 @@ pub use crate::crt::catalog_callbacks::*;
 use crate::crt::dispatch::{sift_dispatch_invalidate, sift_syscache_register};
 use crate::crt::host::pg_syms::sift_catalog_state;
 use crate::crt::worker::sift_worker_define;
-use crate::f1::core::col_kern_scalar::sift_col_kernels_init;
 use crate::f1::leaf::leaf_b3::sift_col_rollup_worker_main;
 use crate::f1::maint::b2_mrg_exports::{
     sift_col_maint_init, sift_col_maint_worker_main, sift_col_read_promote_worker_main, sift_col_track_worker_main,
@@ -35,8 +34,6 @@ use sift_pg_agg_exec::kern::sift_aggk_hash_init;
 use sift_pg_agg_plan::plan::pb::exports::sift_agg_refuse_init;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::codec::cfilt::simd::sift_cf_simd_init;
-use sift_pg_f2_storage::storage::codec::kern::sift_cc_kernels_init;
-use sift_pg_f2_storage::storage::codec::shred_kern::sift_shred_init;
 #[cfg(feature = "testing")]
 use sift_pg_sys::pg::relopt_parse_elt;
 use std::ffi::CString;
@@ -344,7 +341,6 @@ pub(super) fn pg_init_core(host: &'static crate::RuntimeHost) {
         sift_radix_simd_init();
         sift_quarantine_plan_init();
         sift_kernels_init();
-        sift_col_kernels_init();
         sift_sbbf_init();
         sift_analyze_init();
         sift_seg_init();
@@ -353,8 +349,6 @@ pub(super) fn pg_init_core(host: &'static crate::RuntimeHost) {
         sift_col_init();
         sift_bm25_maint_init();
         sift_col_maint_init();
-        sift_shred_init();
-        sift_cc_kernels_init();
         crate::crt::settings::define_gucs();
         sift_worker_init();
         let workers: [(i32, unsafe extern "C" fn(usize)); 10] = [

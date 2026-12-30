@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kernel coverage: which slots of the kernel tables (agg/kern.h, col/f1/kern/kern.h, bm25/kernels/kernels.h) a SIMD level binds to the scalar function, and is every slot run by the
+"""Kernel coverage: which slots of the text index kernel table (bm25/query/query.h) a SIMD level binds to the scalar function, and is every slot run by the
 equality test of its family. A slot that a level leaves scalar needs a line in scripts/check/kernels.allow (family, level, slot, reason: a measurement or a property of the
 operation), a line for a slot that is no longer scalar fails too, so the list is the gap list and cannot go stale.
 
@@ -10,18 +10,10 @@ import re, sys, os, collections
 
 R = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FAMILIES = {
-    'col': dict(header='include/col/hll.h', struct='SiftColKernels', test='test/unit/col/kernels_simd.c',
-                tables={'avx2': ('rust/crates/sift-pg-core/src/sys/simd/col_kern_avx2.rs', 'COL_TABLE_AVX2'),
-                        'avx512': ('rust/crates/sift-pg-core/src/sys/simd/col_kern_avx512.rs', 'COL_TABLE_AVX512'),
-                        'neon': ('rust/crates/sift-pg-core/src/sys/simd/col_kern_neon.rs', 'COL_TABLE_NEON')}),
     'bm25': dict(header='include/bm25/query/query.h', struct='SiftKernels', test='test/unit/bm25/kernels/simd.c',
                  tables={'avx2': ('rust/crates/sift-pg-bm25/src/bm25_kern_avx2.rs', 'BM25_TABLE_AVX2'),
                          'avx512': ('rust/crates/sift-pg-bm25/src/bm25_kern_avx512.rs', 'BM25_TABLE_AVX512'),
                          'neon': ('rust/crates/sift-pg-bm25/src/bm25_kern_neon.rs', 'BM25_TABLE_NEON')}),
-    'shred': dict(header='include/col/hll.h', struct='SiftShredKernels', test='test/unit/col/shred/kernels.c',
-                  tables={'avx2': ('rust/crates/sift-pg-core/src/sys/simd/shred_kern.rs', 'SHRED_TABLE_AVX2'),
-                          'avx512': ('rust/crates/sift-pg-core/src/sys/simd/shred_kern.rs', 'SHRED_TABLE_AVX512'),
-                          'neon': ('rust/crates/sift-pg-core/src/sys/simd/shred_kern.rs', 'SHRED_TABLE_NEON')}),
 }
 
 

@@ -778,9 +778,6 @@ void sift_pg_f1_meta_floor_set(void *meta, int64 scope, void *stamp) {
 	m->scope_paid[scope] = 0;
 	memcpy(&m->scope_floor[scope * SIFT_SCOPE_JOURNALS], stamp, SIFT_SCOPE_JOURNALS * sizeof(SiftConnStamp));
 }
-void sift_pg_f1_zone_range(void *mn, void *mx, uint64 value, int64 lo, int64 hi, void *ptr) { sift_colk->zone_range(mn, mx, (uint32) value, lo, hi, ptr); }
-void sift_pg_f1_zone_notnull(void *nnull, void *nvals, uint64 value, void *keep) { sift_colk->zone_notnull(nnull, nvals, (uint32) value, keep); }
-void sift_pg_f1_zone_set(void *set, uint64 value, void *fold, void *keep) { sift_colk->zone_set(set, (uint32) value, fold, keep); }
 void sift_pg_f1_rd_locator(void *seg, uint64 *out_result, uint64 *out_value) { *out_result = (*out_value = ((const SiftColSegment *) seg)->index->rd_locator.relNumber, ((const SiftColSegment *) seg)->index->rd_locator.dbOid); }
 void sift_pg_f1_unit(void *ptr, uint64 value, void **out_result) {
 	const SiftColSegment *seg = ptr;

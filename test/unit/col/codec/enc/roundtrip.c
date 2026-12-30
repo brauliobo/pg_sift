@@ -3,6 +3,7 @@
 #include "int.h"
 
 extern void kt_cpu_init(void);
+extern void kt_cpu_level(SiftSimdLevel level);
 
 static void
 run_round(TCtx *t, uint32 nrows)
@@ -69,11 +70,11 @@ main(void)
 	for (int seed = 10; seed <= 15; seed++)
 		roundtrip(seed, 1 + seed * 997 % 300, 1);
 
-	sift_colk = sift_col_kernels_for(SIFT_SIMD_SCALAR);
+	kt_cpu_level(SIFT_SIMD_SCALAR);
 	t = roundtrip(5, 600, 1);
 	for (int level = SIFT_SIMD_AVX2; level <= SIFT_SIMD_TOP; level++)
 	{
-		sift_colk = sift_col_kernels_for(level);
+		kt_cpu_level(level);
 		SIFT_CHECK(roundtrip(5, 600, 1).checks == t.checks);
 	}
 	return 0;

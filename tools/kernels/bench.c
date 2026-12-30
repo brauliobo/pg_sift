@@ -1,8 +1,7 @@
 /*
  * Kernel throughput per level, plus the rejected bm25_accum designs and a
  * memory bandwidth reference. Single thread pinned to KT_CPU (default 2);
- * see BENCH. Run under flock /tmp/sift-perf.lock. "bench col" runs the column kernels (bench_col.c) and "bench shred" the shredder
- * kernels against their composition from the shared slots (bench_shred.c) instead.
+ * see BENCH. Run under flock /tmp/sift-perf.lock.
  *
  * A block is 16 heap pages of maxoff tuples; a term matches each tuple with
  * probability d. "L1 B/lane" counts the bytes a kernel touches per lane.
@@ -270,22 +269,12 @@ main(int argc, char **argv)
 	for (int l = SIFT_SIMD_SCALAR; l <= SIFT_SIMD_AVX512 && sift_kernels_for(l); l++)
 		levels[nlevels++] = sift_kernels_for(l);
 
-	if (argc > 1 && strcmp(argv[1], "shred") == 0)
-	{
-		bench_shred();
-		return 0;
-	}
 	printf("%-12s %-22s %-12s %9s %8s %9s %9s\n", "kernel", "scenario", "level", "ns/call",
 		   "lanes", "Glanes/s", "L1 GB/s");
 #if defined(__x86_64__)
 	if (nlevels < 3)
 		printf("# AVX-512 rows (the rejected bm25_accum designs, avx512-1pg, the DRAM read reference) not run: this host has no AVX-512\n");
 #endif
-	if (argc > 1 && strcmp(argv[1], "col") == 0)
-	{
-		bench_col();
-		return 0;
-	}
 	bench_block("30 tup/pg, d=1", 30, 1);
 	bench_block("30 tup/pg, d=0.25", 30, 0.25);
 	bench_block("30 tup/pg, d=0.03", 30, 0.03);

@@ -7,11 +7,6 @@ pub static sift_vtbl_f1_wide: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
     crate::core::wide::sift_col_w128_to_decimal as *const (),
 ]);
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_kernels: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    crate::core::col_kern_scalar::sift_col_kernels_for as *const (),
-    crate::core::col_kern_scalar::sift_col_kernels_init as *const (),
-]);
-#[unsafe(no_mangle)]
 pub static sift_vtbl_f1_host: sift_pg_base::FnTable<54> = sift_pg_base::FnTable([
     crate::core::unit_find::sift_addr_idx_make as *const (),
     crate::core::batch::sift_cbatch_create as *const (),

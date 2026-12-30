@@ -6,7 +6,6 @@ pub use sift_pg_base::{abi, c, ffi_catch_or, ffi_guard, guard, pg};
 pub mod admin;
 #[cfg(feature = "host-pg")]
 pub mod am;
-pub mod colk;
 pub mod common;
 pub use crate as compat;
 pub mod compress;

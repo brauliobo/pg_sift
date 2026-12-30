@@ -39,6 +39,7 @@ use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 pub(crate) use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub(crate) const B3_TOMB_DELETES: i32 = 1;
 pub(crate) const SIFT_TOMB_UNKNOWN: i32 = 2;
 pub(crate) const SIFT_XID_UNKNOWN: c_int = 0;
@@ -99,15 +100,17 @@ pub(crate) fn test_no_roots() -> bool {
 }
 #[inline]
 pub(crate) unsafe fn bits_count(bits: *const u64, nw: u32) -> u32 {
-    unsafe { pg::bits_count(bits, u64::from(nw)) as u32 }
+    sift_simd::bits::bits_count(unsafe { opt_slice(bits, nw as usize) }) as u32
 }
 #[inline]
 pub(crate) unsafe fn bits_to_idx(bits: *const u64, nw: u32, base: u32, idx: *mut u32) -> u32 {
-    unsafe { pg::bits_to_idx(bits, u64::from(nw), u64::from(base), idx.cast()) as u32 }
+    let nw = nw as usize;
+    unsafe { sift_simd::bits::bits_to_idx(opt_slice(bits, nw), base, opt_slice_mut(idx, nw * 64)) as u32 }
 }
 #[inline]
 pub(crate) unsafe fn bits_to_flags(nulls: *const u64, n: u32, dst: *mut u8) {
-    unsafe { pg::bits_to_flags(nulls, u64::from(n), dst.cast()) };
+    let n = n as usize;
+    unsafe { sift_simd::bits::bits_to_flags(opt_slice(nulls, n.div_ceil(64)), n, opt_slice_mut(dst, n)) };
 }
 #[inline]
 pub(crate) unsafe fn chunk_mcxt(p: *const c_void) -> *mut HostMemCtx {

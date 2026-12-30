@@ -2,7 +2,6 @@ use crate::c::sift_host_free;
 #[cfg(feature = "host-pg")]
 use crate::shred::abi::SIFT_SHRED_FLOAT8;
 use crate::shred::exports::sift_shred_at_root;
-use crate::shred::kern::sift_shred_init;
 use crate::views::{ShredNodeView, ShredSpecView};
 use crate::{host::f2_store::find_member, host::types::CSiftShredNode, host::types::CSiftShredSpec};
 use crate::{host::table::sift_cdict_create, host::table::sift_cdict_find, host::table::sift_rs_cdict_intern};
@@ -325,7 +324,6 @@ pub unsafe fn shred_create_impl(
     let cx = ctx_create(ptr::null_mut(), if cached { c"sift cache shred" } else { c"sift shred" }, cached, false)?;
     let res = (|| -> Result<*mut CSiftShred, SiftError> {
         let sh_ptr = alloc_in(cx, core::mem::size_of::<CSiftShred>(), true)?.cast::<CSiftShred>();
-        sift_shred_init();
         unsafe {
             let sh = &mut *sh_ptr;
             sh.mcxt = cx;

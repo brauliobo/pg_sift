@@ -272,7 +272,6 @@ main(void)
 	SiftSimdLevel simd_lvl;
 
 	sift_cpu_init();
-	sift_cc_kernels_init();
 	sift_cf_simd_init();
 	simd_lvl = sift_cpu.detected;
 	SIFT_CHECK(simd_lvl >= SIFT_SIMD_AVX2 || simd_lvl == SIFT_SIMD_SCALAR);

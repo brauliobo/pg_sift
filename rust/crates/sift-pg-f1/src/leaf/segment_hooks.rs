@@ -71,15 +71,6 @@ pub(crate) unsafe fn sift_r3_live_corrupt_report(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pg::damage_index(seg.cast(), detail) }
 }
-pub(crate) unsafe fn sift_r3_colk_zone_range(mn: *const i64, mx: *const i64, n: u32, lo: i64, hi: i64, out: *mut u64) {
-    unsafe { pg::zone_range(mn, mx, u64::from(n), lo, hi, out.cast()) };
-}
-pub(crate) unsafe fn sift_r3_colk_zone_notnull(nnull: *const u32, nvals: *const u32, n: u32, keep: *mut u64) {
-    unsafe { pg::zone_notnull(nnull, nvals, u64::from(n), keep.cast()) };
-}
-pub(crate) unsafe fn sift_r3_colk_zone_set(set: *const [u64; 4], n: u32, fold: *const u64, keep: *mut u64) {
-    unsafe { pg::zone_set(set.cast(), u64::from(n), fold, keep.cast()) };
-}
 pub(crate) fn sift_r3_make_stringinfo() -> Result<*mut StringInfoDataC, sift_host::SiftError> {
     let c = unsafe { pg::make_string_info() }?;
     Ok(c as *mut StringInfoDataC)

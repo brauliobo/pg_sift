@@ -290,13 +290,13 @@ check_doc(const SiftShredSpec *spec, SiftShred *sh)
 		if (g > 0 && gr->pn)
 		{
 			SiftSimdLevel lv[3];
-			int			nl = fz_levels(lv);
+			int			nl = kt_cpu_levels(lv);
 			uint32	   *first = NULL;
 
 			for (int l = 0; l < nl; l++)
 			{
 				parent = palloc0(sizeof(uint32) * (gr->n + 64));
-				fz_use_level(lv[l]);
+				kt_cpu_level(lv[l]);
 				sift_shred_expand_parents(doc, g, parent);
 				for (uint32 i = 0; i < gr->n; i++)
 					if (parent[i] >= gr->pn)
@@ -306,7 +306,7 @@ check_doc(const SiftShredSpec *spec, SiftShred *sh)
 				else if (memcmp(first, parent, sizeof(uint32) * gr->n))
 					fz_bad("group %d: expand_parents differs at SIMD level %d", g, (int) lv[l]);
 			}
-			fz_use_level(SIFT_SIMD_SCALAR);
+			kt_cpu_level(SIFT_SIMD_SCALAR);
 		}
 	}
 	for (int c = 0; c < spec->ncols; c++)
@@ -314,9 +314,6 @@ check_doc(const SiftShredSpec *spec, SiftShred *sh)
 		const SiftShredCol *col = &doc->col[c];
 		const SiftShredColDef *def = &spec->cols[c];
 		uint32		n = doc->grp[def->group].n;
-		uint32		counts[4];
-		uint64	   *nulls = palloc0(8 * (n / 64 + 2)),
-				   *ovf = palloc0(8 * (n / 64 + 2));
 
 		for (uint32 i = 0; i < n; i++)
 		{
@@ -326,17 +323,6 @@ check_doc(const SiftShredSpec *spec, SiftShred *sh)
 				((uint64) col->val[i].s.off + col->val[i].s.len > doc->ntext || col->val[i].s.len > def->maxlen))
 				fz_bad("column %d: text [%u, +%u) outside the %u bytes of text (maxlen %u)", c, col->val[i].s.off, col->val[i].s.len,
 					   doc->ntext, def->maxlen);
-		}
-		sift_shred_kern->state_counts(col->state, n, counts);
-		if ((uint64) counts[0] + counts[1] + counts[2] + counts[3] != n)
-			fz_bad("column %d: state counts do not add up to %u", c, n);
-		sift_shred_kern->state_bits(col->state, n, nulls, ovf);
-		if (def->type == SIFT_SHRED_FLOAT8 || def->type == SIFT_SHRED_FLOAT4)
-		{
-			double		lo,
-						hi;
-
-			(void) sift_shred_kern->minmax_f64(col->state, (const double *) col->val, n, &lo, &hi);
 		}
 	}
 }

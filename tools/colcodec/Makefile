@@ -21,9 +21,9 @@ $(eval $(call sift_rs_harness,$(OUT),pg))
 LDLIBS  += $(SIFT_RS_LINK_FLAGS) -lpthread
 N       ?= 1
 
-OBJ      = $(OUT)/cpushim.o $(OUT)/ccshim.o $(OUT)/pgshim.o $(OUT)/mcxtshim.o
+OBJ      = $(OUT)/cpushim.o $(OUT)/pgshim.o $(OUT)/mcxtshim.o
 RS_LINK  = $(SIFT_RS_LIB) $(SIFT_RS_SHIM)
-HDR      = $(INC)/col/col.h ccshim.h
+HDR      = $(INC)/col/col.h
 
 all: $(OUT)/test $(OUT)/bench
 
@@ -39,7 +39,7 @@ $(OUT)/%.o: %.c $(HDR)
 	@mkdir -p $(@D)
 	$(CCACHE) $(CC) $(CFLAGS) -c -o $@ $<
 
-$(OUT)/test: test.c test_kernels.h test_fuzz.h ../../test/unit/col/codec/gen.h $(OBJ) $(RS_LINK) $(HDR)
+$(OUT)/test: test.c test_strs.h test_fuzz.h ../../test/unit/col/codec/gen.h $(OBJ) $(RS_LINK) $(HDR)
 	$(CC) $(CFLAGS) -o $@ test.c $(OBJ) $(RS_LINK) $(PGLIB) -lpgport $(LDLIBS)
 
 $(OUT)/bench: bench.c gen.h $(OBJ) $(RS_LINK) $(HDR)

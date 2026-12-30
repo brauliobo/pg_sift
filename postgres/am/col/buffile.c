@@ -224,9 +224,6 @@ void sift_pg_f1_estate(void *ptr2, uint64 *out_result, void **out_ptr, void **ou
 	*out_result = 0;
 }
 void sift_pg_f1_col_jitter(void) { SIFT_COL_JITTER(); }
-void sift_pg_f1_bits_count(void *bits, uint64 nw, uint64 *out_result) { *out_result = sift_colk->bits_count(bits, (uint32) nw); }
-void sift_pg_f1_bits_to_idx(void *bits, uint64 nw, uint64 base, void *idx, uint64 *out_result) { *out_result = sift_colk->bits_to_idx(bits, (uint32) nw, (uint32) base, idx); }
-void sift_pg_f1_bits_to_flags(void *nulls, uint64 value, void *dst) { sift_colk->bits_to_flags(nulls, (uint32) value, dst); }
 void sift_pg_f1_reader_rd_locator(void *loc, void *src, uint64 *out_result, void **out_loc) {
 	*out_loc = loc;
 	*out_result = (*(RelFileLocator *) *out_loc = ((const SiftColSource *) src)->index->rd_locator, 0);

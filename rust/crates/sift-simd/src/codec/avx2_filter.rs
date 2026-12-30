@@ -2,7 +2,7 @@
 
 use super::{
     lut_hit, lut_u32_scalar, range_u8_scalar, range_u16_scalar, range_u32_scalar, range_u64_scalar,
-    zone_notnull_scalar, zone_range_scalar,
+    zone_notnull_scalar, zone_range_scalar, zone_set_by,
 };
 use crate::blocks::{lanes_word, word_blocks};
 use crate::vec_x86::{load128, load256, movemask32, movemask64, zip_word_blocks};
@@ -127,4 +127,14 @@ pub fn zone_notnull_avx2(nnull: &[u32], nvals: &[u32], keep: &mut [u64]) {
     use core::arch::x86_64::_mm256_cmpeq_epi32;
     let all_null = |n: &[u32; 8], v: &[u32; 8]| movemask32(_mm256_cmpeq_epi32(load256(n), load256(v)));
     zip_word_blocks(nnull, nvals, keep, all_null, |slot, null| *slot &= !null, zone_notnull_scalar);
+}
+
+/// # Safety
+/// Caller must ensure AVX2, BMI1, BMI2, and POPCNT are supported on the current CPU.
+#[inline(never)]
+#[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
+pub fn zone_set_avx2(sets: &[[u64; 4]], probe: &[u64; 4], keep: &mut [u64]) {
+    use core::arch::x86_64::_mm256_testz_si256;
+    let probe = load256(probe);
+    zone_set_by(sets, keep, |set| _mm256_testz_si256(load256(set), probe) == 0);
 }

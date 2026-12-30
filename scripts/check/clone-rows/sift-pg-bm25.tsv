@@ -36,10 +36,7 @@
 3	fn	andnot_into
 8	fn	attr_datum_rs
 17	fn	attr_get_val
-10	fn	bm25_accum_avx512
-15	fn	bm25_accum_inner_avx512
-20	fn	bm25_accum_scalar_rs
-11	fn	bm25_sel_avx512
+20	fn	bm25_sel_avx512
 5	fn	bm25_v_step_heap
 4	fn	bm25_v_step_totals
 12	fn	bm25a_doctext_fetch_any_try

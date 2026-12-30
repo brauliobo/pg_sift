@@ -5,7 +5,6 @@ use core::ffi::c_int;
 use sift_abi::{SiftErrBuf, SiftStatus};
 #[cfg(feature = "host-pg")]
 pub use sift_pg_col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_mcxt_switch};
-use sift_pg_core::sys::simd::col_kern::SiftColKernels;
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
     pub fn sift_f2e_pg_collate_is_c(collid: u32) -> bool;
@@ -91,9 +90,6 @@ sift_pg_base::pg_status! {
     pub fn sift_gpu_pg_release(old: *mut sift_abi::HostMemCtx, ctx: *mut sift_abi::HostMemCtx, trim: bool);
     pub fn sift_gpu_pg_own(ctx: *mut sift_abi::HostMemCtx, ptr: *mut u8, release: *mut u8);
     pub fn sift_gpu_pg_elements(value: u64, typid: *mut u64, elems: *mut *mut u64, nulls: *mut *mut bool, count: *mut i64);
-}
-unsafe extern "C" {
-    pub static sift_colk: *const SiftColKernels;
 }
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::server::{

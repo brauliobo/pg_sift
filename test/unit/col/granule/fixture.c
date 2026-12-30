@@ -718,8 +718,6 @@ void
 granule_fixture_init(void)
 {
 	kt_cpu_init();
-	sift_col_kernels_init();
-	sift_cc_kernels_init();
 	sift_cf_simd_init();
 	sift_like_simd_init();
 }

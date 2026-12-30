@@ -418,3 +418,29 @@ fn range_lut_and_zone_parity() {
     }
     rebind_mode(SimdMode::Auto);
 }
+
+#[test]
+fn zone_set_keeps_zones_that_share_a_bit_with_the_probe() {
+    let _guard = REBIND_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut rng = 0x9E37_79B9_7F4A_7C15u64;
+    for n in [0usize, 1, 2, 63, 64, 65, 127, 200, 1025] {
+        let sets: Vec<[u64; 4]> = (0..n)
+            .map(|_| core::array::from_fn(|_| rng_u64(&mut rng) & rng_u64(&mut rng) & rng_u64(&mut rng)))
+            .collect();
+        let probe = core::array::from_fn(|_| rng_u64(&mut rng) & rng_u64(&mut rng) & rng_u64(&mut rng));
+        let before: Vec<u64> = (0..n.div_ceil(64) + 1).map(|_| rng_u64(&mut rng)).collect();
+        let mut want = before.clone();
+        for (i, set) in sets.iter().enumerate() {
+            if set.iter().zip(&probe).all(|(a, b)| a & b == 0) {
+                want[i / 64] &= !(1 << (i % 64));
+            }
+        }
+        for mode in [SimdMode::Scalar, SimdMode::Auto] {
+            rebind_mode(mode);
+            let mut keep = before.clone();
+            codec::zone_set(&sets, &probe, &mut keep);
+            assert_eq!(keep, want, "n={n}");
+        }
+    }
+    rebind_mode(SimdMode::Auto);
+}

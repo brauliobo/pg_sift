@@ -445,8 +445,6 @@ CREATE FUNCTION sift._test_shred_count(doc jsonb, spec text) RETURNS int8
 CREATE FUNCTION sift._test_shred_summary(doc jsonb, spec text, OUT path text, OUT absent int4, OUT nulls int4,
 										 OUT vals int4, OUT overflow int4, OUT min text, OUT max text) RETURNS SETOF record
 	AS 'MODULE_PATHNAME', 'sift_test_shred_summary' LANGUAGE C STRICT;
-CREATE FUNCTION sift._test_shred_kern_rate(kernel text, n int4, iters int4) RETURNS float8
-	AS 'MODULE_PATHNAME', 'sift_test_shred_kern_rate' LANGUAGE C STRICT;
 
 
 -- Table module (src/table/f1/load/refusal.c): why the bulk load of a sift_table keeps the write buffers (NULL: it qualifies)

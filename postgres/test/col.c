@@ -41,13 +41,6 @@ void sift_col_test_inval(Relation idx) {
 	RelationCacheInvalidateEntry(RelationGetRelid(idx));
 }
 const char *sift_cpg_errdata_msg(const void *edata) { return ((const ErrorData *) edata)->message; }
-int64 sift_cpg_shred_kern_run(int w, const uint8 *st, const int64 *v, const uint32 *end, uint32 np, uint32 n, uint32 *cnt, uint64 *nl, uint64 *ov, uint32 *par, int64 *mni, int64 *mxi, double *mnf, double *mxf) {
-	return w == 0	? (sift_shred_kern->state_counts(st, n, cnt), cnt[2])
-		   : w == 1 ? (sift_shred_kern->state_bits(st, n, nl, ov), (int64) (nl[0] & 1))
-		   : w == 2 ? sift_shred_kern->minmax_i64(st, v, n, mni, mxi)
-		   : w == 3 ? sift_shred_kern->minmax_f64(st, (const double *) v, n, mnf, mxf)
-					: (sift_colk->expand_parents(end, np, par), par[0]);
-}
 SiftStatus sift_cpg_f1t_rows_within(SiftColSegment *seg, const SiftBound *lo, const SiftBound *hi, bool *ok, SiftErrBuf *eb) { CF_TRY(eb, *ok = sift_colk_rows_within(seg, lo, hi)); }
 SiftStatus sift_cpg_f1t_pred_text_cb(Oid rel, void *pred_p, bool *isnull, Datum *out, SiftErrBuf *eb) {
 	CF_TRY(eb, *out = (*isnull = ((List *) pred_p) == NIL) ? (Datum) 0 : CStringGetTextDatum(deparse_expression((Node *) make_ands_explicit((List *) pred_p), deparse_context_for(get_rel_name(rel), rel), false, false)));
@@ -118,7 +111,6 @@ F1T_D(sift_test_shred_count, 53)
 F1T_D(sift_test_shred_payloads, 54)
 F1T_D(sift_test_shred_recheck, 55)
 F1T_D(sift_test_shred_summary, 56)
-F1T_D(sift_test_shred_kern_rate, 57)
 F1T_D(sift_test_f2_framed_chunks, 58)
 F1T_D(sift_test_s55_granule_point, 59)
 F1T_D(sift_test_store_agg, 60)

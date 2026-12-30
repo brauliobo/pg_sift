@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: bench/bench shred   (SHRED_DOCS orders, default 50000; SHRED_ROUNDS best-of rounds, default 3)
-# The throughput of the shredder (docs/COL-SHRED.md) and of its SIMD kernels, on a throwaway cluster of scripts/pgtest.sh (the
-# testing build: sift._test_shred_count and sift._test_shred_kern_rate), SIFT_TMP (default /tmp/sift-bench-shred) and SIFT_PORT
+# The throughput of the shredder (docs/COL-SHRED.md) on a throwaway cluster of scripts/pgtest.sh (the
+# testing build: sift._test_shred_count), SIFT_TMP (default /tmp/sift-bench-shred) and SIFT_PORT
 # (default 56190). The cluster is destroyed when the step ends. bench/bench holds the perf lock; the server must not inherit it.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)

@@ -604,6 +604,7 @@ dependencies = [
  "sift-pg-sys",
  "sift-pg-table",
  "sift-scope-plan",
+ "sift-simd",
  "sift-table-f1",
 ]
 

@@ -268,14 +268,12 @@ void sift_r3_arena_fill_err(void *p0, SiftStatus st, void *p1) {
 }
 void sift_r3_arena_leave(void *sc) { sift_scope_leave(sc); }
 bool sift_r3_arena_scoped(void) { return sift_arena_scoped(); }
-void sift_r3_bytes_to_bits(const uint8 *flags, uint32 n, bool invert, uint8 *out) { sift_cck->bytes_to_bits(flags, (uint32) n, invert, out); }
 void sift_r3_cfilt_shm_ensure(void) {
 #ifdef SIFT_TESTING
 	sift_cfilt_shm_ensure();
 #endif
 }
 void sift_r3_cfilt_stat_add(int id, uint64 delta) { SIFT_CFSTAT_ADD((SiftCfiltStatId) id, delta); }
-uint32 sift_r3_count_nonzero_u8(const uint8 *flags, uint32 n) { return sift_cck->count_nonzero_u8(flags, n); }
 void sift_cm_filter_counts(void *p0, bool b0) {
 #ifdef SIFT_TESTING
 	uint64 *out = p0;
@@ -316,8 +314,6 @@ void sift_cm_gpw_phase_visit(int64 i0)
 	}
 }
 void * sift_r3_gpw_tstride_check(void *pts, uint64 len, uint32 ng) { return (void *) sift_tstride_check(pts, len, (uint32) ng); }
-void sift_f2d_gran_bss_decode_f8(const uint8 *planes, uint32 cnt, uint32 lo, uint32 n, void *out) { sift_cck->bss_decode_f8(planes, (uint32) cnt, (uint32) lo, (uint32) n, out); }
-void sift_f2d_gran_bss_encode_f8(void *vals, uint32 cnt, uint8 *planes) { sift_cck->bss_encode_f8(vals, (uint32) cnt, planes); }
 void sift_f2d_gran_cc_min_max(void *cc, int64 *min_out, int64 *max_out) { ((*min_out = sift_cc_min(cc)), (*max_out = sift_cc_max(cc))); }
 void sift_f2d_gran_cfilt_blocks_skipped(void) { SIFT_CFSTAT_ADD(SIFT_CFSTAT_BLOCKS_SKIPPED, 1); }
 void sift_f2d_gran_cfilt_framed_begin(void) { SIFT_CFSTAT_FRAMED_BEGIN(); }

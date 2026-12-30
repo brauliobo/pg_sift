@@ -408,7 +408,6 @@ sift_col_init
 sift_col_options
 sift_col_test_inval
 sift_cpg_mem_budget
-sift_cpg_shred_kern_run
 sift_cpg_xid_state
 sift_crc32c
 sift_crt_pg_backoff
@@ -460,8 +459,6 @@ sift_f2c_par_finish_workers
 sift_f2c_preagg_am
 sift_f2c_test_delete_aborted_subxact
 sift_f2d_arena_try_call
-sift_f2d_gran_bss_decode_f8
-sift_f2d_gran_bss_encode_f8
 sift_f2d_gran_cc_min_max
 sift_f2d_gran_double_shortest
 sift_f2d_gran_part_desc_crc
@@ -670,9 +667,7 @@ sift_pwt_type
 sift_pwt_unpack
 sift_quarantine_main
 sift_quarantine_plan_init
-sift_r3_bytes_to_bits
 sift_r3_cfilt_shm_ensure
-sift_r3_count_nonzero_u8
 sift_r3_f1_limit_get
 sift_r3_host_read_next_fxid
 sift_r3_mask_to_sel16

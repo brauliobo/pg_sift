@@ -28,7 +28,6 @@ pub mod batch_dead;
 pub mod batch_unit;
 pub mod chunk;
 pub mod chunk_dec;
-pub mod col_kern_scalar;
 pub mod ctest;
 pub mod ctest_run;
 pub mod dirpart;

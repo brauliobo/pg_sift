@@ -7,12 +7,10 @@ pub mod granule_float;
 pub mod granule_promo;
 #[cfg(feature = "host-pg")]
 pub mod granule_tid;
-pub mod kern;
 #[cfg(feature = "host-pg")]
 pub mod p1;
 #[cfg(feature = "host-pg")]
 pub mod shred_dyn;
-pub use sift_pg_col::shred::kern as shred_kern;
 pub mod shred_spec;
 #[cfg(feature = "host-pg")]
 pub mod skip;

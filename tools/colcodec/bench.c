@@ -11,7 +11,6 @@
 
 #include "col/hll.h"
 #include "harness.h"
-#include "ccshim.h"
 
 static u32	g_chunk = 16384;
 
@@ -264,7 +263,7 @@ speeds(const Table *t, const char *spec, const SiftSimdLevel lv[3], int nl)
 		s.b[i].cc = sift_cc_open(CurrentMemoryContext, s.b[i].p, s.b[i].len, false);
 	for (int l = 0; l < nl; l++)
 	{
-		cc_use_level(lv[l]);
+		kt_cpu_level(lv[l]);
 		printf("  %-8s %-7s open %7.3f  decode %6.3f  filter %6.3f  ns/value  get %6.1f ns\n", spec, kt_level_name[lv[l]], open_ns, timed(&s, op_decode, NULL),
 			   timed(&s, op_filter, NULL), timed(&s, op_get, NULL) * (double) s.rows / s.nb / 64);
 	}
@@ -299,8 +298,8 @@ main(int argc, char **argv)
 			verbose = true;
 	}
 	setvbuf(stdout, NULL, _IOLBF, 0);
-	cc_init();
-	nl = cc_levels(lv);
+	kt_cpu_init();
+	nl = kt_cpu_levels(lv);
 	gen_tables(&ot, &it, norders, 0);
 	ratio_table(&ot, verbose);
 	ratio_table(&it, verbose);

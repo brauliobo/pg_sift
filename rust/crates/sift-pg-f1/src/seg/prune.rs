@@ -15,10 +15,7 @@ use crate::seg::zone_prune::{
     Zones, cseg_kinds_exact_impl, cseg_leaf_stats_impl, lst_block, lst_sample, sample_zone, sift_col_leaf_stats_init,
     zone_arrays_impl,
 };
-use crate::seg::{
-    SIFT_COL_ZONE_SAMPLE, SiftColLeafStatsC, SiftColSegmentC, sift_r3_colk_zone_notnull, sift_r3_colk_zone_range,
-    sift_r3_colk_zone_set, sift_r3_cseg_ecube,
-};
+use crate::seg::{SIFT_COL_ZONE_SAMPLE, SiftColLeafStatsC, SiftColSegmentC, sift_r3_cseg_ecube};
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR};
 use core::ffi::c_int;
 use core::ptr;
@@ -26,6 +23,7 @@ use sift_abi::sorted::set_meets_i64;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_simd::codec::{zone_notnull, zone_range, zone_set};
 pub(crate) const PAGG_ECUBE_MINOR: i32 = 4;
 pub unsafe fn sift_rs_cseg_gorder_chunks(
     seg: *mut SiftColSegmentC,
@@ -282,17 +280,17 @@ unsafe fn prune_notnull_and_sets(
     keep: &mut [u64],
     lo: u32,
     hi: u32,
-    n: u32,
     ulo: u32,
     uhi: u32,
     sets: bool,
     setcut: *mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let kw = keep[lo as usize / 64..].as_mut_ptr();
-        sift_r3_colk_zone_notnull(z.nnull[lo as usize..].as_ptr(), z.nvals[lo as usize..].as_ptr(), n, kw);
+        let units = lo as usize..hi as usize;
+        let words = &mut keep[lo as usize / 64..];
+        zone_notnull(&z.nnull[units.clone()], &z.nvals[units.clone()], words);
         if t.fold_valid && !z.set.is_empty() {
-            sift_r3_colk_zone_set(z.set[lo as usize..].as_ptr(), n, t.fold.as_ptr(), kw);
+            zone_set(&z.set[units], &t.fold, words);
         }
         if sets {
             cseg_prune_sets_impl(seg, col, t, keep.as_mut_ptr(), ulo.max(lo), uhi.min(hi), setcut)?;
@@ -315,24 +313,17 @@ unsafe fn prune_words(
     sets: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let n = hi - lo;
-        let nw = (n as usize).div_ceil(64);
+        let units = lo as usize..hi as usize;
+        let nw = units.len().div_ceil(64);
         let start = lo as usize / 64;
-        let mut tmp = vec![0u64; nw.div_ceil(8) * 8 + 8];
         let save = if z.any_ovf || z.any_inl { Some(keep[start..start + nw].to_vec()) } else { None };
         match t.kind {
             COL_TEST_NONE => {
                 keep[start..start + nw].fill(0);
             }
             COL_TEST_SET | COL_TEST_RANGE => {
-                sift_r3_colk_zone_range(
-                    z.min[lo as usize..].as_ptr(),
-                    z.max[lo as usize..].as_ptr(),
-                    n,
-                    t.lo,
-                    t.hi,
-                    tmp.as_mut_ptr(),
-                );
+                let mut tmp = vec![0u64; nw];
+                zone_range(&z.min[units.clone()], &z.max[units], t.lo, t.hi, &mut tmp);
                 for (word, &mask) in keep[start..start + nw].iter_mut().zip(&tmp) {
                     *word &= mask;
                 }
@@ -349,18 +340,13 @@ unsafe fn prune_words(
                         }
                     }
                 }
-                prune_notnull_and_sets(seg, col, z, t, keep, lo, hi, n, ulo, uhi, sets, setcut)?;
+                prune_notnull_and_sets(seg, col, z, t, keep, lo, hi, ulo, uhi, sets, setcut)?;
             }
             COL_TEST_LUT => {
-                prune_notnull_and_sets(seg, col, z, t, keep, lo, hi, n, ulo, uhi, sets, setcut)?;
+                prune_notnull_and_sets(seg, col, z, t, keep, lo, hi, ulo, uhi, sets, setcut)?;
             }
             COL_TEST_NON_NULL | COL_TEST_NOT_NULL | COL_TEST_NOT_SET | COL_TEST_STRS => {
-                sift_r3_colk_zone_notnull(
-                    z.nnull[lo as usize..].as_ptr(),
-                    z.nvals[lo as usize..].as_ptr(),
-                    n,
-                    keep[start..].as_mut_ptr(),
-                );
+                zone_notnull(&z.nnull[units.clone()], &z.nvals[units], &mut keep[start..]);
             }
             COL_TEST_IS_NULL => {
                 for u in lo..hi {

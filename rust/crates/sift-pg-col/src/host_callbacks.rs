@@ -1,9 +1,4 @@
 #[unsafe(no_mangle)]
-pub static sift_vtbl_col_kern: sift_pg_base::FnTable<2> = sift_pg_base::FnTable([
-    crate::shred::kern::sift_shred_init as *const (),
-    crate::shred::kern::sift_shred_kernels_for as *const (),
-]);
-#[unsafe(no_mangle)]
 pub static sift_vtbl_col_host: sift_pg_base::FnTable<14> = sift_pg_base::FnTable([
     crate::compress::sift_colz_cctx_bytes as *const (),
     crate::compress::sift_colz_cctx_release as *const (),

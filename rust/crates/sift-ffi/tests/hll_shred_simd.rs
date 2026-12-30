@@ -19,9 +19,6 @@ use sift_pg_core::sys::hll::{
 };
 use sift_pg_runtime::simd::agg_kern::{SiftI128, sift_aggkern_avx2, sift_aggkern_avx512, sift_aggkern_avx512_conflict};
 use sift_pg_runtime::simd::cfilt_kern::sift_cf_range_w8_avx2;
-use sift_pg_runtime::simd::codec_kern::{sift_cc_kernels_avx2, sift_cc_kernels_avx512};
-use sift_pg_runtime::simd::col_kern::sift_col_kernels_avx2;
-use sift_pg_runtime::simd::shred_kern::sift_shred_kernels_avx2;
 use sift_rs::sift_rs_init;
 
 /// # Safety
@@ -205,23 +202,10 @@ fn simd_ffi_kernel_tables_parity() {
         assert_eq!(ub[15], 32.0);
         let _ = (bm, sift_kernels_avx2_nopdep);
 
-        let vals = [10u32, 20, 30, 40, 50, 60, 70, 80];
-        assert_eq!((sift_cc_kernels_avx2.max32)(vals.as_ptr(), 8), 80);
-        let _ = sift_cc_kernels_avx512;
-
-        let states = [0u8, 1, 2, 3, 2, 2, 1, 0];
-        let mut counts = [0u32; 4];
-        (sift_shred_kernels_avx2.state_counts)(states.as_ptr(), 8, counts.as_mut_ptr());
-        assert_eq!(counts, [2, 2, 3, 1]);
-
         let bytes = [5u8; 64];
         let mut out_w = [0u64; 1];
         sift_cf_range_w8_avx2(bytes.as_ptr(), 64, 3, 4, out_w.as_mut_ptr());
         assert_eq!(out_w[0], u64::MAX);
-
-        let a = [0xFFFFu64; 4];
-        let b = [0x0F0Fu64; 4];
-        assert_eq!((sift_col_kernels_avx2.bits_and_count)(a.as_ptr(), b.as_ptr(), 4), 32);
 
         let xs = [1i64, 2, 3, 4, 5, 6, 7, 8];
         let sum = (sift_aggkern_avx2.sum_i64_to_i128)(xs.as_ptr(), ptr::null(), 8, SiftI128::default());

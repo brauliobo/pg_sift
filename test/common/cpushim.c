@@ -96,4 +96,21 @@ kt_cpu_init(void)
 	detect();
 	sift_kernels_init();
 }
+
+/* Runs every kernel at a level, or at the highest one the CPU has below it */
+void
+kt_cpu_level(SiftSimdLevel level)
+{
+	sift_cpu.active = Min(level, sift_cpu.detected);
+	sift_rs_cpu_rebind(&(SiftRsCpu) {sift_cpu.flags, sift_cpu.detected, sift_cpu.active});
+}
+
+/* The levels the CPU runs, scalar first */
+int
+kt_cpu_levels(SiftSimdLevel lv[3])
+{
+	for (int l = SIFT_SIMD_SCALAR; l <= (int) sift_cpu.detected; l++)
+		lv[l] = (SiftSimdLevel) l;
+	return (int) sift_cpu.detected + 1;
+}
 #endif

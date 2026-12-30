@@ -417,7 +417,7 @@ levels_run(void *a)
 	static LevelOut out[3];
 	LevelJob	lj = {.j = a};
 	SiftSimdLevel lv[3];
-	int			n = fz_levels(lv);
+	int			n = kt_cpu_levels(lv);
 
 	if (!fz_try(level_open, &lj))
 		return;
@@ -425,10 +425,10 @@ levels_run(void *a)
 	{
 		memset(&out[l], 0, sizeof(out[l]));
 		lj.out = &out[l];
-		fz_use_level(lv[l]);
+		kt_cpu_level(lv[l]);
 		out[l].ok = fz_try(level_once, &lj);
 	}
-	fz_use_level(lv[n - 1]);
+	kt_cpu_level(lv[n - 1]);
 	for (int l = 1; l < n; l++)
 		levels_agree(&lj, &out[0], &out[l], l);
 }

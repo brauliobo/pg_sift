@@ -401,13 +401,13 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		return 0;
 	mode = getenv("FZ_MODE") && *getenv("FZ_MODE") ? atoi(getenv("FZ_MODE")) % NMODES : data[0] % NMODES;
 	memcpy(&j.arg, data + 1, 4);
-	nl = fz_levels(lv);
+	nl = kt_cpu_levels(lv);
 	j.len = size - 5;
 	for (int l = 0; l < nl; l++)
 	{
 		j.p = fz_copy(data + 5, j.len, pads[mode], aligns[mode]);
 		j.digest = 0;
-		fz_use_level(lv[l]);
+		kt_cpu_level(lv[l]);
 		if (!fz_try(runs[mode], &j))
 		{
 			free(j.p);
@@ -422,7 +422,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			fz_bad("mode %d: SIMD level %d decodes differently from scalar (%llx vs %llx)", mode, (int) lv[l],
 				   (unsigned long long) j.digest, (unsigned long long) first);
 	}
-	fz_use_level(SIFT_SIMD_SCALAR);
+	kt_cpu_level(SIFT_SIMD_SCALAR);
 	return 0;
 }
 

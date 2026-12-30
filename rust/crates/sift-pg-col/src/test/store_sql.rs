@@ -6,13 +6,12 @@ use crate::host::f1::{
 };
 use crate::host::types::{CBlobDamage, SiftTestDamageC};
 use crate::leaves::testing;
-use crate::pg_prim::{sift_cpg_arg_text, sift_cpg_f8_datum, sift_cpg_mcxt_current, sift_cpg_srf_init};
+use crate::pg_prim::{sift_cpg_arg_text, sift_cpg_mcxt_current, sift_cpg_srf_init};
 use crate::test::granule::{sift_rs_test_f2_framed_chunks, sift_rs_test_granule_point};
 use crate::test::misc::dispatch_extra_test;
 use crate::test::scope_sql::dispatch_scope;
 use crate::test::shred::{
-    sift_rs_test_shred, sift_rs_test_shred_kern_rate, sift_rs_test_shred_payloads, sift_rs_test_shred_recheck,
-    sift_rs_test_shred_summary,
+    sift_rs_test_shred, sift_rs_test_shred_payloads, sift_rs_test_shred_recheck, sift_rs_test_shred_summary,
 };
 use crate::test::store;
 use core::ffi::{c_char, c_int, c_void};
@@ -485,15 +484,9 @@ fn dispatch_store(id: i32, fcinfo: &HostCallInfo, isnull: &mut bool) -> Result<u
                 )?;
                 Ok(0)
             }
-            52..=57 => {
+            52..=56 => {
                 if id == 53 {
                     return store::shred_count(fcinfo);
-                }
-                if id == 57 {
-                    let name = f1t_cstr(fcinfo, 0)?;
-                    let (n, iters) = (fcinfo.args().value::<i32>(1), fcinfo.args().value::<i32>(2));
-                    let rate = sift_rs_test_shred_kern_rate(name, n, iters)?;
-                    return Ok(sift_cpg_f8_datum(rate));
                 }
                 let jb = host_out(Default::default(), |ac_res, eb| {
                     testing::sift_cm_test_json_arg(fcinfo.as_ptr().cast(), ac_res, eb)

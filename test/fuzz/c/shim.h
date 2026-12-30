@@ -21,8 +21,9 @@ extern void fz_init(void);
  */
 extern bool fz_try(void (*fn) (void *), void *arg);
 /* SIMD levels this CPU runs (scalar first), apart by their kernel tables or by the dispatch of sift_cpu.active; make one the active level */
-extern int	fz_levels(SiftSimdLevel lv[3]);
-extern void fz_use_level(SiftSimdLevel level);
+/* test/common/cpushim.c */
+extern int	kt_cpu_levels(SiftSimdLevel lv[3]);
+extern void kt_cpu_level(SiftSimdLevel level);
 /* Aborts with a message and the reproducing property name */
 extern void fz_bad(const char *fmt,...) pg_attribute_printf(1, 2) __attribute__((noreturn));
 
