@@ -29,6 +29,7 @@ use sift_f2_agg::map_preagg::contract_emit::{
 };
 use sift_f2_agg::map_preagg::fold_cover::{MapSpecRingCache, MapSpecRingEntry};
 use sift_f2_preagg::{DimKind, trunc_stride};
+use sift_host::SiftError;
 use sift_pg_agg_exec::filter_eval::CSiftClause;
 use sift_pg_base::guard::opt_slice_mut;
 use std::sync::Mutex;
@@ -104,9 +105,9 @@ pub(crate) unsafe fn bind_aggs_rs(
     cd: *const CSiftPreaggCubeDesc,
     pb: *mut CMapBind,
     dict: *const CSiftF2GranOffer,
-) -> bool {
+) -> Result<bool, SiftError> {
     if m.is_null() || o.is_null() || cd.is_null() || pb.is_null() || dict.is_null() {
-        return false;
+        return Ok(false);
     }
     unsafe {
         let mr = &*m;
@@ -141,7 +142,7 @@ pub(crate) unsafe fn bind_aggs_rs(
                 } else {
                     let slot = *(*u.pipe).arg_slot.add(j);
                     if slot < 0 || slot >= u.ncols {
-                        return false;
+                        return Ok(false);
                     }
                     let uc = &*u.cols.add(slot as usize);
                     raw_leaf = uc.leaf;
@@ -159,8 +160,8 @@ pub(crate) unsafe fn bind_aggs_rs(
                     pbr.ddict.as_mut_ptr(),
                     pbr.dist_mode.add(j),
                     pbr.dist.add(j),
-                ) {
-                    return false;
+                )? {
+                    return Ok(false);
                 }
                 *pbr.meas.add(j) = MAP_DIST_ONLY;
                 *pbr.dist_str.add(j) = is_str;
@@ -174,7 +175,7 @@ pub(crate) unsafe fn bind_aggs_rs(
                         &mut *(pbr.dist_nn_meas.add(j)),
                     )
                 {
-                    return false;
+                    return Ok(false);
                 }
                 pbr.has_dist = true;
             } else if d >= 0 {
@@ -186,12 +187,12 @@ pub(crate) unsafe fn bind_aggs_rs(
                         && ((*cd).meas_kind[mi as usize] >= SIFT_PMEAS_F4)
                             != (agg_class_for_oid(a.arg.typid) == SAGG_C_F64))
                 {
-                    return false;
+                    return Ok(false);
                 }
                 *pbr.meas.add(j) = mi;
             }
         }
-        true
+        Ok(true)
     }
 }
 pub(crate) unsafe fn bind_dims_rs(

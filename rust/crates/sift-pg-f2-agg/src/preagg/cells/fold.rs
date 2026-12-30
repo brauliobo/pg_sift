@@ -296,7 +296,7 @@ fn fold_star_stage(
                         let gr = &*pag_group(ctx.cd, ctx.v.gran_cells, gcell);
                         let is_null = ((gr.dim_null_mask >> (d as u32)) & 1) != 0;
                         if !is_null {
-                            codes_sl[r] = dict_code(gr.keys[d], gd);
+                            codes_sl[r] = dict_code(gr.keys[d], gd)?;
                             st.kvalid[k][r >> 6] |= 1u64 << (r & 63);
                         } else {
                             codes_sl[r] = gd.n;

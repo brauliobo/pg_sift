@@ -94,7 +94,7 @@ pub unsafe fn sift_agg_preagg_fcols_put(
                 let du = d as usize;
                 if (*vp).r#type == SVEC_UUID {
                     let gd = &(*dict.add(du)).d;
-                    let code = dict_code(gr.keys[du], gd);
+                    let code = dict_code(gr.keys[du], gd)?;
                     let off = *gd.off.add(code as usize) as usize;
                     let src = gd.bytes.add(off).cast::<u8>();
                     let bytes = sift_pg_base::guard::opt_slice(src, 16);

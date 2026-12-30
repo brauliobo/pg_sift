@@ -31,19 +31,6 @@ pub(super) fn all_rows_sel(n: u16) -> CSiftBatchSel {
     }
     bs
 }
-pub(crate) unsafe fn sift_f2e_pg_part_dict_load(
-    rel: *mut HostRel,
-    part: *const sift_abi::handles::SiftPart,
-    leaf: c_int,
-    kind: u32,
-) -> *const crate::preagg::elem::CSiftPartDict {
-    let part_m = part.cast_mut();
-    let mut a = leaf::preaggregate::PartDictLoad::new(kind, leaf, rel.cast(), part_m.cast());
-    if pg_try(|eb| unsafe { a.call(eb) }).is_err() {
-        return ptr::null();
-    }
-    a.arg0.cast::<crate::preagg::elem::CSiftPartDict>()
-}
 pub(crate) unsafe fn sift_f2e_pg_gran_hdr_chunk_no_overflow(
     o: *const CSiftF2GranOffer,
     phys: c_int,

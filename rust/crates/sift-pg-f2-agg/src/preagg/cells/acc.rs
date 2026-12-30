@@ -184,7 +184,10 @@ pub(crate) unsafe fn put_image(
     code: u32,
     row: usize,
 ) -> Result<(), SiftError> {
-    if code >= dict.n || dict.off.is_null() || dict.bytes.is_null() {
+    if code >= dict.n {
+        return Err(super::code_past_dictionary());
+    }
+    if dict.off.is_null() || dict.bytes.is_null() {
         return Err(SiftError::invariant("invalid preaggregate dictionary entry"));
     }
     unsafe {
@@ -270,10 +273,10 @@ pub(super) unsafe fn kb_put(
             if !is_null {
                 if kt == SVEC_DICT32 {
                     let dp: *mut MaybeUninit<u32> = kb_datas[i].cast();
-                    opt_slice_mut(dp, r + 1)[r].write(dict_code(gr.keys[du], &opt_slice(v.dict, du + 1)[du].d));
+                    opt_slice_mut(dp, r + 1)[r].write(dict_code(gr.keys[du], &opt_slice(v.dict, du + 1)[du].d)?);
                 } else if kt == SVEC_UUID || kt == SVEC_STRVIEW {
                     let dict = &opt_slice(v.dict, du + 1)[du].d;
-                    put_image(&mut kb_vecs[i], dict, dict_code(gr.keys[du], dict), r)?;
+                    put_image(&mut kb_vecs[i], dict, dict_code(gr.keys[du], dict)?, r)?;
                 } else {
                     let val =
                         if sift_f2e_pg_cells_has_bin_out(pa.cast(), i as i32) && cd.dim_kind[du] == SIFT_PDIM_MONTH {
@@ -467,7 +470,7 @@ pub(super) unsafe fn dist_put_val(
         let r = *v.kb_n as usize;
         if kind == SIFT_PDIM_IMAGE32 {
             let dict = &(*kd).d;
-            put_image(&mut *v.dvec, dict, dict_code(val, dict), r)?;
+            put_image(&mut *v.dvec, dict, dict_code(val, dict)?, r)?;
         } else {
             sift_agg_preagg_dict_str_vec(v.dvec, kd, val, r as u32)?;
         }

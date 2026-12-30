@@ -27,6 +27,7 @@ use sift_abi::col::{
 };
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
 use sift_abi::pg::DATEOID;
+use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftGranuleDict;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::scope::unnest::where_eval::sift_f2_unnest_in_dim_keys;
@@ -246,34 +247,31 @@ pub unsafe fn sift_agg_preagg_bind_dist_attr(
     ddict: *mut CSiftKeyDict,
     mode_out: *mut u8,
     idx_out: *mut c_int,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let want_kind = if is_str { SIFT_PDIM_DICT32 } else { SIFT_PDIM_INT64 };
         let dim = sift_agg_preagg_find_dim_kind(cd, phys_leaf, u32::from(want_kind));
         if dim >= 0 {
             *mode_out = DIST_SRC_DIM;
             *idx_out = dim;
-            return true;
+            return Ok(true);
         }
         if allow_list {
             let d = sift_agg_preagg_find_dist(cd, phys_leaf);
-            if d >= 0 {
-                let dict_ok = sift_agg_preagg_dist_dict(o, phys_leaf, u32::from(want_kind), ddict.add(d as usize));
-                if dict_ok {
-                    *mode_out = DIST_SRC_LIST;
-                    *idx_out = d;
-                    return true;
-                }
+            if d >= 0 && sift_agg_preagg_dist_dict(o, phys_leaf, u32::from(want_kind), ddict.add(d as usize))? {
+                *mode_out = DIST_SRC_LIST;
+                *idx_out = d;
+                return Ok(true);
             }
         }
         if !is_str && col_zone_ok {
             if sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys_leaf) {
                 *mode_out = DIST_SRC_ZONE_CONST;
                 *idx_out = phys_leaf;
-                return true;
+                return Ok(true);
             }
         }
-        false
+        Ok(false)
     }
 }
 pub fn sift_agg_preagg_dist_score(dist_mode: &[u8], naggs: c_int) -> c_int {

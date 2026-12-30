@@ -346,7 +346,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
                     } else {
                         0
                     };
-                    pb_mut.usable = sift_agg_preagg_dim_dicts(&dict, cd, pb_mut.dict.as_mut_ptr(), ptr::null());
+                    pb_mut.usable = sift_agg_preagg_dim_dicts(&dict, cd, pb_mut.dict.as_mut_ptr(), ptr::null())?;
                     for j in 0..(sr.naggs.max(0) as usize) {
                         if !pb_mut.usable {
                             break;
@@ -354,7 +354,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
                         let ab = &*pb_mut.agg.add(j);
                         if ab.src == ASRC_DIST {
                             pb_mut.usable =
-                                sift_agg_preagg_dist_dict(&dict, ab.leaf, ab.dist_kind, pb_mut.dist_dict.add(j));
+                                sift_agg_preagg_dist_dict(&dict, ab.leaf, ab.dist_kind, pb_mut.dist_dict.add(j))?;
                         }
                     }
                 }

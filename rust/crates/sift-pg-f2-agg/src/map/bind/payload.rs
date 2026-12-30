@@ -1,5 +1,5 @@
 use super::{bind_aggs_rs, bind_bins_rs, bind_dims_rs};
-use crate::common::{err_failed, host_alloc_in};
+use crate::common::{err_failed, host_alloc_in, or_err};
 pub(crate) use crate::leaf::ops::{
     sift_pg_map_cube_skipped_grans, sift_pg_map_derived_list_bind_part, sift_pg_map_granule_rows,
     sift_pg_map_injective, sift_pg_map_part_cube_stats, sift_pg_map_record_open, sift_pg_map_vqual_bind,
@@ -68,7 +68,7 @@ unsafe fn bind_cubes_rs(
         let spec = if !stored.is_null() { sift_preagg_stored_residual(stored, mr.spec) } else { mr.spec };
         let rdim = if mr.range_dim >= 0 { (*u.pipe).dim[mr.range_dim as usize] } else { ptr::null() };
         let implied = if !stored.is_null() {
-            let imp = crate::common::or_err(
+            let imp = or_err(
                 err,
                 sift_pg_map_stored_implied_preds(stored, or.rel, or.schema.cast(), u.ps.pred.cast(), u.ps.npred),
                 ptr::null_mut(),
@@ -79,7 +79,7 @@ unsafe fn bind_cubes_rs(
             ptr::null_mut()
         };
         let mut eb = CMapElemBind::default();
-        if !crate::common::or_err(
+        if !or_err(
             err,
             sift_pg_map_vqual_bind(&mut eb, spec, o, rdim, mr.range_leaf, u.ps.npred, u.vqual_exact, bind_cx.cast()),
             false,
@@ -169,7 +169,7 @@ unsafe fn bind_cubes_rs(
             let uncov = if !stored.is_null() {
                 0.0
             } else {
-                let sk = crate::common::or_err(err, sift_pg_map_cube_skipped_grans(or.rel, cubes.cast(), k as i32), 0);
+                let sk = or_err(err, sift_pg_map_cube_skipped_grans(or.rel, cubes.cast(), k as i32), 0);
                 return_on_error!(err, false);
                 f64::from(sk) * gran_rows
             };
@@ -183,18 +183,20 @@ unsafe fn bind_cubes_rs(
             );
             if (cand_miss < best_miss || (cand_miss == best_miss && base_cost < best))
                 && sift_agg_map_bind_notnull(m, o, cd, &mut try_pb)
-                && bind_aggs_rs(m, o, cd, &mut try_pb, dict)
+                && or_err(err, bind_aggs_rs(m, o, cd, &mut try_pb, dict), false)
                 && bind_bins_rs(m, o, cd, &mut try_pb, err)
             {
                 return_on_error!(err, false);
                 schema_ok = true;
-                let dicts_ok = sift_agg_preagg_dim_dicts(dict, cd, try_pb.dict.as_mut_ptr(), derived.cast());
+                let dicts_ok =
+                    or_err(err, sift_agg_preagg_dim_dicts(dict, cd, try_pb.dict.as_mut_ptr(), derived.cast()), false);
+                return_on_error!(err, false);
                 let inj_ok = if !dicts_ok {
                     false
                 } else if !mr.has_count_rows || mr.dim_ctx.kdim >= 0 {
                     true
                 } else {
-                    let ok = crate::common::or_err(
+                    let ok = or_err(
                         err,
                         sift_pg_map_injective(
                             mr.spec,
@@ -266,11 +268,8 @@ unsafe fn resolve_key_eq_rs(mr: &mut CMapPreagg, pp: *const CMapPreaggPart, err:
             return;
         }
         let (mut sp_bytes, mut slen) = (ptr::null(), 0u32);
-        let has_eq = crate::common::or_err(
-            err,
-            crate::map::contract::sift_pg_map_where_eq_str(mr.eev, 0, &mut sp_bytes, &mut slen),
-            false,
-        );
+        let has_eq =
+            or_err(err, crate::map::contract::sift_pg_map_where_eq_str(mr.eev, 0, &mut sp_bytes, &mut slen), false);
         if err_failed(err) || !has_eq {
             return;
         }
@@ -371,11 +370,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
             }
             _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pay_cx.cast());
             part = if let Some(rec) = record.as_ref() {
-                let p = crate::common::or_err(
-                    err,
-                    sift_pg_map_part_open_desc(rel, ptr::addr_of!(rec.part).cast()),
-                    ptr::null(),
-                );
+                let p = or_err(err, sift_pg_map_part_open_desc(rel, ptr::addr_of!(rec.part).cast()), ptr::null());
                 if err_failed(err) {
                     return false;
                 }
@@ -387,7 +382,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
         let mut derived: *mut CMapDerivedListPart = ptr::null_mut();
         let mut pp: *const CMapPreaggPart = ptr::null();
         if !mr.list_ext.is_null() {
-            derived = crate::common::or_err(
+            derived = or_err(
                 err,
                 sift_pg_map_derived_list_bind_part(
                     ptr::addr_of_mut!(mr.list_bind).cast(),
@@ -406,7 +401,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
                 pp = dr.preagg;
             }
         } else if record.is_null() || sift_pg_map_record_covers_offer(stored, record, o) {
-            pp = crate::common::or_err(err, sift_pg_map_record_open(stored, rel, part.cast(), record, o), ptr::null());
+            pp = or_err(err, sift_pg_map_record_open(stored, rel, part.cast(), record, o), ptr::null());
             if err_failed(err) {
                 return false;
             }

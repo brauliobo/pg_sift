@@ -1,4 +1,6 @@
 use super::*;
+use crate::leaf::ops::sift_f2pg_two_part_dict_load;
+use crate::preagg::cells::{code_past_dictionary, dict_code};
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
 };
@@ -78,10 +80,10 @@ pub unsafe fn sift_agg_preagg_dim_dicts(
     cd: *const CSiftPreaggCubeDesc,
     dict: *mut CSiftKeyDict,
     derived: *const c_void,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         if o.is_null() || cd.is_null() || dict.is_null() {
-            return false;
+            return Ok(false);
         }
         let (or, cdr) = (&*o, &*cd);
         let nd = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
@@ -96,13 +98,18 @@ pub unsafe fn sift_agg_preagg_dim_dicts(
                 dict_sl[d] = make_list_dict(derived, leaf);
                 continue;
             }
-            let pd = sift_f2e_pg_part_dict_load(or.rel, or.part.cast(), c_int::from(leaf), SIFT_DICT_KIND_STR as u32);
+            let pd = sift_f2pg_two_part_dict_load(
+                or.rel.cast(),
+                or.part.cast(),
+                c_int::from(leaf),
+                SIFT_DICT_KIND_STR as u8,
+            )?;
             if pd.is_null() && kind == SIFT_PDIM_DICT32 {
-                return false;
+                return Ok(false);
             }
             dict_sl[d] = if pd.is_null() { CSiftKeyDict::zero() } else { make_key_dict(or, &*pd) };
         }
-        true
+        Ok(true)
     }
 }
 pub(crate) unsafe fn sift_agg_preagg_dist_dict(
@@ -110,21 +117,21 @@ pub(crate) unsafe fn sift_agg_preagg_dist_dict(
     leaf: c_int,
     kind: u32,
     out: *mut CSiftKeyDict,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let kind = kind as u8;
         if o.is_null() || out.is_null() {
-            return false;
+            return Ok(false);
         }
         let or = &*o;
-        let pd = sift_f2e_pg_part_dict_load(or.rel, or.part.cast(), leaf, SIFT_DICT_KIND_STR as u32);
+        let pd = sift_f2pg_two_part_dict_load(or.rel.cast(), or.part.cast(), leaf, SIFT_DICT_KIND_STR as u8)?;
         if kind != SIFT_PDIM_IMAGE32 && (kind == SIFT_PDIM_DICT32) != !pd.is_null() {
-            return false;
+            return Ok(false);
         }
         if !pd.is_null() {
             *out = make_key_dict(or, &*pd);
         }
-        true
+        Ok(true)
     }
 }
 pub unsafe fn sift_agg_preagg_dict_str_vec(
@@ -139,10 +146,6 @@ pub unsafe fn sift_agg_preagg_dict_str_vec(
         };
         put_dict_vals(vr, dict, &[code_key], n as usize)
     }
-}
-#[cold]
-fn code_past_dictionary() -> SiftError {
-    SiftError::corrupt_data("sift: a dictionary code is past its dictionary")
 }
 #[inline]
 pub(crate) unsafe fn put_dict_vals(
@@ -163,10 +166,8 @@ pub(crate) unsafe fn put_dict_vals(
                     .ok_or_else(code_past_dictionary)?;
                 let offs = opt_slice(d.off, d.n as usize + 1);
                 for (x, &val) in xs[row..].iter_mut().zip(vals) {
-                    if !(0..i64::from(d.n)).contains(&val) {
-                        return Err(code_past_dictionary());
-                    }
-                    let (start, end) = (offs[val as usize], offs[val as usize + 1]);
+                    let code = dict_code(val, d)? as usize;
+                    let (start, end) = (offs[code], offs[code + 1]);
                     x.write(make_strview(d.bytes.add(start as usize), end - start));
                 }
             }

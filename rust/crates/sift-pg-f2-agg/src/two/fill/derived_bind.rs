@@ -138,7 +138,7 @@ unsafe fn bind_aggs(
     dict: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     pb: &mut CTwoPartBind,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let ispec = &*ctx.inner_spec;
         let e = &(&*ispec.ext).elem;
@@ -202,17 +202,17 @@ unsafe fn bind_aggs(
                 &cdr.meas_leaf[..nm],
                 &cdr.meas_kind[..nm],
             ) else {
-                return false;
+                return Ok(false);
             };
             pb.meas[j] = meas;
             pb.bin_mask[j] = bmask;
             if src == STWO_AGG_DIST_ATTR {
                 let Some(&slot) = key_slots.get(am.inner_key as usize) else {
-                    return false;
+                    return Ok(false);
                 };
                 let is_str = agg_class(oa.arg.typid) == TWO_SAGG_C_TEXT;
                 let Some(uc) = usize::try_from(slot).ok().and_then(|s| ucols.get(s)) else {
-                    return false;
+                    return Ok(false);
                 };
                 let leaf = offer_leaf(o, uc.leaf);
                 let col_zone_ok = !uc.month && !uc.json && !uc.member && uc.mask == 0 && !uc.jtype;
@@ -227,14 +227,14 @@ unsafe fn bind_aggs(
                     pb.ddict.as_mut_ptr(),
                     &mut pb.dist_mode[j],
                     &mut pb.dist[j],
-                ) {
-                    return false;
+                )? {
+                    return Ok(false);
                 }
                 pb.dist_str[j] = is_str;
                 pb.has_dist = true;
             }
         }
-        true
+        Ok(true)
     }
 }
 pub(super) unsafe fn bind_cubes(
@@ -342,7 +342,8 @@ pub(super) unsafe fn bind_cubes(
             let fbw = fallback_work(n_nf_preds - nf_covered, cand.elem_only, fb, gran_rows);
             cand.score =
                 physical_cost((st.bytes as f64) / ng, st.est_cells / ng, uncov, 0.0, fbw, st.cell_size, st.ndims);
-            if (derived.is_null() && two_part_bind_worse(&cand, &ctx.pb)) || !bind_aggs(ctx, offer, dict, cd, &mut cand)
+            if (derived.is_null() && two_part_bind_worse(&cand, &ctx.pb))
+                || !bind_aggs(ctx, offer, dict, cd, &mut cand)?
             {
                 continue;
             }
@@ -355,7 +356,7 @@ pub(super) unsafe fn bind_cubes(
                 sift_agg_preagg_dist_score(opt_slice(cand.dist_mode.as_ptr(), plan.naggs as usize), plan.naggs);
             cand.score += fallback_work(0, false, dscore, gran_rows);
             if (derived.is_null() && two_part_bind_worse(&cand, &ctx.pb))
-                || !sift_agg_preagg_dim_dicts(dict, cd, cand.dict.as_mut_ptr(), derived.cast())
+                || !sift_agg_preagg_dim_dicts(dict, cd, cand.dict.as_mut_ptr(), derived.cast())?
             {
                 continue;
             }

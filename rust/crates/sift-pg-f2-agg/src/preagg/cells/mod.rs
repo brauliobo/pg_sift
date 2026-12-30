@@ -22,6 +22,7 @@ pub(crate) use fold::*;
 use sift_abi::agg::{SAGG_AVG, SAGG_C_F64, SAGG_COUNT_STAR, SAGG_SUM};
 use sift_abi::format::{SIFT_PDIM_IMAGE32, SIFT_PDIM_NULLFLAG};
 use sift_abi::pg::UUIDOID;
+use sift_host::SiftError;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};
 use sift_vec::VEC_WORDS;
 const ASRC_ROWS: u32 = 0;
@@ -230,6 +231,10 @@ fn preagg_dict_dim(kind: u8) -> bool {
     kind == SIFT_PDIM_DICT32 || kind == SIFT_PDIM_IMAGE32
 }
 #[inline]
-pub(crate) fn dict_code(key: i64, d: &CSiftGranuleDict) -> u32 {
-    if d.n == 0 { 0 } else { (key as u64 as u32).min(d.n - 1) }
+pub fn dict_code(key: i64, d: &CSiftGranuleDict) -> Result<u32, SiftError> {
+    u32::try_from(key).ok().filter(|&code| code < d.n).ok_or_else(code_past_dictionary)
+}
+#[cold]
+pub(crate) fn code_past_dictionary() -> SiftError {
+    SiftError::corrupt_data("sift: a dictionary code is past its dictionary")
 }
