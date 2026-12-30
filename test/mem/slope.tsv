@@ -19,6 +19,7 @@ order_all	slope	12	sampled	clean		select k_hi, amount from {f} order by amount d
 distinct_int	slope	12	sampled	clean		select distinct k_hi from {f};	=	
 lookup_join_class	slope	12	sampled	clean		select d.cls, count(*), sum(f.amount) from {f} f join {d} d on d.id = f.k_hi group by 1;	=	
 lookup_join_label	slope	12	sampled	clean		select d.label, count(*) from {f} f join {d} d on d.id = f.k_hi group by 1;	=	
+batch_join_label	slope	12	sampled	clean	drop table if exists bj{n}; create table bj{n} as select id, label from {d}; create index bj{n}_col on bj{n} using sift_col (id, label); vacuum analyze bj{n};	set enable_seqscan=off; set enable_sort=off; set enable_hashagg=off; set enable_hashjoin=off; set enable_mergejoin=off; set enable_nestloop=off; select d.label, count(*), sum(f.amount) from {f} f join bj{n} d on d.id = f.k_hi group by 1;	=	
 search_top	slope	12	sampled	clean		select id from {f} where title @@> 'wireless charger' order by sift.score(ctid) desc, id limit 10;	=	
 search_group	slope	12	sampled	clean		select cat, count(*) from {f} where title @@> 'wireless' group by 1;	=	
 search_prefix	slope	12	sampled	clean		select count(*) from {f} where title @@> 'wire*';	=	

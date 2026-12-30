@@ -283,6 +283,8 @@ fn bagg_next_group(st: &mut BaggState) -> Result<*mut sift_abi::PgNode, SiftErro
         bagg_run(st)?;
     }
     join_host::clear_slot(slot)?;
+    mcxt_reset(st.eval_cx.cast())?;
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(st.eval_cx.cast()) };
     let sl = join_host::complex::tail::slot_values(slot, 0)?;
     if join_host::ext::group_next(st.group, sl.0, sl.1)?[0] == 0 {
         return Ok(ptr::null_mut());
