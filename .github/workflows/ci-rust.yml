@@ -65,7 +65,9 @@ jobs:
 
       # before the caches: the jobs that link the archive wait for this job
       - name: Compress the archive
-        run: zstd -T0 -3 -q --output-dir-flat "$RUNNER_TEMP/archive" "$SIFT_RUST_CACHE_DIR"/*.a
+        run: |
+          mkdir "$RUNNER_TEMP/archive"
+          zstd -T0 -3 -q --output-dir-flat "$RUNNER_TEMP/archive" "$SIFT_RUST_CACHE_DIR"/*.a
 
       - uses: actions/upload-artifact@v6
         with:
