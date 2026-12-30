@@ -1,16 +1,11 @@
-use crate::f2::storage::l0::ops::{
-    CXlL0Append, SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, SIFT_PT_L0_SLAB, SIZEOF_L0_SLAB_HDR,
-};
-use crate::f2::storage::part::base::format_abi::{
-    sift_r3_pf_page_data, sift_r3_pf_page_get_used, sift_r3_pf_page_init_part, sift_r3_pf_page_seal,
-    sift_r3_pf_page_set_used,
-};
+use crate::f2::storage::l0::ops::CXlL0Append;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use sift_abi::format::SIFT_PAGE_PAYLOAD;
-use sift_abi::xid::fxid_older;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_l0::l0_wire::L0SlabPageHeader;
+use sift_f2_l0::slab_page::{NewSlab, SlabAppend};
+use sift_f2_wire::page::BLCKSZ;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct BuildMetadata {
@@ -268,60 +263,46 @@ pub unsafe fn bl_blk_open(
 pub(crate) unsafe fn l0_batch_rows(batch: *const c_char) -> u16 {
     unsafe { batch.cast::<u16>().read_unaligned() }
 }
-pub unsafe fn l0_write_batch_to_page(
-    page: *mut c_char,
-    batch: *const c_char,
-    batch_bytes: u32,
-    fxid: u64,
-    chain_rows: u32,
-    seal: bool,
-) {
+/// # Safety
+/// `batch` is a batch, which begins with its length.
+pub(crate) unsafe fn l0_batch_bytes<'a>(batch: *const c_char) -> &'a [u8] {
+    // SAFETY: as the caller promises.
     unsafe {
-        let b_nrows = l0_batch_rows(batch);
-        let used = sift_r3_pf_page_get_used(page);
-        assert!(
-            (used as usize) + (batch_bytes as usize) <= SIFT_PAGE_PAYLOAD,
-            "L0 slab batch {batch_bytes} does not fit page (used {used})"
-        );
-        {
-            let data = sift_r3_pf_page_data(page).cast::<u8>();
-            sift_pg_base::guard::copy_opt(batch.cast::<u8>(), data.add(used as usize), batch_bytes as usize);
-            let nb = data.add(6).cast::<u16>();
-            *nb = (*nb).wrapping_add(1);
-            let pr = data.add(16).cast::<u16>();
-            *pr = (*pr).wrapping_add(b_nrows);
-            let min_x = data.add(24).cast::<u64>();
-            let max_x = data.add(32).cast::<u64>();
-            *min_x = fxid_older(*min_x, fxid);
-            if *max_x == 0 || fxid > *max_x {
-                *max_x = fxid;
-            }
-            let flags = data.add(4).cast::<u16>();
-            if (*flags & SIFT_L0_SLAB_REV) != 0 {
-                data.add(20).cast::<u32>().write_unaligned(chain_rows);
-            }
-            if seal {
-                *flags |= SIFT_L0_SLAB_SEALED;
-            }
-            sift_r3_pf_page_set_used(page, used + batch_bytes);
-            sift_r3_pf_page_seal(page);
-        }
+        let bytes = batch.cast::<u32>().add(1).read_unaligned();
+        opt_slice(batch.cast::<u8>(), bytes as usize)
     }
 }
+/// The page in the buffer at `page`.
+///
+/// # Safety
+/// `page` is a page which this backend holds exclusively, for as long as the reference lives.
+#[inline]
+pub(crate) unsafe fn page_mut<'a>(page: *mut c_char) -> &'a mut [u8; BLCKSZ] {
+    // SAFETY: as the caller promises.
+    unsafe { &mut *page.cast::<[u8; BLCKSZ]>() }
+}
+/// # Safety
+/// `page` is held exclusively, and `batch` has as many bytes as the record says.
 pub unsafe extern "C" fn sift_rs_l0_apply_page(page: *mut c_char, rec_raw: *const c_void, batch: *const c_char) {
-    unsafe {
+    // SAFETY: as the caller promises.
+    let (page, rec, batch) = unsafe {
         let rec = &*rec_raw.cast::<CXlL0Append>();
-        if rec.is_new != 0 {
-            sift_r3_pf_page_init_part(page, SIFT_PT_L0_SLAB, rec.part_gen, rec.part_id);
-            let sl = sift_r3_pf_page_data(page).cast::<L0SlabPageHeader>();
-            (*sl).magic = SIFT_L0_SLAB_MAGIC;
-            (*sl).flags = rec.page_flags;
-            (*sl).link_blk = rec.prev_blk;
-            (*sl).chain_pages = rec.chain_pages;
-            (*sl).min_xid = 0;
-            (*sl).max_xid = 0;
-            sift_r3_pf_page_set_used(page, SIZEOF_L0_SLAB_HDR);
-        }
-        l0_write_batch_to_page(page, batch, u32::from(rec.batch_bytes), rec.fxid, rec.chain_rows, rec.seal != 0);
-    }
+        let batch = opt_slice(batch.cast::<u8>(), usize::from(rec.batch_bytes));
+        (page_mut(page), rec, batch)
+    };
+    let append = SlabAppend {
+        new_page: (rec.is_new != 0).then_some(NewSlab {
+            generation: rec.part_gen,
+            part_id: rec.part_id,
+            prev_blk: rec.prev_blk,
+            chain_pages: rec.chain_pages,
+            flags: rec.page_flags,
+        }),
+        batch,
+        fxid: rec.fxid,
+        chain_rows: rec.chain_rows,
+        seal: rec.seal != 0,
+    };
+    // SAFETY: only borrowed and plain values are alive here when the error is raised.
+    unsafe { pg_global::result(|| append.ready(page).map(|ready| ready.apply())) };
 }

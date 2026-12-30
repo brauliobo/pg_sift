@@ -2,7 +2,8 @@ use sift_abi::xid::{fxid_is_normal, xid_is_normal};
 use sift_f2_l0::l0_wire::{L0SlabPageHeader, shard_slab_add_batch_raw};
 use sift_f2_l0::l0_wire::{raw_page_reset_body, shard_slab_format_raw};
 use sift_f2_l0::oldest::{pend_del_page_oldest, slab_page_oldest};
-use sift_f2_l0::pend_del::{PendDelPageHeader, SIFT_PD_TID_SUCC};
+use sift_f2_l0::pend_del::{NewPendDelPage, PendDelAppend, PendDelPageHeader, SIFT_PD_TID_SUCC};
+use sift_f2_l0::slab_page::{NewSlab, SlabAppend};
 use sift_f2_wire::page::BLCKSZ;
 
 const FROZEN: u32 = 2;
@@ -28,29 +29,45 @@ fn page() -> [u8; BLCKSZ] {
     page
 }
 
-fn slab_page(writers: &[u32]) -> [u8; BLCKSZ] {
+fn batch(xmin: u32) -> [u8; 48] {
+    let mut batch = [0; 48];
+    batch[..8].copy_from_slice(&[1, 0, 1, 0, 48, 0, 0, 0]);
+    batch[8..12].copy_from_slice(&xmin.to_le_bytes());
+    batch
+}
+
+fn sharded_slab_page(writers: &[u32]) -> [u8; BLCKSZ] {
     let mut page = page();
     shard_slab_format_raw(&mut page, 77, 1, 0);
     for &xmin in writers {
-        let mut batch = [0; 24];
-        batch[0..2].copy_from_slice(&1u16.to_le_bytes());
-        batch[4..8].copy_from_slice(&24u32.to_le_bytes());
-        batch[8..12].copy_from_slice(&xmin.to_le_bytes());
-        shard_slab_add_batch_raw(&mut page, &batch, u64::from(xmin));
+        shard_slab_add_batch_raw(&mut page, &batch(xmin), u64::from(xmin));
+    }
+    page
+}
+
+fn slab_page(writers: &[u32]) -> [u8; BLCKSZ] {
+    let mut page = [0; BLCKSZ];
+    let mut new_page = Some(NewSlab { generation: 1, part_id: 1, prev_blk: 77, chain_pages: 1, flags: 0 });
+    for &xmin in writers {
+        let (batch, fxid) = (batch(xmin), u64::from(xmin));
+        let append = SlabAppend { new_page: new_page.take(), batch: &batch, fxid, chain_rows: 0, seal: false };
+        append.ready(&mut page).unwrap().apply();
     }
     page
 }
 
 fn pend_del_page(deleters: &[(u64, u32)]) -> [u8; BLCKSZ] {
-    let mut page = page();
-    let oldest = oldest_normal(deleters.iter().filter(|d| d.0 & SIFT_PD_TID_SUCC == 0).map(|d| d.1));
-    store_min(&mut page, 16, oldest.unwrap_or(0));
-    for (record, (tid, xmax)) in page[DATA + 32..].chunks_mut(16).zip(deleters) {
-        record[0..8].copy_from_slice(&tid.to_le_bytes());
-        record[8..12].copy_from_slice(&xmax.to_le_bytes());
+    let mut page = [0; BLCKSZ];
+    let new_page = Some(NewPendDelPage { generation: 1, part_id: 1, prev_blk: 77 });
+    let start = PendDelAppend { new_page, encoded: &[], nrecs: 0, flags: 0, min_xid: 0, max_xid: 0 };
+    start.ready(&mut page).unwrap().apply();
+    for (tid, xmax) in deleters {
+        let encoded = [tid.to_le_bytes(), u64::from(*xmax).to_le_bytes()].concat();
+        let fxid = if tid & SIFT_PD_TID_SUCC == 0 { u64::from(*xmax) } else { 0 };
+        let append =
+            PendDelAppend { new_page: None, encoded: &encoded, nrecs: 1, min_xid: fxid, max_xid: fxid, ..start };
+        append.ready(&mut page).unwrap().apply();
     }
-    let lower = (DATA + 32 + deleters.len() * 16) as u16;
-    page[12..14].copy_from_slice(&lower.to_le_bytes());
     page
 }
 
@@ -70,14 +87,15 @@ fn normal(found: Option<u64>) -> Option<u64> {
 fn a_slab_page_never_hides_its_oldest_writer() {
     let mut random = Random(1);
     for _ in 0..500 {
-        let writers: Vec<_> = (0..random.below(9)).map(|_| random.writer()).collect();
+        let writers: Vec<_> = (0..=random.below(8)).map(|_| random.writer()).collect();
         let want = oldest_normal(writers.iter().copied());
-        let mut page = slab_page(&writers);
-        let stored = L0SlabPageHeader::decode(&page[DATA..]).unwrap().min_xid;
-        assert_eq!(Some(stored).filter(|&x| fxid_is_normal(x)), want, "{writers:?}");
-        for old_version_min in [stored, 0, 1, 2] {
-            store_min(&mut page, 24, old_version_min);
-            assert_eq!(normal(slab_page_oldest(&page, u64::from)), want, "{writers:?} stored as {old_version_min}");
+        for mut page in [slab_page(&writers), sharded_slab_page(&writers)] {
+            let stored = L0SlabPageHeader::decode(&page[DATA..]).unwrap().min_xid;
+            assert_eq!(Some(stored).filter(|&x| fxid_is_normal(x)), want, "{writers:?}");
+            for old_version_min in [stored, 0, 1, 2] {
+                store_min(&mut page, 24, old_version_min);
+                assert_eq!(normal(slab_page_oldest(&page, u64::from)), want, "{writers:?} stored as {old_version_min}");
+            }
         }
     }
 }
@@ -89,7 +107,9 @@ fn a_pending_delete_page_never_hides_its_oldest_deleter() {
         let dels: Vec<_> = (0..random.below(9)).map(|i| (i << 16 | 1, random.writer())).collect();
         let want = oldest_normal(dels.iter().map(|d| d.1));
         let mut page = pend_del_page(&dels);
-        for old_version_min in [PendDelPageHeader::decode(&page[DATA..]).unwrap().min_xid, 0, 1, 2] {
+        let stored = PendDelPageHeader::decode(&page[DATA..]).unwrap().min_xid;
+        assert_eq!(Some(stored).filter(|&x| fxid_is_normal(x)), want, "{dels:?}");
+        for old_version_min in [stored, 0, 1, 2] {
             store_min(&mut page, 16, old_version_min);
             assert_eq!(normal(pend_del_page_oldest(&page, u64::from)), want, "{dels:?} stored as {old_version_min}");
         }

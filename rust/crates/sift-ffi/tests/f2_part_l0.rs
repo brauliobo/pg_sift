@@ -6,7 +6,7 @@ use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SIFT_RS_BLCKSZ, SiftErrBuf};
 use sift_f2_l0::delvec::{DvCoverage, DvHeader, SIFT_DV_COV_SIZE, SIFT_DV_HDR_SIZE, SIFT_DV_MAGIC};
-use sift_f2_l0::l0_wire::{format_batch_slab_page, seal_slab_page};
+use sift_f2_l0::slab_page::{NewSlab, SlabAppend};
 use sift_f2_l0::wire::INVALID_BLOCK_NO;
 use sift_f2_part::prune::{SIFT_ZONE_ALL_INT_EXACT, SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN};
 use sift_f2_part::rdep::{
@@ -603,10 +603,19 @@ fn delvec_v2_l0_slab_skip_uniq_and_fsm_helpers() {
 
     // L0 slab checksum (`sift_l0_slab_sum_ok`)
     let mut page = [0u8; SIFT_RS_BLCKSZ];
-    format_batch_slab_page(&mut page, 1, 0, INVALID_BLOCK_NO, 1, 0).unwrap();
+    let mut batch = vec![1, 0, 1, 0, 24, 0, 0, 0];
+    batch.resize(24, 7);
+    let start = |page: &mut [u8; SIFT_RS_BLCKSZ], flags, seal| {
+        let new = NewSlab { generation: 1, part_id: 0, prev_blk: INVALID_BLOCK_NO, chain_pages: 1, flags };
+        let append = SlabAppend { new_page: Some(new), batch: &batch, fxid: 9, chain_rows: 1, seal };
+        append.ready(page).unwrap().apply();
+    };
+    let open_without_sum = 4 | 16;
+    start(&mut page, open_without_sum, false);
+    page[32..36].fill(0);
     // SAFETY: `page` is 8192 bytes.
     assert!(unsafe { sift_l0_slab_sum_ok(page.as_ptr().cast(), false) });
-    seal_slab_page(&mut page).unwrap();
+    start(&mut page, 4, true);
     // SAFETY: `page` is 8192 bytes.
     assert!(unsafe { sift_l0_slab_sum_ok(page.as_ptr().cast(), false) });
     page[40] ^= 1;

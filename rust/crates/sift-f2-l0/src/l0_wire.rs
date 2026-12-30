@@ -2,7 +2,7 @@
 //! and batch header wire definitions matching `src/col/f2/l0/{slab,shard_dir,href,xlog}.h`.
 
 use sift_abi::xid::fxid_older;
-use sift_f2_wire::page::{BLCKSZ, PageReader, PageWriter, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SiftPageType};
+use sift_f2_wire::page::{BLCKSZ, PageReader, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SiftPageType};
 use sift_host::SiftError;
 
 use crate::wire::{
@@ -247,64 +247,6 @@ impl L0HeapRef {
             xmin: read_u32(buf, 8)?,
         })
     }
-}
-
-/// Formats an empty reverse-linked L0 batch slab page (`sift_l0_slab_format`).
-pub fn format_batch_slab_page(
-    page: &mut [u8; BLCKSZ],
-    generation: u64,
-    part_id: u32,
-    prev_blk: u32,
-    chain_pages: u16,
-    chain_rows: u32,
-) -> Result<(), SiftError> {
-    format_slab_page_with_flags(
-        page,
-        generation,
-        part_id,
-        prev_blk,
-        chain_pages,
-        chain_rows,
-        SIFT_L0_SLAB_REV | SIFT_L0_SLAB_NOCRC_OPEN,
-    )
-}
-
-pub(crate) fn format_slab_page_with_flags(
-    page: &mut [u8; BLCKSZ],
-    generation: u64,
-    part_id: u32,
-    prev_blk: u32,
-    chain_pages: u16,
-    chain_rows: u32,
-    flags: u16,
-) -> Result<(), SiftError> {
-    let mut pw = PageWriter::init(page, SiftPageType::L0Slab, generation, part_id);
-    let hdr = L0SlabPageHeader {
-        magic: SIFT_L0_SLAB_MAGIC,
-        flags,
-        nbatches: 0,
-        crc32c: 0,
-        link_blk: prev_blk,
-        page_rows: 0,
-        chain_pages,
-        chain_rows,
-        min_xid: INVALID_FULL_XID,
-        max_xid: INVALID_FULL_XID,
-    };
-    let mut hbuf = [0u8; SIFT_L0_SLAB_HDR_SIZE];
-    hdr.encode(&mut hbuf);
-    pw.write_payload_at(0, &hbuf)
-}
-
-/// Seals an L0 slab page, clearing `NOCRC_OPEN`, setting `SEALED`, and writing CRC32C.
-pub fn seal_slab_page(page: &mut [u8; BLCKSZ]) -> Result<u32, SiftError> {
-    let mut pw = PageWriter::from_existing(page)?;
-    let mut hdr = L0SlabPageHeader::decode(&pw.as_bytes()[24..24 + SIFT_L0_SLAB_HDR_SIZE])?;
-    hdr.flags = (hdr.flags | SIFT_L0_SLAB_SEALED) & !SIFT_L0_SLAB_NOCRC_OPEN;
-    let mut hbuf = [0u8; SIFT_L0_SLAB_HDR_SIZE];
-    hdr.encode(&mut hbuf);
-    pw.write_payload_at(0, &hbuf)?;
-    pw.seal()
 }
 
 /// Validates an L0 slab page checksum matching `sift_l0_slab_sum_ok`.

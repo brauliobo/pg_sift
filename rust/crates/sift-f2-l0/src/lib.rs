@@ -25,6 +25,7 @@ pub mod proj_algo;
 pub mod rowbuf;
 pub mod rowbuf_algo;
 pub mod scan_algo;
+pub mod slab_page;
 pub mod stage_slice;
 pub mod wire;
 
@@ -37,7 +38,7 @@ pub use delvec_codec::{check_v2_coverage, dv_base_crc};
 pub use l0_wire::{
     L0SlabPageHeader, SIFT_L0_FLUSH_RUNNING, SIFT_L0_HEAPREF_CAP, SIFT_L0_SHARD_ABS_MAX, SIFT_L0_SHARD_DIR_MAGIC,
     SIFT_L0_SHARD_DIR_SIZE, SIFT_L0_SLAB_FLUSH_ROWS, SIFT_L0_SLAB_HDR_SIZE, SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_MAGIC,
-    SIFT_L0_SLAB_REV, SIFT_L0_SLAB_ROOM, SIFT_L0_SLAB_SEALED, format_batch_slab_page, l0_slab_sum_ok, seal_slab_page,
+    SIFT_L0_SLAB_REV, SIFT_L0_SLAB_ROOM, SIFT_L0_SLAB_SEALED, l0_slab_sum_ok,
 };
 pub use pend_del::{PendDelRec, SIFT_PD_TID_MASK, SIFT_PD_TID_SUCC, SIFT_PD_TID_UPDATED, SIFT_PEND_DEL_FOLD_PAGES};
 pub use rowbuf::cmp_f8;

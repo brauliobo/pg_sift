@@ -1,13 +1,14 @@
 use crate::f2::storage::abi::base::CPendDelRec;
-use crate::f2::storage::common::corrupt_err;
+use crate::f2::storage::build::bl::page_mut;
 use crate::f2::storage::l0::del::{
-    CPendDelPageData, CXlPdAppend, PD_MAX_RECS, SIFT_PD_TID_RUN, SIFT_PD_TID_SUCC, SIFT_PD_TID_UPDATED,
-    SIFT_PEND_DEL_CAP, SIFT_PEND_DEL_MAGIC, SIFT_PEND_DEL_PLAIN, sift_r3_del_page_get_used, sift_r3_del_page_init_pend,
-    sift_r3_del_page_set_used_seal, sift_r3_del_xid_to_fxid,
+    CXlPdAppend, PD_MAX_RECS, SIFT_PD_TID_RUN, SIFT_PD_TID_SUCC, SIFT_PD_TID_UPDATED, SIFT_PEND_DEL_PLAIN,
+    sift_r3_del_xid_to_fxid,
 };
 use crate::f2::storage::l0::delvec::{fxid_follows, fxid_is_valid};
 use core::ffi::c_int;
 use sift_abi::xid::fxid_older;
+use sift_f2_l0::pend_del::{NewPendDelPage, PendDelAppend};
+use sift_pg_base::guard::opt_slice;
 #[inline]
 fn is_pair(recs: *const CPendDelRec, n: c_int) -> bool {
     if n <= 1 {
@@ -90,41 +91,31 @@ pub unsafe fn sift_pd_range_meta(recs: *const CPendDelRec, r: &mut CXlPdAppend) 
         }
     }
 }
+/// # Safety
+/// `page` is held exclusively, and `enc` has as many records as `rec` says.
 pub unsafe fn sift_r3_pd_apply(
     page: *mut u8,
     rec: *const CXlPdAppend,
     enc: *const CPendDelRec,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
+    // SAFETY: as the caller promises.
+    let (page, rec, encoded) = unsafe {
         let rec = &*rec;
-        let pd = &mut *page.add(24).cast::<CPendDelPageData>();
-        let hdr_sz = core::mem::size_of::<CPendDelPageData>() as u32;
-        if rec.is_new != 0 {
-            sift_r3_del_page_init_pend(page, rec.gen_id, rec.part_id);
-            pd.magic = SIFT_PEND_DEL_MAGIC;
-            pd.flags = rec.add_flags;
-            pd.next_or_prev_blk = rec.prev_blk;
-            pd.min_xid = 0;
-            pd.max_xid = 0;
-        }
-        let used = if rec.is_new != 0 { hdr_sz } else { sift_r3_del_page_get_used(page) };
-        let rec_sz = core::mem::size_of::<CPendDelRec>() as u32;
-        let have = ((used - hdr_sz) / rec_sz) as usize;
-        if have + (rec.held as usize) > SIFT_PEND_DEL_CAP {
-            return Err(corrupt_err(format!("pend_del append {} overflows page (have {have})", rec.held)));
-        }
-        if rec.held > 0 {
-            let dst = page.add(24 + hdr_sz as usize).cast::<CPendDelRec>().add(have);
-            sift_pg_base::guard::copy_opt(enc, dst, rec.held as usize);
-        }
-        pd.nrecs = pd.nrecs.wrapping_add(rec.take);
-        pd.flags |= rec.add_flags;
-        pd.min_xid = fxid_older(pd.min_xid, rec.min_xid);
-        if fxid_is_valid(rec.max_xid) && (!fxid_is_valid(pd.max_xid) || fxid_follows(rec.max_xid, pd.max_xid)) {
-            pd.max_xid = rec.max_xid;
-        }
-        let new_used = hdr_sz + ((have + rec.held as usize) as u32) * rec_sz;
-        sift_r3_del_page_set_used_seal(page, new_used);
-        Ok(())
-    }
+        let bytes = usize::from(rec.held) * size_of::<CPendDelRec>();
+        (page_mut(page.cast()), rec, opt_slice(enc.cast::<u8>(), bytes))
+    };
+    let append = PendDelAppend {
+        new_page: (rec.is_new != 0).then_some(NewPendDelPage {
+            generation: rec.gen_id,
+            part_id: rec.part_id,
+            prev_blk: rec.prev_blk,
+        }),
+        encoded,
+        nrecs: rec.take,
+        flags: rec.add_flags,
+        min_xid: rec.min_xid,
+        max_xid: rec.max_xid,
+    };
+    append.ready(page)?.apply();
+    Ok(())
 }

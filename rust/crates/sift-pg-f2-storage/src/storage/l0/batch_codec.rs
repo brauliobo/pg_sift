@@ -1,6 +1,7 @@
 use crate::f2::storage::abi::base::{PG_MAX_ALLOC_SIZE, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_GRANULE_ROWS};
-use crate::f2::storage::abi::consts::{SIFT_L0_BATCH_HDR_SIZE, SIFT_L0_BATCH_ROW_COMPACT, SIFT_L0_COMPACT_HDR};
+use crate::f2::storage::abi::consts::{SIFT_L0_BATCH_ROW_COMPACT, SIFT_L0_COMPACT_HDR};
 use crate::f2::storage::abi::structs::{CSiftPartSpec, CSiftRowBuf};
+use crate::f2::storage::build::bl::l0_batch_bytes;
 use crate::f2::storage::common::corrupt_err;
 use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
@@ -11,8 +12,8 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 const SIFT_L0_COMPACT_ROWS: c_int = 16;
 pub use sift_f2_l0::batch_wire::{
-    CELL_BYTES_MAX, CELL_NULL, CELL_TAGGED, CELL_VALUE, CELL_VALUE_TAGGED, cell_state_of, count_top_cols, get_varint,
-    put_varint, rb_is_child, skip_cell_wire, take_slice, unzigzag, zigzag,
+    BatchHeader, CELL_BYTES_MAX, CELL_NULL, CELL_TAGGED, CELL_VALUE, CELL_VALUE_TAGGED, cell_state_of, count_top_cols,
+    get_varint, put_varint, rb_is_child, skip_cell_wire, take_slice, unzigzag, zigzag,
 };
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -280,21 +281,8 @@ pub unsafe fn sift_rs_l0_encode_batches(
     }
 }
 fn check_batch_compact(b: *const u8) -> Result<(bool, u16, u32, u32, u32), sift_host::SiftError> {
-    unsafe {
-        let (nrows, flags, bytes, xmin) = (
-            ptr::read_unaligned(b.cast::<u16>()),
-            ptr::read_unaligned(b.add(2).cast::<u16>()),
-            ptr::read_unaligned(b.add(4).cast::<u32>()),
-            ptr::read_unaligned(b.add(8).cast::<u32>()),
-        );
-        let cmin = ptr::read_unaligned(b.add(12).cast::<u32>());
-        let compact = (flags & SIFT_L0_BATCH_ROW_COMPACT) != 0;
-        let hdr_sz = if compact { SIFT_L0_COMPACT_HDR } else { SIFT_L0_BATCH_HDR_SIZE } as u32;
-        if bytes <= hdr_sz {
-            return Err(corrupt_err(format!("sift: a slab batch of {bytes} bytes is shorter than its header")));
-        }
-        Ok((compact, nrows, bytes, xmin, cmin))
-    }
+    let head = BatchHeader::read(unsafe { l0_batch_bytes(b.cast()) })?;
+    Ok((head.compact, head.nrows, head.bytes, head.xmin, head.cmin))
 }
 fn read_compact_tid(data: &[u8], pos: &mut usize, tid: &mut u64, first: bool) -> Result<(), sift_host::SiftError> {
     if first {

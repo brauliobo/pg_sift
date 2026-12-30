@@ -25,6 +25,7 @@ pub mod key_marks;
 pub mod le;
 pub mod meas_mask;
 pub mod page;
+pub mod page_append;
 pub mod page_ops;
 pub mod rdep;
 pub mod root_dml_heap_probe_wire_types;

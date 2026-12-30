@@ -1,5 +1,8 @@
 //! Pure-Rust L0 compact slab batch wire codec helpers (`#![forbid(unsafe_code)]`).
 
+use sift_abi::bytes::{u16_at, u32_at};
+use sift_f2_wire::abi_consts::shared::SIFT_L0_COMPACT_HDR;
+use sift_f2_wire::abi_consts::storage::{SIFT_L0_BATCH_HDR_SIZE, SIFT_L0_BATCH_ROW_COMPACT};
 use sift_host::SiftError;
 
 pub const CELL_VALUE: u8 = 0;
@@ -7,6 +10,47 @@ pub const CELL_NULL: u8 = 1;
 pub const CELL_TAGGED: u8 = 2;
 pub const CELL_VALUE_TAGGED: u8 = 3;
 pub const CELL_BYTES_MAX: u64 = 22;
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct BatchHeader {
+    pub nrows: u16,
+    pub compact: bool,
+    pub bytes: u32,
+    pub xmin: u32,
+    pub cmin: u32,
+}
+
+impl BatchHeader {
+    /// Reads the header of the batch at the start of `raw`, which may go on after its end.
+    pub fn read(raw: &[u8]) -> Result<Self, SiftError> {
+        if raw.len() < SIFT_L0_COMPACT_HDR {
+            return Err(short_batch(raw.len()));
+        }
+        let header = Self {
+            nrows: u16_at(raw, 0),
+            compact: u16_at(raw, 2) & SIFT_L0_BATCH_ROW_COMPACT != 0,
+            bytes: u32_at(raw, 4),
+            xmin: u32_at(raw, 8),
+            cmin: u32_at(raw, 12),
+        };
+        let bytes = header.bytes as usize;
+        let own = if header.compact { SIFT_L0_COMPACT_HDR } else { SIFT_L0_BATCH_HDR_SIZE };
+        if bytes <= own {
+            return Err(short_batch(bytes));
+        }
+        if bytes > raw.len() {
+            return Err(SiftError::corrupt_index(format!(
+                "sift: a slab batch of {bytes} bytes goes on after the {} which hold it",
+                raw.len()
+            )));
+        }
+        Ok(header)
+    }
+}
+
+fn short_batch(bytes: usize) -> SiftError {
+    SiftError::corrupt_index(format!("sift: a slab batch of {bytes} bytes is shorter than its header"))
+}
 
 #[inline]
 pub const fn zigzag(v: i64) -> u64 {

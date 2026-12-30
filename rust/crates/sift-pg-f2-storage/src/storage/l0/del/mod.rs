@@ -116,21 +116,9 @@ const _: () = assert!(core::mem::size_of::<CXlPdAppend>() == 40);
 const _: () = assert!(core::mem::size_of::<CSlabDue>() == 16);
 pub use crate::f2::storage::granule::core::sift_xid_to_fxid as sift_r3_del_xid_to_fxid;
 #[inline]
-pub unsafe fn sift_r3_del_page_init_pend(page: *mut u8, gen_id: u64, part_id: u32) {
-    unsafe {
-        crate::f2::storage::part::base::format_abi::sift_r3_pf_page_init_part(
-            page.cast(),
-            crate::f2::storage::l0::ops::SIFT_PT_PEND_DEL,
-            gen_id,
-            part_id,
-        );
-    }
-}
-#[inline]
 pub unsafe fn sift_r3_del_page_get_used(page: *const u8) -> u32 {
     unsafe { crate::f2::storage::part::base::format_abi::sift_r3_pf_page_get_used(page.cast()) }
 }
-pub use crate::f2::storage::build::hooks::sift_f2d_page_seal_used as sift_r3_del_page_set_used_seal;
 #[inline]
 pub unsafe fn sift_r3_del_part_lock_held(rel: *mut HostRel, part_id: u64) -> bool {
     unsafe {
