@@ -12,7 +12,12 @@ unsafe fn two_bt_eq(op: u32, vt: u32, err: &mut SiftErrBuf) -> bool {
     if unsafe { bf.call(err) } != SiftStatus::Ok || bf.oid0 == 0 {
         return false;
     }
-    let mut st = sift_pg_base::req!(leaf::primitives::AggQualPrivateStrategy; oid0: 10, oid1: bf.oid0, oid2: op);
+    let mut st = leaf::primitives::AggQualPrivateStrategy {
+        oid0: 10,
+        oid1: bf.oid0,
+        oid2: op,
+        ..Default::default()
+    };
     unsafe { st.call(err) == SiftStatus::Ok && st.index0 == BTEQUAL_STRATEGY }
 }
 #[derive(Copy, Clone)]

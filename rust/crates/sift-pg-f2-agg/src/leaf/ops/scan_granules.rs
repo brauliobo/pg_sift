@@ -58,7 +58,12 @@ pub(crate) unsafe fn sift_f2e_pg_part_read_zones_cached(
     }
     let zs = sa.arg0.cast::<sift_pg_col::host::types::CSecDirEntry>();
     let zs_len = unsafe { ptr::addr_of!((*zs).len).read_unaligned() };
-    let mut za = sift_pg_base::req!(leaf::preaggregate::Unconstify; oid0: 4, index1: phys, arg0: o.cast_mut().cast());
+    let mut za = leaf::preaggregate::Unconstify {
+        oid0: 4,
+        index1: phys,
+        arg0: o.cast_mut().cast(),
+        ..Default::default()
+    };
     unsafe { za.call(err) };
     let ncols = za.oid0;
     let ng = za.oid1;
@@ -85,7 +90,13 @@ pub(crate) unsafe fn sift_f2e_pg_part_read_zones_cached(
         if arr.is_null() {
             return ptr::null();
         }
-        let mut set = sift_pg_base::req!(leaf::preaggregate::Unconstify; oid0: 4, flag0: true, arg0: o.cast_mut().cast(), arg1: arr);
+        let mut set = leaf::preaggregate::Unconstify {
+            oid0: 4,
+            flag0: true,
+            arg0: o.cast_mut().cast(),
+            arg1: arr,
+            ..Default::default()
+        };
         unsafe { set.call(err) };
     }
     let bytes = (ng as usize) * size_of::<SiftZone>();
@@ -107,7 +118,14 @@ pub(crate) unsafe fn sift_f2e_pg_part_read_zones_cached(
     }) else {
         return ptr::null();
     };
-    let mut set = sift_pg_base::req!(leaf::preaggregate::Unconstify; oid0: 4, index1: phys, flag1: true, arg0: o.cast_mut().cast(), arg1: z);
+    let mut set = leaf::preaggregate::Unconstify {
+        oid0: 4,
+        index1: phys,
+        flag1: true,
+        arg0: o.cast_mut().cast(),
+        arg1: z,
+        ..Default::default()
+    };
     unsafe { set.call(err) };
     z.cast()
 }
@@ -265,12 +283,28 @@ pub(crate) unsafe fn sift_f2e_pg_bridge_load_tids(
     *any_dead_out = false;
     let n = unsafe { sift_f2e_pg_lg_nrows(lg) };
     *n_out = n;
-    let mut ld = sift_pg_base::req!(leaf::preaggregate::LazyGranuleLoad; index0: 0, arg0: (rel).cast(), arg1: (lg).cast(), index1: 1);
+    let mut ld = leaf::preaggregate::LazyGranuleLoad {
+        index0: 0,
+        arg0: rel.cast(),
+        arg1: lg.cast(),
+        index1: 1,
+        ..Default::default()
+    };
     if unsafe { ld.call(err) } != SiftStatus::Ok {
         return;
     }
     *bytes_out = ld.value0;
-    let mut td = sift_pg_base::req!(leaf::preaggregate::GranuleTids; oid1: g, index0: n, arg0: v.cast_mut().cast(), arg1: tids.cast(), arg2: cd_map.cast_mut().cast(), arg3: dg.cast_mut().cast(), arg4: snap.cast(), arg5: dead.cast());
+    let mut td = leaf::preaggregate::GranuleTids {
+        oid1: g,
+        index0: n,
+        arg0: v.cast_mut().cast(),
+        arg1: tids.cast(),
+        arg2: cd_map.cast_mut().cast(),
+        arg3: dg.cast_mut().cast(),
+        arg4: snap.cast(),
+        arg5: dead.cast(),
+        ..Default::default()
+    };
     if unsafe { td.call(err) } == SiftStatus::Ok {
         *any_dead_out = td.flag0;
     }
@@ -458,7 +492,11 @@ pub(crate) unsafe fn sift_f2e_pg_pull_read_and_patch_images(
     tag: *mut u8,
     err: *mut SiftErrBuf,
 ) {
-    let mut iv = sift_pg_base::req!(leaf::preaggregate::Poison; oid0: 2, arg0: p);
+    let mut iv = leaf::preaggregate::Poison {
+        oid0: 2,
+        arg0: p,
+        ..Default::default()
+    };
     unsafe { iv.call(err) };
     let gv = iv.arg1;
     let gm = iv.arg2;

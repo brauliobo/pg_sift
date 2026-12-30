@@ -303,7 +303,11 @@ pub unsafe fn sift_f2as_pg_store_pf_granule_wanted(
                 let offer_dec: *mut u8 = (*s).offer_decided.cast();
                 sift_pg_base::guard::copy_opt(decided, offer_dec, npreds as usize);
             }
-            let mut ar = sift_pg_base::req!(expr::F2AsAnswered; store: (p).cast(), granule: g);
+            let mut ar = expr::F2AsAnswered {
+                store: p.cast(),
+                granule: g,
+                ..Default::default()
+            };
             if sift_f2as_answered(&mut ar, err) != SiftStatus::Ok {
                 return false;
             }
@@ -363,8 +367,10 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_emit(
                 break;
             }
             let sp = *spans.add(i);
-            let mut g = sp[0];
-            while g < sp[1] && nraw < raw.len() {
+            for g in sp[0]..sp[1] {
+                if nraw >= raw.len() {
+                    break;
+                }
                 if g < ngran {
                     let gd = &*dir.add(g as usize);
                     if gd.data_len > 0 {
@@ -375,7 +381,6 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_emit(
                         nraw += 1;
                     }
                 }
-                g += 1;
             }
         }
         if nraw == 0 {
@@ -460,8 +465,8 @@ pub unsafe fn sift_f2as_pg_two_fanout_arm(
         let u = (*ctx_i).u;
         let u_lead = (*ctx_l).u;
         let saved_pcol: *mut c_int = (*u).pcol;
-        crate::two::fold::par_batch::two_preagg_batch_flush_rs(&mut *ctx_i, err);
-        if crate::common::err_failed(err) {
+        if let Err(e) = crate::two::fold::par_batch::two_preagg_batch_flush_rs(&mut *ctx_i) {
+            let _ = crate::common::result_to_status(err, Err(e));
             return;
         }
         let arm_i = arms
@@ -674,7 +679,10 @@ pub unsafe fn sift_f2as_pg_proj_sort_offered(rel: *const sift_abi::HostRel) -> b
         let n = sift_r3_pg_list_len(paths.cast());
         for i in 0..n {
             let p = sift_r3_pg_list_nth(paths.cast(), i);
-            let mut nr = sift_pg_base::req!(expr::F2AsNodeInfo; node: (p).cast());
+            let mut nr = expr::F2AsNodeInfo {
+                node: p.cast(),
+                ..Default::default()
+            };
             let _ = sift_f2as_node_info(&mut nr, &mut eb);
             if nr.kind == 11 && nr.arguments == target {
                 return true;

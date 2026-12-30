@@ -427,7 +427,12 @@ pub unsafe fn sift_f2as_pg_call_chunk_fn(
     if fn_ptr.is_null() {
         return false;
     }
-    let mut r = sift_pg_base::req!(expr::F2AsFilterAction; callback: (fn_ptr.cast_mut()).cast(), context: (arg).cast(), filter: core::ptr::from_mut(bridge_out).cast());
+    let mut r = expr::F2AsFilterAction {
+        callback: fn_ptr.cast_mut().cast(),
+        context: arg.cast(),
+        filter: core::ptr::from_mut(bridge_out).cast(),
+        ..Default::default()
+    };
     unsafe { sift_f2as_filter_action(&mut r, err) == SiftStatus::Ok && r.accepted }
 }
 pub unsafe fn sift_f2as_pg_filter_pred_zone_leaf(
@@ -498,7 +503,12 @@ pub unsafe fn sift_f2as_pg_agg_recheck_row(
     if fn_ptr.is_none() {
         return false;
     }
-    let mut r = sift_pg_base::req!(expr::F2AsRecheck; callback: fn_ptr, context: arg, tid: tid);
+    let mut r = expr::F2AsRecheck {
+        callback: fn_ptr,
+        context: arg,
+        tid,
+        ..Default::default()
+    };
     unsafe { sift_f2as_recheck(&mut r, err) == SiftStatus::Ok && r.accepted }
 }
 pub unsafe fn sift_f2as_pg_agg_fold_slice(

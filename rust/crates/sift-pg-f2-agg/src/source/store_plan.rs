@@ -534,15 +534,25 @@ unsafe fn f2as_excl_key_of_op(
         let opf = *opf_arr.add(attno as usize);
         let sr_st = f2_op_strat(opno, opf, err);
         let (strat, rt) = if sr_st == 0 {
-            let mut pr =
-                sift_pg_base::req!(expr::F2AsPrivateStrategy; operator: opno, type_id: opf);
+            let mut pr = expr::F2AsPrivateStrategy {
+                operator: opno,
+                type_id: opf,
+                ..Default::default()
+            };
             let _ = sift_f2as_private_strategy(&mut pr, err);
-            let mut er =
-                sift_pg_base::req!(expr::F2AsTypeOid; kind: 1, node: operand.cast_mut().cast());
+            let mut er = expr::F2AsTypeOid {
+                kind: 1,
+                node: operand.cast_mut().cast(),
+                ..Default::default()
+            };
             let _ = sift_f2as_type_oid(&mut er, err);
             (pr.strategy, er.result)
         } else {
-            let mut pr = sift_pg_base::req!(expr::F2AsOpProperties; operator: opno, family: opf);
+            let mut pr = expr::F2AsOpProperties {
+                operator: opno,
+                family: opf,
+                ..Default::default()
+            };
             let _ = sift_f2as_op_properties(&mut pr, err);
             (pr.strategy, pr.right_type)
         };
@@ -601,7 +611,10 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
         let mut rt_indices = Vec::<c_int>::new();
         for i in 0..nq {
             let (cl, sk) = (sift_r3_pg_list_nth(quals, i), keys.add(i as usize));
-            let mut nr = sift_pg_base::req!(expr::F2AsNodeInfo; node: cl.cast());
+            let mut nr = expr::F2AsNodeInfo {
+                node: cl.cast(),
+                ..Default::default()
+            };
             if sift_f2as_node_info(&mut nr, err) != SiftStatus::Ok {
                 return;
             }
@@ -696,8 +709,15 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
                 let cl = sift_r3_pg_list_nth(quals, k);
                 let (_, nr) = expr::read_node_info(cl.cast(), err);
                 let opnd = sift_r3_pg_list_nth(nr.arguments.cast(), 1);
-                let mut ir = sift_pg_base::req!(expr::F2AsInitExpr; expression: opnd.cast());
-                let mut tr = sift_pg_base::req!(expr::F2AsTypeOid; kind: 1, node: opnd.cast());
+                let mut ir = expr::F2AsInitExpr {
+                    expression: opnd.cast(),
+                    ..Default::default()
+                };
+                let mut tr = expr::F2AsTypeOid {
+                    kind: 1,
+                    node: opnd.cast(),
+                    ..Default::default()
+                };
                 if sift_f2as_init_expr(&mut ir, err) != SiftStatus::Ok
                     || sift_f2as_type_oid(&mut tr, err) != SiftStatus::Ok
                 {
@@ -748,7 +768,10 @@ pub unsafe fn sift_r3_pg_store_bind_quals(
                 context: econtext.cast(),
                 ..Default::default()
             };
-            let mut ty = sift_pg_base::req!(expr::F2AsTypeLayout; type_id: typ);
+            let mut ty = expr::F2AsTypeLayout {
+                type_id: typ,
+                ..Default::default()
+            };
             if sift_f2as_eval_expr(&mut ev, err) != SiftStatus::Ok
                 || sift_f2as_type_layout(&mut ty, err) != SiftStatus::Ok
             {
@@ -761,7 +784,12 @@ pub unsafe fn sift_r3_pg_store_bind_quals(
                 (*sk).sk_argument = 0;
                 (*sk).sk_flags = cur_fl | SK_ISNULL;
             } else {
-                let mut dc = sift_pg_base::req!(expr::F2AsCopyDatum; datum: ev.datum, by_value: ty.by_value, length: ty.length);
+                let mut dc = expr::F2AsCopyDatum {
+                    datum: ev.datum,
+                    by_value: ty.by_value,
+                    length: ty.length,
+                    ..Default::default()
+                };
                 if { sift_f2as_copy_datum(&mut dc, err) } != SiftStatus::Ok {
                     drop(_old_mcxt.take());
                     return;

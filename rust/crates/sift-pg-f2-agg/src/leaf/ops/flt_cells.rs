@@ -415,8 +415,10 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
                 let gdir: *const CSiftGranuleDesc = gd.arg0.cast();
                 let ng = desc.ngranules;
                 let step = if ng > 32 { (ng + 31) / 32 } else { 1 };
-                let mut g = 0u32;
-                while g < ng && sampled < 64 {
+                for g in (0..ng).step_by(step as usize) {
+                    if sampled >= 64 {
+                        break;
+                    }
                     let mut mask = res_mask;
                     let mut all_empty = true;
                     while mask != 0 {
@@ -444,7 +446,6 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
                     if !all_empty {
                         residual += 1;
                     }
-                    g += step;
                 }
             }
         }

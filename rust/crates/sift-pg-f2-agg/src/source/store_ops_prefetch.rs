@@ -1,4 +1,4 @@
-use crate::common::err_failed;
+use crate::common::{call_eb, result_to_status};
 use crate::consts::SIFT_PF_WINDOW_GRANULES;
 use crate::leaf::pg::{
     sift_f2as_pg_prefetch_cols, sift_f2as_pg_proj_sort_offered,
@@ -13,6 +13,7 @@ use sift_abi::format::SIFT_PART_FLAG_INLINE_STREAM;
 use sift_abi::handles::{SiftAggInput, SiftParPlan};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_f2_agg::scan::PrefetchSpans;
+use sift_host::SiftError;
 pub use sift_pg_agg_exec::shared::f2::prefetch::CSiftGpuOps;
 use sift_pg_col::f2::gpu_plan_ops::{
     sift_gpu_f2_covers, sift_gpu_f2_dict, sift_gpu_f2_free, sift_gpu_f2_keys, sift_gpu_f2_locate,
@@ -201,80 +202,75 @@ pub unsafe fn sift_store_prefetch_was_offered(r: *mut c_void, g: u32, answered: 
         return false;
     }
     unsafe {
-        let r = r.cast::<CSiftPartRead>();
-        let mut cur = (*r).pf_check_cur as usize;
-        let n = (*r).pf_nchecked as usize;
-        while cur < n && (*r).pf_checked_g[cur] < g {
-            cur += 1;
-        }
-        if cur < n && (*r).pf_checked_g[cur] == g {
-            *answered = (*r).pf_checked_ans[cur];
-            (*r).pf_check_cur = (cur + 1) as u8;
+        let r = &mut *r.cast::<CSiftPartRead>();
+        let cur0 = r.pf_check_cur as usize;
+        let n = r.pf_nchecked as usize;
+        let cur = cur0 + r.pf_checked_g[cur0..n].partition_point(|&x| x < g);
+        if cur < n && r.pf_checked_g[cur] == g {
+            *answered = r.pf_checked_ans[cur];
+            r.pf_check_cur = (cur + 1) as u8;
             return true;
         }
-        (*r).pf_check_cur = cur as u8;
+        r.pf_check_cur = cur as u8;
         false
     }
 }
-unsafe fn emit_prefetch_spans(p: *mut c_void, spans: &[[u32; 2]], err: &mut SiftErrBuf) {
-    let store_part = p.cast::<CSiftStorePart>();
+unsafe fn emit_prefetch_spans(p: *mut c_void, spans: &[[u32; 2]]) -> Result<(), SiftError> {
     unsafe {
-        let s = (*store_part).s;
-        let o = (*s).o;
-        let r = (*store_part).r;
-        let pin = (*store_part).pin;
-        let (part, dir) = ((*pin).part, (*pin).gdir);
+        let sp = &*p.cast::<CSiftStorePart>();
+        let o = &*(*sp.s).o;
+        let r = &mut *sp.r;
+        let pin = &*sp.pin;
+        let (part, dir) = (pin.part, pin.gdir);
         let flags: u32 = (*part).hdr.flags;
-        let has_cands: bool = (*r).has_cands;
-        let pinwin = (*o).pinwin;
         if !spans.is_empty()
             && !dir.is_null()
-            && pinwin.is_null()
+            && o.pinwin.is_null()
             && (flags & SIFT_PART_FLAG_INLINE_STREAM) == 0
-            && !has_cands
+            && !r.has_cands
         {
             let remote = (*part).remote;
-            let grans = (*o).grans;
+            let grans = o.grans;
             if !remote.is_null() {
-                let enq =
-                    sift_f2as_pg_store_pf_remote_emit(p, spans.as_ptr(), spans.len() as i32, err);
-                if !err_failed(err) && enq && !grans.is_null() {
+                let enq = call_eb(|eb| {
+                    sift_f2as_pg_store_pf_remote_emit(p, spans.as_ptr(), spans.len() as i32, eb)
+                })?;
+                if enq && !grans.is_null() {
                     (*grans).aio_batches += 1;
                 }
             } else {
-                let pf_win: u32 = (*r).pf_win;
                 let (mut dense, mut selective) = (false, false);
                 sift_f2as_pg_store_pf_sel_info(p, &mut dense, &mut selective);
-                if pf_win == 0 || dense {
-                    let npreds: c_int = (*o).npreds;
-                    let sel = npreds > 0 && selective;
+                if r.pf_win == 0 || dense {
+                    let sel = o.npreds > 0 && selective;
                     let want: *const bool = if sel {
-                        (*r).phys_pred_want
-                    } else if (*r).all_phys_want {
+                        r.phys_pred_want
+                    } else if r.all_phys_want {
                         ptr::null()
                     } else {
-                        (*r).phys_want
+                        r.phys_want
                     };
-                    let tids_unneeded: bool = (*o).tids_unneeded;
-                    let rel: *mut HostRel = (*o).rel;
-                    let pf = sift_f2as_pg_prefetch_cols(
-                        rel,
-                        part,
-                        dir,
-                        spans.as_ptr(),
-                        spans.len() as i32,
-                        want,
-                        !sel && !tids_unneeded,
-                        err,
-                    );
-                    if !err_failed(err) && pf > 0 && !grans.is_null() {
+                    let pf = call_eb(|eb| {
+                        sift_f2as_pg_prefetch_cols(
+                            o.rel,
+                            part,
+                            dir,
+                            spans.as_ptr(),
+                            spans.len() as i32,
+                            want,
+                            !sel && !o.tids_unneeded,
+                            eb,
+                        )
+                    })?;
+                    if pf > 0 && !grans.is_null() {
                         (*grans).aio_batches += 1;
                         (*grans).aio_blocks += pf;
                     }
                 }
             }
         }
-        (*r).pf_win += 1;
+        r.pf_win += 1;
+        Ok(())
     }
 }
 pub(crate) unsafe fn sift_r3_rs_store_prefetch_window(
@@ -282,74 +278,78 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_window(
     cur_g: u32,
     err: *mut SiftErrBuf,
 ) {
-    let store_part = p.cast::<CSiftStorePart>();
     unsafe {
-        if p.is_null() {
-            return;
-        }
-        let r = (*store_part).r;
-        let s = (*store_part).s;
-        let pin = (*store_part).pin;
-        if r.is_null() || !(*r).order.is_null() || (*s).replaying || pin.is_null() || (*r).has_cands
-        {
-            return;
-        }
-        let is_remote = !(*(*pin).part).remote.is_null();
-        let span: c_int = (*r).span;
-        let nspans: c_int = (*r).nspans;
-        let spans_items: *const [u32; 2] = (*r).spans.items;
-        let mut pf_span: c_int = (*r).pf_span;
-        let mut pf_g: u32 = (*r).pf_g;
-        let win = if is_remote {
-            SIFT_TIER_PF_WINDOW_GRANULES
-        } else {
-            SIFT_PF_WINDOW_GRANULES
-        };
-        if pf_span < span {
-            pf_span = span;
-            pf_g = cur_g;
-        }
-        if pf_span >= nspans {
-            return;
-        }
-        (*r).pf_nchecked = 0u8;
-        (*r).pf_check_cur = 0u8;
-        let mut spans = PrefetchSpans::<SIFT_TIER_PF_WINDOW_GRANULES>::new();
-        let mut taken = 0usize;
-        while pf_span < nspans && taken < win {
-            let sp = *spans_items.add(pf_span as usize);
-            let mut lo = if pf_span == span {
-                pf_g.max(cur_g)
-            } else {
-                pf_g
+        let res = (|| -> Result<(), SiftError> {
+            let Some(sp) = p.cast::<CSiftStorePart>().as_ref() else {
+                return Ok(());
             };
-            let hi = sp[1];
-            if lo < sp[0] {
-                lo = sp[0];
+            if sp.r.is_null() || sp.pin.is_null() {
+                return Ok(());
             }
-            let take = (hi.saturating_sub(lo) as usize).min(win.saturating_sub(taken)) as u32;
-            for g in lo..lo + take {
-                let want = sift_f2as_pg_store_pf_granule_wanted(p, g, &mut *err);
-                return_on_error!(err);
-                if want {
-                    spans.push(g);
+            let r = &mut *sp.r;
+            let s = &*sp.s;
+            if !r.order.is_null() || s.replaying || r.has_cands {
+                return Ok(());
+            }
+            let is_remote = !(*(*sp.pin).part).remote.is_null();
+            let span = r.span;
+            let nspans = r.nspans;
+            let spans_items = r.spans.items;
+            let mut pf_span = r.pf_span;
+            let mut pf_g = r.pf_g;
+            let win = if is_remote {
+                SIFT_TIER_PF_WINDOW_GRANULES
+            } else {
+                SIFT_PF_WINDOW_GRANULES
+            };
+            if pf_span < span {
+                pf_span = span;
+                pf_g = cur_g;
+            }
+            if pf_span >= nspans {
+                return Ok(());
+            }
+            r.pf_nchecked = 0u8;
+            r.pf_check_cur = 0u8;
+            let mut spans = PrefetchSpans::<SIFT_TIER_PF_WINDOW_GRANULES>::new();
+            let mut taken = 0usize;
+            for cur_span in pf_span..nspans {
+                if taken >= win {
+                    break;
+                }
+                let item = *spans_items.add(cur_span as usize);
+                let mut lo = if cur_span == span {
+                    pf_g.max(cur_g)
+                } else {
+                    pf_g
+                };
+                let hi = item[1];
+                if lo < item[0] {
+                    lo = item[0];
+                }
+                let take = (hi.saturating_sub(lo) as usize).min(win.saturating_sub(taken)) as u32;
+                for g in lo..lo + take {
+                    if call_eb(|eb| sift_f2as_pg_store_pf_granule_wanted(p, g, &mut *eb))? {
+                        spans.push(g);
+                    }
+                }
+                lo += take;
+                taken += take as usize;
+                pf_g = lo;
+                if pf_g >= hi {
+                    pf_span = cur_span + 1;
+                    pf_g = if pf_span < nspans {
+                        (*spans_items.add(pf_span as usize))[0]
+                    } else {
+                        0
+                    };
                 }
             }
-            lo += take;
-            taken += take as usize;
-            pf_g = lo;
-            if pf_g >= hi {
-                pf_span += 1;
-                pf_g = if pf_span < nspans {
-                    (*spans_items.add(pf_span as usize))[0]
-                } else {
-                    0
-                };
-            }
-        }
-        (*r).pf_span = pf_span;
-        (*r).pf_g = pf_g;
-        emit_prefetch_spans(p, &spans.spans[..spans.len], &mut *err);
+            r.pf_span = pf_span;
+            r.pf_g = pf_g;
+            emit_prefetch_spans(p, &spans.spans[..spans.len])
+        })();
+        let _ = result_to_status(err, res);
     }
 }
 pub(crate) unsafe fn sift_r3_rs_store_prefetch_morsel(
@@ -358,38 +358,35 @@ pub(crate) unsafe fn sift_r3_rs_store_prefetch_morsel(
     g_hi: u32,
     err: *mut SiftErrBuf,
 ) {
-    let store_part = p.cast::<CSiftStorePart>();
     unsafe {
-        if p.is_null() || g_lo >= g_hi {
-            return;
-        }
-        let pin = (*store_part).pin;
-        let r = (*store_part).r;
-        let s = (*store_part).s;
-        if pin.is_null() || r.is_null() || (*s).replaying || (*r).has_cands {
-            return;
-        }
-        let is_remote = !(*(*pin).part).remote.is_null();
-        let win = if is_remote {
-            SIFT_TIER_PF_WINDOW_GRANULES
-        } else {
-            SIFT_PF_WINDOW_GRANULES
-        };
-        (*r).pf_nchecked = 0u8;
-        (*r).pf_check_cur = 0u8;
-        let mut spans = PrefetchSpans::<SIFT_TIER_PF_WINDOW_GRANULES>::new();
-        let mut taken = 0usize;
-        let mut g = g_lo;
-        while g < g_hi && taken < win {
-            let want = sift_f2as_pg_store_pf_granule_wanted(p, g, &mut *err);
-            return_on_error!(err);
-            if want {
-                spans.push(g);
+        let res = (|| -> Result<(), SiftError> {
+            let Some(sp) = p.cast::<CSiftStorePart>().as_ref() else {
+                return Ok(());
+            };
+            if g_lo >= g_hi || sp.pin.is_null() || sp.r.is_null() {
+                return Ok(());
             }
-            g += 1;
-            taken += 1;
-        }
-        emit_prefetch_spans(p, &spans.spans[..spans.len], &mut *err);
+            let r = &mut *sp.r;
+            if (*sp.s).replaying || r.has_cands {
+                return Ok(());
+            }
+            let is_remote = !(*(*sp.pin).part).remote.is_null();
+            let win = if is_remote {
+                SIFT_TIER_PF_WINDOW_GRANULES
+            } else {
+                SIFT_PF_WINDOW_GRANULES
+            };
+            r.pf_nchecked = 0u8;
+            r.pf_check_cur = 0u8;
+            let mut spans = PrefetchSpans::<SIFT_TIER_PF_WINDOW_GRANULES>::new();
+            for g in g_lo..g_hi.min(g_lo.saturating_add(win as u32)) {
+                if call_eb(|eb| sift_f2as_pg_store_pf_granule_wanted(p, g, &mut *eb))? {
+                    spans.push(g);
+                }
+            }
+            emit_prefetch_spans(p, &spans.spans[..spans.len])
+        })();
+        let _ = result_to_status(err, res);
     }
 }
 pub(crate) unsafe fn sift_r3_rs_store_prefetch_advance(

@@ -580,7 +580,7 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
                 pull_unholdable_impl(p)?;
             }
             granule_nans(p, i, off, cnt)?;
-            call_eb(|eb| pull_patch_col(p, i, off, cnt, eb))?;
+            pull_patch_col(p, i, off, cnt)?;
             if col_spec.jtype {
                 let tags = granule_tags(p, i)?;
                 if tags.is_null() {
@@ -609,7 +609,7 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
                     *mcur_on.add(midx) = true;
                 }
                 call_eb(|eb| sift_f2as_pg_vec_cursor_key_present(mcur_ptr, off, cnt, mb, eb))?;
-                call_eb(|eb| pull_patch_mask(p, m, off, cnt, eb))?;
+                pull_patch_mask(p, m, off, cnt)?;
             }
             *masks_arr.add(midx) = CSiftVexprMaskIn {
                 bits: mb,

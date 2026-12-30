@@ -418,7 +418,9 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
                 }
                 let pb_copy = ctx.pb;
                 two_preagg_build_comp_index(&pb_copy, cdr, comp_gran, &mut ctx.comp_ix, &mut *err);
-                return_on_error!(err, false);
+                if err_failed(err) {
+                    return false;
+                }
             }
         } else {
             ctx.comp_ix = CTwoCompIndex {

@@ -195,7 +195,17 @@ pub(crate) unsafe fn sift_pg_map_vqual_bind<E, S>(
     bcx: *mut c_void,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a = sift_pg_base::req!(leaf::preaggregate::AggPreaggMapVqualBind; index1: rl, index2: np, arg0: eb.cast(), arg1: spec.cast_mut().cast(), arg2: o.cast_mut().cast(), arg3: rdim.cast_mut().cast(), arg4: vqe.cast(), arg5: bcx.cast());
+    let mut a = leaf::preaggregate::AggPreaggMapVqualBind {
+        index1: rl,
+        index2: np,
+        arg0: eb.cast(),
+        arg1: spec.cast_mut().cast(),
+        arg2: o.cast_mut().cast(),
+        arg3: rdim.cast_mut().cast(),
+        arg4: vqe.cast(),
+        arg5: bcx.cast(),
+        ..Default::default()
+    };
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }
 pub(crate) unsafe fn sift_pg_map_cube_skipped_grans(

@@ -1,5 +1,5 @@
 use super::cache::*;
-use crate::common::err_failed;
+use crate::common::{call_eb, err_failed};
 use crate::map::cohort_kmap::two_preagg_filter_cells;
 use crate::preagg::elem::sift_agg_preagg_range_month_aligned;
 use crate::preagg::elem_month::{
@@ -28,6 +28,7 @@ use sift_f2_agg::two_preagg::comp_exec::{two_ctx_needs_hybrid_month, two_dist_sp
 use sift_f2_agg::two_preagg::shared_coord::{
     SharedCompKey, SharedDimKey, SharedDistKey, SharedGranKey, SharedSelKey,
 };
+use sift_host::SiftError;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 pub(crate) unsafe fn two_preagg_shared_sel_get(
     ctx: &mut CTwoPreaggCtx,
@@ -37,7 +38,6 @@ pub(crate) unsafe fn two_preagg_shared_sel_get(
     read_rel: *mut sift_abi::HostRel,
     read_gen: u64,
     read_slot: u32,
-    _err: &mut SiftErrBuf,
 ) -> *mut TwoSharedSel {
     if ctx.shared.is_null()
         || !ctx.eev.is_null()
@@ -300,15 +300,14 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
     cap: u32,
     ssel: *const TwoSharedSel,
     budget: u64,
-    err: *mut SiftErrBuf,
-) -> *mut TwoSharedDist {
+) -> Result<*mut TwoSharedDist, SiftError> {
     if ctx.shared.is_null() || ssel.is_null() {
-        return ptr::null_mut();
+        return Ok(ptr::null_mut());
     }
     unsafe {
         let sselr = &*ssel;
         if sselr.nsel == 0 {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
         let sh = &mut *ctx.shared.cast::<TwoSharedScanState>();
         let dk = SharedDistKey {
@@ -324,7 +323,7 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
         };
         if let Some(p) = sh.caches.dist_get(dk) {
             sift_f2pg_two_rstat_inc(14, 1);
-            return p as *mut TwoSharedDist;
+            return Ok(p as *mut TwoSharedDist);
         }
         let cdr = cd;
         let mut lo = u64::MAX;
@@ -346,17 +345,19 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
         if used > 0 {
             span = two_dist_span_ok(lo, hi, used, budget, TWO_PG_BLCKSZ, TWO_PG_MAX_ALLOC);
             if span == 0 {
-                return ptr::null_mut();
+                return Ok(ptr::null_mut());
             }
         }
         if (used == 0 && nvalues == 0) || nvalues.max(1) * 8 > TWO_PG_MAX_ALLOC {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
-        let mut bytes: *mut u8 = ptr::null_mut();
-        if used > 0 {
-            bytes = sift_f2pg_two_dist_span_read(gran.rel.cast(), gran.pp, lo, span, &mut *err);
-            return_on_error!(err, ptr::null_mut());
-        }
+        let bytes: *mut u8 = if used > 0 {
+            call_eb(|eb| {
+                sift_f2pg_two_dist_span_read(gran.rel.cast(), gran.pp, lo, span, &mut *eb)
+            })?
+        } else {
+            ptr::null_mut()
+        };
         let mut sets = vec![TwoDistSet::default(); gran.ncells as usize];
         let mut values = vec![0i64; nvalues.max(1) as usize];
         let mut off = 0u32;
@@ -381,7 +382,7 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
             values,
         }));
         sh.caches.dist_put(dk, sd as usize);
-        sd
+        Ok(sd)
     }
 }
 pub(crate) unsafe fn two_preagg_shared_attach_dims(
@@ -391,7 +392,6 @@ pub(crate) unsafe fn two_preagg_shared_attach_dims(
     read_rel: *mut sift_abi::HostRel,
     read_gen: u64,
     read_slot: u32,
-    _err: &mut SiftErrBuf,
 ) {
     if ctx.shared.is_null() || f.nsel == 0 || f.shared_sel.is_null() {
         return;

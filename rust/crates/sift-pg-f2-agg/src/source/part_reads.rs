@@ -1,4 +1,4 @@
-use crate::common::{err_failed, err_status, host_alloc_in};
+use crate::common::{call_eb, host_alloc_in, result_to_status};
 use crate::consts::SIFT_VET_NONE;
 use crate::leaf::pg::{
     CF2AggGran, cd_att_bit, key_row_present, sift_f2as_pg_cdi_changes, sift_f2as_pg_l0_slab_read,
@@ -11,6 +11,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_agg_exec::scan::vet::{SIFT_VET_L0_SLAB, SIFT_VET_UNSETTLED};
 use sift_pg_f2_storage::storage::abi::granule::CZone;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftPartitionEntry};
@@ -28,91 +29,93 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_slab(
     out: *mut CF2AggGran,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let ctx = c.cast::<CF2AggCtx>();
-
     unsafe {
-        let index = (*ctx).index.cast::<u8>();
-        let snap = (*ctx).snap.cast::<u8>();
-        let f = &*(*ctx).f;
-        let schema = &*(*ctx).schema.cast::<CSiftColSchema>();
-        let ncols = f.ncols.max(1) as usize;
-        let mut want = vec![false; ncols];
-        for i in 0..nleaves.max(0) as usize {
-            let lf = (*leaves.add(i)) as usize;
-            if lf < ncols {
-                want[lf] = true;
-            }
-        }
-        if sorted && !f.spec.sort_cols.is_null() {
-            for k in 0..f.spec.nsort.max(0) as usize {
-                let sc = usize::from(*f.spec.sort_cols.add(k));
-                if sc < ncols {
-                    want[sc] = true;
+        let res = (|| -> Result<(), SiftError> {
+            let ctx = &*c.cast::<CF2AggCtx>();
+            let f = &*ctx.f;
+            let schema = &*ctx.schema.cast::<CSiftColSchema>();
+            let ncols = f.ncols.max(1) as usize;
+            let mut want = vec![false; ncols];
+            for &lf in sift_pg_base::guard::opt_slice(leaves, nleaves.max(0) as usize) {
+                if let Some(slot) = want.get_mut(lf as usize) {
+                    *slot = true;
                 }
             }
-        }
-        let mut rb = ptr::null_mut();
-        let _ = sift_f2as_pg_l0_slab_read(
-            index.cast(),
-            (*e).part_id,
-            e,
-            l0_head,
-            &mut rb,
-            &f.spec,
-            snap.cast(),
-            want.as_ptr(),
-            sorted,
-            err,
-        );
-        if err_failed(err) || rb.is_null() {
-            return err_status(err);
-        }
-        let r = &*rb;
-        let rn = r.n.max(0) as usize;
-        let views = host_alloc_in(
-            ptr::null_mut(),
-            (schema.ncols.max(1) as usize) * size_of::<CColView>(),
-            8,
-            true,
-        )
-        .cast::<CColView>();
-        for &lf in sift_pg_base::guard::opt_slice(leaves, nleaves.max(0) as usize) {
-            let lfu = lf as usize;
-            let v = sift_f2as_pg_rowbuf_view(rb, lf, err);
-            sift_pg_base::try_status!(err_status(err));
-            *views.add(lfu) = v;
-            if !f.key_leaf.is_null() && *f.key_leaf.add(lfu) {
-                let kp = host_alloc_in(ptr::null_mut(), rn.max(1), 1, false).cast::<bool>();
-                let null_col = *r.isnull.add(lfu);
-                let tag_col = if !r.tag.is_null() {
-                    *r.tag.add(lfu)
-                } else {
-                    ptr::null_mut()
-                };
-                for (row, &isnull) in sift_pg_base::guard::opt_slice(null_col, rn)
-                    .iter()
-                    .enumerate()
+            if sorted && !f.spec.sort_cols.is_null() {
+                for &sc in
+                    sift_pg_base::guard::opt_slice(f.spec.sort_cols, f.spec.nsort.max(0) as usize)
                 {
-                    let tg = if !tag_col.is_null() {
-                        *tag_col.add(row)
-                    } else {
-                        0
-                    };
-                    *kp.add(row) = key_row_present(isnull, tg);
+                    if let Some(slot) = want.get_mut(usize::from(sc)) {
+                        *slot = true;
+                    }
                 }
-                (*views.add(lfu)).keyp = kp;
             }
-        }
-        let words = rn.div_ceil(64) + 1;
-        let live = host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, false).cast::<u64>();
-        read_live_rows_impl(live, r.n, ptr::null(), px, r.tid, !px.is_null());
-        *out = CF2AggGran {
-            n: r.n,
-            views,
-            tid: r.tid,
-            live,
-        };
-        err_status(err)
+            let mut rb = ptr::null_mut();
+            call_eb(|eb| {
+                sift_f2as_pg_l0_slab_read(
+                    ctx.index,
+                    (*e).part_id,
+                    e,
+                    l0_head,
+                    &mut rb,
+                    &f.spec,
+                    ctx.snap,
+                    want.as_ptr(),
+                    sorted,
+                    eb,
+                );
+            })?;
+            if rb.is_null() {
+                return Ok(());
+            }
+            let r = &*rb;
+            let rn = r.n.max(0) as usize;
+            let views = host_alloc_in(
+                ptr::null_mut(),
+                (schema.ncols.max(1) as usize) * size_of::<CColView>(),
+                8,
+                true,
+            )
+            .cast::<CColView>();
+            for &lf in sift_pg_base::guard::opt_slice(leaves, nleaves.max(0) as usize) {
+                let lfu = lf as usize;
+                let v = call_eb(|eb| sift_f2as_pg_rowbuf_view(rb, lf, eb))?;
+                *views.add(lfu) = v;
+                if !f.key_leaf.is_null() && *f.key_leaf.add(lfu) {
+                    let kp = host_alloc_in(ptr::null_mut(), rn.max(1), 1, false).cast::<bool>();
+                    let null_col = *r.isnull.add(lfu);
+                    let tag_col = if !r.tag.is_null() {
+                        *r.tag.add(lfu)
+                    } else {
+                        ptr::null_mut()
+                    };
+                    for (row, &isnull) in sift_pg_base::guard::opt_slice(null_col, rn)
+                        .iter()
+                        .enumerate()
+                    {
+                        let tg = if !tag_col.is_null() {
+                            *tag_col.add(row)
+                        } else {
+                            0
+                        };
+                        *kp.add(row) = key_row_present(isnull, tg);
+                    }
+                    (*views.add(lfu)).keyp = kp;
+                }
+            }
+            let words = rn.div_ceil(64) + 1;
+            let live =
+                host_alloc_in(ptr::null_mut(), words * size_of::<u64>(), 8, false).cast::<u64>();
+            read_live_rows_impl(live, r.n, ptr::null(), px, r.tid, !px.is_null());
+            *out = CF2AggGran {
+                n: r.n,
+                views,
+                tid: r.tid,
+                live,
+            };
+            Ok(())
+        })();
+        result_to_status(err, res)
     }
 }
 pub(crate) unsafe fn sift_r3_rs_f2agg_zones(
@@ -122,34 +125,43 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_zones(
     out: &mut *mut CZone,
     err: &mut SiftErrBuf,
 ) {
-    let part_state = p.cast::<CF2AggPart>();
-
     unsafe {
-        let index = (*c.cast::<CF2AggCtx>()).index.cast::<u8>();
-        let pin = (*part_state).pin;
-        let pz = (sift_f2as_pg_pin_aux(index.cast(), pin, 3, leaf as u32, err)).cast::<CZone>();
-        if err_failed(err) || pz.is_null() {
-            crate::common::write_out(out, err, ptr::null_mut());
-            return;
-        }
-        let cd = (*part_state).cd;
-        if cd.is_null() {
-            crate::common::write_out(out, err, pz.cast_mut());
-            return;
-        }
-        let pcx = (*part_state).cx;
-        let ngran = (*part_state).ngranules;
-        let z =
-            (host_alloc_in(pcx, (ngran as usize) * size_of::<CZone>(), 8, false)).cast::<CZone>();
-        sift_pg_base::guard::copy_opt(pz, z, ngran as usize);
-        let bit = cd_att_bit((leaf + 1) as i16);
-        for g in 0..ngran {
-            let gm = sift_f2as_pg_cdi_changes(cd, g);
-            if !gm.is_null() && ((*gm).attnum_bloom & bit) != 0 {
-                (*z.add(g as usize)).flags = SIFT_ZONE_NONE;
+        let part_state = &*p.cast::<CF2AggPart>();
+        let ctx = &*c.cast::<CF2AggCtx>();
+        let res = (|| -> Result<*mut CZone, SiftError> {
+            let pz =
+                call_eb(|eb| sift_f2as_pg_pin_aux(ctx.index, part_state.pin, 3, leaf as u32, eb))?
+                    .cast::<CZone>();
+            if pz.is_null() {
+                return Ok(ptr::null_mut());
+            }
+            if part_state.cd.is_null() {
+                return Ok(pz.cast_mut());
+            }
+            let ngran = part_state.ngranules;
+            let z = host_alloc_in(
+                part_state.cx,
+                (ngran as usize) * size_of::<CZone>(),
+                8,
+                false,
+            )
+            .cast::<CZone>();
+            sift_pg_base::guard::copy_opt(pz, z, ngran as usize);
+            let bit = cd_att_bit((leaf + 1) as i16);
+            for g in 0..ngran {
+                let gm = sift_f2as_pg_cdi_changes(part_state.cd, g);
+                if !gm.is_null() && ((*gm).attnum_bloom & bit) != 0 {
+                    (*z.add(g as usize)).flags = SIFT_ZONE_NONE;
+                }
+            }
+            Ok(z)
+        })();
+        match res {
+            Ok(z) => *out = z,
+            Err(e) => {
+                let _ = result_to_status(err, Err(e));
             }
         }
-        crate::common::write_out(out, err, z)
     }
 }
 pub(crate) unsafe fn sift_r3_rs_f2agg_vet(

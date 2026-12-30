@@ -99,9 +99,8 @@ fn nth_row(words: &[u64], mut k: u32) -> i32 {
         let mut bits = orig;
         let c = bits.count_ones();
         if k <= c {
-            while k > 1 {
+            for _ in 1..k {
                 bits &= bits - 1;
-                k -= 1;
             }
             return ((w << 6) as i32) + (bits.trailing_zeros() as i32);
         }

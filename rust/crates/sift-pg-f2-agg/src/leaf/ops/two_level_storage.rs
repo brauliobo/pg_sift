@@ -117,8 +117,11 @@ pub(crate) unsafe fn sift_f2pg_two_rel_close(rel: *mut HostRel, err: *mut SiftEr
     };
 }
 pub(crate) unsafe fn sift_f2pg_two_rel_nblocks(rel: *mut HostRel, err: *mut SiftErrBuf) -> f64 {
-    let mut a =
-        sift_pg_base::req!(leaf::primitives::RelationGetDescr; arg0: rel.cast(), flag0: true);
+    let mut a = leaf::primitives::RelationGetDescr {
+        arg0: rel.cast(),
+        flag0: true,
+        ..Default::default()
+    };
     if unsafe { a.call(err) } != SiftStatus::Ok {
         return 0.0;
     }

@@ -1,5 +1,5 @@
 use super::agg_zones::{col_def_is_wide, index_col};
-use crate::common::{err_failed, err_status, host_alloc_in};
+use crate::common::{call_eb, err_failed, host_alloc_in, result_to_status};
 use crate::consts::BT_EQUAL_STRATEGY;
 use crate::scan::bridge::{scan_set_ext_preds_impl, scan_set_ext_recheck_impl};
 use crate::scan::fill::pg_scan::{
@@ -18,6 +18,7 @@ use sift_abi::pg::{
     BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, VARCHAROID,
 };
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
 use sift_pg_base::abi::SIFT_AGG_BQ_RELID;
@@ -439,7 +440,9 @@ unsafe fn extract_column_pred(
             ..Default::default()
         };
         if !(ckp.call(&mut *err) == SiftStatus::Ok && ckp.flag0) {
-            return_on_error!(err, false);
+            if err_failed(err) {
+                return false;
+            }
             *pred = SiftColPred {
                 col: leaf,
                 op: SIFT_COL_CMP_IN,
@@ -487,8 +490,7 @@ unsafe fn json_leaf_value(
             && (ctype == FLOAT8OID || ctype == FLOAT4OID)
         {
             let _ = sift_r3_pred_key_value_try(ctype, -1, c_datum as usize, out, err);
-            return_on_error!(err, false);
-            return !arr || !(*out).v.f.is_nan();
+            return !err_failed(err) && (!arr || !(*out).v.f.is_nan());
         }
         if base == SIFT_AGG_JB_VATT
             && vartype == BOOLOID
@@ -667,14 +669,13 @@ unsafe fn agg_ext_preds(
     desc: *mut sift_abi::PgTupleDesc,
     out: *mut *mut SiftColPred,
     nout: &mut c_int,
-    err: *mut SiftErrBuf,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         *out = ptr::null_mut();
         *nout = 0;
         let prune_n = (*spec).vqual_prune_n;
         if prune_n <= 0 {
-            return;
+            return Ok(());
         }
         let natts = *desc.cast::<c_int>();
         let preds = host_alloc_in(
@@ -689,22 +690,22 @@ unsafe fn agg_ext_preds(
         for i in 0..(prune_n as usize) {
             let clause = pg_list_nth((*spec).vqual.cast(), i);
             let mut ci = CF2ZoneClauseInfo::default();
-            sift_pg_zones_unpack_clause(clause.cast(), &mut ci, err);
-            return_on_error!(err);
+            call_eb(|eb| sift_pg_zones_unpack_clause(clause.cast(), &mut ci, eb))?;
             let dst = preds.add(n as usize);
             let extracted = if ci.lower_side != 0 {
-                extract_iin_pred(spec, sch, first, in_p, natts, &ci, dst, err)
+                call_eb(|eb| extract_iin_pred(spec, sch, first, in_p, natts, &ci, dst, eb))?
             } else {
-                extract_column_pred(spec, sch, first, in_p, desc, natts, &ci, dst, err)
-                    || (!err_failed(err) && extract_json_leaf_pred(spec, sch, &ci, dst, err))
+                call_eb(|eb| {
+                    extract_column_pred(spec, sch, first, in_p, desc, natts, &ci, dst, eb)
+                })? || call_eb(|eb| extract_json_leaf_pred(spec, sch, &ci, dst, eb))?
             };
             if extracted {
                 n += 1;
             }
-            return_on_error!(err);
         }
         *out = preds;
         *nout = n;
+        Ok(())
     }
 }
 pub unsafe extern "C" fn sift_f2_agg_ext_preds(
@@ -717,31 +718,25 @@ pub unsafe extern "C" fn sift_f2_agg_ext_preds(
 ) {
     unsafe {
         pg_global::call(|eb| {
-            let mut is_index = false;
-            sift_pg_f2_storage::storage::col_delta::sift_cd_pg_rel_info(
-                rel,
-                ptr::null_mut(),
-                &mut is_index,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-            );
-            let mut meta = CF2ScanRelMeta::default();
-            if sift_pg_scan_rel_meta(rel, !is_index, &mut meta, eb) && !err_failed(eb) {
-                agg_ext_preds(
-                    spec,
-                    schema,
-                    first,
-                    ptr::null(),
-                    meta.desc,
-                    out,
-                    &mut *(nout),
-                    eb,
+            let res = (|| -> Result<(), SiftError> {
+                let mut is_index = false;
+                sift_pg_f2_storage::storage::col_delta::sift_cd_pg_rel_info(
+                    rel,
+                    ptr::null_mut(),
+                    &mut is_index,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
                 );
-            }
-            err_status(eb)
+                let mut meta = CF2ScanRelMeta::default();
+                if call_eb(|e| sift_pg_scan_rel_meta(rel, !is_index, &mut meta, e))? {
+                    agg_ext_preds(spec, schema, first, ptr::null(), meta.desc, out, &mut *nout)?;
+                }
+                Ok(())
+            })();
+            result_to_status(eb, res)
         });
     }
 }
@@ -749,22 +744,22 @@ pub(crate) unsafe fn scan_set_ext_impl(
     scan: *mut sift_abi::HostIndexScan,
     spec: *const CSiftAggSpec,
     index: *mut HostRel,
-    err: *mut SiftErrBuf,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         let mut in_b: Box<CSiftAggInput> = Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
-        let _ = zones_init_input(
-            index.cast(),
-            ptr::null(),
-            (in_b.as_mut() as *mut CSiftAggInput).cast(),
-            None,
-            None,
-            &mut *err,
-        );
-        return_on_error!(err);
+        let _ = call_eb(|eb| {
+            zones_init_input(
+                index.cast(),
+                ptr::null(),
+                (in_b.as_mut() as *mut CSiftAggInput).cast(),
+                None,
+                None,
+                &mut *eb,
+            )
+        })?;
         let mut meta = CF2ScanRelMeta::default();
-        if !sift_pg_scan_rel_meta(index, false, &mut meta, err) || err_failed(err) {
-            return;
+        if !call_eb(|eb| sift_pg_scan_rel_meta(index, false, &mut meta, eb))? {
+            return Ok(());
         }
         let mut ext = ptr::null_mut();
         let mut next: c_int = 0;
@@ -776,11 +771,11 @@ pub(crate) unsafe fn scan_set_ext_impl(
             meta.desc,
             &mut ext,
             &mut next,
-            err,
-        );
-        if !err_failed(err) && next > 0 {
+        )?;
+        if next > 0 {
             scan_set_ext_preds_impl(scan, ext, next, ptr::null_mut());
             scan_set_ext_recheck_impl(scan);
         }
+        Ok(())
     }
 }

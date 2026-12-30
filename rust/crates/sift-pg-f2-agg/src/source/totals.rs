@@ -226,13 +226,10 @@ pub unsafe fn sift_agg_totals_begin(
                 sift_agg_totals_end(t);
                 return ptr::null_mut();
             }
-            let mut k = 0usize;
-            while k < (tr.nleaf as usize) {
-                if *leaf.add(k) == lf {
-                    break;
-                }
-                k += 1;
-            }
+            let k = sift_pg_base::guard::opt_slice(leaf, tr.nleaf.max(0) as usize)
+                .iter()
+                .position(|&x| x == lf)
+                .unwrap_or(tr.nleaf as usize);
             if k == tr.nleaf as usize {
                 *leaf.add(k) = lf;
                 *want_kind.add(k) = *kind;

@@ -187,28 +187,27 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_begin(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let part_preds = pp.cast::<CPartPreds>();
-        let state = s.cast::<ScanState>();
-        (|| {
-            (*part_preds).stride_zones = ptr::null::<SiftZone>();
-            (*part_preds).daymask = ptr::null();
-            (*part_preds).dm_use = false;
-            (*part_preds).sub_km = ptr::null();
-            (*part_preds).sub_plan = ptr::null();
-            (*part_preds).sub_time_use = false;
+        let part_preds = &mut *pp.cast::<CPartPreds>();
+        let state = &*s.cast::<ScanState>();
+        let res = (|| -> Result<(), sift_host::SiftError> {
+            part_preds.stride_zones = ptr::null::<SiftZone>();
+            part_preds.daymask = ptr::null();
+            part_preds.dm_use = false;
+            part_preds.sub_km = ptr::null();
+            part_preds.sub_plan = ptr::null();
+            part_preds.sub_time_use = false;
 
-            let npreds = (*state).npred;
+            let npreds = state.npred;
             if npreds <= 0 {
-                return;
+                return Ok(());
             }
-            let preds = (*state).preds;
-            let f = sift_f2as_pg_f2_rel(rel, err);
-            if err_failed(err) || f.is_null() {
-                return;
+            let preds = state.preds;
+            let f = crate::common::call_eb(|eb| sift_f2as_pg_f2_rel(rel, eb))?;
+            if f.is_null() {
+                return Ok(());
             }
             let pin_p = pin.cast::<CSiftF2PartPin>();
-            let dm = sift_f2as_pg_pin_aux(rel, pin_p, 4, 0, err);
-            return_on_error!(err);
+            let dm = crate::common::call_eb(|eb| sift_f2as_pg_pin_aux(rel, pin_p, 4, 0, eb))?;
             let query_tw = |col: c_int| -> (bool, i64, i64) {
                 let (mut use_w, mut lo, mut hi) = (false, 0i64, 0i64);
                 let ok = sift_f2_time_window_leaf(
@@ -221,52 +220,49 @@ pub(crate) unsafe fn sift_r3_rs_scan_stride_begin(
                 );
                 (ok && use_w, lo, hi)
             };
-            (*part_preds).daymask = dm;
+            part_preds.daymask = dm;
             if !dm.is_null() {
                 let dm_col = c_int::from((*dm.cast::<SiftDaymaskC>()).col);
                 let (dm_use, dm_lo, dm_hi) = query_tw(dm_col);
-
-                (*part_preds).dm_use = dm_use;
-                (*part_preds).dm_lo = dm_lo;
-                (*part_preds).dm_hi = dm_hi;
+                part_preds.dm_use = dm_use;
+                part_preds.dm_lo = dm_lo;
+                part_preds.dm_hi = dm_hi;
             }
             let part = (*pin_p).part;
-            let km = sift_f2as_pg_part_key_marks(rel, part, f, &mut *err);
-            return_on_error!(err);
+            let km =
+                crate::common::call_eb(|eb| sift_f2as_pg_part_key_marks(rel, part, f, &mut *eb))?;
             if !km.is_null() && (*km.cast::<SiftKeyMarksC>()).has_sub {
-                (*part_preds).sub_km = km;
-                let kp_ptr = (&raw const (*state).keyplan).cast::<u8>();
-                if (*state).keyplan.state as u32 == SIFT_KEY_PLAN_RANGES as u32 {
-                    (*part_preds).sub_plan = kp_ptr.cast();
+                part_preds.sub_km = km;
+                let kp_ptr = (&raw const state.keyplan).cast::<u8>();
+                if state.keyplan.state as u32 == SIFT_KEY_PLAN_RANGES as u32 {
+                    part_preds.sub_plan = kp_ptr.cast();
                 }
                 let stc = (*km.cast::<SiftKeyMarksC>()).sub_time_col;
                 if stc > 0 {
                     let (su, slo, shi) = query_tw(c_int::from(stc) - 1);
-
-                    (*part_preds).sub_time_use = su;
-                    (*part_preds).sub_time_lo = slo;
-                    (*part_preds).sub_time_hi = shi;
+                    part_preds.sub_time_use = su;
+                    part_preds.sub_time_lo = slo;
+                    part_preds.sub_time_hi = shi;
                 }
             }
             if !sift_part_section(part, SEC_GRANULE_TSTRIDE).is_null() {
                 let sl = c_int::from((*f).spec.time_col) - 1;
-                (*part_preds).stride_leaf = sl;
+                part_preds.stride_leaf = sl;
                 if sl >= 0 {
                     let (use_s, slo, shi) = query_tw(sl);
-
-                    (*part_preds).stride_lo = slo;
-                    (*part_preds).stride_hi = shi;
-
+                    part_preds.stride_lo = slo;
+                    part_preds.stride_hi = shi;
                     if use_s {
-                        let sz = sift_f2as_pg_pin_aux(rel, pin_p, 3, sl as u32, err);
-                        if !err_failed(err) {
-                            (*part_preds).stride_zones = sz.cast();
-                        }
+                        let sz = crate::common::call_eb(|eb| {
+                            sift_f2as_pg_pin_aux(rel, pin_p, 3, sl as u32, eb)
+                        })?;
+                        part_preds.stride_zones = sz.cast();
                     }
                 }
             }
+            Ok(())
         })();
-        err_status(err)
+        crate::common::result_to_status(err, res)
     }
 }
 pub(crate) unsafe fn sift_r3_rs_scan_stride_mask(

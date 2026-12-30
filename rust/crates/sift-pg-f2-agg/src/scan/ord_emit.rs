@@ -1,5 +1,5 @@
 use super::layout::{OrderedCursor, OrderedScan, ScanState};
-use crate::common::{err_failed, host_alloc_in, sift_host_pg_mcxt_reset};
+use crate::common::{call_eb, host_alloc_in, sift_host_pg_mcxt_reset};
 use crate::consts::OFF_ORDROW_RET;
 use crate::leaf::pg::{
     sift_f2as_pg_cdi_map_patch, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open,
@@ -13,7 +13,8 @@ use crate::source::pred::CColView;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostF2Scan, SiftErrBuf};
+use sift_abi::HostF2Scan;
+use sift_host::SiftError;
 use sift_pg_f2_storage::storage::root::view::{sift_f2_decode_payloads, sift_f2_decode_view};
 pub(crate) unsafe fn ord_emit_row_impl(
     scan: *mut HostF2Scan,
@@ -22,112 +23,98 @@ pub(crate) unsafe fn ord_emit_row_impl(
     o_raw: *const c_void,
     tid: u64,
     maybe: bool,
-    err: *mut SiftErrBuf,
-) {
-    let index_scan = scan.cast::<IndexScanPrefix>();
-    let cursor = c.cast::<OrderedCursor>();
-    let ordered = os.cast::<OrderedScan>();
+) -> Result<(), SiftError> {
     unsafe {
-        let want_itup = (*index_scan).want_itup;
-        if !want_itup {
-            sift_f2as_pg_ord_form_tuple(
-                scan.cast(),
-                os,
-                c,
-                ptr::null(),
-                ptr::null(),
-                tid,
-                maybe,
-                false,
-                &mut *err,
-            );
-            return;
+        let index_scan = &*scan.cast::<IndexScanPrefix>();
+        if !index_scan.want_itup {
+            return call_eb(|eb| {
+                sift_f2as_pg_ord_form_tuple(
+                    scan.cast(),
+                    os,
+                    c,
+                    ptr::null(),
+                    ptr::null(),
+                    tid,
+                    maybe,
+                    false,
+                    &mut *eb,
+                );
+            });
         }
-        let s = (*ordered).s;
-        let state = s.cast::<ScanState>();
-        let nret = (*state).nret.max(0) as usize;
+        let cursor = &*c.cast::<OrderedCursor>();
+        let ordered = &mut *os.cast::<OrderedScan>();
+        let state = &*ordered.s.cast::<ScanState>();
+        let nret = state.nret.max(0) as usize;
         let mut vals = [0u64; 32];
         let mut nulls = [true; 32];
-        let slab_sort = (*cursor).slab_sort;
-        if !slab_sort.is_null() {
-            sift_f2as_pg_ord_form_tuple(
-                scan.cast(),
-                os,
-                c,
-                vals.as_mut_ptr(),
-                nulls.as_mut_ptr(),
-                tid,
-                maybe,
-                true,
-                &mut *err,
-            );
-            return;
+        if !cursor.slab_sort.is_null() {
+            return call_eb(|eb| {
+                sift_f2as_pg_ord_form_tuple(
+                    scan.cast(),
+                    os,
+                    c,
+                    vals.as_mut_ptr(),
+                    nulls.as_mut_ptr(),
+                    tid,
+                    maybe,
+                    true,
+                    &mut *eb,
+                );
+            });
         }
         let o = &*o_raw.cast::<COrdRow>();
         let ret_arr = o_raw.cast::<u8>().add(OFF_ORDROW_RET).cast::<u64>();
         for j in 0..nret {
-            let slot = (*ordered).ret_slot[j];
+            let slot = ordered.ret_slot[j];
             if slot >= 0 {
-                let att = (((*state).ret_att[j]) - 1) as usize;
+                let att = (state.ret_att[j] - 1) as usize;
                 vals[att] = *ret_arr.add(slot as usize);
                 nulls[att] = ((o.retnull >> j) & 1) != 0;
             }
         }
-        let itup_ok = (*ordered).itup_ok;
-        if !itup_ok {
-            let pin = &*(*cursor).pin;
-            let g = ord_cur_granule(&*cursor, (*cursor).win.gi);
-            let (pgen, rel, mat_valid, mat_pgen) = (
-                (*pin.part).hdr.part_gen,
-                (*ordered).rel,
-                (*ordered).mat_valid,
-                (*ordered).mat_part_gen,
-            );
-            let mat_g = (*ordered).mat_g;
-            let nbyref = (*ordered).nbyref_leaves.max(0) as usize;
-            let (byref, mat_lg, mat_v) = (
-                (&raw mut (*ordered).byref_leaves).cast::<c_int>(),
-                (&raw mut (*ordered).mat_lg),
-                (&raw mut (*ordered).mat_v).cast(),
-            );
-            if !mat_valid || mat_pgen != pgen || mat_g != g {
-                let mcx = (*ordered).mat_cx;
-                sift_host_pg_mcxt_reset(mcx, err);
-                return_on_error!(err);
-                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcx);
-                sift_f2as_pg_lazy_gran_open(
-                    rel.cast(),
-                    pin.part,
-                    g,
-                    pin.gdir.add(g as usize),
-                    mat_lg,
-                    mat_v,
-                    err,
-                );
+        if !ordered.itup_ok {
+            let pin = &*cursor.pin;
+            let g = ord_cur_granule(cursor, cursor.win.gi);
+            let pgen = (*pin.part).hdr.part_gen;
+            let nbyref = ordered.nbyref_leaves.max(0) as usize;
+            let byref = ordered.byref_leaves.as_ptr();
+            let mat_lg = &raw mut ordered.mat_lg;
+            let mat_v = (&raw mut ordered.mat_v).cast();
+            if !ordered.mat_valid || ordered.mat_part_gen != pgen || ordered.mat_g != g {
+                sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(ordered.mat_cx, eb))?;
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ordered.mat_cx);
+                call_eb(|eb| {
+                    sift_f2as_pg_lazy_gran_open(
+                        ordered.rel.cast(),
+                        pin.part,
+                        g,
+                        pin.gdir.add(g as usize),
+                        mat_lg,
+                        mat_v,
+                        eb,
+                    );
+                })?;
                 let mut chunks = [0i32; 32];
                 for k in 0..nbyref {
                     chunks[k] = (*byref.add(k)) + 1;
                 }
-                if !err_failed(err) {
+                call_eb(|eb| {
                     sift_f2as_pg_lazy_gran_load(
-                        rel.cast(),
+                        ordered.rel.cast(),
                         mat_lg,
                         chunks.as_ptr(),
                         nbyref as c_int,
-                        err,
+                        eb,
                     );
-                }
-                drop(_old_mcxt);
-                return_on_error!(err);
-                (*ordered).mat_part_gen = pgen;
-                (*ordered).mat_g = g;
-                (*ordered).mat_valid = true;
+                })?;
+                ordered.mat_part_gen = pgen;
+                ordered.mat_g = g;
+                ordered.mat_valid = true;
             }
-            let rowcx = (*ordered).rowcx;
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rowcx);
-            let schema = &*(*ordered).schema;
+            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ordered.rowcx);
+            let schema = &*ordered.schema;
             let views = host_alloc_in(
-                rowcx,
+                ordered.rowcx,
                 (schema.ncols.max(1) as usize) * size_of::<CColView>(),
                 8,
                 true,
@@ -137,76 +124,74 @@ pub(crate) unsafe fn ord_emit_row_impl(
             let nrows = c_int::from((*mat_lg).gd.nrows);
             for &lf in sift_pg_base::guard::opt_slice(byref, nbyref) {
                 let col = schema.cols.add(lf as usize);
-                let v = sift_f2_decode_view(col.cast(), mat_v.cast(), lf, nrows, false, &r16, 1);
-                *views.add(lf as usize) = v;
+                *views.add(lf as usize) =
+                    sift_f2_decode_view(col.cast(), mat_v.cast(), lf, nrows, false, &r16, 1);
                 let path = (*col).path;
                 if !path.is_null() && *path != 0 && (*views.add(lf as usize)).xpay.is_null() {
                     sift_f2_decode_payloads(mat_v.cast(), lf, views.add(lf as usize));
                 }
             }
-            let cd_map = (*cursor).pcx_pp.cd_map;
+            let cd_map = cursor.pcx_pp.cd_map;
             if !cd_map.is_null() {
-                sift_f2as_pg_cdi_map_patch(
-                    cd_map,
-                    ptr::from_ref(schema).cast(),
-                    g,
-                    views,
-                    nrows,
-                    rowcx,
-                    &mut *err,
-                );
+                call_eb(|eb| {
+                    sift_f2as_pg_cdi_map_patch(
+                        cd_map,
+                        ptr::from_ref(schema).cast(),
+                        g,
+                        views,
+                        nrows,
+                        ordered.rowcx,
+                        &mut *eb,
+                    );
+                })?;
             }
-            let itupdesc = (*state).itupdesc;
             for j in 0..nret {
-                if err_failed(err) {
-                    break;
-                }
-                if (*ordered).ret_slot[j] >= 0 {
+                if ordered.ret_slot[j] >= 0 {
                     continue;
                 }
-                let lf = ((*state).ret_leaf[j]) as usize;
-                let att = (((*state).ret_att[j]) - 1) as usize;
-                let ok = sift_f2as_pg_view_datum_idx(
-                    schema.cols.add(lf).cast(),
-                    views.add(lf),
-                    o.row_idx as c_int,
-                    &mut vals[att],
-                    itupdesc.cast(),
-                    att as c_int,
-                    &mut *err,
-                );
+                let lf = state.ret_leaf[j] as usize;
+                let att = (state.ret_att[j] - 1) as usize;
+                let ok = call_eb(|eb| {
+                    sift_f2as_pg_view_datum_idx(
+                        schema.cols.add(lf).cast(),
+                        views.add(lf),
+                        o.row_idx as c_int,
+                        &mut vals[att],
+                        state.itupdesc.cast(),
+                        att as c_int,
+                        &mut *eb,
+                    )
+                })?;
                 nulls[att] = !ok;
             }
-            drop(_old_mcxt);
-            return_on_error!(err);
         }
-        sift_f2as_pg_ord_form_tuple(
-            scan.cast(),
-            os,
-            c,
-            vals.as_ptr(),
-            nulls.as_ptr(),
-            tid,
-            maybe,
-            false,
-            &mut *err,
-        );
+        call_eb(|eb| {
+            sift_f2as_pg_ord_form_tuple(
+                scan.cast(),
+                os,
+                c,
+                vals.as_ptr(),
+                nulls.as_ptr(),
+                tid,
+                maybe,
+                false,
+                &mut *eb,
+            );
+        })
     }
 }
-pub(crate) unsafe fn scan_sort_end_impl(s: *mut c_void, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn scan_sort_end_impl(s: *mut c_void) -> Result<(), SiftError> {
     unsafe {
-        let state = s.cast::<ScanState>();
-        let os = (*state).ord;
-        if !os.is_null() {
-            ord_end_slabs_impl(os, err);
+        let state = &*s.cast::<ScanState>();
+        if !state.ord.is_null() {
+            ord_end_slabs_impl(state.ord)?;
         }
-        return_on_error!(err);
-        let sort_ptr = (*state).sort;
-        if !sort_ptr.is_null() {
-            let put = (*state).put;
-            let get = (*state).get;
-            sift_f2as_pg_scan_sort_end_pg(sort_ptr, put, get, &mut *err);
+        if !state.sort.is_null() {
+            call_eb(|eb| {
+                sift_f2as_pg_scan_sort_end_pg(state.sort, state.put, state.get, &mut *eb)
+            })?;
         }
+        Ok(())
     }
 }
 pub(crate) unsafe fn scan_sort_put_impl(
@@ -216,45 +201,37 @@ pub(crate) unsafe fn scan_sort_put_impl(
     maybe: bool,
     views: *const c_void,
     r: c_int,
-    err: *mut SiftErrBuf,
-) {
+) -> Result<(), SiftError> {
     unsafe {
-        let state = s.cast::<ScanState>();
+        let state = &*s.cast::<ScanState>();
         let key = (tid << 1) | u64::from(maybe);
-        let sort_ptr = (*state).sort;
-        let nret = (*state).nret;
-        if sort_ptr.is_null()
-            && nret == 0
+        if state.sort.is_null()
+            && state.nret == 0
             && sift_pg_agg_exec::f2_bridge_stream::sift_f2_stream_put(s.cast(), key)
         {
-            return;
+            return Ok(());
         }
-        if sort_ptr.is_null() {
-            sift_f2as_pg_scan_sort_drain_begin(s, &mut *err);
-            return_on_error!(err);
+        if state.sort.is_null() {
+            call_eb(|eb| sift_f2as_pg_scan_sort_drain_begin(s, &mut *eb))?;
         }
-        sift_f2as_pg_scan_sort_put_row(s, schema, key, views, r, &mut *err);
+        call_eb(|eb| sift_f2as_pg_scan_sort_put_row(s, schema, key, views, r, &mut *eb))
     }
 }
 pub(crate) unsafe fn ord_sorted_gettuple_impl(
     scan: *mut HostF2Scan,
     dir: c_int,
-    err: &mut SiftErrBuf,
-) -> bool {
-    let index_scan = scan.cast::<IndexScanPrefix>();
-    let s = unsafe { (*index_scan).opaque };
-    let state = s.cast::<ScanState>();
-    let os = unsafe { (*state).ord };
-    let sort_fwd = unsafe { (*os.cast::<OrderedScan>()).sort_forward };
-    let fwd = (dir > 0) == sort_fwd;
-    let sort_ptr = unsafe { (*state).sort };
-    let get = unsafe { (*state).get };
-    let mut t = 0u64;
-    if !unsafe { crate::leaf::pg::sift_f2as_pg_tuplesort_get_tid(sort_ptr, get, fwd, &mut t, err) }
-        || err_failed(err)
-    {
-        return false;
+) -> Result<bool, SiftError> {
+    unsafe {
+        let s = (*scan.cast::<IndexScanPrefix>()).opaque;
+        let state = &*s.cast::<ScanState>();
+        let fwd = (dir > 0) == (*state.ord.cast::<OrderedScan>()).sort_forward;
+        let mut t = 0u64;
+        if !call_eb(|eb| {
+            crate::leaf::pg::sift_f2as_pg_tuplesort_get_tid(state.sort, state.get, fwd, &mut t, eb)
+        })? {
+            return Ok(false);
+        }
+        call_eb(|eb| sift_f2as_pg_scan_emit_tid(scan.cast(), s, t, eb))?;
+        Ok(true)
     }
-    unsafe { sift_f2as_pg_scan_emit_tid(scan.cast(), s, t, err) };
-    !err_failed(err)
 }

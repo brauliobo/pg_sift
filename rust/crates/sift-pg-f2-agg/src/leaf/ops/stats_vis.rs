@@ -413,7 +413,13 @@ pub(crate) unsafe fn sift_f2e_pg_syn_alloc_view(
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(card_cx) };
-    let mut al = sift_pg_base::req!(leaf::preaggregate::F2CardViewAlloc; oid1: ncols, oid2: npartitions as u32, arg0: rel.cast(), arg1: card_cx.cast());
+    let mut al = leaf::preaggregate::F2CardViewAlloc::new(
+        ncols,
+        npartitions as u32,
+        0,
+        rel.cast(),
+        card_cx.cast(),
+    );
     let st = unsafe { al.call(err) };
     drop(_old_mcxt);
     if st != SiftStatus::Ok || al.arg0.is_null() {

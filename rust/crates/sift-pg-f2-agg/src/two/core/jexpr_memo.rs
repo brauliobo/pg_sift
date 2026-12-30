@@ -4,12 +4,11 @@ use super::abi::{
 };
 use super::comp::{sift_two_payload_equal, two_preagg_lookup_init_mult, two_preagg_lookup_next};
 use super::spine_emit::eval_two_jexpr;
-use crate::common::err_failed;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use core::cell::RefCell;
 use core::ptr;
-use sift_abi::SiftErrBuf;
+use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_base::guard::opt_slice;
@@ -278,7 +277,6 @@ pub(crate) struct EvalTwoJexprMemoArgs<'a0, 'a1, 'a2> {
     pub(crate) v: *mut CSiftVec,
     pub(crate) n: u32,
     pub(crate) typid: u32,
-    pub(crate) err: *mut SiftErrBuf,
 }
 
 pub(crate) unsafe fn eval_two_jexpr_memo_in(
@@ -292,15 +290,14 @@ pub(crate) unsafe fn eval_two_jexpr_memo_in(
         v,
         n,
         typid,
-        err,
     }: EvalTwoJexprMemoArgs<'_, '_, '_>,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         let Some(row1) = jexpr_single_lookup_row(ctx, jidx) else {
             let mut isnull = false;
             let bcx = ctx.sp.batch_cx;
-            let _ = eval_two_jexpr(ctx, o, grp, jidx, bcx, v, n, typid, &mut isnull, err);
-            return;
+            eval_two_jexpr(ctx, o, grp, jidx, bcx, v, n, typid, &mut isnull)?;
+            return Ok(());
         };
         if let Some(slots) = memo.keys.get(key_idx)
             && let Some(slot) = slots.get(row1)
@@ -309,7 +306,7 @@ pub(crate) unsafe fn eval_two_jexpr_memo_in(
             if slot.state == 2 {
                 put_memo_val(v, n, &slot.val);
             }
-            return;
+            return Ok(());
         }
         let mut val = CTwoKeyValue::default();
         let mut valid = [0u64; 1];
@@ -320,7 +317,7 @@ pub(crate) unsafe fn eval_two_jexpr_memo_in(
         tmp_vec.all_valid = false;
         let mut isnull = false;
         let gcx = ctx.gcx;
-        let _ = eval_two_jexpr(
+        eval_two_jexpr(
             ctx,
             o,
             grp,
@@ -330,11 +327,7 @@ pub(crate) unsafe fn eval_two_jexpr_memo_in(
             0,
             typid,
             &mut isnull,
-            err,
-        );
-        if err_failed(err) {
-            return;
-        }
+        )?;
         let is_valid = !isnull && (valid[0] & 1) != 0;
         let slot = JexprMemoSlot {
             state: if is_valid { 2 } else { 1 },
@@ -351,6 +344,7 @@ pub(crate) unsafe fn eval_two_jexpr_memo_in(
         if is_valid {
             put_memo_val(v, n, &val);
         }
+        Ok(())
     }
 }
 

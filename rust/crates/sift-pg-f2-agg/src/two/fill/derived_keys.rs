@@ -1,15 +1,15 @@
-use crate::common::err_failed;
+use crate::common::call_eb;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::two::core::abi::{
     CSiftTwoExtPlan, CTwoPsStep, CTwoUnRun, TWO_SAGG_SRC_DIM, TWO_SAGG_SRC_ELEM, TWO_STAR_MAX_KEYS,
     dlh_fk_leaf, dlh_raw_key_leaf, offer_leaf,
 };
 use crate::two::core::pg::{sift_f2pg_two_list_nth_ptr, sift_f2pg_two_ps_inspect};
-use sift_abi::SiftErrBuf;
 use sift_f2_agg::two_preagg::derived_keys::{
     ConstEqPred, DerivedKeySlotInput, const_entity_pred_matches, match_derived_key_slots,
     plan_entity_key_match,
 };
+use sift_host::SiftError;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr;
 unsafe fn entity_scan_pk_eq(
@@ -18,13 +18,13 @@ unsafe fn entity_scan_pk_eq(
     h: *const SiftDerivedListHdr,
     paramno: i32,
     val_out: Option<&mut i64>,
-    err: *mut SiftErrBuf,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         for _depth in 0..16 {
             let mut step = CTwoPsStep::default();
-            sift_f2pg_two_ps_inspect(ps, pslot, pslot, h, true, paramno, &mut step, &mut *err);
-            return_on_error!(err, false);
+            call_eb(|eb| {
+                sift_f2pg_two_ps_inspect(ps, pslot, pslot, h, true, paramno, &mut step, &mut *eb);
+            })?;
             match step.kind {
                 2 => {
                     ps = step.child.cast();
@@ -34,21 +34,22 @@ unsafe fn entity_scan_pk_eq(
                     if let Some(v) = val_out {
                         *v = step.pk_val;
                     }
-                    return true;
+                    return Ok(true);
                 }
-                _ => return false,
+                _ => return Ok(false),
             }
         }
         let mut step = CTwoPsStep::default();
-        sift_f2pg_two_ps_inspect(ps, pslot, pslot, h, true, paramno, &mut step, &mut *err);
-        return_on_error!(err, false);
+        call_eb(|eb| {
+            sift_f2pg_two_ps_inspect(ps, pslot, pslot, h, true, paramno, &mut step, &mut *eb);
+        })?;
         if step.kind == 4 {
             if let Some(v) = val_out {
                 *v = step.pk_val;
             }
-            return true;
+            return Ok(true);
         }
-        false
+        Ok(false)
     }
 }
 unsafe fn base_pair_matches(
@@ -56,43 +57,36 @@ unsafe fn base_pair_matches(
     kslot: i16,
     pslot: i16,
     h: *const SiftDerivedListHdr,
-    err: *mut SiftErrBuf,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let mut step = CTwoPsStep::default();
-        sift_f2pg_two_ps_inspect(ps, kslot, pslot, h, false, -1, &mut step, &mut *err);
-        return_on_error!(err, false);
+        call_eb(|eb| {
+            sift_f2pg_two_ps_inspect(ps, kslot, pslot, h, false, -1, &mut step, &mut *eb);
+        })?;
         match step.kind {
             1 => {
                 if step.nplans <= 0 || step.plans.is_null() {
-                    return false;
+                    return Ok(false);
                 }
                 for &child in sift_pg_base::guard::opt_slice(step.plans, step.nplans as usize) {
-                    if !base_pair_matches(child.cast(), kslot, pslot, h, err) || err_failed(err) {
-                        return false;
+                    if !base_pair_matches(child.cast(), kslot, pslot, h)? {
+                        return Ok(false);
                     }
                 }
-                true
+                Ok(true)
             }
-            2 => base_pair_matches(step.child.cast(), step.next_k, step.next_p, h, err),
+            2 => base_pair_matches(step.child.cast(), step.next_k, step.next_p, h),
             3 => {
                 for i in 0..(step.nparams.clamp(0, 16) as usize) {
-                    if entity_scan_pk_eq(
-                        step.child.cast(),
-                        step.next_p,
-                        h,
-                        step.paramnos[i],
-                        None,
-                        err,
-                    ) {
-                        return true;
+                    if entity_scan_pk_eq(step.child.cast(), step.next_p, h, step.paramnos[i], None)?
+                    {
+                        return Ok(true);
                     }
-                    return_on_error!(err, false);
                 }
-                false
+                Ok(false)
             }
-            4 => true,
-            _ => false,
+            4 => Ok(true),
+            _ => Ok(false),
         }
     }
 }
@@ -102,8 +96,7 @@ unsafe fn entity_key_matches(
     o: &CSiftF2GranOffer,
     h: &SiftDerivedListHdr,
     key: &CSiftAggCol,
-    err: *mut SiftErrBuf,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let dim = if key.src == TWO_SAGG_SRC_DIM {
             Some(&(*u.x).dim[key.dim as usize])
@@ -135,10 +128,10 @@ unsafe fn entity_key_matches(
             dlh_fk_leaf(h),
         ) as u8;
         if plan == 0 {
-            return false;
+            return Ok(false);
         }
         let Some(dr) = dim else {
-            return false;
+            return Ok(false);
         };
         let ps = sift_f2pg_two_list_nth_ptr(ext.dead_lookup.dim_states.cast(), key.dim);
         if plan == 1 {
@@ -149,11 +142,9 @@ unsafe fn entity_key_matches(
                 h,
                 -1,
                 Some(&mut pk_val),
-                err,
-            ) || err_failed(err)
-                || u.ps.npred <= 0
+            )? || u.ps.npred <= 0
             {
-                return false;
+                return Ok(false);
             }
             let np = u.ps.npred as usize;
             let mut preds = Vec::with_capacity(np);
@@ -173,17 +164,16 @@ unsafe fn entity_key_matches(
                     val_i64,
                 });
             }
-            return const_entity_pred_matches(&preds, dlh_fk_leaf(h), pk_val);
+            return Ok(const_entity_pred_matches(&preds, dlh_fk_leaf(h), pk_val));
         }
         for k in 0..(dr.nkeys.max(0) as usize) {
             if dr.kres[k] == 0
-                && base_pair_matches(ps.cast(), dr.kcol[k], dr.pcol[key.slot as usize], h, err)
+                && base_pair_matches(ps.cast(), dr.kcol[k], dr.pcol[key.slot as usize], h)?
             {
-                return true;
+                return Ok(true);
             }
-            return_on_error!(err, false);
         }
-        false
+        Ok(false)
     }
 }
 pub(crate) unsafe fn two_preagg_derived_keys_match(
@@ -191,8 +181,7 @@ pub(crate) unsafe fn two_preagg_derived_keys_match(
     ext: &CSiftTwoExtPlan,
     o: &CSiftF2GranOffer,
     h: &SiftDerivedListHdr,
-    err: *mut SiftErrBuf,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let dl = &ext.dead_lookup;
         let e = &(*u.x).elem;
@@ -225,8 +214,8 @@ pub(crate) unsafe fn two_preagg_derived_keys_match(
             dlh_raw_key_leaf(h),
             &slots[..nk],
         ) else {
-            return false;
+            return Ok(false);
         };
-        entity_key_matches(u, ext, o, h, &dl.key[entity_idx], err)
+        entity_key_matches(u, ext, o, h, &dl.key[entity_idx])
     }
 }

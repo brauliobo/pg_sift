@@ -193,7 +193,10 @@ pub(crate) unsafe fn sift_f2e_pg_cells_ensure_fold_bufs(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let mut a0 = sift_pg_base::req!(leaf::preaggregate::Spec; arg0: pa);
+        let mut a0 = leaf::preaggregate::Spec {
+            arg0: pa,
+            ..Default::default()
+        };
 
         a0.call(err);
         #[allow(unused_unsafe)]
@@ -271,7 +274,11 @@ pub(crate) unsafe fn sift_f2e_pg_cells_star_open(
     ndims_out: &mut c_int,
 ) -> bool {
     unsafe {
-        let a0 = sift_pg_base::req!(leaf::preaggregate::Spec; arg0: pa.cast_mut()).query();
+        let a0 = leaf::preaggregate::Spec {
+            arg0: pa.cast_mut(),
+            ..Default::default()
+        }
+        .query();
         let nd = a0.index2;
         *ndims_out = nd;
         let star = a0.arg3;
@@ -362,10 +369,15 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
             } else {
                 i32::from((*cols.add(al as usize)).parent)
             };
-            let aj =
-                sift_pg_base::req!(leaf::preaggregate::AggClass; index0: 3, index1: j as c_int, arg0: (ptr::null_mut()), arg1: pb_p, arg2: spec_p.cast_mut().cast())
-            .query()
-            ;
+            let aj = leaf::preaggregate::AggClass {
+                index0: 3,
+                index1: j as c_int,
+                arg0: ptr::null_mut(),
+                arg1: pb_p,
+                arg2: spec_p.cast_mut().cast(),
+                ..Default::default()
+            }
+            .query();
             if ac.arg.jmember == 0 || p < 0 || (parent >= 0 && p != parent) || aj.oid1 != ASRC_MEAS
             {
                 return false;
@@ -436,7 +448,14 @@ pub(crate) unsafe fn sift_f2e_pg_map_match_cell<G>(
         };
         let mut matched = false;
         for j in 0..naggs {
-            let mut aj = sift_pg_base::req!(leaf::preaggregate::AggClass; index0: 3, index1: j, arg0: (ptr::null_mut()), arg1: pb_p.cast_mut().cast(), arg2: spec_p.cast_mut().cast());
+            let mut aj = leaf::preaggregate::AggClass {
+                index0: 3,
+                index1: j,
+                arg0: ptr::null_mut(),
+                arg1: pb_p.cast_mut().cast(),
+                arg2: spec_p.cast_mut().cast(),
+                ..Default::default()
+            };
 
             aj.call(err);
             if aj.arg1.is_null() {

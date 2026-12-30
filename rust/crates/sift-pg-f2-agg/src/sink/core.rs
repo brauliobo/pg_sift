@@ -200,7 +200,7 @@ pub unsafe fn sift_r3_rs_pull_begin(
             let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let init_res = if sift_f2as_pg_rel_kind(rel) == RELKIND_INDEX as core::ffi::c_char {
-                call_eb(|eb| pull_index_begin(p, &INDEX_HOST, false, ptr::null(), eb))
+                pull_index_begin(p, &INDEX_HOST, false, ptr::null())
             } else {
                 pull_table_begin_impl(p)
             };
@@ -231,7 +231,7 @@ pub unsafe fn sift_r3_rs_pull_begin_units(
             }
             let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-            let init_res = call_eb(|eb| pull_index_begin(p, &INDEX_HOST, true, staged, eb));
+            let init_res = pull_index_begin(p, &INDEX_HOST, true, staged);
             drop(_old_mcxt);
             init_res?;
             pull_vectors(p);
@@ -255,8 +255,12 @@ pub unsafe fn sift_r3_rs_pull_end(p: *mut c_void, err: *mut SiftErrBuf) -> SiftS
             return err_status(err);
         }
         let cx = pull_field::<*mut HostMemCtx>(p, OFF_CX);
-        pull_close_cursors(p, err);
-        pull_release_pin(p, err);
+        if let Err(e) = pull_close_cursors(p) {
+            let _ = result_to_status(err, Err(e));
+        }
+        if let Err(e) = pull_release_pin(p) {
+            let _ = result_to_status(err, Err(e));
+        }
         if !pull_field::<*mut c_void>(p, OFF_TBL).is_null() {
             if let Err(e) = pull_table_end_impl(p) {
                 let _ = result_to_status(err, Err(e));
@@ -273,8 +277,7 @@ pub unsafe fn sift_r3_rs_pull_unit(
     n: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pull_unit_impl(p, &*ref_p.cast(), first, n, err) };
-    err_status(err)
+    unsafe { result_to_status(err, pull_unit_impl(p, &*ref_p.cast(), first, n)) }
 }
 unsafe fn poison_granule(p: *mut c_void) {
     unsafe {
@@ -289,7 +292,7 @@ unsafe fn poison_granule(p: *mut c_void) {
 }
 pub(crate) unsafe fn pull_reset_granule_impl(p: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe {
-        call_eb(|eb| pull_close_cursors(p, eb))?;
+        pull_close_cursors(p)?;
         let gcx = pull_field::<*mut HostMemCtx>(p, OFF_GCX);
         sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(gcx, eb))?;
         let gcx_gen = LAST_GCX_GEN.fetch_add(1, Ordering::Relaxed) + 1;

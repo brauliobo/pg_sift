@@ -168,7 +168,10 @@ pub(crate) unsafe fn read_slot_info(
     slot: *mut sift_abi::HostSlot,
     err: *mut SiftErrBuf,
 ) -> (SiftStatus, F2AsSlotInfo) {
-    let mut request = sift_pg_base::req!(F2AsSlotInfo; slot);
+    let mut request = F2AsSlotInfo {
+        slot,
+        ..Default::default()
+    };
     let status = unsafe { super::sift_f2as_slot_info(&mut request, err) };
     (status, request)
 }
@@ -176,7 +179,10 @@ pub(crate) unsafe fn read_index_info(
     index: *mut sift_abi::HostRel,
     err: *mut SiftErrBuf,
 ) -> (SiftStatus, F2AsIndexInfo) {
-    let mut request = sift_pg_base::req!(F2AsIndexInfo; index);
+    let mut request = F2AsIndexInfo {
+        index,
+        ..Default::default()
+    };
     let status = unsafe { super::sift_f2as_index_info(&mut request, err) };
     (status, request)
 }
@@ -184,7 +190,10 @@ pub(crate) unsafe fn read_rel_info(
     relation: *mut sift_abi::HostRel,
     err: *mut SiftErrBuf,
 ) -> (SiftStatus, F2AsRelInfo) {
-    let mut request = sift_pg_base::req!(F2AsRelInfo; relation);
+    let mut request = F2AsRelInfo {
+        relation,
+        ..Default::default()
+    };
     let status = unsafe { super::sift_f2as_rel_info(&mut request, err) };
     (status, request)
 }
@@ -192,7 +201,10 @@ pub(crate) unsafe fn read_node_info(
     node: *mut sift_abi::PgNode,
     err: *mut SiftErrBuf,
 ) -> (SiftStatus, F2AsNodeInfo) {
-    let mut request = sift_pg_base::req!(F2AsNodeInfo; node);
+    let mut request = F2AsNodeInfo {
+        node,
+        ..Default::default()
+    };
     let status = unsafe { super::sift_f2as_node_info(&mut request, err) };
     (status, request)
 }
@@ -201,7 +213,11 @@ pub(crate) unsafe fn matches_entry_time(
     window: *mut u8,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut request = sift_pg_base::req!(F2AsEntryTime; entry, window);
+    let mut request = F2AsEntryTime {
+        entry,
+        window,
+        ..Default::default()
+    };
     unsafe { super::sift_f2as_entry_time(&mut request, err) == SiftStatus::Ok && request.matches }
 }
 pub(crate) unsafe fn part_matches(
@@ -211,11 +227,19 @@ pub(crate) unsafe fn part_matches(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let mut overlap = sift_pg_base::req!(F2AsPartOverlap; part, keys);
+        let mut overlap = F2AsPartOverlap {
+            part,
+            keys,
+            ..Default::default()
+        };
         if super::sift_f2as_part_overlap(&mut overlap, err) != SiftStatus::Ok || !overlap.overlaps {
             return false;
         }
-        let mut request = sift_pg_base::req!(F2AsPartTime; part, window);
+        let mut request = F2AsPartTime {
+            part,
+            window,
+            ..Default::default()
+        };
         super::sift_f2as_part_time(&mut request, err) == SiftStatus::Ok && request.matches
     }
 }

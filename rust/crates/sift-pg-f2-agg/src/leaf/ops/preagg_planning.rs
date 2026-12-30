@@ -263,7 +263,11 @@ pub(crate) unsafe fn pp_preagg_cost_synopsis_read_meta_2(
     meta: *mut u8,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a = sift_pg_base::req!(leaf::custom_scan::PreaggCostSynopsisReadMeta; arg0: index.cast(), arg1: meta.cast());
+    let mut a = leaf::custom_scan::PreaggCostSynopsisReadMeta {
+        arg0: index.cast(),
+        arg1: meta.cast(),
+        ..Default::default()
+    };
     unsafe { a.call(err) == SiftStatus::Ok }
 }
 

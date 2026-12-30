@@ -5,14 +5,14 @@ mod member_map;
 pub(crate) mod pg_scan;
 mod prepare;
 pub(crate) mod scan;
-use crate::common::{err_failed, err_status, host_alloc_in};
+use crate::common::{call_eb, host_alloc_in, result_to_status};
 use crate::consts::SAGG_JX_RAISES;
 use crate::map::abi::make_str_view;
 use crate::preagg::core::sift_agg_dict_gen;
 use crate::preagg::scope::CSiftKeyDict;
 use crate::scan::fill::pg_scan::{
-    set_inv_err, sf_json_exception_raise, sf_json_exception_read, sf_json_held_int,
-    sift_f2e_pg_varlena_bytes, sift_pg_sf_bind_gates, sift_pg_sf_quals_read, sift_pg_sf_stat_op,
+    sf_json_exception_raise, sf_json_exception_read, sf_json_held_int, sift_f2e_pg_varlena_bytes,
+    sift_pg_sf_bind_gates, sift_pg_sf_quals_read, sift_pg_sf_stat_op,
 };
 pub use crate::scan::fill::scan::morsel::*;
 use crate::source::datum_sink::sift_r3_rs_f2_agg_fill_datum;
@@ -23,7 +23,6 @@ use core::mem::size_of;
 use core::ptr;
 use member::{fill_member_impl, member_raise_impl};
 pub use prepare::*;
-use sift_abi::SiftErrBuf;
 use sift_abi::agg::{
     SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I64, SAGG_C_TEXT, SIFT_CELL_INT, SVEC_DICT32,
     SVEC_F64, SVEC_I64, SVEC_STRVIEW,
@@ -40,6 +39,7 @@ use sift_f2_agg::scan::fill_engine::{
 use sift_f2_agg::scan::fill_vec::{
     fill_key_presence_i64, pack_valid_and_nan_bits, widen_scores_f32_to_f64,
 };
+use sift_host::SiftError;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::consts::SAGG_JX_VALUE;
@@ -55,19 +55,17 @@ unsafe fn fill_typed_vec<T: Copy>(
     n: usize,
     vtype: u32,
     can_borrow: bool,
-    err: *mut SiftErrBuf,
-) -> bool {
+) -> Result<(), SiftError> {
     unsafe {
         (*c).vec.r#type = vtype;
         if can_borrow {
             (*c).vec.data = src.cast::<u8>().cast_mut().cast::<u8>();
-            return true;
+            return Ok(());
         }
-        let buf = ensure_col_buf(s, c, &mut *err);
-        return_on_error!(err, false);
+        let buf = call_eb(|eb| ensure_col_buf(s, c, &mut *eb))?;
         (*c).vec.data = buf.cast();
         sift_pg_base::guard::copy_opt(src, buf.cast::<T>(), n);
-        true
+        Ok(())
     }
 }
 #[inline]
@@ -133,10 +131,9 @@ unsafe fn fill_exceptions_impl(
     off: usize,
     n: usize,
     mask: *const u64,
-    err: *mut SiftErrBuf,
-) -> *mut u64 {
+) -> Result<*mut u64, SiftError> {
     if cv.xpay.is_null() {
-        return ptr::null_mut();
+        return Ok(ptr::null_mut());
     }
     unsafe {
         let cr = &mut *c;
@@ -147,15 +144,14 @@ unsafe fn fill_exceptions_impl(
                     continue;
                 }
                 (*s).read_again[i >> 6] |= 1u64 << (i & 63);
-                let iv_opt =
-                    sf_json_held_int(*cv.xpay.add(r), *cv.xplen.add(r), (*s).batch_cx, err);
-                return_on_error!(err, ptr::null_mut());
-                if let Some(iv) = iv_opt {
+                if let Some(iv) = call_eb(|eb| {
+                    sf_json_held_int(*cv.xpay.add(r), *cv.xplen.add(r), (*s).batch_cx, eb)
+                })? {
                     ptr::write_unaligned(cr.vec.data.cast::<i64>().add(i), iv);
                     cr.valid[i >> 6] |= 1u64 << (i & 63);
                 }
             }
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
         let mut raises = ptr::null_mut();
         for i in 0..n {
@@ -166,19 +162,20 @@ unsafe fn fill_exceptions_impl(
             (*s).read_again[i >> 6] |= 1u64 << (i & 63);
             let (mut iv, mut fv) = (0i64, 0.0f64);
             let mut sv = CSiftStrView::empty();
-            let res = sf_json_exception_read(
-                cr.typid,
-                cr.jsonb_cast,
-                cr.cls,
-                *cv.xpay.add(r),
-                *cv.xplen.add(r),
-                (*s).batch_cx,
-                &mut iv,
-                &mut fv,
-                &mut sv,
-                err,
-            );
-            return_on_error!(err, ptr::null_mut());
+            let res = call_eb(|eb| {
+                sf_json_exception_read(
+                    cr.typid,
+                    cr.jsonb_cast,
+                    cr.cls,
+                    *cv.xpay.add(r),
+                    *cv.xplen.add(r),
+                    (*s).batch_cx,
+                    &mut iv,
+                    &mut fv,
+                    &mut sv,
+                    eb,
+                )
+            })?;
             if res == SAGG_JX_RAISES as i32 {
                 mark_raise_bit(s, &mut raises, i);
             }
@@ -194,7 +191,7 @@ unsafe fn fill_exceptions_impl(
             }
             cr.valid[i >> 6] |= 1u64 << (i & 63);
         }
-        raises
+        Ok(raises)
     }
 }
 pub(crate) unsafe fn raise_row_impl(
@@ -203,23 +200,23 @@ pub(crate) unsafe fn raise_row_impl(
     views: *const CColView,
     tid: *const u64,
     r: c_int,
-    err: &mut SiftErrBuf,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         if (*c).jmember > 0 {
-            member_raise_impl(s, c, views, tid, r, err);
-            return;
+            return member_raise_impl(s, c, views, tid, r);
         }
         let v = &*views.add((*c).leaf as usize);
         let ru = r as usize;
-        sf_json_exception_raise(
-            (*c).typid,
-            (*c).jsonb_cast,
-            *v.xpay.add(ru),
-            *v.xplen.add(ru),
-            (*s).batch_cx,
-            err,
-        );
+        call_eb(|eb| {
+            sf_json_exception_raise(
+                (*c).typid,
+                (*c).jsonb_cast,
+                *v.xpay.add(ru),
+                *v.xplen.add(ru),
+                (*s).batch_cx,
+                eb,
+            );
+        })
     }
 }
 unsafe fn fill_col_impl(
@@ -231,8 +228,7 @@ unsafe fn fill_col_impl(
     part_gen: u64,
     mask: *const u64,
     can_borrow: bool,
-    err: *mut SiftErrBuf,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         let cr = &mut *c;
         let numeric = cr.typid == NUMERICOID && !cv.tag.is_null();
@@ -245,18 +241,14 @@ unsafe fn fill_col_impl(
         let (mut valid_bits, nans, bad_num) =
             pack_valid_and_nan_bits(isnull_s, tag_s, numeric, &mut cr.valid, &mut cr.nan);
         if bad_num {
-            set_inv_err(
-                err,
+            return Err(SiftError::invariant(
                 "a numeric read as a scaled integer holds no number outside its typmod",
-            );
-            return;
+            ));
         }
         cr.vec.dict = ptr::null();
         match cr.cls {
             SAGG_C_F64 => {
-                if !fill_typed_vec(s, c, cv.f.add(off), n, SVEC_F64, can_borrow, err) {
-                    return;
-                }
+                fill_typed_vec(s, c, cv.f.add(off), n, SVEC_F64, can_borrow)?;
             }
             SAGG_C_TEXT => {
                 if !cv.dcode.is_null() {
@@ -272,18 +264,13 @@ unsafe fn fill_col_impl(
                     if sm != 0 {
                         sift_pg_sf_stat_op(1, 0, 0, sm);
                     }
-                    if !fill_typed_vec(s, c, cv.dcode.add(off), n, SVEC_DICT32, can_borrow, err) {
-                        return;
-                    }
+                    fill_typed_vec(s, c, cv.dcode.add(off), n, SVEC_DICT32, can_borrow)?;
                 } else {
                     cr.vec.r#type = SVEC_STRVIEW;
-                    let buf = ensure_col_buf(s, c, &mut *err);
-                    return_on_error!(err);
+                    let buf = call_eb(|eb| ensure_col_buf(s, c, &mut *eb))?;
                     cr.vec.data = buf.cast();
-                    let out = {
-                        let ptr: *mut CSiftStrView = buf.cast();
-                        opt_slice_mut(ptr, n)
-                    };
+                    let out_ptr: *mut CSiftStrView = buf.cast();
+                    let out = opt_slice_mut(out_ptr, n);
                     if cv.kind == SIFT_CELL_INT {
                         let iv = opt_slice(cv.i.add(off), n);
                         for (dst, &val) in out.iter_mut().zip(iv.iter()) {
@@ -313,9 +300,7 @@ unsafe fn fill_col_impl(
                 }
             }
             _ => {
-                if !fill_typed_vec(s, c, cv.i.add(off), n, SVEC_I64, can_borrow, err) {
-                    return;
-                }
+                fill_typed_vec(s, c, cv.i.add(off), n, SVEC_I64, can_borrow)?;
             }
         }
         cr.vec.valid = if valid_bits {
@@ -332,6 +317,7 @@ unsafe fn fill_col_impl(
         cr.vec.len = n as u16;
         cr.vec.dense = true;
         cr.vec.sel = ptr::null_mut();
+        Ok(())
     }
 }
 fn fill_type_impl(c: &mut CAggCol, cv: &CColView, off: usize, n: usize) {
@@ -433,11 +419,10 @@ pub(crate) unsafe fn raise_at_impl(
     r: *const CAggRaises,
     off: c_int,
     i: c_int,
-    err: &mut SiftErrBuf,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         if s.is_null() || r.is_null() || i < 0 {
-            return;
+            return Ok(());
         }
         let (sr, ncols) = (&*s, (*s).ncols.max(0) as usize);
         if let Some(k) = find_first_raising_col(ncols, i as usize, |k, ri| {
@@ -446,8 +431,9 @@ pub(crate) unsafe fn raise_at_impl(
             let raises = col_raises_impl(sr, r, k as c_int, ri as c_int);
             (is_w, raises)
         }) {
-            raise_row_impl(s, sr.cols.add(k), views, tid, off + i, err);
+            raise_row_impl(s, sr.cols.add(k), views, tid, off + i)?;
         }
+        Ok(())
     }
 }
 unsafe fn promote_vec_stage(s: &mut CAggScan, v: *const CSiftVec, stage: u8) {
@@ -486,9 +472,9 @@ unsafe fn promote_vec_stage(s: &mut CAggScan, v: *const CSiftVec, stage: u8) {
         }
     }
 }
-pub(crate) unsafe fn cols_setup_impl(s: *mut CAggScan, err: &mut SiftErrBuf) {
+pub(crate) unsafe fn cols_setup_impl(s: *mut CAggScan) -> Result<(), SiftError> {
     if s.is_null() {
-        return;
+        return Ok(());
     }
     unsafe {
         let sr = &mut *s;
@@ -520,11 +506,12 @@ pub(crate) unsafe fn cols_setup_impl(s: *mut CAggScan, err: &mut SiftErrBuf) {
             any_gated |= !c.lane && c.stage == SAGG_STAGE_ARG && c.gates != 0 && !c.ungated;
         }
         if !any_only && (!any_gated || spec.nfilters == 0) {
-            return;
+            return Ok(());
         }
-        if sift_pg_sf_bind_gates(&mut *s, any_only, err) && !err_failed(err) {
+        if call_eb(|eb| sift_pg_sf_bind_gates(&mut *s, any_only, &mut *eb))? {
             (*s).has_gated_args = any_gated;
         }
+        Ok(())
     }
 }
 pub(crate) unsafe fn ensure_col_leaves_impl(
@@ -532,28 +519,31 @@ pub(crate) unsafe fn ensure_col_leaves_impl(
     i: c_int,
     mask: *const u64,
     count_payload: bool,
-    err: &mut SiftErrBuf,
-) {
+) -> Result<(), SiftError> {
     if s.is_null() || i < 0 {
-        return;
+        return Ok(());
     }
     unsafe {
         let sr = &*s;
         if sr.cur_batch.is_null() || (*sr.cur_batch).load_leaves.is_none() {
-            return;
+            return Ok(());
         }
         let b = &*sr.cur_batch;
         let c = &*sr.cols.add(i as usize);
         if c.leaf < 0 {
-            return;
+            return Ok(());
         }
         let mut lane_leaves = [0i32; 16];
-        let (mut nlanes, mut j) = (0usize, (i as usize) + 1);
-        while j < (sr.ncols.max(0) as usize) && (*sr.cols.add(j)).lane && nlanes < lane_leaves.len()
+        let mut nlanes = 0usize;
+        for col in sr
+            .columns()
+            .iter()
+            .skip((i as usize) + 1)
+            .take_while(|col| col.lane)
+            .take(lane_leaves.len())
         {
-            lane_leaves[nlanes] = (*sr.cols.add(j)).leaf;
+            lane_leaves[nlanes] = col.leaf;
             nlanes += 1;
-            j += 1;
         }
         let (mgrp, mlen) = if c.jmember > 0 && !c.member.is_null() {
             ((*c.member).group, (*c.member).length)
@@ -576,23 +566,26 @@ pub(crate) unsafe fn ensure_col_leaves_impl(
             &mut leaves,
         );
         if nl == 0 {
-            return;
+            return Ok(());
         }
         let load_mask = if !sr.shared_batch && (b.n as usize) <= VEC_LEN && !mask.is_null() {
             sr.bs.mask.as_ptr()
         } else {
             ptr::null()
         };
-        let _ = leaf::preaggregate::load_leaves(
-            sr.cur_batch.cast_mut().cast(),
-            leaves.as_mut_ptr().cast(),
-            load_mask.cast_mut().cast(),
-            nl as c_int,
-            err,
-        );
-        if count_payload && !err_failed(err) {
+        sift_pg_base::pg::error::pg_try(|eb| {
+            leaf::preaggregate::load_leaves(
+                sr.cur_batch.cast_mut().cast(),
+                leaves.as_mut_ptr().cast(),
+                load_mask.cast_mut().cast(),
+                nl as c_int,
+                eb,
+            )
+        })?;
+        if count_payload {
             sift_pg_sf_stat_op(0, SIFT_EL_PAYLOAD_GRANULE_DECODES, nl as u64, 0);
         }
+        Ok(())
     }
 }
 pub unsafe extern "C" fn sift_f2_agg_ensure_col_leaves(
@@ -603,8 +596,7 @@ pub unsafe extern "C" fn sift_f2_agg_ensure_col_leaves(
 ) {
     unsafe {
         pg_global::call(|eb| {
-            ensure_col_leaves_impl(s, i, mask, count_payload, eb);
-            err_status(eb)
+            result_to_status(eb, ensure_col_leaves_impl(s, i, mask, count_payload))
         });
     }
 }
@@ -620,10 +612,9 @@ pub(crate) unsafe fn fill_one_col_impl(
     mask: *const u64,
     active: c_int,
     raises: *mut *mut *mut u64,
-    err: *mut SiftErrBuf,
-) {
+) -> Result<(), SiftError> {
     if s.is_null() || i < 0 || n < 0 {
-        return;
+        return Ok(());
     }
     unsafe {
         let sr = &mut *s;
@@ -634,13 +625,10 @@ pub(crate) unsafe fn fill_one_col_impl(
         }
         let (nu, offu) = (n as usize, off as usize);
         if cr.attno == SIFT_AGG_SCORE_ATTNO {
-            let buf = ensure_col_buf(s, c, &mut *err);
-            return_on_error!(err);
+            let buf = call_eb(|eb| ensure_col_buf(s, c, &mut *eb))?;
             cr.vec.data = buf.cast();
-            widen_scores_f32_to_f64(opt_slice(score.add(offu), nu), {
-                let ptr: *mut f64 = buf.cast();
-                opt_slice_mut(ptr, nu)
-            });
+            let dst_ptr: *mut f64 = buf.cast();
+            widen_scores_f32_to_f64(opt_slice(score.add(offu), nu), opt_slice_mut(dst_ptr, nu));
             cr.vec.r#type = SVEC_F64;
             cr.vec.valid = ptr::null_mut();
             cr.vec.nan = ptr::null_mut();
@@ -649,23 +637,20 @@ pub(crate) unsafe fn fill_one_col_impl(
             cr.vec.dense = true;
             cr.vec.sel = ptr::null_mut();
         } else if cr.jtype {
-            let buf = ensure_col_buf(s, c, &mut *err);
-            return_on_error!(err);
+            let buf = call_eb(|eb| ensure_col_buf(s, c, &mut *eb))?;
             cr.vec.data = buf.cast();
             fill_type_impl(cr, &*views.add(cr.leaf as usize), offu, nu);
         } else if cr.cls == SAGG_C_DATUM && cr.jmember == 0 {
-            let buf = ensure_col_buf(s, c, &mut *err);
-            return_on_error!(err);
+            let buf = call_eb(|eb| ensure_col_buf(s, c, &mut *eb))?;
             cr.vec.data = buf.cast();
             let head = &*views.add(cr.leaf as usize);
             let words = opt_slice(mask, nu.div_ceil(64));
-            sift_r3_rs_f2_agg_fill_datum(cr, head, off, n, sr.batch_cx, words, err);
+            call_eb(|eb| sift_r3_rs_f2_agg_fill_datum(cr, head, off, n, sr.batch_cx, words, eb))?;
         } else {
             let rows = if cr.jmember > 0 {
-                let buf = ensure_col_buf(s, c, &mut *err);
-                return_on_error!(err);
+                let buf = call_eb(|eb| ensure_col_buf(s, c, &mut *eb))?;
                 cr.vec.data = buf.cast();
-                fill_member_impl(s, c, views, tid, off, n, mask, err)
+                fill_member_impl(s, c, views, tid, off, n, mask)?
             } else {
                 let cv = &*views.add(cr.leaf as usize);
                 let dgen = sift_agg_dict_gen(sr.host, part_gen);
@@ -679,15 +664,14 @@ pub(crate) unsafe fn fill_one_col_impl(
                     dgen,
                     eff_mask,
                     part_gen != 0 && cv.xpay.is_null(),
-                    err,
-                );
-                if !err_failed(err) && cr.json {
-                    fill_exceptions_impl(s, c, cv, offu, nu, mask, err)
+                )?;
+                if cr.json {
+                    fill_exceptions_impl(s, c, cv, offu, nu, mask)?
                 } else {
                     ptr::null_mut()
                 }
             };
-            if !err_failed(err) && !rows.is_null() && !raises.is_null() {
+            if !rows.is_null() && !raises.is_null() {
                 if (*raises).is_null() {
                     *raises = host_alloc_in(
                         sr.batch_cx,
@@ -702,6 +686,7 @@ pub(crate) unsafe fn fill_one_col_impl(
                 }
             }
         }
+        Ok(())
     }
 }
 pub unsafe extern "C" fn sift_f2_agg_fill_one_col(
@@ -719,10 +704,12 @@ pub unsafe extern "C" fn sift_f2_agg_fill_one_col(
 ) {
     unsafe {
         pg_global::call(|eb| {
-            fill_one_col_impl(
-                s, i, views, tid, score, part_gen, off, n, mask, active, raises, eb,
-            );
-            err_status(eb)
+            result_to_status(
+                eb,
+                fill_one_col_impl(
+                    s, i, views, tid, score, part_gen, off, n, mask, active, raises,
+                ),
+            )
         });
     }
 }

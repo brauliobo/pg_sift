@@ -311,7 +311,11 @@ pub(crate) unsafe fn sift_pg_mem_init_info(
         mr.len = unsafe { sift_pg_base::cstr::cstr_bytes(name).len() as u32 };
         mr.numeric_match = nm.arg0.cast();
         if cr.typid == BOOLOID && !cr.jsonb_cast && nm.arg0.is_null() {
-            let mut ct = sift_pg_base::req!(leaf::primitives::CstringToText; flag0: true, arg0: name.cast_mut().cast());
+            let mut ct = leaf::primitives::CstringToText {
+                flag0: true,
+                arg0: name.cast_mut().cast(),
+                ..Default::default()
+            };
             if unsafe { ct.call(err) } != SiftStatus::Ok {
                 return false;
             }
@@ -469,7 +473,13 @@ pub(crate) unsafe fn mem_jb_make_array_length_expr(
         return ptr::null_mut();
     }
     unsafe { sift_pg_base::guard::copy_opt(pay.cast::<u8>(), cp.cast::<u8>(), plen as usize) };
-    let mut mc = sift_pg_base::req!(leaf::primitives::MakeConst; oid1: JSONBOID, index0: -1, index1: -1, value0: cp as usize as u64);
+    let mut mc = leaf::primitives::MakeConst {
+        oid1: JSONBOID,
+        index0: -1,
+        index1: -1,
+        value0: cp as usize as u64,
+        ..Default::default()
+    };
     if unsafe { mc.call(err) } != SiftStatus::Ok {
         return ptr::null_mut();
     }
@@ -547,11 +557,14 @@ pub(crate) unsafe fn sflt_late_jexpr_raise(
             }
         }
         if hit {
-            let mut mt = sift_pg_base::req!(
-                leaf::preaggregate::LeafBLateJexprMut;
-                arg0: je.cast(), arg1: cb_i.cast_mut(), arg2: cb_e.cast_mut(),
-                arg3: arg.cast_mut(), arg4: pp.rslot.as_ptr().cast_mut().cast()
-            );
+            let mut mt = leaf::preaggregate::LeafBLateJexprMut {
+                arg0: je.cast(),
+                arg1: cb_i.cast_mut(),
+                arg2: cb_e.cast_mut(),
+                arg3: arg.cast_mut(),
+                arg4: pp.rslot.as_ptr().cast_mut().cast(),
+                ..Default::default()
+            };
             let st = {
                 let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(batch_cx) };
                 unsafe { mt.call(err) }

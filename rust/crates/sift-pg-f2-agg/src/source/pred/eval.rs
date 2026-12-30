@@ -278,16 +278,10 @@ unsafe fn shape_row(p: &SiftColPred, cv: *const CColView, r: usize) -> u32 {
             (crate::host().sift_colw_alts)(t.cast(), alt.as_mut_ptr().cast(), npred.as_mut_ptr());
         for a in 0..nalt.max(0) as usize {
             let np = npred[a].max(0) as usize;
-            let mut k = 0usize;
-            while k < np {
-                let pk = alt[a].add(k);
-                let lane_cv = &*cv.offset(((*pk).col - p.col) as isize);
-                if lane_row(pk, lane_cv, r) == V_NO {
-                    break;
-                }
-                k += 1;
-            }
-            if k == np {
+            if sift_pg_base::guard::opt_slice(alt[a], np).iter().all(|pk| {
+                let lane_cv = &*cv.offset((pk.col - p.col) as isize);
+                lane_row(pk, lane_cv, r) != V_NO
+            }) {
                 return V_MAYBE;
             }
         }

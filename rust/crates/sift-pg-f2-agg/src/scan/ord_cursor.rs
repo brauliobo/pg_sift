@@ -1,5 +1,5 @@
 use super::layout::{OrderedCursor, OrderedScan};
-use crate::common::{err_failed, err_status};
+use crate::common::result_to_status;
 use crate::leaf::pg::{CF2Batch, sift_f2as_pg_phase};
 use crate::scan::ord_exec::{
     ord_cur_load_impl, ord_sink_impl, ord_slab_restore_impl, ord_slab_seek_impl,
@@ -7,6 +7,7 @@ use crate::scan::ord_exec::{
 use core::ffi::{c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::{OrdWin, ord_cur_granule_lookup, ord_req_keep, ord_row_cmp_keys};
+use sift_host::SiftError;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct COrdRow {
@@ -185,76 +186,77 @@ pub(crate) unsafe fn ord_cur_init(
         (*cursor).ngran = 1;
     }
 }
-pub(crate) unsafe fn ord_cur_sort_impl(os: *mut c_void, c: *mut c_void, err: *mut SiftErrBuf) {
+pub(crate) unsafe fn ord_cur_sort_impl(os: *mut c_void, c: *mut c_void) -> Result<(), SiftError> {
     unsafe {
-        let cursor = c.cast::<OrderedCursor>();
+        let cursor = &*c.cast::<OrderedCursor>();
         sift_f2as_pg_phase(6);
-        let ngran = (*cursor).ngran;
-        let has_pin = !(*cursor).pin.is_null();
+        let ngran = cursor.ngran;
+        let has_pin = !cursor.pin.is_null();
         for i in 0..ngran {
             let q = if has_pin {
-                req_all(&*cursor, i)
+                req_all(cursor, i)
             } else {
                 OrdReq::default()
             };
-            ord_cur_load_impl(os, c, q.w.gi, q.w.lo, q.w.hi, q.keep, true, &mut *err);
-            return_on_error!(err);
+            ord_cur_load_impl(os, c, q.w.gi, q.w.lo, q.w.hi, q.keep, true)?;
         }
+        Ok(())
     }
 }
-unsafe fn cur_enter(os: *mut c_void, c: *mut c_void, q: OrdReq, fwd: bool, err: *mut SiftErrBuf) {
+unsafe fn cur_enter(
+    os: *mut c_void,
+    c: *mut c_void,
+    q: OrdReq,
+    fwd: bool,
+) -> Result<(), SiftError> {
     unsafe {
-        let cursor = c.cast::<OrderedCursor>();
-        ord_cur_load_impl(os, c, q.w.gi, q.w.lo, q.w.hi, q.keep, fwd, &mut *err);
-        return_on_error!(err);
-        {
-            let nwin = (*cursor).nwin;
-            (*cursor).nwin = nwin + 1;
-            let nrows = (*cursor).nrows;
-            (*cursor).pos = if fwd { 0 } else { nrows };
-        }
+        ord_cur_load_impl(os, c, q.w.gi, q.w.lo, q.w.hi, q.keep, fwd)?;
+        let cursor = &mut *c.cast::<OrderedCursor>();
+        cursor.nwin += 1;
+        cursor.pos = if fwd { 0 } else { cursor.nrows };
+        Ok(())
     }
 }
 pub(crate) unsafe fn ord_cur_head_impl(
     os: *mut c_void,
     c: *mut c_void,
     fwd: bool,
-    err: *mut SiftErrBuf,
-) -> c_int {
+) -> Result<c_int, SiftError> {
     unsafe {
-        let cursor = c.cast::<OrderedCursor>();
-        if !(*cursor).loaded {
-            if (*cursor).ngran == 0 {
-                return -1;
+        let cursor = &*c.cast::<OrderedCursor>();
+        if !cursor.loaded {
+            if cursor.ngran == 0 {
+                return Ok(-1);
             }
-            let q = win_first(&*cursor, fwd);
-            cur_enter(os, c, q, fwd, err);
-            return_on_error!(err, -1);
+            let q = win_first(cursor, fwd);
+            cur_enter(os, c, q, fwd)?;
         }
-        if !(*cursor).slab_sort.is_null() {
-            let (slab_fwd, slab_pos, slab_nrows) =
-                ((*cursor).slab_fwd, (*cursor).slab_pos, (*cursor).slab_nrows);
-            let want = if fwd == slab_fwd {
-                slab_pos
+        let cursor = &*c.cast::<OrderedCursor>();
+        if !cursor.slab_sort.is_null() {
+            let want = if fwd == cursor.slab_fwd {
+                cursor.slab_pos
             } else {
-                slab_pos - 1
+                cursor.slab_pos - 1
             };
-            if want < 0 || want >= slab_nrows {
-                return -1;
+            if want < 0 || want >= cursor.slab_nrows {
+                return Ok(-1);
             }
-            ord_slab_seek_impl(os, c, want, &mut *err);
-            return if err_failed(err) { -1 } else { 0 };
+            ord_slab_seek_impl(os, c, want)?;
+            return Ok(0);
         }
         loop {
-            let (pos, nrows) = ((*cursor).pos, (*cursor).nrows);
-            if if fwd { pos < nrows } else { pos > 0 } {
-                return if fwd { pos } else { pos - 1 };
+            let cursor = &*c.cast::<OrderedCursor>();
+            if if fwd {
+                cursor.pos < cursor.nrows
+            } else {
+                cursor.pos > 0
+            } {
+                return Ok(if fwd { cursor.pos } else { cursor.pos - 1 });
             }
-            let Some(q) = win_next(&*cursor, fwd) else {
-                return -1;
+            let Some(q) = win_next(cursor, fwd) else {
+                return Ok(-1);
             };
-            cur_enter(os, c, q, fwd, err);
-            return_on_error!(err, -1);
+            cur_enter(os, c, q, fwd)?;
         }
     }
 }
@@ -262,35 +264,30 @@ pub(crate) unsafe fn ord_cur_unstep_impl(
     os: *mut c_void,
     c: *mut c_void,
     fwd: bool,
-    err: *mut SiftErrBuf,
-) {
+) -> Result<(), SiftError> {
     unsafe {
-        let cursor = c.cast::<OrderedCursor>();
-        if !(*cursor).slab_sort.is_null() {
-            {
-                let sf = (*cursor).slab_fwd;
-                let sp = (*cursor).slab_pos;
-                (*cursor).slab_pos = sp + if fwd == sf { -1 } else { 1 };
-            }
-            return;
+        let cursor = &mut *c.cast::<OrderedCursor>();
+        if !cursor.slab_sort.is_null() {
+            cursor.slab_pos += if fwd == cursor.slab_fwd { -1 } else { 1 };
+            return Ok(());
         }
         loop {
-            let (pos, nrows) = ((*cursor).pos, (*cursor).nrows);
-            if !(if fwd { pos == 0 } else { pos == nrows }) {
+            let cursor = &*c.cast::<OrderedCursor>();
+            if !(if fwd {
+                cursor.pos == 0
+            } else {
+                cursor.pos == cursor.nrows
+            }) {
                 break;
             }
-            let q = req_keep(&*cursor, win_before(&*cursor, fwd));
-            ord_cur_load_impl(os, c, q.w.gi, q.w.lo, q.w.hi, q.keep, !fwd, &mut *err);
-            return_on_error!(err);
-            {
-                let nr = (*cursor).nrows;
-                (*cursor).pos = if fwd { nr } else { 0 };
-            }
+            let q = req_keep(cursor, win_before(cursor, fwd));
+            ord_cur_load_impl(os, c, q.w.gi, q.w.lo, q.w.hi, q.keep, !fwd)?;
+            let cursor = &mut *c.cast::<OrderedCursor>();
+            cursor.pos = if fwd { cursor.nrows } else { 0 };
         }
-        {
-            let pos = (*cursor).pos;
-            (*cursor).pos = pos + if fwd { -1 } else { 1 };
-        }
+        let cursor = &mut *c.cast::<OrderedCursor>();
+        cursor.pos += if fwd { -1 } else { 1 };
+        Ok(())
     }
 }
 pub(crate) unsafe fn ord_cur_restore_impl(
@@ -298,48 +295,39 @@ pub(crate) unsafe fn ord_cur_restore_impl(
     c: *mut c_void,
     p_pos: *const COrdPos,
     same_part: bool,
-    err: *mut SiftErrBuf,
-) {
+) -> Result<(), SiftError> {
     unsafe {
-        let cursor = c.cast::<OrderedCursor>();
-        let ordered = os.cast::<OrderedScan>();
+        let ordered = &*os.cast::<OrderedScan>();
         let p = &*p_pos;
-        if (*cursor).pin.is_null() {
+        if (*c.cast::<OrderedCursor>()).pin.is_null() {
             if p.loaded {
-                if !(*cursor).loaded {
-                    let os_fwd = (*ordered).fwd;
-                    ord_cur_load_impl(os, c, 0, 0, 0, 0, os_fwd, &mut *err);
-                    return_on_error!(err);
+                if !(*c.cast::<OrderedCursor>()).loaded {
+                    ord_cur_load_impl(os, c, 0, 0, 0, 0, ordered.fwd)?;
                 }
-                if !(*cursor).slab_sort.is_null() {
+                if !(*c.cast::<OrderedCursor>()).slab_sort.is_null() {
                     if same_part && p.slab_marked {
-                        ord_slab_restore_impl(c, p.slab_cursor, &mut *err);
-                        return_on_error!(err);
-                        (*cursor).slab_slot_valid = false;
+                        ord_slab_restore_impl(c, p.slab_cursor)?;
+                        (*c.cast::<OrderedCursor>()).slab_slot_valid = false;
                     }
-                    {
-                        (*cursor).slab_pos = p.slab_pos;
-                        (*cursor).loaded = true;
-                    }
-                    return;
+                    let cursor = &mut *c.cast::<OrderedCursor>();
+                    cursor.slab_pos = p.slab_pos;
+                    cursor.loaded = true;
+                    return Ok(());
                 }
             }
-            {
-                (*cursor).loaded = p.loaded;
-                (*cursor).pos = p.pos;
-            }
-            return;
+            let cursor = &mut *c.cast::<OrderedCursor>();
+            cursor.loaded = p.loaded;
+            cursor.pos = p.pos;
+            return Ok(());
         }
-        let (loaded, cur_win) = ((*cursor).loaded, (*cursor).win);
-        let same = loaded && cur_win == p.win;
-        if p.loaded && !same {
-            ord_cur_load_impl(os, c, p.win.gi, p.win.lo, p.win.hi, 0, true, &mut *err);
-            return_on_error!(err);
+        let cursor = &*c.cast::<OrderedCursor>();
+        if p.loaded && !(cursor.loaded && cursor.win == p.win) {
+            ord_cur_load_impl(os, c, p.win.gi, p.win.lo, p.win.hi, 0, true)?;
         }
-        {
-            (*cursor).loaded = p.loaded;
-            (*cursor).pos = p.pos;
-        }
+        let cursor = &mut *c.cast::<OrderedCursor>();
+        cursor.loaded = p.loaded;
+        cursor.pos = p.pos;
+        Ok(())
     }
 }
 pub unsafe extern "C" fn sift_r3_rs_ord_sink(
@@ -347,6 +335,5 @@ pub unsafe extern "C" fn sift_r3_rs_ord_sink(
     b: *const CF2Batch,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { ord_sink_impl(arg, b, err) };
-    err_status(err)
+    unsafe { result_to_status(err, ord_sink_impl(arg, b)) }
 }

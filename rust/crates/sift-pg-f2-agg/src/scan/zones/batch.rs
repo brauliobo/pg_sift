@@ -233,8 +233,7 @@ pub unsafe fn sift_f2_zones_filter_batch(
             zs,
             zone_by_leaf,
         };
-        let mut base = 0u32;
-        while base < ng {
+        for base in (0..ng).step_by(64) {
             let cnt = (ng - base).min(64);
             let mut alive = if cnt == 64 {
                 u64::MAX
@@ -344,7 +343,6 @@ pub unsafe fn sift_f2_zones_filter_batch(
                     }
                 }
             }
-            base += 64;
         }
         excluded
     }

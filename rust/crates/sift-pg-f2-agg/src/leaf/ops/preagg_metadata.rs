@@ -122,7 +122,11 @@ pub(crate) unsafe fn sift_pg_pp_rel_info(
         if rel.is_null() {
             return;
         }
-        let mut r0 = sift_pg_base::req!(leaf::primitives::RelationGetDescr; arg0: rel.cast(), flag0: read_nblocks);
+        let mut r0 = leaf::primitives::RelationGetDescr {
+            arg0: rel.cast(),
+            flag0: read_nblocks,
+            ..Default::default()
+        };
         if r0.call(err) != SiftStatus::Ok {
             return;
         }
@@ -416,7 +420,14 @@ pub(crate) unsafe fn pp_expr_btree_strategy(
     }
     let fam = a.oid0;
     if !is_opexpr && !use_or {
-        let mut pr = sift_pg_base::req!(leaf::primitives::AggQualPrivateStrategy; oid0: 10, oid1: fam, oid2: opno, flag1: true, flag2: true);
+        let mut pr = leaf::primitives::AggQualPrivateStrategy {
+            oid0: 10,
+            oid1: fam,
+            oid2: opno,
+            flag1: true,
+            flag2: true,
+            ..Default::default()
+        };
         if unsafe { pr.call(err) } != SiftStatus::Ok {
             return None;
         }

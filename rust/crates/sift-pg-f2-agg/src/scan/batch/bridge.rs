@@ -2,7 +2,7 @@ use super::bridge_run::{
     batch_finish, batch_reset, bridge_close_cb, bridge_fetch_cb, bridge_next_cb, fill_rows,
 };
 use super::{bound_preds_rust, source_ruled_out_rust};
-use crate::common::{err_failed, err_status, host_alloc_in, host_free_ptr};
+use crate::common::{call_eb, host_alloc_in, host_free_ptr, result_to_status};
 pub(crate) use crate::consts::{F2_MAX_SCAN_BOUNDS, SIFT_AGG_MAX_COLS};
 use crate::scan::fill::SIFT_VEC_ALIGN;
 use crate::scan::fill::pg_scan::{
@@ -21,7 +21,8 @@ use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_I32, SVEC_STRVIEW};
 use sift_abi::col::SIFT_COL_CMP_IN;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{SIFT_KEY_ORDER_MAX, SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel};
+use sift_host::SiftError;
 pub(crate) use sift_pg_agg_abi::f2::agg_scan_batch::CSiftSourceParState;
 use sift_pg_agg_exec::compat::execution_kernels::win_partsort::{CSiftAggBatch, CSiftAggSource};
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
@@ -310,54 +311,51 @@ unsafe fn alloc_bm(cx: *mut HostMemCtx) -> *mut u64 {
     unsafe { host_alloc_in(cx, VEC_WORDS * size_of::<u64>(), SIFT_VEC_ALIGN, true).cast::<u64>() }
 }
 pub(super) unsafe fn load_run_zones(
-    s: *mut CF2Src,
-    r: *mut F2Run,
+    s: &CF2Src,
+    r: &mut F2Run,
     owner: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) {
+) -> Result<(), SiftError> {
     unsafe {
-        let nb = (*s).quals.nbounds.max(0) as usize;
-        (*r).zones = host_alloc_in(owner, nb.max(1) * size_of::<*mut SiftZone>(), 8, true)
+        let nb = s.quals.nbounds.max(0) as usize;
+        r.zones = host_alloc_in(owner, nb.max(1) * size_of::<*mut SiftZone>(), 8, true)
             .cast::<*mut SiftZone>();
         for b in 0..nb {
             let mut zout = ptr::null_mut();
-            sift_r3_rs_f2agg_zones(
-                (*s).c.cast(),
-                (*r).part.cast(),
-                (*s).bound_leaf[b],
-                &mut zout,
-                &mut *err,
-            );
-            return_on_error!(err);
-            *(*r).zones.add(b) = zout.cast();
+            call_eb(|eb| {
+                sift_r3_rs_f2agg_zones(
+                    s.c.cast(),
+                    r.part.cast(),
+                    s.bound_leaf[b],
+                    &mut zout,
+                    &mut *eb,
+                );
+            })?;
+            *r.zones.add(b) = zout.cast();
         }
-        if (*s).sip_leaf >= 0 {
+        if s.sip_leaf >= 0 {
             let mut zout = ptr::null_mut();
-            sift_r3_rs_f2agg_zones(
-                (*s).c.cast(),
-                (*r).part.cast(),
-                (*s).sip_leaf,
-                &mut zout,
-                &mut *err,
-            );
-            (*r).sip_zones = zout.cast();
+            call_eb(|eb| {
+                sift_r3_rs_f2agg_zones(s.c.cast(), r.part.cast(), s.sip_leaf, &mut zout, &mut *eb);
+            })?;
+            r.sip_zones = zout.cast();
         }
+        Ok(())
     }
 }
-pub(super) unsafe fn granule_skipped(s: *mut CF2Src, r: *const F2Run, g: u32) -> bool {
+pub(super) unsafe fn granule_skipped(s: &CF2Src, r: &F2Run, g: u32) -> bool {
     unsafe {
-        let nrows = (*(*(*r).part).dir.add(g as usize)).nrows as u32;
-        if eval_ruled_out(s, (*r).zones.cast(), g, nrows) {
+        let nrows = (*(*r.part).dir.add(g as usize)).nrows as u32;
+        if eval_ruled_out(s, r.zones.cast(), g, nrows) {
             return true;
         }
-        if !(*r).sip_zones.is_null() {
-            let sz = &*(*r).sip_zones.add(g as usize);
+        if !r.sip_zones.is_null() {
+            let sz = &*r.sip_zones.add(g as usize);
             if (sz.flags & (SIFT_ZONE_NONE | SIFT_ZONE_FLOAT)) == 0
                 && !sift_sip_probe_granule(
-                    (*s).in_r.sip.cast(),
+                    s.in_r.sip.cast(),
                     sz.min_bits as i64,
                     sz.max_bits as i64,
-                    (*s).in_r.sip_stats.cast(),
+                    s.in_r.sip_stats.cast(),
                 )
             {
                 return true;
@@ -366,9 +364,9 @@ pub(super) unsafe fn granule_skipped(s: *mut CF2Src, r: *const F2Run, g: u32) ->
         false
     }
 }
-unsafe fn key_set_init(s: *mut CF2Src, err: &mut SiftErrBuf) {
+unsafe fn key_set_init(s: &mut CF2Src) -> Result<(), SiftError> {
     unsafe {
-        let f = &*(*(*s).c).f;
+        let f = &*(*s.c).f;
         let mut preds = [SiftColPred {
             col: 0,
             op: 0,
@@ -380,9 +378,9 @@ unsafe fn key_set_init(s: *mut CF2Src, err: &mut SiftErrBuf) {
         let mut vals: [SiftColValue; 3 * F2_MAX_SCAN_BOUNDS] = FromZeros::new_zeroed();
         let mut n = if f.nkey > 0 {
             bound_preds_rust(
-                (*s).quals.bound.as_ptr(),
-                (*s).bound_leaf.as_ptr(),
-                (*s).quals.nbounds,
+                s.quals.bound.as_ptr(),
+                s.bound_leaf.as_ptr(),
+                s.quals.nbounds,
                 preds.as_mut_ptr(),
                 vals.as_mut_ptr(),
             ) as usize
@@ -390,9 +388,9 @@ unsafe fn key_set_init(s: *mut CF2Src, err: &mut SiftErrBuf) {
             0
         };
         if f.nkey > 0 {
-            for i in 0..((*s).quals.ninsets.max(0) as usize) {
-                let inset = &(*s).quals.inset[i];
-                let leaf = (*s).leaf[inset.slot as usize];
+            for i in 0..(s.quals.ninsets.max(0) as usize) {
+                let inset = &s.quals.inset[i];
+                let leaf = s.leaf[inset.slot as usize];
                 for k in 0..(f.nkey as usize) {
                     if leaf == c_int::from(f.key_cols[k]) {
                         let nv = inset.n.max(0) as usize;
@@ -423,32 +421,35 @@ unsafe fn key_set_init(s: *mut CF2Src, err: &mut SiftErrBuf) {
             }
         }
         let mut poss = false;
-        let _ = sift_rs_f2_key_set(
-            (*(*s).c).index,
-            (*(*s).c).f.cast(),
-            preds.as_ptr().cast(),
-            n as i32,
-            (*s).keys.as_mut_ptr().cast(),
-            &mut poss,
-            err,
-        );
-        if !err_failed(err) {
-            sift_f2_key_plan(
-                (*(*s).c).f.cast(),
-                (*(*(*s).c).schema).cols.cast(),
+        let res = sift_pg_base::pg::error::pg_try(|eb| {
+            sift_rs_f2_key_set(
+                (*s.c).index,
+                (*s.c).f.cast(),
                 preds.as_ptr().cast(),
                 n as i32,
-                (*s).keys.as_mut_ptr().cast(),
-                (*s).keyplan.as_mut_ptr().cast(),
+                s.keys.as_mut_ptr().cast(),
+                &mut poss,
+                eb,
+            )
+        });
+        if res.is_ok() {
+            sift_f2_key_plan(
+                (*s.c).f.cast(),
+                (*(*s.c).schema).cols.cast(),
+                preds.as_ptr().cast(),
+                n as i32,
+                s.keys.as_mut_ptr().cast(),
+                s.keyplan.as_mut_ptr().cast(),
             );
-            let kp_state = *(*s).keyplan.as_ptr().cast::<u32>();
-            (*s).possible = poss && kp_state != SIFT_KEY_PLAN_EMPTY as u32;
+            let kp_state = ptr::read_unaligned(s.keyplan.as_ptr().cast::<u32>());
+            s.possible = poss && kp_state != SIFT_KEY_PLAN_EMPTY as u32;
         }
         for p in preds.iter().take(n) {
             if p.op == SIFT_COL_CMP_IN {
                 host_free_ptr(p.vals.cast_mut());
             }
         }
+        res
     }
 }
 pub(crate) unsafe fn eval_entry_meets_keys(
@@ -573,80 +574,70 @@ pub(crate) unsafe fn eval_new_impl(
     in_p: *const CSiftAggInput,
     quals: *const F2ScanQuals,
     sorted: bool,
-    err: &mut SiftErrBuf,
-) -> *mut CF2Src {
+) -> Result<*mut CF2Src, SiftError> {
     unsafe {
-        let mut _old_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx));
-        let s = host_alloc_in(cx, size_of::<CF2Src>(), 8, true).cast::<CF2Src>();
-        if s.is_null() {
-            drop(_old_mcxt.take());
-            return ptr::null_mut();
+        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+        let s_ptr = host_alloc_in(cx, size_of::<CF2Src>(), 8, true).cast::<CF2Src>();
+        if s_ptr.is_null() {
+            return Ok(ptr::null_mut());
         }
-        (*s).cx = cx;
-        (*s).batch_cx = sift_f2agg_mcxt_create(cx, c"sift f2 agg batch".as_ptr(), err);
-        (*s).part_cx = sift_f2agg_mcxt_create(cx, c"sift f2 agg partition".as_ptr(), err);
-        (*s).in_r = *in_p;
-        (*s).sorted = sorted;
+        let s = &mut *s_ptr;
+        s.cx = cx;
+        s.batch_cx = call_eb(|eb| sift_f2agg_mcxt_create(cx, c"sift f2 agg batch".as_ptr(), eb))?;
+        s.part_cx =
+            call_eb(|eb| sift_f2agg_mcxt_create(cx, c"sift f2 agg partition".as_ptr(), eb))?;
+        s.in_r = *in_p;
+        s.sorted = sorted;
         if !quals.is_null() {
-            sift_pg_base::guard::copy_opt(quals, ptr::addr_of_mut!((*s).quals), 1);
-            (*s).has_quals = true;
+            sift_pg_base::guard::copy_opt(quals, &raw mut s.quals, 1);
+            s.has_quals = true;
         }
-        (*s).c = c;
+        s.c = c;
         let mut vctx = ptr::null_mut();
-        let _ = sift_rs_vexpr_ctx_new(cx, &mut vctx, err);
-        (*s).vctx = vctx.cast();
-        if !err_failed(err) {
-            leaves_of(s, &*(*c).rel, &*(*c).f);
-        }
+        sift_pg_base::pg::error::pg_try(|eb| sift_rs_vexpr_ctx_new(cx, &mut vctx, eb))?;
+        s.vctx = vctx.cast();
+        leaves_of(s_ptr, &*(*c).rel, &*(*c).f);
         for t in 0..SIFT_MANIFEST_TIME_COLS {
-            (*s).win.lo[t] = i64::MIN;
-            (*s).win.hi[t] = i64::MAX;
+            s.win.lo[t] = i64::MIN;
+            s.win.hi[t] = i64::MAX;
         }
-        if !err_failed(err) {
-            time_window_init(s);
-            key_set_init(s, err);
-        }
-        if !err_failed(err) {
-            for i in 0..((*in_p).ncols.max(0) as usize) {
-                let ic = &(*in_p).col[i];
-                if ic.r#type == SVEC_DATUM {
-                    get_typlenbyval_pg(ic.typid, &mut (*s).typlen[i], &mut (*s).typbyval[i], err);
-                    if err_failed(err) {
-                        break;
-                    }
-                }
-                (*s).data[i] = host_alloc_in(
-                    cx,
-                    (VEC_LEN + SIFT_VEC_PAD) * elem_size(ic.r#type),
-                    SIFT_VEC_ALIGN,
-                    true,
-                )
-                .cast();
-                (*s).valid[i] = alloc_bm(cx);
-                (*s).nan[i] = alloc_bm(cx);
+        time_window_init(s_ptr);
+        key_set_init(s)?;
+        for i in 0..((*in_p).ncols.max(0) as usize) {
+            let ic = &(*in_p).col[i];
+            if ic.r#type == SVEC_DATUM {
+                call_eb(|eb| {
+                    get_typlenbyval_pg(ic.typid, &mut s.typlen[i], &mut s.typbyval[i], &mut *eb);
+                })?;
             }
-            for m in 0..((*in_p).nmasks.max(0) as usize) {
-                (*s).mbits[m] = alloc_bm(cx);
-                (*s).mvalid[m] = alloc_bm(cx);
-            }
+            s.data[i] = host_alloc_in(
+                cx,
+                (VEC_LEN + SIFT_VEC_PAD) * elem_size(ic.r#type),
+                SIFT_VEC_ALIGN,
+                true,
+            )
+            .cast();
+            s.valid[i] = alloc_bm(cx);
+            s.nan[i] = alloc_bm(cx);
         }
-        drop(_old_mcxt.take());
-        s
+        for m in 0..((*in_p).nmasks.max(0) as usize) {
+            s.mbits[m] = alloc_bm(cx);
+            s.mvalid[m] = alloc_bm(cx);
+        }
+        Ok(s_ptr)
     }
 }
 pub(crate) unsafe fn eval_rows_impl(
-    s: *mut CF2Src,
+    s: &mut CF2Src,
     g: &CF2AggGran,
     cand: *const u64,
     pass: *mut u64,
-    err: *mut SiftErrBuf,
-) -> u32 {
+) -> Result<u32, SiftError> {
     unsafe {
         let mut total = 0u32;
         let total_words = (g.n.max(0) as usize).div_ceil(64);
         sift_pg_base::guard::opt_slice_mut(pass, total_words).fill(0);
-        let mut r0: c_int = 0;
-        while r0 < g.n {
+        for r0 in (0..g.n).step_by(VEC_LEN) {
             let n = (VEC_LEN as i32).min(g.n - r0);
             let words = (n as usize).div_ceil(64);
             let (w0, mut any) = ((r0 as usize) / 64, 0u64);
@@ -654,18 +645,15 @@ pub(crate) unsafe fn eval_rows_impl(
                 any |= *cand.add(w0 + w);
             }
             if any == 0 {
-                r0 += VEC_LEN as i32;
                 continue;
             }
-            batch_reset(s, err);
-            return_on_error!(err, 0);
-            (*s).batch_vet = !g.tid.is_null();
-            fill_rows(s, g, r0, n, 0, false, err);
-            return_on_error!(err, 0);
-            (*s).live_mask.fill(0);
-            sift_pg_base::guard::copy_opt(cand.add(w0), (*s).live_mask.as_mut_ptr(), words);
+            batch_reset(s)?;
+            s.batch_vet = !g.tid.is_null();
+            fill_rows(s, g, r0, n, 0, false)?;
+            s.live_mask.fill(0);
+            sift_pg_base::guard::copy_opt(cand.add(w0), s.live_mask.as_mut_ptr(), words);
             if (n & 63) != 0 {
-                (*s).live_mask[(n as usize) / 64] &= (1u64 << (n & 63)) - 1;
+                s.live_mask[(n as usize) / 64] &= (1u64 << (n & 63)) - 1;
             }
             let mut b = CSiftAggBatch {
                 n: 0,
@@ -675,16 +663,14 @@ pub(crate) unsafe fn eval_rows_impl(
                 tag: ptr::null(),
                 raises: ptr::null(),
             };
-            if batch_finish(s, n, &mut b, err) {
-                sift_pg_base::guard::copy_opt((*s).mask.as_ptr(), pass.add(w0), words);
+            if batch_finish(s, n, &mut b)? {
+                sift_pg_base::guard::copy_opt(s.mask.as_ptr(), pass.add(w0), words);
                 for w in 0..words {
-                    total += (*s).mask[w].count_ones();
+                    total += s.mask[w].count_ones();
                 }
             }
-            return_on_error!(err, 0);
-            r0 += VEC_LEN as i32;
         }
-        total
+        Ok(total)
     }
 }
 pub unsafe extern "C" fn sift_f2_agg_index_open(
@@ -696,33 +682,35 @@ pub unsafe extern "C" fn sift_f2_agg_index_open(
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| {
-            let (qcx, snap) = pg_estate_info(estate, eb);
-            let cx = sift_f2agg_mcxt_create(qcx, c"sift f2 agg source".as_ptr(), eb);
-            sift_pg_base::try_status!(err_status(eb));
-            let mut c_ptr = ptr::null_mut();
-            sift_r3_rs_f2agg_begin(cx, snap, (*in_p).indexoid, &mut c_ptr, eb);
-            sift_pg_base::try_status!(err_status(eb));
-            let c = c_ptr.cast::<CF2AggCtx>();
-            if !(*in_p).par.is_null() {
-                let par = &*(*in_p).par.cast::<CSiftSourceParState>();
-                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-                (*c).staged_px = sift_f2_staged_index(par.staged_dead, par.nstaged as i32).cast();
-                drop(_old_mcxt);
-            }
-            let s = eval_new_impl(cx, c, in_p, quals, sorted, eb);
-            if err_failed(eb) || s.is_null() {
-                return err_status(eb);
-            }
-            (*s).par = (*in_p).par.cast();
-            (*s).base = CSiftAggSource {
-                next: Some(bridge_next_cb),
-                skip: None,
-                fetch: Some(bridge_fetch_cb),
-                close: Some(bridge_close_cb),
-                _pad: [0; 2],
-            };
-            out = ptr::addr_of_mut!((*s).base);
-            err_status(eb)
+            let res = (|| -> Result<(), SiftError> {
+                let (qcx, snap) = call_eb(|e| pg_estate_info(estate, &mut *e))?;
+                let cx =
+                    call_eb(|e| sift_f2agg_mcxt_create(qcx, c"sift f2 agg source".as_ptr(), e))?;
+                let mut c_ptr = ptr::null_mut();
+                call_eb(|e| sift_r3_rs_f2agg_begin(cx, snap, (*in_p).indexoid, &mut c_ptr, e))?;
+                let c = c_ptr.cast::<CF2AggCtx>();
+                if !(*in_p).par.is_null() {
+                    let par = &*(*in_p).par.cast::<CSiftSourceParState>();
+                    let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+                    (*c).staged_px =
+                        sift_f2_staged_index(par.staged_dead, par.nstaged as i32).cast();
+                }
+                let s = eval_new_impl(cx, c, in_p, quals, sorted)?;
+                if s.is_null() {
+                    return Ok(());
+                }
+                (*s).par = (*in_p).par.cast();
+                (*s).base = CSiftAggSource {
+                    next: Some(bridge_next_cb),
+                    skip: None,
+                    fetch: Some(bridge_fetch_cb),
+                    close: Some(bridge_close_cb),
+                    _pad: [0; 2],
+                };
+                out = ptr::addr_of_mut!((*s).base);
+                Ok(())
+            })();
+            result_to_status(eb, res)
         });
     }
     out

@@ -102,8 +102,11 @@ pub(crate) unsafe fn sift_pg_ps_key_init(
         } else {
             #[allow(unused_unsafe)]
             let Some(ie) = super::ok_opt(unsafe {
-                (sift_pg_base::req!(leaf::custom_scan::ExecInitExpr; arg0: arg.cast()))
-                    .with_status(err)
+                (leaf::custom_scan::ExecInitExpr {
+                    arg0: arg.cast(),
+                    ..Default::default()
+                })
+                .with_status(err)
             }) else {
                 return;
             };

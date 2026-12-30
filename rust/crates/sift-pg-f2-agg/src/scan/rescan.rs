@@ -509,7 +509,9 @@ pub(crate) unsafe fn rescan_part_ok_impl(
                 || (snap_manifest_ver != 0 && r.manifest_version != snap_manifest_ver)
             {
                 rescan_part_drop(pin, &mut *err);
-                return_on_error!(err, false);
+                if err_failed(err) {
+                    return false;
+                }
             }
         }
         let mut nexc = 0i32;

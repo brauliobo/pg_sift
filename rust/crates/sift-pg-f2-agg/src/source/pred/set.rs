@@ -116,8 +116,11 @@ fn pred_set_build(ps: &mut CSiftPredSet, p: &SiftColPred, kind: ValKind) {
         }
         let rem = &mut *ps.remaining;
         let max_cap = (*rem).min(PG_MAX_ALLOC_SIZE) / size_of::<u32>();
-        let mut cap = 32usize;
-        while cap <= max_cap {
+        for shift in 5..usize::BITS {
+            let cap = 1usize << shift;
+            if cap > max_cap {
+                break;
+            }
             let bytes = cap * size_of::<u32>();
             ps.mask = (cap - 1) as u32;
             ps.slots = host_alloc_in(ps.cx, bytes, 4, true).cast::<u32>();
@@ -130,10 +133,6 @@ fn pred_set_build(ps: &mut CSiftPredSet, p: &SiftColPred, kind: ValKind) {
             }
             host_free_ptr(ps.slots);
             ps.slots = ptr::null_mut();
-            match cap.checked_mul(2) {
-                Some(next) => cap = next,
-                None => break,
-            }
         }
     }
 }

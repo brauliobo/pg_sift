@@ -74,10 +74,6 @@ pub(crate) unsafe fn sift_f2_key_leaf(
         sift_pg_f2_storage::storage::root::rel::rel::sift_f2_key_leaf(f.cast(), attno, key, len)
     }
 }
-#[inline]
-pub(crate) fn set_inv_err(err: *mut SiftErrBuf, msg: &str) {
-    sift_pg_agg_exec::compat::agg1_exec_ffi::set_err(err, SiftStatus::ErrInvariant, msg);
-}
 pub(crate) use crate::preagg::core::host::pg_mcxt_create_exact;
 use core::ptr;
 pub(crate) use leaf::pg_mcxt_current as mcxt_cur;

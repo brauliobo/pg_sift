@@ -1,4 +1,4 @@
-use crate::common::{err_failed, err_status, host_alloc_in};
+use crate::common::{call_eb, host_alloc_in, result_to_status};
 use crate::consts::{AGG_DCAP_DIST, SIFT_COL_ARRLEN_LANES};
 use crate::leaf::pg::{
     CF2Batch, sift_f2as_pg_agg_arms_batch_ctrl, sift_f2as_pg_agg_fold_slice,
@@ -19,6 +19,7 @@ use sift_abi::col::{
 use sift_abi::handles::SiftAggScan;
 use sift_abi::pg::JSONBOID;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub use sift_pg_agg_exec::abi::spec::CSiftHybridOps;
 use sift_pg_agg_exec::compat::execution_kernels::group_dist::group_dist_dict_only;
 use sift_pg_agg_exec::{SVEC_DATUM, SVEC_NUM64, SVEC_UUID};
@@ -178,27 +179,40 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_fill_datum(
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         c.valid.fill(0);
         let nu = n.max(0) as usize;
+        let mut fill_err: Option<SiftError> = None;
         let ok_all = for_each_mask_row(mask, nu, |w, b, i| {
             let r = off + (i as i32);
-            let ok = sift_f2as_pg_datum_one(
-                kind,
-                c.def,
-                c.typid,
-                c.typlen,
-                if c.is_table { c.bare } else { c.typbyval },
-                head,
-                r,
-                cx,
-                out.add(i),
-                &mut *err,
-            );
-            return_on_error!(err, false);
-            if ok {
-                c.valid[w] |= 1u64 << b;
+            match call_eb(|eb| {
+                sift_f2as_pg_datum_one(
+                    kind,
+                    c.def,
+                    c.typid,
+                    c.typlen,
+                    if c.is_table { c.bare } else { c.typbyval },
+                    head,
+                    r,
+                    cx,
+                    out.add(i),
+                    &mut *eb,
+                )
+            }) {
+                Ok(ok) => {
+                    if ok {
+                        c.valid[w] |= 1u64 << b;
+                    }
+                    true
+                }
+                Err(e) => {
+                    fill_err = Some(e);
+                    false
+                }
             }
-            true
         });
         drop(_old_mcxt);
+        if let Some(e) = fill_err {
+            let _ = result_to_status(err, Err(e));
+            return;
+        }
         if !ok_all {
             return;
         }
@@ -302,54 +316,70 @@ pub(crate) unsafe fn sift_r3_rs_f2_agg_sink(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (s, b) = (arg, &*b_ptr);
-        let stats = (*s.cast::<CAggScan>()).stats;
-        let mut visible = false;
-        sift_f2as_pg_agg_arms_batch_ctrl(s, b_ptr, true, &mut visible, err);
-        if err_failed(err) {
-            return err_status(err);
-        }
-        let stat: *mut AggColStat = (*s.cast::<CAggScan>()).stat.cast();
-        let noted = if !stat.is_null() && visible {
-            sift_agg_colstat_note(stat, b_ptr.cast())
-        } else {
-            u64::MAX
-        };
-        if noted != u64::MAX {
-            {
-                let nb = (b.n as u64).div_ceil(VEC_LEN as u64);
-                (*stats).batches += nb;
-                (*stats).rows += noted;
-                sift_f2as_pg_agg_arms_batch_ctrl(s, ptr::null(), false, ptr::null_mut(), err);
+        let res = (|| -> Result<(), SiftError> {
+            let (s, b) = (arg, &*b_ptr);
+            let scan = &*s.cast::<CAggScan>();
+            let stats = &mut *scan.stats;
+            let mut visible = false;
+            call_eb(|eb| sift_f2as_pg_agg_arms_batch_ctrl(s, b_ptr, true, &mut visible, eb))?;
+            let stat: *mut AggColStat = scan.stat.cast();
+            let noted = if !stat.is_null() && visible {
+                sift_agg_colstat_note(stat, b_ptr.cast())
+            } else {
+                u64::MAX
+            };
+            if noted != u64::MAX {
+                stats.batches += (b.n as u64).div_ceil(VEC_LEN as u64);
+                stats.rows += noted;
+                return call_eb(|eb| {
+                    sift_f2as_pg_agg_arms_batch_ctrl(s, ptr::null(), false, ptr::null_mut(), eb);
+                });
             }
-            return err_status(err);
-        }
-        let bv = crate::views::ScanBatchView::from_cf2_with_cols(b, 0);
-        let has_part = bv.part().is_some();
-        let why = if !visible && has_part && bv.has_col_delta() {
-            5
-        } else {
-            sift_pg_agg_exec::scan::vet::vet_why(visible, has_part) as i32
-        };
-        let pgen: u64 = bv.part_gen();
-        let mut off = 0i32;
-        while off < b.n {
-            let n = (VEC_LEN as i32).min(b.n - off);
-            (*stats).batches += 1;
-            let kept = sift_f2as_pg_agg_vet_slice(s, b.part, b.live, b.tid, why, off, n, err);
-            if err_failed(err) {
-                break;
-            }
-            if kept > 0 {
-                sift_f2as_pg_agg_fold_slice(s, b.views.cast(), b.scores, b.tid, pgen, off, n, err);
-                if err_failed(err) {
-                    break;
+            let bv = crate::views::ScanBatchView::from_cf2_with_cols(b, 0);
+            let has_part = bv.part().is_some();
+            let why = if !visible && has_part && bv.has_col_delta() {
+                5
+            } else {
+                sift_pg_agg_exec::scan::vet::vet_why(visible, has_part) as i32
+            };
+            let pgen: u64 = bv.part_gen();
+            let mut loop_res = Ok(());
+            for off in (0..b.n).step_by(VEC_LEN) {
+                let n = (VEC_LEN as i32).min(b.n - off);
+                stats.batches += 1;
+                let kept = match call_eb(|eb| {
+                    sift_f2as_pg_agg_vet_slice(s, b.part, b.live, b.tid, why, off, n, eb)
+                }) {
+                    Ok(k) => k,
+                    Err(e) => {
+                        loop_res = Err(e);
+                        break;
+                    }
+                };
+                if kept > 0 {
+                    if let Err(e) = call_eb(|eb| {
+                        sift_f2as_pg_agg_fold_slice(
+                            s,
+                            b.views.cast(),
+                            b.scores,
+                            b.tid,
+                            pgen,
+                            off,
+                            n,
+                            eb,
+                        );
+                    }) {
+                        loop_res = Err(e);
+                        break;
+                    }
                 }
             }
-            off += VEC_LEN as i32;
-        }
-        sift_f2as_pg_agg_arms_batch_ctrl(s, ptr::null(), false, ptr::null_mut(), err);
-        err_status(err)
+            let end_res = call_eb(|eb| {
+                sift_f2as_pg_agg_arms_batch_ctrl(s, ptr::null(), false, ptr::null_mut(), eb);
+            });
+            loop_res.and(end_res)
+        })();
+        result_to_status(err, res)
     }
 }
 pub unsafe fn sift_r3_rs_f2_index_datum(

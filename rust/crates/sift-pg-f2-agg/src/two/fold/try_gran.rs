@@ -186,7 +186,7 @@ impl RsTwoFoldHost<'_> {
             }
             if !self.ctx.ext.is_null() {
                 let use_cached_period = self.period_cache.active();
-                two_preagg_put_ext_keys(
+                if let Err(e) = two_preagg_put_ext_keys(
                     self.ctx,
                     self.memo.get_mut(),
                     &*self.o,
@@ -195,9 +195,11 @@ impl RsTwoFoldHost<'_> {
                     n,
                     staged,
                     use_cached_period,
-                    self.err,
-                );
-                if use_cached_period && !err_failed(self.err) {
+                ) {
+                    let _ = crate::common::result_to_status(self.err, Err(e));
+                    return;
+                }
+                if use_cached_period {
                     self.period_cache.write_row(self.ctx, n);
                 }
                 return;
@@ -417,24 +419,24 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
         let mut n = 0u32;
         unsafe {
             let grp = &*pag_group(&*self.cd, (*self.f).gran.cells, c);
-            if two_preagg_probe_spine_cached(
-                self.ctx,
-                &*self.o,
-                grp,
-                &mut self.sp_rows,
-                &mut n,
-                self.err,
-            ) {
-                Some(n)
-            } else {
-                None
+            match two_preagg_probe_spine_cached(self.ctx, &*self.o, grp, &mut self.sp_rows, &mut n)
+            {
+                Ok(true) => Some(n),
+                Ok(false) => None,
+                Err(e) => {
+                    let _ = crate::common::result_to_status(self.err, Err(e));
+                    None
+                }
             }
         }
     }
     fn spine_probe_begin(&mut self, c: u32) {
         unsafe {
             let grp = &*pag_group(&*self.cd, (*self.f).gran.cells, c);
-            two_preagg_probe_spine(self.ctx, &*self.o, grp, self.err);
+            let _ = crate::common::result_to_status(
+                self.err,
+                two_preagg_probe_spine(self.ctx, &*self.o, grp),
+            );
         }
     }
     fn spine_probe_next(&mut self) -> bool {

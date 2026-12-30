@@ -48,7 +48,12 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_make_key_inputs(
 ) {
     let ra = unsafe { leaf::primitives::RelationGetDescr::new(rel.cast()).query() };
     let ca = unsafe {
-        sift_pg_base::req!(leaf::preaggregate::AggCardLeaf; oid0: 15, flag0: true, arg0: cr.cast_mut())
+        leaf::preaggregate::AggCardLeaf {
+            oid0: 15,
+            flag0: true,
+            arg0: cr.cast_mut(),
+            ..Default::default()
+        }
         .query()
     };
     let pa = unsafe { leaf::preaggregate::Partitions::new(plan.cast_mut().cast()).query() };
@@ -113,7 +118,28 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_view(
     }
     let fv = al.arg0;
     let kr = unsafe { &*key };
-    let mut wr = sift_pg_base::req!(leaf::preaggregate::View; oid0: 8, oid1: ncols, oid2: nparts, oid3: nfiles, oid4: nchosen, oid5: granules, index0: stride as i32, index1: n_joints as i32, index2: n_sample as i32, value0: tlr, value1: tg, value2: tb, value3: rrows, flag1: kr.is_table, flag2: all_parts, flag3: true, flag4: kr.has_l0, arg0: fv.cast(), arg1: key.cast_mut().cast());
+    let mut wr = leaf::preaggregate::View {
+        oid0: 8,
+        oid1: ncols,
+        oid2: nparts,
+        oid3: nfiles,
+        oid4: nchosen,
+        oid5: granules,
+        index0: stride as i32,
+        index1: n_joints as i32,
+        index2: n_sample as i32,
+        value0: tlr,
+        value1: tg,
+        value2: tb,
+        value3: rrows,
+        flag1: kr.is_table,
+        flag2: all_parts,
+        flag3: true,
+        flag4: kr.has_l0,
+        arg0: fv.cast(),
+        arg1: key.cast_mut().cast(),
+        ..Default::default()
+    };
     unsafe { wr.call(err) };
     #[allow(unused_unsafe)]
     let (_, rd) = unsafe { (leaf::preaggregate::View::new(8, true, fv.cast())).with_status(err) };
@@ -289,17 +315,16 @@ pub(crate) unsafe fn sift_f2e_pg_patch_collect_int_meas(
         )
         .query();
         let mut n = 0u16;
-        let mut d = 0i32;
+        let dead_slice = sift_pg_base::guard::opt_slice(dead, ndead.max(0) as usize);
+        let mut d = 0usize;
         loop {
             let nx = leaf::preaggregate::ColDeltaPatchNext::new((&raw mut it).cast()).query();
             if nx.arg0.is_null() {
                 break;
             }
             let p = &*nx.arg0.cast::<CSiftColDeltaPatch>();
-            while d < ndead && *dead.add(d as usize) < p.row_ordinal {
-                d += 1;
-            }
-            if d < ndead && *dead.add(d as usize) == p.row_ordinal {
+            d += dead_slice[d..].partition_point(|&row| row < p.row_ordinal);
+            if dead_slice.get(d) == Some(&p.row_ordinal) {
                 continue;
             }
             let is_nl = (p.flags & SIFT_CDCOL_IS_NULL) != 0;
@@ -329,6 +354,17 @@ pub(crate) unsafe fn sift_f2e_pg_repatch_apply(
     n: u16,
     err: *mut SiftErrBuf,
 ) -> bool {
-    let mut a = sift_pg_base::req!(leaf::preaggregate::AggCorrectionView; oid1: u32::from(n), index1: m, arg0: cd.cast_mut().cast(), arg1: o.cast_mut().cast(), arg2: gran.cast(), arg3: want.cast_mut().cast(), arg4: rows.cast_mut().cast(), arg5: values.cast_mut().cast(), arg6: isnull.cast_mut().cast());
+    let mut a = leaf::preaggregate::AggCorrectionView {
+        oid1: u32::from(n),
+        index1: m,
+        arg0: cd.cast_mut().cast(),
+        arg1: o.cast_mut().cast(),
+        arg2: gran.cast(),
+        arg3: want.cast_mut().cast(),
+        arg4: rows.cast_mut().cast(),
+        arg5: values.cast_mut().cast(),
+        arg6: isnull.cast_mut().cast(),
+        ..Default::default()
+    };
     unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
 }

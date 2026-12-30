@@ -135,10 +135,12 @@ pub(crate) unsafe fn src_index_par_plan(
         #[allow(unused_unsafe)]
         let (_, ei) =
             unsafe { (leaf::preaggregate::EsQueryCxt::new(estate.cast())).with_status(err) };
-        let mut is = sift_pg_base::req!(
-            leaf::custom_scan::IndexBeginscan;
-            arg0: heap.cast(), arg1: irel.cast(), arg2: ei.arg1.cast()
-        );
+        let mut is = leaf::custom_scan::IndexBeginscan {
+            arg0: heap.cast(),
+            arg1: irel.cast(),
+            arg2: ei.arg1.cast(),
+            ..Default::default()
+        };
         if is.call(err) != SiftStatus::Ok {
             return;
         }

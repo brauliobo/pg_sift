@@ -1,5 +1,5 @@
 use super::derived::*;
-use crate::common::err_failed;
+use crate::common::call_eb;
 use crate::preagg::dist::{
     sift_agg_preagg_bind_dist_attr, sift_agg_preagg_dist_score, sift_agg_preagg_elem_bind_cube,
     sift_agg_preagg_elem_bind_fdims, sift_agg_preagg_elem_bind_init,
@@ -25,7 +25,6 @@ use crate::two::core::spine::two_preagg_bind_jexpr_part;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_f2_agg::two_preagg::comp_exec::{
     STWO_AGG_BIN_COUNT, STWO_AGG_DIST_ATTR, STWO_AGG_ELEM_CNT_COL, STWO_AGG_ELEM_MINMAX,
     STWO_AGG_ELEM_SUM, STWO_AGG_ELEM_SUM_AVG, STWO_AGG_FACT_AVG, STWO_AGG_FACT_NONNULL,
@@ -33,18 +32,20 @@ use sift_f2_agg::two_preagg::comp_exec::{
 use sift_f2_agg::two_preagg::derived_bind::{
     BindAggItem, BindDimsInput, NnCheckCubeCand, bind_derived_agg_item, bind_derived_dims,
 };
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
-unsafe fn add_derived_cube(ctx: &mut CTwoPreaggCtx, cube: &CTwoPartBind, err: &mut SiftErrBuf) {
+unsafe fn add_derived_cube(ctx: &mut CTwoPreaggCtx, cube: &CTwoPartBind) -> Result<(), SiftError> {
     unsafe {
-        let bind =
-            sift_f2pg_two_mcxt_alloc(ptr::null_mut(), size_of::<CTwoPartBind>(), 0, false, err)
-                .cast::<CTwoPartBind>();
-        if bind.is_null() || err_failed(err) {
-            return;
+        let bind = call_eb(|eb| {
+            sift_f2pg_two_mcxt_alloc(ptr::null_mut(), size_of::<CTwoPartBind>(), 0, false, eb)
+        })?
+        .cast::<CTwoPartBind>();
+        if bind.is_null() {
+            return Ok(());
         }
         let mut at = &raw mut ctx.derived_cubes;
         while !(*at).is_null() && !two_part_bind_worse(&**at, cube) {
@@ -53,6 +54,7 @@ unsafe fn add_derived_cube(ctx: &mut CTwoPreaggCtx, cube: &CTwoPartBind, err: &m
         *bind = *cube;
         (*bind).next = *at;
         *at = bind;
+        Ok(())
     }
 }
 unsafe fn bind_dims(
@@ -261,10 +263,9 @@ pub(super) unsafe fn bind_cubes(
     derived: *mut SiftDerivedListPart,
     stored: *mut CSiftPreaggStored,
     record: *const SiftDerivedRecord,
-    err: *mut SiftErrBuf,
-) -> bool {
+) -> Result<bool, SiftError> {
     if pp.is_null() {
-        return false;
+        return Ok(false);
     }
     unsafe {
         let offer = &*o;
@@ -274,23 +275,23 @@ pub(super) unsafe fn bind_cubes(
             ptr::null()
         };
         let spec = if !stored.is_null() {
-            sift_f2pg_two_stored_residual(stored, ctx.inner_spec, &mut *err)
+            call_eb(|eb| sift_f2pg_two_stored_residual(stored, ctx.inner_spec, &mut *eb))?
         } else {
             ctx.inner_spec
         };
-        return_on_error!(err, false);
         let mut implied = ptr::null_mut();
         if !stored.is_null() {
-            sift_r3_rs_preagg_stored_implied_preds(
-                stored.cast(),
-                offer.rel.cast(),
-                offer.schema.cast(),
-                (*ctx.u).ps.pred.cast(),
-                (*ctx.u).ps.npred,
-                &mut implied,
-                &mut *err,
-            );
-            return_on_error!(err, false);
+            call_eb(|eb| {
+                sift_r3_rs_preagg_stored_implied_preds(
+                    stored.cast(),
+                    offer.rel.cast(),
+                    offer.schema.cast(),
+                    (*ctx.u).ps.pred.cast(),
+                    (*ctx.u).ps.npred,
+                    &mut implied,
+                    &mut *eb,
+                );
+            })?;
         }
         let mut eb = FromZeros::new_zeroed();
         if !sift_agg_preagg_elem_bind_init(
@@ -301,7 +302,7 @@ pub(super) unsafe fn bind_cubes(
             ctx.range_leaf,
             (*ctx.u).ps.npred,
         ) {
-            return false;
+            return Ok(false);
         }
         let npred = (*ctx.u).ps.npred;
         let mut n_nf_preds = 0i32;
@@ -329,16 +330,18 @@ pub(super) unsafe fn bind_cubes(
             sift_agg_preagg_pred_bind_alloc(&mut cand.pbind, npred, false);
             cand.pbind.exc = ctx.pb.pbind.exc;
             cand.pbind.nexc = ctx.pb.pbind.nexc;
-            cand.eb.pred_dim = sift_f2pg_two_mcxt_alloc(
-                ptr::null_mut(),
-                (npred.max(1) as usize) * size_of::<c_int>(),
-                0,
-                false,
-                err,
-            )
+            cand.eb.pred_dim = call_eb(|eb| {
+                sift_f2pg_two_mcxt_alloc(
+                    ptr::null_mut(),
+                    (npred.max(1) as usize) * size_of::<c_int>(),
+                    0,
+                    false,
+                    eb,
+                )
+            })?
             .cast::<c_int>();
-            if cand.eb.pred_dim.is_null() || err_failed(err) {
-                return false;
+            if cand.eb.pred_dim.is_null() {
+                return Ok(false);
             }
             let mut nf_covered = 0;
             let mut fb = 0;
@@ -365,20 +368,18 @@ pub(super) unsafe fn bind_cubes(
             {
                 continue;
             }
-            if !two_preagg_bind_ext_part(ctx, o, cd, &mut cand, &mut fb, &mut *err)
-                || err_failed(err)
+            if !call_eb(|eb| two_preagg_bind_ext_part(ctx, o, cd, &mut cand, &mut fb, &mut *eb))?
                 || !two_preagg_bind_jexpr_part(ctx, o, cd, &mut cand, &mut fb)
             {
-                return_on_error!(err, false);
                 continue;
             }
             cand.cov_miss = (n_nf_preds - nf_covered) + c_int::from(cand.elem_only) + fb;
             let uncov = if !stored.is_null() || !derived.is_null() {
                 0.0
             } else {
-                let sk =
-                    sift_f2pg_two_cube_skipped_grans(offer.rel.cast(), pp, k as i32, &mut *err);
-                return_on_error!(err, false);
+                let sk = call_eb(|eb| {
+                    sift_f2pg_two_cube_skipped_grans(offer.rel.cast(), pp, k as i32, &mut *eb)
+                })?;
                 (f64::from(sk) / ng) * gran_rows
             };
             let fbw = fallback_work(n_nf_preds - nf_covered, cand.elem_only, fb, gran_rows);
@@ -416,12 +417,11 @@ pub(super) unsafe fn bind_cubes(
             cand.pbind.pred_zones = ctx.pb.pbind.pred_zones;
             cand.pbind.pred_zones_done = ctx.pb.pbind.pred_zones_done;
             if !derived.is_null() {
-                add_derived_cube(ctx, &cand, &mut *err);
-                return_on_error!(err, false);
+                add_derived_cube(ctx, &cand)?;
             } else {
                 ctx.pb = cand;
             }
         }
-        schema_ok
+        Ok(schema_ok)
     }
 }
