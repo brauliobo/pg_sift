@@ -1,4 +1,6 @@
 #[cfg(feature = "host-pg")]
+pub mod borrow;
+#[cfg(feature = "host-pg")]
 pub mod ast;
 #[cfg(feature = "host-pg")]
 pub mod buf;

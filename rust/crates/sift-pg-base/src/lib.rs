@@ -8,6 +8,7 @@ pub use sift_pg_sys as sys;
 pub mod abi;
 pub mod backend_cell;
 pub mod c;
+pub mod callback;
 pub mod cpu;
 pub mod cstr;
 pub mod guard;

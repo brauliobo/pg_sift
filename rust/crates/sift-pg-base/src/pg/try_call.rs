@@ -4,6 +4,7 @@
 //! than per-call, and omit `pg_try_call` entirely for non-throwing PG functions and
 //! `sift_pg_sys` struct field reads/writes.
 
+use crate::callback::Callback;
 use core::ffi::c_void as RawTryArg;
 
 use sift_abi::SiftErrBuf;
@@ -27,9 +28,12 @@ pub unsafe fn pg_try_call<T, F: FnOnce() -> T>(f: F) -> Result<T, SiftError> {
     unsafe extern "C" fn tramp<T, F: FnOnce() -> T>(arg: *mut RawTryArg) {
         // SAFETY: `arg` addresses the caller's live stack `PgTryCallState<T, F>` for the
         // duration of `sift_host_try_thunk`.
-        let state = unsafe { &mut *arg.cast::<PgTryCallState<T, F>>() };
-        if let Some(func) = state.func.take() {
-            state.out = Some(func());
+        unsafe {
+            Callback::<PgTryCallState<T, F>>::invoke(arg, |state| {
+                if let Some(func) = state.func.take() {
+                    state.out = Some(func());
+                }
+            })
         }
     }
     let mut state = PgTryCallState {
@@ -42,7 +46,7 @@ pub unsafe fn pg_try_call<T, F: FnOnce() -> T>(f: F) -> Result<T, SiftError> {
         unsafe {
             crate::pg::externs::sift_host_try_thunk(
                 tramp::<T, F>,
-                (&raw mut state).cast(),
+                Callback::new(&mut state).as_arg(),
                 eb as *mut SiftErrBuf,
             )
         }
