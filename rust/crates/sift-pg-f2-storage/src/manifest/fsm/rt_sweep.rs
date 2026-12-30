@@ -182,7 +182,7 @@ impl SweepPass {
     }
 }
 unsafe extern "C" fn sweep_emit_cb(ctx: *mut c_void, kind: u32, _generation: u64, start: u32, nblocks: u32) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         let s = unsafe { &mut *ctx.cast::<SweepPass>() };
         let k = kind as usize;
         if k < SIFT_NBLK_KINDS {

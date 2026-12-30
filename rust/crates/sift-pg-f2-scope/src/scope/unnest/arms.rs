@@ -258,7 +258,7 @@ unsafe fn union_arm(sh: &mut SharedSpec, u: &mut CUnRun, m: &mut ArmMap, sch: *c
     }
 }
 unsafe extern "C" fn arms_try_granule_cb(arg: *mut c_void, offer: *const sift_abi::handles::SiftF2GranOffer) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
+    sift_pg_base::ffi_catch_keep!(false, {
         unsafe {
             let ctx = &mut *arg.cast::<UnnestArmsCtx>();
             if ctx.cb_err.is_some() {

@@ -300,7 +300,7 @@ struct CombineCtx<'a> {
     combined_committed: &'a mut bool,
 }
 unsafe extern "C" fn publish_batch_cb(ctx: *mut c_void, deltas: *const *const CSiftManifestEntryDelta, n: u32) -> u64 {
-    sift_pg_base::ffi_catch_or!(0, {
+    sift_pg_base::ffi_catch_keep!(0, {
         unsafe {
             let c = &mut *ctx.cast::<CombineCtx<'_>>();
             let rel = c.rel;

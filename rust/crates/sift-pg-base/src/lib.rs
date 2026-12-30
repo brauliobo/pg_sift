@@ -13,6 +13,7 @@ pub mod cpu;
 pub mod cstr;
 pub mod guard;
 mod host_table;
+pub mod kept;
 pub use host_table::host_unregistered;
 mod leaf_calls;
 pub mod pg;

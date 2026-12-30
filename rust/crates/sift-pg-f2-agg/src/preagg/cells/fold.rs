@@ -153,7 +153,7 @@ struct ExpandArg<'a, 'b> {
     dim_rows: Option<&'a [[u32; VEC_LEN]; SIFT_STAR_MAX_DIMS]>,
 }
 unsafe extern "C" fn star_expand_cb(arg: *mut c_void, nmatch: u32, fact_idx: *const u16, match_row: *const u32) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let ea = &mut *arg.cast::<ExpandArg<'_, '_>>();
             if ea.ctx.err.is_some() {

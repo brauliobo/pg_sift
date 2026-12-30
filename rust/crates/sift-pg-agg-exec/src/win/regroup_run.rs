@@ -440,7 +440,7 @@ unsafe extern "C" fn rg_fetch_cb(
     values: *mut u64,
     isnull: *mut bool,
 ) -> bool {
-    sift_pg_base::ffi_catch_or!(false, unsafe {
+    sift_pg_base::ffi_catch_keep!(false, unsafe {
         let inp = (*s.cast::<Regroup>()).inp;
         let Some(fetch) = (*inp).fetch else {
             return false;

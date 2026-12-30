@@ -72,7 +72,7 @@ fn u64_lower_bound_from(keys: &[u64], lo: usize, target: u64) -> usize {
     lo + keys[lo..].partition_point(|&k| k < target)
 }
 unsafe extern "C" fn found_unit_cb(u: u32, rows: *const u32, at: *const u64, nrows: u32, arg: *mut c_void) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let f = &mut *(arg as *mut FoundState<'_>);
             if f.err.is_some() || nrows == 0 {

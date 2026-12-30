@@ -102,7 +102,7 @@ unsafe extern "C" fn tier3_emit_cb(arg: *mut c_void, gid: u32, count: u64) {
     }
 }
 unsafe extern "C" fn fused_finish_cb(arg: *mut c_void, gid: u32, _val: u64, mut mask: u64) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let c = &*arg.cast::<DrainCtx>();
             let st = if (*c.set).nk == 0 {
@@ -201,7 +201,7 @@ unsafe extern "C" fn fused_drain_spill_cb(arg: *mut c_void, gid: u32, val: u64, 
     }
 }
 unsafe extern "C" fn fused_flush_cb(arg: *mut c_void, gid: u32, val: u64, mut mask: u64) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let c = &mut *arg.cast::<DrainCtx>();
             if !c.st.is_ok() {

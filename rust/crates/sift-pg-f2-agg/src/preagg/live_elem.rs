@@ -138,7 +138,7 @@ unsafe extern "C" fn collect_row_cb(
     cell: *const CSiftCell,
     ctx: *mut c_void,
 ) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let pc = &mut *ctx.cast::<ElemPatchRowCtx<'_>>();
             let lidx = usize::from(leaf_idx);

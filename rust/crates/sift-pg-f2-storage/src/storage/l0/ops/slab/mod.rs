@@ -361,7 +361,7 @@ struct TidBoundsCtx {
     err: Option<SiftError>,
 }
 unsafe extern "C" fn tb_page_cb(ctx: *mut c_void, _blk: u32, pg: *const c_char) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let st = &mut *ctx.cast::<TidBoundsCtx>();
             let page = &*pg.cast::<[u8; SIFT_RS_BLCKSZ]>();

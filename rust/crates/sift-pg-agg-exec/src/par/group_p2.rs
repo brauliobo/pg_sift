@@ -207,7 +207,7 @@ unsafe extern "C" fn group_finish(vg: *mut c_void) {
     }
 }
 unsafe extern "C" fn group_overflow(vg: *mut c_void, left: *const c_void, nleft: u32) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let g = &mut *vg.cast::<CSiftParGroup>();
             if g.sp.topk == 0 {

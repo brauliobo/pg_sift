@@ -371,7 +371,7 @@ unsafe extern "C" fn pg_visit_cb(
     t: *const CSiftPartTailView,
     arg: *mut c_void,
 ) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
+    sift_pg_base::ffi_catch_keep!(false, {
         unsafe {
             let pl = &mut *arg.cast::<PageLoadCtx>();
             let res = (|| -> Result<(), SiftError> {

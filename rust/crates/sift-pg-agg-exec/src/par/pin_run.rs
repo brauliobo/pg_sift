@@ -153,14 +153,14 @@ unsafe extern "C" fn pop_p2(v: *mut c_void, t: c_int, p: u32, w: *mut CSiftArena
     })
 }
 unsafe extern "C" fn pop_fin(v: *mut c_void) {
-    sift_pg_base::ffi_catch_or!((), unsafe {
+    sift_pg_base::ffi_catch_keep!((), unsafe {
         if let Some(f) = sift_par_group_ops.finish {
             f((*v.cast::<CSiftAggPinRun>()).grp);
         }
     })
 }
 unsafe extern "C" fn pop_ovf(v: *mut c_void, l: *const c_void, n: u32) {
-    sift_pg_base::ffi_catch_or!((), unsafe {
+    sift_pg_base::ffi_catch_keep!((), unsafe {
         if let Some(f) = sift_par_group_ops.overflow_drain {
             f((*v.cast::<CSiftAggPinRun>()).grp, l, n);
         }

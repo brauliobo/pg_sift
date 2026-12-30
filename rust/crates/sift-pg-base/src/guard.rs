@@ -4,13 +4,14 @@
 //! into PostgreSQL, SQLite, or MariaDB.
 
 use core::any::Any;
-use core::cell::{Cell, RefCell, UnsafeCell};
+use core::cell::{Cell, UnsafeCell};
 use core::ffi::{CStr, c_char, c_void};
 use core::panic::AssertUnwindSafe;
 use std::panic;
 use std::sync::Once;
 
 use crate::callback::{Callback, HostCallback};
+use crate::kept::{self, LAST_PANIC};
 use sift_abi::SiftErrBuf;
 #[cfg(feature = "host-pg")]
 use sift_abi::SiftErrBufUninit;
@@ -18,10 +19,6 @@ pub use sift_abi::SiftStatus;
 use sift_host::SiftError;
 
 static PANIC_HOOK_ONCE: Once = Once::new();
-
-thread_local! {
-    static LAST_PANIC: RefCell<String> = const { RefCell::new(String::new()) };
-}
 
 /// Installs the process-wide panic hook once during `sift_rs_init()`.
 ///
@@ -66,11 +63,15 @@ pub unsafe fn run_ffi_raw(
 ) -> SiftStatus {
     // SAFETY: guaranteed by `run_ffi_raw`'s safety contract.
     unsafe {
-        match panic::catch_unwind(AssertUnwindSafe(|| call(data))) {
+        let st = match panic::catch_unwind(AssertUnwindSafe(|| call(data))) {
             Ok(Ok(())) => SiftStatus::Ok,
             Ok(Err(e)) => report_error(err_out, e),
-            Err(payload) => report_panic(err_out, payload),
-        }
+            Err(payload) => return report_panic(err_out, payload),
+        };
+        let st = kept::settle(st, err_out.as_mut());
+        #[cfg(not(feature = "host-pg"))]
+        kept::take();
+        st
     }
 }
 
@@ -124,7 +125,7 @@ pub unsafe fn try_in_frame<T, F: FnOnce() -> T>(
     let mut call = Call { func: Some(f), out: None };
     // SAFETY: `tramp::<T, F>` matches `call`, and the caller upholds the contracts of `enter` and `err`.
     unsafe {
-        let st = enter(tramp::<T, F>, Callback::new(&mut call).as_arg(), err);
+        let st = kept::settle(enter(tramp::<T, F>, Callback::new(&mut call).as_arg(), err), err.as_mut());
         match call.out {
             Some(Ok(value)) if st.is_ok() => (st, Some(value)),
             Some(Err(payload)) if st.is_ok() => (report_panic(err, payload), None),
@@ -340,18 +341,19 @@ pub use crate::pg::error::check_interrupts;
 #[cold]
 #[inline(never)]
 pub(crate) unsafe fn report_panic(err_out: *mut SiftErrBuf, _payload: Box<dyn Any + Send>) -> SiftStatus {
-    LAST_PANIC.with(|cell| {
-        let borrow = cell.try_borrow().ok();
-        let text = match borrow.as_deref() {
-            Some(msg) if !msg.is_empty() => msg.as_str(),
-            _ => "unexpected rust panic",
-        };
-        // SAFETY: caller upholds `err_out` contract.
-        if let Some(eb) = unsafe { err_out.as_mut() } {
-            eb.set(SiftStatus::ErrPanic, text, "", "");
-        }
-    });
+    // SAFETY: caller upholds `err_out` contract.
+    if let Some(eb) = unsafe { err_out.as_mut() } {
+        eb.set(SiftStatus::ErrPanic, &last_panic(), "", "");
+    }
     SiftStatus::ErrPanic
+}
+
+/// The text of the last panic of this thread.
+pub(crate) fn last_panic() -> String {
+    match LAST_PANIC.with_borrow(String::clone) {
+        text if text.is_empty() => "unexpected rust panic".into(),
+        text => text,
+    }
 }
 
 /// Converts a non-Ok `(SiftStatus, SiftErrBuf)` from a C host callback into [`SiftError`].
@@ -496,8 +498,9 @@ impl Drop for ErrBufLease {
 pub fn call_host(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
     let lease = ErrBufLease::acquire();
     // SAFETY: `ErrBufLease::acquire` returns a valid, exclusively leased `SiftErrBuf`.
-    let st = f(unsafe { &mut *lease.0 });
-    lease.finish(st)
+    let eb = unsafe { &mut *lease.0 };
+    let st = f(eb);
+    lease.finish(kept::settle(st, Some(eb)))
 }
 
 #[inline]
@@ -522,6 +525,7 @@ unsafe fn release_err_buf(eb: *mut SiftErrBuf, st: SiftStatus) -> Result<(), Sif
 #[cold]
 #[inline(never)]
 unsafe fn pg_call_raise_cold(frame: *mut u8, st: SiftStatus, lease: ErrBufLease) -> ! {
+    kept::take();
     // SAFETY: `lease.0` is valid and exclusively leased; copy out, clear, and release
     // the pool slot before `sift_pg_raise_status` longjmps out of Rust.
     let raised = unsafe {
@@ -547,7 +551,7 @@ pub(crate) unsafe fn pg_call_with_err_buf(
     // SAFETY: pushes and pops the stack `SiftFfiFrame` around `call` with an exclusively leased `SiftErrBuf`.
     let st = unsafe {
         crate::pg::frame::sift_ffi_frame_push(frame, rel);
-        let st = call(data, &mut *lease.0);
+        let st = kept::settle(call(data, &mut *lease.0), Some(&mut *lease.0));
         crate::pg::frame::sift_ffi_frame_pop(frame);
         st
     };

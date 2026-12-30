@@ -135,7 +135,7 @@ pub(super) fn zone_of(z: &CSiftZone, unit: i64) -> CScopeZone {
     }
 }
 unsafe extern "C" fn src_head(arg: *mut c_void, gidx: u32, h_ptr: *mut CScopeGranHead) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let p_ptr = arg.cast::<CScopeParts>();
             let p = &*p_ptr;
@@ -255,7 +255,7 @@ unsafe extern "C" fn src_rows(arg: *mut c_void, gidx: u32, r: *mut CScopeRowsFul
     }
 }
 unsafe extern "C" fn src_tail_ring(arg: *mut c_void, gidx: u32, ring: u32, max: u32, out: *mut c_void) -> u32 {
-    sift_pg_base::ffi_catch_or!(0, {
+    sift_pg_base::ffi_catch_keep!(0, {
         unsafe {
             let p_ptr = arg.cast::<CScopeParts>();
             let mut g = 0u32;

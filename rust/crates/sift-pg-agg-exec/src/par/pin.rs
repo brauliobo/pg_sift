@@ -294,7 +294,7 @@ fn tseries_key_value(raw: u64) -> Option<i64> {
     (raw != u64::MAX).then_some((raw ^ (1u64 << 63)) as i64)
 }
 unsafe extern "C" fn ts_fold_cb(arg: *mut c_void, row: *const CSiftParGroupRow) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let (t, row_r) = (&*arg.cast::<TsRun>(), &*row);
             let nk = ptr::read_unaligned(t.sh.as_ptr().cast::<c_int>());

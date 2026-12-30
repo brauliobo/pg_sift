@@ -217,7 +217,7 @@ struct HashMatchCtx<'a> {
     cap: usize,
 }
 unsafe extern "C" fn hash_match_cb(arg: *mut c_void, g: u32, row: u16) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let ctx = &mut *arg.cast::<HashMatchCtx<'_>>();
             if (!ctx.rm.is_null() && sift_cd_remap_supersedes(ctx.rm, ctx.part_gen, g, row, ctx.cur_tid))

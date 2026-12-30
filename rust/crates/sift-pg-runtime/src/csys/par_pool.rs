@@ -49,6 +49,7 @@ struct PoolInner {
     ctx: usize,
     active_n: i32,
     finished_n: i32,
+    panicked: Option<String>,
     idle_seconds: i32,
 }
 impl PoolInner {
@@ -66,6 +67,7 @@ impl PoolInner {
             ctx: 0,
             active_n: 0,
             finished_n: 0,
+            panicked: None,
             idle_seconds: POOL_IDLE_SECONDS,
         }
     }
@@ -254,7 +256,9 @@ fn worker_main(slot_idx: usize) {
             if let Some(f) = fn_ptr {
                 f(id, ctx.cast());
             }
+            let panicked = sift_pg_base::kept::take();
             guard = p.mu.lock().unwrap_or_else(|e| e.into_inner());
+            guard.panicked = guard.panicked.take().or(panicked);
             guard.finished_n += 1;
             if guard.finished_n == guard.active_n - 1 {
                 p.cv_done.notify_one();
@@ -347,11 +351,15 @@ fn pool_wait_impl(check_interrupts: bool, err: *mut SiftErrBuf) -> SiftStatus {
         p.busy_flag.store(false, Ordering::Release);
         let (leased, lease_shard) = (guard.leased, guard.lease_shard);
         guard.leased = 0;
+        let panicked = guard.panicked.take();
         drop(guard);
+        if let Some(text) = panicked {
+            sift_pg_base::kept::keep(text);
+        }
         lease_give(lease_shard, leased);
         sift_par_host_aux_workers(-leased);
         if check_interrupts {
-            return sift_par_host_check_interrupts(err);
+            return sift_pg_base::kept::settle(sift_par_host_check_interrupts(err), err.as_mut());
         }
         SiftStatus::Ok
     }

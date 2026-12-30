@@ -56,16 +56,18 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN
     RETURN SQLSTATE || ' ' || substring(SQLERRM FROM 'intentional .*|invalid memory alloc request size');
 END $$;
-SELECT kind, pg_temp.try_error(kind) FROM generate_series(0, 5) kind ORDER BY kind;
- kind |                try_error                 
-------+------------------------------------------
+SELECT kind, pg_temp.try_error(kind) FROM generate_series(0, 7) kind ORDER BY kind;
+ kind |                 try_error                  
+------+--------------------------------------------
     0 | XX000 intentional phase 0 selftest panic
     1 | XX000 intentional panic in a try frame
     2 | XX000 intentional panic in a try frame
     3 | XX000 intentional panic in a try frame
     4 | XX000 intentional panic in a try frame
     5 | XX000 invalid memory alloc request size
-(6 rows)
+    6 | XX000 intentional panic in a callback
+    7 | XX000 intentional panic in a worker thread
+(8 rows)
 
 SELECT pg_backend_pid() AS pid \gset
 \set VERBOSITY sqlstate
@@ -79,6 +81,20 @@ INSERT INTO rust_ffi_kept VALUES (1);
 COMMIT;
 SELECT sift._test_rs_panic(3);
 ERROR:  XX000
+\set VERBOSITY default
+SELECT count(*) AS kept_rows, pg_backend_pid() = :pid AS same_backend FROM rust_ffi_kept;
+ kept_rows | same_backend 
+-----------+--------------
+         1 | t
+(1 row)
+
+-- A callback that panicked below no guard: its transaction must not commit.
+\set VERBOSITY sqlstate
+BEGIN;
+INSERT INTO rust_ffi_kept VALUES (2);
+SELECT sift._test_rs_panic(8);
+ERROR:  XX000
+COMMIT;
 \set VERBOSITY default
 SELECT count(*) AS kept_rows, pg_backend_pid() = :pid AS same_backend FROM rust_ffi_kept;
  kept_rows | same_backend 

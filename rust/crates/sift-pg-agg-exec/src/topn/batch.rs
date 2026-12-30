@@ -336,7 +336,7 @@ unsafe extern "C" fn tbl_fetch_cb(
     values: *mut u64,
     isnull: *mut bool,
 ) -> bool {
-    sift_pg_base::ffi_catch_or!(false, unsafe {
+    sift_pg_base::ffi_catch_keep!(false, unsafe {
         let s = &mut *vsrc.cast::<TblTopSrc>();
         s.fetches += 1;
         let Some(fetch) = (*s.src).fetch else {

@@ -44,7 +44,7 @@ struct DeadScanCtx {
     err: Option<SiftError>,
 }
 unsafe extern "C" fn dead_term_cb(arg: *mut c_void, _term: *const u8, _len: c_int, info: *const SiftTermInfo) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
+    sift_pg_base::ffi_catch_keep!(false, {
         unsafe {
             let ds = &mut *arg.cast::<DeadScanCtx>();
             if ds.err.is_some() {

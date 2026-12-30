@@ -20,7 +20,7 @@ unsafe extern "C" fn count_key_cb(arg: *mut c_void, k: i64, _k2: i64) {
     st.rows += 1;
 }
 unsafe extern "C" fn set_bit_cb(arg: *mut c_void, k: i64, _k2: i64) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         let df = unsafe { &mut *arg.cast::<DenseFill>() };
         let slot = (k as u64).wrapping_sub(df.lo as u64);
         let w = (slot / 64) as usize;

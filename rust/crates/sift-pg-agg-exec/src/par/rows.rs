@@ -385,7 +385,7 @@ unsafe extern "C" fn rows_phase1(
     })
 }
 unsafe extern "C" fn rows_finish(vr: *mut c_void) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let r = &mut *vr.cast::<CSiftParRows>();
             let Some((sorted, n)) = crate::par::group_p2::merge_worker_topk(r.nw, &mut r.merge, |t| r.tk.add(t)) else {

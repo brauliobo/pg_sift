@@ -108,7 +108,7 @@ unsafe extern "C" fn index_granule_vis(p_ptr: *mut CSiftStorePart) {
     }
 }
 unsafe extern "C" fn index_row_vis(p_ptr: *mut CSiftStorePart, r: u16) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
+    sift_pg_base::ffi_catch_keep!(false, {
         unsafe {
             let p = &*p_ptr;
             let pr = &*p.r;

@@ -74,7 +74,7 @@ use crate::f2::preagg::common::{
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use sift_pg_core::sys::runtime::spool::sift_spool_write;
 pub(super) unsafe extern "C" fn merge_remap_code(arg: *const c_void, leaf: u16, code: u32) -> u32 {
-    sift_pg_base::ffi_catch_or!(0, {
+    sift_pg_base::ffi_catch_keep!(0, {
         unsafe {
             let input = &*arg.cast::<PreaggMergeInput>();
             if leaf >= SIFT_DERIVED_LEAF_BASE {

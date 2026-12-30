@@ -479,7 +479,7 @@ struct DocumentTerm {
     positioned: bool,
 }
 unsafe extern "C" fn doc_sort_emit_cb(arg: *mut c_void, term: *const c_char, len: c_int, pos: u32, positioned: bool) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let ds = &mut *(arg.cast::<DocSortState>());
             if ds.err.is_some() {
@@ -502,7 +502,7 @@ struct SourceReader<'a> {
     err: Option<SiftError>,
 }
 unsafe extern "C" fn source_read_cb(arg: *mut c_void, off: c_int, dst: *mut u8, len: c_int) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let sr = &mut *(arg.cast::<SourceReader<'_>>());
             if sr.err.is_some() {

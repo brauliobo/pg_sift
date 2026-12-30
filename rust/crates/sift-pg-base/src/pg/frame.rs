@@ -5,6 +5,7 @@ use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 
 use super::externs::sift_pg_raise_status;
+use crate::kept;
 
 /// C-ABI mirror of `SiftFfiFrame` in `host_pg/ffi_pg.h` (32 bytes).
 #[repr(C)]
@@ -36,16 +37,20 @@ unsafe fn pg_result_raise_err(frame_ptr: *mut CSiftFfiFrame, e: sift_host::SiftE
     // SAFETY: `eb` is initialized and writable; drop `e` before `sift_pg_raise_status` diverges.
     let st = unsafe { crate::guard::write_error(&raw mut eb, &e) };
     drop(e);
+    let st = kept::settle(st, Some(&mut eb));
+    kept::take();
     unsafe { sift_pg_raise_status(frame_ptr.cast(), st, &raw const eb) };
 }
 
 #[cold]
 #[inline(never)]
-unsafe fn pg_result_raise_panic(frame_ptr: *mut CSiftFfiFrame, payload: Box<dyn core::any::Any + Send>) -> ! {
+unsafe fn pg_result_raise_panic(frame_ptr: *mut CSiftFfiFrame, text: String) -> ! {
+    kept::take();
     let mut eb = SiftErrBuf::zero();
-    // SAFETY: `eb` is initialized and writable; `sift_pg_raise_status` diverges.
-    let st = unsafe { crate::guard::report_panic(&raw mut eb, payload) };
-    unsafe { sift_pg_raise_status(frame_ptr.cast(), st, &raw const eb) };
+    eb.set(SiftStatus::ErrPanic, &text, "", "");
+    drop(text);
+    // SAFETY: `eb` is initialized and no value on this stack needs a drop.
+    unsafe { sift_pg_raise_status(frame_ptr.cast(), SiftStatus::ErrPanic, &raw const eb) };
 }
 
 #[inline(never)]
@@ -64,9 +69,16 @@ unsafe fn pg_result_raw(
         let outcome = std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| call(data)));
         sift_ffi_frame_pop(frame_ptr);
         match outcome {
-            Ok(Ok(())) => {}
+            Ok(Ok(())) => {
+                if let Some(text) = kept::take() {
+                    pg_result_raise_panic(frame_ptr, text);
+                }
+            }
             Ok(Err(e)) => pg_result_raise_err(frame_ptr, e),
-            Err(payload) => pg_result_raise_panic(frame_ptr, payload),
+            Err(payload) => {
+                drop(payload);
+                pg_result_raise_panic(frame_ptr, crate::guard::last_panic());
+            }
         }
     }
 }
@@ -87,9 +99,10 @@ where
         sift_ffi_frame_push(&mut frame, rel);
         let st = f(&mut eb);
         sift_ffi_frame_pop(&mut frame);
-        st
+        kept::settle(st, Some(&mut eb))
     };
     if st != SiftStatus::Ok {
+        kept::take();
         before_raise(st, &eb);
         // SAFETY: `f` has returned and dropped all Rust locals; `sift_pg_raise_status` diverges.
         unsafe { sift_pg_raise_status((&raw mut frame).cast(), st, &eb) };
@@ -180,6 +193,12 @@ pub unsafe fn pg_result_out<T, F: FnOnce(&mut T) -> Result<(), sift_host::SiftEr
     // SAFETY: the caller upholds the frame contract.
     unsafe { pg_result_raw(rel, (&raw mut ctx).cast(), invoke::<T, F>) };
     ctx.out
+}
+
+/// Raises the panic that a callback of this thread kept, if any. The caller holds no value that needs a drop.
+pub fn raise_kept() {
+    // SAFETY: the closure holds nothing, and the frame is popped before the raise.
+    unsafe { pg_result(ptr::null_mut(), || Ok(())) };
 }
 
 /// Backend operations without a relation to attach to a PostgreSQL error.

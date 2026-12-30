@@ -476,7 +476,7 @@ pub(super) unsafe extern "C" fn mark_summary_cb(
     summary_raw: *const crate::cube::abi::SiftScopeMetaC,
     arg: *mut c_void,
 ) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let summary = &*summary_raw;
             let inputs = {

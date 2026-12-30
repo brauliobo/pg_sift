@@ -197,7 +197,7 @@ unsafe extern "C" fn op_p2(vp: *mut c_void, t: c_int, pt: u32, w: *mut CSiftAren
     })
 }
 unsafe extern "C" fn op_fin(vp: *mut c_void) {
-    sift_pg_base::ffi_catch_or!((), unsafe {
+    sift_pg_base::ffi_catch_keep!((), unsafe {
         let p = vp.cast::<CSiftAggParScan>();
         let k = scan_kind_ptr(p);
         (*p).finishing = true;
@@ -226,7 +226,7 @@ unsafe extern "C" fn op_fin(vp: *mut c_void) {
     })
 }
 unsafe extern "C" fn op_ovf(vp: *mut c_void, l: *const c_void, nl: u32) {
-    sift_pg_base::ffi_catch_or!((), unsafe {
+    sift_pg_base::ffi_catch_keep!((), unsafe {
         let p = vp.cast::<CSiftAggParScan>();
         let k = scan_kind_ptr(p);
         if k.drains
@@ -547,7 +547,7 @@ unsafe extern "C" fn grp_fill(
     }
 }
 unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParGroupRow) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let p = arg.cast::<CSiftAggParScan>();
             let (sp, sh, row) = (&*(*p).spec, &(*p).sh, &*row);

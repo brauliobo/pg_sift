@@ -231,7 +231,7 @@ unsafe extern "C" fn walk_term_cb(
     len: c_int,
     info: *const SiftTermInfo,
 ) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
+    sift_pg_base::ffi_catch_keep!(false, {
         let mut eb = SiftErrBuf::default();
         unsafe {
             let w = &mut *arg.cast::<Walk>();

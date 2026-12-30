@@ -56,7 +56,7 @@ unsafe extern "C" fn freeze_swap_cb(
     _x: *mut c_void,
     arg: *mut c_void,
 ) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let fa = &*arg.cast::<CFreezeArg>();
             let nsegs = rd_at::<c_int>(d, 4).max(0) as usize;

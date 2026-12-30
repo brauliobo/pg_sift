@@ -324,9 +324,20 @@ pub(crate) unsafe extern "C" fn xact_entry(ev: c_int, _arg: *mut c_void) {
             | XACT_EVENT_PARALLEL_ABORT
     );
     let is_pre_end = matches!(ev, XACT_EVENT_PRE_COMMIT | XACT_EVENT_PRE_PREPARE);
+    if is_end {
+        sift_pg_base::kept::discard();
+    }
     crate::crt::dispatch::sift_rs_r3_dispatch_xact(ev, is_end, is_pre_end);
+    if is_end {
+        sift_pg_base::kept::discard();
+    } else {
+        sift_pg_base::pg::frame::raise_kept();
+    }
 }
 pub(crate) unsafe extern "C" fn subxact_entry(ev: c_int, sub: u32, parent: u32, _arg: *mut c_void) {
+    if ev == SUBXACT_EVENT_ABORT_SUB {
+        sift_pg_base::kept::discard();
+    }
     crate::crt::dispatch::sift_rs_r3_dispatch_subxact(ev, sub, parent);
 }
 pub(crate) unsafe extern "C" fn syscache_cb(_arg: usize, cacheid: c_int, hashval: u32) {

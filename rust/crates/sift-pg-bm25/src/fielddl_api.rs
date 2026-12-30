@@ -189,7 +189,7 @@ unsafe extern "C" fn legacy_term_cb(
     len: c_int,
     info: *const SiftTermInfo,
 ) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
+    sift_pg_base::ffi_catch_keep!(false, {
         unsafe {
             let lf = &*arg.cast::<LegacyFields>();
             let tbytes = opt_slice(term.cast::<u8>(), len.max(0) as usize);

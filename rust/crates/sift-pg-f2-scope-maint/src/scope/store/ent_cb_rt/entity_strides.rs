@@ -301,7 +301,7 @@ unsafe extern "C" fn ent_scan_ring(
     hi: i64,
     out: *mut c_void,
 ) -> u32 {
-    sift_pg_base::ffi_catch_or!(0, {
+    sift_pg_base::ffi_catch_keep!(0, {
         unsafe {
             let p_ptr = arg.cast::<CScopeParts>();
             let mut g = 0u32;
