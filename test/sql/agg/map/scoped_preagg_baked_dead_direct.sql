@@ -4,6 +4,9 @@
 
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 LOAD 'pg_sift';
+SET sift.async_maintenance = off;
+SET max_parallel_maintenance_workers = 0;
+SET max_parallel_workers_per_gather = 0;
 
 CREATE TABLE mem1 (
     entity_id int NOT NULL,

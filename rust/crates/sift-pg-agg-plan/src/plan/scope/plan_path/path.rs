@@ -104,15 +104,16 @@ pub fn path_ext(
             }
             108 => match c {
                 0 | 1 => {
-                    let cur = DETACHED_SKIP_PREAGG_OUT.with(Cell::get);
+                    let (cur, cost) = DETACHED_SKIP_PREAGG.with(Cell::get);
                     out[0] = if c == 0 { u64::from(a == cur) } else { cur };
                     out[1] = if a != 0 {
                         summary::normal_cost(a as usize as *mut sift_abi::PgNode)?
                     } else {
                         (-1.0f64).to_bits()
                     };
+                    out[2] = cost.to_bits();
                 }
-                2 => DETACHED_SKIP_PREAGG_OUT.with(|cell| cell.set(a)),
+                2 => DETACHED_SKIP_PREAGG.with(|cell| cell.set((a, f64::from_bits(b)))),
                 3 => {
                     out[0] = summary::scope_out_float_sum_has_nan(
                         a as usize as *mut sift_abi::PgNode,

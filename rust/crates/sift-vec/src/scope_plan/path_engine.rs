@@ -309,13 +309,17 @@ pub(crate) fn run_scope_sift_fallback<H: ScopeHost>(
 }
 
 /// Matches `sift_agg_scope_out_has_summary_path`.
-pub fn run_out_has_summary_path<H: ScopeHost>(h: &H, out_rel: u64) -> Result<bool, H::Error> {
+pub fn run_out_has_summary_path<H: ScopeHost>(
+    h: &H,
+    out_rel: u64,
+    max_total: f64,
+) -> Result<bool, H::Error> {
     if out_rel == 0 {
         return Ok(false);
     }
     let st = h.ext0(PA_DETACH_STATE, out_rel, 0, 0)?;
     if st[0] != 0 {
-        return Ok(true);
+        return Ok(f64::from_bits(st[2]) < max_total);
     }
     let normal = f64::from_bits(st[1]);
     let plist = h.ext1(PA_PATH_INFO, out_rel)?;
@@ -323,7 +327,7 @@ pub fn run_out_has_summary_path<H: ScopeHost>(h: &H, out_rel: u64) -> Result<boo
         let info = h.ext0(PA_PATH_INFO, path, 0, 1)?;
         let is_scope_cp = (info[0] & 1) != 0;
         let total = f64::from_bits(info[2]);
-        if !is_scope_cp || (normal >= 0.0 && total >= normal) {
+        if !is_scope_cp || total >= max_total || (normal >= 0.0 && total >= normal) {
             continue;
         }
         let is_scan = h.ext1(PA_UNPACK_IS_SCAN, path)?;
@@ -335,13 +339,16 @@ pub fn run_out_has_summary_path<H: ScopeHost>(h: &H, out_rel: u64) -> Result<boo
 }
 
 /// Matches `sift_agg_scope_detach_summary_paths`.
-pub fn run_detach_summary_paths<H: ScopeHost>(h: &H, out_rel: u64) -> Result<(u64, u64), H::Error> {
+pub fn run_detach_summary_paths<H: ScopeHost>(
+    h: &H,
+    out_rel: u64,
+) -> Result<(u64, (u64, f64)), H::Error> {
     let st = h.ext0(PA_DETACH_STATE, out_rel, 0, 1)?;
-    let prev_skip = st[0];
+    let prev_skip = (st[0], f64::from_bits(st[2]));
     let normal = f64::from_bits(st[1]);
     let plist = h.ext1(PA_PATH_INFO, out_rel)?;
     let mut to_detach = Vec::new();
-    let mut skip_preagg = false;
+    let mut best_skip_cost = f64::INFINITY;
     for path in h.slist_items(plist)? {
         let info = h.ext0(PA_PATH_INFO, path, 0, 1)?;
         if (info[0] & 1) == 0 {
@@ -352,7 +359,7 @@ pub fn run_detach_summary_paths<H: ScopeHost>(h: &H, out_rel: u64) -> Result<(u6
         // r[0] == 1 means valid non-scan summary path; r[1] == 1 means eligible for skip_preagg
         if r[0] == 1 {
             if r[1] != 0 && (normal < 0.0 || total < normal) {
-                skip_preagg = true;
+                best_skip_cost = best_skip_cost.min(total);
             }
             to_detach.push(path);
         }
@@ -362,7 +369,16 @@ pub fn run_detach_summary_paths<H: ScopeHost>(h: &H, out_rel: u64) -> Result<(u6
         let _ = h.ext0(PA_PATH_INFO, out_rel, path, 2)?;
         detached = h.slist_append(detached, path)?;
     }
-    let _ = h.ext0(PA_DETACH_STATE, if skip_preagg { out_rel } else { 0 }, 0, 2)?;
+    let _ = h.ext0(
+        PA_DETACH_STATE,
+        if best_skip_cost.is_finite() {
+            out_rel
+        } else {
+            0
+        },
+        best_skip_cost.to_bits(),
+        2,
+    )?;
     Ok((detached, prev_skip))
 }
 
@@ -372,10 +388,10 @@ pub fn run_reattach_summary_paths<H: ScopeHost>(
     root: u64,
     out_rel: u64,
     detached: u64,
-    prev_skip: u64,
+    prev_skip: (u64, f64),
 ) -> Result<(), H::Error> {
     let nan_float_sum = detached != 0 && h.ext_u64(PA_DETACH_STATE, root, out_rel, 3)? != 0;
-    let _ = h.ext0(PA_DETACH_STATE, prev_skip, 0, 2)?;
+    let _ = h.ext0(PA_DETACH_STATE, prev_skip.0, prev_skip.1.to_bits(), 2)?;
     for cp in h.slist_items(detached)? {
         let fb_info = h.ext0(PA_PATH_INFO, cp, 0, 5)?;
         let old_fb = fb_info[0];
