@@ -90,6 +90,14 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_detect(
         if (*cols.add(cfg.member_leaf as usize)).store != SIFT_COLS_INT {
             return 0;
         }
+        let list_meas = if !cfg.list_meas.is_null() {
+            let lm = &*cfg
+                .list_meas
+                .cast::<crate::scope::store::list::meas_exec::CSiftScopeListMeasures>();
+            if lm.n > 0 { Some(lm) } else { None }
+        } else {
+            None
+        };
         let mut ng = 0u16;
         for p in 0..st.ncols {
             if usize::from(ng) >= SIFT_SLC_MAX_GROUPS {
@@ -101,6 +109,12 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_detect(
                 || !sift_f2b_hook_cfg_kept(st_ptr, cfg.spec, p)
             {
                 continue;
+            }
+            if let Some(lm) = list_meas {
+                let n = usize::from(lm.n).min(lm.entry.len());
+                if !(0..n).any(|li| lm.entry[li].parent_leaf == p as u16) {
+                    continue;
+                }
             }
             let has_mk = (0..st.ncols).any(|k| {
                 let kd = &*cols.add(k as usize);
@@ -368,8 +382,10 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
         if ng == 0 {
             return Ok(());
         }
+        let cfg_init = &*scan.cfg.cast::<CScopeCfgFull>();
         let parent_cx = sift_host_current_mcxt();
         let lookup = SlcLookupState::try_open(
+            cfg_init.owner.cast(),
             scan.rel,
             scan.store,
             scan.snap,
@@ -384,7 +400,6 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
             },
             ng,
         );
-        let cfg_init = &*scan.cfg.cast::<CScopeCfgFull>();
         let has_list_meas = !cfg_init.list_meas.is_null()
             && (*cfg_init
                 .list_meas

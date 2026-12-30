@@ -1,9 +1,14 @@
+use crate::f2::preagg::api::abi::{CColSchema, CListLookupSource};
 use crate::f2::preagg::common::ACCESS_SHARE_LOCK;
 use crate::f2::preagg::lookup::cache::{sift_derived_cache_close, sift_derived_cache_entity};
 use crate::f2::preagg::pdl::lookup::sift_derived_cache_open;
-use crate::f2::preagg::pdl::lookup_ddl::{sift_list_lookup_option, sift_list_lookup_source};
+use crate::f2::preagg::pdl::lookup_ddl::{
+    sift_list_lookup_option, sift_list_lookup_parse, sift_list_lookup_source,
+};
 use crate::f2::preagg::pdl::lookup_probe::sift_derived_cache_probe;
 use crate::preagg::lookup::orch::CDerivedListCache;
+use crate::preagg::pdl::abi::CPdlDerivedOptions;
+use sift_pg_sys::pg_relation_options;
 use crate::scope::store::cfg::structs::{
     CF2Store, CGranuleView, sift_pg_granule_ints, sift_pg_granule_strs, sift_pg_slot_phys_direct,
 };
@@ -13,12 +18,43 @@ use crate::scope::store::list::cube::{
 use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::structs::CScopeParts;
 use crate::shared::{CDerivedLookupEntry, CDerivedLookupKey, DerivedStrHdr};
-use core::ffi::c_char;
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 
 pub(crate) const SLC_GRP_LIST_LOOKUP: u8 = 2;
+
+/// Exact C ABI mirror of `ScopeReloptions` in `postgres/buf/scope/options.c`.
+#[repr(C)]
+struct CScopeReloptions {
+    common: CPdlDerivedOptions,
+    pairs: c_int,
+    dims: c_int,
+    measures: c_int,
+    topk: c_int,
+    ring_cols: c_int,
+    list_lookup: c_int,
+}
+const _: () = assert!(core::mem::offset_of!(CScopeReloptions, list_lookup) == 68);
+
+unsafe fn scope_list_lookup_opt(
+    scope_rel: *mut sift_abi::HostRel,
+    base_rel: *mut sift_abi::HostRel,
+) -> *const c_char {
+    if scope_rel.is_null() || scope_rel == base_rel {
+        return ptr::null();
+    }
+    let opts = unsafe { pg_relation_options(scope_rel.cast()) }.cast::<CScopeReloptions>();
+    if opts.is_null() {
+        return ptr::null();
+    }
+    let off = unsafe { (*opts).list_lookup };
+    if off <= 0 {
+        return ptr::null();
+    }
+    unsafe { opts.cast::<c_char>().add(off as usize) }
+}
 
 pub(crate) struct SlcLookupState {
     cache: *mut sift_abi::HostLookupCache,
@@ -30,10 +66,12 @@ pub(crate) struct SlcLookupState {
 }
 
 impl SlcLookupState {
-    /// If the base `sift_col` index declares `list_lookup` on one of the
-    /// detected list-cube groups, open a lookup cache and append a mapped
-    /// group (`complete = 1 | SLC_GRP_LIST_LOOKUP`) to `groups`.
+    /// If the `sift_scope` index (or, as fallback, the base `sift_col` index)
+    /// declares `list_lookup` on one of the detected list-cube groups, open a
+    /// lookup cache and append a mapped group (`complete = 1 | SLC_GRP_LIST_LOOKUP`)
+    /// to `groups`.
     pub(crate) unsafe fn try_open(
+        scope_rel: *mut sift_abi::HostRel,
         base_rel: *mut sift_abi::HostRel,
         store: *const sift_pg_table::types::CSiftF2Store,
         snap: *mut sift_abi::HostSnap,
@@ -45,16 +83,32 @@ impl SlcLookupState {
             if base_rel.is_null()
                 || store.is_null()
                 || usize::from(*ng) >= SIFT_SLC_MAX_GROUPS
-                || sift_list_lookup_option(base_rel).is_null()
             {
                 return None;
             }
             let st = &*store.cast::<CF2Store>();
-            let source = sift_list_lookup_source(base_rel);
+            let scope_opt = scope_list_lookup_opt(scope_rel, base_rel);
+            let from_scope = !scope_opt.is_null();
+            let source = if from_scope {
+                let decl = sift_list_lookup_parse(scope_opt, ptr::null());
+                if decl.is_null() {
+                    return None;
+                }
+                CListLookupSource {
+                    index: scope_rel,
+                    base: base_rel.cast(),
+                    schema: st.schema.cast::<CColSchema>(),
+                    decl: decl.cast(),
+                }
+            } else if !sift_list_lookup_option(base_rel).is_null() {
+                sift_list_lookup_source(base_rel)
+            } else {
+                return None;
+            };
             if source.decl.is_null() {
                 return None;
             }
-            let cache = sift_derived_cache_open(
+            let mut cache = sift_derived_cache_open(
                 &source,
                 st.ncols,
                 ptr::null(),
@@ -62,6 +116,19 @@ impl SlcLookupState {
                 cx,
                 ptr::null_mut(),
             );
+            if cache.is_null() && from_scope {
+                // Enable and bind lookup journals on first build when list_lookup
+                // is declared directly on sift_scope (bypassing base sift_col DDL).
+                crate::preagg::pdl::lookup::sift_list_lookup_ddl(&source);
+                cache = sift_derived_cache_open(
+                    &source,
+                    st.ncols,
+                    ptr::null(),
+                    snap,
+                    cx,
+                    ptr::null_mut(),
+                );
+            }
             if cache.is_null() {
                 return None;
             }

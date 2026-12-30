@@ -21,7 +21,6 @@ pub const SIFT_SLC_FLAG_PER_FACT: u32 = 1 << 1;
 pub(crate) const SIFT_SLPF_MAGIC: u32 = 0x534C_5046; // "SLPF"
 pub(crate) const SIFT_SLPF_VER: u16 = 1;
 pub const SIFT_SLC_PF_BINS: usize = 5;
-pub(crate) const SIFT_SLC_MAX_PF_CELLS: usize = 8_388_608;
 const SLPF_HDR_SIZE: usize = 16;
 const SLPF_GROUP_SIZE: usize = 40;
 
@@ -119,7 +118,7 @@ impl SiftScopeListCubePfCell {
         }
     }
 
-    fn decode(bytes: &[u8], off: &mut usize) -> Result<Self, SiftError> {
+    pub(crate) fn decode(bytes: &[u8], off: &mut usize) -> Result<Self, SiftError> {
         const FIXED: usize = 4 + 4 + 12 + 8 + 16 + 16 + 16 + 16 + 80 + 4;
         if bytes.len().saturating_sub(*off) < FIXED {
             return Err(SiftError::corrupt_data("truncated SiftScopeListCubePfCell"));
@@ -175,30 +174,130 @@ pub struct SiftScopeListCubePfKey {
 }
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
-struct SlcPfCellKey {
-    scope_key: i64,
-    group_idx: u8,
-    str_mask: u8,
-    day: i32,
-    str_id: [i32; SIFT_SLC_MAX_STR],
+pub(crate) struct SlcPfCellKey {
+    pub(crate) scope_key: i64,
+    pub(crate) group_idx: u8,
+    pub(crate) str_mask: u8,
+    pub(crate) day: i32,
+    pub(crate) str_id: [i32; SIFT_SLC_MAX_STR],
 }
 
 #[derive(Clone, Debug, Default)]
-struct SlcPfCellAcc {
-    fact_count: u64,
-    val_fact_count: [u64; SIFT_SLC_MAX_VAL],
-    val_fact_sum: [f64; SIFT_SLC_MAX_VAL],
-    val_fact_comp: [f64; SIFT_SLC_MAX_VAL],
-    val_fact_min: [f64; SIFT_SLC_MAX_VAL],
-    val_fact_max: [f64; SIFT_SLC_MAX_VAL],
-    val_fact_bins: [[u64; SIFT_SLC_PF_BINS]; SIFT_SLC_MAX_VAL],
-    members: HashSet<i64>,
+pub(crate) struct SlcPfCellAcc {
+    pub(crate) fact_count: u64,
+    pub(crate) val_fact_count: [u64; SIFT_SLC_MAX_VAL],
+    pub(crate) val_fact_sum: [f64; SIFT_SLC_MAX_VAL],
+    pub(crate) val_fact_comp: [f64; SIFT_SLC_MAX_VAL],
+    pub(crate) val_fact_min: [f64; SIFT_SLC_MAX_VAL],
+    pub(crate) val_fact_max: [f64; SIFT_SLC_MAX_VAL],
+    pub(crate) val_fact_bins: [[u64; SIFT_SLC_PF_BINS]; SIFT_SLC_MAX_VAL],
+    pub(crate) members: HashSet<i64>,
+}
+
+pub(crate) fn fold_pf_cell(
+    acc: &mut SlcPfCellAcc,
+    nval: usize,
+    src_members: &[i64],
+    c: &SiftScopeListCubePfCell,
+) {
+    let nval_c = nval.min(SIFT_SLC_MAX_VAL);
+    acc.fact_count += c.fact_count;
+    for &ord in &c.member_ords {
+        if let Some(&mid) = src_members.get(ord as usize) {
+            acc.members.insert(mid);
+        }
+    }
+    for v in 0..nval_c {
+        fold_val_sample(
+            &mut acc.val_fact_count[v],
+            &mut acc.val_fact_sum[v],
+            &mut acc.val_fact_comp[v],
+            &mut acc.val_fact_min[v],
+            &mut acc.val_fact_max[v],
+            c.val_fact_count[v],
+            c.val_fact_sum[v],
+            c.val_fact_min[v],
+            c.val_fact_max[v],
+        );
+        for b in 0..SIFT_SLC_PF_BINS {
+            acc.val_fact_bins[v][b] += c.val_fact_bins[v][b];
+        }
+    }
+}
+
+pub(crate) fn encode_pf_key_cells(entries: &[(SlcPfCellKey, SlcPfCellAcc)], raw: &mut Vec<u8>) {
+    let mut mem_set: HashSet<i64> = HashSet::new();
+    for (_, acc) in entries {
+        for &m in &acc.members {
+            mem_set.insert(m);
+        }
+    }
+    let mut members: Vec<i64> = mem_set.into_iter().collect();
+    members.sort_unstable();
+    let mem_idx: HashMap<i64, u32> = members
+        .iter()
+        .enumerate()
+        .map(|(idx, &m)| (m, idx as u32))
+        .collect();
+
+    raw.extend_from_slice(&(members.len() as u32).to_le_bytes());
+    for &m in &members {
+        raw.extend_from_slice(&m.to_le_bytes());
+    }
+    for (k, acc) in entries {
+        let mut val_fact_sum = [0.0f64; SIFT_SLC_MAX_VAL];
+        for (v, slot) in val_fact_sum.iter_mut().enumerate().take(SIFT_SLC_MAX_VAL) {
+            *slot = acc.val_fact_sum[v] + acc.val_fact_comp[v];
+        }
+        let mut member_ords: Vec<u32> = acc
+            .members
+            .iter()
+            .filter_map(|m| mem_idx.get(m).copied())
+            .collect();
+        member_ords.sort_unstable();
+        let cell = SiftScopeListCubePfCell {
+            group_idx: k.group_idx,
+            str_mask: k.str_mask,
+            day: k.day,
+            str_id: k.str_id,
+            fact_count: acc.fact_count,
+            val_fact_count: acc.val_fact_count,
+            val_fact_sum,
+            val_fact_min: acc.val_fact_min,
+            val_fact_max: acc.val_fact_max,
+            val_fact_bins: acc.val_fact_bins,
+            member_ords,
+        };
+        cell.encode(raw);
+    }
+}
+
+pub(crate) fn write_pf_trailer(
+    groups: &[SiftScopeListCubePfGroup],
+    kdir: &[SiftScopeListCubeKeyEntry],
+    payload: &[u8],
+    out: &mut Vec<u8>,
+) {
+    let pf_off = out.len() as u64;
+    out.extend_from_slice(&SIFT_SLPF_MAGIC.to_le_bytes());
+    out.extend_from_slice(&SIFT_SLPF_VER.to_le_bytes());
+    out.extend_from_slice(&(groups.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(kdir.len() as u32).to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    for g in groups {
+        g.encode(out);
+    }
+    for ke in kdir {
+        ke.encode(out);
+    }
+    out.extend_from_slice(payload);
+    out.extend_from_slice(&pf_off.to_le_bytes());
 }
 
 #[derive(Debug)]
 pub(crate) struct PfBuilder {
     pub(crate) groups: Vec<SiftScopeListCubePfGroup>,
-    cells: HashMap<SlcPfCellKey, SlcPfCellAcc>,
+    pub(crate) cells: HashMap<SlcPfCellKey, SlcPfCellAcc>,
     pub(crate) active: bool,
 }
 
@@ -288,9 +387,6 @@ impl PfBuilder {
                     day,
                     str_id: msid,
                 };
-                if !self.cells.contains_key(&key) && self.cells.len() >= SIFT_SLC_MAX_PF_CELLS {
-                    return false;
-                }
                 let acc = self.cells.entry(key).or_default();
                 acc.fact_count += 1;
                 acc.members.insert(member_id);
@@ -323,74 +419,30 @@ impl PfBuilder {
         true
     }
 
-    pub(crate) fn merge_cell(
-        &mut self,
-        group_idx: u8,
-        nval: usize,
-        scope_key: i64,
-        str_id: [i32; SIFT_SLC_MAX_STR],
-        src_members: &[i64],
-        c: &SiftScopeListCubePfCell,
-    ) -> bool {
-        self.active = true;
-        let key = SlcPfCellKey {
-            scope_key,
-            group_idx,
-            str_mask: c.str_mask,
-            day: c.day,
-            str_id,
-        };
-        if !self.cells.contains_key(&key) && self.cells.len() >= SIFT_SLC_MAX_PF_CELLS {
-            return false;
-        }
-        let nval_c = nval.min(SIFT_SLC_MAX_VAL);
-        let acc = self.cells.entry(key).or_default();
-        acc.fact_count += c.fact_count;
-        for &ord in &c.member_ords {
-            if let Some(&mid) = src_members.get(ord as usize) {
-                acc.members.insert(mid);
-            }
-        }
-        for v in 0..nval_c {
-            fold_val_sample(
-                &mut acc.val_fact_count[v],
-                &mut acc.val_fact_sum[v],
-                &mut acc.val_fact_comp[v],
-                &mut acc.val_fact_min[v],
-                &mut acc.val_fact_max[v],
-                c.val_fact_count[v],
-                c.val_fact_sum[v],
-                c.val_fact_min[v],
-                c.val_fact_max[v],
-            );
-            for b in 0..SIFT_SLC_PF_BINS {
-                acc.val_fact_bins[v][b] += c.val_fact_bins[v][b];
-            }
-        }
-        true
-    }
-
     pub(crate) fn encode_trailer(
         self,
         kept_groups: &[bool],
+        group_smap: &[Vec<i32>],
         host: Option<&dyn Host>,
         out: &mut Vec<u8>,
     ) -> Result<(), SiftError> {
-        let pf_off = out.len() as u64;
         let mut kept: Vec<(SlcPfCellKey, SlcPfCellAcc)> = self
             .cells
             .into_iter()
-            .filter(|(k, _)| {
-                kept_groups
-                    .get(usize::from(k.group_idx))
-                    .copied()
-                    .unwrap_or(false)
+            .filter_map(|(mut k, acc)| {
+                let gi = usize::from(k.group_idx);
+                if !kept_groups.get(gi).copied().unwrap_or(false) {
+                    return None;
+                }
+                k.str_id = crate::list_cube::remap_str_ids(&k.str_id, &group_smap[gi])?;
+                Some((k, acc))
             })
             .collect();
         sift_host::sort::sort_by_key(&mut kept[..], |a| a.0);
 
         let mut kdir = Vec::new();
         let mut payload = Vec::new();
+        let mut raw = Vec::new();
         let mut i = 0usize;
         while i < kept.len() {
             let sk = kept[i].0.scope_key;
@@ -398,52 +450,8 @@ impl PfBuilder {
             while j < kept.len() && kept[j].0.scope_key == sk {
                 j += 1;
             }
-            // Collect sorted unique member_ids for this scope_key.
-            let mut mem_set: HashSet<i64> = HashSet::new();
-            for (_, acc) in &kept[i..j] {
-                for &m in &acc.members {
-                    mem_set.insert(m);
-                }
-            }
-            let mut members: Vec<i64> = mem_set.into_iter().collect();
-            members.sort_unstable();
-            let mem_idx: HashMap<i64, u32> = members
-                .iter()
-                .enumerate()
-                .map(|(idx, &m)| (m, idx as u32))
-                .collect();
-
-            let mut raw = Vec::new();
-            raw.extend_from_slice(&(members.len() as u32).to_le_bytes());
-            for &m in &members {
-                raw.extend_from_slice(&m.to_le_bytes());
-            }
-            for (k, acc) in &kept[i..j] {
-                let mut val_fact_sum = [0.0f64; SIFT_SLC_MAX_VAL];
-                for (v, slot) in val_fact_sum.iter_mut().enumerate().take(SIFT_SLC_MAX_VAL) {
-                    *slot = acc.val_fact_sum[v] + acc.val_fact_comp[v];
-                }
-                let mut member_ords: Vec<u32> = acc
-                    .members
-                    .iter()
-                    .filter_map(|m| mem_idx.get(m).copied())
-                    .collect();
-                member_ords.sort_unstable();
-                let cell = SiftScopeListCubePfCell {
-                    group_idx: k.group_idx,
-                    str_mask: k.str_mask,
-                    day: k.day,
-                    str_id: k.str_id,
-                    fact_count: acc.fact_count,
-                    val_fact_count: acc.val_fact_count,
-                    val_fact_sum,
-                    val_fact_min: acc.val_fact_min,
-                    val_fact_max: acc.val_fact_max,
-                    val_fact_bins: acc.val_fact_bins,
-                    member_ords,
-                };
-                cell.encode(&mut raw);
-            }
+            raw.clear();
+            encode_pf_key_cells(&kept[i..j], &mut raw);
             kdir.push(append_key_payload(
                 &raw,
                 sk,
@@ -453,21 +461,7 @@ impl PfBuilder {
             ));
             i = j;
         }
-
-        // Write SLPF header (16 B) + groups + key dir + payload + trailing pf_off (8 B).
-        out.extend_from_slice(&SIFT_SLPF_MAGIC.to_le_bytes());
-        out.extend_from_slice(&SIFT_SLPF_VER.to_le_bytes());
-        out.extend_from_slice(&(self.groups.len() as u16).to_le_bytes());
-        out.extend_from_slice(&(kdir.len() as u32).to_le_bytes());
-        out.extend_from_slice(&0u32.to_le_bytes());
-        for g in &self.groups {
-            g.encode(out);
-        }
-        for ke in &kdir {
-            ke.encode(out);
-        }
-        out.extend_from_slice(&payload);
-        out.extend_from_slice(&pf_off.to_le_bytes());
+        write_pf_trailer(&self.groups, &kdir, &payload, out);
         Ok(())
     }
 }

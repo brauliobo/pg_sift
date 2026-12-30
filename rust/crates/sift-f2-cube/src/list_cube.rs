@@ -13,10 +13,12 @@ use std::collections::HashMap;
 use sift_host::{Host, SiftError};
 
 use crate::le;
+pub use crate::list_cube_merge::merge_list_cubes;
 use crate::list_cube_pf::{
     PfBuilder, PfReader, SIFT_SLC_FLAG_DAY_BUCKET, SIFT_SLC_FLAG_PER_FACT, SIFT_SLC_VER_V2,
-    SiftScopeListCubePfGroup, SiftScopeListCubePfKey,
+    SiftScopeListCubePfGroup, SiftScopeListCubePfKey, write_pf_trailer,
 };
+use crate::list_cube_spill::SlcSpillState;
 use crate::lz4;
 
 pub(crate) const SIFT_SLC_MAGIC: u32 = 0x534C_4331; // "SLC1"
@@ -25,8 +27,7 @@ pub(crate) const SIFT_SLC_MAX_GROUPS: usize = 4;
 pub(crate) const SIFT_SLC_MAX_STR: usize = 3;
 pub(crate) const SIFT_SLC_MAX_VAL: usize = 2;
 pub(crate) const SIFT_SLC_MAX_STRINGS: usize = 65_536;
-pub(crate) const SIFT_SLC_MAX_CELLS: usize = 262_144;
-pub(crate) const SIFT_SLC_MAX_CELLS_V2: usize = 8_388_608;
+pub(crate) const SIFT_SLC_DEFAULT_SPILL_CELLS: usize = 262_144;
 pub(crate) const SIFT_SLC_KEY_LZ4: u32 = 1;
 
 pub const SLC_HDR_SIZE: usize = 64;
@@ -160,11 +161,11 @@ sift_f2_wire::impl_seq_wire_codec!(vec_encode SiftScopeListCubeCell, SLC_CELL_SI
 // ---------------------------------------------------------------------------
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
-struct SlcCellKey {
-    scope_key: i64,
-    group_idx: u8,
-    month: i32,
-    str_id: [i32; SIFT_SLC_MAX_STR],
+pub(crate) struct SlcCellKey {
+    pub(crate) scope_key: i64,
+    pub(crate) group_idx: u8,
+    pub(crate) month: i32,
+    pub(crate) str_id: [i32; SIFT_SLC_MAX_STR],
 }
 
 #[inline]
@@ -183,13 +184,111 @@ fn add_single_val(entry: &mut SlcCellAcc, v: usize, val: f64) {
 }
 
 #[derive(Clone, Debug, Default)]
-struct SlcCellAcc {
-    elem_count: u64,
-    val_count: [u64; SIFT_SLC_MAX_VAL],
-    val_sum: [f64; SIFT_SLC_MAX_VAL],
-    val_comp: [f64; SIFT_SLC_MAX_VAL],
-    val_min: [f64; SIFT_SLC_MAX_VAL],
-    val_max: [f64; SIFT_SLC_MAX_VAL],
+pub(crate) struct SlcCellAcc {
+    pub(crate) elem_count: u64,
+    pub(crate) val_count: [u64; SIFT_SLC_MAX_VAL],
+    pub(crate) val_sum: [f64; SIFT_SLC_MAX_VAL],
+    pub(crate) val_comp: [f64; SIFT_SLC_MAX_VAL],
+    pub(crate) val_min: [f64; SIFT_SLC_MAX_VAL],
+    pub(crate) val_max: [f64; SIFT_SLC_MAX_VAL],
+}
+
+pub(crate) fn fold_slc_cell(entry: &mut SlcCellAcc, nval: usize, c: &SiftScopeListCubeCell) {
+    entry.elem_count += c.elem_count;
+    for v in 0..nval.min(SIFT_SLC_MAX_VAL) {
+        fold_val_sample(
+            &mut entry.val_count[v],
+            &mut entry.val_sum[v],
+            &mut entry.val_comp[v],
+            &mut entry.val_min[v],
+            &mut entry.val_max[v],
+            c.val_count[v],
+            c.val_sum[v],
+            c.val_min[v],
+            c.val_max[v],
+        );
+    }
+}
+
+pub(crate) fn encode_slc_key_cells(entries: &[(SlcCellKey, SlcCellAcc)], raw: &mut Vec<u8>) {
+    raw.reserve(entries.len() * SLC_CELL_SIZE);
+    for (k, acc) in entries {
+        let mut val_sum = [0.0f64; SIFT_SLC_MAX_VAL];
+        for (v, slot) in val_sum.iter_mut().enumerate().take(SIFT_SLC_MAX_VAL) {
+            *slot = acc.val_sum[v] + acc.val_comp[v];
+        }
+        let cell = SiftScopeListCubeCell {
+            group_idx: k.group_idx,
+            month: k.month,
+            str_id: k.str_id,
+            elem_count: acc.elem_count,
+            val_count: acc.val_count,
+            val_sum,
+            val_min: acc.val_min,
+            val_max: acc.val_max,
+        };
+        cell.encode(raw);
+    }
+}
+
+pub(crate) fn assemble_slc_section(
+    groups: &[SiftScopeListCubeGroup],
+    strings: &[Vec<u8>],
+    kdir: &[SiftScopeListCubeKeyEntry],
+    payload: &[u8],
+    day_bucketed: bool,
+    pf_active: bool,
+) -> Vec<u8> {
+    let mut dict_offs = Vec::with_capacity(strings.len() + 1);
+    let mut dict_bytes = 0u64;
+    for s in strings {
+        dict_offs.push(dict_bytes as u32);
+        dict_bytes += s.len() as u64;
+    }
+    dict_offs.push(dict_bytes as u32);
+
+    let groups_off = SLC_HDR_SIZE as u64;
+    let dict_off = groups_off + (groups.len() * SLC_GROUP_SIZE) as u64;
+    let key_dir_off = dict_off + (dict_offs.len() * 4) as u64 + dict_bytes;
+    let payload_off = key_dir_off + (kdir.len() * SLC_KEY_ENTRY_SIZE) as u64;
+
+    let is_v2 = day_bucketed || pf_active;
+    let mut hdr_flags = 0u32;
+    if day_bucketed {
+        hdr_flags |= SIFT_SLC_FLAG_DAY_BUCKET;
+    }
+    if pf_active {
+        hdr_flags |= SIFT_SLC_FLAG_PER_FACT;
+    }
+    let hdr = SiftScopeListCubeHdr {
+        magic: SIFT_SLC_MAGIC,
+        version: if is_v2 { SIFT_SLC_VER_V2 } else { SIFT_SLC_VER },
+        ngroups: groups.len() as u16,
+        nkeys: kdir.len() as u32,
+        nstrings: strings.len() as u32,
+        flags: hdr_flags,
+        groups_off,
+        dict_off,
+        dict_bytes,
+        key_dir_off,
+        payload_off,
+    };
+    let mut out = Vec::with_capacity(payload_off as usize + payload.len());
+    hdr.encode(&mut out);
+    for g in groups {
+        g.encode(&mut out);
+    }
+    for o in &dict_offs {
+        out.extend_from_slice(&o.to_le_bytes());
+    }
+    for s in strings {
+        out.extend_from_slice(s);
+    }
+    for ke in kdir {
+        ke.encode(&mut out);
+    }
+    out.extend_from_slice(payload);
+    out
 }
 
 #[inline]
@@ -319,32 +418,61 @@ pub(crate) fn remap_str_ids(
     Some(mapped)
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct SlcDict {
+    pub(crate) strings: Vec<Vec<u8>>,
+    str_map: HashMap<Vec<u8>, i32>,
+}
+
+impl SlcDict {
+    pub(crate) fn intern(&mut self, s: &[u8], limit: usize) -> Option<i32> {
+        if let Some(&id) = self.str_map.get(s) {
+            return Some(id);
+        }
+        if self.strings.len() >= limit {
+            return None;
+        }
+        let id = self.strings.len() as i32;
+        let owned = s.to_vec();
+        self.strings.push(owned.clone());
+        self.str_map.insert(owned, id);
+        Some(id)
+    }
+}
+
 /// Builder for `SEC_SCOPE_LIST_CUBE` (`SLC1` v1/v2).
 #[derive(Debug)]
 pub struct ListCubeBuilder {
     groups: Vec<SiftScopeListCubeGroup>,
-    strings: Vec<Vec<u8>>,
-    str_map: HashMap<Vec<u8>, i32>,
+    group_dicts: Vec<SlcDict>,
     cells: HashMap<SlcCellKey, SlcCellAcc>,
     day_bucketed: bool,
     pf: PfBuilder,
+    spill_cells: usize,
+    spill: Option<SlcSpillState>,
 }
 
 impl ListCubeBuilder {
     pub fn new(groups: &[SiftScopeListCubeGroup]) -> Self {
         let take = groups.len().min(SIFT_SLC_MAX_GROUPS);
+        let group_dicts = (0..take).map(|_| SlcDict::default()).collect();
         Self {
             groups: groups[..take].to_vec(),
-            strings: Vec::new(),
-            str_map: HashMap::new(),
+            group_dicts,
             cells: HashMap::new(),
             day_bucketed: false,
             pf: PfBuilder::new(take),
+            spill_cells: SIFT_SLC_DEFAULT_SPILL_CELLS,
+            spill: None,
         }
     }
 
     pub fn set_day_bucketed(&mut self, yes: bool) {
         self.day_bucketed = yes;
+    }
+
+    pub fn set_spill_cells(&mut self, max_cells: usize) {
+        self.spill_cells = max_cells.max(1);
     }
 
     pub fn set_group_bins(&mut self, group_idx: u8, val_idx: usize, cuts: [f64; 2]) {
@@ -355,6 +483,79 @@ impl ListCubeBuilder {
         if let Some(g) = self.groups.get_mut(usize::from(group_idx)) {
             g.invalidate();
         }
+    }
+
+    fn invalidate_all(&mut self) {
+        for g in &mut self.groups {
+            g.invalidate();
+        }
+    }
+
+    fn maybe_spill_slc(&mut self) {
+        if self.cells.len() < self.spill_cells {
+            return;
+        }
+        if self.spill.is_none() {
+            match SlcSpillState::create() {
+                Ok(sp) => self.spill = Some(sp),
+                Err(_) => {
+                    self.invalidate_all();
+                    self.cells.clear();
+                    return;
+                }
+            }
+        }
+        if let Some(ref mut sp) = self.spill
+            && sp.write_slc_run(&mut self.cells, &self.groups).is_err()
+        {
+            self.invalidate_all();
+            self.cells.clear();
+        }
+    }
+
+    fn maybe_spill_pf(&mut self) {
+        if self.pf.cells.len() < self.spill_cells {
+            return;
+        }
+        if self.spill.is_none() {
+            match SlcSpillState::create() {
+                Ok(sp) => self.spill = Some(sp),
+                Err(_) => {
+                    self.invalidate_all();
+                    self.pf.cells.clear();
+                    return;
+                }
+            }
+        }
+        if let Some(ref mut sp) = self.spill
+            && sp.write_pf_run(&mut self.pf.cells, &self.groups).is_err()
+        {
+            self.invalidate_all();
+            self.pf.cells.clear();
+        }
+    }
+
+    fn intern_str_tuple(
+        &mut self,
+        g_idx: usize,
+        nstr: usize,
+        strs: &[Option<&[u8]>],
+    ) -> Option<[i32; SIFT_SLC_MAX_STR]> {
+        let mut str_id = [-1i32; SIFT_SLC_MAX_STR];
+        for (i, slot) in str_id.iter_mut().enumerate().take(SIFT_SLC_MAX_STR) {
+            if i < nstr
+                && let Some(Some(s)) = strs.get(i)
+            {
+                match self.group_dicts[g_idx].intern(s, SIFT_SLC_MAX_STRINGS) {
+                    Some(id) => *slot = id,
+                    None => {
+                        self.groups[g_idx].invalidate();
+                        return None;
+                    }
+                }
+            }
+        }
+        Some(str_id)
     }
 
     pub fn add_fact(
@@ -373,36 +574,16 @@ impl ListCubeBuilder {
         let nstr = usize::from(self.groups[g_idx].nstr);
         let nval = usize::from(self.groups[g_idx].nval);
         let mut sids = Vec::with_capacity(elem_strs.len());
-        let max_cells = if self.day_bucketed {
-            SIFT_SLC_MAX_CELLS_V2
-        } else {
-            SIFT_SLC_MAX_CELLS
-        };
         for (strs, vals) in elem_strs.iter().zip(elem_vals.iter()) {
-            let mut str_id = [-1i32; SIFT_SLC_MAX_STR];
-            for (i, slot) in str_id.iter_mut().enumerate().take(SIFT_SLC_MAX_STR) {
-                if i < nstr
-                    && let Some(s) = strs[i]
-                {
-                    match self.intern_bytes(s) {
-                        Some(id) => *slot = id,
-                        None => {
-                            self.groups[g_idx].invalidate();
-                            return;
-                        }
-                    }
-                }
-            }
+            let Some(str_id) = self.intern_str_tuple(g_idx, nstr, strs) else {
+                return;
+            };
             let key = SlcCellKey {
                 scope_key,
                 group_idx,
                 month: day,
                 str_id,
             };
-            if !self.cells.contains_key(&key) && self.cells.len() >= max_cells {
-                self.groups[g_idx].invalidate();
-                return;
-            }
             let entry = self.cells.entry(key).or_default();
             entry.elem_count += 1;
             for (v, val_opt) in vals
@@ -423,27 +604,16 @@ impl ListCubeBuilder {
             }
             sids.push(str_id);
         }
-        if self.day_bucketed
-            && !self.pf.add_fact(
+        self.maybe_spill_slc();
+        if self.day_bucketed {
+            if !self.pf.add_fact(
                 group_idx, nstr, nval, scope_key, member_id, day, &sids, elem_vals,
-            )
-        {
-            self.groups[g_idx].invalidate();
+            ) {
+                self.groups[g_idx].invalidate();
+            } else {
+                self.maybe_spill_pf();
+            }
         }
-    }
-
-    fn intern_bytes(&mut self, s: &[u8]) -> Option<i32> {
-        if let Some(&id) = self.str_map.get(s) {
-            return Some(id);
-        }
-        if self.strings.len() >= SIFT_SLC_MAX_STRINGS {
-            return None;
-        }
-        let id = self.strings.len() as i32;
-        let owned = s.to_vec();
-        self.strings.push(owned.clone());
-        self.str_map.insert(owned, id);
-        Some(id)
     }
 
     pub fn add(
@@ -460,30 +630,15 @@ impl ListCubeBuilder {
         }
         let nstr = usize::from(self.groups[g_idx].nstr);
         let nval = usize::from(self.groups[g_idx].nval);
-        let mut str_id = [-1i32; SIFT_SLC_MAX_STR];
-        for (i, slot) in str_id.iter_mut().enumerate().take(SIFT_SLC_MAX_STR) {
-            if i < nstr
-                && let Some(Some(s)) = strs.get(i)
-            {
-                match self.intern_bytes(s) {
-                    Some(id) => *slot = id,
-                    None => {
-                        self.groups[g_idx].invalidate();
-                        return;
-                    }
-                }
-            }
-        }
+        let Some(str_id) = self.intern_str_tuple(g_idx, nstr, strs) else {
+            return;
+        };
         let key = SlcCellKey {
             scope_key,
             group_idx,
             month,
             str_id,
         };
-        if !self.cells.contains_key(&key) && self.cells.len() >= SIFT_SLC_MAX_CELLS {
-            self.groups[g_idx].invalidate();
-            return;
-        }
         let entry = self.cells.entry(key).or_default();
         entry.elem_count += 1;
         for v in 0..nval.min(SIFT_SLC_MAX_VAL) {
@@ -496,68 +651,74 @@ impl ListCubeBuilder {
             }
             add_single_val(entry, v, val);
         }
+        self.maybe_spill_slc();
     }
 
-    fn merge_cell(
-        &mut self,
-        gidx: u8,
-        scope_key: i64,
-        month: i32,
-        str_id: [i32; SIFT_SLC_MAX_STR],
-        c: &SiftScopeListCubeCell,
-    ) {
-        let gi = usize::from(gidx);
-        if gi >= self.groups.len() || !self.groups[gi].is_complete() {
-            return;
+    fn build_unified_dict(&self) -> (Vec<Vec<u8>>, Vec<Vec<i32>>) {
+        let mut unified = SlcDict::default();
+        let limit = SIFT_SLC_MAX_STRINGS * SIFT_SLC_MAX_GROUPS;
+        let mut group_smap = Vec::with_capacity(self.groups.len());
+        for (gi, g) in self.groups.iter().enumerate() {
+            if !g.is_complete() {
+                group_smap.push(Vec::new());
+                continue;
+            }
+            let smap = self.group_dicts[gi]
+                .strings
+                .iter()
+                .map(|s| unified.intern(s, limit).unwrap_or(-2))
+                .collect();
+            group_smap.push(smap);
         }
-        let key = SlcCellKey {
-            scope_key,
-            group_idx: gidx,
-            month,
-            str_id,
-        };
-        let max_cells = if self.day_bucketed {
-            SIFT_SLC_MAX_CELLS_V2
-        } else {
-            SIFT_SLC_MAX_CELLS
-        };
-        if !self.cells.contains_key(&key) && self.cells.len() >= max_cells {
-            self.groups[gi].invalidate();
-            return;
-        }
-        let nval = usize::from(self.groups[gi].nval).min(SIFT_SLC_MAX_VAL);
-        let entry = self.cells.entry(key).or_default();
-        entry.elem_count += c.elem_count;
-        for v in 0..nval {
-            fold_val_sample(
-                &mut entry.val_count[v],
-                &mut entry.val_sum[v],
-                &mut entry.val_comp[v],
-                &mut entry.val_min[v],
-                &mut entry.val_max[v],
-                c.val_count[v],
-                c.val_sum[v],
-                c.val_min[v],
-                c.val_max[v],
-            );
-        }
+        (unified.strings, group_smap)
     }
 
     /// Serializes the `SLC1` section matching `sift_slc_builder_finish`.
     /// Returns `Ok(None)` when no group remains complete.
-    pub fn finish(self, host: Option<&dyn Host>) -> Result<Option<Vec<u8>>, SiftError> {
+    pub fn finish(mut self, host: Option<&dyn Host>) -> Result<Option<Vec<u8>>, SiftError> {
         if self.groups.is_empty() || !self.groups.iter().any(|g| g.is_complete()) {
             return Ok(None);
         }
+        let (final_strings, group_smap) = self.build_unified_dict();
+
+        if let Some(mut sp) = self.spill.take() {
+            sp.write_slc_run(&mut self.cells, &self.groups)?;
+            if self.pf.active {
+                sp.write_pf_run(&mut self.pf.cells, &self.groups)?;
+            }
+            let (kdir, payload) = sp.merge_slc_runs(&self.groups, &group_smap, host)?;
+            let mut out = assemble_slc_section(
+                &self.groups,
+                &final_strings,
+                &kdir,
+                &payload,
+                self.day_bucketed,
+                self.pf.active,
+            );
+            if self.pf.active {
+                let (pf_kdir, pf_payload) = sp.merge_pf_runs(&self.groups, &group_smap, host)?;
+                write_pf_trailer(&self.pf.groups, &pf_kdir, &pf_payload, &mut out);
+            }
+            return Ok(Some(out));
+        }
+
         let mut kept: Vec<(SlcCellKey, SlcCellAcc)> = self
             .cells
             .into_iter()
-            .filter(|(k, _)| self.groups[usize::from(k.group_idx)].is_complete())
+            .filter_map(|(mut k, acc)| {
+                let gi = usize::from(k.group_idx);
+                if !self.groups[gi].is_complete() {
+                    return None;
+                }
+                k.str_id = remap_str_ids(&k.str_id, &group_smap[gi])?;
+                Some((k, acc))
+            })
             .collect();
         sift_host::sort::sort_by_key(&mut kept[..], |a| a.0);
 
         let mut kdir = Vec::new();
         let mut payload = Vec::new();
+        let mut raw = Vec::new();
         let mut i = 0usize;
         while i < kept.len() {
             let sk = kept[i].0.scope_key;
@@ -565,81 +726,30 @@ impl ListCubeBuilder {
             while j < kept.len() && kept[j].0.scope_key == sk {
                 j += 1;
             }
-            let nc = j - i;
-            let mut raw = Vec::with_capacity(nc * SLC_CELL_SIZE);
-            for (k, acc) in &kept[i..j] {
-                let mut val_sum = [0.0f64; SIFT_SLC_MAX_VAL];
-                for (v, slot) in val_sum.iter_mut().enumerate().take(SIFT_SLC_MAX_VAL) {
-                    *slot = acc.val_sum[v] + acc.val_comp[v];
-                }
-                let cell = SiftScopeListCubeCell {
-                    group_idx: k.group_idx,
-                    month: k.month,
-                    str_id: k.str_id,
-                    elem_count: acc.elem_count,
-                    val_count: acc.val_count,
-                    val_sum,
-                    val_min: acc.val_min,
-                    val_max: acc.val_max,
-                };
-                cell.encode(&mut raw);
-            }
-            kdir.push(append_key_payload(&raw, sk, nc as u32, host, &mut payload));
+            raw.clear();
+            encode_slc_key_cells(&kept[i..j], &mut raw);
+            kdir.push(append_key_payload(
+                &raw,
+                sk,
+                (j - i) as u32,
+                host,
+                &mut payload,
+            ));
             i = j;
         }
 
-        let mut dict_offs = Vec::with_capacity(self.strings.len() + 1);
-        let mut dict_bytes = 0u64;
-        for s in &self.strings {
-            dict_offs.push(dict_bytes as u32);
-            dict_bytes += s.len() as u64;
-        }
-        dict_offs.push(dict_bytes as u32);
-
-        let groups_off = SLC_HDR_SIZE as u64;
-        let dict_off = groups_off + (self.groups.len() * SLC_GROUP_SIZE) as u64;
-        let key_dir_off = dict_off + (dict_offs.len() * 4) as u64 + dict_bytes;
-        let payload_off = key_dir_off + (kdir.len() * SLC_KEY_ENTRY_SIZE) as u64;
-
-        let is_v2 = self.day_bucketed || self.pf.active;
-        let mut hdr_flags = 0u32;
-        if self.day_bucketed {
-            hdr_flags |= SIFT_SLC_FLAG_DAY_BUCKET;
-        }
-        if self.pf.active {
-            hdr_flags |= SIFT_SLC_FLAG_PER_FACT;
-        }
-        let hdr = SiftScopeListCubeHdr {
-            magic: SIFT_SLC_MAGIC,
-            version: if is_v2 { SIFT_SLC_VER_V2 } else { SIFT_SLC_VER },
-            ngroups: self.groups.len() as u16,
-            nkeys: kdir.len() as u32,
-            nstrings: self.strings.len() as u32,
-            flags: hdr_flags,
-            groups_off,
-            dict_off,
-            dict_bytes,
-            key_dir_off,
-            payload_off,
-        };
-        let mut out = Vec::with_capacity(payload_off as usize + payload.len());
-        hdr.encode(&mut out);
-        for g in &self.groups {
-            g.encode(&mut out);
-        }
-        for o in &dict_offs {
-            out.extend_from_slice(&o.to_le_bytes());
-        }
-        for s in &self.strings {
-            out.extend_from_slice(s);
-        }
-        for ke in &kdir {
-            ke.encode(&mut out);
-        }
-        out.extend_from_slice(&payload);
+        let mut out = assemble_slc_section(
+            &self.groups,
+            &final_strings,
+            &kdir,
+            &payload,
+            self.day_bucketed,
+            self.pf.active,
+        );
         if self.pf.active {
             let kept_groups: Vec<bool> = self.groups.iter().map(|g| g.is_complete()).collect();
-            self.pf.encode_trailer(&kept_groups, host, &mut out)?;
+            self.pf
+                .encode_trailer(&kept_groups, &group_smap, host, &mut out)?;
         }
         Ok(Some(out))
     }
@@ -654,7 +764,7 @@ pub struct ListCubeReader<'a> {
     bytes: &'a [u8],
     pub hdr: SiftScopeListCubeHdr,
     pub groups: Vec<SiftScopeListCubeGroup>,
-    pf: Option<PfReader<'a>>,
+    pub(crate) pf: Option<PfReader<'a>>,
 }
 
 impl<'a> ListCubeReader<'a> {
@@ -809,152 +919,3 @@ impl<'a> ListCubeReader<'a> {
     }
 }
 
-/// Merges multiple `SLC1` list-cube sections into one (`sift_slc_merge`).
-pub fn merge_list_cubes(
-    sources: &[&[u8]],
-    host: Option<&dyn Host>,
-) -> Result<Option<Vec<u8>>, SiftError> {
-    if sources.is_empty() {
-        return Ok(None);
-    }
-    let mut readers = Vec::with_capacity(sources.len());
-    for &src in sources {
-        if src.is_empty() {
-            return Ok(None);
-        }
-        readers.push(ListCubeReader::open(src)?);
-    }
-    // Intersect groups across sources by schema so optional groups (e.g. a
-    // `list_lookup` group absent from one participant or older segment) are
-    // dropped cleanly rather than failing the merge.
-    let mut out_groups: Vec<SiftScopeListCubeGroup> = Vec::new();
-    let mut src_to_out: Vec<Vec<Option<u8>>> = readers
-        .iter()
-        .map(|r| vec![None; r.groups.len()])
-        .collect();
-    for (gi0, g0) in readers[0].groups.iter().enumerate() {
-        let mut matched = Vec::with_capacity(readers.len());
-        matched.push(gi0);
-        let mut combined = *g0;
-        let mut all_have = true;
-        for r in &readers[1..] {
-            if let Some((gi, g)) = r
-                .groups
-                .iter()
-                .enumerate()
-                .find(|(_, g)| g0.schema_matches(g))
-            {
-                if !g.is_complete() {
-                    combined.invalidate();
-                }
-                matched.push(gi);
-            } else {
-                all_have = false;
-                break;
-            }
-        }
-        if all_have {
-            let out_gi = out_groups.len() as u8;
-            out_groups.push(combined);
-            for (ri, src_gi) in matched.into_iter().enumerate() {
-                src_to_out[ri][src_gi] = Some(out_gi);
-            }
-        }
-    }
-    if out_groups.is_empty() || !out_groups.iter().any(|g| g.is_complete()) {
-        return Ok(None);
-    }
-    let all_day = readers.iter().all(|r| r.is_day_bucketed());
-    let all_pf = all_day && readers.iter().all(|r| r.has_per_fact());
-    let mut builder = ListCubeBuilder::new(&out_groups);
-    builder.set_day_bucketed(all_day);
-    if all_pf {
-        for (ri, r) in readers.iter().enumerate() {
-            if let Some(pgs) = r.pf_groups() {
-                for (src_gi, pg) in pgs.iter().enumerate() {
-                    let Some(out_gi) = src_to_out[ri].get(src_gi).copied().flatten() else {
-                        continue;
-                    };
-                    for v in 0..SIFT_SLC_MAX_VAL {
-                        if pg.val_has_null[v] != 0 {
-                            builder.pf.note_val_null(out_gi, v);
-                        }
-                        if pg.has_bins[v] != 0 {
-                            builder.pf.set_group_bins(out_gi, v, pg.bin_cut[v]);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    for (ri, r) in readers.iter().enumerate() {
-        let dict = r.read_dict()?;
-        let smap: Vec<_> = (dict)
-            .into_iter()
-            .map(|s| builder.intern_bytes(s).unwrap_or(-2))
-            .collect();
-        for ki in 0..r.hdr.nkeys {
-            let ke = r.key_entry(ki)?;
-            let cells = r.read_key(ke.scope_key, host)?;
-            for cell in &cells {
-                let Some(out_gi) = src_to_out[ri]
-                    .get(usize::from(cell.group_idx))
-                    .copied()
-                    .flatten()
-                else {
-                    continue;
-                };
-                let gi = usize::from(out_gi);
-                if gi >= builder.groups.len() || !builder.groups[gi].is_complete() {
-                    continue;
-                }
-                let Some(mapped) = remap_str_ids(&cell.str_id, &smap) else {
-                    builder.groups[gi].invalidate();
-                    continue;
-                };
-                let time_b = if !all_day && r.is_day_bucketed() {
-                    crate::shape::scope_month_of(crate::shape::scope_day_start(cell.month))
-                } else {
-                    cell.month
-                };
-                builder.merge_cell(out_gi, ke.scope_key, time_b, mapped, cell);
-            }
-        }
-        if all_pf && let Some(ref pf) = r.pf {
-            for ki in 0..pf.nkeys {
-                let ke = pf.key_entry(ki)?;
-                let Some(pk) = pf.read_key(ke.scope_key, host)? else {
-                    continue;
-                };
-                for cell in &pk.cells {
-                    let Some(out_gi) = src_to_out[ri]
-                        .get(usize::from(cell.group_idx))
-                        .copied()
-                        .flatten()
-                    else {
-                        continue;
-                    };
-                    let gi = usize::from(out_gi);
-                    if gi >= builder.groups.len() || !builder.groups[gi].is_complete() {
-                        continue;
-                    }
-                    let Some(mapped) = remap_str_ids(&cell.str_id, &smap) else {
-                        builder.groups[gi].invalidate();
-                        continue;
-                    };
-                    if !builder.pf.merge_cell(
-                        out_gi,
-                        usize::from(builder.groups[gi].nval),
-                        ke.scope_key,
-                        mapped,
-                        &pk.members,
-                        cell,
-                    ) {
-                        builder.groups[gi].invalidate();
-                    }
-                }
-            }
-        }
-    }
-    builder.finish(host)
-}

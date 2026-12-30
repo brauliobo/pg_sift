@@ -251,3 +251,135 @@ fn slc2_merge_intersects_optional_lookup_group_and_preserves_kind_on_invalidate(
     assert!(!r2.groups[1].is_complete());
     assert_eq!(r2.groups[1].complete, 2);
 }
+
+#[test]
+fn slc2_spill_matches_in_memory_and_isolates_group_dicts() {
+    let host = TestLz4Host::default();
+    let groups = [
+        SiftScopeListCubeGroup {
+            parent_leaf: 3,
+            nstr: 3,
+            nval: 1,
+            complete: 1,
+            str_leaf: [4, 5, 6],
+            val_leaf: [7, 0],
+            val_is_float: [1, 0],
+        },
+        SiftScopeListCubeGroup {
+            parent_leaf: 3,
+            nstr: 3,
+            nval: 1,
+            complete: 3, // complete (1) | list_lookup (2)
+            str_leaf: [4, 5, 6],
+            val_leaf: [7, 0],
+            val_is_float: [1, 0],
+        },
+    ];
+
+    let mut b_mem = ListCubeBuilder::new(&groups);
+    b_mem.set_day_bucketed(true);
+    b_mem.set_group_bins(0, 0, [6.0, 8.0]);
+    b_mem.set_group_bins(1, 0, [6.0, 8.0]);
+
+    let mut b_spill = ListCubeBuilder::new(&groups);
+    b_spill.set_day_bucketed(true);
+    b_spill.set_group_bins(0, 0, [6.0, 8.0]);
+    b_spill.set_group_bins(1, 0, [6.0, 8.0]);
+    b_spill.set_spill_cells(24);
+
+    // Feed interleaved scope keys across multiple days so spills split keys across runs.
+    for i in 0..200i64 {
+        let sk = 10 + (i % 7);
+        let mid = 100 + (i % 13);
+        let day = 20000 + (i % 9) as i32;
+        let c0 = format!("C{}", i % 4);
+        let s0 = format!("S{}", i % 3);
+        let t0 = if i % 2 == 0 { "pos" } else { "neg" };
+        let v0 = 4.5 + (i % 6) as f64;
+        let elems = [
+            [Some(c0.as_bytes()), Some(s0.as_bytes()), Some(t0.as_bytes())],
+            [Some(b"C0".as_slice()), Some(b"S0".as_slice()), Some(b"pos".as_slice())],
+        ];
+        let vals = [[Some(v0), None], [Some(v0 + 1.0), None]];
+        b_mem.add_fact(0, sk, mid, day, &elems, &vals);
+        b_spill.add_fact(0, sk, mid, day, &elems, &vals);
+
+        let mc0 = format!("M{}", i % 2);
+        let ms0 = format!("MS{}", i % 2);
+        let melems = [[Some(mc0.as_bytes()), Some(ms0.as_bytes()), Some(t0.as_bytes())]];
+        let mvals = [[Some(v0), None]];
+        b_mem.add_fact(1, sk, mid, day, &melems, &mvals);
+        b_spill.add_fact(1, sk, mid, day, &melems, &mvals);
+    }
+
+    let raw_mem = b_mem.finish(Some(&host)).unwrap().unwrap();
+    let raw_spill = b_spill.finish(Some(&host)).unwrap().unwrap();
+
+    let r_mem = ListCubeReader::open(&raw_mem).unwrap();
+    let r_spill = ListCubeReader::open(&raw_spill).unwrap();
+    assert_eq!(r_mem.groups, r_spill.groups);
+    assert_eq!(r_mem.hdr.nkeys, r_spill.hdr.nkeys);
+    assert_eq!(r_mem.read_dict().unwrap(), r_spill.read_dict().unwrap());
+    for sk in 10..17 {
+        let cm = r_mem.read_key(sk, Some(&host)).unwrap();
+        let cs = r_spill.read_key(sk, Some(&host)).unwrap();
+        assert_eq!(cm.len(), cs.len());
+        for (a, b) in cm.iter().zip(cs.iter()) {
+            assert_eq!(a.group_idx, b.group_idx);
+            assert_eq!(a.month, b.month);
+            assert_eq!(a.str_id, b.str_id);
+            assert_eq!(a.elem_count, b.elem_count);
+            assert_eq!(a.val_count, b.val_count);
+            assert!((a.val_sum[0] - b.val_sum[0]).abs() < 1e-9);
+            assert!((a.val_min[0] - b.val_min[0]).abs() < 1e-9);
+            assert!((a.val_max[0] - b.val_max[0]).abs() < 1e-9);
+        }
+        let pm = r_mem.read_pf_key(sk, Some(&host)).unwrap().unwrap();
+        let ps = r_spill.read_pf_key(sk, Some(&host)).unwrap().unwrap();
+        assert_eq!(pm.members, ps.members);
+        assert_eq!(pm.cells.len(), ps.cells.len());
+        for (a, b) in pm.cells.iter().zip(ps.cells.iter()) {
+            assert_eq!(a.group_idx, b.group_idx);
+            assert_eq!(a.str_mask, b.str_mask);
+            assert_eq!(a.day, b.day);
+            assert_eq!(a.str_id, b.str_id);
+            assert_eq!(a.fact_count, b.fact_count);
+            assert_eq!(a.val_fact_count, b.val_fact_count);
+            assert!((a.val_fact_sum[0] - b.val_fact_sum[0]).abs() < 1e-9);
+            assert_eq!(a.val_fact_bins, b.val_fact_bins);
+            assert_eq!(a.member_ords, b.member_ords);
+        }
+    }
+
+    // Per-group dictionary isolation: overflowing group 0 must not invalidate group 1.
+    let mut b_iso = ListCubeBuilder::new(&groups);
+    b_iso.set_day_bucketed(true);
+    b_iso.add_fact(
+        1,
+        10,
+        101,
+        20000,
+        &[[Some(b"M0"), Some(b"MS0"), Some(b"pos")]],
+        &[[Some(7.5), None]],
+    );
+    for i in 0..65_540u32 {
+        let s = format!("u{i}");
+        b_iso.add_fact(
+            0,
+            10,
+            101,
+            20000,
+            &[[Some(s.as_bytes()), None, None]],
+            &[[Some(5.0), None]],
+        );
+    }
+    let iso_bytes = b_iso.finish(Some(&host)).unwrap().unwrap();
+    let r_iso = ListCubeReader::open(&iso_bytes).unwrap();
+    assert!(!r_iso.groups[0].is_complete());
+    assert!(r_iso.groups[1].is_complete());
+    let dict = r_iso.read_dict().unwrap();
+    assert_eq!(dict.len(), 3); // Only group 1's strings ("M0", "MS0", "pos")!
+    let c10 = r_iso.read_key(10, Some(&host)).unwrap();
+    assert_eq!(c10.len(), 1);
+    assert_eq!(c10[0].group_idx, 1);
+}

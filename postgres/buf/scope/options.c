@@ -56,7 +56,7 @@ static inline uint32 sift_derived_payload_slot(const SiftDerivedRecord *record, 
 #define SIFT_BRIDGE_NSTRIPES	8
 typedef struct ScopeReloptions {
 	SiftDerivedOptions common;
-	int			pairs, dims, measures, topk, ring_cols;
+	int			pairs, dims, measures, topk, ring_cols, list_lookup;
 } ScopeReloptions;
 typedef struct BridgeShmHdr {
 	int			tranche;
@@ -84,7 +84,8 @@ static const relopt_parse_elt scope_relopt_tab[] = {
 	{"dims", RELOPT_TYPE_STRING, offsetof(ScopeReloptions, dims)},
 	{"measures", RELOPT_TYPE_STRING, offsetof(ScopeReloptions, measures)},
 	{"topk", RELOPT_TYPE_INT, offsetof(ScopeReloptions, topk)},
-	{"ring_cols", RELOPT_TYPE_STRING, offsetof(ScopeReloptions, ring_cols)}
+	{"ring_cols", RELOPT_TYPE_STRING, offsetof(ScopeReloptions, ring_cols)},
+	{"list_lookup", RELOPT_TYPE_STRING, offsetof(ScopeReloptions, list_lookup)}
 };
 static void validate_pairs(const char *value) {
 	const char *error = NULL;
@@ -102,6 +103,7 @@ bytea *scope_options(Datum opts, bool validate) {
 		add_string_reloption(kind, "measures", "Scope measures", "auto", sift_scope_validate_measures, ShareUpdateExclusiveLock);
 		add_int_reloption(kind, "topk", "Rows to keep in each scope ring", SIFT_SCOPE_TOPK_CAP, 1, SIFT_SCOPE_TOPK_CAP, ShareUpdateExclusiveLock);
 		add_string_reloption(kind, "ring_cols", "Scope ring columns", "auto", sift_scope_validate_ring_cols, ShareUpdateExclusiveLock);
+		add_string_reloption(kind, "list_lookup", "List dimension lookup", NULL, sift_list_lookup_validate, ShareUpdateExclusiveLock);
 	}
 	return sift_derived_parse_options(opts, validate, kind, sizeof(ScopeReloptions), scope_relopt_tab, lengthof(scope_relopt_tab));
 }
