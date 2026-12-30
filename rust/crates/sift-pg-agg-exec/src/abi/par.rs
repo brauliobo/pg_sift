@@ -3,20 +3,21 @@ use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::win_topn::CSiftAggScanSrc;
 use crate::group::abi::{CSiftAggGroup, CSiftMemTracker};
 use crate::group::fast::CSiftInlineKey16;
+use crate::par::shared::{ParCoord, ParHdr};
 use crate::scan::stats::CSiftAggParWorkerStats;
+use core::cell::UnsafeCell;
 use core::ffi::{c_int, c_void};
-use core::sync::atomic::{AtomicU32, AtomicU64};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
 use sift_abi::HostMemCtx;
 pub use sift_abi::agg::SCMP_EQ;
 pub use sift_abi::col::SIFT_COLTAG_UNKNOWN;
 pub use sift_abi::format::SIFT_GRANULE_ROWS;
 pub use sift_agg_exec::par_abi_consts::*;
-pub use sift_agg_exec::par_abi_types::{
-    CSiftAggDistRec, CSiftAggParShape, CSiftMorsel, CSiftMorselLanePlan, CSiftRadixSpillDir,
-};
+pub use sift_agg_exec::par_abi_types::{CSiftAggDistRec, CSiftAggParShape};
+use sift_shm::morsel::Morsel;
 pub const SIFT_RADIX_CHUNK_SIZE: usize = 65_536;
-pub const SIFT_RADIX_NO_CHUNK: u32 = u32::MAX;
 pub use crate::consts::{SIFT_MAX_RADIX_PARTS, SIFT_RADIX_MAX_WORKERS};
+pub use sift_agg_exec::par::chunk_pool::NO_CHUNK as SIFT_RADIX_NO_CHUNK;
 pub const SIFT_RADIX_PAYLOAD: u32 = (SIFT_RADIX_CHUNK_SIZE - 128) as u32;
 pub use crate::consts::SIFT_TOURN_MAX_K;
 pub use crate::consts::{AGG_RESET_EXPORT, AGG_RESET_RECYCLE, SSO_SCAN};
@@ -54,6 +55,16 @@ pub struct CSiftAggRecSink {
     pub room: Option<SiftAggRecRoomFn>,
     pub arg: *mut c_void,
 }
+/// Bytes of a shared record that only PostgreSQL reads and writes: a lock, a barrier or a file set.
+#[repr(transparent)]
+#[derive(Debug)]
+pub struct SharedBytes<const N: usize>(UnsafeCell<[u8; N]>);
+impl<const N: usize> SharedBytes<N> {
+    #[inline]
+    pub const fn as_ptr(&self) -> *mut u8 {
+        self.0.get().cast()
+    }
+}
 /// C-ABI mirror of `SiftParPartialRing` (`src/agg/gen/gen.h`, size 128, align 128).
 #[repr(C, align(128))]
 #[derive(Debug)]
@@ -70,13 +81,14 @@ pub struct CSiftParPartialRing {
 pub struct CSiftParMemBudget {
     pub total_budget: u64,
     pub active_workers: AtomicU32,
-    pub slots: u32,
+    pub slots: AtomicU32,
     pub reserved_bytes: AtomicU64,
     pub leader_bytes: u64,
     pub slot_bytes: u64,
-    pub peak_reserved: u64,
-    pub generation: u32,
-    _tail: [u8; 76],
+    pub peak_reserved: AtomicU64,
+    pub generation: AtomicU32,
+    pub claimed: AtomicU32,
+    lock: SharedBytes<72>,
 }
 /// C-ABI mirror of `SiftAggParDsmHdr` (`src/agg/gen/gen.h`, size 1536, align 128).
 #[repr(C, align(128))]
@@ -85,18 +97,18 @@ pub struct CSiftAggParDsmHdr {
     pub magic: u32,
     pub strategy: u16,
     pub nworkers_planned: u16,
-    pub n_parts: u32,
-    pub n_staged_dead: u32,
+    pub n_parts: AtomicU32,
+    pub n_staged_dead: AtomicU32,
     pub n_aggs: u32,
     pub n_dist: u32,
     pub radix_nparts: u32,
     pub radix_max_chunks: u32,
-    pub rescan_gen: u32,
+    pub rescan_gen: AtomicU32,
     pub seg_handle: u32,
     pub plain_slot_bytes: u32,
     pub n_children: u32,
-    pub streamed: bool,
-    pub alone: bool,
+    pub streamed: AtomicBool,
+    pub alone: AtomicBool,
     _pad0: [u8; 6],
     pub part_ref_bytes: usize,
     pub parts_off: usize,
@@ -110,7 +122,7 @@ pub struct CSiftAggParDsmHdr {
     pub lookup_bytes: usize,
     pub total_bytes: usize,
     _pad1: [u8; 112],
-    pub phase_barrier: [u8; 128],
+    pub phase_barrier: SharedBytes<128>,
     pub next_pid: AtomicU32,
     _pad_np: [u8; 124],
     pub keeper: AtomicU32,
@@ -129,34 +141,12 @@ pub struct CSiftAggParDsmHdr {
     pub mem_budget: CSiftParMemBudget,
 }
 sift_pg_base::from_zeros!(CSiftAggParDsmHdr);
-impl CSiftAggParDsmHdr {
-    #[inline]
-    pub unsafe fn coord(&mut self) -> *mut CSiftParCoord {
-        unsafe { (self as *mut Self).byte_add(self.coord_off).cast() }
-    }
-    #[inline]
-    pub unsafe fn morsels(&mut self) -> *mut CSiftMorselQueue {
-        unsafe { (self as *mut Self).byte_add(self.morsel_off).cast() }
-    }
-    #[inline]
-    pub unsafe fn stats(&mut self, pid: i32) -> *mut CSiftAggParWorkerStats {
-        unsafe { (self as *mut Self).byte_add(self.stats_off).cast::<CSiftAggParWorkerStats>().offset(pid as isize) }
-    }
-    #[inline]
-    pub unsafe fn dist_total(&mut self, s: u32) -> *const AtomicU64 {
-        unsafe { (self as *mut Self).byte_add(self.dist_off + (s as usize) * 128).cast() }
-    }
-    #[inline]
-    pub unsafe fn staged_starts(&self) -> *mut u64 {
-        unsafe { (self as *const Self as *mut Self).byte_add(self.staged_dead_off).cast() }
-    }
-}
 /// C-ABI mirror of `SiftRadixPart` (`src/agg/gen/gen.h`, size 128, align 128).
 #[repr(C, align(128))]
 #[derive(Debug)]
 pub struct CSiftRadixPart {
     pub head: AtomicU64,
-    pub rollover: u8,
+    pub rollover: SharedBytes<1>,
     _pad0: [u8; 7],
     pub est_rows: AtomicU64,
     pub spilled: AtomicU32,
@@ -166,11 +156,11 @@ pub struct CSiftRadixPart {
 #[repr(C, align(128))]
 #[derive(Debug)]
 pub struct CSiftRadixChunk {
-    pub next_chunk: u32,
+    pub next_chunk: AtomicU32,
     pub committed: AtomicU32,
     _pad: [u8; 120],
 }
-/// C-ABI mirror of `SiftParCoord` (`src/agg/gen/gen.h`, size 37760, align 128).
+/// C-ABI mirror of `SiftParCoord` (`src/agg/gen/gen.h`, size 33664, align 128).
 #[repr(C, align(128))]
 #[derive(Debug)]
 pub struct CSiftParCoord {
@@ -179,9 +169,9 @@ pub struct CSiftParCoord {
     _pad0: [u8; 3],
     pub max_chunks: u32,
     pub local_cap: u32,
-    pub rescan_gen: u32,
+    pub rescan_gen: AtomicU32,
     pub n_participants: u32,
-    pub stage_cap: u32,
+    pub stage_cap: AtomicU32,
     _pad1: u32,
     pub mq_size: usize,
     pub chunk_pool_off: usize,
@@ -192,30 +182,13 @@ pub struct CSiftParCoord {
     _pad_np: [u8; 124],
     pub next_free_chunk: AtomicU32,
     _pad_nfc: [u8; 124],
-    pub phase_barrier: [u8; 128],
+    pub phase_barrier: SharedBytes<128>,
     pub total_rows_scanned: AtomicU64,
     _pad_trs: [u8; 120],
     pub total_groups_out: AtomicU64,
     _pad_tgo: [u8; 120],
-    pub spill_files: [u8; 128],
+    pub spill_files: SharedBytes<128>,
     pub parts: [CSiftRadixPart; SIFT_MAX_RADIX_PARTS],
-    pub spill_dir: [CSiftRadixSpillDir; SIFT_RADIX_MAX_WORKERS],
-}
-/// C-ABI mirror of `SiftMorselQueue` prefix (`src/core/scan_types.h`, align 256).
-#[repr(C, align(256))]
-#[derive(Debug)]
-pub struct CSiftMorselQueue {
-    pub total: u32,
-    pub n_parts: u32,
-    pub n_participants: u32,
-    pub n_lanes: u32,
-    pub active_mask: AtomicU32,
-    pub steal_hint: AtomicU32,
-    _pad0: [u8; 104],
-    pub lanes: [[u8; 128]; 32],
-    _pad1: [u8; 128],
-    pub topn_theta: AtomicU64,
-    pub part_start: [u32; 0],
 }
 pub use sift_pg_base::abi::agg_types::{CSiftExecDictStats, CSiftParPartHdr, CSiftParPlan};
 /// C-ABI mirror of `SiftAggParEngine` (`src/agg/gen/gen.h`, size 168).
@@ -234,7 +207,7 @@ pub struct CSiftAggParEngine {
             *mut c_void,
         ),
     >,
-    pub scan_morsel: Option<unsafe extern "C" fn(*mut c_void, *const CSiftMorsel, *mut CSiftAggParWorkerStats)>,
+    pub scan_morsel: Option<unsafe extern "C" fn(*mut c_void, *const Morsel, *mut CSiftAggParWorkerStats)>,
     pub scan_unmatched: Option<unsafe extern "C" fn(*mut c_void)>,
     pub local_load: Option<unsafe extern "C" fn(*const c_void) -> u64>,
     pub local_groups: Option<unsafe extern "C" fn(*const c_void) -> u64>,
@@ -283,6 +256,20 @@ pub struct CSiftAggParRun {
     _pad3: u32,
     #[cfg(feature = "testing")]
     pub dict_stats0: CSiftExecDictStats,
+}
+impl CSiftAggParRun {
+    /// # Safety
+    /// The run is attached to a shared block that stays mapped for `'a`.
+    #[inline]
+    pub unsafe fn header<'a>(&self) -> ParHdr<'a> {
+        unsafe { ParHdr::from_raw(self.hdr) }
+    }
+    /// # Safety
+    /// As for [`Self::header`], and the strategy has a radix exchange.
+    #[inline]
+    pub unsafe fn exchange<'a>(&self) -> ParCoord<'a> {
+        unsafe { ParCoord::from_raw(self.coord) }
+    }
 }
 /// C-ABI mirror of `SiftAggParOwner` (`src/agg/par/ffi.h`, size 40).
 #[repr(C)]

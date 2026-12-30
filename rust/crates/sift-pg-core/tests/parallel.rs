@@ -1,30 +1,43 @@
 use sift_pg_core::sys::runtime::shm_morsel::*;
 use sift_pg_core::sys::runtime::shm_par::*;
-use std::mem::{MaybeUninit, offset_of};
-use std::sync::atomic::{AtomicPtr, Ordering};
+use sift_shm::morsel::{MorselHead, atomic_raise_u64};
+use std::mem::MaybeUninit;
+use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
+
+/// A queue in the tail of a segment that ends with its last part start, over bytes of an earlier use.
+#[repr(align(256))]
+struct Segment<const LEN: usize>([u8; LEN]);
+
+const fn end_of(n_parts: u32) -> usize {
+    128 + MorselHead::size_for(n_parts)
+}
+
+impl<const LEN: usize> Segment<LEN> {
+    const fn dirty() -> Self {
+        Self([0xA5; LEN])
+    }
+
+    fn head(&mut self) -> *mut MorselHead {
+        self.0[128..].as_mut_ptr().cast()
+    }
+}
 
 #[test]
 fn compact_queue_claims_only_nonempty_parts() {
-    const LEN: usize = offset_of!(CMorselQueue, part_start) + 6 * 4;
-    #[repr(align(256))]
-    struct Storage([MaybeUninit<u8>; 128 + LEN]);
-    let mut storage = Storage([MaybeUninit::uninit(); 128 + LEN]);
-    let queue = storage.0[128..].as_mut_ptr().cast();
-    let parts = [0, 5, 0, 3, 0];
-    let weights = [0, 1, 0, 9, 0];
+    let mut segment = Segment::<{ end_of(5) }>::dirty();
+    let head = segment.head();
+    let queue = unsafe { morsel_queue_sized(head, 5) };
+    assert!(queue.init(&[0, 5, 0, 3, 0], Some(&[0, 1, 0, 9, 0]), 4));
     let mut claimed = Vec::new();
-    unsafe {
-        assert!(sift_rs_morsel_init_weighted(queue, 5, parts.as_ptr(), weights.as_ptr(), 4));
-        let mut out = MaybeUninit::uninit();
-        while sift_morsel_claim(queue, 0, out.as_mut_ptr()) {
-            let m = out.assume_init();
-            claimed.extend((m.first..m.first + m.n).map(|i| (m.part, i)));
-        }
-        assert_eq!(sift_morsel_drain(queue), 0);
-        sift_morsel_theta_raise(queue, 10);
-        sift_morsel_theta_raise(queue, 9);
-        assert_eq!(sift_morsel_theta_load(queue), 10);
+    let mut out = MaybeUninit::uninit();
+    while unsafe { sift_morsel_claim(head, 0, out.as_mut_ptr()) } {
+        let m = unsafe { out.assume_init() };
+        claimed.extend((m.first..m.first + m.n).map(|i| (m.part, i)));
     }
+    assert_eq!(queue.drain(), 0);
+    atomic_raise_u64(queue.topn_theta(), 10);
+    atomic_raise_u64(queue.topn_theta(), 9);
+    assert_eq!(queue.topn_theta().load(Ordering::Relaxed), 10);
     claimed.sort_unstable();
     assert_eq!(claimed, [(1, 0), (1, 1), (1, 2), (1, 3), (1, 4), (3, 0), (3, 1), (3, 2)]);
 }
@@ -62,80 +75,63 @@ fn one_writer_publishes_a_complete_error() {
 
 #[test]
 fn workers_claim_each_granule_once_across_lane_counts() {
-    #[repr(align(256))]
-    struct Storage([MaybeUninit<u8>; 4608]);
-    let mut storage = Storage([MaybeUninit::uninit(); 4608]);
-    let queue = storage.0.as_mut_ptr().cast();
     let parts = [0, 123, 1, 0, 391, 65, 0];
-    let weights = [0, 1000, 1, 0, 30, 0, 0];
+    let mut segment = Segment::<{ end_of(7) }>::dirty();
+    let queue = unsafe { morsel_queue_sized(segment.head(), 7) };
     for participants in [1, 2, 7, 32, 65] {
-        for work in [std::ptr::null(), weights.as_ptr()] {
-            unsafe {
-                assert!(sift_rs_morsel_init_weighted(queue, parts.len() as u32, parts.as_ptr(), work, participants));
-                with_morsel_queue(queue, |q| {
-                    let counts = [const { std::sync::atomic::AtomicU32::new(0) }; 580];
-                    std::thread::scope(|scope| {
-                        for worker in 0..4 {
-                            let (q, counts) = (&q, &counts);
-                            scope.spawn(move || {
-                                while let Some(m) = q.claim(worker) {
-                                    let part = m.part as usize;
-                                    assert!(m.n > 0 && m.first + m.n <= parts[part]);
-                                    let start = (q.part_start[part] + m.first) as usize;
-                                    for count in &counts[start..start + m.n as usize] {
-                                        count.fetch_add(1, Ordering::Relaxed);
-                                    }
-                                }
-                            });
+        for work in [None, Some([0, 1000, 1, 0, 30, 0, 0].as_slice())] {
+            assert!(queue.init(&parts, work, participants));
+            let counts = [const { AtomicU32::new(0) }; 580];
+            std::thread::scope(|scope| {
+                for worker in 0..4 {
+                    let counts = &counts;
+                    scope.spawn(move || {
+                        while let Some(m) = queue.claim(worker) {
+                            assert!(m.n > 0 && m.first + m.n <= parts[m.part as usize]);
+                            let start = (queue.start_of(m.part) + m.first) as usize;
+                            for count in &counts[start..start + m.n as usize] {
+                                count.fetch_add(1, Ordering::Relaxed);
+                            }
                         }
                     });
-                    assert!(counts.iter().all(|c| c.load(Ordering::Relaxed) == 1));
-                });
-            }
+                }
+            });
+            assert!(counts.iter().all(|c| c.load(Ordering::Relaxed) == 1));
         }
     }
 }
 
 #[test]
 fn drain_and_claims_split_every_granule_once() {
-    #[repr(align(256))]
-    struct Storage([MaybeUninit<u8>; 4608]);
-    let mut storage = Storage([MaybeUninit::uninit(); 4608]);
-    let queue = storage.0.as_mut_ptr().cast();
     let parts = [4096, 0, 8192, 1];
+    let mut segment = Segment::<{ end_of(4) }>::dirty();
+    let queue = unsafe { morsel_queue_sized(segment.head(), 4) };
     for _ in 0..50 {
-        unsafe {
-            assert!(sift_rs_morsel_init_weighted(queue, parts.len() as u32, parts.as_ptr(), std::ptr::null(), 4));
-            with_morsel_queue(queue, |q| {
-                let barrier = std::sync::Barrier::new(4);
-                let taken: u32 = std::thread::scope(|scope| {
-                    let (q, barrier) = (&q, &barrier);
-                    let handles: Vec<_> = (0..4)
-                        .map(|worker| {
-                            scope.spawn(move || {
-                                barrier.wait();
-                                if worker == 0 {
-                                    return q.claim(0).map_or(0, |m| m.n) + q.drain();
-                                }
-                                std::iter::from_fn(|| q.claim(worker)).map(|m| m.n).sum()
-                            })
-                        })
-                        .collect();
-                    handles.into_iter().map(|h| h.join().unwrap()).sum()
-                });
-                assert_eq!(taken, parts.iter().sum::<u32>());
-                assert_eq!(q.claim(0), None);
-            });
-        }
+        assert!(queue.init(&parts, None, 4));
+        let barrier = std::sync::Barrier::new(4);
+        let taken: u32 = std::thread::scope(|scope| {
+            let barrier = &barrier;
+            let handles: Vec<_> = (0..4)
+                .map(|worker| {
+                    scope.spawn(move || {
+                        barrier.wait();
+                        if worker == 0 {
+                            return queue.claim(0).map_or(0, |m| m.n) + queue.drain();
+                        }
+                        std::iter::from_fn(|| queue.claim(worker)).map(|m| m.n).sum()
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).sum()
+        });
+        assert_eq!(taken, parts.iter().sum::<u32>());
+        assert_eq!(queue.claim(0), None);
     }
 }
 
 #[test]
 fn queue_rejects_more_granules_than_a_cursor_holds() {
-    #[repr(align(256))]
-    struct Storage([MaybeUninit<u8>; 4608]);
-    let mut storage = Storage([MaybeUninit::uninit(); 4608]);
-    let parts = [u32::MAX, 1];
-    let queue = storage.0.as_mut_ptr().cast();
-    assert!(!unsafe { sift_rs_morsel_init_weighted(queue, 2, parts.as_ptr(), std::ptr::null(), 2) });
+    let mut segment = Segment::<{ end_of(2) }>::dirty();
+    let queue = unsafe { morsel_queue_sized(segment.head(), 2) };
+    assert!(!queue.init(&[u32::MAX, 1], None, 2));
 }

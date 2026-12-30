@@ -51,7 +51,7 @@ struct MorselShared {
     max_run: AtomicU32,
     tail_run: AtomicU32,
 }
-use sift_pg_agg_exec::abi::par::CSiftMorsel;
+use sift_shm::morsel::Morsel;
 #[repr(C, align(64))]
 #[derive(Copy, Clone, Default)]
 struct TallySlot {
@@ -108,7 +108,7 @@ fn participant_run(s_ptr: *mut MorselShared, v_off: usize) -> CtResult<()> {
     let sizes = unsafe { sizes_slice(s_ptr) };
     let visits = unsafe { sift_pg_base::guard::opt_slice(visits_ptr(s_ptr, v_off), s.total as usize) };
     loop {
-        let mut m = CSiftMorsel::default();
+        let mut m = Morsel::default();
         let a = unsafe { pg_leaf!(TestParallel; n1: 3, n0: 6, p1: ptr::from_mut(&mut m), p0: q).try_run()? };
         if !a.b0 {
             break;

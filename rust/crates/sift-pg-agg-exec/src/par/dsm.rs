@@ -1,8 +1,9 @@
-use crate::host::{sift_mem_raw_bytes, sift_morsel_size};
+use crate::host::sift_mem_raw_bytes;
 use crate::pg::externs::{get_hash_memory_limit, parallel_leader_participation};
 use core::ffi::{c_int, c_void};
 use core::mem::{align_of, offset_of, size_of};
 use sift_host::SiftError;
+use sift_shm::morsel::MorselHead;
 const BLOCK_ALIGN: usize = 256;
 use crate::abi::par::SIFT_RADIX_CHUNK_SIZE;
 use sift_pg_base::abi::consts::SIFT_RADIX_DSM_POOL_MAX_BYTES_WORD;
@@ -101,7 +102,7 @@ pub unsafe extern "C" fn sift_rs_agg_par_dsm_layout(
     h.staged_dead_off = at;
     at = line_align(at + (n_children + 1 + n_staged_dead) * 8);
     h.morsel_off = at;
-    at = line_align(at + sift_morsel_size(n_parts));
+    at = line_align(at + MorselHead::size_for(n_parts));
     h.coord_off = at;
     if strategy != SAGG_P_ROWS {
         at = line_align(at + sift_par_coord_size_custom(dsm_chunks(max_chunks)));

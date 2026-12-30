@@ -42,16 +42,18 @@ struct CRecMerge {
     dist_bytes: u64,
     ext_copy: u64,
 }
-use crate::abi::par::CSiftParCoord;
 use crate::par::radix::{
-    sift_par_budget_chunks, sift_par_coord_size, sift_par_next_morsel, sift_par_next_part, sift_radix_join,
-    sift_radix_leave, sift_radix_scan_done,
+    par_next_morsel, radix_join, radix_leave, radix_scan_done, radix_scan_part_inner, sift_par_budget_chunks,
+    sift_par_coord_size,
 };
 use crate::par::radix_io::{
     CSiftRadixSink, sift_radix_local_dist_add, sift_radix_local_ext, sift_radix_local_finish, sift_radix_local_new,
-    sift_radix_local_upsert, sift_radix_local_upsert_wide, sift_radix_scan_part, sift_radix_sink_finish,
-    sift_radix_sink_new, sift_radix_sink_put,
+    sift_radix_local_upsert, sift_radix_local_upsert_wide, sift_radix_sink_finish, sift_radix_sink_new,
+    sift_radix_sink_put,
 };
+use crate::par::shared::ParCoord;
+use sift_host::SiftError;
+use sift_shm::morsel::Morsel;
 unsafe extern "C" fn noop_radix_consume(_: *mut c_void, _: *const c_void, _: u32) {}
 #[inline]
 unsafe fn sift_rec_merge(m: *mut CRecMerge, rec: *const u8) {
@@ -128,13 +130,11 @@ fn make_radix_shape(mode: u32) -> CSiftRadixShape {
     }
     sh
 }
-unsafe fn radix_scan_morsels(c: *mut CSiftParCoord, sh: &CSiftRadixShape, p: &RadixParams) {
+unsafe fn radix_scan_morsels(c: ParCoord<'_>, sh: &CSiftRadixShape, p: &RadixParams) {
     unsafe {
         let l = sift_radix_local_new(c, sh);
-        let mut first = 0u32;
-        let mut n = 0u32;
         let mut rows = 0u64;
-        while sift_par_next_morsel(c, &mut first, &mut n) {
+        while let Some(Morsel { first, n, .. }) = par_next_morsel(c) {
             let start = u64::from(first) * (SIFT_GRANULE_ROWS as u64);
             let end = u64::from(first + n) * (SIFT_GRANULE_ROWS as u64);
             for r in start..end {
@@ -173,7 +173,7 @@ unsafe fn radix_scan_morsels(c: *mut CSiftParCoord, sh: &CSiftRadixShape, p: &Ra
                 }
             }
         }
-        check_rows_scanned(c.cast(), rows);
+        check_rows_scanned(c.as_ptr().cast(), rows);
         sift_radix_local_finish(l);
     }
 }
@@ -187,15 +187,19 @@ unsafe extern "C" fn radix_merge_block_cb(arg: *mut c_void, block: *const u8, le
         rem = &rem[step..];
     }
 }
-unsafe fn radix_merge_parts(c: *mut CSiftParCoord, sh: &CSiftRadixShape, p: &RadixParams, sink: *mut CSiftRadixSink) {
+unsafe fn radix_merge_parts(
+    c: ParCoord<'_>,
+    sh: &CSiftRadixShape,
+    p: &RadixParams,
+    sink: *mut CSiftRadixSink,
+) -> Result<(), SiftError> {
     unsafe {
-        let mut part = 0u32;
-        while sift_par_next_part(c, &mut part) {
+        while let Some(part) = c.next_part() {
             let mut ht = CSiftSaltedHT::default();
             let mut m = CRecMerge { shape: sh, ht: &mut ht, dist_bytes: 0, ext_copy: 0 };
             sift_ht_init_ex(&mut ht, SIFT_HT_MIN_SLOTS, sh.wide_key, sh.ext_stride, sh.ext_dist_off);
             ht.inline_ext = sh.inline_ext;
-            sift_radix_scan_part(c, part, false, radix_merge_block_cb, (&raw mut m).cast());
+            radix_scan_part_inner(c, ptr::null_mut(), part, radix_merge_block_cb, (&raw mut m).cast())?;
             if p.mode == MODE_UNGROUPED {
                 let o = CRadixOutRec {
                     id: 0,
@@ -262,10 +266,11 @@ unsafe fn radix_merge_parts(c: *mut CSiftParCoord, sh: &CSiftRadixShape, p: &Rad
                     sift_radix_sink_put(sink.cast(), (&raw const o).cast(), size_of::<CRadixOutRec>() as u32);
                 }
             }
-            check_groups_out(c.cast(), u64::from(ht.count));
+            check_groups_out(c.as_ptr().cast(), u64::from(ht.count));
             sift_ht_destroy(&mut ht);
         }
     }
+    Ok(())
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_radix_test_worker(
@@ -276,18 +281,18 @@ pub unsafe extern "C" fn sift_rs_radix_test_worker(
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             let (coord, data, queue) = check_attach(seg, toc)?;
-            let c: *mut CSiftParCoord = coord.cast();
+            let c = ParCoord::from_raw(coord.cast());
             let p = *data.cast::<RadixParams>();
             let mqh = core::ptr::with_exposed_provenance_mut(queue as usize);
             let sh = make_radix_shape(p.mode);
-            if sift_radix_join(c) == 0 {
+            if radix_join(c)? == 0 {
                 radix_scan_morsels(c, &sh, &p);
-                sift_radix_scan_done(c);
+                radix_scan_done(c)?;
             }
             let sink = sift_radix_sink_new(mqh, noop_radix_consume, ptr::null_mut());
-            radix_merge_parts(c, &sh, &p, sink);
+            radix_merge_parts(c, &sh, &p, sink)?;
             sift_radix_sink_finish(sink);
-            sift_radix_leave(c);
+            radix_leave(c)?;
             check_detach(mqh as usize as u64)
         })
     }
@@ -321,19 +326,19 @@ pub fn run_radix_par(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bo
             i64::from(local_cap),
             (&raw mut p).cast(),
         )?;
-        let c: *mut CSiftParCoord = coord.cast();
+        let c = ParCoord::from_raw(coord.cast());
         let t0 = std::time::Instant::now();
         let mut got: Vec<CRadixOutRec> = Vec::new();
         {
-            if sift_radix_join(c) == 0 {
+            if radix_join(c)? == 0 {
                 radix_scan_morsels(c, &sh, &p);
-                sift_radix_scan_done(c);
+                radix_scan_done(c)?;
             }
             let sink =
                 sift_radix_sink_new(ptr::null_mut(), collect_out_rec_cb, (&mut got as *mut Vec<CRadixOutRec>).cast());
-            radix_merge_parts(c, &sh, &p, sink);
+            radix_merge_parts(c, &sh, &p, sink)?;
             sift_radix_sink_finish(sink);
-            sift_radix_leave(c);
+            radix_leave(c)?;
         }
         let scan_us = t0.elapsed().as_micros() as i64;
         check_drain(
@@ -342,7 +347,7 @@ pub fn run_radix_par(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bo
             ((collect_out_rec_cb as *const ()) as *mut u8).cast(),
             (&mut got as *mut Vec<CRadixOutRec>).cast(),
         )?;
-        let (total_rows, total_groups, chunks_used, n_parts, spilled) = check_finish(pcxt, c.cast())?;
+        let (total_rows, total_groups, chunks_used, n_parts, spilled) = check_finish(pcxt, c.as_ptr().cast())?;
         let total_us = t0.elapsed().as_micros() as i64;
         let chunks_used = chunks_used as i32;
         let n_parts = n_parts as u32;

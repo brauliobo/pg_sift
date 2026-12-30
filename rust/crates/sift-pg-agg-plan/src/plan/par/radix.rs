@@ -2,9 +2,8 @@ use crate::plan::consts::SIFT_RADIX_DSM_POOL_MAX_BYTES_WORD as SIFT_RADIX_DSM_PO
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_abi::agg::SAGG_COUNT_DISTINCT;
-use sift_pg_agg_exec::abi::par::{SIFT_RADIX_CHUNK_SIZE, SIFT_RADIX_NO_CHUNK};
+use sift_pg_agg_exec::abi::par::SIFT_RADIX_CHUNK_SIZE;
 use sift_pg_agg_exec::consts::{
     CALL_OFF_ARG, CALL_OFF_KIND, CALL_OFF_NXCOLS, COL_OFF_SCALE, COL_OFF_TYPID, SIFT_AGG_CALL_SIZE,
     SIFT_AGG_SCALE_DATUM, SPEC_OFF_AGG, SPEC_OFF_NAGGS, SPEC_OFF_NSETS,
@@ -12,8 +11,6 @@ use sift_pg_agg_exec::consts::{
 const SIFT_RADIX_MQ_SIZE: usize = 64 * 1024;
 const SIFT_RADIX_MQ_WIDE_WORKERS: c_int = 8;
 const SIFT_RADIX_MQ_WIDE_SIZE: usize = 256 * 1024;
-const SIFT_RADIX_CHUNK_BATCH: u32 = 4;
-const SIFT_RADIX_BATCH_POOL: u32 = 32;
 const SIFT_RADIX_STAGE_WORD: u64 = sift_pg_base::abi::consts::SIFT_RADIX_STAGE as u64;
 use sift_pg_base::abi::consts::SIFT_RADIX_STAGE_MIN;
 const PLEN_BIG: u32 = u16::MAX as u32;
@@ -55,66 +52,6 @@ pub fn sift_rs_par_budget_chunks(hash_mem_limit: u64) -> u32 {
 pub fn sift_rs_par_stage_cap(hash_mem_limit: u64, n_participants: u32, n_parts: u32) -> u32 {
     let per = hash_mem_limit / u64::from(n_participants) / 4 / u64::from(n_parts);
     per.clamp(SIFT_RADIX_STAGE_MIN, SIFT_RADIX_STAGE_WORD) as u32
-}
-pub unsafe fn sift_rs_radix_take_chunk(
-    next_free_chunk: *const AtomicU32,
-    max_chunks: u32,
-    n_participants: u32,
-    pool_next: *mut u32,
-    pool_end: *mut u32,
-) -> u32 {
-    unsafe {
-        let (pn, pe) = (&mut *pool_next, &mut *pool_end);
-        if *pn >= max_chunks {
-            return SIFT_RADIX_NO_CHUNK;
-        }
-        if *pn == *pe {
-            let batch = if max_chunks >= SIFT_RADIX_BATCH_POOL * n_participants { SIFT_RADIX_CHUNK_BATCH } else { 1 };
-            let got = (*next_free_chunk).fetch_add(batch, Ordering::SeqCst);
-            *pn = got;
-            *pe = got.saturating_add(batch);
-        }
-        if *pn < max_chunks {
-            let idx = *pn;
-            *pn += 1;
-            idx
-        } else {
-            SIFT_RADIX_NO_CHUNK
-        }
-    }
-}
-pub unsafe fn sift_rs_radix_reserve_fast(
-    head_atomic: *const AtomicU64,
-    len: u32,
-    payload_max: u32,
-    chunk_out: *mut u32,
-    at_out: *mut u32,
-    cur_out: *mut u32,
-) -> bool {
-    unsafe {
-        let ha = &*head_atomic;
-        let mut head = ha.load(Ordering::Acquire);
-        loop {
-            let cur = (head >> 32) as u32;
-            let used = head as u32;
-            if cur != SIFT_RADIX_NO_CHUNK && used.saturating_add(len) <= payload_max {
-                let next = (u64::from(cur) << 32) | u64::from(used + len);
-                match ha.compare_exchange_weak(head, next, Ordering::SeqCst, Ordering::Acquire) {
-                    Ok(_) => {
-                        *chunk_out = cur;
-                        *at_out = used;
-                        return true;
-                    }
-                    Err(actual) => {
-                        head = actual;
-                        continue;
-                    }
-                }
-            }
-            *cur_out = cur;
-            return false;
-        }
-    }
 }
 pub fn sift_rs_dist_value_head(flags: u16, plen: u32) -> u32 {
     size_of::<CSiftAggDistRec>() as u32

@@ -1,8 +1,7 @@
 use crate::abi::agg::CAggAcc;
 use crate::abi::par::{
-    AGGGEN_INIT, AGGGEN_NULL, AGGREC_DIST, CParEnv, CParLocal, CSiftAggRecHdr, CSiftMorsel, PG_LOG,
-    SAGG_P_RADIX_UNGROUPED_DIST, SIFT_DIST_CACHE_ENTRY_BYTES, SIFT_DIST_CACHE_SLOTS, SIFT_TSLOT_INLINE,
-    SiftAggRecPutFn,
+    AGGGEN_INIT, AGGGEN_NULL, AGGREC_DIST, CParEnv, CParLocal, CSiftAggRecHdr, PG_LOG, SAGG_P_RADIX_UNGROUPED_DIST,
+    SIFT_DIST_CACHE_ENTRY_BYTES, SIFT_DIST_CACHE_SLOTS, SIFT_TSLOT_INLINE, SiftAggRecPutFn,
 };
 use crate::abi::pg_leaves::{
     c_try, elog_str, ereport_err, group_dist_live_bytes, group_ext_merge, group_ext_merge_text, mcxt_alloc,
@@ -28,7 +27,8 @@ use crate::par::dist::{check_record_size, sift_agg_par_dist_load, sift_agg_par_d
 use crate::par::exec::sift_agg_par_share;
 use crate::par::exec_bridges::sift_rs_par_split_batch_half;
 use crate::par::node::sift_agg_src_par;
-use crate::par::units::{sift_agg_par_begin_unit, sift_agg_par_read_unit};
+use crate::par::shared::ParHdr;
+use crate::par::units::{par_begin_unit, par_read_unit};
 use crate::pg::externs::{MemoryContextMemAllocated, pfree};
 use crate::scan::stats::{CSiftAggParWorkerStats, sift_agg_par_fold_stats};
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -40,6 +40,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
+use sift_shm::morsel::Morsel;
 pub const FOLD_SEEN_ENTRY_BYTES: u64 = 64;
 pub const PAR_TAIL_CHUNK: usize = 64 << 20;
 #[inline]
@@ -398,7 +399,7 @@ unsafe fn open_scan(e: *mut CParEnv, ch: u32) -> Result<*mut sift_abi::handles::
                 )
             })?;
             *(*e).scan.add(ch as usize) = sc;
-            c_try(|| sift_agg_par_begin_unit((*e).hdr, (*e).reader.cast(), ops, sc, ch))?;
+            par_begin_unit(ParHdr::from_raw((*e).hdr), (*e).reader.cast(), ops, sc, ch as usize)?;
             Ok(sc)
         })();
         drop(_old_mcxt);
@@ -563,17 +564,16 @@ pub unsafe extern "C" fn par_sunmatched(loc: *mut c_void) {
         });
     }
 }
-pub unsafe extern "C" fn par_smorsel(loc: *mut c_void, m: *const CSiftMorsel, st: *mut CSiftAggParWorkerStats) {
+pub unsafe extern "C" fn par_smorsel(loc: *mut c_void, m: *const Morsel, st: *mut CSiftAggParWorkerStats) {
     unsafe {
         pwt_pg_entry(|| {
             phase_visit(3);
             let l = loc.cast::<CParLocal>();
             let e = (*l).env;
-            let mut rng = *m;
+            let (hdr, mut rng) = (ParHdr::from_raw((*e).hdr), *m);
             scan_into_inner(l)?;
             while rng.n != 0 {
-                let mut u = CSiftMorsel::default();
-                let rf = c_try(|| sift_agg_par_read_unit((*e).hdr, (*e).reader.cast(), &raw mut rng, &raw mut u))?;
+                let (u, rf) = par_read_unit(hdr, (*e).reader.cast(), &mut rng)?;
                 let k = u32::from((*rf).child_idx);
                 let sc =
                     if !(*(*e).scan.add(k as usize)).is_null() { *(*e).scan.add(k as usize) } else { open_scan(e, k)? };

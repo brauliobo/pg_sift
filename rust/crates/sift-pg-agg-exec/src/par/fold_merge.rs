@@ -30,7 +30,8 @@ use crate::par::dist::{
 use crate::par::exec::{merge_part_keep_inner, sift_agg_par_share};
 use crate::par::fold::*;
 use crate::par::node::sift_agg_src_par;
-use crate::par::units::{sift_agg_par_reader, sift_agg_par_reader_close};
+use crate::par::shared::ParHdr;
+use crate::par::units::{par_reader, par_reader_close};
 use crate::pg::externs::pfree;
 use crate::spill::group::group_slot_keys;
 use crate::unnest::tail::sift_rs_par_groups_est_split;
@@ -555,7 +556,7 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
 ) {
     unsafe {
         pwt_pg_entry(|| {
-            let (sp_r, hdr_r) = (&*sp, &*hdr);
+            let (sp_r, hdr_r) = (&*sp, ParHdr::from_raw(hdr));
             let e = &mut *mcxt_alloc0(cx, size_of::<CParEnv>())?.cast::<CParEnv>();
             e.spec = sp;
             e.part_spec = *sp_r;
@@ -569,7 +570,7 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
             e.star = star;
             e.nsources = hdr_r.n_children;
             e.snap = snap;
-            e.reader = c_try(|| sift_agg_par_reader(hdr))?.cast();
+            e.reader = par_reader(hdr_r)?.cast();
             e.scan = if hdr_r.n_children != 0 {
                 mcxt_alloc0(cx, (hdr_r.n_children as usize) * size_of::<*mut c_void>())?.cast()
             } else {
@@ -705,7 +706,7 @@ pub unsafe extern "C" fn sift_agg_par_engine_end(eng: *mut CSiftAggParEngine) {
                     *sc = ptr::null_mut();
                 }
             }
-            c_try(|| sift_agg_par_reader_close(e.reader.cast()))?;
+            par_reader_close(e.reader.cast())?;
             e.reader = ptr::null_mut();
             Ok(())
         });

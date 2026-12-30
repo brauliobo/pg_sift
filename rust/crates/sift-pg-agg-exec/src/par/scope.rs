@@ -33,7 +33,8 @@ use crate::par::node::{
     sift_agg_par_node_begin, sift_agg_par_node_end, sift_agg_par_node_estimate_planned, sift_agg_par_node_initialize,
     sift_agg_par_node_list_units,
 };
-use crate::par::radix::{sift_par_worker_attach_custom, sift_radix_local_new_raw};
+use crate::par::radix::{radix_local_new_raw, sift_par_worker_attach_custom};
+use crate::par::shared::ParHdr;
 use crate::pg::externs::{
     UnregisterSnapshot, index_close, max_parallel_workers, max_parallel_workers_per_gather,
     parallel_leader_participation, table_close,
@@ -152,7 +153,7 @@ unsafe fn scope_fold(r: *mut CSiftAggParRun, pid: i32) -> Result<(), SiftError> 
         let eng = &*(*r).eng;
         let scan_new = sift_pg_base::guard::require_cb(eng.scan_new, "scan_new")?;
         (*r).local = c_try(|| scan_new(eng.env))?;
-        (*r).rl = c_try(|| sift_radix_local_new_raw((*r).coord))?.cast();
+        (*r).rl = radix_local_new_raw((*r).exchange())?.cast();
         c_try(|| {
             sift_agg_par_scan(r, scope_relief_cb);
             sift_agg_par_export(r);
@@ -265,8 +266,9 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
                 src.nkeys += 1;
                 sift_pwt_search(kptr.cast(), i32::from((*inp).member_col), mem.cast());
             }
-            let coord = (*hdr).coord();
-            c_try(|| sift_par_worker_attach_custom(coord, seg))?;
+            if let Some(coord) = ParHdr::from_raw(hdr).coord() {
+                c_try(|| sift_par_worker_attach_custom(coord.as_ptr(), seg))?;
+            }
             let mut eng: CSiftAggParEngine = FromZeros::new_zeroed();
             let cur_cx = mcxt_cur();
             c_try(|| {
@@ -495,7 +497,10 @@ pub unsafe fn sift_agg_par_run(
                                 sift_agg_par_node_end(pn);
                             })?;
                             for i in 0..=launched {
-                                sift_rs_par_accum_worker_to_scan_stats(stats, (*(*pn).hdr).stats(i));
+                                sift_rs_par_accum_worker_to_scan_stats(
+                                    stats,
+                                    ParHdr::from_raw((*pn).hdr).stats(i as u32),
+                                );
                                 if i > 0 {
                                     sift_pwt_accum(us.cast(), (i - 1) as usize);
                                 }

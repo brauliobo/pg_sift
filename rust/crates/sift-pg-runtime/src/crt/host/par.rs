@@ -6,13 +6,14 @@ use crate::csys::par_morsel::{CParArenas, CParCfg, CParOps, sift_rs_par_run};
 #[cfg(feature = "testing")]
 use crate::csys::par_pool::sift_rs_test_par_pool_idle;
 use crate::csys::par_pool::{CParLease, sift_rs_par_lease_init, sift_rs_par_pool_wait};
-use crate::runtime::shm_morsel::{CMorselQueue, sift_rs_morsel_init_weighted};
+use crate::runtime::shm_morsel::morsel_queue_sized;
 use crate::runtime::shm_par::CShmErr;
 use core::ffi::{c_int, c_void};
 use core::mem;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
+use sift_shm::morsel::MorselHead;
 #[inline]
 pub(crate) fn sift_par_host_usable() -> bool {
     unsafe {
@@ -78,14 +79,17 @@ pub(crate) fn sift_crt_test_par_pool_idle() -> bool {
     sift_rs_test_par_pool_idle()
 }
 pub unsafe extern "C" fn sift_morsel_init_weighted(
-    q: *mut CMorselQueue,
+    q: *mut MorselHead,
     n_parts: u32,
     granules: *const u32,
     work: *const u64,
     n_participants: u32,
 ) {
     unsafe {
-        if !sift_rs_morsel_init_weighted(q, n_parts, granules, work, n_participants) {
+        let n = n_parts as usize;
+        let granules = sift_pg_base::guard::opt_slice(granules, n);
+        let work = (!work.is_null()).then(|| sift_pg_base::guard::opt_slice(work, n));
+        if !morsel_queue_sized(q, n_parts).init(granules, work, n_participants) {
             let det = format!("A parallel scan holds at most {} granules.", u32::MAX);
             pg_global::result(|| {
                 Err(pg_err(
@@ -98,12 +102,7 @@ pub unsafe extern "C" fn sift_morsel_init_weighted(
         }
     }
 }
-pub unsafe extern "C" fn sift_morsel_init(
-    q: *mut CMorselQueue,
-    n_parts: u32,
-    granules: *const u32,
-    n_participants: u32,
-) {
+pub unsafe extern "C" fn sift_morsel_init(q: *mut MorselHead, n_parts: u32, granules: *const u32, n_participants: u32) {
     unsafe { sift_morsel_init_weighted(q, n_parts, granules, ptr::null(), n_participants) };
 }
 #[inline]
@@ -167,7 +166,4 @@ pub unsafe extern "C" fn sift_par_run(
         }
     }
     ok
-}
-super::host_fns! { unsafe
-    pub(crate) fn sift_par_host_alloc_morsel_queue(bytes: usize) -> Result<*mut CMorselQueue, sift_host::SiftError> => pg::sift_crt_pg_alloc_aligned(ptr::null_mut(), bytes as u64, 128, 0).map(|p| p.cast());
 }

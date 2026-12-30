@@ -3,7 +3,7 @@
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
-use core::sync::atomic::{AtomicU32, AtomicU64};
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_pg_base::guard::opt_slice;
 use std::ffi::CString;
 
@@ -27,10 +27,6 @@ use sift_pg_runtime::runtime::quarantine::{
 use sift_pg_runtime::runtime::shm_budget::{
     sift_rs_admit_limit_bytes, sift_rs_admit_pressure, sift_rs_admit_sub_sat, sift_rs_admit_take_bytes,
 };
-use sift_pg_runtime::runtime::shm_morsel::{
-    CMorsel, CMorselLane, CMorselQueue, sift_morsel_claim, sift_morsel_drain, sift_morsel_theta_load,
-    sift_morsel_theta_raise, sift_rs_morsel_init_weighted,
-};
 use sift_pg_runtime::runtime::shm_par::{
     CAtomicBound, CParTopK, CRadixLine, CRadixMark, CRadixOut, CShmArena, CShmErr, CShmErrLatch, sift_bound_f32,
     sift_bound_i64, sift_bound_init, sift_bound_key_f32, sift_bound_key_i64, sift_bound_load, sift_bound_raise,
@@ -40,6 +36,7 @@ use sift_pg_runtime::runtime::shm_par::{
 };
 use sift_quarantine::types::{QUAR_ASK_RETRY_US, QUAR_ENTRIES, QUAR_HASH_SLOTS, QUAR_LOCAL, QUAR_SPILL};
 use sift_shm::RelFileLocator;
+use sift_shm::morsel::{LocalMorselQueue, MorselHead, atomic_raise_u64};
 
 #[test]
 fn abi_struct_sizes_and_offsets_match_c_headers() {
@@ -48,13 +45,8 @@ fn abi_struct_sizes_and_offsets_match_c_headers() {
         (264, 44, 256)
     );
     assert_eq!(
-        (
-            size_of::<CMorselLane>(),
-            offset_of!(CMorselQueue, lanes),
-            offset_of!(CMorselQueue, topn_theta),
-            offset_of!(CMorselQueue, part_start)
-        ),
-        (128, 128, 4352, 4360)
+        (size_of::<MorselHead>(), offset_of!(MorselHead, topn_theta), MorselHead::size_for(0)),
+        (4360, 4352, 4364)
     );
     assert_eq!(
         (
@@ -234,27 +226,13 @@ fn shm_par_errlatch_topk_radix_morsel_and_budget() {
     }
 
     // 5. MorselQueue init/claim/drain/theta
-    #[repr(C, align(256))]
-    struct QBuf([u8; 4608]);
-    let mut qbuf = QBuf([0u8; 4608]);
-    let q = qbuf.0.as_mut_ptr().cast::<CMorselQueue>();
-    let granules = [10u32, 6, 4];
-    let work = [100u64, 60, 40];
-    // SAFETY: `qbuf` is 256-byte aligned and larger than `4360 + 4 * 4`.
-    unsafe {
-        assert!(sift_rs_morsel_init_weighted(q, 3, granules.as_ptr(), work.as_ptr(), 4));
-        sift_morsel_theta_raise(q, 77);
-        assert_eq!(sift_morsel_theta_load(q), 77);
-        let mut total_claimed = 0u32;
-        let mut m = CMorsel { part: 0, first: 0, n: 0, stolen: false };
-        for p in 0..4u32 {
-            if sift_morsel_claim(q, p, &mut m) {
-                total_claimed += m.n;
-            }
-        }
-        let drained = sift_morsel_drain(q);
-        assert_eq!(total_claimed + drained, 20);
-    }
+    let local = LocalMorselQueue::<62>::default();
+    let queue = local.queue();
+    assert!(queue.init(&[10, 6, 4], Some(&[100, 60, 40]), 4));
+    atomic_raise_u64(queue.topn_theta(), 77);
+    assert_eq!(queue.topn_theta().load(Ordering::Relaxed), 77);
+    let claimed: u32 = (0..4).filter_map(|p| queue.claim(p)).map(|m| m.n).sum();
+    assert_eq!(claimed + queue.drain(), 20);
 
     // 6. SHM admission ledger
     assert_eq!(sift_rs_admit_limit_bytes(1024), 1024 * 1024);

@@ -4,6 +4,7 @@
 //! zero-pointer `#[repr(C)]` DSM layout, partitioned radix exchange, parallel star-lookup
 //! publishing, and parallel window partitioning.
 
+pub mod chunk_pool;
 pub mod derive;
 pub mod dsm;
 pub mod exec;

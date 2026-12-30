@@ -595,12 +595,6 @@ typedef struct SiftRadixChunk
 } pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftRadixChunk;
 StaticAssertDecl(sizeof(SiftRadixPart) == PG_CACHE_LINE_SIZE, "a radix partition is one cache line");
 StaticAssertDecl(sizeof(SiftRadixChunk) == PG_CACHE_LINE_SIZE, "the header of a radix chunk is one cache line");
-typedef struct SiftRadixSpillDir
-{
-	int32		fn;				/* -1 when this participant wrote no spill file */
-	uint32		pad;
-	int64		off;
-} SiftRadixSpillDir;
 typedef struct SiftParCoord
 {
 	uint32		n_parts;
@@ -621,7 +615,6 @@ typedef struct SiftParCoord
 	pg_atomic_uint64 total_groups_out pg_attribute_aligned(PG_CACHE_LINE_SIZE);
 	SharedFileSet spill_files pg_attribute_aligned(PG_CACHE_LINE_SIZE);
 	SiftRadixPart parts[SIFT_MAX_RADIX_PARTS];
-	SiftRadixSpillDir spill_dir[SIFT_RADIX_MAX_WORKERS];
 } pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftParCoord;
 StaticAssertDecl(offsetof(SiftParCoord, next_free_chunk) - offsetof(SiftParCoord, next_part) >= PG_CACHE_LINE_SIZE &&
 				 offsetof(SiftParCoord, phase_barrier) - offsetof(SiftParCoord, next_free_chunk) >= PG_CACHE_LINE_SIZE &&

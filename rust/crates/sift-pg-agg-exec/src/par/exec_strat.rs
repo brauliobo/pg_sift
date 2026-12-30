@@ -7,7 +7,7 @@ use crate::abi::pg_leaves::{
     pwt_pg_entry,
 };
 use crate::par::exec::*;
-use crate::par::radix::sift_radix_local_new_raw;
+use crate::par::radix::radix_local_new_raw;
 use crate::pg::externs::{BufFileClose, pfree};
 use core::ffi::c_void;
 use core::ptr;
@@ -28,8 +28,8 @@ unsafe fn recycled(r: &mut CSiftAggParRun, l: *mut c_void) -> Result<*mut c_void
 }
 unsafe fn check_overflow_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
-        let h = (*r).hdr;
-        if (*h).overflow_risk.load(Ordering::Acquire) == 0 || (*h).aborted.load(Ordering::Acquire) != 0 {
+        let h = (*r).header();
+        if h.overflow_risk.load(Ordering::Acquire) == 0 || h.is_aborted() {
             return Ok(());
         }
         let eng = &*(*r).eng;
@@ -37,9 +37,9 @@ unsafe fn check_overflow_inner(r: *mut CSiftAggParRun) -> Result<(), SiftError> 
         let fin_fn = sift_pg_base::guard::require_cb(eng.local_finish, "local_finish")?;
         let free_fn = sift_pg_base::guard::require_cb(eng.local_free, "local_free")?;
         let mut l = c_try(|| new_fn(eng.env, false))?;
-        let n_parts = (*(*r).coord).n_parts;
-        while (*h).aborted.load(Ordering::Acquire) == 0 {
-            let part = (*h).overflow_next_part.fetch_add(1, Ordering::AcqRel);
+        let n_parts = (*r).exchange().n_parts;
+        while !h.is_aborted() {
+            let part = h.overflow_next_part.fetch_add(1, Ordering::AcqRel);
             if part >= n_parts {
                 break;
             }
@@ -84,7 +84,7 @@ unsafe fn emit_parts_inner(r: *mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -
             }
             let presize_fn = sift_pg_base::guard::require_cb(eng.local_presize, "local_presize")?;
             let fin_fn = sift_pg_base::guard::require_cb(eng.local_finish, "local_finish")?;
-            let est = (*(*r).coord).parts[part as usize].est_rows.load(Ordering::Relaxed);
+            let est = (*r).exchange().parts[part as usize].est_rows.load(Ordering::Relaxed);
             c_try(|| presize_fn((*r).plocal, est))?;
             merge_part_keep_inner(r, (*r).plocal, part, false)?;
             c_try(|| fin_fn((*r).plocal))?;
@@ -95,7 +95,7 @@ unsafe fn emit_parts_inner(r: *mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -
 fn barrier_wait(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
     let ev = par_barrier_event()?;
     unsafe {
-        let bar = (*r.hdr).phase_barrier.as_mut_ptr().cast::<sift_abi::handles::Barrier>();
+        let bar = r.header().barrier();
         c_try(|| {
             let _ = BarrierArriveAndWait(bar, ev);
         })
@@ -104,7 +104,7 @@ fn barrier_wait(r: &mut CSiftAggParRun) -> Result<(), SiftError> {
 unsafe fn settle_exports(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
         barrier_wait(&mut *r)?;
-        if (*(*r).hdr).overflow_risk.load(Ordering::Acquire) != 0 {
+        if (*r).header().overflow_risk.load(Ordering::Acquire) != 0 {
             check_overflow_inner(r)?;
             barrier_wait(&mut *r)?;
         }
@@ -117,9 +117,9 @@ unsafe fn grouped_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
         let scan_new = sift_pg_base::guard::require_cb(eng.scan_new, "scan_new")?;
         let free_fn = sift_pg_base::guard::require_cb(eng.local_free, "local_free")?;
         (*r).local = c_try(|| scan_new(eng.env))?;
-        (*r).rl = c_try(|| sift_radix_local_new_raw((*r).coord))?.cast();
+        (*r).rl = radix_local_new_raw((*r).exchange())?.cast();
         par_scan_inner(r, radix_relief_cb)?;
-        if (*(*r).hdr).aborted.load(Ordering::Acquire) != 0 {
+        if (*r).header().is_aborted() {
             return Ok(());
         }
         par_export_inner(r)?;
@@ -139,14 +139,14 @@ unsafe fn radix_next_inner(r: *mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -
                 par_guarded_run(r, |run| grouped_body(run))?;
             } else if ph == 1 && has_unm {
                 par_guarded_run(r, |run| settle_exports(run))?;
-            } else if ph == ovf_p && (*(*r).hdr).overflow_risk.load(Ordering::Acquire) != 0 {
+            } else if ph == ovf_p && (*r).header().overflow_risk.load(Ordering::Acquire) != 0 {
                 par_guarded_run(r, |run| {
                     check_overflow_inner(run)?;
                     barrier_wait(&mut *run)
                 })?;
             }
             par_leave_inner(r)?;
-            (*r).stage = if (*(*r).hdr).aborted.load(Ordering::Acquire) == 0 { SAGG_S_PARTS } else { SAGG_S_DONE };
+            (*r).stage = if !(*r).header().is_aborted() { SAGG_S_PARTS } else { SAGG_S_DONE };
         }
         if (*r).stage == SAGG_S_PARTS { emit_parts_inner(r, v, nl) } else { Ok(false) }
     }
@@ -154,7 +154,7 @@ unsafe fn radix_next_inner(r: *mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -
 unsafe fn dist_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
         let eng = &*(*r).eng;
-        let h = (*r).hdr;
+        let h = (*r).header();
         let scan_new = sift_pg_base::guard::require_cb(eng.scan_new, "scan_new")?;
         let local_new = sift_pg_base::guard::require_cb(eng.local_new, "local_new")?;
         let free_fn = sift_pg_base::guard::require_cb(eng.local_free, "local_free")?;
@@ -162,9 +162,9 @@ unsafe fn dist_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
         let take_sums = sift_pg_base::guard::require_cb(eng.local_take_sums, "local_take_sums")?;
         (*r).local = c_try(|| scan_new(eng.env))?;
         (*r).plocal = c_try(|| local_new(eng.env, false))?;
-        (*r).rl = c_try(|| sift_radix_local_new_raw((*r).coord))?.cast();
+        (*r).rl = radix_local_new_raw((*r).exchange())?.cast();
         par_scan_inner(r, radix_relief_cb)?;
-        if (*h).aborted.load(Ordering::Acquire) != 0 {
+        if h.is_aborted() {
             return Ok(());
         }
         par_export_inner(r)?;
@@ -172,22 +172,22 @@ unsafe fn dist_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
         c_try(|| free_fn((*r).local))?;
         (*r).local = ptr::null_mut();
         barrier_wait(&mut *r)?;
-        if (*h).aborted.load(Ordering::Acquire) != 0 {
+        if h.is_aborted() {
             return Ok(());
         }
         let mut l = c_try(|| local_new(eng.env, false))?;
         let mut part = 0u32;
-        while (*h).aborted.load(Ordering::Acquire) == 0 && claim_part_inner(r, &raw mut part)? {
+        while !h.is_aborted() && claim_part_inner(r, &raw mut part)? {
             merge_part_keep_inner(r, l, part, false)?;
-            for s in 0..(*h).n_dist {
+            for (s, total) in (0..).zip(h.dist_totals()) {
                 let cnt = c_try(|| dist_cnt(l, s))?;
-                (*(*h).dist_total(s)).fetch_add(cnt, Ordering::Relaxed);
+                total.0.fetch_add(cnt, Ordering::Relaxed);
             }
             c_try(|| take_sums((*r).plocal, l))?;
             l = recycled(&mut *r, l)?;
         }
         c_try(|| free_fn(l))?;
-        if (*h).aborted.load(Ordering::Acquire) != 0 {
+        if h.is_aborted() {
             return Ok(());
         }
         let sink = CSiftAggRecSink { put: Some(put_slot_cb), room: None, arg: r.cast() };
@@ -207,8 +207,8 @@ unsafe fn dist_next_inner(r: *mut CSiftAggParRun, v: *mut u64, nl: *mut bool) ->
             } else {
                 par_guarded_run(r, |run| dist_body(run))?;
                 par_leave_inner(r)?;
-                let h = (*r).hdr;
-                if (*h).aborted.load(Ordering::Acquire) != 0 || (*h).final_emitter.swap(1, Ordering::AcqRel) != 0 {
+                let h = (*r).header();
+                if h.is_aborted() || h.final_emitter.swap(1, Ordering::AcqRel) != 0 {
                     (*r).stage = SAGG_S_DONE;
                 } else {
                     let eng = &*(*r).eng;
@@ -218,14 +218,13 @@ unsafe fn dist_next_inner(r: *mut CSiftAggParRun, v: *mut u64, nl: *mut bool) ->
                     let fin_fn = sift_pg_base::guard::require_cb(eng.local_finish, "local_finish")?;
                     (*r).local = c_try(|| local_new(eng.env, true))?;
                     let loc = (*r).local;
-                    let coord = (*r).coord;
-                    let fs = (*coord).spill_files.as_mut_ptr().cast::<sift_abi::handles::FileSet>();
-                    for i in 0..=(u32::from((*h).nworkers_planned)) {
-                        let sl = h.cast::<u8>().add((*h).plain_off + (i as usize) * ((*h).plain_slot_bytes as usize));
+                    let coord = (*r).exchange();
+                    let fs = coord.files();
+                    for i in 0..=(u32::from(h.nworkers_planned)) {
+                        let sl = h.plain_slot(i);
                         let slen = (*sl.cast::<CSiftAggRecHdr>()).len;
                         if slen == u32::MAX {
-                            let nm =
-                                std::ffi::CString::new(format!("pl{}_w{}", (*coord).rescan_gen, i)).unwrap_or_default();
+                            let nm = plain_spill_name(coord, i);
                             let mut rl = 0u32;
                             let bf = c_try(|| BufFileOpenFileSet(fs, nm.as_ptr(), PG_O_RDONLY, false))?;
                             c_try(|| BufFileReadExact(bf, (&raw mut rl).cast(), 4))?;
@@ -240,8 +239,8 @@ unsafe fn dist_next_inner(r: *mut CSiftAggParRun, v: *mut u64, nl: *mut bool) ->
                             c_try(|| local_merge(loc, sl))?;
                         }
                     }
-                    for s in 0..(*h).n_dist {
-                        let tot = (*(*h).dist_total(s)).load(Ordering::Relaxed);
+                    for (s, total) in (0..).zip(h.dist_totals()) {
+                        let tot = total.0.load(Ordering::Relaxed);
                         c_try(|| set_dist(loc, s, tot))?;
                     }
                     c_try(|| fin_fn(loc))?;
@@ -260,17 +259,17 @@ unsafe fn dist_next_inner(r: *mut CSiftAggParRun, v: *mut u64, nl: *mut bool) ->
 unsafe fn ts_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
     unsafe {
         let eng = &*(*r).eng;
-        let h = (*r).hdr;
+        let h = (*r).header();
         let local_new = sift_pg_base::guard::require_cb(eng.local_new, "local_new")?;
         let free_fn = sift_pg_base::guard::require_cb(eng.local_free, "local_free")?;
         let bound_fn = sift_pg_base::guard::require_cb(eng.local_bound, "local_bound")?;
         let fin_fn = sift_pg_base::guard::require_cb(eng.local_finish, "local_finish")?;
         let mut keeper = false;
         (*r).local = c_try(|| local_new(eng.env, true))?;
-        (*r).rl = c_try(|| sift_radix_local_new_raw((*r).coord))?.cast();
+        (*r).rl = radix_local_new_raw((*r).exchange())?.cast();
         par_scan_inner(r, ts_relief_cb)?;
-        if (*h).aborted.load(Ordering::Acquire) == 0 {
-            keeper = (*h).keeper.swap(1, Ordering::AcqRel) == 0;
+        if !h.is_aborted() {
+            keeper = h.keeper.swap(1, Ordering::AcqRel) == 0;
             if !keeper {
                 par_export_inner(r)?;
                 c_try(|| free_fn((*r).local))?;
@@ -279,17 +278,17 @@ unsafe fn ts_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
             }
             barrier_wait(&mut *r)?;
         }
-        if (*h).aborted.load(Ordering::Acquire) != 0 {
+        if h.is_aborted() {
             par_leave_inner(r)?;
             (*r).stage = SAGG_S_DONE;
             return Ok(());
         }
-        if (*h).escalated.load(Ordering::Acquire) == 0 {
+        if h.escalated.load(Ordering::Acquire) == 0 {
             par_leave_inner(r)?;
             if keeper {
                 finish_stages_inner(r)?;
                 c_try(|| bound_fn((*r).local))?;
-                for p in 0..(*(*r).coord).n_parts {
+                for p in 0..(*r).exchange().n_parts {
                     merge_part_keep_inner(r, (*r).local, p, false)?;
                 }
                 c_try(|| fin_fn((*r).local))?;
@@ -303,12 +302,12 @@ unsafe fn ts_body(r: *mut CSiftAggParRun) -> Result<(), SiftError> {
                 finish_stages_inner(r)?;
             }
             barrier_wait(&mut *r)?;
-            if (*h).overflow_risk.load(Ordering::Acquire) != 0 {
+            if h.overflow_risk.load(Ordering::Acquire) != 0 {
                 check_overflow_inner(r)?;
                 barrier_wait(&mut *r)?;
             }
             par_leave_inner(r)?;
-            (*r).stage = if (*h).aborted.load(Ordering::Acquire) == 0 { SAGG_S_PARTS } else { SAGG_S_DONE };
+            (*r).stage = if !h.is_aborted() { SAGG_S_PARTS } else { SAGG_S_DONE };
         }
     }
     Ok(())
@@ -336,7 +335,7 @@ unsafe fn two_stage_next_inner(r: *mut CSiftAggParRun, v: *mut u64, nl: *mut boo
 }
 pub unsafe fn par_next_inner(r: *mut CSiftAggParRun, v: *mut u64, nl: *mut bool) -> Result<bool, SiftError> {
     unsafe {
-        match u32::from((*(*r).hdr).strategy) {
+        match u32::from((*r).header().strategy) {
             SAGG_P_TWO_STAGE => two_stage_next_inner(r, v, nl),
             SAGG_P_RADIX_GROUPED => radix_next_inner(r, v, nl),
             SAGG_P_RADIX_UNGROUPED_DIST => dist_next_inner(r, v, nl),

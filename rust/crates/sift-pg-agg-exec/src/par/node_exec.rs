@@ -1,6 +1,4 @@
-use crate::abi::par::{
-    CSiftAggParDsmHdr, CSiftAggParNode, CSiftAggParOwner, CSiftMorsel, PG_DEBUG1, PG_LOG, SAGG_P_ROWS,
-};
+use crate::abi::par::{CSiftAggParDsmHdr, CSiftAggParNode, CSiftAggParOwner, CSiftParMemBudget, PG_DEBUG1, PG_LOG};
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     c_try, check_interrupts, dsm_find_mapping, elog_str, fast_workers, invariant_check, is_parallel_worker,
@@ -19,11 +17,9 @@ use crate::par::exec::{
 };
 use crate::par::fold::{sift_agg_par_engine_end, sift_agg_par_engine_make};
 use crate::par::node::*;
-use crate::par::radix::{sift_par_coord_parts_spilled, sift_par_worker_attach_custom};
-use crate::par::units::{
-    sift_agg_par_begin_unit, sift_agg_par_read_unit, sift_agg_par_reader, sift_agg_par_reader_close,
-    sift_agg_par_unit_excluded,
-};
+use crate::par::radix::sift_par_worker_attach_custom;
+use crate::par::shared::ParHdr;
+use crate::par::units::{par_begin_unit, par_read_unit, par_reader, par_reader_close, par_unit_excluded};
 use crate::pg::externs::{MemoryContextMemAllocated, parallel_leader_participation};
 use crate::scan::stats::{
     CSiftAggParSummary, CSiftAggParWorkerStats, sift_agg_par_fold_stats, sift_rs_par_summary_to_explain,
@@ -31,7 +27,6 @@ use crate::scan::stats::{
 use crate::topn::rows::{
     sift_agg_rows_bound, sift_agg_rows_set_shared_bound, sift_agg_rows_source, sift_agg_rows_sync_bound,
 };
-use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -39,7 +34,6 @@ use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::zero::FromZeros;
-use sift_pg_core::sys::runtime::shm_morsel::{sift_morsel_claim, sift_morsel_drain};
 pub unsafe fn sift_agg_par_node_initialize(
     pn: *mut CSiftAggParNode,
     pcxt: *mut sift_abi::handles::ParallelContext,
@@ -53,15 +47,15 @@ pub unsafe fn sift_agg_par_node_initialize(
             fast_workers(opaque(pcxt), opaque(pinfo.as_mut_ptr()));
             let seg: *mut u8 = u64_p(pinfo[2]);
             let h_ptr = c_try(|| sift_agg_par_dsm_init(chunk.cast(), seg.cast(), &raw const pn.shape, gr.as_ptr()))?;
-            let _ = units_share(pn, &mut *h_ptr);
-            rebal_morsels(pn, &mut *h_ptr)?;
+            let h = ParHdr::from_raw(h_ptr);
+            let _ = units_share(pn, h);
+            rebal_morsels(pn, h)?;
             pn.hdr = h_ptr;
             pn.owner.launch = pcxt;
             if !pn.star.is_null() {
-                let lkb = (*h_ptr).lookup_bytes;
-                lookup_share(pn, pcxt, &mut *h_ptr, lkb)?;
+                lookup_share(pn, pcxt, h, h.lookup_bytes)?;
             } else if pn.alone {
-                set_alone(pn, pcxt, &mut *h_ptr, true)?;
+                set_alone(pn, pcxt, h, true)?;
             }
             pn.have_total = false;
             pn.total = FromZeros::new_zeroed();
@@ -72,7 +66,7 @@ pub unsafe fn sift_agg_par_node_initialize(
                         "ADMIT {} {} coordinator seg={} participating={} meta={} query={}",
                         test_phase_gate(),
                         my_proc_pid(),
-                        (*h_ptr).seg_handle,
+                        h.seg_handle,
                         i32::from(parallel_leader_participation),
                         pn.shape.leader_bytes,
                         MemoryContextMemAllocated(pn.mcx, true)
@@ -96,19 +90,19 @@ pub unsafe fn sift_agg_par_node_reinitialize(
             pn.total = FromZeros::new_zeroed();
             pn.owner.launch = pcxt;
             let h_ptr = sift_agg_par_dsm_block(chunk.cast()).cast::<CSiftAggParDsmHdr>();
+            let h = ParHdr::from_raw(h_ptr);
             pn.hdr = h_ptr;
-            if pn.force_alone || (*h_ptr).nworkers_planned == 0 {
-                return set_alone(pn, pcxt, &mut *h_ptr, true);
+            if pn.force_alone || h.nworkers_planned == 0 {
+                return set_alone(pn, pcxt, h, true);
             }
             pn.alone = false;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pn.mcx);
             let res = (|| -> Result<(bool, usize), SiftError> {
                 let reuse = !pn.star.is_null() && pn.lookup_valid && sift_agg_star_reusable(pn.star);
                 let lkb = if reuse {
-                    let lk = h_ptr.cast::<c_char>().add((*h_ptr).lookup_off);
-                    c_try(|| sift_agg_star_map(pn.star.cast(), lk))?;
+                    c_try(|| sift_agg_star_map(pn.star.cast(), h.lookup()))?;
                     lookup_keys(pn)?;
-                    (*h_ptr).lookup_bytes
+                    h.lookup_bytes
                 } else {
                     pn.lookup_valid = false;
                     if !pn.star.is_null() { lookup_read(pn)? } else { 0 }
@@ -118,17 +112,17 @@ pub unsafe fn sift_agg_par_node_reinitialize(
             })();
             drop(_old_mcxt);
             let (reuse, lkb) = res?;
-            if !units_share(pn, &mut *h_ptr) {
-                return set_alone(pn, pcxt, &mut *h_ptr, true);
+            if !units_share(pn, h) {
+                return set_alone(pn, pcxt, h, true);
             }
             let gr = granules_of(pn);
             c_try(|| sift_agg_par_dsm_reinit(h_ptr, gr.as_ptr()))?;
-            rebal_morsels(pn, &mut *h_ptr)?;
+            rebal_morsels(pn, h)?;
             if !pn.star.is_null() && !reuse {
-                lookup_share(pn, pcxt, &mut *h_ptr, lkb)
+                lookup_share(pn, pcxt, h, lkb)
             } else {
                 let alone = pn.alone;
-                set_alone(pn, pcxt, &mut *h_ptr, alone)
+                set_alone(pn, pcxt, h, alone)
             }
         });
     }
@@ -138,18 +132,19 @@ pub unsafe fn sift_agg_par_node_worker(pn: *mut CSiftAggParNode, chunk: *mut u8)
         pwt_pg_entry(|| {
             let pn = &mut *pn;
             let h_ptr = sift_agg_par_dsm_block(chunk.cast()).cast::<CSiftAggParDsmHdr>();
+            let h = ParHdr::from_raw(h_ptr);
             invariant_check(
-                (*h_ptr).magic == crate::abi::par::SIFT_AGG_PAR_DSM_MAGIC,
+                h.magic == crate::abi::par::SIFT_AGG_PAR_DSM_MAGIC,
                 "the leader initialized the shared block of the parallel aggregate",
             )?;
-            if !(*h_ptr).alone && u32::from((*h_ptr).strategy) != SAGG_P_ROWS {
-                let seg = c_try(|| dsm_find_mapping((*h_ptr).seg_handle))?;
-                c_try(|| sift_par_worker_attach_custom((*h_ptr).coord(), seg.cast()))?;
+            let alone = h.alone.load(Ordering::Relaxed);
+            if let Some(coord) = h.coord().filter(|_| !alone) {
+                let seg = c_try(|| dsm_find_mapping(h.seg_handle))?;
+                c_try(|| sift_par_worker_attach_custom(coord.as_ptr(), seg.cast()))?;
             }
             pn.hdr = h_ptr;
-            if !pn.star.is_null() && !(*h_ptr).alone {
-                let lk = h_ptr.cast::<c_char>().add((*h_ptr).lookup_off);
-                c_try(|| sift_agg_star_map(pn.star.cast(), lk))?;
+            if !pn.star.is_null() && !alone {
+                c_try(|| sift_agg_star_map(pn.star.cast(), h.lookup()))?;
                 lookup_keys(pn)?;
             }
             Ok(())
@@ -159,7 +154,7 @@ pub unsafe fn sift_agg_par_node_worker(pn: *mut CSiftAggParNode, chunk: *mut u8)
 unsafe fn par_launched_inner(
     o: &mut CSiftAggParOwner,
     cx: *mut HostMemCtx,
-    b: &mut crate::abi::par::CSiftParMemBudget,
+    b: &CSiftParMemBudget,
 ) -> Result<(), SiftError> {
     unsafe {
         if o.launch.is_null() {
@@ -169,7 +164,7 @@ unsafe fn par_launched_inner(
         fast_workers(opaque(o.launch), opaque(pinfo.as_mut_ptr()));
         let c = (pinfo[1] as u32) + 1;
         let fx = b.reserved_bytes.load(Ordering::Relaxed) as usize;
-        let ok = c_try(|| sift_par_budget_close(ptr::from_mut(b).cast(), c))?;
+        let ok = c_try(|| sift_par_budget_close(ptr::from_ref(b).cast_mut().cast(), c))?;
         invariant_check(ok, "the launch covers every claimed slot")?;
         let grant = o.grant.as_mut_ptr().cast();
         let total = fx + (c as usize) * (b.slot_bytes as usize);
@@ -181,19 +176,19 @@ unsafe fn par_launched_inner(
 pub unsafe extern "C" fn sift_agg_par_launched(
     o: *mut CSiftAggParOwner,
     cx: *mut HostMemCtx,
-    b: *mut crate::abi::par::CSiftParMemBudget,
+    b: *mut CSiftParMemBudget,
 ) {
-    unsafe { pwt_pg_entry(|| par_launched_inner(&mut *o, cx, &mut *b)) };
+    unsafe { pwt_pg_entry(|| par_launched_inner(&mut *o, cx, &*b)) };
 }
 pub unsafe extern "C" fn sift_agg_par_node_next(pn: *mut CSiftAggParNode, v: *mut u64, nl: *mut bool) -> bool {
     unsafe {
         pwt_pg_entry(|| {
             let pn = &mut *pn;
-            let h = &mut *pn.hdr;
-            if h.alone {
+            let h = ParHdr::from_raw(pn.hdr);
+            if h.alone.load(Ordering::Relaxed) {
                 return Ok(false);
             }
-            par_launched_inner(&mut pn.owner, pn.mcx, &mut h.mem_budget)?;
+            par_launched_inner(&mut pn.owner, pn.mcx, &h.mem_budget)?;
             if pn.run.is_null() {
                 pn.run_cx = c_try(|| sift_mem_allocset_exact_create(pn.mcx, c"sift agg participant".as_ptr()))?.cast();
             }
@@ -240,42 +235,37 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
     unsafe {
         pwt_pg_entry(|| {
             let pn = &mut *pn;
-            let h = &mut *pn.hdr;
-            if h.alone {
+            let h = ParHdr::from_raw(pn.hdr);
+            if h.alone.load(Ordering::Relaxed) {
                 return Ok(());
             }
-            let b = &mut h.mem_budget;
-            let gen_v = b.generation;
-            par_launched_inner(&mut pn.owner, pn.mcx, b)?;
-            let b_ptr = ptr::from_mut(b);
-            let joined = c_try(|| sift_par_budget_join(b_ptr.cast(), gen_v))?;
+            let gen_v = h.mem_budget.generation.load(Ordering::Relaxed);
+            par_launched_inner(&mut pn.owner, pn.mcx, &h.mem_budget)?;
+            let joined = c_try(|| sift_par_budget_join(h.budget(), gen_v))?;
             invariant_check(joined, "a parallel row scan takes an unclaimed slot")?;
             let body_res = (|| -> Result<(), SiftError> {
                 phase_visit(5);
-                let h_ptr = pn.hdr;
-                let q_ptr = (*h_ptr).morsels();
-                let pid = (*h_ptr).next_pid.fetch_add(1, Ordering::AcqRel);
-                let rd = c_try(|| sift_agg_par_reader(h_ptr))?;
+                let q = h.morsels();
+                let pid = h.next_pid.fetch_add(1, Ordering::AcqRel);
+                let rd = par_reader(h)?;
                 let ns = pn.nsources as usize;
                 let mut sc = vec![ptr::null_mut::<sift_abi::handles::SiftAggScan>(); ns];
-                let wk = &mut *(*h_ptr).stats(pid as i32);
+                let wk = &mut *h.stats(pid);
                 let st_r = &mut *st;
-                let mut m = CSiftMorsel::default();
-                sift_agg_rows_set_shared_bound(rows.cast(), (&raw mut (*q_ptr).topn_theta).cast());
-                while sift_morsel_claim(q_ptr.cast(), pid, (&raw mut m).cast()) {
+                sift_agg_rows_set_shared_bound(rows.cast(), q.topn_theta().as_ptr().cast());
+                while let Some(mut m) = q.claim(pid) {
                     let mut stop = false;
                     while m.n != 0 {
-                        let mut u = CSiftMorsel::default();
-                        let rf = c_try(|| sift_agg_par_read_unit(h_ptr, rd, &raw mut m, &raw mut u))?;
+                        let (u, rf) = par_read_unit(h, rd, &mut m)?;
                         let k = usize::from((*rf).child_idx);
                         let src = pn.sources.add(k);
                         let ops = sift_agg_src_par(src);
                         check_interrupts()?;
                         sift_agg_rows_sync_bound(rows.cast());
-                        if sift_agg_par_unit_excluded(h_ptr, rd, sift_agg_rows_bound(rows.cast()), &raw mut stop) {
+                        if par_unit_excluded(h, rd, sift_agg_rows_bound(rows.cast()), &raw mut stop) {
                             st_r.grans_pruned_zone += u64::from(u.n);
                             if stop {
-                                st_r.grans_pruned_zone += u64::from(m.n) + u64::from(sift_morsel_drain(q_ptr.cast()));
+                                st_r.grans_pruned_zone += u64::from(m.n) + u64::from(q.drain());
                                 m.n = 0;
                                 break;
                             }
@@ -284,7 +274,7 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                         if sc[k].is_null() {
                             let sck = par_src_begin(ops, src, pn.snap, st_r, pn.star, rows)?;
                             sc[k] = sck;
-                            c_try(|| sift_agg_par_begin_unit(h_ptr, rd, ops, sck, k as u32))?;
+                            par_begin_unit(h, rd, ops, sck, k)?;
                         }
                         sift_agg_rows_source(rows.cast(), k as u32);
                         let morsel_fn = sift_pg_base::guard::require_cb((*ops).morsel, "morsel")?;
@@ -311,9 +301,9 @@ pub unsafe extern "C" fn sift_agg_par_node_rows(
                     sift_agg_par_fold_stats(wk, st_r, &raw const z);
                     wk.workers = 1;
                 }
-                c_try(|| sift_agg_par_reader_close(rd))
+                par_reader_close(rd)
             })();
-            let rel = c_try(|| sift_par_budget_leave(b_ptr.cast(), gen_v))?;
+            let rel = c_try(|| sift_par_budget_leave(h.budget(), gen_v))?;
             invariant_check(rel, "row scan releases the slot it acquired")?;
             body_res
         });
@@ -357,14 +347,14 @@ pub unsafe fn sift_agg_par_node_shutdown(pn: *mut CSiftAggParNode) {
             if h_ptr.is_null() || pn.have_total {
                 return Ok(());
             }
-            let h = &mut *h_ptr;
-            if h.alone {
+            let h = ParHdr::from_raw(h_ptr);
+            if h.alone.load(Ordering::Relaxed) {
                 return Ok(());
             }
             let n_pids = h.next_pid.load(Ordering::Acquire);
             let n_u64 = size_of::<CSiftAggParWorkerStats>() / size_of::<u64>();
             for pid in 0..n_pids {
-                sift_rs_par_add_u64s((&raw mut pn.total).cast::<u64>(), h.stats(pid as i32).cast::<u64>(), n_u64);
+                sift_rs_par_add_u64s((&raw mut pn.total).cast::<u64>(), h.stats(pid).cast::<u64>(), n_u64);
             }
             #[cfg(feature = "testing")]
             if !is_parallel_worker() {
@@ -379,9 +369,10 @@ pub unsafe fn sift_agg_par_node_shutdown(pn: *mut CSiftAggParNode) {
             pn.ring_recs = h.ring.total_recs.load(Ordering::Relaxed);
             pn.ring_bytes = h.ring.total_bytes.load(Ordering::Relaxed);
             pn.radix_parts = h.radix_nparts;
-            if !is_parallel_worker() && u32::from(h.strategy) != SAGG_P_ROWS {
+            let exchange = h.coord().filter(|_| !is_parallel_worker());
+            if let Some(c) = exchange {
                 let sname = sift_pg_base::guard::opt_cstr(sift_agg_par_strategy_name(h.strategy as i32)).unwrap_or("?");
-                let sp = sift_par_coord_parts_spilled(h.coord());
+                let sp = c.parts_spilled();
                 elog_str(
                     PG_DEBUG1,
                     &format!("sift agg {}: {} of {} radix partitions spilled", sname, sp, h.radix_nparts),
@@ -389,8 +380,8 @@ pub unsafe fn sift_agg_par_node_shutdown(pn: *mut CSiftAggParNode) {
             }
             pn.escalated = h.escalated.load(Ordering::Acquire) != 0;
             pn.have_total = true;
-            if test_phase_gate() != 0 && !is_parallel_worker() && u32::from(h.strategy) != SAGG_P_ROWS {
-                let sp = sift_par_coord_parts_spilled(h.coord());
+            if let Some(c) = exchange.filter(|_| test_phase_gate() != 0) {
+                let sp = c.parts_spilled();
                 elog_str(
                     PG_LOG,
                     &format!(
@@ -399,7 +390,7 @@ pub unsafe fn sift_agg_par_node_shutdown(pn: *mut CSiftAggParNode) {
                         my_proc_pid(),
                         h.seg_handle,
                         h.mem_budget.active_workers.load(Ordering::Relaxed),
-                        h.mem_budget.peak_reserved,
+                        h.mem_budget.peak_reserved.load(Ordering::Relaxed),
                         pn.total.rows_scanned,
                         pn.total.groups_emitted,
                         pn.ring_recs,

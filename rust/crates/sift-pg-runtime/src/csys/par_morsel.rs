@@ -1,22 +1,16 @@
 use crate::abi::consts::SIFT_ERR_ARENA_FULL;
 pub(crate) use crate::crt::host::par::{
-    sift_par_host_alloc_morsel_queue, sift_par_host_check_interrupts, sift_par_host_interrupt_pending,
-    sift_par_host_try,
+    sift_par_host_check_interrupts, sift_par_host_interrupt_pending, sift_par_host_try,
 };
 use crate::csys::par_pool::{
     SIFT_PAR_MAX_THREADS, sift_par_pool_busy, sift_par_pool_drain, sift_par_pool_start, sift_rs_par_pool_wait,
 };
-use crate::pg::externs::sift_par_host_pfree;
-use crate::runtime::shm_morsel::{
-    CMorsel, CMorselQueue, sift_morsel_claim, sift_rs_morsel_init_weighted, with_morsel_queue,
-};
 use crate::runtime::shm_par::{CShmArena, CShmErr};
 use core::ffi::{c_int, c_void};
-use core::mem::offset_of;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_shm::morsel::MORSEL_LANES;
+use sift_shm::morsel::{LocalMorselQueue, MORSEL_LANES, MorselHead};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::Duration;
 pub const SIFT_PAR_RING_MAX: usize = 512;
@@ -31,8 +25,7 @@ const RING_REPLAY: u8 = 2;
 const RING_FAILED: u8 = 3;
 pub use sift_pg_f2_scope::shared::{CParArenas, CParCfg, CParOps, CParRange, CParThreadArenas};
 pub extern "C" fn sift_morsel_size(n_parts: u32) -> usize {
-    offset_of!(CMorselQueue, part_start)
-        .saturating_add(((n_parts as usize) + 1).saturating_mul(core::mem::size_of::<u32>()))
+    MorselHead::size_for(n_parts)
 }
 struct MorselRing {
     mu: Mutex<()>,
@@ -82,7 +75,7 @@ struct ParRun {
     ops: CParOps,
     ctx: *mut c_void,
     ar: *mut CParArenas,
-    q: *mut CMorselQueue,
+    queue: Option<LocalMorselQueue<2>>,
     ring: Option<Box<MorselRing>>,
     mode: u32,
     completed: bool,
@@ -147,8 +140,12 @@ impl ParRun {
             let Some(phase1) = self.ops.phase1 else {
                 return;
             };
-            let mut m = CMorsel { part: 0, first: 0, n: 0, stolen: false };
-            while !self.halted() && sift_morsel_claim(self.q, t as u32, &mut m) {
+            let Some(queue) = self.queue.as_ref().map(LocalMorselQueue::queue) else {
+                return;
+            };
+            while !self.halted()
+                && let Some(m) = queue.claim(t as u32)
+            {
                 let mut done = 0u32;
                 let mut err = zero_shm_err();
                 (*scratch).used = 0;
@@ -449,17 +446,10 @@ impl ParRun {
                 n += 1;
             }
         }
-        if !self.q.is_null() {
-            unsafe {
-                with_morsel_queue(self.q, |q| {
-                    for lane in q.lanes {
-                        let lo = lane.cursor.load(Ordering::Relaxed);
-                        if lo < lane.end {
-                            out[n] = CParRange { lo, hi: lane.end };
-                            n += 1;
-                        }
-                    }
-                });
+        if let Some(queue) = &self.queue {
+            for (lo, hi) in queue.queue().unclaimed() {
+                out[n] = CParRange { lo, hi };
+                n += 1;
             }
         }
         n as u32
@@ -556,7 +546,7 @@ pub unsafe fn sift_rs_par_run(
             ops: ops_val,
             ctx,
             ar: arenas,
-            q: ptr::null_mut(),
+            queue: None,
             ring: None,
             mode: cfg_ref.mode,
             completed: false,
@@ -577,12 +567,8 @@ pub unsafe fn sift_rs_par_run(
             };
             run.ring = Some(Box::new(MorselRing::new(slots)));
         } else {
-            run.q = match sift_par_host_alloc_morsel_queue(sift_morsel_size(1)) {
-                Ok(q_ptr) => q_ptr,
-                Err(e) => return sift_pg_base::guard::write_error(err, &e),
-            };
-            let items = cfg_ref.items;
-            let _ = sift_rs_morsel_init_weighted(run.q, 1, &items, ptr::null(), cfg_ref.nthreads);
+            let queue = run.queue.insert(LocalMorselQueue::default());
+            queue.queue().init(&[cfg_ref.items], None, cfg_ref.nthreads);
         }
         let mut phases_ok = run_phase_with_pool(&run, tramp_phase1, leader_phase1);
         if phases_ok
@@ -618,16 +604,10 @@ pub unsafe fn sift_rs_par_run(
             run.ring_close(false);
         }
         if run.leader_err() != SiftStatus::Ok {
-            if !run.q.is_null() {
-                sift_par_host_pfree(run.q.cast());
-            }
             return run.leader_err();
         }
         if let Some(&werr) = run.worker_error.get() {
             if werr.code != SIFT_ERR_WORK_MEM || run.ops.overflow_drain.is_none() {
-                if !run.q.is_null() {
-                    sift_par_host_pfree(run.q.cast());
-                }
                 *out_worker_err = werr;
                 *out_rethrow_worker = true;
                 return SiftStatus::Ok;
@@ -635,9 +615,6 @@ pub unsafe fn sift_rs_par_run(
             if run.mode == SIFT_PAR_MODE_RING {
                 run.ring_close(true);
                 if run.leader_err() != SiftStatus::Ok {
-                    if !run.q.is_null() {
-                        sift_par_host_pfree(run.q.cast());
-                    }
                     return run.leader_err();
                 }
             }
@@ -646,29 +623,19 @@ pub unsafe fn sift_rs_par_run(
             if let Some(drain_fn) = run.ops.overflow_drain {
                 let st = sift_par_host_try(run.err_buf, || drain_fn(run.ctx, left.as_ptr(), nleft));
                 if st != SiftStatus::Ok {
-                    return free_q_and_status(run.q.cast(), st);
+                    return st;
                 }
             }
-            return finish_morsel_q(run.q.cast(), &mut *(out_ok), false);
+            *out_ok = false;
+            return SiftStatus::Ok;
         }
         if let Some(finish_fn) = run.ops.finish {
             let st = sift_par_host_try(run.err_buf, || finish_fn(run.ctx));
             if st != SiftStatus::Ok {
-                return free_q_and_status(run.q.cast(), st);
+                return st;
             }
         }
-        finish_morsel_q(run.q.cast(), &mut *(out_ok), true)
+        *out_ok = true;
+        SiftStatus::Ok
     }
-}
-#[inline]
-fn free_q_and_status(q: *mut c_void, st: SiftStatus) -> SiftStatus {
-    if !q.is_null() {
-        unsafe { sift_par_host_pfree(q.cast()) };
-    }
-    st
-}
-#[inline]
-fn finish_morsel_q(q: *mut c_void, out_ok: &mut bool, ok: bool) -> SiftStatus {
-    *out_ok = ok;
-    free_q_and_status(q, SiftStatus::Ok)
 }

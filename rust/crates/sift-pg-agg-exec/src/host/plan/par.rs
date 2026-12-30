@@ -41,8 +41,6 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_dist_lean_aggs(spec: *const core::ffi::c_void) -> bool;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_mq_size_for(n_workers: core::ffi::c_int) -> usize;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_stage_cap(hash_mem_limit: u64, n_participants: u32, n_parts: u32) -> u32;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_radix_reserve_fast(head_atomic: *const core::sync::atomic::AtomicU64, len: u32, payload_max: u32, chunk_out: *mut u32, at_out: *mut u32, cur_out: *mut u32) -> bool;
-    #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_radix_take_chunk(next_free_chunk: *const core::sync::atomic::AtomicU32, max_chunks: u32, n_participants: u32, pool_next: *mut u32, pool_end: *mut u32) -> u32;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_win_budget(work_mem_kb: u64, max_alloc_size: u64, nslots: u32, n_ord: core::ffi::c_int, nfuncs: core::ffi::c_int, nargs: core::ffi::c_int, win_val_size: usize, serial_col_bytes: u64, serial_row_out: *mut u64, max_part_out: *mut u64, row_bytes_out: *mut u64, budget_out: *mut u64, target_out: *mut u32);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_rs_par_win_cell_of(col_type: u32, v: i64, is_null: bool, cell_out: *mut i64) -> u8;
     #[cfg(feature = "host-pg")] [] safe fn sift_rs_par_win_col_type(t: u32) -> u32;

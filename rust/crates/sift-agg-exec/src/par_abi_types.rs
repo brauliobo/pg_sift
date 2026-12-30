@@ -41,38 +41,3 @@ pub struct CSiftAggParShape {
     pub consumers: u32,
     pub _pad1: u32,
 }
-
-/// C-ABI mirror of `SiftRadixSpillDir` (`src/agg/gen/gen.h`, size 16).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftRadixSpillDir {
-    pub r#fn: i32,
-    pub pad: u32,
-    pub off: i64,
-}
-
-/// C-ABI mirror of `SiftMorsel` (`src/core/scan_types.h`, size 16).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftMorsel {
-    pub part: u32,
-    pub first: u32,
-    pub n: u32,
-    pub stolen: bool,
-    pub _pad: [u8; 3],
-}
-
-/// C-ABI mirror of `SiftMorselLanePlan` (`src/core/scan_types.h`, size 168).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftMorselLanePlan {
-    pub n_lanes: u32,
-    pub total: u32,
-    pub total_work: u64,
-    pub cum_g: u32,
-    pub _pad: u32,
-    pub cum_w: u64,
-    pub next_lane: u32,
-    pub ends: [u32; 32],
-    pub _pad2: u32,
-}

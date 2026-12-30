@@ -20,7 +20,6 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_cache_free(ptr: *mut core::ffi::c_void);
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_explain_resource(es: *mut sift_abi::PgExplainState, id: core::ffi::c_int);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_parallel_check_build();
-    #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn sift_morsel_init(q: *mut sift_pg_core::sys::runtime::shm_morsel::CMorselQueue, n_parts: u32, granules: *const u32, n_participants: u32);
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_par_arenas_create(cx: *mut sift_abi::HostMemCtx, nthreads: u32, scratch_bytes: usize, state_bytes: usize, work_bytes: usize) -> *mut SiftParArenas;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_par_run(cfg: *const SiftParCfg, ops: *const SiftParOps, ctx: *mut core::ffi::c_void, arenas: *mut SiftParArenas, rel: *mut sift_abi::HostRel) -> bool;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_progress_explain(es: *mut sift_abi::PgExplainState, phase: core::ffi::c_int, row: *const core::ffi::c_void);
@@ -39,7 +38,6 @@ crate::agg_exec_hooks! {
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_mem_used(t: *mut sift_abi::HostMemTracker) -> usize;
     #[cfg(feature = "host-pg")] [unsafe ] unsafe fn sift_progress_finish(cx: *mut sift_abi::HostMemCtx) -> *mut core::ffi::c_void;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_progress_value(id: i32, value: u64);
-    #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_morsel_size(n_parts: u32) -> usize;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_par_pool_threads() -> core::ffi::c_int;
     #[cfg(feature = "host-pg")] [extern "C" ] safe fn sift_col_nan_numeric() -> usize;
     #[cfg(feature = "host-pg")] [unsafe extern "C" ] unsafe fn zone_cover(z: *mut crate::shared::sys::root_zoneoff::ZoneOff, lo: i64, hi: i64);

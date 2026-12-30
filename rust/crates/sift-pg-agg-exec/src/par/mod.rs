@@ -63,6 +63,8 @@ pub mod run_fill;
 #[cfg(feature = "host-pg")]
 pub mod scope;
 #[cfg(feature = "host-pg")]
+pub mod shared;
+#[cfg(feature = "host-pg")]
 pub mod threads;
 #[cfg(feature = "host-pg")]
 pub mod threads_run;

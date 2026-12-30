@@ -240,10 +240,6 @@ pub const PLAN_PAR: PlanParHooks = PlanParHooks {
     #[cfg(feature = "host-pg")]
     sift_rs_par_stage_cap: crate::agg::plan::par::radix::sift_rs_par_stage_cap,
     #[cfg(feature = "host-pg")]
-    sift_rs_radix_reserve_fast: crate::agg::plan::par::radix::sift_rs_radix_reserve_fast,
-    #[cfg(feature = "host-pg")]
-    sift_rs_radix_take_chunk: crate::agg::plan::par::radix::sift_rs_radix_take_chunk,
-    #[cfg(feature = "host-pg")]
     sift_rs_par_win_budget: |work_mem_kb,
                              max_alloc_size,
                              nslots,

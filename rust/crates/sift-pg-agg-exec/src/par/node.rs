@@ -1,8 +1,8 @@
 use crate::abi::agg::CAggAcc;
 use crate::abi::handles::sift_agg_par_admit;
 use crate::abi::par::{
-    CSiftAggDistRec, CSiftAggParDsmHdr, CSiftAggParNode, CSiftAggParShape, CSiftAggRecHdr, CSiftMorselLanePlan,
-    CSiftParPartHdr, CSiftParPlan, SAGG_P_ROWS, SIFT_BUDGET_HASH_MEM, SIFT_BUDGET_WORK_MEM, SSO_SCAN,
+    CSiftAggDistRec, CSiftAggParNode, CSiftAggParShape, CSiftAggRecHdr, CSiftParPartHdr, CSiftParPlan, SAGG_P_ROWS,
+    SIFT_BUDGET_HASH_MEM, SIFT_BUDGET_WORK_MEM, SSO_SCAN,
 };
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
@@ -19,20 +19,20 @@ use crate::host::{
 };
 use crate::par::dist::sift_agg_par_dist_lean;
 use crate::par::dsm::{sift_agg_par_admit_fits, sift_agg_par_chunks, sift_agg_par_dsm_size, sift_agg_par_radix_parts};
-use crate::par::units::{sift_agg_par_stream_rebalance, sift_agg_par_stream_units};
+use crate::par::shared::ParHdr;
+use crate::par::units::{par_stream_rebalance, sift_agg_par_stream_units};
 use crate::pg::externs::{get_hash_memory_limit, parallel_leader_participation, pfree};
 use crate::scan::stats::{CSiftAggParSummary, sift_rs_par_worker_to_summary};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use core::sync::atomic::Ordering;
 use sift_abi::handles::{ParallelContext, SiftAggStarRun};
 use sift_abi::{HostMemCtx, HostSnap};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
-use sift_pg_core::sys::runtime::shm_morsel::{
-    sift_morsel_lane_plan_add, sift_morsel_lane_plan_finish, sift_morsel_lane_plan_init,
-};
+use sift_shm::morsel::MorselLanePlan;
 #[inline]
 const fn maxalign(n: usize) -> usize {
     (n + 7) & !7
@@ -96,7 +96,7 @@ pub unsafe extern "C" fn sift_agg_par_node_begin(
 pub unsafe fn sift_agg_par_node_attached(pn: *const CSiftAggParNode) -> bool {
     unsafe {
         let pn = &*pn;
-        !pn.hdr.is_null() && !((*pn.hdr).alone && !is_parallel_worker())
+        !pn.hdr.is_null() && (is_parallel_worker() || !ParHdr::from_raw(pn.hdr).alone.load(Ordering::Relaxed))
     }
 }
 pub unsafe fn sift_agg_par_node_set_alone(pn: *mut CSiftAggParNode, a: bool) {
@@ -179,17 +179,17 @@ pub unsafe fn lookup_read(pn: &mut CSiftAggParNode) -> Result<usize, SiftError> 
 pub unsafe fn set_alone(
     pn: &mut CSiftAggParNode,
     pcxt: *mut sift_abi::handles::ParallelContext,
-    h: &mut CSiftAggParDsmHdr,
+    h: ParHdr<'_>,
     a: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        if a != h.alone {
+        if a != h.alone.load(Ordering::Relaxed) {
             let mut info = [0u64; 4];
             fast_workers(opaque(pcxt), opaque(info.as_mut_ptr()));
             let nw = if a { 0 } else { info[0] as i32 };
             c_try(|| ReinitializeParallelWorkers(pcxt.cast(), nw))?;
         }
-        h.alone = a;
+        h.alone.store(a, Ordering::Relaxed);
         pn.alone = a;
     }
     Ok(())
@@ -197,13 +197,13 @@ pub unsafe fn set_alone(
 pub unsafe fn lookup_share(
     pn: &mut CSiftAggParNode,
     pcxt: *mut sift_abi::handles::ParallelContext,
-    h: &mut CSiftAggParDsmHdr,
+    h: ParHdr<'_>,
     bytes: usize,
 ) -> Result<(), SiftError> {
     unsafe {
         set_alone(pn, pcxt, h, pn.alone || bytes > h.lookup_bytes)?;
-        if !h.alone {
-            let lk = ptr::from_mut(h).cast::<c_char>().add(h.lookup_off);
+        if !h.alone.load(Ordering::Relaxed) {
+            let lk = h.lookup();
             let st = pn.star;
             pn.lookup_rows = sift_agg_star_flat_write(st.cast(), lk);
             c_try(|| sift_agg_star_map(st.cast(), lk))?;
@@ -560,7 +560,7 @@ pub unsafe fn granules_of(pn: &CSiftAggParNode) -> Vec<u32> {
         g
     }
 }
-pub unsafe fn units_share(pn: &CSiftAggParNode, h: &mut CSiftAggParDsmHdr) -> bool {
+pub unsafe fn units_share(pn: &CSiftAggParNode, h: ParHdr<'_>) -> bool {
     unsafe {
         if pn.alone {
             return true;
@@ -571,9 +571,8 @@ pub unsafe fn units_share(pn: &CSiftAggParNode, h: &mut CSiftAggParDsmHdr) -> bo
         {
             return false;
         }
-        let h_bytes = ptr::from_mut(h).cast::<u8>();
         for i in 0..pn.plan.nrefs {
-            let dst = h_bytes.add(h.parts_off + (i as usize) * h.part_ref_bytes);
+            let dst = h.part_ref(i);
             let src = par_ref(pn.plan.refs, pn.plan.ref_bytes, i).cast::<u8>();
             sift_pg_base::guard::copy_opt(src, dst, pn.plan.ref_bytes);
         }
@@ -583,20 +582,20 @@ pub unsafe fn units_share(pn: &CSiftAggParNode, h: &mut CSiftAggParDsmHdr) -> bo
         if pn.plan.nstaged != 0 {
             sift_pg_base::guard::copy_opt(pn.plan.staged_dead, ss.add(ns + 1), pn.plan.nstaged as usize);
         }
-        h.streamed = pn.cleanup.func.is_some();
-        h.n_parts = pn.plan.nrefs;
-        h.n_staged_dead = pn.plan.nstaged;
+        h.streamed.store(pn.cleanup.func.is_some(), Ordering::Relaxed);
+        h.n_parts.store(pn.plan.nrefs, Ordering::Relaxed);
+        h.n_staged_dead.store(pn.plan.nstaged, Ordering::Relaxed);
         true
     }
 }
-pub unsafe fn rebal_morsels(pn: &CSiftAggParNode, h: &mut CSiftAggParDsmHdr) -> Result<(), SiftError> {
+pub unsafe fn rebal_morsels(pn: &CSiftAggParNode, h: ParHdr<'_>) -> Result<(), SiftError> {
     unsafe {
-        let q = &mut *h.morsels();
-        if pn.alone || q.n_lanes <= 1 || q.total == 0 {
+        let q = h.morsels();
+        if pn.alone || q.n_lanes() <= 1 || q.total() == 0 {
             return Ok(());
         }
-        if h.streamed {
-            return c_try(|| sift_agg_par_stream_rebalance(ptr::from_mut(h), ptr::from_mut(q)));
+        if h.streamed.load(Ordering::Relaxed) {
+            return par_stream_rebalance(h, q);
         }
         let mut tw = 0u64;
         for i in 0..pn.plan.nrefs {
@@ -608,13 +607,12 @@ pub unsafe fn rebal_morsels(pn: &CSiftAggParNode, h: &mut CSiftAggParDsmHdr) -> 
         if tw == 0 {
             return Ok(());
         }
-        let mut pl = CSiftMorselLanePlan::default();
-        sift_morsel_lane_plan_init((&raw mut pl).cast(), q.n_lanes, q.total, tw);
+        let mut pl = MorselLanePlan::new(q.n_lanes() as usize, q.total(), tw);
         for i in 0..pn.plan.nrefs {
             let r = &*par_ref(pn.plan.refs, pn.plan.ref_bytes, i);
-            sift_morsel_lane_plan_add((&raw mut pl).cast(), r.ngranules, r.est_work);
+            pl.add(r.ngranules, r.est_work);
         }
-        sift_morsel_lane_plan_finish((&raw mut pl).cast(), ptr::from_mut(q).cast());
+        q.set_lanes(pl.finish());
     }
     Ok(())
 }
