@@ -111,12 +111,20 @@ serve() {
 	touch "$entry"
 }
 
+compile() {
+	mkdir -p "$(dirname "$lib")"
+	if [[ -x $here/seed.sh && $(cd "$(dirname "$lib")/.." && pwd) == "$root/rust/target" ]]; then
+		"$here/seed.sh" 9>&- || echo "rust-build: no seed, cargo compiles everything" >&2
+	fi
+	"$@" 9>&-
+}
+
 build() {
 	root=$(cd "$1" && pwd) lib=$2; shift 2
 	prune_siblings
 	# a package build sandbox has no writable home: it builds with cargo alone
 	[[ -w ${HOME:-} ]] || exec "$@"
-	[[ ${SIFT_RUST_CACHE:-1} != 0 ]] || { admit; "$@" 9>&-; return; }
+	[[ ${SIFT_RUST_CACHE:-1} != 0 ]] || { admit; compile "$@"; return; }
 	cache=${SIFT_RUST_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/sift-rust}
 	mkdir -p "$cache" "$(dirname "$lib")"
 	local key entry stamp
@@ -127,7 +135,7 @@ build() {
 	key=$(key "$@") entry=$cache/$key.a
 	! serve || return 0
 	stamp=$cache/$$.tmp
-	"$@" 9>&-
+	compile "$@"
 	exec 9>&-
 	# stored whenever cargo leaves the archive in place (including hardlinked reuse with an older mtime) and no source changed meanwhile
 	if [[ -f $lib && $(key "$@") == "$key" ]]; then

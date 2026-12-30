@@ -55,6 +55,7 @@ CHECKS+=(
 	'check-limits	scripts/check-limits.sh --selftest && scripts/check-limits.sh'
 	'code-id		scripts/build/code-id.sh --selftest'
 	'rust-build	scripts/build/rust.sh --selftest'
+	'rust-seed	scripts/build/seed.sh --selftest && python3 -I scripts/build/cargo-mtimes.py --selftest'
 	'build-id-template	case $(sed -n 1p BUILD_ID) in \$Format:*\$) ;; *) echo "BUILD_ID must keep its git export-subst placeholder (\$Format:...\$), not an expanded commit id"; exit 1 ;; esac'
 	'shlib-magic	scripts/build/magic.sh --selftest'
 	'build-context	scripts/check/build-context.sh --selftest && scripts/check/build-context.sh'

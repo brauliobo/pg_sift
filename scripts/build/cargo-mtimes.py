@@ -8,6 +8,7 @@ alongside `rust/target` and restoring `mtime_ns` ONLY for files whose SHA-256
 still matches lets Cargo skip unchanged crates while guaranteeing any modified
 file keeps its fresh mtime and is recompiled.
 """
+import filecmp
 import hashlib
 import json
 import os
@@ -84,6 +85,20 @@ def restore_mtimes(root, target_dir):
     return restored, changed
 
 
+def adopt_mtimes(root, donor):
+    """A target directory copied from the checkout DONOR: an equal source takes the donor's mtime, any other is newer than what the donor compiled."""
+    adopted = 0
+    files = tracked_files(root)
+    for rel in files:
+        ours, theirs = os.path.join(root, rel), os.path.join(donor, rel)
+        if os.path.isfile(theirs) and filecmp.cmp(ours, theirs, shallow=False):
+            os.utime(ours, ns=(os.stat(theirs).st_mtime_ns,) * 2)
+            adopted += 1
+        else:
+            os.utime(ours)
+    print(f"cargo-mtimes: {adopted} sources equal those of {donor}, {len(files) - adopted} differ")
+
+
 def selftest():
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../bench/steps"))
     import tmpfs
@@ -108,6 +123,15 @@ def selftest():
         assert restored == 1 and changed == 1, (restored, changed)
         assert os.stat(f1).st_mtime_ns == old_ns
         assert os.stat(f2).st_mtime_ns == new_ns
+        donor = os.path.join(d, "donor")
+        os.makedirs(os.path.join(donor, "rust", "crates", "a", "src"))
+        g1 = os.path.join(donor, "rust", "crates", "a", "src", "lib.rs")
+        open(g1, "w").write("pub fn x() {}\n")
+        os.utime(g1, ns=(new_ns, new_ns))
+        os.utime(f2, ns=(old_ns, old_ns))
+        adopt_mtimes(d, donor)
+        assert os.stat(f1).st_mtime_ns == new_ns
+        assert os.stat(f2).st_mtime_ns > new_ns
     print("cargo-mtimes selftest: ok")
 
 
@@ -115,12 +139,14 @@ def main():
     if len(sys.argv) == 2 and sys.argv[1] == "--selftest":
         selftest()
         return
-    if len(sys.argv) != 3 or sys.argv[1] not in ("--save", "--restore"):
-        sys.stderr.write("usage: cargo-mtimes.py (--save DIR | --restore DIR | --selftest)\n")
+    if len(sys.argv) != 3 or sys.argv[1] not in ("--save", "--restore", "--adopt"):
+        sys.stderr.write("usage: cargo-mtimes.py (--save DIR | --restore DIR | --adopt CHECKOUT | --selftest)\n")
         sys.exit(2)
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     if sys.argv[1] == "--save":
         save_mtimes(root, sys.argv[2])
+    elif sys.argv[1] == "--adopt":
+        adopt_mtimes(root, sys.argv[2])
     else:
         restore_mtimes(root, sys.argv[2])
 
