@@ -36,7 +36,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::{CSiftManifestScopeRef, CSiftSecDirEntry};
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftStatus};
 use sift_f2_scope_store::delta_journal::{SIFT_SCOPE_DJ_INLINE_CAP, dj_effective_base_nbytes};
 use sift_f2_wire::page::SIFT_PAGE_PAYLOAD;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
@@ -80,29 +80,22 @@ pub(crate) unsafe fn sift_f2b_hook_dj_open_attach(
     flags: u32,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         *ok_out = false;
         let hdr = &*hdr_ptr;
         let mut ctree_ok = false;
-        crate::try_status!(super::ctree_open_rt::open_part_then(
+        super::ctree_open_rt::open_part_then(
             rel,
             hdr.base_header_blk,
             hdr.base_part_gen,
-            err,
-            |part| crate::status_of(
-                &mut *err,
-                sift_rs_f2b_ctree_open(rel, part, m_ptr.cast(), flags, &mut ctree_ok)
-            ),
-        ));
+            |part| sift_rs_f2b_ctree_open(rel, part, m_ptr.cast(), flags, &mut ctree_ok),
+        )?;
         if !ctree_ok {
             sift_host_free(raw);
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let dm_raw =
-            crate::f2::scope::store::common::host_alloc_cur(size_of::<SiftScopeMetaC>(), true, err);
-        if dm_raw.is_null() {
-            return SiftStatus::ErrOom;
-        }
+            crate::f2::scope::store::common::host_palloc(size_of::<SiftScopeMetaC>(), true)?;
         let dm = dm_raw.cast::<SiftScopeMetaC>();
         let dsec = SiftScopeSectionC {
             p: raw.cast::<c_char>(),
@@ -112,16 +105,13 @@ pub(crate) unsafe fn sift_f2b_hook_dj_open_attach(
             arg: ptr::null_mut(),
         };
         let mut dm_ok = false;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_scope_meta_open_range(dm, &dsec, flags, &mut dm_ok)
-        ));
+        sift_rs_f2a_scope_meta_open_range(dm, &dsec, flags, &mut dm_ok)?;
         let m = &mut *m_ptr.cast::<SiftScopeMetaC>();
         if !dm_ok {
             let _ = sift_rs_f2a_scope_meta_close(m);
             sift_host_free(dm_raw);
             sift_host_free(raw);
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let dmr = &mut *dm;
         let m_v3 = (m.hdr.flags & SIFT_SMETA_NATIVE_V3) != 0;
@@ -131,7 +121,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_open_attach(
             let _ = sift_rs_f2a_scope_meta_close(m);
             sift_host_free(dm_raw);
             sift_host_free(raw);
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if dmr.l0.len == 0 && m.l0.len > 0 {
             dmr.l0 = m.l0;
@@ -167,8 +157,8 @@ pub(crate) unsafe fn sift_f2b_hook_dj_open_attach(
         }
         m.absorbed = dmr.absorbed;
         *ok_out = true;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_dj_verify_finish(
     rel: *mut HostRel,
@@ -176,7 +166,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_verify_finish(
     hdr_ptr: *const CScopeDeltaJournalHdr,
     raw: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let hdr = &*hdr_ptr;
         let mut dm: SiftScopeMetaC = FromZeros::new_zeroed();
         let dsec = SiftScopeSectionC {
@@ -187,33 +177,24 @@ pub(crate) unsafe fn sift_f2b_hook_dj_verify_finish(
             arg: ptr::null_mut(),
         };
         let mut ok = false;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_scope_meta_open_range(&mut dm, &dsec, 0, &mut ok)
-        ));
+        sift_rs_f2a_scope_meta_open_range(&mut dm, &dsec, 0, &mut ok)?;
         if !ok {
             let pgen = (*part).part_gen;
-            return crate::status_of(
-                err,
-                sift_pg_seg_corrupt(rel, pgen, c"Invalid scope delta journal object.".as_ptr()),
-            );
+            return sift_pg_seg_corrupt(rel, pgen, c"Invalid scope delta journal object.".as_ptr());
         }
-        let st = crate::status_of(err, sift_rs_f2a_scope_meta_close(&mut dm));
+        let close_res = sift_rs_f2a_scope_meta_close(&mut dm);
         sift_host_free(raw);
-        sift_pg_base::try_status!(st);
+        close_res?;
         let mut base_part = ptr::null_mut();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_part_open(
-                rel,
-                hdr.base_header_blk,
-                hdr.base_part_gen,
-                0,
-                &mut base_part
-            )
-        ));
-        sift_rs_f2b_ctree_verify(rel, base_part, err)
-    })
+        sift_pg_part_open(
+            rel,
+            hdr.base_header_blk,
+            hdr.base_part_gen,
+            0,
+            &mut base_part,
+        )?;
+        sift_pg_base::guard::call_host(|err| sift_rs_f2b_ctree_verify(rel, base_part, err))
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_dj_corrupt(
     rel: *mut HostRel,
@@ -274,7 +255,7 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_commit(
     summary: *mut CSiftPartDesc,
     started: u64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let storage = &*storage_ptr;
         let (rel, pub_cost) = (storage.summaries, storage.publication_cost);
         let (pages, ninline) = if sec_len > SIFT_SCOPE_DJ_INLINE_CAP as u64 {
@@ -285,25 +266,25 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_commit(
         let cost = sift_pg_part_write_cost(rel.cast(), pages, ninline) + pub_cost;
         if !sift_pg_maint_can_write_since(cost, true, started) {
             *ref_out = sift_pg_base::zero::FromZeros::new_zeroed();
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (mut _is_am, mut _minor, mut _ext, mut f25_ok) = (false, 0u16, false, false);
         sift_pg_col_meta_caps(rel.cast(), &mut _is_am, &mut _minor, &mut _ext, &mut f25_ok);
-        sift_pg_col_meta_upgrade_minor(
-            rel.cast(),
-            if f25_ok {
-                SIFT_F2_FMT_2_5
-            } else {
-                SIFT_F2_FMT_2_4
-            },
-            SIFT_F25_SCOPE_OPT_SPLIT,
-            err,
-        );
-        if gen_id == 0 {
-            crate::try_status!(crate::status_of(
+        sift_pg_base::guard::call_host(|err| {
+            sift_pg_col_meta_upgrade_minor(
+                rel.cast(),
+                if f25_ok {
+                    SIFT_F2_FMT_2_5
+                } else {
+                    SIFT_F2_FMT_2_4
+                },
+                SIFT_F25_SCOPE_OPT_SPLIT,
                 err,
-                sift_pg_manifest_new_gen(rel.cast(), 1, &mut gen_id)
-            ));
+            );
+            SiftStatus::Ok
+        })?;
+        if gen_id == 0 {
+            sift_pg_manifest_new_gen(rel.cast(), 1, &mut gen_id)?;
         }
         let sec = CSecInput {
             tag: SEC_SCOPE_DELTA_JOURNAL,
@@ -317,24 +298,21 @@ pub(crate) unsafe fn sift_f2b_hook_dj_write_commit(
             fill_arg: ptr::null_mut(),
         };
         let mut desc: CSiftPartDesc = FromZeros::new_zeroed();
-        let st = crate::status_of(
-            err,
-            sift_rs_f2b_write_sections(
-                rel.cast(),
-                ord,
-                &raw const sec,
-                1,
-                gen_id,
-                total_nkeys,
-                &raw mut desc,
-                ref_out,
-            ),
-        );
-        if st == SiftStatus::Ok && !summary.is_null() {
+        sift_rs_f2b_write_sections(
+            rel.cast(),
+            ord,
+            &raw const sec,
+            1,
+            gen_id,
+            total_nkeys,
+            &raw mut desc,
+            ref_out,
+        )?;
+        if !summary.is_null() {
             ptr::write(summary, desc);
         }
-        st
-    })
+        Ok(())
+    }
 }
 /* ---- unnamed / chunk_part / route_members / ocr pure-Rust hooks ---- */
 pub(crate) unsafe fn sift_f2b_hook_unnamed_invariant(
@@ -434,19 +412,11 @@ pub(crate) unsafe fn open_desc_lazy(
     index: *mut HostRel,
     header_blk: u32,
     meta_gen: u64,
-    err: &mut SiftErrBuf,
-) -> Result<SiftScopeMetaC, SiftStatus> {
+) -> Result<SiftScopeMetaC, sift_host::SiftError> {
     unsafe {
         let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
-        let st = crate::status_of(
-            err,
-            open_active_ref_lazy(index, header_blk, meta_gen, &mut meta),
-        );
-        if st == SiftStatus::Ok {
-            Ok(meta)
-        } else {
-            Err(st)
-        }
+        open_active_ref_lazy(index, header_blk, meta_gen, &mut meta)?;
+        Ok(meta)
     }
 }
 pub(crate) use super::impact_rt::sift_f2b_hook_impact_plan_run;

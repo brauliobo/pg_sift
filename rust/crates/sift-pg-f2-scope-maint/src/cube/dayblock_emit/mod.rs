@@ -32,22 +32,24 @@ unsafe fn dir_grow_huge<T>(
     p: *mut T,
     cap: &mut u32,
     init_cap: u32,
-    err: *mut SiftErrBuf,
-) -> Result<*mut T, SiftStatus> {
-    unsafe {
-        let new_cap = if *cap == 0 { init_cap } else { *cap * 2 };
-        let bytes = (new_cap as usize) * size_of::<T>();
-        let out = if p.is_null() {
+) -> Result<*mut T, sift_host::SiftError> {
+    let new_cap = if *cap == 0 { init_cap } else { *cap * 2 };
+    let bytes = (new_cap as usize) * size_of::<T>();
+    let mut out: *mut u8 = ptr::null_mut();
+    crate::call_host_ptr(|err| unsafe {
+        out = if p.is_null() {
             sift_host_alloc_huge(mcxt, bytes, 8, false, err)
         } else {
             sift_host_realloc_huge(p.cast(), bytes, err)
         };
         if out.is_null() {
-            return Err(SiftStatus::ErrOom);
+            SiftStatus::ErrOom
+        } else {
+            SiftStatus::Ok
         }
-        *cap = new_cap;
-        Ok(out.cast::<T>())
-    }
+    })?;
+    *cap = new_cap;
+    Ok(out.cast::<T>())
 }
 unsafe fn stream_cube(
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -289,21 +291,26 @@ unsafe fn write_dir_tail<T>(
 unsafe fn emit_dir_section<T>(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     nrecs: u32,
-    err: *mut SiftErrBuf,
-    mut emit_one: impl FnMut(u32, u64, *mut *mut T, *mut u32, *mut u32, *mut HostMemCtx) -> SiftStatus,
-) -> SiftStatus {
+    mut emit_one: impl FnMut(
+        u32,
+        u64,
+        *mut *mut T,
+        *mut u32,
+        *mut u32,
+        *mut HostMemCtx,
+    ) -> Result<(), sift_host::SiftError>,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let base = sift_f2a_write_len(out);
         let mcxt = sift_host_current_mcxt();
         let (mut dir, mut n, mut cap) = (ptr::null_mut(), 0u32, 0u32);
         for i in 0..nrecs {
-            let st = emit_one(i, base, &mut dir, &mut n, &mut cap, mcxt);
-            if !st.is_ok() {
+            if let Err(e) = emit_one(i, base, &mut dir, &mut n, &mut cap, mcxt) {
                 pfree(dir);
-                return st;
+                return Err(e);
             }
         }
-        crate::status_of(&mut *err, write_dir_tail(out, base, dir, n))
+        write_dir_tail(out, base, dir, n)
     }
 }
 pub unsafe extern "C" fn sift_rs_f2a_emit_years(
@@ -312,10 +319,9 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_years(
     nrecs: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        emit_dir_section::<SiftScopeYearCellC>(out, nrecs, err, |i, base, dir, n, cap, mcxt| {
-            crate::status_of(
-                err,
+    sift_pg_base::ffi_guard!(err, {
+        unsafe {
+            emit_dir_section::<SiftScopeYearCellC>(out, nrecs, |i, base, dir, n, cap, mcxt| {
                 sift_rs_f2a_emit_years_key(
                     i,
                     recs.add(i as usize),
@@ -326,10 +332,10 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_years(
                     cap,
                     mcxt,
                     ptr::null_mut(),
-                ),
-            )
-        })
-    }
+                )
+            })
+        }
+    })
 }
 pub(crate) mod days;
 pub(crate) mod excl;

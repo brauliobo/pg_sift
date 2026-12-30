@@ -3,7 +3,6 @@ use super::map_cells::{CSiftScopeMapMeasure, CSiftStrCell};
 use super::mm_count_rt::sift_f2b_hook_mm_granule_elems;
 use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use super::structs::{CScopeParts, CScopeSlot};
-use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::SiftScopeMetaC;
 use crate::f2::scope::common::SIFT_SCOPE_MAP_KEY_BYTES;
 use crate::host::sift_dset_filter_pick;
@@ -24,7 +23,6 @@ use sift_abi::col::{
     SIFT_COLD_LOSSY, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLT_FLOAT4,
     SIFT_COLT_FLOAT8, SIFT_COLT_INT2, SIFT_COLT_INT8,
 };
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 pub(crate) unsafe fn phys_direct_triple(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
@@ -43,8 +41,7 @@ pub(crate) unsafe fn map_phys_of(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     s_ptr: *mut c_void,
     m: &CSiftScopeMapMeasure,
-    err: &mut SiftErrBuf,
-) -> Result<Option<(i32, i32, i32)>, SiftStatus> {
+) -> Result<Option<(i32, i32, i32)>, sift_host::SiftError> {
     unsafe {
         let p = &*p_ptr;
         let st = &*p.store.cast::<CF2Store>();
@@ -55,8 +52,7 @@ pub(crate) unsafe fn map_phys_of(
             par_leaf,
             i32::from(m.key_leaf),
             i32::from(m.val_leaf),
-        )
-        .map_err(|e| crate::status_of(err, Err(e)))?;
+        )?;
         Ok(if pr >= 0 && k >= 0 && v >= 0 {
             Some((pr, k, v))
         } else {
@@ -316,9 +312,8 @@ pub(crate) unsafe fn for_each_map_granule(
     pr: i32,
     k: i32,
     cx_name: *const c_char,
-    err: &mut SiftErrBuf,
-    mut body: impl FnMut(u32, &[bool], &mut SiftErrBuf) -> Result<bool, SiftStatus>,
-) -> Result<bool, SiftStatus> {
+    mut body: impl FnMut(u32, &[bool]) -> Result<bool, sift_host::SiftError>,
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (s, part) = (&*s_ptr, &*part_ptr);
         let mut want = vec![false; usize::from(part.hdr.ncols).max(1)];
@@ -326,30 +321,32 @@ pub(crate) unsafe fn for_each_map_granule(
         want[k as usize] = true;
         let parent_cx = sift_host_current_mcxt();
         let mut cx = ptr::null_mut();
-        crate::check_status(sift_pg_mcxt_create(parent_cx, cx_name, false, &mut cx, err))?;
+        sift_pg_base::guard::call_host(|err| {
+            sift_pg_mcxt_create(parent_cx, cx_name, false, &mut cx, err)
+        })?;
         let mut ok = true;
-        let mut status = SiftStatus::Ok;
+        let mut res = Ok(());
         for off in 0..s.ng {
             if !ok {
                 break;
             }
-            status = sift_host_check_interrupts(err);
-            if status != SiftStatus::Ok {
+            if let Err(e) = sift_pg_base::pg::error::check_interrupts() {
+                res = Err(e);
                 break;
             }
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-            match body(s.phys_first + off, &want, &mut *err) {
+            match body(s.phys_first + off, &want) {
                 Ok(cont) => ok = cont,
-                Err(st) => status = st,
+                Err(e) => res = Err(e),
             }
             drop(_mcxt);
             sift_pg_base::pg::mcxt::pg_mcxt_reset((cx).cast());
-            if status != SiftStatus::Ok {
+            if res.is_err() {
                 break;
             }
         }
         sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
-        status.into_result()?;
+        res?;
         Ok(ok)
     }
 }
@@ -359,9 +356,8 @@ pub(crate) unsafe fn scan_map_granules(
     part_ptr: *mut sift_pg_col::host::types::CSiftPart,
     pr: i32,
     k: i32,
-    err: &mut SiftErrBuf,
     mut on_granule: impl FnMut(&[CSiftStrCell]) -> bool,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let rel = (*p_ptr).rel;
         for_each_map_granule(
@@ -370,22 +366,18 @@ pub(crate) unsafe fn scan_map_granules(
             pr,
             k,
             c"sift map complete granule".as_ptr(),
-            err,
-            |g, want, eb| {
+            |g, want| {
                 let (mut ne, mut ks) = (0u32, ptr::null_mut());
-                crate::check_status(crate::status_of(
-                    eb,
-                    sift_f2b_hook_mm_granule_elems(
-                        rel,
-                        part_ptr,
-                        g,
-                        want.as_ptr(),
-                        pr,
-                        k,
-                        &mut ne,
-                        &mut ks,
-                    ),
-                ))?;
+                sift_f2b_hook_mm_granule_elems(
+                    rel,
+                    part_ptr,
+                    g,
+                    want.as_ptr(),
+                    pr,
+                    k,
+                    &mut ne,
+                    &mut ks,
+                )?;
                 let sl = if ne > 0 && !ks.is_null() {
                     sift_pg_base::guard::opt_slice(ks, ne as usize)
                 } else {

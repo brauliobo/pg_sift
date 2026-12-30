@@ -321,18 +321,18 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_read_meta(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut raw_syn = core::mem::MaybeUninit::<CScopePlanSynopsis>::zeroed();
-        let tlen = sift_pg_base::guard::host_out(0usize, |output, eb| {
-            crate::status_of(
-                eb,
-                super::pg_leaf::sift_pg_col_meta_read_tail(
-                    index,
-                    raw_syn.as_mut_ptr().cast(),
-                    size_of::<CScopePlanSynopsis>(),
-                    output,
-                    meta_out,
-                ),
-            )
-        })?;
+        let tlen = {
+            let mut __ho_val = 0usize;
+            let output = &mut __ho_val;
+            (super::pg_leaf::sift_pg_col_meta_read_tail(
+                index,
+                raw_syn.as_mut_ptr().cast(),
+                size_of::<CScopePlanSynopsis>(),
+                output,
+                meta_out,
+            ))
+            .map(|()| __ho_val)
+        }?;
         let ok = if !syn_out.is_null() && tlen > 0 {
             sift_scope_plan_synopsis_decode(meta_out, raw_syn.as_ptr().cast(), tlen, syn_out)
         } else {
@@ -373,25 +373,25 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_fill_layout(
             *ok_out = false;
             return Ok(());
         }
-        let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_syn_fill_layout_apply(
-                    rel,
-                    owner,
-                    store,
-                    time_leaf,
-                    &raw const syn,
-                    dims_layout.cast(),
-                    has_base_bins,
-                    base_bins.cast(),
-                    summary_gen,
-                    topk,
-                    rings,
-                    output,
-                ),
-            )
-        })?;
+        let ok = {
+            let mut __ho_val = false;
+            let output = &mut __ho_val;
+            (sift_f2b_hook_syn_fill_layout_apply(
+                rel,
+                owner,
+                store,
+                time_leaf,
+                &raw const syn,
+                dims_layout.cast(),
+                has_base_bins,
+                base_bins.cast(),
+                summary_gen,
+                topk,
+                rings,
+                output,
+            ))
+            .map(|()| __ho_val)
+        }?;
         *ok_out = ok;
         Ok(())
     }

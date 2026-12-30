@@ -29,7 +29,7 @@ use crate::f2::cube::wire::{
     put_var128, si_append, skip_dim_ext_counts, skip_dim_ext_top2, wire_unzig, wire_unzig128,
     wire_zig, wire_zig128,
 };
-use crate::f2::cube::{palloc, pfree, set_err};
+use crate::f2::cube::{palloc, pfree};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -371,60 +371,49 @@ pub unsafe fn sift_rs_f2a_opt_stream_emit(
     nsec: &mut u32,
     tag: u16,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let wr = &mut *w;
         if (!wr.active && wr.base_nframes == 0) || wr.nframes == 0 {
-            return crate::status_of(err, writer_close_one(wr, false));
+            return writer_close_one(wr, false);
         }
         let mut s = 0u64;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_emit_begin_section(out, dir, nsec, tag, &mut s)
-        ));
+        sift_f2a_emit_begin_section(out, dir, nsec, tag, &mut s)?;
         let stream_part = |base_sec: *const SiftScopeSectionC,
                            base_off: u64,
                            base_len: u64,
                            pool: *mut c_void|
-         -> SiftStatus {
+         -> Result<(), sift_host::SiftError> {
             if base_len > 0 {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_scope_stream_range(out, base_sec, base_off, base_len)
-                ));
+                sift_f2a_scope_stream_range(out, base_sec, base_off, base_len)?;
             }
             if wr.active {
-                return crate::status_of(err, sift_f2a_scpool_stream_and_close(out, pool));
+                return sift_f2a_scpool_stream_and_close(out, pool);
             }
-            SiftStatus::Ok
+            Ok(())
         };
-        crate::try_status!(stream_part(
+        stream_part(
             &wr.base_sec,
             0,
             wr.base_pay_len,
             wr.payload.as_mut_ptr().cast(),
-        ));
-        crate::try_status!(crate::status_of(err, sift_f2a_scope_write_pad(out)));
-        let stream_at = |off: u64, len: u64, pool: *mut c_void| -> Result<u64, SiftStatus> {
-            let at = sift_f2a_write_len(out) - s;
-            let st = stream_part(&wr.base_dir_sec, off, len, pool);
-            if st.is_ok() { Ok(at) } else { Err(st) }
-        };
-        let (restarts_off, lengths_off) = match stream_at(
+        )?;
+        sift_f2a_scope_write_pad(out)?;
+        let stream_at =
+            |off: u64, len: u64, pool: *mut c_void| -> Result<u64, sift_host::SiftError> {
+                let at = sift_f2a_write_len(out) - s;
+                stream_part(&wr.base_dir_sec, off, len, pool)?;
+                Ok(at)
+            };
+        let restarts_off = stream_at(
             wr.base_restarts_off,
             u64::from(wr.base_nrestarts) * 8,
             wr.restarts.as_mut_ptr().cast(),
-        )
-        .and_then(|roff| {
-            let loff = stream_at(
-                wr.base_lengths_off,
-                u64::from(wr.base_nframes) * 4,
-                wr.lengths.as_mut_ptr().cast(),
-            )?;
-            Ok((roff, loff))
-        }) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        )?;
+        let lengths_off = stream_at(
+            wr.base_lengths_off,
+            u64::from(wr.base_nframes) * 4,
+            wr.lengths.as_mut_ptr().cast(),
+        )?;
         let ft = SiftScopeOptStreamFooterC {
             magic: wr.magic,
             version: SIFT_OPT_STREAM_VER,
@@ -434,12 +423,9 @@ pub unsafe fn sift_rs_f2a_opt_stream_emit(
             restarts_off,
             lengths_off,
         };
-        crate::try_status!(crate::status_of(
-            err,
-            crate::f2::cube::write_pod_st(out, &ft)
-        ));
-        let st = crate::status_of(err, sift_f2a_emit_end_section(out, dir, nsec, s));
+        crate::f2::cube::write_pod_st(out, &ft)?;
+        let res = sift_f2a_emit_end_section(out, dir, nsec, s);
         wr.active = false;
-        st
-    })
+        res
+    }
 }

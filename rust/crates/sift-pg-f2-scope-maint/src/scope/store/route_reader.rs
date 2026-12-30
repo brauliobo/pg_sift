@@ -1,11 +1,10 @@
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_scope_store::route_reader::{
     RouteReaderErr, SafeRouteReader, i64_in_sorted, route_mask_worth, route_time_bounds_safe,
     sort_route_parts,
 };
-use sift_pg_base::host_result;
 pub use sift_pg_f2_storage::host::CSiftScopeRoutePart;
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -17,16 +16,14 @@ pub type RouteReadSecFn = unsafe fn(
     off: u64,
     len: u64,
     dst: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+) -> Result<(), sift_host::SiftError>;
 pub type RouteZstdDecompFn = unsafe fn(
     src: *const u8,
     clen: usize,
     dst: *mut u8,
     rawlen: usize,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+) -> Result<(), sift_host::SiftError>;
 pub type RouteCrc32cFn = unsafe fn(data: *const u8, len: usize) -> u32;
 #[derive(Debug)]
 pub(crate) struct RouteReaderHandle {
@@ -62,14 +59,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_open(
     handle_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     let opened = SafeRouteReader::open(sec_len, |off, dst| unsafe {
-        sift_pg_base::host_result!(read_sec(
-            rel,
-            part,
-            sec,
-            off,
-            dst.len() as u64,
-            dst.as_mut_ptr()
-        ))
+        read_sec(rel, part, sec, off, dst.len() as u64, dst.as_mut_ptr())
     })?;
     match opened {
         Some(inner) => {
@@ -132,27 +122,17 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_read(
         match h.inner.read_range(
             off,
             dst,
-            |sec_off, buf| {
-                host_result!(read_sec(
-                    rel,
-                    part,
-                    sec,
-                    sec_off,
-                    buf.len() as u64,
-                    buf.as_mut_ptr()
-                ))
-            },
+            |sec_off, buf| read_sec(rel, part, sec, sec_off, buf.len() as u64, buf.as_mut_ptr()),
             |src, buf| {
-                sift_pg_base::guard::host_out(false, |output, eb| {
-                    zstd_decomp(
-                        src.as_ptr(),
-                        src.len(),
-                        buf.as_mut_ptr(),
-                        buf.len(),
-                        output,
-                        eb,
-                    )
-                })
+                let mut ok = false;
+                zstd_decomp(
+                    src.as_ptr(),
+                    src.len(),
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                    &mut ok,
+                )?;
+                Ok(ok)
             },
             |buf| crc32c(buf.as_ptr(), buf.len()),
         ) {

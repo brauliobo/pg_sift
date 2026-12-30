@@ -43,7 +43,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{SIFT_COL_CMP_IN, SIFT_COLS_INT};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::pg_rs_call;
 pub(super) unsafe fn router_of(
@@ -329,22 +329,15 @@ pub(super) unsafe fn route_edited_owns_cb(
     skeys: *const i64,
     nkeys: u32,
     hit_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rc = &*ctx.cast::<RouteProbeCtx>();
         let mut it = SiftScopeOwnersC::default();
-        crate::try_status!(crate::status_of(
-            &mut *err,
-            sift_rs_f2a_spm_owners(rc.edits, mem, &mut it)
-        ));
+        sift_rs_f2a_spm_owners(rc.edits, mem, &mut it)?;
         *hit_out = false;
         loop {
             let (mut kord, mut has) = (0u32, false);
-            crate::try_status!(crate::status_of(
-                &mut *err,
-                sift_rs_f2a_spm_next(&mut it, &mut kord, &mut has)
-            ));
+            sift_rs_f2a_spm_next(&mut it, &mut kord, &mut has)?;
             if !has {
                 break;
             }
@@ -356,7 +349,7 @@ pub(super) unsafe fn route_edited_owns_cb(
                 break;
             }
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub(super) unsafe fn route_ckpt_lookup_cb(
@@ -365,12 +358,11 @@ pub(super) unsafe fn route_ckpt_lookup_cb(
     buf: *mut i64,
     cap: u32,
     got_out: *mut u32,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rc = &*ctx.cast::<RouteProbeCtx>();
         *got_out = sift_scope_pck2_cursor_lookup(&mut *rc.pcur, mem, buf, cap);
-        SiftStatus::Ok
+        Ok(())
     }
 }
 #[derive(Debug)]
@@ -490,21 +482,16 @@ pub unsafe fn sift_f2_scope_probe_members(
                         pcur: ptr::null_mut(),
                     };
                     crate::pg_result(rel.cast(), || {
-                        let mut eb = SiftErrBuf::default();
                         for (i, &mem) in mem_sl.iter().enumerate() {
                             if schanged.binary_search(&mem).is_ok() {
                                 let mut hit = false;
-                                let st = route_edited_owns_cb(
+                                route_edited_owns_cb(
                                     (&raw mut rctx).cast(),
                                     mem,
                                     skeys.as_ptr(),
                                     skeys.len() as u32,
                                     &mut hit,
-                                    &mut eb,
-                                );
-                                if !st.is_ok() {
-                                    return Err(crate::err_of(st, "route edited probe failed"));
-                                }
+                                )?;
                                 keep_sl[i] = hit;
                             }
                         }
@@ -532,8 +519,7 @@ pub unsafe fn sift_f2_scope_probe_members(
                     sift_scope_pck2_cursor_close(&mut pcur);
                 }
                 if !edits.is_null() {
-                    let mut eb = SiftErrBuf::default();
-                    let _ = crate::status_of(&mut eb, sift_rs_f2a_spm_free(edits));
+                    let _ = sift_rs_f2a_spm_free(edits);
                 }
                 ok = true;
             },

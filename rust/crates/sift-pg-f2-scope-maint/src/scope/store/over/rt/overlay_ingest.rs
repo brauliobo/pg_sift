@@ -78,16 +78,7 @@ pub(crate) unsafe fn added_part_granule(
     if ngone > 0 && nlive == 0 {
         return true;
     }
-    let mut gcx: *mut sift_abi::HostMemCtx = ptr::null_mut();
-    unsafe {
-        pg_rs_call((*p_ptr).rel, |eb| {
-            gcx = match reset_parts_gcx(p_ptr, eb) {
-                Ok(c) => c,
-                Err(st) => return st,
-            };
-            SiftStatus::Ok
-        });
-    }
+    let gcx = unsafe { crate::pg_result_val((*p_ptr).rel, || reset_parts_gcx(p_ptr)) };
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(gcx) };
     let mut r: CScopeRowsFull = FromZeros::new_zeroed();
     unsafe {
@@ -482,17 +473,11 @@ unsafe fn overlay_open_inner(
                         continue;
                     }
                     let mut vers: *mut [u32; 2] = ptr::null_mut();
-                    crate::call_host_ptr(|eb| {
-                        let gcx =
-                            sift_pg_base::try_status!(value, reset_parts_gcx(p_ptr, &mut *eb));
-                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
-                        let rs = crate::status_of(
-                            eb,
-                            sift_pg_w5a_part_read_vers(p.rel, part, dir, g, &mut vers),
-                        );
-                        drop(_mcxt);
-                        rs
-                    })?;
+                    let gcx = reset_parts_gcx(p_ptr)?;
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
+                    let rs = sift_pg_w5a_part_read_vers(p.rel, part, dir, g, &mut vers);
+                    drop(_mcxt);
+                    rs?;
                     for r in 0..usize::from((*dir.add(g as usize)).nrows) {
                         if unseen > budget {
                             break;

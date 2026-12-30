@@ -38,7 +38,7 @@ use crate::f2::cube::{palloc, pfree};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 #[inline]
 fn need_dset_mask(need: SiftScopeNeedMaskC) -> u8 {
     if need.dset_mask != 0 {

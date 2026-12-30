@@ -240,12 +240,9 @@ impl<'a> EmPackCtx<'a> {
             );
         }
         let mut ok = false;
-        crate::scope::store::call_eb(|eb| unsafe {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_cow_has_range(self.old_ctree.cast(), abs_off, len, self.tag, &mut ok),
-            )
-        })?;
+        unsafe {
+            sift_f2b_hook_cow_has_range(self.old_ctree.cast(), abs_off, len, self.tag, &mut ok)
+        }?;
         Ok(ok)
     }
     fn encode_em_entry(

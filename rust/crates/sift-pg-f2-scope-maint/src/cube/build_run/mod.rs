@@ -43,11 +43,11 @@ use crate::f2::cube::pool::{
 };
 use crate::f2::cube::route::sift_rs_f2a_homes_init;
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
-use crate::f2::cube::{palloc, palloc_in, pfree, repalloc_or_alloc, set_err};
+use crate::f2::cube::{palloc, palloc_in, pfree, repalloc_or_alloc};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 use sift_pg_base::zero::FromZeros;
 const KEYS_INIT: u32 = 64;
 const RUN_POOL_BLK: u32 = 32 * 1024;

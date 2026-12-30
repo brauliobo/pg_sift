@@ -1,7 +1,6 @@
 use super::{call_host_out, storage};
 use crate::scope::store::abi::{CDerivedLedger, CDerivedLinkHeader, CDerivedRecord};
 use crate::scope::store::cfg::structs::{CF2Store, CScopeKeyDecl, CScopeMapMeasures};
-use crate::scope::store::pg::host_try_copy;
 use crate::scope::store::scope_open_rt::CScopeLayoutFull;
 use crate::scope::store::slot_abi::CPlanSnapshot;
 use crate::scope::store::types::CSourcePage;
@@ -526,26 +525,28 @@ pub(crate) unsafe fn sift_pg_w5b_refresh_for_edits(
     rel: *mut HostRel,
     p1_tier: bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         if crate::scope::store::pg::phase_stats::sift_pg_w5b_rel_is_scope_am(rel) {
             let mut wants = p1_tier;
             if !wants {
-                crate::try_status!(host_try_copy(err, || {
+                crate::scope::store::pg::pg_try_copy(|| {
                     wants = crate::f2::preagg::derived_maint_api::maint_step::sift_derived_wants_restart(rel);
-                }));
+                })?;
             }
             if wants {
-                return storage::sift_f2s_pg_derived_request_delayed(rel.cast(), err);
+                return sift_pg_base::guard::call_host(|err| {
+                    storage::sift_f2s_pg_derived_request_delayed(rel.cast(), err)
+                });
             }
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if p1_tier {
             let mut ok = false;
-            crate::status_of(err, sift_pg_maint_request_scope(rel, true, &mut ok))
+            sift_pg_maint_request_scope(rel, true, &mut ok)
         } else {
-            crate::status_of(err, sift_pg_w6b_maint_request_refresh(rel))
+            sift_pg_w6b_maint_request_refresh(rel)
         }
-    })
+    }
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w6b_tbl_flush_and_fold(heap: *mut HostRel, fold: bool) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { storage::sift_f2s_pg_tbl_f2_fold_col_deltas(heap.cast(), u64::from(fold), err) });

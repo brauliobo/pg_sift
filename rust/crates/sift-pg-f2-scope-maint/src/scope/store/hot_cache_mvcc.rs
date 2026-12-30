@@ -13,7 +13,7 @@ use crate::shared::{SiftCachePin, SiftCacheSlot, SiftPinCache};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostSnap, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostSnap};
 use sift_pg_base::zero::FromZeros;
 #[inline]
 fn dv_key_base_eq(a: &CSiftDvDeltaKey, b: &CSiftDvDeltaKey) -> bool {
@@ -109,7 +109,7 @@ fn copy_in_with_vis<V>(
 {
     unsafe {
         let (mut cx, mut copy, mut ok) = (ptr::null_mut(), ptr::null_mut(), false);
-        super::call_eb(|eb| copy_fn(val, &mut cx, &mut copy, &mut ok, eb))?;
+        copy_fn(val, &mut cx, &mut copy, &mut ok)?;
         if !ok {
             return Ok(None);
         }
@@ -128,8 +128,7 @@ type CopyInFn<V> = unsafe fn(
     *mut *mut HostMemCtx,
     *mut *mut c_void,
     *mut bool,
-    *mut SiftErrBuf,
-) -> SiftStatus;
+) -> Result<(), sift_host::SiftError>;
 type SameFn = unsafe extern "C" fn(*const SiftCacheSlot, *const c_void) -> bool;
 trait MvccPutSlot: Sized {
     type Key: Copy;

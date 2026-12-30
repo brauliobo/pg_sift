@@ -40,12 +40,12 @@ use crate::f2::cube::topk::{
     sift_rs_f2a_scope_topk_get_ring, sift_topk_read,
 };
 use crate::f2::cube::wire::{scope_inner_lz4, si_append};
-use crate::f2::cube::{align8_u64, palloc_in, pfree, set_err};
+use crate::f2::cube::{align8_u64, palloc_in, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftStatus};
 pub(crate) mod finish;
 pub(crate) mod init;
 pub(crate) mod topk;

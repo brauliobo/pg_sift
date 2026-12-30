@@ -59,12 +59,12 @@ pub(crate) unsafe fn sift_rs_f2b_scope_open_part(
     flags: u32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        crate::status_of(
-            eb,
-            sift_f2b_hook_scope_open_part_run(rel, part, m.cast(), flags, output),
-        )
-    })?;
+    let ok = {
+        let mut __ho_val = false;
+        let output = &mut __ho_val;
+        (unsafe { sift_f2b_hook_scope_open_part_run(rel, part, m.cast(), flags, output) })
+            .map(|()| __ho_val)
+    }?;
     *ok_out = ok;
     Ok(())
 }
@@ -78,12 +78,12 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_open(
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| {
         let _f = || {
-            let ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-                crate::status_of(
-                    eb,
-                    sift_f2b_hook_ctree_open_run(rel, part, m.cast(), flags, output),
-                )
-            })?;
+            let ok = {
+                let mut __ho_val = false;
+                let output = &mut __ho_val;
+                (unsafe { sift_f2b_hook_ctree_open_run(rel, part, m.cast(), flags, output) })
+                    .map(|()| __ho_val)
+            }?;
             *ok_out = ok;
             Ok(())
         };

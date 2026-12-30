@@ -30,8 +30,8 @@ use crate::scope::store::over::core::{CSiftMeasMask, span_has};
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::SiftStatus;
 use sift_abi::col::SIFT_COLTAG_JNULL;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::shape::{scope_month_end, scope_month_first, scope_month_of};
 const F2B_BM: u32 = 256;
 use crate::f2::consts::{SIFT_F2S_NEED_TIME, SIFT_ROUTE_NONE};
@@ -132,13 +132,13 @@ pub(crate) unsafe fn sift_f2b_hook_map_parent_phys(
     pd_out: &mut bool,
     hp_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let p = &*p_ptr;
         let (st, m) = (&*p.store.cast::<CF2Store>(), &*m_ptr);
         let par = i32::from((*(*st.schema).cols.add(usize::from(m.val_leaf))).parent);
         *par_out = par;
-        match map_phys_of(p_ptr, s_ptr, m, err) {
-            Ok(Some((g, k, v))) => {
+        match map_phys_of(p_ptr, s_ptr, m)? {
+            Some((g, k, v)) => {
                 let gv = &*v_ptr;
                 let chunks = gv.hdr.add(1).cast::<CChunkRef>();
                 let enc = (*chunks.add((k + 1) as usize)).enc;
@@ -148,19 +148,17 @@ pub(crate) unsafe fn sift_f2b_hook_map_parent_phys(
                 *hp_out = true;
                 *pd_out = (enc & (SIFT_ENC_MASK | SIFT_ENC_PART_DICT))
                     == (SIFT_CENC_DICT_CODE | SIFT_ENC_PART_DICT);
-                SiftStatus::Ok
             }
-            Ok(None) => {
+            None => {
                 *g_out = -1;
                 *k_out = -1;
                 *val_out = -1;
                 *hp_out = false;
                 *pd_out = false;
-                SiftStatus::Ok
             }
-            Err(e) => e,
         }
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_rows_set_meas(
     r_ptr: *mut SiftScopeRowsFullC,
@@ -467,8 +465,7 @@ pub(crate) unsafe fn sift_f2b_hook_member_mask_run(
 unsafe fn route_want_slots(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
     members: &[i64],
-    err: &mut SiftErrBuf,
-) -> Result<Option<Vec<bool>>, SiftStatus> {
+) -> Result<Option<Vec<bool>>, sift_host::SiftError> {
     unsafe {
         let p = &*p_ptr;
         if p.meta.is_null() || p.n == 0 {
@@ -477,11 +474,7 @@ unsafe fn route_want_slots(
         let m = &*p.meta;
         let (mut rgen, mut use_er) = (0u64, false);
         if m.ent_route.len > 0 {
-            let rs = crate::status_of(
-                err,
-                sift_rs_f2a_scope_ent_route_gen(p.meta.cast(), &mut rgen, &mut use_er),
-            );
-            rs.into_result()?;
+            sift_rs_f2a_scope_ent_route_gen(p.meta.cast(), &mut rgen, &mut use_er)?;
         }
         let use_mk = !use_er && (m.pair_ckpt_v2.len > 0 || m.member_keys.len > 0);
         if !use_er && !use_mk {
@@ -493,17 +486,14 @@ unsafe fn route_want_slots(
             let mut nh = 0u32;
             if use_er {
                 let mut rk = 0u32;
-                crate::check_status(crate::status_of(
-                    err,
-                    sift_rs_f2a_scope_ent_route(
-                        p.meta.cast(),
-                        mem,
-                        homes.as_mut_ptr(),
-                        64,
-                        &mut nh,
-                        &mut rk,
-                    ),
-                ))?;
+                sift_rs_f2a_scope_ent_route(
+                    p.meta.cast(),
+                    mem,
+                    homes.as_mut_ptr(),
+                    64,
+                    &mut nh,
+                    &mut rk,
+                )?;
                 if rk == SIFT_ROUTE_NONE {
                     continue;
                 }
@@ -511,16 +501,7 @@ unsafe fn route_want_slots(
                     return Ok(None);
                 }
             } else {
-                crate::check_status(crate::status_of(
-                    err,
-                    sift_rs_f2a_scope_member_keys(
-                        p.meta.cast(),
-                        mem,
-                        homes.as_mut_ptr(),
-                        64,
-                        &mut nh,
-                    ),
-                ))?;
+                sift_rs_f2a_scope_member_keys(p.meta.cast(), mem, homes.as_mut_ptr(), 64, &mut nh)?;
                 if nh == 0 || nh > 64 {
                     return Ok(None);
                 }
@@ -543,57 +524,37 @@ unsafe fn route_want_slots(
                 SIFT_SCOPE_L1_CAP];
             for &hk in &all {
                 let (mut sc_buf, mut r_ptr) = (SiftScopeL2RootC::default(), ptr::null());
-                crate::check_status(crate::status_of(
-                    err,
-                    sift_rs_f2a_scope_l2_find_ord(
-                        &*p.meta,
-                        hk,
-                        &mut sc_buf,
-                        ptr::null_mut(),
-                        &mut r_ptr,
-                    ),
-                ))?;
+                sift_rs_f2a_scope_l2_find_ord(
+                    &*p.meta,
+                    hk,
+                    &mut sc_buf,
+                    ptr::null_mut(),
+                    &mut r_ptr,
+                )?;
                 if r_ptr.is_null() {
                     return Ok(None);
                 }
                 let r = &*r_ptr;
                 for ni in 0..r.l1_count {
                     let mut nd_buf = SiftScopeL1NodeC::default();
-                    crate::check_status(crate::status_of(
-                        err,
-                        sift_f2a_scope_node_at(p.meta, r.l1_first + ni, &mut nd_buf),
-                    ))?;
+                    sift_f2a_scope_node_at(p.meta, r.l1_first + ni, &mut nd_buf)?;
                     let nd_ptr = &raw const nd_buf;
                     let mut hits = false;
-                    crate::check_status(crate::status_of(
-                        err,
-                        sift_rs_f2a_scope_node_hits_any(
-                            p.meta,
-                            nd_ptr,
-                            &sm,
-                            sm.len() as u32,
-                            &mut hits,
-                        ),
-                    ))?;
+                    sift_rs_f2a_scope_node_hits_any(
+                        p.meta,
+                        nd_ptr,
+                        &sm,
+                        sm.len() as u32,
+                        &mut hits,
+                    )?;
                     if !hits {
                         continue;
                     }
                     let mut nr = 0u32;
-                    crate::check_status(crate::status_of(
-                        err,
-                        sift_rs_f2a_scope_node_refs(p.meta, nd_ptr, refs.as_mut_ptr(), &mut nr),
-                    ))?;
+                    sift_rs_f2a_scope_node_refs(p.meta, nd_ptr, refs.as_mut_ptr(), &mut nr)?;
                     for rf in refs.iter().take(nr as usize) {
                         let (mut sl_ptr, mut lg) = (ptr::null_mut(), 0u32);
-                        crate::check_status(crate::status_of(
-                            err,
-                            sift_pg_over_slot_of(
-                                p_ptr,
-                                rf.global_granule_idx,
-                                &mut sl_ptr,
-                                &mut lg,
-                            ),
-                        ))?;
+                        sift_pg_over_slot_of(p_ptr, rf.global_granule_idx, &mut sl_ptr, &mut lg)?;
                         if !sl_ptr.is_null() {
                             let idx = (sl_ptr.cast::<CScopeSlot>().offset_from(p.s)) as usize;
                             want[idx] = true;
@@ -616,18 +577,15 @@ pub(crate) unsafe fn members_cubes_try_em_or_route(
     ws_out: &mut Vec<bool>,
     has_ws_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *handled_out = false;
         *has_ws_out = false;
         if n > F2B_BM {
-            return crate::status_of(
-                err,
-                sift_pg_invariant_fail(c"scope entity: batch exceeds limit".as_ptr()),
-            );
+            return sift_pg_invariant_fail(c"scope entity: batch exceeds limit".as_ptr());
         }
         if n == 0 {
             *handled_out = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let p = &*p_ptr;
         let sc = &*p.sc.cast::<CScopeCfgFull>();
@@ -654,36 +612,26 @@ pub(crate) unsafe fn members_cubes_try_em_or_route(
                 let ie = p.excl_leaf < 0;
                 for (i, &mem) in mems.iter().enumerate() {
                     let dst = out.add(i);
-                    crate::try_status!(crate::status_of(
-                        err,
-                        sift_rs_f2a_scube_init(dst, sc.shape)
-                    ));
+                    sift_rs_f2a_scube_init(dst, sc.shape)?;
                     let mut got = false;
-                    crate::try_status!(crate::status_of(
-                        err,
-                        sift_rs_f2a_scope_entity_month_cube(
-                            p.meta, mem, m0, m1, true, ie, sc.shape, dst, &mut got
-                        )
-                    ));
+                    sift_rs_f2a_scope_entity_month_cube(
+                        p.meta, mem, m0, m1, true, ie, sc.shape, dst, &mut got,
+                    )?;
                     *has.add(i) = got;
                     if !got {
                         sift_scube_free(dst);
                     }
                 }
                 *handled_out = true;
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
-        match route_want_slots(p_ptr, mems, err) {
-            Ok(Some(v)) => {
-                *ws_out = v;
-                *has_ws_out = true;
-                SiftStatus::Ok
-            }
-            Ok(None) => SiftStatus::Ok,
-            Err(st) => st,
+        if let Some(v) = route_want_slots(p_ptr, mems)? {
+            *ws_out = v;
+            *has_ws_out = true;
         }
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_span_rows_decode_time(
     p_ptr: *mut c_void,

@@ -7,7 +7,6 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::{empty_section, empty_write, palloc, pfree, stringinfo_new};
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 struct TestBuildReq {
     shape: SiftScopeShapeC,
@@ -217,7 +216,6 @@ fn build_and_verify(
     flags: u32,
 ) -> (u64, u64, u64, u64, u32) {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let n = w.pairs.len();
         let pg_pairs = palloc(n * core::mem::size_of::<SiftScopeMemberKeyC>(), false)
             .cast::<SiftScopeMemberKeyC>();
@@ -250,62 +248,47 @@ fn build_and_verify(
             peak_bytes_out: &raw mut peak_bytes,
             runs_out: &raw mut runs,
         };
-        let st = crate::status_of(&mut eb, sift_f2a_test_build_object(&mut req));
-        t.chk(
-            st == SiftStatus::Ok && out_buf.len > 0,
-            "world build failed",
-        );
-        if st == SiftStatus::Ok && out_buf.len > 0 {
+        let st = sift_f2a_test_build_object(&mut req);
+        t.chk(st.is_ok() && out_buf.len > 0, "world build failed");
+        if st.is_ok() && out_buf.len > 0 {
             let mut meta: SiftScopeMetaC = FromZeros::new_zeroed();
             let mut obj_sec = empty_section();
             obj_sec.p = out_buf.data.cast_const();
             obj_sec.len = out_buf.len as u64;
             let mut ok_open = false;
-            let st_o = crate::status_of(
-                &mut eb,
-                crate::f2::cube::object::meta::sift_rs_f2a_scope_meta_open_range(
-                    &mut meta,
-                    &obj_sec,
-                    0,
-                    &mut ok_open,
-                ),
+            let st_o = crate::f2::cube::object::meta::sift_rs_f2a_scope_meta_open_range(
+                &mut meta,
+                &obj_sec,
+                0,
+                &mut ok_open,
             );
-            t.chk(st_o == SiftStatus::Ok && ok_open, "world meta open");
+            t.chk(st_o.is_ok() && ok_open, "world meta open");
             if ok_open {
                 for (k, exp_cnt, exp_sum) in w.key_totals() {
                     let mut root = SiftScopeL2RootC::default();
                     let mut ptr_out = ptr::null();
-                    let st_f = crate::status_of(
-                        &mut eb,
-                        crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(
-                            &meta,
-                            k,
-                            &mut root,
-                            ptr::null_mut(),
-                            &mut ptr_out,
-                        ),
+                    let st_f = crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(
+                        &meta,
+                        k,
+                        &mut root,
+                        ptr::null_mut(),
+                        &mut ptr_out,
                     );
-                    t.chk(
-                        st_f == SiftStatus::Ok && !ptr_out.is_null(),
-                        "world l2_find",
-                    );
+                    t.chk(st_f.is_ok() && !ptr_out.is_null(), "world l2_find");
                     if !ptr_out.is_null() {
                         let mut acc = SiftScopeCubeAccC::default();
                         let mut ok_c = false;
-                        let st_c = crate::status_of(
-                            &mut eb,
-                            crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube(
-                                &meta,
-                                ptr_out,
-                                crate::f2::cube::abi::SIFT_SCOPE_NO_MONTH,
-                                &mut acc,
-                                &mut ok_c,
-                            ),
+                        let st_c = crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube(
+                            &meta,
+                            ptr_out,
+                            crate::f2::cube::abi::SIFT_SCOPE_NO_MONTH,
+                            &mut acc,
+                            &mut ok_c,
                         );
                         let sum_ok =
                             ok_c && !acc.leaf.is_null() && (*acc.leaf).sum.lo as i64 == exp_sum;
                         t.chk(
-                            st_c == SiftStatus::Ok && acc.row_count == exp_cnt && sum_ok,
+                            st_c.is_ok() && acc.row_count == exp_cnt && sum_ok,
                             "world key cube parity",
                         );
                     }
@@ -424,43 +407,33 @@ pub(super) fn run_world_scenario(scenario: &str, t: &mut TCheck) {
         return;
     }
     if scenario == "compact_em" {
-        let mut eb = SiftErrBuf::default();
         let mut w = SynthWorld::generate(t, 30, 6, 3, 4);
         unsafe {
             build_and_verify(&mut w, t, 0, SIFT_SMETA_ENTITY_MONTH);
             let mut shape = SiftScopeShapeC::default();
             shape.nmeas = 1;
             let mut em_acc = ptr::null_mut();
-            let st_b = crate::status_of(
-                &mut eb,
-                crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_begin(
-                    ptr::null_mut(),
-                    shape,
-                    ptr::null(),
-                    0,
-                    0,
-                    &mut em_acc,
-                ),
+            let st_b = crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_begin(
+                ptr::null_mut(),
+                shape,
+                ptr::null(),
+                0,
+                0,
+                &mut em_acc,
             );
-            t.chk(
-                st_b == SiftStatus::Ok && !em_acc.is_null(),
-                "compact_em em_begin",
-            );
+            t.chk(st_b.is_ok() && !em_acc.is_null(), "compact_em em_begin");
             if !em_acc.is_null() {
                 let mut sec_buf = stringinfo_new(256);
                 let mut wr = empty_write();
                 wr.append = crate::f2::cube::abi::sift_f2a_scope_write_flat_fn();
                 wr.arg = (&raw mut sec_buf).cast();
                 let mut wrote = false;
-                let st_f = crate::status_of(
-                    &mut eb,
-                    crate::f2::cube::ent_month::finish::sift_rs_f2a_em_finish(
-                        em_acc,
-                        (&raw mut wr),
-                        &mut wrote,
-                    ),
+                let st_f = crate::f2::cube::ent_month::finish::sift_rs_f2a_em_finish(
+                    em_acc,
+                    &raw mut wr,
+                    &mut wrote,
                 );
-                t.chk(st_f == SiftStatus::Ok, "compact_em em_finish");
+                t.chk(st_f.is_ok(), "compact_em em_finish");
                 let mut sec: SiftScopeSectionC = empty_section();
                 sec.p = sec_buf.data.cast_const();
                 sec.len = sec_buf.len as u64;

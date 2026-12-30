@@ -156,15 +156,12 @@ unsafe fn cow_open_raw(
     root: *const sift_pg_col::host::types::CSiftPart,
     data_sec: *const u8,
 ) -> Result<CowOpenRaw, SiftError> {
-    let (g, blk, dlen, slen, p) = sift_pg_base::guard::host_out(
-        (0u64, 0u32, 0u64, 0u64, ptr::null_mut()),
-        |(g, blk, dlen, slen, p), eb| unsafe {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_cow_open_raw(rel, root, data_sec.cast(), g, blk, dlen, slen, p),
-            )
-        },
-    )?;
+    let (g, blk, dlen, slen, p) = {
+        let mut __ho_val = (0u64, 0u32, 0u64, 0u64, ptr::null_mut());
+        let (g, blk, dlen, slen, p) = &mut __ho_val;
+        (unsafe { sift_f2b_hook_cow_open_raw(rel, root, data_sec.cast(), g, blk, dlen, slen, p) })
+            .map(|()| __ho_val)
+    }?;
     Ok(CowOpenRaw {
         root_gen: g,
         root_blk: blk,

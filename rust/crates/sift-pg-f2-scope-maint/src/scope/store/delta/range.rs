@@ -21,12 +21,11 @@ use crate::scope::store::over::dv::{
     sift_f2b_hook_scube_row_count, sift_rs_f2b_gone_span_cube,
 };
 use crate::scope::store::query_rt::sift_f2b_hook_scube_dset_append;
-use crate::scope::store::status_to_err;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
+use sift_abi::HostScope;
 use sift_f2_cube::em_memo::{EmDayPresenceMemo, EmDayPresenceVal};
 use sift_f2_scope_store::delta_plan::{
     RangeDayBounds, RangePeriodStep, decompose_range_periods, distinct_candidate_month_range,
@@ -180,29 +179,24 @@ fn range_fill_dsets(
         };
         let mut cand = CubeBuf::default();
         let mut have_cand = false;
-        let mut eb = SiftErrBuf::default();
         let (mo_lo, mo_hi) = distinct_candidate_month_range(w_dlo, w_dhi);
-        let st = crate::status_of(
-            &mut eb,
-            sift_f2b_hook_delta_read_period_cube(
-                sc.cast(),
-                3,
-                root_buf.cast(),
-                key_ord,
-                mo_lo,
-                mo_hi,
-                dneed,
-                unfiltered_excl,
-                has_excl,
-                cand.as_mut_ptr().cast(),
-                &mut have_cand,
-            ),
-        );
-        if st != SiftStatus::Ok {
+        if let Err(e) = sift_f2b_hook_delta_read_period_cube(
+            sc.cast(),
+            3,
+            root_buf.cast(),
+            key_ord,
+            mo_lo,
+            mo_hi,
+            dneed,
+            unfiltered_excl,
+            has_excl,
+            cand.as_mut_ptr().cast(),
+            &mut have_cand,
+        ) {
             if have_cand {
                 sift_f2b_hook_scube_free(cand.as_mut_ptr());
             }
-            status_to_err(st, &eb)?;
+            return Err(e);
         }
         if !have_cand {
             return Ok(false);
@@ -246,37 +240,32 @@ fn range_fill_dsets(
             EM_DAY_MEMO.with(|cache| cache.borrow_mut().clear_all());
             None
         };
-        for ei in 0..(nent as usize) {
-            let ci = crate::c::sift_host_check_interrupts(&mut eb);
-            if ci != SiftStatus::Ok {
-                sift_f2b_hook_scube_free(cand.as_mut_ptr());
-                status_to_err(ci, &eb)?;
-            }
-            let ent_id = *ids.add(ei);
-            if !removed.is_empty() && removed.binary_search(&ent_id).is_ok() {
-                continue;
-            }
-            let (mut any_row, mut unknown) = (false, false);
-            let (mut present, mut skip) = (CSiftMeasMask::ZERO, CSiftMeasMask::ZERO);
-            let cached = memo_ctx.and_then(|(slot_idx, memo_key)| {
-                EM_DAY_MEMO.with(|cache| {
-                    let mut c = cache.borrow_mut();
-                    let slot = &mut c.slots[slot_idx];
-                    if slot.key == Some(memo_key) {
-                        slot.memo.get(ent_id)
-                    } else {
-                        None
-                    }
-                })
-            });
-            if let Some(v) = cached {
-                any_row = v.any_row;
-                unknown = v.unknown;
-                present.w = v.present;
-                skip.w = v.skip;
-            } else {
-                let stp = crate::status_of(
-                    &mut eb,
+        let res: Result<bool, sift_host::SiftError> = (|| {
+            for ei in 0..(nent as usize) {
+                sift_pg_base::pg::error::check_interrupts()?;
+                let ent_id = *ids.add(ei);
+                if !removed.is_empty() && removed.binary_search(&ent_id).is_ok() {
+                    continue;
+                }
+                let (mut any_row, mut unknown) = (false, false);
+                let (mut present, mut skip) = (CSiftMeasMask::ZERO, CSiftMeasMask::ZERO);
+                let cached = memo_ctx.and_then(|(slot_idx, memo_key)| {
+                    EM_DAY_MEMO.with(|cache| {
+                        let mut c = cache.borrow_mut();
+                        let slot = &mut c.slots[slot_idx];
+                        if slot.key == Some(memo_key) {
+                            slot.memo.get(ent_id)
+                        } else {
+                            None
+                        }
+                    })
+                });
+                if let Some(v) = cached {
+                    any_row = v.any_row;
+                    unknown = v.unknown;
+                    present.w = v.present;
+                    skip.w = v.skip;
+                } else {
                     sift_f2b_hook_delta_em_day_presence(
                         sc.cast(),
                         ent_id,
@@ -288,51 +277,37 @@ fn range_fill_dsets(
                         &mut present,
                         &mut skip,
                         &mut unknown,
-                    ),
-                );
-                if stp != SiftStatus::Ok {
-                    sift_f2b_hook_scube_free(cand.as_mut_ptr());
-                    status_to_err(stp, &eb)?;
+                    )?;
+                    if let Some((slot_idx, memo_key)) = memo_ctx {
+                        let val = EmDayPresenceVal {
+                            any_row,
+                            unknown,
+                            present: present.w,
+                            skip: skip.w,
+                        };
+                        EM_DAY_MEMO.with(|cache| {
+                            let mut c = cache.borrow_mut();
+                            let slot = &mut c.slots[slot_idx];
+                            if slot.key == Some(memo_key) {
+                                slot.memo.insert(ent_id, val);
+                            }
+                        });
+                    }
                 }
-                if let Some((slot_idx, memo_key)) = memo_ctx {
-                    let val = EmDayPresenceVal {
-                        any_row,
-                        unknown,
-                        present: present.w,
-                        skip: skip.w,
-                    };
-                    EM_DAY_MEMO.with(|cache| {
-                        let mut c = cache.borrow_mut();
-                        let slot = &mut c.slots[slot_idx];
-                        if slot.key == Some(memo_key) {
-                            slot.memo.insert(ent_id, val);
-                        }
-                    });
+                if unknown || skip.and(meas_mask).any() {
+                    return Ok(false);
                 }
-            }
-            if unknown || skip.and(meas_mask).any() {
-                sift_f2b_hook_scube_free(cand.as_mut_ptr());
-                return Ok(false);
-            }
-            if any_row {
-                let sta0 =
-                    crate::status_of(&mut eb, sift_f2b_hook_scube_dset_append(out, 0, ent_id));
-                if sta0 != SiftStatus::Ok {
-                    sift_f2b_hook_scube_free(cand.as_mut_ptr());
-                    status_to_err(sta0, &eb)?;
-                }
-                if d1m >= 0 && present.test(d1m as u32) {
-                    let sta1 =
-                        crate::status_of(&mut eb, sift_f2b_hook_scube_dset_append(out, 1, ent_id));
-                    if sta1 != SiftStatus::Ok {
-                        sift_f2b_hook_scube_free(cand.as_mut_ptr());
-                        status_to_err(sta1, &eb)?;
+                if any_row {
+                    sift_f2b_hook_scube_dset_append(out, 0, ent_id)?;
+                    if d1m >= 0 && present.test(d1m as u32) {
+                        sift_f2b_hook_scube_dset_append(out, 1, ent_id)?;
                     }
                 }
             }
-        }
+            Ok(true)
+        })();
         sift_f2b_hook_scube_free(cand.as_mut_ptr());
-        Ok(true)
+        res
     }
 }
 pub(crate) fn fold_checked(
@@ -422,19 +397,18 @@ pub(crate) fn range_cube_impl(
             return Ok(false);
         }
         let mut root_buf = [0u64; 16];
-        let (found_root, key_ord) =
-            sift_pg_base::guard::host_out((false, 0u32), |(found_root, key_ord), eb| {
-                crate::status_of(
-                    eb,
-                    sift_f2b_hook_delta_find_root_ord(
-                        sc.cast(),
-                        key,
-                        found_root,
-                        key_ord,
-                        root_buf.as_mut_ptr().cast(),
-                    ),
-                )
-            })?;
+        let (found_root, key_ord) = {
+            let mut __ho_val = (false, 0u32);
+            let (found_root, key_ord) = &mut __ho_val;
+            (sift_f2b_hook_delta_find_root_ord(
+                sc.cast(),
+                key,
+                found_root,
+                key_ord,
+                root_buf.as_mut_ptr().cast(),
+            ))
+            .map(|()| __ho_val)
+        }?;
         let mut edit_guard = RangeEditGuard(SiftScopeEditC::default());
         if nchanged > 0 {
             let mut can_range = false;
@@ -519,24 +493,19 @@ pub(crate) fn range_cube_impl(
                     };
                     let mut c = CubeBuf::default();
                     let mut has_c = false;
-                    let res = crate::scope::store::call_eb(|eb| {
-                        crate::status_of(
-                            eb,
-                            sift_f2b_hook_delta_read_period_cube(
-                                sc.cast(),
-                                kind,
-                                root_buf.as_ptr().cast(),
-                                key_ord,
-                                a,
-                                b,
-                                need,
-                                qq.unfiltered_excl,
-                                has_excl,
-                                (c.as_mut_ptr()).cast(),
-                                &mut has_c,
-                            ),
-                        )
-                    });
+                    let res = sift_f2b_hook_delta_read_period_cube(
+                        sc.cast(),
+                        kind,
+                        root_buf.as_ptr().cast(),
+                        key_ord,
+                        a,
+                        b,
+                        need,
+                        qq.unfiltered_excl,
+                        has_excl,
+                        (c.as_mut_ptr()).cast(),
+                        &mut has_c,
+                    );
                     fold_checked(out, &mut have, res, has_c, &mut c)?;
                 }
             }
@@ -631,18 +600,13 @@ pub(crate) fn range_cube_impl(
                     pad: [0; 6],
                 };
                 let mut has_a = false;
-                let res_a = crate::scope::store::call_eb(|eb| {
-                    crate::status_of(
-                        eb,
-                        sift_f2b_hook_delta_added_cube_span(
-                            sc.cast(),
-                            key,
-                            wspan,
-                            added.as_mut_ptr(),
-                            &mut has_a,
-                        ),
-                    )
-                });
+                let res_a = sift_f2b_hook_delta_added_cube_span(
+                    sc.cast(),
+                    key,
+                    wspan,
+                    added.as_mut_ptr(),
+                    &mut has_a,
+                );
                 if res_a.is_ok() && has_a && want_dist_days {
                     extra_dsets.collect_from(added.as_ptr().cast());
                 }

@@ -34,8 +34,8 @@ use crate::shared::CSiftPartitionEntry;
 pub(crate) use crate::shared::CSiftZone;
 use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
+use sift_abi::HostRel;
 use sift_abi::ffi::{CSiftGranuleDesc, CSiftSecDirEntry};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 /// Exact C ABI mirror of `SiftF2ScopeExcl` (32 bytes).
 #[repr(C)]
@@ -483,26 +483,23 @@ pub(crate) unsafe fn ensure_parts_cx(
     p: *mut CScopeParts,
     slot_off: usize,
     name: &'static core::ffi::CStr,
-    err: &mut SiftErrBuf,
-) -> Result<*mut sift_abi::HostMemCtx, SiftStatus> {
+) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
     let slot = unsafe { parts_field::<*mut c_void>(p, slot_off) };
     if unsafe { *slot }.is_null() {
         let parent = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
-        let rs = unsafe {
+        sift_pg_base::guard::call_host(|err| unsafe {
             super::pg_leaf::sift_pg_mcxt_create(parent, name.as_ptr(), false, slot.cast(), err)
-        };
-        rs.into_result()?;
+        })?;
     }
     Ok(unsafe { (*slot).cast() })
 }
 pub(crate) unsafe fn reset_parts_gcx(
     p: *mut CScopeParts,
-    err: &mut SiftErrBuf,
-) -> Result<*mut sift_abi::HostMemCtx, SiftStatus> {
+) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
     let gcx_slot = unsafe { &mut (*p).gcx };
     if gcx_slot.is_null() {
         let parent = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
-        crate::check_status(unsafe {
+        sift_pg_base::guard::call_host(|err| unsafe {
             super::pg_leaf::sift_pg_mcxt_create(
                 parent,
                 c"sift scope granule".as_ptr(),
@@ -512,7 +509,7 @@ pub(crate) unsafe fn reset_parts_gcx(
             )
         })?;
     } else {
-        crate::check_status(unsafe {
+        sift_pg_base::guard::call_host(|err| unsafe {
             crate::scope::store::delta::rt::sift_host_pg_mcxt_reset(*gcx_slot, err)
         })?;
     }

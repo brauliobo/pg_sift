@@ -6,12 +6,11 @@ use crate::scope::store::over::core::{
     CSiftMeasMask, CSiftScopeNewest, CSiftScopeShape, sift_f2b_hook_scube_free,
 };
 use crate::scope::store::over::dv::sift_f2b_hook_scube_row_count;
-use crate::scope::store::status_to_err;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use core::ffi::c_void;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
-use sift_abi::{HostScope, SiftErrBuf};
+use sift_abi::HostScope;
 use sift_f2_cube::shape::{
     scope_day_end, scope_day_of, scope_day_start, scope_month_end, scope_month_first,
     scope_month_of,
@@ -130,10 +129,9 @@ pub(crate) fn fold_into(
             *have = true;
             Ok(())
         } else {
-            let mut eb = SiftErrBuf::default();
-            let st = crate::status_of(&mut eb, sift_f2b_hook_scube_merge(dst, src.as_ptr().cast()));
+            let res = sift_f2b_hook_scube_merge(dst, src.as_ptr().cast());
             sift_f2b_hook_scube_free(src.as_mut_ptr());
-            status_to_err(st, &eb)
+            res
         }
     }
 }
@@ -147,26 +145,22 @@ pub(crate) fn key_cube_impl(
     unsafe {
         let mut shape = MaybeUninit::<CSiftScopeShape>::zeroed();
         let mut root_buf = [0u64; 16];
-        let (unfiltered_excl, changed, nchanged, has_added_cb, has_root) =
-            sift_pg_base::guard::host_out(
-                (false, ptr::null(), 0u32, false, false),
-                |(unfiltered_excl, changed, nchanged, has_added_cb, has_root), eb| {
-                    crate::status_of(
-                        eb,
-                        sift_f2b_hook_delta_key_ctx(
-                            sc.cast(),
-                            key,
-                            shape.as_mut_ptr(),
-                            unfiltered_excl,
-                            changed,
-                            nchanged,
-                            has_added_cb,
-                            has_root,
-                            root_buf.as_mut_ptr().cast(),
-                        ),
-                    )
-                },
-            )?;
+        let (unfiltered_excl, changed, nchanged, has_added_cb, has_root) = {
+            let mut __ho_val = (false, ptr::null(), 0u32, false, false);
+            let (unfiltered_excl, changed, nchanged, has_added_cb, has_root) = &mut __ho_val;
+            (sift_f2b_hook_delta_key_ctx(
+                sc.cast(),
+                key,
+                shape.as_mut_ptr(),
+                unfiltered_excl,
+                changed,
+                nchanged,
+                has_added_cb,
+                has_root,
+                root_buf.as_mut_ptr().cast(),
+            ))
+            .map(|()| __ho_val)
+        }?;
         let _ = (shape, has_added_cb);
         let mut qq = *q;
         qq.unfiltered_excl = unfiltered_excl;
@@ -208,12 +202,12 @@ pub(crate) fn slice_cube_impl(
     hi: i64,
     out: *mut c_void,
 ) -> Result<bool, sift_host::SiftError> {
-    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        crate::status_of(
-            eb,
-            sift_f2b_hook_delta_slice_cube(sc.cast(), key, q, lo, hi, out.cast(), output),
-        )
-    })
+    {
+        let mut __ho_val = false;
+        let output = &mut __ho_val;
+        (unsafe { sift_f2b_hook_delta_slice_cube(sc.cast(), key, q, lo, hi, out.cast(), output) })
+            .map(|()| __ho_val)
+    }
 }
 fn month_less_rest(
     sc: *mut HostScope,
@@ -231,7 +225,6 @@ fn month_less_rest(
         let mut exact = false;
         let mut has = key_cube_impl(sc, key, &q, out, &mut exact)?;
         *served = exact;
-        let mut eb = SiftErrBuf::default();
         for &(r0, r1) in &rest {
             if !has {
                 break;
@@ -244,12 +237,9 @@ fn month_less_rest(
                 continue;
             }
             let mut ok = false;
-            let st = crate::status_of(
-                &mut eb,
-                sift_f2b_hook_delta_take_out(out, c.as_ptr(), &q, &mut ok),
-            );
+            let res = sift_f2b_hook_delta_take_out(out, c.as_ptr(), &q, &mut ok);
             sift_f2b_hook_scube_free(c.as_mut_ptr());
-            status_to_err(st, &eb)?;
+            res?;
             *served = ok;
             if !ok {
                 sift_f2b_hook_scube_free(out);
@@ -354,15 +344,12 @@ pub(crate) fn range_cube_dims(
             return Ok(false);
         }
         let (m_lo, m_hi) = (scope_month_of(c_lo), scope_month_of(c_hi - 1));
-        let (nchanged, mut nm, months) = sift_pg_base::guard::host_out(
-            (0u32, 0u32, ptr::null_mut()),
-            |(nchanged, nm, months), eb| {
-                crate::status_of(
-                    eb,
-                    sift_f2b_hook_delta_months_live(sc.cast(), key, nchanged, months, nm),
-                )
-            },
-        )?;
+        let (nchanged, mut nm, months) = {
+            let mut __ho_val = (0u32, 0u32, ptr::null_mut());
+            let (nchanged, nm, months) = &mut __ho_val;
+            (sift_f2b_hook_delta_months_live(sc.cast(), key, nchanged, months, nm))
+                .map(|()| __ho_val)
+        }?;
         if nchanged != 0 {
             if i64::from(m_hi) - i64::from(m_lo) >= 600 {
                 *served = false;
@@ -550,18 +537,18 @@ pub unsafe fn sift_rs_f2b_scope_added_rank(
             hi_open: false,
             pad: [0; 6],
         };
-        let has_cube = sift_pg_base::guard::host_out(false, |has_cube, eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_delta_added_cube_span(
-                    sc.cast_mut().cast(),
-                    key,
-                    all_span,
-                    cube.as_mut_ptr(),
-                    has_cube,
-                ),
-            )
-        })?;
+        let has_cube = {
+            let mut __ho_val = false;
+            let has_cube = &mut __ho_val;
+            (sift_f2b_hook_delta_added_cube_span(
+                sc.cast_mut().cast(),
+                key,
+                all_span,
+                cube.as_mut_ptr(),
+                has_cube,
+            ))
+            .map(|()| __ho_val)
+        }?;
         if !has_cube {
             *rank_out = false;
             return Ok(());

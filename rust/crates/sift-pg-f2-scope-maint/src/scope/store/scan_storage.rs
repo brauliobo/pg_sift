@@ -60,12 +60,11 @@ pub(crate) unsafe fn sift_rs_f2b_storage_open(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let sref = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_storage_ref_run(storage, ptr::null(), ord, output),
-            )
-        })?;
+        let sref = {
+            let mut __ho_val = ptr::null();
+            let output = &mut __ho_val;
+            (sift_f2b_hook_storage_ref_run(storage, ptr::null(), ord, output)).map(|()| __ho_val)
+        }?;
         if sref.is_null() {
             *ok_out = false;
             return Ok(());
@@ -96,12 +95,11 @@ pub(crate) unsafe fn sift_rs_f2b_expect_refs(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut old = ptr::null_mut();
-        let n = sift_pg_base::guard::host_out(0i32, |output, eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_read_manifest_scopes(rel, &mut old, output),
-            )
-        })?;
+        let n = {
+            let mut __ho_val = 0i32;
+            let output = &mut __ho_val;
+            (sift_f2b_hook_read_manifest_scopes(rel, &mut old, output)).map(|()| __ho_val)
+        }?;
         let alloc_n = nscope.max(1) as usize;
         let cur = host_palloc(alloc_n * size_of::<CSiftManifestScopeRef>(), true)?
             as *mut CSiftManifestScopeRef;
@@ -194,12 +192,14 @@ fn readiness_memo_eval_with_env(
             return Ok(status);
         }
     }
-    let status = sift_pg_base::guard::host_out(SIFT_SCOPE_READY, |output, eb| unsafe {
-        crate::status_of(
-            eb,
-            sift_f2b_hook_readiness_eval_uncached(base, summary.cast(), snap.cast(), output),
-        )
-    })?;
+    let status = {
+        let mut __ho_val = SIFT_SCOPE_READY;
+        let output = &mut __ho_val;
+        (unsafe {
+            sift_f2b_hook_readiness_eval_uncached(base, summary.cast(), snap.cast(), output)
+        })
+        .map(|()| __ho_val)
+    }?;
     if has_memo {
         READINESS_MEMO.with(|cell| {
             let mut st = cell.borrow_mut();

@@ -6,73 +6,60 @@ pub unsafe extern "C" fn sift_rs_f2a_route_iter_next(
     has_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let it = {
-            sift_f2a_phase_visit_pck2(12);
-            *has_out = false;
-            &mut *arg.cast::<RouteIterState>()
-        };
-        while it.pos >= it.end {
-            if it.m_idx >= it.v.h.nentities {
-                return SiftStatus::Ok;
-            }
-            let idx = u64::from(it.m_idx);
-            crate::try_status!(crate::status_of(
-                err,
+    sift_pg_base::ffi_guard!(err, {
+        unsafe {
+            let it = {
+                sift_f2a_phase_visit_pck2(12);
+                *has_out = false;
+                &mut *arg.cast::<RouteIterState>()
+            };
+            while it.pos >= it.end {
+                if it.m_idx >= it.v.h.nentities {
+                    return Ok(());
+                }
+                let idx = u64::from(it.m_idx);
                 sift_f2a_bytes_read(
                     it.v.s,
                     it.v.ids + idx * 8,
                     8,
-                    (ptr::from_mut(&mut it.cur_mem).cast::<c_void>()).cast()
-                )
-            ));
-            let r: u32 = match crate::f2::cube::read_pod(it.v.s, it.v.refs + idx * 4)
-                .map_err(|e| crate::status_of(err, Err(e)))
-            {
-                Ok(v) => v,
-                Err(st) => return st,
+                    (ptr::from_mut(&mut it.cur_mem).cast::<c_void>()).cast(),
+                )?;
+                let r: u32 = crate::f2::cube::read_pod(it.v.s, it.v.refs + idx * 4)?;
+                let (mut count, mut first) = (1u32, it.v.refs / 4 + idx);
+                if (r & SIFT_ENT_ROUTE_MULTI) != 0 {
+                    let off = u64::from(r & !SIFT_ENT_ROUTE_MULTI);
+                    count = crate::f2::cube::read_pod(it.v.s, it.v.over + off * 4)?;
+                    first = it.v.over / 4 + off + 1;
+                }
+                it.pos = first;
+                it.end = first + u64::from(count);
+                it.m_idx += 1;
+            }
+            let read_key_at = |pos: u64| -> Result<i64, sift_host::SiftError> {
+                let ord: u32 = crate::f2::cube::read_pod(it.v.s, pos * 4)?;
+                crate::f2::cube::read_pod(it.v.s, it.v.keys + u64::from(ord) * 8)
             };
-            let (mut count, mut first) = (1u32, it.v.refs / 4 + idx);
-            if (r & SIFT_ENT_ROUTE_MULTI) != 0 {
-                let off = u64::from(r & !SIFT_ENT_ROUTE_MULTI);
-                count = match crate::f2::cube::read_pod(it.v.s, it.v.over + off * 4)
-                    .map_err(|e| crate::status_of(err, Err(e)))
-                {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
-                first = it.v.over / 4 + off + 1;
-            }
-            it.pos = first;
-            it.end = first + u64::from(count);
-            it.m_idx += 1;
-        }
-        let read_key_at = |pos: u64| -> Result<i64, SiftStatus> {
-            let ord: u32 = crate::f2::cube::read_pod(it.v.s, pos * 4)
-                .map_err(|e| crate::status_of(err, Err(e)))?;
-            crate::f2::cube::read_pod(it.v.s, it.v.keys + u64::from(ord) * 8)
-                .map_err(|e| crate::status_of(err, Err(e)))
-        };
-        let p0 = it.pos;
-        it.pos += 1;
-        let k = sift_pg_base::try_status!(value, read_key_at(p0));
-        let mut mult = 1u64;
-        while it.pos < it.end {
-            let next_k = sift_pg_base::try_status!(value, read_key_at(it.pos));
-            if next_k != k {
-                break;
-            }
+            let p0 = it.pos;
             it.pos += 1;
-            mult += 1;
+            let k = read_key_at(p0)?;
+            let mut mult = 1u64;
+            while it.pos < it.end {
+                let next_k = read_key_at(it.pos)?;
+                if next_k != k {
+                    break;
+                }
+                it.pos += 1;
+                mult += 1;
+            }
+            *out = SiftPairRunC {
+                member: it.cur_mem,
+                key: k,
+                mult,
+            };
+            *has_out = true;
+            Ok(())
         }
-        *out = SiftPairRunC {
-            member: it.cur_mem,
-            key: k,
-            mult,
-        };
-        *has_out = true;
-        SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_ent_route_iter_open(
     s: &SiftScopeSectionC,
@@ -186,29 +173,23 @@ pub(crate) struct Pck2ProbeState {
     raw_buf: Vec<u8>,
 }
 impl Pck2ProbeState {
-    unsafe fn load_block(&mut self, blk_idx: u64, err: &mut SiftErrBuf) -> SiftStatus {
+    unsafe fn load_block(&mut self, blk_idx: u64) -> Result<(), sift_host::SiftError> {
         unsafe {
             if self.cached_blk == blk_idx {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             sift_f2a_phase_visit_pck2(5);
             let mut blk = SiftPairBlockV2C::default();
-            crate::try_status!(crate::status_of(
-                err,
-                pck2_read_block(self.s, &self.h, blk_idx, &mut blk)
-            ));
+            pck2_read_block(self.s, &self.h, blk_idx, &mut blk)?;
             let dlen = blk.data_len as usize;
             self.raw_buf.resize(dlen, 0);
             if dlen > 0 {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_bytes_read(
-                        self.s,
-                        self.h.data_off + blk.data_off,
-                        dlen as u64,
-                        self.raw_buf.as_mut_ptr().cast::<c_void>().cast()
-                    )
-                ));
+                sift_f2a_bytes_read(
+                    self.s,
+                    self.h.data_off + blk.data_off,
+                    dlen as u64,
+                    self.raw_buf.as_mut_ptr().cast::<c_void>().cast(),
+                )?;
             }
             sift_f2a_phase_visit_pck2(15);
             let mut cur = WireCurC::from_raw(self.raw_buf.as_ptr().cast::<c_char>(), dlen);
@@ -235,19 +216,17 @@ impl Pck2ProbeState {
                     }
                     let mult = pck2_decode_key_mult(&mut cur, j, has_mult, &mut k);
                     let Ok(ord) = self.keys.binary_search(&k) else {
-                        return set_err(
-                            err,
+                        return Err(crate::err_of(
                             SiftStatus::ErrInvariant,
                             "pair checkpoint v2: key not in dictionary",
-                        );
+                        ));
                     };
                     if mult > max_ords.saturating_sub(self.cached_ords.len() as u64) {
-                        return set_err_hint(
-                            err,
+                        return Err(crate::err_of_hint(
                             SiftStatus::ErrLimit,
                             "too many pair checkpoint ordinals",
                             "Reduce the number of pairs per member.",
-                        );
+                        ));
                     }
                     for _ in 0..mult {
                         self.cached_ords.push(ord as u32);
@@ -256,15 +235,14 @@ impl Pck2ProbeState {
                 self.cached_off[i + 1] = self.cached_ords.len() as u32;
             }
             if cur.bad || cur.rem() != 0 {
-                return set_err(
-                    err,
+                return Err(crate::err_of(
                     SiftStatus::ErrInvariant,
                     "invalid pair checkpoint block",
-                );
+                ));
             }
             let _ = self.mcxt;
             self.cached_blk = blk_idx;
-            SiftStatus::Ok
+            Ok(())
         }
     }
 }
@@ -273,23 +251,20 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_probe_lower_bound(
     member: i64,
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let p = {
             sift_f2a_phase_visit_pck2(16);
             *out = 0;
             &mut *arg
         };
-        let Some(bidx) = (match pck2_find_block_opt(p.s, &p.h, member, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        }) else {
-            return SiftStatus::Ok;
+        let Some(bidx) = pck2_find_block_opt(p.s, &p.h, member)? else {
+            return Ok(());
         };
-        crate::try_status!(p.load_block(bidx, err));
+        p.load_block(bidx)?;
         let mlo = p.cached_mem[..p.cached_nmem as usize].partition_point(|&m| m < member);
         *out = p.blk_mem_base[bidx as usize] + (mlo as u32);
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_rs_f2a_pck2_probe_member_at(
     arg: *mut Pck2ProbeState,
@@ -303,7 +278,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_probe_member_at(
         };
         let lo = p.blk_mem_base[1..=p.h.nblocks as usize].partition_point(|&v| v <= pos);
         let bidx = lo as u64;
-        sift_pg_base::guard::call_host(|err| p.load_block(bidx, err))?;
+        p.load_block(bidx)?;
         let local = (pos - p.blk_mem_base[lo]) as usize;
         *out = SiftScopeMemberSpanC {
             id: p.cached_mem[local],
@@ -325,7 +300,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_probe_ordinal_at(
         };
         let bidx = pos >> 32;
         let off = (pos as u32) as usize;
-        sift_pg_base::guard::call_host(|err| p.load_block(bidx, err))?;
+        p.load_block(bidx)?;
         *out = p.cached_ords[off];
         Ok(())
     }
@@ -349,37 +324,31 @@ pub unsafe fn sift_rs_f2a_pck2_pairmap(
     s: *const SiftScopeSectionC,
     out: *mut *mut SiftScopePairMapC,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let Some(h) = (match pck2_begin_open(s, 21, out, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        }) else {
-            return SiftStatus::Ok;
+    unsafe {
+        let Some(h) = pck2_begin_open(s, 21, out)? else {
+            return Ok(());
         };
         let mut blk_mem_base = Vec::with_capacity((h.nblocks as usize) + 1);
         let mut mem_base = 0u32;
         for i in 0..h.nblocks {
             let mut blk = SiftPairBlockV2C::default();
-            crate::try_status!(crate::status_of(err, pck2_read_block(s, &h, i, &mut blk)));
+            pck2_read_block(s, &h, i, &mut blk)?;
             blk_mem_base.push(mem_base);
             mem_base += u32::from(blk.nmembers);
         }
         blk_mem_base.push(mem_base);
         let mut it = ptr::null_mut();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_pck2_iter_open(s, &mut it)
-        ));
+        sift_rs_f2a_pck2_iter_open(s, &mut it)?;
         let mut seen: HashSet<i64> = HashSet::with_capacity(64);
         let (mut nsingle, mut has_multi, mut first_multi) = (0u32, false, 0i64);
         let (mut has_cur, mut cur_mem, mut cur_cnt) = (false, 0i64, 0u64);
-        let mut status = SiftStatus::Ok;
+        let mut status: Result<(), sift_host::SiftError> = Ok(());
         loop {
-            let run = match pck2_iter_next_opt(it, err) {
+            let run = match pck2_iter_next_opt(it) {
                 Ok(Some(r)) => r,
                 Ok(None) => break,
-                Err(st) => {
-                    status = st;
+                Err(e) => {
+                    status = Err(e);
                     break;
                 }
             };
@@ -406,7 +375,7 @@ pub unsafe fn sift_rs_f2a_pck2_pairmap(
             }
         }
         let _ = sift_f2a_pair_iter_close(it);
-        crate::try_status!(status);
+        status?;
         let mut keys: Vec<i64> = seen.into_iter().collect();
         keys.sort_unstable();
         let nk = keys.len() as u32;
@@ -425,29 +394,23 @@ pub unsafe fn sift_rs_f2a_pck2_pairmap(
             cached_ords: Vec::new(),
             raw_buf: Vec::new(),
         };
-        let (raw, owner) = match sift_pg_base::pg::mcxt::pg_own_box(mcxt, state) {
-            Ok(pair) => pair,
-            Err(e) => return crate::status_of(err, Err(e)),
-        };
+        let (raw, owner) = sift_pg_base::pg::mcxt::pg_own_box(mcxt, state)?;
         (*raw).owner = owner;
-        let st = crate::status_of(
-            err,
-            sift_f2a_pck2_init_probe(
-                raw.cast(),
-                h.nmembers as u32,
-                nk,
-                h.npairs,
-                nsingle,
-                (h.flags & SIFT_PCK2_MULT) != 0,
-                has_multi,
-                first_multi,
-                out,
-            ),
+        let res = sift_f2a_pck2_init_probe(
+            raw.cast(),
+            h.nmembers as u32,
+            nk,
+            h.npairs,
+            nsingle,
+            (h.flags & SIFT_PCK2_MULT) != 0,
+            has_multi,
+            first_multi,
+            out,
         );
-        if !st.is_ok() {
+        if res.is_err() {
             sift_pg_base::pg::externs::sift_rs_owned_drop(owner);
         }
         let _ = palloc;
-        st
-    })
+        res
+    }
 }

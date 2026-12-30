@@ -47,7 +47,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::SIFT_ZONE_NONE;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_wire::page::crc32c;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -247,14 +247,8 @@ pub(super) unsafe fn route_read_sec_cb(
     off: u64,
     len: u64,
     dst: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::status_of(
-            &mut *err,
-            sift_pg_part_read_sec_bytes(rel, part.cast_mut(), sec.cast(), off, len, dst.cast()),
-        )
-    }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_pg_part_read_sec_bytes(rel, part.cast_mut(), sec.cast(), off, len, dst.cast()) }
 }
 pub(super) unsafe fn route_crc_cb(data: *const u8, len: usize) -> u32 {
     if len == 0 || data.is_null() {

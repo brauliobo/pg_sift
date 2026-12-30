@@ -62,8 +62,7 @@ unsafe fn pool_read_owned(
     off: u64,
     len: u64,
     dst: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_pool(3);
         if p.spill.file.is_null() {
@@ -72,26 +71,23 @@ unsafe fn pool_read_owned(
                 dst.cast::<u8>(),
                 len as usize,
             );
-            SiftStatus::Ok
+            Ok(())
         } else if p.spill.blk == 0 {
             if off != p.spill.disk_len {
-                crate::try_status!(crate::status_of(
+                sift_f2a_spill_seek(&mut p.spill, off)?;
+            }
+            crate::call_host_ptr(|err| {
+                sift_host_buffile_read_exact(
+                    p.spill.file.cast::<HostBufFile>(),
+                    dst.cast::<u8>(),
+                    len as usize,
                     err,
-                    sift_f2a_spill_seek(&mut p.spill, off)
-                ));
-            }
-            let st = sift_host_buffile_read_exact(
-                p.spill.file.cast::<HostBufFile>(),
-                dst.cast::<u8>(),
-                len as usize,
-                err,
-            );
-            if st.is_ok() {
-                p.spill.disk_len = off + len;
-            }
-            st
+                )
+            })?;
+            p.spill.disk_len = off + len;
+            Ok(())
         } else {
-            crate::status_of(err, sift_f2a_spill_read(&mut p.spill, off, len, dst))
+            sift_f2a_spill_read(&mut p.spill, off, len, dst)
         }
     }
 }
@@ -101,45 +97,41 @@ pub unsafe fn sift_rs_f2a_scpool_read(
     mut len: u64,
     dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let p = &mut *arg;
         let mut out = dst.cast::<u8>();
         let mut i = next_pool_ref(p, off);
         while len > 0 {
-            let (take, st) = if i >= p.nrefs {
+            let take = if i >= p.nrefs {
                 let take = len;
                 let owned_off = p.owned_len - (p.len - off);
-                (take, pool_read_owned(p, owned_off, take, out.cast(), err))
+                pool_read_owned(p, owned_off, take, out.cast())?;
+                take
             } else {
                 let r = *p.refs.add(i as usize);
                 if off < r.off {
                     let take = len.min(r.off - off);
                     let owned_off = r.owned_off - (r.off - off);
-                    (take, pool_read_owned(p, owned_off, take, out.cast(), err))
+                    pool_read_owned(p, owned_off, take, out.cast())?;
+                    take
                 } else {
                     let take = len.min(r.off + r.len - off);
                     i += 1;
-                    (
+                    sift_f2a_sec_call_read(
+                        &r.source,
+                        r.source.off + (off - r.off),
                         take,
-                        crate::status_of(
-                            err,
-                            sift_f2a_sec_call_read(
-                                &r.source,
-                                r.source.off + (off - r.off),
-                                take,
-                                out.cast(),
-                            ),
-                        ),
-                    )
+                        out.cast(),
+                    )?;
+                    take
                 }
             };
-            crate::try_status!(st);
             off += take;
             out = out.add(take as usize);
             len -= take;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_scpool_section(p: *const SiftScopePoolC) -> SiftScopeSectionC {
     let pr = unsafe { &*p };
@@ -162,12 +154,12 @@ pub(crate) unsafe fn sift_scpool_section(p: *const SiftScopePoolC) -> SiftScopeS
     }
 }
 pub unsafe fn sift_rs_f2a_scpool_seal(p: *mut SiftScopePoolC) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let pr = &mut *p;
         if pr.spill.file.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        crate::try_status!(crate::status_of(err, sift_f2a_spill_seal(&mut pr.spill)));
+        sift_f2a_spill_seal(&mut pr.spill)?;
         let disk_len = pr.spill.disk_len;
         if pr.spill.prefix.is_null()
             && disk_len > 0
@@ -175,27 +167,27 @@ pub unsafe fn sift_rs_f2a_scpool_seal(p: *mut SiftScopePoolC) -> Result<(), sift
             && pool_budget_charge(pr, pr.shared_held + disk_len)
         {
             let pref = palloc_in(pr.spill.mcxt, disk_len as usize, false).cast::<c_char>();
-            let st = crate::status_of(err, sift_f2a_spill_seek(&mut pr.spill, 0));
-            if !st.is_ok() {
+            if let Err(e) = sift_f2a_spill_seek(&mut pr.spill, 0) {
                 pfree(pref);
-                return st;
+                return Err(e);
             }
-            let st = sift_host_buffile_read_exact(
-                pr.spill.file.cast::<HostBufFile>(),
-                pref.cast::<u8>(),
-                disk_len as usize,
-                err,
-            );
-            if !st.is_ok() {
+            if let Err(e) = crate::call_host_ptr(|err| {
+                sift_host_buffile_read_exact(
+                    pr.spill.file.cast::<HostBufFile>(),
+                    pref.cast::<u8>(),
+                    disk_len as usize,
+                    err,
+                )
+            }) {
                 pfree(pref);
-                return st;
+                return Err(e);
             }
             pr.spill.prefix = pref;
             pr.spill.prefix_cap = disk_len;
             pr.spill.owns_prefix = true;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 fn pool_free(p: &mut SiftScopePoolC) {
     unsafe {
@@ -475,7 +467,7 @@ pub unsafe fn sift_rs_f2a_scsort_finish(
         }
         sort_flush(sr)?;
         while sr.runs > 1 {
-            crate::call_host_ptr(|err| crate::status_of(err, sort_merge(sr)))?;
+            sort_merge(sr)?;
         }
         let active = sr.active as usize;
         let p = &mut sr.pool[active] as *mut SiftScopePoolC;

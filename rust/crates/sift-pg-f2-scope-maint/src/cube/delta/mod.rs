@@ -37,7 +37,7 @@ use crate::f2::cube::topk::{
 use crate::f2::cube::{palloc, pfree};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostScopeEntity, SiftErrBuf, SiftStatus};
+use sift_abi::{HostScopeEntity, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 const SIFT_PATCH_RESCAN: u32 = 1;
 #[derive(Copy, Clone, Eq, PartialEq)]
@@ -80,14 +80,10 @@ unsafe fn read_slice_cube_opt(
     m: *const SiftScopeMetaC,
     slice_id: u32,
     q: &SiftScopeQueryNeedsC,
-    err: &mut SiftErrBuf,
-) -> Result<Option<SiftScopeCubeAccC>, SiftStatus> {
+) -> Result<Option<SiftScopeCubeAccC>, sift_host::SiftError> {
     unsafe {
         crate::f2::cube::read_init_opt(|out, ok| {
-            crate::status_of(
-                err,
-                sift_f2a_scope_slice_cube_needs(m, slice_id, q.distinct, q.dim_bins, out, ok),
-            )
+            sift_f2a_scope_slice_cube_needs(m, slice_id, q.distinct, q.dim_bins, out, ok)
         })
     }
 }
@@ -294,8 +290,7 @@ unsafe fn granule_gross(
             return Ok(());
         }
         if month == SIFT_SCOPE_NO_MONTH && ref_sliced(gref.slice_id) && !q.unfiltered_excl {
-            let slice_opt =
-                crate::call_host_val(|err| read_slice_cube_opt(m, gref.slice_id, q, &mut *err))?;
+            let slice_opt = read_slice_cube_opt(m, gref.slice_id, q)?;
             if let Some(mut c) = slice_opt {
                 let csh = c.shape;
                 if shape.ndims == 0
@@ -442,8 +437,7 @@ unsafe fn granule_contribution(
             }
         }
         if ndead == 0 && ref_sliced(gref.slice_id) && !q.unfiltered_excl {
-            let slice_opt =
-                crate::call_host_val(|err| read_slice_cube_opt(m, gref.slice_id, q, &mut *err))?;
+            let slice_opt = read_slice_cube_opt(m, gref.slice_id, q)?;
             if let Some(mut c) = slice_opt {
                 if month == SIFT_SCOPE_NO_MONTH {
                     let st = fold_gran_cube(acc, &c, ptr::null());

@@ -69,26 +69,26 @@ pub(crate) unsafe fn sift_pg_w5a_batch_alloc(
     size: usize,
     out: &mut *mut c_char,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let bm = p.batch_mem;
-        if !bm.is_null() {
-            let mut ma_u1: u64 = 0;
-            crate::try_status!(unsafe {
-                access::sift_f2s_pg_mem_used_fuse_par_merge_worker(bm.cast(), &raw mut ma_u1, err)
+    let bm = p.batch_mem;
+    if !bm.is_null() {
+        let mut ma_u1: u64 = 0;
+        sift_pg_base::guard::call_host(|err| unsafe {
+            access::sift_f2s_pg_mem_used_fuse_par_merge_worker(bm.cast(), &raw mut ma_u1, err)
+        })?;
+        let used = ma_u1 as usize;
+        let hard = unsafe { (*bm.cast::<sift_pg_base::abi::engine::CMemTracker>()).hard_limit };
+        if size > hard || used > hard - size {
+            return sift_pg_base::guard::call_host(|err| unsafe {
+                access::sift_f2s_pg_error_w5a_batch_alloc(size as u64, err)
             });
-            let used = ma_u1 as usize;
-            let hard = unsafe { (*bm.cast::<sift_pg_base::abi::engine::CMemTracker>()).hard_limit };
-            if size > hard || used > hard - size {
-                return unsafe { access::sift_f2s_pg_error_w5a_batch_alloc(size as u64, err) };
-            }
         }
-        let mut a_p2 = core::ptr::null_mut();
-        let st = unsafe {
-            access::sift_f2s_pg_mem_alloc(bm.cast(), cx, size as u64, &raw mut a_p2, err)
-        };
-        *out = a_p2.cast();
-        st
-    })
+    }
+    let mut a_p2 = core::ptr::null_mut();
+    sift_pg_base::guard::call_host(|err| unsafe {
+        access::sift_f2s_pg_mem_alloc(bm.cast(), cx, size as u64, &raw mut a_p2, err)
+    })?;
+    *out = a_p2.cast();
+    Ok(())
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5b_mem_init(mem: *mut c_void, name: *const c_char, denom: i32) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_mem_init(i64::from(denom), mem.cast(), name.cast_mut().cast(), err) });
@@ -241,21 +241,12 @@ pub(crate) unsafe fn sift_pg_w5b_colz_zstd_decomp(
     dst: *mut u8,
     rawlen: usize,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::try_status!(unsafe {
-        crate::status_of(
-            &mut *err,
-            sift_pg_colz_require(2, c"scope route chunk".as_ptr()),
-        )
-    });
-    let st2 = unsafe { sift_host_zstd_decompress(src, clen, dst, rawlen, err) };
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_pg_colz_require(2, c"scope route chunk".as_ptr())? };
+    let mut eb = SiftErrBuf::default();
+    let st2 = unsafe { sift_host_zstd_decompress(src, clen, dst, rawlen, &mut eb) };
     unsafe { *ok_out = st2 == SiftStatus::Ok };
-    if st2 == SiftStatus::Ok {
-        SiftStatus::Ok
-    } else {
-        SiftStatus::Ok
-    }
+    Ok(())
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_opt_stream_verify_v2(

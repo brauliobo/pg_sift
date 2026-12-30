@@ -194,9 +194,11 @@ unsafe fn finish_em_merge_into_pool(
     rebuilt_pool: &mut MaybeUninit<SiftScopePoolC>,
     have_rebuilt: bool,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-    merge_fn: impl FnOnce(&[SiftScopeSectionC], *mut SiftScopeWriteC) -> SiftStatus,
-) -> SiftStatus {
+    merge_fn: impl FnOnce(
+        &[SiftScopeSectionC],
+        *mut SiftScopeWriteC,
+    ) -> Result<(), sift_host::SiftError>,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut extras = Vec::with_capacity(2);
         if have_rebuilt {
@@ -210,12 +212,11 @@ unsafe fn finish_em_merge_into_pool(
             extras.push(fresh_em);
         }
         let cur_cx = sift_host_current_mcxt();
-        let st = crate::status_of(err, sift_rs_f2a_scpool_init(out_pool, cur_cx, pool_inline));
-        if !st.is_ok() {
+        if let Err(e) = sift_rs_f2a_scpool_init(out_pool, cur_cx, pool_inline) {
             if have_rebuilt {
                 sift_scpool_close(rebuilt_pool.as_mut_ptr());
             }
-            return st;
+            return Err(e);
         }
         (*out_pool).borrow_source = if !sinfo.output.is_null() {
             (*sinfo.output).borrow_source
@@ -223,14 +224,13 @@ unsafe fn finish_em_merge_into_pool(
             ptr::null()
         };
         let mut em_wr = crate::f2::cube::pool_writer(out_pool, true);
-        let st = merge_fn(&extras, &mut em_wr);
+        let res = merge_fn(&extras, &mut em_wr);
         if have_rebuilt {
             sift_scpool_close(rebuilt_pool.as_mut_ptr());
         }
-        if st.is_ok() {
-            *ok_out = true;
-        }
-        st
+        res?;
+        *ok_out = true;
+        Ok(())
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
@@ -243,7 +243,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
     repair_all: bool,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         *ok_out = false;
         let mut snap: SiftRefreshJobSnapC = FromZeros::new_zeroed();
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
@@ -278,22 +278,19 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
             core::mem::MaybeUninit::new(<SiftScopePoolC as FromZeros>::new_zeroed());
         let mut have_rebuilt = false;
         if any_live_dirty {
-            let st = crate::status_of(
-                &mut *err,
-                rebuild_affected_em(
-                    job,
-                    &snap,
-                    &sinfo,
-                    src,
-                    None,
-                    &scan_bits,
-                    pool_inline,
-                    rebuilt_pool.as_mut_ptr(),
-                    &mut have_rebuilt,
-                ),
-            );
-            if !st.is_ok() || !have_rebuilt {
-                return st;
+            rebuild_affected_em(
+                job,
+                &snap,
+                &sinfo,
+                src,
+                None,
+                &scan_bits,
+                pool_inline,
+                rebuilt_pool.as_mut_ptr(),
+                &mut have_rebuilt,
+            )?;
+            if !have_rebuilt {
+                return Ok(());
             }
         }
         finish_em_merge_into_pool(
@@ -305,31 +302,24 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_part_local_em(
             &mut rebuilt_pool,
             have_rebuilt,
             ok_out,
-            err,
             |extras, em_wr| {
                 if repair_all {
-                    crate::status_of(
-                        err,
-                        sift_rs_f2a_em_merge_sections(extras.as_ptr(), extras.len() as u32, em_wr),
-                    )
+                    sift_rs_f2a_em_merge_sections(extras.as_ptr(), extras.len() as u32, em_wr)
                 } else {
-                    crate::status_of(
-                        &mut *err,
-                        sift_rs_f2a_em_merge_filtered_parts(
-                            &(*snap.old).entity_month,
-                            ptr::null(),
-                            0,
-                            snap.dirty_part_ids,
-                            snap.ndirty_part_ids,
-                            extras.as_ptr(),
-                            extras.len() as u32,
-                            em_wr,
-                        ),
+                    sift_rs_f2a_em_merge_filtered_parts(
+                        &(*snap.old).entity_month,
+                        ptr::null(),
+                        0,
+                        snap.dirty_part_ids,
+                        snap.ndirty_part_ids,
+                        extras.as_ptr(),
+                        extras.len() as u32,
+                        em_wr,
                     )
                 }
             },
         )
-    })
+    }
 }
 pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
     job: *const crate::cube::abi::RustRefreshJob,
@@ -341,7 +331,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
     out_pool: *mut SiftScopePoolC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         *ok_out = false;
         let mut snap: SiftRefreshJobSnapC = FromZeros::new_zeroed();
         let mut sinfo: SiftRefreshSpecInfoC = FromZeros::new_zeroed();
@@ -353,45 +343,33 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
         let oldr = &*snap.old;
         if !snap.part_ids.is_null() && snap.ndirty_part_ids > 0 {
             let mut has_parts = false;
-            crate::try_status!(crate::status_of(
-                &mut *err,
-                sift_rs_f2a_em_has_parts(&oldr.entity_month, &mut has_parts)
-            ));
+            sift_rs_f2a_em_has_parts(&oldr.entity_month, &mut has_parts)?;
             if has_parts {
-                return crate::status_of(
-                    err,
-                    sift_rs_f2a_refresh_part_local_em(
-                        job,
-                        fresh,
-                        src,
-                        added_grans,
-                        pool_inline,
-                        out_pool,
-                        false,
-                        ok_out,
-                    ),
+                return sift_rs_f2a_refresh_part_local_em(
+                    job,
+                    fresh,
+                    src,
+                    added_grans,
+                    pool_inline,
+                    out_pool,
+                    false,
+                    ok_out,
                 );
             }
         }
         let mut old_entries = 0u32;
-        crate::try_status!(crate::status_of(
-            &mut *err,
-            sift_rs_f2a_em_nentries(&oldr.entity_month, &mut old_entries)
-        ));
+        sift_rs_f2a_em_nentries(&oldr.entity_month, &mut old_entries)?;
         let (mut affected, mut cok) = (Vec::new(), false);
-        let st = crate::status_of(
-            &mut *err,
-            em_collect_affected_ents(&snap, fresh, added_grans, &mut affected, &mut cok),
-        );
-        if !st.is_ok() || !cok {
-            return st;
+        em_collect_affected_ents(&snap, fresh, added_grans, &mut affected, &mut cok)?;
+        if !cok {
+            return Ok(());
         }
         if affected.len() > EM_AFFECTED_CAP
             || (live_old_grans > 256
                 && old_entries > 0
                 && (affected.len() as u64) * 4 > u64::from(old_entries))
         {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut rebuilt_pool =
             core::mem::MaybeUninit::new(<SiftScopePoolC as FromZeros>::new_zeroed());
@@ -400,38 +378,32 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
             let nwords = (u64::from(snap.all_lo).div_ceil(64) as usize).max(1);
             let mut scan_bits = vec![0u64; nwords];
             let mut mok = false;
-            crate::try_status!(crate::status_of(
-                &mut *err,
-                em_mark_affected_granules(
-                    &snap,
-                    src,
-                    &affected,
-                    live_old_grans,
-                    &mut scan_bits,
-                    &mut mok
-                )
-            ));
+            em_mark_affected_granules(
+                &snap,
+                src,
+                &affected,
+                live_old_grans,
+                &mut scan_bits,
+                &mut mok,
+            )?;
             if mok {
-                crate::try_status!(crate::status_of(
-                    &mut *err,
-                    rebuild_affected_em(
-                        job,
-                        &snap,
-                        &sinfo,
-                        src,
-                        Some(&affected),
-                        &scan_bits,
-                        pool_inline,
-                        rebuilt_pool.as_mut_ptr(),
-                        &mut have_rebuilt
-                    )
-                ));
+                rebuild_affected_em(
+                    job,
+                    &snap,
+                    &sinfo,
+                    src,
+                    Some(&affected),
+                    &scan_bits,
+                    pool_inline,
+                    rebuilt_pool.as_mut_ptr(),
+                    &mut have_rebuilt,
+                )?;
             }
             if !mok || !have_rebuilt {
                 if have_rebuilt {
                     sift_scpool_close(rebuilt_pool.as_mut_ptr());
                 }
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         finish_em_merge_into_pool(
@@ -443,25 +415,21 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_partial_em(
             &mut rebuilt_pool,
             have_rebuilt,
             ok_out,
-            err,
             |extras, em_wr| {
-                crate::status_of(
-                    &mut *err,
-                    sift_rs_f2a_em_merge_filtered(
-                        &oldr.entity_month,
-                        if affected.is_empty() {
-                            ptr::null()
-                        } else {
-                            affected.as_ptr()
-                        },
-                        affected.len() as u32,
-                        extras.as_ptr(),
-                        extras.len() as u32,
-                        em_wr,
-                    ),
+                sift_rs_f2a_em_merge_filtered(
+                    &oldr.entity_month,
+                    if affected.is_empty() {
+                        ptr::null()
+                    } else {
+                        affected.as_ptr()
+                    },
+                    affected.len() as u32,
+                    extras.as_ptr(),
+                    extras.len() as u32,
+                    em_wr,
                 )
             },
         )
-    })
+    }
 }
 /* ---- In-place section patching (sift_refresh_try_patch) ---- */

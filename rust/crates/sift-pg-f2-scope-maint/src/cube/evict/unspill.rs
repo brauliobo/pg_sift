@@ -46,115 +46,90 @@ unsafe fn spill_l2_months(
     k: &mut KeyAccC,
     bytes_out: &mut usize,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let kr = &mut *k;
-        let nexcl_months = if !kr.excl.is_null() {
-            unsafe { (*kr.excl).months.n }
-        } else {
-            0
-        };
-        let mut h = SpillHead {
-            prev_file: kr.spill_file,
-            prev_off: kr.spill_off,
-            nmonths: kr.l2_months.n,
-            nexcl_months,
-            raw_bytes: 0,
-            comp_bytes: 0,
-        };
-        let ntotal = (h.nmonths as usize) + (h.nexcl_months as usize);
-        unsafe {
-            sift_smonth_sort(&kr.l2_months);
-            if h.nexcl_months > 0 {
-                sift_smonth_sort(&(*kr.excl).months);
-            }
+    let kr = &mut *k;
+    let nexcl_months = if !kr.excl.is_null() {
+        unsafe { (*kr.excl).months.n }
+    } else {
+        0
+    };
+    let mut h = SpillHead {
+        prev_file: kr.spill_file,
+        prev_off: kr.spill_off,
+        nmonths: kr.l2_months.n,
+        nexcl_months,
+        raw_bytes: 0,
+        comp_bytes: 0,
+    };
+    let ntotal = (h.nmonths as usize) + (h.nexcl_months as usize);
+    unsafe {
+        sift_smonth_sort(&kr.l2_months);
+        if h.nexcl_months > 0 {
+            sift_smonth_sort(&(*kr.excl).months);
         }
-        let mut cubes = StringInfoDataC::default();
-        strinfo_init(&mut cubes);
-        let mut dir = vec![0u32; ntotal * 2];
-        let mut write_months = |entries: *const crate::cube::abi::SiftScopeMonthEntryC,
-                                count: usize,
-                                base: usize|
-         -> SiftStatus {
-            for i in 0..count {
-                let from = cubes.len as u32;
-                let entry = unsafe { &*entries.add(i) };
-                let st = unsafe {
-                    crate::status_of(
-                        err,
-                        sift_rs_f2a_scube_write(ptr::from_mut(&mut cubes).cast(), &entry.cube),
-                    )
-                };
-                if !st.is_ok() {
-                    return st;
-                }
-                dir[2 * (base + i)] = entry.month_id as u32;
-                dir[2 * (base + i) + 1] = (cubes.len as u32) - from;
-            }
-            SiftStatus::Ok
-        };
-        let mut status = write_months(kr.l2_months.e, h.nmonths as usize, 0);
-        if status.is_ok() && h.nexcl_months > 0 {
-            status = write_months(
-                unsafe { (*kr.excl).months.e },
-                h.nexcl_months as usize,
-                h.nmonths as usize,
-            );
+    }
+    let mut cubes = StringInfoDataC::default();
+    strinfo_init(&mut cubes);
+    let mut dir = vec![0u32; ntotal * 2];
+    let mut write_months = |entries: *const crate::cube::abi::SiftScopeMonthEntryC,
+                            count: usize,
+                            base: usize|
+     -> Result<(), sift_host::SiftError> {
+        for i in 0..count {
+            let from = cubes.len as u32;
+            let entry = unsafe { &*entries.add(i) };
+            unsafe { sift_rs_f2a_scube_write(ptr::from_mut(&mut cubes).cast(), &entry.cube) }?;
+            dir[2 * (base + i)] = entry.month_id as u32;
+            dir[2 * (base + i) + 1] = (cubes.len as u32) - from;
         }
-        if status.is_ok() {
-            h.raw_bytes = cubes.len as u32;
-            if !unsafe { *v.spills_open } {
-                let lim = unsafe { (*v.l1pool).limit }.max(u64::from(SIFT_SCOPE_SPILL_BLK) * 2);
-                status = unsafe {
-                    crate::status_of(
-                        err,
-                        sift_rs_f2a_scpool_init_blk(
-                            v.spills,
-                            v.run_cx,
-                            lim,
-                            SIFT_SCOPE_SPILL_BLK,
-                            SIFT_SCOPE_SPILL_SLOTS,
-                        ),
-                    )
-                };
-                if status.is_ok() {
-                    unsafe { *v.spills_open = true };
-                }
-            }
-        }
-        let mut head_len = 0usize;
-        if status.is_ok() {
-            kr.spill_file = 0;
-            kr.spill_off = unsafe { (*v.spills).len } as i64;
-            status =
-                unsafe { crate::status_of(err, spill_head_write(v.spills, &h, &mut head_len)) };
-        }
-        if status.is_ok() && !dir.is_empty() {
+        Ok(())
+    };
+    let mut status = write_months(kr.l2_months.e, h.nmonths as usize, 0);
+    if status.is_ok() && h.nexcl_months > 0 {
+        status = write_months(
+            unsafe { (*kr.excl).months.e },
+            h.nexcl_months as usize,
+            h.nmonths as usize,
+        );
+    }
+    if status.is_ok() {
+        h.raw_bytes = cubes.len as u32;
+        if !unsafe { *v.spills_open } {
+            let lim = unsafe { (*v.l1pool).limit }.max(u64::from(SIFT_SCOPE_SPILL_BLK) * 2);
             status = unsafe {
-                crate::status_of(
-                    err,
-                    sift_rs_f2a_scpool_append(
-                        v.spills,
-                        dir.as_ptr().cast(),
-                        (ntotal * 2 * 4) as u64,
-                    ),
+                sift_rs_f2a_scpool_init_blk(
+                    v.spills,
+                    v.run_cx,
+                    lim,
+                    SIFT_SCOPE_SPILL_BLK,
+                    SIFT_SCOPE_SPILL_SLOTS,
                 )
             };
+            if status.is_ok() {
+                unsafe { *v.spills_open = true };
+            }
         }
-        if status.is_ok() && cubes.len > 0 {
-            status = unsafe {
-                crate::status_of(
-                    err,
-                    sift_rs_f2a_scpool_append(v.spills, cubes.data.cast(), cubes.len as u64),
-                )
-            };
-        }
-        if status.is_ok() {
-            kr.spill_arrival = kr.first_arrival;
-            *bytes_out = head_len + ntotal * 2 * 4 + (cubes.len as usize);
-        }
-        unsafe { pfree(cubes.data) };
-        status
-    })
+    }
+    let mut head_len = 0usize;
+    if status.is_ok() {
+        kr.spill_file = 0;
+        kr.spill_off = unsafe { (*v.spills).len } as i64;
+        status = unsafe { spill_head_write(v.spills, &h, &mut head_len) };
+    }
+    if status.is_ok() && !dir.is_empty() {
+        status = unsafe {
+            sift_rs_f2a_scpool_append(v.spills, dir.as_ptr().cast(), (ntotal * 2 * 4) as u64)
+        };
+    }
+    if status.is_ok() && cubes.len > 0 {
+        status =
+            unsafe { sift_rs_f2a_scpool_append(v.spills, cubes.data.cast(), cubes.len as u64) };
+    }
+    if status.is_ok() {
+        kr.spill_arrival = kr.first_arrival;
+        *bytes_out = head_len + ntotal * 2 * 4 + (cubes.len as usize);
+    }
+    unsafe { pfree(cubes.data) };
+    status
 }
 unsafe fn drop_l2(
     b: *mut crate::cube::abi::RustScopeBuild,
@@ -219,13 +194,12 @@ unsafe fn take_evict_key(
     v: &SiftBuildViewC,
     idx: u32,
     did_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> Result<Option<*mut KeyAccC>, SiftStatus> {
+) -> Result<Option<*mut KeyAccC>, sift_host::SiftError> {
     if idx == u32::MAX {
         *did_out = false;
         return Ok(None);
     }
-    crate::check_status(unsafe { sift_host_check_interrupts(err) })?;
+    sift_pg_base::pg::error::check_interrupts()?;
     Ok(Some(unsafe { *(*v.keys_ptr).add(idx as usize) }))
 }
 unsafe fn drop_largest_l2(
@@ -234,46 +208,36 @@ unsafe fn drop_largest_l2(
     sp: &SiftBuildSpecSnapC,
     did_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let idx = sift_mheap_top(v.l2m_heap);
-        let Some(k) = (match take_evict_key(v, idx, did_out, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        }) else {
-            return SiftStatus::Ok;
+        let Some(k) = take_evict_key(v, idx, did_out)? else {
+            return Ok(());
         };
-        let st = crate::status_of(err, drop_l2(b, v, sp, k));
-        if st.is_ok() {
-            *did_out = true;
-        }
-        st
-    })
+        drop_l2(b, v, sp, k)?;
+        *did_out = true;
+        Ok(())
+    }
 }
 unsafe fn flush_largest_open(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     did_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mut idx = sift_mheap_top(v.open);
         if idx == u32::MAX {
             idx = sift_mheap_top(v.open_small);
         }
-        let Some(k) = (match take_evict_key(v, idx, did_out, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        }) else {
-            return SiftStatus::Ok;
+        let Some(k) = take_evict_key(v, idx, did_out)? else {
+            return Ok(());
         };
-        crate::try_status!(crate::status_of(err, sift_rs_f2a_sbld_flush_l1(b, k, true)));
-        crate::try_status!(crate::status_of(err, sift_rs_f2a_sbld_account(&mut *b, k)));
-        {
-            *v.stats_core.add(ST_EVICTIONS) += 1;
-            *v.evictions += 1;
-        }
+        sift_rs_f2a_sbld_flush_l1(b, k, true)?;
+        sift_rs_f2a_sbld_account(&mut *b, k)?;
+        *v.stats_core.add(ST_EVICTIONS) += 1;
+        *v.evictions += 1;
         *did_out = true;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 #[inline]
 fn evict_room(v: &SiftBuildViewC) -> usize {

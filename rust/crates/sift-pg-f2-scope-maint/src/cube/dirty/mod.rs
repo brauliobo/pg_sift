@@ -32,7 +32,7 @@ use crate::f2::cube::{palloc, pfree};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 #[inline]
 pub(crate) const fn mm_zero() -> SiftMeasMaskC {
     SiftMeasMaskC { w: [0, 0] }
@@ -250,13 +250,10 @@ unsafe fn note_owners(
     pm: *const SiftScopePairMapC,
     member: i64,
     c: &mut Vec<SiftScopeMemberKeyC>,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_dirty(0);
-        crate::f2::cube::pairmap::for_each_owner_key(pm, member, err, |key| {
-            crate::status_of(&mut *err, note_push(c, key, member))
-        })
+        crate::f2::cube::pairmap::for_each_owner_key(pm, member, |key| note_push(c, key, member))
     }
 }
 pub unsafe fn sift_scope_member_lower(
@@ -384,7 +381,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
                 }
             }
             for &m_id in &sorted {
-                crate::call_host_ptr(|err| note_owners(pm, m_id, &mut c, err))?;
+                note_owners(pm, m_id, &mut c)?;
             }
         }
         let nedited = c.len();
@@ -392,7 +389,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
             let cur_m = (*held.add(i)).member;
             let dup = i > 0 && { (*held.add(i - 1)).member == cur_m };
             if !dup {
-                crate::call_host_ptr(|err| note_owners(pm, cur_m, &mut h, err))?;
+                note_owners(pm, cur_m, &mut h)?;
             }
         }
         if whole {

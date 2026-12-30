@@ -220,8 +220,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_refresh_dirty(
 struct TouchedHitCtx {
     hit: *mut bool,
     nkeys: u32,
-    status: SiftStatus,
-    err: SiftErrBuf,
+    err: Option<sift_host::SiftError>,
 }
 pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_member(
     pm: *const SiftScopePairMapC,
@@ -230,21 +229,19 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_member(
 ) {
     unsafe {
         let c = &mut *arg.cast::<TouchedHitCtx>();
-        if !c.status.is_ok() {
+        if c.err.is_some() {
             return;
         }
         let mut it = crate::f2::cube::empty_owners();
-        let st = crate::status_of(&mut c.err, spm_owners_res(pm, m, &mut it));
-        if !st.is_ok() {
-            c.status = st;
+        if let Err(e) = spm_owners_res(pm, m, &mut it) {
+            c.err = Some(e);
             return;
         }
         let mut ord = 0u32;
         loop {
             let mut more = false;
-            let st = crate::status_of(&mut c.err, spm_next_res(&mut it, &mut ord, &mut more));
-            if !st.is_ok() {
-                c.status = st;
+            if let Err(e) = spm_next_res(&mut it, &mut ord, &mut more) {
+                c.err = Some(e);
                 return;
             }
             if !more {
@@ -263,7 +260,7 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_fallback(
 ) -> bool {
     unsafe {
         let (pmr, c) = (&*pm, &mut *arg.cast::<TouchedHitCtx>());
-        if !c.status.is_ok() {
+        if c.err.is_some() {
             return false;
         }
         if !has_mm {
@@ -271,16 +268,14 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_fallback(
             return false;
         }
         let mut i = 0u32;
-        let st = crate::status_of(&mut c.err, spm_member_lower_bound_res(pmr, lo_m, &mut i));
-        if !st.is_ok() {
-            c.status = st;
+        if let Err(e) = spm_member_lower_bound_res(pmr, lo_m, &mut i) {
+            c.err = Some(e);
             return false;
         }
         while i < pmr.nmembers {
             let mut span = SiftScopeMemberSpanC::default();
-            let st = crate::status_of(&mut c.err, spm_member_at_res(pmr, i, &mut span));
-            if !st.is_ok() {
-                c.status = st;
+            if let Err(e) = spm_member_at_res(pmr, i, &mut span) {
+                c.err = Some(e);
                 return false;
             }
             if span.id > hi_m {
@@ -288,9 +283,8 @@ pub unsafe extern "C" fn sift_rs_f2a_refresh_touched_fallback(
             }
             for j in span.first..span.end {
                 let mut ord = 0u32;
-                let st = crate::status_of(&mut c.err, spm_ordinal_at_res(pmr, j, &mut ord));
-                if !st.is_ok() {
-                    c.status = st;
+                if let Err(e) = spm_ordinal_at_res(pmr, j, &mut ord) {
+                    c.err = Some(e);
                     return false;
                 }
                 *c.hit.add(ord as usize) = true;
@@ -307,7 +301,7 @@ pub(super) unsafe fn keys_touched(
     hi: u32,
     out: &mut Vec<i64>,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (pmr, mut lazy) = (&*pm, false);
         if !pmr.probe.is_null() {
             let (mut _ns, mut _rep, mut _hm, mut _fm) = (0u32, false, false, 0i64);
@@ -319,53 +313,36 @@ pub(super) unsafe fn keys_touched(
         }
         if lazy {
             let (mut n, mut ptr_k) = (0u32, ptr::null_mut());
-            let st = crate::status_of(
-                &mut *err,
-                sift_rs_f2a_pck2_keys_touched(pm, src, lo, hi, &mut n, &mut ptr_k),
-            );
-            if st.is_ok() && n > 0 && !ptr_k.is_null() {
+            let res = sift_rs_f2a_pck2_keys_touched(pm, src, lo, hi, &mut n, &mut ptr_k);
+            if res.is_ok() && n > 0 && !ptr_k.is_null() {
                 out.extend_from_slice(sift_pg_base::guard::opt_slice(ptr_k, n as usize));
             }
             pfree(ptr_k);
-            return st;
+            return res;
         }
         if pmr.nkeys == 0 || lo >= hi {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut hit = vec![false; pmr.nkeys as usize];
         let mut ctx = TouchedHitCtx {
             hit: hit.as_mut_ptr(),
             nkeys: pmr.nkeys,
-            status: SiftStatus::Ok,
-            err: SiftErrBuf::default(),
+            err: None,
         };
-        let st = crate::status_of(
-            &mut *err,
-            sift_f2a_refresh_walk_touched(
-                pm,
-                src,
-                lo,
-                hi,
-                ptr::from_mut(&mut ctx).cast::<c_void>(),
-            ),
-        );
-        crate::try_status!(crate::status_of(
-            err,
-            crate::f2::cube::finish_cb_status(st, ctx.status, &ctx.err)
-        ));
+        sift_f2a_refresh_walk_touched(pm, src, lo, hi, ptr::from_mut(&mut ctx).cast::<c_void>())?;
+        if let Some(e) = ctx.err {
+            return Err(e);
+        }
         for (o, &h) in hit.iter().enumerate() {
             if h {
                 let mut kv = 0i64;
-                crate::try_status!(crate::status_of(
-                    err,
-                    spm_key_of_res(pmr, o as u32, &mut kv)
-                ));
+                spm_key_of_res(pmr, o as u32, &mut kv)?;
                 out.push(kv);
             }
         }
         out.sort_unstable();
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 /* ---- Part retirement, swap preparation, and combined key planning ---- */
 unsafe fn retire_parts(

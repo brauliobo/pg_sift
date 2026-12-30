@@ -124,12 +124,12 @@ impl DimStrRows<HostStrVec> for HostRows {
         Ok(true)
     }
     fn add_stored(&mut self, code: u32, sink: &mut HostStrVec) -> Result<bool, SiftError> {
-        let (s, len) = sift_pg_base::guard::host_out((ptr::null(), 0), |(s, len), eb| unsafe {
-            crate::status_of(
-                eb,
-                sift_f2b_dim_stored_str(self.reader.cast(), code, s, len),
-            )
-        })?;
+        let (s, len) = {
+            let mut __ho_val = (ptr::null(), 0);
+            let (s, len) = &mut __ho_val;
+            (unsafe { sift_f2b_dim_stored_str(self.reader.cast(), code, s, len) })
+                .map(|()| __ho_val)
+        }?;
         sink.add(unsafe { opt_slice(s, len as usize) }, false)
     }
     fn add_granule(
@@ -139,12 +139,11 @@ impl DimStrRows<HostStrVec> for HostRows {
         sink: &mut HostStrVec,
     ) -> Result<bool, SiftError> {
         unsafe {
-            let (cells, n) = sift_pg_base::guard::host_out((ptr::null(), 0), |(cells, n), eb| {
-                crate::status_of(
-                    eb,
-                    sift_f2b_dim_granule(self.reader.cast(), granule, cells, n),
-                )
-            })?;
+            let (cells, n) = {
+                let mut __ho_val = (ptr::null(), 0);
+                let (cells, n) = &mut __ho_val;
+                (sift_f2b_dim_granule(self.reader.cast(), granule, cells, n)).map(|()| __ho_val)
+            }?;
             for cell in opt_slice(cells, n as usize) {
                 if !cell.isnull {
                     let bytes = opt_slice(cell.p.cast::<u8>(), cell.len as usize);
@@ -189,20 +188,20 @@ impl DimInferHost for HostInfer<'_> {
     ) -> Result<bool, SiftError> {
         unsafe {
             let (mut vals, mut nulls, mut n) = (ptr::null(), ptr::null(), 0);
-            let readable = sift_pg_base::guard::host_out(false, |output, eb| {
-                crate::status_of(
-                    eb,
-                    sift_f2b_dim_sample(
-                        self.rows.reader.cast(),
-                        sample,
-                        leaf,
-                        &mut vals,
-                        &mut nulls,
-                        &mut n,
-                        output,
-                    ),
-                )
-            })?;
+            let readable = {
+                let mut __ho_val = false;
+                let output = &mut __ho_val;
+                (sift_f2b_dim_sample(
+                    self.rows.reader.cast(),
+                    sample,
+                    leaf,
+                    &mut vals,
+                    &mut nulls,
+                    &mut n,
+                    output,
+                ))
+                .map(|()| __ho_val)
+            }?;
             let (vals, nulls) = (opt_slice(vals, n as usize), opt_slice(nulls, n as usize));
             out.extend(
                 vals.iter()

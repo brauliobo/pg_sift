@@ -15,8 +15,7 @@ pub(crate) unsafe fn scube_read_slice(
     distinct: bool,
     dim_bins: bool,
     a: *mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     let sec = SiftScopeSectionC {
         p: bytes.as_ptr().cast::<c_char>(),
         len: bytes.len() as u64,
@@ -33,7 +32,6 @@ pub(crate) unsafe fn scube_read_slice(
             bytes.len() as u32,
             need,
             a,
-            err,
         )
     }
 }
@@ -57,7 +55,9 @@ pub unsafe extern "C" fn sift_scube_read(
 ) -> bool {
     unsafe {
         pg_global::call_out(false, |out, eb| {
-            crate::status_of(eb, sift_rs_f2a_scube_read_bytes(p, len, a, true, true, out))
+            sift_pg_base::guard::run_ffi(eb, || {
+                sift_rs_f2a_scube_read_bytes(p, len, a, true, true, out)
+            })
         })
     }
 }
@@ -69,20 +69,15 @@ pub unsafe fn sift_rs_f2a_scube_read_bytes(
     dim_bins: bool,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let sl = if len == 0 {
             &[][..]
         } else {
             sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize)
         };
-        match scube_read_slice(sl, distinct, dim_bins, a, err) {
-            Ok(ok) => {
-                *ok_out = ok;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    })
+        *ok_out = scube_read_slice(sl, distinct, dim_bins, a)?;
+        Ok(())
+    }
 }
 fn get_leaf_nn(
     p: *const c_char,

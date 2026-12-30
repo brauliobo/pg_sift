@@ -4,7 +4,7 @@ use crate::f2::cube::abi::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP, SiftScopeRo
 use crate::guard::{err_from_uninit, opt_slice, opt_slice_mut};
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::state::alloc_copy_host;
-use crate::scope::store::{host_out, host_palloc, host_pfree};
+use crate::scope::store::{host_palloc, host_pfree};
 use crate::shared::{SiftMeasMaskC, SiftScopeNeedMaskC, SiftScopeShapeC};
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -732,16 +732,14 @@ pub type RouteEditedOwnsFn = unsafe fn(
     skeys: *const i64,
     nkeys: u32,
     hit_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+) -> Result<(), sift_host::SiftError>;
 pub type RouteCkptLookupFn = unsafe fn(
     ctx: *mut c_void,
     member: i64,
     buf: *mut i64,
     cap: u32,
     got_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+) -> Result<(), sift_host::SiftError>;
 pub(crate) unsafe fn sift_rs_f2b_route_probe_members(
     keys: &[i64],
 
@@ -762,13 +760,15 @@ pub(crate) unsafe fn sift_rs_f2b_route_probe_members(
             ch,
             ms,
             |mem, skeys| {
-                let n = skeys.len() as u32;
-                host_out(|hit, eb| edited_cb(cb_ctx, mem, skeys.as_ptr(), n, hit, eb))
+                let mut hit = false;
+                edited_cb(cb_ctx, mem, skeys.as_ptr(), skeys.len() as u32, &mut hit)?;
+                Ok(hit)
             },
             |mem, skeys| {
-                let lookup = |buf: &mut [i64]| {
-                    let (ptr, cap) = (buf.as_mut_ptr(), buf.len() as u32);
-                    host_out(|got: &mut u32, eb| ckpt_cb(cb_ctx, mem, ptr, cap, got, eb))
+                let lookup = |buf: &mut [i64]| -> Result<u32, SiftError> {
+                    let mut got = 0u32;
+                    ckpt_cb(cb_ctx, mem, buf.as_mut_ptr(), buf.len() as u32, &mut got)?;
+                    Ok(got)
                 };
                 let mut got = lookup(&mut cbuf)? as usize;
                 if got > cbuf.len() {

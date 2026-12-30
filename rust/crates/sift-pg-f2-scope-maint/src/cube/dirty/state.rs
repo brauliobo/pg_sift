@@ -363,71 +363,50 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
     l2: *mut SiftKeySubStateC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let (oldr, rr) = {
             *ok_out = false;
             (&*old, &*r)
         };
         let mut all: SiftScopeCubeAccC = FromZeros::new_zeroed();
         let mut have = false;
-        let st = crate::status_of(
-            err,
-            sift_f2a_scope_key_cube(old, r, SIFT_SCOPE_NO_MONTH, &raw mut all, &mut have),
-        );
-        if !st.is_ok() || !have {
-            return st;
+        sift_f2a_scope_key_cube(old, r, SIFT_SCOPE_NO_MONTH, &raw mut all, &mut have)?;
+        if !have {
+            return Ok(());
         }
         let has_time = oldr.hdr.time_leaf >= 0;
         let dual_excl = (oldr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let null_filt = (oldr.hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0;
         if (rr.flags & SIFT_L2_PART_LOCAL) != 0 {
             let shape = all.shape;
-            let loaded = load_cold(old, r, ord, &[], shape, err);
+            let loaded = load_cold(old, r, ord, &[], shape);
             let mut all_drop = all;
             sift_scube_free(&mut all_drop);
-            let mut tables = match loaded {
-                Ok(Some(tables)) if !tables.all.is_null() => tables,
-                Ok(_) => return SiftStatus::Ok,
-                Err(st) => return st,
+            let Some(mut tables) = loaded? else {
+                return Ok(());
             };
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scope_sub_state_init(l2, shape, has_time, dual_excl, null_filt)
-            ));
+            if tables.all.is_null() {
+                return Ok(());
+            }
+            sift_rs_f2a_scope_sub_state_init(l2, shape, has_time, dual_excl, null_filt)?;
             let l2r = &mut *l2;
-            crate::try_status!(crate::status_of(
-                err,
-                scube_merge_inner(&mut l2r.all, tables.all, ptr::null())
-            ));
+            scube_merge_inner(&mut l2r.all, tables.all, ptr::null())?;
             if !tables.months.is_null() {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_smonth_merge(
-                        &mut l2r.months,
-                        l2r.shape,
-                        tables.months,
-                        ptr::null()
-                    )
-                ));
+                sift_rs_f2a_smonth_merge(&mut l2r.months, l2r.shape, tables.months, ptr::null())?;
             }
             if !tables.days.is_null() {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_sday_merge(&mut l2r.days, l2r.shape, tables.days, ptr::null())
-                ));
+                sift_rs_f2a_sday_merge(&mut l2r.days, l2r.shape, tables.days, ptr::null())?;
             }
             l2r.excl = core::mem::take(&mut tables.excl);
             *ok_out = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        let st = crate::status_of(
-            err,
-            sift_rs_f2a_scope_sub_state_init(l2, all.shape, has_time, dual_excl, null_filt),
-        );
-        if !st.is_ok() {
+        if let Err(e) =
+            sift_rs_f2a_scope_sub_state_init(l2, all.shape, has_time, dual_excl, null_filt)
+        {
             let mut all_drop = all;
             sift_scube_free(&mut all_drop);
-            return st;
+            return Err(e);
         }
         let l2r = {
             let lr = &mut *l2;
@@ -444,60 +423,45 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
             let nm = rr.nmonths as usize;
             let mut cells = vec![SiftScopeMonthCellC::default(); nm];
             let mdoff = sift_f2a_l2_month_dir_off(&*r);
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_bytes_read(
-                    ptr::from_ref(&oldr.l2),
-                    mdoff,
-                    (nm * size_of::<SiftScopeMonthCellC>()) as u64,
-                    cells.as_mut_ptr().cast()
-                )
-            ));
+            sift_f2a_bytes_read(
+                ptr::from_ref(&oldr.l2),
+                mdoff,
+                (nm * size_of::<SiftScopeMonthCellC>()) as u64,
+                cells.as_mut_ptr().cast(),
+            )?;
             for cell in &cells {
                 let (off, len) = (cbase + u64::from(cell.cube_off), u64::from(cell.cube_len));
                 if off > oldr.l2.len || len > oldr.l2.len - off {
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
-                let mut mc = match crate::f2::cube::cube::ops::read_cube_opt(
+                let Some(mut mc) = crate::f2::cube::cube::ops::read_cube_opt(
                     old,
                     ptr::from_ref(&oldr.l2),
                     off,
                     cell.cube_len,
                     need_all_mask(),
-                )
-                .map_err(|e| crate::status_of(err, Err(e)))
-                {
-                    Ok(Some(v)) => v,
-                    Ok(None) => return SiftStatus::Ok,
-                    Err(st) => return st,
+                )?
+                else {
+                    return Ok(());
                 };
-                let st = crate::status_of(
-                    err,
-                    sift_rs_f2a_smonth_merge_cube(
-                        &mut l2r.months,
-                        l2r.shape,
-                        cell.month_id,
-                        &mc,
-                        ptr::null(),
-                    ),
+                let res = sift_rs_f2a_smonth_merge_cube(
+                    &mut l2r.months,
+                    l2r.shape,
+                    cell.month_id,
+                    &mc,
+                    ptr::null(),
                 );
                 sift_scube_free(&mut mc);
-                crate::try_status!(st);
+                res?;
             }
         }
         if l2r.has_time && oldr.dayblocks.len > 0 {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_dayblocks_unpack_key(old, ord, &mut l2r.days)
-            ));
+            sift_f2a_dayblocks_unpack_key(old, ord, &mut l2r.days)?;
         }
         if l2r.dual_excl && oldr.excl.len > 0 {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_scope_excl_merge_key(old, ord, l2r.shape, &mut l2r.excl)
-            ));
+            sift_f2a_scope_excl_merge_key(old, ord, l2r.shape, &mut l2r.excl)?;
         }
         *ok_out = true;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

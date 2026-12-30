@@ -198,9 +198,11 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_pin(
         sift_f2b_hook_bridge_register_cbs();
     }
     let mut lock_rel = 0u64;
-    let subxid = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
-        crate::status_of(eb, sift_f2b_hook_bridge_pin_rel(rel, &mut lock_rel, output))
-    })?;
+    let subxid = {
+        let mut __ho_val = 0u32;
+        let output = &mut __ho_val;
+        (unsafe { sift_f2b_hook_bridge_pin_rel(rel, &mut lock_rel, output) }).map(|()| __ho_val)
+    }?;
     SKIP_LIST.with(|cell| {
         if let Some(e) = cell.borrow_mut().iter_mut().find(|e| e.owner == key) {
             e.pin_lock_rel = lock_rel;

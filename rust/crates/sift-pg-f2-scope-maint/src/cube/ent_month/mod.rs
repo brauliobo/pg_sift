@@ -1,8 +1,8 @@
 use crate::c::{
     sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_seek,
-    sift_host_buffile_write, sift_host_check_interrupts, sift_host_colz_available,
-    sift_host_colz_bound, sift_host_lz4_compress, sift_host_lz4_decompress,
-    sift_host_zstd_compress, sift_host_zstd_decompress,
+    sift_host_buffile_write, sift_host_colz_available, sift_host_colz_bound,
+    sift_host_lz4_compress, sift_host_lz4_decompress, sift_host_zstd_compress,
+    sift_host_zstd_decompress,
 };
 use crate::f2::cube::abi::{
     EM_HLL_M, EM_MAX_RUNS, EM_PARTS_MAX, EmFrameInC, EmKeyC, EmLeafC, EmOutC, EmSlotHdrC,
@@ -42,16 +42,14 @@ use crate::f2::cube::extrema::{
     ext_add_one2, ext_merge2, f8_add_kept, mm_any, mm_set, mm_test, shape_bin_add, time_merge,
 };
 use crate::f2::cube::wire::{WireCurC, put_var, si_append, wire_unzig, wire_zig};
-use crate::f2::cube::{
-    palloc, palloc_huge, palloc_in, pfree, repalloc_huge, repalloc_or_alloc, set_err,
-};
+use crate::f2::cube::{palloc, palloc_huge, palloc_in, pfree, repalloc_huge, repalloc_or_alloc};
 use crate::host::sift_host_current_mcxt;
 use core::cmp::Ordering;
 use core::ffi::c_char;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering as AtomicOrd};
-use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostMemCtx, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod finish;
 pub(crate) mod run_writer;

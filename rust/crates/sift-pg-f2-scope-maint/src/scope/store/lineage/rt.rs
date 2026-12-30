@@ -472,7 +472,7 @@ unsafe extern "C" fn collect_summary_gens_cb(
         let set = &mut *arg.cast::<HashSet<u64>>();
         for i in 0..sm.hdr.nparts {
             let mut pe = SiftScopePartMapEntryC::default();
-            pg_global::call(|eb| crate::status_of(eb, sift_f2a_scope_part_at(sm_ptr, i, &mut pe)));
+            pg_global::result(|| sift_f2a_scope_part_at(sm_ptr, i, &mut pe));
             if pe.part_gen != 0 {
                 set.insert(pe.part_gen);
             }

@@ -1,4 +1,3 @@
-use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SIFT_ENT_ROUTE_FENCE, SIFT_ENT_ROUTE_HAS_PARTS, SIFT_ENT_ROUTE_MAGIC,
     SIFT_ENT_ROUTE_MULTI, SIFT_ENT_ROUTE_PARTS_MAGIC, SIFT_ENT_ROUTE_VER, SIFT_SCOPE_SPILL_BLK,
@@ -10,12 +9,11 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::route::{
     ent_route_view_homes_inner, ent_route_view_open_inner, sift_ent_route_base_len,
 };
-use crate::f2::cube::{set_err, set_err_hint};
 use crate::host::sift_host_current_mcxt;
 use core::cmp::Ordering;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 pub(crate) mod merge;
 pub use merge::{
     sift_rs_f2a_ent_route_delta_merge, sift_rs_f2a_ent_route_union,
@@ -131,47 +129,41 @@ impl RoutePartCur {
             cur: SiftEntRoutePartRecC::default(),
         }
     }
-    unsafe fn entity_id(&mut self, idx: u32, err: *mut SiftErrBuf) -> Result<i64, SiftStatus> {
+    unsafe fn entity_id(&mut self, idx: u32) -> Result<i64, sift_host::SiftError> {
         if idx < self.id_buf_lo || idx >= self.id_buf_lo + self.id_buf_n {
             self.id_buf_lo = idx;
             self.id_buf_n = (ROUTE_CUR_BATCH as u32).min(self.v.h.nentities - idx);
-            crate::check_status(unsafe {
-                crate::status_of(
-                    err,
-                    sift_f2a_bytes_read(
-                        self.v.s,
-                        self.v.ids + u64::from(idx) * 8,
-                        u64::from(self.id_buf_n) * 8,
-                        self.id_buf.as_mut_ptr().cast(),
-                    ),
-                )
-            })?;
+            unsafe {
+                sift_f2a_bytes_read(
+                    self.v.s,
+                    self.v.ids + u64::from(idx) * 8,
+                    u64::from(self.id_buf_n) * 8,
+                    self.id_buf.as_mut_ptr().cast(),
+                )?;
+            }
         }
         Ok(self.id_buf[(idx - self.id_buf_lo) as usize])
     }
-    unsafe fn next(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe fn next(&mut self) -> Result<(), sift_host::SiftError> {
         unsafe {
             self.valid = false;
             if !self.raw.is_null() {
                 let rlen = (*self.raw).len;
                 if self.raw_pos < rlen {
                     let rsz = size_of::<SiftEntRoutePartRecC>() as u64;
-                    crate::try_status!(crate::status_of(
-                        err,
-                        sift_f2a_bytes_read(
-                            self.raw,
-                            self.raw_pos,
-                            rsz,
-                            ptr::from_mut(&mut self.cur).cast()
-                        )
-                    ));
+                    sift_f2a_bytes_read(
+                        self.raw,
+                        self.raw_pos,
+                        rsz,
+                        ptr::from_mut(&mut self.cur).cast(),
+                    )?;
                     self.raw_pos += rsz;
                     self.valid = true;
                 }
-                return SiftStatus::Ok;
+                return Ok(());
             }
             if !self.open {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             if self.has_parts {
                 let tsz = size_of::<SiftEntRoutePartTripleC>() as u64;
@@ -179,35 +171,31 @@ impl RoutePartCur {
                     if self.tr_pos >= self.tr_buf_lo + self.tr_buf_n {
                         self.tr_buf_lo = self.tr_pos;
                         self.tr_buf_n = (ROUTE_CUR_BATCH as u32).min(self.tr_total - self.tr_pos);
-                        crate::try_status!(crate::status_of(
-                            err,
-                            sift_f2a_bytes_read(
-                                self.v.s,
-                                self.tr_off + u64::from(self.tr_buf_lo) * tsz,
-                                u64::from(self.tr_buf_n) * tsz,
-                                self.tr_buf.as_mut_ptr().cast()
-                            )
-                        ));
+                        sift_f2a_bytes_read(
+                            self.v.s,
+                            self.tr_off + u64::from(self.tr_buf_lo) * tsz,
+                            u64::from(self.tr_buf_n) * tsz,
+                            self.tr_buf.as_mut_ptr().cast(),
+                        )?;
                     }
                     let tr = self.tr_buf[(self.tr_pos - self.tr_buf_lo) as usize];
                     self.tr_pos += 1;
                     if !self.is_ret.is_empty() && self.is_ret[tr.part_idx as usize] {
                         continue;
                     }
-                    let eid = sift_pg_base::try_status!(value, self.entity_id(tr.entity_idx, err));
+                    let eid = self.entity_id(tr.entity_idx)?;
                     self.cur = SiftEntRoutePartRecC {
                         entity_id: eid,
                         home: self.keys[tr.home_idx as usize],
                         part_gen: self.pgens[tr.part_idx as usize],
                     };
                     self.valid = true;
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
             } else {
                 while self.home_pos < self.home_cnt || self.ent_pos < self.v.h.nentities {
                     if self.home_pos < self.home_cnt {
-                        let eid =
-                            sift_pg_base::try_status!(value, self.entity_id(self.ent_pos - 1, err));
+                        let eid = self.entity_id(self.ent_pos - 1)?;
                         let hp = self.home_pos as usize;
                         self.home_pos += 1;
                         self.cur = SiftEntRoutePartRecC {
@@ -216,20 +204,17 @@ impl RoutePartCur {
                             part_gen: self.fallback_gen,
                         };
                         self.valid = true;
-                        return SiftStatus::Ok;
+                        return Ok(());
                     }
                     let cnt = loop {
                         let mut cnt = 0u32;
-                        crate::try_status!(crate::status_of(
-                            err,
-                            ent_route_view_homes_inner(
-                                &self.v,
-                                self.ent_pos,
-                                self.home_buf.as_mut_ptr(),
-                                self.home_buf.len() as u32,
-                                &mut cnt
-                            )
-                        ));
+                        ent_route_view_homes_inner(
+                            &self.v,
+                            self.ent_pos,
+                            self.home_buf.as_mut_ptr(),
+                            self.home_buf.len() as u32,
+                            &mut cnt,
+                        )?;
                         if (cnt as usize) <= self.home_buf.len() {
                             break cnt;
                         }
@@ -240,10 +225,10 @@ impl RoutePartCur {
                     self.ent_pos += 1;
                 }
             }
-            SiftStatus::Ok
+            Ok(())
         }
     }
-    unsafe fn rewind(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
+    unsafe fn rewind(&mut self) -> Result<(), sift_host::SiftError> {
         self.raw_pos = 0;
         self.tr_pos = 0;
         self.tr_buf_lo = 0;
@@ -253,26 +238,21 @@ impl RoutePartCur {
         self.ent_pos = 0;
         self.home_pos = 0;
         self.home_cnt = 0;
-        unsafe { self.next(err) }
+        unsafe { self.next() }
     }
     unsafe fn init_section(
         &mut self,
         sec: *const SiftScopeSectionC,
         ret_sorted: &[u64],
         fallback_gen: u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus {
+    ) -> Result<(), sift_host::SiftError> {
         unsafe {
             if sec.is_null() || (*sec).len == 0 {
-                return SiftStatus::Ok;
+                return Ok(());
             }
-            let ok = sift_pg_base::try_status!(
-                value,
-                ent_route_view_open_inner(sec, &mut self.v)
-                    .map_err(|e| crate::status_of(err, Err(e)))
-            );
+            let ok = ent_route_view_open_inner(sec, &mut self.v)?;
             if !ok {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             self.open = true;
             self.fallback_gen = fallback_gen;
@@ -281,35 +261,26 @@ impl RoutePartCur {
                 let tail_off = sift_ent_route_base_len(&self.v.h);
                 let mut ph = SiftEntRoutePartsHdrC::default();
                 let ph_sz = size_of::<SiftEntRoutePartsHdrC>() as u64;
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_bytes_read(sec, tail_off, ph_sz, ptr::from_mut(&mut ph).cast())
-                ));
+                sift_f2a_bytes_read(sec, tail_off, ph_sz, ptr::from_mut(&mut ph).cast())?;
                 self.tr_total = ph.nentries;
                 self.tr_off = tail_off + ph_sz + u64::from(ph.nparts) * 8;
                 self.pgens = vec![0u64; ph.nparts as usize];
                 self.keys = vec![0i64; self.v.h.nhome_keys as usize];
                 if ph.nparts > 0 {
-                    crate::try_status!(crate::status_of(
-                        err,
-                        sift_f2a_bytes_read(
-                            sec,
-                            tail_off + ph_sz,
-                            u64::from(ph.nparts) * 8,
-                            self.pgens.as_mut_ptr().cast()
-                        )
-                    ));
+                    sift_f2a_bytes_read(
+                        sec,
+                        tail_off + ph_sz,
+                        u64::from(ph.nparts) * 8,
+                        self.pgens.as_mut_ptr().cast(),
+                    )?;
                 }
                 if self.v.h.nhome_keys > 0 {
-                    crate::try_status!(crate::status_of(
-                        err,
-                        sift_f2a_bytes_read(
-                            sec,
-                            self.v.keys,
-                            u64::from(self.v.h.nhome_keys) * 8,
-                            self.keys.as_mut_ptr().cast()
-                        )
-                    ));
+                    sift_f2a_bytes_read(
+                        sec,
+                        self.v.keys,
+                        u64::from(self.v.h.nhome_keys) * 8,
+                        self.keys.as_mut_ptr().cast(),
+                    )?;
                 }
                 if !ret_sorted.is_empty() && ph.nparts > 0 {
                     self.is_ret = self
@@ -321,7 +292,7 @@ impl RoutePartCur {
             } else {
                 self.home_buf = vec![0i64; 16];
             }
-            self.rewind(err)
+            self.rewind()
         }
     }
 }
@@ -358,15 +329,14 @@ unsafe fn kway_next(
     curs: &mut [RoutePartCur],
     heap: &mut Vec<usize>,
     out: &mut SiftEntRoutePartRecC,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     if heap.is_empty() {
         return Ok(false);
     }
     let best = curs[heap[0]].cur;
     while !heap.is_empty() && part_rec_cmp(&curs[heap[0]].cur, &best) == Ordering::Equal {
         let s = heap[0];
-        crate::check_status(unsafe { curs[s].next(err) })?;
+        unsafe { curs[s].next()? };
         if curs[s].valid {
             rheap_sift_down(heap, 0, curs);
         } else {

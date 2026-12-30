@@ -30,7 +30,6 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_rs_call;
 /// Exact C ABI mirror of `SiftScopeRows` (2392 bytes).
 #[repr(C)]
 pub(crate) struct CScopeRows {
@@ -304,20 +303,10 @@ pub(crate) unsafe fn phys_direct(
     p: *mut CScopeParts,
     s: *mut CScopeSlot,
     leaf: i32,
-    err: &mut SiftErrBuf,
-) -> Result<i32, SiftStatus> {
+) -> Result<i32, sift_host::SiftError> {
     let mut ph = -1i32;
-    let rs = unsafe {
-        crate::status_of(
-            err,
-            sift_pg_slot_phys_direct(p, s.cast(), leaf, true, &mut ph),
-        )
-    };
-    if rs != SiftStatus::Ok {
-        Err(rs)
-    } else {
-        Ok(ph)
-    }
+    unsafe { sift_pg_slot_phys_direct(p, s.cast(), leaf, true, &mut ph)? };
+    Ok(ph)
 }
 unsafe extern "C" fn list_scan_part_cb(
     ctx: *mut c_void,
@@ -332,36 +321,20 @@ unsafe extern "C" fn list_scan_part_cb(
     add_fn: unsafe extern "C" fn(*mut c_void, u32, *const c_char, u32),
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    sift_pg_base::ffi_catch_or!(sift_abi::SiftStatus::ErrPanic, {
+    sift_pg_base::ffi_guard!(err, {
         unsafe {
             let mut p_ptr = ptr::null_mut();
-            crate::try_status!(crate::status_of(
-                &mut *err,
-                sift_pg_w4_cursor_part(ctx.cast(), si, &mut p_ptr)
-            ));
+            sift_pg_w4_cursor_part(ctx.cast(), si, &mut p_ptr)?;
             let p = &*p_ptr;
             let (s, mut part) = (p.s, ptr::null_mut());
-            crate::try_status!(crate::status_of(
-                &mut *err,
-                sift_pg_over_slot_part(p_ptr, s, &mut part)
-            ));
-            let pphys = sift_pg_base::try_status!(
-                value,
-                phys_direct(p_ptr, s, i32::from(parent), &mut *err)
-            );
-            let vphys =
-                sift_pg_base::try_status!(value, phys_direct(p_ptr, s, i32::from(val), &mut *err));
+            sift_pg_over_slot_part(p_ptr, s, &mut part)?;
+            let pphys = phys_direct(p_ptr, s, i32::from(parent))?;
+            let vphys = phys_direct(p_ptr, s, i32::from(val))?;
             let mut pv_exact = pphys >= 0 && vphys >= 0;
             if pv_exact {
                 let (mut pe, mut ve) = (false, false);
-                crate::try_status!(crate::status_of(
-                    &mut *err,
-                    sift_pg_slot_leaf_exact(p_ptr, s.cast(), pphys, &mut pe)
-                ));
-                crate::try_status!(crate::status_of(
-                    &mut *err,
-                    sift_pg_slot_leaf_exact(p_ptr, s.cast(), vphys, &mut ve)
-                ));
+                sift_pg_slot_leaf_exact(p_ptr, s.cast(), pphys, &mut pe)?;
+                sift_pg_slot_leaf_exact(p_ptr, s.cast(), vphys, &mut ve)?;
                 pv_exact = pe && ve;
             }
             let part_ncols = ((*part).hdr.ncols) as usize;
@@ -369,33 +342,18 @@ unsafe extern "C" fn list_scan_part_cb(
                 if *cand_bad.add(ci as usize) {
                     continue;
                 }
-                let ephys = sift_pg_base::try_status!(
-                    value,
-                    phys_direct(
-                        p_ptr,
-                        s,
-                        i32::from(*cand_leaves.add(ci as usize)),
-                        &mut *err
-                    )
-                );
+                let ephys = phys_direct(p_ptr, s, i32::from(*cand_leaves.add(ci as usize)))?;
                 if pphys < 0 || ephys < 0 {
                     *cand_bad.add(ci as usize) = true;
                     continue;
                 }
                 let mut e_exact = false;
-                let rs = crate::status_of(
-                    &mut *err,
-                    sift_pg_slot_leaf_exact(p_ptr, s.cast(), ephys, &mut e_exact),
-                );
-                sift_pg_base::try_status!(rs);
+                sift_pg_slot_leaf_exact(p_ptr, s.cast(), ephys, &mut e_exact)?;
                 if !pv_exact || !e_exact {
                     *cand_exact.add(ci as usize) = false;
                 }
                 let mut dict = ptr::null();
-                crate::try_status!(crate::status_of(
-                    &mut *err,
-                    sift_pg_part_dict_load(p.rel, part, ephys, &mut dict)
-                ));
+                sift_pg_part_dict_load(p.rel, part, ephys, &mut dict)?;
                 if !dict.is_null() {
                     let d = &*dict;
                     if d.n > SIFT_PAG_ENUM_SLOTS {
@@ -410,33 +368,25 @@ unsafe extern "C" fn list_scan_part_cb(
                     let mut want = vec![false; part_ncols.max(1)];
                     want[pphys as usize] = true;
                     want[ephys as usize] = true;
-                    let cx = match crate::f2::scope::store::common::mcxt_create_child(
+                    let cx = crate::f2::scope::store::common::mcxt_create_child(
                         c"sift list enum scan",
                         false,
-                    )
-                    .map_err(|e| crate::status_of(&mut *err, Err(e)))
-                    {
-                        Ok(c) => c,
-                        Err(st) => return st,
-                    };
+                    )?;
                     let (ng, pf) = ((*s).ng, (*s).phys_first);
                     for off in 0..ng {
                         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                         let (mut cells, mut n) = (ptr::null_mut::<CSiftStrCell>(), 0u32);
-                        let rs = crate::status_of(
-                            &mut *err,
-                            sift_pg_w4_granule_elems(
-                                p.rel,
-                                part,
-                                pf + off,
-                                want.as_ptr(),
-                                pphys,
-                                ephys,
-                                &mut cells,
-                                &mut n,
-                            ),
+                        let res = sift_pg_w4_granule_elems(
+                            p.rel,
+                            part,
+                            pf + off,
+                            want.as_ptr(),
+                            pphys,
+                            ephys,
+                            &mut cells,
+                            &mut n,
                         );
-                        if rs == SiftStatus::Ok {
+                        if res.is_ok() {
                             for cell in opt_slice(cells, n as usize) {
                                 if !cell.isnull {
                                     add_fn(add_ctx, ci, cell.p, cell.len);
@@ -445,15 +395,15 @@ unsafe extern "C" fn list_scan_part_cb(
                         }
                         drop(_mcxt);
                         sift_pg_base::pg::mcxt::pg_mcxt_reset((cx).cast());
-                        if rs != SiftStatus::Ok {
+                        if let Err(e) = res {
                             sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
-                            return rs;
+                            return Err(e);
                         }
                     }
                     sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
                 }
             }
-            SiftStatus::Ok
+            Ok(())
         }
     })
 }
@@ -487,7 +437,9 @@ pub(crate) unsafe fn sift_f2s_lists_infer(
 pub(crate) unsafe fn for_each_matching_list(
     p_ptr: *mut CScopeParts,
     list_mask: CSiftMeasMask,
-    mut f: impl FnMut(&crate::scope::store::state::CSiftScopeListMeasure, &mut SiftErrBuf) -> SiftStatus,
+    mut f: impl FnMut(
+        &crate::scope::store::state::CSiftScopeListMeasure,
+    ) -> Result<(), sift_host::SiftError>,
 ) {
     let sc = unsafe { &*(*p_ptr).sc.cast::<CScopeCfgFull>() };
     if sc.list_meas.is_null() {
@@ -495,7 +447,7 @@ pub(crate) unsafe fn for_each_matching_list(
     }
     let lists = unsafe { &*sc.list_meas.cast::<CSiftScopeListMeasures>() };
     unsafe {
-        pg_rs_call((*p_ptr).rel, |eb| {
+        crate::pg_result((*p_ptr).rel, || {
             for i in 0..usize::from(lists.n).min(lists.entry.len()) {
                 let m = &lists.entry[i];
                 if !list_mask
@@ -504,9 +456,9 @@ pub(crate) unsafe fn for_each_matching_list(
                 {
                     continue;
                 }
-                crate::try_status!(f(m, eb));
+                f(m)?;
             }
-            SiftStatus::Ok
+            Ok(())
         });
     }
 }
@@ -517,32 +469,23 @@ pub(crate) unsafe fn sift_f2s_lists_want(
     want: *mut bool,
 ) {
     unsafe {
-        for_each_matching_list(p_ptr, list_mask, |m, eb| {
-            let pphys = sift_pg_base::try_status!(
-                value,
-                phys_direct(p_ptr, s_ptr, i32::from(m.parent_leaf), eb)
-            );
-            let vphys = sift_pg_base::try_status!(
-                value,
-                phys_direct(p_ptr, s_ptr, i32::from(m.val_leaf), eb)
-            );
+        for_each_matching_list(p_ptr, list_mask, |m| {
+            let pphys = phys_direct(p_ptr, s_ptr, i32::from(m.parent_leaf))?;
+            let vphys = phys_direct(p_ptr, s_ptr, i32::from(m.val_leaf))?;
             if pphys < 0 || vphys < 0 {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             *want.add(pphys as usize) = true;
             *want.add(vphys as usize) = true;
             for e in 0..usize::from(m.nenums).min(m.enums.len()) {
                 if list_mask.test(u32::from(m.enums[e].slot)) {
-                    let ephys = sift_pg_base::try_status!(
-                        value,
-                        phys_direct(p_ptr, s_ptr, i32::from(m.enums[e].leaf), eb)
-                    );
+                    let ephys = phys_direct(p_ptr, s_ptr, i32::from(m.enums[e].leaf))?;
                     if ephys >= 0 {
                         *want.add(ephys as usize) = true;
                     }
                 }
             }
-            SiftStatus::Ok
+            Ok(())
         });
     }
 }

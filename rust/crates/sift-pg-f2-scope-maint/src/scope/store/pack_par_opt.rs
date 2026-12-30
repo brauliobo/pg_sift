@@ -341,18 +341,18 @@ fn opt_try_cow_reuse(
         if !has_mark_reused || clen == 0 || old_ent.blob_off + u64::from(clen) > old_blob_len {
             return Ok(false);
         }
-        let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_write_mark_reused(
-                    &*out,
-                    old_blob_off + old_ent.blob_off,
-                    u64::from(clen),
-                    SEC_SCOPE_COW_CHUNK,
-                    output,
-                ),
-            )
-        })?;
+        let ok = {
+            let mut __ho_val = false;
+            let output = &mut __ho_val;
+            (sift_f2b_hook_write_mark_reused(
+                &*out,
+                old_blob_off + old_ent.blob_off,
+                u64::from(clen),
+                SEC_SCOPE_COW_CHUNK,
+                output,
+            ))
+            .map(|()| __ho_val)
+        }?;
         if !ok {
             return Ok(false);
         }

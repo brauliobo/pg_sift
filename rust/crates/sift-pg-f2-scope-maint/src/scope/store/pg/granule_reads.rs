@@ -198,20 +198,18 @@ pub(crate) unsafe fn sift_pg_mem_read_strs(
     n: u32,
     cells: *mut CSiftStrCell,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        if at.is_null() {
-            return unsafe { crate::status_of(err, sift_pg_granule_strs(v.cast(), leaf, cells)) };
-        }
-        unsafe {
-            crate::scope::store::pg::storage::sift_f2s_pg_granule_point_strs(
-                i64::from(leaf),
-                v.cast_mut().cast(),
-                at.cast_mut().cast(),
-                cells.cast(),
-                u64::from(n),
-                err,
-            )
-        }
+    if at.is_null() {
+        return unsafe { sift_pg_granule_strs(v.cast(), leaf, cells) };
+    }
+    sift_pg_base::guard::call_host(|err| unsafe {
+        crate::scope::store::pg::storage::sift_f2s_pg_granule_point_strs(
+            i64::from(leaf),
+            v.cast_mut().cast(),
+            at.cast_mut().cast(),
+            cells.cast(),
+            u64::from(n),
+            err,
+        )
     })
 }
 unsafe fn granule_point_call(
@@ -395,27 +393,25 @@ pub(crate) unsafe fn sift_pg_w4_preagg_open_part_sec<P>(
     ppart_out: &mut *mut sift_pg_col::host::types::CSiftPart,
     pp_out: &mut *mut P,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a_u1: u64 = 0;
-        crate::try_status!(unsafe {
-            crate::scope::store::pg::storage::sift_f2s_pg_derived_part_id(
-                index.cast(),
-                &raw mut a_u1,
-                err,
+    let mut a_u1: u64 = 0;
+    sift_pg_base::guard::call_host(|err| unsafe {
+        crate::scope::store::pg::storage::sift_f2s_pg_derived_part_id(
+            index.cast(),
+            &raw mut a_u1,
+            err,
+        )
+    })?;
+    let pid = a_u1 as u32;
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
+            let ppart = crate::host::sift_part_open_desc(index, d.cast(), pid);
+            *ppart_out = ppart;
+            *pp_out = crate::f2::preagg::api::engine_v2::sift_preagg_part_open_section(
+                index, ppart, sec_tag,
             )
-        });
-        let pid = a_u1 as u32;
-        unsafe {
-            host_try_copy(err, || {
-                let ppart = crate::host::sift_part_open_desc(index, d.cast(), pid);
-                *ppart_out = ppart;
-                *pp_out = crate::f2::preagg::api::engine_v2::sift_preagg_part_open_section(
-                    index, ppart, sec_tag,
-                )
-                .cast();
-            })
-        }
-    })
+            .cast();
+        })
+    }
 }
 pub(crate) unsafe fn sift_pg_w4_preagg_gran_read<P, G>(
     index: *mut HostRel,

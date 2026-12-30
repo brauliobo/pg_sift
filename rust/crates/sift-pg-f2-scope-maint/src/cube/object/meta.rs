@@ -38,8 +38,7 @@ unsafe fn open_checked_sec(
         *mut bool,
         *mut SiftErrBuf,
     ) -> SiftStatus,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     if !section_find(objr, dir_off, dir, tag, dst) {
         return Ok(true);
     }
@@ -50,7 +49,7 @@ unsafe fn open_checked_sec(
         return Ok(dst.len >= min_len);
     }
     let mut ok = false;
-    crate::check_status(unsafe { check_fn(dst, &mut ok, err) })?;
+    crate::call_host_ptr(|err| unsafe { check_fn(dst, &mut ok, err) })?;
     Ok(ok)
 }
 unsafe fn open_footer_table<T>(
@@ -58,11 +57,9 @@ unsafe fn open_footer_table<T>(
     expect: u32,
     lazy: bool,
     expect_hi: bool,
-    out_hi: Option<&mut bool>,
-    off_out: &mut u64,
-    ptr_out: &mut *const T,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<Option<(u64, *const T, bool)>, sift_host::SiftError> {
     let mut off = 0u64;
+    let mut hi = false;
     if !unsafe {
         footer_open(
             sec,
@@ -71,14 +68,12 @@ unsafe fn open_footer_table<T>(
             &mut off,
             lazy,
             expect_hi,
-            out_hi,
+            Some(&mut hi),
         )?
     } {
-        return Ok(false);
+        return Ok(None);
     }
-    *off_out = off;
-    *ptr_out = table_at::<T>(sec.p, off);
-    Ok(true)
+    Ok(Some((off, table_at::<T>(sec.p, off), hi)))
 }
 pub unsafe fn sift_rs_f2a_scope_meta_open_range(
     m: *mut SiftScopeMetaC,
@@ -86,7 +81,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
     flags: u32,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         *m = sift_pg_base::zero::FromZeros::new_zeroed();
         *ok_out = false;
         let (mr, objr) = (&mut *m, &*obj);
@@ -94,49 +89,37 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
         let lazy = objr.p.is_null() && (flags & SIFT_SMETA_OPEN_LAZY_TOPK) != 0;
         let tr_sz = size_of::<SiftScopeTrailerC>() as u64;
         if len < tr_sz {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        let tr: SiftScopeTrailerC = match crate::f2::cube::read_pod(obj, len - tr_sz)
-            .map_err(|e| crate::status_of(err, Err(e)))
-        {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let tr: SiftScopeTrailerC = crate::f2::cube::read_pod(obj, len - tr_sz)?;
         let dir_esz = size_of::<SiftScopeSecEntryC>() as u64;
         if tr.magic != SIFT_SMETA_META_MAGIC
             || (tr.nsec as usize) > SIFT_SCOPE_SECTIONS_CAP
             || tr.dir_off > len - tr_sz
             || len - tr_sz - tr.dir_off != u64::from(tr.nsec) * dir_esz
         {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut dir_arr = [SiftScopeSecEntryC::default(); SIFT_SCOPE_SECTIONS_CAP];
-        if let Err(st) = crate::f2::cube::read_bytes(
+        crate::f2::cube::read_bytes(
             obj,
             tr.dir_off,
             u64::from(tr.nsec) * dir_esz,
             dir_arr.as_mut_ptr().cast(),
-        )
-        .map_err(|e| crate::status_of(err, Err(e)))
-        {
-            return st;
-        }
+        )?;
         let dir = &dir_arr[..tr.nsec as usize];
         let mut hdr_sec = crate::f2::cube::empty_section();
         let hdr_sz = size_of::<SiftScopeMetaHeaderC>() as u64;
         if !section_find(objr, tr.dir_off, dir, SEC_SCOPE_HDR, &mut hdr_sec) || hdr_sec.len < hdr_sz
         {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_bytes_read(
-                ptr::from_ref(&hdr_sec),
-                0,
-                hdr_sz,
-                ptr::from_mut(&mut mr.hdr).cast()
-            )
-        ));
+        sift_f2a_bytes_read(
+            ptr::from_ref(&hdr_sec),
+            0,
+            hdr_sz,
+            ptr::from_mut(&mut mr.hdr).cast(),
+        )?;
         let is_v3 = is_native_v3(mr);
         let expect_hdr_len = hdr_sz
             + if is_v3 {
@@ -152,44 +135,38 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
             || (mr.hdr.flags & (SIFT_SMETA_VAR_TOPK | SIFT_SMETA_TOPK_DELTA))
                 != (SIFT_SMETA_VAR_TOPK | SIFT_SMETA_TOPK_DELTA)
         {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if !rings_valid(&mr.hdr, &mut mr.ntopk_rings)
             || !filter_valid(&mr.hdr)
             || u32::from(mr.hdr.topk) > SIFT_SCOPE_TOPK_CAP as u32
             || mr.hdr.reserved_tail != 0
         {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if (mr.hdr.flags & SIFT_SMETA_MAP_MEAS) != 0 {
             let mut maps = hdr_sec;
             if !section_find(objr, tr.dir_off, dir, SEC_SCOPE_MAP_MEAS, &mut maps) {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             let mut ok = false;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_map_meas_read(mr.map_meas.as_mut_ptr().cast(), &maps, &mut ok)
-            ));
+            sift_f2a_map_meas_read(mr.map_meas.as_mut_ptr().cast(), &maps, &mut ok)?;
             if !ok {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         {
             let mut base_bins = hdr_sec;
             if section_find(objr, tr.dir_off, dir, SEC_SCOPE_BASE_BINS, &mut base_bins) {
                 let mut ok = false;
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_base_bins_read(
-                        mr.base_bins.as_mut_ptr().cast(),
-                        mr.map_meas.as_ptr().cast(),
-                        &base_bins,
-                        &mut ok
-                    )
-                ));
+                sift_f2a_base_bins_read(
+                    mr.base_bins.as_mut_ptr().cast(),
+                    mr.map_meas.as_ptr().cast(),
+                    &base_bins,
+                    &mut ok,
+                )?;
                 if !ok {
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
                 mr.has_base_bins = true;
             }
@@ -197,15 +174,12 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
         if (mr.hdr.flags & SIFT_SMETA_LIST_MEAS) != 0 {
             let mut lists = hdr_sec;
             if !section_find(objr, tr.dir_off, dir, SEC_SCOPE_LIST_MEAS, &mut lists) {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             let mut ok = false;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_list_meas_read(mr, &lists, &mut ok)
-            ));
+            sift_f2a_list_meas_read(mr, &lists, &mut ok)?;
             if !ok {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         mr.len = len;
@@ -224,7 +198,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
             || !section_find(objr, tr.dir_off, dir, SEC_SCOPE_KEYDIR, &mut mr.keydir)
             || !section_find(objr, tr.dir_off, dir, SEC_SCOPE_DICT, &mut mr.dict)
         {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         for (tag, dst, req_flag, min_len, check_fn) in [
             (
@@ -261,12 +235,10 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
                 sift_f2a_mpost_check,
             ),
         ] {
-            match open_checked_sec(
-                objr, tr.dir_off, dir, tag, dst, req_flag, lazy, min_len, check_fn, err,
-            ) {
-                Ok(true) => {}
-                Ok(false) => return SiftStatus::Ok,
-                Err(st) => return st,
+            if !open_checked_sec(
+                objr, tr.dir_off, dir, tag, dst, req_flag, lazy, min_len, check_fn,
+            )? {
+                return Ok(());
             }
         }
         for (tag, dst) in [
@@ -291,27 +263,24 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
         ) {
             let hdr_len = sift_f2_cube::l1_dayindex::L1_DAYINDEX_HDR_LEN as u64;
             if mr.l1_dayindex.len < hdr_len {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             if !lazy {
                 let mut raw_hdr = [0u8; sift_f2_cube::l1_dayindex::L1_DAYINDEX_HDR_LEN];
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_bytes_read(
-                        ptr::from_ref(&mr.l1_dayindex),
-                        0,
-                        hdr_len,
-                        raw_hdr.as_mut_ptr().cast(),
-                    )
-                ));
+                sift_f2a_bytes_read(
+                    ptr::from_ref(&mr.l1_dayindex),
+                    0,
+                    hdr_len,
+                    raw_hdr.as_mut_ptr().cast(),
+                )?;
                 let Ok(dh) = sift_f2_cube::l1_dayindex::decode_l1_dayindex_hdr(&raw_hdr) else {
-                    return SiftStatus::Ok;
+                    return Ok(());
                 };
                 if dh.nnodes != mr.hdr.nl1_nodes
                     || mr.l1_dayindex.len
                         != sift_f2_cube::l1_dayindex::l1_dayindex_byte_len(dh.nnodes)
                 {
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
             }
         }
@@ -331,15 +300,12 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
                 &mut mr.key_part_route,
             );
             if !section_find(objr, tr.dir_off, dir, SEC_SCOPE_PART_DIR, &mut mr.part_dir) {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             let mut ok = false;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_v3_meta_open(ptr::from_mut(mr), lazy, &mut ok)
-            ));
+            sift_rs_f2a_v3_meta_open(ptr::from_mut(mr), lazy, &mut ok)?;
             if !ok {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         } else {
             if section_find(
@@ -350,7 +316,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
                 &mut mr.part_owner,
             ) && mr.part_owner.len != u64::from(mr.hdr.nparts) * 8
             {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             let _ = section_find(
                 objr,
@@ -369,15 +335,10 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
         ) {
             let dmh_sz = size_of::<SiftScopeDimsMetaHdrC>() as u64;
             if mr.dims_meta.len < dmh_sz {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             let dm_sec = ptr::from_ref(&mr.dims_meta).cast::<u8>();
-            let dmh: SiftScopeDimsMetaHdrC = match crate::f2::cube::read_pod(dm_sec.cast(), 0)
-                .map_err(|e| crate::status_of(err, Err(e)))
-            {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let dmh: SiftScopeDimsMetaHdrC = crate::f2::cube::read_pod(dm_sec.cast(), 0)?;
             let mut doff = dmh_sz;
             let dd_sz = u64::from(dmh.ndims) * (size_of::<SiftScopeDimDescC>() as u64);
             let rd_sz = u64::from(dmh.nrollups) * (size_of::<SiftScopeRollupDefC>() as u64);
@@ -385,7 +346,7 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
                 || (dmh.nrollups as usize) > SIFT_SCOPE_ROLLUPS_CAP
                 || doff + dd_sz + rd_sz > mr.dims_meta.len
             {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             mr.ndims_meta = dmh.ndims;
             mr.nrollups_meta = dmh.nrollups as u8;
@@ -398,108 +359,58 @@ pub unsafe fn sift_rs_f2a_scope_meta_open_range(
                 ),
             ] {
                 if cnt > 0 {
-                    if let Err(st) =
-                        crate::f2::cube::read_bytes(dm_sec.cast(), doff, sz, dst.cast())
-                            .map_err(|e| crate::status_of(err, Err(e)))
-                    {
-                        return st;
-                    }
+                    crate::f2::cube::read_bytes(dm_sec.cast(), doff, sz, dst.cast())?;
                     doff += sz;
                 }
             }
         }
-        {
-            let l0_hi = (mr.hdr.flags & SIFT_SMETA_L0_OFF64) != 0;
-            let l1_hi = (mr.hdr.flags & SIFT_SMETA_L1_OFF64) != 0;
-            let ok = match open_footer_table(
-                &mr.l0,
-                mr.hdr.nl0_slices,
-                lazy,
-                l0_hi,
-                Some(&mut mr.l0_off64),
-                &mut mr.slices_off,
-                &mut mr.slices,
-            )
-            .map_err(|e| crate::status_of(err, Err(e)))
-            .and_then(|ok0| {
-                if !ok0 {
-                    return Ok(false);
-                }
-                open_footer_table(
-                    &mr.l1,
-                    mr.hdr.nl1_nodes,
-                    lazy,
-                    l1_hi,
-                    Some(&mut mr.l1_off64),
-                    &mut mr.nodes_off,
-                    &mut mr.nodes,
-                )
-                .map_err(|e| crate::status_of(err, Err(e)))
-            })
-            .and_then(|ok1| {
-                if !ok1 {
-                    return Ok(false);
-                }
-                open_footer_table(
-                    &mr.l2,
-                    mr.hdr.nkeys,
-                    lazy,
-                    false,
-                    None,
-                    &mut mr.roots_off,
-                    &mut mr.roots,
-                )
-                .map_err(|e| crate::status_of(err, Err(e)))
-            }) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-            if !ok {
-                return SiftStatus::Ok;
-            }
-        }
+        let l0_hi = (mr.hdr.flags & SIFT_SMETA_L0_OFF64) != 0;
+        let l1_hi = (mr.hdr.flags & SIFT_SMETA_L1_OFF64) != 0;
+        let Some((o0, p0, h0)) = open_footer_table(&mr.l0, mr.hdr.nl0_slices, lazy, l0_hi)? else {
+            return Ok(());
+        };
+        let Some((o1, p1, h1)) = open_footer_table(&mr.l1, mr.hdr.nl1_nodes, lazy, l1_hi)? else {
+            return Ok(());
+        };
+        let Some((o2, p2, _)) = open_footer_table(&mr.l2, mr.hdr.nkeys, lazy, false)? else {
+            return Ok(());
+        };
+        (mr.slices_off, mr.slices, mr.l0_off64) = (o0, p0, h0);
+        (mr.nodes_off, mr.nodes, mr.l1_off64) = (o1, p1, h1);
+        (mr.roots_off, mr.roots) = (o2, p2);
         let expect_kd = u64::from(mr.hdr.nkeys.div_ceil(SIFT_SCOPE_KEY_BLOCK)) * 8;
         if mr.keydir.len != expect_kd {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut topk_flags = 0u32;
         for d in dir {
             if d.tag == SEC_SCOPE_TOPK {
                 topk_flags = u32::from(d.flags);
             } else if d.flags != 0 {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         if topk_flags == SIFT_SEC_TOPK_BLOCKS || topk_flags == SIFT_SEC_TOPK_BLOCKS64 {
             mr.topk_packed = (flags & SIFT_SMETA_OPEN_LAZY_TOPK) != 0;
-            return crate::status_of(
-                err,
-                sift_rs_f2a_scope_topk_open_blocks(
-                    ptr::from_mut(mr),
-                    topk_flags == SIFT_SEC_TOPK_BLOCKS64,
-                    ok_out,
-                ),
+            return sift_rs_f2a_scope_topk_open_blocks(
+                ptr::from_mut(mr),
+                topk_flags == SIFT_SEC_TOPK_BLOCKS64,
+                ok_out,
             );
         }
         if topk_flags != 0 && topk_flags != SIFT_SEC_LZ4 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if topk_flags == SIFT_SEC_LZ4 && (flags & SIFT_SMETA_OPEN_LAZY_TOPK) != 0 {
             mr.topk_stored = mr.topk.len;
             mr.topk_cx = sift_host_current_mcxt();
             mr.topk_packed = true;
             *ok_out = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        match topk_unpack(mr, topk_flags == SIFT_SEC_LZ4).map_err(|e| crate::status_of(err, Err(e)))
-        {
-            Ok(ok) => {
-                *ok_out = ok;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    })
+        *ok_out = topk_unpack(mr, topk_flags == SIFT_SEC_LZ4)?;
+        Ok(())
+    }
 }
 unsafe fn l2_find_ordinal(
     m: &SiftScopeMetaC,

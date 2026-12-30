@@ -28,7 +28,7 @@ use crate::scope::store::types::{
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
-use sift_abi::{HostBufFile, HostMemCtx, PgSharedFileSet, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostMemCtx, PgSharedFileSet, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 use std::ffi::CString;
 /// Exact C ABI mirror of `SiftScopeMergeJob` (88 bytes).
@@ -93,7 +93,7 @@ unsafe extern "C" fn lz4r_read_cb(arg: *mut c_void, off: u64, len: u64, dst: *mu
 }
 unsafe extern "C" fn close_bf_normal(f: *mut *mut HostBufFile) {
     unsafe {
-        pg_global::call(|eb| crate::status_of(eb, sift_pg_buffile_close(f, false)));
+        pg_global::result(|| sift_pg_buffile_close(f, false));
     }
 }
 unsafe extern "C" fn close_bf_unwind(f: *mut *mut HostBufFile) {
@@ -219,19 +219,16 @@ unsafe fn fuse_finish_cx(
     scx: *mut HostMemCtx,
     release_os: bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let rs = crate::status_of(
-            err,
-            sift_rs_f2b_fuse_srcs_close(srcs, Some(close_bf_normal)),
-        );
+    unsafe {
+        let r1 = sift_rs_f2b_fuse_srcs_close(srcs, Some(close_bf_normal));
         drop(prev);
-        let rs2 = if release_os {
-            crate::status_of(err, sift_pg_mem_delete_release(scx))
+        let r2 = if release_os {
+            sift_pg_mem_delete_release(scx)
         } else {
-            sift_host_pg_mcxt_delete(scx, err)
+            sift_pg_base::guard::call_host(|err| sift_host_pg_mcxt_delete(scx, err))
         };
-        if rs != SiftStatus::Ok { rs } else { rs2 }
-    })
+        r1.and(r2)
+    }
 }
 unsafe fn fuse_run_scopes(
     h_ptr: *mut CFuseHdr,
@@ -371,112 +368,84 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
     nranges: i32,
     conc: bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let fz = unsafe { &mut *fz_ptr };
-        let h = unsafe { &mut *fz.h };
-        fz.sfs = sfs.cast();
-        fz.dsa = dsa.cast();
-        if h.nparticipants < 2 || h.nscopes <= 0 {
-            return SiftStatus::Ok;
-        }
-        let lead = fz.phase3.as_mut_ptr().cast();
-        let mut status = unsafe {
-            crate::status_of(
-                err,
-                sift_pg_par_barrier_step(
-                    lead,
-                    1,
-                    h.nparticipants,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                ),
-            )
+    let fz = unsafe { &mut *fz_ptr };
+    let h = unsafe { &mut *fz.h };
+    fz.sfs = sfs.cast();
+    fz.dsa = dsa.cast();
+    if h.nparticipants < 2 || h.nscopes <= 0 {
+        return Ok(());
+    }
+    let lead = fz.phase3.as_mut_ptr().cast();
+    let step_barrier = |phase: i32| unsafe {
+        sift_pg_par_barrier_step(lead, phase, 0, ptr::null_mut(), ptr::null_mut())
+    };
+    let mut res = unsafe {
+        sift_pg_par_barrier_step(lead, 1, h.nparticipants, ptr::null_mut(), ptr::null_mut())
+    };
+    if res.is_ok() {
+        res = step_barrier(2);
+    }
+    if res.is_ok() {
+        res = unsafe { gate_scope() };
+    }
+    if res.is_ok() {
+        let (plcx, old) = match unsafe { enter_temp_mcxt(c"sift scope fused par plan".as_ptr()) } {
+            Ok(v) => v,
+            Err(e) => {
+                let _ = step_barrier(4);
+                return Err(e);
+            }
         };
-        if status == SiftStatus::Ok {
-            status = unsafe {
-                crate::status_of(
-                    err,
-                    sift_pg_par_barrier_step(lead, 2, 0, ptr::null_mut(), ptr::null_mut()),
-                )
-            };
-        }
-        if status == SiftStatus::Ok {
-            status = unsafe { crate::status_of(err, gate_scope()) };
-        }
-        if status == SiftStatus::Ok {
-            let (plcx, old) = match unsafe {
-                enter_temp_mcxt(c"sift scope fused par plan".as_ptr())
-                    .map_err(|e| crate::status_of(err, Err(e)))
-            } {
-                Ok(v) => v,
-                Err(st) => {
-                    let _ = unsafe {
-                        sift_pg_par_barrier_step(lead, 4, 0, ptr::null_mut(), ptr::null_mut())
-                    };
-                    return st;
-                }
-            };
+        res = (|| -> Result<(), sift_host::SiftError> {
             let mut store = ptr::null_mut();
-            status = unsafe { crate::status_of(err, sift_pg_f2_store_open(fz.index, &mut store)) };
+            unsafe { sift_pg_f2_store_open(fz.index, &mut store) }?;
             let mut pl = ptr::null_mut();
             let (mut npl, mut held) = (0u32, 0u32);
             for s in 0..h.nscopes {
-                if status != SiftStatus::Ok {
-                    break;
-                }
                 let mut one_held = false;
-                status = unsafe {
-                    crate::status_of(
-                        err,
-                        sift_pg_fuse_scope_check(
-                            fz_ptr,
-                            store,
-                            s,
-                            ranges.cast(),
-                            rout.cast(),
-                            nranges,
-                            conc,
-                            &mut one_held,
-                            &mut pl,
-                            &mut npl,
-                        ),
+                unsafe {
+                    sift_pg_fuse_scope_check(
+                        fz_ptr,
+                        store,
+                        s,
+                        ranges.cast(),
+                        rout.cast(),
+                        nranges,
+                        conc,
+                        &mut one_held,
+                        &mut pl,
+                        &mut npl,
                     )
-                };
+                }?;
                 if one_held {
                     held |= 1u32 << s;
                 }
             }
-            if status == SiftStatus::Ok && npl > 0 {
+            if npl > 0 {
                 let bytes = (npl as usize) * size_of::<CSiftScopePartMapEntry>();
-                status = unsafe {
-                    crate::status_of(
-                        err,
-                        sift_pg_dsa_alloc_copy(dsa.cast(), pl.cast(), bytes, &mut h.merge_parts_dp),
-                    )
-                };
+                unsafe {
+                    sift_pg_dsa_alloc_copy(dsa.cast(), pl.cast(), bytes, &mut h.merge_parts_dp)
+                }?;
                 let mut gm = CGenMap {
                     gen_arr: ptr::null_mut(),
                     val_arr: ptr::null_mut(),
                     mask: 0,
                     _pad: 0,
                 };
-                if status == SiftStatus::Ok {
-                    h.merge_nparts = npl;
-                    status = unsafe {
-                        crate::guard::run_ffi(err, || {
-                            sift_rs_f2b_fuse_parts_gen_map(pl, npl, (&raw mut gm).cast())
-                        })
-                    };
-                }
+                h.merge_nparts = npl;
+                unsafe { sift_rs_f2b_fuse_parts_gen_map(pl, npl, (&raw mut gm).cast()) }?;
                 let lens = unsafe { fuse_lens_ptr(h) };
                 for s in 0..h.nscopes {
-                    if status != SiftStatus::Ok {
-                        break;
-                    }
                     let fs = unsafe { &mut *fuse_scopes_ptr(fz.h).add(s as usize) };
                     let ne: i32 = (0..h.nparticipants)
-                    .filter(|&w| unsafe { *lens.add((s as usize) * (h.max_participants as usize) + (w as usize)) } > 0)
-                    .count() as i32;
+                        .filter(|&w| {
+                            (unsafe {
+                                *lens.add(
+                                    (s as usize) * (h.max_participants as usize) + (w as usize),
+                                )
+                            }) > 0
+                        })
+                        .count() as i32;
                     fs.merge_active = false;
                     if (held & (1u32 << s)) == 0
                         || ne == 0
@@ -484,44 +453,28 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                     {
                         continue;
                     }
-                    let (scx, prev) = match unsafe {
-                        enter_temp_mcxt(c"sift scope fused par plan one".as_ptr())
-                            .map_err(|e| crate::status_of(err, Err(e)))
-                    } {
-                        Ok(v) => v,
-                        Err(st) => {
-                            status = st;
-                            break;
-                        }
-                    };
+                    let (scx, prev) =
+                        unsafe { enter_temp_mcxt(c"sift scope fused par plan one".as_ptr()) }?;
                     let mut srcs = CFuseParSrcs::default();
                     let mut spec = fs.spec;
                     let mut pm = SiftScopePairMapC::default();
-                    status = unsafe {
-                        crate::status_of(
-                            err,
-                            sift_pg_fuse_pm_view(fz.h.cast(), fs as *const CFuseScope, &mut pm),
-                        )
-                    };
-                    if status == SiftStatus::Ok {
+                    let one_res: Result<(), sift_host::SiftError> = (|| {
+                        unsafe {
+                            sift_pg_fuse_pm_view(fz.h.cast(), fs as *const CFuseScope, &mut pm)
+                        }?;
                         pm.from_btree &= !conc;
-                        status = unsafe {
-                            crate::status_of(
-                                err,
-                                sift_rs_f2b_fuse_srcs_open(
-                                    fz.h.cast(),
-                                    s,
-                                    sfs,
-                                    ptr::null(),
-                                    pl,
-                                    npl,
-                                    (&raw const gm).cast(),
-                                    &raw mut srcs,
-                                ),
+                        unsafe {
+                            sift_rs_f2b_fuse_srcs_open(
+                                fz.h.cast(),
+                                s,
+                                sfs,
+                                ptr::null(),
+                                pl,
+                                npl,
+                                (&raw const gm).cast(),
+                                &raw mut srcs,
                             )
-                        };
-                    }
-                    if status == SiftStatus::Ok {
+                        }?;
                         spec.map_meas = &raw const fs.maps;
                         spec.list_meas = ptr::null();
                         let job = CScopeMergeJob {
@@ -539,15 +492,12 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                             await_ranges: ptr::null(),
                             range_arg: ptr::null_mut(),
                         };
-                        status = unsafe {
-                            crate::status_of(
-                                err,
-                                sift_pg_fuse_par_merge_plan(
-                                    &job,
-                                    h.nparticipants,
-                                    (&raw mut fs.merge_plan).cast(),
-                                    &mut fs.merge_active,
-                                ),
+                        let plan_res = unsafe {
+                            sift_pg_fuse_par_merge_plan(
+                                &job,
+                                h.nparticipants,
+                                (&raw mut fs.merge_plan).cast(),
+                                &mut fs.merge_active,
                             )
                         };
                         if !pm.probe.is_null() {
@@ -557,53 +507,46 @@ pub(crate) unsafe fn sift_f2b_hook_fuse_par_leader_run(
                                 unsafe { cf(pr.arg) };
                             }
                         }
-                        if status == SiftStatus::Ok && fs.merge_active {
+                        plan_res?;
+                        if fs.merge_active {
                             debug1_str(&format!(
                                 "sift scope fused parallel merge: scope {}, participants={}, sources={}, items={}",
                                 fs.ord, h.nparticipants, srcs.nsrc, fs.merge_plan.nitems
                             ));
                         }
-                    }
-                    if status != SiftStatus::Ok {
+                        Ok(())
+                    })();
+                    if let Err(e) = one_res {
                         let _ = unsafe {
                             sift_rs_f2b_fuse_srcs_close(&raw mut srcs, Some(close_bf_unwind))
                         };
                         drop(prev);
                         unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(scx.cast()) };
-                        break;
+                        return Err(e);
                     }
-                    status = unsafe {
-                        crate::status_of(err, fuse_finish_cx(&mut srcs, prev, scx.cast(), false))
-                    };
+                    unsafe { fuse_finish_cx(&mut srcs, prev, scx.cast(), false) }?;
                 }
-                if status == SiftStatus::Ok {
-                    h.phase3_ready = true;
-                }
+                h.phase3_ready = true;
             }
-            drop(old);
-            unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(plcx.cast()) };
-        }
-        let step_barrier = |phase: i32, err: &mut SiftErrBuf| unsafe {
-            crate::status_of(
-                err,
-                sift_pg_par_barrier_step(lead, phase, 0, ptr::null_mut(), ptr::null_mut()),
-            )
-        };
-        if status == SiftStatus::Ok {
-            status = step_barrier(2, err);
-        }
-        if status == SiftStatus::Ok {
-            status = unsafe { crate::status_of(err, fuse_run_scopes(fz.h, sfs, dsa)) };
-        }
-        if status == SiftStatus::Ok {
-            status = step_barrier(2, err);
-        }
-        if status == SiftStatus::Ok {
-            status = step_barrier(3, err);
-        }
-        let _ = step_barrier(4, err);
-        status
-    })
+            Ok(())
+        })();
+        drop(old);
+        unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(plcx.cast()) };
+    }
+    if res.is_ok() {
+        res = step_barrier(2);
+    }
+    if res.is_ok() {
+        res = unsafe { fuse_run_scopes(fz.h, sfs, dsa) };
+    }
+    if res.is_ok() {
+        res = step_barrier(2);
+    }
+    if res.is_ok() {
+        res = step_barrier(3);
+    }
+    let _ = step_barrier(4);
+    res
 }
 pub(crate) unsafe fn sift_f2b_hook_fuse_par_worker_run(
     shm: *mut CFuseHdr,

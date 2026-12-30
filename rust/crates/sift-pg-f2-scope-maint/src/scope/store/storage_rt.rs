@@ -33,7 +33,7 @@ use crate::scope::store::unnamed::sift_f2s_unnamed_named;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSnap};
 use sift_f2_wire::caps::SiftDerivedLinkHeader;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -107,8 +107,7 @@ unsafe fn refs_extents(
     rel: *mut HostRel,
     refs: &[CSiftManifestScopeRef],
     keep: Option<&[CSiftManifestScopeRef]>,
-    err: &mut SiftErrBuf,
-) -> Result<Vec<CSiftExtent>, SiftStatus> {
+) -> Result<Vec<CSiftExtent>, sift_host::SiftError> {
     unsafe {
         let mut out = Vec::new();
         for (i, r) in refs.iter().enumerate() {
@@ -116,25 +115,16 @@ unsafe fn refs_extents(
                 continue;
             }
             let mut rp = ptr::null_mut();
-            crate::check_status(crate::status_of(
-                err,
-                sift_pg_part_open(rel, r.header_blk, r.meta_gen, 0, &mut rp),
-            ))?;
+            sift_pg_part_open(rel, r.header_blk, r.meta_gen, 0, &mut rp)?;
             let kp = if let Some(ks) = keep {
                 let mut kptr = ptr::null_mut();
-                crate::check_status(crate::status_of(
-                    err,
-                    sift_pg_part_open(rel, ks[i].header_blk, ks[i].meta_gen, 0, &mut kptr),
-                ))?;
+                sift_pg_part_open(rel, ks[i].header_blk, ks[i].meta_gen, 0, &mut kptr)?;
                 kptr
             } else {
                 ptr::null_mut()
             };
             let (mut e, mut nb) = (ptr::null_mut(), 0i32);
-            crate::check_status(crate::status_of(
-                err,
-                sift_rs_f2b_scope_part_blocks(rel, rp, kp, keep.is_none(), &mut nb, &mut e),
-            ))?;
+            sift_rs_f2b_scope_part_blocks(rel, rp, kp, keep.is_none(), &mut nb, &mut e)?;
             if nb > 0 {
                 out.extend_from_slice({
                     let ptr: *const CSiftExtent = e.cast();
@@ -154,9 +144,8 @@ unsafe fn release_made_inner(
     _nr: i32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let sl = refs;
-        let made = crate::call_host_val(|err| refs_extents(rel, sl, None, &mut *err))?;
-        for r in sl.iter_mut() {
+        let made = refs_extents(rel, refs, None)?;
+        for r in refs.iter_mut() {
             r.flags = 0;
         }
         if !made.is_empty() {
@@ -171,12 +160,7 @@ pub(crate) unsafe fn sift_f2b_hook_release_made_quiet(
     nr: i32,
 ) {
     unsafe {
-        let mut eb = SiftErrBuf::default();
-        if crate::status_of(
-            &mut eb,
-            release_made_inner(rel, opt_slice_mut(refs, nr.max(0) as usize), nr),
-        ) != SiftStatus::Ok
-        {
+        if release_made_inner(rel, opt_slice_mut(refs, nr.max(0) as usize), nr).is_err() {
             sift_pg_fsm_note_orphans(rel);
         }
     }
@@ -284,14 +268,13 @@ unsafe fn commit_scopes_cas_inner(
     applied: &mut bool,
     committed: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let st = crate::status_of(err, sift_pg_horizon_vac_begin(rel));
-        sift_pg_base::try_status!(st);
+    unsafe {
+        sift_pg_horizon_vac_begin(rel)?;
         let (mut cur, mut ncur) = (ptr::null_mut(), 0i32);
-        let mut st = crate::status_of(err, sift_pg_manifest_read_scopes(rel, &mut cur, &mut ncur));
         let mut matched = false;
         let mut release: Vec<CSiftExtent> = Vec::new();
-        if st == SiftStatus::Ok {
+        let vac_res: Result<(), sift_host::SiftError> = (|| {
+            sift_pg_manifest_read_scopes(rel, &mut cur, &mut ncur)?;
             let opt_s = |p: *const CSiftManifestScopeRef, n: i32| -> &[CSiftManifestScopeRef] {
                 if n > 0 && !p.is_null() {
                     sift_pg_base::guard::opt_slice(p, n.max(0) as usize)
@@ -305,39 +288,31 @@ unsafe fn commit_scopes_cas_inner(
             matched = sift_rs_f2b_scope_refs_cas_match(&cid, &eid);
             sift_pg_base::guard::free_opt(cur);
             if matched {
-                match refs_extents(rel, esl, Some(rsl), err) {
-                    Ok(v) => release = v,
-                    Err(e) => st = e,
-                }
+                release = refs_extents(rel, esl, Some(rsl))?;
             }
-        }
+            Ok(())
+        })();
         sift_pg_horizon_vac_end(rel);
-        sift_pg_base::try_status!(st);
+        vac_res?;
         if matched {
             *applied = true;
-            crate::try_status!(crate::status_of(err, gate_scope()));
-            crate::try_status!(crate::status_of(
-                err,
-                sift_pg_manifest_commit_scopes(
-                    rel,
-                    refs,
-                    nrefs,
-                    expect,
-                    release.as_ptr(),
-                    release.len() as i32,
-                    applied,
-                    committed
-                )
-            ));
+            gate_scope()?;
+            sift_pg_manifest_commit_scopes(
+                rel,
+                refs,
+                nrefs,
+                expect,
+                release.as_ptr(),
+                release.len() as i32,
+                applied,
+                committed,
+            )?;
         }
         if !*applied {
-            return crate::status_of(
-                err,
-                release_made_inner(rel, opt_slice_mut(refs, nrefs.max(0) as usize), nrefs),
-            );
+            return release_made_inner(rel, opt_slice_mut(refs, nrefs.max(0) as usize), nrefs);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_readiness_env(
     base: *mut sift_abi::HostRel,

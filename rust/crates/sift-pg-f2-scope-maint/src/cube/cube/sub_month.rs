@@ -283,22 +283,15 @@ pub unsafe fn sift_rs_f2a_smonth_get(
             tr.e = repalloc_or_alloc(tr.e.cast(), new_bytes).cast::<SiftScopeMonthEntryC>();
             tr.bytes += new_bytes - old;
         }
-        crate::call_host_ptr(|err| {
-            crate::f2::cube::topk::IdixTable::from_months(tr).prepare_insert(
-                &mut at,
-                SMONTH_SORTED_MAX,
-                err,
-            )
-        })?;
+        crate::f2::cube::topk::IdixTable::from_months(tr)
+            .prepare_insert(&mut at, SMONTH_SORTED_MAX)?;
         tr.n += 1;
         let ent = &mut *tr.e.add(at as usize);
         ent.month_id = month_id;
         scube_init_inner(&mut ent.cube, shape)?;
         tr.bytes += sift_scube_bytes(&ent.cube) - size_of::<SiftScopeCubeAccC>();
         let new_n = tr.n;
-        crate::call_host_ptr(|err| {
-            crate::f2::cube::topk::IdixTable::from_months(tr).after_insert(new_n, at, err)
-        })?;
+        crate::f2::cube::topk::IdixTable::from_months(tr).after_insert(new_n, at)?;
         tr.last = at;
         *out = &mut ent.cube;
         Ok(())

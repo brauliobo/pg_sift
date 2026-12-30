@@ -220,14 +220,13 @@ fn em_spill_codec() -> u8 {
 pub unsafe fn sift_rs_f2a_em_flush_frame(
     f: *mut HostBufFile,
     fbuf: *mut StringInfoDataC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let fb = &mut *fbuf;
         if fb.len == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        crate::try_status!(sift_host_check_interrupts(err));
+        sift_pg_base::pg::error::check_interrupts()?;
         let raw_len = fb.len as usize;
         let mut fh = EmFrameHdr {
             raw_len: raw_len as u32,
@@ -241,60 +240,66 @@ pub unsafe fn sift_rs_f2a_em_flush_frame(
             let cap = sift_host_colz_bound(codec, raw_len);
             packed.resize(cap, 0);
             let mut clen = 0usize;
-            crate::try_status!(if codec == SIFT_CC_ALG_ZSTD {
-                sift_host_zstd_compress(
-                    fb.data.cast::<u8>(),
-                    raw_len,
-                    5,
-                    packed.as_mut_ptr(),
-                    cap,
-                    &mut clen,
-                    err,
-                )
-            } else {
-                sift_host_lz4_compress(
-                    fb.data.cast::<u8>(),
-                    raw_len,
-                    packed.as_mut_ptr(),
-                    cap,
-                    &mut clen,
-                    err,
-                )
-            });
+            crate::call_host_ptr(|err| {
+                if codec == SIFT_CC_ALG_ZSTD {
+                    sift_host_zstd_compress(
+                        fb.data.cast::<u8>(),
+                        raw_len,
+                        5,
+                        packed.as_mut_ptr(),
+                        cap,
+                        &mut clen,
+                        err,
+                    )
+                } else {
+                    sift_host_lz4_compress(
+                        fb.data.cast::<u8>(),
+                        raw_len,
+                        packed.as_mut_ptr(),
+                        cap,
+                        &mut clen,
+                        err,
+                    )
+                }
+            })?;
             if clen > 0 && clen < raw_len {
                 fh.comp_len = clen as u32;
                 body = packed.as_ptr();
                 wlen = clen;
             }
         }
-        crate::try_status!(sift_host_buffile_write(
-            f,
-            ptr::from_ref(&fh).cast::<u8>(),
-            size_of::<EmFrameHdr>(),
-            err,
-        ));
-        crate::try_status!(sift_host_buffile_write(f, body, wlen, err));
+        crate::call_host_ptr(|err| {
+            sift_host_buffile_write(
+                f,
+                ptr::from_ref(&fh).cast::<u8>(),
+                size_of::<EmFrameHdr>(),
+                err,
+            )
+        })?;
+        crate::call_host_ptr(|err| sift_host_buffile_write(f, body, wlen, err))?;
         fb.len = 0;
         fb.cursor = 0;
         if !fb.data.is_null() {
             *fb.data = 0;
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_em_frame_next(
     f: *mut HostBufFile,
     in_f: *mut EmFrameInC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        crate::try_status!(sift_host_check_interrupts(err));
+    unsafe {
+        sift_pg_base::pg::error::check_interrupts()?;
         let mut fh = EmFrameHdr::default();
-        crate::try_status!(sift_host_buffile_read_exact(
-            f,
-            ptr::from_mut(&mut fh).cast::<u8>(),
-            size_of::<EmFrameHdr>(),
-            err,
-        ));
+        crate::call_host_ptr(|err| {
+            sift_host_buffile_read_exact(
+                f,
+                ptr::from_mut(&mut fh).cast::<u8>(),
+                size_of::<EmFrameHdr>(),
+                err,
+            )
+        })?;
         let inf = &mut *in_f;
         if fh.raw_len > inf.cap {
             inf.cap = fh.raw_len;
@@ -302,14 +307,12 @@ pub unsafe fn sift_rs_f2a_em_frame_next(
         }
         if fh.comp_len > 0 {
             let mut packed = vec![0u8; fh.comp_len as usize];
-            crate::try_status!(sift_host_buffile_read_exact(
-                f,
-                packed.as_mut_ptr(),
-                fh.comp_len as usize,
-                err
-            ));
+            crate::call_host_ptr(|err| {
+                sift_host_buffile_read_exact(f, packed.as_mut_ptr(), fh.comp_len as usize, err)
+            })?;
             let codec = em_spill_codec();
-            crate::try_status!(if codec == SIFT_CC_ALG_ZSTD {
+            if crate::call_host_ptr(|err| {
+                if codec == SIFT_CC_ALG_ZSTD {
                     sift_host_zstd_decompress(
                         packed.as_ptr(),
                         fh.comp_len as usize,
@@ -317,7 +320,7 @@ pub unsafe fn sift_rs_f2a_em_frame_next(
                         fh.raw_len as usize,
                         err,
                     )
-            } else {
+                } else {
                     sift_host_lz4_decompress(
                         packed.as_ptr(),
                         fh.comp_len as usize,
@@ -325,23 +328,24 @@ pub unsafe fn sift_rs_f2a_em_frame_next(
                         fh.raw_len as usize,
                         err,
                     )
-            } => set_err(
-                    err,
+                }
+            })
+            .is_err()
+            {
+                return Err(crate::err_of(
                     SiftStatus::ErrInvariant,
                     "entity_month: damaged compressed spill frame",
                 ));
+            }
         } else {
-            crate::try_status!(sift_host_buffile_read_exact(
-                f,
-                inf.buf.cast::<u8>(),
-                fh.raw_len as usize,
-                err
-            ));
+            crate::call_host_ptr(|err| {
+                sift_host_buffile_read_exact(f, inf.buf.cast::<u8>(), fh.raw_len as usize, err)
+            })?;
         }
         inf.pos = 0;
         inf.len = fh.raw_len;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(super) struct EmRunWriter {
     pub(super) run: EmSpillRunC,
@@ -351,10 +355,10 @@ pub(super) struct EmRunWriter {
     pub(super) frame_blk: u32,
 }
 impl EmRunWriter {
-    pub(super) unsafe fn begin(frame_blk: u32, err: *mut SiftErrBuf) -> Result<Self, SiftStatus> {
+    pub(super) unsafe fn begin(frame_blk: u32) -> Result<Self, sift_host::SiftError> {
         unsafe {
             let mut f = ptr::null_mut();
-            crate::check_status(sift_host_buffile_create_temp(false, &mut f, err))?;
+            crate::call_host_ptr(|err| sift_host_buffile_create_temp(false, &mut f, err))?;
             let cb_d = palloc(1024, false).cast::<c_char>();
             let fb_d = palloc(1024, false).cast::<c_char>();
             sift_pg_base::guard::write_opt(cb_d, 0);
@@ -383,39 +387,28 @@ impl EmRunWriter {
         k: &EmKeyC,
         cube: &SiftScopeCubeAccC,
         dm: *const SiftEmDayMasksC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus {
+    ) -> Result<(), sift_host::SiftError> {
         unsafe {
             self.cb.len = 0;
             self.cb.cursor = 0;
             if !self.cb.data.is_null() {
                 *self.cb.data = 0;
             }
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scube_write(ptr::from_mut(&mut self.cb).cast(), cube)
-            ));
+            sift_rs_f2a_scube_write(ptr::from_mut(&mut self.cb).cast(), cube)?;
             let clen = self.cb.len as u32;
             let mut dm_tag = 0u8;
             if !dm.is_null() {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_em_dm_encode(
-                        dm,
-                        u32::from(cube.shape.nmeas),
-                        ptr::from_mut(&mut self.cb).cast(),
-                        &mut dm_tag
-                    )
-                ));
+                sift_rs_f2a_em_dm_encode(
+                    dm,
+                    u32::from(cube.shape.nmeas),
+                    ptr::from_mut(&mut self.cb).cast(),
+                    &mut dm_tag,
+                )?;
             }
             let dm_bytes = ((self.cb.len as u32) - clen) as u16;
             let rec_len = 24u32 + (self.cb.len as u32);
             if self.fbuf.len > 0 && (self.fbuf.len as u32) + rec_len > self.frame_blk {
-                crate::try_status!(sift_rs_f2a_em_flush_frame(
-                    self.run.f.cast(),
-                    &mut self.fbuf,
-                    err
-                ));
+                sift_rs_f2a_em_flush_frame(self.run.f.cast(), &mut self.fbuf)?;
             }
             let mut hdr = Vec::with_capacity(40);
             put_var(&mut hdr, (k.entity_id as u64).wrapping_sub(self.prev));
@@ -434,19 +427,14 @@ impl EmRunWriter {
                 put_var(&mut hdr, u64::from(dm_bytes));
             }
             self.prev = k.entity_id as u64;
-            crate::try_status!(crate::status_of(
-                err,
-                si_append(ptr::from_mut(&mut self.fbuf).cast(), &hdr)
-            ));
+            si_append(ptr::from_mut(&mut self.fbuf).cast(), &hdr)?;
             let body = sift_pg_base::guard::opt_slice(
                 self.cb.data.cast::<u8>(),
                 self.cb.len.max(0) as usize,
             );
-            let st = crate::status_of(err, si_append(ptr::from_mut(&mut self.fbuf).cast(), body));
-            if st.is_ok() {
-                self.run.n += 1;
-            }
-            st
+            si_append(ptr::from_mut(&mut self.fbuf).cast(), body)?;
+            self.run.n += 1;
+            Ok(())
         }
     }
     pub(super) unsafe fn cleanup_buffers(&mut self) {

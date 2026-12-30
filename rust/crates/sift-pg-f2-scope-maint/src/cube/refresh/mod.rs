@@ -36,7 +36,7 @@ use crate::host::sift_host_current_mcxt;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 use sift_pg_base::guard::opt_slice;
 pub(super) unsafe fn load_node_and_hits(
     key_old: *const SiftScopeMetaC,

@@ -50,10 +50,12 @@ pub(crate) fn pg_cur_mcxt() -> *mut HostMemCtx {
     unsafe { sift_pg_base::pg::mcxt::mcxt_current() }
 }
 #[inline]
-pub(crate) unsafe fn pg_close_share(rel: *mut HostRel) {
-    unsafe {
-        sift_pg_base::pg::externs::table_close(rel, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
-    }
+pub(crate) fn pg_catalog_ams() -> Result<(u32, u32), sift_host::SiftError> {
+    let (mut u1, mut u2, mut u3, mut u4) = (0u64, 0u64, 0u64, 0u64);
+    sift_pg_base::guard::call_host(|err| unsafe {
+        storage::sift_f2s_pg_catalog_ams(&raw mut u1, &raw mut u2, &raw mut u3, &raw mut u4, err)
+    })?;
+    Ok((u1 as u32, u2 as u32))
 }
 #[inline]
 pub(crate) fn call_host_out<T>(
@@ -81,28 +83,24 @@ pub(crate) unsafe fn pg_alloc_rs<T>(n: usize, zero: bool) -> Result<*mut T, sift
     Ok(out)
 }
 #[inline]
-pub(crate) unsafe fn pg_alloc_raw<T>(
-    n: usize,
-    zero: bool,
-    err: *mut SiftErrBuf,
-) -> Result<*mut T, SiftStatus> {
+pub(crate) unsafe fn pg_alloc_raw<T>(n: usize, zero: bool) -> Result<*mut T, sift_host::SiftError> {
     let bytes = n.max(1) * core::mem::size_of::<T>();
-    let out =
-        unsafe { crate::c::sift_host_alloc(ptr::null_mut(), ptr::null_mut(), bytes, 0, zero, err) }
+    let mut out = ptr::null_mut();
+    sift_pg_base::guard::call_host(|err| unsafe {
+        out = crate::c::sift_host_alloc(ptr::null_mut(), ptr::null_mut(), bytes, 0, zero, err)
             .cast::<T>();
-    if out.is_null() {
-        Err(SiftStatus::ErrOom)
-    } else {
-        Ok(out)
-    }
+        if out.is_null() {
+            SiftStatus::ErrOom
+        } else {
+            SiftStatus::Ok
+        }
+    })?;
+    Ok(out)
 }
 #[inline]
-pub(crate) unsafe fn pg_alloc_copy<T: Copy>(
-    src: &[T],
-    err: *mut SiftErrBuf,
-) -> Result<*mut T, SiftStatus> {
+pub(crate) unsafe fn pg_alloc_copy<T: Copy>(src: &[T]) -> Result<*mut T, sift_host::SiftError> {
     unsafe {
-        let out = (pg_alloc_raw::<T>(src.len(), false, err))?;
+        let out = pg_alloc_raw::<T>(src.len(), false)?;
         sift_pg_base::guard::write_slice(out, src.as_ref());
         Ok(out)
     }
@@ -115,25 +113,20 @@ pub(crate) unsafe fn pg_alloc_pair_copy<A: Copy, B: Copy>(
     b_out: *mut *mut B,
     n_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let pa = match unsafe { pg_alloc_copy(a, err) } {
-            Ok(p) => p,
-            Err(st) => return st,
-        };
-        let pb = match unsafe { pg_alloc_copy(b, err) } {
-            Ok(p) => p,
-            Err(st) => {
-                unsafe { crate::c::sift_host_free(pa) };
-                return st;
-            }
-        };
-        unsafe {
-            *a_out = pa;
-            *b_out = pb;
-            *n_out = a.len() as u32;
+    let pa = unsafe { pg_alloc_copy(a)? };
+    let pb = match unsafe { pg_alloc_copy(b) } {
+        Ok(p) => p,
+        Err(e) => {
+            unsafe { crate::c::sift_host_free(pa) };
+            return Err(e);
         }
-        SiftStatus::Ok
-    })
+    };
+    unsafe {
+        *a_out = pa;
+        *b_out = pb;
+        *n_out = a.len() as u32;
+    }
+    Ok(())
 }
 #[inline]
 pub(crate) unsafe fn pg_cd_iter_init(
@@ -156,13 +149,13 @@ pub(crate) unsafe fn pg_open_keymap_rel(
     out: *mut *mut sift_pg_base::abi::engine::CSiftKeyMap,
     oid_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         *out = ptr::null_mut();
         let mut a_i1: i64 = 0;
         let mut a_i2: i64 = 0;
         let mut a_p3 = core::ptr::null_mut();
         let mut a_u1: u64 = 0;
-        crate::try_status!(match sub {
+        sift_pg_base::guard::call_host(|err| match sub {
             12 => crate::scope::store::pg::storage::sift_f2s_pg_scope_relation(
                 heap,
                 ix,
@@ -183,27 +176,30 @@ pub(crate) unsafe fn pg_open_keymap_rel(
                 err,
             ),
             _ => unreachable!(),
-        });
+        })?;
         let rel = a_p3;
         let att = if second_att { a_i2 } else { a_i1 } as i16;
-        let mut st2 = host_try_copy(err, || {
-            *out = crate::host::sift_keymap_open(rel.cast(), att, write)
-        });
-        if st2 == SiftStatus::Ok && !oid_out.is_null() {
-            let mut ks_u1: u64 = 0;
-            st2 = crate::scope::store::pg::storage::sift_f2s_pg_keystore_find(
-                i64::from(att),
-                rel,
-                &raw mut ks_u1,
-                err,
-            );
-            if st2 == SiftStatus::Ok {
+        let res: Result<(), sift_host::SiftError> = (|| {
+            crate::scope::store::pg::pg_try_copy(|| {
+                *out = crate::host::sift_keymap_open(rel.cast(), att, write)
+            })?;
+            if !oid_out.is_null() {
+                let mut ks_u1: u64 = 0;
+                sift_pg_base::guard::call_host(|err| {
+                    crate::scope::store::pg::storage::sift_f2s_pg_keystore_find(
+                        i64::from(att),
+                        rel,
+                        &raw mut ks_u1,
+                        err,
+                    )
+                })?;
                 *oid_out = ks_u1 as u32;
             }
-        }
+            Ok(())
+        })();
         crate::scope::store::pg::phase_stats::sift_pg_w4_table_close_nolock(rel.cast());
-        st2
-    })
+        res
+    }
 }
 #[inline]
 pub(crate) unsafe fn pg_copy_val<T>(val: &T, dst: *mut u8) {
@@ -225,7 +221,7 @@ pub(crate) unsafe fn pg_copy_slice_out<T: Copy>(
         if src.is_empty() {
             return Ok(());
         }
-        let out = crate::call_host_val(|err| pg_alloc_copy(src, err))?;
+        let out = pg_alloc_copy(src)?;
         *ptr_out = out;
         *n_out = src.len() as u32;
         Ok(())
@@ -235,10 +231,9 @@ pub(crate) unsafe fn pg_copy_slice_out<T: Copy>(
 pub(crate) unsafe fn pg_mcxt_enter(
     parent: *mut HostMemCtx,
     name: *const core::ffi::c_char,
-    err: *mut SiftErrBuf,
-) -> Result<(*mut HostMemCtx, sift_pg_base::pg::PgMcxtGuard), SiftStatus> {
+) -> Result<(*mut HostMemCtx, sift_pg_base::pg::PgMcxtGuard), sift_host::SiftError> {
     let mut scx = ptr::null_mut();
-    crate::check_status(unsafe {
+    sift_pg_base::guard::call_host(|err| unsafe {
         crate::scope::store::pg::phase_stats::sift_pg_mcxt_create(
             parent, name, false, &mut scx, err,
         )

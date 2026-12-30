@@ -269,8 +269,7 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
 /* ---- Touched-key discovery & node entity collection ---- */
 struct TouchedSet {
     seen: HashSet<i64>,
-    status: SiftStatus,
-    err: SiftErrBuf,
+    err: Option<sift_host::SiftError>,
 }
 pub unsafe extern "C" fn sift_f2a_cow_touched_member_cb(
     pm: *const SiftScopePairMapC,
@@ -279,15 +278,14 @@ pub unsafe extern "C" fn sift_f2a_cow_touched_member_cb(
 ) {
     unsafe {
         let ts = &mut *arg.cast::<TouchedSet>();
-        if !ts.status.is_ok() {
+        if ts.err.is_some() {
             return;
         }
-        let st = crate::f2::cube::pairmap::for_each_owner_key(pm, m, &mut ts.err, |kv| {
+        if let Err(e) = crate::f2::cube::pairmap::for_each_owner_key(pm, m, |kv| {
             ts.seen.insert(kv);
-            SiftStatus::Ok
-        });
-        if !st.is_ok() {
-            ts.status = st;
+            Ok(())
+        }) {
+            ts.err = Some(e);
         }
     }
 }
@@ -300,29 +298,17 @@ unsafe fn collect_cow_touched_keys(
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     lo: u32,
     hi: u32,
-    err: *mut SiftErrBuf,
-) -> Result<Vec<i64>, SiftStatus> {
+) -> Result<Vec<i64>, sift_host::SiftError> {
     let mut ts = TouchedSet {
         seen: HashSet::with_capacity(64),
-        status: SiftStatus::Ok,
-        err: SiftErrBuf::default(),
+        err: None,
     };
     let ts_ptr = ptr::from_mut(&mut ts).cast();
-    let st = unsafe {
-        let w = crate::status_of(
-            &mut *err,
-            sift_f2a_cow_walk_touched(pm, src, lo, hi, ts_ptr),
-        );
-        crate::status_of(
-            err,
-            crate::f2::cube::finish_cb_status(w, ts.status, &ts.err),
-        )
-    };
-    if st.is_ok() {
-        Ok(ts.seen.into_iter().collect())
-    } else {
-        Err(st)
+    unsafe { sift_f2a_cow_walk_touched(pm, src, lo, hi, ts_ptr) }?;
+    if let Some(e) = ts.err {
+        return Err(e);
     }
+    Ok(ts.seen.into_iter().collect())
 }
 pub unsafe fn sift_rs_f2a_pck2_keys_touched(
     pm: *const SiftScopePairMapC,
@@ -338,7 +324,7 @@ pub unsafe fn sift_rs_f2a_pck2_keys_touched(
             *keys_out = palloc(size_of::<i64>(), false).cast::<i64>();
             return Ok(());
         }
-        let mut keys = crate::call_host_val(|err| collect_cow_touched_keys(pm, src, lo, hi, err))?;
+        let mut keys = collect_cow_touched_keys(pm, src, lo, hi)?;
         keys.sort_unstable();
         let out_p = palloc(keys.len().max(1) * size_of::<i64>(), false).cast::<i64>();
         sift_pg_base::guard::write_slice(out_p, keys.as_ref());
@@ -355,13 +341,12 @@ struct NodeEntCtx {
     cap: *mut u32,
     have_last: bool,
     last: i64,
-    status: SiftStatus,
-    err: SiftErrBuf,
+    err: Option<sift_host::SiftError>,
 }
 pub unsafe extern "C" fn sift_f2a_cow_node_ent_cb(ctx: *mut c_void, member: i64, _key: i64) {
     unsafe {
         let c = &mut *ctx.cast::<NodeEntCtx>();
-        if !c.status.is_ok() {
+        if c.err.is_some() {
             return;
         }
         if c.have_last && c.last == member {
@@ -370,12 +355,8 @@ pub unsafe extern "C" fn sift_f2a_cow_node_ent_cb(ctx: *mut c_void, member: i64,
         c.have_last = true;
         c.last = member;
         let mut has = false;
-        let st = crate::status_of(
-            &mut c.err,
-            sift_rs_f2a_scope_node_has_member(c.old, c.nd, member, &mut has),
-        );
-        if !st.is_ok() {
-            c.status = st;
+        if let Err(e) = sift_rs_f2a_scope_node_has_member(c.old, c.nd, member, &mut has) {
+            c.err = Some(e);
             return;
         }
         if !has {
@@ -398,7 +379,7 @@ pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
     n: &mut u32,
     cap: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (ndr, pmr) = (&*nd, &*pm);
         let mut c = NodeEntCtx {
             old,
@@ -408,35 +389,28 @@ pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
             cap,
             have_last: false,
             last: 0,
-            status: SiftStatus::Ok,
-            err: SiftErrBuf::default(),
+            err: None,
         };
         let mut used_lazy = false;
-        crate::try_status!(crate::status_of(
-            &mut *err,
-            sift_f2a_cow_probe_scan_range(
-                pm,
-                ndr.member_lo,
-                ndr.member_hi,
-                ptr::from_mut(&mut c).cast(),
-                &mut used_lazy
-            )
-        ));
+        sift_f2a_cow_probe_scan_range(
+            pm,
+            ndr.member_lo,
+            ndr.member_hi,
+            ptr::from_mut(&mut c).cast(),
+            &mut used_lazy,
+        )?;
         if used_lazy {
-            if !c.status.is_ok() {
-                if !err.is_null() {
-                    *err = c.err;
-                }
-                return c.status;
+            if let Some(e) = c.err {
+                return Err(e);
             }
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        for_each_member_span_in_range(pmr, ndr.member_lo, ndr.member_hi, err, |sp| {
+        for_each_member_span_in_range(pmr, ndr.member_lo, ndr.member_hi, |sp| {
             sift_f2a_cow_node_ent_cb(ptr::from_mut(&mut c).cast(), sp.id, 0);
-            crate::status_of(
-                err,
-                crate::f2::cube::finish_cb_status(SiftStatus::Ok, c.status, &c.err),
-            )
+            if let Some(e) = c.err.take() {
+                return Err(e);
+            }
+            Ok(())
         })
-    })
+    }
 }

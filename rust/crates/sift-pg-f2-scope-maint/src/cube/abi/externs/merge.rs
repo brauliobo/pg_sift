@@ -1,6 +1,6 @@
 use crate::cube::abi::*;
 use crate::f2::cube::abi::pg::{cube, cube_reads};
-use crate::f2::cube::{palloc, pfree, set_err};
+use crate::f2::cube::{palloc, pfree};
 use crate::host::{sift_mem_delete_release, sift_mem_reset_release, sift_progress_build_count};
 use core::ptr;
 #[inline]
@@ -155,21 +155,23 @@ pub unsafe fn sift_f2a_spill_stream_to_write(
     out: *mut SiftScopeWriteC,
     spill: *mut SiftScopeSpillC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mut ma_ptr1: *mut u8 = core::ptr::null_mut();
         let mut ma_value0: u64 = Default::default();
         let mut ma_number1: u32 = Default::default();
         let mut ma_number2: u32 = Default::default();
         let mut ma_number3: u32 = Default::default();
-        crate::try_status!(cube::sift_pg_cube_nblks(
-            spill.cast(),
-            (&raw mut ma_ptr1).cast(),
-            &raw mut ma_value0,
-            &raw mut ma_number1,
-            &raw mut ma_number2,
-            &raw mut ma_number3,
-            err
-        ));
+        crate::call_host_ptr(|err| {
+            cube::sift_pg_cube_nblks(
+                spill.cast(),
+                (&raw mut ma_ptr1).cast(),
+                &raw mut ma_value0,
+                &raw mut ma_number1,
+                &raw mut ma_number2,
+                &raw mut ma_number3,
+                err,
+            )
+        })?;
         let nblks = ma_number1;
         let blk = ma_number2;
         let wlen = ma_number3;
@@ -177,44 +179,49 @@ pub unsafe fn sift_f2a_spill_stream_to_write(
         let wbuf = ma_ptr1;
         let raw = palloc(blk.max(1) as usize, false);
         if raw.is_null() {
-            return set_err(err, SiftStatus::ErrOom, "spill stream palloc failed");
+            return Err(crate::err_of(
+                SiftStatus::ErrOom,
+                "spill stream palloc failed",
+            ));
         }
         let mut compressed: *mut c_char = ptr::null_mut();
         let mut capacity: usize = 0;
-        let mut res = SiftStatus::Ok;
+        let mut res: Result<(), sift_host::SiftError> = Ok(());
         if nblks > 0 {
-            res = crate::status_of(err, sift_f2a_spill_seek(spill, 0));
+            res = sift_f2a_spill_seek(spill, 0);
         }
         let mut b = 0u32;
-        while res == SiftStatus::Ok && b < nblks {
-            res = crate::c::sift_host_check_interrupts(err);
-            if res != SiftStatus::Ok {
+        while res.is_ok() && b < nblks {
+            res = sift_pg_base::pg::error::check_interrupts();
+            if res.is_err() {
                 break;
             }
             let len = u64::from(blk).min(raw_len - u64::from(b) * u64::from(blk)) as u32;
-            res = cube::sift_pg_cube_scope_spill_read_block(
-                spill.cast(),
-                raw.cast(),
-                (&raw mut compressed).cast(),
-                (&raw mut capacity).cast(),
-                b,
-                len,
-                err,
-            );
-            if res == SiftStatus::Ok {
-                res = crate::status_of(err, sift_f2a_scope_write(out, raw.cast(), u64::from(len)));
+            res = crate::call_host_ptr(|err| {
+                cube::sift_pg_cube_scope_spill_read_block(
+                    spill.cast(),
+                    raw.cast(),
+                    (&raw mut compressed).cast(),
+                    (&raw mut capacity).cast(),
+                    b,
+                    len,
+                    err,
+                )
+            });
+            if res.is_ok() {
+                res = sift_f2a_scope_write(out, raw.cast(), u64::from(len));
             }
             b += 1;
         }
-        if res == SiftStatus::Ok && wlen > 0 {
-            res = crate::status_of(err, sift_f2a_scope_write(out, wbuf.cast(), u64::from(wlen)));
+        if res.is_ok() && wlen > 0 {
+            res = sift_f2a_scope_write(out, wbuf.cast(), u64::from(wlen));
         }
         if !compressed.is_null() {
             pfree(compressed);
         }
         pfree(raw);
         res
-    })
+    }
 }
 sift_pg_base::pg_plain_fns! {}
 #[inline]

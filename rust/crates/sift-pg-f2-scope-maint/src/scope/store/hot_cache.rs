@@ -732,15 +732,12 @@ pub(crate) unsafe fn sift_rs_f2b_hot_sub_put(
             return Ok(());
         }
         let mut eb = SiftErrBuf::default();
-        let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |cx, eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_cache_create_cx_in_current(
-                    c"sift cache scope hot stream".as_ptr(),
-                    cx,
-                ),
-            )
-        })?;
+        let cx = {
+            let mut __ho_val = ptr::null_mut();
+            let cx = &mut __ho_val;
+            (sift_f2b_hook_cache_create_cx_in_current(c"sift cache scope hot stream".as_ptr(), cx))
+                .map(|()| __ho_val)
+        }?;
         let copy = sift_host_alloc(
             cx,
             ptr::null_mut(),

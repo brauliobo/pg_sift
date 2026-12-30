@@ -114,9 +114,7 @@ pub unsafe fn sift_rs_f2a_opt_stream_verify(
             return Ok(());
         }
         let mut ft = SiftScopeOptStreamFooterC::default();
-        let ok = crate::call_host_val(|err| {
-            opt_read_footer(sec, expect_magic, &mut ft).map_err(|e| crate::status_of(err, Err(e)))
-        })?;
+        let ok = opt_read_footer(sec, expect_magic, &mut ft)?;
         if !ok {
             *ok_out = false;
             return Ok(());

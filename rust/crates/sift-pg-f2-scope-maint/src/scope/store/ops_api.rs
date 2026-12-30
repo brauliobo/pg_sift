@@ -91,10 +91,10 @@ pub(crate) unsafe fn sift_f2s_mem_open(
     ret_val
 }
 pub(crate) unsafe fn sift_f2s_mem_hold(mem: *mut CSiftF2Mem) {
-    unsafe { pg_global::call(|eb| crate::status_of(eb, sift_rs_f2b_mem_hold(mem))) };
+    unsafe { pg_global::result(|| sift_rs_f2b_mem_hold(mem)) };
 }
 pub(crate) unsafe fn sift_f2s_mem_release(mem: *mut CSiftF2Mem) {
-    unsafe { pg_global::call(|eb| crate::status_of(eb, sift_rs_f2b_mem_release(mem))) };
+    unsafe { pg_global::result(|| sift_rs_f2b_mem_release(mem)) };
 }
 pub(crate) unsafe fn sift_f2s_mem_bytes(
     mem: *mut CSiftF2Mem,

@@ -197,19 +197,15 @@ struct RowSel {
 unsafe fn col_decode_num<T>(
     sel: RowSel,
     nulls: &mut *const u8,
-    f: impl FnOnce(*mut T, *mut bool, &mut sift_abi::SiftErrBuf) -> SiftStatus,
+    f: impl FnOnce(*mut T, *mut bool) -> Result<(), sift_host::SiftError>,
 ) -> *const T {
     let (mut o, mut nl) = (ptr::null_mut::<T>(), ptr::null_mut::<bool>());
     let cap = sel.n.max(1) as usize;
     unsafe {
-        pg_global::call(|eb| {
-            o = crate::f2::scope::store::common::host_alloc_cur(cap * size_of::<T>(), false, eb)
-                .cast();
-            nl = crate::f2::scope::store::common::host_alloc_cur(cap, false, eb).cast();
-            if o.is_null() || nl.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            f(o, nl, eb)
+        pg_global::result(|| -> Result<(), sift_host::SiftError> {
+            o = crate::f2::scope::store::common::host_palloc(cap * size_of::<T>(), false)?.cast();
+            nl = crate::f2::scope::store::common::host_palloc(cap, false)?.cast();
+            f(o, nl)
         });
     }
     *nulls = nl.cast();
@@ -222,28 +218,22 @@ unsafe fn col_ints(
     nulls: &mut *const u8,
 ) -> *const i64 {
     unsafe {
-        col_decode_num(sel, nulls, |o, nl, eb| {
+        col_decode_num(sel, nulls, |o, nl| {
             if !sel.at.is_null() {
-                crate::status_of(
-                    eb,
-                    sift_pg_w5a_granule_point_ints(v, leaf, sel.at, sel.n as u16, o, nl),
-                )
+                sift_pg_w5a_granule_point_ints(v, leaf, sel.at, sel.n as u16, o, nl)
             } else {
-                crate::status_of(eb, sift_pg_granule_ints(v, leaf, o, nl))
+                sift_pg_granule_ints(v, leaf, o, nl)
             }
         })
     }
 }
 unsafe fn col_f8(v: &CGranuleView, leaf: i32, sel: RowSel, nulls: &mut *const u8) -> *const c_void {
     unsafe {
-        col_decode_num::<f64>(sel, nulls, |o, nl, eb| {
+        col_decode_num::<f64>(sel, nulls, |o, nl| {
             if !sel.at.is_null() {
-                crate::status_of(
-                    eb,
-                    sift_pg_w5a_granule_point_f8(v, leaf, sel.at, sel.n as u16, o, nl),
-                )
+                sift_pg_w5a_granule_point_f8(v, leaf, sel.at, sel.n as u16, o, nl)
             } else {
-                crate::status_of(eb, sift_pg_granule_f8(v, leaf, o, nl))
+                sift_pg_granule_f8(v, leaf, o, nl)
             }
         })
         .cast()

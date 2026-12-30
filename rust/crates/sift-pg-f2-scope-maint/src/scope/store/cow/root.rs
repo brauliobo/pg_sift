@@ -74,25 +74,20 @@ pub(crate) unsafe fn sift_rs_f2b_publish_borrowed_object(
     started: u64,
     written_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        crate::scope::store::run_eb(err, |eb| unsafe {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_cow_publish_borrowed_run(
-                    storage,
-                    ord,
-                    old.cast(),
-                    out.cast(),
-                    smeta_flags,
-                    allow_borrow,
-                    sref,
-                    summary,
-                    started,
-                    written_out,
-                ),
-            )
-        })
-    })
+    unsafe {
+        sift_f2b_hook_cow_publish_borrowed_run(
+            storage,
+            ord,
+            old.cast(),
+            out.cast(),
+            smeta_flags,
+            allow_borrow,
+            sref,
+            summary,
+            started,
+            written_out,
+        )
+    }
 }
 pub(crate) use crate::scope::store::cow::ext_rt::{
     sift_f2b_hook_cow_extent_open_run as sift_rs_f2b_scope_extent_open,
@@ -113,25 +108,20 @@ pub(crate) unsafe fn sift_rs_f2b_move_chunk(
     nroot_to: i32,
     applied_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        crate::scope::store::run_eb(err, |eb| unsafe {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_cow_move_chunk_run(
-                    rel,
-                    ord,
-                    slot,
-                    gen_id,
-                    header,
-                    cut,
-                    to,
-                    nto,
-                    root_to.cast(),
-                    nroot_to,
-                    applied_out,
-                ),
-            )
-        })
-    })
+    unsafe {
+        sift_f2b_hook_cow_move_chunk_run(
+            rel,
+            ord,
+            slot,
+            gen_id,
+            header,
+            cut,
+            to,
+            nto,
+            root_to.cast(),
+            nroot_to,
+            applied_out,
+        )
+    }
 }
 pub(crate) use crate::scope::store::cow::ext_rt::sift_f2b_hook_cow_part_blocks_run as sift_rs_f2b_scope_part_blocks;

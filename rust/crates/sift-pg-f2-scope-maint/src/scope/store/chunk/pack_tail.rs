@@ -338,18 +338,18 @@ pub(crate) fn pack_tail_and_patch(
                         old_ctree.cast(),
                     ) == Some(oct.monthmap.raw_off);
                     if same {
-                        let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                            crate::status_of(
-                                eb,
-                                sift_f2b_hook_write_mark_reused(
-                                    &*out,
-                                    oct.monthmap.blob_off,
-                                    oct.monthmap.blob_len,
-                                    SEC_SCOPE_COW_MM,
-                                    output,
-                                ),
-                            )
-                        })?;
+                        let ok = {
+                            let mut __ho_val = false;
+                            let output = &mut __ho_val;
+                            (sift_f2b_hook_write_mark_reused(
+                                &*out,
+                                oct.monthmap.blob_off,
+                                oct.monthmap.blob_len,
+                                SEC_SCOPE_COW_MM,
+                                output,
+                            ))
+                            .map(|()| __ho_val)
+                        }?;
                         if ok {
                             monthmap.blob_len = oct.monthmap.blob_len;
                             sift_f2b_hook_write_add_len(out, monthmap.blob_len);
@@ -398,12 +398,7 @@ pub(crate) fn pack_tail_and_patch(
         }
         cth.chunks_off = chunks_off;
         let patch_at = |off: u64, ptr_data: *const c_void, plen: u64| -> Result<(), SiftError> {
-            let mut peb = SiftErrBuf::default();
-            let st = crate::status_of(
-                &mut peb,
-                sift_f2b_hook_write_at_or_si(out, off, ptr_data.cast(), plen),
-            );
-            status_to_err(st, &peb)
+            sift_f2b_hook_write_at_or_si(out, off, ptr_data.cast(), plen)
         };
         patch_at(
             hdr_off,

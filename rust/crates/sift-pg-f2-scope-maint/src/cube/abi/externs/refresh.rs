@@ -335,7 +335,7 @@ pub unsafe fn sift_f2a_bld_run_init_pg(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let b = &mut *vb;
-        crate::call_host_ptr(|err| b.key_index.init(b.acc_cx, 128, err))?;
+        b.key_index.init(b.acc_cx, 128)?;
         b.excl_cx = sift_pg_base::pg::pg_try_call(|| {
             SlabContextCreate(
                 b.acc_cx,
@@ -355,12 +355,10 @@ pub unsafe fn sift_f2a_bld_key_index_insert(
     idx_io: *mut u32,
     found_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    {
-        crate::call_host_ptr(|err| unsafe {
-            let b = &mut *vb;
-            b.key_index
-                .insert(b.acc_cx, ord, &mut *idx_io, &mut *found_out, err)
-        })
+    unsafe {
+        let b = &mut *vb;
+        b.key_index
+            .insert(b.acc_cx, ord, &mut *idx_io, &mut *found_out)
     }
 }
 sift_pg_base::pg_plain_fns! {

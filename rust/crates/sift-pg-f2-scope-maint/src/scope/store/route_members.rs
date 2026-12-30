@@ -274,18 +274,18 @@ fn pck2_load_block(c: &mut CSiftScopePck2Cursor, bidx: u64) -> Result<(), SiftEr
         c.next_first = if nread == 2 { pair[1].first_member } else { 0 };
         c.bidx = bidx;
         let mut owned = ptr::null_mut();
-        let view = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_bytes_view(
-                    &*c.s,
-                    c.h.data_off + c.blk.data_off,
-                    u64::from(c.blk.data_len),
-                    &mut owned,
-                    output,
-                ),
-            )
-        })?;
+        let view = {
+            let mut __ho_val = ptr::null();
+            let output = &mut __ho_val;
+            (sift_f2b_hook_bytes_view(
+                &*c.s,
+                c.h.data_off + c.blk.data_off,
+                u64::from(c.blk.data_len),
+                &mut owned,
+                output,
+            ))
+            .map(|()| __ho_val)
+        }?;
         c.owned = owned;
         c.raw = view;
         pck2_reset_block(c);
@@ -457,9 +457,11 @@ pub(crate) unsafe fn sift_rs_f2b_pck2_cursor_open(
         cur.bidx = u64::MAX;
         let slen = if s.is_null() { 0 } else { (*s).len };
         if slen > 0 {
-            let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                crate::status_of(eb, sift_f2b_hook_pck2_read_hdr(s, &mut cur.h, output))
-            })?;
+            let ok = {
+                let mut __ho_val = false;
+                let output = &mut __ho_val;
+                (sift_f2b_hook_pck2_read_hdr(s, &mut cur.h, output)).map(|()| __ho_val)
+            }?;
             cur.valid = ok && cur.h.nblocks > 0;
         }
         Ok(())
@@ -758,9 +760,11 @@ fn fetch_rmask_one(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key: i64,
 ) -> Result<CSiftScopeReadMask, SiftError> {
-    sift_pg_base::guard::host_out(CSiftScopeReadMask::default(), |output, eb| unsafe {
-        crate::status_of(eb, sift_f2b_hook_rmask_member_one(m, key, output))
-    })
+    {
+        let mut __ho_val = CSiftScopeReadMask::default();
+        let output = &mut __ho_val;
+        (unsafe { sift_f2b_hook_rmask_member_one(m, key, output) }).map(|()| __ho_val)
+    }
 }
 pub(crate) unsafe fn sift_rs_f2b_member_mask_multi(
     m: *const crate::cube::abi::SiftScopeMetaC,

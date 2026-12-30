@@ -12,43 +12,38 @@ unsafe fn inspect_row(
     sref: &SiftManifestScopeRef,
     section_sizes: bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut m = MaybeUninit::<SiftScopeMetaC>::zeroed();
         let mut a_value0: u64 = Default::default();
         let mut a_value1: u64 = Default::default();
         let mut a_value2: u64 = Default::default();
         let mut a_flag0: bool = Default::default();
-        crate::try_status!(cube::sift_pg_cube_part_open(
-            rel.cast(),
-            core::ptr::from_ref(sref).cast_mut().cast(),
-            m.as_mut_ptr().cast(),
-            &raw mut a_value0,
-            &raw mut a_value1,
-            &raw mut a_value2,
-            &raw mut a_flag0,
-            err,
-        ));
+        crate::call_host_ptr(|err| {
+            cube::sift_pg_cube_part_open(
+                rel.cast(),
+                core::ptr::from_ref(sref).cast_mut().cast(),
+                m.as_mut_ptr().cast(),
+                &raw mut a_value0,
+                &raw mut a_value1,
+                &raw mut a_value2,
+                &raw mut a_flag0,
+                err,
+            )
+        })?;
         let bytes = a_value0;
         let mm_blob_len = a_value1;
         let em_len = a_value2;
         let mm_null = a_flag0;
         let mut topk_keys = 0i32;
         if !section_sizes {
-            let st_k = crate::status_of(
-                err,
-                super::delta::patch::sift_rs_f2a_inspect_roots_with_ring(
-                    m.as_ptr(),
-                    &mut topk_keys,
-                ),
-            );
-            if st_k != SiftStatus::Ok {
-                {
-                    super::route_api::object::sift_scope_meta_close(m.as_mut_ptr())
-                };
-                return st_k;
+            if let Err(e) =
+                super::delta::patch::sift_rs_f2a_inspect_roots_with_ring(m.as_ptr(), &mut topk_keys)
+            {
+                super::route_api::object::sift_scope_meta_close(m.as_mut_ptr());
+                return Err(e);
             }
         }
-        {
+        crate::call_host_ptr(|err| {
             cube::sift_pg_cube_scope_specs(
                 rsi.cast(),
                 rel.cast(),
@@ -63,8 +58,8 @@ unsafe fn inspect_row(
                 mm_null,
                 err,
             )
-        }
-    })
+        })
+    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
@@ -72,87 +67,87 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
     section_sizes: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let mut api_rel = [0u64; 8];
-        let mut kind = 0;
-        let mut rsi = ptr::null_mut();
-        let mut rel = ptr::null_mut();
-        crate::try_status!(cube::sift_pg_cube_api_check_desc(
-            fcinfo.cast(),
-            api_rel.as_mut_ptr().cast(),
-            &mut rsi,
-            &mut rel,
-            &mut kind,
-            section_sizes,
-            err,
-        ));
-        let mut derived_base = [0u64; 8];
-        let mut heap: *mut HostRel = ptr::null_mut();
-        let mut vac_began = false;
-        let mut res = SiftStatus::Ok;
-        if kind == 1 {
-            let mut sref = SiftManifestScopeRef::default();
-            let mut ba_ptr2: *mut u8 = core::ptr::null_mut();
-            let mut ba_ptr3: *mut u8 = core::ptr::null_mut();
-            let mut ba_flag0: bool = Default::default();
-            res = cube::sift_pg_cube_rel_must_exist(
-                api_rel.as_mut_ptr().cast(),
-                derived_base.as_mut_ptr().cast(),
-                (&raw mut ba_ptr2).cast(),
-                (&raw mut ba_ptr3).cast(),
-                (&raw mut sref).cast(),
-                &raw mut ba_flag0,
-                err,
-            );
-            heap = ba_ptr2.cast();
-            let base_rel = ba_ptr3;
-            vac_began = !base_rel.is_null();
-            if res == SiftStatus::Ok && ba_flag0 {
-                res = crate::status_of(
-                    &mut *err,
-                    inspect_row(
+    sift_pg_base::ffi_guard!(err, {
+        unsafe {
+            let mut api_rel = [0u64; 8];
+            let mut kind = 0;
+            let mut rsi = ptr::null_mut();
+            let mut rel = ptr::null_mut();
+            crate::call_host_ptr(|eb| {
+                cube::sift_pg_cube_api_check_desc(
+                    fcinfo.cast(),
+                    api_rel.as_mut_ptr().cast(),
+                    &mut rsi,
+                    &mut rel,
+                    &mut kind,
+                    section_sizes,
+                    eb,
+                )
+            })?;
+            let mut derived_base = [0u64; 8];
+            let mut heap: *mut HostRel = ptr::null_mut();
+            let mut vac_began = false;
+            let mut res: Result<(), sift_host::SiftError> = Ok(());
+            if kind == 1 {
+                let mut sref = SiftManifestScopeRef::default();
+                let mut ba_ptr2: *mut u8 = core::ptr::null_mut();
+                let mut ba_ptr3: *mut u8 = core::ptr::null_mut();
+                let mut ba_flag0: bool = Default::default();
+                res = crate::call_host_ptr(|eb| {
+                    cube::sift_pg_cube_rel_must_exist(
+                        api_rel.as_mut_ptr().cast(),
+                        derived_base.as_mut_ptr().cast(),
+                        (&raw mut ba_ptr2).cast(),
+                        (&raw mut ba_ptr3).cast(),
+                        (&raw mut sref).cast(),
+                        &raw mut ba_flag0,
+                        eb,
+                    )
+                });
+                heap = ba_ptr2.cast();
+                let base_rel = ba_ptr3;
+                vac_began = !base_rel.is_null();
+                if res.is_ok() && ba_flag0 {
+                    res = inspect_row(
                         rsi.cast(),
                         rel.cast(),
                         base_rel.cast(),
                         &sref,
                         section_sizes,
-                    ),
-                );
-            }
-        } else if kind == 2 {
-            let mut ra_ptr1: *mut u8 = core::ptr::null_mut();
-            let mut ra_number1: u32 = Default::default();
-            res = cube::sift_pg_cube_col_meta_read(
-                api_rel.as_mut_ptr().cast(),
-                (&raw mut ra_ptr1).cast(),
-                &raw mut ra_number1,
-                err,
-            );
-            if res == SiftStatus::Ok {
-                let refs = ra_ptr1.cast::<SiftManifestScopeRef>();
-                let nref = ra_number1 as usize;
-                for &sref in sift_pg_base::guard::opt_slice(refs, nref) {
-                    if (sref.flags & SIFT_SCOPEREF_ACTIVE) != 0 {
-                        res = crate::status_of(
-                            &mut *err,
-                            inspect_row(
+                    );
+                }
+            } else if kind == 2 {
+                let mut ra_ptr1: *mut u8 = core::ptr::null_mut();
+                let mut ra_number1: u32 = Default::default();
+                res = crate::call_host_ptr(|eb| {
+                    cube::sift_pg_cube_col_meta_read(
+                        api_rel.as_mut_ptr().cast(),
+                        (&raw mut ra_ptr1).cast(),
+                        &raw mut ra_number1,
+                        eb,
+                    )
+                });
+                if res.is_ok() {
+                    let refs = ra_ptr1.cast::<SiftManifestScopeRef>();
+                    let nref = ra_number1 as usize;
+                    for &sref in sift_pg_base::guard::opt_slice(refs, nref) {
+                        if (sref.flags & SIFT_SCOPEREF_ACTIVE) != 0 {
+                            res = inspect_row(
                                 rsi.cast(),
                                 rel.cast(),
                                 ptr::null_mut(),
                                 &sref,
                                 section_sizes,
-                            ),
-                        );
-                        if res != SiftStatus::Ok {
-                            break;
+                            );
+                            if res.is_err() {
+                                break;
+                            }
                         }
                     }
                 }
             }
-        }
-        let mut ig = SiftErrBuf::zero();
-        let _ = {
-            cube::sift_pg_cube_horizon_vacuum_read_end(
+            let mut ig = SiftErrBuf::zero();
+            let _ = cube::sift_pg_cube_horizon_vacuum_read_end(
                 api_rel.as_mut_ptr().cast(),
                 if heap.is_null() {
                     ptr::null_mut()
@@ -162,10 +157,10 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
                 heap.cast(),
                 vac_began,
                 &mut ig,
-            )
-        };
-        res
-    }
+            );
+            res
+        }
+    })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2a_remap_gidx(

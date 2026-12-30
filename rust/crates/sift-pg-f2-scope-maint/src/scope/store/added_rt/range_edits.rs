@@ -156,12 +156,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_patch_edits(
             all: false,
             hi_open: false,
         };
-        let mut eb = sift_abi::SiftErrBuf::default();
-        let (cubes, mut has) =
-            match fetch_member_cubes((&raw const sc.entity).cast(), &all, span, &mut eb) {
-                Ok(v) => v,
-                Err(st) => return Err(sift_host::SiftError::from_err_buf(st, &eb)),
-            };
+        let (cubes, mut has) = fetch_member_cubes((&raw const sc.entity).cast(), &all, span)?;
         let n = all.len();
         let mut sub_q = *q_ptr.cast::<SiftScopeQueryNeedsC>();
         if want_dist_days {

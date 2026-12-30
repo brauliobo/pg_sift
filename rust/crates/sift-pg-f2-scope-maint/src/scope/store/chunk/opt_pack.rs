@@ -73,18 +73,13 @@ fn try_mark_opt_reused(
             return Ok(false);
         }
         let mut ok = false;
-        crate::scope::store::call_eb(|eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_write_mark_reused(
-                    &*out,
-                    old_blob_off + oe.blob_off,
-                    u64::from(clen),
-                    SEC_SCOPE_COW_CHUNK,
-                    &mut ok,
-                ),
-            )
-        })?;
+        sift_f2b_hook_write_mark_reused(
+            &*out,
+            old_blob_off + oe.blob_off,
+            u64::from(clen),
+            SEC_SCOPE_COW_CHUNK,
+            &mut ok,
+        )?;
         if ok {
             ent.comp_len = oe.comp_len;
             sift_f2b_hook_write_add_len(out, u64::from(clen));

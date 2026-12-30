@@ -136,9 +136,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_patch(
         all.sort_unstable();
         all.dedup();
         let n = all.len();
-        let (cubes, has) = crate::call_host_val(|err| {
-            fetch_member_cubes(e, &all, span_month(qr.month), &mut *err)
-        })?;
+        let (cubes, has) = fetch_member_cubes(e, &all, span_month(qr.month))?;
         let mut rc = SIFT_PATCH_OK;
         let mut status: Result<(), sift_host::SiftError> = Ok(());
         for &rm in rem_s {
@@ -180,28 +178,18 @@ pub(crate) unsafe fn fetch_member_cubes(
     e: *const sift_abi::HostScopeEntity,
     ids: &[i64],
     month: SiftScopeSpanC,
-    err: &mut SiftErrBuf,
-) -> Result<(*mut SiftScopeCubeAccC, Vec<bool>), SiftStatus> {
+) -> Result<(*mut SiftScopeCubeAccC, Vec<bool>), sift_host::SiftError> {
     unsafe {
         let n = ids.len();
         let cubes =
             palloc(n.max(1) * size_of::<SiftScopeCubeAccC>(), false).cast::<SiftScopeCubeAccC>();
         let mut has = vec![false; n.max(1)];
         if n > 0 {
-            let st = crate::status_of(
-                err,
-                sift_f2a_ent_member_cubes(
-                    e,
-                    ids.as_ptr(),
-                    n as u32,
-                    month,
-                    cubes,
-                    has.as_mut_ptr(),
-                ),
-            );
-            if !st.is_ok() {
+            if let Err(e) =
+                sift_f2a_ent_member_cubes(e, ids.as_ptr(), n as u32, month, cubes, has.as_mut_ptr())
+            {
                 pfree(cubes);
-                return Err(st);
+                return Err(e);
             }
         }
         Ok((cubes, has))

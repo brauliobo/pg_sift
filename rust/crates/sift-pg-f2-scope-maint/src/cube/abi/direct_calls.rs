@@ -19,9 +19,7 @@ pub(crate) unsafe fn sift_f2a_em_flush_frame(
     f: *mut sift_abi::HostBufFile,
     frame: &mut StringInfoDataC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_flush_frame(f.cast(), frame, err)
-    })
+    unsafe { crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_flush_frame(f.cast(), frame) }
 }
 pub(crate) use crate::f2::cube::ent_month::finish::sift_rs_f2a_em_get as sift_f2a_em_get;
 pub(crate) use crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_merge_slot as sift_f2a_em_merge_slot;
@@ -92,12 +90,9 @@ pub(crate) unsafe extern "C" fn sift_f2a_mpost_check(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::status_of(
-            err,
-            crate::f2::cube::mpost_read::sift_rs_f2a_mpost_check(sec, ok_out),
-        )
-    }
+    sift_pg_base::ffi_guard!(err, {
+        unsafe { crate::f2::cube::mpost_read::sift_rs_f2a_mpost_check(sec, ok_out) }
+    })
 }
 #[inline]
 pub(crate) unsafe extern "C" fn sift_f2a_pck2_check(
@@ -105,12 +100,9 @@ pub(crate) unsafe extern "C" fn sift_f2a_pck2_check(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        crate::status_of(
-            &mut *err,
-            crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_check(sec, ok_out),
-        )
-    }
+    sift_pg_base::ffi_guard!(err, {
+        unsafe { crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_check(sec, ok_out) }
+    })
 }
 pub(crate) use crate::f2::cube::emit::sift_rs_f2a_put_refs as sift_f2a_put_refs;
 pub(crate) use crate::f2::cube::evict::fold::sift_rs_f2a_sbld_l1_materialize as sift_f2a_sbld_l1_materialize;

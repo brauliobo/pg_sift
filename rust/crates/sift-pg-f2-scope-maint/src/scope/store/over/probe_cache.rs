@@ -256,15 +256,15 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
         let (slot_ptr, slot_cx) = if let Some(pair) = existing {
             pair
         } else {
-            let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                crate::status_of(
-                    eb,
-                    sift_f2b_hook_cache_create_cx_in_current(
-                        c"sift cache scope exclusions".as_ptr(),
-                        output,
-                    ),
-                )
-            })?;
+            let cx = {
+                let mut __ho_val = ptr::null_mut();
+                let output = &mut __ho_val;
+                (sift_f2b_hook_cache_create_cx_in_current(
+                    c"sift cache scope exclusions".as_ptr(),
+                    output,
+                ))
+                .map(|()| __ho_val)
+            }?;
             let xbytes = sift_snap_vis_bytes(pk.snap);
             let xids = if xbytes > 0 {
                 let xp = sift_host_alloc(cx, ptr::null_mut(), xbytes, 4, false, &mut eb);

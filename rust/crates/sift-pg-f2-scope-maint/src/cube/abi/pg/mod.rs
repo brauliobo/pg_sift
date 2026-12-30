@@ -8,11 +8,11 @@ use crate::cube::abi::{
     SiftScopePartContribHdrC, SiftScopePartMapEntryC, SiftScopePoolBudgetC, SiftScopePoolC,
     SiftScopeSectionC, SiftScopeShapeC, SiftScopeSortC, SiftScopeWriteC, StringInfoDataC,
 };
-use crate::f2::cube::{palloc, set_err};
+use crate::f2::cube::palloc;
 use crate::host::sift_mem_budget_bytes;
 use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftStatus};
 pub use sift_pg_agg_abi::externs::BufFileTell;
 use sift_pg_base::abi::engine::CMemTracker;
 #[allow(clashing_extern_declarations)]
@@ -356,20 +356,19 @@ impl KeyIdxTab {
         &mut self,
         cx: *mut HostMemCtx,
         init_cap: u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus {
+    ) -> Result<(), sift_host::SiftError> {
         let cap = init_cap.next_power_of_two().max(64);
         let bytes = (cap as usize) * size_of::<KeyIdxSlot>();
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
         let mem = unsafe { palloc(bytes, true) }.cast::<KeyIdxSlot>();
         drop(_mcxt);
         if mem.is_null() {
-            return set_err(err, SiftStatus::ErrOom, "key_index palloc failed");
+            return Err(crate::err_of(SiftStatus::ErrOom, "key_index palloc failed"));
         }
         self.slots = mem;
         self.cap = cap;
         self.len = 0;
-        SiftStatus::Ok
+        Ok(())
     }
     #[inline]
     fn hash_u32(mut x: u32) -> u32 {
@@ -383,13 +382,12 @@ impl KeyIdxTab {
         ord: u32,
         idx_io: &mut u32,
         found_out: &mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus {
+    ) -> Result<(), sift_host::SiftError> {
         if self.cap == 0 || (self.len + 1) * 10 >= self.cap * 7 {
             let new_cap = if self.cap == 0 { 128 } else { self.cap * 2 };
             let old_slots = self.slots;
             let old_cap = self.cap;
-            crate::try_status!(unsafe { self.init(cx, new_cap, err) });
+            unsafe { self.init(cx, new_cap) }?;
             let mask = self.cap - 1;
             for &s in unsafe { sift_pg_base::guard::opt_slice(old_slots, old_cap as usize) } {
                 if s.used {
@@ -419,12 +417,12 @@ impl KeyIdxTab {
                 slot.idx = *idx_io;
                 self.len += 1;
                 *found_out = false;
-                return SiftStatus::Ok;
+                return Ok(());
             }
             if slot.ord == ord {
                 *idx_io = slot.idx;
                 *found_out = true;
-                return SiftStatus::Ok;
+                return Ok(());
             }
             p = (p + 1) & mask;
         }

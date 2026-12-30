@@ -145,37 +145,36 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
     unsafe {
         let mut absorbed_buf = [0u64; 16]; // SiftScopeAbsorbed <= 128 bytes
         let mut max_gen = 0u64;
-        let nevents = sift_pg_base::guard::host_out(0u32, |output, eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_lineage_plan_init(
-                    old.cast(),
-                    log.cast(),
-                    absorbed_buf.as_mut_ptr().cast(),
-                    &mut max_gen,
-                    output,
-                ),
-            )
-        })?;
+        let nevents = {
+            let mut __ho_val = 0u32;
+            let output = &mut __ho_val;
+            (sift_f2b_hook_lineage_plan_init(
+                old.cast(),
+                log.cast(),
+                absorbed_buf.as_mut_ptr().cast(),
+                &mut max_gen,
+                output,
+            ))
+            .map(|()| __ho_val)
+        }?;
         let absorbed_ptr = absorbed_buf.as_ptr();
         let naff_u = naff as usize;
         let mut ptruns: Vec<Vec<TrackRun>> = Vec::with_capacity(naff_u);
         let mut aff_orig_gens: HashSet<u64> = HashSet::new();
         for a in 0..naff {
-            let (rcnt, local_off) =
-                sift_pg_base::guard::host_out((0u32, 0u32), |(rcnt, local_off), eb| {
-                    crate::status_of(
-                        eb,
-                        sift_f2b_hook_lineage_aff_read_runs(
-                            old.cast(),
-                            aff.cast(),
-                            a,
-                            runs,
-                            rcnt,
-                            local_off,
-                        ),
-                    )
-                })?;
+            let (rcnt, local_off) = {
+                let mut __ho_val = (0u32, 0u32);
+                let (rcnt, local_off) = &mut __ho_val;
+                (sift_f2b_hook_lineage_aff_read_runs(
+                    old.cast(),
+                    aff.cast(),
+                    a,
+                    runs,
+                    rcnt,
+                    local_off,
+                ))
+                .map(|()| __ho_val)
+            }?;
             let mut v = Vec::with_capacity(rcnt as usize);
             for r in 0..rcnt {
                 let sr = *runs.add((local_off + r) as usize);

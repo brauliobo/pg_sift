@@ -5,12 +5,12 @@ use crate::f2::cube::abi::{
     sift_f2a_call_keep_part, sift_f2a_phase_visit_row_delta, sift_f2a_scope_write,
     sift_f2a_scope_write_pad, sift_f2a_section_len,
 };
-use crate::f2::cube::{align8_u64, palloc, repalloc_or_alloc, set_err};
+use crate::f2::cube::{align8_u64, palloc, repalloc_or_alloc};
 use core::cmp::Ordering;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 use sift_f2_cube::absorbed_alg::{
     AbsorbedCellLike, AbsorbedDeltaLike, AbsorbedEntLike, absorbed_cells_digest,
     absorbed_granule_cell_range, absorbed_span_rows, delta_lower_bound, ent_cmp, ent_lower_bound,
@@ -100,23 +100,19 @@ unsafe fn read_and_validate_pair<A, B>(
     off: u64,
     counts: (u64, u64),
     outs: (&mut *mut A, &mut *mut B),
-    err: &mut SiftErrBuf,
     validate: impl FnOnce(&[A], &[B]) -> Result<(), &'static str>,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let (sl_a, sl_b) = unsafe {
-        crate::try_status!(crate::status_of(
-            err,
-            alloc_read_pair(sec, off, counts, (&mut *outs.0, &mut *outs.1))
-        ));
+        alloc_read_pair(sec, off, counts, (&mut *outs.0, &mut *outs.1))?;
         (
             opt_slice(*outs.0, counts.0 as usize),
             opt_slice(*outs.1, counts.1 as usize),
         )
     };
     if let Err(msg) = validate(sl_a, sl_b) {
-        return set_err(err, SiftStatus::ErrCorruptIndex, msg);
+        return Err(crate::err_of(SiftStatus::ErrCorruptIndex, msg));
     }
-    SiftStatus::Ok
+    Ok(())
 }
 unsafe fn write_hdr_and_pair<H, A, B>(
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -137,18 +133,14 @@ unsafe fn read_deltas(
     slen: u64,
     at: u64,
     out: &mut SiftScopeAbsorbedC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut h = SiftScopeAbsorbedDeltasHdrC::default();
         let hdr_sz = size_of::<SiftScopeAbsorbedDeltasHdrC>() as u64;
         let parts_at = at + hdr_sz;
         sift_f2a_phase_visit_row_delta(15);
         if slen >= parts_at {
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_bytes_read(sec, at, hdr_sz, ptr::from_mut(&mut h).cast())
-            ));
+            sift_f2a_bytes_read(sec, at, hdr_sz, ptr::from_mut(&mut h).cast())?;
         }
         let delta_bytes = u64::from(h.nparts) * (size_of::<SiftScopeAbsorbedDeltaC>() as u64);
         let cell_bytes = h
@@ -162,11 +154,10 @@ unsafe fn read_deltas(
                     .saturating_add(delta_bytes)
                     .saturating_add(cell_bytes)
         {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrCorruptIndex,
                 "corrupt scope object: absorbed column deltas section",
-            );
+            ));
         }
         out.seen = h.seen;
         out.ndeltas = h.nparts;
@@ -176,7 +167,6 @@ unsafe fn read_deltas(
             parts_at,
             (u64::from(h.nparts), h.ncells),
             (&mut out.deltas, &mut out.cells),
-            err,
             |deltas_sl, cells_sl| {
                 validate_absorbed_deltas(deltas_sl, cells_sl, || {
                     sift_f2a_phase_visit_row_delta(14);
@@ -191,20 +181,16 @@ unsafe fn compact_kept<E: Copy, V>(
     vals: *mut V,
     keep: SiftKeepPartFnC,
     arg: *mut c_void,
-    err: &mut SiftErrBuf,
     get_meta: fn(&E) -> (u64, u64, u64),
     set_off: fn(&mut E, u64),
-) -> Result<(u32, u64), SiftStatus> {
+) -> Result<(u32, u64), sift_host::SiftError> {
     let (mut w, mut vw) = (0u32, 0u64);
     unsafe {
         for i in 0..nentries {
             let mut e = *entries.add(i as usize);
             let (part_gen, off, len) = get_meta(&e);
             let mut ok = false;
-            crate::check_status(crate::status_of(
-                err,
-                sift_f2a_call_keep_part(keep, arg, part_gen, &mut ok),
-            ))?;
+            sift_f2a_call_keep_part(keep, arg, part_gen, &mut ok)?;
             if !ok {
                 continue;
             }
@@ -235,7 +221,7 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_read(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     out: *mut SiftScopeAbsorbedC,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut h = SiftScopeAbsorbedHdrC::default();
         let hdr_sz = size_of::<SiftScopeAbsorbedHdrC>() as u64;
         let (or, slen) = {
@@ -244,12 +230,9 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_read(
             let or = &mut *out;
             let slen = sift_f2a_section_len(sec);
             if slen == 0 {
-                return SiftStatus::Ok;
+                return Ok(());
             }
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_bytes_read(sec, 0, slen.min(hdr_sz), ptr::from_mut(&mut h).cast())
-            ));
+            sift_f2a_bytes_read(sec, 0, slen.min(hdr_sz), ptr::from_mut(&mut h).cast())?;
             (or, slen)
         };
         let ent_bytes = u64::from(h.nentries) * (size_of::<SiftScopeAbsorbedEntC>() as u64);
@@ -263,14 +246,13 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_read(
             || slen < body
             || (h.nentries == 0 && slen < align8_u64(body) + deltas_hdr_sz)
         {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrCorruptIndex,
                 "corrupt scope object: absorbed rows section",
-            );
+            ));
         }
         if slen >= align8_u64(body) + 8 {
-            crate::try_status!(read_deltas(sec, slen, align8_u64(body), or, err));
+            read_deltas(sec, slen, align8_u64(body), or)?;
         }
         or.nentries = h.nentries;
         or.nrows = h.nrows;
@@ -279,10 +261,9 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_read(
             hdr_sz,
             (u64::from(h.nentries), h.nrows),
             (&mut or.ent, &mut or.rows),
-            err,
             validate_absorbed_rows,
         )
-    })
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_absorbed_write(
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -427,43 +408,33 @@ pub unsafe fn sift_rs_f2a_scope_absorbed_keep(
     keep: SiftKeepPartFnC,
     arg: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        unsafe {
-            sift_f2a_phase_visit_row_delta(12);
-            let ar = &mut *a;
-            let (w, rw) = match compact_kept(
-                ar.ent,
-                ar.nentries,
-                ar.rows,
-                keep,
-                arg,
-                err,
-                |e| (e.part_gen, e.off, u64::from(e.n)),
-                |e, off| e.off = off,
-            ) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-            ar.nentries = w;
-            ar.nrows = rw;
-            let (dw, cw) = match compact_kept(
-                ar.deltas,
-                ar.ndeltas,
-                ar.cells,
-                keep,
-                arg,
-                err,
-                |d| (d.part_gen, d.off, d.n),
-                |d, off| d.off = off,
-            ) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-            ar.ndeltas = dw;
-            ar.ncells = cw;
-        }
-        SiftStatus::Ok
-    })
+    unsafe {
+        sift_f2a_phase_visit_row_delta(12);
+        let ar = &mut *a;
+        let (w, rw) = compact_kept(
+            ar.ent,
+            ar.nentries,
+            ar.rows,
+            keep,
+            arg,
+            |e| (e.part_gen, e.off, u64::from(e.n)),
+            |e, off| e.off = off,
+        )?;
+        ar.nentries = w;
+        ar.nrows = rw;
+        let (dw, cw) = compact_kept(
+            ar.deltas,
+            ar.ndeltas,
+            ar.cells,
+            keep,
+            arg,
+            |d| (d.part_gen, d.off, d.n),
+            |d, off| d.off = off,
+        )?;
+        ar.ndeltas = dw;
+        ar.ncells = cw;
+        Ok(())
+    }
 }
 pub unsafe fn sift_scope_absorbed_delta(
     a: *const SiftScopeAbsorbedC,

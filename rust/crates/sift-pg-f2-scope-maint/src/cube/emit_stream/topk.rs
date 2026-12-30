@@ -369,9 +369,7 @@ pub(super) unsafe fn finish_topk_section(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let out = s.out;
-        let start = crate::call_host_val(|err| {
-            super::finish::begin_sec(s, SEC_SCOPE_TOPK).map_err(|e| crate::status_of(err, Err(e)))
-        })?;
+        let start = super::finish::begin_sec(s, SEC_SCOPE_TOPK)?;
         let flags: u32;
         if s.raw_topk {
             stream_and_close_pool(out, &mut s.topk_pool, &mut s.has_topk_pool)?;

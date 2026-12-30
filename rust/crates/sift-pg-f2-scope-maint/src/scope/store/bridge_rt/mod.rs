@@ -23,9 +23,9 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
 use sift_abi::format::SIFT_PART_FLAG_PACKED_SLOT;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::pg_rs_call;
 pub mod bridge_lifecycle;
@@ -247,31 +247,19 @@ pub(super) unsafe fn bridge_input_extents(
             let old = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let (mut dvext, mut ndv, mut blocks, mut nblocks) =
                 (ptr::null_mut(), 0i32, ptr::null_mut(), 0i32);
-            let mut eb = SiftErrBuf::default();
-            let st = crate::status_of(
-                &mut eb,
-                sift_pg_w6a_bridge_part_extents(
-                    rel,
-                    part_id,
-                    desc,
-                    &mut dvext,
-                    &mut ndv,
-                    &mut blocks,
-                    &mut nblocks,
-                ),
+            let res = sift_pg_w6a_bridge_part_extents(
+                rel,
+                part_id,
+                desc,
+                &mut dvext,
+                &mut ndv,
+                &mut blocks,
+                &mut nblocks,
             );
-            {
-                drop(old);
-            }
-            if st != SiftStatus::Ok {
-                {
-                    let _eb2 = SiftErrBuf::default();
-                    sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
-                    pg_rs_call(rel, |e| {
-                        *e = eb;
-                        st
-                    });
-                }
+            drop(old);
+            if let Err(e) = res {
+                sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
+                crate::pg_result(rel, || Err(e));
             }
             ok = (ext.n + nblocks + ndv + 1) as usize <= SIFT_BRIDGE_MAX_EXTENTS;
             if ok {

@@ -100,16 +100,6 @@ pub(crate) fn status_to_err(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftE
     Err(SiftError::from_err_buf(st, eb))
 }
 #[inline]
-pub(crate) fn host_out<T: Default>(
-    hook: impl FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus,
-) -> Result<T, SiftError> {
-    let mut out = T::default();
-    let mut eb = SiftErrBuf::default();
-    let st = hook(&mut out, &mut eb);
-    status_to_err(st, &eb)?;
-    Ok(out)
-}
-#[inline]
 pub(crate) fn host_palloc(bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
     let ptr = unsafe {
@@ -145,13 +135,6 @@ pub(crate) fn call_eb(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(
     let mut eb = SiftErrBuf::default();
     let st = f(&mut eb);
     status_to_err(st, &eb)
-}
-#[inline]
-pub(crate) fn run_eb(
-    err: &mut SiftErrBuf,
-    f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus,
-) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || call_eb(f)) }
 }
 pub(crate) unsafe fn host_grow_buf(
     mcxt: *mut HostMemCtx,
@@ -231,12 +214,7 @@ pub(crate) fn create_temp_allocset(
     name: &core::ffi::CStr,
 ) -> Result<(*mut HostMemCtx, *mut HostMemCtx), SiftError> {
     let (mut cx, mut out_cx) = (ptr::null_mut(), ptr::null_mut());
-    call_eb(|eb| unsafe {
-        crate::status_of(
-            eb,
-            map_cells::sift_f2b_hook_allocset_create(name.as_ptr(), &mut cx, &mut out_cx),
-        )
-    })?;
+    unsafe { map_cells::sift_f2b_hook_allocset_create(name.as_ptr(), &mut cx, &mut out_cx) }?;
     Ok((cx, out_cx))
 }
 #[inline]
@@ -251,14 +229,9 @@ pub(crate) fn scope_write_try_mark_reused(
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut ok = false;
-        call_eb(|eb| {
-            crate::status_of(
-                eb,
-                super::chunk::planes_io::sift_f2b_hook_write_mark_reused(
-                    &*out, old_off, len, tag, &mut ok,
-                ),
-            )
-        })?;
+        super::chunk::planes_io::sift_f2b_hook_write_mark_reused(
+            &*out, old_off, len, tag, &mut ok,
+        )?;
         if ok {
             super::chunk::planes_io::sift_f2b_hook_write_add_len(out, len);
         }

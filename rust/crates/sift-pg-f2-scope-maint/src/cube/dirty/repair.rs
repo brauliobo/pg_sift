@@ -375,12 +375,12 @@ pub(crate) unsafe fn sift_rs_f2a_scope_fold_node_days_range(
     days: *mut SiftScopeDayTableC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (_mr, ndr) = (&*m, &*nd);
         let len = if excl { ndr.excl_len } else { ndr.day_len };
         if len == 0 {
             *ok_out = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let off = if excl { ndr.excl_off } else { ndr.day_off };
         let base = if (ndr.flags & SIFT_L1_REL_OFF) != 0 {
@@ -388,14 +388,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_fold_node_days_range(
         } else {
             ndr.ref_off
         };
-        let (owned, bytes) = match crate::f2::cube::dirty::view_l1_node_span(m, nd, off - base, len)
-            .map_err(|e| crate::status_of(err, Err(e)))
-        {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        let st = if excl {
-            match crate::f2::cube::dayblock::l1_excl_fold_days_range_inner(
+        let (owned, bytes) = crate::f2::cube::dirty::view_l1_node_span(m, nd, off - base, len)?;
+        let res = if excl {
+            crate::f2::cube::dayblock::l1_excl_fold_days_range_inner(
                 bytes,
                 len,
                 lo_day,
@@ -404,25 +399,16 @@ pub(crate) unsafe fn sift_rs_f2a_scope_fold_node_days_range(
                 ptr::null_mut(),
                 ptr::null_mut(),
                 days,
-                err,
-            ) {
-                Ok(ok) => {
-                    *ok_out = ok;
-                    SiftStatus::Ok
-                }
-                Err(st) => st,
-            }
+            )
+            .map(|ok| *ok_out = ok)
         } else {
-            crate::status_of(
-                err,
-                crate::f2::cube::dayblock::sift_rs_f2a_l1_days_read_range(
-                    bytes, len, lo_day, hi_day, meas_mask, days, ok_out,
-                ),
+            crate::f2::cube::dayblock::sift_rs_f2a_l1_days_read_range(
+                bytes, len, lo_day, hi_day, meas_mask, days, ok_out,
             )
         };
         pfree(owned);
-        st
-    })
+        res
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_fold_node_days(
     m: *const SiftScopeMetaC,
@@ -444,7 +430,6 @@ pub unsafe fn sift_rs_f2a_scope_fold_node_days(
         )
     }
 }
-use crate::check_status;
 use crate::cube::part_contrib_codec::ColdTables;
 pub(crate) struct ColdSource<'a> {
     pub(crate) old: *const SiftScopeMetaC,
@@ -458,62 +443,46 @@ impl ColdSource<'_> {
         &self,
         tables: &mut ColdTables,
         cubes: bool,
-        err: *mut SiftErrBuf,
-    ) -> Result<bool, SiftStatus> {
+    ) -> Result<bool, sift_host::SiftError> {
         unsafe {
             let has_time = (*self.old).hdr.time_leaf >= 0;
             for i in 0..self.root.l1_count {
                 let mut node = SiftScopeL1NodeC::default();
-                check_status(crate::status_of(
-                    err,
-                    sift_f2a_scope_node_at(self.old, self.root.l1_first + i, &mut node),
-                ))?;
+                sift_f2a_scope_node_at(self.old, self.root.l1_first + i, &mut node)?;
                 let mut pid = 0;
-                check_status(crate::status_of(
-                    err,
-                    sift_f2a_scope_node_part_id(self.old, &node, &mut pid),
-                ))?;
+                sift_f2a_scope_node_part_id(self.old, &node, &mut pid)?;
                 if pid == 0 || self.dirty.binary_search(&pid).is_ok() {
                     continue;
                 }
-                check_status(tables.ensure(self.shape, has_time, err))?;
+                tables.ensure(self.shape, has_time)?;
                 if cubes {
-                    if !self.merge_node(tables, &node, err)? {
+                    if !self.merge_node(tables, &node)? {
                         return Ok(false);
                     }
                 } else {
                     let mut ok = false;
                     if !tables.days.is_null() {
-                        check_status(crate::status_of(
-                            err,
-                            sift_rs_f2a_scope_fold_node_days(
-                                self.old,
-                                &node,
-                                false,
-                                tables.days,
-                                &mut ok,
-                            ),
-                        ))?;
+                        sift_rs_f2a_scope_fold_node_days(
+                            self.old,
+                            &node,
+                            false,
+                            tables.days,
+                            &mut ok,
+                        )?;
                         if !ok {
                             return Ok(false);
                         }
                     }
                     if self.dual && node.excl_len > 0 {
-                        check_status(crate::status_of(
-                            err,
-                            crate::cube::ensure_key_excl(&mut tables.excl, self.shape),
-                        ))?;
+                        crate::cube::ensure_key_excl(&mut tables.excl, self.shape)?;
                         ok = false;
-                        check_status(crate::status_of(
-                            err,
-                            sift_rs_f2a_scope_fold_node_days(
-                                self.old,
-                                &node,
-                                true,
-                                &mut (*tables.excl).days,
-                                &mut ok,
-                            ),
-                        ))?;
+                        sift_rs_f2a_scope_fold_node_days(
+                            self.old,
+                            &node,
+                            true,
+                            &mut (*tables.excl).days,
+                            &mut ok,
+                        )?;
                         if !ok {
                             return Ok(false);
                         }
@@ -527,8 +496,7 @@ impl ColdSource<'_> {
         &self,
         tables: &mut ColdTables,
         node: &SiftScopeL1NodeC,
-        err: *mut SiftErrBuf,
-    ) -> Result<bool, SiftStatus> {
+    ) -> Result<bool, sift_host::SiftError> {
         unsafe {
             let shape = self.shape;
             let mut all = SiftScopeCubeAccC::default();
@@ -539,60 +507,36 @@ impl ColdSource<'_> {
                 ..Default::default()
             };
             let mut ok = false;
-            check_status(crate::status_of(
-                err,
-                sift_rs_f2a_scope_load_l1_node_state(
-                    self.old,
-                    node,
-                    shape,
-                    self.dual,
-                    &mut all,
-                    &mut months,
-                    &mut days,
-                    &mut state,
-                    &mut ok,
-                ),
-            ))?;
+            sift_rs_f2a_scope_load_l1_node_state(
+                self.old,
+                node,
+                shape,
+                self.dual,
+                &mut all,
+                &mut months,
+                &mut days,
+                &mut state,
+                &mut ok,
+            )?;
             if !ok {
                 return Ok(false);
             }
-            let result = (|| {
-                check_status(crate::status_of(
-                    err,
-                    scube_merge_inner(tables.all, &all, ptr::null()),
-                ))?;
+            let result = (|| -> Result<bool, sift_host::SiftError> {
+                scube_merge_inner(tables.all, &all, ptr::null())?;
                 if !tables.months.is_null() {
-                    check_status(crate::status_of(
-                        err,
-                        sift_rs_f2a_smonth_merge(tables.months, shape, &months, ptr::null()),
-                    ))?;
+                    sift_rs_f2a_smonth_merge(tables.months, shape, &months, ptr::null())?;
                 }
                 if !tables.days.is_null() {
-                    check_status(crate::status_of(
-                        err,
-                        sift_rs_f2a_sday_merge(tables.days, shape, &days, ptr::null()),
-                    ))?;
+                    sift_rs_f2a_sday_merge(tables.days, shape, &days, ptr::null())?;
                 }
                 if self.dual
                     && let Some(src) = state.excl.as_ref()
                 {
-                    check_status(crate::status_of(
-                        err,
-                        crate::cube::ensure_key_excl(&mut tables.excl, shape),
-                    ))?;
+                    crate::cube::ensure_key_excl(&mut tables.excl, shape)?;
                     let dst = &mut *tables.excl;
-                    check_status(crate::status_of(
-                        err,
-                        scube_merge_inner(&mut dst.all, &src.all, ptr::null()),
-                    ))?;
-                    check_status(crate::status_of(
-                        err,
-                        sift_rs_f2a_smonth_merge(&mut dst.months, shape, &src.months, ptr::null()),
-                    ))?;
-                    check_status(crate::status_of(
-                        err,
-                        sift_rs_f2a_sday_merge(&mut dst.days, shape, &src.days, ptr::null()),
-                    ))?;
+                    scube_merge_inner(&mut dst.all, &src.all, ptr::null())?;
+                    sift_rs_f2a_smonth_merge(&mut dst.months, shape, &src.months, ptr::null())?;
+                    sift_rs_f2a_sday_merge(&mut dst.days, shape, &src.days, ptr::null())?;
                 }
                 Ok(true)
             })();

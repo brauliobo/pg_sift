@@ -270,10 +270,12 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
             let mut kp = *pl;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(key_cx);
             let mut fbuf = SiftScopeL2RootC::default();
-            let has_f = match crate::call_host_val(|err| {
-                crate::f2::cube::assemble::seek_fresh_key(fresh, &mut fresh_ik, pl.key, &mut fbuf)
-                    .map_err(|e| crate::status_of(err, Err(e)))
-            }) {
+            let has_f = match crate::f2::cube::assemble::seek_fresh_key(
+                fresh,
+                &mut fresh_ik,
+                pl.key,
+                &mut fbuf,
+            ) {
                 Ok(v) => v,
                 Err(e) => {
                     status = Err(e);
@@ -495,13 +497,10 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
         let l1sz = size_of::<SiftScopeL1NodeC>() as u64;
         stream_sec_recs(out, &oldr.l1, old_l1_roff, 0, old_nnodes, l1sz)?;
         for j in 0..pat_nnodes {
-            let mut d: SiftScopeL1NodeC = crate::call_host_val(|err| {
-                crate::f2::cube::read_pod(
-                    ptr::from_ref(&patched.l1),
-                    pat_l1_roff + u64::from(j) * l1sz,
-                )
-                .map_err(|e| crate::status_of(err, Err(e)))
-            })?;
+            let mut d: SiftScopeL1NodeC = crate::f2::cube::read_pod(
+                ptr::from_ref(&patched.l1),
+                pat_l1_roff + u64::from(j) * l1sz,
+            )?;
             let mut b = 0u64;
             sift_rs_f2a_scope_l1_base(patched, &d, &mut b)?;
             let at = l1_delta + b;
@@ -570,13 +569,11 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 ord.saturating_sub(cur),
                 l2sz,
             )?;
-            let mut r: SiftScopeL2RootC = match crate::call_host_val(|err| {
-                crate::f2::cube::read_pod_at(&patched.l2, pat_l2_roff, ip)
-                    .map_err(|e| crate::status_of(err, Err(e)))
-            }) {
-                Ok(v) => v,
-                Err(st) => return Err(st),
-            };
+            let mut r: SiftScopeL2RootC =
+                match crate::f2::cube::read_pod_at(&patched.l2, pat_l2_roff, ip) {
+                    Ok(v) => v,
+                    Err(st) => return Err(st),
+                };
             let at = l2_delta + scope_l2_base(&r);
             let old_base = if (r.flags & SIFT_L2_REL_OFF) != 0 {
                 0
@@ -736,16 +733,13 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 if status.is_ok() {
                     pc_pool_inited = true;
                     pc_pool.borrow_source = (*out).borrow_source;
-                    status = crate::call_host_ptr(|err| {
-                        build_patched_pcontrib_pool(
-                            old,
-                            &pat_pcontrib,
-                            &snap,
-                            &raw mut pc_pool,
-                            &mut emr.part_contrib,
-                            err,
-                        )
-                    });
+                    status = build_patched_pcontrib_pool(
+                        old,
+                        &pat_pcontrib,
+                        &snap,
+                        &raw mut pc_pool,
+                        &mut emr.part_contrib,
+                    );
                 }
             }
         }

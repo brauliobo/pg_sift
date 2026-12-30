@@ -4,7 +4,6 @@ use crate::shared::{
 };
 use core::mem::size_of;
 use sift_abi::handles::SiftScopeStorage;
-use sift_abi::{SiftErrBuf, SiftStatus};
 pub use sift_f2_agg::scope::merge_lookup::merge_slot_leaf_exact;
 use sift_f2_agg::scope::merge_lookup::{
     ScopeAggAccState, ScopeLeafMergeView, ScopeRecLayoutArgs, scope_rec_layout, scope_shape_nbins,
@@ -238,7 +237,7 @@ impl Default for ScopeSpecInfo {
     }
 }
 #[inline]
-pub fn check_interrupts(err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+pub fn check_interrupts(err: *mut sift_abi::SiftErrBuf) -> Result<(), sift_abi::SiftStatus> {
     if unsafe { crate::c::sift_host_interrupt_pending() } {
         crate::check_status(unsafe { crate::c::sift_host_check_interrupts(err) })?;
     }
@@ -247,7 +246,7 @@ pub fn check_interrupts(err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
 #[inline]
 pub fn check_interrupts_rs() -> Result<(), sift_host::SiftError> {
     if unsafe { crate::c::sift_host_interrupt_pending() } {
-        crate::call_host_ptr(|err| unsafe { crate::c::sift_host_check_interrupts(err) })?;
+        sift_pg_base::pg::error::check_interrupts()?;
     }
     Ok(())
 }

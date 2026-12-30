@@ -39,7 +39,7 @@ use crate::scope::store::unnamed::sift_f2s_unnamed_named;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostRel, SiftStatus};
+use sift_abi::HostRel;
 use sift_pg_base::guard::opt_slice;
 /* ---- Direct Rust implementations of cow_root_ffi hooks ---- */
 pub(crate) unsafe fn sift_f2b_hook_cow_obj_init(
@@ -165,17 +165,12 @@ pub(crate) unsafe fn sift_f2b_hook_cow_root_read_run(
     cnt: *mut u32,
     bo: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        match read_root_hdr(rel, pt, sec.cast(), out, err) {
-            Ok(h) => {
-                *cnt = h.nextents;
-                *bo = (size_of::<RootHdr>() as u32)
-                    + h.nextents * (size_of::<CScopeChunkExtent>() as u32);
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    })
+    unsafe {
+        let h = read_root_hdr(rel, pt, sec.cast(), out)?;
+        *cnt = h.nextents;
+        *bo = (size_of::<RootHdr>() as u32) + h.nextents * (size_of::<CScopeChunkExtent>() as u32);
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_cow_extent_open_run(
     rel: *mut HostRel,
@@ -548,27 +543,23 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
     n_out: *mut i32,
     ext_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         if !oo {
             let (mut xe, mut xn, mut handled) = (ptr::null_mut(), 0i32, false);
-            crate::try_status!(crate::status_of(
-                err,
-                sift_pg_transform_part_blocks(rel, part_ptr, keep, &mut xe, &mut xn, &mut handled)
-            ));
+            sift_pg_transform_part_blocks(rel, part_ptr, keep, &mut xe, &mut xn, &mut handled)?;
             if handled {
                 *n_out = xn;
                 *ext_out = xe.cast();
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         let (mut blks, mut nb) = (ptr::null_mut(), 0i32);
-        let st = crate::status_of(err, sift_pg_part_blocks(part_ptr, &mut nb, &mut blks));
-        sift_pg_base::try_status!(st);
+        sift_pg_part_blocks(part_ptr, &mut nb, &mut blks)?;
         let sec = sift_pg_part_section(part_ptr, SEC_SCOPE_ROOT);
         if sec.is_null() {
             *n_out = nb;
             *ext_out = blks.cast();
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let ns = if keep.is_null() {
             ptr::null()
@@ -576,37 +567,32 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
             sift_pg_part_section(keep, SEC_SCOPE_ROOT)
         };
         let mut ex = ptr::null_mut();
-        let h = sift_pg_base::try_status!(value, read_root_hdr(rel, part_ptr, sec, &mut ex, err));
+        let h = read_root_hdr(rel, part_ptr, sec, &mut ex)?;
         let (mut kp, mut nk) = (ptr::null_mut(), 0u32);
         if !ns.is_null() {
             let mut bo = 0u32;
-            let st = crate::status_of(
-                err,
-                sift_rs_f2b_scope_root_read(rel, keep, ns.cast(), &mut kp, &mut nk, &mut bo),
-            );
-            if st != SiftStatus::Ok {
+            if let Err(e) =
+                sift_rs_f2b_scope_root_read(rel, keep, ns.cast(), &mut kp, &mut nk, &mut bo)
+            {
                 sift_host_free(ex);
-                return st;
+                return Err(e);
             }
         }
         let part_gen = (*part_ptr).hdr.part_gen;
         let (mut drop_idx, mut ndrop) = (ptr::null_mut(), 0u32);
-        let st = crate::guard::run_ffi(err, || {
-            sift_rs_f2b_cow_unretained_extents(
-                opt_slice(ex, h.nextents as usize),
-                opt_slice(kp, nk as usize),
-                oo,
-                h.owner_gen,
-                part_gen,
-                h.first_gen,
-                &mut drop_idx,
-                &mut ndrop,
-            )
-        });
-        if st != SiftStatus::Ok {
+        if let Err(e) = sift_rs_f2b_cow_unretained_extents(
+            opt_slice(ex, h.nextents as usize),
+            opt_slice(kp, nk as usize),
+            oo,
+            h.owner_gen,
+            part_gen,
+            h.first_gen,
+            &mut drop_idx,
+            &mut ndrop,
+        ) {
             sift_host_free(ex);
             sift_pg_base::guard::free_opt(kp);
-            return st;
+            return Err(e);
         }
         let mut all = Vec::with_capacity(nb.max(0) as usize);
         if nb > 0 {
@@ -614,34 +600,33 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
         }
         let parent_cx = sift_host_current_mcxt();
         let mut cx = ptr::null_mut();
-        let mut status = sift_pg_mcxt_create(
-            parent_cx,
-            c"sift scope extent blocks".as_ptr(),
-            false,
-            &mut cx,
-            err,
-        );
-        if status == SiftStatus::Ok {
+        let mut status = crate::call_host_ptr(|err| {
+            sift_pg_mcxt_create(
+                parent_cx,
+                c"sift scope extent blocks".as_ptr(),
+                false,
+                &mut cx,
+                err,
+            )
+        });
+        if status.is_ok() {
             for k in 0..(ndrop as usize) {
                 let idx = (*drop_idx.add(k)) as usize;
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                 let (mut ep, mut dt, mut dnb) = (ptr::null_mut(), ptr::null_mut(), 0i32);
-                status = crate::status_of(
-                    err,
-                    sift_rs_f2b_scope_extent_open(rel, ex.add(idx), &mut ep),
-                );
-                if status == SiftStatus::Ok {
-                    status = crate::status_of(err, sift_pg_part_blocks(ep, &mut dnb, &mut dt));
+                status = sift_rs_f2b_scope_extent_open(rel, ex.add(idx), &mut ep);
+                if status.is_ok() {
+                    status = sift_pg_part_blocks(ep, &mut dnb, &mut dt);
                 }
                 drop(_mcxt);
-                if status != SiftStatus::Ok {
+                if status.is_err() {
                     break;
                 }
                 if dnb > 0 {
                     all.extend_from_slice(sift_pg_base::guard::opt_slice(dt, dnb.max(0) as usize));
                 }
-                status = sift_host_pg_mcxt_reset(cx, err);
-                if status != SiftStatus::Ok {
+                status = crate::call_host_ptr(|err| sift_host_pg_mcxt_reset(cx, err));
+                if status.is_err() {
                     break;
                 }
             }
@@ -650,17 +635,14 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
         sift_pg_base::guard::free_opt(drop_idx);
         sift_host_free(ex);
         sift_pg_base::guard::free_opt(kp);
-        sift_pg_base::try_status!(status);
+        status?;
         let out_bytes = all.len() * size_of::<CSiftExtent>();
-        let out_ptr = crate::f2::scope::store::common::host_alloc_cur(out_bytes.max(1), false, err)
+        let out_ptr = crate::f2::scope::store::common::host_palloc(out_bytes.max(1), false)?
             .cast::<CSiftExtent>();
-        if out_ptr.is_null() {
-            return SiftStatus::ErrOom;
-        }
         sift_pg_base::guard::write_slice(out_ptr, all.as_ref());
         sift_host_free(blks);
         *n_out = all.len() as i32;
         *ext_out = out_ptr.cast();
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

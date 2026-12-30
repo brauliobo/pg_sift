@@ -16,7 +16,25 @@ mod f2 {
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::frame::pg_result;
 #[cfg(feature = "host-pg")]
-use sift_pg_base::{abi, c, ffi_catch_or, guard, pg, try_status};
+#[inline]
+pub(crate) unsafe fn pg_result_val<T>(
+    rel: *mut sift_abi::HostRel,
+    f: impl FnOnce() -> Result<T, sift_host::SiftError>,
+) -> T {
+    let mut out = None;
+    unsafe {
+        pg_result(rel, || {
+            out = Some(f()?);
+            Ok(())
+        });
+    }
+    match out {
+        Some(v) => v,
+        None => unreachable!(),
+    }
+}
+#[cfg(feature = "host-pg")]
+use sift_pg_base::{abi, c, ffi_catch_or, guard, pg};
 #[cfg(feature = "host-pg")]
 use sift_pg_core::{kll, kll_wire};
 #[cfg(feature = "host-pg")]

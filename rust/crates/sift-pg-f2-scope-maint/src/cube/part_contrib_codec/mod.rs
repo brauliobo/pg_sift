@@ -23,7 +23,6 @@ use crate::f2::cube::{palloc, pfree};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::l1_dayindex::{
     SIFT_PCONTRIB_FLAG_DAY_MASK, encode_pcontrib_day_mask, pcontrib_day_mask_from_days,
 };
@@ -137,26 +136,23 @@ impl ColdTables {
         &mut self,
         shape: SiftScopeShapeC,
         has_time: bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus {
-        unsafe { self.ensure_opts(shape, has_time, true, err) }
+    ) -> Result<(), sift_host::SiftError> {
+        unsafe { self.ensure_opts(shape, has_time, true) }
     }
     pub(crate) unsafe fn ensure_opts(
         &mut self,
         shape: SiftScopeShapeC,
         has_time: bool,
         need_days: bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus {
+    ) -> Result<(), sift_host::SiftError> {
         if !self.all.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let ap =
             unsafe { palloc(size_of::<SiftScopeCubeAccC>(), false) }.cast::<SiftScopeCubeAccC>();
-        let st = unsafe { crate::status_of(err, scube_init_inner(ap, shape)) };
-        if !st.is_ok() {
+        if let Err(e) = unsafe { scube_init_inner(ap, shape) } {
             unsafe { pfree(ap) };
-            return st;
+            return Err(e);
         }
         self.all = ap;
         if has_time {
@@ -173,7 +169,7 @@ impl ColdTables {
                 }
             }
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_pcontrib_encode(
@@ -488,27 +484,23 @@ unsafe fn fold_months_blob(
     shape: SiftScopeShapeC,
     months: *mut SiftScopeMonthTableC,
     all_out: *mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         crate::f2::cube::native_v3_read::for_each_month_blob_entry(p, nmonths, |mid, slice| {
             let mut mc: SiftScopeCubeAccC = FromZeros::new_zeroed();
-            let ok = scube_read_slice(slice, true, true, &raw mut mc, err)?;
+            let ok = scube_read_slice(slice, true, true, &raw mut mc)?;
             if !ok {
                 return Ok(false);
             }
-            let mut st = SiftStatus::Ok;
+            let mut res: Result<(), sift_host::SiftError> = Ok(());
             if !all_out.is_null() {
-                st = crate::status_of(err, scube_merge_inner(all_out, &mc, ptr::null()));
+                res = scube_merge_inner(all_out, &mc, ptr::null());
             }
-            if st.is_ok() && !months.is_null() {
-                st = crate::status_of(
-                    err,
-                    sift_rs_f2a_smonth_merge_cube(months, shape, mid, &mc, ptr::null()),
-                );
+            if res.is_ok() && !months.is_null() {
+                res = sift_rs_f2a_smonth_merge_cube(months, shape, mid, &mc, ptr::null());
             }
             sift_scube_free(&mut mc);
-            st.into_result()?;
+            res?;
             Ok(true)
         })
     }

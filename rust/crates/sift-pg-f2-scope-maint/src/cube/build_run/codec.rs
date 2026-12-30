@@ -313,7 +313,7 @@ unsafe fn rd_blob(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut len = 0u32;
-        crate::call_host_ptr(|err| crate::status_of(err, rd_u32(r, &mut len)))?;
+        rd_u32(r, &mut len)?;
         let rem = r.end.offset_from(r.p) as usize;
         if rem < len as usize {
             return Err(crate::err_of(
@@ -330,35 +330,31 @@ unsafe fn rd_blob(
 unsafe fn rd_and_merge_cube(
     r: &mut RawRd,
     err_msg: &str,
-    err: *mut SiftErrBuf,
-    merge_fn: impl FnOnce(*const SiftScopeCubeAccC) -> SiftStatus,
-) -> SiftStatus {
+    merge_fn: impl FnOnce(*const SiftScopeCubeAccC) -> Result<(), sift_host::SiftError>,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut p, mut len) = (ptr::null(), 0u32);
-        crate::try_status!(crate::status_of(err, rd_blob(r, &mut p, &mut len)));
+        rd_blob(r, &mut p, &mut len)?;
         let mut c = SiftScopeCubeAccC::default();
         let mut ok = false;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_scube_undump(p, len, &raw mut c, &mut ok)
-        ));
+        sift_rs_f2a_scube_undump(p, len, &raw mut c, &mut ok)?;
         if !ok {
-            return set_err(err, SiftStatus::ErrInvariant, err_msg);
+            return Err(crate::err_of(SiftStatus::ErrInvariant, err_msg));
         }
-        let st = merge_fn(&raw const c);
+        let res = merge_fn(&raw const c);
         sift_scube_free(&raw mut c);
-        st
+        res
     }
 }
 unsafe fn fold_cube(
     r: &mut RawRd,
     dst: *mut SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        rd_and_merge_cube(r, "scope build: a damaged cube in a run record", err, |c| {
-            crate::status_of(err, sift_rs_f2a_scube_merge(dst, c, ptr::null()))
+    unsafe {
+        rd_and_merge_cube(r, "scope build: a damaged cube in a run record", |c| {
+            sift_rs_f2a_scube_merge(dst, c, ptr::null())
         })
-    })
+    }
 }
 unsafe fn fold_tables(
     shape: SiftScopeShapeC,
@@ -367,41 +363,31 @@ unsafe fn fold_tables(
     months: *mut SiftScopeMonthTableC,
     days: *mut SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        crate::try_status!(crate::status_of(err, fold_cube(r, all)));
+    unsafe {
+        fold_cube(r, all)?;
         let mut nmonths = 0u32;
-        crate::try_status!(crate::status_of(err, rd_u32(r, &mut nmonths)));
+        rd_u32(r, &mut nmonths)?;
         for _ in 0..nmonths {
             let mut mo_u = 0u32;
-            crate::try_status!(crate::status_of(err, rd_u32(r, &mut mo_u)));
-            crate::try_status!(rd_and_merge_cube(
+            rd_u32(r, &mut mo_u)?;
+            rd_and_merge_cube(
                 r,
                 "scope build: a damaged month cube in a run record",
-                err,
-                |c| {
-                    crate::status_of(
-                        err,
-                        sift_rs_f2a_smonth_merge_cube(months, shape, mo_u as i32, c, ptr::null()),
-                    )
-                },
-            ));
+                |c| sift_rs_f2a_smonth_merge_cube(months, shape, mo_u as i32, c, ptr::null()),
+            )?;
         }
         let (mut p, mut len) = (ptr::null(), 0u32);
-        crate::try_status!(crate::status_of(err, rd_blob(r, &mut p, &mut len)));
+        rd_blob(r, &mut p, &mut len)?;
         let mut ok = false;
-        crate::try_status!(crate::status_of(
-            err,
-            sday_undump(p, len, shape, days, &mut ok)
-        ));
+        sday_undump(p, len, shape, days, &mut ok)?;
         if !ok {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope build: damaged days in a run record",
-            );
+            ));
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_key_tables_fold(
     p: *const c_char,

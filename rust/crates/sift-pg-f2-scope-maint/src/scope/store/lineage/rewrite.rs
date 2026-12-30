@@ -99,19 +99,19 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
         };
         let mut base_len = 0u64;
         let mut has_parts = false;
-        let hdr_size = sift_pg_base::guard::host_out(0u64, |output, eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_ent_route_rewrite_hdr(
-                    out,
-                    old_sec,
-                    new_max_gen,
-                    &mut base_len,
-                    &mut has_parts,
-                    output,
-                ),
-            )
-        })?;
+        let hdr_size = {
+            let mut __ho_val = 0u64;
+            let output = &mut __ho_val;
+            (sift_f2b_hook_ent_route_rewrite_hdr(
+                out,
+                old_sec,
+                new_max_gen,
+                &mut base_len,
+                &mut has_parts,
+                output,
+            ))
+            .map(|()| __ho_val)
+        }?;
         if hdr_size == 0 {
             let sec_len = (*old_sec).len;
             return copy_section_stream(out, old_sec, 0, sec_len);

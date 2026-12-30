@@ -12,11 +12,11 @@ use crate::f2::cube::abi::{
     sift_f2a_spill_read, sift_f2a_spill_seal, sift_f2a_spill_seek, sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::wire::si_append;
-use crate::f2::cube::{palloc, palloc_in, pfree, regrow_in, repalloc_or_alloc, set_err_hint};
+use crate::f2::cube::{palloc, palloc_in, pfree, regrow_in, repalloc_or_alloc};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostMemCtx, SiftStatus};
 use sift_f2_scope_store::delta_journal::{SIFT_SCOPE_POOL_MAX_INLINE, scpool_clamp_inline_limit};
 const _: () = assert!(SIFT_SCOPE_POOL_MAX_INLINE == SIFT_MEM_POOL_MAX_INLINE);
 pub mod sort;
@@ -112,23 +112,22 @@ unsafe fn pool_write(
     p: &mut SiftScopePoolC,
     data: *const c_char,
     len: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_pool(1);
         if p.spill.blk == 0 {
-            let st = sift_host_buffile_write(
-                p.spill.file.cast::<HostBufFile>(),
-                data.cast::<u8>(),
-                len as usize,
-                err,
-            );
-            if st.is_ok() {
-                p.spill.disk_len += len;
-            }
-            st
+            crate::call_host_ptr(|err| {
+                sift_host_buffile_write(
+                    p.spill.file.cast::<HostBufFile>(),
+                    data.cast::<u8>(),
+                    len as usize,
+                    err,
+                )
+            })?;
+            p.spill.disk_len += len;
+            Ok(())
         } else {
-            crate::status_of(err, sift_f2a_spill_append(&mut p.spill, data.cast(), len))
+            sift_f2a_spill_append(&mut p.spill, data.cast(), len)
         }
     }
 }
@@ -139,7 +138,7 @@ pub unsafe fn sift_rs_f2a_scpool_init_blk(
     blk: u32,
     nslots: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let pr = {
             *p = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -157,9 +156,8 @@ pub unsafe fn sift_rs_f2a_scpool_init_blk(
             cursor: 0,
         };
         drop(_mcxt);
-        let _ = err;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_scpool_init(
     p: *mut SiftScopePoolC,
@@ -220,9 +218,9 @@ pub unsafe fn sift_rs_f2a_scpool_append(
     data: *const u8,
     len: u64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if len == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let pr = &mut *p;
         if pr.spill.file.is_null() {
@@ -276,19 +274,19 @@ pub unsafe fn sift_rs_f2a_scpool_append(
                     let msg = format!(
                         "scope build pool \"{name}\" needs {need} bytes, more than its {lim}-byte memory budget with temp_file_limit = 0"
                     );
-                    return set_err_hint(
-                        err,
+                    return Err(crate::err_of_hint(
                         SiftStatus::ErrLimit,
                         &msg,
                         "Raise maintenance_work_mem or temp_file_limit.",
-                    );
+                    ));
                 }
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pr.mcxt);
                 let mut f = ptr::null_mut();
-                let st = sift_host_buffile_create_temp(false, &mut f, err);
-                if !st.is_ok() {
+                if let Err(e) =
+                    crate::call_host_ptr(|err| sift_host_buffile_create_temp(false, &mut f, err))
+                {
                     drop(_mcxt);
-                    return st;
+                    return Err(e);
                 }
                 pr.spill.file = f.cast();
                 if pr.spill.blk == 0 {
@@ -309,10 +307,11 @@ pub unsafe fn sift_rs_f2a_scpool_append(
                     pr.spill.prefix_cap = eff_limit.min(inline.maxlen as u64);
                     pr.spill.owns_prefix = true;
                 }
-                let mut st_w = SiftStatus::Ok;
-                if inline.len > 0 {
-                    st_w = pool_write(pr, inline.data, inline.len as u64, err);
-                }
+                let res_w = if inline.len > 0 {
+                    pool_write(pr, inline.data, inline.len as u64)
+                } else {
+                    Ok(())
+                };
                 if !keep_prefix {
                     pfree(inline.data);
                 }
@@ -320,17 +319,14 @@ pub unsafe fn sift_rs_f2a_scpool_append(
                     pool_budget_release(pr);
                 }
                 drop(_mcxt);
-                crate::try_status!(st_w);
+                res_w?;
             }
         }
         if !pr.spill.file.is_null() {
-            crate::try_status!(pool_write(pr, data.cast::<c_char>(), len, err));
+            pool_write(pr, data.cast::<c_char>(), len)?;
         } else {
             let sl = sift_pg_base::guard::opt_slice(data.cast::<u8>(), len as usize);
-            crate::try_status!(crate::status_of(
-                err,
-                si_append(ptr::from_mut(&mut pr.bytes).cast(), sl)
-            ));
+            si_append(ptr::from_mut(&mut pr.bytes).cast(), sl)?;
             if !pr.shared.is_null() && (pr.bytes.maxlen as u64) < pr.shared_held {
                 let refund = pr.shared_held - (pr.bytes.maxlen as u64);
                 let shared = &mut *pr.shared;
@@ -340,8 +336,8 @@ pub unsafe fn sift_rs_f2a_scpool_append(
         }
         pr.len += len;
         pr.owned_len += len;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_scpool_copy_blocks(
     p: *mut SiftScopePoolC,

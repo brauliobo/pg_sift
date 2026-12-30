@@ -302,10 +302,7 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
         let mut pos = 0u32;
         while pos < emr.l0_nentries {
             let mut batch = [SiftScopeL0SliceEntryC::default(); L0_EMIT_BATCH];
-            let take = crate::call_host_val(|err| {
-                l0_read_checked_batch(emr, pos, &mut batch)
-                    .map_err(|e| crate::status_of(err, Err(e)))
-            })?;
+            let take = l0_read_checked_batch(emr, pos, &mut batch)?;
             for i in 0..take {
                 let entry = l0_expand_entry(emr, &mut batch, take, i);
                 if entry.cube_len == 0 {
@@ -349,10 +346,7 @@ pub unsafe fn sift_rs_f2a_emit_l0_section(
             while pos < emr.l0_nentries {
                 let mut batch = [SiftScopeL0SliceEntryC::default(); L0_EMIT_BATCH];
                 let mut hi = [0u32; L0_EMIT_BATCH];
-                let take = crate::call_host_val(|err| {
-                    l0_read_checked_batch(emr, pos, &mut batch)
-                        .map_err(|e| crate::status_of(err, Err(e)))
-                })?;
+                let take = l0_read_checked_batch(emr, pos, &mut batch)?;
                 for i in 0..take {
                     let entry = l0_expand_entry(emr, &mut batch, take, i);
                     let off = if entry.cube_len > 0 {
@@ -516,7 +510,6 @@ unsafe fn scan_l1_live_day_mask(bytes: *const c_char, len: u32, node_min_day: i3
             } else {
                 let n = c.get_var();
                 let mut prev_day = 0i64;
-                let mut err = SiftErrBuf::default();
                 for i in 0..n {
                     let Some(day32) = decode_sparse_day_id(&mut c, i == 0, prev_day) else {
                         acc = u64::MAX;
@@ -529,16 +522,8 @@ unsafe fn scan_l1_live_day_mask(bytes: *const c_char, len: u32, node_min_day: i3
                         break;
                     }
                     acc |= 1u64 << (delta as u32);
-                    if !sparse_read_day_inner(
-                        &mut c,
-                        &sh,
-                        vf,
-                        day32,
-                        false,
-                        ptr::null_mut(),
-                        &mut err,
-                    )
-                    .unwrap_or(false)
+                    if !sparse_read_day_inner(&mut c, &sh, vf, day32, false, ptr::null_mut())
+                        .unwrap_or(false)
                     {
                         acc = u64::MAX;
                         break;

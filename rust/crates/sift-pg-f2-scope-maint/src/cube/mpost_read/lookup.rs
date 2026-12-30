@@ -10,13 +10,12 @@ struct RdepLookupCtx<'a> {
     grans: &'a mut Vec<u32>,
     hits: &'a mut Vec<(i64, u32)>,
     ok: bool,
-    status: SiftStatus,
-    err: SiftErrBuf,
+    err: Option<sift_host::SiftError>,
 }
 pub unsafe fn sift_f2a_mpost_rdep_part_cb(arg: *mut c_void, pi: u32) {
     unsafe {
         let c = &mut *arg.cast::<RdepLookupCtx<'_>>();
-        if !c.ok || !c.status.is_ok() {
+        if !c.ok || c.err.is_some() {
             return;
         }
         let idx = pi as usize;
@@ -34,11 +33,10 @@ pub unsafe fn sift_f2a_mpost_rdep_part_cb(arg: *mut c_void, pi: u32) {
             &c.part_hdrs[idx],
             c.member,
             c.grans,
-            &mut c.err,
         ) {
             Ok(v) => v,
-            Err(st) => {
-                c.status = st;
+            Err(e) => {
+                c.err = Some(e);
                 c.ok = false;
                 return;
             }
@@ -72,25 +70,19 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
     cb_arg: *mut c_void,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let oldr = {
             sift_f2a_phase_visit_mpost_read(3);
             *ok_out = true;
             old
         };
         if oldr.member_postings.len == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (mut h, mut nb) = (SiftMemberPostHdrC::default(), 0u64);
-        match mpost_read_hdr(&oldr.member_postings, &mut h, Some(&mut nb))
-            .map_err(|e| crate::status_of(err, Err(e)))
-        {
-            Ok(true) => {}
-            Ok(false) => {
-                *ok_out = false;
-                return SiftStatus::Ok;
-            }
-            Err(st) => return st,
+        if !mpost_read_hdr(&oldr.member_postings, &mut h, Some(&mut nb))? {
+            *ok_out = false;
+            return Ok(());
         }
         let data_cap = if (h.flags & SIFT_MPOST_HDR_RDEP) != 0 {
             oldr.member_postings.len - u64::from(h.reserved) - h.data_off
@@ -124,49 +116,40 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 np
             ];
             let mut part_ok = vec![false; np];
-            let (rdep_owned, rdep_raw) = match crate::f2::cube::bytes_view(
+            let (rdep_owned, rdep_raw) = crate::f2::cube::bytes_view(
                 ptr::from_ref(&oldr.member_postings),
                 oldr.member_postings.len - u64::from(h.reserved),
                 u64::from(h.reserved),
-            )
-            .map_err(|e| crate::status_of(err, Err(e)))
-            {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            )?;
             if !sift_f2a_mpost_rdep_validate(rdep_raw, u64::from(h.reserved)) {
                 ok = false;
             }
-            let mut status = SiftStatus::Ok;
+            let mut status: Result<(), sift_host::SiftError> = Ok(());
             for pi in 0..np {
                 if !ok {
                     break;
                 }
-                status = crate::status_of(
-                    err,
-                    sift_f2a_bytes_read(
-                        ptr::from_ref(&oldr.member_postings),
-                        h.parts_off + (pi as u64) * psz,
-                        psz,
-                        ptr::from_mut(&mut phdrs[pi]).cast(),
-                    ),
+                status = sift_f2a_bytes_read(
+                    ptr::from_ref(&oldr.member_postings),
+                    h.parts_off + (pi as u64) * psz,
+                    psz,
+                    ptr::from_mut(&mut phdrs[pi]).cast(),
                 );
-                if !status.is_ok() {
+                if status.is_err() {
                     break;
                 }
                 if pi > 0 && phdrs[pi].part_id <= prev_pid {
                     ok = false;
                     break;
                 }
-                match mpost_validate_part(&oldr.member_postings, &h, nb, data_cap, &phdrs[pi], err)
-                {
+                match mpost_validate_part(&oldr.member_postings, &h, nb, data_cap, &phdrs[pi]) {
                     Ok(true) => {}
                     Ok(false) => {
                         ok = false;
                         break;
                     }
-                    Err(st) => {
-                        status = st;
+                    Err(e) => {
+                        status = Err(e);
                         break;
                     }
                 }
@@ -213,32 +196,27 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                     grans: &mut grans,
                     hits: &mut hits,
                     ok: true,
-                    status: SiftStatus::Ok,
-                    err: SiftErrBuf::default(),
+                    err: None,
                 };
                 for &mem in members {
-                    if !rctx.ok || !rctx.status.is_ok() {
+                    if !rctx.ok || rctx.err.is_some() {
                         break;
                     }
                     rctx.member = mem;
-                    let st = crate::status_of(
-                        err,
-                        sift_f2a_mpost_rdep_lookup(
-                            rdep_raw,
-                            u64::from(h.reserved),
-                            mem,
-                            ptr::from_mut(&mut rctx).cast(),
-                        ),
-                    );
-                    if !st.is_ok() {
-                        status = st;
+                    if let Err(e) = sift_f2a_mpost_rdep_lookup(
+                        rdep_raw,
+                        u64::from(h.reserved),
+                        mem,
+                        ptr::from_mut(&mut rctx).cast(),
+                    ) {
+                        status = Err(e);
                         break;
                     }
                 }
-                if status.is_ok() && !rctx.status.is_ok() {
-                    *err = rctx.err;
-
-                    status = rctx.status;
+                if status.is_ok()
+                    && let Some(e) = rctx.err
+                {
+                    status = Err(e);
                 }
                 ok = rctx.ok;
             }
@@ -246,32 +224,23 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
             for l in &layouts {
                 pfree(l.spans);
             }
-            crate::try_status!(status);
+            status?;
         } else {
             for pi in 0..h.nparts {
                 if !ok {
                     break;
                 }
-                let p: SiftMemberPostPartC = match crate::f2::cube::read_pod(
+                let p: SiftMemberPostPartC = crate::f2::cube::read_pod(
                     ptr::from_ref(&oldr.member_postings),
                     h.parts_off + u64::from(pi) * psz,
-                )
-                .map_err(|e| crate::status_of(err, Err(e)))
-                {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                )?;
                 if pi > 0 && p.part_id <= prev_pid {
                     ok = false;
                     break;
                 }
-                match mpost_validate_part(&oldr.member_postings, &h, nb, data_cap, &p, err) {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        ok = false;
-                        break;
-                    }
-                    Err(st) => return st,
+                if !mpost_validate_part(&oldr.member_postings, &h, nb, data_cap, &p)? {
+                    ok = false;
+                    break;
                 }
                 prev_pid = p.part_id;
                 if (p.flags & SIFT_MPOST_PART_COARSE) != 0 {
@@ -300,12 +269,11 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                         &p,
                         members[mi],
                         &mut grans,
-                        err,
                     ) {
                         Ok(v) => v,
-                        Err(st) => {
+                        Err(e) => {
                             pfree(pl.spans);
-                            return st;
+                            return Err(e);
                         }
                     };
                     if lst == LookupStatus::Corrupt {
@@ -352,15 +320,12 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 }
             }
             for &(mem, gidx) in &hits {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2a_mpost_call_hit_cb(cb, cb_arg, mem, gidx)
-                ));
+                sift_f2a_mpost_call_hit_cb(cb, cb_arg, mem, gidx)?;
             }
         }
         *ok_out = ok;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(super) unsafe fn mw_copy_part_verbatim(
     w: &mut SiftMpostWriterC,

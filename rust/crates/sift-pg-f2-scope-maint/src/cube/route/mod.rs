@@ -192,16 +192,13 @@ pub unsafe extern "C" fn sift_rs_f2a_ent_route_check(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let mut v = SiftRouteViewC::default();
-        match ent_route_view_open_inner(s, &mut v).map_err(|e| crate::status_of(err, Err(e))) {
-            Ok(ok) => {
-                *ok_out = ok;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
+    sift_pg_base::ffi_guard!(err, {
+        unsafe {
+            let mut v = SiftRouteViewC::default();
+            *ok_out = ent_route_view_open_inner(s, &mut v)?;
+            Ok(())
         }
-    }
+    })
 }
 #[inline]
 unsafe fn get_i64(

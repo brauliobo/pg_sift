@@ -6,9 +6,9 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use std::ffi::CString;
 
-use sift_abi::{HostBufFile, HostMemCtx, SiftStatus};
+use sift_abi::{HostBufFile, HostMemCtx};
 
-use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_write, sift_host_check_interrupts};
+use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_write};
 
 use super::pg_leaf::{
     debug1_str, sift_host_current_mcxt, sift_pg_damage_other_data, sift_pg_mcxt_allocated,
@@ -150,24 +150,24 @@ unsafe fn lz4_write_col(
     cap: usize,
     mut left: u64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-        unsafe {
-            if !spool.is_null() {
-                crate::try_status!(crate::status_of(err, spill_position(w.cast(), spool, 0)));
-            }
-            while left > 0 {
-                let n = (left as usize).min(cap);
-                crate::try_status!(sift_host_check_interrupts(err));
-                if !spool.is_null() {
-                    crate::try_status!(sift_host_buffile_read_exact(spool, buf, n, err));
-                }
-                crate::try_status!(sift_host_buffile_write((*w).file, buf, n, err));
-                left -= n as u64;
-            }
-            SiftStatus::Ok
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        if !spool.is_null() {
+            spill_position(w.cast(), spool, 0)?;
         }
-    })
+        while left > 0 {
+            let n = (left as usize).min(cap);
+            sift_pg_base::pg::error::check_interrupts()?;
+            if !spool.is_null() {
+                sift_pg_base::guard::call_host(|err| {
+                    sift_host_buffile_read_exact(spool, buf, n, err)
+                })?;
+            }
+            sift_pg_base::guard::call_host(|err| sift_host_buffile_write((*w).file, buf, n, err))?;
+            left -= n as u64;
+        }
+        Ok(())
+    }
 }
 
 pub(crate) unsafe fn sift_f2b_hook_spill_finish_lz4(

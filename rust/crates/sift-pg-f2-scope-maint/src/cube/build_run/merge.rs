@@ -232,12 +232,7 @@ unsafe fn fold_raw_for_merge(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut rk: RawKey = FromZeros::new_zeroed();
-        crate::call_host_ptr(|err| {
-            crate::status_of(
-                err,
-                rd_bytes(r, (&raw mut rk).cast::<u8>(), size_of::<RawKey>()),
-            )
-        })?;
+        { rd_bytes(r, (&raw mut rk).cast::<u8>(), size_of::<RawKey>()) }?;
         if rk.spill_file >= 0 {
             *folded_out = false;
             return Ok(());
@@ -430,7 +425,7 @@ pub unsafe fn sift_rs_f2a_sbld_runs_end(
         };
         let fan = merge_fan_in(&v, &sp);
         if *v.nactive > 0 {
-            crate::call_host_ptr(|err| crate::status_of(err, run_write(b, &v, &sp)))?;
+            run_write(b, &v, &sp)?;
         }
         sift_f2a_mcxt_reset_release(v.acc_cx);
         sift_rs_f2a_sbld_run_begin(b)?;

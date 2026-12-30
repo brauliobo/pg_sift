@@ -28,7 +28,7 @@ use crate::host::{sift_scube_align_leaves, sift_sday_null_leaves, sift_sday_wide
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 pub const SIFT_DAYBLOCK_KEY_PACK_MAX_RAW: usize = 4096;
 pub const DAYBLOCK_LZ4_MAX_RATIO: u64 = 255;
 const SDAY_SORTED_MAX: u32 = 16;
@@ -116,8 +116,7 @@ unsafe fn sday_slot(
     t: *mut SiftScopeDayTableC,
     day_id: i32,
     shape: SiftScopeShapeC,
-    err: *mut SiftErrBuf,
-) -> Result<*mut SiftScopeDayEntryC, SiftStatus> {
+) -> Result<*mut SiftScopeDayEntryC, sift_host::SiftError> {
     unsafe {
         let tr = &mut *t;
         if tr.cap > 0 && shape.nmeas > tr.shape.nmeas {
@@ -164,13 +163,7 @@ unsafe fn sday_slot(
             tr.bytes += (tr.cap as usize) * stride - old;
         }
         let slot = tr.n;
-        crate::check_status(
-            crate::f2::cube::topk::IdixTable::from_days(tr).prepare_insert(
-                &mut at,
-                SDAY_SORTED_MAX,
-                err,
-            ),
-        )?;
+        crate::f2::cube::topk::IdixTable::from_days(tr).prepare_insert(&mut at, SDAY_SORTED_MAX)?;
         tr.n += 1;
         let de = tr.e.add(at as usize);
         *de = SiftScopeDayEntryC {
@@ -197,8 +190,7 @@ unsafe fn sday_slot(
             }
         }
         let new_n = tr.n;
-        let st = crate::f2::cube::topk::IdixTable::from_days(tr).after_insert(new_n, at, err);
-        st.into_result()?;
+        crate::f2::cube::topk::IdixTable::from_days(tr).after_insert(new_n, at)?;
         tr.last = at;
         Ok(de)
     }
@@ -278,7 +270,7 @@ pub unsafe fn sift_rs_f2a_sday_add_rows(
             if !sift_day_time_ok(ts) {
                 return Ok(());
             }
-            let de = crate::call_host_val(|err| sday_slot(t, sift_scope_day_of(ts), shape, err))?;
+            let de = sday_slot(t, sift_scope_day_of(ts), shape)?;
             sday_add_leaf_row(&*t, &mut *de, rr, row, bin_cut);
             Ok(())
         })
@@ -365,34 +357,29 @@ pub(crate) unsafe fn sday_merge_cube_mask_inner(
     src: &SiftScopeCubeAccC,
     meas_mask: SiftMeasMaskC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        let pick_sh = if src.shape.nmeas > shape.nmeas {
-            src.shape
-        } else {
-            shape
-        };
-        let de = match unsafe { sday_slot(t, day_id, pick_sh, err) } {
-            Ok(p) => p,
-            Err(st) => return st,
-        };
-        unsafe {
-            sday_merge_leaves(
-                &*t,
-                &mut *de,
-                src.row_count,
-                src.has_time,
-                src.time_min,
-                src.time_max,
-                src.time_nn,
-                src.time_min_cnt,
-                src.time_max_cnt,
-                src.leaf,
-                u32::from(src.shape.nmeas),
-                meas_mask,
-            );
-        }
-        SiftStatus::Ok
-    })
+    let pick_sh = if src.shape.nmeas > shape.nmeas {
+        src.shape
+    } else {
+        shape
+    };
+    let de = unsafe { sday_slot(t, day_id, pick_sh)? };
+    unsafe {
+        sday_merge_leaves(
+            &*t,
+            &mut *de,
+            src.row_count,
+            src.has_time,
+            src.time_min,
+            src.time_max,
+            src.time_nn,
+            src.time_min_cnt,
+            src.time_max_cnt,
+            src.leaf,
+            u32::from(src.shape.nmeas),
+            meas_mask,
+        );
+    }
+    Ok(())
 }
 pub(crate) unsafe fn sday_merge_cube_inner(
     t: *mut SiftScopeDayTableC,
@@ -426,14 +413,7 @@ pub unsafe fn sift_rs_f2a_sday_merge(
             } else {
                 shape
             };
-            let mut de = ptr::null_mut();
-            crate::call_host_ptr(|err| match { sday_slot(dst, se.day_id, pick_sh, err) } {
-                Ok(v) => {
-                    de = v;
-                    SiftStatus::Ok
-                }
-                Err(st) => st,
-            })?;
+            let de = sday_slot(dst, se.day_id, pick_sh)?;
             let sl = if snm > 0 {
                 sr.meas.add((se.slot as usize) * snm)
             } else {

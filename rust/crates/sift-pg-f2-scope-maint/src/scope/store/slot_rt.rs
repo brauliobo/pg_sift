@@ -36,7 +36,6 @@ use sift_f2_scope_store::dims_slot_ent_exec::plan_header_batch;
 use sift_f2_scope_store::ent_slot_alg::plan_chunk_project;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
 const SIFT_PART_DESC_EXACT_MASK: u32 = 4;
 use crate::f2::consts::SLOT_BATCH_MAX_GRANS;
@@ -253,32 +252,19 @@ unsafe fn read_headers(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot, g: u32, 
             }
             batch.len() as u32
         });
-        pg_rs_call(p.rel, |eb| {
-            let Ok(cx) =
-                ensure_parts_cx(p_ptr, OFF_PARTS_BATCH_CX, c"sift scope batch headers", eb)
-            else {
-                return SiftStatus::ErrHostPropagate;
-            };
-            crate::try_status!(sift_host_pg_mcxt_reset(cx, eb));
+        crate::pg_result(p.rel, || -> Result<(), sift_host::SiftError> {
+            let cx = ensure_parts_cx(p_ptr, OFF_PARTS_BATCH_CX, c"sift scope batch headers")?;
+            sift_pg_base::guard::call_host(|eb| sift_host_pg_mcxt_reset(cx, eb))?;
             let Ok(n) = count else {
-                return crate::status_of(
-                    eb,
-                    sift_pg_w5a_corrupt(
-                        p.rel,
-                        c"Granule of the scope base lies outside its section.".as_ptr(),
-                    ),
+                return sift_pg_w5a_corrupt(
+                    p.rel,
+                    c"Granule of the scope base lies outside its section.".as_ptr(),
                 );
             };
             let mut hdrs = ptr::null_mut();
-            crate::try_status!(crate::status_of(
-                eb,
-                sift_pg_w5a_batch_alloc(&*p_ptr, cx, (n as usize) * (hdrlen as usize), &mut hdrs)
-            ));
+            sift_pg_w5a_batch_alloc(&*p_ptr, cx, (n as usize) * (hdrlen as usize), &mut hdrs)?;
             *parts_field::<*mut c_char>(p_ptr, OFF_PARTS_BATCH_HEADERS) = hdrs;
-            crate::try_status!(crate::status_of(
-                eb,
-                sift_pg_w5a_part_read_ranges(p.rel, s.part, ranges.as_ptr(), n as i32, hdrs)
-            ));
+            sift_pg_w5a_part_read_ranges(p.rel, s.part, ranges.as_ptr(), n as i32, hdrs)?;
             #[cfg(feature = "testing")]
             {
                 let pid = sift_pg_base::pg::externs::MyProcPid;
@@ -296,7 +282,7 @@ unsafe fn read_headers(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot, g: u32, 
             *parts_field::<i32>(p_ptr, OFF_PARTS_BATCH_SLOT) = s_ptr.offset_from(p.s) as i32;
             *parts_field::<u32>(p_ptr, OFF_PARTS_BATCH_G0) = g;
             *parts_field::<u32>(p_ptr, OFF_PARTS_BATCH_G1) = g + n;
-            SiftStatus::Ok
+            Ok(())
         });
     }
 }

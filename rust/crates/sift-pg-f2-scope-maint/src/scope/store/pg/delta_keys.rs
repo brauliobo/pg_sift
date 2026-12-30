@@ -1,6 +1,5 @@
 use crate::scope::store::abi::CExtVec;
 use crate::scope::store::cfg::structs::{CF2Store, CRowBuf};
-use crate::scope::store::pg::host_try_copy;
 use crate::scope::store::pg::part_manifest::*;
 use crate::scope::store::slot_abi::CChainStamp;
 use crate::scope::store::structs::CScopeParts;
@@ -537,17 +536,19 @@ pub(crate) unsafe fn sift_pg_fuse_par_merge_worker<J>(
     mem_budget: u64,
     pk_io: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut mem: crate::scope::store::abi::CMemTracker =
             sift_pg_base::zero::FromZeros::new_zeroed();
-        crate::try_status!(crate::scope::store::pg::access::sift_f2s_pg_mem_init_sub(
-            (&raw mut mem).cast(),
-            c"scope_fused_par_merge".as_ptr().cast_mut().cast(),
-            scx,
-            mem_budget,
-            err,
-        ));
-        let st2 = host_try_copy(err, || {
+        sift_pg_base::guard::call_host(|err| {
+            crate::scope::store::pg::access::sift_f2s_pg_mem_init_sub(
+                (&raw mut mem).cast(),
+                c"scope_fused_par_merge".as_ptr().cast_mut().cast(),
+                scx,
+                mem_budget,
+                err,
+            )
+        })?;
+        let res = crate::scope::store::pg::pg_try_copy(|| {
             crate::f2::cube::api_build::sift_scope_par_merge_worker(
                 job.cast(),
                 plan.cast(),
@@ -557,13 +558,15 @@ pub(crate) unsafe fn sift_pg_fuse_par_merge_worker<J>(
             );
         });
         let mut ma_u1: u64 = 0;
+        let mut ign = sift_abi::SiftErrBuf::default();
         let _ = crate::scope::store::pg::access::sift_f2s_pg_mem_used_fuse_par_merge_worker(
             (&raw mut mem).cast(),
             &raw mut ma_u1,
-            err,
+            &mut ign,
         );
         *pk_io = (*pk_io).max(ma_u1);
-        let _ = crate::scope::store::pg::access::sift_f2s_pg_mem_end((&raw mut mem).cast(), err);
-        st2
-    })
+        let _ =
+            crate::scope::store::pg::access::sift_f2s_pg_mem_end((&raw mut mem).cast(), &mut ign);
+        res
+    }
 }

@@ -284,21 +284,11 @@ unsafe fn replacements_inner(
                 count_replaced_partitions(1);
                 read[k as usize] = true;
             }
-            let mut cd_cx: *mut HostMemCtx = ptr::null_mut();
-            crate::call_host_ptr(|eb| {
-                match super::slot_abi::ensure_parts_cx(
-                    p_ptr,
-                    OFF_PARTS_CD_CX,
-                    c"sift scope column delta",
-                    &mut *eb,
-                ) {
-                    Ok(c) => {
-                        cd_cx = c;
-                        SiftStatus::Ok
-                    }
-                    Err(st) => st,
-                }
-            })?;
+            let cd_cx = super::slot_abi::ensure_parts_cx(
+                p_ptr,
+                OFF_PARTS_CD_CX,
+                c"sift scope column delta",
+            )?;
             let _mcxt_old = sift_pg_base::pg::PgMcxtGuard::switch(cd_cx);
             Phase::ReplacePart.visit();
             let sc = &*p.sc.cast::<CScopeCfgFull>();
@@ -402,16 +392,7 @@ unsafe fn replacements_inner(
                             continue;
                         }
                         let gd = &*super::slot_meta_rt::sift_f2s_slot_gdesc(p_ptr, s_ptr, g);
-                        let mut gcx: *mut HostMemCtx = ptr::null_mut();
-                        crate::call_host_ptr(|eb| {
-                            match super::slot_abi::reset_parts_gcx(p_ptr, &mut *eb) {
-                                Ok(c) => {
-                                    gcx = c;
-                                    SiftStatus::Ok
-                                }
-                                Err(st) => st,
-                            }
-                        })?;
+                        let gcx = super::slot_abi::reset_parts_gcx(p_ptr)?;
                         let _mcxt_g_old = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                         if usize::from(gd.nrows) > sift_abi::format::SIFT_GRANULE_ROWS {
                             let msg = std::ffi::CString::new(format!(

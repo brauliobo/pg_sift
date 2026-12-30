@@ -35,12 +35,12 @@ use crate::f2::cube::part_contrib_codec::{
     sift_rs_f2a_pcontrib_single_part_id,
 };
 use crate::f2::cube::pool::sift_rs_f2a_scpool_borrow;
-use crate::f2::cube::{palloc, pfree, set_err};
+use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftStatus};
 use sift_f2_cube::pcontrib_order::{PcontribOrderState, PcontribPushAction};
 pub(crate) mod flush;
 pub(crate) mod fold;
@@ -429,19 +429,18 @@ unsafe fn append_contribution(
     key_ord: u32,
     part_id: u64,
     len: u32,
-    err: *mut SiftErrBuf,
-    append: impl FnOnce(*mut crate::cube::abi::SiftScopePoolC, u64) -> SiftStatus,
-) -> SiftStatus {
+    append: impl FnOnce(*mut crate::cube::abi::SiftScopePoolC, u64) -> Result<(), sift_host::SiftError>,
+) -> Result<(), sift_host::SiftError> {
     if len == 0 || part_id == 0 {
-        return SiftStatus::Ok;
+        return Ok(());
     }
     unsafe {
         let wr = &mut *w;
         let (raw, _, _, _) = flush::pcw_pools_fields(wr.p);
         let pool = raw.cast();
         let off = sift_f2a_scpool_len(pool);
-        crate::try_status!(append(pool, u64::from(len)));
-        crate::status_of(err, pcw_push_entry(wr, key_ord, part_id, off, len))
+        append(pool, u64::from(len))?;
+        pcw_push_entry(wr, key_ord, part_id, off, len)
     }
 }
 pub unsafe fn sift_rs_f2a_pcw_add_bytes(
@@ -451,11 +450,11 @@ pub unsafe fn sift_rs_f2a_pcw_add_bytes(
     bytes: *const c_char,
     len: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        append_contribution(w, key_ord, part_id, len, err, |pool, len| {
-            crate::status_of(err, sift_f2a_scpool_append(pool, bytes.cast(), len))
+    unsafe {
+        append_contribution(w, key_ord, part_id, len, |pool, len| {
+            sift_f2a_scpool_append(pool, bytes.cast(), len)
         })
-    })
+    }
 }
 pub unsafe fn sift_rs_f2a_pcw_copy_section(
     w: *mut SiftPartContribWriterC,
@@ -465,23 +464,17 @@ pub unsafe fn sift_rs_f2a_pcw_copy_section(
     off: u64,
     len: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        append_contribution(w, key_ord, part_id, len, err, |pool, len| {
+    unsafe {
+        append_contribution(w, key_ord, part_id, len, |pool, len| {
             let mut borrowed = false;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scpool_borrow(pool, sec, off, len, &mut borrowed)
-            ));
+            sift_rs_f2a_scpool_borrow(pool, sec, off, len, &mut borrowed)?;
             if borrowed {
-                SiftStatus::Ok
+                Ok(())
             } else {
-                crate::status_of(
-                    err,
-                    sift_f2a_scpool_append_section(pool, sec.cast(), off, len),
-                )
+                sift_f2a_scpool_append_section(pool, sec.cast(), off, len)
             }
         })
-    })
+    }
 }
 unsafe fn pcontrib_cursor_key_at(
     cur: &SiftPcontribCursorC,

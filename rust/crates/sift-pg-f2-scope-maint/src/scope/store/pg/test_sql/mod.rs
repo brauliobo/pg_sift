@@ -123,20 +123,7 @@ pub(super) unsafe fn sql_output<T: Copy + Default>(
     output
 }
 pub(super) unsafe fn sql_try<T: Copy>(rel: *mut HostRel, f: impl FnOnce() -> T) -> T {
-    let mut output: Option<T> = None;
-    unsafe {
-        pg_rs_call(rel, |eb| match sift_pg_base::pg::pg_try_call(f) {
-            Ok(v) => {
-                output = Some(v);
-                SiftStatus::Ok
-            }
-            Err(e) => crate::status_of(eb, Err(e)),
-        });
-    }
-    match output {
-        Some(v) => v,
-        None => unreachable!(),
-    }
+    unsafe { crate::pg_result_val(rel, || sift_pg_base::pg::pg_try_call(f)) }
 }
 pub(super) unsafe fn open_column_index(
     fcinfo: *mut sift_abi::HostCallInfo,

@@ -22,7 +22,6 @@ use crate::f2::cube::{palloc, pfree};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 pub mod plan;
 pub(crate) use plan::{sift_psub_free, sift_rs_f2a_psub_finish};
 pub use plan::{
@@ -88,8 +87,7 @@ unsafe fn estimate_part_local(
     retired: &[SiftScopeGranRangeC],
     part_live_out: &mut u64,
     ncold_out: &mut u32,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (l1_first, n) = ((*p.old).l1_first, (*p.old).l1_count);
         if !is_part_aligned(old) || n == 0 {
@@ -98,13 +96,9 @@ unsafe fn estimate_part_local(
         let mut node_pids = vec![0u64; n as usize];
         let mut dparts: Vec<u64> = Vec::new();
         for i in 0..n {
-            let nd = crate::f2::cube::scope_node_at_val(old, l1_first + i)
-                .map_err(|e| crate::status_of(err, Err(e)))?;
+            let nd = crate::f2::cube::scope_node_at_val(old, l1_first + i)?;
             let mut pid = 0u64;
-            crate::check_status(crate::status_of(
-                err,
-                sift_f2a_scope_node_part_id(old, &nd, &mut pid),
-            ))?;
+            sift_f2a_scope_node_part_id(old, &nd, &mut pid)?;
             if pid == 0 {
                 return Ok(false);
             }
@@ -127,18 +121,13 @@ unsafe fn estimate_part_local(
                 ncold += 1;
                 continue;
             }
-            let nd = crate::f2::cube::scope_node_at_val(old, l1_first + i)
-                .map_err(|e| crate::status_of(err, Err(e)))?;
+            let nd = crate::f2::cube::scope_node_at_val(old, l1_first + i)?;
             if retired.is_empty() {
                 part_live += u64::from(nd.nrefs);
             } else {
                 let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
                 let mut nr = 0u32;
-                let st = crate::status_of(
-                    err,
-                    sift_rs_f2a_scope_node_refs(old, &nd, refs.as_mut_ptr(), &mut nr),
-                );
-                st.into_result()?;
+                sift_rs_f2a_scope_node_refs(old, &nd, refs.as_mut_ptr(), &mut nr)?;
                 for &gref in refs.iter().take(nd.nrefs as usize) {
                     if !gran_in_ranges(retired, gref.global_granule_idx) {
                         part_live += 1;
@@ -165,7 +154,7 @@ unsafe fn plan_meas_only_repair(
     exact_live: u64,
     after_part_grans: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let pr = &mut *p;
         let n = (*pr.old).l1_count as usize;
         let saved_node = sift_pg_base::guard::opt_slice(pr.dirty_node, n).to_vec();
@@ -181,65 +170,48 @@ unsafe fn plan_meas_only_repair(
         };
         let mut part_live = 0u64;
         let mut ncold = 0u32;
-        let part_ok = match estimate_part_local(old, pr, ret_slice, &mut part_live, &mut ncold, err)
-        {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let part_ok = estimate_part_local(old, pr, ret_slice, &mut part_live, &mut ncold)?;
         let part_feasible = part_ok && (ncold > 0 || nretired > 0);
         let part_cost = if part_feasible { part_live } else { u64::MAX };
         let sub_cost = exact_grans + exact_live;
-        let mut try_repair = |force_part: Option<bool>| -> Result<bool, SiftStatus> {
+        let mut try_repair = |force_part: Option<bool>| -> Result<bool, sift_host::SiftError> {
             let mut ok = false;
-            crate::check_status(match force_part {
-                Some(force) => crate::status_of(
-                    err,
-                    sift_f2a_plan_drops_part_local(old, spec, &mut *p, force, &mut ok),
-                ),
-                None => crate::status_of(
-                    err,
-                    sift_rs_f2a_scope_subtract_key(
-                        old,
-                        spec,
-                        pm,
-                        dirty,
-                        src,
-                        retired,
-                        nretired,
-                        p,
-                        sub_granules,
-                        &mut ok,
-                    ),
-                ),
-            })?;
+            match force_part {
+                Some(force) => sift_f2a_plan_drops_part_local(old, spec, &mut *p, force, &mut ok)?,
+                None => sift_rs_f2a_scope_subtract_key(
+                    old,
+                    spec,
+                    pm,
+                    dirty,
+                    src,
+                    retired,
+                    nretired,
+                    p,
+                    sub_granules,
+                    &mut ok,
+                )?,
+            }
             if !ok {
                 restore_dirty_masks(pr, &saved_node, saved_refs.as_deref());
             } else {
-                *after_part_grans =
-                    count_dirty_granules(old, pr).map_err(|e| crate::status_of(err, Err(e)))?;
+                *after_part_grans = count_dirty_granules(old, pr)?;
             }
             Ok(ok)
         };
-        let mut solved = false;
-        let res: Result<(), SiftStatus> = (|| {
-            if part_cost <= sub_cost {
-                solved = try_repair(Some(nretired > 0))?;
-                if !solved {
-                    solved = try_repair(None)?;
-                }
-                if !solved && nretired == 0 {
-                    solved = try_repair(Some(true))?;
-                }
-            } else {
+        let mut solved;
+        if part_cost <= sub_cost {
+            solved = try_repair(Some(nretired > 0))?;
+            if !solved {
                 solved = try_repair(None)?;
-                if !solved {
-                    solved = try_repair(Some(true))?;
-                }
             }
-            Ok(())
-        })();
-        if let Err(st) = res {
-            return st;
+            if !solved && nretired == 0 {
+                solved = try_repair(Some(true))?;
+            }
+        } else {
+            solved = try_repair(None)?;
+            if !solved {
+                solved = try_repair(Some(true))?;
+            }
         }
         if !solved {
             for i in 0..n {
@@ -249,8 +221,8 @@ unsafe fn plan_meas_only_repair(
                 }
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_rs_f2a_plan_key_repair(
     old: *const SiftScopeMetaC,

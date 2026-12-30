@@ -9,7 +9,6 @@ use crate::f2::cube::{palloc, palloc_huge, pfree};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::pairmap::{CsrPairMapView, PairLike, build_csr, sort_dedup_keys};
 pub(crate) mod diff;
 pub(crate) use diff::{
@@ -60,40 +59,31 @@ pub(super) fn csr_view<'a>(pm: &'a SiftScopePairMapC) -> CsrPairMapView<'a> {
 pub(super) unsafe fn spm_iter_next_key(
     pmr: &SiftScopePairMapC,
     it: &mut SiftScopeOwnersC,
-    err: &mut SiftErrBuf,
-) -> Result<Option<i64>, SiftStatus> {
+) -> Result<Option<i64>, sift_host::SiftError> {
     let (mut ord, mut more) = (0u32, false);
     unsafe {
-        crate::check_status(crate::status_of(
-            err,
-            diff::spm_next_res(it, &mut ord, &mut more),
-        ))?;
+        diff::spm_next_res(it, &mut ord, &mut more)?;
         if !more {
             return Ok(None);
         }
         let mut kv = 0i64;
-        crate::check_status(crate::status_of(err, spm_key_of_res(pmr, ord, &mut kv)))?;
+        spm_key_of_res(pmr, ord, &mut kv)?;
         Ok(Some(kv))
     }
 }
 pub(crate) unsafe fn for_each_owner_key(
     pm: *const SiftScopePairMapC,
     member: i64,
-    err: *mut SiftErrBuf,
-    mut on_key: impl FnMut(i64) -> SiftStatus,
-) -> SiftStatus {
+    mut on_key: impl FnMut(i64) -> Result<(), sift_host::SiftError>,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut it = crate::f2::cube::empty_owners();
-        crate::try_status!(crate::status_of(err, spm_owners_res(pm, member, &mut it)));
+        spm_owners_res(pm, member, &mut it)?;
         let pmr = &*pm;
-        loop {
-            let kv = match spm_iter_next_key(pmr, &mut it, &mut *err) {
-                Ok(Some(k)) => k,
-                Ok(None) => return SiftStatus::Ok,
-                Err(st) => return st,
-            };
-            crate::try_status!(on_key(kv));
+        while let Some(kv) = spm_iter_next_key(pmr, &mut it)? {
+            on_key(kv)?;
         }
+        Ok(())
     }
 }
 pub(super) struct ProbeMeta {

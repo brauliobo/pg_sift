@@ -13,9 +13,7 @@ pub unsafe fn sift_rs_f2a_route_ordinal(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let v = &*(arg);
-        let k = crate::call_host_val(|err| {
-            get_u32(v.s, pos * 4, 0).map_err(|e| crate::status_of(err, Err(e)))
-        })?;
+        let k = get_u32(v.s, pos * 4, 0)?;
         if k >= v.h.nhome_keys {
             return Err(crate::err_of(
                 SiftStatus::ErrInvariant,

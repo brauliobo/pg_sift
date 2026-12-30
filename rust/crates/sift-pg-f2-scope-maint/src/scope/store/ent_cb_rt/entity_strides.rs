@@ -43,36 +43,23 @@ unsafe extern "C" fn ent_strides(arg: *mut c_void, gidx: u32, out: *mut *const C
         let (mut tc0, mut tc1, mut time_col) = (0i32, 0i32, 0i32);
         sift_pg_w5a_store_time_cols(p.store.cast(), &mut tc0, &mut tc1, &mut time_col);
         let (mut st, mut n) = (ptr::null_mut::<CTimeStride>(), 0i32);
-        pg_rs_call(p.rel, |eb| {
-            let cx = match ensure_parts_cx(p_ptr, OFF_PARTS_SCX, c"sift scope strides", eb) {
-                Ok(c) => c,
-                Err(st) => return st,
-            };
-            crate::try_status!(sift_host_pg_mcxt_reset(cx, eb));
+        crate::pg_result(p.rel, || -> Result<(), sift_host::SiftError> {
+            let cx = ensure_parts_cx(p_ptr, OFF_PARTS_SCX, c"sift scope strides")?;
+            sift_pg_base::guard::call_host(|eb| sift_host_pg_mcxt_reset(cx, eb))?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-            let status = (|| -> SiftStatus {
+            let res: Result<(), sift_host::SiftError> = (|| {
                 if time_col == sc.time_leaf + 1 {
                     let part = slot_part_open(p_ptr, s);
-                    crate::try_status!(crate::status_of(
-                        eb,
-                        sift_pg_w5a_part_read_tstride(p.rel, part, g, &mut st, &mut n)
-                    ));
+                    sift_pg_w5a_part_read_tstride(p.rel, part, g, &mut st, &mut n)?;
                 }
                 if st.is_null() {
                     let r = &*stride_rows(p_ptr, s, g);
-                    st = crate::f2::scope::store::common::host_alloc_cur(
+                    st = crate::f2::scope::store::common::host_palloc(
                         SIFT_GRANULE_STRIDES * size_of::<CTimeStride>(),
                         false,
-                        eb,
-                    )
+                    )?
                     .cast();
-                    if st.is_null() {
-                        return SiftStatus::ErrOom;
-                    }
-                    crate::status_of(
-                        eb,
-                        sift_pg_w5a_tstride_build(r.time, r.time_null, r.n, st, &mut n),
-                    )
+                    sift_pg_w5a_tstride_build(r.time, r.time_null, r.n, st, &mut n)
                 } else {
                     if sc.time_unit != 1 {
                         sift_rs_f2b_scale_tstrides_inplace(
@@ -84,11 +71,11 @@ unsafe extern "C" fn ent_strides(arg: *mut c_void, gidx: u32, out: *mut *const C
                             sc.time_unit,
                         );
                     }
-                    SiftStatus::Ok
+                    Ok(())
                 }
             })();
             drop(_mcxt);
-            status
+            res
         });
         *out = st;
         n.max(0) as u32
@@ -181,27 +168,34 @@ unsafe extern "C" fn ent_dead_rows(
             let p_cx = sift_pg_mcxt_of(p_ptr);
             let last = &*p.s.add((p.n - 1) as usize);
             let tot = (last.base + last.ng) as usize;
-            pg_rs_call(p.rel, |eb| {
-                crate::try_status!(sift_pg_mcxt_create(
-                    p_cx,
-                    c"sift scope dead rows".as_ptr(),
-                    false,
-                    dcx_slot.cast(),
-                    eb,
-                ));
-                let arr = sift_host_alloc(
-                    (*dcx_slot).cast(),
-                    ptr::null_mut(),
-                    tot.max(1) * size_of::<*mut CScopeRowsFull>(),
-                    0,
-                    true,
-                    eb,
-                );
-                if arr.is_null() {
-                    return SiftStatus::ErrOom;
-                }
+            crate::pg_result(p.rel, || -> Result<(), sift_host::SiftError> {
+                sift_pg_base::guard::call_host(|eb| {
+                    sift_pg_mcxt_create(
+                        p_cx,
+                        c"sift scope dead rows".as_ptr(),
+                        false,
+                        dcx_slot.cast(),
+                        eb,
+                    )
+                })?;
+                let mut arr = ptr::null_mut();
+                sift_pg_base::guard::call_host(|eb| {
+                    arr = sift_host_alloc(
+                        (*dcx_slot).cast(),
+                        ptr::null_mut(),
+                        tot.max(1) * size_of::<*mut CScopeRowsFull>(),
+                        0,
+                        true,
+                        eb,
+                    );
+                    if arr.is_null() {
+                        SiftStatus::ErrOom
+                    } else {
+                        SiftStatus::Ok
+                    }
+                })?;
                 *dr_slot = arr.cast();
-                SiftStatus::Ok
+                Ok(())
             });
         }
         let entry = (*dr_slot).add(gidx as usize);
@@ -211,14 +205,7 @@ unsafe extern "C" fn ent_dead_rows(
             let mut ords = ptr::null();
             let nd = sift_f2s_granule_gone(p_ptr, s, g, &mut ords);
             let few = nd * 8 < u32::from((*sift_f2s_slot_gdesc(p_ptr, s, g)).nrows);
-            let mut gcx: *mut sift_abi::HostMemCtx = ptr::null_mut();
-            pg_rs_call(p.rel, |eb| {
-                gcx = match reset_parts_gcx(p_ptr, eb) {
-                    Ok(c) => c,
-                    Err(st) => return st,
-                };
-                SiftStatus::Ok
-            });
+            let gcx = crate::pg_result_val(p.rel, || reset_parts_gcx(p_ptr));
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
             let mut all: CScopeRowsFull = FromZeros::new_zeroed();
             all.want_filter = p.meta_excl_covered;

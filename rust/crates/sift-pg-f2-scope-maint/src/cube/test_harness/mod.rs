@@ -6,7 +6,7 @@ use super::abi::{
     SiftScopeMonthMapHeaderC, SiftScopePairMapC, SiftScopeRollupDefC, SiftScopeRowsC,
     SiftScopeShapeC, SiftScopeWriteC,
 };
-use super::{empty_section, empty_write, palloc, pfree, set_err, stringinfo_new};
+use super::{empty_section, empty_write, palloc, pfree, stringinfo_new};
 use core::ffi::{c_char, c_void};
 use core::fmt::Write as _;
 use core::ptr;
@@ -173,7 +173,6 @@ unsafe extern "C" fn jump_write(arg: *mut c_void, bytes: *const c_void, n: u64) 
 }
 fn scenario_ceilings(t: &mut TCheck) {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let mut lens = [u32::MAX, 8u32];
         let mut strs = [c"a".as_ptr().cast_mut(), c"b".as_ptr().cast_mut()];
         let d = SiftScopeDictC {
@@ -184,23 +183,23 @@ fn scenario_ceilings(t: &mut TCheck) {
             ..Default::default()
         };
         let mut tmp_si = stringinfo_new(64);
-        let st_dict = crate::status_of(
-            &mut eb,
-            super::emit::sift_rs_f2a_sdict_write(&d, &mut tmp_si),
-        );
+        let st_dict = super::emit::sift_rs_f2a_sdict_write(&d, &mut tmp_si);
         pfree(tmp_si.data);
-        t.chk(st_dict == SiftStatus::ErrLimit, "sdict overflow guard");
-        let mut shift_out = 0u32;
-        let st_shift = crate::status_of(
-            &mut eb,
-            super::emit::sift_rs_f2a_scope_shift_u32(
-                u32::MAX - 4,
-                16,
-                c"test level-1".as_ptr(),
-                &mut shift_out,
-            ),
+        t.chk(
+            st_dict.as_ref().err().map(|e| e.status()) == Some(SiftStatus::ErrLimit),
+            "sdict overflow guard",
         );
-        t.chk(st_shift == SiftStatus::ErrLimit, "shift_u32 overflow guard");
+        let mut shift_out = 0u32;
+        let st_shift = super::emit::sift_rs_f2a_scope_shift_u32(
+            u32::MAX - 4,
+            16,
+            c"test level-1".as_ptr(),
+            &mut shift_out,
+        );
+        t.chk(
+            st_shift.as_ref().err().map(|e| e.status()) == Some(SiftStatus::ErrLimit),
+            "shift_u32 overflow guard",
+        );
         let mut sd = SiftScopeDictC::default();
         super::sdict::sift_sdict_init(&mut sd, ptr::null_mut());
         super::sdict::sift_sdict_intern(&mut sd, c"alpha".as_ptr(), 5);
@@ -210,30 +209,21 @@ fn scenario_ceilings(t: &mut TCheck) {
         w.append = (vec_write as *const u8).cast();
         w.arg = (&raw mut sec_bytes).cast();
         let mut wide = true;
-        let st_ws = crate::status_of(
-            &mut eb,
-            super::emit::sift_rs_f2a_sdict_write_stream(&mut w, &sd, &mut wide),
-        );
-        t.chk(
-            st_ws == SiftStatus::Ok && !wide,
-            "small dict streams as 32-bit",
-        );
+        let st_ws = super::emit::sift_rs_f2a_sdict_write_stream(&mut w, &sd, &mut wide);
+        t.chk(st_ws.is_ok() && !wide, "small dict streams as 32-bit");
         let mut m64: SiftScopeMetaC = FromZeros::new_zeroed();
         m64.dict = empty_section();
         m64.dict.p = sec_bytes.as_ptr().cast();
         m64.dict.len = sec_bytes.len() as u64;
         let (mut got_len, mut owned, mut got_ptr) = (0u32, ptr::null_mut(), ptr::null());
-        let st_dg = crate::status_of(
-            &mut eb,
-            super::sdict::sift_rs_f2a_scope_dict_get(
-                (&raw const m64).cast(),
-                1,
-                &mut got_len,
-                &mut owned,
-                &mut got_ptr,
-            ),
+        let st_dg = super::sdict::sift_rs_f2a_scope_dict_get(
+            (&raw const m64).cast(),
+            1,
+            &mut got_len,
+            &mut owned,
+            &mut got_ptr,
         );
-        let beta_ok = st_dg == SiftStatus::Ok
+        let beta_ok = st_dg.is_ok()
             && !got_ptr.is_null()
             && got_len == 4
             && sift_pg_base::guard::opt_slice(got_ptr.cast::<u8>(), 4) == b"beta";
@@ -289,18 +279,15 @@ fn scenario_ceilings(t: &mut TCheck) {
         };
         out_w.append = (jump_write as *const u8).cast();
         out_w.arg = (&raw mut js).cast();
-        let st_em = crate::status_of(
-            &mut eb,
-            super::emit::object_out::sift_rs_f2a_emit_object(
-                ptr::null_mut(),
-                &mut out_w,
-                &mut em,
-                recs.as_mut_ptr(),
-                2,
-            ),
+        let st_em = super::emit::object_out::sift_rs_f2a_emit_object(
+            ptr::null_mut(),
+            &mut out_w,
+            &mut em,
+            recs.as_mut_ptr(),
+            2,
         );
         t.chk(
-            st_em == SiftStatus::Ok
+            st_em.is_ok()
                 && js.jumped
                 && recs[1].root.monthmap_off == 8
                 && (recs[1].root.reserved1[1] as u32) == 1,
@@ -366,15 +353,10 @@ fn scenario_ceilings(t: &mut TCheck) {
         pm.offsets = offs.as_mut_ptr();
         pm.scope_keys = keys.as_mut_ptr();
         let (mut lo, mut hi, mut found) = (0u64, 0u64, false);
-        let st_f = crate::status_of(
-            &mut eb,
-            super::pairmap::diff::sift_rs_f2a_spm_find(&mut pm, 10, &mut lo, &mut hi, &mut found),
-        );
+        let st_f =
+            super::pairmap::diff::sift_rs_f2a_spm_find(&mut pm, 10, &mut lo, &mut hi, &mut found);
         t.chk(
-            st_f == SiftStatus::Ok
-                && found
-                && lo == u64::from(u32::MAX) + 5
-                && hi == u64::from(u32::MAX) + 7,
+            st_f.is_ok() && found && lo == u64::from(u32::MAX) + 5 && hi == u64::from(u32::MAX) + 7,
             "pairmap u64 offsets past u32::MAX",
         );
         t.outl("ceilings overflow_guards=1 off64=1 dict_stream=1 pairmap_u64=1");
@@ -656,30 +638,21 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
             t.chk(same_l0, "cube merge leaf0 count");
             let mut si = stringinfo_new(256);
             let (st_w, st_r, ok_r) = {
-                let sw = crate::status_of(
-                    &mut eb,
-                    super::cubewire::sift_rs_f2a_scube_write((&raw mut si).cast(), &ab),
-                );
+                let sw = super::cubewire::sift_rs_f2a_scube_write((&raw mut si).cast(), &ab);
                 let mut ok = false;
-                let sr = crate::status_of(
-                    &mut eb,
-                    super::cubewire::dump::sift_rs_f2a_scube_read_bytes(
-                        si.data.cast_const(),
-                        si.len as u32,
-                        &mut back,
-                        rich,
-                        false,
-                        &mut ok,
-                    ),
+                let sr = super::cubewire::dump::sift_rs_f2a_scube_read_bytes(
+                    si.data.cast_const(),
+                    si.len as u32,
+                    &mut back,
+                    rich,
+                    false,
+                    &mut ok,
                 );
                 pfree(si.data);
                 (sw, sr, ok)
             };
             t.chk(
-                st_w == SiftStatus::Ok
-                    && st_r == SiftStatus::Ok
-                    && ok_r
-                    && back.row_count == ab.row_count,
+                st_w.is_ok() && st_r.is_ok() && ok_r && back.row_count == ab.row_count,
                 "cube wire roundtrip",
             );
             let mut sub_mask = 0u32;
@@ -688,18 +661,15 @@ fn scenario_cube(t: &mut TCheck, rich: bool) {
             need.meas_mask = SiftMeasMaskC { w: [3, 0] };
             need.dim_mask = 3;
             need.dset_mask = if rich { 1 } else { 0 };
-            let st_sub = crate::status_of(
-                &mut eb,
-                super::cube::sub_month::sift_rs_f2a_scube_sub_tracked(
-                    &mut ab,
-                    &b,
-                    need,
-                    &mut loss,
-                    &mut sub_mask,
-                ),
+            let st_sub = super::cube::sub_month::sift_rs_f2a_scube_sub_tracked(
+                &mut ab,
+                &b,
+                need,
+                &mut loss,
+                &mut sub_mask,
             );
             t.chk(
-                st_sub == SiftStatus::Ok && ab.row_count == n1 as u64,
+                st_sub.is_ok() && ab.row_count == n1 as u64,
                 "cube subtract nrows",
             );
             if rich && ((sub_mask & SIFT_SUB_DSETS) != 0 || loss.dsets != 0) {
@@ -725,51 +695,55 @@ pub unsafe extern "C" fn sift_rs_f2a_test_scope_summary(
     out_len: *mut u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let Some(scenario) = sift_pg_base::guard::opt_cstr(name) else {
-            return set_err(err, SiftStatus::ErrInvalidParam, "invalid scenario UTF-8");
-        };
-        let mut t = TCheck::new(seed);
-        let matched = match scenario {
-            "ceilings" => {
-                scenario_ceilings(&mut t);
-                true
+    sift_pg_base::ffi_guard!(err, {
+        unsafe {
+            let Some(scenario) = sift_pg_base::guard::opt_cstr(name) else {
+                return Err(crate::err_of(
+                    SiftStatus::ErrInvalidParam,
+                    "invalid scenario UTF-8",
+                ));
+            };
+            let mut t = TCheck::new(seed);
+            let matched = match scenario {
+                "ceilings" => {
+                    scenario_ceilings(&mut t);
+                    true
+                }
+                "probed" => {
+                    scenario_probed(&mut t);
+                    true
+                }
+                "cube" => {
+                    scenario_cube(&mut t, false);
+                    true
+                }
+                "cubewire" => {
+                    scenario_cube(&mut t, true);
+                    true
+                }
+                "lookup" | "spill" | "evict" | "spans" | "delta" | "merge" | "refresh"
+                | "compact_em" | "stream_merge" => {
+                    world::run_world_scenario(scenario, &mut t);
+                    true
+                }
+                _ => false,
+            };
+            if !matched {
+                return Err(crate::err_of(
+                    SiftStatus::ErrInvalidParam,
+                    &format!("no scope summary scenario named \"{scenario}\""),
+                ));
             }
-            "probed" => {
-                scenario_probed(&mut t);
-                true
+            let _ = write!(t.out, "failures={}", t.failures);
+            let bytes = t.out.as_bytes();
+            let dst = palloc(bytes.len() + 1, false);
+            if dst.is_null() {
+                return Err(crate::err_of(SiftStatus::ErrOom, "palloc failed"));
             }
-            "cube" => {
-                scenario_cube(&mut t, false);
-                true
-            }
-            "cubewire" => {
-                scenario_cube(&mut t, true);
-                true
-            }
-            "lookup" | "spill" | "evict" | "spans" | "delta" | "merge" | "refresh"
-            | "compact_em" | "stream_merge" => {
-                world::run_world_scenario(scenario, &mut t);
-                true
-            }
-            _ => false,
-        };
-        if !matched {
-            return set_err(
-                err,
-                SiftStatus::ErrInvalidParam,
-                &format!("no scope summary scenario named \"{scenario}\""),
-            );
+            sift_pg_base::guard::write_cstr(dst, bytes.as_ref());
+            *out_ptr = dst.cast();
+            *out_len = bytes.len() as u32;
+            Ok(())
         }
-        let _ = write!(t.out, "failures={}", t.failures);
-        let bytes = t.out.as_bytes();
-        let dst = palloc(bytes.len() + 1, false);
-        if dst.is_null() {
-            return set_err(err, SiftStatus::ErrOom, "palloc failed");
-        }
-        sift_pg_base::guard::write_cstr(dst, bytes.as_ref());
-        *out_ptr = dst.cast();
-        *out_len = bytes.len() as u32;
-        SiftStatus::Ok
-    }
+    })
 }

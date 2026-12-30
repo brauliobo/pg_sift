@@ -87,8 +87,7 @@ pub type LhV3FindPartFn = unsafe fn(
     found_out: *mut bool,
     pidx_out: *mut u64,
     pdir_out: *mut CScopePartitionV3,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+) -> Result<(), SiftError>;
 pub type LhV3RemapFn = unsafe fn(
     *const crate::cube::abi::SiftScopeMetaC,
     *const CSiftF2PartDiff,
@@ -100,8 +99,7 @@ pub type LhV3RemapFn = unsafe fn(
     u64,
     *mut bool,
     *mut CSiftHandoffRemap,
-    *mut SiftErrBuf,
-) -> SiftStatus;
+) -> Result<(), SiftError>;
 pub type LhV3CrcFn = unsafe fn(buf: *const u8, len: u64) -> u32;
 unsafe fn build_event_inputs(
     log: &CSiftLineageLog,
@@ -240,10 +238,8 @@ impl V3HandoffHost for PgV3Host {
     fn find_part_dir(&mut self, part_id: u64) -> Result<Option<(u64, V3PartDirEntry)>, SiftError> {
         let mut found = false;
         let mut pidx = 0u64;
-        let pdir =
-            sift_pg_base::guard::host_out(CScopePartitionV3::default(), |output, eb| unsafe {
-                (self.find_part_cb)(self.old, part_id, &mut found, &mut pidx, output, eb)
-            })?;
+        let mut pdir = CScopePartitionV3::default();
+        unsafe { (self.find_part_cb)(self.old, part_id, &mut found, &mut pidx, &mut pdir)? };
         if !found {
             return Ok(None);
         }
@@ -326,21 +322,18 @@ impl V3HandoffHost for PgV3Host {
                 emit_runs: ptr::null_mut(),
                 emit_cnts: ptr::null_mut(),
             };
-            sift_pg_base::guard::call_host(|__err| {
-                (self.remap_cb)(
-                    self.old,
-                    self.diff,
-                    self.log,
-                    c_aff.as_mut_ptr(),
-                    c_aff.len() as u32,
-                    c_runs.len() as u32,
-                    c_runs.as_mut_ptr(),
-                    self.read_bloom,
-                    &mut ok,
-                    &mut rm,
-                    __err,
-                )
-            })?;
+            (self.remap_cb)(
+                self.old,
+                self.diff,
+                self.log,
+                c_aff.as_mut_ptr(),
+                c_aff.len() as u32,
+                c_runs.len() as u32,
+                c_runs.as_mut_ptr(),
+                self.read_bloom,
+                &mut ok,
+                &mut rm,
+            )?;
             if !ok {
                 return Ok(None);
             }

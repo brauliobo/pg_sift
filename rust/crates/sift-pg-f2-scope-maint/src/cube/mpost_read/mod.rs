@@ -21,7 +21,6 @@ use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) mod lookup;
 pub(crate) mod merge;
 use crate::f2::cube::common::SIFT_SCOPE_POOL_INLINE;
@@ -213,16 +212,14 @@ pub(super) unsafe fn mpost_with_block_view<R>(
     s: &SiftScopeSectionC,
     h: &SiftMemberPostHdrC,
     blk: &SiftMemberPostBlockC,
-    err: *mut SiftErrBuf,
-    run: impl FnOnce(*const c_char) -> Result<R, SiftStatus>,
-) -> Result<R, SiftStatus> {
+    run: impl FnOnce(*const c_char) -> Result<R, sift_host::SiftError>,
+) -> Result<R, sift_host::SiftError> {
     unsafe {
         let (owned, raw) = crate::f2::cube::bytes_view(
             ptr::from_ref(s),
             h.data_off + blk.data_off,
             u64::from(blk.data_len),
-        )
-        .map_err(|e| crate::status_of(err, Err(e)))?;
+        )?;
         let res = run(raw);
         pfree(owned);
         res
@@ -235,8 +232,7 @@ unsafe fn mpost_validate_block(
     p: &SiftMemberPostPartC,
     blk: &SiftMemberPostBlockC,
     last_member_out: Option<&mut i64>,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     if blk.flags != 0
         || blk.nmembers == 0
         || u32::from(blk.nmembers) > SIFT_MPOST_BLOCK
@@ -248,7 +244,7 @@ unsafe fn mpost_validate_block(
         return Ok(false);
     }
     unsafe {
-        mpost_with_block_view(s, h, blk, err, |raw| {
+        mpost_with_block_view(s, h, blk, |raw| {
             let mut cur = WireCurC::from_raw(raw, blk.data_len as usize);
             let mut cur_mem = blk.first_member;
             let is_v2 = h.version == SIFT_MPOST_V2_VER;
@@ -279,8 +275,7 @@ unsafe fn mpost_validate_part(
     nb: u64,
     data_cap: u64,
     p: &SiftMemberPostPartC,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     if (p.flags & !(SIFT_MPOST_PART_COARSE | SIFT_MPOST_PART_BITMAP)) != 0 || p.pad != 0 {
         return Ok(false);
     }
@@ -302,10 +297,7 @@ unsafe fn mpost_validate_part(
     let mut sum_members = 0u64;
     let mut prev_member = 0i64;
     for bi in 0..p.block_count {
-        let blk = unsafe {
-            mpost_read_block_desc(s, h, u64::from(p.block_first + bi))
-                .map_err(|e| crate::status_of(err, Err(e)))?
-        };
+        let blk = unsafe { mpost_read_block_desc(s, h, u64::from(p.block_first + bi))? };
         if if bi == 0 {
             blk.first_member != p.member_lo
         } else {
@@ -314,7 +306,7 @@ unsafe fn mpost_validate_part(
             return Ok(false);
         }
         let mut last_member = 0i64;
-        if !unsafe { mpost_validate_block(s, h, data_cap, p, &blk, Some(&mut last_member), err)? } {
+        if !unsafe { mpost_validate_block(s, h, data_cap, p, &blk, Some(&mut last_member))? } {
             return Ok(false);
         }
         sum_members += u64::from(blk.nmembers);
@@ -326,7 +318,7 @@ pub unsafe fn sift_rs_f2a_mpost_check(
     s: *const SiftScopeSectionC,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let sr = {
             sift_f2a_phase_visit_mpost_read(1);
             *ok_out = false;
@@ -334,10 +326,8 @@ pub unsafe fn sift_rs_f2a_mpost_check(
         };
         let mut h = SiftMemberPostHdrC::default();
         let mut nb = 0u64;
-        match mpost_read_hdr(sr, &mut h, Some(&mut nb)).map_err(|e| crate::status_of(err, Err(e))) {
-            Ok(true) => {}
-            Ok(false) => return SiftStatus::Ok,
-            Err(st) => return st,
+        if !mpost_read_hdr(sr, &mut h, Some(&mut nb))? {
+            return Ok(());
         }
         let data_cap = if (h.flags & SIFT_MPOST_HDR_RDEP) != 0 {
             sr.len - u64::from(h.reserved) - h.data_off
@@ -345,59 +335,44 @@ pub unsafe fn sift_rs_f2a_mpost_check(
             sr.len - h.data_off
         };
         if (h.flags & SIFT_MPOST_HDR_RDEP) != 0 {
-            let (owned, raw) = match crate::f2::cube::bytes_view(
+            let (owned, raw) = crate::f2::cube::bytes_view(
                 s,
                 sr.len - u64::from(h.reserved),
                 u64::from(h.reserved),
-            )
-            .map_err(|e| crate::status_of(err, Err(e)))
-            {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            )?;
             let valid = sift_f2a_mpost_rdep_validate(raw, u64::from(h.reserved));
             pfree(owned);
             if !valid {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         let psz = size_of::<SiftMemberPostPartC>() as u64;
         let mut prev_pid = 0u64;
         for i in 0..h.nparts {
             let p: SiftMemberPostPartC =
-                match crate::f2::cube::read_pod(s, h.parts_off + u64::from(i) * psz)
-                    .map_err(|e| crate::status_of(err, Err(e)))
-                {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                crate::f2::cube::read_pod(s, h.parts_off + u64::from(i) * psz)?;
             if i > 0 && p.part_id <= prev_pid {
-                return SiftStatus::Ok;
+                return Ok(());
             }
-            match mpost_validate_part(sr, &h, nb, data_cap, &p, err) {
-                Ok(true) => {}
-                Ok(false) => return SiftStatus::Ok,
-                Err(st) => return st,
+            if !mpost_validate_part(sr, &h, nb, data_cap, &p)? {
+                return Ok(());
             }
             prev_pid = p.part_id;
         }
         for i in 0..nb {
-            let b = sift_pg_base::try_status!(
-                value,
-                mpost_read_block_desc(sr, &h, i).map_err(|e| crate::status_of(err, Err(e)))
-            );
+            let b = mpost_read_block_desc(sr, &h, i)?;
             if b.flags != 0
                 || b.nmembers == 0
                 || u32::from(b.nmembers) > SIFT_MPOST_BLOCK
                 || b.data_off > data_cap
                 || u64::from(b.data_len) > data_cap - b.data_off
             {
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         *ok_out = true;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn mpost_lookup_in_part(
     s: &SiftScopeSectionC,
@@ -406,8 +381,7 @@ unsafe fn mpost_lookup_in_part(
     p: &SiftMemberPostPartC,
     member: i64,
     grans: &mut Vec<u32>,
-    err: *mut SiftErrBuf,
-) -> Result<LookupStatus, SiftStatus> {
+) -> Result<LookupStatus, sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_mpost_read(2);
         grans.clear();
@@ -415,15 +389,13 @@ unsafe fn mpost_lookup_in_part(
             return Ok(LookupStatus::Absent);
         }
         let lo = sift_host::sort::try_partition_point_usize_err(0, p.block_count as usize, |mid| {
-            let blk = mpost_read_block_desc(s, h, u64::from(p.block_first + mid as u32))
-                .map_err(|e| crate::status_of(err, Err(e)))?;
-            Ok(blk.first_member <= member)
+            let blk = mpost_read_block_desc(s, h, u64::from(p.block_first + mid as u32))?;
+            Ok::<_, sift_host::SiftError>(blk.first_member <= member)
         })? as u32;
         if lo == 0 {
             return Ok(LookupStatus::Absent);
         }
-        let blk = mpost_read_block_desc(s, h, u64::from(p.block_first + lo - 1))
-            .map_err(|e| crate::status_of(err, Err(e)))?;
+        let blk = mpost_read_block_desc(s, h, u64::from(p.block_first + lo - 1))?;
         if blk.flags != 0
             || blk.nmembers == 0
             || u32::from(blk.nmembers) > SIFT_MPOST_BLOCK
@@ -432,7 +404,7 @@ unsafe fn mpost_lookup_in_part(
         {
             return Ok(LookupStatus::Corrupt);
         }
-        mpost_with_block_view(s, h, &blk, err, |raw| {
+        mpost_with_block_view(s, h, &blk, |raw| {
             let mut cur = WireCurC::from_raw(raw, blk.data_len as usize);
             let mut cur_mem = blk.first_member;
             let is_v2 = h.version == SIFT_MPOST_V2_VER;

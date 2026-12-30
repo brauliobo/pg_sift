@@ -212,128 +212,100 @@ pub(super) unsafe fn build_patched_pcontrib_pool(
     snap: &SiftRefreshJobSnapC,
     pc_pool: *mut SiftScopePoolC,
     out_sec: &mut SiftScopeSectionC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out_sec = crate::f2::cube::empty_section();
         let oldr = &*old;
         fn read_hdr_bounds<H: Default>(
             non_empty: bool,
-            err: *mut SiftErrBuf,
             read: impl FnOnce(&mut H, &mut bool) -> Result<(), sift_host::SiftError>,
             extract: impl FnOnce(&H) -> (u64, u64, u32),
-        ) -> Result<(u64, u64, u32), SiftStatus> {
+        ) -> Result<(u64, u64, u32), sift_host::SiftError> {
             if !non_empty {
                 return Ok((0, 0, 0));
             }
             let (mut hdr, mut ok) = (H::default(), false);
-            let st = crate::status_of(err, read(&mut hdr, &mut ok));
-            if !st.is_ok() {
-                return Err(st);
-            }
+            read(&mut hdr, &mut ok)?;
             let v = if ok { extract(&hdr) } else { (0, 0, 0) };
             Ok(if v.2 > 0 { v } else { (0, 0, 0) })
         }
-        let (old_blob_len, old_dir_off, old_nentries) = match read_hdr_bounds(
+        let (old_blob_len, old_dir_off, old_nentries) = read_hdr_bounds(
             oldr.key_part_route.len > 0,
-            err,
             |h: &mut ScopeKeyPartRouteHdrC, ok| sift_rs_f2a_v3_route_read_hdr(old, h, ok),
             |h| (h.payload_bytes, h.entries_off, h.nentries),
-        ) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
-        let (pat_blob_len, pat_dir_off, pat_nentries) = match read_hdr_bounds(
+        )?;
+        let (pat_blob_len, pat_dir_off, pat_nentries) = read_hdr_bounds(
             !pat_sec.is_null() && (*pat_sec).len > 0,
-            err,
             |h: &mut SiftScopePartContribHdrC, ok| sift_rs_f2a_pcontrib_read_hdr(pat_sec, h, ok),
             |h| (h.dir_off, h.dir_off, h.nentries),
-        ) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        )?;
         if old_nentries == 0 && pat_nentries == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        let append_or_borrow = |sec: *const SiftScopeSectionC, off: u64, len: u64| -> SiftStatus {
+        let append_or_borrow = |sec: *const SiftScopeSectionC,
+                                off: u64,
+                                len: u64|
+         -> Result<(), sift_host::SiftError> {
             if len == 0 {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             let mut borrowed = false;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scpool_borrow(pc_pool, sec, off, len, &mut borrowed)
-            ));
+            sift_rs_f2a_scpool_borrow(pc_pool, sec, off, len, &mut borrowed)?;
             if borrowed {
-                SiftStatus::Ok
+                Ok(())
             } else {
-                crate::status_of(
-                    err,
-                    sift_rs_f2a_scpool_append_section(pc_pool, sec, off, len),
-                )
+                sift_rs_f2a_scpool_append_section(pc_pool, sec, off, len)
             }
         };
-        crate::try_status!(append_or_borrow(&oldr.part_cubes, 0, old_blob_len));
+        append_or_borrow(&oldr.part_cubes, 0, old_blob_len)?;
         let pc_delta = (*pc_pool).len;
-        crate::try_status!(append_or_borrow(pat_sec, 0, pat_blob_len));
+        append_or_borrow(pat_sec, 0, pat_blob_len)?;
         let dir_off = (*pc_pool).len;
         let esz = size_of::<SiftScopePartContribEntryC>() as u64;
         let (mut out_n, mut cur, mut pi) = (0u32, 0u32, 0u32);
-        let append_old_entries = |from: u32, count: u32, out_n: &mut u32| -> SiftStatus {
-            if count == 0 {
-                return SiftStatus::Ok;
-            }
-            let st = append_or_borrow(
-                &oldr.key_part_route,
-                old_dir_off + u64::from(from) * esz,
-                u64::from(count) * esz,
-            );
-            if st.is_ok() {
+        let append_old_entries =
+            |from: u32, count: u32, out_n: &mut u32| -> Result<(), sift_host::SiftError> {
+                if count == 0 {
+                    return Ok(());
+                }
+                append_or_borrow(
+                    &oldr.key_part_route,
+                    old_dir_off + u64::from(from) * esz,
+                    u64::from(count) * esz,
+                )?;
                 *out_n += count;
-            }
-            st
-        };
+                Ok(())
+            };
         for ip in 0..snap.nplans {
             let ord = (*snap.plans.add(ip as usize)).old_ord;
             if old_nentries > 0 {
                 let (mut lo, mut hi) = (0u32, 0u32);
-                crate::try_status!(crate::status_of(
-                    err,
-                    sec_key_bound(
-                        &oldr.key_part_route,
-                        old_dir_off,
-                        cur,
-                        old_nentries,
-                        esz as u32,
-                        ord,
-                        false,
-                        &mut lo,
-                    )
-                ));
-                crate::try_status!(crate::status_of(
-                    err,
-                    sec_key_bound(
-                        &oldr.key_part_route,
-                        old_dir_off,
-                        lo,
-                        old_nentries,
-                        esz as u32,
-                        ord,
-                        true,
-                        &mut hi,
-                    )
-                ));
-                crate::try_status!(append_old_entries(cur, lo.saturating_sub(cur), &mut out_n));
+                sec_key_bound(
+                    &oldr.key_part_route,
+                    old_dir_off,
+                    cur,
+                    old_nentries,
+                    esz as u32,
+                    ord,
+                    false,
+                    &mut lo,
+                )?;
+                sec_key_bound(
+                    &oldr.key_part_route,
+                    old_dir_off,
+                    lo,
+                    old_nentries,
+                    esz as u32,
+                    ord,
+                    true,
+                    &mut hi,
+                )?;
+                append_old_entries(cur, lo.saturating_sub(cur), &mut out_n)?;
                 cur = hi;
             }
             while pi < pat_nentries {
                 let mut pe: SiftScopePartContribEntryC =
-                    match crate::f2::cube::read_pod(pat_sec, pat_dir_off + u64::from(pi) * esz)
-                        .map_err(|e| crate::status_of(err, Err(e)))
-                    {
-                        Ok(v) => v,
-                        Err(st) => return st,
-                    };
+                    crate::f2::cube::read_pod(pat_sec, pat_dir_off + u64::from(pi) * esz)?;
                 if pe.key_ord < ord {
                     pi += 1;
                     continue;
@@ -342,37 +314,27 @@ pub(super) unsafe fn build_patched_pcontrib_pool(
                     break;
                 }
                 pe.cube_off += pc_delta;
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_scpool_append(pc_pool, ptr::from_ref(&pe).cast(), esz)
-                ));
+                sift_rs_f2a_scpool_append(pc_pool, ptr::from_ref(&pe).cast(), esz)?;
                 out_n += 1;
                 pi += 1;
             }
         }
-        crate::try_status!(append_old_entries(
-            cur,
-            old_nentries.saturating_sub(cur),
-            &mut out_n
-        ));
+        append_old_entries(cur, old_nentries.saturating_sub(cur), &mut out_n)?;
         if out_n > 0 {
             let hdr = SiftScopePartContribHdrC {
                 magic: SIFT_PART_CONTRIB_MAGIC,
                 nentries: out_n,
                 dir_off,
             };
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scpool_append(
-                    pc_pool,
-                    ptr::from_ref(&hdr).cast(),
-                    size_of::<SiftScopePartContribHdrC>() as u64,
-                )
-            ));
-            crate::try_status!(crate::status_of(err, sift_rs_f2a_scpool_seal(pc_pool)));
+            sift_rs_f2a_scpool_append(
+                pc_pool,
+                ptr::from_ref(&hdr).cast(),
+                size_of::<SiftScopePartContribHdrC>() as u64,
+            )?;
+            sift_rs_f2a_scpool_seal(pc_pool)?;
             *out_sec = sift_scpool_section(pc_pool);
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub(super) unsafe fn emit_concat_pool(

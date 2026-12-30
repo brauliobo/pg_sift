@@ -63,7 +63,7 @@ use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 const EM_AFFECTED_CAP: usize = 4096;
@@ -153,34 +153,22 @@ unsafe fn em_old_keys(
     keys: &mut Vec<i64>,
     added_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let (oldr, before) = (&*snap.old, keys.len());
         let mut kbuf = [0i64; 32];
         if oldr.pair_ckpt_v2.len > 0 || oldr.member_keys.len > 0 {
             let (mut big, mut nk) = (Vec::new(), 0u32);
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scope_member_keys(
-                    snap.old.cast(),
-                    e,
-                    kbuf.as_mut_ptr(),
-                    kbuf.len() as u32,
-                    &mut nk
-                )
-            ));
+            sift_rs_f2a_scope_member_keys(
+                snap.old.cast(),
+                e,
+                kbuf.as_mut_ptr(),
+                kbuf.len() as u32,
+                &mut nk,
+            )?;
             let slice = if (nk as usize) > kbuf.len() {
                 big.resize(nk as usize, 0i64);
                 let mut nk2 = 0u32;
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_scope_member_keys(
-                        snap.old.cast(),
-                        e,
-                        big.as_mut_ptr(),
-                        nk,
-                        &mut nk2
-                    )
-                ));
+                sift_rs_f2a_scope_member_keys(snap.old.cast(), e, big.as_mut_ptr(), nk, &mut nk2)?;
                 &big[..nk2 as usize]
             } else {
                 &kbuf[..nk as usize]
@@ -190,32 +178,26 @@ unsafe fn em_old_keys(
         if oldr.ent_route.len > 0 {
             let mut big = Vec::new();
             let (mut nh, mut rc) = (0u32, 0u32);
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scope_ent_route(
-                    snap.old.cast(),
-                    e,
-                    kbuf.as_mut_ptr(),
-                    kbuf.len() as u32,
-                    &mut nh,
-                    &mut rc
-                )
-            ));
+            sift_rs_f2a_scope_ent_route(
+                snap.old.cast(),
+                e,
+                kbuf.as_mut_ptr(),
+                kbuf.len() as u32,
+                &mut nh,
+                &mut rc,
+            )?;
             if rc != SIFT_ROUTE_NONE && nh > 0 {
                 let slice = if (nh as usize) > kbuf.len() {
                     big.resize(nh as usize, 0i64);
                     let mut nh2 = 0u32;
-                    crate::try_status!(crate::status_of(
-                        err,
-                        sift_rs_f2a_scope_ent_route(
-                            snap.old.cast(),
-                            e,
-                            big.as_mut_ptr(),
-                            nh,
-                            &mut nh2,
-                            &mut rc
-                        )
-                    ));
+                    sift_rs_f2a_scope_ent_route(
+                        snap.old.cast(),
+                        e,
+                        big.as_mut_ptr(),
+                        nh,
+                        &mut nh2,
+                        &mut rc,
+                    )?;
                     &big[..nh2 as usize]
                 } else {
                     &kbuf[..nh as usize]
@@ -239,16 +221,15 @@ unsafe fn em_old_keys(
                 &[]
             };
             if changed.binary_search(&e).is_err() {
-                let st = crate::f2::cube::pairmap::for_each_owner_key(snap.pairs, e, err, |kv| {
+                crate::f2::cube::pairmap::for_each_owner_key(snap.pairs, e, |kv| {
                     keys.push(kv);
-                    SiftStatus::Ok
-                });
-                crate::try_status!(st);
+                    Ok(())
+                })?;
             }
         }
         *added_out = (keys.len() - before) as u32;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn em_collect_affected_ents(
     snap: &SiftRefreshJobSnapC,

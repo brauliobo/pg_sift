@@ -410,39 +410,36 @@ pub unsafe fn sift_rs_f2a_em_finish(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let ar = {
             sift_f2a_phase_visit_em(2);
             *ok_out = false;
             &mut *a
         };
         if ar.sparse {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut aborted = false;
-        let st = crate::status_of(err, sift_rs_f2a_em_aborted(a, &mut aborted));
-        if !st.is_ok() || aborted {
-            return st;
+        sift_rs_f2a_em_aborted(a, &mut aborted)?;
+        if aborted {
+            return Ok(());
         }
         em_hll_union(ar);
         if em_too_sparse(ar) {
             let mut collapsed = false;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_em_collapse_parts(a, &mut collapsed)
-            ));
+            sift_rs_f2a_em_collapse_parts(a, &mut collapsed)?;
             if !collapsed {
                 sift_em_drop(a);
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
-        crate::try_status!(crate::status_of(err, sift_rs_f2a_em_drain_parts(a)));
+        sift_rs_f2a_em_drain_parts(a)?;
         if ar.sparse {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if ar.n == 0 && ar.nruns == 0 {
             *ok_out = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if !ar.drop_part_id && ar.nparts_seen >= 2 && ar.max_entries != u32::MAX {
             let raw_entries = u64::from(ar.n)
@@ -463,42 +460,32 @@ pub unsafe fn sift_rs_f2a_em_finish(
             let total = ar.nruns + u32::from(ar.n != 0);
             let take = 2 + (total - 2) % (ar.fan_in - 1);
             let first = ar.nruns - take + u32::from(ar.n != 0);
-            crate::try_status!(crate::status_of(err, em_write_run(a, first)));
+            em_write_run(a, first)?;
             em_release_dims(ar, false);
             ar.n = 0;
         }
         let mut eo: EmOutC = FromZeros::new_zeroed();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_em_out_init(&raw mut eo, out)
-        ));
+        sift_rs_f2a_em_out_init(&raw mut eo, out)?;
         let eo = &mut eo;
         let (max_entries, abort_flag, mut ok) = (ar.max_entries, ar.abort_flag, true);
-        let mut status = crate::status_of(
-            err,
-            em_merge(
-                a,
-                0,
-                &mut EmSink::Finish(eo, max_entries, abort_flag),
-                &mut ok,
-            ),
+        let mut status = em_merge(
+            a,
+            0,
+            &mut EmSink::Finish(eo, max_entries, abort_flag),
+            &mut ok,
         );
         em_release_dims(ar, true);
         ar.n = 0;
         ar.last_valid = false;
         em_close_runs(ar, false);
         if status.is_ok() && ok {
-            status = crate::status_of(err, sift_rs_f2a_em_out_finish(eo));
+            status = sift_rs_f2a_em_out_finish(eo);
         }
-        let mut eb_f = SiftErrBuf::default();
-        let st_f = crate::status_of(
-            if status.is_ok() { err } else { &mut eb_f },
-            sift_rs_f2a_em_out_free(eo),
-        );
+        let st_f = sift_rs_f2a_em_out_free(eo);
         let _ = sift_host_current_mcxt;
-        crate::try_status!(status);
-        crate::try_status!(st_f);
+        status?;
+        st_f?;
         *ok_out = ok;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

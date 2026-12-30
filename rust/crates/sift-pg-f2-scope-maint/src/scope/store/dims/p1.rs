@@ -245,12 +245,12 @@ pub(crate) fn dim_vec_add_impl(
             v.items = if v.items.is_null() {
                 host_palloc(bytes, false)? as *mut CSiftDimStrItem
             } else {
-                let np = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                    crate::status_of(
-                        eb,
-                        sift_f2b_hook_dim_repalloc((v.items as *mut u8).cast(), bytes, output),
-                    )
-                })?;
+                let np = {
+                    let mut __ho_val = ptr::null_mut();
+                    let output = &mut __ho_val;
+                    (sift_f2b_hook_dim_repalloc((v.items as *mut u8).cast(), bytes, output))
+                        .map(|()| __ho_val)
+                }?;
                 np as *mut CSiftDimStrItem
             };
             v.cap = next;

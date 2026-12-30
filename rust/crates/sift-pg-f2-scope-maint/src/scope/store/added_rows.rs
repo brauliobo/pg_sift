@@ -1,5 +1,5 @@
 use super::caches::CSiftScopeSpan;
-use super::{host_palloc, host_pfree, status_to_err};
+use super::{host_palloc, host_pfree};
 pub use crate::f2::consts::SIFT_F2S_SRC_CACHED_SLAB;
 use crate::scope::store::over::core::{
     CSiftF2ScopeCell, CSiftScopeNewest, sift_f2b_hook_key_runs, span_empty,
@@ -9,7 +9,7 @@ use core::cmp::Reverse;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
+use sift_abi::HostScope;
 const ADDED_MAX_MAX: usize = 4096;
 const SIFT_F2S_OWN_IN_MAX: usize = 65536;
 #[repr(C)]
@@ -88,22 +88,22 @@ pub unsafe fn sift_rs_f2b_added_keyset(
             if !has_lo && !has_hi {
                 return Ok(());
             }
-            let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                crate::status_of(
-                    eb,
-                    sift_f2b_hook_added_keyset_time(
-                        p.cast(),
-                        f.cast(),
-                        time_leaf,
-                        has_lo,
-                        lo_val,
-                        has_hi,
-                        hi_val,
-                        ks.cast(),
-                        output,
-                    ),
-                )
-            })?;
+            let ok = {
+                let mut __ho_val = false;
+                let output = &mut __ho_val;
+                (sift_f2b_hook_added_keyset_time(
+                    p.cast(),
+                    f.cast(),
+                    time_leaf,
+                    has_lo,
+                    lo_val,
+                    has_hi,
+                    hi_val,
+                    ks.cast(),
+                    output,
+                ))
+                .map(|()| __ho_val)
+            }?;
             if !ok {
                 *empty = true;
             }
@@ -112,12 +112,12 @@ pub unsafe fn sift_rs_f2b_added_keyset(
         }
         if can_member_prune {
             let mut nmembers = 0u32;
-            let member_ids = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                crate::status_of(
-                    eb,
-                    sift_f2b_hook_added_keyset_member_pm(p.cast(), mr, &mut nmembers, output),
-                )
-            })?;
+            let member_ids = {
+                let mut __ho_val = ptr::null();
+                let output = &mut __ho_val;
+                (sift_f2b_hook_added_keyset_member_pm(p.cast(), mr, &mut nmembers, output))
+                    .map(|()| __ho_val)
+            }?;
             if member_ids.is_null() {
                 return Ok(());
             }
@@ -126,9 +126,11 @@ pub unsafe fn sift_rs_f2b_added_keyset(
             let mut lo = i64::MAX;
             let mut hi = i64::MIN;
             for &m in sift_pg_base::guard::opt_slice(member_ids, nmembers as usize) {
-                let owns = sift_pg_base::guard::host_out(false, |output, eb| {
-                    crate::status_of(eb, sift_f2b_hook_owns_any_fkeys(p.cast(), m, output))
-                })?;
+                let owns = {
+                    let mut __ho_val = false;
+                    let output = &mut __ho_val;
+                    (sift_f2b_hook_owns_any_fkeys(p.cast(), m, output)).map(|()| __ho_val)
+                }?;
                 if !owns {
                     continue;
                 }
@@ -204,10 +206,11 @@ pub unsafe fn sift_rs_f2b_added_null_time(
             *has_null_out = false;
             return Ok(());
         }
-        let (nruns, runs) =
-            sift_pg_base::guard::host_out((0u32, ptr::null_mut()), |(nruns, runs), eb| {
-                crate::status_of(eb, sift_f2b_hook_key_runs(p, added, key, nruns, runs))
-            })?;
+        let (nruns, runs) = {
+            let mut __ho_val = (0u32, ptr::null_mut());
+            let (nruns, runs) = &mut __ho_val;
+            (sift_f2b_hook_key_runs(p, added, key, nruns, runs)).map(|()| __ho_val)
+        }?;
         let mut has_null = false;
         for &run in sift_pg_base::guard::opt_slice(runs, nruns as usize) {
             let (mut first, mut last) = (0u32, 0u32);
@@ -343,10 +346,11 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
         if val.is_null() {
             return Ok(());
         }
-        let (nruns, runs) =
-            sift_pg_base::guard::host_out((0u32, ptr::null_mut()), |(nruns, runs), eb| {
-                crate::status_of(eb, sift_f2b_hook_key_runs(p, a, key, nruns, runs))
-            })?;
+        let (nruns, runs) = {
+            let mut __ho_val = (0u32, ptr::null_mut());
+            let (nruns, runs) = &mut __ho_val;
+            (sift_f2b_hook_key_runs(p, a, key, nruns, runs)).map(|()| __ho_val)
+        }?;
         let cap_n = n as usize;
         let mut heap: Vec<i64> = Vec::with_capacity(cap_n);
         let run_ids = crate::guard::opt_slice(runs, nruns as usize);
@@ -440,7 +444,6 @@ pub unsafe fn sift_rs_f2b_added_cells(
             (r.src, r.g)
         });
         let (cx, out_cx) = super::create_temp_allocset(c"sift scope added cells")?;
-        let mut eb = SiftErrBuf::default();
         let mut res = Ok(());
         let mut k = 0usize;
         while k < n {
@@ -453,23 +456,19 @@ pub unsafe fn sift_rs_f2b_added_cells(
                 }
                 e += 1;
             }
-            let st2 = crate::status_of(
-                &mut eb,
-                sift_f2b_hook_added_cells_group(
-                    p,
-                    cx,
-                    out_cx,
-                    order.as_ptr().add(k),
-                    (e - k) as i32,
-                    rows,
-                    as_rows.as_ptr(),
-                    leaves,
-                    nleaves,
-                    cells,
-                ),
-            );
-            if st2 != SiftStatus::Ok {
-                res = status_to_err(st2, &eb);
+            if let Err(err) = sift_f2b_hook_added_cells_group(
+                p,
+                cx,
+                out_cx,
+                order.as_ptr().add(k),
+                (e - k) as i32,
+                rows,
+                as_rows.as_ptr(),
+                leaves,
+                nleaves,
+                cells,
+            ) {
+                res = Err(err);
                 break;
             }
             k = e;

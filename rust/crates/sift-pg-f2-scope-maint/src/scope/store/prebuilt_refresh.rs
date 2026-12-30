@@ -41,9 +41,9 @@ use crate::scope::store::types::{CSecInput, sift_pg_rel_locator_copy};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::ffi::CSiftSecDirEntry;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_PART_FLAG_INLINE_STREAM};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
 const SIFT_SCOPE_CTREE_MAGIC: u32 = 0x5343_5432;
 const SIFT_SCOPE_CTREE_VER_V4: u16 = 4;
@@ -297,8 +297,7 @@ unsafe fn fast_flip_write(
     gen_id: u64,
     nkeys: u32,
     sref: &mut CSiftManifestScopeRef,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if old.chunk_reader.is_null() {
             return Ok(false);
@@ -331,20 +330,14 @@ unsafe fn fast_flip_write(
         } else {
             hraw.as_mut_ptr()
         };
-        crate::check_status(crate::status_of(
-            err,
-            sift_f2b_hook_ctree_packed_read(
-                old.chunk_reader,
-                u64::from(r.hdr.hot_hdr_off),
-                u64::from(r.hdr.hot_hdr_len),
-                dst_ptr.cast(),
-            ),
-        ))?;
+        sift_f2b_hook_ctree_packed_read(
+            old.chunk_reader,
+            u64::from(r.hdr.hot_hdr_off),
+            u64::from(r.hdr.hot_hdr_len),
+            dst_ptr.cast(),
+        )?;
         if compressed {
-            crate::check_status(crate::status_of(
-                err,
-                sift_pg_colz_require(i32::from(SIFT_CC_ALG_LZ4), c"scope hot header".as_ptr()),
-            ))?;
+            sift_pg_colz_require(i32::from(SIFT_CC_ALG_LZ4), c"scope hot header".as_ptr())?;
             if !sift_pg_lz4_decompress(
                 pk.as_ptr().cast(),
                 r.hdr.hot_hdr_len,
@@ -352,22 +345,16 @@ unsafe fn fast_flip_write(
                 r.hdr.hot_hdr_raw_len,
             ) {
                 let pgen = (*r.part).hdr.part_gen;
-                return Err(crate::status_of(
-                    err,
-                    sift_pg_seg_corrupt(
-                        r.rel,
-                        pgen,
-                        c"Invalid compressed scope hot header.".as_ptr(),
-                    ),
-                ));
+                sift_pg_seg_corrupt(
+                    r.rel,
+                    pgen,
+                    c"Invalid compressed scope hot header.".as_ptr(),
+                )?;
             }
         }
         if r.hdr.hot_hdr_crc != crc32c(&hraw) {
             let pgen = (*r.part).hdr.part_gen;
-            return Err(crate::status_of(
-                err,
-                sift_pg_seg_corrupt(r.rel, pgen, c"Scope hot header checksum mismatch.".as_ptr()),
-            ));
+            sift_pg_seg_corrupt(r.rel, pgen, c"Scope hot header checksum mismatch.".as_ptr())?;
         }
         let mut hbuf = 0u64;
         if !sift_rs_f2b_fast_flip_find_hdr(
@@ -402,45 +389,37 @@ unsafe fn fast_flip_write(
         let mut cth = r.hdr;
         cth.hot_hdr_crc = crc32c(&hraw);
         let mut hlz4: StringInfoDataC = sift_pg_base::zero::FromZeros::new_zeroed();
-        crate::check_status(crate::guard::run_ffi(err, || {
-            sift_rs_f2b_lz4_pack(
-                hraw.as_ptr(),
-                u64::from(r.hdr.hot_hdr_raw_len),
-                (&raw mut hlz4).cast(),
-            )
-        }))?;
+        sift_rs_f2b_lz4_pack(
+            hraw.as_ptr(),
+            u64::from(r.hdr.hot_hdr_raw_len),
+            (&raw mut hlz4).cast(),
+        )?;
         cth.hot_hdr_len = hlz4.len as u32;
         if r.nextents != 0 {
-            let rs = crate::status_of(
-                err,
-                sift_rs_f2b_write_root_header(
-                    rel,
-                    ord,
-                    old.chunk_reader.cast(),
-                    &raw const cth,
-                    hlz4.data.cast(),
-                    gen_id,
-                    nkeys,
-                    sref,
-                ),
+            let rs = sift_rs_f2b_write_root_header(
+                rel,
+                ord,
+                old.chunk_reader.cast(),
+                &raw const cth,
+                hlz4.data.cast(),
+                gen_id,
+                nkeys,
+                sref,
             );
             sift_host_free(hlz4.data);
-            rs.into_result()?;
+            rs?;
             #[cfg(feature = "testing")]
             super::prebuilt_lineage::sift_rs_f2b_fast_flip_note(0, 0);
             return Ok(true);
         }
-        let did_inplace =
-            fast_flip_inplace(rel, ord, r, &cth, hlz4.data, hlz4.len as u32, nkeys, sref)
-                .map_err(|e| crate::status_of(err, Err(e)));
-        match did_inplace {
+        match fast_flip_inplace(rel, ord, r, &cth, hlz4.data, hlz4.len as u32, nkeys, sref) {
             Ok(true) => {
                 sift_host_free(hlz4.data);
                 return Ok(true);
             }
-            Err(st) => {
+            Err(e) => {
                 sift_host_free(hlz4.data);
-                return Err(st);
+                return Err(e);
             }
             Ok(false) => {}
         }
@@ -449,26 +428,21 @@ unsafe fn fast_flip_write(
         let mut pfx_data = ptr::null_mut();
         let (mut mend, mut pos) = (0u64, 0u64);
         let (mut nfl, mut plan_ok) = (0i32, false);
-        let rs = crate::guard::run_ffi(err, || {
-            sift_rs_f2b_fast_flip_build_plan(
-                old.chunk_reader.cast(),
-                hlz4.len as u32,
-                cth.hot_hdr_crc,
-                &mut pfx_data,
-                &mut mend,
-                spans.as_mut_ptr().cast(),
-                &mut nfl,
-                &mut pos,
-                &mut plan_ok,
-            )
-        });
-        if rs != SiftStatus::Ok || !plan_ok {
+        let rs = sift_rs_f2b_fast_flip_build_plan(
+            old.chunk_reader.cast(),
+            hlz4.len as u32,
+            cth.hot_hdr_crc,
+            &mut pfx_data,
+            &mut mend,
+            spans.as_mut_ptr().cast(),
+            &mut nfl,
+            &mut pos,
+            &mut plan_ok,
+        );
+        if rs.is_err() || !plan_ok {
             sift_host_free(hlz4.data);
-            return if rs != SiftStatus::Ok {
-                Err(rs)
-            } else {
-                Ok(false)
-            };
+            rs?;
+            return Ok(false);
         }
         let mut ctx = CFlipCtx {
             r,
@@ -487,21 +461,18 @@ unsafe fn fast_flip_write(
             fill_patch_cb,
             (&raw mut ctx).cast(),
         );
-        let rs = crate::status_of(
-            err,
-            sift_rs_f2b_write_sections(
-                rel,
-                ord,
-                &raw const sec,
-                1,
-                gen_id,
-                nkeys,
-                ptr::null_mut(),
-                sref,
-            ),
+        let rs = sift_rs_f2b_write_sections(
+            rel,
+            ord,
+            &raw const sec,
+            1,
+            gen_id,
+            nkeys,
+            ptr::null_mut(),
+            sref,
         );
         #[cfg(feature = "testing")]
-        if rs == SiftStatus::Ok {
+        if rs.is_ok() {
             let bc: i64 = spans
                 .iter()
                 .take(nfl.max(0) as usize)
@@ -511,11 +482,8 @@ unsafe fn fast_flip_write(
         }
         sift_pg_base::guard::free_opt(pfx_data);
         sift_host_free(hlz4.data);
-        if rs != SiftStatus::Ok {
-            Err(rs)
-        } else {
-            Ok(true)
-        }
+        rs?;
+        Ok(true)
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
@@ -527,37 +495,26 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
     snap: *mut sift_abi::HostSnap,
     ref_out: *mut CSiftManifestScopeRef,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut cfg: CScopeCfgFull = ptr::read_unaligned(base_ptr.cast::<CScopeCfgFull>());
         let mut old: SiftScopeMetaC = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut found = false;
-        let rs = crate::status_of(
-            err,
-            sift_pg_v3_prebuilt_open(rel, cfg.ord, (&raw mut old).cast(), &mut found),
-        );
-        sift_pg_base::try_status!(rs);
+        sift_pg_v3_prebuilt_open(rel, cfg.ord, (&raw mut old).cast(), &mut found)?;
         if !found {
             count_rebuilt_refresh();
-            return crate::status_of(
-                err,
-                sift_pg_v3_build_one(heap, rel, store, base_ptr.cast(), mr, snap, ref_out),
-            );
+            return sift_pg_v3_build_one(heap, rel, store, base_ptr.cast(), mr, snap, ref_out);
         }
         let mut then_pm = ptr::null_mut();
-        let rs = crate::status_of(
-            err,
-            sift_pg_v3_validate_compat(
-                heap,
-                rel.cast(),
-                store,
-                (&raw mut cfg).cast(),
-                (&raw const old).cast(),
-                &mut then_pm,
-            ),
-        );
-        if rs != SiftStatus::Ok {
+        if let Err(e) = sift_pg_v3_validate_compat(
+            heap,
+            rel.cast(),
+            store,
+            (&raw mut cfg).cast(),
+            (&raw const old).cast(),
+            &mut then_pm,
+        ) {
             let _ = sift_rs_f2a_scope_meta_close(&mut old);
-            return rs;
+            return Err(e);
         }
         let mut diff = CSiftF2PartDiff::default();
         sift_f2s_diff_parts(rel, (&raw const old), mr, &mut diff);
@@ -567,57 +524,45 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
                 let _ = sift_rs_f2a_spm_free(then_pm);
             }
             count_rebuilt_refresh();
-            return crate::status_of(
-                err,
-                sift_pg_v3_build_one(heap, rel, store, base_ptr.cast(), mr, snap, ref_out),
-            );
+            return sift_pg_v3_build_one(heap, rel, store, base_ptr.cast(), mr, snap, ref_out);
         }
         let mut mem_p = ptr::null_mut();
-        let rs = crate::guard::run_ffi(err, || {
+        if let Err(e) =
             sift_rs_f2b_mem_open(heap, rel, store, (&raw const cfg).cast(), true, &mut mem_p)
-        });
-        if rs != SiftStatus::Ok {
+        {
             let _ = sift_rs_f2a_spm_free(then_pm);
             let _ = sift_rs_f2a_scope_meta_close(&mut old);
-            return rs;
+            return Err(e);
         }
         cfg.mem = mem_p.cast();
         let (mut km, mut pm) = (ptr::null_mut(), ptr::null_mut());
-        let mut rs = crate::status_of(
-            err,
-            sift_rs_f2b_key_map(heap, rel.cast(), cfg.spec.cast(), true, &mut km),
-        );
-        if rs == SiftStatus::Ok {
-            rs = crate::status_of(
-                err,
-                sift_pg_v3_load_pairs(heap, rel, (&raw const cfg).cast(), snap, km, true, &mut pm),
-            );
+        let mut rs = sift_rs_f2b_key_map(heap, rel.cast(), cfg.spec.cast(), true, &mut km);
+        if rs.is_ok() {
+            rs = sift_pg_v3_load_pairs(heap, rel, (&raw const cfg).cast(), snap, km, true, &mut pm);
         }
         let (mut dirty, mut nd) = (ptr::null_mut(), 0u32);
-        if rs == SiftStatus::Ok {
-            rs = crate::status_of(
-                err,
-                sift_rs_f2a_spm_diff(&*then_pm, pm, &mut dirty, &mut nd),
-            );
+        if rs.is_ok() {
+            rs = sift_rs_f2a_spm_diff(&*then_pm, pm, &mut dirty, &mut nd);
         }
-        if rs != SiftStatus::Ok {
+        if let Err(e) = rs {
             let _ = sift_rs_f2a_spm_free(then_pm);
             let _ = sift_rs_f2a_scope_meta_close(&mut old);
-            return rs;
+            return Err(e);
         }
         let mut ch: CConnKeysFlip = sift_pg_base::zero::FromZeros::new_zeroed();
         let nn: usize = (0..nd as usize)
             .map(|i| (*dirty.add(i)).nmembers as usize)
             .sum();
         if nn > 0 {
-            let keys =
-                crate::f2::scope::store::common::host_alloc_cur(nn * 8, false, err).cast::<i64>();
-            if keys.is_null() {
-                sift_host_free(dirty);
-                let _ = sift_rs_f2a_spm_free(then_pm);
-                let _ = sift_rs_f2a_scope_meta_close(&mut old);
-                return SiftStatus::ErrOom;
-            }
+            let keys = match crate::f2::scope::store::common::host_palloc(nn * 8, false) {
+                Ok(p) => p.cast::<i64>(),
+                Err(e) => {
+                    sift_host_free(dirty);
+                    let _ = sift_rs_f2a_spm_free(then_pm);
+                    let _ = sift_rs_f2a_scope_meta_close(&mut old);
+                    return Err(e);
+                }
+            };
             ch.keys = keys;
             for d in sift_pg_base::guard::opt_slice(dirty, nd as usize) {
                 if d.nmembers > 0 {
@@ -634,23 +579,20 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
         let (mut sref, mut patched) = (CSiftManifestScopeRef::default(), false);
         if ch.n == 0 && diff.nadded == 0 && diff.nretired == 0 && !old.chunk_reader.is_null() {
             let mut gen_id = 0u64;
-            rs = crate::status_of(err, sift_pg_manifest_new_gen(rel, 1, &mut gen_id));
+            rs = sift_pg_manifest_new_gen(rel, 1, &mut gen_id);
             let mut spec = [0u64; 2688 / 8];
-            if rs == SiftStatus::Ok {
-                rs = crate::status_of(
-                    err,
-                    sift_pg_v3_spec_for_flip(
-                        rel,
-                        store,
-                        (&raw mut cfg).cast(),
-                        (&raw const old).cast(),
-                        snap,
-                        gen_id,
-                        spec.as_mut_ptr().cast(),
-                    ),
+            if rs.is_ok() {
+                rs = sift_pg_v3_spec_for_flip(
+                    rel,
+                    store,
+                    (&raw mut cfg).cast(),
+                    (&raw const old).cast(),
+                    snap,
+                    gen_id,
+                    spec.as_mut_ptr().cast(),
                 );
             }
-            if rs == SiftStatus::Ok {
+            if rs.is_ok() {
                 match fast_flip_write(
                     rel,
                     cfg.ord,
@@ -659,7 +601,6 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
                     gen_id,
                     (*pm).nkeys,
                     &mut sref,
-                    err,
                 ) {
                     Ok(true) => {
                         count_flipped_refresh();
@@ -672,43 +613,37 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
                         patched = true;
                     }
                     Ok(false) => {}
-                    Err(st) => rs = st,
+                    Err(e) => rs = Err(e),
                 }
             }
         }
-        if rs == SiftStatus::Ok && !patched {
+        if rs.is_ok() && !patched {
             let mut rw_ok = false;
-            rs = crate::status_of(
-                err,
-                sift_pg_v3_refresh_write(
-                    rel,
-                    heap,
-                    store,
-                    (&raw mut cfg).cast(),
-                    mr,
-                    snap,
-                    (&raw mut old).cast(),
-                    &diff,
-                    (&raw mut ch).cast(),
-                    pm,
-                    &mut sref,
-                    &mut rw_ok,
-                ),
+            rs = sift_pg_v3_refresh_write(
+                rel,
+                heap,
+                store,
+                (&raw mut cfg).cast(),
+                mr,
+                snap,
+                (&raw mut old).cast(),
+                &diff,
+                (&raw mut ch).cast(),
+                pm,
+                &mut sref,
+                &mut rw_ok,
             );
-            if rs == SiftStatus::Ok {
+            if rs.is_ok() {
                 if !rw_ok {
                     count_rebuilt_refresh();
-                    rs = crate::status_of(
-                        err,
-                        sift_pg_v3_build_one(
-                            heap,
-                            rel,
-                            store,
-                            base_ptr.cast(),
-                            mr,
-                            snap,
-                            &mut sref,
-                        ),
+                    rs = sift_pg_v3_build_one(
+                        heap,
+                        rel,
+                        store,
+                        base_ptr.cast(),
+                        mr,
+                        snap,
+                        &mut sref,
                     );
                 } else if ch.n == 0 && diff.nadded == 0 && diff.nretired == 0 {
                     count_flipped_refresh();
@@ -719,9 +654,9 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
         }
         let _ = sift_rs_f2a_spm_free(then_pm);
         let _ = sift_rs_f2a_scope_meta_close(&mut old);
-        if rs == SiftStatus::Ok {
+        if rs.is_ok() {
             *ref_out = sref;
         }
         rs
-    })
+    }
 }

@@ -25,13 +25,12 @@ use crate::f2::cube::{palloc, pfree};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 pub(crate) fn for_each_month_blob_entry(
     bytes: &[u8],
     nmonths: u32,
-    mut on_entry: impl FnMut(i32, &[u8]) -> Result<bool, SiftStatus>,
-) -> Result<bool, SiftStatus> {
+    mut on_entry: impl FnMut(i32, &[u8]) -> Result<bool, sift_host::SiftError>,
+) -> Result<bool, sift_host::SiftError> {
     let mut pos = 0usize;
     for _ in 0..nmonths {
         if pos + 8 > bytes.len() {
@@ -51,7 +50,6 @@ pub(crate) fn for_each_month_blob_entry(
 pub(crate) unsafe fn v3_contrib_span_info(
     m: *const crate::cube::abi::SiftScopeMetaC,
     ord: u32,
-    err: *mut SiftErrBuf,
 ) -> Result<
     (
         *const crate::cube::abi::SiftScopeSectionC,
@@ -60,44 +58,35 @@ pub(crate) unsafe fn v3_contrib_span_info(
         u32,
         u32,
     ),
-    SiftStatus,
+    sift_host::SiftError,
 > {
     let (mut blob_sec, mut dir_off, mut is_v3, mut lo) = (ptr::null(), 0u64, false, 0u32);
     let mut hi = 0u32;
-    let st = unsafe {
-        crate::status_of(
-            err,
-            query::sift_rs_f2a_v3_contrib_span(
-                m,
-                ord,
-                &mut blob_sec,
-                &mut dir_off,
-                &mut is_v3,
-                &mut lo,
-                &mut hi,
-            ),
-        )
-    };
-    if st.is_ok() {
-        Ok((blob_sec, dir_off, is_v3, lo, hi))
-    } else {
-        Err(st)
+    unsafe {
+        query::sift_rs_f2a_v3_contrib_span(
+            m,
+            ord,
+            &mut blob_sec,
+            &mut dir_off,
+            &mut is_v3,
+            &mut lo,
+            &mut hi,
+        )?;
     }
+    Ok((blob_sec, dir_off, is_v3, lo, hi))
 }
 pub(super) unsafe fn with_v3_months_slice<T>(
     part_cubes: *const crate::cube::abi::SiftScopeSectionC,
     bh: &SiftScopePartContribBlobHdrC,
     payload_off: u64,
-    err: *mut SiftErrBuf,
-    f: impl FnOnce(&[u8]) -> Result<T, SiftStatus>,
-) -> Result<T, SiftStatus> {
+    f: impl FnOnce(&[u8]) -> Result<T, sift_host::SiftError>,
+) -> Result<T, sift_host::SiftError> {
     unsafe {
         let (owned, mb) = crate::f2::cube::bytes_view(
             part_cubes,
             payload_off + u64::from(bh.all_len),
             u64::from(bh.months_len),
-        )
-        .map_err(|e| crate::status_of(err, Err(e)))?;
+        )?;
         let msl = sift_pg_base::guard::opt_slice(mb.cast::<u8>(), bh.months_len as usize);
         let res = f(msl);
         if !owned.is_null() {
@@ -128,29 +117,24 @@ unsafe fn v3_foreach_key_blob_bounds<F>(
     filter_months: bool,
     lo_month: i32,
     hi_month: i32,
-    err: *mut SiftErrBuf,
     mut cb: F,
-) -> Result<bool, SiftStatus>
+) -> Result<bool, sift_host::SiftError>
 where
     F: FnMut(
         *const c_void,
         &ScopeKeyPartEntryC,
         &SiftScopePartContribBlobHdrC,
         u64,
-        *mut SiftErrBuf,
-    ) -> Result<bool, SiftStatus>,
+    ) -> Result<bool, sift_host::SiftError>,
 {
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(15);
         let mut hdr = ScopeKeyPartRouteHdrC::default();
-        if !v3_route_read_hdr_inner(m, &mut hdr).map_err(|e| crate::status_of(err, Err(e)))? {
+        if !v3_route_read_hdr_inner(m, &mut hdr)? {
             return Ok(false);
         }
         let (mut lo, mut hi) = (0u32, 0u32);
-        crate::check_status(crate::status_of(
-            err,
-            v3_route_key_range_inner(m, &hdr, key_ord, &mut lo, &mut hi),
-        ))?;
+        v3_route_key_range_inner(m, &hdr, key_ord, &mut lo, &mut hi)?;
         let info = query_v3_info(m);
         let cubes_len = sift_f2a_section_len(info.part_cubes);
         let e_sz = size_of::<ScopeKeyPartEntryC>() as u64;
@@ -160,8 +144,7 @@ where
             let e: ScopeKeyPartEntryC = crate::f2::cube::read_pod(
                 info.key_part_route,
                 hdr.entries_off + u64::from(i) * e_sz,
-            )
-            .map_err(|e| crate::status_of(err, Err(e)))?;
+            )?;
             if u64::from(e.cube_len) < bh_sz
                 || e.cube_off > cubes_len
                 || u64::from(e.cube_len) > cubes_len - e.cube_off
@@ -169,8 +152,7 @@ where
                 return Ok(false);
             }
             let bh: SiftScopePartContribBlobHdrC =
-                crate::f2::cube::read_pod(info.part_cubes, e.cube_off)
-                    .map_err(|e| crate::status_of(err, Err(e)))?;
+                crate::f2::cube::read_pod(info.part_cubes, e.cube_off)?;
             let hsize = pcontrib_hdr_size(&bh);
             if e.cube_len < hsize
                 || u64::from(hsize)
@@ -184,8 +166,7 @@ where
             }
             if (bh.flags & SIFT_PCONTRIB_FLAG_BOUNDS) != 0 {
                 let bounds: SiftScopePartContribBoundsC =
-                    crate::f2::cube::read_pod(info.part_cubes, e.cube_off + bh_sz)
-                        .map_err(|e| crate::status_of(err, Err(e)))?;
+                    crate::f2::cube::read_pod(info.part_cubes, e.cube_off + bh_sz)?;
                 if bounds.sub_span_bytes != bh.months_len + bh.days_len {
                     return Ok(false);
                 }
@@ -201,7 +182,6 @@ where
                 &e,
                 &bh,
                 e.cube_off + u64::from(hsize),
-                err,
             )? {
                 return Ok(false);
             }
@@ -219,21 +199,20 @@ unsafe fn v3_blob_month_cube(
     dim_bins: bool,
     out: *mut SiftScopeCubeAccC,
     have: &mut bool,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(16);
         for_each_month_blob_entry(months_bytes, nmonths, |mid, slice| {
             let wanted = !filter_months || (mid >= lo_m && mid <= hi_m);
             if wanted {
                 let mut mc: SiftScopeCubeAccC = FromZeros::new_zeroed();
-                let ok = scube_read_slice(slice, distinct, dim_bins, &raw mut mc, err)?;
+                let ok = scube_read_slice(slice, distinct, dim_bins, &raw mut mc)?;
                 if !ok {
                     return Ok(false);
                 }
-                let st = crate::status_of(err, v3_merge_cube_acc(out, have, &mc));
+                let res = v3_merge_cube_acc(out, have, &mc);
                 sift_scube_free(&mut mc);
-                st.into_result()?;
+                res?;
             }
             Ok(true)
         })
@@ -248,8 +227,7 @@ unsafe fn v3_key_cube_common(
     lo_m: i32,
     hi_m: i32,
     out: *mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut have = false;
         let res = v3_foreach_key_blob_bounds(
@@ -258,35 +236,31 @@ unsafe fn v3_key_cube_common(
             filter_months,
             lo_m,
             hi_m,
-            err,
-            |part_cubes, _e, bh, payload_off, err| {
+            |part_cubes, _e, bh, payload_off| {
                 if !filter_months && bh.all_len > 0 {
                     let mut c: SiftScopeCubeAccC = FromZeros::new_zeroed();
                     let mut ok = false;
-                    crate::check_status(crate::status_of(
-                        err,
-                        sift_rs_f2a_scube_read_needs(
-                            part_cubes.cast(),
-                            payload_off,
-                            bh.all_len,
-                            distinct,
-                            dim_bins,
-                            &raw mut c,
-                            &mut ok,
-                        ),
-                    ))?;
+                    sift_rs_f2a_scube_read_needs(
+                        part_cubes.cast(),
+                        payload_off,
+                        bh.all_len,
+                        distinct,
+                        dim_bins,
+                        &raw mut c,
+                        &mut ok,
+                    )?;
                     if !ok {
                         return Ok(false);
                     }
-                    let st = crate::status_of(err, v3_merge_cube_acc(out, &mut have, &c));
+                    let res = v3_merge_cube_acc(out, &mut have, &c);
                     sift_scube_free(&mut c);
-                    st.into_result()?;
+                    res?;
                     return Ok(true);
                 }
                 if bh.months_len == 0 {
                     return Ok(true);
                 }
-                with_v3_months_slice(part_cubes.cast(), bh, payload_off, err, |msl| {
+                with_v3_months_slice(part_cubes.cast(), bh, payload_off, |msl| {
                     v3_blob_month_cube(
                         msl,
                         bh.nmonths,
@@ -297,7 +271,6 @@ unsafe fn v3_key_cube_common(
                         dim_bins,
                         out,
                         &mut have,
-                        err,
                     )
                 })
             },
@@ -310,11 +283,11 @@ unsafe fn v3_key_cube_common(
                 }
                 Ok(false)
             }
-            Err(st) => {
+            Err(e) => {
                 if have {
                     sift_scube_free(out);
                 }
-                Err(st)
+                Err(e)
             }
         }
     }
@@ -329,21 +302,16 @@ pub(crate) unsafe fn sift_rs_f2a_v3_key_month_range_cube_needs(
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(17);
         let filt = mo_lo != SIFT_SCOPE_NO_MONTH;
         if filt && mo_lo > mo_hi {
             *ok_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        match v3_key_cube_common(m, key_ord, distinct, dim_bins, filt, mo_lo, mo_hi, out, err) {
-            Ok(ok) => {
-                *ok_out = ok;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    })
+        *ok_out = v3_key_cube_common(m, key_ord, distinct, dim_bins, filt, mo_lo, mo_hi, out)?;
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_v3_key_cube_needs(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -368,17 +336,12 @@ pub unsafe fn sift_rs_f2a_v3_key_year_cube(
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let lo_m = (year - 2000) * 12;
         let hi_m = lo_m + 11;
-        match v3_key_cube_common(m, key_ord, distinct, true, true, lo_m, hi_m, out, err) {
-            Ok(ok) => {
-                *ok_out = ok;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    })
+        *ok_out = v3_key_cube_common(m, key_ord, distinct, true, true, lo_m, hi_m, out)?;
+        Ok(())
+    }
 }
 unsafe fn v3_fold_excl_blobs(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -387,8 +350,7 @@ unsafe fn v3_fold_excl_blobs(
     have_all: *mut bool,
     months_out: *mut SiftScopeMonthTableC,
     days_out: *mut SiftScopeDayTableC,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         v3_foreach_key_blob_bounds(
             m,
@@ -396,8 +358,7 @@ unsafe fn v3_fold_excl_blobs(
             false,
             0,
             0,
-            err,
-            |part_cubes, _e, bh, payload_off, err| {
+            |part_cubes, _e, bh, payload_off| {
                 if bh.excl_len == 0 {
                     return Ok(true);
                 }
@@ -406,33 +367,29 @@ unsafe fn v3_fold_excl_blobs(
                     + u64::from(bh.months_len)
                     + u64::from(bh.days_len);
                 let (mut owned, mut eb) = (ptr::null_mut(), ptr::null());
-                let st = crate::status_of(
-                    err,
-                    sift_f2a_bytes_view(
-                        part_cubes.cast(),
-                        off,
-                        u64::from(bh.excl_len),
-                        &mut owned,
-                        &mut eb,
-                    ),
-                );
-                st.into_result()?;
+                sift_f2a_bytes_view(
+                    part_cubes.cast(),
+                    off,
+                    u64::from(bh.excl_len),
+                    &mut owned,
+                    &mut eb,
+                )?;
                 let mut ea: SiftScopeCubeAccC = FromZeros::new_zeroed();
                 let mut em = SiftScopeMonthTableC::default();
                 let mut ed = SiftScopeDayTableC::default();
                 let mp = if months_out.is_null() {
                     sift_smonth_init(&raw mut em);
-                    (&raw mut em)
+                    &raw mut em
                 } else {
                     months_out
                 };
                 let dp = if days_out.is_null() {
                     sift_sday_init(&raw mut ed);
-                    (&raw mut ed)
+                    &raw mut ed
                 } else {
                     days_out
                 };
-                let fold_res = l1_excl_fold_inner(eb, bh.excl_len, &raw mut ea, mp, dp, err);
+                let fold_res = l1_excl_fold_inner(eb, bh.excl_len, &raw mut ea, mp, dp);
                 if !owned.is_null() {
                     pfree(owned);
                 }
@@ -446,12 +403,12 @@ unsafe fn v3_fold_excl_blobs(
                 if !ok {
                     return Ok(false);
                 }
-                let mut st = SiftStatus::Ok;
+                let mut res: Result<(), sift_host::SiftError> = Ok(());
                 if !all_out.is_null() {
-                    st = crate::status_of(err, v3_merge_cube_acc(all_out, &mut *have_all, &ea));
+                    res = v3_merge_cube_acc(all_out, &mut *have_all, &ea);
                 }
                 sift_scube_free(&mut ea);
-                st.into_result()?;
+                res?;
                 Ok(true)
             },
         )
@@ -467,8 +424,8 @@ pub(crate) unsafe fn sift_rs_f2a_v3_dayrange_cube_with_root(
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        match v3_days_scan_with_root(
+    unsafe {
+        *ok_out = v3_days_scan_with_root(
             m,
             &*r,
             excl_mode,
@@ -478,15 +435,9 @@ pub(crate) unsafe fn sift_rs_f2a_v3_dayrange_cube_with_root(
             out,
             ptr::null_mut(),
             ptr::null_mut(),
-            err,
-        ) {
-            Ok(ok) => {
-                *ok_out = ok;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    })
+        )?;
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_rs_f2a_v3_days_cubes_with_root(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -498,8 +449,8 @@ pub(crate) unsafe fn sift_rs_f2a_v3_days_cubes_with_root(
     has: *mut bool,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        match v3_days_scan_with_root(
+    unsafe {
+        *ok_out = v3_days_scan_with_root(
             m,
             &*r,
             excl_mode,
@@ -509,15 +460,9 @@ pub(crate) unsafe fn sift_rs_f2a_v3_days_cubes_with_root(
             ptr::null_mut(),
             day,
             has,
-            err,
-        ) {
-            Ok(ok) => {
-                *ok_out = ok;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    })
+        )?;
+        Ok(())
+    }
 }
 unsafe fn v3_days_scan(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -529,20 +474,16 @@ unsafe fn v3_days_scan(
     single_out: *mut SiftScopeCubeAccC,
     day_arr: *mut SiftScopeCubeAccC,
     has_arr: *mut bool,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if lo_day > hi_day {
             crate::f2::cube::abi::sift_f2a_phase_visit_v3(18);
             return Ok(!day_arr.is_null());
         }
         let mut r = SiftScopeL2RootC::default();
-        crate::check_status(crate::status_of(
-            err,
-            sift_f2a_scope_root_at(m, key_ord, &mut r),
-        ))?;
+        sift_f2a_scope_root_at(m, key_ord, &mut r)?;
         v3_days_scan_with_root(
-            m, &r, excl_mode, lo_day, hi_day, meas_mask, single_out, day_arr, has_arr, err,
+            m, &r, excl_mode, lo_day, hi_day, meas_mask, single_out, day_arr, has_arr,
         )
     }
 }
@@ -579,8 +520,7 @@ unsafe fn v3_days_scan_with_root(
     single_out: *mut SiftScopeCubeAccC,
     day_arr: *mut SiftScopeCubeAccC,
     has_arr: *mut bool,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         crate::f2::cube::abi::sift_f2a_phase_visit_v3(18);
         if lo_day > hi_day {
@@ -595,19 +535,15 @@ unsafe fn v3_days_scan_with_root(
         {
             return Ok(!day_arr.is_null());
         }
-        let dayindex_sec = match open_l1_dayindex(&*m) {
-            Ok(opt) => opt,
-            Err(e) => return Err(crate::status_of(err, Err(e))),
-        };
+        let dayindex_sec = open_l1_dayindex(&*m)?;
         let mut days: SiftScopeDayTableC = FromZeros::new_zeroed();
         sift_sday_init(&raw mut days);
         let days = &mut days;
         for i in 0..r.l1_count {
             let mut node = SiftScopeL1NodeC::default();
-            let st = crate::status_of(err, sift_f2a_scope_node_at(m, r.l1_first + i, &mut node));
-            if !st.is_ok() {
+            if let Err(e) = sift_f2a_scope_node_at(m, r.l1_first + i, &mut node) {
                 sift_sday_free(days);
-                return Err(st);
+                return Err(e);
             }
             if (excl_mode && node.excl_len == 0) || (!excl_mode && node.day_len == 0) {
                 continue;
@@ -626,18 +562,14 @@ unsafe fn v3_days_scan_with_root(
                     + u64::from(r.l1_first + i)
                         * (sift_f2_cube::l1_dayindex::L1_DAYINDEX_ENTRY_LEN as u64);
                 let mut raw = [0u8; sift_f2_cube::l1_dayindex::L1_DAYINDEX_ENTRY_LEN];
-                let st = crate::status_of(
-                    err,
-                    crate::f2::cube::read_bytes(
-                        di_sec,
-                        entry_off,
-                        raw.len() as u64,
-                        raw.as_mut_ptr().cast(),
-                    ),
-                );
-                if !st.is_ok() {
+                if let Err(e) = crate::f2::cube::read_bytes(
+                    di_sec,
+                    entry_off,
+                    raw.len() as u64,
+                    raw.as_mut_ptr().cast(),
+                ) {
                     sift_sday_free(days);
-                    return Err(st);
+                    return Err(e);
                 }
                 if let Ok(entry) = sift_f2_cube::l1_dayindex::decode_l1_dayindex_entry_raw(&raw) {
                     if excl_mode {
@@ -658,15 +590,11 @@ unsafe fn v3_days_scan_with_root(
                 }
             }
             let mut ok = false;
-            let st = crate::status_of(
-                err,
-                sift_rs_f2a_scope_fold_node_days_range(
-                    m, &node, excl_mode, lo_day, hi_day, meas_mask, days, &mut ok,
-                ),
-            );
-            if !st.is_ok() {
+            if let Err(e) = sift_rs_f2a_scope_fold_node_days_range(
+                m, &node, excl_mode, lo_day, hi_day, meas_mask, days, &mut ok,
+            ) {
                 sift_sday_free(days);
-                return Err(st);
+                return Err(e);
             }
             if !ok {
                 sift_sday_free(days);
@@ -688,18 +616,15 @@ unsafe fn v3_days_scan_with_root(
             let mut leaf = [SiftScopeLeafAggC::default(); SIFT_SCOPE_MEAS_CAP as usize];
             let acc =
                 crate::f2::cube::dayblock::pack::day_entry_as_cube(days, de, cshape, &mut leaf);
-            let st = if !day_arr.is_null() {
+            let res = if !day_arr.is_null() {
                 let idx = (de.day_id - lo_day) as usize;
-                crate::status_of(
-                    err,
-                    v3_merge_cube_acc(day_arr.add(idx), &mut *has_arr.add(idx), &acc),
-                )
+                v3_merge_cube_acc(day_arr.add(idx), &mut *has_arr.add(idx), &acc)
             } else {
-                crate::status_of(err, v3_merge_cube_acc(single_out, &mut have, &acc))
+                v3_merge_cube_acc(single_out, &mut have, &acc)
             };
-            if !st.is_ok() {
+            if let Err(e) = res {
                 sift_sday_free(days);
-                return Err(st);
+                return Err(e);
             }
         }
         sift_sday_free(days);

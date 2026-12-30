@@ -428,9 +428,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_merge_with(
         first: 0,
         cur_off: 0,
     };
-    crate::call_host_ptr(|err| unsafe {
-        crate::status_of(&mut *err, merge_slices(jr, dest, &mut slice_base, &mut l0))
-    })?;
+    unsafe { merge_slices(jr, dest, &mut slice_base, &mut l0) }?;
     let mut em: SiftEmitC = FromZeros::new_zeroed();
     let em = unsafe {
         let p = &mut em;

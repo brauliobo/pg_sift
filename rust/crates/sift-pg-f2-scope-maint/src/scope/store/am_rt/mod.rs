@@ -46,7 +46,7 @@ pub(super) use core::cell::RefCell;
 pub(super) use core::ffi::{c_char, c_void};
 pub(super) use core::mem::size_of;
 pub(super) use core::ptr;
-pub(super) use sift_abi::{SiftErrBuf, SiftStatus};
+pub(super) use sift_abi::SiftErrBuf;
 pub(super) use sift_f2_manifest::wire::SiftColMetaPageData;
 pub(super) use sift_pg_base::pg::frame::pg_rs_call;
 pub(super) use std::collections::HashMap;
@@ -289,9 +289,7 @@ pub(crate) unsafe fn sift_scope_am_ref_header(
         crate::pg_result(st.summaries.cast(), || {
             sift_pg_w4_horizon_begin(st.summaries.cast())
         });
-        let mut eb = SiftErrBuf::default();
-        let st_meta = crate::status_of(&mut eb, read_col_meta_eb(st.summaries.cast(), &mut meta));
-        if st_meta == SiftStatus::Ok {
+        let res = read_col_meta_eb(st.summaries.cast(), &mut meta).and_then(|()| {
             let loc = sift_pg_rel_locator(st.summaries.cast());
             if sift_rs_f2b_am_root_cache_get(
                 loc,
@@ -312,53 +310,38 @@ pub(crate) unsafe fn sift_scope_am_ref_header(
                     ok = true;
                 }
             } else {
-                let st_root = crate::status_of(
-                    &mut eb,
-                    sift_pg_w6a_derived_scope_root(
-                        st.summaries.cast(),
-                        &meta,
-                        &mut header,
-                        &mut root,
-                        &mut found,
+                sift_pg_w6a_derived_scope_root(
+                    st.summaries.cast(),
+                    &meta,
+                    &mut header,
+                    &mut root,
+                    &mut found,
+                )?;
+                sift_rs_f2b_am_root_cache_put(
+                    loc,
+                    meta.derived_link_blk,
+                    meta.nderived_links,
+                    meta.derived_link_gen,
+                    found,
+                    sift_pg_base::guard::opt_slice(
+                        (&raw const header).cast(),
+                        size_of::<CDerivedLinkHeader>(),
                     ),
+                    (&raw const root).cast(),
+                    size_of::<CDerivedRecord>(),
                 );
-                if st_root == SiftStatus::Ok {
-                    sift_rs_f2b_am_root_cache_put(
-                        loc,
-                        meta.derived_link_blk,
-                        meta.nderived_links,
-                        meta.derived_link_gen,
-                        found,
-                        sift_pg_base::guard::opt_slice(
-                            (&raw const header).cast(),
-                            size_of::<CDerivedLinkHeader>(),
-                        ),
-                        (&raw const root).cast(),
-                        size_of::<CDerivedRecord>(),
-                    );
-                    if found
-                        && header.derived_state == SIFT_DERIVED_READY
-                        && sift_pg_w6a_derived_same_base(&header, &identity)
-                    {
-                        got = summary_ref(&root);
-                        ok = true;
-                    }
-                } else {
-                    sift_pg_w4_horizon_end(st.summaries.cast());
-                    pg_rs_call(st.summaries.cast(), |e| {
-                        *e = eb;
-                        st_root
-                    });
+                if found
+                    && header.derived_state == SIFT_DERIVED_READY
+                    && sift_pg_w6a_derived_same_base(&header, &identity)
+                {
+                    got = summary_ref(&root);
+                    ok = true;
                 }
             }
-            sift_pg_w4_horizon_end(st.summaries.cast());
-        } else {
-            sift_pg_w4_horizon_end(st.summaries.cast());
-            pg_rs_call(st.summaries.cast(), |e| {
-                *e = eb;
-                st_meta
-            });
-        }
+            Ok(())
+        });
+        sift_pg_w4_horizon_end(st.summaries.cast());
+        crate::pg_result(st.summaries.cast(), || res);
         if use_memo {
             AM_REF_MEMO.with(|cell| {
                 let mut m = cell.borrow_mut();
@@ -461,14 +444,10 @@ pub unsafe extern "C" fn sift_scope_am_stamps(
     let mut ok = false;
     unsafe {
         crate::pg_result(summary.cast(), || sift_pg_w4_horizon_begin(summary.cast()));
-        let mut eb = SiftErrBuf::default();
-        let st_meta = crate::status_of(&mut eb, read_col_meta_eb(summary.cast(), &mut col_meta));
-        if st_meta != SiftStatus::Ok {
+        let res = read_col_meta_eb(summary.cast(), &mut col_meta);
+        if res.is_err() {
             sift_pg_w4_horizon_end(summary.cast());
-            pg_rs_call(summary.cast(), |e| {
-                *e = eb;
-                st_meta
-            });
+            crate::pg_result(summary.cast(), || res);
         }
         let found = cached_scope_root(summary.cast(), &col_meta, &mut header, &mut root);
         if found && header.derived_state == SIFT_DERIVED_READY {

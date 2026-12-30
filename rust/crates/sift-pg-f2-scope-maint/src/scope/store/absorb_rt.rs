@@ -480,61 +480,55 @@ pub(crate) unsafe fn sift_f2b_hook_moved_run(
     n_in: u32,
     hits_ptr: &mut CSiftScopeRowHits,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        Phase::Moved.visit();
-        let (p, s, hits) = unsafe { (&mut *p_ptr, &*s_ptr.cast::<CScopeSlot>(), &mut *hits_ptr) };
-        let mut sorted = if n_in > 0 && !rows_ptr.is_null() {
-            unsafe { sift_pg_base::guard::opt_slice(rows_ptr, n_in as usize) }.to_vec()
-        } else {
-            Vec::new()
-        };
-        sorted.sort_unstable();
-        sorted.dedup();
-        let mut at = vec![0u16; SIFT_GRANULE_ROWS];
-        let mut i = 0usize;
-        while i < sorted.len() {
-            let g = (sorted[i] >> 16) as u32;
-            let mut k = 0usize;
-            let mut j = i;
-            while j < sorted.len() && (sorted[j] >> 16) as u32 == g {
-                at[k] = sorted[j] as u16;
-                k += 1;
-                j += 1;
-            }
-            i = j;
-            if g < s.phys_first || g >= s.phys_first + s.ng {
-                continue;
-            }
-            // SAFETY: decodes moved rows and records non-null member hits for granule `g`.
-            crate::try_status!(unsafe {
-                crate::status_of(
-                    err,
-                    decode_and_add_hits(p_ptr, s_ptr, s, g, at.as_ptr(), k as u32, hits),
-                )
-            });
-            if p.moved.is_null() {
-                let pcx = unsafe { sift_pg_mcxt_of(p_ptr) };
-                let mv = unsafe {
-                    sift_host_alloc(
-                        pcx,
-                        ptr::null_mut(),
-                        size_of::<SiftScopeAbsorbedC>(),
-                        0,
-                        true,
-                        err,
-                    )
-                };
-                if mv.is_null() {
-                    return SiftStatus::ErrOom;
-                }
-                p.moved = mv.cast();
-            }
-            unsafe {
-                sift_scope_absorbed_add(p.moved.cast(), s.part_gen, g, at.as_ptr(), k as u32)
-            };
+    Phase::Moved.visit();
+    let (p, s, hits) = unsafe { (&mut *p_ptr, &*s_ptr.cast::<CScopeSlot>(), &mut *hits_ptr) };
+    let mut sorted = if n_in > 0 && !rows_ptr.is_null() {
+        unsafe { sift_pg_base::guard::opt_slice(rows_ptr, n_in as usize) }.to_vec()
+    } else {
+        Vec::new()
+    };
+    sorted.sort_unstable();
+    sorted.dedup();
+    let mut at = vec![0u16; SIFT_GRANULE_ROWS];
+    let mut i = 0usize;
+    while i < sorted.len() {
+        let g = (sorted[i] >> 16) as u32;
+        let mut k = 0usize;
+        let mut j = i;
+        while j < sorted.len() && (sorted[j] >> 16) as u32 == g {
+            at[k] = sorted[j] as u16;
+            k += 1;
+            j += 1;
         }
-        SiftStatus::Ok
-    })
+        i = j;
+        if g < s.phys_first || g >= s.phys_first + s.ng {
+            continue;
+        }
+        // SAFETY: decodes moved rows and records non-null member hits for granule `g`.
+        unsafe { decode_and_add_hits(p_ptr, s_ptr, s, g, at.as_ptr(), k as u32, hits)? };
+        if p.moved.is_null() {
+            let pcx = unsafe { sift_pg_mcxt_of(p_ptr) };
+            let mut mv = ptr::null_mut();
+            sift_pg_base::guard::call_host(|err| unsafe {
+                mv = sift_host_alloc(
+                    pcx,
+                    ptr::null_mut(),
+                    size_of::<SiftScopeAbsorbedC>(),
+                    0,
+                    true,
+                    err,
+                );
+                if mv.is_null() {
+                    SiftStatus::ErrOom
+                } else {
+                    SiftStatus::Ok
+                }
+            })?;
+            p.moved = mv.cast();
+        }
+        unsafe { sift_scope_absorbed_add(p.moved.cast(), s.part_gen, g, at.as_ptr(), k as u32) };
+    }
+    Ok(())
 }
 
 pub(crate) unsafe fn sift_f2b_hook_parts_meta_run(

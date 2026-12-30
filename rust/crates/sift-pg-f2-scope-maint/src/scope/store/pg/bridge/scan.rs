@@ -69,23 +69,18 @@ pub(crate) unsafe fn sift_pg_over_gcx_reset(
     p: *mut crate::scope::store::structs::CScopeParts,
     out: &mut *mut sift_abi::HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut cx = ptr::null_mut();
-        crate::try_status!(unsafe {
-            crate::status_of(
-                err,
-                sift_pg_over_cx_ensure(
-                    p,
-                    (&raw mut (*p).gcx),
-                    c"sift scope granule".as_ptr(),
-                    &mut cx,
-                ),
-            )
-        });
-        let st2 =
-            unsafe { crate::scope::store::pg::access::sift_f2s_pg_memory_context_reset(cx, err) };
-        *out = cx;
-        st2
+    let mut cx = ptr::null_mut();
+    unsafe {
+        sift_pg_over_cx_ensure(
+            p,
+            (&raw mut (*p).gcx),
+            c"sift scope granule".as_ptr(),
+            &mut cx,
+        )?
+    };
+    *out = cx;
+    sift_pg_base::guard::call_host(|err| unsafe {
+        crate::scope::store::pg::access::sift_f2s_pg_memory_context_reset(cx, err)
     })
 }
 /* ---- Scan / Build / Bridge / W4 / V3 / Pck2 Bridges ---- */

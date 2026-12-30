@@ -18,7 +18,7 @@ use crate::host::sift_host_current_mcxt;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftStatus};
 pub(crate) mod serialize;
 use crate::f2::cube::common::SIFT_SCOPE_POOL_INLINE;
 pub(crate) use serialize::{

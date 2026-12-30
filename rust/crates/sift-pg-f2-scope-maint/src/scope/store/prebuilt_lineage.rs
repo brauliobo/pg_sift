@@ -1,10 +1,10 @@
-use super::{host_palloc, host_pfree, status_to_err};
+use super::{host_palloc, host_pfree};
 use crate::scope::store::lineage::remap::CSiftLineageGranMap;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 const SIFT_CRC32C_POLY: u32 = 0x82F6_3B78;
 const SIFT_LINEAGE_MAGIC: u32 = 1_397_509_703;
 const SIFT_LINEAGE_VERSION: u16 = 1;
@@ -151,9 +151,11 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_fold_add(
         if b.n == b.cap {
             let cap = SIFT_LINEAGE_MAX_FOLDED.min(32u32.max(b.cap * 2));
             let bytes = (cap as usize) * size_of::<CSiftLineageFoldedRow>();
-            let new_rows = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                crate::status_of(eb, sift_f2b_hook_fold_buf_grow(b.cx, b.rows, bytes, output))
-            })?;
+            let new_rows = {
+                let mut __ho_val = ptr::null_mut();
+                let output = &mut __ho_val;
+                (sift_f2b_hook_fold_buf_grow(b.cx, b.rows, bytes, output)).map(|()| __ho_val)
+            }?;
             b.rows = new_rows;
             b.cap = cap;
         }
@@ -400,8 +402,5 @@ pub(crate) use crate::scope::store::lineage::rt::{
 pub(crate) unsafe fn sift_rs_f2b_lineage_prune(
     rel: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { crate::status_of(&mut eb, sift_f2b_hook_lineage_prune_run(rel)) };
-    let _ = sift_pg_base::guard::opt_slice::<u8>;
-    status_to_err(st, &eb)
+    unsafe { sift_f2b_hook_lineage_prune_run(rel) }
 }

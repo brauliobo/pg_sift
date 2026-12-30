@@ -35,7 +35,6 @@ use crate::host::sift_host_current_mcxt;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 pub(super) unsafe fn load_node_refs_and_pid(
     old: *const SiftScopeMetaC,
@@ -77,32 +76,28 @@ pub(super) unsafe fn apply_node_patch_and_sub(
     loss: &mut [SiftScopeSubLossC; 4],
     time_lost: &mut [bool; 4],
     patched: *mut SiftKeyNodeRecC,
-    status: &mut SiftStatus,
+    status: &mut Result<(), sift_host::SiftError>,
     ok: &mut bool,
-    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let ng = grans.len();
         let gives_ptr = gives.as_ref().map_or(ptr::null(), |g| g.as_ptr());
         if status.is_ok() && *ok && ng > 0 {
             let (mut widened, mut pok) = (false, false);
-            *status = crate::status_of(
-                err,
-                sift_rs_f2a_scope_patch_node(
-                    old,
-                    nd,
-                    0,
-                    grans.as_ptr(),
-                    ng as u32,
-                    gives_ptr,
-                    refs_override,
-                    l2_l1_sh,
-                    l2_has_time,
-                    false,
-                    patched,
-                    &mut widened,
-                    &mut pok,
-                ),
+            *status = sift_rs_f2a_scope_patch_node(
+                old,
+                nd,
+                0,
+                grans.as_ptr(),
+                ng as u32,
+                gives_ptr,
+                refs_override,
+                l2_l1_sh,
+                l2_has_time,
+                false,
+                patched,
+                &mut widened,
+                &mut pok,
             );
             if status.is_ok() {
                 *ok = pok && !widened;
@@ -111,20 +106,14 @@ pub(super) unsafe fn apply_node_patch_and_sub(
         if status.is_ok() && *ok && !psub.is_null() && ng > 0 {
             if !gives_ptr.is_null() {
                 let mut aok = false;
-                *status = crate::status_of(
-                    err,
-                    sift_rs_f2a_psub_add_many(psub, pid, gives_ptr, ng as u32, &mut aok),
-                );
+                *status = sift_rs_f2a_psub_add_many(psub, pid, gives_ptr, ng as u32, &mut aok);
                 if status.is_ok() && !aok {
                     *ok = false;
                 }
             }
             if status.is_ok() && *ok {
                 let mut sok = false;
-                *status = crate::status_of(
-                    err,
-                    sift_rs_f2a_psub_sub_many(psub, pid, grans.as_ptr(), ng as u32, &mut sok),
-                );
+                *status = sift_rs_f2a_psub_sub_many(psub, pid, grans.as_ptr(), ng as u32, &mut sok);
                 if status.is_ok() {
                     *ok = sok;
                 }
@@ -138,15 +127,12 @@ pub(super) unsafe fn apply_node_patch_and_sub(
                 && status.is_ok()
                 && *ok
             {
-                *status = crate::status_of(err, sift_rs_f2a_scope_add_gran_into(&mut *l2, &gv[i]));
+                *status = sift_rs_f2a_scope_add_gran_into(&mut *l2, &gv[i]);
             }
             if status.is_ok() && *ok {
                 let mut sok = false;
-                *status = crate::status_of(
-                    err,
-                    sift_rs_f2a_scope_sub_gran_into(
-                        l2, &*g, l0, t0, l1, t1, l2_l, t2, l3, t3, true, &mut sok,
-                    ),
+                *status = sift_rs_f2a_scope_sub_gran_into(
+                    l2, &*g, l0, t0, l1, t1, l2_l, t2, l3, t3, true, &mut sok,
                 );
                 if status.is_ok() {
                     *ok = sok;
@@ -193,11 +179,7 @@ pub(crate) struct Delta {
     sub_granules: *mut u64,
 }
 impl Delta {
-    unsafe fn delta_part(
-        &mut self,
-        part_id: u64,
-        err: &mut SiftErrBuf,
-    ) -> Result<usize, SiftStatus> {
+    unsafe fn delta_part(&mut self, part_id: u64) -> Result<usize, sift_host::SiftError> {
         unsafe {
             sift_f2a_phase_visit_row_delta(0);
             if let Some(pos) = self.parts.iter().position(|p| p.part_id == part_id) {
@@ -205,34 +187,27 @@ impl Delta {
             }
             let mut taken: SiftKeySubStateC = FromZeros::new_zeroed();
             let mut live: SiftKeySubStateC = FromZeros::new_zeroed();
-            crate::check_status(crate::status_of(
-                err,
-                sift_rs_f2a_scope_sub_state_init(
-                    &raw mut taken,
-                    self.shape,
-                    self.has_time,
-                    false,
-                    false,
-                ),
-            ))?;
-            let st = crate::status_of(
-                err,
-                sift_rs_f2a_scope_sub_state_init(
-                    &raw mut live,
-                    self.shape,
-                    self.has_time,
-                    false,
-                    false,
-                ),
-            );
-            if !st.is_ok() {
+            sift_rs_f2a_scope_sub_state_init(
+                &raw mut taken,
+                self.shape,
+                self.has_time,
+                false,
+                false,
+            )?;
+            if let Err(e) = sift_rs_f2a_scope_sub_state_init(
+                &raw mut live,
+                self.shape,
+                self.has_time,
+                false,
+                false,
+            ) {
                 sift_scope_sub_state_free(&raw mut taken);
-                return Err(st);
+                return Err(e);
             }
             self.parts.push(DeltaPart {
                 part_id,
-                taken: taken,
-                live: live,
+                taken,
+                live,
             });
             Ok(self.parts.len() - 1)
         }
@@ -437,20 +412,17 @@ unsafe fn swap_slice(
     dl: &mut Delta,
     gref: SiftScopeGranRefC,
     cube: *mut SiftScopeCubeAccC,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_row_delta(3);
         let keeps = (*cube).row_count > 0;
-        let mut st = SiftStatus::Ok;
-        if keeps {
-            st = crate::status_of(
-                err,
-                put_slice_swap(dl, gref.slice_id, gref.global_granule_idx, cube),
-            );
-        }
+        let res = if keeps {
+            put_slice_swap(dl, gref.slice_id, gref.global_granule_idx, cube)
+        } else {
+            Ok(())
+        };
         sift_scube_free(cube);
-        st.into_result()?;
+        res?;
         Ok(keeps)
     }
 }
@@ -480,19 +452,17 @@ unsafe fn take_node(
     found: &mut u32,
     loss: &mut [SiftScopeSubLossC; 4],
     time_lost: &mut [bool; 4],
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_row_delta(6);
-        let (refs, _nr, pid) =
-            load_node_refs_and_pid(old, nd, psub).map_err(|e| crate::status_of(err, Err(e)))?;
+        let (refs, _nr, pid) = load_node_refs_and_pid(old, nd, psub)?;
         let (l2_shape, l2_l1_sh, l2_has_time) = ((*l2).shape, (*l2).l1_sh, (*l2).has_time);
         let mut grans: Vec<SiftKeySubStateC> = Vec::with_capacity(SIFT_SCOPE_L1_CAP);
         let mut gives: Vec<SiftKeySubStateC> = Vec::with_capacity(SIFT_SCOPE_L1_CAP);
         let mut ok = true;
-        let mut status = SiftStatus::Ok;
+        let mut status: Result<(), sift_host::SiftError> = Ok(());
         for &gref in refs.iter().take(nd.nrefs as usize) {
-            if !ok || !status.is_ok() {
+            if !ok || status.is_err() {
                 break;
             }
             let is_taken = taken.binary_search(&gref.global_granule_idx).is_ok();
@@ -505,10 +475,10 @@ unsafe fn take_node(
             }
             let from = dl.rows.len();
             let part_idx = if !psub.is_null() {
-                match dl.delta_part(pid, err) {
+                match dl.delta_part(pid) {
                     Ok(idx) => Some(idx),
-                    Err(st) => {
-                        status = st;
+                    Err(e) => {
+                        status = Err(e);
                         break;
                     }
                 }
@@ -516,23 +486,19 @@ unsafe fn take_node(
                 None
             };
             if is_taken {
-                let g_st = match init_sub_state_plain(l2_shape, l2_has_time)
-                    .map_err(|e| crate::status_of(err, Err(e)))
-                {
+                let g_st = match init_sub_state_plain(l2_shape, l2_has_time) {
                     Ok(v) => v,
-                    Err(st) => {
-                        status = st;
+                    Err(e) => {
+                        status = Err(e);
                         break;
                     }
                 };
-                let gv_st = match init_sub_state_plain(l2_shape, l2_has_time)
-                    .map_err(|e| crate::status_of(err, Err(e)))
-                {
+                let gv_st = match init_sub_state_plain(l2_shape, l2_has_time) {
                     Ok(v) => v,
-                    Err(st) => {
+                    Err(e) => {
                         let mut g_st = g_st;
                         sift_scope_sub_state_free(&mut g_st);
-                        status = st;
+                        status = Err(e);
                         break;
                     }
                 };
@@ -553,16 +519,16 @@ unsafe fn take_node(
                     taken_from: 0,
                 };
                 let taken_src = dl.taken_src;
-                status = crate::status_of(err, fold_granule(dl, taken_src, gref, &f));
-                if !status.is_ok() {
+                status = fold_granule(dl, taken_src, gref, &f);
+                if status.is_err() {
                     break;
                 }
                 *found += 1;
             }
             let mut slice: SiftScopeCubeAccC = FromZeros::new_zeroed();
             if sliced {
-                status = crate::status_of(err, scube_init_inner(&raw mut slice, dl.spec_shape));
-                if !status.is_ok() {
+                status = scube_init_inner(&raw mut slice, dl.spec_shape);
+                if status.is_err() {
                     break;
                 }
             }
@@ -594,8 +560,8 @@ unsafe fn take_node(
                     },
                     taken_from: from,
                 };
-                status = crate::status_of(err, fold_granule(dl, src, gref, &f));
-                if !status.is_ok() {
+                status = fold_granule(dl, src, gref, &f);
+                if status.is_err() {
                     if sliced {
                         sift_scube_free(&raw mut slice);
                     }
@@ -606,10 +572,10 @@ unsafe fn take_node(
                 }
             }
             if sliced {
-                match swap_slice(dl, gref, &raw mut slice, err) {
+                match swap_slice(dl, gref, &raw mut slice) {
                     Ok(v) => ok = v,
-                    Err(st) => {
-                        status = st;
+                    Err(e) => {
+                        status = Err(e);
                         break;
                     }
                 }
@@ -631,9 +597,8 @@ unsafe fn take_node(
             patched,
             &mut status,
             &mut ok,
-            err,
         );
-        status.into_result()?;
+        status?;
         Ok(ok)
     }
 }

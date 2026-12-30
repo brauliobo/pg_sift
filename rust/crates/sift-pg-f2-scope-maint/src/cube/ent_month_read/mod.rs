@@ -1,4 +1,3 @@
-use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     EM_FENCE, EmKeyC, EmOutC, SIFT_EM_DM_WIDE_LEN, SIFT_ENT_MONTH_MAGIC, SIFT_SCOPE_MEAS_CAP,
     SIFT_SCOPE_NO_MONTH, SIFT_SLA_SKIP, SIFT_SMETA_ENTITY_MONTH, SiftEmDayMasksC, SiftMeasMaskC,
@@ -30,7 +29,7 @@ use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 use sift_f2_cube::sec_hdr_cache::{SecHdrCache, SecHdrKey};
 
 #[derive(Clone, Copy, Default)]
@@ -123,7 +122,7 @@ pub unsafe fn sift_rs_f2a_em_out_init(
     unsafe { sift_rs_f2a_em_out_init_budget(eo, out, 0, ptr::null_mut()) }
 }
 pub unsafe fn sift_rs_f2a_em_out_free(eo: *mut EmOutC) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let eor = &mut *eo;
         pfree(eor.scratch.data);
         pfree(eor.part_ids);
@@ -134,20 +133,13 @@ pub unsafe fn sift_rs_f2a_em_out_free(eo: *mut EmOutC) -> Result<(), sift_host::
         eor.pad0 = 0;
         if eor.pools_open {
             eor.pools_open = false;
-            let st1 = crate::status_of(
-                err,
-                sift_f2a_scpool_close(eor.entries_pool.as_mut_ptr().cast(), false),
-            );
-            let mut eb2 = SiftErrBuf::default();
-            let st2 = crate::status_of(
-                if st1.is_ok() { err } else { &mut eb2 },
-                sift_f2a_scpool_close(eor.fences_pool.as_mut_ptr().cast(), false),
-            );
-            crate::try_status!(st1);
-            return st2;
+            let res1 = sift_f2a_scpool_close(eor.entries_pool.as_mut_ptr().cast(), false);
+            let res2 = sift_f2a_scpool_close(eor.fences_pool.as_mut_ptr().cast(), false);
+            res1?;
+            return res2;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 fn em_out_part_slot(eo: &mut EmOutC, part_id: u64) -> u32 {
     unsafe {

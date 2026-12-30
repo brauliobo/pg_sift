@@ -158,15 +158,16 @@ pub(crate) fn reader_hot_hdr_read(
             packed_read(r, u64::from(r.hdr.hot_hdr_off), &mut packed)?;
             let mut eb = SiftErrBuf::default();
             sift_f2b_hook_colz_require(i32::from(SIFT_CC_ALG_LZ4), c"scope hot header".as_ptr())?;
-            crate::try_status!(
-            sift_host_lz4_decompress(
+            if sift_host_lz4_decompress(
                 packed.as_ptr(),
                 packed.len(),
                 raw.as_mut_ptr(),
                 raw_len as usize,
                 &mut eb,
-            )
-         => seg_corrupt(r, c"Invalid compressed scope hot header."));
+            ) != SiftStatus::Ok
+            {
+                return seg_corrupt(r, c"Invalid compressed scope hot header.");
+            }
             #[cfg(feature = "testing")]
             {
                 (*crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats.as_ptr())
@@ -346,12 +347,7 @@ fn decode_sub_raw(
         } else {
             let mut packed = vec![0u8; packed_len as usize];
             packed_read(r, blob_off + sub.off, &mut packed)?;
-            crate::scope::store::call_eb(|eb| {
-                crate::status_of(
-                    eb,
-                    sift_f2b_hook_colz_require(i32::from(SIFT_CC_ALG_ZSTD), label.as_ptr()),
-                )
-            })?;
+            sift_f2b_hook_colz_require(i32::from(SIFT_CC_ALG_ZSTD), label.as_ptr())?;
             let mut eb = SiftErrBuf::default();
             let dst_st = sift_host_zstd_decompress(
                 packed.as_ptr(),

@@ -179,13 +179,12 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_dayblocks(
     nrecs: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        emit_dir_section::<SiftScopeDayBlockEntryC>(out, nrecs, err, |i, b, d, n, c, m| {
-            let rec = recs.add(i as usize);
-            crate::status_of(
-                err,
-                sift_rs_f2a_emit_dayblocks_key(i, rec, out, b, d, n, c, m),
-            )
-        })
-    }
+    sift_pg_base::ffi_guard!(err, {
+        unsafe {
+            emit_dir_section::<SiftScopeDayBlockEntryC>(out, nrecs, |i, b, d, n, c, m| {
+                let rec = recs.add(i as usize);
+                sift_rs_f2a_emit_dayblocks_key(i, rec, out, b, d, n, c, m)
+            })
+        }
+    })
 }

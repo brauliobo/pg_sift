@@ -20,63 +20,52 @@ use crate::scope::store::pg::{
 use crate::shared::SiftMeasMaskC;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_pg_base::pg::frame::pg_rs_call;
 pub(super) unsafe fn leaf_direct_exact(
     p: *mut CScopeParts,
     s: *mut CScopeSlot,
     leaf: i32,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut ph = -1i32;
-        crate::check_status(crate::status_of(
-            err,
-            sift_pg_slot_phys_direct(p, s.cast(), leaf, false, &mut ph),
-        ))?;
+        sift_pg_slot_phys_direct(p, s.cast(), leaf, false, &mut ph)?;
         if ph != leaf {
             return Ok(false);
         }
         let mut ex = false;
-        let rs = crate::status_of(err, sift_pg_slot_leaf_exact(p, s.cast(), leaf, &mut ex));
-        if rs != SiftStatus::Ok {
-            Err(rs)
-        } else {
-            Ok(ex)
-        }
+        sift_pg_slot_leaf_exact(p, s.cast(), leaf, &mut ex)?;
+        Ok(ex)
     }
 }
 pub(super) unsafe fn slot_leaves_direct_exact(
     p: *mut CScopeParts,
     s: *mut CScopeSlot,
     sp: &CSiblingPreagg,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let sc = &*(*p).sc.cast::<CScopeCfgFull>();
-        if !leaf_direct_exact(p, s, sc.member_leaf, err)? {
+        if !leaf_direct_exact(p, s, sc.member_leaf)? {
             return Ok(false);
         }
-        if sc.time_leaf >= 0 && !leaf_direct_exact(p, s, sc.time_leaf, err)? {
+        if sc.time_leaf >= 0 && !leaf_direct_exact(p, s, sc.time_leaf)? {
             return Ok(false);
         }
         for d in 0..usize::from(sc.shape.ndims).min(SIFT_SCOPE_DIMS_CAP) {
-            if !leaf_direct_exact(p, s, i32::from(sc.dim_desc[d].leaf), err)? {
+            if !leaf_direct_exact(p, s, i32::from(sc.dim_desc[d].leaf))? {
                 return Ok(false);
             }
         }
         for m in 0..usize::from(sc.shape.nmeas).min(SIFT_SCOPE_MEAS_CAP) {
-            if !leaf_direct_exact(p, s, sc.meas_leaf[m], err)? {
+            if !leaf_direct_exact(p, s, sc.meas_leaf[m])? {
                 return Ok(false);
             }
         }
-        if sp.has_maps {
-            if !leaf_direct_exact(p, s, sp.map_group_leaf, err)?
-                || !leaf_direct_exact(p, s, sp.map_key_leaf, err)?
-            {
-                return Ok(false);
-            }
+        if sp.has_maps
+            && (!leaf_direct_exact(p, s, sp.map_group_leaf)?
+                || !leaf_direct_exact(p, s, sp.map_key_leaf)?)
+        {
+            return Ok(false);
         }
         Ok(true)
     }
@@ -93,8 +82,7 @@ pub(super) unsafe fn load_dim_maps(
     ppart: *mut sift_pg_col::host::types::CSiftPart,
     cd: &CPreaggCubeFull,
     cand: &SiblingPreaggCand,
-    err: *mut SiftErrBuf,
-) -> Result<Option<PreaggDimMaps>, SiftStatus> {
+) -> Result<Option<PreaggDimMaps>, sift_host::SiftError> {
     unsafe {
         let sc = &*(*p).sc.cast::<CScopeCfgFull>();
         let mut dm = PreaggDimMaps {
@@ -104,23 +92,14 @@ pub(super) unsafe fn load_dim_maps(
         let mut base_part = ptr::null_mut();
         let load_dict = |leaf: i32,
                          base_part: &mut *mut sift_pg_col::host::types::CSiftPart|
-         -> Result<*const CPartDict, SiftStatus> {
+         -> Result<*const CPartDict, sift_host::SiftError> {
             let mut dict = ptr::null();
-            crate::check_status(crate::status_of(
-                &mut *err,
-                sift_pg_part_dict_load(index, ppart, leaf, &mut dict),
-            ))?;
+            sift_pg_part_dict_load(index, ppart, leaf, &mut dict)?;
             if dict.is_null() {
                 if base_part.is_null() {
-                    crate::check_status(crate::status_of(
-                        &mut *err,
-                        sift_pg_over_slot_part(p, s, base_part),
-                    ))?;
+                    sift_pg_over_slot_part(p, s, base_part)?;
                 }
-                crate::check_status(crate::status_of(
-                    &mut *err,
-                    sift_pg_part_dict_load((*p).rel, *base_part, leaf, &mut dict),
-                ))?;
+                sift_pg_part_dict_load((*p).rel, *base_part, leaf, &mut dict)?;
             }
             Ok(dict)
         };
@@ -280,20 +259,16 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
         if sp.ncands == 0 {
             return false;
         }
-        let mut handled = false;
-        pg_rs_call(p.rel, |eb| {
+        crate::pg_result_val(p.rel, || -> Result<bool, sift_host::SiftError> {
             let (mut s_raw, mut g0) = (ptr::null_mut(), 0u32);
-            let rs = crate::status_of(
-                eb,
-                sift_pg_over_slot_of(p_ptr, base_gidx, &mut s_raw, &mut g0),
-            );
-            if rs != SiftStatus::Ok || s_raw.is_null() {
-                return rs;
+            sift_pg_over_slot_of(p_ptr, base_gidx, &mut s_raw, &mut g0)?;
+            if s_raw.is_null() {
+                return Ok(false);
             }
             let s_ptr = s_raw.cast::<CScopeSlot>();
             let s = &*s_ptr;
             if g0 + ngranules > s.ng {
-                return SiftStatus::Ok;
+                return Ok(false);
             }
             let phys_lo = s.phys_first + g0;
             let phys_hi = phys_lo + ngranules;
@@ -304,12 +279,10 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                 || s.d.col_delta_blk != INVALID_BLOCK_NUMBER
                 || sift_pg_w4_view_counts_cells(p_ptr, s_ptr)
             {
-                return SiftStatus::Ok;
+                return Ok(false);
             }
-            match slot_leaves_direct_exact(p_ptr, s_ptr, sp, eb) {
-                Ok(true) => {}
-                Ok(false) => return SiftStatus::Ok,
-                Err(st) => return st,
+            if !slot_leaves_direct_exact(p_ptr, s_ptr, sp)? {
+                return Ok(false);
             }
             let whole_part = phys_lo == 0 && phys_hi == s.d.ngranules;
             let base_bytes = if whole_part {
@@ -327,7 +300,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
             for i in 0..sp.ncands as usize {
                 let cand = &mut *sp.cands.add(i);
                 let mut preagg_bytes = 0u64;
-                let got = match collect_part_records(
+                let got = collect_part_records(
                     &mut cand.stored,
                     &s.d,
                     phys_lo,
@@ -335,27 +308,21 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                     whole_part,
                     &mut recs,
                     &mut preagg_bytes,
-                )
-                .map_err(|e| crate::status_of(eb, Err(e)))
-                {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                )?;
                 if !got || (base_bytes > 0 && preagg_bytes >= base_bytes) {
                     continue;
                 }
-                crate::try_status!(sift_host_pg_mcxt_reset(sp.read_cx, eb));
+                sift_pg_base::guard::call_host(|eb| sift_host_pg_mcxt_reset(sp.read_cx, eb))?;
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sp.read_cx);
                 let mut all_grans: Vec<(*mut SiftScopePreaggCellC, u32)> = Vec::new();
-                let (mut total_cells, mut ok) = (0u64, true);
-                let mut err_st = SiftStatus::Ok;
-                for rs_rec in &recs {
-                    let sliced = sift_pg_w4_derived_is_slice(&rs_rec.rec);
-                    let use_rollup = (!whole_part || sliced)
-                        && (rs_rec.rec.link.link_flags & SIFT_DERIVED_PART_PARTIALS) != 0;
-                    let (mut ppart, mut pp_ptr) = (ptr::null_mut(), ptr::null_mut::<CPreaggPart>());
-                    let rs = crate::status_of(
-                        eb,
+                let mut total_cells = 0u64;
+                let cand_res: Result<bool, sift_host::SiftError> = (|| {
+                    for rs_rec in &recs {
+                        let sliced = sift_pg_w4_derived_is_slice(&rs_rec.rec);
+                        let use_rollup = (!whole_part || sliced)
+                            && (rs_rec.rec.link.link_flags & SIFT_DERIVED_PART_PARTIALS) != 0;
+                        let (mut ppart, mut pp_ptr) =
+                            (ptr::null_mut(), ptr::null_mut::<CPreaggPart>());
                         sift_pg_w4_preagg_open_part_sec(
                             cand.stored.index,
                             (&raw const rs_rec.rec.part).cast(),
@@ -366,149 +333,126 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                             },
                             &mut ppart,
                             &mut pp_ptr,
-                        ),
-                    );
-                    if rs != SiftStatus::Ok {
-                        err_st = rs;
-                        break;
-                    }
-                    if pp_ptr.is_null() {
-                        ok = false;
-                        break;
-                    }
-                    let pp = &*pp_ptr;
-                    let per_gran = cand.stored.granularity == SIFT_PREAGG_GRANULE as u8
-                        || sliced
-                        || use_rollup;
-                    let rg0 = if per_gran {
-                        sift_pg_w4_derived_payload_slot(&rs_rec.rec, rs_rec.phys_g0)
-                    } else {
-                        0
-                    };
-                    let rg1 = if per_gran {
-                        rg0 + rs_rec.ngrans
-                    } else {
-                        pp.hdr.ngranules
-                    };
-                    let ci = cand.cube as usize;
-                    if rg1 > pp.hdr.ngranules
-                        || ci >= usize::from(pp.hdr.ncubes)
-                        || !sift_pg_w4_preagg_same_cube(&cand.stored.plan_cubes[ci], &pp.cube[ci])
-                    {
-                        ok = false;
-                        break;
-                    }
-                    let dmaps = match load_dim_maps(
-                        p_ptr,
-                        s_ptr,
-                        sp,
-                        cand.stored.index,
-                        ppart,
-                        &pp.cube[ci],
-                        cand,
-                        eb,
-                    ) {
-                        Ok(Some(dm)) => dm,
-                        Ok(None) => {
-                            ok = false;
-                            break;
+                        )?;
+                        if pp_ptr.is_null() {
+                            return Ok(false);
                         }
-                        Err(st) => {
-                            err_st = st;
-                            break;
-                        }
-                    };
-                    let dc_ptrs: [*const i64; SIFT_SCOPE_DIMS_CAP] = core::array::from_fn(|d| {
-                        if dmaps.code[d].is_empty() {
-                            ptr::null()
+                        let pp = &*pp_ptr;
+                        let per_gran = cand.stored.granularity == SIFT_PREAGG_GRANULE as u8
+                            || sliced
+                            || use_rollup;
+                        let rg0 = if per_gran {
+                            sift_pg_w4_derived_payload_slot(&rs_rec.rec, rs_rec.phys_g0)
                         } else {
-                            dmaps.code[d].as_ptr()
+                            0
+                        };
+                        let rg1 = if per_gran {
+                            rg0 + rs_rec.ngrans
+                        } else {
+                            pp.hdr.ngranules
+                        };
+                        let ci = cand.cube as usize;
+                        if rg1 > pp.hdr.ngranules
+                            || ci >= usize::from(pp.hdr.ncubes)
+                            || !sift_pg_w4_preagg_same_cube(
+                                &cand.stored.plan_cubes[ci],
+                                &pp.cube[ci],
+                            )
+                        {
+                            return Ok(false);
                         }
-                    });
-                    let dc_lens: [u32; SIFT_SCOPE_DIMS_CAP] =
-                        core::array::from_fn(|d| dmaps.code[d].len() as u32);
-                    let cd = &pp.cube[ci];
-                    let mut wire = PreaggGranWireFfi {
-                        cell_size: sift_pg_w4_pag_cell_size(cd),
-                        cd_ndims: u32::from(cd.ndims),
-                        cd_nmeasures: u32::from(cd.nmeasures),
-                        member_dim: cand.member_dim as u32,
-                        time_dim: cand.time_dim.max(0) as u32,
-                        key_dim: cand.key_dim.max(0) as u32,
-                        map_meas_idx: cand.map_meas_idx,
-                        scope_ndims: u32::from(sc.shape.ndims),
-                        scope_nmeas: u32::from(sc.shape.nmeas),
-                        has_maps: sp.has_maps,
-                        has_time: sc.time_leaf >= 0,
-                        pad0: [0; 2],
-                        time_unit: sc.time_unit,
-                        float_meas: sc.shape.float_meas,
-                        bin_meas: sc.shape.bin_meas,
-                        map_slot_mask: SiftMeasMaskC {
-                            w: sp.map_slot_mask.w,
-                        },
-                        dim_map: cand.dim_map,
-                        dim_kinds: core::array::from_fn(|d| sc.dim_desc[d].kind),
-                        meas_map: cand.meas_map,
-                        meas_from_dim: cand.meas_from_dim,
-                    };
-                    for g in rg0..rg1 {
-                        let mut gran = CPreaggGran::default();
-                        let rs = crate::status_of(
-                            eb,
+                        let Some(dmaps) = load_dim_maps(
+                            p_ptr,
+                            s_ptr,
+                            sp,
+                            cand.stored.index,
+                            ppart,
+                            &pp.cube[ci],
+                            cand,
+                        )?
+                        else {
+                            return Ok(false);
+                        };
+                        let dc_ptrs: [*const i64; SIFT_SCOPE_DIMS_CAP] =
+                            core::array::from_fn(|d| {
+                                if dmaps.code[d].is_empty() {
+                                    ptr::null()
+                                } else {
+                                    dmaps.code[d].as_ptr()
+                                }
+                            });
+                        let dc_lens: [u32; SIFT_SCOPE_DIMS_CAP] =
+                            core::array::from_fn(|d| dmaps.code[d].len() as u32);
+                        let cd = &pp.cube[ci];
+                        let mut wire = PreaggGranWireFfi {
+                            cell_size: sift_pg_w4_pag_cell_size(cd),
+                            cd_ndims: u32::from(cd.ndims),
+                            cd_nmeasures: u32::from(cd.nmeasures),
+                            member_dim: cand.member_dim as u32,
+                            time_dim: cand.time_dim.max(0) as u32,
+                            key_dim: cand.key_dim.max(0) as u32,
+                            map_meas_idx: cand.map_meas_idx,
+                            scope_ndims: u32::from(sc.shape.ndims),
+                            scope_nmeas: u32::from(sc.shape.nmeas),
+                            has_maps: sp.has_maps,
+                            has_time: sc.time_leaf >= 0,
+                            pad0: [0; 2],
+                            time_unit: sc.time_unit,
+                            float_meas: sc.shape.float_meas,
+                            bin_meas: sc.shape.bin_meas,
+                            map_slot_mask: SiftMeasMaskC {
+                                w: sp.map_slot_mask.w,
+                            },
+                            dim_map: cand.dim_map,
+                            dim_kinds: core::array::from_fn(|d| sc.dim_desc[d].kind),
+                            meas_map: cand.meas_map,
+                            meas_from_dim: cand.meas_from_dim,
+                        };
+                        for g in rg0..rg1 {
+                            let mut gran = CPreaggGran::default();
                             sift_pg_w4_preagg_gran_read(
                                 cand.stored.index,
                                 pp_ptr,
                                 cand.cube,
                                 g,
                                 &mut gran,
-                            ),
-                        );
-                        if rs != SiftStatus::Ok {
-                            err_st = rs;
-                            break;
+                            )?;
+                            total_cells += u64::from(gran.ncells);
+                            let (mut dec_ok, mut cells_p, mut ncells) =
+                                (false, ptr::null_mut(), 0u32);
+                            if total_cells * 4 > sub_nrows {
+                                return Ok(false);
+                            }
+                            sift_pg_base::guard::call_host(|eb| {
+                                crate::guard::run_ffi(eb, || {
+                                    sift_rs_f2b_preagg_decode_gran(
+                                        gran.cells.cast(),
+                                        gran.ncells,
+                                        &mut wire,
+                                        dc_ptrs.as_ptr(),
+                                        dc_lens.as_ptr(),
+                                        if dmaps.key_to_slot.is_empty() {
+                                            ptr::null()
+                                        } else {
+                                            dmaps.key_to_slot.as_ptr()
+                                        },
+                                        dmaps.key_to_slot.len() as u32,
+                                        &mut dec_ok,
+                                        &mut cells_p,
+                                        &mut ncells,
+                                    )
+                                })
+                            })?;
+                            if !dec_ok {
+                                return Ok(false);
+                            }
+                            all_grans.push((cells_p, ncells));
                         }
-                        total_cells += u64::from(gran.ncells);
-                        let (mut dec_ok, mut cells_p, mut ncells) = (false, ptr::null_mut(), 0u32);
-                        if total_cells * 4 > sub_nrows {
-                            ok = false;
-                            break;
-                        }
-                        let rs = crate::guard::run_ffi(eb, || {
-                            sift_rs_f2b_preagg_decode_gran(
-                                gran.cells.cast(),
-                                gran.ncells,
-                                &mut wire,
-                                dc_ptrs.as_ptr(),
-                                dc_lens.as_ptr(),
-                                if dmaps.key_to_slot.is_empty() {
-                                    ptr::null()
-                                } else {
-                                    dmaps.key_to_slot.as_ptr()
-                                },
-                                dmaps.key_to_slot.len() as u32,
-                                &mut dec_ok,
-                                &mut cells_p,
-                                &mut ncells,
-                            )
-                        });
-                        if rs != SiftStatus::Ok {
-                            err_st = rs;
-                            break;
-                        }
-                        if !dec_ok {
-                            ok = false;
-                            break;
-                        }
-                        all_grans.push((cells_p, ncells));
                     }
-                    if err_st != SiftStatus::Ok || !ok {
-                        break;
-                    }
-                }
+                    Ok(true)
+                })();
                 drop(_mcxt);
-                sift_pg_base::try_status!(err_st);
-                if !ok {
+                if !cand_res? {
                     continue;
                 }
                 for (cells_p, ncells) in all_grans {
@@ -517,11 +461,9 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                     }
                 }
                 sift_pg_base::pg::mcxt::pg_mcxt_reset((sp.read_cx).cast());
-                handled = true;
-                return SiftStatus::Ok;
+                return Ok(true);
             }
-            SiftStatus::Ok
-        });
-        handled
+            Ok(false)
+        })
     }
 }

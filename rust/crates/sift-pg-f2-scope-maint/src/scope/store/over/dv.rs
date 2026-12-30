@@ -68,12 +68,11 @@ pub unsafe fn sift_rs_f2b_decode_dv_granules(
         for d in 0..ndirty {
             let g = sift_f2b_hook_dv_gran_id(dv.cast(), d);
             let mut rows_ptr = ptr::null();
-            let ng = sift_pg_base::guard::host_out(0u32, |output, eb| {
-                crate::status_of(
-                    eb,
-                    sift_f2b_hook_granule_gone(p, s, g, &mut rows_ptr, output),
-                )
-            })?;
+            let ng = {
+                let mut __ho_val = 0u32;
+                let output = &mut __ho_val;
+                (sift_f2b_hook_granule_gone(p, s, g, &mut rows_ptr, output)).map(|()| __ho_val)
+            }?;
             let row_slice = if rows_ptr.is_null() || ng == 0 {
                 &[][..]
             } else {
@@ -121,12 +120,11 @@ fn gone_open(
     p: *mut crate::scope::store::structs::CScopeParts,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (nparts, max_rows, mask) = sift_pg_base::guard::host_out(
-            (0i32, 0u64, ptr::null()),
-            |(nparts, max_rows, mask), eb| {
-                crate::status_of(eb, sift_f2b_hook_gone_begin(p, nparts, max_rows, mask))
-            },
-        )?;
+        let (nparts, max_rows, mask) = {
+            let mut __ho_val = (0i32, 0u64, ptr::null());
+            let (nparts, max_rows, mask) = &mut __ho_val;
+            (sift_f2b_hook_gone_begin(p, nparts, max_rows, mask)).map(|()| __ho_val)
+        }?;
         let mut grans: Vec<GoneGran> = Vec::new();
         let mut total = 0u32;
         let mut ok = true;
@@ -139,12 +137,12 @@ fn gone_open(
                 sift_f2b_hook_gone_prime_batch(p, i, end, mask)?;
             }
             let mut g_arr = ptr::null_mut();
-            let ng = sift_pg_base::guard::host_out(0u32, |output, eb| {
-                crate::status_of(
-                    eb,
-                    sift_f2b_hook_gone_slot_granules(p, i, mask.cast(), &mut g_arr, output),
-                )
-            })?;
+            let ng = {
+                let mut __ho_val = 0u32;
+                let output = &mut __ho_val;
+                (sift_f2b_hook_gone_slot_granules(p, i, mask.cast(), &mut g_arr, output))
+                    .map(|()| __ho_val)
+            }?;
             if ng == 0 {
                 continue;
             }
@@ -281,19 +279,14 @@ fn cache_has_key_span(
         }
         let (mut has_meta, mut key_found, mut nmonths, mut months) =
             (false, false, 0u32, ptr::null_mut::<i32>());
-        crate::scope::store::call_eb(|eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_gone_meta_key_months(
-                    &*p,
-                    key,
-                    &mut has_meta,
-                    &mut key_found,
-                    &mut nmonths,
-                    &mut months,
-                ),
-            )
-        })?;
+        sift_f2b_hook_gone_meta_key_months(
+            &*p,
+            key,
+            &mut has_meta,
+            &mut key_found,
+            &mut nmonths,
+            &mut months,
+        )?;
         if !has_meta {
             return Ok(false);
         }
@@ -332,12 +325,11 @@ fn cache_covers_exclusions(
             return Ok(true);
         }
         let (mut nkeys, mut keys) = (0u32, ptr::null_mut());
-        let ok_list = sift_pg_base::guard::host_out(false, |output, eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_gone_excl_keys(&*p, &mut nkeys, &mut keys, output),
-            )
-        })?;
+        let ok_list = {
+            let mut __ho_val = false;
+            let output = &mut __ho_val;
+            (sift_f2b_hook_gone_excl_keys(&*p, &mut nkeys, &mut keys, output)).map(|()| __ho_val)
+        }?;
         if !ok_list {
             host_pfree(keys as *mut u8);
             return Ok(false);
@@ -409,12 +401,11 @@ pub unsafe fn sift_rs_f2b_gone_sink(
 ) -> Result<i32, sift_host::SiftError> {
     unsafe {
         if !read_gone_state(p).gone_read {
-            let dv_ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                crate::status_of(
-                    eb,
-                    sift_f2b_hook_dv_delta_sink(p, scope_key, span, sink, output),
-                )
-            })?;
+            let dv_ok = {
+                let mut __ho_val = false;
+                let output = &mut __ho_val;
+                (sift_f2b_hook_dv_delta_sink(p, scope_key, span, sink, output)).map(|()| __ho_val)
+            }?;
             if dv_ok {
                 return Ok(SIFT_GONE_ROWS);
             }

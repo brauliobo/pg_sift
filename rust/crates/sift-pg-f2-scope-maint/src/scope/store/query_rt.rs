@@ -43,7 +43,7 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_EXT_SLAB;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use std::ffi::CString;
 /// Prefix of `SiftScopeMapMeasures` (`uint16 n; uint16 built_n; SiftScopeMapMeasure entry[...]`).
@@ -478,7 +478,7 @@ pub(crate) unsafe fn sift_f2b_hook_map_strings_get_or_init(
         if !p.map_strings.is_null() {
             return Ok(());
         }
-        let ptr_md = crate::call_host_val(|err| alloc_map_dispatch(p_ptr, &mut *err))?;
+        let ptr_md = alloc_map_dispatch(p_ptr)?;
         p.map_strings = ptr_md;
         let mm = &*(*p.sc).map_meas.cast::<MapMeasuresPrefix>();
         *n = i32::from(mm.n);
@@ -505,37 +505,24 @@ pub(crate) unsafe fn sift_f2b_hook_map_part_dict_code(
     key_leaf: i32,
     code_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut part = ptr::null_mut();
-        crate::try_status!(unsafe {
-            crate::status_of(err, sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part))
-        });
-        let (rel, m) = unsafe { ((*p_ptr).rel, &*m_ptr) };
-        let mut code = -1i32;
-        let st = unsafe {
-            crate::status_of(
-                err,
-                sift_pg_part_dict_code(rel, part, key_leaf, m.key.as_ptr().cast(), &mut code),
-            )
-        };
-        sift_pg_base::try_status!(st);
-        let s = unsafe { &mut *s_ptr.cast::<CScopeSlot>() };
-        let slot_u = usize::from(m.slot);
-        s.map_code[slot_u] = code;
-        if s.map_codes.is_null() {
-            s.map_codes = match unsafe { alloc_map_dispatch(p_ptr, err) } {
-                Ok(m) => m,
-                Err(st) => return st,
-            };
-        }
-        if code >= 0 {
-            let bkt = ((code as u32) % (2 * (SIFT_SCOPE_MEAS_CAP as u32))) as usize;
-            unsafe { (*s.map_codes.cast::<CMapDispatch>()).bucket[bkt].set(u32::from(m.slot)) };
-        }
-        s.map_code_known.set(u32::from(m.slot));
-        *code_out = code;
-        SiftStatus::Ok
-    })
+    let mut part = ptr::null_mut();
+    unsafe { sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part)? };
+    let (rel, m) = unsafe { ((*p_ptr).rel, &*m_ptr) };
+    let mut code = -1i32;
+    unsafe { sift_pg_part_dict_code(rel, part, key_leaf, m.key.as_ptr().cast(), &mut code)? };
+    let s = unsafe { &mut *s_ptr.cast::<CScopeSlot>() };
+    let slot_u = usize::from(m.slot);
+    s.map_code[slot_u] = code;
+    if s.map_codes.is_null() {
+        s.map_codes = unsafe { alloc_map_dispatch(p_ptr)? };
+    }
+    if code >= 0 {
+        let bkt = ((code as u32) % (2 * (SIFT_SCOPE_MEAS_CAP as u32))) as usize;
+        unsafe { (*s.map_codes.cast::<CMapDispatch>()).bucket[bkt].set(u32::from(m.slot)) };
+    }
+    s.map_code_known.set(u32::from(m.slot));
+    *code_out = code;
+    Ok(())
 }
 pub(crate) unsafe fn sift_f2b_hook_granule_open_for_cells(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
@@ -627,15 +614,16 @@ pub(crate) unsafe fn sift_f2b_hook_scope_cells_run_group(
 pub(crate) use super::dv_rt::*;
 unsafe fn alloc_map_dispatch(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
-    err: &mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
-    unsafe {
+) -> Result<*mut c_void, sift_host::SiftError> {
+    let mut md = ptr::null_mut();
+    sift_pg_base::guard::call_host(|err| unsafe {
         let pcx = sift_pg_mcxt_of(p_ptr);
-        let md = super::common::host_alloc_in(pcx, size_of::<CMapDispatch>(), true, err);
+        md = super::common::host_alloc_in(pcx, size_of::<CMapDispatch>(), true, err);
         if md.is_null() {
-            Err(SiftStatus::ErrOom)
+            SiftStatus::ErrOom
         } else {
-            Ok(md.cast())
+            SiftStatus::Ok
         }
-    }
+    })?;
+    Ok(md.cast())
 }

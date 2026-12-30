@@ -15,7 +15,6 @@ use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod lookup;
 pub(crate) use lookup::v3_route_key_range_inner;

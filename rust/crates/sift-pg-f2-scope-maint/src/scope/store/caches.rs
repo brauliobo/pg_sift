@@ -1,5 +1,5 @@
 use super::hot_cache::CSiftScopeNeedMask;
-use super::{CRelFileLocator, host_palloc, status_to_err};
+use super::{CRelFileLocator, host_palloc};
 use crate::c::sift_host_alloc;
 use crate::host::{
     sift_pin_cache_bytes, sift_pin_cache_drop, sift_pin_cache_drop_all, sift_pin_cache_evict_one,
@@ -336,21 +336,16 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
             let mut h_grans = ptr::null_mut();
             let mut nhits = 0u32;
             let mut resolved = false;
-            let mut eb = SiftErrBuf::default();
-            let st = crate::status_of(
-                &mut eb,
-                sift_f2b_hook_tid_resolve(
-                    p,
-                    s.cast(),
-                    miss.as_ptr(),
-                    miss.len() as u32,
-                    &mut h_tids,
-                    &mut h_grans,
-                    &mut nhits,
-                    &mut resolved,
-                ),
-            );
-            if let Err(e) = status_to_err(st, &eb) {
+            if let Err(e) = sift_f2b_hook_tid_resolve(
+                p,
+                s.cast(),
+                miss.as_ptr(),
+                miss.len() as u32,
+                &mut h_tids,
+                &mut h_grans,
+                &mut nhits,
+                &mut resolved,
+            ) {
                 if !pin.is_null() {
                     sift_pin_cache_unpin(pin);
                 }
@@ -397,14 +392,14 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                     memo_ensure_registered();
                     if sift_cache_room(bytes) {
                         let mut cx: *mut HostMemCtx = ptr::null_mut();
-                        let cst = crate::status_of(
-                            &mut eb,
-                            sift_f2b_hook_cache_create_cx_in_current(
-                                c"sift cache scope tid memo".as_ptr(),
-                                &mut cx,
-                            ),
-                        );
-                        if cst == SiftStatus::Ok && !cx.is_null() {
+                        if sift_f2b_hook_cache_create_cx_in_current(
+                            c"sift cache scope tid memo".as_ptr(),
+                            &mut cx,
+                        )
+                        .is_ok()
+                            && !cx.is_null()
+                        {
+                            let mut eb = SiftErrBuf::default();
                             let kept =
                                 sift_host_alloc(cx, ptr::null_mut(), bytes, 8, false, &mut eb)
                                     .cast::<MemoPair>();

@@ -27,7 +27,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftManifestScopeRef;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use std::ffi::CString;
 /* ---- pack & chunk_tree_open ---- */
@@ -73,56 +73,42 @@ pub(crate) unsafe fn sift_f2b_hook_scope_open_part_run(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_pg_base::guard::call_host(|err| {
-            *ok_out = false;
-            let cx = match crate::f2::scope::store::common::mcxt_create_child(
-                c"sift scope summary",
-                false,
-            )
-            .map_err(|e| crate::status_of(err, Err(e)))
-            {
-                Ok(c) => c,
-                Err(st) => return st,
-            };
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-            let mut ok = false;
-            let is_dj = !sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL).is_null();
-            let st = if is_dj {
+        *ok_out = false;
+        let cx = crate::f2::scope::store::common::mcxt_create_child(c"sift scope summary", false)?;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+        let mut ok = false;
+        let is_dj = !sift_pg_part_section(part, SEC_SCOPE_DELTA_JOURNAL).is_null();
+        let res = if is_dj {
+            sift_pg_base::guard::call_host(|err| {
                 crate::guard::run_ffi(err, || {
                     sift_rs_f2b_dj_open(rel, part, m.cast(), flags, &mut ok)
                 })
-            } else {
-                crate::status_of(
-                    err,
-                    sift_rs_f2b_ctree_open(rel, part, m.cast(), flags, &mut ok),
-                )
-            };
-            drop(_mcxt);
-            if st != SiftStatus::Ok {
-                sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
-                return st;
-            }
-            if ok {
-                (*m.cast::<SiftScopeMetaC>()).owner = cx;
-            } else {
-                crate::try_status!(sift_host_pg_mcxt_delete(cx, err));
-            }
-            *ok_out = ok;
-            SiftStatus::Ok
-        })
+            })
+        } else {
+            sift_rs_f2b_ctree_open(rel, part, m.cast(), flags, &mut ok)
+        };
+        drop(_mcxt);
+        if let Err(e) = res {
+            sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
+            return Err(e);
+        }
+        if ok {
+            (*m.cast::<SiftScopeMetaC>()).owner = cx;
+        } else {
+            sift_pg_base::guard::call_host(|err| sift_host_pg_mcxt_delete(cx, err))?;
+        }
+        *ok_out = ok;
+        Ok(())
     }
 }
 pub(crate) unsafe fn open_part_then(
     rel: *mut HostRel,
     blk: u32,
     gen_id: u64,
-    err: *mut SiftErrBuf,
-    opener: impl FnOnce(*const sift_pg_col::host::types::CSiftPart) -> SiftStatus,
-) -> SiftStatus {
+    opener: impl FnOnce(*const sift_pg_col::host::types::CSiftPart) -> Result<(), sift_host::SiftError>,
+) -> Result<(), sift_host::SiftError> {
     let mut part = ptr::null_mut();
-    crate::try_status!(unsafe {
-        crate::status_of(&mut *err, sift_pg_part_open(rel, blk, gen_id, 0, &mut part))
-    });
+    unsafe { sift_pg_part_open(rel, blk, gen_id, 0, &mut part) }?;
     opener(part)
 }
 pub(crate) unsafe fn sift_f2b_hook_scope_open_ref_run(
@@ -131,27 +117,18 @@ pub(crate) unsafe fn sift_f2b_hook_scope_open_ref_run(
     m: *mut c_void,
     flags: u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (sref, mut ok) = (&*sref_ptr, false);
-        crate::try_status!(open_part_then(
-            rel,
-            sref.header_blk,
-            sref.meta_gen,
-            err,
-            |part| {
-                crate::status_of(
-                    &mut *err,
-                    sift_f2b_hook_scope_open_part_run(rel, part, m.cast(), flags, &mut ok),
-                )
-            }
-        ));
+        open_part_then(rel, sref.header_blk, sref.meta_gen, |part| {
+            sift_f2b_hook_scope_open_part_run(rel, part, m.cast(), flags, &mut ok)
+        })?;
         if !ok {
             let msg = format!("The summary of scope {} is damaged.", sref.scope_ord);
             let cmsg = CString::new(msg).unwrap_or_default();
-            return crate::status_of(err, sift_pg_corrupt(rel, cmsg.as_ptr()));
+            return sift_pg_corrupt(rel, cmsg.as_ptr());
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_ctree_open_run(
     rel: *mut HostRel,

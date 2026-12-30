@@ -269,17 +269,12 @@ pub(crate) unsafe fn sift_rs_f2b_copy_reused_chunk(
         }
         count_reused_payload(u64::from(old_len));
         let read_packed = |off_p: u64, dst_b: &mut [u8]| -> Result<(), SiftError> {
-            crate::scope::store::call_eb(|eb| {
-                crate::status_of(
-                    eb,
-                    sift_f2b_hook_ctree_packed_read(
-                        old,
-                        off_p,
-                        dst_b.len() as u64,
-                        dst_b.as_mut_ptr().cast(),
-                    ),
-                )
-            })
+            sift_f2b_hook_ctree_packed_read(
+                old,
+                off_p,
+                dst_b.len() as u64,
+                dst_b.as_mut_ptr().cast(),
+            )
         };
         let off = if align_page && u64::from(old_len) <= (SIFT_PAGE_PAYLOAD as u64) {
             let mut buf = vec![0u8; old_len as usize];

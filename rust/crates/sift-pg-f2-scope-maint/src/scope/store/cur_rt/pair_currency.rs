@@ -145,40 +145,31 @@ pub(super) unsafe fn delta_park(
         let mut cx = ptr::null_mut();
         let mut d_ptr: *mut PairDelta = ptr::null_mut();
         let (xmin, xmax, curcid, xcnt, subxcnt, subovf, xip, subxip) = read_snap_fields(snap);
-        pg_rs_call(rel, |eb| {
-            crate::try_status!(sift_pg_mcxt_create(
-                sift_pg_w5b_top_xact_cx(),
-                c"sift scope pair delta".as_ptr(),
-                false,
-                &mut cx,
-                eb,
-            ));
-            d_ptr =
-                sift_host_alloc(cx, ptr::null_mut(), size_of::<PairDelta>(), 0, true, eb).cast();
-            if d_ptr.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            let xc = sift_host_alloc(
-                cx,
-                ptr::null_mut(),
-                (xcnt.max(1) as usize) * 4,
-                0,
-                false,
-                eb,
-            )
-            .cast::<u32>();
-            let sc = sift_host_alloc(
-                cx,
-                ptr::null_mut(),
-                (subxcnt.max(1) as usize) * 4,
-                0,
-                false,
-                eb,
-            )
-            .cast::<u32>();
-            if xc.is_null() || sc.is_null() {
-                return SiftStatus::ErrOom;
-            }
+        crate::pg_result(rel, || -> Result<(), sift_host::SiftError> {
+            sift_pg_base::guard::call_host(|eb| {
+                sift_pg_mcxt_create(
+                    sift_pg_w5b_top_xact_cx(),
+                    c"sift scope pair delta".as_ptr(),
+                    false,
+                    &mut cx,
+                    eb,
+                )
+            })?;
+            let alloc_in = |sz: usize, zero: bool| -> Result<*mut u8, sift_host::SiftError> {
+                let mut p = ptr::null_mut();
+                sift_pg_base::guard::call_host(|eb| {
+                    p = sift_host_alloc(cx, ptr::null_mut(), sz, 0, zero, eb);
+                    if p.is_null() {
+                        SiftStatus::ErrOom
+                    } else {
+                        SiftStatus::Ok
+                    }
+                })?;
+                Ok(p)
+            };
+            d_ptr = alloc_in(size_of::<PairDelta>(), true)?.cast();
+            let xc = alloc_in((xcnt.max(1) as usize) * 4, false)?.cast::<u32>();
+            let sc = alloc_in((subxcnt.max(1) as usize) * 4, false)?.cast::<u32>();
             if xcnt > 0 {
                 sift_pg_base::guard::copy_opt(xip, xc, xcnt as usize);
             }
@@ -200,7 +191,7 @@ pub(super) unsafe fn delta_park(
             d.subxip = sc;
             d.written = written;
             journal_stamps(rel, ord, m, &mut d.stamp);
-            crate::status_of(eb, sift_pg_w5b_mcxt_reg_cb(cx, delta_forget, d_ptr.cast()))
+            sift_pg_w5b_mcxt_reg_cb(cx, delta_forget, d_ptr.cast())
         });
         PARKED.with(|p| p.set(d_ptr));
         d_ptr
@@ -558,7 +549,7 @@ pub(crate) unsafe fn sift_f2s_range_resume_start(
 pub(crate) use super::super::scope_open_rt::schema_matches_store as sift_f2s_schema_matches;
 pub unsafe extern "C" fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap {
     let mut snap = ptr::null_mut();
-    unsafe { pg_global::call(|eb| crate::status_of(eb, sift_pg_w5b_maint_snap(true, &mut snap))) };
+    unsafe { pg_global::result(|| sift_pg_w5b_maint_snap(true, &mut snap)) };
     snap
 }
 pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> bool {

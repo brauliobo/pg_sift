@@ -19,8 +19,8 @@ use crate::shared::{CSiftPartTailView, CSiftPartitionEntry};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::abi::sift_types::{CSiftPartDesc, SiftPlanPartList as CPlanPartList};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use std::collections::HashSet;
@@ -220,62 +220,51 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
     out: *mut CSiftScopeImpactPlan,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *ok_out = false;
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         if base.is_null() || ledger_ptr.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let ledger = &*ledger_ptr.cast::<SiftDerivedLedger>();
         if ledger.n <= 0
             || ledger.header.derived_state != SIFT_DERIVED_READY
             || ledger.records.is_null()
         {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let first = &*ledger.records;
-        let mut meta = match super::dj_rt::open_desc_lazy(
-            index,
-            first.part.header_blk,
-            first.part.part_gen,
-            err,
-        ) {
-            Ok(m) => m,
-            Err(st) => return st,
-        };
-        let mut status = SiftStatus::Ok;
-        if sift_pg_col_meta_manifest_version(base.cast())
-            > ledger.header.synced_base_manifest_version
-        {
-            status = crate::status_of(err, plan_base_impact(base, index, ledger, plan, &meta, out));
-        }
-        if status == SiftStatus::Ok {
+        let mut meta =
+            super::dj_rt::open_desc_lazy(index, first.part.header_blk, first.part.part_gen)?;
+        let res: Result<(), sift_host::SiftError> = (|| {
+            if sift_pg_col_meta_manifest_version(base.cast())
+                > ledger.header.synced_base_manifest_version
+            {
+                plan_base_impact(base, index, ledger, plan, &meta, out)?;
+            }
             let (mut busy, mut have_snap, mut got_edits) = (false, false, false);
             let (mut keys_ptr, mut nkeys, mut edits) = (ptr::null_mut(), 0u32, ptr::null_mut());
-            status = crate::status_of(
-                err,
-                sift_pg_cur_lock_and_edits(
-                    index,
-                    (&raw const meta).cast(),
-                    SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS,
-                    &mut busy,
-                    &mut have_snap,
-                    &mut got_edits,
-                    &mut keys_ptr,
-                    &mut nkeys,
-                    &mut edits,
-                ),
-            );
-            if status == SiftStatus::Ok {
-                if busy {
-                    (*out).pairs_lock_busy = true;
-                } else if have_snap {
-                    let ocr = meta.chunk_reader.cast::<CScopeChunkReader>();
-                    let ocr_nchunks = if ocr.is_null() {
-                        0u32
-                    } else {
-                        u32::from((*ocr).hdr.nchunks)
-                    };
+            sift_pg_cur_lock_and_edits(
+                index,
+                (&raw const meta).cast(),
+                SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS,
+                &mut busy,
+                &mut have_snap,
+                &mut got_edits,
+                &mut keys_ptr,
+                &mut nkeys,
+                &mut edits,
+            )?;
+            if busy {
+                (*out).pairs_lock_busy = true;
+            } else if have_snap {
+                let ocr = meta.chunk_reader.cast::<CScopeChunkReader>();
+                let ocr_nchunks = if ocr.is_null() {
+                    0u32
+                } else {
+                    u32::from((*ocr).hdr.nchunks)
+                };
+                let pair_res: Result<(), sift_host::SiftError> = (|| {
                     if !got_edits {
                         sift_rs_f2b_impact_pair(
                             &mut *out,
@@ -296,18 +285,15 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                                 nkeys,
                             );
                             let (mut dirty, mut nd) = (ptr::null_mut(), 0u32);
-                            status = crate::status_of(
-                                err,
-                                sift_pg_scope_dirty_fast(
-                                    (&raw const meta).cast(),
-                                    edits,
-                                    keys_ptr,
-                                    nm,
-                                    &mut dirty,
-                                    &mut nd,
-                                ),
+                            let dirty_res = sift_pg_scope_dirty_fast(
+                                (&raw const meta).cast(),
+                                edits,
+                                keys_ptr,
+                                nm,
+                                &mut dirty,
+                                &mut nd,
                             );
-                            if status == SiftStatus::Ok {
+                            if dirty_res.is_ok() {
                                 let mut est_b = 0u64;
                                 let dc = if !ocr.is_null() {
                                     sift_f2s_mark_dirty_chunks(
@@ -335,6 +321,7 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                                 );
                             }
                             sift_pg_base::guard::free_opt(dirty);
+                            dirty_res?;
                         } else {
                             sift_rs_f2b_impact_pair(
                                 &mut *out,
@@ -350,18 +337,21 @@ pub(crate) unsafe fn sift_f2b_hook_impact_plan_run(
                             );
                         }
                     }
-                    sift_pg_base::guard::free_opt(keys_ptr);
-                    if !edits.is_null() {
-                        let _ = sift_rs_f2a_spm_free(edits);
-                    }
+                    Ok(())
+                })();
+                sift_pg_base::guard::free_opt(keys_ptr);
+                if !edits.is_null() {
+                    let _ = sift_rs_f2a_spm_free(edits);
                 }
+                pair_res?;
             }
-        }
-        let st_close = crate::status_of(err, sift_rs_f2a_scope_meta_close(&mut meta));
-        sift_pg_base::try_status!(status);
-        sift_pg_base::try_status!(st_close);
+            Ok(())
+        })();
+        let close_res = sift_rs_f2a_scope_meta_close(&mut meta);
+        res?;
+        close_res?;
         (*out).valid = true;
         *ok_out = true;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

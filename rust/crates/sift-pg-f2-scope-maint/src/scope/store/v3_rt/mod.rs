@@ -19,7 +19,6 @@ use crate::scope::store::types::{
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod lazy_run_index;
 pub(crate) use self::lazy_run_index::*;
@@ -114,20 +113,16 @@ pub(super) unsafe fn v3_scan(
     mr: &CManifestRead,
     fp: *const u64,
     nfp: u32,
-    err: &mut SiftErrBuf,
-) -> Result<V3ScanOut, SiftStatus> {
+) -> Result<V3ScanOut, sift_host::SiftError> {
     unsafe {
         let npd = old.root_v3.npartitions as usize;
         let mut pd = vec![<CScopePartitionV3 as FromZeros>::new_zeroed(); npd];
-        crate::check_status(crate::status_of(
-            err,
-            sift_f2b_hook_bytes_read(
-                (&raw const old.part_dir).cast(),
-                old.root_v3.directory_off,
-                (npd * size_of::<CScopePartitionV3>()) as u64,
-                pd.as_mut_ptr().cast(),
-            ),
-        ))?;
+        sift_f2b_hook_bytes_read(
+            (&raw const old.part_dir).cast(),
+            old.root_v3.directory_off,
+            (npd * size_of::<CScopePartitionV3>()) as u64,
+            pd.as_mut_ptr().cast(),
+        )?;
         let mr_n = mr.n.max(0) as usize;
         let mut mi = Vec::with_capacity(mr_n.max(1));
         for k in 0..mr_n {
@@ -141,66 +136,61 @@ pub(super) unsafe fn v3_scan(
                 pad: [0; 3],
             });
         }
-        let md =
-            crate::f2::scope::store::common::host_alloc_cur(mr_n.max(1), true, err).cast::<bool>();
-        if md.is_null() {
-            return Err(SiftStatus::ErrOom);
-        }
+        let md = crate::f2::scope::store::common::host_palloc(mr_n.max(1), true)?.cast::<bool>();
         let mut batches = ptr::null_mut();
         let (mut nb, mut nruns, mut dp, mut sp, mut dn) = (0u32, 0u32, 0u32, 0u32, 0u32);
         let (mut sr, mut snp) = (0u64, 0u64);
-        crate::check_status(crate::guard::run_ffi(err, || {
-            sift_rs_f2b_v3_scan_plan(
-                pd.as_ptr(),
-                npd as u32,
-                mi.as_ptr(),
-                mr_n as u32,
-                fp,
-                nfp,
-                (old.hdr.flags & SIFT_SMETA_L2_ONLY) != 0,
-                old.hdr.max_part_gen,
-                md,
-                &mut batches,
-                &mut nb,
-                &mut nruns,
-                &mut dp,
-                &mut sp,
-                &mut dn,
-                &mut sr,
-                &mut snp,
-            )
-        }))?;
+        sift_pg_base::guard::call_host(|err| {
+            crate::guard::run_ffi(err, || {
+                sift_rs_f2b_v3_scan_plan(
+                    pd.as_ptr(),
+                    npd as u32,
+                    mi.as_ptr(),
+                    mr_n as u32,
+                    fp,
+                    nfp,
+                    (old.hdr.flags & SIFT_SMETA_L2_ONLY) != 0,
+                    old.hdr.max_part_gen,
+                    md,
+                    &mut batches,
+                    &mut nb,
+                    &mut nruns,
+                    &mut dp,
+                    &mut sp,
+                    &mut dn,
+                    &mut sr,
+                    &mut snp,
+                )
+            })
+        })?;
         let runs = if nruns > 0 {
             let bytes = (nruns as usize) * size_of::<CScopeGenerationRunV3>();
-            let p = crate::f2::scope::store::common::host_alloc_cur(bytes, false, err)
-                .cast::<CScopeGenerationRunV3>();
-            if p.is_null() {
-                sift_pg_base::guard::free_opt(batches);
-                return Err(SiftStatus::ErrOom);
+            match crate::f2::scope::store::common::host_palloc(bytes, false) {
+                Ok(p) => p.cast::<CScopeGenerationRunV3>(),
+                Err(e) => {
+                    sift_pg_base::guard::free_opt(batches);
+                    return Err(e);
+                }
             }
-            p
         } else {
             ptr::null_mut()
         };
         let mut off = 0usize;
-        let mut status = SiftStatus::Ok;
+        let mut res = Ok(());
         for &bt in sift_pg_base::guard::opt_slice(batches, nb as usize) {
-            status = crate::status_of(
-                err,
-                sift_f2b_hook_bytes_read(
-                    (&raw const old.part_dir).cast(),
-                    bt.runs_off,
-                    u64::from(bt.runs_cnt) * (size_of::<CScopeGenerationRunV3>() as u64),
-                    runs.add(off).cast(),
-                ),
+            res = sift_f2b_hook_bytes_read(
+                (&raw const old.part_dir).cast(),
+                bt.runs_off,
+                u64::from(bt.runs_cnt) * (size_of::<CScopeGenerationRunV3>() as u64),
+                runs.add(off).cast(),
             );
-            if status != SiftStatus::Ok {
+            if res.is_err() {
                 break;
             }
             off += bt.runs_cnt as usize;
         }
         sift_pg_base::guard::free_opt(batches);
-        status.into_result()?;
+        res?;
         Ok(V3ScanOut {
             md,
             runs,
@@ -221,18 +211,15 @@ pub(crate) unsafe fn sift_f2b_hook_v3_plan_diff_run(
     d_ptr: *mut CSiftF2PartDiff,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *pl_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
         let (old, mr) = (old_ptr, mr_ptr);
-        let ok = sift_pg_base::try_status!(
-            value,
-            v3_can_skip(old, mr, ask).map_err(|e| crate::status_of(err, Err(e)))
-        );
+        let ok = v3_can_skip(old, mr, ask)?;
         *ok_out = ok;
         if !ok {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        let sc = sift_pg_base::try_status!(value, v3_scan(old, mr, ptr::null(), 0, err));
+        let sc = v3_scan(old, mr, ptr::null(), 0)?;
         let (d, pl) = (&mut *d_ptr, &mut *pl_ptr);
         d.kept_rows += sc.sr;
         d.nkept += sc.snp as u32;
@@ -242,10 +229,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_plan_diff_run(
         pl.dirty_parts = sc.dp;
         pl.skipped_parts = sc.sp;
         pl.dirty_nman = sc.dn;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_gen_map_init(&mut pl.named, sc.nruns.max(1))
-        ));
+        sift_pg_gen_map_init(&mut pl.named, sc.nruns.max(1))?;
         for r in 0..sc.nruns {
             let g = (*pl.runs.add(r as usize)).part_gen;
             let mut hv = 0u32;
@@ -253,8 +237,8 @@ pub(crate) unsafe fn sift_f2b_hook_v3_plan_diff_run(
                 sift_pg_gen_map_put(&mut pl.named, g, r);
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn free_ptrs_and_gen_map(a: *mut c_void, b: *mut c_void, gm: &CGenMap) {
     unsafe {
@@ -295,16 +279,13 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
     lpo: &mut u32,
     zpo: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let idx = &mut *idx_ptr;
         *idx = sift_pg_base::zero::FromZeros::new_zeroed();
         let (old, mr) = (&*old_ptr, &*mr_ptr);
-        let can = sift_pg_base::try_status!(
-            value,
-            v3_can_skip(old, mr, al).map_err(|e| crate::status_of(err, Err(e)))
-        );
+        let can = v3_can_skip(old, mr, al)?;
         let (md, nr, ld, lz, lr) = if can {
-            let sc = sift_pg_base::try_status!(value, v3_scan(old, mr, fp, nfp, err));
+            let sc = v3_scan(old, mr, fp, nfp)?;
             idx.runs = sc.runs;
             idx.nruns = sc.nruns;
             (sc.md, sc.nruns, sc.dp, sc.sp, sc.sr)
@@ -315,36 +296,23 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
             idx.nruns = nr;
             if nr > 0 {
                 let bytes = (nr as usize) * size_of::<CScopeGenerationRunV3>();
-                let p = crate::f2::scope::store::common::host_alloc_cur(bytes, false, err)
+                let p = crate::f2::scope::store::common::host_palloc(bytes, false)?
                     .cast::<CScopeGenerationRunV3>();
-                if p.is_null() {
-                    return SiftStatus::ErrOom;
-                }
                 idx.runs = p;
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_f2b_hook_bytes_read(
-                        (&raw const old.part_dir).cast(),
-                        ro,
-                        bytes as u64,
-                        p.cast()
-                    )
-                ));
+                sift_f2b_hook_bytes_read(
+                    (&raw const old.part_dir).cast(),
+                    ro,
+                    bytes as u64,
+                    p.cast(),
+                )?;
             }
             (ptr::null_mut(), nr, mr.n as u32, 0u32, 0u64)
         };
         if nr > 0 {
             idx.next =
-                crate::f2::scope::store::common::host_alloc_cur((nr as usize) * 4, false, err)
-                    .cast();
-            if idx.next.is_null() {
-                return SiftStatus::ErrOom;
-            }
+                crate::f2::scope::store::common::host_palloc((nr as usize) * 4, false)?.cast();
         }
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_gen_map_init(&mut idx.head, nr.max(1))
-        ));
+        sift_pg_gen_map_init(&mut idx.head, nr.max(1))?;
         for r in (0..nr).rev() {
             let g = (*idx.runs.add(r as usize)).part_gen;
             if g == 0 {
@@ -359,39 +327,29 @@ pub(crate) unsafe fn sift_f2b_hook_v3_runs_build_run(
             *idx.next.add(r as usize) = next_v;
             sift_pg_gen_map_put(&mut idx.head, g, r);
         }
-        {
-            *mdo = md;
-        }
+        *mdo = md;
         *lro = lr;
         *lpo = ld;
         *zpo = lz;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 #[inline]
 pub(super) unsafe fn read_v3_run_at(
     m: &SiftScopeMetaC,
     runs_off: u64,
     idx: u64,
-    err: &mut SiftErrBuf,
-) -> Result<CScopeGenerationRunV3, SiftStatus> {
+) -> Result<CScopeGenerationRunV3, sift_host::SiftError> {
     let mut rn = CScopeGenerationRunV3::default();
-    let rs = unsafe {
-        crate::status_of(
-            err,
-            sift_f2b_hook_bytes_read(
-                (&raw const m.part_dir).cast(),
-                runs_off + idx * (size_of::<CScopeGenerationRunV3>() as u64),
-                size_of::<CScopeGenerationRunV3>() as u64,
-                (&raw mut rn).cast(),
-            ),
-        )
-    };
-    if rs != SiftStatus::Ok {
-        Err(rs)
-    } else {
-        Ok(rn)
+    unsafe {
+        sift_f2b_hook_bytes_read(
+            (&raw const m.part_dir).cast(),
+            runs_off + idx * (size_of::<CScopeGenerationRunV3>() as u64),
+            size_of::<CScopeGenerationRunV3>() as u64,
+            (&raw mut rn).cast(),
+        )?;
     }
+    Ok(rn)
 }
 pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,
@@ -414,15 +372,11 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
             )?;
             let lo =
                 sift_host::sort::try_partition_point_u64(0, sp.generation_runs_count, |mid| {
-                    let rn = crate::call_host_val(|err| {
-                        read_v3_run_at(m, sp.generation_runs_off, mid, &mut *err)
-                    })?;
+                    let rn = read_v3_run_at(m, sp.generation_runs_off, mid)?;
                     Ok(rn.local_base + u64::from(rn.granule_count) <= u64::from(gidx))
                 })?;
             if lo < sp.generation_runs_count {
-                let rn = crate::call_host_val(|err| {
-                    read_v3_run_at(m, sp.generation_runs_off, lo, &mut *err)
-                })?;
+                let rn = read_v3_run_at(m, sp.generation_runs_off, lo)?;
                 if u64::from(gidx) >= rn.local_base
                     && u64::from(gidx) < rn.local_base + u64::from(rn.granule_count)
                 {

@@ -26,8 +26,8 @@ pub(crate) use crate::scope::store::pg::{
 use crate::shared::CF2TimeWin;
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::SiftErrBuf;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_ZONE_NONE};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
@@ -209,29 +209,26 @@ unsafe fn members_cubes_scan_inner(
         let mut plan_buf = [0u64; 171];
         let mut kp_ok = false;
         let mut cx = ptr::null_mut();
-        crate::call_host_ptr(|eb| {
-            crate::try_status!(sift_pg_mcxt_create(
+        sift_pg_base::guard::call_host(|eb| {
+            sift_pg_mcxt_create(
                 out_cx.cast(),
                 c"sift scope member part".as_ptr(),
                 false,
                 &mut cx,
                 eb,
-            ));
-            crate::status_of(
-                eb,
-                sift_pg_mc_key_plan(
-                    p.rel,
-                    p.store.cast(),
-                    sc.member_leaf,
-                    vals.as_ptr(),
-                    n,
-                    f_buf.as_mut_ptr().cast(),
-                    keys_buf.as_mut_ptr().cast(),
-                    plan_buf.as_mut_ptr().cast(),
-                    &mut kp_ok,
-                ),
             )
         })?;
+        sift_pg_mc_key_plan(
+            p.rel,
+            p.store.cast(),
+            sc.member_leaf,
+            vals.as_ptr(),
+            n,
+            f_buf.as_mut_ptr().cast(),
+            keys_buf.as_mut_ptr().cast(),
+            plan_buf.as_mut_ptr().cast(),
+            &mut kp_ok,
+        )?;
         if kp_ok {
             let def = (*store.schema).cols.add(sc.member_leaf as usize).cast();
             for i in 0..p.n.max(0) as usize {
@@ -332,16 +329,7 @@ unsafe fn members_cubes_scan_inner(
                                     }
                                     let mut gn = ptr::null();
                                     let ngn = sift_f2s_granule_excl(p_ptr, s_ptr, g, &mut gn);
-                                    let mut gcx: *mut sift_abi::HostMemCtx = ptr::null_mut();
-                                    crate::call_host_ptr(|eb| {
-                                        match reset_parts_gcx(p_ptr, &mut *eb) {
-                                            Ok(c) => {
-                                                gcx = c;
-                                                SiftStatus::Ok
-                                            }
-                                            Err(st) => st,
-                                        }
-                                    })?;
+                                    let gcx = reset_parts_gcx(p_ptr)?;
                                     let _g_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                                     let mut r: CScopeRowsFull = FromZeros::new_zeroed();
                                     sift_f2s_decode_cols(

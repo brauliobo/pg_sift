@@ -7,19 +7,14 @@ pub(super) unsafe fn dir_push<T>(
     init_cap: u32,
     val: T,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        unsafe {
-            if *n == *cap {
-                match dir_grow_huge(dir_mcxt, *arr, &mut *cap, init_cap, err) {
-                    Ok(p) => *arr = p,
-                    Err(st) => return st,
-                }
-            }
-            *(*arr).add(*n as usize) = val;
-            *n += 1;
+    unsafe {
+        if *n == *cap {
+            *arr = dir_grow_huge(dir_mcxt, *arr, &mut *cap, init_cap)?;
         }
-        SiftStatus::Ok
-    })
+        *(*arr).add(*n as usize) = val;
+        *n += 1;
+    }
+    Ok(())
 }
 unsafe fn copy_excl_from_meta(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -299,20 +294,19 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_excl(
     nrecs: u32,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let base = sift_f2a_write_len(out);
-        let mcxt = sift_host_current_mcxt();
-        let (mut keys, mut years) = (ptr::null_mut(), ptr::null_mut());
-        let (mut months, mut dbs) = (ptr::null_mut(), ptr::null_mut());
-        let (mut nk, mut ck) = (0u32, 0u32);
-        let (mut ny, mut cy) = (0u32, 0u32);
-        let (mut nm, mut cm) = (0u32, 0u32);
-        let (mut ndb, mut cdb) = (0u32, 0u32);
-        let mut st = SiftStatus::Ok;
-        for i in 0..nrecs {
-            st = crate::status_of(
-                err,
-                sift_rs_f2a_emit_excl_key(
+    sift_pg_base::ffi_guard!(err, {
+        unsafe {
+            let base = sift_f2a_write_len(out);
+            let mcxt = sift_host_current_mcxt();
+            let (mut keys, mut years) = (ptr::null_mut(), ptr::null_mut());
+            let (mut months, mut dbs) = (ptr::null_mut(), ptr::null_mut());
+            let (mut nk, mut ck) = (0u32, 0u32);
+            let (mut ny, mut cy) = (0u32, 0u32);
+            let (mut nm, mut cm) = (0u32, 0u32);
+            let (mut ndb, mut cdb) = (0u32, 0u32);
+            let mut res: Result<(), sift_host::SiftError> = Ok(());
+            for i in 0..nrecs {
+                res = sift_rs_f2a_emit_excl_key(
                     i,
                     recs.add(i as usize),
                     out,
@@ -331,59 +325,59 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_excl(
                     &mut cdb,
                     mcxt,
                     ptr::null_mut(),
-                ),
-            );
-            if !st.is_ok() {
-                break;
-            }
-        }
-        if st.is_ok() {
-            let mut ft = SiftScopeExclFooterC {
-                nkeys: nk,
-                nyears: ny,
-                nmonths: nm,
-                ndayblocks: ndb,
-                ..SiftScopeExclFooterC::default()
-            };
-            macro_rules! dir_tab {
-                ($ptr:expr, $n:expr, $ty:ty, $slot:expr) => {
-                    (
-                        $ptr.cast(),
-                        u64::from($n) * (size_of::<$ty>() as u64),
-                        $slot,
-                    )
-                };
-            }
-            let tables: [(*const u8, u64, &mut u64); 4] = [
-                dir_tab!(keys, nk, SiftScopeExclKeyC, &mut ft.keys_off),
-                dir_tab!(years, ny, SiftScopeYearCellC, &mut ft.years_off),
-                dir_tab!(months, nm, SiftScopeExclMonthCellC, &mut ft.months_off),
-                dir_tab!(dbs, ndb, SiftScopeDayBlockEntryC, &mut ft.dayblocks_off),
-            ];
-            for (data, bytes, off_slot) in tables {
-                st = crate::status_of(err, sift_f2a_scope_write_pad(out));
-                if !st.is_ok() {
+                );
+                if res.is_err() {
                     break;
                 }
-                *off_slot = sift_f2a_write_len(out) - base;
-                if bytes > 0 {
-                    st = crate::status_of(err, sift_f2a_scope_write(out, data.cast(), bytes));
-                    if !st.is_ok() {
+            }
+            if res.is_ok() {
+                let mut ft = SiftScopeExclFooterC {
+                    nkeys: nk,
+                    nyears: ny,
+                    nmonths: nm,
+                    ndayblocks: ndb,
+                    ..SiftScopeExclFooterC::default()
+                };
+                macro_rules! dir_tab {
+                    ($ptr:expr, $n:expr, $ty:ty, $slot:expr) => {
+                        (
+                            $ptr.cast(),
+                            u64::from($n) * (size_of::<$ty>() as u64),
+                            $slot,
+                        )
+                    };
+                }
+                let tables: [(*const u8, u64, &mut u64); 4] = [
+                    dir_tab!(keys, nk, SiftScopeExclKeyC, &mut ft.keys_off),
+                    dir_tab!(years, ny, SiftScopeYearCellC, &mut ft.years_off),
+                    dir_tab!(months, nm, SiftScopeExclMonthCellC, &mut ft.months_off),
+                    dir_tab!(dbs, ndb, SiftScopeDayBlockEntryC, &mut ft.dayblocks_off),
+                ];
+                for (data, bytes, off_slot) in tables {
+                    res = sift_f2a_scope_write_pad(out);
+                    if res.is_err() {
                         break;
                     }
+                    *off_slot = sift_f2a_write_len(out) - base;
+                    if bytes > 0 {
+                        res = sift_f2a_scope_write(out, data.cast(), bytes);
+                        if res.is_err() {
+                            break;
+                        }
+                    }
+                }
+                if res.is_ok() {
+                    res = sift_f2a_scope_write_pad(out);
+                }
+                if res.is_ok() {
+                    res = crate::f2::cube::write_pod_st(out, &ft);
                 }
             }
-            if st.is_ok() {
-                st = crate::status_of(err, sift_f2a_scope_write_pad(out));
-            }
-            if st.is_ok() {
-                st = crate::status_of(err, crate::f2::cube::write_pod_st(out, &ft));
-            }
+            pfree(keys);
+            pfree(years);
+            pfree(months);
+            pfree(dbs);
+            res
         }
-        pfree(keys);
-        pfree(years);
-        pfree(months);
-        pfree(dbs);
-        st
-    }
+    })
 }

@@ -1,4 +1,3 @@
-use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     EmOutC, SIFT_L1_REL_OFF, SIFT_L2_CELL_REL, SIFT_L2_HAS_MONTHMAP, SIFT_L2_HAS_TOPK,
     SIFT_L2_PART_LOCAL, SIFT_L2_REL_OFF, SIFT_PAR_SHARD_L1_OFF64, SIFT_PAR_SHARD_MAGIC,
@@ -195,7 +194,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
         let mut rbuf = [SiftScopeL2RootC::default(); SIFT_SCOPE_PAR_MERGE_MAX_SRC];
         let mut total_w = 0u64;
         for o in 0..nkeys {
-            sift_pg_base::guard::call_host(|err| sift_host_check_interrupts(err))?;
+            sift_pg_base::pg::error::check_interrupts()?;
             let mut w = 0u64;
             key_weight(jr, o, &mut cursor, &mut rbuf, &mut w)?;
             total_w += w;
@@ -211,7 +210,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
                 1
             };
             let target_w = rem_w.div_ceil(rem_slots).max(1);
-            sift_pg_base::guard::call_host(|err| sift_host_check_interrupts(err))?;
+            sift_pg_base::pg::error::check_interrupts()?;
             let mut w = 0u64;
             key_weight(jr, o, &mut cursor, &mut rbuf, &mut w)?;
             rem_w = rem_w.saturating_sub(w);

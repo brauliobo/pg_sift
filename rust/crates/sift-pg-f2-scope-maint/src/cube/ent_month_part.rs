@@ -1,4 +1,4 @@
-use crate::c::{sift_host_buffile_create_temp, sift_host_buffile_seek, sift_host_check_interrupts};
+use crate::c::{sift_host_buffile_create_temp, sift_host_buffile_seek};
 use crate::f2::consts::{EM_CHECK_STRIDE, EM_PART_MEM};
 use crate::f2::cube::abi::{
     EmFrameInC, EmKeyC, EmPartFileC, EmSlotHdrC, SIFT_MEAS_ASIDE, SIFT_SCOPE_DIMS_CAP,
@@ -82,7 +82,7 @@ pub unsafe fn sift_rs_f2a_em_aborted(
     aborted_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::call_host_ptr(|err| sift_host_check_interrupts(err))?;
+        sift_pg_base::pg::error::check_interrupts()?;
         let ar = &*a;
         if !ar.abort_flag.is_null() {
             let flag = &*ar.abort_flag.cast::<AtomicU32>();
@@ -100,25 +100,25 @@ pub unsafe fn sift_rs_f2a_em_part_open(
     a: *mut SiftEntityMonthAccC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let ar = &mut *a;
         if ar.parted {
             *ok_out = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if ar.nparts == 0 || ar.part_used + ar.part_bits > 32 {
             *ok_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ar.mcxt);
         ar.parts
             .fill_with(sift_pg_base::zero::FromZeros::new_zeroed);
         ar.parted = true;
-        let mut status = SiftStatus::Ok;
+        let mut status: Result<(), sift_host::SiftError> = Ok(());
         for p in 0..(ar.nparts as usize) {
             let mut f = ptr::null_mut();
-            status = sift_host_buffile_create_temp(false, &mut f, err);
-            if !status.is_ok() {
+            status = crate::call_host_ptr(|err| sift_host_buffile_create_temp(false, &mut f, err));
+            if status.is_err() {
                 break;
             }
             let data = palloc(1024, false).cast::<c_char>();
@@ -137,10 +137,10 @@ pub unsafe fn sift_rs_f2a_em_part_open(
             };
         }
         drop(_mcxt);
-        crate::try_status!(status);
+        status?;
         *ok_out = true;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn em_part_row(
     a: &mut SiftEntityMonthAccC,

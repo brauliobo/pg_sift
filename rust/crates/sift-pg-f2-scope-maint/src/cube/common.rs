@@ -6,25 +6,6 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 #[inline]
-pub(crate) fn set_err(err: *mut SiftErrBuf, status: SiftStatus, msg: &str) -> SiftStatus {
-    if let Some(eb) = unsafe { err.as_mut() } {
-        eb.set(status, msg, "", "");
-    }
-    status
-}
-#[inline]
-pub(crate) fn set_err_hint(
-    err: *mut SiftErrBuf,
-    status: SiftStatus,
-    msg: &str,
-    hint: &str,
-) -> SiftStatus {
-    if let Some(eb) = unsafe { err.as_mut() } {
-        eb.set(status, msg, "", hint);
-    }
-    status
-}
-#[inline]
 pub(crate) unsafe fn palloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> *mut u8 {
     let mut eb = SiftErrBuf::uninit_header();
     unsafe {
@@ -121,15 +102,12 @@ pub(crate) fn pool_writer(
 }
 #[inline]
 pub(crate) unsafe fn read_init_opt<T: FromZeros>(
-    init_fn: impl FnOnce(*mut T, *mut bool) -> SiftStatus,
-) -> Result<Option<T>, SiftStatus> {
+    init_fn: impl FnOnce(*mut T, *mut bool) -> Result<(), sift_host::SiftError>,
+) -> Result<Option<T>, sift_host::SiftError> {
     let mut val: T = FromZeros::new_zeroed();
     let mut ok = false;
-    crate::check_status(init_fn(&raw mut val, &mut ok))?;
-    if !ok {
-        return Ok(None);
-    }
-    Ok(Some(val))
+    init_fn(&raw mut val, &mut ok)?;
+    Ok(ok.then_some(val))
 }
 #[inline]
 pub(crate) fn new_pool_budget(limit: usize, live_cx: *mut HostMemCtx) -> abi::SiftScopePoolBudgetC {
@@ -277,36 +255,6 @@ pub(crate) unsafe fn for_each_timed_row(
             on_row(row, ts)?;
         }
         Ok(())
-    }
-}
-#[inline]
-pub(crate) unsafe fn finish_cb_status(
-    st: SiftStatus,
-    cb_st: SiftStatus,
-    cb_err: &SiftErrBuf,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        crate::try_status!(st);
-        if !cb_st.is_ok() {
-            if !err.is_null() {
-                unsafe { *err = *cb_err };
-            }
-            return cb_st;
-        }
-        SiftStatus::Ok
-    })
-}
-#[inline]
-pub(crate) unsafe fn write_ok_status(
-    res: Result<bool, SiftStatus>,
-    ok_out: *mut bool,
-) -> SiftStatus {
-    match res {
-        Ok(ok) => {
-            unsafe { *ok_out = ok };
-            SiftStatus::Ok
-        }
-        Err(st) => st,
     }
 }
 pub(crate) fn decode_gran_refs(

@@ -109,23 +109,17 @@ unsafe fn nonnull_rows(
         }
         let phys = sift_f2s_slot_phys(p_ptr, s_ptr, (*p_ptr).excl_leaf);
         let mut n = 0u16;
-        pg_rs_call((*p_ptr).rel, |eb| {
-            let xcx = match ensure_parts_cx(p_ptr, OFF_PARTS_XCX, c"sift scope exclusion", eb) {
-                Ok(c) => c,
-                Err(st) => return st,
-            };
+        crate::pg_result((*p_ptr).rel, || -> Result<(), sift_host::SiftError> {
+            let xcx = ensure_parts_cx(p_ptr, OFF_PARTS_XCX, c"sift scope exclusion")?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(xcx);
-            let rs = crate::status_of(
-                eb,
-                sift_pg_w5a_part_read_nonnull_rows(
-                    (*p_ptr).rel,
-                    s.part,
-                    gd,
-                    phys,
-                    out,
-                    SIFT_GRANULE_ROWS as u32,
-                    &mut n,
-                ),
+            let rs = sift_pg_w5a_part_read_nonnull_rows(
+                (*p_ptr).rel,
+                s.part,
+                gd,
+                phys,
+                out,
+                SIFT_GRANULE_ROWS as u32,
+                &mut n,
             );
             drop(_mcxt);
             sift_pg_base::pg::mcxt::pg_mcxt_reset((xcx).cast());
@@ -401,46 +395,45 @@ pub(crate) unsafe fn sift_f2s_slot_gdesc(
         let part_ng = unsafe { (*part).hdr.ngranules };
         let gsz = size_of::<CSiftGranuleDesc>() as u64;
         unsafe {
-            pg_rs_call((*p_ptr).rel, |eb| {
+            crate::pg_result((*p_ptr).rel, || -> Result<(), sift_host::SiftError> {
                 if sec.is_null()
                     || part_ng < s.phys_first + s.ng
                     || (*sec).len != u64::from(part_ng) * gsz
                     || g >= s.end
                 {
-                    return crate::status_of(
-                        eb,
-                        sift_pg_w5a_seg_corrupt(
-                            (*p_ptr).rel,
-                            s.part_gen,
-                            c"The granule directory does not hold granule.".as_ptr(),
-                        ),
+                    return sift_pg_w5a_seg_corrupt(
+                        (*p_ptr).rel,
+                        s.part_gen,
+                        c"The granule directory does not hold granule.".as_ptr(),
                     );
                 }
                 if s.count != 0 {
                     sift_pg_w5a_note_window(s.scan.cast());
                 }
-                crate::try_status!(sift_host_pg_mcxt_reset(s.window, eb));
+                sift_pg_base::guard::call_host(|eb| sift_host_pg_mcxt_reset(s.window, eb))?;
                 s.zones = ptr::null_mut();
                 s.first = g;
                 s.count = (s.end - g).min(SLOT_BATCH_MAX_GRANS as u32);
                 let bytes = (s.count as usize) * size_of::<CSiftGranuleDesc>();
-                let buf = sift_host_alloc(s.window, ptr::null_mut(), bytes, 0, false, eb)
-                    .cast::<CSiftGranuleDesc>();
-                if buf.is_null() {
-                    return SiftStatus::ErrOom;
-                }
+                let mut buf = ptr::null_mut();
+                sift_pg_base::guard::call_host(|eb| {
+                    buf = sift_host_alloc(s.window, ptr::null_mut(), bytes, 0, false, eb)
+                        .cast::<CSiftGranuleDesc>();
+                    if buf.is_null() {
+                        SiftStatus::ErrOom
+                    } else {
+                        SiftStatus::Ok
+                    }
+                })?;
                 s.gdir = buf;
-                crate::try_status!(crate::status_of(
-                    eb,
-                    sift_pg_part_read_sec_bytes(
-                        (*p_ptr).rel,
-                        part,
-                        sec,
-                        u64::from(g) * gsz,
-                        bytes as u64,
-                        buf.cast()
-                    )
-                ));
+                sift_pg_part_read_sec_bytes(
+                    (*p_ptr).rel,
+                    part,
+                    sec,
+                    u64::from(g) * gsz,
+                    bytes as u64,
+                    buf.cast(),
+                )?;
                 #[cfg(feature = "testing")]
                 {
                     let scan = &mut *s.scan.cast::<crate::scope::store::types::CScopeCursor>();
@@ -451,7 +444,7 @@ pub(crate) unsafe fn sift_f2s_slot_gdesc(
                     scan.directory_bytes += bytes as u64;
                     scan.max_window = scan.max_window.max(s.count);
                 }
-                SiftStatus::Ok
+                Ok(())
             });
         }
     }
@@ -503,39 +496,46 @@ unsafe fn slot_col_zones(
     } as usize)
         * zsz;
     unsafe {
-        pg_rs_call((*p_ptr).rel, |eb| {
+        crate::pg_result((*p_ptr).rel, || -> Result<(), sift_host::SiftError> {
             if s.zones.is_null() {
-                let z = sift_host_alloc(
-                    cx,
-                    ptr::null_mut(),
-                    ncols.max(1) * size_of::<*mut CSiftZone>(),
-                    0,
-                    true,
-                    eb,
-                )
-                .cast::<*mut CSiftZone>();
-                if z.is_null() {
-                    return SiftStatus::ErrOom;
-                }
+                let mut z = ptr::null_mut();
+                sift_pg_base::guard::call_host(|eb| {
+                    z = sift_host_alloc(
+                        cx,
+                        ptr::null_mut(),
+                        ncols.max(1) * size_of::<*mut CSiftZone>(),
+                        0,
+                        true,
+                        eb,
+                    )
+                    .cast::<*mut CSiftZone>();
+                    if z.is_null() {
+                        SiftStatus::ErrOom
+                    } else {
+                        SiftStatus::Ok
+                    }
+                })?;
                 s.zones = z;
             }
             if (*s.zones.add(phys as usize)).is_null() {
                 let sec = sift_pg_w5a_part_section(part, SEC_ZONES);
                 let bytes = (part_ng as usize) * zsz;
                 if sec.is_null() || (*sec).len != (ncols as u64) * (bytes as u64) {
-                    return crate::status_of(
-                        eb,
-                        sift_pg_w5a_corrupt(
-                            (*p_ptr).rel,
-                            c"The zones of part are not those of its granules.".as_ptr(),
-                        ),
+                    return sift_pg_w5a_corrupt(
+                        (*p_ptr).rel,
+                        c"The zones of part are not those of its granules.".as_ptr(),
                     );
                 }
-                let zp = sift_host_alloc(cx, ptr::null_mut(), len.max(1), 0, false, eb)
-                    .cast::<CSiftZone>();
-                if zp.is_null() {
-                    return SiftStatus::ErrOom;
-                }
+                let mut zp = ptr::null_mut();
+                sift_pg_base::guard::call_host(|eb| {
+                    zp = sift_host_alloc(cx, ptr::null_mut(), len.max(1), 0, false, eb)
+                        .cast::<CSiftZone>();
+                    if zp.is_null() {
+                        SiftStatus::ErrOom
+                    } else {
+                        SiftStatus::Ok
+                    }
+                })?;
                 #[cfg(feature = "testing")]
                 if let Some(scan) = s
                     .scan
@@ -546,19 +546,9 @@ unsafe fn slot_col_zones(
                 }
                 *s.zones.add(phys as usize) = zp;
                 let off = (phys as u64) * (bytes as u64) + u64::from(s.first) * (zsz as u64);
-                crate::try_status!(crate::status_of(
-                    eb,
-                    sift_pg_part_read_sec_bytes(
-                        (*p_ptr).rel,
-                        part,
-                        sec,
-                        off,
-                        len as u64,
-                        zp.cast()
-                    )
-                ));
+                sift_pg_part_read_sec_bytes((*p_ptr).rel, part, sec, off, len as u64, zp.cast())?;
             }
-            SiftStatus::Ok
+            Ok(())
         });
         *s.zones.add(phys as usize)
     }
@@ -731,36 +721,32 @@ pub(crate) unsafe fn sift_f2s_slot_gran_map(
         let cd_p = parts_field::<*mut c_void>(p_ptr, OFF_PARTS_CD);
         if *cd_slot != s_ptr {
             let (p, s) = (&mut *p_ptr, &*s_ptr.cast::<CScopeSlotFull>());
-            pg_rs_call(p.rel, |eb| {
+            crate::pg_result(p.rel, || -> Result<(), sift_host::SiftError> {
                 let mut cx = p.cd_cx;
                 if cx.is_null() {
                     let parent = sift_pg_mcxt_of(p_ptr);
-                    crate::try_status!(super::pg_leaf::sift_pg_mcxt_create(
-                        parent,
-                        c"sift scope remaps".as_ptr(),
-                        false,
-                        &mut cx,
-                        eb,
-                    ));
+                    sift_pg_base::guard::call_host(|eb| {
+                        super::pg_leaf::sift_pg_mcxt_create(
+                            parent,
+                            c"sift scope remaps".as_ptr(),
+                            false,
+                            &mut cx,
+                            eb,
+                        )
+                    })?;
                     p.cd_cx = cx;
                 }
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-                let rs = sift_host_pg_mcxt_reset(cx, eb);
-                if rs != SiftStatus::Ok {
-                    drop(_mcxt);
-                    return rs;
-                }
-                *cd_p = ptr::null_mut();
-                let mut k = 0u32;
-                let mut st = SiftStatus::Ok;
-                if !p.part_id_map.gen_arr.is_null()
-                    && sift_f2s_gen_map_find(&p.part_id_map, s.part_id + 1, &mut k)
-                    && (*p.tails.add(k as usize)).has_col_delta
-                {
-                    let part = slot_part_open(p_ptr, s_ptr);
-                    let entries = p.mr_entries.cast::<crate::shared::CSiftPartitionEntry>();
-                    st = crate::status_of(
-                        eb,
+                let res: Result<(), sift_host::SiftError> = (|| {
+                    sift_pg_base::guard::call_host(|eb| sift_host_pg_mcxt_reset(cx, eb))?;
+                    *cd_p = ptr::null_mut();
+                    let mut k = 0u32;
+                    if !p.part_id_map.gen_arr.is_null()
+                        && sift_f2s_gen_map_find(&p.part_id_map, s.part_id + 1, &mut k)
+                        && (*p.tails.add(k as usize)).has_col_delta
+                    {
+                        let part = slot_part_open(p_ptr, s_ptr);
+                        let entries = p.mr_entries.cast::<crate::shared::CSiftPartitionEntry>();
                         sift_pg_w5a_cdi_snapshot_map(
                             p.rel,
                             entries.add(k as usize),
@@ -769,12 +755,13 @@ pub(crate) unsafe fn sift_f2s_slot_gran_map(
                             part,
                             parts_field::<c_void>(p_ptr, OFF_PARTS_XC),
                             cd_p,
-                        ),
-                    );
-                }
-                *cd_slot = s_ptr;
+                        )?;
+                    }
+                    *cd_slot = s_ptr;
+                    Ok(())
+                })();
                 drop(_mcxt);
-                st
+                res
             });
         }
         sift_pg_w5a_cdi_changes(*cd_p, g)

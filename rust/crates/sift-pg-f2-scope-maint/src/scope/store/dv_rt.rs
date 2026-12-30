@@ -240,35 +240,34 @@ pub(crate) unsafe fn sift_f2b_hook_gone_begin(
     max_out: &mut u64,
     mask_out: &mut *const c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let p = &mut *p_ptr;
         let mut gone_cx = ptr::null_mut();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_over_cx_ensure(
-                p_ptr,
-                &mut p.gone_cx,
-                c"sift scope gone rows".as_ptr(),
-                &mut gone_cx
-            )
-        ));
+        sift_pg_over_cx_ensure(
+            p_ptr,
+            &mut p.gone_cx,
+            c"sift scope gone rows".as_ptr(),
+            &mut gone_cx,
+        )?;
         p.gone_read = false;
         p.gone = ptr::null_mut();
         p.gone_many = false;
-        crate::try_status!(sift_host_pg_mcxt_reset(gone_cx, err));
+        sift_pg_base::guard::call_host(|err| sift_host_pg_mcxt_reset(gone_cx, err))?;
         *nparts = p.n;
         *max_out = sift_pg_over_overlay_cap(p_ptr);
         if !p.meta.is_null() && (p.nfkeys > 0 || !p.gone_span.all) {
             let mut m_ptr = ptr::null();
-            crate::try_status!(crate::guard::run_ffi(err, || {
-                sift_rs_f2b_keys_mask(p_ptr, &p.gone_span, &mut m_ptr)
-            }));
+            sift_pg_base::guard::call_host(|err| {
+                crate::guard::run_ffi(err, || {
+                    sift_rs_f2b_keys_mask(p_ptr, &p.gone_span, &mut m_ptr)
+                })
+            })?;
             *mask_out = m_ptr;
         } else {
             *mask_out = (&raw const NONE_RMASK).cast();
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_gone_slot_granules(
     p_ptr: *mut crate::scope::store::structs::CScopeParts,

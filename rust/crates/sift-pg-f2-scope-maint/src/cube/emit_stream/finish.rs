@@ -262,14 +262,13 @@ pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
     out: *mut SiftScopeWriteC,
     ft: *mut SiftParShardFooterC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (s, ftr) = (&mut *st, &mut *ft);
         if !s.shard_mode || s.in_key {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope emit stream: invalid shard finish state",
-            );
+            ));
         }
         *ftr = SiftParShardFooterC {
             magic: SIFT_PAR_SHARD_MAGIC,
@@ -291,16 +290,13 @@ pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
             ..SiftParShardFooterC::default()
         };
         s.free_tmp_arrays();
-        let dump_list =
-            |items: &mut [(*mut SiftScopePoolC, *mut bool, &mut u64, &mut u64)]| -> SiftStatus {
-                for (pool, flag, off, len) in items.iter_mut() {
-                    crate::try_status!(crate::status_of(
-                        &mut *err,
-                        dump_shard_pool(out, *pool, &mut **flag, off, len)
-                    ));
-                }
-                SiftStatus::Ok
-            };
+        let dump_list = |items: &mut [(*mut SiftScopePoolC, *mut bool, &mut u64, &mut u64)]|
+         -> Result<(), sift_host::SiftError> {
+            for (pool, flag, off, len) in items.iter_mut() {
+                dump_shard_pool(out, *pool, &mut **flag, off, len)?;
+            }
+            Ok(())
+        };
         let mut res = dump_list(&mut [(
             &raw mut s.l1_desc_pool,
             &raw mut s.has_l1_desc_pool,
@@ -383,15 +379,12 @@ pub unsafe fn sift_rs_f2a_emit_stream_shard_finish(
             ),
         );
         if res.is_ok() {
-            res = crate::status_of(
-                err,
-                sift_f2a_scope_write(out, ft.cast(), size_of::<SiftParShardFooterC>() as u64),
-            );
+            res = sift_f2a_scope_write(out, ft.cast(), size_of::<SiftParShardFooterC>() as u64);
         }
-        crate::try_status!(res);
+        res?;
         stream_close(st, false);
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_emit_stream_stitch_info(
     st: *mut SiftEmitStreamState,

@@ -19,21 +19,21 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
         let mut span = CSiftScopeSpan::default();
         let mut tn = 0u32;
         let mut t_time = ptr::null();
-        let t_null = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_span_rows_decode_time(
-                    p,
-                    s,
-                    g,
-                    r.cast(),
-                    &mut span,
-                    &mut tn,
-                    &mut t_time,
-                    output,
-                ),
-            )
-        })?;
+        let t_null = {
+            let mut __ho_val = ptr::null();
+            let output = &mut __ho_val;
+            (sift_f2b_hook_span_rows_decode_time(
+                p,
+                s,
+                g,
+                r.cast(),
+                &mut span,
+                &mut tn,
+                &mut t_time,
+                output,
+            ))
+            .map(|()| __ho_val)
+        }?;
         let mut at: Vec<u16> = Vec::with_capacity(tn as usize);
         for (i, &tv) in sift_pg_base::guard::opt_slice(t_time, tn as usize)
             .iter()

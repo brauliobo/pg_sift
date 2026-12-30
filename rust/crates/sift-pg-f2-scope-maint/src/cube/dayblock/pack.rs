@@ -281,8 +281,7 @@ pub(crate) unsafe fn dayblock_raw_inner<'a>(
     bytes: *const c_char,
     entry: &SiftScopeDayBlockEntryC,
     raw_vec: &'a mut Vec<u8>,
-    err: *mut SiftErrBuf,
-) -> Result<Option<&'a [u8]>, SiftStatus> {
+) -> Result<Option<&'a [u8]>, sift_host::SiftError> {
     unsafe {
         if (entry.flags & SIFT_DAYBLOCK_LZ4) == 0 {
             if entry.raw_len != entry.len {
@@ -299,7 +298,7 @@ pub(crate) unsafe fn dayblock_raw_inner<'a>(
         {
             return Ok(None);
         }
-        crate::check_status(crate::status_of(err, require_lz4()))?;
+        require_lz4()?;
         raw_vec.resize(entry.raw_len as usize, 0);
         let src = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), entry.len as usize);
         if lz4_decompress_exact(src, raw_vec.as_mut_slice()) {
@@ -313,17 +312,16 @@ pub(crate) unsafe fn dayblock_put_inner(
     out: *mut SiftScopeCubeAccC,
     any: *mut bool,
     c: &mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if *any {
             if !sift_scope_shape_compatible(&(*out).shape, &(*c).shape) {
                 sift_scube_free(c);
                 return Ok(false);
             }
-            let st = crate::status_of(err, scube_merge_inner(out, c, ptr::null()));
+            let res = scube_merge_inner(out, c, ptr::null());
             sift_scube_free(c);
-            st.into_result()?;
+            res?;
         } else {
             *out = *c;
             *any = true;

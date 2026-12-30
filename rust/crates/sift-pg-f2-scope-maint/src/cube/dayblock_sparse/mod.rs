@@ -21,7 +21,7 @@ use crate::f2::cube::wire::{
     scope_inner_lz4, si_append, wire_unzig, wire_zig,
 };
 use core::ffi::c_char;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 pub const SP_ALL_SINGLETON: u8 = 1 << 0;
 pub const SP_ALL_MIDNIGHT: u8 = 1 << 1;
 pub const SP_HAS_BINS: u8 = 1 << 2;
@@ -278,8 +278,7 @@ pub(crate) unsafe fn sparse_read_day_mask_inner(
     want: bool,
     meas_mask: SiftMeasMaskC,
     cube_out: *mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if (vf & SP_ALL_SINGLETON) == 0 {
             let kind = c.get_u8();
@@ -296,7 +295,7 @@ pub(crate) unsafe fn sparse_read_day_mask_inner(
                 if want {
                     let slice_bytes =
                         sift_pg_base::guard::opt_slice(c.p.cast::<u8>(), clen as usize);
-                    let ok = scube_read_slice(slice_bytes, true, true, cube_out, err)?;
+                    let ok = scube_read_slice(slice_bytes, true, true, cube_out)?;
                     if !ok {
                         c.bad = true;
                         return Ok(false);
@@ -337,7 +336,7 @@ pub(crate) unsafe fn sparse_read_day_mask_inner(
         }
         if want {
             let ts = dstart + (toff as i64);
-            crate::check_status(crate::status_of(err, scube_init_inner(cube_out, *sh)))?;
+            scube_init_inner(cube_out, *sh)?;
             let cr = &mut *cube_out;
             cr.row_count = 1;
             cr.has_time = true;
@@ -424,8 +423,7 @@ pub(crate) unsafe fn sparse_read_day_inner(
     day_id: i32,
     want: bool,
     cube_out: *mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         sparse_read_day_mask_inner(
             c,
@@ -435,7 +433,6 @@ pub(crate) unsafe fn sparse_read_day_inner(
             want,
             crate::f2::cube::extrema::mm_all(),
             cube_out,
-            err,
         )
     }
 }

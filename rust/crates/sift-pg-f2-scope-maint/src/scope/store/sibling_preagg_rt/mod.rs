@@ -19,11 +19,10 @@ use crate::scope::store::sibling::{
 use crate::shared::{SiftMeasMaskC, SiftScopeLeafAggC};
 use core::mem::{offset_of, size_of};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::col::SIFT_COLT_DATE;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
 mod sibling_cube_fold;
 pub(crate) use self::sibling_cube_fold::*;
@@ -140,8 +139,7 @@ pub(super) unsafe fn match_cube(
     map_val_leaf: i32,
     map_slot_mask: CSiftMeasMask,
     cand: &mut SiblingPreaggCand,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let cols = (*store.schema).cols;
         let nd = usize::from(sc.shape.ndims).min(SIFT_SCOPE_DIMS_CAP);
@@ -206,9 +204,9 @@ pub(super) unsafe fn match_cube(
             map_bin_cuts: map_bin_cuts.as_ptr(),
         };
         let mut out: SiblingMatchOutFfi = FromZeros::new_zeroed();
-        crate::check_status(crate::guard::run_ffi(err, || {
-            sift_rs_f2b_sibling_match_cube(&inp, &mut out)
-        }))?;
+        sift_pg_base::guard::call_host(|err| {
+            crate::guard::run_ffi(err, || sift_rs_f2b_sibling_match_cube(&inp, &mut out))
+        })?;
         if !out.matched {
             return Ok(false);
         }
@@ -307,39 +305,45 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
             return ptr::null_mut();
         }
         let base_nblocks = sift_pg_w4_rel_nblocks(base.cast());
-        let mut sp_out: *mut CSiblingPreagg = ptr::null_mut();
-        {
-            let parent_cx = sift_host_current_mcxt();
-            pg_rs_call(base.cast(), |eb| {
+        let parent_cx = sift_host_current_mcxt();
+        crate::pg_result_val(
+            base.cast(),
+            || -> Result<*mut CSiblingPreagg, sift_host::SiftError> {
                 let mut cx = ptr::null_mut();
-                let rs = sift_pg_mcxt_create(
-                    parent_cx,
-                    c"sift scope sibling preagg".as_ptr(),
-                    false,
-                    &mut cx,
-                    eb,
-                );
-                if rs != SiftStatus::Ok {
+                if let Err(e) = sift_pg_base::guard::call_host(|eb| {
+                    sift_pg_mcxt_create(
+                        parent_cx,
+                        c"sift scope sibling preagg".as_ptr(),
+                        false,
+                        &mut cx,
+                        eb,
+                    )
+                }) {
                     sift_host_free(oids);
-                    return rs;
+                    return Err(e);
                 }
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-                let sp_raw = crate::f2::scope::store::common::host_alloc_cur(
-                    size_of::<CSiblingPreagg>(),
-                    true,
-                    eb,
+                let alloc_res: Result<(*mut u8, *mut u8), sift_host::SiftError> = (|| {
+                    let sp_raw = crate::f2::scope::store::common::host_palloc(
+                        size_of::<CSiblingPreagg>(),
+                        true,
+                    )?;
+                    let cands_raw = crate::f2::scope::store::common::host_palloc(
+                        (n_oids as usize) * size_of::<SiblingPreaggCand>(),
+                        true,
+                    )?;
+                    Ok((sp_raw, cands_raw))
+                })(
                 );
-                let cands_raw = crate::f2::scope::store::common::host_alloc_cur(
-                    (n_oids as usize) * size_of::<SiblingPreaggCand>(),
-                    true,
-                    eb,
-                );
-                if sp_raw.is_null() || cands_raw.is_null() {
-                    drop(_mcxt);
-                    sift_host_free(oids);
-                    sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
-                    return SiftStatus::ErrOom;
-                }
+                let (sp_raw, cands_raw) = match alloc_res {
+                    Ok(v) => v,
+                    Err(e) => {
+                        drop(_mcxt);
+                        sift_host_free(oids);
+                        sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
+                        return Err(e);
+                    }
+                };
                 let sp = &mut *sp_raw.cast::<CSiblingPreagg>();
                 sp.cx = cx;
                 sp.has_maps = has_maps;
@@ -348,22 +352,19 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                 sp.map_val_leaf = map_val_leaf;
                 sp.map_slot_mask = map_slot_mask;
                 sp.cands = cands_raw.cast();
-                let status = (|| -> SiftStatus {
+                let loop_res: Result<(), sift_host::SiftError> = (|| {
                     for &oid in opt_slice(oids, n_oids.max(0) as usize) {
                         let mut cand: SiblingPreaggCand = FromZeros::new_zeroed();
                         let mut opened = false;
-                        crate::try_status!(crate::status_of(
-                            eb,
-                            sift_pg_w4_preagg_open(
-                                &mut cand.stored,
-                                heap,
-                                base,
-                                oid,
-                                sc.predicate,
-                                map_group_leaf,
-                                &mut opened
-                            )
-                        ));
+                        sift_pg_w4_preagg_open(
+                            &mut cand.stored,
+                            heap,
+                            base,
+                            oid,
+                            sc.predicate,
+                            map_group_leaf,
+                            &mut opened,
+                        )?;
                         if !opened {
                             continue;
                         }
@@ -373,17 +374,13 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                             || (cand.stored.granularity != SIFT_PREAGG_PART as u8
                                 && cand.stored.granularity != SIFT_PREAGG_GRANULE as u8);
                         if !bad_shape {
-                            let rs = crate::status_of(
-                                eb,
-                                sift_pg_w4_preagg_pred_exact(
-                                    cand.stored.index.cast(),
-                                    sc.predicate.cast(),
-                                    &mut pred_ok,
-                                ),
-                            );
-                            if rs != SiftStatus::Ok {
+                            if let Err(e) = sift_pg_w4_preagg_pred_exact(
+                                cand.stored.index.cast(),
+                                sc.predicate.cast(),
+                                &mut pred_ok,
+                            ) {
                                 sift_pg_w4_preagg_close(&mut cand.stored);
-                                return rs;
+                                return Err(e);
                             }
                         }
                         if bad_shape || !pred_ok {
@@ -402,28 +399,25 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                                 map_val_leaf,
                                 map_slot_mask,
                                 &mut cand,
-                                eb,
                             ) {
                                 Ok(true) => {
                                     matched_cube = k as i32;
                                     break;
                                 }
                                 Ok(false) => {}
-                                Err(st) => {
+                                Err(e) => {
                                     sift_pg_w4_preagg_close(&mut cand.stored);
-                                    return st;
+                                    return Err(e);
                                 }
                             }
                         }
                         let mut ledger_ok = false;
                         if matched_cube >= 0 {
-                            let rs = crate::status_of(
-                                eb,
-                                sift_pg_w4_preagg_ensure_ledger(&mut cand.stored, &mut ledger_ok),
-                            );
-                            if rs != SiftStatus::Ok {
+                            if let Err(e) =
+                                sift_pg_w4_preagg_ensure_ledger(&mut cand.stored, &mut ledger_ok)
+                            {
                                 sift_pg_w4_preagg_close(&mut cand.stored);
-                                return rs;
+                                return Err(e);
                             }
                         }
                         if matched_cube < 0 || !ledger_ok {
@@ -434,18 +428,18 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                         *sp.cands.add(sp.ncands as usize) = cand;
                         sp.ncands += 1;
                     }
-                    SiftStatus::Ok
+                    Ok(())
                 })();
                 sift_host_free(oids);
-                if status != SiftStatus::Ok {
+                if let Err(e) = loop_res {
                     drop(_mcxt);
                     sift_f2s_sibling_preagg_close(sp_raw.cast());
-                    return status;
+                    return Err(e);
                 }
                 if sp.ncands == 0 {
                     drop(_mcxt);
                     sift_pg_base::pg::mcxt::pg_mcxt_delete((cx).cast());
-                    return SiftStatus::Ok;
+                    return Ok(ptr::null_mut());
                 }
                 if sp.ncands > 1 {
                     let sl =
@@ -464,23 +458,23 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_open(
                         c.cmp(&0)
                     });
                 }
-                let rs = sift_pg_mcxt_create(
-                    cx,
-                    c"sift scope sibling preagg read".as_ptr(),
-                    false,
-                    &mut sp.read_cx,
-                    eb,
-                );
+                let rcx_res = sift_pg_base::guard::call_host(|eb| {
+                    sift_pg_mcxt_create(
+                        cx,
+                        c"sift scope sibling preagg read".as_ptr(),
+                        false,
+                        &mut sp.read_cx,
+                        eb,
+                    )
+                });
                 drop(_mcxt);
-                if rs != SiftStatus::Ok {
+                if let Err(e) = rcx_res {
                     sift_f2s_sibling_preagg_close(sp_raw.cast());
-                    return rs;
+                    return Err(e);
                 }
-                sp_out = sp_raw.cast();
-                SiftStatus::Ok
-            });
-        }
-        sp_out
+                Ok(sp_raw.cast())
+            },
+        )
     }
 }
 pub(crate) unsafe fn sift_f2s_sibling_preagg_close(sp_ptr: *mut CSiblingPreagg) {

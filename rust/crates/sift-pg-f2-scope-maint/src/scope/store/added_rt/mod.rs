@@ -53,8 +53,8 @@ use crate::scope::store::over::core::{
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostMemCtx, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 unsafe fn merge_added_cube_opt(
     sc: &CScopeHandle,
@@ -839,27 +839,24 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
     nl: i32,
     cells: *mut CSiftF2ScopeCell,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let (p, g0) = (&*p_ptr, &**grp);
         if (g0.src & SIFT_F2S_SRC_CACHED_SLAB) != 0 {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-            let st = crate::status_of(
-                err,
-                sift_pg_over_cached_slab_cells(
-                    p_ptr,
-                    g0.src & !SIFT_F2S_SRC_CACHED_SLAB,
-                    grp,
-                    cnt,
-                    rows,
-                    leaves,
-                    nl,
-                    cells,
-                    out_cx,
-                ),
+            let r1 = sift_pg_over_cached_slab_cells(
+                p_ptr,
+                g0.src & !SIFT_F2S_SRC_CACHED_SLAB,
+                grp,
+                cnt,
+                rows,
+                leaves,
+                nl,
+                cells,
+                out_cx,
             );
             drop(_mcxt);
-            let st2 = sift_host_pg_mcxt_reset(cx, err);
-            return if st != SiftStatus::Ok { st } else { st2 };
+            let r2 = sift_pg_base::guard::call_host(|err| sift_host_pg_mcxt_reset(cx, err));
+            return r1.and(r2);
         }
         if (g0.src & SIFT_F2S_SRC_PART) == 0 {
             let a = &*p.added;
@@ -867,13 +864,9 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
                 let rb = *a.bufs.add((*gq).src as usize);
                 let off = (gq.offset_from(rows) as usize) * (nl as usize);
                 let dst = cells.add(off);
-                let st = crate::status_of(
-                    err,
-                    sift_pg_rowbuf_copy_cells(rb, (*gq).row as i32, leaves, nl, dst),
-                );
-                sift_pg_base::try_status!(st);
+                sift_pg_rowbuf_copy_cells(rb, (*gq).row as i32, leaves, nl, dst)?;
             }
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut pk: Vec<*const CSiftScopeNewest> = Vec::with_capacity(cnt as usize);
         for q in 0..(cnt as usize) {
@@ -883,22 +876,20 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
         let slot_idx = (g0.src & !SIFT_F2S_SRC_PART) as usize;
         let slot_ptr = p.s.add(slot_idx);
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let st = crate::guard::run_ffi(err, || {
-            sift_rs_f2b_granule_cells(
-                p_ptr,
-                slot_ptr.cast(),
-                g0.g,
-                pk.as_ptr(),
-                cnt,
-                as_rows,
-                leaves,
-                nl,
-                cells,
-                out_cx,
-            )
-        });
+        let r1 = sift_rs_f2b_granule_cells(
+            p_ptr,
+            slot_ptr.cast(),
+            g0.g,
+            pk.as_ptr(),
+            cnt,
+            as_rows,
+            leaves,
+            nl,
+            cells,
+            out_cx,
+        );
         drop(_mcxt);
-        let st2 = sift_host_pg_mcxt_reset(cx, err);
-        if st != SiftStatus::Ok { st } else { st2 }
-    })
+        let r2 = sift_pg_base::guard::call_host(|err| sift_host_pg_mcxt_reset(cx, err));
+        r1.and(r2)
+    }
 }

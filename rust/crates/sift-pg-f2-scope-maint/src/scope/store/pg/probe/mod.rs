@@ -15,7 +15,7 @@ use crate::scope::store::{mem_replace, pairs_probe};
 use crate::shared::{CSiftPartTailView, CSiftPartitionEntry};
 use core::ffi::{c_char, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::abi::engine;
 use sift_pg_base::pg::frame;
 #[repr(C)]
@@ -179,52 +179,48 @@ pub(crate) unsafe fn sift_pg_w5b_deltas_clear_ex(
     gated: bool,
     clear_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        if gated {
-            crate::try_status!(unsafe { crate::status_of(err, gate_scope_deltas()) });
-        }
-        let mut a_u2: u64 = 0;
-        let mut a_u4: u64 = 0;
-        let st = unsafe {
-            access::sift_f2s_pg_struct_read_begin(
-                rel.cast(),
-                ptr::null_mut(),
-                (&raw mut bloom).cast(),
-                1,
-                version,
-                &raw mut a_u2,
-                &raw mut a_u4,
-                err,
-            )
-        };
-        if st == SiftStatus::Ok {
-            *clear_out = a_u4 == 0;
-        }
-        st
-    })
+    if gated {
+        unsafe { gate_scope_deltas() }?;
+    }
+    let mut a_u2: u64 = 0;
+    let mut a_u4: u64 = 0;
+    sift_pg_base::guard::call_host(|err| unsafe {
+        access::sift_f2s_pg_struct_read_begin(
+            rel.cast(),
+            ptr::null_mut(),
+            (&raw mut bloom).cast(),
+            1,
+            version,
+            &raw mut a_u2,
+            &raw mut a_u4,
+            err,
+        )
+    })?;
+    *clear_out = a_u4 == 0;
+    Ok(())
 }
 /* ---- Scope / Derived Conditional Table & Index Locking ---- */
 pub(crate) unsafe fn lock_nowait_push(
     oid: u32,
     locks: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     let mut a_u2: u64 = 0;
-    crate::check_status(unsafe {
+    sift_pg_base::guard::call_host(|err| unsafe {
         storage::sift_f2s_pg_f2s_lock_oid_nowait(u64::from(oid), &raw mut a_u2, err)
     })?;
     if a_u2 == 0 {
         return Ok(false);
     }
-    let st2 = unsafe { storage::sift_f2s_pg_lappend_oid(locks.cast(), u64::from(oid), err) };
-    if st2 != SiftStatus::Ok {
+    if let Err(e) = sift_pg_base::guard::call_host(|err| unsafe {
+        storage::sift_f2s_pg_lappend_oid(locks.cast(), u64::from(oid), err)
+    }) {
         unsafe {
             sift_pg_base::pg::externs::UnlockRelationOid(
                 oid,
                 sift_pg_base::abi::consts::ACCESS_SHARE_LOCK,
             )
         };
-        return Err(st2);
+        return Err(e);
     }
     Ok(true)
 }
@@ -232,40 +228,37 @@ pub(crate) unsafe fn lock_inputs_vec(
     mut tables: Vec<u32>,
     mut indexes: Vec<u32>,
     locks: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     tables.sort_unstable();
     tables.dedup();
     for &oid in &tables {
-        if !unsafe { lock_nowait_push(oid, locks, err)? } {
+        if !unsafe { lock_nowait_push(oid, locks)? } {
             return Ok(false);
         }
-        let mut oa_p0 = ptr::null_mut();
-        crate::check_status(unsafe {
-            storage::sift_f2s_pg_try_relation_open(u64::from(oid), &raw mut oa_p0, err)
+        let mut rel = ptr::null_mut();
+        sift_pg_base::guard::call_host(|err| unsafe {
+            storage::sift_f2s_pg_try_relation_open(u64::from(oid), &raw mut rel, err)
         })?;
-        let rel = oa_p0;
         if rel.is_null() {
             return Ok(false);
         }
-        let mut la_p1 = ptr::null_mut();
-        let st2 = unsafe { storage::sift_f2s_pg_relation_get_index_list(rel, &raw mut la_p1, err) };
-        if st2 != SiftStatus::Ok {
+        let mut children = ptr::null_mut();
+        if let Err(e) = sift_pg_base::guard::call_host(|err| unsafe {
+            storage::sift_f2s_pg_relation_get_index_list(rel, &raw mut children, err)
+        }) {
             unsafe { sift_pg_w4_rel_close_nolock(rel.cast()) };
-            return Err(st2);
+            return Err(e);
         }
-        let children = la_p1;
         let nc = p_list_len(children.cast());
         for i in 0..nc {
             let ix = p_list_nth_oid(children.cast(), i);
             let mut da_u2: u64 = 0;
-            let st3 = unsafe {
+            if let Err(e) = sift_pg_base::guard::call_host(|err| unsafe {
                 storage::sift_f2s_pg_am_oid_is_derived(u64::from(ix), &raw mut da_u2, err)
-            };
-            if st3 != SiftStatus::Ok {
+            }) {
                 p_list_free(children.cast());
                 unsafe { sift_pg_w4_rel_close_nolock(rel.cast()) };
-                return Err(st3);
+                return Err(e);
             }
             if da_u2 == 0 {
                 indexes.push(ix);
@@ -276,7 +269,7 @@ pub(crate) unsafe fn lock_inputs_vec(
     }
     indexes.sort_unstable();
     for &oid in &indexes {
-        if !unsafe { lock_nowait_push(oid, locks, err)? } {
+        if !unsafe { lock_nowait_push(oid, locks)? } {
             return Ok(false);
         }
     }
@@ -287,10 +280,9 @@ pub(crate) unsafe fn push_input_table(
     fact: u32,
     schema: *const c_char,
     name: *const c_char,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), sift_host::SiftError> {
     let mut a_u2: u64 = 0;
-    crate::check_status(unsafe {
+    sift_pg_base::guard::call_host(|err| unsafe {
         storage::sift_f2s_pg_conn_relation_oid(
             schema.cast_mut().cast(),
             name.cast_mut().cast(),
@@ -309,8 +301,7 @@ pub(crate) unsafe fn lock_scope_tables_inner(
     rel: *mut HostRel,
     ord: i32,
     locks: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     let specs = unsafe {
         ({
             let mut result_p1 = ptr::null_mut();
@@ -322,21 +313,21 @@ pub(crate) unsafe fn lock_scope_tables_inner(
     }
     let s = unsafe { &*(*specs).s[ord as usize] };
     let mut fa_u1: u64 = 0;
-    crate::check_status(unsafe {
+    sift_pg_base::guard::call_host(|err| unsafe {
         storage::sift_f2s_pg_scope_fact_oid(rel.cast(), &raw mut fa_u1, err)
     })?;
     let fact = fa_u1 as u32;
     let mut tables = vec![fact];
-    unsafe { push_input_table(&mut tables, fact, s.rel.schema, s.rel.name, err)? };
+    unsafe { push_input_table(&mut tables, fact, s.rel.schema, s.rel.name)? };
     if !s.joined.is_null() {
         let j = unsafe { &*s.joined };
-        unsafe { push_input_table(&mut tables, fact, j.schema, j.name, err)? };
+        unsafe { push_input_table(&mut tables, fact, j.schema, j.name)? };
     }
     if !s.via.is_null() {
         let v = unsafe { &*s.via };
-        unsafe { push_input_table(&mut tables, fact, v.schema, v.name, err)? };
+        unsafe { push_input_table(&mut tables, fact, v.schema, v.name)? };
     }
-    unsafe { lock_inputs_vec(tables, Vec::new(), locks, err) }
+    unsafe { lock_inputs_vec(tables, Vec::new(), locks) }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w5b_scope_tables_lock_nowait(
@@ -345,17 +336,8 @@ pub(crate) unsafe fn sift_pg_w5b_scope_tables_lock_nowait(
     locks: *mut *mut c_void,
     locked_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    {
-        sift_pg_base::guard::call_host(|err| unsafe {
-            match lock_scope_tables_inner(rel, ord, locks, err) {
-                Ok(ok) => {
-                    *locked_out = ok;
-                    SiftStatus::Ok
-                }
-                Err(st) => st,
-            }
-        })
-    }
+    *locked_out = unsafe { lock_scope_tables_inner(rel, ord, locks)? };
+    Ok(())
 }
 pub(crate) unsafe fn sift_pg_w5b_derived_lock_inputs(
     heap: *mut HostRel,
@@ -363,72 +345,45 @@ pub(crate) unsafe fn sift_pg_w5b_derived_lock_inputs(
     locks: *mut *mut c_void,
     locked_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         if sift_pg_w5b_rel_is_scope_am(index) {
-            return crate::status_of(
-                err,
-                sift_pg_w5b_scope_tables_lock_nowait(index, 0, locks, locked_out),
-            );
+            return sift_pg_w5b_scope_tables_lock_nowait(index, 0, locks, locked_out);
         }
         let fact = sift_pg_rel_oid(heap);
         let mut ba_u2: u64 = 0;
-        crate::try_status!(storage::sift_f2s_pg_derived_base_oid(
-            heap.cast(),
-            u64::from(sift_pg_rel_oid(index)),
-            &raw mut ba_u2,
-            err,
-        ));
+        sift_pg_base::guard::call_host(|err| {
+            storage::sift_f2s_pg_derived_base_oid(
+                heap.cast(),
+                u64::from(sift_pg_rel_oid(index)),
+                &raw mut ba_u2,
+                err,
+            )
+        })?;
         let base = ba_u2 as u32;
         let mut tables = Vec::new();
         let mut indexes = Vec::new();
         if base != 0 && base != fact {
             indexes.push(base);
         }
-        let mut ca_u1: u64 = 0;
-        let mut ca_u2: u64 = 0;
-        let mut ca_u3: u64 = 0;
-        let mut ca_u4: u64 = 0;
-        crate::try_status!(storage::sift_f2s_pg_catalog_ams(
-            &raw mut ca_u1,
-            &raw mut ca_u2,
-            &raw mut ca_u3,
-            &raw mut ca_u4,
-            err,
-        ));
-        let preagg_am = ca_u2 as u32;
+        let (_, preagg_am) = crate::scope::store::pg::pg_catalog_ams()?;
         let mut ra_u2: u64 = 0;
-        crate::try_status!(storage::sift_f2s_pg_relid_relam(
-            u64::from(sift_pg_rel_oid(index)),
-            &raw mut ra_u2,
-            err,
-        ));
+        sift_pg_base::guard::call_host(|err| {
+            storage::sift_f2s_pg_relid_relam(u64::from(sift_pg_rel_oid(index)), &raw mut ra_u2, err)
+        })?;
         if ra_u2 as u32 == preagg_am {
             let mut la_p1 = ptr::null_mut();
-            crate::try_status!(storage::sift_f2s_pg_list_lookup_option(
-                index.cast(),
-                &raw mut la_p1,
-                err
-            ));
+            sift_pg_base::guard::call_host(|err| {
+                storage::sift_f2s_pg_list_lookup_option(index.cast(), &raw mut la_p1, err)
+            })?;
             if !la_p1.is_null() {
                 let d = &*la_p1.cast::<ListLookupDeclPrefix>();
-                if let Err(e) = push_input_table(&mut tables, fact, d.schema[0], d.relation[0], err)
-                {
-                    return e;
-                }
-                if let Err(e) = push_input_table(&mut tables, fact, d.schema[1], d.relation[1], err)
-                {
-                    return e;
-                }
+                push_input_table(&mut tables, fact, d.schema[0], d.relation[0])?;
+                push_input_table(&mut tables, fact, d.schema[1], d.relation[1])?;
             }
         }
-        match lock_inputs_vec(tables, indexes, locks, err) {
-            Ok(ok) => {
-                *locked_out = ok;
-                SiftStatus::Ok
-            }
-            Err(st_e) => st_e,
-        }
-    })
+        *locked_out = lock_inputs_vec(tables, indexes, locks)?;
+        Ok(())
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w5b_scope_tables_unlock(locks: *mut c_void) {
@@ -534,171 +489,145 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
     cover_att: i16,
     ix_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let key = rel_attr_meta(rel, key_att);
         let mut def = ptr::null_mut();
-        crate::try_status!(crate::status_of(
-            &mut *err,
-            sift_pg_w6b_index_open_share(btree, &mut def)
-        ));
+        sift_pg_w6b_index_open_share(btree, &mut def)?;
         let mut sk = [0u64; 9];
-        let st_sk = storage::sift_f2s_pg_scope_key_eq_init(
-            1,
-            sk.as_mut_ptr().cast(),
-            u64::from(key.typid),
-            u64::from(key.collation),
-            0,
-            err,
-        );
-        if st_sk != SiftStatus::Ok {
+        if let Err(e) = sift_pg_base::guard::call_host(|err| {
+            storage::sift_f2s_pg_scope_key_eq_init(
+                1,
+                sk.as_mut_ptr().cast(),
+                u64::from(key.typid),
+                u64::from(key.collation),
+                0,
+                err,
+            )
+        }) {
             sift_pg_w6b_index_close_share(def);
-            return st_sk;
+            return Err(e);
         }
         let mut fna_u1: u64 = 0;
-        let _ =
-            storage::sift_f2s_pg_w5b_key_index(sk.as_ptr().cast_mut().cast(), &raw mut fna_u1, err);
+        let _ = sift_pg_base::guard::call_host(|err| {
+            storage::sift_f2s_pg_w5b_key_index(sk.as_ptr().cast_mut().cast(), &raw mut fna_u1, err)
+        });
         let eq_oid = fna_u1 as u32;
-        let check_leads = |ix: *mut c_void, err: *mut SiftErrBuf| -> Result<bool, SiftStatus> {
+        let check_leads = |ix: *mut c_void| -> Result<bool, sift_host::SiftError> {
             let mut a_u4: u64 = 0;
-            let st = storage::sift_f2s_pg_transaction_id_precedes(
-                i64::from(key.attnum),
-                ix.cast(),
-                u64::from(key.collation),
-                u64::from(eq_oid),
-                &raw mut a_u4,
-                err,
-            );
-            if st != SiftStatus::Ok {
-                Err(st)
-            } else {
-                Ok(a_u4 != 0)
-            }
+            sift_pg_base::guard::call_host(|err| {
+                storage::sift_f2s_pg_transaction_id_precedes(
+                    i64::from(key.attnum),
+                    ix.cast(),
+                    u64::from(key.collation),
+                    u64::from(eq_oid),
+                    &raw mut a_u4,
+                    err,
+                )
+            })?;
+            Ok(a_u4 != 0)
         };
-        let covers = |ix: *mut c_void, err: *mut SiftErrBuf| -> Result<bool, SiftStatus> {
+        let covers = |ix: *mut c_void| -> Result<bool, sift_host::SiftError> {
             if cover_att == 0 {
                 return Ok(true);
             }
             let mut a1_i1: i64 = 0;
-            crate::check_status(storage::sift_f2s_pg_ix_att_pos(
-                i64::from(key.attnum),
-                ix.cast(),
-                &raw mut a1_i1,
-                err,
-            ))?;
+            sift_pg_base::guard::call_host(|err| {
+                storage::sift_f2s_pg_ix_att_pos(
+                    i64::from(key.attnum),
+                    ix.cast(),
+                    &raw mut a1_i1,
+                    err,
+                )
+            })?;
             if a1_i1 <= 0 {
                 return Ok(false);
             }
             let mut a2_i1: i64 = 0;
-            let st2 = storage::sift_f2s_pg_ix_att_pos(
-                i64::from(cover_att),
-                ix.cast(),
-                &raw mut a2_i1,
-                err,
-            );
-            if st2 != SiftStatus::Ok {
-                Err(st2)
-            } else {
-                Ok(a2_i1 > 0)
-            }
+            sift_pg_base::guard::call_host(|err| {
+                storage::sift_f2s_pg_ix_att_pos(
+                    i64::from(cover_att),
+                    ix.cast(),
+                    &raw mut a2_i1,
+                    err,
+                )
+            })?;
+            Ok(a2_i1 > 0)
         };
         let mut found: *mut c_void = ptr::null_mut();
         let mut best: *mut c_void = ptr::null_mut();
-        match check_leads(def.cast(), err) {
-            Ok(true) => match covers(def.cast(), err) {
-                Ok(true) => best = def.cast(),
-                Ok(false) => found = def.cast(),
-                Err(e) => {
-                    sift_pg_w6b_index_close_share(def);
-                    return e;
+        let res: Result<(), sift_host::SiftError> = (|| {
+            if check_leads(def.cast())? {
+                if covers(def.cast())? {
+                    best = def.cast();
+                } else {
+                    found = def.cast();
                 }
-            },
-            Ok(false) => {}
-            Err(e) => {
-                sift_pg_w6b_index_close_share(def);
-                return e;
             }
-        }
-        if best.is_null() {
-            let mut la_p1 = ptr::null_mut();
-            let st_l =
-                storage::sift_f2s_pg_relation_get_index_list(rel.cast(), &raw mut la_p1, err);
-            if st_l != SiftStatus::Ok {
-                sift_pg_w6b_index_close_share(def);
-                return st_l;
-            }
-            let oids = la_p1;
-            let n = p_list_len(oids.cast());
-            for i in 0..n {
-                let oid = p_list_nth_oid(oids.cast(), i);
-                if oid == btree {
-                    continue;
-                }
-                let mut ix = ptr::null_mut();
-                let st_o = crate::status_of(&mut *err, sift_pg_w6b_index_open_share(oid, &mut ix));
-                if st_o != SiftStatus::Ok {
-                    p_list_free(oids.cast());
-                    if !found.is_null() && found != def.cast() {
-                        sift_pg_w6b_index_close_share(found.cast());
-                    }
-                    sift_pg_w6b_index_close_share(def);
-                    return st_o;
-                }
-                let fail_close = |ix: *mut c_void, found: *mut c_void| {
-                    sift_pg_w6b_index_close_share(ix.cast());
-                    p_list_free(oids.cast());
-                    if !found.is_null() && found != def.cast() {
-                        sift_pg_w6b_index_close_share(found.cast());
-                    }
-                    sift_pg_w6b_index_close_share(def);
-                };
-                let leads = match check_leads(ix.cast(), err) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        fail_close(ix.cast(), found);
-                        return e;
-                    }
-                };
-                if leads {
-                    let pa = match {
-                        let mut result_u1: u64 = 0;
-                        crate::check_status(storage::sift_f2s_pg_f2s_pred_with_nonnull(
-                            i64::from(key.attnum),
-                            i64::from(cover_att),
-                            rel.cast(),
-                            ix.cast(),
-                            def.cast(),
-                            &raw mut result_u1,
-                            err,
-                        ))
-                        .map(|()| result_u1)
-                    } {
-                        Ok(a) => a,
-                        Err(st) => {
-                            fail_close(ix.cast(), found);
-                            return st;
-                        }
-                    };
-                    if pa != 0 {
-                        let is_cov = match covers(ix.cast(), err) {
-                            Ok(v) => v,
-                            Err(e) => {
-                                fail_close(ix.cast(), found);
-                                return e;
-                            }
-                        };
-                        if is_cov {
-                            best = ix.cast();
-                            break;
-                        }
-                        if found.is_null() {
-                            found = ix.cast();
+            if best.is_null() {
+                let mut oids = ptr::null_mut();
+                sift_pg_base::guard::call_host(|err| {
+                    storage::sift_f2s_pg_relation_get_index_list(rel.cast(), &raw mut oids, err)
+                })?;
+                let loop_res: Result<(), sift_host::SiftError> = (|| {
+                    let n = p_list_len(oids.cast());
+                    for i in 0..n {
+                        let oid = p_list_nth_oid(oids.cast(), i);
+                        if oid == btree {
                             continue;
                         }
+                        let mut ix = ptr::null_mut();
+                        sift_pg_w6b_index_open_share(oid, &mut ix)?;
+                        let ix_res: Result<bool, sift_host::SiftError> = (|| {
+                            if check_leads(ix.cast())? {
+                                let mut pa: u64 = 0;
+                                sift_pg_base::guard::call_host(|err| {
+                                    storage::sift_f2s_pg_f2s_pred_with_nonnull(
+                                        i64::from(key.attnum),
+                                        i64::from(cover_att),
+                                        rel.cast(),
+                                        ix.cast(),
+                                        def.cast(),
+                                        &raw mut pa,
+                                        err,
+                                    )
+                                })?;
+                                if pa != 0 {
+                                    if covers(ix.cast())? {
+                                        best = ix.cast();
+                                        return Ok(true);
+                                    }
+                                    if found.is_null() {
+                                        found = ix.cast();
+                                        return Ok(false);
+                                    }
+                                }
+                            }
+                            sift_pg_w6b_index_close_share(ix);
+                            Ok(false)
+                        })(
+                        );
+                        match ix_res {
+                            Ok(true) => break,
+                            Ok(false) => {}
+                            Err(e) => {
+                                sift_pg_w6b_index_close_share(ix);
+                                return Err(e);
+                            }
+                        }
                     }
-                }
-                sift_pg_w6b_index_close_share(ix);
+                    Ok(())
+                })();
+                p_list_free(oids.cast());
+                loop_res?;
             }
-            p_list_free(oids.cast());
+            Ok(())
+        })();
+        if let Err(e) = res {
+            if !found.is_null() && found != def.cast() {
+                sift_pg_w6b_index_close_share(found.cast());
+            }
+            sift_pg_w6b_index_close_share(def);
+            return Err(e);
         }
         if !best.is_null() {
             if !found.is_null() && found != def.cast() {
@@ -710,8 +639,8 @@ pub(crate) unsafe fn sift_pg_w5b_key_index(
             sift_pg_w6b_index_close_share(def);
         }
         *ix_out = found;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 /* ---- IxScan & Prober Helpers ---- */
 pub(crate) unsafe fn open_pair_rel_and_bt(
@@ -746,19 +675,12 @@ pub(crate) unsafe fn ixscan_key_datum(
     typid: u32,
     km: *mut engine::CSiftKeyMap,
     id: i64,
-    err: &mut SiftErrBuf,
-) -> Result<u64, SiftStatus> {
-    unsafe {
-        let mut a_u2: u64 = 0;
-        crate::check_status(storage::sift_f2s_pg_scope_key_datum(
-            id,
-            km,
-            u64::from(typid),
-            &raw mut a_u2,
-            err,
-        ))?;
-        Ok(a_u2)
-    }
+) -> Result<u64, sift_host::SiftError> {
+    let mut a_u2: u64 = 0;
+    sift_pg_base::guard::call_host(|err| unsafe {
+        storage::sift_f2s_pg_scope_key_datum(id, km, u64::from(typid), &raw mut a_u2, err)
+    })?;
+    Ok(a_u2)
 }
 pub(crate) use crate::scope::store::pg::probe::ixscan::*;
 pub(crate) use crate::scope::store::pg::probe::journal::*;

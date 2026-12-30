@@ -37,8 +37,7 @@ use crate::shared::SiftPartDesc;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_abi::SiftErrBuf;
 pub(crate) unsafe fn sift_f2b_open_object_pairs(o_ptr: *mut F2bScopeOpen) {
     let o = unsafe { &mut *o_ptr };
     unsafe { (*o.p).pm = sift_f2s_object_pairs(o.p) };
@@ -235,42 +234,28 @@ pub(crate) unsafe fn sift_f2s_scope_open(
             };
             let parent = sift_host_current_mcxt();
             let mut _mcxt = None;
-            pg_rs_call(o.rel, |eb| {
-                crate::try_status!(sift_pg_mcxt_create(
-                    parent,
-                    c"sift scope reader".as_ptr(),
-                    false,
-                    &mut o.cx,
-                    eb,
-                ));
+            crate::pg_result(o.rel, || -> Result<(), sift_host::SiftError> {
+                sift_pg_base::guard::call_host(|eb| {
+                    sift_pg_mcxt_create(parent, c"sift scope reader".as_ptr(), false, &mut o.cx, eb)
+                })?;
                 let mut pl = ptr::null();
-                crate::try_status!(crate::status_of(
-                    eb,
-                    sift_pg_w5b_plan_hydrated_get(o.rel, o.cx, &mut pl)
-                ));
+                sift_pg_w5b_plan_hydrated_get(o.rel, o.cx, &mut pl)?;
                 o.plan = pl.cast();
                 _mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(o.cx));
-                o.sc = crate::f2::scope::store::common::host_alloc_cur(
-                    size_of::<CScopeHandle>(),
-                    true,
-                    eb,
-                )
-                .cast();
-                o.cfg = crate::f2::scope::store::common::host_alloc_cur(
+                o.sc =
+                    crate::f2::scope::store::common::host_palloc(size_of::<CScopeHandle>(), true)?
+                        .cast();
+                o.cfg = crate::f2::scope::store::common::host_palloc(
                     size_of::<CScopeCfgFull>(),
                     false,
-                    eb,
-                )
+                )?
                 .cast();
-                if o.sc.is_null() || o.cfg.is_null() {
-                    return SiftStatus::ErrOom;
-                }
                 o.sref = sift_scope_storage_ref(o.storage, o.plan.cast(), o.ord);
                 if sift_pg_store_is_table(o.store.cast()) {
                     o.heap = o.rel;
-                    SiftStatus::Ok
+                    Ok(())
                 } else {
-                    crate::status_of(eb, sift_pg_w4_table_open_fact(o.rel, &mut o.heap))
+                    sift_pg_w4_table_open_fact(o.rel, &mut o.heap)
                 }
             });
             let mut res = COpenResult {

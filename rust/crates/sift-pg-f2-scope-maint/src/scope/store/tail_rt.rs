@@ -306,10 +306,7 @@ unsafe fn relocate_tail_exec(
                 let sgens: Vec<u64> = spans.iter().map(|s| s.part_gen).collect();
                 let cm = sift_rs_f2b_cow_dir_any_moved(&sgens, &mgens);
                 let rt = &*rt_ptr;
-                if !cm
-                    && !seen.contains(&rt.hdr.part_gen)
-                    && root_seen.insert(rt.hdr.part_gen)
-                {
+                if !cm && !seen.contains(&rt.hdr.part_gen) && root_seen.insert(rt.hdr.part_gen) {
                     extra_roots.push(CMove {
                         gen_id: rt.hdr.part_gen,
                         nh: rt.header_blk,

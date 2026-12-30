@@ -304,9 +304,7 @@ unsafe fn end_month(
             if excl {
                 let cube_off = sift_f2a_write_len(out.st.excl_wr);
                 let mut cube_len = 0u32;
-                crate::call_host_ptr(|err| {
-                    crate::status_of(err, write_cube(out.st.excl_wr, cube, &mut cube_len))
-                })?;
+                { write_cube(out.st.excl_wr, cube, &mut cube_len) }?;
                 let cell = SiftScopeExclMonthCellC {
                     month_id: month,
                     cube_len,
@@ -322,9 +320,7 @@ unsafe fn end_month(
                 let block_wr_ptr = out.block_wr.as_mut_ptr().cast::<u8>();
                 let cube_off = sift_f2a_write_len(block_wr_ptr.cast()) as u32;
                 let mut cube_len = 0u32;
-                crate::call_host_ptr(|err| {
-                    crate::status_of(err, write_cube(block_wr_ptr.cast(), cube, &mut cube_len))
-                })?;
+                { write_cube(block_wr_ptr.cast(), cube, &mut cube_len) }?;
                 let cell = SiftScopeMonthCellC {
                     month_id: month,
                     cube_off,

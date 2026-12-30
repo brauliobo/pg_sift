@@ -23,7 +23,6 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::handles::{SiftF2BuildRange, SiftF2BuildRangeOut, SiftF2ScopeFuse, SiftScopeMeta};
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_rs_call;
 pub(crate) unsafe fn sift_f2s_object_pairs(
     p: *mut crate::scope::store::structs::CScopeParts,
 ) -> *mut c_void {
@@ -285,33 +284,22 @@ pub unsafe fn sift_f2s_write_sections(
     nkeys: u32,
     part: *mut sift_abi::handles::SiftPart,
 ) -> CSiftManifestScopeRef {
+    let mut out = CSiftManifestScopeRef::default();
     unsafe {
-        call_sref_out(rel, |out, eb| {
-            crate::status_of(
-                eb,
-                sift_rs_f2b_write_sections(
-                    rel,
-                    ord,
-                    sec.cast(),
-                    nsec,
-                    gen_id,
-                    nkeys,
-                    part.cast(),
-                    out,
-                ),
+        crate::pg_result(rel, || {
+            sift_rs_f2b_write_sections(
+                rel,
+                ord,
+                sec.cast(),
+                nsec,
+                gen_id,
+                nkeys,
+                part.cast(),
+                &mut out,
             )
-        })
+        });
     }
-}
-unsafe fn call_sref_out(
-    rel: *mut sift_abi::HostRel,
-    f: impl FnOnce(*mut CSiftManifestScopeRef, &mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
-) -> CSiftManifestScopeRef {
-    let mut ret_val = CSiftManifestScopeRef::default();
-    unsafe {
-        pg_rs_call(rel, |eb| f(&raw mut ret_val, eb));
-        ret_val
-    }
+    out
 }
 pub(crate) unsafe fn sift_f2s_write_summary(
     rel: *mut sift_abi::HostRel,

@@ -10,12 +10,12 @@ use crate::f2::cube::extrema::{
     mm_andnot, mm_any, mm_low_bits, mm_or, mm_test, rec_bins_mut, rec_cnt_mut, rec_ext_mut,
     rec_key, rec_m_mut, rec_size, shape_bin_ord, shape_nbins,
 };
-use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err};
+use crate::f2::cube::{palloc, pfree, repalloc_or_alloc};
 use core::cmp::Ordering;
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 const SDIM_SORTED_MAX: u32 = 32;
 const SDIM_HT_MIN: u32 = 128;
@@ -345,9 +345,8 @@ unsafe fn sdim_sub_with(
     s: &SiftScopeShapeC,
     dd: *mut SiftScopeDimC,
     sd: *mut SiftScopeDimC,
-    err: *mut SiftErrBuf,
-    mut on_match: impl FnMut(*mut c_char, *const c_char, u32) -> SiftStatus,
-) -> SiftStatus {
+    mut on_match: impl FnMut(*mut c_char, *const c_char, u32) -> Result<(), sift_host::SiftError>,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (ddr, sdr) = (&mut *dd, &mut *sd);
         let nk = u32::from(ddr.nk);
@@ -360,7 +359,7 @@ unsafe fn sdim_sub_with(
             if j < sdr.ngroups {
                 let srec = dim_rec(s, sdr, j);
                 if record_key(drec, nk).cmp(record_key(srec, nk)) == Ordering::Equal {
-                    crate::try_status!(on_match(drec, srec, nk));
+                    on_match(drec, srec, nk)?;
                     j += 1;
                     if *rec_cnt_mut(drec, nk) == 0 {
                         continue;
@@ -377,14 +376,13 @@ unsafe fn sdim_sub_with(
             w += 1;
         }
         if j != sdr.ngroups {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope cube subtract: a group that is not in the cube",
-            );
+            ));
         }
         ddr.ngroups = w;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub(crate) unsafe fn sdim_sub_checked(
@@ -394,14 +392,11 @@ pub(crate) unsafe fn sdim_sub_checked(
     ext_loss: &mut SiftMeasMaskC,
     flt_loss: &mut SiftMeasMaskC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        sdim_sub_with(&a.shape, dd, sd, err, |drec, srec, nk| {
-            crate::status_of(
-                err,
-                scube_group_sub_inner(a, drec, srec, nk, ext_loss, flt_loss),
-            )
+    unsafe {
+        sdim_sub_with(&a.shape, dd, sd, |drec, srec, nk| {
+            scube_group_sub_inner(a, drec, srec, nk, ext_loss, flt_loss)
         })
-    })
+    }
 }
 pub(crate) mod idix_widen;
 pub(crate) use idix_widen::scube_widen_inner;

@@ -267,8 +267,12 @@ impl SlcLookupState {
             let attr_p = attr.add(1).cast::<c_char>();
             let attr_len = (*attr).len;
             // Collect mapped output bytes first into `arena` so slices stay valid.
-            let mut pending: Vec<(Option<usize>, Option<usize>, Option<&'a [u8]>, [Option<f64>; 2])> =
-                Vec::with_capacity(raw_strs.len());
+            let mut pending: Vec<(
+                Option<usize>,
+                Option<usize>,
+                Option<&'a [u8]>,
+                [Option<f64>; 2],
+            )> = Vec::with_capacity(raw_strs.len());
             arena.clear();
             for (sr, vr) in raw_strs.iter().zip(raw_vals.iter()) {
                 let Some(k0) = sr[0] else {

@@ -56,23 +56,20 @@ fn read_parent_phys(
         is_pd: false,
         has_phys: false,
     };
-    super::call_eb(|eb| unsafe {
-        crate::status_of(
-            eb,
-            sift_f2b_hook_map_parent_phys(
-                p,
-                s,
-                m,
-                v.cast(),
-                &mut r.parent,
-                &mut r.granule,
-                &mut r.key,
-                &mut r.val,
-                &mut r.is_pd,
-                &mut r.has_phys,
-            ),
+    unsafe {
+        sift_f2b_hook_map_parent_phys(
+            p,
+            s,
+            m,
+            v.cast(),
+            &mut r.parent,
+            &mut r.granule,
+            &mut r.key,
+            &mut r.val,
+            &mut r.is_pd,
+            &mut r.has_phys,
         )
-    })?;
+    }?;
     Ok(r)
 }
 fn read_map_rows_meta(
@@ -191,27 +188,27 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
                 part: false,
                 gcx_gen: 0,
             };
-            let part_dispatch = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                crate::status_of(
-                    eb,
-                    sift_f2b_hook_map_decode_group_prep(
-                        p,
-                        s.cast(),
-                        v.cast(),
-                        parent,
-                        key,
-                        &mut eoff,
-                        &mut ne,
-                        &mut has_codes,
-                        &mut is_part_dict,
-                        &mut code_arr,
-                        &mut key_null,
-                        &mut keys_arr,
-                        &mut gdict,
-                        output,
-                    ),
-                )
-            })?;
+            let part_dispatch = {
+                let mut __ho_val = ptr::null();
+                let output = &mut __ho_val;
+                (sift_f2b_hook_map_decode_group_prep(
+                    p,
+                    s.cast(),
+                    v.cast(),
+                    parent,
+                    key,
+                    &mut eoff,
+                    &mut ne,
+                    &mut has_codes,
+                    &mut is_part_dict,
+                    &mut code_arr,
+                    &mut key_null,
+                    &mut keys_arr,
+                    &mut gdict,
+                    output,
+                ))
+                .map(|()| __ho_val)
+            }?;
             if ne == 0 {
                 continue;
             }

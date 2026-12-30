@@ -15,7 +15,7 @@ use crate::f2::cube::pairmap::{
 };
 use crate::f2::cube::route::ent_route_view_open_inner;
 use crate::f2::cube::wire::{WireCurC, put_var, si_append, wire_unzig, wire_zig};
-use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err, set_err_hint};
+use crate::f2::cube::{palloc, pfree, repalloc_or_alloc};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
@@ -24,35 +24,24 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use std::collections::HashSet;
 pub(super) unsafe fn pck2_iter_next_opt(
     it: *mut SiftPairIterC,
-    err: *mut SiftErrBuf,
-) -> Result<Option<SiftPairRunC>, SiftStatus> {
-    unsafe {
-        crate::f2::cube::read_init_opt(|run, more| {
-            crate::status_of(err, sift_f2a_pair_iter_next(it, run, more))
-        })
-    }
+) -> Result<Option<SiftPairRunC>, sift_host::SiftError> {
+    unsafe { crate::f2::cube::read_init_opt(|run, more| sift_f2a_pair_iter_next(it, run, more)) }
 }
 pub(super) unsafe fn pck2_begin_open<T>(
     s: *const SiftScopeSectionC,
     phase: u32,
     out: *mut *mut T,
-    err: &mut SiftErrBuf,
-) -> Result<Option<SiftPairCkptV2HdrC>, SiftStatus> {
+) -> Result<Option<SiftPairCkptV2HdrC>, sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_pck2(phase);
         *out = ptr::null_mut();
-        pck2_read_hdr_opt(s, err)
+        pck2_read_hdr_opt(s)
     }
 }
 pub(super) unsafe fn pck2_read_hdr_opt(
     s: *const SiftScopeSectionC,
-    err: &mut SiftErrBuf,
-) -> Result<Option<SiftPairCkptV2HdrC>, SiftStatus> {
-    unsafe {
-        crate::f2::cube::read_init_opt(|out, ok| {
-            crate::status_of(err, sift_rs_f2a_pck2_read_hdr(s, out, ok))
-        })
-    }
+) -> Result<Option<SiftPairCkptV2HdrC>, sift_host::SiftError> {
+    unsafe { crate::f2::cube::read_init_opt(|out, ok| sift_rs_f2a_pck2_read_hdr(s, out, ok)) }
 }
 pub(crate) unsafe fn pck2_stage_flush_pool(
     stage: &mut SiftPck2StageC,
@@ -78,18 +67,14 @@ pub(crate) unsafe fn pck2_find_block_opt(
     s: *const SiftScopeSectionC,
     h: &SiftPairCkptV2HdrC,
     member: i64,
-    err: &mut SiftErrBuf,
-) -> Result<Option<u64>, SiftStatus> {
+) -> Result<Option<u64>, sift_host::SiftError> {
     if h.nblocks == 0 {
         return Ok(None);
     }
     let (mut bidx, mut found) = (0u64, false);
-    crate::check_status(unsafe {
-        crate::status_of(
-            err,
-            sift_rs_f2a_pck2_find_block(s, h, member, &mut bidx, ptr::null_mut(), &mut found),
-        )
-    })?;
+    unsafe {
+        sift_rs_f2a_pck2_find_block(s, h, member, &mut bidx, ptr::null_mut(), &mut found)?;
+    }
     Ok(found.then_some(bidx))
 }
 #[inline]
@@ -371,37 +356,32 @@ pub unsafe fn sift_rs_f2a_pck2_write_iter(
     mcxt: *mut HostMemCtx,
     pool_limit: u64,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         sift_f2a_phase_visit_pck2(2);
         let mut pool = [0u64; 184];
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_scpool_init(pool.as_mut_ptr().cast(), mcxt, pool_limit)
-        ));
+        sift_f2a_scpool_init(pool.as_mut_ptr().cast(), mcxt, pool_limit)?;
         let mut stage = SiftPck2StageC::default_empty();
         let mut blocks: *mut SiftPairBlockV2C = ptr::null_mut();
         let (mut nblocks, mut bcap, mut total_members) = (0u64, 0u64, 0u64);
         let (mut total_pairs, mut any_mult, mut have_cur) = (0u64, false, false);
         let (mut cur_member, mut cur_start) = (0i64, 0u32);
-        let mut status = SiftStatus::Ok;
+        let mut status: Result<(), sift_host::SiftError> = Ok(());
         loop {
-            let next_res = pck2_iter_next_opt(it, err);
-            let run = match next_res {
+            let run = match pck2_iter_next_opt(it) {
                 Ok(Some(r)) => r,
                 Ok(None) => break,
-                Err(st) => {
-                    status = st;
+                Err(e) => {
+                    status = Err(e);
                     break;
                 }
             };
             if have_cur && run.member != cur_member {
                 let nd = stage.nruns - cur_start;
                 if (stage.nmembers as usize) >= SIFT_PAIR_CKPT_V2_BLOCK as usize {
-                    status = set_err(
-                        err,
+                    status = Err(crate::err_of(
                         SiftStatus::ErrInvariant,
                         "pair checkpoint block capacity",
-                    );
+                    ));
                     break;
                 }
                 stage.members[stage.nmembers as usize] = cur_member;
@@ -415,18 +395,15 @@ pub unsafe fn sift_rs_f2a_pck2_write_iter(
                 if u32::from(stage.nmembers) == SIFT_PAIR_CKPT_V2_BLOCK
                     || stage.nruns >= PCK2_STAGE_RUNS
                 {
-                    status = crate::status_of(
-                        err,
-                        pck2_stage_flush_pool(
-                            &mut stage,
-                            pool.as_mut_ptr().cast(),
-                            &mut blocks,
-                            &mut nblocks,
-                            &mut bcap,
-                            &mut any_mult,
-                        ),
+                    status = pck2_stage_flush_pool(
+                        &mut stage,
+                        pool.as_mut_ptr().cast(),
+                        &mut blocks,
+                        &mut nblocks,
+                        &mut bcap,
+                        &mut any_mult,
                     );
-                    if !status.is_ok() {
+                    if status.is_err() {
                         break;
                     }
                 }
@@ -456,11 +433,10 @@ pub unsafe fn sift_rs_f2a_pck2_write_iter(
         if status.is_ok() && have_cur {
             let nd = stage.nruns - cur_start;
             if (stage.nmembers as usize) >= SIFT_PAIR_CKPT_V2_BLOCK as usize {
-                status = set_err(
-                    err,
+                status = Err(crate::err_of(
                     SiftStatus::ErrInvariant,
                     "pair checkpoint block capacity",
-                );
+                ));
             } else {
                 stage.members[stage.nmembers as usize] = cur_member;
                 stage.nmembers += 1;
@@ -470,40 +446,30 @@ pub unsafe fn sift_rs_f2a_pck2_write_iter(
                     stage.all_single = false;
                 }
                 total_members += 1;
-                status = crate::status_of(
-                    err,
-                    sift_rs_f2a_pck2_stage_flush(
-                        &mut stage,
-                        pool.as_mut_ptr().cast(),
-                        ptr::null_mut(),
-                        &mut blocks,
-                        &mut nblocks,
-                        &mut bcap,
-                        &mut any_mult,
-                    ),
+                status = sift_rs_f2a_pck2_stage_flush(
+                    &mut stage,
+                    pool.as_mut_ptr().cast(),
+                    ptr::null_mut(),
+                    &mut blocks,
+                    &mut nblocks,
+                    &mut bcap,
+                    &mut any_mult,
                 );
             }
         }
-        crate::status_of(
-            err,
-            pck2_finish_and_cleanup(
-                if status.is_ok() {
-                    Ok(())
-                } else {
-                    Err(sift_pg_base::pg::err_from_buf(status, &*err))
-                },
-                out,
-                total_members,
-                total_pairs,
-                any_mult,
-                blocks,
-                nblocks,
-                stage.keys,
-                stage.mults,
-                pool.as_mut_ptr().cast(),
-            ),
+        pck2_finish_and_cleanup(
+            status,
+            out,
+            total_members,
+            total_pairs,
+            any_mult,
+            blocks,
+            nblocks,
+            stage.keys,
+            stage.mults,
+            pool.as_mut_ptr().cast(),
         )
-    })
+    }
 }
 pub unsafe fn sift_rs_f2a_pck2_write_pairs(
     out: *mut crate::cube::abi::SiftScopeWriteC,

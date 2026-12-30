@@ -258,15 +258,13 @@ pub(crate) unsafe fn sift_rs_f2a_join_merge_l2_sources(
                         "scope join L2 merge: damaged native v3 partition cubes",
                     ));
                 }
-                let tables = crate::call_host_val(|err| {
-                    load_cold_opts(m, sr.root, ord, &[], shape, !days.is_null(), err)
-                })?
-                .ok_or_else(|| {
-                    crate::err_of(
-                        SiftStatus::ErrInvariant,
-                        "scope join L2 merge: damaged native v3 partition cubes",
-                    )
-                })?;
+                let tables = load_cold_opts(m, sr.root, ord, &[], shape, !days.is_null())?
+                    .ok_or_else(|| {
+                        crate::err_of(
+                            SiftStatus::ErrInvariant,
+                            "scope join L2 merge: damaged native v3 partition cubes",
+                        )
+                    })?;
                 if !tables.all.is_null() {
                     scube_merge_inner(all, tables.all, ptr::null())?;
                 }

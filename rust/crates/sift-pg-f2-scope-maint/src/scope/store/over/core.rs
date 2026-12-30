@@ -1,11 +1,10 @@
 pub use crate::cube::abi::SiftScopeShapeC as CSiftScopeShape;
 pub use crate::f2::scope::common::SIFT_SCOPE_MEAS_CAP;
 use crate::scope::store::caches::CSiftScopeSpan;
-use crate::scope::store::{host_palloc, host_pfree, status_to_err};
+use crate::scope::store::{host_palloc, host_pfree};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_f2_cube::shape::scope_day_of;
 use sift_f2_scope_store::delta_plan::{
     SpanBounds, build_key_run_index, collect_htab_tids, sorted_granules_hit,
@@ -110,19 +109,14 @@ pub unsafe fn sift_rs_f2b_rowset_index(
     unsafe {
         let (mut nruns, mut run_first, mut member, mut pm) =
             (0u32, ptr::null(), ptr::null(), ptr::null_mut());
-        crate::scope::store::call_eb(|eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_rowset_index_prep(
-                    p.cast(),
-                    a.cast(),
-                    &mut nruns,
-                    &mut run_first,
-                    &mut member,
-                    &mut pm,
-                ),
-            )
-        })?;
+        sift_f2b_hook_rowset_index_prep(
+            p.cast(),
+            a.cast(),
+            &mut nruns,
+            &mut run_first,
+            &mut member,
+            &mut pm,
+        )?;
         if nruns == 0 {
             return Ok(());
         }
@@ -150,12 +144,7 @@ pub unsafe fn sift_rs_f2b_rowset_index(
         let key_val = host_palloc(nkeys.max(1) as usize * size_of::<i64>(), false)? as *mut i64;
         let key_off = host_palloc((nkeys as usize + 1) * size_of::<u32>(), false)? as *mut u32;
         let mut key_run_raw = ptr::null_mut();
-        crate::scope::store::call_eb(|eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_pairs_array(n as u64, size_of::<u32>(), &mut key_run_raw),
-            )
-        })?;
+        sift_f2b_hook_pairs_array(n as u64, size_of::<u32>(), &mut key_run_raw)?;
         let key_run = key_run_raw as *mut u32;
         if !idx.key_val.is_empty() {
             sift_pg_base::guard::copy_opt(idx.key_val.as_ptr(), key_val, idx.key_val.len());
@@ -305,10 +294,11 @@ pub unsafe fn sift_rs_f2b_rowset_sink(
     k: *mut CSiftF2sSink,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (nruns, runs) =
-            sift_pg_base::guard::host_out((0u32, ptr::null_mut()), |(nruns, runs), eb| {
-                crate::status_of(eb, sift_f2b_hook_key_runs(p, a, scope_key, nruns, runs))
-            })?;
+        let (nruns, runs) = {
+            let mut __ho_val = (0u32, ptr::null_mut());
+            let (nruns, runs) = &mut __ho_val;
+            (sift_f2b_hook_key_runs(p, a, scope_key, nruns, runs)).map(|()| __ho_val)
+        }?;
         let res = (crate::guard::opt_slice(runs, nruns as usize))
             .iter()
             .try_for_each(|&run| {
@@ -336,12 +326,12 @@ pub unsafe fn sift_rs_f2b_slot_pending(
             *out = bridge;
             return Ok(());
         }
-        let raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_mcxt_alloc_of(p, size_of::<CSiftPendDelIndex>(), false, output),
-            )
-        })?;
+        let raw = {
+            let mut __ho_val = ptr::null_mut();
+            let output = &mut __ho_val;
+            (sift_f2b_hook_mcxt_alloc_of(p, size_of::<CSiftPendDelIndex>(), false, output))
+                .map(|()| __ho_val)
+        }?;
         {
             let (b, pend) = (&*bridge, &*pending);
             let dst = &mut *(raw as *mut CSiftPendDelIndex);
@@ -412,17 +402,12 @@ pub unsafe fn sift_rs_f2b_px_may_hit(
                     cur = parent;
                 }
             }
-            let mut eb = SiftErrBuf::default();
-            let st = crate::status_of(
-                &mut eb,
-                sift_f2b_hook_px_build_granules(
-                    p,
-                    s.cast(),
-                    crate::nullable_mut(&mut tids),
-                    tids.len() as u32,
-                ),
-            );
-            status_to_err(st, &eb)?;
+            sift_f2b_hook_px_build_granules(
+                p,
+                s.cast(),
+                crate::nullable_mut(&mut tids),
+                tids.len() as u32,
+            )?;
             sift_f2b_hook_px_slot_state(
                 s.cast(),
                 &mut px,

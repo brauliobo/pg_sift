@@ -590,26 +590,16 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
     len: u32,
     dst_opt: *mut SiftOptWritersC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (mut h, mut hlen) = (SiftScopeCubeHeaderC::default(), 0u32);
-        let hdr_ok = sift_pg_base::try_status!(
-            value,
-            scube_read_header_inner(sec, off, len, &mut h, &mut hlen)
-                .map_err(|e| crate::status_of(err, Err(e)))
-        );
-        if !hdr_ok {
-            return set_err(
-                err,
+        if !scube_read_header_inner(sec, off, len, &mut h, &mut hlen)? {
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope opt rebind: truncated or invalid cube",
-            );
+            ));
         }
-        let (owned, bytes) = sift_pg_base::try_status!(
-            value,
-            crate::f2::cube::bytes_view(sec, off, u64::from(len))
-                .map_err(|e| crate::status_of(err, Err(e)))
-        );
-        let mut status = SiftStatus::Ok;
+        let (owned, bytes) = crate::f2::cube::bytes_view(sec, off, u64::from(len))?;
+        let mut status: Result<(), sift_host::SiftError> = Ok(());
         let all_need = crate::f2::cube::delta::need_all_mask();
         if (h.flags & (SIFT_SCUBE_EXTERNAL_DSETS | SIFT_SCUBE_EXTERNAL_GROUPS)) == 0 {
             if dst_opt.is_null() {
@@ -617,39 +607,34 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
                 out.extend_from_slice(sl);
             } else {
                 let mut c: SiftScopeCubeAccC = FromZeros::new_zeroed();
-                match scube_read_ext_inner(src, sec, off, len, all_need, &raw mut c, err) {
+                match scube_read_ext_inner(src, sec, off, len, all_need, &raw mut c) {
                     Ok(true) => {
-                        status = crate::status_of(
-                            err,
-                            scube_write_ex_vec(out, &c, dst_opt, SIFT_EXT_TOP2_MIN_ROWS),
-                        );
+                        status = scube_write_ex_vec(out, &c, dst_opt, SIFT_EXT_TOP2_MIN_ROWS);
                         sift_scube_free(&mut c);
                     }
                     Ok(false) => {
-                        status = set_err(
-                            err,
+                        status = Err(crate::err_of(
                             SiftStatus::ErrInvariant,
                             "scope opt rebind: damaged inline cube",
-                        );
+                        ));
                     }
-                    Err(e) => status = e,
+                    Err(e) => status = Err(e),
                 }
             }
         } else if dst_opt.is_null() {
             let mut c: SiftScopeCubeAccC = FromZeros::new_zeroed();
-            match scube_read_ext_inner(src, sec, off, len, all_need, &raw mut c, err) {
+            match scube_read_ext_inner(src, sec, off, len, all_need, &raw mut c) {
                 Ok(true) => {
-                    status = crate::status_of(err, scube_write_ex_vec(out, &c, ptr::null_mut(), 2));
+                    status = scube_write_ex_vec(out, &c, ptr::null_mut(), 2);
                     sift_scube_free(&mut c);
                 }
                 Ok(false) => {
-                    status = set_err(
-                        err,
+                    status = Err(crate::err_of(
                         SiftStatus::ErrInvariant,
                         "scope opt rebind: damaged external cube",
-                    );
+                    ));
                 }
-                Err(e) => status = e,
+                Err(e) => status = Err(e),
             }
         } else {
             let mut src_ext = false;
@@ -661,67 +646,56 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
             }
             let body_end = hlen + h.comp_len;
             if !src_ext || body_end > len {
-                status = set_err(
-                    err,
+                status = Err(crate::err_of(
                     SiftStatus::ErrInvariant,
                     "scope opt rebind: invalid external cube framing",
-                );
-            } else {
-                if let Some((dmask, gmask, dord, gord)) =
-                    crate::f2::cube::cubewire::read::decode_ext_tail(
-                        bytes.add(body_end as usize),
-                        len - body_end,
-                        h.flags,
-                    )
-                {
-                    let body =
-                        sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), body_end as usize);
-                    out.extend_from_slice(body);
-                    put_u8(out, dmask);
-                    out.extend_from_slice(&gmask.to_ne_bytes());
-                    let dopt = &mut *dst_opt;
-                    if (h.flags & SIFT_SCUBE_EXTERNAL_DSETS) != 0 && dmask != 0 {
-                        status = crate::status_of(
-                            err,
-                            rebind_one_opt_frame(
-                                src,
-                                SIFT_OPT_STREAM_MAGIC_DSET,
-                                dord as u32,
-                                true,
-                                &mut dopt.dset,
-                                out,
-                                "scope opt rebind: missing dset frame",
-                            ),
-                        );
-                    }
-                    if status.is_ok() && (h.flags & SIFT_SCUBE_EXTERNAL_GROUPS) != 0 && gmask != 0 {
-                        status = crate::status_of(
-                            err,
-                            rebind_one_opt_frame(
-                                src,
-                                SIFT_OPT_STREAM_MAGIC_GROUP,
-                                gord as u32,
-                                false,
-                                &mut dopt.group,
-                                out,
-                                "scope opt rebind: missing group frame",
-                            ),
-                        );
-                    }
-                } else {
-                    status = set_err(
-                        err,
-                        SiftStatus::ErrInvariant,
-                        "scope opt rebind: malformed external reference",
+                ));
+            } else if let Some((dmask, gmask, dord, gord)) =
+                crate::f2::cube::cubewire::read::decode_ext_tail(
+                    bytes.add(body_end as usize),
+                    len - body_end,
+                    h.flags,
+                )
+            {
+                let body = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), body_end as usize);
+                out.extend_from_slice(body);
+                put_u8(out, dmask);
+                out.extend_from_slice(&gmask.to_ne_bytes());
+                let dopt = &mut *dst_opt;
+                if (h.flags & SIFT_SCUBE_EXTERNAL_DSETS) != 0 && dmask != 0 {
+                    status = rebind_one_opt_frame(
+                        src,
+                        SIFT_OPT_STREAM_MAGIC_DSET,
+                        dord as u32,
+                        true,
+                        &mut dopt.dset,
+                        out,
+                        "scope opt rebind: missing dset frame",
                     );
                 }
+                if status.is_ok() && (h.flags & SIFT_SCUBE_EXTERNAL_GROUPS) != 0 && gmask != 0 {
+                    status = rebind_one_opt_frame(
+                        src,
+                        SIFT_OPT_STREAM_MAGIC_GROUP,
+                        gord as u32,
+                        false,
+                        &mut dopt.group,
+                        out,
+                        "scope opt rebind: missing group frame",
+                    );
+                }
+            } else {
+                status = Err(crate::err_of(
+                    SiftStatus::ErrInvariant,
+                    "scope opt rebind: malformed external reference",
+                ));
             }
         }
         if !owned.is_null() {
             pfree(owned);
         }
         status
-    })
+    }
 }
 unsafe fn rebind_one_opt_frame(
     src: *const crate::cube::abi::SiftScopeMetaC,

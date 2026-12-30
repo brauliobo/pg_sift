@@ -86,10 +86,11 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
             let mut map: Vec<CSiftPartGidxMap> = Vec::with_capacity(np as usize);
             let (mut shift0, mut contig) = (0u32, true);
             for j in 0..np {
-                let e = sift_pg_base::guard::host_out(
-                    CSiftScopePartMapEntry::default(),
-                    |output, eb| crate::status_of(eb, sift_f2b_hook_meta_part_at(m, j, output)),
-                )?;
+                let e = {
+                    let mut __ho_val = CSiftScopePartMapEntry::default();
+                    let output = &mut __ho_val;
+                    (sift_f2b_hook_meta_part_at(m, j, output)).map(|()| __ho_val)
+                }?;
                 let mut idx = 0u32;
                 let found = e.part_gen != 0
                     && sift_f2b_hook_gen_map_find(gm, e.part_gen, &mut idx)

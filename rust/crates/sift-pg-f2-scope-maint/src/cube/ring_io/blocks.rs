@@ -1,22 +1,18 @@
 use super::*;
-unsafe fn topk_ensure_loaded(b: &mut TopKBlocks, err: *mut SiftErrBuf) -> Result<bool, SiftStatus> {
+unsafe fn topk_ensure_loaded(b: &mut TopKBlocks) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if b.loaded {
             return Ok(true);
         }
         let mut cx = ptr::null_mut();
-        let st = crate::status_of(
-            err,
-            sift_f2a_allocset_create(b.parent_cx, c"sift scope ring blocks".as_ptr(), &mut cx),
-        );
-        st.into_result()?;
+        sift_f2a_allocset_create(b.parent_cx, c"sift scope ring blocks".as_ptr(), &mut cx)?;
         b.cx = cx;
-        let ok = match topk_load_fences(b).map_err(|e| crate::status_of(err, Err(e))) {
+        let ok = match topk_load_fences(b) {
             Ok(v) => v,
-            Err(st) => {
+            Err(e) => {
                 b.cx = ptr::null_mut();
                 sift_f2a_mcxt_delete(cx);
-                return Err(st);
+                return Err(e);
             }
         };
         if !ok {
@@ -42,20 +38,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_topk_read_blocks(
     len: u64,
     dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        let b = &mut *(arg);
-        if !b.loaded {
-            match topk_ensure_loaded(b, err) {
-                Ok(true) => {}
-                Ok(false) => {
-                    return set_err(
-                        err,
-                        SiftStatus::ErrCorruptOtherData,
-                        "invalid scope ring block fences",
-                    );
-                }
-                Err(st) => return st,
-            }
+    unsafe {
+        let b = &mut *arg;
+        if !b.loaded && !topk_ensure_loaded(b)? {
+            return Err(crate::err_of(
+                SiftStatus::ErrCorruptOtherData,
+                "invalid scope ring block fences",
+            ));
         }
         let (mut lo, mut hi) = (0u32, b.count);
         while lo + 1 < hi {
@@ -70,27 +59,20 @@ pub(crate) unsafe fn sift_rs_f2a_scope_topk_read_blocks(
         let stored = (z.stored_off - a.stored_off) as u32;
         let raw = (z.raw_off - a.raw_off) as u32;
         if off + len > z.raw_off {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrCorruptOtherData,
                 "scope ring crosses its key block",
-            );
+            ));
         }
         if stored == raw {
-            return crate::status_of(
-                err,
-                sift_f2a_bytes_read(
-                    ptr::from_ref(&b.disk),
-                    a.stored_off + off - a.raw_off,
-                    len,
-                    dst,
-                ),
+            return sift_f2a_bytes_read(
+                ptr::from_ref(&b.disk),
+                a.stored_off + off - a.raw_off,
+                len,
+                dst,
             );
         }
-        let ptr_raw = sift_pg_base::try_status!(
-            value,
-            unpack_block(b, lo, stored, raw).map_err(|e| crate::status_of(err, Err(e)))
-        );
+        let ptr_raw = unpack_block(b, lo, stored, raw)?;
         if len > 0 {
             sift_pg_base::guard::copy_opt(
                 ptr_raw.add((off - a.raw_off) as usize),
@@ -98,8 +80,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_topk_read_blocks(
                 len as usize,
             );
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(super) struct MetaTopkGet {
     pub(super) topk: SiftScopeSectionC,
@@ -133,7 +115,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
     wide: bool,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let MetaTopkGet {
             mut topk,
             packed: topk_packed,
@@ -145,15 +127,14 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
         if topk.read == read_fn {
             let b = &mut *(topk.arg.cast::<TopKBlocks>());
             b.meta = m;
-            let ok = sift_pg_base::try_status!(value, topk_ensure_loaded(b, err));
-            if !ok {
+            if !topk_ensure_loaded(b)? {
                 *ok_out = false;
-                return SiftStatus::Ok;
+                return Ok(());
             }
             topk.len = (*b.fences.add(b.count as usize)).raw_off;
             sift_f2a_meta_topk_set(m, &topk, b.cx, b.disk.len, false);
             *ok_out = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let n = nkeys.div_ceil(SIFT_SCOPE_KEY_BLOCK);
         let cap = SIFT_SCOPE_KEY_BLOCK
@@ -168,7 +149,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
             };
         if n < 2 || topk.len < bytes as u64 {
             *ok_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let b_ptr = palloc(size_of::<TopKBlocks>(), true).cast::<TopKBlocks>();
         let cur_cx = sift_host_current_mcxt();
@@ -190,35 +171,31 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(
         sift_f2a_meta_topk_set(m, &new_sec, ptr::null_mut(), stored, topk_packed);
         if topk_packed {
             *ok_out = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        let ok = match topk_ensure_loaded(b, err) {
+        let ok = match topk_ensure_loaded(b) {
             Ok(v) => v,
-            Err(st) => {
-                {
-                    pfree(b_ptr);
-                    let mut cleared = new_sec;
-                    cleared.read = ptr::null();
-                    cleared.arg = ptr::null_mut();
-                    sift_f2a_meta_topk_set(m, &cleared, ptr::null_mut(), stored, false);
-                }
-                return st;
-            }
-        };
-        if !ok {
-            {
+            Err(e) => {
                 pfree(b_ptr);
                 let mut cleared = new_sec;
                 cleared.read = ptr::null();
                 cleared.arg = ptr::null_mut();
                 sift_f2a_meta_topk_set(m, &cleared, ptr::null_mut(), stored, false);
-                *ok_out = false;
+                return Err(e);
             }
-            return SiftStatus::Ok;
+        };
+        if !ok {
+            pfree(b_ptr);
+            let mut cleared = new_sec;
+            cleared.read = ptr::null();
+            cleared.arg = ptr::null_mut();
+            sift_f2a_meta_topk_set(m, &cleared, ptr::null_mut(), stored, false);
+            *ok_out = false;
+            return Ok(());
         }
         *ok_out = true;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_topk_can_append(
     old: *const crate::cube::abi::SiftScopeMetaC,
@@ -242,12 +219,9 @@ pub unsafe fn sift_rs_f2a_scope_topk_can_append(
             return Ok(());
         }
         let b = &mut *(topk.arg.cast::<TopKBlocks>());
-        if !b.loaded {
-            let ok = crate::call_host_val(|err| topk_ensure_loaded(b, err))?;
-            if !ok {
-                *ok_out = false;
-                return Ok(());
-            }
+        if !b.loaded && !topk_ensure_loaded(b)? {
+            *ok_out = false;
+            return Ok(());
         }
         if b.count == 0 {
             *ok_out = false;
@@ -266,31 +240,24 @@ unsafe fn topk_copy_all(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let sr = &*sec;
         if sr.len == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let read_fn = sift_f2a_topk_read_blocks_fn();
         if sr.read != read_fn {
             if !out.is_null() {
-                return crate::status_of(err, sift_f2a_scope_stream_range(out, sec, 0, sr.len));
+                return sift_f2a_scope_stream_range(out, sec, 0, sr.len);
             }
-            return crate::status_of(err, sift_f2a_bytes_read(sec, 0, sr.len, dst.cast()));
+            return sift_f2a_bytes_read(sec, 0, sr.len, dst.cast());
         }
         let b = &mut *(sr.arg.cast::<TopKBlocks>());
-        if !b.loaded {
-            match topk_ensure_loaded(b, err) {
-                Ok(true) => {}
-                Ok(false) => {
-                    return set_err(
-                        err,
-                        SiftStatus::ErrCorruptOtherData,
-                        "invalid scope ring block fences",
-                    );
-                }
-                Err(st) => return st,
-            }
+        if !b.loaded && !topk_ensure_loaded(b)? {
+            return Err(crate::err_of(
+                SiftStatus::ErrCorruptOtherData,
+                "invalid scope ring block fences",
+            ));
         }
         for i in 0..b.count {
             let (off, next) = (
@@ -301,22 +268,19 @@ unsafe fn topk_copy_all(
             if len == 0 {
                 continue;
             }
-            crate::try_status!(if !out.is_null() {
-                crate::status_of(err, sift_f2a_scope_stream_range(out, sec, off, len))
+            if !out.is_null() {
+                sift_f2a_scope_stream_range(out, sec, off, len)?;
             } else {
-                crate::status_of(
-                    err,
-                    sift_rs_f2a_scope_topk_read_blocks(
-                        sr.arg.cast(),
-                        off,
-                        len,
-                        (dst.add(off as usize).cast::<u8>()).cast::<u8>(),
-                    ),
-                )
-            });
+                sift_rs_f2a_scope_topk_read_blocks(
+                    sr.arg.cast(),
+                    off,
+                    len,
+                    (dst.add(off as usize).cast::<u8>()).cast::<u8>(),
+                )?;
+            }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
     old: *const crate::cube::abi::SiftScopeMetaC,
@@ -366,10 +330,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_append_blocks(
                     raw.as_mut_ptr().cast(),
                 )?;
             } else {
-                let p = crate::call_host_val(|err| {
-                    unpack_block(b, n - 1, last_stored as u32, last_raw as u32)
-                        .map_err(|e| crate::status_of(err, Err(e)))
-                })?;
+                let p = unpack_block(b, n - 1, last_stored as u32, last_raw as u32)?;
                 sift_pg_base::guard::copy_opt(p, raw.as_mut_ptr(), last_raw as usize);
             }
         }

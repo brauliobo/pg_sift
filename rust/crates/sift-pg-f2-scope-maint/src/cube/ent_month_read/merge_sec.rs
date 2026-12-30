@@ -241,7 +241,7 @@ unsafe fn em_merge_sections_impl(
                 let s0 = heap[0];
                 let best = cur[s0].k;
                 let e0 = cur[s0].cur;
-                crate::call_host_ptr(|err| sift_host_check_interrupts(err))?;
+                sift_pg_base::pg::error::check_interrupts()?;
                 advance_secheap(&mut heap, &mut cur, s0)?;
                 if heap.is_empty() || em_key_cmp(&cur[heap[0]].k, &best) != Ordering::Equal {
                     let cur_off = sift_f2a_write_len(eo.out) - eo.base;

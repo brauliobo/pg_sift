@@ -453,26 +453,26 @@ pub(crate) unsafe fn sift_pg_over_rowset_append_rows<R>(
     rows: *const u16,
     n: u32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        crate::try_status!(host_try_copy(err, || {
+    unsafe {
+        crate::scope::store::pg::pg_try_copy(|| {
             crate::scope::store::over::rt::sift_f2s_rowset_room(rowset.cast(), n);
-        }));
+        })?;
         let rr = &*r.cast::<CScopeRowsFull>();
         for i in 0..n as usize {
             if rr.excluded.is_null() || *rr.excluded.add(i) == 0 {
                 let row_id = *rows.add(i);
-                crate::try_status!(host_try_copy(err, || {
+                crate::scope::store::pg::pg_try_copy(|| {
                     crate::scope::store::over::rt::sift_f2s_rowset_append(
                         rowset.cast(),
                         r.cast(),
                         i as u32,
                         u32::from(row_id),
                     );
-                }));
+                })?;
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_over_rowset_finish(

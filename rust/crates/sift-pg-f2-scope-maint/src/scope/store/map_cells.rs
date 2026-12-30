@@ -51,18 +51,12 @@ pub unsafe fn sift_rs_f2b_map_strings(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut existing, mut n, mut entries) = (ptr::null(), 0i32, ptr::null());
-        let alloc = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_map_strings_get_or_init(
-                    p,
-                    &mut existing,
-                    &mut n,
-                    &mut entries,
-                    output,
-                ),
-            )
-        })?;
+        let alloc = {
+            let mut __ho_val = ptr::null_mut();
+            let output = &mut __ho_val;
+            (sift_f2b_hook_map_strings_get_or_init(p, &mut existing, &mut n, &mut entries, output))
+                .map(|()| __ho_val)
+        }?;
         if !existing.is_null() {
             *out = existing;
             return Ok(());
@@ -129,14 +123,12 @@ pub unsafe fn sift_rs_f2b_map_accum_cells(
         let mut covered = false;
         for g in 0..ngran {
             crate::pg::check_interrupts()?;
-            let has_cells = sift_pg_base::guard::host_out(false, |output, eb| {
-                crate::status_of(
-                    eb,
-                    sift_f2b_hook_preagg_gran_step(
-                        rel, pp, cube, g, dict_n, counts, inexact, output,
-                    ),
-                )
-            })?;
+            let has_cells = {
+                let mut __ho_val = false;
+                let output = &mut __ho_val;
+                (sift_f2b_hook_preagg_gran_step(rel, pp, cube, g, dict_n, counts, inexact, output))
+                    .map(|()| __ho_val)
+            }?;
             covered |= has_cells;
         }
         *covered_out = covered;
@@ -158,20 +150,20 @@ pub unsafe fn sift_rs_f2b_granule_cells(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut v_buf = [0u64; 32]; // SiftGranuleView <= 256 bytes
-        let gnrows = sift_pg_base::guard::host_out(0i32, |gnrows, eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_granule_open_for_cells(
-                    p,
-                    s,
-                    g,
-                    leaves,
-                    nleaves,
-                    gnrows,
-                    v_buf.as_mut_ptr().cast(),
-                ),
-            )
-        })?;
+        let gnrows = {
+            let mut __ho_val = 0i32;
+            let gnrows = &mut __ho_val;
+            (sift_f2b_hook_granule_open_for_cells(
+                p,
+                s,
+                g,
+                leaves,
+                nleaves,
+                gnrows,
+                v_buf.as_mut_ptr().cast(),
+            ))
+            .map(|()| __ho_val)
+        }?;
         let n = gnrows.max(0) as usize;
         let mut iv: Vec<i64> = Vec::new();
         let mut fv: Vec<f64> = Vec::new();
@@ -182,9 +174,11 @@ pub unsafe fn sift_rs_f2b_granule_cells(
             .iter()
             .enumerate()
         {
-            let kind = sift_pg_base::guard::host_out(0i32, |output, eb| {
-                crate::status_of(eb, sift_f2b_hook_leaf_store_kind(p, leaf, output))
-            })?;
+            let kind = {
+                let mut __ho_val = 0i32;
+                let output = &mut __ho_val;
+                (sift_f2b_hook_leaf_store_kind(p, leaf, output)).map(|()| __ho_val)
+            }?;
             let is_int = kind == i32::from(SIFT_COLS_INT);
             let is_flt = kind == i32::from(SIFT_COLS_F4) || kind == i32::from(SIFT_COLS_F8);
             let is_str = kind == i32::from(SIFT_COLS_STR);
@@ -239,12 +233,12 @@ pub unsafe fn sift_rs_f2b_granule_cells(
                 } else if is_flt {
                     c.f = fv[r];
                 } else {
-                    let copy = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                        crate::status_of(
-                            eb,
-                            sift_f2b_hook_copy_cstr_in(out_cx, sv[r].p.cast(), sv[r].len, output),
-                        )
-                    })?;
+                    let copy = {
+                        let mut __ho_val = ptr::null();
+                        let output = &mut __ho_val;
+                        (sift_f2b_hook_copy_cstr_in(out_cx, sv[r].p.cast(), sv[r].len, output))
+                            .map(|()| __ho_val)
+                    }?;
                     c.s = copy;
                     c.len = sv[r].len;
                 }

@@ -215,9 +215,10 @@ pub(crate) unsafe fn sift_rs_f2b_am_plan_impact(
     out: *mut CSiftScopeImpactPlan,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        crate::status_of(
-            eb,
+    let ok = {
+        let mut __ho_val = false;
+        let output = &mut __ho_val;
+        (unsafe {
             sift_f2b_hook_impact_plan_run(
                 heap.cast(),
                 base.cast(),
@@ -226,9 +227,10 @@ pub(crate) unsafe fn sift_rs_f2b_am_plan_impact(
                 plan.cast(),
                 out,
                 output,
-            ),
-        )
-    })?;
+            )
+        })
+        .map(|()| __ho_val)
+    }?;
     *ok_out = ok;
     Ok(())
 }
@@ -358,15 +360,17 @@ pub(crate) unsafe fn sift_rs_f2b_member_finish(
         sift_f2b_hook_spool_rewind(r.rows)?;
         for _ in 0..r.total {
             crate::pg::check_interrupts()?;
-            let row = sift_pg_base::guard::host_out(CSiftF2MemberRow::default(), |output, eb| {
-                crate::status_of(eb, sift_f2b_hook_spool_read_row(r.rows, output))
-            })?;
-            let d = sift_pg_base::guard::host_out(0usize, |output, eb| {
-                crate::status_of(
-                    eb,
-                    sift_f2b_hook_scope_key_datum(member_type, r.map, row.id, output),
-                )
-            })?;
+            let row = {
+                let mut __ho_val = CSiftF2MemberRow::default();
+                let output = &mut __ho_val;
+                (sift_f2b_hook_spool_read_row(r.rows, output)).map(|()| __ho_val)
+            }?;
+            let d = {
+                let mut __ho_val = 0usize;
+                let output = &mut __ho_val;
+                (sift_f2b_hook_scope_key_datum(member_type, r.map, row.id, output))
+                    .map(|()| __ho_val)
+            }?;
             {
                 let m = &mut *r.out.add(row.group as usize);
                 *m.member.add(m.n as usize) = d;
@@ -392,26 +396,21 @@ pub(crate) unsafe fn sift_rs_f2b_key_members(
     by_key: bool,
     out: *mut CScopeMemberArrays,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        super::run_eb(err, |eb| unsafe {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_key_members_exec(
-                    heap,
-                    index,
-                    summary,
-                    ord,
-                    snap,
-                    km,
-                    keys,
-                    nkeys,
-                    member_type,
-                    by_key,
-                    out,
-                ),
-            )
-        })
-    })
+    unsafe {
+        sift_f2b_hook_key_members_exec(
+            heap,
+            index,
+            summary,
+            ord,
+            snap,
+            km,
+            keys,
+            nkeys,
+            member_type,
+            by_key,
+            out,
+        )
+    }
 }
 
 sift_pg_base::from_zeros!(CScopeKeyRangeChunk);

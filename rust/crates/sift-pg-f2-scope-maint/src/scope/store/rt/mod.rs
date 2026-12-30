@@ -204,7 +204,7 @@ pub(crate) unsafe fn open_temp_mcxt(
 #[inline]
 pub(crate) unsafe fn spm_free(pm: *mut SiftScopePairMapC) {
     if !pm.is_null() {
-        unsafe { pg_global::call(|eb| crate::status_of(eb, sift_rs_f2a_spm_free(pm))) };
+        unsafe { pg_global::result(|| sift_rs_f2a_spm_free(pm)) };
     }
 }
 #[inline]
@@ -213,7 +213,7 @@ pub(crate) unsafe fn scope_root_at(
     idx: u32,
     out: *mut SiftScopeL2RootC,
 ) -> *const SiftScopeL2RootC {
-    unsafe { pg_global::call(|eb| crate::status_of(eb, sift_f2a_scope_root_at(m, idx, out))) };
+    unsafe { pg_global::result(|| sift_f2a_scope_root_at(m, idx, out)) };
     out
 }
 #[inline]
@@ -222,7 +222,7 @@ pub(crate) unsafe fn scope_part_at(
     idx: u32,
     out: &mut SiftScopePartMapEntryC,
 ) -> *const SiftScopePartMapEntryC {
-    unsafe { pg_global::call(|eb| crate::status_of(eb, sift_f2a_scope_part_at(m, idx, out))) };
+    unsafe { pg_global::result(|| sift_f2a_scope_part_at(m, idx, out)) };
     out
 }
 #[inline]
@@ -240,9 +240,7 @@ pub(crate) unsafe fn scope_bytes_read(
 }
 #[inline]
 pub(crate) unsafe fn scope_write(sw: *mut SiftScopeWriteC, data: *const c_void, len: u64) {
-    unsafe {
-        pg_global::call(|eb| crate::status_of(eb, sift_f2a_scope_write(sw, data.cast(), len)))
-    };
+    unsafe { pg_global::result(|| sift_f2a_scope_write(sw, data.cast(), len)) };
 }
 #[inline]
 pub(crate) const fn scope_rebuild_cost(
@@ -370,7 +368,7 @@ pub(crate) unsafe fn sift_pg_w6a_derived_append(
 pub(crate) use crate::scope::store::pg_leaf::sift_pg_manifest_new_gen as sift_pg_w6b_manifest_new_gen;
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_si_init_w6b(d: *mut StringInfoDataC) {
-    unsafe { pg_global::call(|eb| crate::status_of(eb, sift_pg_stringinfo_init(d.cast()))) };
+    unsafe { pg_global::result(|| sift_pg_stringinfo_init(d.cast())) };
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w5b_unregister_snapshot(snap: *mut sift_abi::HostSnap) {

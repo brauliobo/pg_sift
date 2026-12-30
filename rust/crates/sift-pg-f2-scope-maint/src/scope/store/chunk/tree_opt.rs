@@ -195,7 +195,7 @@ fn opt_lru_read_sub(
             packed_read(r, b.blob_off + e.blob_off, &mut cbuf[..clen as usize])?;
             let mut eb = SiftErrBuf::default();
             sift_f2b_hook_colz_require(alg, what.as_ptr())?;
-            crate::try_status!(if alg == i32::from(SIFT_CC_ALG_ZSTD) {
+            let st_dec = if alg == i32::from(SIFT_CC_ALG_ZSTD) {
                 sift_host_zstd_decompress(
                     cbuf.as_ptr(),
                     clen as usize,
@@ -203,7 +203,7 @@ fn opt_lru_read_sub(
                     e.raw_len as usize,
                     &mut eb,
                 )
-        } else {
+            } else {
                 sift_host_lz4_decompress(
                     cbuf.as_ptr(),
                     clen as usize,
@@ -211,7 +211,10 @@ fn opt_lru_read_sub(
                     e.raw_len as usize,
                     &mut eb,
                 )
-        } => seg_corrupt(r, c"Damaged scope opt sub-chunk."));
+            };
+            if st_dec != sift_abi::SiftStatus::Ok {
+                return seg_corrupt(r, c"Damaged scope opt sub-chunk.");
+            }
             #[cfg(feature = "testing")]
             if count_stats {
                 (*crate::scope::store::chunk::tree_types::sift_f2_scope_chunk_stats.as_ptr())

@@ -117,7 +117,7 @@ pub(super) unsafe fn for_each_handoff_batch<T: Copy + Default>(
         let (max_b, mut done) = (buf.len() as u32, 0u32);
         while done < total {
             let take = (total - done).min(max_b);
-            crate::call_host_ptr(|err| sift_host_check_interrupts(err))?;
+            sift_pg_base::pg::error::check_interrupts()?;
             sift_f2a_handoff_read(
                 hr,
                 base_off + u64::from(done) * esz,
@@ -298,7 +298,7 @@ pub(super) unsafe fn stitch_descs<T>(
         let mut done = 0u32;
         while done < n {
             let take = (n - done).min(SHARD_DESC_BATCH as u32);
-            sift_pg_base::guard::call_host(|err| sift_host_check_interrupts(err))?;
+            sift_pg_base::pg::error::check_interrupts()?;
             let bytes = (take as usize) * elem;
             sift_f2a_handoff_read(
                 hr,

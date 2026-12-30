@@ -248,9 +248,7 @@ pub(crate) unsafe fn sift_f2b_hook_write_mark(
         if w.mark.is_null() {
             return Ok(());
         }
-        crate::pg::pg_try(|err| {
-            crate::status_of(err, sift_pg_call_write_mark(w.mark, w.arg, off, len, tag))
-        })
+        sift_pg_call_write_mark(w.mark, w.arg, off, len, tag)
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_write_mark_reused(

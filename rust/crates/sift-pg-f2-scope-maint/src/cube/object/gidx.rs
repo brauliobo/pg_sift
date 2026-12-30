@@ -91,18 +91,14 @@ pub(super) fn find_overlay_root(
     mr: &SiftScopeMetaC,
     scope_key: i64,
     scratch: &mut SiftScopeL2RootC,
-    err: *mut SiftErrBuf,
-) -> Result<Option<*const SiftScopeL2RootC>, SiftStatus> {
+) -> Result<Option<*const SiftScopeL2RootC>, sift_host::SiftError> {
     let Some(ov_meta) = MetaView::new(mr).delta_overlay() else {
         return Ok(None);
     };
     let mut ov = ptr::null();
-    crate::check_status(unsafe {
-        crate::status_of(
-            err,
-            sift_rs_f2a_scope_l2_find_ord(ov_meta, scope_key, scratch, ptr::null_mut(), &mut ov),
-        )
-    })?;
+    unsafe {
+        sift_rs_f2a_scope_l2_find_ord(ov_meta, scope_key, scratch, ptr::null_mut(), &mut ov)?;
+    }
     Ok((!ov.is_null()).then_some(ov))
 }
 unsafe fn read_month_cube_from(
@@ -142,48 +138,32 @@ pub unsafe fn sift_rs_f2a_scope_key_refs(
     out: *mut SiftScopeGranRefC,
     n_out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (mr, rr) = (&*m, r);
         let mut dr = SiftScopeL2RootC::default();
-        match find_overlay_root(mr, rr.scope_key, &mut dr, err) {
-            Ok(Some(ov)) => {
-                return crate::status_of(
-                    err,
-                    sift_rs_f2a_scope_key_refs(mr.delta_overlay, &*ov, out, n_out),
-                );
-            }
-            Ok(None) => {}
-            Err(st) => return st,
+        if let Some(ov) = find_overlay_root(mr, rr.scope_key, &mut dr)? {
+            return sift_rs_f2a_scope_key_refs(mr.delta_overlay, &*ov, out, n_out);
         }
         let max_refs = (PG_MAX_ALLOC_SIZE / size_of::<SiftScopeGranRefC>()) as u64;
         let mut n = 0u64;
         for i in 0..rr.l1_count {
             let mut scratch = SiftScopeL1NodeC::default();
-            let nd = match node_at(mr, rr.l1_first + i, &mut scratch)
-                .map_err(|e| crate::status_of(err, Err(e)))
-            {
-                Ok(p) => &*p,
-                Err(st) => return st,
-            };
+            let nd = &*node_at(mr, rr.l1_first + i, &mut scratch)?;
             if u64::from(nd.nrefs) > max_refs - n {
-                return set_err(
-                    err,
+                return Err(crate::err_of(
                     SiftStatus::ErrCorruptOtherData,
                     "corrupt scope object: the granules of a key pass maximum allocation size",
-                );
+                ));
             }
             if !out.is_null() {
                 let mut nr = 0u32;
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_scope_node_refs(m, nd, out.add(n as usize), &mut nr)
-                ));
+                sift_rs_f2a_scope_node_refs(m, nd, out.add(n as usize), &mut nr)?;
             }
             n += u64::from(nd.nrefs);
         }
         *n_out = n as u32;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub fn sift_bloom_blocks(members: u32) -> u32 {
     ((members.wrapping_mul(10).wrapping_add(255)) / 256).max(1)
@@ -361,43 +341,30 @@ pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (mr, rr) = (&*m, &*r);
         let mut dr = SiftScopeL2RootC::default();
-        match find_overlay_root(mr, rr.scope_key, &mut dr, err) {
-            Ok(Some(ov)) => {
-                return crate::status_of(
-                    err,
-                    sift_rs_f2a_scope_key_cube_mask_stored(
-                        mr.delta_overlay,
-                        ov,
-                        month,
-                        need,
-                        out,
-                        ok_out,
-                    ),
-                );
-            }
-            Ok(None) => {}
-            Err(st) => return st,
+        if let Some(ov) = find_overlay_root(mr, rr.scope_key, &mut dr)? {
+            return sift_rs_f2a_scope_key_cube_mask_stored(
+                mr.delta_overlay,
+                ov,
+                month,
+                need,
+                out,
+                ok_out,
+            );
         }
         if (rr.flags & SIFT_L2_PART_LOCAL) != 0 {
             let mut ord = u32::MAX;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_scope_root_ordinal(&*m, r, &mut ord)
-            ));
-            return crate::status_of(
-                err,
-                sift_f2a_v3_key_cube_needs(
-                    m,
-                    ord,
-                    month,
-                    need.distinct,
-                    need.dim_bins,
-                    out,
-                    ok_out,
-                ),
+            sift_rs_f2a_scope_root_ordinal(&*m, r, &mut ord)?;
+            return sift_f2a_v3_key_cube_needs(
+                m,
+                ord,
+                month,
+                need.distinct,
+                need.dim_bins,
+                out,
+                ok_out,
             );
         }
         let base = if (rr.flags & SIFT_L2_REL_OFF) != 0 {
@@ -416,34 +383,28 @@ pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
             } else {
                 u64::from(rr.all_cube_off)
             };
-            return crate::status_of(
-                err,
-                sift_rs_f2a_scube_read_ext(
-                    m,
-                    ptr::from_ref(&mr.l2),
-                    off,
-                    rr.all_cube_len,
-                    need,
-                    out,
-                    ok_out,
-                ),
-            );
-        }
-        crate::status_of(
-            err,
-            read_month_cube_from(
+            return sift_rs_f2a_scube_read_ext(
                 m,
-                &mr.l2,
-                base + u64::from(rr.month_dir_off),
-                u32::from(rr.nmonths),
-                cbase,
-                month,
+                ptr::from_ref(&mr.l2),
+                off,
+                rr.all_cube_len,
                 need,
                 out,
                 ok_out,
-            ),
+            );
+        }
+        read_month_cube_from(
+            m,
+            &mr.l2,
+            base + u64::from(rr.month_dir_off),
+            u32::from(rr.nmonths),
+            cbase,
+            month,
+            need,
+            out,
+            ok_out,
         )
-    })
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_key_cube(
     m: *const SiftScopeMetaC,

@@ -180,29 +180,23 @@ pub(crate) unsafe fn syn_collect(
     ledger_ptr: *const SiftDerivedLedger,
     raw_out: *mut CPlanSynopsisBuildRaw,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        {
-            *raw_out = sift_pg_base::zero::FromZeros::new_zeroed()
-        };
+    unsafe {
+        *raw_out = sift_pg_base::zero::FromZeros::new_zeroed();
         if index.is_null() || ledger_ptr.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (mut is_scope_am, mut minor, mut ext_ok, mut _f25) = (false, 0u16, false, false);
-        {
-            sift_pg_col_meta_caps(index, &mut is_scope_am, &mut minor, &mut ext_ok, &mut _f25)
-        };
+        sift_pg_col_meta_caps(index, &mut is_scope_am, &mut minor, &mut ext_ok, &mut _f25);
         if !is_scope_am || !ext_ok || minor < SIFT_F2_FMT_2_4 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (ledger, raw) = (&*ledger_ptr, &mut *raw_out);
         raw.eligible = true;
-        {
-            sift_pg_base::guard::copy_opt(
-                (&raw const ledger.header).cast::<u8>(),
-                (&raw mut raw.link_hdr).cast::<u8>(),
-                size_of::<sift_f2_wire::caps::SiftDerivedLinkHeader>(),
-            );
-        }
+        sift_pg_base::guard::copy_opt(
+            (&raw const ledger.header).cast::<u8>(),
+            (&raw mut raw.link_hdr).cast::<u8>(),
+            size_of::<sift_f2_wire::caps::SiftDerivedLinkHeader>(),
+        );
         raw.covered_base_rows = ledger.header.total_linked_rows;
         raw.ready = ledger.header.derived_state == SIFT_DERIVED_READY;
         let mut root_rec = None;
@@ -220,41 +214,31 @@ pub(crate) unsafe fn syn_collect(
             }
         }
         let Some(root) = root_rec else {
-            return SiftStatus::Ok;
+            return Ok(());
         };
-        let scratch = match crate::f2::scope::store::common::mcxt_create_child(
-            c"sift scope plan synopsis",
-            true,
-        )
-        .map_err(|e| crate::status_of(err, Err(e)))
-        {
-            Ok(c) => c,
-            Err(st) => return st,
-        };
+        let scratch =
+            crate::f2::scope::store::common::mcxt_create_child(c"sift scope plan synopsis", true)?;
         let old_cx = sift_pg_base::pg::mcxt_current();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
-        let mut meta = match {
-            super::dj_rt::open_desc_lazy(index, root.part.header_blk, root.part.part_gen, err)
-        } {
-            Ok(m) => m,
-            Err(st) => {
-                drop(_mcxt);
-                sift_pg_base::pg::mcxt::pg_mcxt_delete((scratch).cast());
-                return st;
-            }
-        };
+        let mut meta =
+            match super::dj_rt::open_desc_lazy(index, root.part.header_blk, root.part.part_gen) {
+                Ok(m) => m,
+                Err(e) => {
+                    drop(_mcxt);
+                    sift_pg_base::pg::mcxt::pg_mcxt_delete((scratch).cast());
+                    return Err(e);
+                }
+            };
         raw.has_root = true;
         raw.summary_gen = root.part.part_gen;
         raw.schema_hash = u64::from(meta.hdr.schema_hash);
         raw.total_granules = u64::from(meta.hdr.total_granules);
         raw.njournals = meta.hdr.njournals.min(3);
-        {
-            sift_pg_base::guard::copy_opt(
-                meta.hdr.stamps.as_ptr().cast::<u8>(),
-                raw.stamps.as_mut_ptr().cast::<u8>(),
-                size_of::<[sift_f2_wire::synopses::SiftScopeStampImage; 3]>(),
-            );
-        }
+        sift_pg_base::guard::copy_opt(
+            meta.hdr.stamps.as_ptr().cast::<u8>(),
+            raw.stamps.as_mut_ptr().cast::<u8>(),
+            size_of::<[sift_f2_wire::synopses::SiftScopeStampImage; 3]>(),
+        );
         raw.topk = meta.hdr.topk;
         raw.time_leaf = meta.hdr.time_leaf;
         raw.has_entity_month =
@@ -289,13 +273,11 @@ pub(crate) unsafe fn syn_collect(
         if (meta.hdr.flags & SIFT_SMETA_MULTI_TOPK) != 0 {
             let mut desc = CScopeTopKDesc::default();
             raw.multi_topk = true;
-            {
-                sift_pg_base::guard::copy_opt(
-                    meta.hdr.reserved.as_ptr().cast::<u8>(),
-                    (&raw mut desc).cast::<u8>(),
-                    size_of::<CScopeTopKDesc>(),
-                );
-            }
+            sift_pg_base::guard::copy_opt(
+                meta.hdr.reserved.as_ptr().cast::<u8>(),
+                (&raw mut desc).cast::<u8>(),
+                size_of::<CScopeTopKDesc>(),
+            );
             let lim = usize::from(raw.nrings).min(usize::from(SIFT_SCOPE_TOPK_RINGS_CAP));
             for q in 1..lim {
                 raw.ring_leaf[q - 1] = desc.extra_leaf[q - 1];
@@ -325,28 +307,23 @@ pub(crate) unsafe fn syn_collect(
                 raw.rollups[r].dim[..ncopy].copy_from_slice(&meta.rollup_def[r].dim[..ncopy]);
             }
         }
-        if meta.hdr.nkeys > 0 {
-            let bytes = (meta.hdr.nkeys as usize) * size_of::<CPlanSynopsisKeyRow>();
-            let rows = { sift_host_alloc(old_cx, ptr::null_mut(), bytes, 0, false, err) }
-                .cast::<CPlanSynopsisKeyRow>();
-            if rows.is_null() {
-                let _ = sift_rs_f2a_scope_meta_close(&mut meta);
-                drop(_mcxt);
-                sift_pg_base::pg::mcxt::pg_mcxt_delete((scratch).cast());
-                return SiftStatus::ErrOom;
-            }
-            let mut cnt = 0u32;
-            for i in 0..meta.hdr.nkeys {
-                let mut rbuf = SiftScopeL2RootC::default();
-                let st_r =
-                    crate::status_of(err, sift_f2a_scope_root_at((&raw const meta), i, &mut rbuf));
-                if st_r != SiftStatus::Ok {
-                    let _ = sift_rs_f2a_scope_meta_close(&mut meta);
-                    drop(_mcxt);
-                    sift_pg_base::pg::mcxt::pg_mcxt_delete((scratch).cast());
-                    return st_r;
-                }
-                {
+        let keys_res: Result<(), sift_host::SiftError> = (|| {
+            if meta.hdr.nkeys > 0 {
+                let bytes = (meta.hdr.nkeys as usize) * size_of::<CPlanSynopsisKeyRow>();
+                let mut rows = ptr::null_mut();
+                sift_pg_base::guard::call_host(|err| {
+                    rows = sift_host_alloc(old_cx, ptr::null_mut(), bytes, 0, false, err)
+                        .cast::<CPlanSynopsisKeyRow>();
+                    if rows.is_null() {
+                        SiftStatus::ErrOom
+                    } else {
+                        SiftStatus::Ok
+                    }
+                })?;
+                let mut cnt = 0u32;
+                for i in 0..meta.hdr.nkeys {
+                    let mut rbuf = SiftScopeL2RootC::default();
+                    sift_f2a_scope_root_at((&raw const meta), i, &mut rbuf)?;
                     *rows.add(cnt as usize) = CPlanSynopsisKeyRow {
                         scope_key: rbuf.scope_key,
                         row_count: rbuf.row_count,
@@ -355,21 +332,20 @@ pub(crate) unsafe fn syn_collect(
                         time_min: rbuf.time_min,
                         time_max: rbuf.time_max,
                     };
+                    cnt += 1;
                 }
-                cnt += 1;
+                raw.keys_ptr = rows;
+                raw.nkeys = cnt;
             }
-            raw.keys_ptr = rows;
-            raw.nkeys = cnt;
-        }
-        let st_close = crate::status_of(err, sift_rs_f2a_scope_meta_close(&mut meta));
+            Ok(())
+        })();
+        let close_res = sift_rs_f2a_scope_meta_close(&mut meta);
         drop(_mcxt);
-        let st_del = sift_host_pg_mcxt_delete(scratch, err);
-        if st_close != SiftStatus::Ok {
-            st_close
-        } else {
-            st_del
-        }
-    })
+        let del_res = sift_pg_base::guard::call_host(|err| sift_host_pg_mcxt_delete(scratch, err));
+        keys_res?;
+        close_res?;
+        del_res
+    }
 }
 pub(crate) unsafe fn syn_apply(
     page: *mut u8,

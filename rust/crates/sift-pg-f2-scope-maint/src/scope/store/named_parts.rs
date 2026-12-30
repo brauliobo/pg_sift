@@ -1,9 +1,8 @@
 use super::bridge_skip::sift_f2s_bridge_is_replacement;
-use super::status_to_err;
 use crate::shared::SiftPartDesc;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_scope_store::named_parts::{
     BridgeRecord, NamedPartsHost, PartSource, PlanPartition, resolve_named_parts,
 };
@@ -92,16 +91,11 @@ impl NamedPartsHostState {
             _ => ptr::null(),
         }
     }
-    fn call(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        let st = f(&mut eb);
-        status_to_err(st, &eb)
-    }
 }
 impl NamedPartsHost for NamedPartsHostState {
     type Error = SiftError;
     fn pin_bridge(&mut self) -> Result<(), SiftError> {
-        Self::call(|eb| unsafe { crate::status_of(eb, sift_f2b_np_pin(self.p)) })?;
+        unsafe { sift_f2b_np_pin(self.p)? };
         self.pinned = true;
         Ok(())
     }
@@ -117,18 +111,15 @@ impl NamedPartsHost for NamedPartsHostState {
             nnew: 0,
             found: false,
         };
-        Self::call(|eb| unsafe {
-            crate::status_of(
-                eb,
-                sift_f2b_np_lookup(
-                    self.p,
-                    part_gen,
-                    &mut entry.out,
-                    entry.old.as_mut_ptr(),
-                    &mut r,
-                ),
-            )
-        })?;
+        unsafe {
+            sift_f2b_np_lookup(
+                self.p,
+                part_gen,
+                &mut entry.out,
+                entry.old.as_mut_ptr(),
+                &mut r,
+            )?;
+        }
         if !r.found {
             return Ok(None);
         }
@@ -148,32 +139,24 @@ impl NamedPartsHost for NamedPartsHostState {
     fn deletes(&mut self, source: PartSource, part_id: u64, sig: u64) -> Result<bool, SiftError> {
         let (rdesc, at, idx) = self.retired_desc(source);
         let mut ok = false;
-        Self::call(|eb| unsafe {
-            crate::status_of(
-                eb,
-                sift_f2b_np_deletes(
-                    self.p,
-                    self.plan.cast(),
-                    rdesc,
-                    at,
-                    idx,
-                    part_id,
-                    sig,
-                    &mut self.dead,
-                    &mut ok,
-                ),
-            )
-        })?;
+        unsafe {
+            sift_f2b_np_deletes(
+                self.p,
+                self.plan.cast(),
+                rdesc,
+                at,
+                idx,
+                part_id,
+                sig,
+                &mut self.dead,
+                &mut ok,
+            )?;
+        }
         Ok(ok)
     }
     fn mark_replacements(&mut self, new_gens: &[(u64, u64)]) -> Result<(), SiftError> {
         let gens: Vec<u64> = new_gens.iter().map(|&(g, _)| g).collect();
-        Self::call(|eb| unsafe {
-            crate::status_of(
-                eb,
-                sift_f2b_np_mark_replacements(self.p, gens.as_ptr(), gens.len() as u32),
-            )
-        })
+        unsafe { sift_f2b_np_mark_replacements(self.p, gens.as_ptr(), gens.len() as u32) }
     }
     fn is_replacement(&mut self, part_gen: u64) -> Result<bool, SiftError> {
         Ok(unsafe { sift_f2s_bridge_is_replacement(self.p, part_gen) })
@@ -187,12 +170,7 @@ impl NamedPartsHost for NamedPartsHostState {
     ) -> Result<(), SiftError> {
         let old_desc = &raw const self.retired[handle as usize].old[old as usize];
         let dead_ptr = self.dead_ptr(dead);
-        Self::call(|eb| unsafe {
-            crate::status_of(
-                eb,
-                sift_f2b_np_mark_unnamed(self.p, old_desc, part_id, dead_ptr),
-            )
-        })
+        unsafe { sift_f2b_np_mark_unnamed(self.p, old_desc, part_id, dead_ptr) }
     }
     fn dead_len(&self) -> u32 {
         self.dead.n
@@ -202,37 +180,31 @@ impl NamedPartsHost for NamedPartsHostState {
             return Ok(None);
         }
         let mut idx_ptr = ptr::null();
-        Self::call(|eb| unsafe {
-            crate::status_of(
-                eb,
-                sift_f2b_np_index_dead(
-                    self.dead.tids.add(from as usize),
-                    (self.dead.n - from) as i32,
-                    &mut idx_ptr,
-                ),
-            )
-        })?;
+        unsafe {
+            sift_f2b_np_index_dead(
+                self.dead.tids.add(from as usize),
+                (self.dead.n - from) as i32,
+                &mut idx_ptr,
+            )?;
+        }
         let handle = self.dead_indexes.len() as u32;
         self.dead_indexes.push(idx_ptr);
         Ok(Some(handle))
     }
     fn skippable(&mut self, entry: u32) -> Result<bool, SiftError> {
         let mut ok = false;
-        Self::call(|eb| unsafe {
-            crate::status_of(
-                eb,
-                sift_f2b_np_skippable(
-                    self.p.cast(),
-                    self.meta.cast(),
-                    entry,
-                    self.time_dirty,
-                    &mut self.mask_ready,
-                    &mut self.can_prune,
-                    &mut self.mask,
-                    &mut ok,
-                ),
-            )
-        })?;
+        unsafe {
+            sift_f2b_np_skippable(
+                self.p.cast(),
+                self.meta.cast(),
+                entry,
+                self.time_dirty,
+                &mut self.mask_ready,
+                &mut self.can_prune,
+                &mut self.mask,
+                &mut ok,
+            )?;
+        }
         Ok(ok)
     }
     fn add(
@@ -244,22 +216,19 @@ impl NamedPartsHost for NamedPartsHostState {
     ) -> Result<(), SiftError> {
         let (rdesc, at, idx) = self.retired_desc(source);
         let dead_ptr = self.dead_ptr(dead);
-        Self::call(|eb| unsafe {
-            crate::status_of(
-                eb,
-                sift_f2b_np_add(
-                    self.p,
-                    self.plan.cast(),
-                    self.meta.cast(),
-                    entry,
-                    rdesc,
-                    at,
-                    idx,
-                    part_id,
-                    dead_ptr,
-                ),
+        unsafe {
+            sift_f2b_np_add(
+                self.p,
+                self.plan.cast(),
+                self.meta.cast(),
+                entry,
+                rdesc,
+                at,
+                idx,
+                part_id,
+                dead_ptr,
             )
-        })
+        }
     }
 }
 unsafe fn run_named_parts(
@@ -288,20 +257,15 @@ unsafe fn run_named_parts(
         let mut gens = vec![0u64; ngens as usize];
         let mut named = vec![0u64; nnamed as usize];
         let mut time_dirty = false;
-        NamedPartsHostState::call(|eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_np_fill_inputs(
-                    p.cast(),
-                    plan.cast(),
-                    meta.cast(),
-                    cparts.as_mut_ptr(),
-                    gens.as_mut_ptr(),
-                    named.as_mut_ptr(),
-                    &mut time_dirty,
-                ),
-            )
-        })?;
+        sift_f2b_np_fill_inputs(
+            p.cast(),
+            plan.cast(),
+            meta.cast(),
+            cparts.as_mut_ptr(),
+            gens.as_mut_ptr(),
+            named.as_mut_ptr(),
+            &mut time_dirty,
+        )?;
         let partitions: Vec<PlanPartition> = cparts
             .iter()
             .map(|cp| PlanPartition {
@@ -333,20 +297,15 @@ unsafe fn run_named_parts(
             pinned: false,
         };
         let r = resolve_named_parts(&mut state, &partitions, &gens, &named)?;
-        NamedPartsHostState::call(|eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_np_finish(
-                    p.cast(),
-                    r.missing,
-                    r.skipped,
-                    r.bridged,
-                    state.pinned,
-                    state.mask.want,
-                    &mut state.dead,
-                ),
-            )
-        })?;
+        sift_f2b_np_finish(
+            p.cast(),
+            r.missing,
+            r.skipped,
+            r.bridged,
+            state.pinned,
+            state.mask.want,
+            &mut state.dead,
+        )?;
         *missing_out = r.missing;
         Ok(())
     }

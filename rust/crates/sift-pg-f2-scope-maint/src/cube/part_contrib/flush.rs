@@ -19,32 +19,26 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
     cur: *mut SiftPcontribCursorC,
     skip_single_part: bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         if !is_part_aligned(src) || src_root.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         sift_f2a_phase_visit_pcontrib(6);
         let (mut blob_sec, mut dir_off, mut is_v3, mut lo) = (ptr::null(), 0u64, false, 0u32);
         let mut hi = 0u32;
         if !cur.is_null() {
-            crate::try_status!(crate::status_of(
-                err,
-                pcontrib_cursor_span(
-                    &mut *cur,
-                    src_ord,
-                    &mut blob_sec,
-                    &mut dir_off,
-                    &mut is_v3,
-                    &mut lo,
-                    &mut hi
-                )
-            ));
+            pcontrib_cursor_span(
+                &mut *cur,
+                src_ord,
+                &mut blob_sec,
+                &mut dir_off,
+                &mut is_v3,
+                &mut lo,
+                &mut hi,
+            )?;
         } else {
             let (bs_v, doff, v3, l, h) =
-                match crate::f2::cube::native_v3_read::v3_contrib_span_info(src, src_ord, err) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                };
+                crate::f2::cube::native_v3_read::v3_contrib_span_info(src, src_ord)?;
             blob_sec = bs_v;
             dir_off = doff;
             is_v3 = v3;
@@ -53,76 +47,58 @@ pub(crate) unsafe fn sift_rs_f2a_pcw_copy_key_filtered(
         }
         if lo == hi {
             if skip_single_part {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             let mut pid = 0u64;
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_pcontrib_single_part_id(src, src_root, &mut pid)
-            ));
+            sift_rs_f2a_pcontrib_single_part_id(src, src_root, &mut pid)?;
             if pid == 0 {
-                return set_err(
-                    err,
+                return Err(crate::err_of(
                     SiftStatus::ErrInvariant,
                     "scope part contrib: missing partition id for single-part key",
-                );
+                ));
             }
             if sift_u64_in_sorted(skip_parts, nskip, pid) {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             let mut buf = crate::f2::cube::stringinfo_new(1024);
             let mut ok = false;
-            let st = crate::status_of(
-                err,
-                sift_rs_f2a_pcontrib_encode_l2(
-                    src,
-                    src_root,
-                    src_ord,
-                    ptr::from_mut(&mut buf).cast::<c_void>(),
-                    &mut ok,
-                ),
+            let mut res = sift_rs_f2a_pcontrib_encode_l2(
+                src,
+                src_root,
+                src_ord,
+                ptr::from_mut(&mut buf).cast::<c_void>(),
+                &mut ok,
             );
-            let mut st2 = st;
-            if st2.is_ok() {
+            if res.is_ok() {
                 if !ok {
-                    st2 = set_err(
-                        err,
+                    res = Err(crate::err_of(
                         SiftStatus::ErrInvariant,
                         "scope part contrib: failed to encode single-part L2 cube",
-                    );
+                    ));
                 } else {
-                    st2 = crate::status_of(
-                        err,
-                        sift_rs_f2a_pcw_add_bytes(w, dst_ord, pid, buf.data, buf.len as u32),
-                    );
+                    res = sift_rs_f2a_pcw_add_bytes(w, dst_ord, pid, buf.data, buf.len as u32);
                 }
             }
             pfree(buf.data);
-            return st2;
+            return res;
         }
         for i in lo..hi {
             let (mut pid, mut cube_off, mut cube_len) = (0u64, 0u64, 0u32);
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_v3_contrib_entry_at(
-                    src,
-                    is_v3,
-                    dir_off,
-                    i,
-                    &mut pid,
-                    &mut cube_off,
-                    &mut cube_len
-                )
-            ));
+            sift_rs_f2a_v3_contrib_entry_at(
+                src,
+                is_v3,
+                dir_off,
+                i,
+                &mut pid,
+                &mut cube_off,
+                &mut cube_len,
+            )?;
             if !sift_u64_in_sorted(skip_parts, nskip, pid) {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_pcw_copy_section(w, dst_ord, pid, blob_sec, cube_off, cube_len)
-                ));
+                sift_rs_f2a_pcw_copy_section(w, dst_ord, pid, blob_sec, cube_off, cube_len)?;
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn pcw_sorted_at(
     sorted: &SiftScopeSectionC,

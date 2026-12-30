@@ -4,43 +4,32 @@ use sift_f2_cube::pairmap::{
 };
 struct FfiPairMapSrc<'a> {
     pm: &'a SiftScopePairMapC,
-    err: *mut SiftErrBuf,
 }
 impl PairMapSource for FfiPairMapSrc<'_> {
-    type Error = SiftStatus;
+    type Error = sift_host::SiftError;
     #[inline]
     fn nmembers(&self) -> u32 {
         self.pm.nmembers
     }
-    fn member_at(&self, pos: u32) -> Result<MemberSpan, SiftStatus> {
+    fn member_at(&self, pos: u32) -> Result<MemberSpan, sift_host::SiftError> {
         let mut sp = SiftScopeMemberSpanC::default();
-        crate::check_status(unsafe {
-            crate::status_of(self.err, spm_member_at_res(self.pm, pos, &mut sp))
-        })?;
+        unsafe { spm_member_at_res(self.pm, pos, &mut sp) }?;
         Ok(MemberSpan {
             id: sp.id,
             first: sp.first,
             end: sp.end,
         })
     }
-    fn raw_key_at(&self, pos: u64) -> Result<i64, SiftStatus> {
+    fn raw_key_at(&self, pos: u64) -> Result<i64, sift_host::SiftError> {
         let mut ord = 0u32;
         let mut out = 0i64;
         unsafe {
-            crate::check_status(crate::status_of(
-                self.err,
-                spm_ordinal_at_res(self.pm, pos, &mut ord),
-            ))?;
-            crate::check_status(
-                if !self.pm.probe.is_null() && probe_meta(self.pm.probe).lazy_keys {
-                    crate::status_of(
-                        self.err,
-                        sift_f2a_probe_key_at(self.pm.probe, ord, &mut out),
-                    )
-                } else {
-                    crate::status_of(self.err, spm_key_of_res(self.pm, ord, &mut out))
-                },
-            )?;
+            spm_ordinal_at_res(self.pm, pos, &mut ord)?;
+            if !self.pm.probe.is_null() && probe_meta(self.pm.probe).lazy_keys {
+                sift_f2a_probe_key_at(self.pm.probe, ord, &mut out)?;
+            } else {
+                spm_key_of_res(self.pm, ord, &mut out)?;
+            }
         }
         Ok(out)
     }
@@ -115,45 +104,35 @@ pub unsafe fn sift_rs_f2a_spm_owns_key(
     key: i64,
     owns_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut it = crate::f2::cube::empty_owners();
-        unsafe {
-            crate::try_status!(crate::status_of(err, spm_owners_res(pm, member, &mut it)));
-            let pmr = &*pm;
-            while it.end.saturating_sub(it.pos) > 8 {
-                let mid = it.pos + (it.end - it.pos) / 2;
-                let (it_pm, mut raw) = (&*it.pm, 0u32);
-                crate::try_status!(crate::status_of(
-                    err,
-                    spm_ordinal_at_res(it_pm, mid, &mut raw)
-                ));
-                let mut k = 0i64;
-                crate::try_status!(if !it_pm.probe.is_null() {
-                    crate::status_of(err, sift_f2a_probe_key_at(it_pm.probe, raw, &mut k))
-                } else {
-                    crate::status_of(err, spm_key_of_res(pmr, raw, &mut k))
-                });
-                if k < key {
-                    it.pos = mid + 1;
-                } else {
-                    it.end = mid + 1;
-                }
+    let mut it = crate::f2::cube::empty_owners();
+    unsafe {
+        spm_owners_res(pm, member, &mut it)?;
+        let pmr = &*pm;
+        while it.end.saturating_sub(it.pos) > 8 {
+            let mid = it.pos + (it.end - it.pos) / 2;
+            let (it_pm, mut raw) = (&*it.pm, 0u32);
+            spm_ordinal_at_res(it_pm, mid, &mut raw)?;
+            let mut k = 0i64;
+            if !it_pm.probe.is_null() {
+                sift_f2a_probe_key_at(it_pm.probe, raw, &mut k)?;
+            } else {
+                spm_key_of_res(pmr, raw, &mut k)?;
             }
-            loop {
-                match spm_iter_next_key(pmr, &mut it, err) {
-                    Ok(Some(v)) if v == key => {
-                        *owns_out = true;
-                        return SiftStatus::Ok;
-                    }
-                    Ok(Some(_)) => {}
-                    Ok(None) => break,
-                    Err(st) => return st,
-                }
+            if k < key {
+                it.pos = mid + 1;
+            } else {
+                it.end = mid + 1;
             }
-            *owns_out = false;
         }
-        SiftStatus::Ok
-    })
+        while let Some(v) = spm_iter_next_key(pmr, &mut it)? {
+            if v == key {
+                *owns_out = true;
+                return Ok(());
+            }
+        }
+        *owns_out = false;
+    }
+    Ok(())
 }
 pub unsafe fn sift_rs_f2a_spm_range_hits(
     pm: *const SiftScopePairMapC,
@@ -258,9 +237,8 @@ pub(crate) unsafe fn sift_spm_cluster_auto(pm: *const SiftScopePairMapC) -> u32 
 unsafe fn diff_ffi_pairmaps(
     a: &SiftScopePairMapC,
     b: &SiftScopePairMapC,
-    err: *mut SiftErrBuf,
-) -> Result<Vec<sift_f2_cube::pairmap::MemberKeyPair>, SiftStatus> {
-    let (sa, sb) = (FfiPairMapSrc { pm: a, err }, FfiPairMapSrc { pm: b, err });
+) -> Result<Vec<sift_f2_cube::pairmap::MemberKeyPair>, sift_host::SiftError> {
+    let (sa, sb) = (FfiPairMapSrc { pm: a }, FfiPairMapSrc { pm: b });
     diff_pair_maps(&sa, &sb)
 }
 pub unsafe fn sift_rs_f2a_spm_diff(
@@ -270,7 +248,7 @@ pub unsafe fn sift_rs_f2a_spm_diff(
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let pairs = crate::call_host_val(|err| diff_ffi_pairmaps(a, &*b, err))?;
+        let pairs = diff_ffi_pairmaps(a, &*b)?;
         let groups = group_pairs_by_key(&pairs);
         {
             let members = palloc(pairs.len().max(1) * size_of::<i64>(), false).cast::<i64>();

@@ -41,9 +41,11 @@ pub struct ScopeSpool {
     rows: *mut CSiftScopeMemberKey,
 }
 fn new_file(mem: *mut u8) -> Result<*mut HostBufFile, SiftError> {
-    let f = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        crate::status_of(eb, sift_f2b_hook_spool_new_file(mem.cast(), output))
-    })?;
+    let f = {
+        let mut __ho_val = ptr::null_mut();
+        let output = &mut __ho_val;
+        (unsafe { sift_f2b_hook_spool_new_file(mem.cast(), output) }).map(|()| __ho_val)
+    }?;
     let _ = sift_host_buffile_create_temp;
     Ok(f)
 }

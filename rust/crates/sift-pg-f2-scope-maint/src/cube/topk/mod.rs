@@ -25,12 +25,12 @@ use crate::f2::cube::object_excl::{
     sift_rs_f2a_scope_excl_months, sift_rs_f2a_scope_ring_excl_mask,
 };
 use crate::f2::cube::wire::{put_pod, si_append};
-use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err};
+use crate::f2::cube::{palloc, pfree, repalloc_or_alloc};
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod monthmap;
 pub mod rings;
@@ -300,21 +300,17 @@ impl<'a> IdixTable<'a> {
         &mut self,
         lo: &mut u32,
         sorted_max: u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus {
+    ) -> Result<(), sift_host::SiftError> {
         unsafe {
             if !*self.unsorted && *lo < self.n && self.n >= sorted_max {
                 *self.unsorted = true;
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_idix_rebuild(
-                        self.ht,
-                        self.ht_cap,
-                        self.entries.cast_const().cast(),
-                        self.stride,
-                        self.n
-                    )
-                ));
+                sift_rs_f2a_idix_rebuild(
+                    self.ht,
+                    self.ht_cap,
+                    self.entries.cast_const().cast(),
+                    self.stride,
+                    self.n,
+                )?;
                 *lo = self.n;
             }
             if !*self.unsorted && *lo < self.n {
@@ -326,27 +322,23 @@ impl<'a> IdixTable<'a> {
                     ((self.n - *lo) as usize) * self.stride,
                 );
             }
-            SiftStatus::Ok
+            Ok(())
         }
     }
     pub(crate) unsafe fn after_insert(
         &mut self,
         new_n: u32,
         lo: u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus {
+    ) -> Result<(), sift_host::SiftError> {
         unsafe {
-            crate::status_of(
-                err,
-                idix_after_insert(
-                    *self.unsorted,
-                    self.ht,
-                    self.ht_cap,
-                    self.entries,
-                    self.stride,
-                    new_n,
-                    lo,
-                ),
+            idix_after_insert(
+                *self.unsorted,
+                self.ht,
+                self.ht_cap,
+                self.entries,
+                self.stride,
+                new_n,
+                lo,
             )
         }
     }
@@ -504,17 +496,15 @@ pub unsafe fn sift_rs_f2a_mmap_add(
                 )
                 .cast::<SiftMonthMapEntryC>();
             }
-            crate::call_host_ptr(|err| {
-                IdixTable {
-                    unsorted: &mut ar.unsorted,
-                    ht: &mut ar.ht,
-                    ht_cap: &mut ar.ht_cap,
-                    entries: ar.e.cast::<c_void>(),
-                    stride: size_of::<SiftMonthMapEntryC>(),
-                    n: ar.n,
-                }
-                .prepare_insert(&mut lo, MMAP_SORTED_MAX, err)
-            })?;
+            IdixTable {
+                unsorted: &mut ar.unsorted,
+                ht: &mut ar.ht,
+                ht_cap: &mut ar.ht_cap,
+                entries: ar.e.cast::<c_void>(),
+                stride: size_of::<SiftMonthMapEntryC>(),
+                n: ar.n,
+            }
+            .prepare_insert(&mut lo, MMAP_SORTED_MAX)?;
             ar.n += 1;
             *ar.e.add(lo as usize) = SiftMonthMapEntryC {
                 month_id,

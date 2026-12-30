@@ -167,18 +167,18 @@ fn decode_pck2_block(
 ) -> Result<DecodedPck2Block, SiftError> {
     unsafe {
         let mut owned = ptr::null_mut();
-        let view = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_bytes_view(
-                    &*s,
-                    hdr.data_off + blk.data_off,
-                    u64::from(blk.data_len),
-                    &mut owned,
-                    output,
-                ),
-            )
-        })?;
+        let view = {
+            let mut __ho_val = ptr::null();
+            let output = &mut __ho_val;
+            (sift_f2b_hook_bytes_view(
+                &*s,
+                hdr.data_off + blk.data_off,
+                u64::from(blk.data_len),
+                &mut owned,
+                output,
+            ))
+            .map(|()| __ho_val)
+        }?;
         let n = usize::from(blk.nmembers);
         let singleton = (blk.flags & SIFT_PCK2_BLK_SINGLETON) != 0;
         let has_mult = (blk.flags & SIFT_PCK2_BLK_HAS_MULT) != 0;
@@ -322,9 +322,11 @@ impl Pck2Cache {
                 return Ok(None);
             }
             let mut hdr = CSiftPairCkptV2Hdr::default();
-            let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                crate::status_of(eb, sift_f2b_hook_pck2_read_hdr(s, &mut hdr, output))
-            })?;
+            let ok = {
+                let mut __ho_val = false;
+                let output = &mut __ho_val;
+                (sift_f2b_hook_pck2_read_hdr(s, &mut hdr, output)).map(|()| __ho_val)
+            }?;
             let limit = sift_cache_limit_bytes();
             let key_index_budget = if limit == 0 {
                 0

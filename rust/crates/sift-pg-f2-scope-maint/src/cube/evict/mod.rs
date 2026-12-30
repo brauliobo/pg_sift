@@ -1,4 +1,3 @@
-use crate::c::sift_host_check_interrupts;
 use crate::f2::cube::abi::{
     KeyAccC, KeyExclAccC, NodeRecC, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SIFT_L1_ROWBUF_FOLD_SMALL,
     SIFT_L1_ROWBUF_KEEP, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_DSETS_CAP, SIFT_SCOPE_L1_MIN,
@@ -35,12 +34,12 @@ use crate::f2::cube::pool::{
     sift_rs_f2a_scpool_append, sift_rs_f2a_scpool_init_blk, sift_rs_f2a_scpool_read,
 };
 use crate::f2::cube::topk::sift_rs_f2a_mmap_add;
-use crate::f2::cube::{palloc, palloc_in, pfree, repalloc_or_alloc, set_err};
+use crate::f2::cube::{palloc, palloc_in, pfree, repalloc_or_alloc};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 pub(crate) mod fold;
 pub(crate) mod unspill;
 pub use fold::{
@@ -407,46 +406,35 @@ unsafe fn unspill_months(
     sp: &SiftBuildSpecSnapC,
     k: *mut KeyAccC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (spills_open, kr) = (*v.spills_open, &mut *k);
         if !spills_open || kr.spill_file < 0 {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope summary: could not seek the spill pool",
-            );
+            ));
         }
         let mut h = SpillHead::default();
         let mut pos = 0u64;
-        crate::try_status!(crate::status_of(
-            err,
-            spill_head_read(v.spills, kr.spill_off as u64, &mut h, &mut pos)
-        ));
+        spill_head_read(v.spills, kr.spill_off as u64, &mut h, &mut pos)?;
         if h.nexcl_months > 0 && kr.excl.is_null() {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope summary: spilled excl cubes without KeyExclAcc",
-            );
+            ));
         }
         let ntotal = (h.nmonths as usize) + (h.nexcl_months as usize);
         let mut dir = vec![0u32; ntotal * 2];
         let mut cubes = vec![0u8; h.raw_bytes as usize];
         let dir_bytes = (ntotal * 2 * 4) as u64;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_scpool_read(v.spills, pos, dir_bytes, dir.as_mut_ptr().cast())
-        ));
+        sift_rs_f2a_scpool_read(v.spills, pos, dir_bytes, dir.as_mut_ptr().cast())?;
         pos += dir_bytes;
-        let read_spill = |dst: &mut [u8]| -> SiftStatus {
-            crate::status_of(
-                err,
-                sift_rs_f2a_scpool_read(v.spills, pos, dst.len() as u64, dst.as_mut_ptr().cast()),
-            )
+        let read_spill = |dst: &mut [u8]| -> Result<(), sift_host::SiftError> {
+            sift_rs_f2a_scpool_read(v.spills, pos, dst.len() as u64, dst.as_mut_ptr().cast())
         };
         if h.comp_bytes > 0 {
             let mut packed = vec![0u8; h.comp_bytes as usize];
-            crate::try_status!(read_spill(&mut packed));
+            read_spill(&mut packed)?;
             let ok = crate::host::sift_colz_decompress(
                 spill_codec(),
                 (packed.as_ptr().cast::<c_char>()).cast(),
@@ -455,100 +443,85 @@ unsafe fn unspill_months(
                 cubes.len(),
             );
             if !ok {
-                return set_err(
-                    err,
+                return Err(crate::err_of(
                     SiftStatus::ErrInvariant,
                     "scope summary: damaged spill frame",
-                );
+                ));
             }
         } else if h.raw_bytes > 0 {
-            crate::try_status!(read_spill(&mut cubes[..h.raw_bytes as usize]));
+            read_spill(&mut cubes[..h.raw_bytes as usize])?;
         }
         let mut off = 0usize;
         let mut merge_range = |range: core::ops::Range<usize>,
                                dst: *mut SiftScopeMonthTableC,
                                msg: &str|
-         -> SiftStatus {
+         -> Result<(), sift_host::SiftError> {
             for i in range {
                 let clen = dir[2 * i + 1];
                 let mut cube = SiftScopeCubeAccC::default();
                 let mut ok = false;
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_scube_read_bytes(
-                        cubes.as_ptr().add(off).cast::<c_char>(),
-                        clen,
-                        &raw mut cube,
-                        true,
-                        true,
-                        &mut ok
-                    )
-                ));
+                sift_rs_f2a_scube_read_bytes(
+                    cubes.as_ptr().add(off).cast::<c_char>(),
+                    clen,
+                    &raw mut cube,
+                    true,
+                    true,
+                    &mut ok,
+                )?;
                 if !ok {
-                    return set_err(err, SiftStatus::ErrInvariant, msg);
+                    return Err(crate::err_of(SiftStatus::ErrInvariant, msg));
                 }
-                let st = {
-                    let st = crate::status_of(
-                        err,
-                        sift_rs_f2a_smonth_merge_cube(
-                            dst,
-                            sp.shape,
-                            dir[2 * i] as i32,
-                            &raw const cube,
-                            ptr::null(),
-                        ),
-                    );
-                    sift_scube_free(&raw mut cube);
-                    st
-                };
-                crate::try_status!(st);
+                let res = sift_rs_f2a_smonth_merge_cube(
+                    dst,
+                    sp.shape,
+                    dir[2 * i] as i32,
+                    &raw const cube,
+                    ptr::null(),
+                );
+                sift_scube_free(&raw mut cube);
+                res?;
                 off += clen as usize;
             }
-            SiftStatus::Ok
+            Ok(())
         };
-        crate::try_status!(merge_range(
+        merge_range(
             0..(h.nmonths as usize),
             &mut kr.l2_months,
             "scope summary: a damaged spilled month cube",
-        ));
+        )?;
         if (h.nmonths as usize) < ntotal {
             let excl_months = &mut (*kr.excl).months;
-            crate::try_status!(merge_range(
+            merge_range(
                 (h.nmonths as usize)..ntotal,
                 excl_months,
                 "scope summary: a damaged spilled excl month cube",
-            ));
+            )?;
         }
         kr.spill_file = h.prev_file;
         kr.spill_off = h.prev_off;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn read_spill_subblock(
     sec: *const SiftScopeSectionC,
     off: u64,
     len: u32,
     err_msg: &str,
-    err: *mut SiftErrBuf,
-    decode: impl FnOnce(*const c_char, &mut bool) -> SiftStatus,
-) -> SiftStatus {
+    decode: impl FnOnce(*const c_char, &mut bool) -> Result<(), sift_host::SiftError>,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         if len == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        let (owned, bytes) = sift_pg_base::try_status!(
-            value,
-            crate::f2::cube::bytes_view(sec, off, u64::from(len))
-                .map_err(|e| crate::status_of(err, Err(e)))
-        );
+        let (owned, bytes) = crate::f2::cube::bytes_view(sec, off, u64::from(len))?;
         let mut ok = false;
-        let st = decode(bytes, &mut ok);
+        let res = decode(bytes, &mut ok);
         pfree(owned);
-        crate::try_status!(st);
+        res?;
         if !ok {
-            return set_err(err, SiftStatus::ErrInvariant, err_msg);
+            return Err(crate::err_of(SiftStatus::ErrInvariant, err_msg));
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 unsafe fn read_spill_node_days(
@@ -557,35 +530,30 @@ unsafe fn read_spill_node_days(
     days: *mut SiftScopeDayTableC,
     excl_days: *mut SiftScopeDayTableC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let d = &nd.d;
-        crate::try_status!(read_spill_subblock(
+        read_spill_subblock(
             sec,
             nd.block_off + u64::from(d.day_off),
             d.day_len,
             "scope build: damaged spilled L1 day block",
-            err,
-            |bytes, ok| crate::status_of(err, sift_rs_f2a_l1_days_read(bytes, d.day_len, days, ok)),
-        ));
+            |bytes, ok| sift_rs_f2a_l1_days_read(bytes, d.day_len, days, ok),
+        )?;
         read_spill_subblock(
             sec,
             nd.block_off + u64::from(d.excl_off),
             d.excl_len,
             "scope build: damaged spilled L1 excl block",
-            err,
             |bytes, ok| {
-                crate::status_of(
-                    err,
-                    sift_rs_f2a_l1_excl_fold(
-                        bytes,
-                        d.excl_len,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        excl_days,
-                        ok,
-                    ),
+                sift_rs_f2a_l1_excl_fold(
+                    bytes,
+                    d.excl_len,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    excl_days,
+                    ok,
                 )
             },
         )
-    })
+    }
 }

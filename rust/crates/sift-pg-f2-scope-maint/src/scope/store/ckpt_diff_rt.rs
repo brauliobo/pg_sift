@@ -115,136 +115,108 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
     out_ptr: *mut CCkptDiff,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-        unsafe {
-            let out = &mut *out_ptr.cast::<CCkptDiff>();
-            *out = sift_pg_base::zero::FromZeros::new_zeroed();
-            out.limit = lim.max(1);
-            *ok_out = false;
-            #[cfg(feature = "testing")]
-            if crate::scope::store::refresh::parts::sift_test_scope_no_checkpoint_diff
-                .load(core::sync::atomic::Ordering::Relaxed)
-            {
-                return SiftStatus::Ok;
-            }
-            let old = &*old_ptr.cast::<SiftScopeMetaC>();
-            if old.hdr.nkeys > 0 && !sift_scope_member_keys_exact(old_ptr.cast()) {
-                return SiftStatus::Ok;
-            }
-            let cfg = &*cfg_ptr.cast::<CScopeCfgFull>();
-            let mut sm = 0i64;
-            let mut res = false;
-            if old.pair_ckpt_v2.len > 0 {
-                let mut hd = SiftPairCkptV2HdrC::default();
-                let mut got_hd = false;
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_pck2_read_hdr(&old.pair_ckpt_v2, &mut hd, &mut got_hd)
-                ));
-                if got_hd {
-                    out.ckpt_members = hd.nmembers;
-                    out.ckpt_pairs = hd.npairs;
-                    if (old.hdr.flags & SIFT_SMETA_CODED_MEM) == 0 {
-                        crate::try_status!(crate::status_of(
-                            err,
-                            sift_pg_v3_range_resume_start(
-                                ow,
-                                cfg.ord,
-                                old_ptr.cast(),
-                                sn,
-                                &mut sm,
-                                &mut res
-                            )
-                        ));
-                    }
+    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+    unsafe {
+        let out = &mut *out_ptr.cast::<CCkptDiff>();
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
+        out.limit = lim.max(1);
+        *ok_out = false;
+        #[cfg(feature = "testing")]
+        if crate::scope::store::refresh::parts::sift_test_scope_no_checkpoint_diff
+            .load(core::sync::atomic::Ordering::Relaxed)
+        {
+            return Ok(());
+        }
+        let old = &*old_ptr.cast::<SiftScopeMetaC>();
+        if old.hdr.nkeys > 0 && !sift_scope_member_keys_exact(old_ptr.cast()) {
+            return Ok(());
+        }
+        let cfg = &*cfg_ptr.cast::<CScopeCfgFull>();
+        let mut sm = 0i64;
+        let mut res = false;
+        if old.pair_ckpt_v2.len > 0 {
+            let mut hd = SiftPairCkptV2HdrC::default();
+            let mut got_hd = false;
+            sift_rs_f2a_pck2_read_hdr(&old.pair_ckpt_v2, &mut hd, &mut got_hd)?;
+            if got_hd {
+                out.ckpt_members = hd.nmembers;
+                out.ckpt_pairs = hd.npairs;
+                if (old.hdr.flags & SIFT_SMETA_CODED_MEM) == 0 {
+                    sift_pg_v3_range_resume_start(
+                        ow,
+                        cfg.ord,
+                        old_ptr.cast(),
+                        sn,
+                        &mut sm,
+                        &mut res,
+                    )?;
                 }
             }
-            let parent_cx = sift_host_current_mcxt();
-            crate::try_status!(sift_pg_mcxt_create(
+        }
+        let parent_cx = sift_host_current_mcxt();
+        sift_pg_base::guard::call_host(|err| {
+            sift_pg_mcxt_create(
                 parent_cx,
                 c"sift scope pair delta checkpoint".as_ptr(),
                 false,
                 &mut out.cx,
                 err,
-            ));
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(out.cx);
+            )
+        })?;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(out.cx);
+        let (mut op, mut np) = (0u64, 0u64);
+        let mut has_iter = false;
+        let diff_res: Result<(), sift_host::SiftError> = (|| {
             let mut km = ptr::null_mut();
-            let mut status = crate::status_of(
-                err,
-                sift_rs_f2b_key_map(h.cast(), ow.cast(), cfg.spec.cast(), wr, &mut km),
-            );
-            if status == SiftStatus::Ok {
-                status = if wr {
-                    let mut pm = ptr::null_mut();
-                    let s = crate::status_of(
-                        err,
-                        sift_rs_f2b_build_pairs(
-                            h.cast(),
-                            ow.cast(),
-                            cfg_ptr.cast(),
-                            sn,
-                            km,
-                            &mut pm,
-                        ),
-                    );
-                    out.live = pm.cast();
-                    s
-                } else {
-                    crate::status_of(
-                        err,
-                        sift_pg_v3_load_pairs(
-                            h.cast(),
-                            ow.cast(),
-                            cfg_ptr.cast(),
-                            sn,
-                            km,
-                            false,
-                            &mut out.live,
-                        ),
-                    )
-                };
+            sift_rs_f2b_key_map(h.cast(), ow.cast(), cfg.spec.cast(), wr, &mut km)?;
+            if wr {
+                let mut pm = ptr::null_mut();
+                sift_rs_f2b_build_pairs(h.cast(), ow.cast(), cfg_ptr.cast(), sn, km, &mut pm)?;
+                out.live = pm.cast();
+            } else {
+                sift_pg_v3_load_pairs(
+                    h.cast(),
+                    ow.cast(),
+                    cfg_ptr.cast(),
+                    sn,
+                    km,
+                    false,
+                    &mut out.live,
+                )?;
             }
-            let (mut op, mut np) = (0u64, 0u64);
-            let mut has_iter = false;
-            if status == SiftStatus::Ok {
-                status = crate::status_of(
-                    err,
-                    sift_pg_pck2_iter_diff_live(
-                        old_ptr.cast(),
-                        out.live,
-                        res,
-                        sm,
-                        cdiff_cb,
-                        out_ptr.cast(),
-                        &mut op,
-                        &mut np,
-                        &mut has_iter,
-                    ),
-                );
-            }
-            drop(_mcxt);
-            if status != SiftStatus::Ok {
-                sift_pg_base::pg::mcxt::pg_mcxt_delete((out.cx).cast());
-                out.cx = ptr::null_mut();
-                return status;
-            }
-            if !has_iter {
-                sift_pg_base::pg::mcxt::pg_mcxt_delete((out.cx).cast());
-                out.cx = ptr::null_mut();
-                return SiftStatus::Ok;
-            }
-            if out.ckpt_pairs == 0 {
-                out.ckpt_pairs = op;
-            }
-            if out.ckpt_members == 0 {
-                out.ckpt_members = u64::from((*out.live).nmembers);
-            }
-            out.resumed = res;
-            *ok_out = true;
-            SiftStatus::Ok
+            sift_pg_pck2_iter_diff_live(
+                old_ptr.cast(),
+                out.live,
+                res,
+                sm,
+                cdiff_cb,
+                out_ptr.cast(),
+                &mut op,
+                &mut np,
+                &mut has_iter,
+            )
+        })();
+        drop(_mcxt);
+        if let Err(e) = diff_res {
+            sift_pg_base::pg::mcxt::pg_mcxt_delete((out.cx).cast());
+            out.cx = ptr::null_mut();
+            return Err(e);
         }
-    })
+        if !has_iter {
+            sift_pg_base::pg::mcxt::pg_mcxt_delete((out.cx).cast());
+            out.cx = ptr::null_mut();
+            return Ok(());
+        }
+        if out.ckpt_pairs == 0 {
+            out.ckpt_pairs = op;
+        }
+        if out.ckpt_members == 0 {
+            out.ckpt_members = u64::from((*out.live).nmembers);
+        }
+        out.resumed = res;
+        *ok_out = true;
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
     st_ptr: *const CSiftScopeStorage,

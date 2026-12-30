@@ -13,12 +13,12 @@ use crate::f2::cube::heap::sift_rs_f2a_topk_write;
 use crate::f2::cube::wire::{
     SIFT_CC_ALG_LZ4, lz4_decompress_exact, lz4_try_compress, require_lz4, scope_inner_lz4,
 };
-use crate::f2::cube::{palloc, palloc_in, pfree, regrow_in, set_err};
+use crate::f2::cube::{palloc, palloc_in, pfree, regrow_in};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftStatus};
 pub(crate) mod blocks;
 pub use blocks::{
     sift_rs_f2a_scope_topk_append_blocks, sift_rs_f2a_scope_topk_can_append,

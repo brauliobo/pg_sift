@@ -16,7 +16,7 @@ use crate::shared::CColView;
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
@@ -70,32 +70,25 @@ pub(crate) unsafe fn sift_pg_pull_var_attnos(
     atts_out: &mut *mut i32,
     natts_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        *atts_out = ptr::null_mut();
-        *natts_out = 0;
+    *atts_out = ptr::null_mut();
+    *natts_out = 0;
 
-        let mut a_p1 = core::ptr::null_mut();
-        crate::try_status!(unsafe {
-            storage::sift_f2s_pg_pull_var_clause(pred.cast_mut().cast(), &raw mut a_p1, err)
-        });
-        let vars = a_p1;
-        let n = p_list_len(vars.cast());
-        if n > 0 {
-            let arr =
-                unsafe { common::host_alloc_cur(n * size_of::<i32>(), false, err) }.cast::<i32>();
-            if arr.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            for i in 0..n {
-                let v = p_list_nth(vars.cast(), i) as usize as *mut c_void;
-                unsafe { *arr.add(i) = i32::from(sift_pg_sys::pg_var_attno(v.cast())) };
-            }
-
-            *atts_out = arr;
-            *natts_out = n as i32;
+    let mut a_p1 = core::ptr::null_mut();
+    sift_pg_base::guard::call_host(|err| unsafe {
+        storage::sift_f2s_pg_pull_var_clause(pred.cast_mut().cast(), &raw mut a_p1, err)
+    })?;
+    let vars = a_p1;
+    let n = p_list_len(vars.cast());
+    if n > 0 {
+        let arr = common::host_palloc(n * size_of::<i32>(), false)?.cast::<i32>();
+        for i in 0..n {
+            let v = p_list_nth(vars.cast(), i) as usize as *mut c_void;
+            unsafe { *arr.add(i) = i32::from(sift_pg_sys::pg_var_attno(v.cast())) };
         }
-        SiftStatus::Ok
-    })
+        *atts_out = arr;
+        *natts_out = n as i32;
+    }
+    Ok(())
 }
 pub(crate) unsafe fn sift_pg_mm_match_list(
     c: &CScopeCfgFull,
@@ -146,11 +139,13 @@ unsafe fn pred_lf(
     lf: i32,
     ph_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let mut ph = -1i32;
-        crate::try_status!(host_try_copy(err, || {
-            ph = slot_meta_rt::sift_f2s_slot_phys(p, s, lf);
-        }));
+        sift_pg_base::guard::call_host(|err| {
+            host_try_copy(err, || {
+                ph = slot_meta_rt::sift_f2s_slot_phys(p, s, lf);
+            })
+        })?;
         let map = (*(s.cast::<CScopeSlotFull>())).map;
         let mut mode = 0i32;
         if !map.is_null() {
@@ -167,15 +162,17 @@ unsafe fn pred_lf(
                 .cols
                 .add(lf as usize))
             .name;
-            return access::sift_f2s_pg_error_pred_lf(
-                ((c"column".as_ptr().cast() as *const c_void).cast_mut()).cast(),
-                name.cast_mut().cast(),
-                err,
-            );
+            return sift_pg_base::guard::call_host(|err| {
+                access::sift_f2s_pg_error_pred_lf(
+                    ((c"column".as_ptr().cast() as *const c_void).cast_mut()).cast(),
+                    name.cast_mut().cast(),
+                    err,
+                )
+            });
         }
         *ph_out = ph;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 unsafe fn pred_null_match(
     p: &CScopeParts,
@@ -216,17 +213,18 @@ unsafe fn pred_match(
     row: i32,
     mt_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         let pr = &*(*p).predicate.cast::<ScopePredicate>();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
-        let mut ba_p2 = ptr::null_mut();
-        crate::try_status!(storage::sift_f2s_pg_exec_clear_tuple(
-            pr.slot.cast(),
-            pr.ctx.cast(),
-            &raw mut ba_p2,
-            err
-        ));
-        let old_cx = ba_p2;
+        let mut old_cx = ptr::null_mut();
+        sift_pg_base::guard::call_host(|err| {
+            storage::sift_f2s_pg_exec_clear_tuple(
+                pr.slot.cast(),
+                pr.ctx.cast(),
+                &raw mut old_cx,
+                err,
+            )
+        })?;
         let natts = p_list_len(pr.atts.cast());
         let cols = (*(*(*p).store.cast::<CF2Store>()).schema).cols;
         for idx in 0..natts {
@@ -236,115 +234,95 @@ unsafe fn pred_match(
             let mut sb = [<CColView as FromZeros>::new_zeroed(); 8];
             let cv_ptr = if !rb.is_null() {
                 let lanes = sift_pg_col_value_lanes(cols.add(lf as usize)).min(8);
-                let st_v = host_try_copy(err, || {
-                    for k in 0..lanes {
-                        let cv = crate::host::sift_f2_rowbuf_view(rb.cast(), lf + k);
-                        sift_pg_base::guard::copy_opt(
-                            (&raw const cv).cast::<u8>(),
-                            (&raw mut sb[k as usize]).cast::<u8>(),
-                            size_of::<CColView>(),
-                        );
-                    }
-                });
-                if st_v != SiftStatus::Ok {
-                    return st_v;
-                }
+                sift_pg_base::guard::call_host(|err| {
+                    host_try_copy(err, || {
+                        for k in 0..lanes {
+                            let cv = crate::host::sift_f2_rowbuf_view(rb.cast(), lf + k);
+                            sift_pg_base::guard::copy_opt(
+                                (&raw const cv).cast::<u8>(),
+                                (&raw mut sb[k as usize]).cast::<u8>(),
+                                size_of::<CColView>(),
+                            );
+                        }
+                    })
+                })?;
                 sb.as_ptr()
             } else {
-                let st_lf = crate::status_of(err, pred_lf(p, s, lf, &mut ph));
-                if st_lf != SiftStatus::Ok {
-                    return st_lf;
-                }
+                pred_lf(p, s, lf, &mut ph)?;
                 vws.add(lf as usize)
             };
-            let _da = match crate::check_status(storage::sift_f2s_pg_pred_match(
-                i64::from(att),
-                i64::from(lf),
-                i64::from(ph),
-                i64::from(row),
-                p.cast(),
-                pr.slot.cast(),
-                v.cast_mut().cast(),
-                cv_ptr.cast_mut().cast(),
-                err,
-            ))
-            .map(|()| ())
-            {
-                Ok(a) => a,
-                Err(st_d) => return st_d,
-            };
-            let st_d = SiftStatus::Ok;
-            if st_d != SiftStatus::Ok {
-                return st_d;
-            }
+            sift_pg_base::guard::call_host(|err| {
+                storage::sift_f2s_pg_pred_match(
+                    i64::from(att),
+                    i64::from(lf),
+                    i64::from(ph),
+                    i64::from(row),
+                    p.cast(),
+                    pr.slot.cast(),
+                    v.cast_mut().cast(),
+                    cv_ptr.cast_mut().cast(),
+                    err,
+                )
+            })?;
         }
         let mut qa_u1: u64 = 0;
-        let st_q = storage::sift_f2s_pg_exec_store_virtual_tuple(
-            pr.slot.cast(),
-            pr.qual.cast(),
-            pr.ctx.cast(),
-            old_cx,
-            &raw mut qa_u1,
-            err,
-        );
-        if st_q == SiftStatus::Ok {
-            *mt_out = qa_u1 != 0;
-        }
-        st_q
-    })
+        sift_pg_base::guard::call_host(|err| {
+            storage::sift_f2s_pg_exec_store_virtual_tuple(
+                pr.slot.cast(),
+                pr.qual.cast(),
+                pr.ctx.cast(),
+                old_cx,
+                &raw mut qa_u1,
+                err,
+            )
+        })?;
+        *mt_out = qa_u1 != 0;
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_pg_pred_init(
     p_in: *const CScopeParts,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *out = ptr::null_mut();
         let p = &*p_in;
         let sc = &*p.sc.cast::<CScopeCfgFull>();
         if sc.predicate.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        let pr = match crate::scope::store::pg::pg_alloc_raw::<ScopePredicate>(1, true, err) {
-            Ok(p) => p,
-            Err(st) => return st,
-        };
+        let pr = crate::scope::store::pg::pg_alloc_raw::<ScopePredicate>(1, true)?;
         let natts =
             sift_pg_sys::pg_tupdesc_natts(sift_pg_sys::pg_relation_desc(p.heap.cast())) as usize;
-        let leaves =
-            common::host_alloc_cur((natts + 1) * size_of::<i32>(), true, err).cast::<i32>();
-        if leaves.is_null() {
-            return SiftStatus::ErrOom;
-        }
+        let leaves = common::host_palloc((natts + 1) * size_of::<i32>(), true)?.cast::<i32>();
         (*pr).leaves = leaves;
         let mut atts_arr = ptr::null_mut();
         let mut nvars = 0i32;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_pg_pull_var_attnos(sc.predicate, &mut atts_arr, &mut nvars)
-        ));
+        sift_pg_pull_var_attnos(sc.predicate, &mut atts_arr, &mut nvars)?;
         for &att in opt_slice(atts_arr, nvars.max(0) as usize) {
             let mut lf = -1i32;
-            crate::try_status!(host_try_copy(err, || {
-                lf = api::sift_f2s_predicate_col(p.rel, p.store, att as i16);
-            }));
+            sift_pg_base::guard::call_host(|err| {
+                host_try_copy(err, || {
+                    lf = api::sift_f2s_predicate_col(p.rel, p.store, att as i16);
+                })
+            })?;
             if !sift_pg_list_has_int((*pr).atts, att) {
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_pg_list_append_int((&raw mut (*pr).atts).cast(), att)
-                ));
+                sift_pg_list_append_int((&raw mut (*pr).atts).cast(), att)?;
             }
             *leaves.add(att as usize) = lf;
         }
         let mut nt_i0: i64 = 0;
         let mut nt_u1: u64 = 0;
         let mut nt_u2: u64 = 0;
-        crate::try_status!(storage::sift_f2s_pg_null_test(
-            sc.predicate.cast_mut().cast(),
-            &raw mut nt_i0,
-            &raw mut nt_u1,
-            &raw mut nt_u2,
-            err,
-        ));
+        sift_pg_base::guard::call_host(|err| {
+            storage::sift_f2s_pg_null_test(
+                sc.predicate.cast_mut().cast(),
+                &raw mut nt_i0,
+                &raw mut nt_u1,
+                &raw mut nt_u2,
+                err,
+            )
+        })?;
         let mut is_nt = false;
         if nt_u1 != 0 {
             let lf = *leaves.add(nt_i0 as usize);
@@ -362,15 +340,17 @@ pub(crate) unsafe fn sift_pg_pred_init(
             let mut ei_p3 = ptr::null_mut();
             let mut ei_p4 = ptr::null_mut();
             let mut ei_p5 = ptr::null_mut();
-            crate::try_status!(storage::sift_f2s_pg_create_executor_state(
-                sc.predicate.cast_mut().cast(),
-                ds.cast(),
-                &raw mut ei_p2,
-                &raw mut ei_p3,
-                &raw mut ei_p4,
-                &raw mut ei_p5,
-                err,
-            ));
+            sift_pg_base::guard::call_host(|err| {
+                storage::sift_f2s_pg_create_executor_state(
+                    sc.predicate.cast_mut().cast(),
+                    ds.cast(),
+                    &raw mut ei_p2,
+                    &raw mut ei_p3,
+                    &raw mut ei_p4,
+                    &raw mut ei_p5,
+                    err,
+                )
+            })?;
             (*pr).null_leaf = -1;
             (*pr).es = ei_p2.cast();
             (*pr).qual = ei_p3.cast();
@@ -378,8 +358,8 @@ pub(crate) unsafe fn sift_pg_pred_init(
             (*pr).slot = ei_p5.cast();
         }
         *out = pr.cast();
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_pg_pred_want(
     p_in: *mut CScopeParts,
@@ -467,137 +447,131 @@ pub(crate) unsafe fn sift_pg_pred_filter(
     r_in: *mut CScopeRowsFull,
     any_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        unsafe {
-            let p = p_in;
-            let s = s_in;
-            let v = v_in;
-            let (r, pr, store) = (
-                &mut *r_in,
-                &*(*p).predicate.cast::<ScopePredicate>(),
-                &*(*p).store.cast::<CF2Store>(),
-            );
-            let cols = (*store.schema).cols;
-            if pr.null_leaf >= 0 {
-                let mut ph = -1i32;
-                let st = crate::status_of(&mut *err, pred_lf(p, s, pr.null_leaf, &mut ph));
-                sift_pg_base::try_status!(st);
-                let flags = {
-                    let chunks = (*v).hdr.add(1).cast::<CChunkRef>();
-                    (*chunks.add((ph + 1) as usize)).flags
-                };
-                let fast = hooks::sift_rs_f2b_cfg_null_filter_fast(flags, pr.want_null);
-                if fast >= 0 {
-                    *any_out = fast != 0;
-                    return SiftStatus::Ok;
-                }
-                let d = &*cols.add(pr.null_leaf as usize);
-                let rn = r.n.max(1) as usize;
-                let ex = common::host_alloc_cur(rn, false, err).cast::<u8>();
-                if ex.is_null() {
-                    return SiftStatus::ErrOom;
-                }
-                let mut ch = [0u64; 11]; // SiftChunk (88 bytes)
-                let oa = match {
-                    let mut result_i1: i64 = 0;
-                    let mut result_p2 = ptr::null_mut();
-                    let mut result_u1: u64 = 0;
-                    crate::check_status(storage::sift_f2s_pg_chunk_open_col(
-                        i64::from(ph),
-                        v.cast_mut().cast(),
-                        ch.as_mut_ptr().cast(),
-                        &raw mut result_i1,
-                        &raw mut result_p2,
-                        &raw mut result_u1,
-                        err,
-                    ))
-                    .map(|()| (result_i1, result_p2, result_u1))
-                } {
-                    Ok(a) => a,
-                    Err(st) => return st,
-                };
-                let ch_nrows = oa.2 as usize;
-                let exc_entries = oa.1.cast::<VariantExcEntry>();
-                let exc_n = oa.0.max(0) as usize;
-                let mut tg = if !exc_entries.is_null() {
-                    let mut buf = vec![0u8; ch_nrows.max(1)];
-                    for &ent in opt_slice(exc_entries, exc_n) {
-                        if (ent.row_idx as usize) < buf.len() {
-                            buf[ent.row_idx as usize] = ent.reserved;
-                        }
+    unsafe {
+        let p = p_in;
+        let s = s_in;
+        let v = v_in;
+        let (r, pr, store) = (
+            &mut *r_in,
+            &*(*p).predicate.cast::<ScopePredicate>(),
+            &*(*p).store.cast::<CF2Store>(),
+        );
+        let cols = (*store.schema).cols;
+        if pr.null_leaf >= 0 {
+            let mut ph = -1i32;
+            pred_lf(p, s, pr.null_leaf, &mut ph)?;
+            let flags = {
+                let chunks = (*v).hdr.add(1).cast::<CChunkRef>();
+                (*chunks.add((ph + 1) as usize)).flags
+            };
+            let fast = hooks::sift_rs_f2b_cfg_null_filter_fast(flags, pr.want_null);
+            if fast >= 0 {
+                *any_out = fast != 0;
+                return Ok(());
+            }
+            let d = &*cols.add(pr.null_leaf as usize);
+            let rn = r.n.max(1) as usize;
+            let ex = common::host_palloc(rn, false)?.cast::<u8>();
+            let mut ch = [0u64; 11]; // SiftChunk (88 bytes)
+            let mut exc_i: i64 = 0;
+            let mut exc_p = ptr::null_mut();
+            let mut ch_nrows_u: u64 = 0;
+            sift_pg_base::guard::call_host(|err| {
+                storage::sift_f2s_pg_chunk_open_col(
+                    i64::from(ph),
+                    v.cast_mut().cast(),
+                    ch.as_mut_ptr().cast(),
+                    &raw mut exc_i,
+                    &raw mut exc_p,
+                    &raw mut ch_nrows_u,
+                    err,
+                )
+            })?;
+            let ch_nrows = ch_nrows_u as usize;
+            let exc_entries = exc_p.cast::<VariantExcEntry>();
+            let exc_n = exc_i.max(0) as usize;
+            let mut tg = if !exc_entries.is_null() {
+                let mut buf = vec![0u8; ch_nrows.max(1)];
+                for &ent in opt_slice(exc_entries, exc_n) {
+                    if (ent.row_idx as usize) < buf.len() {
+                        buf[ent.row_idx as usize] = ent.reserved;
                     }
-                    Some(buf)
-                } else {
-                    None
-                };
-                let mut rtg = tg.as_ref().map(|_| vec![0u8; rn]);
-                let mut valid = vec![false; rn];
-                let close_ch = |ch: &mut [u64; 11], err: *mut SiftErrBuf| {
+                }
+                Some(buf)
+            } else {
+                None
+            };
+            let mut rtg = tg.as_ref().map(|_| vec![0u8; rn]);
+            let mut valid = vec![false; rn];
+            let close_ch = |ch: &mut [u64; 11]| {
+                sift_pg_base::guard::call_host(|err| {
                     storage::sift_f2s_pg_chunk_close(ch.as_mut_ptr().cast(), err)
+                })
+            };
+            for i in 0..r.n as usize {
+                let rw = if at.is_null() {
+                    i as u32
+                } else {
+                    u32::from(*at.add(i))
                 };
-                for i in 0..r.n as usize {
-                    let rw = if at.is_null() {
-                        i as u32
-                    } else {
-                        u32::from(*at.add(i))
-                    };
-                    let mut va_u2: u64 = 0;
-                    let st3 = storage::sift_f2s_pg_chunk_row_valid(
+                let mut va_u2: u64 = 0;
+                if let Err(e) = sift_pg_base::guard::call_host(|err| {
+                    storage::sift_f2s_pg_chunk_row_valid(
                         ch.as_mut_ptr().cast(),
                         u64::from(rw),
                         &raw mut va_u2,
                         err,
-                    );
-                    if st3 != SiftStatus::Ok {
-                        let _ = close_ch(&mut ch, err);
-                        return st3;
-                    }
-                    valid[i] = va_u2 != 0;
-                    if let (Some(t), Some(rt)) = (tg.as_ref(), rtg.as_mut()) {
-                        rt[i] = t[rw as usize];
-                    }
+                    )
+                }) {
+                    let _ = close_ch(&mut ch);
+                    return Err(e);
                 }
-                crate::try_status!(close_ch(&mut ch, err));
-                let fres = hooks::sift_rs_f2b_cfg_null_filter_rows(
-                    d.r#type,
-                    sift_pg_store_is_table((*p).store),
-                    pr.want_null,
-                    r.excluded,
-                    opt_slice(valid.as_ptr(), r.n as usize),
-                    rtg.as_ref().map_or(ptr::null(), Vec::as_ptr),
-                    r.n,
-                    opt_slice_mut(ex, r.n as usize),
-                );
-                if fres < 0 {
-                    return access::sift_f2s_pg_error_pred_lf(
+                valid[i] = va_u2 != 0;
+                if let (Some(t), Some(rt)) = (tg.as_ref(), rtg.as_mut()) {
+                    rt[i] = t[rw as usize];
+                }
+            }
+            close_ch(&mut ch)?;
+            let fres = hooks::sift_rs_f2b_cfg_null_filter_rows(
+                d.r#type,
+                sift_pg_store_is_table((*p).store),
+                pr.want_null,
+                r.excluded,
+                opt_slice(valid.as_ptr(), r.n as usize),
+                rtg.as_ref().map_or(ptr::null(), Vec::as_ptr),
+                r.n,
+                opt_slice_mut(ex, r.n as usize),
+            );
+            if fres < 0 {
+                return sift_pg_base::guard::call_host(|err| {
+                    access::sift_f2s_pg_error_pred_lf(
                         ((c"value in column".as_ptr().cast() as *const c_void).cast_mut()).cast(),
                         ((d.name.cast() as *const c_void).cast_mut()).cast(),
                         err,
-                    );
-                }
-                r.excluded = ex;
-                *any_out = fres != 0;
-                let _ = tg.take();
-                return SiftStatus::Ok;
+                    )
+                });
             }
-            let ncols = store.ncols.max(1) as usize;
-            let mut vs = vec![<CColView as FromZeros>::new_zeroed(); ncols];
-            let ex = common::host_alloc_cur(r.n.max(1) as usize, false, err).cast::<u8>();
-            if ex.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            let vnrows = i32::from((*(*v).hdr).nrows);
-            let natts = p_list_len(pr.atts.cast());
-            for idx in 0..natts {
-                let att = crate::host::p_list_nth_int(pr.atts.cast(), idx);
-                let lf = *pr.leaves.add(att as usize);
-                let ln = sift_pg_col_value_lanes(cols.add(lf as usize));
-                for k in 0..ln {
-                    let mut ph = -1i32;
-                    crate::try_status!(crate::status_of(&mut *err, pred_lf(p, s, lf + k, &mut ph)));
-                    let dst = vs.as_mut_ptr().add((lf + k) as usize);
-                    let rn = r.n;
-                    crate::try_status!(host_try_copy(err, || {
+            r.excluded = ex;
+            *any_out = fres != 0;
+            let _ = tg.take();
+            return Ok(());
+        }
+        let ncols = store.ncols.max(1) as usize;
+        let mut vs = vec![<CColView as FromZeros>::new_zeroed(); ncols];
+        let ex = common::host_palloc(r.n.max(1) as usize, false)?.cast::<u8>();
+        let vnrows = i32::from((*(*v).hdr).nrows);
+        let natts = p_list_len(pr.atts.cast());
+        for idx in 0..natts {
+            let att = crate::host::p_list_nth_int(pr.atts.cast(), idx);
+            let lf = *pr.leaves.add(att as usize);
+            let ln = sift_pg_col_value_lanes(cols.add(lf as usize));
+            for k in 0..ln {
+                let mut ph = -1i32;
+                pred_lf(p, s, lf + k, &mut ph)?;
+                let dst = vs.as_mut_ptr().add((lf + k) as usize);
+                let rn = r.n;
+                sift_pg_base::guard::call_host(|err| {
+                    host_try_copy(err, || {
                         let cv = crate::host::sift_f2_decode_view(
                             cols.add((lf + k) as usize).cast(),
                             v,
@@ -612,33 +586,30 @@ pub(crate) unsafe fn sift_pg_pred_filter(
                             dst.cast::<u8>(),
                             size_of::<CColView>(),
                         );
-                    }));
-                }
+                    })
+                })?;
             }
-            for i in 0..r.n as usize {
-                let prev = !r.excluded.is_null() && *r.excluded.add(i) != 0;
-                let excl = if prev {
-                    true
-                } else {
-                    let rw = if at.is_null() {
-                        i as i32
-                    } else {
-                        i32::from(*at.add(i))
-                    };
-                    let mut mt = false;
-                    crate::try_status!(crate::status_of(
-                        &mut *err,
-                        pred_match(p, vs.as_ptr(), s, v, ptr::null(), rw, &mut mt)
-                    ));
-                    !mt
-                };
-                *ex.add(i) = u8::from(excl);
-            }
-            r.excluded = ex;
-            *any_out = true;
-            SiftStatus::Ok
         }
-    })
+        for i in 0..r.n as usize {
+            let prev = !r.excluded.is_null() && *r.excluded.add(i) != 0;
+            let excl = if prev {
+                true
+            } else {
+                let rw = if at.is_null() {
+                    i as i32
+                } else {
+                    i32::from(*at.add(i))
+                };
+                let mut mt = false;
+                pred_match(p, vs.as_ptr(), s, v, ptr::null(), rw, &mut mt)?;
+                !mt
+            };
+            *ex.add(i) = u8::from(excl);
+        }
+        r.excluded = ex;
+        *any_out = true;
+        Ok(())
+    }
 }
 /* ---- Tuplesort Orchestration ---- */
 #[inline]

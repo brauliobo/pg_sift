@@ -243,7 +243,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: *m
     unsafe {
         let m = &*m_ptr;
         let mut d: StringInfoDataC = sift_pg_base::zero::FromZeros::new_zeroed();
-        pg_global::call(|eb| crate::status_of(eb, sift_pg_stringinfo_init((&raw mut d).cast())));
+        pg_global::result(|| sift_pg_stringinfo_init((&raw mut d).cast()));
         let flags = m.hdr.flags
             & !(SIFT_SMETA_OFF64
                 | SIFT_SMETA_L0_OFF64

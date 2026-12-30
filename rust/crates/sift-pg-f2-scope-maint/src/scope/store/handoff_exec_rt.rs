@@ -141,14 +141,8 @@ unsafe fn lh_v3_find_part_cb(
     found_out: *mut bool,
     pidx_out: *mut u64,
     pdir_out: *mut CScopePartitionV3,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::status_of(
-            &mut *err,
-            sift_rs_f2a_v3_part_dir_find_at(old_v, part_id, pidx_out, pdir_out.cast(), found_out),
-        )
-    }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_rs_f2a_v3_part_dir_find_at(old_v, part_id, pidx_out, pdir_out.cast(), found_out) }
 }
 unsafe fn lh_v3_remap_cb(
     old_v: *const crate::cube::abi::SiftScopeMetaC,
@@ -161,14 +155,10 @@ unsafe fn lh_v3_remap_cb(
     read_bloom: u64,
     ok_out: *mut bool,
     out: *mut CSiftHandoffRemap,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::status_of(
-            &mut *err,
-            sift_pg_w4_v3_remap_run(
-                old_v, diff, log, aff, naff, naff_runs, runs, read_bloom, ok_out, out,
-            ),
+        sift_pg_w4_v3_remap_run(
+            old_v, diff, log, aff, naff, naff_runs, runs, read_bloom, ok_out, out,
         )
     }
 }
@@ -206,7 +196,7 @@ unsafe fn handoff_pool_open(
 ) -> CScopeWrite {
     unsafe {
         let mcxt = sift_host_current_mcxt();
-        pg_global::call(|eb| crate::status_of(eb, sift_rs_f2a_scpool_init(pool, mcxt, limit)));
+        pg_global::result(|| sift_rs_f2a_scpool_init(pool, mcxt, limit));
         if !pb.is_null() {
             sift_scpool_attach_budget(pool, pb.cast());
         }

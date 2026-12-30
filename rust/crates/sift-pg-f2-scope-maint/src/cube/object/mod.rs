@@ -41,7 +41,7 @@ use crate::f2::cube::native_v3::{sift_rs_f2a_v3_gidx_part, sift_rs_f2a_v3_meta_o
 use crate::f2::cube::ring_io::sift_rs_f2a_scope_topk_open_blocks;
 use crate::f2::cube::route::sift_rs_f2a_ent_route_check;
 use crate::f2::cube::wire::{WireCurC, wire_unzig};
-use crate::f2::cube::{palloc, pfree, set_err};
+use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{c_char, c_void};
 use core::mem::{align_of, size_of};
@@ -497,22 +497,22 @@ pub unsafe fn sift_rs_f2a_scope_meta_trim(
 pub unsafe fn sift_rs_f2a_scope_meta_close(
     m: *mut SiftScopeMetaC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let mr = &mut *m;
         if !mr.delta_overlay.is_null() {
-            let st = crate::status_of(err, sift_rs_f2a_scope_meta_close(mr.delta_overlay));
+            let res = sift_rs_f2a_scope_meta_close(mr.delta_overlay);
             mr.delta_overlay = ptr::null_mut();
-            crate::try_status!(st);
+            res?;
         }
-        let close_cb = |cb: *const c_void, arg: *mut c_void| -> SiftStatus {
+        let close_cb = |cb: *const c_void, arg: *mut c_void| -> Result<(), sift_host::SiftError> {
             if !cb.is_null() && !arg.is_null() {
-                crate::status_of(&mut *err, sift_f2a_call_void_cb(cb, arg))
+                sift_f2a_call_void_cb(cb, arg)
             } else {
-                SiftStatus::Ok
+                Ok(())
             }
         };
-        crate::try_status!(close_cb(mr.hot_unpin, mr.hot_pin));
-        crate::try_status!(close_cb(mr.chunk_close, mr.chunk_reader));
+        close_cb(mr.hot_unpin, mr.hot_pin)?;
+        close_cb(mr.chunk_close, mr.chunk_reader)?;
         if !mr.owner.is_null() {
             sift_f2a_mcxt_delete(mr.owner);
         } else {
@@ -540,6 +540,6 @@ pub unsafe fn sift_rs_f2a_scope_meta_close(
         mr.owner = ptr::null_mut();
         mr.topk_cx = ptr::null_mut();
         mr.topk.read = ptr::null();
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

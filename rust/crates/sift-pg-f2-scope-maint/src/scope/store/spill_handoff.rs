@@ -1,10 +1,8 @@
-use super::status_to_err;
-use crate::c::{sift_host_buffile_close, sift_host_buffile_read_exact, sift_host_buffile_write};
-use crate::f2::scope::common::SIFT_LZ4F_MAGIC;
+use crate::c::sift_host_buffile_close;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostBufFile, HostMemCtx, PgSharedFileSet, SiftErrBuf};
+use sift_abi::{HostBufFile, HostMemCtx, PgSharedFileSet};
 use sift_host::SiftError;
 // "SLZ4"
 #[repr(C)]
@@ -54,14 +52,6 @@ const _: () = {
     #[cfg(feature = "testing")]
     assert!(size_of::<CSiftHandoffReader>() == 1456);
 };
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-struct SiftLz4Footer {
-    magic: u32,
-    nblks: u32,
-    raw_len: u64,
-    dir_off: u64,
-}
 use super::pg_leaf::sift_pg_fs_create as sift_f2b_hook_fs_create;
 use super::pg_leaf::sift_pg_fs_open as sift_f2b_hook_fs_open;
 use super::pg_leaf::sift_pg_mcxt_allocated as sift_f2b_hook_mcxt_allocated;
@@ -77,15 +67,7 @@ pub(crate) unsafe fn sift_rs_f2b_lz4w_init(
     f: *mut HostBufFile,
     mcxt: *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { crate::status_of(&mut eb, sift_f2b_hook_spill_init(w, f, mcxt)) };
-    let _ = (
-        SIFT_LZ4F_MAGIC,
-        size_of::<SiftLz4Footer>(),
-        sift_host_buffile_read_exact,
-        sift_host_buffile_write,
-    );
-    status_to_err(st, &eb)
+    unsafe { sift_f2b_hook_spill_init(w, f, mcxt) }
 }
 pub(crate) use super::pg_leaf::sift_f2b_hook_spill_append as sift_rs_f2b_lz4w_write;
 pub(crate) use super::pg_leaf::sift_f2b_hook_spill_finish_lz4 as sift_rs_f2b_lz4w_finish;

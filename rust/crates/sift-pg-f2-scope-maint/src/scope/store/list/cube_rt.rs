@@ -1,4 +1,3 @@
-use crate::c::sift_host_check_interrupts;
 use crate::f2::consts::SIFT_SMETA_LIST_CUBE;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeOwnersC, SiftScopeRowsFullC};
 use crate::f2::cube::pairmap::{
@@ -261,7 +260,8 @@ unsafe fn slc_scan_grp(
                 sift_rs_slc_builder_invalidate(lcb, gi);
                 return Ok(());
             };
-            let Some(meta) = lk.read_granule_meta(p_ptr, s_ptr.cast(), v, nr, member_leaf, mem, mn)?
+            let Some(meta) =
+                lk.read_granule_meta(p_ptr, s_ptr.cast(), v, nr, member_leaf, mem, mn)?
             else {
                 sift_rs_slc_builder_invalidate(lcb, gi);
                 return Ok(());
@@ -378,7 +378,8 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
             return Ok(());
         }
         let mut groups = [CSiftScopeListCubeGroup::default(); SIFT_SLC_MAX_GROUPS];
-        let mut ng = sift_f2b_hook_list_cube_detect(scan.store, scan.cfg.cast(), groups.as_mut_ptr());
+        let mut ng =
+            sift_f2b_hook_list_cube_detect(scan.store, scan.cfg.cast(), groups.as_mut_ptr());
         if ng == 0 {
             return Ok(());
         }
@@ -464,7 +465,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                 if mp >= 0 && tp >= 0 {
                     let ncols = usize::from((*part_ptr).hdr.ncols);
                     for gi in (g - s.base)..(lim - s.base) {
-                        crate::call_host_ptr(|err| sift_host_check_interrupts(err))?;
+                        sift_pg_base::pg::error::check_interrupts()?;
                         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                         let gran_res = (|| -> Result<(), sift_host::SiftError> {
                             let mut want = vec![false; ncols.max(1)];
@@ -491,10 +492,20 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                             }
                             if let Some(ref lk) = lookup {
                                 if lk.fk_leaf >= 0 && lk.fk_leaf != cfg.member_leaf {
-                                    mark_want_leaf(p_ptr, s_ptr.cast(), lk.fk_leaf as u16, &mut want)?;
+                                    mark_want_leaf(
+                                        p_ptr,
+                                        s_ptr.cast(),
+                                        lk.fk_leaf as u16,
+                                        &mut want,
+                                    )?;
                                 }
                                 if lk.bypass_leaf >= 0 {
-                                    mark_want_leaf(p_ptr, s_ptr.cast(), lk.bypass_leaf as u16, &mut want)?;
+                                    mark_want_leaf(
+                                        p_ptr,
+                                        s_ptr.cast(),
+                                        lk.bypass_leaf as u16,
+                                        &mut want,
+                                    )?;
                                 }
                             }
                             let mut gv: CF2sGranView = sift_pg_base::zero::FromZeros::new_zeroed();
