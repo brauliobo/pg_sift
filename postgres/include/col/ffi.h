@@ -100,7 +100,6 @@ extern void sift_col_drain_writers(Oid relid, LOCKMODE mode);
 extern Oid sift_col_ric_origin(Relation index);
 extern Oid sift_col_swap_origin(Relation heap, Relation index, bool triggered);
 extern void sift_col_track_reconcile(Relation index);
-extern Datum sift_col_f1_track_old_rows(PG_FUNCTION_ARGS);
 extern void sift_col_track_made(Oid index);
 extern bool sift_col_track_made_before(Oid index, Snapshot snap);
 extern bool sift_col_track_rebaseline(Relation index, Relation heap);

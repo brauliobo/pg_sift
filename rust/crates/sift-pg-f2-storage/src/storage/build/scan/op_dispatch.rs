@@ -38,7 +38,8 @@ unsafe extern "C" {
         live: *mut u64,
         maybe: *mut u64,
         r: c_int,
-    );
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
     #[cfg(feature = "testing")]
     static mut sift_f2_scan_stats: [i64; 15];
 }

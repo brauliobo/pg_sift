@@ -35,11 +35,7 @@ use sift_pg_f2_scope::preagg::decl::SiftColDef;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 pub(crate) use sift_pg_f2_storage::storage::build::hooks::sift_f2d_granule_rows;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
-unsafe extern "C" {
-    pub(crate) fn sift_f2pg_two_solo_probe_cb(arg: *mut c_void, o: *const CSiftF2GranOffer);
-}
 sift_pg_base::pg_extern! {
-    pub(crate) fn sift_f2pg_two_shared_probe_cb(arg: *mut c_void, o: *const CSiftF2GranOffer);
     pub(crate) fn sift_f2pg_two_shared_try_whole_cb(arg: *mut c_void, o: *const CSiftF2GranOffer) -> bool;
     pub(crate) fn sift_f2pg_two_shared_try_gran_cb(arg: *mut c_void, o: *const CSiftF2GranOffer) -> bool;
     pub(crate) fn sift_f2pg_two_shared_flush_all_cb(arg: *mut c_void);

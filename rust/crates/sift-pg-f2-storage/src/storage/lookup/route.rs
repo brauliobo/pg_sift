@@ -660,5 +660,14 @@ unsafe fn sift_uncommitted_guard_track_part(
     part: *const SiftPartDesc,
     pid: u32,
 ) {
-    unsafe { crate::host::sift_uncommitted_guard_track_part(guard, part.cast(), pid) };
+    unsafe {
+        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |eb| {
+            crate::manifest::fsm::release_guard::sift_rs_uncommitted_guard_track_part(
+                guard.cast(),
+                part.cast(),
+                pid,
+                eb,
+            )
+        });
+    }
 }

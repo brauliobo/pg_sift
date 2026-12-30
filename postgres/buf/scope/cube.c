@@ -49,11 +49,11 @@ typedef struct F2aRemapSrc {
 #define sift_f2a_cow_touched_member_cb ((void (*)(const SiftScopePairMap *pm, int64 m, void *arg)) sift_vtbl_f2_scope_host_pg[46])
 #define sift_f2a_cow_add_key_cb ((void (*)(void *ctx, int64 member, int64 key)) sift_vtbl_f2_scope_host_pg[44])
 #define sift_f2a_cow_node_ent_cb ((void (*)(void *ctx, int64 member, int64 key)) sift_vtbl_f2_scope_host_pg[45])
-#define sift_rs_f2a_refresh_touched_member ((void (*)(const SiftScopePairMap *pm, int64 m, void *arg)) sift_vtbl_f2_scope_host_pg[137])
-#define sift_rs_f2a_refresh_touched_fallback ((bool (*)(const SiftScopePairMap *pm, bool has_mm, int64 lo_m, int64 hi_m, void *arg)) sift_vtbl_f2_scope_host_pg[136])
-#define sift_rs_f2a_remap_gidx ((uint32 (*)(const F2aRemapRun *runs, uint32 nruns, uint32 gidx, bool *ok)) sift_vtbl_f2_scope_host_pg[138])
-#define sift_rs_f2a_remap_mmask_step ((uint32 (*)(const F2aRemapRun *runs, uint32 nruns, uint32 abs_pos, uint32 rem, uint32 *old_first)) sift_vtbl_f2_scope_host_pg[139])
-#define sift_rs_f2a_scope_inspect ((SiftStatus (*)(void *fcinfo, bool section_sizes, SiftErrBuf *err)) sift_vtbl_f2_scope_host_pg[140])
+#define sift_rs_f2a_refresh_touched_member ((void (*)(const SiftScopePairMap *pm, int64 m, void *arg)) sift_vtbl_f2_scope_host_pg[136])
+#define sift_rs_f2a_refresh_touched_fallback ((bool (*)(const SiftScopePairMap *pm, bool has_mm, int64 lo_m, int64 hi_m, void *arg)) sift_vtbl_f2_scope_host_pg[135])
+#define sift_rs_f2a_remap_gidx ((uint32 (*)(const F2aRemapRun *runs, uint32 nruns, uint32 gidx, bool *ok)) sift_vtbl_f2_scope_host_pg[137])
+#define sift_rs_f2a_remap_mmask_step ((uint32 (*)(const F2aRemapRun *runs, uint32 nruns, uint32 abs_pos, uint32 rem, uint32 *old_first)) sift_vtbl_f2_scope_host_pg[138])
+#define sift_rs_f2a_scope_inspect ((SiftStatus (*)(void *fcinfo, bool section_sizes, SiftErrBuf *err)) sift_vtbl_f2_scope_host_pg[139])
 #ifdef SIFT_TESTING
 #define sift_rs_f2a_test_scope_summary ((SiftStatus (*)(const char *name, int64_t seed, char **out_ptr, uint32_t *out_len, SiftErrBuf *err)) sift_vtbl_f2_scope_host_pg_testing[1])
 extern void (*sift_scope_par_merge_stitch_hook) (uint32 shard_idx, const struct SiftEmitStreamStitch *info);

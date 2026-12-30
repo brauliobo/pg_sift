@@ -93,9 +93,6 @@ pub use crate::leaf::cd_disk::{
     cdd_read_page_try as sift_r3_cdd_read_page_try,
 };
 pub use sift_abi::ffi::CSiftExtent;
-unsafe extern "C" {
-    fn sift_col_delta_page_summary(page: *const c_char, seen: *mut CSiftColDeltaBatch);
-}
 use sift_pg_base::pg::externs::sift_pg_raise_status;
 #[inline]
 const fn cd_chain_mask(bloom: u64) -> u32 {
@@ -144,7 +141,11 @@ pub unsafe fn sift_cddir_entry_wanted(
 }
 pub unsafe fn sift_cddir_entry_of_page(blk: u32, page: *const c_char) -> CSiftColDeltaDirEntry {
     let mut seen = crate::cd::compact::CSiftColDeltaBatch::default();
-    unsafe { sift_col_delta_page_summary(page, &mut seen) };
+    unsafe {
+        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |eb| {
+            crate::host::sift_rs_col_delta_page_summary(page.cast(), &mut seen, eb)
+        });
+    }
     entry_of_batch(blk, &seen)
 }
 pub unsafe extern "C" fn sift_cddir_page_init(

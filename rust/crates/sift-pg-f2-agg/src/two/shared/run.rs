@@ -18,7 +18,7 @@ use crate::two::core::comp::{two_preagg_gran_set_new, two_preagg_gran_set_skip};
 use crate::two::core::pg::{
     sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current, sift_f2pg_two_mcxt_switch,
     sift_f2pg_two_misc_op, sift_f2pg_two_pfree, sift_f2pg_two_rel_has_emb_preagg,
-    sift_f2pg_two_rstat_inc, sift_f2pg_two_solo_probe_cb, two_preagg_try_granule,
+    sift_f2pg_two_rstat_inc, two_preagg_try_granule,
 };
 use crate::two::fill::derived::two_preagg_bind_granule;
 use crate::two::fold::par::two_preagg_batch_flush_rs;
@@ -157,7 +157,7 @@ pub(super) unsafe fn two_preagg_pull(
                 (*u).vet_heap.cast(),
                 (*u).host,
                 snap,
-                (sift_f2pg_two_solo_probe_cb as *const u8).cast(),
+                sift_rs_two_solo_probe_cb,
                 core::ptr::from_mut(ctx).cast(),
                 err,
             );

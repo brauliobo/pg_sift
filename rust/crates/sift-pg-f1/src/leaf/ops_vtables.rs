@@ -10,7 +10,6 @@ use core::ptr;
 unsafe extern "C" {
     fn f1_sql(fn_id: c_int, fcinfo: *mut c_void) -> u64;
     fn f1_scope_layout(rel: *mut c_void, ord: c_int, out: *mut c_void) -> bool;
-    fn sift_col_f1_track_old_rows(fcinfo: *mut c_void) -> u64;
 }
 
 unsafe extern "C" fn f1a2_scope_upper_paths(
@@ -250,7 +249,7 @@ pub static sift_col_f1_ops: F1ColFormatOpsC = F1ColFormatOpsC {
     ammarkpos: (crate::amscan::pg_scan_itup::sift_col_ammarkpos as *const u8).cast(),
     amrestrpos: (crate::amscan::pg_scan_itup::sift_col_amrestrpos as *const u8).cast(),
     flush_held: (crate::root::am::sift_col_f1_flush_held as *const u8).cast(),
-    track_trigger: (sift_col_f1_track_old_rows as *const u8).cast(),
+    track_trigger: (crate::track::rows::sift_col_f1_track_old_rows as *const u8).cast(),
     track_reconcile: (crate::track::orphan_worker::sift_col_f1_track_reconcile as *const u8).cast(),
     tracks_addresses: false,
     deletes_heard: ptr::null(),

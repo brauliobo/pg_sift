@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<212> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<211> = sift_pg_base::FnTable([
     crate::scope::exec::two_scope::exec_plan::sift_agg_two_scope_eligible as *const (),
     crate::scope::exec::two_scope::exec_plan::sift_agg_two_scope_level as *const (),
     crate::cube::api::sift_dayblock_pack_month as *const (),
@@ -136,7 +136,6 @@ pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<212> = sift_pg_base
     crate::preagg::pdl::preagg_spec::validate::sift_preagg_validate_sketches as *const (),
     crate::preagg::pdl::preagg_spec::validate::sift_preagg_validate_unnest as *const (),
     crate::scope::unnest::run::sift_rs_agg_unnest_run as *const (),
-    crate::scope::unnest::arms::sift_rs_agg_unnest_run_arms as *const (),
     crate::cube::refresh::dirty::sift_rs_f2a_refresh_touched_fallback as *const (),
     crate::cube::refresh::dirty::sift_rs_f2a_refresh_touched_member as *const (),
     crate::cube::inspect_sql::sift_rs_f2a_remap_gidx as *const (),

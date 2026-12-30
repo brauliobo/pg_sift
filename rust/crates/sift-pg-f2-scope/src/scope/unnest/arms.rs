@@ -318,7 +318,7 @@ unsafe extern "C" fn arms_try_granule_cb(
         all_done
     }
 }
-pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
+pub unsafe fn sift_rs_agg_unnest_run_arms(
     cohort: *mut sift_abi::handles::SiftAggFuseCohort,
     arms: *const sift_abi::handles::SiftAggScanArm,
     heap: *mut HostRel,
@@ -588,5 +588,19 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
             sift_f2_unnest_close(core::ptr::from_mut(ui).cast());
         }
         SiftStatus::Ok
+    }
+}
+pub unsafe extern "C" fn sift_agg_unnest_run_arms(
+    cohort: *mut sift_abi::handles::SiftAggFuseCohort,
+    arms: *const sift_abi::handles::SiftAggScanArm,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    snap: *mut sift_abi::HostSnap,
+    alone: *mut bool,
+) {
+    unsafe {
+        sift_pg_base::pg::frame::pg_rs_call(index, |eb| {
+            sift_rs_agg_unnest_run_arms(cohort, arms, heap, index, snap, alone, eb)
+        });
     }
 }

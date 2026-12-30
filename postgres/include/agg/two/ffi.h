@@ -138,6 +138,7 @@ extern PGDLLIMPORT const CustomScanMethods sift_agg_topn_plan_methods;
 extern void sift_agg_rows_explain(ExplainState *es, const SiftAggSpec *spec);
 extern uint32 sift_agg_rows_given_k(const List *count, ExprContext *ec);
 extern int64 sift_agg_offset_value(ExprState *offset, ExprContext *ec);
+extern SiftStatus sift_agg_offset_value_try(ExprState *offset, ExprContext *ec, int64 *out, SiftErrBuf *err);
 extern SiftAggRows *sift_agg_rows_new(MemoryContext cx, const SiftAggSpec *spec);
 extern void sift_agg_rows_update(SiftAggRows *r, const SiftBatchSel *bs, SiftVec *const *keyvec, const uint64 *tid);
 extern void sift_agg_rows_put(SiftAggRows *r, const Datum *values, const bool *isnull, uint64 tid);

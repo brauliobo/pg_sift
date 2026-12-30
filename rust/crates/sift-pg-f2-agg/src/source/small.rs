@@ -570,7 +570,11 @@ pub unsafe fn sift_r3_rs_preagg_probe_first_granule(
     heap: *mut HostRel,
     base: *mut c_void,
     snap: *mut sift_abi::HostSnap,
-    probe_fn: *const c_void,
+    probe_fn: unsafe extern "C" fn(
+        *mut c_void,
+        *const crate::preagg::elem_month::CSiftF2GranOffer,
+        *mut SiftErrBuf,
+    ) -> SiftStatus,
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) {

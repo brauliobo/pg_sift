@@ -42,9 +42,6 @@ use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::cube::scope::sift_scope_router_wants_part;
 unsafe extern "C" {
     fn two_preagg_spine_init(ctx: *mut sift_abi::handles::TwoPreaggCtx) -> bool;
-    fn two_preagg_spine_close(ctx: *mut sift_abi::handles::TwoPreaggCtx);
-    fn two_preagg_alloc_key_vec(ctx: *mut sift_abi::handles::TwoPreaggCtx, i: c_int, typid: u32);
-    fn two_preagg_const_keys(ctx: *mut sift_abi::handles::TwoPreaggCtx);
     #[cfg(feature = "testing")]
     static mut sift_preagg_read_stats: [u64; 32];
 }
@@ -545,7 +542,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
             }
         }
         if !two_preagg_spine_init(ctx.cast()) {
-            two_preagg_spine_close(ctx.cast());
+            let _ = crate::two::core::spine::sift_rs_two_preagg_spine_close(ctx.cast(), err);
             (*run).star = ptr::null_mut();
             let _ = scan::sift_pg_f2scan_f2_unnest_close(u.cast(), err);
             return false;
@@ -603,7 +600,15 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                     && kind != STWO_KEY_ELEM
                     && kind != STWO_KEY_RDIM_PAY)
             {
-                two_preagg_alloc_key_vec(ctx.cast(), i as c_int, ktypid);
+                let _ = crate::two::core::spine::sift_rs_two_preagg_alloc_key_vec(
+                    ctx.cast(),
+                    i as c_int,
+                    ktypid,
+                    err,
+                );
+                if crate::common::err_failed(err) {
+                    return false;
+                }
             } else if c < 0 {
                 let pay = -1 - c;
                 let dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim =
@@ -632,13 +637,24 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
             } else {
                 let ev = &raw mut (*state).ev[c as usize];
                 if agg_class_i32(ktypid) && (*ev).r#type == SVEC_I64 {
-                    two_preagg_alloc_key_vec(ctx.cast(), i as c_int, ktypid);
+                    let _ = crate::two::core::spine::sift_rs_two_preagg_alloc_key_vec(
+                        ctx.cast(),
+                        i as c_int,
+                        ktypid,
+                        err,
+                    );
+                    if crate::common::err_failed(err) {
+                        return false;
+                    }
                 } else {
                     (*state).keyvec[i] = ev;
                 }
             }
         }
-        two_preagg_const_keys(ctx.cast());
+        let _ = crate::two::core::spine_emit::sift_rs_two_preagg_const_keys(ctx.cast(), err);
+        if crate::common::err_failed(err) {
+            return false;
+        }
         let dv_data = f2_palloc_aligned(
             cur_cx,
             SIFT_VEC_LEN * 16 + SIFT_VEC_PAD,
@@ -765,7 +781,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_finish(ctx: *mut c_void, err: *mut SiftE
             ] {
                 sift_f2as_pg_mcxt_delete(cx, err);
             }
-            two_preagg_spine_close(ctx.cast());
+            let _ = crate::two::core::spine::sift_rs_two_preagg_spine_close(ctx.cast(), err);
             let run = (*state).u;
             (*run).star = ptr::null_mut();
             let u = run;

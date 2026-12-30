@@ -247,9 +247,9 @@ sift_f2s_is_table(const SiftF2Store *store)
 {
 	return store->host->host_kind == SIFT_F2_HOST_TABLE;
 }
-#define sift_scope_validate_dims ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[186])
-#define sift_scope_validate_measures ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[187])
-#define sift_scope_validate_ring_cols ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[188])
+#define sift_scope_validate_dims ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[185])
+#define sift_scope_validate_measures ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[186])
+#define sift_scope_validate_ring_cols ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[187])
 extern bool sift_f2s_cfg_options(Relation base, const SiftF2Store *store, int ord, const SiftScopeOptions *options, SiftF2ScopeCfg *cfg, bool missing_ok);
 extern void sift_f2s_storage_cfg(const SiftScopeStorage *storage, const SiftF2Store *store, int ord, SiftF2ScopeCfg *cfg);
 extern Bitmapset *sift_f2s_index_attrs(Relation base, const SiftF2Store *store, const SiftF2ScopeCfg *cfg);
@@ -751,14 +751,14 @@ typedef struct SiftTierReadReq
 	uint64		len;
 	void	   *dst;
 } SiftTierReadReq;
-#define sift_tier_cache_open_ext ((SiftTierCache *(*)(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, bool persistent, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[391])
-#define sift_tier_cache_close ((void (*)(SiftTierCache *c)) sift_vtbl_f2_storage_host_pg[390])
-#define sift_tier_cache_stats ((const SiftTierCacheStats *(*)(const SiftTierCache *c)) sift_vtbl_f2_storage_host_pg[395])
-#define sift_tier_cache_prime ((SiftTierStatus (*)(SiftTierCache *c, SiftTierBackend *be, const char *const *keys, const SiftTierPartRef *refs, int n, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[392])
+#define sift_tier_cache_open_ext ((SiftTierCache *(*)(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, bool persistent, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[389])
+#define sift_tier_cache_close ((void (*)(SiftTierCache *c)) sift_vtbl_f2_storage_host_pg[388])
+#define sift_tier_cache_stats ((const SiftTierCacheStats *(*)(const SiftTierCache *c)) sift_vtbl_f2_storage_host_pg[393])
+#define sift_tier_cache_prime ((SiftTierStatus (*)(SiftTierCache *c, SiftTierBackend *be, const char *const *keys, const SiftTierPartRef *refs, int n, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[390])
 typedef struct SiftTierReadStage SiftTierReadStage;
-#define sift_tier_cache_read_staged ((SiftTierStatus (*)(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref, uint64 off, uint64 len, void *dst, SiftTierReadStage *stage, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[394])
-#define sift_tier_cache_read_batch_staged ((SiftTierStatus (*)(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref, const SiftTierReadReq *reqs, int nreqs, SiftTierReadStage *stage, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[393])
-#define sift_tier_check_object ((SiftTierStatus (*)(SiftTierBackend *be, const char *key, const SiftTierPartRef *ref, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[396])
+#define sift_tier_cache_read_staged ((SiftTierStatus (*)(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref, uint64 off, uint64 len, void *dst, SiftTierReadStage *stage, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[392])
+#define sift_tier_cache_read_batch_staged ((SiftTierStatus (*)(SiftTierCache *c, SiftTierBackend *be, const char *key, const SiftTierPartRef *ref, const SiftTierReadReq *reqs, int nreqs, SiftTierReadStage *stage, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[391])
+#define sift_tier_check_object ((SiftTierStatus (*)(SiftTierBackend *be, const char *key, const SiftTierPartRef *ref, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[394])
 typedef struct SiftTierVia
 {
 	SiftTierBackend *be;
@@ -787,10 +787,10 @@ typedef struct SiftTierRemote
 	uint64		leaf_clock;
 	SiftTierPrefetch *pf;			/* active scan's async prefetch pipeline, or NULL */
 } SiftTierRemote;
-#define sift_tier_remote_open ((SiftTierStatus (*)(const SiftTierVia *via, const char *key, const SiftTierPartRef *ref, SiftTierRemote **out, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[412])
-#define sift_tier_remote_read ((SiftTierStatus (*)(const SiftTierVia *via, SiftTierRemote *r, uint64 off, uint64 len, void *dst, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[413])
+#define sift_tier_remote_open ((SiftTierStatus (*)(const SiftTierVia *via, const char *key, const SiftTierPartRef *ref, SiftTierRemote **out, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[410])
+#define sift_tier_remote_read ((SiftTierStatus (*)(const SiftTierVia *via, SiftTierRemote *r, uint64 off, uint64 len, void *dst, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[411])
 struct SiftByteRange;
-#define sift_tier_remote_read_ranges ((SiftTierStatus (*)(const SiftTierVia *via, SiftTierRemote *r, const struct SiftByteRange *reqs, int nreqs, char *dst, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[414])
+#define sift_tier_remote_read_ranges ((SiftTierStatus (*)(const SiftTierVia *via, SiftTierRemote *r, const struct SiftByteRange *reqs, int nreqs, char *dst, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[412])
 typedef struct SiftCurl SiftCurl;
 typedef struct SiftCurlReq
 {
@@ -816,7 +816,7 @@ typedef struct SiftCurlReq
 } SiftCurlReq;
 #define sift_curl_perform ((SiftTierStatus (*)(SiftCurl *c, SiftCurlReq *r, SiftTierErr *err)) sift_vtbl_f2_storage_host_pg[45])
 typedef struct SiftTierRawRange SiftTierRawRange;
-#define sift_tier_pf_open ((SiftTierPrefetch *(*)(const SiftTierVia *via, SiftTierRemote *r)) sift_vtbl_f2_storage_host_pg[405])
+#define sift_tier_pf_open ((SiftTierPrefetch *(*)(const SiftTierVia *via, SiftTierRemote *r)) sift_vtbl_f2_storage_host_pg[403])
 extern void sift_tier_pf_close(SiftTierPrefetch *pf);
 extern void sift_tier_pf_enqueue(SiftTierPrefetch *pf, const SiftTierRawRange *raw, int nraw);
 extern void sift_tier_pf_advance(SiftTierPrefetch *pf, uint64 cursor_off);
@@ -836,7 +836,7 @@ typedef struct SiftTtlPolicy
 	char	   *col;
 	int64		retention_us;
 } SiftTtlPolicy;
-#define sift_tier_policy_by_id ((void (*)(Relation rel, uint32 policy_id, SiftTierPolicy *out)) sift_vtbl_f2_storage_host_pg[406])
+#define sift_tier_policy_by_id ((void (*)(Relation rel, uint32 policy_id, SiftTierPolicy *out)) sift_vtbl_f2_storage_host_pg[404])
 typedef struct SiftTierPolicyRow
 {
 	Oid			relid;
@@ -844,15 +844,15 @@ typedef struct SiftTierPolicyRow
 	uint64		scope_id;
 } SiftTierPolicyRow;
 extern void sift_tier_define_gucs(void);
-#define sift_tier_backend ((SiftTierBackend *(*)(const SiftTierPolicy *p)) sift_vtbl_f2_storage_host_pg[388])
-#define sift_tier_cache ((SiftTierCache *(*)(const SiftTierPolicy *p)) sift_vtbl_f2_storage_host_pg[389])
-#define sift_tier_raise ((void (*)(SiftTierStatus st, const SiftTierErr *err, const char *what)) sift_vtbl_f2_storage_host_pg[408])
+#define sift_tier_backend ((SiftTierBackend *(*)(const SiftTierPolicy *p)) sift_vtbl_f2_storage_host_pg[386])
+#define sift_tier_cache ((SiftTierCache *(*)(const SiftTierPolicy *p)) sift_vtbl_f2_storage_host_pg[387])
+#define sift_tier_raise ((void (*)(SiftTierStatus st, const SiftTierErr *err, const char *what)) sift_vtbl_f2_storage_host_pg[406])
 extern void sift_tier_host_prime(Relation rel, const SiftPartDesc *const *parts, int n);
 extern SiftTierPrefetch *sift_tier_host_pf_open(Relation rel, SiftTierRemote *remote);
-#define sift_tier_refs ((const SiftTierPartRef *(*)(Relation rel, int *n)) sift_vtbl_f2_storage_host_pg[410])
-#define sift_tier_ref_find ((bool (*)(Relation rel, uint64 part_gen, SiftTierPartRef *out)) sift_vtbl_f2_storage_host_pg[409])
-#define sift_tier_refs_forget ((void (*)(const RelFileLocator *locator)) sift_vtbl_f2_storage_host_pg[411])
-#define sift_tier_cutoff ((int64 (*)(const SiftF2Store *store, int slot, TimestampTz now, int64 span_us)) sift_vtbl_f2_storage_host_pg[398])
+#define sift_tier_refs ((const SiftTierPartRef *(*)(Relation rel, int *n)) sift_vtbl_f2_storage_host_pg[408])
+#define sift_tier_ref_find ((bool (*)(Relation rel, uint64 part_gen, SiftTierPartRef *out)) sift_vtbl_f2_storage_host_pg[407])
+#define sift_tier_refs_forget ((void (*)(const RelFileLocator *locator)) sift_vtbl_f2_storage_host_pg[409])
+#define sift_tier_cutoff ((int64 (*)(const SiftF2Store *store, int slot, TimestampTz now, int64 span_us)) sift_vtbl_f2_storage_host_pg[396])
 extern void sift_tier_check_remote(Relation rel);
 #ifndef CURLINC_CURL_H
 typedef void CURL;
@@ -885,5 +885,5 @@ struct SiftTierCache
 	SiftTierCacheStats st;
 };
 extern void sift_tier_phase_visit(int which);
-#define sift_tier_quota_recalibrate ((void (*)(const SiftTierCache *c, uint64 bytes)) sift_vtbl_f2_storage_host_pg[407])
+#define sift_tier_quota_recalibrate ((void (*)(const SiftTierCache *c, uint64 bytes)) sift_vtbl_f2_storage_host_pg[405])
 #endif /* SIFT_COL_F2_TIER_FFI_H */

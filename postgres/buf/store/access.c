@@ -55,9 +55,9 @@ typedef struct ScopeCowDeadAcc {
 	bool		done;
 	uint64		dead_bytes, total_bytes;
 } ScopeCowDeadAcc;
-#define sift_rs_f2_preagg_bytes ((uint64 (*)(const SiftSecDirEntry *secs, int32 nsec)) sift_vtbl_f2_storage_host_pg[333])
-#define sift_rs_ios_next_block_cb ((BlockNumber (*)(void *ios, SiftIoBufMeta *meta)) sift_vtbl_f2_storage_host_pg[335])
-#define sift_rs_f2_codec_class ((uint32_t (*)(uint16_t enc)) sift_vtbl_f2_storage_host_pg[331])
+#define sift_rs_f2_preagg_bytes ((uint64 (*)(const SiftSecDirEntry *secs, int32 nsec)) sift_vtbl_f2_storage_host_pg[331])
+#define sift_rs_ios_next_block_cb ((BlockNumber (*)(void *ios, SiftIoBufMeta *meta)) sift_vtbl_f2_storage_host_pg[333])
+#define sift_rs_f2_codec_class ((uint32_t (*)(uint16_t enc)) sift_vtbl_f2_storage_host_pg[329])
 static BlockNumber ios_stream_cb(ReadStream *s pg_attribute_unused(), void *priv, void *pb) { return sift_rs_ios_next_block_cb(priv, pb); }
 static void walk_slab_dir_cb(void *ctx, BlockNumber blk, const char *pg) {
 	((SlabDirCbCtx *) ctx)->cb(((SlabDirCbCtx *) ctx)->ctx, SiftPageGetOpaque((Page) unconstify(char *, pg))->type == SIFT_PT_PEND_DEL ? SIFT_BLK_PEND : SIFT_BLK_SLAB, blk);

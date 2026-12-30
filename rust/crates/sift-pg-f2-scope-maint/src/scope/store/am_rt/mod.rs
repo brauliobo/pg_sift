@@ -755,3 +755,35 @@ pub(crate) unsafe fn sift_scope_am_pairs_changed_nowait(
         changed
     }
 }
+pub unsafe extern "C" fn sift_rs_scope_hash_options(
+    index: *mut sift_abi::HostRel,
+    spec: *mut sift_abi::ffi::CStringInfoData,
+) {
+    let cstr_or_null = |p: *const core::ffi::c_char| -> &str {
+        if p.is_null() {
+            "(null)"
+        } else {
+            unsafe { core::ffi::CStr::from_ptr(p).to_str().unwrap_or("") }
+        }
+    };
+    unsafe {
+        crate::pg_result(index.cast(), || {
+            let mut options = CScopeOptions::default();
+            sift_pg_w4_scope_am_options(index, &raw mut options)?;
+            let pairs = crate::scope::store::pg::sift_scope_am_pairs(index);
+            let s = format!(
+                " {} {} {} {} {}",
+                cstr_or_null(pairs),
+                cstr_or_null(options.dims),
+                cstr_or_null(options.measures),
+                options.topk,
+                cstr_or_null(options.ring_cols),
+            );
+            let cs = std::ffi::CString::new(s).unwrap_or_default();
+            crate::preagg::pdl::pg_access::sift_pdl_pg_append_string_info_string(
+                spec.cast(),
+                cs.as_ptr().cast_mut().cast(),
+            )
+        });
+    }
+}

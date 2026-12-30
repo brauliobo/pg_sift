@@ -227,7 +227,7 @@ pub(crate) unsafe fn sift_pg_mc_spans_release(sp_buf: *mut c_void) {
 pub(crate) unsafe fn sift_pg_cd_part_map_free(map: *mut c_void) {
     unsafe {
         if !map.is_null() {
-            sift_pg_base::pg::externs::sift_col_delta_part_map_free(map.cast());
+            crate::preagg::common::sift_col_delta_part_map_free(map.cast());
         }
     }
 }

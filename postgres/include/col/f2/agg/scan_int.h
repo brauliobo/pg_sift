@@ -568,17 +568,13 @@ typedef struct TwoPreaggCtx
 	TwoSpineState sp;
 } TwoPreaggCtx;
 extern SiftVec two_preagg_scratch_vec(SiftVecType type);
-extern void two_preagg_alloc_key_vec(TwoPreaggCtx *ctx, int i, Oid typid);
 extern bool two_preagg_spine_init(TwoPreaggCtx *ctx);
-extern void two_preagg_spine_close(TwoPreaggCtx *ctx);
 extern void two_preagg_batch_flush(void *arg);
 extern bool two_preagg_try_granule(void *arg, const SiftF2GranOffer *o);
-extern void two_preagg_const_keys(TwoPreaggCtx *ctx);
 typedef struct SiftDerivedListBindCtx SiftDerivedListBindCtx;
 extern SiftDerivedListPart *sift_derived_list_bind_part(SiftDerivedListBindCtx *lctx, const SiftF2GranOffer *o, Relation source, const SiftPart *part, const SiftPreaggStored *stored, const SiftDerivedRecord *record);
 #define sift_derived_list_gran_ok ((bool (*)(const SiftDerivedListPart *derived, const SiftPreaggPredBind *pbind, const SiftF2GranOffer *o)) sift_vtbl_f2_agg_host[19])
 extern bool sift_derived_list_granule_current(SiftDerivedListBindCtx *lctx, SiftDerivedListPart *lookup, const SiftF2GranOffer *o, const SiftDerivedRecord *record);
-extern void sift_derived_list_close_validations(List *validations);
 extern void two_preagg_open_stored(TwoPreaggCtx *ctx);
 extern void two_preagg_close_stored(TwoPreaggCtx *ctx);
 struct SiftAggMapPreagg;

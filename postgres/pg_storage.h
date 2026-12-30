@@ -218,7 +218,7 @@ typedef struct BlHrefCur {
 	HeapTupleData htup;
 } BlHrefCur;
 extern void sift_rs_f2_build_worker(dsm_segment *seg, shm_toc *toc);
-#define sift_rs_f2_validate_worker ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_f2_storage_host_pg[334])
+#define sift_rs_f2_validate_worker ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_f2_storage_host_pg[332])
 extern SiftStatus sift_r3_build_cb(void *arg, ItemPointer tid, Datum *values, bool *isnull, bool tupleIsAlive, SiftErrBuf *err);
 extern SiftStatus sift_r3_build_sample_row(void *sample, ItemPointer tid, Datum *values, bool *isnull, int range, SiftErrBuf *err);
 #define sift_r3_l0_hot_release_held_on_exit ((void (*)(void)) sift_vtbl_f2_storage_host_pg[310])
@@ -226,7 +226,7 @@ extern SiftStatus sift_r3_stage_xact_cb(int kind, SiftErrBuf *err);
 extern SiftStatus sift_r3_stage_subxact_cb(bool is_commit, SubTransactionId mySubid, SubTransactionId parentSubid, SiftErrBuf *err);
 extern void sift_r3_sf_layout_on_xact_end(void);
 extern void sift_r3_sf_layout_on_subxact(bool is_commit, SubTransactionId mySubid, SubTransactionId parentSubid);
-#define sift_rs_l0_apply_page ((void (*)(char *page, const void *rec, const char *batch)) sift_vtbl_f2_storage_host_pg[336])
+#define sift_rs_l0_apply_page ((void (*)(char *page, const void *rec, const char *batch)) sift_vtbl_f2_storage_host_pg[334])
 #define sift_f2_scope_fuse_par_leader ((void (*)(SiftF2ScopeFuse *fz, SharedFileSet *sfs, dsa_area *dsa, const SiftF2BuildRange *ranges, const SiftF2BuildRangeOut *range_out, int nranges, bool concurrent)) sift_vtbl_f2_scope_host_pg[34])
 extern void sift_f2_scope_fuse_par_worker(void *fuse_shm, SharedFileSet *sfs, dsa_area *dsa);
 #define sift_f2_scope_fuse_par_cleanup ((void (*)(void *fuse_shm, dsa_area *dsa)) sift_vtbl_f2_scope_host_pg[33])

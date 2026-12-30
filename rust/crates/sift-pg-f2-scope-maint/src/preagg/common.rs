@@ -119,11 +119,24 @@ unsafe extern "C" {
         a1: *const sift_abi::handles::SiftPartitionEntry,
         a2: *mut core::ffi::c_int,
     ) -> *mut core::ffi::c_void;
-    pub fn sift_uncommitted_guard_track_part(
-        a0: *mut sift_abi::HostBuildGuard,
-        a1: *const core::ffi::c_void,
-        a2: u32,
-    );
+}
+pub unsafe fn sift_uncommitted_guard_track_part(
+    a0: *mut sift_abi::HostBuildGuard,
+    a1: *const core::ffi::c_void,
+    a2: u32,
+) {
+    unsafe {
+        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |eb| {
+            crate::host::sift_rs_uncommitted_guard_track_part(a0.cast(), a1.cast(), a2, eb)
+        });
+    }
+}
+pub unsafe fn sift_col_delta_part_map_free(source: *mut sift_abi::handles::SiftColDeltaPartMap) {
+    unsafe {
+        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |eb| {
+            crate::host::sift_rs_col_delta_part_map_free(source.cast(), eb)
+        });
+    }
 }
 pub use crate::abi::externs::MemoryContextDelete;
 #[cfg(feature = "testing")]
@@ -135,7 +148,7 @@ pub use crate::host::{
 pub use crate::pg::externs::{
     MemoryContextMemAllocated, MemoryContextRegisterResetCallback, MemoryContextReset,
     UnlockRelationOid, UnregisterSnapshot, bms_is_member, bms_next_member, index_close,
-    sift_col_delta_part_map_free, sift_crc32c, sift_manifest_new_gen,
+    sift_crc32c, sift_manifest_new_gen,
 };
 #[inline]
 pub unsafe fn sift_part_granule_dir(

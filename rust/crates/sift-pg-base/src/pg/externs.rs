@@ -7,9 +7,7 @@ use crate::abi::pg_types::{
 };
 pub use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_write};
 use core::ffi::{c_char, c_int, c_long, c_void};
-use sift_abi::handles::{
-    BufferAccessStrategyData, GucExtra, LWLock, SiftColDeltaPartMap, SiftFfiFrame, SiftRsOwned,
-};
+use sift_abi::handles::{BufferAccessStrategyData, GucExtra, LWLock, SiftFfiFrame, SiftRsOwned};
 use sift_abi::{HostMemCtx, HostRel, HostSnap, PgBitmapset, PgDsaArea, SiftErrBuf, SiftStatus};
 unsafe extern "C" {
     pub fn clamp_row_est(nrows: f64) -> f64;
@@ -267,7 +265,6 @@ unsafe extern "C" {
     pub fn sift_cf2_rt_spin_init(lock: *mut u8);
     pub fn sift_cf2_rt_spin_acquire(lock: *mut u8);
     pub fn sift_cf2_rt_spin_release(lock: *mut u8);
-    pub fn sift_col_delta_part_map_free(source: *mut SiftColDeltaPartMap);
     pub fn sift_crc32c(data: *const u8, len: usize) -> u32;
     pub fn sift_f2_inval_hits(relhash: u32, hashvalue: u32) -> bool;
     pub fn sift_f2_invalidator_register(cb: unsafe extern "C" fn(u32));

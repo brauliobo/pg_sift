@@ -1,5 +1,5 @@
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<100> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<94> = sift_pg_base::FnTable([
     crate::scan::ord_cursor::ord_row_cmp as *const (),
     crate::preagg::core::cost_memo::sift_agg_derived_preagg_catalog_def as *const (),
     crate::map::dim::sift_agg_map_month_start_of_cell as *const (),
@@ -74,7 +74,6 @@ pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<100> = sift_pg_base::FnT
     crate::two::shared::run_multi::sift_rs_agg_unnest_two_level_multi as *const (),
     crate::map::cohort_kmap::sift_rs_cohort_worth_stored as *const (),
     crate::two::fill::derived::sift_rs_derived_list_bind_part as *const (),
-    crate::two::fill::derived::sift_rs_derived_list_close_validations as *const (),
     crate::two::fill::derived::sift_rs_derived_list_granule_current as *const (),
     crate::map::dim::jexpr::sift_rs_map_dim_open_rcol_expr as *const (),
     crate::map::cover::sift_rs_map_preagg_try_granule as *const (),
@@ -85,19 +84,14 @@ pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<100> = sift_pg_base::FnT
     crate::proj::sort_open::exec_node::sift_rs_projsort_next as *const (),
     crate::proj::sort_open::plan::sift_rs_projsort_pathlist as *const (),
     crate::proj::sort_open::plan::sift_rs_projsort_shape_ok as *const (),
-    crate::two::core::spine::sift_rs_two_preagg_alloc_key_vec as *const (),
     crate::two::fold::par_batch::sift_rs_two_preagg_batch_flush as *const (),
     crate::two::fill::derived::sift_rs_two_preagg_close_stored as *const (),
-    crate::two::core::spine_emit::sift_rs_two_preagg_const_keys as *const (),
     crate::two::fill::derived::sift_rs_two_preagg_open_stored as *const (),
-    crate::two::core::spine::sift_rs_two_preagg_spine_close as *const (),
     crate::two::core::spine::sift_rs_two_preagg_spine_init as *const (),
     crate::two::fold::try_gran_exec::sift_rs_two_preagg_try_granule as *const (),
     crate::two::shared::run_multi::sift_rs_two_shared_flush_all_cb as *const (),
-    crate::two::shared::run_multi::sift_rs_two_shared_probe_cb as *const (),
     crate::two::shared::run_multi::sift_rs_two_shared_try_gran_cb as *const (),
     crate::two::shared::run::sift_rs_two_shared_try_whole_cb as *const (),
-    crate::two::shared::run::sift_rs_two_solo_probe_cb as *const (),
     crate::map::cohort_kmap::sift_rs_two_whole_month_days as *const (),
     crate::two::core::comp::sift_two_payload_equal as *const (),
 ]);

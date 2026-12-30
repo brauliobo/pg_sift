@@ -25,9 +25,8 @@ use crate::two::core::pg::{
     sift_f2agg_mcxt_create, sift_f2pg_two_list_copy, sift_f2pg_two_list_lappend,
     sift_f2pg_two_mcxt_alloc, sift_f2pg_two_mcxt_current, sift_f2pg_two_mcxt_switch,
     sift_f2pg_two_misc_op, sift_f2pg_two_rel_has_emb_preagg, sift_f2pg_two_rstat_inc,
-    sift_f2pg_two_shared_flush_all_cb, sift_f2pg_two_shared_probe_cb,
-    sift_f2pg_two_shared_try_gran_cb, sift_f2pg_two_shared_try_whole_cb,
-    sift_f2pg_two_stored_open_shared,
+    sift_f2pg_two_shared_flush_all_cb, sift_f2pg_two_shared_try_gran_cb,
+    sift_f2pg_two_shared_try_whole_cb, sift_f2pg_two_stored_open_shared,
 };
 use crate::two::fold::par::two_preagg_batch_flush_rs;
 use crate::two::fold::try_gran::two_preagg_try_granule_rs;
@@ -551,7 +550,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                                 lead0.vet_heap.cast(),
                                 lead0.host,
                                 snap,
-                                (sift_f2pg_two_shared_probe_cb as *const u8).cast(),
+                                sift_rs_two_shared_probe_cb,
                                 (&raw mut pa).cast(),
                                 err,
                             );

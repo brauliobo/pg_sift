@@ -92,7 +92,6 @@ typedef struct R3HeapDead {
 	MemoryContext scx;
 } R3HeapDead;
 extern uint32_t sift_r3_f1_made_ring_slot(void);
-#define sift_rs_col_f1_track_old_rows ((SiftStatus (*)(const TrackTriggerEventC *ev, SiftErrBuf *eb)) sift_vtbl_f1_host_pg[58])
 #define sift_rs_b2_cb_void ((void (*)(uint32 id, void *a, void *b, void *c, uint64 u0, uint64 u1)) sift_vtbl_f1_host_pg[48])
 #define sift_rs_b2_cb_u64 ((uint64 (*)(uint32 id, void *a, const void *b, int64 i0, uint64 u0, void *c)) sift_vtbl_f1_host_pg[47])
 #define sift_rs_b2_ext_cb ((void (*)(void *a, const char *w, uint64 g, BlockNumber s, uint64 nb, bool p)) sift_vtbl_f1_host_pg[49])
@@ -804,11 +803,12 @@ Datum sift_test_col_drop_stats(PG_FUNCTION_ARGS) {
 	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(desc, v, nl)));
 }
 #endif
-Datum sift_col_f1_track_old_rows(PG_FUNCTION_ARGS) {
+void sift_col_f1_unpack_trigger(FunctionCallInfo fcinfo, TrackTriggerEventC *ev);
+void sift_col_f1_unpack_trigger(FunctionCallInfo fcinfo, TrackTriggerEventC *ev) {
 	TriggerData *td = CALLED_AS_TRIGGER(fcinfo) ? (TriggerData *) fcinfo->context : NULL;
-	TrackTriggerEventC ev = {0};
+	*ev = (TrackTriggerEventC){0};
 	if (td != NULL) {
-		ev = (TrackTriggerEventC){
+		*ev = (TrackTriggerEventC){
 			.called_as_trigger = true,
 			.fired_after = TRIGGER_FIRED_AFTER(td->tg_event),
 			.fired_for_row = TRIGGER_FIRED_FOR_ROW(td->tg_event),
@@ -825,11 +825,9 @@ Datum sift_col_f1_track_old_rows(PG_FUNCTION_ARGS) {
 			.tg_trigtuple = td->tg_trigtuple,
 			.tg_oldtable = td->tg_oldtable,
 			.tg_updatedcols = td->tg_updatedcols};
-		if (ev.fired_for_row && td->tg_trigtuple != NULL && ItemPointerIsValid(&td->tg_trigtuple->t_self)) {
-			ev.trig_blk = ItemPointerGetBlockNumber(&td->tg_trigtuple->t_self);
-			ev.trig_off = ItemPointerGetOffsetNumber(&td->tg_trigtuple->t_self);
+		if (ev->fired_for_row && td->tg_trigtuple != NULL && ItemPointerIsValid(&td->tg_trigtuple->t_self)) {
+			ev->trig_blk = ItemPointerGetBlockNumber(&td->tg_trigtuple->t_self);
+			ev->trig_off = ItemPointerGetOffsetNumber(&td->tg_trigtuple->t_self);
 		}
 	}
-	SIFT_RS_CALL(NULL, sift_rs_col_f1_track_old_rows(&ev, &_sift_eb));
-	return PointerGetDatum(NULL);
 }

@@ -187,7 +187,6 @@ typedef struct SiftColDeltaChain
 } SiftColDeltaChain;
 #define sift_col_delta_chain_read ((const char *(*)(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, SiftColDeltaChain *out)) sift_vtbl_f2_storage_host_pg[19])
 #define sift_col_delta_chain_extents ((SiftExtent *(*)(const SiftColDeltaChain *c, int *n)) sift_vtbl_table_host_pg[7])
-extern void sift_col_delta_page_summary(const char *page, SiftColDeltaBatch *seen);
 #define sift_col_delta_chain_free ((void (*)(SiftColDeltaChain *c)) sift_vtbl_f2_storage_host_pg[18])
 typedef struct SiftColDeltaOps
 {
@@ -236,7 +235,6 @@ extern SiftColDeltaPartMap *sift_col_delta_build_part_map(SiftColDeltaChain *cha
 extern SiftColDeltaPartMap *sift_col_delta_build_gran_map_at_cut(SiftColDeltaChain *chain, uint64 part_gen, uint32 ngranules, uint32 granule, uint64 max_cut, const SiftColDeltaOps *ops, const char **why);
 extern void sift_col_delta_part_map_free(SiftColDeltaPartMap *map);
 typedef struct SiftColDeltaCollector SiftColDeltaCollector;
-extern void sift_col_delta_part_map_unref(SiftColDeltaPartMap *map);
 extern const SiftColDeltaGranMap *sift_col_delta_gran_map(const SiftColDeltaPartMap *map, uint32 granule_id);
 #define SIFT_COL_DELTA_MAP_LAYERS	4
 typedef struct SiftColDeltaPatchIter
@@ -471,7 +469,7 @@ typedef struct SiftVisF2Guard
 	bool		moved;			/* the part is no longer current (or a delta tail it had may be newer than the vector the scan read): the map is not trusted for the rest of it */
 	bool		remapped;		/* a column delta moved rows of the part off its range of addresses (sift_vis_f2_desc): the map of that range says nothing of them */
 } SiftVisF2Guard;
-#define sift_vis_f2_begin ((void (*)(SiftVisF2Guard *g, Relation index, uint64 manifest_ver)) sift_vtbl_f2_storage_host_pg[428])
+#define sift_vis_f2_begin ((void (*)(SiftVisF2Guard *g, Relation index, uint64 manifest_ver)) sift_vtbl_f2_storage_host_pg[426])
 #define sift_vis_f2_manifest_now ((uint64 (*)(Relation index)) sift_vtbl_f2_storage_manifest[12])
 extern void sift_vis_f2_part(SiftVisF2Guard *g, const SiftPartitionEntry *e, const SiftPartDesc *d);
 #define sift_vis_f2_desc ((void (*)(SiftVisF2Guard *g, const SiftPartDesc *d)) sift_vtbl_f2_storage_manifest[11])

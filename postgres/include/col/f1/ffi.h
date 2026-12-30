@@ -393,7 +393,7 @@ elem_count(const SiftColValue *v)
 {
 	return v->isnull ? 0 : v->v.i;
 }
-#define wbuf_put_piece ((void (*)(Page page, const ItemPointerData *tid, uint16 flags, const char *payload, Size len, const WbufKey *key)) sift_vtbl_f1_host_pg[122])
+#define wbuf_put_piece ((void (*)(Page page, const ItemPointerData *tid, uint16 flags, const char *payload, Size len, const WbufKey *key)) sift_vtbl_f1_host_pg[121])
 typedef struct FlipCtx {
 	Relation index;
 	const SiftSegEntry *entry;

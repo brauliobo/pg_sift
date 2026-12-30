@@ -27,6 +27,7 @@ use crate::cd::scan::{
     sift_rs_col_delta_scan_release,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
+use crate::common::sift_col_delta_part_map_free;
 use crate::common::{
     INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR, SIFT_PARTENTRY_HAS_COL_DELTA, SNAPSHOT_ANY,
     SNAPSHOT_MVCC,
@@ -77,7 +78,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::{CSiftCell, CSiftPartDesc};
 use sift_pg_base::c::sift_host_alloc;
 use sift_pg_base::guard::call_host;
-use sift_pg_base::pg::externs::{sift_col_delta_part_map_free, sift_manifest_new_gen};
+use sift_pg_base::pg::externs::sift_manifest_new_gen;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 #[inline]

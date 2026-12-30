@@ -6,8 +6,8 @@ use crate::abi::pg_leaves::{
     TTSOpsVirtual, TupleDescInitEntry, TupleDescInitEntryCollation, c_try, check_interrupts,
     fast_clear, fast_phase, fast_relation, fast_scan, fast_store, fast_tuple, fmgr_info,
     get_equality_op_for_ordering_op, get_opcode, invariant_check, mcxt_switch, node_fields, p_u64,
-    pg_op, plan_op, pull_var_clause, pwt_pg_entry, sift_agg_offset_value, sift_tupdesc_finalize,
-    table_open, u64_p,
+    pg_op, plan_op, pull_var_clause, pwt_pg_entry, sift_agg_offset_value_try,
+    sift_tupdesc_finalize, table_open, u64_p,
 };
 use crate::abi::win_topn::{
     CSiftAggGpu, CSiftAggTopNDevice, CSiftAggTopNSource, CSiftAggTopNSpec, CSiftTopNWinBatch,
@@ -663,7 +663,9 @@ pub unsafe fn topn_run(st: &mut TopNState, estate: *mut PgExecutorState) -> Resu
             sift_store_order_ops((*spec).indexoid, false)
                 .cast::<crate::abi::win_topn::CSiftOrderOps>()
         };
-        st.skip = c_try(|| sift_agg_offset_value(st.offset.cast(), ec.cast()))?;
+        st.skip = sift_pg_base::guard::host_out(0i64, |out, eb| {
+            sift_agg_offset_value_try(st.offset.cast(), ec.cast(), out, eb)
+        })?;
         (*spec).skip = st.skip as u64;
         c_try(|| sift_agg_source_enter(source, (*spec).is_table, snap))?;
         st.cx = c_try(|| sift_mem_allocset_create(qcx, c"sift agg topn".as_ptr()))?.cast();

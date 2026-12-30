@@ -59,7 +59,6 @@ rs_unsafe fn sift_preagg_v2_cube_granule(
 rs_safe fn f2c_phase_visit(which: c_int);
 rs_safe fn format_24_ext_write_allowed() -> bool;
 c_unsafe fn sift_manifest_read_parts(a0: *mut sift_abi::HostRel, a1: *const sift_abi::handles::SiftPartitionEntry, a2: *mut core::ffi::c_int) -> *mut core::ffi::c_void;
-c_unsafe fn sift_uncommitted_guard_track_part(a0: *mut sift_abi::HostBuildGuard, a1: *const core::ffi::c_void, a2: u32);
 c_unsafe fn sift_preagg_cube_declared(
     decl: *const SiftPreaggDecl,
     cd: *const crate::f2::storage::preagg::types::SiftPreaggCubeDesc,

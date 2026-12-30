@@ -609,11 +609,26 @@ pub struct CSiftVacItem {
 sift_pg_base::from_zeros!(CSiftVacItem);
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
-    pub fn sift_col_delta_part_map_unref(map: *mut SiftColDeltaPartMap);
     pub fn sift_f2_pg_tranche(tr: c_int, name: *const c_char) -> c_int;
     pub fn sift_pg_xid_follows(a: u32, b: u32) -> bool;
     pub fn sift_r3_module_version() -> *const c_char;
     pub fn sift_tbl_f2_pg_log(elevel: c_int, msg: *const c_char);
+}
+#[cfg(feature = "host-pg")]
+pub unsafe fn sift_col_delta_part_map_free(map: *mut SiftColDeltaPartMap) {
+    unsafe {
+        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |eb| {
+            crate::host::sift_rs_col_delta_part_map_free(map, eb)
+        });
+    }
+}
+#[cfg(feature = "host-pg")]
+pub unsafe fn sift_col_delta_part_map_unref(map: *mut SiftColDeltaPartMap) {
+    unsafe {
+        sift_pg_base::pg::frame::pg_rs_call(core::ptr::null_mut(), |eb| {
+            crate::host::sift_rs_col_delta_part_map_unref(map, eb)
+        });
+    }
 }
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::externs::sift_crc32c;

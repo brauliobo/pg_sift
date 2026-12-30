@@ -35,6 +35,19 @@ use super::transaction_hooks::{
     sift_r3_rows_trigger_index, sift_r3_rows_trigger_protocol_err,
 };
 use crate::root::am::sift_col_ends_rows;
+unsafe extern "C" {
+    fn sift_col_f1_unpack_trigger(fcinfo: *mut core::ffi::c_void, ev: *mut TrackTriggerEventC);
+}
+pub unsafe extern "C" fn sift_col_f1_track_old_rows(fcinfo: *mut core::ffi::c_void) -> u64 {
+    unsafe {
+        let mut ev = TrackTriggerEventC::default();
+        sift_col_f1_unpack_trigger(fcinfo, &raw mut ev);
+        sift_pg_base::pg::frame::pg_rs_call(ptr::null_mut(), |eb| {
+            sift_rs_col_f1_track_old_rows(&raw const ev, eb)
+        });
+    }
+    0
+}
 pub unsafe extern "C" fn sift_rs_col_rows_memo_inval(is_indexrelid: bool, hashvalue: u32) {
     let m = unsafe { &mut *ROW_MEMO.0.get() };
     let slot = usize::from(is_indexrelid);
@@ -84,7 +97,7 @@ fn track_row_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
         body_res
     }
 }
-pub unsafe extern "C" fn sift_rs_col_f1_track_old_rows(
+pub unsafe fn sift_rs_col_f1_track_old_rows(
     ev: *const TrackTriggerEventC,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {

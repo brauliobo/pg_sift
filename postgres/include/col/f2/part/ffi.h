@@ -478,14 +478,14 @@ typedef enum SiftVisClass
 	SIFT_VIS_GRANULE_SETTLED,	/* the same, judged for one granule */
 	SIFT_VIS_PER_ROW			/* the inserters and deleters are asked one row at a time */
 } SiftVisClass;
-#define sift_vis_snap_xmin ((FullTransactionId (*)(Snapshot snap)) sift_vtbl_f2_storage_host_pg[432])
+#define sift_vis_snap_xmin ((FullTransactionId (*)(Snapshot snap)) sift_vtbl_f2_storage_host_pg[430])
 extern SiftVisClass sift_vis_part_class(const SiftPartDesc *d, bool has_pend_del, FullTransactionId snap_xmin);
 extern SiftVisClass sift_vis_granule_class(const SiftPartDesc *d, const SiftGranuleDesc *g, FullTransactionId dv_xid_max, bool pend_hit, FullTransactionId snap_xmin);
-#define sift_vis_part_inserts_settled ((bool (*)(const SiftPartDesc *d, FullTransactionId snap_xmin)) sift_vtbl_f2_storage_host_pg[431])
-#define sift_vis_inserted ((bool (*)(uint32 xmin, uint32 cmin, Snapshot snap)) sift_vtbl_f2_storage_host_pg[429])
-#define sift_vis_deleted ((bool (*)(TransactionId xmax, CommandId cmax, Snapshot snap)) sift_vtbl_f2_storage_host_pg[426])
-#define sift_vis_inserted_cached ((bool (*)(SiftXidCache *c, uint32 xmin, uint32 cmin)) sift_vtbl_f2_storage_host_pg[430])
-#define sift_vis_deleted_cached ((bool (*)(SiftXidCache *c, TransactionId xmax, CommandId cmax)) sift_vtbl_f2_storage_host_pg[427])
+#define sift_vis_part_inserts_settled ((bool (*)(const SiftPartDesc *d, FullTransactionId snap_xmin)) sift_vtbl_f2_storage_host_pg[429])
+#define sift_vis_inserted ((bool (*)(uint32 xmin, uint32 cmin, Snapshot snap)) sift_vtbl_f2_storage_host_pg[427])
+#define sift_vis_deleted ((bool (*)(TransactionId xmax, CommandId cmax, Snapshot snap)) sift_vtbl_f2_storage_host_pg[424])
+#define sift_vis_inserted_cached ((bool (*)(SiftXidCache *c, uint32 xmin, uint32 cmin)) sift_vtbl_f2_storage_host_pg[428])
+#define sift_vis_deleted_cached ((bool (*)(SiftXidCache *c, TransactionId xmax, CommandId cmax)) sift_vtbl_f2_storage_host_pg[425])
 extern bool sift_part_inserts_visible(Relation rel, const SiftPart *part, Snapshot snap);
 #define sift_part_try_seal ((bool (*)(Relation rel, uint32 part_id, SiftPartDesc *d, SiftXidHorizonCache *hc)) sift_vtbl_f2_storage_storage_root[28])
 #define SIFT_PART_IDX_MIN_PARTS	16

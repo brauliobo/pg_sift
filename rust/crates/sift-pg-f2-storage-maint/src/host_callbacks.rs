@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<435> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<433> = sift_pg_base::FnTable([
     crate::storage::build::scan::compile_preds as *const (),
     crate::storage::build::scan::load_rest as *const (),
     crate::manifest::rt::io_meta::sift_blk_pin as *const (),
@@ -328,9 +328,7 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<435> = sift_pg_ba
     crate::storage::col_delta::srv_stage::sift_rs_cd_remap_builds_take as *const (),
     crate::manifest::vm_xlog_rt::sift_rs_cf2_vm_desc as *const (),
     crate::manifest::vm_xlog_rt::sift_rs_cf2_vm_redo as *const (),
-    crate::manifest::col_delta::chain::sift_rs_col_delta_page_summary as *const (),
     crate::manifest::col_delta_overlay::iter::sift_rs_col_delta_part_map_free as *const (),
-    crate::manifest::col_delta_overlay::iter::sift_rs_col_delta_part_map_unref as *const (),
     crate::storage::compact::runner::vac::pg_leaves::sift_rs_drop_parts_before as *const (),
     crate::manifest::core_walk_meta::sift_rs_f2_codec_class as *const (),
     crate::manifest::core_io::sift_rs_f2_crc32c as *const (),

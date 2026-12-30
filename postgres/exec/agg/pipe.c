@@ -225,6 +225,9 @@ int64 sift_agg_offset_value(ExprState *offset, ExprContext *ec) {
 						errmsg("OFFSET must not be negative")));
 	return isn ? 0 : n;
 }
+SiftStatus sift_agg_offset_value_try(ExprState *offset, ExprContext *ec, int64 *out, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(*out = sift_agg_offset_value(offset, ec));
+}
 static void
 dsm_init_shared_words(SiftAggParDsmHdr *h)
 {

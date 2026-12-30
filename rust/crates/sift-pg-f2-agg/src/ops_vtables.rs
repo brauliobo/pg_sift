@@ -15,10 +15,6 @@ unsafe extern "C" {
     ) -> bool;
     fn pdl_preagg_reloptions(opts: u64, validate: bool) -> *mut c_void;
     fn scope_options(opts: u64, validate: bool) -> *mut c_void;
-    fn sift_scope_hash_options(
-        index: *mut sift_abi::HostRel,
-        spec: *mut sift_abi::handles::StringInfoData,
-    );
     fn st_proj_options(opts: u64, validate: bool) -> *mut c_void;
 }
 
@@ -159,7 +155,7 @@ pub static sift_scope_derived_ops: F2DerivedOpsC = F2DerivedOpsC {
         sift_pg_f2_scope::scope::store::am_rt::sift_rs_f2b_am_refresh_needed as *const _,
         sift_pg_f2_scope::scope::store::am_rt::summary_maintenance::sift_rs_f2b_am_build
             as *const _,
-        sift_scope_hash_options as *const _,
+        sift_pg_f2_scope::scope::store::am_rt::sift_rs_scope_hash_options as *const _,
         ptr::null(), // col_delta_bloom
         sift_pg_f2_scope::scope::store::storage_api::sift_scope_relocate_tail as *const _,
     ],
@@ -212,14 +208,6 @@ unsafe extern "C" {
         router: *const sift_abi::handles::SiftScopeRouter,
         stats: *mut sift_abi::handles::SiftAggScanStats,
         star: *mut sift_abi::handles::SiftAggStarRun,
-    );
-    fn sift_agg_unnest_run_arms(
-        cohort: *mut sift_abi::handles::SiftAggFuseCohort,
-        arms: *const sift_abi::handles::SiftAggScanArm,
-        heap: *mut sift_abi::HostRel,
-        index: *mut sift_abi::HostRel,
-        snap: *mut sift_abi::HostSnap,
-        alone: *mut bool,
     );
     fn sift_agg_unnest_two_level(
         outer_spec: *const sift_abi::handles::SiftAggSpec,
@@ -277,7 +265,7 @@ pub static sift_f2_jsonb_ops: F2JsonbOpsC = F2JsonbOpsC {
     tail_fns: [
         sift_pg_f2_storage::storage::store::jsonb::sift_f2_jsonb_path_declared as *const _,
         sift_agg_unnest_run as *const _,
-        sift_agg_unnest_run_arms as *const _,
+        sift_pg_f2_scope::scope::unnest::arms::sift_agg_unnest_run_arms as *const _,
         sift_agg_unnest_two_level as *const _,
         sift_agg_unnest_two_level_multi as *const _,
         crate::two::core::comp::two_preagg_lookup_distinct_ok as *const _,

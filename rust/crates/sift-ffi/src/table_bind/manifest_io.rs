@@ -102,6 +102,15 @@ pub(super) static TABLE: ManifestBHost = ManifestBHost {
     sift_rs_col_delta_page_cut: crate::f2::manifest::col_delta_overlay::sift_rs_col_delta_page_cut,
     sift_rs_col_delta_page_summary:
         crate::f2::manifest::col_delta::chain::sift_rs_col_delta_page_summary,
+    sift_rs_col_delta_part_map_free: |m, err| unsafe {
+        crate::f2::manifest::col_delta_overlay::iter::sift_rs_col_delta_part_map_free(m.cast(), err)
+    },
+    sift_rs_col_delta_part_map_unref: |map, err| unsafe {
+        crate::f2::manifest::col_delta_overlay::iter::sift_rs_col_delta_part_map_unref(
+            map.cast(),
+            err,
+        )
+    },
     sift_rs_col_delta_part_map_take:
         crate::f2::manifest::col_delta_overlay::map::sift_rs_col_delta_part_map_take,
     sift_rs_col_delta_stage_by_part:

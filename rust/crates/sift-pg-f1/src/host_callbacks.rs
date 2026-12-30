@@ -71,7 +71,7 @@ pub static sift_vtbl_f1_host: sift_pg_base::FnTable<55> = sift_pg_base::FnTable(
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_host_pg: sift_pg_base::FnTable<123> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_host_pg: sift_pg_base::FnTable<122> = sift_pg_base::FnTable([
     crate::keycols::pg_sample::keycols_col_stats as *const (),
     crate::leaf::reader_vtables::sift_b3_f1_close as *const (),
     crate::leaf::reader_vtables::sift_b3_f1_granules as *const (),
@@ -130,7 +130,6 @@ pub static sift_vtbl_f1_host_pg: sift_pg_base::FnTable<123> = sift_pg_base::FnTa
     crate::leaf::rollup_callbacks::sift_rs_b3_rollup_counters_sql as *const (),
     crate::leaf::rollup_callbacks::sift_rs_b3_rollup_queue_sql as *const (),
     crate::build::pg::par_build::sift_rs_col_build_worker as *const (),
-    crate::track::rows::sift_rs_col_f1_track_old_rows as *const (),
     crate::build::pg::par_build::sift_rs_col_merge_worker as *const (),
     crate::root::c_logic_exports::sift_rs_col_par_participants as *const (),
     crate::root::rollup_driver::sift_rs_col_rollup_refresh as *const (),

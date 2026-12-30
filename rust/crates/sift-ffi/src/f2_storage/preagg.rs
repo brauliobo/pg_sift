@@ -42,7 +42,6 @@ pub(super) const PREAGG_HOST: PreaggHost = PreaggHost {
     f2c_phase_visit: crate::f2::preagg::common::f2c_phase_visit,
     format_24_ext_write_allowed: crate::f2::preagg::common::format_24_ext_write_allowed,
     sift_manifest_read_parts: crate::f2::preagg::common::sift_manifest_read_parts,
-    sift_uncommitted_guard_track_part: crate::f2::preagg::common::sift_uncommitted_guard_track_part,
     sift_preagg_cube_declared: crate::f2::preagg::decl::sift_preagg_cube_declared,
     sift_preagg_decl_dim: crate::f2::preagg::decl::sift_preagg_decl_dim,
     sift_preagg_decl_distinct: crate::f2::preagg::decl::sift_preagg_decl_distinct,

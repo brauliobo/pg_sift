@@ -18,7 +18,7 @@ macro_rules! pg_try_fn {
     ($(#[$m:meta])* $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty => $body:expr) => {
         $(#[$m])*
         #[inline]
-        pub(super) fn $name($($arg: $ty),*) -> Result<$ret, SiftError> {
+        pub(crate) fn $name($($arg: $ty),*) -> Result<$ret, SiftError> {
             unsafe { sift_pg_base::pg::pg_try_call(|| $body) }
         }
     };

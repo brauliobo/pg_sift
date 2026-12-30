@@ -197,7 +197,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_rs_selftest_host_err ((SiftStatus (*)(HostRel *rel, uint32_t bad_blkno, SiftErrBuf *err)) sift_vtbl_sift_ffi_selftest[2])
 #define sift_rs_selftest_panic ((SiftStatus (*)(SiftErrBuf *err)) sift_vtbl_sift_ffi_selftest[3])
 #define sift_rs_selftest_roundtrip ((SiftStatus (*)(uint64_t x, uint64_t *out, SiftErrBuf *err)) sift_vtbl_sift_ffi_selftest[4])
-#define sift_scope_floor_get ((void (*)(const struct SiftMetaPageData *meta, int scope, SiftConnStamp *out)) sift_vtbl_f1_host_pg[100])
+#define sift_scope_floor_get ((void (*)(const struct SiftMetaPageData *meta, int scope, SiftConnStamp *out)) sift_vtbl_f1_host_pg[99])
 #define sift_scope_members ((int64 * (*)(Relation heap, Relation index, const char *key_name, SiftKeyMap *km, Snapshot snap, const int64 *keys, int nkeys, uint32 *n)) sift_vtbl_f1_leaf[8])
 #define sift_scope_specs ((SiftScopeSpecs * (*)(Relation index)) sift_vtbl_agg_plan_host_pg[415])
 #define sift_shm_mem_admit ((bool (*)(Size bytes)) sift_vtbl_runtime_crt_host[59])

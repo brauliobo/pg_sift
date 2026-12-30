@@ -28,9 +28,6 @@ use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_base::abi::consts::SAGG_J_RANGE_SMALL;
 use sift_pg_f2_storage::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_vec::{VEC_LEN, VEC_WORDS};
-unsafe extern "C" {
-    fn sift_derived_list_close_validations(validations: *mut sift_abi::PgList);
-}
 #[inline]
 unsafe fn sift_agg_key_generic(spec: *const CSiftAggSpec, key: *const CSiftAggCol) -> bool {
     unsafe { sift_pg_agg_plan::plan::node::datum::sift_agg_key_generic(spec, key) }
@@ -320,7 +317,10 @@ pub unsafe fn sift_rs_map_preagg_end(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
                     sift_pg_map_derived_list_release(&mut ce.derived);
                 }
                 if !mr.list_ext.is_null() {
-                    sift_derived_list_close_validations(mr.list_bind.validations.cast());
+                    let _ = crate::two::fill::derived::sift_rs_derived_list_close_validations(
+                        mr.list_bind.validations.cast(),
+                        err,
+                    );
                     sift_derived_list_close_mvcc_cache(mr.list_bind.mvcc_cache.cast());
                     (crate::host().sift_mem_end)(mr.validation_mem.as_mut_ptr().cast());
                 }

@@ -232,7 +232,7 @@ struct ScopeChunkReader
 	ScopeSubIdxWin idx_win[SIFT_SCOPE_IDX_WIN_SLOTS];
 	ScopeOptCache opt_cache[5];
 };
-#define sift_scope_cow_key ((void (*)(const struct ScopeCowDir *dir, uint64 off, uint64 len, ScopeHotSubKey *key)) sift_vtbl_f2_scope_host_pg[170])
+#define sift_scope_cow_key ((void (*)(const struct ScopeCowDir *dir, uint64 off, uint64 len, ScopeHotSubKey *key)) sift_vtbl_f2_scope_host_pg[169])
 #ifndef PGSHIM_H
 extern uint32 sift_scope_root_read(Relation rel, const SiftPart *part, const SiftSecDirEntry *sec, ScopeChunkExtent **out, uint32 *count);
 extern SiftPart *sift_scope_extent_open(Relation rel, const ScopeChunkExtent *ext);
@@ -342,7 +342,7 @@ typedef struct ScopeCowDir
 	ScopeCowSpan spans[FLEXIBLE_ARRAY_MEMBER];
 } ScopeCowDir;
 extern void sift_scope_cow_dead_bytes(Relation rel, const SiftPartDesc *root, uint64 *dead_bytes, uint64 *total_bytes);
-#define sift_scope_cow_size ((uint64 (*)(uint32 n)) sift_vtbl_f2_scope_host_pg[171])
+#define sift_scope_cow_size ((uint64 (*)(uint32 n)) sift_vtbl_f2_scope_host_pg[170])
 #define SIFT_SCOPE_SYNOPSIS_MAX_TOP_KEYS	64
 #define SIFT_SCOPE_SYNOPSIS_MAX_BASE_BINS	8
 typedef struct SiftScopePlanSynopsisHdr
@@ -608,7 +608,7 @@ typedef struct CProbeEnv
 	bool		is_mvcc;
 	bool		is_serializable;
 } CProbeEnv;
-#define sift_rs_f2b_probe_cache_inval ((void (*)(uint32 hash)) sift_vtbl_f2_scope_host_pg[148])
+#define sift_rs_f2b_probe_cache_inval ((void (*)(uint32 hash)) sift_vtbl_f2_scope_host_pg[147])
 #include "col/f2/preagg/v2.h"
 StaticAssertDecl(sizeof(SiftMeasMask) == 16, "SiftMeasMask Rust ABI parity");
 StaticAssertDecl(sizeof(SiftScopeShape) == 72, "SiftScopeShape Rust ABI parity");
@@ -639,7 +639,7 @@ typedef enum SiftSkipKind
 	SIFT_SKIP_TRIGRAM_SB = 5
 } SiftSkipKind;
 #define SIFT_SKIP_NKINDS		5
-#define sift_skip_decl_take ((uint8 (*)(const char **pp)) sift_vtbl_f2_storage_host_pg[358])
+#define sift_skip_decl_take ((uint8 (*)(const char **pp)) sift_vtbl_f2_storage_host_pg[356])
 #define SIFT_SKIP_FILTER_MIN_ROWS	2048
 #define SIFT_SKIP_MAX_OFF		PG_UINT32_MAX
 #define SIFT_SKIP_GRAN_PRESENT	0
@@ -666,7 +666,7 @@ typedef struct SiftSkipColDesc
 	uint32		data_off;
 } SiftSkipColDesc;
 StaticAssertDecl(sizeof(SiftSkipColDesc) == 16, "SiftSkipColDesc must be 16 bytes");
-#define sift_skip_build ((bool (*)(const SiftRows *rows, const int *gstart, int ng, const SiftDictEnc *const *dicts, const SiftColPromo *promos, const SiftAuxBudget *aux, SiftPartBuf *out)) sift_vtbl_f2_storage_host_pg[356])
+#define sift_skip_build ((bool (*)(const SiftRows *rows, const int *gstart, int ng, const SiftDictEnc *const *dicts, const SiftColPromo *promos, const SiftAuxBudget *aux, SiftPartBuf *out)) sift_vtbl_f2_storage_host_pg[354])
 extern bool sift_skip_join(Relation rel, SiftPart *const *src, int n, const SiftAuxBudget *aux, SiftPartBuf *out);
 typedef enum SiftSkipVerdict
 {
@@ -675,11 +675,11 @@ typedef enum SiftSkipVerdict
 	SIFT_SKIP_ALL_MATCH			/* every row of the granule passes it (it holds no null): the predicate is not tested */
 } SiftSkipVerdict;
 typedef struct SiftSkipReader SiftSkipReader;
-#define sift_skip_open ((SiftSkipReader *(*)(Relation rel, const SiftPart *part)) sift_vtbl_f2_storage_host_pg[359])
-#define sift_skip_check ((void (*)(Relation rel, const SiftPart *part)) sift_vtbl_f2_storage_host_pg[357])
+#define sift_skip_open ((SiftSkipReader *(*)(Relation rel, const SiftPart *part)) sift_vtbl_f2_storage_host_pg[357])
+#define sift_skip_check ((void (*)(Relation rel, const SiftPart *part)) sift_vtbl_f2_storage_host_pg[355])
 typedef struct SiftSkipQuery SiftSkipQuery;
 struct SiftPredSet;
 struct SiftDictPredCache;
-#define sift_skip_query ((SiftSkipQuery *(*)(const SiftSkipReader *r, const SiftColDef *def, const SiftColPred *p, const struct SiftDictPredCache *dict, struct SiftPredSet *ps)) sift_vtbl_f2_storage_host_pg[361])
-#define sift_skip_probe ((SiftSkipVerdict (*)(Relation rel, const SiftPart *part, SiftSkipReader *r, const SiftSkipQuery *q, uint32 g, bool no_nulls)) sift_vtbl_f2_storage_host_pg[360])
+#define sift_skip_query ((SiftSkipQuery *(*)(const SiftSkipReader *r, const SiftColDef *def, const SiftColPred *p, const struct SiftDictPredCache *dict, struct SiftPredSet *ps)) sift_vtbl_f2_storage_host_pg[359])
+#define sift_skip_probe ((SiftSkipVerdict (*)(Relation rel, const SiftPart *part, SiftSkipReader *r, const SiftSkipQuery *q, uint32 g, bool no_nulls)) sift_vtbl_f2_storage_host_pg[358])
 #endif /* SIFT_SKIP_INDEX_H */

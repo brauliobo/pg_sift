@@ -75,8 +75,8 @@ extern void sift_rs_f2b_bridge_subxact_cb(bool is_abort, uint32 my_subid, uint32
 extern void sift_rs_f2b_par_worker_entry(dsm_segment *seg, shm_toc *toc);
 extern void sift_rs_f2b_par_worker_exit_cb(void);
 extern void sift_rs_f2b_par_pool_detach_cb(void *pool);
-#define sift_rs_f2b_abs_find_cb ((bool (*)(Relation base, const SiftPartitionEntry *entry, void *arg)) sift_vtbl_f2_scope_host_pg[141])
-#define sift_rs_f2b_delta_overlap_cb ((bool (*)(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail, uint64 version, void *arg)) sift_vtbl_f2_scope_host_pg[143])
+#define sift_rs_f2b_abs_find_cb ((bool (*)(Relation base, const SiftPartitionEntry *entry, void *arg)) sift_vtbl_f2_scope_host_pg[140])
+#define sift_rs_f2b_delta_overlap_cb ((bool (*)(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail, uint64 version, void *arg)) sift_vtbl_f2_scope_host_pg[142])
 PG_FUNCTION_INFO_V1(sift_scope_handler);
 static const relopt_parse_elt scope_relopt_tab[] = {
 	SIFT_DERIVED_RELOPTS(ScopeReloptions, common),
@@ -128,11 +128,6 @@ void sift_scope_am_options(Relation index, SiftScopeOptions *options) {
 		.topk = opts->topk, .ring_cols = GET_STRING_RELOPTION(opts, ring_cols),
 		.predicate = RelationGetIndexPredicate(index), .spec = specs != NULL ? specs->s[0] : NULL
 	};
-}
-void sift_scope_hash_options(Relation index, StringInfo spec) {
-	SiftScopeOptions options;
-	sift_scope_am_options(index, &options);
-	appendStringInfo(spec, " %s %s %s %d %s", sift_scope_am_pairs(index), options.dims, options.measures, options.topk, options.ring_cols);
 }
 Datum sift_scope_handler(PG_FUNCTION_ARGS) { PG_RETURN_POINTER(sift_derived_routine(&sift_scope_derived_ops)); }
 void sift_scope_xs_count(SiftScopeExecStats *into, void (*read) (void *), void *arg) {

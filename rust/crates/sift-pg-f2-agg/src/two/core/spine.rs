@@ -53,7 +53,7 @@ fn agg_key_bin(spec: &CSiftAggSpec, key: c_int) -> Option<&CSiftAggBin> {
     }
     None
 }
-pub unsafe extern "C" fn sift_rs_two_preagg_alloc_key_vec(
+pub unsafe fn sift_rs_two_preagg_alloc_key_vec(
     ctx: *mut CTwoPreaggCtx,
     i: c_int,
     typid: u32,
@@ -645,7 +645,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
         finish_out(out, err, ok)
     }
 }
-pub unsafe extern "C" fn sift_rs_two_preagg_spine_close(
+pub unsafe fn sift_rs_two_preagg_spine_close(
     ctx: *mut CTwoPreaggCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

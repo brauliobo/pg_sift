@@ -353,7 +353,9 @@ pub(super) fn scan_sink_verdict(
     maybe: *mut u64,
     r: c_int,
 ) -> Result<(), SiftError> {
-    unsafe { pg_try(move || sift_f2_sink_verdict(s, verdict, live, maybe, r)) }
+    sift_pg_base::guard::call_host(|eb| unsafe {
+        sift_f2_sink_verdict(s, verdict, live, maybe, r, eb)
+    })
 }
 pub(super) fn scan_part_open_desc(
     rel: *mut sift_abi::HostRel,

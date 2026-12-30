@@ -5,9 +5,8 @@ use crate::consts::{
 use crate::leaf::pg_context::sift_f2as_pg_mcxt_delete;
 use crate::leaf::pg_req::{
     cbs_ext, expr, f2_cur_mcxt, f2_mcxt_create, f2_mcxt_switch, f2_palloc_in, scan,
-    sift_f2as_array_info, sift_f2as_attr_info, sift_f2as_consume, sift_f2as_detoast,
-    sift_f2as_index_cost, sift_f2as_invariant, sift_f2as_numeric_bounds, sift_f2as_proj_columns,
-    sift_f2as_snapshot,
+    sift_f2as_array_info, sift_f2as_attr_info, sift_f2as_detoast, sift_f2as_index_cost,
+    sift_f2as_invariant, sift_f2as_numeric_bounds, sift_f2as_proj_columns, sift_f2as_snapshot,
 };
 use crate::preagg::core::abi::CSiftAggProjHost;
 use crate::proj::ctx_key::CKeyScanMeta;
@@ -514,7 +513,11 @@ pub unsafe fn sift_r3_pg_preagg_probe_first_granule(
     heap: *mut HostRel,
     base: *mut u8,
     snap: *mut sift_abi::HostSnap,
-    probe_fn: *const c_void,
+    probe_fn: unsafe extern "C" fn(
+        *mut c_void,
+        *const crate::preagg::elem_month::CSiftF2GranOffer,
+        *mut SiftErrBuf,
+    ) -> SiftStatus,
     arg: *mut c_void,
     err: *mut SiftErrBuf,
 ) {
@@ -644,12 +647,7 @@ pub unsafe fn sift_r3_pg_preagg_probe_first_granule(
                 let _ = f2_mcxt_switch(old);
             }
             if !crate::common::err_failed(err) {
-                let mut fr = expr::F2AsConsume {
-                    callback: probe_fn.cast_mut().cast(),
-                    context: arg.cast(),
-                    row: (&raw mut offer).cast(),
-                };
-                let _ = sift_f2as_consume(&mut fr, err);
+                let _ = probe_fn(arg, &raw const offer, err);
             }
         } else {
             let _ = f2_mcxt_switch(old);

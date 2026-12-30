@@ -359,7 +359,7 @@ unsafe fn close_validations_rs(validations: *mut PgList, err: *mut SiftErrBuf) {
         }
     }
 }
-pub unsafe extern "C" fn sift_rs_derived_list_close_validations(
+pub unsafe fn sift_rs_derived_list_close_validations(
     validations: *mut PgList,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {

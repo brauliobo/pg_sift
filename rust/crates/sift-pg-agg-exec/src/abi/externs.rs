@@ -82,6 +82,11 @@ unsafe extern "C" {
         granules: *const u32,
     ) -> *mut CSiftAggParDsmHdr;
     pub fn sift_agg_par_dsm_reinit(hdr: *mut CSiftAggParDsmHdr, granules: *const u32);
-    pub fn sift_agg_offset_value(es: *mut c_void, ec: *mut c_void) -> i64;
+    pub fn sift_agg_offset_value_try(
+        es: *mut c_void,
+        ec: *mut c_void,
+        out: *mut i64,
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
 }
 pub use sift_pg_base::pg::server::sift_rs_own;

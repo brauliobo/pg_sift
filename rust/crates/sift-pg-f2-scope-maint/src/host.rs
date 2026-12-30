@@ -10,7 +10,7 @@ pub use sift_pg_f2_storage::manifest::col_delta::chain::sift_col_delta_chain_fre
 pub use sift_pg_f2_storage::manifest::col_delta_idx::patch_next;
 pub use sift_pg_f2_storage::manifest::col_delta_overlay::iter::{
     sift_col_delta_find_row, sift_col_delta_gran_map, sift_col_delta_patches_all,
-    sift_col_delta_patches_of,
+    sift_col_delta_patches_of, sift_rs_col_delta_part_map_free,
 };
 pub use sift_pg_f2_storage::manifest::col_delta_types::col_kind;
 pub use sift_pg_f2_storage::manifest::core_f2::sift_manifest_publish_unlock;
