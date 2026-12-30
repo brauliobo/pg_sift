@@ -433,15 +433,15 @@ static const size_t f1_pg_off[12] = {
 };
 const size_t *sift_f1_pg_off(void) { return f1_pg_off; }
 char *sift_tbl_compression_spec = "";
-#define sift_rs_f1_slot_release ((void (*)(TupleTableSlot *sl)) sift_vtbl_f1_host_pg[69])
-#define sift_rs_f1_slot_clear ((void (*)(TupleTableSlot *sl)) sift_vtbl_f1_host_pg[61])
-#define sift_rs_f1_slot_getsomeattrs ((void (*)(TupleTableSlot *sl, int natts)) sift_vtbl_f1_host_pg[63])
-#define sift_rs_f1_slot_getsysattr ((Datum (*)(TupleTableSlot *sl, int attnum, bool *isnull)) sift_vtbl_f1_host_pg[64])
-#define sift_rs_f1_slot_is_curr ((bool (*)(TupleTableSlot *sl)) sift_vtbl_f1_host_pg[66])
-#define sift_rs_f1_slot_mat ((void (*)(TupleTableSlot *sl)) sift_vtbl_f1_host_pg[67])
-#define sift_rs_f1_slot_cpy ((void (*)(TupleTableSlot *dst, TupleTableSlot *src)) sift_vtbl_f1_host_pg[62])
-#define sift_rs_f1_slot_htup ((HeapTuple (*)(TupleTableSlot *sl)) sift_vtbl_f1_host_pg[65])
-#define sift_rs_f1_slot_mtup ((MinimalTuple (*)(TupleTableSlot *sl, uint32 extra)) sift_vtbl_f1_host_pg[68])
+#define sift_rs_f1_slot_release ((void (*)(TupleTableSlot *sl)) sift_vtbl_f1_host_pg[68])
+#define sift_rs_f1_slot_clear ((void (*)(TupleTableSlot *sl)) sift_vtbl_f1_host_pg[60])
+#define sift_rs_f1_slot_getsomeattrs ((void (*)(TupleTableSlot *sl, int natts)) sift_vtbl_f1_host_pg[62])
+#define sift_rs_f1_slot_getsysattr ((Datum (*)(TupleTableSlot *sl, int attnum, bool *isnull)) sift_vtbl_f1_host_pg[63])
+#define sift_rs_f1_slot_is_curr ((bool (*)(TupleTableSlot *sl)) sift_vtbl_f1_host_pg[65])
+#define sift_rs_f1_slot_mat ((void (*)(TupleTableSlot *sl)) sift_vtbl_f1_host_pg[66])
+#define sift_rs_f1_slot_cpy ((void (*)(TupleTableSlot *dst, TupleTableSlot *src)) sift_vtbl_f1_host_pg[61])
+#define sift_rs_f1_slot_htup ((HeapTuple (*)(TupleTableSlot *sl)) sift_vtbl_f1_host_pg[64])
+#define sift_rs_f1_slot_mtup ((MinimalTuple (*)(TupleTableSlot *sl, uint32 extra)) sift_vtbl_f1_host_pg[67])
 extern void sift_rs_f1_tbl_ins(Relation r, TupleTableSlot *sl, CommandId c, SiftTamOptions o, BulkInsertState b);
 extern void sift_rs_f1_tbl_ins_spec(Relation r, TupleTableSlot *sl, CommandId c, SiftTamOptions o, BulkInsertState b, uint32 t);
 extern void sift_rs_f1_tbl_multi_ins(Relation r, TupleTableSlot **sl, int n, CommandId c, SiftTamOptions o, BulkInsertState b);
@@ -450,9 +450,9 @@ extern void sift_rs_f1_tbl_new_loc(Relation r, const RelFileLocator *n, char p, 
 extern void sift_rs_f1_tbl_trunc(Relation r);
 extern void sift_rs_f1_tbl_copy_data(Relation r, const RelFileLocator *n);
 extern void sift_rs_f1_tbl_est_size(Relation r, int32 *aw, BlockNumber *p, double *t, double *av);
-#define sift_rs_f1_index_fetch_begin ((IndexFetchTableData *(*)(Relation r)) sift_vtbl_f1_host_pg[57])
-#define sift_tbl_scan_analyze_next_tuple_rs ((bool (*)(TableScanDesc scan, double *lr, double *dr, TupleTableSlot *sl)) sift_vtbl_f1_host_pg[102])
-#define sift_tbl_relation_copy_for_cluster_rs ((void (*)(Relation o, Relation n, Relation oi, TransactionId ox, TransactionId *xc, MultiXactId *mc, double *nt, double *tv, double *trd)) sift_vtbl_f1_host_pg[101])
+#define sift_rs_f1_index_fetch_begin ((IndexFetchTableData *(*)(Relation r)) sift_vtbl_f1_host_pg[56])
+#define sift_tbl_scan_analyze_next_tuple_rs ((bool (*)(TableScanDesc scan, double *lr, double *dr, TupleTableSlot *sl)) sift_vtbl_f1_host_pg[101])
+#define sift_tbl_relation_copy_for_cluster_rs ((void (*)(Relation o, Relation n, Relation oi, TransactionId ox, TransactionId *xc, MultiXactId *mc, double *nt, double *tv, double *trd)) sift_vtbl_f1_host_pg[100])
 extern uint64 sift_f1_tbl_cache_oldest_cb(void *arg);
 extern bool sift_f1_tbl_cache_evict_cb(void *arg);
 extern const SiftCacheKind sift_f1_tbl_cache_kind;
@@ -494,12 +494,6 @@ static void f1_cluster_wrap(Relation o, Relation n, Relation oi, bool us pg_attr
 	sift_tbl_relation_copy_for_cluster_rs(o, n, oi, ox, xc, mc, nt, tv, trd);
 }
 void sift_tbl_f1_init(void) {
-#ifdef SIFT_TESTING
-	DefineCustomIntVariable("sift.table_max_segments", "Test only: the directory entries a sift_table may use.", NULL, &sift_tbl_max_segments, SIFT_DIR_POLICY_MAX, 8, SIFT_DIR_POLICY_MAX, PGC_USERSET, 0, NULL, NULL, NULL);
-	DefineCustomIntVariable("sift.table_vblock_floor", "Test only: the first virtual block a new write buffer of a sift_table may take.", NULL, &sift_tbl_vblock_floor, 0, 0, 1 << 30, PGC_USERSET, 0, NULL, NULL, NULL);
-	DefineCustomIntVariable("sift.table_init_gate", "Test only: the first write of a sift_table waits for the advisory lock of this number before it creates the tombstone segment (0 = no gate).", NULL, &sift_tbl_init_gate, 0, 0, INT_MAX, PGC_USERSET, 0, NULL, NULL, NULL);
-	DefineCustomIntVariable("sift.table_seal_gate", "Test only: the writer that closed a write buffer of a sift_table waits for the advisory lock of this number before it flags the pages sealed (0 = no gate).", NULL, &sift_tbl_seal_gate, 0, 0, INT_MAX, PGC_USERSET, 0, NULL, NULL, NULL);
-#endif
 	sift_tbl_slot_init();
 	sift_tbl_f1_cost_init();
 }
@@ -638,7 +632,7 @@ SiftStatus sift_table_pg_index_restrictions(Oid in_oid, bool in_bool, int *out_v
 	done:
 		(void)0;
 	); }
-#define sift_rs_col_stamps_sql ((SiftStatus (*)(FunctionCallInfo fcinfo, SiftErrBuf *eb)) sift_vtbl_f1_host_pg[49])
+#define sift_rs_col_stamps_sql ((SiftStatus (*)(FunctionCallInfo fcinfo, SiftErrBuf *eb)) sift_vtbl_f1_host_pg[48])
 SiftStatus sift_pg_f1_check_for_interrupts(void *ptr, int64 num, uint64 value, void *offs, uint64 *out_result, int64 *out_num, SiftErrBuf *err) {
 	CF_TRY(err, *out_num = num;
 	Relation	heap = ptr;

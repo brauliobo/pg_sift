@@ -67,7 +67,7 @@ typedef struct SiftColRel
 } SiftColRel;
 extern bool sift_col_row_key_on(Relation index);
 extern bool sift_col_track_ctid(Relation index);
-#define sift_col_track_on ((bool (*)(Relation index)) sift_vtbl_f1_host_pg[14])
+#define sift_col_track_on ((bool (*)(Relation index)) sift_vtbl_f1_host_pg[13])
 extern bool sift_col_row_key_notnull(Relation heap, AttrNumber att);
 extern Oid sift_col_primary_key(Relation heap, AttrNumber *pk);
 extern Oid sift_col_row_key_unique(Relation heap, AttrNumber att);
@@ -127,7 +127,7 @@ typedef void (*SiftChoiceFn) (void *ctx, const char *id, const char *value);
 extern void sift_col_option_error(const char *option, const char *value, const char *err) __attribute__((noreturn));
 extern const char *sift_col_final_name(Relation index);
 extern const char *sift_col_index_ref(Relation index);	/* quoted where it needs it, for a statement in a hint */
-#define sift_col_caps ((void (*)(Relation index, SiftChoiceFn add, void *ctx)) sift_vtbl_f1_host_pg[6])
+#define sift_col_caps ((void (*)(Relation index, SiftChoiceFn add, void *ctx)) sift_vtbl_f1_host_pg[5])
 extern bool sift_col_options_key_order_auto(Relation index);
 extern bool sift_attr_is_fk(Relation heap, AttrNumber attno);
 extern bool sift_attr_is_unique(Relation heap, AttrNumber attno);
@@ -212,7 +212,7 @@ extern void sift_col_interval_lanes(const Interval *iv, int64 *hi, int64 *lo, in
 extern Interval *sift_col_lanes_interval(int64 hi, int64 lo, int64 md);
 extern void sift_col_make_row(SiftColRel *r, ItemPointer tid, const Datum *values, const bool *isnull, SiftColRow *row, MemoryContext mcxt);
 extern bool sift_enable_col_scan;
-#define sift_col_scan_init ((void (*)(void)) sift_vtbl_f1_host_pg[9])
+#define sift_col_scan_init ((void (*)(void)) sift_vtbl_f1_host_pg[8])
 extern void sift_col_ioss_want(QueryDesc *queryDesc);
 extern void sift_col_stmt_start(QueryDesc *queryDesc);
 extern void sift_col_stmt_finish(QueryDesc *queryDesc);
@@ -513,7 +513,6 @@ extern void sift_col_alter_reconcile(Relation index);
 extern void sift_list_lookup_format1(Relation index);
 extern bytea *	am_col_amoptions(Datum reloptions, bool validate);
 #ifdef SIFT_TESTING
-extern void sift_col_test_gucs(void);
 #endif
 #include "access/rmgr.h"
 #include "access/htup.h"

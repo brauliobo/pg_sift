@@ -407,7 +407,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_explain_wanted ((bool (*)(ExplainState *es)) sift_vtbl_runtime_crt_host[37])
 #endif
 #define sift_f1_par_plan ((void (*)(Relation heap, Relation index, Snapshot snap, MemoryContext cx, SiftParPlan *out)) sift_vtbl_f1_leaf[3])
-#define sift_f1_reader_of ((const struct SiftF1ReaderOps * (*)(bool is_table)) sift_vtbl_f1_host_pg[23])
+#define sift_f1_reader_of ((const struct SiftF1ReaderOps * (*)(bool is_table)) sift_vtbl_f1_host_pg[22])
 #define sift_f1_rel_close ((void (*)(const SiftF1Rel *r)) sift_vtbl_f1_store[8])
 #define sift_f1_rel_open ((SiftF1Rel (*)(Oid relid, bool is_table)) sift_vtbl_f1_store[9])
 #define sift_f2_agg_fold_prepare ((bool (*)(AggScan *s, const ColView *views, const float4 *score, const uint64 *tid, uint64 part_gen, int off, int n)) sift_vtbl_f2_agg_scan_fill[0])

@@ -11,10 +11,8 @@ def splice(text, tag, block, errors, path):
 RUST_OPTION_MARKERS = (
     'COL_RELOPTS',
     'F2_OPTION_NAMES',
-    'DefineCustom',
-    'guc_bool(',
-    'guc_int(',
-    'guc_enum(',
+    'pg_settings!',
+    'ChoiceValue::new(',
     'relopt_bool(',
     'ON_CORRUPTION_OPTS',
 )

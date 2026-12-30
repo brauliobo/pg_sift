@@ -95,7 +95,6 @@ opaque_handle!(
     FsmCtx,
     FuncExpr,
     GatherPath,
-    GucExtra,
     GlobalVisState,
     GranuleFilter,
     HTAB,

@@ -55,7 +55,7 @@ typedef struct TombSyncBatchScope {
 	MemoryContext bcx;
 	SiftMemTracker mt;
 } TombSyncBatchScope;
-#define sift_rs_unit_allvisible_vm ((SiftStatus (*)(ColUnit *cu, const uint64 **out, SiftErrBuf *err)) sift_vtbl_f1_host_pg[85])
+#define sift_rs_unit_allvisible_vm ((SiftStatus (*)(ColUnit *cu, const uint64 **out, SiftErrBuf *err)) sift_vtbl_f1_host_pg[84])
 void		sift_r3_seg_note_corrupt_rel(const SiftColSegment *seg);
 static bool f1_unit_clean(ColUnit *cu) {
 	if (!cu->clean_ready) {

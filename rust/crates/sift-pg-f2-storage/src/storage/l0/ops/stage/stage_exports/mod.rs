@@ -6,9 +6,6 @@ pub use self::tail::{
     sift_r3_stage_holds_in, sift_r3_stage_rows_among, sift_r3_stage_stream_dead,
 };
 use super::*;
-pub unsafe fn sift_stage_define_gucs() {
-    unsafe { sift_r3_stg_define_gucs() };
-}
 pub unsafe extern "C" fn sift_stage_epoch() -> u64 {
     STAGE_EPOCH.load(Ordering::Relaxed)
 }

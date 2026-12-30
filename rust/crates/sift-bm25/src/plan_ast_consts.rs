@@ -46,6 +46,7 @@ pub const SIFT_PRIV_TIES: i64 = 10;
 pub const SIFT_PRIV_GROUP: i64 = 11;
 pub const SIFT_NPRIV: i64 = 12;
 pub const SIFT_PUSHDOWN_OFF: i32 = 0;
+pub const SIFT_PUSHDOWN_ON: i32 = 1;
 pub const SIFT_PUSHDOWN_FORCE: i32 = 2;
 pub const BTLESS_STRAT: i32 = 1;
 pub const BTLESSEQUAL_STRAT: i32 = 2;

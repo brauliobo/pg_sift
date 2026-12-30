@@ -725,52 +725,8 @@ TwoFold * sift_cohort_stream(TwoState *ts, List *arms, List *ids, TwoHash *hash,
 		ts->spec, ts->inputs, arms, ids, hash ? linitial(ts->dims) : NIL, NULL, ts->fold_cx, ts->hash_cx,
 		ts->gcx, ts->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor, hash, fold, cov, &ts->streamed);
 }
-static const struct config_enum_entry gpu_mode_options[] = {
-	{"off", SIFT_GPU_OFF, false}, {"auto", SIFT_GPU_AUTO, false}, {"on", SIFT_GPU_ON, false},
-	{"true", SIFT_GPU_ON, true},  {"false", SIFT_GPU_OFF, true},  {NULL, 0, false}};
 int sift_gpu_mode = SIFT_GPU_OFF, sift_gpu_min_rows = 1000000, sift_gpu_cache_mb = 256;
 char *sift_gpu_device = NULL;
-void sift_agg_define_gucs(void) {
-	DefineCustomBoolVariable(
-		"sift.enable_agg", "Enables aggregate pushdown into sift_col column indexes (Custom Scan (SiftAgg)).",
-		NULL, &sift_enable_agg, true, PGC_USERSET, 0, NULL, NULL, NULL);
-	DefineCustomBoolVariable("sift.agg_exact_float",
-							 "Adds float8 values in the order of the rows, in one process, instead of the "
-							 "order of the vector kernels, so that a sum repeats to the last bit.",
-							 NULL, &sift_agg_exact_float, false, PGC_USERSET, 0, NULL, NULL, NULL);
-#ifdef SIFT_TESTING
-	DefineCustomBoolVariable("sift.enable_dim_cache",
-							 "Caches journal-validated aggregate lookup dimensions across statements.", NULL,
-							 &sift_enable_dim_cache, true, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomBoolVariable("sift.agg_force",
-							 "A diagnostic: takes the aggregate scan wherever one is possible, whatever the "
-							 "plans cost (an arm that is refused for its shape stays refused).",
-							 "The scan is priced at a millionth of its cost (the paths with workers and "
-							 "without keep their order) and the inline plan of a shared CTE is kept when it "
-							 "has a scan, to time the plan the cost model refused.",
-							 &sift_agg_force, false, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-#endif
-}
-void sift_gpu_agg_init_gucs(void) {
-	DefineCustomEnumVariable(
-		"sift.gpu",
-		"Runs aggregates and top-N scans on a Vulkan device: off, auto (when it is cheaper) or on.",
-		"A build without Vulkan (make VULKAN=1) runs on the CPU.", &sift_gpu_mode, SIFT_GPU_OFF,
-		gpu_mode_options, PGC_SUSET, 0, NULL, NULL, NULL);
-	DefineCustomIntVariable(
-		"sift.gpu_min_rows",
-		"Rows below which sift.gpu = auto runs on the CPU without asking what the device would cost.", NULL,
-		&sift_gpu_min_rows, 1000000, 0, INT_MAX, PGC_SUSET, 0, NULL, NULL, NULL);
-	DefineCustomStringVariable("sift.gpu_device",
-							   "The Vulkan device sift.gpu uses: its index, a PCI bus and device (BB:DD), or "
-							   "a part of its name. Empty: the best one.",
-							   NULL, &sift_gpu_device, "", PGC_SUSET, 0, NULL, NULL, NULL);
-	DefineCustomIntVariable("sift.gpu_cache_mb",
-							"Device memory, in MB, for the decoded column chunks that stay on the Vulkan "
-							"device between queries (shared by the server).",
-							NULL, &sift_gpu_cache_mb, 256, 16, 1 << 20, PGC_SUSET, GUC_UNIT_MB, NULL, NULL,
-							NULL);
-}
 typedef struct KeyedDimShm {
 	dsa_handle area_handle;
 	int tranche;

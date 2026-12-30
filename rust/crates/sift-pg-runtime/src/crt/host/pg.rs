@@ -383,21 +383,21 @@ pg_ptr_queries! { mut;
     sift_crt_pg_effective() -> *mut i64;
 }
 
-unsafe extern "C" {
+unsafe extern "C-unwind" {
     pub(crate) fn sift_crt_pg_cache_check(
         value: *mut i32,
-        extra: *mut *mut sift_abi::handles::GucExtra,
-        source: i32,
+        extra: *mut *mut core::ffi::c_void,
+        source: sift_pg_base::sys::pg::GucSource,
     ) -> bool;
     pub(crate) fn sift_crt_pg_session_check(
         value: *mut *mut core::ffi::c_char,
-        extra: *mut *mut sift_abi::handles::GucExtra,
-        source: i32,
+        extra: *mut *mut core::ffi::c_void,
+        source: sift_pg_base::sys::pg::GucSource,
     ) -> bool;
     #[cfg(feature = "testing")]
     pub(crate) fn sift_crt_pg_limits_check(
         value: *mut *mut core::ffi::c_char,
-        extra: *mut *mut sift_abi::handles::GucExtra,
-        source: i32,
+        extra: *mut *mut core::ffi::c_void,
+        source: sift_pg_base::sys::pg::GucSource,
     ) -> bool;
 }

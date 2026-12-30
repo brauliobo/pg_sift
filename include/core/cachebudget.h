@@ -283,8 +283,8 @@ sift_budget_check(Size bytes, int budget_kb, const char *what, const char *setti
 						errhint("Raise %s%s%s.", setting, hint ? ", or " : "", hint ? hint : "")));
 }
 #ifdef SIFT_TESTING
-#define sift_mem_assert_within ((void (*)(SiftMemTracker *t)) sift_vtbl_runtime_host_pg_testing[8])
-#define sift_mem_assert_sample ((void (*)(SiftMemTracker *t)) sift_vtbl_runtime_host_pg_testing[7])
+#define sift_mem_assert_within ((void (*)(SiftMemTracker *t)) sift_vtbl_runtime_host_pg_testing[7])
+#define sift_mem_assert_sample ((void (*)(SiftMemTracker *t)) sift_vtbl_runtime_host_pg_testing[6])
 #define sift_mem_assert_sampled(t) \
 	do { if (((t)->sample_cnt++ & (t)->sample_mask) == 0) sift_mem_assert_sample(t); } while (0)
 #else

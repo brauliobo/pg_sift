@@ -78,9 +78,9 @@ typedef struct SiftPacerSnapshot
 extern PGDLLIMPORT BufferAccessStrategy sift_maint_ring;
 extern void sift_maint_ring_open(void);
 #ifdef SIFT_TESTING
-#define sift_pacer_test_state ((void (*)(uint64 *ewma_us, uint64 *base_us)) sift_vtbl_runtime_host_pg_testing[11])
-#define sift_pacer_test_note_foreground ((void (*)(int64 usecs)) sift_vtbl_runtime_host_pg_testing[9])
-#define sift_pacer_test_reset ((void (*)(void)) sift_vtbl_runtime_host_pg_testing[10])
+#define sift_pacer_test_state ((void (*)(uint64 *ewma_us, uint64 *base_us)) sift_vtbl_runtime_host_pg_testing[10])
+#define sift_pacer_test_note_foreground ((void (*)(int64 usecs)) sift_vtbl_runtime_host_pg_testing[8])
+#define sift_pacer_test_reset ((void (*)(void)) sift_vtbl_runtime_host_pg_testing[9])
 #endif
 #include "core/host.h"
 #include "access/transam.h"
@@ -490,12 +490,12 @@ extern Relation sift_try_open_index_under(Oid indexoid, LOCKMODE table_lock, LOC
 extern bool sift_maint_register_worker_oid(Oid indexoid, SiftWorkerKind kind, const char *subject);
 #define sift_worker_legacy_active ((int (*)(void)) sift_vtbl_runtime_crt[57])
 #ifdef SIFT_TESTING
-#define sift_worker_test_hold ((int (*)(int n)) sift_vtbl_runtime_host_pg_testing[21])
+#define sift_worker_test_hold ((int (*)(int n)) sift_vtbl_runtime_host_pg_testing[20])
 #endif
 extern bool sift_worker_paced(void);
 #define sift_worker_queue_tier ((void (*)(SiftPacerTier tier)) sift_vtbl_runtime_crt[60])
 #ifdef SIFT_TESTING
-#define sift_worker_queue_leave ((void (*)(void)) sift_vtbl_runtime_host_pg_testing[20])
+#define sift_worker_queue_leave ((void (*)(void)) sift_vtbl_runtime_host_pg_testing[19])
 #endif
 extern bool sift_worker_in_queue(void);
 extern void sift_worker_nap(long ms);
@@ -698,9 +698,9 @@ extern bool sift_shm_first(const char *name, const char *reason);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT char *sift_test_dsm_fail;
 extern char sift_dsm_test_build[SIFT_DSM_CODE_ID_BYTES];
-#define sift_dsm_test_magic ((uint32 (*)(uint32 magic)) sift_vtbl_runtime_host_pg_testing[4])
-#define sift_dsm_test_leak_user ((void (*)(void)) sift_vtbl_runtime_host_pg_testing[3])
-#define sift_dsm_test_register ((void (*)(const char *name, Size size, SiftDsmInit init)) sift_vtbl_runtime_host_pg_testing[5])
+#define sift_dsm_test_magic ((uint32 (*)(uint32 magic)) sift_vtbl_runtime_host_pg_testing[3])
+#define sift_dsm_test_leak_user ((void (*)(void)) sift_vtbl_runtime_host_pg_testing[2])
+#define sift_dsm_test_register ((void (*)(const char *name, Size size, SiftDsmInit init)) sift_vtbl_runtime_host_pg_testing[4])
 #define sift_dsm_entry ((bool (*)(int i, bool others_only, const char **name, const char **build, uint64 *size, dsm_handle *handle, uint32 *users)) sift_vtbl_runtime_csys[1])
 #define SIFT_DSM_DEFERRED_MAX	8
 typedef struct SiftDsmDeferred
@@ -822,7 +822,7 @@ StaticAssertDecl(sizeof(SiftShmTidLease) == PG_CACHE_LINE_SIZE, "a vblock lease 
 StaticAssertDecl(offsetof(SiftShmTidLease, lo) == 16, "lo of a vblock lease sits at byte 16");
 #define sift_shm_manifest_invalidate ((void (*)(const RelFileLocator *locator)) sift_vtbl_runtime_host_pg[106])
 #ifdef SIFT_TESTING
-#define sift_shm_manifest_test_postwal_fault ((void (*)(void)) sift_vtbl_runtime_host_pg_testing[15])
+#define sift_shm_manifest_test_postwal_fault ((void (*)(void)) sift_vtbl_runtime_host_pg_testing[14])
 #endif
 #define SIFT_LEASE_SLOTS			4096
 #define SIFT_LEASE_PAGES			32

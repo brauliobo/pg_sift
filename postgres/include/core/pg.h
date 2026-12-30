@@ -19,7 +19,7 @@ extern Size sift_shm_server_memory_used(void);
 extern bool sift_shm_mem_admit(Size bytes);
 extern void sift_shm_mem_release(Size bytes);
 #ifdef SIFT_TESTING
-#define sift_shm_backend_cache_reserved ((Size (*)(void)) sift_vtbl_runtime_host_pg_testing[14])
+#define sift_shm_backend_cache_reserved ((Size (*)(void)) sift_vtbl_runtime_host_pg_testing[13])
 #endif
 #ifdef SIFT_TEST_CHECK_H
 #include "utils/dsa.h"

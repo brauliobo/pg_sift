@@ -102,7 +102,7 @@ int64		sift_maint_wait_max_us = 0;
 bool		sift_test_cut_with_standby = false;
 extern char *sift_test_maint_crash;
 char	   *sift_test_maint_crash = "";
-#define sift_test_maint_snapshot_gate ((void (*)(SiftMaintKind kind)) sift_vtbl_runtime_host_pg_testing[18])
+#define sift_test_maint_snapshot_gate ((void (*)(SiftMaintKind kind)) sift_vtbl_runtime_host_pg_testing[17])
 #endif
 static ProcessUtility_hook_type prev_utility;
 static volatile sig_atomic_t worker_terminated;

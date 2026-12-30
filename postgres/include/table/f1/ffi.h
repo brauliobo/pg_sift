@@ -97,8 +97,8 @@ extern void sift_tbl_refresh(Relation rel, SiftTblRel *st);
 extern void sift_tbl_refresh_full(Relation rel, SiftTblRel *st);
 extern BlockNumber sift_tbl_wbuf_page(Relation rel, SiftTblSeg *seg, uint32 idx);
 extern bool sift_tbl_load_vblock_in(Relation rel, SiftTblSeg *segs, int nsegs, BlockNumber vblock, Page copy, uint64 *gen, bool *held);
-#define sift_tbl_chains ((const SiftTombLog *(*)(Relation rel)) sift_vtbl_f1_host_pg[94])
-#define sift_tbl_filter_page ((int (*)(IndexFetchTableData *fetch, Snapshot snapshot, BlockNumber vblock, uint64 *offmask)) sift_vtbl_f1_host_pg[95])
+#define sift_tbl_chains ((const SiftTombLog *(*)(Relation rel)) sift_vtbl_f1_host_pg[93])
+#define sift_tbl_filter_page ((int (*)(IndexFetchTableData *fetch, Snapshot snapshot, BlockNumber vblock, uint64 *offmask)) sift_vtbl_f1_host_pg[94])
 extern TableScanDesc sift_tbl_scan_begin(Relation rel, Snapshot snapshot, int nkeys, struct ScanKeyData *key,
 										 ParallelTableScanDesc pscan, uint32 flags);
 extern void sift_tbl_scan_end(TableScanDesc scan);
@@ -169,13 +169,13 @@ typedef struct SiftTblMaintain
 	BlockNumber blocks_before;
 	BlockNumber blocks_after;
 } SiftTblMaintain;
-#define sift_tbl_maintain ((void (*)(Relation rel, bool background, bool clear, SiftTblMaintain *r)) sift_vtbl_f1_host_pg[98])
+#define sift_tbl_maintain ((void (*)(Relation rel, bool background, bool clear, SiftTblMaintain *r)) sift_vtbl_f1_host_pg[97])
 extern void sift_tbl_f1_cost_init(void);
 extern bool sift_f1_tbl_owns(Oid relid);
 extern SiftF1Rel sift_f1_rel_open(Oid relid, bool is_table);
 extern void sift_f1_rel_close(const SiftF1Rel *r);
-#define sift_f1_tbl_layout ((SiftSrcLayout *(*)(Relation rel)) sift_vtbl_f1_host_pg[27])
-#define sift_f1_tbl_stats ((void (*)(Relation rel, SiftSrcStats *st)) sift_vtbl_f1_host_pg[28])
+#define sift_f1_tbl_layout ((SiftSrcLayout *(*)(Relation rel)) sift_vtbl_f1_host_pg[26])
+#define sift_f1_tbl_stats ((void (*)(Relation rel, SiftSrcStats *st)) sift_vtbl_f1_host_pg[27])
 typedef struct SiftTblScanSeg {
 	uint64 gen;
 	uint64 vbase;
@@ -308,11 +308,11 @@ extern SiftStatus sift_rs_col_hear_swap_xact(bool is_pre_commit, bool is_abort, 
 extern SiftStatus sift_rs_col_like_handed_pattern(const char *pat, int len, bool infix, char **out_pat, int *out_kind, SiftErrBuf *err);
 extern SiftStatus sift_rs_col_maint_sql(int which, void *fcinfo, Datum *out_d, SiftErrBuf *eb);
 extern SiftStatus sift_rs_col_offers_order(bool creating_ext, bool *out, SiftErrBuf *err);
-#define sift_rs_col_par_participants ((int (*)(double rows, int cols, bool point_dir, int maxp)) sift_vtbl_f1_host_pg[46])
+#define sift_rs_col_par_participants ((int (*)(double rows, int cols, bool point_dir, int maxp)) sift_vtbl_f1_host_pg[45])
 extern void sift_rs_col_plan_memo_reset(void *arg);
 extern void sift_rs_col_ric_clear(void);
-#define sift_rs_col_rollup_refresh ((SiftStatus (*)(Oid index_oid, int *out_n, SiftErrBuf *eb)) sift_vtbl_f1_host_pg[47])
-#define sift_rs_col_rows_memo_inval ((void (*)(bool is_indexrelid, uint32 hashvalue)) sift_vtbl_f1_host_pg[48])
+#define sift_rs_col_rollup_refresh ((SiftStatus (*)(Oid index_oid, int *out_n, SiftErrBuf *eb)) sift_vtbl_f1_host_pg[46])
+#define sift_rs_col_rows_memo_inval ((void (*)(bool is_indexrelid, uint32 hashvalue)) sift_vtbl_f1_host_pg[47])
 extern int sift_rs_col_sqlstate_for_tag(int tag);
 extern bool sift_rs_col_track_concurrent_valid(void);
 extern SiftStatus sift_rs_col_track_convert(int *out_n, SiftErrBuf *eb);
@@ -320,7 +320,7 @@ extern SiftStatus sift_rs_col_track_gone_xact(int event, SiftErrBuf *eb);
 extern bool sift_rs_col_track_is_xact_end(int ev);
 extern StrategyNumber sift_rs_col_translatecmptype(int cmptype);
 extern int sift_rs_col_translatestrategy(StrategyNumber strategy);
-#define sift_rs_cursor_ahead ((bool (*)(void *arg, uint64 *off, uint64 *len)) sift_vtbl_f1_host_pg[51])
+#define sift_rs_cursor_ahead ((bool (*)(void *arg, uint64 *off, uint64 *len)) sift_vtbl_f1_host_pg[50])
 extern void sift_rs_dead_evict_all(void);
 extern bool sift_rs_dead_evict_one(void);
 extern uint64 sift_rs_dead_oldest(void);
@@ -332,7 +332,7 @@ extern uint64 sift_rs_gkept_oldest(void);
 #define sift_rs_ioss_take_for_ps ((void *(*)(void *ps, void *(*get_ps)(const void *))) sift_vtbl_core_host_pg[7])
 extern bool sift_rs_ks_cache_evict(void);
 extern uint64 sift_rs_ks_cache_oldest(void);
-#define sift_rs_ks_dir_edit_apply ((void (*)(SiftSegEntry *segs, int *nsegs_io, uint64 *next_gen_io, const void *ed_ptr)) sift_vtbl_f1_host_pg[79])
+#define sift_rs_ks_dir_edit_apply ((void (*)(SiftSegEntry *segs, int *nsegs_io, uint64 *next_gen_io, const void *ed_ptr)) sift_vtbl_f1_host_pg[78])
 extern void sift_rs_ks_drop_subxact(int event, SubTransactionId sub, SubTransactionId parent);
 extern SiftStatus sift_rs_ks_drop_unused(SiftErrBuf *err);
 extern bool sift_rs_ks_is_store_rel(char relkind, Oid relam, Oid ks_am);

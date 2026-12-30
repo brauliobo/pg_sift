@@ -483,7 +483,6 @@ leaves! {
     result scan_mem_init_sub = sift_pg_f1_scan_mem_init_sub(mt: *mut HostMemTracker, name: *const c_char, cx: *mut HostMemCtx, budget: u64) -> ();
     result scan_mem_assert_within = sift_pg_f1_scan_mem_assert_within(mt: *mut HostMemTracker) -> ();
     result build_alloc = sift_pg_f1_build_alloc(value: f64, value2: f64) -> (out_ptr: *mut IndexBuildResult);
-    result define_custom_enum_variable = sift_pg_f1_define_custom_enum_variable() -> ();
     result scan_get_access_strategy = sift_pg_f1_scan_get_access_strategy(flag: bool, rel: *mut HostRel, flag2: bool, feed: *mut c_void, btrun_sz: u64) -> (out_ptr: *mut BufferAccessStrategyData, out_ptr2: *mut sift_abi::HostReadStream);
     result read_stream_next_buffer = sift_pg_f1_read_stream_next_buffer(st: *mut sift_abi::HostReadStream, flag: bool) -> (out_num: i32, out_flag2: bool, out_ptr: *mut c_void, out_value: u32);
     result read_stream_end = sift_pg_f1_read_stream_end(flag: bool, flag2: bool, rn: i32, st: *mut sift_abi::HostReadStream, strat: *mut BufferAccessStrategyData) -> ();

@@ -306,7 +306,7 @@ pub fn sift_memtrack_define_test_gucs() {
     reg_bool(48, "sift.test_mem_trace", c"Testing: keep up to 256 samples per tracker.", false);
     reg_bool(49, "sift.test_mem_check", c"Testing: enforce memory tracker budgets.", true);
 }
-pub extern "C" fn sift_col_btree_test_gucs() {
+pub fn sift_col_btree_test_gucs() {
     let ints: &[(u32, &str, i32, i32)] = &[
         (102, "sift.test_col_build_btree", 0, -1),
         (103, "sift.test_col_build_source_used", 0, 0),

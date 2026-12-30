@@ -2,13 +2,12 @@ use crate::settings::{
     SIFT_COL_AUTO_MERGE_BUFFER_PCT, SIFT_COL_AUTO_MERGE_FRAGMENTATION, SIFT_COL_AUTO_MERGE_WAL_PCT,
     SIFT_COL_UNIT_FLOOR, sift_col_format_minor,
 };
-use core::ffi::{CStr, c_char, c_double, c_int};
+use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicPtr, AtomicU64};
-use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
 use sift_pg_base::abi::consts::{GUC_NOT_IN_SAMPLE, GUC_UNIT_KB, PGC_SIGHUP, PGC_USERSET};
-use sift_pg_base::pg::{externs as pg_externs, pg_try_call};
+use sift_pg_base::pg::setting::{Bool, Int, Real, Setting, Text};
+use sift_pg_base::pg_settings;
 pub static SIFT_CSEG_DICT_BLOCKS: AtomicU64 = AtomicU64::new(0);
 #[unsafe(no_mangle)]
 pub static sift_test_col_workers: AtomicI32 = AtomicI32::new(0);
@@ -114,118 +113,15 @@ unsafe extern "C" {
     static mut sift_test_dsm_fail: *mut c_char;
     static mut sift_test_maint_crash: *mut c_char;
     static sift_test_col_open_stats: [c_char; 256];
-    fn DefineCustomRealVariable(
-        name: *const c_char,
-        short_desc: *const c_char,
-        long_desc: *const c_char,
-        value_addr: *mut c_double,
-        boot_value: c_double,
-        min_value: c_double,
-        max_value: c_double,
-        context: c_int,
-        flags: c_int,
-        check_hook: Option<unsafe extern "C" fn()>,
-        assign_hook: Option<unsafe extern "C" fn()>,
-        show_hook: Option<unsafe extern "C" fn()>,
-    );
 }
 static OPEN_STATS_UNUSED: AtomicPtr<c_char> = AtomicPtr::new(ptr::null_mut());
-unsafe extern "C" fn show_open_stats() -> *const c_char {
+unsafe extern "C-unwind" fn show_open_stats() -> *const c_char {
     (&raw const sift_test_col_open_stats).cast()
 }
-fn reg_bool(name: &CStr, desc: &'static CStr, var: *mut bool, boot: bool) -> Result<(), SiftError> {
-    unsafe {
-        pg_try_call(|| {
-            pg_externs::DefineCustomBoolVariable(
-                name.as_ptr(),
-                desc.as_ptr(),
-                ptr::null(),
-                var,
-                boot,
-                PGC_USERSET,
-                GUC_NOT_IN_SAMPLE,
-                None,
-                None,
-                None,
-            )
-        })
-    }
-}
-fn reg_int(
-    name: &CStr,
-    desc: &'static CStr,
-    var: *mut c_int,
-    bounds: (i64, i64, i64),
-    flags: (bool, bool),
-) -> Result<(), SiftError> {
-    let (boot, min, max) = bounds;
-    let (unit_kb, sighup) = flags;
-    unsafe {
-        pg_try_call(|| {
-            pg_externs::DefineCustomIntVariable(
-                name.as_ptr(),
-                desc.as_ptr(),
-                ptr::null(),
-                var,
-                boot as c_int,
-                min as c_int,
-                if max != 0 { max as c_int } else { c_int::MAX },
-                if sighup { PGC_SIGHUP } else { PGC_USERSET },
-                (if unit_kb { GUC_UNIT_KB } else { 0 }) | GUC_NOT_IN_SAMPLE,
-                None,
-                None,
-                None,
-            )
-        })
-    }
-}
-fn reg_real(
-    name: &CStr,
-    desc: &'static CStr,
-    var: *mut c_double,
-    boot: f64,
-    min: f64,
-    max: f64,
-) -> Result<(), SiftError> {
-    unsafe {
-        pg_try_call(|| {
-            DefineCustomRealVariable(
-                name.as_ptr(),
-                desc.as_ptr(),
-                ptr::null(),
-                var,
-                boot,
-                min,
-                max,
-                PGC_USERSET,
-                GUC_NOT_IN_SAMPLE,
-                None,
-                None,
-                None,
-            )
-        })
-    }
-}
-fn reg_str(name: &CStr, desc: &'static CStr, var: *mut *mut c_char, show_id: i64) -> Result<(), SiftError> {
-    unsafe {
-        pg_try_call(|| {
-            pg_externs::DefineCustomStringVariable(
-                name.as_ptr(),
-                desc.as_ptr(),
-                ptr::null(),
-                if show_id == 1 { OPEN_STATS_UNUSED.as_ptr() } else { var },
-                c"".as_ptr(),
-                PGC_USERSET,
-                GUC_NOT_IN_SAMPLE,
-                None,
-                None,
-                if show_id == 1 { Some(show_open_stats) } else { None },
-            )
-        })
-    }
-}
-fn register_bool_gucs() -> Result<(), SiftError> {
-    let bools: &[(&CStr, &CStr, *mut bool, bool)] = &[
+/// # Safety
+/// Call once from `_PG_init`.
+pub unsafe fn define_test_settings() {
+    let bools: &[(&'static CStr, &'static CStr, *mut bool, bool)] = &[
         (c"sift.test_legacy_part_tail", c"Testing: new Format 2 relations store tail pointers in the manifest instead of in PartTail pages.", &raw mut sift_test_legacy_part_tail, false),
         (c"sift.test_io_read_stream", c"Testing: off, the blocks of a part are read one ReadBuffer after another in the order a ReadStream would ask for them (the answers are the same).", &raw mut sift_test_io_read_stream, true),
         (c"sift.test_col_open_all", c"Testing: a scan opens every segment of the index, not only those of the partitions that may hold the keys its conditions confine it to (the answer is the same).", &raw mut sift_test_col_open_all, false),
@@ -260,14 +156,12 @@ fn register_bool_gucs() -> Result<(), SiftError> {
         (c"sift.test_scope_no_dsets", c"Testing: build scope summaries without SIFT_SMETA_DSETS (legacy summary without distinct sets).", &raw mut sift_test_scope_no_dsets, false),
         (c"sift.test_scope_no_checkpoint_diff", c"Testing: a scope refresh whose journals cannot name the pair changes does not compare the pair checkpoint of the summary with the live pairs, and rebuilds the summary.", &raw mut sift_test_scope_no_checkpoint_diff, false),
     ];
-    for &(name, desc, var, boot) in bools {
-        reg_bool(name, desc, var, boot)?;
+    for &(name, text, variable, boot) in bools {
+        // SAFETY: called from `_PG_init`; the variables are process globals that only PostgreSQL writes.
+        unsafe { Setting::<Bool>::new(name, text, variable, boot, ()).flags(GUC_NOT_IN_SAMPLE).define() };
     }
-    Ok(())
-}
-fn register_int_gucs() -> Result<(), SiftError> {
-    const IMAX: i64 = i32::MAX as i64;
-    let ints: &[(&CStr, &CStr, *mut c_int, i64, i64, i64, bool, bool)] = &[
+    const IMAX: c_int = c_int::MAX;
+    let ints: &[(&'static CStr, &'static CStr, *mut c_int, c_int, c_int, c_int, bool, bool)] = &[
         (c"sift.test_col_rollup_panic", c"Testing: the rollup refresh worker PANICs after it wrote the new segment, before it replaces the old one (1 = yes). Set it in postgresql.conf: the worker reads no session setting.", &raw mut sift_test_col_rollup_panic, 0, 0, 1, false, true),
         (c"sift.test_col_merge_error", c"Testing: a column merge (promotion excepted) fails after it wrote the new segment, before it replaces the old ones: 1 = with an error, 2 = as a worker that the operator shut down.", sift_test_col_merge_error.as_ptr(), 0, 0, 2, false, false),
         (c"sift.test_col_gorder_rows", c"Testing: 1024 writes the global order with the chunks of column format minor 21 (1,024 entries), 0 the current ones (512).", &raw mut sift_test_col_gorder_rows, 0, 0, 1024, false, false),
@@ -329,60 +223,23 @@ fn register_int_gucs() -> Result<(), SiftError> {
         (c"sift.test_check_heap_passes", c"Testing: passes over the heap the heap checks of sift.check of this session made (set 0 before).", &raw mut sift_test_check_heap_passes, 0, 0, 0, false, false),
         (c"sift.test_check_rechecks", c"Testing: heap addresses above the kept set that the heap checks of sift.check of this session found in the index by address (set 0 before).", &raw mut sift_test_check_rechecks, 0, 0, 0, false, false),
     ];
-    for &(name, desc, var, boot, min, max, ukb, sighup) in ints {
-        reg_int(name, desc, var, (boot, min, max), (ukb, sighup))?;
+    for &(name, text, variable, boot, min, max, kilobytes, reload) in ints {
+        let max = if max == 0 { c_int::MAX } else { max };
+        let unit = if kilobytes { GUC_UNIT_KB } else { 0 };
+        let context = if reload { PGC_SIGHUP } else { PGC_USERSET };
+        let setting = Setting::<Int>::new(name, text, variable, boot, (min, max));
+        // SAFETY: as above.
+        unsafe { setting.context(context).flags(unit | GUC_NOT_IN_SAMPLE).define() };
     }
-    Ok(())
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rs_col_test_gucs(err: *mut SiftErrBuf) -> SiftStatus {
+    // SAFETY: as above.
     unsafe {
-        crate::guard::run_ffi(err, || {
-            register_bool_gucs()?;
-            register_int_gucs()?;
-            reg_real(
-                c"sift.test_col_merge_frag",
-                c"Testing: units listed per superblock from which a sift_col index is fragmented.",
-                SIFT_COL_AUTO_MERGE_FRAGMENTATION.as_ptr().cast(),
-                2.0,
-                1.0,
-                1000.0,
-            )?;
-            reg_real(
-                c"sift.test_col_merge_wal_pct",
-                c"Testing: percent of max_wal_size one pass of the merge of the overlays may write (0 = no share).",
-                SIFT_COL_AUTO_MERGE_WAL_PCT.as_ptr().cast(),
-                5.0,
-                0.0,
-                100.0,
-            )?;
-            reg_real(
-                c"sift.test_col_merge_buf_pct",
-                c"Testing: percent of its rows the write buffer holds above which it is due.",
-                SIFT_COL_AUTO_MERGE_BUFFER_PCT.as_ptr().cast(),
-                1.0,
-                0.0,
-                100.0,
-            )?;
-            reg_str(
-            c"sift.test_dsm_fail",
-            c"Testing: the shared tables whose name has one of these parts (comma separated; bgworker: before a part: background workers only) cannot be made, as when /dev/shm is full.",
-            &raw mut sift_test_dsm_fail,
-            0,
-        )?;
-            reg_str(
-            c"sift.test_maint_crash",
-            c"Testing: index relation name whose background maintenance step calls abort() to simulate a server crash.",
-            &raw mut sift_test_maint_crash,
-            0,
-        )?;
-            reg_str(
-                c"sift.test_col_open_stats",
-                c"Testing: what the last sift_col build by open units did.",
-                ptr::null_mut(),
-                1,
-            )?;
-            Ok(())
-        })
+        pg_settings! {
+            Real(c"sift.test_col_merge_frag", c"Testing: units listed per superblock from which a sift_col index is fragmented.", SIFT_COL_AUTO_MERGE_FRAGMENTATION.as_ptr().cast(), 2.0, 1.0, 1000.0).flags(GUC_NOT_IN_SAMPLE);
+            Real(c"sift.test_col_merge_wal_pct", c"Testing: percent of max_wal_size one pass of the merge of the overlays may write (0 = no share).", SIFT_COL_AUTO_MERGE_WAL_PCT.as_ptr().cast(), 5.0, 0.0, 100.0).flags(GUC_NOT_IN_SAMPLE);
+            Real(c"sift.test_col_merge_buf_pct", c"Testing: percent of its rows the write buffer holds above which it is due.", SIFT_COL_AUTO_MERGE_BUFFER_PCT.as_ptr().cast(), 1.0, 0.0, 100.0).flags(GUC_NOT_IN_SAMPLE);
+            Text(c"sift.test_dsm_fail", c"Testing: the shared tables whose name has one of these parts (comma separated; bgworker: before a part: background workers only) cannot be made, as when /dev/shm is full.", &raw mut sift_test_dsm_fail, c"".as_ptr()).flags(GUC_NOT_IN_SAMPLE);
+            Text(c"sift.test_maint_crash", c"Testing: index relation name whose background maintenance step calls abort() to simulate a server crash.", &raw mut sift_test_maint_crash, c"".as_ptr()).flags(GUC_NOT_IN_SAMPLE);
+            Text(c"sift.test_col_open_stats", c"Testing: what the last sift_col build by open units did.", OPEN_STATS_UNUSED.as_ptr(), c"".as_ptr()).flags(GUC_NOT_IN_SAMPLE).show(Some(show_open_stats));
+        }
     }
 }

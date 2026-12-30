@@ -42,6 +42,7 @@ pub use sift_pg_core::sys::crt::{qual_contains, qual_pipeline};
 pub mod reader;
 pub mod reads;
 pub use sift_pg_core::sys::crt::shred;
+mod settings;
 pub use sift_pg_core::sys::crt::test_harnesses;
 pub mod verify;
 pub mod worker;

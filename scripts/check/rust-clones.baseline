@@ -9,4 +9,3 @@ rust/crates/sift-pg-f2-scope-maint/src/scope/store/list/cube_rt.rs	11
 rust/crates/sift-pg-f2-scope/src/scope/exec/map_each.rs	42
 rust/crates/sift-pg-f2-storage/src/storage/meta/daymask.rs	21
 rust/crates/sift-pg-f2-storage/src/storage/meta/key_marks.rs	31
-rust/crates/sift-pg-runtime/src/crt/entry.rs	14

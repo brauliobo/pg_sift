@@ -185,13 +185,17 @@ fn configure(async_on: bool, max_workers: c_int, naptime_ms: c_int, async_src: u
         }
     }
 }
-pub unsafe extern "C" fn sift_maint_check_async(_newval: *mut bool, extra: *mut *mut c_void, src: c_int) -> bool {
+pub unsafe extern "C-unwind" fn sift_maint_check_async(
+    _newval: *mut bool,
+    extra: *mut *mut c_void,
+    src: sift_pg_base::sys::pg::GucSource,
+) -> bool {
     let mut ok = false;
     pg_call(|| {
         let p = unsafe { pg::guc_malloc_res(mem::size_of::<c_int>())? }.cast::<c_int>();
         if !p.is_null() {
             unsafe {
-                *p = src;
+                *p = src.0 as c_int;
                 *extra = p.cast();
             }
             ok = true;
@@ -200,7 +204,7 @@ pub unsafe extern "C" fn sift_maint_check_async(_newval: *mut bool, extra: *mut 
     });
     ok
 }
-pub unsafe extern "C" fn sift_maint_assign_async(newval: bool, extra: *mut c_void) {
+pub unsafe extern "C-unwind" fn sift_maint_assign_async(newval: bool, extra: *mut c_void) {
     let (mw, nap) = RT.with(|r| {
         let s = r.borrow();
         (s.max_workers, s.naptime_ms)
@@ -208,14 +212,14 @@ pub unsafe extern "C" fn sift_maint_assign_async(newval: bool, extra: *mut c_voi
     let src = if !extra.is_null() { unsafe { *extra.cast::<c_int>() as u64 } } else { async_guc_source() };
     configure(newval, mw, nap, src);
 }
-pub unsafe extern "C" fn sift_maint_assign_max_workers(newval: c_int, _extra: *mut sift_abi::handles::GucExtra) {
+pub unsafe extern "C-unwind" fn sift_maint_assign_max_workers(newval: c_int, _extra: *mut c_void) {
     let (a, nap) = RT.with(|r| {
         let s = r.borrow();
         (s.async_on, s.naptime_ms)
     });
     configure(a, newval, nap, async_guc_source());
 }
-pub unsafe extern "C" fn sift_maint_assign_naptime(newval: c_int, _extra: *mut c_void) {
+pub unsafe extern "C-unwind" fn sift_maint_assign_naptime(newval: c_int, _extra: *mut c_void) {
     let (a, mw) = RT.with(|r| {
         let s = r.borrow();
         (s.async_on, s.max_workers)

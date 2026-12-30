@@ -353,11 +353,7 @@ sift_pg_f2_bl_fast2(BuildRuntime *r) {
 									0
 #endif
 									)
-			: s == 15 ? (void) (r->result_code = ((Relation) r->state)->rd_index != NULL)
-					  : DefineCustomIntVariable(
-							"sift.dead_rewrite_pct",
-							"The share of dead rows (percent) at which a part is rewritten without them.", NULL,
-							&sift_dead_rewrite_pct, 10, 1, 100, PGC_SUSET, 0, NULL, NULL, NULL);
+			: (void) (r->result_code = ((Relation) r->state)->rd_index != NULL);
 	}
 	else if (k == 2)
 		s == 0	  ? (void) (r->state = &bl_update_pool)

@@ -285,7 +285,7 @@ pub(crate) fn cache_reclaim_cb() {
         pg_global::call(|eb| crate::crt::cachebudget_evict::sift_rs_r3_cache_reclaim_for_admit(eb));
     }
 }
-pub(crate) unsafe extern "C" fn cache_assign_cb(newval: c_int, extra: *mut sift_abi::handles::GucExtra) {
+pub(crate) unsafe extern "C-unwind" fn cache_assign_cb(newval: c_int, extra: *mut c_void) {
     unsafe {
         let explicit = !extra.is_null() && *extra.cast::<bool>();
         pg_global::call(|eb| crate::crt::cachebudget_evict::sift_rs_r3_cache_assign(newval, explicit, eb));
@@ -357,7 +357,7 @@ pub(crate) unsafe extern "C" fn shm_budget_xact_cb(ev: c_int, _arg: *mut c_void)
         shm_budget::sift_crt_shm_budget_xact_end();
     }
 }
-pub(crate) unsafe extern "C" fn shm_max_mem_assign_cb(newval: c_int, _extra: *mut sift_abi::handles::GucExtra) {
+pub(crate) unsafe extern "C-unwind" fn shm_max_mem_assign_cb(newval: c_int, _extra: *mut c_void) {
     shm_budget::sift_crt_shm_max_mem_assign(newval);
 }
 pub(crate) unsafe extern "C" fn comb_lead_exit_cb(_code: c_int, _arg: usize) {
@@ -381,7 +381,7 @@ pub(crate) unsafe extern "C" fn census_exit_cb(_code: c_int, _arg: usize) {
     crate::crt::memcensus_limits::sift_rs_r3_census_at_exit(has_top);
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe extern "C" fn limits_assign_cb(_newval: *const c_char, extra: *mut sift_abi::handles::GucExtra) {
+pub(crate) unsafe extern "C-unwind" fn limits_assign_cb(_newval: *const c_char, extra: *mut c_void) {
     unsafe {
         let defs = pg::sift_crt_pg_defaults();
         let eff = pg::sift_crt_pg_effective();

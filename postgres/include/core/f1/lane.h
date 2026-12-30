@@ -45,7 +45,7 @@ extern void sift_lane_init_page(Page page, Size hdrsize);
 extern uint32 sift_lane_npages(const SiftWbufHeaderData *hdr);
 extern Buffer sift_lane_read_locked(Relation index, BlockNumber blk, int mode);
 extern void sift_lane_read_header(Relation index, const SiftSegEntry *e, SiftWbufHeaderData *hdr);
-#define sift_lane_seal ((uint64 (*)(Relation index, bool force, Size hdrsize, uint16 format, uint16 flags, uint32 limit, bool (*has_records) (Relation, const SiftSegEntry *))) sift_vtbl_f1_host_pg[29])
+#define sift_lane_seal ((uint64 (*)(Relation index, bool force, Size hdrsize, uint16 format, uint16 flags, uint32 limit, bool (*has_records) (Relation, const SiftSegEntry *))) sift_vtbl_f1_host_pg[28])
 extern uint64 sift_lane_rotate(Relation index, Size hdrsize, uint16 format, uint16 flags);
 extern Buffer sift_lane_lock_tail(Relation index, uint64 gen, const BlockNumber *tail, int nlanes, int *lane);
 typedef void (*SiftLaneFill) (Page cur, Page np, Page hp, void *arg);
@@ -144,6 +144,6 @@ extern BlockNumber alloc_blocks_below(Relation index, Buffer metabuf, uint32 wan
 #define MAINT_LOCK(index, mode)	LockPage(index, SIFT_MAINT_LOCK_BLKNO, mode)
 #define MAINT_UNLOCK(index, mode) UnlockPage(index, SIFT_MAINT_LOCK_BLKNO, mode)
 extern int64 sweep(Relation index);
-#define sift_test_dir_parts_srf ((int (*)(FunctionCallInfo fcinfo, Relation index, SiftSegEntry **segs, SiftDirPart **parts)) sift_vtbl_runtime_host_pg_testing[17])
+#define sift_test_dir_parts_srf ((int (*)(FunctionCallInfo fcinfo, Relation index, SiftSegEntry **segs, SiftDirPart **parts)) sift_vtbl_runtime_host_pg_testing[16])
 #endif							/* SIFT_TESTING */
 #endif /* SIFT_F1_LANE_H */

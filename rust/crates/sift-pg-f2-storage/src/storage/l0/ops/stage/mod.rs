@@ -43,10 +43,10 @@ use crate::guard::opt_slice;
 
 pub use crate::f2::storage::l0::ops::pg::stage::{
     sift_r3_stg_alloc_new_try, sift_r3_stg_bulk_when_loading_try, sift_r3_stg_check_ser_conflict_try,
-    sift_r3_stg_define_gucs, sift_r3_stg_host_event_try, sift_r3_stg_host_holds_in, sift_r3_stg_note_sub_scan,
-    sift_r3_stg_open_rel_for_del_try, sift_r3_stg_pop_active_snap, sift_r3_stg_push_active_snap_try,
-    sift_r3_stg_quarantine_skips, sift_r3_stg_rel_close, sift_r3_stg_stage_rel_open_try, sift_r3_stg_update_pool_ptr,
-    sift_r3_stg_update_pool_reset, sift_r3_stg_update_pool_set_budget, sift_r3_stg_work_mem_bytes,
+    sift_r3_stg_host_event_try, sift_r3_stg_host_holds_in, sift_r3_stg_note_sub_scan, sift_r3_stg_open_rel_for_del_try,
+    sift_r3_stg_pop_active_snap, sift_r3_stg_push_active_snap_try, sift_r3_stg_quarantine_skips, sift_r3_stg_rel_close,
+    sift_r3_stg_stage_rel_open_try, sift_r3_stg_update_pool_ptr, sift_r3_stg_update_pool_reset,
+    sift_r3_stg_update_pool_set_budget, sift_r3_stg_work_mem_bytes,
 };
 pub use stage_exports::*;
 

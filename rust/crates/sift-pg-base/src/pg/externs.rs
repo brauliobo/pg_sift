@@ -1,3 +1,4 @@
+use super::setting::ChoiceValue;
 pub use super::shmem::{sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
 pub use crate::abi::externs::{MemoryContextDelete, sift_host_alloc_huge, sift_host_current_mcxt};
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
@@ -7,7 +8,7 @@ use crate::abi::pg_types::{
 };
 pub use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_write};
 use core::ffi::{c_char, c_int, c_long, c_void};
-use sift_abi::handles::{BufferAccessStrategyData, GucExtra, LWLock, SiftFfiFrame, SiftRsOwned};
+use sift_abi::handles::{BufferAccessStrategyData, LWLock, SiftFfiFrame, SiftRsOwned};
 use sift_abi::{HostMemCtx, HostRel, HostSnap, PgBitmapset, PgDsaArea, SiftErrBuf, SiftStatus};
 unsafe extern "C" {
     pub fn clamp_row_est(nrows: f64) -> f64;
@@ -91,43 +92,18 @@ unsafe extern "C" {
     pub fn dsa_get_total_size(area: *mut PgDsaArea) -> usize;
     pub fn initStringInfo(str: *mut sift_abi::handles::StringInfoData);
     pub fn appendBinaryStringInfo(str: *mut sift_abi::handles::StringInfoData, data: *const c_char, datalen: c_int);
-    pub fn DefineCustomIntVariable(
+    pub fn DefineCustomEnumVariable(
         name: *const c_char,
         short_desc: *const c_char,
         long_desc: *const c_char,
         value_addr: *mut c_int,
         boot_value: c_int,
-        min_value: c_int,
-        max_value: c_int,
-        context: c_int,
+        options: *const ChoiceValue,
+        context: sift_pg_sys::pg::GucContext,
         flags: c_int,
-        check_hook: Option<unsafe extern "C" fn(*mut c_int, *mut *mut GucExtra, c_int) -> bool>,
-        assign_hook: Option<unsafe extern "C" fn(c_int, *mut GucExtra)>,
-        show_hook: Option<unsafe extern "C" fn() -> *const c_char>,
-    );
-    pub fn DefineCustomStringVariable(
-        name: *const c_char,
-        short_desc: *const c_char,
-        long_desc: *const c_char,
-        value_addr: *mut *mut c_char,
-        boot_value: *const c_char,
-        context: c_int,
-        flags: c_int,
-        check_hook: Option<unsafe extern "C" fn(*mut *mut c_char, *mut *mut GucExtra, c_int) -> bool>,
-        assign_hook: Option<unsafe extern "C" fn(*const c_char, *mut GucExtra)>,
-        show_hook: Option<unsafe extern "C" fn() -> *const c_char>,
-    );
-    pub fn DefineCustomBoolVariable(
-        name: *const c_char,
-        short_desc: *const c_char,
-        long_desc: *const c_char,
-        value_addr: *mut bool,
-        boot_value: bool,
-        context: c_int,
-        flags: c_int,
-        check_hook: Option<unsafe extern "C" fn(*mut bool, *mut *mut GucExtra, c_int) -> bool>,
-        assign_hook: Option<unsafe extern "C" fn(bool, *mut GucExtra)>,
-        show_hook: Option<unsafe extern "C" fn() -> *const c_char>,
+        check_hook: sift_pg_sys::pg::GucIntCheckHook,
+        assign_hook: sift_pg_sys::pg::GucIntAssignHook,
+        show_hook: sift_pg_sys::pg::GucShowHook,
     );
     pub fn SetConfigOption(name: *const c_char, value: *const c_char, context: c_int, source: c_int);
     pub fn RegisterXactCallback(callback: PgXactCb, arg: *mut c_void);

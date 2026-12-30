@@ -1,4 +1,4 @@
-# Options read from C sources: DefineCustom*Variable(), add_*_reloption(), and the sift_table option name arrays (src/table/f2/options.c).
+# Options read from the sources: DefineCustom*Variable(), rows of pg_settings!, add_*_reloption(), and the sift_table option name arrays (src/table/f2/options.c).
 # An option is deprecated when its source says so: a sift_col description that starts with 'Format 1 only (deprecated' or 'Deprecated', a
 # sift_table option of sift_tbl_f2_hidden_option_names[], or a name of DIAGNOSTIC (the BM25 options that exist for diagnostics, not for tuning).
 import csv
@@ -42,13 +42,9 @@ ARGS = {'Bool': ['name', 'short', 'long', 'var', 'default', 'ctx', 'flags'],
         'Real': ['name', 'short', 'long', 'var', 'default', 'lo', 'hi', 'ctx', 'flags'],
         'String': ['name', 'short', 'long', 'var', 'default', 'ctx', 'flags'],
         'Enum': ['name', 'short', 'long', 'var', 'default', 'members', 'ctx', 'flags']}
-RUST_FIELDS = {'default': 'boot', 'lo': 'min', 'hi': 'max'}
-RUST_GUC_ARGS = {
-    'bool': ['name', 'short', 'long', 'var', 'default', 'ctx', 'check', 'assign'],
-    'int': ['name', 'short', 'long', 'var', 'default', 'lo', 'hi', 'ctx', 'flags', 'check', 'assign'],
-    'enum': ['name', 'short', 'long', 'var', 'default', 'members', 'ctx'],
-    'user': ['name', 'short', 'var'],
-}
+# the kinds of pg_settings!, their DefineCustom*Variable() and what a row passes; .long(), .context() and .flags() follow it
+ROW_KINDS = {'Bool': 'Bool', 'Int': 'Int', 'Real': 'Real', 'Text': 'String', 'Choice': 'Enum'}
+ROW_ARGS = ['name', 'short', 'var', 'default']
 RELARGS = {'int': ['kind', 'name', 'short', 'default', 'lo', 'hi', 'lock'], 'real': ['kind', 'name', 'short', 'default', 'lo', 'hi', 'lock'],
            'bool': ['kind', 'name', 'short', 'default', 'lock'], 'string': ['kind', 'name', 'short', 'default', 'check', 'lock'],
            'str': ['kind', 'name', 'short', 'check', 'lock'],
@@ -96,13 +92,17 @@ def rust_testing_lines(text):
     return out
 
 
-def named_args(args, order):
-    """The values of a call that packs its arguments in one struct literal, in the order a positional call lists them."""
-    m = re.fullmatch(r'\w+\s*\{(.*)\}', args[0].strip(), re.S) if len(args) == 1 else None
-    if not m:
-        return args
-    fields = dict(re.fullmatch(r'(\w+)\s*:\s*(.*)', a.strip(), re.S).groups() for a in split_args(m.group(1)) if a.strip())
-    return [fields[RUST_FIELDS.get(k, k)] for k in order if RUST_FIELDS.get(k, k) in fields]
+def row_args(kind, text, op):
+    """A row of pg_settings! as the arguments of DefineCustom*Variable(), from the parenthesis at op."""
+    end = call_end(text, op)
+    a = split_args(text[op + 1:end])
+    a = dict(zip(ROW_ARGS + (['members'] if kind == 'Choice' else ['lo', 'hi']), a), long='NULL', ctx='PGC_USERSET', flags='')
+    if kind == 'Text':
+        a['default'] = a['default'].removesuffix('.as_ptr()')
+    while m := re.compile(r'\s*\.(\w+)\(').match(text, end + 1):
+        end = call_end(text, m.end() - 1)
+        a[{'context': 'ctx'}.get(m[1], m[1])] = text[m.end():end]
+    return a
 
 
 def collect(srcs):
@@ -120,7 +120,7 @@ def collect(srcs):
                 defs.setdefault(m.group(1), []).append((path, m.group(2).replace('\\\n', ' ').strip()))
 
     def ev(expr, path, depth=0):
-        e = expr.replace('i32::MAX', 'INT_MAX').replace('i32::MIN', 'INT_MIN')
+        e = re.sub(r'\b(?:i32|c_int)::(MAX|MIN)\b', r'INT_\1', expr)
         e = re.sub(r'\s+as\s+(?:c_int|i32|u32|i64|u64|usize|isize|f64)\b', '', e)
         e = re.sub(r'\b\d[\d_]*\d\b', lambda m: m.group(0).replace('_', ''), e)
         e = re.sub(r'\bUINT64CONST\s*\(', '(', e)
@@ -140,18 +140,18 @@ def collect(srcs):
         return eval(re.sub(r'\b[A-Za-z_]\w*\b', sub, e), {'__builtins__': {}}, {})
 
     def enum_labels(var, path):
-        var = re.sub(r'\.as_ptr\(\)$', '', var.strip())
+        var = re.sub(r'^&|\.as_ptr\(\)$', '', var.strip())
         search_paths = [path] + [p for p in texts if p != path]
         for p in search_paths:
             t = texts[p]
             m = re.search(r'\b%s\[\]\s*=\s*\{(.*?)\s*\};' % re.escape(var), t, re.S)
             if m:
                 return [(g[0], g[1].strip(), g[2].strip() == 'true') for g in re.findall(r'\{\s*"([^"]*)"\s*,\s*([^,}]+?)\s*(?:,\s*(\w+)\s*)?\}', m.group(1))]
-            m = re.search(r'\b%s\s*:\s*\[\s*Pg(?:ConfigEnumEntry|ReloptEnumEltDef)\s*;\s*\d+\s*\]\s*=\s*\[(.*?)\];' % re.escape(var), t, re.S)
+            m = re.search(r'\b%s\s*:\s*\[\s*(?:ChoiceValue|PgReloptEnumEltDef)\s*;\s*\d+\s*\]\s*=\s*\[(.*?)\];' % re.escape(var), t, re.S)
             if m:
-                rows = re.findall(r'PgConfigEnumEntry\s*\{\s*name\s*:\s*c"([^"]*)"\.as_ptr\(\)\s*,\s*val\s*:\s*([^,}]+?)\s*,\s*hidden\s*:\s*(\w+)', m.group(1))
+                rows = re.findall(r'ChoiceValue::(new|alias)\(\s*c"([^"]*)"\s*,\s*([^,)]+?)\s*,?\s*\)', m.group(1))
                 if rows:
-                    return [(g[0], g[1].strip(), g[2].strip() == 'true') for g in rows]
+                    return [(g[1], g[2], g[0] == 'alias') for g in rows]
                 rows = re.findall(r'PgReloptEnumEltDef\s*\{\s*string_val\s*:\s*c"([^"]*)"\.as_ptr\(\)\s*,\s*symbol_val\s*:\s*([^,}]+?)\s*,?\s*\}', m.group(1))
                 if rows:
                     return [(g[0], g[1].strip(), False) for g in rows]
@@ -164,49 +164,12 @@ def collect(srcs):
         calls += [(m.start(), m.end() - 1, 'guc', 'Enum') for m in re.finditer(r'\bsift_host_enum_option\(', text) if not text[:m.start()].rstrip().endswith('define')]
         calls += [(m.start(), m.end() - 1, 'rel', m.group(1)) for m in re.finditer(r'\badd_(int|real|bool|string|enum)_reloption\(', text)]
         if is_rs:
-            for kind, pattern in (('rs_guc', r'guc_(bool|int|enum|user)'), ('rs_rel', r'relopt_(bool|int|real|str)')):
-                for m in re.finditer(r'\b(?:fn\s+)?' + pattern + r'\(', text):
-                    if not m[0].startswith('fn'):
-                        calls.append((m.start(), m.end() - 1, kind, m[1]))
+            calls += [(m.start(1), m.end(1), 'row', m[1]) for m in re.finditer(r'^[ \t]*(%s)\((?=c")' % '|'.join(ROW_KINDS), text, re.M)]
+            for m in re.finditer(r'\b(?:fn\s+)?relopt_(bool|int|real|str)\(', text):
+                if not m[0].startswith('fn'):
+                    calls.append((m.start(), m.end() - 1, 'rs_rel', m[1]))
             for m in re.finditer(r'\bsift_register_relopt_(enum)\(', text):
                 calls.append((m.start(), m.end() - 1, 'rs_rel', m[1]))
-            # Rust SiftCorePgReq core_op(2, ...) real GUC and core_op(10, ...) enum reloption
-            for m in re.finditer(r'let\s+mut\s+(\w+)\s*=\s*SiftCorePgReq::default\(\);(.*?)core_op\(\s*(2|10)\s*,\s*&mut\s+\1\s*\);', text, re.S):
-                var, blk, op_id = m.group(1), m.group(2), int(m.group(3))
-                line = text.count('\n', 0, m.start()) + 1
-                where = '%s:%d' % (path, line)
-                p0 = re.search(r'\b%s\.p\[0\]\s*=\s*c"((?:\\.|[^"\\])*)"' % re.escape(var), blk)
-                p1 = re.search(r'\b%s\.p\[1\]\s*=\s*c"((?:\\.|[^"\\])*)"' % re.escape(var), blk)
-                if not p0 or not p1:
-                    continue
-                rname, rshort = string('"' + p0.group(1) + '"'), norm(string('"' + p1.group(1) + '"'))
-                if op_id == 2:
-                    f64s = re.search(r'\b%s\.f64s\s*=\s*\[([^,\]]+),\s*([^\]]+)\]' % re.escape(var), blk)
-                    hi_m = re.search(r'\b%s\.i64s\[0\]\s*=\s*([^;]+);' % re.escape(var), blk)
-                    ctx_m = re.search(r'\b%s\.i32s\[0\]\s*=\s*([^;]+);' % re.escape(var), blk)
-                    if f64s and hi_m and ctx_m:
-                        opts.append(dict(kind='guc', type='real', where=where, testing=rname.startswith('sift.test_'),
-                                         name=rname, key=rname, short=rshort, long='', unit='',
-                                         ctx=CTX.get(ctx_m.group(1).strip(), ''),
-                                         default=ev(f64s.group(1).strip(), path),
-                                         lo=ev(f64s.group(2).strip(), path),
-                                         hi=ev(hi_m.group(1).strip(), path),
-                                         am=None, members=None, status='active'))
-                elif op_id == 10:
-                    p2 = re.search(r'\b%s\.p\[2\]\s*=\s*(\w+)\.as_ptr\(\)' % re.escape(var), blk)
-                    kind_m = re.search(r'\b%s\.u32s\[0\]\s*=\s*(\w+);' % re.escape(var), blk)
-                    if p2 and kind_m:
-                        am = FILE_KIND_AM.get((path, kind_m.group(1))) or FILE_KIND_AM.get((os.path.basename(path), kind_m.group(1))) or KIND_AM.get(kind_m.group(1))
-                        labels = enum_labels(p2.group(1), path)
-                        if am and labels:
-                            dflt_m = re.search(r'\b%s\.i32s\[0\]\s*=\s*([^;]+);' % re.escape(var), blk)
-                            dval = dflt_m.group(1).strip() if dflt_m else '0'
-                            opts.append(dict(kind='rel', type='enum', where=where, testing=False,
-                                             name=rname, short=rshort, long='', unit='', ctx='',
-                                             lo=None, hi=None, am=am, key='%s(%s)' % (am, rname),
-                                             members=[l for l, _, h in labels if not h],
-                                             default=next((l for l, c, _ in labels if c == dval), None),
-                                             status='active'))
         if not calls:
             continue
         tl = rust_testing_lines(text) if is_rs else testing_lines(text)
@@ -214,8 +177,6 @@ def collect(srcs):
             line = text.count('\n', 0, start) + 1
             where = '%s:%d' % (path, line)
             a = split_args(text[op + 1:call_end(text, op)])
-            if what == 'rs_guc':
-                a = named_args(a, RUST_GUC_ARGS[t])
             is_rel = what in ('rel', 'rs_rel')
             if not is_rel and (not a or not a[0].startswith(('"', 'c"'))):
                 continue
@@ -227,12 +188,8 @@ def collect(srcs):
                     a['ctx'], a['flags'] = 'PGC_USERSET', ''
                 elif what == 'guc':
                     a = dict(zip(ARGS[t], a))
-                elif what == 'rs_guc':
-                    a = dict(zip(RUST_GUC_ARGS[t], a))
-                    if t == 'user':
-                        a['default'], a['ctx'], a['flags'], t = 'true', 'PGC_USERSET', '', 'bool'
-                    else:
-                        a.setdefault('flags', '')
+                elif what == 'row':
+                    a, t = row_args(t, text, op), ROW_KINDS[t]
                 elif what == 'rs_rel':
                     if t == 'enum':
                         a[3] = a[3].removesuffix('.cast_mut()')

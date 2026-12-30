@@ -52,7 +52,6 @@ RelationGetIndexAttrBitmap
 RelationGetIndexExpressions
 RelationGetIndexList
 RelationGetIndexPredicate
-RelationGetIndexScan
 ScanKeyEntryInitialize
 ScanKeyInit
 SearchSysCache1
@@ -163,7 +162,6 @@ set_opfuncid
 shm_toc_lookup
 sift_add_path
 sift_agg_cte_init
-sift_agg_define_gucs
 sift_agg_define_test_gucs
 sift_agg_map_preagg_try_granule
 sift_agg_par_dsm_init
@@ -538,7 +536,6 @@ sift_fast_grant
 sift_ffi_frame_push
 sift_flip7_types_classify_extra
 sift_flip7_types_is_array
-sift_gpu_agg_init_gucs
 sift_host_approx_ensure_acc
 sift_host_buffile_close
 sift_host_codec_context
@@ -652,7 +649,6 @@ sift_prune_relations
 sift_prune_rewrite
 sift_prune_share
 sift_prune_startup
-sift_pushdown_init
 sift_pwt_buffer_fetch
 sift_pwt_bytes
 sift_pwt_chunk

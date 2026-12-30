@@ -61,12 +61,15 @@ pub unsafe fn pg_try_in_mcxt_or<T, F: FnOnce() -> T>(
     fallback: T,
     f: F,
 ) -> T {
-    let prev = if cx.is_null() { core::ptr::null_mut() } else { unsafe { crate::pg::mcxt_switch(cx) } };
-    let (_, val) = unsafe { pg_try_eb_or(err, fallback, f) };
-    if !cx.is_null() {
-        unsafe { crate::pg::mcxt_switch(prev) };
+    // SAFETY: the caller vouches for `cx`, `err` and `f`; the context that was current comes back.
+    unsafe {
+        let prev = (!cx.is_null()).then(|| crate::pg::mcxt_switch(cx));
+        let (_, val) = pg_try_eb_or(err, fallback, f);
+        if let Some(prev) = prev {
+            crate::pg::mcxt_switch(prev);
+        }
+        val
     }
-    val
 }
 
 /// Executes `f` inside `PG_TRY()` / `PG_CATCH()`, writing its result into `out` on success

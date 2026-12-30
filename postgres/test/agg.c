@@ -77,7 +77,7 @@
 #include "col/ffi.h"
 #include "table/f1/ffi.h"
 extern void sift_rs_core_test_cb(uint32 id, void *p0, void *p1, int64 i0, uint64 u0);
-#define sift_rs_core_test_bool_cb ((bool (*)(uint32 id, void *p0, void *p1, int64 i0, uint64 u0)) sift_vtbl_runtime_host_pg_testing[13])
+#define sift_rs_core_test_bool_cb ((bool (*)(uint32 id, void *p0, void *p1, int64 i0, uint64 u0)) sift_vtbl_runtime_host_pg_testing[12])
 static void ct_dsm_noop(SIFT_DSM_INIT_ARGS) {}
 static void ct_dsm_layout(SIFT_DSM_INIT_ARGS) { sift_rs_core_test_cb(0, ptr, NULL, 0, 0); }
 static void ct_exit_lease(int code, Datum arg) { sift_rs_core_test_cb(3, NULL, NULL, code, (uint64) arg); }

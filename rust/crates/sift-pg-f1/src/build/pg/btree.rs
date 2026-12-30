@@ -667,9 +667,6 @@ pub(crate) unsafe fn colb_btree_scan(
         res
     }
 }
-pub unsafe extern "C" fn sift_col_build_define_gucs() {
-    let _ = unsafe { pg::define_custom_enum_variable() };
-}
 pub unsafe extern "C" fn sift_rs_f1a2_col_btree_worker(seg: *mut sift_abi::handles::DsmSegment, toc: *mut c_void) {
     unsafe {
         pg_global::result(|| crate::build::pg::par_build::sift_r3_bld_btree_worker_exec(seg.cast(), toc));

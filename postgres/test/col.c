@@ -23,13 +23,8 @@ typedef int sift_col_misc_pg_test_empty_tu;
 #define PAR_RUN 1
 #define WAIT_KEY 0x51F7
 extern int64 sift_test_eq_sel_cnt;
-extern SiftStatus sift_rs_col_test_gucs(SiftErrBuf *eb);
 extern void sift_test_par_count_rows(void *arg, const SiftBatchSel *bs, SiftVec *const *kv, SiftVec *const *av);
 PGDLLEXPORT void sift_store_par_test_worker(dsm_segment *seg, shm_toc *toc);
-void sift_col_test_gucs(void) {
-	sift_col_btree_test_gucs();
-	CF_CALL(NULL, sift_rs_col_test_gucs(&_sift_eb));
-}
 void sift_col_test_inval(Relation idx) {
 	if (!sift_test_col_rel_inval || idx->rd_refcnt == 0)
 		return;

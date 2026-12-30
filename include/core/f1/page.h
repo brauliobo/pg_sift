@@ -378,7 +378,7 @@ typedef struct SiftWriteTarget SiftWriteTarget;
 extern void sift_dir_update(Relation index, const SiftDirChange *chg);
 extern void sift_wt_publish(SiftWriteTarget *wt, const SiftDirChange *chg);
 typedef bool (*SiftMetaMutator) (SiftMetaPageData *meta, void *arg);
-#define sift_meta_update ((void (*)(Relation index, SiftMetaMutator fn, void *arg)) sift_vtbl_f1_host_pg[30])
+#define sift_meta_update ((void (*)(Relation index, SiftMetaMutator fn, void *arg)) sift_vtbl_f1_host_pg[29])
 extern uint64 sift_store_new_gen(Relation index);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_space_crash;
@@ -446,7 +446,7 @@ typedef struct SiftFreeStats
 extern SiftFreeStats sift_store_free_stats(Relation index);
 #define sift_store_init_meta ((void (*)(SiftWriteTarget *wt, const SiftOptions *opts, uint32 analyzer_hash, const char *analyzer_config)) sift_vtbl_runtime_crt_host[11])
 extern void sift_store_init_meta_ex(SiftWriteTarget *wt, float4 k1, float4 b, uint32 analyzer_hash, uint32 flags);
-#define sift_recycle ((int (*)(Relation index)) sift_vtbl_f1_host_pg[31])
+#define sift_recycle ((int (*)(Relation index)) sift_vtbl_f1_host_pg[30])
 typedef enum SiftWriteMode
 {
 	SIFT_WRITE_BULK,
@@ -601,7 +601,7 @@ extern SiftExtent *sift_store_immutable_extents(Relation index, const SiftSegEnt
 #define sift_store_verify ((void (*)(Relation index)) sift_vtbl_runtime_crt_host[10])
 #ifdef SIFT_TESTING
 #if !defined(SIFT_RS_SHIM_HOST_PG) || defined(POSTGRES_H)
-#define sift_test_open_index_am ((Relation (*)(Oid relid, LOCKMODE mode, const char *want)) sift_vtbl_runtime_host_pg_testing[19])
+#define sift_test_open_index_am ((Relation (*)(Oid relid, LOCKMODE mode, const char *want)) sift_vtbl_runtime_host_pg_testing[18])
 #endif
 #endif
 #define SIFT_LIVE_START(nsb)	TYPEALIGN(8, sizeof(SiftLiveHeaderData) + ((nsb) + 7) / 8)

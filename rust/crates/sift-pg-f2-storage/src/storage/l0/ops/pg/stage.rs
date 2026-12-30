@@ -26,9 +26,6 @@ use crate::f2::storage::root::entry::sift_batch_flush_rows;
 use crate::f2::storage::root::stor::{stor_globals, stor_mcxt_alloc_zero, stor_mcxt_create, stor_rel_info};
 
 /* ---- `l0_ffi/stage.rs` hooks ---- */
-pub unsafe fn sift_r3_stg_define_gucs() {
-    unsafe { BuildRuntime::run(1, 16) };
-}
 pub unsafe fn sift_r3_stg_work_mem_bytes() -> u64 {
     unsafe { BuildRuntime::run(1, 9).value }
 }

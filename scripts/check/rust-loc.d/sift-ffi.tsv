@@ -1,6 +1,7 @@
-6821
+6868
 +19	bug fix: a panic in a callback that yields rows fails the query
 +55	bug fix: a panic of a pool worker stops the job and becomes an error
 +14	bug fix: a panic of a pool worker stops the job and becomes an error
 +20	bug fix: a panic below a PostgreSQL frame becomes an error
 +1	unsafe removal, pass A
++47	the routine of the text index comes here from postgres/rt/hooks.c

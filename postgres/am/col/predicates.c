@@ -945,15 +945,7 @@ void sift_col_init(void) {
 			sift_syscache_register(AMOID, default_class_inval, 0), (prev_col_executor_start = ExecutorStart_hook),
 			(ExecutorStart_hook = col_executor_start), (prev_col_executor_finish = ExecutorFinish_hook),
 			(ExecutorFinish_hook = col_executor_finish));
-	DefineCustomBoolVariable("sift.enable_col_scan", "Lets the planner use a sift_col index with the sift.col_*_ops operator classes as a bitmap index scan.", "On by default: the planner chooses it by cost against the b-trees and the sequential scan; off keeps the aggregate scans of SiftAgg only, see docs/COL-SCAN.md.", &sift_enable_col_scan, true, PGC_USERSET, 0, NULL, NULL, NULL);
 	(void) (sift_col_scan_init(), (sift_cgord_strcmp = gord_strcmp), sift_cseg_probe_init());
-#ifdef SIFT_TESTING
-	DefineCustomBoolVariable("sift.agg_scope", "A scan of an index with the option scope answers the rows of a scope key (a join to its scope relation, or IN, EXISTS over it, by that key) from the scope segments of the index.", "Off: the planner does not recognise the scope forms, and a scan that carries one reads the entity path (the join as written).", &sift_agg_scope, true, PGC_USERSET, 0, NULL, NULL, NULL);
-#endif
-	sift_col_build_define_gucs();
-#ifdef SIFT_TESTING
-	sift_col_test_gucs();
-#endif
 	(void) ((col_relopt_kind = add_reloption_kind()), sift_maint_register_options(col_relopt_kind));
 	SIFT_RS_CALL(NULL, sift_rs_col_init_relopts(col_relopt_kind, &_sift_eb));
 }

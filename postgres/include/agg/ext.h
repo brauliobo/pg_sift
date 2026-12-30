@@ -604,7 +604,6 @@ extern PGDLLIMPORT int sift_gpu_mode;
 extern PGDLLIMPORT int sift_gpu_min_rows;
 extern PGDLLIMPORT char *sift_gpu_device;
 extern PGDLLIMPORT int sift_gpu_cache_mb;
-extern void sift_gpu_agg_init_gucs(void);
 typedef enum SiftGpuMode
 {
 	SIFT_GPU_OFF,

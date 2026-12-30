@@ -203,18 +203,6 @@ static pg_attribute_always_inline bool vis_row_ok(SiftVis *v, Buffer buf, Page p
 		SIFT_HOST_CATCH(); \
 		return status; \
 	} while (0)
-SiftStatus sift_register_guc_bool(const char *name, const char *brief, const char *detail, bool *var, bool boot, int ctx, void *check, void *assign, SiftErrBuf *err) {
-	CORE_TRY(err, DefineCustomBoolVariable(name, brief, detail, var, boot, ctx, 0, check, assign, NULL));
-}
-SiftStatus sift_register_guc_int(const char *name, const char *brief, const char *detail, int *var, int boot, int min, int max, int ctx, int flags, void *check, void *assign, SiftErrBuf *err) {
-	CORE_TRY(err, DefineCustomIntVariable(name, brief, detail, var, boot, min, max, ctx, flags, check, assign, NULL));
-}
-SiftStatus sift_register_guc_enum(const char *name, const char *brief, const char *detail, int *var, int boot, const struct config_enum_entry *opts, int ctx, SiftErrBuf *err) {
-	CORE_TRY(err, DefineCustomEnumVariable(name, brief, detail, var, boot, opts, ctx, 0, NULL, NULL, NULL));
-}
-SiftStatus sift_register_refresh_scale(double *var, int ctx, SiftErrBuf *err) {
-	CORE_TRY(err, DefineCustomRealVariable("sift.derived_refresh_scale_factor", "Live row fraction added to the refresh threshold.", NULL, var, 0.01, 0.0, 1.0, ctx, 0, NULL, NULL, NULL));
-}
 SiftStatus sift_register_prefix(const char *prefix, SiftErrBuf *err) { CORE_TRY(err, MarkGUCPrefixReserved(prefix)); }
 SiftStatus sift_register_relopt_bool(uint32 kind, const char *name, const char *description, bool def, int lock, SiftErrBuf *err) { CORE_TRY(err, add_bool_reloption((relopt_kind) kind, name, description, def, lock)); }
 SiftStatus sift_register_relopt_int(uint32 kind, const char *name, const char *description, int def, int min, int max, int lock, SiftErrBuf *err) {

@@ -200,8 +200,7 @@ pub static sift_vtbl_runtime_host_pg: sift_pg_base::FnTable<117> = sift_pg_base:
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_runtime_host_pg_testing: sift_pg_base::FnTable<22> = sift_pg_base::FnTable([
-    crate::crt::test::gucs::sift_col_btree_test_gucs as *const (),
+pub static sift_vtbl_runtime_host_pg_testing: sift_pg_base::FnTable<21> = sift_pg_base::FnTable([
     crate::crt::test::root::sift_crash_point as *const (),
     crate::crt::host::misc::sift_crt_limits_parse as *const (),
     crate::csys::dsmreg_entry::sift_dsm_test_leak_user as *const (),

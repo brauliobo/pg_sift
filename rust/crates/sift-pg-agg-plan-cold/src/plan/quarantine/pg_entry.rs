@@ -18,7 +18,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_abi::HostRel;
 use sift_pg_agg_abi::sys::crt_entry::{
-    ERRCODE_OUT_OF_MEM, PgConfigEnumEntry, RelLocatorInfo, entry_pg_database, entry_pg_locator, entry_pg_meta_format,
+    ERRCODE_OUT_OF_MEM, RelLocatorInfo, entry_pg_database, entry_pg_locator, entry_pg_meta_format,
     entry_pg_quarantine_area, entry_pg_quarantine_set, entry_pg_relation_info, entry_pg_tablespace,
 };
 use sift_pg_agg_abi::sys::root_cache_lru::SiftCacheLru;
@@ -91,11 +91,6 @@ struct CCacheKindLru {
     ctx: *mut c_void,
 }
 unsafe impl Sync for CCacheKindLru {}
-pub static ON_CORRUPTION_OPTS: [PgConfigEnumEntry; 3] = [
-    PgConfigEnumEntry { name: c"quarantine".as_ptr(), val: 1, hidden: false },
-    PgConfigEnumEntry { name: c"error".as_ptr(), val: 0, hidden: false },
-    PgConfigEnumEntry { name: ptr::null(), val: 0, hidden: false },
-];
 sift_pg_base::pg_backend_local! {
     static QSET_PTR: Cell<*mut CSiftQSet> = const { Cell::new(ptr::null_mut()) };
     static QSET_DSA: Cell<*mut sift_abi::PgNode> = const { Cell::new(ptr::null_mut()) };

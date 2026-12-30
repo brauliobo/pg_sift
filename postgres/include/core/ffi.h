@@ -315,7 +315,7 @@ typedef enum SiftCrashPoint
 #undef X
 	SIFT_CP_COUNT
 } SiftCrashPoint;
-#define sift_crash_point ((void (*)(SiftCrashPoint cp)) sift_vtbl_runtime_host_pg_testing[1])
+#define sift_crash_point ((void (*)(SiftCrashPoint cp)) sift_vtbl_runtime_host_pg_testing[0])
 #define SIFT_CRASH_POINT(tag)			sift_crash_point(SIFT_CP_##tag)
 #define SIFT_CRASH_POINT_IF(cond, tag)	do { if (cond) sift_crash_point(SIFT_CP_##tag); } while (0)
 #else
@@ -468,7 +468,7 @@ sift_xact_is_pre_end(XactEvent event)
 }
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT int sift_test_disk_blocks;
-#define sift_test_check_disk_full ((void (*)(BlockNumber nblocks)) sift_vtbl_runtime_host_pg_testing[16])
+#define sift_test_check_disk_full ((void (*)(BlockNumber nblocks)) sift_vtbl_runtime_host_pg_testing[15])
 #else
 #define sift_test_check_disk_full(nblocks) ((void) 0)
 #endif
@@ -598,7 +598,7 @@ extern PGDLLIMPORT int sift_test_merge_max_kb;
 extern PGDLLIMPORT int sift_test_room_segments;
 extern PGDLLIMPORT bool sift_test_no_heap_positions;
 extern PGDLLIMPORT int64 sift_maint_wait_max_us;
-#define sift_maint_relocate_test ((bool (*)(Relation rel, uint64 recut)) sift_vtbl_runtime_host_pg_testing[6])
+#define sift_maint_relocate_test ((bool (*)(Relation rel, uint64 recut)) sift_vtbl_runtime_host_pg_testing[5])
 #endif
 typedef struct SiftSegEntry SiftSegEntry;
 extern bool sift_maint_lock(Relation index, bool wait);

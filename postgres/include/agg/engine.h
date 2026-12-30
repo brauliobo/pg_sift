@@ -51,7 +51,6 @@ extern bool sift_planning_without_sift_agg;
 extern PGDLLIMPORT bool sift_enable_dim_cache;
 extern PGDLLIMPORT bool sift_agg_exact_float;
 extern PGDLLIMPORT bool sift_agg_force;
-extern void sift_agg_define_gucs(void);
 extern void sift_agg_force_price(Path *p);
 typedef enum SiftAggKind
 {

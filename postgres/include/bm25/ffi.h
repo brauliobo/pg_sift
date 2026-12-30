@@ -46,7 +46,6 @@ typedef enum SiftPushdown
 	SIFT_PUSHDOWN_FORCE			/* whenever a bitmap path exists */
 } SiftPushdown;
 extern PGDLLIMPORT int sift_filter_pushdown;
-extern void sift_pushdown_init(void);
 extern PGDLLIMPORT const CustomPathMethods sift_fallback_path_methods;
 extern PGDLLIMPORT const CustomScanMethods sift_fallback_plan_methods;
 typedef struct DocCursor

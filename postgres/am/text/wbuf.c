@@ -668,8 +668,6 @@ void bm25_run_with_agg_force(void (*cb) (void *), void *ctx) {
 		sift_agg_force = save_force;
 	} PG_END_TRY();
 }
-static const struct config_enum_entry pd_opts[] = {{"off", SIFT_PUSHDOWN_OFF, false}, {"on", SIFT_PUSHDOWN_ON, false}, {"force", SIFT_PUSHDOWN_FORCE, false}, {"false", SIFT_PUSHDOWN_OFF, true}, {"true", SIFT_PUSHDOWN_ON, true}, {NULL, 0, false}};
-void sift_pushdown_init(void) { DefineCustomEnumVariable("sift.filter_pushdown", "Ranked scans take the tuples a bitmap of the other quals keeps: off, on (by cost) or force.", NULL, &sift_filter_pushdown, SIFT_PUSHDOWN_ON, pd_opts, PGC_USERSET, 0, NULL, NULL, NULL); }
 const CustomPathMethods sift_scan_path_methods = {.CustomName = "Sift BM25 Search", .PlanCustomPath = bm25_plan_scan_cb};
 const CustomPathMethods sift_count_path_methods = {.CustomName = "Sift BM25 Count", .PlanCustomPath = bm25_plan_count_cb};
 const CustomScanMethods sift_scan_plan_methods = {.CustomName = "Sift BM25 Search", .CreateCustomScanState = sift_create_scan_state};

@@ -588,12 +588,12 @@ typedef struct SiftColSegment
 	int			ncut;			/* the leaves the units of a segment cut by a key (SIFT_SEG_BYKEY) are in the order of, most significant first; 0: none recorded (a segment written before SIFT_SEG_CUTREC, or not cut by a key) */
 	int			cut[SIFT_COL_CUT_MAX];
 } SiftColSegment;
-#define sift_cseg_open ((SiftColSegment *(*)(Relation index, const SiftSegEntry *entry, MemoryContext mcxt)) sift_vtbl_f1_host_pg[17])
-#define sift_cseg_close ((void (*)(SiftColSegment *seg)) sift_vtbl_f1_host_pg[16])		/* releases buffers only */
-#define sift_cseg_units_len ((uint64 (*)(const SiftColSegment *seg)) sift_vtbl_f1_host_pg[18])
+#define sift_cseg_open ((SiftColSegment *(*)(Relation index, const SiftSegEntry *entry, MemoryContext mcxt)) sift_vtbl_f1_host_pg[16])
+#define sift_cseg_close ((void (*)(SiftColSegment *seg)) sift_vtbl_f1_host_pg[15])		/* releases buffers only */
+#define sift_cseg_units_len ((uint64 (*)(const SiftColSegment *seg)) sift_vtbl_f1_host_pg[17])
 extern void sift_cseg_zone(SiftColSegment *seg, int col, uint32 u, SiftCZone *z);
 typedef struct SiftCSbSpan SiftCSbSpan;
-#define sift_cseg_verify_super ((void (*)(SiftColSegment *seg)) sift_vtbl_f1_host_pg[20])
+#define sift_cseg_verify_super ((void (*)(SiftColSegment *seg)) sift_vtbl_f1_host_pg[19])
 #ifdef SIFT_TESTING
 extern uint64 sift_test_seg_flip_at;
 extern uint8 sift_test_seg_flip_mask;
@@ -609,7 +609,7 @@ typedef bool (*SiftColFreezeFn) (void *arg, uint32 xmin, uint32 cmin);
 extern void sift_cseg_decode_unit_leaves(SiftColSegment *seg, uint32 u, const bool *want, SiftColBatch *dst);
 typedef bool (*SiftCsegDead) (const ItemPointerData *tid, void *arg);
 typedef void (*SiftCsegFoundFn) (uint32 u, const uint32 *rows, const SiftKey *at, uint32 nrows, void *arg);
-#define sift_cseg_verify ((uint64 (*)(SiftColSegment *seg)) sift_vtbl_f1_host_pg[19])
+#define sift_cseg_verify ((uint64 (*)(SiftColSegment *seg)) sift_vtbl_f1_host_pg[18])
 extern void sift_cdict_retire(Relation index, const SiftDirSnapshot *snap);
 #ifdef SIFT_TESTING
 typedef struct SiftTestDamage SiftTestDamage;

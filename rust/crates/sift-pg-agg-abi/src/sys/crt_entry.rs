@@ -1,4 +1,4 @@
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_void};
 use sift_abi::handles::{CreateTrigStmt, HTAB, HeapTupleData, IndexStmt, ObjectAddress, ResourceOwnerData};
 use sift_abi::{SiftErrBuf, SiftStatus};
 sift_pg_base::pg_leaf!(EntryReloptions, sift_entry_pg_reloptions, call(err: *mut SiftErrBuf) -> SiftStatus, out p0: *mut c_void, in u64s_0: u64, in b0: bool, out p1: *mut sift_abi::PgList, out i32s_0: i32);
@@ -192,14 +192,6 @@ sift_pg_base::pg_leaf!(EntryAreaAttach, sift_entry_pg_area_attach, call(err: *mu
 sift_pg_base::pg_leaf!(EntryAreaUnpin, sift_entry_pg_area_unpin, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut sift_abi::PgDsaArea);
 sift_pg_base::pg_leaf!(EntrySubtransaction, sift_entry_pg_subtransaction, call(err: *mut SiftErrBuf) -> SiftStatus, in p6: *mut c_void, in p7: *mut c_void, out b2: bool, in p3: *mut core::ffi::c_char, in u64s_1: u64, in p4: *mut core::ffi::c_char, in u64s_2: u64);
 sift_pg_base::pg_leaf!(EntryInitLock, sift_entry_pg_init_lock, call(err: *mut SiftErrBuf) -> SiftStatus, in i32s_0: i32, in b0: bool, out i32s_1: i32, in p0: *mut core::ffi::c_char, in p1: *mut core::ffi::c_char);
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct PgConfigEnumEntry {
-    pub name: *const c_char,
-    pub val: c_int,
-    pub hidden: bool,
-}
-unsafe impl Sync for PgConfigEnumEntry {}
 pub const ERRCODE_OUT_OF_MEM: i32 = 8389;
 pub const ERRCODE_FEATURE_NOT_SUPP: i32 = 1088;
 pub const ERRCODE_SERIALIZATION_FAIL: i32 = 16777220;

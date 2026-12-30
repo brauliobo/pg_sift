@@ -59,6 +59,8 @@ pub mod selftest;
 #[cfg(feature = "host-pg")]
 pub mod server;
 #[cfg(feature = "host-pg")]
+pub mod setting;
+#[cfg(feature = "host-pg")]
 pub mod shmem;
 #[cfg(feature = "host-pg")]
 mod snapshot;

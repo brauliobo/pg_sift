@@ -30,7 +30,7 @@ typedef struct SiftConnTags
 	uint8		map[(SIFT_TOMB_TAG_MAX + 8) / 8];	/* the tags of the keys: bit tag */
 } SiftConnTags;
 extern SiftConnTags *sift_conn_tags(AttrNumber att, const int64 *keys, uint32 nkeys, SiftKeyMap *km);
-#define sift_conn_tags_lazy ((SiftConnTags *(*)(AttrNumber att, void (*fill) (SiftConnTags *tags, void *arg), void *arg)) sift_vtbl_f1_host_pg[15])
+#define sift_conn_tags_lazy ((SiftConnTags *(*)(AttrNumber att, void (*fill) (SiftConnTags *tags, void *arg), void *arg)) sift_vtbl_f1_host_pg[14])
 extern SiftConnWhy sift_conn_changed_by(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool adds, SiftConnTags *tags, SiftConnKeys *out);
 extern void sift_conn_ended_row(Relation index, Relation heap, HeapTuple old, bool hot);
 extern void sift_conn_added_row(Relation index, Relation heap, const Datum *values, const bool *isnull);
@@ -203,7 +203,7 @@ sift_cset_build_pres(const SiftCPaggCol *c, Size max_bytes, StringInfo out)
 #define sift_cset_matches ((bool (*)(const SiftCSet *s, const int64 *keys, uint32 nd)) sift_vtbl_table_host[7])
 typedef struct SiftColRange SiftColRange;
 struct RelationData;
-#define sift_col_pagg_spec ((void (*)(struct RelationData *index, SiftCPaggSpec *spec)) sift_vtbl_f1_host_pg[8])
+#define sift_col_pagg_spec ((void (*)(struct RelationData *index, SiftCPaggSpec *spec)) sift_vtbl_f1_host_pg[7])
 typedef struct SiftCWbufHint
 {
 	uint64		gen;			/* 0: unknown */
@@ -231,7 +231,7 @@ extern bool sift_cwbuf_pend(Relation index, SiftCWbufHint *hint, const SiftColSc
 extern bool sift_cwbuf_flush(Relation index);
 extern bool sift_cwbuf_pending(Oid *index);
 extern bool sift_col_maint_make_room(Relation index);
-#define sift_cwbuf_arena_gc_wanted ((bool (*)(void)) sift_vtbl_f1_host_pg[21])
+#define sift_cwbuf_arena_gc_wanted ((bool (*)(void)) sift_vtbl_f1_host_pg[20])
 extern void sift_cwbuf_arena_gc(void);
 typedef struct SiftCWbufToken SiftCWbufToken;
 extern void sift_cwbuf_summary(Relation index, const SiftSegEntry *entry, uint64 *nrows, uint64 *npages);
@@ -251,7 +251,7 @@ typedef struct SiftColF1Rel
 } SiftColF1Rel;
 struct SiftTombLog;
 extern struct SiftTombLog *sift_col_log_appender(Relation index);
-#define sift_col_tomb_hold_tid ((void (*)(Relation index, ItemPointer tid)) sift_vtbl_f1_host_pg[13])
+#define sift_col_tomb_hold_tid ((void (*)(Relation index, ItemPointer tid)) sift_vtbl_f1_host_pg[12])
 typedef struct SiftColDead SiftColDead;
 extern SiftColDead *sift_col_dead_begin(Relation index, struct SiftTombLog *log, Relation old_rel);
 extern void sift_col_dead_note_row(SiftColDead *d, TupleTableSlot *old, AttrNumber upto);
@@ -284,7 +284,6 @@ extern bool sift_col_promote_tick(Relation index);
 #define SIFT_BUILD_SOURCE_AUTO	0
 #define SIFT_BUILD_SOURCE_HEAP	1
 extern PGDLLIMPORT int sift_col_build_source;
-#define sift_col_build_define_gucs ((void (*)(void)) sift_vtbl_f1_host_pg[5])
 #define SIFT_COL_BTREE_WORKERS	15
 #define SIFT_COL_SCAN_LEAVES	64
 typedef struct ColScanAcc
@@ -312,7 +311,6 @@ extern PGDLLIMPORT int sift_test_col_pick_walk_bytes;	/* the bytes the walk of t
 extern PGDLLIMPORT int sift_test_col_pick_spool_bytes;	/* the bytes the last choice estimated the key ranges write */
 extern PGDLLIMPORT double sift_test_col_pick_random_us;	/* the costs the choice is made at, in microseconds (-1: measured) */
 extern PGDLLIMPORT double sift_test_col_pick_seq_us;
-#define sift_col_btree_test_gucs ((void (*)(void)) sift_vtbl_runtime_host_pg_testing[0])
 #endif
 typedef struct SiftF1ReaderOps
 {
@@ -360,7 +358,7 @@ typedef struct SiftF1ReaderOps
 } SiftF1ReaderOps;
 extern const SiftF1ReaderOps sift_f1_idx_reader;
 extern const SiftF1ReaderOps sift_f1_tbl_reader;
-#define sift_f1_idx_colsource ((SiftColSource *(*)(void *impl)) sift_vtbl_f1_host_pg[22])
+#define sift_f1_idx_colsource ((SiftColSource *(*)(void *impl)) sift_vtbl_f1_host_pg[21])
 extern SiftSrcLayout *sift_f1_idx_layout(Relation index);
 extern void sift_f1_idx_stats(Relation index, SiftSrcStats *st);
 extern bool sift_f1_idx_scope_stats(Relation index, SiftSrcStats *st);
@@ -391,7 +389,7 @@ elem_count(const SiftColValue *v)
 {
 	return v->isnull ? 0 : v->v.i;
 }
-#define wbuf_put_piece ((void (*)(Page page, const ItemPointerData *tid, uint16 flags, const char *payload, Size len, const WbufKey *key)) sift_vtbl_f1_host_pg[107])
+#define wbuf_put_piece ((void (*)(Page page, const ItemPointerData *tid, uint16 flags, const char *payload, Size len, const WbufKey *key)) sift_vtbl_f1_host_pg[106])
 typedef struct FlipCtx {
 	Relation index;
 	const SiftSegEntry *entry;
@@ -671,7 +669,7 @@ typedef struct SiftF1Scan
 	const SiftColPrune *elems;	/* of an index: a unit it rules out holds no row the elements of whose list the statement keeps (col/f1_engine/store_ops_unnest.c); NULL: none. It outlives the source */
 } SiftF1Scan;
 struct SiftAggSpec;
-#define sift_f1_spec_scan ((SiftF1Scan (*)(const SiftF1Scan *scan, const struct SiftAggSpec *spec)) sift_vtbl_f1_host_pg[25])
+#define sift_f1_spec_scan ((SiftF1Scan (*)(const SiftF1Scan *scan, const struct SiftAggSpec *spec)) sift_vtbl_f1_host_pg[24])
 struct SiftSrcFoldArgs;
 extern SiftF1UnitSink *sift_f1_cube_begin(const struct SiftSrcFoldArgs *a, const SiftF1Scan *scan, MemoryContext cx);
 extern void sift_f1_cube_set_group(SiftF1UnitSink *sink, struct SiftAggGroup *g);
@@ -680,7 +678,7 @@ extern SiftF1UnitSink *sift_f1_dict_count_begin(const struct SiftSrcFoldArgs *a,
 extern SiftF1UnitSink *sift_f1_range_count_begin(const struct SiftSrcFoldArgs *a, const SiftF1Scan *scan, MemoryContext cx, SiftF1UnitSink *next);
 extern void sift_f1_source_range(SiftAggSource *src, const SiftF1Range *range, const SiftF1UnitSink *cube);
 extern SiftAggSource *sift_f1_source_open(MemoryContext parent, Snapshot snap, const SiftAggInput *in, const SiftAggVexpr *quals, const SiftF1Scan *scan);
-#define sift_f1_source_elems ((const SiftF1ElemBatch *const *(*)(SiftAggSource *src)) sift_vtbl_f1_host_pg[24])
+#define sift_f1_source_elems ((const SiftF1ElemBatch *const *(*)(SiftAggSource *src)) sift_vtbl_f1_host_pg[23])
 typedef struct SiftF1Member SiftF1Member;
 typedef struct SiftF1Elems SiftF1Elems;
 typedef struct SiftF1TextTest
@@ -788,7 +786,7 @@ extern void *sift_f1_open_reader(SiftF1Src *s, const SiftF1Range *range);
 extern bool sift_f1_src_fetch(SiftAggSource *base, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull);
 extern bool sift_f1_src_fetch_row(SiftF1Src *s, uint64 tag);
 extern const SiftFilter *sift_f1_src_tid_pages(SiftF1Src *s);
-#define sift_f1_src_raise ((void (*)(SiftAggSource *base, int col, uint64 tag)) sift_vtbl_f1_host_pg[26])
+#define sift_f1_src_raise ((void (*)(SiftAggSource *base, int col, uint64 tag)) sift_vtbl_f1_host_pg[25])
 extern void sift_f1_src_bind_tests(SiftF1Src *s, const SiftF1Scan *scan);
 #include "core/ffi.h"
 #include "core/cachebudget.h"

@@ -67,8 +67,8 @@ typedef struct F1A1Publish {
 	SiftSegEntry *segs;
 	int			nsegs;
 } F1A1Publish;
-#define sift_rs_f1a1_cb ((uint64 (*)(uint32 id, void *a, void *b, void *c, void *d, uint64 u)) sift_vtbl_f1_host_pg[72])
-#define sift_rs_f1a1_cb_try ((SiftStatus (*)(uint32 id, void *a, void *b, void *c, void *d, uint64 u, uint64 *out, SiftErrBuf *err)) sift_vtbl_f1_host_pg[73])
+#define sift_rs_f1a1_cb ((uint64 (*)(uint32 id, void *a, void *b, void *c, void *d, uint64 u)) sift_vtbl_f1_host_pg[71])
+#define sift_rs_f1a1_cb_try ((SiftStatus (*)(uint32 id, void *a, void *b, void *c, void *d, uint64 u, uint64 *out, SiftErrBuf *err)) sift_vtbl_f1_host_pg[72])
 extern void sift_rs_ordm_release(void *arg);
 static set_rel_pathlist_hook_type prev_pathlist_hook;
 static ColScanAcc *f1a1_scan_acc;
@@ -593,16 +593,6 @@ void sift_pg_f1_get_heapam_table_am_routine(void *heap, int64 *out_num, bool *ou
 	*out_flag2 = h->rd_createSubid == InvalidSubTransactionId && h->rd_newRelfilelocatorSubid == InvalidSubTransactionId;
 	*out_value = h->rd_rel->reltuples;
 	*out_value2 = h->rd_locator.relNumber;
-}
-SiftStatus sift_pg_f1_define_custom_enum_variable(SiftErrBuf *err) {
-	SiftStatus status; SIFT_HOST_TRY(err, status) {
-#ifdef SIFT_TESTING
-		static const struct config_enum_entry opts[] = {{"auto", SIFT_BUILD_SOURCE_AUTO, false}, {"heap", SIFT_BUILD_SOURCE_HEAP, false}, {NULL, 0, false}};
-		DefineCustomEnumVariable("sift.col_build_source", "Where CREATE INDEX and REINDEX of a sift_col index take their rows from: auto or heap.", "auto prices the paths and says its choice in a NOTICE; heap always scans the heap.", &sift_col_build_source, SIFT_BUILD_SOURCE_AUTO, opts, PGC_USERSET, 0, NULL, NULL, NULL);
-#endif
-	}
-	SIFT_HOST_CATCH();
-	return status;
 }
 SiftStatus sift_pg_f1_scan_get_access_strategy(bool flag, void *rel, bool flag2, void *feed, uint64 btrun_sz, void **out_ptr, void **out_ptr2, SiftErrBuf *err) {
 	CF_TRY(err, BufferAccessStrategy strat = flag ? GetAccessStrategy(BAS_BULKREAD) : NULL;

@@ -328,7 +328,7 @@ extern void sift_par_pool_wait(void);
 #define sift_par_pool_drain ((void (*)(void)) sift_vtbl_runtime_host_pg[82])
 #define sift_par_pool_busy ((bool (*)(void)) sift_vtbl_runtime_host_pg[81])
 #ifdef SIFT_TESTING
-#define sift_par_pool_live ((int (*)(void)) sift_vtbl_runtime_host_pg_testing[12])
+#define sift_par_pool_live ((int (*)(void)) sift_vtbl_runtime_host_pg_testing[11])
 #endif
 typedef struct SiftMorsel
 {

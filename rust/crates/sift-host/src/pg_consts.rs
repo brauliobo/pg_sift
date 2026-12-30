@@ -75,6 +75,7 @@ pub const PGC_SUSET: c_int = 5;
 pub const PGC_USERSET: c_int = 6;
 pub const PGC_S_OVERRIDE: c_int = 10;
 pub const GUC_UNIT_KB: c_int = 0x0100_0000;
+pub const GUC_UNIT_MB: c_int = 0x0400_0000;
 pub const GUC_UNIT_MS: c_int = 0x1000_0000;
 pub const GUC_NO_SHOW_ALL: c_int = 0x0004;
 pub const GUC_NOT_IN_SAMPLE: c_int = 0x0080;

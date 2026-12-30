@@ -1,9 +1,9 @@
 use crate::hooks::{
-    core_ereport, core_ereport_err, guc_enum, host_alloc_in, sift_cache_lru_enter, sift_cache_lru_find,
-    sift_cache_lru_touch, sift_errctx_scope, sift_may_inspect_rel, sift_rs_quar_consume_damage,
-    sift_rs_quar_drain_asks, sift_rs_quar_enqueue_ask, sift_rs_quar_find, sift_rs_quar_guard_decision,
-    sift_rs_quar_is_damaged, sift_rs_quar_note_damage, sift_rs_quar_persisting_get, sift_rs_quar_persisting_set,
-    sift_rs_quar_record_local, sift_rs_quar_unpublished_set, sift_worker_subject, sift_xact_touch,
+    core_ereport, core_ereport_err, host_alloc_in, sift_cache_lru_enter, sift_cache_lru_find, sift_cache_lru_touch,
+    sift_errctx_scope, sift_may_inspect_rel, sift_rs_quar_consume_damage, sift_rs_quar_drain_asks,
+    sift_rs_quar_enqueue_ask, sift_rs_quar_find, sift_rs_quar_guard_decision, sift_rs_quar_is_damaged,
+    sift_rs_quar_note_damage, sift_rs_quar_persisting_get, sift_rs_quar_persisting_set, sift_rs_quar_record_local,
+    sift_rs_quar_unpublished_set, sift_worker_subject, sift_xact_touch,
 };
 use crate::plan::maint::entry::sift_index_quarantined;
 use crate::plan::quarantine::orch::{
@@ -12,10 +12,10 @@ use crate::plan::quarantine::orch::{
 };
 use crate::plan::quarantine::pg_entry::{
     CFlagForget, CFlagMemo, GetCurrentTimestamp, IsTransactionState, IsUnderPostmaster,
-    LocalExecuteInvalidationMessage, MyDatabaseId, ON_CORRUPTION_OPTS, QUAR_XACT_HOOKED, RecoveryInProgress,
-    RelationClose, RelationIdGetRelation, SIFT_META_QUARANTINED, flags_lru_ptr, is_parallel_worker, pg_try,
-    quar_host_lock, quar_host_unlock, rel_fields, sift_on_corruption, sift_quar_is_sift_index, sift_quar_local,
-    sift_quar_table, unpack_sql_state,
+    LocalExecuteInvalidationMessage, MyDatabaseId, QUAR_XACT_HOOKED, RecoveryInProgress, RelationClose,
+    RelationIdGetRelation, SIFT_META_QUARANTINED, flags_lru_ptr, is_parallel_worker, pg_try, quar_host_lock,
+    quar_host_unlock, rel_fields, sift_on_corruption, sift_quar_is_sift_index, sift_quar_local, sift_quar_table,
+    unpack_sql_state,
 };
 use crate::plan::quarantine::sql::sift_rs_quar_collect_and_reap;
 use core::ffi::{CStr, c_char, c_int};
@@ -199,19 +199,6 @@ pub unsafe fn quar_host_pstrdup_try(src: *const c_char) -> Result<*mut c_char, S
         }
         sift_pg_base::guard::write_slice(p.cast::<u8>(), bytes.as_ref());
         Ok(p.cast())
-    }
-}
-pub unsafe fn sift_quarantine_define_gucs() {
-    unsafe {
-        guc_enum(
-            c"sift.on_corruption",
-            c"What a sift index does when it finds its own damage: quarantine (leave service, queries run on the heap) or error.",
-            Some(c"quarantine records the damage, raises the error once, and takes the index out of service: statements plan without it and give the answers of the plain plans, writes and VACUUM skip it with a warning, until REINDEX rebuilds it. error only raises the damage and records nothing (the behaviour before 5.0): an index that is out of service stays out of service until REINDEX, whatever this says."),
-            &raw mut sift_on_corruption,
-            1,
-            ON_CORRUPTION_OPTS.as_ptr(),
-            5,
-        );
     }
 }
 pub unsafe fn quarantine_rows_srf(fcinfo: *mut HostCallInfo) {

@@ -70,13 +70,12 @@ pub static sift_vtbl_f1_host: sift_pg_base::FnTable<54> = sift_pg_base::FnTable(
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_host_pg: sift_pg_base::FnTable<108> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_host_pg: sift_pg_base::FnTable<107> = sift_pg_base::FnTable([
     crate::keycols::pg_sample::keycols_col_stats as *const (),
     crate::leaf::reader_vtables::sift_b3_f1_close as *const (),
     crate::leaf::reader_vtables::sift_b3_f1_granules as *const (),
     crate::amscan::pg_scan_itup::sift_col_amcanreturn as *const (),
     crate::keycols::pg_sample::sift_col_auto_paths as *const (),
-    crate::build::pg::btree::sift_col_build_define_gucs as *const (),
     crate::leaf::rollup_callbacks::sift_col_caps as *const (),
     crate::scan::source::ops::sift_col_def as *const (),
     crate::engine::pg::pagg_rc::sift_col_pagg_spec as *const (),
