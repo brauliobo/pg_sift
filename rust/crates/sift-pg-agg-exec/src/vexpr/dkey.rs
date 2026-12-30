@@ -68,20 +68,29 @@ unsafe fn dkey_varlena_inner(k: *mut CSiftBytes, d: u64, trim_blanks: bool) -> R
 }
 unsafe fn dkey_datum_inner(k: *mut CSiftBytes, typid: u32, d: u64) -> Result<(), SiftError> {
     unsafe {
-        if typid == UUIDOID {
-            return key::fixed16(&mut *k, &*(d as *const [u8; 16]));
+        match typid {
+            BOOLOID => key::integer(&mut *k, i64::from(d != 0)),
+            INT2OID => key::integer(&mut *k, i64::from(d as i16)),
+            INT4OID | DATEOID => key::integer(&mut *k, i64::from(d as i32)),
+            OIDOID => key::integer(&mut *k, i64::from(d as u32)),
+            INT8OID | TIMEOID | TIMESTAMPOID | TIMESTAMPTZOID => key::integer(&mut *k, d as i64),
+            FLOAT4OID => key::integer(&mut *k, canon_f64_bits(crate::host::sift_f4_datum_wide(d as usize)) as i64),
+            FLOAT8OID => key::integer(&mut *k, canon_f64_bits(f64::from_bits(d)) as i64),
+            TEXTOID | VARCHAROID | BYTEAOID => dkey_varlena_inner(k, d, false),
+            BPCHAROID => dkey_varlena_inner(k, d, true),
+            UUIDOID => key::fixed16(&mut *k, &*(d as *const [u8; 16])),
+            NUMERICOID => {
+                let (mut data, mut len) = (ptr::null_mut(), 0);
+                let wire = c_try(|| sift_distinct_wire(d, &mut data, &mut len))?;
+                let res = key::bytes(&mut *k, data.cast(), len);
+                sift_host_free(wire);
+                res
+            }
+            _ => Err(SiftError::unsupported(
+                format!("count distinct: no exact key for type {typid}"),
+                "Plan the query without Sift Aggregate (SET sift.enable_agg = off).",
+            )),
         }
-        if typid == BYTEAOID {
-            return dkey_varlena_inner(k, d, false);
-        }
-        if typid != NUMERICOID {
-            return Err(SiftError::invariant(format!("count distinct: a key from a datum of type {typid}")));
-        }
-        let (mut data, mut len) = (ptr::null_mut(), 0);
-        let wire = c_try(|| sift_distinct_wire(d, &mut data, &mut len))?;
-        let res = key::bytes(&mut *k, data.cast(), len);
-        sift_host_free(wire);
-        res
     }
 }
 pub unsafe fn sift_dkey_vec(k: *mut CSiftBytes, v: *const CSiftVec, row: u32, slab: *const c_char) {
@@ -113,27 +122,7 @@ pub unsafe fn sift_distinct_row_key_res(
                 key::append(&mut *k, &[0])?;
                 continue;
             }
-            let d = vals_s[c];
-            let ty = tids_s[c];
-            match ty {
-                BOOLOID => key::integer(&mut *k, i64::from(d != 0))?,
-                INT2OID => key::integer(&mut *k, i64::from(d as i16))?,
-                INT4OID | DATEOID => key::integer(&mut *k, i64::from(d as i32))?,
-                OIDOID => key::integer(&mut *k, i64::from(d as u32))?,
-                INT8OID | TIMEOID | TIMESTAMPOID | TIMESTAMPTZOID => key::integer(&mut *k, d as i64)?,
-                FLOAT4OID => key::integer(&mut *k, canon_f64_bits(crate::host::sift_f4_datum_wide(d as usize)) as i64)?,
-                FLOAT8OID => key::integer(&mut *k, canon_f64_bits(f64::from_bits(d)) as i64)?,
-                TEXTOID | VARCHAROID | BYTEAOID => dkey_varlena_inner(k, d, false)?,
-                BPCHAROID => dkey_varlena_inner(k, d, true)?,
-                UUIDOID => key::bytes(&mut *k, (d as *const u8).cast(), 16)?,
-                NUMERICOID => dkey_datum_inner(k, NUMERICOID, d)?,
-                _ => {
-                    return Err(SiftError::unsupported(
-                        format!("count distinct: no exact key for type {ty}"),
-                        "Plan the query without Sift Aggregate (SET sift.enable_agg = off).",
-                    ));
-                }
-            }
+            dkey_datum_inner(k, tids_s[c], vals_s[c])?;
         }
         Ok(())
     }
