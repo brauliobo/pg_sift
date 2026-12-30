@@ -53,6 +53,7 @@ unsafe extern "C" fn dead_term_cb(
     _len: c_int,
     info: *const SiftTermInfo,
 ) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     unsafe {
         let ds = &mut *arg.cast::<DeadScanCtx>();
         if ds.status != SiftStatus::Ok {
@@ -116,6 +117,7 @@ unsafe extern "C" fn dead_term_cb(
         }
         true
     }
+})
 }
 fn dead_window_rs(ds: &mut DeadScanCtx, last: bool) -> Result<(), SiftStatus> {
     ds.slot = 0;

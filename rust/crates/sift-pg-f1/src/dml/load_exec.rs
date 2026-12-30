@@ -526,6 +526,7 @@ fn flush_and_drop_rs(ld: *mut LoadState) -> Result<(), SiftError> {
     res
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_load_xact_event(ev: c_int, _arg: *mut c_void) {
+    sift_pg_base::ffi_catch_or!((), {
     let _ = tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 100);
     if !matches!(ev, 0 | 2 | 4 | 5 | 6) {
         return;
@@ -549,6 +550,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_load_xact_event(ev: c_int, _arg: *mut
             Ok(())
         });
     }
+})
 }
 pub(crate) unsafe extern "C" fn sift_rs_f1_load_subxact_event(
     ev: c_int,
@@ -556,6 +558,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_load_subxact_event(
     _par: u32,
     _arg: *mut c_void,
 ) {
+    sift_pg_base::ffi_catch_or!((), {
     if ev != 3 && ev != 2 {
         return;
     }
@@ -578,6 +581,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_load_subxact_event(
             Ok(())
         });
     }
+})
 }
 pub(crate) fn load_wanted_rs(
     rel: *mut sift_abi::HostRel,

@@ -366,6 +366,7 @@ unsafe extern "C" fn entry_reset_cb(arg: *mut c_void) {
     }
 }
 unsafe extern "C" fn container_reset_cb(arg: *mut c_void) {
+    sift_pg_base::ffi_catch_or!((), {
     let c = arg.cast::<CContainerSlot>();
     let mut should_free = false;
     CACHE.with(|cell| {
@@ -406,6 +407,7 @@ unsafe extern "C" fn container_reset_cb(arg: *mut c_void) {
     if should_free {
         free_container(c);
     }
+})
 }
 fn mark_children(s: &mut CacheState, parent: *mut HostMemCtx) {
     unsafe {

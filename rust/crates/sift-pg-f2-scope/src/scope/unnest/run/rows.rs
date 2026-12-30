@@ -491,6 +491,7 @@ struct BqCbArg<'a> {
     err: Option<SiftError>,
 }
 unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *const CSiftVec {
+    sift_pg_base::ffi_catch_or!(core::ptr::null(), {
     unsafe {
         let ba = &mut *arg.cast::<BqCbArg<'_>>();
         let (u, ic) = (&mut *ba.u, &*c);
@@ -520,8 +521,9 @@ unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *co
             }
         }
         u.nbq += 1;
-        &u.bqv[idx]
+        &raw const u.bqv[idx]
     }
+})
 }
 pub(crate) unsafe fn setup_bq(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftError> {
     unsafe {

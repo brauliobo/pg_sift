@@ -74,6 +74,7 @@ unsafe extern "C" fn tablesample_walk_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     unsafe {
         let res = (|| -> Result<bool, SiftError> {
             let w = &mut *ctx.cast::<TablesampleWalk>();
@@ -135,6 +136,7 @@ unsafe extern "C" fn tablesample_walk_cb(
             true
         })
     }
+})
 }
 fn run_tablesample_walk(
     n: *mut sift_abi::PgNode,
@@ -250,6 +252,7 @@ unsafe extern "C" fn strip_nulling_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
+    sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
     unsafe {
         let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
             if n.is_null() {
@@ -299,6 +302,7 @@ unsafe extern "C" fn strip_nulling_cb(
         })();
         cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
     }
+})
 }
 fn run_strip_nulling(
     n: *mut sift_abi::PgNode,

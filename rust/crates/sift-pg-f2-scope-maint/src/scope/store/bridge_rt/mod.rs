@@ -544,6 +544,7 @@ pub(super) unsafe extern "C" fn mark_summary_cb(
     summary_raw: *const crate::cube::abi::SiftScopeMetaC,
     arg: *mut c_void,
 ) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let summary = &*summary_raw;
         let inputs = sift_pg_base::guard::opt_slice_mut(
@@ -571,6 +572,7 @@ pub(super) unsafe extern "C" fn mark_summary_cb(
             let _ = sift_pg_mcxt_switch(old);
         }
     }
+})
 }
 pub unsafe fn sift_f2s_bridge_prune(rel: *mut HostRel) {
     let prune_lineage = !BRIDGE_SKIP_LINEAGE.with(Cell::get);

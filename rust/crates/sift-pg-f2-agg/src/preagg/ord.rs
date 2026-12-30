@@ -349,6 +349,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
     sink: SiftHybridSink,
     arg: *mut c_void,
 ) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let CSiftHybridScan {
             heap,
@@ -460,6 +461,7 @@ pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_scan(
             crate::stats::colstat::sift_agg_vis_free(a.vis.as_mut_ptr().cast());
         }
     }
+})
 }
 pub(crate) unsafe extern "C" fn sift_f2as_pg_hybrid_survey(s: *const CSiftHybridScan) -> u64 {
     unsafe {

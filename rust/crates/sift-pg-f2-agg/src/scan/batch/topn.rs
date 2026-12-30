@@ -462,6 +462,7 @@ unsafe extern "C" fn top_device_cb(src: *mut c_void, dev: *const CSiftAggTopNDev
     unsafe { (*src.cast::<TopSrc>()).dev = *dev };
 }
 unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         pg_global::call(|eb| {
             let s = src.cast::<TopSrc>();
@@ -587,6 +588,7 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
             SiftStatus::Ok
         });
     }
+})
 }
 #[inline]
 fn part_k0(s: &TopSrc, d: &CSiftPartDesc, clean: u32) -> CSiftTournBound {

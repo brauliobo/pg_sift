@@ -312,6 +312,7 @@ unsafe fn sparse_rows(
     }
 }
 pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, tok: *const c_void) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         pg_global::call(|eb| {
             let s = src.cast::<TopSrc>();
@@ -493,6 +494,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
             err_status(eb)
         });
     }
+})
 }
 pub(super) unsafe extern "C" fn top_fetch_cb(
     src: *mut c_void,

@@ -283,11 +283,11 @@ unsafe extern "C" fn outer_terms_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    unsafe {
+    sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), unsafe {
+        if n.is_null() {
+            return ptr::null_mut();
+        }
         let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
-            if n.is_null() {
-                return Ok(ptr::null_mut());
-            }
             let c = &mut *ctx.cast::<OuterTermsCtx>();
             let ni = node_inspect(n.cast())?;
             if ni.tag == TAG_PARAM {
@@ -304,7 +304,7 @@ unsafe extern "C" fn outer_terms_cb(
             mutator_recurse(n.cast(), (outer_terms_cb as *mut u8).cast(), ctx.cast())
         })();
         cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
-    }
+    })
 }
 pub fn unnest_exists_rte_inner(
     rte_ptr: *const sift_abi::PgNode,

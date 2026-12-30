@@ -261,6 +261,7 @@ unsafe extern "C" fn walk_term_cb(
     len: c_int,
     info: *const SiftTermInfo,
 ) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     let w = arg.cast::<Walk>();
     let mut eb = SiftErrBuf::default();
     unsafe {
@@ -553,6 +554,7 @@ unsafe extern "C" fn walk_term_cb(
         pg_mcxt_reset((*w).tcxt);
         true
     }
+})
 }
 pub unsafe extern "C" fn sift_seg_walk(
     seg: *mut CSiftSegment,

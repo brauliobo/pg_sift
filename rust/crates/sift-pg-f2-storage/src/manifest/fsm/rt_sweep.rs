@@ -213,6 +213,7 @@ unsafe extern "C" fn sweep_emit_cb(
     start: u32,
     nblocks: u32,
 ) {
+    sift_pg_base::ffi_catch_or!((), {
     let s = unsafe { &mut *ctx.cast::<SweepPass>() };
     let k = kind as usize;
     if k < SIFT_NBLK_KINDS {
@@ -225,6 +226,7 @@ unsafe extern "C" fn sweep_emit_cb(
         return;
     }
     s.held.push((start, nblocks));
+})
 }
 fn run_sweep_walk(rel: *mut sift_abi::HostRel) -> Result<SweepPass, SiftError> {
     unsafe {

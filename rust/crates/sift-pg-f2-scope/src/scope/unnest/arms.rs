@@ -270,6 +270,7 @@ unsafe extern "C" fn arms_try_granule_cb(
     arg: *mut c_void,
     offer: *const sift_abi::handles::SiftF2GranOffer,
 ) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     unsafe {
         let ctx = &mut *arg.cast::<UnnestArmsCtx>();
         if ctx.cb_status != SiftStatus::Ok {
@@ -317,6 +318,7 @@ unsafe extern "C" fn arms_try_granule_cb(
         }
         all_done
     }
+})
 }
 pub unsafe fn sift_rs_agg_unnest_run_arms(
     cohort: *mut sift_abi::handles::SiftAggFuseCohort,

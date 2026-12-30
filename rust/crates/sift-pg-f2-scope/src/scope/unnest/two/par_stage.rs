@@ -19,6 +19,7 @@ pub(crate) unsafe extern "C" fn stream_stop_cb(arg: *mut c_void) {
     p.cont_cv.notify_all();
 }
 pub(crate) unsafe extern "C" fn stream_work_cb(worker: i32, arg: *mut c_void) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let p = &*arg.cast::<StreamParState>();
         let mut q = p.queue_mu.lock().unwrap_or_else(|e| e.into_inner());
@@ -37,6 +38,7 @@ pub(crate) unsafe extern "C" fn stream_work_cb(worker: i32, arg: *mut c_void) {
             }
         }
     }
+})
 }
 impl StreamParState {
     fn emit_batch(&mut self, slot_idx: usize) -> Result<(), SiftError> {

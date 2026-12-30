@@ -183,6 +183,7 @@ pub unsafe extern "C" fn sift_rs_rows_datum_value_cb(
     item: i32,
     isnull: *mut bool,
 ) -> u64 {
+    sift_pg_base::ffi_catch_or!(0, {
     unsafe {
         let c = &*ctx.cast::<DatumCand>();
         let tk = (*(*c.r).spec).topk_item[item as usize];
@@ -190,6 +191,7 @@ pub unsafe extern "C" fn sift_rs_rows_datum_value_cb(
         *isnull = *c.isnull.add(pos);
         *c.values.add(pos)
     }
+})
 }
 unsafe fn rows_keep(r: &mut CSiftAggRows) -> Result<(), SiftError> {
     unsafe {

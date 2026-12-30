@@ -83,9 +83,11 @@ unsafe extern "C" fn pin_fill_cb(
     o: *mut CParGroupBatch,
     e: *mut CSiftErr,
 ) -> bool {
-    unsafe {
+    sift_pg_base::ffi_catch_or!(false, unsafe {
         let r = &mut *a.cast::<CSiftAggPinRun>();
-        let fill_fn = r.d.fill.unwrap_or_else(|| unreachable!());
+        let Some(fill_fn) = r.d.fill else {
+            return false;
+        };
         if !fill_fn(
             r.d.arg,
             w,
@@ -96,9 +98,11 @@ unsafe extern "C" fn pin_fill_cb(
         ) {
             return false;
         }
-        r.w[w as usize].rows += u64::from((*o).n);
+        if let Some(slot) = r.w.get_mut(w as usize) {
+            slot.rows += u64::from((*o).n);
+        }
         true
-    }
+    })
 }
 unsafe extern "C" fn pop_feed(v: *mut c_void, it: u32) -> bool {
     unsafe {
@@ -127,35 +131,28 @@ unsafe extern "C" fn pop_p1(
     d: *mut u32,
     e: *mut CSiftErr,
 ) -> bool {
-    unsafe {
-        (sift_par_group_ops.phase1.unwrap_or_else(|| unreachable!()))(
-            (*v.cast::<CSiftAggPinRun>()).grp,
-            t,
-            l,
-            h,
-            s,
-            d,
-            e,
-        )
-    }
+    sift_pg_base::ffi_catch_or!(false, unsafe {
+        let Some(f) = sift_par_group_ops.phase1 else {
+            return false;
+        };
+        f((*v.cast::<CSiftAggPinRun>()).grp, t, l, h, s, d, e)
+    })
 }
 unsafe extern "C" fn pop_prep(v: *mut c_void, t: c_int, e: *mut CSiftErr) -> bool {
-    unsafe {
-        (sift_par_group_ops.prepare.unwrap_or_else(|| unreachable!()))(
-            (*v.cast::<CSiftAggPinRun>()).grp,
-            t,
-            e,
-        )
-    }
+    sift_pg_base::ffi_catch_or!(false, unsafe {
+        let Some(f) = sift_par_group_ops.prepare else {
+            return false;
+        };
+        f((*v.cast::<CSiftAggPinRun>()).grp, t, e)
+    })
 }
 unsafe extern "C" fn pop_seal(v: *mut c_void, np: *mut u32, e: *mut CSiftErr) -> bool {
-    unsafe {
-        (sift_par_group_ops.seal.unwrap_or_else(|| unreachable!()))(
-            (*v.cast::<CSiftAggPinRun>()).grp,
-            np,
-            e,
-        )
-    }
+    sift_pg_base::ffi_catch_or!(false, unsafe {
+        let Some(f) = sift_par_group_ops.seal else {
+            return false;
+        };
+        f((*v.cast::<CSiftAggPinRun>()).grp, np, e)
+    })
 }
 unsafe extern "C" fn pop_p2(
     v: *mut c_void,
@@ -164,29 +161,26 @@ unsafe extern "C" fn pop_p2(
     w: *mut CSiftArena,
     e: *mut CSiftErr,
 ) -> bool {
-    unsafe {
-        (sift_par_group_ops.phase2.unwrap_or_else(|| unreachable!()))(
-            (*v.cast::<CSiftAggPinRun>()).grp,
-            t,
-            p,
-            w,
-            e,
-        )
-    }
+    sift_pg_base::ffi_catch_or!(false, unsafe {
+        let Some(f) = sift_par_group_ops.phase2 else {
+            return false;
+        };
+        f((*v.cast::<CSiftAggPinRun>()).grp, t, p, w, e)
+    })
 }
 unsafe extern "C" fn pop_fin(v: *mut c_void) {
-    unsafe {
-        (sift_par_group_ops.finish.unwrap_or_else(|| unreachable!()))(
-            (*v.cast::<CSiftAggPinRun>()).grp,
-        );
-    }
+    sift_pg_base::ffi_catch_or!((), unsafe {
+        if let Some(f) = sift_par_group_ops.finish {
+            f((*v.cast::<CSiftAggPinRun>()).grp);
+        }
+    })
 }
 unsafe extern "C" fn pop_ovf(v: *mut c_void, l: *const c_void, n: u32) {
-    unsafe {
-        (sift_par_group_ops
-            .overflow_drain
-            .unwrap_or_else(|| unreachable!()))((*v.cast::<CSiftAggPinRun>()).grp, l, n);
-    }
+    sift_pg_base::ffi_catch_or!((), unsafe {
+        if let Some(f) = sift_par_group_ops.overflow_drain {
+            f((*v.cast::<CSiftAggPinRun>()).grp, l, n);
+        }
+    })
 }
 static PIN_OPS: CSiftParOps = CSiftParOps {
     feed_slot: (pop_feed as *const u8).cast(),

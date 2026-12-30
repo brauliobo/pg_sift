@@ -94,6 +94,7 @@ unsafe fn retag_holder_cb(t: *const CSiftTouched, parent: u32) {
     }
 }
 pub unsafe extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut c_void) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let commit = event == XACT_EVENT_COMMIT || event == XACT_EVENT_PARALLEL_COMMIT;
         let rows = ROWS_TBL.get();
@@ -200,6 +201,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut
         sift_touched_reset();
         sift_esc_xact_end(event);
     }
+})
 }
 pub unsafe extern "C" fn sift_tbl_rowlock_subxact_cb(
     event: c_int,

@@ -64,6 +64,7 @@ unsafe extern "C" fn freeze_swap_cb(
     _x: *mut c_void,
     arg: *mut c_void,
 ) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let fa = &*arg.cast::<CFreezeArg>();
         let nsegs = rd_at::<c_int>(d, 4).max(0) as usize;
@@ -96,6 +97,7 @@ unsafe extern "C" fn freeze_swap_cb(
             e.reserved = sresv[i];
         }
     }
+})
 }
 #[inline]
 pub(crate) unsafe fn dir_segs<'a>(st: *mut sift_abi::HostTableState) -> &'a [CSiftSegEntry] {

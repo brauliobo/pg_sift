@@ -162,6 +162,7 @@ unsafe extern "C" fn collect_row_cb(
     cell: *const CSiftCell,
     ctx: *mut c_void,
 ) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let pc = &mut *ctx.cast::<ElemPatchRowCtx>();
         let lidx = usize::from(leaf_idx);
@@ -244,6 +245,7 @@ unsafe extern "C" fn collect_row_cb(
             }
         }
     }
+})
 }
 unsafe fn dict_code(
     kd: *const CSiftKeyDict,

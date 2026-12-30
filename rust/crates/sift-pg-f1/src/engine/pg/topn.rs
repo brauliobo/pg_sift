@@ -231,6 +231,7 @@ unsafe extern "C" fn topn_fetches_tramp(src: *mut c_void) -> u64 {
     unsafe { (*src.cast::<TopNSrc>()).fetched }
 }
 unsafe extern "C" fn topn_scan_tramp(src: *mut c_void, t: *mut c_void, _tok: *const c_void) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         pg_global::result(|| {
             let s = &*src.cast::<TopNSrc>();
@@ -252,6 +253,7 @@ unsafe extern "C" fn topn_scan_tramp(src: *mut c_void, t: *mut c_void, _tok: *co
             Ok(())
         });
     }
+})
 }
 unsafe extern "C" fn topn_fetch_tramp(
     src: *mut c_void,
@@ -261,6 +263,7 @@ unsafe extern "C" fn topn_fetch_tramp(
     values: *mut u64,
     isnull: *mut bool,
 ) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     let mut out = false;
     unsafe {
         pg_global::result(|| {
@@ -304,6 +307,7 @@ unsafe extern "C" fn topn_fetch_tramp(
         });
     }
     out
+})
 }
 unsafe extern "C" fn topn_close_tramp(src: *mut c_void) {
     unsafe {

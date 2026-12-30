@@ -45,6 +45,7 @@ struct DenseFill {
     twice: Vec<u64>,
 }
 unsafe extern "C" fn set_bit_cb(arg: *mut c_void, k: i64, _k2: i64) {
+    sift_pg_base::ffi_catch_or!((), {
     let df = unsafe { &mut *arg.cast::<DenseFill>() };
     let slot = (k as u64).wrapping_sub(df.lo as u64);
     let w = (slot / 64) as usize;
@@ -56,6 +57,7 @@ unsafe extern "C" fn set_bit_cb(arg: *mut c_void, k: i64, _k2: i64) {
         df.twice[w] |= mask;
     }
     df.bits[w] |= mask;
+})
 }
 unsafe extern "C" fn add_key_cb(arg: *mut c_void, k: i64, _k2: i64) {
     unsafe { (*arg.cast::<Vec<i64>>()).push(k) };

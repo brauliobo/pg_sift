@@ -152,6 +152,7 @@ unsafe extern "C" fn lookup_probe_qual_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
+    sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
     unsafe {
         let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
             if n.is_null() {
@@ -182,6 +183,7 @@ unsafe extern "C" fn lookup_probe_qual_cb(
         })();
         cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
     }
+})
 }
 fn rewrite_unique_left_lookup(q: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let qn = node_inspect(q.cast())?;

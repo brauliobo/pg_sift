@@ -515,10 +515,13 @@ unsafe extern "C" fn rg_fetch_cb(
     values: *mut u64,
     isnull: *mut bool,
 ) -> bool {
-    unsafe {
+    sift_pg_base::ffi_catch_or!(false, unsafe {
         let inp = (*s.cast::<Regroup>()).inp;
-        ((*inp).fetch.unwrap_or_else(|| unreachable!()))(inp, tag, attnos, n, values, isnull)
-    }
+        let Some(fetch) = (*inp).fetch else {
+            return false;
+        };
+        fetch(inp, tag, attnos, n, values, isnull)
+    })
 }
 unsafe extern "C" fn rg_close_cb(s: *mut CSiftAggSource) {
     unsafe {

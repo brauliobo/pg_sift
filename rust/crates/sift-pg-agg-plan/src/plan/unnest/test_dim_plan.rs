@@ -353,6 +353,7 @@ unsafe extern "C" fn res_mutator_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
+    sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
     unsafe {
         let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
             let c = &mut *ctx.cast::<TestResCtx>();
@@ -427,6 +428,7 @@ unsafe extern "C" fn res_mutator_cb(
         })();
         cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
     }
+})
 }
 fn run_res_mutator(
     n: *mut sift_abi::PgNode,

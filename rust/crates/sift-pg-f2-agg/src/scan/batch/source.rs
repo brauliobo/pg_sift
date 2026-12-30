@@ -113,6 +113,7 @@ pub(super) const fn src_col_width(t: u32) -> usize {
     }
 }
 unsafe extern "C" fn src_next_cb(base: *mut CSiftAggSource, out: *mut CSiftAggBatch) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     let mut got = false;
     unsafe {
         let s = base.cast::<JoinSrc>();
@@ -182,6 +183,7 @@ unsafe extern "C" fn src_next_cb(base: *mut CSiftAggSource, out: *mut CSiftAggBa
         });
     }
     got
+})
 }
 unsafe extern "C" fn src_fetch_cb(
     base: *mut CSiftAggSource,

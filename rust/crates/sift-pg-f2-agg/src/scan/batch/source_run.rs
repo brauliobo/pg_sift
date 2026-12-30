@@ -418,6 +418,7 @@ pub(super) unsafe fn batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_int 
     }
 }
 unsafe extern "C" fn par_gran_sink_cb(arg: *mut c_void, b: *const F2ScanBatch) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         pg_global::call(|eb| {
             let Some(bv) = crate::views::ScanBatchView::from_raw(b) else {
@@ -456,6 +457,7 @@ unsafe extern "C" fn par_gran_sink_cb(arg: *mut c_void, b: *const F2ScanBatch) {
             SiftStatus::Ok
         });
     }
+})
 }
 pub(super) unsafe fn par_batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_int {
     unsafe {

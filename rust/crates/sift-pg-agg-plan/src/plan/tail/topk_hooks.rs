@@ -640,6 +640,7 @@ pub unsafe fn sift_agg_subquery_ordered(
     }
 }
 pub unsafe extern "C" fn sift_agg_invert_parents(q: *mut c_void) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     unsafe {
         run_pg(false, || {
             let host = PtRestHost::new(&pg_hooks_ext);
@@ -648,8 +649,10 @@ pub unsafe extern "C" fn sift_agg_invert_parents(q: *mut c_void) -> bool {
             Ok(out[0] != 0)
         })
     }
+})
 }
 pub unsafe extern "C" fn sift_agg_distinct_key_presence(q: *mut c_void) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     unsafe {
         run_pg(false, || {
             let host = PtRestHost::new(&pg_hooks_ext);
@@ -658,4 +661,5 @@ pub unsafe extern "C" fn sift_agg_distinct_key_presence(q: *mut c_void) -> bool 
             Ok(out[0] != 0)
         })
     }
+})
 }

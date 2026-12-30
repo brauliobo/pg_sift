@@ -279,6 +279,7 @@ unsafe extern "C" fn zone_offer_cb(
     d: *const CSiftPartDesc,
     zone: *const CSiftF2PartZone,
 ) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     let mut handled = false;
     unsafe {
         pg_global::call(|eb| {
@@ -323,6 +324,7 @@ unsafe extern "C" fn zone_offer_cb(
         });
     }
     handled
+})
 }
 pub unsafe extern "C" fn sift_f2_agg_fold_slice(
     s: *mut CAggScan,

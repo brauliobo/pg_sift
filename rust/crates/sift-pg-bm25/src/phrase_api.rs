@@ -227,6 +227,7 @@ unsafe fn phrase_group(pc: *mut PhraseCur, g: *const SiftGrp) -> bool {
     matched
 }
 unsafe extern "C" fn phrase_seek(c: *mut SiftCur, mut target: u32) -> *const SiftGrp {
+    sift_pg_base::ffi_catch_or!(core::ptr::null(), {
     let pc = c.cast::<PhraseCur>();
     unsafe {
         if (*c).state == 2 {
@@ -258,6 +259,7 @@ unsafe extern "C" fn phrase_seek(c: *mut SiftCur, mut target: u32) -> *const Sif
         (*c).state = 2;
         ptr::null()
     }
+})
 }
 pub(crate) unsafe fn phrase_cursor(
     p: *mut CSiftPlan,

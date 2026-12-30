@@ -109,6 +109,7 @@ unsafe extern "C" fn resolve_ios_vars_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
+    sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
     let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
         if node.is_null() {
             return Ok(ptr::null_mut());
@@ -130,6 +131,7 @@ unsafe extern "C" fn resolve_ios_vars_cb(
         )
     })();
     unsafe { cb_finish((res).map(|p| p.cast()), node.cast(), st, err) }
+})
 }
 fn resolve_ios_vars(
     qual: *mut sift_abi::PgList,

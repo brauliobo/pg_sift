@@ -396,6 +396,7 @@ unsafe extern "C" fn grp_fill_cb(
     out: *mut crate::shared::CSiftParGroupBatch,
     err: *mut crate::shared::CSiftErr,
 ) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     unsafe {
         let r = &mut *ctx.cast::<UnParState>();
         let sl = &r.slots[(lo as usize) % r.nslots];
@@ -412,6 +413,7 @@ unsafe extern "C" fn grp_fill_cb(
             )
         }
     }
+})
 }
 unsafe extern "C" fn grp_emit_cb(
     ctx: *mut c_void,
@@ -424,6 +426,7 @@ unsafe extern "C" fn grp_emit_cb(
     }
 }
 unsafe extern "C" fn op_feed_cb(ctx: *mut c_void, item: u32) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     let r = unsafe { &mut *ctx.cast::<UnParState>() };
     if r.cb_status != SiftStatus::Ok {
         return false;
@@ -441,15 +444,19 @@ unsafe extern "C" fn op_feed_cb(ctx: *mut c_void, item: u32) -> bool {
     r.seq[at] = seq;
     r.mark_folded(seq, true);
     true
+})
 }
 unsafe extern "C" fn op_release_cb(ctx: *mut c_void, item: u32) {
+    sift_pg_base::ffi_catch_or!((), {
     let r = unsafe { &mut *ctx.cast::<UnParState>() };
     let at = (item as usize) % r.nslots;
     for c in 0..r.nel {
         r.slot_snaps[at][c] = None;
     }
+})
 }
 unsafe extern "C" fn op_fallback_cb(ctx: *mut c_void, item: u32) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let r = &mut *ctx.cast::<UnParState>();
         let at = (item as usize) % r.nslots;
@@ -462,6 +469,7 @@ unsafe extern "C" fn op_fallback_cb(ctx: *mut c_void, item: u32) {
             r.cb_status = st;
         }
     }
+})
 }
 unsafe extern "C" fn op_phase1_cb(
     ctx: *mut c_void,

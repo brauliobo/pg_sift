@@ -333,6 +333,7 @@ unsafe extern "C" fn list_scan_part_cb(
     add_fn: unsafe extern "C" fn(*mut c_void, u32, *const c_char, u32),
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    sift_pg_base::ffi_catch_or!(sift_abi::SiftStatus::ErrPanic, {
     unsafe {
         let mut p_ptr = ptr::null_mut();
         crate::try_status!(crate::status_of(
@@ -453,6 +454,7 @@ unsafe extern "C" fn list_scan_part_cb(
         }
         SiftStatus::Ok
     }
+})
 }
 pub(crate) unsafe fn sift_f2s_lists_infer(
     scan_ptr: *mut CScopeCursor,

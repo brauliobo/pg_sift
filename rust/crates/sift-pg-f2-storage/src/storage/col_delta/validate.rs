@@ -234,6 +234,7 @@ unsafe extern "C" fn count_part_moves_cb(arg: *mut c_void, page: *const c_char, 
     };
 }
 unsafe extern "C" fn part_moves_page_cb(arg: *mut c_void, page: *const c_char, depth: c_int) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let moves = &mut *arg.cast::<PartMoves>();
         if moves.err.is_some() {
@@ -287,6 +288,7 @@ unsafe extern "C" fn part_moves_page_cb(arg: *mut c_void, page: *const c_char, d
             seq += 1;
         }
     }
+})
 }
 #[derive(Debug)]
 pub struct SiftCdiValidation {

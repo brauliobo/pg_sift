@@ -128,6 +128,7 @@ unsafe extern "C" fn group_phase2(
     work: *mut CSiftArena,
     err: *mut CSiftErr,
 ) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     unsafe {
         let g = &mut *vg.cast::<CSiftParGroup>();
         let mut tab: CSiftCompact = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -190,6 +191,7 @@ unsafe extern "C" fn group_phase2(
         g.done[part as usize].v.store(true, Ordering::Release);
         true
     }
+})
 }
 struct PartialDrainCtx {
     g: *const CSiftParGroup,
@@ -274,6 +276,7 @@ unsafe extern "C" fn group_finish(vg: *mut c_void) {
     }
 }
 unsafe extern "C" fn group_overflow(vg: *mut c_void, left: *const c_void, nleft: u32) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let g = &mut *vg.cast::<CSiftParGroup>();
         if g.sp.topk == 0 {
@@ -330,6 +333,7 @@ unsafe extern "C" fn group_overflow(vg: *mut c_void, left: *const c_void, nleft:
             ovf(g.hooks.arg, left, nleft);
         }
     }
+})
 }
 pub unsafe fn alloc_boot_state<S, W>(
     ar: *mut CSiftParArenas,

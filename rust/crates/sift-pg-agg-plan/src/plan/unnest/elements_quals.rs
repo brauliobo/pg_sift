@@ -265,6 +265,7 @@ unsafe extern "C" fn elem_cols_mut_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
+    sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
     unsafe {
         let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
             if n.is_null() {
@@ -285,6 +286,7 @@ unsafe extern "C" fn elem_cols_mut_cb(
         })();
         cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
     }
+})
 }
 unsafe fn elem_pg_step(
     p: *mut crate::plan::abi::rewrite::CAggPlan,

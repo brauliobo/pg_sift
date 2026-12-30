@@ -347,6 +347,7 @@ unsafe extern "C" fn dump_post_cb(
     _plen: *const u32,
     n: c_int,
 ) {
+    sift_pg_base::ffi_catch_or!((), {
     let (d, ks, ts) = unsafe {
         (
             &mut *arg.cast::<HeapDumpCtx>(),
@@ -357,6 +358,7 @@ unsafe extern "C" fn dump_post_cb(
     for i in 0..ks.len() {
         d.bf.add(d.th, ks[i], ts[i]);
     }
+})
 }
 pub(crate) unsafe fn bm25_heap_check_doc_cb(
     arg: *mut c_void,

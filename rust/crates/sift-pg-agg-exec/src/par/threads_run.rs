@@ -189,20 +189,22 @@ unsafe extern "C" fn op_p1(
     d: *mut u32,
     e: *mut CSiftErr,
 ) -> bool {
-    unsafe {
+    sift_pg_base::ffi_catch_or!(false, unsafe {
         let p = &*vp.cast::<CSiftAggParScan>();
-        ((*scan_kind(&*(p)).ops)
-            .phase1
-            .unwrap_or_else(|| unreachable!()))(p.op.cast(), t, l, h, s, d, e)
-    }
+        let Some(f) = (*scan_kind(&*(p)).ops).phase1 else {
+            return false;
+        };
+        f(p.op.cast(), t, l, h, s, d, e)
+    })
 }
 unsafe extern "C" fn op_prep(vp: *mut c_void, t: c_int, e: *mut CSiftErr) -> bool {
-    unsafe {
+    sift_pg_base::ffi_catch_or!(false, unsafe {
         let p = &*vp.cast::<CSiftAggParScan>();
-        ((*scan_kind(&*(p)).ops)
-            .prepare
-            .unwrap_or_else(|| unreachable!()))(p.op.cast(), t, e)
-    }
+        let Some(f) = (*scan_kind(&*(p)).ops).prepare else {
+            return false;
+        };
+        f(p.op.cast(), t, e)
+    })
 }
 unsafe extern "C" fn op_seal(vp: *mut c_void, np: *mut u32, e: *mut CSiftErr) -> bool {
     unsafe {
@@ -224,27 +226,24 @@ unsafe extern "C" fn op_p2(
     w: *mut CSiftArena,
     e: *mut CSiftErr,
 ) -> bool {
-    unsafe {
+    sift_pg_base::ffi_catch_or!(false, unsafe {
         let p = &*vp.cast::<CSiftAggParScan>();
-        ((*scan_kind(&*(p)).ops)
-            .phase2
-            .unwrap_or_else(|| unreachable!()))(p.op.cast(), t, pt, w, e)
-    }
+        let Some(f) = (*scan_kind(&*(p)).ops).phase2 else {
+            return false;
+        };
+        f(p.op.cast(), t, pt, w, e)
+    })
 }
 unsafe extern "C" fn op_fin(vp: *mut c_void) {
-    unsafe {
+    sift_pg_base::ffi_catch_or!((), unsafe {
         let p = vp.cast::<CSiftAggParScan>();
         let k = scan_kind(&*(p));
         (*p).finishing = true;
         if op_partial(&*p) {
             if let Some(part_fn) = k.partial {
                 part_fn(p);
-            } else {
-                ((*k.ops).overflow_drain.unwrap_or_else(|| unreachable!()))(
-                    (*p).op.cast(),
-                    ptr::null(),
-                    0,
-                );
+            } else if let Some(drain_fn) = (*k.ops).overflow_drain {
+                drain_fn((*p).op.cast(), ptr::null(), 0);
             }
             return;
         }
@@ -255,21 +254,25 @@ unsafe extern "C" fn op_fin(vp: *mut c_void) {
             && (*(*p).spec).topk == 0
             && sift_agg_group_bulk_begin((*p).g.cast(), sift_par_group_records((*p).op.cast()))
         {
-            ((*k.ops).finish.unwrap_or_else(|| unreachable!()))((*p).op.cast());
+            if let Some(fin_fn) = (*k.ops).finish {
+                fin_fn((*p).op.cast());
+            }
             sift_agg_group_bulk_end((*p).g.cast());
         } else if let Some(fin_fn) = (*k.ops).finish {
             fin_fn((*p).op.cast());
         }
-    }
+    })
 }
 unsafe extern "C" fn op_ovf(vp: *mut c_void, l: *const c_void, nl: u32) {
-    unsafe {
+    sift_pg_base::ffi_catch_or!((), unsafe {
         let p = vp.cast::<CSiftAggParScan>();
         let k = scan_kind(&*(p));
-        if k.drains {
-            ((*k.ops).overflow_drain.unwrap_or_else(|| unreachable!()))((*p).op.cast(), l, nl);
+        if k.drains
+            && let Some(drain_fn) = (*k.ops).overflow_drain
+        {
+            drain_fn((*p).op.cast(), l, nl);
         }
-    }
+    })
 }
 static RUN_OPS: CSiftParOps = CSiftParOps {
     feed_slot: (op_feed as *const u8).cast(),
@@ -661,6 +664,7 @@ unsafe extern "C" fn grp_fill(
     }
 }
 unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParGroupRow) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let p = &mut *arg.cast::<CSiftAggParScan>();
         let (sp, sh) = (&*p.spec, &p.sh);
@@ -738,6 +742,7 @@ unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParG
         );
         sift_agg_group_fold_rec(p.g, key.as_ptr(), str_in.as_ptr(), nl, p.acc);
     }
+})
 }
 unsafe fn grp_create(
     p: *mut CSiftAggParScan,

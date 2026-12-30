@@ -164,6 +164,7 @@ fn cmp_str_ref(a: &CSiftStrRef, b: &CSiftStrRef) -> i32 {
     }
 }
 unsafe extern "C" fn row_better(va: *const c_void, vb: *const c_void, ctx: *const c_void) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     unsafe {
         let (sp, a, b) = (
             &*ctx.cast::<CSiftParRowsSpec>(),
@@ -201,6 +202,7 @@ unsafe extern "C" fn row_better(va: *const c_void, vb: *const c_void, ctx: *cons
         }
         a.tid < b.tid
     }
+})
 }
 unsafe fn rebase_text(sp: &CSiftParRowsSpec, e: &mut RowEnt, mut buf: *mut u8) {
     unsafe {
@@ -267,6 +269,7 @@ unsafe extern "C" fn row_store(
     cand: *const c_void,
     tk_ptr: *mut sift_pg_core::sys::runtime::shm_par::CParTopK,
 ) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     unsafe {
         let tk_ptr = tk_ptr.cast::<CSiftParTopK>();
         let tk = &mut *tk_ptr;
@@ -318,6 +321,7 @@ unsafe extern "C" fn row_store(
         }
         true
     }
+})
 }
 #[inline]
 fn beaten(sp: &CSiftParRowsSpec, bound: u64, b: &CSiftParRowsBatch, i: usize) -> bool {
@@ -339,6 +343,7 @@ unsafe extern "C" fn rows_phase1(
     done: *mut u32,
     err: *mut CSiftErr,
 ) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     unsafe {
         let r = &mut *vr.cast::<CSiftParRows>();
 
@@ -419,8 +424,10 @@ unsafe extern "C" fn rows_phase1(
         }
         true
     }
+})
 }
 unsafe extern "C" fn rows_finish(vr: *mut c_void) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let r = &mut *vr.cast::<CSiftParRows>();
         let Some((sorted, n)) =
@@ -456,6 +463,7 @@ unsafe extern "C" fn rows_finish(vr: *mut c_void) {
             emit(r.hooks.arg, &row);
         }
     }
+})
 }
 #[unsafe(no_mangle)]
 pub static sift_par_rows_ops: CSiftParOps = CSiftParOps {

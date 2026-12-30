@@ -345,6 +345,7 @@ unsafe extern "C" fn ent_ring_zone(
     min: *mut i64,
     max: *mut i64,
 ) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
         let sc = &*(*p_ptr).sc.cast::<CScopeCfgFull>();
@@ -359,6 +360,7 @@ unsafe extern "C" fn ent_ring_zone(
         *max = scale_time_i64(z.hi_bits as i64, sc.ring_unit[idx]);
         true
     }
+})
 }
 unsafe extern "C" fn ent_scan_ring(
     arg: *mut c_void,
@@ -370,6 +372,7 @@ unsafe extern "C" fn ent_scan_ring(
     hi: i64,
     out: *mut c_void,
 ) -> u32 {
+    sift_pg_base::ffi_catch_or!(0, {
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
         let mut g = 0u32;
@@ -414,6 +417,7 @@ unsafe extern "C" fn ent_scan_ring(
             n
         })
     }
+})
 }
 pub(crate) unsafe fn sift_f2s_entity(p_ptr: *mut CScopeParts) -> CScopeEntityFull {
     let p = unsafe { &*p_ptr };

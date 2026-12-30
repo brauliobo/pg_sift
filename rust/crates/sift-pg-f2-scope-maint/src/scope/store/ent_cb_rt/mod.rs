@@ -173,6 +173,7 @@ pub(super) fn zone_of(z: &CSiftZone, unit: i64) -> CScopeZone {
     }
 }
 unsafe extern "C" fn src_head(arg: *mut c_void, gidx: u32, h_ptr: *mut CScopeGranHead) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
         let p = &*p_ptr;
@@ -199,6 +200,7 @@ unsafe extern "C" fn src_head(arg: *mut c_void, gidx: u32, h_ptr: *mut CScopeGra
             h.extra_topk[q - 1] = zone_of(&rz, sc.ring_unit[q - 1]);
         }
     }
+})
 }
 unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCube) {
     unsafe {
@@ -346,6 +348,7 @@ unsafe extern "C" fn src_tail_ring(
     max: u32,
     out: *mut c_void,
 ) -> u32 {
+    sift_pg_base::ffi_catch_or!(0, {
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
         let mut g = 0u32;
@@ -390,6 +393,7 @@ unsafe extern "C" fn src_tail_ring(
             )
         })
     }
+})
 }
 pub(crate) use crate::f2::scope::store::build_rt::CEntHome;
 unsafe fn src_runs_inner(

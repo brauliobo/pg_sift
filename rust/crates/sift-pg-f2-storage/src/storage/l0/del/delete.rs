@@ -305,6 +305,7 @@ struct HashMatchCtx<'a> {
     cap: usize,
 }
 unsafe extern "C" fn hash_match_cb(arg: *mut c_void, g: u32, row: u16) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let ctx = &mut *arg.cast::<HashMatchCtx<'_>>();
         if (!ctx.rm.is_null()
@@ -326,6 +327,7 @@ unsafe extern "C" fn hash_match_cb(arg: *mut c_void, g: u32, row: u16) {
             c += 1;
         }
     }
+})
 }
 
 fn locate_via_tid_hash(

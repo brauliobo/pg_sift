@@ -65,27 +65,30 @@ fn fresh_idx(h: &CHrefIo, blk: u32) -> usize {
     panic!("a page of the references was formatted that its writer did not take");
 }
 unsafe extern "C" fn rs_href_alloc(ctx: *mut c_void) -> u32 {
-    unsafe {
+    sift_pg_base::ffi_catch_or!(0, unsafe {
         let h = &mut *ctx.cast::<CHrefIo>();
         let res = crate::f2::storage::l0::del::pg::meta_new_inner(h.rel, ptr::null_mut());
         let m = match res {
             Ok(m) => m,
             Err(e) => {
                 pg_result(h.rel, move || Err(e));
-                unreachable!()
+                return 0;
             }
         };
         let idx = h.nfresh as usize;
-        h.fresh[idx] = CMetaNew {
-            blk: m.blk,
-            _pad: 0,
-            gen_id: m.gen_id,
-        };
-        h.nfresh += 1;
+        if let Some(slot) = h.fresh.get_mut(idx) {
+            *slot = CMetaNew {
+                blk: m.blk,
+                _pad: 0,
+                gen_id: m.gen_id,
+            };
+            h.nfresh += 1;
+        }
         m.blk
-    }
+    })
 }
 unsafe extern "C" fn rs_href_alloc_pooled(ctx: *mut c_void, blks: *mut u32, n: c_int) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     unsafe {
         let h = &mut *ctx.cast::<CHrefIo>();
         if h.nspare >= n {
@@ -142,6 +145,7 @@ unsafe extern "C" fn rs_href_alloc_pooled(ctx: *mut c_void, blks: *mut u32, n: c
         }
         true
     }
+})
 }
 unsafe extern "C" fn rs_href_release(ctx: *mut c_void, blocks: *const u32, n: c_int) {
     unsafe {
@@ -180,6 +184,7 @@ unsafe extern "C" fn rs_href_page(
     ptype: u16,
     full: bool,
 ) -> *mut c_char {
+    sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
     unsafe {
         let h = &mut *ctx.cast::<CHrefIo>();
         let xn = h.x.n.max(0) as usize;
@@ -218,8 +223,10 @@ unsafe extern "C" fn rs_href_page(
         }
         pg
     }
+})
 }
 unsafe extern "C" fn rs_href_done(ctx: *mut c_void) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let h = &mut *ctx.cast::<CHrefIo>();
         let mut r = StageRows {
@@ -246,6 +253,7 @@ unsafe extern "C" fn rs_href_done(ctx: *mut c_void) {
 
         crate::f2::storage::common::pg_rs_call(h.rel, |eb| r2.flush(eb));
     }
+})
 }
 unsafe extern "C" fn rs_href_rdlock(ctx: *mut c_void, blk: u32, ptype: u16) -> *const c_char {
     unsafe {

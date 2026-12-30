@@ -316,6 +316,7 @@ unsafe extern "C" fn reach_late_cb(
     keyvec: *const *mut CSiftVec,
     argvec: *const *mut CSiftVec,
 ) {
+    sift_pg_base::ffi_catch_or!((), {
     pg_call(|| unsafe {
         let lp = &*arg.cast::<LatePair>();
         if (*bs).n_active == 0 {
@@ -344,6 +345,7 @@ unsafe extern "C" fn reach_late_cb(
         r.execute()?;
         Ok(())
     });
+})
 }
 unsafe fn emit_late_pair_inner(
     em_ptr: *const CSiftUnEmit,

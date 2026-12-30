@@ -479,6 +479,7 @@ struct W5RelPages {
     n: c_int,
 }
 unsafe extern "C" fn w5_rel_page(ctx: *mut c_void, blk: u32) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let r = &mut *ctx.cast::<W5RelPages>();
         r.blocks[r.n as usize] = blk;
@@ -491,6 +492,7 @@ unsafe extern "C" fn w5_rel_page(ctx: *mut c_void, blk: u32) {
             r.n = 0;
         }
     }
+})
 }
 pub unsafe fn sift_f2d_l0_dir_release_try(
     io: *const CL0PageIO,

@@ -90,6 +90,7 @@ pub(crate) unsafe extern "C" fn bin_pred_mask_cb(
     ctx: *const c_void,
     mask_out: *mut u8,
 ) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     if pred.is_null() || ctx.is_null() || mask_out.is_null() {
         return false;
     }
@@ -107,6 +108,7 @@ pub(crate) unsafe extern "C" fn bin_pred_mask_cb(
             false
         }
     }
+})
 }
 pub(crate) unsafe fn bind_aggs_rs(
     m: *const CMapPreagg,

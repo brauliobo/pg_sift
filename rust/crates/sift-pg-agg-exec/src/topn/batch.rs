@@ -349,18 +349,14 @@ unsafe extern "C" fn tbl_fetch_cb(
     values: *mut u64,
     isnull: *mut bool,
 ) -> bool {
-    unsafe {
+    sift_pg_base::ffi_catch_or!(false, unsafe {
         let s = &mut *vsrc.cast::<TblTopSrc>();
         s.fetches += 1;
-        ((*s.src).fetch.unwrap_or_else(|| unreachable!()))(
-            s.src,
-            (*w).tid,
-            attnos,
-            n,
-            values,
-            isnull,
-        )
-    }
+        let Some(fetch) = (*s.src).fetch else {
+            return false;
+        };
+        fetch(s.src, (*w).tid, attnos, n, values, isnull)
+    })
 }
 unsafe extern "C" fn tbl_fetches_cb(vsrc: *mut c_void) -> u64 {
     unsafe { (*vsrc.cast::<TblTopSrc>()).fetches }

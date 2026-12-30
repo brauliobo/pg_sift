@@ -362,6 +362,7 @@ unsafe extern "C" fn publish_batch_cb(
     deltas: *const *const CSiftManifestEntryDelta,
     n: u32,
 ) -> u64 {
+    sift_pg_base::ffi_catch_or!(0, {
     unsafe {
         let c = &mut *ctx.cast::<CombineCtx<'_>>();
         let rel = c.rel;
@@ -484,6 +485,7 @@ unsafe extern "C" fn publish_batch_cb(
             version
         }
     }
+})
 }
 
 pub(crate) fn commit_combined_inner(

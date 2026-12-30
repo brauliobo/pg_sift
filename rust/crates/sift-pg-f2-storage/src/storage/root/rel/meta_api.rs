@@ -268,6 +268,7 @@ unsafe extern "C" fn edit_fail_cb(
     arg: *const c_void,
     check_only: bool,
 ) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     if check_only {
         return true;
     }
@@ -283,6 +284,7 @@ unsafe extern "C" fn edit_fail_cb(
     m.maint_errcode = n.errcode;
     m.maint_errmsg = n.msg;
     true
+})
 }
 pub unsafe extern "C" fn sift_col_meta_note_failure(
     rel: *mut HostRel,

@@ -176,6 +176,7 @@ unsafe extern "C" fn star_expand_cb(
     fact_idx: *const u16,
     match_row: *const u32,
 ) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let ea = &mut *arg.cast::<ExpandArg<'_, '_>>();
         let (nm, dim_idx) = (nmatch as usize, ea.dim_idx);
@@ -200,6 +201,7 @@ unsafe extern "C" fn star_expand_cb(
             Some(&next_rows),
         );
     }
+})
 }
 fn fold_star_stage(
     ctx: &mut StarFoldCtx<'_>,

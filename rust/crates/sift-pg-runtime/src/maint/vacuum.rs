@@ -222,6 +222,7 @@ struct VacCleanupState {
     vac_succeeded: bool,
 }
 pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         pg_call(|| {
             let st = &mut *arg.cast::<VacCleanupState>();
@@ -306,6 +307,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
             Ok(())
         });
     }
+})
 }
 pub unsafe extern "C" fn sift_rs_maint_vaccleanup_cb(arg: *mut c_void) {
     unsafe {

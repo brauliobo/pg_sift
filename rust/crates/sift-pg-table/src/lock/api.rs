@@ -224,6 +224,7 @@ pub unsafe fn sift_tbl_rowlock_dirty_probe(
     }
 }
 pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut HostRel) {
+    sift_pg_base::ffi_catch_or!((), {
     let ntouched = sift_touched_count();
     if sift_touched_staged_count() == 0 || ntouched == 0 {
         return;
@@ -291,6 +292,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_staged_written(rel: *mut HostRel) {
             Ok(())
         });
     }
+})
 }
 fn probe_staged_key_rs(
     rel: *mut HostRel,

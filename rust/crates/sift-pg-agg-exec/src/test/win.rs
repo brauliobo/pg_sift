@@ -76,6 +76,7 @@ struct WinSrcState {
     afv: CSiftVec,
 }
 unsafe extern "C" fn wsrc_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     unsafe {
         let s = &mut *p.cast::<WinSrcState>();
         let len = if s.granule != 0 { s.granule } else { s.batch };
@@ -163,8 +164,10 @@ unsafe extern "C" fn wsrc_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> bo
         }
         true
     }
+})
 }
 unsafe extern "C" fn wsrc_skip_cb(p: *mut c_void, part_key: *const i64, part_nulls: *const bool) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let s = &mut *p.cast::<WinSrcState>();
         if s.granule == 0 || *part_nulls {
@@ -179,6 +182,7 @@ unsafe extern "C" fn wsrc_skip_cb(p: *mut c_void, part_key: *const i64, part_nul
             s.pos = s.n.min((g + 1) * s.granule);
         }
     }
+})
 }
 struct WinEmitCtx {
     rsi: *mut sift_abi::handles::ReturnSetInfo,
@@ -234,6 +238,7 @@ fn fmt_win_val(f: &CSiftWinFuncSpec, v: CSiftWinVal, err: *mut SiftErrBuf) -> Te
     }
 }
 unsafe extern "C" fn win_sink_cb(arg: *mut c_void, row_ptr: *const u8) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let ctx = &mut *arg.cast::<WinEmitCtx>();
         if ctx.failed {
@@ -281,6 +286,7 @@ unsafe extern "C" fn win_sink_cb(arg: *mut c_void, row_ptr: *const u8) {
             ctx.failed = true;
         }
     }
+})
 }
 fn parse_win_func(text: &str, err: *mut SiftErrBuf) -> TestResult<(CSiftWinFuncSpec, bool, bool)> {
     let toks: Vec<&str> = text.split(':').take(6).collect();

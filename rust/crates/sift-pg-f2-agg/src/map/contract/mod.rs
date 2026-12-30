@@ -646,6 +646,7 @@ unsafe extern "C" fn single_key_filter_mut_cb(
     st: *mut sift_abi::SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut sift_abi::PgNode {
+    sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
     use sift_pg_agg_plan::plan::unnest::host::{
         UNNEST_TAG_VAR, cb_finish, make_var, mutator_recurse, node_inspect,
     };
@@ -683,6 +684,7 @@ unsafe extern "C" fn single_key_filter_mut_cb(
         })();
         cb_finish(res, n.cast(), st, err)
     }
+})
 }
 
 /// Execution-time bridge for a non-unnest `SingleKeyMapSpec` query whose planner selected a

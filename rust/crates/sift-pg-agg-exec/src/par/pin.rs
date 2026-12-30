@@ -354,6 +354,7 @@ fn tseries_key_value(raw: u64, out: &mut i64) -> bool {
     true
 }
 unsafe extern "C" fn ts_fold_cb(arg: *mut c_void, row: *const CSiftParGroupRow) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let t = &*arg.cast::<TsRun>();
         let nk = ptr::read_unaligned(t.sh.as_ptr().cast::<c_int>());
@@ -366,6 +367,7 @@ unsafe extern "C" fn ts_fold_cb(arg: *mut c_void, row: *const CSiftParGroupRow) 
         }
         sift_agg_pin_fold_row(t.g, t.spec, row, key.as_ptr(), ptr::null(), nl, ptr::null());
     }
+})
 }
 pub unsafe fn sift_agg_tseries_begin(
     sp: *const CSiftAggSpec,

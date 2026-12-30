@@ -142,6 +142,7 @@ unsafe extern "C" fn head_offer_tramp(
     src: *mut c_void,
     unit: *const SiftSrcUnitC,
 ) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     let mut out = false;
     unsafe {
         pg_global::result(|| {
@@ -163,6 +164,7 @@ unsafe extern "C" fn head_offer_tramp(
         });
     }
     out
+})
 }
 pub(crate) unsafe fn begin_walk(
     sh: *const c_void,

@@ -198,6 +198,7 @@ pub unsafe extern "C" fn dist_packed_cmp(
     _bk0: u64,
     arg: *mut c_void,
 ) -> c_int {
+    sift_pg_base::ffi_catch_or!(0, {
     let (d, sa, sb) = unsafe {
         (
             &*arg.cast::<RsDistinct>(),
@@ -238,4 +239,5 @@ pub unsafe extern "C" fn dist_packed_cmp(
         return vc as i32;
     }
     ka[4..4 + gla].cmp(&kb[4..4 + glb]) as i32
+})
 }

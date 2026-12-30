@@ -506,6 +506,7 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_queue_sql(
     fcinfo: *mut HostCallInfo,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
+    sift_pg_base::ffi_catch_or!(sift_abi::SiftStatus::ErrPanic, {
     unsafe {
         let sh = sift_pg_base::try_status!(value, rollup_shared_ptr(eb));
         let db = pg::worker_env().0 as u32;
@@ -563,12 +564,14 @@ pub unsafe extern "C" fn sift_rs_b3_rollup_queue_sql(
         }
         SiftStatus::Ok
     }
+})
 }
 pub unsafe extern "C" fn sift_rs_b3_arena_status_sql(
     fcinfo: *mut HostCallInfo,
     out_datum: *mut usize,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
+    sift_pg_base::ffi_catch_or!(sift_abi::SiftStatus::ErrPanic, {
     unsafe {
         let mut vals = [0i64; 9];
         crate::try_status!(sift_rs_col_arena_status_vals(vals.as_mut_ptr(), &mut *eb));
@@ -591,6 +594,7 @@ pub unsafe extern "C" fn sift_rs_b3_arena_status_sql(
         }
         st
     }
+})
 }
 pub unsafe extern "C" fn sift_col_rollup_worker_main(_main_arg: usize) {
     unsafe { pg_global::result(|| sift_rs_col_rollup_worker_main()) };

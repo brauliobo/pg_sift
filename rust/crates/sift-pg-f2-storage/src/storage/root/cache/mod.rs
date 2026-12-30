@@ -221,6 +221,7 @@ unsafe fn unpin_step(s: *mut CSiftPlanSnapshot) -> bool {
     }
 }
 unsafe extern "C" fn snap_card_release_cb(arg: *mut c_void) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         if arg.is_null() {
             return;
@@ -241,6 +242,7 @@ unsafe extern "C" fn snap_card_release_cb(arg: *mut c_void) {
         );
         apply_plan_actions(&acts[..n], more);
     }
+})
 }
 unsafe extern "C" fn unpin_cb(arg: *mut c_void) {
     unsafe {

@@ -23,6 +23,7 @@ struct LiveCur {
     seg: *mut CSiftSegment,
 }
 unsafe extern "C" fn live_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
+    sift_pg_base::ffi_catch_or!(core::ptr::null(), {
     unsafe {
         let seg = (*c.cast::<LiveCur>()).seg;
         if (*c).state == 2 {
@@ -53,6 +54,7 @@ unsafe extern "C" fn live_seek(c: *mut SiftCur, target: u32) -> *const SiftGrp {
         (*c).state = 2;
         ptr::null()
     }
+})
 }
 pub(crate) unsafe fn seg_live_cursor_new_rs(
     seg: *mut CSiftSegment,

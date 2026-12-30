@@ -486,6 +486,7 @@ unsafe fn row_visible(
     }
 }
 unsafe extern "C" fn report_row_cb(r: *const CProgressRow, arg: *mut c_void) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let out = &mut *arg.cast::<ReportCtx>();
         if out.status != SiftStatus::Ok {
@@ -526,6 +527,7 @@ unsafe extern "C" fn report_row_cb(r: *const CProgressRow, arg: *mut c_void) {
             }
         }
     }
+})
 }
 pub(crate) unsafe fn sift_crt_resource_usage(
     fcinfo: *mut sift_abi::HostCallInfo,

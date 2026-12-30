@@ -88,6 +88,7 @@ unsafe extern "C" fn found_unit_cb(
     nrows: u32,
     arg: *mut c_void,
 ) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let f = &mut *(arg as *mut FoundState<'_>);
         if f.err.is_some() || nrows == 0 {
@@ -118,6 +119,7 @@ unsafe extern "C" fn found_unit_cb(
             }
         }
     }
+})
 }
 impl SiftColDeadRs {
     fn keys_slice(&self) -> &[u64] {

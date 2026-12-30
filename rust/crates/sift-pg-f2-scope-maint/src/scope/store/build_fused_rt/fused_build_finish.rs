@@ -168,7 +168,8 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_flush(fz_ptr: *mut CF2ScopeFuse) {
                 }
             } else {
                 let ord = (*fuse_scope_ptr(fz.h, s)).ord;
-                let cname = std::ffi::CString::new(format!("fscope.{ord}.{}", fz.who)).unwrap();
+                let cname =
+                    std::ffi::CString::new(format!("fscope.{ord}.{}", fz.who)).unwrap_or_default();
                 crate::pg_result(fz.index, || {
                     sift_pg_w6b_buffile_create_fs(fz.fs.cast(), cname.as_ptr(), &mut f)
                 });
@@ -299,6 +300,7 @@ pub(super) unsafe extern "C" fn part_shape_cb(
     leaf: i32,
     sh: *mut CScopeLeafShape,
 ) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let ps = &*arg.cast::<PartShapes>();
         let mut raw = [0u64; 4];
@@ -310,6 +312,7 @@ pub(super) unsafe extern "C" fn part_shape_cb(
             nrise: u64::from((*ps.store).nkey > 0 && i32::from((*ps.store).key_cols[0]) == leaf),
         };
     }
+})
 }
 pub(crate) unsafe fn sift_f2s_fuse_holds(
     fz_ptr: *mut CF2ScopeFuse,

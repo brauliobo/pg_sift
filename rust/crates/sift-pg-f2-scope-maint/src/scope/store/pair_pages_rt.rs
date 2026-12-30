@@ -330,6 +330,7 @@ unsafe extern "C" fn poat_cb(a: *mut c_void, pos: u64) -> u32 {
     }
 }
 unsafe extern "C" fn plb_cb(a: *mut c_void, m: i64) -> u32 {
+    sift_pg_base::ffi_catch_or!(0, {
     let p = a.cast::<PPages>();
     Phase::LowerBound.visit();
     let mut res = 0u32;
@@ -383,6 +384,7 @@ unsafe extern "C" fn plb_cb(a: *mut c_void, m: i64) -> u32 {
         });
     }
     res
+})
 }
 unsafe extern "C" fn pcls_cb(a: *mut crate::scope::store::structs::CScopeParts) {
     unsafe {

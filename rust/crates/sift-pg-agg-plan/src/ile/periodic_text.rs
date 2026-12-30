@@ -53,6 +53,7 @@ unsafe extern "C" fn per_step_cmp_cb(
     out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    sift_pg_base::ffi_catch_or!(sift_abi::SiftStatus::ErrPanic, {
     unsafe {
         let s = &*ctx.cast::<PeriodicStep>();
         let mut o = [0u64; 8];
@@ -62,6 +63,7 @@ unsafe extern "C" fn per_step_cmp_cb(
         }
         st
     }
+})
 }
 unsafe fn per_win_step(
     ctx: *mut sift_abi::PgNode,

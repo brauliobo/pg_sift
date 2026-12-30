@@ -96,6 +96,7 @@ fn btree_col_deps(heapoid: u32, ixoid: u32) -> bool {
         })
 }
 pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let fxid = super::pg_syms::GetTopFullTransactionIdIfAny();
         let xid = (fxid & 0xFFFF_FFFF) as u32;
@@ -182,6 +183,7 @@ pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) 
         }
         table_close(idxs.cast(), ACCESS_SHARE_LOCK);
     }
+})
 }
 pub(crate) unsafe extern "C" fn forget_del_files(ev: c_int, _arg: *mut c_void) {
     unsafe {

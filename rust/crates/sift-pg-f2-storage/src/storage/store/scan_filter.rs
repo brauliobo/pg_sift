@@ -122,6 +122,7 @@ unsafe extern "C" fn store_gf_load_whole(
     dense: bool,
     bytes: *mut u64,
 ) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     unsafe {
         let gf = &*(ctx.cast::<StoreGranFilter>());
         let (r, s, gb) = (&*(*gf.p).r, &*(*gf.p).s, &*gf.gb);
@@ -170,6 +171,7 @@ unsafe extern "C" fn store_gf_load_whole(
         bytes.write(nbytes);
         true
     }
+})
 }
 unsafe extern "C" fn store_gf_runnable(ctx: *mut c_void, _g: u32, slot: c_int) -> bool {
     unsafe {

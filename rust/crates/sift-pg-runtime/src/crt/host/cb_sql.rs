@@ -36,7 +36,7 @@ pub(crate) unsafe extern "C" fn sift_crt_start_worker(
     f
 }
 pub(crate) unsafe extern "C" fn sift_crt_worker_connected(p0: *const c_char, p1: *const c_char) {
-    unsafe {
+    sift_pg_base::ffi_catch_or!((), unsafe {
         misc::sift_bgw_check_build();
         shm_budget::sift_shm_exit_after_connect();
         if crate::crt::worker::sift_worker_paced() {
@@ -47,11 +47,7 @@ pub(crate) unsafe extern "C" fn sift_crt_worker_connected(p0: *const c_char, p1:
         if !p0.is_null() && !p1.is_null() {
             let ty = core::ffi::CStr::from_ptr(p0).to_bytes();
             let nm = core::ffi::CStr::from_ptr(p1).to_bytes();
-            let target = if nm.len() > ty.len() {
-                &nm[ty.len() + 1..]
-            } else {
-                b""
-            };
+            let target = nm.get(ty.len() + 1..).unwrap_or(b"");
             let mut cmd = Vec::with_capacity(ty.len() + 4 + target.len() + 1);
             cmd.extend_from_slice(ty);
             cmd.extend_from_slice(b" of ");
@@ -59,7 +55,7 @@ pub(crate) unsafe extern "C" fn sift_crt_worker_connected(p0: *const c_char, p1:
             cmd.push(0);
             super::pg_syms::pgstat_report_activity(3, cmd.as_ptr().cast());
         }
-    }
+    })
 }
 pub(crate) unsafe extern "C" fn sift_crt_rescan_relation(
     relid: u32,

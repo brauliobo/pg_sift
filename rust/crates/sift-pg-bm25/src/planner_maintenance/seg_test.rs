@@ -41,6 +41,7 @@ unsafe extern "C" fn test_emit_post_cb(
     dls: *const u16,
     n: c_int,
 ) {
+    sift_pg_base::ffi_catch_or!((), {
     unsafe {
         let po = &mut *arg.cast::<PostEmitArg>();
         if po.err.is_some() {
@@ -77,6 +78,7 @@ unsafe extern "C" fn test_emit_post_cb(
             }
         }
     }
+})
 }
 pub(crate) fn sql_test_postings(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     unsafe {

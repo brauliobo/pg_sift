@@ -260,6 +260,7 @@ unsafe extern "C" fn legacy_term_cb(
     len: c_int,
     info: *const SiftTermInfo,
 ) -> bool {
+    sift_pg_base::ffi_catch_or!(false, {
     let lf = arg.cast::<LegacyFields>();
     unsafe {
         if len < 2 || *term.add(1).cast::<u8>() == SIFT_PREFIX_SEP {
@@ -319,6 +320,7 @@ unsafe extern "C" fn legacy_term_cb(
         pg_mcxt_reset((*lf).cx);
         true
     }
+})
 }
 pub(crate) unsafe fn sift_seg_legacy_field_dl(
     seg: *mut CSiftSegment,

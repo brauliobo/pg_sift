@@ -204,6 +204,7 @@ fn esc_table_bytes() -> usize {
         + 128
 }
 unsafe extern "C" fn esc_shm_init_cb(raw: *mut c_void, _arg: *mut c_void) {
+    sift_pg_base::ffi_catch_or!((), {
     let aligned = ((raw as usize) + 127) & !127;
     let s_raw = aligned as *mut CSiftRowLockShmLayout;
     let rtr = unsafe { sift_f2_pg_tranche(-1, c"sift_rowlock".as_ptr()) };
@@ -218,6 +219,7 @@ unsafe extern "C" fn esc_shm_init_cb(raw: *mut c_void, _arg: *mut c_void) {
         unsafe { sift_f2_pg_lw_init(s.esc[i].lock.as_mut_ptr().cast(), etr) };
     }
     unsafe { sift_fast_intent_init(s_raw) };
+})
 }
 #[inline]
 const fn citem_to_tid(c: CItemPointer) -> u64 {
