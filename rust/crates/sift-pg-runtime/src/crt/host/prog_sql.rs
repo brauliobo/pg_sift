@@ -138,7 +138,7 @@ impl ExplainEmitter {
         }
     }
     #[inline]
-    pub(super) unsafe fn int(&self, k: &CStr, v: i64) -> Result<(), SiftStatus> {
+    pub(super) fn int(&self, k: &CStr, v: i64) -> Result<(), SiftStatus> {
         unsafe {
             pg::sift_crt_pg_explain_int(
                 self.es,
@@ -151,7 +151,7 @@ impl ExplainEmitter {
         }
     }
     #[inline]
-    pub(super) unsafe fn uint(&self, k: &CStr, v: u64) -> Result<(), SiftStatus> {
+    pub(super) fn uint(&self, k: &CStr, v: u64) -> Result<(), SiftStatus> {
         unsafe {
             pg::sift_crt_pg_explain_uint(
                 self.es,
@@ -164,14 +164,14 @@ impl ExplainEmitter {
         }
     }
     #[inline]
-    pub(super) unsafe fn opt_uint(&self, k: &CStr, v: Option<u64>) -> Result<(), SiftStatus> {
+    pub(super) fn opt_uint(&self, k: &CStr, v: Option<u64>) -> Result<(), SiftStatus> {
         if let Some(val) = v {
-            unsafe { self.uint(k, val)? };
+            self.uint(k, val)?;
         }
         Ok(())
     }
     #[inline]
-    pub(super) unsafe fn open(
+    pub(super) fn open(
         &self,
         gtype: &CStr,
         label: Option<&CStr>,
@@ -190,7 +190,7 @@ impl ExplainEmitter {
         }
     }
     #[inline]
-    pub(super) unsafe fn close(
+    pub(super) fn close(
         &self,
         gtype: &CStr,
         label: Option<&CStr>,
@@ -208,7 +208,7 @@ impl ExplainEmitter {
             .into_result()
         }
     }
-    pub(super) unsafe fn resource(&self, id: c_int) -> Result<(), SiftStatus> {
+    pub(super) fn resource(&self, id: c_int) -> Result<(), SiftStatus> {
         unsafe {
             let res = &resources_slice()[id as usize];
             let ph = &phases_slice()[res.phase as usize];
@@ -224,12 +224,13 @@ impl ExplainEmitter {
         }
     }
 }
-pub(crate) unsafe fn explain_resource_inner(
+pub(crate) fn explain_resource_inner(
     es: *mut PgExplainState,
     id: c_int,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { ExplainEmitter::new(es, err).resource(id) }
+    ExplainEmitter::new(es, err)
+        .resource(id)
         .err()
         .unwrap_or(SiftStatus::Ok)
 }

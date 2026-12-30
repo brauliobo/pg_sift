@@ -230,7 +230,7 @@ pub(crate) unsafe fn mc_submit(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe fn part_stripes(out: &mut u64, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn part_stripes(out: &mut u64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         partition_memory(
             &PART_STRIPES_SHM,
@@ -243,7 +243,7 @@ pub(crate) unsafe fn part_stripes(out: &mut u64, err: &mut SiftErrBuf) -> SiftSt
         )
     }
 }
-pub(crate) unsafe fn part_appends(out: &mut u64, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn part_appends(out: &mut u64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         partition_memory(
             &PART_APPENDS_SHM,

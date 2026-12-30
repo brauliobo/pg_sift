@@ -216,7 +216,7 @@ pub(crate) unsafe fn sift_sql_host_maintain_f2_probe(
     relid: u32,
     err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    super::ret_val(|r| unsafe { op_sql::sql_maint_f2_probe(u64::from(relid), r, err) })
+    super::ret_val(|r| op_sql::sql_maint_f2_probe(u64::from(relid), r, err))
 }
 pub(crate) unsafe fn sift_sql_host_prevent_ro_or_recovery(
     what: *const c_char,
@@ -258,7 +258,7 @@ pub(crate) unsafe fn sift_sql_host_relid_is_derived(
     relid: u32,
     err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    super::ret_val(|r| unsafe { op_sql::sql_relid_is_der(u64::from(relid), r, err) })
+    super::ret_val(|r| op_sql::sql_relid_is_der(u64::from(relid), r, err))
 }
 pub(crate) unsafe fn sift_sql_host_derived_maintain(
     relid: u32,

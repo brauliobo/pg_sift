@@ -78,7 +78,7 @@ pub(crate) unsafe fn wrk_reg_bgw(
         )
     }
 }
-pub(crate) unsafe fn wrk_subject_db(out_ret: &mut u64, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn wrk_subject_db(out_ret: &mut u64, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let db =
             crate::crt::host::pg_syms::get_database_name(crate::crt::host::pg_syms::MyDatabaseId);
@@ -90,7 +90,7 @@ pub(crate) unsafe fn wrk_subject_db(out_ret: &mut u64, err: &mut SiftErrBuf) -> 
         }
     }
 }
-pub(crate) unsafe fn par_enter(a_u0: u64, out_ret: &mut u64, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn par_enter(a_u0: u64, out_ret: &mut u64, err: &mut SiftErrBuf) -> SiftStatus {
     try_status(|| unsafe {
         let pa_ret: u64 = ret_val(|r| {
             pg::sift_crt_pg_alloc_zero(

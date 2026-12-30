@@ -48,7 +48,7 @@ pub(crate) unsafe fn sql_l0_backlog_due(
         pg::sift_crt_pg_backlog(a_p0.cast(), out_ret, err)
     }
 }
-unsafe fn inspectable_relation(relid: u32, err: &mut SiftErrBuf) -> Result<u32, SiftStatus> {
+fn inspectable_relation(relid: u32, err: &mut SiftErrBuf) -> Result<u32, SiftStatus> {
     unsafe {
         let oid: u32 = ret_val(|r| pg::sift_crt_pg_must_exist(u64::from(relid), r, err))?;
         if !crate::crt::host::sql_inspect::may_inspect_rel_inner(oid, err)? {
@@ -129,11 +129,7 @@ pub(crate) unsafe fn sql_api_open(
         Ok(())
     })
 }
-pub(crate) unsafe fn sql_maint_f2_probe(
-    a_u0: u64,
-    out_ret: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) fn sql_maint_f2_probe(a_u0: u64, out_ret: &mut u64, err: &mut SiftErrBuf) -> SiftStatus {
     try_status(|| unsafe {
         let relid = inspectable_relation(a_u0 as u32, err)?;
         let rel: *mut u8 = ret_val(|r| {
@@ -149,11 +145,7 @@ pub(crate) unsafe fn sql_maint_f2_probe(
         Ok(())
     })
 }
-pub(crate) unsafe fn sql_relid_is_der(
-    a_u0: u64,
-    out_ret: &mut u64,
-    _err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) fn sql_relid_is_der(a_u0: u64, out_ret: &mut u64, _err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let am = crate::crt::host::leaf::queries::relid_relam(a_u0 as u32);
         *out_ret = u64::from(crate::crt::host::pg_syms::sift_am_oid_is_derived(am));

@@ -10,11 +10,7 @@ pub(crate) use sift_pg_table::types::{FAST_PER_PROC, FAST_WORDS};
 use sift_shm::RelFileLocator;
 #[inline]
 const fn lock_key(part_id: u64) -> u64 {
-    if part_id == SIFT_ESC_PART_ALL {
-        SIFT_ESC_PART_ALL
-    } else {
-        1 + (part_id % SIFT_LOCK_PART_ESC_SLOTS)
-    }
+    sift_shm::slot_math::fast_intent_lock_key(part_id, SIFT_ESC_PART_ALL, SIFT_LOCK_PART_ESC_SLOTS)
 }
 #[inline]
 unsafe fn load_loc_relaxed(p: *const RelFileLocator) -> RelFileLocator {

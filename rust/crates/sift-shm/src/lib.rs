@@ -1,16 +1,16 @@
-#![deny(unsafe_op_in_unsafe_fn)]
+#![forbid(unsafe_code)]
 
 //! Shared-memory concurrency primitives with compile-time lock ordering.
 //!
-//! Encapsulates all `unsafe` shared-memory, `LWLock`, seqlock, and DSA pointer
-//! abstractions behind safe, lifetime-checked Rust APIs so higher crates
-//! (`sift-quarantine`, `sift-maint`) remain `#![forbid(unsafe_code)]`.
+//! Pure `#![forbid(unsafe_code)]` shared-memory, slot-math, and visibility
+//! abstractions shared by `sift-quarantine`, `sift-maint`, and `sift-pg-runtime`.
 
 pub mod budget;
 pub mod dsmreg;
 pub mod morsel;
 pub mod morsel_test;
 pub mod ring_test;
+pub mod slot_math;
 pub mod tid_lease;
 pub mod vis;
 

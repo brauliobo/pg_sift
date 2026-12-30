@@ -18,6 +18,7 @@ use core::ffi::c_void;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 use sift_shm::RelFileLocator;
+use sift_shm::slot_math::{LeasePoolWord, lease_claim_shard, lease_probe_slot};
 const SIFT_LEASE_SCALE_CAP: u32 = 32768;
 const SIFT_LEASE_PROBES: u32 = 32;
 const LEASE_EVICTING: u32 = u32::MAX;
@@ -46,28 +47,27 @@ sift_pg_base::pg_backend_local! {
 }
 #[inline]
 const fn pool_mask(w: u64) -> u32 {
-    w as u32
+    LeasePoolWord(w).mask()
 }
 #[inline]
 const fn pool_claim(w: u64) -> u32 {
-    (w >> 48) as u32
+    LeasePoolWord(w).claim()
 }
 #[inline]
 const fn pool_fills(w: u64) -> u16 {
-    (w >> 32) as u16
+    LeasePoolWord(w).fills()
 }
 #[inline]
 const fn pool_fills_next(w: u64) -> u16 {
-    let f = pool_fills(w);
-    if f == u16::MAX { 1 } else { f + 1 }
+    LeasePoolWord(w).fills_next()
 }
 #[inline]
 const fn pool_word(claim: u32, count: u16, mask: u32) -> u64 {
-    (((claim as u16) as u64) << 48) | ((count as u64) << 32) | (mask as u64)
+    LeasePoolWord::pack(claim, count, mask).raw()
 }
 #[inline]
 const fn seq_claim(seq: u64) -> u16 {
-    (seq >> 1) as u16
+    LeasePoolWord::seq_claim(seq)
 }
 #[inline]
 unsafe fn load_loc_relaxed(p: *const RelFileLocator) -> RelFileLocator {
@@ -101,16 +101,14 @@ unsafe fn slot_view(slot_raw: *mut c_void) -> CLeaseSlotView {
 unsafe fn lease_slot_at_probe(t: *mut c_void, loc: *const RelFileLocator, p: u32) -> *mut c_void {
     unsafe {
         let h = sift_shm_host_loc_hash(loc);
-        let sh = h & ((SIFT_LEASE_CLAIM_SHARDS as u32) - 1);
         let nslots = sift_shm_host_lease_nslots(t.cast());
-        let per_shard = nslots / (SIFT_LEASE_CLAIM_SHARDS as u32);
-        let off = ((h >> 6).wrapping_add(p)) & (per_shard - 1);
-        sift_shm_host_lease_slot_at(t.cast(), sh * per_shard + off).cast()
+        let slot = lease_probe_slot(h, nslots, SIFT_LEASE_CLAIM_SHARDS as u32, p);
+        sift_shm_host_lease_slot_at(t.cast(), slot).cast()
     }
 }
 #[inline]
 unsafe fn claim_shard(loc: *const RelFileLocator) -> u32 {
-    unsafe { sift_shm_host_loc_hash(loc) & ((SIFT_LEASE_CLAIM_SHARDS as u32) - 1) }
+    unsafe { lease_claim_shard(sift_shm_host_loc_hash(loc), SIFT_LEASE_CLAIM_SHARDS as u32) }
 }
 unsafe fn slot_find(t: *mut c_void, loc: *const RelFileLocator, seq: &mut u64) -> *mut c_void {
     unsafe {

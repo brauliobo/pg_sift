@@ -49,7 +49,7 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_vis_host_dir_check(index: *mut HostRel, dirbuf_inout: *mut i32, dir_version: u32, out_moved: *mut bool);
     pub(crate) fn sift_vis_host_stream_begin(v: *mut CSiftVis, out_stream: *mut *mut sift_abi::HostReadStream);
     pub(crate) fn sift_vis_host_stream_next_buf(stream: *mut sift_abi::HostReadStream, out_buf: *mut i32, out_seq: *mut u64);
-    pub(crate) fn sift_vis_host_table_filter_page(fetch: *mut c_void, snapshot: *mut HostSnap, blk: u32, offmask: *mut u64, out_left: *mut c_int);
+    pub(crate) fn sift_vis_host_table_filter_page(fetch: *mut IndexFetchTableData, snapshot: *mut HostSnap, blk: u32, offmask: *mut u64, out_left: *mut c_int);
     pub(crate) fn sift_vis_host_heap_filter_page(v: *mut CSiftVis, blk: u32, buf_in: i32, full_scan: bool, out_vis_words: *mut u64, offmask: *mut u64, out_left: *mut c_int);
     pub(crate) fn sift_vis_host_tid_test(blk: u32, off: u16, test: SiftTidTestFn, arg: *mut c_void, out_vis: *mut bool);
     pub(crate) fn sift_vis_host_fetch_tuple(fetch: *mut IndexFetchTableData, tid: *mut sift_abi::ffi::CItemPointerData, snapshot: *mut HostSnap, slot: *mut sift_abi::HostSlot, out_ok: *mut bool);
@@ -75,11 +75,11 @@ use crate::pg::externs::sift_shm_first;
 pub(crate) fn vis_host_release_buf(buf: i32) {
     unsafe { ReleaseBuffer(buf) };
 }
-pub(crate) unsafe fn vis_host_fetch_reset(fetch: *mut c_void) {
-    unsafe { pg_global::call(|eb| sift_vis_host_fetch_reset(fetch.cast(), eb)) };
+pub(crate) unsafe fn vis_host_fetch_reset(fetch: *mut IndexFetchTableData) {
+    unsafe { pg_global::call(|eb| sift_vis_host_fetch_reset(fetch, eb)) };
 }
-pub(crate) unsafe fn vis_host_fetch_end(fetch: *mut c_void) {
-    unsafe { pg_global::call(|eb| sift_vis_host_fetch_end(fetch.cast(), eb)) };
+pub(crate) unsafe fn vis_host_fetch_end(fetch: *mut IndexFetchTableData) {
+    unsafe { pg_global::call(|eb| sift_vis_host_fetch_end(fetch, eb)) };
 }
 pub(crate) unsafe fn vis_host_test_pause(err: *mut SiftErrBuf) -> SiftStatus {
     #[cfg(feature = "testing")]
@@ -96,18 +96,7 @@ pub(crate) unsafe fn vis_host_test_pause(err: *mut SiftErrBuf) -> SiftStatus {
 pub(crate) fn vis_host_page_cache_enabled() -> bool {
     unsafe { sift_vis_page_cache }
 }
-pub(crate) unsafe fn vis_host_own_cache(
-    mcxt: *mut HostMemCtx,
-    ptr_val: *mut c_void,
-    drop_fn: unsafe extern "C" fn(*mut c_void),
-    _err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let _ = unsafe {
-        sift_pg_agg_exec::compat::agg_pwt_ffi::sift_externs::sift_rs_own(mcxt, ptr_val, drop_fn)
-    };
-    SiftStatus::Ok
-}
-pub(crate) unsafe fn vis_host_stream_end(stream: *mut c_void) {
+pub(crate) unsafe fn vis_host_stream_end(stream: *mut sift_abi::HostReadStream) {
     unsafe { read_stream_end(stream.cast()) };
 }
 /* ---- DSM registry host helpers (replaces src/host_pg/shm_dsmreg_pg.c) ---- */

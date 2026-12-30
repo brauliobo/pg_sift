@@ -155,8 +155,8 @@ pub unsafe fn sift_rs_r3_cache_adopt_in(
             return st;
         }
         if need_reserve {
-            match alloc_tracking_slot(err) {
-                Ok(p) => CACHE.with(|c| c.borrow_mut().reserved_entry = p.cast::<CEntrySlot>()),
+            match alloc_tracking_slot::<CEntrySlot>(err) {
+                Ok(p) => CACHE.with(|c| c.borrow_mut().reserved_entry = p),
                 Err(st) => return st,
             }
         }

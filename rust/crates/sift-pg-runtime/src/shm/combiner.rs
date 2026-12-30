@@ -116,29 +116,26 @@ pub unsafe fn sift_comb_pool_init(pool: *mut CCombPool) {
         s.free_mask.store(u64::MAX, Ordering::Relaxed);
     }
 }
-unsafe fn pool_claim(pool: *mut CCombPool) -> i32 {
-    unsafe {
-        let p = &*pool;
-        let home = (sift_shm_host_my_procno() as usize) % SIFT_COMB_SHARDS;
-        for i in 0..SIFT_COMB_SHARDS {
-            let shard = (home + i) % SIFT_COMB_SHARDS;
-            let word = &p.shard[shard].free_mask;
-            let mut mask = word.load(Ordering::Relaxed);
-            while mask != 0 {
-                let pos = mask.trailing_zeros() as usize;
-                match word.compare_exchange_weak(
-                    mask,
-                    mask & !(1u64 << pos),
-                    Ordering::AcqRel,
-                    Ordering::Relaxed,
-                ) {
-                    Ok(_) => return (shard * SIFT_COMB_POOL_SLOTS + pos) as i32,
-                    Err(cur) => mask = cur,
-                }
+fn pool_claim(p: &CCombPool) -> i32 {
+    let home = (sift_shm_host_my_procno() as usize) % SIFT_COMB_SHARDS;
+    for i in 0..SIFT_COMB_SHARDS {
+        let shard = (home + i) % SIFT_COMB_SHARDS;
+        let word = &p.shard[shard].free_mask;
+        let mut mask = word.load(Ordering::Relaxed);
+        while mask != 0 {
+            let pos = mask.trailing_zeros() as usize;
+            match word.compare_exchange_weak(
+                mask,
+                mask & !(1u64 << pos),
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return (shard * SIFT_COMB_POOL_SLOTS + pos) as i32,
+                Err(cur) => mask = cur,
             }
         }
-        -1
     }
+    -1
 }
 fn pool_release(pool: *mut CCombPool, idx: u32) {
     let iu = idx as usize;
@@ -641,7 +638,7 @@ pub(crate) unsafe fn sift_rs_comb_submit(
             };
         }
         note_contention(&qv);
-        let idx = pool_claim(arena.pool);
+        let idx = pool_claim(&*arena.pool);
         if idx < 0 {
             if !lock_for_lead(&qv) {
                 return COMB_SUBMIT_CHECK_INTERRUPTS;

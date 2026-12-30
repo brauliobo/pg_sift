@@ -12,9 +12,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
-use sift_abi::align::align_up;
-const SIFT_DHASH_INIT_BUCKETS: u32 = 64;
-const SIFT_DHASH_MAX_BUCKETS: u32 = 65536;
+use sift_shm::slot_math::{DHashLayout, dhash_bucket_idx, dhash_next_nbuckets, dhash_shard_idx};
 const DSA_HANDLE_INVALID: u32 = 0;
 #[repr(C)]
 struct DHashNode {
@@ -49,32 +47,33 @@ pub struct CDHashCtrlView {
 type InitValFn = Option<unsafe extern "C" fn(*mut c_void, *mut c_void)>;
 pub(crate) use sift_pg_table::types::{MatchFn, MutateFn, VisitFn};
 #[inline]
-fn key_off(maxalign: usize) -> usize {
-    align_up(size_of::<DHashNode>(), maxalign)
-}
-#[inline]
-fn val_off(cv: &CDHashCtrlView) -> usize {
-    key_off(cv.maxalign) + align_up(cv.key_size as usize, cv.maxalign)
+fn layout_of(cv: &CDHashCtrlView) -> DHashLayout {
+    DHashLayout::new(
+        size_of::<DHashNode>(),
+        cv.key_size as usize,
+        cv.val_size as usize,
+        cv.maxalign,
+    )
 }
 #[inline]
 fn node_bytes(cv: &CDHashCtrlView) -> usize {
-    val_off(cv) + align_up(cv.val_size as usize, cv.maxalign)
+    layout_of(cv).node_bytes()
 }
 #[inline]
 unsafe fn node_key(cv: &CDHashCtrlView, n: *mut DHashNode) -> *mut u8 {
-    unsafe { n.cast::<u8>().add(key_off(cv.maxalign)) }
+    unsafe { n.cast::<u8>().add(layout_of(cv).key_off()) }
 }
 #[inline]
 unsafe fn node_val(cv: &CDHashCtrlView, n: *mut DHashNode) -> *mut u8 {
-    unsafe { n.cast::<u8>().add(val_off(cv)) }
+    unsafe { n.cast::<u8>().add(layout_of(cv).val_off()) }
 }
 #[inline]
 fn shard_idx(hash: u64) -> usize {
-    (hash as usize) & (SIFT_DHASH_SHARDS - 1)
+    dhash_shard_idx(hash, SIFT_DHASH_SHARDS)
 }
 #[inline]
 fn bucket_idx(hash: u64, nbuckets: u32) -> usize {
-    ((hash >> 6) as usize) & ((nbuckets as usize) - 1)
+    dhash_bucket_idx(hash, nbuckets)
 }
 unsafe fn ctrl_view(ctrl: *mut c_void) -> CDHashCtrlView {
     let mut cv = CDHashCtrlView::default();
@@ -90,10 +89,10 @@ unsafe fn shard_view(ctrl: *mut c_void, s: usize) -> CDHashShardView {
         sv
     }
 }
-unsafe fn node_decref(area: *mut c_void, dp: u64, n: &mut DHashNode) {
+unsafe fn node_decref(area: *mut sift_abi::PgDsaArea, dp: u64, n: &mut DHashNode) {
     unsafe {
         if n.refcount.fetch_sub(1, Ordering::AcqRel) == 1 {
-            sift_shm_host_dsa_free(area.cast(), dp);
+            sift_shm_host_dsa_free(area, dp);
         }
     }
 }
@@ -114,7 +113,7 @@ impl DsaAddrCache {
         }
     }
     #[inline(always)]
-    unsafe fn resolve(&mut self, area: *mut c_void, dp: u64) -> *mut u8 {
+    unsafe fn resolve(&mut self, area: *mut sift_abi::PgDsaArea, dp: u64) -> *mut u8 {
         // SAFETY: caller holds the shard LWLock and does not free any node while
         // reusing this cache, so every live allocation's DSA segment stays mapped at
         // the same base address in this backend. On 64-bit PG (`SIZEOF_DSA_POINTER == 8`),
@@ -128,7 +127,7 @@ impl DsaAddrCache {
             if seg == self.seg {
                 return self.base.add(off);
             }
-            let addr = sift_shm_host_dsa_addr(area.cast(), dp).cast::<u8>();
+            let addr = sift_shm_host_dsa_addr(area, dp).cast::<u8>();
             if !addr.is_null() {
                 self.seg = seg;
                 self.base = addr.sub(off);
@@ -137,23 +136,18 @@ impl DsaAddrCache {
         }
         #[cfg(not(target_pointer_width = "64"))]
         unsafe {
-            sift_shm_host_dsa_addr(area.cast(), dp).cast::<u8>()
+            sift_shm_host_dsa_addr(area, dp).cast::<u8>()
         }
     }
 }
-unsafe fn ensure_buckets(area: *mut c_void, sh: &CDHashShardView) -> bool {
+unsafe fn ensure_buckets(area: *mut sift_abi::PgDsaArea, sh: &CDHashShardView) -> bool {
     unsafe {
         let (cur_dp, cur_nb) = (*sh.buckets_dp, *sh.nbuckets);
-        let new_nb = if cur_dp != INVALID_DSA_POINTER {
-            if *sh.entries < cur_nb * 2 || cur_nb >= SIFT_DHASH_MAX_BUCKETS {
-                return true;
-            }
-            (cur_nb * 2).min(SIFT_DHASH_MAX_BUCKETS)
-        } else {
-            SIFT_DHASH_INIT_BUCKETS
+        let Some(new_nb) = dhash_next_nbuckets(cur_dp != INVALID_DSA_POINTER, *sh.entries, cur_nb)
+        else {
+            return true;
         };
-        let new_dp =
-            sift_shm_host_dsa_alloc_zero_nooom(area.cast(), (new_nb as usize) * size_of::<u64>());
+        let new_dp = sift_shm_host_dsa_alloc_zero_nooom(area, (new_nb as usize) * size_of::<u64>());
         if new_dp == INVALID_DSA_POINTER {
             return cur_dp != INVALID_DSA_POINTER;
         }
@@ -172,7 +166,7 @@ unsafe fn ensure_buckets(area: *mut c_void, sh: &CDHashShardView) -> bool {
                     dp = next;
                 }
             }
-            sift_shm_host_dsa_free(area.cast(), cur_dp);
+            sift_shm_host_dsa_free(area, cur_dp);
         }
         *sh.buckets_dp = new_dp;
         *sh.nbuckets = new_nb;
@@ -226,7 +220,7 @@ unsafe fn key_equal(nkey: *const u8, key: *const u8, ks: usize) -> bool {
 }
 #[inline(always)]
 unsafe fn find_locked(
-    area: *mut c_void,
+    area: *mut sift_abi::PgDsaArea,
     cv: &CDHashCtrlView,
     sh: &CDHashShardView,
     key: *const u8,
@@ -252,15 +246,15 @@ unsafe fn find_locked(
         ptr::null_mut()
     }
 }
-unsafe fn evict_one(area: *mut c_void, sh: &CDHashShardView, b: usize) {
+unsafe fn evict_one(area: *mut sift_abi::PgDsaArea, sh: &CDHashShardView, b: usize) {
     unsafe {
         let nb = *sh.nbuckets as usize;
-        let buckets = sift_shm_host_dsa_addr(area.cast(), *sh.buckets_dp).cast::<u64>();
+        let buckets = sift_shm_host_dsa_addr(area, *sh.buckets_dp).cast::<u64>();
         for i in 0..nb {
             let link = buckets.add((b + i) % nb);
             if *link != INVALID_DSA_POINTER {
                 let victim = *link;
-                let n = sift_shm_host_dsa_addr(area.cast(), victim).cast::<DHashNode>();
+                let n = sift_shm_host_dsa_addr(area, victim).cast::<DHashNode>();
                 *link = (*n).next_dp;
                 (*n).next_dp = INVALID_DSA_POINTER;
                 *sh.entries -= 1;
@@ -314,7 +308,7 @@ unsafe fn open_shard_locked(
     loc: *mut CDHashLocal,
     hash: u64,
     exclusive: bool,
-) -> Option<(*mut c_void, CDHashCtrlView, CDHashShardView)> {
+) -> Option<(*mut sift_abi::PgDsaArea, CDHashCtrlView, CDHashShardView)> {
     unsafe {
         let l = &*loc;
         if l.area.is_null() || l.ctrl.is_null() {
@@ -323,7 +317,7 @@ unsafe fn open_shard_locked(
         let cv = ctrl_view(l.ctrl);
         let sh = shard_view(l.ctrl, shard_idx(hash));
         sift_shm_host_lwlock_acq(sh.lock.cast(), exclusive);
-        Some((l.area, cv, sh))
+        Some((l.area.cast(), cv, sh))
     }
 }
 
@@ -342,28 +336,27 @@ unsafe fn mutate_impl(
         let Some((area, cv, sh)) = open_shard_locked(loc, hash, true) else {
             return false;
         };
-        let (l, _) = (&*loc, area);
-        let mut node = find_locked(l.area, &cv, &sh, key, hash);
+        let mut node = find_locked(area, &cv, &sh, key, hash);
         let mut is_new = false;
         if node.is_null() {
-            if !insert_if_missing || !ensure_buckets(l.area, &sh) {
+            if !insert_if_missing || !ensure_buckets(area, &sh) {
                 sift_shm_host_lwlock_rel(sh.lock.cast());
                 return false;
             }
             if shard_cap > 0 && *sh.entries >= shard_cap {
-                evict_one(l.area, &sh, bucket_idx(hash, *sh.nbuckets));
+                evict_one(area, &sh, bucket_idx(hash, *sh.nbuckets));
             }
-            let dp = sift_shm_host_dsa_alloc_zero_nooom(l.area.cast(), node_bytes(&cv));
+            let dp = sift_shm_host_dsa_alloc_zero_nooom(area, node_bytes(&cv));
             if dp == INVALID_DSA_POINTER {
                 sift_shm_host_lwlock_rel(sh.lock.cast());
                 return false;
             }
-            node = sift_shm_host_dsa_addr(l.area.cast(), dp).cast::<DHashNode>();
+            node = sift_shm_host_dsa_addr(area, dp).cast::<DHashNode>();
             (*node).self_dp = dp;
             (*node).hash = hash;
             (*node).refcount.store(1, Ordering::Relaxed);
             ptr::copy_nonoverlapping(key.cast::<u8>(), node_key(&cv, node), cv.key_size as usize);
-            let buckets = sift_shm_host_dsa_addr(l.area.cast(), *sh.buckets_dp).cast::<u64>();
+            let buckets = sift_shm_host_dsa_addr(area, *sh.buckets_dp).cast::<u64>();
             let b = bucket_idx(hash, *sh.nbuckets);
             (*node).next_dp = *buckets.add(b);
             *buckets.add(b) = dp;
@@ -432,19 +425,20 @@ pub(crate) unsafe fn sift_shm_dhash_take(
         if l.area.is_null() || l.ctrl.is_null() {
             return false;
         }
+        let area = l.area.cast();
         let cv = ctrl_view(l.ctrl);
         let sh = shard_view(l.ctrl, shard_idx(hash));
         let mut removed = false;
         sift_shm_host_lwlock_acq(sh.lock.cast(), true);
         if *sh.buckets_dp != INVALID_DSA_POINTER && *sh.nbuckets > 0 {
             let mut cache = DsaAddrCache::new();
-            let buckets = cache.resolve(l.area, *sh.buckets_dp).cast::<u64>();
+            let buckets = cache.resolve(area, *sh.buckets_dp).cast::<u64>();
             let mut link = buckets.add(bucket_idx(hash, *sh.nbuckets));
             let ks = cv.key_size as usize;
             let key = key.cast::<u8>();
             while *link != INVALID_DSA_POINTER {
                 let victim = *link;
-                let n = cache.resolve(l.area, victim).cast::<DHashNode>();
+                let n = cache.resolve(area, victim).cast::<DHashNode>();
                 if (*n).hash == hash && key_equal(node_key(&cv, n), key, ks) {
                     if !out_val.is_null() && cv.val_size > 0 {
                         ptr::copy_nonoverlapping(
@@ -456,7 +450,7 @@ pub(crate) unsafe fn sift_shm_dhash_take(
                     *link = (*n).next_dp;
                     (*n).next_dp = INVALID_DSA_POINTER;
                     *sh.entries -= 1;
-                    node_decref(l.area, victim, &mut *(n));
+                    node_decref(area, victim, &mut *(n));
                     removed = true;
                     break;
                 }
@@ -485,8 +479,7 @@ pub unsafe fn sift_shm_dhash_pin_or_insert(
         let Some((area, cv, sh)) = open_shard_locked(loc, hash, false) else {
             return false;
         };
-        let (l, _) = (&*loc, area);
-        let node = find_locked(l.area, &cv, &sh, key, hash);
+        let node = find_locked(area, &cv, &sh, key, hash);
         if !node.is_null() {
             (*node).refcount.fetch_add(1, Ordering::Relaxed);
             (*pin).node_dp = (*node).self_dp;
@@ -496,11 +489,11 @@ pub unsafe fn sift_shm_dhash_pin_or_insert(
         }
         sift_shm_host_lwlock_rel(sh.lock.cast());
         sift_shm_host_lwlock_acq(sh.lock.cast(), true);
-        if !ensure_buckets(l.area, &sh) {
+        if !ensure_buckets(area, &sh) {
             sift_shm_host_lwlock_rel(sh.lock.cast());
             return false;
         }
-        let node2 = find_locked(l.area, &cv, &sh, key, hash);
+        let node2 = find_locked(area, &cv, &sh, key, hash);
         if !node2.is_null() {
             (*node2).refcount.fetch_add(1, Ordering::Relaxed);
             (*pin).node_dp = (*node2).self_dp;
@@ -508,12 +501,12 @@ pub unsafe fn sift_shm_dhash_pin_or_insert(
             sift_shm_host_lwlock_rel(sh.lock.cast());
             return true;
         }
-        let dp = sift_shm_host_dsa_alloc_zero_nooom(l.area.cast(), node_bytes(&cv));
+        let dp = sift_shm_host_dsa_alloc_zero_nooom(area, node_bytes(&cv));
         if dp == INVALID_DSA_POINTER {
             sift_shm_host_lwlock_rel(sh.lock.cast());
             return false;
         }
-        let n = sift_shm_host_dsa_addr(l.area.cast(), dp).cast::<DHashNode>();
+        let n = sift_shm_host_dsa_addr(area, dp).cast::<DHashNode>();
         (*n).self_dp = dp;
         (*n).hash = hash;
         (*n).refcount.store(2, Ordering::Relaxed);
@@ -522,7 +515,7 @@ pub unsafe fn sift_shm_dhash_pin_or_insert(
         if let Some(inf) = init_fn {
             inf(val, init_arg);
         }
-        let buckets = sift_shm_host_dsa_addr(l.area.cast(), *sh.buckets_dp).cast::<u64>();
+        let buckets = sift_shm_host_dsa_addr(area, *sh.buckets_dp).cast::<u64>();
         let b = bucket_idx(hash, *sh.nbuckets);
         (*n).next_dp = *buckets.add(b);
         *buckets.add(b) = dp;
@@ -548,7 +541,7 @@ pub unsafe fn sift_shm_dhash_unpin(loc: *mut CDHashLocal, pin: *mut CDHashPin) {
         p.val = ptr::null_mut();
         if !loc.is_null() && !(*loc).area.is_null() {
             let n = sift_shm_host_dsa_addr((*loc).area.cast(), dp).cast::<DHashNode>();
-            node_decref((*loc).area, dp, &mut *(n));
+            node_decref((*loc).area.cast(), dp, &mut *(n));
         }
     }
 }
@@ -565,24 +558,25 @@ pub unsafe fn sift_shm_dhash_delete_if(
         if l.area.is_null() || l.ctrl.is_null() {
             return 0;
         }
+        let area = l.area.cast();
         let cv = ctrl_view(l.ctrl);
         let mut removed = 0u64;
         for s in 0..SIFT_DHASH_SHARDS {
             let sh = shard_view(l.ctrl, s);
             sift_shm_host_lwlock_acq(sh.lock.cast(), true);
             if *sh.buckets_dp != INVALID_DSA_POINTER && *sh.entries > 0 {
-                let buckets = sift_shm_host_dsa_addr(l.area.cast(), *sh.buckets_dp).cast::<u64>();
+                let buckets = sift_shm_host_dsa_addr(area, *sh.buckets_dp).cast::<u64>();
                 let nb = *sh.nbuckets as usize;
                 for i in 0..nb {
                     let mut link = buckets.add(i);
                     while *link != INVALID_DSA_POINTER {
                         let victim = *link;
-                        let n = sift_shm_host_dsa_addr(l.area.cast(), victim).cast::<DHashNode>();
+                        let n = sift_shm_host_dsa_addr(area, victim).cast::<DHashNode>();
                         if match_fn(node_key(&cv, n).cast(), node_val(&cv, n).cast(), arg) {
                             *link = (*n).next_dp;
                             (*n).next_dp = INVALID_DSA_POINTER;
                             *sh.entries -= 1;
-                            node_decref(l.area, victim, &mut *(n));
+                            node_decref(area, victim, &mut *(n));
                             removed += 1;
                         } else {
                             link = &mut (*n).next_dp;

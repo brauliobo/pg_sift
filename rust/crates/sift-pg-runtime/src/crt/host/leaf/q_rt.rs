@@ -28,8 +28,8 @@ use crate::crt::host::shm_budget;
 use crate::crt::host::{memory_transactions, pg};
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::sync::atomic::AtomicU64;
 use core::ptr;
+use core::sync::atomic::AtomicU64;
 use sift_abi::ffi::CRelFileLocator;
 use sift_pg_base::guard;
 static WORKER_SLOTS_FALLBACK: CWorkerSlotsLocal = CWorkerSlotsLocal {

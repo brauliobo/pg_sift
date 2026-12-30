@@ -177,7 +177,7 @@ pub(crate) unsafe fn crt_pg_void3_explain_prop_text(
     }
 }
 #[inline]
-pub(crate) unsafe fn set_invariant(err: &mut SiftErrBuf, msg: &str) -> SiftStatus {
+pub(crate) fn set_invariant(err: &mut SiftErrBuf, msg: &str) -> SiftStatus {
     unsafe { set_err(err, SiftStatus::ErrInvariant, msg, None, None) }
 }
 pub(crate) trait LeafResult {

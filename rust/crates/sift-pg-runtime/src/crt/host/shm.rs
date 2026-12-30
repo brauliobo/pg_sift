@@ -91,7 +91,7 @@ pub(crate) fn sift_crt_struct_epoch_clear() {
         unsafe { sift_rs_struct_epoch_clear(&v) };
     }
 }
-pub unsafe fn sift_struct_epoch_attach() -> bool {
+pub fn sift_struct_epoch_attach() -> bool {
     queries::shm_epoch_attach() != 0
 }
 #[inline]

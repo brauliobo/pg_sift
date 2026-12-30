@@ -1,7 +1,8 @@
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use sift_abi::PgNode;
+use sift_abi::handles::SiftRsOwned;
 use sift_abi::pg::{INT4OID, INT8OID};
+use sift_abi::{HostMemCtx, PgNode};
 use sift_agg_group::osa::tdigest::TDigest;
 use sift_col_am::gen_sort::{GenSortHost, GenSortState, PctF8Rec, assign_vcols};
 use sift_host::SiftError;
@@ -44,10 +45,10 @@ pub(crate) struct RustGenSort {
     dbyval: Vec<bool>,
     prevnull: Vec<bool>,
     prev: Vec<u64>,
-    cx: *mut u8,
-    pcx: *mut u8,
-    tcx: *mut u8,
-    own: *mut u8,
+    cx: *mut HostMemCtx,
+    pcx: *mut HostMemCtx,
+    tcx: *mut HostMemCtx,
+    own: *mut SiftRsOwned,
     state: GenSortState,
     tds: Vec<Option<TDigest>>,
 }
@@ -370,11 +371,6 @@ impl GenSortHost for SortRunHost<'_> {
         Ok(())
     }
 }
-unsafe extern "C" fn rust_gensort_drop(ptr: *mut c_void) {
-    if !ptr.is_null() {
-        let _ = unsafe { Box::from_raw(ptr.cast::<RustGenSort>()) };
-    }
-}
 pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> {
     unsafe {
         let scx = executor::small_context(
@@ -531,24 +527,10 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
                 }
             }
             let _ = executor::finish_tuple_desc(desc)?;
-            gs.pcx = executor::small_context(
-                scx,
-                c"sift agg distinct"
-                    .as_ptr()
-                    .cast_mut()
-                    .cast::<c_void>()
-                    .cast(),
-            )?
-            .cast();
-            gs.tcx = executor::small_context(
-                scx,
-                c"sift agg sort cmp"
-                    .as_ptr()
-                    .cast_mut()
-                    .cast::<c_void>()
-                    .cast(),
-            )?
-            .cast();
+            gs.pcx = executor::small_context(scx, c"sift agg distinct".as_ptr().cast_mut().cast())?
+                .cast();
+            gs.tcx = executor::small_context(scx, c"sift agg sort cmp".as_ptr().cast_mut().cast())?
+                .cast();
             gs.put = executor::single_slot(desc, 0)?.cast();
             gs.get = executor::single_slot(desc, 1)?.cast();
             gs.ts = (executor::begin_tuple_sort(
@@ -563,12 +545,10 @@ pub fn gensort_begin(ga: u64, cx: u64, mem_kb: c_int) -> Result<u64, SiftError> 
             .cast();
             gs.vcol = vcol;
         }
-        let raw = Box::into_raw(gs).cast::<c_void>();
-        let drop_cb = (rust_gensort_drop as *const ()).cast_mut().cast::<c_void>();
-        let own = executor::own(scx, raw.cast(), drop_cb.cast())?;
-        (*raw.cast::<RustGenSort>()).own = own.cast();
+        let (raw, own) = sift_pg_base::pg::mcxt::pg_own_box(scx.cast(), *gs)?;
+        (*raw).own = own;
         let _ = executor::switch(old);
-        Ok((raw) as usize as u64)
+        Ok(raw as usize as u64)
     }
 }
 pub fn gensort_put_weighted(
@@ -683,9 +663,10 @@ pub fn gensort_end(s_u64: u64) -> Result<(), SiftError> {
             let _ = executor::spill_close(rf.cast())?;
         }
         if !own.is_null() {
-            let _ = executor::disown(own.cast());
+            let _ = sift_pg_agg_plan::plan::join::pg::pg_drop_owned_slot(own.cast());
+        } else {
+            drop(Box::from_raw(s_u64 as usize as *mut RustGenSort));
         }
-        rust_gensort_drop(s_u64 as usize as *mut c_void);
         if !ts.is_null() {
             let _ = executor::sort_end(ts.cast())?;
         }

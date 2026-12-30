@@ -35,7 +35,7 @@ pub(crate) unsafe fn sift_store_host_raise_invariant(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let s = unsafe { cstr_or_empty(msg) };
-    unsafe { set_invariant(err, s) }
+    set_invariant(err, s)
 }
 pub(crate) unsafe fn sift_store_host_raise_no_owner(
     relid: u32,

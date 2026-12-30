@@ -12,10 +12,13 @@ use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_pg_base::zero::FromZeros;
-use sift_shm::{RelFileLocator, fmix64, fold64};
-pub const SIFT_LEASE_PAGES: usize = 32;
-const SIFT_RETIRED_SLOTS: usize = 1024;
-const SIFT_RETIRED_PER_SHARD: usize = SIFT_RETIRED_SLOTS / SIFT_RETIRED_SHARDS;
+use sift_shm::RelFileLocator;
+use sift_shm::slot_math::{
+    RETIRED_LEASE_PAGES, RETIRED_SLOTS, retired_hash64, retired_shard_of as pure_retired_shard_of,
+    retired_slot_index,
+};
+pub const SIFT_LEASE_PAGES: usize = RETIRED_LEASE_PAGES;
+const SIFT_RETIRED_PER_SHARD: usize = RETIRED_SLOTS / SIFT_RETIRED_SHARDS;
 const SIFT_RETIRED_PROBES: usize = 32;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -48,19 +51,12 @@ struct CRetiredOvfPutCtx {
     discarded_self: bool,
 }
 #[inline]
-fn retired_hash64(loc: &RelFileLocator) -> u64 {
-    let k = (u64::from(loc.db_oid) << 32) | u64::from(loc.spc_oid);
-    fmix64(fold64(k, u64::from(loc.rel_number)))
-}
-#[inline]
 fn retired_shard_of(h: u32) -> usize {
-    (h as usize) & (SIFT_RETIRED_SHARDS - 1)
+    pure_retired_shard_of(h, SIFT_RETIRED_SHARDS)
 }
 #[inline]
 unsafe fn retired_slot_at(slots: *mut CRetiredPool, h: u32, p: usize) -> *mut CRetiredPool {
-    let sh = retired_shard_of(h);
-    let off = (((h >> 4) as usize) + p) & (SIFT_RETIRED_PER_SHARD - 1);
-    unsafe { slots.add(sh * SIFT_RETIRED_PER_SHARD + off) }
+    unsafe { slots.add(retired_slot_index(h, SIFT_RETIRED_SHARDS, p)) }
 }
 unsafe fn pools_view(pools: *mut c_void) -> CRetiredPoolsView {
     let mut v = CRetiredPoolsView::default();

@@ -58,18 +58,12 @@ use crate::crt::vis_dsm::{
 use crate::crt::vis_dsm::{
     vis_host_fetch_end as sift_vis_host_fetch_end,
     vis_host_fetch_reset as sift_vis_host_fetch_reset,
-    vis_host_own_cache as sift_vis_host_own_cache,
     vis_host_page_cache_enabled as sift_vis_host_page_cache_enabled,
     vis_host_release_buf as sift_vis_host_release_buf,
     vis_host_stream_end as sift_vis_host_stream_end,
     vis_host_test_pause as sift_vis_host_test_pause,
 };
 pub use sift_pg_base::abi::engine::CSiftVis;
-unsafe extern "C" fn drop_vis_page_cache(ptr: *mut c_void) {
-    if !ptr.is_null() {
-        unsafe { drop(Box::from_raw(ptr as *mut VisPageCache)) };
-    }
-}
 pub extern "C" fn sift_vis_scope(on: bool) {
     VM_MEMO.with(|c| {
         let mut m = c.borrow_mut();
@@ -539,10 +533,14 @@ fn ensure_page_cache(
 ) -> Result<&mut VisPageCache, SiftStatus> {
     unsafe {
         if v.pagevis.is_null() {
-            let raw = Box::into_raw(Box::new(VisPageCache::default())) as *mut u8;
-            let st = sift_vis_host_own_cache(v.mcxt, raw.cast(), drop_vis_page_cache, &mut *err);
+            let mut raw = ptr::null_mut();
+            let st = sift_pg_base::guard::run_ffi(err, || {
+                let (ptr, _owned) =
+                    sift_pg_base::pg::mcxt::pg_own_box(v.mcxt, VisPageCache::default())?;
+                raw = ptr;
+                Ok(())
+            });
             if st != SiftStatus::Ok {
-                drop(Box::from_raw(raw as *mut VisPageCache));
                 return Err(st);
             }
             v.pagevis = raw.cast();

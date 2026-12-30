@@ -70,7 +70,7 @@ unsafe fn append_slot<'a, T>(
         Some(slot)
     }
 }
-unsafe fn open_sb(f: &mut SiftFilter, sb: u32) -> Option<&mut SiftFilterSB> {
+fn open_sb(f: &mut SiftFilter, sb: u32) -> Option<&mut SiftFilterSB> {
     unsafe {
         if f.nsb > 0 {
             let last = &mut *f.sb.add((f.nsb - 1) as usize);

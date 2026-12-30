@@ -105,8 +105,8 @@ pub unsafe fn host_claim_wait_try(
 /* ---- bulkdelete / vacuumcleanup ---- */
 #[repr(C, align(8))]
 struct Scratch256([u8; 256]);
-fn quarantine_run<T>(index: *mut c_void, kind: i64, state: &mut T) -> Result<(), SiftError> {
-    let _ = unsafe { pg::quarantine_run(index.cast(), ptr::from_mut(state).cast(), kind as i32)? };
+fn quarantine_run<T>(index: *mut HostRel, kind: i64, state: &mut T) -> Result<(), SiftError> {
+    let _ = unsafe { pg::quarantine_run(index, ptr::from_mut(state).cast(), kind as i32)? };
     Ok(())
 }
 fn vac_alloc_switch_ctx()

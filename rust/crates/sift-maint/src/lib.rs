@@ -11,6 +11,7 @@ pub mod format_ux;
 pub mod horizon;
 pub mod orch;
 pub mod pacer;
+pub mod progress_fmt;
 pub mod sched;
 pub mod standby;
 pub mod step_acct;

@@ -191,7 +191,7 @@ unsafe fn ensure_bridge_cap<T>(
     *cap = new_cap;
     true
 }
-unsafe fn open_sb(br: &mut SiftTidBridge, sb: u32) -> u32 {
+fn open_sb(br: &mut SiftTidBridge, sb: u32) -> u32 {
     unsafe {
         let mut i = br.hot_sb;
         if i != NONE {

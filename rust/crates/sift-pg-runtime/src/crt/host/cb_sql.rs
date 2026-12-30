@@ -328,7 +328,7 @@ pub(crate) unsafe extern "C" fn cache_xact_cb(ev: c_int, _arg: *mut c_void) {
         }
     }
 }
-pub(crate) unsafe fn cache_reclaim_cb() {
+pub(crate) fn cache_reclaim_cb() {
     unsafe {
         pg_global::call(|eb| crate::crt::cachebudget_evict::sift_rs_r3_cache_reclaim_for_admit(eb));
     }

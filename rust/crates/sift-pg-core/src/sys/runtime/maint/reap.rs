@@ -27,13 +27,13 @@ pub struct CReapClaimOut {
     pub backoff_us: i64,
 }
 #[inline]
-unsafe fn free_worker_slot(ws: &mut CMaintWorkerSlot, active_workers: *mut u32) {
+fn free_worker_slot(ws: &mut CMaintWorkerSlot, active_workers: &AtomicU32) {
     let generation = ws.generation;
     *ws = CMaintWorkerSlot {
         generation,
         ..CMaintWorkerSlot::default()
     };
-    unsafe { (&*active_workers.cast::<AtomicU32>()).fetch_sub(1, Ordering::AcqRel) };
+    active_workers.fetch_sub(1, Ordering::AcqRel);
 }
 pub unsafe fn sift_rs_maint_worker_free(
     workers: *mut CMaintWorkerSlot,
@@ -43,7 +43,12 @@ pub unsafe fn sift_rs_maint_worker_free(
     if workers.is_null() || active_workers.is_null() || w < 0 || (w as usize) >= MAX_WORKERS {
         return;
     }
-    unsafe { free_worker_slot(&mut *workers.add(w as usize), active_workers) };
+    unsafe {
+        free_worker_slot(
+            &mut *workers.add(w as usize),
+            &*active_workers.cast::<AtomicU32>(),
+        );
+    }
 }
 pub unsafe fn sift_rs_maint_worker_clear_starting(
     workers: *mut CMaintWorkerSlot,
@@ -53,9 +58,10 @@ pub unsafe fn sift_rs_maint_worker_clear_starting(
         return;
     }
     unsafe {
+        let aw = &*active_workers.cast::<AtomicU32>();
         for ws in sift_pg_base::guard::opt_slice_mut(workers, MAX_WORKERS) {
             if ws.state == 1 {
-                free_worker_slot(ws, active_workers);
+                free_worker_slot(ws, aw);
             }
         }
     }
@@ -97,7 +103,7 @@ pub unsafe fn sift_rs_maint_worker_started(
         let mut ok = !incompatible && ws.generation == t.generation && ws.state != 2;
         if ok && taken + i32::from(ws.state == 0) > maxw {
             if ws.state == 1 {
-                free_worker_slot(ws, active_workers);
+                free_worker_slot(ws, &*active_workers.cast::<AtomicU32>());
             }
             ok = false;
         }
@@ -310,10 +316,11 @@ pub unsafe fn sift_rs_maint_reap_dead(
             }
         };
         let o = &*owners;
+        let aw = &*active_workers.cast::<AtomicU32>();
         let w_arr = sift_pg_base::guard::opt_slice_mut(workers, MAX_WORKERS);
         for (w, ws) in w_arr.iter_mut().enumerate() {
             if ws.state == 1 && ws.lease_until < now {
-                free_worker_slot(ws, active_workers);
+                free_worker_slot(ws, aw);
                 if !lease_lapsed_stat.is_null() {
                     *lease_lapsed_stat += 1;
                 }
@@ -321,7 +328,7 @@ pub unsafe fn sift_rs_maint_reap_dead(
                 && i32::from(ws.generation) == o.worker_gen[w]
                 && is_dead(ws.pid)
             {
-                free_worker_slot(ws, active_workers);
+                free_worker_slot(ws, aw);
             }
         }
         if !rel_holds.is_null() && !rel_holds_active.is_null() && *rel_holds_active > 0 {

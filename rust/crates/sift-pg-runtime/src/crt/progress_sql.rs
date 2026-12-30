@@ -8,26 +8,14 @@ pub(crate) use crate::crt::host::cache_prog::{
     sift_r3_host_prog_phase_op,
 };
 use crate::crt::worker::sift_job_name;
-use crate::root::format_ux::{sift_fmt_bytes, sift_fmt_count, sift_fmt_duration};
 use core::ffi::c_char;
-const REBUILD_REASON_NAMES: [&str; 8] = [
-    "new_part",
-    "dv",
-    "unsettled_dv",
-    "col_delta",
-    "lookup",
-    "lineage",
-    "dict_or_meta",
-    "full_part",
-];
-const DEFER_REASON_NAMES: [&str; 4] = ["budget", "lock_waiter", "cursor", "unsettled_carry"];
+use sift_maint::progress_fmt::{
+    ProgressNoticeView, format_progress_notice, format_reason_mask,
+    merge_counter as pure_merge_counter, pages_to_bytes,
+};
 #[inline]
 fn merge_counter(loss: &mut i32, v: &mut u64, add: u64) {
-    if u64::MAX - *v < add {
-        *loss = PROGRESS_OVERFLOW;
-    } else {
-        *v += add;
-    }
+    pure_merge_counter(loss, v, add, PROGRESS_OVERFLOW);
 }
 pub fn sift_progress_sum(row: &CProgressRow) -> CProgressSample {
     sift_r3_host_phase_visit(PhaseVisit::ProgressSqlSum as i32);
@@ -58,27 +46,12 @@ pub(crate) unsafe fn sift_rs_r3_prog_format_reason(
     out: *mut c_char,
     cap: usize,
 ) -> u64 {
-    let names: &[&str] = if is_defer {
-        &DEFER_REASON_NAMES
-    } else {
-        &REBUILD_REASON_NAMES
-    };
-    let mut s = String::new();
-    for (i, &name) in names.iter().enumerate() {
-        if (mask & (1u16 << i)) == 0 {
-            continue;
-        }
-        if !s.is_empty() {
-            s.push('+');
-        }
-        s.push_str(name);
-    }
-    let text = if s.is_empty() { "none" } else { &s };
+    let (text, count) = format_reason_mask(mask, is_defer);
     if !out.is_null() && cap > 0 {
         let slice = unsafe { sift_pg_base::guard::opt_slice_mut(out, cap) };
-        copy_cstr(slice, text);
+        copy_cstr(slice, &text);
     }
-    u64::from(mask.count_ones())
+    count
 }
 pub(crate) fn sift_rs_r3_prog_operation(row: &CProgressRow) -> *const c_char {
     {
@@ -91,20 +64,6 @@ pub(crate) fn sift_rs_r3_prog_operation(row: &CProgressRow) -> *const c_char {
         sift_r3_host_prog_am_op(row.am)
     }
 }
-fn fmt_ux(f: unsafe extern "C" fn(*mut c_char, usize, u64) -> *const c_char, v: u64) -> String {
-    let mut buf: [c_char; 64] = [0; 64];
-    unsafe {
-        let p = f(buf.as_mut_ptr(), buf.len(), v);
-        cstr_or_empty(p).to_owned()
-    }
-}
-fn fmt_dur(us: i64) -> String {
-    let mut buf: [c_char; 64] = [0; 64];
-    unsafe {
-        let p = sift_fmt_duration(buf.as_mut_ptr(), buf.len(), us);
-        cstr_or_empty(p).to_owned()
-    }
-}
 pub(crate) unsafe fn sift_progress_notice(
     r: &CProgressRow,
     name: *const c_char,
@@ -115,86 +74,49 @@ pub(crate) unsafe fn sift_progress_notice(
         if !sift_r3_host_prog_notices_enabled() {
             return;
         }
-        let (row, name_str, next_opt, job_str) = {
-            let row = &*r;
-            let name_str = cstr_or_empty(name);
-            let next_opt = if next.is_null() {
-                None
-            } else {
-                Some(cstr_or_empty(next))
-            };
-            let job_str = if row.job == SIFT_JOB_NONE {
-                "build"
-            } else {
-                cstr_or_empty(sift_job_name(row.job))
-            };
-            (row, name_str, next_opt, job_str)
-        };
-        if row.phase_seq == 0 {
-            let next_s = next_opt.unwrap_or("");
-            let msg = format!("sift: {name_str} {job_str}: starting {next_s}");
-            let mut cbuf: [c_char; 512] = [0; 512];
-            copy_cstr(&mut cbuf, &msg);
-            sift_r3_host_prog_emit_notice(cbuf.as_ptr());
-            return;
-        }
-        let now = sift_r3_host_now_us();
-        let sum = sift_progress_sum(r);
-        let label = cstr_or_empty(row.label.as_ptr());
-        let mut line = format!("{label} done (");
-        if row.inputs_recorded && (label == "checkpoint" || label == "publish") {
-            let pub_s = fmt_ux(sift_fmt_count, row.inputs_published);
-            let tot_s = fmt_ux(sift_fmt_count, row.inputs_published + row.inputs_remaining);
-            let rem_s = fmt_ux(sift_fmt_count, row.inputs_remaining);
-            line.push_str(&format!("{pub_s}/{tot_s} inputs, {rem_s} remaining, "));
-        } else if sum.done != 0 || label == "scan" {
-            let amt = fmt_ux(sift_fmt_count, sum.done);
-            let unit = if label == "scan" {
-                "rows"
-            } else if sum.done == 1 {
-                "unit"
-            } else {
-                "units"
-            };
-            line.push_str(&format!("{amt} {unit}, "));
-        }
-        if label == "scan" && row.copied != 0 {
-            let amt = fmt_ux(sift_fmt_count, row.copied);
-            line.push_str(&format!("{amt} copied, "));
-        }
-        if label == "scan" && row.carried != 0 {
-            let amt = fmt_ux(sift_fmt_count, row.carried);
-            line.push_str(&format!("{amt} carried, "));
-        }
-        if sum.spills != 0 {
-            line.push_str(&format!("{} spills, ", sum.spills));
-        }
-        if sum.io[IO_TEMP_BLKS_WRITTEN] != 0 {
-            let amt = fmt_ux(sift_fmt_bytes, sum.io[IO_TEMP_BLKS_WRITTEN] * 8192);
-            line.push_str(&format!("{amt} temp, "));
-        }
-        if sum.bytes != 0 {
-            let amt = fmt_ux(sift_fmt_bytes, sum.bytes);
-            line.push_str(&format!("{amt} written, "));
-        }
-        line.push_str(&fmt_dur(now - since));
-        let msg = if let Some(next_s) = next_opt {
-            format!("sift: {name_str} {job_str}: {line}); starting {next_s}")
+        let name_str = cstr_or_empty(name);
+        let next_opt = (!next.is_null()).then(|| cstr_or_empty(next));
+        let job_str = if r.job == SIFT_JOB_NONE {
+            "build"
         } else {
-            let status = if row.step_more { "more" } else { "finished" };
-            let written = fmt_ux(sift_fmt_bytes, sum.bytes + row.prior_bytes);
-            let total_dur = fmt_dur(now - row.started);
-            format!(
-                "sift: {name_str} {job_str}: {line}); {status} ({written} written, {total_dur} total)"
+            cstr_or_empty(sift_job_name(r.job))
+        };
+        let (now, sum, label) = if r.phase_seq == 0 {
+            (0i64, CProgressSample::default(), "")
+        } else {
+            (
+                sift_r3_host_now_us(),
+                sift_progress_sum(r),
+                cstr_or_empty(r.label.as_ptr()),
             )
         };
+        let msg = format_progress_notice(&ProgressNoticeView {
+            name: name_str,
+            job: job_str,
+            phase_seq: r.phase_seq,
+            label,
+            next: next_opt,
+            inputs_recorded: r.inputs_recorded,
+            inputs_published: r.inputs_published,
+            inputs_remaining: r.inputs_remaining,
+            done: sum.done,
+            copied: r.copied,
+            carried: r.carried,
+            spills: sum.spills,
+            temp_blks_written: sum.io[IO_TEMP_BLKS_WRITTEN],
+            bytes: sum.bytes,
+            prior_bytes: r.prior_bytes,
+            step_more: r.step_more,
+            elapsed_us: now - since,
+            total_us: now - r.started,
+        });
         let mut cbuf: [c_char; 512] = [0; 512];
         copy_cstr(&mut cbuf, &msg);
         sift_r3_host_prog_emit_notice(cbuf.as_ptr());
     }
 }
 pub(crate) fn sift_rs_r3_prog_pages_to_bytes(pages: u64) -> CBoundValue {
-    match pages.checked_mul(8192) {
+    match pages_to_bytes(pages) {
         Some(b) => CBoundValue::known(b),
         None => CBoundValue::unknown(),
     }

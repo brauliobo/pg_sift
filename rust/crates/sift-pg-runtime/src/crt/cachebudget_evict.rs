@@ -59,13 +59,13 @@ pub unsafe extern "C" fn sift_rs_r3_cache_total_bytes(
 pub extern "C" fn sift_cache_scan_bytes() -> usize {
     let cap = sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1).min(sift_cache_limit_bytes());
     let p = sift_shm_mem_pressure(0);
-    if p == SIFT_ADMIT_DENY {
-        cap.min(SIFT_MEM_MIN_QUERY_BYTES)
-    } else if p == SIFT_ADMIT_SPILL {
-        cap.min((cap / 2).max(SIFT_MEM_MIN_QUERY_BYTES))
-    } else {
-        cap
-    }
+    sift_maint::progress_fmt::clamp_scan_budget(
+        cap,
+        SIFT_MEM_MIN_QUERY_BYTES,
+        p,
+        SIFT_ADMIT_DENY,
+        SIFT_ADMIT_SPILL,
+    )
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_cache_tick() -> u64 {
@@ -135,20 +135,10 @@ fn evict_oldest(
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
-        let mut victim: Option<usize> = None;
-        let mut best = u64::MAX;
-        for (i, &tick) in oldest.iter().enumerate().take(nkinds) {
-            if tick < best {
-                best = tick;
-                victim = Some(i);
-            }
-        }
-        let Some(v) = victim else {
+        let Some(v) = sift_maint::progress_fmt::pick_oldest_victim(&oldest[..nkinds], keep_from)
+        else {
             return Ok(false);
         };
-        if best >= keep_from {
-            return Ok(false);
-        }
         let (before, kind) = CACHE.with(|c| {
             let s = c.borrow();
             (s.total_bytes, s.kinds[v])
@@ -279,7 +269,7 @@ fn evict_all_kinds(err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     note_reclaimed(before, after);
     Ok(())
 }
-pub(crate) unsafe fn sift_rs_r3_cache_xact_end(err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn sift_rs_r3_cache_xact_end(err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
         let limit = sift_cache_limit_bytes();
         sift_colz_cctx_release();
@@ -325,7 +315,7 @@ pub(crate) unsafe fn sift_rs_r3_cache_xact_end(err: &mut SiftErrBuf) -> SiftStat
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe fn sift_rs_r3_cache_reclaim_for_admit(err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) fn sift_rs_r3_cache_reclaim_for_admit(err: &mut SiftErrBuf) -> SiftStatus {
     let keep = CACHE.with(|c| {
         let mut s = c.borrow_mut();
         if s.cache_root.is_null() || s.evicting {
@@ -375,7 +365,7 @@ pub unsafe fn sift_rs_r3_cache_discard_all(err: *mut SiftErrBuf) -> SiftStatus {
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe fn sift_rs_r3_cache_assign(
+pub(crate) fn sift_rs_r3_cache_assign(
     newval: i32,
     is_explicit: bool,
     err: &mut SiftErrBuf,
