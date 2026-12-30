@@ -323,19 +323,14 @@ pub(crate) unsafe fn sift_r3_sp_ht_any_overflow(
     mask: u32,
     ht: *const crate::abi::vec::CSiftSaltedHT,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut any = false;
     unsafe {
         crate::leaf::grp_rec_out::native_group_ht_any(
             g,
             mask,
             ht,
-            (crate::group::out::group_acc_may_overflow as *const ())
-                .cast_mut()
-                .cast(),
-            &mut any,
-        )?;
+            crate::group::out::group_acc_may_overflow,
+        )
     }
-    Ok(any)
 }
 pub(crate) unsafe fn sift_r3_sp_gspill_put_ht(
     spill: *mut u8,

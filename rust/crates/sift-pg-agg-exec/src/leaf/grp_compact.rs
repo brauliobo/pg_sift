@@ -1,4 +1,5 @@
 use crate::abi::agg::CAggAcc;
+use crate::abi::pg_leaves::void_ptr;
 use crate::abi::spec::{CSiftAggCall, SIFT_AGG_MAX_KEYS};
 use crate::abi::vec::{CSiftAggSlot64, CSiftBatchSel, CSiftSaltedHT, SVEC_F64};
 use crate::common::{ht_bytes, ht_occupied_iter, vec_int_at, vec_is_valid};
@@ -536,7 +537,7 @@ pub unsafe fn sift_rs_group_gid_fold_slice_run(
                                 (*g).r#gen,
                                 (j as i64) as core::ffi::c_int,
                                 acc.cast::<c_void>(),
-                                argvec.cast_mut().cast(),
+                                argvec.cast(),
                                 u64::from(r) as u16,
                             );
                         })?;
@@ -587,7 +588,7 @@ pub unsafe fn sift_rs_group_compact_any(
                 let f: unsafe extern "C" fn(*mut c_void, u32, *mut c_void) -> bool =
                     crate::abi::pg_leaves::fn_ptr(fn_cb.cast_const().cast());
                 result_u2 = u64::from(f(
-                    g.cast_mut().cast::<c_void>(),
+                    void_ptr(g),
                     u64::from((*set).mask) as u32,
                     acc.as_mut_ptr().cast::<c_void>(),
                 ));

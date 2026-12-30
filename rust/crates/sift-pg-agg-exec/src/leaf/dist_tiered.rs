@@ -1,4 +1,5 @@
 use crate::abi::agg::CAggAcc;
+use crate::abi::pg_leaves::void_ptr;
 use crate::abi::vec::CSiftAggSlot64;
 use crate::c::{sift_host_free, sift_host_limit_get};
 use crate::distinct::fused_spill::{sift_rs_fused_spill_create, sift_rs_fused_spill_next_emit};
@@ -338,7 +339,7 @@ pub(crate) unsafe fn dt_tiered_drain_slot(
                         crate::pipe::pg_exec::sift_tiered_drain_acc(
                             ts.cast(),
                             acc.cast(),
-                            (drain_tiered_cb as *const ()).cast_mut().cast(),
+                            void_ptr(drain_tiered_cb as *const ()),
                             (&raw mut ctx).cast(),
                         );
                     });

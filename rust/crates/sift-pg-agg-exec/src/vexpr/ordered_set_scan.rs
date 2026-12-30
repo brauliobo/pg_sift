@@ -1,6 +1,7 @@
 use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::inline::{sift_agg_spec_part_is_table, sift_agg_spec_part_oid};
 use crate::abi::pg_leaves::c_try;
+use crate::abi::pg_leaves::void_ptr;
 use crate::abi::spec::{CSiftAggExplainStats, CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::vec::CSiftBatchSel;
 use crate::common::{pg_list_len, pg_run, pg_run_void};
@@ -478,9 +479,9 @@ pub unsafe fn open_scan_run_inner(
         let mut bq = ptr::null_mut();
         if !(*spec).vqual.is_null() {
             let mut bqa = SiftCoreBArgs {
-                p0: spec.cast_mut().cast(),
+                p0: void_ptr(spec),
                 p1: inp,
-                p2: (open_scan_bq_col as *const ()).cast_mut().cast(),
+                p2: void_ptr(open_scan_bq_col as *const ()),
                 p3: (&raw mut *os).cast(),
                 ..SiftCoreBArgs::default()
             };

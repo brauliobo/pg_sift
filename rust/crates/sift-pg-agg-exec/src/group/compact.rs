@@ -85,42 +85,24 @@ unsafe fn cmp_count_up(c: &CSiftCompact, s: *mut u64) {
         *p = (*p).wrapping_add(c.cinc);
     }
 }
+use crate::group::cmp::cmp_key_hash;
 #[inline]
-unsafe fn cmp_key_hash(c: &CSiftCompact, k: *const u64) -> u64 {
-    if c.kw == 1 {
-        return hash1(unsafe { *k });
-    }
-    if c.kw == 2 && c.strk < 0 {
-        let (k0, raw1) = unsafe { (*k, *k.add(1)) };
-        let k1 = if c.cnt_hi {
-            u64::from(raw1 as u32)
-        } else {
-            raw1
-        };
-        return hash1(k0 ^ hash1(k1));
-    }
+pub(crate) unsafe fn cmp_find(c: &mut CSiftCompact, h: u64, key: *const u64) -> *mut u64 {
     let kw = c.kw as usize;
-    let mut h = hash1(unsafe { *k.add(kw - 1) });
-    for i in (0..(kw - 1)).rev() {
-        h = hash1(unsafe { *k.add(i) } ^ h);
-    }
-    h
-}
-#[inline]
-unsafe fn cmp_find(c: &mut CSiftCompact, h: u64, key: *const u64) -> *mut u64 {
-    let kw = c.kw as usize;
+    let key = unsafe { opt_slice(key, kw) };
     let sw = c.sw as usize;
     let mut i = h & c.mask;
     loop {
         let s = unsafe { c.tab.add((i as usize) * sw) };
         unsafe {
             if cmp_count(c, s) == 0 {
-                sift_pg_base::guard::copy_opt(key, s, kw);
+                sift_pg_base::guard::copy_opt(key.as_ptr(), s, kw);
                 c.count += 1;
                 return s;
             }
-            if (0..kw - 1).all(|w| *s.add(w) == *key.add(w))
-                && ((*s.add(kw - 1) ^ *key.add(kw - 1)) & c.last_mask) == 0
+            let stored = opt_slice(s, kw);
+            if stored[..kw - 1] == key[..kw - 1]
+                && ((stored[kw - 1] ^ key[kw - 1]) & c.last_mask) == 0
             {
                 return s;
             }

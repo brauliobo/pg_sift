@@ -91,40 +91,8 @@ fn cmp_str_hash(p: &[u8]) -> u64 {
     hash1(hash_lenpfx(bytes))
 }
 use crate::group::cmp::cmp_key_hash as cmp_key_hash_local;
-#[inline]
-unsafe fn cmp_count_of(c: &CSiftCompact, s: *const u64) -> u64 {
-    (unsafe { *s.add(c.cw as usize) }) >> (c.cshift as u32)
-}
-#[inline]
-unsafe fn cmp_find_local(c: &mut CSiftCompact, h: u64, key: *const u64) -> *mut u64 {
-    unsafe {
-        let (kw, sw) = (c.kw as usize, c.sw as usize);
-        let mut i = h & c.mask;
-        loop {
-            let s = c.tab.add((i as usize) * sw);
-            if cmp_count_of(c, s) == 0 {
-                sift_pg_base::guard::copy_opt(key, s, kw);
-                c.count += 1;
-                return s;
-            }
-            let mut w = 0usize;
-            while w + 1 < kw && *s.add(w) == *key.add(w) {
-                w += 1;
-            }
-            if w + 1 == kw && ((*s.add(w) ^ *key.add(w)) & c.last_mask) == 0 {
-                return s;
-            }
-            i = (i + 1) & c.mask;
-        }
-    }
-}
-#[inline]
-unsafe fn sstr_upsert_local(c: &mut CSiftCompact, h32: u32, p: &[u8]) -> *mut u64 {
-    unsafe {
-        let probe = p;
-        crate::group::str_keys::sstr_upsert(c, h32, probe)
-    }
-}
+use crate::group::compact::{cmp_count, cmp_find};
+use crate::group::str_keys::sstr_upsert;
 pub fn fsum_combine_words(d: &mut [u64; 4], s: &[u64; 4], is_avg: bool) {
     let d_n = d[0];
     let s_n = s[0];
@@ -274,11 +242,10 @@ pub unsafe fn pgk_slot_row(
                 }
             }
         }
-        row.count = cmp_count_of(t, s);
+        row.count = cmp_count(t, s);
         let sum0 = t.sum0 as usize;
-        for m in 0..spec.nsum as usize {
-            row.sum[m] = *s.add(sum0 + m);
-        }
+        let nsum = spec.nsum as usize;
+        row.sum[..nsum].copy_from_slice(opt_slice(s.add(sum0), nsum));
     }
 }
 pub unsafe fn pgk_add(
@@ -304,7 +271,7 @@ pub unsafe fn pgk_add(
                         row.str_vals[0].len as usize,
                     )))
                 };
-                sstr_upsert_local(
+                sstr_upsert(
                     t,
                     h,
                     opt_slice(row.str_vals[0].p, row.str_vals[0].len as usize),
@@ -333,78 +300,83 @@ pub unsafe fn pgk_add(
                     }
                 }
                 let kh = cmp_key_hash_local(t, w.as_ptr());
-                cmp_find_local(t, kh, w.as_ptr())
+                cmp_find(t, kh, w.as_ptr())
             }
         };
         if slot.is_null() {
             return false;
         }
         let (cw, cshift, sum0) = (t.cw as usize, t.cshift as u32, t.sum0 as usize);
-        *slot.add(cw) = (*slot.add(cw)).wrapping_add(row.count << cshift);
-        if spec.float_sums == 0 && spec.wide_sums == 0 && minmax_mask(spec) == 0 {
-            for m in 0..spec.nsum as usize {
-                *slot.add(sum0 + m) = (*slot.add(sum0 + m)).wrapping_add(row.sum[m]);
-            }
-            return true;
-        }
-        let mut m = 0usize;
-        loop {
-            if m >= spec.nsum as usize {
-                break;
-            }
-            if ((spec.float_sums >> m) & 1) != 0 {
-                let mut dst = [0u64; 4];
-                let mut src = [0u64; 4];
-                sift_pg_base::guard::copy_opt(slot.add(sum0 + m), dst.as_mut_ptr(), 4);
-                src.copy_from_slice(&row.sum[m..m + 4]);
-                fsum_combine_words(&mut dst, &src, ((spec.avg_sums >> m) & 1) != 0);
-                sift_pg_base::guard::copy_opt(dst.as_ptr(), slot.add(sum0 + m), 4);
-                m += 4;
-            } else if ((spec.wide_sums >> m) & 1) != 0 {
-                {
-                    let d_lo = *slot.add(sum0 + m);
-                    let (lo, carry) = d_lo.overflowing_add(row.sum[m]);
-                    *slot.add(sum0 + m) = lo;
-                    *slot.add(sum0 + m + 1) = (*slot.add(sum0 + m + 1))
-                        .wrapping_add(row.sum[m + 1])
-                        .wrapping_add(u64::from(carry));
-                }
-                m += 2;
-            } else if (((spec.min_i64 | spec.max_i64) >> m) & 1) != 0 {
-                if row.sum[m] != 0 {
-                    let is_min = ((spec.min_i64 >> m) & 1) != 0;
-                    let sv = row.sum[m + 1] as i64;
-                    {
-                        let cur_n = *slot.add(sum0 + m);
-                        let dv = *slot.add(sum0 + m + 1) as i64;
-                        if cur_n == 0 || if is_min { sv < dv } else { sv > dv } {
-                            *slot.add(sum0 + m) = 1;
-                            *slot.add(sum0 + m + 1) = sv as u64;
-                        }
-                    }
-                }
-                m += 2;
-            } else if (((spec.min_f64 | spec.max_f64) >> m) & 1) != 0 {
-                if row.sum[m] != 0 {
-                    let is_min = ((spec.min_f64 >> m) & 1) != 0;
-                    let sv = f64::from_bits(row.sum[m + 1]);
-                    {
-                        let cur_n = *slot.add(sum0 + m);
-                        let dv = f64::from_bits(*slot.add(sum0 + m + 1));
-                        let c = f8_cmp(sv, dv);
-                        if cur_n == 0 || if is_min { c < 0 } else { c > 0 } {
-                            *slot.add(sum0 + m) = 1;
-                            *slot.add(sum0 + m + 1) = row.sum[m + 1];
-                        }
-                    }
-                }
-                m += 2;
-            } else {
-                *slot.add(sum0 + m) = (*slot.add(sum0 + m)).wrapping_add(row.sum[m]);
-                m += 1;
-            }
-        }
+        let count = &mut *slot.add(cw);
+        *count = count.wrapping_add(row.count << cshift);
+        let sums = crate::guard::opt_slice_mut(slot.add(sum0), spec.nsum as usize);
+        combine_sums(spec, sums, &row.sum);
         true
+    }
+}
+pub(super) fn combine_sums(spec: &CSiftParGroupSpec, sums: &mut [u64], input: &[u64]) {
+    if spec.float_sums == 0 && spec.wide_sums == 0 && minmax_mask(spec) == 0 {
+        for m in 0..sums.len() {
+            sums[m] = sums[m].wrapping_add(input[m]);
+        }
+        return;
+    }
+    let mut m = 0usize;
+    loop {
+        if m >= sums.len() {
+            break;
+        }
+        if ((spec.float_sums >> m) & 1) != 0 {
+            let mut dst = [0u64; 4];
+            let mut src = [0u64; 4];
+            dst.copy_from_slice(&sums[m..m + 4]);
+            src.copy_from_slice(&input[m..m + 4]);
+            fsum_combine_words(&mut dst, &src, ((spec.avg_sums >> m) & 1) != 0);
+            sums[m..m + 4].copy_from_slice(&dst);
+            m += 4;
+        } else if ((spec.wide_sums >> m) & 1) != 0 {
+            {
+                let d_lo = sums[m];
+                let (lo, carry) = d_lo.overflowing_add(input[m]);
+                sums[m] = lo;
+                sums[m + 1] = sums[m + 1]
+                    .wrapping_add(input[m + 1])
+                    .wrapping_add(u64::from(carry));
+            }
+            m += 2;
+        } else if (((spec.min_i64 | spec.max_i64) >> m) & 1) != 0 {
+            if input[m] != 0 {
+                let is_min = ((spec.min_i64 >> m) & 1) != 0;
+                let sv = input[m + 1] as i64;
+                {
+                    let cur_n = sums[m];
+                    let dv = sums[m + 1] as i64;
+                    if cur_n == 0 || if is_min { sv < dv } else { sv > dv } {
+                        sums[m] = 1;
+                        sums[m + 1] = sv as u64;
+                    }
+                }
+            }
+            m += 2;
+        } else if (((spec.min_f64 | spec.max_f64) >> m) & 1) != 0 {
+            if input[m] != 0 {
+                let is_min = ((spec.min_f64 >> m) & 1) != 0;
+                let sv = f64::from_bits(input[m + 1]);
+                {
+                    let cur_n = sums[m];
+                    let dv = f64::from_bits(sums[m + 1]);
+                    let c = f8_cmp(sv, dv);
+                    if cur_n == 0 || if is_min { c < 0 } else { c > 0 } {
+                        sums[m] = 1;
+                        sums[m + 1] = input[m + 1];
+                    }
+                }
+            }
+            m += 2;
+        } else {
+            sums[m] = sums[m].wrapping_add(input[m]);
+            m += 1;
+        }
     }
 }
 const _: () = {

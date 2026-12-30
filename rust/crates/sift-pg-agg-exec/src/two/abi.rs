@@ -1,3 +1,4 @@
+use crate::abi::pg_leaves::void_ptr;
 use crate::abi::spec::CSiftAggSpec;
 use crate::shared::externs as pg;
 use crate::shared::externs::sift_tgv_two_state_tail;
@@ -197,7 +198,7 @@ pub unsafe fn pg_list_free(l: *mut PgList) {
     }
 }
 pub unsafe fn pg_list_member(l: *const PgList, datum: *const u8) -> Result<bool, SiftError> {
-    unsafe { super::ops::list_contains(l.cast_mut(), datum.cast_mut().cast()) }
+    unsafe { super::ops::list_contains(l.cast_mut(), void_ptr(datum)) }
 }
 pub unsafe fn pg_bms_is_member(x: c_int, a: *const PgBitmapset) -> bool {
     if a.is_null() {
@@ -310,16 +311,13 @@ pub unsafe fn pg_expr_type_info(n: *const u8) -> Result<(u32, u32, i32, u32), Si
     }
 }
 pub unsafe fn pg_strip_relabel(n: *const u8) -> Result<*const u8, SiftError> {
-    Ok(
-        (unsafe { root_call(AstBridgeOp::StripRelabel as u32, n as usize as u64, 0, 0) }? as usize
-            as *const u8)
-            .cast(),
-    )
+    let node = unsafe { root_call(AstBridgeOp::StripRelabel as u32, n as usize as u64, 0, 0) }?;
+    Ok(crate::abi::pg_leaves::u64_p(node))
 }
 pub unsafe fn pg_strip_nulling(n: *const u8) -> Result<*mut u8, SiftError> {
     let mut stripped = core::ptr::null_mut();
     crate::guard::call_host(|eb| unsafe {
-        pg::sift_two_pg_strip(n.cast_mut().cast(), &mut stripped, eb)
+        pg::sift_two_pg_strip(n.cast::<sift_abi::PgNode>().cast_mut(), &mut stripped, eb)
     })?;
     Ok(stripped.cast())
 }
@@ -333,7 +331,7 @@ pub unsafe fn pg_pull_vars(n: *const u8, include_aggs: bool) -> Result<*mut PgLi
         };
     unsafe {
         crate::abi::pg_leaves::c_try(|| {
-            crate::abi::pg_sys::pull_var_clause(n.cast_mut().cast(), flags)
+            crate::abi::pg_sys::pull_var_clause(n.cast::<sift_abi::PgNode>().cast_mut(), flags)
         })
     }
 }

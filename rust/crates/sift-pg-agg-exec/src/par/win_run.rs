@@ -488,39 +488,38 @@ fn batch_act(b: &CSiftAggBatch, r: u32) -> bool {
     }
 }
 #[inline]
-unsafe fn read_part_key(w: *mut CSiftAggParWinRun, r: u32) {
+unsafe fn read_part_key(w: &CSiftAggParWinRun, r: u32) {
     unsafe {
-        let np = (*w).n_part.max(0) as usize;
-        let part_slots = opt_slice((*w).part_slot, np);
-        let tmp_part = opt_slice_mut((*w).tmp_part, np);
-        let tmp_null = opt_slice_mut((*w).tmp_part_null, np);
+        let np = w.n_part.max(0) as usize;
+        let part_slots = opt_slice(w.part_slot, np);
+        let tmp_part = opt_slice_mut(w.tmp_part, np);
+        let tmp_null = opt_slice_mut(w.tmp_part_null, np);
         for k in 0..np {
             let sl = part_slots[k] as usize;
-            tmp_part[k] = sift_rs_par_win_vec_cell((*w).cur.col.add(sl), r, &raw mut tmp_null[k]);
+            tmp_part[k] = sift_rs_par_win_vec_cell(w.cur.col.add(sl), r, &raw mut tmp_null[k]);
         }
     }
 }
 #[inline]
-unsafe fn read_row_vals(w: *mut CSiftAggParWinRun, r: u32) {
+unsafe fn read_row_vals(w: &CSiftAggParWinRun, r: u32) {
     unsafe {
-        let no = (*w).ws.n_ord.max(0) as usize;
-        let ord_slots = opt_slice((*w).ord_slot, no);
-        let tmp_ord = opt_slice_mut((*w).tmp_ord, no);
-        let tmp_ord_null = opt_slice_mut((*w).tmp_ord_null, no);
+        let no = w.ws.n_ord.max(0) as usize;
+        let ord_slots = opt_slice(w.ord_slot, no);
+        let tmp_ord = opt_slice_mut(w.tmp_ord, no);
+        let tmp_ord_null = opt_slice_mut(w.tmp_ord_null, no);
         for k in 0..no {
             let sl = ord_slots[k] as usize;
-            tmp_ord[k] =
-                sift_rs_par_win_vec_cell((*w).cur.col.add(sl), r, &raw mut tmp_ord_null[k]);
+            tmp_ord[k] = sift_rs_par_win_vec_cell(w.cur.col.add(sl), r, &raw mut tmp_ord_null[k]);
         }
-        let nf = (*w).ws.nfuncs.max(0) as usize;
-        let arg_slots = opt_slice((*w).arg_slot, nf);
-        let tmp_arg = opt_slice_mut((*w).tmp_arg, nf);
-        let tmp_arg_null = opt_slice_mut((*w).tmp_arg_null, nf);
+        let nf = w.ws.nfuncs.max(0) as usize;
+        let arg_slots = opt_slice(w.arg_slot, nf);
+        let tmp_arg = opt_slice_mut(w.tmp_arg, nf);
+        let tmp_arg_null = opt_slice_mut(w.tmp_arg_null, nf);
         for f in 0..nf {
             let sl = arg_slots[f];
             if sl >= 0 {
                 tmp_arg[f] = sift_rs_par_win_vec_cell(
-                    (*w).cur.col.add(sl as usize),
+                    w.cur.col.add(sl as usize),
                     r,
                     &raw mut tmp_arg_null[f],
                 );
@@ -550,14 +549,14 @@ unsafe fn next_batch(w: *mut CSiftAggParWinRun) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-unsafe fn seal_slot(w: *mut CSiftAggParWinRun, item: u32) {
+unsafe fn seal_slot(w: &mut CSiftAggParWinRun, item: u32) {
     unsafe {
         let n = sift_rs_par_win_seal_slot(
-            (*w).ring.cast(),
+            w.ring.cast(),
             item,
-            (&raw mut (*(*w).slot.add(item as usize)).item).cast(),
+            (&raw mut (*w.slot.add(item as usize)).item).cast(),
         );
-        (*w).inflight_bytes += u64::from(n) * (*w).row_bytes;
+        w.inflight_bytes += u64::from(n) * w.row_bytes;
     }
 }
 unsafe extern "C" fn win_feed_cb(ctx: *mut c_void, item: u32) -> bool {
@@ -582,14 +581,14 @@ unsafe extern "C" fn win_feed_cb(ctx: *mut c_void, item: u32) -> bool {
                         (*w).cpos += 1;
                         continue;
                     }
-                    read_part_key(w, r);
+                    read_part_key(&*w, r);
                     let st = sift_rs_par_win_starts_part(
                         (*w).ring.cast(),
                         (*w).tmp_part,
                         (*w).tmp_part_null,
                     );
                     if st && sift_rs_par_win_slot_n((*w).ring.cast(), item) >= (*w).target {
-                        seal_slot(w, item);
+                        seal_slot(&mut *w, item);
                         return Ok(true);
                     }
                     if st {
@@ -600,7 +599,7 @@ unsafe extern "C" fn win_feed_cb(ctx: *mut c_void, item: u32) -> bool {
                             (*w).tmp_part_null,
                         );
                     }
-                    read_row_vals(w, r);
+                    read_row_vals(&*w, r);
                     (*w).stats.rows_in += 1;
                     let step_b = (*w).row_bytes.max((*w).serial_row_bytes);
                     if sift_rs_par_win_push_row(
@@ -629,7 +628,7 @@ unsafe extern "C" fn win_feed_cb(ctx: *mut c_void, item: u32) -> bool {
                             sift_par_win_spill_put(sp, tag, ord, on, arg, an)
                         })?;
                         (*w).cpos += 1;
-                        seal_slot(w, item);
+                        seal_slot(&mut *w, item);
                         return Ok(true);
                     }
                     (*w).cpos += 1;
@@ -639,7 +638,7 @@ unsafe extern "C" fn win_feed_cb(ctx: *mut c_void, item: u32) -> bool {
             if sift_rs_par_win_slot_n((*w).ring.cast(), item) == 0 && (*s).spill.is_null() {
                 return Ok(false);
             }
-            seal_slot(w, item);
+            seal_slot(&mut *w, item);
             Ok(true)
         })
     }
@@ -656,7 +655,8 @@ unsafe extern "C" fn win_p1_cb(
     unsafe {
         let w = ctx.cast::<CSiftAggParWinRun>();
         let s = (*w).slot.add((lo % (*w).nslots) as usize);
-        if (*s).item.n > 0 && !sift_par_win_run(&raw const (*w).ws, &raw const (*s).item, err.cast())
+        if (*s).item.n > 0
+            && !sift_par_win_run(&raw const (*w).ws, &raw const (*s).item, err.cast())
         {
             return false;
         }
@@ -843,7 +843,7 @@ pub unsafe fn sift_agg_par_win_step(w: *mut CSiftAggParWinRun) -> bool {
                                 (*w).cpos += 1;
                                 continue;
                             }
-                            read_part_key(w, r);
+                            read_part_key(&*w, r);
                             if sift_rs_par_win_starts_part(
                                 (*w).ring.cast(),
                                 (*w).tmp_part,
@@ -851,7 +851,7 @@ pub unsafe fn sift_agg_par_win_step(w: *mut CSiftAggParWinRun) -> bool {
                             ) {
                                 break 'spill_feed;
                             }
-                            read_row_vals(w, r);
+                            read_row_vals(&*w, r);
                             let sp = (*s).spill;
                             let tag = *(*w).cur.tag.add(r as usize);
                             sift_par_win_spill_put(

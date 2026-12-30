@@ -1,3 +1,4 @@
+use crate::abi::pg_leaves::void_ptr;
 use crate::abi::pg_leaves::{list_iter_ptr, p_u64, u64_p};
 use crate::generic::eval::*;
 use core::ffi::c_void;
@@ -202,10 +203,7 @@ pub fn agg_gen_new_entry(r: &mut S1Io) -> Result<(), SiftError> {
         let as_ptr = u64_p::<u8>(crate::host::s1_fake_agg_state(tmp)?);
         let res_cx = crate::host::s1_small_context(
             cx.cast(),
-            c"sift agg generic results"
-                .as_ptr()
-                .cast_mut()
-                .cast::<c_void>(),
+            void_ptr(c"sift agg generic results".as_ptr()),
         )?;
         let agg_arr = crate::host::s1_context_zero(
             cx.cast(),
@@ -237,7 +235,7 @@ pub fn agg_gen_new_entry(r: &mut S1Io) -> Result<(), SiftError> {
                 let _ = crate::host::s1_init_attribute(
                     desc,
                     i as u64,
-                    c"a".as_ptr().cast_mut().cast::<c_void>(),
+                    void_ptr(c"a".as_ptr()),
                     u64::from(INT4OID),
                     -1,
                 )?;
@@ -260,7 +258,7 @@ pub fn agg_gen_new_entry(r: &mut S1Io) -> Result<(), SiftError> {
                             let _ = crate::host::s1_init_attribute(
                                 desc,
                                 att,
-                                c"a".as_ptr().cast_mut().cast::<c_void>(),
+                                void_ptr(c"a".as_ptr()),
                                 vt,
                                 vm,
                             )?;
@@ -342,7 +340,7 @@ pub fn agg_gen_fold_entry(r: &mut S1Io) -> Result<(), SiftError> {
                         let col = &ga.col[ci];
                         let vp = u64_p::<u8>(*vec_ptrs.add(col.vec as usize));
                         let cd = crate::host::s1_sort_comparator(
-                            (col as *const CAggGenCol).cast_mut().cast(),
+                            void_ptr(col as *const CAggGenCol),
                             vp.cast(),
                             u64::from(row),
                         )?;
@@ -360,7 +358,7 @@ pub fn agg_gen_fold_entry(r: &mut S1Io) -> Result<(), SiftError> {
                     let col = &ga.col[a.col as usize];
                     let vp = u64_p::<u8>(*vec_ptrs.add(col.vec as usize));
                     let cd = crate::host::s1_sort_comparator(
-                        (col as *const CAggGenCol).cast_mut().cast(),
+                        void_ptr(col as *const CAggGenCol),
                         vp.cast(),
                         u64::from(row),
                     )?;

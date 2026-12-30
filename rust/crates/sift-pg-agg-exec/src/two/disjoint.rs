@@ -395,7 +395,7 @@ pub unsafe fn two_find_per_gran_pair(
                     k as i64,
                     &mut left_index,
                     &mut right_index,
-                    (plans.cast_mut()).cast(),
+                    plans.cast::<sift_abi::handles::SiftTwoExtPlan>().cast_mut(),
                     &mut left_kind,
                     &mut right_kind,
                 )

@@ -586,7 +586,9 @@ pub fn run_vexpr(fcinfo: *mut sift_abi::HostCallInfo) -> TestResult<(u64, bool)>
         };
         let vctx = check_eval(
             (&raw mut prog).cast(),
-            (&raw const vin).cast_mut().cast(),
+            (&raw const vin)
+                .cast::<sift_abi::handles::SiftVexprIn>()
+                .cast_mut(),
             active.as_mut_ptr(),
             n as i32,
             (&raw mut vout).cast(),

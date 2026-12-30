@@ -119,7 +119,7 @@ unsafe fn h_open_plan(a: *mut c_void, pv: *mut CGpuPlanView) -> Result<(), SiftE
         let h = &mut *a.cast::<ScanHostCtx>();
         let mut plan = ptr::null_mut();
         crate::guard::call_host(|err| {
-            pg::sift_gpu_pg_plan(h.q.cast_mut().cast(), h.cx.cast(), &mut plan, err)
+            pg::sift_gpu_pg_plan(h.q.cast(), h.cx.cast(), &mut plan, err)
         })?;
         let p = plan.cast::<CSiftGpuPlan>();
         h.plan = p;
@@ -166,7 +166,7 @@ unsafe fn h_open_units(
         let h = &mut *a.cast::<ScanHostCtx>();
         crate::guard::call_host(|err| {
             pg::sift_gpu_pg_units(
-                h.q.cast_mut().cast(),
+                h.q.cast(),
                 h.plan.cast(),
                 h.cx.cast(),
                 (&raw mut h.units).cast(),
@@ -472,12 +472,12 @@ unsafe fn h_fold_group(
         let h = &mut *a.cast::<ScanHostCtx>();
         crate::guard::call_host(|err| {
             pg::sift_gpu_pg_fold(
-                h.q.cast_mut().cast(),
+                h.q.cast(),
                 h.plan.cast(),
                 h.units.cast(),
-                h.unit.cast_mut().cast(),
-                key.cast_mut().cast(),
-                accs.cast_mut().cast(),
+                h.unit.cast(),
+                key,
+                accs.cast(),
                 nulls,
                 naggs,
                 h.jobs[0].nkeys,
@@ -615,17 +615,11 @@ unsafe fn report_diag(run: &CSiftGpuRun, d: &CGpuDriveDiag) -> Result<(), SiftEr
     unsafe {
         if d.prog_err_sqlstate != 0 {
             return crate::guard::call_host(|eb| {
-                pg::sift_gpu_pg_error(
-                    d.prog_err_msg.cast_mut().cast(),
-                    d.prog_err_sqlstate.into(),
-                    eb,
-                )
+                pg::sift_gpu_pg_error(d.prog_err_msg, d.prog_err_sqlstate.into(), eb)
             });
         }
         if d.warn_cpu_fallback {
-            return crate::guard::call_host(|eb| {
-                pg::sift_gpu_pg_warn(run.why.as_ptr().cast_mut().cast(), eb)
-            });
+            return crate::guard::call_host(|eb| pg::sift_gpu_pg_warn(run.why.as_ptr(), eb));
         }
         Ok(())
     }
@@ -700,7 +694,7 @@ pub unsafe fn gpu_agg_run(
             } else if h.g.is_null() {
                 crate::guard::call_host(|eb| {
                     pg::sift_gpu_pg_group_new(
-                        (*q).spec.cast_mut().cast(),
+                        (*q).spec.cast(),
                         gcx.cast(),
                         desc.cast(),
                         (&raw mut h.g).cast(),

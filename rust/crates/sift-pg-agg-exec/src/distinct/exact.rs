@@ -1,5 +1,6 @@
 use crate::abi::agg::CSiftDistinctStats;
 pub use crate::abi::par::SIFT_DIST_CACHE_SLOTS;
+use crate::abi::pg_leaves::void_ptr;
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
 use crate::c::sift_host_hash_bytes_ext;
 pub use crate::consts::SIFT_DIST_CACHE_BYTES;
@@ -513,7 +514,7 @@ impl RsDistinct {
                 false,
                 true,
                 Some(dist_packed_cmp),
-                ptr::from_ref(self).cast_mut().cast(),
+                void_ptr(ptr::from_ref(self)),
                 &mut sort_raw
             ))?;
             let sort = crate::distinct::exports::BsortGuard(sort_raw);

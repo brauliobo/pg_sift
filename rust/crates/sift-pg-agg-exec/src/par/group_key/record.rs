@@ -49,10 +49,9 @@ pub unsafe fn pgk_batch_bytes(
 }
 #[inline]
 unsafe fn radix_reserve_local(o: *mut CRadixOut, part: u32, len: u32) -> *mut u8 {
-    let ro = o.cast::<CRadixOut>();
     let pi = part as usize;
     unsafe {
-        let ro = &mut *ro;
+        let ro = &mut *o;
         let fill = u32::from(ro.fill[pi]);
         if len > SIFT_RADIX_LINE as u32 - fill {
             return sift_radix_reserve_flush(ro, part, len).cast::<u8>();
@@ -63,7 +62,7 @@ unsafe fn radix_reserve_local(o: *mut CRadixOut, part: u32, len: u32) -> *mut u8
     }
 }
 unsafe fn put_words(
-    o: *mut c_void,
+    o: *mut CRadixOut,
     part: u32,
     sp: &CSiftParGroupSpec,
     partial: bool,
@@ -71,29 +70,24 @@ unsafe fn put_words(
 ) -> bool {
     unsafe {
         let words = (pgk_word_rec_size(sp, partial) / 8) as usize;
-        let dst = radix_reserve_local(o.cast(), part, (8 * words) as u32).cast::<u64>();
+        let dst = radix_reserve_local(o, part, (8 * words) as u32).cast::<u64>();
         if dst.is_null() {
             return false;
         }
         let (nk, nsum) = (sp.nk as usize, sp.nsum as usize);
-        sift_pg_base::guard::copy_opt(r.key.as_ptr(), dst, nk);
-        let mut i = nk;
+        crate::guard::copy_opt(r.key.as_ptr(), dst, nk);
         if partial {
-            *dst.add(i) = r.count;
-            i += 1;
+            dst.add(nk).write(r.count);
         }
-        for m in 0..nsum {
-            *dst.add(i) = r.sum[m];
-            i += 1;
-        }
-        if i < words {
-            crate::guard::opt_slice_mut(dst.add(i), words - i).fill(0);
-        }
+        let start = nk + usize::from(partial);
+        crate::guard::copy_opt(r.sum.as_ptr(), dst.add(start), nsum);
+        let used = start + nsum;
+        sift_pg_base::zero::zero_slice(dst.add(used), words - used);
         true
     }
 }
 unsafe fn put_mixed(
-    o: *mut c_void,
+    o: *mut CRadixOut,
     part: u32,
     sp: &CSiftParGroupSpec,
     partial: bool,
@@ -110,7 +104,7 @@ unsafe fn put_mixed(
         if size > u64::from(u32::MAX) {
             return false;
         }
-        let mut q = radix_reserve_local(o.cast(), part, size as u32);
+        let mut q = radix_reserve_local(o, part, size as u32);
         if q.is_null() {
             return false;
         }
@@ -175,9 +169,9 @@ pub unsafe fn pgk_put(
         };
         let part = (h >> (64 - SIFT_RADIX_BITS)) as u32;
         if spec.strs != 0 {
-            put_mixed(o, part, spec, partial, row, &h32)
+            put_mixed(o.cast(), part, spec, partial, row, &h32)
         } else {
-            put_words(o, part, spec, partial, row)
+            put_words(o.cast(), part, spec, partial, row)
         }
     }
 }
@@ -192,9 +186,9 @@ pub unsafe fn pgk_put_to(
         let (spec, row) = (&*sp, &*r);
         let h32 = [0u32; 32];
         if spec.strs != 0 {
-            put_mixed(o, part, spec, partial, row, &h32)
+            put_mixed(o.cast(), part, spec, partial, row, &h32)
         } else {
-            put_words(o, part, spec, partial, row)
+            put_words(o.cast(), part, spec, partial, row)
         }
     }
 }

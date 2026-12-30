@@ -1,5 +1,6 @@
 use crate::abi::par::SIFT_TOURN_MAX_KEYS;
 use crate::abi::pg_leaves::opaque;
+use crate::abi::pg_leaves::void_ptr;
 use crate::abi::pg_leaves::{
     CreateExprContext, CreateTemplateTupleDesc, ExecDropSingleTupleTableSlot, ExecInitExpr,
     FreeExprContext, FunctionCall2Coll, MakeSingleTupleTableSlot, TTSOpsMinimalTuple,
@@ -240,7 +241,7 @@ unsafe fn key_row_init(
                 let mut_e = c_try(|| {
                     sift_plan_row(
                         spec.keyexpr[k].cast(),
-                        (row_place_cb as *const ()).cast_mut().cast(),
+                        void_ptr(row_place_cb as *const ()),
                         (&raw mut rv).cast(),
                     )
                 })?;

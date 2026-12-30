@@ -1,5 +1,6 @@
 use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::misc::sift_agg_forced;
+use crate::abi::pg_leaves::void_ptr;
 use crate::common::{pg_alloc_in, pg_list_len, pg_run_void};
 use crate::guard::opt_slice;
 use crate::host::{
@@ -65,7 +66,7 @@ unsafe fn stream_bin_of_rs(
 ) -> Result<Option<(c_int, i64, i64)>, SiftError> {
     let mut a = SiftCoreBArgs {
         p0: in_data.cast::<c_void>(),
-        p1: expr.cast_mut().cast(),
+        p1: void_ptr(expr),
         ..SiftCoreBArgs::default()
     };
     stream_bin_fields(&mut a)?;
@@ -458,9 +459,7 @@ fn stream_try_source_rs(p: &mut StreamPlanCxRs, idx: c_int) -> Result<(), SiftEr
     let mut cc = SiftCoreBArgs {
         p0: p.root.cast(),
         p1: p.rel.cast(),
-        p2: (src as *const CSiftAggRelSource)
-            .cast_mut()
-            .cast::<c_void>(),
+        p2: void_ptr(src as *const CSiftAggRelSource),
         p3: (&raw mut spec).cast::<c_void>(),
         p4: (&raw mut in_data).cast::<c_void>(),
         i0: view as usize as i64,

@@ -1,3 +1,4 @@
+use crate::abi::pg_leaves::void_ptr;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec, SIFT_AGG_MAX_DCOLS};
 use crate::consts::{AGGGEN_INIT, AGGGEN_NULL};
 use crate::generic::agg::{
@@ -350,7 +351,7 @@ pub fn gen_keep_result(
                 let pos = crate::host::s1_spill_tell(rf)?;
                 let _ = crate::host::s1_spill_write(
                     rf,
-                    (&raw const n).cast_mut().cast(),
+                    void_ptr(&raw const n),
                     size_of::<usize>() as u64,
                 )?;
                 let _ =

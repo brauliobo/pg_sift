@@ -91,7 +91,11 @@ unsafe fn in_step_rels(t: &CTwoPlan, dim_idx: c_int, e: *mut c_void) -> Result<b
         Ok(sift_rs_two_vars_in_step_rels(&sides, dim_idx))
     }
 }
-unsafe fn dim_pair(t: &mut CTwoPlan, dim_idx: c_int, ri: *const c_void) -> Result<bool, SiftError> {
+unsafe fn dim_pair(
+    t: &mut CTwoPlan,
+    dim_idx: c_int,
+    ri: *mut sift_abi::handles::RestrictInfo,
+) -> Result<bool, SiftError> {
     unsafe {
         let mut equality = false;
         let mut null_safe = false;
@@ -104,7 +108,7 @@ unsafe fn dim_pair(t: &mut CTwoPlan, dim_idx: c_int, ri: *const c_void) -> Resul
             pg::sift_two_pg_join(
                 &mut equality,
                 &mut null_safe,
-                (ri.cast_mut()).cast(),
+                ri,
                 &mut left_expr,
                 &mut right_expr,
                 &mut operator_id,
@@ -187,7 +191,7 @@ unsafe fn decompose_join(
                     &mut in_outer,
                     &mut in_inner,
                     &mut path_kind,
-                    (p.cast_mut()).cast(),
+                    p.cast_mut(),
                     t.rel.cast(),
                     &mut outer,
                     &mut inner,
@@ -252,7 +256,7 @@ unsafe fn dim_join(
             let pushed_down = sift_pg_base::sys::pg_rinfo_is_pushed_down(ri.cast());
             let clause = sift_pg_base::sys::pg_rinfo_clause(ri.cast()).cast();
             let post = dkind != TWO_DIM_INNER && dkind != TWO_DIM_SEMI && pushed_down;
-            if !post && dim_pair(t, dim_idx, ri.cast_const().cast())? {
+            if !post && dim_pair(t, dim_idx, ri.cast())? {
                 continue;
             }
             let e = crate::two::plan::two_phvs(clause, t)?;
@@ -269,10 +273,13 @@ unsafe fn dim_join(
         Ok(!(*t.dim.add(dim_idx as usize)).cell_keys.is_null())
     }
 }
-unsafe fn try_join_path(t: &mut CTwoPlan, p: *const c_void) -> Result<bool, SiftError> {
+unsafe fn try_join_path(
+    t: &mut CTwoPlan,
+    p: *const sift_abi::handles::Path,
+) -> Result<bool, SiftError> {
     unsafe {
         let mut steps = Vec::new();
-        if !{ decompose_join(t, p.cast(), &mut steps) }? || steps.is_empty() {
+        if !{ decompose_join(t, p, &mut steps) }? || steps.is_empty() {
             return Ok(false);
         }
         steps.reverse();
@@ -434,9 +441,9 @@ pub unsafe fn two_pack_dims(
             offs_v.push(offset);
             offset += list_len(tl.cast());
         }
-        let mutate = |node: *mut c_void,
-                      outer_dim: c_int,
-                      earlier_inner: bool|
+        let mut mutate = |node: *mut c_void,
+                          outer_dim: c_int,
+                          earlier_inner: bool|
          -> Result<*mut c_void, SiftError> {
             let mut rewritten = core::ptr::null_mut();
 
@@ -446,9 +453,9 @@ pub unsafe fn two_pack_dims(
                     i64::from(ndims),
                     i64::from(outer_dim),
                     node.cast(),
-                    (rels_v.as_ptr().cast_mut()).cast(),
-                    (tlists_v.as_ptr().cast_mut()).cast(),
-                    (offs_v.as_ptr().cast_mut()).cast(),
+                    rels_v.as_mut_ptr().cast(),
+                    tlists_v.as_mut_ptr().cast(),
+                    offs_v.as_mut_ptr().cast(),
                     &mut rewritten,
                     eb,
                 )

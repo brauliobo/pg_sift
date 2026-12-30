@@ -156,7 +156,9 @@ unsafe fn run_preagg_arm(
             sub.cast(),
             css.cast(),
             ist.cast(),
-            outer_spec.cast_mut().cast(),
+            outer_spec
+                .cast::<crate::abi::spec::CSiftAggSpec>()
+                .cast_mut(),
             plan as usize as u64,
             hash as usize as u64,
             fold as usize as u64,
@@ -432,7 +434,7 @@ pub unsafe fn two_run_preagg(
                     super::ops_exec::run_cohorts(
                         st_ptr,
                         estate,
-                        order.as_ptr().cast_mut().cast(),
+                        order.as_ptr().cast::<u8>().cast_mut(),
                         eligible,
                         subs.as_mut_ptr().cast(),
                         csss.as_mut_ptr().cast(),

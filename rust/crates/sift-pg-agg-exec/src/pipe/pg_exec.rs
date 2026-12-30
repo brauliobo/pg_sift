@@ -397,15 +397,13 @@ unsafe fn du64g_emit_u32_u64(
     let lim = host_limit(c"dist_final_scratch", i64::from(u32::MAX)) as u64;
     let stats = du_stats_ptr();
     pg_run_void(|| unsafe {
-        let mut inner_eb = sift_abi::SiftErrBuf::default();
-        let st = if pairs {
-            sift_rs_du64g_pairs_prepare(d.rs, lim, stats.cast(), &mut inner_eb)
-        } else {
-            sift_rs_du64g_groups_prepare(d.rs, lim, stats.cast(), &mut inner_eb)
-        };
-        if !st.is_ok() {
-            return Err(SiftError::from_err_buf(st, &inner_eb));
-        }
+        crate::guard::call_host(|err| {
+            if pairs {
+                sift_rs_du64g_pairs_prepare(d.rs, lim, stats.cast(), err)
+            } else {
+                sift_rs_du64g_groups_prepare(d.rs, lim, stats.cast(), err)
+            }
+        })?;
         let mut cursor = 0u64;
         let mut gid = 0u32;
         let mut val = 0u64;

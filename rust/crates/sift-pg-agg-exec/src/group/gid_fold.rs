@@ -125,7 +125,10 @@ pub unsafe fn gid_try_fast_f64_sum(
                 let ptr: *mut f64 = fsum_buf.as_mut_ptr().cast();
                 crate::guard::opt_slice_mut(ptr, ng)
             },
-            crate::guard::opt_slice_mut(pzero_buf.as_mut_ptr().cast::<u8>(), ng),
+            {
+                let ptr = pzero_buf.as_mut_ptr().cast::<u8>();
+                crate::guard::opt_slice_mut(ptr, ng)
+            },
         );
         let ok = gid_sum_f64_try(v_data, gid_by_row, sel_use, nv, ng, fsum, pzero, &mut bin);
         if ok {
@@ -245,95 +248,87 @@ pub unsafe fn gid_map_ptrs_raw(
     all_cnt: *mut i64,
 ) -> u32 {
     unsafe {
-        if usize::from(n) <= SMALL_N {
-            gid_map_ptrs_ht::<{ 2 * SMALL_N }>(ptrs, sel, n, gid_by_row, uniq, all_cnt, true)
+        let n = usize::from(n);
+        let pointers = crate::guard::opt_slice(ptrs, n);
+        let rows = crate::guard::opt_slice(sel, n);
+        if n <= SMALL_N {
+            gid_map_ptrs_ht::<_, { 2 * SMALL_N }>(pointers, rows, uniq, all_cnt, gid_by_row)
         } else {
-            gid_map_ptrs_ht::<{ 2 * VEC_LEN }>(ptrs, sel, n, gid_by_row, uniq, all_cnt, false)
+            gid_map_ptrs_ht::<_, { 2 * VEC_LEN }>(pointers, rows, uniq, all_cnt, gid_by_row)
         }
     }
 }
-unsafe fn gid_map_ptrs_ht<const HT_CAP: usize>(
-    ptrs: *const *mut c_void,
-    sel: *const u16,
-    n: u16,
-    gid_by_row: *mut u32,
-    uniq: *mut *mut c_void,
+unsafe fn gid_map_ptrs_ht<T, const HT_CAP: usize>(
+    pointers: &[*mut T],
+    rows: &[u16],
+    uniq: *mut *mut T,
     all_cnt: *mut i64,
-    try_linear: bool,
+    gid_by_row: *mut u32,
 ) -> u32 {
     unsafe {
-        let (pointers, rows) = {
-            use sift_pg_base::guard::opt_slice;
-            (
-                opt_slice(ptrs, usize::from(n)),
-                opt_slice(sel, usize::from(n)),
-            )
-        };
         let mut ng = 0u32;
         let mut start = 0usize;
-        if try_linear {
+        if pointers.len() <= SMALL_N {
             for (idx, &p) in pointers.iter().enumerate() {
-                let mut found = None;
-                for bg in 0..(ng as usize) {
-                    if *uniq.add(bg) == p {
-                        found = Some(bg);
-                        break;
-                    }
-                }
+                let groups = crate::guard::opt_slice(uniq, ng as usize);
+                let found = groups.iter().position(|&slot| slot == p);
                 let bg = match found {
                     Some(bg) => bg,
                     None if (ng as usize) < SMALL_LINEAR => {
                         let bg = ng as usize;
-                        *uniq.add(bg) = p;
-                        *all_cnt.add(bg) = 0;
+                        uniq.add(bg).write(p);
+                        all_cnt.add(bg).write(0);
                         ng += 1;
                         bg
                     }
                     None => break,
                 };
-                *gid_by_row.add(usize::from(rows[idx])) = bg as u32;
-                *all_cnt.add(bg) += 1;
+                gid_by_row.add(usize::from(rows[idx])).write(bg as u32);
+                crate::guard::opt_slice_mut(all_cnt, ng as usize)[bg] += 1;
                 start = idx + 1;
             }
             if start == pointers.len() {
                 return ng;
             }
         }
-        let bits = ceil_log2_u32(2 * u32::from(n)).max(5);
+        let bits = ceil_log2_u32(2 * pointers.len() as u32).max(5);
         let ht_cap = 1usize << bits;
         let mask = (ht_cap - 1) as u32;
         let mut ht_ptr_buf = [MaybeUninit::<usize>::uninit(); HT_CAP];
-        let mut ht_id_buf = [MaybeUninit::<u16>::uninit(); HT_CAP];
+        let mut ht_id = [0u16; HT_CAP];
         ht_ptr_buf[..ht_cap].fill(MaybeUninit::new(0));
-        let ht_ptr = ht_ptr_buf.as_mut_ptr().cast::<usize>();
-        let ht_id = ht_id_buf.as_mut_ptr().cast::<u16>();
-        for bg in 0..(ng as usize) {
-            let p = *uniq.add(bg) as usize;
+        let table = ht_ptr_buf.as_mut_ptr().cast::<usize>();
+        let ht_ptr = crate::guard::opt_slice_mut(table, ht_cap);
+        for (bg, &slot) in crate::guard::opt_slice(uniq, ng as usize)
+            .iter()
+            .enumerate()
+        {
+            let p = slot as usize;
             let mut h =
                 (((p >> 4) as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (64 - bits)) as u32;
-            while *ht_ptr.add(h as usize) != 0 {
+            while ht_ptr[h as usize] != 0 {
                 h = (h + 1) & mask;
             }
-            *ht_ptr.add(h as usize) = p;
-            *ht_id.add(h as usize) = bg as u16;
+            ht_ptr[h as usize] = p;
+            ht_id[h as usize] = bg as u16;
         }
         for (&p_raw, &row) in pointers[start..].iter().zip(&rows[start..]) {
             let p = p_raw as usize;
             let mut h =
                 (((p >> 4) as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (64 - bits)) as u32;
-            while *ht_ptr.add(h as usize) != 0 && *ht_ptr.add(h as usize) != p {
+            while ht_ptr[h as usize] != 0 && ht_ptr[h as usize] != p {
                 h = (h + 1) & mask;
             }
-            if *ht_ptr.add(h as usize) == 0 {
-                *ht_ptr.add(h as usize) = p;
-                *ht_id.add(h as usize) = ng as u16;
-                *all_cnt.add(ng as usize) = 0;
-                *uniq.add(ng as usize) = p_raw;
+            if ht_ptr[h as usize] == 0 {
+                ht_ptr[h as usize] = p;
+                ht_id[h as usize] = ng as u16;
+                all_cnt.add(ng as usize).write(0);
+                uniq.add(ng as usize).write(p_raw);
                 ng += 1;
             }
-            let bg = u32::from(*ht_id.add(h as usize));
-            *gid_by_row.add(usize::from(row)) = bg;
-            *all_cnt.add(bg as usize) += 1;
+            let bg = u32::from(ht_id[h as usize]);
+            gid_by_row.add(usize::from(row)).write(bg);
+            crate::guard::opt_slice_mut(all_cnt, ng as usize)[bg as usize] += 1;
         }
         ng
     }

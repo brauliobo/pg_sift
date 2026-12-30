@@ -1,4 +1,5 @@
 use crate::abi::core_args::SiftCoreBArgs;
+use crate::abi::pg_leaves::void_ptr;
 use crate::abi::pg_leaves::{c_try, check_interrupts};
 use crate::abi::vec::{
     CSiftAggSlot64, CSiftDistSet, CSiftRadixShape, CSiftRecBuf, CSiftRecMerge, CSiftSaltedHT,
@@ -43,7 +44,7 @@ unsafe fn dictseen_flush_pending(
         let mut a = SiftCoreBArgs {
             p0: emit.cast_mut(),
             p1: arg,
-            p2: bytes.cast_mut().cast(),
+            p2: void_ptr(bytes),
             u0: u64::from(len),
             ..SiftCoreBArgs::default()
         };

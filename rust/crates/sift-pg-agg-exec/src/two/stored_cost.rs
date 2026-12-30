@@ -269,7 +269,9 @@ unsafe fn index_probe_cost(
     if path.is_null() || node_tag(path.cast()) != PWT_TAG_INDEXPATH {
         return Ok(0.0);
     }
-    unsafe { c_try(|| sift_plan_index_cost(root, path.cast_mut().cast())) }
+    unsafe {
+        c_try(|| sift_plan_index_cost(root, path.cast::<sift_abi::handles::IndexPath>().cast_mut()))
+    }
 }
 unsafe fn dead_lookup_probe_cost(
     root: *mut sift_abi::HostPlannerInfo,

@@ -154,10 +154,9 @@ pub fn pg_bms_add(
     bms: *mut sift_abi::PgBitmapset,
     member: c_int,
 ) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
-    Ok(
-        PgAstBridge.bms_add_member(bms as usize as u64, member as u32)? as usize
-            as *mut sift_abi::PgBitmapset,
-    )
+    Ok(crate::abi::pg_leaves::u64_p(
+        PgAstBridge.bms_add_member(bms as usize as u64, member as u32)?,
+    ))
 }
 #[inline]
 pub fn pg_bms_count(bms: *const sift_abi::PgBitmapset) -> Result<c_int, SiftError> {

@@ -1,3 +1,4 @@
+use crate::abi::pg_leaves::void_ptr;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -22,7 +23,6 @@ fn read_local(cell: &RefCell<Vec<i64>>, idx: usize) -> i64 {
 use crate::abi::agg::CAggAcc;
 use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
-use crate::c::sift_host_alloc;
 use crate::common::{
     ERRCODE_INSUFFICIENT_PRIV, ERRCODE_INSUFFICIENT_RES, ERRCODE_UNDEFINED_FUNC, pg_run,
     pg_run_void,
@@ -201,7 +201,7 @@ fn put_stat_row(
     let c_label = std::ffi::CString::new(label).unwrap_or_default();
     let mut put = SiftCoreBArgs {
         p0: fcinfo.cast(),
-        p1: c_label.as_ptr().cast_mut().cast(),
+        p1: void_ptr(c_label.as_ptr()),
         i0: val,
         ..SiftCoreBArgs::default()
     };
@@ -285,8 +285,8 @@ pub unsafe extern "C" fn sift_rs_sql_suggest_indexes(
                 }
                 let mut put = SiftCoreBArgs {
                     p0: fcinfo.cast(),
-                    p1: slug.as_ptr().cast_mut().cast(),
-                    p2: advice.as_ptr().cast_mut().cast(),
+                    p1: void_ptr(slug.as_ptr()),
+                    p2: void_ptr(advice.as_ptr()),
                     u0: u64::from(m.rel),
                     u1: u64::from(m.tbl),
                     i0: m.scans,
@@ -325,7 +325,7 @@ pub unsafe extern "C" fn sift_rs_sql_col_rollup_misses(
                     }
                     let mut put = SiftCoreBArgs {
                         p0: fcinfo.cast(),
-                        p1: slug.as_ptr().cast_mut().cast(),
+                        p1: void_ptr(slug.as_ptr()),
                         u0: u64::from(m.rel),
                         i0: m.scans,
                         i1: m.units,
@@ -342,19 +342,7 @@ pub unsafe extern "C" fn sift_rs_sql_col_rollup_misses(
 }
 unsafe fn approx_new_hll(cx: *mut sift_abi::HostMemCtx) -> Result<*mut SiftHll, SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
-        let h = sift_host_alloc(
-            cx.cast::<HostMemCtx>(),
-            ptr::null_mut(),
-            core::mem::size_of::<SiftHll>(),
-            0,
-            false,
-            &mut eb,
-        )
-        .cast::<SiftHll>();
-        if h.is_null() {
-            return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
-        }
+        let h = crate::common::pg_alloc_in::<SiftHll>(cx, 1, 0, false)?;
         sift_hll_init(h, cx.cast::<HostMemCtx>());
         Ok(h)
     }

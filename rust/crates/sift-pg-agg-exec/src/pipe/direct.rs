@@ -142,11 +142,7 @@ pub(super) unsafe fn resid_new(
     context: *mut u8,
     ext: *const CSiftAggExt,
 ) -> Result<*mut u8, SiftError> {
-    unsafe {
-        Ok(c_try(|| {
-            crate::host::sift_agg_resid_new(context.cast(), ext.cast_mut()).cast()
-        })?)
-    }
+    unsafe { c_try(|| crate::host::sift_agg_resid_new(context.cast(), ext).cast()) }
 }
 pub(super) unsafe fn resid_cond_dim(
     ext: *const CSiftAggExt,

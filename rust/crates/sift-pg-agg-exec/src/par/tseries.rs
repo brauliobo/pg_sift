@@ -117,7 +117,7 @@ unsafe fn bin_column(
             let mut err_row = 0u32;
             let st = {
                 let in_vec = CSiftVec {
-                    data: c.v.add(at).cast_mut().cast(),
+                    data: c.v.add(at).cast::<u8>().cast_mut(),
                     valid: valid_p,
                     sel: ptr::null_mut(),
                     len: cnt as u16,

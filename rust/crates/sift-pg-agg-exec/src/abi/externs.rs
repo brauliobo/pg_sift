@@ -1,5 +1,6 @@
 pub use crate::abi::direct_calls::*;
 use crate::abi::par::{CSiftAggParDsmHdr, CSiftAggParShape};
+use crate::abi::pg_leaves::void_ptr;
 use crate::abi::win_topn::{CSiftSpoolArena, CSiftSpoolRef};
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::handles::{FileSet, SiftSpool};
@@ -64,10 +65,10 @@ macro_rules! report {
         }
     };
 }
-report!(sift_agg_arm_priced(arm: *const c_char, cost: f64, normal: f64) => (arm.cast_mut().cast(), cost, normal));
-report!(sift_agg_arm_refused_by(arm: *const c_char, code: u32, why: *const c_char) => (arm.cast_mut().cast(), code, why.cast_mut().cast()));
-report!(sift_agg_refuse(arm: *const c_char, code: i32, why: *const c_char, a: f64, b: f64) => (arm.cast_mut().cast(), code as u32, why.cast_mut().cast(), a, b));
-report!(sift_agg_arm_used(qlevel: c_int, arm: *const c_char) => (qlevel, arm.cast_mut().cast()));
+report!(sift_agg_arm_priced(arm: *const c_char, cost: f64, normal: f64) => (void_ptr(arm), cost, normal));
+report!(sift_agg_arm_refused_by(arm: *const c_char, code: u32, why: *const c_char) => (void_ptr(arm), code, void_ptr(why)));
+report!(sift_agg_refuse(arm: *const c_char, code: i32, why: *const c_char, a: f64, b: f64) => (void_ptr(arm), code as u32, void_ptr(why), a, b));
+report!(sift_agg_arm_used(qlevel: c_int, arm: *const c_char) => (qlevel, arm.cast_mut()));
 unsafe extern "C" {
     #[cfg(feature = "testing")]
     pub fn sift_agg_test_checkpoint(r: *const crate::abi::par::CSiftAggParRun, handoff: bool);

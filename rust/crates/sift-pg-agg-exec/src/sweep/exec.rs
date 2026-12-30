@@ -108,10 +108,8 @@ unsafe fn rec_absorb_table(
                 str_in.as_mut_ptr().cast(),
                 &raw mut nulls,
             );
-            let acc = opt_slice(
-                sift_ht_ext_ptr(ht, ptr::from_ref(s).cast_mut()).cast::<CAggAcc>(),
-                naggs,
-            );
+            let acc_ptr = sift_ht_ext_ptr(ht, s).cast::<CAggAcc>();
+            let acc = opt_slice(acc_ptr, naggs);
             let dst_ptr: *mut CAggAcc = if !is_r.tlht.is_null() {
                 if (*(*into).set).nk > 0 {
                     crate::group::cells::native_group_table_only(into, (*into).set)?;

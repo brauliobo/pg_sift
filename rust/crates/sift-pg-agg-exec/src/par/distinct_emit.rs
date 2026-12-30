@@ -18,19 +18,20 @@ unsafe fn row_add(
     pay: *const u64,
 ) {
     unsafe {
-        row.rows = row.rows.wrapping_add(*pay);
+        let pay = crate::guard::opt_slice(pay, dist_pay_last(d) + 1);
+        row.rows = row.rows.wrapping_add(pay[0]);
         for m in 0..usize::from(d.sp.nsum) {
-            row.sum[m] = row.sum[m].wrapping_add(*pay.add(1 + m));
+            row.sum[m] = row.sum[m].wrapping_add(pay[1 + m]);
         }
-        row.distinct = row.distinct.wrapping_add(*pay.add(dist_pay_last(d)));
+        row.distinct = row.distinct.wrapping_add(pay[dist_pay_last(d)]);
         for m in 0..usize::from(d.sp.nmm) {
-            let s = pay.add(dist_pay_mm(d, m));
-            if *s.add(1) != 0 {
+            let s = &pay[dist_pay_mm(d, m)..];
+            if s[1] != 0 {
                 dist_mm_offer(
                     mm.as_mut_ptr().add(3 * m),
                     ((d.sp.mm_max >> m) & 1) != 0,
-                    (*s as usize) as *const u8,
-                    (*s.add(1) - 1) as u32,
+                    crate::abi::pg_leaves::u64_p::<u8>(s[0]),
+                    (s[1] - 1) as u32,
                     ptr::null_mut(),
                 );
             }
@@ -47,7 +48,7 @@ unsafe fn row_emit(
     for m in 0..usize::from(d.sp.nmm) {
         if mm[3 * m + 1] != 0 {
             row.mm[m] = CSiftStrRef {
-                p: (mm[3 * m] as usize) as *const u8,
+                p: crate::abi::pg_leaves::u64_p::<u8>(mm[3 * m]),
                 len: (mm[3 * m + 1] - 1) as u32,
             };
         }

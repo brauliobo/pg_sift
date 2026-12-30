@@ -1,5 +1,6 @@
 use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::check_interrupts;
+use crate::abi::pg_leaves::void_ptr;
 use crate::abi::vec::{CSiftBatchSel, SVEC_I64};
 use crate::common::{pg_alloc_in, pg_run_void};
 use crate::guard::opt_slice;
@@ -173,7 +174,7 @@ pub unsafe extern "C" fn sift_stream_feed_next_rs(
             let mut fa = SiftCoreBArgs {
                 p0: fd.vctx,
                 p1: fd.filters,
-                p2: (&raw const fd.b).cast_mut().cast::<c_void>(),
+                p2: void_ptr(&raw const fd.b),
                 p3: fd.fbits.add(f).cast::<c_void>(),
                 i0: f as i64,
                 u0: 3,
@@ -273,7 +274,7 @@ fn stream_agg_datum_rs(
                 };
                 if sift_numavg_exact(vv.sum, vv.n, cv.scale, &mut avg) && avg.ok {
                     let mut ca = SiftCoreBArgs {
-                        p0: (&raw const avg).cast_mut().cast::<c_void>(),
+                        p0: void_ptr(&raw const avg),
                         u0: 4,
                         ..SiftCoreBArgs::default()
                     };

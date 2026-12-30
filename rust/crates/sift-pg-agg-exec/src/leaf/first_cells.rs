@@ -249,10 +249,9 @@ pub unsafe fn group_filter_take_c(
     bs: *const CSiftBatchSel,
     taken_out: &mut u16,
 ) -> *const u64 {
-    let mut err = SiftErrBuf::default();
     let (mut take, mut count) = (ptr::null(), 0);
     unsafe {
-        let _ = super::direct::try_pg_err(&mut err, || {
+        let _ = super::direct::try_pg(|| {
             take =
                 crate::group::filter_derive::group_filter_take(g.cast(), a.cast(), bs, &mut count);
         });
@@ -278,7 +277,12 @@ pub unsafe fn sift_r3_group_set_needs_check(
     }
 }
 pub unsafe fn sift_r3_fmasks_rows(fm: *const u8) -> *const u64 {
-    unsafe { crate::filter::pivot::sift_fmasks_rows(fm.cast_mut().cast()) }
+    unsafe {
+        crate::filter::pivot::sift_fmasks_rows(
+            fm.cast::<crate::filter::pivot::CSiftFilterMasks>()
+                .cast_mut(),
+        )
+    }
 }
 pub(crate) unsafe fn sift_r3_cells_table_only_pg(
     g: *mut CSiftAggGroup,
@@ -341,7 +345,7 @@ pub unsafe fn sift_r3_cells_grouped_slots(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         super::direct::try_pg(|| {
-            let _ = crate::host::group_grouped_slots(g, set, chunk, keyvec.cast_mut().cast());
+            let _ = crate::host::group_grouped_slots(g, set, chunk, keyvec.cast());
         })
     }
 }

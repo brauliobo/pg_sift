@@ -1,3 +1,4 @@
+use crate::abi::pg_leaves::void_ptr;
 use crate::abi::pg_leaves::{list_len, list_nth_ptr};
 use crate::abi::spec::{CSiftAggExplainStats, CSiftAggSpec};
 use crate::group::summary::{
@@ -136,7 +137,7 @@ pub unsafe fn two_fold_hashed(
                 pg::sift_two_pg_spill(
                     hash.cast(),
                     arm0.cast(),
-                    (fold_spilled_pair as *const ()).cast_mut().cast(),
+                    void_ptr(fold_spilled_pair as *const ()),
                     (&raw mut se).cast(),
                     eb,
                 )
@@ -498,8 +499,8 @@ pub unsafe fn two_explain_arms(
 struct DimCompatCtx {
     x: *const crate::abi::spec::CSiftAggExt,
     y: *const crate::abi::spec::CSiftAggExt,
-    pa: *const c_void,
-    pb: *const c_void,
+    pa: *mut sift_abi::PgList,
+    pb: *mut sift_abi::PgList,
     estate: *mut PgExecutorState,
 }
 unsafe fn dim_compat_cb(arg: *mut c_void, d: c_int, j: c_int) -> bool {
@@ -517,8 +518,8 @@ unsafe fn dim_compat_cb(arg: *mut c_void, d: c_int, j: c_int) -> bool {
                 i64::from(d),
                 i64::from(j),
                 c.estate.cast(),
-                (c.pa.cast_mut()).cast(),
-                (c.pb.cast_mut()).cast(),
+                c.pa,
+                c.pb,
                 eb,
             )
         })
@@ -526,7 +527,10 @@ unsafe fn dim_compat_cb(arg: *mut c_void, d: c_int, j: c_int) -> bool {
         ok && compatible
     }
 }
-unsafe fn arms_scan_compatible(a: *const c_void, b: *const c_void) -> bool {
+unsafe fn arms_scan_compatible(
+    a: *mut sift_abi::handles::SiftAggState,
+    b: *mut sift_abi::handles::SiftAggState,
+) -> bool {
     unsafe {
         let mut available = false;
         let mut same_quals = false;
@@ -554,8 +558,8 @@ unsafe fn arms_scan_compatible(a: *const c_void, b: *const c_void) -> bool {
                 &mut keys_a,
                 &mut keys_b,
                 &mut estate_addr,
-                (a.cast_mut()).cast(),
-                (b.cast_mut()).cast(),
+                a,
+                b,
                 &mut plan_a,
                 &mut plan_b,
                 &mut paths_a,
@@ -612,8 +616,8 @@ unsafe fn arms_scan_compatible(a: *const c_void, b: *const c_void) -> bool {
             let mut ctx = DimCompatCtx {
                 x: plan_a.cast(),
                 y: plan_b.cast(),
-                pa: paths_a,
-                pb: paths_b,
+                pa: paths_a.cast(),
+                pb: paths_b.cast(),
                 estate: crate::abi::pg_leaves::u64_p(estate_addr as u64),
             };
             let npa = list_len(ctx.pa.cast());
@@ -633,7 +637,7 @@ unsafe fn arms_scan_compatible(a: *const c_void, b: *const c_void) -> bool {
     }
 }
 struct ArmsCompatCtx {
-    ists: *const *mut c_void,
+    ists: *const *mut sift_abi::handles::SiftAggState,
 }
 unsafe fn arms_compat_cb(arg: *mut c_void, rep: c_int, arm: c_int) -> bool {
     unsafe {
@@ -672,9 +676,7 @@ pub unsafe fn two_partition_cohorts_inner(
                 elig[a as usize] = true;
             }
         }
-        let mut ctx = ArmsCompatCtx {
-            ists: ists.cast_const(),
-        };
+        let mut ctx = ArmsCompatCtx { ists: ists.cast() };
         Ok(sift_rs_two_partition_arm_cohorts(
             opt_slice(order, nord.max(0) as usize),
             nord,
@@ -728,6 +730,10 @@ pub unsafe fn two_pair_rollup_ok(
     sub_ecol: c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
+        let ist0 = ist0.cast::<sift_abi::handles::SiftAggState>().cast_mut();
+        let ist1 = ist1.cast::<sift_abi::handles::SiftAggState>().cast_mut();
+        let p0 = p0.cast::<sift_abi::handles::SiftTwoExtPlan>().cast_mut();
+        let p1 = p1.cast::<sift_abi::handles::SiftTwoExtPlan>().cast_mut();
         if sub_ecol < 0 || !{ arms_scan_compatible(ist0, ist1) } {
             return Ok(false);
         }
@@ -742,10 +748,10 @@ pub unsafe fn two_pair_rollup_ok(
                 &mut comparable,
                 &mut left_count,
                 &mut right_count,
-                (ist0.cast_mut()).cast(),
-                (ist1.cast_mut()).cast(),
-                (p0.cast_mut()).cast(),
-                (p1.cast_mut()).cast(),
+                ist0,
+                ist1,
+                p0,
+                p1,
                 (m0.as_mut_ptr()).cast(),
                 (m1.as_mut_ptr()).cast(),
                 &mut rewrite_dist_id,
@@ -778,7 +784,7 @@ pub unsafe fn two_pair_rollup_ok(
         let mut pay0 = [0u32; 16];
         let mut pay1 = [0u32; 16];
         let mut equivalent = false;
-        let mut compatible_metadata = (outer_spec.cast_mut()).cast();
+        let mut compatible_metadata = void_ptr(outer_spec);
         let mut lookup_dims = 0;
         let mut filter_union = 0;
         let mut key_flags = 0;
@@ -790,10 +796,10 @@ pub unsafe fn two_pair_rollup_ok(
                 i64::from(n0),
                 i64::from(sub_ecol),
                 &mut compatible_metadata,
-                (ist0.cast_mut()).cast(),
-                (ist1.cast_mut()).cast(),
-                (p0.cast_mut()).cast(),
-                (p1.cast_mut()).cast(),
+                ist0,
+                ist1,
+                p0,
+                p1,
                 (map.as_mut_ptr()).cast(),
                 pay0.as_mut_ptr() as usize as u64,
                 pay1.as_mut_ptr() as usize as u64,
@@ -869,8 +875,8 @@ pub unsafe fn two_pair_rollup_ok(
                     i64::from(j),
                     &mut left_index,
                     &mut right_index,
-                    (p0.cast_mut()).cast(),
-                    (p1.cast_mut()).cast(),
+                    p0,
+                    p1,
                     &mut left_type,
                     &mut right_type,
                 )

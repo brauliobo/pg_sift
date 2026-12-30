@@ -192,7 +192,11 @@ pub fn p_u64<T>(p: *const T) -> u64 {
 }
 #[inline]
 pub fn opaque<T>(p: *const T) -> *mut u8 {
-    p.cast_mut().cast()
+    p.cast::<u8>().cast_mut()
+}
+#[inline]
+pub(crate) fn void_ptr<T>(ptr: *const T) -> *mut core::ffi::c_void {
+    ptr.cast::<core::ffi::c_void>().cast_mut()
 }
 #[inline]
 pub fn u64_p<T>(v: u64) -> *mut T {

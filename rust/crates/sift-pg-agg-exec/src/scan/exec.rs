@@ -1,4 +1,5 @@
 use crate::abi::core_args::SiftCoreBArgs;
+use crate::abi::pg_leaves::void_ptr;
 use crate::abi::spec::{CSiftAggCall, CSiftAggScanStats, CSiftAggSpec};
 use crate::common::{pg_alloc_in, pg_run_void};
 use crate::group::cube_approx::sift_agg_path_avg_needs_check;
@@ -178,7 +179,7 @@ unsafe fn exec_agg_path_avgs_ok_inner(
             }
             let mut ba = SiftCoreBArgs {
                 p0: st,
-                p1: leaf_ids.as_ptr().cast_mut().cast(),
+                p1: void_ptr(leaf_ids.as_ptr()),
                 i0: i64::from(k),
                 i1: leaf_ids.len() as i64,
                 b0: false,

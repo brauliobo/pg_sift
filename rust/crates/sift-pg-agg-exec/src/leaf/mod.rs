@@ -44,26 +44,17 @@ pub unsafe fn call_group_acc_fn(
     mask: u32,
     found_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { native_call_group_acc_fn(fn_cb, g, acc, mask, found_out) }
-}
-pub(crate) unsafe fn native_call_group_acc_fn(
-    fn_cb: *mut c_void,
-    g: *const c_void,
-    acc: *const c_void,
-    mask: u32,
-    found_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
     unsafe {
-        crate::leaf::direct::try_out(
-            || {
-                let f: unsafe extern "C" fn(*mut c_void, u32, *mut c_void) -> bool =
-                    crate::abi::pg_leaves::fn_ptr(fn_cb.cast_const().cast());
-                u64::from(f(g.cast_mut(), mask, acc.cast_mut()))
-            },
-            |value| *found_out = value != 0,
-        )
+        let callback: GroupAccFn = crate::abi::pg_leaves::fn_ptr(fn_cb.cast());
+        *found_out = direct::try_pg(|| callback(g.cast(), mask, acc.cast()))?;
+        Ok(())
     }
 }
+type GroupAccFn = unsafe extern "C" fn(
+    *const sift_abi::handles::SiftAggGroup,
+    u32,
+    *const crate::abi::agg::CAggAcc,
+) -> bool;
 #[inline]
 pub unsafe fn resolve_genkeys_if_any(
     gkeys: *mut c_void,

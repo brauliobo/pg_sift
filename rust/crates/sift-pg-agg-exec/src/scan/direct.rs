@@ -1,5 +1,6 @@
 use crate::abi::agg::CSiftAggVexpr;
 use crate::abi::core_args::SiftCoreBArgs;
+use crate::abi::pg_leaves::void_ptr;
 use crate::abi::pg_leaves::{
     c_try, fast_estate, fast_flags, fast_scan, fast_set_state, fast_state, fast_tuple,
     invariant_check, mcxt_alloc, mcxt_alloc_aligned, mcxt_cur, p_u64, u64_p,
@@ -670,10 +671,10 @@ pub fn source_info(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
         a.b0 = !(*st.spec).ext.is_null() && (*(*st.spec).ext).unnest;
         a.b1 = (*src.ops).zone.is_null();
         a.p1 = st.gpu.cpu_rows.cast_mut();
-        a.p2 = src.ops.cast_mut().cast();
+        a.p2 = void_ptr(src.ops);
         a.p3 = src.heap.cast();
         a.p4 = src.index.cast();
-        a.p0 = src.spec.cast_mut().cast();
+        a.p0 = void_ptr(src.spec);
         Ok(())
     }
 }
@@ -717,7 +718,7 @@ pub fn open_scan_next(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                     *dst.add(i) = *b.col.add(i);
                 }
                 a.u0 = u64::from(b.n);
-                a.p2 = b.mask.cast_mut().cast();
+                a.p2 = void_ptr(b.mask);
             }
             Ok(())
         }

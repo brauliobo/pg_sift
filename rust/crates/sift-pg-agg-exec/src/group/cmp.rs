@@ -404,24 +404,17 @@ pub unsafe fn cmp_intern_h(c: *mut CSiftCompact, h: u64, p: *const c_char, len: 
 }
 #[inline]
 pub unsafe fn cmp_key_hash(c: &CSiftCompact, k: *const u64) -> u64 {
-    unsafe {
-        if c.kw == 1 {
-            return hash1(*k);
-        }
-        if c.kw == 2 && c.strk < 0 {
-            let k1 = if c.cnt_hi {
-                u64::from(*k.add(1) as u32)
-            } else {
-                *k.add(1)
-            };
-            return hash1(*k ^ hash1(k1));
-        }
-        let mut h = hash1(*k.add((c.kw - 1) as usize));
-        for i in (0..(c.kw - 1) as usize).rev() {
-            h = hash1(*k.add(i) ^ h);
-        }
-        h
-    }
+    let key = unsafe { crate::guard::opt_slice(k, c.kw as usize) };
+    let last = key.len() - 1;
+    let high = if c.kw == 2 && c.strk < 0 && c.cnt_hi {
+        u64::from(key[last] as u32)
+    } else {
+        key[last]
+    };
+    key[..last]
+        .iter()
+        .rev()
+        .fold(hash1(high), |h, word| hash1(word ^ h))
 }
 fn cmp_grow(c: &mut CSiftCompact, budget: u64) -> bool {
     unsafe {

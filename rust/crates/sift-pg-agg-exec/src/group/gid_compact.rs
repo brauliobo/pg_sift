@@ -156,15 +156,15 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
                     for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
                         if c_bg > 0 {
                             {
-                                let st = uniq[bg].cast::<u64>().add(wo_u);
+                                let st = &mut *uniq[bg].cast::<u64>().add(wo_u).cast::<[u64; 3]>();
                                 let mut acc = CSiftI128 {
-                                    lo: *st.add(1),
-                                    hi: *st.add(2) as i64,
+                                    lo: st[1],
+                                    hi: st[2] as i64,
                                 };
                                 i128_add(&mut acc, sum128[bg]);
-                                *st = (*st).wrapping_add(c_bg as u64);
-                                *st.add(1) = acc.lo;
-                                *st.add(2) = acc.hi as u64;
+                                st[0] = st[0].wrapping_add(c_bg as u64);
+                                st[1] = acc.lo;
+                                st[2] = acc.hi as u64;
                             }
                         }
                     }
@@ -190,9 +190,9 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
                     for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
                         if c_bg > 0 {
                             {
-                                let st = uniq[bg].cast::<u64>().add(wo_u);
-                                *st = (*st).wrapping_add(c_bg as u64);
-                                *st.add(1) = (*st.add(1)).wrapping_add(sum64[bg] as u64);
+                                let st = &mut *uniq[bg].cast::<u64>().add(wo_u).cast::<[u64; 2]>();
+                                st[0] = st[0].wrapping_add(c_bg as u64);
+                                st[1] = st[1].wrapping_add(sum64[bg] as u64);
                             }
                         }
                     }
@@ -220,21 +220,21 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
                 for (bg, &c_bg) in cnt_use.iter().enumerate().take(ng) {
                     if c_bg > 0 {
                         {
-                            let st = uniq[bg].cast::<u64>().add(wo_u);
+                            let st = &mut *uniq[bg].cast::<u64>().add(wo_u).cast::<[u64; 2]>();
                             if is_f64 {
                                 let cand = if is_min { fmn_buf[bg] } else { fmx_buf[bg] };
-                                let cur = f64::from_bits(*st.add(1));
-                                if *st == 0 || f8_takes(cand, cur, is_min) {
-                                    *st.add(1) = cand.to_bits();
+                                let cur = f64::from_bits(st[1]);
+                                if st[0] == 0 || f8_takes(cand, cur, is_min) {
+                                    st[1] = cand.to_bits();
                                 }
                             } else {
                                 let cand = if is_min { imn_buf[bg] } else { imx_buf[bg] };
-                                let cur = *st.add(1) as i64;
-                                if *st == 0 || if is_min { cand < cur } else { cand > cur } {
-                                    *st.add(1) = cand as u64;
+                                let cur = st[1] as i64;
+                                if st[0] == 0 || if is_min { cand < cur } else { cand > cur } {
+                                    st[1] = cand as u64;
                                 }
                             }
-                            *st = (*st).wrapping_add(c_bg as u64);
+                            st[0] = st[0].wrapping_add(c_bg as u64);
                         }
                     }
                 }

@@ -544,7 +544,7 @@ unsafe fn window_try(
         if list_len(wcs) == 1
             && !c_try(|| {
                 sift_agg_win_frame(
-                    wc.cast_mut().cast(),
+                    wc.cast::<sift_abi::handles::WindowClause>().cast_mut(),
                     (&raw mut p.range).cast(),
                     (&raw mut p.has_frame).cast(),
                     (&raw mut p.frame).cast(),
@@ -637,7 +637,7 @@ unsafe fn window_path(
         if !c_try(|| {
             sift_agg_win_compatible_order(
                 wcs.cast_mut(),
-                out_exprs.cast_mut().cast(),
+                out_exprs.cast::<sift_abi::PgList>().cast_mut(),
                 (&raw mut best_wc).cast(),
             )
         })? {

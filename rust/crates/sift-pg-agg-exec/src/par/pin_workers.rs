@@ -487,7 +487,7 @@ pub unsafe fn sift_rs_par_ts_fill(
                     continue;
                 }
                 let mut inv = CSiftVec {
-                    data: c.v.add(at).cast_mut().cast(),
+                    data: c.v.add(at).cast::<u8>().cast_mut(),
                     valid: valid,
                     len: cnt as u16,
                     ..Default::default()

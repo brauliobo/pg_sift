@@ -58,21 +58,18 @@ impl SiftRsTournament {
     pub fn spill_tie_row(&mut self, row: SiftTopNWinRow) -> Result<(), SiftError> {
         unsafe {
             if self.tie_spill.is_null() {
-                let mut eb = sift_abi::SiftErrBuf::default();
                 let mut f = ptr::null_mut();
-                let st = sift_host_buffile_create_temp(false, &mut f, &mut eb);
-                if !st.is_ok() {
-                    return Err(sift_host::SiftError::from_err_buf(st, &eb));
-                }
+                crate::guard::call_host(|err| sift_host_buffile_create_temp(false, &mut f, err))?;
                 self.tie_spill = f;
             }
-            let mut eb = sift_abi::SiftErrBuf::default();
-            let bytes =
-                crate::guard::opt_slice((&raw const row).cast::<u8>(), size_of::<SiftTopNWinRow>());
-            let st = sift_host_buffile_write(self.tie_spill, bytes.as_ptr(), bytes.len(), &mut eb);
-            if !st.is_ok() {
-                return Err(sift_host::SiftError::from_err_buf(st, &eb));
-            }
+            crate::guard::call_host(|err| {
+                sift_host_buffile_write(
+                    self.tie_spill,
+                    (&raw const row).cast(),
+                    size_of::<SiftTopNWinRow>(),
+                    err,
+                )
+            })?;
             self.tie_spilled += 1;
             Ok(())
         }

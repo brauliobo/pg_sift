@@ -1,5 +1,6 @@
 use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::c_try;
+use crate::abi::pg_leaves::void_ptr;
 use crate::abi::vec::CSiftBatchSel;
 use crate::c::sift_host_free;
 use crate::common::{pg_alloc_in, pg_bms_next, pg_run_void};
@@ -200,7 +201,7 @@ unsafe fn col_scan_add_bq_cols_rs(
     bq_clauses: *const u8,
 ) -> Result<bool, SiftError> {
     let mut pa = SiftCoreBArgs {
-        p0: bq_clauses.cast_mut().cast(),
+        p0: void_ptr(bq_clauses),
         ..SiftCoreBArgs::default()
     };
     pull_qual_columns(&mut pa)?;

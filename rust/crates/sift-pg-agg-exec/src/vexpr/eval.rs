@@ -435,7 +435,7 @@ pub unsafe fn sift_rs_vexpr_step(
                             r.chk[w] = aw & present;
                         }
                         r.src_a = a;
-                        r.src_a.data = src.cast_mut().cast();
+                        r.src_a.data = src.cast::<u8>().cast_mut();
                         return VX_ACT_EXT_CAST_DATUM;
                     }
                     exec_cast_values(

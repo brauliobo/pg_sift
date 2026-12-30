@@ -166,11 +166,12 @@ pub unsafe fn keytab_pay(t: &CSiftKeyTab, e: *mut u64) -> *mut u64 {
 #[inline]
 pub unsafe fn keytab_key(e: *const u64) -> CSiftTabKey {
     unsafe {
+        let header = crate::guard::opt_slice(e, SIFT_KEY_HEAD);
         CSiftTabKey {
-            h: *e,
+            h: header[0],
             w: e.add(SIFT_KEY_HEAD),
-            p: (*e.add(1) as usize) as *const u8,
-            len: *e.add(2) as u32,
+            p: crate::abi::pg_leaves::u64_p::<u8>(header[1]),
+            len: header[2] as u32,
         }
     }
 }
@@ -214,10 +215,12 @@ pub unsafe fn dist_mm_offer(
     own: *mut CSiftArena,
 ) -> bool {
     unsafe {
-        let s1 = *s.add(1);
+        let s = &mut *s.cast::<[u64; 3]>();
+        let s1 = s[1];
         if s1 != 0 {
+            let current = crate::abi::pg_leaves::u64_p::<u8>(s[0]);
             let (cur, cand) = (
-                crate::guard::opt_slice((*s as usize) as *const u8, (s1 - 1) as usize),
+                crate::guard::opt_slice(current, (s1 - 1) as usize),
                 crate::guard::opt_slice(p, len as usize),
             );
             let c = cand.cmp(cur);
@@ -231,24 +234,28 @@ pub unsafe fn dist_mm_offer(
             }
         }
         if !own.is_null() {
-            let cur_cap = *s.add(2);
+            let cur_cap = s[2];
             if u64::from(len) > cur_cap || cur_cap == 0 {
                 let cap = u64::from(len).max(32).max(cur_cap.saturating_mul(2));
                 let copy = (*own).alloc(cap as usize, 1, false).cast::<u8>();
                 if copy.is_null() {
                     return false;
                 }
-                *s = copy as usize as u64;
-                *s.add(2) = cap;
+                s[0] = copy as usize as u64;
+                s[2] = cap;
             }
             if len > 0 {
-                sift_pg_base::guard::copy_opt(p, (*s as usize) as *mut u8, len as usize);
+                sift_pg_base::guard::copy_opt(
+                    p,
+                    crate::abi::pg_leaves::u64_p::<u8>(s[0]),
+                    len as usize,
+                );
             }
         } else {
-            *s = p as usize as u64;
-            *s.add(2) = 0;
+            s[0] = p as usize as u64;
+            s[2] = 0;
         }
-        *s.add(1) = u64::from(len) + 1;
+        s[1] = u64::from(len) + 1;
         true
     }
 }
@@ -389,7 +396,7 @@ unsafe fn rows_in(
     d: &CSiftParDistinct,
     w: &mut DistWorker,
     b: &CSiftParDistinctBatch,
-    hs: *const u64,
+    hs: &[u64],
     kids: *mut u32,
 ) -> bool {
     unsafe {
@@ -411,7 +418,7 @@ unsafe fn rows_in(
             let mut words = [0u64; SIFT_PAR_GROUP_KEY_WORDS];
             for i in 0..n {
                 let mut k = row_key(d, b, i, &mut words);
-                k.h = *hs.add(i);
+                k.h = hs[i];
                 let kid = sift_keytab_intern_hashed(&mut w.keys, &k);
                 if kid == SIFT_KEYTAB_NONE {
                     return false;
@@ -420,13 +427,11 @@ unsafe fn rows_in(
                 *keytab_pay(&w.keys, keytab_at(&w.keys, kid)) += 1;
             }
         }
+        let kids = crate::guard::opt_slice(kids, n);
         for m in 0..usize::from(d.sp.nsum) {
-            let arg = b.sum[m];
-            if kids.is_null() {
-                let mut acc = 0u64;
-                for i in 0..n {
-                    acc = acc.wrapping_add(*arg.add(i));
-                }
+            let arg = crate::guard::opt_slice(b.sum[m], n);
+            if !d.grouped {
+                let acc = arg.iter().copied().fold(0u64, u64::wrapping_add);
                 {
                     let p = keytab_pay(&w.keys, keytab_at(&w.keys, 0)).add(1 + m);
                     *p = (*p).wrapping_add(acc);
@@ -434,9 +439,9 @@ unsafe fn rows_in(
             } else {
                 for i in 0..n {
                     {
-                        let kid = *kids.add(i);
+                        let kid = kids[i];
                         let p = keytab_pay(&w.keys, keytab_at(&w.keys, kid)).add(1 + m);
-                        *p = (*p).wrapping_add(*arg.add(i));
+                        *p = (*p).wrapping_add(arg[i]);
                     }
                 }
             }
@@ -444,12 +449,11 @@ unsafe fn rows_in(
         for m in 0..usize::from(d.sp.nmm) {
             let is_max = ((d.sp.mm_max >> m) & 1) != 0;
             let off_mm = dist_pay_mm(d, m);
-            for i in 0..n {
-                let sr = *b.mm[m].add(i);
+            for (i, sr) in crate::guard::opt_slice(b.mm[m], n).iter().enumerate() {
                 if sr.len == SIFT_STR_NULL {
                     continue;
                 }
-                let kid = if kids.is_null() { 0 } else { *kids.add(i) };
+                let kid = if !d.grouped { 0 } else { kids[i] };
                 let ok = {
                     let slot = keytab_pay(&w.keys, keytab_at(&w.keys, kid)).add(off_mm);
                     dist_mm_offer(slot, is_max, sr.p, sr.len, w.keys.a)
@@ -485,32 +489,26 @@ unsafe fn rows_in(
                     }
                     continue;
                 }
-                let kid = *kids.add(i);
+                let kid = kids[i];
                 if !put_du_pair(d, w, hs, i, val_u64, kid, du64_pair_hash(kh, kid), false) {
                     return false;
                 }
             }
             return true;
         }
-        if !d.grouped {
-            for i in 0..n {
-                if !b.vnull.is_null() && *b.vnull.add(i) != 0 {
-                    continue;
-                }
-                let v = *b.val.add(i);
-                let h = du64_mix(v);
-                if !put_value(w, h, h, ptr::from_ref(&v).cast(), size_of::<u64>()) {
-                    return false;
-                }
-            }
-            return true;
-        }
-        for i in 0..n {
-            if !b.vnull.is_null() && *b.vnull.add(i) != 0 {
+        let nulls = crate::guard::opt_slice(b.vnull, n);
+        for (i, &v) in crate::guard::opt_slice(b.val, n).iter().enumerate() {
+            if !nulls.is_empty() && nulls[i] != 0 {
                 continue;
             }
-            let (v, kid) = (*b.val.add(i), *kids.add(i));
-            if !put_du_pair(d, w, hs, i, v, kid, du64_pair_hash(v, kid), d.direct) {
+            let ok = if d.grouped {
+                let kid = kids[i];
+                put_du_pair(d, w, hs, i, v, kid, du64_pair_hash(v, kid), d.direct)
+            } else {
+                let h = du64_mix(v);
+                put_value(w, h, h, ptr::from_ref(&v).cast(), size_of::<u64>())
+            };
+            if !ok {
                 return false;
             }
         }
@@ -520,7 +518,7 @@ unsafe fn rows_in(
 unsafe fn put_du_pair(
     d: &CSiftParDistinct,
     w: &mut DistWorker,
-    hs: *const u64,
+    hs: &[u64],
     i: usize,
     val: u64,
     kid: u32,
@@ -533,7 +531,7 @@ unsafe fn put_du_pair(
             gid1: kid + 1,
             h32: if store_h32 { ph as u32 } else { 0 },
         };
-        let route = if d.direct { ph } else { *hs.add(i) };
+        let route = if d.direct { ph } else { hs[i] };
         put_value(
             w,
             route,
@@ -593,7 +591,8 @@ unsafe extern "C" fn distinct_phase1(
                 *hs.add(i) = sift_key_hash(&d.ks, words.as_ptr(), k.p, k.len);
             }
         }
-        let ok = rows_in(d, wt, &b, hs, kids);
+        let hashes = crate::guard::opt_slice(hs, b.n as usize);
+        let ok = rows_in(d, wt, &b, hashes, kids);
         sift_radix_publish();
         ok || fail_mem(
             err,

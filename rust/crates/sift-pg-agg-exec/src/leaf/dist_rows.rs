@@ -18,7 +18,7 @@ use crate::spill::group::group_keys_put;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftStatus};
 use sift_host::SiftError;
 unsafe fn put_group_key(
     k: *mut CSiftBytes,
@@ -575,12 +575,8 @@ pub unsafe fn sift_r3_dist_finish_add_fn() -> AggDistKeyFn {
         unsafe {
             let g = arg.cast::<CSiftAggGroup>();
             let set = (*g).set.add(set_idx as usize);
-            let mut err = SiftErrBuf::default();
             if let Ok(d) = sift_rs_group_dist_dist_of(g, set) {
-                let _ = crate::common::status(
-                    sift_r3_dist_add_raw(d.cast(), slot, key.cast(), len),
-                    &mut err,
-                );
+                let _ = sift_r3_dist_add_raw(d.cast(), slot, key.cast(), len);
             }
         }
     }

@@ -550,7 +550,7 @@ pub unsafe fn sift_win_carry_open(
                 if !ok || !sift_rs_win_carry_type_ok(vtype, col.r#type) {
                     return Ok(ptr::null_mut());
                 }
-                let sl = c_try(|| sift_agg_input_add_var(&raw mut cand, v.cast_mut().cast()))?;
+                let sl = c_try(|| sift_agg_input_add_var(&raw mut cand, v.cast()))?;
                 if sl < 0 {
                     return Ok(ptr::null_mut());
                 }

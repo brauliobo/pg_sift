@@ -142,11 +142,16 @@ fn case_holds(s: &CParSrc, d: &CSiftAggDerive, ld: &CParLoad, r: usize, check_nu
     }
     true
 }
-unsafe fn fill_strs_impl(s: &CParSrc, ld: &CParLoad, out: *mut CSiftStrRef, null_aware: bool) {
+unsafe fn fill_strs_impl(
+    s: &CParSrc,
+    ld: &CParLoad,
+    dest: &mut [core::mem::MaybeUninit<CSiftStrRef>],
+    null_aware: bool,
+) {
     unsafe {
         let n = ld.n as usize;
         let words = n.div_ceil(64);
-        let (cv, active, isnull_s, out_s) = {
+        let (cv, active, isnull_s) = {
             let cv = &*ld.cv.add(s.at as usize);
             let active = crate::guard::opt_slice(ld.active, words);
             let isnull_s = if null_aware && !cv.isnull.is_null() {
@@ -154,8 +159,7 @@ unsafe fn fill_strs_impl(s: &CParSrc, ld: &CParLoad, out: *mut CSiftStrRef, null
             } else {
                 &[]
             };
-            let out_s = crate::guard::opt_slice_mut(out, ld.nact as usize);
-            (cv, active, isnull_s, out_s)
+            (cv, active, isnull_s)
         };
         let nullref = CSiftStrRef {
             p: ptr::null(),
@@ -163,11 +167,11 @@ unsafe fn fill_strs_impl(s: &CParSrc, ld: &CParLoad, out: *mut CSiftStrRef, null
         };
         if s.d.is_null() {
             for_each_active_bit(active, |i, r| {
-                out_s[i] = if null_aware && isnull_s[r] != 0 {
+                dest[i].write(if null_aware && isnull_s[r] != 0 {
                     nullref
                 } else {
                     par_str_at(ld, cv, r)
-                };
+                });
             });
             return;
         }
@@ -175,10 +179,11 @@ unsafe fn fill_strs_impl(s: &CParSrc, ld: &CParLoad, out: *mut CSiftStrRef, null
         if d.kind == SVD_URL_HOST {
             for_each_active_bit(active, |i, r| {
                 if null_aware && isnull_s[r] != 0 {
-                    out_s[i] = nullref;
+                    dest[i].write(nullref);
                 } else {
                     let v = par_str_at(ld, cv, r);
-                    let _ = sift_vx_url_host(v.p, v.len, &mut out_s[i].p, &mut out_s[i].len);
+                    let slot = dest[i].write(nullref);
+                    let _ = sift_vx_url_host(v.p, v.len, &mut slot.p, &mut slot.len);
                 }
             });
             return;
@@ -189,7 +194,7 @@ unsafe fn fill_strs_impl(s: &CParSrc, ld: &CParLoad, out: *mut CSiftStrRef, null
         };
         for_each_active_bit(active, |i, r| {
             let holds = case_holds(s, d, ld, r, null_aware);
-            out_s[i] = if holds {
+            dest[i].write(if holds {
                 if null_aware && isnull_s[r] != 0 {
                     nullref
                 } else {
@@ -197,7 +202,7 @@ unsafe fn fill_strs_impl(s: &CParSrc, ld: &CParLoad, out: *mut CSiftStrRef, null
                 }
             } else {
                 other
-            };
+            });
         });
     }
 }
@@ -207,12 +212,10 @@ pub unsafe extern "C" fn par_src_strs(
     out: *mut CSiftStrRef,
 ) {
     unsafe {
-        fill_strs_impl(
-            &*s_raw.cast::<CParSrc>(),
-            &*ld_raw.cast::<CParLoad>(),
-            out,
-            false,
-        );
+        let ld = &*ld_raw.cast::<CParLoad>();
+        let slots = out.cast::<core::mem::MaybeUninit<CSiftStrRef>>();
+        let dest = crate::guard::opt_slice_mut(slots, ld.nact as usize);
+        fill_strs_impl(&*s_raw.cast::<CParSrc>(), ld, dest, false);
     }
 }
 pub unsafe fn par_fill_str_src(
@@ -221,7 +224,10 @@ pub unsafe fn par_fill_str_src(
     out: *mut CSiftStrRef,
 ) {
     unsafe {
-        fill_strs_impl(&*s_raw, &*ld_raw, out, true);
+        let ld = &*ld_raw;
+        let slots = out.cast::<core::mem::MaybeUninit<CSiftStrRef>>();
+        let dest = crate::guard::opt_slice_mut(slots, ld.nact as usize);
+        fill_strs_impl(&*s_raw, ld, dest, true);
     }
 }
 pub unsafe fn par_fill_int_src(

@@ -23,34 +23,6 @@ use sift_pg_core::sys::runtime::shm_par::{
     sift_err_fill, sift_par_topk_init, sift_par_topk_merge, sift_radix_init, sift_radix_publish,
     sift_radix_scan,
 };
-#[inline]
-unsafe fn find_words(c: &mut CSiftCompact, h: u64, w: *const u64, nk: usize) -> *mut u64 {
-    unsafe {
-        let (tab, mask, last, sw) = (c.tab, c.mask, c.last_mask, c.sw as usize);
-        let (cw, cshift) = (c.cw as usize, c.cshift as u32);
-        let mut i = h & mask;
-        loop {
-            let s = tab.add((i as usize) * sw);
-            {
-                if (*s.add(cw) >> cshift) == 0 {
-                    for j in 0..nk {
-                        *s.add(j) = *w.add(j);
-                    }
-                    c.count += 1;
-                    return s;
-                }
-                let mut j = 0usize;
-                while j + 1 < nk && *s.add(j) == *w.add(j) {
-                    j += 1;
-                }
-                if j + 1 == nk && ((*s.add(j) ^ *w.add(j)) & last) == 0 {
-                    return s;
-                }
-            }
-            i = (i + 1) & mask;
-        }
-    }
-}
 struct FoldCtx {
     sp: *const CSiftParGroupSpec,
     tab: *mut CSiftCompact,
@@ -81,35 +53,13 @@ unsafe extern "C" fn fold_chunk(arg: *mut c_void, b: *const u8, len: u32) -> boo
                 }
                 for (i, &hi) in h.iter().enumerate().take(m) {
                     let w = b.add((base + i) * rb).cast::<u64>();
-                    let s = find_words(c, hi, w, nk);
-                    let add_cnt = if f.partial { *w.add(nk) } else { 1 };
-                    *s.add(cw) = (*s.add(cw)).wrapping_add(add_cnt << cshift);
-                    if sp.wide_sums == 0 {
-                        for q in 0..nsum {
-                            *s.add(sum0 + q) =
-                                (*s.add(sum0 + q)).wrapping_add(*w.add(nk + p_off + q));
-                        }
-                    } else {
-                        let mut q = 0usize;
-                        loop {
-                            if q >= nsum {
-                                break;
-                            }
-                            if ((sp.wide_sums >> q) & 1) != 0 {
-                                let lo = (*s.add(sum0 + q)).wrapping_add(*w.add(nk + p_off + q));
-                                let carry = u64::from(lo < *s.add(sum0 + q));
-                                *s.add(sum0 + q + 1) = (*s.add(sum0 + q + 1))
-                                    .wrapping_add(*w.add(nk + p_off + q + 1))
-                                    .wrapping_add(carry);
-                                *s.add(sum0 + q) = lo;
-                                q += 2;
-                            } else {
-                                *s.add(sum0 + q) =
-                                    (*s.add(sum0 + q)).wrapping_add(*w.add(nk + p_off + q));
-                                q += 1;
-                            }
-                        }
-                    }
+                    let s = crate::group::compact::cmp_find(c, hi, w);
+                    let record = crate::guard::opt_slice(w, nk + p_off + nsum);
+                    let add_cnt = if f.partial { record[nk] } else { 1 };
+                    let count = &mut *s.add(cw);
+                    *count = count.wrapping_add(add_cnt << cshift);
+                    let sums = crate::guard::opt_slice_mut(s.add(sum0), nsum);
+                    super::group_key::combine_sums(sp, sums, &record[nk + p_off..]);
                 }
             }
             return true;
