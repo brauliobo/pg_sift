@@ -4,6 +4,10 @@
 //! and idle-tail / dirty-plan decision helpers backing
 //! `src/col/f2/derived/{ledger,idle_tail,dirty_plan}.c`.
 
+use sift_f2_wire::abi_consts::derived_cube::{
+    SIFT_DREBUILD_COL_DELTA, SIFT_DREBUILD_DICT_OR_META, SIFT_DREBUILD_FULL_PART, SIFT_DREBUILD_LOOKUP,
+    SIFT_DREBUILD_NEW_PART,
+};
 use sift_f2_wire::caps::{SIFT_DERIVED_PAYLOAD_SLICE, SiftDerivedLinkMode};
 use sift_host::SiftError;
 
@@ -378,19 +382,14 @@ pub const fn compute_full_part_dirty_rows(
     rebuild_reasons: u16,
     patched: bool,
 ) -> (u64, u16) {
-    const REBUILD_NEW_PART: u16 = 1 << 0;
-    const REBUILD_FULL_PART: u16 = 1 << 5;
-    const REBUILD_LOOKUP: u16 = 1 << 3;
-    const REBUILD_DICT_OR_META: u16 = 1 << 4;
-    const REBUILD_COL_DELTA: u16 = 1 << 2;
     if !has_old {
-        return (src_nrows, rebuild_reasons | REBUILD_NEW_PART);
+        return (src_nrows, rebuild_reasons | SIFT_DREBUILD_NEW_PART);
     }
     let dead_delta = src_ndead.abs_diff(old_ndead);
     let has_non_dead = lookup_dirty_granules > 0
-        || (rebuild_reasons & (REBUILD_LOOKUP | REBUILD_DICT_OR_META)) != 0
-        || (src_ndead == 0 && (patched || (rebuild_reasons & REBUILD_COL_DELTA) != 0));
+        || (rebuild_reasons & (SIFT_DREBUILD_LOOKUP | SIFT_DREBUILD_DICT_OR_META)) != 0
+        || (src_ndead == 0 && (patched || (rebuild_reasons & SIFT_DREBUILD_COL_DELTA) != 0));
     let dead = if dead_delta > 0 { dead_delta } else { src_ndead };
     let dirty = crate::refresh::effective_dirty_rows(dead, src_nrows, has_non_dead);
-    (dirty, rebuild_reasons | REBUILD_FULL_PART)
+    (dirty, rebuild_reasons | SIFT_DREBUILD_FULL_PART)
 }

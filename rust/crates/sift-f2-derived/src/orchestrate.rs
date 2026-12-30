@@ -1,5 +1,6 @@
 //! Decisions of a derived refresh: what a step carries, rebuilds, publishes and reclaims.
 
+use sift_f2_wire::abi_consts::derived_cube::{SIFT_DREBUILD_LOOKUP, SIFT_DREBUILD_NEW_PART};
 use sift_f2_wire::caps::{SiftDerivedLinkMode, SiftDerivedState};
 
 use crate::parallel::PartDisp;
@@ -8,17 +9,15 @@ pub const TRIG_NONE: u32 = 0;
 pub const TRIG_BASE_DV: u32 = 1;
 pub const TRIG_BASE_L0: u32 = 2;
 pub const TRIG_LOOKUP_JOURNAL: u32 = 3;
-pub const REBUILD_NEW_PART: u16 = 1 << 0;
-pub const REBUILD_LOOKUP: u16 = 1 << 4;
 
 /// What made a refresh rebuild, when nothing named it yet.
 #[must_use]
 pub const fn refresh_trigger(current: u32, rebuild_reasons: u16) -> u32 {
     if current != TRIG_NONE || rebuild_reasons == 0 {
         current
-    } else if rebuild_reasons & REBUILD_NEW_PART != 0 {
+    } else if rebuild_reasons & SIFT_DREBUILD_NEW_PART != 0 {
         TRIG_BASE_L0
-    } else if rebuild_reasons & REBUILD_LOOKUP != 0 {
+    } else if rebuild_reasons & SIFT_DREBUILD_LOOKUP != 0 {
         TRIG_LOOKUP_JOURNAL
     } else {
         TRIG_BASE_DV

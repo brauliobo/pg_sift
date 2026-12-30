@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use sift_f2_derived::v4::Lz4Codec;
+use sift_f2_wire::abi_consts::derived_cube::SIFT_DREBUILD_NEW_PART;
 
 use sift_f2_derived::host_io::dir::write_v2_v3_dir_io;
 use sift_f2_derived::host_io::dir::{CountDirTouchedPagesArgs, count_dir_touched_pages};
@@ -402,7 +403,7 @@ fn ledger_queries_retirement_and_tail_decisions() {
     );
     let (dr, reasons) = compute_full_part_dirty_rows(false, 500, 0, 0, 0, 0, false);
     assert_eq!(dr, 500);
-    assert_ne!(reasons, 0);
+    assert_eq!(reasons, SIFT_DREBUILD_NEW_PART);
 }
 
 #[derive(Default)]

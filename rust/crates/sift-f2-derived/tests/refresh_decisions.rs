@@ -1,9 +1,14 @@
+use sift_f2_derived::host_io::ledger_queries::compute_full_part_dirty_rows;
 use sift_f2_derived::orchestrate::{
-    LedgerFacts, PublishDiff, REBUILD_LOOKUP, REBUILD_NEW_PART, Reclaim, SiftDerivedRun, TRIG_BASE_DV, TRIG_BASE_L0,
-    TRIG_LOOKUP_JOURNAL, TRIG_NONE, needs_refresh_by_state, parallel_admission, publish_needed, reclaim_floor,
-    reclaim_owed, refresh_trigger, schedule_due,
+    LedgerFacts, PublishDiff, Reclaim, SiftDerivedRun, TRIG_BASE_DV, TRIG_BASE_L0, TRIG_LOOKUP_JOURNAL, TRIG_NONE,
+    needs_refresh_by_state, parallel_admission, publish_needed, reclaim_floor, reclaim_owed, refresh_trigger,
+    schedule_due,
 };
 use sift_f2_derived::parallel::PartDisp;
+use sift_f2_wire::abi_consts::derived_cube::{
+    SIFT_DREBUILD_COL_DELTA, SIFT_DREBUILD_DICT_OR_META, SIFT_DREBUILD_DV, SIFT_DREBUILD_FULL_PART,
+    SIFT_DREBUILD_LINEAGE, SIFT_DREBUILD_LOOKUP, SIFT_DREBUILD_NEW_PART, SIFT_DREBUILD_UNSETTLED_DV,
+};
 use sift_f2_wire::caps::{SiftDerivedLinkMode, SiftDerivedState};
 
 fn complete() -> LedgerFacts {
@@ -21,10 +26,10 @@ fn complete() -> LedgerFacts {
 #[test]
 fn trigger_keeps_an_earlier_cause_else_names_the_rebuild() {
     let cases = [
-        ((TRIG_BASE_DV, REBUILD_NEW_PART), TRIG_BASE_DV),
+        ((TRIG_BASE_DV, SIFT_DREBUILD_NEW_PART), TRIG_BASE_DV),
         ((TRIG_NONE, 0), TRIG_NONE),
-        ((TRIG_NONE, REBUILD_NEW_PART | REBUILD_LOOKUP), TRIG_BASE_L0),
-        ((TRIG_NONE, REBUILD_LOOKUP), TRIG_LOOKUP_JOURNAL),
+        ((TRIG_NONE, SIFT_DREBUILD_NEW_PART | SIFT_DREBUILD_LOOKUP), TRIG_BASE_L0),
+        ((TRIG_NONE, SIFT_DREBUILD_LOOKUP), TRIG_LOOKUP_JOURNAL),
         ((TRIG_NONE, 1 << 2), TRIG_BASE_DV),
     ];
     for ((current, reasons), want) in cases {
@@ -119,4 +124,16 @@ fn publish_and_reclaim_follow_what_changed() {
     assert_eq!(reclaim_floor(clean, true, 9), 9);
     assert_eq!(reclaim_floor(bloated, true, 9), 0);
     assert_eq!(reclaim_floor(clean, false, 9), 0);
+}
+
+#[test]
+fn full_part_rebuild_counts_every_row_a_reason_dirties() {
+    let whole_part = [SIFT_DREBUILD_LOOKUP, SIFT_DREBUILD_DICT_OR_META, SIFT_DREBUILD_COL_DELTA];
+    let dead_only = [SIFT_DREBUILD_DV, SIFT_DREBUILD_UNSETTLED_DV, SIFT_DREBUILD_LINEAGE];
+    for (reasons, dirty) in [(whole_part, 500), (dead_only, 0)] {
+        for reason in reasons {
+            let got = compute_full_part_dirty_rows(true, 500, 0, 0, 0, reason, false);
+            assert_eq!(got, (dirty, reason | SIFT_DREBUILD_FULL_PART), "reason {reason}");
+        }
+    }
 }

@@ -8,7 +8,9 @@ use super::{
 };
 use crate::c::sift_host_free;
 use crate::f2::preagg::common::host_alloc_array;
+use crate::f2::preagg::common::{SIFT_DDEFER_BUDGET, SIFT_DREBUILD_DICT_OR_META, SIFT_DREBUILD_LINEAGE};
 use crate::f2::preagg::common::{SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_PART_PARTIALS};
+use crate::f2::preagg::common::{SIFT_DREBUILD_COL_DELTA, SIFT_DREBUILD_DV, SIFT_DREBUILD_UNSETTLED_DV};
 use crate::f2::preagg::derived_run::sift_host_derived_step_budget_spent;
 use crate::host::{SiftLookupPlanPartArgs, sift_lookup_plan_part, sift_maint_step_active};
 use crate::preagg::api::am::sift_preagg_validate_lookup;
@@ -23,12 +25,8 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
+use sift_f2_wire::abi_consts::derived_cube::{SIFT_DREBUILD_FULL_PART, SIFT_DREBUILD_LOOKUP, SIFT_DREBUILD_NEW_PART};
 use sift_pg_base::pg::frame::global as pg_global;
-const SIFT_DREBUILD_NEW_PART: u16 = 1u16 << 0;
-const SIFT_DREBUILD_FULL_PART: u16 = 128;
-use crate::f2::preagg::common::{SIFT_DREBUILD_COL_DELTA, SIFT_DREBUILD_DV, SIFT_DREBUILD_UNSETTLED_DV};
-const SIFT_DREBUILD_LOOKUP: u16 = 16;
-use crate::f2::preagg::common::{SIFT_DDEFER_BUDGET, SIFT_DREBUILD_DICT_OR_META, SIFT_DREBUILD_LINEAGE};
 const SIFT_DDEFER_CURSOR: u16 = 4;
 const SIFT_DDEFER_UNSETTLED_CARRY: u16 = 1u16 << 3;
 #[inline]

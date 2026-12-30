@@ -1,5 +1,10 @@
 //! Pure-Rust Format 2 pre-aggregate maintenance constants (`#![forbid(unsafe_code)]`).
 
+pub use sift_f2_wire::abi_consts::derived_cube::{
+    SIFT_DREBUILD_COL_DELTA, SIFT_DREBUILD_DICT_OR_META, SIFT_DREBUILD_DV, SIFT_DREBUILD_LINEAGE,
+    SIFT_DREBUILD_UNSETTLED_DV,
+};
+
 pub const DERIVED_LOOKUP_HEAP_PAGES: u32 = 1024;
 pub const GUARD_ARMED_OFF: usize = 1392;
 pub const SIFT_CLNG_GRANULE_MAP: u32 = 1u32 << 1;
@@ -11,11 +16,6 @@ pub const SIFT_DERIVED_DIAG_HAS_DIRTY: u16 = 1u16 << 0;
 pub const SIFT_DERIVED_LIST_REFS: u16 = 2;
 pub const SIFT_DERIVED_LOOKUP_REFS: u32 = 128;
 pub const SIFT_DERIVED_PART_ID: u32 = 1;
-pub const SIFT_DREBUILD_COL_DELTA: u16 = 8;
-pub const SIFT_DREBUILD_DICT_OR_META: u16 = 64;
-pub const SIFT_DREBUILD_DV: u16 = 2;
-pub const SIFT_DREBUILD_LINEAGE: u16 = 32;
-pub const SIFT_DREBUILD_UNSETTLED_DV: u16 = 4;
 pub const SIFT_F21_PREAGG_GRANULE_DIR: u64 = 131_072;
 pub const SIFT_F21_PREAGG_GRANULE_RANGES: u64 = 1_048_576;
 pub const SIFT_F23_DERIVED_DIR_V3: u64 = 1_073_741_824;
