@@ -5,12 +5,13 @@
 # for each row: sift._test_pend_del_reads counts the reads, and 4 UPDATEs of 10,000 rows each in one transaction, which probe 40,000 times, read the chain fewer than 300 times; so does one UPDATE
 # of 60,000 rows, whose deletes are written twice while it runs and whose probes and row locks name the chain by two heads (the log of each head is kept). The answers are the same as ever: the
 # key of a row the transaction deleted (held in memory, or written) is free again for the transaction, a key that is alive is a duplicate, and the rows are exact.
+# A row whose first delete rolled back and whose second committed is deleted for the writer of an older snapshot, with the chain in the cache of the backend and with no cache, probed page by page.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 # The large UPDATE still exceeds rowlock escalation at 32,768 rows and spills pending deletes.
 LARGE_ROWS=$(knob SIFT_PDEL_PROBE_ROWS 80000 48000)
 UPDATE_ROWS=$((LARGE_ROWS * 3 / 4))
-plan 11
+plan 13
 node_init pp 60 "autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = off"
@@ -48,5 +49,19 @@ out=$(sql pp "BEGIN" "SAVEPOINT s" "DELETE FROM t WHERE k = 10" "ROLLBACK TO s" 
 check "a delete a savepoint rolled back leaves the key a duplicate" bash -c "[[ \$1 == *'duplicate key value violates unique constraint'* ]]" _ "$out"
 out=$(sql pp "SELECT (SELECT count(*) FROM t) || ' ' || (SELECT count(*) FROM w)")
 check "the tables hold the rows that committed" test "$out" == "6000 6000"
+sql pp "CREATE TABLE d (k int PRIMARY KEY, v int) USING sift_table" "INSERT INTO d SELECT g, 0 FROM generate_series(1, 100) g" >/dev/null || bail "setup failed"
+delete_twice() {
+	sql pp <<SQL 2>&1
+SET sift.backend_cache_kb = '$2';
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT count(*) FROM d WHERE k = $1;
+\\! printf 'BEGIN;\nSAVEPOINT s;\nDELETE FROM d WHERE k = $1;\nCOPY d FROM STDIN;\n1000\t0\n\\\\.\nROLLBACK TO s;\nDELETE FROM d WHERE k = $1;\nCOMMIT;\n' | psql -X -q -h $(node_sock pp) -p $(port pp) -U postgres -d $(node_db pp)
+UPDATE d SET v = 1 WHERE k = $1;
+ROLLBACK;
+SQL
+}
+serialize_error() { [[ $1 == *'could not serialize access due to concurrent delete'* ]]; }
+check "a row deleted again after a rolled back delete is deleted for an older snapshot" serialize_error "$(delete_twice 1 64MB)"
+check "and so it is without a backend cache" serialize_error "$(delete_twice 2 0)"
 check "no backend died" test "$(grep -ac 'terminated by signal' <(node_log pp))" -eq 0
 finish
