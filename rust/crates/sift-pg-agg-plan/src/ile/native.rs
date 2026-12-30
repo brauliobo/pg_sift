@@ -225,7 +225,7 @@ pub(super) fn equivalence_raw(arg0: Ptr) -> Result<LeafOutput, SiftError> {
         let ec = arg0.cast();
         let flags = u64::from(sys::pg_ec_has_const(ec))
             | (u64::from(sys::pg_ec_has_volatile(ec)) << 1)
-            | (u64::from(crate::hooks::sift_agg_std_ec_ops(arg0.cast())) << 2);
+            | (u64::from(crate::plan::join::search::exports::sift_agg_std_ec_ops(arg0.cast())) << 2);
         Ok([
             u64_p(sys::pg_ec_merged(ec)),
             u64_p(sys::pg_ec_relids(ec)),

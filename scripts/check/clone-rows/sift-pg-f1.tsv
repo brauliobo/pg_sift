@@ -105,6 +105,7 @@
 3	fn	bit_test
 3	fn	bound_from_c
 3	fn	bound_to_c
+10	fn	bt_commute
 3	fn	buf_page_info
 10	fn	cache_value
 2	fn	cb_arrlen_head

@@ -1,18 +1,18 @@
 use crate::abi::consts::DATEVAL_NOEND;
-use crate::csys::store::sift_store_ops_any;
-use crate::shm::agg_join::{HOST, JoinExtCtx};
+use crate::hooks::sift_store_ops_any;
+use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape, SIFT_STAR_MAX_DIMS};
+use crate::plan::host::join as join_host;
+use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::{
+    OID_DATE, OID_TEXT, list_append, list_free, list_len, list_make_ptrs, p_u64, pc_u64, pg_copy_object, pg_equal,
+    pg_expr_type, pg_node_tag,
+};
+use crate::plan::join::search::{HOST, JoinExtCtx};
 use core::ffi::c_void;
 use core::ptr;
 use sift_col_api::agg_join::{common, dim_guard, dim_guard_tree};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggExt;
-use sift_pg_agg_plan::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape, SIFT_STAR_MAX_DIMS};
-use sift_pg_agg_plan::plan::host::join as join_host;
-use sift_pg_agg_plan::plan::join::pg::u64_p;
-use sift_pg_agg_plan::plan::join::pg::{
-    OID_DATE, OID_TEXT, list_append, list_free, list_len, list_make_ptrs, p_u64, pc_u64, pg_copy_object, pg_equal,
-    pg_expr_type, pg_node_tag,
-};
 use sift_planner::join::order_plan::{TdClassifyAboveJoinArgs, td_classify_above_join, td_schedule_dims};
 use sift_planner::join::pair_period::plan_bounds_range;
 const BT_EQ: i64 = 3;
@@ -106,9 +106,15 @@ fn mk_cmp(ty: u32, strategy: i32, a: *mut u8, b: *mut u8) -> Result<u64, SiftErr
     join_host::complex::boolean_operator(opno, ca.cast(), cb.cast()).map(|out| u64_p(out[0]))
 }
 fn mk_range_call(ctor: u32, range: u32, lo: *mut u8, hi: *mut u8, flags: &[u8]) -> Result<*mut u8, SiftError> {
-    join_host::text_datum(u64::from(ctor), u64::from(range), lo.cast(), hi.cast(), crate::ffi_ptr(flags.as_ptr()))
-        .map(|out| out[0])
-        .map(|p| p.cast())
+    join_host::text_datum(
+        u64::from(ctor),
+        u64::from(range),
+        lo.cast(),
+        hi.cast(),
+        crate::plan::join::search::ptr_cast(flags.as_ptr()),
+    )
+    .map(|out| out[0])
+    .map(|p| p.cast())
 }
 fn mk_date(d: i32) -> Result<*mut u8, SiftError> {
     join_host::make_const(u64::from(OID_DATE), 4, d as i64 as u64, 1).map(|out| out[0].cast())
@@ -463,7 +469,7 @@ pub(crate) fn handle_td_ext(
                     fact.cast(),
                     relid,
                     in_u64[0],
-                    crate::ffi_ptr(want.as_ptr()),
+                    crate::plan::join::search::ptr_cast(want.as_ptr()),
                 )?;
             }
             222 => {

@@ -6,11 +6,7 @@ pub mod fuse;
 pub mod join_inputs;
 use super::{bridge, pb_cb, u2p};
 use crate::abi::consts::{PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_DIM};
-use crate::hooks::{
-    join_pair_expr, sift_agg_join_is_sip_path, sift_agg_join_need_block, sift_agg_join_own_paths,
-    sift_agg_join_path_raises, sift_agg_join_scan_path, sift_agg_join_subquery_blocking, sift_agg_join_whole_input,
-    sift_agg_join_whole_input_block, sift_agg_rels_have_index, sift_store_ops_for_oid, zone_is_utc,
-};
+use crate::hooks::{sift_store_ops_for_oid, zone_is_utc};
 use crate::ile::call_raises;
 use crate::ile::call_raises_ops::{btree_pair_user_proc_impl, type_user_compared_impl};
 use crate::ile::host_spec;
@@ -24,6 +20,10 @@ use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{host_op, new_node};
 use crate::plan::host::{inspect, invoke, pg};
+use crate::plan::join::search::exports::{
+    join_is_sip_path, join_need_block, join_own_paths, join_pair_expr, join_path_raises, join_rels_have_index,
+    join_scan_path, join_subquery_blocking, join_whole_input_block, sift_agg_join_whole_input,
+};
 use crate::plan::node::datum;
 use crate::plan::pb::exports::join::sift_agg_resolve_tz;
 use crate::plan::qual::filter::sift_agg_index_qual;
@@ -242,7 +242,7 @@ pub(crate) fn semi_join(
         }
     }
     let rids = field_pointer(rl, FD_RELOPTINFO_RELIDS);
-    if unsafe { pg_try_call(|| u64::from(sift_agg_rels_have_index(rt.cast(), rids.cast()))) }? == 0 {
+    if !join_rels_have_index(rt.cast(), rids.cast())? {
         return Ok(());
     }
     let ks = pg::make_or_copy(26, ptr::null_mut())?;

@@ -118,15 +118,15 @@ static const R3ResLabels crt_res_labels[SIFT_RESOURCE_COUNT] = {
 	SIFT_RESOURCES(X)
 #undef X
 };
-#define sift_crt_dispatch_rel_is_plain ((bool (*)(Oid)) sift_vtbl_runtime_host_pg[20])
-#define sift_crt_start_worker ((SiftWorkerMain (*)(const void *)) sift_vtbl_runtime_host_pg[23])
-#define sift_crt_worker_connected ((void (*)(const char *, const char *)) sift_vtbl_runtime_host_pg[26])
-#define sift_crt_census_stmt_begin ((void (*)(void)) sift_vtbl_runtime_host_pg[18])
-#define sift_crt_census_stmt_abort ((void (*)(void)) sift_vtbl_runtime_host_pg[17])
-#define sift_crt_census_stmt_end ((void (*)(const char *)) sift_vtbl_runtime_host_pg[19])
-#define sift_crt_rescan_relation ((SiftStatus (*)(Oid, bool *, SiftErrBuf *)) sift_vtbl_runtime_host_pg[22])
-#define sift_crt_status_candidate ((SiftStatus (*)(void *, void *, bool *, SiftErrBuf *)) sift_vtbl_runtime_host_pg[24])
-#define sift_crt_reads_apply_meta ((bool (*)(SiftMetaReads *, const void *, int, SiftMetaReads *)) sift_vtbl_runtime_host_pg[21])
+#define sift_crt_dispatch_rel_is_plain ((bool (*)(Oid)) sift_vtbl_runtime_host_pg[13])
+#define sift_crt_start_worker ((SiftWorkerMain (*)(const void *)) sift_vtbl_runtime_host_pg[16])
+#define sift_crt_worker_connected ((void (*)(const char *, const char *)) sift_vtbl_runtime_host_pg[19])
+#define sift_crt_census_stmt_begin ((void (*)(void)) sift_vtbl_runtime_host_pg[11])
+#define sift_crt_census_stmt_abort ((void (*)(void)) sift_vtbl_runtime_host_pg[10])
+#define sift_crt_census_stmt_end ((void (*)(const char *)) sift_vtbl_runtime_host_pg[12])
+#define sift_crt_rescan_relation ((SiftStatus (*)(Oid, bool *, SiftErrBuf *)) sift_vtbl_runtime_host_pg[15])
+#define sift_crt_status_candidate ((SiftStatus (*)(void *, void *, bool *, SiftErrBuf *)) sift_vtbl_runtime_host_pg[17])
+#define sift_crt_reads_apply_meta ((bool (*)(SiftMetaReads *, const void *, int, SiftMetaReads *)) sift_vtbl_runtime_host_pg[14])
 #define CRT_TRY SiftStatus status; SIFT_HOST_TRY(err, status) {
 #define CRT_BEGIN(proto) extern proto; proto { CRT_TRY
 #define CRT_FINISH } SIFT_HOST_CATCH(); return status;

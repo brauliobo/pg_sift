@@ -451,8 +451,8 @@ typedef struct SiftErrCtx
 	const char *what;			/* the frozen line: "index" or "table", and the name ("schema.name", empty: not frozen), kept in the scope so that no context it outlives holds it */
 	char		name[2 * NAMEDATALEN + 2];
 } SiftErrCtx;
-#define sift_errctx_push ((void (*)(SiftErrCtx *ctx, Oid relid)) sift_vtbl_runtime_host_pg[32])
-#define sift_errctx_pop ((void (*)(SiftErrCtx *ctx)) sift_vtbl_runtime_host_pg[31])
+#define sift_errctx_push ((void (*)(SiftErrCtx *ctx, Oid relid)) sift_vtbl_runtime_host_pg[25])
+#define sift_errctx_pop ((void (*)(SiftErrCtx *ctx)) sift_vtbl_runtime_host_pg[24])
 extern void sift_errctx_push_diagnostic(SiftErrCtx *ctx, Oid relid);
 static inline void
 sift_errctx_segment(SiftErrCtx *ctx, uint64 gen)
@@ -460,9 +460,9 @@ sift_errctx_segment(SiftErrCtx *ctx, uint64 gen)
 	ctx->segment = gen;
 	ctx->segmented = true;
 }
-#define sift_errctx_freeze ((void (*)(const void *owner)) sift_vtbl_runtime_host_pg[29])
-#define sift_errctx_thaw ((void (*)(const void *owner)) sift_vtbl_runtime_host_pg[33])
-#define sift_errctx_frozen_name ((const char *(*)(Oid relid)) sift_vtbl_runtime_host_pg[30])
+#define sift_errctx_freeze ((void (*)(const void *owner)) sift_vtbl_runtime_host_pg[22])
+#define sift_errctx_thaw ((void (*)(const void *owner)) sift_vtbl_runtime_host_pg[26])
+#define sift_errctx_frozen_name ((const char *(*)(Oid relid)) sift_vtbl_runtime_host_pg[23])
 extern char *sift_errctx_name(Oid relid);
 extern void sift_lane_alter_refuse(Relation index, const char *what);
 static inline const char *

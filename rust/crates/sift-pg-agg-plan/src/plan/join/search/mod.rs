@@ -1,13 +1,14 @@
-use crate::shm::agg_join::ext::{dg, pairs, rels, ro, seed};
-pub use sift_pg_agg_abi::sys::shm_agg_join::PgExtCb;
+use crate::plan::join::search::ext::{dg, pairs, rels, ro, seed};
 pub mod exports;
 pub mod ext;
 pub(crate) mod pg;
-use core::ffi::c_int;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use crate::plan::join::pg::{p_u64, pc_u64, u64_p};
 use sift_col_api::agg_join::host::JoinHost;
 use sift_host::SiftError;
-use sift_pg_agg_plan::plan::join::pg::{p_u64, pc_u64, u64_p};
+#[inline]
+pub(crate) fn ptr_cast<T, U>(ptr: *const T) -> *mut U {
+    ptr.cast::<U>().cast_mut()
+}
 #[inline]
 pub(crate) unsafe fn list_first<T>(list: *const core::ffi::c_void) -> *mut T {
     unsafe { sift_pg_base::pg::ast::list_iter_ptr::<T>(list.cast()).next() }.unwrap_or(core::ptr::null_mut())
@@ -15,20 +16,6 @@ pub(crate) unsafe fn list_first<T>(list: *const core::ffi::c_void) -> *mut T {
 #[inline]
 pub(crate) unsafe fn list_iter<T>(list: *const core::ffi::c_void) -> sift_pg_base::pg::ast::PgListPtrIter<T> {
     unsafe { sift_pg_base::pg::ast::list_iter_ptr::<T>(list.cast()) }
-}
-pub unsafe fn invoke_ext(
-    cb: PgExtCb,
-    ctx: *mut u8,
-    (op, a, b, c): (u32, u64, u64, c_int),
-    in_u64: &[u64],
-    in_i32: &[i32],
-    io_u8: &mut [u8],
-    out: &mut [u64; 4],
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
-    let (n_u64, n_i32, n_u8) = (in_u64.len() as i32, in_i32.len() as i32, io_u8.len() as i32);
-    let (in_u64, in_i32, io_u8, out) = (in_u64.as_ptr(), in_i32.as_ptr(), io_u8.as_mut_ptr(), out.as_mut_ptr());
-    unsafe { cb(ctx.cast(), op, a, b, c, in_u64, n_u64, in_i32, n_i32, io_u8, n_u8, out, eb) }
 }
 #[derive(Copy, Clone)]
 pub(crate) enum JoinExtCtx<'a> {
@@ -87,14 +74,14 @@ impl JoinHost for PgJoinHost<'_> {
         if a == 0 || b == 0 {
             return Ok(false);
         }
-        Ok(sift_pg_agg_plan::plan::host::join::equal(p_u64(a), p_u64(b))? != 0)
+        Ok(crate::plan::host::join::equal(p_u64(a), p_u64(b))? != 0)
     }
     #[inline]
     fn node_tag(&self, node: u64) -> Result<u32, Self::Error> {
         if node == 0 {
             return Ok(0);
         }
-        Ok(sift_pg_agg_plan::plan::host::join::node_kind(p_u64(node))?[0] as u32)
+        Ok(crate::plan::host::join::node_kind(p_u64(node))?[0] as u32)
     }
     #[inline]
     fn path_rels(&self, path: u64) -> Result<sift_col_api::agg_join::host::RelSet, Self::Error> {
@@ -126,7 +113,7 @@ impl JoinHost for PgJoinHost<'_> {
         if path == 0 {
             return Ok(0);
         }
-        Ok(sift_pg_agg_plan::plan::host::join::subpath(p_u64(path), 0)?[0])
+        Ok(crate::plan::host::join::subpath(p_u64(path), 0)?[0])
     }
     #[inline]
     fn path_info(&self, path: u64) -> Result<sift_col_api::agg_join::host::PathInfo, Self::Error> {
@@ -134,7 +121,7 @@ impl JoinHost for PgJoinHost<'_> {
             return Ok(sift_col_api::agg_join::host::PathInfo::default());
         }
         let p = pc_u64::<sift_pg_sys::Path>(path);
-        let (code, sub, scan) = sift_pg_agg_plan::plan::host::join::complex::jpg_path_tag_and_sub(p.cast());
+        let (code, sub, scan) = crate::plan::host::join::complex::jpg_path_tag_and_sub(p.cast());
         // SAFETY: `p` is a live PostgreSQL `Path`.
         let (pi, par, ps, pa, pk) = unsafe {
             (
@@ -167,7 +154,7 @@ impl JoinHost for PgJoinHost<'_> {
         })
     }
     fn pg(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error> {
-        crate::shm::agg_join::pg::handle_pg(op, a, b, c)
+        crate::plan::join::search::pg::handle_pg(op, a, b, c)
     }
     fn ext(
         &self,
@@ -189,7 +176,7 @@ impl JoinHost for PgJoinHost<'_> {
             260..=269 => pairs::handle_jp_ext(op, a, b, c, in_u64, in_i32),
             280..=288 => dg::handle_dg_ext(op, a, b, c, in_u64, in_i32, io_u8),
             300..=307 => seed::handle_er_ext(op, p_u64(a), p_u64(b), c, in_u64, in_i32),
-            _ => crate::shm::agg_join::pg::handle_shared_ext(self.ctx, op, p_u64(a), p_u64(b), c, in_u64, in_i32),
+            _ => crate::plan::join::search::pg::handle_shared_ext(self.ctx, op, p_u64(a), p_u64(b), c, in_u64, in_i32),
         }
     }
 }

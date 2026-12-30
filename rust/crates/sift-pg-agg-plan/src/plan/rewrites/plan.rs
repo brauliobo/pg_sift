@@ -1,7 +1,7 @@
 #![cfg(feature = "host-pg")]
 use crate::guard;
+use crate::hooks::sift_scope_journal_managed;
 use crate::hooks::sift_store_ops_may_own;
-use crate::hooks::{sift_agg_spec_ext, sift_scope_journal_managed};
 use crate::ile::dim_keys::{sift_agg_dim_keys_filter, sift_agg_dim_keys_plan};
 use crate::ile::host_spec::sift_agg_ext_resolve;
 use crate::ile::jsonb::sift_agg_fact_numeric_paths;
@@ -24,6 +24,7 @@ use crate::plan::host::client::read;
 use crate::plan::host::rewrite::set;
 use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, rewrite as nodes};
+use crate::plan::join::search::exports::agg_spec_ext;
 use crate::plan::pb::exports::{
     sift_agg_arm_used, sift_agg_const_key_groupings, sift_agg_const_keys_as_written, sift_agg_const_keys_output,
 };
@@ -188,7 +189,7 @@ pub fn compile_head_impl(
         } else {
             crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(h_in, !ap.no_rewrite)?
         };
-        let ext = invoke::ptr_ptr(sift_agg_spec_ext as *mut sift_abi::PgNode, p.cast())?;
+        let ext = agg_spec_ext(p.cast())?;
         let jmem = ap.spec.jmembers;
         ap.spec = zero_spec();
         ap.spec.relid = ap.relid;

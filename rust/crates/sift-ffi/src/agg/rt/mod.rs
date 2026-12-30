@@ -11,8 +11,6 @@ static HOST: AggPlanHost = AggPlanHost {
     sys_maint: crate::agg::rt::sys::maint::SYS_MAINT,
     sys_root: crate::agg::rt::sys::root::SYS_ROOT,
     sys_shm: crate::agg::rt::sys::shm::SYS_SHM,
-    sys_shm_agg: crate::agg::rt::sys::shm_agg::SYS_SHM_AGG,
-    sys_shm_agg_exports: crate::agg::rt::sys::shm_agg_exports::SYS_SHM_AGG_EXPORTS,
 };
 pub(crate) fn install() {
     register(&HOST);

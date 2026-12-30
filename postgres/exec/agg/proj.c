@@ -96,7 +96,7 @@ extern void sift_rs_projsort_explain(CustomScanState *, List *, ExplainState *);
 #define sift_agg_proj_am_explain ((void (*)(Relation, ExplainState *, int)) sift_vtbl_f2_agg_host[11])
 extern bool sift_agg_vet_fetch_tid(IndexFetchTableData *, Snapshot, TupleTableSlot *, uint64);
 extern void sift_agg_source_enter(Relation, bool, Snapshot);
-#define sift_query_touches_sift ((bool (*)(PlannerInfo *)) sift_vtbl_runtime_host_pg[94])
+#define sift_query_touches_sift ((bool (*)(PlannerInfo *)) sift_vtbl_agg_plan_host_pg[441])
 #define F2C_PROJ_MAX_COLS 32
 #define F2C_PTR_TRAMP(ty, rel, call) do { ty _r = NULL; SIFT_RS_CALL((rel), (call)); return _r; } while (0)
 static set_rel_pathlist_hook_type prev_pathlist_hook;

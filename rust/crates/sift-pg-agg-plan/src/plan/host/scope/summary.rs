@@ -1,4 +1,4 @@
-use crate::hooks::{sift_agg_join_has_custom_path, sift_store_ops_require};
+use crate::hooks::sift_store_ops_require;
 use crate::hooks::{sift_scope_fact_oid, sift_scope_pairs_multiset};
 use crate::ile::host_spec;
 use crate::ile::util::sift_agg_force_price;
@@ -167,9 +167,6 @@ pub fn vn_rewrite_tlist_opts(target: *mut sift_abi::PgNode) -> Result<*mut sift_
 }
 pub fn vn_rewrite_aggs_opts(target: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe { pg_try_call(|| (sift_vn_rewrite_aggs_opts(target.cast(), true)).cast::<sift_abi::PgNode>()) }
-}
-pub fn join_has_custom_path(target: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    unsafe { pg_try_call(|| u64::from(sift_agg_join_has_custom_path(target.cast()))) }
 }
 pub fn scope_out_float_sum_has_nan(
     target: *mut sift_abi::PgNode,

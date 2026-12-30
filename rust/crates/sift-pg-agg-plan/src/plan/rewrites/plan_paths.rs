@@ -3,7 +3,7 @@ use super::path_build::{make_path_impl, postgres_path_for, price_distinct_sorts_
 use crate::hooks::{sift_agg_forced, sift_agg_two_dim_deferred};
 use crate::hooks::{
     sift_agg_gen_fits, sift_agg_join_parallel_safe, sift_agg_par_add_path, sift_agg_price_preagg,
-    sift_agg_rels_have_index, sift_agg_spec_path_avgs, sift_agg_threads_price,
+    sift_agg_spec_path_avgs, sift_agg_threads_price,
 };
 use crate::hooks::{sift_agg_open_scan_ok, sift_agg_spec_batch_fits};
 use crate::hooks::{sift_store_ops_at, sift_store_ops_count};
@@ -24,6 +24,7 @@ use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::ir::extract_grain::distinct_paths_impl;
 use crate::plan::join::push::join_push_paths_impl;
+use crate::plan::join::search::exports::join_rels_have_index;
 use crate::plan::node::misc::sift_agg_numeric_paths;
 use crate::plan::pb::exports::card::{sift_agg_aggs_row_cost, sift_agg_reported_groups, sift_agg_source_group_path};
 use crate::plan::pb::exports::{
@@ -522,7 +523,7 @@ fn relids_have_index_fast(root: *mut sift_abi::PgNode, relids: *mut sift_abi::Pg
         if let Some(hit) = cached {
             return Ok(hit);
         }
-        let res = invoke::bool_ptr_ptr(sift_agg_rels_have_index as *mut sift_abi::PgNode, root, relids)? != 0;
+        let res = join_rels_have_index(root, relids)?;
         MASK_CACHE.with(|c| {
             let mut arr = c.borrow_mut();
             let e = &mut arr[slot];
@@ -538,7 +539,7 @@ fn relids_have_index_fast(root: *mut sift_abi::PgNode, relids: *mut sift_abi::Pg
         });
         return Ok(res);
     }
-    Ok(invoke::bool_ptr_ptr(sift_agg_rels_have_index as *mut sift_abi::PgNode, root, relids)? != 0)
+    join_rels_have_index(root, relids)
 }
 
 pub fn upper_paths_impl(

@@ -78,17 +78,10 @@ pub static sift_vtbl_runtime_host: sift_pg_base::FnTable<38> = sift_pg_base::FnT
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_runtime_host_pg: sift_pg_base::FnTable<127> = sift_pg_base::FnTable([
+pub static sift_vtbl_runtime_host_pg: sift_pg_base::FnTable<119> = sift_pg_base::FnTable([
     crate::maint::core_ops_req::backoff_ms as *const (),
     crate::maint::core_ops_req::in_backoff as *const (),
-    crate::shm::agg_join::exports::sift_agg_dim_rel_ok as *const (),
-    crate::shm::agg_join::exports::sift_agg_ec_equates as *const (),
     crate::root::zoneoff::zone_open as *const (),
-    crate::shm::agg_join::exports::sift_agg_join_key_op as *const (),
-    crate::shm::agg_join::exports::sift_agg_join_path_info as *const (),
-    crate::shm::agg_join::exports::sift_agg_join_test_try_fact_calls as *const (),
-    crate::shm::agg_join::exports::sift_agg_join_whole_input as *const (),
-    crate::shm::agg_join::exports::sift_agg_key_types_agree as *const (),
     crate::crt::host::sql::sift_api_percent as *const (),
     crate::crt::cachebudget_ops::sift_cache_delete_context as *const (),
     crate::root::cache::lru::sift_cache_lru_context as *const (),
@@ -173,7 +166,6 @@ pub static sift_vtbl_runtime_host_pg: sift_pg_base::FnTable<127> = sift_pg_base:
     crate::crt::host::worker_par::sift_par_wait as *const (),
     crate::root::cache::slot::sift_pin_cache_evict_one as *const (),
     crate::root::cache::slot::sift_pin_cache_oldest as *const (),
-    crate::shm::agg_join::exports::sift_query_touches_sift as *const (),
     crate::crt::catalog_callbacks::sift_rs_amoptions as *const (),
     crate::maint::vacuum::sift_rs_maint_bulkdelete_cb as *const (),
     crate::maint::step_drain_ops::sift_rs_maint_drain_exit_cb as *const (),

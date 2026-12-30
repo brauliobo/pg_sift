@@ -2,10 +2,7 @@
 pub use super::topn_cost::rows_add_impl;
 use super::topn_cost::{heap_fetch_cost, offset_rows, rows_path, rows_scan_target};
 use crate::hooks::sift_agg_proj_sort_offered;
-use crate::hooks::{
-    sift_agg_join_cut_rels, sift_agg_spec_ext, sift_agg_topn_bound, sift_agg_topn_explain, sift_is_score_expr,
-    sift_store_order_ops,
-};
+use crate::hooks::{sift_agg_topn_bound, sift_agg_topn_explain, sift_is_score_expr, sift_store_order_ops};
 use crate::ile::jsonb::strip_safe_json_casts;
 use crate::ile::keys_src::{sift_agg_source_scan_price, sift_agg_table_qual_cost};
 use crate::ile::safety::agg_planned_qual_may_raise;
@@ -32,7 +29,9 @@ use crate::plan::host::fields::{FD_SIFTORDEROPS_LEAD_ATT, FD_SIFTORDEROPS_WALK_R
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, rewrite as nodes};
+use crate::plan::join::pg::{p_u64, u64_pm};
 use crate::plan::join::plan::lookup::sift_agg_join_rows_paths;
+use crate::plan::join::search::exports::{agg_spec_ext, join_cut_rels};
 use crate::plan::order::jsonb::sift_agg_json_cast_order_ok;
 use crate::plan::pb::cost_scan::sift_agg_scan_cost;
 use crate::plan::pb::exports::card::{sift_agg_clause_prune, sift_agg_scan_price, sift_agg_spec_ncols_read};
@@ -238,7 +237,7 @@ fn rows_quiet(p: *mut CAggPlan) -> Result<bool, SiftError> {
 pub fn rows_compile_impl(p: *mut CAggPlan, k: u32) -> Result<bool, SiftError> {
     let ap = unsafe { &mut *p };
     let parse = crate::pg::node_ptr(nodes::planner(ap.root.cast())[0]);
-    let ext = invoke::ptr_ptr(sift_agg_spec_ext as *mut sift_abi::PgNode, p.cast())?;
+    let ext = agg_spec_ext(p.cast())?;
     let jmem = ap.spec.jmembers;
     ap.spec = zero_spec();
     ap.spec.relid = ap.relid;
@@ -497,7 +496,7 @@ pub fn add_rows_paths_impl(
     if bms_membership(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(p1[1])) == 2 {
         let join = if b(3) { catalog::join_rel(root, crate::pg::node_ptr(p1[2]))? } else { input_rel };
         if !join.is_null() && ((nodes::relation(join.cast())[0] >> 16) & 0xFF) as u32 == RELOPT_JOINREL {
-            let cut = invoke::ptr_ptr_ptr(sift_agg_join_cut_rels as *mut sift_abi::PgNode, root, output_rel)?;
+            let cut = p_u64(join_cut_rels(u64_pm(root), u64_pm(output_rel))?);
             set::rel_target(output_rel, nodes::upper_target(root, snapshot::planner_constants().ordered));
             add_star_join_rows_paths(root, join, output_rel, k, cut)?;
         }
@@ -648,7 +647,7 @@ pub unsafe extern "C" fn sift_agg_rows_store_path(
                 }
                 let tmp = crate::plan::host::pg::make_or_copy(26, relu.cast())?;
                 set::paths(tmp, ptr::null_mut(), 1);
-                let cut = invoke::ptr_ptr_ptr(sift_agg_join_cut_rels as *mut sift_abi::PgNode, ru.cast(), relu.cast())?;
+                let cut = p_u64(join_cut_rels(u64_pm(ru), u64_pm(relu))?);
                 add_star_join_rows_paths(ru.cast(), relu.cast(), tmp, SIFT_AGG_ROWS_ALL, cut)?;
                 let mut best = ptr::null_mut::<sift_abi::PgNode>();
                 for p in list_ptrs(read::relopt_pathlist(tmp).cast()) {

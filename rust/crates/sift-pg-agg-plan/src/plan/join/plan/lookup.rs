@@ -1,9 +1,4 @@
 use super::*;
-use crate::hooks::{
-    date_ts_pair, join_add_result, join_charge_and_lift, join_collect_lateral, join_cut_rels, join_dim_rel_ok,
-    join_dim_rel_passes, join_fact_needs_elem, join_key_prune_one, join_placeholder_in_quals, join_prep_test_dim,
-    join_raise_order_ok, join_rows_quiet, join_seed_dims, join_seed_resid, note_try_fact,
-};
 use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::host::{client, fields, join as join_host};
@@ -13,6 +8,11 @@ use crate::plan::join::pg::{
     pg_node_tag, pg_plain_var, pg_pull_varnos, pg_var_info,
 };
 use crate::plan::join::push::push_small_side;
+use crate::plan::join::search::exports::{
+    JoinAddResultArgs, date_ts_pair, join_add_result, join_charge_and_lift, join_collect_lateral, join_cut_rels,
+    join_dim_rel_ok, join_dim_rel_passes, join_fact_needs_elem, join_key_prune_one, join_placeholder_in_quals,
+    join_prep_test_dim, join_raise_order_ok, join_rows_quiet, join_seed_dims, join_seed_resid, note_try_fact,
+};
 use crate::plan::join::shape::{
     join_chain_dims, join_demotes_lateral_fact, join_dim_lookup_cost, join_elem_keys_late, join_elem_nest_ok,
     join_guessed_keys, join_lookup_cost, join_make_dims, join_one_dim, join_outer_covered_ok, join_rows_shape_ok,
@@ -329,7 +329,16 @@ impl FactPaths for JoinStmt {
                 dead_start.to_bits(),
                 dead_tot.to_bits(),
             )?;
-            join_add_result(u64_p(p), js.topk, u64_p(js.extra), u64_p(js.group_exprs), children, xs, xt, in_rows)
+            join_add_result(JoinAddResultArgs {
+                p: u64_p(p),
+                topk: js.topk,
+                extra: u64_p(js.extra),
+                group_exprs: u64_p(js.group_exprs),
+                children,
+                startup: xs,
+                total: xt,
+                input_rows: in_rows,
+            })
         }
     }
 }

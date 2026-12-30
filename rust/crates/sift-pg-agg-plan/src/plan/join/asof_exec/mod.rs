@@ -1,7 +1,6 @@
 use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 pub mod exec;
-use crate::hooks::{child_resno, target_has};
 use crate::plan::consts::OID_INT8;
 use crate::plan::host::join as join_host;
 use crate::plan::ir::shape_refuse::{SiftAsofShape, SiftAsofSpec, sift_shape_asof};
@@ -11,6 +10,7 @@ use crate::plan::join::pg::{
     list_first, list_len, list_make_ints, list_make_ptrs, list_nth, list_nth_int, pg_call, pg_cost_gucs, pg_expr_type,
     pg_node_tag, pg_var_info,
 };
+use crate::plan::join::search::exports::{child_resno, target_has};
 use core::ffi::{c_int, c_void};
 use core::{mem, ptr};
 use sift_host::SiftError;

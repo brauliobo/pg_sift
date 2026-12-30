@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<434> = sift_pg_base::FnTable([
+pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<442> = sift_pg_base::FnTable([
     crate::plan::pb::exports::agg_explain_begin as *const (),
     crate::plan::pb::exports::agg_explain_planned as *const (),
     crate::plan::pb::exports::agg_explain_take as *const (),
@@ -435,4 +435,12 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<434> = sift_pg_base
     crate::plan::s1::exports::sift_vn_rewrite_aggs_opts as *const (),
     crate::plan::expr::vector_runtime::vx_ext_cast_to_datum as *const (),
     crate::plan::expr::vector_runtime::vx_ext_cmp_numeric as *const (),
+    sift_pg_agg_plan::plan::join::search::exports::sift_agg_dim_rel_ok as *const (),
+    sift_pg_agg_plan::plan::join::search::exports::sift_agg_ec_equates as *const (),
+    sift_pg_agg_plan::plan::join::search::exports::sift_agg_join_key_op as *const (),
+    sift_pg_agg_plan::plan::join::search::exports::sift_agg_join_path_info as *const (),
+    sift_pg_agg_plan::plan::join::search::exports::sift_agg_join_test_try_fact_calls as *const (),
+    sift_pg_agg_plan::plan::join::search::exports::sift_agg_join_whole_input as *const (),
+    sift_pg_agg_plan::plan::join::search::exports::sift_agg_key_types_agree as *const (),
+    sift_pg_agg_plan::plan::join::search::exports::sift_query_touches_sift as *const (),
 ]);

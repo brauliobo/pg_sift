@@ -18,7 +18,6 @@ use crate::plan::tail::plan::{rows_dim_wide_ref_slot_rs, rows_upsert_col_key_rs,
 use sift_pg_agg_abi::agg::CSiftAggRowOut;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 
-use crate::hooks::{join_in_target, sift_agg_placeholder_is_expr};
 use crate::ile::safety_pred::agg_node_null_on_null;
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_AGGREGATE, AGG_REFUSE_TOPN_SHAPE, CAggPlan, FIRST_LOW_INVALID_HEAP_ATTNO, RELKIND_RELATION,
@@ -37,6 +36,7 @@ use crate::plan::consts::SAGG_OUT_KEY;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::set;
+use crate::plan::join::search::exports::{join_in_target, placeholder_is_expr};
 use crate::plan::node::explain::sift_agg_deparse_planning;
 use crate::plan::pb::exports::card::sift_agg_score_col;
 use crate::plan::pb::exports::sift_agg_arm_refused_by;
@@ -358,7 +358,7 @@ fn ph_ext(p: *mut CAggPlan, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64]) -> R
     let (ap, bp) = (crate::pg::node_ptr(a), crate::pg::node_ptr(b));
     match d {
         1 => out[0] = (catalog::outer_nulling(ap, bp)?) as usize as u64,
-        2 => out[0] = invoke::bool_ptr_ptr(sift_agg_placeholder_is_expr as *mut sift_abi::PgNode, ap, bp)?,
+        2 => out[0] = u64::from(placeholder_is_expr(ap, bp)?),
         3 => out[0] = crate::plan::host::client::fd_get(ap, fields::FD_PLANNERINFO_JOIN_INFO_LIST),
         4 => {
             let rte = catalog::planner_rte(b, ap)?;

@@ -2,7 +2,7 @@
 sift-ffi	3	16
 sift-mariadb	0	3
 sift-pg-agg-exec	120	249
-sift-pg-agg-plan	1131	305
+sift-pg-agg-plan	1145	306
 sift-pg-agg-plan-cold	1	2
 sift-pg-base	2	3
 sift-pg-bm25	220	155
@@ -14,5 +14,5 @@ sift-pg-f2-scope	43	32
 sift-pg-f2-scope-maint	154	238
 sift-pg-f2-storage	873	257
 sift-pg-f2-storage-maint	115	32
-sift-pg-runtime	138	132
+sift-pg-runtime	123	120
 sift-pg-table	205	196

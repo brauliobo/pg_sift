@@ -1,7 +1,6 @@
 use sift_pg_base::pg::ast::list_iter_ptr;
 mod remap;
 use crate::abi::consts::MAX_ALLOC_SIZE;
-use crate::hooks::child_resno;
 use crate::hooks::{sift_dkey_free, sift_dkey_init, sift_dkey_reset};
 use crate::plan::bridge::shells::CSiftGraceJoin;
 use crate::plan::host::join as join_host;
@@ -16,6 +15,7 @@ use crate::plan::join::pg::{
     list_make_ptrs, list_nth, list_nth_int, mcxt_delete, mcxt_reset, pg_cfi, pg_copy_object, pg_expr_type, pg_node_tag,
     pg_own_box, pump_pipe_batch, u64_p,
 };
+use crate::plan::join::search::exports::child_resno;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 pub use remap::{JoinRemap, cb_mutate_remap_join_vars};

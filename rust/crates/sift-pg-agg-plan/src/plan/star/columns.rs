@@ -1,5 +1,5 @@
 use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
-use crate::hooks::{join_in_target, join_pair_expr, pg_fields};
+use crate::hooks::pg_fields;
 use crate::ile::safety_pred::{self, initplan_ok_impl, subplan_ok_impl};
 use crate::plan::abi::rewrite::{CAggPlan, CSiftAggCompileSnap, zero_col};
 use crate::plan::consts::{
@@ -11,6 +11,7 @@ use crate::plan::expr::compile::pgexpr_plan_ok;
 use crate::plan::host::client::{bitmap, fd_ptr, fd_set_ptr, list_ptrs, list_replace, read};
 use crate::plan::host::fields::{FD_ALTERNATIVESUBPLAN_SUBPLANS, FD_VAR_VARNULLINGRELS};
 use crate::plan::host::{inlines, pg};
+use crate::plan::join::search::exports::{join_in_target, join_pair_expr};
 use crate::plan::node::datum::{type_generic, type_native};
 use crate::plan::pb::backend::jstar_fuse::series_column;
 use crate::plan::pb::core::{freg_count, freg_truncate};

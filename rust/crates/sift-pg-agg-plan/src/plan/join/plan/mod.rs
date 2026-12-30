@@ -1,10 +1,6 @@
 use sift_pg_base::pg::ast::list_iter_oid;
 #[cfg(feature = "host-pg")]
 pub mod lookup;
-use crate::hooks::{
-    date_ts_pair, join_dim_rel_ok, join_dim_rel_readable, join_ec_equates, join_for_clauses, join_key_op,
-    join_key_types_agree, join_make_periods_rs, join_place_bound, join_place_period, join_std_ec_ops,
-};
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinDim, CSiftAggJoinShape, SIFT_STAR_MAX_KEYS};
 pub use crate::plan::consts::SAGG_J_SEMI_EQUI;
 use crate::plan::consts::{F_JSONB_EQ, OID_BOOL};
@@ -15,6 +11,10 @@ use crate::plan::join::pg::{
     bms_is_member, bms_is_subset, bms_mask_u64x4, bms_members, bms_num_members, bms_singleton, list_append,
     list_concat_unique_ptr, p_u64, pg_equal, pg_expr_type, pg_expr_type_mod_coll, pg_node_tag, pg_plain_var,
     pg_pull_var_clause, pg_pull_varnos, pg_var_info,
+};
+use crate::plan::join::search::exports::{
+    date_ts_pair, join_dim_rel_ok, join_dim_rel_readable, join_ec_equates, join_for_clauses, join_key_op,
+    join_key_types_agree, join_make_periods_rs, join_place_bound, join_place_period, join_std_ec_ops,
 };
 use core::cell::Cell;
 use core::ffi::c_void;

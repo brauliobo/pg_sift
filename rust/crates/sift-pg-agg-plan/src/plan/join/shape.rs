@@ -1,4 +1,3 @@
-use crate::hooks::{join_dim_rel_ok, join_dim_rel_readable};
 use crate::plan::abi::join::{
     CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinDim, CSiftAggJoinShape, SIFT_STAR_MAX_DIMS,
 };
@@ -10,6 +9,7 @@ use crate::plan::join::pg::{
     pg_call_ret, pg_copy_object, pg_cost_gucs, pg_equal, pg_node_tag, pg_plain_var, pg_pull_varnos, pg_var_info,
 };
 use crate::plan::join::push;
+use crate::plan::join::search::exports::{join_dim_rel_ok, join_dim_rel_readable};
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;

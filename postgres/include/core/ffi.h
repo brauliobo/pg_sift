@@ -3,7 +3,6 @@
 extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
 extern void (*const sift_vtbl_bm25_host_pg[])(void);
 extern void (*const sift_vtbl_core_host_pg[])(void);
-extern void (*const sift_vtbl_f2_storage_host_pg[])(void);
 extern void (*const sift_vtbl_runtime_crt[])(void);
 extern void (*const sift_vtbl_runtime_crt_host[])(void);
 extern void (*const sift_vtbl_runtime_host_pg[])(void);
@@ -154,7 +153,7 @@ enum
 };
 extern ErrorData *sift_run_in_subxact(SiftSubxactFn fn, void *arg, MemoryContext run_cx, MemoryContext err_cx, int flags);
 extern void sift_subxact_warn_free(ErrorData *e, const char *fmt, ...) pg_attribute_printf(2, 3);
-#define sift_subxact_must_rethrow ((bool (*)(const ErrorData *e)) sift_vtbl_runtime_host_pg[120])
+#define sift_subxact_must_rethrow ((bool (*)(const ErrorData *e)) sift_vtbl_runtime_host_pg[112])
 extern void sift_subxact_rethrow(ErrorData *e) __attribute__((noreturn));
 typedef enum SiftWait
 {
@@ -167,7 +166,7 @@ typedef enum SiftWait
 	SIFT_WAIT_TAIL_LOCK,		/* SiftTailShrinkLock: the cut of the free end of a file waits between two tries for the lock of its relation */
 	SIFT_WAIT_COUNT
 } SiftWait;
-#define sift_wait_event ((uint32 (*)(SiftWait w)) sift_vtbl_runtime_host_pg[121])
+#define sift_wait_event ((uint32 (*)(SiftWait w)) sift_vtbl_runtime_host_pg[113])
 extern void sift_wait(SiftWait w, long ms);
 #define SIFT_RETRY_TRIES sift_limit(retry_tries, 64)
 static __attribute__((cold, noreturn)) inline void
@@ -212,7 +211,7 @@ typedef struct SiftSortRunSet
 	uint32		nruns;
 	uint32		capruns;
 } SiftSortRunSet;
-#define sift_srun_reset ((void (*)(SiftSortRunSet *s)) sift_vtbl_runtime_host_pg[117])
+#define sift_srun_reset ((void (*)(SiftSortRunSet *s)) sift_vtbl_runtime_host_pg[109])
 extern PGDLLIMPORT bool sift_standby_conflicts;
 extern bool sift_wal_snapshot_conflict(Relation index, BlockNumber blk, FullTransactionId horizon);
 static inline void
@@ -257,7 +256,7 @@ typedef struct ZoneOff
 	int64		hi;
 	int64		reach;			/* the pieces are PostgreSQL's boundaries up to here; after it the zone has no more boundaries in its table but a rule that goes on changing the offset */
 } ZoneOff;
-#define zone_open ((ZoneOff * (*)(MemoryContext cxt, const pg_tz *tz)) sift_vtbl_runtime_host_pg[4])
+#define zone_open ((ZoneOff * (*)(MemoryContext cxt, const pg_tz *tz)) sift_vtbl_runtime_host_pg[2])
 extern void zone_cover(ZoneOff *z, int64 lo, int64 hi);
 extern bool zone_is_utc(const pg_tz *tz);
 static inline bool
@@ -306,8 +305,8 @@ typedef struct SiftPinCache
 	SiftPinLru	lru;
 } SiftPinCache;
 #define SIFT_PIN_CACHE(arr, release) {(arr), sizeof((arr)[0]), lengthof(arr), (release)}
-#define sift_pin_cache_oldest ((uint64 (*)(void *ctx)) sift_vtbl_runtime_host_pg[93])
-#define sift_pin_cache_evict_one ((bool (*)(void *ctx)) sift_vtbl_runtime_host_pg[92])
+#define sift_pin_cache_oldest ((uint64 (*)(void *ctx)) sift_vtbl_runtime_host_pg[86])
+#define sift_pin_cache_evict_one ((bool (*)(void *ctx)) sift_vtbl_runtime_host_pg[85])
 #define SIFT_CRASH_POINT_LIST(X) \
 	X(f2_col_delta_post_append_pre_commit) \
 	X(f2_col_delta_fold_pre_p2) \
@@ -465,7 +464,7 @@ extern SiftPlanWork *sift_plan_work;
 extern void sift_xact_touch(void);
 extern void sift_syscache_register(int cacheid, SyscacheCallbackFunction fn, Datum arg);
 extern int sift_xact_callback(XactCallback fn, void *arg);
-#define sift_xact_keep_for_statement ((void (*)(XactCallback fn)) sift_vtbl_runtime_host_pg[122])
+#define sift_xact_keep_for_statement ((void (*)(XactCallback fn)) sift_vtbl_runtime_host_pg[114])
 extern void sift_subxact_callback(SubXactCallback fn, void *arg);
 static inline bool
 sift_xact_is_end(XactEvent event)
@@ -489,8 +488,8 @@ extern void sift_extension_lock(Relation rel);
 extern void sift_extension_unlock(Relation rel);
 extern void sift_extension_release(Relation rel);
 extern bool sift_extension_any_held(void);
-#define sift_extend_zeroed_to ((Buffer (*)(Relation rel, BlockNumber nblocks)) sift_vtbl_runtime_host_pg[34])
-#define sift_extend_zeroed_to_bas ((Buffer (*)(Relation rel, BlockNumber nblocks, BufferAccessStrategy bas)) sift_vtbl_runtime_host_pg[35])
+#define sift_extend_zeroed_to ((Buffer (*)(Relation rel, BlockNumber nblocks)) sift_vtbl_runtime_host_pg[27])
+#define sift_extend_zeroed_to_bas ((Buffer (*)(Relation rel, BlockNumber nblocks, BufferAccessStrategy bas)) sift_vtbl_runtime_host_pg[28])
 extern BlockNumber sift_extend_zeroed_locked_to(Relation rel, BlockNumber eof, BlockNumber nblocks);
 typedef struct SiftTestBoolGuc
 {
@@ -556,7 +555,7 @@ extern SiftMetaPeek sift_meta_peek_format(Relation rel);
 #define sift_meta_is_f2 ((bool (*)(Relation rel)) sift_vtbl_runtime_crt_host[4])
 #define sift_meta_resolve_major ((uint16 (*)(Relation rel)) sift_vtbl_runtime_crt_host[6])
 extern uint16 sift_meta_resolve_minor(Relation rel);
-#define sift_meta_memo_inval ((void (*)(Relation rel)) sift_vtbl_runtime_host_pg[79])
+#define sift_meta_memo_inval ((void (*)(Relation rel)) sift_vtbl_runtime_host_pg[72])
 extern bool sift_new_format_journal;
 extern uint16 sift_new_relation_format_minor(void);
 extern void sift_tbl_push_new_format(uint16 major);

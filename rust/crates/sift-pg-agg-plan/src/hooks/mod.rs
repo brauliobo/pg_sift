@@ -75,8 +75,6 @@ pub use crate::hooks::sys::maint::*;
 pub use crate::hooks::sys::root::*;
 pub use crate::hooks::sys::runtime::*;
 pub use crate::hooks::sys::shm::*;
-pub use crate::hooks::sys::shm_agg::*;
-pub use crate::hooks::sys::shm_agg_exports::*;
 pub use acc::*;
 pub use acc_group::*;
 pub use acc_unnest::*;
@@ -108,7 +106,5 @@ pub struct AggPlanHost {
     pub sys_maint: SysMaintHooks,
     pub sys_root: SysRootHooks,
     pub sys_shm: SysShmHooks,
-    pub sys_shm_agg: SysShmAggHooks,
-    pub sys_shm_agg_exports: SysShmAggExportsHooks,
 }
 pub(crate) mod pg_fields;

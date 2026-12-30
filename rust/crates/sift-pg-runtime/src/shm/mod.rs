@@ -1,6 +1,4 @@
 #[cfg(feature = "host-pg")]
-pub mod agg_join;
-#[cfg(feature = "host-pg")]
 pub use sift_pg_core::sys::shm::col_track;
 #[cfg(feature = "host-pg")]
 pub mod combiner;

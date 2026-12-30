@@ -1,8 +1,7 @@
 use sift_pg_base::pg::ast::list_iter_ptr;
 #[cfg(feature = "host-pg")]
 pub mod exec;
-use crate::hooks::{batch_path_rows, child_resno, target_has};
-use crate::hooks::{join_rels_have_index, sift_distinct_type_ok};
+use crate::hooks::sift_distinct_type_ok;
 use crate::plan::consts::OUTER_VAR;
 use crate::plan::host::join as join_host;
 use crate::plan::join::batch_pipe::SIFT_PIPE_MAX_COLS;
@@ -12,6 +11,8 @@ use crate::plan::join::pg::{
     list_nth, list_nth_int, pg_call, pg_call_ret, pg_copy_object, pg_cost_gucs, pg_equal, pg_expr_type_mod_coll,
     pg_node_tag, pg_var_info,
 };
+use crate::plan::join::search::exports::join_rels_have_index;
+use crate::plan::join::search::exports::{batch_path_rows, child_resno, target_has};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::agg::SAGG_COUNT_STAR;
@@ -136,7 +137,7 @@ pub fn path_has_sift(
                     return cte_touches_sift(root, rte);
                 }
                 if allow_base_rel && rk == 0 {
-                    return join_rels_have_index(root.cast(), crate::pg::node_ptr(bms_singleton(rti)?));
+                    return join_rels_have_index(root.cast(), crate::pg::u64_ptr(bms_singleton(rti)?));
                 }
             }
         }

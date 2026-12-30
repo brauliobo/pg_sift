@@ -1,8 +1,5 @@
 use crate::abi::consts::{BMS_MULTIPLE, JOIN_FULL};
-use crate::hooks::{
-    self, join_dim_dense_bytes, join_dim_guards, join_ec_equates, join_first_quals, join_for_clauses, join_in_target,
-    join_key_type_ok, join_key_types_agree, join_std_ec_ops, pg_fields, sift_store_ops_for_oid,
-};
+use crate::hooks::{pg_fields, sift_store_ops_for_oid};
 use crate::ile::unique_key::rel_unique_on_impl;
 use crate::ile::{dim_keys::sift_agg_dim_path, host_spec, jsonb::strip_safe_json_casts, safety_pred};
 use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape};
@@ -15,6 +12,10 @@ use crate::plan::host::fields::*;
 use crate::plan::host::{inspect, pg, snapshot};
 use crate::plan::join::lookup_found::sift_agg_found_planned;
 use crate::plan::join::pg::{CSiftAggGuardDim, u64_p};
+use crate::plan::join::search::exports::{
+    join_dim_dense_bytes, join_dim_guards, join_ec_equates, join_first_quals_node, join_for_clauses, join_in_target,
+    join_key_type_ok, join_key_types_agree, join_std_ec_ops,
+};
 use crate::plan::pb::cost_share::export_lookups_guess;
 use crate::plan::pb::join_star::join_dim_quals_raise_rs;
 use crate::plan::pb::read_plan::export_dim_cost;
@@ -270,7 +271,12 @@ impl StarStmt<'_> {
             found[d] =
                 !p.is_table && sift_agg_found_planned(p.root, p.ops, p.relid, p.spec.ext, d as i32, child.cast())?;
             if let Some(k) = dim.single_inner_key() {
-                hooks::join_key_prune_one(u64_p(ptr::from_mut(p)), u64_p(k.fact), u64_p(dim.rel), u64_p(k.dim))?;
+                crate::plan::join::search::exports::join_key_prune_one(
+                    u64_p(ptr::from_mut(p)),
+                    u64_p(k.fact),
+                    u64_p(dim.rel),
+                    u64_p(k.dim),
+                )?;
             }
             cost[d] = if found[d] { 0.0 } else { export_dim_cost(p.root.cast(), child, p.rel)? };
             rows[d] = f64::from_bits(read::path_rows(child));
@@ -319,7 +325,7 @@ impl FactPaths for StarStmt<'_> {
             return Ok(false);
         }
         let first_quals = if self.empty_reads == EMPTY_READS_FIRST {
-            join_first_quals(p.root.cast(), p.rel.cast())?
+            join_first_quals_node(p.root.cast(), p.rel.cast())?
         } else {
             ptr::null_mut()
         };
@@ -337,16 +343,16 @@ impl FactPaths for StarStmt<'_> {
         let mut children = ptr::null_mut();
         let (startup, total) = self.costs(p, &mut children)?;
         let (extra, exprs) = self.query.output.groups();
-        hooks::join_add_result(
-            u64_p(ptr::from_mut(p)),
-            self.query.output.topk(),
-            u64_p(extra),
-            u64_p(exprs),
-            u64_p(children),
+        crate::plan::join::search::exports::join_add_result(crate::plan::join::search::exports::JoinAddResultArgs {
+            p: u64_p(ptr::from_mut(p)),
+            topk: self.query.output.topk(),
+            extra: u64_p(extra),
+            group_exprs: u64_p(exprs),
+            children: u64_p(children),
             startup,
             total,
-            self.input_rows,
-        )
+            input_rows: self.input_rows,
+        })
     }
 }
 
@@ -393,7 +399,8 @@ impl Fact<'_> {
             if rel == self.rel {
                 continue;
             }
-            let (readable, limited) = hooks::join_dim_rel_readable_lim(self.query.root, rel)?;
+            let (readable, limited) =
+                crate::plan::join::search::exports::join_dim_rel_readable_lim(self.query.root, rel)?;
             if !readable {
                 return Ok(None);
             }
@@ -463,7 +470,7 @@ impl Fact<'_> {
 
     fn clause_key(&self, dims: &mut [Dim], ri: Node) -> Result<bool, SiftError> {
         let clone = fd_get(ri, FD_RESTRICTINFO_IS_CLONE) != 0;
-        let op = if clone { ptr::null_mut() } else { hooks::join_clause_op(ri)? };
+        let op = if clone { ptr::null_mut() } else { crate::plan::join::search::exports::join_clause_op(ri)? };
         let args = if op.is_null() { ptr::null_mut() } else { fd_ptr(op, FD_OPEXPR_ARGS) };
         let side = |i| plain_var_impl(pg_fields::nth(args.cast(), i));
         let (a, b) = if op.is_null() { (ptr::null_mut(), ptr::null_mut()) } else { (side(0), side(1)) };
@@ -518,7 +525,7 @@ impl Fact<'_> {
             *slot = dim.join_dim();
         }
         let q = self.query;
-        let (reads, none, cut_equi_only) = hooks::join_fact_empty_reads(
+        let (reads, none, cut_equi_only) = crate::plan::join::search::exports::join_fact_empty_reads(
             u64_p(q.root),
             u64_p(q.output_rel),
             u64_p(q.cut),
@@ -604,7 +611,14 @@ impl Fact<'_> {
             dims.len() as i32,
             input_rows,
         )?;
-        hooks::join_charge_and_lift(u64_p(self.rel), u64_p(q.output_rel), guess, 0.0, input_rows, q.output.charge())
+        crate::plan::join::search::exports::join_charge_and_lift(
+            u64_p(self.rel),
+            u64_p(q.output_rel),
+            guess,
+            0.0,
+            input_rows,
+            q.output.charge(),
+        )
     }
 
     fn dominated(&self, dims: &[Dim]) -> Result<bool, SiftError> {

@@ -18,27 +18,17 @@ pub(crate) fn blocking_path(
 ) -> Result<BlockingStep, sift_host::SiftError> {
     let pt = node_tags(p, false).3;
     let wi = unsafe { pg_try_call(|| (sift_agg_join_whole_input(p.cast())).cast::<sift_abi::PgNode>()) }?;
-    if crate::plan::host::invoke::bool_ptr(sift_agg_join_is_sip_path as *mut sift_abi::PgNode, p)? != 0 {
+    if join_is_sip_path(p)? {
         return Ok(BlockingStep::No);
     }
     if !wi.is_null() {
-        let blk = crate::plan::host::invoke::bool_ptr_ptr_bool(
-            sift_agg_join_whole_input_block as *mut sift_abi::PgNode,
-            rt,
-            p,
-            u64::from(nb),
-        )? != 0;
+        let blk = join_whole_input_block(rt, p, nb)?;
         return Ok(BlockingStep::Recurse(wi, blk));
     }
-    if crate::plan::host::invoke::bool_ptr(sift_agg_join_scan_path as *mut sift_abi::PgNode, p)? != 0 {
+    if join_scan_path(p)? {
         let pr = crate::plan::host::inlines::sift_agg_join_rels_of(p);
         let ok = crate::plan::host::client::bitmap(pr.cast()).equals(crate::plan::host::client::bitmap(dr.cast()))
-            && (!nb
-                || crate::plan::host::invoke::bool_ptr_ptr(
-                    sift_agg_join_subquery_blocking as *mut sift_abi::PgNode,
-                    rt,
-                    p,
-                )? != 0);
+            && (!nb || join_subquery_blocking(rt, p)?);
         return Ok(if ok { BlockingStep::Yes } else { BlockingStep::No });
     }
     if matches!(pt, 11 | 13) {
@@ -51,12 +41,7 @@ pub(crate) fn blocking_path(
         }
         let blk = (pt == 13 && !crate::plan::host::inlines::sift_agg_join_keeps_side(jt, true))
             || nb
-            || crate::plan::host::invoke::bool_ptr_ptr_ptr(
-                sift_agg_join_path_raises as *mut sift_abi::PgNode,
-                rt,
-                inn,
-                jri,
-            )? != 0;
+            || join_path_raises(rt, inn, jri)?;
         return Ok(BlockingStep::Recurse(ou, blk));
     }
     if pt == 12 {
@@ -70,8 +55,8 @@ pub(crate) fn owned_paths(
     root: *mut sift_abi::PgNode,
     paths: *mut sift_abi::PgNode,
 ) -> Result<(*mut sift_abi::PgNode, bool), sift_host::SiftError> {
-    let ow = crate::plan::host::invoke::ptr_ptr_ptr(sift_agg_join_own_paths as *mut sift_abi::PgNode, root, paths)?;
-    let nb = crate::plan::host::invoke::bool_ptr(sift_agg_join_need_block as *mut sift_abi::PgNode, root)? != 0;
+    let ow = join_own_paths(root, paths)?;
+    let nb = join_need_block(root)?;
     Ok((ow, nb))
 }
 pub(crate) fn probe_quals(

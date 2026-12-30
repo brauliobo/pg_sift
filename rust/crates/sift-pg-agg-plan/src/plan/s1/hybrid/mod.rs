@@ -8,9 +8,9 @@ use crate::hooks::{
     sift_agg_par_participants, sift_col_rel, sift_hybrid_a_accept, sift_hybrid_a_bridge, sift_hybrid_end,
     sift_is_score_expr, sift_iter_end, sift_iter_next, sift_match_clause, sift_par_estimate, sift_plan_bind,
     sift_plan_bind_bridge, sift_plan_dir_version, sift_plan_docs, sift_plan_est_postings, sift_query_estimate,
-    sift_query_touches_sift, sift_rank_end, sift_state_close, sift_state_query, sift_store_bool_qual,
-    sift_store_ops_for_oid, sift_store_ops_may_own, sift_store_table_qual, sift_vis_begin, sift_vis_blocks_allvisible,
-    sift_vis_end, sift_vis_filter_page, sorted_by_score,
+    sift_rank_end, sift_state_close, sift_state_query, sift_store_bool_qual, sift_store_ops_for_oid,
+    sift_store_ops_may_own, sift_store_table_qual, sift_vis_begin, sift_vis_blocks_allvisible, sift_vis_end,
+    sift_vis_filter_page, sorted_by_score,
 };
 use crate::ile::keys_src::sift_agg_table_lead;
 use crate::ile::periodic_text::sift_agg_search_key_first;
@@ -23,6 +23,7 @@ use crate::plan::host::fields::*;
 use crate::plan::host::inlines::pack;
 use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, pg};
+use crate::plan::join::search::exports::sift_query_touches_sift;
 use crate::plan::par::coord::sift_agg_par_count_distinct;
 use crate::plan::pb::exports::card::{sift_agg_index_prune, sift_agg_table_prune};
 use crate::plan::pb::exports::{

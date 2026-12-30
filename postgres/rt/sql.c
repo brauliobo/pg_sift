@@ -107,7 +107,7 @@ int64_t		sift_limit_eff[SIFT_LIM_COUNT] = {
 };
 R3_G0(char *sift_r3_test_limits_val);
 #endif
-#define sift_crt_struct_epoch_release_hold ((void (*)(const RelFileLocator *)) sift_vtbl_runtime_host_pg[25])
+#define sift_crt_struct_epoch_release_hold ((void (*)(const RelFileLocator *)) sift_vtbl_runtime_host_pg[18])
 #define sift_crt_limits_parse ((bool (*)(const char *, const void *, const int64 *, size_t, int64 *, char *, size_t, char *, size_t)) sift_vtbl_runtime_host_pg_testing[2])
 /* ---- Preserved SHM/DSA/FC/Quota cross-module C leaves ---- */
 #define CRT_TRY SiftStatus status; SIFT_HOST_TRY(err, status) {

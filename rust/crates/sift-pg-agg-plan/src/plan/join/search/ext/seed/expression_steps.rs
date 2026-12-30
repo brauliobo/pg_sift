@@ -1,6 +1,6 @@
 use super::*;
-use sift_pg_agg_plan::plan::join::pg::p_u64;
-use sift_pg_agg_plan::plan::join::pg::u64_p;
+use crate::plan::join::pg::p_u64;
+use crate::plan::join::pg::u64_p;
 pub fn cb_walk_subplan_may_vary(ctx: *mut u8, n: u64) -> Result<bool, SiftError> {
     if n == 0 {
         return Ok(false);

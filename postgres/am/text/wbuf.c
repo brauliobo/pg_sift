@@ -37,7 +37,7 @@
 #include "core/span.h"
 #include "core/scan_types.h"
 #include "postgres/callbacks/am.h"
-#define sift_maint_stay_begin ((bool (*)(Oid indexoid, SiftWorkerKind kind)) sift_vtbl_runtime_host_pg[71])
+#define sift_maint_stay_begin ((bool (*)(Oid indexoid, SiftWorkerKind kind)) sift_vtbl_runtime_host_pg[64])
 typedef struct FailureNoteCb {
 	const ErrorData *err;
 	bool p0_drain;

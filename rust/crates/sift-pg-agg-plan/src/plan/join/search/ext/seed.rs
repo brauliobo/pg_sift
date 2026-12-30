@@ -1,6 +1,14 @@
 mod expression_steps;
-use crate::shm::agg_join::ext::pairs;
-use crate::shm::agg_join::{HOST, exports};
+use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
+use crate::plan::host::join as join_host;
+use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::{
+    ExprCbHeader, SVD_ARITH, SVD_NUM_EXPR, bms_from_u32s, bms_is_member, list_append, list_concat, list_copy, list_len,
+    list_member_ptr, p_u64, pc_u64, pg_cfi, pg_copy_object, pg_cost_gucs, pg_expr_type_mod_coll, pg_node_tag,
+    pg_pull_var_clause, pg_var_info,
+};
+use crate::plan::join::search::ext::pairs;
+use crate::plan::join::search::{HOST, exports};
 use core::ffi::c_void;
 use core::ptr;
 pub use expression_steps::*;
@@ -10,14 +18,6 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{sift_agg_late_col, sift_agg_late_key};
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
-use sift_pg_agg_plan::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinShape};
-use sift_pg_agg_plan::plan::host::join as join_host;
-use sift_pg_agg_plan::plan::join::pg::u64_p;
-use sift_pg_agg_plan::plan::join::pg::{
-    ExprCbHeader, SVD_ARITH, SVD_NUM_EXPR, bms_from_u32s, bms_is_member, list_append, list_concat, list_copy, list_len,
-    list_member_ptr, p_u64, pc_u64, pg_cfi, pg_copy_object, pg_cost_gucs, pg_expr_type_mod_coll, pg_node_tag,
-    pg_pull_var_clause, pg_var_info,
-};
 use sift_planner::join::empty_reads::{
     ClassifyProbeKeyFirstJoinArgs, EmptyPathStep, classify_probe_key_first_join, decode_empty_step,
     eval_empty_reads_all, lateral_arm_precheck,
@@ -401,7 +401,7 @@ pub(crate) fn handle_seed_ext(op: u32, a: *mut u8, b: u64, c: i32, in_u64: &[u64
                     if join_host::ext::series_seed(
                         a.cast(),
                         sh.elem.cast(),
-                        crate::ffi_ptr(sh.series),
+                        crate::plan::join::search::ptr_cast(sh.series),
                         u64::from(sh.elem_left),
                     )? == 0
                     {
@@ -412,7 +412,7 @@ pub(crate) fn handle_seed_ext(op: u32, a: *mut u8, b: u64, c: i32, in_u64: &[u64
                     if join_host::ext::unnest_seed(
                         a.cast(),
                         sh.elem.cast(),
-                        crate::ffi_ptr(&raw const sh.rte),
+                        crate::plan::join::search::ptr_cast(&raw const sh.rte),
                         u64::from(sh.elem_left),
                     )? == 0
                     {
@@ -422,7 +422,7 @@ pub(crate) fn handle_seed_ext(op: u32, a: *mut u8, b: u64, c: i32, in_u64: &[u64
                     if allow_tests {
                         join_host::ext::tail::unnest_tests_beside(
                             a.cast(),
-                            crate::ffi_ptr(&raw const sh.rte),
+                            crate::plan::join::search::ptr_cast(&raw const sh.rte),
                             p_u64(p0[2]),
                             extra.cast(),
                             sh.splits.cast(),
@@ -771,9 +771,9 @@ pub(crate) fn handle_seed_ext(op: u32, a: *mut u8, b: u64, c: i32, in_u64: &[u64
             }
             211 => {
                 let dim = &(&*pc_u64::<CSiftAggJoinShape>(b)).dim[c as usize];
-                out[0] = u64::from(sift_pg_agg_plan::plan::join::plan::unique_on_keys(
+                out[0] = u64::from(crate::plan::join::plan::unique_on_keys(
                     a.cast(),
-                    crate::ffi_ptr(ptr::from_ref(dim)),
+                    crate::plan::join::search::ptr_cast(ptr::from_ref(dim)),
                 )?);
             }
             212 => out[0] = join_host::ext::budgets(c as u64)?[2],

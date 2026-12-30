@@ -1,4 +1,14 @@
-use crate::shm::agg_join::HOST;
+use crate::plan::abi::join::CSiftAggJoinShape;
+use crate::plan::host::join as join_host;
+use crate::plan::ir::shape_refuse::{SiftJoinShape, sift_shape_build_bytes, sift_shape_join};
+use crate::plan::join::batch_agg;
+use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::{
+    CSiftAggExistsSplit, ExprCbHeader, INDEX_VAR, OID_BOOL, SIFT_AGG_XFLAG_VATT, bms_equal, list_append,
+    list_make_ints, list_make_ptrs, p_u64, pc_u64, pg_copy_object, pg_cost_gucs, pg_equal, pg_expr_type_mod_coll,
+    pg_node_tag, pg_pull_varnos, pg_var_info,
+};
+use crate::plan::join::search::HOST;
 use core::ffi::c_void;
 use core::ptr;
 use sift_col_api::agg_join::join_path::{JoinPathCostIn, compute_join_path_costs};
@@ -8,16 +18,6 @@ use sift_pg_agg_exec::compat::agg1_exec_ffi::spill_set::sift_spill_nparts;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggExt, SIFT_AGG_RESID_COLS};
 use sift_pg_agg_exec::distinct_key::sift_distinct_type_ok;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
-use sift_pg_agg_plan::plan::abi::join::CSiftAggJoinShape;
-use sift_pg_agg_plan::plan::host::join as join_host;
-use sift_pg_agg_plan::plan::ir::shape_refuse::{SiftJoinShape, sift_shape_build_bytes, sift_shape_join};
-use sift_pg_agg_plan::plan::join::batch_agg;
-use sift_pg_agg_plan::plan::join::pg::u64_p;
-use sift_pg_agg_plan::plan::join::pg::{
-    CSiftAggExistsSplit, ExprCbHeader, INDEX_VAR, OID_BOOL, SIFT_AGG_XFLAG_VATT, bms_equal, list_append,
-    list_make_ints, list_make_ptrs, p_u64, pc_u64, pg_copy_object, pg_cost_gucs, pg_equal, pg_expr_type_mod_coll,
-    pg_node_tag, pg_pull_varnos, pg_var_info,
-};
 use sift_planner::join::pair_period::{pair_flag_attno_valid, pair_need_block, pair_resid_slot_plan};
 #[repr(C)]
 struct PairCtx {
@@ -219,13 +219,16 @@ pub(crate) fn handle_pairs_ext(op: u32, a: *mut u8, b: *mut u8, c: i32, in_u64: 
                     out[0] = u64_p((&*a.cast::<CSiftAggJoinShape>()).elem_nest);
                 } else {
                     let sx = &*b.cast::<CSiftAggExistsSplit>();
-                    let cx = join_host::complex::build_expr_copy(crate::ffi_ptr(sx.cx), 0)?;
+                    let cx = join_host::complex::build_expr_copy(crate::plan::join::search::ptr_cast(sx.cx), 0)?;
                     let args = p_u64::<u8>(join_host::structs::case_expr(cx)?[0]);
                     let mut ok = true;
                     for w in super::super::list_iter::<c_void>(args.cast()) {
                         let wres = p_u64::<u8>(join_host::structs::case_when(w.cast(), ptr::null_mut())?[1]);
-                        let flag = join_host::ext::unnest_split_flag(a.cast(), crate::ffi_ptr(sx.sp), wres.cast())?
-                            as i64 as i32;
+                        let flag = join_host::ext::unnest_split_flag(
+                            a.cast(),
+                            crate::plan::join::search::ptr_cast(sx.sp),
+                            wres.cast(),
+                        )? as i64 as i32;
                         if flag < 0 {
                             ok = false;
                             break;
@@ -244,8 +247,11 @@ pub(crate) fn handle_pairs_ext(op: u32, a: *mut u8, b: *mut u8, c: i32, in_u64: 
                     let mut e = 0u64;
                     if ok {
                         let els = join_host::ext::exists_split_else(b.cast())?;
-                        let flag =
-                            join_host::ext::unnest_split_flag(a.cast(), crate::ffi_ptr(sx.sp), els)? as i64 as i32;
+                        let flag = join_host::ext::unnest_split_flag(
+                            a.cast(),
+                            crate::plan::join::search::ptr_cast(sx.sp),
+                            els,
+                        )? as i64 as i32;
                         if flag < 0 {
                             ok = false;
                         } else {

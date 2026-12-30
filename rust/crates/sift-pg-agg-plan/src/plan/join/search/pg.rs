@@ -1,13 +1,13 @@
-use crate::shm::agg_join::{HOST, JoinExtCtx, exports};
+use crate::plan::abi::join::CSiftAggJoinShape;
+use crate::plan::host::join as join_host;
+use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::{bms_from_u32s, bms_num_members, list_make_ptrs, p_u64, pc_u64};
+use crate::plan::join::push;
+use crate::plan::join::search::{HOST, JoinExtCtx, exports};
 use core::ffi::c_void;
 use core::ptr;
 use sift_col_api::agg_join::{dim_guard, empty_reads, pairs};
 use sift_host::SiftError;
-use sift_pg_agg_plan::plan::abi::join::CSiftAggJoinShape;
-use sift_pg_agg_plan::plan::host::join as join_host;
-use sift_pg_agg_plan::plan::join::pg::u64_p;
-use sift_pg_agg_plan::plan::join::pg::{bms_from_u32s, bms_num_members, list_make_ptrs, p_u64, pc_u64};
-use sift_pg_agg_plan::plan::join::push;
 use sift_planner::join::order_plan::join_side_whole;
 fn bt_commute(s: i32) -> i32 {
     match s {
@@ -54,7 +54,7 @@ fn shape_preserved_exists(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
     if sh.sub_qual.is_null() {
         return Ok(false);
     }
-    let ri = join_host::structs::restriction_relids(crate::ffi_ptr(sh.sub_qual), 0)?;
+    let ri = join_host::structs::restriction_relids(crate::plan::join::search::ptr_cast(sh.sub_qual), 0)?;
     Ok(ri[0] != 0 && bms_num_members(p_u64::<sift_abi::PgBitmapset>(ri[0]))? > 0)
 }
 pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
@@ -201,7 +201,7 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                 }
             }
             33 => {
-                out[0] = sift_pg_agg_plan::plan::join::plan::join_role(p_u64(a), p_u64(b))? as i64 as u64;
+                out[0] = crate::plan::join::plan::join_role(p_u64(a), p_u64(b))? as i64 as u64;
             }
             34 => {
                 out[0] = if a != 0 {
@@ -254,7 +254,11 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
             51 => {
                 let pq = join_host::ext::tail::join_fact_probe_quals(a, b)?;
                 let dim_ptr = &(&*pc_u64::<CSiftAggJoinShape>(b)).dim[c as usize];
-                out[0] = join_host::ext::tail::join_dim_raises(a, crate::ffi_ptr(ptr::from_ref(dim_ptr)), pq)?;
+                out[0] = join_host::ext::tail::join_dim_raises(
+                    a,
+                    crate::plan::join::search::ptr_cast(ptr::from_ref(dim_ptr)),
+                    pq,
+                )?;
             }
             53 => out[0] = join_host::compare_paths(p_u64(a), p_u64(b), 0, &[])?[0],
             54 => {
@@ -401,7 +405,7 @@ pub(crate) fn handle_shared_ext(
             out[0] = join_host::ext::star_dim_bytes(
                 in_u64[0],
                 in_u64[1],
-                crate::ffi_ptr(pt.as_ptr()),
+                crate::plan::join::search::ptr_cast(pt.as_ptr()),
                 np as u64,
                 in_u64[2],
                 c as u64,

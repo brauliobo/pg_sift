@@ -3,7 +3,6 @@
 extern void (*const sift_vtbl_agg_exec_host[])(void);
 extern void (*const sift_vtbl_agg_exec_host_pg[])(void);
 extern void (*const sift_vtbl_agg_plan_host_pg[])(void);
-extern void (*const sift_vtbl_runtime_host_pg[])(void);
 #include "postgres.h"
 #include "nodes/extensible.h"
 #include "nodes/pathnodes.h"
@@ -132,7 +131,7 @@ typedef struct SiftAggFoundFact
 extern SiftAggCol sift_agg_found_col(const SiftAggFound *f);
 extern void sift_agg_found_explain(const SiftAggFoundStats *s, ExplainState *es);
 #ifdef SIFT_TESTING
-#define sift_agg_join_test_try_fact_calls ((int64 (*)(bool reset)) sift_vtbl_runtime_host_pg[7])
+#define sift_agg_join_test_try_fact_calls ((int64 (*)(bool reset)) sift_vtbl_agg_plan_host_pg[438])
 #endif
 extern void sift_agg_lookup_mark(const SiftStarDim *d, const uint32 *dim_row, uint32 n);
 extern uint32 sift_agg_lookup_unmatched(const SiftStarDim *d, uint32 *next, uint32 *dim_row, uint32 cap);

@@ -1,7 +1,7 @@
-use crate::hooks::child_resno;
 use crate::plan::consts::{INNER_VAR, OUTER_VAR};
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{ExprCbHeader, pg_node_tag, pg_var_info};
+use crate::plan::join::search::exports::child_resno;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 #[repr(C)]

@@ -1,5 +1,5 @@
 use crate::abi::consts::EXEC_FLAG_EXPLAIN_ONLY;
-use crate::hooks::{child_resno, sift_agg_explain_scan_stats};
+use crate::hooks::sift_agg_explain_scan_stats;
 use crate::hooks::{sift_mem_end, sift_mem_init_sub, sift_mem_used};
 use crate::plan::abi::scope::CSiftScopeWeights;
 use crate::plan::abi::star::{SAGG_J_INNER_EQUI, SAGG_J_SEMI_EQUI};
@@ -10,6 +10,7 @@ use crate::plan::join::pg::{
     list_append, list_copy, list_first, list_make_ptrs, list_nth, mcxt_delete, mcxt_reset, pg_copy_object,
     pg_drop_owned_slot, pg_own_box, pg_var_info,
 };
+use crate::plan::join::search::exports::child_resno;
 use crate::plan::scope::route_cache::CSiftAggScopeRoute;
 use core::ffi::{CStr, c_int, c_void};
 use core::mem::size_of;

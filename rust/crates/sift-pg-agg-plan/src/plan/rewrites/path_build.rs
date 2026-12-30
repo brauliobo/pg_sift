@@ -19,7 +19,7 @@ use sift_host::SiftError;
 
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 
-use crate::hooks::{sift_agg_join_has_custom_path, sift_explain_index};
+use crate::hooks::sift_explain_index;
 use crate::plan::abi::rewrite::{
     AGG_HASHED, AGG_PLAIN, AGG_SORTED, CAggPlan, FIRST_LOW_INVALID_HEAP_ATTNO, PVC_INCLUDE_AGGREGATES,
     PVC_INCLUDE_PLACEHOLDERS, PVC_INCLUDE_WINDOWFUNCS, REWRITE_TAG_AGG_PATH as TAG_AGG_PATH,
@@ -35,6 +35,7 @@ use crate::plan::cte::exports::sift_cte_join_needs_deferred_fence;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::set;
+use crate::plan::join::search::exports::join_has_custom_path;
 use crate::plan::pb::exports::card::sift_agg_distinct_sort_cost;
 
 pub fn make_path_impl(
@@ -298,7 +299,7 @@ pub fn postgres_join_path_impl(p: *mut CAggPlan) -> Result<*mut sift_abi::PgNode
     let native = crate::plan::host::pg::make_or_copy(26, ap.out.cast())?;
     let mut pl = ptr::null_mut::<sift_abi::PgNode>();
     for &path in leaf::p_list_slice(read::relopt_pathlist(ap.out).cast()) {
-        if invoke::bool_ptr(sift_agg_join_has_custom_path as *mut sift_abi::PgNode, path)? == 0 {
+        if !join_has_custom_path(path)? {
             pl = lappend(pl.cast(), path as usize as u64)?.cast();
         }
     }

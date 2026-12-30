@@ -389,13 +389,13 @@ static TABLE: Bm25Host = Bm25Host {
     sift_sw_write_spool: sift_pg_runtime::runtime::stream::sift_sw_write_spool,
     sift_wt_write_seghdr: sift_pg_runtime::runtime::stream::sift_wt_write_seghdr,
     #[cfg(feature = "host-pg")]
-    sift_agg_join_paths: sift_pg_runtime::shm::agg_join::exports::sift_agg_join_paths,
+    sift_agg_join_paths: sift_pg_agg_plan::plan::join::search::exports::sift_agg_join_paths,
     #[cfg(feature = "host-pg")]
-    sift_agg_materialize_inner: sift_pg_runtime::shm::agg_join::exports::sift_agg_materialize_inner,
+    sift_agg_materialize_inner: sift_pg_agg_plan::plan::join::search::exports::sift_agg_materialize_inner,
     #[cfg(feature = "host-pg")]
-    sift_agg_rels_have_index: sift_pg_runtime::shm::agg_join::exports::sift_agg_rels_have_index,
+    sift_agg_rels_have_index: sift_pg_agg_plan::plan::join::search::exports::sift_agg_rels_have_index,
     #[cfg(feature = "host-pg")]
-    sift_query_touches_sift: sift_pg_runtime::shm::agg_join::exports::sift_query_touches_sift,
+    sift_query_touches_sift: sift_pg_agg_plan::plan::join::search::exports::sift_query_touches_sift,
     #[cfg(feature = "host-pg")]
     sift_agg_unnest_apply_rel: sift_pg_agg_plan::plan::unnest::plan_cost::sift_agg_unnest_apply_rel,
 };

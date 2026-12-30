@@ -1,4 +1,12 @@
-use crate::shm::agg_join::HOST;
+use crate::plan::abi::join::CSiftAggJoinDim;
+use crate::plan::host::join as join_host;
+use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::{
+    CSiftAggGuardDim, ExprCbHeader, OID_BOOL, OID_DATERANGE, OID_INT4, OID_INT4RANGE, OID_INT8RANGE, OID_TSRANGE,
+    OID_TSTZRANGE, list_append, list_len, list_make_ptrs, p_u64, pc_u64, pg_copy_object, pg_cost_gucs, pg_expr_type,
+    pg_node_tag, pg_strip_relabel, pg_var_info,
+};
+use crate::plan::join::search::HOST;
 use core::ffi::c_void;
 use core::ptr;
 use sift_col_api::agg_join::pairs;
@@ -8,14 +16,6 @@ use sift_cost::dim_guard::{
     range_ctor_of, strict_clauses_cover, values_query_header_ok,
 };
 use sift_host::SiftError;
-use sift_pg_agg_plan::plan::abi::join::CSiftAggJoinDim;
-use sift_pg_agg_plan::plan::host::join as join_host;
-use sift_pg_agg_plan::plan::join::pg::u64_p;
-use sift_pg_agg_plan::plan::join::pg::{
-    CSiftAggGuardDim, ExprCbHeader, OID_BOOL, OID_DATERANGE, OID_INT4, OID_INT4RANGE, OID_INT8RANGE, OID_TSRANGE,
-    OID_TSTZRANGE, list_append, list_len, list_make_ptrs, p_u64, pc_u64, pg_copy_object, pg_cost_gucs, pg_expr_type,
-    pg_node_tag, pg_strip_relabel, pg_var_info,
-};
 use sift_pg_base::guard;
 #[repr(C)]
 struct SubstCx {

@@ -4,10 +4,6 @@ pub use crate::hooks::{sift_agg_col_order_ok, sift_text_bytes_equal};
 pub use crate::hooks::{sift_agg_gen_compile, sift_agg_gen_fits};
 pub use crate::hooks::{sift_agg_has_numeric_paths, sift_agg_spec_path_avgs};
 pub use crate::hooks::{
-    sift_agg_join_cut_rels, sift_agg_join_has_custom_path, sift_agg_placeholder_is_expr, sift_agg_rels_have_index,
-    sift_agg_spec_ext,
-};
-pub use crate::hooks::{
     sift_agg_join_parallel_safe, sift_agg_par_add_path, sift_agg_par_add_rows, sift_agg_par_rows_serial_why,
 };
 pub use crate::hooks::{sift_agg_part_prune_at_start, sift_agg_part_prune_plan};

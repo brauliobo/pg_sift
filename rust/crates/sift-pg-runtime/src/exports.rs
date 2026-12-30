@@ -21,5 +21,5 @@ pub mod maint_pg_ffi {
 }
 pub mod tbc_rest_ffi {
     #[cfg(feature = "host-pg")]
-    pub use crate::shm::{agg_join as agg_join_ffi, *};
+    pub use crate::shm::*;
 }

@@ -37,7 +37,7 @@ extern void (*const sift_vtbl_table_col_am[])(void);
 #define sift_agg_arm_candidate_refused ((void (*)(const char *arm, const SiftRefusalCandidate *cand, AggRefusal why, const char *detail, bool of_shape)) sift_vtbl_agg_plan_host_pg[18])
 #define sift_agg_array_elems ((void (*)(ArrayType *a, Datum **elems, bool **nulls, int *n)) sift_vtbl_agg_plan_ile[9])
 #define sift_agg_bounds_of ((void (*)(const Node *clause, Index relid, ParamListInfo params, SiftAggInput *in, int *n, SiftAggBound *bound)) sift_vtbl_agg_plan_host_pg[27])
-#define sift_agg_ec_equates ((bool (*)(const EquivalenceClass *ec)) sift_vtbl_runtime_host_pg[3])
+#define sift_agg_ec_equates ((bool (*)(const EquivalenceClass *ec)) sift_vtbl_agg_plan_host_pg[435])
 #define sift_agg_group_methods ((const CustomPathMethods * (*)(void)) sift_vtbl_agg_plan_host_pg[118])
 #define sift_agg_input_holds ((bool (*)(const SiftAggInput *in, int att, SiftAggClass cls)) sift_vtbl_agg_plan_ile[47])
 #define sift_agg_input_init_rel ((void (*)(SiftAggInput *in, Relation index)) sift_vtbl_agg_plan_host_pg[129])
@@ -127,6 +127,6 @@ extern void (*const sift_vtbl_table_col_am[])(void);
 #define sift_store_ops_at ((const SiftStoreOps * (*)(int i)) sift_vtbl_runtime_csys[11])
 #define sift_store_ops_count ((int (*)(void)) sift_vtbl_runtime_csys[12])
 #define sift_vexpr_filter ((uint16 (*)(SiftVexprCtx *ctx, const SiftVexprProg *prog, const SiftVexprIn *in, uint64 *active, uint16 n)) sift_vtbl_agg_exec_host_pg[216])
-#define zone_is_utc ((bool (*)(const pg_tz *tz)) sift_vtbl_runtime_host_pg[126])
-#define zone_open ((ZoneOff * (*)(MemoryContext cxt, const pg_tz *tz)) sift_vtbl_runtime_host_pg[4])
+#define zone_is_utc ((bool (*)(const pg_tz *tz)) sift_vtbl_runtime_host_pg[118])
+#define zone_open ((ZoneOff * (*)(MemoryContext cxt, const pg_tz *tz)) sift_vtbl_runtime_host_pg[2])
 #endif

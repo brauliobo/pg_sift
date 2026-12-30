@@ -1,7 +1,7 @@
 #![cfg(feature = "host-pg")]
 use super::u2p;
 use crate::hooks::sift_col_eq_pred;
-use crate::hooks::{sift_agg_placeholder_is_expr, sift_dkey_datum_type, sift_store_ops_for_oid, sift_text_bytes_equal};
+use crate::hooks::{sift_dkey_datum_type, sift_store_ops_for_oid, sift_text_bytes_equal};
 use crate::ile::call_raises_ops::agg_type_user_compared;
 use crate::ile::exists_split::{
     sift_agg_exists_filters_late, sift_agg_exists_split_values, sift_agg_exists_test_dim_of,
@@ -25,6 +25,7 @@ use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::extern_param;
 use crate::plan::host::{inspect, invoke, pg};
+use crate::plan::join::search::exports::placeholder_is_expr;
 use crate::plan::node::datum::{sift_agg_key_generic, type_generic};
 use crate::plan::pb::exports::card::{
     sift_cte_resolve_values_rtes, sift_gset_having_safe, sift_gset_strip_bounded_arith,
@@ -289,9 +290,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                 }
                 35 => a.root = u2p(crate::plan::tail::rows_out::below_join_strip_mut(p0.cast())?).cast(),
                 36 => a.root = crate::plan::tail::rows_out::placeholder_unwrap_impl(p0.cast(), p1.cast())?.cast(),
-                37 => {
-                    a.action = unsafe { pg_try_call(|| u64::from(sift_agg_placeholder_is_expr(p0.cast(), p1.cast()))) }?
-                }
+                37 => a.action = u64::from(placeholder_is_expr(p0.cast(), p1.cast())?),
                 op @ (38 | 39) => {
                     let f = if op == 38 {
                         sift_vn_rewrite_target_opts as *mut PgNode
