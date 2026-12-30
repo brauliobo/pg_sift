@@ -60,7 +60,7 @@ SELECT
 FROM generate_series(1, 4) d
 CROSS JOIN generate_series(1, 20) m;
 
--- 9,000 rows across 150 members x 4 months (2025-08..2025-11), 4 dims, 20 map keys.
+-- 12,000 rows across 150 members x 4 months (2025-08..2025-11), 4 dims, 20 map keys.
 INSERT INTO facts (id, member_id, dt, dim1, dim2, dim3, dim4, metrics, deleted_at)
 SELECT
     g,
@@ -93,7 +93,7 @@ SELECT
         'k20', round((4.0 + ((g * 20) % 60) / 10.0)::numeric, 1)
     ),
     NULL
-FROM generate_series(1, 9000) g;
+FROM generate_series(1, 12000) g;
 
 VACUUM (FREEZE, ANALYZE) members, pairs, metric_map, facts;
 
