@@ -137,37 +137,45 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
             pg::mem_init_sub((&raw mut mt).cast(), cx.cast())?;
             let _ = sift_maint_lock(index, true);
             sift_errctx_push((&raw mut ctx).cast(), rel_id(index.cast()));
-            let d = pg::dir_read(index)?;
-            let (snap, nsegs, segs) = (d.snap.cast::<c_void>(), d.nsegs, d.segs);
-            let mut order: Vec<c_int> = vec![0; (nsegs.max(1)) as usize];
-            let n = sift_dir_clear_order(snap.cast_const().cast(), order.as_mut_ptr());
+            let mut snap_out: *mut c_void = ptr::null_mut();
             let mut out = false;
-            for &ord in order.iter().take(n.max(0) as usize) {
-                if pg::index_known_out(arg.cast(), snap.cast(), i64::from(ord))? {
-                    out = true;
-                    break;
+            let body_res: Result<(), SiftError> = (|| {
+                let d = pg::dir_read(index)?;
+                let (snap, nsegs, segs) = (d.snap.cast::<c_void>(), d.nsegs, d.segs);
+                snap_out = snap;
+                let mut order: Vec<c_int> = vec![0; (nsegs.max(1)) as usize];
+                let n = sift_dir_clear_order(snap.cast_const().cast(), order.as_mut_ptr());
+                for &ord in order.iter().take(n.max(0) as usize) {
+                    if pg::index_known_out(arg.cast(), snap.cast(), i64::from(ord))? {
+                        out = true;
+                        break;
+                    }
+                    #[cfg(feature = "testing")]
+                    // SAFETY: `mt` is a valid initialized `HostMemTracker`; runs inside `PG_TRY`.
+                    sift_pg_base::pg::pg_try_call(|| {
+                        crate::crt::test::mem_leak::sift_mem_assert_within((&raw mut mt).cast());
+                    })?;
                 }
-                #[cfg(feature = "testing")]
-                // SAFETY: `mt` is a valid initialized `HostMemTracker`; runs inside `PG_TRY`.
-                sift_pg_base::pg::pg_try_call(|| {
-                    crate::crt::test::mem_leak::sift_mem_assert_within((&raw mut mt).cast());
-                })?;
-            }
-            if !out && !report_prog {
-                for i in 0..nsegs {
-                    if (*segs.add(i as usize)).kind == 4 {
-                        pg::bulkdelete_tomb(arg.cast(), snap.cast(), i64::from(i))?;
+                if !out && !report_prog {
+                    for i in 0..nsegs {
+                        if (*segs.add(i as usize)).kind == 4 {
+                            pg::bulkdelete_tomb(arg.cast(), snap.cast(), i64::from(i))?;
+                        }
                     }
                 }
-            }
-            if (*bd.stats).tuples_removed > removed && !out {
-                pg::dir_update(index)?;
-            }
+                if (*bd.stats).tuples_removed > removed && !out {
+                    pg::dir_update(index)?;
+                }
+                Ok(())
+            })();
             sift_errctx_pop((&raw mut ctx).cast());
             sift_maint_unlock(index);
-            sift_dir_free(snap.cast());
+            if !snap_out.is_null() {
+                sift_dir_free(snap_out.cast());
+            }
             drop(_mcxt);
             pg_mcxt_delete(cx.cast());
+            body_res?;
             if out {
                 sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_stopped(index, 10);
             }
@@ -235,40 +243,48 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
                     (h.step_lock, h.worker)
                 };
                 let _ = maint_lock_mode(index, true, step_lock);
+                let mut cur_lock = step_lock;
                 sift_errctx_push((&raw mut ctx).cast(), st.relid);
-                let began = pg::progress_begin(index, c"promote".as_ptr(), SIFT_JOB_VACUUM)?;
-                pg::vacuum_seal(vc.ops.cast(), index)?;
-                let _ = promote_locked(vc.ops, index, false, false);
-                pg::vacuum_log(vc.ops.cast(), vc.info.cast(), index, vc.skipped)?;
-                let _ = pg::progress_begin(index, c"merge".as_ptr(), -1)?;
-                let mut ti = [0u64; 6];
-                let _ = maintenance_reads::strstr(ptr::null(), ti.as_mut_ptr().cast());
+                let mut began = false;
                 let mut limited = false;
-                if ti[4] == 0 {
-                    sift_rs_maint_vacuum_merge(vc.ops, index, msg_level, &mut limited)?;
-                }
-                #[cfg(feature = "testing")]
-                // SAFETY: `mt` is a valid initialized `HostMemTracker`; runs inside `PG_TRY`.
-                sift_pg_base::pg::pg_try_call(|| {
-                    crate::crt::test::mem_leak::sift_mem_assert_within((&raw mut mt).cast());
-                })?;
-                pg::sift_test_gate(vc.ops.cast(), index)?;
-                if step_lock != EXCLUSIVE_LOCK {
-                    maint_unlock_mode(index, step_lock);
-                    maint_lock_mode(index, true, EXCLUSIVE_LOCK);
-                }
-                sift_pg_base::pg::pg_try_call(|| {
-                    sift_pg_f1::store::entry::sift_recycle(index);
-                    sift_pg_f1::store::entry::sift_maint_orphan_sweep(index);
-                })?;
-                let _ = pg::progress_begin(index, c"space".as_ptr(), -1)?;
-                let vac_owed = pg::vacuum_owes(vc.ops.cast(), vc.info)?;
-                if !vac_owed {
-                    reclaim_space_impl(vc.ops, index, msg_level)?;
-                }
+                let mut vac_owed = false;
+                let body_res: Result<(), SiftError> = (|| {
+                    began = pg::progress_begin(index, c"promote".as_ptr(), SIFT_JOB_VACUUM)?;
+                    pg::vacuum_seal(vc.ops.cast(), index)?;
+                    let _ = promote_locked(vc.ops, index, false, false);
+                    pg::vacuum_log(vc.ops.cast(), vc.info.cast(), index, vc.skipped)?;
+                    let _ = pg::progress_begin(index, c"merge".as_ptr(), -1)?;
+                    let mut ti = [0u64; 6];
+                    let _ = maintenance_reads::strstr(ptr::null(), ti.as_mut_ptr().cast());
+                    if ti[4] == 0 {
+                        sift_rs_maint_vacuum_merge(vc.ops, index, msg_level, &mut limited)?;
+                    }
+                    #[cfg(feature = "testing")]
+                    // SAFETY: `mt` is a valid initialized `HostMemTracker`; runs inside `PG_TRY`.
+                    sift_pg_base::pg::pg_try_call(|| {
+                        crate::crt::test::mem_leak::sift_mem_assert_within((&raw mut mt).cast());
+                    })?;
+                    pg::sift_test_gate(vc.ops.cast(), index)?;
+                    if cur_lock != EXCLUSIVE_LOCK {
+                        maint_unlock_mode(index, cur_lock);
+                        maint_lock_mode(index, true, EXCLUSIVE_LOCK);
+                        cur_lock = EXCLUSIVE_LOCK;
+                    }
+                    sift_pg_base::pg::pg_try_call(|| {
+                        sift_pg_f1::store::entry::sift_recycle(index);
+                        sift_pg_f1::store::entry::sift_maint_orphan_sweep(index);
+                    })?;
+                    let _ = pg::progress_begin(index, c"space".as_ptr(), -1)?;
+                    vac_owed = pg::vacuum_owes(vc.ops.cast(), vc.info)?;
+                    if !vac_owed {
+                        reclaim_space_impl(vc.ops, index, msg_level)?;
+                    }
+                    Ok(())
+                })();
                 sift_progress_end(began);
                 sift_errctx_pop((&raw mut ctx).cast());
-                sift_maint_unlock(index);
+                maint_unlock_mode(index, cur_lock);
+                body_res?;
                 let pers = maintenance_reads::relation_persistence(index) as u8;
                 if limited
                     && worker_kind == SIFT_WK_BM25_READ_PROMOTE

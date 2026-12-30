@@ -35,8 +35,9 @@ use crate::plan::s1::exports::sift_agg_clause_make;
 use crate::plan::star::host::key_filters::sift_agg_star_set_key_filters;
 use crate::plan::star::run_exports::sift_agg_star_attr_pushes;
 use sift_pg_agg_abi::externs::{
-    DirectFunctionCall1Coll, ExecIndexEvalRuntimeKeys, GetActiveSnapshot, cstring_to_text_with_len,
-    index_close, index_open, numeric_int8, pnstrdup, table_close, table_open,
+    ActiveSnapshotSet, DirectFunctionCall1Coll, ExecIndexEvalRuntimeKeys, GetActiveSnapshot,
+    cstring_to_text_with_len, index_close, index_open, numeric_int8, pnstrdup, table_close,
+    table_open,
 };
 unsafe extern "C" {
     pub fn ScanKeyEntryInitialize(

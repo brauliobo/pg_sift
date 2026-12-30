@@ -343,42 +343,16 @@ pub(crate) fn spec_unpack_impl(
         s.nsets = counts.2;
         s.nfuncs = counts.3;
         s.nparts = counts.4;
-        s.key = pg_alloc_in(
-            ptr::null_mut(),
-            (s.nkeys.max(1) as usize) * mem::size_of::<CSiftAggCol>(),
-            false,
-        )?
-        .cast();
-        s.agg = pg_alloc_in(
-            ptr::null_mut(),
-            (s.naggs.max(1) as usize) * mem::size_of::<CSiftAggCall>(),
-            true,
-        )?
-        .cast();
-        s.set_mask = pg_alloc_in(
-            ptr::null_mut(),
-            (s.nsets.max(1) as usize) * mem::size_of::<u32>(),
-            false,
-        )?
-        .cast();
-        s.func = (pg_alloc_in(
-            ptr::null_mut(),
-            (s.nfuncs.max(1) as usize) * mem::size_of::<SpecFunc>(),
-            true,
-        )?)
-        .cast();
-        s.part_index = pg_alloc_in(
-            ptr::null_mut(),
-            (s.nparts.max(1) as usize) * mem::size_of::<u32>(),
-            false,
-        )?
-        .cast();
-        s.part_is_table = pg_alloc_in(
-            ptr::null_mut(),
-            (s.nparts.max(1) as usize) * mem::size_of::<bool>(),
-            false,
-        )?
-        .cast();
+        let alloc_arr =
+            |count: i32, elem_size: usize| -> Result<*mut sift_abi::PgNode, SiftError> {
+                pg_alloc_in(ptr::null_mut(), (count.max(1) as usize) * elem_size, true)
+            };
+        s.key = alloc_arr(s.nkeys, mem::size_of::<CSiftAggCol>())?.cast();
+        s.agg = alloc_arr(s.naggs, mem::size_of::<CSiftAggCall>())?.cast();
+        s.set_mask = alloc_arr(s.nsets, mem::size_of::<u32>())?.cast();
+        s.func = alloc_arr(s.nfuncs, mem::size_of::<SpecFunc>())?.cast();
+        s.part_index = alloc_arr(s.nparts, mem::size_of::<u32>())?.cast();
+        s.part_is_table = alloc_arr(s.nparts, mem::size_of::<bool>())?.cast();
         let mut tail = [0i32; 11];
         let mut dtail = [0i32; 7];
         let funcs_ptr: *mut SpecFunc = s.func.cast();
@@ -487,7 +461,7 @@ pub(crate) fn spec_unpack_impl(
             p += 1;
             s.nout = buf[p];
             p += 1;
-            s.out = pg_alloc_in(ptr::null_mut(), mem::size_of::<CSiftAggRowOut>(), false)?.cast();
+            s.out = pg_alloc_in(ptr::null_mut(), mem::size_of::<CSiftAggRowOut>(), true)?.cast();
             s.lock_k = buf[p] as u32;
             p += 1;
             s.having = buf[p] != 0;

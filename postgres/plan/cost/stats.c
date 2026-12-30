@@ -457,8 +457,8 @@ AP_PG_CALL(sift_ap_page_costs, (uint64 oid, ApPageCosts *out, SiftErrBuf *err), 
 AP_PG_CALL(sift_ap_free_stats_slot, (void *slot, SiftErrBuf *err), if (slot) free_attstatsslot((AttStatsSlot *)slot))
 AP_PG_CALL(sift_ap_variable_stats, (void *root, void *node, int64 kind, double initial, ApVariableStats *out, SiftErrBuf *err),
 	*out=(ApVariableStats){.value=initial};
-	VariableStatData vd;
-	AttStatsSlot sl;
+	VariableStatData vd = {0};
+	AttStatsSlot sl = {0};
 	bool		isdef = true;
 	double		nd;
 	examine_variable((PlannerInfo *) root, (Node *) node, 0, &vd);
@@ -482,7 +482,7 @@ AP_PG_CALL(sift_ap_variable_stats, (void *root, void *node, int64 kind, double i
 	out->distinct_count = nd;
 	ReleaseVariableStats(vd))
 AP_PG_CALL(sift_ap_restriction_stats, (void *root, void *node, int64 rel, ApRestrictionStats *out, SiftErrBuf *err),
-	VariableStatData vd;
+	VariableStatData vd = {0};
 	Node	   *ot = NULL;
 	bool		ol = false;
 	bool		got = get_restriction_variable((PlannerInfo *) root, (List *) node, (int) rel, &vd, &ot, &ol);
@@ -492,11 +492,12 @@ AP_PG_CALL(sift_ap_restriction_stats, (void *root, void *node, int64 rel, ApRest
 		ReleaseVariableStats(vd))
 AP_PG_CALL(sift_ap_mcv_hit, (void *root, void *node, int64 rel, uint64 *out, SiftErrBuf *err),
 	const OpExpr *oe = (const OpExpr *) node;
-	VariableStatData vd;
+	VariableStatData vd = {0};
 	Node	   *ot = NULL;
 	bool		ol = false, hit = false;
-	AttStatsSlot sl;
-	if (get_restriction_variable((PlannerInfo *) root, oe->args, (int) rel, &vd, &ot, &ol) &&
+	AttStatsSlot sl = {0};
+	bool		got = get_restriction_variable((PlannerInfo *) root, oe->args, (int) rel, &vd, &ot, &ol);
+	if (got &&
 		HeapTupleIsValid(vd.statsTuple) && IsA(ot, Const) && !((Const *) ot)->constisnull &&
 		get_attstatsslot(&sl, vd.statsTuple, STATISTIC_KIND_MCV, InvalidOid, ATTSTATSSLOT_VALUES)) {
 		FmgrInfo	fi;
@@ -505,11 +506,12 @@ AP_PG_CALL(sift_ap_mcv_hit, (void *root, void *node, int64 rel, uint64 *out, Sif
 			hit = DatumGetBool(FunctionCall2Coll(&fi, oe->inputcollid, ol ? sl.values[i] : ((Const *) ot)->constvalue, ol ? ((Const *) ot)->constvalue : sl.values[i]));
 		free_attstatsslot(&sl);
 	}
-	ReleaseVariableStats(vd);
+	if (got)
+		ReleaseVariableStats(vd);
 	*out = hit)
 AP_PG_CALL(sift_ap_variable_range, (void *root, void *node, uint64 unique_only, ApVariableRange *out, SiftErrBuf *err),
 	const Var  *v = (const Var *) node;
-	VariableStatData vd;
+	VariableStatData vd = {0};
 	bool		isdef = true;
 	int64		lo = PG_INT64_MAX, hi = PG_INT64_MIN;
 	int			ks[2] = {STATISTIC_KIND_MCV, STATISTIC_KIND_HISTOGRAM};

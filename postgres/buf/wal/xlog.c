@@ -699,7 +699,7 @@ du_op_uniq(uint32 op, UniqueIndex *r) {
 		else if (k == 2)
 			r->value = (uint64) sift_col_values_datum(DU_C(SiftColDef, r->index), r->oid, (int16) r->mode, r->result_code != 0, DU_C(SiftColValue, r->heap), CurrentMemoryContext);
 		else if (k == 3 || k == 4 || k == 5)
-			r->heap = k == 3 ? (void *) GetActiveSnapshot() : k == 4 ? (void *) sift_col_rel(rel)->schema : (void *) sift_plan_hydrated_get_matching(rel, (MemoryContext) r->heap, du_part_matches, r->key);
+			r->heap = k == 3 ? (void *) (ActiveSnapshotSet() ? GetActiveSnapshot() : NULL) : k == 4 ? (void *) sift_col_rel(rel)->schema : (void *) sift_plan_hydrated_get_matching(rel, (MemoryContext) r->heap, du_part_matches, r->key);
 		else if (k == 6)
 			r->heap = (void *) sift_plan_hydrated_get(rel, (MemoryContext) r->heap);
 		else if (k == 7)

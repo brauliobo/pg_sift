@@ -374,7 +374,15 @@ pub fn scope_readiness(
 ) -> Result<u64, SiftError> {
     let sc = field_pointer(plan, FD_SCOPEPLAN_SCOPE);
     let dr = fd_ptr(sc, FD_SIFTSCOPEOPS_DERIVED_READINESS);
-    let snap = unsafe { pg_try_call(|| (GetActiveSnapshot()).cast::<sift_abi::PgNode>()) }?;
+    let snap = unsafe {
+        pg_try_call(|| {
+            if ActiveSnapshotSet() {
+                (GetActiveSnapshot()).cast::<sift_abi::PgNode>()
+            } else {
+                ptr::null_mut()
+            }
+        })
+    }?;
     let result = if !dr.is_null() {
         invoke::u32_ptr_ptr_ptr(dr, base, summary, snap)?
     } else {

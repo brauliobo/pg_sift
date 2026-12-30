@@ -86,6 +86,8 @@ static uint64 ile_create_index_paths(PlannerInfo *root, RelOptInfo *rel, bool pg
 }
 static uint64 ile_dim_sample_entries(Oid relid, Oid idxoid, Datum arr_d, Oid opno, Oid collid, double cutoff, int samples, double lim)
 {
+	if (!ActiveSnapshotSet() || samples <= 0)
+		return F64U(cutoff);
 	ArrayType *keys = DatumGetArrayTypeP(arr_d);
 	Relation heap = table_open(relid, NoLock), index = index_open(idxoid, AccessShareLock);
 	IndexScanDesc scan = sift_index_beginscan(heap, index, GetActiveSnapshot(), 1);
@@ -95,6 +97,9 @@ static uint64 ile_dim_sample_entries(Oid relid, Oid idxoid, Datum arr_d, Oid opn
 	int nk;
 	double entries = 0;
 	deconstruct_array(keys, tp->type_id, tp->typlen, tp->typbyval, tp->typalign, &vals, &nulls, &nk);
+	if (nk <= 0)
+		return index_endscan(scan), index_close(index, AccessShareLock), table_close(heap, NoLock), pfree(nulls),
+			   pfree(vals), F64U(0.0);
 	for (int i = 0; i < samples && entries <= lim; i++) {
 		int idx = ((2 * (int64)i + 1) * nk) / (2 * samples);
 		ScanKeyData skey;

@@ -373,7 +373,10 @@ SiftStatus sift_ca_paths(void **arg0, void **arg1, void **arg2, void **arg3, voi
 }
 SiftStatus sift_ca_ownership(bool *flag0, bool *flag1, PlannerInfo *arg0, int32 index0, int32 input_s0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		PlannerInfo *r = (PlannerInfo *)arg0;
-		const RelOptInfo *rel = r->simple_rel_array[index0];
+		const RelOptInfo *rel = (r->simple_rel_array != NULL && index0 >= 1 &&
+								 index0 < r->simple_rel_array_size)
+									? r->simple_rel_array[index0]
+									: NULL;
 		AggPlan p = {0};
 		bool ok = rel && (rel->reloptkind == RELOPT_BASEREL || rel->reloptkind == RELOPT_OTHER_MEMBER_REL) &&
 				  planner_rt_fetch(index0, r)->rtekind == RTE_RELATION,
@@ -382,7 +385,8 @@ SiftStatus sift_ca_ownership(bool *flag0, bool *flag1, PlannerInfo *arg0, int32 
 			foreach_ptr (IndexOptInfo, ix, rel->indexlist)
 				owned |= sift_agg_index_owned(ix);
 		((*flag0) = ok,
-		 (*flag1) = ok && (owned || sift_agg_plan_table(&p, planner_rt_fetch(input_s0, r)->relid)));
+		 (*flag1) = ok && (owned || (input_s0 >= 1 && input_s0 < r->simple_rel_array_size &&
+									 sift_agg_plan_table(&p, planner_rt_fetch(input_s0, r)->relid))));
 	); }
 
 SiftStatus sift_ca_path_target(bool *flag0, bool *flag1, double *cost0, double *cost1, int64 *num0, void **arg0, void **arg1, void **arg2, int32 *index0, int32 *index1, void *input_p3, void *input_p4, SiftErrBuf *err) {

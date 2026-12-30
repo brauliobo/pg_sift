@@ -81,26 +81,28 @@ pub fn route_exact_share_memo(
             .cast::<sift_abi::PgNode>(),
     )?;
     let snap = cat::tail::watched_snapshot()?;
-    let r = exec::host_operation(
-        exec::HostOperation::Store,
-        ops,
-        0,
-        [
-            (rel) as usize as u64,
-            (summary) as usize as u64,
-            ord as u64,
-            (snap) as usize as u64,
-            (k.as_ptr().cast_mut().cast::<sift_abi::PgNode>()) as usize as u64,
-            k.len() as u64,
-            rcx as usize as u64,
-        ],
-    )?[0];
     let mut exact = 1.0f64;
-    if r != 0 {
-        let cnts = exec::host_operation(exec::HostOperation::Store, ops, 3, [r])?;
-        let (kept, total) = (cnts[0] as i64, cnts[1] as i64);
-        if total > 0 && kept < total {
-            exact = kept as f64 / total as f64;
+    if !snap.is_null() {
+        let r = exec::host_operation(
+            exec::HostOperation::Store,
+            ops,
+            0,
+            [
+                (rel) as usize as u64,
+                (summary) as usize as u64,
+                ord as u64,
+                (snap) as usize as u64,
+                (k.as_ptr().cast_mut().cast::<sift_abi::PgNode>()) as usize as u64,
+                k.len() as u64,
+                rcx as usize as u64,
+            ],
+        )?[0];
+        if r != 0 {
+            let cnts = exec::host_operation(exec::HostOperation::Store, ops, 3, [r])?;
+            let (kept, total) = (cnts[0] as i64, cnts[1] as i64);
+            if total > 0 && kept < total {
+                exact = kept as f64 / total as f64;
+            }
         }
     }
     let _ = exec::delete_context(rcx)?;

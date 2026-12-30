@@ -177,14 +177,14 @@ pub(crate) unsafe fn f1i_verify_run_rs(
             let _ = check_step(SIFT_CHECK_WHOLE, ops.step_heap)?;
         }
         assert_mem(mt_buf.as_mut_ptr().cast())?;
-        unsafe { sift_errctx_pop(errctx.cast()) };
-        if !ops.cleanup.is_null() {
-            unsafe {
-                pg_leaf!(StoreBitmap; n0: 4, p0: ops.cleanup.cast_mut(), p1: ctx).try_call()?
-            };
-        }
         Ok(())
     })();
+    unsafe { sift_errctx_pop(errctx.cast()) };
+    let run_res = if run_res.is_ok() && !ops.cleanup.is_null() {
+        unsafe { pg_leaf!(StoreBitmap; n0: 4, p0: ops.cleanup.cast_mut(), p1: ctx).try_call() }
+    } else {
+        run_res
+    };
     unsafe {
         UnregisterSnapshot(snapshot.cast());
         switch_mcxt(old_cx);

@@ -515,12 +515,17 @@ pub(super) fn rte_ptr(arg0: Ptr, arg1: impl HostWord) -> Result<Ptr, SiftError> 
     if arg0.is_null() || idx == 0 {
         return Ok(core::ptr::null_mut());
     }
-    // SAFETY: `arg0` is a live `PlannerInfo` and `idx` is a valid 1-based RT index.
+    // SAFETY: `arg0` is a live `PlannerInfo`; bounds-checked against `simple_rel_array_size`.
     unsafe {
         let p = arg0.cast();
         let rtes = sift_pg_sys::pg_planner_rtes(p);
         if !rtes.is_null() {
-            return Ok((*rtes.add(idx)).cast());
+            let sz = sift_pg_sys::pg_planner_rel_count(p).max(0) as usize;
+            return Ok(if idx < sz {
+                (*rtes.add(idx)).cast()
+            } else {
+                core::ptr::null_mut()
+            });
         }
         let parse = sift_pg_sys::pg_planner_parse(p);
         let rtable = sift_pg_sys::pg_query_rtable(parse);

@@ -97,8 +97,12 @@ SiftStatus sift_pg_f2store_agg_limit_of(void **p_0, void **p_1, void **p_2, void
 		void *result_p2 = ((PlannerInfo *) (*p_0))->parent_root;
 		void *result_p3 = ((PlannerInfo *) (*p_0))->parse;
 		void *result_p4 = (*p_1) ? ((RelOptInfo *) (*p_1))->indexlist : NIL;
-		uint32 result_w0 = ((*p_1) && ((PlannerInfo *) (*p_0))->simple_rte_array)
-							   ? planner_rt_fetch(((RelOptInfo *) (*p_1))->relid, (PlannerInfo *) (*p_0))->relid
+		const PlannerInfo *pr = (const PlannerInfo *) (*p_0);
+		const RelOptInfo *rl = (const RelOptInfo *) (*p_1);
+		uint32 result_w0 = (rl != NULL && pr->simple_rte_array != NULL && rl->relid >= 1 &&
+							(int) rl->relid < pr->simple_rel_array_size &&
+							pr->simple_rte_array[rl->relid] != NULL)
+							   ? pr->simple_rte_array[rl->relid]->relid
 							   : InvalidOid;
 		uint32 result_w1 = ((PlannerInfo *) (*p_0))->parse ? sift_agg_limit_of(((PlannerInfo *) (*p_0))->parse) : 0;
 		int32 result_s0 =

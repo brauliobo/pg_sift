@@ -500,14 +500,19 @@ pg_call!(upper_rel, sift_ap_upper_rel, (root:Ptr, kind:u64, relids:Ptr), Ptr);
 pub(crate) fn planner_rte(root: *mut c_void, index: u64) -> Result<*mut c_void, SiftError> {
     use crate::plan::host::client::{fd_ptr, list_node, read};
     use crate::plan::host::fields::FD_PLANNERINFO_SIMPLE_RTE_ARRAY;
-    if root.is_null() {
+    if root.is_null() || index == 0 {
         return Ok(core::ptr::null_mut());
     }
     let rtes =
         fd_ptr(root.cast_const().cast(), FD_PLANNERINFO_SIMPLE_RTE_ARRAY).cast::<*mut c_void>();
     if !rtes.is_null() {
-        // SAFETY: `index` is a valid 1-based range-table index in `root->simple_rte_array`.
-        return Ok(unsafe { *rtes.add(index as usize) });
+        // SAFETY: `root` is a live `PlannerInfo`; bounds-checked against `simple_rel_array_size`.
+        let sz = unsafe { sift_pg_sys::pg_planner_rel_count(root.cast()) }.max(0) as u64;
+        return Ok(if index < sz {
+            unsafe { *rtes.add(index as usize) }
+        } else {
+            core::ptr::null_mut()
+        });
     }
     let rtable = read::query_rtable(read::planner_parse(root));
     Ok(list_node(rtable, (index as i64) - 1).cast())

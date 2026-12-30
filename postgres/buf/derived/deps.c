@@ -703,13 +703,18 @@ int sift_f2v_req_check(Relation r, int kind) {
 }
 int sift_f2v_index_delta_fold(int mode) {
 	int fold = mode != SIFT_COMPACT_FOREGROUND ? 0 : 1;
-	if (fold == 1 && ActivePortal != NULL && ActivePortal->commandTag == CMDTAG_VACUUM) {
-		List *options = castNode(VacuumStmt, linitial_node(PlannedStmt, ActivePortal->stmts)->utilityStmt)->options;
-		SIFT_LINEAR_WALK(walk, list_length(options));
-		foreach_node(DefElem, opt, options) {
-			SIFT_WALK_STEP(walk);
-			if (strcmp(opt->defname, "freeze") == 0 && defGetBoolean(opt))
-				fold = 2;
+	if (fold == 1 && ActivePortal != NULL && ActivePortal->commandTag == CMDTAG_VACUUM &&
+		ActivePortal->stmts != NIL) {
+		Node *stmt = linitial(ActivePortal->stmts);
+		if (IsA(stmt, PlannedStmt) && ((PlannedStmt *) stmt)->utilityStmt != NULL &&
+			IsA(((PlannedStmt *) stmt)->utilityStmt, VacuumStmt)) {
+			List *options = ((VacuumStmt *) ((PlannedStmt *) stmt)->utilityStmt)->options;
+			SIFT_LINEAR_WALK(walk, list_length(options));
+			foreach_node(DefElem, opt, options) {
+				SIFT_WALK_STEP(walk);
+				if (strcmp(opt->defname, "freeze") == 0 && defGetBoolean(opt))
+					fold = 2;
+			}
 		}
 	}
 	return fold;

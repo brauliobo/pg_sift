@@ -117,6 +117,8 @@ pub unsafe fn gid_try_fast_f64_sum(
         }
         let mut fsum_buf = [MaybeUninit::<f64>::uninit(); VEC_LEN];
         let mut pzero_buf = [MaybeUninit::<u8>::uninit(); VEC_LEN];
+        fsum_buf[..ng].fill(MaybeUninit::new(0.0));
+        pzero_buf[..ng].fill(MaybeUninit::new(0));
         let mut bin = -1i32;
         let (fsum, pzero) = (
             {
@@ -150,8 +152,10 @@ pub unsafe fn gid_compute_minmax(
 ) {
     unsafe {
         if is_f64 {
-            crate::guard::opt_slice_mut(fmn, ng).fill(f64::INFINITY);
-            crate::guard::opt_slice_mut(fmx, ng).fill(f64::NEG_INFINITY);
+            let fmn_u: *mut MaybeUninit<f64> = fmn.cast();
+            let fmx_u: *mut MaybeUninit<f64> = fmx.cast();
+            crate::guard::opt_slice_mut(fmn_u, ng).fill(MaybeUninit::new(f64::INFINITY));
+            crate::guard::opt_slice_mut(fmx_u, ng).fill(MaybeUninit::new(f64::NEG_INFINITY));
             (crate::common::aggk().minmax_gid_f64)(
                 fmn,
                 fmx,
@@ -161,8 +165,10 @@ pub unsafe fn gid_compute_minmax(
                 nv,
             );
         } else {
-            crate::guard::opt_slice_mut(imn, ng).fill(i64::MAX);
-            crate::guard::opt_slice_mut(imx, ng).fill(i64::MIN);
+            let imn_u: *mut MaybeUninit<i64> = imn.cast();
+            let imx_u: *mut MaybeUninit<i64> = imx.cast();
+            crate::guard::opt_slice_mut(imn_u, ng).fill(MaybeUninit::new(i64::MAX));
+            crate::guard::opt_slice_mut(imx_u, ng).fill(MaybeUninit::new(i64::MIN));
             (crate::common::aggk().minmax_gid_i64)(
                 imn,
                 imx,
@@ -416,11 +422,11 @@ pub unsafe fn gid_sum_i128(
     unsafe {
         if v.r#type == SVEC_I32 {
             let mut sum64_buf = [MaybeUninit::<i64>::uninit(); VEC_LEN];
+            sum64_buf[..ng].fill(MaybeUninit::new(0));
             let sum64 = {
                 let ptr: *mut i64 = sum64_buf.as_mut_ptr().cast();
                 sift_pg_base::guard::opt_slice_mut(ptr, ng)
             };
-            sum64.fill(0);
             (crate::common::aggk().sum_gid_i32)(
                 sum64.as_mut_ptr(),
                 gid_by_row,
@@ -559,7 +565,7 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
         let mut uniq_buf = [MaybeUninit::<*mut CSiftAggSlot64>::uninit(); CAP];
         let mut all_cnt_buf = [MaybeUninit::<i64>::uninit(); CAP];
         let mut cnt_buf = [MaybeUninit::<i64>::uninit(); CAP];
-        let mut sel_v_buf = [MaybeUninit::<u16>::uninit(); SEL_CAP];
+        let mut sel_v = [0u16; SEL_CAP];
         let mut cached_fclause = -1i32;
         let mut cached_valid: *const u64 = ptr::null();
         let (mut cached_nv, mut cached_cnt_ok, mut mm_fclause) = (0u16, false, -1i32);
@@ -570,10 +576,7 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
         let mut imx_buf = [MaybeUninit::<i64>::uninit(); CAP];
         let (mut ng, mut mapped, mut n_fb) = (0usize, false, 0usize);
         let gid_by_row = gid_by_row_buf.as_mut_ptr().cast::<u32>();
-        let sel_v = {
-            let ptr: *mut u16 = sel_v_buf.as_mut_ptr().cast();
-            sift_pg_base::guard::opt_slice_mut(ptr, SEL_CAP)
-        };
+        let sel_v = &mut sel_v[..];
         for (j, a) in sift_pg_base::guard::opt_slice(aggs, naggs)
             .iter()
             .enumerate()
@@ -684,20 +687,20 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
                         }
                         continue;
                     }
-                    let cnt = {
-                        let ptr: *mut i64 = cnt_buf.as_mut_ptr().cast();
-                        sift_pg_base::guard::opt_slice_mut(ptr, ng)
-                    };
                     if !cached_cnt_ok {
-                        cnt.fill(0);
+                        cnt_buf[..ng].fill(MaybeUninit::new(0));
                         (crate::common::aggk().count_gid)(
-                            cnt.as_mut_ptr(),
+                            cnt_buf.as_mut_ptr().cast(),
                             gid_by_row,
                             sel_v.as_ptr(),
                             nv_cur,
                         );
                         cached_cnt_ok = true;
                     }
+                    let cnt = {
+                        let ptr: *const i64 = cnt_buf.as_ptr().cast();
+                        sift_pg_base::guard::opt_slice(ptr, ng)
+                    };
                     (sel_v.as_ptr(), cnt, nv_cur)
                 };
                 if kind == SAGG_COUNT_STAR || kind == SAGG_COUNT {
@@ -730,6 +733,7 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
                         continue;
                     }
                     let mut sum128_buf = [MaybeUninit::<CSiftI128>::uninit(); CAP];
+                    sum128_buf[..ng].fill(MaybeUninit::new(CSiftI128::default()));
                     let sum128 = {
                         let ptr: *mut CSiftI128 = sum128_buf.as_mut_ptr().cast();
                         sift_pg_base::guard::opt_slice_mut(ptr, ng)

@@ -370,8 +370,18 @@ pub unsafe fn sift_f2v_maint_read_claim(
         }
         let cur = crate::f2::storage::col_delta::sift_cd_pg_mcxt_op(0, ptr::null_mut());
         let entry =
-            crate::f2::storage::common::pg_alloc_in(cur, size_of::<CSiftPartitionEntry>(), false)
+            crate::f2::storage::common::pg_alloc_in(cur, size_of::<CSiftPartitionEntry>(), true)
                 .map_or(ptr::null_mut(), |p| p.cast::<CSiftPartitionEntry>());
+        if entry.is_null() {
+            return CSiftManifestRead {
+                entries: ptr::null_mut(),
+                n: 0,
+                pages: 0,
+                version: 0,
+                path_hi: 0,
+                _pad0: 0,
+            };
+        }
         #[cfg(feature = "testing")]
         let vis = sift_test_manifest_dir_visits;
         let found = crate::f2::manifest::mf::rt_read::sift_manifest_find_entry(

@@ -564,50 +564,57 @@ SIFT_PG_LEAF(sift_root_pg_owner, (int32 arg_i320, void *arg_p0, void **arg_p1, i
 	ResourceOwner saved = CurrentResourceOwner;
 	if (arg_p0 != NULL)
 		CurrentResourceOwner = arg_p0;
-	if (k == 0)
-		(*arg_p1) = tuplesort_begin_datum(INT8OID, Int8LessOperator, InvalidOid, false, (int) (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 3) / 1024), NULL, TUPLESORT_NONE);
-	else if (k == 1)
-		tuplesort_putdatum((*arg_p1), Int64GetDatum((*arg_i640)), false);
-	else if (k == 2)
-		((*arg_b0) ? tuplesort_rescan : arg_b1 ? tuplesort_end : tuplesort_performsort)((*arg_p1));
-	else if (k == 3) {
-		Datum		d = 0;
-		bool		isn = false;
-		(*arg_b0) = tuplesort_getdatum((*arg_p1), true, false, &d, &isn, NULL);
-		(*arg_i640) = DatumGetInt64(d);
-	} else if (k == 4) {
-		AttrNumber	att[] = {1, 2, 3};
-		Oid			ops[] = {Int8LessOperator, Int4LessOperator, Int8LessOperator};
-		Oid			coll[] = {InvalidOid, InvalidOid, InvalidOid};
-		bool		nf[] = {false, false, false};
-		Oid			tps[] = {INT8OID, INT4OID, INT8OID, BYTEAOID};
-		TupleDesc	desc = CreateTemplateTupleDesc(4);
-		bytea	   *img = palloc(VARHDRSZ + (Size) arg_u640);
-		for (int i = 0; i < 4; i++)
-			TupleDescInitEntry(desc, i + 1, "c", tps[i], -1, 0);
-		sift_tupdesc_finalize(desc);
-		SET_VARSIZE(img, VARHDRSZ + (Size) arg_u640);
-		(*arg_p2) = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
-		(*arg_p3) = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
-		(*arg_p4) = img;
-		(*arg_p1) = tuplesort_begin_heap(desc, 3, att, ops, coll, nf, (int) (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 3) / 1024), NULL, (*arg_b0) ? TUPLESORT_RANDOMACCESS : TUPLESORT_NONE);
-	} else if (k == 5) {
-		TupleTableSlot *put = (*arg_p2);
-		if (arg_u640 > 0 && (*arg_p4) != NULL)
-			memcpy(VARDATA((bytea *) (*arg_p3)), (*arg_p4), (Size) arg_u640);
-		ExecClearTuple(put);
-		put->tts_values[0] = Int64GetDatum((*arg_i640));
-		put->tts_values[1] = Int32GetDatum(arg_i322);
-		put->tts_values[2] = Int64GetDatum(arg_i641);
-		put->tts_values[3] = PointerGetDatum((*arg_p3));
-		memset(put->tts_isnull, false, 4);
-		ExecStoreVirtualTuple(put);
-		tuplesort_puttupleslot((*arg_p1), put);
-	} else {
-		bool		isn = false;
-		(*arg_b0) = tuplesort_gettupleslot((*arg_p1), true, false, (*arg_p2), NULL);
-		if ((*arg_b0) && arg_u640 > 0 && (*arg_p3) != NULL)
-			memcpy((*arg_p3), VARDATA_ANY(DatumGetByteaPP(slot_getattr((*arg_p2), 4, &isn))), (Size) arg_u640);
+	PG_TRY();
+	{
+		if (k == 0)
+			(*arg_p1) = tuplesort_begin_datum(INT8OID, Int8LessOperator, InvalidOid, false, (int) (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 3) / 1024), NULL, TUPLESORT_NONE);
+		else if (k == 1)
+			tuplesort_putdatum((*arg_p1), Int64GetDatum((*arg_i640)), false);
+		else if (k == 2)
+			((*arg_b0) ? tuplesort_rescan : arg_b1 ? tuplesort_end : tuplesort_performsort)((*arg_p1));
+		else if (k == 3) {
+			Datum		d = 0;
+			bool		isn = false;
+			(*arg_b0) = tuplesort_getdatum((*arg_p1), true, false, &d, &isn, NULL);
+			(*arg_i640) = DatumGetInt64(d);
+		} else if (k == 4) {
+			AttrNumber	att[] = {1, 2, 3};
+			Oid			ops[] = {Int8LessOperator, Int4LessOperator, Int8LessOperator};
+			Oid			coll[] = {InvalidOid, InvalidOid, InvalidOid};
+			bool		nf[] = {false, false, false};
+			Oid			tps[] = {INT8OID, INT4OID, INT8OID, BYTEAOID};
+			TupleDesc	desc = CreateTemplateTupleDesc(4);
+			bytea	   *img = palloc(VARHDRSZ + (Size) arg_u640);
+			for (int i = 0; i < 4; i++)
+				TupleDescInitEntry(desc, i + 1, "c", tps[i], -1, 0);
+			sift_tupdesc_finalize(desc);
+			SET_VARSIZE(img, VARHDRSZ + (Size) arg_u640);
+			(*arg_p2) = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
+			(*arg_p3) = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
+			(*arg_p4) = img;
+			(*arg_p1) = tuplesort_begin_heap(desc, 3, att, ops, coll, nf, (int) (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 3) / 1024), NULL, (*arg_b0) ? TUPLESORT_RANDOMACCESS : TUPLESORT_NONE);
+		} else if (k == 5) {
+			TupleTableSlot *put = (*arg_p2);
+			if (arg_u640 > 0 && (*arg_p4) != NULL)
+				memcpy(VARDATA((bytea *) (*arg_p3)), (*arg_p4), (Size) arg_u640);
+			ExecClearTuple(put);
+			put->tts_values[0] = Int64GetDatum((*arg_i640));
+			put->tts_values[1] = Int32GetDatum(arg_i322);
+			put->tts_values[2] = Int64GetDatum(arg_i641);
+			put->tts_values[3] = PointerGetDatum((*arg_p3));
+			memset(put->tts_isnull, false, 4);
+			ExecStoreVirtualTuple(put);
+			tuplesort_puttupleslot((*arg_p1), put);
+		} else {
+			bool		isn = false;
+			(*arg_b0) = tuplesort_gettupleslot((*arg_p1), true, false, (*arg_p2), NULL);
+			if ((*arg_b0) && arg_u640 > 0 && (*arg_p3) != NULL)
+				memcpy((*arg_p3), VARDATA_ANY(DatumGetByteaPP(slot_getattr((*arg_p2), 4, &isn))), (Size) arg_u640);
+		}
 	}
-	CurrentResourceOwner = saved;
+	PG_FINALLY();
+	{
+		CurrentResourceOwner = saved;
+	}
+	PG_END_TRY();
 } SIFT_PG_END

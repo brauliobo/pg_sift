@@ -278,13 +278,14 @@ pub fn planner_info(root: *mut sift_abi::HostPlannerInfo) -> PlannerInfo {
 }
 #[inline]
 pub fn planner_rt(root: *mut sift_abi::HostPlannerInfo, u0: u64) -> *mut sift_abi::PgNode {
-    if root.is_null() {
+    if root.is_null() || u0 == 0 {
         return ptr::null_mut();
     }
-    // SAFETY: `root` is a live `PlannerInfo` and `u0` is a valid RT index.
+    // SAFETY: `root` is a live `PlannerInfo`; bounds-checked against `simple_rel_array_size`.
     unsafe {
         let rtes = sift_pg_sys::pg_planner_rtes(root.cast());
-        if !rtes.is_null() {
+        let sz = sift_pg_sys::pg_planner_rel_count(root.cast()).max(0) as u64;
+        if !rtes.is_null() && u0 < sz {
             (*rtes.add(u0 as usize)).cast()
         } else {
             ptr::null_mut()
@@ -293,13 +294,14 @@ pub fn planner_rt(root: *mut sift_abi::HostPlannerInfo, u0: u64) -> *mut sift_ab
 }
 #[inline]
 pub fn planner_rel(root: *mut sift_abi::HostPlannerInfo, i0: i64) -> *mut sift_abi::HostRelOptInfo {
-    if root.is_null() || i0 < 0 {
+    if root.is_null() || i0 <= 0 {
         return ptr::null_mut();
     }
-    // SAFETY: `root` is a live `PlannerInfo` and `i0` is a valid rel index.
+    // SAFETY: `root` is a live `PlannerInfo`; bounds-checked against `simple_rel_array_size`.
     unsafe {
         let rels = sift_pg_sys::pg_planner_rels(root.cast());
-        if !rels.is_null() {
+        let sz = i64::from(sift_pg_sys::pg_planner_rel_count(root.cast()).max(0));
+        if !rels.is_null() && i0 < sz {
             (*rels.add(i0 as usize)).cast()
         } else {
             ptr::null_mut()

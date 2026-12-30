@@ -318,14 +318,15 @@ unsafe fn radix_merge_parts(
 pub unsafe extern "C" fn sift_rs_radix_test_worker(
     seg: *mut c_void,
     toc: *mut c_void,
+    err: *mut sift_abi::SiftErrBuf,
 ) -> sift_abi::SiftStatus {
-    let res = (|| -> TestResult<()> {
-        let (coord, data, queue) = check_attach(seg, toc)?;
-        let c: *mut CSiftParCoord = coord.cast();
-        let p = unsafe { *data.cast::<RadixParams>() };
-        let mqh = core::ptr::with_exposed_provenance_mut(queue as usize);
-        let sh = make_radix_shape(p.mode);
-        unsafe {
+    unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            let (coord, data, queue) = check_attach(seg, toc)?;
+            let c: *mut CSiftParCoord = coord.cast();
+            let p = *data.cast::<RadixParams>();
+            let mqh = core::ptr::with_exposed_provenance_mut(queue as usize);
+            let sh = make_radix_shape(p.mode);
             if sift_radix_join(c) == 0 {
                 radix_scan_morsels(c, &sh, &p);
                 sift_radix_scan_done(c);
@@ -334,10 +335,9 @@ pub unsafe extern "C" fn sift_rs_radix_test_worker(
             radix_merge_parts(c, &sh, &p, sink);
             sift_radix_sink_finish(sink);
             sift_radix_leave(c);
-        }
-        check_detach(mqh as usize as u64)
-    })();
-    res.map_or_else(|e| e.status(), |()| sift_abi::SiftStatus::Ok)
+            check_detach(mqh as usize as u64)
+        })
+    }
 }
 unsafe extern "C" fn collect_out_rec_cb(arg: *mut c_void, rec: *const c_void, len: u32) {
     if (len as usize) != size_of::<CRadixOutRec>() {

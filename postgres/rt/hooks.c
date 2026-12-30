@@ -162,7 +162,8 @@ static void adjust_indexes(PlannerInfo *root pg_attribute_unused(), Oid relid pg
 	foreach(lc, rel->indexlist) {
 		IndexOptInfo *ii = lfirst_node(IndexOptInfo, lc);
 		Relation	idx;
-		if (ii->relam != cat->am && ii->relam != cat->col_am && ii->relam != cat->preagg_am && ii->relam != cat->proj_am && ii->relam != cat->scope_am)
+		if (ii->hypothetical ||
+			(ii->relam != cat->am && ii->relam != cat->col_am && ii->relam != cat->preagg_am && ii->relam != cat->proj_am && ii->relam != cat->scope_am))
 			continue;
 		if (ii->relam == cat->am)
 			ii->amhasgettuple = false;

@@ -219,19 +219,20 @@ typedef struct {
 BM25_LEAF(RangeInfo, bm25_pg_range_info, (PlannerInfo *root, uint64 rti)) {
 	PlannerInfo *rt = root;
 	Index x = (Index) rti;
-	RelOptInfo *d = rt->simple_rel_array[x];
-	RangeTblEntry *rte = planner_rt_fetch(x, rt);
+	bool valid = rt != NULL && x >= 1 && (int) x < rt->simple_rel_array_size;
+	RelOptInfo *d = (valid && rt->simple_rel_array != NULL) ? rt->simple_rel_array[x] : NULL;
+	RangeTblEntry *rte = (valid && rt->simple_rte_array != NULL) ? rt->simple_rte_array[x] : NULL;
 	return (RangeInfo){.rel = d,
 					   .restricts = d ? d->baserestrictinfo : NIL,
 					   .kind = d ? d->reloptkind : 0,
-					   .rtekind = rte->rtekind,
-					   .relkind = rte->relkind,
+					   .rtekind = rte ? rte->rtekind : 0,
+					   .relkind = rte ? rte->relkind : 0,
 					   .max_set = sift_limit(semi_set, SIFT_SEMI_MAX_SET),
-					   .oid = rte->relid,
+					   .oid = rte ? rte->relid : InvalidOid,
 					   .pages = d ? d->pages : 0,
 					   .tuples = d ? d->tuples : 0,
 					   .rows = d ? d->rows : 0,
-					   .inherit = rte->inh};
+					   .inherit = rte ? rte->inh : false};
 }
 typedef struct {
 	void *min_left;
@@ -609,7 +610,10 @@ typedef struct {
 	int64 kind;
 } SimpleRel;
 BM25_LEAF(SimpleRel, bm25_pg_simple_rel, (PlannerInfo * root, int64 pos)) {
-	RelOptInfo *r = root->simple_rel_array[pos];
+	RelOptInfo *r = (root != NULL && root->simple_rel_array != NULL && pos >= 1 &&
+					 pos < root->simple_rel_array_size)
+						? root->simple_rel_array[pos]
+						: NULL;
 	return (SimpleRel){.rel = r,
 					   .paths = r ? r->pathlist : NIL,
 					   .cheapest = r ? r->cheapest_total_path : NULL,

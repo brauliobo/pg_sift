@@ -95,6 +95,7 @@ typedef struct RootCompareShape {
 void f2r_compare_shape(const IndexPath *ip, RestrictInfo *ri, RootCompareShape *out) {
 	out->nargs = list_length(((const RowCompareExpr *) ri->clause)->largs);
 	out->nkeys = ip->indexinfo->nkeycolumns;
+	out->present = false;
 	foreach_node(IndexClause, have, ip->indexclauses)
 		if (have->rinfo == ri)
 			out->present = true;

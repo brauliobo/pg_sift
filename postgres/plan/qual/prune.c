@@ -293,8 +293,12 @@ bool sift_prune_share(PlannerInfo *root, PartitionPruneInfo *pr, Node *array, bo
 			SIFT_WALK_STEP(pi_w);
 			has_s |= (pi->initial_pruning_steps != NIL);
 			{
-				RelOptInfo *part = root->simple_rel_array[pi->rtindex];
-				if (part == NULL)
+				RelOptInfo *part =
+					(root->simple_rel_array != NULL && pi->rtindex >= 1 &&
+					 pi->rtindex < root->simple_rel_array_size)
+						? root->simple_rel_array[pi->rtindex]
+						: NULL;
+				if (part == NULL || part->part_scheme == NULL)
 					return false;
 				const StrategyNumber eqs =
 					part->part_scheme->strategy == PARTITION_STRATEGY_HASH

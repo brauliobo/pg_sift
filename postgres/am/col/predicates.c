@@ -491,25 +491,37 @@ SiftStatus sift_cm_proj_filter_served_pg(void *p0, void *p1, void *filter, bool 
 	int sec, nest, x = -1;
 	if (!sift_may_inspect_as(GetOuterUserId(), RelationGetRelid(heap)))
 	aclcheck_error(ACLCHECK_NO_PRIV, OBJECT_TABLE, RelationGetRelationName(heap));
-	GetUserIdAndSecContext(&uid, &sec), SetUserIdAndSecContext(heap->rd_rel->relowner, sec | SECURITY_RESTRICTED_OPERATION), (nest = NewGUCNestLevel()), RestrictSearchPath();
-	List *pred = RelationGetIndexPredicate(idx);
-	char *sql = psprintf("CREATE INDEX ON t USING sift_col (x) WHERE %s", (const char *) filter);
-	ParseState *ps = make_parsestate(NULL);
-	(ps->p_sourcetext = sql), addNSItemToQuery(ps, addRangeTableEntryForRelation(ps, heap, AccessShareLock, NULL, false, true), true, true, true);
-	Node *expr = transformWhereClause(ps, proj_parse_stmt(sql, 1, false, true)->whereClause, EXPR_KIND_INDEX_PREDICATE, "WHERE");
-	assign_expr_collations(ps, expr);
-	List *conj = make_ands_implicit((Expr *) canonicalize_qual((Expr *) eval_const_expressions(NULL, expr), true));
-	free_parsestate(ps);
-	Bitmapset *attrs = NULL;
-	bool holds = true;
-	pull_varattnos((Node *) conj, 1, &attrs);
-	while (holds && (x = bms_next_member(attrs, x)) >= 0) {
-	bool h = false;
-	for (int i = 0; i < idx->rd_index->indnatts; i++)
-	h |= idx->rd_index->indkey.values[i] == x + FirstLowInvalidHeapAttributeNumber;
-	holds = h;
+	GetUserIdAndSecContext(&uid, &sec);
+	SetUserIdAndSecContext(heap->rd_rel->relowner, sec | SECURITY_RESTRICTED_OPERATION);
+	nest = NewGUCNestLevel();
+	PG_TRY();
+	{
+		RestrictSearchPath();
+		List *pred = RelationGetIndexPredicate(idx);
+		char *sql = psprintf("CREATE INDEX ON t USING sift_col (x) WHERE %s", (const char *) filter);
+		ParseState *ps = make_parsestate(NULL);
+		(ps->p_sourcetext = sql), addNSItemToQuery(ps, addRangeTableEntryForRelation(ps, heap, AccessShareLock, NULL, false, true), true, true, true);
+		Node *expr = transformWhereClause(ps, proj_parse_stmt(sql, 1, false, true)->whereClause, EXPR_KIND_INDEX_PREDICATE, "WHERE");
+		assign_expr_collations(ps, expr);
+		List *conj = make_ands_implicit((Expr *) canonicalize_qual((Expr *) eval_const_expressions(NULL, expr), true));
+		free_parsestate(ps);
+		Bitmapset *attrs = NULL;
+		bool holds = true;
+		pull_varattnos((Node *) conj, 1, &attrs);
+		while (holds && (x = bms_next_member(attrs, x)) >= 0) {
+			bool h = false;
+			for (int i = 0; i < idx->rd_index->indnatts; i++)
+				h |= idx->rd_index->indkey.values[i] == x + FirstLowInvalidHeapAttributeNumber;
+			holds = h;
+		}
+		*result_out = pred == NIL ? holds : predicate_implied_by(pred, conj, false) && (predicate_implied_by(conj, pred, false) || holds);
 	}
-	(*result_out = pred == NIL ? holds : predicate_implied_by(pred, conj, false) && (predicate_implied_by(conj, pred, false) || holds)), AtEOXact_GUC(false, nest), SetUserIdAndSecContext(uid, sec));
+	PG_FINALLY();
+	{
+		AtEOXact_GUC(false, nest);
+		SetUserIdAndSecContext(uid, sec);
+	}
+	PG_END_TRY());
 }
 SiftStatus sift_r3_proj_validate_stmt(const char *sql, int nleaves, bool with, bool filtered, SiftErrBuf *err) { CF_TRY(err, (void) proj_parse_stmt(sql, nleaves, with, filtered)); }
 SiftStatus sift_r3_pred_deconstruct_array_try(size_t arr_datum, uint32 *out_elemtype, void **out_elems, void **out_nulls, int *out_n, SiftErrBuf *err) {
@@ -661,9 +673,13 @@ static void move_trigger_dep(Oid from, Oid to, Oid trigger) {
 void sift_cm_th_register_swap_xact(bool b0) { (void) (b0 ? RegisterXactCallback(r3_hear_swap_xact_cb, NULL) : UnregisterXactCallback(r3_hear_swap_xact_cb, NULL), 0); }
 SiftStatus sift_cm_register_reset(SiftErrBuf *eb)
 {
-	CF_TRY(eb, MemoryContextCallback *cb = MemoryContextAlloc(ActivePortal->portalContext, sizeof *cb);
+	CF_TRY(eb,
+		   MemoryContext cx = (ActivePortal != NULL && ActivePortal->portalContext != NULL)
+								  ? ActivePortal->portalContext
+								  : TopTransactionContext;
+		   MemoryContextCallback *cb = MemoryContextAlloc(cx, sizeof *cb);
 		   (*cb = (MemoryContextCallback){.func = r3_clear_ric_cb}),
-		   MemoryContextRegisterResetCallback(ActivePortal->portalContext, cb));
+		   MemoryContextRegisterResetCallback(cx, cb));
 }
 SiftStatus sift_r3_th_create_trigger(uint32 u0, void *p0, int i0, SiftErrBuf *err) {
 	CF_TRY(err, Oid relid = (Oid) u0, fn = th_lookup_func(false);

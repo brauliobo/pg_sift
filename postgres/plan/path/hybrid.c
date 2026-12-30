@@ -108,6 +108,8 @@ static int probe_first_n = 0;
 static bool ap_probe_once_stats_hook(PlannerInfo *r, RangeTblEntry *e, AttrNumber a, VariableStatData *v) {
 	bool found = false;
 	if (probe_once_prev == NULL) {
+		if (e == NULL || v == NULL)
+			return false;
 		if ((e->rtekind == RTE_SUBQUERY && !e->inh) || (e->rtekind == RTE_CTE && !e->self_reference)) {
 			probe_subq_vd = v;
 			probe_subq_root = r;
@@ -121,7 +123,7 @@ static bool ap_probe_once_stats_hook(PlannerInfo *r, RangeTblEntry *e, AttrNumbe
 		RelOptInfo *rel = NULL;
 		if (r != NULL && r->simple_rte_array != NULL && r->simple_rel_array != NULL) {
 			for (int i = 1; i < r->simple_rel_array_size; i++) {
-				if (r->simple_rte_array[i] == e) {
+				if (r->simple_rte_array[i] == e && r->simple_rel_array[i] != NULL) {
 					rel = r->simple_rel_array[i];
 					break;
 				}
@@ -378,7 +380,7 @@ ap_d_scope_cat(ApScopeCatalog *a)
 				ap_union_inval_reg = true;
 			}
 			if (x1 == 101)
-				a->object = GetActiveSnapshot();
+				a->object = ActiveSnapshotSet() ? GetActiveSnapshot() : NULL;
 			else if (x1 == 102)
 				a->action = IsMVCCSnapshot((Snapshot) p0);
 			else
@@ -560,7 +562,7 @@ sift_ap_hyb_pathlist(PlannerInfo *r, RelOptInfo *rel, Index rti pg_attribute_unu
 void
 sift_ap_hyb_upper_paths(PlannerInfo *r, UpperRelationKind s, RelOptInfo *in, RelOptInfo *out, void *ex)
 {
-	if (s == UPPERREL_GROUP_AGG && in->reloptkind == RELOPT_BASEREL) {
+	if (s == UPPERREL_GROUP_AGG && in != NULL && in->reloptkind == RELOPT_BASEREL) {
 		ApHybPlanScratch sc;
 		S1Io		io = {.subject = SIFT_U64_PTR(r), .input = SIFT_U64_PTR(in), .context = SIFT_U64_PTR(out), .target = SIFT_U64_PTR(ex), .data = SIFT_U64_PTR(&sc)};
 

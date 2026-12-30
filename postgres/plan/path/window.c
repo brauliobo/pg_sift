@@ -340,7 +340,11 @@ SiftStatus sift_ca_append(bool *flag0, bool *flag1, bool *flag2, void **arg0, vo
 	); }
 SiftStatus sift_ca_register(PlannerInfo *arg0, RelOptInfo *arg1, Plan *arg2, SiftErrBuf *err) { SIFT_LEAF_TRY( {
 			PlannerInfo *r = (PlannerInfo *)arg0;
-			RelOptInfo *dim = (RelOptInfo *)arg1, *sl = dim->relid ? r->simple_rel_array[dim->relid] : NULL;
+			RelOptInfo *dim = (RelOptInfo *)arg1;
+			RelOptInfo *sl = (r->simple_rel_array != NULL && dim->relid >= 1 &&
+							  (int) dim->relid < r->simple_rel_array_size)
+								 ? r->simple_rel_array[dim->relid]
+								 : NULL;
 			Index orig = dim->relid, rti = orig;
 			RangeTblEntry *rte;
 			if (!orig || dim->rtekind != RTE_SUBQUERY || (sl && sl->subroot == dim->subroot))

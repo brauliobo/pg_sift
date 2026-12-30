@@ -16,15 +16,15 @@ pub(crate) fn path_outer(p: *const sift_abi::PgNode) -> *mut sift_abi::PgNode {
     }
 }
 pub(crate) fn simple_rel(p: *const sift_abi::PgNode, i: i64) -> *mut sift_abi::PgNode {
+    if p.is_null() || i <= 0 {
+        return ptr::null_mut();
+    }
     unsafe {
-        if i < 0 || i >= i64::from(pg::pg_planner_rel_count(p.cast())) {
+        let rels = pg::pg_planner_rels(p.cast());
+        if rels.is_null() || i >= i64::from(pg::pg_planner_rel_count(p.cast())) {
             ptr::null_mut()
         } else {
-            (pg::pg_planner_rels(p.cast())
-                .add(i as usize)
-                .read()
-                .cast::<c_void>())
-            .cast()
+            (rels.add(i as usize).read().cast::<c_void>()).cast()
         }
     }
 }

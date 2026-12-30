@@ -699,7 +699,9 @@ st_op_gbuf_gpu_kll_proj(uint32 op, ColumnProjection *r) {
 		r->result_code = !nl;
 	}
 	else if (k == 4)
-		r->mode = sift_preagg_index_kll(rel, r->oid, (AttrNumber) r->result_code, GetActiveSnapshot(), ST_M(SiftKll, r->index));
+		r->mode = ActiveSnapshotSet()
+					  ? sift_preagg_index_kll(rel, r->oid, (AttrNumber) r->result_code, GetActiveSnapshot(), ST_M(SiftKll, r->index))
+					  : false;
 	else if (k == 5) {
 		int32		s = r->mode;
 		if (s == 0) {

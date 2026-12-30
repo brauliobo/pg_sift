@@ -803,6 +803,9 @@ pub fn probe_once_stats_hook_rs(
     attnum: i16,
     vardata: u64,
 ) -> Result<bool, SiftError> {
+    if rte.is_null() || vardata == 0 {
+        return Ok(false);
+    }
     let rk = read::rte_kind(rte);
     let is_subq_or_cte = (rk == PG_RTE_SUBQUERY && read::rte_inh(rte) == 0)
         || (rk == PG_RTE_CTE && read::rte_self_reference(rte) == 0);
@@ -864,7 +867,6 @@ pub fn probe_once_stats_hook_rs(
         Action::Done => return Ok(false),
         Action::Proceed(mcxt) => mcxt,
     };
-    let vrel = fd_get(vardata as usize as *mut PgNode, FD_VSD_REL);
     let rel = rel_for_rte_rs(root as usize as *mut PgNode, rte);
     if rel == 0 {
         return Ok(false);
@@ -904,15 +906,13 @@ pub fn probe_once_stats_hook_rs(
     if is_first {
         return Ok(false);
     }
-    if vrel == rel {
-        let sh = shadow_rel_for_rs(
-            relid,
-            root,
-            rel as usize as *mut PgNode,
-            mcxt as usize as *mut PgNode,
-        )?;
-        fd_set_ptr(vardata as usize as *mut PgNode, FD_VSD_REL, sh);
-    }
+    let sh = shadow_rel_for_rs(
+        relid,
+        root,
+        rel as usize as *mut PgNode,
+        mcxt as usize as *mut PgNode,
+    )?;
+    fd_set_ptr(vardata as usize as *mut PgNode, FD_VSD_REL, sh);
     cte::plan(&[
         11,
         (rte) as usize as u64,
