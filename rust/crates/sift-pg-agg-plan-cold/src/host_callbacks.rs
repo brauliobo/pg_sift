@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<451> = sift_pg_base::FnTable([
+pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<449> = sift_pg_base::FnTable([
     crate::plan::node::misc::agg_builtin_fid_raises as *const (),
     crate::plan::pb::exports::agg_explain_begin as *const (),
     crate::plan::pb::exports::agg_explain_planned as *const (),
@@ -59,7 +59,7 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<451> = sift_pg_base
     crate::plan::pb::exports::card::sift_agg_compile_aggregate as *const (),
     crate::plan::ir::extract_grain::sift_agg_compile_fact_source as *const (),
     crate::plan::rewrites::plan::sift_agg_compile_on as *const (),
-    crate::plan::star::plan::sift_agg_compile_snap as *const (),
+    crate::plan::expr::vector_runtime::vx_ext_cmp_str as *const (),
     crate::plan::pb::exports::sift_agg_const_array_len as *const (),
     crate::plan::pb::exports::sift_agg_cut_desc as *const (),
     crate::plan::pb::misc::sift_agg_cut_mark as *const (),
@@ -87,7 +87,7 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<451> = sift_pg_base
     crate::plan::rewrites::path_build::sift_agg_explain_index as *const (),
     crate::plan::node::explain::sift_agg_explain_stream_keys as *const (),
     crate::plan::unnest::test_eval::sift_agg_ext_required_elems as *const (),
-    crate::plan::rewrites::partition::sift_agg_fact_paths as *const (),
+    crate::plan::expr::vector_runtime::vx_ext_num_arith as *const (),
     crate::plan::pb::read::sift_agg_fetch_cost as *const (),
     crate::plan::node::misc::sift_agg_fifo_clear as *const (),
     crate::plan::node::misc::sift_agg_fifo_get as *const (),
@@ -450,6 +450,4 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<451> = sift_pg_base
     crate::plan::s1::exports::sift_vn_rewrite_aggs_opts as *const (),
     crate::plan::expr::vector_runtime::vx_ext_cast_to_datum as *const (),
     crate::plan::expr::vector_runtime::vx_ext_cmp_numeric as *const (),
-    crate::plan::expr::vector_runtime::vx_ext_cmp_str as *const (),
-    crate::plan::expr::vector_runtime::vx_ext_num_arith as *const (),
 ]);

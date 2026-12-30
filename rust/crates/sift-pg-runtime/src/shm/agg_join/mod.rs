@@ -31,17 +31,16 @@ pub unsafe fn invoke_ext(
     unsafe { cb(ctx.cast(), op, a, b, c, in_u64, n_u64, in_i32, n_i32, io_u8, n_u8, out, eb) }
 }
 #[derive(Copy, Clone)]
-pub(crate) enum JoinExtCtx {
+pub(crate) enum JoinExtCtx<'a> {
     None,
-    ForClauseC { fn_ptr: u64, arg: u64 },
-    ForClauseRs { fn_ptr: fn(u64, *mut sift_abi::PgNode) -> Result<bool, SiftError>, arg: *mut sift_abi::PgNode },
+    ForClause(&'a dyn Fn(u64) -> Result<bool, SiftError>),
     PeriodPlaceRs { fn_ptr: fn(u64, u64, u64) -> Result<bool, SiftError> },
 }
-pub(crate) const HOST: PgJoinHost = PgJoinHost { ctx: JoinExtCtx::None };
-pub(crate) struct PgJoinHost {
-    pub ctx: JoinExtCtx,
+pub(crate) const HOST: PgJoinHost<'static> = PgJoinHost { ctx: JoinExtCtx::None };
+pub(crate) struct PgJoinHost<'a> {
+    pub ctx: JoinExtCtx<'a>,
 }
-impl JoinHost for PgJoinHost {
+impl JoinHost for PgJoinHost<'_> {
     type Error = SiftError;
     #[inline]
     fn bms_read(&self, bms_ptr: u64) -> Result<sift_col_api::agg_join::host::RelSet, Self::Error> {

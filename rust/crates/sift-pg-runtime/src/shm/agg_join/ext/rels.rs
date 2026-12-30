@@ -171,7 +171,7 @@ fn build_bounds_range_ast(
     join_host::complex::build_expr(u64::from(range_oid), ptr::null_mut(), 1, &arms_n).map(|out| out[0].cast())
 }
 pub(crate) fn handle_period_ext(
-    ctx: JoinExtCtx,
+    ctx: JoinExtCtx<'_>,
     op: u32,
     a: *mut u8,
     b: u64,

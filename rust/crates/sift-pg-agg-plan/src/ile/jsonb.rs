@@ -424,45 +424,50 @@ const fn vatt_raises(attno: i32) -> bool {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_strip_safe_json_casts(p: *mut c_void, node: *mut c_void) -> *mut c_void {
+    ile_pg_entry!(node, { strip_safe_json_casts(p.cast(), node.cast()).map(|n| n.cast()) })
+}
+pub(crate) fn strip_safe_json_casts(
+    p: *mut sift_abi::PgNode,
+    node: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    // SAFETY: a non-null `p` is the live plan being built.
     unsafe {
-        ile_pg_entry!(node, {
-            if p.is_null() || node.is_null() {
-                return Ok(node);
-            }
-            let spec_p = u64_ptr::<CSiftAggSpec>(native::json_raw(1, p, 0, 0, 0, 0, 0)?[0]);
-            (tree_mutate(node.cast(), false, 0, |n| {
-                match node_tag(n) {
-                    TAG_VAR => {
-                        let vatt = i32::from(((pg_fields::var_info(n.cast()) >> 16) & 0xffff) as i16);
-                        if (vatt >= SIFT_AGG_JMEMBER_VATT || vatt_raises(vatt))
-                            && json_check_vatt_safe_impl(p.cast_const().cast(), vatt)?
-                        {
-                            return Ok(MutAction::Replace(quiet_param_impl(n)?));
-                        }
+        if p.is_null() || node.is_null() {
+            return Ok(node);
+        }
+        let spec_p = u64_ptr::<CSiftAggSpec>(native::json_raw(1, p, 0, 0, 0, 0, 0)?[0]);
+        (tree_mutate(node.cast(), false, 0, |n| {
+            match node_tag(n) {
+                TAG_VAR => {
+                    let vatt = i32::from(((pg_fields::var_info(n.cast()) >> 16) & 0xffff) as i16);
+                    if (vatt >= SIFT_AGG_JMEMBER_VATT || vatt_raises(vatt))
+                        && json_check_vatt_safe_impl(p.cast_const().cast(), vatt)?
+                    {
+                        return Ok(MutAction::Replace(quiet_param_impl(n)?));
                     }
-                    TAG_FUNCEXPR | TAG_COERCE_VIA_IO => {
-                        let spec = &*spec_p;
-                        let mut col = CSiftAggCol::default();
-                        if !spec.exact_numeric_paths.is_null()
-                            && numeric_cast_path(p.cast(), n, &mut col)?
-                            && guarded_numeric_path(spec, &col)?
-                        {
-                            return Ok(MutAction::Replace(quiet_param_impl(n)?));
-                        }
-                        let jv = native::json_ptr(7, p, n, 0, 0, 0, 0)?;
-                        if node_tag(jv) == TAG_VAR {
-                            let vatt = i32::from(((pg_fields::var_info(jv.cast()) >> 16) & 0xffff) as i16);
-                            if json_check_vatt_safe_impl(p.cast_const().cast(), vatt)? {
-                                return Ok(MutAction::Replace(quiet_param_impl(n)?));
-                            }
-                        }
-                    }
-                    _ => {}
                 }
-                Ok(MutAction::Recurse)
-            }))
-            .map(|p| p.cast())
-        })
+                TAG_FUNCEXPR | TAG_COERCE_VIA_IO => {
+                    let spec = &*spec_p;
+                    let mut col = CSiftAggCol::default();
+                    if !spec.exact_numeric_paths.is_null()
+                        && numeric_cast_path(p.cast(), n, &mut col)?
+                        && guarded_numeric_path(spec, &col)?
+                    {
+                        return Ok(MutAction::Replace(quiet_param_impl(n)?));
+                    }
+                    let jv = native::json_ptr(7, p, n, 0, 0, 0, 0)?;
+                    if node_tag(jv) == TAG_VAR {
+                        let vatt = i32::from(((pg_fields::var_info(jv.cast()) >> 16) & 0xffff) as i16);
+                        if json_check_vatt_safe_impl(p.cast_const().cast(), vatt)? {
+                            return Ok(MutAction::Replace(quiet_param_impl(n)?));
+                        }
+                    }
+                }
+                _ => {}
+            }
+            Ok(MutAction::Recurse)
+        }))
+        .map(|p| p.cast())
     }
 }
 pub unsafe extern "C" fn sift_agg_jsonb_expr_typeof_checked(

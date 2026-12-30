@@ -7,7 +7,6 @@ pub mod host;
 pub mod hybrid;
 
 pub mod qual;
-pub mod star_plan;
 use crate::plan::host::operations;
 use sift_host::SiftError;
 #[inline]

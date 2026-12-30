@@ -736,8 +736,8 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_wt_release ((void (*)(SiftWriteTarget *wt, SiftExtent *ext, int n)) sift_vtbl_runtime_crt_host[19])
 #define vx_ext_cast_to_datum ((void (*)(MemoryContext bcx, SiftVec *d, const SiftVec *a, SiftVecType from, int scale_from, const uint64 *chk, uint16 n)) sift_vtbl_agg_plan_host_pg[447])
 #define vx_ext_cmp_numeric ((void (*)(const SiftVec *a, const SiftVec *b, SiftCmpOp cmp, const uint64 *act, uint16 n, uint64 *true_out)) sift_vtbl_agg_plan_host_pg[448])
-#define vx_ext_cmp_str ((void (*)(const SiftVec *a, const SiftVec *b, const SiftStrView *bc, bool bk, SiftCmpOp cmp, Oid collid, const uint64 *act, uint16 n, uint64 *true_out)) sift_vtbl_agg_plan_host_pg[449])
-#define vx_ext_num_arith ((void (*)(MemoryContext bcx, SiftVec *d, uint64 *buf, const SiftVec *a, const SiftVec *b, SiftVecOpCode code, const uint64 *chk, uint16 n, Fail *f)) sift_vtbl_agg_plan_host_pg[450])
+#define vx_ext_cmp_str ((void (*)(const SiftVec *a, const SiftVec *b, const SiftStrView *bc, bool bk, SiftCmpOp cmp, Oid collid, const uint64 *act, uint16 n, uint64 *true_out)) sift_vtbl_agg_plan_host_pg[58])
+#define vx_ext_num_arith ((void (*)(MemoryContext bcx, SiftVec *d, uint64 *buf, const SiftVec *a, const SiftVec *b, SiftVecOpCode code, const uint64 *chk, uint16 n, Fail *f)) sift_vtbl_agg_plan_host_pg[86])
 #define xtime_bound ((int (*)(Oid coltype, Oid argtype, Datum d, int *strat, int64 *v)) sift_vtbl_col_am[16])
 #define xtime_pair ((bool (*)(Oid coltype, Oid argtype)) sift_vtbl_table_col_am[3])
 #endif

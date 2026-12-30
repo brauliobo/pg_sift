@@ -1,4 +1,6 @@
 #[cfg(feature = "host-pg")]
+pub mod columns;
+#[cfg(feature = "host-pg")]
 pub mod dense;
 #[cfg(feature = "host-pg")]
 pub mod exec;
@@ -16,8 +18,6 @@ pub mod lazy_probe;
 pub mod leaves;
 #[cfg(feature = "host-pg")]
 pub mod plan;
-#[cfg(feature = "host-pg")]
-pub mod plan_core;
 #[cfg(feature = "host-pg")]
 pub mod probe;
 #[cfg(feature = "host-pg")]

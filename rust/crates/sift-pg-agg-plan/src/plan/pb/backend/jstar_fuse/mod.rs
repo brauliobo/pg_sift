@@ -7,9 +7,9 @@ pub mod join_inputs;
 use super::{bridge, pb_cb, u2p};
 use crate::abi::consts::{PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_DIM};
 use crate::hooks::{
-    sift_agg_join_is_sip_path, sift_agg_join_need_block, sift_agg_join_own_paths, sift_agg_join_path_raises,
-    sift_agg_join_scan_path, sift_agg_join_subquery_blocking, sift_agg_join_whole_input,
-    sift_agg_join_whole_input_block, sift_agg_pair_expr, sift_agg_rels_have_index, sift_store_ops_for_oid, zone_is_utc,
+    join_pair_expr, sift_agg_join_is_sip_path, sift_agg_join_need_block, sift_agg_join_own_paths,
+    sift_agg_join_path_raises, sift_agg_join_scan_path, sift_agg_join_subquery_blocking, sift_agg_join_whole_input,
+    sift_agg_join_whole_input_block, sift_agg_rels_have_index, sift_store_ops_for_oid, zone_is_utc,
 };
 use crate::ile::call_raises;
 use crate::ile::call_raises_ops::{btree_pair_user_proc_impl, type_user_compared_impl};
@@ -141,7 +141,7 @@ pub(crate) fn series_plan(
     let root = fd_ptr(p, FD_AGGPLAN_ROOT).cast::<sift_abi::HostPlannerInfo>();
     let rcol = fd_addr(xs, FD_SIFTAGGEXT_RCOL);
     for (sd, bd) in crate::plan::host::client::list_ptrs(args).take(2).enumerate() {
-        let e = unsafe { pg_try_call(|| (sift_agg_pair_expr(p.cast(), bd.cast())).cast::<sift_abi::PgNode>()) }?;
+        let e = join_pair_expr(p.cast(), bd.cast())?;
         if e.is_null() {
             return Ok(false);
         }

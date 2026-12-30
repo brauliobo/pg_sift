@@ -259,7 +259,7 @@ typedef struct ZoneOff
 	int64		hi;
 	int64		reach;			/* the pieces are PostgreSQL's boundaries up to here; after it the zone has no more boundaries in its table but a rule that goes on changing the offset */
 } ZoneOff;
-#define zone_open ((ZoneOff * (*)(MemoryContext cxt, const pg_tz *tz)) sift_vtbl_runtime_host_pg[128])
+#define zone_open ((ZoneOff * (*)(MemoryContext cxt, const pg_tz *tz)) sift_vtbl_runtime_host_pg[4])
 extern void zone_cover(ZoneOff *z, int64 lo, int64 hi);
 extern bool zone_is_utc(const pg_tz *tz);
 static inline bool

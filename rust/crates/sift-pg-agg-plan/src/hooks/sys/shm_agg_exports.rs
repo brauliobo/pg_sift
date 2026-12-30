@@ -1,4 +1,4 @@
-use sift_abi::handles::{EquivalenceClass, OpExpr, Path, RestrictInfo};
+use sift_abi::handles::{EquivalenceClass, Path};
 crate::agg_plan_hooks! {
     sys_shm_agg_exports: SysShmAggExportsHooks;
     [] safe fn batch_path_rows(path: u64) -> Result<f64, sift_host::SiftError>;
@@ -14,7 +14,6 @@ crate::agg_plan_hooks! {
     [] safe fn join_ec_equates(ec: u64) -> Result<bool, sift_host::SiftError>;
     [] safe fn join_fact_empty_reads(root: u64, out_rel: u64, cut: u64, fact: u64, sh: u64) -> Result<(u32, u64, bool), sift_host::SiftError>;
     [] safe fn join_fact_needs_elem(root: u64, lns: u64, f: i32) -> Result<bool, sift_host::SiftError>;
-    [] safe fn join_for_clauses_rs(root: u64, base: u64, fn_ptr: fn(u64, *mut sift_abi::PgNode) -> Result<bool, sift_host::SiftError>, arg: *mut sift_abi::PgNode) -> Result<bool, sift_host::SiftError>;
     [] safe fn join_key_op(ri: u64) -> Result<(u64, bool), sift_host::SiftError>;
     [] safe fn join_key_prune_one(p: u64, fvar: u64, dim_rel: u64, dvar: u64) -> Result<(), sift_host::SiftError>;
     [] safe fn join_key_types_agree(f: u32, d: u32, coll: u32) -> Result<bool, sift_host::SiftError>;
@@ -28,20 +27,19 @@ crate::agg_plan_hooks! {
     [] safe fn join_seed_dims(p: u64, sh: u64, extra: u64, allow_tests: bool) -> Result<bool, sift_host::SiftError>;
     [] safe fn join_seed_resid(p: u64, sh: u64) -> Result<bool, sift_host::SiftError>;
     [] safe fn join_std_ec_ops(ec: u64) -> Result<bool, sift_host::SiftError>;
+    [] safe fn join_clause_op(ri: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, sift_host::SiftError>;
+    [] safe fn join_dim_dense_bytes(root: *mut sift_abi::PgNode, rel: *mut sift_abi::PgNode, mode: u32, nkeys: i32, key: *mut sift_abi::PgNode, fact_type: u32, budget: u64) -> Result<(f64, f64, bool), sift_host::SiftError>;
+    [] safe fn join_dim_guards(root: *mut sift_abi::PgNode, out_rel: *mut sift_abi::PgNode, dim_rels: *mut sift_abi::PgNode, dims: *const sift_abi::PgNode, ndims: usize) -> Result<(bool, u32, u32), sift_host::SiftError>;
+    [] safe fn join_dim_rel_readable_lim(root: *mut sift_abi::PgNode, rel: *mut sift_abi::PgNode) -> Result<(bool, bool), sift_host::SiftError>;
+    [] safe fn join_first_quals(root: *mut sift_abi::PgNode, fact: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, sift_host::SiftError>;
+    [] safe fn join_for_clauses(root: u64, base: u64, clause: &dyn Fn(u64) -> Result<bool, sift_host::SiftError>) -> Result<bool, sift_host::SiftError>;
+    [] safe fn join_in_target(rel: *mut sift_abi::PgNode, v: *mut sift_abi::PgNode) -> Result<bool, sift_host::SiftError>;
+    [] safe fn join_key_type_ok(typid: u32) -> Result<bool, sift_host::SiftError>;
+    [] safe fn join_pair_expr(p: *mut sift_abi::PgNode, e: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, sift_host::SiftError>;
     [] safe fn note_try_fact();
-    [unsafe extern "C" ] unsafe fn sift_agg_dim_dense_bytes(root: *mut sift_abi::HostPlannerInfo, rel: *const sift_abi::HostRel, mode: u32, nkeys: core::ffi::c_int, dvar: *const sift_abi::handles::Var, ftype: u32, budget: u64, span_out: *mut f64, sparse_out: *mut bool) -> f64;
-    [unsafe extern "C" ] unsafe fn sift_agg_dim_rel_readable_lim(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, limited: *mut bool) -> bool;
-    [extern "C" ] safe fn sift_agg_ec_equates(ec: *const EquivalenceClass) -> bool;
-    [extern "C" ] safe fn sift_agg_in_target(rel: *const sift_abi::HostRelOptInfo, v: *const sift_abi::handles::Var) -> bool;
-    [extern "C" ] safe fn sift_agg_join_add_result(p: *mut core::ffi::c_void, topk: u32, extra: *mut core::ffi::c_void, group_exprs: *mut sift_abi::PgList, children: *mut sift_abi::PgList, startup: f64, total: f64, input_rows: f64);
-    [extern "C" ] safe fn sift_agg_join_charge_and_lift(fact: *const sift_abi::HostRelOptInfo, out_rel: *mut core::ffi::c_void, guess: f64, skew: f64, input_rows: f64, charge: *mut f64) -> f64;
     [extern "C" ] safe fn sift_agg_join_cut_rels(r: *mut core::ffi::c_void, o: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
-    [unsafe extern "C" ] unsafe fn sift_agg_join_dim_guards(root: *mut sift_abi::HostPlannerInfo, out_rel: *mut core::ffi::c_void, dim_rels: *mut core::ffi::c_void, dims: *const core::ffi::c_void, nd: core::ffi::c_int, nmain: core::ffi::c_int, guards: *mut u32, any_row_guards: *mut u32) -> bool;
-    [extern "C" ] safe fn sift_agg_join_first_quals(root: *mut sift_abi::HostPlannerInfo, fact: *const sift_abi::HostRelOptInfo) -> *mut sift_abi::PgList;
     [extern "C" ] safe fn sift_agg_join_has_custom_path(p: *const sift_abi::handles::Path) -> bool;
     [extern "C" ] safe fn sift_agg_join_is_sip_path(p: *const sift_abi::handles::Path) -> bool;
-    [unsafe extern "C" ] unsafe fn sift_agg_join_key_op(ri: *const RestrictInfo, null_safe: *mut bool) -> *const OpExpr;
-    [extern "C" ] safe fn sift_agg_join_key_prune_one(p: *mut core::ffi::c_void, fvar: *const sift_abi::handles::Var, dim_rel: *mut sift_abi::HostRelOptInfo, dvar: *const sift_abi::handles::Var);
     [extern "C" ] safe fn sift_agg_join_need_block(r: *mut core::ffi::c_void) -> bool;
     [extern "C" ] safe fn sift_agg_join_own_paths(r: *mut core::ffi::c_void, o: *mut core::ffi::c_void) -> *mut sift_abi::PgList;
     [extern "C" ] safe fn sift_agg_join_path_raises(r: *mut core::ffi::c_void, p: *const sift_abi::handles::Path, jq: *const core::ffi::c_void) -> bool;
@@ -49,9 +47,6 @@ crate::agg_plan_hooks! {
     [extern "C" ] safe fn sift_agg_join_subquery_blocking(r: *mut core::ffi::c_void, p: *const sift_abi::handles::Path) -> bool;
     [extern "C" ] safe fn sift_agg_join_whole_input(p: *mut Path) -> *mut Path;
     [extern "C" ] safe fn sift_agg_join_whole_input_block(r: *mut core::ffi::c_void, p: *const sift_abi::handles::Path, nb: bool) -> bool;
-    [extern "C" ] safe fn sift_agg_key_type_ok(t: u32) -> bool;
-    [extern "C" ] safe fn sift_agg_key_types_agree(f: u32, d: u32, c: u32) -> bool;
-    [extern "C" ] safe fn sift_agg_pair_expr(p: *mut core::ffi::c_void, e: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode;
     [extern "C" ] safe fn sift_agg_placeholder_is_expr(r: *mut core::ffi::c_void, v: *mut core::ffi::c_void) -> bool;
     [extern "C" ] safe fn sift_agg_rels_have_index(root: *mut sift_abi::HostPlannerInfo, relids: *mut sift_abi::PgBitmapset) -> bool;
     [extern "C" ] safe fn sift_agg_spec_ext(p: *mut core::ffi::c_void) -> *mut core::ffi::c_void;

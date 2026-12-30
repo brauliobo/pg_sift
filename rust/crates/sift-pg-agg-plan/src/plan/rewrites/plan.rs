@@ -35,7 +35,7 @@ pub use crate::plan::rewrites::plan_compile::{compile_agg_native_impl, compile_s
 pub use crate::plan::rewrites::plan_paths::*;
 use crate::plan::s1::exports::{sift_vn_rewrite_aggs_opts, sift_vn_rewrite_target_opts};
 use crate::plan::spill::ht::genkey_supported;
-use crate::plan::star::plan::sift_agg_group_key_resno;
+use crate::plan::star::plan::group_key_resno;
 use crate::plan::tail::order_paths::free_spec_pub;
 use crate::plan::tail::rows_out::{placeholder_key_impl, rows_window_aggs_impl};
 use crate::plan::unnest::exists::inits::sift_agg_exists_adopt_inits;
@@ -66,9 +66,7 @@ fn compile_keys(p: *mut CAggPlan, group_exprs: *mut sift_abi::PgNode) -> Result<
             {
                 continue;
             }
-            ap.jexpr_order =
-                invoke::int_ptr_int(sift_agg_group_key_resno as *mut sift_abi::PgNode, ap.root.cast(), idx as u64)?
-                    as i64 as i32;
+            ap.jexpr_order = group_key_resno(ap.root.cast(), idx)?;
             let (ph_ok, e, unm) = placeholder_key_impl(p, out_e)?;
             ap.unmatched_null = unm;
             let k_ptr = ap.spec.key.add(ap.spec.nkeys as usize);

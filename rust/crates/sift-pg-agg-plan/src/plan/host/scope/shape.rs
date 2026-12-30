@@ -13,6 +13,7 @@ use crate::ile::jsonb_exact::sift_agg_cte_body_exact_bounded;
 use crate::ile::keys_src::{sift_agg_plan_bind, sift_agg_rel_sources_alloc};
 use crate::ile::safety::{agg_aggref_raises, agg_aggref_trans_raises};
 use crate::ile::unique_key::{sift_agg_rel_unique_on, sift_agg_unique_key};
+use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::bridge::ast_helpers::sift_agg_single_rel_query;
 use crate::plan::bridge::shells_spill::{sift_agg_elems_rte, sift_agg_elems_seed};
 use crate::plan::cte::cols_api::{plan_column_rs, plan_doc_column_rs, plan_read_column_rs};
@@ -42,11 +43,11 @@ use crate::plan::s1::exports::{
     sift_agg_case_count_pred, sift_agg_pgexpr_exec, sift_vn_rewrite_aggs_opts, sift_vn_rewrite_target_opts,
 };
 use crate::plan::spill::ht::genkey_supported;
-use crate::plan::star::plan::{sift_agg_star_column, sift_agg_star_joined_col};
+use crate::plan::star::columns;
 use crate::plan::tail::key_push::sift_agg_distinct_tests;
 use crate::plan::tail::lateral_arms::sift_agg_is_lateral_arm_case;
 use crate::plan::tail::placeholder::sift_agg_cte_drop_restated;
-use crate::plan::tail::rows_out::{sift_agg_placeholder_above_join, sift_agg_placeholder_values};
+use crate::plan::tail::rows_out::{placeholder_above_join, sift_agg_placeholder_values};
 use crate::plan::unnest::elements::sift_agg_elem_reads_as_vars;
 use crate::plan::unnest::exists::plan::sift_agg_unnest_test_vatt;
 use crate::plan::unnest::jsonb_seed::sift_agg_unnest_column;
@@ -55,6 +56,7 @@ use core::ptr;
 use safety_pred::{agg_query_dropped_may_raise, agg_query_has_outer_refs, agg_unplanned_node_may_raise};
 use sift_abi::PgNode;
 use sift_host::SiftError;
+use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::pg_try_call;
 pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Result<bool, SiftError> {
@@ -243,10 +245,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                     a.action = u64::from(f(p0.cast(), p1.cast(), a.kind != 0, p2.cast())?);
                 }
                 27 => a.action = u64::from(plan_doc_column_rs(p0.cast(), (p1) as usize as u64, p2.cast())?),
-                28 => {
-                    a.action =
-                        unsafe { pg_try_call(|| u64::from(sift_agg_star_column(p0.cast(), p1.cast(), p2.cast()))) }?
-                }
+                28 => a.action = u64::from(put_column(columns::column(plan_mut(p0.cast()), p1.cast())?, p2.cast())),
                 29 => {
                     a.root = (u2p(crate::plan::cte::cols_api::plan_json_vars_or_test_rs(
                         p0.cast(),
@@ -361,20 +360,28 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
     Ok(true)
 }
 pub(crate) mod checks;
+fn plan_mut<'a>(p: *mut CAggPlan) -> &'a mut CAggPlan {
+    // SAFETY: column requests carry the live plan being built.
+    unsafe { &mut *p }
+}
+fn put_column(col: Option<CSiftAggCol>, out: *mut CSiftAggCol) -> bool {
+    if let Some(col) = col {
+        // SAFETY: column requests carry a writable output column.
+        unsafe { *out = col };
+    }
+    col.is_some()
+}
 pub fn cte_columns(a: &mut crate::plan::host::operations::ApCteColumns) -> Result<bool, SiftError> {
     let [p, co, e] = [a.plan, a.column, a.expression.cast()];
     a.kind = match a.kind {
         1 => u64::from(
-            unsafe { pg_try_call(|| u64::from(sift_agg_star_column(p.cast(), e.cast(), co.cast()))) }? != 0
+            put_column(columns::column(plan_mut(p.cast()), e.cast())?, co.cast())
                 || unsafe { pg_try_call(|| u64::from(sift_agg_unnest_column(p.cast(), e.cast(), co.cast()))) }? != 0,
         ),
-        3 => crate::plan::host::invoke::bool_ptr_ptr_bool_ptr(
-            sift_agg_star_joined_col as *mut PgNode,
-            p.cast(),
-            e.cast(),
-            u64::from(a.numeric_paths != 0),
+        3 => u64::from(put_column(
+            columns::joined_column(plan_mut(p.cast()), e.cast(), a.numeric_paths != 0)?,
             co.cast(),
-        )?,
+        )),
         8 => {
             let mut path = ptr::null_mut::<PgNode>();
             let dc = unsafe {

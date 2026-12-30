@@ -87,8 +87,8 @@ pub use crate::plan::pb::exports::card::{
     sift_agg_agg_cost, sift_agg_aggs_row_cost, sift_agg_base_lead_att, sift_agg_cte_root, sift_agg_dim_cost,
     sift_agg_join_dim_always_read, sift_agg_join_dim_quals_raise, sift_agg_join_eclasses_raise,
     sift_agg_join_key_share, sift_agg_join_path_always_read_first, sift_agg_join_rel_raises, sift_agg_key_skew,
-    sift_agg_lead_heap_att, sift_agg_lookups_guess, sift_agg_quals_sel, sift_agg_read_cost, sift_agg_reads_other_score,
-    sift_agg_series_quals, sift_agg_series_rte, sift_agg_series_seed,
+    sift_agg_lead_heap_att, sift_agg_quals_sel, sift_agg_read_cost, sift_agg_reads_other_score, sift_agg_series_quals,
+    sift_agg_series_rte, sift_agg_series_seed,
 };
 pub use crate::plan::pb::exports::join::{
     sift_agg_join_dim_raises, sift_agg_join_fact_probe_quals, sift_agg_join_memoize_params_may_raise,
@@ -100,7 +100,7 @@ pub use crate::plan::pb::exports::{
 };
 pub use crate::plan::pb::join_star::sift_agg_series_cost;
 pub use crate::plan::qual::filter::{sift_agg_doc_present_var, sift_agg_guarded_qual};
-pub use crate::plan::rewrites::partition::{sift_agg_fact_paths, sift_agg_partitioned_rel_ok};
+pub use crate::plan::rewrites::partition::sift_agg_partitioned_rel_ok;
 pub use crate::plan::rewrites::path_build::{
     sift_agg_explain_count, sift_agg_explain_index, sift_agg_spec_collect_params,
 };
@@ -113,7 +113,6 @@ pub use crate::plan::scope::scan_shell::{
     sift_jpar_read_stats, sift_jpar_record_stats, sift_jpar_run_build, sift_jpar_worker_attach,
     sift_jpar_worker_work_mem,
 };
-pub use crate::plan::star::plan::sift_agg_star_column;
 pub use crate::plan::star::run_exports::sift_agg_star_budget;
 pub use crate::plan::tail::lateral_arms::{sift_agg_is_lateral_arm_case, sift_agg_short_mutator};
 pub use crate::plan::tail::order_paths::sift_agg_order_push_paths;
@@ -515,14 +514,6 @@ pub fn dim_path(
     }
     .map(|p| p.cast::<sift_abi::PgNode>())?)
 }
-pub fn dim_project_pexprs(
-    a: *mut PgNode,
-    b: u64,
-    value0: *mut PgNode,
-    value1: *mut PgNode,
-) -> Result<*mut PgNode, SiftError> {
-    crate::plan::star::plan_core::dim_project_pexprs(a, b as c_int, value0, value1)
-}
 pub fn dim_join_paths(
     a: *mut PgNode,
     b: *mut PgNode,
@@ -565,8 +556,7 @@ pub fn jsonb_expr_typeof_checked(
     }?)
 }
 pub fn strip_safe_json_casts(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    Ok((unsafe { pg_try_call(|| (sift_agg_strip_safe_json_casts(a.cast(), b.cast())).cast::<sift_abi::PgNode>()) }?)
-        as usize as u64)
+    crate::ile::jsonb::strip_safe_json_casts(a, b).map(|n| n as usize as u64)
 }
 pub fn plan_base_relids(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
     Ok((crate::plan::pb::core::plan_base_relids_rs(a.cast(), b.cast())?) as usize as u64)

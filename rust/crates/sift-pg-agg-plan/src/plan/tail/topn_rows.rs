@@ -6,7 +6,7 @@ use crate::hooks::{
     sift_agg_join_cut_rels, sift_agg_spec_ext, sift_agg_topn_bound, sift_agg_topn_explain, sift_is_score_expr,
     sift_store_order_ops,
 };
-use crate::ile::jsonb::sift_agg_strip_safe_json_casts;
+use crate::ile::jsonb::strip_safe_json_casts;
 use crate::ile::keys_src::{sift_agg_source_scan_price, sift_agg_table_qual_cost};
 use crate::ile::safety::agg_planned_qual_may_raise;
 use crate::ile::safety_pred::agg_planned_expr_may_raise;
@@ -42,7 +42,7 @@ use crate::plan::qual::filter::{compile_quals_impl, index_complete_impl};
 use crate::plan::rewrites::partition::{add_rows_partition_paths_impl, partitioned_rel_ok_impl};
 use crate::plan::rewrites::plan::index_owned_impl;
 use crate::plan::rewrites::plan_compile::{compile_sort_key_impl, plan_rel_impl};
-use crate::plan::star::plan::sift_agg_star_rows_paths;
+use crate::plan::star::plan::{StarOutput, StarQuery};
 use crate::plan::tail::rows_out::rows_outputs_impl;
 use crate::plan::tail::topk_hooks::{rows_count_of_impl, rows_k_of_impl};
 use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_seed;
@@ -186,13 +186,7 @@ fn rows_quiet(p: *mut CAggPlan) -> Result<bool, SiftError> {
                 )? != 0;
                 out[0] = u64::from(ok && !is_max);
             }
-            10 => {
-                out[0] = (invoke::ptr_ptr_ptr(
-                    sift_agg_strip_safe_json_casts as *mut sift_abi::PgNode,
-                    p.cast(),
-                    crate::pg::node_ptr(a),
-                )?) as usize as u64
-            }
+            10 => out[0] = strip_safe_json_casts(p.cast(), crate::pg::node_ptr(a))? as usize as u64,
             11 => {
                 let f = if b == 1 {
                     agg_planned_qual_may_raise as *mut sift_abi::PgNode
@@ -466,14 +460,7 @@ fn add_star_join_rows_paths(
     k: u32,
     cut: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    let _ = invoke::void_ptr_ptr_ptr_u32_ptr(
-        sift_agg_star_rows_paths as *mut sift_abi::PgNode,
-        root,
-        join,
-        dst,
-        u64::from(k),
-        cut,
-    )?;
+    StarQuery { root, input_rel: join, output_rel: dst, output: StarOutput::Rows(k), cut }.add_paths()?;
     let _ = invoke::void_ptr_ptr_ptr_u32_ptr(
         sift_agg_join_rows_paths as *mut sift_abi::PgNode,
         root,

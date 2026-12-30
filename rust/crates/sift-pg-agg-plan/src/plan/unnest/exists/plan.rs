@@ -674,13 +674,6 @@ pub unsafe fn unnest_exists_compile_inner(
         Ok(unnest_compile_inner(p, extra, group_exprs)? && unnest_where_inner(p)? && unnest_matches_native_inner(p)?)
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_exists_compile(
-    p: *mut crate::plan::abi::rewrite::CAggPlan,
-    extra: *mut c_void,
-    group_exprs: *mut sift_abi::PgList,
-) -> bool {
-    pg_call_ret(false, || unsafe { unnest_exists_compile_inner(p.cast(), extra.cast(), group_exprs.cast()) })
-}
 fn plain_scalar_oid(t: u32) -> bool {
     matches!(
         t,

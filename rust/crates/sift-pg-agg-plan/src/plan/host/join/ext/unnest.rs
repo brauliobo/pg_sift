@@ -147,11 +147,11 @@ pub fn each_value_read(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Re
     Ok(invoke::bool_ptr_ptr(sift_agg_each_value_read as *mut sift_abi::PgNode, a, b)?)
 }
 pub fn star_column(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr_ptr(sift_agg_star_column as *mut sift_abi::PgNode, a, b, value0)?)
+    p: *mut sift_abi::PgNode,
+    e: *mut sift_abi::PgNode,
+) -> Result<Option<sift_pg_agg_abi::core_expr_str::CSiftAggCol>, SiftError> {
+    // SAFETY: `p` is the live plan being seeded.
+    crate::plan::star::columns::column(unsafe { &mut *p.cast() }, e)
 }
 pub fn rows_compile(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr_u32(sift_agg_rows_compile as *mut sift_abi::PgNode, a, b)?)

@@ -540,9 +540,6 @@ static const SiftVec *ap_s1_sq_held_col(void *arg, const SiftAggInCol *col) { re
 static void ap_s1_sq_skip(SiftAggSource *s, const int64 *pk, const bool *pn) { if (((ApS1QualSource *) s)->inner->skip) ((ApS1QualSource *) s)->inner->skip(((ApS1QualSource *) s)->inner, pk, pn); }
 static bool ap_s1_sq_fetch(SiftAggSource *s, uint64 tag, const AttrNumber *a, int n, Datum *v, bool *nu) { return ((ApS1QualSource *) s)->inner->fetch(((ApS1QualSource *) s)->inner, tag, a, n, v, nu); }
 static void ap_s1_sq_close(SiftAggSource *s) { ((ApS1QualSource *) s)->inner->close(((ApS1QualSource *) s)->inner); }
-static bool ap_s1_star_clause_cb(RestrictInfo *ri, void *arg) { return ap_s1_cb3(178, SIFT_U64_PTR(ri), SIFT_U64_PTR(arg), 0, 1) != 0; }
-static bool ap_s1_star_compile_cb(AggPlan *p, const void *arg) { return ap_s1_cb3(178, SIFT_U64_PTR(p), SIFT_U64_PTR(arg), 0, 2) != 0; }
-static void ap_s1_star_add_cb(AggPlan *p, const void *arg) { (void) ap_s1_cb3(178, SIFT_U64_PTR(p), SIFT_U64_PTR(arg), 0, 3); }
 
 static inline bool
 ap_hyb_num_stored(Relation ix, const SiftColDef *d)
@@ -639,11 +636,7 @@ ap_d_s1_plan(ApStarPlan *a)
 		a->plan = &q->src;
 		a->input = (void *) ap_s1_sq_held_col;
 	} else if (sub == 10) {
-		if (a->kind == 8)
-			a->action = sift_agg_join_for_clauses((PlannerInfo *) p0, (Relids) p1, ap_s1_star_clause_cb, p2);
-		else if (a->kind == 9)
-			sift_agg_fact_paths((PlannerInfo *) p0, (RelOptInfo *) p1, (RelOptInfo *) p2, ap_s1_star_compile_cb, ap_s1_star_add_cb, p3);
-		else if (a->kind == 10)
+		if (a->kind == 10)
 			a->action = sift_agg_vexpr_filter((SiftVexprCtx *) p0, (const SiftAggVexpr *) p1, &(SiftAggBatch) {.n = (uint16) a->value, .col = (SiftVec *) p2, .mask = (const uint64 *) p3}, (uint64 *) a->relation);
 		else if (a->kind == 12)
 			a->plan = (void *) ((SiftAggBqCol) p1)(p2, &((const SiftAggInput *) p0)->col[a->value]);

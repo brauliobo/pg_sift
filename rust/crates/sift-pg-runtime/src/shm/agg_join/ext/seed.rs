@@ -500,7 +500,9 @@ pub(crate) fn handle_seed_ext(op: u32, a: *mut u8, b: u64, c: i32, in_u64: &[u64
                         }
                     }
                     if !hit_td {
-                        ok = join_host::ext::star_column(a.cast(), v.cast(), (&raw mut col).cast())? != 0;
+                        let found = join_host::ext::star_column(a.cast(), v.cast())?;
+                        ok = found.is_some();
+                        col = found.unwrap_or(col);
                     }
                 }
                 if ok {

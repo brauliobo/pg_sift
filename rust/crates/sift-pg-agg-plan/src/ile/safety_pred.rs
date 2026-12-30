@@ -655,18 +655,22 @@ fn sp_runs_at_start(root: *mut sift_abi::HostPlannerInfo, sp: *mut sift_abi::PgN
     }
     RaiseWalk::runs_quietly_at_start(&IleSafetyHost, u64_p(root), u64_p(sub), glob)
 }
+pub(crate) fn subplan_ok_impl(
+    root: *mut sift_abi::HostPlannerInfo,
+    sp: *mut sift_abi::PgNode,
+) -> Result<bool, SiftError> {
+    let w = fields::subplan(sp.cast());
+    Ok(w[1] as u32 == ANY_SUBLINK
+        && w[3] != 0
+        && w[4] != 0
+        && w[5] == 0
+        && w[6] == 0
+        && w[7] == 0
+        && sp_runs_at_start(root, sp)?
+        && !hashed_test_may_raise_impl(root, sp)?)
+}
 pub unsafe extern "C" fn lut_subplan_ok(root: *mut sift_abi::HostPlannerInfo, sp: *mut sift_abi::PgNode) -> bool {
-    ile_pg_entry!(false, {
-        let w = fields::subplan((sp).cast());
-        Ok(w[1] as u32 == ANY_SUBLINK
-            && w[3] != 0
-            && w[4] != 0
-            && w[5] == 0
-            && w[6] == 0
-            && w[7] == 0
-            && sp_runs_at_start(root, sp)?
-            && !hashed_test_may_raise_impl(root, sp)?)
-    })
+    ile_pg_entry!(false, { subplan_ok_impl(root, sp) })
 }
 pub fn initplan_ok_impl(root: *mut sift_abi::HostPlannerInfo, prm: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let sp = initplan_of_impl(root, prm)?;

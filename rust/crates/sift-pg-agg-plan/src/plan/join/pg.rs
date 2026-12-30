@@ -5,7 +5,6 @@ pub use crate::plan::consts::{
     OID_BOOL, OID_DATE, OID_INT4, OID_INT8, OID_JSONB, OID_TEXT, OID_TIMESTAMP, OID_TIMESTAMPTZ,
 };
 use crate::plan::host::{join as join_host, snapshot};
-use crate::plan::join::plan::lookup;
 use crate::plan::join::{asof_exec, batch_agg, batch_pipe, hash_exec, lookup_found};
 use crate::plan::join::{push, shared_dim};
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -240,7 +239,7 @@ where
 }
 raw_enum!(JoinScan { Hash = 0, Asof = 1, Aggregate = 2, Push = 3 });
 raw_enum!(JoinScanStep { Begin = 1, Next = 2, End = 3, Rescan = 4, Explain = 5, EstimateParallel = 6, InitParallel = 7, ReinitParallel = 8, AttachWorker = 9, Shutdown = 10 });
-raw_enum!(JoinCallback { CompileFact = 1, AddFact = 2, FilterPair = 3, BuildParallel = 4, NextAsofBatch = 5, RetainAsofRow = 6, NextPushedRow = 7, NextJoinBatch = 8, ResetJoinBatch = 9, NextAggregateBatch = 10, ResetAggregateBatch = 11, ResetPlanRelations = 12, ForgetBatchFilter = 13, ForgetSharedDimension = 14, MutateExpression = 15, WalkExpression = 16, WalkLookupReads = 17 });
+raw_enum!(JoinCallback { FilterPair = 3, BuildParallel = 4, NextAsofBatch = 5, RetainAsofRow = 6, NextPushedRow = 7, NextJoinBatch = 8, ResetJoinBatch = 9, NextAggregateBatch = 10, ResetAggregateBatch = 11, ResetPlanRelations = 12, ForgetBatchFilter = 13, ForgetSharedDimension = 14, MutateExpression = 15, WalkExpression = 16, WalkLookupReads = 17 });
 pub unsafe extern "C" fn sift_rs_join_cscan_plan(
     kind: u32,
     root: *mut sift_abi::HostPlannerInfo,
@@ -329,11 +328,6 @@ pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
     unsafe {
         run_ffi(err, || {
             let val = match JoinCallback::from_raw(kind) {
-                Some(JoinCallback::CompileFact) => lookup::cb_join_compile(ctx.cast(), a.cast())?,
-                Some(JoinCallback::AddFact) => {
-                    lookup::cb_join_add(ctx.cast(), a.cast())?;
-                    0
-                }
                 Some(JoinCallback::FilterPair) => hash_exec::cb_gjoin_filter(ctx.cast(), a.cast())?,
                 Some(JoinCallback::BuildParallel) => {
                     hash_exec::cb_jpar_build(ctx.cast(), !a.is_null(), b.cast())?;

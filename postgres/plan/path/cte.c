@@ -451,8 +451,6 @@ const CustomScanMethods sift_agg_join_plan_methods = {"Sift Hash Join", ap_join_
 const CustomScanMethods sift_agg_asof_plan_methods = {"Sift As-Of Join", ap_asof_cs};
 const CustomScanMethods sift_agg_batch_agg_plan_methods = {"Sift Batch Aggregate", ap_bagg_cs};
 const CustomScanMethods sift_agg_push_plan_methods = {"Sift Join Key Aggregate", ap_push_cs};
-static bool ap_j_fact_compile(AggPlan *p, const void *arg) { return AP_JPG_CB(1, unconstify(void *, arg), (uintptr_t) p, 0) != 0; }
-static void ap_j_fact_add(AggPlan *p, const void *arg) { AP_JPG_CB(2, unconstify(void *, arg), (uintptr_t) p, 0); }
 static bool ap_j_gjoin_flt(void *ctx, const SiftJoinPair *pair) { return AP_JPG_CB(3, ctx, (uintptr_t) pair, 0) != 0; }
 static void ap_j_par_build(void *ctx, bool to_dsm, bool *dsm_ok) { AP_JPG_CB(4, ctx, to_dsm, (uintptr_t) dsm_ok); }
 static bool ap_j_asof_next(void *ctx, SiftAsofBatch *out) { return AP_JPG_CB(5, ctx, (uintptr_t) out, 0) != 0; }
@@ -586,7 +584,7 @@ PlannedStmt * cte_plan_union_buckets_alternative(SIFT_PLANNER_PARAMS, MemoryCont
 
 SiftStatus sift_ap_join_callback(uint64 index, void **out, SiftErrBuf *err) {
 	static void *const cbs[] = {
-		ap_j_fact_compile, ap_j_fact_add, ap_j_gjoin_flt, ap_j_par_build, ap_j_asof_next, ap_j_asof_ret,
+		[2] = ap_j_gjoin_flt, ap_j_par_build, ap_j_asof_next, ap_j_asof_ret,
 		ap_j_push_next, ap_j_batch_next, ap_j_batch_rst, ap_j_bagg_next, ap_j_bagg_rst, ap_j_rels_rst,
 		ap_j_reg_gone, ap_j_sdim_fgt, ap_j_expr_mut, ap_j_expr_walk, ap_j_ps_walk,
 		(void *) &sift_agg_join_path_methods, (void *) &sift_agg_asof_path_methods, (void *) &sift_agg_batch_agg_path_methods, (void *) &sift_agg_push_path_methods,

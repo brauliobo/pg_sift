@@ -15,7 +15,7 @@ use crate::plan::node::datum::{sift_agg_key_generic, sift_agg_result_vec_type};
 use crate::plan::node::explain::sift_agg_deparse_planning;
 use crate::plan::pb::exports::sift_agg_float_factor_sum;
 use crate::plan::rewrites::offset_sums::sift_agg_collapse_offset_sums;
-use crate::plan::tail::rows_out::sift_agg_placeholder_strip_strict;
+use crate::plan::tail::rows_out::placeholder_strip_strict;
 use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
@@ -335,7 +335,7 @@ pub fn aggregate_checks(a1: u64) -> Result<(u64, u64, u64), SiftError> {
 pub fn strip_placeholders(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
     let value: Result<*mut sift_abi::PgNode, SiftError> = {
         let jv = crate::pg::node_ptr(cols_api::plan_json_vars_or_test_rs(crate::pg::node_ptr(a0), a2, true, false)?);
-        let st = invoke::ptr_ptr(sift_agg_placeholder_strip_strict as *mut sift_abi::PgNode, jv)?;
+        let st = placeholder_strip_strict(jv)?;
         fd_set_ptr(u2p(a1), FD_TARGETENTRY_EXPR, st);
         Ok(st)
     };
@@ -644,14 +644,8 @@ pub fn make_not(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, Sift
 pub fn next(a0: *mut sift_abi::PgNode, i1: i64) -> Result<u64, SiftError> {
     Ok(crate::plan::host::client::bitmap(a0.cast()).next((i1) as i32) as u64)
 }
-pub fn ast_initplan_ok(a0: u64, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    invoke::bool_ptr_ptr(lut_subplan_ok as *mut sift_abi::PgNode, crate::pg::node_ptr(a0), a1)
-}
 pub fn plan_init_is_simple(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     invoke::bool_ptr_ptr(initplan_ok as *mut sift_abi::PgNode, a0, a1)
-}
-pub fn truncate(a0: *mut sift_abi::PgNode, i1: i64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::truncate(a0, i1)
 }
 pub fn bms_intersect(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::bms_intersect(a0, a1)
@@ -664,9 +658,6 @@ pub fn bms_add_members(
     a1: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::bms_add_members(a0, a1)
-}
-pub fn members_empty(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(a0.is_null()))
 }
 pub fn membership(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(crate::plan::host::client::bitmap(a0.cast()).membership())

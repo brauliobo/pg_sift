@@ -151,36 +151,6 @@ pub fn scope_route_attach(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     crate::plan::scope::route_plan::plan::route_attach_impl(a)?;
     Ok(0)
 }
-pub fn add_fact_paths(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-    value1: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    crate::plan::rewrites::partition::fact_paths_join_impl(a.cast(), b, value0, value1)?;
-    Ok(0)
-}
-pub fn star_upper_paths(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-    value1: *mut sift_abi::PgNode,
-    value2: *mut sift_abi::PgNode,
-    value3: *mut sift_abi::PgNode,
-    value4: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    let mut io = crate::plan::s1::host::S1Io::handles([
-        a.cast(),
-        b.cast(),
-        value0.cast(),
-        value1.cast(),
-        value2.cast(),
-        value3.cast(),
-    ])
-    .ints([value4 as usize as i64]);
-    crate::plan::star::plan_core::star_upper_paths_entry(&mut io)?;
-    Ok(0)
-}
 pub fn order_push_paths(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,

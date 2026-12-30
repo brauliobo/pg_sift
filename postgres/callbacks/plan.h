@@ -75,7 +75,6 @@ extern void (*const sift_vtbl_table_col_am[])(void);
 #define sift_agg_doc_chain ((const Var * (*)(const Expr *e, List **path)) sift_vtbl_agg_plan_host_pg[67])
 #define sift_agg_explain ((void (*)(ExplainState *es, const SiftAggExplainStats *st, const char *simd, int workers_launched, int workers_planned)) sift_vtbl_agg_plan_host_pg[79])
 #define sift_agg_explain_heap_checks ((void (*)(ExplainState *es, uint64 blocks, uint64 dead, const uint64 *why)) sift_vtbl_agg_plan_host_pg[82])
-#define sift_agg_fact_paths ((void (*)(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *out, SiftAggCompileFn compile, SiftAggAddFn add, const void *stmt)) sift_vtbl_agg_plan_host_pg[86])
 #define sift_agg_found_col ((SiftAggCol (*)(const SiftAggFound *f)) sift_vtbl_agg_plan_host_pg[93])
 #define sift_agg_fuse_gates_fit ((bool (*)(const SiftAggFuseCohort *cohort)) sift_vtbl_agg_plan_host_pg[102])
 #define sift_agg_fuse_probe_spec_may_raise ((bool (*)(const SiftAggSpec *spec, const struct SiftAggScanSrc *fact)) sift_vtbl_agg_plan_host_pg[108])
@@ -304,5 +303,5 @@ extern void (*const sift_vtbl_table_col_am[])(void);
 #define xtime_bound ((int (*)(Oid coltype, Oid argtype, Datum d, int *strat, int64 *v)) sift_vtbl_col_am[16])
 #define zone_cover ((void (*)(ZoneOff *z, int64 lo, int64 hi)) sift_vtbl_runtime_host_pg[126])
 #define zone_is_utc ((bool (*)(const pg_tz *tz)) sift_vtbl_runtime_host_pg[127])
-#define zone_open ((ZoneOff * (*)(MemoryContext cxt, const pg_tz *tz)) sift_vtbl_runtime_host_pg[128])
+#define zone_open ((ZoneOff * (*)(MemoryContext cxt, const pg_tz *tz)) sift_vtbl_runtime_host_pg[4])
 #endif

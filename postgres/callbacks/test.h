@@ -237,5 +237,5 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_wt_write_seghdr ((BlockNumber (*)(SiftWriteTarget *wt, const SiftSegHeaderData *h, const SiftExtent *ext, uint32 n, const void *extra, uint32 extralen)) sift_vtbl_runtime_runtime[4])
 #define sift_xid_horizon_init ((void (*)(SiftXidHorizonCache *c, FullTransactionId horizon)) sift_vtbl_runtime_crt[64])
 #define zone_cover ((void (*)(ZoneOff *z, int64 lo, int64 hi)) sift_vtbl_runtime_host_pg[126])
-#define zone_open ((ZoneOff * (*)(MemoryContext cxt, const pg_tz *tz)) sift_vtbl_runtime_host_pg[128])
+#define zone_open ((ZoneOff * (*)(MemoryContext cxt, const pg_tz *tz)) sift_vtbl_runtime_host_pg[4])
 #endif

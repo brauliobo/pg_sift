@@ -4,7 +4,7 @@
 
 use crate::dim_guard::{MODE_INNER_EQUI, mode_keeps_fact};
 use crate::model::{SIFT_STAR_DENSE_LOAD_OPS, SIFT_STAR_DENSE_PROBE_OPS, SIFT_STAR_LOAD_OPS, SIFT_STAR_PROBE_OPS};
-use crate::star::dim_cost::{STAR_MAX_KEYS, STAR_MAX_PAY};
+use crate::star::dim_cost::STAR_MAX_PAY;
 use sift_abi::agg::{SAGG_C_I32, SAGG_C_I64};
 use sift_abi::pg::NUMERICOID;
 
@@ -55,34 +55,6 @@ pub fn star_path_dominates(reads: f64, disabled: bool, skip_agg: bool, total_cos
 #[inline]
 pub const fn star_hoist_param_ok(is_extern: bool, is_exec: bool, in_subparams: bool, initplan_ok: bool) -> bool {
     is_extern || (is_exec && (in_subparams || initplan_ok))
-}
-
-/// Attempts to insert or deduplicate a `(fact_att, dim_att)` key pair in a
-/// single dimension's key arrays (`add_key`).
-///
-/// Returns `1` if already present, `2` if appended (caller stores metadata at
-/// index `*nkeys - 1`), or `0` if rejected.
-pub fn star_add_key_slot(
-    nkeys: &mut u32,
-    fatt: &mut [i16],
-    datt: &mut [i16],
-    f_att: i16,
-    d_att: i16,
-    types_agree: bool,
-) -> u8 {
-    let cur = (*nkeys as usize).min(fatt.len()).min(datt.len());
-    for k in 0..cur {
-        if fatt[k] == f_att && datt[k] == d_att {
-            return 1;
-        }
-    }
-    if cur >= STAR_MAX_KEYS || cur >= fatt.len() || cur >= datt.len() || !types_agree {
-        return 0;
-    }
-    fatt[cur] = f_att;
-    datt[cur] = d_att;
-    *nkeys = (cur + 1) as u32;
-    2
 }
 
 /// Validates and classifies a single join clause (`clause_key`).

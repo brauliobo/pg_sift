@@ -127,7 +127,7 @@ use crate::plan::qual::granule_bounds::sift_agg_param_value;
 use crate::plan::rewrites::offset_sums::sift_agg_derive_of;
 use crate::plan::rewrites::partition::sift_agg_table_attnos;
 use crate::plan::s1::exports::{sift_agg_pgexpr_derive_of, sift_agg_pgexpr_item};
-use crate::plan::unnest::exists::plan::{sift_agg_unnest_exists_compile, sift_agg_unnest_exists_seed};
+use crate::plan::unnest::exists::plan::{sift_agg_unnest_exists_seed, unnest_exists_compile_inner};
 use crate::plan::unnest::plan::sift_agg_unnest_match_type;
 use sift_pg_agg_abi::externs::{
     GetDefaultOpClass, InitMaterializedSRF, MemoryContextMemAllocated, cstring_to_text_with_len, func_parallel,
@@ -607,11 +607,7 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
                             let ge = unsafe {
                                 pg_try_call(|| (sift_agg_group_exprs_of(rt.cast())).cast::<sift_abi::PgNode>())
                             }?;
-                            ok = unsafe {
-                                pg_try_call(|| {
-                                    u64::from(sift_agg_unnest_exists_compile(f.cast(), (in_u(0)).cast(), ge.cast()))
-                                })
-                            }? != 0;
+                            ok = unsafe { unnest_exists_compile_inner(f.cast(), in_u(0).cast(), ge.cast()) }?;
                         }
                     }
                 }

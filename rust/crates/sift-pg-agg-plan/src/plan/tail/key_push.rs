@@ -277,12 +277,10 @@ fn run_filter_pt(entry: u32, p: *mut CAggPlan, clause: u64) -> Result<*mut sift_
             }
             10 => out[0] = u64::from(unsafe { !(*p).tests.is_null() }),
             11 => {
-                let mut g = snap_cell.borrow_mut();
-                let _ = invoke::compile_snapshot(p.cast(), (&raw mut *g).cast())?;
+                *snap_cell.borrow_mut() = CSiftAggCompileSnap::take(unsafe { &mut *p });
             }
             12 => {
-                let g = snap_cell.borrow();
-                crate::plan::star::plan::star_compile_restore(p.cast(), (&raw const *g).cast())?;
+                snap_cell.borrow().restore(unsafe { &mut *p })?;
             }
             _ => {}
         }
@@ -303,26 +301,25 @@ pub fn compile_filter_impl(p: *mut CAggPlan, mut filter: u64) -> Result<Option<i
             return Ok(None);
         }
         filter = nf;
-        let mut snap: CSiftAggCompileSnap = sift_pg_base::zero::FromZeros::new_zeroed();
-        let _ = invoke::compile_snapshot(p.cast(), (&raw mut snap).cast())?;
+        let snap = CSiftAggCompileSnap::take(&mut *p);
         let orig = filter;
         filter = cols_api::plan_json_vars_or_test_rs(p.cast(), orig, false, true)?;
         let mut quals = run_filter_pt(19, p, filter)?;
         let mut reg_res = if !quals.is_null() { invoke::register_qual(p.cast(), quals)? } else { Default::default() };
         if quals.is_null() || reg_res.ok == 0 {
-            crate::plan::star::plan::star_compile_restore(p.cast(), (&raw const snap).cast())?;
+            snap.restore(&mut *p)?;
             filter = cols_api::plan_json_vars_or_test_rs(p.cast(), orig, false, true)?;
             let dq = derived_qual(p, crate::pg::node_ptr(filter))?;
             quals = if !dq.is_null() { list_make1(dq)? } else { ptr::null_mut() };
             reg_res = if !quals.is_null() { invoke::register_qual(p.cast(), quals)? } else { Default::default() };
             if quals.is_null() || reg_res.ok == 0 {
-                crate::plan::star::plan::star_compile_restore(p.cast(), (&raw const snap).cast())?;
+                snap.restore(&mut *p)?;
                 return Ok(None);
             }
         }
         let ap = &mut *p;
         let Some((append_new, fclause)) = freg_commit_slot(reg_res.id as i64 as i32, ap.spec.nfilters) else {
-            crate::plan::star::plan::star_compile_restore(p.cast(), (&raw const snap).cast())?;
+            snap.restore(&mut *p)?;
             return Ok(None);
         };
         if append_new {

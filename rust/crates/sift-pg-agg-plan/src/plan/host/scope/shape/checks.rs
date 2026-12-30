@@ -95,10 +95,7 @@ pub(crate) fn number_cast(node: u64) -> Result<u64, SiftError> {
     Ok(u64::from(sift_agg_jsonb_number_cast(node as u32)))
 }
 pub(crate) fn placeholder_above(node: u64) -> Result<*mut PgNode, SiftError> {
-    Ok(unsafe {
-        pg_try_call(|| (sift_agg_placeholder_above_join(crate::pg::node_ptr(node).cast())).cast::<sift_abi::PgNode>())
-    }?
-    .cast())
+    placeholder_above_join(crate::pg::node_ptr(node))
 }
 pub(crate) fn outer_refs(node: PgPtr, other: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety_pred::outer_refs_node_impl(node.raw.cast(), other as i32)?))

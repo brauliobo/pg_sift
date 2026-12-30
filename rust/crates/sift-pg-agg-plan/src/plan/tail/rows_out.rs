@@ -18,7 +18,7 @@ use crate::plan::tail::plan::{rows_dim_wide_ref_slot_rs, rows_upsert_col_key_rs,
 use sift_pg_agg_abi::agg::CSiftAggRowOut;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 
-use crate::hooks::{sift_agg_in_target, sift_agg_placeholder_is_expr};
+use crate::hooks::{join_in_target, sift_agg_placeholder_is_expr};
 use crate::ile::safety_pred::agg_node_null_on_null;
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_AGGREGATE, AGG_REFUSE_TOPN_SHAPE, CAggPlan, FIRST_LOW_INVALID_HEAP_ATTNO, RELKIND_RELATION,
@@ -42,7 +42,7 @@ use crate::plan::pb::exports::card::sift_agg_score_col;
 use crate::plan::pb::exports::sift_agg_arm_refused_by;
 use crate::plan::qual::exports::sift_agg_values_exact;
 use crate::plan::rewrites::plan_compile::{compile_agg_native_impl, compile_sort_key_impl, plan_rel_impl};
-use crate::plan::star::plan::sift_agg_star_column;
+use crate::plan::star::columns;
 
 fn window_aggref(wf: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let a = crate::plan::host::pg::make_or_copy(20, ptr::null_mut())?;
@@ -124,7 +124,7 @@ fn dim_wide_ref(p: *mut CAggPlan, v: *mut sift_abi::PgNode, entry: u64) -> Resul
     let ctp = read::relopt_cheapest_total_path(drel);
     // T_IndexOnlyScan = 84 in pl_tag_code
     if ((dr0 >> 16) & 0xFF) as u32 != RELOPT_BASEREL
-        || invoke::bool_ptr_ptr(sift_agg_in_target as *mut sift_abi::PgNode, drel.cast(), v)? == 0
+        || !join_in_target(drel.cast(), v)?
         || ctp.is_null()
         || tag_of(ctp.cast()) == 84
     {
@@ -221,13 +221,10 @@ fn rows_out_ext(p: *mut CAggPlan, a: u64, b: u64, c: u64, d: i32, in_i32: &[i32]
             }
             4 => {
                 let ok = dim_wide_ref(p, crate::pg::node_ptr(a), b)?
-                    || (invoke::bool_ptr_ptr_ptr(
-                        sift_agg_star_column as *mut sift_abi::PgNode,
-                        p.cast(),
-                        crate::pg::node_ptr(a),
-                        (&raw mut col).cast(),
-                    )? != 0
-                        && add_dim_key(p, col, SAGG_OUT_KEY, b)?);
+                    || match columns::column(&mut *p, crate::pg::node_ptr(a))? {
+                        Some(col) => add_dim_key(p, col, SAGG_OUT_KEY, b)?,
+                        None => false,
+                    };
                 out[0] = u64::from(ok);
             }
             5 => {
@@ -538,32 +535,21 @@ pub(crate) fn placeholder_unwrap_impl(
     Ok(crate::pg::node_ptr(out[0]))
 }
 
-pub unsafe extern "C" fn sift_agg_placeholder_strip_strict(n: *mut c_void) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        crate::pg::node_ptr(run_pg(0u64, || {
-            if nonstrict_below_join_walk(n.cast())? { Ok(0) } else { below_join_strip_mut(n.cast()) }
-        }))
-        .cast()
+pub(crate) fn placeholder_strip_strict(n: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    if nonstrict_below_join_walk(n)? {
+        return Ok(ptr::null_mut());
     }
+    below_join_strip_mut(n.cast()).map(|out| crate::pg::node_ptr(out))
 }
 
-pub unsafe extern "C" fn sift_agg_placeholder_above_join(n: *mut c_void) -> *mut c_void {
-    if n.is_null() {
-        return n;
+pub(crate) fn placeholder_above_join(n: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    if n.is_null() || !has_phv_walk(n)? {
+        return Ok(n);
     }
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(n, || {
-            if !has_phv_walk(n.cast())? {
-                return Ok(n);
-            }
-            let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
-            let mut out = [0u64; 2];
-            run_plan_tail_entry(24, &host, &[(n) as usize as u64], &mut out)?;
-            Ok(crate::pg::node_ptr(out[0]).cast())
-        })
-    }
+    let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
+    let mut out = [0u64; 2];
+    run_plan_tail_entry(24, &host, &[n as usize as u64], &mut out)?;
+    Ok(crate::pg::node_ptr(out[0]))
 }
 
 pub unsafe extern "C" fn sift_agg_placeholder_values(

@@ -1,14 +1,4 @@
 use crate::plan::pb::exports::*;
-pub unsafe extern "C" fn sift_agg_lookups_guess(
-    r: *mut sift_abi::PgNode,
-    l: *mut sift_abi::HostRelOptInfo,
-    at: *mut sift_abi::PgNode,
-    lk: *mut sift_abi::PgNode,
-    n: c_int,
-    ir: f64,
-) -> f64 {
-    planner_entry(|| crate::plan::pb::cost_share::export_lookups_guess(r, l, at, lk, n, ir))
-}
 pub unsafe extern "C" fn sift_agg_base_lead_att(ri: u32, tb: bool, ix: *mut sift_abi::HostIndexOptInfo) -> i16 {
     planner_entry(|| crate::plan::pb::cost_share::base_lead_att(ri, tb, ix))
 }

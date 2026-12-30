@@ -2,7 +2,7 @@ use sift_pg_base::pg::ast::list_iter_oid;
 #[cfg(feature = "host-pg")]
 pub mod lookup;
 use crate::hooks::{
-    date_ts_pair, join_dim_rel_ok, join_dim_rel_readable, join_ec_equates, join_for_clauses_rs, join_key_op,
+    date_ts_pair, join_dim_rel_ok, join_dim_rel_readable, join_ec_equates, join_for_clauses, join_key_op,
     join_key_types_agree, join_make_periods_rs, join_place_bound, join_place_period, join_std_ec_ops,
 };
 use crate::plan::abi::join::{CSiftAggExistsTestDim, CSiftAggJoinDim, CSiftAggJoinShape, SIFT_STAR_MAX_KEYS};
@@ -16,6 +16,7 @@ use crate::plan::join::pg::{
     list_concat_unique_ptr, p_u64, pg_equal, pg_expr_type, pg_expr_type_mod_coll, pg_node_tag, pg_plain_var,
     pg_pull_var_clause, pg_pull_varnos, pg_var_info,
 };
+use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr;
 use sift_cost::join_plan::{
@@ -454,44 +455,36 @@ fn place_other(root: u64, sh_ptr: u64, ri: u64) -> Result<bool, SiftError> {
         _ => Ok(false),
     }
 }
-struct JoinClauseCtx {
-    root: *mut sift_abi::PgNode,
-    sh: *mut sift_abi::PgNode,
-    seen: u64,
-    exists: u64,
-}
-fn place_join_clause_cb(ri: u64, arg: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    unsafe {
-        let ctx = &mut *arg.cast::<JoinClauseCtx>();
-        let sh = &*ctx.sh.cast::<CSiftAggJoinShape>();
+pub fn join_clauses(root: *mut sift_abi::PgNode, base: u64, sh: &mut CSiftAggJoinShape) -> Result<bool, SiftError> {
+    let sh_ptr = ptr::from_mut(sh).cast::<sift_abi::PgNode>();
+    let (seen, exists) = (Cell::new(0u64), Cell::new(0u64));
+    let place = |clause: u64| -> Result<bool, SiftError> {
+        let ri = crate::pg::node_ptr(clause);
+        // SAFETY: `sh_ptr` addresses `sh`, which outlives the walk and is not borrowed during it.
+        let sh = unsafe { &*sh_ptr.cast::<CSiftAggJoinShape>() };
         let ir = shape_ir_basic(sh)?;
-        let r0 = join_host::structs::restriction(crate::pg::node_ptr(ri), 0)?;
-        ctx.seen = list_append(ctx.seen, ri)?;
-        if join_host::ext::exists_join_clause(ctx.root, ctx.sh, crate::pg::node_ptr(ri))? != 0
-            || (!sh.elem.is_null()
-                && !join_host::ext::exists_test_subplan(ctx.root, ctx.sh, crate::pg::node_ptr(ri))?.is_null())
+        let r0 = join_host::structs::restriction(ri, 0)?;
+        seen.set(list_append(seen.get(), clause)?);
+        if join_host::ext::exists_join_clause(root, sh_ptr, ri)? != 0
+            || (!sh.elem.is_null() && !join_host::ext::exists_test_subplan(root, sh_ptr, ri)?.is_null())
         {
-            ctx.exists = list_append(ctx.exists, ri)?;
+            exists.set(list_append(exists.get(), clause)?);
             return Ok(true);
         }
         Ok(((r0[1] >> 4) & 1) != 0
             || ir.within_one_dim(&bms_relmask(crate::pg::node_ptr(r0[3]))?)
-            || join_place_period(u64_p(ctx.sh), ri)?
-            || join_place_bound(u64_p(ctx.root), u64_p(ctx.sh), ri)?
-            || place_other(u64_p(ctx.root), u64_p(ctx.sh), ri)?)
-    }
-}
-pub fn join_clauses(root: *mut sift_abi::PgNode, base: u64, sh: &mut CSiftAggJoinShape) -> Result<bool, SiftError> {
-    let sh_ptr = ptr::from_mut(sh).cast::<c_void>();
-    let mut ctx = JoinClauseCtx { root, sh: sh_ptr.cast(), seen: 0, exists: 0 };
-    if !join_for_clauses_rs(u64_p(root), base, place_join_clause_cb, (&raw mut ctx).cast())?
-        || !join_make_periods_rs(u64_p(root), u64_p(sh_ptr), place_other, ctx.seen)?
+            || join_place_period(u64_p(sh_ptr), clause)?
+            || join_place_bound(u64_p(root), u64_p(sh_ptr), clause)?
+            || place_other(u64_p(root), u64_p(sh_ptr), clause)?)
+    };
+    if !join_for_clauses(u64_p(root), base, &place)?
+        || !join_make_periods_rs(u64_p(root), u64_p(sh_ptr), place_other, seen.get())?
     {
         return Ok(false);
     }
     for ri in unsafe {
         sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
-            crate::pg::u64_const::<sift_abi::PgList>(ctx.exists).cast(),
+            crate::pg::u64_const::<sift_abi::PgList>(exists.get()).cast(),
         )
     } {
         let cl = join_host::structs::restriction(ri, 0)?[0];

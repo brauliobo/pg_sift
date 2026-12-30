@@ -291,7 +291,7 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
     }
 }
 pub(crate) fn handle_shared_ext(
-    ctx: JoinExtCtx,
+    ctx: JoinExtCtx<'_>,
     op: u32,
     a: *mut u8,
     b: *mut u8,
@@ -323,15 +323,11 @@ pub(crate) fn handle_shared_ext(
                 out[1] = ec[3];
             }
         }
-        101 => match ctx {
-            JoinExtCtx::ForClauseC { fn_ptr, arg } => {
-                out[0] = u64_p(join_host::ext::tail::callback(p_u64(fn_ptr), a.cast(), 0, &[p_u64(arg)])?[0]);
+        101 => {
+            if let JoinExtCtx::ForClause(clause) = ctx {
+                out[0] = u64::from(clause(u64_p(a))?);
             }
-            JoinExtCtx::ForClauseRs { fn_ptr, arg } => {
-                out[0] = u64::from(fn_ptr(u64_p(a), arg)?);
-            }
-            _ => {}
-        },
+        }
         102 => {
             let relid = (join_host::structs::relation(b.cast())?[0] >> 32) as u32;
             if c == 3 {

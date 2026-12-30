@@ -78,12 +78,12 @@ pub static sift_vtbl_runtime_host: sift_pg_base::FnTable<38> = sift_pg_base::FnT
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_runtime_host_pg: sift_pg_base::FnTable<129> = sift_pg_base::FnTable([
+pub static sift_vtbl_runtime_host_pg: sift_pg_base::FnTable<128> = sift_pg_base::FnTable([
     crate::maint::core_ops_req::backoff_ms as *const (),
     crate::maint::core_ops_req::in_backoff as *const (),
     crate::shm::agg_join::exports::sift_agg_dim_rel_ok as *const (),
     crate::shm::agg_join::exports::sift_agg_ec_equates as *const (),
-    crate::shm::agg_join::exports::sift_agg_join_for_clauses as *const (),
+    crate::root::zoneoff::zone_open as *const (),
     crate::shm::agg_join::exports::sift_agg_join_key_op as *const (),
     crate::shm::agg_join::exports::sift_agg_join_path_info as *const (),
     crate::shm::agg_join::exports::sift_agg_join_test_try_fact_calls as *const (),
@@ -207,7 +207,6 @@ pub static sift_vtbl_runtime_host_pg: sift_pg_base::FnTable<129> = sift_pg_base:
     crate::crt::xid_cache::sift_xid_horizon_status as *const (),
     crate::root::zoneoff::zone_cover as *const (),
     crate::root::zoneoff::zone_is_utc as *const (),
-    crate::root::zoneoff::zone_open as *const (),
 ]);
 #[cfg(feature = "host-pg")]
 #[cfg(feature = "testing")]

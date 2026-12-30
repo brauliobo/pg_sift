@@ -175,7 +175,7 @@ pub unsafe extern "C" fn sift_freg_add(r: *mut CSiftFilterReg, canon: *const c_v
         sift_rs_freg_add(reg.rs, canon.cast(), len)
     }
 }
-pub unsafe extern "C" fn sift_freg_count(r: *const CSiftFilterReg) -> c_int {
+pub(crate) unsafe fn freg_count(r: *const CSiftFilterReg) -> c_int {
     unsafe {
         let Some(reg) = r.as_ref() else {
             return 0;
@@ -183,7 +183,7 @@ pub unsafe extern "C" fn sift_freg_count(r: *const CSiftFilterReg) -> c_int {
         sift_rs_freg_count(reg.rs)
     }
 }
-pub unsafe extern "C" fn sift_freg_truncate(r: *mut CSiftFilterReg, n: c_int) {
+pub(crate) unsafe fn freg_truncate(r: *mut CSiftFilterReg, n: c_int) {
     unsafe {
         if let Some(reg) = r.as_ref() {
             sift_rs_freg_truncate(reg.rs, n);

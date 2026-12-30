@@ -188,11 +188,8 @@ extern bool sift_cte_readers_raise_alike(Query *top, const Query *owner, const C
 #define sift_agg_short_mutator ((Node *(*)(Node *n, Node *(*fn) (Node *, void *), void *ctx, const PlannerInfo *root, int *in_short)) sift_vtbl_agg_plan_host_pg[266])
 struct AggPlan;
 struct SiftAggAggPrice;
-typedef bool (*SiftAggCompileFn) (struct AggPlan *p, const void *stmt);
-typedef void (*SiftAggAddFn) (struct AggPlan *p, const void *stmt);
 extern bool sift_agg_compile_fact_source(struct AggPlan *p, GroupPathExtraData *extra, Relation rel);
 extern AttrNumber sift_agg_top_attno_of(PlannerInfo *root, const RelOptInfo *leaf, Index top, AttrNumber attno);
-extern void sift_agg_fact_paths(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *out, SiftAggCompileFn compile, SiftAggAddFn add, const void *stmt);
 extern const struct SiftAggAggPrice *sift_agg_plan_bound_scan(struct AggPlan *p);
 extern double sift_agg_plan_read_share(const struct AggPlan *p, double join_rows);
 extern void sift_agg_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs);
@@ -238,12 +235,10 @@ typedef struct SiftAggCompileSnap
 	bool		jexpr_unordered;
 	bool		heap_rows;
 } SiftAggCompileSnap;
-#define sift_agg_compile_snap ((SiftAggCompileSnap (*)(const struct AggPlan *p)) sift_vtbl_agg_plan_host_pg[58])
 extern bool sift_agg_ec_equates(const EquivalenceClass *ec);
 extern bool sift_agg_std_ec_ops(const EquivalenceClass *ec);
 extern bool sift_agg_key_types_agree(Oid ftype, Oid dtype, Oid inputcollid);
 extern bool sift_agg_dim_rel_ok(PlannerInfo *root, RelOptInfo *rel, int ndims);
-#define sift_agg_join_for_clauses ((bool (*)(PlannerInfo *root, Relids base, bool (*fn) (RestrictInfo *ri, void *arg), void *arg)) sift_vtbl_runtime_host_pg[4])
 extern const OpExpr *sift_agg_join_key_op(const RestrictInfo *ri, bool *null_safe);
 typedef struct SiftAggResolver
 {

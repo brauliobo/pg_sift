@@ -335,8 +335,7 @@ fn distinct_case_as_filter(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::Pg
 }
 
 pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    let mut snap: CSiftAggCompileSnap = sift_pg_base::zero::FromZeros::new_zeroed();
-    let _ = invoke::compile_snapshot(p.cast(), (&raw mut snap).cast())?;
+    let snap = CSiftAggCompileSnap::take(unsafe { &mut *p });
     let fc = invoke::ptr_ptr_ptr(sift_agg_unnest_filter_as_case as *mut sift_abi::PgNode, p.cast(), agg)?;
     let a = distinct_case_as_filter(fc)?;
     let a0 = nodes::aggregate(a);
@@ -354,7 +353,7 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: *mut sift_abi::PgNode) -> 
             Some(fcl) => g.fclause = fcl,
             None => {
                 let folded = invoke::ptr_ptr(sift_agg_filter_fold as *mut sift_abi::PgNode, a)?;
-                crate::plan::star::plan::star_compile_restore(p.cast(), (&raw const snap).cast())?;
+                snap.restore(unsafe { &mut *p })?;
                 return Ok(!folded.is_null() && compile_agg_native_impl(p, folded)?);
             }
         }
@@ -364,7 +363,7 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: *mut sift_abi::PgNode) -> 
         let e0 = (read::tle_expr(list_first(u_args.cast())?.cast::<c_void>())).cast::<c_void>();
         if tag_of(e0.cast()) == TAG_ROW_EXPR {
             if !compile_distinct_row(p, e0.cast(), &mut g)? {
-                crate::plan::star::plan::star_compile_restore(p.cast(), (&raw const snap).cast())?;
+                snap.restore(unsafe { &mut *p })?;
                 return Ok(false);
             }
             spec_room(p, false)?;
@@ -462,7 +461,7 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: *mut sift_abi::PgNode) -> 
             coll_order_ok: coll_ok,
         });
         if !ok {
-            crate::plan::star::plan::star_compile_restore(p.cast(), (&raw const snap).cast())?;
+            snap.restore(unsafe { &mut *p })?;
             return Ok(false);
         }
         if set_datum_scale {
