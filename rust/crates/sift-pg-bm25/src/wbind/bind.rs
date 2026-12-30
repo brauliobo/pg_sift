@@ -1,8 +1,8 @@
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CPhraseCheck, CSharedBind, CSharedHit, CSiftPlan, CSiftWbufDoc, CWbufHit, CWbufTermEnt,
-    CWbufTfs, EN_ALL, EN_AND, EN_LEAF, EN_NOT, EN_OR, SIFT_TIDPROBE_NO, eval_dir_seg, eval_matcher_match,
-    eval_mtab_inc, eval_tidbridge_probe_tid, eval_wbuf_bloom_has, eval_wbuf_finish, eval_wbuf_has_field_totals,
-    eval_wbuf_next, eval_wbuf_open, sift_key_from_tid,
+    CWbufTfs, EN_ALL, EN_AND, EN_LEAF, EN_NOT, EN_OR, SIFT_TIDPROBE_NO, eval_dir_seg, eval_mtab_inc,
+    eval_tidbridge_probe_tid, eval_wbuf_bloom_has, eval_wbuf_finish, eval_wbuf_has_field_totals, eval_wbuf_next,
+    eval_wbuf_open, sift_key_from_tid,
 };
 use crate::host::{alloc_typed, check_interrupts_err, pg_alloc_res, pg_pfree};
 use crate::seg_abi::SIFT_MAX_TERM_BYTES;
@@ -373,8 +373,7 @@ pub(crate) fn bind_wbuf_rs(p: &mut CSiftPlan) -> Result<(), SiftError> {
                                 if !counts && hit[wi_l] {
                                     continue;
                                 }
-                                let matched = eval_matcher_match(lf.m, tptr, tlen as i32);
-                                if !matched {
+                                if !(*lf.m).matches(tslice)? {
                                     continue;
                                 }
                                 hit[wi_l] = true;

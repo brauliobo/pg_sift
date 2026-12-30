@@ -33,10 +33,11 @@ pub(crate) unsafe fn seg_lookup_rs(
     info: *mut SiftTermInfo,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let found = crate::dict_read_api::dict_lookup(s.dict.cast(), term.cast(), len, info)?;
-        if !found {
+        let term = sift_pg_base::guard::opt_slice(term, len.max(0) as usize);
+        let Some(found) = s.dict_mut().lookup(term)? else {
             return Ok(false);
-        }
+        };
+        *info = found;
         if (s.entry.flags & SIFT_SEG_DIRTY) != 0 {
             seg_term_stats_rs(s, &mut *info)?;
         }

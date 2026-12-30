@@ -95,7 +95,10 @@ fn resolve_leaf(p: &mut CSiftPlan, leaf_idx: usize) -> Result<(), SiftError> {
                 l.m = ptr::null_mut();
                 l.hash = crate::analyze::sift_term_hash(node_ref.text, node_ref.textlen);
             } else {
-                l.m = crate::dict_read_api::matcher_create(node.cast())?.cast();
+                l.m = crate::host::own_box(
+                    crate::host::pg_mcxt_current(),
+                    crate::matcher::TermMatcher::new(&*node.cast())?,
+                )?;
             }
             (!l.m.is_null(), l.scoring, l.phrase.is_null())
         };

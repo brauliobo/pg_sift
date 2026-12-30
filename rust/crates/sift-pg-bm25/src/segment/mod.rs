@@ -2,8 +2,8 @@ use super::host::{alloc_aligned, alloc_typed, pg_pfree, res_out_to_status};
 use super::seg_abi::{
     CSiftSegment, SIFT_ATTR_MAXCOLS, SIFT_BM25_SEGFMT_MAX, SIFT_MAX_FIELDS, SIFT_SEC_DICT, SIFT_SEC_DOCMAP,
     SIFT_SEC_POSTINGS, SIFT_SEG_DIRTY, SIFT_SEGFMT_F21, SIFT_SEGFMT_FMT11, SIFT_SEGFMT_LIVEROWS, SIFT_SEGFMT_RANKBITS,
-    SIFT_SIMD_ALIGN, seg_bad_format_err, seg_corrupt_hdr, seg_corrupt_msg, seg_dict_open, seg_read_header, seg_sr_init,
-    seg_sr_read, seg_sr_release,
+    SIFT_SIMD_ALIGN, seg_bad_format_err, seg_corrupt_hdr, seg_corrupt_msg, seg_read_header, seg_sr_init, seg_sr_read,
+    seg_sr_release,
 };
 use crate::SiftSegEntry;
 use core::ffi::c_int;
@@ -163,14 +163,12 @@ pub unsafe fn sift_rs_r3_seg_open(
             {
                 return Err(seg_corrupt_err(seg, c"Sections do not tile the stream."));
             }
-            seg.dict = seg_dict_open(
-                &raw mut seg.sr,
-                seg.hdr,
-                seg.fmt >= SIFT_SEGFMT_F21,
-                seg.fmt >= SIFT_SEGFMT_FMT11,
-                seg.fmt >= SIFT_SEGFMT_LIVEROWS && (ent.flags & SIFT_SEG_DIRTY) != 0,
-                mcxt,
-            )?;
+            let format = crate::dict::DictFormat {
+                fst: seg.fmt >= SIFT_SEGFMT_F21,
+                fmt11: seg.fmt >= SIFT_SEGFMT_FMT11,
+                slots: seg.fmt >= SIFT_SEGFMT_LIVEROWS && (ent.flags & SIFT_SEG_DIRTY) != 0,
+            };
+            seg.dict = crate::dict::SegDict::open(&raw mut seg.sr, h, format, mcxt)?;
             seg_sr_release(&raw mut seg.sr);
             Ok(raw)
         })();

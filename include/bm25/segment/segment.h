@@ -66,8 +66,6 @@ typedef struct SiftTermInfo
 	int32		slot;			/* of the term in the segment's dead-postings table, -1 for an inline term (see sift_dict_track_slots) */
 } SiftTermInfo;
 typedef struct SiftDict SiftDict;
-typedef bool (*SiftDictVisit) (void *arg, const char *term, int len, const SiftTermInfo *info);
-extern void sift_dict_scan(SiftDict *d, const char *lo, int lolen, const char *hi, int hilen, SiftDictVisit fn, void *arg);
 typedef struct SiftTermMatcher SiftTermMatcher;
 #endif							/* SIFT_DICT_H */
 #ifndef SIFT_POSTING_H
@@ -226,8 +224,6 @@ typedef struct SiftDocChunk
 	uint64		rank_base;		/* segment rank of the SB's first doc */
 	bool		dirty;			/* some doc in this SB was vacuumed */
 } SiftDocChunk;
-extern bool sift_docdir_get(SiftSegment *seg, uint32 nsb, SiftDocSBRef **dir, uint64 **rank_base, void **handle);
-extern void sift_docdir_ready(void *handle);
 extern PGDLLIMPORT int sift_docdir_min_sb;
 typedef enum SiftSegcacheKind
 {

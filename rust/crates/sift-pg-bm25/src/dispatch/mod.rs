@@ -5,7 +5,6 @@ pub mod live;
 pub mod par;
 pub mod seg;
 pub mod stats;
-use crate::SiftTermInfo;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -465,57 +464,4 @@ pub(crate) unsafe fn sift_bm25_host_verify_mbstr_try(
     len: c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { pg_leaf!(crate::dispatch::Bm25Encoding; i0: 6, p0: src.cast_mut(), i1: i64::from(len)).try_call() }
-}
-#[inline]
-pub(crate) unsafe fn sift_bm25_host_fst_block_cb_try(
-    cb: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
-    arg: *mut c_void,
-    blk: u64,
-) -> Result<bool, sift_host::SiftError> {
-    match cb {
-        Some(f) => unsafe { host_try(|| f(arg, blk)) },
-        None => Ok(false),
-    }
-}
-#[inline]
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_bm25_host_dict_skip_try(
-    cb: Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int, *mut *const c_char, *mut c_int) -> bool>,
-    arg: *mut c_void,
-    term: *const c_char,
-    len: c_int,
-    next: *mut *const c_char,
-    nextlen: *mut c_int,
-) -> Result<bool, sift_host::SiftError> {
-    match cb {
-        Some(f) => unsafe { host_try(|| f(arg, term, len, next, nextlen)) },
-        None => Ok(false),
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_bm25_host_dict_sample_try(
-    cb: Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int, u64, u64)>,
-    arg: *mut c_void,
-    term: *const c_char,
-    len: c_int,
-    post: u64,
-    cnt: u64,
-) -> Result<(), sift_host::SiftError> {
-    match cb {
-        Some(f) => unsafe { host_try(|| f(arg, term, len, post, cnt)) },
-        None => Ok(()),
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_bm25_host_dict_visit_try(
-    cb: Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int, *const SiftTermInfo) -> bool>,
-    arg: *mut c_void,
-    term: *const c_char,
-    len: c_int,
-    info: *const SiftTermInfo,
-) -> Result<bool, sift_host::SiftError> {
-    match cb {
-        Some(f) => unsafe { host_try(|| f(arg, term, len, info)) },
-        None => Ok(false),
-    }
 }

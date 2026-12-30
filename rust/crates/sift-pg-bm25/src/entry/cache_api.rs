@@ -5,7 +5,7 @@ use crate::host::{
 };
 use crate::index_access::build::progress::extract_tsort_begin_rs;
 use crate::index_access::requests::Request;
-use crate::seg_abi::{CSiftDocSBRef, CSiftSegment, CSiftStreamReader};
+use crate::seg_abi::CSiftStreamReader;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -22,7 +22,6 @@ use sift_pg_core::sys::shm::bm25_cache::{
     sift_rs_semi_oldest,
 };
 const HIT_BYTES: usize = 20;
-const SIFT_SEGCACHE_DOCDIR: c_int = 0;
 use crate::consts::SIFT_SIMD_ALIGN;
 #[repr(C)]
 #[derive(Debug)]
@@ -30,9 +29,6 @@ pub struct CSiftHitSpill {
     pub sort: *mut sift_abi::handles::Tuplesortstate,
     pub ordered: *mut c_void,
     pub remaining: u64,
-}
-unsafe extern "C" {
-    static sift_docdir_min_sb: c_int;
 }
 #[inline]
 unsafe fn memory_context_alloc_aligned(
@@ -116,7 +112,7 @@ unsafe fn pg_semi_vis_copy(snap: *mut sift_abi::HostSnap, cx: *mut sift_abi::Hos
     }
 }
 #[inline]
-fn pg_misc_stat_inc(kind: c_int) {
+pub(crate) fn pg_misc_stat_inc(kind: c_int) {
     let mut a = crate::index_access::requests::CacheAction::default();
     a.action = 2;
     a.kind = i64::from(kind);
@@ -461,50 +457,4 @@ pub extern "C" fn sift_segcache_ready(handle: *mut c_void) {
 #[cfg(feature = "testing")]
 pub fn sift_segcache_bytes() -> usize {
     sift_rs_segcache_bytes()
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_docdir_get(
-    seg: *mut CSiftSegment,
-    nsb: u32,
-    dir: *mut *mut CSiftDocSBRef,
-    rank_base: *mut *mut u64,
-    handle: *mut *mut c_void,
-) -> bool {
-    unsafe {
-        let seg = &*seg;
-        *handle = ptr::null_mut();
-        if seg.uncached || (nsb as c_int) < sift_docdir_min_sb {
-            *dir = unwrap_or_raise(pg_alloc_res::<CSiftDocSBRef>(
-                seg.mcxt,
-                (nsb as usize) * size_of::<CSiftDocSBRef>(),
-                false,
-                false,
-            ));
-            *rank_base =
-                unwrap_or_raise(pg_alloc_res::<u64>(seg.mcxt, ((nsb as usize) + 1) * size_of::<u64>(), false, false));
-            return false;
-        }
-        let mut obj = ptr::null_mut();
-        let bytes = (nsb as usize) * (size_of::<CSiftDocSBRef>() + size_of::<u64>()) + size_of::<u64>();
-        let ready = sift_segcache_get(
-            &raw const seg.sr,
-            SIFT_SEGCACHE_DOCDIR,
-            u64::from(seg.entry.header_blk),
-            bytes,
-            seg.mcxt,
-            &mut obj,
-            handle,
-        );
-        let rb = obj.cast::<u64>();
-        *rank_base = rb;
-        *dir = rb.add((nsb as usize) + 1).cast::<CSiftDocSBRef>();
-        if !(*handle).is_null() {
-            pg_misc_stat_inc(if ready { 3 } else { 4 });
-        }
-        ready
-    }
-}
-#[unsafe(no_mangle)]
-pub extern "C" fn sift_docdir_ready(handle: *mut c_void) {
-    sift_segcache_ready(handle);
 }

@@ -2,8 +2,6 @@ use crate::bitmap_api::{cur_seek as sift_seek, sift_cur_peek_gid};
 use crate::bmw128::{SiftLive2BoundEntryC, sift_rs_live2_apply_bounds};
 use crate::consts::{SIFT_FIELD_BASE, SIFT_KERN_PAD, SIFT_LIVE2_BOUNDS_MAX, SIFT_TERM_INLINE};
 use crate::deadkeys::sift_bm25_row_max_bound;
-use crate::dict_api::CSiftDict;
-use crate::dict_read_api::sift_dict_scan;
 use crate::fielddl_api::sift_seg_field_avgdl_ref;
 use crate::host::{
     check_interrupts_err, host_mcxt_create_checked, mcxt_create, pg_alloc, pg_alloc_res, pg_mcxt_current,
@@ -28,7 +26,7 @@ use crate::walk_driver::{
     RsBoundSession, sift_rs_lb_collect, sift_rs_lb_drain, sift_rs_lb_drop, sift_rs_lb_len, sift_rs_lb_term,
 };
 use crate::{SiftBm25, SiftCur, SiftTermInfo};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -329,38 +327,30 @@ impl LiveBoundsHost for BoundScan {
         unsafe { sift_bm25_row_max_bound(&self.bm, tm.as_ptr(), tmc.as_ptr(), tf, drow, max_q, cur_bound, rank) }
     }
 }
-unsafe extern "C" fn bound_term_cb(
-    arg: *mut c_void,
-    term: *const c_char,
-    len: c_int,
-    info: *const SiftTermInfo,
-) -> bool {
+unsafe fn bound_term(bs: &mut BoundScan, term: &[u8], info_ref: &SiftTermInfo) -> Result<bool, SiftError> {
     unsafe {
-        let bs = &mut *arg.cast::<BoundScan>();
-        let info_ref = &*info;
         if (info_ref.flags & SIFT_TERM_INLINE) != 0 || info_ref.df == 0 {
-            return true;
+            return Ok(true);
         }
-        let field = if len > 0 && is_field_term(*term.cast::<u8>(), bs.nfields) {
-            c_int::from(*term.cast::<u8>() - SIFT_FIELD_BASE)
-        } else {
-            -1
+        let field = match term.first() {
+            Some(&b) if is_field_term(b, bs.nfields) => c_int::from(b - SIFT_FIELD_BASE),
+            _ => -1,
         };
         let mut avgdl = if field >= 0 { sift_seg_field_avgdl_ref(bs.seg, field) } else { (&*(&*bs.seg).hdr).avgdl_ref };
         if avgdl <= 0.0 {
             avgdl = 1.0;
         }
         bs.bm = SiftBm25 { k1: bs.ref_s.k1, b: bs.ref_s.b, avgdl, c0: 0.0, c1: 0.0 };
-        bs.pc = seg_post_open_local(bs.seg, info, bs.termcx);
+        bs.pc = seg_post_open_local(bs.seg, info_ref, bs.termcx);
         bs.gb = sift_post_bounds(bs.pc, &raw mut bs.ngb);
         bs.cur = sift_post_cursor(bs.pc);
         let sess = bs.sess;
         let res = sift_rs_lb_term(&mut *sess, bs, info_ref.post_off, info_ref.df, field);
         seg_sr_release(&raw mut (&mut *bs.seg).sr);
         pg_mcxt_reset(bs.termcx);
-        unwrap_or_raise(res);
-        unwrap_or_raise(check_interrupts_err());
-        true
+        res?;
+        check_interrupts_err()?;
+        Ok(true)
     }
 }
 pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *const CSiftScoreRef) {
@@ -433,15 +423,7 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
         bs.sess = sess;
         rs_register_drop(cx, bs.sess.cast(), lb_drop_void);
         if ndirty > 0 {
-            sift_dict_scan(
-                (&*seg).dict.cast::<CSiftDict>(),
-                ptr::null(),
-                0,
-                ptr::null(),
-                0,
-                Some(bound_term_cb),
-                (&raw mut bs).cast(),
-            );
+            unwrap_or_raise((*seg).dict_mut().scan(None, None, |term, info| bound_term(&mut bs, term, info)));
         }
         let nout = sift_rs_lb_len(&*bs.sess);
         let mut entries: *mut SiftLive2BoundEntryC = ptr::null_mut();

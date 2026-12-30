@@ -8,7 +8,7 @@ use crate::bm25::{
 use crate::bmw128::SiftLive2BoundEntryC;
 use crate::dispatch::host_try;
 use crate::livebounds_api::CSiftLive2BoundsHdr;
-use crate::seg_abi::{CSiftDocSBRef, CSiftLive, CSiftLive2Dead, CSiftLive2HeaderData, CSiftSegment, CSiftStreamReader};
+use crate::seg_abi::{CSiftLive, CSiftLive2Dead, CSiftLive2HeaderData, CSiftSegment, CSiftStreamReader};
 use crate::{SiftAnalyzerConfig, SiftSegEntry};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -104,16 +104,6 @@ unsafe extern "C" {
     fn embed_live2_dead_fields(l: *const CSiftLive, h: *const CSiftLive2HeaderData, out: *mut u64) -> bool;
     #[link_name = "sift_live2_dead_all"]
     fn embed_live2_dead_all(l: *const CSiftLive, h: *const CSiftLive2HeaderData, out: *mut u32);
-    #[link_name = "sift_docdir_get"]
-    fn embed_docdir_get(
-        seg: *mut CSiftSegment,
-        nsb: u32,
-        dir: *mut *mut CSiftDocSBRef,
-        rank_base: *mut *mut u64,
-        handle: *mut *mut c_void,
-    ) -> bool;
-    #[link_name = "sift_docdir_ready"]
-    fn embed_docdir_ready(handle: *mut c_void);
     #[link_name = "sift_segcache_has"]
     fn embed_segcache_has(sr: *const CSiftStreamReader, kind: c_int, id: u64, size: usize) -> bool;
     #[link_name = "sift_segcache_ready"]
@@ -194,23 +184,11 @@ crate::dispatch::bm25_dual_try! {
     out pg_live2_dead_fields(l: *const CSiftLive, h: *const CSiftLive2HeaderData, out: *mut u64) -> bool
         => pg: sift_live2_dead_fields(l.cast(), h.cast(), out);
            embed: embed_live2_dead_fields(l, h, out);
-    out seg_docdir_get(seg: *mut CSiftSegment, nsb: u32, dir: *mut *mut CSiftDocSBRef, rank_base: *mut *mut u64, handle: *mut *mut c_void) -> bool
-        => pg: crate::entry::cache_api::sift_docdir_get(seg, nsb, dir, rank_base, handle);
-           embed: embed_docdir_get(seg, nsb, dir, rank_base, handle);
     out pg_segcache_get_sr(sr: *mut CSiftStreamReader, kind: c_int, id: u64, size: usize, mcxt: *mut sift_abi::HostMemCtx, obj: *mut *mut c_void, handle: *mut *mut c_void) -> bool
         => pg: crate::entry::cache_api::sift_segcache_get(sr, kind, id, size, mcxt, obj, handle);
            embed: embed_segcache_get(sr, kind, id, size, mcxt, obj, handle);
 }
 /* ---- Cache, docdir, segcache, dir, misc ---- */
-#[inline]
-pub(crate) unsafe fn seg_docdir_ready(handle: *mut c_void) {
-    #[cfg(feature = "host-pg")]
-    crate::entry::cache_api::sift_docdir_ready(handle);
-    #[cfg(not(feature = "host-pg"))]
-    unsafe {
-        embed_docdir_ready(handle)
-    };
-}
 #[inline]
 pub(crate) unsafe fn segcache_has(sr: *const CSiftStreamReader, kind: c_int, id: u64, size: usize) -> bool {
     #[cfg(feature = "host-pg")]

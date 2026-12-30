@@ -1,4 +1,5 @@
 use super::{seg_corrupt_err, seg_read_rs, window_grow};
+use crate::dispatch::io::pg_segcache_get_sr;
 use crate::host::{alloc_aligned, alloc_typed, check_interrupts_err, pg_alloc_res};
 use crate::liveness::live2_rs;
 use crate::seg_abi::{
@@ -7,15 +8,18 @@ use crate::seg_abi::{
     SIFT_DOCDIR_RANKS, SIFT_DOCDIR_WINDOW, SIFT_FIELDDL_MAGIC, SIFT_MAX_FIELDS, SIFT_MAX_OFFSET, SIFT_PAGEMASK_WORDS,
     SIFT_SB_PAGES, SIFT_SEC_DOCMAP, SIFT_SEG_DIRTY, SIFT_SEGFMT_ATTR, SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDDL,
     SIFT_SEGFMT_LIVEROWS, SIFT_SIMD_ALIGN, dl_row_bytes, live2_dirty_start, pc64, seg_chunk_inspect, seg_corrupt_msg,
-    seg_docdir_get, seg_docdir_ready, seg_live_copy, seg_live_dirty, seg_live_of, seg_live2_dirty,
-    seg_note_docdir_read, seg_sr_release,
+    seg_live_copy, seg_live_dirty, seg_live_of, seg_live2_dirty, seg_note_docdir_read, seg_sr_release, segcache_ready,
 };
-use core::ffi::c_void;
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::varint::align4;
 use sift_host::SiftError;
+const SIFT_SEGCACHE_DOCDIR: c_int = 0;
+unsafe extern "C" {
+    static sift_docdir_min_sb: c_int;
+}
 unsafe fn read_docrefs(seg: &mut CSiftSegment, dm: &mut CDocMap, start: u32, n: u32) -> Result<(), SiftError> {
     let bytes = (n as usize) * size_of::<CSiftDocSBRef>();
     unsafe {
@@ -70,9 +74,37 @@ unsafe fn docmap_read(seg: &mut CSiftSegment, dm: &mut CDocMap, handle: *mut c_v
         if rank != h.ndocs {
             return Err(seg_corrupt_err(seg, c"DOCMAP document count does not match header."));
         }
-        seg_docdir_ready(handle);
+        segcache_ready(handle);
     }
     Ok(())
+}
+/// Points the document directory at the shared cache, or at private memory when the segment is small.
+unsafe fn docdir_cached(seg: &mut CSiftSegment, dm: &mut CDocMap, nsb: u32) -> Result<(bool, *mut c_void), SiftError> {
+    let (n, mut handle) = (nsb as usize, ptr::null_mut());
+    unsafe {
+        if (nsb as c_int) < sift_docdir_min_sb {
+            dm.dir = alloc_typed::<CSiftDocSBRef>(seg.mcxt, n, false, false)?;
+            dm.rank_base = alloc_typed::<u64>(seg.mcxt, n + 1, false, false)?;
+            return Ok((false, handle));
+        }
+        let mut obj = ptr::null_mut();
+        let cached = pg_segcache_get_sr(
+            &raw mut seg.sr,
+            SIFT_SEGCACHE_DOCDIR,
+            u64::from(seg.entry.header_blk),
+            n * (size_of::<CSiftDocSBRef>() + size_of::<u64>()) + size_of::<u64>(),
+            seg.mcxt,
+            &raw mut obj,
+            &raw mut handle,
+        )?;
+        dm.rank_base = obj.cast();
+        dm.dir = dm.rank_base.add(n + 1).cast();
+        #[cfg(feature = "host-pg")]
+        if !handle.is_null() {
+            crate::entry::cache_api::pg_misc_stat_inc(if cached { 3 } else { 4 });
+        }
+        Ok((cached, handle))
+    }
 }
 pub(super) unsafe fn docdir_rank(seg: &mut CSiftSegment, dm: &mut CDocMap, i: u32) -> Result<u64, SiftError> {
     unsafe {
@@ -172,9 +204,8 @@ pub(crate) unsafe fn docmap_rs(seg: &mut CSiftSegment) -> Result<*mut CDocMap, S
             dm.rank_step = nsb.div_ceil(SIFT_DOCDIR_RANKS);
             docmap_read(seg, dm, ptr::null_mut())?;
         } else {
-            let mut handle = ptr::null_mut();
-            let hit = seg_docdir_get(seg, nsb, &raw mut dm.dir, &raw mut dm.rank_base, &raw mut handle)?;
-            if !hit {
+            let (cached, handle) = docdir_cached(seg, dm, nsb)?;
+            if !cached {
                 docmap_read(seg, dm, handle)?;
             }
         }

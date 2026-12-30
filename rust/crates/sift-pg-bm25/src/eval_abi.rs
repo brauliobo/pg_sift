@@ -90,7 +90,7 @@ pub struct CLeafTerm {
 pub struct CEvalLeaf {
     pub node: *const CSiftQNode,
     pub field: u8,
-    pub m: *mut c_void,
+    pub m: *mut crate::matcher::TermMatcher,
     pub hash: u32,
     pub gram: bool,
     pub scoring: bool,

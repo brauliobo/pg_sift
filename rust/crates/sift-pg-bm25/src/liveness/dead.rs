@@ -9,12 +9,12 @@ use crate::host::{
 use crate::seg_abi::{
     CItemPointerData, CSiftDocChunk, CSiftLive, CSiftLive2Dead, CSiftLive2HeaderData, CSiftLive2RegionData,
     CSiftScoreRef, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS,
-    live2_dirty_start, seg_bump_dead_windows, seg_call_bulkdelete_cb, seg_cur_peek_gid, seg_cur_seek, seg_dict_scan,
-    seg_doc_field_dl, seg_live_copy, seg_live_ndead, seg_live_of, seg_live2_header, seg_live2_set_dead,
-    seg_maint_budget, seg_post_open, seg_refresh_bounds, seg_sr_release, seg_sr_unlock, sift_block_sb, sift_key_block,
+    live2_dirty_start, seg_bump_dead_windows, seg_call_bulkdelete_cb, seg_cur_peek_gid, seg_cur_seek, seg_doc_field_dl,
+    seg_live_copy, seg_live_ndead, seg_live_of, seg_live2_header, seg_live2_set_dead, seg_maint_budget, seg_post_open,
+    seg_refresh_bounds, seg_sr_release, seg_sr_unlock, sift_block_sb, sift_key_block,
 };
 use crate::segment::{docmap_rs, docref_rs, load_sb_rs, seg_corrupt_err, seg_docs_next_rs, seg_docs_rs, seg_page_rs};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -41,70 +41,56 @@ struct DeadScanCtx {
     nslots: u32,
     put: unsafe fn(*mut c_void, u32, u32) -> Result<(), SiftError>,
     put_arg: *mut c_void,
-    err: Option<SiftError>,
 }
-unsafe extern "C" fn dead_term_cb(arg: *mut c_void, _term: *const u8, _len: c_int, info: *const SiftTermInfo) -> bool {
-    sift_pg_base::ffi_catch_keep!(false, {
-        unsafe {
-            let ds = &mut *arg.cast::<DeadScanCtx>();
-            if ds.err.is_some() {
-                return false;
-            }
-            let seg = &mut *ds.seg;
-            let info_ref = &*info;
-            if info_ref.slot < 0 {
-                return true;
-            }
-            if (info_ref.slot as u32) != ds.slot || ds.slot >= ds.nslots {
-                ds.err = Some(seg_corrupt_err(seg, c"Unexpected term slot in dictionary."));
-                return false;
-            }
-            let mut n = 0u32;
-            if !ds.groups.is_empty() {
-                let pc = seg_post_open(seg, info, ds.termcx, false);
-                let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
-                let (sb_lo, sb_hi) = ((*seg.hdr).sb_lo, (*seg.hdr).sb_hi);
-                let mut i = 0usize;
-                while let Some(grp) = ds.groups.get(i) {
-                    let dsb = grp.sb;
-                    let pg = seg_cur_peek_gid(cur, dsb);
-                    if pg == u32::MAX {
-                        break;
-                    }
-                    if pg < sb_lo || pg > sb_hi {
-                        ds.err = Some(seg_corrupt_err(seg, c"A posting lies outside the segment superblock range."));
-                        return false;
-                    }
-                    if pg == dsb {
-                        let g = seg_cur_seek(cur, pg);
-                        seg_sr_unlock(&raw mut seg.sr);
-                        n += crate::chunk::sift_grp_and_count(g, &raw const grp.rows) as u32;
-                        i += 1;
-                    } else {
-                        let tail = &ds.groups[i + 1..];
-                        i += 1 + tail.partition_point(|dg| dg.sb < pg);
-                    }
+unsafe fn dead_term(ds: &mut DeadScanCtx, info: &SiftTermInfo) -> Result<bool, SiftError> {
+    unsafe {
+        let seg = &mut *ds.seg;
+        if info.slot < 0 {
+            return Ok(true);
+        }
+        if (info.slot as u32) != ds.slot || ds.slot >= ds.nslots {
+            return Err(seg_corrupt_err(seg, c"Unexpected term slot in dictionary."));
+        }
+        let mut n = 0u32;
+        if !ds.groups.is_empty() {
+            let pc = seg_post_open(seg, info, ds.termcx, false);
+            let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
+            let (sb_lo, sb_hi) = ((*seg.hdr).sb_lo, (*seg.hdr).sb_hi);
+            let mut i = 0usize;
+            while let Some(grp) = ds.groups.get(i) {
+                let dsb = grp.sb;
+                let pg = seg_cur_peek_gid(cur, dsb);
+                if pg == u32::MAX {
+                    break;
+                }
+                if pg < sb_lo || pg > sb_hi {
+                    return Err(seg_corrupt_err(seg, c"A posting lies outside the segment superblock range."));
+                }
+                if pg == dsb {
+                    let g = seg_cur_seek(cur, pg);
+                    seg_sr_unlock(&raw mut seg.sr);
+                    n += crate::chunk::sift_grp_and_count(g, &raw const grp.rows) as u32;
+                    i += 1;
+                } else {
+                    let tail = &ds.groups[i + 1..];
+                    i += 1 + tail.partition_point(|dg| dg.sb < pg);
                 }
             }
-            seg_sr_release(&raw mut seg.sr);
-            if ds.has_prev {
-                n += ds.prev_counts[ds.slot as usize];
-            }
-            if !ds.is_last {
-                ds.next_counts.push(n);
-            } else if let Err(e) = (ds.put)(ds.put_arg, ds.slot, n) {
-                ds.err = Some(e);
-                return false;
-            }
-            ds.slot += 1;
-            pg_mcxt_reset(ds.termcx);
-            if let Err(e) = check_interrupts_err() {
-                ds.err = Some(e);
-                return false;
-            }
-            true
         }
-    })
+        seg_sr_release(&raw mut seg.sr);
+        if ds.has_prev {
+            n += ds.prev_counts[ds.slot as usize];
+        }
+        if !ds.is_last {
+            ds.next_counts.push(n);
+        } else {
+            (ds.put)(ds.put_arg, ds.slot, n)?;
+        }
+        ds.slot += 1;
+        pg_mcxt_reset(ds.termcx);
+        check_interrupts_err()?;
+        Ok(true)
+    }
 }
 fn dead_window_rs(ds: &mut DeadScanCtx, last: bool) -> Result<(), SiftError> {
     ds.slot = 0;
@@ -112,10 +98,7 @@ fn dead_window_rs(ds: &mut DeadScanCtx, last: bool) -> Result<(), SiftError> {
     ds.next_counts.clear();
     unsafe {
         let seg = &mut *ds.seg;
-        seg_dict_scan(seg.dict, dead_term_cb, core::ptr::from_mut(ds).cast());
-        if let Some(e) = ds.err.take() {
-            return Err(e);
-        }
+        seg.dict_mut().scan(None, None, |_, info| dead_term(ds, info))?;
         if ds.slot != ds.nslots {
             return Err(seg_corrupt_err(seg, c"Dictionary slot count does not match dead table."));
         }
@@ -162,7 +145,6 @@ unsafe fn scan_dead_rs(
             nslots: h.nslots,
             put,
             put_arg: arg,
-            err: None,
         };
         let res = (|| -> Result<(), SiftError> {
             (*live2_rs(seg)?).rok = false;

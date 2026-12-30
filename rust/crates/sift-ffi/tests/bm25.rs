@@ -5,6 +5,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use core::slice;
+use sift_bm25::dict::fst::FstView;
 use sift_pg_base::abi::consts_shared::SIFT_BLKS_PER_SB;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
@@ -26,9 +27,8 @@ use sift_pg_bm25::bmw128::{
     sift_rs_live2_apply_bounds,
 };
 use sift_pg_bm25::fst::{
-    sift_fst_lookup, sift_rs_fst_builder_add, sift_rs_fst_builder_bytes, sift_rs_fst_builder_drop,
-    sift_rs_fst_builder_new, sift_rs_fst_builder_seal, sift_rs_fst_builder_set_hash, sift_rs_fst_builder_take_chunk,
-    sift_rs_fst_open_mem, sift_rs_fst_scan_collect,
+    sift_rs_fst_builder_add, sift_rs_fst_builder_bytes, sift_rs_fst_builder_drop, sift_rs_fst_builder_new,
+    sift_rs_fst_builder_seal, sift_rs_fst_builder_set_hash, sift_rs_fst_builder_take_chunk,
 };
 use sift_pg_bm25::posblk::{
     sift_posblk_get, sift_posblk_open, sift_rs_posblk_encode, sift_rs_posblk_record_vec, sift_rs_vec_u8_free,
@@ -42,7 +42,7 @@ use sift_pg_bm25::query_match::{
     sift_rs_query_match_doc,
 };
 use sift_pg_bm25::{
-    SiftAnalyzerConfig, SiftBm25Limits, SiftBmw128, SiftFst, SiftPosBlk, SiftQNode, SiftQuery, SiftTermFreq, SiftToken,
+    SiftAnalyzerConfig, SiftBm25Limits, SiftBmw128, SiftPosBlk, SiftQNode, SiftQuery, SiftTermFreq, SiftToken,
     SiftTokenStream,
 };
 use sift_pg_runtime::sift_rs_cpu_rebind;
@@ -285,7 +285,6 @@ fn bm25_fst_streaming_build_lookup_and_scan() {
     }
 
     let b = sift_rs_fst_builder_new();
-    let mut eb = SiftErrBuf::default();
     let mut payload = Vec::new();
     let items: &[(&[u8], u64)] = &[(b"apple", 1), (b"apply", 2), (b"banana", 3), (b"cat", 4), (b"caterpillar", 5)];
     // SAFETY: valid FST builder pointer and static slices.
@@ -305,53 +304,17 @@ fn bm25_fst_streaming_build_lookup_and_scan() {
         sift_rs_fst_builder_drop(b);
     }
 
-    let mut fst = SiftFst { data: ptr::null(), len: 0, root_off: 0 };
-    // SAFETY: `payload` stays alive for the test.
-    unsafe {
-        assert_eq!(sift_rs_fst_open_mem(payload.as_ptr(), payload.len() as u64, &mut fst, &mut eb), SiftStatus::Ok);
-        for &(t, expected) in items {
-            let mut got = 0u64;
-            assert!(sift_fst_lookup(&fst, t.as_ptr().cast::<c_char>(), t.len() as i32, &mut got));
-            assert_eq!(got, expected);
-        }
-        let mut missing = 0u64;
-        assert!(!sift_fst_lookup(&fst, c"zebra".as_ptr(), 5, &mut missing));
-
-        // Prefix scan for "app*" -> blocks [1, 2]
-        let mut pfx_buf = *b"app\0";
-        let leaf = SiftQNode {
-            kind: 1, // SQ_PREFIX
-            boost: 1.0,
-            loc: 1,
-            fuzzy: 0,
-            text: pfx_buf.as_mut_ptr().cast::<c_char>(),
-            textlen: 3,
-            nterms: 0,
-            terms: ptr::null_mut(),
-            termlens: ptr::null_mut(),
-            offs: ptr::null_mut(),
-            nchild: 0,
-            child: ptr::null_mut(),
-            fieldname: ptr::null_mut(),
-            field: 0,
-            gram: false,
-            leafno: 0,
-            re: ptr::null_mut(),
-            headlen: 0,
-            tail: ptr::null_mut(),
-            ntail: 0,
-        };
-        let mut blks: *mut u64 = ptr::null_mut();
-        let mut nblks = 0usize;
-        let mut handled = false;
-        assert_eq!(
-            sift_rs_fst_scan_collect(&fst, &leaf, 0, &mut blks, &mut nblks, &mut handled, &mut eb),
-            SiftStatus::Ok
-        );
-        assert!(handled);
-        assert_eq!(slice::from_raw_parts(blks, nblks), &[1, 2]);
-        sift_host_free(blks.cast::<c_void>());
+    let fst = FstView::open_slice(&payload).unwrap();
+    for &(term, expected) in items {
+        assert_eq!(fst.lookup(term), Some(expected));
     }
+    assert_eq!(fst.lookup(b"zebra"), None);
+    let mut blocks = Vec::new();
+    fst.scan_prefix(b"app", None, &mut |block| {
+        blocks.push(block);
+        true
+    });
+    assert_eq!(blocks, [1, 2]);
 }
 
 #[test]

@@ -7,7 +7,7 @@ use crate::query::sift_rs_query_weigh;
 use crate::query::{sift_rs_query_analyze, sift_rs_query_deparse, sift_rs_query_parse, sift_rs_query_parse_any};
 use crate::query_match::{
     RsDoc, sift_rs_doc_drop, sift_rs_doc_leaf_tf, sift_rs_doc_match, sift_rs_doc_open, sift_rs_doc_recheck,
-    sift_rs_doc_term_tf, sift_rs_query_leaf_dead_prefix, sift_rs_query_leaf_match, sift_rs_query_match_doc,
+    sift_rs_doc_term_tf, sift_rs_query_leaf_match, sift_rs_query_match_doc,
 };
 use crate::{SiftBm25Limits, SiftQNode, SiftQuery};
 use core::ffi::{c_char, c_int};
@@ -218,9 +218,6 @@ pub unsafe extern "C" fn sift_query_leaf_match(leaf: *const SiftQNode, term: *co
     let mut matched = false;
     bm25_call(|eb| unsafe { sift_rs_query_leaf_match(leaf, term, len, is_utf8(), &mut matched, eb) });
     matched
-}
-pub(crate) unsafe fn sift_query_leaf_dead_prefix(leaf: *const SiftQNode, term: *const c_char, len: c_int) -> c_int {
-    unsafe { sift_rs_query_leaf_dead_prefix(leaf, term, len, is_utf8()) }
 }
 pub unsafe fn sift_doc_open(a: *mut RsAnalyzer, text: *const c_char, len: c_int) -> *mut RsDoc {
     unsafe {

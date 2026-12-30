@@ -104,14 +104,6 @@ pub struct SiftQuery {
     pub analyzed: bool,
     pub needs_recheck: bool,
 }
-/// C-ABI mirror of `SiftFst` (opaque to callers, allocated in `mcxt`).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftFst {
-    pub data: *const u8,
-    pub len: u64,
-    pub root_off: u64,
-}
 /// C-ABI mirror of `SiftBmw128` in `src/bm25/posting/posting.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

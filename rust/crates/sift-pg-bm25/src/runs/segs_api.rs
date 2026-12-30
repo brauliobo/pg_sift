@@ -1,5 +1,3 @@
-use crate::dict_api::CSiftDict;
-use crate::dict_read_api::sift_dict_samples;
 use crate::fielddl_api::sift_seg_index_nfields;
 use crate::host::{
     alloc_typed, host_in_temp_mcxt, host_mcxt_create_checked, pg_alloc_res, pg_mcxt_current, pg_mcxt_delete,
@@ -139,10 +137,9 @@ struct SegSamples {
     cap: c_int,
     terms: u64,
 }
-unsafe extern "C" fn seg_sample_cb(arg: *mut c_void, term: *const c_char, len: c_int, post_off: u64, nterms: u64) {
+unsafe fn seg_sample(ss: &mut SegSamples, term: &[u8], post_off: u64, nterms: u64) -> Result<(), SiftError> {
     unsafe {
-        let ss = &mut *arg.cast::<SegSamples>();
-        let copy_raw = unwrap_or_raise(pg_alloc_res::<u8>(pg_mcxt_current(), len.max(1) as usize, false, false));
+        let copy_raw = pg_alloc_res::<u8>(pg_mcxt_current(), term.len().max(1), false, false)?;
         if ss.n > 0 {
             let prev = &mut opt_slice_mut(ss.all, ss.n as usize)[(ss.n - 1) as usize];
             prev.vol = post_off - prev.off + ss.terms * TERM_COST;
@@ -150,21 +147,20 @@ unsafe extern "C" fn seg_sample_cb(arg: *mut c_void, term: *const c_char, len: c
         if ss.n == ss.cap {
             let nc = 16.max(ss.cap * 2);
             let bytes = (nc as usize) * size_of::<CRunSample>();
-            ss.all = unwrap_or_raise(if ss.all.is_null() {
-                pg_alloc_res(pg_mcxt_current(), bytes, false, false)
+            ss.all = if ss.all.is_null() {
+                pg_alloc_res(pg_mcxt_current(), bytes, false, false)?
             } else {
-                repalloc_res(ss.all, bytes, false)
-            });
+                repalloc_res(ss.all, bytes, false)?
+            };
             ss.cap = nc;
         }
-        if len > 0 {
-            sift_pg_base::guard::copy_opt(term.cast::<u8>(), copy_raw, len.max(0) as usize);
-        }
+        sift_pg_base::guard::copy_opt(term.as_ptr(), copy_raw, term.len());
         opt_slice_mut(ss.all, ss.cap as usize)[ss.n as usize] =
-            CRunSample { off: post_off, vol: 0, len, term: copy_raw };
+            CRunSample { off: post_off, vol: 0, len: term.len() as c_int, term: copy_raw };
         ss.n += 1;
         ss.terms = nterms;
     }
+    Ok(())
 }
 pub unsafe fn sift_segs_cuts(
     segs: *mut *mut CSiftSegment,
@@ -183,11 +179,10 @@ pub unsafe fn sift_segs_cuts(
                 let post = (&*seg_ref.hdr).sections[SIFT_SEC_POSTINGS];
                 let first = nall;
                 let mut ss = SegSamples { all: ptr::null_mut(), n: 0, cap: 0, terms: 0 };
-                sift_dict_samples(
-                    seg_ref.dict.cast::<CSiftDict>(),
-                    SEG_SAMPLES,
-                    Some(seg_sample_cb),
-                    (&raw mut ss).cast(),
+                unwrap_or_raise(
+                    seg_ref
+                        .dict_mut()
+                        .samples(SEG_SAMPLES as usize, |term, off, nterms| seg_sample(&mut ss, term, off, nterms)),
                 );
                 if ss.n > 0 {
                     let last = &mut opt_slice_mut(ss.all, ss.n as usize)[(ss.n - 1) as usize];

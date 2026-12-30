@@ -3,14 +3,14 @@ use super::stream::{stream_group_tf, stream_live_count, stream_slice_add, work_n
 use super::{CSiftSegCursor, CSiftSegReaders, STREAM_SLICES, doccache_release, sift_seg_cursor_close};
 use crate::SiftTermInfo;
 use crate::host::{
-    alloc_typed, check_interrupts_err, mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, res_out_to_status,
-    res_to_status,
+    alloc_typed, check_interrupts_err, mcxt_create, own_box, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset,
+    res_out_to_status, res_to_status,
 };
 use crate::liveness::{seg_live_totals_rs, seg_page_live_rs};
 use crate::seg_abi::{
     CSiftSegment, SIFT_FIELD_BASE, SIFT_SB_PAGES, SIFT_SEG_DIRTY, SIFT_SEGFMT_FIELDDL, SIFT_SEGFMT_LIVEROWS,
-    SIFT_TERM_POS, seg_cur_next, seg_dict_iter_new, seg_dict_iter_next, seg_doc_fields, seg_index_nfields,
-    seg_legacy_field_dl, seg_post_open, seg_post_pos_reader, seg_post_pos_record, sift_field_term,
+    SIFT_TERM_POS, seg_cur_next, seg_doc_fields, seg_index_nfields, seg_legacy_field_dl, seg_post_open,
+    seg_post_pos_reader, seg_post_pos_record, sift_field_term,
 };
 use crate::segment::{seg_docs_next_rs, seg_page_rs, sift_seg_release_sb};
 use core::ffi::c_int;
@@ -18,6 +18,7 @@ use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 pub(super) fn term_close(c: &mut CSiftSegCursor) {
     unsafe {
         if !c.s.w.is_null() {
@@ -84,7 +85,8 @@ pub unsafe fn sift_rs_r3_seg_cursor(
             c.wd = SIFT_OFFMASK_WORDS as i32;
             c.next_sb = (*(*seg).hdr).sb_lo;
             if !pool.is_null() {
-                c.dit = seg_dict_iter_new((*seg).dict, lo, lolen, cxt)?;
+                let lo = (!lo.is_null()).then(|| opt_slice(lo, lolen.max(0) as usize));
+                c.dit = own_box(cxt, (*seg).dict_mut().iter(lo)?)?;
             }
             Ok(raw)
         })();
@@ -186,10 +188,12 @@ pub unsafe fn sift_rs_r3_seg_cursor_term(
                     return Err(SiftError::invariant("sift: a merge input left its postings unread"));
                 }
                 loop {
-                    if !seg_dict_iter_next(c.dit, term, len, &raw mut c.found)? {
+                    let dict = (*c.s.seg).dict_mut();
+                    let Some((found, meta)) = (*c.dit).advance(dict, None, None)? else {
                         return Ok(false);
-                    }
-                    let b0 = **term;
+                    };
+                    (*term, *len, c.found) = (found.as_ptr(), found.len() as c_int, meta);
+                    let b0 = found[0];
                     c.s.field = if sift_field_term(b0, c.s.nf.max(0) as usize) {
                         c_int::from(b0 - SIFT_FIELD_BASE)
                     } else {

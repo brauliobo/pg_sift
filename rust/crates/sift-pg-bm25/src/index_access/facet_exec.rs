@@ -1,6 +1,6 @@
 use crate::SiftTermInfo;
 use crate::bm25::sift_facet_recheck_verify;
-use crate::dict_read_api::{sift_dict_iter, sift_dict_iter_next};
+use crate::dict::DictIter;
 use crate::dispatch::live::pg_dir_segs;
 use crate::dispatch::seg::{seg_read_header, seg_sr_release};
 use crate::eval::sift_state_close;
@@ -35,7 +35,7 @@ use sift_pg_core::sys::root::tidbridge_probe::{sift_tidbridge_finalize, sift_tid
 #[repr(C)]
 pub(crate) struct FctSeg {
     seg: *mut CSiftSegment,
-    iter: *mut c_void,
+    iter: *mut DictIter,
     term: *const c_char,
     len: c_int,
     info: SiftTermInfo,
@@ -369,11 +369,10 @@ pub(crate) unsafe fn facet_fseg_dict_begin_rs(
     chunkcx: *mut sift_abi::HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
-        guarded_call(|| {
-            for f in opt_slice_mut(fsegs, nseg.max(0) as usize) {
-                f.iter = sift_dict_iter((&*f.seg).dict.cast(), ptr::null(), 0, chunkcx).cast();
-            }
-        })
+        for f in opt_slice_mut(fsegs, nseg.max(0) as usize) {
+            f.iter = crate::host::own_box(chunkcx, (*f.seg).dict_mut().iter(None)?)?;
+        }
+        Ok(())
     }
 }
 pub(crate) unsafe fn facet_fseg_dict_next_rs(
@@ -384,15 +383,16 @@ pub(crate) unsafe fn facet_fseg_dict_next_rs(
     more_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        guarded_call(|| {
-            let idx = seg_idx as usize;
-            let fs = &mut opt_slice_mut(fsegs, idx + 1)[idx];
-            let ok = sift_dict_iter_next(fs.iter.cast(), &raw mut fs.term, &raw mut fs.len, &raw mut fs.info);
-            seg_sr_release(&raw mut (&mut *fs.seg).sr);
-            *term_out = fs.term;
-            *len_out = fs.len;
-            *more_out = ok;
-        })
+        let idx = seg_idx as usize;
+        let fs = &mut opt_slice_mut(fsegs, idx + 1)[idx];
+        let next = (*fs.iter).advance((*fs.seg).dict_mut(), None, None)?;
+        *more_out = next.is_some();
+        if let Some((term, info)) = next {
+            (fs.term, fs.len, fs.info) = (term.as_ptr().cast(), term.len() as c_int, info);
+        }
+        (*term_out, *len_out) = (fs.term, fs.len);
+        seg_sr_release(&raw mut (&mut *fs.seg).sr);
+        Ok(())
     }
 }
 pub(crate) unsafe fn facet_fseg_term_info_rs(

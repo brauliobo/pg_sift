@@ -12,7 +12,7 @@ use sift_bm25::{
 };
 use sift_host::SiftError;
 use std::collections::HashMap;
-fn leaf_match_inner(leaf: &SiftQNode, term: &[u8], utf8: bool) -> Result<bool, SiftError> {
+pub(crate) fn leaf_match_inner(leaf: &SiftQNode, term: &[u8], utf8: bool) -> Result<bool, SiftError> {
     unsafe {
         let ltext = opt_slice(leaf.text.cast::<u8>(), leaf.textlen.max(0) as usize);
         match u32_to_qkind(leaf.kind) {
@@ -67,18 +67,22 @@ pub unsafe fn sift_rs_query_leaf_dead_prefix(
         let Some(node) = leaf.as_ref() else {
             return 0;
         };
-        if u32_to_qkind(node.kind) != QKind::Fuzzy || len <= 0 || term.is_null() {
-            return 0;
-        }
+        leaf_dead_prefix(node, opt_slice(term.cast::<u8>(), len.max(0) as usize), utf8) as i32
+    }
+}
+pub(crate) fn leaf_dead_prefix(node: &SiftQNode, term: &[u8], utf8: bool) -> usize {
+    if u32_to_qkind(node.kind) != QKind::Fuzzy || term.is_empty() {
+        return 0;
+    }
+    unsafe {
         let hl = node.headlen.max(0) as usize;
         let head = if hl == 0 || node.text.is_null() || hl > node.textlen.max(0) as usize {
             &[][..]
         } else {
             opt_slice(node.text.cast::<u8>(), hl)
         };
-        let (qw, bytes) =
-            (opt_slice(node.tail, node.ntail.max(0) as usize), opt_slice(term.cast::<u8>(), len.max(0) as usize));
-        fuzzy_dead_prefix(head, qw, node.fuzzy.max(0) as usize, bytes, utf8) as i32
+        let qw = opt_slice(node.tail, node.ntail.max(0) as usize);
+        fuzzy_dead_prefix(head, qw, node.fuzzy.max(0) as usize, term, utf8)
     }
 }
 struct DocTok {

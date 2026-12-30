@@ -1,31 +1,20 @@
 use crate::SiftTermInfo;
 use crate::c::sift_host_limit_get;
 use crate::consts::{SIFT_FST_MAGIC, SIFT_FST_VERSION};
-pub(super) use crate::consts::{SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SQ_FUZZY, SQ_REGEX};
-use crate::dict_driver::{
-    RsDictIter, RsDictReader, RsDictWriter, RsTermMatcher, sift_rs_dw_add, sift_rs_dw_finish, sift_rs_dw_new,
-    sift_rs_dw_nterms,
-};
+use crate::consts::{SIFT_SEC_DICT, SIFT_SEC_DICTIDX};
+use crate::dict_driver::{RsDictWriter, sift_rs_dw_add, sift_rs_dw_finish, sift_rs_dw_new, sift_rs_dw_nterms};
 use crate::fst_api::{
     CSiftFstBuilder, CSiftFstHeader, fst_builder_add, fst_flush_chunk, sift_fst_builder_abort, sift_fst_builder_bytes,
 };
 use crate::host::{
-    alloc_typed, check_interrupts_err, pg_mcxt_current, pg_pfree, pg_spool_close, raise_sift_err, spool_pool,
-    spool_shared, spool_write,
+    alloc_typed, pg_mcxt_current, pg_pfree, pg_spool_close, raise_sift_err, spool_pool, spool_shared, spool_write,
 };
-use crate::seg_abi::{
-    CSiftSegHeaderData, CSiftStreamReader, seg_sr_read, seg_sr_unlock, seg_sw_tell, seg_sw_write_spool,
-};
-use crate::{SiftFst, SiftQNode};
+use crate::seg_abi::{CSiftSegHeaderData, seg_sw_tell, seg_sw_write_spool};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_bm25::dict::driver::{DictReadHost, DictWriteHost};
+use sift_bm25::dict::driver::DictWriteHost;
 use sift_host::SiftError;
 const SIFT_DICT_BLOCK_MAX_BYTES: i64 = 65535;
-pub type SiftDictVisitFn = Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int, *const SiftTermInfo) -> bool>;
-pub type SiftDictSkipFn =
-    Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int, *mut *const c_char, *mut c_int) -> bool>;
-pub type SiftDictSampleFn = Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int, u64, u64)>;
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftDictWriter {
@@ -40,33 +29,8 @@ pub struct CSiftDictWriter {
     pub rs: *mut RsDictWriter,
     pub drop_handle: *mut c_void,
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSiftDict {
-    pub sr: *mut CSiftStreamReader,
-    pub mcxt: *mut sift_abi::HostMemCtx,
-    pub fst: *mut SiftFst,
-    pub rs: *mut RsDictReader,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSiftDictIter {
-    pub d: *mut CSiftDict,
-    pub rs: *mut RsDictIter,
-    pub drop_handle: *mut c_void,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSiftTermMatcher {
-    pub leaf: *const SiftQNode,
-    pub rs: *mut RsTermMatcher,
-}
 use crate::dispatch::io::pg_dict_max;
-pub(super) use crate::dispatch::stats::pg_dict_stat;
-pub(super) use crate::dispatch::{
-    rs_drop_handle_now, rs_register_drop_handle, sift_bm25_host_dict_sample_try, sift_bm25_host_dict_skip_try,
-    sift_bm25_host_dict_visit_try, sift_bm25_host_matcher_raw_pfx,
-};
+use crate::dispatch::{rs_drop_handle_now, rs_register_drop_handle};
 pub(crate) unsafe extern "C" fn drop_box_void<T>(p: *mut c_void) {
     unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<T>()) };
 }
@@ -87,35 +51,6 @@ impl DictWriteHost for CSiftDictWriter {
     }
 }
 
-pub(super) struct StreamDictHost(pub(super) *mut CSiftStreamReader);
-
-impl DictReadHost for StreamDictHost {
-    fn read_stream(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-        // SAFETY: `self.0` is an open stream reader and `dst` is writable.
-        unsafe { seg_sr_read(self.0, off, dst.len(), dst.as_mut_ptr().cast()) }
-    }
-
-    fn unlock_stream(&mut self) {
-        // SAFETY: `self.0` is an open stream reader.
-        unsafe { seg_sr_unlock(self.0) };
-    }
-
-    fn check_interrupts(&mut self) -> Result<(), SiftError> {
-        check_interrupts_err()
-    }
-
-    fn on_probe(&mut self) {
-        pg_dict_stat(0, 1);
-    }
-
-    fn on_scan_block(&mut self) {
-        pg_dict_stat(1, 1);
-    }
-
-    fn on_fst_bytes(&mut self, n: u64) {
-        pg_dict_stat(2, n);
-    }
-}
 #[inline]
 fn dict_block_bytes_limit() -> u32 {
     unsafe { sift_host_limit_get(c"dict_block_bytes".as_ptr(), SIFT_DICT_BLOCK_MAX_BYTES) as u32 }

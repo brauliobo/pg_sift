@@ -334,9 +334,9 @@ fn dict_driver_write_lookup_iter_and_matcher() {
     assert!(tm_pfx.strip_for_match(b"\x10\x1esynth").is_none());
     let tm_wc = TermMatcherState::new(SQ_WILDCARD, b"foo*bar", 0, &[]).unwrap();
     assert_eq!(tm_wc.lo, b"foo");
-    let mut tm_fz = TermMatcherState::new(SQ_FUZZY, b"apple", 0, b"a").unwrap();
+    let tm_fz = TermMatcherState::new(SQ_FUZZY, b"apple", 0, b"a").unwrap();
     assert!(tm_fz.skips);
-    assert_eq!(tm_fz.finish_skip(b"abz", 2), Some(&b"ac"[..]));
+    assert_eq!(tm_fz.skip_bound(b"abz", 2), Some(b"ac".to_vec()));
 }
 
 /* ---- 4. FacetChunkState + merge_facet_dicts ---- */

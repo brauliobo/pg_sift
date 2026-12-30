@@ -718,7 +718,6 @@ pub struct TermMatcherState {
     pub hi: Option<Vec<u8>>,
     pub field: u8,
     pub skips: bool,
-    pub skip_buf: [u8; SIFT_MAX_TERM_BYTES + 1],
 }
 
 impl TermMatcherState {
@@ -731,13 +730,7 @@ impl TermMatcherState {
                 let mut hi = Vec::with_capacity(text.len() + 1);
                 hi.extend_from_slice(text);
                 hi.push(0);
-                return Ok(Self {
-                    lo: text.to_vec(),
-                    hi: Some(hi),
-                    field: 0,
-                    skips: false,
-                    skip_buf: [0; SIFT_MAX_TERM_BYTES + 1],
-                });
+                return Ok(Self { lo: text.to_vec(), hi: Some(hi), field: 0, skips: false });
             }
             SQ_PREFIX => {
                 let n = text.len().min(SIFT_TERM_HEAD - 4);
@@ -770,7 +763,7 @@ impl TermMatcherState {
             if lo.is_empty() {
                 lit.push(b' ');
             }
-            return Ok(Self { lo: lit, hi, field: fbyte, skips, skip_buf: [0; SIFT_MAX_TERM_BYTES + 1] });
+            return Ok(Self { lo: lit, hi, field: fbyte, skips });
         }
         let hi = if !lo.is_empty() {
             let mut hi_buf = vec![0u8; lo.len()];
@@ -784,7 +777,7 @@ impl TermMatcherState {
         if lo.is_empty() {
             lo.push(b' ');
         }
-        Ok(Self { lo, hi, field: 0, skips, skip_buf: [0; SIFT_MAX_TERM_BYTES + 1] })
+        Ok(Self { lo, hi, field: 0, skips })
     }
 
     /// Strips optional field byte and rejects synthetic terms (`byte < b' '`).
@@ -800,16 +793,15 @@ impl TermMatcherState {
         if s.is_empty() || s[0] < b' ' { None } else { Some(s) }
     }
 
-    /// Computes the skip target after `dead_prefix` bytes of the unprefixed term.
-    pub fn finish_skip(&mut self, term: &[u8], dead: usize) -> Option<&[u8]> {
-        if dead == 0 {
+    /// Computes the skip target after `dead` bytes of the unprefixed term.
+    pub fn skip_bound(&self, term: &[u8], dead: usize) -> Option<Vec<u8>> {
+        let n = dead + usize::from(self.field != 0);
+        if dead == 0 || n > term.len() {
             return None;
         }
-        let skip = usize::from(self.field != 0);
-        let n = dead + skip;
-        if n > term.len() {
-            return None;
-        }
-        dict_prefix_successor_into(&term[..n], &mut self.skip_buf).map(|len| &self.skip_buf[..len])
+        let mut bound = vec![0u8; n];
+        let len = dict_prefix_successor_into(&term[..n], &mut bound)?;
+        bound.truncate(len);
+        Some(bound)
     }
 }

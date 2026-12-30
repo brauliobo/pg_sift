@@ -10,7 +10,7 @@ use crate::host::{
 use crate::liveness::{seg_live_count_rs, seg_page_live_rs};
 use crate::seg_abi::{
     CSBDocs, CSiftDocChunk, CSiftSegSink, CSiftSegment, SIFT_BLK_PAGES, SIFT_FIELD_BASE, SIFT_KERN_PAD, SIFT_SB_PAGES,
-    SIFT_SEG_DIRTY, SIFT_SEGFMT_FIELDDL, SIFT_TERM_POS, seg_cur_next, seg_dict_scan, seg_doc_field_dl, seg_doc_fields,
+    SIFT_SEG_DIRTY, SIFT_SEGFMT_FIELDDL, SIFT_TERM_POS, seg_cur_next, seg_doc_field_dl, seg_doc_fields,
     seg_index_nfields, seg_legacy_field_dl, seg_post_group_tf, seg_post_open, seg_post_pos_next, seg_post_pos_reader,
     seg_sink_docs, seg_sink_postings, seg_sink_term, sift_field_term, sift_key_block,
 };
@@ -206,74 +206,54 @@ pub(super) unsafe fn stream_live_count(s: &mut CStream, pc: *mut c_void) -> Resu
     }
     Ok(live)
 }
-pub(super) struct StreamTermEnv {
-    s: *mut CStream,
-    err: Option<SiftError>,
-}
-pub(super) unsafe extern "C" fn stream_term_cb(
-    arg: *mut c_void,
-    term: *const u8,
-    len: c_int,
-    info: *const SiftTermInfo,
-) -> bool {
+unsafe fn stream_term(s: &mut CStream, tbytes: &[u8], info: &SiftTermInfo) -> Result<bool, SiftError> {
+    let (term, len) = (tbytes.as_ptr(), tbytes.len() as c_int);
     unsafe {
-        let env = &mut *arg.cast::<StreamTermEnv>();
-        if env.err.is_some() {
-            return false;
+        let pc = seg_post_open(s.seg, info, (*s.w).tcxt, true);
+        let mut live = *info;
+        let haspos = (live.flags & SIFT_TERM_POS) != 0;
+        let buffered = s.dirty && !haspos && live.df <= STREAM_POSTINGS;
+        let pr = if haspos { seg_post_pos_reader(pc.cast(), (*s.w).tcxt) } else { ptr::null_mut() };
+        s.field = if (*s.sink).field_posting_dl && sift_field_term(tbytes[0], s.nf.max(0) as usize) {
+            c_int::from(tbytes[0] - SIFT_FIELD_BASE)
+        } else {
+            -1
+        };
+        if s.dirty && !buffered {
+            live.df = stream_live_count(s, pc)? as u32;
         }
-        let s = &mut *env.s;
-        let res = (|| -> Result<(), SiftError> {
-            let pc = seg_post_open(s.seg, info, (*s.w).tcxt, true);
-            let mut live = *info;
-            let haspos = (live.flags & SIFT_TERM_POS) != 0;
-            let buffered = s.dirty && !haspos && live.df <= STREAM_POSTINGS;
-            let pr = if haspos { seg_post_pos_reader(pc.cast(), (*s.w).tcxt) } else { ptr::null_mut() };
-            s.field = if (*s.sink).field_posting_dl && sift_field_term(*term, s.nf.max(0) as usize) {
-                c_int::from(*term - SIFT_FIELD_BASE)
-            } else {
-                -1
-            };
-            if s.dirty && !buffered {
-                live.df = stream_live_count(s, pc)? as u32;
-            }
-            if !buffered
-                && live.df > 0
-                && let Some(cb) = (*s.sink).term
-            {
-                seg_sink_term(cb, s.arg, term, len, &raw const live)?;
-            }
-            s.streaming = !buffered;
-            if buffered || live.df > 0 {
-                let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
-                while let Some(g_ptr) = cur_next_grp(cur) {
-                    let g = &*g_ptr;
-                    let docs = &*sbdocs_get_rs(&mut s.dc, g.gid)?;
-                    stream_group_tf(s, pc, g)?;
-                    let mut rank = 0u32;
-                    for w_idx in 0..STREAM_SLICES {
-                        rank += stream_slice_add(s, g, docs, w_idx, rank, 0, pr)?;
-                        if !buffered {
-                            stream_flush_rs(s, haspos)?;
-                        }
+        if !buffered
+            && live.df > 0
+            && let Some(cb) = (*s.sink).term
+        {
+            seg_sink_term(cb, s.arg, term, len, &raw const live)?;
+        }
+        s.streaming = !buffered;
+        if buffered || live.df > 0 {
+            let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
+            while let Some(g_ptr) = cur_next_grp(cur) {
+                let g = &*g_ptr;
+                let docs = &*sbdocs_get_rs(&mut s.dc, g.gid)?;
+                stream_group_tf(s, pc, g)?;
+                let mut rank = 0u32;
+                for w_idx in 0..STREAM_SLICES {
+                    rank += stream_slice_add(s, g, docs, w_idx, rank, 0, pr)?;
+                    if !buffered {
+                        stream_flush_rs(s, haspos)?;
                     }
                 }
             }
-            if buffered && s.n > 0 {
-                live.df = s.n;
-                if let Some(cb) = (*s.sink).term {
-                    seg_sink_term(cb, s.arg, term, len, &raw const live)?;
-                }
-                stream_flush_rs(s, haspos)?;
-            }
-            pg_mcxt_reset((*s.w).tcxt);
-            check_interrupts_err()?;
-            Ok(())
-        })();
-        if let Err(e) = res {
-            env.err = Some(e);
-            return false;
         }
-        true
+        if buffered && s.n > 0 {
+            live.df = s.n;
+            if let Some(cb) = (*s.sink).term {
+                seg_sink_term(cb, s.arg, term, len, &raw const live)?;
+            }
+            stream_flush_rs(s, haspos)?;
+        }
+        pg_mcxt_reset((*s.w).tcxt);
+        check_interrupts_err()?;
+        Ok(true)
     }
 }
 unsafe fn flush_docs(s: &CStream, keys: &[u64], dl: &[u16], fdl: &[u16], n: usize) -> Result<(), SiftError> {
@@ -389,11 +369,7 @@ pub unsafe fn sift_rs_r3_seg_stream(
                 flush_docs(&s, &keys, &dl, &fdl_vec, n)?;
             }
             if (*sink).term.is_some() {
-                let mut env = StreamTermEnv { s: &raw mut s, err: None };
-                seg_dict_scan((*seg).dict, stream_term_cb, (&raw mut env).cast());
-                if let Some(e) = env.err.take() {
-                    return Err(e);
-                }
+                (*seg).dict_mut().scan(None, None, |term, info| stream_term(&mut s, term, info))?;
             }
             Ok(())
         })();

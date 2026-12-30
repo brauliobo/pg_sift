@@ -1,15 +1,11 @@
 use crate::analyze_api::sift_term_encode_field;
 use crate::bitmap_api::{sift_cur_and, sift_cur_andnot, sift_cur_or, sift_cur_or_heap, sift_seek_eq};
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
-use crate::dict_read_api::{dict_iter_next_skipping, sift_dict_scan_matcher, sift_matcher_match, sift_matcher_skip};
 use crate::dispatch::pos_text_slice;
 use crate::eval_abi::{CEvalLeaf, CSegCurs, CSiftIndexState, CSiftPlan, CSiftQuery, EN_AND, eval_cs_append};
 use crate::eval_api::sift_leaf_ub_weight;
 use crate::fielddl_api::sift_seg_field_avgdl_ref;
-use crate::host::{
-    DictVisitU8Wrap, alloc_cur_pair, alloc_typed, dict_visit_u8_tramp, mcxt_create, pg_mcxt_current, pg_mcxt_delete,
-    pg_pfree,
-};
+use crate::host::{alloc_cur_pair, alloc_typed, mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_pfree};
 use crate::livebounds_api::seg_post_open_local;
 use crate::phrase_api::{doc_pass, phrases_hold, posctx_create, posctx_group};
 use crate::posting_api::{
@@ -63,43 +59,6 @@ pub(crate) unsafe fn eval_state_query_any(
 #[inline]
 pub(crate) unsafe fn eval_term_encode_field(dst: *mut u8, field: u8, text: *const u8, len: c_int) -> c_int {
     unsafe { sift_term_encode_field(dst.cast(), c_int::from(field), text.cast(), len) }
-}
-#[inline]
-pub(crate) unsafe fn eval_matcher_match(m: *mut c_void, term: *const u8, len: c_int) -> bool {
-    unsafe { sift_matcher_match(m.cast(), term.cast(), len) }
-}
-#[inline]
-pub(crate) unsafe fn eval_dict_scan_matcher(
-    dict: *mut c_void,
-    m: *mut c_void,
-    cb: unsafe extern "C" fn(*mut c_void, *const u8, c_int, *const SiftTermInfo) -> bool,
-    arg: *mut c_void,
-) {
-    let mut wrap = DictVisitU8Wrap { cb, arg };
-    unsafe { sift_dict_scan_matcher(dict.cast(), m.cast(), Some(dict_visit_u8_tramp), (&raw mut wrap).cast()) };
-}
-unsafe extern "C" fn matcher_skip_cb(
-    arg: *mut c_void,
-    term: *const c_char,
-    len: c_int,
-    next: *mut *const c_char,
-    nextlen: *mut c_int,
-) -> bool {
-    unsafe { sift_matcher_skip(arg.cast(), term, len, next, nextlen) }
-}
-#[inline]
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn eval_dict_iter_next_skipping(
-    it: *mut c_void,
-    hi: *const u8,
-    hilen: c_int,
-    matcher: *mut c_void,
-    term: *mut *const u8,
-    len: *mut c_int,
-    info: *mut SiftTermInfo,
-) -> Result<bool, SiftError> {
-    let skip = if !matcher.is_null() { Some(matcher_skip_cb as _) } else { None };
-    unsafe { dict_iter_next_skipping(it.cast(), hi.cast(), hilen, skip, matcher, term.cast(), len, info) }
 }
 #[inline]
 pub(crate) unsafe fn eval_postw_mem_begin(rf: *const CSiftScoreRef, cx: *mut HostMemCtx, field: c_int) -> *mut c_void {

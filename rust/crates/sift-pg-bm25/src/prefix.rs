@@ -1,6 +1,4 @@
-use super::eval_abi::{
-    eval_dict_scan_matcher, eval_postw_mem_add, eval_postw_mem_begin, eval_prefix_budget, eval_prefix_stat,
-};
+use super::eval_abi::{eval_postw_mem_add, eval_postw_mem_begin, eval_prefix_budget, eval_prefix_stat};
 use super::host::{
     check_interrupts_err, check_stack_err, mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset,
     res_out_to_status,
@@ -19,6 +17,7 @@ use crate::c::{
     sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_seek,
     sift_host_buffile_write,
 };
+use crate::matcher::TermMatcher;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -52,7 +51,6 @@ struct SpillPart {
 }
 struct UnionCtx {
     seg: *mut CSiftSegment,
-    m: *mut c_void,
     scoring: bool,
     min_bound: u8,
     left_out: u8,
@@ -78,7 +76,6 @@ struct UnionCtx {
     keys: Vec<u64>,
     mtf: Vec<u8>,
     dl: Vec<u16>,
-    err: Option<SiftError>,
 }
 #[inline]
 fn slot_of(key: u64) -> u32 {
@@ -265,27 +262,14 @@ fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), SiftError
     }
     Ok(())
 }
-unsafe extern "C" fn union_term_cb(arg: *mut c_void, term: *const u8, len: c_int, info: *const SiftTermInfo) -> bool {
-    unsafe {
-        let u = &mut *arg.cast::<UnionCtx>();
-        if u.err.is_some() {
-            return false;
-        }
-        if !crate::eval_abi::eval_matcher_match(u.m, term, len) {
-            return true;
-        }
-        u.nterms += 1;
-        let info_ref = &*info;
-        if info_ref.max_bound < u.min_bound {
-            u.left_out = u.left_out.max(info_ref.max_bound);
-            return true;
-        }
-        if let Err(e) = union_postings(u, info_ref) {
-            u.err = Some(e);
-            return false;
-        }
-        true
+fn union_term(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<bool, SiftError> {
+    u.nterms += 1;
+    if info.max_bound < u.min_bound {
+        u.left_out = u.left_out.max(info.max_bound);
+    } else {
+        union_postings(u, info)?;
     }
+    Ok(true)
 }
 fn union_dl(u: &mut UnionCtx, gid: u32, n: usize) -> Result<(), SiftError> {
     unsafe {
@@ -521,7 +505,7 @@ fn union_emit_parts(u: &mut UnionCtx, mut parts: Vec<SpillPart>) -> Result<(), S
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_prefix_union_build(
     seg: *mut CSiftSegment,
-    m: *mut c_void,
+    m: &TermMatcher,
     rf: *const CSiftScoreRef,
     scoring: bool,
     min_bound: c_int,
@@ -546,16 +530,6 @@ pub unsafe fn sift_rs_r3_prefix_union_build(
                     }
                 };
                 *info = sift_pg_base::zero::FromZeros::new_zeroed();
-                let mut lo: *const u8 = ptr::null();
-                let mut hi: *const u8 = ptr::null();
-                let (mut lolen, mut hilen) = (0, 0);
-                crate::dict_read_api::sift_matcher_bounds(
-                    m.cast(),
-                    (&raw mut lo).cast(),
-                    &raw mut lolen,
-                    (&raw mut hi).cast(),
-                    &raw mut hilen,
-                );
                 let nfields = match seg_nfields_rs(&mut *seg) {
                     Ok(v) => v,
                     Err(e) => {
@@ -563,14 +537,12 @@ pub unsafe fn sift_rs_r3_prefix_union_build(
                         return Err(e);
                     }
                 };
-                let field = if lolen > 0 && sift_field_term(*lo, nfields.max(0) as usize) {
-                    c_int::from(*lo - SIFT_FIELD_BASE) + 1
-                } else {
-                    0
+                let field = match m.bounds().0.first() {
+                    Some(&b) if sift_field_term(b, nfields.max(0) as usize) => c_int::from(b - SIFT_FIELD_BASE) + 1,
+                    _ => 0,
                 };
                 let mut u = UnionCtx {
                     seg,
-                    m,
                     scoring,
                     min_bound: min_bound.clamp(0, 255) as u8,
                     left_out: 0,
@@ -596,16 +568,13 @@ pub unsafe fn sift_rs_r3_prefix_union_build(
                     keys: Vec::new(),
                     mtf: Vec::new(),
                     dl: Vec::new(),
-                    err: None,
                 };
                 let res = (|| -> Result<*const u8, SiftError> {
                     eval_prefix_stat(STAT_PASSES, 1);
                     eval_prefix_stat(STAT_DICT_SCANS, 1);
-                    eval_dict_scan_matcher((*seg).dict, m, union_term_cb, (&raw mut u).cast());
+                    let scanned = (*seg).dict_mut().scan_matcher(m, |_, info| union_term(&mut u, info));
                     seg_sr_release(&raw mut (*seg).sr);
-                    if let Some(e) = u.err.take() {
-                        return Err(e);
-                    }
+                    scanned?;
                     if !u.direct() && !u.spilled {
                         eval_prefix_stat(STAT_PEAK, u.total);
                     }

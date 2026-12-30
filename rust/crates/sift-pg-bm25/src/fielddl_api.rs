@@ -2,11 +2,9 @@ use crate::SiftTermInfo;
 use crate::bitmap_api::cur_next as sift_next;
 use crate::chunk::sift_grp_tids;
 use crate::consts::{SIFT_FIELD_BASE, SIFT_GRP_MAXTIDS, SIFT_KERN_PAD, SIFT_PREFIX_SEP};
-use crate::dict_api::CSiftDict;
-use crate::dict_read_api::sift_dict_scan;
 use crate::host::{
     host_alloc_arr_checked, host_mcxt_create_checked, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, pg_pfree,
-    raise_sift_err, unwrap_or_raise,
+    unwrap_or_raise,
 };
 #[cfg(feature = "host-pg")]
 use crate::livebounds_api::pg_seg_index_nfields_pg;
@@ -28,7 +26,7 @@ use crate::segment::{
     docmap_rs, indexed_rs, seg_block_field_dl_rs, seg_docs_next_rs, seg_field_sums_rs, seg_nfields_rs, seg_page_rs,
 };
 use crate::walk_driver::{sift_rs_fdl_dead_sums, sift_rs_fdl_verify};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -183,69 +181,55 @@ struct LegacyFields {
     tids: *mut u64,
     tf: *mut u8,
 }
-unsafe extern "C" fn legacy_term_cb(
-    arg: *mut c_void,
-    term: *const c_char,
-    len: c_int,
-    info: *const SiftTermInfo,
-) -> bool {
-    sift_pg_base::ffi_catch_keep!(false, {
-        unsafe {
-            let lf = &*arg.cast::<LegacyFields>();
-            let tbytes = opt_slice(term.cast::<u8>(), len.max(0) as usize);
-            if tbytes.len() < 2 || tbytes[1] == SIFT_PREFIX_SEP {
-                return true;
-            }
-            let f = usize::from(tbytes[0] - SIFT_FIELD_BASE);
-            let c = seg_post_open_local(lf.seg, info, lf.cx);
-            let cur = sift_post_cursor(c);
-            let ndocs = (&*(&*lf.seg).hdr).ndocs as usize;
-            let nf_u = lf.nf as usize;
-            let dl_sl = opt_slice_mut(lf.dl, ndocs * nf_u);
-            loop {
-                let g_ptr = sift_next(cur);
-                if g_ptr.is_null() {
-                    break;
-                }
-                let g = &*g_ptr;
-                let k = sift_grp_tids(g_ptr, ptr::null(), lf.tids);
-                sift_post_group_tf(c, lf.tf);
-                let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-                let has = unwrap_or_raise(seg_docs_next_rs(&mut *lf.seg, g.gid, &mut dc));
-                if !has || dc.sb != g.gid {
-                    raise_sift_err(SiftError::invariant(format!(
-                        "sift: a posting lies in SB {}, which has no docs",
-                        g.gid
-                    )));
-                }
-                let dm = unwrap_or_raise(indexed_rs(&mut *lf.seg, &dc));
-                let ix = &*(&*dm).ix;
-                let tids_sl = opt_slice(lf.tids, k as usize);
-                let tf_sl = opt_slice(lf.tf, k as usize);
-                for (&key, &tf_v) in tids_sl.iter().zip(tf_sl.iter()) {
-                    let page = ((key >> 16) as usize) & (SIFT_SB_PAGES - 1);
-                    let off = ((key & 0xFFFF) as i32) - 1;
-                    if ix.rows[page].is_null() || off < 0 || off >= c_int::from(ix.rowlen[page]) {
-                        let msg = format!(
-                            "A posting of SB {} is at offset {} of page {}, which has no doc there.\0",
-                            dc.sb,
-                            off + 1,
-                            page
-                        );
-                        let seg_ref = &*lf.seg;
-                        let res = seg_corrupt_msg(seg_ref.index, seg_ref.entry.seg_gen, msg.as_ptr().cast());
-                        drop(msg);
-                        unwrap_or_raise(res);
-                    }
-                    let rank = doc_rank_local(&dc, dm, page as i32, off) as usize;
-                    let slot = &mut dl_sl[rank * nf_u + f];
-                    *slot = slot.saturating_add(u16::from(tf_v));
-                }
-            }
-            pg_mcxt_reset(lf.cx);
-            true
+unsafe fn add_legacy_term(lf: &LegacyFields, tbytes: &[u8], info: &SiftTermInfo) -> Result<bool, SiftError> {
+    unsafe {
+        if tbytes.len() < 2 || tbytes[1] == SIFT_PREFIX_SEP {
+            return Ok(true);
         }
-    })
+        let f = usize::from(tbytes[0] - SIFT_FIELD_BASE);
+        let c = seg_post_open_local(lf.seg, info, lf.cx);
+        let cur = sift_post_cursor(c);
+        let ndocs = (&*(&*lf.seg).hdr).ndocs as usize;
+        let nf_u = lf.nf as usize;
+        let dl_sl = opt_slice_mut(lf.dl, ndocs * nf_u);
+        loop {
+            let g_ptr = sift_next(cur);
+            if g_ptr.is_null() {
+                break;
+            }
+            let g = &*g_ptr;
+            let k = sift_grp_tids(g_ptr, ptr::null(), lf.tids);
+            sift_post_group_tf(c, lf.tf);
+            let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
+            let has = seg_docs_next_rs(&mut *lf.seg, g.gid, &mut dc)?;
+            if !has || dc.sb != g.gid {
+                return Err(SiftError::invariant(format!("sift: a posting lies in SB {}, which has no docs", g.gid)));
+            }
+            let dm = indexed_rs(&mut *lf.seg, &dc)?;
+            let ix = &*(&*dm).ix;
+            let tids_sl = opt_slice(lf.tids, k as usize);
+            let tf_sl = opt_slice(lf.tf, k as usize);
+            for (&key, &tf_v) in tids_sl.iter().zip(tf_sl.iter()) {
+                let page = ((key >> 16) as usize) & (SIFT_SB_PAGES - 1);
+                let off = ((key & 0xFFFF) as i32) - 1;
+                if ix.rows[page].is_null() || off < 0 || off >= c_int::from(ix.rowlen[page]) {
+                    let msg = format!(
+                        "A posting of SB {} is at offset {} of page {}, which has no doc there.\0",
+                        dc.sb,
+                        off + 1,
+                        page
+                    );
+                    let seg_ref = &*lf.seg;
+                    seg_corrupt_msg(seg_ref.index, seg_ref.entry.seg_gen, msg.as_ptr().cast())?;
+                }
+                let rank = doc_rank_local(&dc, dm, page as i32, off) as usize;
+                let slot = &mut dl_sl[rank * nf_u + f];
+                *slot = slot.saturating_add(u16::from(tf_v));
+            }
+        }
+        pg_mcxt_reset(lf.cx);
+        Ok(true)
+    }
 }
 pub(crate) unsafe fn sift_seg_legacy_field_dl(
     seg: *mut CSiftSegment,
@@ -268,10 +252,13 @@ pub(crate) unsafe fn sift_seg_legacy_field_dl(
         let cx = host_mcxt_create_checked(cur, c"sift legacy field lengths", false);
         let tids_ptr = host_alloc_arr_checked::<u64>(cur, SIFT_GRP_MAXTIDS, false, false);
         let tf_ptr = host_alloc_arr_checked::<u8>(cur, SIFT_GRP_MAXTIDS + SIFT_KERN_PAD, false, false);
-        let mut lf = LegacyFields { seg, nf, dl: dl_ptr, cx, tids: tids_ptr, tf: tf_ptr };
-        let lo = SIFT_FIELD_BASE as c_char;
-        let hi = (SIFT_FIELD_BASE + (nf as u8)) as c_char;
-        sift_dict_scan(seg_ref.dict.cast::<CSiftDict>(), &lo, 1, &hi, 1, Some(legacy_term_cb), (&raw mut lf).cast());
+        let lf = LegacyFields { seg, nf, dl: dl_ptr, cx, tids: tids_ptr, tf: tf_ptr };
+        let hi = SIFT_FIELD_BASE + (nf as u8);
+        unwrap_or_raise(
+            seg_ref
+                .dict_mut()
+                .scan(Some(&[SIFT_FIELD_BASE]), Some(&[hi]), |term, info| add_legacy_term(&lf, term, info)),
+        );
         pg_mcxt_delete(cx);
         pg_pfree(tids_ptr);
         pg_pfree(tf_ptr);

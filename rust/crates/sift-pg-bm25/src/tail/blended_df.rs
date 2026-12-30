@@ -1,15 +1,14 @@
 use crate::SiftTermInfo;
+use crate::dict::DictIter;
 use crate::eval_abi::{
-    CEvalLeaf, CLeafTerm, CSiftPlan, CTopTerm, CTopTerms, CWbufTermEnt, WIDE_MAX_MAX, eval_dict_iter_next_skipping,
-    eval_matcher_match, eval_max_expansions, eval_mtab_count, eval_mtab_dump,
+    CEvalLeaf, CLeafTerm, CSiftPlan, CTopTerm, CTopTerms, CWbufTermEnt, WIDE_MAX_MAX, eval_max_expansions,
+    eval_mtab_count, eval_mtab_dump,
 };
 use crate::host::{alloc_typed, check_interrupts_err, pg_alloc_res, pg_pfree};
 use crate::liveness::{seg_term_live_rs, seg_term_stats_rs};
-use crate::seg_abi::{
-    CSiftSegment, SIFT_MAX_TERM_BYTES, SIFT_SEG_DIRTY, SIFT_TERM_INLINE, seg_dict_iter_new, seg_sr_release,
-};
+use crate::seg_abi::{CSiftSegment, SIFT_MAX_TERM_BYTES, SIFT_SEG_DIRTY, SIFT_TERM_INLINE, seg_sr_release};
 use core::cmp::Ordering;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
@@ -118,7 +117,7 @@ impl WideAcc {
 }
 struct TermStream {
     seg: *mut CSiftSegment,
-    it: *mut c_void,
+    it: Option<DictIter>,
     wb: Vec<(Vec<u8>, f64)>,
     iwb: usize,
     more: bool,
@@ -126,9 +125,9 @@ struct TermStream {
     ldf: f64,
     info: SiftTermInfo,
 }
-unsafe fn stream_next(ts: &mut TermStream, l: &CEvalLeaf, hi: *const u8, hilen: c_int) -> Result<(), SiftError> {
+unsafe fn stream_next(ts: &mut TermStream, l: &CEvalLeaf, hi: Option<&[u8]>) -> Result<(), SiftError> {
     ts.more = false;
-    if ts.seg.is_null() {
+    let Some(it) = ts.it.as_mut() else {
         if ts.iwb < ts.wb.len() {
             ts.term.clear();
             ts.term.extend_from_slice(&ts.wb[ts.iwb].0);
@@ -137,19 +136,16 @@ unsafe fn stream_next(ts: &mut TermStream, l: &CEvalLeaf, hi: *const u8, hilen: 
             ts.more = true;
         }
         return Ok(());
-    }
+    };
     unsafe {
-        let skipper = if crate::dict_read_api::sift_matcher_skips(l.m.cast()) { l.m } else { ptr::null_mut() };
+        let matcher = &*l.m;
+        let dict = (*ts.seg).dict_mut();
         let dirty = ((*ts.seg).entry.flags & SIFT_SEG_DIRTY) != 0;
         loop {
-            let (mut tptr, mut tlen) = (ptr::null(), 0);
-            let mut info = <SiftTermInfo as FromZeros>::new_zeroed();
-            let ok =
-                eval_dict_iter_next_skipping(ts.it, hi, hilen, skipper, &raw mut tptr, &raw mut tlen, &raw mut info)?;
-            if !ok {
+            let Some((term, mut info)) = it.advance(dict, hi, Some(matcher))? else {
                 return Ok(());
-            }
-            if !eval_matcher_match(l.m, tptr, tlen) {
+            };
+            if !matcher.matches(term)? {
                 continue;
             }
             if dirty && !seg_term_live_rs(&mut *ts.seg, &raw const info)? {
@@ -157,7 +153,7 @@ unsafe fn stream_next(ts: &mut TermStream, l: &CEvalLeaf, hi: *const u8, hilen: 
             }
             seg_term_stats_rs(&mut *ts.seg, &mut info)?;
             ts.term.clear();
-            ts.term.extend_from_slice(sift_pg_base::guard::opt_slice(tptr, tlen.max(0) as usize));
+            ts.term.extend_from_slice(term);
             ts.info = info;
             ts.ldf = f64::from(info.ldf);
             ts.more = true;
@@ -176,32 +172,12 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
     let mut heap_top: BinaryHeap<TopItem> = BinaryHeap::new();
     let top_cap = tt_opt.as_ref().map_or(0, |t| t.e.max(0) as usize);
     unsafe {
-        let mut lo: *const u8 = ptr::null();
-        let mut hi: *const u8 = ptr::null();
-        let (mut lolen, mut hilen) = (0, 0);
-        crate::dict_read_api::sift_matcher_bounds(
-            l.m.cast(),
-            (&raw mut lo).cast(),
-            &raw mut lolen,
-            (&raw mut hi).cast(),
-            &raw mut hilen,
-        );
+        let (lo, hi) = (*l.m).bounds();
         let mut streams: Vec<TermStream> = Vec::with_capacity(ns + 1);
         for &seg in sift_pg_base::guard::opt_slice(p.seg, ns) {
-            let it = match seg_dict_iter_new((*seg).dict, lo, lolen, crate::host::pg_mcxt_current()) {
-                Ok(it) => it,
-                Err(e) => {
-                    for prev in &streams {
-                        if !prev.it.is_null() {
-                            crate::dict_read_api::sift_dict_iter_close(prev.it.cast());
-                        }
-                    }
-                    return Err(e);
-                }
-            };
             streams.push(TermStream {
                 seg,
-                it,
+                it: Some((*seg).dict_mut().iter(Some(lo))?),
                 wb: Vec::new(),
                 iwb: 0,
                 more: false,
@@ -225,7 +201,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
         }
         streams.push(TermStream {
             seg: ptr::null_mut(),
-            it: ptr::null_mut(),
+            it: None,
             wb: wb_terms,
             iwb: 0,
             more: false,
@@ -234,9 +210,8 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
             info: FromZeros::new_zeroed(),
         });
         let res = (|| -> Result<(), SiftError> {
-            for (idx, ts) in streams.iter_mut().enumerate() {
-                let (h, hl) = if idx < ns { (hi, hilen) } else { (ptr::null(), 0) };
-                stream_next(ts, l, h, hl)?;
+            for ts in &mut streams {
+                stream_next(ts, l, hi)?;
             }
             let mut steps = 0u32;
             loop {
@@ -274,8 +249,7 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
                                 cur_info[i].inline_pos = pbuf;
                             }
                         }
-                        let (h, hl) = if i < ns { (hi, hilen) } else { (ptr::null(), 0) };
-                        stream_next(ts, l, h, hl)?;
+                        stream_next(ts, l, hi)?;
                     }
                 }
                 if df > 0.0 {
@@ -312,9 +286,8 @@ pub(crate) unsafe fn tail_wide_blended_df_rs(
             }
             Ok(())
         })();
-        for (s, st_item) in streams.iter().enumerate().take(ns) {
-            crate::dict_read_api::sift_dict_iter_close(st_item.it.cast());
-            seg_sr_release(&raw mut (*(*p.seg.add(s))).sr);
+        for &seg in sift_pg_base::guard::opt_slice(p.seg, ns) {
+            seg_sr_release(&raw mut (*seg).sr);
         }
         res?;
         if let Some(tt) = tt_opt {

@@ -5,10 +5,10 @@ use crate::caches_api::{
     pg_cache_unlock, pg_rel_locator, seg_sr_release,
 };
 use crate::consts::SIFT_PREFIX_KEY_MAX;
-use crate::dict_api::CSiftTermMatcher;
 use crate::eval_abi::{CEvalLeaf, CSiftPlan};
 use crate::host::{call_host, pg_alloc_res, pg_mcxt_current, pg_pfree, rs_register_drop, unwrap_or_raise};
 use crate::liveness::seg_live_totals_rs;
+use crate::matcher::TermMatcher;
 use crate::prefix::sift_rs_r3_prefix_union_build;
 use crate::prefix_cache::{
     PrefixProbe, sift_rs_prefix_bytes, sift_rs_prefix_cache_has, sift_rs_prefix_cache_pin, sift_rs_prefix_cache_put,
@@ -266,7 +266,7 @@ fn seg_live_ndocs(seg: &mut CSiftSegment) -> Result<u64, SiftError> {
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn prefix_union(
     seg: *mut CSiftSegment,
-    m: *mut CSiftTermMatcher,
+    m: &TermMatcher,
     key: *const c_char,
     keylen: c_int,
     ref_p: *const CSiftScoreRef,
@@ -304,7 +304,7 @@ pub(crate) unsafe fn prefix_union(
         call_host(|eb| {
             sift_rs_r3_prefix_union_build(
                 seg,
-                m.cast(),
+                m,
                 ref_p,
                 scoring,
                 min_bound,

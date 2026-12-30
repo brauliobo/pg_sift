@@ -2,13 +2,13 @@ use crate::SiftTermInfo;
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CLeafTerm, CPhraseCheck, CSiftIndexState, CSiftPlan, CSiftQNode, EN_ALL, EN_AND, EN_LEAF,
     EN_NOT, EN_NOTHING, EN_OR, SIFT_PREFIX_SEP, SQ_ALL, SQ_AND, SQ_NOT, SQ_NOTHING, SQ_OR, SQ_PHRASE, SQ_PREFIX,
-    SQ_TERM, eval_dict_scan_matcher, eval_dir_seg, eval_matcher_match, eval_term_encode_field,
+    SQ_TERM, eval_dir_seg, eval_term_encode_field,
 };
 use crate::host::{alloc_typed, check_interrupts_err, check_stack_err, host_grow_typed, pg_alloc_res, repalloc_res};
 use crate::liveness::{seg_lookup_rs, seg_term_live_rs, seg_term_stats_rs};
 use crate::seg_abi::{CSiftSegment, SIFT_FIELD_BASE, SIFT_MAX_TERM_BYTES, SIFT_TERM_INLINE, seg_sr_release};
 use crate::segment::sift_rs_r3_seg_open;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
@@ -280,7 +280,6 @@ pub(super) unsafe fn complement_branch(n: *const CEvalNode) -> Result<bool, Sift
 }
 struct ExpandCtx {
     plan: *mut CSiftPlan,
-    matcher: *mut c_void,
     kind: c_int,
     seg: *mut CSiftSegment,
     live_in: *mut CSiftSegment,
@@ -294,7 +293,6 @@ struct ExpandCtx {
     tail_none: f64,
     tail_postings: f64,
     tail_terms: f64,
-    err: Option<SiftError>,
 }
 unsafe fn expand_add(e: &mut ExpandCtx, term: *const u8, len: c_int, info: &SiftTermInfo) -> Result<(), SiftError> {
     unsafe {
@@ -328,59 +326,33 @@ unsafe fn expand_add(e: &mut ExpandCtx, term: *const u8, len: c_int, info: &Sift
     }
     Ok(())
 }
-unsafe extern "C" fn expand_visit_cb(arg: *mut c_void, term: *const u8, len: c_int, info: *const SiftTermInfo) -> bool {
+unsafe fn expand_visit(e: &mut ExpandCtx, term: &[u8], info: &SiftTermInfo) -> Result<bool, SiftError> {
     unsafe {
-        let e = &mut *arg.cast::<ExpandCtx>();
-        if e.err.is_some() {
-            return false;
+        if (e.n & 1023) == 0 {
+            check_interrupts_err()?;
         }
-        if (e.n & 1023) == 0
-            && let Err(err) = check_interrupts_err()
-        {
-            e.err = Some(err);
-            return false;
-        }
-        if len > 0 && *term == 0 {
-            return true;
-        }
-        if !eval_matcher_match(e.matcher, term, len) {
-            return true;
-        }
-        if !e.live_in.is_null() {
-            match seg_term_live_rs(&mut *e.live_in, info) {
-                Ok(true) => {}
-                Ok(false) => return true,
-                Err(err) => {
-                    e.err = Some(err);
-                    return false;
-                }
-            }
+        if !e.live_in.is_null() && !seg_term_live_rs(&mut *e.live_in, info)? {
+            return Ok(true);
         }
         let mut live_info = *info;
-        if let Err(err) = seg_term_stats_rs(&mut *e.seg, &mut live_info) {
-            e.err = Some(err);
-            return false;
-        }
+        seg_term_stats_rs(&mut *e.seg, &mut live_info)?;
         if c_int::from(live_info.max_bound) < e.min_bound {
             e.left_out = e.left_out.max(live_info.max_bound);
-            return true;
+            return Ok(true);
         }
         if e.n == e.limit {
             e.over = true;
             if !(*e.plan).capped || e.kind != SQ_PREFIX as i32 {
-                return false;
+                return Ok(false);
             }
             let ndocs = (*e.plan).stats.ndocs.max(1.0);
             e.tail_none *= 1.0 - (f64::from(live_info.ldf) / ndocs).min(1.0);
             e.tail_postings += f64::from(live_info.ldf);
             e.tail_terms += 1.0;
-            return true;
+            return Ok(true);
         }
-        if let Err(err) = expand_add(e, term, len, &live_info) {
-            e.err = Some(err);
-            return false;
-        }
-        true
+        expand_add(e, term.as_ptr(), term.len() as c_int, &live_info)?;
+        Ok(true)
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -397,7 +369,6 @@ pub(crate) unsafe fn expand_bounded_rs(
         let seg = *p.seg.add(s);
         let mut e = ExpandCtx {
             plan: p,
-            matcher: l.m,
             kind: (*l.node).kind,
             seg,
             live_in: if live_only { seg } else { ptr::null_mut() },
@@ -411,7 +382,6 @@ pub(crate) unsafe fn expand_bounded_rs(
             tail_none: 1.0,
             tail_postings: 0.0,
             tail_terms: 0.0,
-            err: None,
         };
         if l.m.is_null() {
             let mut info = <SiftTermInfo as FromZeros>::new_zeroed();
@@ -419,11 +389,11 @@ pub(crate) unsafe fn expand_bounded_rs(
                 expand_add(&mut e, (*l.node).text.cast(), (*l.node).textlen, &info)?;
             }
         } else {
-            eval_dict_scan_matcher((*seg).dict, l.m, expand_visit_cb, (&raw mut e).cast());
-            if let Some(err) = e.err.take() {
+            let scanned = (*seg).dict_mut().scan_matcher(&*l.m, |term, info| expand_visit(&mut e, term, info));
+            if scanned.is_err() {
                 seg_sr_release(&raw mut (*seg).sr);
-                return Err(err);
             }
+            scanned?;
         }
         seg_sr_release(&raw mut (*seg).sr);
         *l.nterms.add(s) = e.n;

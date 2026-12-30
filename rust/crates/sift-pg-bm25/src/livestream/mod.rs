@@ -85,7 +85,7 @@ pub struct CSiftSegCursor {
     pub(super) row: *const u16,
     pub(super) m: u64,
     pub(super) fdl: [u16; SIFT_MAX_FIELDS],
-    pub(super) dit: *mut c_void,
+    pub(super) dit: *mut crate::dict::DictIter,
     pub(super) found: SiftTermInfo,
     pub(super) pc: *mut c_void,
     pub(super) pr: *mut c_void,

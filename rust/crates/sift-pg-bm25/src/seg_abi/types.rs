@@ -87,7 +87,7 @@ pub struct CSiftSegment {
     pub entry: SiftSegEntry,
     pub hdr: *mut CSiftSegHeaderData,
     pub sr: CSiftStreamReader,
-    pub dict: *mut c_void,
+    pub dict: *mut crate::dict::SegDict,
     pub mcxt: *mut sift_abi::HostMemCtx,
     pub docmap: *mut CDocMap,
     pub live: *mut c_void,
@@ -95,6 +95,14 @@ pub struct CSiftSegment {
     pub first_live: u64,
     pub fmt: u8,
     pub uncached: bool,
+}
+impl CSiftSegment {
+    /// # Safety
+    /// The segment must be open and no other borrow of its dictionary may be live.
+    pub(crate) unsafe fn dict_mut<'a>(&self) -> &'a mut crate::dict::SegDict {
+        // SAFETY: an open segment owns an initialized dictionary.
+        unsafe { &mut *self.dict }
+    }
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

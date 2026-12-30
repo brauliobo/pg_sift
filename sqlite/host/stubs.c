@@ -345,32 +345,6 @@ sift_host_segcache_drop_rel(Oid rel)
 	sift_host_cache_unlock();
 }
 
-bool
-sift_docdir_get(SiftSegment *seg, uint32 nsb, SiftDocSBRef **dir, uint64 **rank_base, void **handle)
-{
-	void	   *obj;
-	bool		ready;
-
-	*handle = NULL;
-	if (nsb < sift_docdir_min_sb)
-	{
-		*dir = MemoryContextAllocHuge(seg->mcxt, nsb * sizeof(SiftDocSBRef));
-		*rank_base = MemoryContextAllocHuge(seg->mcxt, (nsb + 1) * sizeof(uint64));
-		return false;
-	}
-	ready = sift_segcache_get(&seg->sr, SIFT_SEGCACHE_DOCDIR, seg->entry.header_blk,
-							  (Size) nsb * (sizeof(SiftDocSBRef) + sizeof(uint64)) + sizeof(uint64), seg->mcxt, &obj, handle);
-	*rank_base = obj;
-	*dir = (SiftDocSBRef *) (*rank_base + nsb + 1);
-	return ready;
-}
-
-void
-sift_docdir_ready(void *handle)
-{
-	sift_segcache_ready(handle);
-}
-
 /* ---------- write buffers (bm25/wbuf.c): the directory never lists one ---------- */
 
 bool
