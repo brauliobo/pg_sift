@@ -119,11 +119,7 @@ static bool ap_probe_once_stats_hook(PlannerInfo *r, RangeTblEntry *e, AttrNumbe
 		if (from_subq || e->rtekind != RTE_RELATION || a <= 0)
 			return false;
 		RelOptInfo *rel = NULL;
-		if (v != NULL && v->rel != NULL && r != NULL &&
-			(int) v->rel->relid > 0 && (int) v->rel->relid < r->simple_rel_array_size &&
-			r->simple_rte_array[v->rel->relid] == e)
-			rel = v->rel;
-		else if (r != NULL && r->simple_rte_array != NULL && r->simple_rel_array != NULL) {
+		if (r != NULL && r->simple_rte_array != NULL && r->simple_rel_array != NULL) {
 			for (int i = 1; i < r->simple_rel_array_size; i++) {
 				if (r->simple_rte_array[i] == e) {
 					rel = r->simple_rel_array[i];

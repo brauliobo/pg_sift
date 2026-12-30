@@ -53,7 +53,10 @@ pub(super) fn borrow_cell_span(
         let need_new = r.cell_span.is_null() || r.cell_used + (aligned as u64) > (*r.cell_span).cap;
         if need_new {
             let cap = (PREAGG_SPAN_BYTES as usize).max(aligned);
-            span_unref(r.cell_span);
+            let old = r.cell_span;
+            r.cell_span = ptr::null_mut();
+            r.cell_used = 0;
+            span_unref(old);
             let raw =
                 pg_alloc_in(read_cx, size_of::<CPreaggSpan>() + cap, false)?.cast::<CPreaggSpan>();
             raw.write(CPreaggSpan {
@@ -149,6 +152,7 @@ fn unpack_byte_cells(
         if !borrow && !dst.is_null() {
             unsafe { sift_host_free(dst) };
         }
+        out.span = ptr::null_mut();
         return Ok(false);
     };
     out.ncells = ncells as u32;
@@ -158,6 +162,7 @@ fn unpack_byte_cells(
         if !borrow && !dst.is_null() {
             unsafe { sift_host_free(dst) };
         }
+        out.span = ptr::null_mut();
         ptr::null_mut()
     };
     Ok(true)
@@ -503,6 +508,7 @@ pub(super) fn unpack_planned_soa_into(
         if !borrow && !dst.is_null() {
             unsafe { sift_host_free(dst) };
         }
+        out.span = ptr::null_mut();
         return Ok(false);
     };
     finish_planned_decode(
@@ -522,6 +528,7 @@ pub(super) fn unpack_planned_soa_into(
         if !borrow && !dst.is_null() {
             unsafe { sift_host_free(dst) };
         }
+        out.span = ptr::null_mut();
         ptr::null_mut()
     };
     out.borrowed = borrow;

@@ -868,19 +868,7 @@ pub fn probe_once_stats_hook_rs(
         Action::Proceed(mcxt) => mcxt,
     };
     let vrel = fd_get(vardata as usize as *mut PgNode, FD_VSD_REL);
-    let rel = if vrel != 0 && root != 0 {
-        let rti = read::relopt_relid(vrel as usize as *mut PgNode) as usize;
-        let rtes = fd_ptr(root as usize as *mut PgNode, FD_PINFO_RTES).cast::<*mut PgNode>();
-        // SAFETY: `root` is a live `PlannerInfo`.
-        let sz = unsafe { sift_pg_sys::pg_planner_rel_count(root as usize as *const _) } as usize;
-        if !rtes.is_null() && rti > 0 && rti < sz && unsafe { *rtes.add(rti) } == rte {
-            vrel
-        } else {
-            rel_for_rte_rs(root as usize as *mut PgNode, rte)
-        }
-    } else {
-        rel_for_rte_rs(root as usize as *mut PgNode, rte)
-    };
+    let rel = rel_for_rte_rs(root as usize as *mut PgNode, rte);
     if rel == 0 {
         return Ok(false);
     }

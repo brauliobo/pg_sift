@@ -184,6 +184,8 @@ pub unsafe extern "C" fn sift_agg_preagg_dict_str_vec(
             let (start, end) = (*d.off.add(code), *d.off.add(code + 1));
             let sv = make_strview(d.bytes.add(start as usize), end - start);
             *vr.data.cast::<CSiftStrView>().add(idx) = sv;
+        } else if vr.r#type == sift_abi::agg::SVEC_BOOL {
+            *vr.data.cast::<u8>().add(idx) = u8::from(code_key != 0);
         } else if vr.r#type == SVEC_I32 {
             core::ptr::write_unaligned(vr.data.cast::<i32>().add(idx), code_key as i32);
         } else {

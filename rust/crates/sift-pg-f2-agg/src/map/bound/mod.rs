@@ -610,6 +610,7 @@ pub(crate) unsafe fn map_try_bound_rs(
                             let spr = &mut *sp;
                             spr.pb = mr.pb;
                             spr.gran = gran;
+                            spr.gran.span = ptr::null_mut();
                             spr.nmatch = nmatch;
                             spr.need_live = need_live;
                             spr.whole = whole;

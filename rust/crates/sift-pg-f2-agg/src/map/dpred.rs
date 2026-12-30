@@ -39,6 +39,13 @@ use sift_pg_f2_storage::storage::abi::base::{CColDef, CColPred, CColValue};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_f2_storage::storage::common::pg_rs_call;
 /* ---- 3. map_preagg_dim_cell / preagg_source_pred / preagg_pred_dpred ---- */
+#[inline]
+unsafe fn write_scalar_vec_lane(v: &sift_pg_agg_exec::CSiftVec, n: u32, val: u64) {
+    let w = sift_pg_agg_exec::gather::sift_gather_width(v.r#type);
+    let len = sift_vec::VEC_LEN * w;
+    let dst = unsafe { sift_pg_base::guard::opt_slice_mut(v.data.cast::<u8>(), len) };
+    sift_f2_agg::map_preagg::write_scalar_lane_bytes(v.r#type, dst, n as usize, val);
+}
 unsafe fn f2as_gather_pay(
     dim: *const c_void,
     dr: u32,
@@ -72,14 +79,12 @@ unsafe fn f2as_gather_pay(
                     make_strview(ptr::null(), 0)
                 };
             } else {
-                core::ptr::write_unaligned(
-                    v.data.cast::<u64>().add(n as usize),
-                    if valid && v.r#type == SVEC_DATUM && dim.shape.pcls[p] == SSC_STR {
-                        dim.arena.add(bits as usize) as u64
-                    } else {
-                        bits
-                    },
-                );
+                let val = if valid && v.r#type == SVEC_DATUM && dim.shape.pcls[p] == SSC_STR {
+                    dim.arena.add(bits as usize) as u64
+                } else {
+                    bits
+                };
+                write_scalar_vec_lane(v, n, val);
             }
             if valid {
                 *(*valid_base.add(p)).add((n >> 6) as usize) |= 1u64 << (n & 63);
@@ -100,7 +105,6 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
         let u = (*state).u;
         let em = &raw mut (*u).em;
         let em_out = (*em).out;
-        let em_out_data = (*em).out_data;
         let em_out_valid = (*em).out_valid;
         let pp = (*pb).pp;
         let cube = (*pb).cube;
@@ -149,8 +153,8 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
             } else if !((*state).req_const_null[req_idx]) {
                 let cv: i64 = (*state).req_const_val[req_idx];
                 {
-                    let od = (*em_out_data.add(slot)).cast::<i64>();
-                    *od.add(n as usize) = cv;
+                    let ov = &**em_out.add(slot);
+                    write_scalar_vec_lane(ov, n, cv as u64);
                     *(*em_out_valid.add(slot)).add(nword) |= nbit;
                 }
             }
@@ -233,8 +237,8 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
                 } else {
                     let dslot = ((*dc).month_date_slot) as usize;
                     {
-                        let od = (*em_out_data.add(dslot)).cast::<i64>();
-                        *od.add(n as usize) = i64::from(d0);
+                        let ov = &**em_out.add(dslot);
+                        write_scalar_vec_lane(ov, n, i64::from(d0) as u64);
                         *(*em_out_valid.add(dslot)).add(nword) |= nbit;
                     }
                 }
