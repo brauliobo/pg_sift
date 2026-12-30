@@ -4,16 +4,21 @@ pub(crate) use crate::crt::host::memory_transactions::{
     sift_r3_host_check_put_problem_and_free, sift_r3_host_check_rethrow_edata, sift_r3_host_check_run_direct,
     sift_r3_host_check_run_subxact, sift_r3_host_dir_test_unlocked, sift_r3_host_errctx_can_lookup,
     sift_r3_host_errctx_lookup_name, sift_r3_host_errctx_report, sift_r3_host_errctx_stack_get,
-    sift_r3_host_errctx_stack_set, sift_r3_host_ext_held, sift_r3_host_extend_by_batch,
-    sift_r3_host_extend_zeroed_to_bas, sift_r3_host_lock_rel_ext, sift_r3_host_maint_ring, sift_r3_host_pstrdup_in_cur,
+    sift_r3_host_errctx_stack_set, sift_r3_host_ext_held, sift_r3_host_maint_ring, sift_r3_host_pstrdup_in_cur,
     sift_r3_host_test_disk_full, sift_r3_host_unlock_rel_ext,
 };
 pub(crate) use crate::crt::host::runtime::sift_r3_host_rel_lock_id;
 use core::cell::Cell;
 use core::ffi::{c_char, c_void};
+use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::write_error;
+use sift_pg_base::pg::guard;
+use sift_pg_sys::pg::{
+    BufferManagerRelation, EB_SKIP_EXTENSION_LOCK, ExclusiveLock, ExtendBufferedRelBy, ExtendBufferedRelTo, ForkNumber,
+    LockRelationForExtension, ReadBufferMode, ReleaseBuffer,
+};
 /* ---- errctx.c ---- */
 pub use sift_pg_base::abi::engine::{CErrCtx, CErrorContextCallback, SIFT_ERRCTX_NAME_LEN};
 static WHAT_INDEX: &[u8] = b"index\0";
@@ -182,6 +187,10 @@ sift_pg_base::pg_backend_local! {
     };
 }
 static EXTEND_OWNER_MARKER: u8 = 0;
+const EXTEND_BATCH: usize = 64;
+const fn grown(rel: *mut HostRel) -> BufferManagerRelation {
+    BufferManagerRelation { rel: rel.cast(), smgr: ptr::null_mut(), relpersistence: 0 }
+}
 pub(crate) unsafe fn sift_rs_r3_extension_prepare(rel: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
         sift_errctx_freeze(rel.cast());
@@ -191,7 +200,7 @@ pub(crate) unsafe fn sift_rs_r3_extension_prepare(rel: *mut HostRel) -> Result<(
 pub unsafe fn sift_rs_r3_extension_lock(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
     let res: Result<(), SiftError> = (|| unsafe {
         sift_rs_r3_extension_prepare(rel)?;
-        sift_r3_host_lock_rel_ext(rel)?;
+        guard(|| LockRelationForExtension(rel.cast(), ExclusiveLock))?;
         let lr = sift_r3_host_rel_lock_id(rel);
         LAST_EXTENSION.with(|c| c.set(lr));
         Ok(())
@@ -233,9 +242,10 @@ pub(crate) unsafe fn sift_rs_r3_extend_zeroed_to_bas(
         sift_r3_host_test_disk_full(nblocks)?;
         let owner = (&raw const EXTEND_OWNER_MARKER).cast();
         sift_errctx_freeze(owner);
-        let res = sift_r3_host_extend_zeroed_to_bas(rel, nblocks, bas);
+        let (fork, mode) = (ForkNumber::MAIN_FORKNUM, ReadBufferMode::RBM_ZERO_AND_LOCK);
+        let buffer = guard(|| ExtendBufferedRelTo(grown(rel), fork, bas.cast(), 0, nblocks, mode));
         sift_errctx_thaw(owner);
-        res
+        Ok(buffer?)
     }
 }
 pub(crate) unsafe fn sift_rs_r3_extend_zeroed_to(rel: *mut HostRel, nblocks: u32) -> Result<i32, SiftError> {
@@ -251,13 +261,21 @@ pub(crate) unsafe fn sift_rs_r3_extend_zeroed_locked_to(
 ) -> Result<u32, SiftError> {
     unsafe {
         sift_r3_host_test_disk_full(nblocks)?;
-        loop {
-            let Some(rem) = nblocks.checked_sub(eof).filter(|&r| r > 0) else {
-                break;
-            };
-            eof += sift_r3_host_extend_by_batch(rel, rem.min(64))?;
-        }
-        Ok(eof)
+        let (fork, ring) = (ForkNumber::MAIN_FORKNUM, sift_r3_host_maint_ring().cast());
+        let flags = EB_SKIP_EXTENSION_LOCK as u32;
+        Ok(guard(|| {
+            let mut buffers = [0; EXTEND_BATCH];
+            while let Some(rest) = nblocks.checked_sub(eof).filter(|&rest| rest > 0) {
+                let mut got = 0;
+                let want = rest.min(EXTEND_BATCH as u32);
+                ExtendBufferedRelBy(grown(rel), fork, ring, flags, want, buffers.as_mut_ptr(), &mut got);
+                for &buffer in &buffers[..got as usize] {
+                    ReleaseBuffer(buffer);
+                }
+                eof += got;
+            }
+            eof
+        })?)
     }
 }
 /* ---- check.c & subxact.c ---- */

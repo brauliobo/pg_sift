@@ -37,9 +37,14 @@ impl BufferPin {
         Self(buffer, PhantomData)
     }
 
-    fn page(&self) -> *mut PageBytes {
+    fn lock(&self, mode: BufferLockMode) -> Result<(), SiftError> {
         // SAFETY: this value holds a pin.
-        unsafe { pg::BufferGetPage(self.0).cast() }
+        Ok(guard(|| unsafe { pg::LockBuffer(self.0, mode) })?)
+    }
+
+    fn unlock(&self) {
+        // SAFETY: this value holds a pin, and releasing a lock raises nothing.
+        unsafe { pg::LockBuffer(self.0, BufferLockMode::BUFFER_LOCK_UNLOCK) }
     }
 }
 
@@ -73,14 +78,13 @@ impl Deref for SharedPage<'_> {
 
     fn deref(&self) -> &PageBytes {
         // SAFETY: the pin keeps the page in place, and the lock keeps writers out.
-        unsafe { &*self.0.page() }
+        unsafe { &*pg::BufferGetPage(self.0.0).cast() }
     }
 }
 
 impl Drop for SharedPage<'_> {
     fn drop(&mut self) {
-        // SAFETY: this value owns the lock of its page.
-        unsafe { pg::LockBuffer(self.0.0, BufferLockMode::BUFFER_LOCK_UNLOCK) }
+        self.0.unlock();
     }
 }
 
@@ -88,8 +92,7 @@ impl PinnedPage for BufferPin {
     type Bytes<'p> = SharedPage<'p>;
 
     fn read(&self) -> Result<SharedPage<'_>, SiftError> {
-        // SAFETY: the buffer is pinned by this value.
-        guard(|| unsafe { pg::LockBuffer(self.0, BufferLockMode::BUFFER_LOCK_SHARE) })?;
+        self.lock(BufferLockMode::BUFFER_LOCK_SHARE)?;
         Ok(SharedPage(self))
     }
 }
@@ -217,18 +220,18 @@ struct Stream<'b> {
 impl<'b> Stream<'b> {
     fn open(pages: &PgPages<'_>, fork: Fork, blocks: &mut Blocks<'b>) -> Result<Self, SiftError> {
         let count = blocks.size_hint().0;
-        let ring = match pages.runs {
-            Runs::Maintenance => Some(BufferAccessStrategyType::BAS_VACUUM),
-            // SAFETY: a setting of the server that never changes while it runs.
-            Runs::Query => (count >= (unsafe { pg::NBuffers } as usize / 4).max(16))
-                .then_some(BufferAccessStrategyType::BAS_BULKREAD),
-        };
         let maintenance = if pages.runs == Runs::Maintenance { pg::READ_STREAM_MAINTENANCE } else { 0 };
         let flags = pg::READ_STREAM_FULL | pg::READ_STREAM_SEQUENTIAL | pg::READ_STREAM_USE_BATCHING | maintenance;
         let blocks = (&raw mut *blocks).cast::<c_void>();
         // SAFETY: the relation is open, the iterator outlives the stream, and it reads no pages itself.
         let (stream, own_ring) = guard(|| unsafe {
             externs::sift_progress_requests(count as u64);
+            let ring = match pages.runs {
+                Runs::Maintenance => Some(BufferAccessStrategyType::BAS_VACUUM),
+                Runs::Query => {
+                    (count >= (pg::NBuffers as usize / 4).max(16)).then_some(BufferAccessStrategyType::BAS_BULKREAD)
+                }
+            };
             let shared: BufferAccessStrategy = externs::sift_maint_ring.cast();
             let own_ring = match ring {
                 Some(BufferAccessStrategyType::BAS_BULKREAD) if shared.is_null() => {
@@ -276,15 +279,12 @@ impl Drop for Stream<'_> {
     }
 }
 
-struct EditedPage {
-    image: *mut PageBytes,
-    pin: BufferPin,
-}
+/// A buffer locked for changes until dropped.
+struct Exclusive(BufferPin);
 
-impl Drop for EditedPage {
+impl Drop for Exclusive {
     fn drop(&mut self) {
-        // SAFETY: this value owns the exclusive lock; its pin goes after it.
-        unsafe { pg::LockBuffer(self.pin.0, BufferLockMode::BUFFER_LOCK_UNLOCK) }
+        self.0.unlock();
     }
 }
 
@@ -292,7 +292,7 @@ impl Drop for EditedPage {
 pub struct WalEdit<'r> {
     of: PgPages<'r>,
     state: *mut GenericXLogState,
-    pages: Vec<EditedPage>,
+    pages: Vec<(&'r mut PageBytes, Exclusive)>,
 }
 
 impl fmt::Debug for WalEdit<'_> {
@@ -312,15 +312,15 @@ impl<'r> PageEditor for PgPages<'r> {
 }
 
 impl WalEdit<'_> {
-    /// Adds a page that `pin` holds exclusively locked.
-    fn register(&mut self, pin: BufferPin, flags: i32) -> Result<EditSlot, SiftError> {
-        let mut page = EditedPage { image: ptr::null_mut(), pin };
+    fn register(&mut self, page: Exclusive, flags: i32) -> Result<EditSlot, SiftError> {
         if self.pages.len() == MAX_EDIT_PAGES {
             return Err(SiftError::invariant(format!("an edit holds at most {MAX_EDIT_PAGES} pages")));
         }
-        // SAFETY: the edit is open and the buffer is locked.
-        page.image = guard(|| unsafe { pg::GenericXLogRegisterBuffer(self.state, page.pin.0, flags) })?.cast();
-        self.pages.push(page);
+        // SAFETY: the edit is open and the buffer is locked. The image lives as long as the edit, which
+        // alone reaches it.
+        let image =
+            guard(|| unsafe { &mut *pg::GenericXLogRegisterBuffer(self.state, page.0.0, flags).cast::<PageBytes>() })?;
+        self.pages.push((image, page));
         Ok(EditSlot::new(self.pages.len() as u8 - 1))
     }
 }
@@ -328,26 +328,23 @@ impl WalEdit<'_> {
 impl PageEdit for WalEdit<'_> {
     fn change(&mut self, at: PageAt) -> Result<EditSlot, SiftError> {
         let pin = self.of.buffer(at, ReadBufferMode::RBM_NORMAL)?;
-        // SAFETY: the buffer is pinned.
-        guard(|| unsafe { pg::LockBuffer(pin.0, BufferLockMode::BUFFER_LOCK_EXCLUSIVE) })?;
-        self.register(pin, 0)
+        pin.lock(BufferLockMode::BUFFER_LOCK_EXCLUSIVE)?;
+        self.register(Exclusive(pin), 0)
     }
 
     fn replace(&mut self, at: PageAt) -> Result<EditSlot, SiftError> {
         let pin = self.of.buffer(at, ReadBufferMode::RBM_ZERO_AND_LOCK)?;
-        let slot = self.register(pin, pg::GENERIC_XLOG_FULL_IMAGE as i32)?;
+        let slot = self.register(Exclusive(pin), pg::GENERIC_XLOG_FULL_IMAGE as i32)?;
         self.page_mut(slot).fill(0);
         Ok(slot)
     }
 
     fn page(&self, slot: EditSlot) -> &PageBytes {
-        // SAFETY: the image belongs to the open edit, and only this value reaches it.
-        unsafe { &*self.pages[slot.index()].image }
+        self.pages[slot.index()].0
     }
 
     fn page_mut(&mut self, slot: EditSlot) -> &mut PageBytes {
-        // SAFETY: as in `page`, and the borrow is exclusive.
-        unsafe { &mut *self.pages[slot.index()].image }
+        self.pages[slot.index()].0
     }
 
     fn commit(mut self) -> Result<u64, SiftError> {

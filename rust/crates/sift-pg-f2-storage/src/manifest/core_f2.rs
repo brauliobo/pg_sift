@@ -141,7 +141,6 @@ pub use crate::host::{
     sift_cache_adopt_in, sift_cache_commit, sift_cache_room, sift_part_appends, sift_struct_epoch_advance,
     sift_struct_epoch_attach, sift_struct_epoch_enter, sift_struct_epoch_floor, sift_struct_epoch_leave,
 };
-pub use crate::pg::externs::sift_pg_lock_buffer as LockBuffer;
 pub use crate::pg::externs::{
     BufFileClose, BufferGetBlockNumber, GetCurrentSubTransactionId, GetCurrentTimestamp, GetTopFullTransactionIdIfAny,
     IsInParallelMode, IsTransactionState, MemoryContextMemAllocated, MemoryContextReset, ReadNextFullTransactionId,
@@ -150,6 +149,7 @@ pub use crate::pg::externs::{
     pgstat_progress_update_param, read_stream_end, relation_close, sift_cf2_rt_spin_acquire, sift_cf2_rt_spin_init,
     sift_cf2_rt_spin_release, sift_fsm_scanned_here, sift_rs_owned_drop, sift_xid_unassignable,
 };
+pub use crate::pg::pages::lock_buffer as LockBuffer;
 #[inline]
 pub unsafe fn sift_col_meta_set_inline(
     page: *mut u8,

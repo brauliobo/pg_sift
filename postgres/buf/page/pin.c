@@ -669,3 +669,11 @@ bool sift_f2s3_pin_slot_decode_view_a(const SiftPinPart *c_part, const SiftGranu
 	return sift_f2_decode_view_a(arena, err, memo, &c_part->schema->cols[leaf], view, leaf,
 								 (uint16) nrows_gran, codes, rows, nrows, out);
 }
+void sift_pg_lock_buffer(Buffer buffer, int mode) {
+	if (mode == SIFT_BUF_LOCK_NONE)
+		LockBuffer(buffer, BUFFER_LOCK_UNLOCK);
+	else if (mode == SIFT_BUF_LOCK_SHARE)
+		LockBuffer(buffer, BUFFER_LOCK_SHARE);
+	else
+		LockBuffer(buffer, BUFFER_LOCK_EXCLUSIVE);
+}

@@ -171,7 +171,6 @@ pg_actions! {
     sift_crt_pg_depend_end(p0: *mut SiftDependScan);
     sift_crt_pg_owner_sql(p0: *mut SiftOwnerSql, u0: u64);
     sift_crt_pg_lock_vacuum(p0: *mut sift_abi::HostRel);
-    sift_crt_pg_lock_extension(p0: *mut sift_abi::HostRel);
     sift_crt_pg_arrive_wait(p0: *mut SiftParBarrier, u0: u64);
     sift_crt_pg_sleep_joined(p0: *mut SiftParBarrier, u0: u64);
     sift_crt_pg_rethrow(p0: *mut PgErrorData);
@@ -210,7 +209,6 @@ pg_actions! {
 pg_ret_actions! {
     sift_crt_pg_cache_oldest(p0: *mut SiftCacheKind);
     sift_crt_pg_evict_one(p0: *mut SiftCacheKind);
-    sift_crt_pg_extend_zeroed(p0: *mut sift_abi::HostRel, p1: *mut BufferAccessStrategyData, u0: u64);
     sift_crt_pg_numeric_uint(u0: u64);
     sift_crt_pg_text_csv(p0: *mut core::ffi::c_char);
     sift_crt_pg_numeric_sub(u0: u64, u1: u64);
@@ -225,7 +223,6 @@ pg_ret_actions! {
     sift_crt_pg_lock_partition(p0: *mut sift_abi::HostRel, u0: u64, u1: u64, i1: i64, i2: i64);
     sift_crt_pg_check_removable(p0: *mut sift_abi::HostRel, u0: u64);
     sift_crt_pg_oldest_xid(p0: *mut sift_abi::HostRel);
-    sift_crt_pg_extend_batch(p0: *mut sift_abi::HostRel, u0: u64);
     sift_crt_pg_register_worker(p0: *mut core::ffi::c_char, p1: *mut core::ffi::c_char, p2: *mut u8, u0: u64, u1: u64);
     sift_crt_pg_check_maintain(u0: u64, u1: u64);
     sift_crt_pg_invalidations(out_p0: *mut *mut u32);

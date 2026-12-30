@@ -68,7 +68,6 @@ extern SysScanDesc sift_host_oid_scan_begin(Oid relid, Oid idxid, AttrNumber att
 extern SiftStatus sift_host_pg_mcxt_reset(MemoryContext cx, SiftErrBuf *err);
 extern SiftStatus sift_host_pg_mcxt_delete(MemoryContext cx, SiftErrBuf *err);
 extern SiftStatus sift_host_pg_mcxt_create_small(MemoryContext parent, const char *name, MemoryContext *out, SiftErrBuf *err);
-extern SiftStatus sift_host_pg_blk_read_copy(Relation rel, BlockNumber blk, BufferAccessStrategy bas, void *dst, SiftErrBuf *err);
 extern bool sift_pg_mxid_precedes(MultiXactId a, MultiXactId b);
 extern void sift_pg_lock_buffer(Buffer buffer, int mode);
 extern int sift_pg_tranche_new(const char *name);

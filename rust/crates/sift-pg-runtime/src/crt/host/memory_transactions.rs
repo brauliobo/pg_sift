@@ -252,9 +252,6 @@ pub(crate) unsafe fn sift_crt_check_one(
 }
 super::host_fns! { unsafe
     pub(crate) fn sift_r3_host_errctx_report(what: *const c_char, name: *const c_char, segmented: bool, seg: u64) => pg::sift_crt_pg_error_context(what, name, segmented, seg);
-    pub(crate) fn sift_r3_host_lock_rel_ext(rel: *mut HostRel) -> Result<(), SiftError> => pg::sift_crt_pg_lock_extension(rel.cast());
-    pub(crate) fn sift_r3_host_extend_zeroed_to_bas(rel: *mut HostRel, nblocks: u32, bas: *mut u8) -> Result<i32, SiftError> => pg::sift_crt_pg_extend_zeroed(rel.cast(), bas.cast(), u64::from(nblocks)).map(|v| v as i32);
-    pub(crate) fn sift_r3_host_extend_by_batch(rel: *mut HostRel, want: u32) -> Result<u32, SiftError> => pg::sift_crt_pg_extend_batch(rel.cast(), u64::from(want)).map(|v| v as u32);
     pub(crate) fn sift_r3_host_check_run_direct(step: CCheckStepFn, arg: *mut u8) -> Result<(), SiftError> => pg::sift_crt_pg_check_direct(step, arg.cast());
     pub(crate) fn sift_r3_host_check_run_subxact(step: CCheckStepFn, arg: *mut u8, err_cx: *mut HostMemCtx) -> Result<(*mut PgErrorData, i32), SiftError> => {
         let (mut edata, mut sqlerrcode) = (ptr::null_mut(), 0i32);

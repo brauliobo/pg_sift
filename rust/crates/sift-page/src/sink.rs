@@ -109,7 +109,7 @@ pub trait PageEdit {
 
 /// The free blocks of a relation. Blocks that were taken but never published go back when it is dropped.
 pub trait FreeBlocks {
-    /// Takes between `min` and `want` contiguous blocks that no reader knows of.
+    /// Takes between `min` and `want` contiguous blocks that exist and that no reader knows of.
     fn take(&mut self, want: u32, min: u32) -> Result<Extent, SiftError>;
 
     fn give_back(&mut self, unused: Extent) -> Result<(), SiftError>;

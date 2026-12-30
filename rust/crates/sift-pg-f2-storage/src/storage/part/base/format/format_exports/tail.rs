@@ -1,4 +1,6 @@
 use super::*;
+use crate::f2::manifest::rt::io_meta::f2_pages;
+use sift_page::{PageAt, PageSource, PinnedPage};
 pub unsafe fn sift_r3_part_in_memory(
     rel: *mut sift_abi::HostRel,
     pin: &CPartIn,
@@ -184,7 +186,9 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
         crate::c::sift_host_free(bw);
         let mut page_img = [0u64; BLCKSZ / 8];
         let page = page_img.as_mut_ptr().cast::<c_char>();
-        sift_pg_base::host_result!(sift_r3_pf_blk_copy_try(rel, part_header_blk(part), page))?;
+        let header = PageAt::main(part_header_blk(part));
+        sift_pg_base::guard::opt_slice_mut(page.cast::<u8>(), BLCKSZ)
+            .copy_from_slice(&*f2_pages(rel).pin(header)?.read()?);
         let pdata = sift_r3_pf_page_data(page);
         let h = &mut *pdata.cast::<CPartHeaderData>();
         let sdir = pdata.add(h.secdir_off as usize).cast::<CSecDirEntry>();

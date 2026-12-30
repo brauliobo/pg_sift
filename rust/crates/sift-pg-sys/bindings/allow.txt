@@ -193,6 +193,7 @@ DirectFunctionCall3Coll
 DirectInputFunctionCallSafe
 DistinctExpr
 DropStmt
+EB_SKIP_EXTENSION_LOCK
 ERRCODE_ADMIN_SHUTDOWN
 ERRCODE_DATATYPE_MISMATCH
 ERRCODE_DATA_CORRUPTED
@@ -267,6 +268,8 @@ ExplainState
 Expr
 ExprContext
 ExprState
+ExtendBufferedRelBy
+ExtendBufferedRelTo
 FLOAT4OID
 FLOAT8ARRAYOID
 FLOAT8OID
@@ -509,6 +512,7 @@ LockData
 LockHeldByMe
 LockPage
 LockRelation
+LockRelationForExtension
 LockRelationOid
 LockRelease
 LockTimeout

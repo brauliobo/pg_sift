@@ -1,7 +1,7 @@
 use sift_host::SiftError;
 use sift_page::{
-    ByteSink, ByteSource, EditSink, Extent, FreeBlocks, MAX_EDIT_PAGES, MemPages, PageAt, PageEdit, PageEditor, PageId,
-    PageSink, PageSource, PinnedPage, SIFT_PAGE_PAYLOAD, StreamReader, StreamWriter,
+    BlockNo, ByteSink, ByteSource, EditSink, Extent, FreeBlocks, MAX_EDIT_PAGES, MemPages, PageAt, PageEdit,
+    PageEditor, PageId, PageSink, PageSource, PinnedPage, SIFT_PAGE_PAYLOAD, StreamReader, StreamWriter,
 };
 
 const ID: PageId = PageId::new(5, 9);

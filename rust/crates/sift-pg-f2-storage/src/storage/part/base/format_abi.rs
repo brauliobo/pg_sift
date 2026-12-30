@@ -1,17 +1,19 @@
+use crate::f2::manifest::rt::io_meta::f2_pages;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::granule::part::write_abi::CSecInput;
 use crate::f2::storage::part::base::CSecDirEntry;
 use crate::f2::storage::part::sec_comp::sift_rs_part_prepare_sections;
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_char, c_int, c_void};
+use sift_abi::HostRel;
 pub use sift_abi::col::{SIFT_COLTAG_JNULL, SIFT_COLTAG_OBJECT, SIFT_COLTAG_WIDE_BLOB};
 pub use sift_abi::format::{
     SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_F2_FMT_2_1, SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_PART_EXT_REMOTE,
     SIFT_PART_FLAG_PACKED_SLOT, SIFT_PART_FLAG_SCOPE,
 };
 pub use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::{PageReader, PageWriter, SIFT_PAGE_DATA_OFFSET, SiftPageOpaque, SiftPageType, page_layout_ok};
+use sift_page::{PageAt, PageSource, PinnedPage};
 pub const SIFT_PARTHDR_MAGIC: u32 = 0x5048_4432;
 pub const SIFT_PARTHDR_VERSION_2_0: u16 = 1;
 pub use crate::f2::consts::SIFT_PARTHDR_VERSION_2_4;
@@ -165,8 +167,7 @@ pub(crate) unsafe fn sift_r3_pf_copy_stream_page_try(
     to: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut img = [0u8; BLCKSZ];
-        sift_pg_base::host_result!(sift_r3_pf_blk_copy_try(rel, from, img.as_mut_ptr().cast()))?;
+        let img = *f2_pages(rel).pin(PageAt::main(from))?.read()?;
         sift_r3_pf_page_expect_try(rel, img.as_ptr().cast(), from, SIFT_PT_DATA, part_gen, part_id)?;
         let (_fresh, dst) = sift_r3_pf_bulk_page_try(bw, core::ptr::null_mut(), to)?;
         opt_slice_mut(dst.cast::<u8>(), BLCKSZ).copy_from_slice(&img);
@@ -195,16 +196,6 @@ pub(crate) unsafe fn sift_r3_pf_prepare_sections_try(
 }
 pub(crate) use crate::f2::manifest::core_ext_vis::sift_rs_extlist_write_guarded as sift_r3_pf_extlist_write_try;
 pub(crate) use crate::f2::storage::part::sec_comp::sift_rs_part_publish_caps as sift_r3_pf_publish_caps_try;
-#[inline]
-pub(crate) unsafe fn sift_r3_pf_blk_copy_try(
-    rel: *mut HostRel,
-    blk: u32,
-    dst: *mut c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_host_pg_blk_read_copy(rel, blk, core::ptr::null_mut(), dst.cast(), err) }
-}
-use crate::f2::storage::build::scan::op_dispatch::sift_host_pg_blk_read_copy;
 pub use crate::f2::storage::root::stor::{
     sift_r3_dyn_builder_create_try, sift_r3_dyn_builder_finish_serialize_try, sift_r3_dyn_builder_free,
     sift_r3_dyn_probe_rel_try, sift_r3_dyn_process_granule_try, sift_r3_pf_abandon_quiet,

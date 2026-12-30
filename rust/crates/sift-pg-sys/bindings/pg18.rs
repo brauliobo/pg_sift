@@ -1686,6 +1686,13 @@ pub struct PrefetchBufferResult {
     pub recent_buffer: Buffer,
     pub initiated_io: bool,
 }
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct BufferManagerRelation {
+    pub rel: Relation,
+    pub smgr: *mut SMgrRelationData,
+    pub relpersistence: ::core::ffi::c_char,
+}
 pub type pg_time_t = int64;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -5867,6 +5874,23 @@ unsafe extern "C-unwind" {
     pub fn ReleaseBuffer(buffer: Buffer);
     pub fn UnlockReleaseBuffer(buffer: Buffer);
     pub fn MarkBufferDirty(buffer: Buffer);
+    pub fn ExtendBufferedRelBy(
+        bmr: BufferManagerRelation,
+        fork: ForkNumber,
+        strategy: BufferAccessStrategy,
+        flags: uint32,
+        extend_by: uint32,
+        buffers: *mut Buffer,
+        extended_by: *mut uint32,
+    ) -> BlockNumber;
+    pub fn ExtendBufferedRelTo(
+        bmr: BufferManagerRelation,
+        fork: ForkNumber,
+        strategy: BufferAccessStrategy,
+        flags: uint32,
+        extend_to: BlockNumber,
+        mode: ReadBufferMode,
+    ) -> Buffer;
     pub fn BufferGetBlockNumber(buffer: Buffer) -> BlockNumber;
     pub fn RelationGetNumberOfBlocksInFork(relation: Relation, forkNum: ForkNumber) -> BlockNumber;
     pub fn LockBuffer(buffer: Buffer, mode: super::BufferLockMode);
@@ -6867,6 +6891,7 @@ unsafe extern "C-unwind" {
     pub fn UnlockRelation(relation: Relation, lockmode: LOCKMODE);
     pub fn CheckRelationLockedByMe(relation: Relation, lockmode: LOCKMODE, orstronger: bool) -> bool;
     pub fn CheckRelationOidLockedByMe(relid: Oid, lockmode: LOCKMODE, orstronger: bool) -> bool;
+    pub fn LockRelationForExtension(relation: Relation, lockmode: LOCKMODE);
     pub fn UnlockRelationForExtension(relation: Relation, lockmode: LOCKMODE);
     pub fn LockPage(relation: Relation, blkno: BlockNumber, lockmode: LOCKMODE);
     pub fn ConditionalLockPage(relation: Relation, blkno: BlockNumber, lockmode: LOCKMODE) -> bool;
@@ -7233,6 +7258,7 @@ pub const DSA_MAX_SEGMENT_SIZE: u64 = 1099511627776;
 pub const DSM_HANDLE_INVALID: u32 = 0;
 pub const DT_NOBEGIN: i64 = -9223372036854775808;
 pub const DT_NOEND: i64 = 9223372036854775807;
+pub const EB_SKIP_EXTENSION_LOCK: i32 = 1;
 pub const ERRCODE_ADMIN_SHUTDOWN: i32 = 16908741;
 pub const ERRCODE_DATATYPE_MISMATCH: i32 = 67141764;
 pub const ERRCODE_DATA_CORRUPTED: i32 = 16779816;
@@ -7513,6 +7539,7 @@ layout!(IndexAmRoutine, 248, 8, [type_ 0, amstrategies 4, amsupport 6, amoptspro
 layout!(RelFileLocator, 12, 4, [spcOid 0, dbOid 4, relNumber 8]);
 layout!(RelFileLocatorBackend, 16, 4, [locator 0, backend 12]);
 layout!(PrefetchBufferResult, 8, 4, [recent_buffer 0, initiated_io 4]);
+layout!(BufferManagerRelation, 24, 8, [rel 0, smgr 8, relpersistence 16]);
 layout!(pg_tm, 56, 8, [tm_sec 0, tm_min 4, tm_hour 8, tm_mday 12, tm_mon 16, tm_year 20, tm_wday 24, tm_yday 28, tm_isdst 32, tm_gmtoff 40, tm_zone 48]);
 layout!(Interval, 16, 8, [time 0, day 8, month 12]);
 layout!(WALOpenSegment, 24, 8, [ws_file 0, ws_segno 8, ws_tli 16]);

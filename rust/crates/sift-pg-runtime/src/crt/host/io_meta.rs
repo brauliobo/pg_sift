@@ -9,12 +9,14 @@ use crate::crt::verify::{
     CExtent, CExtentVisitFn, CFreeExtent, CSegEntry, sift_rs_r3_store_extent_map, sift_rs_r3_store_immutable_extents,
     sift_rs_r3_store_verify,
 };
-use crate::pg::externs::{sift_host_buffile_read_exact, sift_host_buffile_write, sift_host_pg_blk_read_copy};
+use crate::pg::externs::{sift_host_buffile_read_exact, sift_host_buffile_write};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
+use sift_page::{PageAt, PageSource, PinnedPage};
 use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
+use sift_pg_base::pg::pages::PgPages;
 use sift_pg_f2_storage::storage::common::pg_rs_call_out;
 super::host_fns! { unsafe
     pub(crate) fn sift_r3_host_verify_hwm(index: *mut HostRel) -> Result<u32, SiftError> => crate::crt::host::leaf::op::verify_hwm(index.cast()).map(|v| v as u32);
@@ -72,11 +74,9 @@ pub(crate) unsafe fn sift_r3_host_verify_page_in_flight(
     index: *mut HostRel,
     blk: u32,
 ) -> Result<Option<(u16, u64)>, SiftError> {
-    let mut copy = [0u8; 8192];
-    let bas = unsafe { super::memory_transactions::sift_r3_host_maint_ring() };
-    crate::guard::call_host(|err| unsafe {
-        sift_host_pg_blk_read_copy(index, blk, bas.cast(), copy.as_mut_ptr().cast(), err)
-    })?;
+    let pages = unsafe { PgPages::new(index, |_, _, _, found| found) };
+    let pin = pages.pin(PageAt::main(blk))?;
+    let copy = pin.read()?;
     let pd_lower = u16::from_ne_bytes([copy[12], copy[13]]);
     let pd_upper = u16::from_ne_bytes([copy[14], copy[15]]);
     let pd_special = u16::from_ne_bytes([copy[16], copy[17]]);

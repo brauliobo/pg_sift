@@ -37,7 +37,6 @@ unsafe extern "C" {
     pub fn BufferGetBlockNumber(buf: i32) -> u32;
     pub fn sift_in_vacuum() -> bool;
     pub fn sift_pg_is_parallel_worker() -> bool;
-    pub fn sift_pg_lock_buffer(buffer: c_int, mode: c_int);
     pub fn ReleaseBuffer(buffer: c_int);
     pub(crate) fn sift_progress_requests(count: u64);
     pub(crate) fn sift_progress_page();
@@ -250,13 +249,6 @@ unsafe extern "C" {
     pub fn sift_f2e_pg_varlena_bytes(p: *const c_char, len_out: *mut u32) -> *const c_char;
     pub fn sift_fc_host_my_pid() -> i32;
     pub fn sift_fsm_scanned_here(rel: *mut HostRel) -> bool;
-    pub fn sift_host_pg_blk_read_copy(
-        rel: *mut HostRel,
-        blk: u32,
-        bas: *mut BufferAccessStrategyData,
-        dst: *mut u8,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     #[link_name = "sift_pg_try_call"]
     pub fn sift_host_try_thunk(
         thunk: crate::callback::HostCallback,

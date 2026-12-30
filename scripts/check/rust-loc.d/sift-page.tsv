@@ -1,2 +1,2 @@
-919
+976
 +25	bug fix: a reserved run of blocks stays one extent, so the free space map can take it back

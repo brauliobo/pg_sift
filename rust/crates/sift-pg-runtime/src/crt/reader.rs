@@ -81,7 +81,7 @@ pub unsafe fn sift_rs_r3_sr_init(
 }
 fn sr_unlock(sr: &mut CStreamReader) {
     if sr.locked {
-        unsafe { pg_syms::sift_pg_lock_buffer(sr.buf, pg_syms::BUFFER_LOCK_UNLOCK) };
+        unsafe { sift_pg_base::pg::pages::lock_buffer(sr.buf, pg_syms::BUFFER_LOCK_UNLOCK) };
     }
     sr.locked = false;
 }

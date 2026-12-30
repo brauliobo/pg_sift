@@ -433,9 +433,6 @@ CRT_ACTION(SiftStatus sift_crt_pg_begin_stream(Relation p0, BufferAccessStrategy
 											   void *p3, uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err),
 		   *out_ret = (uint64) (uintptr_t) read_stream_begin_relation((int) u0, p1, p0, MAIN_FORKNUM, p2, p3,
 																	  (size_t) u1);)
-CRT_ACTION(SiftStatus sift_crt_pg_extend_zeroed(Relation p0, BufferAccessStrategy p1, uint64 u0, uint64 *out_ret,
-												SiftErrBuf *err),
-		   *out_ret = (uint64) (int) sift_pg_extend_to(p0, p1, (BlockNumber) u0);)
 CRT_ACTION(SiftStatus sift_crt_pg_numeric_uint(uint64 u0, uint64 *out_ret, SiftErrBuf *err),
 		   *out_ret = (uint64) ((u0 <= PG_INT64_MAX
 									 ? NumericGetDatum(int64_to_numeric(u0))
@@ -674,9 +671,6 @@ SiftStatus sift_crt_pg_lock_vacuum(Relation p0, SiftErrBuf *err)
 {
 	CRT_TRY LockPage(p0, SIFT_F2_VACUUM_READ_LOCK_BLKNO, ShareLock); CRT_FINISH
 }
-SiftStatus sift_crt_pg_lock_extension(Relation p0, SiftErrBuf *err) {
-	CRT_TRY sift_pg_lock_extension(p0); CRT_FINISH
-}
 CRT_ACTION(SiftStatus sift_crt_pg_arrive_wait(SiftParBarrier *p0, uint64 u0, SiftErrBuf *err), (void) BarrierArriveAndWait(&p0->barrier, (uint32) u0);)
 CRT_ACTION(SiftStatus sift_crt_pg_sleep_joined(SiftParBarrier *p0, uint64 u0, SiftErrBuf *err), ConditionVariableSleep(&p0->joined_cv, (uint32) u0);)
 CRT_ACTION(SiftStatus sift_crt_pg_rethrow(ErrorData *p0, SiftErrBuf *err), sift_error_rethrow(p0);)
@@ -698,9 +692,7 @@ CRT_END CRT_BEGIN(SiftStatus sift_crt_pg_oldest_xid(void *p0, uint64 *out_ret, S
 	if (heap != idx)
 		RelationClose(heap);
 	*out_ret = res;
-CRT_END SiftStatus sift_crt_pg_extend_batch(Relation p0, uint64 u0, uint64 *out_ret, SiftErrBuf *err) {
-	CRT_TRY *out_ret = sift_pg_extend_by(p0, (uint32) u0); CRT_FINISH
-}
+CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_check_derived(SiftCheck *p0, uint64 u0, SiftErrBuf *err), sift_derived_check(p0, (Oid) u0);)
 CRT_BEGIN(SiftStatus sift_crt_pg_register_worker(const char *p0, const char *p1, void *p2, uint64 u0, uint64 u1, uint64 *out_ret, SiftErrBuf *err))
 BackgroundWorker bw = {.bgw_flags =

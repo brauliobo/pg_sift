@@ -789,6 +789,7 @@ dependencies = [
  "sift-f2-fsm",
  "sift-host",
  "sift-maint",
+ "sift-page",
  "sift-pg-agg-abi",
  "sift-pg-agg-exec",
  "sift-pg-agg-plan",

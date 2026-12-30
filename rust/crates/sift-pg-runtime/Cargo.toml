@@ -28,6 +28,7 @@ sift-pg-sys.workspace = true
 sift-abi.workspace = true
 sift-simd.workspace = true
 sift-host.workspace = true
+sift-page.workspace = true
 sift-pg-base.workspace = true
 sift-pg-core.workspace = true
 sift-pg-bm25.workspace = true

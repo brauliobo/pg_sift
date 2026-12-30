@@ -2,6 +2,7 @@ pub(super) use super::types::{
     CScanOp, CScanPgInfo, CSiftF2Spans, FLG_TIDS_UNNEEDED, SIFT_COLS_STR, sift_scan_pg_misc_cb_c, sift_scan_pg_set,
 };
 pub(super) use crate::f2::consts::{PG_INVALID_BLOCK, SIFT_DICT_KIND_STR};
+use crate::f2::manifest::rt::io_meta::f2_pages;
 pub(super) use crate::f2::storage::abi::base::CGranuleDesc;
 pub(super) use crate::f2::storage::abi::consts::SIFT_DICT_KIND_FSST;
 pub(super) use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftRowBuf};
@@ -17,6 +18,7 @@ use core::ptr;
 pub use sift_abi::ffi::CItemPointerData as CItemPointer;
 use sift_abi::pg::INVALID_BUFFER;
 use sift_host::SiftError;
+use sift_page::{PageAt, PageSource, PinnedPage};
 use sift_pg_col::host::types::CSiftPartReadPage;
 unsafe extern "C" {
     pub(super) fn sift_cfstr_memo_open(cx: *mut sift_abi::HostMemCtx) -> bool;
@@ -43,7 +45,6 @@ unsafe extern "C" {
     static mut sift_f2_scan_stats: [i64; 15];
 }
 use crate::pg::externs::UnlockReleaseBuffer;
-pub use crate::pg::externs::sift_host_pg_blk_read_copy;
 #[inline]
 pub(super) unsafe fn sift_part_read_nonnull_rows(
     rel: *mut sift_abi::HostRel,
@@ -426,13 +427,11 @@ pub(super) fn scan_read_l0_slab_page(
     blk: u32,
     out_buf: &mut [u8],
 ) -> Result<(bool, u32, u64, c_int), SiftError> {
-    let mut pg_buf = [0u8; 8192];
-    sift_pg_base::guard::call_host(|eb| unsafe {
-        sift_host_pg_blk_read_copy(rel, blk, ptr::null_mut(), pg_buf.as_mut_ptr().cast(), eb)
-    })?;
-    let pgp = pg_buf.as_ptr();
     let dst = out_buf.as_mut_ptr();
     unsafe {
+        let pin = f2_pages(rel).pin(PageAt::main(blk))?;
+        let page = pin.read()?;
+        let pgp = page.as_ptr();
         pg_try(move || {
             crate::f2::manifest::rt::io_meta::sift_page_expect(rel, pgp, blk, SIFT_PT_L0_SLAB_U32, 0, part_id);
             let data = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_data(crate::host::input_ptr(pgp));

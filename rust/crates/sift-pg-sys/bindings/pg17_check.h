@@ -263,6 +263,10 @@ AT(FullTransactionId, value, 0)
 SIZE(PrefetchBufferResult, 8)
 AT(PrefetchBufferResult, recent_buffer, 0)
 AT(PrefetchBufferResult, initiated_io, 4)
+SIZE(BufferManagerRelation, 24)
+AT(BufferManagerRelation, rel, 0)
+AT(BufferManagerRelation, smgr, 8)
+AT(BufferManagerRelation, relpersistence, 16)
 SIZE(struct pg_tm, 56)
 AT(struct pg_tm, tm_sec, 0)
 AT(struct pg_tm, tm_min, 4)
@@ -2800,6 +2804,7 @@ VALUE(DT_NOBEGIN, (-9223372036854775807LL - 1))
 #ifdef DT_NOEND
 VALUE(DT_NOEND, 9223372036854775807LL)
 #endif
+VALUE(EB_SKIP_EXTENSION_LOCK, 1)
 #ifdef ERRCODE_ADMIN_SHUTDOWN
 VALUE(ERRCODE_ADMIN_SHUTDOWN, 16908741)
 #endif
