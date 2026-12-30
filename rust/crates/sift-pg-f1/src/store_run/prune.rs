@@ -142,10 +142,8 @@ unsafe fn set_entry(
 }
 fn bind_bound(s: &mut SiftF1SrcC, scan: &SiftF1ScanC) {
     unsafe {
-        let lay = s.lay;
-        let nleaves = (*lay).nleaves as usize;
-        for i in 0..nleaves {
-            let l = &*(*lay).leaf.add(i);
+        let lay = &*s.lay;
+        for l in sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves.max(0) as usize) {
             if l.attno == scan.bound_att
                 && l.parent < 0
                 && l.path.is_null()
@@ -165,13 +163,8 @@ pub(crate) unsafe fn f1_src_prune_begin_impl(
     scan: &SiftF1ScanC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sp = s as *mut SiftF1SrcC;
-        let (rd, src, quals, is_table) = (
-            (*sp).rd,
-            (*sp).src,
-            (*sp).quals as *const u8,
-            (*sp).r#in.is_table,
-        );
+        let sp = &mut *s;
+        let (rd, src, quals, is_table) = (sp.rd, sp.src, sp.quals as *const u8, sp.r#in.is_table);
         let nsb = rd_nsb_try(rd, src)?;
         let cap = SIFT_SRC_MAX_BOUNDS + SIFT_SRC_MAX_SETS + (scan.nprunes.max(0) as usize);
         let prune = pg_alloc(
@@ -180,49 +173,47 @@ pub(crate) unsafe fn f1_src_prune_begin_impl(
             8,
             true,
         )? as *mut SiftSrcPruneC;
+        let prune_sl = sift_pg_base::guard::opt_slice_mut(prune, cap);
         let mut bound: [SiftSrcBoundC; SIFT_SRC_MAX_BOUNDS] =
             sift_pg_base::zero::FromZeros::new_zeroed();
         let mut nb: c_int = 0;
         if !quals.is_null() {
             nb = srcfold_bounds_try(quals.cast(), bound.as_mut_ptr())?;
         }
-        let mut np: c_int = 0;
+        let mut np: usize = 0;
         for b in bound.iter().take(nb.max(0) as usize) {
-            let l = int_leaf(&*(sp), b.slot);
+            let l = int_leaf(sp, b.slot);
             if !l.is_null() {
-                let e = bound_entry(&*l, b.has_lo, b.lo, b.has_hi, b.hi, b.nvals, b.vals)?;
-                *prune.add(np as usize) = e;
+                prune_sl[np] = bound_entry(&*l, b.has_lo, b.lo, b.has_hi, b.hi, b.nvals, b.vals)?;
                 np += 1;
             }
         }
         if !quals.is_null() {
             let nsets = sift_srcfold_nsets(quals.cast());
             for i in 0..nsets {
-                if set_entry(&*sp, quals.cast(), i, &mut *prune.add(np as usize))? {
+                if set_entry(sp, quals.cast(), i, &mut prune_sl[np])? {
                     np += 1;
                 }
             }
         }
         if !is_table {
-            for i in 0..(scan.nprunes.max(0) as usize) {
-                *prune.add(np as usize) = *scan.prunes.add(i);
+            for &pr in sift_pg_base::guard::opt_slice(scan.prunes, scan.nprunes.max(0) as usize) {
+                prune_sl[np] = pr;
                 np += 1;
             }
             if !scan.bound.is_null() {
-                bind_bound(&mut *(sp), scan);
+                bind_bound(sp, scan);
             }
         }
-        {
-            (*sp).prune = prune as *const SiftSrcPruneC;
-            (*sp).nprune = np;
-        }
+        sp.prune = prune as *const SiftSrcPruneC;
+        sp.nprune = np as c_int;
         let (sb_lo, sb_hi) = if scan.range.is_null() {
             (0, nsb)
         } else {
             let r = &*scan.range;
             (r.sb_lo, r.sb_hi.min(nsb))
         };
-        rd_begin_try(rd, src, sb_lo, sb_hi, prune, np)
+        rd_begin_try(rd, src, sb_lo, sb_hi, prune, np as c_int)
     }
 }
 pub(crate) unsafe fn f1_source_range_impl(
@@ -231,24 +222,22 @@ pub(crate) unsafe fn f1_source_range_impl(
     cube: *const c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sp = s as *const SiftF1SrcC;
-        let (s_view, s_cube, in_unit, indexoid, rd, src, prune, nprune) = (
-            (*sp).view,
-            (*sp).cube,
-            (*sp).in_unit,
-            (*sp).r#in.indexoid,
-            (*sp).rd,
-            (*sp).src,
-            (*sp).prune,
-            (*sp).nprune,
-        );
-        if range.view != s_view || cube != s_cube || in_unit {
+        let sp = &*s;
+        if range.view != sp.view || cube != sp.cube || sp.in_unit {
+            let indexoid = sp.r#in.indexoid;
             return Err(invariant_err(format!(
                 "a Format 1 source of relation {indexoid} begins a range of another view or sink, or before its last range ended"
             )));
         }
-        let nsb = rd_nsb_try(rd, src)?;
-        rd_begin_try(rd, src, range.sb_lo, range.sb_hi.min(nsb), prune, nprune)
+        let nsb = rd_nsb_try(sp.rd, sp.src)?;
+        rd_begin_try(
+            sp.rd,
+            sp.src,
+            range.sb_lo,
+            range.sb_hi.min(nsb),
+            sp.prune,
+            sp.nprune,
+        )
     }
 }
 pub(crate) unsafe fn sift_rs_f1_source_range(

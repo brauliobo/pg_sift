@@ -133,11 +133,11 @@ unsafe fn colb_scope_feed(b: &mut ColBuild, src: *const SiftColBatchC) -> Result
             for i in 0..n as usize {
                 pg::cbatch_add_scoped(
                     sb.batch.cast(),
-                    src.cast_mut().cast(),
+                    src.cast(),
                     *b.srow.add(i),
                     sb.scope_leaf,
                     *b.skey.add(i),
-                    scols.cast_mut().cast(),
+                    scols.cast(),
                 )?;
             }
             colb_flush_batch(sb)?;

@@ -18,7 +18,7 @@ const SF1P_ANY: c_int = 3;
 pub use crate::abi::ws::SiftStrViewC;
 use crate::consts::SF1V_SOME;
 pub use sift_pg_base::abi::sift_types::CAggAcc as AggAccC;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CubeAggFlatC {
@@ -148,10 +148,11 @@ pub unsafe fn sift_rs_f1_pred_passes(
         if hr.has_null && r == hr.ngroups.saturating_sub(1) {
             return pr.kind == SF1P_NULL;
         }
-        let key_r = *hr.key.add(r as usize);
+        let key_r = opt_slice(hr.key, hr.ngroups as usize)[r as usize];
         if !pr.str_arr.is_null() {
             let (d, code) = (&*hr.dict, key_r as usize);
-            let (off0, off1) = (*d.off.add(code), *d.off.add(code + 1));
+            let offs = opt_slice(d.off, code + 2);
+            let (off0, off1) = (offs[code], offs[code + 1]);
             let val_p = d.bytes.cast::<u8>().add(off0 as usize);
             let val_len = off1 - off0;
             if pr.kind == SF1P_ANY || pr.op == SF1O_EQ || pr.op == SF1O_NE {
@@ -167,8 +168,8 @@ pub unsafe fn sift_rs_f1_pred_passes(
                 return sift_rs_eng_leaf_passes_str_eq(
                     pr.kind,
                     pr.op,
-                    opt_slice(ptrs.as_ptr(), pr.n.max(0) as usize),
-                    opt_slice(lens.as_ptr(), pr.n.max(0) as usize),
+                    &ptrs,
+                    &lens,
                     pr.n,
                     opt_slice(val_p, val_len as usize),
                 );
@@ -201,8 +202,9 @@ pub unsafe fn sift_rs_f1_pred_cell(
             return (cb.cal_cell)(pr.cal, h, r);
         }
         let hr = &*h;
+        let ng = hr.ngroups as usize;
         let unit = if typid == DATEOID { 1 } else { USECS_PER_DAY };
-        let kr = *hr.key.add(r as usize);
+        let kr = opt_slice(hr.key, ng)[r as usize];
         let nxt = if hr.grain == SIFT_CAL_DAY {
             kr + 1
         } else {
@@ -210,30 +212,30 @@ pub unsafe fn sift_rs_f1_pred_cell(
             (cb.cal_next_cell)(hr.grain, kr + step)
         };
         let mut z = crate::engine::cube_abi::zero_unit_agg();
-        z.nvals = i64::from(*hr.count.add(r as usize));
+        z.nvals = i64::from(opt_slice(hr.count, ng)[r as usize]);
         z.has_minmax = true;
         z.min = kr * unit;
         z.max = nxt * unit - 1;
-        sift_rs_f1_pred_verdict(&*p, &z)
+        sift_rs_f1_pred_verdict(pr, &z)
     }
 }
 pub unsafe fn sift_rs_f1_rollup_kept(
     r: *const SiftSrcRollupC,
     pred: &[SiftF1PredC],
     pdim: &[c_int],
-    npred: c_int,
+    _npred: c_int,
     t: u32,
     cbs: *const PredHostCbs,
 ) -> bool {
     unsafe {
         let rr = &*r;
+        let nt = rr.ntuples as usize;
         let mut null_group = crate::engine::cube_abi::zero_hist();
         null_group.ngroups = 1;
         null_group.has_null = true;
-        let _n = npred.max(0) as usize;
         for (predicate, &dim) in pred.iter().zip(pdim) {
             let j = dim as usize;
-            let isnull = !rr.isnull[j].is_null() && *rr.isnull[j].add(t as usize) != 0;
+            let isnull = !rr.isnull[j].is_null() && opt_slice(rr.isnull[j], nt)[t as usize] != 0;
             let ok = if isnull {
                 sift_rs_f1_pred_passes(predicate, &null_group, 0, &*cbs)
             } else {
@@ -267,17 +269,21 @@ pub unsafe fn sift_rs_f1_hist_merge_dist(
 ) {
     unsafe {
         let (hr, mut n) = (&*h, 0u32);
-        for r in 0..hr.ngroups {
-            if *hr.count.add(r as usize) == 0
+        let ng = hr.ngroups as usize;
+        let counts = opt_slice(hr.count, ng);
+        let keys = opt_slice(hr.key, ng);
+        for (ru, (&cnt, &k)) in counts.iter().zip(keys).enumerate() {
+            let r = ru as u32;
+            if cnt == 0
                 || (hr.has_null && r == hr.ngroups - 1)
                 || keep_cb.is_some_and(|f| !f(keep_arg, h, r))
             {
                 continue;
             }
-            let k = *hr.key.add(r as usize);
             if text {
                 let d = &*hr.dict;
-                let (off0, off1) = (*d.off.add(k as usize), *d.off.add((k as usize) + 1));
+                let offs = opt_slice(d.off, k as usize + 2);
+                let (off0, off1) = (offs[k as usize], offs[k as usize + 1]);
                 put_str_cb(ctx, n, d.bytes.cast::<u8>().add(off0 as usize), off1 - off0);
             } else {
                 put_i64_cb(ctx, n, k);
@@ -303,13 +309,14 @@ pub unsafe fn sift_rs_eng_cube_group_acc(
 ) -> bool {
     unsafe {
         let (hr, ru) = (&*h, r as usize);
+        let ng = hr.ngroups as usize;
         let null_group = hr.has_null && r == hr.ngroups.saturating_sub(1);
-        let cnt = i64::from(*hr.count.add(ru));
-        for (j, g) in sift_pg_base::guard::opt_slice(aggs, naggs.max(0) as usize)
+        let cnt = i64::from(opt_slice(hr.count, ng)[ru]);
+        let naggs_u = naggs.max(0) as usize;
+        for (g, o) in opt_slice(aggs, naggs_u)
             .iter()
-            .enumerate()
+            .zip(opt_slice_mut(out, naggs_u))
         {
-            let o = out.add(j);
             *o = AggAccC::default();
             if !opt_slice(g.f, g.nf.max(0) as usize)
                 .iter()
@@ -319,47 +326,45 @@ pub unsafe fn sift_rs_eng_cube_group_acc(
             }
             let gkind = g.kind as u32;
             if gkind == SAGG_COUNT_STAR {
-                (*o).n = cnt;
+                o.n = cnt;
             } else if gkind == SAGG_COUNT_DISTINCT {
                 continue;
             } else if g.linear {
                 let m = g.slot as usize;
-                let nn = i64::from(*hr.nn[m].add(ru));
+                let nn = i64::from(opt_slice(hr.nn[m], ng)[ru]);
                 let (sum, lo, hi) = (
                     hr.sum[m].cast::<i128>().add(ru).read_unaligned(),
-                    *hr.min[m].add(ru),
-                    *hr.max[m].add(ru),
+                    opt_slice(hr.min[m], ng)[ru],
+                    opt_slice(hr.max[m], ng)[ru],
                 );
                 if !sift_f1_line_acc(g.lin, nn, sum, lo, hi, o) {
                     return false;
                 }
             } else if g.slot < 0 {
-                (*o).n = if null_group { 0 } else { cnt };
+                o.n = if null_group { 0 } else { cnt };
             } else {
                 let m = g.slot as usize;
-                let nn = i64::from(*hr.nn[m].add(ru));
+                let nn = i64::from(opt_slice(hr.nn[m], ng)[ru]);
                 if gkind == SAGG_COUNT {
-                    (*o).n = nn;
+                    o.n = nn;
                 } else if gkind == SAGG_MIN || gkind == SAGG_MAX {
-                    let (imin, imax) = (*hr.min[m].add(ru), *hr.max[m].add(ru));
-                    extreme_acc(
-                        g.is_float,
-                        gkind == SAGG_MIN,
-                        nn,
-                        imin,
-                        imax,
-                        0.0,
-                        0.0,
-                        &mut *o,
+                    let (imin, imax) = (
+                        opt_slice(hr.min[m], ng)[ru],
+                        opt_slice(hr.max[m], ng)[ru],
                     );
+                    extreme_acc(g.is_float, gkind == SAGG_MIN, nn, imin, imax, 0.0, 0.0, o);
                 } else {
                     let isum = if g.is_float {
                         0
                     } else {
                         hr.sum[m].cast::<i128>().add(ru).read_unaligned()
                     };
-                    let fsum = if g.is_float { *hr.sumf[m].add(ru) } else { 0.0 };
-                    sift_f1_sum_acc(g.is_float, nn, isum, fsum, &mut *o);
+                    let fsum = if g.is_float {
+                        opt_slice(hr.sumf[m], ng)[ru]
+                    } else {
+                        0.0
+                    };
+                    sift_f1_sum_acc(g.is_float, nn, isum, fsum, o);
                 }
             }
         }
@@ -420,14 +425,18 @@ pub unsafe fn sift_rs_eng_cube_cal_keep(
 ) -> bool {
     unsafe {
         let hr = &*h;
-        for r in 0..hr.ngroups {
+        let ng = hr.ngroups as usize;
+        let preds = opt_slice(pred, npred.max(0) as usize);
+        let counts = opt_slice(hr.count, ng);
+        let keeps = opt_slice_mut(cell_keep, ng);
+        for (ru, (&cnt, keep)) in counts.iter().zip(keeps).enumerate() {
+            let r = ru as u32;
             let is_null = hr.has_null && r == hr.ngroups.saturating_sub(1);
             let mut v = SF1V_ALL;
-            for i in 0..(npred.max(0) as usize) {
-                let p = pred.add(i);
-                if (*p).leaf == hist_leaf {
+            for p in preds {
+                if p.leaf == hist_leaf {
                     let pv = if is_null {
-                        if sift_rs_f1_pred_passes(&*p, h, r, &*cbs) {
+                        if sift_rs_f1_pred_passes(p, h, r, &*cbs) {
                             SF1V_ALL
                         } else {
                             SF1V_NONE
@@ -438,10 +447,10 @@ pub unsafe fn sift_rs_eng_cube_cal_keep(
                     v = v.min(pv);
                 }
             }
-            if v == SF1V_SOME && *hr.count.add(r as usize) > 0 {
+            if v == SF1V_SOME && cnt > 0 {
                 return false;
             }
-            *cell_keep.add(r as usize) = v == SF1V_ALL;
+            *keep = v == SF1V_ALL;
         }
         true
     }
@@ -462,16 +471,16 @@ pub unsafe fn sift_rs_eng_cube_fold_loop(
     unsafe {
         let hr = &*h;
         let naggs_u = naggs.max(0) as usize;
-        for r in 0..hr.ngroups {
-            if *hr.count.add(r as usize) > 0
-                && !sift_rs_eng_cube_group_acc(aggs, naggs, h, r, cbs, acc)
-            {
+        let counts = opt_slice(hr.count, hr.ngroups as usize);
+        for (ru, &cnt) in counts.iter().enumerate() {
+            if cnt > 0 && !sift_rs_eng_cube_group_acc(aggs, naggs, h, ru as u32, cbs, acc) {
                 return false;
             }
         }
         let mut n = 0u32;
-        for r in 0..hr.ngroups {
-            if *hr.count.add(r as usize) == 0 || kept_cb.is_some_and(|f| !f(ctx, r)) {
+        for (ru, &cnt) in counts.iter().enumerate() {
+            let r = ru as u32;
+            if cnt == 0 || kept_cb.is_some_and(|f| !f(ctx, r)) {
                 continue;
             }
             if let Some(put) = put_key_cb {
@@ -505,29 +514,31 @@ pub unsafe fn sift_rs_eng_rollup_put(
     unsafe {
         let rr = &*r;
         let nkeys_u = nkeys.max(0) as usize;
+        let nt = rr.ntuples as usize;
         let (ru, tu) = (row as usize, t as usize);
+        let kv = opt_slice_mut(kvalid, nkeys_u * vec_words);
         if row == 0 {
-            for i in 0..(nkeys_u * vec_words) {
-                *kvalid.add(i) = 0;
-            }
+            kv.fill(0);
         }
+        let kdims = opt_slice(kdim, nkeys_u);
+        let ktext = opt_slice(key_text, nkeys_u);
+        let kdata_sl = opt_slice(kdata, nkeys_u);
         for k in 0..nkeys_u {
-            let j = (*kdim.add(k)) as usize;
-            if !rr.isnull[j].is_null() && *rr.isnull[j].add(tu) != 0 {
+            let j = kdims[k] as usize;
+            if !rr.isnull[j].is_null() && opt_slice(rr.isnull[j], nt)[tu] != 0 {
                 continue;
             }
-            let v = *rr.key[j].add(tu);
-            *kvalid.add(k * vec_words + (ru >> 6)) |= 1u64 << (ru & 63);
-            if *key_text.add(k) {
+            let v = opt_slice(rr.key[j], nt)[tu];
+            kv[k * vec_words + (ru >> 6)] |= 1u64 << (ru & 63);
+            if ktext[k] {
                 let d = &*rr.dict[j];
                 let vu = v as usize;
-                let (off0, off1) = (*d.off.add(vu), *d.off.add(vu + 1));
+                let offs = opt_slice(d.off, vu + 2);
+                let (off0, off1) = (offs[vu], offs[vu + 1]);
                 let sv = SiftStrViewC::make(d.bytes.cast::<u8>().add(off0 as usize), off1 - off0);
-                let dst = (*kdata.add(k)).cast::<SiftStrViewC>();
-                *dst.add(ru) = sv;
+                core::ptr::write_unaligned(kdata_sl[k].cast::<SiftStrViewC>().add(ru), sv);
             } else {
-                let dst = (*kdata.add(k)).cast::<i64>();
-                *dst.add(ru) = v;
+                core::ptr::write_unaligned(kdata_sl[k].cast::<i64>().add(ru), v);
             }
         }
     }

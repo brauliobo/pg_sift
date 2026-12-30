@@ -69,7 +69,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_put_tuple(
 ) -> Result<(), SiftError> {
     unsafe {
         pack_sort_row(schema, row, &*(k), buf);
-        pg::run(|err| pg::raw::sort_put(pg_ts.cast(), k.cast_mut().cast(), (*buf).data.cast(), err))
+        pg::run(|err| pg::raw::sort_put(pg_ts.cast(), k.cast(), (*buf).data.cast(), err))
     }
 }
 pub(crate) unsafe fn sift_r3_sort_pg_pack_len(

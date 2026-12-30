@@ -247,7 +247,7 @@ unsafe fn sc_key_pairs(
                 pg::raw::report(
                     21,
                     i64::from(ERRCODE_UNDEFINED_OBJECT),
-                    msg.as_ptr().cast_mut().cast(),
+                    msg.as_ptr().cast(),
                     core::ptr::null_mut(),
                     core::ptr::null_mut(),
                     err,

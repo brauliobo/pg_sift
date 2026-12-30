@@ -46,14 +46,15 @@ fn seg_try(
 }
 fn corrupt_cube(seg: *mut SiftColSegmentC, u: u32) -> SiftError {
     let (name, seg_gen) = unsafe {
-        let nm = sift_cpg_rel_name((*seg).index);
+        let sr = &*seg;
+        let nm = sift_cpg_rel_name(sr.index);
         let s = if nm.is_null() {
             "?"
         } else {
             core::ffi::CStr::from_ptr(nm).to_str().unwrap_or("?")
         };
         let _ = seg_direct_status(seg, SiftStatus::ErrCorruptIndex);
-        (s, (*seg).entry.seg_gen)
+        (s, sr.entry.seg_gen)
     };
     SiftError::corrupt_index(format!(
         "sift index \"{name}\" segment {seg_gen}: the cube of unit {u} does not decode"
@@ -90,7 +91,8 @@ unsafe fn x_cube(
     u: u32,
 ) -> Result<Option<(c_int, *const u8, u32)>, SiftError> {
     unsafe {
-        if u16::from((*seg).entry.format) < SIFT_COL_FORMAT_EXCEPT as u16 {
+        let sr = &*seg;
+        if u16::from(sr.entry.format) < SIFT_COL_FORMAT_EXCEPT as u16 {
             return Ok(None);
         }
         let (mut n, mut b) = (0u32, ptr::null());
@@ -100,11 +102,11 @@ unsafe fn x_cube(
         if b.is_null() {
             return Ok(None);
         }
-        let slice = crate::guard::opt_slice(b, n as usize);
+        let slice = opt_slice(b, n as usize);
         let Some((v, used)) = decode_varint_upto(slice, 35) else {
             return Err(corrupt_cube(seg, u));
         };
-        if v >= (*(*seg).schema).ncols as u64 {
+        if v >= (*sr.schema).ncols as u64 {
             return Err(corrupt_cube(seg, u));
         }
         Ok(Some((v as i32, b.add(used), n - used as u32)))
@@ -125,21 +127,16 @@ unsafe fn x_rollup(
         if e.is_null() {
             return Ok(false);
         }
+        let schema = (*seg).schema;
         let mut len = 0u32;
-        let blob = sift_cpagg_elem_cube(
-            (*seg).schema,
-            opt_slice(e, elen as usize),
-            elen,
-            list,
-            &mut len,
-        );
+        let blob = sift_cpagg_elem_cube(schema, opt_slice(e, elen as usize), elen, list, &mut len);
         if len == u32::MAX {
             return Err(corrupt_cube(seg, u));
         }
         if blob.is_null() {
             return Ok(false);
         }
-        if !sift_cpagg_rollup_decode((*seg).schema, blob, len, mcxt, x) {
+        if !sift_cpagg_rollup_decode(schema, blob, len, mcxt, x) {
             return Err(corrupt_cube(seg, u));
         }
         Ok(true)
@@ -155,7 +152,9 @@ unsafe fn hist_except(
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut x: SiftCHistDimC = FromZeros::new_zeroed();
-        let is_root = dim >= SIFT_PAGG_CAL || (*(*(*seg).schema).cols.add(dim as usize)).parent < 0;
+        let schema = &*(*seg).schema;
+        let cols = opt_slice(schema.cols, schema.ncols as usize);
+        let is_root = dim >= SIFT_PAGG_CAL || cols[dim as usize].parent < 0;
         if is_root {
             let Some((_xl, blob, len)) = x_cube(seg, u)? else {
                 return Ok(false);
@@ -167,12 +166,12 @@ unsafe fn hist_except(
             return Ok(found > 0 && sift_rs_col_hist_subtract(h, &raw const x));
         }
         let mut r: SiftCRollupC = FromZeros::new_zeroed();
-        let parent = c_int::from((*(*(*seg).schema).cols.add(dim as usize)).parent);
+        let parent = c_int::from(cols[dim as usize].parent);
         if !x_rollup(seg, u, parent, mcxt, &raw mut r)? {
             return Ok(false);
         }
         Ok(
-            sift_cpagg_rollup_dim((*seg).schema, &raw const r, dim, mcxt, &raw mut x)
+            sift_cpagg_rollup_dim(schema, &raw const r, dim, mcxt, &raw mut x)
                 && sift_rs_col_hist_subtract(h, &raw const x),
         )
     }
@@ -187,10 +186,11 @@ unsafe fn seg_hist(
     out: *mut SiftCHistDimC,
 ) -> Result<bool, SiftError> {
     unsafe {
+        let schema = &*(*seg).schema;
         let list = if dim >= SIFT_PAGG_CAL {
             -1
         } else {
-            c_int::from((*(*(*seg).schema).cols.add(dim as usize)).parent)
+            c_int::from(opt_slice(schema.cols, schema.ncols as usize)[dim as usize].parent)
         };
         let (mut len, mut blob) = (0u32, ptr::null());
         if !net {
@@ -219,16 +219,10 @@ unsafe fn seg_hist(
             return Ok(decode_dim_or_corrupt(seg, u, blob, len, mcxt, dim, need, out)? > 0);
         }
         let mut r: SiftCRollupC = FromZeros::new_zeroed();
-        if !sift_cpagg_rollup_decode((*seg).schema, blob, len, mcxt, &raw mut r) {
+        if !sift_cpagg_rollup_decode(schema, blob, len, mcxt, &raw mut r) {
             return Err(corrupt_cube(seg, u));
         }
-        Ok(sift_cpagg_rollup_dim(
-            (*seg).schema,
-            &raw const r,
-            dim,
-            mcxt,
-            out,
-        ))
+        Ok(sift_cpagg_rollup_dim(schema, &raw const r, dim, mcxt, out))
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -267,7 +261,10 @@ unsafe fn super_hist(
     out: *mut SiftCHistDimC,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if dim >= SIFT_PAGG_CAL || { (*(*(*seg).schema).cols.add(dim as usize)).parent } >= 0 {
+        let schema = &*(*seg).schema;
+        if dim >= SIFT_PAGG_CAL
+            || opt_slice(schema.cols, schema.ncols as usize)[dim as usize].parent >= 0
+        {
             return Ok(false);
         }
         for extra in [false, true] {
@@ -476,11 +473,13 @@ unsafe fn attach_seg_dict_view(
     zero_if_non_str: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let is_str = (*(*(*seg).schema).cols.add(dim as usize)).store == SIFT_COLS_STR;
+        let sr = &*seg;
+        let schema = &*sr.schema;
+        let is_str = opt_slice(schema.cols, schema.ncols as usize)[dim as usize].store == SIFT_COLS_STR;
         if is_str {
             let mut cdict = ptr::null_mut();
             seg_try(seg, |eb| sift_rs_cseg_dict(seg, dim, &mut cdict, eb))?;
-            let id = ((*seg).entry.seg_gen << 8) | (dim as u64);
+            let id = (sr.entry.seg_gen << 8) | (dim as u64);
             sift_cdict_view(cdict, id, dict);
         } else if zero_if_non_str {
             sift_pg_base::zero::zero_slice(dict, 1);
@@ -498,6 +497,7 @@ pub unsafe fn sift_rs_col_unit_rollup(
     out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
+        let ur = &*unit;
         let (mut seg_raw, mut u) = (ptr::null_mut(), 0u32);
         if sift_col_unit_super(unit, &mut seg_raw, &mut u) || !unit_preagg_ok(unit)? {
             *out = false;
@@ -522,11 +522,7 @@ pub unsafe fn sift_rs_col_unit_rollup(
             *out = false;
             return Ok(());
         }
-        let eff_need = if (*unit).except >= 0 {
-            ptr::null()
-        } else {
-            need
-        };
+        let eff_need = if ur.except >= 0 { ptr::null() } else { need };
         if !sift_cpagg_rollup_decode_need(
             (*seg).schema,
             opt_slice(blob, len as usize),
@@ -534,18 +530,18 @@ pub unsafe fn sift_rs_col_unit_rollup(
             mcxt,
             eff_need,
             r,
-        ) || (*r).list != list
+        ) || r.list != list
         {
             return Err(corrupt_cube(seg, u));
         }
-        let (ntuples, mut rows) = ((*r).ntuples as usize, 0u64);
-        for t in 0..ntuples {
-            rows += u64::from(*(*r).count.add(t));
-        }
-        if list < 0 && rows != u64::from((*unit).nrows - net_dead) {
+        let rows: u64 = opt_slice(r.count, r.ntuples as usize)
+            .iter()
+            .map(|&c| u64::from(c))
+            .sum();
+        if list < 0 && rows != u64::from(ur.nrows - net_dead) {
             return Err(corrupt_cube(seg, u));
         }
-        if (*unit).except >= 0 {
+        if ur.except >= 0 {
             let mut x: SiftCRollupC = FromZeros::new_zeroed();
             if !(x_rollup(seg, u, list, mcxt, &raw mut x)?
                 && sift_rs_col_rollup_subtract(r, &raw const x))
@@ -554,10 +550,8 @@ pub unsafe fn sift_rs_col_unit_rollup(
                 return Ok(());
             }
         }
-        let ndims = (*r).ndims as usize;
-        for j in 0..ndims {
-            let dleaf = c_int::from((*r).dim[j]);
-            attach_seg_dict_view(seg, dleaf, dict.add(j), true)?;
+        for j in 0..(r.ndims as usize) {
+            attach_seg_dict_view(seg, c_int::from(r.dim[j]), dict.add(j), true)?;
         }
         *out = true;
         Ok(())

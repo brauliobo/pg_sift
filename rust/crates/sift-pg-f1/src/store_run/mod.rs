@@ -146,7 +146,7 @@ pub unsafe fn sift_f1_att_heap_column(lay: *const SiftSrcLayoutC, att: c_int) ->
         expr_var_attno(e.cast())
     }
 }
-pub extern "C" fn sift_f1_reader_of(is_table: bool) -> *const c_void {
+pub extern "C" fn sift_f1_reader_of(is_table: bool) -> *const sift_abi::handles::SiftF1ReaderOps {
     if is_table {
         f1_tbl_reader_ptr()
     } else {
@@ -297,6 +297,7 @@ pub(crate) unsafe fn sift_rs_f1_schema(
             let lay = &*lay_ptr;
             let natts = lay.natts as usize;
             let atts = pg_alloc_typed::<SiftStoreAttC>(natts.max(1), true)?;
+            let atts_sl = sift_pg_base::guard::opt_slice_mut(atts, natts);
             let mut has_jsonb = false;
             for a in 1..=lay.natts {
                 let l = sift_f1_att_leaf(lay, a);
@@ -346,7 +347,7 @@ pub(crate) unsafe fn sift_rs_f1_schema(
                     }
                 }
                 has_jsonb |= sa.is_jsonb;
-                *atts.add((a - 1) as usize) = sa;
+                atts_sl[(a - 1) as usize] = sa;
             }
             let nleaves = lay.nleaves as usize;
             let sc = pg_alloc(ptr::null_mut(), size_of::<SiftColSchema>(), 8, true)?
@@ -367,6 +368,13 @@ pub(crate) unsafe fn sift_rs_f1_schema(
             sift_pg_base::zero::fill_bytes(first, 0xFF, natts + 1);
             (*sc).ncols = lay.nleaves;
             (*sc).cols = cols;
+            let (first_sl, span_sl, family_sl, cols_sl, kinds_sl) = (
+                sift_pg_base::guard::opt_slice_mut(first, natts + 1),
+                sift_pg_base::guard::opt_slice_mut(span, natts + 1),
+                sift_pg_base::guard::opt_slice_mut(family, natts + 1),
+                sift_pg_base::guard::opt_slice_mut(cols, nleaves),
+                sift_pg_base::guard::opt_slice_mut(kinds, nleaves),
+            );
             for (i, l) in opt_slice(lay.leaf, nleaves).iter().enumerate() {
                 let store = if l.wide {
                     SIFT_COLS_STR
@@ -419,18 +427,16 @@ pub(crate) unsafe fn sift_rs_f1_schema(
                     let nm = get_attname_try(relid, l.attno as i16)?;
                     cd.name = nm;
                     let ai = l.attno as usize;
-                    let f = *first.add(ai);
+                    let f = first_sl[ai];
                     let fi = if f < 0 { i as i32 } else { f };
-                    *first.add(ai) = fi;
-                    *span.add(ai) = (i as i32) - fi + 1;
+                    first_sl[ai] = fi;
+                    span_sl[ai] = (i as i32) - fi + 1;
                 }
-                *cols.add(i) = cd;
-                *kinds.add(i) = ck as i32;
+                cols_sl[i] = cd;
+                kinds_sl[i] = ck as i32;
             }
             for a in 1..=natts {
-                let typid = (*atts.add(a - 1)).typid;
-                let fam = att_opfamily_try(typid)?;
-                *family.add(a) = fam;
+                family_sl[a] = att_opfamily_try(atts_sl[a - 1].typid)?;
             }
             *out = SiftStoreSchemaC {
                 natts: lay.natts,

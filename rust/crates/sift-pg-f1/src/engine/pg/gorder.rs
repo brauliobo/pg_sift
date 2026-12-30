@@ -492,7 +492,7 @@ unsafe fn gw_fill_unit(
                     false,
                     0.0,
                     true,
-                    lead_str.cast_mut().cast(),
+                    lead_str.cast(),
                     lead_slen,
                     false,
                     0,
@@ -576,7 +576,7 @@ unsafe fn gw_lead_datum(
                     0
                 } else if p.collid != 0 {
                     let rt =
-                        pg::f4_datum(0, false, 0.0, true, str_p.cast_mut().cast(), slen, false, 0)?;
+                        pg::f4_datum(0, false, 0.0, true, str_p.cast(), slen, false, 0)?;
                     rt as usize
                 } else {
                     key_datum(p.typid, key)

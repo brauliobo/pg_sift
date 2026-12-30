@@ -51,7 +51,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_zone_bind_quals(
     q: *mut c_void,
     econtext: *mut sift_abi::PgExprContext,
 ) {
-    unsafe { zone_bind_quals(q, econtext) };
+    unsafe { zone_bind_quals(q.cast(), econtext) };
 }
 pub(crate) unsafe fn sift_rs_f1_zone_compile_quals(
     heap: *mut HostRel,
@@ -63,7 +63,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_compile_quals(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            *out = zone_compile_quals_try(heap, indexqual.cast(), cx)?;
+            *out = zone_compile_quals_try(heap, indexqual.cast(), cx)?.cast();
             Ok(())
         })
     }
@@ -120,15 +120,18 @@ unsafe fn str_key(
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         out.leaf = lr.id;
         out.strs = strs;
-        for i in 0..(n.max(0) as usize) {
-            if !nulls.is_null() && *nulls.add(i) {
+        let nn = n.max(0) as usize;
+        let strs_sl = sift_pg_base::guard::opt_slice_mut(strs, nn);
+        let vals_sl = sift_pg_base::guard::opt_slice(vals, nn);
+        let nulls_sl = sift_pg_base::guard::opt_slice(nulls, nn);
+        for (i, &val) in vals_sl.iter().enumerate() {
+            if nulls_sl.get(i).copied().unwrap_or(false) {
                 continue;
             }
-            let (sptr, slen) = text_datum_slice_try(*vals.add(i))?;
+            let (sptr, slen) = text_datum_slice_try(val)?;
             let idx = out.nvals as usize;
-            let slot = &mut *strs.add(idx);
-            slot.v = sptr as usize;
-            slot.len = slen;
+            strs_sl[idx].v = sptr as usize;
+            strs_sl[idx].len = slen;
             out.nvals += 1;
         }
         Ok(out.nvals > 0)
@@ -265,11 +268,14 @@ pub(crate) unsafe fn f1_star_prunes_impl(
                 8,
                 true,
             )? as *mut SiftSrcPruneC;
-            for j in 0..nr {
-                let r = &*push[i].ranges.add(j);
-                (*kids.add(j)).leaf = lr.id;
-                (*kids.add(j)).lo = r.lo;
-                (*kids.add(j)).hi = r.hi;
+            let kids_sl = sift_pg_base::guard::opt_slice_mut(kids, nr);
+            for (kid, r) in kids_sl
+                .iter_mut()
+                .zip(sift_pg_base::guard::opt_slice(push[i].ranges, nr))
+            {
+                kid.leaf = lr.id;
+                kid.lo = r.lo;
+                kid.hi = r.hi;
             }
             *scan.prunes.add(scan.nprunes as usize) = SiftSrcPruneC {
                 leaf: 0,
@@ -298,7 +304,7 @@ pub unsafe fn sift_rs_f1_star_prunes(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_zone_scan_table(
     spec: *const sift_abi::handles::SiftAggSpec,
-    g: *mut c_void,
+    g: *mut sift_abi::handles::SiftAggGroup,
     rel: *mut HostRel,
     quals: *const sift_abi::PgList,
     snap: *mut sift_abi::HostSnap,
@@ -315,9 +321,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_table(
                 "Format 1 has no device parts to leave out of the scan of table {relid}"
             )));
         }
-        let mut clauses = ptr::null_mut();
-        let mut estate = ptr::null_mut();
-        zone_table_quals(quals.cast(), &mut clauses, &mut estate);
+        let (clauses, estate) = zone_table_quals(quals.cast());
         zone_fold_run_try(
             spec,
             g,
@@ -338,9 +342,9 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_table(
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_zone_scan_run(
     spec: *const sift_abi::handles::SiftAggSpec,
-    g: *mut c_void,
+    g: *mut sift_abi::handles::SiftAggGroup,
     index: *mut HostRel,
-    keys: *const c_void,
+    keys: *const sift_abi::handles::ScanKeyData,
     nkeys: c_int,
     snap: *mut sift_abi::HostSnap,
     nskip: c_int,
@@ -378,11 +382,11 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_run(
     }
 }
 pub(crate) unsafe fn sift_rs_f1_zone_scan_arms(
-    cohort: *mut c_void,
-    arms: *const c_void,
+    cohort: *mut sift_abi::handles::SiftAggFuseCohort,
+    arms: *const sift_abi::handles::SiftAggScanArm,
     heap: *mut HostRel,
     index: *mut HostRel,
-    keys: *const c_void,
+    keys: *const sift_abi::handles::ScanKeyData,
     nkeys: c_int,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<(), SiftError> {

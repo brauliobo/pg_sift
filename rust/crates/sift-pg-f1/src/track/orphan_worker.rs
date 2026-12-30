@@ -115,7 +115,7 @@ pub(crate) fn sift_r3_drop_worker_leave() -> Result<(), SiftError> {
 pub(crate) unsafe fn sift_r3_drop_convert_impl() -> Result<c_int, SiftError> {
     unsafe {
         pg::run(|eb| {
-            pg::raw::require_writable(c"sift.col_track_convert()".as_ptr().cast_mut().cast(), eb)
+            pg::raw::require_writable(c"sift.col_track_convert()".as_ptr().cast(), eb)
         })?;
         if pg::run(|eb| pg::raw::superuser(eb))? == 0 {
             ereport_b2(

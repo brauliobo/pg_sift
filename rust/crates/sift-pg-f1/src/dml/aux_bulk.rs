@@ -96,8 +96,11 @@ unsafe extern "C" fn tv_step_seg_cb(arg: *mut c_void) {
         tbl_pg_void(rel, || {
             crate::table::f2::pg::lock_page(rel, SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK)?;
             let res = (|| -> Result<i64, SiftError> {
-                let seg_p: *mut c_void = (&raw mut tv.cur_seg).cast();
-                let s = crate::dml::stor_direct::cseg_open(rel.cast(), seg_p, ptr::null_mut())?;
+                let s = crate::dml::stor_direct::cseg_open(
+                    rel.cast(),
+                    (&raw const tv.cur_seg).cast(),
+                    ptr::null_mut(),
+                )?;
                 let v = crate::dml::stor_direct::cseg_verify(s)? as i64;
                 crate::dml::stor_direct::cseg_close(s)?;
                 Ok(v)
@@ -742,7 +745,7 @@ pub(crate) fn path_stats_rs(
             let tmp = mcxt_create_small(ptr::null_mut(), c"sift_table path stats")?;
             let step: Result<(), SiftError> = (|| {
                 let e = unsafe { dir_segs.add(i) };
-                let s = crate::dml::stor_direct::cseg_open(rel.cast(), e.cast_mut().cast(), tmp)?;
+                let s = crate::dml::stor_direct::cseg_open(rel.cast(), e.cast(), tmp)?;
                 let sres: Result<(), SiftError> = (|| {
                     let s_sc: *const c_void = unsafe { rd_at(s, col_off::SEG_SCHEMA) };
                     let s_nc =

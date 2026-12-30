@@ -78,7 +78,7 @@ pub unsafe extern "C" fn sift_rs_b2_cb_void(
                             pg::raw::report(
                                 21,
                                 pg_sqlstate(b"54000"),
-                                msg.as_ptr().cast_mut().cast(),
+                                msg.as_ptr().cast(),
                                 core::ptr::null_mut(),
                                 c"Merge the segments first (sift.col_merge) so that the segment is written in fewer extents."
                                     .as_ptr()

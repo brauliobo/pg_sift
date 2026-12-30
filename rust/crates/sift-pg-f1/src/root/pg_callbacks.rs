@@ -269,8 +269,8 @@ pub(crate) fn xid_is_current(xid: u32) -> bool {
     };
     r.b0
 }
-pub unsafe fn list_len(lst: *mut PgList) -> i32 {
-    let mut r = pg_leaf!(RootFormat; i32s_0: 11, p0: lst);
+pub unsafe fn list_len(lst: *const PgList) -> i32 {
+    let mut r = pg_leaf!(RootFormat; i32s_0: 11, p0: lst.cast_mut());
     unsafe {
         let _ = r.try_call();
     };

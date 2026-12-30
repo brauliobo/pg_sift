@@ -441,7 +441,7 @@ fn finish_stream_writer(ld: &mut LoadState) -> Result<(), SiftError> {
         if !sw.w.is_null() {
             let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(sw.cxt) };
             let mut seg = CSiftSegEntry::default();
-            let r1 = crate::dml::stor_direct::colw_finish(sw.w, (&raw mut seg).cast());
+            let r1 = crate::dml::stor_direct::colw_finish(sw.w.cast(), (&raw mut seg).cast());
             let r2 = if r1.is_ok() {
                 crate::table::f2::pg::write_finish(sw.wt.cast())
             } else {

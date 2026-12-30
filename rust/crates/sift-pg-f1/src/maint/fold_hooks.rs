@@ -159,7 +159,7 @@ pub(crate) unsafe fn sift_r3_marks_end(marks: *mut c_void) -> Result<(), SiftErr
         let Some(m) = sift_pg_base::guard::take_raw_box(marks.cast::<FoldMarks>()) else {
             return Ok(());
         };
-        pg::run(|eb| pg::raw::tomb_each_end((&raw const m.each).cast_mut().cast(), eb))
+        pg::run(|eb| pg::raw::tomb_each_end((&raw const m.each).cast(), eb))
     }
 }
 pub(crate) unsafe fn sift_r3_fold_begin(

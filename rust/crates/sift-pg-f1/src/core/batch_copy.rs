@@ -93,10 +93,10 @@ pub unsafe extern "C" fn sift_rs_cbatch_add_ver(
                     0
                 };
                 batch_group_end_inner(br, id, count);
+                let elem_ptrs = opt_slice(rr.elem, ncols);
                 for (c, cdef) in cols.iter().enumerate().skip(id + 1) {
                     if i32::from(cdef.parent) == (id as i32) {
-                        let elems = *rr.elem.add(c);
-                        for elem in opt_slice(elems, count as usize) {
+                        for elem in opt_slice(elem_ptrs[c], count as usize) {
                             put_value_inner(br, c, elem)?;
                         }
                     }
@@ -123,29 +123,31 @@ pub unsafe extern "C" fn sift_cbatch_value(
         }
         sift_pg_base::zero::zero_slice(v, 1);
         let br = &*b;
-        let vals = &*br.col.add(col as usize);
-        let (key, vr) = (*vals.key.add(slot as usize), &mut *v);
+        let ci = col as usize;
+        let si = slot as usize;
+        let vals = &opt_slice(br.col, ci + 1)[ci];
+        let (key, vr) = (opt_slice(vals.key, si + 1)[si], &mut *v);
         vr.isnull = bit_test(vals.nulls, slot);
         vr.overflow = bit_test(vals.ovf, slot);
         vr.tag = if !vals.otag.is_null() {
-            *vals.otag.add(slot as usize)
+            opt_slice(vals.otag, si + 1)[si]
         } else {
             SIFT_COLTAG_UNKNOWN
         };
         if vr.isnull {
             return;
         }
-        let store = (*(*br.schema).cols.add(col as usize)).store;
+        let store = opt_slice((*br.schema).cols, ci + 1)[ci].store;
         match store {
             SIFT_COLS_INT => vr.v = key as usize,
             SIFT_COLS_STR => {
-                let d = &**br.dict.add(col as usize);
-                let off = (*d.off.add(key as usize)) as usize;
+                let d = &*opt_slice(br.dict, ci + 1)[ci];
+                let off = opt_slice(d.off, key as usize + 1)[key as usize] as usize;
                 vr.v = d.bytes.add(off) as usize;
                 vr.len = cdict_len(d, key as u32);
             }
             SIFT_COLS_VAR => {
-                let off = (*vals.voff.add(slot as usize)) as usize;
+                let off = opt_slice(vals.voff, si + 1)[si] as usize;
                 vr.v = vals.vb.add(off) as usize;
                 vr.len = key as u32;
             }
@@ -174,7 +176,7 @@ pub unsafe extern "C" fn sift_cbatch_row(b: *const SiftColBatchC, r: u32, row: *
             .cast::<*mut SiftColValueC>();
         }
         rr.ncols = sr.ncols;
-        rr.tid = key_to_tid(*br.keys.add(r as usize));
+        rr.tid = key_to_tid(opt_slice(br.keys, r as usize + 1)[r as usize]);
         let (cols, columns) = (
             crate::guard::opt_slice(sr.cols, ncols),
             opt_slice(br.col, ncols),
@@ -257,7 +259,7 @@ pub unsafe extern "C" fn sift_cbatch_row_free(row: *mut SiftColRowC) {
             return;
         }
         let ncols = rr.ncols.max(0) as usize;
-        let blk_v = *rr.elem.add(ncols);
+        let blk_v = opt_slice(rr.elem, ncols + 1)[ncols];
         if !blk_v.is_null() {
             host_free(blk_v.byte_sub(size_of::<ElemBlockHeader>()));
         }
@@ -273,19 +275,20 @@ fn copy_slot_inner(
     slot: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let store = (*(*dst.schema).cols.add(id)).store;
+        let store = opt_slice((*dst.schema).cols, id + 1)[id].store;
         if matches!(store, SIFT_COLS_INT | SIFT_COLS_F4 | SIFT_COLS_F8) {
-            let sv = &*src.col.add(id);
+            let si = slot as usize;
+            let sv = &opt_slice(src.col, id + 1)[id];
             let ovf = bit_test(sv.ovf, slot);
             let isnull = ovf || bit_test(sv.nulls, slot);
             let tag = if !sv.otag.is_null() {
-                *sv.otag.add(slot as usize)
+                opt_slice(sv.otag, si + 1)[si]
             } else {
                 SIFT_COLTAG_UNKNOWN
             };
-            let key = *sv.key.add(slot as usize);
+            let key = opt_slice(sv.key, si + 1)[si];
             let mcxt = dst.mcxt;
-            let dv = &mut *dst.col.add(id);
+            let dv = &mut opt_slice_mut(dst.col, id + 1)[id];
             vals_put_inner(mcxt, dv, key, isnull, ovf, tag);
             Ok(())
         } else {
@@ -314,28 +317,29 @@ fn copy_str_rows(
         let n = rows.len() as u32;
         let mut maps: HashMap<usize, Vec<i64>> = HashMap::new();
         let mcxt = dst.mcxt;
-        vals_reserve_inner(mcxt, &mut *dst.col.add(id), n);
-        let ddict = *dst.dict.add(id);
+        vals_reserve_inner(mcxt, &mut opt_slice_mut(dst.col, id + 1)[id], n);
+        let ddict = opt_slice(dst.dict, id + 1)[id];
         let dict_bytes_lim = SIFT_COL_DICT_MAX_BYTES as u64;
         for rr in rows {
             let src = &*rr.b;
-            let sv = &*src.col.add(id);
+            let sv = &opt_slice(src.col, id + 1)[id];
             let r = rr.row;
+            let ri = r as usize;
             let mut ovf = bit_test(sv.ovf, r);
             let mut isnull = ovf || bit_test(sv.nulls, r);
             let mut tag = if !sv.otag.is_null() {
-                *sv.otag.add(r as usize)
+                opt_slice(sv.otag, ri + 1)[ri]
             } else {
                 SIFT_COLTAG_UNKNOWN
             };
             let mut key = 0i64;
             if !isnull {
-                let sdict = *src.dict.add(id);
+                let sdict = opt_slice(src.dict, id + 1)[id];
                 let sn = (*sdict).n as usize;
                 let to = maps
                     .entry(sdict as usize)
                     .or_insert_with(|| vec![-1i64; sn.max(1)]);
-                let skey = (*sv.key.add(r as usize)) as usize;
+                let skey = opt_slice(sv.key, ri + 1)[ri] as usize;
                 key = to[skey];
                 if key < 0 {
                     let mut len = 0u32;
@@ -346,7 +350,7 @@ fn copy_str_rows(
                         to[skey] = key;
                     }
                 } else {
-                    let (dlong, dnbytes) = ((*dst.col.add(id)).str_long, (*ddict).nbytes as u64);
+                    let (dlong, dnbytes) = (opt_slice(dst.col, id + 1)[id].str_long, (*ddict).nbytes as u64);
                     if dlong || dnbytes > dict_bytes_lim {
                         let clen = cdict_len(&*ddict, key as u32);
                         if !leaf_fits_inner(dst, id, ptr::null(), clen) {
@@ -364,11 +368,12 @@ fn copy_str_rows(
                     str_record_inner(dst, id, clen);
                 }
             }
+            let dv = &mut opt_slice_mut(dst.col, id + 1)[id];
             if isnull || ovf || tag != SIFT_COLTAG_UNKNOWN {
-                vals_put_inner(mcxt, &mut *dst.col.add(id), key, isnull, ovf, tag);
+                vals_put_inner(mcxt, dv, key, isnull, ovf, tag);
             } else {
-                let dv = &mut *dst.col.add(id);
-                *dv.key.add(dv.n as usize) = key;
+                let dn = dv.n as usize;
+                opt_slice_mut(dv.key, dv.cap as usize)[dn] = key;
                 dv.n += 1;
             }
         }
@@ -389,8 +394,10 @@ fn batch_copy_rows_inner(
         let n = rows.len() as u32;
         let (base, mcxt) = (dst.nrows, dst.mcxt);
         batch_reserve_rows_inner(dst, n);
+        let dst_keys = opt_slice_mut(dst.keys, (base + n) as usize);
         for (i, rr) in rows.clone().enumerate() {
-            *dst.keys.add((base as usize) + i) = *(*rr.b).keys.add(rr.row as usize);
+            let src = &*rr.b;
+            dst_keys[(base as usize) + i] = opt_slice(src.keys, src.nrows as usize)[rr.row as usize];
         }
         batch_check_keys_inner(dst, n, dst.keyed)?;
         let mut keep = kept.unwrap_or_default().iter();
@@ -401,7 +408,7 @@ fn batch_copy_rows_inner(
             }
             let scoped = id as i32 == scope_leaf;
             if scoped || (!is_kept && cdef.kind != SIFT_COLK_GROUP && cdef.store != SIFT_COLS_VAR) {
-                let dv = &mut *dst.col.add(id);
+                let dv = &mut opt_slice_mut(dst.col, ncols)[id];
                 vals_reserve_inner(mcxt, dv, n);
                 let keys = opt_slice_mut(
                     dv.key.add(dv.n as usize).cast::<MaybeUninit<i64>>(),
@@ -416,12 +423,15 @@ fn batch_copy_rows_inner(
                 && cdef.kind != SIFT_COLK_GROUP
                 && matches!(cdef.store, SIFT_COLS_INT | SIFT_COLS_F4 | SIFT_COLS_F8)
             {
-                let dv = &mut *dst.col.add(id);
+                let dv = &mut opt_slice_mut(dst.col, ncols)[id];
                 vals_reserve_inner(mcxt, dv, n);
+                let dkeys = opt_slice_mut(dv.key, dv.cap as usize);
                 for (i, rr) in rows.clone().enumerate() {
-                    let sv = &*(*rr.b).col.add(id);
+                    let src = &*rr.b;
+                    let sv = &opt_slice(src.col, ncols)[id];
                     let (r, di) = (rr.row, dv.n + (i as u32));
-                    *dv.key.add(di as usize) = *sv.key.add(r as usize);
+                    let ri = r as usize;
+                    dkeys[di as usize] = opt_slice(sv.key, ri + 1)[ri];
                     if sv.nulls.is_null() && sv.ovf.is_null() && sv.otag.is_null() {
                         continue;
                     }
@@ -433,12 +443,12 @@ fn batch_copy_rows_inner(
                         bitmap_set_inner(mcxt, &mut dv.ovf, dv.cap, di);
                     }
                     if !sv.otag.is_null() {
-                        let t = *sv.otag.add(r as usize);
+                        let t = opt_slice(sv.otag, ri + 1)[ri];
                         if t != SIFT_COLTAG_UNKNOWN {
                             if dv.otag.is_null() {
                                 dv.otag = host_alloc(mcxt, dv.cap as usize, 1, true).cast::<u8>();
                             }
-                            *dv.otag.add(di as usize) = t;
+                            opt_slice_mut(dv.otag, dv.cap as usize)[di as usize] = t;
                         }
                     }
                 }
@@ -471,13 +481,12 @@ fn batch_copy_rows_inner(
                     if cdef.kind != SIFT_COLK_GROUP {
                         continue;
                     }
-                    let seoff = (*src.col.add(id)).eoff;
-                    let first = *seoff.add(r as usize);
+                    let seoff = opt_slice(opt_slice(src.col, ncols)[id].eoff, r as usize + 2);
+                    let first = seoff[r as usize];
                     let count = if !is_kept {
                         0
                     } else {
-                        let next_off = *seoff.add(r as usize + 1);
-                        next_off - first
+                        seoff[r as usize + 1] - first
                     };
                     batch_group_end_inner(dst, id, count);
                     for (c, ch) in cols.iter().enumerate().skip(id + 1) {
@@ -492,14 +501,15 @@ fn batch_copy_rows_inner(
         }
         for (i, rr) in rows.clone().enumerate() {
             let src = &*rr.b;
+            let ri = rr.row as usize;
             let xmin = if src.hasver {
-                *src.xmin.add(rr.row as usize)
+                opt_slice(src.xmin, src.nrows as usize)[ri]
             } else {
                 0
             };
             if dst.hasver || xmin != 0 {
                 let cmin = if src.hasver {
-                    *src.cmin.add(rr.row as usize)
+                    opt_slice(src.cmin, src.nrows as usize)[ri]
                 } else {
                     0
                 };
@@ -556,6 +566,7 @@ fn batch_copy_run(
             vals_reserve_inner(mcxt, dv, len);
             let values = crate::guard::opt_slice(sv.key.add(r as usize), len as usize);
             sift_pg_base::guard::write_slice(dv.key.add(dv.n as usize), values);
+            let sv_otag = opt_slice(sv.otag, (r + len) as usize);
             for k in 0..len {
                 let ovf = bit_test(sv.ovf, r + k);
                 if ovf || bit_test(sv.nulls, r + k) {
@@ -564,30 +575,33 @@ fn batch_copy_run(
                 if ovf {
                     bitmap_set_inner(mcxt, &mut dv.ovf, dv.cap, dv.n + k);
                 }
-                if !sv.otag.is_null() {
-                    let t = *sv.otag.add((r + k) as usize);
+                if !sv_otag.is_empty() {
+                    let t = sv_otag[(r + k) as usize];
                     if t != SIFT_COLTAG_UNKNOWN {
                         if dv.otag.is_null() {
                             dv.otag = host_alloc(mcxt, dv.cap as usize, 1, true).cast::<u8>();
                         }
-                        *dv.otag.add((dv.n + k) as usize) = t;
+                        opt_slice_mut(dv.otag, dv.cap as usize)[(dv.n + k) as usize] = t;
                     }
                 }
             }
             dv.n += len;
         }
+        let sxmin = if src.hasver {
+            opt_slice(src.xmin, (r + len) as usize)
+        } else {
+            &[]
+        };
+        let scmin = if src.hasver {
+            opt_slice(src.cmin, (r + len) as usize)
+        } else {
+            &[]
+        };
         for k in 0..len {
-            let xmin = if src.hasver {
-                *src.xmin.add((r + k) as usize)
-            } else {
-                0
-            };
+            let idx = (r + k) as usize;
+            let xmin = sxmin.get(idx).copied().unwrap_or(0);
             if dst.hasver || xmin != 0 {
-                let cmin = if src.hasver {
-                    *src.cmin.add((r + k) as usize)
-                } else {
-                    0
-                };
+                let cmin = scmin.get(idx).copied().unwrap_or(0);
                 sift_cbatch_set_ver(dst, dst.nrows + k, xmin, cmin);
             }
         }
@@ -624,7 +638,7 @@ pub unsafe extern "C" fn sift_rs_cbatch_merge(
                 for i in 0..ns {
                     let sb = &*srcs[i];
                     if pos[i] < sb.nrows {
-                        let k = *sb.keys.add(pos[i] as usize);
+                        let k = opt_slice(sb.keys, sb.nrows as usize)[pos[i] as usize];
                         if first.is_none() || k < min {
                             first = Some(i);
                             min = k;
@@ -641,13 +655,13 @@ pub unsafe extern "C" fn sift_rs_cbatch_merge(
                         if i != fi {
                             let sb = &*srcs[i];
                             if pos[i] < sb.nrows {
-                                let k = *sb.keys.add(pos[i] as usize);
-                                next = next.min(k);
+                                next = next
+                                    .min(opt_slice(sb.keys, sb.nrows as usize)[pos[i] as usize]);
                             }
                         }
                     }
-                    while pos[fi] + len < fb.nrows && *fb.keys.add((pos[fi] + len) as usize) < next
-                    {
+                    let fb_keys = opt_slice(fb.keys, fb.nrows as usize);
+                    while pos[fi] + len < fb.nrows && fb_keys[(pos[fi] + len) as usize] < next {
                         len += 1;
                     }
                     if len > 1 && min < next {
@@ -663,7 +677,9 @@ pub unsafe extern "C" fn sift_rs_cbatch_merge(
                 batch_copy_rows_inner(dr, core::iter::once(rref), -1, 0, None)?;
                 for i in 0..ns {
                     let sb = &*srcs[i];
-                    if pos[i] < sb.nrows && *sb.keys.add(pos[i] as usize) == min {
+                    if pos[i] < sb.nrows
+                        && opt_slice(sb.keys, sb.nrows as usize)[pos[i] as usize] == min
+                    {
                         pos[i] += 1;
                     }
                 }

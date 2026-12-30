@@ -36,7 +36,7 @@ pub unsafe extern "C" fn sift_col_open_inspect(
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
             let c = pg::run(|eb| {
-                pg::raw::inspect_expect(u64::from(relid), bm25_use.cast_mut().cast(), eb)
+                pg::raw::inspect_expect(u64::from(relid), bm25_use.cast(), eb)
             })?;
             *out = core::ptr::with_exposed_provenance_mut(c as usize);
             Ok(())

@@ -231,8 +231,8 @@ pub(crate) unsafe extern "C" fn sift_cpg_mrg_same_leaves_cb(
     unsafe {
         ({
             let (status, value) = pg::raw::cschema_same_leaves(
-                a.cast_mut().cast(),
-                b.cast_mut().cast(),
+                a.cast(),
+                b.cast(),
                 idx.cast(),
                 &mut eb,
             );
@@ -252,7 +252,7 @@ pub(crate) unsafe fn sift_cpg_mrg_wbuf_decoded_cb(
     if unsafe {
         ({
             let (status, value) =
-                pg::raw::cwbuf_decoded(idx.cast(), meta.cast_mut().cast(), seg_gen, &mut eb);
+                pg::raw::cwbuf_decoded(idx.cast(), meta.cast(), seg_gen, &mut eb);
             c = value;
             status
         }) == SiftStatus::Ok
@@ -270,7 +270,7 @@ pub(crate) unsafe fn sift_cpg_mrg_same_tier_cb(
     e: *const SiftSegEntry,
     k: c_int,
 ) -> bool {
-    unsafe { pg::merge_same_tier(pol.cast_mut().cast(), e.cast_mut().cast(), i64::from(k)) != 0 }
+    unsafe { pg::merge_same_tier(pol.cast(), e.cast(), i64::from(k)) != 0 }
 }
 pub(crate) unsafe fn sift_cpg_mrg_mostly_dead_cb(idx: *mut c_void, e: *const SiftSegEntry) -> bool {
     unsafe { mrg_mostly_dead_rs(idx.cast(), e) }.unwrap_or(false)

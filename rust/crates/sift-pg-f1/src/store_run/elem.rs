@@ -15,6 +15,7 @@ use sift_abi::HostMemCtx;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::pg::NUMERICOID;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftF1ElemsC {
@@ -105,28 +106,32 @@ pub unsafe fn sift_f1_elem_spec(
         {
             return false;
         }
-        let g = &*lay_ref.leaf.add(group_leaf as usize);
+        let leaves = opt_slice(lay_ref.leaf, lay_ref.nleaves as usize);
+        let g = &leaves[group_leaf as usize];
         if (g.kind != SCL_ARRAY && g.kind != SCL_OBJECT) || g.parent >= 0 {
             return false;
         }
         sift_pg_base::zero::zero_slice(out, 1);
-        let o = &mut *out;
-        o.group_leaf = group_leaf;
-        o.nchild = nchild;
-        for c in 0..(nchild as usize) {
-            let cl = *child_leaf.add(c);
-            let ct = *child_type.add(c);
-            let ck = !child_kind.is_null() && *child_kind.add(c);
+        out.group_leaf = group_leaf;
+        out.nchild = nchild;
+        let nc = nchild as usize;
+        let cl_sl = opt_slice(child_leaf, nc);
+        let ct_sl = opt_slice(child_type, nc);
+        let ck_sl = opt_slice(child_kind, nc);
+        for c in 0..nc {
+            let cl = cl_sl[c];
+            let ct = ct_sl[c];
+            let ck = !ck_sl.is_empty() && ck_sl[c];
             if cl < 0
                 || cl >= lay_ref.nleaves
-                || (*lay_ref.leaf.add(cl as usize)).parent != group_leaf
-                || !child_holds(&*lay_ref.leaf.add(cl as usize), ct, ck)
+                || leaves[cl as usize].parent != group_leaf
+                || !child_holds(&leaves[cl as usize], ct, ck)
             {
                 return false;
             }
-            o.child_leaf[c] = cl;
-            o.child_type[c] = ct;
-            o.child_kind[c] = ck;
+            out.child_leaf[c] = cl;
+            out.child_type[c] = ct;
+            out.child_kind[c] = ck;
         }
         true
     }
@@ -142,7 +147,7 @@ pub unsafe fn sift_f1_image_spec(
         if leaf < 0 || leaf >= lay_ref.nleaves {
             return false;
         }
-        let l = &*lay_ref.leaf.add(leaf as usize);
+        let l = &opt_slice(lay_ref.leaf, lay_ref.nleaves as usize)[leaf as usize];
         let want_type = if kind == SIFT_ARR_TEXT {
             SVEC_STRVIEW
         } else {
@@ -157,12 +162,11 @@ pub unsafe fn sift_f1_image_spec(
             return false;
         }
         sift_pg_base::zero::zero_slice(out, 1);
-        let o = &mut *out;
-        o.image = kind;
-        o.group_leaf = leaf;
-        o.nchild = 1;
-        o.child_leaf[0] = leaf;
-        o.child_type[0] = typ;
+        out.image = kind;
+        out.group_leaf = leaf;
+        out.nchild = 1;
+        out.child_leaf[0] = leaf;
+        out.child_type[0] = typ;
         true
     }
 }
@@ -184,18 +188,20 @@ pub(crate) unsafe fn f1_elems_new_impl(
     lay: &SiftSrcLayoutC,
 ) -> Result<*mut SiftF1ElemsC, SiftError> {
     unsafe {
-        let e = (pg_alloc(cx, size_of::<SiftF1ElemsC>(), 8, true)?) as *mut SiftF1ElemsC;
-        (*e).spec = *spec;
-        (*e).group_id = (*lay.leaf.add(spec.group_leaf as usize)).id;
+        let e_ptr = pg_alloc(cx, size_of::<SiftF1ElemsC>(), 8, true)? as *mut SiftF1ElemsC;
+        let e = &mut *e_ptr;
+        let leaves = opt_slice(lay.leaf, lay.nleaves.max(0) as usize);
+        e.spec = *spec;
+        e.group_id = leaves[spec.group_leaf as usize].id;
         for c in 0..(spec.nchild as usize) {
-            (*e).vtype[c] = (*lay.leaf.add(spec.child_leaf[c] as usize)).vtype;
+            e.vtype[c] = leaves[spec.child_leaf[c] as usize].vtype;
         }
-        Ok(e)
+        Ok(e_ptr)
     }
 }
 pub(crate) unsafe fn f1_elems_unit_impl(
     e: &mut SiftF1ElemsC,
-    rd: *const c_void,
+    rd: *const sift_abi::handles::SiftF1ReaderOps,
     src: *mut u8,
     unit: &SiftSrcUnitC,
     live: *const u64,
@@ -227,9 +233,11 @@ unsafe fn range_overflows(ovf: *const u64, from: u32, to: u32) -> bool {
     if ovf.is_null() {
         return false;
     }
-    for w in (from >> 6)..to.div_ceil(64) {
+    let nw = to.div_ceil(64) as usize;
+    let words = unsafe { opt_slice(ovf, nw) };
+    for w in (from >> 6)..(nw as u32) {
         let lo = from.max(w << 6);
-        let bits = unsafe { *ovf.add(w as usize) } >> (lo & 63);
+        let bits = words[w as usize] >> (lo & 63);
         if bits != 0 && bits.trailing_zeros() < to - lo {
             return true;
         }
@@ -237,32 +245,23 @@ unsafe fn range_overflows(ovf: *const u64, from: u32, to: u32) -> bool {
     false
 }
 unsafe fn range_has_null(isnull: *const u8, from: u32, to: u32) -> bool {
-    if isnull.is_null() {
-        return false;
-    }
-    for i in from..to {
-        if unsafe { *isnull.add(i as usize) } != 0 {
-            return true;
-        }
-    }
-    false
+    !isnull.is_null()
+        && unsafe { opt_slice(isnull, to as usize) }[from as usize..to as usize]
+            .iter()
+            .any(|&b| b != 0)
 }
 fn range_int_inexact(v: &SiftSrcVecC, bits: u8, from: u32, to: u32) -> bool {
     if bits == 0 {
         return false;
     }
-    let (fdata, mut dummy) = (v.data as *const f64, 0i64);
-    for e in from..to {
-        unsafe {
-            if (v.isnull.is_null() || *v.isnull.add(e as usize) == 0)
-                && !crate::host::sift_unnest_float_int(
-                    c_int::from(bits),
-                    *fdata.add(e as usize),
-                    &mut dummy,
-                )
-            {
-                return true;
-            }
+    let isnull = unsafe { opt_slice(v.isnull, to as usize) };
+    let mut dummy = 0i64;
+    for e in (from as usize)..(to as usize) {
+        let fv = unsafe { ptr::read_unaligned(v.data.cast::<f64>().add(e)) };
+        if (isnull.is_empty() || isnull[e] == 0)
+            && !unsafe { crate::host::sift_unnest_float_int(c_int::from(bits), fv, &mut dummy) }
+        {
+            return true;
         }
     }
     false
@@ -274,14 +273,15 @@ unsafe fn row_held(
     o: u32,
 ) -> bool {
     unsafe {
-        if !group.isnull.is_null() && *group.isnull.add(o as usize) != 0 {
+        let oi = o as usize;
+        if !group.isnull.is_null() && opt_slice(group.isnull, oi + 1)[oi] != 0 {
             return e.spec.null_arrays;
         }
         if !group.ovf.is_null() && bit_at(group.ovf, o) {
             return false;
         }
-        let e0 = *group.eoff.add(o as usize);
-        let e1 = *group.eoff.add(o as usize + 1);
+        let eoff = opt_slice(group.eoff, oi + 2);
+        let (e0, e1) = (eoff[oi], eoff[oi + 1]);
         for (c, &cptr) in child.iter().enumerate().take(e.spec.nchild as usize) {
             let cv = &*cptr;
             if range_overflows(cv.ovf, e0, e1)
@@ -293,15 +293,11 @@ unsafe fn row_held(
             }
         }
         if e.spec.objects {
-            for el in e0..e1 {
-                let mut empty = true;
-                for &cptr in child.iter().take(e.spec.nchild as usize) {
+            for el in (e0 as usize)..(e1 as usize) {
+                let empty = child.iter().take(e.spec.nchild as usize).all(|&cptr| {
                     let cv = &*cptr;
-                    if cv.isnull.is_null() || *cv.isnull.add(el as usize) == 0 {
-                        empty = false;
-                        break;
-                    }
-                }
+                    !cv.isnull.is_null() && opt_slice(cv.isnull, e1 as usize)[el] != 0
+                });
                 if empty {
                     return false;
                 }
@@ -429,29 +425,29 @@ unsafe fn elems_batch(
     e: &mut SiftF1ElemsC,
     group: &SiftSrcVecC,
     child: &[*const SiftSrcVecC],
-    ords: *const u32,
-    n: usize,
+    ords: &[u32],
     mask: *const u64,
     cx: *mut HostMemCtx,
 ) -> Result<*const SiftF1ElemBatchC, SiftError> {
     unsafe {
+        let n = ords.len();
         e.poison = [0; SIFT_VEC_WORDS];
         e.doc_valid = [0; SIFT_VEC_WORDS];
         let mut total: u32 = 0;
         if e.spec.image != 0 {
             let mut buf: [c_char; SIFT_SRC_DICT_ENTRY] = [0; SIFT_SRC_DICT_ENTRY];
             let mut a = SiftArrImg::default();
-            for j in 0..n {
+            for (j, &ord) in ords.iter().enumerate() {
                 e.offsets[j] = total;
                 e.lengths[j] = 0;
+                let oi = ord as usize;
                 let skip = (!mask.is_null() && !bit_at(mask, j as u32))
                     || (!group.isnull.is_null()
-                        && *group.isnull.add(*ords.add(j) as usize) != 0
-                        && (group.ovf.is_null() || !bit_at(group.ovf, *ords.add(j))));
+                        && opt_slice(group.isnull, oi + 1)[oi] != 0
+                        && (group.ovf.is_null() || !bit_at(group.ovf, ord)));
                 if skip {
                     continue;
                 }
-                let ord = *ords.add(j);
                 if !image_open(e, group, ord, &mut a, &mut buf)? {
                     bit_set(e.poison.as_mut_ptr(), j as u32);
                     continue;
@@ -466,9 +462,8 @@ unsafe fn elems_batch(
             let valid_bytes = ((total as usize).div_ceil(64) + 1) * size_of::<u64>();
             let data = pg_alloc(cx, data_bytes, SIFT_VEC_ALIGN, true)?;
             let valid = pg_alloc(cx, valid_bytes, 8, true)? as *mut u64;
-            for j in 0..n {
+            for (j, &ord) in ords.iter().enumerate() {
                 if bit_at(e.doc_valid.as_ptr(), j as u32) {
-                    let ord = *ords.add(j);
                     let ok = image_open(e, group, ord, &mut a, &mut buf)?
                         && put_image(e, &mut a, e.offsets[j], data.cast(), valid, cx)?;
                     if !ok {
@@ -479,24 +474,25 @@ unsafe fn elems_batch(
             e.out.child_data[0] = data.cast();
             e.out.child_valid[0] = valid;
         } else {
-            for j in 0..n {
+            for (j, &ord) in ords.iter().enumerate() {
                 e.offsets[j] = total;
                 e.lengths[j] = 0;
                 if !mask.is_null() && !bit_at(mask, j as u32) {
                     continue;
                 }
-                let ord = *ords.add(j);
                 if group.eoff.is_null() || !row_held(e, group, child, ord) {
                     if e.absent.is_null() || !bit_at(e.absent, ord) {
                         bit_set(e.poison.as_mut_ptr(), j as u32);
                     }
                     continue;
                 }
-                if !group.isnull.is_null() && *group.isnull.add(ord as usize) != 0 {
+                let oi = ord as usize;
+                if !group.isnull.is_null() && opt_slice(group.isnull, oi + 1)[oi] != 0 {
                     continue;
                 }
                 bit_set(e.doc_valid.as_mut_ptr(), j as u32);
-                let len = *group.eoff.add(ord as usize + 1) - *group.eoff.add(ord as usize);
+                let eoff = opt_slice(group.eoff, oi + 2);
+                let len = eoff[oi + 1] - eoff[oi];
                 e.lengths[j] = len;
                 total += len;
             }
@@ -513,19 +509,18 @@ unsafe fn elems_batch(
                 e.out.child_data[c] = data[c];
                 e.out.child_valid[c] = valid[c];
             }
-            for j in 0..n {
+            for (j, &ord) in ords.iter().enumerate() {
                 if bit_at(e.doc_valid.as_ptr(), j as u32) {
-                    let (e0, cnt) = {
-                        let ord = *ords.add(j) as usize;
-                        let start = *group.eoff.add(ord);
-                        (start, *group.eoff.add(ord + 1) - start)
-                    };
+                    let oi = ord as usize;
+                    let eoff = opt_slice(group.eoff, oi + 2);
+                    let (e0, cnt) = (eoff[oi], eoff[oi + 1] - eoff[oi]);
                     let at = e.offsets[j];
                     for c in 0..nchild {
                         let cv = &*child[c];
+                        let cv_nulls = opt_slice(cv.isnull, (e0 + cnt) as usize);
                         for k in 0..cnt {
                             let src = e0 + k;
-                            if !cv.isnull.is_null() && *cv.isnull.add(src as usize) != 0 {
+                            if !cv_nulls.is_empty() && cv_nulls[src as usize] != 0 {
                                 continue;
                             }
                             bit_set(valid[c], at + k);
@@ -555,30 +550,24 @@ pub(crate) unsafe fn f1_src_fill_elems_impl(
     b: &SiftAggBatchC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sp = s as *mut SiftF1SrcC;
-        let (nelem, batch_cx, read_vec, ords) = (
-            (*sp).nelem as usize,
-            (*sp).batch_cx,
-            core::ptr::addr_of!((*sp).read_vec).cast::<SiftSrcVecC>(),
-            core::ptr::addr_of!((*sp).ords).cast::<u32>(),
-        );
+        let sp = &mut *s;
+        let (nelem, batch_cx) = (sp.nelem as usize, sp.batch_cx);
         let mut child = [ptr::null::<SiftSrcVecC>(); SIFT_F1_MAX_ELEM_COLS];
         for a in 0..nelem {
-            let se = (*sp).elem[a];
+            let se = sp.elem[a];
             let nchild = se.nchild as usize;
             for (c, slot) in child.iter_mut().enumerate().take(nchild) {
-                *slot = read_vec.add(se.child[c] as usize);
+                *slot = &sp.read_vec[se.child[c] as usize];
             }
             let batch_ptr = elems_batch(
                 &mut *(se.elems as *mut SiftF1ElemsC),
-                &*read_vec.add(se.group as usize),
+                &sp.read_vec[se.group as usize],
                 &child[..nchild],
-                ords,
-                usize::from(b.n),
+                &sp.ords[..usize::from(b.n)],
                 b.mask,
                 batch_cx,
             )?;
-            (*sp).elem_batch[a] = batch_ptr;
+            sp.elem_batch[a] = batch_ptr;
         }
         Ok(())
     }

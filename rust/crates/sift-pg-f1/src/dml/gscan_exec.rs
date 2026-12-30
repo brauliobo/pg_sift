@@ -399,7 +399,7 @@ pub(crate) fn find_tid_rs(
             let u = &g.cu[k];
             if !u.ix.is_null() {
                 let pos = crate::dml::stor_direct::col_unit_index_find(
-                    u.ix,
+                    u.ix.cast(),
                     u64::from(sb),
                     tid_key(tid),
                 )? as u32;

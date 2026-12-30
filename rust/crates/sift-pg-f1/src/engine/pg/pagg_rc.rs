@@ -93,7 +93,7 @@ unsafe fn key_text_impl(
                 false,
                 0.0,
                 true,
-                s.as_ptr().cast_mut().cast(),
+                s.as_ptr().cast(),
                 s.as_bytes().len() as u32,
                 false,
                 0,

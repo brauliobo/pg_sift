@@ -272,7 +272,7 @@ pub(crate) fn aux_io_impl(ctx: *mut c_void, op: c_int, io: &mut CF1AuxIo) -> Res
                     if io.b1 {
                         seal_flush_rs(&mut ps.sw)?;
                         let _ = crate::dml::stor_direct::cbatch_reset(
-                            ps.sw.batch,
+                            ps.sw.batch.cast(),
                             io.p0 as usize as u64,
                         )?;
                     }
@@ -309,7 +309,7 @@ pub(crate) fn aux_io_impl(ctx: *mut c_void, op: c_int, io: &mut CF1AuxIo) -> Res
                         seal_flush_rs(&mut ps.sw)?;
                         if !ps.sw.w.is_null() {
                             let _ = crate::dml::stor_direct::colw_finish(
-                                ps.sw.w,
+                                ps.sw.w.cast(),
                                 (&raw mut neu).cast(),
                             )?;
                             crate::table::f2::pg::write_finish(ps.sw.wt.cast())?;
@@ -478,7 +478,7 @@ fn bulk_end_seg_rs(b: &mut F1BulkWriter) -> Result<(), SiftError> {
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.sw.cxt);
         let mut seg = CSiftSegEntry::default();
         let res: Result<(), SiftError> = (|| {
-            crate::dml::stor_direct::colw_finish(b.sw.w, (&raw mut seg).cast())?;
+            crate::dml::stor_direct::colw_finish(b.sw.w.cast(), (&raw mut seg).cast())?;
             crate::table::f2::pg::write_finish(b.sw.wt.cast())?;
             b.sw.w = ptr::null_mut();
             Ok(())
@@ -519,7 +519,7 @@ pub(crate) fn bulk_tuple_rs(b: &mut F1BulkWriter, tup: *mut c_void) -> Result<()
                 &mut row,
             )?;
             if switched {
-                crate::dml::stor_direct::cbatch_reset(b.sw.batch, u64::from(sb))?;
+                crate::dml::stor_direct::cbatch_reset(b.sw.batch.cast(), u64::from(sb))?;
             }
             crate::table::f2::pg::batch_add(b.sw.batch.cast(), row.as_mut_ptr().cast())?;
             Ok(())
@@ -617,7 +617,7 @@ pub(crate) fn bulk_copy_rs(
                         let tid = CItemPointerData::new(vb, off);
                         wr_at(row.as_mut_ptr(), col_off::ROW_TID, tid);
                         if switched {
-                            crate::dml::stor_direct::cbatch_reset(b.sw.batch, u64::from(sb))?;
+                            crate::dml::stor_direct::cbatch_reset(b.sw.batch.cast(), u64::from(sb))?;
                         }
                         crate::table::f2::pg::batch_add(
                             b.sw.batch.cast(),

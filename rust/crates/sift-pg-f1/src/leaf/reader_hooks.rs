@@ -357,7 +357,7 @@ pub(crate) unsafe fn srcfold_bounds_try(
     quals: *const sift_abi::PgList,
     bound: *mut SiftSrcBoundC,
 ) -> Result<c_int, sift_host::SiftError> {
-    let c = unsafe { pg::srcfold_range(false, quals.cast_mut().cast(), 0, 0, bound.cast()) }?;
+    let c = unsafe { pg::srcfold_range(false, quals.cast(), 0, 0, bound.cast()) }?;
     Ok(c as i64 as c_int)
 }
 pub(crate) unsafe fn srcfold_range_try(
@@ -369,7 +369,7 @@ pub(crate) unsafe fn srcfold_range_try(
     let c = unsafe {
         pg::srcfold_range(
             true,
-            quals.cast_mut().cast(),
+            quals.cast(),
             i64::from(set),
             i64::from(idx),
             bd.cast(),
@@ -378,7 +378,7 @@ pub(crate) unsafe fn srcfold_range_try(
     Ok(c as i64 as c_int)
 }
 pub(crate) unsafe fn rd_nsb_try(
-    rd: *const c_void,
+    rd: *const sift_abi::handles::SiftF1ReaderOps,
     src: *mut u8,
 ) -> Result<u32, sift_host::SiftError> {
     let c = unsafe { pg::reader_nsb(rd.cast(), src) }?;

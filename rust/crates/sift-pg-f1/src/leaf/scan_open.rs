@@ -72,7 +72,7 @@ pub(crate) unsafe fn ccodes_below_try(
     limit: u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::raw::ccodes_below(codes.cast_mut().cast(), u64::from(m), u64::from(limit), err) }.0
+    unsafe { pg::raw::ccodes_below(codes.cast(), u64::from(m), u64::from(limit), err) }.0
 }
 pub(crate) unsafe fn cdict_match_try(
     d: *mut SiftCDictC,
@@ -192,7 +192,7 @@ pub(crate) unsafe fn cache_create_in_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let call = pg::raw::cache_create_context_in(parent.cast(), name.cast_mut().cast(), err);
+        let call = pg::raw::cache_create_context_in(parent.cast(), name.cast(), err);
         cpg_out(call, out, |c| c as usize as *mut HostMemCtx)
     }
 }
@@ -388,7 +388,7 @@ pub(crate) unsafe fn vis_filter_page_try(
     blk: u32,
     om: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::filter_page(v.cast_mut().cast(), u64::from(blk), om.cast()) }.map(|_| ())
+    unsafe { pg::filter_page(v.cast(), u64::from(blk), om.cast()) }.map(|_| ())
 }
 pub(crate) unsafe fn vis_stream_try(
     v: *const SiftColVisibilityC,
@@ -398,7 +398,7 @@ pub(crate) unsafe fn vis_stream_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         pg::stream(
-            v.cast_mut().cast(),
+            v.cast(),
             next.map_or(ptr::null_mut(), |f| (f as *mut u8).cast()),
             nextarg,
             whole,
@@ -409,7 +409,7 @@ pub(crate) unsafe fn vis_stream_try(
 #[inline]
 pub(crate) unsafe fn vis_counters_call(v: *const SiftColVisibilityC, hp: *mut i64) {
     let mut eb = SiftErrBuf::default();
-    let _ = unsafe { pg::raw::counters(v.cast_mut().cast(), hp.cast(), &mut eb).0 };
+    let _ = unsafe { pg::raw::counters(v.cast(), hp.cast(), &mut eb).0 };
 }
 unsafe fn col_source_alloc_rs(
     heap: *mut HostRel,
@@ -424,7 +424,7 @@ unsafe fn col_source_alloc_rs(
             heap.cast(),
             store.cast(),
             u64::from(flags),
-            schema.cast_mut().cast(),
+            schema.cast(),
             err,
         )
     })?;
@@ -664,7 +664,7 @@ pub(crate) unsafe fn paranoid_report(
     let _ = unsafe {
         pg::raw::paranoid_read(
             src,
-            cu.cast_mut().cast(),
+            cu.cast(),
             u64::from(blk),
             u64::from(off),
             &mut eb,

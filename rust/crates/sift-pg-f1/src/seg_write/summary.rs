@@ -28,7 +28,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 #[inline]
 fn super_leaf_ok(def: &SiftColDef) -> bool {
     def.store == SIFT_COLS_INT || def.store == SIFT_COLS_STR
@@ -68,8 +68,10 @@ fn append_super_leaf_aggs(
     mut group_span: impl FnMut(usize) -> (usize, usize),
 ) {
     unsafe {
-        for c in 0..ncols {
-            let def = &*(*w.schema).cols.add(c);
+        let scols = opt_slice((*w.schema).cols, ncols);
+        let zones = opt_slice(w.zones, (w.nsb as usize) * ncols);
+        let laggs = opt_slice(w.lagg, (w.nsb as usize) * ncols);
+        for (c, def) in scols.iter().enumerate() {
             if !super_leaf_ok(def) {
                 continue;
             }
@@ -78,20 +80,13 @@ fn append_super_leaf_aggs(
                 let (first, count) = group_span(k);
                 for (i, slot) in ua.iter_mut().enumerate().take(count) {
                     let idx = (first + i) * ncols + c;
-                    let z = &*w.zones.add(idx);
-                    let la = if sums { Some(&*w.lagg.add(idx)) } else { None };
+                    let z = &zones[idx];
+                    let la = sums.then(|| &laggs[idx]);
                     *slot = unit_agg_of(z, la);
                 }
                 let mut sl = SiftCSuperLeafC::default();
-                let ok = if require_multi && count < 2 {
-                    false
-                } else {
-                    sift_cpagg_super_leaf(
-                        opt_slice(ua.as_ptr(), (count as u32) as usize),
-                        sums,
-                        &mut sl,
-                    )
-                };
+                let ok = !(require_multi && count < 2)
+                    && sift_cpagg_super_leaf(&ua[..count], sums, &mut sl);
                 if !ok {
                     sl = SiftCSuperLeafC::default();
                 }
@@ -128,12 +123,11 @@ fn build_key_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, Sift
         if g.ng == 0 || w.nsb < 2 {
             return Ok(false);
         }
-        let (ncols, mut nleaf) = ((*w.schema).ncols as usize, 0u32);
-        for c in 0..ncols {
-            if super_leaf_ok(&*(*w.schema).cols.add(c)) {
-                nleaf += 1;
-            }
-        }
+        let ncols = (*w.schema).ncols as usize;
+        let nleaf = opt_slice((*w.schema).cols, ncols)
+            .iter()
+            .filter(|d| super_leaf_ok(d))
+            .count() as u32;
         let (nsu, fan) = (g.ng, u32::from(w.pagg.super_fan));
         let cubedir_off = if g.cube.len > 0 {
             (size_of::<SuperHeaderC>()
@@ -160,8 +154,10 @@ fn build_key_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, Sift
         extend_pod_raw(out, g.xsplit, nsu as usize);
         extend_pod_raw(out, w.pmask, (w.nsb as usize) * SIFT_PAGEMASK_WORDS);
         let mut ua = vec![SiftCAggC::default(); SIFT_SUPER_MAX_FAN];
+        let gfirst = opt_slice(g.gfirst, nsu as usize);
+        let gn = opt_slice(g.gn, nsu as usize);
         append_super_leaf_aggs(w, ncols, nsu as usize, &mut ua, false, out, |k| {
-            (*g.gfirst.add(k) as usize, *g.gn.add(k) as usize)
+            (gfirst[k] as usize, gn[k] as usize)
         });
         if cubedir_off != 0 {
             extend_pod_raw(out, g.cubeoff, (nsu as usize) + 1);
@@ -186,12 +182,11 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
             return Ok(false);
         }
         let nsu = nsb.div_ceil(fan);
-        let (ncols, mut nleaf) = ((*w.schema).ncols as usize, 0u32);
-        for c in 0..ncols {
-            if super_leaf_ok(&*(*w.schema).cols.add(c)) {
-                nleaf += 1;
-            }
-        }
+        let ncols = (*w.schema).ncols as usize;
+        let nleaf = opt_slice((*w.schema).cols, ncols)
+            .iter()
+            .filter(|d| super_leaf_ok(d))
+            .count() as u32;
         let cx = host_out(ptr::null_mut(), |output, err| {
             sift_r3_mcxt_create(w.mcxt, c"sift col superunits".as_ptr(), false, output, err)
         })?;
@@ -207,13 +202,14 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
         let mut blobs = vec![ptr::null::<u8>(); fan as usize];
         let mut lens = vec![0u32; fan as usize];
         let merge_res = (|| -> Result<(), SiftError> {
+            let cubeoff = opt_slice(w.cubeoff, nsb as usize + 1);
             for k in 0..nsu {
                 let n = fan.min(nsb - k * fan);
                 let (mut anycube, before) = (false, cubes.len);
                 cdir[k as usize] = before as u64;
                 for i in 0..(n as usize) {
                     let u = (k * fan) as usize + i;
-                    let (o0, o1) = (*w.cubeoff.add(u), *w.cubeoff.add(u + 1));
+                    let (o0, o1) = (cubeoff[u], cubeoff[u + 1]);
                     let blen = (o1 - o0) as u32;
                     blobs[i] = w.cube.data.cast::<u8>().add(o0 as usize);
                     lens[i] = blen;
@@ -223,8 +219,8 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
                     && anycube
                     && !sift_cpagg_super_cube(
                         w.schema,
-                        opt_slice(blobs.as_ptr(), n as usize),
-                        opt_slice(lens.as_ptr(), n as usize),
+                        &blobs[..n as usize],
+                        &lens[..n as usize],
                         n,
                         (&raw mut cubes).cast(),
                     )
@@ -282,15 +278,12 @@ unsafe fn layout_blobs(
 ) -> (Vec<SetsLeafC>, u64, u64) {
     unsafe {
         let (ncols, mut at) = ((*w.schema).ncols as usize, *at_io);
-        let (start, mut count) = (at as u64, 0usize);
-        for c in 0..ncols {
-            if (*acc.add(c)).any {
-                count += 1;
-            }
-        }
+        let acc_sl = opt_slice(acc, ncols);
+        let start = at as u64;
+        let count = acc_sl.iter().filter(|a| a.any).count();
         at += size_of::<SetsHeaderC>() + count * size_of::<SetsLeafC>();
         let mut sl = Vec::with_capacity(count);
-        for (c, a) in opt_slice(acc, ncols).iter().enumerate() {
+        for (c, a) in acc_sl.iter().enumerate() {
             if a.any {
                 at = align8(at);
                 sl.push(SetsLeafC {
@@ -324,15 +317,16 @@ unsafe fn write_blobs(
         segw_write_mirrored(
             w,
             MirrorPrio::Sets,
-            crate::guard::opt_slice((&raw const sh).cast::<u8>(), size_of::<SetsHeaderC>()),
+            opt_slice((&raw const sh).cast::<u8>(), size_of::<SetsHeaderC>()),
         )?;
         segw_write_mirrored(
             w,
             MirrorPrio::Sets,
-            crate::guard::opt_slice(sl.as_ptr().cast::<u8>(), size_of_val(sl)),
+            opt_slice(sl.as_ptr().cast::<u8>(), size_of_val(sl)),
         )?;
+        let acc_sl = opt_slice(acc, (*w.schema).ncols as usize);
         for rec in sl {
-            let a = &*acc.add(rec.leaf as usize);
+            let a = &acc_sl[rec.leaf as usize];
             segw_sw_pad8(w.sw)?;
             sift_r3_sw_write(
                 w.sw,
@@ -366,9 +360,10 @@ fn write_pagg(w: &mut ColSegWriter) -> Result<(), SiftError> {
         put_u32(&mut hbuf, 4, ver);
         put_u32(&mut hbuf, 8, ncols as u32);
         put_u32(&mut hbuf, 12, nsb);
+        let scols = opt_slice((*w.schema).cols, ncols);
         let mut lagg_offs = vec![0u64; ncols];
-        for (c, slot) in lagg_offs.iter_mut().enumerate().take(ncols) {
-            if (*(*w.schema).cols.add(c)).store == SIFT_COLS_INT {
+        for (c, (slot, def)) in lagg_offs.iter_mut().zip(scols).enumerate() {
+            if def.store == SIFT_COLS_INT {
                 *slot = at as u64;
                 put_u64(&mut hbuf, lagg_slot(c), *slot);
                 at += lagg_block_size(nsb);
@@ -429,6 +424,7 @@ fn write_pagg(w: &mut ColSegWriter) -> Result<(), SiftError> {
             put_u64(&mut hbuf, lagg_slot(ncols + 15), w.ktab.len as u64);
         }
         segw_write_mirrored(w, MirrorPrio::Pagg, &hbuf)?;
+        let laggs = opt_slice(w.lagg, (nsb as usize) * ncols);
         let lb_sz = lagg_block_size(nsb);
         let mut blk = vec![0u8; lb_sz];
         for (c, &loff) in lagg_offs.iter().enumerate().take(ncols) {
@@ -438,7 +434,7 @@ fn write_pagg(w: &mut ColSegWriter) -> Result<(), SiftError> {
             blk.fill(0);
             let n = nsb as usize;
             for u in 0..n {
-                let a = &*w.lagg.add(u * ncols + c);
+                let a = &laggs[u * ncols + c];
                 let slo_off = u * 8;
                 let shi_off = (n + u) * 8;
                 let qlo_off = (2 * n + u) * 8;
@@ -497,15 +493,15 @@ pub(crate) fn segw_write_zones(
         let mut dir = vec![0u8; dir_aligned];
         dir[0..4].copy_from_slice(&ZONES_MAGIC.to_ne_bytes());
         dir[4..8].copy_from_slice(&(ncols as u32).to_ne_bytes());
+        let scols = opt_slice((*w.schema).cols, ncols);
+        let zones = opt_slice(w.zones, (w.nsb as usize) * ncols);
         let min_units = f1_limit(c"lst_min_units", LST_MIN_UNITS) as u32;
         if w.nsb >= min_units {
             let ns = sift_lst_nsample(w.nsb);
-            let mut len = size_of::<LstHeaderC>() + ncols * size_of::<LstLeafC>();
-            for c in 0..ncols {
-                if sift_lst_sampled(&*(*w.schema).cols.add(c)) {
-                    len += 2 * (ns as usize) * size_of::<i64>();
-                }
-            }
+            let sampled = scols.iter().filter(|d| sift_lst_sampled(d)).count();
+            let len = size_of::<LstHeaderC>()
+                + ncols * size_of::<LstLeafC>()
+                + sampled * 2 * (ns as usize) * size_of::<i64>();
             w.lst = host_alloc(w.mcxt, len, 8, true).cast();
             w.lstlen = len;
             let lh = LstHeaderC {
@@ -517,40 +513,49 @@ pub(crate) fn segw_write_zones(
             };
             ptr::write_unaligned(w.lst.cast::<LstHeaderC>(), lh);
         }
-        for c in 0..ncols {
+        for (c, def) in scols.iter().enumerate() {
             let pos = 8 + c * 8;
             dir[pos..pos + 8].copy_from_slice(&(at as u64).to_ne_bytes());
-            at += zone_block_size(&*(*w.schema).cols.add(c), w.nsb);
+            at += zone_block_size(def, w.nsb);
         }
         segw_sw_pad8(w.sw)?;
         sec.off = sift_sw_tell(w.sw.cast());
         segw_write_mirrored(w, MirrorPrio::Zones, &dir)?;
         let nsb = w.nsb as usize;
-        for c in 0..ncols {
-            let def = &*(*w.schema).cols.add(c);
+        for (c, def) in scols.iter().enumerate() {
             let sz = zone_block_size(def, w.nsb);
             let mut blk = vec![0u64; sz.div_ceil(8)];
             let blk_ptr = blk.as_mut_ptr();
-            let mn = blk_ptr;
-            let mx = mn.add(nsb);
-            let sum = mx.add(nsb);
-            let nnull = sum.add(nsb).cast::<u32>();
-            let nvals = nnull.add(nsb);
-            let flags = nvals.add(nsb);
+            let mn_ptr = blk_ptr;
+            let mx_ptr = mn_ptr.add(nsb);
+            let sum_ptr = mx_ptr.add(nsb);
+            let nnull_ptr = sum_ptr.add(nsb).cast::<u32>();
+            let nvals_ptr = nnull_ptr.add(nsb);
+            let flags_ptr = nvals_ptr.add(nsb);
             let set_byte_off = align8(nsb * (3 * size_of::<u64>() + 3 * size_of::<u32>()));
-            let set_ptr = (blk_ptr.cast::<u8>().add(set_byte_off)).cast::<u64>();
+            let set_ptr = blk_ptr.cast::<u8>().add(set_byte_off).cast::<u64>();
+            let (mn, mx, sum) = (
+                opt_slice_mut(mn_ptr, nsb),
+                opt_slice_mut(mx_ptr, nsb),
+                opt_slice_mut(sum_ptr, nsb),
+            );
+            let (nnull, nvals, flags) = (
+                opt_slice_mut(nnull_ptr, nsb),
+                opt_slice_mut(nvals_ptr, nsb),
+                opt_slice_mut(flags_ptr, nsb),
+            );
             for u in 0..nsb {
-                let z = &*w.zones.add(u * ncols + c);
-                *mn.add(u) = z.min as u64;
-                *mx.add(u) = z.max as u64;
-                *sum.add(u) = if def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8 {
+                let z = &zones[u * ncols + c];
+                mn[u] = z.min as u64;
+                mx[u] = z.max as u64;
+                sum[u] = if def.store == SIFT_COLS_F4 || def.store == SIFT_COLS_F8 {
                     z.sum_f.to_bits()
                 } else {
                     z.sum_i as u64
                 };
-                *nnull.add(u) = z.nnull;
-                *nvals.add(u) = z.nvals;
-                *flags.add(u) = if w.format >= SIFT_COL_FORMAT_KINDS as u8 {
+                nnull[u] = z.nnull;
+                nvals[u] = z.nvals;
+                flags[u] = if w.format >= SIFT_COL_FORMAT_KINDS as u8 {
                     z.flags
                 } else {
                     z.flags & !SIFT_COLZ_JNULL
@@ -562,18 +567,15 @@ pub(crate) fn segw_write_zones(
             if !w.lst.is_null() {
                 let lh = &*w.lst.cast::<LstHeaderC>();
                 let rec = w.lst.add(size_of::<LstHeaderC>()).cast::<LstLeafC>().add(c);
-                let (mut any_ovf, mut any_inl) = (false, false);
-                for &f in opt_slice(flags, nsb) {
-                    any_ovf |= (f & SIFT_COLZ_OVERFLOW) != 0;
-                    any_inl |= (f & SIFT_COLZ_INLINE) != 0;
-                }
+                let any_ovf = flags.iter().any(|&f| (f & SIFT_COLZ_OVERFLOW) != 0);
+                let any_inl = flags.iter().any(|&f| (f & SIFT_COLZ_INLINE) != 0);
                 let za = ZoneArraysC {
-                    min: mn.cast(),
-                    max: mx.cast(),
-                    sum: sum.cast(),
-                    nnull,
-                    nvals,
-                    flags,
+                    min: mn_ptr.cast(),
+                    max: mx_ptr.cast(),
+                    sum: sum_ptr.cast(),
+                    nnull: nnull_ptr,
+                    nvals: nvals_ptr,
+                    flags: flags_ptr,
                     set: ptr::null(),
                     wmin: ptr::null(),
                     wmax: ptr::null(),
@@ -581,13 +583,11 @@ pub(crate) fn segw_write_zones(
                     any_ovf,
                     any_inl,
                 };
-                let lo: *mut i64 = if sift_lst_sampled(&*def) {
-                    let mut sat = size_of::<LstHeaderC>() + ncols * size_of::<LstLeafC>();
-                    for k in 0..c {
-                        if sift_lst_sampled(&*(*w.schema).cols.add(k)) {
-                            sat += 2 * (lh.nsample as usize) * size_of::<i64>();
-                        }
-                    }
+                let lo: *mut i64 = if sift_lst_sampled(def) {
+                    let prev_sampled = scols[..c].iter().filter(|d| sift_lst_sampled(d)).count();
+                    let sat = size_of::<LstHeaderC>()
+                        + ncols * size_of::<LstLeafC>()
+                        + prev_sampled * 2 * (lh.nsample as usize) * size_of::<i64>();
                     w.lst.add(sat).cast::<i64>()
                 } else {
                     ptr::null_mut()
@@ -597,12 +597,12 @@ pub(crate) fn segw_write_zones(
                 } else {
                     lo.add(lh.nsample as usize)
                 };
-                sift_lst_leaf(&*def, c_int::from(w.format), w.nsb, &za, rec, lo, hi);
+                sift_lst_leaf(def, c_int::from(w.format), w.nsb, &za, rec, lo, hi);
                 if !lo.is_null() {
                     (*rec).sample_off = (lo.cast::<u8>()).offset_from(w.lst) as u64;
                 }
             }
-            let blk_bytes = crate::guard::opt_slice(blk_ptr.cast::<u8>(), sz);
+            let blk_bytes = opt_slice(blk_ptr.cast::<u8>(), sz);
             segw_write_mirrored(w, MirrorPrio::ZoneArr, blk_bytes)?;
         }
         segw_sw_pad8(w.sw)?;

@@ -398,7 +398,7 @@ pub(crate) unsafe fn sift_r3_ord_batch_add_from(
     src: *const SiftColBatchC,
     r: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::cbatch_add_from(dst.cast(), src.cast_mut().cast(), u64::from(r)) }
+    unsafe { pg::cbatch_add_from(dst.cast(), src.cast(), u64::from(r)) }
 }
 pub(crate) unsafe fn sift_r3_ord_first_unit(
     ctx: *const crate::order::OrderCtxC,
@@ -406,7 +406,7 @@ pub(crate) unsafe fn sift_r3_ord_first_unit(
     lo: *const crate::order::BoundKeyC,
 ) -> Result<u32, sift_host::SiftError> {
     let c =
-        unsafe { pg::colk_first_unit(ctx.cast_mut().cast(), seg.cast(), lo.cast_mut().cast()) }?;
+        unsafe { pg::colk_first_unit(ctx.cast(), seg.cast(), lo.cast()) }?;
     Ok(c as u32)
 }
 pub(crate) unsafe fn sift_r3_ord_unit_head(
@@ -415,7 +415,7 @@ pub(crate) unsafe fn sift_r3_ord_unit_head(
     u: u32,
     bk: *mut crate::order::BoundKeyC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::colk_unit_head(ctx.cast_mut().cast(), seg.cast(), u64::from(u), bk.cast()) }
+    unsafe { pg::colk_unit_head(ctx.cast(), seg.cast(), u64::from(u), bk.cast()) }
 }
 pub(crate) unsafe fn sift_r3_ord_slice_bounds(
     ctx: *const crate::order::OrderCtxC,
@@ -427,8 +427,8 @@ pub(crate) unsafe fn sift_r3_ord_slice_bounds(
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::colk_slice_bounds(
-            ctx.cast_mut().cast(),
-            seg.cast_mut().cast(),
+            ctx.cast(),
+            seg.cast(),
             i64::from(nseg),
             err,
         );

@@ -53,7 +53,7 @@ pub(super) unsafe fn open_inspect(
     usage: *const core::ffi::c_char,
 ) -> Result<*mut HostRel, SiftError> {
     let index = unsafe {
-        pg::run(|eb| pg::raw::inspect_expect(u64::from(relid), usage.cast_mut().cast(), eb))?
+        pg::run(|eb| pg::raw::inspect_expect(u64::from(relid), usage.cast(), eb))?
     };
     Ok(index as usize as *mut HostRel)
 }
@@ -237,7 +237,7 @@ pub(super) unsafe fn commit_promotion(
                     ps.index.cast(),
                     (*ps.s).seg_gen,
                     ps.records,
-                    ps.neu.as_ptr().cast_mut().cast(),
+                    ps.neu.as_ptr().cast(),
                     if ps.nb > 0 { i64::from(ps.nneu) } else { 0 },
                     pages.cast(),
                     i64::from(npages),
@@ -559,7 +559,7 @@ pub(crate) unsafe fn sql_maintain_run(relid: u32) -> Result<bool, sift_host::Sif
     unsafe {
         pg::run(|eb| {
             pg::raw::prevent_command_if_read_only(
-                c"sift.col_maintain()".as_ptr().cast_mut().cast(),
+                c"sift.col_maintain()".as_ptr().cast(),
                 eb,
             )
         })?;
@@ -573,7 +573,7 @@ pub(crate) unsafe fn sql_repair_lock(relid: u32) -> Result<*mut HostRel, sift_ho
     unsafe {
         pg::run(|eb| {
             pg::raw::prevent_command_if_read_only(
-                c"sift.col_repair()".as_ptr().cast_mut().cast(),
+                c"sift.col_repair()".as_ptr().cast(),
                 eb,
             )
         })?;
@@ -754,8 +754,8 @@ pub(crate) unsafe fn worker_fail_sweep(
                                 let _ = pg::raw::report(
                                     15,
                                     0,
-                                    m.as_ptr().cast_mut().cast(),
-                                    c"A rewrite or merge that was shut down or failed had written them.".as_ptr().cast_mut().cast(),
+                                    m.as_ptr().cast(),
+                                    c"A rewrite or merge that was shut down or failed had written them.".as_ptr().cast(),
                                     ptr::null_mut(),
                                     eb,
                                 );

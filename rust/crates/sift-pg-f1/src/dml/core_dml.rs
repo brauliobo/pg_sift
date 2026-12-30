@@ -214,14 +214,18 @@ pub(crate) fn core_op_impl(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftErro
         14 => {
             let _ = crate::dml::stor_direct::cseg_ver_unit(
                 io.p0.cast(),
-                io.p1,
-                io.p2,
+                io.p1.cast(),
+                io.p2.cast(),
                 u64::from(io.u32_0),
             )?;
         }
         15 => {
-            io.b0 =
-                crate::dml::stor_direct::cseg_page_rows(io.p0, io.p1.cast(), io.u32_0, io.u32_1)?;
+            io.b0 = crate::dml::stor_direct::cseg_page_rows(
+                io.p0.cast(),
+                io.p1.cast(),
+                io.u32_0,
+                io.u32_1,
+            )?;
         }
         16 => auto_defrag_tick_rs(io.p0.cast(), io.p1.cast())?,
         17 => {

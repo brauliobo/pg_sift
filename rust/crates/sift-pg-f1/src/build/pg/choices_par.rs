@@ -43,13 +43,13 @@ use sift_pg_col::test::gucs;
 
 unsafe fn ch_str_op(
     which: i32,
-    p0: *mut c_void,
-    p2: *mut c_void,
+    p0: *const c_void,
+    p2: *const c_void,
     u0: u32,
 ) -> Result<*const c_char, SiftError> {
     // SAFETY: caller upholds PG leaf call invariants.
     let r = unsafe {
-        pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: which, p0, p2, u32s_0: u0)
+        pg_leaf!(ParallelWorker; i32s_0: 1, i32s_1: 0, i32s_2: which, p0: p0.cast_mut(), p2: p2.cast_mut(), u32s_0: u0)
             .try_run()?
     };
     Ok(r.p1.cast())
@@ -58,7 +58,7 @@ unsafe fn ch_str_op(
 pub(crate) unsafe fn col_final_name_impl(index: *mut HostRel) -> Result<*const c_char, SiftError> {
     let orig = unsafe { sift_col_ric_origin(index) };
     if orig != 0 {
-        unsafe { ch_str_op(0, ptr::null_mut(), ptr::null_mut(), orig) }
+        unsafe { ch_str_op(0, ptr::null(), ptr::null(), orig) }
     } else {
         Ok(unsafe { rel_meta_info(index)? }.name)
     }
@@ -66,7 +66,7 @@ pub(crate) unsafe fn col_final_name_impl(index: *mut HostRel) -> Result<*const c
 
 pub(crate) unsafe fn col_index_ref_impl(index: *mut HostRel) -> Result<*const c_char, SiftError> {
     let nm = unsafe { col_final_name_impl(index)? };
-    unsafe { ch_str_op(1, nm.cast_mut().cast(), ptr::null_mut(), 0) }
+    unsafe { ch_str_op(1, nm.cast(), ptr::null(), 0) }
 }
 
 /// Public C entrypoint `sift_col_final_name`.
@@ -490,7 +490,7 @@ pub(crate) unsafe fn say_final_layout(
         s_of(lib_p),
     );
     let iref = unsafe { col_index_ref_impl(index)? };
-    let qlit_c = unsafe { ch_str_op(2, iref.cast_mut().cast(), ptr::null_mut(), 0)? };
+    let qlit_c = unsafe { ch_str_op(2, iref.cast(), ptr::null(), 0)? };
     let qlit = unsafe { sift_pg_base::guard::cstr_or_empty(qlit_c) };
     pg_notice(
         &format!("sift_col index \"{name}\": {head}"),
@@ -535,7 +535,7 @@ pub(crate) unsafe fn open_choices_srf(
     let idx = unsafe { crate::root::pg_callbacks::col_open_inspect(ra.u32s_0)? };
     let im = unsafe { rel_meta_info(idx)? };
     let heap = unsafe { table_open(im.indrelid, ACCESS_SHARE_LOCK)? };
-    let qn = unsafe { ch_str_op(1, im.name.cast_mut().cast(), ptr::null_mut(), 0)? };
+    let qn = unsafe { ch_str_op(1, im.name.cast(), ptr::null(), 0)? };
     Ok((idx, heap, qn))
 }
 pub(crate) unsafe fn write_choice_row(
@@ -545,7 +545,7 @@ pub(crate) unsafe fn write_choice_row(
     cost: *const c_char,
     qname: *const c_char,
 ) -> Result<(), SiftError> {
-    let off_s = unsafe { ch_str_op(5, row.off.cast_mut().cast(), qname.cast_mut().cast(), 0)? };
+    let off_s = unsafe { ch_str_op(5, row.off.cast(), qname.cast(), 0)? };
     let cells: [*const c_char; 9] = [
         row.choice,
         row.kind,
@@ -702,7 +702,7 @@ pub unsafe fn sift_colb_peak_note() {
                 now.saturating_sub(base) / 1024
             ));
 
-            let _ = unsafe { pg::build_log(true, cm.as_ptr().cast_mut().cast()) };
+            let _ = unsafe { pg::build_log(true, cm.as_ptr().cast()) };
         }
     }
 }

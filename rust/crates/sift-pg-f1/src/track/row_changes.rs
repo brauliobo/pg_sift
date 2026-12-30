@@ -162,7 +162,7 @@ pub(crate) unsafe fn sift_r3_trk_open_heap_briefly(
     what: *const c_char,
 ) -> Result<*mut c_void, SiftError> {
     let c = unsafe {
-        pg::col_open_heap_briefly(index.cast(), i64::from(lockmode), what.cast_mut().cast())
+        pg::col_open_heap_briefly(index.cast(), i64::from(lockmode), what.cast())
     }?;
     Ok(ptr::with_exposed_provenance_mut(c as usize))
 }
@@ -296,7 +296,7 @@ pub(crate) unsafe fn sift_r3_dv_slot_cut_val(
                 slot.cast(),
                 i64::from(upto),
                 i64::from(cut_att),
-                cut_def.cast_mut().cast(),
+                cut_def.cast(),
                 cut_name,
                 eb,
             )
@@ -376,7 +376,7 @@ pub(crate) unsafe fn sift_r3_dv_append_many(
     ents: *const SiftTombC,
     n: c_int,
 ) -> Result<(), SiftError> {
-    unsafe { pg::tomb_append_many(index.cast(), log, ents.cast_mut().cast(), i64::from(n)) }
+    unsafe { pg::tomb_append_many(index.cast(), log, ents.cast(), i64::from(n)) }
 }
 pub(crate) unsafe fn sift_r3_dv_lock_tomb(
     index: *mut HostRel,
@@ -441,7 +441,7 @@ pub(crate) unsafe fn sift_r3_dv_addr_idx_make(
     n: u32,
     mcxt: *mut HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
-    unsafe { pg::maint_memory_context_switch_to(mcxt, keys.cast_mut().cast(), u64::from(n)) }
+    unsafe { pg::maint_memory_context_switch_to(mcxt, keys.cast(), u64::from(n)) }
 }
 pub(crate) unsafe fn sift_r3_dv_mem_begin(
     mcxt: *mut HostMemCtx,

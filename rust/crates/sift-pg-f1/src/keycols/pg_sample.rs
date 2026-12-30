@@ -245,7 +245,7 @@ unsafe fn sample_arr_row(
                         slot.cast(),
                         i64::from(cr.hatt),
                         (arr_el_add_cb as *mut u8).cast(),
-                        (&raw const cr.distinct_els).cast_mut().cast(),
+                        (&raw const cr.distinct_els).cast(),
                         ARR_SAMPLE_ELEMS,
                         (&raw mut el_ctx).cast(),
                         byvals[k],
@@ -330,14 +330,14 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
         let row_cx = sample_row_mcxt(c"sift array sample row", false)?;
         let res = (|| -> Result<(), SiftError> {
             if !sample.is_null() {
-                let sample_nrows = pg::batch_rows(sample.cast_mut().cast()) as usize;
+                let sample_nrows = pg::batch_rows(sample.cast()) as usize;
                 let slot = pg::run(|err| pg::raw::slot_new(heap, err))?;
                 let rows = sample_nrows.min(ARR_SAMPLE_ROWS);
                 let step = (|| -> Result<(), SiftError> {
                     for r in 0..rows {
                         let idx = r as u64 * sample_nrows as u64 / rows as u64;
                         pg::run(|err| {
-                            pg::raw::slot_store(sample.cast_mut().cast(), idx, slot, err)
+                            pg::raw::slot_store(sample.cast(), idx, slot, err)
                         })?;
                         sample_arr_row(
                             slot.cast(),

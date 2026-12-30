@@ -234,7 +234,7 @@ pub(crate) unsafe fn end_dv_walk(
             return Ok(());
         };
         let end_r =
-            pg::run(|eb| pg::raw::tomb_walk_end((&raw const ws.walk).cast_mut().cast(), eb));
+            pg::run(|eb| pg::raw::tomb_walk_end((&raw const ws.walk).cast(), eb));
         let _ = dv_settle_end_rs(ws.st);
         end_r?;
         if fold && cleared > 0 {

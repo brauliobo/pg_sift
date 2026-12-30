@@ -279,7 +279,7 @@ unsafe fn colp_merge_impl(
         let _rend = pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 3, p0: ldr, b0: false).try_run()?;
         (pg::col_merge_switch(
             index.cast(),
-            in_segs.cast_mut().cast(),
+            in_segs.cast(),
             n,
             made.cast(),
             nout,

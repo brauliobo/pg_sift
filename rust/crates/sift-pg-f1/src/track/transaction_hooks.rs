@@ -79,11 +79,9 @@ pub(super) unsafe fn ereport_b2(
             pg::raw::report(
                 i64::from(elevel),
                 i64::from(errcode),
-                m.as_ptr().cast_mut().cast(),
-                d.as_ref()
-                    .map_or(ptr::null_mut(), |x| x.as_ptr().cast_mut().cast()),
-                h.as_ref()
-                    .map_or(ptr::null_mut(), |x| x.as_ptr().cast_mut().cast()),
+                m.as_ptr().cast(),
+                d.as_ref().map_or(ptr::null(), |x| x.as_ptr().cast()),
+                h.as_ref().map_or(ptr::null(), |x| x.as_ptr().cast()),
                 eb,
             )
         })

@@ -62,7 +62,7 @@ pub(super) unsafe fn tdesc_attr(
     att_idx: i32,
     align_off: usize,
 ) -> (u32, i32, bool, usize) {
-    let r = unsafe { pg::att_align_nominal(desc.cast_mut().cast(), att_idx, align_off as u64) };
+    let r = unsafe { pg::att_align_nominal(desc.cast(), att_idx, align_off as u64) };
     (r.0, r.1, r.2, r.3 as usize)
 }
 #[inline]
@@ -72,7 +72,7 @@ pub(super) unsafe fn form_index_tuple(
     nulls: *const bool,
 ) -> Result<(*mut c_void, usize, usize), SiftError> {
     let r = unsafe {
-        pg::index_form_tuple(desc.cast(), vals.cast_mut().cast(), nulls.cast_mut().cast())
+        pg::index_form_tuple(desc.cast(), vals.cast(), nulls.cast())
     }?;
     Ok((r.0.cast(), r.1 as usize, r.2 as usize))
 }

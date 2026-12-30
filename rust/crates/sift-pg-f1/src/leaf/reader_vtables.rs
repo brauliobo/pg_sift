@@ -108,6 +108,20 @@ macro_rules! b3_idx_tramp {
             }
         )*
     };
+    (val $($name:ident($($arg:ident: $ty:ty),* $(,)?) -> ($ret:ty, $def:expr) => $body:expr;)*) => {
+        $(
+            #[allow(clippy::too_many_arguments)]
+            pub(crate) unsafe extern "C" fn $name($($arg: $ty),*) -> $ret {
+                // SAFETY: caller passes valid F1 reader handle and arguments.
+                unsafe {
+                    pg_global::result_out($def, |out| {
+                        *out = $body?;
+                        Ok(())
+                    })
+                }
+            }
+        )*
+    };
 }
 
 b3_idx_tramp! {
@@ -125,23 +139,26 @@ b3_idx_tramp! {
 b3_idx_tramp! { ret
     sift_b3_idx_next(impl_p: *mut c_void, unit: *mut SiftSrcUnitC) -> (bool, false) => |out| sift_rs_f1_idx_next(impl_p.cast(), unit, out);
     sift_b3_idx_vet_needed(impl_p: *mut c_void, unit: *const SiftSrcUnitC) -> (bool, false) => |out| sift_rs_f1_idx_vet_needed(impl_p.cast(), unit, out);
-    sift_b3_idx_filter_types(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, types: u32, bits: *mut u64, known: *mut bool) -> (bool, false) => |out| sift_rs_f1_idx_filter_types(impl_p.cast(), unit, leaf, types, bits, known, out);
-    sift_b3_idx_dict_match(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, op: c_int, c: *const SiftColValueC, lut: *mut u64) -> (bool, false) => |out| sift_rs_f1_idx_dict_match(impl_p.cast(), unit, leaf, op, c, lut, out);
-    sift_b3_idx_filter_text(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, op: c_int, c: *const SiftColValueC, negate: bool, bits: *mut u64, left: *mut bool) -> (bool, false) => |out| sift_rs_f1_idx_filter_text(impl_p.cast(), unit, leaf, op, c, negate, bits, left, out);
-    sift_b3_idx_unit_head(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, desc: bool, want: u32, out_ent: *mut SiftCHeadEntC) -> (bool, false) => |out| sift_rs_f1_idx_unit_head(impl_p.cast(), unit, leaf, desc, want, out_ent, out);
-    sift_b3_idx_unit_rows(impl_p: *mut c_void, unit: *const SiftSrcUnitC) -> (c_int, -1) => |out| sift_rs_f1_idx_unit_rows(impl_p.cast(), unit, out);
-    sift_b3_idx_unit_agg(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, agg: *mut SiftSrcUnitAggC) -> (bool, false) => |out| sift_rs_f1_idx_unit_agg(impl_p.cast(), unit, leaf, &mut *agg, out);
-    sift_b3_idx_unit_hist(impl_p: *mut c_void, unit: *const SiftSrcUnitC, dim: c_int, need: *const SiftSrcRollupNeedC, h: *mut SiftSrcHistC) -> (bool, false) => |out| sift_rs_f1_idx_unit_hist(impl_p.cast(), unit, dim, need, h, out);
-    sift_b3_idx_unit_rollup(impl_p: *mut c_void, unit: *const SiftSrcUnitC, list: c_int, need: *const SiftSrcRollupNeedC, out_r: *mut SiftSrcRollupC) -> (bool, false) => |out| sift_rs_f1_idx_unit_rollup(impl_p.cast(), unit, list, need, out_r, out);
-    sift_b3_idx_unit_presence(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, p: *mut SiftSrcPresenceC) -> (bool, false) => |out| sift_rs_f1_idx_unit_presence(impl_p.cast(), unit, leaf, p, out);
-    sift_b3_idx_unit_except(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int) -> (bool, false) => |out| sift_rs_f1_idx_unit_except(impl_p.cast(), unit, leaf, out);
-    sift_b3_idx_unit_keeps_except(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int) -> (bool, false) => |out| sift_rs_f1_idx_unit_keeps_except(impl_p.cast(), unit, leaf, out);
-    sift_b3_idx_unit_hll(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, blob: *mut *const u8) -> (bool, false) => |out| sift_rs_f1_idx_unit_hll(impl_p.cast(), unit, leaf, blob, out);
-    sift_b3_idx_unit_bridge(impl_p: *mut c_void, unit: *const SiftSrcUnitC, bridge: *const c_void) -> (bool, false) => |out| sift_rs_f1_idx_unit_bridge(impl_p.cast(), unit, bridge, out);
-    sift_b3_idx_seg_count(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, op: c_int, c: *const SiftColValueC, rows: *mut u64) -> (bool, false) => |out| sift_rs_f1_idx_seg_count(impl_p.cast(), unit, leaf, op, c, rows, out);
-    sift_b3_idx_seg_elem_count(impl_p: *mut c_void, unit: *const SiftSrcUnitC, p: *const SiftColPredC, rows: *mut u64) -> (bool, false) => |out| sift_rs_f1_idx_seg_elem_count(impl_p.cast(), unit, p, rows, out);
-    sift_b3_idx_seg_range_count(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, range: *const SiftColRangeC, cx: *mut HostMemCtx, rows: *mut u64, read: *mut *mut c_void) -> (bool, false) => |out| sift_rs_f1_idx_seg_range_count(impl_p.cast(), unit, leaf, range.cast(), cx, rows, read, out);
-    sift_b3_idx_seg_hist(impl_p: *mut c_void, unit: *const SiftSrcUnitC, dim: c_int, h: *mut SiftSrcHistC) -> (bool, false) => |out| sift_rs_f1_idx_seg_hist(impl_p.cast(), unit, dim, h, out);
+}
+
+b3_idx_tramp! { val
+    sift_b3_idx_filter_types(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, types: u32, bits: *mut u64, known: *mut bool) -> (bool, false) => sift_rs_f1_idx_filter_types(impl_p.cast(), unit, leaf, types, bits, known);
+    sift_b3_idx_dict_match(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, op: c_int, c: *const SiftColValueC, lut: *mut u64) -> (bool, false) => sift_rs_f1_idx_dict_match(impl_p.cast(), unit, leaf, op, c, lut);
+    sift_b3_idx_filter_text(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, op: c_int, c: *const SiftColValueC, negate: bool, bits: *mut u64, left: *mut bool) -> (bool, false) => sift_rs_f1_idx_filter_text(impl_p.cast(), unit, leaf, op, c, negate, bits, left);
+    sift_b3_idx_unit_head(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, desc: bool, want: u32, ent: *mut SiftCHeadEntC) -> (bool, false) => sift_rs_f1_idx_unit_head(impl_p.cast(), unit, leaf, desc, want, ent);
+    sift_b3_idx_unit_rows(impl_p: *mut c_void, unit: *const SiftSrcUnitC) -> (c_int, -1) => sift_rs_f1_idx_unit_rows(impl_p.cast(), unit);
+    sift_b3_idx_unit_agg(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, agg: *mut SiftSrcUnitAggC) -> (bool, false) => sift_rs_f1_idx_unit_agg(impl_p.cast(), unit, leaf, &mut *agg);
+    sift_b3_idx_unit_hist(impl_p: *mut c_void, unit: *const SiftSrcUnitC, dim: c_int, need: *const SiftSrcRollupNeedC, h: *mut SiftSrcHistC) -> (bool, false) => sift_rs_f1_idx_unit_hist(impl_p.cast(), unit, dim, need, h);
+    sift_b3_idx_unit_rollup(impl_p: *mut c_void, unit: *const SiftSrcUnitC, list: c_int, need: *const SiftSrcRollupNeedC, rollup: *mut SiftSrcRollupC) -> (bool, false) => sift_rs_f1_idx_unit_rollup(impl_p.cast(), unit, list, need, rollup);
+    sift_b3_idx_unit_presence(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, p: *mut SiftSrcPresenceC) -> (bool, false) => sift_rs_f1_idx_unit_presence(impl_p.cast(), unit, leaf, p);
+    sift_b3_idx_unit_except(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int) -> (bool, false) => sift_rs_f1_idx_unit_except(impl_p.cast(), unit, leaf);
+    sift_b3_idx_unit_keeps_except(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int) -> (bool, false) => sift_rs_f1_idx_unit_keeps_except(impl_p.cast(), unit, leaf);
+    sift_b3_idx_unit_hll(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, blob: *mut *const u8) -> (bool, false) => sift_rs_f1_idx_unit_hll(impl_p.cast(), unit, leaf, blob);
+    sift_b3_idx_unit_bridge(impl_p: *mut c_void, unit: *const SiftSrcUnitC, bridge: *const c_void) -> (bool, false) => sift_rs_f1_idx_unit_bridge(impl_p.cast(), unit, bridge);
+    sift_b3_idx_seg_count(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, op: c_int, c: *const SiftColValueC, rows: *mut u64) -> (bool, false) => sift_rs_f1_idx_seg_count(impl_p.cast(), unit, leaf, op, c, rows);
+    sift_b3_idx_seg_elem_count(impl_p: *mut c_void, unit: *const SiftSrcUnitC, p: *const SiftColPredC, rows: *mut u64) -> (bool, false) => sift_rs_f1_idx_seg_elem_count(impl_p.cast(), unit, p, rows);
+    sift_b3_idx_seg_range_count(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, range: *const SiftColRangeC, cx: *mut HostMemCtx, rows: *mut u64, read: *mut *mut c_void) -> (bool, false) => sift_rs_f1_idx_seg_range_count(impl_p.cast(), unit, leaf, range.cast(), cx, rows, read);
+    sift_b3_idx_seg_hist(impl_p: *mut c_void, unit: *const SiftSrcUnitC, dim: c_int, h: *mut SiftSrcHistC) -> (bool, false) => sift_rs_f1_idx_seg_hist(impl_p.cast(), unit, dim, h);
 }
 macro_rules! b3_misc_tramp {
     (call $($name:ident($($arg:ident: $ty:ty),* $(,)?) => |$eb:ident| $body:expr;)*) => {
@@ -174,18 +191,18 @@ macro_rules! b3_misc_tramp {
 
 b3_misc_tramp! { call
     sift_b3_par_morsel_begin(scan: *mut sift_abi::handles::SiftAggScan, view: *const u64, nview: u32) => |eb| sift_rs_f1_par_morsel_begin(scan, view, nview, eb);
-    sift_b3_par_morsel(scan: *mut sift_abi::handles::SiftAggScan, into: *mut c_void, _ref_p: *const c_void, first: u32, n: u32) => |eb| sift_rs_f1_par_morsel(scan, into, first, n, eb);
+    sift_b3_par_morsel(scan: *mut sift_abi::handles::SiftAggScan, into: *mut c_void, _ref_p: *const c_void, first: u32, n: u32) => |eb| sift_rs_f1_par_morsel(scan, into.cast(), first, n, eb);
     sift_b3_par_unmatched(scan: *mut sift_abi::handles::SiftAggScan) => |eb| sift_rs_f1_par_unmatched(scan, eb);
     sift_b3_par_end(scan: *mut sift_abi::handles::SiftAggScan) => |eb| sift_rs_f1_par_end(scan, eb);
 }
 
 b3_misc_tramp! { rel
     sift_b3_zone_scan_table(spec: *const sift_abi::handles::SiftAggSpec, g: *mut c_void, rel: *mut HostRel, quals: *const sift_abi::PgList, snap: *mut sift_abi::HostSnap, _skip: *const u64, nskip: c_int, stats: *mut c_void, star: *mut c_void, next_chunk: *const c_void, chunk_arg: *mut c_void) [rel = rel] =>
-        sift_rs_f1_zone_scan_table(spec.cast(), g, rel, quals.cast(), snap, nskip, stats.cast(), star, next_chunk, chunk_arg);
+        sift_rs_f1_zone_scan_table(spec.cast(), g.cast(), rel, quals.cast(), snap, nskip, stats.cast(), star, next_chunk, chunk_arg);
     sift_b3_zone_scan_run(spec: *const sift_abi::handles::SiftAggSpec, g: *mut c_void, _heap: *mut HostRel, index: *mut HostRel, keys: *const c_void, nkeys: c_int, snap: *mut sift_abi::HostSnap, _skip: *const u64, nskip: c_int, router: *const c_void, stats: *mut c_void, star: *mut c_void, next_chunk: *const c_void, chunk_arg: *mut c_void) [rel = index] =>
-        sift_rs_f1_zone_scan_run(spec.cast(), g, index, keys, nkeys, snap, nskip, router, stats.cast(), star, next_chunk, chunk_arg);
+        sift_rs_f1_zone_scan_run(spec.cast(), g.cast(), index, keys.cast(), nkeys, snap, nskip, router, stats.cast(), star, next_chunk, chunk_arg);
     sift_b3_zone_scan_arms(cohort: *mut c_void, arms: *const c_void, heap: *mut HostRel, index: *mut HostRel, keys: *const c_void, nkeys: c_int, snap: *mut sift_abi::HostSnap) [rel = index] =>
-        sift_rs_f1_zone_scan_arms(cohort, arms, heap, index, keys, nkeys, snap);
+        sift_rs_f1_zone_scan_arms(cohort.cast(), arms.cast(), heap, index, keys.cast(), nkeys, snap);
 }
 
 b3_misc_tramp! { pub_out

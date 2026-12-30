@@ -473,7 +473,7 @@ pub(crate) unsafe fn vis_sb_mask_try(
     mask: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { pg::raw::sb_mask(vis.cast_mut().cast(), u64::from(sb), mask.cast(), err) }.0
+    unsafe { pg::raw::sb_mask(vis.cast(), u64::from(sb), mask.cast(), err) }.0
 }
 pub(crate) unsafe fn tomb_deleted_in_try(
     src_p: *mut crate::abi::src::SiftColSourceC,

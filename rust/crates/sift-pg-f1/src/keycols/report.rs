@@ -159,7 +159,7 @@ pub unsafe fn sift_rs_col_pagg_rewrite(
         scan_res?;
         if kept {
             sr.keyauto = true;
-            crate::leaf::pg::ktab_spec(rel.schema.cast_mut().cast(), spec.cast())?;
+            crate::leaf::pg::ktab_spec(rel.schema.cast(), spec.cast())?;
         }
         Ok(())
     }

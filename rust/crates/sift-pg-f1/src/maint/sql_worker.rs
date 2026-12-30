@@ -128,7 +128,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                     }
                     let arr = crate::leaf::pg::run(|eb| {
                         crate::leaf::pg::raw::construct_array(
-                            bl.as_ptr().cast_mut().cast(),
+                            bl.as_ptr().cast(),
                             bl.len() as i64,
                             eb,
                         )

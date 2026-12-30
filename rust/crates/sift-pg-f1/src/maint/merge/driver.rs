@@ -179,12 +179,7 @@ fn pick_big_overlays_impl(
         {
             return Ok(0);
         }
-        let ac = merge::allocate(
-            c"sift_col big overlay pick".as_ptr().cast_mut().cast(),
-            0,
-            0,
-            false,
-        )?;
+        let ac = merge::allocate(c"sift_col big overlay pick".as_ptr().cast(), 0, 0, false)?;
         let cx = ac.allocation.cast::<HostMemCtx>();
         let res = (|| -> Result<c_int, SiftError> {
             let vc = merge::open_view(index, snap.cast(), cx.cast())?;
@@ -210,12 +205,7 @@ pub(crate) fn pick_rewrite_impl(
     rs: &mut RollStepC,
 ) -> Result<c_int, SiftError> {
     unsafe {
-        let ac = merge::allocate(
-            c"sift_col rewrite pick".as_ptr().cast_mut().cast(),
-            0,
-            0,
-            false,
-        )?;
+        let ac = merge::allocate(c"sift_col rewrite pick".as_ptr().cast(), 0, 0, false)?;
         let cx = ac.allocation.cast::<HostMemCtx>();
         use_partitions(segs, nsegs, env);
         let res = (|| -> Result<c_int, SiftError> {
@@ -250,8 +240,7 @@ pub(crate) fn pick_rewrite_impl(
             p_res?;
             close_res?;
             if rs.on {
-                let bc =
-                    merge::allocate(bounded_buf.as_ptr().cast_mut().cast(), v_n as u64, 0, true)?;
+                let bc = merge::allocate(bounded_buf.as_ptr().cast(), v_n as u64, 0, true)?;
                 rs.bounded = bc.allocation.cast();
                 rs.win.bounded = rs.bounded;
             }
@@ -444,9 +433,9 @@ pub(crate) fn merge_switch_impl(
     }
     merge::commit_inputs(
         index,
-        in_segs.cast_mut().cast(),
+        in_segs.cast(),
         i64::from(n),
-        out_segs.cast_mut().cast(),
+        out_segs.cast(),
         i64::from(nout),
         start,
         docs,
@@ -656,7 +645,7 @@ pub unsafe fn sift_rs_maint_rewrite_due_idx(
         MAINT_OVERLAY_ASKED.store(false, Ordering::Relaxed);
         MAINT_REDECIDED.store(false, Ordering::Relaxed);
         let ac = merge::allocate(
-            c"sift_col rewrite due".as_ptr().cast_mut().cast(),
+            c"sift_col rewrite due".as_ptr().cast(),
             env.maint_mem as u64,
             1,
             false,

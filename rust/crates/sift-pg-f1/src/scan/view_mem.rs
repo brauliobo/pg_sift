@@ -29,6 +29,7 @@ use sift_abi::HostRel;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::INVALID_XID;
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_col::settings::SIFT_COL_HF_BLOCK_HITS;
 const COLVIEW_DIR_OFF: usize = size_of::<ColViewHdrC>();
 #[repr(C)]
@@ -76,33 +77,29 @@ pub(crate) unsafe fn scan_view_load_impl(
     keys: *const SiftKeyRangeC,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let sp = src as *mut SiftColSourceC;
+        let sp = &mut *src;
         if !view.is_null() {
-            let (hdr, dir_src) = {
-                let vh = view as *const ColViewHdrC;
-                (*vh, vh.add(1).cast())
-            };
-            let dir_copy = dir_copy_try(dir_src)?;
-            (*sp).dir = dir_copy.cast::<SiftDirSnapshotC>();
-            (*sp).heap_sbs = hdr.heap_sbs;
+            let hdr = *view;
+            let dir_copy = dir_copy_try(view.add(1).cast())?;
+            sp.dir = dir_copy.cast::<SiftDirSnapshotC>();
+            sp.heap_sbs = hdr.heap_sbs;
             return Ok(hdr.ends);
         }
-        let (index, flags) = ((*sp).index, (*sp).flags);
+        let (index, flags) = (sp.index, sp.flags);
         let _ = cwbuf_flush_impl(index)?;
         let nblocks: u32 = host_out(0, |output, err| sift_cpg_rel_nblocks(heap, output, err))?;
         let scope = (flags & crate::scan::SIFT_COLO_SCOPE) != 0;
         let dir: *mut c_void = host_out(ptr::null_mut(), |output, err| {
             dir_read_try(index, scope, keys, output, err)
         })?;
-        let heap_sbs = if nblocks == 0 {
+        sp.dir = dir.cast::<SiftDirSnapshotC>();
+        sp.heap_sbs = if nblocks == 0 {
             0
         } else {
             block_sb(nblocks - 1) + 1
         };
-        (*sp).dir = dir.cast::<SiftDirSnapshotC>();
-        (*sp).heap_sbs = heap_sbs;
         if !keys.is_null() {
-            (*sp).keys = *keys;
+            sp.keys = *keys;
         }
         Ok(false)
     }
@@ -146,15 +143,10 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
     keys: *const SiftCWbufKeysC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sp = src as *mut SiftColSourceC;
-        let (index, mcxt, schema, dir, nwtok_cur) = (
-            (*sp).index,
-            (*sp).mcxt,
-            (*sp).schema,
-            (*sp).dir,
-            (*sp).nwtok,
-        );
-        let own = nwtok_cur >= 0;
+        let (index, mcxt, schema, dir, own) = {
+            let sp = &*src;
+            (sp.index, sp.mcxt, sp.schema, sp.dir, sp.nwtok >= 0)
+        };
         let (nsegs, dirver, segs) = {
             let d = &*dir;
             (d.nsegs as usize, d.version, d.segs_ptr())
@@ -164,11 +156,12 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
         if own {
             wtok = pg_alloc(mcxt, nsegs.max(1) * size_of::<SiftCWbufTokenC>(), 8, true)?
                 as *mut SiftCWbufTokenC;
-            (*sp).wtok = wtok;
-            (*sp).nwtok = 0;
+            let sp = &mut *src;
+            sp.wtok = wtok;
+            sp.nwtok = 0;
         }
         let mut partial = false;
-        for seg in sift_pg_base::guard::opt_slice(segs, nsegs) {
+        for seg in opt_slice(segs, nsegs) {
             if seg.kind != SIFT_SEG_WBUF_OPEN && seg.kind != SIFT_SEG_WBUF_SEALED {
                 continue;
             }
@@ -179,14 +172,14 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
             let tok_ptr = if own {
                 let p = wtok.add(nwtok as usize);
                 nwtok += 1;
-                (*sp).nwtok = nwtok;
+                (*src).nwtok = nwtok;
                 p
             } else {
                 ptr::null_mut()
             };
             sift_rs_cwbuf_batches_keys(
                 index,
-                &*seg,
+                seg,
                 schema,
                 dirver,
                 keys,
@@ -199,16 +192,17 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
             )?;
             partial |= seg_partial;
             let roots = (seg.flags & SIFT_SEG_ROOTS) != 0;
-            for j in 0..(n.max(0) as usize) {
-                scan_add_mem_impl(src, *bs.add(j), true, stamp, roots)?;
+            for &b in opt_slice(bs, n.max(0) as usize) {
+                scan_add_mem_impl(src, b, true, stamp, roots)?;
             }
         }
+        let sp = &mut *src;
         if partial {
-            (*sp).wtok = ptr::null_mut();
-            (*sp).mem_keys = *keys;
+            sp.wtok = ptr::null_mut();
+            sp.mem_keys = *keys;
         }
-        (*sp).mem_partial = partial;
-        (*sp).mem_loaded = true;
+        sp.mem_partial = partial;
+        sp.mem_loaded = true;
         Ok(())
     }
 }
@@ -223,14 +217,10 @@ pub unsafe fn scan_load_mem_impl(
     npreds: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sp = src as *mut SiftColSourceC;
-        let (flags, index, mem_partial, mem_loaded, mem_keys) = (
-            (*sp).flags,
-            (*sp).index,
-            (*sp).mem_partial,
-            (*sp).mem_loaded,
-            (*sp).mem_keys,
-        );
+        let (flags, index, mem_partial, mem_loaded, mem_keys) = {
+            let sp = &*src;
+            (sp.flags, sp.index, sp.mem_partial, sp.mem_loaded, sp.mem_keys)
+        };
         if (flags & SIFT_COLO_NOWBUF) != 0 {
             return Ok(());
         }
@@ -244,11 +234,12 @@ pub unsafe fn scan_load_mem_impl(
             let leaf = sift_cwbuf_key_leaf(index);
             if leaf >= 0 {
                 keys.leaf = leaf;
-                for p in sift_pg_base::guard::opt_slice(preds, npreds.max(0) as usize) {
+                for p in opt_slice(preds, npreds.max(0) as usize) {
                     if p.col != leaf || p.nvals < 1 {
                         continue;
                     }
-                    let v0 = (*p.vals).v as i64;
+                    let vals = opt_slice(p.vals, p.nvals as usize);
+                    let v0 = vals[0].v as i64;
                     match p.op as u32 {
                         SIFT_COL_CMP_EQ => {
                             keys.lo = keys.lo.max(v0);
@@ -260,23 +251,18 @@ pub unsafe fn scan_load_mem_impl(
                                 keys.lo = i64::MAX;
                             }
                         }
-                        SIFT_COL_CMP_LE => {
-                            keys.hi = keys.hi.min(v0);
-                        }
+                        SIFT_COL_CMP_LE => keys.hi = keys.hi.min(v0),
                         SIFT_COL_CMP_GT => {
                             keys.lo = keys.lo.max(if v0 == i64::MAX { i64::MAX } else { v0 + 1 });
                             if v0 == i64::MAX {
                                 keys.hi = i64::MIN;
                             }
                         }
-                        SIFT_COL_CMP_GE => {
-                            keys.lo = keys.lo.max(v0);
-                        }
+                        SIFT_COL_CMP_GE => keys.lo = keys.lo.max(v0),
                         SIFT_COL_CMP_IN => {
-                            let mut lo = v0;
-                            let mut hi = v0;
-                            for k in 1..(p.nvals as usize) {
-                                let vk = (*p.vals.add(k)).v as i64;
+                            let (mut lo, mut hi) = (v0, v0);
+                            for val in &vals[1..] {
+                                let vk = val.v as i64;
                                 lo = lo.min(vk);
                                 hi = hi.max(vk);
                             }
@@ -290,7 +276,7 @@ pub unsafe fn scan_load_mem_impl(
             }
         }
         let mut keys_ptr = if has_keys {
-            &keys as *const SiftCWbufKeysC
+            ptr::from_ref(&keys)
         } else {
             ptr::null()
         };
@@ -301,10 +287,11 @@ pub unsafe fn scan_load_mem_impl(
                 && keys.lo >= mem_keys.lo
                 && keys.hi <= mem_keys.hi)
         {
-            (*sp).nmem = 0;
-            (*sp).nwtok = 0;
-            (*sp).mem_loaded = false;
-            (*sp).mem_partial = false;
+            let sp = &mut *src;
+            sp.nmem = 0;
+            sp.nwtok = 0;
+            sp.mem_loaded = false;
+            sp.mem_partial = false;
             loaded = false;
             keys_ptr = ptr::null();
         }
@@ -317,46 +304,47 @@ pub unsafe fn scan_load_mem_impl(
 pub use self::scan_load_mem_impl as sift_rs_scan_load_mem;
 fn hf_blocks_make(sp: &mut SiftColSourceC, cap: u32) -> Result<(), SiftError> {
     unsafe {
-        let (mcxt, hfgen, old) = (sp.mcxt, sp.hfgen, sp.hfblocks as *mut ColHfBlocksC);
-        let c = pg_alloc(mcxt, size_of::<ColHfBlocksC>(), 8, true)? as *mut ColHfBlocksC;
-        let e =
+        let (mcxt, hfgen, old_ptr) = (sp.mcxt, sp.hfgen, sp.hfblocks as *mut ColHfBlocksC);
+        let c_ptr = pg_alloc(mcxt, size_of::<ColHfBlocksC>(), 8, true)? as *mut ColHfBlocksC;
+        let e_ptr =
             pg_alloc(mcxt, (cap as usize) * size_of::<ColHfBlockC>(), 8, true)? as *mut ColHfBlockC;
-        (*c).hf_gen = hfgen;
-        (*c).cap = cap;
-        (*c).e = e;
-        if !old.is_null() && (*old).hf_gen == hfgen {
-            (*c).seen = (*old).seen;
-            (*c).nseen = (*old).nseen;
-            (*old).seen = ptr::null_mut();
-            let mask = cap - 1;
-            for i in 0..((*old).cap as usize) {
-                let ent = *(*old).e.add(i);
-                if ent.used {
-                    let mut j = hash_u32(ent.blk) & mask;
-                    while (*e.add(j as usize)).used {
-                        j = (j + 1) & mask;
+        let c = &mut *c_ptr;
+        c.hf_gen = hfgen;
+        c.cap = cap;
+        c.e = e_ptr;
+        if let Some(old) = old_ptr.as_mut() {
+            if old.hf_gen == hfgen {
+                c.seen = old.seen;
+                c.nseen = old.nseen;
+                old.seen = ptr::null_mut();
+                let mask = cap - 1;
+                let dst = opt_slice_mut(e_ptr, cap as usize);
+                for &ent in opt_slice(old.e, old.cap as usize) {
+                    if ent.used {
+                        let mut j = hash_u32(ent.blk) & mask;
+                        while dst[j as usize].used {
+                            j = (j + 1) & mask;
+                        }
+                        dst[j as usize] = ent;
+                        c.n += 1;
                     }
-                    *e.add(j as usize) = ent;
-                    (*c).n += 1;
                 }
             }
+            pg_free(old.seen);
+            pg_free(old.e);
+            pg_free(old_ptr);
         }
-        if !old.is_null() {
-            pg_free((*old).seen);
-            pg_free((*old).e);
-            pg_free(old);
-        }
-        sp.hfblocks = c.cast();
+        sp.hfblocks = c_ptr.cast();
         Ok(())
     }
 }
-unsafe fn col_hf_block(sp: *mut SiftColSourceC, blk: u32) -> Result<*mut ColHfBlockC, SiftError> {
+unsafe fn col_hf_block(sp: &mut SiftColSourceC, blk: u32) -> Result<*mut ColHfBlockC, SiftError> {
     unsafe {
-        let (mut c, hfgen, mcxt) = ((*sp).hfblocks as *mut ColHfBlocksC, (*sp).hfgen, (*sp).mcxt);
+        let (mut c, hfgen, mcxt) = (sp.hfblocks as *mut ColHfBlocksC, sp.hfgen, sp.mcxt);
         if c.is_null() || (*c).hf_gen != hfgen {
-            (*sp).hfblocks = ptr::null_mut();
-            hf_blocks_make(&mut *(sp), 64)?;
-            c = (*sp).hfblocks as *mut ColHfBlocksC;
+            sp.hfblocks = ptr::null_mut();
+            hf_blocks_make(sp, 64)?;
+            c = sp.hfblocks as *mut ColHfBlocksC;
         }
         if blk >= HF_SEEN_MAX {
             return Ok(ptr::null_mut());
@@ -373,15 +361,17 @@ unsafe fn col_hf_block(sp: *mut SiftColSourceC, blk: u32) -> Result<*mut ColHfBl
             cr.seen = s;
             cr.nseen = n;
         }
+        let seen = opt_slice_mut(cr.seen, cr.nseen as usize);
         let bit = 1u64 << (blk % 64);
-        if (*cr.seen.add(word as usize) & bit) == 0 {
-            *cr.seen.add(word as usize) |= bit;
+        if (seen[word as usize] & bit) == 0 {
+            seen[word as usize] |= bit;
             return Ok(ptr::null_mut());
         }
         let mut mask = cr.cap - 1;
         let mut i = hash_u32(blk) & mask;
+        let entries = opt_slice_mut(cr.e, cr.cap as usize);
         loop {
-            let ent = &mut *cr.e.add(i as usize);
+            let ent = &mut entries[i as usize];
             if !ent.used {
                 break;
             }
@@ -395,29 +385,25 @@ unsafe fn col_hf_block(sp: *mut SiftColSourceC, blk: u32) -> Result<*mut ColHfBl
                 return Ok(ptr::null_mut());
             }
             let next_cap = cr.cap * 2;
-            hf_blocks_make(&mut *(sp), next_cap)?;
-            c = (*sp).hfblocks as *mut ColHfBlocksC;
-            let cr2 = &mut *c;
+            hf_blocks_make(sp, next_cap)?;
+            let cr2 = &mut *sp.hfblocks.cast::<ColHfBlocksC>();
             mask = cr2.cap - 1;
             i = hash_u32(blk) & mask;
-            while (*cr2.e.add(i as usize)).used {
+            let entries2 = opt_slice_mut(cr2.e, cr2.cap as usize);
+            while entries2[i as usize].used {
                 i = (i + 1) & mask;
             }
-            {
-                let ent = &mut *cr2.e.add(i as usize);
-                ent.used = true;
-                ent.blk = blk;
-                cr2.n += 1;
-                return Ok(ent);
-            }
-        }
-        {
-            let ent = &mut *cr.e.add(i as usize);
+            let ent = &mut entries2[i as usize];
             ent.used = true;
             ent.blk = blk;
-            cr.n += 1;
-            Ok(ent)
+            cr2.n += 1;
+            return Ok(ent);
         }
+        let ent = &mut entries[i as usize];
+        ent.used = true;
+        ent.blk = blk;
+        cr.n += 1;
+        Ok(ent)
     }
 }
 pub(crate) unsafe fn col_hf_block_any_impl(
@@ -425,7 +411,7 @@ pub(crate) unsafe fn col_hf_block_any_impl(
     blk: u32,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let b = col_hf_block(src as *mut SiftColSourceC, blk)?;
+        let b = col_hf_block(&mut *src, blk)?;
         if b.is_null() {
             return col_hf_deleted_impl(src, blk, 1, ptr::null_mut());
         }
@@ -445,7 +431,7 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
     gone: *mut u64,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let sp = src as *mut SiftColSourceC;
+        let sp = &mut *src;
         let b = col_hf_block(sp, blk)?;
         if !b.is_null() {
             let br = &*b;
@@ -456,10 +442,10 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
             }
         }
         let (index, hflog, snap, memo) = (
-            (*sp).index,
-            (*sp).hflog,
-            (*sp).snap,
-            ptr::addr_of_mut!((*sp).hfmemo).cast(),
+            sp.index,
+            sp.hflog,
+            sp.snap,
+            ptr::addr_of_mut!(sp.hfmemo).cast(),
         );
         let ok = sift_pg_base::guard::result_out(false, |output| {
             tomb_deleted_offsets_try(index, hflog, snap, blk, 4096, gone, memo, output)

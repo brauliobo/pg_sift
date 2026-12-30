@@ -423,7 +423,7 @@ pub(crate) unsafe fn open_old_index(
         let cm = cstr_of(&format!(
             "sift_col index \"{inm}\" is built from the heap: {why_s}"
         ));
-        let _ = unsafe { pg::build_log(false, cm.as_ptr().cast_mut().cast()) };
+        let _ = unsafe { pg::build_log(false, cm.as_ptr().cast()) };
         0.0
     };
     Ok(Some((Box::into_raw(old).cast(), rows, blocks, why, seq_us)))

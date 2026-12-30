@@ -121,7 +121,7 @@ pub(crate) unsafe fn conn_scan_pairs_rs(
                             idx,
                             snap,
                             0,
-                            atts.as_ptr().cast_mut().cast(),
+                            atts.as_ptr().cast(),
                             natts,
                             eb,
                         )
@@ -242,7 +242,7 @@ pub(crate) unsafe fn conn_probe_open_rs(
                 idx,
                 pr.snap,
                 1,
-                pr.reads.as_ptr().cast_mut().cast(),
+                pr.reads.as_ptr().cast(),
                 i64::from(pr.nreads),
                 eb,
             )

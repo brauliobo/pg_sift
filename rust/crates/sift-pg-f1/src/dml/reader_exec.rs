@@ -634,7 +634,7 @@ fn begin_window_rs(t: &mut SiftF1TblRs, sb_lo: u32) -> Result<(), SiftError> {
             i64::from(nz),
             p.src,
             preds.as_mut_ptr().cast(),
-            z_ptr,
+            z_ptr.cast(),
             u64::from(sb_lo),
             u64::from(sb_hi),
         )?;

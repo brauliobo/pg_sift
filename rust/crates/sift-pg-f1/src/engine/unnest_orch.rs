@@ -26,36 +26,36 @@ pub unsafe fn sift_rs_eng_unnest_prep_mask(
 ) {
     unsafe {
         let nu = n.max(0) as usize;
-        let words = (nu + 63) / 64;
-        for w in 0..words {
-            let mut m = if !src_mask.is_null() {
-                *src_mask.add(w)
-            } else {
-                u64::MAX
-            };
+        let words = nu.div_ceil(64);
+        let src = opt_slice(src_mask, words);
+        let dst = opt_slice_mut(dst_mask, words);
+        for (w, slot) in dst.iter_mut().enumerate() {
+            let mut m = if src.is_empty() { u64::MAX } else { src[w] };
             if w + 1 == words && (nu & 63) != 0 {
                 m &= (1u64 << (nu & 63)) - 1;
             }
-            *dst_mask.add(w) = m;
+            *slot = m;
         }
         if has_eb {
-            for w in 0..words {
+            let poisons = opt_slice(stream_poisons, nst.max(0) as usize);
+            let bqcols = opt_slice(bqcol, nbq.max(0) as usize);
+            let pout = opt_slice_mut(poison_out, words);
+            for (w, dst_p) in pout.iter_mut().enumerate() {
                 let mut p = 0u64;
-                for s in 0..(nst.max(0) as usize) {
-                    p |= *(*stream_poisons.add(s)).add(w);
+                for &sp in poisons {
+                    p |= opt_slice(sp, words)[w];
                 }
                 if !raises.is_null() {
-                    for c in 0..(nbq.max(0) as usize) {
-                        let col = *bqcol.add(c);
+                    for &col in bqcols {
                         if col >= 0 {
-                            let rp = *raises.add(col as usize);
+                            let rp = opt_slice(raises, col as usize + 1)[col as usize];
                             if !rp.is_null() {
-                                p |= *rp.add(w);
+                                p |= opt_slice(rp, words)[w];
                             }
                         }
                     }
                 }
-                *poison_out.add(w) = p;
+                *dst_p = p;
             }
         }
     }
@@ -100,7 +100,10 @@ pub unsafe fn sift_rs_eng_unnest_apply_tests(
             if !flag_needed[k] {
                 continue;
             }
-            let (fd, fv) = (*flag_data.add(k), *flag_valid.add(k));
+            let (fd, fv) = (
+                opt_slice(flag_data, count)[k],
+                opt_slice(flag_valid, count)[k],
+            );
             let (data, valid, yes, held) = (
                 opt_slice_mut(fd, n as usize),
                 opt_slice_mut(fv, words as usize),
@@ -137,15 +140,19 @@ pub unsafe fn sift_rs_eng_unnest_emit_tested(
     ctx: *mut c_void,
 ) {
     unsafe {
-        let words = ((n + 63) / 64) as usize;
+        let words = n.div_ceil(64) as usize;
+        let mask_sl = opt_slice(mask, words);
+        let held_sl = opt_slice(held, words);
+        let pidx_sl = opt_slice_mut(pidx, batch_max as usize);
+        let eidx_sl = opt_slice_mut(eidx, batch_max as usize);
         let mut m = 0u32;
-        for w in 0..words {
-            let mut bits = *mask.add(w) & *held.add(w);
+        for (w, (&mw, &hw)) in mask_sl.iter().zip(held_sl).enumerate() {
+            let mut bits = mw & hw;
             while bits != 0 {
                 let b = bits.trailing_zeros();
                 bits &= bits - 1;
-                *pidx.add(m as usize) = (w as u32) * 64 + b;
-                *eidx.add(m as usize) = gather_none;
+                pidx_sl[m as usize] = (w as u32) * 64 + b;
+                eidx_sl[m as usize] = gather_none;
                 m += 1;
                 if m == batch_max {
                     emit_cb(ctx, m);
@@ -156,8 +163,8 @@ pub unsafe fn sift_rs_eng_unnest_emit_tested(
         if m > 0 {
             emit_cb(ctx, m);
         }
-        for w in 0..words {
-            let mut bits = *mask.add(w) & !*held.add(w);
+        for (w, (&mw, &hw)) in mask_sl.iter().zip(held_sl).enumerate() {
+            let mut bits = mw & !hw;
             while bits != 0 {
                 let b = bits.trailing_zeros();
                 bits &= bits - 1;
@@ -200,13 +207,20 @@ pub unsafe fn sift_rs_eng_un_cube_bind(
             }
             -1
         };
-        for e in 0..(nel.max(0) as usize) {
+        let nel_u = nel.max(0) as usize;
+        let naggs_u = naggs.max(0) as usize;
+        let (eleaf, evtype, cdim) = (
+            opt_slice(elem_leaf, nel_u),
+            opt_slice(elem_vtype, nel_u),
+            opt_slice_mut(cdim_out, nel_u),
+        );
+        for e in 0..nel_u {
             if ((dims_mask >> e) & 1) == 0 {
                 continue;
             }
-            let t = (*elem_vtype.add(e)) as u32;
-            let d = find_dim(*elem_leaf.add(e));
-            *cdim_out.add(e) = d;
+            let t = evtype[e] as u32;
+            let d = find_dim(eleaf[e]);
+            cdim[e] = d;
             if d < 0
                 || (t != SVEC_STRVIEW && t != SVEC_I64)
                 || (!rr.dict[d as usize].is_null()) != (t == SVEC_STRVIEW)
@@ -214,9 +228,16 @@ pub unsafe fn sift_rs_eng_un_cube_bind(
                 return false;
             }
         }
-        for j in 0..(naggs.max(0) as usize) {
-            let kind = (*agg_kind.add(j)) as u32;
-            let src = *agg_src.add(j);
+        let (akind, asrc, aslot, af64, meas) = (
+            opt_slice(agg_kind, naggs_u),
+            opt_slice(agg_src, naggs_u),
+            opt_slice(agg_slot, naggs_u),
+            opt_slice(agg_is_f64, naggs_u),
+            opt_slice_mut(meas_out, naggs_u),
+        );
+        for j in 0..naggs_u {
+            let kind = akind[j] as u32;
+            let src = asrc[j];
             if kind == SAGG_COUNT_DISTINCT
                 || (kind != SAGG_COUNT_STAR && src != SAGG_SRC_ELEM as i32)
             {
@@ -225,9 +246,9 @@ pub unsafe fn sift_rs_eng_un_cube_bind(
             let leaf = if kind == SAGG_COUNT_STAR {
                 -1
             } else {
-                *elem_leaf.add(*agg_slot.add(j) as usize)
+                eleaf[aslot[j] as usize]
             };
-            let flt = *agg_is_f64.add(j);
+            let flt = af64[j];
             let d = if leaf >= 0 { find_dim(leaf) } else { -1 };
             let m = if leaf >= 0 { find_meas(leaf) } else { -1 };
             let slot = if kind == SAGG_COUNT_STAR {
@@ -237,7 +258,7 @@ pub unsafe fn sift_rs_eng_un_cube_bind(
             } else {
                 m
             };
-            *meas_out.add(j) = slot;
+            meas[j] = slot;
             if slot < 0 || kind == SAGG_COUNT {
                 if slot == -1 && kind != SAGG_COUNT_STAR {
                     return false;
@@ -297,9 +318,8 @@ pub unsafe fn sift_rs_eng_unnest_walk_bits(
     ctx: *mut c_void,
 ) {
     unsafe {
-        let words = ((n + 63) / 64) as usize;
-        for w in 0..words {
-            let mut b = *bits.add(w);
+        for (w, &word) in opt_slice(bits, n.div_ceil(64) as usize).iter().enumerate() {
+            let mut b = word;
             while b != 0 {
                 let bit = b.trailing_zeros();
                 b &= b - 1;
@@ -325,14 +345,12 @@ pub unsafe fn sift_rs_eng_unnest_union_arm(
 ) -> bool {
     unsafe {
         let mut nc = *in_ncols;
-        let mut cols_tmp = Vec::with_capacity(max_cols.max(0) as usize);
-        for j in 0..(nc.max(0) as usize) {
-            cols_tmp.push(*in_cols.add(j));
-        }
-        for (i, &c) in (opt_slice(arm_cols, arm_ncols.max(0) as usize))
-            .iter()
-            .enumerate()
-        {
+        let max_u = max_cols.max(0) as usize;
+        let mut cols_tmp = Vec::with_capacity(max_u);
+        cols_tmp.extend_from_slice(opt_slice(in_cols, nc.max(0) as usize));
+        let arm_u = arm_ncols.max(0) as usize;
+        let col_map_sl = opt_slice_mut(col_map, arm_u);
+        for (i, &c) in opt_slice(arm_cols, arm_u).iter().enumerate() {
             let mut idx = -1;
             for (j, a) in cols_tmp.iter().enumerate() {
                 if a.attno == c.attno
@@ -355,7 +373,7 @@ pub unsafe fn sift_rs_eng_unnest_union_arm(
                 nc += 1;
                 cols_tmp.push(c);
             }
-            *col_map.add(i) = idx;
+            col_map_sl[i] = idx;
         }
         let (mut enext, mut elems) = (*es_io, *elems_io);
         if has_elems {
@@ -384,7 +402,9 @@ pub unsafe fn sift_rs_eng_unnest_union_arm(
                     child_int_bits: [0; SIFT_F1_MAX_ELEM_COLS],
                 };
             }
-            for c in 0..(ae.nchild.max(0) as usize) {
+            let nch = ae.nchild.max(0) as usize;
+            let cmap = opt_slice_mut(child_map, nch);
+            for c in 0..nch {
                 let mut idx = -1;
                 for j in 0..(enext.nchild.max(0) as usize) {
                     if enext.child_leaf[j] == ae.child_leaf[c]
@@ -410,13 +430,11 @@ pub unsafe fn sift_rs_eng_unnest_union_arm(
                     enext.child_int_bits[u] = ae.child_int_bits[c];
                     enext.child_null_raises[u] = ae.child_null_raises[c];
                 }
-                *child_map.add(c) = idx;
+                cmap[c] = idx;
             }
             elems = true;
         }
-        for (j, col) in cols_tmp.iter().enumerate() {
-            *in_cols.add(j) = *col;
-        }
+        opt_slice_mut(in_cols, cols_tmp.len()).copy_from_slice(&cols_tmp);
         *in_ncols = nc;
         *es_io = enext;
         *elems_io = elems;
@@ -446,16 +464,25 @@ pub unsafe fn sift_rs_eng_un_cube_run_tuples(
         let rr = &*r;
         let nel_u = nel.max(0) as usize;
         let naggs_u = naggs.max(0) as usize;
+        let nt = rr.ntuples as usize;
+        let (cdim_sl, ev_data_sl, ev_valid_sl, akind, af64, meas_sl, counts) = (
+            opt_slice(cdim, nel_u),
+            opt_slice(ev_data, nel_u),
+            opt_slice(ev_valid, nel_u),
+            opt_slice(agg_kind, naggs_u),
+            opt_slice(agg_is_f64, naggs_u),
+            opt_slice(meas, naggs_u),
+            opt_slice(rr.count, nt),
+        );
+        let acc_sl = opt_slice_mut(acc, (vec_len as usize) * naggs_u);
         let zero_valid = || {
-            for &vp in opt_slice(ev_valid, nel_u) {
+            for &vp in ev_valid_sl {
                 opt_slice_mut(vp, vec_words).fill(0);
             }
         };
         zero_valid();
         let mut n = 0u32;
-        for t in 0..rr.ntuples {
-            let tu = t as usize;
-            let cnt = *rr.count.add(tu);
+        for (tu, &cnt) in counts.iter().enumerate() {
             if cnt == 0 {
                 continue;
             }
@@ -463,50 +490,48 @@ pub unsafe fn sift_rs_eng_un_cube_run_tuples(
                 if ((dims_mask >> e) & 1) == 0 {
                     continue;
                 }
-                let d = (*cdim.add(e)) as usize;
-                if !rr.isnull[d].is_null() && *rr.isnull[d].add(tu) != 0 {
+                let d = cdim_sl[e] as usize;
+                if !rr.isnull[d].is_null() && opt_slice(rr.isnull[d], nt)[tu] != 0 {
                     continue;
                 }
-                let k = *rr.key[d].add(tu);
+                let k = opt_slice(rr.key[d], nt)[tu];
                 if !rr.dict[d].is_null() {
                     strview_cb(ctx, e as i32, n, rr.dict[d].cast(), k as u32);
                 } else {
-                    let dp = (*ev_data.add(e)).cast::<i64>();
-                    *dp.add(n as usize) = k;
+                    core::ptr::write_unaligned(ev_data_sl[e].cast::<i64>().add(n as usize), k);
                 }
-                let vp = *ev_valid.add(e);
-                *vp.add((n >> 6) as usize) |= 1u64 << (n & 63);
+                opt_slice_mut(ev_valid_sl[e], vec_words)[(n >> 6) as usize] |= 1u64 << (n & 63);
             }
             for j in 0..naggs_u {
-                let kind = (*agg_kind.add(j)) as u32;
-                let (m, flt) = (*meas.add(j), *agg_is_f64.add(j));
-                let out = acc.add((n as usize) * naggs_u + j);
+                let kind = akind[j] as u32;
+                let (m, flt) = (meas_sl[j], af64[j]);
+                let out = &mut acc_sl[(n as usize) * naggs_u + j];
                 *out = AggAccC::default();
                 if m == UN_ROWS_ONLY {
-                    (*out).n = i64::from(cnt);
+                    out.n = i64::from(cnt);
                 } else if m < UN_ROWS_ONLY {
                     let dd = (-2 - m) as usize;
-                    let is_n = !rr.isnull[dd].is_null() && *rr.isnull[dd].add(tu) != 0;
-                    (*out).n = if is_n { 0 } else { i64::from(cnt) };
+                    let is_n = !rr.isnull[dd].is_null() && opt_slice(rr.isnull[dd], nt)[tu] != 0;
+                    out.n = if is_n { 0 } else { i64::from(cnt) };
                 } else {
                     let mu = m as usize;
-                    let nn = i64::from(*rr.nn[mu].add(tu));
+                    let nn = i64::from(opt_slice(rr.nn[mu], nt)[tu]);
                     if kind == SAGG_COUNT {
-                        (*out).n = nn;
+                        out.n = nn;
                     } else if kind == SAGG_MIN || kind == SAGG_MAX {
-                        let imin = if flt { 0 } else { *rr.min[mu].add(tu) };
-                        let imax = if flt { 0 } else { *rr.max[mu].add(tu) };
-                        let fmin = if flt { *rr.minf[mu].add(tu) } else { 0.0 };
-                        let fmax = if flt { *rr.maxf[mu].add(tu) } else { 0.0 };
-                        extreme_acc(flt, kind == SAGG_MIN, nn, imin, imax, fmin, fmax, &mut *out);
+                        let imin = if flt { 0 } else { opt_slice(rr.min[mu], nt)[tu] };
+                        let imax = if flt { 0 } else { opt_slice(rr.max[mu], nt)[tu] };
+                        let fmin = if flt { opt_slice(rr.minf[mu], nt)[tu] } else { 0.0 };
+                        let fmax = if flt { opt_slice(rr.maxf[mu], nt)[tu] } else { 0.0 };
+                        extreme_acc(flt, kind == SAGG_MIN, nn, imin, imax, fmin, fmax, out);
                     } else {
                         let isum = if flt {
                             0
                         } else {
                             rr.sum[mu].cast::<i128>().add(tu).read_unaligned()
                         };
-                        let fsum = if flt { *rr.sumf[mu].add(tu) } else { 0.0 };
-                        sift_f1_sum_acc(flt, nn, isum, fsum, &mut *out);
+                        let fsum = if flt { opt_slice(rr.sumf[mu], nt)[tu] } else { 0.0 };
+                        sift_f1_sum_acc(flt, nn, isum, fsum, out);
                     }
                 }
             }

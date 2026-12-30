@@ -129,17 +129,9 @@ pub(crate) unsafe fn sift_rs_maint_key_meets(vr: &RewriteViewC, i: c_int) -> boo
         if ii >= n {
             return false;
         }
-        let (klo_i, khi_i) = (*vr.klo.add(ii), *vr.khi.add(ii));
-        for j in 0..n {
-            if j == ii {
-                continue;
-            }
-            let (klo_j, khi_j) = (*vr.klo.add(j), *vr.khi.add(j));
-            if klo_i < khi_j && klo_j < khi_i {
-                return true;
-            }
-        }
-        false
+        let (klo, khi) = (opt_slice(vr.klo, n), opt_slice(vr.khi, n));
+        let (klo_i, khi_i) = (klo[ii], khi[ii]);
+        (0..n).any(|j| j != ii && klo_i < khi[j] && klo[j] < khi_i)
     }
 }
 pub(crate) unsafe fn sift_rs_maint_overlay_set(
@@ -158,15 +150,14 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
             return Ok(());
         }
         let n = vr.n.max(0) as usize;
+        let imms = opt_slice(vr.imm, n);
+        let segs = opt_slice(vr.seg, n);
+        let take_sl = opt_slice_mut(take, n);
         let part_kb = MAINT_PART_KB.load(Ordering::Relaxed);
-        let mut large = 0u64;
-        for i in 0..n {
-            large = large.max((*vr.imm.add(i)).bytes);
-        }
+        let large = imms.iter().map(|e| e.bytes).max().unwrap_or(0);
         let mut idx: Vec<usize> = Vec::with_capacity(n);
         let mut total_u = 0usize;
-        for (i, imm) in opt_slice(vr.imm, n).iter().enumerate() {
-            let seg = *vr.seg.add(i);
+        for (i, (imm, &seg)) in imms.iter().zip(segs).enumerate() {
             total_u += (*seg).nsb as usize;
             let is_cand = (imm.flags & SIFT_SEG_UNIT) == 0
                 && if part_kb > 0 {
@@ -192,10 +183,10 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
         if wal_pct > 0.0 {
             limit = limit.min(((wal_bytes as f64) * wal_pct / 100.0) as u64);
         }
-        sift_host::sort::sort_by_key(&mut idx[..], |&i| (*vr.imm.add(i)).bytes);
+        sift_host::sort::sort_by_key(&mut idx[..], |&i| imms[i].bytes);
         let (mut bytes, mut ntake) = (0u64, 0usize);
         for &i in &idx {
-            let b = (*vr.imm.add(i)).bytes;
+            let b = imms[i].bytes;
             if bytes + b >= limit {
                 break;
             }
@@ -204,11 +195,11 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
         }
         let forced = idx.len() > 4;
         let least = if forced { ntake.min(idx.len() - 3) } else { 2 };
-        while ntake > least && bytes * 100 < 200 * (*vr.imm.add(idx[ntake - 1])).bytes {
+        while ntake > least && bytes * 100 < 200 * imms[idx[ntake - 1]].bytes {
             ntake -= 1;
-            bytes -= (*vr.imm.add(idx[ntake])).bytes;
+            bytes -= imms[idx[ntake]].bytes;
         }
-        if ntake < 2 || (!forced && bytes * 100 < 200 * (*vr.imm.add(idx[ntake - 1])).bytes) {
+        if ntake < 2 || (!forced && bytes * 100 < 200 * imms[idx[ntake - 1]].bytes) {
             return Ok(());
         }
         let mut sp: Vec<KeySpanC> = Vec::with_capacity(total_u);
@@ -217,8 +208,8 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
             ..Default::default()
         };
         for &ii in &idx[..ntake] {
-            let (imm, seg) = (&*vr.imm.add(ii), *vr.seg.add(ii));
-            *take.add(ii) = true;
+            let (imm, seg) = (&imms[ii], segs[ii]);
+            take_sl[ii] = true;
             out_ev.n += 1;
             out_ev.rows += imm.ndocs;
             let nsb = (*seg).nsb;
@@ -236,15 +227,11 @@ pub(crate) unsafe fn sift_rs_maint_overlay_set(
             }
         }
         if out_ev.n < 2 || sp.is_empty() {
-            for i in 0..n {
-                *take.add(i) = false;
-            }
+            take_sl.fill(false);
             return Ok(());
         }
-        out_ev.cover = sift_rs_maint_span_cover(
-            opt_slice_mut(sp.as_mut_ptr(), (sp.len() as u64) as usize),
-            sp.len() as u64,
-        );
+        let sp_len = sp.len() as u64;
+        out_ev.cover = sift_rs_maint_span_cover(&mut sp, sp_len);
         *ev = out_ev;
         *out_ok = true;
         Ok(())
@@ -256,22 +243,19 @@ pub(crate) unsafe fn sift_rs_maint_pick_big_overlays_view(
 ) -> c_int {
     unsafe {
         let n = vr.n.max(0) as usize;
+        let (imms, kover, klo, khi) = (
+            opt_slice(vr.imm, n),
+            opt_slice(vr.kover, n),
+            opt_slice(vr.klo, n),
+            opt_slice(vr.khi, n),
+        );
         let mut big = vec![false; n];
         for i in 0..n {
-            if !(*vr.kover.add(i)) {
+            if !kover[i] {
                 continue;
             }
-            let (gi, loi, hii) = ((*vr.imm.add(i)).seg_gen, *vr.klo.add(i), *vr.khi.add(i));
-            for j in 0..n {
-                if *vr.kover.add(j)
-                    && (*vr.imm.add(j)).seg_gen < gi
-                    && loi < *vr.khi.add(j)
-                    && *vr.klo.add(j) < hii
-                {
-                    big[i] = true;
-                    break;
-                }
-            }
+            let (gi, loi, hii) = (imms[i].seg_gen, klo[i], khi[i]);
+            big[i] = (0..n).any(|j| kover[j] && imms[j].seg_gen < gi && loi < khi[j] && klo[j] < hii);
         }
         let mut deepest: Option<usize> = None;
         let mut depth = 0usize;
@@ -279,31 +263,29 @@ pub(crate) unsafe fn sift_rs_maint_pick_big_overlays_view(
             if !big[i] {
                 continue;
             }
-            let loi = *vr.klo.add(i);
-            let mut d = 0usize;
-            for j in 0..n {
-                if big[j] && *vr.klo.add(j) <= loi && loi < *vr.khi.add(j) {
-                    d += 1;
-                }
-            }
+            let loi = klo[i];
+            let d = (0..n)
+                .filter(|&j| big[j] && klo[j] <= loi && loi < khi[j])
+                .count();
             if d > depth {
                 depth = d;
                 deepest = Some(i);
             }
         }
-        let mut out_n: c_int = 0;
+        let mut out_n = 0usize;
         if let Some(dp) = deepest
             && depth >= 3
         {
-            let lod = *vr.klo.add(dp);
+            let lod = klo[dp];
+            let sel_sl = opt_slice_mut(sel, n);
             for j in 0..n {
-                if big[j] && *vr.klo.add(j) <= lod && lod < *vr.khi.add(j) {
-                    *sel.add(out_n as usize) = *vr.imm.add(j);
+                if big[j] && klo[j] <= lod && lod < khi[j] {
+                    sel_sl[out_n] = imms[j];
                     out_n += 1;
                 }
             }
         }
-        out_n
+        out_n as c_int
     }
 }
 pub(crate) unsafe fn sift_rs_maint_roll_pick(
@@ -315,17 +297,27 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
     unsafe {
         let n = vr.n.max(0) as usize;
         let np = vr.np.max(0) as usize;
+        let (imms, stale, part, klo_sl, khi_sl, segs, los) = (
+            opt_slice(vr.imm, n),
+            opt_slice(vr.stale, n),
+            opt_slice(vr.part, n),
+            opt_slice(vr.klo, n),
+            opt_slice(vr.khi, n),
+            opt_slice(vr.seg, n),
+            opt_slice(vr.lo, np),
+        );
+        let take_sl = opt_slice_mut(take, n);
         let cur_pass = MAINT_PASS_GEN.load(Ordering::Relaxed);
         let mut pass = cur_pass;
         let mut all = cur_pass != 0 && PASS_ALL.load(Ordering::Relaxed);
         let mut newest = vec![0u64; np];
         let mut work = vec![false; np];
-        for (i, imm) in opt_slice(vr.imm, n).iter().enumerate() {
-            let d = (imm.flags & SIFT_SEG_DIRTY) != 0 || *vr.stale.add(i);
+        for (i, imm) in imms.iter().enumerate() {
+            let d = (imm.flags & SIFT_SEG_DIRTY) != 0 || stale[i];
             if cur_pass == 0 {
                 pass = pass.max(imm.seg_gen);
             }
-            let pi = *vr.part.add(i);
+            let pi = part[i];
             if cur_pass == 0 && pi < 0 && d {
                 all = true;
             }
@@ -352,10 +344,10 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
         rsr.win.bounded = rsr.bounded.cast_const();
         rsr.win.unit_base = u32::MAX;
         if rsr.win.has_lo {
-            rsr.win.lo = *vr.lo.add(at);
+            rsr.win.lo = los[at];
         }
         if rsr.win.has_hi {
-            rsr.win.hi = *vr.lo.add(at + 1);
+            rsr.win.hi = los[at + 1];
         }
         let lo_edge = if rsr.win.has_lo {
             edge_leaf(&rsr.win.lo)
@@ -367,23 +359,23 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
         } else {
             i64::MAX
         };
-        for (i, imm) in opt_slice(vr.imm, n).iter().enumerate() {
-            let pi = *vr.part.add(i);
+        for (i, imm) in imms.iter().enumerate() {
+            let pi = part[i];
             let own = pi == at as i32;
             let ov = pi < 0;
-            let (klo, khi) = (*vr.klo.add(i), *vr.khi.add(i));
+            let (klo, khi) = (klo_sl[i], khi_sl[i]);
             let inw = if klo > khi {
                 !rsr.win.has_hi
             } else {
                 (!rsr.win.has_lo || khi >= lo_edge) && (!rsr.win.has_hi || klo <= hi_edge)
             };
-            let tk = *take.add(i) || own || (ov && inw);
-            *take.add(i) = tk;
+            let tk = take_sl[i] || own || (ov && inw);
+            take_sl[i] = tk;
             if own {
                 rsr.win.unit_base = rsr.win.unit_base.min(imm.sb_lo);
             }
             if tk {
-                let lrows = cseg_live_rows(*vr.seg.add(i))?;
+                let lrows = cseg_live_rows(segs[i])?;
                 let live = if imm.ndocs > 0 {
                     (imm.bytes as f64) * (lrows as f64) / (imm.ndocs as f64)
                 } else {
@@ -414,7 +406,7 @@ pub(crate) unsafe fn sift_rs_maint_roll_pick(
             let groups = ahead.min(ROLL_PIECES);
             for g in 1..groups {
                 let idx_b = at + (g * ahead / groups) + 1;
-                rsr.high[rsr.nhigh as usize] = *vr.lo.add(idx_b);
+                rsr.high[rsr.nhigh as usize] = los[idx_b];
                 rsr.nhigh += 1;
             }
         }
@@ -447,15 +439,18 @@ pub(crate) unsafe fn sift_rs_maint_mostly_dead(
                     true
                 } else {
                     let mut bits = vec![0u64; crate::seg::net::col_nwords(SIFT_COL_UNIT_MAX_ROWS)];
-                    let (mut scan, nsb) = (0u64, (*seg).nsb);
-                    for u in 0..nsb {
+                    let mut scan = 0u64;
+                    let nsb = (*seg).nsb;
+                    let sbdir = opt_slice((*seg).sbdir, nsb as usize);
+                    for (u, sb) in sbdir.iter().enumerate() {
+                        let u = u as u32;
                         let dirty = host_out(false, |output, err| {
                             sift_rs_cseg_dirty_any(seg, u, 1, output, err)
                         })?;
                         if !dirty {
                             continue;
                         }
-                        let nrows = (*(*seg).sbdir.add(u as usize)).nrows;
+                        let nrows = sb.nrows;
                         cseg_live_impl(seg, u, bits.as_mut_ptr())?;
                         let nw = ((nrows as usize) + 63) / 64;
                         let live_u: u32 = bits.iter().take(nw).map(|w| w.count_ones()).sum();
@@ -491,13 +486,13 @@ pub(crate) unsafe fn sift_rs_maint_all_part(
 ) -> bool {
     unsafe {
         let nu = n.max(0) as usize;
-        let mut sg: Vec<u64> = (0..nu).map(|i| (*sel.add(i)).seg_gen).collect();
+        let mut sg: Vec<u64> = opt_slice(sel, nu).iter().map(|e| e.seg_gen).collect();
         sg.sort_unstable();
         let mut found = 0usize;
         for pk in opt_slice(parts, np.max(0) as usize) {
-            for e in pk.first..(pk.first + pk.n) {
-                let g = (*ents.add(e as usize)).seg_gen;
-                if sg.binary_search(&g).is_ok() {
+            let end = (pk.first + pk.n) as usize;
+            for ent in &opt_slice(ents, end)[pk.first as usize..end] {
+                if sg.binary_search(&ent.seg_gen).is_ok() {
                     found += 1;
                 }
             }
@@ -525,6 +520,15 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
     unsafe {
         let vr = &*v;
         let n = vr.n.max(0) as usize;
+        let (imms, segs, stale, over, part, klo_sl, khi_sl) = (
+            opt_slice(vr.imm, n),
+            opt_slice(vr.seg, n),
+            opt_slice(vr.stale, n),
+            opt_slice(vr.over, n),
+            opt_slice(vr.part, n),
+            opt_slice(vr.klo, n),
+            opt_slice(vr.khi, n),
+        );
         let part_kb = MAINT_PART_KB.load(Ordering::Relaxed);
         let after_build = maint_after_build.load(Ordering::Relaxed);
         let overlay_asked = MAINT_OVERLAY_ASKED.load(Ordering::Relaxed);
@@ -535,9 +539,9 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
         let (mut wsh, mut listed, mut dirty_over, mut work) = (0u64, 0u64, false, false);
         let mut cut = keyed && part_kb > 0;
         let mut paced = false;
-        for (i, imm) in opt_slice(vr.imm, n).iter().enumerate() {
-            let seg = *vr.seg.add(i);
-            let (nsb, stale_i) = ((*seg).nsb, *vr.stale.add(i));
+        for (i, imm) in imms.iter().enumerate() {
+            let seg = segs[i];
+            let (nsb, stale_i) = ((*seg).nsb, stale[i]);
             let d = if stale_i {
                 nsb
             } else if (imm.flags & SIFT_SEG_DIRTY) != 0 {
@@ -555,7 +559,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
                 if !sift_rs_maint_is_partition(imm) {
                     nover += 1;
                 }
-            } else if *vr.over.add(i) {
+            } else if over[i] {
                 nover += 1;
                 over_idx = i;
                 dirty_over |= d > 0;
@@ -577,7 +581,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
                 && (work || MAINT_PASS_GEN.load(Ordering::Relaxed) != 0)
             {
                 let mut ok = false;
-                sift_rs_maint_roll_pick(&*v, take.as_mut_ptr(), rs, &mut ok)?;
+                sift_rs_maint_roll_pick(vr, take.as_mut_ptr(), rs, &mut ok)?;
                 rsr.on = ok;
             } else if overlay_asked {
                 take.fill(false);
@@ -586,7 +590,7 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
                     true,
                     cut_leaf,
                     max_wal_size_mb,
-                    &*v,
+                    vr,
                     take.as_mut_ptr(),
                     &mut ev,
                     &mut ok,
@@ -598,32 +602,29 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
                 take.fill(true);
             } else if part_kb > 0 && !after_build {
                 let mut ord: Vec<usize> = (0..n)
-                    .filter(|&i| sift_rs_maint_key_meets(&*v, i as i32))
+                    .filter(|&i| sift_rs_maint_key_meets(vr, i as i32))
                     .collect();
                 sift_host::sort::sort_by(&mut ord[..], &mut |&a, &b| {
-                    let (ka, kb) = (*vr.klo.add(a), *vr.klo.add(b));
-                    ka.cmp(&kb).then_with(|| a.cmp(&b))
+                    klo_sl[a].cmp(&klo_sl[b]).then_with(|| a.cmp(&b))
                 });
                 let (mut bytes, mut taken) = (0u64, 0usize);
                 let mut hi = i64::MIN;
                 for i in ord {
-                    let klo = *vr.klo.add(i);
+                    let klo = klo_sl[i];
                     if taken > 0 && (klo >= hi || (taken >= 2 && bytes >= pass_limit)) {
                         break;
                     }
                     take[i] = true;
-                    bytes += (*vr.imm.add(i)).bytes;
+                    bytes += imms[i].bytes;
                     taken += 1;
-                    hi = hi.max(*vr.khi.add(i));
+                    hi = hi.max(khi_sl[i]);
                 }
                 paced = taken > 0;
             } else if nover >= 2 {
                 take.fill(true);
             }
         } else if nover >= 2 || dirty_over {
-            for (i, t) in take.iter_mut().enumerate() {
-                *t = *vr.over.add(i);
-            }
+            take.copy_from_slice(over);
         } else if nover == 1
             && (listed as f64)
                 >= f64::from_bits(SIFT_COL_AUTO_MERGE_FRAGMENTATION.load(Ordering::Relaxed))
@@ -640,12 +641,14 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
             cut = true;
         }
         let (mut nsel, mut refresh) = (0usize, false);
+        let bounded = opt_slice_mut(rsr.bounded, n);
+        let sel_sl = opt_slice_mut(sel, n);
         for (i, &tk) in take.iter().enumerate() {
             if tk {
-                *rsr.bounded.add(nsel) = *vr.part.add(i) < 0 && rsr.on;
-                *sel.add(nsel) = *vr.imm.add(i);
+                bounded[nsel] = part[i] < 0 && rsr.on;
+                sel_sl[nsel] = imms[i];
                 nsel += 1;
-                refresh |= *vr.stale.add(i);
+                refresh |= stale[i];
             }
         }
         if part_kb > 0
@@ -658,25 +661,18 @@ pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
             nsel = 0;
         }
         if part_kb == 0 && nsel > 1 && nsel == n {
-            let mut b = 0u64;
-            for i in 0..nsel {
-                b += (*sel.add(i)).bytes;
-            }
-            let mut ap = sift_rs_maint_merge_settled(index_oid, work_mem_kb, sel, nsel as i32)
-                || b >= par_bytes;
-            for i in 0..n {
-                if !ap {
-                    break;
-                }
-                ap = ((*vr.imm.add(i)).flags & SIFT_SEG_DIRTY) == 0;
-            }
+            let b: u64 = sel_sl[..nsel].iter().map(|e| e.bytes).sum();
+            let ap = (sift_rs_maint_merge_settled(index_oid, work_mem_kb, sel, nsel as i32)
+                || b >= par_bytes)
+                && imms.iter().all(|e| (e.flags & SIFT_SEG_DIRTY) == 0);
             if ap && sift_rs_maint_spans_apart(vr.span, vr.n, 1) && !refresh {
                 nsel = 0;
             }
         }
         let final_n = if rsr.on {
             nsel
-        } else if nsel > 1 || (nsel == 1 && ((((*sel).flags & SIFT_SEG_DIRTY) != 0) || refresh)) {
+        } else if nsel > 1 || (nsel == 1 && (((sel_sl[0].flags & SIFT_SEG_DIRTY) != 0) || refresh))
+        {
             nsel
         } else {
             0

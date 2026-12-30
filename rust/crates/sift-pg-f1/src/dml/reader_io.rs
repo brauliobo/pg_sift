@@ -197,7 +197,7 @@ fn prep_src_buf(
     b_ptr: *mut c_void,
     n: u64,
 ) -> Result<CSiftSrcBuf, SiftError> {
-    crate::dml::stor_direct::srcsel_leaf_buf(cxt, b_ptr, n)?;
+    crate::dml::stor_direct::srcsel_leaf_buf(cxt, b_ptr.cast(), n)?;
     unsafe {
         Ok(CSiftSrcBuf {
             data: rd_at(b_ptr, src_off::LBUF_DATA),
@@ -337,7 +337,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
             }
             fn srcsel_read_col(
                 sel: &mut [u8],
-                unit: *mut c_void,
+                unit: *mut crate::abi::ws::SiftColUnitC,
                 col: c_int,
             ) -> Result<CSiftColVecRaw, SiftError> {
                 let mut v = CSiftColVecRaw::default();
@@ -350,11 +350,11 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                 Ok(v)
             }
             let nm = cstr_str(lf.byte_add(src_off::LEAF_NAME).cast());
-            let b_ptr = t.buf[lf_i].as_mut_ptr().cast();
+            let b_ptr: *mut c_void = t.buf[lf_i].as_mut_ptr().cast();
             if nm == "#present" {
                 let v = srcsel_read_col(&mut t.sel, (&raw mut p.unit).cast(), col)?;
                 let vn = v.n as usize;
-                crate::dml::stor_direct::srcsel_leaf_buf(t.cxt, b_ptr, vn as u64)?;
+                crate::dml::stor_direct::srcsel_leaf_buf(t.cxt, b_ptr.cast(), vn as u64)?;
                 let b_data: *mut i64 = rd_at(b_ptr, src_off::LBUF_DATA);
                 let b_isn: *mut bool = rd_at(b_ptr, src_off::LBUF_ISNULL);
                 let v_nulls: *const u64 = rd_at(&raw const v, col_off::VEC_NULLS);
@@ -386,7 +386,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                     i64::from(col),
                     t.sel.as_mut_ptr().cast(),
                     (&raw mut p.unit).cast(),
-                    lf.cast_mut().cast(),
+                    lf.cast(),
                     (&raw mut sbuf).cast(),
                     t.dict[lf_i].as_mut_ptr().cast(),
                     vec.cast(),
@@ -410,7 +410,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
             let mut sbuf = prep_src_buf(t.cxt, b_ptr, u64::from(v.n))?;
             crate::dml::stor_direct::srcsel_fill(
                 t.sel.as_mut_ptr().cast(),
-                lf.cast_mut().cast(),
+                lf.cast(),
                 (&raw mut v).cast(),
                 (&raw mut sbuf).cast(),
                 t.dict[lf_i].as_mut_ptr().cast(),
@@ -729,7 +729,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_stats(
             let cols: *mut c_void = rd_at(cur, col_off::SCHEMA_COLS);
             crate::dml::stor_direct::leaf_stats(
                 nleaves as i64,
-                cols,
+                cols.cast(),
                 ls_buf.as_mut_ptr().cast(),
                 wovf.as_mut_ptr().cast(),
                 wjnull.as_mut_ptr().cast(),

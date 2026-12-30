@@ -34,7 +34,7 @@ pub(crate) unsafe fn tuplesort_put_try(
     len: usize,
 ) -> Result<(), SiftError> {
     // SAFETY: caller passes valid tuplesort and record bytes.
-    unsafe { pg::sort_datum_put(len as u64, rec.cast_mut().cast(), ts.cast()) }
+    unsafe { pg::sort_datum_put(len as u64, rec.cast(), ts.cast()) }
 }
 pub(crate) use pg::tuplesort_performsort as tuplesort_sort_try;
 pub(crate) unsafe fn tuplesort_get_try(
@@ -61,7 +61,7 @@ pub(crate) unsafe fn cbatch_create_try(
     schema: *const SiftColSchema,
 ) -> Result<*mut SiftColBatchC, SiftError> {
     // SAFETY: caller passes valid memory context and schema.
-    Ok(unsafe { pg::cbatch_create(cx.cast(), schema.cast_mut().cast()) }? as *mut SiftColBatchC)
+    Ok(unsafe { pg::cbatch_create(cx.cast(), schema.cast()) }? as *mut SiftColBatchC)
 }
 pub(crate) unsafe fn cbatch_reset_try(b: *mut SiftColBatchC, sb: u32) -> Result<(), SiftError> {
     // SAFETY: caller passes valid batch pointer.
@@ -72,7 +72,7 @@ pub(crate) unsafe fn cbatch_add_try(
     row: *const SiftColRowC,
 ) -> Result<(), SiftError> {
     // SAFETY: caller passes valid batch and row pointers.
-    unsafe { pg::cbatch_add(b.cast(), row.cast_mut().cast()) }
+    unsafe { pg::cbatch_add(b.cast(), row.cast()) }
 }
 pub(crate) unsafe fn cbatch_mark_dead_try(
     b: *mut SiftColBatchC,
@@ -80,13 +80,13 @@ pub(crate) unsafe fn cbatch_mark_dead_try(
     n: c_int,
 ) -> Result<(), SiftError> {
     // SAFETY: caller passes valid batch and `n` keys.
-    unsafe { pg::cbatch_mark_dead(b.cast(), keys.cast_mut().cast(), i64::from(n)) }
+    unsafe { pg::cbatch_mark_dead(b.cast(), keys.cast(), i64::from(n)) }
 }
 pub(crate) unsafe fn cache_create_context_try(
     name: *const c_char,
 ) -> Result<*mut HostMemCtx, SiftError> {
     // SAFETY: `name` is a NUL-terminated C string.
-    Ok(unsafe { pg::cache_create_context(name.cast_mut().cast()) }? as *mut HostMemCtx)
+    Ok(unsafe { pg::cache_create_context(name.cast()) }? as *mut HostMemCtx)
 }
 #[inline]
 pub(crate) unsafe fn cache_register_lookup() {
@@ -259,7 +259,7 @@ pub(crate) unsafe fn pend_check_slots_try(
     rows: *const u8,
     total: usize,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::check_pending_slots(index.cast(), rows.cast_mut().cast(), total as u64) }
+    unsafe { pg::check_pending_slots(index.cast(), rows.cast(), total as u64) }
 }
 pub(crate) unsafe fn seal_limit_try(
     index: *mut HostRel,
@@ -326,7 +326,7 @@ pub(crate) unsafe fn lane_flag_sealed_try(
 }
 #[inline]
 pub(crate) unsafe fn page_lsn(page: *const u8) -> u64 {
-    unsafe { pg::page_get_lsn(page.cast_mut().cast()) }
+    unsafe { pg::page_get_lsn(page.cast()) }
 }
 pub(crate) unsafe fn read_wbuf_page_try(
     index: *mut HostRel,

@@ -38,7 +38,7 @@ use sift_abi::pg::INVALID_XID;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_codec::f8_key;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 const SIFT_ROWS_COUNT: c_int = 0;
 use crate::order::crun_key;
@@ -65,14 +65,13 @@ fn range_of_val(g: &ColRangesC, v: &SiftColValueC) -> usize {
 #[inline]
 fn range_of_row(g: &ColRangesC, b: &SiftColBatchC, r: u32) -> usize {
     unsafe {
-        let kv = &*b.col.add(g.leaf as usize);
-        let bit = |p: *const u64| -> bool {
-            !p.is_null() && ((*p.add((r >> 6) as usize)) >> (r & 63)) & 1 != 0
-        };
-        if bit(kv.nulls) || bit(kv.ovf) {
+        let leaf = g.leaf as usize;
+        let kv = &opt_slice(b.col, leaf + 1)[leaf];
+        if crate::common::bit_test(kv.nulls, r) || crate::common::bit_test(kv.ovf, r) {
             (g.n - 1).max(0) as usize
         } else {
-            let (def, k) = (&*g.def.cast::<SiftColDef>(), *kv.key.add(r as usize));
+            let def = &*g.def.cast::<SiftColDef>();
+            let k = opt_slice(kv.key, r as usize + 1)[r as usize];
             sift_rs_colb_range_of_key(g, crun_key(def, k)).max(0) as usize
         }
     }
@@ -92,39 +91,38 @@ pub unsafe fn sift_rs_colb_copy_row(
             .cast::<SiftColValueC>();
         dr.elem = (host_alloc(mcxt, nc.max(1) * size_of::<*mut SiftColValueC>(), 8, true))
             .cast::<*mut SiftColValueC>();
-        if nc > 0 {
-            sift_pg_base::guard::copy_opt(sr.val, dr.val, nc);
-        }
-        let cols = crate::guard::opt_slice((*sc).cols, nc);
-        for (c, def) in cols.iter().enumerate() {
+        let sr_vals = opt_slice(sr.val, nc);
+        let dr_vals = opt_slice_mut(dr.val, nc);
+        let sr_elems = opt_slice(sr.elem, nc);
+        let dr_elems = opt_slice_mut(dr.elem, nc);
+        dr_vals.copy_from_slice(sr_vals);
+        for (c, def) in opt_slice((*sc).cols, nc).iter().enumerate() {
             if def.parent < 0 {
-                let sv = &*sr.val.add(c);
+                let sv = &sr_vals[c];
                 if def.store == SIFT_COLS_STR && !sv.isnull {
                     let len = sv.len as usize;
                     let s = host_alloc(mcxt, len.max(1), 1, false).cast::<u8>();
                     if len > 0 {
                         sift_pg_base::guard::copy_opt(sv.as_str_ptr(), s, len);
                     }
-                    (*dr.val.add(c)).v = s as usize;
+                    dr_vals[c].v = s as usize;
                 }
             } else {
-                let se = *sr.elem.add(c);
+                let se = sr_elems[c];
                 if !se.is_null() {
-                    let pv = &*sr.val.add(def.parent as usize);
+                    let pv = &sr_vals[def.parent as usize];
                     let n = if pv.isnull {
                         0usize
                     } else {
                         (pv.v as i64).max(0) as usize
                     };
-                    let de = (host_alloc(mcxt, n.max(1) * size_of::<SiftColValueC>(), 8, false))
+                    let de = host_alloc(mcxt, n.max(1) * size_of::<SiftColValueC>(), 8, false)
                         .cast::<SiftColValueC>();
-                    if n > 0 {
-                        sift_pg_base::guard::copy_opt(se, de, n);
-                    }
-                    *dr.elem.add(c) = de;
+                    let de_sl = opt_slice_mut(de, n);
+                    de_sl.copy_from_slice(opt_slice(se, n));
+                    dr_elems[c] = de;
                     if def.store == SIFT_COLS_STR {
-                        for i in 0..n {
-                            let ev = &mut *de.add(i);
+                        for ev in de_sl {
                             if !ev.isnull {
                                 let len = ev.len as usize;
                                 let s = host_alloc(mcxt, len.max(1), 1, false).cast::<u8>();
@@ -193,11 +191,13 @@ pub(crate) unsafe fn sift_rs_colb_spill_batch(
         let gr = &*g;
         let ng = gr.n.max(0) as usize;
         let nr = (*batch).nrows;
+        let rows_sl = opt_slice_mut(rows_cnt, ng);
         if !plan.is_null() {
+            let chunks_sl = opt_slice_mut(chunks, ng);
             let mut rng = vec![0u16; nr as usize];
             let mut start = vec![0u32; ng + 1];
             for r in 0..nr {
-                let i = range_of_row(gr, &*(batch), r);
+                let i = range_of_row(gr, &*batch, r);
                 rng[r as usize] = i as u16;
                 start[i + 1] += 1;
             }
@@ -216,27 +216,27 @@ pub(crate) unsafe fn sift_rs_colb_spill_batch(
                 if cnt == 0 {
                     continue;
                 }
-                let mut sp = *chunks.add(i);
-                if sp.is_null() {
-                    (sift_rs_chunkspool_create(scx, plan, &mut sp))?;
-                    *chunks.add(i) = sp;
+                if chunks_sl[i].is_null() {
+                    sift_rs_chunkspool_create(scx, plan, &mut chunks_sl[i])?;
                 }
-                (sift_rs_chunkspool_add_rows(
-                    sp.cast(),
+                sift_rs_chunkspool_add_rows(
+                    chunks_sl[i].cast(),
                     refs.as_ptr().add(start[i] as usize),
                     cnt,
-                ))?;
-                *rows_cnt.add(i) += u64::from(cnt);
+                )?;
+                rows_sl[i] += u64::from(cnt);
             }
             return Ok(());
         }
+        let files_sl = opt_slice(files, ng);
         let mut row = SiftColRowC::default();
         let res = (|| -> Result<(), SiftError> {
+            let leaf = gr.leaf as usize;
             for r in 0..nr {
                 sift_cbatch_row(batch, r, &mut row);
-                let i = range_of_val(gr, &*row.val.add(gr.leaf as usize));
-                (sift_rs_rowfile_put(*files.add(i).cast(), &row, 0, 0))?;
-                *rows_cnt.add(i) += 1;
+                let i = range_of_val(gr, &opt_slice(row.val, leaf + 1)[leaf]);
+                sift_rs_rowfile_put(files_sl[i].cast(), &row, 0, 0)?;
+                rows_sl[i] += 1;
             }
             Ok(())
         })();
@@ -260,23 +260,27 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = ng.max(0) as usize;
-        for k in 0..n {
-            if has_plan {
-                let c = *chunks.add(k);
+        let chunks_sl = opt_slice(chunks, n);
+        let files_sl = opt_slice(files, n);
+        let rows_sl = opt_slice(rows_cnt, n);
+        if has_plan {
+            for &c in chunks_sl {
                 if !c.is_null() {
                     sift_rs_chunkspool_seal(c.cast())?;
                 }
-            } else {
-                (sift_rs_rowfile_seal(*files.add(k).cast()))?;
+            }
+        } else {
+            for &f in files_sl {
+                sift_rs_rowfile_seal(f.cast())?;
             }
         }
         #[cfg(feature = "testing")]
         {
             for k in 0..n {
                 let b = if !has_plan {
-                    sift_rs_rowfile_bytes(*files.add(k))
+                    sift_rs_rowfile_bytes(files_sl[k])
                 } else {
-                    let c = *chunks.add(k);
+                    let c = chunks_sl[k];
                     if c.is_null() {
                         0
                     } else {
@@ -285,7 +289,7 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                 };
                 crate::build::SIFT_TEST_COL_SPILL_BYTES.fetch_add(b as i32, Ordering::Relaxed);
                 crate::build::SIFT_TEST_COL_SPILL_ROWS
-                    .fetch_add((*rows_cnt.add(k)) as i32, Ordering::Relaxed);
+                    .fetch_add(rows_sl[k] as i32, Ordering::Relaxed);
             }
         }
         let mut i = 0usize;
@@ -294,31 +298,31 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                 break;
             }
             let (mut rows, mut j) = (0u64, i);
-            for k in i..n {
-                if k > i && rows + *rows_cnt.add(k) > target {
+            for (k, &rk) in rows_sl.iter().enumerate().skip(i) {
+                if k > i && rows + rk > target {
                     break;
                 }
-                rows += *rows_cnt.add(k);
+                rows += rk;
                 j = k + 1;
             }
             for k in i..j {
                 if has_plan {
-                    let c = *chunks.add(k);
+                    let c = chunks_sl[k];
                     if !c.is_null() {
                         loop {
                             let (mut got, b) = (false, *batch_io);
-                            (sift_rs_chunkspool_read_into(c.cast(), b, &mut got))?;
+                            sift_rs_chunkspool_read_into(c.cast(), b, &mut got)?;
                             if !got {
                                 break;
                             }
-                            if u64::from((*(*batch_io)).nrows) >= target {
+                            if u64::from((**batch_io).nrows) >= target {
                                 host_result!(flush_run_cb(ctx))?;
                             }
                         }
                         crate::root::chunk_spool::close_spool_inner(c.cast())?;
                     }
                 } else {
-                    let (f, rk) = (*files.add(k), *rows_cnt.add(k));
+                    let (f, rk) = (files_sl[k], rows_sl[k]);
                     for _ in 0..rk {
                         let (mut xmin, mut cmin, mut more) = (0u32, 0u32, false);
                         let st = {
@@ -331,9 +335,9 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
                                 "sift_col build: the file of a key range ends before its rows",
                             ));
                         }
-                        (host_result!(sift_rs_cbatch_add_ver(*batch_io, row, INVALID_XID, 0)))?;
+                        host_result!(sift_rs_cbatch_add_ver(*batch_io, row, INVALID_XID, 0))?;
                         host_mcxt_reset(rcx)?;
-                        if u64::from((*(*batch_io)).nrows) >= target {
+                        if u64::from((**batch_io).nrows) >= target {
                             host_result!(flush_run_cb(ctx))?;
                         }
                     }
@@ -397,21 +401,18 @@ pub unsafe fn sift_rs_colb_old_check_segs(
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut nin, mut nbufs, mut rows) = (0usize, 0usize, 0u64);
+        let in_sl = opt_slice_mut(in_out, segs.len());
+        let bufs_sl = opt_slice_mut(bufs_out, segs.len());
         for e in segs {
             if e.kind == SIFT_SEG_IMMUTABLE {
-                *in_out.add(nin) = *e;
+                in_sl[nin] = *e;
                 nin += 1;
                 rows += e.ndocs;
             } else if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
                 let (mut r, mut p) = (0u64, 0u64);
-                (sift_rs_cwbuf_summary(
-                    view.cast(),
-                    core::ptr::from_ref(e).cast(),
-                    &mut r,
-                    &mut p,
-                ))?;
+                sift_rs_cwbuf_summary(view.cast(), ptr::from_ref(e).cast(), &mut r, &mut p)?;
                 if r > 0 {
-                    *bufs_out.add(nbufs) = *e;
+                    bufs_sl[nbufs] = *e;
                     nbufs += 1;
                     rows += r;
                 }
@@ -424,25 +425,20 @@ pub unsafe fn sift_rs_colb_old_check_segs(
         if nin + nbufs == 0 {
             why = c"the index holds no rows".as_ptr();
         }
-        for i in 0..nin {
+        for e in &in_sl[..nin] {
             if !why.is_null() {
                 break;
             }
-            let e = &*in_out.add(i);
             if (e.flags & SIFT_SEG_SCOPE) != 0 {
                 why = c"the index has scope segments".as_ptr();
                 break;
             }
             let seg = cseg_open_impl(view.cast(), e, seg_cx)?;
-            let mut exact = false;
             let r = (|| -> Result<(), SiftError> {
-                if !(same_leaves_cb((*seg).schema, sc, view)) {
+                if !same_leaves_cb((*seg).schema, sc, view) {
                     why = c"the index has other column leaves".as_ptr();
-                } else {
-                    exact = cseg_kinds_exact_impl(seg)?;
-                    if !exact {
-                        why = c"a segment does not keep the kinds of its values".as_ptr();
-                    }
+                } else if !cseg_kinds_exact_impl(seg)? {
+                    why = c"a segment does not keep the kinds of its values".as_ptr();
                 }
                 Ok(())
             })();
@@ -452,24 +448,28 @@ pub unsafe fn sift_rs_colb_old_check_segs(
             host_mcxt_reset(seg_cx)?;
         }
         if why.is_null() && track {
-            for i in 0..nbufs {
-                let e = bufs_out.add(i);
+            for e in &bufs_sl[..nbufs] {
                 let mut ins = 0u64;
-                (sift_rs_cwbuf_inserted_since(view.cast(), e.cast(), sc, next_xid, &mut ins))?;
+                sift_rs_cwbuf_inserted_since(
+                    view.cast(),
+                    ptr::from_ref(e).cast(),
+                    sc,
+                    next_xid,
+                    &mut ins,
+                )?;
                 if ins > 0 {
                     why = c"a write buffer record does not say who inserted it".as_ptr();
                     break;
                 }
             }
         }
-        if why.is_null() && track && nin > 0 && !(xstamp_ok_cb(in_out, nin as i32)) {
+        if why.is_null() && track && nin > 0 && !xstamp_ok_cb(in_out, nin as i32) {
             why = c"a segment does not say who inserted its rows".as_ptr();
         }
-        for i in 0..nin {
+        for e in &in_sl[..nin] {
             if !why.is_null() {
                 break;
             }
-            let e = &*in_out.add(i);
             let seg = cseg_open_impl(view.cast(), e, seg_cx)?;
             let (mut st, mut loose) = (false, false);
             let r = sift_rs_colk_streams(&mut st, &seg, 1, cut, ncut, seg_cx, &mut loose);

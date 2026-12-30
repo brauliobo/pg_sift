@@ -20,7 +20,7 @@ pub(crate) unsafe fn sift_r3_kc_heap_attno(
     index: *mut sift_abi::HostRel,
     d: *const SiftColDef,
 ) -> i16 {
-    unsafe { pg::attno(d.cast_mut().cast(), index.cast()) as i64 as i16 }
+    unsafe { pg::attno(d.cast(), index.cast()) as i64 as i16 }
 }
 pub(crate) use self::sift_r3_kc_leaf_name as sift_r3_kc_attr_name;
 pub(crate) unsafe fn sift_r3_kc_attr_type(index: *mut sift_abi::HostRel, attno: i16) -> u32 {
@@ -169,7 +169,7 @@ pub(crate) unsafe fn sift_r3_kc_analyze_if_unknown(
         let Ok(cs) = CString::new(cmd) else {
             return Ok(());
         };
-        pg::run(|eb| pg::raw::spi_connect(cs.as_ptr().cast_mut().cast(), eb))
+        pg::run(|eb| pg::raw::spi_connect(cs.as_ptr().cast(), eb))
     }
 }
 pub(crate) unsafe fn sift_r3_kc_set_option(
@@ -180,8 +180,8 @@ pub(crate) unsafe fn sift_r3_kc_set_option(
     unsafe {
         pg::col_set_option(
             index.cast(),
-            name.cast_mut().cast(),
-            value.cast_mut().cast(),
+            name.cast(),
+            value.cast(),
         )
     }
 }
@@ -232,7 +232,7 @@ pub(crate) unsafe fn sift_r3_kc_redecide_notice(
     index: *mut HostRel,
     what: *const c_char,
 ) -> Result<(), SiftError> {
-    unsafe { pg::keycols_error(index.cast(), what.cast_mut().cast()) }
+    unsafe { pg::keycols_error(index.cast(), what.cast()) }
 }
 pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
     heap: *mut HostRel,
@@ -260,7 +260,7 @@ pub(crate) unsafe fn sift_r3_kc_auto_paths_jsonb(
                     SIFT_COL_AUTO_PATHS_SAMPLE,
                     (&raw mut ncols).cast(),
                     (&raw mut ngroups).cast(),
-                    sample.cast_mut().cast(),
+                    sample.cast(),
                     eb,
                 )
             })?;

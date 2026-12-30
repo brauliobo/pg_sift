@@ -399,7 +399,7 @@ pub(crate) unsafe fn log_connection(
         pg_notice(&msg, None, None)?;
     } else {
         let cm = cstr_of(&msg);
-        let _ = unsafe { pg::build_log(false, cm.as_ptr().cast_mut().cast()) };
+        let _ = unsafe { pg::build_log(false, cm.as_ptr().cast()) };
     }
     Ok(())
 }

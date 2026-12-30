@@ -115,7 +115,7 @@ pub(crate) unsafe fn pg_cbatch_add(
     batch: *mut SiftColBatchC,
     row: *const SiftColRowC,
 ) -> Result<(), SiftError> {
-    unsafe { pg::scan_cbatch_add(batch.cast(), row.cast_mut().cast()) }
+    unsafe { pg::scan_cbatch_add(batch.cast(), row.cast()) }
 }
 pub(crate) fn pg_test_phase_wait(phase: i32) -> Result<(), SiftError> {
     let mut r: bool = Default::default();
@@ -150,7 +150,7 @@ pub(crate) unsafe fn pg_mem_init_sub(
     unsafe {
         pg::scan_mem_init_sub(
             mt.cast(),
-            name.as_ptr().cast_mut().cast(),
+            name.as_ptr().cast(),
             cx.cast(),
             budget as u64,
         )
@@ -414,7 +414,7 @@ pub(crate) unsafe fn colb_scan_report(
         );
         let cm = crate::root::pg_callbacks::cstr_of(&msg);
 
-        let _ = pg::build_log(false, cm.as_ptr().cast_mut().cast());
+        let _ = pg::build_log(false, cm.as_ptr().cast());
 
         Ok(())
     }

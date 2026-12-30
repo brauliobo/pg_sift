@@ -222,7 +222,7 @@ pub(crate) unsafe fn maint_refill_switch_rs(
             pg::raw::report(
                 21,
                 0x0200_0054,
-                msg.as_ptr().cast_mut().cast(),
+                msg.as_ptr().cast(),
                 core::ptr::null_mut(),
                 c"Merge the segments first (sift.col_merge())."
                     .as_ptr()
@@ -410,7 +410,7 @@ pub(crate) unsafe fn col_net_write_rs(
         let old_gen = (*entry).seg_gen;
         pg::run(|eb| {
             pg::raw::wt_publish(
-                (&raw const old_gen).cast_mut().cast(),
+                (&raw const old_gen).cast(),
                 (&raw mut fresh).cast(),
                 wt.cast(),
                 rel_p.cast(),

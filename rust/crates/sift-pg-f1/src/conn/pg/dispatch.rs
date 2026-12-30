@@ -78,7 +78,7 @@ pub(crate) unsafe fn sift_r3_scope_cut_info(
     scope_leaf_out: &mut c_int,
     time_leaf_out: &mut c_int,
 ) {
-    let c = unsafe { pg::scope_time_leaf(r.cast_mut().cast(), i64::from(scope)) };
+    let c = unsafe { pg::scope_time_leaf(r.cast(), i64::from(scope)) };
     let tl = c.0 as i64 as c_int;
     *scope_leaf_out = c.1 as c_int;
     *time_leaf_out = tl;
@@ -312,21 +312,21 @@ pub(crate) unsafe fn sift_r3_scope_keymap_batch_codes(
     fk_leaf: c_int,
     out: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::keymap_batch_codes(kma, b.cast_mut().cast(), i64::from(fk_leaf), out.cast()) }
+    unsafe { pg::keymap_batch_codes(kma, b.cast(), i64::from(fk_leaf), out.cast()) }
 }
 pub(crate) unsafe fn sift_r3_meta_floor_get(
     meta: *const c_void,
     scope: c_int,
     out: *mut SiftConnStampC,
 ) {
-    unsafe { pg::meta_floor_get(out.cast(), meta.cast_mut().cast(), i64::from(scope)) };
+    unsafe { pg::meta_floor_get(out.cast(), meta.cast(), i64::from(scope)) };
 }
 pub(crate) unsafe fn sift_r3_meta_floor_put(
     meta: *mut c_void,
     scope: c_int,
     stamp: *const SiftConnStampC,
 ) {
-    unsafe { pg::meta_floor_set(meta.cast(), i64::from(scope), stamp.cast_mut().cast()) };
+    unsafe { pg::meta_floor_set(meta.cast(), i64::from(scope), stamp.cast()) };
 }
 pub(crate) unsafe fn sift_r3_dir_read_full(
     index: *mut HostRel,
@@ -351,7 +351,7 @@ pub(crate) unsafe fn sift_r3_scope_dir_update_put(
     index: *mut HostRel,
     fs: *const SiftScopeStampsC,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { pg::put_directory(index.cast(), fs.cast_mut().cast()) }
+    unsafe { pg::put_directory(index.cast(), fs.cast()) }
 }
 pub(crate) unsafe fn sift_r3_scope_precheck_info(
     heap: *mut HostRel,

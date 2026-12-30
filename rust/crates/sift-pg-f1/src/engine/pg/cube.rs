@@ -121,7 +121,7 @@ unsafe fn cube_extract_body(
                 .try_run()?;
         let lay = rlay.p3.cast::<SiftSrcLayoutC>();
         let mut pa: SiftSrcPreaggC = FromZeros::new_zeroed();
-        let rcaps = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast_mut())
+        let rcaps = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast::<c_void>().cast_mut())
             .try_run()?;
         if rcaps.b4 {
             let _rpa =
@@ -485,7 +485,7 @@ pub unsafe extern "C" fn sift_f1_ktab_begin(
             let ar = &*a;
             let rd = sift_f1_reader_of(ar.is_table);
             let mut rcaps =
-                pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast_mut());
+                pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 14, p0: rd.cast::<c_void>().cast_mut());
             let _ = rcaps.try_call();
             crate::guard::run_ffi(eb, || {
                 sift_rs_f1_ktab_begin(

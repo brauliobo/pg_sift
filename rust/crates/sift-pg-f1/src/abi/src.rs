@@ -102,7 +102,7 @@ pub struct SiftF1SrcC {
     pub rels: SiftF1RelC,
     pub snap: *mut sift_abi::HostSnap,
     pub delta: SiftDeltaReaderC,
-    pub rd: *const c_void,
+    pub rd: *const sift_abi::handles::SiftF1ReaderOps,
     pub src: *mut u8,
     pub units_read: u64,
     pub units_search: u64,

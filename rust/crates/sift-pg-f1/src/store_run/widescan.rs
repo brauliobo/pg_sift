@@ -25,7 +25,7 @@ use sift_abi::col::{
 use sift_col_api::format::SIFT_COL_MAX_LANES;
 use sift_f1_col::wide_num::{WideZone, wide_zone_keeps};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 const NC_FINITE: c_int = 0;
@@ -69,17 +69,24 @@ pub unsafe fn sift_colw_is_wide_pred(d: *const SiftColDef, p: &SiftColPredC) -> 
 }
 #[inline]
 unsafe fn bits_or(dst: *mut u64, src: *const u64, nwords: usize) {
-    for w in 0..nwords {
-        unsafe { *dst.add(w) |= *src.add(w) };
+    unsafe {
+        for (d, &s) in opt_slice_mut(dst, nwords)
+            .iter_mut()
+            .zip(opt_slice(src, nwords))
+        {
+            *d |= s;
+        }
     }
 }
 fn sel_copy_impl(unit: &SiftColUnitC, base: &SiftColSelC) -> Result<*mut SiftColSelC, SiftError> {
     unsafe {
-        let s = pg_alloc(ptr::null_mut(), size_of::<SiftColSelC>(), 8, false)? as *mut SiftColSelC;
-        host_result!(sift_rs_col_sel_alloc(unit.src.cast(), base.n, s))?;
-        sift_pg_base::guard::copy_opt(base.bits, (*s).bits, base.nwords as usize);
-        (*s).count = base.count;
-        Ok(s)
+        let s_ptr =
+            pg_alloc(ptr::null_mut(), size_of::<SiftColSelC>(), 8, false)? as *mut SiftColSelC;
+        host_result!(sift_rs_col_sel_alloc(unit.src.cast(), base.n, s_ptr))?;
+        let s = &mut *s_ptr;
+        sift_pg_base::guard::copy_opt(base.bits, s.bits, base.nwords as usize);
+        s.count = base.count;
+        Ok(s_ptr)
     }
 }
 pub unsafe fn sift_rs_colw_sel_copy(
@@ -87,21 +94,19 @@ pub unsafe fn sift_rs_colw_sel_copy(
     base: &SiftColSelC,
     out: *mut *mut SiftColSelC,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let s = sel_copy_impl(unit, base)?;
-        *out = s;
-        Ok(())
-    }
+    let s = sel_copy_impl(unit, base)?;
+    unsafe { *out = s };
+    Ok(())
 }
 unsafe fn lane_filter(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     leaf: c_int,
     op: c_int,
     key: i64,
-    sel: *mut SiftColSelC,
+    sel: &mut SiftColSelC,
 ) -> Result<(), SiftError> {
     unsafe {
-        if (*sel).count == 0 {
+        if sel.count == 0 {
             return Ok(());
         }
         let v = SiftColValueC {
@@ -129,7 +134,7 @@ unsafe fn lane_filter(
     }
 }
 unsafe fn pair_cmp(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     col: c_int,
     op: c_int,
     hi: i64,
@@ -137,7 +142,8 @@ unsafe fn pair_cmp(
     base: &SiftColSelC,
 ) -> Result<*mut SiftColSelC, SiftError> {
     unsafe {
-        let b = sel_copy_impl(&*(unit), base)?;
+        let b_ptr = sel_copy_impl(unit, base)?;
+        let b = &mut *b_ptr;
         let strict = if (op as u32) == SIFT_COL_CMP_GE {
             SIFT_COL_CMP_GT as i32
         } else if (op as u32) == SIFT_COL_CMP_LE {
@@ -148,13 +154,14 @@ unsafe fn pair_cmp(
         lane_filter(unit, col, SIFT_COL_CMP_EQ as i32, hi, b)?;
         lane_filter(unit, col + 1, op, lo, b)?;
         if (op as u32) == SIFT_COL_CMP_EQ {
-            return Ok(b);
+            return Ok(b_ptr);
         }
-        let a = sel_copy_impl(&*(unit), base)?;
+        let a_ptr = sel_copy_impl(unit, base)?;
+        let a = &mut *a_ptr;
         lane_filter(unit, col, strict, hi, a)?;
-        bits_or((*a).bits, (*b).bits, (*a).nwords as usize);
+        bits_or(a.bits, b.bits, a.nwords as usize);
         sift_col_sel_count(a);
-        Ok(a)
+        Ok(a_ptr)
     }
 }
 unsafe fn sel_assign(dst: &mut SiftColSelC, src: &SiftColSelC) {
@@ -164,13 +171,14 @@ unsafe fn sel_assign(dst: &mut SiftColSelC, src: &SiftColSelC) {
     }
 }
 unsafe fn colw_ovf_rows_impl(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     col: c_int,
     sel: &SiftColSelC,
     out: *mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        sift_pg_base::zero::zero_slice(out, sel.nwords as usize);
+        let nw = sel.nwords as usize;
+        sift_pg_base::zero::zero_slice(out, nw);
         let mut z = SiftColZoneC::default();
         host_result!(sift_rs_col_zone(unit, col, &mut z))?;
         if !z.has_ovf {
@@ -179,8 +187,12 @@ unsafe fn colw_ovf_rows_impl(
         let mut v = SiftColVecC::default();
         host_result!(sift_rs_col_read(unit, col, ptr::null(), &mut v))?;
         if !v.ovf.is_null() {
-            for w in 0..(sel.nwords as usize) {
-                *out.add(w) = *sel.bits.add(w) & *v.ovf.add(w);
+            for ((d, &sb), &ov) in opt_slice_mut(out, nw)
+                .iter_mut()
+                .zip(opt_slice(sel.bits, nw))
+                .zip(opt_slice(v.ovf, nw))
+            {
+                *d = sb & ov;
             }
         }
         Ok(())
@@ -192,24 +204,24 @@ pub unsafe fn sift_rs_colw_ovf_rows(
     sel: &SiftColSelC,
     out: *mut u64,
 ) -> Result<(), SiftError> {
-    unsafe { colw_ovf_rows_impl(unit, col, sel, out) }
+    unsafe { colw_ovf_rows_impl(&*unit, col, sel, out) }
 }
 unsafe fn colw_apply(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     t: &SiftColWTestC,
-    sel: *mut SiftColSelC,
+    sel: &mut SiftColSelC,
 ) -> Result<bool, SiftError> {
     unsafe {
         let col = t.pred.col;
         let numw = is_numeric_wide(&*crate::scan::source::ops::sift_col_def(
-            (*unit).src.cast(),
+            unit.src.cast(),
             col,
         ));
         let mut nanp = t.nan_passes;
-        let nw = (*sel).nwords as usize;
+        let nw = sel.nwords as usize;
         let mut nan = vec![0u64; nw.max(1)];
         if numw {
-            colw_ovf_rows_impl(unit, col, &*sel, nan.as_mut_ptr())?;
+            colw_ovf_rows_impl(unit, col, sel, nan.as_mut_ptr())?;
         }
         let nn = SiftColPredC {
             col,
@@ -221,53 +233,46 @@ unsafe fn colw_apply(
         };
         let p: *const SiftColPredC = match t.verdict {
             SIFT_COLW_NONE => {
-                sift_pg_base::zero::zero_slice((*sel).bits, nw);
-                (*sel).count = 0;
+                sift_pg_base::zero::zero_slice(sel.bits, nw);
+                sel.count = 0;
                 return Ok(false);
             }
-            SIFT_COLW_ALL => {
-                return Ok((*sel).count > 0);
-            }
+            SIFT_COLW_ALL => return Ok(sel.count > 0),
             SIFT_COLW_NAN => {
-                sift_pg_base::guard::copy_opt(nan.as_ptr(), (*sel).bits, nw);
+                sift_pg_base::guard::copy_opt(nan.as_ptr(), sel.bits, nw);
                 return Ok(sift_col_sel_count(sel) > 0);
             }
             SIFT_COLW_NONNULL | SIFT_COLW_NONNULL_NONAN => {
                 nanp = t.verdict == SIFT_COLW_NONNULL;
                 &nn
             }
-            SIFT_COLW_SHAPE => {
-                let ok = shape_apply_try(unit, t, sel)?;
-                return Ok(ok);
-            }
+            SIFT_COLW_SHAPE => return shape_apply_try(unit, t, sel),
             _ => &t.pred,
         };
         let ok = host_out(false, |output, err| {
             sift_rs_col_filter(unit, p, 1, sel, output, err)
         })?;
         if !ok {
-            sift_pg_base::zero::zero_slice((*sel).bits, nw);
+            sift_pg_base::zero::zero_slice(sel.bits, nw);
         }
-        for (w, &nan_w) in nan.iter().enumerate().take(nw) {
-            let cur = *(*sel).bits.add(w);
-            *(*sel).bits.add(w) = if nanp { cur | nan_w } else { cur & !nan_w };
+        for (dst, &nan_w) in opt_slice_mut(sel.bits, nw).iter_mut().zip(&nan) {
+            *dst = if nanp { *dst | nan_w } else { *dst & !nan_w };
         }
         Ok(sift_col_sel_count(sel) > 0)
     }
 }
 unsafe fn colw_filter_impl(
-    unit: *const SiftColUnitC,
+    unit: &SiftColUnitC,
     p: &SiftColPredC,
-    sel: *mut SiftColSelC,
+    sel: &mut SiftColSelC,
 ) -> Result<bool, SiftError> {
     unsafe {
         let col = p.col;
         let r: *mut SiftColSelC = match p.op as u32 {
             SIFT_COL_CMP_ISNULL | SIFT_COL_CMP_NOTNULL => {
-                let ok = host_out(false, |output, err| {
+                return host_out(false, |output, err| {
                     sift_rs_col_filter_lane(unit, p, sel, output, err)
-                })?;
-                return Ok(ok);
+                });
             }
             SIFT_COL_CMP_SHAPE => {
                 let wt = &*((*p.vals).v as *const SiftColWTestC);
@@ -275,41 +280,46 @@ unsafe fn colw_filter_impl(
             }
             SIFT_COL_CMP_EQ | SIFT_COL_CMP_GT | SIFT_COL_CMP_GE | SIFT_COL_CMP_LT
             | SIFT_COL_CMP_LE => {
-                pair_cmp(unit, col, p.op, (*p.vals).v as i64, (*p.vals).lo, &*sel)?
+                let v = &*p.vals;
+                pair_cmp(unit, col, p.op, v.v as i64, v.lo, sel)?
             }
             SIFT_COL_CMP_NE => {
                 let v = &*p.vals;
-                let lt = pair_cmp(unit, col, SIFT_COL_CMP_LT as i32, v.v as i64, v.lo, &*sel)?;
-                let gt = pair_cmp(unit, col, SIFT_COL_CMP_GT as i32, v.v as i64, v.lo, &*sel)?;
-                bits_or((*lt).bits, (*gt).bits, (*lt).nwords as usize);
-                lt
+                let lt_ptr = pair_cmp(unit, col, SIFT_COL_CMP_LT as i32, v.v as i64, v.lo, sel)?;
+                let gt_ptr = pair_cmp(unit, col, SIFT_COL_CMP_GT as i32, v.v as i64, v.lo, sel)?;
+                let (lt, gt) = (&mut *lt_ptr, &*gt_ptr);
+                bits_or(lt.bits, gt.bits, lt.nwords as usize);
+                lt_ptr
             }
             SIFT_COL_CMP_IN => {
-                let acc = sel_copy_impl(&*(unit), &*sel)?;
-                sift_pg_base::zero::zero_slice((*acc).bits, (*acc).nwords as usize);
+                let acc_ptr = sel_copy_impl(unit, sel)?;
+                let acc = &mut *acc_ptr;
+                sift_pg_base::zero::zero_slice(acc.bits, acc.nwords as usize);
                 for v in opt_slice(p.vals, p.nvals.max(0) as usize) {
-                    let one = pair_cmp(unit, col, SIFT_COL_CMP_EQ as i32, v.v as i64, v.lo, &*sel)?;
-                    bits_or((*acc).bits, (*one).bits, (*acc).nwords as usize);
+                    let one =
+                        &*pair_cmp(unit, col, SIFT_COL_CMP_EQ as i32, v.v as i64, v.lo, sel)?;
+                    bits_or(acc.bits, one.bits, acc.nwords as usize);
                 }
-                acc
+                acc_ptr
             }
             SIFT_COL_CMP_NOTIN => {
-                let cur = sel_copy_impl(&*(unit), &*sel)?;
-                for i in 0..(p.nvals as usize) {
-                    if (*cur).count == 0 {
+                let cur_ptr = sel_copy_impl(unit, sel)?;
+                let cur = &mut *cur_ptr;
+                for v in opt_slice(p.vals, p.nvals.max(0) as usize) {
+                    if cur.count == 0 {
                         break;
                     }
                     let ne = SiftColPredC {
                         col,
                         op: SIFT_COL_CMP_NE as i32,
                         nvals: 1,
-                        vals: p.vals.add(i),
+                        vals: v,
                         collid: 0,
                         exc_pass: false,
                     };
                     colw_filter_impl(unit, &ne, cur)?;
                 }
-                cur
+                cur_ptr
             }
             other => {
                 return Err(invariant_err(format!(
@@ -317,8 +327,8 @@ unsafe fn colw_filter_impl(
                 )));
             }
         };
-        sel_assign(&mut *sel, &*(r));
-        Ok((*sel).count > 0)
+        sel_assign(sel, &*r);
+        Ok(sel.count > 0)
     }
 }
 pub unsafe fn sift_rs_colw_filter(
@@ -327,8 +337,7 @@ pub unsafe fn sift_rs_colw_filter(
     sel: *mut SiftColSelC,
     out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let r = unsafe { colw_filter_impl(unit, p, sel)? };
-    *out = r;
+    *out = unsafe { colw_filter_impl(&*unit, p, &mut *sel)? };
     Ok(())
 }
 pub unsafe fn sift_rs_colw_prune(
@@ -371,8 +380,7 @@ unsafe fn colw_prune_impl(
             let mut kept = vec![0u64; nwords.max(8)];
             for a in 0..(nalt as usize) {
                 sift_pg_base::guard::copy_opt(keep, kept.as_mut_ptr(), nwords);
-                for i in 0..(npred[a] as usize) {
-                    let ap = &*alt[a].add(i);
+                for ap in opt_slice(alt[a], npred[a].max(0) as usize) {
                     prune(ap, kept.as_mut_ptr())?;
                 }
                 for w in 0..nwords {
@@ -395,8 +403,7 @@ unsafe fn colw_prune_impl(
             p.op
         };
         for u in 0..nsb {
-            let is_set = (((*keep.add((u >> 6) as usize)) >> (u & 63)) & 1) != 0;
-            if !is_set {
+            if !crate::common::bit_test(keep, u) {
                 continue;
             }
             let mut z0 = SiftCZoneC::default();
@@ -411,15 +418,11 @@ unsafe fn colw_prune_impl(
                 flags: z.flags,
             };
             let (wz0, wz1) = (wide_zone(&z0), wide_zone(&z1));
-            let mut any = false;
-            for v in opt_slice(p.vals, nvals.max(0) as usize) {
-                if wide_zone_keeps(wz0, wz1, cmp_op, v.v as i64, v.lo) {
-                    any = true;
-                    break;
-                }
-            }
+            let any = opt_slice(p.vals, nvals.max(0) as usize)
+                .iter()
+                .any(|v| wide_zone_keeps(wz0, wz1, cmp_op, v.v as i64, v.lo));
             if !any {
-                *keep.add((u >> 6) as usize) &= !(1u64 << (u & 63));
+                crate::common::bit_clear(keep, u);
             }
         }
         Ok(())
@@ -511,7 +514,8 @@ unsafe fn numeric_cmp_test(
 ) -> Result<(), SiftError> {
     unsafe {
         let cls = num_class_try(d)?;
-        let v = pg_alloc(mcxt, size_of::<SiftColValueC>(), 8, true)? as *mut SiftColValueC;
+        let v_ptr = pg_alloc(mcxt, size_of::<SiftColValueC>(), 8, true)? as *mut SiftColValueC;
+        let v = &mut *v_ptr;
         if cls != NC_FINITE {
             t.verdict = SPECIAL_VERDICT[(cls - NC_NAN) as usize][op as usize];
             return Ok(());
@@ -521,10 +525,10 @@ unsafe fn numeric_cmp_test(
         let (sc, ce_hi, ce_lo) =
             numeric_wide_key_try(c_int::from(def.scale), d, SIFT_COL_ROUND_UP)?;
         if op == 0 || op == 1 {
-            (*v).v = fl_hi as usize;
-            (*v).lo = fl_lo;
+            v.v = fl_hi as usize;
+            v.lo = fl_lo;
             if sf == 0 && sc == 0 && fl_hi == ce_hi && fl_lo == ce_lo {
-                set_test_pred(t, def, (SIFT_COL_CMP_EQ as i32) + op, 1, v, op == 1);
+                set_test_pred(t, def, (SIFT_COL_CMP_EQ as i32) + op, 1, v_ptr, op == 1);
             } else {
                 t.verdict = if op == 0 {
                     SIFT_COLW_NONE
@@ -549,13 +553,13 @@ unsafe fn numeric_cmp_test(
             };
         } else {
             if op == 2 || op == 5 {
-                (*v).v = ce_hi as usize;
-                (*v).lo = ce_lo;
+                v.v = ce_hi as usize;
+                v.lo = ce_lo;
             } else {
-                (*v).v = fl_hi as usize;
-                (*v).lo = fl_lo;
+                v.v = fl_hi as usize;
+                v.lo = fl_lo;
             }
-            set_test_pred(t, def, (SIFT_COL_CMP_EQ as i32) + op, 1, v, op >= 4);
+            set_test_pred(t, def, (SIFT_COL_CMP_EQ as i32) + op, 1, v_ptr, op >= 4);
         }
         Ok(())
     }
@@ -579,20 +583,23 @@ unsafe fn list_test(
         let mut n: c_int = 0;
         let mut nan = false;
         let numw = is_numeric_wide(def);
-        for i in 0..(nvals as usize) {
-            if *isnull.add(i) {
+        let keys_sl = opt_slice_mut(keys, cap);
+        for (&is_n, &val) in opt_slice(isnull, nvals as usize)
+            .iter()
+            .zip(opt_slice(vals, nvals as usize))
+        {
+            if is_n {
                 if notin {
                     t.verdict = SIFT_COLW_NONE;
                     return Ok(());
                 }
                 continue;
             }
-            let val = *vals.add(i);
             if numw {
                 let cls = num_class_try(val)?;
                 nan |= cls == NC_NAN;
             }
-            if exact_key(def, val, &mut *keys.add(n as usize))? {
+            if exact_key(def, val, &mut keys_sl[n as usize])? {
                 n += 1;
             }
         }

@@ -168,7 +168,7 @@ unsafe fn add_pair_paths(
                 }
                 let rcl = pg::copy_index(
                     ii.cast(),
-                    c"sift_ordered_pair_scan".as_ptr().cast_mut().cast(),
+                    c"sift_ordered_pair_scan".as_ptr().cast(),
                 )?;
                 oi = rcl.cast();
             }
@@ -252,7 +252,7 @@ pub(crate) unsafe fn add_ordered_paths_pg_try(
                 continue;
             }
             let opfamily = pg::get_opclass_family(opclass)?;
-            let rcl = pg::copy_index(ii.cast(), c"sift_ordered_scan".as_ptr().cast_mut().cast())?;
+            let rcl = pg::copy_index(ii.cast(), c"sift_ordered_scan".as_ptr().cast())?;
             let oi = rcl;
             for d in 0..2 {
                 let dir = if d == 0 { 1 } else { -1 };

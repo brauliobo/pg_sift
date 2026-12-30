@@ -402,7 +402,7 @@ pub(crate) unsafe fn count_only_reader_impl(
     scan: *const SiftF1ScanC,
 ) -> *const c_void {
     if unsafe { count_only_impl(a, scan) } {
-        sift_f1_reader_of(a.is_table)
+        sift_f1_reader_of(a.is_table).cast()
     } else {
         ptr::null()
     }

@@ -13,7 +13,7 @@ use sift_f1_col::wide_num::{
     wide_join, wide_key_hash,
 };
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 const INTERVAL_BYTES: usize = 16;
 fn rows_room(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
     unsafe {
@@ -65,15 +65,16 @@ fn wide_reset(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
 fn find_entry(w: &SiftSrcWideC, k: [u64; 3]) -> Result<u32, u32> {
     unsafe {
         let mask = w.nslot - 1;
+        let slots = opt_slice(w.slot, w.nslot as usize);
+        let keys = opt_slice(w.key, (w.dcap as usize) * 3);
         let mut h = wide_key_hash(k) & mask;
         loop {
-            let e = *w.slot.add(h as usize);
+            let e = slots[h as usize];
             if e == 0 {
                 return Err(h);
             }
-            let kp = w.key.add(((e - 1) as usize) * 3);
-            let cur = [*kp, *kp.add(1), *kp.add(2)];
-            if cur == k {
+            let base = ((e - 1) as usize) * 3;
+            if [keys[base], keys[base + 1], keys[base + 2]] == k {
                 return Ok(e);
             }
             h = (h + 1) & mask;
@@ -130,19 +131,16 @@ unsafe fn add_entry(
         }
         w.blen += align8(len);
         let idx = w.nd as usize;
-        let kp = w.key.add(idx * 3);
-        *kp = k[0];
-        *kp.add(1) = k[1];
-        *kp.add(2) = k[2];
-        *w.off.add(idx + 1) = w.blen as u32;
+        let keys = opt_slice_mut(w.key, (w.dcap as usize) * 3);
+        keys[idx * 3..idx * 3 + 3].copy_from_slice(&k);
+        opt_slice_mut(w.off, w.dcap as usize + 1)[idx + 1] = w.blen as u32;
         w.nd += 1;
-        *w.slot.add(at as usize) = w.nd;
+        opt_slice_mut(w.slot, w.nslot as usize)[at as usize] = w.nd;
         Ok(w.nd)
     }
 }
 unsafe fn text_numeric(txt: *const c_char, out: &mut [u8]) -> Result<u32, SiftError> {
-    let len = unsafe { text_numeric_try(txt, out.as_mut_ptr()) }?;
-    Ok(len)
+    unsafe { text_numeric_try(txt, out.as_mut_ptr()) }
 }
 fn numeric_entry(
     w: &mut SiftSrcWideC,
@@ -159,10 +157,10 @@ fn numeric_entry(
         if def.store == SIFT_COLS_STR {
             let (img_ptr, ilen, dscale) = {
                 let d = &*lanes[0].dict;
-                let code = *lanes[0].codes.add(i) as usize;
-                let o0 = *d.off.add(code) as usize;
-                let o1 = *d.off.add(code + 1) as usize;
-                let ds = *lanes[1].i.add(i) as i32;
+                let code = opt_slice(lanes[0].codes, i + 1)[i] as usize;
+                let offs = opt_slice(d.off, code + 2);
+                let (o0, o1) = (offs[code] as usize, offs[code + 1] as usize);
+                let ds = opt_slice(lanes[1].i, i + 1)[i] as i32;
                 ((d.bytes as *const u8).add(o0), (o1 - o0) as u32, ds)
             };
             let (mut neg, mut exp10, mut nd) = (false, 0i32, 0u32);
@@ -188,7 +186,10 @@ fn numeric_entry(
             }
             return text_numeric(w.txt, out);
         }
-        let (hi, lo) = (*lanes[0].i.add(i), *lanes[1].i.add(i));
+        let (hi, lo) = (
+            opt_slice(lanes[0].i, i + 1)[i],
+            opt_slice(lanes[1].i, i + 1)[i],
+        );
         let v128 = wide_join(hi, lo);
         let len = encode_w128_numeric(v128, c_int::from(def.scale), out);
         if len != 0 {
@@ -216,7 +217,7 @@ pub(crate) unsafe fn srcwide_build_impl(
         } else {
             2
         };
-        let lanes = crate::guard::opt_slice(lanes_ptr, nlanes);
+        let lanes = opt_slice(lanes_ptr, nlanes);
         if w.cxt.is_null() {
             w.cxt = sift_host_current_mcxt();
         }
@@ -227,53 +228,59 @@ pub(crate) unsafe fn srcwide_build_impl(
         wide_reset(w, n)?;
         w.n = n;
         w.has_null = false;
+        let nu = n as usize;
+        let lane0_codes = opt_slice(lanes[0].codes, nu);
+        let lane0_i = opt_slice(lanes[0].i, nu);
+        let lane1_i = if nlanes > 1 {
+            opt_slice(lanes[1].i, nu)
+        } else {
+            &[]
+        };
+        let lane2_i = if nlanes > 2 {
+            opt_slice(lanes[2].i, nu)
+        } else {
+            &[]
+        };
         let mut scratch = vec![0u8; SIFT_NIMG_TEXT_MAX + 64];
-        for i in 0..(n as usize) {
+        for i in 0..nu {
             let mut k = [0u64; 3];
-            let isnull =
-                !lanes[0].nulls.is_null() && (((*lanes[0].nulls.add(i >> 6)) >> (i & 63)) & 1) != 0;
-            let nan = isnull
-                && !opaque
-                && !lanes[0].ovf.is_null()
-                && (((*lanes[0].ovf.add(i >> 6)) >> (i & 63)) & 1) != 0;
+            let isnull = crate::common::bit_test(lanes[0].nulls, i as u32);
+            let nan = isnull && !opaque && crate::common::bit_test(lanes[0].ovf, i as u32);
             let row_null = isnull && !nan;
-            *w.isnull.add(i) = u8::from(row_null);
+            opt_slice_mut(w.isnull, nu)[i] = u8::from(row_null);
             if row_null {
-                *w.codes.add(i) = 0;
+                opt_slice_mut(w.codes, nu)[i] = 0;
                 w.has_null = true;
                 continue;
             }
             if nan {
                 k[2] = 1;
             } else if opaque {
-                k[0] = u64::from(*lanes[0].codes.add(i));
+                k[0] = u64::from(lane0_codes[i]);
             } else if image {
-                k[0] = u64::from(*lanes[0].codes.add(i));
-                k[1] = *lanes[1].i.add(i) as u64;
+                k[0] = u64::from(lane0_codes[i]);
+                k[1] = lane1_i[i] as u64;
             } else {
-                k[0] = *lanes[0].i.add(i) as u64;
-                k[1] = *lanes[1].i.add(i) as u64;
+                k[0] = lane0_i[i] as u64;
+                k[1] = lane1_i[i] as u64;
                 if interval {
-                    k[2] = *lanes[2].i.add(i) as u64;
+                    k[2] = lane2_i[i] as u64;
                 }
             }
             let e = match find_entry(w, k) {
                 Ok(found) => found,
                 Err(at) => {
                     if opaque {
-                        let (sptr, slen) = {
-                            let d = &*lanes[0].dict;
-                            let code = *lanes[0].codes.add(i) as usize;
-                            let o0 = *d.off.add(code) as usize;
-                            let o1 = *d.off.add(code + 1) as usize;
-                            ((d.bytes as *const u8).add(o0), o1 - o0)
-                        };
-                        add_entry(w, k, at, sptr, slen)?
+                        let d = &*lanes[0].dict;
+                        let code = lane0_codes[i] as usize;
+                        let offs = opt_slice(d.off, code + 2);
+                        let (o0, o1) = (offs[code] as usize, offs[code + 1] as usize);
+                        add_entry(w, k, at, (d.bytes as *const u8).add(o0), o1 - o0)?
                     } else if !nan && interval {
                         crate::leaf::pg::col_lanes_interval(
-                            *lanes[0].i.add(i),
-                            *lanes[1].i.add(i),
-                            *lanes[2].i.add(i),
+                            lane0_i[i],
+                            lane1_i[i],
+                            lane2_i[i],
                             scratch.as_mut_ptr().cast(),
                         )?;
                         add_entry(w, k, at, scratch.as_ptr(), INTERVAL_BYTES)?
@@ -283,7 +290,7 @@ pub(crate) unsafe fn srcwide_build_impl(
                     }
                 }
             };
-            *w.codes.add(i) = e - 1;
+            opt_slice_mut(w.codes, nu)[i] = e - 1;
         }
         Ok(())
     }

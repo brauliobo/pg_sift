@@ -238,7 +238,7 @@ pub(crate) fn merge_segments_rs(
                 crate::leaf::pg::run(|eb| {
                     crate::leaf::pg::raw::maint_inputs_read(
                         index.cast(),
-                        in_segs.cast_mut().cast(),
+                        in_segs.cast(),
                         i64::from(n),
                         eb,
                     )

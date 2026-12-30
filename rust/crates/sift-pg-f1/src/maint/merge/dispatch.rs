@@ -178,9 +178,9 @@ pub(crate) fn copy_directory(snapshot: Ptr) -> Result<CopyDirectoryResult, SiftE
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn commit_inputs(
     index: *mut HostRel,
-    inputs: Ptr,
+    inputs: *const c_void,
     input_count: i64,
-    outputs: Ptr,
+    outputs: *const c_void,
     output_count: i64,
     start: i64,
     docs: i64,
@@ -330,7 +330,7 @@ pub(crate) struct AllocateResult {
     pub tracker: Ptr,
 }
 pub(crate) fn allocate(
-    source: Ptr,
+    source: *const c_void,
     bytes: u64,
     track: i64,
     copy: bool,

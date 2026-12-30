@@ -407,8 +407,8 @@ pub(crate) fn seal_flush_rs(sw: &mut CSealWriter) -> Result<(), SiftError> {
                 let w = crate::dml::stor_direct::colw_begin(
                     i64::from(sw.format),
                     wt.cast(),
-                    schema.cast_mut().cast(),
-                    sw.policy.cast_mut(),
+                    schema.cast(),
+                    sw.policy,
                     sw.cxt,
                     gen_id,
                     sw.budget as u64,
@@ -419,7 +419,7 @@ pub(crate) fn seal_flush_rs(sw: &mut CSealWriter) -> Result<(), SiftError> {
                 sw.wt = wt.cast();
                 sw.w = w.cast();
             }
-            crate::dml::stor_direct::colw_add(sw.w, sw.batch)?;
+            crate::dml::stor_direct::colw_add(sw.w.cast(), sw.batch.cast())?;
         }
         Ok(())
     })();

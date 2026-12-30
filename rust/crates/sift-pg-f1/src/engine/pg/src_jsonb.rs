@@ -135,7 +135,7 @@ unsafe fn src_filter_key_impl(
             let k0 = list_at(l.path.cast(), 0);
             let sval = *(k0.cast::<*const c_char>().add(1));
             let slen = sift_pg_base::cstr::cstr_bytes(sval).len() as u32;
-            let rk = pg::f4_datum(0, false, 0.0, true, sval.cast_mut().cast(), slen, false, 0)?;
+            let rk = pg::f4_datum(0, false, 0.0, true, sval.cast(), slen, false, 0)?;
             let rft = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 16, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), i32s_3: l.id, u32s_0: t.types, p3: bits).try_run()?;
             let known = rft.b1;
             let mut v = SiftSrcVecC::default();
@@ -398,7 +398,7 @@ unsafe fn jsonb_key_leaf_impl(
         let res = with_f1_rel(relid, is_table, |rel| -> Result<c_int, SiftError> {
             let rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: is_table).try_run()?;
             let lay = &*rlay.p3.cast::<SiftSrcLayoutC>();
-            if list_len(path.cast_mut().cast()) != 1 {
+            if list_len(path.cast()) != 1 {
                 return Ok(-1);
             }
             for (i, l) in sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves.max(0) as usize)
@@ -412,7 +412,7 @@ unsafe fn jsonb_key_leaf_impl(
                     && l.name[0] != b'#' as c_char
                     && typed_leaf(l.typid)
                 {
-                    let req = pg::scan_equal(l.path.cast(), path.cast_mut().cast())?;
+                    let req = pg::scan_equal(l.path.cast(), path.cast())?;
                     if req {
                         return Ok(i as c_int);
                     }
@@ -481,7 +481,7 @@ pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
             let res = with_f1_rel(relid, is_t, |rel| -> Result<bool, SiftError> {
                 let rlay = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 1, p0: rel.rel, b0: is_t).try_run()?;
                 let lay = &*rlay.p3.cast::<SiftSrcLayoutC>();
-                let plen = list_len(path.cast_mut().cast());
+                let plen = list_len(path.cast());
                 for l in sift_pg_base::guard::opt_slice(lay.leaf, lay.nleaves.max(0) as usize) {
                     if l.attno != att || l.parent >= 0 {
                         continue;
@@ -505,7 +505,7 @@ pub unsafe extern "C" fn sift_rs_f1_jb_path_declared(
                             }
                         }
                     } else {
-                        let req = pg::scan_equal(l.path.cast(), path.cast_mut().cast())?;
+                        let req = pg::scan_equal(l.path.cast(), path.cast())?;
                         if req {
                             return Ok(true);
                         }

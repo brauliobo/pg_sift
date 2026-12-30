@@ -441,7 +441,7 @@ pub unsafe extern "C" fn sift_f1_src_put_num_match(
             return;
         }
         let ci =
-            pg::inspect_node(s.r#in.col[idx].numeric_match.cast_mut().cast()).unwrap_or_default();
+            pg::inspect_node(s.r#in.col[idx].numeric_match.cast()).unwrap_or_default();
         let wanted = ci.6 as i64;
         let mut out_v = 0i64;
         let f = ptr::read_unaligned(v.data.cast::<f64>().add(ru));

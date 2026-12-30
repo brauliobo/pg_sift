@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_rs_f1_par_morsel_begin(
 }
 pub(crate) unsafe fn sift_rs_f1_par_morsel(
     scan: *mut sift_abi::handles::SiftAggScan,
-    into: *mut c_void,
+    into: *mut sift_abi::handles::SiftAggGroup,
     first: u32,
     n: u32,
     err: &mut SiftErrBuf,

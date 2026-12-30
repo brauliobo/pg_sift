@@ -13,6 +13,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
 pub const SIFT_COLK_SECOND_ROWS: u64 = 4096;
 pub const SIFT_COLK_SCOPE_FLOOR: u64 = 2048;
 pub use crate::consts::SIFT_SLICE_SLACK_PCT;
@@ -55,9 +56,21 @@ pub(crate) fn crun_key(def: &SiftColDef, key: i64) -> i64 {
 #[inline]
 pub(crate) fn ref_null(x: &RowRefC, leaf: c_int) -> bool {
     unsafe {
-        let v = &*(*x.b).col.add(leaf as usize);
-        !v.nulls.is_null() && (*v.nulls.add((x.r / 64) as usize) >> (x.r % 64)) & 1 != 0
+        let li = leaf as usize;
+        let v = &opt_slice((*x.b).col, li + 1)[li];
+        crate::common::bit_test(v.nulls, x.r)
     }
+}
+#[inline]
+unsafe fn ref_key_at(x: &RowRefC, leaf: usize) -> i64 {
+    unsafe {
+        let v = &opt_slice((*x.b).col, leaf + 1)[leaf];
+        opt_slice(v.key, x.r as usize + 1)[x.r as usize]
+    }
+}
+#[inline]
+unsafe fn ref_tid(x: &RowRefC) -> u64 {
+    unsafe { opt_slice((*x.b).keys, x.r as usize + 1)[x.r as usize] }
 }
 pub(crate) fn key_cmp_from(
     x: &RowRefC,
@@ -68,8 +81,9 @@ pub(crate) fn key_cmp_from(
 ) -> Ordering {
     unsafe {
         let n = (c.nleaf as usize).min(upto);
-        for i in from..n {
-            let leaf = *c.leaf.add(i);
+        let leaves = opt_slice(c.leaf, n);
+        let scols = opt_slice((*c.schema).cols, (*c.schema).ncols as usize);
+        for &leaf in &leaves[from..n] {
             let nx = ref_null(x, leaf);
             let ny = ref_null(y, leaf);
             if nx || ny {
@@ -82,9 +96,10 @@ pub(crate) fn key_cmp_from(
                 }
                 continue;
             }
-            let def = &*(*c.schema).cols.add(leaf as usize);
-            let kx = crun_key(def, *(*(*x.b).col.add(leaf as usize)).key.add(x.r as usize));
-            let ky = crun_key(def, *(*(*y.b).col.add(leaf as usize)).key.add(y.r as usize));
+            let li = leaf as usize;
+            let def = &scols[li];
+            let kx = crun_key(def, ref_key_at(x, li));
+            let ky = crun_key(def, ref_key_at(y, li));
             if kx != ky {
                 return kx.cmp(&ky);
             }
@@ -99,11 +114,7 @@ pub unsafe fn ref_cmp(x: &RowRefC, y: &RowRefC, c: &OrderCtxC) -> Ordering {
         if ord != Ordering::Equal {
             return ord;
         }
-        let (tx, ty) = (
-            *(*x.b).keys.add(x.r as usize),
-            *(*y.b).keys.add(y.r as usize),
-        );
-        tx.cmp(&ty)
+        ref_tid(x).cmp(&ref_tid(y))
     }
 }
 #[derive(Copy, Clone)]
@@ -121,26 +132,20 @@ pub(crate) fn sort_refs(refs: &mut [RowRefC], ctx: &OrderCtxC) {
             return;
         }
         let nleaf = ctx.nleaf as usize;
-        let l0 = if nleaf > 0 { *ctx.leaf } else { 0 };
-        let l1 = if nleaf > 1 { *ctx.leaf.add(1) } else { 0 };
-        let d0 = if nleaf > 0 {
-            Some(&*(*ctx.schema).cols.add(l0 as usize))
-        } else {
-            None
-        };
-        let d1 = if nleaf > 1 {
-            Some(&*(*ctx.schema).cols.add(l1 as usize))
-        } else {
-            None
-        };
+        let leaves = opt_slice(ctx.leaf, nleaf);
+        let scols = opt_slice((*ctx.schema).cols, (*ctx.schema).ncols as usize);
+        let l0 = leaves.first().copied().unwrap_or(0);
+        let l1 = leaves.get(1).copied().unwrap_or(0);
+        let d0 = (nleaf > 0).then(|| &scols[l0 as usize]);
+        let d1 = (nleaf > 1).then(|| &scols[l1 as usize]);
         let mut ents: Vec<SortEnt> = Vec::with_capacity(refs.len());
         for &x in refs.iter() {
-            let tid = *(*x.b).keys.add(x.r as usize);
+            let tid = ref_tid(&x);
             let null1 = nleaf > 0 && ref_null(&x, l0);
             let k = if let Some(def) = d0
                 && !null1
             {
-                crun_key(def, *(*(*x.b).col.add(l0 as usize)).key.add(x.r as usize))
+                crun_key(def, ref_key_at(&x, l0 as usize))
             } else {
                 0
             };
@@ -148,7 +153,7 @@ pub(crate) fn sort_refs(refs: &mut [RowRefC], ctx: &OrderCtxC) {
             let k2 = if let Some(def) = d1
                 && !null2
             {
-                crun_key(def, *(*(*x.b).col.add(l1 as usize)).key.add(x.r as usize))
+                crun_key(def, ref_key_at(&x, l1 as usize))
             } else {
                 0
             };
@@ -192,7 +197,7 @@ pub(crate) fn sort_refs(refs: &mut [RowRefC], ctx: &OrderCtxC) {
 fn sort_by_tid(refs: &mut [RowRefC], tp: &mut Vec<(u64, u32)>, tmp: &mut Vec<RowRefC>) {
     tp.clear();
     for (i, r) in refs.iter().enumerate() {
-        tp.push((unsafe { *(*r.b).keys.add(r.r as usize) }, i as u32));
+        tp.push((unsafe { ref_tid(r) }, i as u32));
     }
     sift_host::sort::sort_unstable_by_key(&mut tp[..], |&(tid, _)| tid);
     tmp.clear();
@@ -210,7 +215,10 @@ fn key_start(ctx: &OrderCtxC, refs: &[RowRefC], end: usize) -> usize {
 #[inline]
 fn scope_order(c: &OrderCtxC) -> bool {
     c.nleaf > 0
-        && (unsafe { (*(*c.schema).cols.add((*c.leaf) as usize)).flags } & SIFT_COLD_SCOPE) != 0
+        && unsafe {
+            let l0 = *c.leaf as usize;
+            (opt_slice((*c.schema).cols, l0 + 1)[l0].flags & SIFT_COLD_SCOPE) != 0
+        }
 }
 fn scope_seen(seen: &mut [u64], tid: u64) -> bool {
     let x = tid.wrapping_add(1);
@@ -236,7 +244,7 @@ fn scope_cut(ctx: &OrderCtxC, refs: &[RowRefC], end: usize, want: usize) -> usiz
         let hsize = (2 * limit).next_power_of_two().max(16);
         let mut seen = vec![0u64; hsize];
         for r in &refs[..n] {
-            scope_seen(&mut seen, *(*r.b).keys.add(r.r as usize));
+            scope_seen(&mut seen, ref_tid(r));
         }
         loop {
             if n >= limit {
@@ -244,12 +252,11 @@ fn scope_cut(ctx: &OrderCtxC, refs: &[RowRefC], end: usize, want: usize) -> usiz
             }
             let run = key_run(ctx, &refs[n..avail]);
             let mut clash = n + run > limit || (n + run == avail && avail >= want);
-            for i in 0..run {
+            for r in &refs[n..n + run] {
                 if clash {
                     break;
                 }
-                let tid = *(*refs[n + i].b).keys.add(refs[n + i].r as usize);
-                clash = scope_seen(&mut seen, tid);
+                clash = scope_seen(&mut seen, ref_tid(r));
             }
             if clash {
                 break;
@@ -402,8 +409,7 @@ where
                 (end, win.as_ptr().add(whead), open_after)
             };
             if ctx.nleaf == 0 {
-                let first_ref = &*u_ptr;
-                let first_blk = ((*(*first_ref.b).keys.add(first_ref.r as usize)) >> 16) as u32;
+                let first_blk = (ref_tid(&*u_ptr) >> 16) as u32;
                 num = (num + u32::from(seq > 0)).max(first_blk / (SIFT_SB_PAGES as u32));
             } else {
                 num = seq;
@@ -458,16 +464,14 @@ pub unsafe fn sift_rs_colk_write(
             leaf,
             nleaf,
         };
-        let mut total = 0usize;
-        for i in 0..(nin as usize) {
-            total += (*(*in_batches.add(i))).nrows as usize;
-        }
+        let batches = opt_slice(in_batches, nin.max(0) as usize);
+        let total: usize = batches.iter().map(|&b| (*b).nrows as usize).sum();
         if total == 0 {
             *out = 0;
             return Ok(());
         }
         let mut refs = Vec::with_capacity(total);
-        for &b in sift_pg_base::guard::opt_slice(in_batches, nin.max(0) as usize) {
+        for &b in batches {
             let nr = (*b).nrows;
             for r in 0..nr {
                 refs.push(RowRefC { b, r, chunk: 0 });

@@ -35,6 +35,7 @@ use core::ptr;
 use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 pub(crate) use sift_pg_col::host::types::SiftCLensC;
 #[cfg(feature = "testing")]
@@ -63,9 +64,9 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
             let mut nd: SiftLikeNeedle = FromZeros::new_zeroed();
             sift_like_needle_borrow(&raw mut nd, cr.v as *const u8, cr.len, false);
             let nd = nd;
+            let bits_sl = opt_slice_mut(bits, nw);
             if op == SIFT_COL_CMP_CONTAINS as i32 {
                 let mut matched = vec![0u64; nw.max(1)];
-
                 sift_like_dict(
                     &nd,
                     chr.n,
@@ -74,20 +75,13 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
                     matched.as_mut_ptr(),
                     ptr::null_mut(),
                 );
-
-                for w in 0..nw {
+                let nulls_sl = opt_slice(chr.nulls, nw);
+                let ovf_sl = opt_slice(chr.ovf, nw);
+                for (w, slot) in bits_sl.iter_mut().enumerate() {
                     let m = if negate { !matched[w] } else { matched[w] };
-                    let nul = if chr.nulls.is_null() {
-                        0
-                    } else {
-                        *chr.nulls.add(w)
-                    };
-                    let ovf = if chr.ovf.is_null() {
-                        0
-                    } else {
-                        *chr.ovf.add(w)
-                    };
-                    *bits.add(w) &= (m & !nul) | ovf;
+                    let nul = nulls_sl.get(w).copied().unwrap_or(0);
+                    let ovf = ovf_sl.get(w).copied().unwrap_or(0);
+                    *slot &= (m & !nul) | ovf;
                 }
             } else {
                 let shape = if op == SIFT_COL_CMP_PREFIX as i32 {
@@ -97,8 +91,9 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
                 } else {
                     SiftLikeShape::Equal
                 };
-                for w in 0..nw {
-                    let mut m = *bits.add(w);
+                let off_sl = opt_slice(off, chr.n as usize + 1);
+                for (w, slot) in bits_sl.iter_mut().enumerate() {
+                    let mut m = *slot;
                     while m != 0 {
                         let b = m.trailing_zeros();
                         m &= m - 1;
@@ -110,7 +105,7 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
                         let drop_row = if is_nul {
                             true
                         } else {
-                            let (o0, o1) = (*off.add(r as usize), *off.add(r as usize + 1));
+                            let (o0, o1) = (off_sl[r as usize], off_sl[r as usize + 1]);
                             let holds = sift_like_shape_holds(
                                 shape,
                                 &nd,
@@ -120,7 +115,7 @@ pub(crate) unsafe fn filter_inline_text_pg_try(
                             holds == negate
                         };
                         if drop_row {
-                            *bits.add(w) &= !(1u64 << b);
+                            *slot &= !(1u64 << b);
                         }
                     }
                 }
@@ -284,8 +279,8 @@ pub(crate) unsafe fn filter_run_window_try(
                 for &ord in &ords[..cnt] {
                     mask[(ord >> 6) as usize] |= 1u64 << (ord & 63);
                 }
-                for w in 0..nw {
-                    *(*sel).bits.add(w) &= mask[w];
+                for (dst, &mw) in opt_slice_mut((*sel).bits, nw).iter_mut().zip(&mask) {
+                    *dst &= mw;
                 }
                 ((*cur.src).cnt).run_windows += 1;
                 return Ok(true);
@@ -340,12 +335,16 @@ pub(crate) unsafe fn unit_group_pg_try(
             let ch = c;
             if !kept.is_null() && have && ch.n == n {
                 let (kr, mut acc) = (&*kept, 0u32);
-                *g.eoff = 0;
-                for i in 0..(n as usize) {
-                    let v = u32::from(*kr.counts.add(i));
-                    *g.counts.add(i) = v;
+                let nu = n as usize;
+                let kr_counts = opt_slice(kr.counts, nu);
+                let g_counts = opt_slice_mut(g.counts, nu);
+                let g_eoff = opt_slice_mut(g.eoff, nu + 1);
+                g_eoff[0] = 0;
+                for (i, &c16) in kr_counts.iter().enumerate() {
+                    let v = u32::from(c16);
+                    g_counts[i] = v;
                     acc = acc.wrapping_add(v);
-                    *g.eoff.add(i + 1) = acc;
+                    g_eoff[i + 1] = acc;
                 }
                 g.nelems = kr.nelems;
                 g.nulls = ch.nulls;
@@ -365,15 +364,14 @@ pub(crate) unsafe fn unit_group_pg_try(
                     ((*cur.src).cnt).bytes_decoded += u64::from(ch.paylen);
                 }
                 let mut total = 0u64;
-                *g.eoff = 0;
-                for (i, &v) in sift_pg_base::guard::opt_slice(g.counts, n as usize)
-                    .iter()
-                    .enumerate()
-                {
+                let nu = n as usize;
+                let g_eoff = opt_slice_mut(g.eoff, nu + 1);
+                g_eoff[0] = 0;
+                for (i, &v) in opt_slice(g.counts, nu).iter().enumerate() {
                     total += u64::from(v);
-                    *g.eoff.add(i + 1) = total as u32;
+                    g_eoff[i + 1] = total as u32;
                 }
-                if total != u64::from(*g.eoff.add(n as usize)) {
+                if total != u64::from(g_eoff[nu]) {
                     return Err(SiftError::corrupt_index(format!(
                         "The counts of group {group} add up to more than {} elements.",
                         u32::MAX
@@ -400,57 +398,55 @@ pub(crate) unsafe fn load_stored_pg_try(
     unsafe {
         let _f = || {
             let (cur, cr) = (&mut *cu, &*c);
-            let (src, seg) = (cur.src, cr.seg);
+            let src = &mut *cur.src;
+            let seg = cr.seg;
+            let seg_ref = &*seg;
             let reads = sift_cpg_shared_blks_read();
-            let unit_seg_p = &raw mut (*src).unit_seg;
-            if !(*unit_seg_p).is_null() && *unit_seg_p != seg.cast() {
-                sift_cseg_unit_release((*unit_seg_p).cast());
+            if !src.unit_seg.is_null() && src.unit_seg != seg.cast() {
+                sift_cseg_unit_release(src.unit_seg.cast());
             }
-            *unit_seg_p = seg.cast();
+            src.unit_seg = seg.cast();
             cur.seg = seg;
             cur.u = u;
-            cur.sb = (*(*seg).sbdir.add(u as usize)).id;
+            cur.sb = opt_slice(seg_ref.sbdir, seg_ref.nsb as usize)[u as usize].id;
             let ok = host_out(false, |output, err| {
                 sift_rs_cseg_unit_view(seg, u, &mut cur.v, output, err)
             })?;
             if !ok {
                 return Err(SiftError::corrupt_index(format!(
                     "Unit {u} of segment {} does not parse.",
-                    (*seg).entry.seg_gen
+                    seg_ref.entry.seg_gen
                 )));
             }
-            let plan_cold = &raw mut (*src).plan_cold;
             if reads != sift_cpg_shared_blks_read() {
-                *plan_cold = true;
+                src.plan_cold = true;
             }
             #[cfg(feature = "testing")]
             if sift_test_ahead_cold {
-                *plan_cold = true;
+                src.plan_cold = true;
             }
-            let chunk_units = (*src).chunk_units;
-            let units_loaded = &raw mut (*src).units_loaded;
-            let ncols = (*(*seg).schema).ncols.max(0) as usize;
-            if *plan_cold && !chunk_units.is_null() && *units_loaded > 0 {
-                let pw_p = &raw mut (*src).plan_want;
-                if (*pw_p).is_null() {
-                    let mcxt = (*src).mcxt;
+            let ncols = (*seg_ref.schema).ncols.max(0) as usize;
+            if src.plan_cold && !src.chunk_units.is_null() && src.units_loaded > 0 {
+                if src.plan_want.is_null() {
                     let p = host_out(ptr::null_mut(), |output, err| {
-                        sift_cpg_palloc(mcxt, ncols.max(1), false, output, err)
+                        sift_cpg_palloc(src.mcxt, ncols.max(1), false, output, err)
                     })?;
-                    *pw_p = p.cast();
+                    src.plan_want = p.cast();
                 }
-                let (ul, pw) = (*units_loaded, *pw_p);
-                for col in 0..ncols {
-                    *pw.add(col) = u8::from(*chunk_units.add(col) == ul);
+                let ul = src.units_loaded;
+                for (dst, &cu_val) in opt_slice_mut(src.plan_want, ncols)
+                    .iter_mut()
+                    .zip(opt_slice(src.chunk_units, ncols))
+                {
+                    *dst = u8::from(cu_val == ul);
                 }
                 let mut planned = 0u64;
-                (sift_rs_cseg_unit_plan(seg, u, &cur.v, pw.cast(), next_kept, &mut planned))?;
-                *plan_cold = planned > 0;
+                sift_rs_cseg_unit_plan(seg, u, &cur.v, src.plan_want.cast(), next_kept, &mut planned)?;
+                src.plan_cold = planned > 0;
             }
-            *units_loaded += 1;
-            let arena = (*src).arena;
+            src.units_loaded += 1;
             let ld = host_out(ptr::null_mut(), |output, err| {
-                sift_cpg_palloc(arena, ncols.max(1), true, output, err)
+                sift_cpg_palloc(src.arena, ncols.max(1), true, output, err)
             })?;
             cur.loaded = ld.cast();
             Ok(())
@@ -517,12 +513,13 @@ pub(crate) unsafe fn load_memory_pg_try(
                             eb,
                         )
                     })?;
-                    let imp = im_raw.cast::<SiftColImageC>();
-                    (*imp).buf = buf.data;
-                    (*imp).off = start;
-                    (*imp).len = (buf.len as usize).saturating_sub(start);
-                    (*imp).zones = zones_raw.cast();
-                    Ok(imp)
+                    let imp_ptr = im_raw.cast::<SiftColImageC>();
+                    let imp = &mut *imp_ptr;
+                    imp.buf = buf.data;
+                    imp.off = start;
+                    imp.len = (buf.len as usize).saturating_sub(start);
+                    imp.zones = zones_raw.cast();
+                    Ok(imp_ptr)
                 })();
                 drop(_old_mcxt);
                 im = enc_res?;
@@ -562,16 +559,13 @@ pub(crate) unsafe fn load_memory_pg_try(
                 })?;
                 cur.live = live_raw.cast();
                 let dnw = (br.deadrows / 64) as usize;
-                for w in 0..nw {
-                    let d = if w < dnw && !br.dead.is_null() {
-                        *br.dead.add(w)
-                    } else {
-                        0
-                    };
-                    *cur.live.add(w) = !d;
+                let dead = opt_slice(br.dead, dnw);
+                let live = opt_slice_mut(cur.live, nw);
+                for (w, slot) in live.iter_mut().enumerate() {
+                    *slot = !dead.get(w).copied().unwrap_or(0);
                 }
                 if (cur.v.nrows & 63) != 0 {
-                    *cur.live.add(nw - 1) &= (1u64 << (cur.v.nrows & 63)) - 1;
+                    live[nw - 1] &= (1u64 << (cur.v.nrows & 63)) - 1;
                 }
             }
             Ok(())

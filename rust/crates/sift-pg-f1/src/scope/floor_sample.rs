@@ -120,7 +120,7 @@ pub unsafe fn sift_rs_scope_floor_lower(
             }
             crate::execution_kernels::sift_dir_free(dir.cast());
             if change {
-                crate::leaf::pg::lower_directory(index.cast(), mine.cast_mut().cast())?;
+                crate::leaf::pg::lower_directory(index.cast(), mine.cast())?;
             }
             Ok(())
         };

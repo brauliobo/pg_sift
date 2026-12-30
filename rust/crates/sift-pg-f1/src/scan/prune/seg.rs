@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn scan_keep_cached_impl(
     src: *mut crate::abi::src::SiftColSourceC,
@@ -7,18 +8,21 @@ pub(crate) unsafe fn scan_keep_cached_impl(
     zones: *const SiftColPruneC,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let sp = src as *mut SiftColSourceC;
-        let (cols, flags, sig_gen, sigzone, mut sigcx, mcxt) = (
-            (*(*sp).schema).cols,
-            (*sp).flags,
-            (*sp).sig_gen,
-            (*sp).sigzone,
-            (*sp).sigcx,
-            (*sp).mcxt,
-        );
+        let (cols, flags, sig_gen, sigzone, mut sigcx, mcxt) = {
+            let sp = &*src;
+            (
+                (*sp.schema).cols,
+                sp.flags,
+                sp.sig_gen,
+                sp.sigzone,
+                sp.sigcx,
+                sp.mcxt,
+            )
+        };
         let n = npreds.max(0) as usize;
-        for pi in sift_pg_base::guard::opt_slice(preds, n) {
-            if sift_colw_is_wide_pred(cols.add(pi.col as usize), &*pi) {
+        let preds_sl = opt_slice(preds, n);
+        for pi in preds_sl {
+            if sift_colw_is_wide_pred(cols.add(pi.col as usize), pi) {
                 return Ok(false);
             }
             if (flags & SIFT_COLO_POINTS) != 0 && (flags & SIFT_COLO_POINT_ROWS) == 0 {
@@ -34,7 +38,7 @@ pub(crate) unsafe fn scan_keep_cached_impl(
                 c"sift column keep cache".as_ptr(),
                 &mut sigcx
             ))?;
-            (*sp).sigcx = sigcx;
+            (*src).sigcx = sigcx;
         } else {
             sift_r3_mcxt_reset(sigcx);
         }
@@ -42,17 +46,16 @@ pub(crate) unsafe fn scan_keep_cached_impl(
             pg_alloc(sigcx, n.max(1) * size_of::<SiftColPredC>(), 8, true)? as *mut SiftColPredC;
         let sigsrc = pg_alloc(sigcx, n.max(1) * size_of::<*const SiftColValueC>(), 8, true)?
             as *mut *const SiftColValueC;
-        for (i, pi) in sift_pg_base::guard::opt_slice(preds, n).iter().enumerate() {
+        let sig_sl = opt_slice_mut(sig, n);
+        let sigsrc_sl = opt_slice_mut(sigsrc, n);
+        for (i, pi) in preds_sl.iter().enumerate() {
             let nv = pi.nvals.max(0) as usize;
             let v = pg_alloc(sigcx, nv.max(1) * size_of::<SiftColValueC>(), 8, true)?
                 as *mut SiftColValueC;
-            if nv > 0 {
-                sift_pg_base::guard::copy_opt(pi.vals, v, nv);
-            }
-            let is_str = pred_bytes(src, pi.col);
-            if is_str {
-                for j in 0..nv {
-                    let vj = &mut *v.add(j);
+            let v_sl = opt_slice_mut(v, nv);
+            v_sl.copy_from_slice(opt_slice(pi.vals, nv));
+            if pred_bytes(src, pi.col) {
+                for vj in v_sl {
                     if vj.len > 0 {
                         let s = pg_alloc(sigcx, vj.len as usize, 1, false)? as *mut u8;
                         sift_pg_base::guard::copy_opt(vj.v as *const u8, s, vj.len as usize);
@@ -60,7 +63,7 @@ pub(crate) unsafe fn scan_keep_cached_impl(
                     }
                 }
             }
-            *sig.add(i) = SiftColPredC {
+            sig_sl[i] = SiftColPredC {
                 col: pi.col,
                 op: pi.op,
                 nvals: pi.nvals,
@@ -68,16 +71,17 @@ pub(crate) unsafe fn scan_keep_cached_impl(
                 collid: 0,
                 exc_pass: false,
             };
-            *sigsrc.add(i) = pi.vals;
+            sigsrc_sl[i] = pi.vals;
         }
         let sigtest = pg_alloc(sigcx, n.max(1) * size_of::<*mut SiftCTestC>(), 8, true)?
             as *mut *mut SiftCTestC;
-        (*sp).sig = sig;
-        (*sp).sigsrc = sigsrc;
-        (*sp).nsig = npreds;
-        (*sp).sigtest = sigtest;
-        (*sp).sigzone = zones;
-        (*sp).sig_gen = sig_gen + 1;
+        let sp = &mut *src;
+        sp.sig = sig;
+        sp.sigsrc = sigsrc;
+        sp.nsig = npreds;
+        sp.sigtest = sigtest;
+        sp.sigzone = zones;
+        sp.sig_gen = sig_gen + 1;
         Ok(true)
     }
 }
@@ -103,21 +107,22 @@ unsafe fn prune_points_once(
         let sigcx = (*(src as *const SiftColSourceC)).sigcx;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sigcx);
         let res = (|| -> Result<(), SiftError> {
-            let cols = (*(*(seg as *const SiftColSegmentC)).schema).cols;
-            for i in 0..npreds {
-                let pi = &*preds.add(i);
-                let def = cols.add(pi.col as usize);
-                if cseg_point_count(seg, pi.col) == 0 || sift_colw_is_wide_pred(def, &*pi) {
+            let schema = &*(*seg).schema;
+            let scols = opt_slice(schema.cols, schema.ncols as usize);
+            let preds_sl = opt_slice(preds, npreds);
+            for (i, pi) in preds_sl.iter().enumerate() {
+                let def = &scols[pi.col as usize];
+                if cseg_point_count(seg, pi.col) == 0 || sift_colw_is_wide_pred(def, pi) {
                     continue;
                 }
                 let mut t = SiftCTestC::default();
-                if (*def).store == SIFT_COLS_STR {
+                if def.store == SIFT_COLS_STR {
                     seg_test_impl(src, seg, def, pi, &mut t)?;
                 } else {
                     num_test(src, def, preds, i, true, &mut t)?;
                 }
                 if scan_prune_point_impl(src, seg, c, i as i32, pi.col, &t, c.ckeep)?
-                    && (*def).parent < 0
+                    && def.parent < 0
                 {
                     break;
                 }
@@ -127,10 +132,9 @@ unsafe fn prune_points_once(
                 let mut hi = vec![0i64; npreds.max(1)];
                 let mut range = vec![false; npreds.max(1)];
                 let mut gdone = vec![false; npreds.max(1)];
-                for i in 0..npreds {
-                    let pi = &*preds.add(i);
-                    let def = cols.add(pi.col as usize);
-                    if (*def).store == SIFT_COLS_STR || sift_colw_is_wide_pred(def, &*pi) {
+                for (i, pi) in preds_sl.iter().enumerate() {
+                    let def = &scols[pi.col as usize];
+                    if def.store == SIFT_COLS_STR || sift_colw_is_wide_pred(def, pi) {
                         continue;
                     }
                     let mut t = SiftCTestC::default();
@@ -188,8 +192,8 @@ unsafe fn prune_new_words(
                 top: ptr::null_mut(),
             };
             prune_preds(src, seg, preds, npreds, c.ckeep, &br, true)?;
-            for i in 0..nzones {
-                prune_zone(src, seg, &*zones.add(i), c.ckeep, &br)?;
+            for z in opt_slice(zones, nzones) {
+                prune_zone(src, seg, z, c.ckeep, &br)?;
             }
             w = e;
         }
@@ -210,16 +214,10 @@ pub(crate) unsafe fn scan_prune_segment_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let seg = c.seg;
-        let sp = src as *mut SiftColSourceC;
         let (nsb, seg_gen, flags, sig_gen, sigcx) = {
-            let sg = &*(seg as *const SiftColSegmentC);
-            (
-                sg.nsb,
-                sg.entry.seg_gen,
-                (*sp).flags,
-                (*sp).sig_gen,
-                (*sp).sigcx,
-            )
+            let sg = &*seg;
+            let sp = &*src;
+            (sg.nsb, sg.entry.seg_gen, sp.flags, sp.sig_gen, sp.sigcx)
         };
         let nw = col_nwords(nsb as usize);
         let ulo = crate::seg::core::sift_cseg_unit_lower_bound(&*seg, sb_lo);
@@ -228,7 +226,7 @@ pub(crate) unsafe fn scan_prune_segment_impl(
         } else {
             crate::seg::core::sift_cseg_unit_lower_bound(&*seg, sb_hi)
         };
-        (*sp).hvalid = false;
+        (*src).hvalid = false;
         c.cur = ulo;
         c.end = uhi;
         c.ps = ptr::null_mut();
@@ -246,7 +244,7 @@ pub(crate) unsafe fn scan_prune_segment_impl(
                 c.ckeep = pg_alloc(sigcx, nw * size_of::<u64>(), 8, false)?.cast();
                 sift_pg_base::zero::fill_bytes(c.ckeep, 0xFF, nw);
                 if (nsb % 64) != 0 {
-                    *c.ckeep.add((nsb / 64) as usize) = (1u64 << (nsb % 64)) - 1;
+                    opt_slice_mut(c.ckeep, nw)[(nsb / 64) as usize] = (1u64 << (nsb % 64)) - 1;
                 }
                 c.csetcut = pg_alloc(sigcx, nw * size_of::<u64>(), 8, true)?.cast();
                 c.cdone = pg_alloc(sigcx, nw * size_of::<u64>(), 8, true)?.cast();
@@ -254,11 +252,9 @@ pub(crate) unsafe fn scan_prune_segment_impl(
                 c.cseg = seg;
                 c.cseg_gen = seg_gen;
                 if (flags & SIFT_COLO_POINT_ROWS) != 0 {
-                    let mut listed = false;
-                    for i in 0..np {
-                        let col = (*preds.add(i)).col;
-                        listed |= cseg_point_count(seg, col) > 0;
-                    }
+                    let listed = opt_slice(preds, np)
+                        .iter()
+                        .any(|p| cseg_point_count(seg, p.col) > 0);
                     if listed {
                         prune_new_words(src, c, preds, np, zones, nz, 0, nsb.div_ceil(64))?;
                     }
@@ -274,7 +270,7 @@ pub(crate) unsafe fn scan_prune_segment_impl(
         let keep = pg_alloc(ptr::null_mut(), nw * size_of::<u64>(), 8, true)? as *mut u64;
         sift_pg_base::zero::fill_bytes(keep, 0xFF, nw);
         if (nsb % 64) != 0 {
-            *keep.add((nsb / 64) as usize) = (1u64 << (nsb % 64)) - 1;
+            opt_slice_mut(keep, nw)[(nsb / 64) as usize] = (1u64 << (nsb % 64)) - 1;
         }
         c.keep = keep;
         let pr = PruneRangeC {
@@ -294,8 +290,8 @@ pub(crate) unsafe fn scan_prune_segment_impl(
             top: ptr::null_mut(),
         };
         prune_preds(src, seg, preds, np, keep, &pr, false)?;
-        for i in 0..nz {
-            prune_zone(src, seg, &*zones.add(i), keep, &zr)?;
+        for z in opt_slice(zones, nz) {
+            prune_zone(src, seg, z, keep, &zr)?;
         }
         c.setcut = setcut;
         Ok(())
@@ -329,43 +325,34 @@ pub unsafe fn sift_rs_col_zone_rows(
     out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (cols, nseg, seg_arr, nmem, mem_arr) = {
-            let sp = &*(src as *const SiftColSourceC);
-            (
-                (*sp.schema).cols,
-                sp.nseg as usize,
-                sp.seg as *const ColCursorC,
-                sp.nmem as usize,
-                sp.mem,
-            )
-        };
-        let ranked = (*cols.add(col as usize)).store == SIFT_COLS_INT;
+        let sp = &*src;
+        let schema = &*sp.schema;
+        let scols = opt_slice(schema.cols, schema.ncols as usize);
+        let segs = opt_slice(sp.seg as *const ColCursorC, sp.nseg as usize);
+        let mems = opt_slice(sp.mem, sp.nmem as usize);
+        let ranked = scols[col as usize].store == SIFT_COLS_INT;
         let nt = ntests.max(0) as usize;
+        let tests_sl = opt_slice(tests, nt);
         let mut zu = Vec::<(i64, i64, u32)>::new();
         let mut rows = 0u64;
-        for i in 0..nseg {
-            let seg = (*seg_arr.add(i)).seg;
-            let (nsb, sbdir) = {
-                let sg = &*(seg as *const SiftColSegmentC);
-                (sg.nsb, sg.sbdir)
-            };
-            for u in 0..nsb {
+        for cur in segs {
+            let seg = cur.seg;
+            let sg = &*seg;
+            for (uu, sb) in opt_slice(sg.sbdir, sg.nsb as usize).iter().enumerate() {
+                let u = uu as u32;
                 let mut kept = true;
-                for tt in sift_pg_base::guard::opt_slice(tests, nt) {
-                    if (*cols.add(tt.col as usize)).store != SIFT_COLS_INT {
+                for tt in tests_sl {
+                    if scols[tt.col as usize].store != SIFT_COLS_INT {
                         continue;
                     }
                     let z: SiftCZoneC =
                         sift_pg_base::guard::host_out(FromZeros::new_zeroed(), |output, eb| {
                             cseg_zone_try(seg, tt.col, u, output, eb)
                         })?;
-                    let mut hit = tt.nvals == 0;
-                    for vi in 0..(tt.nvals.max(0) as usize) {
-                        if tt.vals[vi] >= z.min && tt.vals[vi] <= z.max {
-                            hit = true;
-                            break;
-                        }
-                    }
+                    let hit = tt.nvals == 0
+                        || tt.vals[..tt.nvals.max(0) as usize]
+                            .iter()
+                            .any(|&v| v >= z.min && v <= z.max);
                     if !(hit && z.min <= tt.hi && z.max >= tt.lo) {
                         kept = false;
                         break;
@@ -378,7 +365,7 @@ pub unsafe fn sift_rs_col_zone_rows(
                     sift_pg_base::guard::host_out(FromZeros::new_zeroed(), |output, eb| {
                         cseg_zone_try(seg, col, u, output, eb)
                     })?;
-                let urows = (*sbdir.add(u as usize)).nrows;
+                let urows = sb.nrows;
                 if z.nvals == 0 || !ranked {
                     rows += u64::from(urows);
                 } else {
@@ -403,8 +390,8 @@ pub unsafe fn sift_rs_col_zone_rows(
                 rows += u64::from(urows);
             }
         }
-        for i in 0..nmem {
-            rows += u64::from((*(*mem_arr.add(i)).b).nrows);
+        for m in mems {
+            rows += u64::from((*m.b).nrows);
         }
         *out = rows;
         Ok(())
