@@ -596,16 +596,8 @@ pub fn load_restrictions(
             }
         }
         let ixs = crate::f2::pg::index_list(rel.cast())?;
-        let len =
-            crate::f2::leaf::tbl_q(crate::f2::leaf::Q_UTIL_LIST_LEN, ixs.cast(), ptr::null(), 0);
-        for i in 0..len {
-            let oid = crate::f2::leaf::tbl_q(
-                crate::f2::leaf::Q_UTIL_LIST_NTH_OID,
-                ixs.cast(),
-                ptr::null(),
-                i as i64,
-            );
-            let code = crate::f2::pg::index_restrictions(oid as u32, par)?;
+        for oid in sift_pg_base::pg::ast::list_iter_oid(ixs.cast()) {
+            let code = crate::f2::pg::index_restrictions(oid, par)?;
             if code != 0 {
                 return Ok(code as u64);
             }

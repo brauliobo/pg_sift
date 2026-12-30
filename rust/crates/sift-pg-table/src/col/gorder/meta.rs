@@ -359,14 +359,11 @@ pub unsafe fn sift_cgord_pay(zr: &SiftCGOrdZonesC, out: &mut SiftCGOrdPayC) {
     }
     let (mut units, mut blocks, mut probes) = (0.0f64, 0.0f64, 0u32);
     for t in 0..SIFT_CGORD_PAY_PROBES {
-        let mut u0 =
+        let start =
             ((2 * (t as u64) + 1) * (nsb as u64) / (2 * SIFT_CGORD_PAY_PROBES as u64)) as usize;
-        while u0 < nsb && nvs[u0] == 0 {
-            u0 += 1;
-        }
-        if u0 >= nsb {
+        let Some(u0) = (start..nsb).find(|&u| nvs[u] != 0) else {
             continue;
-        }
+        };
         let b = mins[u0] / 2 + maxs[u0] / 2;
         let (mut n, mut bl) = (0.0f64, 0.0f64);
         for u in 0..nsb {

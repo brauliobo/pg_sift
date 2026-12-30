@@ -259,7 +259,10 @@ pub unsafe fn am_index_validate_try(
         let mut fr = 0u64;
         let mut htups = 0u64;
         let mut inserted = 0u64;
-        while fr < nb {
+        loop {
+            if fr >= nb {
+                break;
+            }
             let f1 = if hi_v { iv >> 16 } else { nb };
             let to = if f1 > fr { f1 } else { (fr + step).min(nb) };
             let mut lo = CItemPointerData {

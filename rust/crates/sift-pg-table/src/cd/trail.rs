@@ -1,23 +1,17 @@
 use crate::cd::bridge::CSiftColDeltaAnchor;
 use crate::cd::dir_cov_pg::CSiftColDeltaDirEntry as DirEntry;
 pub use crate::cd::dir_cov_pg::CSiftExtent;
-use crate::common::{host_call, sift_col_delta_check_link};
+use crate::common::sift_col_delta_check_link;
 use crate::host_helpers::host_alloc;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_table_f2::col_delta::trail::{TrailHost, TrailState};
 use sift_table_f2::col_delta::watch_exec::WalkAnchor;
-pub type TrailReadBlkTryFn = unsafe fn(
-    ctx: *mut c_void,
-    blk: u32,
-    dst: *mut c_char,
-    why_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+pub type TrailReadBlkTryFn =
+    unsafe fn(ctx: *mut c_void, blk: u32, dst: *mut c_char) -> Result<*const c_char, SiftError>;
 struct PgTrailHost {
     read_fn: TrailReadBlkTryFn,
     read_ctx: *mut c_void,
@@ -31,16 +25,7 @@ impl TrailHost for PgTrailHost {
         blk: u32,
         dst: &mut [u8],
     ) -> Result<Option<&'static CStr>, SiftError> {
-        let mut why = ptr::null();
-        host_call(|eb| unsafe {
-            (self.read_fn)(
-                self.read_ctx,
-                blk,
-                dst.as_mut_ptr().cast::<c_char>(),
-                &mut why,
-                eb,
-            )
-        })?;
+        let why = unsafe { (self.read_fn)(self.read_ctx, blk, dst.as_mut_ptr().cast::<c_char>())? };
         Ok(unsafe { crate::common::finish_page_check(dst, why) })
     }
     fn check_link(&self, page: &[u8], depth: i32, prev_blk: u32) -> Option<&'static CStr> {

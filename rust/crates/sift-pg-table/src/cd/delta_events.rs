@@ -20,7 +20,6 @@ use crate::cd::watch::{
     sift_rs_watch_read_run,
 };
 use crate::cd::xlog::CSiftColDeltaAnchor;
-use crate::common::rs_out;
 use crate::host::sift_col_delta_gran_map;
 use crate::leaf::cd_exec::sift_col_delta_disk_reader;
 use crate::leaf::cd_fold::{
@@ -232,7 +231,7 @@ unsafe fn fold_idx_build_in_wcx(
             &mut wcx,
         );
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(wcx.cast());
-        let gm = rs_out(ptr::null_mut(), ptr::null(), |out, eb| {
+        let gm = crate::common::tbl_pg_val(ptr::null_mut(), || {
             sift_rs_fold_idx_gran_build(FoldIdxGranBuildReq {
                 x,
                 gen_idx: gen_id,
@@ -248,8 +247,6 @@ unsafe fn fold_idx_build_in_wcx(
                 page_fn,
                 page_ctx,
                 collect_rec_try: cd_fold_collect_rec_try,
-                gm_out: out,
-                err: eb,
             })
         });
         drop(_old_mcxt);

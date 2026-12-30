@@ -5,8 +5,7 @@ use crate::am::index_options::{
 use crate::am::predicate_values::{alloc_arr, build_rel_with_rs, sift_r3_rel_desc_attname};
 use crate::am::relation_access::{
     ACCESS_SHARE_LOCK, attribute_info, cm_col_ops, cm_opt_str_raw, cm_pstrdup, cm_rel_info,
-    sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_pfree, sift_cpg_rel_close,
-    sift_cpg_rel_oid, sift_r3_raise_err_try,
+    sift_cpg_pfree, sift_cpg_rel_close, sift_cpg_rel_oid, sift_r3_raise_err_try,
 };
 use crate::host::agg::{
     sift_rs_col_paths_unresolved, sift_rs_col_rekey_matches_any, sift_rs_col_track_ctid,
@@ -49,9 +48,7 @@ unsafe fn raise_jsonb_needs_paths(att_name: *const c_char) -> Result<(), SiftErr
     }
 }
 unsafe fn alloc_res<T>(mcxt: *mut HostMemCtx, n: usize, zero: bool) -> Result<*mut T, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    unsafe { alloc_arr(mcxt.cast(), n, zero, &mut eb) }
-        .map_err(|st| SiftError::from_err_buf(st, &eb))
+    unsafe { alloc_arr(mcxt.cast(), n, zero) }
 }
 pub(super) unsafe fn build_rel_with_inner(
     index: *mut HostRel,
@@ -63,9 +60,7 @@ pub(super) unsafe fn build_rel_with_inner(
         let r = &mut *r_ptr;
         let info = cm_rel_info(index);
         let (desc, natts) = (info.desc, info.natts as c_int);
-        let mut eb = SiftErrBuf::default();
-        let ops = crate::common::col_ops_for_index(index, &mut eb)
-            .map_err(|st| SiftError::from_err_buf(st, &eb))?;
+        let ops = crate::common::col_ops_for_index(index)?;
         let format_flags = access::sift_cm_format_flags(ops.cast_mut());
         let infer_paths = format_flags.infer_paths;
         let max_leaves = host_out(0i64, |o, eb| {
@@ -90,9 +85,7 @@ pub(super) unsafe fn build_rel_with_inner(
             paths_raw_p
         };
         let paths_unresolved = sift_rs_col_paths_unresolved(paths_raw);
-        let shred_out = host_out(ptr::null_mut(), |o, eb| {
-            crate::shred::host::col_shred_create_try(mcxt, index.cast(), present, o, eb)
-        })?;
+        let shred_out = crate::shred::host::col_shred_create_try(mcxt, index.cast(), present)?;
         r.shred = shred_out.cast();
         let (_, arrlen_mode) = cm_opt_str_raw(index, 27);
         let mut n = 0i32;
@@ -240,6 +233,7 @@ pub(super) unsafe fn build_rel_with_inner(
         if n == 0 {
             raise_jsonb_needs_paths(sift_r3_rel_desc_attname(desc, 1))?;
         }
+        let mut eb = SiftErrBuf::default();
         let schema = sift_rs_cschema_create(mcxt, defs, n, &mut eb);
         if schema.is_null() {
             return Err(SiftError::from_err_buf(
@@ -258,8 +252,7 @@ pub(super) unsafe fn build_rel_with_inner(
             } else {
                 sift_r3_rel_desc_attname(desc, c_int::from(d.attno))
             };
-            *names.add(i) =
-                cm_pstrdup(src, &mut eb).map_err(|s| SiftError::from_err_buf(s, &eb))?;
+            *names.add(i) = cm_pstrdup(src)?;
         }
         host_result!(access::sift_cm_init_relation(
             ops.cast_mut(),
@@ -369,18 +362,9 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
     to: *const c_char,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let cx = host_out(ptr::null_mut(), |o, eb| {
-            sift_cpg_mcxt_create(
-                sift_cpg_mcxt_current(),
-                c"sift col rekey".as_ptr(),
-                true,
-                o,
-                eb,
-            )
-        })?;
+        let cx = crate::am::relation_access::create_cur_mcxt(c"sift col rekey")?;
         let run = (|| -> Result<bool, SiftError> {
-            let mut eb = SiftErrBuf::default();
-            let ops = cm_col_ops(index, &mut eb).map_err(|s| SiftError::from_err_buf(s, &eb))?;
+            let ops = cm_col_ops(index)?;
             let (mut stored, mut hash, mut flags) = (false, 0u32, 0u32);
             host_result!(access::sift_cm_stored_layout(
                 ops.cast_mut(),
@@ -463,9 +447,7 @@ pub fn sift_r3_rel_oid_format_try(indexoid: u32, serving: bool) -> Result<u16, S
             {
                 Ok(0)
             } else {
-                let mut eb = SiftErrBuf::default();
-                let ops =
-                    cm_col_ops(idx.cast(), &mut eb).map_err(|s| SiftError::from_err_buf(s, &eb))?;
+                let ops = cm_col_ops(idx.cast())?;
                 Ok(access::sift_cm_format_flags(ops.cast_mut()).major as u16)
             }
         })();

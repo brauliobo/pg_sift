@@ -112,15 +112,19 @@ pub unsafe fn sift_rs_key_order_parse(
             },
             SIFT_KEY_ORDER_MAX as i64,
         ) as usize;
-        let (mut count, mut pos) = (0usize, 0usize);
+        let mut count = 0usize;
+        let mut rest = bytes;
         loop {
-            let (start, mut quoted) = (pos, false);
-            while pos < bytes.len() && (quoted || bytes[pos] != b',') {
-                if bytes[pos] == b'"' {
-                    quoted = !quoted;
-                }
-                pos += 1;
-            }
+            let mut quoted = false;
+            let split = rest
+                .iter()
+                .position(|&b| {
+                    if b == b'"' {
+                        quoted = !quoted;
+                    }
+                    !quoted && b == b','
+                })
+                .unwrap_or(rest.len());
             if count >= max_cols {
                 if table {
                     return Err(SiftError::limit(
@@ -133,7 +137,7 @@ pub unsafe fn sift_rs_key_order_parse(
                     format!("SIFT_KEY_ORDER_MAX is {max_cols}."),
                 ));
             }
-            let Some((name, flags)) = parse_key_order_item(&bytes[start..pos], table)? else {
+            let Some((name, flags)) = parse_key_order_item(&rest[..split], table)? else {
                 *syntax_err_out = KEY_ORDER_SYNTAX.as_ptr();
                 return Ok(());
             };
@@ -144,10 +148,10 @@ pub unsafe fn sift_rs_key_order_parse(
             };
             count += 1;
             *n_out = count as i32;
-            if pos >= bytes.len() {
+            if split >= rest.len() {
                 return Ok(());
             }
-            pos += 1;
+            rest = &rest[split + 1..];
         }
     }
 }
@@ -198,10 +202,10 @@ pub unsafe fn sift_rs_col_paths_strip(opt: *const c_char) -> *const c_char {
             return c"".as_ptr();
         }
         if bytes.starts_with(b"auto:") {
-            let mut off = 5usize;
-            while off < bytes.len() && bytes[off] == b' ' {
-                off += 1;
-            }
+            let off = 5 + bytes[5..]
+                .iter()
+                .position(|&b| b != b' ')
+                .unwrap_or(bytes.len() - 5);
             return opt.add(off);
         }
         opt

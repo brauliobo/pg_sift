@@ -136,11 +136,8 @@ pub fn lrow_latest_snap_try(out: &mut *mut c_void) -> Result<(), sift_host::Sift
     *out = crate::leaf::lock_latest_snap()?.cast();
     Ok(())
 }
-pub unsafe fn lrow_stage_flush_try(
-    rel: *mut sift_abi::HostRel,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || sift_r3_stage_flush(rel)) }
+pub unsafe fn lrow_stage_flush_try(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
+    unsafe { sift_r3_stage_flush(rel) }
 }
 pub unsafe fn lrow_state_and_res_try(
     rel: *mut sift_abi::HostRel,
@@ -264,7 +261,10 @@ pub unsafe fn lrow_fetch_and_ack_try(
     flags: u8,
 ) -> Result<(), sift_host::SiftError> {
     let pk = citem_to_tid(cur);
-    let mut snap_any = sift_pg_base::req!(CSiftF2PgIo; a: 4);
+    let mut snap_any = CSiftF2PgIo {
+        a: 4,
+        ..Default::default()
+    };
     d2_op(7, &mut snap_any)?;
     let mut found = false;
     unsafe {
@@ -282,11 +282,19 @@ pub unsafe fn lrow_fetch_and_ack_try(
         let loc = t1_rel_loc(rel);
         unsafe { sift_f2_slot_note_epq_ack(slot.cast(), ptr::from_ref(&loc), pk, cid) };
     }
-    let mut info = sift_pg_base::req!(CSiftF2PgIo; p1: slot.cast());
+    let mut info = CSiftF2PgIo {
+        p1: slot.cast(),
+        ..Default::default()
+    };
     d2_op(1, &mut info)?;
     d_op(
         2,
-        &mut sift_pg_base::req!(CSiftF2PgIo; p1: slot.cast(), u0: pk, a: info.c),
+        &mut CSiftF2PgIo {
+            p1: slot.cast(),
+            u0: pk,
+            a: info.c,
+            ..Default::default()
+        },
     )
 }
 /* ---- Overflow stripe helpers (direct Rust struct/atomic access) ---- */

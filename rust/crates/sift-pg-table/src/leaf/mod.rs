@@ -190,9 +190,7 @@ pub unsafe fn cd_cb_read_try(
     ctx: *mut c_void,
     blk: u32,
     dst: *mut c_char,
-    why_out: *mut *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*const c_char, SiftError> {
     let mut io = CSiftF2PgIo {
         a: 0,
         p1: fn_ptr,
@@ -201,11 +199,8 @@ pub unsafe fn cd_cb_read_try(
         b: blk,
         ..Default::default()
     };
-    let st = unsafe { sift_f2_pg_cd_op_try(3, &mut io, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *why_out = io.cp1.cast() };
-    }
-    st
+    cd_op(3, &mut io)?;
+    Ok(io.cp1.cast())
 }
 pub unsafe fn col_delta_part_map_ref(map: *mut CSiftColDeltaPartMap) -> *mut c_void {
     if !map.is_null() {
@@ -227,9 +222,7 @@ pub unsafe fn cd_cb_bool_try(
     cp0: *const c_void,
     b: u32,
     c: u32,
-    out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     let (fn_ptr, ctx) = cb;
     let mut io = CSiftF2PgIo {
         a,
@@ -240,11 +233,8 @@ pub unsafe fn cd_cb_bool_try(
         c,
         ..Default::default()
     };
-    let st = unsafe { sift_f2_pg_cd_op_try(3, &mut io, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = io.b0 };
-    }
-    st
+    cd_op(3, &mut io)?;
+    Ok(io.b0)
 }
 pub use crate::leaf::dispatch::c_op_dispatch as c_op;
 pub use crate::leaf::dispatch::cd::*;
@@ -388,6 +378,10 @@ pub unsafe fn sift_f2_pg_cd_op_try(
         return unsafe { sift_f2_pg_lock_op_try(15, io_p, err) };
     }
     unsafe { sift_f2_pg_c_op_try(230 + op, io_p, err) }
+}
+#[inline]
+pub fn cd_op(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
+    sift_pg_base::guard::call_host(|eb| unsafe { sift_f2_pg_cd_op_try(op, io, eb) })
 }
 pub use crate::leaf::dispatch::slot_pack_tid as sift_f2_pg_slot_tid;
 #[inline]

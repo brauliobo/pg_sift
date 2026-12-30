@@ -115,7 +115,7 @@ fn close_rel(is_index: bool, rel: *mut sift_abi::HostRel, lock: i64) -> Result<(
     Ok(())
 }
 fn cci() -> Result<(), SiftError> {
-    unsafe { host_result!(crate::ks::sift_ks_advance_command()) }
+    unsafe { crate::ks::sift_ks_advance_command() }
 }
 fn set_options(index: *mut sift_abi::HostRel, renamed: *mut c_void) -> Result<(), SiftError> {
     unsafe { host_result!(access::sift_cm_names_set_options(index.cast(), renamed)) }

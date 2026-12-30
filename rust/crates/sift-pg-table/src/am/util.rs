@@ -2,9 +2,8 @@ use crate::am::utility_ddl::{CAlterIdxScan, CEvTrigInfo};
 use crate::am::utility_pg::{CBrinCheckInfo, CUtilityPreInfo};
 use crate::common::{INVALID_OID, cstr_str};
 use crate::f2::leaf::{
-    Q_UTIL_LIST_LEN, Q_UTIL_LIST_NTH_OID, Q_UTIL_LIST_NTH_PTR, Q_UTIL_NODE_TAG, list_free,
-    sift_am_oid_is_derived, sift_db_has_extension, sift_maint_here_available, sift_tbl_is_table,
-    tbl_q, tbl_q_ptr,
+    Q_UTIL_NODE_TAG, list_free, sift_am_oid_is_derived, sift_db_has_extension,
+    sift_maint_here_available, sift_tbl_is_table, tbl_q,
 };
 use crate::f2::pend_probe::classify_idx_opt_raw;
 use crate::host::{
@@ -14,9 +13,11 @@ use crate::host::{
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::DropStmt;
-use sift_abi::{HostRel, PgList, SiftErrBuf};
+use sift_abi::{HostRel, PgList};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::RELKIND_INDEX;
+use sift_pg_base::guard::{call_host, host_out};
+use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
 const RELKIND_PARTITIONED_INDEX: u8 = b'I';
 const SHARE_UPDATE_EXCL: i64 = 4;
 use sift_pg_base::abi::consts_shared::ACCESS_SHARE;
@@ -43,22 +44,6 @@ const AT_SET_RELOPTS: u64 = 6;
 const AT_RESET_RELOPTS: u64 = 7;
 const AT_SET_AM: u64 = 8;
 #[inline]
-fn list_len(lst: *mut PgList) -> i64 {
-    if lst.is_null() {
-        0
-    } else {
-        tbl_q(Q_UTIL_LIST_LEN, lst.cast(), ptr::null(), 0) as i64
-    }
-}
-#[inline]
-fn list_nth_oid(lst: *mut PgList, idx: i64) -> u32 {
-    tbl_q(Q_UTIL_LIST_NTH_OID, lst.cast(), ptr::null(), idx) as u32
-}
-#[inline]
-fn list_nth_ptr(lst: *mut PgList, idx: i64) -> *mut c_void {
-    tbl_q_ptr(Q_UTIL_LIST_NTH_PTR, lst, ptr::null(), idx)
-}
-#[inline]
 fn pg_list_free(lst: *mut PgList) {
     if !lst.is_null() {
         unsafe { list_free(lst) };
@@ -77,10 +62,8 @@ fn owns_idx(oid: u32) -> Result<bool, SiftError> {
 }
 pub fn has_brin_idx(rel: *mut HostRel) -> Result<bool, SiftError> {
     let ix = crate::f2::pg::index_list(rel)?;
-    let n = list_len(ix);
     let mut found = false;
-    for i in 0..n {
-        let id = list_nth_oid(ix, i);
+    for id in unsafe { list_iter_oid(ix.cast()) } {
         if crate::f2::pg::rel_am(id)? == BRIN_AM_OID {
             found = true;
             break;
@@ -95,8 +78,7 @@ pub fn make_inh_alter(parse: *mut c_void) -> Result<*mut c_void, SiftError> {
     }
     let cmds = crate::f2::ast::alter_commands(parse.cast())? as usize as *mut PgList;
     let mut out = ptr::null_mut();
-    for i in 0..list_len(cmds) {
-        let c = list_nth_ptr(cmds, i);
+    for c in unsafe { list_iter_ptr::<c_void>(cmds.cast()) } {
         let sub = crate::f2::ast::alter_command(c.cast())?.kind;
         if matches!(
             sub,
@@ -150,11 +132,7 @@ pub fn wake_built_index_leaf(oid: u32) -> Result<(), SiftError> {
     let rk = crate::f2::pg::rel_kind(oid)?;
     if rk == RELKIND_PARTITIONED_INDEX {
         let ch = crate::f2::pg::inheritors(oid, 0)?;
-        let n = list_len(ch);
-        let mut kids = Vec::with_capacity(n as usize);
-        for i in 0..n {
-            kids.push(list_nth_oid(ch, i));
-        }
+        let kids: Vec<u32> = unsafe { list_iter_oid(ch.cast()) }.collect();
         pg_list_free(ch);
         for c in kids {
             if crate::f2::pg::rel_kind(c)? == RELKIND_INDEX as u8 {
@@ -185,23 +163,19 @@ pub fn rebind_read_leaf(
     cb: unsafe extern "C" fn(*mut c_void, u32, u32, u32, *const u8),
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    crate::f2::pg::read_policies(
-        c"tier_policies".as_ptr().cast_mut().cast(),
-        (cb as *mut u8).cast(),
-        arg,
-    )?;
+    crate::f2::pg::read_policies(c"tier_policies".as_ptr(), (cb as *mut u8).cast(), arg)?;
     Ok(())
 }
 pub fn rebind_one_leaf(relid: u32, table: u32, nsp: u32, name: *const u8) -> Result<(), SiftError> {
     if crate::f2::pg::relation_exists(relid)? {
         return Ok(());
     }
-    let found = crate::f2::pg::relname_oid(name.cast_mut().cast(), nsp)?;
+    let found = crate::f2::pg::relname_oid(name.cast(), nsp)?;
     if found != INVALID_OID
         && crate::f2::pg::rel_kind(found)? == RELKIND_INDEX as u8
         && crate::f2::pg::try_index_relation(found)? == table
     {
-        crate::f2::pg::rebind_policy(c"tier_policies".as_ptr().cast_mut().cast(), relid, found)?;
+        crate::f2::pg::rebind_policy(c"tier_policies".as_ptr(), relid, found)?;
     }
     Ok(())
 }
@@ -210,13 +184,9 @@ pub fn val_alloc_leaf(scan: *mut sift_abi::HostIndexScan) -> Result<*mut c_void,
     let b = a.build;
     let cx = a.context;
     if !scan.is_null() {
-        let mut snap = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let st =
-            unsafe { sift_r3_f2_validation_capture(scan.cast(), cx.cast(), &mut snap, &mut eb) };
-        if !st.is_ok() {
-            return Err(SiftError::from_err_buf(st, &eb));
-        }
+        let snap = host_out(ptr::null_mut(), |out, eb| unsafe {
+            sift_r3_f2_validation_capture(scan.cast(), cx.cast(), out, eb)
+        })?;
         crate::f2::tuple::set_snapshot(b.cast(), snap)?;
     }
     Ok(b.cast())
@@ -237,8 +207,7 @@ pub fn val_run_scan_leaf(
     let snap = pre;
     let mut wb = 0u64;
     if !snap.is_null() {
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe {
+        call_host(|eb| unsafe {
             sift_r3_f2_validate_concurrent(
                 heap,
                 index,
@@ -247,12 +216,9 @@ pub fn val_run_scan_leaf(
                 state,
                 snap.cast(),
                 &mut wb,
-                &mut eb,
+                eb,
             )
-        };
-        if !st.is_ok() {
-            return Err(SiftError::from_err_buf(st, &eb));
-        }
+        })?;
     }
     #[cfg(feature = "testing")]
     unsafe {
@@ -295,8 +261,8 @@ pub fn prepare_drop_indexes_leaf(stmt: *const c_void, sess: *mut c_void) -> Resu
     };
     let col_am = crate::f2::pg::col_am()?;
     let mut drop_oids: Vec<u32> = Vec::new();
-    for i in 0..list_len(objects) {
-        let rv = crate::f2::pg::make_range(list_nth_ptr(objects, i).cast())?;
+    for obj in unsafe { list_iter_ptr::<c_void>(objects.cast()) } {
+        let rv = crate::f2::pg::make_range(obj.cast())?;
         let oid = crate::f2::pg::range_oid(rv)?;
         if oid == INVALID_OID {
             continue;
@@ -312,8 +278,7 @@ pub fn prepare_drop_indexes_leaf(stmt: *const c_void, sess: *mut c_void) -> Resu
         let loid = crate::f2::pg::lock_index_heap(rv, lock as i32, lock as i32)?;
         if loid != INVALID_OID {
             let inh = crate::f2::pg::inheritors(loid, 0)?;
-            for j in 0..list_len(inh) {
-                let c = list_nth_oid(inh, j);
+            for c in unsafe { list_iter_oid(inh.cast()) } {
                 if !drop_oids.contains(&c) {
                     drop_oids.push(c);
                 }
@@ -370,17 +335,19 @@ pub unsafe extern "C" fn sift_tbl_prepare_drop_indexes_rs(
     }
 }
 pub fn alter_idx_scan_leaf(stmt: *mut c_void) -> Result<CAlterIdxScan, SiftError> {
-    let mut out = sift_pg_base::req!(CAlterIdxScan; tuning: true);
+    let mut out = CAlterIdxScan {
+        tuning: true,
+        ..Default::default()
+    };
     let cmds = crate::f2::ast::alter_commands(stmt.cast())? as usize as *mut PgList;
     let mut opts_list = ptr::null_mut();
     let mut rem_list = ptr::null_mut();
-    for i in 0..list_len(cmds) {
-        let cmd = list_nth_ptr(cmds, i);
+    for cmd in unsafe { list_iter_ptr::<c_void>(cmds.cast()) } {
         let ci = crate::f2::ast::alter_command(cmd.cast())?;
         if ci.kind == AT_SET_RELOPTS || ci.kind == AT_RESET_RELOPTS {
             opts_list = crate::f2::pg::append(opts_list, cmd)?;
-            for j in 0..list_len(ci.definition) {
-                let di = crate::f2::pg::maintenance_option(list_nth_ptr(ci.definition, j).cast())?;
+            for def in unsafe { list_iter_ptr::<c_void>(ci.definition.cast()) } {
+                let di = crate::f2::pg::maintenance_option(def.cast())?;
                 let mut tl: c_int = 0;
                 unsafe {
                     classify_idx_opt_raw(
@@ -494,9 +461,7 @@ pub fn alter_tree_step_leaf(
                 crate::f2::pg::sync_parent(idx)?;
             }
             let ch = crate::f2::pg::children(oid, 0)?;
-            for i in 0..list_len(ch) {
-                children_out.push(list_nth_oid(ch, i));
-            }
+            children_out.extend(unsafe { list_iter_oid(ch.cast()) });
             pg_list_free(ch);
         } else {
             let he = u64::from(crate::f2::pg::require_relation(h)?);
@@ -531,7 +496,12 @@ pub fn evtrig_info_leaf(fcinfo: *mut sift_abi::HostCallInfo) -> Result<CEvTrigIn
     let stmt = a.tree;
     let before = unsafe { cstr_str(a.event.cast()) } == "ddl_command_start";
     let tag = tbl_q(Q_UTIL_NODE_TAG, stmt.cast(), ptr::null(), 0);
-    let mut info = sift_pg_base::req!(CEvTrigInfo; valid: true, before, stmt);
+    let mut info = CEvTrigInfo {
+        valid: true,
+        before,
+        stmt,
+        ..Default::default()
+    };
     if tag == AST_DROP {
         info.kind = 1;
         info.concurrent = crate::f2::ast::drop_index(stmt.cast())?.concurrent != 0;
@@ -567,11 +537,7 @@ pub fn ddl_indexes_leaf(tag: *const c_char, out: &mut Vec<u32>) -> Result<(), Si
     unsafe extern "C" fn push(arg: *mut c_void, oid: u32) {
         unsafe { (&mut *arg.cast::<Vec<u32>>()).push(oid) };
     }
-    crate::f2::pg::collect_addresses(
-        tag.cast_mut().cast(),
-        (push as *mut u8).cast(),
-        (out as *mut Vec<u32>).cast(),
-    )?;
+    crate::f2::pg::collect_addresses(tag, (push as *mut u8).cast(), (out as *mut Vec<u32>).cast())?;
     Ok(())
 }
 pub fn oid_action_leaf(
@@ -621,8 +587,8 @@ pub fn oid_action_leaf(
     }
 }
 fn any_sift_tbl_in_list(lst: *mut PgList) -> Result<bool, SiftError> {
-    for i in 0..list_len(lst) {
-        if crate::f2::pg::is_sift_table(list_nth_oid(lst, i))? {
+    for id in unsafe { list_iter_oid(lst.cast()) } {
+        if crate::f2::pg::is_sift_table(id)? {
             return Ok(true);
         }
     }
@@ -630,8 +596,7 @@ fn any_sift_tbl_in_list(lst: *mut PgList) -> Result<bool, SiftError> {
 }
 fn ours_of_list(lst: *mut PgList) -> Result<*mut PgList, SiftError> {
     let mut out = ptr::null_mut();
-    for i in 0..list_len(lst) {
-        let id = list_nth_oid(lst, i);
+    for id in unsafe { list_iter_oid(lst.cast()) } {
         if crate::f2::pg::is_sift_table(id)? {
             let r = crate::f2::pg::open_relation(id, 0)?;
             let ok = unsafe { sift_tbl_is_table(r) };
@@ -672,8 +637,8 @@ pub fn brin_check_leaf(parse: *mut c_void) -> Result<CBrinCheckInfo, SiftError> 
     } else if tag == AST_ALTER_TABLE {
         let info = crate::f2::ast::alter_stmt(parse.cast())?;
         if info.is_table != 0 {
-            for i in 0..list_len(info.commands) {
-                let ci = crate::f2::ast::alter_command(list_nth_ptr(info.commands, i).cast())?;
+            for cmd in unsafe { list_iter_ptr::<c_void>(info.commands.cast()) } {
+                let ci = crate::f2::ast::alter_command(cmd.cast())?;
                 if ci.kind == AT_SET_AM && ci.is_sift != 0 {
                     let locked =
                         crate::f2::pg::owned_relation(info.relation.cast(), ACCESS_EXCL as i32)?;
@@ -703,8 +668,8 @@ pub fn check_alter_deps_leaf(
     }
     let info = crate::f2::ast::alter_stmt(parse.cast())?;
     let (mut cols, mut dnn, mut dc) = (Vec::new(), Vec::new(), Vec::new());
-    for i in 0..list_len(info.commands) {
-        let ci = crate::f2::ast::alter_command(list_nth_ptr(info.commands, i).cast())?;
+    for cmd in unsafe { list_iter_ptr::<c_void>(info.commands.cast()) } {
+        let ci = crate::f2::ast::alter_command(cmd.cast())?;
         match ci.kind {
             AT_ALTER_COL_TYPE => cols.push(ci.name),
             AT_REMOVE_NOT_NULL => dnn.push(ci.name),
@@ -722,9 +687,7 @@ pub fn check_alter_deps_leaf(
     let mut tbls = Vec::new();
     if info.inherit != 0 {
         let ch = crate::f2::pg::inheritors(locked, lock)?;
-        for i in 0..list_len(ch) {
-            tbls.push(list_nth_oid(ch, i));
-        }
+        tbls.extend(unsafe { list_iter_oid(ch.cast()) });
         pg_list_free(ch);
     } else {
         tbls.push(locked);
@@ -736,22 +699,14 @@ pub fn check_alter_deps_leaf(
         for &col in &dnn {
             let att = crate::f2::pg::attnum(col.cast(), h)?;
             if att > 0 {
-                let mut eb = SiftErrBuf::default();
-                let st = unsafe { sift_f2s3_jrnl_check_drop_nn_try(h, att, &mut eb) };
-                if !st.is_ok() {
-                    return Err(SiftError::from_err_buf(st, &eb));
-                }
+                call_host(|eb| unsafe { sift_f2s3_jrnl_check_drop_nn_try(h, att, eb) })?;
             }
         }
         for &cn in &dc {
             if !cn.is_null() {
                 let att = crate::f2::pg::constraint_attr(cn.cast(), h)?;
                 if att > 0 {
-                    let mut eb = SiftErrBuf::default();
-                    let st = unsafe { sift_f2s3_jrnl_check_drop_nn_try(h, att, &mut eb) };
-                    if !st.is_ok() {
-                        return Err(SiftError::from_err_buf(st, &eb));
-                    }
+                    call_host(|eb| unsafe { sift_f2s3_jrnl_check_drop_nn_try(h, att, eb) })?;
                 }
             }
         }
@@ -769,9 +724,8 @@ pub fn run_prepare_leaf(parse: *mut c_void) -> Result<CUtilityPreInfo, SiftError
             lock = info.lock;
             rv = info.relation;
             rv_inh = info.inherit != 0;
-            for i in 0..list_len(info.commands) {
-                let sub =
-                    crate::f2::ast::alter_command(list_nth_ptr(info.commands, i).cast())?.kind;
+            for cmd in unsafe { list_iter_ptr::<c_void>(info.commands.cast()) } {
+                let sub = crate::f2::ast::alter_command(cmd.cast())?.kind;
                 if matches!(
                     sub,
                     AT_ADD_COL
@@ -830,8 +784,7 @@ pub fn run_prepare_leaf(parse: *mut c_void) -> Result<CUtilityPreInfo, SiftError
         }
     }
     let mut formats = ptr::null_mut();
-    for i in 0..list_len(relids) {
-        let id = list_nth_oid(relids, i);
+    for id in unsafe { list_iter_oid(relids.cast()) } {
         let r = crate::f2::pg::open_relation(id, 0)?;
         let ops = crate::f2::pg::format_ops(r)?;
         let _ = crate::f2::pg::close_relation(r, 0);
@@ -845,8 +798,7 @@ pub fn run_prepare_leaf(parse: *mut c_void) -> Result<CUtilityPreInfo, SiftError
     if tag == AST_REINDEX {
         let ra = crate::f2::ast::reindex_stmt(parse.cast())?;
         let mut conc = false;
-        for i in 0..list_len(ra.params) {
-            let de = list_nth_ptr(ra.params, i);
+        for de in unsafe { list_iter_ptr::<c_void>(ra.params.cast()) } {
             let nm = crate::f2::ast::def_name(de.cast())? as usize as *const c_char;
             if unsafe { cstr_str(nm) } == "concurrently" {
                 conc = crate::f2::pg::def_bool(de.cast())?;
@@ -861,8 +813,7 @@ pub fn run_prepare_leaf(parse: *mut c_void) -> Result<CUtilityPreInfo, SiftError
         out.drop_ptr = parse.cast();
     } else if tag == AST_VACUUM {
         let opts = crate::f2::ast::vacuum_options(parse.cast())? as usize as *mut PgList;
-        for i in 0..list_len(opts) {
-            let de = list_nth_ptr(opts, i);
+        for de in unsafe { list_iter_ptr::<c_void>(opts.cast()) } {
             let nm = crate::f2::ast::def_name(de.cast())? as usize as *const c_char;
             match unsafe { cstr_str(nm) } {
                 "full" => out.is_vacuum_full = crate::f2::pg::def_bool(de.cast())?,

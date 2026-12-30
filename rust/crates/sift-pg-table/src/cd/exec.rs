@@ -1,4 +1,4 @@
-use crate::common::{host_call, init_page_recs};
+use crate::common::init_page_recs;
 use crate::host::{sift_col_delta_collector_page, sift_col_delta_decode_col};
 use crate::host::{sift_col_delta_decode_move, sift_col_delta_recs_next};
 use crate::host_helpers::host_alloc;
@@ -6,7 +6,7 @@ use crate::types::{CSiftColDeltaCollector, CSiftColDeltaTarget};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
+use sift_abi::SIFT_RS_BLCKSZ;
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts_shared::PAGE_DATA_OFF;
@@ -165,19 +165,13 @@ pub struct CVisitPageStats {
     pub batches_skipped: u64,
     pub granule_records: u64,
 }
-pub type CdpVisTryFn = unsafe fn(
-    ops: *const c_void,
-    xmin: u32,
-    cid: u32,
-    vis_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+pub type CdpVisTryFn =
+    unsafe fn(ops: *const c_void, xmin: u32, cid: u32) -> Result<bool, sift_host::SiftError>;
 pub type CdpCollectTryFn = unsafe fn(
     col: *mut CSiftColDeltaCollector,
     rec: *const u8,
     h: *const SiftColDeltaEntryHdr,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
+) -> Result<(), sift_host::SiftError>;
 pub unsafe fn sift_rs_cdp_visit_page(
     pg: *const c_char,
     rev: bool,
@@ -219,9 +213,7 @@ pub unsafe fn sift_rs_cdp_visit_page(
                     continue;
                 }
             }
-            let mut visible = false;
-            host_call(|eb| vis_try(ops, h.xmin, h.cid, &mut visible, eb))?;
-            if !visible {
+            if !vis_try(ops, h.xmin, h.cid)? {
                 continue;
             }
             if rev {
@@ -229,7 +221,7 @@ pub unsafe fn sift_rs_cdp_visit_page(
                 target.granule_id = mv.granule_id;
                 target.row_ordinal = mv.row_ordinal;
             } else if !col.is_null() {
-                host_call(|eb| collect_try(col, rec_ptr, &h, eb))?;
+                collect_try(col, rec_ptr, &h)?;
             } else {
                 target.tid = if sift_col_delta_decode_move(&it, rec_ptr, &h, &mut mv) {
                     mv.new_tid

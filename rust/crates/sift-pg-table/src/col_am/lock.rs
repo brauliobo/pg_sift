@@ -102,9 +102,7 @@ fn lock_child(
                 sift_r3_lock_conditional_oid_try(child, mode, output, eb)
             })?;
             if !ok {
-                let rname = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                    sift_r3_lock_rel_name_try(child, output, eb)
-                })?;
+                let rname = sift_r3_lock_rel_name_try(child)?;
                 let name_str = cstr_str(rname).to_owned();
                 return Err(raise_pg_err(
                     TABLE_ERR_LOCK_NOT_AVAILABLE,
@@ -160,7 +158,7 @@ fn lock_build_heap_impl(stmt: *mut c_void) -> Result<(), sift_host::SiftError> {
             if still_plain {
                 return Ok(());
             }
-            host_result!(sift_r3_lock_unlock_oid_try(child, LOCKMODE_SHARE))?;
+            sift_r3_lock_unlock_oid_try(child, LOCKMODE_SHARE)?;
         }
         let _ = lock_child(stmt.cast(), child, LOCKMODE_SHARE_ROW_EXCLUSIVE)?;
         Ok(())

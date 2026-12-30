@@ -18,7 +18,6 @@ use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::format::{SIFT_CC_ALG_ZSTD, SIFT_GRANULE_ROWS};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
@@ -158,16 +157,15 @@ fn framed_case_failures(
         for round in 0..12usize {
             let mut rows = [0u16; SIFT_POINT_ROWS_MAX];
             let mut m = 0usize;
-            let mut r = if round % 4 == 0 { 0 } else { (round * 37) % n };
+            let start = if round % 4 == 0 { 0 } else { (round * 37) % n };
             let step = 1 + if round % 3 == 0 {
                 1
             } else {
                 (round * 97) % 1500
             };
-            while r < n && m < SIFT_POINT_ROWS_MAX {
+            for r in (start..n).step_by(step).take(SIFT_POINT_ROWS_MAX) {
                 rows[m] = r as u16;
                 m += 1;
-                r += step;
             }
             if is_str {
                 let mut po = vec![
@@ -409,7 +407,10 @@ fn point_case_failures(
             let stride = 1 + (splitmix_next47(rs) as usize % if round % 2 == 0 { 3 } else { 400 });
             let mut rows = Vec::with_capacity(m);
             let mut r = (splitmix_next47(rs) % 7) as usize;
-            while r < n && rows.len() < m {
+            for _ in 0..m {
+                if r >= n {
+                    break;
+                }
                 rows.push(r as u16);
                 r += 1 + (splitmix_next47(rs) as usize % stride);
             }
@@ -516,30 +517,21 @@ fn point_case_failures(
         Ok(failures)
     }
 }
-pub unsafe fn sift_rs_test_granule_point(
-    n_in: c_int,
-    seed: c_int,
-    failures_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let _f = || {
-        if n_in < 1 || (n_in as usize) > SIFT_GRANULE_ROWS {
-            return Err(SiftError::invalid(format!(
-                "rows must be 1 to {SIFT_GRANULE_ROWS}"
-            )));
-        }
-        let n = n_in as usize;
-        let mut rs = seed as u64;
-        let mut failures = 0;
-        for kind in 0..3 {
-            for pattern in 0..4 {
-                for nulls in [false, true] {
-                    failures += point_case_failures(kind, pattern, n, nulls, &mut rs)?;
-                }
+pub unsafe fn sift_rs_test_granule_point(n_in: c_int, seed: c_int) -> Result<c_int, SiftError> {
+    if n_in < 1 || (n_in as usize) > SIFT_GRANULE_ROWS {
+        return Err(SiftError::invalid(format!(
+            "rows must be 1 to {SIFT_GRANULE_ROWS}"
+        )));
+    }
+    let n = n_in as usize;
+    let mut rs = seed as u64;
+    let mut failures = 0;
+    for kind in 0..3 {
+        for pattern in 0..4 {
+            for nulls in [false, true] {
+                failures += point_case_failures(kind, pattern, n, nulls, &mut rs)?;
             }
         }
-        unsafe { *failures_out = failures };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+    }
+    Ok(failures)
 }

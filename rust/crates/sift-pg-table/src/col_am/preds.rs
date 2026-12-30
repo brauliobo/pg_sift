@@ -355,8 +355,7 @@ pub unsafe fn sift_rs_col_key_preds(
                     && (flags & (SK_SEARCHNULL | SK_SEARCHNOTNULL)) != 0
                 {
                     let mut found_leaf = -1;
-                    let mut idx = leaf;
-                    while idx < k.ndefs {
+                    for idx in leaf..k.ndefs {
                         let d = &*k.defs.add(idx as usize);
                         if d.attno != kv.sk_attno {
                             break;
@@ -365,7 +364,6 @@ pub unsafe fn sift_rs_col_key_preds(
                             found_leaf = idx;
                             break;
                         }
-                        idx += 1;
                     }
                     *p = SiftColPred {
                         col: found_leaf,

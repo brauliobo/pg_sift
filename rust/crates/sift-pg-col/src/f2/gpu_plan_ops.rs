@@ -161,7 +161,8 @@ pub unsafe fn sift_rs_gpu_f2_load(
         pv.loaded_lo = pv.loaded_lo.min(g0);
         let (mut bytes, mut g, mut ok) = (0u64, g0, true);
         let res = (|| -> Result<(), SiftError> {
-            while g < gmax && ok {
+            for cur_g in g0..gmax {
+                g = cur_g;
                 let has_dead = !(*plan.gran.add(g as usize)).dead.is_null();
                 let meta = wire_gran_meta(plan.ncols, has_dead);
                 if g > g0 && bytes + meta > max_bytes {

@@ -1,9 +1,7 @@
-use crate::common::err_from_buf;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_UNFROZEN};
 use sift_abi::pg::FIRST_NORMAL_XID;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_am::f2_vac_orch::{
@@ -74,13 +72,7 @@ struct PgVacHost {
 }
 impl PgVacHost {
     fn io(&mut self, op: c_int, io: &mut CVacIo) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe { vac_io_try(self.ctx, op, io, &mut eb) };
-        if st == SiftStatus::Ok {
-            Ok(())
-        } else {
-            Err(err_from_buf(st, &eb))
-        }
+        unsafe { vac_io_try(self.ctx, op, io) }
     }
 }
 impl F2VacStageHost for PgVacHost {

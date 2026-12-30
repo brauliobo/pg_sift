@@ -220,7 +220,14 @@ impl PgVmHost {
         Ok((r.b0, r.b1, r.b2, r.b3, r.sz))
     }
     fn misc_op(&self, sub: c_int, arg: u64) -> Result<(u64, bool), SiftError> {
-        let r = self.io(5, sift_pg_base::req!(CVmIo; i0: sub, a: arg))?;
+        let r = self.io(
+            5,
+            CVmIo {
+                i0: sub,
+                a: arg,
+                ..Default::default()
+            },
+        )?;
         Ok((r.b, r.b0))
     }
 }
@@ -275,7 +282,13 @@ impl VmSweepHost for PgVmHost {
     }
     fn read_meta_snap(&mut self) -> Result<VmMetaSnap, Self::Err> {
         let mut raw = CVmMetaSnap::default();
-        let _ = self.io(4, sift_pg_base::req!(CVmIo; p0: (&raw mut raw).cast()))?;
+        self.io(
+            4,
+            CVmIo {
+                p0: (&raw mut raw).cast(),
+                ..Default::default()
+            },
+        )?;
         Ok(VmMetaSnap {
             next_vblock: raw.next_vblock,
             ro_compat_flags: raw.ro_compat_flags,
@@ -319,9 +332,13 @@ impl VmSweepHost for PgVmHost {
     }
     fn read_partition_snap(&mut self, idx: usize) -> Result<VmPartitionSnap, Self::Err> {
         let mut raw = CVmPartSnap::default();
-        let _ = self.io(
+        self.io(
             9,
-            sift_pg_base::req!(CVmIo; i0: idx as c_int, p0: (&raw mut raw).cast()),
+            CVmIo {
+                i0: idx as c_int,
+                p0: (&raw mut raw).cast(),
+                ..Default::default()
+            },
         )?;
         let (parts_s, l0_s, pd_s) = unsafe {
             (
@@ -347,9 +364,14 @@ impl VmSweepHost for PgVmHost {
         vi: &mut [u64; SIFT_VM_WORDS_PER_PAGE],
         fr: &mut [u64; SIFT_VM_WORDS_PER_PAGE],
     ) -> Result<(), Self::Err> {
-        let _ = self.io(
+        self.io(
             10,
-            sift_pg_base::req!(CVmIo; a: base, p0: vi.as_mut_ptr().cast(), p1: fr.as_mut_ptr().cast()),
+            CVmIo {
+                a: base,
+                p0: vi.as_mut_ptr().cast(),
+                p1: fr.as_mut_ptr().cast(),
+                ..Default::default()
+            },
         )?;
         Ok(())
     }
@@ -362,9 +384,17 @@ impl VmSweepHost for PgVmHost {
         cb: &mut dyn FnMut(u64),
     ) -> Result<(), Self::Err> {
         let mut cb_ref: &mut dyn FnMut(u64) = cb;
-        let _ = self.io(
+        self.io(
             11,
-            sift_pg_base::req!(CVmIo; a: lo_vb, b: hi_vb_excl, u0: part_id, cp0: (part_handle as *const u8).cast(), p0: (tid_emit_trampoline as *const ()).cast_mut().cast(), p1: (&raw mut cb_ref).cast()),
+            CVmIo {
+                a: lo_vb,
+                b: hi_vb_excl,
+                u0: part_id,
+                cp0: (part_handle as *const u8).cast(),
+                p0: (tid_emit_trampoline as *const ()).cast_mut().cast(),
+                p1: (&raw mut cb_ref).cast(),
+                ..Default::default()
+            },
         )?;
         Ok(())
     }
@@ -376,7 +406,11 @@ impl VmSweepHost for PgVmHost {
         Ok(self
             .io(
                 12,
-                sift_pg_base::req!(CVmIo; u0: want_mask, cp0: changes.as_ptr().cast()),
+                CVmIo {
+                    u0: want_mask,
+                    cp0: changes.as_ptr().cast(),
+                    ..Default::default()
+                },
             )?
             .u1)
     }
@@ -389,9 +423,18 @@ impl VmSweepHost for PgVmHost {
         bits: &[u64],
         locked_mask: u32,
     ) -> Result<(), Self::Err> {
-        let _ = self.io(
+        self.io(
             13,
-            sift_pg_base::req!(CVmIo; a: base, fl: flags, u0: horizon, u1: locked_mask, i0: idx.len() as c_int, cp0: idx.as_ptr().cast(), cp1: bits.as_ptr().cast()),
+            CVmIo {
+                a: base,
+                fl: flags,
+                u0: horizon,
+                u1: locked_mask,
+                i0: idx.len() as c_int,
+                cp0: idx.as_ptr().cast(),
+                cp1: bits.as_ptr().cast(),
+                ..Default::default()
+            },
         )?;
         Ok(())
     }
@@ -402,16 +445,37 @@ impl VmSweepHost for PgVmHost {
         Ok(self
             .io(
                 14,
-                sift_pg_base::req!(CVmIo; a: limit, i0: self.nindexes, p0: self.indexes.cast(), p1: self.stats.cast(), p2: self.bstrategy, cp0: (reap_check_trampoline as *const ()).cast(), cp1: core::ptr::from_ref(sweep).cast()),
+                CVmIo {
+                    a: limit,
+                    i0: self.nindexes,
+                    p0: self.indexes.cast(),
+                    p1: self.stats.cast(),
+                    p2: self.bstrategy,
+                    cp0: (reap_check_trampoline as *const ()).cast(),
+                    cp1: core::ptr::from_ref(sweep).cast(),
+                    ..Default::default()
+                },
             )?
             .b0)
     }
     fn warn_incomplete(&mut self) -> Result<(), Self::Err> {
-        let _ = self.io(15, sift_pg_base::req!(CVmIo; i0: 1))?;
+        self.io(
+            15,
+            CVmIo {
+                i0: 1,
+                ..Default::default()
+            },
+        )?;
         Ok(())
     }
     fn visibilitymap_count(&mut self) -> Result<(u32, u32), Self::Err> {
-        let r = self.io(15, sift_pg_base::req!(CVmIo; i0: 2))?;
+        let r = self.io(
+            15,
+            CVmIo {
+                i0: 2,
+                ..Default::default()
+            },
+        )?;
         Ok((r.u0, r.u1))
     }
     fn store_counts(
@@ -423,9 +487,18 @@ impl VmSweepHost for PgVmHost {
         set_flags: u32,
         clear_flags: u32,
     ) -> Result<(), Self::Err> {
-        let _ = self.io(
+        self.io(
             15,
-            sift_pg_base::req!(CVmIo; i0: 3, b0: counts, u0: all_visible, u1: all_frozen, a: total, u2: set_flags, u3: clear_flags),
+            CVmIo {
+                i0: 3,
+                b0: counts,
+                u0: all_visible,
+                u1: all_frozen,
+                a: total,
+                u2: set_flags,
+                u3: clear_flags,
+                ..Default::default()
+            },
         )?;
         Ok(())
     }
@@ -439,9 +512,15 @@ impl VmSweepHost for PgVmHost {
             .iter()
             .map(|r| CVmClearRange { lo: r.lo, hi: r.hi })
             .collect();
-        let _ = self.io(
+        self.io(
             16,
-            sift_pg_base::req!(CVmIo; a: limit, b: pop_gen_start, i0: c_occ.len() as c_int, cp0: c_occ.as_ptr().cast()),
+            CVmIo {
+                a: limit,
+                b: pop_gen_start,
+                i0: c_occ.len() as c_int,
+                cp0: c_occ.as_ptr().cast(),
+                ..Default::default()
+            },
         )?;
         Ok(())
     }

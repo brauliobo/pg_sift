@@ -1,10 +1,8 @@
-use crate::common::{SIFT_H_ABORTED, err_from_buf};
+use crate::common::SIFT_H_ABORTED;
 use crate::host::sift_col_delta_batch_free;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::consts_shared::SIFT_H_COMMITTED_OLD;
-use sift_pg_base::host_result;
 use std::collections::{HashMap, HashSet, VecDeque};
 const SIFT_CDC_DROP: c_int = 0;
 use crate::common::SIFT_CDC_FOLD;
@@ -16,9 +14,7 @@ const FATE_MOVES: u8 = 2;
 const FATE_MASK: u8 = 3;
 const FATE_SETTLED: u8 = 4;
 const FATE_FREEZE: u8 = 8;
-use crate::common::{
-    SIFT_COL_DELTA_MAX_REC_BYTES, SIFT_COL_DELTA_PAGE_ROOM, SIFT_COL_DELTA_RUN_OUT_BYTES,
-};
+use crate::common::{SIFT_COL_DELTA_MAX_REC_BYTES, SIFT_COL_DELTA_RUN_OUT_BYTES};
 use sift_pg_base::abi::consts::SIFT_CDENT_FLAG_LEAF_ADDR;
 use sift_pg_base::abi::consts_shared::{
     FIRST_NORMAL_TRANSACTION_ID, FROZEN_TRANSACTION_ID, SIFT_CDENT_FLAG_SUBXID,
@@ -298,11 +294,7 @@ fn stream_records_impl(
         let mut seq = 0u32;
         for i in 0..src.npages {
             sift_pg_base::pg::check_interrupts()?;
-            let mut recs = ptr::null_mut();
-            let mut offs = ptr::null_mut();
-            let n: u32 = sift_pg_base::guard::host_out(0, |output, eb| {
-                cdc_page_recs_begin_try(src, i, &mut recs, &mut offs, output, eb)
-            })?;
+            let (recs, offs, n) = cdc_page_recs_begin_try(src, i)?;
             for k in 0..n {
                 let rec = recs.add(*offs.add(k as usize) as usize);
                 let h = ptr::read_unaligned(rec.cast::<CSiftColDeltaEntryHdr>());
@@ -350,11 +342,7 @@ fn stream_records_impl(
         let mut attnums = [0i16; 64];
         for i in (0..src.npages).rev() {
             sift_pg_base::pg::check_interrupts()?;
-            let mut recs = ptr::null_mut();
-            let mut offs = ptr::null_mut();
-            let n: u32 = sift_pg_base::guard::host_out(0, |output, eb| {
-                cdc_page_recs_begin_try(src, i, &mut recs, &mut offs, output, eb)
-            })?;
+            let (recs, offs, n) = cdc_page_recs_begin_try(src, i)?;
             end_seq -= n;
             for k in (0..n).rev() {
                 let cur_seq = (end_seq + k) as usize;
@@ -450,19 +438,18 @@ pub unsafe fn sift_col_delta_carry_free(c: *mut SiftColDeltaCarryRs) {
 fn carry_put(
     c: &mut SiftColDeltaCarryRs,
     next: u64,
-    recs: &[u8],
+    mut rest: &[u8],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let room = cdc_page_room();
-        let (_, mut off) = (SIFT_COL_DELTA_PAGE_ROOM, 0usize);
-        while off < recs.len() {
-            let h = ptr::read_unaligned(recs.as_ptr().add(off).cast::<CSiftColDeltaEntryHdr>());
+        while !rest.is_empty() {
+            let h = ptr::read_unaligned(rest.as_ptr().cast::<CSiftColDeltaEntryHdr>());
             if c.page.nentries > 0 && c.page.nbytes + u32::from(h.rec_bytes) > room {
-                host_result!(cdc_emit_try(c.emit, c.emit_ctx, &mut c.page))?;
+                cdc_emit_try(c.emit, c.emit_ctx, &mut c.page)?;
                 c.page = crate::types::CSiftColDeltaBatch::default();
             }
-            cdc_batch_add_try(&mut c.page, next, recs.as_ptr().add(off))?;
-            off += usize::from(h.rec_bytes);
+            cdc_batch_add_try(&mut c.page, next, rest.as_ptr())?;
+            rest = &rest[usize::from(h.rec_bytes)..];
         }
         Ok(())
     }
@@ -486,11 +473,7 @@ pub unsafe fn sift_rs_col_delta_carry_feed(
         let mut out = [0u8; SIFT_COL_DELTA_RUN_OUT_BYTES];
         for i in 0..src.npages {
             sift_pg_base::pg::check_interrupts()?;
-            let mut recs = ptr::null_mut();
-            let mut offs = ptr::null_mut();
-            let n: u32 = sift_pg_base::guard::host_out(0, |output, eb| {
-                cdc_page_recs_begin_try(src, i, &mut recs, &mut offs, output, eb)
-            })?;
+            let (recs, offs, n) = cdc_page_recs_begin_try(src, i)?;
             for k in 0..n {
                 let f = fate_of(fates, seq);
                 seq += 1;
@@ -557,13 +540,11 @@ pub unsafe fn sift_rs_col_delta_carry_end(
             sift_col_delta_carry_free(c_ptr);
             return Err(e);
         }
-        if c.page.nentries > 0 {
-            let mut eb = SiftErrBuf::default();
-            let st = cdc_emit_try(c.emit, c.emit_ctx, &mut c.page, &mut eb);
-            if st != SiftStatus::Ok {
-                sift_col_delta_carry_free(c_ptr);
-                return Err(err_from_buf(st, &eb));
-            }
+        if c.page.nentries > 0
+            && let Err(e) = cdc_emit_try(c.emit, c.emit_ctx, &mut c.page)
+        {
+            sift_col_delta_carry_free(c_ptr);
+            return Err(e);
         }
         sift_col_delta_carry_free(c_ptr);
         Ok(())

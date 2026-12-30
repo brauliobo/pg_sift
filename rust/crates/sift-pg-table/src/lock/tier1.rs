@@ -590,12 +590,12 @@ pub unsafe extern "C" fn sift_rowlock_release_tier1(
         let rows = ROWS_TBL.get();
         let mut n = 0u32;
         let at = sift_touched_sub_of(loc, part_id, subxid, &mut n);
-        let (mut lo, total) = (0usize, n as usize);
+        let total = n as usize;
         if total > 0 {
             let cap = SETTLE_WINDOW.min(total);
             let mut recs = vec![crate::common::CSiftTouched::default(); cap];
             let mut settled = vec![false; cap];
-            while lo < total {
+            for lo in (0..total).step_by(cap) {
                 let w = cap.min(total - lo);
                 for (j, slot) in recs.iter_mut().enumerate().take(w) {
                     let pos = *at.add(lo + j);
@@ -618,7 +618,6 @@ pub unsafe extern "C" fn sift_rowlock_release_tier1(
                         let _ = sift_touched_remove(pos);
                     }
                 }
-                lo += w;
             }
         }
         sift_pg_base::guard::free_opt(at);

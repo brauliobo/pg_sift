@@ -466,13 +466,7 @@ pub unsafe fn sift_rs_cddir_read_selected(
                 chain.arena.add((chain.npages as usize) * BLCKSZ),
                 &*ent.add(i as usize),
             );
-            sift_pg_base::host_result!(sift_r3_cdd_read_page_try(
-                rdr.read,
-                rdr.ctx,
-                e_cur.blkno,
-                dst.cast(),
-                &mut why
-            ))?;
+            why = sift_r3_cdd_read_page_try(rdr.read, rdr.ctx, e_cur.blkno, dst.cast())?;
             if why.is_null() {
                 why = sift_col_delta_page_check(dst);
             }

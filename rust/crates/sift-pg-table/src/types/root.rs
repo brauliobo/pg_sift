@@ -186,10 +186,8 @@ impl crate::types::TidIndex {
                         stack[sp] = left;
                         sp += 1;
                     }
-                    let mut rmin = right;
-                    while rmin < leaves {
-                        rmin *= 2;
-                    }
+                    let rmin =
+                        right << right.leading_zeros().saturating_sub(leaves.leading_zeros());
                     let r_idx = rmin - leaves;
                     if r_idx < n
                         && self.slots[r_idx].tid_min <= hi

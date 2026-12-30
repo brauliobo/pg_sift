@@ -85,10 +85,10 @@ pub unsafe extern "C" fn sift_rs_ident_take(
                 }
             }
         }
-        let mut pos = 0usize;
-        while pos < raw.len() && raw[pos].is_ascii_whitespace() {
-            pos += 1;
-        }
+        let mut pos = raw
+            .iter()
+            .position(|b| !b.is_ascii_whitespace())
+            .unwrap_or(raw.len());
         let mut out = Vec::new();
         if pos < raw.len() && raw[pos] == b'"' {
             let open = pos;
@@ -116,9 +116,10 @@ pub unsafe extern "C" fn sift_rs_ident_take(
                 write_err(err, SiftStatus::ErrInvalidParam, &msg, "", "");
                 return ptr::null_mut();
             }
-            while pos < raw.len() && raw[pos].is_ascii_whitespace() {
-                pos += 1;
-            }
+            pos += raw[pos..]
+                .iter()
+                .position(|b| !b.is_ascii_whitespace())
+                .unwrap_or(raw.len() - pos);
             if pos < raw.len() && !stop_bytes.contains(&raw[pos]) {
                 let s = String::from_utf8_lossy(&raw[pos..]);
                 let msg = format!("invalid list of column names: \"{s}\" follows a quoted name");
@@ -126,15 +127,13 @@ pub unsafe extern "C" fn sift_rs_ident_take(
                 return ptr::null_mut();
             }
         } else {
-            let mut end = pos;
-            while end < raw.len() && !stop_bytes.contains(&raw[end]) {
-                end += 1;
-            }
-            let mut trimmed = end;
-            while trimmed > pos && raw[trimmed - 1].is_ascii_whitespace() {
-                trimmed -= 1;
-            }
-            out.extend_from_slice(&raw[pos..trimmed]);
+            let end = pos
+                + raw[pos..]
+                    .iter()
+                    .position(|b| stop_bytes.contains(b))
+                    .unwrap_or(raw.len() - pos);
+            let trimmed = raw[pos..end].trim_ascii_end();
+            out.extend_from_slice(trimmed);
             pos = end;
         }
         *pp = start_ptr.add(pos);

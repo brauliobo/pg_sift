@@ -1,6 +1,6 @@
 use crate::cd::compact::{CSiftColDeltaBatch, CSiftColDeltaEntryHdr};
 use crate::cd::dir_cov_pg::{CSiftCdCoverage, CSiftColDeltaDirEntry, SIFT_CDDIR_MAX_ENTRIES};
-use crate::common::{SIFT_XL_CDDIR_NEW_PAGE, err_from_buf, pg_alloc_in};
+use crate::common::{SIFT_XL_CDDIR_NEW_PAGE, pg_alloc_in};
 use crate::host::{
     sift_f2_pg_buf_blkno, sift_f2_pg_buf_page, sift_f2_pg_rel_needs_wal,
     sift_f2_pg_xlog_finish_try, sift_f2_pg_xlog_register_try, sift_f2_pg_xlog_start_try,
@@ -88,9 +88,9 @@ sift_pg_base::pg_status! {
 }
 fn raise_damage(msg: &str) -> sift_host::SiftError {
     let c_msg = CString::new(msg).unwrap_or_default();
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { cdxl_damage_try(c_msg.as_ptr(), &mut eb) };
-    err_from_buf(st, &eb)
+    unsafe { cdxl_damage_try(c_msg.as_ptr()) }
+        .err()
+        .unwrap_or_else(|| sift_host::SiftError::invariant(msg))
 }
 pub unsafe fn sift_rs_col_delta_xlog_append(
     rel: *mut HostRel,

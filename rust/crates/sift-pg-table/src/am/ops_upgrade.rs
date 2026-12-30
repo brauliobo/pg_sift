@@ -1,7 +1,7 @@
-use crate::common::{TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, err_from_buf, raise_pg_err};
+use crate::common::{TABLE_ERR_FEATURE_NOT_SUPPORTED, cstr_str, raise_pg_err};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_pg_base::abi::consts::{SIFT_FMT_BAD, SIFT_FMT_OTHER};
 use sift_pg_base::abi::consts_shared::SIFT_FORMAT2_MAJOR;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
@@ -128,10 +128,7 @@ pub unsafe fn sift_rs_upgrade_table(
     upgraded_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
-        let rel = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            upg_open_try(relid, output, eb)
-        })?;
+        let rel = upg_open_try(relid)?;
         let mut peek = CR3MetaPeek::default();
         upg_peek_try(rel, &mut peek)?;
         if peek.status == SIFT_FMT_OTHER as i32 {
@@ -151,8 +148,7 @@ pub unsafe fn sift_rs_upgrade_table(
         }
         if peek.status == SIFT_FMT_BAD as i32 {
             let msg = CString::new("Block 0 is not a metapage.").unwrap_or_default();
-            let st = upg_corrupt_try(rel, msg.as_ptr(), &mut eb);
-            return Err(err_from_buf(st, &eb));
+            upg_corrupt_try(rel, msg.as_ptr())?;
         }
         let mut major = 0u16;
         upg_resolve_major_try(rel, &mut major)?;

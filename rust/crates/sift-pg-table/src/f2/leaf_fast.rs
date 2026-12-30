@@ -376,8 +376,8 @@ pub fn ignored_option(
     }
 }
 pub fn log_option(
-    name: *mut core::ffi::c_char,
-    value: *mut c_void,
+    name: *const core::ffi::c_char,
+    value: *const core::ffi::c_char,
     relid: u64,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -451,7 +451,7 @@ pub struct TblAttribute {
 pub fn attribute(
     input_number: i64,
     relation: *mut sift_abi::HostRel,
-    name: *mut core::ffi::c_char,
+    name: *const core::ffi::c_char,
     by_name: bool,
 ) -> Result<TblAttribute, SiftError> {
     unsafe {

@@ -54,13 +54,7 @@ pub unsafe fn th_alloc_want(relid: u32, events: c_int) -> Result<*mut CHearWant,
 }
 pub unsafe fn th_tracks_addresses(index: *mut HostRel) -> Result<bool, SiftError> {
     unsafe {
-        let ops = host_out(ptr::null(), |out, eb| match cm_col_ops(index, eb) {
-            Ok(p) => {
-                *out = p;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        })?;
+        let ops = cm_col_ops(index)?;
         Ok(access::sift_cm_format_flags(ops.cast_mut()).tracks_addresses)
     }
 }
@@ -156,10 +150,9 @@ pub unsafe fn th_ric_find_origin(
         let hrel = host_out(ptr::null_mut(), |out, eb| {
             sift_cpg_table_open(c_res as u32, ACCESS_SHARE_LOCK, out, eb)
         })?;
-        let mut eb = SiftErrBuf::default();
-        let res = crate::common::rel_index_oids(hrel, &mut eb);
+        let res = crate::common::rel_index_oids(hrel);
         crate::am::relation_access::sift_cpg_table_close(hrel, ACCESS_SHARE_LOCK);
-        let (oids, n) = res.map_err(|st| SiftError::from_err_buf(st, &eb))?;
+        let (oids, n) = res?;
         let mut origin = 0u32;
         let loop_res = (|| -> Result<(), SiftError> {
             for &oid in opt_slice(oids, n) {
@@ -215,9 +208,7 @@ pub unsafe fn th_out_of_service(rel: *mut HostRel) -> Result<bool, SiftError> {
         if crate::host::agg::sift_index_quarantined(rel) {
             return Ok(true);
         }
-        let mut eb = SiftErrBuf::default();
-        let (status, _, _) =
-            cm_peek_format(rel, &mut eb).map_err(|st| SiftError::from_err_buf(st, &eb))?;
+        let (status, _, _) = cm_peek_format(rel)?;
         Ok(status != SIFT_FMT_KNOWN as u64)
     }
 }

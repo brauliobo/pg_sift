@@ -20,7 +20,10 @@ use crate::scope::stale::{
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::handles::{SiftKeyMap, SiftScopeSpec, SiftScopeStale};
-use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, HostSnap};
+use sift_host::SiftError;
+use sift_pg_base::guard::host_out;
+use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 pub unsafe extern "C" fn sift_scope_fact_oid(owner: *mut sift_abi::HostRel) -> u32 {
@@ -33,28 +36,23 @@ pub unsafe extern "C" fn sift_scope_fact_oid(owner: *mut sift_abi::HostRel) -> u
 }
 pub unsafe extern "C" fn sift_scope_is_journal(oid: u32) -> bool {
     unsafe {
-        pg_global::call_out(false, |out, eb| {
-            let mut oc_res = ptr::null_mut();
-            let st =
-                access::sift_cm_try_open(oid as u64, ACCESS_SHARE_LOCK as i64, &mut oc_res, eb);
-            if st != SiftStatus::Ok || oc_res.is_null() {
-                return st;
+        pg_global::result_out(false, |out| {
+            let idx = host_out(ptr::null_mut(), |o, eb| {
+                access::sift_cm_try_open(oid as u64, ACCESS_SHARE_LOCK as i64, o, eb)
+            })?;
+            if idx.is_null() {
+                return Ok(());
             }
-            let (idx, mut ctid) = (oc_res, false);
-            if sift_col_is_index(idx.cast())
+            let res = if sift_col_is_index(idx.cast())
                 && sift_pg_base::cstr::cstr_bytes(sift_col_options_row_key(idx.cast())) == b"ctid"
             {
-                match cm_peek_format(idx.cast(), eb) {
-                    Ok((_, maj, _)) => ctid = maj == SIFT_FORMAT_MAJOR as u16,
-                    Err(s) => {
-                        sift_cpg_index_close(idx.cast(), ACCESS_SHARE_LOCK);
-                        return s;
-                    }
-                }
-            }
+                cm_peek_format(idx.cast()).map(|(_, maj, _)| maj == SIFT_FORMAT_MAJOR as u16)
+            } else {
+                Ok(false)
+            };
             sift_cpg_index_close(idx.cast(), ACCESS_SHARE_LOCK);
-            *out = ctid;
-            SiftStatus::Ok
+            *out = res?;
+            Ok(())
         })
     }
 }
@@ -250,67 +248,48 @@ pub unsafe fn sift_scope_hop_journal(r: *mut c_void, h: c_int, a: i16, b: i16, b
         })
     }
 }
-pub unsafe fn scope_users_vec(
-    index: u32,
-    eb: &mut sift_abi::SiftErrBuf,
-) -> Result<std::vec::Vec<u32>, SiftStatus> {
-    let (arr, n) = match unsafe { crate::ks::ks_dep_scan(index, true, b'n', true, false, eb) } {
-        Ok(v) => v,
-        Err(s) => return Err(s),
-    };
-    let mut scope_am = 0;
-    let mut idx_rel = 0;
-    let st = unsafe { super::ffi::sift_sc_am(&mut scope_am, eb) };
-    st.into_result()?;
-    let st = unsafe { super::ffi::sift_sc_index_heap(index, true, &mut idx_rel, eb) };
-    st.into_result()?;
+pub unsafe fn scope_users_vec(index: u32) -> Result<std::vec::Vec<u32>, SiftError> {
+    let arr = unsafe { crate::ks::ks_dep_scan(index, true, b'n', true, false) }?;
+    let scope_am = host_out(0u32, |o, eb| unsafe { super::ffi::sift_sc_am(o, eb) })?;
+    let idx_rel = unsafe { super::ffi::sift_sc_index_heap(index, true) }?;
     let mut users = std::vec::Vec::new();
-    for i in 0..n {
-        let oid = unsafe { *arr.add(i) };
+    for oid in arr {
         let mut qk = crate::ks::KsRelation::default();
-        let st = unsafe { crate::ks::sift_ks_relation(oid, &mut qk, eb) };
-        st.into_result()?;
+        unsafe { host_result!(crate::ks::sift_ks_relation(oid, &mut qk))? };
         if !qk.found || qk.kind != b'i' {
             continue;
         }
-        let mut user = ptr::null_mut();
-        let st = unsafe {
-            crate::am::relation_access::sift_cpg_index_open(oid, ACCESS_SHARE_LOCK, &mut user, eb)
-        };
-        if st != SiftStatus::Ok {
-            if !arr.is_null() {
-                unsafe { crate::am::relation_access::sift_cpg_pfree(arr.cast()) };
-            }
-            return Err(st);
-        }
+        let user = host_out(ptr::null_mut(), |o, eb| unsafe {
+            crate::am::relation_access::sift_cpg_index_open(oid, ACCESS_SHARE_LOCK, o, eb)
+        })?;
         let uinfo = unsafe { cm_rel_info(user) };
         let ok = unsafe { sift_col_is_index(user) }
             || (uinfo.am == scope_am && uinfo.heap_oid != idx_rel);
-        if ok {
-            let mut present = false;
-            if unsafe { super::ffi::sift_sc_has_specs(user, &mut present, eb) } == SiftStatus::Ok
-                && present
-            {
-                users.push(oid);
-            }
+        if ok
+            && host_out(false, |o, eb| unsafe {
+                super::ffi::sift_sc_has_specs(user, o, eb)
+            })
+            .unwrap_or(false)
+        {
+            users.push(oid);
         }
         unsafe { sift_cpg_index_close(user, ACCESS_SHARE_LOCK) };
-    }
-    if !arr.is_null() {
-        unsafe { crate::am::relation_access::sift_cpg_pfree(arr.cast()) };
     }
     Ok(users)
 }
 pub unsafe extern "C" fn sift_scope_users(index: u32) -> *mut sift_abi::PgList {
     unsafe {
-        pg_global::call_out(ptr::null_mut(), |out, eb| {
-            let users = sift_pg_base::try_status!(value, scope_users_vec(index, eb));
-            crate::track::host::sift_r3_th_oid_list_make(
-                users.as_ptr(),
-                users.len() as c_int,
-                out,
-                eb,
-            )
+        pg_global::result_out(ptr::null_mut(), |out| {
+            let users = scope_users_vec(index)?;
+            *out = host_out(ptr::null_mut(), |o, eb| {
+                crate::track::host::sift_r3_th_oid_list_make(
+                    users.as_ptr(),
+                    users.len() as c_int,
+                    o,
+                    eb,
+                )
+            })?;
+            Ok(())
         })
     }
 }

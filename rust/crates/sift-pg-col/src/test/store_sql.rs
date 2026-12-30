@@ -383,12 +383,10 @@ fn dispatch_store(
                             &mut flags,
                         )?;
                     } else {
-                        let mut units = 0i64;
-                        while units < i64::from(maxunits) {
+                        for _ in 0..i64::from(maxunits) {
                             let Some((seg, u)) = next_stored_unit(ts.cast())? else {
                                 break;
                             };
-                            units += 1;
                             sift_rs_test_col_damage_step(
                                 sec,
                                 schema.cast(),
@@ -612,8 +610,7 @@ fn dispatch_store(
             }
             59 => {
                 let (n, seed) = (sift_cpg_arg_i32(fcinfo, 0), sift_cpg_arg_i32(fcinfo, 1));
-                let mut fail = 0;
-                host_result!(sift_rs_test_granule_point(n, seed, &mut fail))?;
+                let fail = sift_rs_test_granule_point(n, seed)?;
                 Ok(fail as usize)
             }
             60..=70 => {

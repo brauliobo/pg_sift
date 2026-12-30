@@ -10,14 +10,11 @@ use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
 const REPLICA_IDENTITY_NOTHING: u64 = b'n' as u64;
 const REPLICA_IDENTITY_FULL: u64 = b'f' as u64;
 pub fn sift_cat_oid_rs(relname: &core::ffi::CStr) -> Result<u32, SiftError> {
-    let nsp = crate::f2::pg::namespace_oid(c"sift".as_ptr().cast_mut().cast())?;
+    let nsp = crate::f2::pg::namespace_oid(c"sift".as_ptr())?;
     if nsp == INVALID_OID {
         return Ok(INVALID_OID);
     }
-    Ok(crate::f2::pg::relname_oid(
-        relname.as_ptr().cast_mut().cast(),
-        nsp,
-    )?)
+    Ok(crate::f2::pg::relname_oid(relname.as_ptr(), nsp)?)
 }
 pub fn read_option_rows_rs(
     relid: u32,
@@ -272,7 +269,7 @@ pub unsafe extern "C" fn sift_tblref_in_rs(
 ) -> u32 {
     unsafe {
         tbl_pg_val(ptr::null_mut(), || {
-            let ns = crate::f2::pg::qualified_name(input.cast_mut().cast(), context)?;
+            let ns = crate::f2::pg::qualified_name(input, context)?;
             *is_null = ns.is_null();
             if ns.is_null() {
                 return Ok(INVALID_OID);
@@ -314,11 +311,8 @@ pub unsafe extern "C" fn sift_table_options_rs(fcinfo: *mut sift_abi::HostCallIn
                     let name_cstr: *const c_char = item.name.cast();
                     let stored = config_get_rs(relid, name_cstr)?;
                     let mut setting: *const c_char = ptr::null();
-                    let def = crate::f2::pg::option_default(
-                        ops,
-                        name_cstr.cast_mut().cast(),
-                        (&raw mut setting).cast(),
-                    )?;
+                    let def =
+                        crate::f2::pg::option_default(ops, name_cstr, (&raw mut setting).cast())?;
                     crate::f2::tuple::put_option(
                         fcinfo.cast(),
                         stored.cast(),

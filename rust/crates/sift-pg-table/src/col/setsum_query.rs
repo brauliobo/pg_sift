@@ -4,6 +4,20 @@ use crate::col::setsum::{
     bloom_has, exact_at, pres_word, runs_last, runs_nr, runs_start, runs_wl, runs_ws,
 };
 use crate::host_helpers::host_limit;
+#[inline]
+fn partition_u32(mut size: u32, mut pred: impl FnMut(u32) -> bool) -> u32 {
+    let mut base = 0u32;
+    while size > 0 {
+        let half = size / 2;
+        if pred(base + half) {
+            base += half + 1;
+            size -= half + 1;
+        } else {
+            size = half;
+        }
+    }
+    base
+}
 pub unsafe extern "C" fn sift_cset_open(blob: *const u8, len: u32, s: *mut SiftCSetC) -> bool {
     unsafe {
         if blob.is_null() || s.is_null() || (len as usize) < SIFT_CSET_HDR {
@@ -160,7 +174,7 @@ pub unsafe fn sift_cset_may_hold(s: *const SiftCSetC, lo: i64, hi: i64) -> bool 
         let sr = &*s;
         match sr.kind {
             SIFT_CSET_PRES => pres_any(sr, lo, hi),
-            SIFT_CSET_RUNS => {
+            SIFT_CSET_RUNS | SIFT_CSET_EXACT | SIFT_CSET_PLIST => {
                 if hi < sr.base {
                     return false;
                 }
@@ -170,38 +184,14 @@ pub unsafe fn sift_cset_may_hold(s: *const SiftCSetC, lo: i64, hi: i64) -> bool 
                     (lo as u64).wrapping_sub(sr.base as u64)
                 };
                 let dhi = (hi as u64).wrapping_sub(sr.base as u64);
-                let nr = runs_nr(sr);
-                let (mut a, mut b) = (0u32, nr);
-                while a < b {
-                    let m = a + (b - a) / 2;
-                    if runs_last(sr, m) < dlo {
-                        a = m + 1;
-                    } else {
-                        b = m;
-                    }
-                }
-                a < nr && runs_start(sr, a) <= dhi
-            }
-            SIFT_CSET_EXACT | SIFT_CSET_PLIST => {
-                if hi < sr.base {
-                    return false;
-                }
-                let dlo = if lo <= sr.base {
-                    0
+                if sr.kind == SIFT_CSET_RUNS {
+                    let nr = runs_nr(sr);
+                    let a = partition_u32(nr, |m| runs_last(sr, m) < dlo);
+                    a < nr && runs_start(sr, a) <= dhi
                 } else {
-                    (lo as u64).wrapping_sub(sr.base as u64)
-                };
-                let dhi = (hi as u64).wrapping_sub(sr.base as u64);
-                let (mut a, mut b) = (0u32, sr.n);
-                while a < b {
-                    let m = a + (b - a) / 2;
-                    if exact_at(sr, m) < dlo {
-                        a = m + 1;
-                    } else {
-                        b = m;
-                    }
+                    let a = partition_u32(sr.n, |m| exact_at(sr, m) < dlo);
+                    a < sr.n && exact_at(sr, a) <= dhi
                 }
-                a < sr.n && exact_at(sr, a) <= dhi
             }
             _ => {
                 if (hi as u64).wrapping_sub(lo as u64) >= SIFT_CSET_PROBES {

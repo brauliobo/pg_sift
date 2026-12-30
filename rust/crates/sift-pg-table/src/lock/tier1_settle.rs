@@ -327,12 +327,9 @@ pub(super) unsafe extern "C" fn abort_sweep_cb(e: *mut RowLockEntry, _arg: *mut 
     sift_pg_base::ffi_catch_or!(false, {
         unsafe {
             let entry = &mut *e;
-            let mut i = 0;
-            while i < c_int::from(entry.nholders) {
+            for i in (0..c_int::from(entry.nholders)).rev() {
                 if TransactionIdIsCurrentTransactionId(entry.holders[i as usize].xid) {
                     sift_hold_drop(entry, i);
-                } else {
-                    i += 1;
                 }
             }
             if TransactionIdIsCurrentTransactionId(updater_of(entry)) {
@@ -461,12 +458,10 @@ unsafe fn settle_locked(
             e.is_null() || !keep_staged || ((*e).flags & SIFT_ROWLOCK_PROTECT_ON_ESC) == 0;
         if !e.is_null() && settled {
             sift_spec_end(e, t.xid);
-            let (nholders, mut i) = ((*e).nholders, 0);
-            while i < c_int::from((*e).nholders) {
+            let nholders = (*e).nholders;
+            for i in (0..c_int::from(nholders)).rev() {
                 if (*e).holders[i as usize].xid == t.xid {
                     sift_hold_drop(e, i);
-                } else {
-                    i += 1;
                 }
             }
             if updater_of(&*e) == t.xid {

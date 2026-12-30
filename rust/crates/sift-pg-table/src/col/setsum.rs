@@ -400,18 +400,12 @@ fn encode_runs(lo: i64, off: &[u64], max_bytes: usize) -> Option<Vec<u8>> {
     if nd == 0 {
         return None;
     }
-    let (mut st, mut ln) = (Vec::new(), Vec::new());
-    let (mut maxl, mut i) = (0u64, 0usize);
-    while i < nd {
-        let mut j = i;
-        while j + 1 < nd && off[j + 1] == off[j] + 1 {
-            j += 1;
-        }
-        let rlen = (j - i) as u64;
-        st.push(off[i]);
+    let (mut st, mut ln, mut maxl) = (Vec::new(), Vec::new(), 0u64);
+    for run in off.chunk_by(|&a, &b| b == a + 1) {
+        let rlen = (run.len() - 1) as u64;
+        st.push(run[0]);
         ln.push(rlen);
         maxl = maxl.max(rlen);
-        i = j + 1;
     }
     let nr = st.len();
     let lws = width_log2(st[nr - 1]);

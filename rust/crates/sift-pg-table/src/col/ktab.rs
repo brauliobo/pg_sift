@@ -273,11 +273,10 @@ unsafe fn group_of(cx: *mut HostMemCtx, l: &mut KtLeaf, isnull: bool, k: i64) ->
     }
 }
 fn live_meas(t: &SiftCKtab, l: &KtLeaf) -> c_int {
-    let mut nm = 0;
-    while nm < l.nm && t.meas_ok[l.meas[nm as usize] as usize] {
-        nm += 1;
-    }
-    nm
+    l.meas[..l.nm.max(0) as usize]
+        .iter()
+        .take_while(|&&m| t.meas_ok[m as usize])
+        .count() as c_int
 }
 fn encode_leaf_blob(l: &KtLeaf, nm: c_int) -> Vec<u8> {
     unsafe {

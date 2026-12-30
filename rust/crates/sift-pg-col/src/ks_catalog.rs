@@ -15,11 +15,13 @@ use crate::ks::{
 };
 use crate::leaves::access;
 use crate::pg_prim::sift_cpg_get_attname;
-use crate::{pg_rs_call, pg_rs_call_out};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::{SiftCDict, SiftCcPolicy, SiftKeyStore};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::guard::host_out;
+use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 const KS_TAM_FNS: [*const c_void; 14] = [
     (vs_noop_6 as *const u8).cast(),
@@ -46,51 +48,34 @@ pub unsafe fn ks_dep_scan(
     deptype: u8,
     zsub: bool,
     zrsub: bool,
-    err: &mut SiftErrBuf,
-) -> Result<(*mut u32, usize), SiftStatus> {
-    let mut arr = ptr::null_mut();
-    let mut n = 0;
-    let st = unsafe {
-        crate::ks::sift_ks_scan_dependencies(
-            1259, oid, rev, deptype, zsub, zrsub, &mut arr, &mut n, err,
-        )
-    };
-    if st != SiftStatus::Ok {
-        Err(st)
-    } else {
-        Ok((arr, n as usize))
-    }
-}
-pub(super) unsafe fn ks_heap_stores(
-    heapoid: u32,
-    err: &mut SiftErrBuf,
-) -> Result<std::vec::Vec<u32>, SiftStatus> {
+) -> Result<std::vec::Vec<u32>, SiftError> {
+    let (mut arr, mut n) = (ptr::null_mut(), 0);
     unsafe {
-        let (arr, n) = ks_dep_scan(heapoid, true, b'a', true, true, err)?;
-        let mut out = std::vec::Vec::new();
-        for &oid in sift_pg_base::guard::opt_slice(arr, n) {
-            if sift_keystore_is_store(oid) {
-                out.push(oid);
-            }
-        }
+        host_result!(crate::ks::sift_ks_scan_dependencies(
+            1259, oid, rev, deptype, zsub, zrsub, &mut arr, &mut n,
+        ))?;
+        let out = sift_pg_base::guard::opt_slice(arr, n.max(0) as usize).to_vec();
         if !arr.is_null() {
             sift_cpg_pfree(arr.cast());
         }
         Ok(out)
     }
 }
-pub(super) unsafe fn ks_store_of_col(
-    relid: u32,
-    col: *const c_char,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+pub(super) unsafe fn ks_heap_stores(heapoid: u32) -> Result<std::vec::Vec<u32>, SiftError> {
+    let deps = unsafe { ks_dep_scan(heapoid, true, b'a', true, true) }?;
+    Ok(deps
+        .into_iter()
+        .filter(|&oid| unsafe { sift_keystore_is_store(oid) })
+        .collect())
+}
+pub(super) unsafe fn ks_store_of_col(relid: u32, col: *const c_char) -> Result<bool, SiftError> {
     unsafe {
         if !sift_keystore_is_store(relid) {
             return Ok(false);
         }
-        let mut an = ptr::null_mut();
-        let st = sift_cpg_get_attname(relid, 1, &mut an, err);
-        st.into_result()?;
+        let an = host_out(ptr::null_mut(), |o, eb| {
+            sift_cpg_get_attname(relid, 1, o, eb)
+        })?;
         let eq = !an.is_null()
             && core::ffi::CStr::from_ptr(an).to_bytes() == sift_pg_base::cstr::cstr_bytes(col);
         if !an.is_null() {
@@ -99,14 +84,20 @@ pub(super) unsafe fn ks_store_of_col(
         Ok(eq)
     }
 }
-pub unsafe fn ks_init_store(store: u32, err: &mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn ks_init_store(store: u32) -> Result<(), SiftError> {
     unsafe {
-        let mut rel = ptr::null_mut();
-        crate::try_status!(sift_cpg_table_open(store, 8, &mut rel, err));
-        let st = crate::guard::run_ffi(err, || sift_rs_ks_finish_layout(rel));
+        let rel = host_out(ptr::null_mut(), |o, eb| {
+            sift_cpg_table_open(store, 8, o, eb)
+        })?;
+        let res = sift_rs_ks_finish_layout(rel);
         sift_cpg_table_close(rel, NO_LOCK);
-        st
+        res
     }
+}
+fn ks_relation_info(oid: u32) -> Result<crate::ks::KsRelation, SiftError> {
+    let mut cq = crate::ks::KsRelation::default();
+    unsafe { host_result!(crate::ks::sift_ks_relation(oid, &mut cq))? };
+    Ok(cq)
 }
 pub(super) fn ks_comment_cstr(col: *const c_char, tbl: *const c_char) -> std::ffi::CString {
     unsafe {
@@ -122,47 +113,43 @@ pub unsafe fn sift_ks_drop_unused_for_heap_try(
     cleaned_out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    *cleaned_out = false;
-    let mut oc_res = ptr::null_mut();
-    let st = unsafe {
-        access::sift_cm_try_open(heapoid as u64, ACCESS_SHARE_LOCK as i64, &mut oc_res, err)
-    };
-    if st != SiftStatus::Ok || oc_res.is_null() {
-        return st;
-    }
-    let heap = oc_res;
-    let mut run_st = unsafe { crate::ks::sift_ks_lock_catalog(heapoid, err) };
-    if run_st == SiftStatus::Ok {
-        match unsafe { ks_heap_stores(heapoid, err) } {
-            Ok(stores) => {
-                for store in stores {
-                    match unsafe { ks_dep_scan(store, true, b'n', false, false, err) } {
-                        Ok((deps, nd)) => {
-                            if !deps.is_null() {
-                                unsafe { sift_cpg_pfree(deps.cast()) };
-                            }
-                            if nd == 0 {
-                                run_st = unsafe { crate::ks::sift_ks_drop_relation(store, err) };
-                                if run_st != SiftStatus::Ok {
-                                    break;
-                                }
-                            }
-                        }
-                        Err(s) => {
-                            run_st = s;
-                            break;
-                        }
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            *cleaned_out = false;
+            let heap = host_out(ptr::null_mut(), |o, eb| {
+                access::sift_cm_try_open(heapoid as u64, ACCESS_SHARE_LOCK as i64, o, eb)
+            })?;
+            if heap.is_null() {
+                return Ok(());
+            }
+            let res = (|| -> Result<(), SiftError> {
+                host_result!(crate::ks::sift_ks_lock_catalog(heapoid))?;
+                for store in ks_heap_stores(heapoid)? {
+                    if ks_dep_scan(store, true, b'n', false, false)?.is_empty() {
+                        host_result!(crate::ks::sift_ks_drop_relation(store))?;
                     }
                 }
+                Ok(())
+            })();
+            sift_cpg_table_close(heap.cast(), NO_LOCK);
+            res?;
+            *cleaned_out = true;
+            Ok(())
+        })
+    }
+}
+unsafe fn ks_find_inner(heapoid: u32, attno: i16) -> Result<u32, SiftError> {
+    unsafe {
+        let col = host_out(ptr::null_mut(), |o, eb| {
+            sift_cpg_get_attname(heapoid, attno, o, eb)
+        })?;
+        for store in ks_heap_stores(heapoid)? {
+            if ks_store_of_col(store, col)? {
+                return Ok(store);
             }
-            Err(s) => run_st = s,
         }
+        Ok(0)
     }
-    unsafe { sift_cpg_table_close(heap.cast(), NO_LOCK) };
-    if run_st == SiftStatus::Ok {
-        *cleaned_out = true;
-    }
-    run_st
 }
 pub unsafe fn sift_ks_ensure_one_try(
     heap: *mut HostRel,
@@ -171,160 +158,123 @@ pub unsafe fn sift_ks_ensure_one_try(
     pending_store_out: *mut u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { *pending_store_out = 0 };
-    let hoid = unsafe { sift_cpg_rel_oid(heap) };
-    let mut col = ptr::null_mut();
-    crate::try_status!(unsafe { sift_cpg_get_attname(hoid, attno, &mut col, err) });
-    crate::try_status!(unsafe { crate::ks::sift_ks_lock_catalog(hoid, err) });
-    let mut store = 0u32;
-    crate::try_status!(unsafe { sift_ks_find_try(hoid, attno, &mut store, err) });
-    let mut cq = crate::ks::KsRelation::default();
-    crate::try_status!(unsafe { crate::ks::sift_ks_relation(hoid, &mut cq, err) });
-    let hnsp = cq.namespace_oid;
-    if store == 0 {
-        let mut pass = 0;
-        loop {
-            let mut name = ptr::null_mut();
-            let mut cand = 0;
-            crate::try_status!(unsafe {
-                crate::ks::sift_ks_candidate(heap, col, pass, hnsp, &mut name, &mut cand, err)
-            });
-            if cand == 0 {
-                break;
-            }
-            match unsafe { ks_store_of_col(cand, col, err) } {
-                Ok(true) => {
-                    store = cand;
-                    break;
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            *pending_store_out = 0;
+            let hoid = sift_cpg_rel_oid(heap);
+            let col = host_out(ptr::null_mut(), |o, eb| {
+                sift_cpg_get_attname(hoid, attno, o, eb)
+            })?;
+            host_result!(crate::ks::sift_ks_lock_catalog(hoid))?;
+            let mut store = ks_find_inner(hoid, attno)?;
+            let hnsp = ks_relation_info(hoid)?.namespace_oid;
+            if store == 0 {
+                let mut pass = 0;
+                loop {
+                    let (mut name, mut cand) = (ptr::null_mut(), 0);
+                    host_result!(crate::ks::sift_ks_candidate(
+                        heap, col, pass, hnsp, &mut name, &mut cand,
+                    ))?;
+                    if cand == 0 {
+                        break;
+                    }
+                    if ks_store_of_col(cand, col)? {
+                        store = cand;
+                        break;
+                    }
+                    pass += 1;
                 }
-                Ok(false) => pass += 1,
-                Err(s) => return s,
+                if store != 0 {
+                    host_result!(crate::ks::sift_ks_depend(store, hoid, b'a'))?;
+                    crate::ks::sift_ks_advance_command()?;
+                    ks_init_store(store)?;
+                }
             }
-        }
-        if store != 0 {
-            crate::try_status!(unsafe { crate::ks::sift_ks_depend(store, hoid, b'a', err) });
-            crate::try_status!(unsafe { crate::ks::sift_ks_advance_command(err) });
-            crate::try_status!(unsafe { ks_init_store(store, err) });
-        }
+            if store == 0 {
+                let mut pending = false;
+                host_result!(crate::ks::sift_ks_create(
+                    heap,
+                    col,
+                    index,
+                    &mut store,
+                    &mut pending,
+                ))?;
+                host_result!(crate::ks::sift_ks_depend(store, hoid, b'a'))?;
+                let comm = ks_comment_cstr(col, sift_cpg_rel_name(heap));
+                crate::ks::sift_ks_comment(store, comm.as_ptr())?;
+                if pending {
+                    *pending_store_out = store;
+                } else {
+                    ks_init_store(store)?;
+                }
+            }
+            let ioid = sift_cpg_rel_oid(index);
+            if !ks_dep_scan(ioid, false, b'n', false, false)?.contains(&store) {
+                host_result!(crate::ks::sift_ks_depend(ioid, store, b'n'))?;
+                crate::ks::sift_ks_advance_command()?;
+            }
+            #[cfg(feature = "testing")]
+            host_result!(crate::ks::sift_ks_wait_lock())?;
+            Ok(())
+        })
     }
-    if store == 0 {
-        let mut pending = false;
-        crate::try_status!(unsafe {
-            crate::ks::sift_ks_create(heap, col, index, &mut store, &mut pending, err)
-        });
-        crate::try_status!(unsafe { crate::ks::sift_ks_depend(store, hoid, b'a', err) });
-        let comm = ks_comment_cstr(col, unsafe { sift_cpg_rel_name(heap) });
-        crate::try_status!(unsafe { crate::ks::sift_ks_comment(store, comm.as_ptr(), err) });
-        if pending {
-            unsafe { *pending_store_out = store };
-        } else {
-            crate::try_status!(unsafe { ks_init_store(store, err) });
-        }
-    }
-    let ioid = unsafe { sift_cpg_rel_oid(index) };
-    let (deps, nd) = match unsafe { ks_dep_scan(ioid, false, b'n', false, false, err) } {
-        Ok(v) => v,
-        Err(s) => return s,
-    };
-    let mut has_dep = false;
-    for i in 0..nd {
-        if unsafe { *deps.add(i) } == store {
-            has_dep = true;
-            break;
-        }
-    }
-    if !deps.is_null() {
-        unsafe { sift_cpg_pfree(deps.cast()) };
-    }
-    if !has_dep {
-        crate::try_status!(unsafe { crate::ks::sift_ks_depend(ioid, store, b'n', err) });
-        crate::try_status!(unsafe { crate::ks::sift_ks_advance_command(err) });
-    }
-    #[cfg(feature = "testing")]
-    {
-        crate::try_status!(unsafe { crate::ks::sift_ks_wait_lock(err) });
-    }
-    SiftStatus::Ok
 }
 pub unsafe fn sift_ks_init_store_if_exists_try(store: u32, err: &mut SiftErrBuf) -> SiftStatus {
-    let mut cq = crate::ks::KsRelation::default();
-    crate::try_status!(unsafe { crate::ks::sift_ks_relation(store, &mut cq, err) });
-    if cq.found {
-        unsafe { ks_init_store(store, err) }
-    } else {
-        SiftStatus::Ok
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            if ks_relation_info(store)?.found {
+                ks_init_store(store)?;
+            }
+            Ok(())
+        })
     }
 }
 pub unsafe fn sift_ks_follow_owner_try(heapoid: u32, err: &mut SiftErrBuf) -> SiftStatus {
-    let mut cq = crate::ks::KsRelation::default();
-    crate::try_status!(unsafe { crate::ks::sift_ks_relation(heapoid, &mut cq, err) });
-    if !cq.found {
-        return SiftStatus::Ok;
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            let cq = ks_relation_info(heapoid)?;
+            if !cq.found {
+                return Ok(());
+            }
+            for store in ks_heap_stores(heapoid)? {
+                let sq = ks_relation_info(store)?;
+                if sq.found && sq.owner != cq.owner {
+                    host_result!(crate::ks::sift_ks_change_owner(store, cq.owner))?;
+                }
+            }
+            Ok(())
+        })
     }
-    let owner = cq.owner;
-    let stores = match unsafe { ks_heap_stores(heapoid, err) } {
-        Ok(v) => v,
-        Err(s) => return s,
-    };
-    for store in stores {
-        let mut sq = crate::ks::KsRelation::default();
-        crate::try_status!(unsafe { crate::ks::sift_ks_relation(store, &mut sq, err) });
-        if sq.found && sq.owner != owner {
-            crate::try_status!(unsafe { crate::ks::sift_ks_change_owner(store, owner, err) });
-        }
-    }
-    SiftStatus::Ok
 }
 pub unsafe fn sift_ks_follow_names_try(heapoid: u32, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        let mut oc_res = ptr::null_mut();
-        let st =
-            access::sift_cm_try_open(heapoid as u64, ACCESS_SHARE_LOCK as i64, &mut oc_res, err);
-        if st != SiftStatus::Ok || oc_res.is_null() {
-            return st;
-        }
-        let heap = oc_res;
-        let mut hq = crate::ks::KsRelation::default();
-        crate::try_status!(crate::ks::sift_ks_relation(heapoid, &mut hq, err));
-        let nsp = hq.namespace_oid;
-        let mut run_st = SiftStatus::Ok;
-        match ks_heap_stores(heapoid, err) {
-            Ok(stores) => {
-                for store in stores {
-                    let mut sq = crate::ks::KsRelation::default();
-                    crate::try_status!(crate::ks::sift_ks_relation(store, &mut sq, err));
-                    let was = sq.namespace_oid;
-                    let mut col = ptr::null_mut();
-                    run_st = sift_cpg_get_attname(store, 1, &mut col, err);
-                    if run_st != SiftStatus::Ok {
-                        break;
-                    }
-                    let mut cur_name = ptr::null_mut();
-                    run_st = crate::am::relation_access::sift_r3_lock_rel_name_try(
-                        store,
-                        &mut cur_name,
-                        err,
-                    );
-                    if run_st != SiftStatus::Ok {
-                        break;
-                    }
+        crate::guard::run_ffi(err, || {
+            let heap = host_out(ptr::null_mut(), |o, eb| {
+                access::sift_cm_try_open(heapoid as u64, ACCESS_SHARE_LOCK as i64, o, eb)
+            })?;
+            if heap.is_null() {
+                return Ok(());
+            }
+            let res = (|| -> Result<(), SiftError> {
+                let nsp = ks_relation_info(heapoid)?.namespace_oid;
+                for store in ks_heap_stores(heapoid)? {
+                    let was = ks_relation_info(store)?.namespace_oid;
+                    let col = host_out(ptr::null_mut(), |o, eb| {
+                        sift_cpg_get_attname(store, 1, o, eb)
+                    })?;
+                    let cur_name = crate::am::relation_access::sift_r3_lock_rel_name_try(store)?;
                     let mut target: *mut c_char = ptr::null_mut();
                     let mut pass = 0;
                     loop {
-                        let mut cand = ptr::null_mut();
-                        let mut existing = 0;
-                        run_st = crate::ks::sift_ks_candidate(
+                        let (mut cand, mut existing) = (ptr::null_mut(), 0);
+                        host_result!(crate::ks::sift_ks_candidate(
                             heap.cast(),
                             col,
                             pass,
                             nsp,
                             &mut cand,
                             &mut existing,
-                            err,
-                        );
-                        if run_st != SiftStatus::Ok {
-                            break;
-                        }
+                        ))?;
                         if crate::host::f1::sift_rs_ks_name_matches(was, nsp, cand, cur_name) {
                             break;
                         }
@@ -333,9 +283,6 @@ pub unsafe fn sift_ks_follow_names_try(heapoid: u32, err: &mut SiftErrBuf) -> Si
                             break;
                         }
                         pass += 1;
-                    }
-                    if run_st != SiftStatus::Ok {
-                        break;
                     }
                     if target.is_null() {
                         continue;
@@ -347,21 +294,15 @@ pub unsafe fn sift_ks_follow_names_try(heapoid: u32, err: &mut SiftErrBuf) -> Si
                     } else {
                         ptr::null_mut()
                     };
-                    run_st = crate::ks::sift_ks_rename(store, was, nsp, rename, err);
-                    if run_st != SiftStatus::Ok {
-                        break;
-                    }
+                    host_result!(crate::ks::sift_ks_rename(store, was, nsp, rename))?;
                     let comm = ks_comment_cstr(col, sift_cpg_rel_name(heap.cast()));
-                    run_st = crate::ks::sift_ks_comment(store, comm.as_ptr(), err);
-                    if run_st != SiftStatus::Ok {
-                        break;
-                    }
+                    crate::ks::sift_ks_comment(store, comm.as_ptr())?;
                 }
-            }
-            Err(s) => run_st = s,
-        }
-        sift_cpg_table_close(heap.cast(), ACCESS_SHARE_LOCK);
-        run_st
+                Ok(())
+            })();
+            sift_cpg_table_close(heap.cast(), ACCESS_SHARE_LOCK);
+            res
+        })
     }
 }
 pub unsafe fn sift_ks_find_try(
@@ -371,21 +312,10 @@ pub unsafe fn sift_ks_find_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        *out_oid = 0;
-        let mut col = ptr::null_mut();
-        crate::try_status!(sift_cpg_get_attname(heapoid, attno, &mut col, err));
-        let stores = sift_pg_base::try_status!(value, ks_heap_stores(heapoid, err));
-        for store in stores {
-            match ks_store_of_col(store, col, err) {
-                Ok(true) => {
-                    *out_oid = store;
-                    break;
-                }
-                Ok(false) => {}
-                Err(s) => return s,
-            }
-        }
-        SiftStatus::Ok
+        crate::guard::run_ffi(err, || {
+            *out_oid = ks_find_inner(heapoid, attno)?;
+            Ok(())
+        })
     }
 }
 pub unsafe fn sift_ks_collect_all_drop_heaps_try(
@@ -393,56 +323,47 @@ pub unsafe fn sift_ks_collect_all_drop_heaps_try(
     n_out: *mut usize,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut stores = ptr::null_mut();
-    let mut nstores = 0;
-    crate::try_status!(unsafe {
-        crate::ks::sift_ks_drop_candidates(&mut stores, &mut nstores, err)
-    });
-    let mut heaps = std::vec::Vec::<u32>::new();
-    for i in 0..nstores as usize {
-        let sid = unsafe { *stores.add(i) };
-        let (hs, nh) = match unsafe { ks_dep_scan(sid, false, b'a', false, false, err) } {
-            Ok(v) => v,
-            Err(st) => {
-                if !stores.is_null() {
-                    unsafe { sift_cpg_pfree(stores.cast()) };
-                }
-                return st;
-            }
-        };
-        if nh > 0 && unsafe { *hs } != 0 {
-            heaps.push(unsafe { *hs });
-        }
-        if !hs.is_null() {
-            unsafe { sift_cpg_pfree(hs.cast()) };
-        }
-    }
-    if !stores.is_null() {
-        unsafe { sift_cpg_pfree(stores.cast()) };
-    }
-    if heaps.is_empty() {
-        unsafe {
-            *heaps_out = ptr::null_mut();
-            *n_out = 0;
-        }
-        return SiftStatus::Ok;
-    }
-    let mut arr = ptr::null_mut();
-    crate::try_status!(unsafe {
-        sift_cpg_palloc(
-            sift_cpg_mcxt_current().cast(),
-            heaps.len() * core::mem::size_of::<u32>(),
-            false,
-            &mut arr,
-            err,
-        )
-    });
     unsafe {
-        sift_pg_base::guard::write_slice(arr.cast::<u32>(), heaps.as_ref());
-        *heaps_out = arr.cast();
-        *n_out = heaps.len();
+        crate::guard::run_ffi(err, || {
+            let (mut stores, mut nstores) = (ptr::null_mut(), 0);
+            host_result!(crate::ks::sift_ks_drop_candidates(
+                &mut stores,
+                &mut nstores
+            ))?;
+            let store_vec =
+                sift_pg_base::guard::opt_slice(stores, nstores.max(0) as usize).to_vec();
+            if !stores.is_null() {
+                sift_cpg_pfree(stores.cast());
+            }
+            let mut heaps = std::vec::Vec::<u32>::new();
+            for sid in store_vec {
+                let hs = ks_dep_scan(sid, false, b'a', false, false)?;
+                if let Some(&h) = hs.first()
+                    && h != 0
+                {
+                    heaps.push(h);
+                }
+            }
+            if heaps.is_empty() {
+                *heaps_out = ptr::null_mut();
+                *n_out = 0;
+                return Ok(());
+            }
+            let arr = host_out(ptr::null_mut(), |o, eb| {
+                sift_cpg_palloc(
+                    sift_cpg_mcxt_current().cast(),
+                    heaps.len() * core::mem::size_of::<u32>(),
+                    false,
+                    o,
+                    eb,
+                )
+            })?;
+            sift_pg_base::guard::write_slice(arr.cast::<u32>(), heaps.as_ref());
+            *heaps_out = arr.cast();
+            *n_out = heaps.len();
+            Ok(())
+        })
     }
-    SiftStatus::Ok
 }
 pub unsafe extern "C" fn sift_keystore_is_store(relid: u32) -> bool {
     let mut c = crate::ks::KsRelation::default();
@@ -532,22 +453,26 @@ pub unsafe extern "C" fn sift_keystore_need(
     attno: i16,
 ) -> *mut sift_abi::PgList {
     unsafe {
-        pg_rs_call_out(heap, ptr::null_mut(), |out, eb| {
-            let mut p = ptr::null_mut();
-            crate::try_status!(sift_cpg_palloc(
-                sift_cpg_mcxt_current().cast(),
-                core::mem::size_of::<CKeystoreNeed>(),
-                false,
-                &mut p,
-                eb,
-            ));
+        sift_pg_base::pg::frame::pg_result_out(heap, ptr::null_mut(), |out| {
+            let p = host_out(ptr::null_mut(), |o, eb| {
+                sift_cpg_palloc(
+                    sift_cpg_mcxt_current().cast(),
+                    core::mem::size_of::<CKeystoreNeed>(),
+                    false,
+                    o,
+                    eb,
+                )
+            })?;
             *p.cast::<CKeystoreNeed>() = CKeystoreNeed {
                 heap,
                 relid: sift_cpg_rel_oid(heap),
                 attno,
                 _pad: 0,
             };
-            crate::ks::sift_ks_append_need(needs, p.cast(), out, eb)
+            *out = host_out(ptr::null_mut(), |o, eb| {
+                crate::ks::sift_ks_append_need(needs, p.cast(), o, eb)
+            })?;
+            Ok(())
         })
     }
 }
@@ -556,16 +481,15 @@ pub unsafe extern "C" fn sift_keystore_ensure_all(
     index: *mut HostRel,
 ) {
     unsafe {
-        pg_rs_call(index, |eb| {
-            let mut arr = ptr::null_mut();
-            let mut len = 0;
-            crate::try_status!(crate::ks::sift_ks_needs(needs, &mut arr, &mut len, eb));
+        sift_pg_base::pg::frame::pg_result(index, || {
+            let (mut arr, mut len) = (ptr::null_mut(), 0);
+            host_result!(crate::ks::sift_ks_needs(needs, &mut arr, &mut len))?;
             if len == 0 {
-                return SiftStatus::Ok;
+                return Ok(());
             }
-            let st = sift_rs_ks_ensure_all(arr, len as usize, index, eb);
+            let res = host_result!(sift_rs_ks_ensure_all(arr, len as usize, index));
             sift_cpg_pfree(arr.cast());
-            st
+            res
         });
     }
 }

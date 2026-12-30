@@ -639,7 +639,10 @@ pub unsafe fn sift_rowlock_sweep(
     unsafe {
         let v = read_stripe_view(t, si);
         let mut i = 0usize;
-        while i < usize::from(*v.table_n) {
+        loop {
+            if i >= usize::from(*v.table_n) {
+                break;
+            }
             let e = v.entries.add(i);
             if drop_fn(e, arg) {
                 dropped = true;

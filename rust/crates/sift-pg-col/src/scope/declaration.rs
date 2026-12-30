@@ -50,23 +50,21 @@ pub(super) unsafe fn raise(
         )
     }
 }
-pub(super) fn notice(
+pub(super) fn notice_err(
     msg: &str,
     detail: Option<&str>,
     hint: Option<&str>,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let m = sift_pg_base::cstr::cstring_lossy(msg);
     let d = detail.map(|s| sift_pg_base::cstr::cstring_lossy(s));
     let h = hint.map(|s| sift_pg_base::cstr::cstring_lossy(s));
     unsafe {
-        sift_cpg_ereport_msg(
+        host_result!(sift_cpg_ereport_msg(
             NOTICE_ELEVEL,
             m.as_ptr(),
             d.as_ref().map_or(ptr::null(), |x| x.as_ptr()),
             h.as_ref().map_or(ptr::null(), |x| x.as_ptr()),
-            eb,
-        )
+        ))
     }
 }
 #[repr(C)]
@@ -185,16 +183,8 @@ pub(super) unsafe fn open_table_and_cols(
     unsafe {
         let sv = read_spec(spec, hop);
         let hoid = sift_cpg_rel_oid(heap);
-        let mut eb = SiftErrBuf::default();
-        let roid = crate::common::resolve_scope_rel(
-            hoid,
-            sv.schema,
-            sv.name,
-            ACCESS_SHARE_LOCK,
-            false,
-            &mut eb,
-        )
-        .map_err(|s| SiftError::from_err_buf(s, &eb))?;
+        let roid =
+            crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, ACCESS_SHARE_LOCK, false)?;
         let (kn, rn) = (cstr_lossy(sv.key_name), cstr_lossy(sv.name));
         if roid == hoid {
             raise_err(
@@ -261,13 +251,9 @@ pub(super) unsafe fn check_select(
         let col = host_out(ptr::null_mut(), |o, eb| {
             sift_cpg_get_attname(oid, att, o, eb)
         })?;
-        let qcol = host_out(ptr::null(), |o, eb| sift_r3_proj_quote_ident(col, o, eb))?;
-        let qrole = host_out(ptr::null(), |o, eb| {
-            sift_r3_proj_quote_ident(uc.label, o, eb)
-        })?;
-        let qtbl = host_out(ptr::null_mut(), |o, eb| {
-            crate::am::relation_access::sift_r3_proj_source_qualname(oid, o, eb)
-        })?;
+        let qcol = sift_r3_proj_quote_ident(col)?;
+        let qrole = sift_r3_proj_quote_ident(uc.label)?;
+        let qtbl = crate::am::relation_access::sift_r3_proj_source_qualname(oid)?;
         let (kn, rname, cs, qcs) = (
             cstr_lossy(sv.key_name),
             cstr_lossy(sift_cpg_rel_name(rel)),
@@ -488,12 +474,11 @@ pub(super) unsafe fn col_is_text(
     index: *mut HostRel,
     spec: *const sift_abi::handles::SiftAggSpec,
     key: bool,
-    eb: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     let sv = unsafe { read_spec(spec, 0) };
     let hoid = unsafe { cm_rel_info(index) }.heap_oid;
     let roid =
-        unsafe { crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, NO_LOCK, true, eb) }?;
+        unsafe { crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, NO_LOCK, true) }?;
     if roid == 0 {
         return Ok(false);
     }

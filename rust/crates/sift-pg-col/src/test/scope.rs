@@ -243,15 +243,14 @@ fn run_tomb_ops(
                 }
                 unsafe { sift_rs_test_sort_tombs_by_seq(all.as_mut_ptr(), n as u32) };
                 let mut st: *mut c_void = ptr::null_mut();
-                let mut i = 0usize;
                 let lr = (|| -> Result<(), SiftError> {
-                    while i < n {
-                        let t = all[i];
+                    let mut rest = all.as_slice();
+                    while let Some(&t) = rest.first() {
                         if u16::from(t.kind) == 6 {
                             let slots = unsafe {
                                 crate::host::f1::sift_dv_slots_of(
-                                    (&raw const all[i]).cast(),
-                                    (n - i) as u32,
+                                    rest.as_ptr().cast(),
+                                    rest.len() as u32,
                                 )
                             } as usize;
                             if st.is_null() {
@@ -267,7 +266,7 @@ fn run_tomb_ops(
                                 let mut kc_p3 = Default::default();
                                 host_result!(testing::sift_cm_test_record_keys(
                                     st,
-                                    (&raw const all[i]).cast_mut().cast(),
+                                    rest.as_ptr().cast_mut().cast(),
                                     slots as u64,
                                     &mut kc_u1,
                                     &mut kc_p3
@@ -286,7 +285,7 @@ fn run_tomb_ops(
                                     0x8000,
                                 )?;
                             }
-                            i += slots;
+                            rest = &rest[slots..];
                         } else {
                             put_tomb_row(
                                 rsi,
@@ -296,7 +295,7 @@ fn run_tomb_ops(
                                 i32::from(t.kind),
                                 i32::from(t.flags),
                             )?;
-                            i += 1;
+                            rest = &rest[1..];
                         }
                     }
                     Ok(())

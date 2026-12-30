@@ -242,11 +242,9 @@ fn tsig_lg(d: &SiftCDictC, nblk: usize) -> u32 {
             }
         }
         distinct /= ns as u64;
-        let mut lg = DICT_TSIG_LO_LG;
-        while lg < DICT_TSIG_HI_LG && (1u64 << lg) < distinct {
-            lg += 1;
-        }
-        lg
+        (DICT_TSIG_LO_LG..DICT_TSIG_HI_LG)
+            .find(|&lg| (1u64 << lg) >= distinct)
+            .unwrap_or(DICT_TSIG_HI_LG)
     }
 }
 fn append_counts(d: &SiftCDictC, out: &mut Vec<u8>) {
@@ -566,11 +564,11 @@ pub unsafe fn sift_cdict_blocks_extra(
                     rawlen
                 };
         }
-        let mut pn = 0usize;
         let offs = opt_slice(dr.off, n + 1);
-        while pn < n && (offs[pn] as usize) < COMPACT_SAMPLE {
-            pn += 1;
-        }
+        let pn = offs[..n]
+            .iter()
+            .position(|&o| (o as usize) >= COMPACT_SAMPLE)
+            .unwrap_or(n);
         let plain = 4 * (pn + 1) + (offs[pn] as usize);
         let mut compact = plain;
         if zip && plain >= SIFT_CC_MIN_WRAP {

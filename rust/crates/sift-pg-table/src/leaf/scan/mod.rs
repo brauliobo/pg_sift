@@ -207,7 +207,11 @@ fn part_tid_excludes(d: &CSiftPartDesc, mintid: u64, maxtid: u64) -> bool {
     d.tid_max != 0 && (d.tid_max < mintid || d.tid_min > maxtid)
 }
 unsafe fn scan_rs_mut<'a>(sc: *mut sift_abi::HostScan) -> &'a mut ScanStateRs {
-    let mut io = sift_pg_base::req!(CSiftF2PgIo; p1: sc.cast(), a: 0);
+    let mut io = CSiftF2PgIo {
+        p1: sc.cast(),
+        a: 0,
+        ..Default::default()
+    };
     let _ = d_op(14, &mut io);
     unsafe { &mut *io.p2.cast::<ScanStateRs>() }
 }
@@ -247,7 +251,10 @@ pub unsafe fn sc_par_estimate_try(rel: *mut HostRel) -> Result<usize, SiftError>
         let store = store_open_impl(rel)?;
         let rid = crate::leaf::rel_id(rel);
         let cur_sub = unsafe { sift_r3_host_current_subxid() };
-        let mut base_io = sift_pg_base::req!(CSiftF2PgIo; a: 3);
+        let mut base_io = CSiftF2PgIo {
+            a: 3,
+            ..Default::default()
+        };
         d_op(15, &mut base_io)?;
         let mut bytes = base_io.u0 as usize;
         let mut view = ptr::null();
@@ -306,7 +313,12 @@ pub unsafe fn sc_par_init_try(
     };
     d_op(
         15,
-        &mut sift_pg_base::req!(CSiftF2PgIo; p0: rel.cast(), p1: pscan.cast(), a: 0),
+        &mut CSiftF2PgIo {
+            p0: rel.cast(),
+            p1: pscan.cast(),
+            a: 0,
+            ..Default::default()
+        },
     )?;
     if !im.view.is_null() {
         unsafe { sift_rs_scan_freeze_parts(pscan.cast(), im.view.cast(), im.bytes) };
@@ -314,7 +326,11 @@ pub unsafe fn sc_par_init_try(
         let cur = unsafe { crate::host::sift_r3_mcxt_current() };
         let _ = d_op(
             22,
-            &mut sift_pg_base::req!(CSiftF2PgIo; p0: rel.cast(), p1: cur.cast()),
+            &mut CSiftF2PgIo {
+                p0: rel.cast(),
+                p1: cur.cast(),
+                ..Default::default()
+            },
         )?;
         let mut root = crate::f2::scan_prune::CScanRoot::default();
         unsafe { crate::leaf::scan_prune::sp_read_root_try(rel, &mut root) }?;
@@ -335,7 +351,12 @@ pub unsafe fn sc_set_snapshot_try(
     s.snap = sn;
     d_op(
         14,
-        &mut sift_pg_base::req!(CSiftF2PgIo; p1: sc.cast(), p2: sn.cast(), a: 1),
+        &mut CSiftF2PgIo {
+            p1: sc.cast(),
+            p2: sn.cast(),
+            a: 1,
+            ..Default::default()
+        },
     )?;
     unsafe {
         sift_rs_tbl_f2_vis_begin(ptr::from_mut(&mut s.vis).cast(), s.rel, sn);
@@ -387,9 +408,7 @@ pub unsafe fn sc_validate_window_try(
             .as_mut()
             .ok_or_else(|| sift_host::SiftError::invariant("validate_parts not initialized"))?;
         let mut keep = vp.end;
-        let mut i = vp.end;
-        while i > vp.begin {
-            i -= 1;
+        for i in (vp.begin..vp.end).rev() {
             let p = vp.parts[i];
             if !part_tid_excludes(&*p.desc, s.mintid, s.maxtid) {
                 keep -= 1;
@@ -398,8 +417,8 @@ pub unsafe fn sc_validate_window_try(
         }
         vp.begin = keep;
         vp.next = keep;
-        while vp.end < vp.parts.len() {
-            let d = &*vp.parts[vp.end].desc;
+        for p in &vp.parts[vp.end..] {
+            let d = &*p.desc;
             let k = if d.tid_max != 0 { d.tid_min } else { 0 };
             if k > s.maxtid {
                 break;

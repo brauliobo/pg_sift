@@ -1,7 +1,6 @@
-use crate::host_helpers::{cstr_bytes, host_limit, host_strdup_bytes, write_err};
+use crate::host_helpers::{cstr_bytes, host_limit, host_strdup_bytes};
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_am::options::parse_compression_policy;
 use sift_table_am::cost::clamp_row_est;
 use sift_table_f1::options::{
@@ -92,21 +91,16 @@ pub unsafe fn sift_rs_tbl_f1_opt_int_text(v: c_int, unit_kind: c_int) -> *mut c_
     let text = format_int_text(v, unit_kind);
     unsafe { host_strdup_bytes(ptr::null_mut(), text.as_bytes()) }
 }
-pub unsafe fn sift_rs_tbl_f1_opt_check_int(
+pub fn sift_rs_tbl_f1_opt_check_int(
     id: c_int,
     v: c_int,
     min_default: c_int,
     max_val: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), String> {
     let min_eff = if id == F1OptId::WriteBufferLimit as i32 {
         host_limit(c"tbl_wbuf_min_kb", i64::from(SIFT_TBL_WBUF_MIN_KB)) as i32
     } else {
         min_default
     };
-    if let Err(detail) = check_int(id, v, min_eff, max_val) {
-        unsafe { write_err(err, SiftStatus::ErrInvalidParam, "", &detail, "") };
-        return SiftStatus::ErrInvalidParam;
-    }
-    SiftStatus::Ok
+    check_int(id, v, min_eff, max_val)
 }

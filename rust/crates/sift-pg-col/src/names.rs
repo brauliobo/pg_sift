@@ -44,26 +44,13 @@ use sift_pg_core::sys::root::col::suggest::{
 use std::format;
 use std::vec::Vec;
 pub unsafe fn sift_flip7_quote_identifier(ident: *const c_char) -> *const c_char {
-    let mut out = ident;
-    let mut eb = SiftErrBuf::default();
-    let _ = unsafe { sift_r3_proj_quote_ident(ident, &mut out, &mut eb) };
-    out
+    unsafe { sift_r3_proj_quote_ident(ident) }.unwrap_or(ident)
 }
 unsafe fn names_quote_quiet(ident: *const c_char) -> *const c_char {
     unsafe { sift_flip7_quote_identifier(ident) }
 }
 unsafe fn names_resolve_quiet(host: u32, schema: *const c_char, name: *const c_char) -> u32 {
-    unsafe {
-        crate::common::resolve_scope_rel(
-            host,
-            schema,
-            name,
-            NO_LOCK,
-            true,
-            &mut SiftErrBuf::default(),
-        )
-    }
-    .unwrap_or(0)
+    unsafe { crate::common::resolve_scope_rel(host, schema, name, NO_LOCK, true) }.unwrap_or(0)
 }
 unsafe fn names_opt_quiet(
     opt: *const c_char,
@@ -81,15 +68,10 @@ unsafe fn names_expr_quiet(
     unsafe { rewrite_expr_try(text, from, to) }.map_or(text, |p| p.cast_const())
 }
 fn host_ns_name(host: u32) -> *const c_char {
-    let mut c_res = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    if unsafe { access::sift_cm_names_namespace(host as u64, &mut c_res, &mut eb) }
-        == SiftStatus::Ok
-    {
-        c_res.cast()
-    } else {
-        c"".as_ptr()
-    }
+    sift_pg_base::guard::host_out(ptr::null_mut(), |o, eb| unsafe {
+        access::sift_cm_names_namespace(host as u64, o, eb)
+    })
+    .map_or(c"".as_ptr(), |p| p.cast())
 }
 pub unsafe fn sift_flip7_names_connect_text(
     text: *const c_char,
@@ -650,13 +632,9 @@ pub(crate) unsafe fn sift_cm_names_rekey_attribute(
         if rekeyed {
             return Ok(());
         }
-        let qname = sift_pg_base::guard::host_out(ptr::null_mut(), |o, eb| {
-            sift_r3_proj_source_qualname(
-                crate::am::relation_access::sift_cpg_rel_oid(index2.cast()),
-                o,
-                eb,
-            )
-        })?;
+        let qname = sift_r3_proj_source_qualname(crate::am::relation_access::sift_cpg_rel_oid(
+            index2.cast(),
+        ))?;
         let (iname, from, to, qn) = (
             cstr_lossy(sift_cpg_rel_name(index2.cast())),
             cstr_lossy(ch.cast()),

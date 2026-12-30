@@ -20,7 +20,6 @@ use sift_pg_base::abi::consts_shared::{
     SIFT_CDPG_DIRTY_SCOPE, SIFT_CDPG_DIRTY_TIME0, SIFT_CDPG_DIRTY_TIME1,
 };
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::host_result;
 #[inline]
 const fn anchor_flags_of(page_flags: u16) -> u16 {
     (if (page_flags & SIFT_CDPG_DIRTY_TIME0) != 0 {
@@ -189,13 +188,8 @@ unsafe fn read_cdd_page_checked(
     why: &mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        host_result!(sift_r3_cdd_read_page_try(
-            read_fn,
-            ctx,
-            blk,
-            page.as_mut_ptr().cast::<c_char>(),
-            why
-        ))
+        *why = sift_r3_cdd_read_page_try(read_fn, ctx, blk, page.as_mut_ptr().cast::<c_char>())?;
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_cddir_cov_chunk_take(

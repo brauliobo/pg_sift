@@ -43,11 +43,7 @@ pub fn forget_catalogs_impl(relid: u32, tier: bool) -> Result<(), SiftError> {
             CatalogForgetTarget::TtlPolicies => (c"ttl_policies", c"relid"),
             CatalogForgetTarget::TierPolicies => (c"tier_policies", c"relid"),
         };
-        crate::f2::pg::delete_policy(
-            cat.as_ptr().cast_mut().cast(),
-            key.as_ptr().cast_mut().cast(),
-            relid,
-        )?;
+        crate::f2::pg::delete_policy(cat.as_ptr(), key.as_ptr(), relid)?;
     }
     Ok(())
 }
@@ -188,7 +184,7 @@ pub unsafe fn sift_tbl_paths_trg_notify(old_relid: u32, has_new: bool, new_relid
         if id == INVALID_OID || !crate::f2::pg::relation_exists(id)? {
             return Ok(());
         }
-        let tbl_am = crate::f2::pg::table_am_oid(c"sift_table".as_ptr().cast_mut().cast())?;
+        let tbl_am = crate::f2::pg::table_am_oid(c"sift_table".as_ptr())?;
         let rel_am = crate::f2::pg::rel_am(id)?;
         if tbl_am != INVALID_OID && rel_am == tbl_am {
             let rel = crate::f2::pg::open_relation(id, ACCESS_EXCL_LOCK as i32)?;

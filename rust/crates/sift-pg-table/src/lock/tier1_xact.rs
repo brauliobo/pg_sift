@@ -139,8 +139,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut
                     let cap = SETTLE_WINDOW.min(n);
                     let mut recs = vec![crate::common::CSiftTouched::default(); cap];
                     let mut settled = vec![false; cap];
-                    let mut base = 0usize;
-                    while base < n {
+                    for base in (0..n).step_by(cap) {
                         let w = cap.min(n - base);
                         for (j, slot) in recs.iter_mut().enumerate().take(w) {
                             *slot = sift_touched_at((base + j) as u32);
@@ -153,7 +152,6 @@ pub unsafe extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut
                             Some(&mut settled[..w]),
                             ptr::null(),
                         );
-                        base += w;
                     }
                 }
                 if sift_rowlock_spill_has_runs() {

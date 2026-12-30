@@ -187,7 +187,7 @@ pub unsafe fn sift_rs_scope_journal_make(
 ) -> Result<u32, SiftError> {
     unsafe {
         super::host_b2::journal_make_lock_check(
-            spec.cast_mut().cast(),
+            spec.cast(),
             rel.cast(),
             i64::from(member),
             i64::from(key),
@@ -209,7 +209,7 @@ pub unsafe fn sift_rs_scope_journal_make(
     }
     unsafe {
         super::host_b2::journal_make_build_and_finish(
-            spec.cast_mut().cast(),
+            spec.cast(),
             rel.cast(),
             i64::from(member),
             i64::from(key),
@@ -250,10 +250,7 @@ pub unsafe fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
         sift_cpg_pfree(raw.cast());
         let mut heaps = vec![0u32; nu];
         for (i, &oid) in raw_vec.iter().enumerate() {
-            let ic_heap: u32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| {
-                super::ffi::sift_sc_index_heap(oid, false, output, eb)
-            })?;
-            heaps[i] = ic_heap;
+            heaps[i] = super::ffi::sift_sc_index_heap(oid, false)?;
         }
         let mut sorted = vec![0u32; nu];
         let mut gheaps = vec![0u32; nu];

@@ -511,8 +511,8 @@ pub unsafe fn vac_dead_tids_try(
     unsafe {
         let vc = &mut *vcp.cast::<VacCtx>();
         let mut mx = vc_max_t(vc.nindexes);
-        let mut i = 0u32;
-        while i < nt {
+        let mut rest = sift_pg_base::guard::opt_slice(tids, nt as usize);
+        while !rest.is_empty() {
             if mx == 0 {
                 let _ = sift_maint_step_can_write_est(
                     sift_f2_step_budget(),
@@ -521,8 +521,10 @@ pub unsafe fn vac_dead_tids_try(
                 );
                 break;
             }
-            i += sift_rs_f2_vac_batch_push(vc.rs_batch, tids.add(i as usize), nt - i, mx);
-            if i < nt {
+            let pushed =
+                sift_rs_f2_vac_batch_push(vc.rs_batch, rest.as_ptr(), rest.len() as u32, mx);
+            rest = &rest[pushed as usize..];
+            if !rest.is_empty() {
                 if !vc_flush(vc, ptr::null())? {
                     break;
                 }

@@ -189,7 +189,13 @@ pub fn cd_corrupt_raise(rel: *mut HostRel, msg: &str) -> ! {
     let st = unsafe {
         crate::leaf::sift_f2_pg_cd_op_try(
             2,
-            &mut sift_pg_base::req!(CSiftF2PgIo; a: 6, b: 0, p0: rel.cast(), cp0: c.as_ptr().cast()),
+            &mut CSiftF2PgIo {
+                a: 6,
+                b: 0,
+                p0: rel.cast(),
+                cp0: c.as_ptr().cast(),
+                ..Default::default()
+            },
             &mut eb,
         )
     };
@@ -236,27 +242,28 @@ pub unsafe fn cdc_fate_free(plan: *mut CSiftColDeltaCompactPlan) {
 pub unsafe fn cdc_page_recs_begin_try(
     src: &CSiftColDeltaPageSource,
     idx: c_int,
-    recs_out: &mut *mut u8,
-    offs_out: &mut *mut u32,
-    n_out: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let s = &*src;
-    let mut io = sift_pg_base::req!(CSiftF2PgIo; a: 5, p1: (s.page as *mut u8).cast(), p2: s.ctx, i0: i64::from(idx));
-    crate::try_status!(unsafe { crate::leaf::sift_f2_pg_cd_op_try(3, &mut io, err) });
+) -> Result<(*mut u8, *mut u32, u32), SiftError> {
+    let mut io = CSiftF2PgIo {
+        a: 5,
+        p1: (src.page as *mut u8).cast(),
+        p2: src.ctx,
+        i0: i64::from(idx),
+        ..Default::default()
+    };
+    crate::leaf::cd_op(3, &mut io)?;
+    let (mut recs, mut offs, mut n) = (ptr::null_mut(), ptr::null_mut(), 0u32);
     unsafe {
-        crate::guard::run_ffi(err, || {
-            sift_rs_cdc_page_recs_extract(
-                io.cp1.cast(),
-                idx,
-                s.skip,
-                io.b,
-                recs_out,
-                offs_out,
-                n_out,
-            )
-        })
+        sift_rs_cdc_page_recs_extract(
+            io.cp1.cast(),
+            idx,
+            src.skip,
+            io.b,
+            &mut recs,
+            &mut offs,
+            &mut n,
+        )?;
     }
+    Ok((recs, offs, n))
 }
 pub unsafe fn cdc_decode_col_attnums(rec: *const u8, rec_bytes: u16, ncols: u8, out: *mut i16) {
     if !unsafe { sift_rs_cdc_decode_col_attnums(rec, rec_bytes, ncols, out) } {
@@ -312,15 +319,17 @@ pub unsafe fn cdc_emit_try(
     emit: unsafe extern "C" fn(*mut c_void, *mut CSiftColDeltaBatch),
     ctx: *mut c_void,
     pg: *mut CSiftColDeltaBatch,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::leaf::sift_f2_pg_cd_op_try(
-            3,
-            &mut sift_pg_base::req!(CSiftF2PgIo; a: 6, p1: (emit as *mut u8).cast(), p2: ctx, p3: pg.cast()),
-            err,
-        )
-    }
+) -> Result<(), SiftError> {
+    crate::leaf::cd_op(
+        3,
+        &mut CSiftF2PgIo {
+            a: 6,
+            p1: (emit as *mut u8).cast(),
+            p2: ctx,
+            p3: pg.cast(),
+            ..Default::default()
+        },
+    )
 }
 /* ---- fold_apply ---- */
 pub unsafe fn sift_col_delta_fold_apply(
@@ -383,14 +392,16 @@ pub unsafe fn sift_col_delta_fold_apply(
     }
 }
 /* ---- XLog helpers (non-WAL part) ---- */
-pub unsafe fn cdxl_damage_try(msg: *const c_char, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        crate::leaf::sift_f2_pg_cd_op_try(
-            2,
-            &mut sift_pg_base::req!(CSiftF2PgIo; a: 6, b: 1, cp0: msg.cast()),
-            err,
-        )
-    }
+pub unsafe fn cdxl_damage_try(msg: *const c_char) -> Result<(), SiftError> {
+    crate::leaf::cd_op(
+        2,
+        &mut CSiftF2PgIo {
+            a: 6,
+            b: 1,
+            cp0: msg.cast(),
+            ..Default::default()
+        },
+    )
 }
 pub unsafe fn cdxl_part_gen_at(parts: *const CSiftPartDesc, idx: c_int) -> u64 {
     unsafe { (*parts.add(idx as usize)).part_gen }

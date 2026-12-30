@@ -131,7 +131,6 @@ pub unsafe fn sift_r3_lock_collect_named_parents_try(
             return Ok((ptr::null_mut(), 0));
         }
         let cap = ((*specs).n).max(1) as usize;
-        let mut eb = SiftErrBuf::default();
         let res = (|| -> Result<(*mut CParentKey, c_int), SiftError> {
             let dst = crate::pg_prim::palloc_cur_res::<CParentKey>(cap, false)?;
             let mut n = 0usize;
@@ -143,9 +142,7 @@ pub unsafe fn sift_r3_lock_collect_named_parents_try(
                     (*s).parent_table,
                     NO_LOCK,
                     true,
-                    &mut eb,
-                )
-                .map_err(|st| SiftError::from_err_buf(st, &eb))?;
+                )?;
                 if p == 0 || p == child {
                     continue;
                 }
@@ -185,9 +182,7 @@ pub unsafe fn sift_r3_lock_prelock_parent_try(
         if sift_r3_lock_held_by_me(table, SHARE_LOCK) || parent_held_strong(table)? {
             return Ok(());
         }
-        let mut eb = SiftErrBuf::default();
-        let parent = crate::common::try_open_rel_op(table, ACCESS_SHARE_LOCK, &mut eb)
-            .map_err(|st| SiftError::from_err_buf(st, &eb))?;
+        let parent = crate::common::try_open_rel_op(table, ACCESS_SHARE_LOCK)?;
         if parent.is_null() {
             return Ok(());
         }
@@ -259,14 +254,16 @@ pub unsafe fn sift_r3_lock_evtrig_parsetree(
         trigger_info.statement
     }
 }
-pub unsafe fn cm_peek_format(
-    idx: *mut HostRel,
-    err: &mut SiftErrBuf,
-) -> Result<(u64, u16, u64), SiftStatus> {
+pub unsafe fn cm_peek_format(idx: *mut HostRel) -> Result<(u64, u16, u64), SiftError> {
     let (mut c_u0, mut c_u1, mut c_u2) = (0u64, 0u64, 0u64);
-    let st =
-        unsafe { access::sift_cm_peek_format(idx.cast(), &mut c_u0, &mut c_u1, &mut c_u2, err) };
-    st.into_result()?;
+    unsafe {
+        host_result!(access::sift_cm_peek_format(
+            idx.cast(),
+            &mut c_u0,
+            &mut c_u1,
+            &mut c_u2
+        ))?
+    };
     Ok((c_u0, c_u1 as u16, c_u2))
 }
 sift_pg_base::pg_status! {
@@ -289,27 +286,13 @@ sift_pg_base::pg_status! {
 }
 
 #[inline]
-pub unsafe fn sift_r3_lock_unlock_oid_try(
-    oid: u32,
-    mode: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn sift_r3_lock_unlock_oid_try(oid: u32, mode: c_int) -> Result<(), SiftError> {
     unsafe {
-        crate::pg_prim::pg_try_eb(err, || {
-            sift_pg_base::pg::externs::UnlockRelationOid(oid, mode)
-        })
+        sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::UnlockRelationOid(oid, mode))
     }
 }
 
 #[inline]
-pub unsafe fn sift_r3_lock_rel_name_try(
-    oid: u32,
-    out: *mut *mut c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::pg_prim::pg_try_eb(err, || {
-            *out = sift_pg_base::pg::externs::get_rel_name(oid);
-        })
-    }
+pub unsafe fn sift_r3_lock_rel_name_try(oid: u32) -> Result<*mut c_char, SiftError> {
+    unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::get_rel_name(oid)) }
 }

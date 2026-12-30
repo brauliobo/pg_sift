@@ -335,10 +335,13 @@ pub fn shred_limit_u32(which: c_int, def: u32) -> u32 {
 }
 
 fn grown_cap(cur: u32, need: u32) -> u32 {
-    let mut cap = 16u64.max(u64::from(cur) * 2);
-    while cap < u64::from(need) {
-        cap *= 2;
-    }
+    let base = 16u64.max(u64::from(cur) * 2);
+    let need = u64::from(need);
+    let cap = if need <= base {
+        base
+    } else {
+        base.saturating_mul(need.div_ceil(base).next_power_of_two())
+    };
     cap.min(u64::from(u32::MAX)) as u32
 }
 
@@ -525,10 +528,13 @@ pub unsafe fn pay_ht_reset(doc: &mut CSiftShredDoc) {
 }
 
 fn pay_ht_grow(sh: &mut CSiftShred) -> Result<(), SiftError> {
-    let mut cap = 64u32.max(sh.doc.pay_ht_cap);
-    while cap < sh.doc.npay.saturating_mul(2) {
-        cap *= 2;
-    }
+    let base = 64u32.max(sh.doc.pay_ht_cap);
+    let need = sh.doc.npay.saturating_mul(2);
+    let cap = if need <= base {
+        base
+    } else {
+        base.saturating_mul(need.div_ceil(base).next_power_of_two())
+    };
     let bytes = (cap as usize) * core::mem::size_of::<u32>();
     let new_ht = regrow(sh, sh.doc.pay_ht.cast(), bytes)?.cast::<u32>();
     // SAFETY: `new_ht` has `cap` writable `u32` slots.

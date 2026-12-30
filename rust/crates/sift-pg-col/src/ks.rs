@@ -93,15 +93,15 @@ unsafe extern "C" {
     fn CreateComments(oid: u32, classoid: u32, objsubid: i32, comment: *const c_char);
 }
 #[inline]
-pub unsafe fn sift_ks_advance_command(eb: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_ks_advance_command() -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_pg_base::pg::pg_try_eb(eb, || sift_pg_base::pg::externs::CommandCounterIncrement())
+        sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::CommandCounterIncrement())
     }
 }
 #[inline]
-pub unsafe fn sift_ks_comment(oid: u32, text: *const c_char, eb: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn sift_ks_comment(oid: u32, text: *const c_char) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_pg_base::pg::pg_try_eb(eb, || {
+        sift_pg_base::pg::pg_try_call(|| {
             CreateComments(
                 oid,
                 sift_pg_base::abi::consts::RELATION_RELATION_ID,
@@ -275,7 +275,11 @@ pub struct SiftKsWriteRunTryArgs<'a0> {
     pub meta_flag: u32,
     pub err: &'a0 mut SiftErrBuf,
 }
-pub unsafe fn sift_ks_write_run_try(
+pub unsafe fn sift_ks_write_run_try(args: SiftKsWriteRunTryArgs<'_>) -> SiftStatus {
+    let err = args.err as *mut SiftErrBuf;
+    unsafe { crate::guard::run_ffi(err, || ks_write_run_inner(args)) }
+}
+unsafe fn ks_write_run_inner(
     SiftKsWriteRunTryArgs {
         rel,
         dict,
@@ -288,128 +292,101 @@ pub unsafe fn sift_ks_write_run_try(
         nold,
         format_minor,
         meta_flag,
-        err,
+        err: _,
     }: SiftKsWriteRunTryArgs<'_>,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
+    use sift_pg_base::guard::host_out;
+    use sift_pg_base::host_result;
     unsafe {
-        let mut out = sift_pg_base::try_status!(value, crate::common::init_strinfo(err));
-        let mut wt = ptr::null_mut();
-        let st = crate::pg_prim::sift_cpg_wt_begin(rel, if bulk { 0 } else { 1 }, &mut wt, err);
-        if st != SiftStatus::Ok {
-            sift_cpg_pfree(out.data.cast());
-            return st;
-        }
-        let mut gen_id = 1u64;
-        if !bulk {
-            let st = crate::pg_prim::sift_cpg_store_new_gen(rel, &mut gen_id, err);
-            if st != SiftStatus::Ok {
-                sift_cpg_pfree(out.data.cast());
-                return st;
+        let mut out = crate::common::init_strinfo()?;
+        let res = (|| -> Result<(), sift_host::SiftError> {
+            let wt = host_out(ptr::null_mut(), |o, eb| {
+                crate::pg_prim::sift_cpg_wt_begin(rel, if bulk { 0 } else { 1 }, o, eb)
+            })?;
+            let gen_id = if bulk {
+                1u64
+            } else {
+                host_out(1u64, |o, eb| {
+                    crate::pg_prim::sift_cpg_store_new_gen(rel, o, eb)
+                })?
+            };
+            let header_blk = host_out(0u32, |o, eb| {
+                sift_ks_write_segment(
+                    wt.cast(),
+                    dict.cast(),
+                    pol.cast(),
+                    vhead_bytes,
+                    (&raw mut out).cast(),
+                    bulk,
+                    gen_id,
+                    n,
+                    meta_flag,
+                    o,
+                    eb,
+                )
+            })?;
+            host_result!(crate::pg_prim::sift_cpg_wt_finish(wt))?;
+            let (mut rel_ext, mut nrel, mut old_gens) = (ptr::null_mut(), 0i32, [0u64; 4]);
+            if nold > 0 {
+                let sz = (nold as usize) * 33 * core::mem::size_of::<CSiftExtent>();
+                rel_ext = host_out(ptr::null_mut(), |o, eb| {
+                    sift_cpg_palloc(sift_cpg_mcxt_current().cast(), sz, false, o, eb)
+                })?;
+                for i in 0..nold as usize {
+                    old_gens[i] = (*old.add(i)).generation;
+                }
+                host_result!(crate::host::f1::sift_rs_ks_collect_old_extents(
+                    rel,
+                    old,
+                    nold,
+                    rel_ext.cast(),
+                    &mut nrel,
+                ))?;
             }
-        }
-        let mut header_blk = 0;
-        let st = sift_ks_write_segment(
-            wt.cast(),
-            dict.cast(),
-            pol.cast(),
-            vhead_bytes,
-            (&raw mut out).cast(),
-            bulk,
-            gen_id,
-            n,
-            meta_flag,
-            &mut header_blk,
-            err,
-        );
-        if st != SiftStatus::Ok {
-            sift_cpg_pfree(out.data.cast());
-            return st;
-        }
-        let st = crate::pg_prim::sift_cpg_wt_finish(wt, err);
-        if st != SiftStatus::Ok {
-            sift_cpg_pfree(out.data.cast());
-            return st;
-        }
-        let mut rel_ext = ptr::null_mut();
-        let mut nrel = 0i32;
-        let mut old_gens = [0u64; 4];
-        if nold > 0 {
-            let sz = (nold as usize) * 33 * core::mem::size_of::<CSiftExtent>();
-            let st = sift_cpg_palloc(sift_cpg_mcxt_current().cast(), sz, false, &mut rel_ext, err);
-            if st != SiftStatus::Ok {
-                sift_cpg_pfree(out.data.cast());
-                return st;
+            let mut cur = true;
+            if nold > 0 {
+                let _xid = host_out(0u32, |o, eb| crate::pg_prim::sift_cpg_cur_xid(o, eb))?;
+                host_result!(sift_ks_lock_extend_try(rel))?;
+                let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
+                    (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
+                if let Err(e) = host_result!(crate::pg_prim::sift_cpg_dir_read(
+                    rel, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta,
+                )) {
+                    crate::host::sys::sift_extension_unlock(rel);
+                    return Err(e);
+                }
+                cur = crate::host::f1::sift_rs_ks_merge_current_check(
+                    segs.cast(),
+                    nsegs,
+                    old_gens.as_ptr(),
+                    nold,
+                );
+                sift_cpg_dir_free(snap.cast());
             }
-            for i in 0..nold as usize {
-                old_gens[i] = (*old.add(i)).generation;
-            }
-            let st = crate::host::f1::sift_rs_ks_collect_old_extents(
-                rel,
-                old,
-                nold,
-                rel_ext.cast(),
-                &mut nrel,
-                err,
-            );
-            if st != SiftStatus::Ok {
-                sift_cpg_pfree(out.data.cast());
-                return st;
-            }
-        }
-        let mut cur = true;
-        if nold > 0 {
-            let mut xid = 0u32;
-            let st = crate::pg_prim::sift_cpg_cur_xid(&mut xid, err);
-            if st != SiftStatus::Ok {
-                sift_cpg_pfree(out.data.cast());
-                return st;
-            }
-            let st = sift_ks_lock_extend_try(rel, err);
-            if st != SiftStatus::Ok {
-                sift_cpg_pfree(out.data.cast());
-                return st;
-            }
-            let (mut snap, mut segs, mut nsegs, mut ver, mut meta) =
-                (ptr::null_mut(), ptr::null_mut(), 0, 0u64, ptr::null_mut());
-            let st = crate::pg_prim::sift_cpg_dir_read(
-                rel, &mut snap, &mut segs, &mut nsegs, &mut ver, &mut meta, err,
-            );
-            if st != SiftStatus::Ok {
+            let pub_res = if cur {
+                host_result!(sift_ks_publish_segment(
+                    rel,
+                    rel_ext.cast(),
+                    nrel,
+                    old_gens.as_ptr(),
+                    nold,
+                    gen_id,
+                    header_blk,
+                    format_minor,
+                    n,
+                    lo,
+                    out.len as u32,
+                ))
+            } else {
+                host_result!(sift_ks_abort_segment(wt.cast()))
+            };
+            if nold > 0 {
                 crate::host::sys::sift_extension_unlock(rel);
-                sift_cpg_pfree(out.data.cast());
-                return st;
             }
-            cur = crate::host::f1::sift_rs_ks_merge_current_check(
-                segs.cast(),
-                nsegs,
-                old_gens.as_ptr(),
-                nold,
-            );
-            sift_cpg_dir_free(snap.cast());
-        }
-        let st = if cur {
-            sift_ks_publish_segment(
-                rel,
-                rel_ext.cast(),
-                nrel,
-                old_gens.as_ptr(),
-                nold,
-                gen_id,
-                header_blk,
-                format_minor,
-                n,
-                lo,
-                out.len as u32,
-                err,
-            )
-        } else {
-            sift_ks_abort_segment(wt.cast(), err)
-        };
-        if nold > 0 {
-            crate::host::sys::sift_extension_unlock(rel);
-        }
+            pub_res
+        })();
         sift_cpg_pfree(out.data.cast());
-        st
+        res
     }
 }
 pub unsafe fn sift_ks_unlock_merge_lock(rel: *mut HostRel) {

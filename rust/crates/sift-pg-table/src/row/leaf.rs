@@ -39,14 +39,16 @@ use core::ffi::{c_int, c_void};
 #[cfg(feature = "testing")]
 use core::fmt::Write as _;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator as RelFileLocator;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::{FROZEN_XID, INVALID_BLOCK_NUMBER};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 #[cfg(feature = "testing")]
 use sift_pg_base::abi::consts_shared::SEC_GRANULES;
 use sift_pg_base::abi::consts_shared::{SEC_ROW_PACK, SIFT_PD_TID_UPDATED};
+use sift_pg_base::guard::{call_host, host_out};
+use sift_pg_base::host_result;
 use sift_pg_base::pg::externs::sift_host_pg_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
@@ -69,14 +71,6 @@ const SIFT_F2_GATE_ROW_STATE: i32 = 35;
 #[inline]
 fn newer_deleter(xmax: u32) -> bool {
     xmax != 0 && !unsafe { TransactionIdDidAbort(xmax) }
-}
-#[inline]
-fn err_st(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftError> {
-    if st.is_ok() {
-        Ok(())
-    } else {
-        Err(SiftError::from_err_buf(st, eb))
-    }
 }
 #[inline]
 fn rel_locator(rel: *mut HostRel) -> Result<RelFileLocator, SiftError> {
@@ -125,13 +119,7 @@ fn read_state_inner(
                 (*pin).dv_current = false;
             }
             let mut dvg = ptr::null();
-            let mut eb = SiftErrBuf::default();
-            err_st(
-                crate::guard::run_ffi(&mut eb, || {
-                    sift_r3_pin_dv_granule(rel, pin.cast(), gb.granule_id(), &mut dvg)
-                }),
-                &eb,
-            )?;
+            sift_r3_pin_dv_granule(rel, pin.cast(), gb.granule_id(), &mut dvg)?;
             if !dvg.is_null() {
                 let mut dead = false;
                 let e = sift_dv_find(dvg, loc.row, &mut dead);
@@ -147,18 +135,12 @@ fn read_state_inner(
             }
         }
         let mut log = ptr::null();
-        let mut eb = SiftErrBuf::zero();
-        err_st(
-            crate::guard::run_ffi(&mut eb, || {
-                sift_rs_pend_del_log(
-                    rel,
-                    (&raw const loc.entry).cast(),
-                    loc.captured_version,
-                    0,
-                    &mut log,
-                )
-            }),
-            &eb,
+        sift_rs_pend_del_log(
+            rel,
+            (&raw const loc.entry).cast(),
+            loc.captured_version,
+            0,
+            &mut log,
         )?;
         if !log.is_null() {
             let mut idx = sift_pend_del_log_newest(log, tid);
@@ -351,21 +333,16 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
             io.u64_0 = if se.is_null() { 0 } else { (*se).len };
             io.i0 = i32::from((*io.p0.cast::<CSiftPart>()).hdr.ncols);
         },
-        2 => {
-            let mut eb = SiftErrBuf::default();
-            let st = unsafe {
-                sift_r3_part_read_section_bytes(
-                    io.p0.cast(),
-                    io.p1.cast(),
-                    io.p2.cast(),
-                    io.u64_0,
-                    io.u64_1,
-                    io.p3.cast(),
-                    &mut eb,
-                )
-            };
-            err_st(st, &eb)?;
-        }
+        2 => unsafe {
+            host_result!(sift_r3_part_read_section_bytes(
+                io.p0.cast(),
+                io.p1.cast(),
+                io.p2.cast(),
+                io.u64_0,
+                io.u64_1,
+                io.p3.cast(),
+            ))?;
+        },
         3 => {
             let guarded = unsafe { sift_horizon_read_guard(io.p0.cast()) };
             let res = read_state_inner(io.p0.cast(), io.u64_0, io.p1.cast(), unsafe {
@@ -406,18 +383,12 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
                     ctx.state = crate::row::state::SiftRowStateC::default();
                     ctx.writers = crate::leaf::cd_exec::CSiftColDeltaWriters::default();
                     let (mut xn, mut cn, mut found) = (0u32, 0u32, false);
-                    let mut eb = SiftErrBuf::default();
-                    err_st(
-                        crate::guard::run_ffi(&mut eb, || {
-                            sift_r3_stage_find_insert(
-                                io.p0.cast(),
-                                io.u64_0,
-                                &mut xn,
-                                &mut cn,
-                                &mut found,
-                            )
-                        }),
-                        &eb,
+                    sift_r3_stage_find_insert(
+                        io.p0.cast(),
+                        io.u64_0,
+                        &mut xn,
+                        &mut cn,
+                        &mut found,
                     )?;
                     ctx.state.found = found;
                     ctx.state.xmin = xn;
@@ -548,15 +519,7 @@ pub(crate) unsafe fn index_delete_tuples_inner(
     for i in 0..ndeltids {
         let item = crate::f2::leaf_fast::delete_item_meta(i as i64, delstate)?;
         let mut held = false;
-        let mut eb = SiftErrBuf::default();
-        err_st(
-            unsafe {
-                crate::guard::run_ffi(&mut eb, || {
-                    sift_r3_stage_holds_in(rel, item.tid, item.tid, &mut held)
-                })
-            },
-            &eb,
-        )?;
+        unsafe { sift_r3_stage_holds_in(rel, item.tid, item.tid, &mut held) }?;
         tids.push(item.tid);
         already.push(item.known);
         fspace.push(item.freespace);
@@ -565,18 +528,9 @@ pub(crate) unsafe fn index_delete_tuples_inner(
 
     // Batch-probe partition pending-delete logs while holding the btree leaf
     // BUFFER_LOCK_EXCLUSIVE instead of doing per-TID L0 slab scans.
-    let mut cx = ptr::null_mut();
-    let mut ceb = SiftErrBuf::default();
-    err_st(
-        unsafe {
-            crate::host::sift_f2s3_chk_mcxt_create_try(
-                c"sift f2 idxdel".as_ptr(),
-                &mut cx,
-                &mut ceb,
-            )
-        },
-        &ceb,
-    )?;
+    let cx = host_out(ptr::null_mut(), |o, eb| unsafe {
+        crate::host::sift_f2s3_chk_mcxt_create_try(c"sift f2 idxdel".as_ptr(), o, eb)
+    })?;
     let guarded = unsafe { sift_horizon_read_guard(rel) };
     let scan_res = (|| -> Result<(), SiftError> {
         let v = unsafe { &*sift_plan_cache_get(rel, cx.cast()) };
@@ -588,15 +542,7 @@ pub(crate) unsafe fn index_delete_tuples_inner(
             }
             let entry = unsafe { v.partitions.add(p) };
             let mut log = ptr::null();
-            let mut eb = SiftErrBuf::default();
-            err_st(
-                unsafe {
-                    crate::guard::run_ffi(&mut eb, || {
-                        sift_rs_pend_del_log(rel, entry.cast(), v.manifest_version, 0, &mut log)
-                    })
-                },
-                &eb,
-            )?;
+            unsafe { sift_rs_pend_del_log(rel, entry.cast(), v.manifest_version, 0, &mut log) }?;
             if log.is_null() {
                 continue;
             }
@@ -626,8 +572,7 @@ pub(crate) unsafe fn index_delete_tuples_inner(
         Ok(())
     })();
     unsafe { sift_horizon_read_unguard(rel, guarded) };
-    let mut deb = SiftErrBuf::default();
-    let _ = unsafe { sift_host_pg_mcxt_delete(cx.cast(), &mut deb) };
+    let _ = call_host(|eb| unsafe { sift_host_pg_mcxt_delete(cx.cast(), eb) });
     scan_res?;
 
     let (mut horizon, mut final_n) = (0u32, 0i32);
@@ -669,19 +614,9 @@ pub unsafe extern "C" fn sift_test_f2_row_pack_parts_rs(relid: u32) -> *mut c_ch
                     let pid = (*v.partitions.add(p)).part_id as u32;
                     for k in 0..(pl.nparts.max(0) as usize) {
                         let d = &*pl.parts.add(k);
-                        let mut part = ptr::null_mut();
-                        let mut eb = SiftErrBuf::default();
-                        err_st(
-                            sift_r3_part_open(
-                                rel,
-                                d.header_blk,
-                                d.part_gen,
-                                pid,
-                                &mut part,
-                                &mut eb,
-                            ),
-                            &eb,
-                        )?;
+                        let part = host_out(ptr::null_mut(), |o, eb| {
+                            sift_r3_part_open(rel, d.header_blk, d.part_gen, pid, o, eb)
+                        })?;
                         let sg = sift_part_section(part, SEC_GRANULES);
                         let st = sift_part_section(part, SEC_TID_HASH);
                         let sp = sift_part_section(part, SEC_ROW_PACK);
@@ -699,8 +634,7 @@ pub unsafe extern "C" fn sift_test_f2_row_pack_parts_rs(relid: u32) -> *mut c_ch
                 }
                 Ok(())
             })();
-            let mut eb = SiftErrBuf::default();
-            let _ = sift_host_pg_mcxt_delete(cx, &mut eb);
+            let _ = call_host(|eb| sift_host_pg_mcxt_delete(cx, eb));
             let _ = crate::f2::pg::close_relation(rel, 1);
             res?;
             pg_strdup_in(ptr::null_mut(), out.as_bytes())

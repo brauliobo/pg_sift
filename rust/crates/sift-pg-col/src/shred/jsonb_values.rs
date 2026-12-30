@@ -29,15 +29,11 @@ use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe fn sift_r3_recheck_value_text(
     v: *const CR3JsonbVal,
-    out: &mut *mut c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c_res = ptr::null_mut();
-    let st = unsafe { values::sift_cm_recheck_value_text((v as *mut u8).cast(), &mut c_res, err) };
-    if st == SiftStatus::Ok {
-        *out = c_res.cast();
-    }
-    st
+) -> Result<*mut c_char, sift_host::SiftError> {
+    sift_pg_base::guard::host_out(ptr::null_mut(), |o, eb| unsafe {
+        values::sift_cm_recheck_value_text((v as *mut u8).cast(), o, eb)
+    })
+    .map(|p| p.cast())
 }
 pub unsafe fn sift_r3_recheck_numeric_int8(num: *const c_void, err_flag: &mut bool) -> i64 {
     let mut c_b0: bool = false;
@@ -264,12 +260,12 @@ pub unsafe fn sift_flip7_jsonb_shred_row_fill(
                     ok = false;
                     break;
                 }
-                let st = if dc_b0 {
-                    sift_rs_shred_array(sh, dc_res, &mut eb)
+                let res = if dc_b0 {
+                    sift_rs_shred_array(sh, dc_res)
                 } else {
-                    crate::guard::run_ffi(&mut eb, || sift_rs_shred_value_rc(sh, dc_res, rc.cast()))
+                    sift_rs_shred_value_rc(sh, dc_res, rc.cast())
                 };
-                if st != SiftStatus::Ok {
+                if res.is_err() {
                     ok = false;
                     break;
                 }
@@ -415,12 +411,10 @@ pub unsafe fn col_shred_create_for_try(
     desc: *const sift_abi::PgTupleDesc,
     natts: c_int,
     paths: *const c_char,
-    out: *mut *mut SiftColShredAdapter,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut SiftColShredAdapter, sift_host::SiftError> {
     let mut bad_key = [0; 256];
-    let a = match unsafe {
-        sift_rs_col_shred_create_for(
+    let a = sift_pg_base::guard::host_out(ptr::null_mut(), |o, eb| unsafe {
+        match sift_rs_col_shred_create_for(
             mcxt,
             desc.cast(),
             natts,
@@ -428,58 +422,47 @@ pub unsafe fn col_shred_create_for_try(
             bad_key.as_mut_ptr(),
             256,
             eb,
-        )
-    } {
-        Ok(a) => a,
-        Err(st) => return st,
-    };
+        ) {
+            Ok(a) => {
+                *o = a;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
+        }
+    })?;
     if a.is_null() {
         let bk = unsafe { core::ffi::CStr::from_ptr(bad_key.as_ptr()) }.to_string_lossy();
         let msg = sift_pg_base::cstr::cstring_lossy(std::format!(
             "the paths option names \"{bk}\", which is not a jsonb column of the index"
         ));
         let hint = c"A path starts with the name of an indexed jsonb column.";
-        return unsafe { sift_r3_raise_err_try(1, msg.as_ptr(), ptr::null(), hint.as_ptr(), eb) };
+        unsafe {
+            sift_pg_base::host_result!(sift_r3_raise_err_try(
+                1,
+                msg.as_ptr(),
+                ptr::null(),
+                hint.as_ptr(),
+            ))?;
+        }
     }
-    unsafe { *out = a };
-    SiftStatus::Ok
+    Ok(a)
 }
 pub unsafe fn col_shred_create_try(
     mcxt: *mut HostMemCtx,
     index: *const sift_abi::HostRel,
     present: u32,
-    out: &mut *mut SiftColShredAdapter,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut desc = ptr::null();
-    let mut natts = 0;
-    let paths = unsafe { sift_rs_col_shred_index_paths(index.cast(), &mut desc, &mut natts) };
-    if paths.is_null() {
-        *out = ptr::null_mut();
-        return SiftStatus::Ok;
-    }
-    let dup = match unsafe { cm_pstrdup(paths, eb) } {
-        Ok(p) => p,
-        Err(s) => return s,
-    };
-    let mut a = ptr::null_mut();
-    crate::try_status!(unsafe {
-        col_shred_create_for_try(mcxt, desc.cast(), natts, dup, &mut a, eb)
-    });
+) -> Result<*mut SiftColShredAdapter, sift_host::SiftError> {
     unsafe {
         let (mut desc, mut natts) = (ptr::null(), 0);
         let paths = sift_rs_col_shred_index_paths(index.cast(), &mut desc, &mut natts);
         if paths.is_null() {
-            *out = ptr::null_mut();
-            return SiftStatus::Ok;
+            return Ok(ptr::null_mut());
         }
-        let dup = sift_pg_base::try_status!(value, cm_pstrdup(paths, eb));
-        let mut a = ptr::null_mut();
-        crate::try_status!(col_shred_create_for_try(mcxt, desc, natts, dup, &mut a, eb));
+        let dup = cm_pstrdup(paths)?;
+        let a = col_shred_create_for_try(mcxt, desc, natts, dup)?;
         sift_rs_col_shred_add_present(a, present);
-        *out = a;
+        Ok(a)
     }
-    SiftStatus::Ok
 }
 pub unsafe extern "C" fn sift_col_shred_create_for(
     mcxt: *mut HostMemCtx,
@@ -488,8 +471,9 @@ pub unsafe extern "C" fn sift_col_shred_create_for(
     paths: *const c_char,
 ) -> *mut SiftColShredAdapter {
     unsafe {
-        pg_global::call_out(ptr::null_mut(), |out, eb| {
-            col_shred_create_for_try(mcxt, desc, natts, paths, out, eb)
+        pg_global::result_out(ptr::null_mut(), |out| {
+            *out = col_shred_create_for_try(mcxt, desc, natts, paths)?;
+            Ok(())
         })
     }
 }

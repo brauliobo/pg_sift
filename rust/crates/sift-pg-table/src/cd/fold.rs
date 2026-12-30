@@ -1,6 +1,5 @@
 use crate::cd::gc_orch::{cdfo_fold_gens_collect_rs, cdfo_gc_run_rs, cdfo_min_xid_rs};
 use core::ffi::{c_int, c_void};
-use sift_pg_base::host_result;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CFoldDensity {
@@ -44,7 +43,7 @@ pub unsafe fn sift_rs_col_delta_gc(
     oldest_fx: u64,
     out: *mut CSiftColDeltaGc,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { host_result!(cdfo_gc_run_rs(rel, part_id, key_lo, oldest_fx, out)) }?;
+    unsafe { cdfo_gc_run_rs(rel, part_id, key_lo, oldest_fx, out) }?;
     Ok(())
 }
 pub unsafe fn sift_rs_col_delta_min_xid(

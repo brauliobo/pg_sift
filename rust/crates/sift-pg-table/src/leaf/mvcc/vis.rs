@@ -157,9 +157,8 @@ pub unsafe fn gbuf_tid_at(gb: *mut c_void, row: u16) -> u64 {
 pub unsafe fn predicate_scan_try(
     rel: *mut sift_abi::HostRel,
     snap: *mut sift_abi::HostSnap,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || ser_op(rel, snap.cast(), 0, 2).map(|_| ())) }
+) -> Result<(), SiftError> {
+    ser_op(rel, snap.cast(), 0, 2).map(|_| ())
 }
 pub unsafe fn pdel_build_in_try(
     vis: *mut CSiftTblVis,

@@ -373,9 +373,7 @@ fn route_parent_impl(
         let parent = *parent_out;
         fn fetch_rel_name_and_major(oid: u32) -> Result<(String, u16), sift_host::SiftError> {
             unsafe {
-                let rname = sift_pg_base::guard::host_out(ptr::null_mut(), |rname, eb| {
-                    sift_r3_conn_rel_name_try(oid, rname, eb)
-                })?;
+                let rname = sift_r3_conn_rel_name_try(oid)?;
                 let maj = sift_r3_conn_major_of_try(oid)?;
                 Ok((cstr_str(rname).to_owned(), maj))
             }

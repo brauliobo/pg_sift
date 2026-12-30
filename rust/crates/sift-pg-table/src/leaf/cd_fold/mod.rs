@@ -73,7 +73,7 @@ use core::ptr;
 use sift_abi::agg::{SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
 use sift_abi::format::SIFT_PART_EXT_REMOTE;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 #[cfg(feature = "testing")]
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_pg_base::abi::consts::{EXCLUSIVE_LOCK, SHARE_LOCK, SIFT_CDCOL_IS_NULL};
@@ -167,13 +167,8 @@ pub unsafe fn cd_trail_read_blk_try(
     r: &CSiftColDeltaPageReader,
     blk: u32,
     dst: *mut c_char,
-    why_out: *mut *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let rd = &*r;
-    unsafe {
-        crate::leaf::cd_cb_read_try((rd.read as *mut u8).cast(), rd.ctx, blk, dst, why_out, err)
-    }
+) -> Result<*const c_char, sift_host::SiftError> {
+    unsafe { crate::leaf::cd_cb_read_try((r.read as *mut u8).cast(), r.ctx, blk, dst) }
 }
 pub unsafe fn cd_entry_part_id(e: *const CSiftPartitionEntry) -> u64 {
     unsafe { (*e).part_id }
@@ -376,10 +371,9 @@ pub unsafe fn cd_fo_apply_gran(
             {
                 if unsafe { *remap_gen } != pg {
                     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
-                    let mut k = 0usize;
-                    while k < nparts as usize && unsafe { (*parts.add(k)).part_gen } != pg {
-                        k += 1;
-                    }
+                    let k = (0..nparts as usize)
+                        .find(|&k| unsafe { (*parts.add(k)).part_gen } == pg)
+                        .unwrap_or(nparts as usize);
                     let part = unsafe {
                         sift_part_open(rel, (*parts.add(k)).header_blk, pg, part_id as u32)
                     };
@@ -630,7 +624,12 @@ pub fn cd_fo_prepare_check(has_out: bool, npages: u16) {
         let st = unsafe {
             crate::leaf::sift_f2_pg_cd_op_try(
                 2,
-                &mut sift_pg_base::req!(CSiftF2PgIo; a: 6, b: 5, cp0: c"compact_fold_prepared".as_ptr().cast()),
+                &mut CSiftF2PgIo {
+                    a: 6,
+                    b: 5,
+                    cp0: c"compact_fold_prepared".as_ptr().cast(),
+                    ..Default::default()
+                },
                 &mut eb,
             )
         };

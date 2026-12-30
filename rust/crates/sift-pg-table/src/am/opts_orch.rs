@@ -8,9 +8,9 @@ use crate::row::cost_opts::{
     sift_rs_tbl_f1_opt_name, sift_rs_tbl_f2_check_compression, sift_rs_tbl_f2_option_default,
     sift_rs_tbl_f2_option_kind,
 };
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 const F2_OPT_TEXT: u8 = 0;
@@ -264,13 +264,8 @@ fn f1_opt_check_rs(id: c_int, value: *const c_char) -> Result<*mut c_char, SiftE
             }
             let (v, min_v, max_v) = (io.i1, io.i2, io.u32_0 as i32);
             let unit_kind = io.p1 as usize as i32;
-            let mut eb = SiftErrBuf::default();
-            if sift_rs_tbl_f1_opt_check_int(id, v, min_v, max_v, &mut eb) != SiftStatus::Ok {
-                let det = CStr::from_bytes_until_nul(&eb.detail)
-                    .ok()
-                    .and_then(|c| c.to_str().ok())
-                    .unwrap_or("");
-                return Err(f1_opt_invalid_err(id, value, Some(det)));
+            if let Err(det) = sift_rs_tbl_f1_opt_check_int(id, v, min_v, max_v) {
+                return Err(f1_opt_invalid_err(id, value, Some(&det)));
             }
             return Ok(sift_rs_tbl_f1_opt_int_text(v, unit_kind));
         }

@@ -153,15 +153,11 @@ pub unsafe fn sift_rs_cdf_build_batch(
                 ptr::null()
             };
             let n = sift_col_delta_run_feed(&mut run, rec, out.as_mut_ptr()) as usize;
-            let mut at = 0usize;
-            while at < n {
-                let h = read_hdr(out.as_ptr().add(at));
-                host_call(|eb| {
-                    crate::guard::run_ffi(eb, || {
-                        sift_rs_col_delta_batch_add(batch, next_fxid, out.as_ptr().add(at))
-                    })
-                })?;
-                at += usize::from(h.rec_bytes);
+            let mut rest = &out[..n];
+            while !rest.is_empty() {
+                let h = read_hdr(rest.as_ptr());
+                sift_rs_col_delta_batch_add(batch, next_fxid, rest.as_ptr())?;
+                rest = &rest[usize::from(h.rec_bytes)..];
             }
         }
     }
@@ -178,9 +174,7 @@ pub unsafe fn sift_rs_cdf_release_run(
         for k in lo.max(0)..hi.max(lo) {
             let idx = *ord.add(k as usize);
             if !(*stage.items.add(idx as usize)).rec.is_null() {
-                host_call(|eb| {
-                    crate::guard::run_ffi(eb, || sift_rs_col_delta_stage_release(cd, idx))
-                })?;
+                sift_rs_col_delta_stage_release(cd, idx)?;
             }
         }
     }

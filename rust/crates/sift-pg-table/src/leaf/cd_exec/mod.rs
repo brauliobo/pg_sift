@@ -72,7 +72,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::SIFT_BOUND_BYTES;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::{CSiftCell, CSiftPartDesc};
@@ -248,9 +248,7 @@ unsafe fn cdp_vis_try_cb(
     ops_p: *const c_void,
     x: u32,
     cid: u32,
-    vis_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, sift_host::SiftError> {
     let ops = unsafe { &*ops_p.cast::<CSiftColDeltaOps>() };
     unsafe {
         crate::leaf::cd_cb_bool_try(
@@ -259,8 +257,6 @@ unsafe fn cdp_vis_try_cb(
             ptr::null(),
             x,
             cid,
-            vis_out,
-            &mut *err,
         )
     }
 }
@@ -268,15 +264,9 @@ unsafe fn cdp_collect_try_cb(
     col: *mut crate::types::CSiftColDeltaCollector,
     rec: *const u8,
     h: *const sift_f2_manifest::col_delta::SiftColDeltaEntryHdr,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            sift_col_delta_collect_record(col, rec, h);
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_col_delta_collect_record(col, rec, h) };
+    Ok(())
 }
 pub unsafe fn cdp_visit_page_try(
     pg: *const c_char,

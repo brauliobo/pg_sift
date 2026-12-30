@@ -213,16 +213,12 @@ fn cdf_table_fallback(
                     ct = nx;
                 }
                 let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
-                let found = sift_pg_base::guard::host_out(false, |output, eb| {
-                    sift_rs_f2_locate_cached_read(
-                        rel,
-                        store_p,
-                        ct,
-                        ptr::from_mut(&mut loc).cast(),
-                        output,
-                        eb,
-                    )
-                })?;
+                let found = sift_rs_f2_locate_cached_read(
+                    rel,
+                    store_p,
+                    ct,
+                    ptr::from_mut(&mut loc).cast(),
+                )?;
                 if !found {
                     continue;
                 }
@@ -473,7 +469,6 @@ pub struct CdfFlushPartReq<'a0, 'a1, 'a2> {
     pub mo: &'a0 mut c_int,
     pub re: &'a1 mut u64,
     pub pr: &'a2 mut u64,
-    pub err: *mut SiftErrBuf,
 }
 pub unsafe fn cdf_flush_part_try(
     CdfFlushPartReq {
@@ -488,27 +483,42 @@ pub unsafe fn cdf_flush_part_try(
         mo,
         re,
         pr,
-        err,
     }: CdfFlushPartReq<'_, '_, '_>,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        let _f = || {
-            let cd = &mut *cd_p.cast::<CSiftColDeltaStage>();
-            let first_it = &*cd.items.add((*ord.add(lo as usize)) as usize);
-            let pid = first_it.part_id;
-            let klo = first_it.key_lo;
-            let mut anchor = CSiftColDeltaAnchor::default();
-            let (mut moved, mut pbytes) = (0i32, 0u64);
-            crate::leaf::cd_visit_id(18);
-            *re = 0;
-            *pr = 0;
-            let is_idx = crate::leaf::rel_is_index(rel);
-            let mut done_early = false;
-            for attempt in 0..SIFT_RETRY_TRIES {
-                let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
-                let mut locked: CSiftPartitionEntry = FromZeros::new_zeroed();
-                let mut found = false;
-                if attempt == 0 {
+        let cd = &mut *cd_p.cast::<CSiftColDeltaStage>();
+        let first_it = &*cd.items.add((*ord.add(lo as usize)) as usize);
+        let pid = first_it.part_id;
+        let klo = first_it.key_lo;
+        let mut anchor = CSiftColDeltaAnchor::default();
+        let (mut moved, mut pbytes) = (0i32, 0u64);
+        crate::leaf::cd_visit_id(18);
+        *re = 0;
+        *pr = 0;
+        let is_idx = crate::leaf::rel_is_index(rel);
+        let mut done_early = false;
+        for attempt in 0..SIFT_RETRY_TRIES {
+            let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
+            let mut locked: CSiftPartitionEntry = FromZeros::new_zeroed();
+            let mut found = false;
+            if attempt == 0 {
+                sift_r3_del_manifest_find_entry_try(
+                    rel,
+                    pid,
+                    klo.as_ptr(),
+                    ptr::from_mut(&mut e).cast(),
+                    &mut found,
+                )?;
+            }
+            let fast = attempt == 0
+                && found
+                && sift_rs_cdf_run_fast_check(cd_p.cast(), ord, lo, hi, e.manifest_gen);
+            if fast {
+                moved = 0;
+            } else {
+                *pr += 1;
+                let parts_opt = {
+                    let _g = StructReadGuard::begin(rel)?;
                     sift_r3_del_manifest_find_entry_try(
                         rel,
                         pid,
@@ -516,184 +526,156 @@ pub unsafe fn cdf_flush_part_try(
                         ptr::from_mut(&mut e).cast(),
                         &mut found,
                     )?;
-                }
-                let fast = attempt == 0
-                    && found
-                    && sift_rs_cdf_run_fast_check(cd_p.cast(), ord, lo, hi, e.manifest_gen);
-                if fast {
-                    moved = 0;
-                } else {
-                    *pr += 1;
-                    let parts_opt = {
-                        let _g = StructReadGuard::begin(rel)?;
-                        sift_r3_del_manifest_find_entry_try(
+                    if found {
+                        read_parts_vec(
                             rel,
-                            pid,
-                            klo.as_ptr(),
-                            ptr::from_mut(&mut e).cast(),
-                            &mut found,
-                        )?;
-                        if found {
-                            read_parts_vec(
-                                rel,
-                                &*ptr::from_ref(&e).cast::<SiftPartitionEntry>(),
-                                None,
-                                None,
-                                None,
-                                None,
-                            )?
-                        } else {
-                            None
-                        }
-                    };
-                    let hp = parts_opt.is_some();
-                    let parts_vec: Vec<CSiftPartDesc> = parts_opt
-                        .unwrap_or_default()
-                        .into_iter()
-                        .map(|p| core::ptr::read(ptr::from_ref(&p).cast()))
-                        .collect();
-                    moved = cdf_relocate_stale(
-                        rel,
-                        store_p.cast(),
-                        ts,
-                        cd,
-                        (ord, lo, hi),
-                        &parts_vec,
-                        e.manifest_gen,
-                    )?;
-                    if moved != 0 || !hp {
-                        break;
+                            &*ptr::from_ref(&e).cast::<SiftPartitionEntry>(),
+                            None,
+                            None,
+                            None,
+                            None,
+                        )?
+                    } else {
+                        None
                     }
-                }
-                let mut b = CSiftColDeltaBatch::default();
-                sift_rs_cdf_build_batch(cd_p.cast(), ord, lo, hi, next_u64, ptr::from_mut(&mut b))?;
-                sift_f2_pg_gate(SIFT_F2_GATE_COL_DELTA_RUN);
-                pbytes = e.total_bytes;
-                let mut stable = false;
-                {
-                    let mut done = false;
-                    sift_part_lock_acquire(rel, pid as u32, SIFT_PART_CHANGE, SHARE_LOCK, false);
-                    let share_res = (|| -> Result<(), SiftError> {
-                        if b.nentries > 0 {
-                            stable =
-                                cdf_run_stable(rel, &e, cd, ord, (lo, hi), &mut locked, &mut *pr)?;
-                            if stable {
-                                let raw_a = sift_manifest_read_col_delta(
-                                    rel,
-                                    ptr::from_ref(&locked).cast(),
-                                );
-                                let a: CSiftColDeltaAnchor =
-                                    core::ptr::read(ptr::from_ref(&raw_a).cast());
-                                let mut dc = DiskChainRs::new(rel, &locked, ptr::null_mut());
-                                done = sift_col_delta_disk_append_in_place(
-                                    ptr::from_mut(&mut dc).cast(),
-                                    &a,
-                                    &mut b,
-                                    CFullTransactionId { value: next_u64 },
-                                );
-                                anchor = a;
-                            }
-                        } else {
-                            stable = true;
-                        }
-                        if done {
-                            cdf_release_and_gate(cd_p.cast(), ord, lo, hi)?;
-                        }
-                        Ok(())
-                    })();
-                    sift_part_lock_release(rel, pid as u32, SIFT_PART_CHANGE, SHARE_LOCK);
-                    if let Err(err) = share_res {
-                        let cap = b.cap as usize;
-                        sift_col_delta_batch_free(ptr::from_mut(&mut b));
-                        sift_mem_release_os(cap);
-                        return Err(err);
-                    }
-                    if done {
-                        let cap = b.cap as usize;
-                        sift_col_delta_batch_free(ptr::from_mut(&mut b));
-                        sift_mem_release_os(cap);
-                        break;
-                    }
-                }
-                if stable {
-                    sift_part_lock_acquire(
-                        rel,
-                        pid as u32,
-                        SIFT_PART_CHANGE,
-                        EXCLUSIVE_LOCK,
-                        false,
-                    );
-                    let mut fallback_lo: Option<c_int> = None;
-                    let excl_res = (|| -> Result<(), SiftError> {
-                        stable = cdf_run_stable(rel, &e, cd, ord, (lo, hi), &mut locked, &mut *pr)?;
-                        if stable {
-                            let rem = if b.nentries == 0 {
-                                0
-                            } else {
-                                cdf_append_locked(rel, &locked, &mut b, next_u64, &mut anchor)?
-                            };
-                            if rem > 0 {
-                                let mut sp = hi;
-                                sift_rs_cdf_split_fallback(cd_p.cast(), ord, lo, hi, rem, &mut sp)?;
-                                fallback_lo = Some(sp);
-                                return Ok(());
-                            }
-                            cdf_release_and_gate(cd_p.cast(), ord, lo, hi)?;
-                        }
-                        Ok(())
-                    })();
-                    sift_part_lock_release(rel, pid as u32, SIFT_PART_CHANGE, EXCLUSIVE_LOCK);
-                    let cap = b.cap as usize;
-                    sift_col_delta_batch_free(ptr::from_mut(&mut b));
-                    sift_mem_release_os(cap);
-                    excl_res?;
-                    if let Some(sp) = fallback_lo {
-                        lo = sp;
-                        if is_idx {
-                            sift_cdi_fallback(rel, cd_p.cast(), ord, lo, hi);
-                        } else {
-                            cdf_table_fallback(rel, store_p, cd, ord, lo, hi)?;
-                        }
-                        sift_rs_cdf_release_run(cd_p.cast(), ord, lo, hi)?;
-                        *mo = 0;
-                        done_early = true;
-                        break;
-                    }
-                } else {
-                    let cap = b.cap as usize;
-                    sift_col_delta_batch_free(ptr::from_mut(&mut b));
-                    sift_mem_release_os(cap);
-                }
-                if stable {
+                };
+                let hp = parts_opt.is_some();
+                let parts_vec: Vec<CSiftPartDesc> = parts_opt
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|p| core::ptr::read(ptr::from_ref(&p).cast()))
+                    .collect();
+                moved = cdf_relocate_stale(
+                    rel,
+                    store_p.cast(),
+                    ts,
+                    cd,
+                    (ord, lo, hi),
+                    &parts_vec,
+                    e.manifest_gen,
+                )?;
+                if moved != 0 || !hp {
                     break;
                 }
-                *re += 1;
             }
-            if !done_early {
-                if sift_f2_fold_due(rel, core::ptr::read(ptr::from_ref(&anchor)), pbytes) {
-                    let hi_p = anchor.npages >= SIFT_COL_DELTA_FOLD_MAX_PAGES;
-                    sift_f2_maint_request_tier(
-                        rel,
-                        if hi_p {
-                            SIFT_MK_COMPACT_PART as i32
-                        } else {
-                            SIFT_MK_COMPACT_L2
-                        },
-                        if hi_p { SIFT_TIER_P1 } else { SIFT_TIER_P2 },
-                        pid,
-                        klo.as_ptr(),
-                    );
+            let mut b = CSiftColDeltaBatch::default();
+            sift_rs_cdf_build_batch(cd_p.cast(), ord, lo, hi, next_u64, ptr::from_mut(&mut b))?;
+            sift_f2_pg_gate(SIFT_F2_GATE_COL_DELTA_RUN);
+            pbytes = e.total_bytes;
+            let mut stable = false;
+            {
+                let mut done = false;
+                sift_part_lock_acquire(rel, pid as u32, SIFT_PART_CHANGE, SHARE_LOCK, false);
+                let share_res = (|| -> Result<(), SiftError> {
+                    if b.nentries > 0 {
+                        stable = cdf_run_stable(rel, &e, cd, ord, (lo, hi), &mut locked, &mut *pr)?;
+                        if stable {
+                            let raw_a =
+                                sift_manifest_read_col_delta(rel, ptr::from_ref(&locked).cast());
+                            let a: CSiftColDeltaAnchor =
+                                core::ptr::read(ptr::from_ref(&raw_a).cast());
+                            let mut dc = DiskChainRs::new(rel, &locked, ptr::null_mut());
+                            done = sift_col_delta_disk_append_in_place(
+                                ptr::from_mut(&mut dc).cast(),
+                                &a,
+                                &mut b,
+                                CFullTransactionId { value: next_u64 },
+                            );
+                            anchor = a;
+                        }
+                    } else {
+                        stable = true;
+                    }
+                    if done {
+                        cdf_release_and_gate(cd_p.cast(), ord, lo, hi)?;
+                    }
+                    Ok(())
+                })();
+                sift_part_lock_release(rel, pid as u32, SIFT_PART_CHANGE, SHARE_LOCK);
+                if let Err(err) = share_res {
+                    let cap = b.cap as usize;
+                    sift_col_delta_batch_free(ptr::from_mut(&mut b));
+                    sift_mem_release_os(cap);
+                    return Err(err);
                 }
-                *mo = moved;
+                if done {
+                    let cap = b.cap as usize;
+                    sift_col_delta_batch_free(ptr::from_mut(&mut b));
+                    sift_mem_release_os(cap);
+                    break;
+                }
             }
-            let _ = (
-                sift_fsm_note_orphans,
-                cd_disk_release_and_free,
-                sift_host_alloc,
-                size_of::<CSiftStageColDelta>(),
-            );
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+            if stable {
+                sift_part_lock_acquire(rel, pid as u32, SIFT_PART_CHANGE, EXCLUSIVE_LOCK, false);
+                let mut fallback_lo: Option<c_int> = None;
+                let excl_res = (|| -> Result<(), SiftError> {
+                    stable = cdf_run_stable(rel, &e, cd, ord, (lo, hi), &mut locked, &mut *pr)?;
+                    if stable {
+                        let rem = if b.nentries == 0 {
+                            0
+                        } else {
+                            cdf_append_locked(rel, &locked, &mut b, next_u64, &mut anchor)?
+                        };
+                        if rem > 0 {
+                            let mut sp = hi;
+                            sift_rs_cdf_split_fallback(cd_p.cast(), ord, lo, hi, rem, &mut sp)?;
+                            fallback_lo = Some(sp);
+                            return Ok(());
+                        }
+                        cdf_release_and_gate(cd_p.cast(), ord, lo, hi)?;
+                    }
+                    Ok(())
+                })();
+                sift_part_lock_release(rel, pid as u32, SIFT_PART_CHANGE, EXCLUSIVE_LOCK);
+                let cap = b.cap as usize;
+                sift_col_delta_batch_free(ptr::from_mut(&mut b));
+                sift_mem_release_os(cap);
+                excl_res?;
+                if let Some(sp) = fallback_lo {
+                    lo = sp;
+                    if is_idx {
+                        sift_cdi_fallback(rel, cd_p.cast(), ord, lo, hi);
+                    } else {
+                        cdf_table_fallback(rel, store_p, cd, ord, lo, hi)?;
+                    }
+                    sift_rs_cdf_release_run(cd_p.cast(), ord, lo, hi)?;
+                    *mo = 0;
+                    done_early = true;
+                    break;
+                }
+            } else {
+                let cap = b.cap as usize;
+                sift_col_delta_batch_free(ptr::from_mut(&mut b));
+                sift_mem_release_os(cap);
+            }
+            if stable {
+                break;
+            }
+            *re += 1;
+        }
+        if !done_early {
+            if sift_f2_fold_due(rel, core::ptr::read(ptr::from_ref(&anchor)), pbytes) {
+                let hi_p = anchor.npages >= SIFT_COL_DELTA_FOLD_MAX_PAGES;
+                sift_f2_maint_request_tier(
+                    rel,
+                    if hi_p {
+                        SIFT_MK_COMPACT_PART as i32
+                    } else {
+                        SIFT_MK_COMPACT_L2
+                    },
+                    if hi_p { SIFT_TIER_P1 } else { SIFT_TIER_P2 },
+                    pid,
+                    klo.as_ptr(),
+                );
+            }
+            *mo = moved;
+        }
+        let _ = (
+            sift_fsm_note_orphans,
+            cd_disk_release_and_free,
+            sift_host_alloc,
+            size_of::<CSiftStageColDelta>(),
+        );
+        Ok(())
     }
 }

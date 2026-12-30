@@ -11,8 +11,11 @@ pub unsafe fn sc_begin_try(
     let by_ord = (fl & (SO_TYPE_SEQSCAN | SO_TYPE_TIDRANGESCAN | SO_TYPE_ANALYZE)) != 0;
     let store = store_open_impl(rel)?;
     let cur = unsafe { crate::host::sift_r3_mcxt_current() };
-    let mut cx_io =
-        sift_pg_base::req!(CSiftF2PgIo; p2: cur.cast(), cp0: c"sift f2 scan".as_ptr().cast());
+    let mut cx_io = CSiftF2PgIo {
+        p2: cur.cast(),
+        cp0: c"sift f2 scan".as_ptr().cast(),
+        ..Default::default()
+    };
     d_op(19, &mut cx_io)?;
     let cx = cx_io.p1;
     let rowcx = crate::leaf::alloc_mcxt(cx.cast(), c"sift f2 scan row")?;
@@ -74,7 +77,16 @@ pub unsafe fn sc_begin_try(
         fg_t0: 0,
     });
     let raw_rs = Box::into_raw(s);
-    let mut sh_io = sift_pg_base::req!(CSiftF2PgIo; p0: rel.cast(), p1: snap.cast(), p2: k, p3: pscan.cast(), p4: raw_rs.cast(), a: fl, b: nk as u32);
+    let mut sh_io = CSiftF2PgIo {
+        p0: rel.cast(),
+        p1: snap.cast(),
+        p2: k,
+        p3: pscan.cast(),
+        p4: raw_rs.cast(),
+        a: fl,
+        b: nk as u32,
+        ..Default::default()
+    };
     d_op(13, &mut sh_io)?;
     let rs = unsafe { &mut *raw_rs };
     rs.snap = sh_io.p2.cast();
@@ -91,7 +103,11 @@ pub unsafe fn sc_begin_try(
     }?;
     unsafe { crate::leaf::serializable_check(rel, rs.snap.cast(), 0, 2) }?;
     if (fl & SO_TYPE_ANALYZE) == 0 {
-        let mut fg = sift_pg_base::req!(CSiftF2PgIo; p1: ptr::from_mut(&mut rs.fg_t0).cast(), a: 0);
+        let mut fg = CSiftF2PgIo {
+            p1: ptr::from_mut(&mut rs.fg_t0).cast(),
+            a: 0,
+            ..Default::default()
+        };
         d_op(21, &mut fg)?;
         rs.fg_sampled = fg.b0;
     }
@@ -104,7 +120,11 @@ pub unsafe fn sc_begin_try(
     Ok(sh_io.p1)
 }
 pub unsafe fn sc_end_try(sc: *mut sift_abi::HostScan) -> Result<(), sift_host::SiftError> {
-    let mut io = sift_pg_base::req!(CSiftF2PgIo; p1: sc.cast(), a: 0);
+    let mut io = CSiftF2PgIo {
+        p1: sc.cast(),
+        a: 0,
+        ..Default::default()
+    };
     d_op(14, &mut io)?;
     let Some(mut s) = (unsafe { sift_pg_base::guard::take_raw_box(io.p2.cast::<ScanStateRs>()) })
     else {
@@ -118,13 +138,21 @@ pub unsafe fn sc_end_try(sc: *mut sift_abi::HostScan) -> Result<(), sift_host::S
         let _ = d_op(17, &mut t);
         let _ = d_op(
             21,
-            &mut sift_pg_base::req!(CSiftF2PgIo; a: 1, i0: t.i0 - s.fg_t0),
+            &mut CSiftF2PgIo {
+                a: 1,
+                i0: t.i0 - s.fg_t0,
+                ..Default::default()
+            },
         );
     }
     sc_release(&mut s);
     d_op(
         14,
-        &mut sift_pg_base::req!(CSiftF2PgIo; p1: sc.cast(), a: 2),
+        &mut CSiftF2PgIo {
+            p1: sc.cast(),
+            a: 2,
+            ..Default::default()
+        },
     )?;
     unsafe { pg_mcxt_delete(s.cx) };
     Ok(())
@@ -154,7 +182,11 @@ pub unsafe fn sc_rescan_try(sc: *mut sift_abi::HostScan) -> Result<(), sift_host
     }
     d_op(
         14,
-        &mut sift_pg_base::req!(CSiftF2PgIo; p1: sc.cast(), a: 3),
+        &mut CSiftF2PgIo {
+            p1: sc.cast(),
+            a: 3,
+            ..Default::default()
+        },
     )
 }
 pub unsafe fn sc_next_try(
@@ -164,7 +196,13 @@ pub unsafe fn sc_next_try(
 ) -> Result<bool, SiftError> {
     let s = unsafe { scan_rs_mut(sc) };
     let step = if dir < 0 { -1 } else { 1 };
-    c_op(28, &mut sift_pg_base::req!(CSiftF2PgIo; p1: sl.cast()))?;
+    c_op(
+        28,
+        &mut CSiftF2PgIo {
+            p1: sl.cast(),
+            ..Default::default()
+        },
+    )?;
     unsafe { pg_mcxt_reset(s.rowcx) };
     if !s.started {
         s.started = true;
@@ -306,7 +344,15 @@ pub unsafe fn sc_next_try(
         let gm_eff = if !gm.is_null() { gm } else { g_ref.patch_arg };
         d_op(
             18,
-            &mut sift_pg_base::req!(CSiftF2PgIo; p0: s.rel.cast(), p1: sl.cast(), p2: gm_eff.cast_mut(), cp0: s.store.cast(), cp1: map, a: u32::from(row)),
+            &mut CSiftF2PgIo {
+                p0: s.rel.cast(),
+                p1: sl.cast(),
+                p2: gm_eff.cast_mut(),
+                cp0: s.store.cast(),
+                cp1: map,
+                a: u32::from(row),
+                ..Default::default()
+            },
         )?;
         if reloc {
             unsafe { sift_f2_gbuf_unref(gb.cast()) };
@@ -339,11 +385,17 @@ pub unsafe fn sc_analyze_next_block_try(
     rs: *mut c_void,
 ) -> Result<bool, SiftError> {
     let s = unsafe { scan_rs_mut(sc) };
-    let mut nb_io = sift_pg_base::req!(CSiftF2PgIo; p0: s.rel.cast());
+    let mut nb_io = CSiftF2PgIo {
+        p0: s.rel.cast(),
+        ..Default::default()
+    };
     c_op(6, &mut nb_io)?;
     let nb = nb_io.a.max(1);
     loop {
-        let mut bio = sift_pg_base::req!(CSiftF2PgIo; p1: rs);
+        let mut bio = CSiftF2PgIo {
+            p1: rs,
+            ..Default::default()
+        };
         d_op(16, &mut bio)?;
         if bio.a == INVALID_BLOCK_NUMBER {
             break;

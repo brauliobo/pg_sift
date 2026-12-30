@@ -535,10 +535,8 @@ pub unsafe fn cd_watch_read_page_try(
     r: *const CSiftColDeltaPageReader,
     blk: u32,
     dst: *mut c_char,
-    why_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { cd_trail_read_blk_try(&*r, blk, dst, why_out, &mut *err) }
+) -> Result<*const c_char, sift_host::SiftError> {
+    unsafe { cd_trail_read_blk_try(&*r, blk, dst) }
 }
 pub unsafe fn cd_watch_visit_try(
     fn_p: *mut c_void,
@@ -546,61 +544,49 @@ pub unsafe fn cd_watch_visit_try(
     blk: u32,
     pg: *const c_char,
     from_used: u32,
-    ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::leaf::cd_cb_bool_try(2, (fn_p, arg), pg.cast(), blk, from_used, ok_out, &mut *err)
-    }
+) -> Result<bool, sift_host::SiftError> {
+    unsafe { crate::leaf::cd_cb_bool_try(2, (fn_p, arg), pg.cast(), blk, from_used) }
 }
 pub unsafe fn cd_walk_rev_read_try(
     r: *const CSiftColDeltaPageReader,
     is_dir: bool,
     blk: u32,
     dst: *mut c_char,
-    why_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*const c_char, sift_host::SiftError> {
     let rd = unsafe { &*r };
     let f = if is_dir { rd.read_dir } else { rd.read };
-    unsafe {
-        crate::leaf::cd_cb_read_try((f as *mut u8).cast(), rd.ctx, blk, dst, why_out, &mut *err)
-    }
+    unsafe { crate::leaf::cd_cb_read_try((f as *mut u8).cast(), rd.ctx, blk, dst) }
 }
 pub unsafe fn cd_walk_rev_visit_try(
     fn_p: *mut c_void,
     arg: *mut c_void,
     pg: *const c_char,
     depth: c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::leaf::sift_f2_pg_cd_op_try(
-            3,
-            &mut CSiftF2PgIo {
-                a: 3,
-                p1: fn_p,
-                p2: arg,
-                cp0: pg.cast(),
-                i0: i64::from(depth),
-                ..Default::default()
-            },
-            &mut *err,
-        )
-    }
+) -> Result<(), sift_host::SiftError> {
+    crate::leaf::cd_op(
+        3,
+        &mut CSiftF2PgIo {
+            a: 3,
+            p1: fn_p,
+            p2: arg,
+            cp0: pg.cast(),
+            i0: i64::from(depth),
+            ..Default::default()
+        },
+    )
 }
 pub fn cd_fold_idx_alloc_cx() -> *mut c_void {
-    let mut cx = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
-    let _ = unsafe {
-        sift_f2s3_chk_mcxt_create_try(c"sift column delta fold window".as_ptr(), &mut cx, &mut eb)
-    };
-    cx.cast()
+    sift_pg_base::guard::host_out(ptr::null_mut(), |o, eb| unsafe {
+        sift_f2s3_chk_mcxt_create_try(c"sift column delta fold window".as_ptr(), o, eb)
+    })
+    .unwrap_or(ptr::null_mut())
+    .cast()
 }
 pub unsafe fn cd_own(p: *mut c_void, drop_fn: unsafe extern "C" fn(*mut c_void)) {
     let cur = unsafe { sift_r3_mcxt_current() };
-    let mut eb = SiftErrBuf::default();
-    let _ = unsafe { crate::types::sift_host_mcxt_register_cb(cur, drop_fn, p, &mut eb) };
+    let _ = sift_pg_base::guard::call_host(|eb| unsafe {
+        crate::types::sift_host_mcxt_register_cb(cur, drop_fn, p, eb)
+    });
 }
 pub unsafe fn cd_mcxt_reset(cx: *mut sift_abi::HostMemCtx) {
     unsafe { pg_mcxt_reset(cx) };
@@ -609,11 +595,7 @@ pub unsafe fn cd_fold_page_read_try(
     fn_p: *mut c_void,
     ctx: *mut c_void,
     i: c_int,
-    fs: *mut u32,
-    nr: *mut u32,
-    pg_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(u32, u32, *const c_char), sift_host::SiftError> {
     let mut io = CSiftF2PgIo {
         a: 4,
         p1: fn_p,
@@ -621,27 +603,16 @@ pub unsafe fn cd_fold_page_read_try(
         i0: i64::from(i),
         ..Default::default()
     };
-    let st = unsafe { crate::leaf::sift_f2_pg_cd_op_try(3, &mut io, &mut *err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *fs = io.b;
-            *nr = io.c;
-            *pg_out = io.cp1.cast();
-        }
-    }
-    st
+    crate::leaf::cd_op(3, &mut io)?;
+    Ok((io.b, io.c, io.cp1.cast()))
 }
 pub unsafe fn cd_fold_collect_rec_try(
     c: *mut CSiftColDeltaCollector,
     rec: *const u8,
     h: *const sift_f2_manifest::col_delta::SiftColDeltaEntryHdr,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let _f = || {
-        unsafe { sift_col_delta_collect_record(c, rec, h) };
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_col_delta_collect_record(c, rec, h) };
+    Ok(())
 }
 pub unsafe fn cd_foreign_env(
     rel: *mut sift_abi::HostRel,

@@ -73,12 +73,10 @@ sift_pg_base::pg_status! {
 pub(super) unsafe fn sift_sc_index_heap(
     index: u32,
     missing_ok: bool,
-    heap: *mut u32,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<u32, sift_host::SiftError> {
     unsafe {
-        crate::pg_prim::pg_try_eb(eb, || {
-            *heap = sift_pg_base::pg::externs::IndexGetRelation(index, missing_ok);
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_base::pg::externs::IndexGetRelation(index, missing_ok)
         })
     }
 }

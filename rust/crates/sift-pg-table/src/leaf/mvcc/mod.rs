@@ -29,9 +29,9 @@ use crate::types::{
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 const SIFT_F2_GATE_POINT_DELETE: c_int = 37;
 const SIFT_F2_GATE_LOCATE_VISIBLE: c_int = 73;

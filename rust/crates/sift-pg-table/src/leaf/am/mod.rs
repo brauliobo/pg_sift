@@ -270,19 +270,18 @@ fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
             )?
         };
         let mut recs: Vec<CPendDelRec> = Vec::with_capacity(r.dead.len());
-        let mut i = 0;
-        let mut m = 0;
-        while i < r.dead.len() {
+        let mut m = 0usize;
+        let mut rest = r.dead.as_slice();
+        while let Some(first) = rest.first() {
             crate::leaf::check_interrupts()?;
-            while m + 1 < mr.len() && mr[m + 1].key_lo <= r.dead[i].key {
-                m += 1;
-            }
+            m += mr[m + 1..].partition_point(|entry| entry.key_lo <= first.key);
+            let split = if m + 1 < mr.len() {
+                rest.partition_point(|d| d.key < mr[m + 1].key_lo)
+            } else {
+                rest.len()
+            };
             recs.clear();
-            let mut j = i;
-            while j < r.dead.len() && (m + 1 >= mr.len() || r.dead[j].key < mr[m + 1].key_lo) {
-                recs.push(r.dead[j].rec);
-                j += 1;
-            }
+            recs.extend(rest[..split].iter().map(|d| d.rec));
             let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
             let next_lo = if m + 1 < mr.len() {
                 mr[m + 1].key_lo.as_ptr()
@@ -307,7 +306,7 @@ fn rw_write_dels(r: &mut RewriteState) -> Result<(), SiftError> {
             );
             sift_part_lock_release(rel, e.part_id as u32, SIFT_PART_CHANGE, PG_EXCLUSIVE_LOCK);
             sift_del_route_finish(rel, e.part_id, e.key_lo.as_ptr(), spec, bsl);
-            i = j;
+            rest = &rest[split..];
         }
         r.recently_dead += r.dead.len() as f64;
         r.dead.clear();

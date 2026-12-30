@@ -234,10 +234,9 @@ pub unsafe fn bi_bulk_insert_try(
         dml_rel_ctx(rel, &mut rid, &mut sub, &mut is_temp, &mut vm_rmgr);
         sift_rs_tbl_f2_tid_ensure(rel, rid, sub, is_temp, vm_rmgr, store_p, n as u64)?;
         let run_res = (|| -> Result<(), SiftError> {
-            let mut from = 0usize;
             let total = n.max(0) as usize;
             let ncols = s.ncols.max(0) as usize;
-            while from < total {
+            for from in (0..total).step_by(SIFT_BULK_PACK_ROWS) {
                 let cnt = (total - from).min(SIFT_BULK_PACK_ROWS);
                 for i in 0..cnt {
                     let slot = *slots.add(from + i);
@@ -288,7 +287,6 @@ pub unsafe fn bi_bulk_insert_try(
                 pg_mcxt_reset(b.batch_cx);
                 sift_f2_pg_gate(SIFT_F2_GATE_BULK_INSERT);
                 crate::leaf::check_interrupts()?;
-                from += cnt;
             }
             Ok(())
         })();

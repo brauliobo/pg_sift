@@ -12,8 +12,8 @@ pub use crate::types::CSiftColDeltaTarget;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::hash::SIFT_FIB64;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::consts_shared::SIFT_CDDIR_FLAT_PAGES;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_shm::RelFileLocator;
@@ -282,13 +282,12 @@ fn match_run(
     let (ops, collector) = sink;
     unsafe {
         cdp_note_matches();
-        let mut lo = run.items.partition_point(|p| p.hash < q_hash);
+        let lo = run.items.partition_point(|p| p.hash < q_hash);
         let mut last_blk = INVALID_BLOCK_NUMBER;
-        while lo < run.items.len() && run.items[lo].hash == q_hash {
+        for &item in run.items[lo..].iter().take_while(|p| p.hash == q_hash) {
             if answered(reverse, collector, &*target) {
                 break;
             }
-            let item = run.items[lo];
             if item.blk != last_blk {
                 sift_pg_base::pg::check_interrupts()?;
                 let _ = read_data(rel, part_id, ver, item.blk, item.depth, page)?;
@@ -301,7 +300,6 @@ fn match_run(
                 )?;
                 last_blk = item.blk;
             }
-            lo += 1;
         }
         Ok(())
     }
@@ -311,38 +309,32 @@ pub unsafe fn sift_rs_col_delta_index_pages(
     part_id: u32,
     head: u32,
     added: c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            if sift_cache_limit_bytes() == 0 {
-                return Ok(());
-            }
-            let loc = cdp_rel_loc(rel);
-            let mut page = vec![0u8; BLCKSZ];
-            let mut cur = read_data(rel, part_id, 0, head, 0, &mut page)?;
-            let stop = (cur.left as i32 - added).max(0) as u32;
-            while cur.left > stop {
-                let key = RunKey {
-                    loc,
-                    page_gen: cur.page_gen,
-                    blk: cur.blk,
-                    left: cur.left,
-                };
-                let cached = RUN_CACHE.with(|c| c.borrow_mut().get(&key).map(|r| r.next));
-                let next = match cached {
-                    Some(n) => n,
-                    None => build_run(rel, loc, part_id, 0, cur, key, &mut page)?.next,
-                };
-                if next.left == cur.left {
-                    break;
-                }
-                cur = next;
-            }
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+) -> Result<(), sift_host::SiftError> {
+    if sift_cache_limit_bytes() == 0 {
+        return Ok(());
     }
+    let loc = cdp_rel_loc(rel);
+    let mut page = vec![0u8; BLCKSZ];
+    let mut cur = read_data(rel, part_id, 0, head, 0, &mut page)?;
+    let stop = (cur.left as i32 - added).max(0) as u32;
+    while cur.left > stop {
+        let key = RunKey {
+            loc,
+            page_gen: cur.page_gen,
+            blk: cur.blk,
+            left: cur.left,
+        };
+        let cached = RUN_CACHE.with(|c| c.borrow_mut().get(&key).map(|r| r.next));
+        let next = match cached {
+            Some(n) => n,
+            None => build_run(rel, loc, part_id, 0, cur, key, &mut page)?.next,
+        };
+        if next.left == cur.left {
+            break;
+        }
+        cur = next;
+    }
+    Ok(())
 }
 pub unsafe fn sift_rs_col_delta_data_head(
     rel: *mut HostRel,

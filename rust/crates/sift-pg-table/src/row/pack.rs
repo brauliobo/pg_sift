@@ -5,11 +5,9 @@ use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::align::align8;
 use sift_abi::format::SIFT_CC_ALG_LZ4;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_host::Host;
+use sift_host::{Host, SiftError};
 use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
-use sift_pg_base::c::{
-    CAbiHost, sift_host_check_interrupts, sift_host_colz_available, sift_host_colz_bound,
-};
+use sift_pg_base::c::{CAbiHost, sift_host_colz_available, sift_host_colz_bound};
 use sift_shred::hash::crc32c;
 use sift_table_f2::row::{
     SIFT_ROW_PACK_EXT_SENTINEL, SIFT_ROW_PACK_INLINE_MAX, SIFT_ROW_PACK_MAGIC, SIFT_ROW_PACK_ROWS,
@@ -186,13 +184,25 @@ pub unsafe fn sift_rs_row_pack_build(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
+        crate::guard::run_ffi(err, || {
+            row_pack_build_inner(rows, granules_len, out, built_out)
+        })
+    }
+}
+unsafe fn row_pack_build_inner(
+    rows: *const SiftRowsHeadC,
+    granules_len: u64,
+    out: *mut c_void,
+    built_out: *mut bool,
+) -> Result<(), SiftError> {
+    unsafe {
         *built_out = false;
         if rows.is_null() || out.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let r = &*rows;
         if r.ncols <= 0 || r.ncols > i32::from(u16::MAX) || r.nrows <= 0 || r.cols.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (nrows, ncols) = (r.nrows as usize, r.ncols as usize);
         let (col_ins, tids) = (
@@ -210,7 +220,7 @@ pub unsafe fn sift_rs_row_pack_build(
             };
             let tags_ok = col_tags_clear(col, nrows);
             if col.group1 > 0 || !col.eoff.is_null() || (col.kind != SIFT_CELL_STR && !tags_ok) {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             if col.kind == SIFT_CELL_INT {
                 let mut lo = i64::MAX;
@@ -251,7 +261,7 @@ pub unsafe fn sift_rs_row_pack_build(
             if !built {
                 break;
             }
-            crate::try_status!(sift_host_check_interrupts(err));
+            sift_pg_base::pg::check_interrupts()?;
             let from = b * SIFT_ROW_PACK_ROWS;
             let n = SIFT_ROW_PACK_ROWS.min(nrows - from);
             raw.clear();
@@ -356,7 +366,7 @@ pub unsafe fn sift_rs_row_pack_build(
         }
         if !built {
             si_reset(out);
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let flags = if has_wide {
             SIFT_RPACK_FLAG_HAS_WIDE
@@ -388,8 +398,10 @@ pub unsafe fn sift_rs_row_pack_build(
         let st = si_append(out.cast(), &section);
         if st.is_ok() {
             *built_out = true;
+            Ok(())
+        } else {
+            Err(SiftError::from_err_buf(st, &SiftErrBuf::default()))
         }
-        st
     }
 }
 pub extern "C" fn sift_rs_row_pack_set_policy(pct: c_int) -> c_int {

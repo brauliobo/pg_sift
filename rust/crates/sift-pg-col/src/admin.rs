@@ -204,14 +204,10 @@ pub unsafe fn sift_rs_col_projection_index_sql(
 ) -> Result<*mut c_char, SiftError> {
     unsafe {
         let mut eb = SiftErrBuf::default();
-        let qname = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_proj_source_qualname(source_oid, output, eb)
-        })?;
+        let qname = sift_r3_proj_source_qualname(source_oid)?;
         let qname_s = sift_pg_base::cstr::cstr_lossy(qname).into_owned();
         sift_host_free(qname);
-        let qidx = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-            sift_r3_proj_quote_ident(index_name, output, eb)
-        })?;
+        let qidx = sift_r3_proj_quote_ident(index_name)?;
         let qidx_s = sift_pg_base::cstr::cstr_lossy(qidx).into_owned();
         let mut sql = String::with_capacity(128);
         sql.push_str("CREATE INDEX ");

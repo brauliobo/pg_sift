@@ -145,18 +145,16 @@ unsafe fn sql_dispatch_stored(
         let relid = sift_cpg_arg_oid(fcinfo, 0);
         sql_require_acl(relid, sql_fn)?;
         let open_locked = || -> Result<*mut c_void, SiftError> {
-            let mut eb = SiftErrBuf::default();
-            match crate::common::try_open_rel_op(relid, NO_LOCK, &mut eb) {
+            match crate::common::try_open_rel_op(relid, NO_LOCK) {
                 Ok(r) => {
                     if r.is_null() {
-                        let _ = sift_r3_lock_unlock_oid_try(relid, ACCESS_SHARE_LOCK, &mut eb);
+                        let _ = sift_r3_lock_unlock_oid_try(relid, ACCESS_SHARE_LOCK);
                     }
                     Ok(r)
                 }
-                Err(st) => {
-                    let mut ueb = SiftErrBuf::default();
-                    let _ = sift_r3_lock_unlock_oid_try(relid, ACCESS_SHARE_LOCK, &mut ueb);
-                    Err(SiftError::from_err_buf(st, &eb))
+                Err(e) => {
+                    let _ = sift_r3_lock_unlock_oid_try(relid, ACCESS_SHARE_LOCK);
+                    Err(e)
                 }
             }
         };
@@ -206,9 +204,7 @@ unsafe fn sql_dispatch_stored(
                         ));
                     }
                     if b2 {
-                        let mut eb = SiftErrBuf::default();
-                        let (status, m, _) = cm_peek_format(rel.cast(), &mut eb)
-                            .map_err(|s| SiftError::from_err_buf(s, &eb))?;
+                        let (status, m, _) = cm_peek_format(rel.cast())?;
                         if status == SIFT_FMT_KNOWN as u64 {
                             major = m;
                         }
@@ -265,12 +261,11 @@ unsafe fn sql_open_inspect_major(
 ) -> Result<(*mut c_void, u16), SiftError> {
     unsafe {
         let idx = sql_open_inspect(sift_cpg_arg_oid(fcinfo, 0))?;
-        let mut eb = SiftErrBuf::default();
-        match cm_in_service_major(idx.cast(), &mut eb) {
+        match cm_in_service_major(idx.cast()) {
             Ok(m) => Ok((idx, m)),
-            Err(st) => {
+            Err(e) => {
                 sift_cpg_index_close(idx.cast(), NO_LOCK);
-                Err(SiftError::from_err_buf(st, &eb))
+                Err(e)
             }
         }
     }
@@ -370,9 +365,7 @@ unsafe fn sql_conn_list(fcinfo: *mut HostCallInfo) -> Result<usize, SiftError> {
                         eb,
                     )
                 })? as u32;
-                let mut eb = SiftErrBuf::default();
-                let (st_k, m, _) = cm_peek_format(idx.cast(), &mut eb)
-                    .map_err(|e| SiftError::from_err_buf(e, &eb))?;
+                let (st_k, m, _) = cm_peek_format(idx.cast())?;
                 let maj = if st_k == SIFT_FMT_KNOWN as u64 { m } else { 0 };
                 let mut pidx = 0u32;
                 if poid != 0 && maj != 0 {
@@ -488,11 +481,8 @@ unsafe fn sql_proj_index_sql(fcinfo: *mut HostCallInfo) -> Result<usize, SiftErr
         let idx_name = host_out(ptr::null_mut(), |out, eb| {
             sift_cpg_arg_cstr(fcinfo, 0, out, eb)
         })?;
-        let mut eb = SiftErrBuf::default();
-        let opt_s = crate::common::arg_cstr_opt(fcinfo, 3, &mut eb)
-            .map_err(|s| SiftError::from_err_buf(s, &eb))?;
-        let flt_s = crate::common::arg_cstr_opt(fcinfo, 4, &mut eb)
-            .map_err(|s| SiftError::from_err_buf(s, &eb))?;
+        let opt_s = crate::common::arg_cstr_opt(fcinfo, 3)?;
+        let flt_s = crate::common::arg_cstr_opt(fcinfo, 4)?;
         let leaf_slice = sift_pg_base::guard::opt_slice(leaves, n.max(0) as usize);
         let out_sql = sift_rs_col_projection_index_sql(
             idx_name,
@@ -510,9 +500,7 @@ unsafe fn sql_track_old_rows(fcinfo: *mut HostCallInfo) -> Result<usize, SiftErr
     unsafe {
         let info = access::sift_cm_trigger_info(fcinfo.cast());
         let mut ops = if info.trigger {
-            let mut eb = SiftErrBuf::default();
-            let e = col_track_entry_try(info.trigger_oid as u32, &mut eb)
-                .map_err(|s| SiftError::from_err_buf(s, &eb))?;
+            let e = col_track_entry_try(info.trigger_oid as u32)?;
             (*e).ops
         } else {
             info.format_one

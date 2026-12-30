@@ -61,25 +61,21 @@ pub struct SiftCGOrdPlainC {
 }
 fn group_runs(ent: &[OrdEnt], from: usize, n: usize, nulls: bool) -> Vec<SiftCGOrdGrpC> {
     let mut out = Vec::new();
-    let mut i = 0usize;
-    while i < n {
-        let mut j = i + 1;
-        while j < n && ent[from + j].group == ent[from + i].group {
-            j += 1;
-        }
+    let mut off = from;
+    for run in ent[from..from + n].chunk_by(|a, b| a.group == b.group) {
         let mut g = SiftCGOrdGrpC {
-            group: ent[from + i].group,
+            group: run[0].group,
             ..crate::col::gorder::seek::SiftCGOrdGrpC::default()
         };
         if nulls {
-            g.nstart = (from + i) as u32;
-            g.ncount = (j - i) as u32;
+            g.nstart = off as u32;
+            g.ncount = run.len() as u32;
         } else {
-            g.vstart = (from + i) as u32;
-            g.vcount = (j - i) as u32;
+            g.vstart = off as u32;
+            g.vcount = run.len() as u32;
         }
         out.push(g);
-        i = j;
+        off += run.len();
     }
     out
 }
@@ -200,22 +196,34 @@ unsafe fn build_block(source: BlockBuildSource, meta: BlockBuildMeta<'_>, out: *
         if grouped && let Some(ref ev) = ent {
             let gv = group_runs(ev, 0, nvals as usize, false);
             let gn = group_runs(ev, nvals as usize, nnull as usize, true);
-            let mut i = 0usize;
-            let mut j = 0usize;
-            while i < gv.len() || j < gn.len() {
-                if j >= gn.len() || (i < gv.len() && gv[i].group < gn[j].group) {
-                    gs.push(gv[i]);
-                    i += 1;
-                } else if i >= gv.len() || gn[j].group < gv[i].group {
-                    gs.push(gn[j]);
-                    j += 1;
-                } else {
-                    let mut merged = gv[i];
-                    merged.nstart = gn[j].nstart;
-                    merged.ncount = gn[j].ncount;
-                    gs.push(merged);
-                    i += 1;
-                    j += 1;
+            let (mut gv_s, mut gn_s) = (gv.as_slice(), gn.as_slice());
+            loop {
+                match (gv_s.first(), gn_s.first()) {
+                    (Some(&v), Some(&n)) if v.group < n.group => {
+                        gs.push(v);
+                        gv_s = &gv_s[1..];
+                    }
+                    (Some(&v), Some(&n)) if n.group < v.group => {
+                        gs.push(n);
+                        gn_s = &gn_s[1..];
+                    }
+                    (Some(&v), Some(&n)) => {
+                        let mut merged = v;
+                        merged.nstart = n.nstart;
+                        merged.ncount = n.ncount;
+                        gs.push(merged);
+                        gv_s = &gv_s[1..];
+                        gn_s = &gn_s[1..];
+                    }
+                    (Some(_), None) => {
+                        gs.extend_from_slice(gv_s);
+                        break;
+                    }
+                    (None, Some(_)) => {
+                        gs.extend_from_slice(gn_s);
+                        break;
+                    }
+                    (None, None) => break,
                 }
             }
             let mut vnext = 0u32;
@@ -409,8 +417,7 @@ unsafe fn ends_collect(
     let mut last = vec![SiftEntC::default(); k + 1];
     let mut nulls = vec![SiftEntC::default(); nn.max(1)];
     let mut blk = vec![SiftEntC::default(); SIFT_ESET_BLOCK];
-    let mut at = 0usize;
-    while at < nv {
+    for at in (0..nv).step_by(SIFT_ESET_BLOCK) {
         let m = SIFT_ESET_BLOCK.min(nv - at);
         let _ = unsafe { read_fn(src.cast(), blk.as_mut_ptr(), m as u32) };
         for i in 0..m {
@@ -421,19 +428,17 @@ unsafe fn ends_collect(
                 last[at + i - l0] = blk[i];
             }
         }
-        at += m;
     }
     if nn > 0 {
         let _ = unsafe { read_fn(src.cast(), nulls.as_mut_ptr(), nn as u32) };
     }
-    let mut h = k;
-    let mut s = nv - k;
-    while h > 0 && first[h - 1].key == first[h].key {
-        h -= 1;
-    }
-    while s < nv && last[s - 1 - l0].key == last[s - l0].key {
-        s += 1;
-    }
+    let h = (0..k)
+        .rev()
+        .find(|&h| first[h].key != first[h + 1].key)
+        .map_or(0, |h| h + 1);
+    let s = (nv - k..nv)
+        .find(|&s| last[s - 1 - l0].key != last[s - l0].key)
+        .unwrap_or(nv);
     let mut ent = Vec::with_capacity(h + (nv - s) + nn);
     for item in &first[..h] {
         ent.push(OrdEnt {

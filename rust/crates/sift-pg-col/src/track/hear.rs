@@ -121,16 +121,15 @@ pub fn collect_hear_tables(heapoid: u32, row: bool) -> Result<Vec<u32>, SiftErro
         if row {
             return Ok(tables);
         }
-        let mut idx = 0usize;
-        while idx < tables.len() {
-            let cur = tables[idx];
-            idx += 1;
+        let mut queue = std::collections::VecDeque::from([heapoid]);
+        while let Some(cur) = queue.pop_front() {
             let (raw, n) = th_direct_parents(cur)?;
             if n > 0 && !raw.is_null() {
                 let parents = sift_pg_base::guard::opt_slice(raw, n.max(0) as usize);
                 for &p in parents {
                     if !tables.contains(&p) {
                         tables.push(p);
+                        queue.push_back(p);
                     }
                 }
                 sift_host_free(raw);
@@ -168,7 +167,7 @@ pub fn drop_triggers_and_cci(
         for &tp in trigs {
             (host_result!(sift_r3_th_drop_trigger(index, (*tp).oid)))?;
         }
-        host_result!(sift_r3_th_cci())
+        sift_r3_th_cci()
     }
 }
 fn plan_list_append(

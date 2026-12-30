@@ -2,7 +2,7 @@ use crate::common::{TABLE_ERR_SERIALIZATION_FAILURE, cstr_str, raise_pg_err};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use sift_abi::{HostRel, HostTransactionStage, SiftErrBuf};
+use sift_abi::{HostRel, HostTransactionStage};
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 const SIFT_COL_DELTA_REGROUPS: c_int = 8;
 static REENCODES: AtomicU64 = AtomicU64::new(0);
@@ -48,7 +48,6 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
     next: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let mut ord = ptr::null_mut();
         let mut nlive: c_int = 0;
         let mut pages = ptr::null_mut();
@@ -56,20 +55,19 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
         regroup_stage_blocks(cd, pressure, &mut ord, &mut nlive, &mut pages, &mut npages)?;
         let mut regroups = 0;
         let mut lo = 0;
-        while lo < nlive {
+        loop {
+            if lo >= nlive {
+                break;
+            }
             sift_pg_base::pg::check_interrupts()?;
             let part_id = cdf_item_part_id(cd.cast_const().cast(), ord, lo);
-            let mut hi = lo;
-            while hi < nlive {
-                if cdf_item_part_id(cd.cast_const().cast(), ord, hi) != part_id {
-                    break;
-                }
-                hi += 1;
-            }
+            let hi = (lo..nlive)
+                .find(|&i| cdf_item_part_id(cd.cast_const().cast(), ord, i) != part_id)
+                .unwrap_or(nlive);
             let mut moved = 0;
             let mut reenc = 0u64;
             let mut preads = 0u64;
-            let st = sift_r3_cdf_flush_part_try(CdfFlushPartReq {
+            let res = sift_r3_cdf_flush_part_try(CdfFlushPartReq {
                 rel,
                 store_p: store,
                 ts: st_ptr,
@@ -81,11 +79,10 @@ pub unsafe fn sift_rs_col_delta_flush_stage_loop(
                 mo: &mut moved,
                 re: &mut reenc,
                 pr: &mut preads,
-                err: &mut eb,
             });
             REENCODES.fetch_add(reenc, Ordering::Relaxed);
             PARTLIST_READS.fetch_add(preads, Ordering::Relaxed);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            res?;
             if moved == 0 {
                 lo = hi;
                 continue;

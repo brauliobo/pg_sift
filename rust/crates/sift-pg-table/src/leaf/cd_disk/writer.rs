@@ -38,10 +38,8 @@ pub unsafe fn cdd_read_page_try(
     ctx: *mut c_void,
     blk: u32,
     dst: *mut c_char,
-    why: &mut *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::leaf::cd_cb_read_try((fn_ptr as *mut u8).cast(), ctx, blk, dst, why, err) }
+) -> Result<*const c_char, sift_host::SiftError> {
+    unsafe { crate::leaf::cd_cb_read_try((fn_ptr as *mut u8).cast(), ctx, blk, dst) }
 }
 pub unsafe fn cdd_extract_blk_try(
     rel: *mut sift_abi::HostRel,

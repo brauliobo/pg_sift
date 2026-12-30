@@ -116,7 +116,7 @@ pub unsafe fn sift_rs_tbl_f2_predicate_scan(
     rel: *mut HostRel,
     snap: *mut sift_abi::HostSnap,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_base::host_result!(predicate_scan_try(rel, snap)) }
+    unsafe { predicate_scan_try(rel, snap) }
 }
 pub unsafe fn sift_rs_mv_page_pdel_get(
     pdel_ptr: *mut SiftTblPagePdelRs,

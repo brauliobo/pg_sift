@@ -82,16 +82,16 @@ fn anchor_bytes(n: u32) -> u64 {
 }
 #[inline]
 fn get_varint_upto(b: &[u8], pos: usize, max_bits: u32) -> Option<(u64, usize)> {
-    let (mut v, mut sh) = (0u64, 0u32);
-    let mut i = pos;
-    while i < b.len() && sh < max_bits {
-        let byte = b[i];
-        v |= u64::from(byte & 0x7F) << sh;
-        i += 1;
-        if (byte & 0x80) == 0 {
-            return Some((v, i));
+    let mut v = 0u64;
+    for (k, &byte) in b[pos..].iter().enumerate() {
+        let sh = (k as u32) * 7;
+        if sh >= max_bits {
+            break;
         }
-        sh += 7;
+        v |= u64::from(byte & 0x7F) << sh;
+        if (byte & 0x80) == 0 {
+            return Some((v, pos + k + 1));
+        }
     }
     None
 }
@@ -186,8 +186,8 @@ pub unsafe fn sift_cgord_str_get(
         if idx + 1 < sr.next {
             *sr = SiftCStrPosC::default();
         }
-        let (mut pos, mut olen, mut i) = (sr.pos as usize, sr.olen as usize, sr.next);
-        while i <= idx {
+        let (mut pos, mut olen, start) = (sr.pos as usize, sr.olen as usize, sr.next);
+        for i in start..=idx {
             let Some((sh_v, p1)) = get_varint_upto(bytes, pos, 35) else {
                 return false;
             };
@@ -216,7 +216,6 @@ pub unsafe fn sift_cgord_str_get(
                 pos: pos as u32,
                 olen: olen as u32,
             };
-            i += 1;
         }
         *slen = olen as u32;
         true

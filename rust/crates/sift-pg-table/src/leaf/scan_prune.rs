@@ -251,11 +251,21 @@ pub unsafe fn pr_granule_try(
             {
                 continue;
             }
-            let mut dio = sift_pg_base::req!(CSiftF2PgIo; p0: rel.cast(), cp0: pin.part.cast(), a: 2, b: ph as u32);
+            let mut dio = CSiftF2PgIo {
+                p0: rel.cast(),
+                cp0: pin.part.cast(),
+                a: 2,
+                b: ph as u32,
+                ..Default::default()
+            };
             let _ = d_op(23, &mut dio);
             if !dio.p1.is_null() {
-                let mut pio =
-                    sift_pg_base::req!(CSiftF2PgIo; cp0: pr_ptr.cast(), cp1: dio.p1, a: 3);
+                let mut pio = CSiftF2PgIo {
+                    cp0: pr_ptr.cast(),
+                    cp1: dio.p1,
+                    a: 3,
+                    ..Default::default()
+                };
                 let _ = d_op(23, &mut pio);
                 let dc = pio.p2.cast::<CSiftDictPredCache>();
                 pm.part_dict[k] = dc;
@@ -370,12 +380,26 @@ pub(crate) unsafe fn pr_rows_try(
                 let mut nl = vec![false; nrows];
                 let mut tg = vec![0u8; nrows];
                 let mut dt: CSiftGranuleDict = FromZeros::new_zeroed();
-                let mut cio = sift_pg_base::req!(CSiftF2PgIo; cp0: gb_raw.cast(), p1: cd.as_mut_ptr().cast(), p2: nl.as_mut_ptr().cast(), p3: ptr::from_mut(&mut dt).cast(), a: 0, b: ph as u32);
+                let mut cio = CSiftF2PgIo {
+                    cp0: gb_raw.cast(),
+                    p1: cd.as_mut_ptr().cast(),
+                    p2: nl.as_mut_ptr().cast(),
+                    p3: ptr::from_mut(&mut dt).cast(),
+                    a: 0,
+                    b: ph as u32,
+                    ..Default::default()
+                };
                 d_op(23, &mut cio)?;
                 let wb = if cio.b0 {
                     d_op(
                         23,
-                        &mut sift_pg_base::req!(CSiftF2PgIo; cp0: gb_raw.cast(), p1: tg.as_mut_ptr().cast(), a: 1, b: ph as u32),
+                        &mut CSiftF2PgIo {
+                            cp0: gb_raw.cast(),
+                            p1: tg.as_mut_ptr().cast(),
+                            a: 1,
+                            b: ph as u32,
+                            ..Default::default()
+                        },
                     )?;
                     unsafe { sift_rs_f2_tags_has_wide(tg.as_ptr(), gb.nrows) }
                 } else {
@@ -627,14 +651,10 @@ pub unsafe fn sp_next_partition_try(
         sp_rd_dir(rel, c, rt.block, usize::from(rt.level), w)?;
         c.started = true;
     }
-    let mut lv = 0usize;
-    while lv <= usize::from(rt.level) && c.next[lv] == c.count[lv] {
-        lv += 1;
-    }
-    if lv > usize::from(rt.level) {
+    let Some(mut lv) = (0..=usize::from(rt.level)).find(|&lv| c.next[lv] != c.count[lv]) else {
         *o = false;
         return Ok(());
-    }
+    };
     while lv > 0 {
         let b = c.children[lv - 1][c.next[lv] as usize];
         c.next[lv] += 1;

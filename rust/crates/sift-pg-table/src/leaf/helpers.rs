@@ -100,9 +100,7 @@ pub fn locate_cached_read_res(
     tid: u64,
     loc: *mut CSiftF2Loc,
 ) -> Result<bool, SiftError> {
-    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_rs_f2_locate_cached_read(rel, store, tid, loc.cast(), output, eb)
-    })
+    unsafe { sift_rs_f2_locate_cached_read(rel, store, tid, loc.cast()) }
 }
 pub fn tid_next_packed(
     rel: *mut HostRel,
@@ -142,10 +140,14 @@ pub fn set_slot_tid_for_rel(
     rel: *mut HostRel,
     tid: u64,
 ) -> Result<(), SiftError> {
-    let rid = rel_id(rel);
     d_op(
         2,
-        &mut sift_pg_base::req!(CSiftF2PgIo; p1: slot.cast(), u0: tid, a: rid),
+        &mut CSiftF2PgIo {
+            p1: slot.cast(),
+            u0: tid,
+            a: rel_id(rel),
+            ..Default::default()
+        },
     )
 }
 pub fn cd_visit_n(id: u32, n: u64) {

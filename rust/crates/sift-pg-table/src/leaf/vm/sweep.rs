@@ -614,9 +614,12 @@ pub unsafe fn vm_io_try(
                     deferred: false,
                 };
                 sift_tbl_vacuum_orphan_batch_init(&mut batch, io.a);
-                let mut i = 0;
+                let mut done = 0;
                 let res = (|| -> Result<(), SiftError> {
-                    while i < io.i0 && !sift_maint_step_spent(cap) {
+                    for i in 0..io.i0 {
+                        if sift_maint_step_spent(cap) {
+                            break;
+                        }
                         let (idx_rel, stat_slot) =
                             (*indexes.add(i as usize), stats.add(i as usize));
                         vm_op(&mut CSiftF2PgIo {
@@ -630,14 +633,14 @@ pub unsafe fn vm_io_try(
                             a: 12,
                             ..Default::default()
                         })?;
-                        i += 1;
+                        done = i + 1;
                     }
                     Ok(())
                 })();
                 sift_tbl_vacuum_orphan_batch_free(&mut batch);
                 res?;
                 sift_r3_l0_pace_pay_try()?;
-                io.b0 = i == io.i0 && !batch.deferred;
+                io.b0 = done == io.i0 && !batch.deferred;
             }
             15 => match io.i0 {
                 1 => vm_op(&mut CSiftF2PgIo {

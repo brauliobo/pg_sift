@@ -10,7 +10,6 @@ use crate::lock::tier1::{
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::externs::sift_r3_host_rel_name;
 use sift_shm::RelFileLocator;
 const TM_WOULD_BLOCK: c_int = 6;
@@ -371,7 +370,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
 ) -> c_int {
     unsafe {
         tbl_pg_val(rel, || {
-            host_result!(lrow_stage_flush_try(rel))?;
+            lrow_stage_flush_try(rel)?;
             let mut cur = *tid;
             let mut traversed = false;
             let mut at_latest = false;

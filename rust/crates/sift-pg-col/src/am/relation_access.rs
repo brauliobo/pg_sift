@@ -58,6 +58,12 @@ pub unsafe fn sift_cpg_palloc(
     unsafe { crate::pg_prim::sift_cpg_palloc(cx, sz, zero, out, err) }
 }
 pub use crate::pg_prim::sift_cpg_mcxt_create;
+#[inline]
+pub(crate) unsafe fn create_cur_mcxt(name: &core::ffi::CStr) -> Result<*mut HostMemCtx, SiftError> {
+    host_out(ptr::null_mut(), |o, eb| unsafe {
+        sift_cpg_mcxt_create(sift_cpg_mcxt_current(), name.as_ptr(), true, o, eb)
+    })
+}
 pub use sift_pg_base::pg::mcxt::{
     mcxt_current as sift_cpg_mcxt_current, mcxt_switch as sift_cpg_mcxt_switch,
 };
@@ -109,21 +115,12 @@ pub unsafe fn cm_opt_str_raw(index: *mut HostRel, field_id: i64) -> (*const c_ch
     }
 }
 #[inline]
-pub unsafe fn cm_pstrdup(
-    s: *const c_char,
-    err: &mut SiftErrBuf,
-) -> Result<*mut c_char, SiftStatus> {
+pub unsafe fn cm_pstrdup(s: *const c_char) -> Result<*mut c_char, SiftError> {
     unsafe {
         let len = sift_pg_base::cstr::cstr_bytes(s).len();
-        let mut dst = ptr::null_mut();
-        let st = sift_cpg_palloc(
-            sift_cpg_mcxt_current().cast(),
-            len + 1,
-            false,
-            &mut dst,
-            err,
-        );
-        st.into_result()?;
+        let dst = host_out(ptr::null_mut(), |out, eb| {
+            sift_cpg_palloc(sift_cpg_mcxt_current().cast(), len + 1, false, out, eb)
+        })?;
         sift_pg_base::guard::copy_opt(s.cast::<u8>(), dst.cast::<u8>(), len + 1);
         Ok(dst.cast())
     }
@@ -275,41 +272,17 @@ pub unsafe fn sift_r3_proj_filter_served_pg(
         res
     }
 }
-pub unsafe fn sift_r3_proj_quote_ident(
-    ident: *const c_char,
-    out: &mut *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    *out = ptr::null();
-    let (mut c_res, c_source) = (ptr::null_mut(), 0u64);
-    let st = unsafe {
-        access::sift_cm_proj_quote_ident(
-            false,
-            c_source,
-            (ident as *mut u8).cast(),
-            &mut c_res,
-            err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        *out = c_res.cast();
-    }
-    st
+pub unsafe fn sift_r3_proj_quote_ident(ident: *const c_char) -> Result<*const c_char, SiftError> {
+    host_out(ptr::null_mut(), |o, eb| unsafe {
+        access::sift_cm_proj_quote_ident(false, 0, (ident as *mut u8).cast(), o, eb)
+    })
+    .map(|p| p.cast_const().cast())
 }
-pub unsafe fn sift_r3_proj_source_qualname(
-    source: u32,
-    out: &mut *mut c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    *out = ptr::null_mut();
-    let c_p0: *mut c_void = ptr::null_mut();
-    let mut c_res = ptr::null_mut();
-    let st =
-        unsafe { access::sift_cm_proj_quote_ident(true, source as u64, c_p0, &mut c_res, err) };
-    if st == SiftStatus::Ok {
-        *out = c_res.cast();
-    }
-    st
+pub unsafe fn sift_r3_proj_source_qualname(source: u32) -> Result<*mut c_char, SiftError> {
+    host_out(ptr::null_mut(), |o, eb| unsafe {
+        access::sift_cm_proj_quote_ident(true, source as u64, ptr::null_mut(), o, eb)
+    })
+    .map(|p| p.cast())
 }
 pub unsafe fn sift_r3_ix_att_pos_pg(
     ix: *mut sift_abi::HostRel,

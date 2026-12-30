@@ -19,32 +19,27 @@ use sift_pg_col::am::index_options::{
 pub use sift_pg_col::host::types::CDefPair;
 use std::ffi::CString;
 fn projection_syntax_check(value: &str) -> Option<&'static str> {
-    let bytes = value.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        while i < bytes.len() && bytes[i] == b' ' {
-            i += 1;
-        }
-        if i >= bytes.len() {
+    let mut rest = value.as_bytes();
+    while !rest.is_empty() {
+        let skip = rest.iter().position(|&b| b != b' ').unwrap_or(rest.len());
+        rest = &rest[skip..];
+        if rest.is_empty() {
             break;
         }
-        let start = i;
-        while i < bytes.len()
-            && (bytes[i].is_ascii_lowercase()
-                || bytes[i].is_ascii_digit()
-                || bytes[i] == b'_'
-                || bytes[i] == b'$')
-        {
-            i += 1;
-        }
-        let n = i - start;
-        if n == 0 || bytes[start].is_ascii_digit() || (i < bytes.len() && bytes[i] != b',') {
+        let n = rest
+            .iter()
+            .position(|&b| {
+                !(b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'$')
+            })
+            .unwrap_or(rest.len());
+        if n == 0 || rest[0].is_ascii_digit() || (n < rest.len() && rest[n] != b',') {
             return Some(
                 "a list of projection names (lower case letters, digits, _ and $) separated by commas",
             );
         }
-        if i < bytes.len() && bytes[i] == b',' {
-            i += 1;
+        rest = &rest[n..];
+        if let Some(after) = rest.strip_prefix(b",") {
+            rest = after;
         }
     }
     None

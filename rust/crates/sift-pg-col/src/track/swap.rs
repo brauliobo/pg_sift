@@ -93,16 +93,11 @@ pub unsafe fn sift_rs_col_hear_remove(index: *mut HostRel) -> Result<(), SiftErr
     unsafe {
         let tlist = find_trigs_list(index, false)?;
         let trigs = extract_trigs(tlist.cast())?;
-        let mut eb = SiftErrBuf::default();
         for &tp in &trigs {
             let relid = (*tp).relid;
             if !lock_briefly_impl(relid, ACCESS_EXCLUSIVE_LOCK)? {
-                let mut tname_raw = ptr::null_mut();
-                let _ = crate::am::relation_access::sift_r3_lock_rel_name_try(
-                    relid,
-                    &mut tname_raw,
-                    &mut eb,
-                );
+                let tname_raw = crate::am::relation_access::sift_r3_lock_rel_name_try(relid)
+                    .unwrap_or(ptr::null_mut());
                 let tname = if tname_raw.is_null() {
                     String::from("(unknown)")
                 } else {
@@ -158,30 +153,30 @@ pub unsafe extern "C" fn sift_rs_col_hear_swap_xact(
     unsafe {
         let _f = || {
             if is_pre_commit && has_xid {
-                let mut eb = SiftErrBuf::default();
-                host_result!(sift_r3_th_cci())?;
+                sift_r3_th_cci()?;
                 let pending = HEAR_SWAPS.with(|s| core::mem::take(&mut *s.borrow_mut()));
-                let (mut keep, mut idx) = (Vec::new(), 0usize);
-                while idx < pending.len() {
-                    let sw = &pending[idx];
-                    let mut done = false;
-                    let st = sift_r3_th_swap_pre_commit_one(
-                        sw.origin,
-                        sw.copy,
-                        sw.triggers.as_ptr(),
-                        sw.triggers.len() as i32,
-                        &mut done,
-                        &mut eb,
-                    );
-                    if !st.is_ok() {
-                        keep.extend_from_slice(&pending[idx..]);
-                        HEAR_SWAPS.with(|s| *s.borrow_mut() = keep);
-                        return Err(SiftError::from_err_buf(st, &eb));
-                    }
+                let mut keep = Vec::new();
+                for (idx, sw) in pending.iter().enumerate() {
+                    let done = match sift_pg_base::guard::host_out(false, |o, eb| {
+                        sift_r3_th_swap_pre_commit_one(
+                            sw.origin,
+                            sw.copy,
+                            sw.triggers.as_ptr(),
+                            sw.triggers.len() as i32,
+                            o,
+                            eb,
+                        )
+                    }) {
+                        Ok(d) => d,
+                        Err(e) => {
+                            keep.extend_from_slice(&pending[idx..]);
+                            HEAR_SWAPS.with(|s| *s.borrow_mut() = keep);
+                            return Err(e);
+                        }
+                    };
                     if !done {
                         keep.push(sw.clone());
                     }
-                    idx += 1;
                 }
                 HEAR_SWAPS.with(|s| *s.borrow_mut() = keep);
             }

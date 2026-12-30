@@ -177,19 +177,24 @@ pub fn like_prefix_bytes(pat: &[u8], buf: &mut [u8], rest: &mut usize) -> isize 
     if !unsafe { sift_r3_pred_db_encoding_allows_like() } {
         return -1;
     }
-    let (mut n, mut i) = (0usize, 0usize);
-    while i < pat.len() && pat[i] != b'%' && pat[i] != b'_' {
-        if pat[i] == b'\\' {
-            if i + 1 >= pat.len() {
-                return -1;
-            }
-            i += 1;
+    let mut n = 0usize;
+    let mut it = pat.iter().enumerate();
+    while let Some((i, &b)) = it.next() {
+        if b == b'%' || b == b'_' {
+            *rest = i;
+            return n as isize;
         }
-        buf[n] = pat[i];
+        buf[n] = if b == b'\\' {
+            let Some((_, &esc)) = it.next() else {
+                return -1;
+            };
+            esc
+        } else {
+            b
+        };
         n += 1;
-        i += 1;
     }
-    *rest = i;
+    *rest = pat.len();
     n as isize
 }
 #[inline]

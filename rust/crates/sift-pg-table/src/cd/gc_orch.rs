@@ -232,8 +232,7 @@ pub unsafe fn cdfo_gc_run_rs(
     klo: *const u8,
     ofx: u64,
     out: *mut CSiftColDeltaGc,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut g = GcHostCtx {
             rel,
@@ -259,14 +258,12 @@ pub unsafe fn cdfo_gc_run_rs(
             },
             shrink_prefix: crate::cd::xlog::CSiftColDeltaAnchor::default(),
         };
-        crate::guard::run_ffi(err, || {
-            sift_rs_cdfo_gc_run(
-                (&raw mut g).cast(),
-                gc_op_cb,
-                &mut (*out).gone,
-                &mut (*out).bytes_written,
-            )
-        })
+        sift_rs_cdfo_gc_run(
+            (&raw mut g).cast(),
+            gc_op_cb,
+            &mut (*out).gone,
+            &mut (*out).bytes_written,
+        )
     }
 }
 pub unsafe fn cdfo_min_xid_rs(

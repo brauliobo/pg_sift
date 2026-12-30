@@ -266,9 +266,15 @@ struct AlignedShift([[u32; 8]; GQ_WSIMD + 1]);
 const fn make_gq_idx() -> AlignedIdx {
     let mut tbl = [[0u8; 32]; GQ_WSIMD + 1];
     let mut w = 0usize;
-    while w <= GQ_WSIMD {
+    loop {
+        if w > GQ_WSIMD {
+            break;
+        }
         let mut j = 0usize;
-        while j < 8 {
+        loop {
+            if j >= 8 {
+                break;
+            }
             let base = ((j * w) >> 3) as u8;
             tbl[w][4 * j] = base;
             tbl[w][4 * j + 1] = base + 1;
@@ -284,9 +290,15 @@ const fn make_gq_idx() -> AlignedIdx {
 const fn make_gq_shift() -> AlignedShift {
     let mut tbl = [[0u32; 8]; GQ_WSIMD + 1];
     let mut w = 0usize;
-    while w <= GQ_WSIMD {
+    loop {
+        if w > GQ_WSIMD {
+            break;
+        }
         let mut j = 0usize;
-        while j < 8 {
+        loop {
+            if j >= 8 {
+                break;
+            }
             tbl[w][j] = ((j * w) & 7) as u32;
             j += 1;
         }

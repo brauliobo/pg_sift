@@ -136,12 +136,10 @@ pub unsafe fn trail_read_blk_cb(
     ctx: *mut c_void,
     blk: u32,
     dst: *mut c_char,
-    why_out: *mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*const c_char, sift_host::SiftError> {
     unsafe {
         let t = &*ctx.cast::<Trail>();
-        sift_pg_cd_trail_read_blk_try(&t.reader, blk, dst, why_out, &mut *err)
+        sift_pg_cd_trail_read_blk_try(&t.reader, blk, dst)
     }
 }
 pub unsafe fn trail_free(t: &mut Trail) {
@@ -587,8 +585,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_apply(
                 / u64::from(gpatches))
             .clamp(128, 2048) as u32;
             let end = r0.saturating_add(nrows);
-            let mut lo = r0;
-            while lo < end {
+            for lo in (r0..end).step_by(step as usize) {
                 let hi = lo.saturating_add(step).min(end);
                 let gm = sift_col_delta_fold_idx_gran_slice(
                     FoldIdxGranReq {
@@ -605,7 +602,6 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_apply(
                     hi,
                 );
                 apply_gm(f, gm);
-                lo = hi;
             }
             sift_col_delta_fold_idx_reset(f.idx);
             return;

@@ -149,14 +149,9 @@ pub unsafe fn ops_leaf_top_key(
     }
 }
 /* ---- Upgrade host hooks ---- */
-pub unsafe fn upg_open_try(relid: u32, ro: *mut *mut HostRel, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let (p, _) = upg_op(1, relid, ptr::null_mut(), 0)?;
-            *ro = p.cast();
-            Ok(())
-        })
-    }
+pub unsafe fn upg_open_try(relid: u32) -> Result<*mut HostRel, sift_host::SiftError> {
+    let (p, _) = upg_op(1, relid, ptr::null_mut(), 0)?;
+    Ok(p.cast())
 }
 pub unsafe fn upg_peek_try(
     rel: *mut HostRel,
@@ -179,9 +174,8 @@ pub unsafe fn upg_resolve_major_try(
 pub unsafe fn upg_corrupt_try(
     rel: *mut HostRel,
     msg: *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { crate::guard::run_ffi(err, || crate::leaf::cd_report_err(rel, 0, msg)) }
+) -> Result<(), sift_host::SiftError> {
+    crate::leaf::cd_report_err(rel, 0, msg)
 }
 fn fmt_size_pretty(bytes: u64) -> String {
     let limit = 10 * 1024u64;

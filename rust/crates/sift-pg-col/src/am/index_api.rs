@@ -18,7 +18,10 @@ use crate::scope::journal::SiftConnStampC;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftStatus};
-use sift_pg_base::pg::frame::global as pg_global;
+use sift_host::SiftError;
+use sift_pg_base::guard::host_out;
+use sift_pg_base::host_result;
+use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
 use sift_pg_core::abi::SiftColDef;
 use sift_pg_core::sys::root::col::abi::{SiftColPred, SiftColValue};
 pub unsafe extern "C" fn sift_col_am_oid() -> u32 {
@@ -67,12 +70,9 @@ pub unsafe extern "C" fn sift_col_ops(idx: *mut HostRel) -> *const c_void {
         if !info.cache.is_null() {
             return *(info.cache.cast::<*const c_void>());
         }
-        pg_rs_call_out(idx, ptr::null(), |out, eb| match cm_col_ops(idx, eb) {
-            Ok(o) => {
-                *out = o;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
+        pg_result_out(idx, ptr::null(), |out| {
+            *out = cm_col_ops(idx)?;
+            Ok(())
         })
     }
 }
@@ -100,24 +100,27 @@ pub unsafe fn sift_col_rekey(
 }
 pub unsafe extern "C" fn sift_col_index_stale(oid: u32) -> bool {
     unsafe {
-        pg_global::call_out(false, |out, eb| {
-            let mut idx = ptr::null_mut();
-            crate::try_status!(sift_cpg_index_open(oid, ACCESS_SHARE_LOCK, &mut idx, eb));
-            if sift_col_is_index(idx) {
+        pg_global::result_out(false, |out| {
+            let idx = host_out(ptr::null_mut(), |o, eb| {
+                sift_cpg_index_open(oid, ACCESS_SHARE_LOCK, o, eb)
+            })?;
+            let res = (|| -> Result<bool, SiftError> {
+                if !sift_col_is_index(idx) {
+                    return Ok(false);
+                }
                 let info = cm_rel_info(idx);
                 let mut rel = info.cache;
                 if rel.is_null() {
-                    let st = sift_rs_col_build_rel(idx, info.index_context, &mut rel, eb);
-                    if st != SiftStatus::Ok {
-                        sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
-                        return st;
-                    }
+                    rel = host_out(ptr::null_mut(), |o, eb| {
+                        sift_rs_col_build_rel(idx, info.index_context, o, eb)
+                    })?;
                     access::sift_cm_set_cache(idx.cast(), rel);
                 }
-                *out = (*(rel.cast::<CSiftColRel>())).stale;
-            }
+                Ok((*(rel.cast::<CSiftColRel>())).stale)
+            })();
             sift_cpg_index_close(idx, ACCESS_SHARE_LOCK);
-            SiftStatus::Ok
+            *out = res?;
+            Ok(())
         })
     }
 }
@@ -174,18 +177,24 @@ pub unsafe extern "C" fn sift_col_rel_private(
 }
 pub unsafe extern "C" fn sift_col_peer_open(oid: u32) -> *mut sift_abi::HostRel {
     unsafe {
-        pg_global::call_out(ptr::null_mut(), |out, eb| {
-            let mut oc_res = ptr::null_mut();
-            crate::try_status!(access::sift_cm_get_relation(oid as u64, &mut oc_res, eb));
-            if oc_res.is_null() {
+        pg_global::result_out(ptr::null_mut(), |out| {
+            let rel = host_out(ptr::null_mut(), |o, eb| {
+                access::sift_cm_get_relation(oid as u64, o, eb)
+            })?;
+            if rel.is_null() {
                 let msg = std::ffi::CString::new(std::format!(
                     "sift: index {oid} of a locked table does not exist"
                 ))
                 .unwrap_or_default();
-                return sift_r3_raise_err_try(0, msg.as_ptr(), ptr::null(), ptr::null(), eb);
+                return host_result!(sift_r3_raise_err_try(
+                    0,
+                    msg.as_ptr(),
+                    ptr::null(),
+                    ptr::null()
+                ));
             }
-            *out = oc_res.cast();
-            SiftStatus::Ok
+            *out = rel.cast();
+            Ok(())
         })
     }
 }

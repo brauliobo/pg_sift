@@ -8,7 +8,7 @@ use crate::f2::gcache::{
 use crate::host::{sift_cache_limit_bytes, sift_cache_tick};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_pg_base::c::sift_host_free;
 use sift_shm::RelFileLocator;
 use sift_table_am::gcache::FrameCacheKey;
@@ -308,14 +308,10 @@ pub unsafe fn sift_rs_f2_locate_cached_read(
     store: *mut crate::types::CSiftF2Store,
     tid: u64,
     loc: *mut c_void,
-    found_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            sift_r3_gc_locate_checked_try(rel, store.cast(), tid, loc.cast(), found_out)
-        })
-    }
+) -> Result<bool, sift_host::SiftError> {
+    let mut found = false;
+    unsafe { sift_r3_gc_locate_checked_try(rel, store.cast(), tid, loc.cast(), &mut found) }?;
+    Ok(found)
 }
 pub extern "C" fn sift_rs_test_f2_gcache_refs() -> i64 {
     GC.with(|c| {

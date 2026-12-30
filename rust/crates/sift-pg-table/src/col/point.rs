@@ -161,24 +161,23 @@ fn pk_build(
     let (mut keys, mut b, mut at) = (0u32, 0u32, 0u64);
     let rbits = u32::from(par.rbits);
     let rmask = (1u64 << rbits) - 1;
-    for i in 0..e.len() {
-        let bk = ((e[i].0 as u64) >> rbits) as u32;
-        while b <= bk {
-            let off = (b as usize) * 4;
+    for (i, &(k, v)) in e.iter().enumerate() {
+        let bk = ((k as u64) >> rbits) as u32;
+        for b_cur in b..=bk {
+            let off = (b_cur as usize) * 4;
             buf[off..off + 4].copy_from_slice(&(i as u32).to_le_bytes());
-            b += 1;
         }
-        if i == 0 || e[i].0 != e[i - 1].0 {
+        b = bk + 1;
+        if i == 0 || k != e[i - 1].0 {
             keys += 1;
         }
-        pk_put(&mut buf[dirbytes..], at, (e[i].0 as u64) & rmask);
-        pk_put(&mut buf[dirbytes..], at + u64::from(rbits), e[i].1);
+        pk_put(&mut buf[dirbytes..], at, (k as u64) & rmask);
+        pk_put(&mut buf[dirbytes..], at + u64::from(rbits), v);
         at += u64::from(rbits) + u64::from(pbits);
     }
-    while b <= par.nbuckets {
-        let off = (b as usize) * 4;
+    for b_cur in b..=par.nbuckets {
+        let off = (b_cur as usize) * 4;
         buf[off..off + 4].copy_from_slice(&n.to_le_bytes());
-        b += 1;
     }
     buf.truncate(bytes as usize);
     Some((par, buf, keys))
@@ -186,20 +185,14 @@ fn pk_build(
 fn pk_try(e: &[(i64, u64)], nk: u32, tid: bool) -> Option<(SiftCPackParC, Vec<u8>, u32, u32, u32)> {
     let n = e.len() as u32;
     let mut old = u64::from(cpoint_slots(nk, true)) * 8;
-    let mut i = 0usize;
-    while i < e.len() {
-        let mut j = i + 1;
-        while j < e.len() && e[j].0 == e[i].0 {
-            j += 1;
-        }
-        let run = (j - i) as u32;
+    for grp in e.chunk_by(|a, b| a.0 == b.0) {
+        let run = grp.len() as u32;
         if run > 1 {
             old += 8 + (if tid { 2 } else { 4 }) * u64::from(run);
         }
         if run > SIFT_CPOINT_PK_RUN {
             return None;
         }
-        i = j;
     }
     let (pbase, pmul) = if tid {
         let mut pb = u64::MAX;
@@ -287,16 +280,11 @@ unsafe fn point_build(
         if dense > 0 {
             e.dedup();
         }
-        let (mut nk, mut nr, mut i) = (0u32, 0u32, 0usize);
-        while i < e.len() {
-            let mut j = i + 1;
-            while j < e.len() && e[j].0 == e[i].0 {
-                j += 1;
-            }
+        let (mut nk, mut nr) = (0u32, 0u32);
+        for grp in e.chunk_by(|a, b| a.0 == b.0) {
             nk += 1;
-            let run = (j - i) as u32;
+            let run = grp.len() as u32;
             nr += if dense > 0 && run > dense { 1 } else { run };
-            i = j;
         }
         if !par.is_null() {
             *par = SiftCPackParC::default();
@@ -316,16 +304,10 @@ unsafe fn point_build(
             };
         }
         if dense > 0 {
-            let mut fp = Vec::with_capacity(nk as usize);
-            let mut idx = 0usize;
-            while idx < e.len() {
-                let mut j = idx + 1;
-                while j < e.len() && e[j].0 == e[idx].0 {
-                    j += 1;
-                }
-                fp.push((fmix64(e[idx].0 as u64) & 0xFFFF_FFFF) as u32);
-                idx = j;
-            }
+            let mut fp: Vec<u32> = e
+                .chunk_by(|a, b| a.0 == b.0)
+                .map(|grp| (fmix64(grp[0].0 as u64) & 0xFFFF_FFFF) as u32)
+                .collect();
             fp.sort_unstable();
             if fp.windows(2).any(|w| w[0] == w[1]) {
                 return PointBuildStats {
@@ -338,25 +320,21 @@ unsafe fn point_build(
         }
         let nslots = cpoint_slots(nk, exact);
         let mut table = vec![SIFT_CPOINT_EMPTY; nslots as usize];
-        let (mut lists, mut idx) = (Vec::new(), 0usize);
-        while idx < e.len() {
-            let mut j = idx + 1;
-            while j < e.len() && e[j].0 == e[idx].0 {
-                j += 1;
-            }
-            let h = fmix64(e[idx].0 as u64);
+        let mut lists = Vec::new();
+        for grp in e.chunk_by(|a, b| a.0 == b.0) {
+            let h = fmix64(grp[0].0 as u64);
             let mut p = cpoint_pos(h, nslots, exact);
-            let run = (j - idx) as u32;
+            let run = grp.len() as u32;
             let payload = if dense > 0 && run > dense {
                 SIFT_CPOINT_DENSE
             } else if run > 1 {
                 if is_tid || dense > 0 {
-                    delta_list(&mut lists, &e[idx..j], is_tid)
+                    delta_list(&mut lists, grp, is_tid)
                 } else {
-                    row_list(&mut lists, &e[idx..j])
+                    row_list(&mut lists, grp)
                 }
             } else {
-                e[idx].1
+                grp[0].1
             };
             while table[p as usize] != SIFT_CPOINT_EMPTY {
                 p = cpoint_next(p, nslots);
@@ -366,7 +344,6 @@ unsafe fn point_build(
             } else {
                 ((h & 0xFFFF_FFFF) << 32) | payload
             };
-            idx = j;
         }
         let words = (lists.len() / 4) as u32;
         let mut out_bytes = Vec::with_capacity((nslots as usize) * 8 + lists.len() + 4);

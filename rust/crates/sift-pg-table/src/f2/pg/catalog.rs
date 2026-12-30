@@ -45,14 +45,14 @@ pg_try! {
     rel_am(in_oid: u32) -> u32 => pg_server::get_rel_relam(in_oid);
     try_index_relation(in_oid: u32) -> u32 => pg_externs::IndexGetRelation(in_oid, true);
     index_relation(in_oid: u32) -> u32 => pg_externs::IndexGetRelation(in_oid, false);
-    attnum(in_str: *mut core::ffi::c_char, in_oid: u32) -> i16 => pg_externs::get_attnum(in_oid, in_str);
+    attnum(in_str: *const core::ffi::c_char, in_oid: u32) -> i16 => pg_externs::get_attnum(in_oid, in_str);
     open_relation(in_oid: u32, in_mode: i32) -> *mut sift_abi::HostRel => pg_server::relation_open(in_oid, in_mode);
     open_table(in_oid: u32, in_mode: i32) -> *mut sift_abi::HostRel => pg_server::table_open(in_oid, in_mode);
     open_index(in_oid: u32, in_mode: i32) -> *mut sift_abi::HostRel => pg_server::index_open(in_oid, in_mode);
     try_open_index(in_oid: u32, in_mode: i32) -> *mut sift_abi::HostRel => pg_server::try_index_open(in_oid, in_mode);
-    relname_oid(in_str: *mut core::ffi::c_char, in_oid: u32) -> u32 => get_relname_relid(in_str, in_oid);
-    table_am_oid(in_str: *mut core::ffi::c_char) -> u32 => get_table_am_oid(in_str, true);
-    index_am_oid(in_str: *mut core::ffi::c_char) -> u32 => get_index_am_oid(in_str, true);
+    relname_oid(in_str: *const core::ffi::c_char, in_oid: u32) -> u32 => get_relname_relid(in_str, in_oid);
+    table_am_oid(in_str: *const core::ffi::c_char) -> u32 => get_table_am_oid(in_str, true);
+    index_am_oid(in_str: *const core::ffi::c_char) -> u32 => get_index_am_oid(in_str, true);
     owner_check(in_oid: u32, in_oid2: u32, in_oid2b: u32) -> bool => object_ownercheck(in_oid2, in_oid, if in_oid2b != 0 { in_oid2b } else { pg_externs::GetUserId() });
     index_list(in_relation: *mut sift_abi::HostRel) -> *mut sift_abi::PgList => RelationGetIndexList(in_relation);
     acl_mask(in_oid: u32, in_mask: u64) -> u64 => pg_class_aclmask(in_oid, pg_externs::GetUserId(), in_mask as u32, 1) as u64;
@@ -64,7 +64,7 @@ pg_try! {
     range_oid(rangevar: *mut RangeVar) -> u32 => RangeVarGetRelidExtended(rangevar, 0, 1, None, ptr::null_mut());
     owned_relation(rangevar: *mut RangeVar, in_mode: i32) -> u32 => RangeVarGetRelidExtended(rangevar, in_mode, 1, Some(RangeVarCallbackOwnsRelation), ptr::null_mut());
     make_range(in_list: *mut sift_abi::PgList) -> *mut RangeVar => makeRangeVarFromNameList(in_list);
-    qualified_name(in_str: *mut core::ffi::c_char, node: *mut sift_abi::PgNode) -> *mut sift_abi::PgList => stringToQualifiedNameList(in_str, node);
+    qualified_name(in_str: *const core::ffi::c_char, node: *mut sift_abi::PgNode) -> *mut sift_abi::PgList => stringToQualifiedNameList(in_str, node);
     try_open_table(in_oid: u32, in_mode: i32) -> *mut sift_abi::HostRel => try_table_open(in_oid, in_mode);
     def_bool(defelem: *mut DefElem) -> bool => defGetBoolean(defelem);
     def_int(defelem: *mut DefElem) -> i32 => defGetInt32(defelem);
@@ -75,7 +75,7 @@ sift_pg_base::pg_extern! {
     pub fn sift_table_pg_option_flags(in_ops: *mut SiftTableFormatOps, out_value: *mut u32);
 }
 pg_call!(is_sift_table(in_oid: u32) -> bool => sift_table_pg_is_sift_table);
-pg_call!(namespace_oid(in_str: *mut core::ffi::c_char) -> u32 => sift_table_pg_namespace_oid);
+pg_call!(namespace_oid(in_str: *const core::ffi::c_char) -> u32 => sift_table_pg_namespace_oid);
 pg_call!(relation_exists(in_oid: u32) -> bool => sift_table_pg_relation_exists);
 pg_call!(col_am() -> u32 => sift_table_pg_col_am);
 pg_call!(scope_am() -> u32 => sift_table_pg_scope_am);
@@ -141,14 +141,14 @@ pg_call!(alter_lock(altertablestmt: *mut AlterTableStmt) -> i32 => sift_table_pg
 pg_call!(option_check(
     in_ops: *mut SiftTableFormatOps,
     in_relation: *mut sift_abi::HostRel,
-    in_str: *mut core::ffi::c_char,
-    in_str2: *mut core::ffi::c_char,
+    in_str: *const core::ffi::c_char,
+    in_str2: *const core::ffi::c_char,
     in_char: *mut core::ffi::c_char
 ) -> bool => sift_table_pg_option_check);
-pg_call!(option_known(in_ops: *mut SiftTableFormatOps, in_str: *mut core::ffi::c_char) -> bool => sift_table_pg_option_known);
+pg_call!(option_known(in_ops: *mut SiftTableFormatOps, in_str: *const core::ffi::c_char) -> bool => sift_table_pg_option_known);
 pg_call!(option_default(
     in_ops: *mut SiftTableFormatOps,
-    in_str: *mut core::ffi::c_char,
+    in_str: *const core::ffi::c_char,
     in_char: *mut core::ffi::c_char
 ) -> *mut core::ffi::c_char => sift_table_pg_option_default);
 pg_call!(paths_changed(in_ops: *mut SiftTableFormatOps, in_relation: *mut sift_abi::HostRel) => sift_table_pg_paths_changed);
@@ -171,7 +171,7 @@ pub fn option_flags(in_ops: *mut c_void) -> Result<u32, SiftError> {
     unsafe { sift_table_pg_option_flags(in_ops.cast(), &mut output) };
     Ok(output)
 }
-pg_call!(acl_error(in_str: *mut core::ffi::c_char, in_oid: u32, in_kind: i8, aclresult: i32) => sift_table_pg_acl_error);
+pg_call!(acl_error(in_str: *const core::ffi::c_char, in_oid: u32, in_kind: i8, aclresult: i32) => sift_table_pg_acl_error);
 pg_call!(invalidate_class(in_oid: u32) => sift_table_pg_invalidate_class);
 pg_call!(table_am(in_oid: u32) -> u32 => sift_table_pg_table_am);
 pg_call!(open_verifiable(in_oid: u32) -> *mut sift_abi::HostRel => sift_table_pg_open_verifiable);
@@ -182,9 +182,9 @@ pg_call!(localize_base(in_relation: *mut sift_abi::HostRel) => sift_table_pg_loc
 pg_call!(sync_parent(in_relation: *mut sift_abi::HostRel) => sift_table_pg_sync_parent);
 pg_call!(renamed_base(in_relation: *mut sift_abi::HostRel, in_oid: u32) => sift_table_pg_renamed_base);
 pg_call!(sync_partitions(in_oid: u32) => sift_table_pg_sync_partitions);
-pg_call!(check_lookup_type(in_str: *mut core::ffi::c_char, in_oid: u32) => sift_table_pg_check_lookup_type);
-pg_call!(validate_compression(in_str: *mut core::ffi::c_char) => sift_table_pg_validate_compression);
+pg_call!(check_lookup_type(in_str: *const core::ffi::c_char, in_oid: u32) => sift_table_pg_check_lookup_type);
+pg_call!(validate_compression(in_str: *const core::ffi::c_char) => sift_table_pg_validate_compression);
 pg_call!(require_acl(in_oid: u32, in_mask: u32) => sift_table_pg_require_acl);
-pg_call!(require_writable(in_str: *mut core::ffi::c_char) => sift_table_pg_require_writable);
+pg_call!(require_writable(in_str: *const core::ffi::c_char) => sift_table_pg_require_writable);
 pg_call!(require_table(in_relation: *mut sift_abi::HostRel) => sift_table_pg_require_table);
 pg_call!(check_publication(in_relation: *mut sift_abi::HostRel) => sift_table_pg_check_publication);

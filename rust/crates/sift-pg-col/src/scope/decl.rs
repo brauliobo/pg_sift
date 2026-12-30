@@ -11,10 +11,10 @@ use crate::scope::make::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::col::{
     SIFT_COLD_DERIVED, SIFT_COLD_SCOPE, SIFT_COLT_DATE, SIFT_COLT_TIMESTAMP, SIFT_COLT_TIMESTAMPTZ,
 };
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use std::collections::HashSet;
@@ -121,7 +121,7 @@ fn pair_index(
     let cands = unsafe {
         super::host_a2::pair_btree_cands(
             rel.cast(),
-            spec.cast_mut().cast(),
+            spec.cast(),
             i64::from(path),
             i64::from(member),
             i64::from(key),
@@ -138,9 +138,7 @@ fn pair_index(
     if rc == 0 {
         return Ok(chosen);
     }
-    unsafe {
-        super::host_a2::pair_btree_err(spec.cast_mut().cast(), i64::from(path), i64::from(rc))
-    }?;
+    unsafe { super::host_a2::pair_btree_err(spec.cast(), i64::from(path), i64::from(rc)) }?;
     Ok(0)
 }
 fn open_path(
@@ -175,7 +173,7 @@ fn path_index(
                 return Ok(0);
             }
             let (tc_relation, tc_a, tc_b, tc_btree) =
-                super::host_a2::table_pairs_btree(heap.cast(), spec.cast_mut().cast())?;
+                super::host_a2::table_pairs_btree(heap.cast(), spec.cast())?;
             *rel_out = tc_relation;
             *a_out = tc_a;
             *b_out = tc_b;
@@ -188,7 +186,7 @@ fn path_index(
         let idx_oid = sift_cpg_rel_oid(index);
         let bt = recorded_btree(idx_oid, (*rel_out).cast(), *a_out, *b_out)?;
         if bt == 0 {
-            super::host_a2::no_recorded_err(index.cast(), spec.cast_mut().cast(), i64::from(path))?;
+            super::host_a2::no_recorded_err(index.cast(), spec.cast(), i64::from(path))?;
         }
         Ok(bt)
     }
@@ -391,7 +389,7 @@ pub unsafe fn sift_rs_scope_resolve(
             sift_cpg_table_close(r.cast(), NO_LOCK);
         }
         work_res?;
-        super::host_a3::sync_edges(index, keep.as_ptr().cast_mut().cast(), keep.len() as u64)?;
+        super::host_a3::sync_edges(index, keep.as_ptr(), keep.len() as u64)?;
         if nscopes > 0 && !sticky && is_col {
             super::host_a3::record_limits(index)?;
         }
@@ -401,19 +399,15 @@ pub unsafe fn sift_rs_scope_resolve(
 pub unsafe fn sift_rs_scope_alter(
     heap: *mut HostRel,
     index: *mut HostRel,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
-    let _f = || {
-        let mut has_stamp = false;
-        unsafe { sift_rs_scope_stamp_key(index, &mut has_stamp) }?;
-        if has_stamp {
-            unsafe { super::host_a3::alter_check_major(index) }?;
-        }
-        unsafe { sift_rs_scope_resolve(heap, index, true, SIFT_JOURNAL_PLAIN) }?;
-        unsafe { sift_rs_scope_journal_drop_unused() }?;
-        unsafe { sift_rs_scope_start(index, false) }
-    };
-    unsafe { crate::guard::run_ffi(eb, _f) }
+) -> Result<(), SiftError> {
+    let mut has_stamp = false;
+    unsafe { sift_rs_scope_stamp_key(index, &mut has_stamp) }?;
+    if has_stamp {
+        unsafe { super::host_a3::alter_check_major(index) }?;
+    }
+    unsafe { sift_rs_scope_resolve(heap, index, true, SIFT_JOURNAL_PLAIN) }?;
+    unsafe { sift_rs_scope_journal_drop_unused() }?;
+    unsafe { sift_rs_scope_start(index, false) }
 }
 pub unsafe fn sift_rs_scope_time_leaf(
     defs: *const SiftColDef,
@@ -550,7 +544,7 @@ pub unsafe fn sift_rs_scope_pairs_multiset(
     }
     if !mc_has_heap {
         let (tc_relation, _, _, tc_btree) =
-            unsafe { super::host_a2::table_pairs_btree(index.cast(), spec.cast_mut().cast()) }?;
+            unsafe { super::host_a2::table_pairs_btree(index.cast(), spec.cast()) }?;
         if !tc_relation.is_null() {
             unsafe { sift_cpg_table_close(tc_relation.cast(), NO_LOCK) };
         }
@@ -558,7 +552,7 @@ pub unsafe fn sift_rs_scope_pairs_multiset(
         return Ok(());
     }
     let (rel, pc_member, pc_key) =
-        unsafe { super::host_a3::pairs_multiset_index(index, spec.cast_mut().cast()) }?;
+        unsafe { super::host_a3::pairs_multiset_index(index, spec.cast()) }?;
     let a = pc_member as i16;
     let b = pc_key as i16;
     let bt = recorded_btree(unsafe { sift_cpg_rel_oid(index) }, rel.cast(), a, b);

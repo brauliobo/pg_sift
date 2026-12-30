@@ -161,8 +161,8 @@ pub unsafe fn sift_r3_gpw_point_dir_build_try(
     }: SiftR3GpwPointDirBuildTryArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
-        let mut s = sift_pg_base::try_status!(value, crate::common::init_strinfo(err));
-        let st = crate::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
+            let mut s = crate::common::init_strinfo()?;
             crate::host::f2_part::sift_rs_point_dir_build(
                 rows,
                 gstart,
@@ -170,13 +170,11 @@ pub unsafe fn sift_r3_gpw_point_dir_build_try(
                 gdata_len,
                 (&raw mut s).cast(),
                 ok,
-            )
-        });
-        if st == SiftStatus::Ok {
+            )?;
             *data_out = s.data.cast();
             *len_out = s.len as u64;
-        }
-        st
+            Ok(())
+        })
     }
 }
 #[inline]
@@ -189,19 +187,18 @@ pub unsafe fn sift_r3_gpw_row_pack_build_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut s = sift_pg_base::try_status!(value, crate::common::init_strinfo(err));
-        let st = crate::host::table::sift_rs_row_pack_build(
-            rows.cast(),
-            gdata_len,
-            (&raw mut s).cast(),
-            ok,
-            err,
-        );
-        if st == SiftStatus::Ok {
+        crate::guard::run_ffi(err, || {
+            let mut s = crate::common::init_strinfo()?;
+            sift_pg_base::host_result!(crate::host::table::sift_rs_row_pack_build(
+                rows.cast(),
+                gdata_len,
+                (&raw mut s).cast(),
+                ok,
+            ))?;
             *data_out = s.data.cast();
             *len_out = s.len as u64;
-        }
-        st
+            Ok(())
+        })
     }
 }
 pub unsafe fn sift_r3_gpw_uniq_filter_sec_try(
@@ -213,41 +210,39 @@ pub unsafe fn sift_r3_gpw_uniq_filter_sec_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let rh = &*rows.cast::<crate::host::types::SiftRowsHeadC>();
-        let mut uf = core::ptr::null_mut();
-        let st = crate::guard::run_ffi(err, || {
+        crate::guard::run_ffi(err, || {
+            let rh = &*rows.cast::<crate::host::types::SiftRowsHeadC>();
+            let mut uf = core::ptr::null_mut();
             crate::host::f2_store::sift_rs_uniq_filter_begin(
                 rel,
                 rh.nrows as u64,
                 cx.cast(),
                 &mut uf,
-            )
-        });
-        if st != SiftStatus::Ok || uf.is_null() {
-            return st;
-        }
-        crate::try_status!(crate::guard::run_ffi(err, || {
+            )?;
+            if uf.is_null() {
+                return Ok(());
+            }
             crate::host::f2_store::sift_rs_uniq_filter_add_cols(
                 uf,
                 rh.cols.cast(),
                 rh.ncols,
                 rh.nrows as u32,
-            )
-        }));
-        let mut uf_len = 0u64;
-        let uf_sec = crate::host::f2_store::sift_uniq_filter_finish(uf, &mut uf_len);
-        if !uf_sec.is_null() && uf_len > 0 {
-            crate::host::f2_part::sift_part_add_section(
-                secs,
-                nsec,
-                0x0217,
-                0,
-                uf_sec.cast(),
-                uf_len,
-                false,
-            );
-        }
-        SiftStatus::Ok
+            )?;
+            let mut uf_len = 0u64;
+            let uf_sec = crate::host::f2_store::sift_uniq_filter_finish(uf, &mut uf_len);
+            if !uf_sec.is_null() && uf_len > 0 {
+                crate::host::f2_part::sift_part_add_section(
+                    secs,
+                    nsec,
+                    0x0217,
+                    0,
+                    uf_sec.cast(),
+                    uf_len,
+                    false,
+                );
+            }
+            Ok(())
+        })
     }
 }
 #[inline]

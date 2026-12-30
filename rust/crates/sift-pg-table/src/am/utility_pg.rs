@@ -12,9 +12,8 @@ use crate::common::{
     raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
 use crate::f2::leaf::{
-    Q_REL_NAME, Q_REL_NS, Q_UTIL_GET_VAC_WK, Q_UTIL_LIST_LEN, Q_UTIL_LIST_NTH_OID,
-    Q_UTIL_LIST_NTH_PTR, Q_UTIL_NODE_TAG, Q_UTIL_SET_VAC_WK, sift_cache_discard_all,
-    sift_index_retirement_begin, sift_tbl_is_table, tbl_q, tbl_q_cstr,
+    Q_REL_NAME, Q_REL_NS, Q_UTIL_GET_VAC_WK, Q_UTIL_NODE_TAG, Q_UTIL_SET_VAC_WK,
+    sift_cache_discard_all, sift_index_retirement_begin, sift_tbl_is_table, tbl_q, tbl_q_cstr,
 };
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
@@ -189,14 +188,7 @@ pub unsafe extern "C" fn sift_tbl_utility_run_entry(
                     s.vacuum_full_rewrite = prev_state.vacuum_full_rewrite || pre.is_vacuum_full;
                 });
                 crate::f2::pg::utility_next(
-                    pstmt,
-                    query.cast_mut().cast(),
-                    params,
-                    env,
-                    dest,
-                    qc,
-                    readonly,
-                    context,
+                    pstmt, query, params, env, dest, qc, readonly, context,
                 )?;
             }
             rebind_rebuilt(&rebuilt)?;
@@ -229,11 +221,11 @@ fn run_before_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), Sift
         check_alter_deps_leaf(parse, pre.named, pre.lock)?;
     }
     crate::f2::tuple::prepare_connect(parse)?;
-    let n = tbl_q(Q_UTIL_LIST_LEN, pre.relids.cast(), ptr::null(), 0) as i64;
-    for i in 0..n {
-        let id = tbl_q(Q_UTIL_LIST_NTH_OID, pre.relids.cast(), ptr::null(), i) as u32;
-        let ops =
-            tbl_q(Q_UTIL_LIST_NTH_PTR, pre.formats.cast(), ptr::null(), i) as usize as *mut u8;
+    for (id, ops) in unsafe {
+        sift_pg_base::pg::ast::list_iter_oid(pre.relids.cast()).zip(
+            sift_pg_base::pg::ast::list_iter_ptr::<c_void>(pre.formats.cast()),
+        )
+    } {
         let s = if id == pre.named { parse } else { inh.cast() };
         if !s.is_null() && tbl_q(Q_UTIL_NODE_TAG, s, ptr::null(), 0) == 1 {
             let r = crate::f2::pg::open_relation(id, 0)?;
@@ -285,10 +277,8 @@ fn run_after_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), SiftE
         }
     } else if tag == 1 {
         let info = crate::f2::ast::alter_stmt(parse.cast())?;
-        let nc = tbl_q(Q_UTIL_LIST_LEN, info.commands.cast(), ptr::null(), 0) as i64;
-        for i in 0..nc {
-            let item = tbl_q(Q_UTIL_LIST_NTH_PTR, info.commands.cast(), ptr::null(), i) as usize
-                as *mut u8;
+        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(info.commands.cast()) }
+        {
             let ci = crate::f2::ast::alter_command(item.cast())?;
             if ci.kind == 9 && !ci.partition.is_null() {
                 check_part_pub_leaf(ci.partition)?;
@@ -298,11 +288,11 @@ fn run_after_leaf(parse: *mut c_void, pre: &CUtilityPreInfo) -> Result<(), SiftE
     if pre.is_discard_all {
         unsafe { sift_cache_discard_all() };
     }
-    let n = tbl_q(Q_UTIL_LIST_LEN, pre.relids.cast(), ptr::null(), 0) as i64;
-    for i in 0..n {
-        let id = tbl_q(Q_UTIL_LIST_NTH_OID, pre.relids.cast(), ptr::null(), i) as u32;
-        let fallback_ops =
-            tbl_q(Q_UTIL_LIST_NTH_PTR, pre.formats.cast(), ptr::null(), i) as usize as *mut u8;
+    for (id, fallback_ops) in unsafe {
+        sift_pg_base::pg::ast::list_iter_oid(pre.relids.cast()).zip(
+            sift_pg_base::pg::ast::list_iter_ptr::<c_void>(pre.formats.cast()),
+        )
+    } {
         let s = if id == pre.named { parse } else { inh.cast() };
         let r = crate::f2::pg::open_relation(id, 0)?;
         let ops = if unsafe { sift_tbl_is_table(r) } {

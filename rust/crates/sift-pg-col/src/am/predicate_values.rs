@@ -27,6 +27,14 @@ pub unsafe fn sift_r3_pred_key_value_try(
     out_v: *mut SiftColValue,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
+    unsafe { crate::guard::run_ffi(err, || pred_key_value_inner(argtype, typmod, d, out_v)) }
+}
+unsafe fn pred_key_value_inner(
+    argtype: u32,
+    typmod: i32,
+    d: usize,
+    out_v: *mut SiftColValue,
+) -> Result<(), SiftError> {
     unsafe {
         *out_v = sift_pg_base::zero::FromZeros::new_zeroed();
         let v = &mut *out_v;
@@ -39,32 +47,29 @@ pub unsafe fn sift_r3_pred_key_value_try(
             FLOAT8OID => v.v.f = f64::from_bits(d as u64),
             TEXTOID | VARCHAROID | BYTEAOID => {
                 let (mut c_i1, mut c_p0) = (0i64, ptr::null_mut());
-                crate::try_status!(access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, err));
+                host_result!(access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1))?;
                 v.v.s = c_p0.cast();
                 v.len = c_i1 as u32;
             }
             BPCHAROID => {
                 let (mut c_i1, mut c_p0) = (0i64, ptr::null_mut());
-                crate::try_status!(access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1, err));
+                host_result!(access::sift_cm_payload(d as u64, &mut c_p0, &mut c_i1))?;
                 let mut s: *const c_char = c_p0.cast();
                 let mut len = sift_rs_col_bpchar_trimmed_len(s, c_i1 as i32);
-                let mut mc_res = 0i64;
-                crate::try_status!(access::sift_cm_text_length(
-                    (s as *mut u8).cast(),
-                    len as i64,
-                    &mut mc_res,
-                    err
-                ));
-                let pad = sift_rs_col_bpchar_pad_spaces(typmod, mc_res as i32);
+                let char_len = host_out(0i64, |o, eb| {
+                    access::sift_cm_text_length((s as *mut u8).cast(), len as i64, o, eb)
+                })?;
+                let pad = sift_rs_col_bpchar_pad_spaces(typmod, char_len as i32);
                 if pad > 0 {
-                    let mut buf = ptr::null_mut();
-                    crate::try_status!(sift_cpg_palloc(
-                        sift_cpg_mcxt_current().cast(),
-                        (len + pad) as usize,
-                        false,
-                        &mut buf,
-                        err,
-                    ));
+                    let buf = host_out(ptr::null_mut(), |o, eb| {
+                        sift_cpg_palloc(
+                            sift_cpg_mcxt_current().cast(),
+                            (len + pad) as usize,
+                            false,
+                            o,
+                            eb,
+                        )
+                    })?;
                     sift_pg_base::guard::copy_opt(
                         s.cast::<u8>(),
                         buf.cast::<u8>(),
@@ -89,10 +94,15 @@ pub unsafe fn sift_r3_pred_key_value_try(
                 let msg = sift_pg_base::cstr::cstring_lossy(std::format!(
                     "sift_col: no scan on a key of type {argtype}"
                 ));
-                return sift_r3_raise_err_try(0, msg.as_ptr(), ptr::null(), ptr::null(), err);
+                host_result!(sift_r3_raise_err_try(
+                    0,
+                    msg.as_ptr(),
+                    ptr::null(),
+                    ptr::null()
+                ))?;
             }
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_r3_pred_numeric_fits_try(scale: c_int, val: usize) -> Result<bool, SiftError> {
@@ -223,15 +233,11 @@ pub(super) unsafe fn alloc_arr<T>(
     cx: *mut sift_abi::HostMemCtx,
     count: usize,
     zero: bool,
-    err: &mut SiftErrBuf,
-) -> Result<*mut T, SiftStatus> {
-    let mut p = ptr::null_mut();
-    let st = unsafe { sift_cpg_palloc(cx, count * core::mem::size_of::<T>(), zero, &mut p, err) };
-    if st != SiftStatus::Ok {
-        Err(st)
-    } else {
-        Ok(p.cast())
-    }
+) -> Result<*mut T, SiftError> {
+    let p = host_out(ptr::null_mut(), |o, eb| unsafe {
+        sift_cpg_palloc(cx, count * core::mem::size_of::<T>(), zero, o, eb)
+    })?;
+    Ok(p.cast())
 }
 pub unsafe fn build_rel_with_rs(
     index: *mut HostRel,

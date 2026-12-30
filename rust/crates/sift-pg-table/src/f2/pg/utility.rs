@@ -39,13 +39,13 @@ pg_try! {
 sift_pg_base::pg_extern! {
     pub fn sift_table_pg_index_delete_info(in_relation: *mut sift_abi::HostRel, tm_indexdeleteop: *mut TmIndexDeleteOp, out_visibility: *mut *mut GlobalVisState, out_count: *mut i32);
 }
-pg_call!(delete_policy(in_str: *mut core::ffi::c_char, in_str2: *mut core::ffi::c_char, in_oid: u32) => sift_table_pg_delete_policy);
+pg_call!(delete_policy(in_str: *const core::ffi::c_char, in_str2: *const core::ffi::c_char, in_oid: u32) => sift_table_pg_delete_policy);
 pg_call!(read_policies(
-    in_str: *mut core::ffi::c_char,
+    in_str: *const core::ffi::c_char,
     rebindpushcb: *mut c_void,
     in_arg: *mut c_void
 ) => sift_table_pg_read_policies);
-pg_call!(rebind_policy(in_str: *mut core::ffi::c_char, in_oid: u32, in_oid2: u32) => sift_table_pg_rebind_policy);
+pg_call!(rebind_policy(in_str: *const core::ffi::c_char, in_oid: u32, in_oid2: u32) => sift_table_pg_rebind_policy);
 pg_call!(config_scan(
     in_relation: *mut sift_abi::HostRel,
     in_oid: u32,
@@ -62,8 +62,8 @@ pg_call!(config_next(
 pg_call!(delete_tuple(in_relation: *mut sift_abi::HostRel, in_tuple: *mut HeapTupleData) => sift_table_pg_delete_tuple);
 pg_call!(insert_option(
     in_relation: *mut sift_abi::HostRel,
-    in_str: *mut core::ffi::c_char,
-    in_str2: *mut core::ffi::c_char,
+    in_str: *const core::ffi::c_char,
+    in_str2: *const core::ffi::c_char,
     in_oid: u32
 ) => sift_table_pg_insert_option);
 pg_call!(slot_attrs(
@@ -105,10 +105,10 @@ pg_call!(enqueue_change(
 ) => sift_table_pg_enqueue_change);
 pg_call!(damaged_change(xlogrecordbuffer: *mut XLogRecordBuffer, in_number: u32) => sift_table_pg_damaged_change);
 pg_call!(parse_integer(
-    in_str: *mut core::ffi::c_char,
+    in_str: *const core::ffi::c_char,
     in_number: i32
 ) -> ParseInteger { ok: bool, value: i32, hint: *mut core::ffi::c_char } => sift_table_pg_parse_integer);
-pg_call!(text_datum(in_str: *mut core::ffi::c_char) -> usize => sift_table_pg_text_datum);
+pg_call!(text_datum(in_str: *const core::ffi::c_char) -> usize => sift_table_pg_text_datum);
 pg_call!(primary_key(
     in_relation: *mut sift_abi::HostRel
 ) -> PrimaryKey { attnum: i16, natts: i32 } => sift_table_pg_primary_key);
@@ -120,7 +120,7 @@ pg_call!(option_name(
     in_values: *mut u64,
     in_number: i32
 ) -> OptionName { datum: usize, name: *mut core::ffi::c_char } => sift_table_pg_option_name);
-pg_call!(option_text(in_str: *mut core::ffi::c_char) -> *mut c_void => sift_table_pg_option_text);
+pg_call!(option_text(in_str: *const core::ffi::c_char) -> *mut c_void => sift_table_pg_option_text);
 pg_call!(removable(globalvisstate: *mut GlobalVisState, in_xid: u32) -> bool => sift_table_pg_removable);
 pg_call!(pack_context() -> *mut sift_abi::HostMemCtx => sift_table_pg_pack_context);
 #[derive(Debug, Default)]
@@ -158,13 +158,13 @@ pg_call!(drop_session(
     in_oid: u32
 ) => sift_table_pg_drop_session);
 pg_call!(collect_addresses(
-    in_str: *mut core::ffi::c_char,
+    in_str: *const core::ffi::c_char,
     oidpushcb: *mut c_void,
     in_arg: *mut c_void
 ) => sift_table_pg_collect_addresses);
 pg_call!(utility_next(
     plannedstmt: *mut PlannedStmt,
-    in_str: *mut core::ffi::c_char,
+    in_str: *const core::ffi::c_char,
     paramlistinfo: *mut ParamListInfoData,
     queryenvironment: *mut QueryEnvironment,
     destreceiver: *mut c_void,
@@ -172,4 +172,4 @@ pg_call!(utility_next(
     in_bool: bool,
     processutilitycontext: i32
 ) => sift_table_pg_utility_next);
-pg_call!(constraint_attr(in_str: *mut core::ffi::c_char, in_oid: u32) -> i16 => sift_table_pg_constraint_attr);
+pg_call!(constraint_attr(in_str: *const core::ffi::c_char, in_oid: u32) -> i16 => sift_table_pg_constraint_attr);

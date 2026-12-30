@@ -195,9 +195,7 @@ unsafe fn recheck_leaf(
         if mode != SRC_TEXTIO || v.ty == JBV_NULL {
             return Ok(false);
         }
-        let text = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_r3_recheck_value_text(v, output, eb)
-        })?;
+        let text = sift_r3_recheck_value_text(v)?;
         if !is_textual(ty) {
             return convert(sh, rc, col, text);
         }
