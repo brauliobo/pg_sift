@@ -25,12 +25,12 @@ use sift_pg_table::col::api::SiftColSchema;
 pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
     spec: *const sift_abi::handles::SiftAggSpec,
     f: *mut SiftPreaggFcols,
-) -> bool {
+) -> Result<(), SiftError> {
     unsafe {
         let spec_m = spec.cast_mut();
         let mut a9 =
             leaf::preaggregate::AggSpecNvec::new(9, ptr::null_mut(), ptr::null_mut::<u8>().cast(), spec_m.cast());
-        let _ = pg_try(|eb| a9.call(eb));
+        pg_try(|eb| a9.call(eb))?;
         let nfcols = a9.index0;
         let nflt = a9.index1 as usize;
         let nvec = a9.index2.max(1) as usize;
@@ -40,16 +40,12 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
         let nf = nfcols.max(1) as usize;
         let alloc = |bytes: usize, align: usize, zero: bool| {
             crate::common::call_eb(|eb| pg_mcxt_alloc(ptr::null_mut(), bytes, align, zero, eb))
-                .unwrap_or(ptr::null_mut())
         };
-        let vec_p = alloc(nf * size_of::<CSiftVec>(), 0, true);
-        let val_p = alloc(nf * SIFT_VEC_WORDS * size_of::<u64>(), 0, true);
-        let arg_p = alloc(nvec * size_of::<*mut CSiftVec>(), 0, true);
-        let cl_p = alloc(nflt.max(1) * clause_sz, 0, true);
-        let ok_p = alloc(nflt.max(1) * size_of::<bool>(), 0, true);
-        if vec_p.is_null() || val_p.is_null() || arg_p.is_null() || cl_p.is_null() || ok_p.is_null() {
-            return false;
-        }
+        let vec_p = alloc(nf * size_of::<CSiftVec>(), 0, true)?;
+        let val_p = alloc(nf * SIFT_VEC_WORDS * size_of::<u64>(), 0, true)?;
+        let arg_p = alloc(nvec * size_of::<*mut CSiftVec>(), 0, true)?;
+        let cl_p = alloc(nflt.max(1) * clause_sz, 0, true)?;
+        let ok_p = alloc(nflt.max(1) * size_of::<bool>(), 0, true)?;
         let fr = &mut *f;
         fr.vec = vec_p.cast();
         fr.valid = val_p.cast();
@@ -59,10 +55,7 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
         let vecs = opt_slice_mut(fr.vec, nfcols.max(0) as usize);
         let argvecs = opt_slice_mut(fr.argvec, nvec);
         for (c, v) in vecs.iter_mut().enumerate() {
-            let data = alloc(SIFT_VEC_LEN * size_of::<CSiftStrView>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false);
-            if data.is_null() {
-                return false;
-            }
+            let data = alloc(SIFT_VEC_LEN * size_of::<CSiftStrView>() + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?;
             v.data = data.cast();
             argvecs[fvec + c] = ptr::from_mut(v);
         }
@@ -75,12 +68,10 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
                 spec_m.cast(),
                 cl_p.cast::<u8>().add(k * clause_sz).cast(),
             );
-            if pg_try(|eb| ba.call(eb)).is_err() {
-                return false;
-            }
+            pg_try(|eb| ba.call(eb))?;
             *ok_slot = ba.flag0;
         }
-        true
+        Ok(())
     }
 }
 
@@ -241,22 +232,23 @@ pub(crate) unsafe fn sift_f2e_pg_residual_part_zone_check(
     z_out: *mut SiftZone,
     nrows_out: &mut u32,
     bloom_out: &mut u64,
-) -> bool {
+) -> Result<bool, SiftError> {
     let o_m = o.cast_mut();
     let mut oa = leaf::preaggregate::Rel1064::new(4, o_m.cast());
-    let _ = pg_try(|eb| unsafe { oa.call(eb) });
+    pg_try(|eb| unsafe { oa.call(eb) })?;
     *nrows_out = oa.oid1;
     *bloom_out = oa.value0;
     let part_ncols = oa.oid2;
     if phys_leaf < 0 || (phys_leaf as u32) >= part_ncols {
-        return false;
+        return Ok(false);
     }
     let mut sa = leaf::preaggregate::PartSection::new(SEC_ZONES as u32, oa.arg1.cast());
-    if pg_try(|eb| unsafe { sa.call(eb) }).is_err() || sa.arg0.is_null() {
-        return false;
+    pg_try(|eb| unsafe { sa.call(eb) })?;
+    if sa.arg0.is_null() {
+        return Ok(false);
     }
     let mut za = leaf::preaggregate::Unconstify::new(4, o_m.cast());
-    let _ = pg_try(|eb| unsafe { za.call(eb) });
+    pg_try(|eb| unsafe { za.call(eb) })?;
     let ng = za.oid1;
     let mut rd = leaf::preaggregate::PartReadSectionBytes::new(
         oa.arg0.cast(),
@@ -266,7 +258,8 @@ pub(crate) unsafe fn sift_f2e_pg_residual_part_zone_check(
         ((phys_leaf as u64) * u64::from(ng) + u64::from(oa.oid0)) * (size_of::<SiftZone>() as u64),
         size_of::<SiftZone>() as u64,
     );
-    pg_try(|eb| unsafe { rd.call(eb) }).is_ok()
+    pg_try(|eb| unsafe { rd.call(eb) })?;
+    Ok(true)
 }
 
 type F2eClauseEmptyCb = unsafe fn(
@@ -279,7 +272,7 @@ type F2eClauseEmptyCb = unsafe fn(
     u32,
     u32,
     c_int,
-) -> bool;
+) -> Result<bool, SiftError>;
 
 pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
     f: *const SiftPreaggFcols,
@@ -289,106 +282,103 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
     store: *const sift_pg_table::types::CSiftF2Store,
     res_mask: u64,
     check_fn: F2eClauseEmptyCb,
-) -> f64 {
+) -> Result<f64, SiftError> {
     let old = unsafe { pg_mcxt_current() };
     let mut ca = leaf::primitives::AllocSetContextCreateInternal::new(
         old.cast(),
         c"sift preagg residual sample".as_ptr().cast_mut(),
     );
-    if pg_try(|eb| unsafe { ca.call(eb) }).is_err() || ca.arg0.is_null() {
-        return 1.0;
-    }
+    pg_try(|eb| unsafe { ca.call(eb) })?;
     let scratch = ca.arg0.cast();
     let _mcxt = unsafe { PgMcxtGuard::switch(scratch) };
-    let (mut sampled, mut residual, mut failed) = (0u64, 0u64, false);
-    let mut pa = leaf::preaggregate::PlanCacheGet::new(base.cast(), scratch.cast());
-    if pg_try(|eb| unsafe { pa.call(eb) }).is_err() {
-        failed = true;
-    }
-    let mut plan_ptr = pa.arg0;
-    if !failed && heap == base.cast() && !plan_ptr.is_null() {
-        let mut st_a = leaf::primitives::F2StoreOpen223::new(base.cast());
-        if pg_try(|eb| unsafe { st_a.call(eb) }).is_ok() {
+    let counts = (|| -> Result<(u64, u64), SiftError> {
+        let (mut sampled, mut residual) = (0u64, 0u64);
+        let mut pa = leaf::preaggregate::PlanCacheGet::new(base.cast(), scratch.cast());
+        pg_try(|eb| unsafe { pa.call(eb) })?;
+        let mut plan_ptr = pa.arg0;
+        if heap == base.cast() && !plan_ptr.is_null() {
+            let mut st_a = leaf::primitives::F2StoreOpen223::new(base.cast());
+            pg_try(|eb| unsafe { st_a.call(eb) })?;
             let mut sv =
                 leaf::preaggregate::F2SlabView::new(base.cast(), st_a.arg0.cast(), plan_ptr.cast(), scratch.cast());
-            if pg_try(|eb| unsafe { sv.call(eb) }).is_ok() {
-                plan_ptr = sv.arg0;
-            } else {
-                failed = true;
-            }
-        } else {
-            failed = true;
+            pg_try(|eb| unsafe { sv.call(eb) })?;
+            plan_ptr = sv.arg0;
         }
-    }
-    if !failed && let Some(plan) = unsafe { crate::views::PlanView::from_raw(plan_ptr.cast()) } {
-        let mut sm = leaf::primitives::F2StoreOpen { flag0: true, arg0: base.cast(), ..Default::default() };
-        let schema = if pg_try(|eb| unsafe { sm.call(eb) }).is_ok() { sm.arg1 } else { ptr::null_mut() };
-        let store_m = store.cast_mut();
-        for (p, part_e) in plan.partitions().iter().enumerate() {
-            if sampled >= 64 || failed {
-                break;
-            }
-            let part_id = part_e.part_id;
-            for desc in unsafe { plan.part_descs(p) } {
-                if sampled >= 64 || failed {
+        if let Some(plan) = unsafe { crate::views::PlanView::from_raw(plan_ptr.cast()) } {
+            let mut sm = leaf::primitives::F2StoreOpen { flag0: true, arg0: base.cast(), ..Default::default() };
+            pg_try(|eb| unsafe { sm.call(eb) })?;
+            let schema = sm.arg1;
+            let store_m = store.cast_mut();
+            for (p, part_e) in plan.partitions().iter().enumerate() {
+                if sampled >= 64 {
                     break;
                 }
-                if desc.ngranules == 0 || desc.header_blk == INVALID_BLOCK_NUMBER {
-                    continue;
-                }
-                let mut po = leaf::preaggregate::F2ViewPartOpen::new(
-                    part_id as i32,
-                    base.cast(),
-                    store_m.cast(),
-                    ptr::from_ref(desc).cast_mut(),
-                );
-                if pg_try(|eb| unsafe { po.call(eb) }).is_err() {
-                    failed = true;
-                    break;
-                }
-                let part = po.arg0;
-                if part.is_null() {
-                    continue;
-                }
-                let mut sa = leaf::preaggregate::PartSection::new(SEC_ZONES as u32, part.cast());
-                if pg_try(|eb| unsafe { sa.call(eb) }).is_err() || sa.arg0.is_null() {
-                    continue;
-                }
-                let zs = sa.arg0;
-                let mut gd = leaf::preaggregate::PartGranuleDir::new(base.cast(), part.cast());
-                if pg_try(|eb| unsafe { gd.call(eb) }).is_err() || gd.arg0.is_null() {
-                    continue;
-                }
-                let ng = desc.ngranules;
-                let gdir: *const CSiftGranuleDesc = gd.arg0.cast();
-                let gdirs = unsafe { opt_slice(gdir, ng as usize) };
-                let step = if ng > 32 { (ng + 31) / 32 } else { 1 };
-                for g in (0..ng).step_by(step as usize) {
+                let part_id = part_e.part_id;
+                for desc in unsafe { plan.part_descs(p) } {
                     if sampled >= 64 {
                         break;
                     }
-                    let mut mask = res_mask;
-                    let mut all_empty = true;
-                    while mask != 0 {
-                        let fidx = mask.trailing_zeros() as c_int;
-                        mask &= mask - 1;
-                        let nrows = u32::from(gdirs[g as usize].nrows);
-                        if !unsafe { check_fn(f, first, schema.cast(), base.cast(), part.cast(), zs, g, nrows, fidx) } {
-                            all_empty = false;
+                    if desc.ngranules == 0 || desc.header_blk == INVALID_BLOCK_NUMBER {
+                        continue;
+                    }
+                    let mut po = leaf::preaggregate::F2ViewPartOpen::new(
+                        part_id as i32,
+                        base.cast(),
+                        store_m.cast(),
+                        ptr::from_ref(desc).cast_mut(),
+                    );
+                    pg_try(|eb| unsafe { po.call(eb) })?;
+                    let part = po.arg0;
+                    if part.is_null() {
+                        continue;
+                    }
+                    let mut sa = leaf::preaggregate::PartSection::new(SEC_ZONES as u32, part.cast());
+                    pg_try(|eb| unsafe { sa.call(eb) })?;
+                    if sa.arg0.is_null() {
+                        continue;
+                    }
+                    let zs = sa.arg0;
+                    let mut gd = leaf::preaggregate::PartGranuleDir::new(base.cast(), part.cast());
+                    pg_try(|eb| unsafe { gd.call(eb) })?;
+                    if gd.arg0.is_null() {
+                        continue;
+                    }
+                    let ng = desc.ngranules;
+                    let gdir: *const CSiftGranuleDesc = gd.arg0.cast();
+                    let gdirs = unsafe { opt_slice(gdir, ng as usize) };
+                    let step = if ng > 32 { (ng + 31) / 32 } else { 1 };
+                    for g in (0..ng).step_by(step as usize) {
+                        if sampled >= 64 {
                             break;
                         }
-                    }
-                    sampled += 1;
-                    if !all_empty {
-                        residual += 1;
+                        let mut mask = res_mask;
+                        let mut all_empty = true;
+                        while mask != 0 {
+                            let fidx = mask.trailing_zeros() as c_int;
+                            mask &= mask - 1;
+                            let nrows = u32::from(gdirs[g as usize].nrows);
+                            if !unsafe {
+                                check_fn(f, first, schema.cast(), base.cast(), part.cast(), zs, g, nrows, fidx)?
+                            } {
+                                all_empty = false;
+                                break;
+                            }
+                        }
+                        sampled += 1;
+                        if !all_empty {
+                            residual += 1;
+                        }
                     }
                 }
             }
         }
-    }
+        Ok((sampled, residual))
+    })();
     drop(_mcxt);
-    let _ = pg_try(|eb| unsafe { sift_host_pg_mcxt_delete(scratch, eb) });
-    if failed || sampled == 0 { 1.0 } else { (residual as f64) / (sampled as f64) }
+    let deleted = pg_try(|eb| unsafe { sift_host_pg_mcxt_delete(scratch, eb) });
+    let (sampled, residual) = counts?;
+    deleted?;
+    Ok(if sampled == 0 { 1.0 } else { (residual as f64) / (sampled as f64) })
 }
 
 pub(crate) unsafe fn sift_f2e_pg_group_update_cells_prov(

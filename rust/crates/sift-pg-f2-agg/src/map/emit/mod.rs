@@ -281,7 +281,11 @@ pub(crate) unsafe fn map_time_frac_impl(
             }
         }
         if !has_z && use_gran_zone && !o.gd.is_null() && mr.range_leaf >= 0 {
-            has_z = crate::map_helpers::map_offer_int_zone_at(m, o, o.offer_leaf(mr.range_leaf), o.g, &mut z);
+            has_z = crate::common::or_err(
+                err,
+                crate::map_helpers::map_offer_int_zone_at(m, o, o.offer_leaf(mr.range_leaf), o.g, &mut z),
+                false,
+            );
             return_on_error!(err, (1.0, false));
         }
         map_time_fraction(&slo[..nspans], &shi[..nspans], has_z, z.min_bits as i64, z.max_bits as i64, z.nnull)
@@ -300,7 +304,12 @@ pub(crate) unsafe fn map_match_frac_impl(
         let mut z = SiftZone::default();
         let has_mz = if dc.has_mem_filter && dc.mem_has_bounds && dc.mem_leaf >= 0 {
             let lphys = o.offer_leaf(dc.mem_leaf);
-            lphys >= 0 && crate::map_helpers::map_offer_int_zone_at(m, o, lphys, o.g, &mut z)
+            lphys >= 0
+                && crate::common::or_err(
+                    err,
+                    crate::map_helpers::map_offer_int_zone_at(m, o, lphys, o.g, &mut z),
+                    false,
+                )
         } else {
             false
         };
@@ -382,7 +391,11 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                 }
                 let offer_zone = |leaf: u16| -> Option<SiftZone> {
                     let mut z = SiftZone::default();
-                    let ok = crate::map_helpers::map_offer_int_zone_at(m, o, c_int::from(leaf), or.g, &mut z);
+                    let ok = crate::common::or_err(
+                        err,
+                        crate::map_helpers::map_offer_int_zone_at(m, o, c_int::from(leaf), or.g, &mut z),
+                        false,
+                    );
                     if ok && !err_failed(err) { Some(z) } else { None }
                 };
                 let npred = u.ps.npred.max(0) as usize;

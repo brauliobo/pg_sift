@@ -3,6 +3,7 @@ use crate::preagg::elem_month;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::handles::SiftPart;
+use sift_host::SiftError;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) const fn preagg_day_dim_for_col(col_type: u8) -> u32 {
@@ -156,49 +157,49 @@ pub(crate) unsafe fn map_offer_int_zone_at(
     phys: core::ffi::c_int,
     g: u32,
     out: &mut sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone,
-) -> bool {
+) -> Result<bool, SiftError> {
     use sift_pg_f2_storage::consts::{SEC_ZONES, SIFT_SEC_FLAG_INLINE};
     const MAP_LDIM_ZONES_MAX_BYTES: u64 = 64 * 1024;
     if o.is_null() || phys < 0 {
-        return false;
+        return Ok(false);
     }
     unsafe {
         let or = &*o;
         if or.part.is_null() || or.gd.is_null() {
-            return false;
+            return Ok(false);
         }
         let (_ncols, ng) = part_hdr_dims(or.part.cast());
         if g >= ng {
-            return false;
+            return Ok(false);
         }
         let mr = &mut *m;
         let mut slot = -1isize;
         for i in 0..mr.zone_cache.len() {
             if mr.zone_cache_loaded[i] && mr.zone_cache_leaf[i] == phys {
                 if mr.zone_cache[i].is_null() {
-                    return false;
+                    return Ok(false);
                 }
                 let zv = *mr.zone_cache[i].add(g as usize);
                 *out = zv;
-                return (zv.flags & (sift_f2_part::SIFT_ZONE_NONE | sift_f2_part::SIFT_ZONE_FLOAT)) == 0;
+                return Ok((zv.flags & (sift_f2_part::SIFT_ZONE_NONE | sift_f2_part::SIFT_ZONE_FLOAT)) == 0);
             } else if !mr.zone_cache_loaded[i] && slot < 0 {
                 slot = i as isize;
             }
         }
         let zs = sift_pg_f2_storage::storage::part::base::read::sift_part_section(or.part, SEC_ZONES);
         if zs.is_null() {
-            return false;
+            return Ok(false);
         }
         let zsz = core::mem::size_of::<sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone>() as u64;
         if ((*zs).flags & SIFT_SEC_FLAG_INLINE) != 0 {
-            if !read_zone_at(or.rel, or.part.cast(), zs.cast(), phys, g, out) {
-                return false;
+            if !read_zone_at(or.rel, or.part.cast(), zs.cast(), phys, g, out)? {
+                return Ok(false);
             }
             let zv = *out;
-            return (zv.flags & (sift_f2_part::SIFT_ZONE_NONE | sift_f2_part::SIFT_ZONE_FLOAT)) == 0;
+            return Ok((zv.flags & (sift_f2_part::SIFT_ZONE_NONE | sift_f2_part::SIFT_ZONE_FLOAT)) == 0);
         }
         if u64::from(ng) * zsz > MAP_LDIM_ZONES_MAX_BYTES {
-            return false;
+            return Ok(false);
         }
         let si = if slot < 0 { mr.zone_cache.len() - 1 } else { slot as usize };
         let zptr = crate::preagg::dist::sift_agg_preagg_read_zones(o, mr.pcx.cast(), phys);
@@ -206,11 +207,11 @@ pub(crate) unsafe fn map_offer_int_zone_at(
         mr.zone_cache_leaf[si] = phys;
         mr.zone_cache_loaded[si] = true;
         if zptr.is_null() {
-            return false;
+            return Ok(false);
         }
         let zv = *zptr.add(g as usize);
         *out = zv;
-        (zv.flags & (sift_f2_part::SIFT_ZONE_NONE | sift_f2_part::SIFT_ZONE_FLOAT)) == 0
+        Ok((zv.flags & (sift_f2_part::SIFT_ZONE_NONE | sift_f2_part::SIFT_ZONE_FLOAT)) == 0)
     }
 }
 #[cfg(feature = "host-pg")]
@@ -218,25 +219,25 @@ pub(crate) unsafe fn map_offer_dim_overlap(
     m: *mut crate::map::abi::CMapPreagg,
     o: *const elem_month::CSiftF2GranOffer,
     phys: core::ffi::c_int,
-) -> bool {
+) -> Result<bool, SiftError> {
     if o.is_null() {
-        return false;
+        return Ok(false);
     }
     unsafe {
         let or = &*o;
         if or.part.is_null() {
-            return false;
+            return Ok(false);
         }
         let (_nc, ng) = part_hdr_dims(or.part.cast());
         if ng < 2 {
-            return false;
+            return Ok(false);
         }
         let mut z0 = sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone::default();
         let mut zn = sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone::default();
-        map_offer_int_zone_at(m, o, phys, 0, &mut z0)
-            && map_offer_int_zone_at(m, o, phys, ng - 1, &mut zn)
+        Ok(map_offer_int_zone_at(m, o, phys, 0, &mut z0)?
+            && map_offer_int_zone_at(m, o, phys, ng - 1, &mut zn)?
             && (z0.min_bits as i64) <= (zn.max_bits as i64)
-            && (zn.min_bits as i64) <= (z0.max_bits as i64)
+            && (zn.min_bits as i64) <= (z0.max_bits as i64))
     }
 }
 #[cfg(feature = "host-pg")]

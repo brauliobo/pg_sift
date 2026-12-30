@@ -140,28 +140,28 @@ pub unsafe fn sift_agg_preagg_fcols_cubeable(spec: *const sift_abi::handles::Sif
     }
     true
 }
-pub(crate) unsafe fn sift_agg_preagg_fcols_begin(spec: *const sift_abi::handles::SiftAggSpec) -> *mut SiftPreaggFcols {
+pub(crate) unsafe fn sift_agg_preagg_fcols_begin(
+    spec: *const sift_abi::handles::SiftAggSpec,
+) -> Result<*mut SiftPreaggFcols, SiftError> {
     unsafe {
         let mut nfcols: c_int = 0;
         let mut nfilters: c_int = 0;
         let mut ndims: c_int = 0;
         crate::abi_readers::fcol_spec_counts(spec.cast(), &mut nfcols, &mut nfilters, &mut ndims);
         if nfilters == 0 {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
         let f = crate::common::host_alloc_in(ptr::null_mut(), size_of::<SiftPreaggFcols>(), 8, true)
             .cast::<SiftPreaggFcols>();
         if f.is_null() {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
         let fr = &mut *f;
         fr.spec = spec.cast();
         fr.nfcols = nfcols;
         fr.nfilters = nfilters;
-        if !sift_f2e_pg_fcols_alloc_init(spec, f) {
-            return ptr::null_mut();
-        }
-        f
+        sift_f2e_pg_fcols_alloc_init(spec, f)?;
+        Ok(f)
     }
 }
 unsafe fn bind_one_fcol(

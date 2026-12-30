@@ -146,7 +146,7 @@ pub(crate) unsafe fn preagg_matches_inner(
                 }
                 if ok && pb.residual_fclause_mask != 0 {
                     rfrac =
-                        sift_agg_preagg_residual_frac(pa.cast(), heap, base.cast(), store, pb.residual_fclause_mask);
+                        sift_agg_preagg_residual_frac(pa.cast(), heap, base.cast(), store, pb.residual_fclause_mask)?;
                     if rfrac >= 1.0 {
                         ok = false;
                     }
@@ -587,8 +587,8 @@ pub unsafe extern "C" fn sift_agg_preagg_try_granule(arg: *mut c_void, o: *const
                 return Ok(false);
             }
             if !sift_agg_preagg_preds_answerable(pb_ptr.cast(), o)
-                || !sift_agg_preagg_quals_safe(pb_ptr.cast(), o)
-                || (pb.residual_fclause_mask != 0 && !sift_agg_preagg_residual_empty(pa.cast(), pb_ptr.cast(), o))
+                || !sift_agg_preagg_quals_safe(pb_ptr.cast(), o)?
+                || (pb.residual_fclause_mask != 0 && !sift_agg_preagg_residual_empty(pa.cast(), pb_ptr.cast(), o)?)
             {
                 sift_preagg_note_miss(&mut par.misses, or.rel.cast(), SLUG_PRED_NOT_IN_CUBE.as_ptr().cast(), true);
                 return Ok(false);

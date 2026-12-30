@@ -7,6 +7,7 @@ use sift_abi::ffi::{CSiftGranuleDesc, CSiftSecDirEntry};
 use sift_abi::handles::SiftPart;
 use sift_abi::{HostRel, SiftErrBuf};
 #[cfg(feature = "host-pg")]
+use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggCall, CSiftAggSpec};
 #[cfg(feature = "host-pg")]
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
@@ -201,29 +202,21 @@ pub(crate) unsafe fn read_zone_at(
     leaf: core::ffi::c_int,
     g: u32,
     out: *mut sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         if zs.is_null() || leaf < 0 {
-            return false;
+            return Ok(false);
         }
         let (ncols, ng) = part_hdr_dims(part.cast());
         let zsz = core::mem::size_of::<sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone>() as u64;
         if (leaf as u32) >= ncols || g >= ng {
-            return false;
+            return Ok(false);
         }
         if sec_len(zs.cast()) != u64::from(ncols) * u64::from(ng) * zsz {
-            return false;
+            return Ok(false);
         }
         let off = (u64::from(leaf as u32) * u64::from(ng) + u64::from(g)) * zsz;
-        sift_f2e_pg_part_read_sec(
-            rel,
-            part.cast(),
-            zs.cast(),
-            off,
-            zsz,
-            out.cast(),
-            SiftErrBuf::uninit_header().as_mut_ptr(),
-        )
+        crate::common::call_eb(|eb| sift_f2e_pg_part_read_sec(rel, part.cast(), zs.cast(), off, zsz, out.cast(), eb))
     }
 }
 #[cfg(feature = "host-pg")]
@@ -231,7 +224,7 @@ pub(crate) unsafe fn part_read_gran_zone(
     or: &elem_month::CSiftF2GranOffer,
     phys: core::ffi::c_int,
     zv_out: &mut sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         use sift_pg_f2_storage::consts::SEC_ZONES;
         let zs = sift_pg_f2_storage::storage::part::base::read::sift_part_section(or.part, SEC_ZONES);

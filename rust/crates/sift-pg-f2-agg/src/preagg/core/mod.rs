@@ -215,7 +215,7 @@ pub(crate) unsafe fn preagg_begin_inner(
         par.stored_nquals = par.nquals;
         par.stored_nqual_leaves = par.nqual_leaves;
         par.stored_quals_unusable = par.quals_unusable;
-        par.fc = sift_agg_preagg_fcols_begin(spec.cast()).cast();
+        par.fc = sift_agg_preagg_fcols_begin(spec.cast())?.cast();
         par.first = first;
         par.spec = spec;
         par.group = g;

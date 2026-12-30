@@ -3,6 +3,7 @@ use crate::preagg::elem_month::CSiftF2GranOffer;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
+use sift_host::SiftError;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone, ZoneVerdict, sift_f2_zone_verdict,
 };
@@ -148,8 +149,8 @@ unsafe fn clause_any_group_empty(
     clauses: *const sift_abi::PgList,
     fidx: c_int,
     npred: c_int,
-    pred_empty: impl Fn(*const c_void) -> bool,
-) -> bool {
+    pred_empty: impl Fn(*const c_void) -> Result<bool, SiftError>,
+) -> Result<bool, SiftError> {
     let mut checked_groups = 0u32;
     let pred_at = |idx: c_int| -> (*const c_void, c_int) {
         let (mut ptr_p, mut grp, mut _vec) = (ptr::null(), 0, 0);
@@ -158,8 +159,8 @@ unsafe fn clause_any_group_empty(
     };
     for p in 0..npred {
         let (pred_ptr, grp) = pred_at(p);
-        if grp == 0 && pred_empty(pred_ptr) {
-            return true;
+        if grp == 0 && pred_empty(pred_ptr)? {
+            return Ok(true);
         }
     }
     for p in 0..npred {
@@ -171,16 +172,16 @@ unsafe fn clause_any_group_empty(
         let mut all_empty = true;
         for q in 0..npred {
             let (qpred, qgrp) = pred_at(q);
-            if qgrp == grp && !pred_empty(qpred) {
+            if qgrp == grp && !pred_empty(qpred)? {
                 all_empty = false;
                 break;
             }
         }
         if all_empty {
-            return true;
+            return Ok(true);
         }
     }
-    false
+    Ok(false)
 }
 pub unsafe fn sift_agg_preagg_clause_zone_provable(
     f: *const SiftPreaggFcols,
@@ -241,37 +242,42 @@ unsafe fn pred_zone_empty_offer(
     first: *const c_int,
     o: &CSiftF2GranOffer,
     pred: *const c_void,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let mut defs = ptr::null();
         let mut ndefs: c_int = 0;
         sift_f2e_pg_schema_defs(o.schema.cast(), &mut defs, &mut ndefs);
         let mut fleaf: c_int = 0;
         if !sift_agg_filter_pred_zone_leaf(spec.cast(), first, defs, ndefs, pred, &mut fleaf) {
-            return false;
+            return Ok(false);
         }
         let phys_leaf = offer_leaf(o, fleaf);
         let mut z = SiftZone { min_bits: 0, max_bits: 0, nnull: 0, flags: 0 };
         let (mut nrows, mut bloom) = (0u32, 0u64);
-        if !sift_f2e_pg_residual_part_zone_check(o, phys_leaf, &mut z, &mut nrows, &mut bloom) {
-            return false;
+        if !sift_f2e_pg_residual_part_zone_check(o, phys_leaf, &mut z, &mut nrows, &mut bloom)? {
+            return Ok(false);
         }
         if !o.patch.is_null() {
             if o.patch_attno.is_null() {
-                return false;
+                return Ok(false);
             }
             let att = *o.patch_attno.add(fleaf as usize);
             if (bloom & sift_cd_att_bit(att)) != 0 {
-                return false;
+                return Ok(false);
             }
         }
-        sift_agg_filter_pred_zone_match(defs.add(fleaf as usize), fleaf, pred, &z, nrows, false)
+        Ok(sift_agg_filter_pred_zone_match(defs.add(fleaf as usize), fleaf, pred, &z, nrows, false))
     }
 }
-unsafe fn clause_zone_empty_offer(f: &SiftPreaggFcols, first: *const c_int, o: &CSiftF2GranOffer, fidx: c_int) -> bool {
+unsafe fn clause_zone_empty_offer(
+    f: &SiftPreaggFcols,
+    first: *const c_int,
+    o: &CSiftF2GranOffer,
+    fidx: c_int,
+) -> Result<bool, SiftError> {
     unsafe {
         if !*f.clause_ok.add(fidx as usize) {
-            return false;
+            return Ok(false);
         }
         let npred = sift_f2e_pg_clause_npred(f.clauses, fidx);
         clause_any_group_empty(f.clauses.cast(), fidx, npred, |pred_ptr| {
@@ -289,26 +295,26 @@ unsafe fn clause_zone_empty_sample_cb(
     g: u32,
     nrows: u32,
     fidx: c_int,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let fr = &*f;
         if !*fr.clause_ok.add(fidx as usize) {
-            return false;
+            return Ok(false);
         }
         let mut defs = ptr::null();
         let mut ndefs: c_int = 0;
         sift_f2e_pg_schema_defs(schema.cast(), &mut defs, &mut ndefs);
         let npred = sift_f2e_pg_clause_npred(fr.clauses, fidx);
-        let pred_empty = |pred_ptr: *const c_void| -> bool {
+        let pred_empty = |pred_ptr: *const c_void| -> Result<bool, SiftError> {
             let mut fleaf: c_int = 0;
             if !sift_agg_filter_pred_zone_leaf(fr.spec.cast(), first, defs, ndefs, pred_ptr, &mut fleaf) {
-                return false;
+                return Ok(false);
             }
             let mut z = SiftZone { min_bits: 0, max_bits: 0, nnull: 0, flags: 0 };
-            if !crate::abi_readers::read_zone_at(rel, part.cast(), zs, fleaf, g, &mut z) {
-                return false;
+            if !crate::abi_readers::read_zone_at(rel, part.cast(), zs, fleaf, g, &mut z)? {
+                return Ok(false);
             }
-            sift_agg_filter_pred_zone_match(defs.add(fleaf as usize), fleaf, pred_ptr, &z, nrows, false)
+            Ok(sift_agg_filter_pred_zone_match(defs.add(fleaf as usize), fleaf, pred_ptr, &z, nrows, false))
         };
         clause_any_group_empty(fr.clauses.cast(), fidx, npred, pred_empty)
     }
@@ -317,7 +323,7 @@ pub(crate) unsafe fn sift_agg_preagg_residual_empty(
     pa: *const c_void,
     pb: *const sift_abi::HostPreaggBlock,
     o: *const CSiftF2GranOffer,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let mut info = CFilterAggBindInfo::default();
         let (mut cd, mut fcol_dim, mut dict, mut eval_mask) = (ptr::null(), ptr::null(), ptr::null(), 0u64);
@@ -325,24 +331,24 @@ pub(crate) unsafe fn sift_agg_preagg_residual_empty(
         sift_f2e_pg_filter_agg_info(pa, pb, 0, &mut info);
         sift_f2e_pg_pb_fcols_info(pb, &mut cd, &mut fcol_dim, &mut dict, &mut eval_mask, &mut mask, &mut agg_mode);
         if mask == 0 {
-            return true;
+            return Ok(true);
         }
         let oref = &*o;
         if info.fc.is_null() || oref.part.is_null() || oref.gd.is_null() {
-            return false;
+            return Ok(false);
         }
         if !crate::abi_readers::residual_has_zones_sec(&*o) {
-            return false;
+            return Ok(false);
         }
         let fr = &*info.fc;
         while mask != 0 {
             let fidx = mask.trailing_zeros() as i32;
             mask &= mask - 1;
-            if !clause_zone_empty_offer(fr, info.first, oref, fidx) {
-                return false;
+            if !clause_zone_empty_offer(fr, info.first, oref, fidx)? {
+                return Ok(false);
             }
         }
-        true
+        Ok(true)
     }
 }
 pub(crate) unsafe fn sift_agg_preagg_residual_frac(
@@ -351,15 +357,15 @@ pub(crate) unsafe fn sift_agg_preagg_residual_frac(
     base: *mut u8,
     store: *const sift_pg_table::types::CSiftF2Store,
     residual_fclause_mask: u64,
-) -> f64 {
+) -> Result<f64, SiftError> {
     unsafe {
         if residual_fclause_mask == 0 {
-            return 0.0;
+            return Ok(0.0);
         }
         let mut info = CFilterAggBindInfo::default();
         sift_f2e_pg_filter_agg_info(pa, ptr::null(), -1, &mut info);
         if info.fc.is_null() || base.is_null() || store.is_null() {
-            return 1.0;
+            return Ok(1.0);
         }
         sift_f2e_pg_residual_sample_frac(
             info.fc,

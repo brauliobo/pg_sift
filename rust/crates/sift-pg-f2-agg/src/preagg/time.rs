@@ -7,6 +7,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_LT};
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_NONE};
+use sift_host::SiftError;
 pub use sift_pg_f2_storage::host::CSiftPreaggQual;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftColValUnion, SiftColValue, SiftZone};
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
@@ -126,48 +127,51 @@ unsafe fn qual_pred_safe(
     q: *const CSiftPreaggQual,
     exc: *const c_void,
     nexc: c_int,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let qr = &*q;
         if !qr.may_raise {
-            return true;
+            return Ok(true);
         }
         let or = &*o;
         if or.gd.is_null() || or.part.is_null() {
-            return false;
+            return Ok(false);
         }
         let col = if qr.attno <= 0 { -1 } else { sift_agg_preagg_qual_col(pb.cast(), o, q) };
         if col < 0 {
-            return false;
+            return Ok(false);
         }
         let phys = or.offer_leaf(col);
         if phys < 0 || sift_f2_exc_has(exc.cast(), nexc, or.g, phys) {
-            return false;
+            return Ok(false);
         }
         let mut zv = SiftZone::default();
-        if !crate::abi_readers::part_read_gran_zone(&*o, phys, &mut zv) {
-            return false;
+        if !crate::abi_readers::part_read_gran_zone(&*o, phys, &mut zv)? {
+            return Ok(false);
         }
         if (zv.flags & SIFT_ZONE_NONE) != 0 {
-            return true;
+            return Ok(true);
         }
         if (zv.flags & (SIFT_ZONE_NONE | SIFT_ZONE_FLOAT)) != 0 {
-            return false;
+            return Ok(false);
         }
-        crate::abi_readers::time_bound_zone_safe(
+        Ok(crate::abi_readers::time_bound_zone_safe(
             qr.r#type,
             qr.safe_allow_inf,
             qr.safe_lo,
             qr.safe_hi,
             zv.min_bits as i64,
             zv.max_bits as i64,
-        )
+        ))
     }
 }
-pub(crate) unsafe fn sift_agg_preagg_quals_safe(pb: *const c_void, o: *const CSiftF2GranOffer) -> bool {
+pub(crate) unsafe fn sift_agg_preagg_quals_safe(
+    pb: *const c_void,
+    o: *const CSiftF2GranOffer,
+) -> Result<bool, SiftError> {
     unsafe {
         if pb.is_null() || o.is_null() {
-            return false;
+            return Ok(false);
         }
         let (mut quals, mut nquals, mut exc, mut nexc) = (ptr::null(), 0i32, ptr::null(), 0i32);
         sift_f2e_pg_partbind_quals_exc(pb, &mut quals, &mut nquals, &mut exc, &mut nexc);
@@ -175,20 +179,20 @@ pub(crate) unsafe fn sift_agg_preagg_quals_safe(pb: *const c_void, o: *const CSi
             let q = quals.add(k);
             let qr = &*q;
             if qr.kind == PQ_PRED {
-                if !qual_pred_safe(pb, o, q, exc, nexc) {
-                    return false;
+                if !qual_pred_safe(pb, o, q, exc, nexc)? {
+                    return Ok(false);
                 }
             } else {
                 for i in 0..qr.nkids.max(0) as usize {
                     let kid = qr.kids.add(i);
                     if (*kid).kind == PQ_PRED {
-                        if !qual_pred_safe(pb, o, kid, exc, nexc) {
-                            return false;
+                        if !qual_pred_safe(pb, o, kid, exc, nexc)? {
+                            return Ok(false);
                         }
                     }
                 }
             }
         }
-        true
+        Ok(true)
     }
 }

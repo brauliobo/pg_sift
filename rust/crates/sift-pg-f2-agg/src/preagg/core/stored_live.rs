@@ -597,12 +597,12 @@ pub(super) unsafe fn fold_derived(
         let pb_ptr = ptr::from_ref(pb);
         if !pb.usable
             || !sift_agg_preagg_preds_answerable(pb_ptr.cast(), &bound)
-            || !sift_agg_preagg_quals_safe(pb_ptr.cast(), &bound)
+            || !sift_agg_preagg_quals_safe(pb_ptr.cast(), &bound)?
         {
             note_preagg_fallback(pa, SIFT_PREAGG_FB_PREDS_UNANSWERABLE);
             return Ok(false);
         }
-        if pb.residual_fclause_mask != 0 && !sift_agg_preagg_residual_empty(pa.cast(), pb_ptr.cast(), offer) {
+        if pb.residual_fclause_mask != 0 && !sift_agg_preagg_residual_empty(pa.cast(), pb_ptr.cast(), offer)? {
             return Ok(false);
         }
         pg_try(|eb| sift_host_pg_mcxt_reset(par.gcx, eb))?;

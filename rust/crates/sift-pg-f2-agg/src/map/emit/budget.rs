@@ -223,12 +223,16 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                                 bmask |= 1u16 << (ld as u32);
                                 let mut z = SiftZone::default();
                                 if mr.dim_ctx.mem_has_bounds
-                                    && crate::map_helpers::map_offer_int_zone_at(
-                                        m,
-                                        o,
-                                        lphys,
-                                        if (o).is_null() { 0 } else { (*(o)).g },
-                                        &mut z,
+                                    && crate::common::or_err(
+                                        err,
+                                        crate::map_helpers::map_offer_int_zone_at(
+                                            m,
+                                            o,
+                                            lphys,
+                                            if (o).is_null() { 0 } else { (*(o)).g },
+                                            &mut z,
+                                        ),
+                                        false,
                                     )
                                 {
                                     return_on_error!(err, Ok(()));
@@ -278,29 +282,40 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                         {
                             let mut z0 = SiftZone::default();
                             let est_blocks = gc.ncells.checked_div(u32::from(gc.min_block_cells)).unwrap_or(1).max(1);
-                            if crate::map_helpers::map_offer_int_zone_at(
-                                m,
-                                o,
-                                c_int::from(cd.dim_leaf[0]),
-                                if (o).is_null() { 0 } else { (*(o)).g },
-                                &mut z0,
+                            if crate::common::or_err(
+                                err,
+                                crate::map_helpers::map_offer_int_zone_at(
+                                    m,
+                                    o,
+                                    c_int::from(cd.dim_leaf[0]),
+                                    if (o).is_null() { 0 } else { (*(o)).g },
+                                    &mut z0,
+                                ),
+                                false,
                             ) {
                                 return_on_error!(err, Ok(()));
                                 let (z0_min, z0_max) = (z0.min_bits as i64, z0.max_bits as i64);
                                 d0_zone = Some((z0_min, z0_max));
                                 if (z0_max.wrapping_sub(z0_min) as u64) >= u64::from((est_blocks / 2).max(1)) {
-                                    d0_ov =
-                                        crate::map_helpers::map_offer_dim_overlap(m, o, c_int::from(cd.dim_leaf[0]));
+                                    d0_ov = crate::common::or_err(
+                                        err,
+                                        crate::map_helpers::map_offer_dim_overlap(m, o, c_int::from(cd.dim_leaf[0])),
+                                        false,
+                                    );
                                     return_on_error!(err, Ok(()));
                                     if !d0_ov {
                                         for (d, ov_s) in
                                             dim_ov.iter_mut().enumerate().take((cd.ndims as usize).min(16)).skip(1)
                                         {
                                             if d as i32 != rd && ((eff_pre >> d) & 1) != 0 {
-                                                *ov_s = crate::map_helpers::map_offer_dim_overlap(
-                                                    m,
-                                                    o,
-                                                    c_int::from(cd.dim_leaf[d]),
+                                                *ov_s = crate::common::or_err(
+                                                    err,
+                                                    crate::map_helpers::map_offer_dim_overlap(
+                                                        m,
+                                                        o,
+                                                        c_int::from(cd.dim_leaf[d]),
+                                                    ),
+                                                    false,
                                                 );
                                                 return_on_error!(err, Ok(()));
                                             }
