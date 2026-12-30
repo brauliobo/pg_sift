@@ -5,6 +5,7 @@ use crate::preagg::elem_month::{
 };
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use core::ffi::{c_int, c_void};
+use sift_host::SiftError;
 use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -159,41 +160,49 @@ pub(crate) unsafe fn sift_agg_preagg_dist_dict(
         true
     }
 }
-pub unsafe extern "C" fn sift_agg_preagg_dict_str_vec(
+pub unsafe fn sift_agg_preagg_dict_str_vec(
     v: *mut CSiftVec,
     dict: *const CSiftKeyDict,
     code_key: i64,
     n: u32,
-) {
+) -> Result<(), SiftError> {
     unsafe {
-        if v.is_null() {
-            return;
-        }
-        let (vr, idx) = (&*v, n as usize);
-        let Some(mut dst) = SvecMut::from_raw(vr.r#type, vr.data, idx + 1) else {
-            return;
+        let Some(vr) = v.as_ref() else {
+            return Ok(());
         };
-        if let SvecMut::StrView(xs) = dst {
-            if dict.is_null() {
-                return;
+        put_dict_vals(vr, dict, &[code_key], n as usize)
+    }
+}
+#[inline]
+pub(crate) unsafe fn put_dict_vals(
+    v: &CSiftVec,
+    dict: *const CSiftKeyDict,
+    vals: &[i64],
+    row: usize,
+) -> Result<(), SiftError> {
+    unsafe {
+        match SvecMut::from_raw(v.r#type, v.data, row + vals.len())? {
+            SvecMut::I64(xs) => xs[row..].iter_mut().zip(vals).for_each(|(x, &val)| _ = x.write(val)),
+            SvecMut::I32(xs) => xs[row..].iter_mut().zip(vals).for_each(|(x, &val)| _ = x.write(val as i32)),
+            SvecMut::StrView(xs) => {
+                let Some(d) = dict.as_ref().map(|kd| &kd.d).filter(|d| !d.off.is_null() && !d.bytes.is_null()) else {
+                    return Ok(());
+                };
+                let offs = opt_slice(d.off, d.n as usize + 1);
+                for (x, &val) in xs[row..].iter_mut().zip(vals) {
+                    if (0..i64::from(d.n)).contains(&val) {
+                        let (start, end) = (offs[val as usize], offs[val as usize + 1]);
+                        x.write(make_strview(d.bytes.add(start as usize), end - start));
+                    }
+                }
             }
-            let kd = &*dict;
-            let d = &kd.d;
-            if code_key < 0
-                || (code_key as u64) >= u64::from(d.n)
-                || d.off.is_null()
-                || d.bytes.is_null()
-            {
-                return;
+            mut dst => {
+                for (i, &val) in vals.iter().enumerate() {
+                    dst.write_scalar(row + i, val as u64)?;
+                }
             }
-            let code = code_key as usize;
-            let off_sl = opt_slice(d.off, code + 2);
-            let (start, end) = (off_sl[code], off_sl[code + 1]);
-            let sv = make_strview(d.bytes.add(start as usize), end - start);
-            xs[idx].write(sv);
-        } else {
-            dst.write_scalar(idx, code_key as u64);
         }
+        Ok(())
     }
 }
 pub unsafe fn sift_agg_preagg_dist_cells_ok(

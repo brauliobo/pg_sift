@@ -10,6 +10,7 @@ use core::ptr;
 use sift_abi::HostPreaggBlock;
 use sift_pg_agg_exec::{CSiftVec, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
 use sift_vec::{VEC_LEN, VEC_WORDS};
+use sift_host::SiftError;
 struct PbFcolsInfo {
     cd: *const CSiftPreaggCubeDesc,
     fcol_dim: *const c_int,
@@ -89,7 +90,7 @@ pub unsafe fn sift_agg_preagg_fcols_put(
     pb: *const HostPreaggBlock,
     gr: &CSiftPreaggGroupHdr,
     r: c_int,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         let info = read_pb_fcols_info(pb);
         let cd = &*info.cd;
@@ -133,10 +134,11 @@ pub unsafe fn sift_agg_preagg_fcols_put(
                     };
                     *(*vp).data.cast::<i64>().add(ru) = day;
                 } else {
-                    sift_agg_preagg_dict_str_vec(vp, dict.add(du), gr.keys[du], ru as u32);
+                    sift_agg_preagg_dict_str_vec(vp, dict.add(du), gr.keys[du], ru as u32)?;
                 }
             }
         }
+        Ok(())
     }
 }
 pub unsafe fn sift_agg_preagg_fcols_gather_star(

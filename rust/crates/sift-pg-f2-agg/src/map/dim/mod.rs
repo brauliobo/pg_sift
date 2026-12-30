@@ -22,6 +22,7 @@ use core::ffi::c_int;
 use core::ptr;
 pub(crate) use init::*;
 pub use jexpr::sift_rs_map_dim_open_rcol_expr;
+use sift_host::SiftError;
 use sift_abi::HostMemCtx;
 use sift_abi::col::SIFT_COLS_INT;
 use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
@@ -542,14 +543,14 @@ pub(crate) unsafe fn map_dim_verify_shift_rs(
     cd: *const CSiftPreaggCubeDesc,
     gran: *const CLiveGran,
     nmatch: u32,
-) -> bool {
+) -> Result<bool, SiftError> {
     if m.is_null() || cd.is_null() || gran.is_null() {
-        return false;
+        return Ok(false);
     }
     unsafe {
         let mr = &mut *m;
         if !mr.dim_ctx.month_shifted {
-            return true;
+            return Ok(true);
         }
         let gr = &*gran;
         let csize = (*cd).cell_size();
@@ -576,7 +577,7 @@ pub(crate) unsafe fn map_dim_verify_shift_rs(
                 .cells
                 .add((c as usize) * csize)
                 .cast::<CSiftPreaggGroupHdr>();
-            if (&*grp).row_count == 0 || !sift_agg_map_cell_passes(m, o, cd, grp) {
+            if (&*grp).row_count == 0 || !sift_agg_map_cell_passes(m, o, cd, grp)? {
                 continue;
             }
             if mr.dim_ctx.ldim >= 0 && sift_agg_map_dim_ldim_first(m, grp) == 0 {
@@ -585,7 +586,7 @@ pub(crate) unsafe fn map_dim_verify_shift_rs(
             let (mut d0, mut mok) = (0i32, true);
             if !sift_agg_map_month_start_of_cell(m, cd, grp, &mut d0, &mut mok) {
                 if !mok {
-                    return false;
+                    return Ok(false);
                 }
                 continue;
             }
@@ -599,17 +600,17 @@ pub(crate) unsafe fn map_dim_verify_shift_rs(
             }
             if mr.range_dim < 0 {
                 if !check_shift(mr, d0, 0) {
-                    return false;
+                    return Ok(false);
                 }
                 continue;
             }
             for &prow in opt_slice(mr.match_rows, cmatch as usize) {
                 if !check_shift(mr, d0, prow) {
-                    return false;
+                    return Ok(false);
                 }
             }
         }
-        true
+        Ok(true)
     }
 }
 pub(crate) unsafe fn sift_agg_map_dim_ldim_first(

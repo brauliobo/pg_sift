@@ -4,6 +4,7 @@ use crate::leaf::ops::sift_pg_map_eval_jexpr;
 use crate::map::abi::CMapPreagg;
 use core::ptr;
 use sift_abi::SiftErrBuf;
+use sift_host::SiftError;
 use sift_abi::agg::{SVEC_BOOL, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_agg_exec::abi::vec::SVEC_DICT32;
 use sift_pg_agg_abi::svec_typed::{SvecMut, SvecSlice, VecView};
@@ -102,20 +103,18 @@ unsafe fn inputs_equal(ins: &[*const CSiftVec], a: usize, b: usize) -> bool {
     true
 }
 
-unsafe fn scatter_out_vec(out: &mut CSiftVec, bs: &CSiftBatchSel, dup_src: &[u16]) {
+unsafe fn scatter_out_vec(out: &mut CSiftVec, bs: &CSiftBatchSel, dup_src: &[u16]) -> Result<(), SiftError> {
     let n = usize::from(bs.n_raw);
-    let Some(mut data) = (unsafe { SvecMut::from_raw(out.r#type, out.data, n) }) else {
-        return;
-    };
+    let mut data = unsafe { SvecMut::from_raw(out.r#type, out.data, n) }?;
     let fast_valid = (out.all_valid || out.valid.is_null()) && out.nan.is_null();
     if bs.all_active && fast_valid {
         for (r, &ds) in dup_src[..n].iter().enumerate() {
             let src = usize::from(ds);
             if src != r {
-                data.copy_lane(src, r);
+                data.copy_lane(src, r)?;
             }
         }
-        return;
+        return Ok(());
     }
     let nw = usize::from(bs.n_raw).div_ceil(64);
     for wi in 0..nw {
@@ -134,10 +133,10 @@ unsafe fn scatter_out_vec(out: &mut CSiftVec, bs: &CSiftBatchSel, dup_src: &[u16
                     let sv = ((*out.valid.add(src >> 6) >> (src & 63)) & 1) != 0;
                     if sv {
                         *out.valid.add(r >> 6) |= 1u64 << (r & 63);
-                        data.copy_lane(src, r);
+                        data.copy_lane(src, r)?;
                     }
                 } else {
-                    data.copy_lane(src, r);
+                    data.copy_lane(src, r)?;
                 }
                 if !out.nan.is_null() {
                     let sn = ((*out.nan.add(src >> 6) >> (src & 63)) & 1) != 0;
@@ -148,6 +147,7 @@ unsafe fn scatter_out_vec(out: &mut CSiftVec, bs: &CSiftBatchSel, dup_src: &[u16
             }
         }
     }
+    Ok(())
 }
 
 pub(super) unsafe fn eval_jexpr_memo_rs(
@@ -293,7 +293,7 @@ pub(super) unsafe fn eval_jexpr_memo_rs(
                     (),
                 );
                 if !err_failed(err) && has_dups {
-                    scatter_out_vec(&mut mj.out_vec, bsr, dup_src);
+                    crate::common::or_err(err, scatter_out_vec(&mut mj.out_vec, bsr, dup_src), ());
                 }
             }
             if err_failed(err) {

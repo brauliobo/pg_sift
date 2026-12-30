@@ -45,7 +45,7 @@ macro_rules! vector_types {
 
         impl<'a> SvecMut<'a> {
             #[inline]
-            pub fn copy_lane(&mut self, src: usize, dst: usize) -> Option<()> {
+            fn try_copy(&mut self, src: usize, dst: usize) -> Option<()> {
                 match self {
                     $(Self::$variant(xs) => {
                         let value = *xs.get(src)?;
@@ -58,17 +58,17 @@ macro_rules! vector_types {
             /// # Safety
             /// The specified lanes must be writable and exclusive for 'a.
             #[inline]
-            pub unsafe fn from_raw(tag: u32, data: *mut u8, len: usize) -> Option<Self> {
+            pub unsafe fn from_raw(tag: u32, data: *mut u8, len: usize) -> Result<Self, SiftError> {
                 match tag {
                     $($tag => {
                         let p = data.cast::<MaybeUninit<$ty>>();
                         if !valid(p, len) {
-                            return None;
+                            return Err(invalid_layout(tag, len));
                         }
                         // SAFETY: The caller provides exclusive storage, possibly uninitialized.
-                        Some(Self::$variant(unsafe { opt_slice_mut(p, len) }))
+                        Ok(Self::$variant(unsafe { opt_slice_mut(p, len) }))
                     },)+
-                    _ => None,
+                    _ => Err(invalid_layout(tag, len)),
                 }
             }
         }
@@ -129,9 +129,34 @@ impl SvecSlice<'_> {
     }
 }
 
+#[cold]
+fn invalid_layout(tag: u32, len: usize) -> SiftError {
+    SiftError::invariant(format!("vector type {tag} has no valid storage for {len} lanes"))
+}
+
+#[cold]
+fn invalid_lane(row: usize) -> SiftError {
+    SiftError::invariant(format!("vector lane {row} does not take this value"))
+}
+
 impl SvecMut<'_> {
     #[inline]
-    pub fn write_scalar(&mut self, row: usize, bits: u64) -> Option<()> {
+    pub fn write_scalar(&mut self, row: usize, bits: u64) -> Result<(), SiftError> {
+        self.try_scalar(row, bits).ok_or_else(|| invalid_lane(row))
+    }
+
+    #[inline]
+    pub fn write_key(&mut self, row: usize, words: [u64; 2]) -> Result<(), SiftError> {
+        self.try_key(row, words).ok_or_else(|| invalid_lane(row))
+    }
+
+    #[inline]
+    pub fn copy_lane(&mut self, src: usize, dst: usize) -> Result<(), SiftError> {
+        self.try_copy(src, dst).ok_or_else(|| invalid_lane(src.max(dst)))
+    }
+
+    #[inline]
+    fn try_scalar(&mut self, row: usize, bits: u64) -> Option<()> {
         match self {
             Self::Bool(xs) => {
                 xs.get_mut(row)?.write(u8::from(bits != 0));
@@ -154,7 +179,7 @@ impl SvecMut<'_> {
     }
 
     #[inline]
-    pub fn write_key(&mut self, row: usize, words: [u64; 2]) -> Option<()> {
+    fn try_key(&mut self, row: usize, words: [u64; 2]) -> Option<()> {
         match self {
             Self::StrView(xs) => {
                 let [a, b, c, d, e, f, g, h] = words[0].to_ne_bytes();
@@ -183,7 +208,7 @@ impl SvecMut<'_> {
                     month: i32::from_ne_bytes([e, f, g, h]),
                 });
             }
-            _ => return self.write_scalar(row, words[0]),
+            _ => return self.try_scalar(row, words[0]),
         }
         Some(())
     }

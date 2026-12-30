@@ -33,6 +33,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
+use sift_host::SiftError;
 
 #[inline]
 unsafe fn alloc_zmask(ncells: u32, err: &mut SiftErrBuf) -> Option<*mut u64> {
@@ -490,17 +491,17 @@ unsafe fn two_preagg_cell_passes(
     grp: *const CSiftPreaggGroupHdr,
     npred: c_int,
     ew_cache: &mut ElemWhereCache,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let grpr = &*grp;
         if ctx.mplan.partial {
             let md = ctx.mplan.month_dim;
             if md < 0 || ((grpr.dim_null_mask >> (md as u32)) & 1) != 0 {
-                return false;
+                return Ok(false);
             }
             let months = opt_slice(ctx.mplan.months, ctx.mplan.nmonths.max(0) as usize);
             if !month_in_plan(months, sift_agg_preagg_cell_month(&*cd, &*grp, md)) {
-                return false;
+                return Ok(false);
             }
         }
         if !elem_cell_passes_inner(
@@ -517,7 +518,7 @@ unsafe fn two_preagg_cell_passes(
             ctx.pb.is_list,
             ctx.use_vq_cells,
         ) {
-            return false;
+            return Ok(false);
         }
         if !ctx.ext.is_null()
             && !sift_agg_preagg_mapped_masks_pass(
@@ -527,7 +528,7 @@ unsafe fn two_preagg_cell_passes(
                 grp,
             )
         {
-            return false;
+            return Ok(false);
         }
         if ctx.pb.nn_meas >= 0 {
             let m = if ctx.pb.is_list {
@@ -536,21 +537,23 @@ unsafe fn two_preagg_cell_passes(
                 pag_measure(grp, ctx.pb.nn_meas)
             };
             if (*m).count_nonnull == 0 {
-                return false;
+                return Ok(false);
             }
         }
         if !two_preagg_entity_present(ctx, &*o, grpr) {
-            return false;
+            return Ok(false);
         }
-        ctx.eev.is_null()
-            || ew_cache.passes(
-                grp,
-                ctx.pb.cdim.as_ptr(),
-                ctx.pb.dict.as_ptr(),
-                ctx.ev.as_ptr(),
-                ctx.eev,
-                ctx.eev_cols,
-            )
+        if ctx.eev.is_null() {
+            return Ok(true);
+        }
+        ew_cache.passes(
+            grp,
+            ctx.pb.cdim.as_ptr(),
+            ctx.pb.dict.as_ptr(),
+            ctx.ev.as_ptr(),
+            ctx.eev,
+            ctx.eev_cols,
+        )
     }
 }
 
@@ -562,7 +565,7 @@ pub(crate) unsafe fn two_preagg_filter_cells(
     ncells: u32,
     pass: *mut bool,
     sel: *mut u32,
-) -> u32 {
+) -> Result<u32, SiftError> {
     unsafe {
         let cdr = &*cd;
         let ps = &(*ctx.u).ps;
@@ -680,7 +683,7 @@ pub(crate) unsafe fn two_preagg_filter_cells(
                                 grp_p,
                                 ranges.remaining,
                                 &mut ew_cache,
-                            )
+                            )?
                     } else {
                         false
                     };
@@ -702,6 +705,6 @@ pub(crate) unsafe fn two_preagg_filter_cells(
         if checked > 0 {
             sift_f2pg_two_rstat_inc(5, checked);
         }
-        nsel
+        Ok(nsel)
     }
 }

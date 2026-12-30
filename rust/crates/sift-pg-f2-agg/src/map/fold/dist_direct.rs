@@ -6,13 +6,14 @@ use super::{
     DIST_SRC_DIM, DIST_SRC_LIST, SIFT_PAG_NBINS, SIFT_PDIST_EMPTY, SIFT_PDIST_MODE_MASK, SVEC_I32,
     SVEC_I64, batch_reset_impl, dist_values_buf_rs, prep_batch_rs, sift_pg_map_dist_batch_read,
 };
-use crate::common::err_failed;
+use crate::common::{err_failed, result_to_status};
+use crate::preagg::elem::dicts::put_dict_vals;
 use crate::map::abi::{CMapCellPlan, CMapPreagg};
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::live::{CLiveDistRef, CLiveGran};
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use core::ptr;
-use sift_abi::SiftErrBuf;
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::abi::vec::{CSiftAggSlot64, CSiftBatchSel};
 use sift_pg_agg_exec::group::abi::{CAggSet, CSiftAggGroup, group_dist_tiers};
 use sift_pg_agg_exec::group::cells::sift_rs_group_table_only;
@@ -351,29 +352,24 @@ unsafe fn push_direct_vals(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let vtype = mr.dv.r#type;
         for &slot in targets {
-            for &val in vals {
-                let idx = *n as usize;
-                if vtype == SVEC_I64 {
-                    ptr::write_unaligned(mr.dv.data.cast::<i64>().add(idx), val);
-                } else if vtype == SVEC_I32 {
-                    ptr::write_unaligned(mr.dv.data.cast::<i32>().add(idx), val as i32);
-                } else {
-                    crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec(
-                        ptr::addr_of_mut!(mr.dv),
-                        dict,
-                        val,
-                        *n,
-                    );
+            let mut rest = vals;
+            while !rest.is_empty() {
+                let row = *n as usize;
+                let (head, tail) = rest.split_at(rest.len().min(VEC_LEN - row));
+                let end = row + head.len();
+                if result_to_status(err, put_dict_vals(&mr.dv, dict, head, row)) != SiftStatus::Ok {
+                    return false;
                 }
                 if nk > 0 {
                     let gr = &mut *g;
-                    gr.sel[idx] = idx as u16;
-                    gr.slots[idx] = slot;
+                    for idx in row..end {
+                        gr.sel[idx] = idx as u16;
+                        gr.slots[idx] = slot;
+                    }
                 }
-                *n += 1;
-                if (*n as usize) == VEC_LEN {
+                (*n, rest) = (end as u32, tail);
+                if end == VEC_LEN {
                     if !flush_direct_batch(mr, g, set0, aggs, *n, err) {
                         return false;
                     }

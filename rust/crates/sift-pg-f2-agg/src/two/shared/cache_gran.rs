@@ -39,13 +39,13 @@ pub(crate) unsafe fn two_preagg_shared_sel_get(
     read_rel: *mut sift_abi::HostRel,
     read_gen: u64,
     read_slot: u32,
-) -> *mut TwoSharedSel {
+) -> Result<*mut TwoSharedSel, SiftError> {
     if ctx.shared.is_null()
         || !ctx.eev.is_null()
         || !ctx.sp.entity_star.is_null()
         || gran.ncells == 0
     {
-        return ptr::null_mut();
+        return Ok(ptr::null_mut());
     }
     unsafe {
         let sh = &mut *ctx.shared.cast::<TwoSharedScanState>();
@@ -71,7 +71,7 @@ pub(crate) unsafe fn two_preagg_shared_sel_get(
         };
         if let Some(p) = sh.caches.sel_get(sk) {
             sift_f2pg_two_rstat_inc(11, 1);
-            return p as *mut TwoSharedSel;
+            return Ok(p as *mut TwoSharedSel);
         }
         let nc = gran.ncells as usize;
         let mut pass = vec![false; nc];
@@ -84,7 +84,7 @@ pub(crate) unsafe fn two_preagg_shared_sel_get(
             gran.ncells,
             pass.as_mut_ptr(),
             sel.as_mut_ptr(),
-        );
+        )?;
         let s = Box::into_raw(Box::new(TwoSharedSel {
             refs: 1,
             nsel,
@@ -92,7 +92,7 @@ pub(crate) unsafe fn two_preagg_shared_sel_get(
             sel,
         }));
         sh.caches.sel_put(sk, s as usize);
-        s
+        Ok(s)
     }
 }
 pub(crate) unsafe fn two_preagg_shared_comp_get(

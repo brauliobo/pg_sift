@@ -4,22 +4,24 @@ use super::{
     SIFT_PDIST_MODE_MASK, SIFT_PSCOPE_NONE, SPILL_MEMORY_CLASS, SVEC_I32, SVEC_I64, SVEC_STRVIEW,
     batch_reset_impl, dist_read_one_rs, dist_values_buf_rs, emit_cells_impl, fold_cell_one_impl,
     sift_agg_map_cell_notnull, sift_agg_map_dim_kdim_first, sift_agg_map_dim_kdim_next,
-    sift_agg_map_dim_ldim_first, sift_agg_map_dim_ldim_next, sift_agg_preagg_mapped_masks_pass,
+    sift_agg_map_dim_ldim_first, sift_agg_map_dim_ldim_next,
     sift_agg_scope_spec_scalable, sift_pg_map_chunk_cx, sift_pg_map_dist_batch_read,
 };
-use crate::common::{err_failed, host_alloc_in, host_realloc_ptr};
+use crate::common::{err_failed, host_alloc_in, host_realloc_ptr, result_to_status};
+use crate::preagg::elem::dicts::put_dict_vals;
 use crate::map::abi::{CMapCellPlan, CMapPreagg, budget_try_reserve, zone_const};
 use crate::preagg::cells::CSiftPreaggMeasure;
 use crate::preagg::dist::verify::elem_cell_passes_inner;
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32, SIFT_PREAGG_MAX_DIMS,
 };
-use crate::preagg::elem_where::sift_agg_preagg_elem_where_passes;
 use crate::preagg::live::{CLiveDistRef, CLiveGran};
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr, sift_agg_preagg_scope_cell_mult};
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use super::mapped_elem_passes;
+use sift_host::SiftError;
 use sift_f2_agg::map_preagg::contract_emit::agg_class_for_oid;
 use sift_f2_agg::map_preagg::fold_cover::{
     map_bin_direct_counts, map_bin_mask_sum, map_group_dist_aggs,
@@ -32,7 +34,7 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
     cd: *const CSiftPreaggCubeDesc,
     gr: &CLiveGran,
     pl: &mut CMapCellPlan,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let mr = &mut *m;
         let spec = &*mr.spec;
@@ -51,13 +53,13 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
                 };
         pl.reserved = 0;
         if !budget_try_reserve(u.budget.cast(), SPILL_MEMORY_CLASS as usize, base_bytes) {
-            return false;
+            return Ok(false);
         }
         pl.reserved = base_bytes;
         pl.cells =
             host_alloc_in(ptr::null_mut::<HostMemCtx>(), base_bytes as usize, 4, false).cast();
         if pl.cells.is_null() {
-            return false;
+            return Ok(false);
         }
         pl.ncells = 0;
         let nalloc_u = nalloc as usize;
@@ -92,12 +94,11 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
             if !pl.moff.is_null() {
                 *pl.moff = 0;
             }
-            return true;
+            return Ok(true);
         };
         let key_eq_exact = mr.pb.key_eq_exact;
         let key_eq_dim = mr.pb.key_dim as usize;
         let key_eq_code = i64::from(mr.pb.key_eq_code);
-        let has_list_ext = !mr.list_ext.is_null();
         let nn_dim = mr.pb.nn_dim;
         let nn_meas = mr.pb.nn_meas;
         let has_scope = mr.pb.scope.mode != SIFT_PSCOPE_NONE && !mr.pb.scope.weights.is_null();
@@ -123,7 +124,7 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
                 if !pl.moff.is_null() {
                     *pl.moff = 0;
                 }
-                return true;
+                return Ok(true);
             }
             dr
         } else {
@@ -166,25 +167,8 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
             {
                 continue;
             }
-            if has_list_ext {
-                let le = &*mr.list_ext;
-                let nn = le.mapped_notnull_elem_mask;
-                let nm = le.mapped_null_elem_mask;
-                if !sift_agg_preagg_mapped_masks_pass(mr.pb.cdim.as_ptr(), nn, nm, grp) {
-                    continue;
-                }
-                if !mr.mapped_eev.is_null()
-                    && !sift_agg_preagg_elem_where_passes(
-                        grp,
-                        mr.pb.cdim.as_ptr(),
-                        mr.pb.dict.as_ptr(),
-                        mr.ev.as_ptr(),
-                        mr.mapped_eev,
-                        mr.mapped_eev_cols,
-                    )
-                {
-                    continue;
-                }
+            if !mapped_elem_passes(mr, grp)? {
+                continue;
             }
             if nn_dim >= 0 {
                 if ((gr_ref.dim_null_mask >> (nn_dim as u32)) & 1) != 0 {
@@ -247,7 +231,7 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
                 continue;
             }
             if w > 1 && !scalable {
-                return false;
+                return Ok(false);
             }
             let dr = if !has_ldim {
                 0u32
@@ -312,7 +296,7 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
                         SPILL_MEMORY_CLASS as usize,
                         u64::from(ncap - mcap) * 4,
                     ) {
-                        return false;
+                        return Ok(false);
                     }
                     pl.reserved += u64::from(ncap - mcap) * 4;
                     mcap = ncap;
@@ -323,7 +307,7 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
                     }
                     .cast::<u32>();
                     if pl.mrows.is_null() {
-                        return false;
+                        return Ok(false);
                     }
                 }
                 moff_sl[kept] = mlen;
@@ -376,7 +360,7 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
         if use_month_cells {
             moff_sl[kept] = mlen;
         }
-        true
+        Ok(true)
     }
 }
 #[derive(Clone, Copy)]
@@ -607,16 +591,24 @@ unsafe fn push_dist_bin(
 ) -> u32 {
     unsafe {
         for_each_cell_row(m, rows, |m| {
-            for &val in values {
-                crate::map_helpers::map_cell_dims_rs(m, grp, n, err);
-                if err_failed(err) {
+            let mut rest = values;
+            while !rest.is_empty() {
+                let (vals, tail) = rest.split_at(rest.len().min(VEC_LEN - n as usize));
+                let end = n + vals.len() as u32;
+                for r in n..end {
+                    crate::map_helpers::map_cell_dims_rs(m, grp, r, err);
+                    if err_failed(err) {
+                        return false;
+                    }
+                    if bin >= 0 {
+                        crate::map_helpers::map_bin_value_rs(m, cd, bin, r);
+                    }
+                }
+                let put = put_dict_vals(&(&*m).dv, dict, vals, n as usize);
+                if result_to_status(err, put) != SiftStatus::Ok {
                     return false;
                 }
-                if bin >= 0 {
-                    crate::map_helpers::map_bin_value_rs(m, cd, bin, n);
-                }
-                crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec(&mut (&mut *m).dv, dict, val, n);
-                n += 1;
+                (n, rest) = (end, tail);
                 if (n as usize) == VEC_LEN {
                     emit_cells_impl(m, ndist, n, err);
                     if err_failed(err) {

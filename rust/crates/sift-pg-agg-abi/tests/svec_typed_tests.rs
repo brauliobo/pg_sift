@@ -31,12 +31,12 @@ fn scalar_lanes_end_at_canary() {
         // SAFETY: The aligned buffer contains three initialized lanes followed by a canary.
         unsafe {
             let mut dst = SvecMut::from_raw(tag, v.data, 3).unwrap();
-            assert_eq!(dst.write_scalar(0, 0), Some(()));
-            assert_eq!(dst.write_key(2, [bits, u64::MAX]), Some(()));
-            assert_eq!(dst.write_scalar(3, bits), None);
-            assert_eq!(dst.copy_lane(2, 0), Some(()));
-            assert_eq!(dst.copy_lane(3, 0), None);
-            assert_eq!(dst.copy_lane(0, 3), None);
+            assert_eq!(dst.write_scalar(0, 0), Ok(()));
+            assert_eq!(dst.write_key(2, [bits, u64::MAX]), Ok(()));
+            assert!(dst.write_scalar(3, bits).is_err());
+            assert_eq!(dst.copy_lane(2, 0), Ok(()));
+            assert!(dst.copy_lane(3, 0).is_err());
+            assert!(dst.copy_lane(0, 3).is_err());
             assert_eq!(VecView::new(&v).read_scalar_lane(0).unwrap(), expected);
             assert_eq!(VecView::new(&v).read_scalar_lane(2).unwrap(), expected);
             assert!(VecView::new(&v).read_scalar_lane(3).is_err());
@@ -56,9 +56,9 @@ fn wide_keys_preserve_both_words() {
         // SAFETY: Two initialized 16-byte lanes are aligned for every tested type.
         unsafe {
             let mut dst = SvecMut::from_raw(tag, data, 2).unwrap();
-            assert_eq!(dst.write_scalar(0, 42), None);
-            assert_eq!(dst.write_key(1, words), Some(()));
-            assert_eq!(dst.write_key(2, words), None);
+            assert!(dst.write_scalar(0, 42).is_err());
+            assert_eq!(dst.write_key(1, words), Ok(()));
+            assert!(dst.write_key(2, words).is_err());
             let src = SvecSlice::from_raw(tag, data, 2).unwrap();
             assert_eq!(src.scalar(1), None);
             assert!(matches!(
@@ -84,7 +84,7 @@ fn num256_requires_four_words() {
     // SAFETY: The buffer holds two initialized, aligned 32-byte lanes.
     unsafe {
         let mut dst = SvecMut::from_raw(SVEC_NUM256, data, 2).unwrap();
-        assert_eq!(dst.write_key(1, [1, 2]), None);
+        assert!(dst.write_key(1, [1, 2]).is_err());
         if let SvecMut::Num256(xs) = dst {
             xs[1].write([1, 2, 3, 4]);
         }
@@ -112,7 +112,26 @@ fn reject_invalid_layouts_before_borrowing() {
         // SAFETY: These invalid layouts must be rejected before constructing a slice.
         unsafe {
             assert!(SvecSlice::from_raw(tag, data, len).is_none());
-            assert!(SvecMut::from_raw(tag, data, len).is_none());
+            assert!(SvecMut::from_raw(tag, data, len).is_err());
         }
     }
+}
+
+#[test]
+fn puts_report_every_rejected_value() {
+    let mut buf = Buffer([0xa5; 80]);
+    let p = buf.0.as_mut_ptr();
+    // SAFETY: the aligned buffer holds two lanes of every bound type.
+    unsafe {
+        let mut ints = SvecMut::from_raw(SVEC_I32, p, 2).unwrap();
+        assert!(ints.write_scalar(2, 1).is_err());
+        assert!(ints.write_key(2, [1, 0]).is_err());
+        assert!(ints.copy_lane(2, 0).is_err());
+        assert!(ints.copy_lane(0, 2).is_err());
+        for tag in [SVEC_STRVIEW, SVEC_UUID, SVEC_INTERVAL, SVEC_NUM128, SVEC_NUM256] {
+            assert!(SvecMut::from_raw(tag, p, 2).unwrap().write_scalar(0, 1).is_err());
+        }
+        assert!(SvecMut::from_raw(SVEC_NUM256, p, 2).unwrap().write_key(0, [1, 2]).is_err());
+    }
+    assert_eq!(buf.0, [0xa5; 80]);
 }

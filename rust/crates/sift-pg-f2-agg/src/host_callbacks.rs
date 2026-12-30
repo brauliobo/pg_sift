@@ -1,11 +1,11 @@
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<94> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<93> = sift_pg_base::FnTable([
     crate::scan::ord_cursor::ord_row_cmp as *const (),
     crate::preagg::core::cost_memo::sift_agg_derived_preagg_catalog_def as *const (),
     crate::map::dim::sift_agg_map_month_start_of_cell as *const (),
     crate::preagg::core::sift_agg_preagg_begin as *const (),
     crate::preagg::filter::stream::sift_agg_preagg_cells_to as *const (),
-    crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec as *const (),
+    crate::two::core::comp::sift_two_payload_equal as *const (),
     crate::preagg::core::sift_agg_preagg_end as *const (),
     crate::preagg::core::sift_agg_preagg_finish as *const (),
     crate::preagg::elem::range::sift_agg_preagg_range_month_aligned as *const (),
@@ -93,7 +93,6 @@ pub static sift_vtbl_f2_agg_host: sift_pg_base::FnTable<94> = sift_pg_base::FnTa
     crate::two::shared::run_multi::sift_rs_two_shared_try_gran_cb as *const (),
     crate::two::shared::run::sift_rs_two_shared_try_whole_cb as *const (),
     crate::map::cohort_kmap::sift_rs_two_whole_month_days as *const (),
-    crate::two::core::comp::sift_two_payload_equal as *const (),
 ]);
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]

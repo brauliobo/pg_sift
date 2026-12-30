@@ -70,12 +70,15 @@ pub(crate) unsafe fn map_cell_dims_rs(
                 if ((gr.dim_null_mask >> d) & 1) != 0 {
                     continue;
                 }
-                crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec(
+                let put = crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec(
                     &mut mr.ev[c],
                     &mr.pb.dict[d],
                     gr.keys[d],
                     n,
                 );
+                if crate::common::result_to_status(err, put) != sift_abi::SiftStatus::Ok {
+                    return;
+                }
                 *mr.ev[c].valid.add((n as usize) >> 6) |= 1u64 << ((n as usize) & 63);
             }
         }

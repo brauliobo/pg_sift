@@ -15,6 +15,7 @@ use crate::two::core::jexpr_memo::{lookup_init_mult_cached, lookup_next_cached};
 use crate::two::core::pg::sift_f2pg_two_agg_par_meta;
 use crate::two::shared::cache::two_preagg_month_matches;
 use core::ptr;
+use sift_abi::SiftStatus;
 use sift_f2_agg::two_preagg::fold_engine::TwoFoldHost;
 use sift_pg_agg_plan::plan::star::probe::sift_star_probe_i64;
 
@@ -884,8 +885,8 @@ unsafe fn emit_reduced_row(
         } else {
             ptr::null_mut()
         };
-        host.cell_dims(grp, c, sp_slot, n);
-        if err_failed(host.err) {
+        let put = host.cell_dims(grp, c, sp_slot, n);
+        if crate::common::result_to_status(host.err, put) != SiftStatus::Ok || err_failed(host.err) {
             return n;
         }
         let dst = host.ctx.acc.add((n as usize) * naggs);
@@ -897,7 +898,9 @@ unsafe fn emit_reduced_row(
             }
         }
         for fg in &mut host.fused_dist {
-            fg.push_row(n);
+            if crate::common::result_to_status(host.err, fg.push_row(n)) != SiftStatus::Ok {
+                return n;
+            }
         }
         n += 1;
         if n == VEC_LEN {

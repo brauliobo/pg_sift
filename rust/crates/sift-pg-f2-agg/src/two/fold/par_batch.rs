@@ -480,6 +480,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
             nkeys: key_mask.count_ones() as i32,
             key_valid: ptr::null_mut(),
             key_ok: ptr::null_mut(),
+            key_err: None,
             keys: ptr::null_mut(),
             shared_dim: [ptr::null_mut(); TWO_MAX_KEYS],
             sets: ptr::null_mut(),

@@ -76,7 +76,6 @@ extern void sift_agg_preagg_finish(SiftAggPreagg *pa, const SiftAggSpec *spec, R
 extern bool sift_agg_preagg_rows_known(const SiftAggVet *vet, AggVisMap *vis, const SiftF2GranOffer *o);
 extern bool sift_agg_preagg_try_meas_acc(const SiftAggCall *a, const SiftPreaggMeasure *pm, AggAcc *out);
 extern void sift_agg_preagg_meas_acc(const SiftAggCall *a, const SiftPreaggMeasure *pm, AggAcc *out);
-#define sift_agg_preagg_dict_str_vec ((void (*)(SiftVec *v, const SiftKeyDict *dict, int64 code_key, uint32 n)) sift_vtbl_f2_agg_host[5])
 struct SiftUnEmit;
 struct SiftAggElemEval;
 struct SiftAggPipe;
@@ -244,7 +243,7 @@ extern void sift_agg_scan_morsel_stream(SiftAggScan *s, bool (*lookup) (void *, 
 extern void sift_agg_scan_morsel(SiftAggScan *s, struct SiftAggGroup *into, const SiftParPartHdr *ref, uint32 first, uint32 n);
 extern void sift_agg_scan_unmatched(SiftAggScan *s);
 extern void sift_agg_scan_end(SiftAggScan *s);
-#define sift_two_payload_equal ((bool (*)(const SiftStarDim *dim, uint32 left, uint32 right, uint32 pay_mask)) sift_vtbl_f2_agg_host[93])
+#define sift_two_payload_equal ((bool (*)(const SiftStarDim *dim, uint32 left, uint32 right, uint32 pay_mask)) sift_vtbl_f2_agg_host[5])
 extern void sift_f2_agg_format_init(void);
 #define sift_f2_agg_source_open ((SiftAggSource *(*)(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)) sift_vtbl_f2_agg_host[32])
 typedef struct SiftAggMapPreagg SiftAggMapPreagg;

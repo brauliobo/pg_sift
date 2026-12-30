@@ -395,7 +395,7 @@ unsafe fn two_preagg_try_cube(
                 return Ok(false);
             }
             let ssel = if !ctx.shared.is_null() {
-                two_preagg_shared_sel_get(ctx, o, cd, &gran, read_rel.cast(), read_gen, read_slot)
+                two_preagg_shared_sel_get(ctx, o, cd, &gran, read_rel.cast(), read_gen, read_slot)?
             } else {
                 ptr::null_mut()
             };
@@ -427,7 +427,7 @@ unsafe fn two_preagg_try_cube(
                     })?
                     .cast::<u32>();
                 }
-                let ns = two_preagg_filter_cells(ctx, o, cd, gran.cells, gran.ncells, p, s);
+                let ns = two_preagg_filter_cells(ctx, o, cd, gran.cells, gran.ncells, p, s)?;
                 (p, s, ns)
             };
             let dist_ok = !ctx.pb.has_dist

@@ -535,6 +535,8 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
                         continue;
                     }
                     let passes = crate::map::fold::sift_agg_map_cell_passes(m, o, cd, grp);
+                    let passes = crate::common::or_err(err, passes, false);
+                    return_on_error!(err, false);
                     if !passes {
                         continue;
                     }

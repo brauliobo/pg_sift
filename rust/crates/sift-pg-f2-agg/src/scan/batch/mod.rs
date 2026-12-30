@@ -18,6 +18,7 @@ use sift_f2_agg::scan::source_batch::{
     mark_numeric_nans, set_bit, zone_excludes,
 };
 use sift_f2_agg::scan::{SIFT_COLTAG_NUMBER, SIFT_COLTAG_UNSURE};
+use sift_host::SiftError;
 use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftStrView};
 use sift_pg_agg_plan::plan::group::root::CSiftAggBound;
@@ -59,7 +60,7 @@ pub(crate) unsafe fn source_fill_col_rust(
     valid: *mut u64,
     nan: *mut u64,
     has_nan: *mut bool,
-) -> bool {
+) -> Result<bool, SiftError> {
     let (r0, n, k0) = (r0 as usize, n as usize, k0 as usize);
     let words = (k0 + n).div_ceil(64);
     unsafe {
@@ -78,12 +79,10 @@ pub(crate) unsafe fn source_fill_col_rust(
                 SIFT_COLTAG_UNSURE,
             ) {
                 Ok(any) => *has_nan |= any,
-                Err(_) => return false,
+                Err(_) => return Ok(false),
             }
         }
-        let Some(mut dst) = SvecMut::from_raw(ty, data, k0 + n) else {
-            return false;
-        };
+        let mut dst = SvecMut::from_raw(ty, data, k0 + n)?;
         if let SvecMut::StrView(xs) = dst {
             for (j, (out, &null)) in xs[k0..].iter_mut().zip(isnull).enumerate() {
                 out.write(if null {
@@ -101,13 +100,11 @@ pub(crate) unsafe fn source_fill_col_rust(
                 } else {
                     *v.i.add(r0 + j) as u64
                 };
-                if dst.write_scalar(k0 + j, bits).is_none() {
-                    return false;
-                }
+                dst.write_scalar(k0 + j, bits)?;
             }
         }
     }
-    true
+    Ok(true)
 }
 pub(crate) unsafe fn source_fill_mask_rust(
     v: *const CColView,

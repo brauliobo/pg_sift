@@ -1,5 +1,5 @@
 use super::acc::{
-    DistSetVec, cell_acc, cells_flush, dist_flush, dist_put_val, kb_put, kb_reset, merge_dist,
+    DistSetVec, cell_acc, cells_flush, dist_flush, dist_put_val, kb_put, kb_reset, merge_cells, merge_dist,
     read_dist,
 };
 use super::*;
@@ -11,6 +11,7 @@ use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::handles::{SiftAggPreagg, SiftPreaggGran};
 use sift_abi::HostPreaggBlock;
+use sift_host::SiftError;
 use sift_pg_agg_exec::{CSiftGranuleDict, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW, SVEC_UUID};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -42,6 +43,7 @@ struct StarFoldCtx<'a> {
     naggs: usize,
     out_acc: Vec<CAggAcc>,
     stages: Vec<StarFoldStage>,
+    err: Option<SiftError>,
 }
 fn kb_gather_star(
     ctx: &StarFoldCtx<'_>,
@@ -104,7 +106,7 @@ fn merge_dist_star(
     n: u16,
     cell_idx: &[c_int],
     dim_rows: &[[u32; VEC_LEN]; SIFT_STAR_MAX_DIMS],
-) {
+) -> Result<(), SiftError> {
     unsafe {
         let mut ai = CCellsAggInfo::default();
         sift_f2e_pg_cells_agg_info(ctx.pa.cast(), ctx.pb, j, &mut ai);
@@ -142,7 +144,7 @@ fn merge_dist_star(
             let grp = pag_group(ctx.cd, ctx.v.gran_cells, gcell);
             for &val in &sets.vals[ci] {
                 row_map[*ctx.v.kb_n as usize] = m as u16;
-                dist_put_val(ctx.pa.cast_const(), ctx.pb, ctx.v, ctx.cd, kd, ai.dist_kind, val, grp);
+                dist_put_val(ctx.pa.cast_const(), ctx.pb, ctx.v, ctx.cd, kd, ai.dist_kind, val, grp)?;
                 if *ctx.v.kb_n == (VEC_LEN as i32) {
                     let kbn = *ctx.v.kb_n as u16;
                     kb_gather_star(ctx, dim_rows, Some(&row_map[..kbn as usize]), kbn);
@@ -155,6 +157,7 @@ fn merge_dist_star(
             kb_gather_star(ctx, dim_rows, Some(&row_map[..kbn as usize]), kbn);
             dist_flush(ctx.pa, ctx.pb, ctx.v, j);
         }
+        Ok(())
     }
 }
 struct ExpandArg<'a, 'b> {
@@ -172,6 +175,9 @@ unsafe extern "C" fn star_expand_cb(
     sift_pg_base::ffi_catch_or!((), {
         unsafe {
             let ea = &mut *arg.cast::<ExpandArg<'_, '_>>();
+            if ea.ctx.err.is_some() {
+                return;
+            }
             let (nm, dim_idx) = (nmatch as usize, ea.dim_idx);
             let mut next_cell = [0i32; VEC_LEN];
             let mut next_rows = [[0u32; VEC_LEN]; SIFT_STAR_MAX_DIMS];
@@ -188,13 +194,14 @@ unsafe extern "C" fn star_expand_cb(
                 }
                 next_rows[dim_idx][m] = mr;
             }
-            fold_star_stage(
+            let res = fold_star_stage(
                 ea.ctx,
                 dim_idx + 1,
                 nmatch as u16,
                 &next_cell[..nm],
                 Some(&next_rows),
             );
+            ea.ctx.err = res.err();
         }
     })
 }
@@ -204,19 +211,19 @@ fn fold_star_stage(
     n: u16,
     cell_idx: &[c_int],
     dim_rows: Option<&[[u32; VEC_LEN]; SIFT_STAR_MAX_DIMS]>,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         let nu = n as usize;
         if dim_idx == ctx.ndims {
             let Some(dr) = dim_rows else {
-                return;
+                return Ok(());
             };
             kb_reset(ctx.v, ctx.pb);
             for (m, &cell_val) in cell_idx.iter().enumerate().take(nu) {
                 let ci = cell_val as usize;
                 let gcell = opt_slice(ctx.cells, ci + 1)[ci] as u32;
                 let grp = pag_group(ctx.cd, ctx.v.gran_cells, gcell);
-                kb_put(ctx.pa.cast_const(), ctx.pb, ctx.v, ctx.cd, grp);
+                kb_put(ctx.pa.cast_const(), ctx.pb, ctx.v, ctx.cd, grp)?;
                 sift_pg_base::guard::copy_opt(
                     ctx.acc.add(ci * ctx.naggs),
                     ctx.out_acc.as_mut_ptr().add(m * ctx.naggs),
@@ -227,10 +234,10 @@ fn fold_star_stage(
             cells_flush(ctx.pa, ctx.pb, ctx.v, ctx.out_acc.as_ptr());
             for j in 0..ctx.naggs {
                 if let Some(pool_idx) = ctx.sets[j] {
-                    merge_dist_star(ctx, j as i32, &ctx.dist_pool[pool_idx], n, cell_idx, dr);
+                    merge_dist_star(ctx, j as i32, &ctx.dist_pool[pool_idx], n, cell_idx, dr)?;
                 }
             }
-            return;
+            return Ok(());
         }
         let mut mode = 0u32;
         let mut nkeys: c_int = 0;
@@ -245,7 +252,7 @@ fn fold_star_stage(
             let d = key_dims[0];
             let sd = ctx.dims[dim_idx];
             if !sift_agg_preagg_range_month_aligned(sd.cast()) {
-                return;
+                return Ok(());
             }
             for r in 0..nu {
                 let ci = cell_idx[r] as usize;
@@ -289,9 +296,9 @@ fn fold_star_stage(
                     nrows as u16,
                     &next_cell[..nr],
                     Some(&next_rows),
-                );
+                )?;
             }
-            return;
+            return Ok(());
         }
         let mut active = [0u64; VEC_WORDS];
         for r in 0..nu {
@@ -381,6 +388,7 @@ fn fold_star_stage(
             star_expand_cb,
             (&mut ea as *mut ExpandArg<'_, '_>).cast(),
         );
+        ctx.err.take().map_or(Ok(()), Err)
     }
 }
 pub(crate) unsafe fn sift_agg_preagg_fold_cells(
@@ -388,15 +396,15 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
     pb: *const HostPreaggBlock,
     o: *const CSiftF2GranOffer,
     gran: *const c_void,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         let mut v = CPreaggCellsView::default();
         sift_f2e_pg_cells_view(pa, pb, gran, &mut v);
         if v.gran_pruned_all {
-            return true;
+            return Ok(true);
         }
         if !v.gran_soa.is_null() {
-            return sift_agg_preagg_fold_soa(pa, pb, o, v.gran_soa.cast());
+            return Ok(sift_agg_preagg_fold_soa(pa, pb, o, v.gran_soa.cast()));
         }
         let cd = &*v.cd;
         let naggs = v.naggs;
@@ -404,7 +412,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
         let mut cells = ptr::null_mut();
         let mut acc = ptr::null_mut();
         if !sift_f2e_pg_cells_ensure_fold_bufs(pa, need, naggs, &mut cells, &mut acc) {
-            return false;
+            return Ok(false);
         }
         let pa_t: *mut SiftAggPreagg = pa.cast();
         let gran_t: *const SiftPreaggGran = gran.cast();
@@ -431,10 +439,10 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
             }
             let dst_acc = acc.add((ncells as usize) * (naggs as usize));
             if !cell_acc(pa_t.cast_const(), pb, cd, gran_t, v.gran_granule, c, grp, naggs, dst_acc) {
-                return false;
+                return Ok(false);
             }
             if v.scope_mode != SIFT_PSCOPE_NONE && !sift_f2e_pg_cells_scope_scale(pa, pb, dst_acc, mult) {
-                return false;
+                return Ok(false);
             }
             cells_sl[ncells as usize].write(c as i32);
             ncells += 1;
@@ -462,7 +470,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
                 }
                 if set_map[j].is_none() {
                     let Some(ds) = read_dist(pa_t.cast_const(), pb, &v, cd, gran_t, cells, ncells, j as i32) else {
-                        return false;
+                        return Ok(false);
                     };
                     let pool_idx = dist_pool.len();
                     dist_pool.push(ds);
@@ -474,10 +482,10 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
             let mut dims = [ptr::null(); SIFT_STAR_MAX_DIMS];
             let mut ndims: c_int = 0;
             if !sift_f2e_pg_cells_star_open(pa, dims.as_mut_ptr(), &mut ndims) {
-                return false;
+                return Ok(false);
             }
             if ncells == 0 {
-                return true;
+                return Ok(true);
             }
             let nd = ndims as usize;
             let mut ctx = StarFoldCtx {
@@ -494,6 +502,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
                 naggs: naggs.max(0) as usize,
                 out_acc: vec![CAggAcc::default(); VEC_LEN * naggs.max(1) as usize],
                 stages: (0..nd).map(|_| StarFoldStage::default()).collect(),
+                err: None,
             };
             let mut init_cell = [0i32; VEC_LEN];
             for base in (0..ncells).step_by(VEC_LEN) {
@@ -501,16 +510,16 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
                 for (r, slot) in init_cell.iter_mut().take(chunk).enumerate() {
                     *slot = base + (r as i32);
                 }
-                fold_star_stage(&mut ctx, 0, chunk as u16, &init_cell[..chunk], None);
+                fold_star_stage(&mut ctx, 0, chunk as u16, &init_cell[..chunk], None)?;
             }
-            return true;
+            return Ok(true);
         }
-        sift_agg_preagg_merge_cells(pa_t, pb, gran_t, cells, ncells, acc);
+        merge_cells(pa_t, pb, gran_t, cells, ncells, acc)?;
         for (j, slot) in set_map.iter().enumerate().take(naggs as usize) {
             if let Some(pool_idx) = *slot {
-                merge_dist(pa_t, pb, &v, cd, cells, ncells, j as i32, &dist_pool[pool_idx]);
+                merge_dist(pa_t, pb, &v, cd, cells, ncells, j as i32, &dist_pool[pool_idx])?;
             }
         }
-        true
+        Ok(true)
     }
 }

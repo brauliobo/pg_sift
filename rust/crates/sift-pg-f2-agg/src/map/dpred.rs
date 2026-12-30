@@ -18,7 +18,9 @@ use crate::preagg::elem_month::CSiftPreaggCubeDesc;
 use crate::preagg::scope::CSiftPreaggGroupHdr;
 use crate::two::core::abi_ops::cell_day;
 use core::ffi::{c_int, c_void};
+use crate::common::result_to_status;
 use core::ptr;
+use sift_host::SiftError;
 use sift_abi::agg::SVEC_DATUM;
 use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_abi::calendar::month_first_day;
@@ -48,7 +50,7 @@ unsafe fn f2as_gather_pay(
     vec_base: *const u8,
     valid_base: *const *mut u64,
     n: u32,
-) {
+) -> Result<(), SiftError> {
     use crate::sink::slice::make_strview;
     use sift_pg_agg_exec::CSiftVec;
     use sift_pg_agg_plan::plan::abi::star::{
@@ -70,9 +72,7 @@ unsafe fn f2as_gather_pay(
             } else {
                 0
             };
-            let Some(mut dst) = SvecMut::from_raw(v.r#type, v.data, nu + 1) else {
-                continue;
-            };
+            let mut dst = SvecMut::from_raw(v.r#type, v.data, nu + 1)?;
             if let SvecMut::StrView(xs) = dst {
                 xs[nu].write(if valid {
                     make_strview(dim.arena.add(bits as usize), star_pay_len(dim, p, dr - 1))
@@ -85,15 +85,14 @@ unsafe fn f2as_gather_pay(
                 } else {
                     bits
                 };
-                if dst.write_scalar(nu, val).is_none() {
-                    continue;
-                }
+                dst.write_scalar(nu, val)?;
             }
             if valid {
                 let vp = opt_slice(valid_base, p + 1)[p];
                 opt_slice_mut(vp, nword + 1)[nword] |= 1u64 << (n & 63);
             }
         }
+        Ok(())
     }
 }
 pub unsafe fn sift_f2as_pg_map_dim_cell(
@@ -118,6 +117,9 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
         let nu = n as usize;
         let nword = (n >> 6) as usize;
         let nbit = 1u64 << (n & 63);
+        let put_scalar = |v: &sift_pg_agg_exec::CSiftVec, bits: u64| {
+            SvecMut::from_raw(v.r#type, v.data, nu + 1)?.write_scalar(nu, bits)
+        };
         for i in 0..nattr {
             let req_idx = state.dim_ctx.attr[i].req_idx as usize;
             let slot = state.dim_ctx.attr[i].slot as usize;
@@ -139,16 +141,13 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
                         grp_h.keys[d as usize]
                     }
                 };
-                if crate::leaf::pg_req::try_pg_err(err, || {
-                    crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec(
-                        opt_slice(em_out, slot + 1)[slot].cast(),
-                        dict.cast(),
-                        key,
-                        n,
-                    );
-                })
-                .0 != SiftStatus::Ok
-                {
+                let put = crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec(
+                    opt_slice(em_out, slot + 1)[slot].cast(),
+                    dict.cast(),
+                    key,
+                    n,
+                );
+                if result_to_status(err, put) != SiftStatus::Ok {
                     return;
                 }
                 let ov = opt_slice(em_out_valid, slot + 1)[slot];
@@ -156,9 +155,7 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
             } else if !state.req_const_null[req_idx] {
                 let cv = state.req_const_val[req_idx];
                 let out_v = &*opt_slice(em_out, slot + 1)[slot];
-                if SvecMut::from_raw(out_v.r#type, out_v.data, nu + 1)
-                    .and_then(|mut dst| dst.write_scalar(nu, cv as u64)).is_none()
-                {
+                if result_to_status(err, put_scalar(out_v, cv as u64)) != SiftStatus::Ok {
                     return;
                 }
                 let ov = opt_slice(em_out_valid, slot + 1)[slot];
@@ -240,9 +237,7 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
                 } else {
                     let dslot = state.dim_ctx.month_date_slot as usize;
                     let out_v = &*opt_slice(em_out, dslot + 1)[dslot];
-                    if SvecMut::from_raw(out_v.r#type, out_v.data, nu + 1)
-                        .and_then(|mut dst| dst.write_scalar(nu, i64::from(d0) as u64)).is_none()
-                    {
+                    if result_to_status(err, put_scalar(out_v, i64::from(d0) as u64)) != SiftStatus::Ok {
                         return;
                     }
                     let ov = opt_slice(em_out_valid, dslot + 1)[dslot];
@@ -254,7 +249,7 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
         let ldim = state.dim_ctx.ldim;
         let lused = state.dim_ctx.ldim_pay_used;
         if ldim >= 0 && lused != 0 {
-            f2as_gather_pay(
+            let put = f2as_gather_pay(
                 upipe.dim[ldim as usize],
                 state.dim_ctx.ldim_row,
                 lused,
@@ -262,12 +257,15 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
                 (&raw const state.dim_ctx.lvalid).cast(),
                 n,
             );
+            if result_to_status(err, put) != SiftStatus::Ok {
+                return;
+            }
         }
         let kdim = state.dim_ctx.kdim;
         let kused = state.dim_ctx.kdim_pay_used;
         let krow = state.dim_ctx.kdim_row;
         if kdim >= 0 && kused != 0 && krow != 0 && !crate::common::err_failed(err) {
-            f2as_gather_pay(
+            let put = f2as_gather_pay(
                 upipe.dim[kdim as usize],
                 krow,
                 kused,
@@ -275,6 +273,7 @@ pub unsafe fn sift_f2as_pg_map_dim_cell(
                 (&raw const state.dim_ctx.kvalid).cast(),
                 n,
             );
+            result_to_status(err, put);
         }
     }
 }

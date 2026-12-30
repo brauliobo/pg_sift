@@ -310,7 +310,7 @@ pub(super) unsafe fn fill_rows(
                 s.valid[i],
                 s.nan[i],
                 &raw mut s.has_nan[i],
-            );
+            )?;
             if !scaled {
                 return Err(SiftError::invariant(
                     "a numeric read as a scaled integer holds no number outside its typmod",

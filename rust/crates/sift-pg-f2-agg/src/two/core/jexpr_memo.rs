@@ -245,21 +245,14 @@ fn jexpr_single_lookup_row(ctx: &CTwoPreaggCtx, jidx: usize) -> Option<usize> {
 }
 
 #[inline(always)]
-pub(crate) unsafe fn write_key_val(v: *mut CSiftVec, n: u32, val: &CTwoKeyValue) {
+pub(crate) unsafe fn write_key_val(v: *mut CSiftVec, n: u32, val: &CTwoKeyValue) -> Result<(), SiftError> {
     unsafe {
         let nu = n as usize;
         let vr = &mut *v;
-        if SvecMut::from_raw(vr.r#type, vr.data, nu + 1)
-            .and_then(|mut dst| dst.write_key(nu, val.words)).is_some()
-        {
-            *vr.valid.add(nu >> 6) |= 1u64 << (n & 63);
-        }
+        SvecMut::from_raw(vr.r#type, vr.data, nu + 1)?.write_key(nu, val.words)?;
+        *vr.valid.add(nu >> 6) |= 1u64 << (n & 63);
     }
-}
-
-#[inline(always)]
-unsafe fn put_memo_val(v: *mut CSiftVec, n: u32, val: &CTwoKeyValue) {
-    unsafe { write_key_val(v, n, val) };
+    Ok(())
 }
 
 pub(crate) struct EvalTwoJexprMemoArgs<'a0, 'a1, 'a2> {
@@ -298,7 +291,7 @@ pub(crate) unsafe fn eval_two_jexpr_memo_in(
             && slot.state != 0
         {
             if slot.state == 2 {
-                put_memo_val(v, n, &slot.val);
+                write_key_val(v, n, &slot.val)?;
             }
             return Ok(());
         }
@@ -336,7 +329,7 @@ pub(crate) unsafe fn eval_two_jexpr_memo_in(
         }
         slots[row1] = slot;
         if is_valid {
-            put_memo_val(v, n, &val);
+            write_key_val(v, n, &val)?;
         }
         Ok(())
     }
@@ -490,9 +483,9 @@ impl PeriodRowCache {
         self.rpay_mask != 0
     }
 
-    pub(crate) unsafe fn write_row(&mut self, ctx: &mut CTwoPreaggCtx, n: u32) {
+    pub(crate) unsafe fn write_row(&mut self, ctx: &mut CTwoPreaggCtx, n: u32) -> Result<(), SiftError> {
         if !ctx.has_period_row || self.rpay_mask == 0 {
-            return;
+            return Ok(());
         }
         unsafe {
             let row = ctx.period_row;
@@ -533,12 +526,10 @@ impl PeriodRowCache {
                 let i = m.trailing_zeros() as usize;
                 m &= m - 1;
                 let v = &mut ctx.rvec[i];
-                if SvecMut::from_raw(v.r#type, v.data, nu + 1)
-                    .and_then(|mut dst| dst.write_key(nu, self.vals[i].words)).is_some()
-                {
-                    *ctx.rvalid[i].add(nu >> 6) |= bit;
-                }
+                SvecMut::from_raw(v.r#type, v.data, nu + 1)?.write_key(nu, self.vals[i].words)?;
+                *ctx.rvalid[i].add(nu >> 6) |= bit;
             }
         }
+        Ok(())
     }
 }

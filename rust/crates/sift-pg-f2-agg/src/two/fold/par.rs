@@ -47,6 +47,7 @@ use sift_pg_agg_exec::compat::execution_kernels::unnest_leaf_ffi::{
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
+use sift_host::SiftError;
 pub const TWO_FOLD_GRANULES: usize = 32;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -93,6 +94,7 @@ pub(crate) struct TwoFoldGran {
     pub nkeys: i32,
     pub key_valid: *mut u32,
     pub key_ok: *mut bool,
+    pub key_err: Option<SiftError>,
     pub keys: *mut CTwoKeyValue,
     pub shared_dim: [*mut TwoSharedDim; TWO_MAX_KEYS],
     pub sets: *mut TwoDistSet,
@@ -587,14 +589,14 @@ fn project_native(
     f: &mut TwoFoldGran,
     grp: &CSiftPreaggGroupHdr,
     c: u32,
-) -> bool {
+) -> Result<bool, SiftError> {
     let pb = &f.bind;
     unsafe {
         let nc = f.gran.ncells as usize;
         let nk = f.nkeys.max(0) as usize;
         let keys_sl = opt_slice_mut(f.keys, nc * nk);
         let Some(row_dst) = keys_sl.get_mut((c as usize) * nk..(c as usize + 1) * nk) else {
-            return false;
+            return Ok(false);
         };
         let lookup_sl = opt_slice(f.lookup, nc);
         let plan = &*ctx.plan;
@@ -610,7 +612,7 @@ fn project_native(
             let v = &*ctx.keyvec[i];
             if let Some(sd) = f.shared_dim[i].as_ref() {
                 if !sd.ok {
-                    return false;
+                    return Ok(false);
                 }
                 if sd.valid[c as usize] != 0 {
                     *dst = sd.vals[c as usize];
@@ -620,7 +622,7 @@ fn project_native(
             }
             if kind == TWO_KEY_DIM {
                 let Some(kp) = key else {
-                    return false;
+                    return Ok(false);
                 };
                 let mut ok = 0u64;
                 let mut tmp: CSiftVec = FromZeros::new_zeroed();
@@ -629,9 +631,9 @@ fn project_native(
                 tmp.r#type = v.r#type;
                 let du = kp.dim as usize;
                 let Some(lrow) = lookup_sl.get(c as usize).map(|r| r[du]) else {
-                    return false;
+                    return Ok(false);
                 };
-                sift_two_put_payload((&*(&*ctx.u).pipe).dim[du], lrow, kp.pay, &raw mut tmp, 0);
+                sift_two_put_payload((&*(&*ctx.u).pipe).dim[du], lrow, kp.pay, &raw mut tmp, 0)?;
                 valid |= (ok as u32) << (i as u32);
                 continue;
             }
@@ -697,14 +699,14 @@ fn project_native(
                 ptr::null()
             };
             if !native_attr(v, dict_ptr, value, dst) {
-                return false;
+                return Ok(false);
             }
             valid |= 1u32 << (i as u32);
         }
         if let Some(kv) = opt_slice_mut(f.key_valid, nc).get_mut(c as usize) {
             *kv = valid;
         }
-        true
+        Ok(true)
     }
 }
 pub(super) unsafe fn fold_gran(ctx: &mut CTwoPreaggCtx, f: &TwoFoldGran, err: *mut SiftErrBuf) {
@@ -874,7 +876,13 @@ fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
             if !f.keys.is_null()
                 && let Some(ko) = key_ok_sl.get_mut(cu)
             {
-                *ko = project_native(ctx, f, grp, c);
+                match project_native(ctx, f, grp, c) {
+                    Ok(ok) => *ko = ok,
+                    Err(e) => {
+                        *ko = false;
+                        f.key_err = Some(e);
+                    }
+                }
             }
             let zmask = zmask_sl.get(cu).copied().unwrap_or(0);
             if let Some(ao) = acc_ok_sl.get_mut(cu) {

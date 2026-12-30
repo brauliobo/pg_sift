@@ -28,6 +28,7 @@ use core::ffi::c_int;
 use core::ptr;
 pub(crate) use dist_plan::*;
 use sift_abi::SiftErrBuf;
+use sift_host::SiftError;
 pub(crate) use sift_abi::agg::{SAGG_C_I32, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
 use sift_f2_agg::map_preagg::fold_cover::{
     map_bin_direct_counts, map_bin_mask_sum, map_rows_count_tag,
@@ -86,10 +87,10 @@ pub(crate) unsafe fn sift_agg_map_cell_passes(
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
         if m.is_null() {
-            return false;
+            return Ok(false);
         }
         let mr = &*m;
         let pb = &mr.pb;
@@ -97,10 +98,27 @@ pub(crate) unsafe fn sift_agg_map_cell_passes(
             let gr = &*grp;
             let kd = pb.key_dim as usize;
             if ((gr.dim_null_mask >> kd) & 1) != 0 || gr.keys[kd] != i64::from(pb.key_eq_code) {
-                return false;
+                return Ok(false);
             }
         }
-        map_cell_weight(m, o, cd, grp, (*mr.u).ps.npred) != 0
+        Ok(map_cell_weight(m, o, cd, grp, (*mr.u).ps.npred)? != 0)
+    }
+}
+#[inline(always)]
+unsafe fn mapped_elem_passes(mr: &CMapPreagg, grp: *const CSiftPreaggGroupHdr) -> Result<bool, SiftError> {
+    unsafe {
+        let Some(le) = mr.list_ext.as_ref() else {
+            return Ok(true);
+        };
+        let cdim = mr.pb.cdim.as_ptr();
+        if !sift_agg_preagg_mapped_masks_pass(cdim, le.mapped_notnull_elem_mask, le.mapped_null_elem_mask, grp) {
+            return Ok(false);
+        }
+        if mr.mapped_eev.is_null() {
+            return Ok(true);
+        }
+        let (dict, ev) = (mr.pb.dict.as_ptr(), mr.ev.as_ptr());
+        sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, mr.mapped_eev, mr.mapped_eev_cols)
     }
 }
 #[inline(always)]
@@ -110,31 +128,14 @@ unsafe fn map_cell_weight(
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
     npred: c_int,
-) -> u32 {
+) -> Result<u32, SiftError> {
     unsafe {
         let mr = &*m;
-        if !mr.list_ext.is_null() {
-            let le = &*mr.list_ext;
-            let nn = le.mapped_notnull_elem_mask;
-            let nm = le.mapped_null_elem_mask;
-            if !sift_agg_preagg_mapped_masks_pass(mr.pb.cdim.as_ptr(), nn, nm, grp) {
-                return 0;
-            }
-            if !mr.mapped_eev.is_null()
-                && !sift_agg_preagg_elem_where_passes(
-                    grp,
-                    mr.pb.cdim.as_ptr(),
-                    mr.pb.dict.as_ptr(),
-                    mr.ev.as_ptr(),
-                    mr.mapped_eev,
-                    mr.mapped_eev_cols,
-                )
-            {
-                return 0;
-            }
+        if !mapped_elem_passes(mr, grp)? {
+            return Ok(0);
         }
         if !sift_agg_map_cell_notnull(&mr.pb, cd, grp) {
-            return 0;
+            return Ok(0);
         }
         let weight = if mr.pb.scope.mode == SIFT_PSCOPE_NONE {
             1
@@ -162,9 +163,9 @@ unsafe fn map_cell_weight(
                 mr.use_vq_cells,
             )
         {
-            weight
+            Ok(weight)
         } else {
-            0
+            Ok(0)
         }
     }
 }

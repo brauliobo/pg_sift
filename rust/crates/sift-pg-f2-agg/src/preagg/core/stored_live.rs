@@ -716,7 +716,7 @@ pub(super) unsafe fn fold_derived(
                 pb_ptr.cast(),
                 &bound,
                 ptr::addr_of!(gran).cast(),
-            ) {
+            )? {
                 note_preagg_fallback(pa, SIFT_PREAGG_FB_FOLD_FAILED);
                 return Ok(false);
             }

@@ -641,7 +641,7 @@ unsafe fn read_and_fold_inner(
                     ptr::addr_of!(gran).cast(),
                 )
             } else {
-                sift_agg_preagg_fold_cells(pa.cast(), pb_ptr.cast(), o, ptr::addr_of!(gran).cast())
+                sift_agg_preagg_fold_cells(pa.cast(), pb_ptr.cast(), o, ptr::addr_of!(gran).cast())?
             };
             if !ok {
                 sift_preagg_note_miss(

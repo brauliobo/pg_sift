@@ -367,8 +367,12 @@ unsafe fn verify_and_plan_rs(
             mr.pb.is_per_fact,
             mr.use_vq_cells,
             mr.month_key_idx >= 0 && !mr.has_const_month,
-        ) || !map_dim_verify_shift_rs(m, o, cd, gran, nmatch)
-        {
+        ) {
+            return 1;
+        }
+        let shift_ok = crate::common::or_err(err, map_dim_verify_shift_rs(m, o, cd, gran, nmatch), false);
+        return_on_error!(err, 0);
+        if !shift_ok {
             return 1;
         }
         if mr.has_count_rows && mr.dim_ctx.kdim >= 0 {
@@ -380,7 +384,8 @@ unsafe fn verify_and_plan_rs(
             }
         }
         mr.has_period_row = false;
-        if map_build_cell_plan_rs(m, o, cd, &*gran, &mut *plan_out) {
+        let planned = crate::common::or_err(err, map_build_cell_plan_rs(m, o, cd, &*gran, &mut *plan_out), false);
+        if planned || err_failed(err) {
             0
         } else {
             3

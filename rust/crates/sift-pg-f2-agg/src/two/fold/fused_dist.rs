@@ -10,6 +10,7 @@ use core::ptr;
 use sift_f2_agg::two_preagg::comp_exec::two_bin_count_sum;
 use sift_f2_agg::two_preagg::fold_engine::DIST_SRC_ZONE_CONST;
 use sift_pg_agg_exec::CSiftVec;
+use sift_host::SiftError;
 
 pub(crate) struct FusedDistGroup {
     pub(super) mode: u8,
@@ -151,9 +152,9 @@ impl FusedDistGroup {
         }
     }
 
-    pub(super) unsafe fn push_row(&mut self, n: u32) {
+    pub(super) unsafe fn push_row(&mut self, n: u32) -> Result<(), SiftError> {
         if !self.cur_valid {
-            return;
+            return Ok(());
         }
         unsafe {
             if self.vtype == TWO_SVEC_I64 {
@@ -167,9 +168,10 @@ impl FusedDistGroup {
                     self.cur_val as i32,
                 );
             } else {
-                sift_agg_preagg_dict_str_vec(&raw mut self.vec, self.dict, self.cur_val, n);
+                sift_agg_preagg_dict_str_vec(&raw mut self.vec, self.dict, self.cur_val, n)?;
             }
             self.valid[(n as usize) >> 6] |= 1u64 << (n & 63);
+            Ok(())
         }
     }
 }

@@ -118,10 +118,10 @@ fn preagg_dict_str_vec_narrow_widths_no_overflow() {
     };
     // SAFETY: `bvec` points to a 16-byte buffer; writing 4 SVEC_BOOL lanes must only touch bytes 0..4.
     unsafe {
-        sift_agg_preagg_dict_str_vec(&mut bvec, ptr::null(), 1, 0);
-        sift_agg_preagg_dict_str_vec(&mut bvec, ptr::null(), 0, 1);
-        sift_agg_preagg_dict_str_vec(&mut bvec, ptr::null(), 7, 2);
-        sift_agg_preagg_dict_str_vec(&mut bvec, ptr::null(), 0, 3);
+        sift_agg_preagg_dict_str_vec(&mut bvec, ptr::null(), 1, 0).unwrap();
+        sift_agg_preagg_dict_str_vec(&mut bvec, ptr::null(), 0, 1).unwrap();
+        sift_agg_preagg_dict_str_vec(&mut bvec, ptr::null(), 7, 2).unwrap();
+        sift_agg_preagg_dict_str_vec(&mut bvec, ptr::null(), 0, 3).unwrap();
     }
     assert_eq!(&bool_buf[..4], &[1, 0, 1, 0]);
     assert_eq!(&bool_buf[4..], &[0xAA; 12]);
@@ -137,8 +137,33 @@ fn preagg_dict_str_vec_narrow_widths_no_overflow() {
     };
     // SAFETY: `dvec` points to 4 u32 lanes; writing 2 SVEC_DICT32 lanes must only touch lanes 0..2.
     unsafe {
-        sift_agg_preagg_dict_str_vec(&mut dvec, ptr::null(), 42, 0);
-        sift_agg_preagg_dict_str_vec(&mut dvec, ptr::null(), 99, 1);
+        sift_agg_preagg_dict_str_vec(&mut dvec, ptr::null(), 42, 0).unwrap();
+        sift_agg_preagg_dict_str_vec(&mut dvec, ptr::null(), 99, 1).unwrap();
     }
     assert_eq!(d32_buf, [42, 99, 0xDEAD_BEEF, 0xDEAD_BEEF]);
+}
+
+#[cfg(feature = "host-pg")]
+#[test]
+fn preagg_dict_str_vec_rejects_layouts_it_cannot_write() {
+    use sift_pg_f2_agg::preagg::elem::dicts::sift_agg_preagg_dict_str_vec;
+
+    let mut words = [0u64; 4];
+    let base = words.as_mut_ptr().cast::<u8>();
+    for (data, tag) in [
+        (base, u32::MAX),
+        (base, SVEC_NUM256),
+        (ptr::null_mut(), SVEC_I32),
+        (base.wrapping_add(1), SVEC_I32),
+    ] {
+        let mut v = CSiftVec {
+            data,
+            len: 1,
+            r#type: tag,
+            ..CSiftVec::default()
+        };
+        // SAFETY: every layout is rejected before the vector storage is touched.
+        assert!(unsafe { sift_agg_preagg_dict_str_vec(&mut v, ptr::null(), 7, 0) }.is_err());
+    }
+    assert_eq!(words, [0; 4]);
 }
