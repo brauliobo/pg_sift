@@ -33,6 +33,21 @@ use sift_pg_f2_storage::storage::cube::list::{slc_read_key_cells, slc_read_pf_ke
 
 pub(super) const SCOPE_COL_LC_STR: i32 = 7;
 
+pub(super) fn lc_check_month_buckets(
+    by_month: bool,
+    keys: &[LcGroupKeyC],
+    mut check: impl FnMut(i32) -> Result<bool, SiftError>,
+) -> Result<bool, SiftError> {
+    if by_month {
+        for gk in keys {
+            if !check(gk.bucket)? {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
 unsafe fn lc_float_to_datum(val: f64, restype: Oid) -> Result<Datum, SiftError> {
     match restype {
         FLOAT8OID => Ok(val.to_bits() as Datum),

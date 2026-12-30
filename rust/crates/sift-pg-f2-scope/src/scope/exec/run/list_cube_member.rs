@@ -1,5 +1,5 @@
 use super::abi::SpecView;
-use super::summary_read::{SCOPE_COL_LC_STR, build_lc_filters};
+use super::summary_read::{SCOPE_COL_LC_STR, build_lc_filters, lc_check_month_buckets};
 use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::scope::exec::run::core::{bucket_datum, bucket_ok, int_key_of, scope_key_datum};
 use crate::scope::exec::run::exec::dim_push_row;
@@ -27,6 +27,9 @@ use sift_pg_f2_storage::storage::cube::list::{slc_read_key_cells, slc_read_pf_ke
 use std::collections::HashMap;
 
 const MAX_MEMBER_LC_MEMBERS: usize = 65_536;
+const ERR_MLC_MISSING: &core::ffi::CStr = c"member list cube section is missing or incomplete";
+const ERR_MLC_PF_UNAVAIL: &core::ffi::CStr = c"member list cube per-fact section is unavailable";
+const ERR_MLC_PF_NULLS: &core::ffi::CStr = c"member list cube per-fact value column contains NULLs";
 
 struct DimGroup {
     vals: Vec<Datum>,
@@ -91,9 +94,9 @@ fn validate_pf_plan(
 ) -> Result<(u8, Option<usize>), *const c_char> {
     let gi = usize::from(sp.lc_group_idx);
     let pf_groups = if reader.is_day_bucketed() && reader.has_per_fact() {
-        reader.pf_groups().ok_or(c"member list cube per-fact section is unavailable".as_ptr())?
+        reader.pf_groups().ok_or(ERR_MLC_PF_UNAVAIL.as_ptr())?
     } else {
-        return Err(c"member list cube per-fact section is unavailable".as_ptr());
+        return Err(ERR_MLC_PF_UNAVAIL.as_ptr());
     };
     let active_gis: Vec<usize> =
         if rollup_arms.is_empty() { vec![gi] } else { rollup_arms.iter().map(|&(a, _)| usize::from(a)).collect() };
@@ -105,7 +108,7 @@ fn validate_pf_plan(
             op if op == SLC_FLT_VAL_NOT_NULL => {
                 let v = usize::from(lf.str_idx);
                 if v >= 2 {
-                    return Err(c"member list cube per-fact value column contains NULLs".as_ptr());
+                    return Err(ERR_MLC_PF_NULLS.as_ptr());
                 }
                 if active_gis.iter().any(|&g| pf_groups[g].val_has_null[v] != 0) {
                     null_mask |= 1u8 << v;
@@ -126,7 +129,7 @@ fn validate_pf_plan(
             })
         });
         if !all_ok {
-            return Err(c"member list cube per-fact value column contains NULLs".as_ptr());
+            return Err(ERR_MLC_PF_NULLS.as_ptr());
         }
         sv.map(|v| v as usize)
     } else {
@@ -166,7 +169,7 @@ fn prepare_member_plan(
         .collect();
     let grp_ok = |idx: usize| idx < reader.groups.len() && reader.groups[idx].is_complete();
     if !grp_ok(gi) || rollup_arms.iter().any(|&(agi, _)| !grp_ok(usize::from(agi))) {
-        return Err(c"member list cube section is missing or incomplete".as_ptr());
+        return Err(ERR_MLC_MISSING.as_ptr());
     }
     let is_day = reader.is_day_bucketed();
     let (t_lo, t_hi) = resolve_time_bounds(w, is_day)?;
@@ -295,7 +298,7 @@ fn fold_member_cells(
                     val_nn_vidx: plan.val_nn_vidx,
                 };
                 if !tab.fold_pf_cells(pf_args) {
-                    return Err(c"member list cube per-fact value column contains NULLs".as_ptr());
+                    return Err(ERR_MLC_PF_NULLS.as_ptr());
                 }
             }
         }
@@ -334,7 +337,7 @@ pub fn list_cube_member_run(
             return fail(st, c"member list cube requires clean summary".as_ptr());
         }
         let Some(raw) = crate::f2::scope::store::list::cube::sift_f2_scope_member_list_cube_read_raw(sc) else {
-            return fail(st, c"member list cube section is missing or incomplete".as_ptr());
+            return fail(st, ERR_MLC_MISSING.as_ptr());
         };
         let Ok(reader) = ListCubeReader::open(&raw) else {
             return fail(st, c"member list cube section is corrupt".as_ptr());
@@ -597,13 +600,9 @@ pub fn list_cube_member_run(
                             }
                         }
                     }
-                    if sp.by_month {
-                        for gk in &tab.keys {
-                            if !bucket_ok(sp, st.time_grain, gk.bucket)? {
-                                st.inexact = true;
-                                return Ok(false);
-                            }
-                        }
+                    if !lc_check_month_buckets(sp.by_month, &tab.keys, |b| bucket_ok(sp, st.time_grain, b))? {
+                        st.inexact = true;
+                        return Ok(false);
                     }
                     for (i, gk) in tab.keys.iter().enumerate() {
                         let dm = tab.distinct_members.get(i).map_or(0, |s| s.len() as u64);

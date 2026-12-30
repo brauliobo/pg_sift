@@ -364,7 +364,7 @@ where
                 Some(InnerCol::FactDim(_)) => Ok(pl.spec.ngroup_dims > 0),
                 Some(InnerCol::Period(_)) => Ok(pl.spec.nperiods > 0),
                 Some(InnerCol::Month) => Ok(pl.spec.by_month),
-                Some(InnerCol::Const(_)) | None => on_extra_var(node),
+                Some(InnerCol::Const(_)) | Some(InnerCol::MemberDim(_)) | None => on_extra_var(node),
                 _ => Ok(false),
             };
         }

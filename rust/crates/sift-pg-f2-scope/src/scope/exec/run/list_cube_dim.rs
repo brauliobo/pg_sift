@@ -1,5 +1,5 @@
 use super::abi::SpecView;
-use super::summary_read::{build_lc_filters, lc_emit_group};
+use super::summary_read::{build_lc_filters, lc_check_month_buckets, lc_emit_group};
 use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::scope::exec::run::core::bucket_ok;
 use crate::scope::exec::run::pg::{
@@ -684,14 +684,10 @@ pub(super) fn list_cube_dim_run(
                     }
                 }
             }
-            if sp.by_month {
-                for tab in &tables {
-                    for gk in &tab.keys {
-                        if !bucket_ok(sp, st.time_grain, gk.bucket)? {
-                            st.inexact = true;
-                            return Ok(false);
-                        }
-                    }
+            for tab in &tables {
+                if !lc_check_month_buckets(sp.by_month, &tab.keys, |b| bucket_ok(sp, st.time_grain, b))? {
+                    st.inexact = true;
+                    return Ok(false);
                 }
             }
             let mut emitted_any = false;

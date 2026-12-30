@@ -1,1 +1,1 @@
-col/f2/scope_list_cube_member_subset_and_dims	rust/crates/sift-pg-agg-plan/src/plan/scope/keys_cube/two_level_mat_cte.rs:try_two_level_member_list_cube rust/crates/sift-pg-f2-scope/src/scope/exec/run/list_cube_member.rs:list_cube_member_run
+col/f2/scope_list_cube_member_subset_and_dims	rust/crates/sift-pg-agg-plan/src/plan/scope/keys_cube/two_level_mat_cte_arm.rs:compile_member_arm rust/crates/sift-pg-f2-scope/src/scope/exec/run/list_cube_member.rs:list_cube_member_run

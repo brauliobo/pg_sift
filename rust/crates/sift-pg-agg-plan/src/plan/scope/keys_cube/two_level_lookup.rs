@@ -23,24 +23,39 @@ pub(super) struct LookupRels {
     pub(super) lmap_rti: i32,
 }
 
-pub(super) fn outer_join_ok_for_lookup(
+pub(super) fn outer_join_ok_for_lookup_ex(
     subroot: *mut sift_abi::HostPlannerInfo,
     lmap_rti: i32,
+    extra_left_relids: u64,
 ) -> Result<bool, SiftError> {
     let jinfo = scope_pg::planner_join_info(subroot.cast())?.1;
-    let mut saw_lmap_left = false;
+    let mut saw_lmap_left = lmap_rti <= 0;
     for item in crate::plan::scope::pg_leaf::list_ptrs(jinfo) {
         let sj = nodes::specialjoininfo_jointype_fields(item)?;
         if sj.0 == JOIN_SEMI {
             continue;
         }
-        if sj.0 == JOIN_LEFT && bms_count(sj.2)? == 1 && bms_is_member(lmap_rti, sj.2)? {
+        if sj.0 == JOIN_LEFT && lmap_rti > 0 && bms_count(sj.2)? == 1 && bms_is_member(lmap_rti, sj.2)? {
             saw_lmap_left = true;
+            continue;
+        }
+        if sj.0 == JOIN_LEFT
+            && extra_left_relids != 0
+            && crate::plan::scope::pg_leaf::bms_is_subset(sj.1, extra_left_relids)?
+            && crate::plan::scope::pg_leaf::bms_is_subset(sj.2, extra_left_relids)?
+        {
             continue;
         }
         return Ok(false);
     }
     Ok(saw_lmap_left)
+}
+
+pub(super) fn outer_join_ok_for_lookup(
+    subroot: *mut sift_abi::HostPlannerInfo,
+    lmap_rti: i32,
+) -> Result<bool, SiftError> {
+    outer_join_ok_for_lookup_ex(subroot, lmap_rti, 0)
 }
 
 pub(super) fn make_lookup_rel_slot(entity_rel: *mut sift_abi::PgNode) -> CScopeLookupRel {

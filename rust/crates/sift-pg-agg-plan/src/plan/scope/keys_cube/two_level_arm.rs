@@ -1,7 +1,7 @@
 use super::two_level::{
-    AP_RTE_RELATION, InnerCol, SLC_FLT_VAL_NOT_NULL, ST_AGGREF, ST_NULLTEST, ST_VAR, addr_ptr, classify_inner_aggref,
-    compile_lc_pred_on, init_base_scope_plan, open_scope_candidate, ptr_addr, resolve_inner_folded, strip_oj_relids,
-    union_period_col,
+    AP_RTE_RELATION, InnerCol, ST_AGGREF, ST_NULLTEST, ST_VAR, addr_ptr, classify_inner_aggref, compile_lc_br_quals,
+    init_base_scope_plan, match_fact_id_or_member_var, open_scope_candidate, ptr_addr, resolve_inner_folded,
+    strip_oj_relids, union_period_col,
 };
 use super::two_level_lookup::{
     LookupRels, find_lmap_subquery, make_lookup_rel_slot, match_lookup_case_str, outer_join_ok_for_lookup,
@@ -15,21 +15,22 @@ use crate::plan::scope::compile::compile_fact_quals_rs;
 use crate::plan::scope::keys_cube::keys::key_filter;
 use crate::plan::scope::lookup_map::map_each::fn_rel_path;
 use crate::plan::scope::match_driver::{sift_agg_scope_matches, sift_agg_scope_pairs_joined, sift_agg_scope_pairs_ok};
-use crate::plan::scope::periods::cover::{semi_ok, table_col_is_unique};
+use crate::plan::scope::periods::cover::semi_ok;
 use crate::plan::scope::periods::window::month_group;
 use crate::plan::scope::periods::{period_col, periods_begin};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
-    TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, expr_eq, list_len, list_nth, rel_at, rte_fetch,
-    strip_relabel,
+    TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, bms_is_subset, expr_eq, list_len, list_nth, rel_at,
+    rte_fetch, strip_relabel,
 };
 use crate::plan::scope::plan_driver::reset_plan_spec;
 use crate::plan::scope::plan_path::{fact_attno, fact_ok, index_col, plan_pairs_groups_ok};
 use core::ptr;
-use sift_f2_agg::scope::exec::SLC_FLT_IS_NOT_NULL;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::JOIN_SEMI;
+
+const SLC_COMPLETE_MEMBER_LC_BIT: u8 = 16;
 
 pub(super) struct DirectArmResult {
     pub(super) cand: CScopePlan,
@@ -42,6 +43,7 @@ pub(super) struct DirectArmResult {
     pub(super) period_rows: Vec<Vec<u64>>,
     pub(super) period_rel_rti: u64,
     pub(super) fact_dim: Option<super::two_level_dim::FactDimMatch>,
+    pub(super) member_meta: Option<super::two_level_mat_cte_arm::MemberArmMeta>,
 }
 
 fn arm_has_unsupported_features(cand: &CScopePlan) -> bool {
@@ -293,247 +295,286 @@ pub(super) unsafe fn compile_direct_arm(
                     {
                         continue;
                     }
-                    periods_begin(&mut cand)?;
-                    let fid = f_rti as u64;
-                    let mut arm_uses_lookup = false;
-                    let mut matched_gi = -1i32;
-                    let mut arm_str_nn_mask = 0u8;
-                    if let Some((lmap_rel, lmap_rti, _)) = lmap
-                        && let Some(mgi) = lc_prepare_schema_ex(&mut cand, true, true)?
-                        && verify_lmap_not_null_filter(&cand, fid, lmap_rel, lmap_rti as u64)?
-                    {
-                        arm_uses_lookup = true;
-                        matched_gi = mgi;
-                        arm_str_nn_mask = lmap_str_nn_mask(&cand, fid, lmap_rel, lmap_rti as u64)?;
-                    }
-                    if !arm_uses_lookup {
-                        let Some(rgi) = lc_prepare_schema_ex(&mut cand, false, true)? else {
-                            continue;
-                        };
-                        matched_gi = rgi;
-                    }
-                    let lc_br = scope_pg::relation_base(lc_rel)?.1;
-                    let mut val_nn_mask = 0u8;
-                    let mut br_ok = true;
-                    for br_item in crate::plan::scope::pg_leaf::list_ptrs(lc_br) {
-                        let ri = nodes::restrict_info_fields(br_item)?;
-                        if ri.1 != 0 {
-                            br_ok = false;
-                            break;
-                        }
-                        let Some(fidx) = compile_lc_pred_on(&mut cand, ri.0, true)? else {
-                            br_ok = false;
-                            break;
-                        };
-                        let flt = cand.spec.lc_filters[fidx as usize];
-                        if flt.op == SLC_FLT_VAL_NOT_NULL {
-                            val_nn_mask |= 1u8 << flt.str_idx;
-                        } else if !arm_uses_lookup
-                            && flt.op == SLC_FLT_IS_NOT_NULL
-                            && flt.is_where != 0
-                            && flt.str_idx < 3
-                        {
-                            arm_str_nn_mask |= 1u8 << flt.str_idx;
-                        }
-                    }
-                    if !br_ok {
-                        continue;
-                    }
-                    cand.spec.list_cube = true;
-                    cand.spec.lc_group_idx = matched_gi as u8;
-
-                    let r6 = scope_pg::planner_query(subroot.cast())?;
-                    let tlist = scope_pg::query_shape(r6.0)?[3];
-                    let ng = list_len(ptr_addr(r6.2))?;
-                    if ng == 0 {
-                        continue;
-                    }
-                    let fact_relid = scope_pg::range_relation(rte_fetch(subroot.cast(), f_rti as u32)?)?.0 as u32;
-                    let fnn = scope_pg::relation_paths(cand.fact.cast())?.2;
-                    let mut id_attno = 0i16;
-                    let mut id_notnull = false;
-                    let mut inner_mask = 0u8;
-                    let mut fact_dim: Option<super::two_level_dim::FactDimMatch> = None;
-                    let mut union_period_atts = Vec::new();
-                    let up_relid = if union_rows.is_some() { period_rel_rti } else { 0 };
-                    let mut grp_ok = true;
-                    for gi in 0..ng {
-                        let expr = cat::sort_expression(list_nth(ptr_addr(r6.2), gi)?, tlist)?;
-                        if let Some((_, lmap_rti, _)) = lmap.filter(|_| arm_uses_lookup) {
-                            if let Some(sidx) = match_lookup_case_str(&cand, ptr_addr(expr), fid, lmap_rti as u64)? {
-                                inner_mask |= 1u8 << sidx;
-                                continue;
-                            }
-                        } else if let Some(sidx) = lc_var_col_idx(&cand, expr, false)? {
-                            inner_mask |= 1u8 << (sidx as u8);
-                            continue;
-                        }
-                        if eval_to_const(ptr_addr(expr))?.is_some() {
-                            continue;
-                        }
-                        if month_group(&mut cand, expr)? {
-                            continue;
-                        }
-                        if !cand.period_rel.is_null() && period_col(&mut cand, expr)? != 0 {
-                            continue;
-                        }
-                        if union_period_col(up_relid, ptr_addr(expr), &mut union_period_atts)? != 0 {
-                            continue;
-                        }
-                        let (t, bare) = strip_relabel(ptr_addr(expr))?;
-                        if t == ST_VAR {
-                            let v0 = scope_pg::variable(bare, 0)?;
-                            let att = v0[1] as i16;
-                            if v0[0] == fid && v0[2] == 0 && att > 0 {
-                                if index_col(&cand, addr_ptr(bare))? == cand.layout.member_col
-                                    || att == fact_attno(&cand, cand.layout.member_col)?
-                                {
-                                    continue;
-                                }
-                                if table_col_is_unique(fact_relid, att)? {
-                                    id_attno = att;
-                                    id_notnull = bms_is_member(i32::from(att), fnn)?;
-                                    continue;
-                                }
-                            }
-                        }
-                        if let Some(fd) = super::two_level_dim::match_fact_dim_expr(&cand, ptr_addr(expr))? {
-                            if fact_dim.is_none() {
-                                fact_dim = Some(fd);
-                                continue;
-                            }
-                            if super::two_level_dim::fact_dim_compatible(fact_dim.as_ref(), Some(&fd))? {
-                                continue;
-                            }
-                        }
-                        grp_ok = false;
-                        break;
-                    }
-                    if !grp_ok || id_attno <= 0 || !matches!(inner_mask, 0b000 | 0b001 | 0b011 | 0b111) {
-                        continue;
-                    }
-
-                    let arm_exprs = non_resjunk_tlist(tlist)?;
-                    let mut cols = vec![InnerCol::Other; sub_ncols];
-                    let mut period_col_atts = vec![0i16; sub_ncols];
-                    for (sub_i, &arm_att) in arm.col_map.iter().enumerate() {
-                        if sub_i >= sub_ncols {
-                            break;
-                        }
-                        if arm_att == 0 {
-                            if let Some(c) = arm.const_cols.get(sub_i).copied().flatten() {
-                                cols[sub_i] = InnerCol::Const(c);
-                            }
-                            continue;
-                        }
-                        let Some(&e) = arm_exprs.get((arm_att - 1) as usize) else {
-                            continue;
-                        };
-                        if let Some((_, lmap_rti, _)) = lmap.filter(|_| arm_uses_lookup) {
-                            if let Some(sidx) = match_lookup_case_str(&cand, e, fid, lmap_rti as u64)? {
-                                cols[sub_i] = InnerCol::LcStr(sidx);
-                                continue;
-                            }
-                        } else if let Some(sidx) = lc_var_col_idx(&cand, addr_ptr(e), false)? {
-                            cols[sub_i] = InnerCol::LcStr(sidx as u8);
-                            continue;
-                        }
-                        if let Some(c) = eval_to_const(e)? {
-                            cols[sub_i] = InnerCol::Const(c);
-                            continue;
-                        }
-                        if (!cand.month_expr.is_null() && expr_eq(addr_ptr(e), cand.month_expr.cast())?)
-                            || month_group(&mut cand, addr_ptr(e))?
-                        {
-                            cols[sub_i] = InnerCol::Month;
-                            continue;
-                        }
-                        if !cand.period_rel.is_null() {
-                            let pcol = period_col(&mut cand, addr_ptr(e))?;
-                            if pcol != 0 {
-                                cols[sub_i] = InnerCol::Period(pcol);
-                                let (pt, pb) = strip_relabel(e)?;
-                                if pt == ST_VAR {
-                                    period_col_atts[sub_i] = scope_pg::variable(pb, 0)?[1] as i16;
-                                }
-                                continue;
-                            }
-                        }
-                        if up_relid != 0 {
-                            let pcol = union_period_col(up_relid, e, &mut union_period_atts)?;
-                            if pcol != 0 {
-                                cols[sub_i] = InnerCol::Period(pcol);
-                                let (pt, pb) = strip_relabel(e)?;
-                                if pt == ST_VAR {
-                                    period_col_atts[sub_i] = scope_pg::variable(pb, 0)?[1] as i16;
-                                }
-                                continue;
-                            }
-                        }
-                        let (t, bare) = strip_relabel(e)?;
-                        if t == ST_VAR {
-                            let v0 = scope_pg::variable(bare, 0)?;
-                            let att = v0[1] as i16;
-                            if v0[0] == fid && v0[2] == 0 {
-                                if att == id_attno {
-                                    cols[sub_i] = InnerCol::FactId;
-                                    continue;
-                                } else if index_col(&cand, addr_ptr(bare))? == cand.layout.member_col
-                                    || att == fact_attno(&cand, cand.layout.member_col)?
-                                {
-                                    cols[sub_i] = InnerCol::MemberId;
-                                    continue;
-                                }
-                            }
-                        }
-                        if t != ST_AGGREF
-                            && let Some(fd) = super::two_level_dim::match_fact_dim_expr(&cand, e)?
-                        {
-                            if fact_dim.is_none() {
-                                fact_dim = Some(fd);
-                                cols[sub_i] = InnerCol::FactDim(fd.dim_idx);
-                                continue;
-                            }
-                            if super::two_level_dim::fact_dim_compatible(fact_dim.as_ref(), Some(&fd))? {
-                                cols[sub_i] = InnerCol::FactDim(fd.dim_idx);
-                                continue;
-                            }
-                        }
-                        if t == ST_AGGREF
-                            && let Some(ic) =
-                                classify_inner_aggref(&mut cand, bare, fid, id_attno, id_notnull, val_nn_mask)?
-                        {
-                            cols[sub_i] = ic;
-                        }
-                    }
-
-                    if !key_filter(&mut cand)? || !compile_fact_quals_rs(&mut cand) || !semi_ok(&mut cand)? {
-                        continue;
-                    }
-                    if let Some(ref urows) = union_rows
-                        && !compile_union_period_quals(&mut cand, period_rel, urows, &union_period_atts)?
-                    {
-                        continue;
-                    }
-                    if arm_has_unsupported_features(&cand) {
-                        continue;
-                    }
-                    return Ok(Some(DirectArmResult {
-                        cand,
-                        gi: matched_gi as u8,
-                        inner_mask,
-                        val_nn_mask,
-                        arm_str_nn_mask,
-                        cols,
-                        period_col_atts,
-                        period_rows,
+                    if let Some(res) = compile_arm_body(
+                        subroot,
+                        arm,
+                        &mut cand,
+                        f_rti,
+                        lc_rel,
+                        lmap,
+                        period_rel,
                         period_rel_rti,
-                        fact_dim,
-                    }));
+                        period_rows.clone(),
+                        union_rows.as_deref(),
+                        sub_ncols,
+                        None,
+                    )? {
+                        return Ok(Some(res));
+                    }
                 }
                 let _ = crate::plan::host::scope::summary::scope_close((&raw mut cand).cast());
             }
         }
         Ok(None)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn compile_arm_body(
+    subroot: *mut sift_abi::HostPlannerInfo,
+    arm: &MappedArm,
+    cand: &mut CScopePlan,
+    f_rti: i32,
+    lc_rel: *mut sift_abi::PgNode,
+    lmap: Option<(*mut sift_abi::PgNode, i32, u64)>,
+    period_rel: *mut sift_abi::PgNode,
+    period_rel_rti: u64,
+    period_rows: Vec<Vec<u64>>,
+    union_rows: Option<&[Vec<u64>]>,
+    sub_ncols: usize,
+    member_ctx: Option<(super::two_level_mat_cte_arm::MemberArmMeta, u64, i32)>,
+) -> Result<Option<DirectArmResult>, SiftError> {
+    unsafe {
+        periods_begin(cand)?;
+        let fid = f_rti as u64;
+        let is_member = member_ctx.is_some();
+        let mut arm_uses_lookup = false;
+        let mut matched_gi = -1i32;
+        let mut arm_str_nn_mask = 0u8;
+        if let Some((lmap_rel, lmap_rti, _)) = lmap
+            && let Some(mgi) = lc_prepare_schema_ex(cand, true, true)?
+            && verify_lmap_not_null_filter(cand, fid, lmap_rel, lmap_rti as u64)?
+        {
+            arm_uses_lookup = true;
+            matched_gi = mgi;
+            if !is_member {
+                arm_str_nn_mask = lmap_str_nn_mask(cand, fid, lmap_rel, lmap_rti as u64)?;
+            }
+        }
+        if !arm_uses_lookup {
+            let Some(rgi) = lc_prepare_schema_ex(cand, false, true)? else {
+                return Ok(None);
+            };
+            matched_gi = rgi;
+        }
+        if is_member
+            && (matched_gi < 0
+                || (matched_gi as usize) >= usize::from(cand.layout.nlist_cubes)
+                || (cand.layout.list_cubes[matched_gi as usize].complete & SLC_COMPLETE_MEMBER_LC_BIT) == 0)
+        {
+            return Ok(None);
+        }
+        let str_nn_out = (!arm_uses_lookup && !is_member).then_some(&mut arm_str_nn_mask);
+        let Some(val_nn_mask) = compile_lc_br_quals(cand, lc_rel, str_nn_out)? else {
+            return Ok(None);
+        };
+        cand.spec.list_cube = true;
+        cand.spec.lc_group_idx = matched_gi as u8;
+
+        let r6 = scope_pg::planner_query(subroot.cast())?;
+        let tlist = scope_pg::query_shape(r6.0)?[3];
+        let ng = list_len(ptr_addr(r6.2))?;
+        if ng == 0 {
+            return Ok(None);
+        }
+        let fact_relid = scope_pg::range_relation(rte_fetch(subroot.cast(), f_rti as u32)?)?.0 as u32;
+        let fnn = scope_pg::relation_paths(cand.fact.cast())?.2;
+        let mut id_attno = 0i16;
+        let mut id_notnull = false;
+        let mut inner_mask = 0u8;
+        let mut fact_dim: Option<super::two_level_dim::FactDimMatch> = None;
+        let mut dim_exprs: Vec<u64> = Vec::new();
+        let mut union_period_atts = Vec::new();
+        let up_relid = if union_rows.is_some() { period_rel_rti } else { 0 };
+        let member_relids = member_ctx.as_ref().map_or(0, |(_, r, _)| *r);
+        let mut grp_ok = true;
+        for gi in 0..ng {
+            let expr = cat::sort_expression(list_nth(ptr_addr(r6.2), gi)?, tlist)?;
+            if let Some((_, lmap_rti, _)) = lmap.filter(|_| arm_uses_lookup) {
+                if let Some(sidx) = match_lookup_case_str(cand, ptr_addr(expr), fid, lmap_rti as u64)? {
+                    inner_mask |= 1u8 << sidx;
+                    continue;
+                }
+            } else if let Some(sidx) = lc_var_col_idx(cand, expr, false)? {
+                inner_mask |= 1u8 << (sidx as u8);
+                continue;
+            }
+            if eval_to_const(ptr_addr(expr))?.is_some() {
+                continue;
+            }
+            if month_group(cand, expr)? {
+                continue;
+            }
+            if !cand.period_rel.is_null() && period_col(cand, expr)? != 0 {
+                continue;
+            }
+            if union_period_col(up_relid, ptr_addr(expr), &mut union_period_atts)? != 0 {
+                continue;
+            }
+            if match_fact_id_or_member_var(cand, ptr_addr(expr), fid, fact_relid, fnn, &mut id_attno, &mut id_notnull)?
+            {
+                continue;
+            }
+            if is_member {
+                let ga = ptr_addr(expr);
+                let vnos = strip_oj_relids(subroot, nodes::varnos(subroot.cast(), ga)?)?;
+                if vnos != 0 && bms_is_subset(vnos, member_relids)? && nodes::volatile(expr)? == 0 {
+                    if !dim_exprs.iter().any(|&de| expr_eq(addr_ptr(de), expr).unwrap_or(false)) {
+                        dim_exprs.push(ga);
+                    }
+                    continue;
+                }
+            } else if let Some(fd) = super::two_level_dim::match_fact_dim_expr(cand, ptr_addr(expr))? {
+                if fact_dim.is_none() {
+                    fact_dim = Some(fd);
+                    continue;
+                }
+                if super::two_level_dim::fact_dim_compatible(fact_dim.as_ref(), Some(&fd))? {
+                    continue;
+                }
+            }
+            grp_ok = false;
+            break;
+        }
+        if !grp_ok || id_attno <= 0 || !matches!(inner_mask, 0b000 | 0b001 | 0b011 | 0b111) {
+            return Ok(None);
+        }
+
+        let arm_exprs = non_resjunk_tlist(tlist)?;
+        let mut cols = vec![InnerCol::Other; sub_ncols];
+        let mut period_col_atts = vec![0i16; sub_ncols];
+        for (sub_i, &arm_att) in arm.col_map.iter().enumerate() {
+            if sub_i >= sub_ncols {
+                break;
+            }
+            if arm_att == 0 {
+                if let Some(c) = arm.const_cols.get(sub_i).copied().flatten() {
+                    cols[sub_i] = InnerCol::Const(c);
+                }
+                continue;
+            }
+            let Some(&e) = arm_exprs.get((arm_att - 1) as usize) else {
+                continue;
+            };
+            if is_member
+                && let Some(pos) = dim_exprs.iter().position(|&de| expr_eq(addr_ptr(de), addr_ptr(e)).unwrap_or(false))
+            {
+                cols[sub_i] = InnerCol::MemberDim(pos);
+                continue;
+            }
+            if let Some((_, lmap_rti, _)) = lmap.filter(|_| arm_uses_lookup) {
+                if let Some(sidx) = match_lookup_case_str(cand, e, fid, lmap_rti as u64)? {
+                    cols[sub_i] = InnerCol::LcStr(sidx);
+                    continue;
+                }
+            } else if let Some(sidx) = lc_var_col_idx(cand, addr_ptr(e), false)? {
+                cols[sub_i] = InnerCol::LcStr(sidx as u8);
+                continue;
+            }
+            if let Some(c) = eval_to_const(e)? {
+                cols[sub_i] = InnerCol::Const(c);
+                continue;
+            }
+            if (!cand.month_expr.is_null() && expr_eq(addr_ptr(e), cand.month_expr.cast())?)
+                || month_group(cand, addr_ptr(e))?
+            {
+                cols[sub_i] = InnerCol::Month;
+                continue;
+            }
+            if !cand.period_rel.is_null() {
+                let pcol = period_col(cand, addr_ptr(e))?;
+                if pcol != 0 {
+                    cols[sub_i] = InnerCol::Period(pcol);
+                    let (pt, pb) = strip_relabel(e)?;
+                    if pt == ST_VAR {
+                        period_col_atts[sub_i] = scope_pg::variable(pb, 0)?[1] as i16;
+                    }
+                    continue;
+                }
+            }
+            if up_relid != 0 {
+                let pcol = union_period_col(up_relid, e, &mut union_period_atts)?;
+                if pcol != 0 {
+                    cols[sub_i] = InnerCol::Period(pcol);
+                    let (pt, pb) = strip_relabel(e)?;
+                    if pt == ST_VAR {
+                        period_col_atts[sub_i] = scope_pg::variable(pb, 0)?[1] as i16;
+                    }
+                    continue;
+                }
+            }
+            let (t, bare) = strip_relabel(e)?;
+            if t == ST_VAR {
+                let v0 = scope_pg::variable(bare, 0)?;
+                let att = v0[1] as i16;
+                if v0[0] == fid && v0[2] == 0 {
+                    if att == id_attno {
+                        cols[sub_i] = InnerCol::FactId;
+                        continue;
+                    } else if index_col(cand, addr_ptr(bare))? == cand.layout.member_col
+                        || att == fact_attno(cand, cand.layout.member_col)?
+                    {
+                        cols[sub_i] = InnerCol::MemberId;
+                        continue;
+                    }
+                }
+            }
+            if !is_member
+                && t != ST_AGGREF
+                && let Some(fd) = super::two_level_dim::match_fact_dim_expr(cand, e)?
+            {
+                if fact_dim.is_none() {
+                    fact_dim = Some(fd);
+                    cols[sub_i] = InnerCol::FactDim(fd.dim_idx);
+                    continue;
+                }
+                if super::two_level_dim::fact_dim_compatible(fact_dim.as_ref(), Some(&fd))? {
+                    cols[sub_i] = InnerCol::FactDim(fd.dim_idx);
+                    continue;
+                }
+            }
+            if t == ST_AGGREF
+                && let Some(ic) = classify_inner_aggref(cand, bare, fid, id_attno, id_notnull, val_nn_mask)?
+            {
+                cols[sub_i] = ic;
+            }
+        }
+
+        let nmem_rels = member_ctx.as_ref().map_or(0, |(_, _, n)| *n);
+        if nmem_rels > 1 {
+            cand.route = true;
+        }
+        let kf_ok = key_filter(cand)?;
+        cand.route = false;
+        if !kf_ok || !compile_fact_quals_rs(cand) || !semi_ok(cand)? {
+            return Ok(None);
+        }
+        if let Some(urows) = union_rows
+            && !compile_union_period_quals(cand, period_rel, urows, &union_period_atts)?
+        {
+            return Ok(None);
+        }
+        if arm_has_unsupported_features(cand) {
+            return Ok(None);
+        }
+        let member_meta = member_ctx.map(|(mut m, _, _)| {
+            m.dim_exprs = dim_exprs;
+            m
+        });
+        let mut out_cand: CScopePlan = sift_pg_base::zero::FromZeros::new_zeroed();
+        sift_pg_base::guard::copy_opt(cand, &mut out_cand, 1);
+        Ok(Some(DirectArmResult {
+            cand: out_cand,
+            gi: matched_gi as u8,
+            inner_mask,
+            val_nn_mask,
+            arm_str_nn_mask,
+            cols,
+            period_col_atts,
+            period_rows,
+            period_rel_rti,
+            fact_dim,
+            member_meta,
+        }))
     }
 }
