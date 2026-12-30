@@ -1,7 +1,7 @@
 name: ci-fast
 
 # The short answer for every push to 6.0, in about 10 minutes: the Rust and quick checks, one PostgreSQL 18 build, the smoke and behavior tests in both formats, and the regression tests the
-# changes since the last green run of this workflow can break, within a time budget. ci.yml is the broad run. The Rust archive is built by ci-rust.yml under the cache keys of ci.yml, so the
+# changes since the last run whose tests passed can break, within a time budget. ci.yml is the broad run. The Rust archive is built by ci-rust.yml under the cache keys of ci.yml, so the
 # run of ci.yml that starts later on the same sources takes it from the cache.
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
   contents: read
   actions: write
 
-# a run in progress finishes; of the pushes that wait behind it GitHub keeps the newest, and its base is the last green run, so no change is skipped
+# a run in progress finishes; of the pushes that wait behind it GitHub keeps the newest, and its base is the last run whose tests passed, so no change is skipped
 concurrency:
   group: ci-fast-${{ github.ref }}
   cancel-in-progress: false
@@ -82,7 +82,7 @@ jobs:
       # the measured seconds of the tests of `affected`; they run on every core of the runner
       AFFECTED_SECONDS: 400
     steps:
-      # `affected` compares with the last green run, which can be any ancestor (commits and trees only)
+      # `affected` compares with the last run whose tests passed, which can be any ancestor (commits and trees only)
       - uses: actions/checkout@v6
         with:
           fetch-depth: ${{ matrix.suite == 'affected' && 0 || 1 }}
@@ -155,6 +155,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SCOPE: diff
+          BASE_JOBS: ^PostgreSQL 18
+          BEFORE: ${{ github.event.before }}
           SIFT_TMP: ${{ runner.temp }}/affected
         run: |
           base=$(scripts/ci/base.sh ci-fast.yml)
