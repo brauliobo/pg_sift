@@ -128,6 +128,20 @@ pub fn palloc_aligned_checked(
     palloc_aligned_in_checked(core::ptr::null_mut(), bytes, align, zero)
 }
 
+/// Copies `values` into `cx` (or `CurrentMemoryContext` when null) without `ereport(ERROR)`.
+/// The memory context owns the copy.
+#[inline]
+pub fn palloc_copy_in_checked<T: Copy>(
+    cx: *mut HostMemCtx,
+    values: &[T],
+) -> Result<*mut T, SiftError> {
+    let bytes = core::mem::size_of_val(values);
+    let ptr = palloc_aligned_in_checked(cx, bytes, core::mem::align_of::<T>(), false)?.cast::<T>();
+    // SAFETY: the fresh allocation is aligned for `T`, holds `values.len()` slots and cannot overlap `values`.
+    unsafe { ptr.copy_from_nonoverlapping(values.as_ptr(), values.len()) };
+    Ok(ptr)
+}
+
 /// Reallocates `ptr` to `new_bytes` (at least 1) inside `SIFT_HOST_TRY`, returning
 /// `Err(SiftError)` instead of `ereport(ERROR)` on failure.
 ///

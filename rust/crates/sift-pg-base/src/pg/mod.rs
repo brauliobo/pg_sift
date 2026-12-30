@@ -43,7 +43,7 @@ pub use error::{check_interrupts, err_from_buf, pg_try};
 pub use gateway::{
     construct_array_builtin_try, construct_array_try, index_open_try, mcxt_alloc_extended_checked,
     palloc_aligned_checked, palloc_aligned_in_checked, palloc_checked, palloc_in_checked,
-    palloc0_checked, palloc0_in_checked, pstrdup_bytes_in_checked, pstrdup_checked,
+    palloc_copy_in_checked, palloc0_checked, palloc0_in_checked, pstrdup_bytes_in_checked, pstrdup_checked,
     pstrdup_in_checked, relation_open_try, repalloc_checked, table_open_try,
 };
 #[cfg(feature = "host-pg")]

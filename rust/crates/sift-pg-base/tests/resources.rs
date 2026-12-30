@@ -81,6 +81,18 @@ fn owned_allocations_release_before_context_and_on_errors() {
     assert_eq!(LIVE.get(), 2);
 }
 
+#[test]
+fn copied_slices_stay_live_for_their_context() {
+    let copy = pg::palloc_copy_in_checked(ptr::null_mut(), &[7u64, 8]).unwrap();
+    assert_eq!(LIVE.get(), 1);
+    // SAFETY: the copy holds two initialized values and is freed once.
+    unsafe {
+        assert_eq!(core::slice::from_raw_parts(copy, 2), &[7, 8]);
+        sift_host_free(copy.cast());
+    }
+    assert!(!pg::palloc_copy_in_checked::<u64>(ptr::null_mut(), &[]).unwrap().is_null());
+}
+
 use pg::{
     BufferLock,
     scope::{Backend, BufferPin},
