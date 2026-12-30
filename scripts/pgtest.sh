@@ -623,6 +623,9 @@ db_left() {
 	psql -U postgres -d "$1" -X -qAt -v cluster=off -v preinstalled="$pre" -f "$REPO/scripts/run/leftovers.sql"
 }
 
+# test_of_format2 TEST: a test of Format 2 in a Format 1 cluster too: one of a directory f2, or one that creates a scope index, which needs a base of Format 2
+test_of_format2() { [[ $1 == */f2/* ]] || grep -iE 'USING[[:space:]]+sift_scope' "${SIFT_REGRESS_DIR:-$REPO/test}/sql/$1.sql" >/dev/null; }
+
 # pg_regress OUTDIR DB TEST...: pg_regress in a database it creates (or uses when REGRESS_PREINSTALL=1), the output in a fresh OUTDIR
 pg_regress() {
 	local out=$1 db=$2 t extra=()
@@ -638,8 +641,7 @@ pg_regress() {
 			FRESH_PSQL=$(command -v psql)
 			export FRESH_PSQL FRESH_STATS=$out/fresh-stats PATH=$TMP/fresh-bin:$PATH
 		fi
-		# the tests of a directory f2 are tests of Format 2 in a Format 1 cluster too
-		[[ $SIFT_FORMAT == 2 || $1 != */f2/* ]] || export PGOPTIONS="${PGOPTIONS:-} -c sift.test_create_format1=off"
+		[[ $SIFT_FORMAT == 2 ]] || ! test_of_format2 "$1" || export PGOPTIONS="${PGOPTIONS:-} -c sift.test_create_format1=off"
 		PGUSER=postgres "$(dirname "$(pg_config --pgxs)")/../test/regress/pg_regress" --inputdir="${SIFT_REGRESS_DIR:-$REPO/test}" --outputdir="$out" --bindir= --dbname="$db" ${extra[@]+"${extra[@]}"} "$@"
 	)
 }
