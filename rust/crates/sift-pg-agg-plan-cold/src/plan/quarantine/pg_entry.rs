@@ -18,10 +18,11 @@ use core::ffi::{c_char, c_int, c_void};
 use core::num::NonZeroU32;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_pg_agg_abi::sys::crt_entry::{
-    ERRCODE_OUT_OF_MEM, EntryDatabase, EntryLocator, EntryMetaFormat, EntryQuarantineArea,
-    EntryQuarantineSet, EntryRelationInfo, EntryTablespace, PgConfigEnumEntry,
+    ERRCODE_OUT_OF_MEM, PgConfigEnumEntry, RelLocatorInfo, entry_pg_database, entry_pg_locator,
+    entry_pg_meta_format, entry_pg_quarantine_area, entry_pg_quarantine_set,
+    entry_pg_relation_info, entry_pg_tablespace,
 };
 use sift_pg_agg_abi::sys::root_cache_lru::SiftCacheLru;
 use sift_pg_agg_abi::sys::root_cache_slot::PgMemCtxCallback;
@@ -194,18 +195,26 @@ pub unsafe fn quar_init_rs(ptr_raw: *mut sift_abi::PgNode) {
     }
 }
 /* ---- QSet host helpers (replaces core_qset_pg.c) ---- */
+fn pg_try<T: Default>(f: impl FnOnce() -> Result<T, sift_host::SiftError>) -> T {
+    let mut out = T::default();
+    unsafe {
+        pg_global::result(|| {
+            out = f()?;
+            Ok(())
+        });
+    }
+    out
+}
+
 fn qset_get() -> *mut CSiftQSet {
     let cur = QSET_PTR.get();
     if !cur.is_null() {
         return cur;
     }
-    let mut r = EntryQuarantineSet {
-        b0: true,
-        u64s_0: core::mem::size_of::<CSiftQSet>() as u64,
-        ..Default::default()
-    };
-    unsafe { pg_global::call(|err| r.call(err)) };
-    let q = r.p0.cast::<CSiftQSet>();
+    let p = pg_try(|| unsafe {
+        entry_pg_quarantine_set(true, core::mem::size_of::<CSiftQSet>() as u64)
+    });
+    let q = p.cast::<CSiftQSet>();
     QSET_PTR.set(q);
     q
 }
@@ -264,25 +273,34 @@ fn qset_map(q: &mut CSiftQSet, create: bool) {
     }
     let mut mine = ptr::null_mut();
     if h.is_none() {
-        let mut r = EntryQuarantineArea {
-            p0: cx.cast(),
-            b0: true,
-            i32s_0: q.tranche,
-            ..Default::default()
-        };
-        unsafe { pg_global::call(|err| r.call(err)) };
-        mine = r.p1;
-        let mine_h = r.u32s_1;
+        let mut created_dsa = ptr::null_mut();
+        let mut mine_h = 0u32;
+        unsafe {
+            pg_global::result(|| {
+                let (d, mh) = entry_pg_quarantine_area(
+                    cx.cast(),
+                    ptr::null_mut(),
+                    true,
+                    q.tranche,
+                    0,
+                    false,
+                    false,
+                )?;
+                created_dsa = d;
+                mine_h = mh;
+                Ok(())
+            });
+        }
+        mine = created_dsa;
         unsafe { sift_shm_host_lwlock_acq(q.dsa_lock.as_mut_ptr().cast(), true) };
         h = q.area_handle;
         if h.is_none() {
-            let mut pr = EntryQuarantineArea {
-                p0: cx.cast(),
-                p1: mine,
-                b1: true,
-                ..Default::default()
-            };
-            unsafe { pg_global::call(|err| pr.call(err)) };
+            unsafe {
+                pg_global::result(|| {
+                    entry_pg_quarantine_area(cx.cast(), mine, false, 0, 0, true, false)?;
+                    Ok(())
+                });
+            }
             q.area_handle = NonZeroU32::new(mine_h);
         }
         unsafe { sift_shm_host_lwlock_rel(q.dsa_lock.as_mut_ptr().cast()) };
@@ -290,16 +308,20 @@ fn qset_map(q: &mut CSiftQSet, create: bool) {
             unsafe { sift_shm_host_dsa_detach(mine.cast()) };
         }
     }
-    let mut pr = EntryQuarantineArea::default();
-    pr.p0 = cx.cast();
-    if let Some(handle) = h {
-        pr.u32s_0 = handle.get();
-    } else {
-        pr.p1 = mine;
+    let (attach_dsa, attach_h) = match h {
+        Some(handle) => (ptr::null_mut(), handle.get()),
+        None => (mine, 0),
+    };
+    let mut mapped_dsa = ptr::null_mut();
+    unsafe {
+        pg_global::result(|| {
+            let (d, _) =
+                entry_pg_quarantine_area(cx.cast(), attach_dsa, false, 0, attach_h, false, true)?;
+            mapped_dsa = d;
+            Ok(())
+        });
     }
-    pr.b2 = true;
-    unsafe { pg_global::call(|err| pr.call(err)) };
-    QSET_DSA.set(pr.p1.cast());
+    QSET_DSA.set(mapped_dsa.cast());
 }
 pub unsafe fn quar_host_qset_lock(
     q_raw: *mut sift_abi::PgNode,
@@ -345,10 +367,7 @@ pub unsafe extern "C" fn sift_quar_table() -> *mut c_void {
         if !cur.is_null() || QUAR_UNAVAIL.get() {
             return cur.cast();
         }
-        let mut r = EntryQuarantineSet::default();
-        r.b0 = false;
-        pg_global::call(|err| r.call(err));
-        let q = r.p0.cast::<CQuarShm>();
+        let q = pg_try(|| entry_pg_quarantine_set(false, 0)).cast::<CQuarShm>();
         if q.is_null() {
             QUAR_UNAVAIL.set(true);
         } else {
@@ -393,12 +412,8 @@ pub unsafe fn quar_host_unlock(q_raw: *mut sift_abi::PgNode) {
     }
 }
 pub use self::sift_worker_subject as quar_host_worker_subject;
-pub unsafe fn rel_fields(index: *mut HostRel) -> EntryLocator {
-    let mut r = EntryLocator::default();
-    let mut eb = SiftErrBuf::default();
-    r.p0 = index.cast();
-    let _ = unsafe { r.call(&mut eb) };
-    r
+pub unsafe fn rel_fields(index: *mut HostRel) -> RelLocatorInfo {
+    unsafe { entry_pg_locator(index) }
 }
 pub unsafe fn quar_host_rel_info(
     index: *mut HostRel,
@@ -409,14 +424,16 @@ pub unsafe fn quar_host_rel_info(
     is_unique_out: &mut bool,
 ) {
     let r = unsafe { rel_fields(index) };
-    let (db, spc, rel, oid) = (r.u32s_0, r.u32s_1, r.u32s_2, r.u32s_3);
-    let (temp, ready, unique) = (r.b0, r.b1, r.b2);
     unsafe {
-        *key_out = CQuarKey { db, spc, rel };
-        *oid_out = oid;
-        *is_temp_out = temp;
-        *is_ready_out = ready;
-        *is_unique_out = unique;
+        *key_out = CQuarKey {
+            db: r.db,
+            spc: r.spc,
+            rel: r.rel,
+        };
+        *oid_out = r.oid;
+        *is_temp_out = r.is_temp;
+        *is_ready_out = r.is_ready;
+        *is_unique_out = r.is_unique;
     }
 }
 pub unsafe fn quar_host_env(
@@ -435,11 +452,11 @@ pub unsafe fn quar_host_env(
 pub unsafe fn sift_quar_is_sift_index(rel: *mut sift_abi::HostRel) -> bool {
     unsafe {
         let r = rel_fields(rel);
-        if r.i32s_0 != i32::from(b'i') {
+        if r.kind != i32::from(b'i') {
             return false;
         }
         let cat = &*sift_catalog();
-        let am = r.u32s_4;
+        let am = r.am;
         am == cat.am
             || am == cat.col_am
             || am == cat.preagg_am
@@ -448,14 +465,12 @@ pub unsafe fn sift_quar_is_sift_index(rel: *mut sift_abi::HostRel) -> bool {
     }
 }
 pub unsafe fn quar_host_file_current(e: &CQuarEntry) -> Result<bool, sift_host::SiftError> {
-    let mut r = EntryRelationInfo::default();
-    r.u32s_0 = e.indexoid;
-    sift_pg_base::guard::host_out((), |_, err| unsafe { r.call(err) })?;
-    Ok(if r.b0 {
+    let (found, rel, spc) = unsafe { entry_pg_relation_info(e.indexoid) }?;
+    Ok(if found {
         unsafe {
             sift_quarantine::inspection::rel_file_matches(
-                r.u32s_1,
-                r.u32s_2,
+                rel,
+                spc,
                 MyDatabaseTableSpace,
                 e.file.rel,
                 e.file.spc,
@@ -466,32 +481,21 @@ pub unsafe fn quar_host_file_current(e: &CQuarEntry) -> Result<bool, sift_host::
     })
 }
 pub unsafe fn quar_host_db_exists(db: u32) -> Result<bool, sift_host::SiftError> {
-    let mut r = EntryDatabase::default();
-    r.u32s_0 = db;
-    sift_pg_base::guard::host_out((), |_, err| unsafe { r.call(err) })?;
-    Ok(r.b0)
+    unsafe { entry_pg_database(db) }
 }
 pub unsafe fn quar_host_spill_live(k: &CQuarKey) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if k.db != MyDatabaseId {
             return quar_host_db_exists(k.db);
         }
-        let mut r = EntryTablespace {
-            u32s_1: k.spc,
-            u32s_2: k.rel,
-            ..Default::default()
-        };
-        sift_pg_base::guard::host_out((), |_, err| r.call(err))?;
-        Ok(r.b0)
+        entry_pg_tablespace(k.spc, k.rel)
     }
 }
 pub unsafe fn quar_host_peek(
     index: *mut HostRel,
 ) -> Result<(u32, u32, bool), sift_host::SiftError> {
-    let mut r = EntryMetaFormat::default();
-    r.p0 = index.cast();
-    sift_pg_base::guard::host_out((), |_, err| unsafe { r.call(err) })?;
-    Ok((r.u32s_0, r.u32s_1, r.b0))
+    let (u0, u1, b0, _) = unsafe { entry_pg_meta_format(index, false) }?;
+    Ok((u0, u1, b0))
 }
 pub unsafe fn flags_lru_ptr() -> *mut SiftCacheLru {
     FLAGS_LRU.with(|lru| {

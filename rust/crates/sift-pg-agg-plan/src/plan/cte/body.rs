@@ -303,7 +303,7 @@ impl CteBodyHost for PgCteHost {
                     if !args.is_null() {
                         fd_ptr(p_list_nth(args, 0), FD_CASEW_EXPR)
                     } else {
-                        ptr::null_mut::<sift_abi::PgNode>().cast()
+                        ptr::null_mut()
                     }
                 };
                 if !nxt.is_null() {

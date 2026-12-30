@@ -25,8 +25,8 @@ use core::ptr;
 use sift_abi::{HostCallInfo, HostRel};
 use sift_host::SiftError;
 use sift_pg_agg_abi::sys::crt_entry::{
-    ERRCODE_FEATURE_NOT_SUPP, ERRCODE_SERIALIZATION_FAIL, EntryMetaFormat, EntryQuarantineInfo,
-    EntryQuarantineMark, EntryQuarantineWorker, EntryResultSet,
+    ERRCODE_FEATURE_NOT_SUPP, ERRCODE_SERIALIZATION_FAIL, EntryResultSet, entry_pg_meta_format,
+    entry_pg_quarantine_info, entry_pg_quarantine_mark, entry_pg_quarantine_worker,
 };
 use sift_pg_agg_abi::sys_common::ERRCODE_OBJECT_NOT_IN_PREREQ;
 use sift_pg_base::abi::consts::{PG_ERROR, PG_LOG, PG_WARNING};
@@ -41,23 +41,21 @@ pub unsafe fn quar_host_meta_flagged_try(
 ) -> Result<bool, SiftError> {
     unsafe {
         if !live_now {
-            let mut r = EntryMetaFormat::default();
-            r.p0 = index.cast();
             let rf = rel_fields(index);
-            let relid = rf.u32s_3;
+            let relid = rf.oid;
             let lru = flags_lru_ptr();
             let existing = sift_cache_lru_find(lru, (&raw const relid).cast());
             if !existing.is_null() {
                 sift_cache_lru_touch(lru, existing);
                 return Ok((*existing.cast::<CFlagMemo>()).flagged);
             }
-            host_result!(r.call())?;
-            let flagged = (r.u32s_1 & SIFT_META_QUARANTINED) != 0;
+            let (_, flags, _, _) = entry_pg_meta_format(index, false)?;
+            let flagged = (flags & SIFT_META_QUARANTINED) != 0;
             let entry = sift_cache_lru_enter(lru, (&raw const relid).cast());
             if !entry.is_null() {
                 (*entry.cast::<CFlagMemo>()).flagged = flagged;
             }
-            let rd_indexcxt = rf.p2;
+            let rd_indexcxt = rf.index_cxt;
             let f = host_alloc_in(
                 rd_indexcxt.cast(),
                 core::mem::size_of::<CFlagForget>(),
@@ -69,23 +67,12 @@ pub unsafe fn quar_host_meta_flagged_try(
                 (*f).cb.arg = f.cast();
                 (*f).cb.next = ptr::null_mut();
                 (*f).index = relid;
-                let mut rr = EntryQuarantineWorker {
-                    i32s_0: 3,
-                    p0: rd_indexcxt.cast(),
-                    p1: f.cast(),
-                    ..Default::default()
-                };
-                host_result!(rr.call())?;
+                entry_pg_quarantine_worker(3, 0, rd_indexcxt.cast(), f.cast(), 0)?;
             }
             return Ok(flagged);
         }
-        let mut r = EntryMetaFormat {
-            p0: index.cast(),
-            b1: true,
-            ..Default::default()
-        };
-        host_result!(r.call())?;
-        Ok((r.u32s_2 & SIFT_META_QUARANTINED) != 0)
+        let (_, _, _, live_flags) = entry_pg_meta_format(index, true)?;
+        Ok((live_flags & SIFT_META_QUARANTINED) != 0)
     }
 }
 pub unsafe fn quar_host_meta_info_try(
@@ -95,15 +82,9 @@ pub unsafe fn quar_host_meta_info_try(
     cap: usize,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut r = EntryQuarantineInfo {
-            p0: index.cast(),
-            p1: reason_out.cast(),
-            u64s_0: cap as u64,
-            ..Default::default()
-        };
-        host_result!(r.call())?;
-        *code_out = r.i32s_0;
-        Ok(r.b0)
+        let (found, code) = entry_pg_quarantine_info(index, reason_out, cap as u64)?;
+        *code_out = code;
+        Ok(found)
     }
 }
 unsafe fn flag_index_core(index: *mut HostRel) -> Result<(), SiftError> {
@@ -114,9 +95,9 @@ unsafe fn flag_index_core(index: *mut HostRel) -> Result<(), SiftError> {
         if !q.is_null() {
             let rf = rel_fields(index);
             let key = CQuarKey {
-                db: rf.u32s_0,
-                spc: rf.u32s_1,
-                rel: rf.u32s_2,
+                db: rf.db,
+                spc: rf.spc,
+                rel: rf.rel,
             };
             let mut v = crate::plan::quarantine::orch::shm_view_zero();
             quar_host_lock(q.cast(), false, &mut v);
@@ -134,13 +115,7 @@ unsafe fn flag_index_core(index: *mut HostRel) -> Result<(), SiftError> {
             }
             quar_host_unlock(q.cast());
         }
-        let mut r = EntryQuarantineMark {
-            p0: index.cast(),
-            i32s_1: code,
-            p2: reason.as_mut_ptr().cast(),
-            ..Default::default()
-        };
-        host_result!(r.call())?;
+        entry_pg_quarantine_mark(index, code, reason.as_mut_ptr().cast())?;
         sift_rs_quar_orch_mark_persisted(index)
     }
 }
@@ -162,6 +137,16 @@ pub unsafe fn quar_host_flag_index_try(
         res
     }
 }
+fn pg_try<T: Default>(f: impl FnOnce() -> Result<T, SiftError>) -> T {
+    let mut out = T::default();
+    unsafe {
+        pg_global::result(|| {
+            out = f()?;
+            Ok(())
+        });
+    }
+    out
+}
 unsafe extern "C" fn dispatch_ask_cb(
     index_oid: u32,
     file: *const CQuarKey,
@@ -169,13 +154,15 @@ unsafe extern "C" fn dispatch_ask_cb(
 ) {
     unsafe {
         if sift_rs_quar_ask_due_locked(file) {
-            let mut r = EntryQuarantineWorker {
-                i32s_0: 1,
-                u32s_0: index_oid,
-                p0: subject.cast_mut().cast(),
-                ..Default::default()
-            };
-            pg_global::call(|err| r.call(err));
+            let _ = pg_try(|| {
+                entry_pg_quarantine_worker(
+                    1,
+                    index_oid,
+                    subject.cast_mut().cast(),
+                    ptr::null_mut(),
+                    0,
+                )
+            });
         }
     }
 }
@@ -188,24 +175,20 @@ pub unsafe fn quarantine_xact_rs() {
 pub unsafe fn quar_host_hook_xact() {
     sift_xact_touch();
     if !QUAR_XACT_HOOKED.get() {
-        let mut r = EntryQuarantineWorker::default();
-        r.i32s_0 = 0;
-        unsafe { pg_global::call(|err| r.call(err)) };
+        let _ = pg_try(|| unsafe {
+            entry_pg_quarantine_worker(0, 0, ptr::null_mut(), ptr::null_mut(), 0)
+        });
         QUAR_XACT_HOOKED.set(true);
     }
 }
 unsafe fn index_ident_str(index: *mut HostRel) -> String {
     unsafe {
-        let mut r = EntryQuarantineWorker {
-            i32s_0: 2,
-            p0: index.cast(),
-            ..Default::default()
-        };
-        let _ = host_result!(r.call());
-        if r.p1.is_null() {
+        let p1 = entry_pg_quarantine_worker(2, 0, index.cast(), ptr::null_mut(), 0)
+            .map_or(ptr::null_mut(), |r| r.p1);
+        if p1.is_null() {
             String::new()
         } else {
-            CStr::from_ptr(r.p1.cast()).to_string_lossy().into_owned()
+            CStr::from_ptr(p1.cast()).to_string_lossy().into_owned()
         }
     }
 }
@@ -229,7 +212,7 @@ pub unsafe fn quar_host_warn_skip_try(
 ) -> Result<(), SiftError> {
     unsafe {
         let rf = rel_fields(index);
-        let nm = sift_pg_base::cstr::cstr_lossy(rf.p1.cast());
+        let nm = sift_pg_base::cstr::cstr_lossy(rf.name.cast());
         let ident = index_ident_str(index);
         if is_error {
             quar_ereport_idx(
@@ -333,29 +316,18 @@ pub unsafe fn quarantine_rows_srf(fcinfo: *mut HostCallInfo) {
 }
 pub unsafe fn meta_quarantined_rs(indexoid: u32) -> bool {
     unsafe {
-        let mut r = EntryQuarantineWorker {
-            i32s_0: 5,
-            u32s_0: indexoid,
-            ..Default::default()
-        };
-        pg_global::call(|err| r.call(err));
-        let rel = r.p1;
+        let rel =
+            pg_try(|| entry_pg_quarantine_worker(5, indexoid, ptr::null_mut(), ptr::null_mut(), 0))
+                .p1;
         if rel.is_null() {
             return false;
         }
         let mut flagged = false;
         if sift_quar_is_sift_index(rel.cast()) {
-            let mut pk = EntryMetaFormat::default();
-            pk.p0 = rel.cast();
-            pg_global::call(|err| pk.call(err));
-            flagged = (pk.u32s_1 & SIFT_META_QUARANTINED) != 0;
+            let (_, flags, _, _) = pg_try(|| entry_pg_meta_format(rel.cast(), false));
+            flagged = (flags & SIFT_META_QUARANTINED) != 0;
         }
-        let mut cr = EntryQuarantineWorker {
-            i32s_0: 6,
-            p0: rel,
-            ..Default::default()
-        };
-        pg_global::call(|err| cr.call(err));
+        let _ = pg_try(|| entry_pg_quarantine_worker(6, 0, rel, ptr::null_mut(), 0));
         flagged
     }
 }
@@ -390,22 +362,14 @@ pub unsafe fn test_quarantine_active_rs(fcinfo: *mut HostCallInfo) -> u64 {
 pub unsafe fn quarantine_main_rs(main_arg: u64) {
     unsafe {
         let mut errctx = [0u64; 8];
-        let mut cr = EntryQuarantineWorker {
-            i32s_0: 7,
-            u64s_0: main_arg,
-            p0: errctx.as_mut_ptr().cast(),
-            ..Default::default()
-        };
-        pg_global::call(|err| cr.call(err));
-        let indexoid = cr.u32s_0;
+        let indexoid = pg_try(|| {
+            entry_pg_quarantine_worker(7, 0, errctx.as_mut_ptr().cast(), ptr::null_mut(), main_arg)
+        })
+        .u32_val;
         sift_rs_quar_persisting_set(true);
-        let mut sr = EntryQuarantineWorker {
-            i32s_0: 8,
-            u32s_0: indexoid,
-            ..Default::default()
-        };
-        pg_global::call(|err| sr.call(err));
-        let index = sr.p0;
+        let index =
+            pg_try(|| entry_pg_quarantine_worker(8, indexoid, ptr::null_mut(), ptr::null_mut(), 0))
+                .p0;
         let mut unflaggable = false;
         if !index.is_null() {
             if sift_quar_is_sift_index(index.cast())
@@ -413,11 +377,11 @@ pub unsafe fn quarantine_main_rs(main_arg: u64) {
             {
                 let rf = rel_fields(index.cast());
                 let file = CQuarKey {
-                    db: rf.u32s_0,
-                    spc: rf.u32s_1,
-                    rel: rf.u32s_2,
+                    db: rf.db,
+                    spc: rf.spc,
+                    rel: rf.rel,
                 };
-                let name_bytes = sift_pg_base::cstr::cstr_bytes(rf.p1.cast());
+                let name_bytes = sift_pg_base::cstr::cstr_bytes(rf.name.cast());
                 let mut name_buf = [0u8; 64];
                 let name_len = name_bytes.len().min(name_buf.len());
                 name_buf[..name_len].copy_from_slice(&name_bytes[..name_len]);
@@ -431,9 +395,9 @@ pub unsafe fn quarantine_main_rs(main_arg: u64) {
                     e.write_to_buf(&mut eb);
                     drop(e);
                     let _ = core_clear_saved_err(true);
-                    let mut ar = EntryQuarantineWorker::default();
-                    ar.i32s_0 = 10;
-                    pg_global::call(|err| ar.call(err));
+                    let _ = pg_try(|| {
+                        entry_pg_quarantine_worker(10, 0, ptr::null_mut(), ptr::null_mut(), 0)
+                    });
                     sift_rs_quar_mark_unflaggable_locked(&file);
                     let name = String::from_utf8_lossy(&name_buf[..name_len]);
                     let why = if eb.detail_len > 0 {
@@ -458,17 +422,11 @@ pub unsafe fn quarantine_main_rs(main_arg: u64) {
                 }
             }
             if !unflaggable {
-                let mut er = EntryQuarantineWorker {
-                    i32s_0: 9,
-                    p0: index,
-                    ..Default::default()
-                };
-                pg_global::call(|err| er.call(err));
+                let _ = pg_try(|| entry_pg_quarantine_worker(9, 0, index, ptr::null_mut(), 0));
             }
         } else {
-            let mut er = EntryQuarantineWorker::default();
-            er.i32s_0 = 9;
-            pg_global::call(|err| er.call(err));
+            let _ =
+                pg_try(|| entry_pg_quarantine_worker(9, 0, ptr::null_mut(), ptr::null_mut(), 0));
         }
     }
 }
@@ -497,24 +455,26 @@ pub unsafe extern "C" fn sift_damage_report(index: *mut HostRel) -> c_int {
             let rf = rel_fields(rel.cast());
             let mut rec = CQuarEntry {
                 used: true,
-                indexoid: rf.u32s_3,
+                indexoid: rf.oid,
                 detected_at: GetCurrentTimestamp(),
                 detections: 1,
                 ..Default::default()
             };
             rec.file = CQuarKey {
-                db: rf.u32s_0,
-                spc: rf.u32s_1,
-                rel: rf.u32s_2,
+                db: rf.db,
+                spc: rf.spc,
+                rel: rf.rel,
             };
-            let mut cr = EntryQuarantineWorker {
-                i32s_0: 4,
-                p0: rec.reason.as_mut_ptr().cast(),
-                u64s_0: rec.reason.len() as u64,
-                ..Default::default()
-            };
-            pg_global::call(|err| cr.call(err));
-            rec.sqlerrcode = cr.i32s_1;
+            rec.sqlerrcode = pg_try(|| {
+                entry_pg_quarantine_worker(
+                    4,
+                    0,
+                    rec.reason.as_mut_ptr().cast(),
+                    ptr::null_mut(),
+                    rec.reason.len() as u64,
+                )
+            })
+            .i32_val;
             if rec.sqlerrcode != ERRCODE_FEATURE_NOT_SUPP
                 && rec.sqlerrcode != ERRCODE_OBJECT_NOT_IN_PREREQ
             {
@@ -529,7 +489,7 @@ pub unsafe extern "C" fn sift_damage_report(index: *mut HostRel) -> c_int {
                     sift_rs_quar_unpublished_set(true);
                     sift_quar_publish(sift_quar_table().cast());
                     if !was_out && sift_index_known_out(rel.cast()) {
-                        let nm = sift_pg_base::cstr::cstr_lossy(rf.p1.cast());
+                        let nm = sift_pg_base::cstr::cstr_lossy(rf.name.cast());
                         let ss = sift_pg_base::cstr::cstr_lossy(unpack_sql_state(rec.sqlerrcode));
                         let rsn = CStr::from_ptr(rec.reason.as_ptr().cast()).to_string_lossy();
                         let msg = CString::new(format!(
@@ -543,9 +503,9 @@ pub unsafe extern "C" fn sift_damage_report(index: *mut HostRel) -> c_int {
                     if !RecoveryInProgress()
                         && IsUnderPostmaster
                         && !is_parallel_worker()
-                        && !rf.b0
+                        && !rf.is_temp
                         && sift_rs_quar_enqueue_ask(
-                            rf.u32s_3,
+                            rf.oid,
                             &rec.file,
                             sift_worker_subject(rel.cast()),
                         )
@@ -573,7 +533,7 @@ pub unsafe fn sift_quarantine_require(index: *mut HostRel, what: *const c_char) 
         if sift_index_quarantined(index) {
             pg_global::call(|err| {
                 let rf = rel_fields(index);
-                let nm = sift_pg_base::cstr::cstr_lossy(rf.p1.cast());
+                let nm = sift_pg_base::cstr::cstr_lossy(rf.name.cast());
                 let wh = sift_pg_base::cstr::cstr_lossy(what);
                 let ident = index_ident_str(index);
                 let msg = CString::new(format!(
@@ -618,14 +578,14 @@ pub unsafe extern "C" fn sift_quarantine_net(index: *mut HostRel, meta_flags: u3
             id: -2,
             _pad: [0; 3],
             db_id: MyDatabaseId,
-            rel_id: rf.u32s_3,
+            rel_id: rf.oid,
             _pad2: 0,
         };
         LocalExecuteInvalidationMessage((&raw mut msg).cast());
-        msg.rel_id = rf.u32s_5;
+        msg.rel_id = rf.heap_oid;
         LocalExecuteInvalidationMessage((&raw mut msg).cast());
         pg_global::call(|err| {
-            let nm = sift_pg_base::cstr::cstr_lossy(rf.p1.cast());
+            let nm = sift_pg_base::cstr::cstr_lossy(rf.name.cast());
             let ident = index_ident_str(index);
             let (m, h) = (
                 format!(

@@ -40,6 +40,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
+use sift_pg_base::pg::ast::list_iter_ptr;
 fn vqual_atom_ok(
     atom: *const sift_abi::PgNode,
     attno: &mut i32,
@@ -229,15 +230,11 @@ pub unsafe fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> Result<b
                     let an = node_inspect(arm)?;
                     if an.tag == TAG_BOOLEXPR && an.i32s[0] == AND_EXPR {
                         ok = !an.ptrs[0].is_null();
-                        for ci in 0..list_len(an.ptrs[0].cast())? {
+                        for ci_item in list_iter_ptr::<sift_abi::PgNode>(an.ptrs[0].cast()) {
                             if !ok {
                                 break;
                             }
-                            ok = vqual_atom_ok(
-                                list_nth(an.ptrs[0].cast(), ci)?.cast(),
-                                &mut attno,
-                                &mut vartype,
-                            )?;
+                            ok = vqual_atom_ok(ci_item.cast(), &mut attno, &mut vartype)?;
                         }
                     } else {
                         ok = vqual_atom_ok(arm.cast(), &mut attno, &mut vartype)?;

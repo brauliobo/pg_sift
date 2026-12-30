@@ -3,14 +3,15 @@ use crate::plan::host::scope::summary;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, exec, nodes};
 use core::ffi::c_void;
+use sift_pg_base::pg::ast::list_iter_oid;
 use sift_pg_base::zero::FromZeros;
 /* ---- Cover engine (`agg_plan_scope_cover.c`) ---- */
 pub fn table_col_is_unique(relid: u32, attno: i16) -> Result<bool, SiftError> {
     let rel = cat::table_open(u64::from(relid))?;
     let ixlist = cat::tail::relation_indexes(rel)? as usize as u64;
     let mut found = false;
-    for i in 0..list_len(ixlist)? {
-        let ixoid = list_nth_oid(ixlist, i)?;
+    for i_item in unsafe { list_iter_oid(ixlist as usize as *const _) } {
+        let ixoid = i_item;
         let r = cat::tail::lookup_index(u64::from(ixoid))?;
         if r.0 != 0 && r.1 as i16 == attno {
             found = true;
@@ -533,7 +534,7 @@ pub fn attach_cover_semi(p: *mut CScopePlan) -> Result<bool, SiftError> {
                 let tl = scope_pg::query_shape(sub)?[3] as usize as *mut sift_abi::PgNode;
                 cat::tle_by_resno(tl, pl.folded_member_att as u64)?
             } else {
-                core::ptr::null_mut::<sift_abi::PgNode>().cast()
+                core::ptr::null_mut()
             };
             if te.is_null() {
                 return Ok(false);

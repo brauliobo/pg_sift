@@ -23,6 +23,7 @@ use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZ
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_planner::{
     semi_rel_too_small, series_cost_exact as series_cost, star_fit_int_keys, star_fit_int_ranges,
     truth_apply_op, truth_passes_mask,
@@ -163,7 +164,7 @@ fn series_bound_ok(
     ) // !contain_subplans
 }
 fn series_step_of(fn_expr: *const sift_abi::PgNode) -> Option<i64> {
-    let fi = query::tail::op_func_info(fn_expr.cast_mut());
+    let fi = query::tail::op_func_info(fn_expr);
     if list_len(fi.args) != 3 {
         return Some(1);
     }
@@ -184,8 +185,8 @@ pub(super) fn series_rte_rs(
     rel: *const sift_abi::HostRelOptInfo,
     fn_out: *mut *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let fri = query::rel_info(fact.cast_mut().cast());
-    let ri = query::rel_info(rel.cast_mut().cast());
+    let fri = query::rel_info(fact.cast());
+    let ri = query::rel_info(rel.cast());
     let rta = query::planner_rt(root, ri.relid);
     let rti = query::rte_info(rta);
     if ri.kind != RELOPT_BASEREL
@@ -323,8 +324,7 @@ pub(super) fn join_dim_always_read_rs(
     if paths.is_null() {
         return Ok(false);
     }
-    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((paths).cast()) }
-    {
+    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((paths).cast()) } {
         if !join_path_always_read_first_rs(root, item, dim_rels, need_block)? {
             return Ok(false);
         }
@@ -383,9 +383,7 @@ pub(super) fn star_lazy_match_const_col_rs(
     skey_out: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let (attno, opfamily, indcoll) = backend::jstar_fuse::join_inputs::index_column(ix, col)?;
-    for q in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((static_quals).cast()) }
-    {
+    for q in unsafe { list_iter_ptr::<sift_abi::PgNode>((static_quals).cast()) } {
         if node_tag(q) != TAG_OPEXPR {
             continue;
         }

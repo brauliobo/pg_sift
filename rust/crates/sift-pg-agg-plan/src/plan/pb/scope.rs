@@ -19,6 +19,7 @@ use crate::plan::host::pg;
 use crate::plan::pb::leaf::{pb_slice_mut, pb_slice_ro};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_scope_plan::{
     BinBandFinalizeArgs, bin_band_arm_eff, bin_band_finalize, bin_band_remainder,
 };
@@ -69,7 +70,7 @@ pub fn scope_compile_bin_band_rs(
         *vals = pg_lappend(*vals, pg_copy_object(c.cast())?)?;
         Ok(true)
     };
-    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((args).cast()) } {
+    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((args).cast()) } {
         let Some((res, m, pm)) = backend::win_scope::band_filter(p, item.cast(), map_mode)? else {
             return Ok(false);
         };
@@ -253,7 +254,7 @@ pub(super) fn scope_out_float_sum_has_nan_rs(
     if root.is_null() || out.is_null() {
         return Ok(false);
     }
-    let ri = query::rel_info(out.cast_mut().cast());
+    let ri = query::rel_info(out.cast());
     if ri.target.is_null() {
         return Ok(false);
     }
@@ -266,9 +267,7 @@ pub(super) fn marker_joins_rs(p: *mut sift_abi::PgNode) -> Result<(), SiftError>
     let scope_en = (gf.flags & (1 << 3)) != 0;
     let api = query::node_fields::aggplan_info(p);
     let rli = query::rel_lists(api.rel.cast());
-    for ri in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((rli.joins).cast()) }
-    {
+    for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>((rli.joins).cast()) } {
         let rii = query::restrict_info(ri.cast());
         if backend::win_scope::scope_summary::marker_flags(rii.clause)?.0 {
             let why = sift_rs_f6_marker_join_reason(scope_en, (rii.flags & 2) != 0);

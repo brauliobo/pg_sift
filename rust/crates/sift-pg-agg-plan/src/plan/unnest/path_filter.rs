@@ -42,6 +42,7 @@ use sift_agg_exec::unnest::path::{PathAtomSpec, PathExprNode, PathPredTerm};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::ast::list_iter_ptr;
 fn lit_datum(typid: u32, lit: Option<&CLit>, iv: i64, fv: f64) -> Result<u64, SiftError> {
     match typid {
         TEXTOID => {
@@ -698,12 +699,8 @@ pub unsafe fn unnest_path_quals_inner(
     if !c.ok || clauses.is_null() || list_member(clauses.cast_const().cast(), ptr::null())? {
         return Ok(false);
     }
-    for i in 0..list_len(clauses.cast_const().cast())? {
-        *parts = lappend(
-            (*parts).cast(),
-            part_quals(list_nth(clauses.cast_const().cast(), i)?.cast())?.cast(),
-        )?
-        .cast();
+    for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(clauses.cast()) } {
+        *parts = lappend((*parts).cast(), part_quals(i_item.cast())?.cast())?.cast();
     }
     Ok(true)
 }

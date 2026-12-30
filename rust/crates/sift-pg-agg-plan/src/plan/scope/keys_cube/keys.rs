@@ -395,7 +395,7 @@ pub fn case_count(
     let arg = if list_len(ar.0)? == 1 {
         nodes::target_entry_fields(list_nth(ar.0, 0)?)?.0 as usize as *mut sift_abi::PgNode
     } else {
-        core::ptr::null_mut::<sift_abi::PgNode>().cast()
+        core::ptr::null_mut()
     };
     if ar.1 != 0 || (kind != 1 && (kind != 2 || ar.2 as u32 != OID_INT8)) {
         return Ok(ptr::null());

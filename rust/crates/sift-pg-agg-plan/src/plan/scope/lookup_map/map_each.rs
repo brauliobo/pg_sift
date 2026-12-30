@@ -3,9 +3,9 @@ use crate::guard;
 pub use crate::plan::scope::keys_cube::mm_test;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, exec, nodes};
-use crate::plan::scope::pg_leaf;
 use core::ffi::c_void;
 use core::mem;
+use sift_pg_base::pg::ast::list_iter_oid;
 /* ---- Map-each engine (`agg_plan_scope_map_each.c`) ---- */
 pub fn fn_rel_path(
     root: *mut sift_abi::HostPlannerInfo,
@@ -315,9 +315,8 @@ pub fn map_key_walk(
         }
         40 => {
             let colls = nodes::rowcompareexpr_inputcollids(n as usize as *mut sift_abi::PgNode)?;
-            for i in 0..list_len(colls)? {
-                if nodes::collation_deterministic(u64::from(pg_leaf::list_nth_oid(colls, i)?))? == 0
-                {
+            for i_item in unsafe { list_iter_oid(colls as usize as *const _) } {
+                if nodes::collation_deterministic(u64::from(i_item))? == 0 {
                     return Ok(true);
                 }
             }

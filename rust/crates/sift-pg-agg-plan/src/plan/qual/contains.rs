@@ -36,7 +36,7 @@ fn jsonb_const_node(e: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     Ok(if (ci >> 32) == 0 && (ci as u32) == JSONBOID {
         p.cast()
     } else {
-        ptr::null_mut::<PgNode>().cast()
+        ptr::null_mut()
     })
 }
 use crate::abi::consts::TEXT_EQUAL_OPERATOR;
@@ -173,12 +173,12 @@ impl Lower {
             let name = make_varlena_const(TEXTOID, cstring_text_datum(k)?, DEFAULT_COLLATION_OID)?;
             let args = ast::list2(member, name)?;
             member =
-                ast::make_function(u64::from(F_JSONB_OBJECT_FIELD), u64::from(JSONBOID), args)?[0];
+                ast::make_function(u64::from(F_JSONB_OBJECT_FIELD), u64::from(JSONBOID), args)?;
         }
         let jb_datum = crate::plan::s1::qual::jsonb::json_datum(jbv_ptr)?;
         let rhs = make_varlena_const(JSONBOID, jb_datum, 0)?;
         let args = ast::list2(member, rhs)?;
-        ast::make_function(u64::from(F_JSONB_EQ), u64::from(BOOLOID), args).map(|out| out[0])
+        ast::make_function(u64::from(F_JSONB_EQ), u64::from(BOOLOID), args)
     }
     fn lower_scalar(
         &mut self,
@@ -415,7 +415,7 @@ impl Lower {
             native_ast::copy(lhs.cast_const())?
         };
         self.tests
-            .push(ast::make_boolean_test(arg, IS_NOT_NULL_TEST)?[0]);
+            .push(ast::make_boolean_test(arg, IS_NOT_NULL_TEST)?);
         Ok(true)
     }
     fn lower_path_exists(&mut self, e: *mut PgNode) -> Result<bool, SiftError> {
@@ -441,7 +441,7 @@ impl Lower {
                 }
                 pg_fields::nth(args.cast_const(), 2)
             } else {
-                ptr::null_mut::<PgNode>().cast()
+                ptr::null_mut()
             };
             let pc =
                 pg_fields::strip((pg_fields::nth(args.cast_const(), 1)).cast()).cast::<PgNode>();
@@ -543,11 +543,8 @@ impl Lower {
                     let nt = ast::make_boolean_test(
                         native_ast::copy(held.cast_const())?,
                         IS_NOT_NULL_TEST,
-                    )?[0] as usize as *mut PgNode;
-                    (
-                        nt.cast::<PgNode>(),
-                        self.compare_expr(held.cast(), INT8OID, ne, iv as u64)?,
-                    )
+                    )? as usize as *mut PgNode;
+                    (nt, self.compare_expr(held.cast(), INT8OID, ne, iv as u64)?)
                 };
                 let w_expr = if cond.is_null() {
                     is_t
@@ -660,7 +657,7 @@ pub fn null_test_folded(rel: u64, n: *mut PgNode) -> Result<u64, SiftError> {
                 IS_NULL_TEST
             };
             let inner = native_ast::copy((native_ast::null_arg(arg.cast_const())) as *const _)?;
-            ast::make_boolean_test(inner, negated).map(|out| out[0])
+            ast::make_boolean_test(inner, negated)
         }
         _ => Ok(0),
     }
@@ -723,7 +720,11 @@ pub fn map_contains(vs: &VarsState, e: *mut PgNode) -> Result<u64, SiftError> {
         let jbd = crate::plan::s1::qual::jsonb::json_datum(val_buf.as_ptr().cast_mut().cast())?;
         let vc = make_varlena_const(JSONBOID, jbd, 0)?;
         let fargs = ast::list2(v, vc)?;
-        tests.push(ast::make_function(u64::from(F_JSONB_EQ), u64::from(BOOLOID), fargs)?[0]);
+        tests.push(ast::make_function(
+            u64::from(F_JSONB_EQ),
+            u64::from(BOOLOID),
+            fargs,
+        )?);
     }
     pg_node_list(&tests, true)
 }

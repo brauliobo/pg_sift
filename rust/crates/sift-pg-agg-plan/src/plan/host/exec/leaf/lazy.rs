@@ -52,7 +52,7 @@ pub(crate) fn initialize(
             })
         }?
     } else {
-        core::ptr::null_mut::<sift_abi::PgNode>().cast()
+        core::ptr::null_mut()
     };
     fd_set_ptr(lz, FD_SIFTSTARLAZY_SLOT, sl);
     fd_set_ptr(lz, FD_SIFTSTARLAZY_BEST_SLOT, bsl);

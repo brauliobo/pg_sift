@@ -136,7 +136,7 @@ pub fn hybrid_bind(sh: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
             let io_out = exec::plan_bind(ist, bq.as_ptr().cast_mut().cast(), nq, SIFT_BIND_SCORE)?;
             io_out
         } else {
-            core::ptr::null_mut::<sift_abi::PgNode>().cast()
+            core::ptr::null_mut()
         };
         let (
             nhint,

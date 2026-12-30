@@ -433,7 +433,7 @@ pub fn star_lazy_try(
                 let sort_ps = if ch.sort_idx >= 0 {
                     pss[ch.sort_idx as usize]
                 } else {
-                    ptr::null_mut::<sift_abi::PgNode>().cast()
+                    ptr::null_mut()
                 };
                 let inner = pss[ch.scan_idx];
                 let outer_j =
@@ -603,12 +603,12 @@ pub fn star_lazy_try(
                 let ups = if ch.uniq_idx >= 0 {
                     pss[ch.uniq_idx as usize]
                 } else {
-                    ptr::null_mut::<sift_abi::PgNode>().cast()
+                    ptr::null_mut()
                 };
                 let sps = if ch.sort_idx >= 0 {
                     pss[ch.sort_idx as usize]
                 } else {
-                    ptr::null_mut::<sift_abi::PgNode>().cast()
+                    ptr::null_mut()
                 };
                 let cur = pss[ch.scan_idx];
                 let sc2 = star_lazy::star_lazy_planstate_plan_fields(cur)?;

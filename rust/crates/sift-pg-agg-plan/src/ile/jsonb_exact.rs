@@ -34,6 +34,7 @@ use sift_agg_vexpr::jsonb_exact::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXElem};
 use sift_pg_agg_exec::shared::fields;
+use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const JSONB_EXACT_TAG_BOOLEANTEST: i32 = 8;
 const TAG_SET_COMBINE_STMT: i32 = 41;
@@ -69,7 +70,7 @@ fn indpred_checked_before(
     }
     let preds = native::relation_ptr(3, ir, 0)?;
     let qlist = u64_ptr::<sift_abi::PgNode>(native_ast::implicit(quals.cast())?);
-    for c in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((qlist).cast()) } {
+    for c in unsafe { list_iter_ptr::<sift_abi::PgNode>((qlist).cast()) } {
         if query_expr_may_raise_impl(q.cast_mut(), c)? && !has_non_zero_cost(c)? {
             return Ok(false);
         }
@@ -77,13 +78,11 @@ fn indpred_checked_before(
     if quals.is_null() {
         return Ok(false);
     }
-    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((preds).cast()) }
-    {
+    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((preds).cast()) } {
         let pred = copy_object(item)?;
         leaf::change_vars(pred, 1, u64::from(fact_varno))?;
         let mut matched = false;
-        for c in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((qlist).cast()) }
-        {
+        for c in unsafe { list_iter_ptr::<sift_abi::PgNode>((qlist).cast()) } {
             if matches!(
                 node_tag(c),
                 TAG_NULLTEST | JSONB_EXACT_TAG_BOOLEANTEST | TAG_VAR
@@ -261,8 +260,8 @@ pub fn rel_exact_bounded_impl(
     let mut ok = false;
     if rm[1] != RELKIND_PARTITIONED_TABLE && rm[2] == 0 {
         let ixs = native::relation_ptr(2, heap, 0)?;
-        for i in 0..list_len(ixs) {
-            let ix = client::list_oid(ixs.cast(), i as i64) as u32;
+        for i_item in unsafe { list_iter_oid(ixs as usize as *const _) } {
+            let ix = u64::from(i_item) as u32;
             if leaf::access_method(u64::from(ix))? as u32 != col_am
                 || native::relation_bool(10, u64::from(ix), 0)?
             {
@@ -321,13 +320,9 @@ fn body_raising_walk(n: u64, w: &mut BodyWalk) -> Result<(), SiftError> {
             }
             if cstk != 0 {
                 let saved = mem::take(&mut w.stack);
-                for item in unsafe {
-                    sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(u64_ptr::<
-                        sift_pg_sys::List,
-                    >(
-                        cstk
-                    ))
-                } {
+                for item in
+                    unsafe { list_iter_ptr::<sift_abi::PgNode>(u64_ptr::<sift_pg_sys::List>(cstk)) }
+                {
                     w.stack.push(u64_p(item));
                 }
                 crate::plan::host::pg::free_list(cstk as *mut sift_abi::PgNode)?;
@@ -368,9 +363,7 @@ pub unsafe fn sift_agg_cte_body_exact_bounded(
             saw_raising: false,
             ok: true,
         };
-        for item in unsafe {
-            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((parents_top_first).cast())
-        } {
+        for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((parents_top_first).cast()) } {
             w.stack.insert(0, u64_p(item));
         }
         body_raising_walk(cteq, &mut w)?;
@@ -441,9 +434,7 @@ pub unsafe fn sift_agg_unnest_tests_exact_safe(
     if !x.unnest || x.ntests == 0 {
         return Ok(false);
     }
-    for tq in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((x.test_quals).cast()) }
-    {
+    for tq in unsafe { list_iter_ptr::<sift_abi::PgNode>((x.test_quals).cast()) } {
         for j in 0..3 {
             if planned_expr_may_raise_impl(u64_ptr(pw[0]), list_nth(tq, j))? {
                 return Ok(false);

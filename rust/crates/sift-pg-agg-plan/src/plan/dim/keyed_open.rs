@@ -13,7 +13,7 @@ use crate::plan::dim::keyed_driver::run::{
 use crate::plan::node::ca::{self, Request};
 use crate::plan::node::snapshot;
 use crate::plan::node::{
-    INT8OID, SIFT_FIB64, pg_bms_add, pg_bms_free, pg_bms_subset, pg_gucs, pg_list_len, pg_list_nth,
+    INT8OID, SIFT_FIB64, pg_bms_add, pg_bms_free, pg_bms_subset, pg_gucs,
     pg_mcxt_create, rs_out, rs_void,
 };
 use core::ffi::{CStr, c_char, c_void};
@@ -22,6 +22,7 @@ use sift_abi::HostRel;
 use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
 use sift_agg_vexpr::dim_cache_keyed::{RelLoc, ScopeAttrDesc, build_scope_key, is_custom_type_oid};
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 fn custom_type_walk(node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if node.is_null() {
@@ -171,9 +172,8 @@ fn keyed_shape(
         return Ok(None);
     }
     let mut params_bms = ptr::null_mut();
-    let np = pg_list_len(nlp.secondary.cast())?;
-    for i in 0..np {
-        let p = pg_list_nth(nlp.secondary.cast(), i)?;
+    for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(nlp.secondary.cast()) } {
+        let p = i_item;
         let (paramno, var) = crate::plan::node::nlp_param(p)?;
         let vpacked = pg_fields::var_info(var as *const _);
         let varno = (vpacked & 0xffff) as i32;

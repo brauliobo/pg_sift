@@ -276,11 +276,10 @@ impl FBuild {
                 return Ok(false);
             }
             let arr_out = ast::array_info(ad)?;
-            let el_ptr = arr_out[0] as usize as *const u64;
-            let nl_ptr = arr_out[1] as usize as *const bool;
-            let n = arr_out[2] as u32 as usize;
-            let elemtype = (arr_out[2] >> 32) as u32;
-            let arr_ptr = arr_out[3];
+            let el_ptr = arr_out.values.cast::<u64>();
+            let nl_ptr = arr_out.nulls.cast::<bool>();
+            let n = arr_out.count;
+            let elemtype = arr_out.elem_type;
             let vals_bytes = (n.max(1) * size_of::<CSiftPredValue>()) as u64;
             let vals_ptr = crate::plan::host::pg::context_alloc(self.cx.cast(), vals_bytes)?
                 .cast::<CSiftPredValue>();
@@ -290,12 +289,7 @@ impl FBuild {
             let mut k = 0usize;
             let free_arr = |df_flag: bool| -> Result<(), SiftError> {
                 if df_flag {
-                    let _ = ast::free(
-                        arr_out[0] as usize as *mut sift_abi::PgNode,
-                        arr_out[1] as usize as *mut sift_abi::PgNode,
-                        arr_ptr,
-                        ad,
-                    )?;
+                    let _ = ast::free(arr_out.values, arr_out.nulls, arr_out.array, ad)?;
                 }
                 Ok(())
             };
@@ -615,7 +609,7 @@ pub fn bind_clause(source: ParamSource, r: &mut S1Io) -> Result<(), SiftError> {
             canon: if matches!(source, ParamSource::None | ParamSource::Planner) {
                 r.data as usize as *mut sift_abi::PgNode
             } else {
-                ptr::null_mut::<sift_abi::PgNode>().cast()
+                ptr::null_mut()
             },
         }
     };

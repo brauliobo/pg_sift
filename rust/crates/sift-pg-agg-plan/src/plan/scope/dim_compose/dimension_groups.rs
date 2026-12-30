@@ -300,7 +300,7 @@ pub fn union_all_branch_ok(q: *mut PgNode, n: u64) -> Result<bool, SiftError> {
         let sub = if (r0.0 & 0xF) == 2 {
             r0.1 as usize as *mut PgNode
         } else {
-            core::ptr::null_mut::<PgNode>().cast()
+            core::ptr::null_mut()
         };
         if sub.is_null() || (r0.0 & (256 | 32)) != 0 {
             return Ok(false);
@@ -382,7 +382,7 @@ pub fn dim_rel_source_ok(
                 let child = if (app.1 as u32) < arr_sz {
                     rel_at(root.cast(), app.1 as i32)?
                 } else {
-                    core::ptr::null_mut::<PgNode>().cast()
+                    core::ptr::null_mut()
                 };
                 if child.is_null() {
                     continue;

@@ -297,14 +297,14 @@ pub(crate) fn materialize_scope(
         fill_scope_rel(r, &vw.joined)?;
         r
     } else {
-        core::ptr::null_mut::<sift_abi::PgNode>().cast()
+        core::ptr::null_mut()
     };
     let via = if vw.has_via {
         let r = pg::alloc_zero(struct_size(SZ_SIFTSCOPEREL))?;
         fill_scope_rel(r, &vw.via)?;
         r
     } else {
-        core::ptr::null_mut::<sift_abi::PgNode>().cast()
+        core::ptr::null_mut()
     };
     fd_set_ptr(sp, FD_SIFTSCOPESPEC_KEY_NAME, kn);
     fd_set_ptr(sp, FD_SIFTSCOPESPEC_FK, fk);

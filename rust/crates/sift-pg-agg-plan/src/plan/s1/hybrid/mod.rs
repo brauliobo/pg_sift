@@ -156,7 +156,7 @@ pub fn plannerinfo_processed_tlist_fields(
                 FD_PATHTARGET_EXPRS,
             ) as usize as *mut sift_abi::PgNode
         } else {
-            ptr::null_mut::<sift_abi::PgNode>().cast()
+            ptr::null_mut()
         })
     };
     out[0] = value?.cast();
@@ -422,7 +422,7 @@ pub fn const_value(a0: *mut sift_abi::PgNode, f: &mut [f64; 4]) -> Result<(u64, 
     let lim = if node_tags(a0, false).2 == 30 {
         fd_ptr(a0, FD_LIMIT_LIMITCOUNT)
     } else {
-        ptr::null_mut::<sift_abi::PgNode>().cast()
+        ptr::null_mut()
     };
     let is_c = !lim.is_null() && node_tags(lim, false).1 == 7;
     Ok((
@@ -452,7 +452,7 @@ pub fn planner_rte(
         Ok(if !a1.is_null() {
             fd_ptr(a1, FD_RELOPTINFO_PATHLIST)
         } else {
-            ptr::null_mut::<sift_abi::PgNode>().cast()
+            ptr::null_mut()
         })
     };
     out[0] = value?.cast();

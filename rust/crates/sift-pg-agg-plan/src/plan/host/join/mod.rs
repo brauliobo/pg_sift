@@ -167,11 +167,7 @@ pub fn mutate(
     c: u64,
     inp: &[*mut sift_abi::PgNode],
 ) -> Result<[u64; 4], SiftError> {
-    let g = |i: usize| {
-        inp.get(i)
-            .copied()
-            .unwrap_or(ptr::null_mut::<sift_abi::PgNode>().cast())
-    };
+    let g = |i: usize| inp.get(i).copied().unwrap_or(ptr::null_mut());
     let mut out = [0u64; 4];
     if c == 0 {
         out[0] = (pg::raw_mutate_expr(u2p(a), join_cb(14)?, b)?) as usize as u64;

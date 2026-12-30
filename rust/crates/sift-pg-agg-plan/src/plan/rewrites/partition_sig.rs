@@ -38,7 +38,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut sift_abi::PgNode) -> Result<V
         let sc = if !p.ops.is_null() {
             nodes::store_ops(p.ops.cast())[3] as usize as *mut sift_abi::PgNode
         } else {
-            core::ptr::null_mut::<sift_abi::PgNode>().cast()
+            core::ptr::null_mut()
         };
         let mut s = Vec::with_capacity(512);
         s.extend_from_slice(&p2u(p.ops).to_le_bytes());

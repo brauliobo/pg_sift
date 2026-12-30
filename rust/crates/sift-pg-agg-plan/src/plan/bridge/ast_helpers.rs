@@ -188,7 +188,7 @@ pub fn plain_var_impl(mut n: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
     if !n.is_null() && tag_of(n) == TAG_VAR && (nodes::var(n)[2] as u32) == 0 {
         n
     } else {
-        core::ptr::null_mut::<c_void>().cast()
+        core::ptr::null_mut()
     }
 }
 
@@ -743,7 +743,7 @@ pub unsafe extern "C" fn sift_agg_make_query(
 ) -> *mut sift_abi::PgNode {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
-        run_pg(core::ptr::null_mut::<core::ffi::c_void>().cast(), || {
+        run_pg(core::ptr::null_mut(), || {
             make_query_impl(
                 rtable.cast(),
                 (perminfos) as usize as u64,
@@ -763,7 +763,7 @@ pub unsafe extern "C" fn sift_agg_single_rel_query(
 ) -> *mut sift_abi::PgNode {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
-        run_pg(core::ptr::null_mut::<core::ffi::c_void>().cast(), || {
+        run_pg(core::ptr::null_mut(), || {
             single_rel_query_impl(rte, perminfos, (quals) as usize as u64, tlist.cast())
         })
     }
@@ -774,11 +774,7 @@ pub unsafe extern "C" fn sift_agg_sort_clause(
     tle: *mut sift_abi::PgNode,
 ) -> *mut sift_abi::PgNode {
     // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(core::ptr::null_mut::<core::ffi::c_void>().cast(), || {
-            sort_clause_impl(q, tle)
-        })
-    }
+    unsafe { run_pg(core::ptr::null_mut(), || sort_clause_impl(q, tle)) }
 }
 
 pub unsafe extern "C" fn sift_agg_add_sort_clause(

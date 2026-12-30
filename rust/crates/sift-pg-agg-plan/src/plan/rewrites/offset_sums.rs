@@ -413,7 +413,7 @@ pub fn count_present_vars_impl(
 pub fn affine_of_impl(e: u64) -> Result<(*mut PgNode, i64, u32), SiftError> {
     let mut out = [0u64; 3];
     if run_rw(11, None, &[e], &mut out)?.is_null() {
-        return Ok((ptr::null_mut::<PgNode>().cast(), 0, 0));
+        return Ok((ptr::null_mut(), 0, 0));
     }
     Ok((out[0] as usize as *mut PgNode, out[1] as i64, out[2] as u32))
 }

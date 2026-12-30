@@ -10,12 +10,13 @@ use core::ptr;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::consts::SIFT_FUSE_MAX_SPANS;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_planner::{fuse_finalize_spans, fuse_narrow_bound};
 fn int_of_const(e: *const sift_abi::PgNode) -> Option<i64> {
     if e.is_null() || node_tag(e.cast()) != TAG_CONST {
         return None;
     }
-    let ci = query::const_info(e.cast_mut().cast());
+    let ci = query::const_info(e.cast());
     if ci.is_null != 0 {
         return None;
     }
@@ -28,7 +29,7 @@ fn lead_var(n: *const sift_abi::PgNode, att: i32) -> bool {
     if node_tag(n.cast()) != TAG_VAR {
         return false;
     }
-    let vi = query::var_info(n.cast_mut().cast());
+    let vi = query::var_info(n.cast());
     vi.varno == INDEX_VAR as u64 && vi.attno == att as i64
 }
 fn bounded_keys_rs(
@@ -42,7 +43,7 @@ fn bounded_keys_rs(
     let mut shi = [0i64; SIFT_FUSE_MAX_SPANS];
     let mut sn = 0usize;
     let mut has_array = false;
-    for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((quals).cast()) } {
+    for q in unsafe { list_iter_ptr::<sift_abi::PgNode>((quals).cast()) } {
         let tag = node_tag(q.cast());
         if tag == TAG_OPEXPR {
             let oi = query::tail::op_func_info(q);
@@ -160,8 +161,7 @@ pub fn fuse_describe_rs(
         return Ok(());
     }
     let mut lead: *mut sift_abi::PgNode = ptr::null_mut();
-    for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((indexqual).cast()) }
-    {
+    for q in unsafe { list_iter_ptr::<sift_abi::PgNode>((indexqual).cast()) } {
         let ex = pg::ast_varattnos(q, INDEX_VAR as u64)?;
         if bms_is_member(lead_att - FIRST_LOW_INVALID_HEAP_ATT, ex.cast()) {
             lead = pg_lappend(lead, q)?;

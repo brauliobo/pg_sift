@@ -35,6 +35,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggWindowSpec;
 use sift_pg_agg_abi::exec_window::CSiftWinVal;
 use sift_pg_agg_exec::win::stream_abi;
+use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
 use sift_vec::scope_plan::rewrite_keyrels::{ScopeKeys, ScopeRewrite, run_scope_rewrite};
 use std::collections::HashSet;
 const USECS_PER_DAY_F: f64 = 86_400_000_000.0;
@@ -44,7 +45,7 @@ fn period_const_day(c: *const sift_abi::PgNode) -> Option<f64> {
     if c.is_null() || node_tag(c) != TAG_CONST {
         return None;
     }
-    let ci = query::const_info(c.cast_mut());
+    let ci = query::const_info(c);
     if ci.is_null != 0 {
         return None;
     }
@@ -94,8 +95,7 @@ pub(super) fn range_join_periods_rs(
             let mut hi_var: *const sift_abi::PgNode = ptr::null();
             let mut pair_att = 0i16;
             let (mut lo_strict, mut hi_strict) = (false, false);
-            for elem in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((joininfo).cast())
-            {
+            for elem in list_iter_ptr::<sift_abi::PgNode>((joininfo).cast()) {
                 let rii = query::restrict_info(elem);
                 let cl = rii.clause;
                 if node_tag(cl) != TAG_OPEXPR {
@@ -107,10 +107,8 @@ pub(super) fn range_join_periods_rs(
                 }
                 if let Some((col, other)) = range_join_clause_vars(cl.cast_const().cast(), relid) {
                     if let Some(ranges) = range_join_dim_range_consts(root, other)? {
-                        let cvi = query::var_info(col.cast_mut());
-                        for item in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
-                            (ranges).cast(),
-                        ) {
+                        let cvi = query::var_info(col);
+                        for item in list_iter_ptr::<sift_abi::PgNode>((ranges).cast()) {
                             let dv = crate::plan::host::pg::range_dates(item)?;
                             if dv.valid != 0 && dv.hi >= dv.lo {
                                 window_days += dv.hi - dv.lo + 1.0;
@@ -126,8 +124,8 @@ pub(super) fn range_join_periods_rs(
                 if col.is_null() || other.is_null() {
                     continue;
                 }
-                let cvi = query::var_info(col.cast_mut());
-                let ovi = query::var_info(other.cast_mut());
+                let cvi = query::var_info(col);
+                let ovi = query::var_info(other);
                 if cvi.varno as u32 != relid || ovi.varno as u32 == relid || ovi.attno <= 0 {
                     continue;
                 }
@@ -148,8 +146,8 @@ pub(super) fn range_join_periods_rs(
                 }
             }
             if !lo_var.is_null() && !hi_var.is_null() {
-                let lvi = query::var_info(lo_var.cast_mut());
-                let hvi = query::var_info(hi_var.cast_mut());
+                let lvi = query::var_info(lo_var);
+                let hvi = query::var_info(hi_var);
                 let vn = lvi.varno as u32;
                 if vn == hvi.varno as u32 && vn > 0 && vn < nrels {
                     let rta = query::planner_rt(root, vn as u64);
@@ -202,7 +200,7 @@ fn win_frame_off_const(n: *const sift_abi::PgNode) -> Option<i64> {
     if n.is_null() || node_tag(n) != TAG_CONST {
         return None;
     }
-    let ci = query::const_info(n.cast_mut());
+    let ci = query::const_info(n);
     if ci.is_null != 0 || (ci.typid as u32 != INT8OID && ci.typid as u32 != INT4OID) {
         None
     } else {
@@ -321,9 +319,7 @@ pub(super) fn win_compat_order_rs(
             }
             let ex = backend::run::window_vars(target_exprs.cast_mut().cast())?;
             let wfs = ex;
-            for e in
-                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((wfs).cast()) }
-            {
+            for e in unsafe { list_iter_ptr::<sift_abi::PgNode>((wfs).cast()) } {
                 if node_tag(e) != TAG_WINDOWFUNC {
                     continue;
                 }
@@ -518,7 +514,7 @@ fn scope_rw_table(
         scope_rw_see_table(rti.relid as u32, seen, keys)?;
     } else if rti.kind == RTE_RELATION && rti.relkind == RELKIND_PARTITIONED_TABLE {
         let fa = backend::sift_range::inheritors(rti.relid)?;
-        for leaf in unsafe { sift_pg_base::pg::ast::list_iter_oid((fa).cast()) } {
+        for leaf in unsafe { list_iter_oid((fa).cast()) } {
             if pg::relation_kind(leaf as u64)? == RELKIND_RELATION {
                 scope_rw_see_table(leaf, seen, keys)?;
             }

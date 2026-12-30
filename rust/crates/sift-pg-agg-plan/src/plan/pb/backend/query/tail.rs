@@ -1,6 +1,5 @@
 use super::*;
 use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, fd_set, field_pointer};
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgList;
 #[derive(Clone, Copy, Debug, Default)]
@@ -11,7 +10,7 @@ pub struct OpFuncInfo {
     pub collation: u64,
     pub use_or: u64,
 }
-pub fn op_func_info(p0: *mut sift_abi::PgNode) -> OpFuncInfo {
+pub fn op_func_info(p0: *const sift_abi::PgNode) -> OpFuncInfo {
     let t = node_tags(p0, false).1;
     if t == 9 {
         let args = fd_ptr(p0, FD_OPEXPR_ARGS);
@@ -66,7 +65,8 @@ pub struct AggrefInfo {
     pub flags: u64,
     pub location: i64,
 }
-pub fn aggref_info(p0: *mut sift_abi::PgNode) -> AggrefInfo {
+pub fn aggref_info(p0: *const sift_abi::PgNode) -> AggrefInfo {
+    let p0 = p0.cast_mut();
     let args = read::agg_args(p0).cast();
     let ao = read::agg_order(p0).cast();
     let ad = read::agg_distinct(p0).cast();
@@ -216,7 +216,7 @@ pub fn path_extra(p0: *mut sift_abi::PgNode) -> PathExtra {
     } else if (11..=13).contains(&pt) {
         fd_ptr(p0, FD_JOINPATH_INNERJOINPATH)
     } else {
-        ptr::null_mut::<c_void>().cast()
+        ptr::null_mut()
     };
     PathExtra { outer, inner }
 }

@@ -13,10 +13,10 @@ pub fn fold_end(
             a0,
             a1 as usize as *mut sift_abi::PgNode,
             a3 as usize as *mut sift_abi::PgNode,
-            ptr::null_mut::<sift_abi::PgNode>().cast(),
-            ptr::null_mut::<sift_abi::PgNode>().cast(),
-            ptr::null_mut::<sift_abi::PgNode>().cast(),
-            ptr::null_mut::<sift_abi::PgNode>().cast()
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut()
         ]
         .map(|p| p.cast::<c_void>()),
         u[1] = [7, 1],

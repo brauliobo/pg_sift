@@ -35,6 +35,7 @@ use sift_abi::pg::{
     BOOLOID, DATEOID, FLOAT8OID, INT2OID, INT4OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID,
 };
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_ptr;
 pub const SIFT_QFLAG_HAS_AGGS: u32 = 1 << 0;
 pub const SIFT_QFLAG_HAS_WINDOWS: u32 = 1 << 1;
 pub const SIFT_QFLAG_HAS_SRFS: u32 = 1 << 2;
@@ -246,12 +247,12 @@ pub fn extract_expr_ir(
                 let al = ar[1] as usize as *const PgList;
                 let mut args = [0u32; 4];
                 let mut n = 0usize;
-                for i in 0..list_len(al.cast()) {
+                for i_item in list_iter_ptr::<sift_abi::PgNode>(al.cast()) {
                     if n >= args.len() {
                         break;
                     }
                     let mut te = [ptr::null_mut::<sift_abi::PgNode>(); 5];
-                    let _ = target_entry_fields(list_nth(al.cast(), i), te.as_mut_ptr().cast());
+                    let _ = target_entry_fields(i_item, te.as_mut_ptr().cast());
                     if te[2].is_null() {
                         args[n] =
                             extract_expr_ir(ir, te[0].cast_const().cast(), next_pg_id, depth + 1)?;
@@ -320,12 +321,12 @@ pub fn extract_expr_ir(
                 ))
             }
             _ => {
-                let et = sift_pg_base::req!(planner::ExprType; arg0: node.cast_mut()).run()?;
+                let et = planner::expr_type(node.cast_mut())?;
                 Ok(sift_rs_query_ir_add_node_expr(
                     crate::plan::ir::builder::SiftRsQueryIrAddNodeExprArgs {
                         ir,
                         pg_node: nid,
-                        typid: et.value0 as u32,
+                        typid: et,
                         props: 0,
                         eval_cost: 0.0,
                         node_tag: 7,
@@ -501,9 +502,9 @@ pub fn extract_query_ir_impl(
                     );
                 }
                 let ctes = qi[4].cast_const();
-                for i in 0..list_len(ctes.cast()) {
+                for i_item in list_iter_ptr::<sift_abi::PgNode>(ctes.cast()) {
                     let mut ci = [0u64; 5];
-                    let _ = cte_fields(list_nth(ctes.cast(), i), ci.as_mut_ptr().cast());
+                    let _ = cte_fields(i_item, ci.as_mut_ptr().cast());
                     let cq = ci[4] as usize as *const sift_abi::PgNode;
                     let (mut has_scan, mut dim_like) = (false, false);
                     if !cq.is_null() && node_kind(cq) == 11 {
@@ -540,9 +541,9 @@ pub fn extract_query_ir_impl(
                     });
                 }
                 let tlist = qi[3].cast_const();
-                for i in 0..list_len(tlist.cast()) {
+                for i_item in list_iter_ptr::<sift_abi::PgNode>(tlist.cast()) {
                     let mut te = [0u64; 5];
-                    let _ = target_entry_fields(list_nth(tlist.cast(), i), te.as_mut_ptr().cast());
+                    let _ = target_entry_fields(i_item, te.as_mut_ptr().cast());
                     let eid = extract_expr_ir(
                         ir,
                         te[0] as usize as *const sift_abi::PgNode,
@@ -561,9 +562,9 @@ pub fn extract_query_ir_impl(
                     );
                 }
                 let gcl = qi[5].cast_const();
-                for i in 0..list_len(gcl.cast()) {
+                for i_item in list_iter_ptr::<sift_abi::PgNode>(gcl.cast()) {
                     let mut sg = [0u64; 5];
-                    let _ = sort_group_fields(list_nth(gcl.cast(), i), sg.as_mut_ptr().cast());
+                    let _ = sort_group_fields(i_item, sg.as_mut_ptr().cast());
                     sift_rs_query_ir_add_sort_group(
                         crate::plan::ir::builder::SiftRsQueryIrAddSortGroupArgs {
                             ir,
@@ -601,8 +602,8 @@ pub fn extract_query_ir_impl(
                     );
                 }
                 let plist = sr[8].cast_const();
-                for i in 0..list_len(plist.cast()) {
-                    let path = list_nth(plist.cast(), i);
+                for i_item in list_iter_ptr::<sift_abi::PgNode>(plist.cast()) {
+                    let path = i_item;
                     let mut pti = [0u64; 6];
                     let _ = path_fields(path, pti.as_mut_ptr().cast());
                     let pk = node_kind(path);

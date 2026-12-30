@@ -38,8 +38,7 @@ fn tb_peel_shift(
     let fn_oid = if op.function != 0 {
         op.function
     } else {
-        let a = sift_pg_base::req!(planner::GetOpcode; value0: u64::from(op.opno)).run()?;
-        a.value0 as u32
+        planner::pg_try(|| unsafe { sift_pg_agg_exec::abi::pg_sys::get_opcode(op.opno) })?
     };
     if ti.typ == DATEOID
         && (fn_oid == F_DATE_PLI || fn_oid == F_DATE_MII || fn_oid == F_INTEGER_PL_DATE)
@@ -181,8 +180,7 @@ fn time_bound_of_impl(
     let (lhs, rhs_type, rhs_val) = if let Some((rt, rv)) = tb_eval_const(r, params) {
         (l, rt, rv)
     } else if let Some((rt, rv)) = tb_eval_const(l, params) {
-        let a = sift_pg_base::req!(planner::GetCommutator; value0: u64::from(opno)).run()?;
-        opno = a.value0 as u32;
+        opno = planner::get_commutator(opno)?;
         if opno == 0 {
             return Ok(None);
         }
@@ -198,8 +196,7 @@ fn time_bound_of_impl(
     if opf == 0 {
         return Ok(None);
     }
-    let st_a = sift_pg_base::req!(planner::GetOpOpfamilyStrategy; value0: u64::from(opno), value1: u64::from(opf)).run()?;
-    let mut strat = st_a.value0 as i32;
+    let mut strat = planner::get_op_opfamily_strategy(opno, opf)?;
     if !(BTLESS_STRATEGY_NUMBER..=BTGREATER_STRATEGY_NUMBER).contains(&strat) {
         return Ok(None);
     }
@@ -362,7 +359,7 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
                 first = (vno, vatt, vty);
             }
         }
-        sift_pg_base::req!(planner::ListFree; arg0: vars.cast()).execute()?;
+        unsafe { sift_pg_base::pg::externs::list_free(vars.cast()) };
         Ok(())
     });
     ref_var.cast()
@@ -444,9 +441,7 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
                     xe.col_type[c as usize] = t;
                     let snode = list_nth(r.names.cast(), c);
                     let sptr = string_value(snode) as usize as *mut sift_abi::PgNode;
-                    let a = sift_pg_base::req!(planner::Lappend; arg0: (*names).cast(), arg1: sptr)
-                        .run()?;
-                    *names = (a.value0 as usize as *mut sift_abi::PgNode).cast();
+                    *names = planner::lappend_str((*names).cast(), sptr.cast())?.cast();
                 }
                 xe.ncols = n;
                 ok = true;
@@ -460,10 +455,7 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
                 } else {
                     c"value"
                 };
-                let a =
-                    sift_pg_base::req!(planner::ListMake1; arg0: lbl.as_ptr().cast_mut().cast())
-                        .run()?;
-                *names = (a.value0 as usize as *mut sift_abi::PgNode).cast();
+                *names = planner::lappend_str(ptr::null_mut(), lbl.as_ptr())?.cast();
                 ok = true;
                 return Ok(());
             }

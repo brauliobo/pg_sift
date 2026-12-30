@@ -482,9 +482,7 @@ pub fn equivalence(a: u64, c: i32) -> Result<[u64; 4], SiftError> {
     };
     Ok(out)
 }
-pub fn u2p(v: u64) -> *mut sift_abi::PgNode {
-    v as usize as *mut sift_abi::PgNode
-}
+pub use crate::plan::host::join::u2p;
 pub fn list_len(l: u64) -> Result<i32, SiftError> {
     Ok(list_length(l as *const _) as i32)
 }

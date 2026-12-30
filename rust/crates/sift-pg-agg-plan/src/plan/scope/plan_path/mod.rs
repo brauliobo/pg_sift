@@ -297,7 +297,7 @@ pub fn plan_fact_rinfo_clause(
     let br = scope_pg::relation_base(pl.fact.cast())?.1;
     let ri = nodes::restrict_info_fields(list_nth(br, idx)?)?;
     if ri.1 != 0 {
-        return Ok((ptr::null_mut::<sift_abi::PgNode>().cast(), false));
+        return Ok((ptr::null_mut(), false));
     }
     let cl = ri.0;
     let in_ix = !pl.index.is_null()
@@ -308,7 +308,7 @@ pub fn plan_fact_rinfo_clause(
             nodes::indexoptinfo_indexoid_fields(pl.summary_index.cast_mut().cast())?.3,
         )? != 0;
     if in_ix || in_sum {
-        return Ok((ptr::null_mut::<sift_abi::PgNode>().cast(), true));
+        return Ok((ptr::null_mut(), true));
     }
     Ok((cl as usize as *mut sift_abi::PgNode, false))
 }

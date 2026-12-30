@@ -18,6 +18,7 @@ use sift_cost::{
     block_share_exact, clause_share_exact, parts_open_cost_exact, tid_share_exact, var_clustered,
 };
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_ptr;
 const F_SCALARLTSEL: u64 = 103;
 const F_SCALARLESEL: u64 = 336;
 const F_SCALARGTSEL: u64 = 104;
@@ -29,7 +30,7 @@ pub fn index_view(
     if ix.is_null() {
         return Ok(ptr::null());
     }
-    let ii = query::index_info(ix.cast_mut().cast());
+    let ii = query::index_info(ix.cast());
     if (ii.flags & 1) != 0 {
         return Ok(ptr::null());
     }
@@ -67,9 +68,7 @@ fn zone_answers(clause: *const sift_abi::PgNode) -> Result<bool, SiftError> {
             if mi.kind != OR_EXPR && mi.kind != AND_EXPR {
                 return Ok(false);
             }
-            for item in unsafe {
-                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((mi.args).cast())
-            } {
+            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((mi.args).cast()) } {
                 if !zone_answers(item.cast())? {
                     return Ok(false);
                 }
@@ -78,7 +77,7 @@ fn zone_answers(clause: *const sift_abi::PgNode) -> Result<bool, SiftError> {
         }
         TAG_NULLTEST => Ok(true),
         TAG_OPEXPR | TAG_SAOP => {
-            let oi = query::tail::op_func_info(clause.cast_mut().cast());
+            let oi = query::tail::op_func_info(clause.cast());
             ordering_op_rs(oi.op_or_result_type as u32)
         }
         _ => Ok(false),
@@ -124,7 +123,7 @@ fn clause_share(
     let gc = query::guc_costs();
     let gran_rows = gc.granule_rows as f64;
     if rii.selectivity < 0.0 && c <= 0.7 && !rel.is_null() {
-        let reli = query::rel_info(rel.cast_mut().cast());
+        let reli = query::rel_info(rel.cast());
         if reli.tuples > 0.0 && reli.rows > 1.0 {
             let min_sel = (reli.rows / reli.tuples).min(1.0);
             if clause_share_exact(min_sel, 0.0, gran_rows) >= 0.999999 {
@@ -267,9 +266,7 @@ fn clauses_prune(
     strict_lead: bool,
 ) -> Result<f64, SiftError> {
     let mut share = 1.0f64;
-    for item in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) }
-    {
+    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) } {
         share *= clause_share(root, rel, item, lead_att, strict_lead)?;
     }
     Ok(share)
@@ -395,7 +392,7 @@ fn clause_indexed(
     tid_ok: bool,
     ri: *const sift_abi::handles::RestrictInfo,
 ) -> Result<bool, SiftError> {
-    let rii = query::restrict_info(ri.cast_mut().cast());
+    let rii = query::restrict_info(ri.cast());
     let ex = pg::ast_varattnos(rii.clause.cast(), relid as u64)?;
     let attrs = ex;
     for a in unsafe { bms_iter(attrs.cast()) } {
@@ -411,7 +408,7 @@ fn clause_indexed(
     Ok(true)
 }
 fn param_zone_clause(ri: *const sift_abi::handles::RestrictInfo) -> Result<bool, SiftError> {
-    let rii = query::restrict_info(ri.cast_mut().cast());
+    let rii = query::restrict_info(ri.cast());
     let cl = rii.clause;
     let ex = backend::run::expression_vars(cl.cast())?;
     let t = if list_len(ex.cast()) == 1 {
@@ -438,8 +435,7 @@ pub fn f_prune(
     let ri_info = query::rel_info(rel.cast());
     let relid = ri_info.relid as u32;
     let mut ixc: *mut sift_abi::PgNode = ptr::null_mut();
-    for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) }
-    {
+    for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) } {
         if clause_indexed(relid, ix, !view.is_null(), ri.cast())? {
             ixc = pg_lappend(ixc, ri)?;
         }
@@ -457,7 +453,7 @@ pub fn f_prune(
     let (shape_sh, rest2) = card_shape_prune_rs(root, rel, ix, view, rest.cast())?;
     let mut share =
         shape_sh * (if zones < 0.0 { 1.0 } else { zones }) * (if tids < 0.0 { 1.0 } else { tids });
-    for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((rest2).cast()) } {
+    for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>((rest2).cast()) } {
         let eff_lead = if lead > 0 || (!view.is_null() && param_zone_clause(ri.cast())?) {
             lead
         } else {
@@ -493,7 +489,7 @@ pub(super) fn parts_open_cost_rs(
     parts: f64,
 ) -> Result<f64, SiftError> {
     let v = index_view(ix)?;
-    let ri = query::rel_info(rel.cast_mut().cast());
+    let ri = query::rel_info(rel.cast());
     let rows = if let Some(sv) = unsafe { v.as_ref() } {
         (sv.total_live_rows.max(1)) as f64
     } else {

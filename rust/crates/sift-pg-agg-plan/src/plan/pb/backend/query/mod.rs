@@ -369,18 +369,18 @@ pub struct RelInfo {
     pub tuple_cost: f64,
 }
 #[inline]
-pub fn rel_info(p0: *mut sift_abi::PgNode) -> RelInfo {
-    let a = p0;
+pub fn rel_info(p0: *const sift_abi::PgNode) -> RelInfo {
+    let a = p0.cast_mut();
     let rt = read::relopt_reltarget(a);
     RelInfo {
         relids: read::relopt_relids(a).cast(),
         target: rt.cast(),
         lateral_relids: read::relopt_lateral_relids(a).cast(),
-        paths: read::relopt_pathlist(a).cast::<sift_abi::PgNode>().cast(),
+        paths: read::relopt_pathlist(a).cast(),
         indexes: read::relopt_indexlist(a).cast(),
         cheapest: read::relopt_cheapest_total_path(a).cast(),
         partitions: read::relopt_scheme(a).cast(),
-        target_exprs: read::target_exprs(rt).cast::<sift_abi::PgNode>().cast(),
+        target_exprs: read::target_exprs(rt).cast(),
         kind: read::relopt_reloptkind(a),
         relid: read::relopt_relid(a),
         parallel: read::relopt_parallel(a),
@@ -402,7 +402,7 @@ pub struct RelLists {
     pub cheapest_startup: *mut sift_abi::PgNode,
 }
 #[inline]
-pub fn rel_lists(p0: *mut sift_abi::PgNode) -> RelLists {
+pub fn rel_lists(p0: *const sift_abi::PgNode) -> RelLists {
     let bri = fd_ptr(p0, FD_RELOPTINFO_BASERESTRICTINFO);
     let ji = fd_ptr(p0, FD_RELOPTINFO_JOININFO);
     let sl = fd_ptr(p0, FD_RELOPTINFO_STATLIST);
@@ -473,7 +473,7 @@ pub struct IndexInfo {
     pub keys: i64,
 }
 #[inline]
-pub fn index_info(p0: *mut sift_abi::PgNode) -> IndexInfo {
+pub fn index_info(p0: *const sift_abi::PgNode) -> IndexInfo {
     let ip = fd_ptr(p0, FD_INDEXOPTINFO_INDPRED);
     let ir = fd_ptr(p0, FD_INDEXOPTINFO_INDRESTRICTINFO);
     let oid = fd_get(p0, FD_INDEXOPTINFO_INDEXOID);
@@ -511,7 +511,7 @@ pub struct RestrictInfo {
     pub selectivity: f64,
 }
 #[inline]
-pub fn restrict_info(p0: *mut sift_abi::PgNode) -> RestrictInfo {
+pub fn restrict_info(p0: *const sift_abi::PgNode) -> RestrictInfo {
     let cl = fd_ptr(p0, FD_RESTRICTINFO_CLAUSE);
     let oc = fd_ptr(p0, FD_RESTRICTINFO_ORCLAUSE);
     let cr = fd_ptr(p0, FD_RESTRICTINFO_CLAUSE_RELIDS);
@@ -549,7 +549,7 @@ pub struct ConstInfo {
     pub len: i64,
     pub float: f64,
 }
-pub fn const_info(p0: *mut sift_abi::PgNode) -> ConstInfo {
+pub fn const_info(p0: *const sift_abi::PgNode) -> ConstInfo {
     let ct = fd_get(p0, FD_CONST_CONSTTYPE);
     let nl = fd_get(p0, FD_CONST_CONSTISNULL);
     let bv = fd_get(p0, FD_CONST_CONSTBYVAL);
@@ -578,7 +578,7 @@ pub fn const_info(p0: *mut sift_abi::PgNode) -> ConstInfo {
     let u3 = if nl != 0 {
         0
     } else if ct == 27 {
-        inspect::tid(p0)
+        inspect::tid(p0.cast_mut())
     } else if ct == 26 {
         cv & 0xFFFF_FFFF
     } else {
@@ -603,7 +603,8 @@ pub fn text_arms() -> u64 {
 pub fn window_offset() -> u64 {
     (snapshot::scan_settings().flags >> 40) & 0xffff
 }
-pub fn query_lists(p0: *mut sift_abi::PgNode) -> QueryLists {
+pub fn query_lists(p0: *const sift_abi::PgNode) -> QueryLists {
+    let p0 = p0.cast_mut();
     QueryLists {
         targets: read::query_target_list(p0),
         groups: read::query_group_clause(p0).cast(),
@@ -615,7 +616,8 @@ pub fn query_lists(p0: *mut sift_abi::PgNode) -> QueryLists {
         set_operations: read::query_set_operations(p0).cast(),
     }
 }
-pub fn var_info(p0: *mut sift_abi::PgNode) -> VarInfo {
+pub fn var_info(p0: *const sift_abi::PgNode) -> VarInfo {
+    let p0 = p0.cast_mut();
     VarInfo {
         nulling_rels: read::var_nulling(p0).cast(),
         varno: read::var_no(p0),

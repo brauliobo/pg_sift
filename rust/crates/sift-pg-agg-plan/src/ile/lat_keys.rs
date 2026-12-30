@@ -31,6 +31,7 @@ use sift_agg_vexpr::lateral_keys::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
+use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const LAT_KEYS_TAG_RTE: i32 = 25;
 const LAT_KEYS_TAG_ROW_CMP: i32 = 26;
@@ -151,7 +152,7 @@ pub fn subquery_rte_impl(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let tl = pg_fields::targets(sub.cast());
     let mut cols: *mut PgList = ptr::null_mut();
-    for te in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((tl).cast()) } {
+    for te in unsafe { list_iter_ptr::<sift_abi::PgNode>((tl).cast()) } {
         if (pg_fields::target_info(te.cast()) & 1) == 0 {
             let rn = native::make_ptr(7, te, 2, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
             let cname = if rn.is_null() {
@@ -340,9 +341,7 @@ pub fn filter_dim_keys_unique(
             let hr = unsafe { *arr.add(h as usize) };
             if !hr.is_null() {
                 let ji = u64_ptr::<c_void>(native::rel_info_raw(hr as *mut _)?[7]);
-                for ri in
-                    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ji).cast()) }
-                {
+                for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>((ji).cast()) } {
                     let riw =
                         native::make_raw(13, ri, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
                     if !native::bitmap_bool(riw[1], 2, rel_relids)? {
@@ -389,7 +388,7 @@ pub fn filter_dim_keys_unique(
         h = bitmap(both.cast()).next(h);
     }
     let ecs = u64_ptr::<c_void>(rw[2]);
-    for ec in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ecs).cast()) } {
+    for ec in unsafe { list_iter_ptr::<sift_abi::PgNode>((ecs).cast()) } {
         let ecw = native::equivalence_raw(ec as *mut _)?;
         let ec2 = native::make_raw(10, ec, 0, 0, 0, 0, ptr::null_mut(), 0, ptr::null_mut())?;
         if (ecw[5] & 1) != 0 || (ecw[5] & 2) != 0 || ec2[0] != 0 || ec2[2] == 0 || (ecw[5] & 4) == 0
@@ -399,9 +398,7 @@ pub fn filter_dim_keys_unique(
         let mems = u64_ptr::<c_void>(ecw[3]);
         let mut probe: *const sift_abi::PgNode = ptr::null();
         let mut kexpr: *const sift_abi::PgNode = ptr::null();
-        for item in
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((mems).cast()) }
-        {
+        for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((mems).cast()) } {
             let emw = native::member_raw(item)?;
             if emw[0] != 0 {
                 continue;
@@ -426,8 +423,8 @@ pub fn filter_dim_keys_unique(
         let pt = expr_type(probe)?;
         let kt = expr_type(kexpr)?;
         let mut eq = 0u32;
-        for j in 0..list_len(opfs.cast_const().cast()) {
-            let opf = crate::plan::host::client::list_oid(opfs.cast(), j as i64) as u32;
+        for j_item in unsafe { list_iter_oid(opfs.cast()) } {
+            let opf = u64::from(j_item) as u32;
             if opf < FIRST_NORMAL_OID {
                 let m = leaf::family_member(
                     u64::from(opf),
@@ -527,7 +524,7 @@ pub fn keys_query_build(
     let q = native::upper_ptr(14, 0, 0, 0, 0, 0, 0, 0)?;
     let mut rtable: *mut PgList = ptr::null_mut();
     let mut from: *mut PgList = ptr::null_mut();
-    for rel in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((rels).cast()) } {
+    for rel in unsafe { list_iter_ptr::<sift_abi::PgNode>((rels).cast()) } {
         let rte = keys_rte(root, q, rel, map)?;
         if rte.is_null() {
             return Ok(ptr::null_mut());
@@ -536,16 +533,14 @@ pub fn keys_query_build(
         let rtr = native::upper_ptr(16, list_len(rtable.cast()) as u64, 0, 0, 0, 0, 0, 0)?;
         from = list_append(from, rtr)?;
         let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
-        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) }
-        {
+        for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
             let cl = u64_ptr::<c_void>(native::restriction_raw(item)?[0]);
             quals = list_append(quals, cl.cast())?;
         }
     }
     fd_set_ptr(q, FD_QUERY_RTABLE, rtable.cast::<c_void>());
     let mut conds: *mut PgList = ptr::null_mut();
-    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((quals).cast()) }
-    {
+    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((quals).cast()) } {
         let (r, ok) = remap_columns_impl(item, map)?;
         if ok {
             conds = list_append(conds, r)?;
@@ -618,17 +613,13 @@ pub fn keys_order_apply(
     let mut scl = pg_fields::sort(q.cast()).cast::<c_void>();
     for c in 0..nk {
         let mut fixed = false;
-        for elem in
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((iclauses).cast()) }
-        {
+        for elem in unsafe { list_iter_ptr::<sift_abi::PgNode>((iclauses).cast()) } {
             let icw = leaf::node_parts(3, elem)?;
             if icw[0] as usize != c || icw[1] != 0 {
                 continue;
             }
             let iqs = u64_ptr::<c_void>(icw[2]);
-            for item in
-                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((iqs).cast()) }
-            {
+            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((iqs).cast()) } {
                 let cl = u64_ptr::<c_void>(native::restriction_raw(item)?[0]);
                 let Some((a0, mut rhs, mut opno, _)) = opexpr_binary(cl.cast_const().cast()) else {
                     continue;

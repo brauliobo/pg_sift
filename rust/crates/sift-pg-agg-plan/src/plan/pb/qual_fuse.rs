@@ -51,7 +51,7 @@ struct StepCtx {
     ok: bool,
 }
 fn unit_of(f: *const sift_abi::PgNode, is_field: bool) -> Result<Option<StepUnit>, SiftError> {
-    let fi = query::tail::op_func_info(f.cast_mut());
+    let fi = query::tail::op_func_info(f);
     if fi.args.is_null() {
         return Ok(None);
     }
@@ -72,7 +72,7 @@ fn unit_of(f: *const sift_abi::PgNode, is_field: bool) -> Result<Option<StepUnit
     }))
 }
 fn bin_step(f: *const sift_abi::handles::FuncExpr) -> Result<i64, SiftError> {
-    let fi = query::tail::op_func_info(f.cast_mut().cast());
+    let fi = query::tail::op_func_info(f.cast());
     let s = list_nth(fi.args, 0);
     let o = list_nth(fi.args, 2);
     if node_tag(s.cast()) != TAG_CONST || node_tag(o.cast()) != TAG_CONST {
@@ -88,7 +88,7 @@ pub fn utc_zone_rs(e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if e.is_null() || node_tag(e.cast()) != TAG_CONST {
         return Ok(false);
     }
-    let ci = query::const_info(e.cast_mut().cast());
+    let ci = query::const_info(e.cast());
     if ci.is_null != 0 || ci.typid as u32 != TEXTOID {
         return Ok(false);
     }
@@ -100,7 +100,7 @@ fn call_step(
     if n.is_null() || node_tag(n.cast()) != TAG_FUNCEXPR {
         return Ok((0, ptr::null(), false, false));
     }
-    let fi = query::tail::op_func_info(n.cast_mut().cast());
+    let fi = query::tail::op_func_info(n.cast());
     let nargs = list_len(fi.args);
     if nargs == 0 {
         return Ok((0, ptr::null(), false, false));
@@ -138,7 +138,7 @@ fn column_of(
 ) -> Result<(Option<(*const sift_abi::handles::Expr, i16, u32)>, bool), SiftError> {
     let mut instant = false;
     if !n.is_null() && node_tag(n.cast()) == TAG_FUNCEXPR {
-        let fi = query::tail::op_func_info(n.cast_mut());
+        let fi = query::tail::op_func_info(n);
         if fi.function == F_TIMEZONE_TEXT_TSTZ
             && list_len(fi.args) == 2
             && utc_zone_rs(list_nth(fi.args, 0))?
@@ -152,7 +152,7 @@ fn column_of(
         n = mi;
     }
     if !n.is_null() && node_tag(n.cast()) == TAG_VAR {
-        let vi = query::var_info(n.cast_mut().cast());
+        let vi = query::var_info(n.cast());
         let ty = vi.typid as u32;
         if vi.varno as u32 == relid
             && vi.levelsup == 0
@@ -252,7 +252,7 @@ fn call_unit(n: *const sift_abi::PgNode) -> Result<Option<StepUnit>, SiftError> 
     if n.is_null() || node_tag(n.cast()) != TAG_FUNCEXPR {
         return Ok(None);
     }
-    let fi = query::tail::op_func_info(n.cast_mut().cast());
+    let fi = query::tail::op_func_info(n.cast());
     match fi.function {
         F_DATE_TS | F_DATE_TSTZ => {
             if let Some(inner) = call_unit(list_nth(fi.args, 0).cast())?

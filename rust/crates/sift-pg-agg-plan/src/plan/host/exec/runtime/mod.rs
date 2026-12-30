@@ -474,7 +474,7 @@ pub(crate) fn tuple_exec(a: &mut requests::TupleExec) -> Result<(), SiftError> {
                 let ps = if !ex.is_null() {
                     fd_ptr(ex, FD_SIFTAGGEXEC_PS)
                 } else {
-                    ptr::null_mut::<PgNode>().cast()
+                    ptr::null_mut()
                 };
                 if !ps.is_null() {
                     field_pointer(ps, FD_PLANSTATE_STATE)

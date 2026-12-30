@@ -19,12 +19,13 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::{INT4OID, INT8OID};
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_ptr;
 fn same_var(n: *const sift_abi::PgNode, vno: u32, vatt: i16) -> bool {
     let a = range_join_strip_var(n);
     if a.is_null() {
         return false;
     }
-    let vi = query::var_info(a.cast_mut());
+    let vi = query::var_info(a);
     vi.varno as u32 == vno && vi.attno as i16 == vatt
 }
 fn const_keys_clause(
@@ -32,7 +33,7 @@ fn const_keys_clause(
     vno: u32,
     vatt: i16,
 ) -> Result<Option<(*mut sift_abi::PgNode, f64)>, SiftError> {
-    let rii = query::restrict_info(ri.cast_mut());
+    let rii = query::restrict_info(ri);
     let c = rii.clause;
     let tag = node_tag(c);
     let mut keys = 0.0;
@@ -92,8 +93,8 @@ fn cte_keys_clause(
     if v.is_null() {
         return Ok(None);
     }
-    let vi = query::var_info(v.cast_mut());
-    let fvi = query::var_info(fvar.cast_mut());
+    let vi = query::var_info(v);
+    let fvi = query::var_info(fvar);
     if vi.varno as i64 >= bpi.array_size || vi.typid != fvi.typid {
         return Ok(None);
     }
@@ -102,9 +103,7 @@ fn cte_keys_clause(
         return Ok(None);
     }
     let brli = query::rel_lists(pr.cast());
-    for item in unsafe {
-        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((brli.restrictions).cast())
-    } {
+    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((brli.restrictions).cast()) } {
         if let Some((cl, keys)) = const_keys_clause(item, vi.varno as u32, vi.attno as i16)? {
             let copy = pg_copy_object(cl)?;
             let oi = query::tail::op_func_info(copy);
@@ -122,7 +121,7 @@ fn subquery_limit(
     if rel.is_null() {
         return -1.0;
     }
-    let ri = query::rel_info(rel.cast_mut().cast());
+    let ri = query::rel_info(rel.cast());
     if ri.kind == RELOPT_JOINREL {
         let mut best = -1.0f64;
         for r in unsafe { bms_iter(ri.relids.cast()) } {
@@ -167,8 +166,8 @@ pub(super) fn join_key_share_rs(
     dim: *mut sift_abi::HostRelOptInfo,
     dvar: *const sift_abi::PgNode,
 ) -> Result<(f64, f64), SiftError> {
-    let fvi = query::var_info(fvar.cast_mut());
-    let dvi = query::var_info(dvar.cast_mut());
+    let fvi = query::var_info(fvar);
+    let dvi = query::var_info(dvar);
     if lead == 0 || fvi.attno as i16 != lead {
         return Ok((1.0, 0.0));
     }
@@ -195,9 +194,7 @@ fn off_key_quals(
     let relid = ri.relid;
     let rli = query::rel_lists(rel.cast());
     let mut rest: *mut sift_abi::PgNode = ptr::null_mut();
-    for r in unsafe {
-        sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((rli.restrictions).cast())
-    } {
+    for r in unsafe { list_iter_ptr::<sift_abi::PgNode>((rli.restrictions).cast()) } {
         let rii = query::restrict_info(r);
         let ex = pg::ast_varattnos(rii.clause, relid)?;
         if lead == 0 || !bms_is_member((lead as i32) - FIRST_LOW_INVALID_HEAP_ATT, ex.cast()) {

@@ -101,7 +101,7 @@ fn deep_mutator(
                         i64::from(att) as u64,
                     )?
                 } else {
-                    ptr::null_mut::<PgNode>().cast()
+                    ptr::null_mut()
                 };
                 if att <= 0 || (!body.is_null() && te.is_null()) {
                     *unsafe_flag = true;

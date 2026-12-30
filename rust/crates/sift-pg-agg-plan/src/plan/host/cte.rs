@@ -9,10 +9,7 @@ use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 
-#[inline]
-fn u2p(v: u64) -> *mut sift_abi::PgNode {
-    v as usize as *mut sift_abi::PgNode
-}
+use crate::plan::host::join::u2p;
 pub(crate) mod expressions;
 pub fn is_true(node: *mut sift_abi::PgNode) -> bool {
     use ap_host::read;

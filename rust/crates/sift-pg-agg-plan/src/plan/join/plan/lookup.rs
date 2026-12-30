@@ -20,7 +20,7 @@ use crate::plan::join::shape::{
     join_elem_nest_ok, join_guessed_keys, join_lookup_cost, join_make_dims, join_one_dim,
     join_outer_covered_ok, join_rows_shape_ok, join_skew_keys,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_cost::join_plan::{
     ROLE_FACT, ROLE_NONE, join_add_total_cost, join_int_key, join_key_prune_eligible,
@@ -347,7 +347,7 @@ pub fn cb_join_add(arg: *mut sift_abi::PgNode, p: *mut sift_abi::PgNode) -> Resu
                     let fvar = if jd.kexpr[k].is_null() {
                         pg_plain_var(jd.probe[k].cast_mut().cast())?
                     } else {
-                        ptr::null_mut::<c_void>().cast()
+                        ptr::null_mut()
                     };
                     if !fvar.is_null()
                         && pg_var_info(fvar)?.0 == frelid

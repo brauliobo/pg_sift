@@ -32,6 +32,7 @@ use sift_agg_exec::unnest::dead::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec, SIFT_STAR_MAX_DIMS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_base::pg::ast::list_iter_ptr;
 fn strip_bool_is_true(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut cur = strip_relabel_const(n.cast())?;
     while !cur.is_null() {
@@ -355,13 +356,8 @@ fn build_dead_lookup(
         if d < 0 || mapped_rcol < 0 {
             return Ok(());
         }
-        for i in 0..list_len((x.on[d as usize]).cast())? {
-            if !expr_false_when_mapped(
-                (list_nth((x.on[d as usize]).cast(), i)?).cast(),
-                x,
-                &mut mapped_rcol,
-                true,
-            )? {
+        for i_item in list_iter_ptr::<sift_abi::PgNode>((x.on[d as usize]).cast()) {
+            if !expr_false_when_mapped((i_item).cast(), x, &mut mapped_rcol, true)? {
                 return Ok(());
             }
         }

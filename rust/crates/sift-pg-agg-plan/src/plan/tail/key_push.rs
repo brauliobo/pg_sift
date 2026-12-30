@@ -334,7 +334,7 @@ fn run_filter_pt(
                         rest.cast(),
                     )?
                 } else {
-                    ptr::null_mut::<sift_abi::PgNode>().cast()
+                    ptr::null_mut()
                 };
                 out = [
                     (quals) as usize as u64,
@@ -409,7 +409,7 @@ pub fn compile_filter_impl(p: *mut CAggPlan, mut filter: u64) -> Result<Option<i
             quals = if !dq.is_null() {
                 list_make1(dq)?
             } else {
-                ptr::null_mut::<sift_abi::PgNode>().cast()
+                ptr::null_mut()
             };
             reg_res = if !quals.is_null() {
                 invoke::register_qual(p.cast(), quals)?

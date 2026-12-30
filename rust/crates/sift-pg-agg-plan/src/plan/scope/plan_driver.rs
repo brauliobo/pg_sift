@@ -483,10 +483,8 @@ impl ScopePlanHost for DirectUpperHost {
             unsafe { *self.plan = sift_pg_base::zero::FromZeros::new_zeroed() };
             self.plan
         };
-        let fact = rel_at(self.root.cast(), fact_rti)
-            .unwrap_or(ptr::null_mut::<sift_abi::PgNode>().cast());
-        let pairs = rel_at(self.root.cast(), pairs_rti)
-            .unwrap_or(ptr::null_mut::<sift_abi::PgNode>().cast());
+        let fact = rel_at(self.root.cast(), fact_rti).unwrap_or(ptr::null_mut());
+        let pairs = rel_at(self.root.cast(), pairs_rti).unwrap_or(ptr::null_mut());
         unsafe {
             let pl = &mut *p;
             pl.scope = self.scope.cast();

@@ -391,7 +391,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         let sdir = if dir_dp != INVALID_DSA_POINTER {
                             exec::index_quals(sh, dir_dp)?
                         } else {
-                            core::ptr::null_mut::<sift_abi::PgNode>().cast()
+                            core::ptr::null_mut()
                         };
                         if let Some(par) = (*ptr).agg_par.as_mut() {
                             par.hdr = wa.0.cast();

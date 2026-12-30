@@ -14,7 +14,6 @@ use crate::ile::pg::{
 };
 use crate::ile_pg_entry;
 use crate::plan::consts::RELKIND_FOREIGN_TABLE;
-use crate::plan::host::client;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::PgList;
@@ -31,6 +30,7 @@ use sift_agg_vexpr::agg_root::{
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
 use sift_pg_base::abi::consts::F_TIMESTAMP_DATE;
+use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const INT2ARRAYOID: u32 = 1005;
 use crate::abi::consts::INT4ARRAYOID;
@@ -344,9 +344,7 @@ fn jsonb_array_input_raises(n: *mut sift_abi::PgNode) -> Result<bool, SiftError>
         }
         TAG_CASE_EXPR => {
             let whens = u64_ptr::<sift_abi::PgNode>(native_ast::case_arms(n.cast()));
-            for w in
-                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((whens).cast()) }
-            {
+            for w in unsafe { list_iter_ptr::<sift_abi::PgNode>((whens).cast()) } {
                 let res = u64_ptr::<sift_abi::PgNode>(native_ast::when_result(w.cast()));
                 if jsonb_array_input_raises(res.cast())? {
                     return Ok(true);
@@ -363,9 +361,7 @@ fn jsonb_array_input_raises(n: *mut sift_abi::PgNode) -> Result<bool, SiftError>
             let variadic = native::expression_bool(n, 17, 0)?;
             if !variadic && (fid == F_JSONB_BUILD_OBJECT_ANY || fid == F_JSONB_BUILD_ARRAY_ANY) {
                 let fargs = pg_fields::func_args(n.cast());
-                for item in unsafe {
-                    sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((fargs).cast())
-                } {
+                for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((fargs).cast()) } {
                     if jsonb_array_input_raises(item)? {
                         return Ok(true);
                     }
@@ -378,7 +374,7 @@ fn jsonb_array_input_raises(n: *mut sift_abi::PgNode) -> Result<bool, SiftError>
     }
 }
 fn build_array_raises(args: *mut sift_abi::PgNode, is_jsonb: bool) -> Result<bool, SiftError> {
-    for a in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((args).cast()) } {
+    for a in unsafe { list_iter_ptr::<sift_abi::PgNode>((args).cast()) } {
         let r = if is_jsonb {
             jsonb_array_input_raises(a)?
         } else {
@@ -675,8 +671,8 @@ pub fn rte_raises_itself_impl(rte: *const sift_abi::PgNode) -> Result<bool, Sift
     if inh {
         let chs = native::children_ptr(u64::from(relid))?;
         let mut found = false;
-        for i in 0..list_len(chs) {
-            let ch = client::list_oid(chs.cast(), i as i64);
+        for i_item in unsafe { list_iter_oid(chs.cast()) } {
+            let ch = u64::from(i_item);
             if leaf::relation_kind(ch)? == RELKIND_FOREIGN_TABLE {
                 found = true;
                 break;

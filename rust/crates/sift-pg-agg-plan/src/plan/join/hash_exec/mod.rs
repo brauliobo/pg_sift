@@ -1,3 +1,4 @@
+use sift_pg_base::pg::ast::list_iter_ptr;
 mod remap;
 use crate::abi::consts::MAX_ALLOC_SIZE;
 use crate::hooks::child_resno;
@@ -106,15 +107,11 @@ pub fn join_plan_path(
     if !resid_in.is_null() || !post_in.is_null() {
         let mut rm = JoinRemap::new(otl, itl, false);
         let rmp = (&raw mut rm).cast::<c_void>();
-        for item in unsafe {
-            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::HostIndexOptInfo>((resid_in).cast())
-        } {
+        for item in unsafe { list_iter_ptr::<sift_abi::HostIndexOptInfo>((resid_in).cast()) } {
             let q = pg_copy_object(item.cast())?;
             resid_out = list_append(resid_out, cb_mutate_remap_join_vars(rmp.cast(), q)?)?;
         }
-        for item in unsafe {
-            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::HostIndexOptInfo>((post_in).cast())
-        } {
+        for item in unsafe { list_iter_ptr::<sift_abi::HostIndexOptInfo>((post_in).cast()) } {
             let q = pg_copy_object(item.cast())?;
             post_out = list_append(post_out, cb_mutate_remap_join_vars(rmp.cast(), q)?)?;
         }
@@ -266,7 +263,7 @@ fn project_pair_to_slot(
             st.oslot
         }
     } else {
-        ptr::null_mut::<PgNode>().cast()
+        ptr::null_mut()
     };
     if !pair.build.is_null() {
         load_side(
@@ -711,12 +708,12 @@ pub fn join_cscan_exec(
                 let resid_qual = if !resid.is_null() {
                     join_host::init_qual(resid.cast(), node)?
                 } else {
-                    ptr::null_mut::<PgNode>().cast()
+                    ptr::null_mut()
                 };
                 let post_qual = if !post.is_null() {
                     join_host::init_qual(post.cast(), node)?
                 } else {
-                    ptr::null_mut::<PgNode>().cast()
+                    ptr::null_mut()
                 };
                 let odesc = join_host::result_desc(ops)?;
                 let idesc = join_host::result_desc(ips)?;

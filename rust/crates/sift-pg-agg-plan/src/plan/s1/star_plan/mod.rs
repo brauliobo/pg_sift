@@ -329,7 +329,7 @@ pub fn unnest_exists_compile(
             rel,
         )?
     } else {
-        ptr::null_mut::<sift_abi::PgNode>().cast()
+        ptr::null_mut()
     };
     fd_set_ptr(xs, FD_SIFTAGGEXT_FIRST_QUALS, fq);
     out[0] = 1;

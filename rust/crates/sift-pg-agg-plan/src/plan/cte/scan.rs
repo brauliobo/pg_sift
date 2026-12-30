@@ -284,7 +284,7 @@ impl CteScanHost for PgCteHost {
         let old_cx = if !rw.is_null() {
             enter_proof_cx_rs(rw)?
         } else {
-            core::ptr::null_mut::<c_void>().cast()
+            core::ptr::null_mut()
         };
         let cteq = client::fd_ptr(cte.raw.cast(), FD_CTE_QUERY);
         let raises = if node_tags(cteq).1 == NK_QUERY {

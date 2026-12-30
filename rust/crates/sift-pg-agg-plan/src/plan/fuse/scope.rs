@@ -380,7 +380,9 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                 {
                     continue;
                 }
-                let eq_a = sift_pg_base::req!(planner::Equal; arg0: b.jsonqual.cast(), arg1: lead.jsonqual.cast()).run()?;
+                let eq_ok = planner::pg_try(|| {
+                    sift_pg_base::pg::server::equal(b.jsonqual.cast(), lead.jsonqual.cast())
+                })?;
                 let route_ok = {
                     let ls = lead.spec;
                     let bs = b.spec;
@@ -396,7 +398,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                     };
                     sift_agg_scope_route_same(lr.cast(), br.cast())
                 };
-                if !route_ok || eq_a.value0 == 0 {
+                if !route_ok || !eq_ok {
                     continue;
                 }
                 let different = b.scan_sig != lead.scan_sig;
@@ -427,8 +429,10 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                 (*c).narms += 1;
                 let same_now = (*c).same_keys;
                 if !lead.unnest && (!same_now || different) {
-                    let ga = sift_pg_base::req!(planner::AggFuseGatesFit; arg0: c.cast()).run()?;
-                    if ga.value0 == 0 {
+                    let ga_ok = planner::pg_try(|| {
+                        crate::plan::pb::exports::join::sift_agg_fuse_gates_fit(c.cast())
+                    })?;
+                    if !ga_ok {
                         (*c).narms -= 1;
                         continue;
                     }
@@ -514,33 +518,27 @@ pub fn explain_text(
     val: *const c_char,
     es: *mut sift_abi::PgExplainState,
 ) -> Result<(), SiftError> {
-    let mut a = planner::ExplainPropertyText::default();
-    a.arg0 = lbl.as_ptr().cast_mut().cast();
-    a.arg1 = val.cast_mut().cast();
-    a.arg2 = es;
-    a.execute()
+    planner::pg_try(|| unsafe {
+        sift_pg_base::pg::server::ExplainPropertyText(lbl.as_ptr(), val, es)
+    })
 }
 pub fn explain_int(
     lbl: &'static core::ffi::CStr,
     val: i64,
     es: *mut sift_abi::PgExplainState,
 ) -> Result<(), SiftError> {
-    let mut a = planner::ExplainPropertyInteger::default();
-    a.number1 = val;
-    a.arg0 = lbl.as_ptr().cast_mut().cast();
-    a.arg2 = es;
-    a.execute()
+    planner::pg_try(|| unsafe {
+        sift_pg_base::pg::server::ExplainPropertyInteger(lbl.as_ptr(), ptr::null(), val, es)
+    })
 }
 pub fn explain_uint(
     lbl: &'static core::ffi::CStr,
     val: u64,
     es: *mut sift_abi::PgExplainState,
 ) -> Result<(), SiftError> {
-    let mut a = planner::ExplainPropertyUinteger::default();
-    a.value0 = val;
-    a.arg0 = lbl.as_ptr().cast_mut().cast();
-    a.arg2 = es;
-    a.execute()
+    planner::pg_try(|| unsafe {
+        sift_pg_base::pg::server::ExplainPropertyUInteger(lbl.as_ptr(), ptr::null(), val, es)
+    })
 }
 pub unsafe extern "C" fn sift_agg_fuse_explain(
     arm: *const CSiftAggFuseArm,

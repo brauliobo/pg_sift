@@ -248,7 +248,7 @@ fn ql_ext_tail(
                 let indpred = if !ap.index.is_null() {
                     nodes::index(ap.index.cast())[3] as usize as *mut PgNode
                 } else {
-                    ptr::null_mut::<PgNode>().cast()
+                    ptr::null_mut()
                 };
                 if invoke::bool_ptr_ptr(
                     sift_agg_unnest_test_ri as *mut PgNode,
@@ -553,7 +553,7 @@ fn ql_ext_tail(
                             let iq = if im != 0 {
                                 index_qual_impl(p_ptr, im)?
                             } else {
-                                ptr::null_mut::<PgNode>().cast()
+                                ptr::null_mut()
                             };
                             let uk = crate::plan::cte::cols::plan_unnest_keys_rs(
                                 a as usize as *mut PgNode,

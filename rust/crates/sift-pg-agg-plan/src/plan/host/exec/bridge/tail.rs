@@ -404,7 +404,7 @@ pub fn prune_fraction(
     let rp = if !ops.is_null() {
         fd_ptr(ops, FD_SIFTSTOREOPS_RANGE_PRUNE)
     } else {
-        core::ptr::null_mut::<sift_abi::PgNode>().cast()
+        core::ptr::null_mut()
     };
     let result = if !rp.is_null() {
         f64::from_bits(invoke::f64_u32_ptr(rp, index_id, quals)?)
@@ -418,13 +418,13 @@ pub fn preagg_flags(store: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let pa = if !ops.is_null() {
         fd_ptr(ops, FD_SIFTSTOREOPS_PREAGG)
     } else {
-        core::ptr::null_mut::<sift_abi::PgNode>().cast()
+        core::ptr::null_mut()
     };
     let ans = fd_get(pa, FD_SIFTPREAGGOPS_ANSWERED);
     let jb = if !ops.is_null() {
         fd_ptr(ops, FD_SIFTSTOREOPS_JSONB)
     } else {
-        core::ptr::null_mut::<sift_abi::PgNode>().cast()
+        core::ptr::null_mut()
     };
     let utl = fd_get(jb, FD_SIFTJSONBOPS_UNNEST_TWO_LEVEL);
     let result = if ans != 0 {
@@ -456,7 +456,7 @@ pub fn json_flags(store: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let jb = if !ops.is_null() {
         fd_ptr(ops, FD_SIFTSTOREOPS_JSONB)
     } else {
-        core::ptr::null_mut::<sift_abi::PgNode>().cast()
+        core::ptr::null_mut()
     };
     let result = if !jb.is_null() {
         let pc = fd_get(jb, FD_SIFTJSONBOPS_PATH_CASTS);

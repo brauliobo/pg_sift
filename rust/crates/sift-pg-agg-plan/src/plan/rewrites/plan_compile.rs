@@ -464,7 +464,7 @@ pub fn compile_agg_native_impl(
             cols_api::plan_json_vars_or_test_rs(p.cast(), (e0) as usize as u64, true, false)?
                 as usize as *mut sift_abi::PgNode
         } else {
-            ptr::null_mut::<sift_abi::PgNode>().cast()
+            ptr::null_mut()
         };
         // SAFETY: `p` is valid.
         let ap = unsafe { &mut *p };

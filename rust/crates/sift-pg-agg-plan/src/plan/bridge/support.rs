@@ -196,10 +196,7 @@ pub fn text_const_datum(node: *const sift_abi::PgNode) -> Option<u64> {
 }
 #[inline]
 pub fn leaf_expr_type(node: *const sift_abi::PgNode) -> Result<u32, SiftError> {
-    let mut a = crate::plan::bridge::pg::planner::ExprType::default();
-    a.arg0 = node.cast_mut();
-    a.execute()?;
-    Ok(a.value0 as u32)
+    crate::plan::bridge::pg::planner::expr_type(node.cast_mut())
 }
 #[inline]
 pub fn leaf_btree_opf(typid: u32) -> Result<u32, SiftError> {

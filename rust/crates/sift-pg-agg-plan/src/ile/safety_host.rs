@@ -1,5 +1,6 @@
 //! `IleSafetyHost`: Rust `TreeHost` + `RaiseHost` implementation replacing
 //! `sift_agg_safety_*` C callbacks.
+use sift_pg_base::pg::ast::list_iter_ptr;
 
 use super::native;
 use crate::abi::consts::RTE_SUBQUERY;
@@ -181,7 +182,7 @@ impl TreeHost for RlsSafetyHost {
             let sub = if host::client::read::rte_kind(rp) == u64::from(RTE_SUBQUERY) {
                 host::client::read::rte_subquery(rp).cast::<sift_abi::PgNode>()
             } else {
-                ptr::null_mut::<c_void>().cast()
+                ptr::null_mut()
             };
             let secured = {
                 let mut guard = self.safe.borrow_mut();
@@ -346,7 +347,7 @@ impl TreeHost for IleSafetyHost {
             let sub = if host::client::read::rte_kind(rp) == u64::from(RTE_SUBQUERY) {
                 host::client::read::rte_subquery(rp).cast::<sift_abi::PgNode>()
             } else {
-                ptr::null_mut::<c_void>().cast()
+                ptr::null_mut()
             };
             out.push(RteSecurity {
                 secured: rte_has_rls_impl(u64_ptr(query), u64_ptr(rte), true)?,
@@ -366,7 +367,7 @@ impl TreeHost for IleSafetyHost {
             let sub = if host::client::read::rte_kind(rp) == u64::from(RTE_SUBQUERY) {
                 host::client::read::rte_subquery(rp).cast::<sift_abi::PgNode>()
             } else {
-                ptr::null_mut::<c_void>().cast()
+                ptr::null_mut()
             };
             if found(RteSecurity {
                 secured: rte_has_rls_impl(u64_ptr(query), u64_ptr(rte), true)?,
@@ -720,8 +721,7 @@ impl RaiseHost for IleSafetyHost {
         let args = u64_ptr::<c_void>(call.args);
         let mut ps: *mut PgList = ptr::null_mut();
         let mut pid = 0i32;
-        for a in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((args).cast()) }
-        {
+        for a in unsafe { list_iter_ptr::<sift_abi::PgNode>((args).cast()) } {
             let item = if node_tag(a) == TAG_CONST {
                 copy_object(a)?
             } else {
@@ -829,9 +829,7 @@ impl RaiseHost for IleSafetyHost {
         let arr = u64_ptr::<*mut sift_abi::PgNode>(rw[6]);
         let arr_sz = rw[7] as u32;
         let mut out = Vec::new();
-        for item in
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((apps).cast()) }
-        {
+        for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((apps).cast()) } {
             let aw = fields::append_rel((item).cast());
             let (parent, child) = (aw[0] as u32, aw[1] as u32);
             if parent != rti || child >= arr_sz {
@@ -888,8 +886,7 @@ impl RaiseHost for IleSafetyHost {
         let want_p = u64_ptr::<c_void>(fields::rte(rte as usize as *const c_void)[6]);
         let cl = u64_ptr::<c_void>(fields::query(owner as usize as *const c_void)[0]);
         let mut body = 0u64;
-        for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((cl).cast()) }
-        {
+        for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((cl).cast()) } {
             let cw = fields::cte((item).cast());
             if crate::plan::cte::leaf::cstr_eq_u64(u64_ptr(cw[0]), want_p.cast()) {
                 body = cw[2];

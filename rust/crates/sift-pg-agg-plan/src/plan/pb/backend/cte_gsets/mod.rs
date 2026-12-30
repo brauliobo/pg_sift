@@ -340,7 +340,7 @@ pub(crate) fn inline_cte(
             let fj_ptr = if !w_jo.is_null() {
                 fd_addr(wk, FD_CTEWALK_FULL_JOIN_ORDER_NEEDED)
             } else {
-                ptr::null_mut::<sift_abi::PgNode>().cast()
+                ptr::null_mut()
             };
             sh = unsafe {
                 pg_try_call(|| {

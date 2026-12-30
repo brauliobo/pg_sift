@@ -1,3 +1,4 @@
+use sift_pg_base::pg::ast::list_iter_oid;
 #[cfg(feature = "host-pg")]
 pub mod exec;
 use crate::guard;
@@ -11,8 +12,8 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, bms_is_member, bms_is_subset, copy_obj, cost_snapshot, expr_eq,
-    expr_type_mod_coll, guc_snapshot, lappend, list_free, list_len, list_make1, list_nth,
-    list_nth_oid, rel_at, rte_fetch, scope_pg_call, sift_agg_scope_union_path_methods,
+    expr_type_mod_coll, guc_snapshot, lappend, list_free, list_len, list_make1, list_nth, rel_at,
+    rte_fetch, scope_pg_call, sift_agg_scope_union_path_methods,
     sift_agg_scope_union_semi_probe_methods, tag, u2p,
 };
 use crate::plan::scope::union_probe::{
@@ -115,8 +116,8 @@ pub fn union_find_rev_idx(
     let rel = cat::relation_open(u64::from(relid))?;
     let idxlist = cat::tail::relation_indexes(rel)? as usize as u64;
     let mut best = 0u32;
-    for i in 0..list_len(idxlist)? {
-        let ixoid = list_nth_oid(idxlist, i)?;
+    for i_item in unsafe { list_iter_oid(idxlist as usize as *const _) } {
+        let ixoid = i_item;
         let ix = cat::index_open(u64::from(ixoid))?;
         let meta = cat::tail::relation_shape(ix)?;
         let nkey = ((meta.2 >> 8) & 0xFFFF) as u16;
@@ -281,14 +282,8 @@ fn depend_refs_step(
     obj_class: u64,
 ) -> Result<u64, SiftError> {
     let mut out = 0u64;
-    for i in 0..list_len(in_list)? {
-        out = cat::tail::dependent_objects(
-            drel,
-            ref_class,
-            u64::from(list_nth_oid(in_list, i)?),
-            obj_class,
-            out,
-        )?;
+    for i_item in unsafe { list_iter_oid(in_list as usize as *const _) } {
+        out = cat::tail::dependent_objects(drel, ref_class, u64::from(i_item), obj_class, out)?;
     }
     Ok(out)
 }
@@ -299,8 +294,8 @@ pub fn union_collect_scope_ix(scope_am: u32) -> Result<Vec<u32>, SiftError> {
     let cands = depend_refs_step(drel, OPCLASS_REL_ID, opcls, RELATION_REL_ID)?;
     let _ = cat::table_close(drel, PG_LOCK_ACCESS_SHARE)?;
     let mut verified = Vec::new();
-    for i in 0..list_len(cands)? {
-        let oid = list_nth_oid(cands, i)?;
+    for i_item in unsafe { list_iter_oid(cands as usize as *const _) } {
+        let oid = i_item;
         if cat::tail::lookup_class(u64::from(oid))? as u32 == scope_am {
             verified.push(oid);
         }

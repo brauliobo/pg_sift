@@ -2,7 +2,6 @@ use super::*;
 use crate::guard;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, exec, nodes};
-use core::ffi::c_void;
 /* ---- Route plan (`agg_plan_scope_route_plan.c`) ---- */
 pub fn rescan_param(n: u64) -> Result<bool, SiftError> {
     if n == 0 {
@@ -507,7 +506,7 @@ pub(crate) fn route_attach_impl(p: *mut sift_abi::PgNode) -> Result<(), SiftErro
                                 .cast_mut()
                                 .cast::<sift_abi::PgNode>()
                         } else {
-                            core::ptr::null_mut::<c_void>().cast()
+                            core::ptr::null_mut()
                         },
                     )?;
                     if !has_rp {

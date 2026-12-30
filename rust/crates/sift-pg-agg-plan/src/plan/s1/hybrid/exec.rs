@@ -505,7 +505,7 @@ pub fn scope_exec(
         field_pointer(a0, FD_PLANSTATE_STATE),
         FD_ESTATE_ES_QUERY_CXT,
     );
-    let ins = [a3, a4, ptr::null_mut::<sift_abi::PgNode>().cast(), qcx];
+    let ins = [a3, a4, ptr::null_mut(), qcx];
     ap.action = 7;
     ap.mode = 14;
     ap.scope = a2.cast();

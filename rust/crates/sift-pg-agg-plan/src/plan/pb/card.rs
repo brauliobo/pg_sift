@@ -136,7 +136,7 @@ pub fn strip_relabel(e: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode
 }
 pub fn int_order_kept(e: *const sift_abi::PgNode) -> Result<*const sift_abi::PgNode, SiftError> {
     if !e.is_null() && node_tag(e.cast()) == TAG_FUNCEXPR {
-        let fi = query::tail::op_func_info(e.cast_mut().cast());
+        let fi = query::tail::op_func_info(e.cast());
         if list_len(fi.args) == 1 && is_widening_int_cast(fi.function, false) {
             return Ok(strip_relabel(list_nth(fi.args, 0).cast())?);
         }
@@ -151,7 +151,7 @@ pub fn leaf_of(
     if e.is_null() || node_tag(e.cast()) != TAG_VAR {
         return Ok(-1);
     }
-    let vi = query::var_info(e.cast_mut().cast());
+    let vi = query::var_info(e.cast());
     if vi.varno as u32 != relid || vi.levelsup != 0 {
         return Ok(-1);
     }
@@ -184,7 +184,7 @@ fn real_pred(
     k: *const sift_abi::handles::Const,
     swapped: bool,
 ) -> Result<bool, SiftError> {
-    let ci = query::const_info(k.cast_mut().cast());
+    let ci = query::const_info(k.cast());
     let c = match ci.typid as u32 {
         FLOAT8OID | FLOAT4OID => ci.float,
         NUMERICOID => {
@@ -204,7 +204,7 @@ fn op_pred(
     relid: u32,
     ix: *const sift_abi::HostIndexOptInfo,
 ) -> Result<bool, SiftError> {
-    let oi = query::tail::op_func_info(op.cast_mut().cast());
+    let oi = query::tail::op_func_info(op.cast());
     if list_len(oi.args) != 2 {
         return Ok(false);
     }
@@ -233,14 +233,14 @@ fn op_pred(
     if node_tag(r.cast()) != TAG_CONST {
         return Ok(false);
     }
-    let rci = query::const_info(r.cast_mut().cast());
+    let rci = query::const_info(r.cast());
     if rci.is_null != 0 {
         return Ok(false);
     }
     let rtype = rci.typid as u32;
     let leaf = leaf_of(ix, relid, l.cast())?;
     if leaf >= 0 {
-        let lvi = query::var_info(l.cast_mut().cast());
+        let lvi = query::var_info(l.cast());
         if let Some(c) = card_leaf_value_rs(rtype, rci.integer) {
             return Ok(leaf_units(rtype) == leaf_units(lvi.typid as u32)
                 && o.compare_pred_code(op_code, leaf, c, swapped));
@@ -248,7 +248,7 @@ fn op_pred(
         return real_pred(o, op_code, leaf, r.cast(), swapped);
     }
     if op_code == 0 && node_tag(l.cast()) == TAG_VAR && (rtype == TEXTOID || rtype == VARCHAROID) {
-        let lvi = query::var_info(l.cast_mut().cast());
+        let lvi = query::var_info(l.cast());
         let ltype = lvi.typid as u32;
         if lvi.varno as u32 == relid
             && lvi.levelsup == 0
@@ -275,7 +275,7 @@ fn is_param_list(e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if node_tag(e.cast()) != TAG_SAOP {
         return Ok(false);
     }
-    let oi = query::tail::op_func_info(e.cast_mut().cast());
+    let oi = query::tail::op_func_info(e.cast());
     if node_tag(list_nth(oi.args, 1).cast()) != TAG_PARAM {
         return Ok(false);
     }
@@ -288,7 +288,7 @@ fn in_pred(
     relid: u32,
     ix: *const sift_abi::HostIndexOptInfo,
 ) -> Result<bool, SiftError> {
-    let oi = query::tail::op_func_info(sa.cast_mut().cast());
+    let oi = query::tail::op_func_info(sa.cast());
     if oi.use_or == 0 || list_len(oi.args) != 2 {
         return Ok(false);
     }
@@ -378,7 +378,7 @@ pub fn const_array_len_rs(e: *const sift_abi::PgNode) -> Result<u32, SiftError> 
     if e.is_null() || node_tag(e.cast()) != TAG_CONST {
         return Ok(0);
     }
-    let ci = query::const_info(e.cast_mut().cast());
+    let ci = query::const_info(e.cast());
     if ci.is_null != 0 {
         return Ok(0);
     }

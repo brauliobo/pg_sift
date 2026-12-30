@@ -224,7 +224,7 @@ fn fill_probe_atts(
         let p = if jd.nkeys == 1 && jd.kexpr[0].is_null() {
             pg_plain_var(jd.probe[0].cast_mut().cast())?
         } else {
-            ptr::null_mut::<PgNode>().cast()
+            ptr::null_mut()
         };
         modes[d] = jd.mode;
         nkeys[d] = jd.nkeys;

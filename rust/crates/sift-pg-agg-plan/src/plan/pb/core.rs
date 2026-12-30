@@ -13,14 +13,15 @@ use crate::plan::ir::shape_refuse::{
 use crate::plan::pb::backend;
 use crate::plan::pb::backend::query;
 use crate::plan::pb::{
-    PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, bms_iter, list_len,
-    list_nth, node_tag, pg_lappend, pg_list_make3, pg_pstrdup, pg_pstrdup_c,
+    PB_TAG_AGGREF as TAG_AGGREF, PB_TAG_GROUPINGFUNC as TAG_GROUPINGFUNC, bms_iter, node_tag,
+    pg_lappend, pg_list_make3, pg_pstrdup, pg_pstrdup_c,
 };
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_cost::card_stats::CARD_MAX_PREDS;
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_col::scope_options::{
     SiftRsScopeParsed, SiftRsScopeSpecView, sift_rs_scope_parse, sift_rs_scope_parsed_col,
     sift_rs_scope_parsed_drop, sift_rs_scope_parsed_get, sift_rs_scope_parsed_len,
@@ -409,9 +410,8 @@ pub fn group_exprs_of_rs(
     let ex = pg::sort_expressions(group_clause, tlist.cast())?;
     let grouped = ex;
     let mut keys = ptr::null_mut::<sift_abi::PgList>();
-    let n = list_len(proc_gc.cast());
-    for i in 0..n {
-        let sgc = list_nth(proc_gc.cast(), i);
+    for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(proc_gc.cast()) } {
+        let sgc = i_item;
         let ge = pg::sort_expression(sgc, tlist.cast())?;
         keys = pg_lappend(keys.cast(), ge)?.cast();
     }

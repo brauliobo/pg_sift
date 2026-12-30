@@ -25,6 +25,7 @@ use sift_cost::{
     scale_discount_exact as scale_discount,
 };
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_plan_ir::PgCostParams;
 pub fn pg_cost_params() -> PgCostParams {
     PgCostParams::from(snapshot_cost_params())
@@ -37,7 +38,7 @@ pub extern "C" fn sift_agg_fetch_cost(is_table: bool) -> f64 {
 }
 pub fn rel_read_cost_rs(rel: *const sift_abi::HostRelOptInfo) -> Result<f64, SiftError> {
     let p = pg_cost_params();
-    let ri = query::rel_info(rel.cast_mut().cast());
+    let ri = query::rel_info(rel.cast());
     let pages = ri.pages as f64;
     let tblspc = ri.tablespace;
     let tuples = ri.tuples;
@@ -139,7 +140,7 @@ pub fn native_read_cost_rs(
     rel: *const sift_abi::HostRelOptInfo,
 ) -> Result<f64, SiftError> {
     let params = pg_cost_params();
-    let ri = query::rel_info(rel.cast_mut().cast());
+    let ri = query::rel_info(rel.cast());
     let relid = ri.relid;
     let rel_pages = ri.pages as f64;
     let tblspc = ri.tablespace;
@@ -160,9 +161,7 @@ pub fn native_read_cost_rs(
         let ii = query::index_info(indexinfo);
         let ix_pages = ii.pages as f64;
         let mut clauses: *mut sift_abi::PgList = ptr::null_mut();
-        for ic in unsafe {
-            sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((indexclauses).cast())
-        } {
+        for ic in unsafe { list_iter_ptr::<sift_abi::PgNode>((indexclauses).cast()) } {
             let mi = query::node_fields::restriction(ic);
             clauses = pg_lappend(clauses.cast(), mi)?.cast();
         }
@@ -198,9 +197,7 @@ fn param_keyed(scan: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     }
     let pe = query::tail::path_extra(q.cast_mut());
     let indexclauses = pe.inner;
-    for ic in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((indexclauses).cast()) }
-    {
+    for ic in unsafe { list_iter_ptr::<sift_abi::PgNode>((indexclauses).cast()) } {
         let mi = query::node_fields::index_clause(ic);
         let ex = backend::run::param_ids(mi)?;
         if !bms_is_empty(ex.cast()) {
@@ -213,9 +210,7 @@ fn in_list_keys(ip: *const sift_abi::PgNode) -> Result<f64, SiftError> {
     let mut keys = 1.0f64;
     let pe = query::tail::path_extra(ip.cast_mut());
     let indexclauses = pe.inner;
-    for ic in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((indexclauses).cast()) }
-    {
+    for ic in unsafe { list_iter_ptr::<sift_abi::PgNode>((indexclauses).cast()) } {
         let mi = query::node_fields::index_clause(ic);
         let cl = mi;
         if node_tag(cl) == TAG_SAOP {
@@ -275,9 +270,7 @@ fn whole_index_only(ip: *const sift_abi::PgNode) -> bool {
     }
     let pe = query::tail::path_extra(ip.cast_mut());
     let indexclauses = pe.inner;
-    for ic in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((indexclauses).cast()) }
-    {
+    for ic in unsafe { list_iter_ptr::<sift_abi::PgNode>((indexclauses).cast()) } {
         if query::node_fields::index_column(ic) == 0 {
             return false;
         }
@@ -288,7 +281,7 @@ fn rel_scannable(
     root: *const sift_abi::HostPlannerInfo,
     rel: *const sift_abi::HostRelOptInfo,
 ) -> Result<bool, SiftError> {
-    let ri = query::rel_info(rel.cast_mut().cast());
+    let ri = query::rel_info(rel.cast());
     let relid = ri.relid as i64;
     if !root.is_null() && relid > 0 {
         let pi = query::planner_info(root.cast_mut());
@@ -302,9 +295,7 @@ fn rel_scannable(
         }
     }
     let indexlist = ri.indexes;
-    for item in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((indexlist).cast()) }
-    {
+    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((indexlist).cast()) } {
         let ca = backend::sift_range::index_owned(item)?;
         if ca != 0 {
             return Ok(true);
@@ -372,7 +363,7 @@ pub fn dim_price(
     let rel_id = ri.relid as u32;
     if (fact_relid != 0 && rel_id == fact_relid)
         || (!fact.is_null() && {
-            let fri = query::rel_info(fact.cast_mut().cast());
+            let fri = query::rel_info(fact.cast());
             rel_id == fri.relid as u32
         })
     {
@@ -389,9 +380,7 @@ pub fn dim_price(
         let cpaths = pe.outer;
         if !cpaths.is_null() {
             let (mut sum, mut raw) = (0.0, 0.0);
-            for p in
-                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((cpaths).cast()) }
-            {
+            for p in unsafe { list_iter_ptr::<sift_abi::PgNode>((cpaths).cast()) } {
                 sum += dim_price(root, p, keyed, fact_relid, fact)?;
                 let cpi = query::tail::path_info(p);
                 raw += cpi.total;
@@ -431,7 +420,7 @@ pub fn dim_price(
     let rel_pages = ri.pages as f64;
     let rel_tuples = ri.tuples;
     if !fact.is_null() {
-        let fri = query::rel_info(fact.cast_mut().cast());
+        let fri = query::rel_info(fact.cast());
         if dim_size_exceeds_fact(
             rel_pages,
             rel_tuples,

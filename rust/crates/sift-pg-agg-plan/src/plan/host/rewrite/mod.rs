@@ -386,7 +386,7 @@ pub(crate) fn json_expr(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] 
     let fe = fd_ptr(p, FD_JSONEXPR_FORMATTED_EXPR);
     let ps = fd_ptr(p, FD_JSONEXPR_PATH_SPEC);
     let pv = fd_ptr(p, FD_JSONEXPR_PASSING_VALUES);
-    [fe, ps, pv, ptr::null_mut::<sift_abi::PgNode>().cast()]
+    [fe, ps, pv, ptr::null_mut()]
 }
 
 pub(crate) fn json_defaults(a: *mut sift_abi::PgNode) -> [u64; 4] {
@@ -413,9 +413,9 @@ pub(crate) fn range_function(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode
     let p = a.cast_const();
     [
         fd_ptr(p, FD_RANGETBLFUNCTION_FUNCEXPR),
-        ptr::null_mut::<sift_abi::PgNode>().cast(),
-        ptr::null_mut::<sift_abi::PgNode>().cast(),
-        ptr::null_mut::<sift_abi::PgNode>().cast(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
     ]
 }
 
@@ -423,9 +423,9 @@ pub(crate) fn alternative_plans(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgN
     let p = a.cast_const();
     [
         fd_ptr(p, FD_ALTERNATIVESUBPLAN_SUBPLANS),
-        ptr::null_mut::<sift_abi::PgNode>().cast(),
-        ptr::null_mut::<sift_abi::PgNode>().cast(),
-        ptr::null_mut::<sift_abi::PgNode>().cast(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
     ]
 }
 
@@ -438,9 +438,9 @@ pub(crate) fn string_value(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 
     let p = a.cast_const();
     [
         inspect::string_value(p.cast_mut()),
-        ptr::null_mut::<sift_abi::PgNode>().cast(),
-        ptr::null_mut::<sift_abi::PgNode>().cast(),
-        ptr::null_mut::<sift_abi::PgNode>().cast(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
     ]
 }
 
@@ -448,9 +448,9 @@ pub(crate) fn group_having(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 
     let p = a.cast_const();
     [
         fd_ptr(p, FD_GROUPPATHEXTRADATA_HAVINGQUAL),
-        ptr::null_mut::<sift_abi::PgNode>().cast(),
-        ptr::null_mut::<sift_abi::PgNode>().cast(),
-        ptr::null_mut::<sift_abi::PgNode>().cast(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
     ]
 }
 
@@ -468,9 +468,9 @@ pub(crate) fn class_relids(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 
     let p = a.cast_const();
     [
         fd_ptr(p, FD_EQUIVALENCECLASS_EC_RELIDS),
-        ptr::null_mut::<sift_abi::PgNode>().cast(),
-        ptr::null_mut::<sift_abi::PgNode>().cast(),
-        ptr::null_mut::<sift_abi::PgNode>().cast(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
     ]
 }
 

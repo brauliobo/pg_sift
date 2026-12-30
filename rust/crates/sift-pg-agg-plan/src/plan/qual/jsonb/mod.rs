@@ -76,7 +76,7 @@ fn jq_fn_tag(fnoid: u32) -> u8 {
 }
 #[inline]
 pub fn col_def_is_present(d: &CSiftColDef) -> bool {
-    let s = cstr_from_u64(d.path.cast_mut().cast::<sift_abi::PgNode>().cast());
+    let s = cstr_from_u64(d.path.cast_mut().cast());
     s.len() > 8 && s.ends_with("#present")
 }
 #[inline]
@@ -514,7 +514,7 @@ pub fn jq_run(
 }
 pub fn col_def_has_kinds(d: &CSiftColDef) -> bool {
     d.store != SIFT_COLS_VAR
-        && !cstr_from_u64(d.path.cast_mut().cast::<sift_abi::PgNode>().cast()).is_empty()
+        && !cstr_from_u64(d.path.cast_mut().cast()).is_empty()
         && d.lane == 0
         && (d.flags & SIFT_COLD_DERIVED) == 0
 }

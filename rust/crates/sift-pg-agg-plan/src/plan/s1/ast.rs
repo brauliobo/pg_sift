@@ -22,22 +22,16 @@ use sift_host::SiftError;
 unsafe extern "C" {
     fn record_plan_function_dependency(root: *mut sift_abi::HostPlannerInfo, funcid: u32);
 }
-pub fn make_boolean_test(a0: u64, a1: u64) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    let value: Result<*mut sift_abi::PgNode, SiftError> = {
-        let (tag, arg, kind, location, offset) = {
-            (
-                9,
-                FD_NULLTEST_ARG,
-                FD_NULLTEST_NULLTESTTYPE,
-                FD_NULLTEST_LOCATION,
-                -1,
-            )
-        };
-        new_node(tag, [(arg, a0), (kind, a1), (location, offset as u64)]).map(|node| node)
-    };
-    out[0] = (value?) as usize as u64;
-    Ok(out)
+pub fn make_boolean_test(a0: u64, a1: u64) -> Result<u64, SiftError> {
+    new_node(
+        9,
+        [
+            (FD_NULLTEST_ARG, a0),
+            (FD_NULLTEST_NULLTESTTYPE, a1),
+            (FD_NULLTEST_LOCATION, (-1i64) as u64),
+        ],
+    )
+    .map(|n| n as usize as u64)
 }
 pub fn make_null_test(a0: u64, a1: u64, fl: i64) -> Result<u64, SiftError> {
     let (tag, arg, kind, location, offset) = {
@@ -127,10 +121,8 @@ pub fn copy_aggregate(
     fd_set(cp, FD_AGGREF_AGGTRANSNO, neg1);
     Ok(cp)
 }
-pub fn make_function(a0: u64, a1: u64, a2: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-    out[0] = (pg::make_func(a0, a1, a2, 0, 0, 0)?) as usize as u64;
-    Ok(out)
+pub fn make_function(a0: u64, a1: u64, a2: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+    pg::make_func(a0, a1, a2, 0, 0, 0).map(|n| n as usize as u64)
 }
 pub fn type_native(a0: u64) -> Result<(u64, u64), SiftError> {
     let nat = u64::from(crate::plan::node::datum::type_native(a0 as u32)?);
@@ -235,22 +227,25 @@ pub fn ast_append_int(a0: u64, a1: u64) -> Result<u64, SiftError> {
         Ok(pg::append_int(u2p(a0), a1 as i32 as i64)?);
     Ok((value?) as usize as u64)
 }
-pub fn array_info(a0: u64) -> Result<[u64; 4], SiftError> {
-    let mut out = [0u64; 4];
-
-    let value: Result<*mut sift_abi::PgNode, SiftError> = {
-        let ap = pg::array_info(a0)?;
-        let (arr, et) = (ap.array, ap.element);
-        let da = crate::plan::host::inlines::array_elements(arr, et)?;
-        out[1..4].copy_from_slice(&[
-            (da.nulls) as usize as u64,
-            (da.count as u32 as u64) | (et << 32),
-            (arr) as usize as u64,
-        ]);
-        Ok(da.values)
-    };
-    out[0] = (value?) as usize as u64;
-    Ok(out)
+#[derive(Copy, Clone, Debug)]
+pub struct ArrayInfo {
+    pub values: *mut sift_abi::PgNode,
+    pub nulls: *mut sift_abi::PgNode,
+    pub count: usize,
+    pub elem_type: u32,
+    pub array: *mut sift_abi::PgNode,
+}
+pub fn array_info(a0: u64) -> Result<ArrayInfo, SiftError> {
+    let ap = pg::array_info(a0)?;
+    let (arr, et) = (ap.array, ap.element);
+    let da = crate::plan::host::inlines::array_elements(arr, et)?;
+    Ok(ArrayInfo {
+        values: da.values,
+        nulls: da.nulls,
+        count: da.count as u32 as usize,
+        elem_type: et as u32,
+        array: arr,
+    })
 }
 pub fn make_var(a0: u64, a1: u64, a2: u64, i0: i64, i1: i64) -> Result<u64, SiftError> {
     let value: Result<*mut sift_abi::PgNode, SiftError> = Ok(pg::make_var(a0, i0, a1, i1, a2, 0)?);
@@ -327,13 +322,13 @@ pub fn widen(a0: u64) -> Result<u64, SiftError> {
 pub fn free(
     a0: *mut sift_abi::PgNode,
     a1: *mut sift_abi::PgNode,
-    a2: u64,
+    a2: *mut sift_abi::PgNode,
     a3: u64,
 ) -> Result<(), SiftError> {
     let _ = pg::free(a0)?;
     let _ = pg::free(a1)?;
-    if a2 != a3 {
-        let _ = pg::free(u2p(a2))?;
+    if a2 != u2p(a3) {
+        let _ = pg::free(a2)?;
     }
     Ok(())
 }

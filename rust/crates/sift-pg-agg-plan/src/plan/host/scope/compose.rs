@@ -29,7 +29,7 @@ pub fn scope_catalog(
     let [p0, p1] = [a.object, a.descriptor.cast()];
     let in_u = |i: usize| -> *mut sift_abi::PgNode {
         if a.context.is_null() {
-            ptr::null_mut::<sift_abi::PgNode>().cast()
+            ptr::null_mut()
         } else {
             unsafe { *a.context.cast::<*mut sift_abi::PgNode>().add(i) }
         }

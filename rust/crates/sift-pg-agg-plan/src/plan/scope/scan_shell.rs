@@ -72,9 +72,9 @@ pub fn jpar_barrier_event() -> Result<u32, SiftError> {
     if cur != 0 {
         return Ok(cur);
     }
-    let mut a = planner::WaitEventExtensionNew::default();
-    a.execute()?;
-    let ev = a.value0 as u32;
+    let ev = planner::pg_try(|| unsafe {
+        sift_pg_base::pg::externs::WaitEventExtensionNew(c"SiftJoinParBarrier".as_ptr())
+    })?;
     JPAR_GUARDS.with(|g| g.borrow_mut().ev = ev);
     Ok(ev)
 }
@@ -577,9 +577,13 @@ pub unsafe extern "C" fn sift_star_read_of(
             };
         }
         if star_period(xd.mode) {
-            let a = sift_pg_base::req!(planner::LookupTypeCache66; value0: u64::from(xd.ktype[0]))
-                .run()?;
-            r.range_tc = (a.value0 as usize as *mut sift_abi::PgNode).cast();
+            r.range_tc = planner::pg_try(|| unsafe {
+                sift_pg_base::pg::externs::lookup_type_cache(
+                    xd.ktype[0],
+                    crate::plan::abi::rewrite::TYPECACHE_RANGE_INFO,
+                )
+            })?
+            .cast();
         } else {
             r.range_tc = ptr::null_mut();
         }

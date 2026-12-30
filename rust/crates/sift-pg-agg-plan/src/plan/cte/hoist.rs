@@ -97,7 +97,7 @@ pub fn wrap_rte_offset_zero_rs(rte: *mut PgNode) -> Result<(), SiftError> {
     let colnames = if !eref.is_null() {
         fd_ptr(eref, FD_ALIAS_COLNAMES)
     } else {
-        ptr::null_mut::<c_void>().cast()
+        ptr::null_mut()
     };
     let coltypes = fd_ptr(rte, FD_RTE_COLTYPES);
     let coltypmods = fd_ptr(rte, FD_RTE_COLTYPMODS);

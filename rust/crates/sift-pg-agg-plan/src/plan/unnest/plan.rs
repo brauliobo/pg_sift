@@ -29,6 +29,7 @@ use sift_abi::pg::{BPCHAROID, FLOAT8OID, NUMERICOID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{SIFT_AGG_RESID_COLS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::zero::FromZeros;
 pub const UNNEST_FLOOR_ROWS: f64 = 100.0;
 pub use crate::plan::consts::SIFT_COL_ARRLEN_LANES_BYTE as SIFT_COL_ARRLEN_LANES;
@@ -55,8 +56,8 @@ pub fn quals_in_order_inner(
     infos: *mut sift_abi::PgList,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut ordered = ptr::null_mut();
-    for i in 0..list_len(infos.cast_const().cast())? {
-        let ri = list_nth(infos.cast_const().cast(), i)?;
+    for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(infos.cast()) } {
+        let ri = i_item;
         let rin = node_inspect(ri)?;
         let c_pt = crate::plan::host::pg::qual_cost(rin.ptrs[0].cast(), root.cast(), 0)?.per_tuple;
         let olen = list_len(ordered)?;

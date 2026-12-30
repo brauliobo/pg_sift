@@ -1,3 +1,4 @@
+use sift_pg_base::pg::ast::list_iter_ptr;
 #[cfg(feature = "host-pg")]
 pub mod inits;
 #[cfg(feature = "host-pg")]
@@ -319,10 +320,10 @@ fn filter_cands(
             )?
         };
         if is_or {
-            for ai in 0..list_len(cn.ptrs[0].cast())? {
+            for ai_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(cn.ptrs[0].cast()) } {
                 cands = filter_cands(
                     root,
-                    list_nth(cn.ptrs[0].cast(), ai)?.cast(),
+                    ai_item.cast(),
                     table,
                     cands,
                     aggplan_for_pres,
@@ -343,8 +344,8 @@ fn filter_cands(
         }
         if !c.is_null() {
             let mut seen = false;
-            for oi in 0..list_len(cands.cast_const().cast())? {
-                let o = unsafe { &*list_nth(cands.cast_const().cast(), oi)?.cast::<TestCand>() };
+            for oi_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(cands.cast()) } {
+                let o = unsafe { &*oi_item.cast::<TestCand>() };
                 let cnode = unsafe { (*c).node };
                 if o.r#where.is_null() && o.bind.is_null() && pg_equal(o.node.cast(), cnode.cast())?
                 {
@@ -377,8 +378,8 @@ fn where_or_cands(
         let c_ptr = item.cast::<TestCand>();
         let c = unsafe { &*c_ptr };
         let mut seen = !c.sp.is_null();
-        for oi in 0..list_len(cands.cast_const().cast())? {
-            let o = unsafe { &*list_nth(cands.cast_const().cast(), oi)?.cast::<TestCand>() };
+        for oi_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(cands.cast()) } {
+            let o = unsafe { &*oi_item.cast::<TestCand>() };
             if o.r#where.is_null() && o.bind.is_null() && pg_equal(o.node.cast(), c.node.cast())? {
                 seen = true;
             }
@@ -431,8 +432,8 @@ fn split_cands(
         let mut vr = requests::PlanAction::default();
         vr.arg0 = sx_ptr.cast();
         let vals = vr.execute(11)?.arg0;
-        for vi in 0..list_len(vals.cast())? {
-            let value = list_nth(vals.cast(), vi)?;
+        for vi_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(vals.cast()) } {
+            let value = vi_item;
             let c = cand_of(
                 root,
                 sx.sp.cast(),
@@ -839,8 +840,8 @@ unsafe fn add_or(
     let mut arms = ptr::null_mut();
     unsafe {
         let cand = &*b.cand;
-        for i in 0..list_len(or_args.cast_const().cast())? {
-            let arm = list_nth(or_args.cast_const().cast(), i)?;
+        for i_item in list_iter_ptr::<sift_abi::PgNode>(or_args.cast()) {
+            let arm = i_item;
             let mut q = ptr::null_mut();
             if !exists_has_subplan_param_inner(arm, cand.sp.cast())?
                 && exists_collect_inits_inner(

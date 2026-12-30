@@ -273,12 +273,12 @@ pub fn state_children(a: *mut sift_abi::PgNode) -> Result<[*mut sift_abi::PgNode
     let sq = if pt == 34 {
         fd_ptr(p, FD_SUBQUERYSCANSTATE_SUBPLAN)
     } else {
-        ptr::null_mut::<sift_abi::PgNode>().cast()
+        ptr::null_mut()
     };
     let cs = if pt == 46 {
         fd_ptr(p, FD_CTESCANSTATE_CTEPLANSTATE)
     } else {
-        ptr::null_mut::<sift_abi::PgNode>().cast()
+        ptr::null_mut()
     };
     Ok([lt, rt, sq, cs])
 }
@@ -318,7 +318,7 @@ pub fn aggregate_state(a: *mut sift_abi::PgNode) -> Result<[*mut sift_abi::PgNod
         let ap = pg::slot_info(sl, 0)?;
         ap.desc
     } else {
-        ptr::null_mut::<sift_abi::PgNode>().cast()
+        ptr::null_mut()
     };
     Ok([sp, fb, cps, td])
 }
@@ -384,7 +384,7 @@ pub fn update_state(
     let sl = fd_ptr(p, FD_SCANSTATE_SS_SCANTUPLESLOT);
     let cps = fd_ptr(p, FD_CUSTOMSCANSTATE_CUSTOM_PS);
     let ap = pg::scope_shell(p, ptr::null_mut(), 0)?;
-    Ok([sl, cps, ap, ptr::null_mut::<sift_abi::PgNode>().cast()])
+    Ok([sl, cps, ap, ptr::null_mut()])
 }
 pub fn index_scan_info(a: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
     let p = a;

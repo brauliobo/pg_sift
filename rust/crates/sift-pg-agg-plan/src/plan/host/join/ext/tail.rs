@@ -74,11 +74,7 @@ pub fn callback(
     c: u64,
     inp: &[*mut sift_abi::PgNode],
 ) -> Result<[*mut sift_abi::PgNode; 4], SiftError> {
-    let g = |i: usize| {
-        inp.get(i)
-            .copied()
-            .unwrap_or(ptr::null_mut::<sift_abi::PgNode>().cast())
-    };
+    let g = |i: usize| inp.get(i).copied().unwrap_or(ptr::null_mut());
     let mut out = [ptr::null_mut::<sift_abi::PgNode>(); 4];
     if c == 0 {
         out[0] = (invoke::bool_ptr_ptr(a, b, g(0))? as usize as *mut sift_abi::PgNode).cast();
@@ -267,7 +263,7 @@ pub fn add_join_path(
     let hv = if !value0.is_null() {
         fd_ptr(value0, FD_GROUPPATHEXTRADATA_HAVINGQUAL)
     } else {
-        ptr::null_mut::<sift_abi::PgNode>().cast()
+        ptr::null_mut()
     };
     crate::plan::rewrites::plan_paths::add_join_path_impl(
         a.cast(),

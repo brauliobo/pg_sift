@@ -223,7 +223,7 @@ impl HybPlanHost for S1HybPlanHost {
         let param = if saop.0 != 0 {
             pg_fields::nth((native_ast::scalar_args(saop.0 as *const _)) as *const _, 1)
         } else {
-            ptr::null_mut::<sift_abi::PgNode>().cast()
+            ptr::null_mut()
         };
         let (has_lim, lim, _) = initplan_info(self.root, param.cast())?;
         let wm = hybrid::planner_settings(&mut [0.0; 4])?.0 as i64;

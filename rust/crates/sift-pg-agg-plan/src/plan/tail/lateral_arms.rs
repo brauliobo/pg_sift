@@ -166,7 +166,7 @@ fn lu_rebuild_node(
                 set::behavior_expr(n, in_u64[3]);
                 n
             } else {
-                ptr::null_mut::<sift_abi::PgNode>().cast()
+                ptr::null_mut()
             };
             set::json_defaults(je, in_u64[2], oe);
             if jb[2] != 0 {
@@ -352,7 +352,7 @@ fn lu_ext_dispatch(
             let fe = if list_len(funcs) == 1 {
                 nodes::range_function(list_nth(funcs, 0)?.cast())[0]
             } else {
-                ptr::null_mut::<sift_abi::PgNode>().cast()
+                ptr::null_mut()
             };
             let ar = if !fe.is_null()
                 && tag_of(fe) == TAG_FUNC_EXPR

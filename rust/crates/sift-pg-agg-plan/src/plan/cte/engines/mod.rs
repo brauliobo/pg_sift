@@ -382,7 +382,7 @@ impl PgAstHost for SeriesHost {
                 let c2 = if c != 0 {
                     in_u64.first().copied().unwrap_or(0) as usize as *mut sift_abi::PgNode
                 } else {
-                    ptr::null_mut::<sift_abi::PgNode>().cast()
+                    ptr::null_mut()
                 };
                 let f0 = pg::constant_value(a as *mut _, 0)?.finite != 0;
                 let f1 = pg::constant_value(b as *mut _, 0)?.finite != 0;

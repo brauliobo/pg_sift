@@ -405,11 +405,7 @@ fn agg_par_init_or_reinit(
             pcxt,
             chunk,
             u64::from(n_units),
-            if reinit {
-                mcx
-            } else {
-                core::ptr::null_mut::<sift_abi::PgNode>().cast()
-            },
+            if reinit { mcx } else { core::ptr::null_mut() },
             mem::size_of::<CHybridParHdr>() as i64,
         )?;
         let hdr = io_out.0 as usize as *mut CHybridParHdr;

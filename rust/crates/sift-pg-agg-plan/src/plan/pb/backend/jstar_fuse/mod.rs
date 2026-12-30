@@ -1,3 +1,4 @@
+use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
 use sift_pg_base::pg::pg_try_call;
 #[cfg(feature = "host-pg")]
 pub mod fuse;
@@ -18,8 +19,7 @@ use crate::ile::safety::{agg_planned_rinfos_may_raise, agg_rinfos_may_raise};
 use crate::ile::safety_pred;
 use crate::plan::abi::unnest::CSiftAggCol;
 use crate::plan::host::client::{
-    arr_rw, fd_addr, fd_get, fd_set, fd_set_batch, list_length, list_ptr, node_tags, pull_vars,
-    read,
+    arr_rw, fd_addr, fd_get, fd_set, fd_set_batch, list_length, node_tags, pull_vars, read,
 };
 use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::fields::*;
@@ -64,11 +64,10 @@ pub fn member_flags(
         rs.cast(),
     )?;
     let mut fl = ptr::null_mut();
-    for i in 0..list_length(ms.cast()) as i64 {
+    for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(ms.cast()) } {
         let q = unsafe {
             pg_try_call(|| {
-                (sift_agg_unnest_test_qual(p.cast(), list_ptr(ms.cast(), i).cast()))
-                    .cast::<sift_abi::PgNode>()
+                (sift_agg_unnest_test_qual(p.cast(), i_item.cast())).cast::<sift_abi::PgNode>()
             })
         }?;
         if q.is_null() {
@@ -174,7 +173,7 @@ pub(crate) fn series_plan(
             return Ok(false);
         }
         let vs = pull_vars(e, PVC_RECURSE_PLACEHOLDERS)?;
-        for v in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(vs.cast()) } {
+        for v in unsafe { list_iter_ptr::<sift_abi::PgNode>(vs.cast()) } {
             let att = read::var_attno(v) as i64;
             let col_ptr = rcol.wrapping_byte_offset((att as isize - 1) * 44);
             let ty = fd_get(col_ptr, FD_SIFTAGGCOL_TYPID);
@@ -285,7 +284,7 @@ pub(crate) fn semi_join(
         field_pointer(rl, FD_RELOPTINFO_RELTARGET),
         FD_PATHTARGET_EXPRS,
     );
-    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(rtex.cast()) } {
+    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>(rtex.cast()) } {
         if pg::list_member(sre, item)? == 0 {
             return Ok(());
         }
@@ -297,7 +296,7 @@ pub(crate) fn semi_join(
     }
     let ks = pg::make_or_copy(26, ptr::null_mut())?;
     let krt = pg::empty_target()?;
-    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(sre.cast()) } {
+    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>(sre.cast()) } {
         pg::add_column(krt, item, 0)?;
     }
     pg::cost_target(rt, krt)?;
@@ -361,7 +360,7 @@ pub(crate) fn semi_join(
     );
     let fno = u64::from(sift_abi::pg::FIRST_NORMAL_OID);
     let mut cl = ptr::null_mut();
-    for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(rlist.cast()) } {
+    for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>(rlist.cast()) } {
         let cj = fd_get(ri, FD_RESTRICTINFO_CAN_JOIN);
         let ho = fd_get(ri, FD_RESTRICTINFO_HASHJOINOPERATOR);
         let lr = fd_ptr(ri, FD_RESTRICTINFO_LEFT_RELIDS);
@@ -454,7 +453,7 @@ pub(crate) fn equivalences(
             }
         }
         if inn >= 2 || (inn > 0 && hc != 0) {
-            for opf in unsafe { sift_pg_base::pg::ast::list_iter_oid(opfs.cast()) } {
+            for opf in unsafe { list_iter_oid(opfs.cast()) } {
                 if rz {
                     break;
                 }

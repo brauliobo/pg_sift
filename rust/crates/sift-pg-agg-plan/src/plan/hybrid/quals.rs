@@ -64,12 +64,11 @@ fn deconstruct_in_cxt<'a>(
     let old = crate::plan::host::pg::switch(cxt);
     let arr = ast::array_info(d)?;
     let _ = crate::plan::host::pg::switch(old);
-    let n = (arr[2] & 0xffff_ffff) as usize;
-    // SAFETY: `arr[0]` and `arr[1]` hold `n` elements from `deconstruct_array` in `cxt`.
+    // SAFETY: `arr.values` and `arr.nulls` hold `arr.count` elements from `deconstruct_array` in `cxt`.
     Ok((
-        unsafe { opt_slice(arr[0] as usize as *const usize, n) },
-        unsafe { opt_slice(arr[1] as usize as *const bool, n) },
-        arr[2] >> 32,
+        unsafe { opt_slice(arr.values.cast::<usize>(), arr.count) },
+        unsafe { opt_slice(arr.nulls.cast::<bool>(), arr.count) },
+        u64::from(arr.elem_type),
     ))
 }
 
@@ -725,7 +724,7 @@ pub fn eval_quals(
             let bytes = ((nkeys + nhint).max(1) as usize) * sizeof_sk;
             crate::plan::host::pg::context_alloc(cxt, bytes as u64)?
         } else {
-            core::ptr::null_mut::<sift_abi::PgNode>().cast()
+            ptr::null_mut()
         };
 
         (*ptr).exact_quals = true;

@@ -715,7 +715,7 @@ pub unsafe fn sift_agg_postgres_serial_path(
 ) -> *mut sift_abi::PgNode {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
-        run_pg(ptr::null_mut::<sift_abi::PgNode>().cast(), || {
+        run_pg(ptr::null_mut(), || {
             postgres_path_for(
                 root.cast(),
                 input_rel.cast(),

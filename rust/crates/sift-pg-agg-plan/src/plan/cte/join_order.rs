@@ -23,7 +23,6 @@ use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -107,7 +106,7 @@ fn expr_nonnull_rs(
             .raw
             .cast::<sift_abi::PgNode>()
         } else {
-            ptr::null_mut::<c_void>().cast()
+            ptr::null_mut()
         };
         if !te.is_null() {
             let (_, _, ipk) = node_tags(input);
@@ -116,7 +115,7 @@ fn expr_nonnull_rs(
             } else if ipk == 7 && fd_get(input, FD_PLAN_QUAL) == 0 && quiet_plan_rs(input)? {
                 fd_ptr(input, FD_SUBQ_SUBPLAN)
             } else {
-                ptr::null_mut::<c_void>().cast()
+                ptr::null_mut()
             };
             return expr_nonnull_rs(read::tle_expr(te).cast(), child);
         }

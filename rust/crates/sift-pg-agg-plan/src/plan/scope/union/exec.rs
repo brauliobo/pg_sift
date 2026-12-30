@@ -650,7 +650,7 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                     let scope_ix = if probe.leg0_ok {
                         union_open_scope_ix(probe.scope_ix)?
                     } else {
-                        core::ptr::null_mut::<PgNode>().cast()
+                        core::ptr::null_mut()
                     };
                     let mut load_after = 0u64;
                     if !scope_ix.is_null() {

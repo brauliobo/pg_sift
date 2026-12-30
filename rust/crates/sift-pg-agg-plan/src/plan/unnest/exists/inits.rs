@@ -30,6 +30,7 @@ use sift_abi::pg::INT8OID;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
+use sift_pg_base::pg::ast::list_iter_ptr;
 fn rewrite_in_sublink(
     sub: *mut sift_abi::handles::Query,
     sl_ptr: *mut sift_abi::PgNode,
@@ -524,8 +525,8 @@ fn append_init_unique(
     isp: *mut sift_abi::handles::SubPlan,
 ) -> Result<(), SiftError> {
     let pid = node_inspect(isp.cast())?.i32s[2];
-    for i in 0..list_len((*inits).cast())? {
-        if node_inspect(list_nth((*inits).cast(), i)?)?.i32s[2] == pid {
+    for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>((*inits).cast()) } {
+        if node_inspect(i_item)?.i32s[2] == pid {
             return Ok(());
         }
     }

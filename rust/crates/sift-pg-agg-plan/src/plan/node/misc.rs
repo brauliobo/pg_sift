@@ -1,6 +1,7 @@
 //! Live C-ABI cutover for FIFO, lateral registration, window tlist rewrite,
 //! pg_exec lifecycle, builtin proc syscache, cube/linear/numeric-paths, and
 //! OSA mode/ship (replaces `src/host_pg/agg_exec_misc.c`).
+use sift_pg_base::pg::ast::list_iter_int;
 
 use crate::hooks::pg_fields;
 use crate::plan::abi::unnest::PROVOLATILE_VOLATILE;
@@ -20,7 +21,7 @@ use sift_host::SiftError;
 use super::{
     INT2OID, INT4OID, INT8OID, NUMERICOID, RECORDOID, SAGG_AVG, SAGG_SRC_ATTR, SAGG_SUM,
     SVD_PG_EXPR, pg_alloc_cx, pg_bms_add, pg_free, pg_lappend, pg_lappend_oid, pg_list_len,
-    pg_list_nth, pg_list_nth_int, rs_out, rs_void,
+    pg_list_nth, rs_out, rs_void,
 };
 use crate::hooks::sift_agg_pgexpr_item;
 use crate::hooks::{agg_preagg_star_ok_inner, agg_spec_cubeable_inner};
@@ -602,8 +603,8 @@ pub unsafe extern "C" fn sift_agg_numeric_paths(
         // SAFETY: caller guarantees `spec_ptr` is valid.
         let spec = unsafe { &*spec_ptr };
         let mut paths = ptr::null_mut();
-        for i in 0..pg_list_len(spec.exact_numeric_paths.cast())? {
-            let leaf = pg_list_nth_int(spec.exact_numeric_paths.cast(), i)?;
+        for i_item in unsafe { list_iter_int(spec.exact_numeric_paths.cast()) } {
+            let leaf = i_item;
             paths = pg_bms_add(paths, leaf)?.cast();
         }
         for a in unsafe { guard::opt_slice(spec.agg, spec.naggs.max(0) as usize) } {

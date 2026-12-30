@@ -24,7 +24,7 @@ use crate::plan::rewrites::partition_sig::build_source_sig_rs;
 use crate::plan::rewrites::plan::{add_group_path_impl, compile_on_impl, index_usable_impl};
 use crate::plan::tail::topn_cost::rows_add_impl;
 use crate::plan::tail::topn_rows::rows_compile_impl;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
@@ -668,7 +668,7 @@ pub fn partition_paths_impl(
     let having = if !extra.is_null() {
         nodes::group_having(extra)[0]
     } else {
-        ptr::null_mut::<c_void>().cast()
+        ptr::null_mut()
     };
     add_group_path_impl(&raw mut first, output_rel, group_exprs, having)
 }

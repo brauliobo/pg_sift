@@ -27,7 +27,7 @@ pub unsafe fn s1_pg_call<T>(default: T, f: impl FnOnce() -> Result<T, SiftError>
 pub unsafe fn s1_pg_ptr(
     f: impl FnOnce() -> Result<*mut sift_abi::PgNode, SiftError>,
 ) -> *mut sift_abi::PgNode {
-    unsafe { s1_pg_call(ptr::null_mut::<sift_abi::PgNode>().cast(), f) }
+    unsafe { s1_pg_call(ptr::null_mut(), f) }
 }
 #[inline]
 pub fn s1_special_vars() -> Result<(u32, u32, u32), SiftError> {

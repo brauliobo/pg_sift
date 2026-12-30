@@ -42,6 +42,7 @@ use sift_pg_agg_abi::agg::{CSiftAggXElem, SIFT_AGG_XELEM_COLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggLeaves;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
+use sift_pg_base::pg::ast::list_iter_ptr;
 const ARRAY_DEFAULT_ELEMS: f64 = 10.0;
 fn call_sides(
     e: *const sift_abi::PgNode,
@@ -344,9 +345,8 @@ pub unsafe fn members_column_inner(
         };
         let el = ext_stream_mut(x, stream);
         let mut at = 0usize;
-        let nlen = list_len((*names_ptr).cast())?;
-        for i in 0..nlen {
-            let ns = node_inspect(list_nth((*names_ptr).cast(), i)?)?.cstr;
+        for i_item in list_iter_ptr::<sift_abi::PgNode>((*names_ptr).cast()) {
+            let ns = node_inspect(i_item)?.cstr;
             if el.col_leaf[at] != SIFT_AGG_ORD_LEAF
                 && !el.col_kind[at]
                 && sift_pg_base::cstr::cstr_bytes(ns) == name_bytes

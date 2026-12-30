@@ -216,7 +216,7 @@ pub fn add_join_path_impl(
             let tgt = nodes::relation_target(out_rel.cast())[0] as usize as *mut sift_abi::PgNode;
             postgres_path_for(root, inp.cast(), out_rel.cast(), tgt, having, groups, false)?
         } else {
-            ptr::null_mut::<c_void>().cast()
+            ptr::null_mut()
         };
         if postgres && pg_path.is_null() {
             return Ok(());
@@ -455,7 +455,7 @@ pub fn add_join_path_impl(
             let detail = if spill > 0.0 {
                 catalog::hash_limit(held.to_bits(), (need / 1024.0).to_bits())?
             } else {
-                ptr::null_mut::<c_void>().cast()
+                ptr::null_mut()
             };
             let _ = sift_agg_arm_priced_spill(
                 (SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut()).cast(),

@@ -1,3 +1,4 @@
+use sift_pg_base::pg::ast::list_iter_oid;
 #[cfg(feature = "host-pg")]
 pub mod lookup;
 use crate::hooks::{
@@ -15,8 +16,8 @@ use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
     C_COLLATION_OID, CSiftAggKey, F_JSONB_BUILD_ARRAY_ANY, FIRST_NORMAL_OID, TEXT_EQUAL_OP,
     bms_intersect, bms_is_member, bms_is_subset, bms_mask_u64x4, bms_members, bms_num_members,
-    bms_singleton, list_append, list_concat_unique_ptr, list_len, list_nth, list_nth_oid, p_u64,
-    pg_equal, pg_expr_type, pg_expr_type_mod_coll, pg_node_tag, pg_plain_var, pg_pull_var_clause,
+    bms_singleton, list_append, list_concat_unique_ptr, list_len, list_nth, p_u64, pg_equal,
+    pg_expr_type, pg_expr_type_mod_coll, pg_node_tag, pg_plain_var, pg_pull_var_clause,
     pg_pull_varnos, pg_var_info,
 };
 use core::ffi::c_void;
@@ -194,18 +195,14 @@ fn dim_key_of(
         return Ok((
             join_role(ptr::from_ref(sh).cast_mut().cast(), pv)?,
             pv,
-            ptr::null_mut::<sift_abi::PgNode>().cast(),
+            ptr::null_mut(),
         ));
     }
     if d < 0
         || join_host::ext::pgexpr_plan_ok(ptr::null_mut(), e)? == 0
         || expr_role_impl(sh, e, true)? != d
     {
-        return Ok((
-            ROLE_NONE,
-            ptr::null_mut::<sift_abi::PgNode>().cast(),
-            ptr::null_mut::<sift_abi::PgNode>().cast(),
-        ));
+        return Ok((ROLE_NONE, ptr::null_mut(), ptr::null_mut()));
     }
     let first_rel = bms_members((sh.dim[d as usize].rels).cast())?
         .first()
@@ -283,9 +280,8 @@ fn class_equality(
     };
     let ptype = pg_expr_type(probe)?;
     let opfs = join_host::structs::equivalence(ec)?[2] as usize as *mut sift_abi::PgList;
-    let n = list_len(opfs)?;
-    for i in 0..n {
-        let opf = list_nth_oid(opfs, i)?;
+    for i_item in unsafe { list_iter_oid(opfs as usize as *const _) } {
+        let opf = i_item;
         if opf < FIRST_NORMAL_OID {
             let eq =
                 join_host::family_member(u64::from(opf), u64::from(ptype), u64::from(ktype), 3)?

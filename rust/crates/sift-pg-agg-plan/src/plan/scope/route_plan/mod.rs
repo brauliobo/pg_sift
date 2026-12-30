@@ -1,3 +1,4 @@
+use sift_pg_base::pg::ast::list_iter_oid;
 #[cfg(feature = "host-pg")]
 pub mod plan;
 use crate::plan::abi::scope::CSiftScopeLeg;
@@ -15,8 +16,8 @@ use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::{exec, nodes};
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, PgScopeHost, cstr_to_pg, expr_eq, guc_snapshot, lappend,
-    list_append_unique_oid, list_len, list_make1, list_member_oid, list_nth, list_nth_oid, p2u,
-    pg_alloc_typed, pg_free, rte_fetch, scope_pg_call, strip_relabel, tag, u2p,
+    list_append_unique_oid, list_len, list_make1, list_member_oid, list_nth, p2u, pg_alloc_typed,
+    pg_free, rte_fetch, scope_pg_call, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::route_cache::{
     CSiftAggScopeRoute, scope_route_cache_clear_cx, scope_route_cache_get, scope_route_cache_put,
@@ -711,8 +712,8 @@ fn host_ext(
                 let heap = cat::relation_open(oid)?;
                 let ixs =
                     crate::plan::host::scope::summary::scope_read_indexes(heap)? as usize as u64;
-                for j in 0..list_len(ixs)? {
-                    let ix = cat::index_open(u64::from(list_nth_oid(ixs, j)?))?;
+                for j_item in unsafe { list_iter_oid(ixs as usize as *const _) } {
+                    let ix = cat::index_open(u64::from(j_item))?;
                     rels = collect_index_scope_rels(ix, rels.cast())?.cast();
                     let _ = cat::index_close(ix, PG_LOCK_ACCESS_SHARE)?;
                 }
@@ -805,11 +806,11 @@ pub unsafe extern "C" fn sift_agg_scope_unread(ps: *const c_void) -> *const c_ch
                 let ixs =
                     crate::plan::host::scope::summary::scope_read_indexes(heap)? as usize as u64;
                 let mut why: *const c_char = ptr::null();
-                for j in 0..list_len(ixs)? {
+                for j_item in list_iter_oid(ixs as usize as *const _) {
                     if !why.is_null() {
                         continue;
                     }
-                    let ixoid = list_nth_oid(ixs, j)?;
+                    let ixoid = j_item;
                     let index = cat::index_open(u64::from(ixoid))?;
                     let ixrels = collect_index_scope_rels(index, core::ptr::null_mut())?;
                     let mut holds = false;

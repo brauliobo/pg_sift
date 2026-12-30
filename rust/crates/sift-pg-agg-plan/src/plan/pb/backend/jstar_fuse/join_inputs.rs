@@ -3,7 +3,7 @@ use crate::ile::safety_pred;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::inlines::{host_op, new_node};
 use crate::plan::host::pg;
-use core::ffi::c_void;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::pg_try_call;
 pub(crate) enum BlockingStep {
     No,
@@ -187,7 +187,7 @@ pub(crate) fn join_passes(
         || !crate::plan::host::client::bitmap(rel_nn.cast())
             .member((read::var_attno(dc) as i64) as i32);
     let mut ar = ptr::null_mut();
-    for f in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(fl.cast()) } {
+    for f in unsafe { list_iter_ptr::<sift_abi::PgNode>(fl.cast()) } {
         let opno = fd_get(f, FD_OPEXPR_OPNO);
         let fargs = fd_ptr(f, FD_OPEXPR_ARGS);
         let fa0 = list_node(fargs.cast(), 0).cast();
@@ -420,7 +420,7 @@ pub(crate) fn join_tests(shape: *mut sift_abi::PgNode) -> JoinTestsInfo {
         resid: fd_ptr(shape, FD_SIFTAGGJOINSHAPE_RESID),
         fact_ji: fd_ptr(fc, FD_RELOPTINFO_JOININFO),
         series_args: if !sr.is_null() {
-            read::func_args(sr).cast::<c_void>().cast()
+            read::func_args(sr).cast()
         } else {
             core::ptr::null_mut()
         },

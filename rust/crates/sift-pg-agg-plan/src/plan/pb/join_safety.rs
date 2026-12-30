@@ -5,13 +5,13 @@ use crate::plan::consts::{RTE_CTE, RTE_FUNCTION, TAG_FUNCEXPR};
 use crate::plan::consts::{RTE_SUBQUERY_WORD as RTE_SUBQUERY, RTE_VALUES};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_ptr;
 fn dim_clauses(
     rinfos: *const sift_abi::PgList,
     rels: *mut sift_abi::PgBitmapset,
     mut clauses: *mut sift_abi::PgList,
 ) -> Result<*mut sift_abi::PgList, SiftError> {
-    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((rinfos).cast()) }
-    {
+    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((rinfos).cast()) } {
         let rii = query::restrict_info(item.cast());
         if !crate::plan::host::client::bitmap(rii.clause_relids)
             .subset(crate::plan::host::client::bitmap(rels))
@@ -33,8 +33,8 @@ pub fn join_rel_raises_impl(
     rel: *const sift_abi::HostRelOptInfo,
     rels: *mut sift_abi::PgBitmapset,
 ) -> Result<bool, SiftError> {
-    let ri = query::rel_info(rel.cast_mut().cast());
-    let rli = query::rel_lists(rel.cast_mut().cast());
+    let ri = query::rel_info(rel.cast());
+    let rli = query::rel_lists(rel.cast());
     let rte = query::planner_rt(root, ri.relid);
     let rti = query::rte_info(rte.cast());
     let scanned = match rti.kind {
@@ -60,8 +60,7 @@ fn rinfos_memoize_may_raise(
     rinfos: *const sift_abi::PgList,
 ) -> Result<bool, SiftError> {
     let mut raises = false;
-    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((rinfos).cast()) }
-    {
+    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((rinfos).cast()) } {
         let rii = query::restrict_info(item.cast());
         if (rii.flags & 1) == 0 && node_tag(rii.clause.cast()) != TAG_SUBPLAN {
             raises |= backend::jstar_fuse::join_inputs::expression_safety(
@@ -97,9 +96,7 @@ pub fn join_memoize_params_may_raise_impl(
         let rta = query::planner_rt(root, eri.relid);
         if !rta.is_null() {
             let rti = query::rte_info(rta.cast());
-            for item in unsafe {
-                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((rti.functions).cast())
-            } {
+            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((rti.functions).cast()) } {
                 let fe = query::node_fields::range_function(item);
                 let expr = if node_tag(fe.cast()) == TAG_FUNCEXPR {
                     query::tail::op_func_info(fe).args

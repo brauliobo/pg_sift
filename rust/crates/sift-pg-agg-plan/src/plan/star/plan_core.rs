@@ -249,12 +249,12 @@ fn star_add(p: *mut sift_abi::PgNode, s: &StarStmt<'_>) -> Result<(), SiftError>
             if !dim.left && dim.nkeys == 1 {
                 dim.fvar[0]
             } else {
-                ptr::null_mut::<sift_abi::PgNode>().cast()
+                ptr::null_mut()
             },
             if !dim.left && dim.nkeys == 1 {
                 dim.dvar[0].cast()
             } else {
-                ptr::null_mut::<sift_abi::PgNode>().cast()
+                ptr::null_mut()
             },
             d as i64,
         )?;

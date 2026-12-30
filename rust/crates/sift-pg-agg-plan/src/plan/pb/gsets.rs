@@ -65,7 +65,7 @@ fn having_disallowed_walk(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     pg_expr_walk(n, &mut having_disallowed_walk)
 }
 pub(super) fn gset_having_safe_rs(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    let ql = query::query_lists(q.cast_mut());
+    let ql = query::query_lists(q);
     let hq = ql.having;
     if hq.is_null() {
         return Ok(true);
@@ -88,7 +88,7 @@ fn const_finite_bound(n: *const sift_abi::PgNode) -> Result<Option<(ArithBound, 
     }
     let tag = node_tag(n);
     if tag == TAG_CONST {
-        let ci = query::const_info(n.cast_mut());
+        let ci = query::const_info(n);
         if ci.is_null != 0 {
             return Ok(None);
         }
@@ -107,7 +107,7 @@ fn const_finite_bound(n: *const sift_abi::PgNode) -> Result<Option<(ArithBound, 
         return Ok(arith_const_bound(v).map(|b| (b, v)));
     }
     if tag == TAG_FUNCEXPR {
-        let fi = query::tail::op_func_info(n.cast_mut());
+        let fi = query::tail::op_func_info(n);
         if list_len(fi.args) == 1 && is_widening_int_cast(fi.function, true) {
             return const_finite_bound(list_nth(fi.args, 0));
         }
@@ -119,7 +119,7 @@ fn nullif_zero_arg(
     int_mode: bool,
     want_type: u32,
 ) -> Result<*const sift_abi::PgNode, SiftError> {
-    let oi = query::tail::op_func_info(n.cast_mut());
+    let oi = query::tail::op_func_info(n);
     if list_len(oi.args) != 2 {
         return Ok(ptr::null());
     }
@@ -174,7 +174,7 @@ fn bounded_int_expr(
     let tag = node_tag(n);
     if tag == TAG_VAR || tag == TAG_AGGREF {
         if tag == TAG_AGGREF {
-            let ai = query::tail::aggref_info(n.cast_mut());
+            let ai = query::tail::aggref_info(n);
             if ai.levelsup != 0 {
                 return Ok(None);
             }
@@ -200,7 +200,7 @@ fn bounded_int_expr(
         return Ok(None);
     }
     if tag == TAG_FUNCEXPR {
-        let fi = query::tail::op_func_info(n.cast_mut());
+        let fi = query::tail::op_func_info(n);
         if list_len(fi.args) == 1 && matches!(fi.function, F_INT4_INT2 | F_INT8_INT2 | F_INT8_INT4)
         {
             return bounded_int_expr(q, list_nth(fi.args, 0));
@@ -227,7 +227,7 @@ fn bounded_real_expr(
     }
     let tag = node_tag(n);
     if tag == TAG_FUNCEXPR {
-        let fi = query::tail::op_func_info(n.cast_mut());
+        let fi = query::tail::op_func_info(n);
         let ok_cast = if is_f8 {
             matches!(fi.function, F_FLOAT8_INT2 | F_FLOAT8_INT4 | F_FLOAT8_INT8)
         } else {
@@ -252,7 +252,7 @@ fn bounded_real_expr(
         return Ok(None);
     }
     if tag == TAG_OPEXPR {
-        let oi = query::tail::op_func_info(n.cast_mut());
+        let oi = query::tail::op_func_info(n);
         let fn_oid = if oi.function != 0 {
             oi.function
         } else {

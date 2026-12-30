@@ -138,7 +138,7 @@ fn find_join(root: *mut sift_abi::PgNode, j: &mut PushJoin) -> Result<bool, Sift
         join_host::structs::tail::join_sides(list_nth(join_info_list.cast(), 0)?.cast(), 0)?[1]
             as usize as *mut sift_abi::PgNode
     } else {
-        ptr::null_mut::<sift_abi::PgNode>().cast()
+        ptr::null_mut()
     };
     j.semi = !j.semi_rhs.is_null();
     let mut joining = ptr::null_mut();
@@ -495,12 +495,12 @@ fn fact_probe(
             let op_par = if !op.is_null() {
                 join_host::complex::tail::path_info(op)?[2] as usize as *mut sift_abi::PgNode
             } else {
-                ptr::null_mut::<sift_abi::PgNode>().cast()
+                ptr::null_mut()
             };
             let ip_par = if !ip.is_null() {
                 join_host::complex::tail::path_info(ip)?[2] as usize as *mut sift_abi::PgNode
             } else {
-                ptr::null_mut::<sift_abi::PgNode>().cast()
+                ptr::null_mut()
             };
             if !op_par.is_null()
                 && bms_is_member(
@@ -551,7 +551,7 @@ fn fact_probe(
             let op_par = if !op.is_null() {
                 join_host::complex::tail::path_info(op)?[2] as usize as *mut sift_abi::PgNode
             } else {
-                ptr::null_mut::<sift_abi::PgNode>().cast()
+                ptr::null_mut()
             };
             let op_kind = if !op_par.is_null() {
                 (join_host::structs::relation(op_par)?[0] & 0xff) as u32

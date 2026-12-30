@@ -57,6 +57,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{
     CSiftAggXElem, CSiftAggXTest, SIFT_AGG_XELEM_COLS, SIFT_AGG_XSTREAMS, SIFT_AGG_XTESTS,
 };
+use sift_pg_base::pg::ast::list_iter_ptr;
 fn stream_of<'a>(
     p: *mut sift_abi::PgNode,
     st: &'a mut TestStreams,
@@ -356,8 +357,8 @@ unsafe fn store_tests(p: *mut crate::plan::abi::rewrite::CAggPlan) -> Result<boo
     let pv = agg_plan_view(p);
     unsafe {
         let x = &mut *(*pv.xseed);
-        for i in 0..list_len((*pv.tests).cast())? {
-            let b = &*list_nth((*pv.tests).cast(), i)?.cast::<TestBuilt>();
+        for i_item in list_iter_ptr::<sift_abi::PgNode>((*pv.tests).cast()) {
+            let b = &*i_item.cast::<TestBuilt>();
             x.test[x.ntests as usize] = b.test;
             x.ntests += 1;
             let p1 = if !(*b.cand).sp.is_null() {
@@ -519,8 +520,8 @@ unsafe fn test_flag(
 ) -> Result<c_int, SiftError> {
     let pv = agg_plan_view(p.cast_mut());
     unsafe {
-        for i in 0..list_len((*pv.tests).cast())? {
-            let b = &*list_nth((*pv.tests).cast(), i)?.cast::<TestBuilt>();
+        for i_item in list_iter_ptr::<sift_abi::PgNode>((*pv.tests).cast()) {
+            let b = &*i_item.cast::<TestBuilt>();
             if (*b.cand).r#where.is_null() && pg_equal((*b.cand).node.cast(), node.cast())? {
                 return Ok(b.index);
             }
@@ -586,8 +587,8 @@ pub unsafe extern "C" fn sift_agg_unnest_split_flag(
     pg_call_ret(-1, || {
         let pv = agg_plan_view(p.cast_mut());
         unsafe {
-            for i in 0..list_len((*pv.tests).cast())? {
-                let b = &*list_nth((*pv.tests).cast(), i)?.cast::<TestBuilt>();
+            for i_item in list_iter_ptr::<sift_abi::PgNode>((*pv.tests).cast()) {
+                let b = &*i_item.cast::<TestBuilt>();
                 let c = &*b.cand;
                 if c.sp == sp.cast() && !c.bind.is_null() && pg_equal(c.value.cast(), value.cast())?
                 {
@@ -607,8 +608,8 @@ pub unsafe fn unnest_test_ri_inner(
         if ri == (*pv.sub_qual).cast() {
             return Ok(true);
         }
-        for i in 0..list_len((*pv.tests).cast())? {
-            let b = &*list_nth((*pv.tests).cast(), i)?.cast::<TestBuilt>();
+        for i_item in list_iter_ptr::<sift_abi::PgNode>((*pv.tests).cast()) {
+            let b = &*i_item.cast::<TestBuilt>();
             if (*b.cand).r#where == ri.cast() {
                 return Ok(true);
             }

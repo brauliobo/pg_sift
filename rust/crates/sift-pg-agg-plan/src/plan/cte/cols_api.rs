@@ -139,7 +139,7 @@ pub fn plan_json_vars_or_test_rs(
     if e == 0 || checks::has_jsonb(e)? == 0 {
         return expressions::copy_node(pg_ptr(e)).map(ptr_u);
     }
-    with_cols_host(ptr::null_mut::<sift_abi::PgNode>().cast(), |h| {
+    with_cols_host(ptr::null_mut(), |h| {
         cols::run_json_vars(h, u64_p(p), e, values, is_test)
     })
 }
@@ -358,14 +358,10 @@ pub fn resolve_datum_col_rs(
     )
 }
 pub fn gen_raises_rs(aggs: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    with_cols_host(ptr::null_mut::<sift_abi::PgNode>().cast(), |h| {
-        cols::run_gen_raises(h, u64_p(aggs))
-    })
+    with_cols_host(ptr::null_mut(), |h| cols::run_gen_raises(h, u64_p(aggs)))
 }
 pub fn piped_keeps_fact_rs(p: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    with_cols_host(ptr::null_mut::<sift_abi::PgNode>().cast(), |h| {
-        cols::run_piped_keeps_fact(h, u64_p(p))
-    })
+    with_cols_host(ptr::null_mut(), |h| cols::run_piped_keeps_fact(h, u64_p(p)))
 }
 pub fn derived_col_rs(
     p: *mut sift_abi::PgNode,
@@ -385,8 +381,6 @@ pub fn pg_derived_col_rs(
         && with_cols_host(co, |h| cols::run_pg_derived_col(h, u64_p(p), u64_p(e), key))?)
 }
 pub fn single_refused_rs(p: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    with_cols_host(ptr::null_mut::<sift_abi::PgNode>().cast(), |h| {
-        cols::run_single_refused(h, u64_p(p))
-    })?;
+    with_cols_host(ptr::null_mut(), |h| cols::run_single_refused(h, u64_p(p)))?;
     Ok(())
 }

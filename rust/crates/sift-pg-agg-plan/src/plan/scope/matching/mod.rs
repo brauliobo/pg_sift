@@ -450,7 +450,7 @@ fn one_path(a: u64, c: &Cond, varno: i32, leg: &CSiftScopeLeg) -> Result<*mut Pg
     let qn = if quals != 0 {
         nodes::ands_explicit(quals)?
     } else {
-        ptr::null_mut::<PgNode>().cast()
+        ptr::null_mut()
     };
     let _ = tail::set_query_jointree_fields(s, qn)?;
     Ok(s)

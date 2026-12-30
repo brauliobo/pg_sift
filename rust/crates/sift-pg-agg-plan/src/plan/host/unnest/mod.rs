@@ -2,18 +2,15 @@
 pub mod ops;
 #[cfg(feature = "host-pg")]
 pub mod plan_exec;
+pub use crate::pg::p2u;
 use crate::plan::host::client::{fd_batch, fd_get, list_length, node_tags, read};
 use crate::plan::host::client::{fd_ptr, field_pointer, list_node};
 use crate::plan::host::fields::*;
 use crate::plan::host::inspect;
+pub use crate::plan::host::join::u2p;
 use crate::plan::unnest::host::SiftUnPgNode;
 use core::ptr;
 use sift_host::SiftError;
-#[inline]
-pub fn u2p(v: u64) -> *mut sift_abi::PgNode {
-    v as usize as *mut sift_abi::PgNode
-}
-pub use crate::pg::p2u;
 fn inspect_plan_or_state(
     n: *const sift_abi::PgNode,
     hint: u32,

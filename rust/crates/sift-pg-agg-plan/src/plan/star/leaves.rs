@@ -602,7 +602,7 @@ pub fn dim_leaves_next(l_u64: *mut sift_abi::PgNode) -> Result<*mut sift_abi::Pg
     Ok(if emitted {
         host.l.emitted
     } else {
-        ptr::null_mut::<sift_abi::PgNode>().cast()
+        ptr::null_mut()
     })
 }
 

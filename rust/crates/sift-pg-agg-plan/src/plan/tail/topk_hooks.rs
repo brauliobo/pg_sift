@@ -170,7 +170,7 @@ pub fn order_items_impl(
             } else if et == TAG_RELABEL {
                 nodes::relabel(e)[0] as usize as *mut sift_abi::PgNode
             } else {
-                ptr::null_mut::<sift_abi::PgNode>().cast()
+                ptr::null_mut()
             };
             let ce = if !arg.is_null() && expr_type_mod_coll(arg)?.0 == expr_type_mod_coll(e)?.0 {
                 arg
@@ -374,7 +374,7 @@ fn pg_hooks_ext(
             let mut sub = if tag_of(a as usize as *mut sift_abi::PgNode) == TAG_SUBQ_PATH {
                 nodes::path_children(a as *const _)[0] as usize as *mut sift_abi::PgNode
             } else {
-                ptr::null_mut::<sift_abi::PgNode>().cast()
+                ptr::null_mut()
             };
             if !sub.is_null() && tag_of(sub) == TAG_PROJ_PATH {
                 sub = nodes::path_children(sub.cast())[0] as usize as *mut sift_abi::PgNode;

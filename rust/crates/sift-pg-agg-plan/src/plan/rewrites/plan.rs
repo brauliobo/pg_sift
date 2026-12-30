@@ -227,7 +227,7 @@ pub fn compile_head_impl(
         let h_in = if !extra.is_null() {
             nodes::group_having(extra)[0]
         } else {
-            ptr::null_mut::<sift_abi::PgNode>().cast()
+            ptr::null_mut()
         };
         let having = if h_in.is_null() {
             ptr::null_mut()

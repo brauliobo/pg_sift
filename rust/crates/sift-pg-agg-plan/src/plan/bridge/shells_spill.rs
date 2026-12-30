@@ -101,6 +101,7 @@ pub unsafe fn sift_star_radix_free(rx: *mut CSiftStarRadix) {
         sift_host_free(rx);
     }
 }
+
 pub unsafe fn sift_star_radix_stream_nulls(
     rx: *mut CSiftStarRadix,
     sh: *const CSiftStarShape,
@@ -109,8 +110,8 @@ pub unsafe fn sift_star_radix_stream_nulls(
     ctx: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ca = sift_pg_base::req!(planner::MemAllocsetCreate; arg0: (*rx).cx.cast(), arg2: c"sift agg star NULL keys".as_ptr().cast_mut().cast()).run()?;
-        let cx = ca.value0 as usize as *mut sift_abi::PgNode;
+        let cx =
+            planner::mem_allocset_create((*rx).cx.cast(), c"sift agg star NULL keys".as_ptr())?;
         let outer = sift_pg_base::pg::mcxt_current();
         let nulls = (*rx).nulls;
         let res = (|| -> Result<(), SiftError> {
@@ -208,11 +209,9 @@ pub unsafe fn sift_agg_elems_seed(
             if typ == 0 {
                 return Ok(());
             }
-            let a =
-                sift_pg_base::req!(planner::ListMake1; arg0: c"value".as_ptr().cast_mut().cast())
-                    .run()?;
+            let a = planner::lappend_str(ptr::null_mut(), c"value".as_ptr())?;
             (*e).ncols = 1;
-            *names = (a.value0 as usize as *mut sift_abi::PgNode).cast();
+            *names = a.cast();
             ok = true;
             Ok(())
         });

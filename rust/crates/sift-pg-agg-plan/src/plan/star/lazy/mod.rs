@@ -563,7 +563,7 @@ fn pick_ix(
     let qst = if !quals.is_null() {
         crate::plan::host::pg::init_qual(quals.cast(), ptr::null_mut())?
     } else {
-        ptr::null_mut::<sift_abi::PgNode>().cast()
+        ptr::null_mut()
     };
     let _ = star_lazy::set_starlazy_spec_qual_nodes_fields(lz, qn, qst, 0, 0, 0)?;
     Ok(true)

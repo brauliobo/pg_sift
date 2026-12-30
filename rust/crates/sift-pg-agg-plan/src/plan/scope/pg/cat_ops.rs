@@ -404,12 +404,12 @@ pub fn set_aggscansrc_router_fields(
         if g(0) != 0 {
             let sr = u2p((a as usize as u64) + g(1) * struct_size(SZ_SIFTAGGSCANSRC));
             fd_set(sr, FD_SIFTAGGSCANSRC_ROUTER, g(2));
-            Ok([ptr::null_mut::<sift_abi::PgNode>().cast(); 4])
+            Ok([ptr::null_mut(); 4])
         } else {
             let rt = fd_ptr(a, FD_SIFTAGGSCANSRC_ROUTER);
             let ix = fd_ptr(a, FD_SIFTAGGSCANSRC_INDEX);
             let ops = fd_ptr(a, FD_SIFTAGGSCANSRC_OPS);
-            Ok([rt, ix, ops, ptr::null_mut::<sift_abi::PgNode>().cast()])
+            Ok([rt, ix, ops, ptr::null_mut()])
         }
     }
 }

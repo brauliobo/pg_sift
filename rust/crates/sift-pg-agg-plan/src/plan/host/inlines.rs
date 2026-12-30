@@ -802,9 +802,7 @@ pub(crate) fn extern_param(
     super::client::fd_set(node, FD_PARAM_LOCATION, (-1i64) as u64);
     Ok(node)
 }
-fn u2p(v: u64) -> *mut sift_abi::PgNode {
-    v as usize as *mut sift_abi::PgNode
-}
+use crate::plan::host::join::u2p;
 pub fn sift_collate_is_c(oid: u64) -> Result<bool, SiftError> {
     pg::collate_is_c(oid as u32)
 }

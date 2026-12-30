@@ -211,7 +211,7 @@ fn image_ops(
     cols: *const sift_abi::PgBitmapset,
     index_cols: bool,
 ) -> Result<f64, SiftError> {
-    let ri = query::rel_info(rel.cast_mut().cast());
+    let ri = query::rel_info(rel.cast());
     let rta = query::planner_rt(root, ri.relid);
     let rti = query::rte_info(rta.cast());
     let reloid = rti.relid;
@@ -247,9 +247,7 @@ fn pg_qual_cost(
     let gc = query::guc_costs();
     let cpu_op = gc.operator_cost;
     let mut per_row = 0.0;
-    for clause in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((pg_vquals).cast()) }
-    {
+    for clause in unsafe { list_iter_ptr::<sift_abi::PgNode>((pg_vquals).cast()) } {
         let qc = pg::qual_cost(clause, root.cast(), 0)?;
         let ex = backend::run::array_column_count(clause.cast())?;
         per_row += qc.per_tuple + (ex as f64) * SIFT_ARRAY_IMAGE_ROW_OPS * cpu_op;
@@ -265,7 +263,7 @@ pub fn in_lists_cost(
     let mut ops = 0.0;
     let sv_opt = unsafe { view.as_ref() };
     let total_gran = sv_opt.map_or(1.0, |sv| sv.total_granules.max(1) as f64);
-    for n in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) } {
+    for n in unsafe { list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) } {
         let cl = if node_tag(n.cast()) == TAG_RINFO {
             let rii = query::restrict_info(n.cast());
             rii.clause
@@ -357,7 +355,7 @@ fn pg_qual_rows_cost(
     if pg_vquals.is_null() {
         return Ok(0.0);
     }
-    let ri = query::rel_info(rel.cast_mut().cast());
+    let ri = query::rel_info(rel.cast());
     let relid = ri.relid as u32;
     let mut pg: *mut sift_abi::PgNode = ptr::null_mut();
     let mut cols: *mut sift_abi::PgBitmapset = ptr::null_mut();
@@ -401,7 +399,7 @@ fn scan_bytes_init(
     let gc = query::guc_costs();
     let gran_rows = gc.granule_rows as f64;
     let (ix_pages, ix_ncols) = if !ix.is_null() {
-        let ii = query::index_info(ix.cast_mut().cast());
+        let ii = query::index_info(ix.cast());
         (ii.pages as f64, (ii.columns as i32).max(1) as f64)
     } else {
         (ri.pages as f64, 1.0)
@@ -446,7 +444,7 @@ fn fill_scan_price_inputs(
 ) -> Result<SiftCostInputs, SiftError> {
     let p = PgCostParams::from(snapshot_cost_params());
     let addr = if !ix.is_null() {
-        let ii = query::index_info(ix.cast_mut().cast());
+        let ii = query::index_info(ix.cast());
         let ca = backend::sift_range::index_paths::address_fraction(ii.oid)?;
         ca
     } else {
@@ -552,7 +550,7 @@ pub fn agg_price_rs(
     let bare_scan = indexqual.is_null() && sp.jsonqual.is_null() && sp.ext.is_null();
     let lead = lead_heap_att_rs(ix)?;
     let mut b = scan_bytes_init(root, rel, ix, lead)?;
-    let ii = query::index_info(ix.cast_mut().cast());
+    let ii = query::index_info(ix.cast());
     let ix_oid = ii.oid as u32;
     let base = open_cost_rs(root, rel, spec.cast(), ix_oid, false)?;
     let range_share = if nparts == 0 {

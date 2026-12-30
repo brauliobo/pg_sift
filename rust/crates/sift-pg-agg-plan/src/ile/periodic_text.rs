@@ -34,6 +34,7 @@ use sift_pg_agg_abi::core_misc;
 use sift_pg_agg_abi::core_periodic::{CSiftAggRange, CSiftAggRangeSet, PeriodicHostOps};
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_bm25::eval_abi::CSiftPageMatch;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const F_TO_CHAR_TIMESTAMPTZ_TEXT: u32 = 1770;
@@ -428,7 +429,7 @@ fn text_clause_impl(
     let cat = native::catalog_raw()?;
     let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
     let clause = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
-    for ix in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ixs).cast()) } {
+    for ix in unsafe { list_iter_ptr::<sift_abi::PgNode>((ixs).cast()) } {
         let ixw = native::index_info_raw(ix as *mut _)?;
         if ixw[0] == cat[0]
             && (ixw[5] & 1) == 0
@@ -458,7 +459,7 @@ pub unsafe fn sift_agg_search_key_first(
     let tuples = f64::from_bits(rw[4]);
     let br = u64_ptr::<c_void>(rw[6]);
     let mut own: *mut PgList = ptr::null_mut();
-    for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
+    for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
         if !text_clause_impl(rel.cast(), ri)? {
             own = list_append(own, ri)?;
         }
@@ -470,8 +471,8 @@ pub unsafe fn sift_agg_search_key_first(
     let cat = native::catalog_raw()?;
     let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
     let mut by_key = false;
-    'outer: for i in 0..list_len(ixs.cast_const().cast()) {
-        let ix = list_nth(ixs.cast_const().cast(), i);
+    'outer: for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(ixs.cast()) } {
+        let ix = i_item;
         let ixw = native::index_info_raw(ix as *mut _)?;
         let key0 = ixw[3] as i64 as i16;
         let opf0 = ixw[4] as u32;
@@ -480,8 +481,7 @@ pub unsafe fn sift_agg_search_key_first(
         {
             continue;
         }
-        for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((own).cast()) }
-        {
+        for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>((own).cast()) } {
             let cl = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
             let mut col: *mut sift_abi::PgNode = ptr::null_mut();
             let mut other: *mut sift_abi::PgNode = ptr::null_mut();

@@ -463,7 +463,7 @@ pub fn lazy_probe(
                                 if cur_has_winner {
                                     best_slot
                                 } else {
-                                    ptr::null_mut::<sift_abi::PgNode>().cast()
+                                    ptr::null_mut()
                                 },
                             )?;
                             cur += 1;
@@ -504,7 +504,7 @@ pub fn lazy_probe(
                             if cur_has_winner {
                                 best_slot
                             } else {
-                                ptr::null_mut::<sift_abi::PgNode>().cast()
+                                ptr::null_mut()
                             },
                         )?;
                         cur += 1;

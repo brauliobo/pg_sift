@@ -1,7 +1,6 @@
 use crate::plan::host::client::{field_pointer, list_node, read};
 use crate::plan::host::inlines;
 use crate::plan::host::operations;
-use sift_abi::PgNode;
 use sift_pg_base::pg::pg_try_call;
 pub(crate) mod lazy;
 use super::p2u;
@@ -389,7 +388,7 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                     let pl = if !ps.is_null() {
                         fd_ptr(ps.cast_const().cast(), FD_PLANSTATE_PLAN)
                     } else {
-                        core::ptr::null_mut::<PgNode>().cast()
+                        core::ptr::null_mut()
                     };
                     let kind: u64 = if ps.is_null()
                         || fd_get(ps.cast_const().cast(), FD_PLANSTATE_INITPLAN) != 0

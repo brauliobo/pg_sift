@@ -261,10 +261,7 @@ fn resolve_subquery(
             || !ps_subplan.is_null()
             || sub.is_null()
         {
-            return Ok((
-                ptr::null_mut::<sift_abi::PgNode>().cast(),
-                ptr::null_mut::<sift_abi::PgNode>().cast(),
-            ));
+            return Ok((ptr::null_mut(), ptr::null_mut()));
         }
         if cur != 0 {
             let sub_plan =
@@ -275,10 +272,7 @@ fn resolve_subquery(
             let mut c = RewriteCtx::new(3, rti, ptr::null_mut(), sub_tl, ptr::null_mut());
             cur = rewrite_expr(cur, &mut c)?;
             if !c.ok {
-                return Ok((
-                    ptr::null_mut::<sift_abi::PgNode>().cast(),
-                    ptr::null_mut::<sift_abi::PgNode>().cast(),
-                ));
+                return Ok((ptr::null_mut(), ptr::null_mut()));
             }
         }
         ps = sub;

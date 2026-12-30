@@ -25,6 +25,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
 use sift_planner::{
     RewriteApplyRoleArgs, const_key_all_sets_have, const_key_same_set_presence, rewrite_apply_role,
     rewrite_pass_at,
@@ -75,9 +76,7 @@ fn query_features(
             }
         }
         let (rtable, mut nreal) = (qi.rtable, 0);
-        for r in
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((rtable).cast()) }
-        {
+        for r in unsafe { list_iter_ptr::<sift_abi::PgNode>((rtable).cast()) } {
             if inspect::group_entry(r) != 0 {
                 continue;
             }
@@ -228,7 +227,7 @@ fn ref_in_all_sets(sets: *const PgList, ref_id: u32) -> bool {
     if sets.is_null() {
         return false;
     }
-    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((sets).cast()) } {
+    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((sets).cast()) } {
         if !list_member_int(item.cast(), ref_id as i32) {
             return false;
         }
@@ -375,7 +374,7 @@ pub(super) fn const_key_groupings_rs(
             if c.is_null() {
                 continue;
             }
-            let ci = query::const_info(c.cast_mut());
+            let ci = query::const_info(c);
             if ci.is_null != 0 || const_key_all_sets_have(masks, kb) {
                 continue;
             }
@@ -383,7 +382,7 @@ pub(super) fn const_key_groupings_rs(
             let gf = const_key_grouping(si.sort_ref as u32, c)?;
             let cur_out = *out;
             let mut dup = false;
-            for seen in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((cur_out).cast()) {
+            for seen in list_iter_ptr::<sift_abi::PgNode>((cur_out).cast()) {
                 if !pg_equal(seen, gf)? {
                     continue;
                 }
@@ -410,9 +409,7 @@ fn phv_mut(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     if !node.is_null() && node_tag(node) == TAG_PHV {
         let nid = query::node_fields::placeholder_id(node);
-        for phv in
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((phvs).cast()) }
-        {
+        for phv in unsafe { list_iter_ptr::<sift_abi::PgNode>((phvs).cast()) } {
             if query::node_fields::placeholder_id(phv) == nid {
                 return pg_copy_object(phv);
             }
@@ -433,7 +430,7 @@ pub(super) fn const_keys_output_rs(
         return Ok(tlist.cast());
     }
     let mut phvs: *mut sift_abi::PgNode = ptr::null_mut();
-    for te in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((tlist).cast()) } {
+    for te in unsafe { list_iter_ptr::<sift_abi::PgNode>((tlist).cast()) } {
         let ti = query::tail::tle_info(te);
         let k = const_of(ti.expr);
         let gf = output_grouping(gsets, ti.sort_ref as u32, k, scan_tlist)?;
@@ -474,7 +471,7 @@ fn rel_att_notnull(rte: *const sift_abi::PgNode, att: i16) -> Result<bool, SiftE
     } else {
         pg::oid_list(relid as u64)?
     };
-    for oid in unsafe { sift_pg_base::pg::ast::list_iter_oid((rels).cast()) } {
+    for oid in unsafe { list_iter_oid((rels).cast()) } {
         let relkind = pg::relation_kind(oid as u64)? as c_char;
         let catt = if oid == relid {
             att
@@ -495,7 +492,7 @@ fn rel_att_unique_notnull(relid: u32, attno: i16) -> Result<bool, SiftError> {
     let mut ok = false;
     let mut loop_err = Ok(());
     if att_ok {
-        for idxoid in unsafe { sift_pg_base::pg::ast::list_iter_oid((indexes).cast()) } {
+        for idxoid in unsafe { list_iter_oid((indexes).cast()) } {
             match pg::lookup_index(u64::from(idxoid), i64::from(attno)) {
                 Ok(index) => {
                     if index.found != 0

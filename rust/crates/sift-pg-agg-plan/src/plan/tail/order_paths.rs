@@ -353,7 +353,7 @@ fn order_ext(
                         let tl = read::query_target_list(read::planner_parse(a)).cast::<c_void>();
                         catalog::sort_pathkeys(a, gc.cast(), tl.cast())?
                     } else {
-                        ptr::null_mut::<sift_abi::PgNode>().cast()
+                        ptr::null_mut()
                     }
                 };
                 out[0] = wanted_orders(a, extra)? as usize as u64;
@@ -383,7 +383,7 @@ pub fn order_paths_impl(
         let tl = read::query_target_list(read::planner_parse(root)).cast::<c_void>();
         catalog::sort_pathkeys(root, gc.cast(), tl.cast())?
     } else {
-        ptr::null_mut::<sift_abi::PgNode>().cast()
+        ptr::null_mut()
     };
     let wanted = wanted_orders(root, extra)?;
     if wanted.is_null() {

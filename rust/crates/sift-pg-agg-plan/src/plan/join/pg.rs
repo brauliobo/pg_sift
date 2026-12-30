@@ -335,7 +335,7 @@ pub unsafe extern "C" fn sift_rs_join_cscan_plan(
                     cl.cast(),
                     cp.cast(),
                 )?,
-                None => ptr::null_mut::<PgNode>().cast(),
+                None => ptr::null_mut(),
             };
             if !out.is_null() {
                 *out = plan.cast();
@@ -373,7 +373,7 @@ pub unsafe extern "C" fn sift_rs_join_cscan_exec(
                 Some(JoinScan::Push) => {
                     push::exec::push_cscan_exec(op, n.cast(), pa.cast(), pb.cast(), flags)?
                 }
-                _ => ptr::null_mut::<PgNode>().cast(),
+                _ => ptr::null_mut(),
             };
             sift_pg_base::guard::write_opt(out, val.cast());
             Ok(())

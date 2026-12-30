@@ -101,12 +101,12 @@ pub fn operator(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let a0 = if len >= 1 {
         list_ptr(args.cast(), 0).cast::<sift_abi::PgNode>()
     } else {
-        ptr::null_mut::<sift_abi::PgNode>().cast()
+        ptr::null_mut()
     };
     let a1 = if len >= 2 {
         list_ptr(args.cast(), 1).cast::<sift_abi::PgNode>()
     } else {
-        ptr::null_mut::<sift_abi::PgNode>().cast()
+        ptr::null_mut()
     };
     Ok([
         on,
@@ -124,7 +124,7 @@ pub fn function(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let a0 = if !args.is_null() {
         list_ptr(args.cast(), 0).cast::<sift_abi::PgNode>()
     } else {
-        ptr::null_mut::<sift_abi::PgNode>().cast()
+        ptr::null_mut()
     };
     Ok([
         fid | (u64::from(va != 0) << 32),
@@ -201,7 +201,7 @@ pub fn placeholder(
         let ap = pg::placeholder_eval(b, p)?;
         ap
     } else {
-        ptr::null_mut::<sift_abi::PgNode>().cast()
+        ptr::null_mut()
     };
     Ok([ex, lvl, (ev) as usize as u64, 0])
 }
@@ -304,7 +304,7 @@ pub fn query_tree(a: u64) -> Result<[*mut sift_abi::PgNode; 4], SiftError> {
             ptr::null_mut::<sift_abi::PgNode>(),
         )
     };
-    Ok([ct, fl, ql, ptr::null_mut::<sift_abi::PgNode>().cast()])
+    Ok([ct, fl, ql, ptr::null_mut()])
 }
 pub fn set_operation(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;

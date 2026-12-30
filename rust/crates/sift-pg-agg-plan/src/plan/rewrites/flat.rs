@@ -117,11 +117,11 @@ fn lateral_empty_defaults(
             &mut ok,
         )? as usize as *mut sift_abi::PgNode;
         if !ok {
-            return Ok((ptr::null_mut::<sift_abi::PgNode>().cast(), false, false));
+            return Ok((ptr::null_mut(), false, false));
         }
         let c = throwing::eval_const(ptr::null_mut::<sift_abi::PgNode>(), rep)?;
         if tag_of(c) != TAG_CONST {
-            return Ok((ptr::null_mut::<sift_abi::PgNode>().cast(), false, false));
+            return Ok((ptr::null_mut(), false, false));
         }
         let isnull = ((nodes::constant(c)[2] >> 32) & 1) != 0;
         defs = (lappend(defs.cast(), if isnull { 0 } else { c as usize as u64 })?).cast();
@@ -783,7 +783,7 @@ impl FlatRewriteHost for PlIrHost {
         let saved_tl = if ok && any_nn {
             list_copy(orig_tl.cast())?
         } else {
-            ptr::null_mut::<sift_abi::PgNode>().cast()
+            ptr::null_mut()
         };
         let lrte = rt_fetch(lrti, read::query_rtable(qu).cast())?.cast::<c_void>();
         let on = group_by_ties(
@@ -889,11 +889,7 @@ pub fn run_key_eq(
     let mut host = PlIrHost;
     Ok(match run_key_equality(&mut host, pg_ptr(c))? {
         Some((i, o)) => (true, i.raw.cast(), o.raw.cast()),
-        None => (
-            false,
-            ptr::null_mut::<sift_abi::PgNode>().cast(),
-            ptr::null_mut::<sift_abi::PgNode>().cast(),
-        ),
+        None => (false, ptr::null_mut(), ptr::null_mut()),
     })
 }
 
@@ -908,11 +904,7 @@ pub fn run_split_ties_fn(
     let mut host = PlIrHost;
     Ok(match run_split_ties(&mut host, PgPtr::new(s))? {
         Some((e, r)) => (true, e.raw.cast(), r.raw.cast()),
-        None => (
-            false,
-            ptr::null_mut::<sift_abi::PgNode>().cast(),
-            ptr::null_mut::<sift_abi::PgNode>().cast(),
-        ),
+        None => (false, ptr::null_mut(), ptr::null_mut()),
     })
 }
 

@@ -13,13 +13,13 @@ use crate::plan::consts::{
     F_FLOAT8_FLOAT4_OID as F_FLOAT8_FLOAT4, F_INT4_INT2_OID as F_INT4_INT2,
     F_INT8_INT2_OID as F_INT8_INT2, F_INT8_INT4_OID as F_INT8_INT4,
 };
-use crate::plan::host::client;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::PgList;
 use sift_abi::pg::{BOOLOID, FIRST_NORMAL_OID, INT4OID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
+use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const F_INT4_NUMERIC: u32 = 1744;
 use crate::plan::consts::F_INT8_NUMERIC;
@@ -74,7 +74,7 @@ pub fn hashed_test_raises_with(
         (native::expression_ptr(testexpr, 12, 0)?).cast()
     };
     let mut r = false;
-    for t in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((list).cast()) } {
+    for t in unsafe { list_iter_ptr::<sift_abi::PgNode>((list).cast()) } {
         if node_tag(t) != TAG_OPEXPR {
             continue;
         }
@@ -137,8 +137,8 @@ pub fn op_support_raises_with(
     let tw = native::operators_raw(2, u64::from(opno), 0, 0, 0)?;
     let (lt, rt) = (tw[0], tw[1]);
     let fams = native::operators_ptr(3, u64::from(opno), 0, 0, 0)?;
-    for i in 0..list_len(fams) {
-        let opf = client::list_oid(fams.cast(), i as i64);
+    for i_item in unsafe { list_iter_oid(fams.cast()) } {
+        let opf = u64::from(i_item);
         if !native::populated_bool(1, opf, 0)? {
             continue;
         }
@@ -163,9 +163,7 @@ fn collect_merge_ops(n: *mut PgList, ops: &mut Vec<*mut PgList>) -> Result<(), S
         CALL_RAISES_OPS_TAG_FROM_EXPR => {
             let w = fields::from_expr((n).cast());
             let fl = u64_ptr::<c_void>(w[0]);
-            for item in
-                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((fl).cast()) }
-            {
+            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((fl).cast()) } {
                 collect_merge_ops(item.cast(), ops)?;
             }
             collect_merge_ops(u64_ptr(w[1]), ops)?;
@@ -177,17 +175,13 @@ fn collect_merge_ops(n: *mut PgList, ops: &mut Vec<*mut PgList>) -> Result<(), S
             collect_merge_ops(u64_ptr(w[3]), ops)?;
         }
         TAG_LIST => {
-            for item in
-                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((n).cast()) }
-            {
+            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((n).cast()) } {
                 collect_merge_ops(item.cast(), ops)?;
             }
         }
         _ if native::expression_bool(n.cast(), 14, 0)? => {
             let args = u64_ptr::<sift_abi::PgNode>(native_ast::bool_args(n.cast()));
-            for item in
-                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((args).cast()) }
-            {
+            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((args).cast()) } {
                 collect_merge_ops(item.cast(), ops)?;
             }
         }
@@ -219,8 +213,8 @@ pub fn query_derives_raising_impl(q: *const sift_abi::PgNode) -> Result<bool, Si
         let lt = expr_type(list_nth(args, 0))?;
         let rt = expr_type(list_nth(args, 1))?;
         let fams = native::operators_ptr(3, u64::from(opno), 0, 0, 0)?;
-        for i in 0..list_len(fams) {
-            let opf = client::list_oid(fams.cast(), i as i64);
+        for i_item in unsafe { list_iter_oid(fams.cast()) } {
+            let opf = u64::from(i_item);
             if native::catalog_check_bool(3, opf)? || user_compared(lt, 0)? || user_compared(rt, 0)?
             {
                 user += 1;
@@ -275,7 +269,7 @@ pub fn builtin_call_raises_queries_impl(
         && (user_range(result)?
             || name_raises(name, args, quals, rtable, queries, ignore_bc_trunc)?
             || (name != src && name_raises(src, args, quals, rtable, queries, ignore_bc_trunc)?));
-    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((args).cast()) } {
+    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((args).cast()) } {
         let et = expr_type(item)?;
         raises |= user_compared(et, 0)?;
     }
@@ -347,9 +341,7 @@ pub fn inner_quals_impl(n: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNod
             let w = fields::from_expr((n).cast());
             q = append_and_quals_impl(q, u64_ptr(w[1]))?.cast();
             let fl = u64_ptr::<c_void>(w[0]);
-            for item in
-                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((fl).cast()) }
-            {
+            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((fl).cast()) } {
                 let iq = inner_quals_impl(item)?;
                 q = append_and_quals_impl(q, iq)?.cast();
             }

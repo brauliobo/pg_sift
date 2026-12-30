@@ -417,7 +417,7 @@ fn fact_present_expr(p: *mut CAggPlan, oj: u32) -> Result<u64, SiftError> {
             let strict = if sj_jt == 1 {
                 throwing::nonnullable(join_quals_for_oj(jt.cast(), sj_oj)?)?
             } else {
-                ptr::null_mut::<sift_abi::PgNode>().cast()
+                ptr::null_mut()
             };
             let mut atts = bms_copy(r0[2])?;
             if (relid as i32) < list_len(strict) {

@@ -133,14 +133,14 @@ fn push_begin(
             let rk = if !sp.route.is_null() {
                 (*sp.route.cast::<CSiftAggScopeRoute>()).keys
             } else {
-                ptr::null_mut::<sift_abi::PgNode>().cast()
+                ptr::null_mut()
             };
             (sp.relid, sp.is_table, rk)
         };
         let scope_key = if !route_keys.is_null() {
             join_host::init_expr(route_keys.cast(), node)?
         } else {
-            ptr::null_mut::<sift_abi::PgNode>().cast()
+            ptr::null_mut()
         };
         let ops =
             join_host::complex::tail::store_ops_require(u64::from(relid), u64::from(is_table))?;
@@ -238,7 +238,7 @@ fn small_side(
         };
         dst
     } else {
-        ptr::null_mut::<sift_abi::PgNode>().cast()
+        ptr::null_mut()
     };
     Ok((u64_p(v), n, used))
 }

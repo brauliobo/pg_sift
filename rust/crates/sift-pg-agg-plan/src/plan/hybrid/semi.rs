@@ -82,32 +82,25 @@ pub fn is_exists_clause(mut n: u64) -> Result<bool, SiftError> {
 }
 pub fn hybrid_key_set(clause: *mut PgNode) -> Result<(bool, *mut sift_abi::PgNode), SiftError> {
     if clause.is_null() || custom_scan::path_settings()?.2 == 0 {
-        return Ok((false, ptr::null_mut::<sift_abi::PgNode>().cast()));
+        return Ok((false, ptr::null_mut()));
     }
     if pg_fields::tag(clause.cast_const()) != TAG_BOOLTEST {
-        return Ok((false, ptr::null_mut::<sift_abi::PgNode>().cast()));
+        return Ok((false, ptr::null_mut()));
     }
     let bti = custom_scan::booleantest_location_fields(clause.cast())?;
     if bti.0 != BOOL_IS_NOT_UNKNOWN || (bti.1 as i64) != KEYSET_LOC {
-        return Ok((false, ptr::null_mut::<sift_abi::PgNode>().cast()));
+        return Ok((false, ptr::null_mut()));
     }
     let arg = ast::booleantest_arg_fields(clause.cast())?.1 as usize as *mut PgNode;
     if arg.is_null() || pg_fields::tag(arg.cast_const()) != TAG_SAOP {
-        return Ok((false, ptr::null_mut::<sift_abi::PgNode>().cast()));
+        return Ok((false, ptr::null_mut()));
     }
     let args = native_ast::scalar_args(arg.cast_const()) as usize as *mut PgList;
     let set = pg_fields::nth(args.cast_const(), 1).cast::<PgNode>();
     let ok = !set.is_null()
         && pg_fields::tag(set.cast_const()) == TAG_PARAM
         && (native_ast::param(set.cast_const()) & 0xff) == PARAM_EXEC;
-    Ok((
-        ok,
-        if ok {
-            arg.cast()
-        } else {
-            ptr::null_mut::<sift_abi::PgNode>().cast()
-        },
-    ))
+    Ok((ok, if ok { arg.cast() } else { ptr::null_mut() }))
 }
 pub fn commuted_op(op: *mut PgNode) -> Result<u64, SiftError> {
     let args = pg_fields::op_args(op.cast_const());
@@ -382,9 +375,10 @@ impl SemiPlanHost for S1SemiHost {
             copied.push(native_ast::copy(r as *const _)?);
         }
         if custom_scan::att_not_null(u64::from(inner_relid), inner_attno as u16 as u64)? == 0 {
-            copied.push(
-                ast::make_boolean_test(native_ast::copy(inner_var as *const _)?, IS_NOT_NULL)?[0],
-            );
+            copied.push(ast::make_boolean_test(
+                native_ast::copy(inner_var as *const _)?,
+                IS_NOT_NULL,
+            )?);
         }
         let rest_list = if copied.is_empty() {
             ptr::null_mut::<sift_abi::PgNode>()

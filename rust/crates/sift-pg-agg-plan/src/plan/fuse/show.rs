@@ -55,8 +55,10 @@ pub unsafe fn sift_agg_scope_compile_dim_set(
             if list_len(fargs.cast()) != 1 || fi[2] != 0 || (fi[1] as u32) != TEXTOID {
                 return Ok(());
             }
-            let fa = sift_pg_base::req!(planner::FuncVolatile; value0: fi[0]).run()?;
-            if fa.value0 == 0 {
+            if !planner::pg_try(|| unsafe {
+                crate::plan::host::scope::run::func_volatile(fi[0] as u32) == b'i' as c_char
+                    && sift_pg_base::pg::externs::func_strict(fi[0] as u32)
+            })? {
                 return Ok(());
             }
             da.arg1 = strip_relabel_node(list_nth(fargs.cast(), 0)).cast_mut();
@@ -69,15 +71,20 @@ pub unsafe fn sift_agg_scope_compile_dim_set(
             funcid = fi[0] as u32;
             collid = fi[3] as u32;
         }
-        let ea = sift_pg_base::req!(planner::GetElementType; arg0: r.cast_mut()).run()?;
-        let elem = ea.value0 as u32;
-        let ca = sift_pg_base::req!(planner::OidIsValid; value0: u64::from(icoll)).run()?;
+        let elem = planner::pg_try(|| unsafe {
+            sift_pg_base::pg::externs::get_element_type(sift_pg_base::pg::server::exprType(
+                r.cast_mut(),
+            ))
+        })?;
+        let coll_det = planner::pg_try(|| unsafe {
+            icoll != 0 && sift_pg_agg_exec::two::ops::get_collation_isdeterministic(icoll)
+        })?;
         let dk = match kind {
             SIFT_SLDIM_INT => 0u8,
             SIFT_SLDIM_DICT => 1u8,
             _ => 255u8,
         };
-        if !sift_rs_scope_dim_set_elem_ok(dk, elem, icoll != 0, ca.value0 != 0) {
+        if !sift_rs_scope_dim_set_elem_ok(dk, elem, icoll != 0, coll_det) {
             return Ok(());
         }
         let add = sift_pg_base::req!(planner::AggScopeAddDimFilter; number1: i64::from(d), arg0: p, arg1: r.cast_mut(), value1: u64::from(!use_or), value2: u64::from(funcid), value3: u64::from(collid)).run()?;
@@ -120,8 +127,14 @@ pub unsafe extern "C" fn sift_agg_scope_const_keys(c: *const c_void) -> c_int {
                         break;
                     }
                     if !*nulls.add(j) {
-                        let eq = sift_pg_base::req!(planner::DatumIsEqual; number1: typlen, value0: (*vals.add(i)) as u64, value1: (*vals.add(j)) as u64, value2: typbyval).run()?;
-                        seen = eq.value0 != 0;
+                        seen = planner::pg_try(|| {
+                            sift_pg_base::pg::externs::datumIsEqual(
+                                *vals.add(i),
+                                *vals.add(j),
+                                typbyval != 0,
+                                c_int::from(typlen as i16),
+                            )
+                        })?;
                     }
                 }
                 if !seen {
@@ -165,15 +178,18 @@ pub unsafe extern "C" fn sift_agg_scope_show(
             let show_grp = show_grp_w != 0;
             let fallback = fallback_w as usize as *const c_char;
             let summary = if summary_oid != 0 {
-                let oa =
-                    sift_pg_base::req!(planner::IndexOpen; value0: u64::from(summary_oid)).run()?;
-                oa.value0 as usize as *mut sift_abi::PgNode
+                planner::pg_try(|| {
+                    sift_pg_base::pg::server::index_open(
+                        summary_oid,
+                        sift_pg_base::abi::consts::ACCESS_SHARE_LOCK,
+                    )
+                    .cast()
+                })?
             } else {
                 rel
             };
             let body = (|| -> Result<(), SiftError> {
-                let spa = sift_pg_base::req!(planner::ScopeSpecs; arg0: summary).run()?;
-                let specs = spa.value0 as usize as *const CScopeSpecsHead;
+                let specs = planner::scope_specs(summary)?.cast::<CScopeSpecsHead>();
                 let name = if !specs.is_null() && ord >= 0 && ord < (*specs).n {
                     (*specs)
                         .s
@@ -220,9 +236,7 @@ pub unsafe extern "C" fn sift_agg_scope_show(
                 Ok(())
             })();
             if summary != rel {
-                let mut ca = planner::IndexClose::default();
-                ca.arg0 = summary;
-                let _ = ca.execute();
+                sift_pg_base::pg::externs::index_close(summary.cast(), 0);
             }
             body?;
             if !fallback.is_null() {
@@ -296,8 +310,7 @@ pub unsafe extern "C" fn sift_agg_json_length_qual(
         };
         if node_kind(l) == 2 {
             core::mem::swap(&mut l, &mut r);
-            let ca = sift_pg_base::req!(planner::GetCommutator; value0: u64::from(opno)).run()?;
-            opno = ca.value0 as u32;
+            opno = planner::get_commutator(opno)?;
         }
         if opno == 0 || node_kind(r) != 2 {
             return Ok(());
@@ -316,17 +329,15 @@ pub unsafe extern "C" fn sift_agg_json_length_qual(
         if !sift_rs_json_len_int4_const(ctype, raw, &mut n_i32) {
             return Ok(());
         }
-        let mut sa = sift_pg_base::req!(planner::GetOpOpfamilyStrategy; value0: u64::from(opno), value1: u64::from(INTEGER_BTREE_FAM_OID)).run()?;
-        let mut strat = sa.value0 as i32;
+        let mut strat = planner::get_op_opfamily_strategy(opno, INTEGER_BTREE_FAM_OID)?;
         if strat == 0 {
             let na = sift_pg_base::req!(planner::GetNegator; value0: u64::from(opno)).run()?;
             let neg = na.value0 as u32;
-            if neg != 0 {
-                sa.value0 = u64::from(neg);
-                sa.execute()?;
-                if sa.value0 as i32 == BTEQUAL_STRATEGY_NUMBER {
-                    strat = COL_STRAT_NE;
-                }
+            if neg != 0
+                && planner::get_op_opfamily_strategy(neg, INTEGER_BTREE_FAM_OID)?
+                    == BTEQUAL_STRATEGY_NUMBER
+            {
+                strat = COL_STRAT_NE;
             }
         }
         if strat == 0 || node_kind(l) != 3 {

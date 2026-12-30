@@ -29,6 +29,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXElem};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::vector::CSiftVec;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::error;
 const GATE_OTHER: u64 = 0;
 const GATE_LATERAL_CASE: u64 = 1;
@@ -178,8 +179,8 @@ unsafe fn gate_node(
             if !lateral {
                 kids = lappend(kids, ni.ptrs[0].cast())?;
             }
-            for i in 0..list_len(ni.ptrs[1].cast_const().cast())? {
-                let w = node_inspect(list_nth(ni.ptrs[1].cast_const().cast(), i)?)?;
+            for i_item in list_iter_ptr::<sift_abi::PgNode>(ni.ptrs[1].cast()) {
+                let w = node_inspect(i_item)?;
                 if !lateral {
                     kids = lappend(kids, w.ptrs[0].cast())?;
                 }
@@ -405,8 +406,8 @@ pub unsafe fn late_probe_plan_inner(
                 continue;
             }
             let mut args = ptr::null_mut();
-            for j in 0..list_len(an.ptrs[0].cast_const().cast())? {
-                let te = node_inspect(list_nth(an.ptrs[0].cast_const().cast(), j)?)?;
+            for j_item in list_iter_ptr::<sift_abi::PgNode>(an.ptrs[0].cast()) {
+                let te = node_inspect(j_item)?;
                 args = lappend(args, te.ptrs[0].cast())?;
             }
             let it = item_of(p, fact_id, elem_id, an.ptrs[1].cast(), args, ok)?;

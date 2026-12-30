@@ -26,8 +26,8 @@ use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, PgScopeHost, TryAuxCtx, bms_add, bms_copy, bms_del,
     bms_free, bms_intersect, bms_is_member, bms_is_subset, bms_overlap, bms_singleton, bms_union,
     copy_obj, expr_eq, expr_type_mod_coll, init_aux_scope_plan, lappend, lappend_int, list_len,
-    list_make1, list_member, list_nth, list_nth_oid, make_time_const, p2u, pg_alloc_typed, pg_free,
-    pg_only_host, rel_at, rte_fetch, scope_pg_call, strip_relabel, tag, text_datum_to_string, u2p,
+    list_make1, list_member, list_nth, make_time_const, p2u, pg_alloc_typed, pg_free, pg_only_host,
+    rel_at, rte_fetch, scope_pg_call, strip_relabel, tag, text_datum_to_string, u2p,
 };
 use crate::plan::scope::plan_driver::sift_agg_scope_compile_summary_rel;
 use crate::plan::scope::plan_path::emit::add_path_parts;

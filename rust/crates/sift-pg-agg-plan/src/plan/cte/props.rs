@@ -227,7 +227,7 @@ impl CtePropsHost for PgCteHost {
     fn unwrap_series_tracked_col(&self, tlist: PgPtr, att: i16) -> PgPtr {
         let te = expressions::target_by_resno(tlist, att as i64 as u64)
             .map(|p: PgPtr| p.raw.cast::<sift_abi::PgNode>())
-            .unwrap_or(ptr::null_mut::<c_void>().cast());
+            .unwrap_or(ptr::null_mut());
         let mut ex = if !te.is_null() && read::tle_resjunk(te) == 0 {
             read::tle_expr(te)
         } else {
@@ -392,7 +392,7 @@ impl CtePropsHost for PgCteHost {
                         .raw
                         .cast::<sift_abi::PgNode>()
                 } else {
-                    ptr::null_mut::<c_void>().cast()
+                    ptr::null_mut()
                 };
                 if te.is_null() || read::tle_resjunk(te) != 0 {
                     ok = false;

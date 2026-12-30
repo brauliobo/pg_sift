@@ -332,8 +332,8 @@ pub fn compile_machine(a0: *mut PgNode, a1: u64, a2: u64) -> Result<u64, SiftErr
             a0,
             a1 as usize as *mut PgNode,
             a2 as usize as *mut PgNode,
-            ptr::null_mut::<PgNode>().cast(),
-            ptr::null_mut::<PgNode>().cast()
+            ptr::null_mut(),
+            ptr::null_mut()
         ]
         .map(|p| p.cast::<c_void>()),
         u[1] = [0],
@@ -415,7 +415,7 @@ pub fn split_machine_clause(
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
     pack!(
         ap,
-        p = [a0, a1, a2, a3, ptr::null_mut::<PgNode>().cast()].map(|p| p.cast::<c_void>()),
+        p = [a0, a1, a2, a3, ptr::null_mut()].map(|p| p.cast::<c_void>()),
         u[1] = [a4],
         i = [2]
     );

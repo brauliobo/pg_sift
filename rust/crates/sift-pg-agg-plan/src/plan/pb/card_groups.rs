@@ -19,6 +19,7 @@ use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY};
 use sift_cost::card_stats::{CARD_MAX_PREDS, card_ndv, card_ndv_multi};
 use sift_cost::{card_modulo_groups, card_mstats_pg_fresh};
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_ptr;
 const F_INT2MOD: u64 = 155;
 const F_INT4MOD: u64 = 156;
 const F_INT8MOD: u64 = 945;
@@ -30,9 +31,7 @@ fn own_quals_sel(
     let rli = query::rel_lists(rel.cast());
     let baserestrict = rli.restrictions;
     let mut own: *mut sift_abi::PgNode = ptr::null_mut();
-    for ri in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((baserestrict).cast()) }
-    {
+    for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>((baserestrict).cast()) } {
         let rii = query::restrict_info(ri.cast());
         let ex = backend::run::expression_vars(rii.clause.cast())?;
         let vars = ex;
@@ -149,7 +148,7 @@ fn calendar_groups(
     let mut v: *const sift_abi::PgNode = ptr::null();
     let mut other_rels: Vec<i32> = Vec::new();
     let mut ok = true;
-    for x in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((vars).cast()) } {
+    for x in unsafe { list_iter_ptr::<sift_abi::PgNode>((vars).cast()) } {
         let vi = query::var_info(x.cast());
         if vi.levelsup != 0 {
             ok = false;
@@ -172,7 +171,7 @@ fn calendar_groups(
     if !ok || v.is_null() {
         return Ok(-1.0);
     }
-    let vi = query::var_info(v.cast_mut().cast());
+    let vi = query::var_info(v.cast());
     let vtype = vi.typid as u32;
     let vattno = vi.attno as i16;
     if vtype != DATEOID && vtype != TIMESTAMPOID && vtype != TIMESTAMPTZOID {
@@ -253,7 +252,7 @@ fn modulo_groups(
     if node_tag(e.cast()) != TAG_OPEXPR {
         return Ok(-1.0);
     }
-    let oi = query::tail::op_func_info(e.cast_mut().cast());
+    let oi = query::tail::op_func_info(e.cast());
     if list_len(oi.args) != 2 || !matches!(oi.function, F_INT2MOD | F_INT4MOD | F_INT8MOD) {
         return Ok(-1.0);
     }
@@ -271,7 +270,7 @@ fn modulo_groups(
     if m == 0 {
         return Ok(-1.0);
     }
-    let ri = query::rel_info(rel.cast_mut().cast());
+    let ri = query::rel_info(rel.cast());
     let leaf = leaf_of(ix, ri.relid as u32, list_nth(oi.args, 0).cast())?;
     let sv = unsafe { &*view };
     let Some(cs) = leaf_stats(sv, leaf)? else {
@@ -312,7 +311,7 @@ fn key_groups(
         if let Some(cs) = leaf_stats(sv, leaf)?
             && (cs.flags & SIFT_CSTAT_HAS_NDV) != 0
         {
-            let vi = query::var_info(e.cast_mut().cast());
+            let vi = query::var_info(e.cast());
             let sel = own_quals_sel(root, rel, vi.attno as i16)?;
             return Ok(card_ndv(
                 leaf_values(cq, cs, leaf),
@@ -345,7 +344,7 @@ fn mstats_pg_fresh(
         return Ok(false);
     }
     let sv = unsafe { &*view };
-    let ri = query::rel_info(rel.cast_mut().cast());
+    let ri = query::rel_info(rel.cast());
     let relid = ri.relid as u32;
     let mut pg_est = Vec::with_capacity(d.len());
     for i in 0..d.len() {
@@ -390,9 +389,7 @@ pub fn card_groups_rs(
         let ex = backend::run::expression_vars((list_nth(group_exprs.cast(), i as i32)).cast())?;
         let vars = ex;
         let mut dim_only = !vars.is_null();
-        for item in
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((vars).cast()) }
-        {
+        for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((vars).cast()) } {
             let vi = query::var_info(item.cast());
             if vi.levelsup != 0 || vi.varno as u32 == relid {
                 dim_only = false;
@@ -400,9 +397,7 @@ pub fn card_groups_rs(
             }
         }
         if dim_only {
-            for item in
-                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((vars).cast()) }
-            {
+            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((vars).cast()) } {
                 let vi = query::var_info(item.cast());
                 let ba = pg::bms_add_member(dim_key_rels.cast(), vi.varno as i64)?;
                 dim_key_rels = ba.cast();

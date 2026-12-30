@@ -319,7 +319,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
         let jb = if !ops.is_null() {
             fd_ptr(ops.cast_const().cast(), FD_SIFTSTOREOPS_JSONB)
         } else {
-            core::ptr::null_mut::<sift_abi::PgNode>().cast()
+            core::ptr::null_mut()
         };
         let zn = if !ops.is_null() {
             fd_get(ops.cast_const().cast(), FD_SIFTSTOREOPS_ZONE)
@@ -670,7 +670,7 @@ pub fn scope_catalog(
                     fact,
                 )?
             } else {
-                core::ptr::null_mut::<sift_abi::PgNode>().cast()
+                core::ptr::null_mut()
             };
             let f = pg::alloc_zero(struct_size(SZ_AGGPLAN))?;
             let init_fact = || {

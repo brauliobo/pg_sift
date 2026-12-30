@@ -19,6 +19,7 @@ use sift_abi::format::SIFT_F2_FMT_2_1;
 use sift_abi::handles::Aggref;
 use sift_abi::pg::{INT4OID, TEXTOID, VARCHAROID};
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_core::shred::SiftLikeShape;
 use sift_plan_ir::text_qual_op_classify;
 use sift_planner::{cut_decode, cut_encode, hybrid_par_scale, hybrid_par_shape_ok};
@@ -36,7 +37,7 @@ pub struct CSiftCut {
     pub n: i32,
 }
 pub fn cut_of_rs(a: *const sift_abi::PgNode) -> CSiftCut {
-    let ai = query::tail::aggref_info(a.cast_mut().cast());
+    let ai = query::tail::aggref_info(a.cast());
     let (kind, n) = cut_decode(ai.location as i32);
     CSiftCut { kind, n }
 }
@@ -50,7 +51,7 @@ pub extern "C" fn sift_agg_cut_mark(a: *mut Aggref, cut: CSiftCut) {
     cut_mark_rs(a.cast(), cut);
 }
 fn cuttable(a: *const sift_abi::PgNode) -> bool {
-    let ai = query::tail::aggref_info(a.cast_mut().cast());
+    let ai = query::tail::aggref_info(a.cast());
     let aggfnoid = ai.function;
     let aggkind = ai.kind;
     let agglevelsup = ai.levelsup;
@@ -68,7 +69,7 @@ fn bound_of(e: *const sift_abi::PgNode) -> i32 {
     if e.is_null() || node_tag(e.cast()) != TAG_CONST {
         return 0;
     }
-    let ci = query::const_info(e.cast_mut().cast());
+    let ci = query::const_info(e.cast());
     let consttype = ci.typid as u32;
     let isnull = ci.is_null != 0;
     if consttype == INT4OID && !isnull {
@@ -137,7 +138,7 @@ pub fn cut_find_rs(
     cuts: *mut sift_abi::PgList,
     a: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    for c in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((cuts).cast()) } {
+    for c in unsafe { list_iter_ptr::<sift_abi::PgNode>((cuts).cast()) } {
         if pg_equal(c, a)? {
             return Ok(c);
         }
@@ -339,7 +340,7 @@ pub fn text_qual_of_rs(
     if node_tag(clause.cast()) != TAG_OPEXPR {
         return Ok(false);
     }
-    let oi = query::tail::op_func_info(clause.cast_mut().cast());
+    let oi = query::tail::op_func_info(clause.cast());
     let opno = oi.op_or_result_type;
     let opfuncid = oi.function;
     let inputcollid = oi.collation;

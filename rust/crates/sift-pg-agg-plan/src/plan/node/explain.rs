@@ -20,6 +20,7 @@ use sift_agg_vexpr::explain::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_base::pg::ast::list_iter_ptr;
 pub fn cstr_owned(p: *const c_char) -> String {
     if p.is_null() {
         return String::new();
@@ -284,9 +285,8 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
             };
             let mut buf = String::new();
             for (list, is_vqual) in [(spec.indexqual, false), (spec.vqual, true)] {
-                let n = pg_list_len(list.cast())?;
-                for i in 0..n {
-                    let q = pg_list_nth(list.cast(), i)?;
+                for i_item in list_iter_ptr::<sift_abi::PgNode>(list.cast()) {
+                    let q = i_item;
                     if reads_json_type(q)? || (!mqual.is_null() && q == mqual.cast()) {
                         continue;
                     }
@@ -641,9 +641,8 @@ pub unsafe extern "C" fn sift_agg_explain_stream_keys(
         };
         let dp = sift_pg_base::req!(ca::Context; oid1: heapoid).run()?;
         let (dpctx, mut labels) = (dp.arg2, ptr::null_mut());
-        let n = pg_list_len(keys)?;
-        for i in 0..n {
-            let key = pg_list_nth(keys, i)?;
+        for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(keys.cast()) } {
+            let key = i_item;
             let ca = ca::ChangeVar {
                 index0: varno,
                 arg0: key,

@@ -13,12 +13,12 @@ use crate::ile::pg::{
 };
 use crate::ile_pg_entry;
 use crate::plan::consts::SIFT_AGG_UNIQUE_KEYS;
-use crate::plan::host::client;
 use core::ffi::{c_int, c_void};
 use core::{mem, ptr};
 use sift_abi::PgList;
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 /* ---- 2. unique_key ---- */
 pub fn att_not_null_impl(relid: u32, att: c_int) -> Result<bool, SiftError> {
@@ -62,9 +62,7 @@ pub unsafe fn sift_agg_var_nonnull(
         }
         if !rel.is_null() {
             let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
-            for item in
-                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) }
-            {
+            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
                 let cl = native::restriction_raw(item)?[0];
                 let nnv = native::scan_cost_ptr(9, cl, ptr::null_mut(), 0, 0, 0, 0)?;
                 if native::change_bool(nnv, 6, v.cast_mut(), 0)? {
@@ -120,8 +118,8 @@ pub fn unique_index_on(
     let rel = native::close_ptr(0, u64::from(relid), ACCESS_SHARE_LOCK as u64)?;
     let ixs = native::relation_ptr(2, rel, 0)?;
     let mut found = false;
-    for i in 0..list_len(ixs) {
-        let ioid = client::list_oid(ixs.cast(), i as i64);
+    for i_item in unsafe { list_iter_oid(ixs.cast()) } {
+        let ioid = u64::from(i_item);
         let idx = native::close_ptr(2, ioid, ACCESS_SHARE_LOCK as u64)?;
         let im = native::relation_raw(15, idx, 0)?;
         let fl = im[0];
@@ -235,9 +233,7 @@ pub unsafe extern "C" fn sift_agg_unique_key_under(
     ile_pg_entry!(false, {
         let nk = (nkey.max(0) as usize).min(SIFT_AGG_UNIQUE_KEYS);
         let mut all = unsafe { opt_slice(keys, nk) }.to_vec();
-        for op in
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((quals).cast()) }
-        {
+        for op in unsafe { list_iter_ptr::<sift_abi::PgNode>((quals).cast()) } {
             let Some((a0, a1, mut opno, ic)) = opexpr_binary(op) else {
                 continue;
             };
@@ -284,7 +280,7 @@ pub fn rel_unique_on_impl(
     let br = u64_ptr::<c_void>(rw[6]);
     let clauses = native::clauses_ptr(br as *mut _)?;
     let mut pinned: Vec<(i16, u32, u32)> = Vec::new();
-    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
+    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
         let cl = u64_ptr::<sift_abi::PgNode>(native::restriction_raw(item)?[0]);
         let Some((a0, a1, mut opno, ic)) = opexpr_binary(cl.cast_const().cast()) else {
             continue;
@@ -312,7 +308,7 @@ pub fn rel_unique_on_impl(
     }
     let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
     let nn_atts = native::join_path_raw(0, rel.cast_mut(), 0, 0, 0, 0, 0, 0, 0)?[1];
-    for ix in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ixs).cast()) } {
+    for ix in unsafe { list_iter_ptr::<sift_abi::PgNode>((ixs).cast()) } {
         let iw = native::join_path_raw(1, ix, 0, 0, 0, 0, 0, 0, 0)?;
         let fl = iw[0];
         let nk = iw[1] as usize;
@@ -429,7 +425,7 @@ pub fn query_one_row_at_most_impl(q: *const sift_abi::PgNode) -> Result<bool, Si
         u64_ptr::<sift_abi::PgNode>(native_ast::implicit(quals.cast())?)
     };
     let mut keys: Vec<CSiftAggKey> = Vec::new();
-    for cl in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((qlist).cast()) } {
+    for cl in unsafe { list_iter_ptr::<sift_abi::PgNode>((qlist).cast()) } {
         let Some((a0, a1, _, _)) = opexpr_binary(cl) else {
             continue;
         };
@@ -485,7 +481,7 @@ pub unsafe fn sift_agg_rel_unique_in_bound(
     }
     let (mut ustate, mut found) = (0i32, false);
     let mut best = u32::MAX;
-    for elem in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
+    for elem in unsafe { list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
         let cl = u64_ptr::<c_void>(native::restriction_raw(elem)?[0]);
         if node_tag(cl.cast_const().cast()) != TAG_SCALAR_ARRAY_OP {
             continue;
@@ -500,9 +496,7 @@ pub unsafe fn sift_agg_rel_unique_in_bound(
         }
         if ustate == 0 {
             ustate = -1;
-            for item in
-                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ixs).cast()) }
-            {
+            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((ixs).cast()) } {
                 let iw = native::join_path_raw(1, item, 0, 0, 0, 0, 0, 0, 0)?;
                 if (iw[0] & 1) != 0 && (iw[0] & 2) != 0 && (iw[0] & 4) == 0 && iw[1] > 0 {
                     ustate = 1;

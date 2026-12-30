@@ -150,7 +150,7 @@ impl JqVarsHost for S1JqHost<'_> {
                     u64::from(F_JSONB_EXISTS),
                     u64::from(BOOLOID),
                     ast::list2(doc.0, kc)?,
-                )?[0];
+                )?;
                 let (va, ty) = if use_member {
                     let mv =
                         jsonb::jsonb_u2p(vs.member_fn, vs.member_arg, f as usize as *mut PgNode)?;
@@ -204,17 +204,17 @@ impl JqVarsHost for S1JqHost<'_> {
                 } else {
                     IS_NOT_NULL_TEST
                 },
-            )?[0],
+            )?,
             6 => {
                 let nt = ast::make_boolean_test(native_ast::copy(doc.0 as *const _)?, IS_NULL_TEST)?
-                    [0] as usize as *mut PgNode;
+                    as usize as *mut PgNode;
                 ast::make_or(ast::list2(pres.0, nt)?)?
             }
             _ => {
-                let notp = ast::make_not(pres.0 as usize as *mut PgNode)?.cast::<PgNode>();
+                let notp = ast::make_not(pres.0 as usize as *mut PgNode)?;
                 let nt =
                     ast::make_boolean_test(native_ast::copy(doc.0 as *const _)?, IS_NOT_NULL_TEST)?
-                        [0] as usize as *mut PgNode;
+                        as usize as *mut PgNode;
                 native_ast::conjunction(notp.cast_const(), nt.cast_const())?
             }
         };

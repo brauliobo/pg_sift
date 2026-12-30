@@ -20,6 +20,7 @@ use core::ptr;
 use sift_abi::PgList;
 use sift_abi::pg::{DATEOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_ptr;
 /* ---- 3. Calendar Grain & date_trunc Extraction ---- */
 #[derive(Copy, Clone)]
 struct GrainChain {
@@ -329,21 +330,30 @@ pub unsafe extern "C" fn sift_agg_compile_fact_source(
 ) -> bool {
     let mut ok = false;
     crate::plan::bridge::support::pg_call(|| {
-        let ga = sift_pg_base::req!(planner::AggGroupExprsOf; arg0: p.cast()).run()?;
-        let groups = ga.value0 as usize as *mut sift_abi::PgNode;
+        let groups = planner::pg_try(|| unsafe {
+            crate::plan::pb::exports::sift_agg_group_exprs_of(
+                (*(p as *const crate::plan::abi::rewrite::CAggPlan))
+                    .root
+                    .cast(),
+            )
+        })?;
         let mut pi = [0u64; 16];
         let _ = agg_plan_fields(p.cast_const().cast(), pi.as_mut_ptr().cast());
         if pi[2] != 0 {
-            sift_pg_base::req!(planner::AggPlanIndex; arg0: p.cast(), arg1: rel.cast())
-                .execute()?;
+            planner::pg_try(|| unsafe {
+                crate::plan::cte::exports::sift_agg_plan_index(p.cast(), rel.cast())
+            })?;
         } else {
-            let a = sift_pg_base::req!(planner::AggPlanTable; arg0: p.cast()).run()?;
-            if a.value0 == 0 {
+            let relid = unsafe { (*(p as *const crate::plan::abi::rewrite::CAggPlan)).relid };
+            if !planner::pg_try(|| unsafe {
+                crate::plan::cte::exports::sift_agg_plan_table(p.cast(), relid)
+            })? {
                 return Ok(());
             }
         }
-        let mut ca = sift_pg_base::req!(planner::AggCompileOn; arg0: p.cast(), arg1: extra.cast(), arg2: groups).run()?;
-        if ca.value0 != 0 {
+        if planner::pg_try(|| unsafe {
+            crate::plan::rewrites::plan::sift_agg_compile_on(p.cast(), extra.cast(), groups.cast())
+        })? {
             ok = true;
             return Ok(());
         }
@@ -353,8 +363,9 @@ pub unsafe extern "C" fn sift_agg_compile_fact_source(
             return Ok(());
         }
         let _ = allow_batches(p.cast_const().cast());
-        ca.execute()?;
-        ok = ca.value0 != 0;
+        ok = planner::pg_try(|| unsafe {
+            crate::plan::rewrites::plan::sift_agg_compile_on(p.cast(), extra.cast(), groups.cast())
+        })?;
         Ok(())
     });
     ok
@@ -407,33 +418,59 @@ pub(crate) fn distinct_paths_impl(
     {
         return Ok(());
     }
-    sift_pg_base::req!(planner::AggStageTarget; arg0: root.cast(), arg1: output_rel.cast())
-        .execute()?;
+    planner::pg_try(|| unsafe {
+        crate::plan::rewrites::path_build::sift_agg_stage_target(root.cast(), 5, output_rel.cast())
+    })?;
     let mut keys: *mut sift_abi::PgNode = ptr::null_mut();
     let dcl = qi[6].cast_const();
     let tlist = qi[3].cast::<c_void>();
-    for i in 0..list_len(dcl.cast()) {
-        let ka = sift_pg_base::req!(planner::Lappend2313; arg0: list_nth(dcl.cast(), i), arg1: tlist.cast(), arg2: keys).run()?;
-        keys = ka.arg2;
+    for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(dcl.cast()) } {
+        keys = planner::pg_try(|| unsafe {
+            let expr =
+                sift_pg_base::pg::server::get_sortgroupclause_expr(i_item.cast(), tlist.cast());
+            sift_pg_base::pg::server::lappend(keys.cast(), expr.cast()).cast()
+        })?;
     }
     let mut ir = [ptr::null_mut::<sift_abi::PgNode>(); 12];
     let _ = relation_fields(input_rel.cast(), ir.as_mut_ptr().cast());
     let call_paths = |sub: i64| -> Result<(), SiftError> {
-        let mut pa = planner::AggregatePaths {
-            variant: sub,
-            arg0: root.cast(),
-            arg1: input_rel.cast(),
-            arg2: output_rel.cast(),
-            arg3: keys,
-            ..Default::default()
-        };
-        pa.execute()
+        planner::pg_try(|| unsafe {
+            match sub {
+                14 => crate::plan::join::plan::lookup::sift_agg_lookup_paths(
+                    root.cast(),
+                    input_rel.cast(),
+                    output_rel.cast(),
+                    ptr::null_mut(),
+                    keys.cast(),
+                ),
+                15 => crate::plan::rewrites::partition::sift_agg_partition_paths(
+                    root.cast(),
+                    input_rel.cast(),
+                    output_rel.cast(),
+                    ptr::null_mut(),
+                    keys.cast(),
+                ),
+                16 => crate::plan::rewrites::plan::sift_agg_scan_paths(
+                    root.cast(),
+                    input_rel.cast(),
+                    output_rel.cast(),
+                    ptr::null_mut(),
+                    keys.cast(),
+                ),
+                _ => unreachable!(),
+            }
+        })
     };
     if u64_p(ir[9]) == RELOPT_JOINREL {
         call_paths(14)?;
     } else {
-        let sh = sift_pg_base::req!(planner::AggPlanShape; arg0: root.cast(), arg1: input_rel.cast(), arg2: output_rel.cast()).run()?;
-        if sh.value0 == 0 {
+        if !planner::pg_try(|| unsafe {
+            crate::plan::pb::exports::sift_agg_plan_shape(
+                root.cast(),
+                input_rel.cast(),
+                output_rel.cast(),
+            )
+        })? {
             return Ok(());
         }
         if !ir[5].is_null() && rte_inherits(root.cast(), ir[10].cast_const().cast()) != 0 {
@@ -462,14 +499,15 @@ fn distinct_scope_ok(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if u64_p(qi[0]) != CMD_SELECT || (fl & 64) == 0 || (fl & bad) != 0 || !joined {
         return Ok(false);
     }
-    let va = sift_pg_base::req!(planner::ContainVolatileFunctions233; arg0: qi[3].cast()).run()?;
-    if va.value0 != 0 {
+    if planner::pg_try(|| unsafe {
+        sift_pg_base::pg::server::contain_volatile_functions(qi[3].cast())
+    })? {
         return Ok(false);
     }
     let rtable = qi[2].cast_const();
-    for i in 0..list_len(rtable.cast()) {
+    for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(rtable.cast()) } {
         let mut ri = [0u64; 7];
-        let _ = range_table_fields(list_nth(rtable.cast(), i), ri.as_mut_ptr().cast());
+        let _ = range_table_fields(i_item, ri.as_mut_ptr().cast());
         if ri[0] == RTE_RELATION && unsafe { sift_agg_rel_scannable(ri[1] as u32) } {
             return Ok(true);
         }
@@ -511,27 +549,24 @@ pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(
                 w.found = true;
                 let mut qi = [ptr::null_mut::<sift_abi::PgNode>(); 8];
                 let _ = query_fields(n.cast_const().cast(), qi.as_mut_ptr().cast());
-                let cpy = sift_pg_base::req!(planner::CopyObject; arg0: qi[6].cast()).run()?;
-                let _ = group_by_distinct(
-                    n.cast_const().cast(),
-                    cpy.value0 as usize as *const sift_abi::PgNode,
-                );
+                let cpy = planner::copy_object(qi[6].cast())?;
+                let _ = group_by_distinct(n.cast_const().cast(), cpy.cast_const());
             }
             let mut qi = [ptr::null_mut::<PgList>(); 8];
             let _ = query_fields(n.cast_const().cast(), qi.as_mut_ptr().cast());
             let ctes = qi[4].cast_const();
-            for i in 0..list_len(ctes.cast()) {
+            for i_item in list_iter_ptr::<sift_abi::PgNode>(ctes.cast()) {
                 let mut ci = [ptr::null_mut::<sift_abi::PgNode>(); 5];
-                let _ = cte_fields(list_nth(ctes.cast(), i), ci.as_mut_ptr().cast());
+                let _ = cte_fields(i_item, ci.as_mut_ptr().cast());
                 let saved = w.in_sublink;
                 w.in_sublink = 0;
                 let _ = sift_rs_plan_distinct_walker_node(ci[4].cast(), ctx);
                 w.in_sublink = saved;
             }
             let rtable = qi[2].cast_const();
-            for i in 0..list_len(rtable.cast()) {
+            for i_item in list_iter_ptr::<sift_abi::PgNode>(rtable.cast()) {
                 let mut ri = [0u64; 7];
-                let _ = range_table_fields(list_nth(rtable.cast(), i), ri.as_mut_ptr().cast());
+                let _ = range_table_fields(i_item, ri.as_mut_ptr().cast());
                 if ri[0] == RTE_SUBQUERY && (ri[2] & 8) == 0 {
                     let saved = w.in_sublink;
                     w.in_sublink = 0;

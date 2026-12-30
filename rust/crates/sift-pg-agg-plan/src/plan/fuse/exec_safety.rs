@@ -2,7 +2,7 @@ use crate::plan::node::ca::{self, Request};
 use crate::plan::node::snapshot;
 use crate::plan::node::{
     FIRST_NORMAL_OBJECT_ID, pg_bms_add, pg_bms_free, pg_bms_subset, pg_list_len, pg_list_nth,
-    pg_list_nth_int, pg_list_nth_oid, rs_out,
+    pg_list_nth_int, rs_out,
 };
 use crate::plan::order::first_path::distinct_on_res;
 use core::ffi::c_void;
@@ -14,6 +14,7 @@ use sift_ht::fuse_plan::{
     fuse_index_meta_raises, fuse_win_op_raises,
 };
 use sift_pg_base::guard;
+use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 /// C-ABI mirror of `PlanRaiseWalk` (`src/agg/accumulator.h`).
 #[repr(C)]
@@ -69,9 +70,9 @@ fn plan_exprs_hit(
         3 => Ok(node_bad(p1.expressions, m)? || node_bad(p1.secondary, m)?), // MergeJoin
         4 => {
             if m == 0 {
-                let np = pg_list_len(p1.secondary.cast())?;
-                for i in 0..np {
-                    let pa = sift_pg_base::req!(ca::Append; oid0: 5, flag1: true, arg3: pg_list_nth(p1.secondary.cast(), i)?).run()?;
+                for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(p1.secondary.cast()) } {
+                    let pa =
+                        sift_pg_base::req!(ca::Append; oid0: 5, flag1: true, arg3: i_item).run()?;
                     if node_bad(pa.arg2, m)? {
                         return Ok(true);
                     }
@@ -289,8 +290,8 @@ fn two_dim_may_raise(dm: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     }
     if !ops.is_null() {
         let op_list = pg_list_nth(ops.cast(), 0)?;
-        for i in 0..pg_list_len(op_list.cast())? {
-            if pg_list_nth_oid(op_list.cast(), i)? >= FIRST_NORMAL_OBJECT_ID {
+        for i_item in unsafe { list_iter_oid(op_list.cast()) } {
+            if i_item >= FIRST_NORMAL_OBJECT_ID {
                 return Ok(true);
             }
         }
@@ -421,8 +422,8 @@ impl FusePlanHost for RsFusePlanHost {
                         fl |= 2;
                     }
                     if (fl & 2) == 0 && !p1.chain_or_operators.is_null() {
-                        for i in 0..pg_list_len(p1.chain_or_operators.cast())? {
-                            if win_op_raises(pg_list_nth_oid(p1.chain_or_operators.cast(), i)?)? {
+                        for i_item in unsafe { list_iter_oid(p1.chain_or_operators.cast()) } {
+                            if win_op_raises(i_item)? {
                                 fl |= 2;
                             }
                         }

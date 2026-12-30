@@ -22,6 +22,7 @@ use core::ptr;
 use sift_abi::agg::{SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_MAX, SAGG_MIN, SAGG_STRING_AGG};
 use sift_abi::pg::{FLOAT4OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID};
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_plan_ir::{
     agg_kind_from_catalog_name, agg_kind_takes, agg_kind_takes_col, tid_column_first, tid_narrow,
 };
@@ -79,11 +80,9 @@ pub fn path_is_agg_rs(mut p: *const sift_abi::PgNode) -> bool {
 }
 pub use self::path_is_agg_rs as sift_agg_path_is_agg;
 fn pathlist_normal_cost(rel: *const sift_abi::HostRelOptInfo, k: f64) -> f64 {
-    let ri = query::rel_info(rel.cast_mut().cast());
+    let ri = query::rel_info(rel.cast());
     let (pathlist, mut c) = (ri.paths, -1.0);
-    for path in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((pathlist).cast()) }
-    {
+    for path in unsafe { list_iter_ptr::<sift_abi::PgNode>((pathlist).cast()) } {
         if path_is_agg_rs(path.cast()) {
             continue;
         }
@@ -190,7 +189,7 @@ fn tid_bound(relid: u32, clause: *const sift_abi::PgNode) -> Option<(u8, u64)> {
     if node_tag(clause.cast()) != TAG_OPEXPR {
         return None;
     }
-    let oi = query::tail::op_func_info(clause.cast_mut().cast());
+    let oi = query::tail::op_func_info(clause.cast());
     if list_len(oi.args) != 2 {
         return None;
     }
@@ -200,14 +199,14 @@ fn tid_bound(relid: u32, clause: *const sift_abi::PgNode) -> Option<(u8, u64)> {
         if node_tag(n.cast()) != TAG_VAR {
             return false;
         }
-        let vi = query::var_info(n.cast_mut().cast());
+        let vi = query::var_info(n.cast());
         vi.varno as u32 == relid && vi.levelsup == 0 && vi.attno as i16 == SELF_ITEM_POINTER_ATTNO
     };
     let is_tid_const = |n: *const sift_abi::PgNode| -> Option<u64> {
         if node_tag(n.cast()) != TAG_CONST {
             return None;
         }
-        let ci = query::const_info(n.cast_mut().cast());
+        let ci = query::const_info(n.cast());
         if ci.typid as u32 == TIDOID && ci.is_null == 0 {
             Some(ci.item) // packed tid key (blk << 16 | off)
         } else {
@@ -232,8 +231,7 @@ pub fn tid_bounds_rs(
     let (mut bounded, mut lo) = (false, 0u64);
     let mut hi = SIFT_AGG_TID_END;
     let mut rest: *mut sift_abi::PgNode = ptr::null_mut();
-    for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) }
-    {
+    for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) } {
         let rii = query::restrict_info(ri.cast());
         let pseudoconst = (rii.flags & 1) != 0;
         if !pseudoconst && let Some((code, key)) = tid_bound(relid, rii.clause.cast_const().cast())
@@ -267,7 +265,7 @@ pub fn tid_qual_rs(
     let rta = query::planner_rt(root.cast(), relid as u64);
     let rti = query::rte_info(rta.cast());
     let inh = (rti.flags & 1) != 0;
-    let rii = query::restrict_info(ri.cast_mut().cast());
+    let rii = query::restrict_info(ri.cast());
     if inh || !narrows || in_filter || reli.kind != RELOPT_BASEREL {
         return Ok(false);
     }
@@ -290,7 +288,7 @@ fn float_special_factor(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if node_tag(n.cast()) != TAG_CONST {
         return Ok(!(pg::ast_has_vars(n.cast_mut().cast())? != 0)); // !contain_var_clause
     }
-    let ci = query::const_info(n.cast_mut().cast());
+    let ci = query::const_info(n.cast());
     if ci.is_null != 0 {
         return Ok(false);
     }
@@ -298,7 +296,7 @@ fn float_special_factor(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(!x.is_finite() || x == 0.0)
 }
 pub fn float_factor_sum_rs(a: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    let ai = query::tail::aggref_info(a.cast_mut().cast());
+    let ai = query::tail::aggref_info(a.cast());
     if ai.function != F_SUM_FLOAT4 && ai.function != F_SUM_FLOAT8 {
         return Ok(false);
     }
@@ -320,7 +318,7 @@ pub fn float_factor_sum_rs(a: *const sift_abi::PgNode) -> Result<bool, SiftError
         || float_special_factor(list_nth(oi.args, 1).cast())?)
 }
 fn distinct_int_extrema(a: *const sift_abi::PgNode) -> Result<Option<u32>, SiftError> {
-    let ai = query::tail::aggref_info(a.cast_mut().cast());
+    let ai = query::tail::aggref_info(a.cast());
     let aggfnoid = ai.function;
     let aggtype = ai.typid as u32;
     let aggstar = (ai.flags & 1) != 0;
@@ -365,7 +363,7 @@ fn distinct_int_extrema(a: *const sift_abi::PgNode) -> Result<Option<u32>, SiftE
 }
 pub fn agg_kind_rs(a: *const sift_abi::PgNode, kind_out: *mut u32) -> Result<bool, SiftError> {
     unsafe {
-        let ai = query::tail::aggref_info(a.cast_mut().cast());
+        let ai = query::tail::aggref_info(a.cast());
         let aggfnoid = ai.function;
         let aggkind = ai.kind;
         let aggstar = (ai.flags & 1) != 0;
@@ -427,7 +425,7 @@ pub fn agg_kind_with_const_rs(
     a: *const sift_abi::PgNode,
     g: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let ai = query::tail::aggref_info(a.cast_mut().cast());
+    let ai = query::tail::aggref_info(a.cast());
     if ai.function != F_STRING_AGG_TEXT_TEXT || !ai.order.is_null() || !ai.distinct.is_null() {
         return Ok(false);
     }

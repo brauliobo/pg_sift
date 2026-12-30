@@ -393,7 +393,7 @@ fn pk_ext_dispatch(
                 let ge = if !gep.is_null() {
                     (*gep).cast::<sift_abi::PgNode>()
                 } else {
-                    ptr::null_mut::<c_void>().cast()
+                    ptr::null_mut()
                 };
                 if !ge.is_null() && col_use_walk(ge, &scope, b as u32, &mut attno, &mut ok)? {
                     ok = false;

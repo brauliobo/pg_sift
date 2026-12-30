@@ -13,7 +13,6 @@ use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{client, cte};
-use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_pg_core::sys::crt::host_cb;
 use sift_plan_ir::pg_ast::PgPtr;
@@ -598,7 +597,7 @@ pub fn remap_reader_expr(
                     .raw
                     .cast::<sift_abi::PgNode>()
             } else {
-                core::ptr::null_mut::<c_void>().cast()
+                core::ptr::null_mut()
             };
             if te.is_null() || read::tle_resjunk(te) != 0 {
                 ok = false;

@@ -348,11 +348,7 @@ pub fn build_expr(
     c: u64,
     inp: &[*mut sift_abi::PgNode],
 ) -> Result<[*mut sift_abi::PgNode; 4], SiftError> {
-    let g = |i: usize| {
-        (inp.get(i)
-            .copied()
-            .unwrap_or(ptr::null_mut::<sift_abi::PgNode>().cast())) as usize as u64
-    };
+    let g = |i: usize| (inp.get(i).copied().unwrap_or(ptr::null_mut())) as usize as u64;
     let mut out = [ptr::null_mut::<sift_abi::PgNode>(); 4];
     match c {
         0 => {

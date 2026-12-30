@@ -5,7 +5,6 @@ use crate::plan::host::client::bitmap;
 use crate::plan::host::pg;
 use crate::plan::host::rewrite::{catalog, throwing};
 use crate::plan::join::pg::u64_p;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
 impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
@@ -68,11 +67,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
                 0
             };
         tree::tree_children(
-            if skip {
-                ptr::null_mut::<c_void>().cast()
-            } else {
-                ptr
-            },
+            if skip { ptr::null_mut() } else { ptr },
             d == 2,
             d == 1,
             flags as u64,
@@ -162,7 +157,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
             let nm = if c == 1 {
                 pstrdup_bytes(format!("_a{}", b as i32).as_bytes())?
             } else {
-                ptr::null_mut::<c_void>().cast()
+                ptr::null_mut()
             };
             make_tlist_entry(a, b as i16, nm, false)?
         })

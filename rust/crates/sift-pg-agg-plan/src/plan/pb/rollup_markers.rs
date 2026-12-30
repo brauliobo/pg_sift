@@ -11,6 +11,7 @@ use crate::plan::host::pg;
 use core::ffi::c_char;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::ast::list_iter_ptr;
 pub fn scope_compile_member_rollup_rs(
     p: *mut sift_abi::PgNode,
     tlist: *mut sift_abi::PgList,
@@ -27,8 +28,7 @@ pub fn scope_compile_member_rollup_rs(
     let proc_gc = pi.group_clause;
     let mut member_ref = 0u32;
     let mut period_refs = sift_host::StackVec::<i32, 32>::new();
-    for sgc in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((proc_gc).cast()) }
-    {
+    for sgc in unsafe { list_iter_ptr::<sift_abi::PgNode>((proc_gc).cast()) } {
         let si = query::tail::sgc_info(sgc.cast());
         let ge = pg::sort_expression(sgc, tlist.cast())?;
         let g = ge;
@@ -84,15 +84,11 @@ pub fn scope_compile_member_rollup_rs(
 fn read_through_view(root: *mut sift_abi::HostPlannerInfo, relid: u32) -> bool {
     let pi = query::planner_info(root);
     let qi = query::query_info(pi.parse.cast());
-    for elem in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((qi.rtable).cast()) }
-    {
+    for elem in unsafe { list_iter_ptr::<sift_abi::PgNode>((qi.rtable).cast()) } {
         let rti = query::rte_info(elem.cast());
         if rti.kind == RTE_SUBQUERY && rti.relkind == RELKIND_VIEW && !rti.subquery.is_null() {
             let sqi = query::query_info(rti.subquery.cast());
-            for item in unsafe {
-                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((sqi.rtable).cast())
-            } {
+            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((sqi.rtable).cast()) } {
                 let irti = query::rte_info(item.cast());
                 if irti.kind == RTE_RELATION && irti.relid as u32 == relid {
                     return true;
@@ -117,8 +113,7 @@ pub fn scope_shape_why_rs(
                 continue;
             }
             let ri = query::rel_info(pr.cast());
-            for ix in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ri.indexes).cast())
-            {
+            for ix in list_iter_ptr::<sift_abi::PgNode>((ri.indexes).cast()) {
                 let ii = query::index_info(ix.cast());
                 let relam = ii.am as u32;
                 let pred_ok = (ii.flags & 2) != 0;
@@ -160,9 +155,7 @@ pub fn scope_shape_why_rs(
             let pr = query::planner_rel(root, r as i64);
             if !pr.is_null() {
                 let rli = query::rel_lists(pr.cast());
-                for item in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(
-                    (rli.restrictions).cast(),
-                ) {
+                for item in list_iter_ptr::<sift_abi::PgNode>((rli.restrictions).cast()) {
                     let rii = query::restrict_info(item.cast());
                     if pg::ast_volatile(rii.clause.cast())? != 0 {
                         return Ok(ptr::null());
@@ -198,9 +191,7 @@ pub fn scope_shape_why_rs(
             }
             let pr = query::planner_rel(root, k as i64);
             let rli = query::rel_lists(pr.cast());
-            for item in
-                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((rli.restrictions).cast())
-            {
+            for item in list_iter_ptr::<sift_abi::PgNode>((rli.restrictions).cast()) {
                 let rii = query::restrict_info(item.cast());
                 if pg::ast_subplans(rii.clause.cast())? != 0 {
                     return Ok(sift_rs_f6_scope_shape_reason(5));
@@ -237,7 +228,7 @@ pub fn scope_shape_why_rs(
             Ok(ptr::null())
         };
         let (jlist, all_base) = backend::win_scope::scope_summary::join_list(root.cast());
-        for item in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((jlist).cast()) {
+        for item in list_iter_ptr::<sift_abi::PgNode>((jlist).cast()) {
             let (sji_rel, sji_kind) = backend::win_scope::scope_summary::join_kind(item);
             if sji_kind != JOIN_SEMI {
                 continue;
@@ -296,7 +287,7 @@ pub fn marker_take_rs(
     p: *mut sift_abi::PgNode,
     ri: *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let rii = query::restrict_info(ri.cast_mut().cast());
+    let rii = query::restrict_info(ri.cast());
     let cl = rii.clause;
     let (has_marker, is_top) = backend::win_scope::scope_summary::marker_flags(cl)?;
     if !has_marker {

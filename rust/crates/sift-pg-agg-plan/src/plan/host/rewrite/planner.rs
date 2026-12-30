@@ -27,20 +27,16 @@ pub(crate) fn query(a: *mut sift_abi::PgNode) -> [u64; 4] {
         read::query_limit_count(a).cast::<c_void>(),
         read::query_limit_offset(a).cast::<c_void>(),
     ];
-    let [ct, rm, lopt, gd, cst, pm, hgr, rt] = [
-        (read::query_cte_list(a)).cast::<c_void>(),
-        (read::query_row_marks(a)).cast::<c_void>(),
-        (read::query_limit_option(a) as usize as *mut sift_abi::PgNode).cast(),
-        (read::query_group_distinct(a) as usize as *mut sift_abi::PgNode).cast(),
-        (read::query_can_set_tag(a) as usize as *mut sift_abi::PgNode).cast(),
-        (read::query_rteperminfos(a)).cast::<c_void>(),
-        (fd_get(p, FD_QUERY_HASGROUPRTE) as usize as *mut sift_abi::PgNode).cast(),
-        (read::query_rtable(a)).cast::<c_void>(),
-    ];
-    let [jt, tl] = [
-        read::query_jointree(a),
-        read::query_target_list(a).cast::<c_void>(),
-    ];
+    let ct = read::query_cte_list(a);
+    let rm = read::query_row_marks(a);
+    let lopt = read::query_limit_option(a);
+    let gd = read::query_group_distinct(a);
+    let cst = read::query_can_set_tag(a);
+    let pm = read::query_rteperminfos(a);
+    let hgr = fd_get(p, FD_QUERY_HASGROUPRTE);
+    let rt = read::query_rtable(a);
+    let jt = read::query_jointree(a);
+    let tl = read::query_target_list(a);
     let f = (u64::from(cmd == 1))
         | (u64::from(ha != 0) << 1)
         | (u64::from(hsl != 0) << 2)
@@ -59,12 +55,12 @@ pub(crate) fn query(a: *mut sift_abi::PgNode) -> [u64; 4] {
         | (u64::from(!lo.is_null()) << 15)
         | (u64::from(!ct.is_null()) << 16)
         | (u64::from(!rm.is_null()) << 17)
-        | (u64::from(lopt as usize as u64 == LIMIT_OPTION_COUNT) << 18)
-        | (u64::from(lopt as usize as u64 == LIMIT_OPTION_WITH_TIES) << 19)
-        | (u64::from(!gd.is_null()) << 20)
-        | (u64::from(!cst.is_null()) << 21)
+        | (u64::from(lopt == LIMIT_OPTION_COUNT) << 18)
+        | (u64::from(lopt == LIMIT_OPTION_WITH_TIES) << 19)
+        | (u64::from(gd != 0) << 20)
+        | (u64::from(cst != 0) << 21)
         | (u64::from(!pm.is_null()) << 22)
-        | (u64::from(!hgr.is_null()) << 23);
+        | (u64::from(hgr != 0) << 23);
     [
         f,
         rt as usize as u64,
@@ -168,25 +164,23 @@ pub(crate) fn rte_join(a: *mut sift_abi::PgNode) -> [u64; 4] {
 }
 
 pub(crate) fn rte_alias(a: *mut sift_abi::PgNode) -> [u64; 4] {
-    let [jmc, al, jlc, er] = [
-        read::rte_joinmergedcols(a) as usize as *mut sift_abi::PgNode,
-        read::rte_alias(a).cast(),
-        read::rte_joinleftcols(a).cast(),
-        read::rte_eref(a).cast(),
-    ];
+    let jmc = read::rte_joinmergedcols(a);
+    let al = read::rte_alias(a);
+    let jlc = read::rte_joinleftcols(a);
+    let er = read::rte_eref(a);
     let ecn = if !er.is_null() {
-        fd_get(er, FD_ALIAS_COLNAMES)
+        fd_get(er.cast(), FD_ALIAS_COLNAMES)
     } else {
         0
     };
     let o3 = if !er.is_null() {
-        fd_get(er, FD_ALIAS_ALIASNAME)
+        fd_get(er.cast(), FD_ALIAS_ALIASNAME)
     } else {
         0
     };
     [
-        ((jmc as usize as u64) & 0xFFFF_FFFF) | (u64::from(!al.is_null()) << 32),
-        (jlc) as usize as u64,
+        (jmc & 0xFFFF_FFFF) | (u64::from(!al.is_null()) << 32),
+        jlc as usize as u64,
         ecn,
         o3,
     ]
@@ -357,7 +351,7 @@ pub(crate) fn lateral_relations(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgN
         lr.cast(),
         tpr.cast(),
         inspect::part_count(p.cast_mut()),
-        ptr::null_mut::<sift_abi::PgNode>().cast(),
+        ptr::null_mut(),
     ]
 }
 

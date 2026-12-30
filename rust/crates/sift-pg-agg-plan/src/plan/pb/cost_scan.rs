@@ -25,6 +25,7 @@ use sift_cost::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, CSiftAggXDim};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_plan_ir::PgCostParams;
 pub extern "C" fn sift_agg_topk_offset_cost(n: f64, k: f64, page: f64) -> f64 {
     let p = PgCostParams::from(snapshot_cost_params());
@@ -236,13 +237,9 @@ pub fn spec_cols_keys_derive_rs(
     }
     if !sp.ext.is_null() {
         let ext = unsafe { &*sp.ext };
-        for elem in
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ext.jexpr).cast()) }
-        {
+        for elem in unsafe { list_iter_ptr::<sift_abi::PgNode>((ext.jexpr).cast()) } {
             let va = backend::run::expression_vars(elem.cast())?;
-            for item in
-                unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((va).cast()) }
-            {
+            for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((va).cast()) } {
                 let vi = query::var_info(item.cast());
                 let idx = vi.attno as i32;
                 if idx >= 1 && idx <= ext.nrcol {
@@ -271,7 +268,7 @@ pub(crate) fn quals_sel_rs(
     var_relid: i32,
 ) -> Result<f64, SiftError> {
     let mut unest = 0u64;
-    for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((quals).cast()) } {
+    for q in unsafe { list_iter_ptr::<sift_abi::PgNode>((quals).cast()) } {
         if node_tag(q.cast()) != TAG_RINFO {
             unest += 1;
         } else {
@@ -305,9 +302,7 @@ pub(crate) fn aggs_row_cost_rs(
     let cpu_op = gc.operator_cost;
     let mut per_tuple = 0.0f64;
     let mut ops = 0.0f64;
-    for item in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((sp.genref).cast()) }
-    {
+    for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((sp.genref).cast()) } {
         let ai = query::tail::aggref_info(item.cast());
         let agg = pg::lookup_aggregate(ai.function, root.cast())?;
         per_tuple += agg.cost;
@@ -323,9 +318,7 @@ pub(crate) fn aggs_row_cost_rs(
     }
     if !sp.ext.is_null() {
         let ext = unsafe { &*sp.ext };
-        for je in
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ext.jexpr).cast()) }
-        {
+        for je in unsafe { list_iter_ptr::<sift_abi::PgNode>((ext.jexpr).cast()) } {
             let va = backend::run::expression_vars(je.cast())?;
             let mut has_dim = false;
             let nv = list_len(va.cast());
@@ -356,9 +349,7 @@ pub(super) fn distinct_sort_cost_rs(
     let agginfos = pi;
     let mut seen: Vec<i32> = Vec::new();
     let mut cost = 0.0f64;
-    for info in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((agginfos).cast()) }
-    {
+    for info in unsafe { list_iter_ptr::<sift_abi::PgNode>((agginfos).cast()) } {
         let ai = query::node_fields::aggregate_info(info);
         let aref = ai.aggref;
         let transno = ai.transno as i32;
@@ -385,7 +376,7 @@ fn cheap_native_path(
     if path.is_null() {
         return Ok(false);
     }
-    let ri = query::rel_info(rel.cast_mut().cast());
+    let ri = query::rel_info(rel.cast());
     let allvis = ri.all_visible;
     let tag = node_tag(path.cast());
     if tag == TAG_BITMAP_HEAP_PATH {
@@ -408,8 +399,7 @@ fn cheap_native_path(
     if pi.startup.max(pi.total - pi.startup) >= open {
         return Ok(false);
     }
-    for ic in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) }
-    {
+    for ic in unsafe { list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) } {
         let mi = query::node_fields::index_clause(ic);
         let cl = mi;
         if node_tag(cl.cast()) == TAG_OPEXPR {
@@ -458,8 +448,8 @@ pub fn open_cost_rs(
     relid: u32,
     is_table: bool,
 ) -> Result<f64, SiftError> {
-    let ri = query::rel_info(rel.cast_mut().cast());
-    let rli = query::rel_lists(rel.cast_mut().cast());
+    let ri = query::rel_info(rel.cast());
+    let rli = query::rel_lists(rel.cast());
     let pi = query::planner_info(root);
     let qi = query::query_info(pi.parse.cast());
     let cheap_native = cheap_native_path(rel, ri.cheapest.cast(), is_table)?
@@ -517,9 +507,7 @@ pub(super) fn two_shared_savings_rs(arm_paths: *const sift_abi::PgList) -> f64 {
         }
         let pe = query::tail::path_extra(p);
         let mut children = 0.0;
-        for item in
-            unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((pe.outer).cast()) }
-        {
+        for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((pe.outer).cast()) } {
             let cpi = query::tail::path_info(item.cast());
             children += cpi.total;
         }
@@ -539,7 +527,7 @@ fn unwrap_dim_scan(mut p: *const sift_abi::PgNode) -> *const sift_abi::handles::
                 | TAG_MATERIAL_PATH
         )
     {
-        let pe = query::tail::path_extra(p.cast::<u8>().cast_mut().cast::<u8>().cast());
+        let pe = query::tail::path_extra(p.cast::<u8>().cast_mut().cast());
         p = pe.outer.cast();
     }
     p.cast()
@@ -547,9 +535,7 @@ fn unwrap_dim_scan(mut p: *const sift_abi::PgNode) -> *const sift_abi::handles::
 pub(super) fn two_dim_cost_rs(arm_paths: *const sift_abi::PgList) -> Result<f64, SiftError> {
     let params = PgCostParams::from(snapshot_cost_params());
     let mut extra = 0.0f64;
-    for mut p in
-        unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((arm_paths).cast()) }
-    {
+    for mut p in unsafe { list_iter_ptr::<sift_abi::PgNode>((arm_paths).cast()) } {
         while !p.is_null() && matches!(node_tag(p.cast()), TAG_SUBQUERY_PATH | TAG_PROJ_PATH) {
             let pe = query::tail::path_extra(p);
             p = pe.outer;
@@ -610,9 +596,9 @@ fn dim_has_lazy_btree_rs(rel: *const sift_abi::HostRelOptInfo, xd: *const CSiftA
             return false;
         }
     }
-    let ri = query::rel_info(rel.cast_mut().cast());
+    let ri = query::rel_info(rel.cast());
     let ixlist = ri.indexes;
-    for ix in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ixlist).cast()) } {
+    for ix in unsafe { list_iter_ptr::<sift_abi::PgNode>((ixlist).cast()) } {
         let ii = query::index_info(ix.cast());
         if ii.am != 403
             || (!ii.predicate.is_null() && (ii.flags & 2) == 0)
