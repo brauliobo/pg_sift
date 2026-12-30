@@ -300,7 +300,6 @@ pub(super) struct ReportCtx {
     pub(super) truncated: bool,
     pub(super) attached: c_int,
     pub(super) finished: c_int,
-    pub(super) err: Option<SiftError>,
 }
 pub(super) struct Fields {
     pub(super) v: [usize; 50],

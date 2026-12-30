@@ -2,13 +2,13 @@ use super::cache_prog::sift_r3_host_phase_visit;
 #[cfg(feature = "testing")]
 use super::cache_prog::{sift_r3_host_prog_phase_count, sift_r3_host_prog_test_off};
 use super::pg;
-use super::prog_sql_emit::{LegacyCtx, legacy_visit_cb};
+use super::prog_sql_emit::progress_legacy_inner;
 #[cfg(feature = "testing")]
 use super::{ERRCODE_INVALID_PARAM, ERRCODE_OBJECT_NOT_IN_PREREQ, pg_err};
 use crate::crt::PhaseVisit;
-use crate::crt::progress::sift_progress_visit;
 #[cfg(feature = "testing")]
-use crate::crt::progress::{CProgressHandle, PROGRESS_HISTORY};
+use crate::crt::progress::PROGRESS_HISTORY;
+use crate::crt::progress::{ProgressRead, sift_progress_visit};
 #[cfg(feature = "testing")]
 use crate::crt::progress_ops::sift_progress_test_state;
 #[cfg(feature = "testing")]
@@ -19,7 +19,6 @@ use crate::crt::progress_ops::{
 };
 #[cfg(feature = "testing")]
 use core::ffi::c_int;
-use core::ptr;
 use sift_host::SiftError;
 pub(crate) unsafe fn sift_crt_progress_rows(
     fcinfo: *mut sift_abi::HostCallInfo,
@@ -27,17 +26,10 @@ pub(crate) unsafe fn sift_crt_progress_rows(
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressSqlRows as i32);
         let rsi = pg::sift_crt_pg_init_srf(fcinfo.cast())?;
-        let mut ctx = LegacyCtx { rsi, err: None };
-        sift_progress_visit(
-            Some(legacy_visit_cb),
-            (&raw mut ctx).cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        );
-        match ctx.err {
-            Some(e) => Err(e),
-            None => Ok(()),
-        }
+        sift_progress_visit(ProgressRead::Existing, |row| {
+            progress_legacy_inner(row, rsi)
+        })?;
+        Ok(())
     }
 }
 #[cfg(feature = "testing")]
@@ -59,9 +51,7 @@ pub(crate) unsafe fn sift_crt_test_progress_frames(
                     None,
                 ));
             }
-            let mut idle = false;
-            sift_progress_test_state(&mut idle, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-            if sift_r3_host_prog_test_off() || !idle {
+            if sift_r3_host_prog_test_off() || !sift_progress_test_state().idle {
                 return Err(pg_err(
                     ERRCODE_OBJECT_NOT_IN_PREREQ as u32,
                     "progress reporting must be enabled and idle",
@@ -69,47 +59,30 @@ pub(crate) unsafe fn sift_crt_test_progress_frames(
                     Some("Turn off sift.test_progress_off and finish any active operation."),
                 ));
             }
-            let mut stale = CProgressHandle::default();
-            let mut cur = CProgressHandle::default();
-            let mut ordinal: c_int = 0;
-            let mut before = 0u64;
-            let mut seq = 0u64;
             let phase_count = sift_r3_host_prog_phase_count();
             sift_progress_build(rel, rel, c"scan".as_ptr());
-            sift_progress_test_state(
-                ptr::null_mut(),
-                &mut stale,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            );
+            let stale = sift_progress_test_state().handle;
             sift_progress_build_end();
             sift_progress_build(rel, rel, c"scan".as_ptr());
             sift_progress_attach(stale, 1);
-            sift_progress_test_state(ptr::null_mut(), &mut cur, &mut ordinal, ptr::null_mut());
-            let mut rejected =
-                ordinal == 0 && cur.slot == stale.slot && cur.generation != stale.generation;
+            let current = sift_progress_test_state();
+            let cur = current.handle;
+            let mut rejected = current.ordinal == 0
+                && cur.slot == stale.slot
+                && cur.generation != stale.generation;
             sift_progress_detach();
             sift_progress_build_rows(7);
-            sift_progress_test_state(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut before,
-            );
+            let before = sift_progress_test_state().seq;
             for _ in 0..63 {
                 sift_progress_page();
             }
-            sift_progress_test_state(ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), &mut seq);
-            rejected &= seq == before;
+            rejected &= sift_progress_test_state().seq == before;
             sift_progress_page();
-            sift_progress_test_state(ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), &mut seq);
-            rejected &= seq == before + 1;
+            rejected &= sift_progress_test_state().seq == before + 1;
             sift_progress_inputs(phase_count, 4095);
-            sift_progress_test_state(ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), &mut seq);
-            rejected &= seq == before + 1;
+            rejected &= sift_progress_test_state().seq == before + 1;
             sift_progress_inputs(phase_count, 1);
-            sift_progress_test_state(ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), &mut seq);
-            rejected &= seq == before + 2;
+            rejected &= sift_progress_test_state().seq == before + 2;
             for i in 0..count {
                 sift_progress_enter(rel, phase_id, inputs.as_ptr().cast());
                 sift_progress_reservation(res_id, 8000, if i != 0 { 8193 } else { 8192 });

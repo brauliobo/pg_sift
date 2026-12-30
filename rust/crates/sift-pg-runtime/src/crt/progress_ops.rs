@@ -720,31 +720,22 @@ pub unsafe fn sift_progress_finish(cx: *mut sift_abi::HostMemCtx) -> *mut CProgr
     unsafe { sift_r3_host_prog_copy_row(cx.cast(), &row) }
 }
 #[cfg(feature = "testing")]
-pub unsafe fn sift_progress_test_state(
-    idle: *mut bool,
-    handle: *mut CProgressHandle,
-    ordinal: *mut i32,
-    seq: *mut u64,
-) {
+pub(crate) struct ProgressTestState {
+    pub idle: bool,
+    pub handle: CProgressHandle,
+    pub ordinal: usize,
+    pub seq: u64,
+}
+#[cfg(feature = "testing")]
+pub(crate) fn sift_progress_test_state() -> ProgressTestState {
     PROG.with(|cell| {
         let st = cell.borrow();
-        let active = st.active_idx();
-        unsafe {
-            sift_pg_base::guard::write_opt(idle, st.depth == 0);
-            if !handle.is_null() {
-                *handle = active.map(|i| st.frames[i].row.handle).unwrap_or_default();
-            }
-            if !ordinal.is_null() {
-                *ordinal = active.map(|i| st.frames[i].ordinal as i32).unwrap_or(0);
-            }
-            if !seq.is_null() {
-                *seq = active
-                    .map(|i| {
-                        let f = &st.frames[i];
-                        f.row.participants[f.ordinal].seq
-                    })
-                    .unwrap_or(0);
-            }
+        let frame = st.active_idx().map(|i| &st.frames[i]);
+        ProgressTestState {
+            idle: st.depth == 0,
+            handle: frame.map(|f| f.row.handle).unwrap_or_default(),
+            ordinal: frame.map_or(0, |f| f.ordinal),
+            seq: frame.map_or(0, |f| f.row.participants[f.ordinal].seq),
         }
-    });
+    })
 }

@@ -40,17 +40,9 @@ pub fn sift_progress_sum(row: &CProgressRow) -> CProgressSample {
     }
     sum
 }
-pub(crate) unsafe fn sift_rs_r3_prog_format_reason(
-    mask: u16,
-    is_defer: bool,
-    out: *mut c_char,
-    cap: usize,
-) -> u64 {
+pub(crate) fn format_reason(mask: u16, is_defer: bool, out: &mut [c_char]) -> u64 {
     let (text, count) = format_reason_mask(mask, is_defer);
-    if !out.is_null() && cap > 0 {
-        let slice = unsafe { sift_pg_base::guard::opt_slice_mut(out, cap) };
-        copy_cstr(slice, &text);
-    }
+    copy_cstr(out, &text);
     count
 }
 pub(crate) fn sift_rs_r3_prog_operation(row: &CProgressRow) -> *const c_char {
@@ -119,35 +111,5 @@ pub(crate) fn sift_rs_r3_prog_pages_to_bytes(pages: u64) -> CBoundValue {
     match pages_to_bytes(pages) {
         Some(b) => CBoundValue::known(b),
         None => CBoundValue::unknown(),
-    }
-}
-pub(crate) unsafe fn sift_rs_r3_prog_count_workers(
-    row: &CProgressRow,
-    local: bool,
-    sum: &mut CProgressSample,
-    out_attached: *mut i32,
-    out_finished: *mut i32,
-) {
-    unsafe {
-        let (mut attached, mut finished) = (0i32, 0i32);
-        for i in 1..PROGRESS_PARTICIPANTS {
-            let s = &row.participants[i];
-            if s.pid == 0 {
-                continue;
-            }
-            attached += 1;
-            if s.state == super::progress::PROGRESS_COMPLETE {
-                finished += 1;
-            }
-        }
-        *out_attached = attached;
-        *out_finished = finished;
-        if sum.loss == 0 && row.launched != finished {
-            sum.loss = if local {
-                super::progress::PROGRESS_MISSING
-            } else {
-                super::progress::PROGRESS_PARTIAL
-            };
-        }
     }
 }

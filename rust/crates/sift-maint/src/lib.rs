@@ -28,6 +28,7 @@ pub mod pick_alg;
 pub mod progress_abi_types;
 pub mod progress_consts;
 pub mod progress_fmt;
+pub mod progress_snapshot;
 pub mod sched;
 pub mod sched_abi_types;
 pub mod shm_defer;

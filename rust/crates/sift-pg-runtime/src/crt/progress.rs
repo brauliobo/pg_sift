@@ -12,13 +12,15 @@ pub(crate) use crate::crt::host::cache_prog::{
 pub(crate) use crate::crt::host::runtime::sift_r3_host_current_subxid;
 use crate::crt::progress_sql::{sift_progress_notice, sift_progress_sum};
 use core::cell::RefCell;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_char;
 use core::sync::atomic::{AtomicU64, Ordering, fence};
+use sift_host::SiftError;
 pub use sift_maint::progress_abi_types::{
     CBoundValue, CProgressHandle, CProgressHeaderData, CProgressHistory, CProgressRow,
     CProgressSample, CProgressSlotData, CRelStartInfo, PublishMode, SlockT, same_operation,
 };
 pub use sift_maint::progress_consts::*;
+use sift_maint::progress_snapshot::snapshot_slot;
 use sift_pg_base::zero::FromZeros;
 #[repr(C, align(8))]
 pub(crate) union CProgressSlot {
@@ -90,21 +92,13 @@ impl ProgressLocal {
 sift_pg_base::pg_backend_local! {
     pub(crate) static PROG: RefCell<ProgressLocal> = RefCell::new(ProgressLocal::new());
 }
-#[inline]
-pub(crate) fn slot_version(s: *mut CProgressSlot) -> &'static AtomicU64 {
-    unsafe { &*(&raw const (&*s).data.version).cast::<AtomicU64>() }
-}
-#[inline]
-pub(crate) fn header_loss(p: *mut CProgressShm) -> &'static AtomicU64 {
-    unsafe { &*(&raw const (&*p).header.data.loss).cast::<AtomicU64>() }
-}
-fn write_begin(s: *mut CProgressSlot) {
-    slot_version(s).fetch_add(1, Ordering::Relaxed);
+fn write_begin(version: &AtomicU64) {
+    version.fetch_add(1, Ordering::Relaxed);
     fence(Ordering::Release);
 }
-fn write_end(s: *mut CProgressSlot) {
+fn write_end(version: &AtomicU64) {
     fence(Ordering::Release);
-    slot_version(s).fetch_add(1, Ordering::Relaxed);
+    version.fetch_add(1, Ordering::Relaxed);
 }
 pub(crate) fn get_table() -> *mut CProgressShm {
     let cur = PROG.with(|c| c.borrow().shared);
@@ -117,7 +111,7 @@ pub(crate) fn get_table() -> *mut CProgressShm {
     }
     ptr
 }
-pub(crate) fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
+unsafe fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressClaim as i32);
         let n = (sift_r3_host_prog_slots_limit() as usize).clamp(1, PROGRESS_SLOTS);
@@ -126,14 +120,13 @@ pub(crate) fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
             f.row.participants[f.ordinal].loss = PROGRESS_UNAVAILABLE;
             return;
         }
-        let shm = &mut *p;
-        f.row.handle.epoch = shm.header.data.epoch;
-        sift_r3_host_spin_lock(&raw mut shm.header.data.lock);
-        if shm.header.data.generation < i64::MAX as u64 {
-            shm.header.data.generation += 1;
-            f.row.handle.generation = shm.header.data.generation;
+        f.row.handle.epoch = (*p).header.data.epoch;
+        sift_r3_host_spin_lock(&raw mut (*p).header.data.lock);
+        if (*p).header.data.generation < i64::MAX as u64 {
+            (*p).header.data.generation += 1;
+            f.row.handle.generation = (*p).header.data.generation;
         }
-        sift_r3_host_spin_unlock(&raw mut shm.header.data.lock);
+        sift_r3_host_spin_unlock(&raw mut (*p).header.data.lock);
         if f.row.handle.generation == 0 {
             f.row.participants[f.ordinal].loss = PROGRESS_OVERFLOW;
             return;
@@ -141,82 +134,68 @@ pub(crate) fn claim_slot(p: *mut CProgressShm, f: &mut Frame) {
         let pid = sift_r3_host_my_pid() as usize;
         for k in 0..n {
             let i = (pid + k) % n;
-            let s_ptr = &raw mut shm.slots[i];
-            let slot = &mut *s_ptr;
-            sift_r3_host_spin_lock(&raw mut slot.data.lock);
-            if slot.data.row.handle.generation == 0 {
+            let s_ptr = &raw mut (*p).slots[i];
+            sift_r3_host_spin_lock(&raw mut (*s_ptr).data.lock);
+            if (*s_ptr).data.row.handle.generation == 0 {
                 f.row.handle.slot = i as i32;
                 f.slot = s_ptr;
-                write_begin(s_ptr);
-                slot.data.row = f.row;
-                write_end(s_ptr);
+                let version = AtomicU64::from_ptr(&raw mut (*s_ptr).data.version);
+                write_begin(version);
+                (*s_ptr).data.row = f.row;
+                write_end(version);
             }
-            sift_r3_host_spin_unlock(&raw mut slot.data.lock);
+            sift_r3_host_spin_unlock(&raw mut (*s_ptr).data.lock);
             if !f.slot.is_null() {
                 return;
             }
         }
-        header_loss(p).fetch_add(1, Ordering::Relaxed);
+        AtomicU64::from_ptr(&raw mut (*p).header.data.loss).fetch_add(1, Ordering::Relaxed);
         f.row.participants[f.ordinal].loss = PROGRESS_SATURATED;
     }
 }
-fn snapshot_slot(p: *mut CProgressShm, s: *mut CProgressSlot, row: &mut CProgressRow) -> bool {
-    unsafe {
-        sift_r3_host_phase_visit(PhaseVisit::ProgressSnapshot as i32);
-        let slot = &*s;
-        let epoch = (&*p).header.data.epoch;
-        for _ in 0..PROGRESS_ATTEMPTS {
-            let version = slot_version(s).load(Ordering::Relaxed);
-            if (version & 1) != 0 {
-                continue;
-            }
-            fence(Ordering::Acquire);
-            let occupied = slot.data.row.handle.generation != 0;
-            if occupied {
-                *row = slot.data.row;
-            }
-            fence(Ordering::Acquire);
-            if version == slot_version(s).load(Ordering::Relaxed) {
-                return occupied && row.handle.epoch == epoch;
-            }
-        }
-        header_loss(p).fetch_add(1, Ordering::Relaxed);
-        false
-    }
+#[derive(Clone, Copy)]
+pub(crate) enum ProgressRead {
+    Existing,
+    Registry,
 }
-pub unsafe fn sift_progress_visit(
-    visit: Option<unsafe extern "C" fn(*const CProgressRow, *mut c_void)>,
-    arg: *mut c_void,
-    loss: *mut u64,
-    epoch: *mut i64,
-) {
-    unsafe {
-        sift_r3_host_phase_visit(PhaseVisit::ProgressVisit as i32);
-        let mut size = 0usize;
-        let p = if !epoch.is_null() {
-            get_table()
-        } else {
-            sift_r3_host_prog_table_find(&mut size)
-        };
-        if p.is_null() || (epoch.is_null() && size != core::mem::size_of::<CProgressShm>()) {
-            return;
-        }
-        let shm = &mut *p;
-        let my_db = sift_r3_host_my_db();
-        let mut row = CProgressRow::default();
-        if let Some(vfn) = visit {
-            for i in 0..PROGRESS_SLOTS {
-                let s = &raw mut shm.slots[i];
-                if snapshot_slot(p, s, &mut row) && row.db == my_db {
-                    vfn(&row, arg);
-                }
+pub(crate) fn sift_progress_visit(
+    mode: ProgressRead,
+    mut visit: impl FnMut(&CProgressRow) -> Result<(), SiftError>,
+) -> Result<(i64, u64), SiftError> {
+    sift_r3_host_phase_visit(PhaseVisit::ProgressVisit as i32);
+    let p = match mode {
+        ProgressRead::Registry => get_table(),
+        ProgressRead::Existing => {
+            let mut size = 0;
+            let p = unsafe { sift_r3_host_prog_table_find(&mut size) };
+            if size != core::mem::size_of::<CProgressShm>() {
+                return Ok((0, 0));
             }
+            p
         }
-        if !epoch.is_null() {
-            *epoch = shm.header.data.epoch;
-            *loss = header_loss(p).load(Ordering::Relaxed);
+    };
+    if p.is_null() {
+        return Ok((0, 0));
+    }
+    let my_db = sift_r3_host_my_db();
+    let epoch = unsafe { (*p).header.data.epoch };
+    let loss = unsafe { AtomicU64::from_ptr(&raw mut (*p).header.data.loss) };
+    for i in 0..PROGRESS_SLOTS {
+        sift_r3_host_phase_visit(PhaseVisit::ProgressSnapshot as i32);
+        let row = unsafe {
+            let slot = &raw mut (*p).slots[i].data;
+            let version = AtomicU64::from_ptr(&raw mut (*slot).version);
+            snapshot_slot(version, loss, epoch, || {
+                ((*slot).row.handle.generation != 0).then(|| (*slot).row)
+            })
+        };
+        if let Some(row) = row
+            && row.db == my_db
+        {
+            visit(&row)?;
         }
     }
+    Ok((epoch, loss.load(Ordering::Relaxed)))
 }
 pub(crate) fn publish_frame(f: &mut Frame, mode: PublishMode) {
     unsafe {
@@ -236,9 +215,8 @@ pub(crate) fn publish_frame(f: &mut Frame, mode: PublishMode) {
                 *slot = f.row.participants[f.ordinal].io[i].wrapping_sub(f.published.io[i]);
             }
         }
-        let slot = &mut *s;
-        sift_r3_host_spin_lock(&raw mut slot.data.lock);
-        let r = &mut slot.data.row;
+        sift_r3_host_spin_lock(&raw mut (*s).data.lock);
+        let r = &mut (*s).data.row;
         if f.ordinal != 0 && r.phase_seq != f.row.phase_seq && same_operation(r, f.row.handle) {
             f.row.phase_seq = r.phase_seq;
             f.row.label = r.label;
@@ -251,7 +229,8 @@ pub(crate) fn publish_frame(f: &mut Frame, mode: PublishMode) {
         if same_operation(r, f.row.handle)
             && r.participants[f.ordinal].seq < f.row.participants[f.ordinal].seq
         {
-            write_begin(s);
+            let version = AtomicU64::from_ptr(&raw mut (*s).data.version);
+            write_begin(version);
             if f.ordinal == 0 {
                 f.row.seq = r.seq + 1;
                 if r.phase_seq != f.row.phase_seq {
@@ -274,9 +253,9 @@ pub(crate) fn publish_frame(f: &mut Frame, mode: PublishMode) {
             if mode == PublishMode::RetireOperation {
                 r.handle.generation = 0;
             }
-            write_end(s);
+            write_end(version);
         }
-        sift_r3_host_spin_unlock(&raw mut slot.data.lock);
+        sift_r3_host_spin_unlock(&raw mut (*s).data.lock);
     }
 }
 #[inline]
