@@ -1,12 +1,6 @@
 #![forbid(unsafe_code)]
-//! Control-flow-inverted vectorized execution engines (`sift-agg-exec`).
-//!
-//! Zero reentrant PostgreSQL `ExecProcNode` callbacks: every engine is a non-reentrant
-//! pollable state machine implementing [`PollEngine`] and returning [`StepAction`].
-//! Child tuples are pushed as guaranteed-deformed [`TupleBatch`]es of flat typed
-//! [`sift_vec::OwnedColVec`] columns.
-//!
-//! 100% safe Rust (`#![forbid(unsafe_code)]`) with zero `f32::mul_add` / `f64::mul_add`.
+//! The aggregate executor without PostgreSQL: the [`spec`] of an aggregation, the [`source`] of its rows and the
+//! engines between them.
 
 pub mod abi_consts;
 pub mod abi_vec_wire_types;
@@ -28,6 +22,8 @@ pub mod par_exec_bridges_wire_types;
 pub mod shared_plan_ir_shape_refuse_abi_types;
 pub mod shared_plan_order_bsort_abi_types;
 pub mod sip;
+pub mod source;
+pub mod spec;
 pub mod spec_abi_types;
 pub mod spill_rows_wire_types;
 pub mod star_lazy_index;
@@ -48,6 +44,9 @@ pub mod win_plan_exports_wire_types;
 pub mod win_stream_wire_types;
 pub mod win_topn_abi_types;
 pub mod win_tseries_wire_types;
+
+pub use source::{BatchSource, ElementSource};
+pub use spec::{AggCall, AggFunc, AggSpec, ColumnRead, Stage};
 
 pub use sip::{
     SIP_ADAPT_WARMUP_BATCHES, SIP_DISABLE_HIT_RATE, SIP_EXACT_MAX, SIP_REENABLE_HIT_RATE, SIP_REPROBE_GRANULES,

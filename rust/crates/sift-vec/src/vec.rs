@@ -1,62 +1,47 @@
-//! Exhaustive typed columnar vectors (`ColData<'a>`, `ColVec<'a>`) and owned
-//! `Arc<ByteArena>`-backed buffers (`OwnedColData`, `OwnedColVec`).
+//! Typed columns of one slice of at most [`VEC_LEN`] rows.
 
-pub(crate) use crate::str_view::DictView;
-pub use crate::str_view::{STRVIEW_INLINE_MAX, StrView};
-pub(crate) use crate::types::NanMask;
+use sift_host::SiftError;
+
+pub use crate::str_view::{DictId, DictView, STRVIEW_INLINE_MAX, StrView};
 pub use crate::types::{
-    BitMask2048, ELEM_KIND_JNULL, Interval16, Num256, PgDatum, PgTypeMeta, SEL_SLACK, Uuid16, VEC_ALIGN, VEC_LEN,
-    VEC_PAD, VEC_WORDS, Validity, vec_word_count,
+    BitMask2048, ELEM_KIND_JNULL, Interval16, NanMask, Num256, PgDatum, PgTypeMeta, SEL_SLACK, Uuid16, VEC_ALIGN,
+    VEC_LEN, VEC_PAD, VEC_WORDS, Validity, vec_word_count,
 };
 
-/// Constant scalar column value (`ColData::Const`).
-#[derive(Clone, Copy, Debug)]
-pub enum ConstVal<'a> {
-    Null,
-    Bool(bool),
-    I32(i32),
-    I64(i64),
-    F64(f64),
-    Num64 { val: i64, scale: i16, is_nan: bool },
-    Num128 { val: i128, scale: i16, is_nan: bool },
-    Str(&'a [u8]),
-}
-
-/// Physical element tag mirroring `SiftVecType` in `src/agg/vec.h`.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum VecTag {
-    Bool = 0,
-    I32 = 1,
-    I64 = 2,
-    F64 = 3,
-    Num64 = 4,
-    Num128 = 5,
-    Num256 = 6,
-    Uuid = 7,
-    Interval = 8,
-    Str = 9,
-    Dict32 = 10,
-    Datum = 11,
-    Const = 12,
+    Bool,
+    I32,
+    I64,
+    F64,
+    Num64,
+    Num128,
+    Num256,
+    Uuid,
+    Interval,
+    Str,
+    Text,
+    Dict32,
+    Datum,
 }
 
-impl VecTag {
-    /// Bytes per element matching `sift_vec_cell_size`.
+/// Text the scan produced itself: row `r` ends at `ends[r]` and starts where the row before it ends.
+#[derive(Clone, Copy, Debug)]
+pub struct TextRows<'a> {
+    pub ends: &'a [u32],
+    pub bytes: &'a [u8],
+}
+
+impl<'a> TextRows<'a> {
     #[inline]
-    pub const fn cell_size(self) -> usize {
-        match self {
-            Self::Bool => 1,
-            Self::I32 | Self::Dict32 => 4,
-            Self::I64 | Self::F64 | Self::Num64 | Self::Datum => 8,
-            Self::Num128 | Self::Uuid | Self::Interval | Self::Str => 16,
-            Self::Num256 => 32,
-            Self::Const => 0,
-        }
+    pub fn get(&self, row: usize) -> Option<&'a [u8]> {
+        let start = if row == 0 { 0 } else { *self.ends.get(row - 1)? };
+        self.bytes.get(start as usize..*self.ends.get(row)? as usize)
     }
 }
 
-/// Exhaustive borrowed typed column payload replacing untyped `SiftVec.data`.
+/// The values of a column, one per row. A NULL row of `Dict32` holds the code `dict.len()`.
 #[derive(Clone, Copy, Debug)]
 pub enum ColData<'a> {
     Bool(&'a [u8]),
@@ -69,9 +54,9 @@ pub enum ColData<'a> {
     Uuid(&'a [Uuid16]),
     Interval(&'a [Interval16]),
     Str(&'a [StrView<'a>]),
+    Text(TextRows<'a>),
     Dict32 { codes: &'a [u32], dict: DictView<'a> },
     Datum { vals: &'a [PgDatum], meta: PgTypeMeta },
-    Const(ConstVal<'a>),
 }
 
 impl<'a> ColData<'a> {
@@ -88,14 +73,14 @@ impl<'a> ColData<'a> {
             Self::Uuid(_) => VecTag::Uuid,
             Self::Interval(_) => VecTag::Interval,
             Self::Str(_) => VecTag::Str,
+            Self::Text(_) => VecTag::Text,
             Self::Dict32 { .. } => VecTag::Dict32,
             Self::Datum { .. } => VecTag::Datum,
-            Self::Const(_) => VecTag::Const,
         }
     }
 
     #[inline]
-    pub const fn nan_mask(&self) -> NanMask<'a> {
+    pub const fn nan(&self) -> NanMask<'a> {
         match self {
             Self::Num64 { nan, .. } | Self::Num128 { nan, .. } | Self::Num256 { nan, .. } => *nan,
             _ => NanMask::None,
@@ -106,24 +91,65 @@ impl<'a> ColData<'a> {
     pub const fn scale(&self) -> i16 {
         match self {
             Self::Num64 { scale, .. } | Self::Num128 { scale, .. } | Self::Num256 { scale, .. } => *scale,
-            Self::Const(ConstVal::Num64 { scale, .. } | ConstVal::Num128 { scale, .. }) => *scale,
             _ => 0,
         }
     }
+
+    /// The first `len` rows, `None` when a buffer holds fewer.
+    fn first(self, len: usize) -> Option<Self> {
+        Some(match self {
+            Self::Bool(vals) => Self::Bool(vals.get(..len)?),
+            Self::I32(vals) => Self::I32(vals.get(..len)?),
+            Self::I64(vals) => Self::I64(vals.get(..len)?),
+            Self::F64(vals) => Self::F64(vals.get(..len)?),
+            Self::Num64 { vals, scale, nan } => Self::Num64 { vals: vals.get(..len)?, scale, nan: nan.first(len)? },
+            Self::Num128 { vals, scale, nan } => Self::Num128 { vals: vals.get(..len)?, scale, nan: nan.first(len)? },
+            Self::Num256 { vals, scale, nan } => Self::Num256 { vals: vals.get(..len)?, scale, nan: nan.first(len)? },
+            Self::Uuid(vals) => Self::Uuid(vals.get(..len)?),
+            Self::Interval(vals) => Self::Interval(vals.get(..len)?),
+            Self::Str(vals) => Self::Str(vals.get(..len)?),
+            Self::Text(TextRows { ends, bytes }) => Self::Text(TextRows { ends: ends.get(..len)?, bytes }),
+            Self::Dict32 { codes, dict } => Self::Dict32 { codes: codes.get(..len)?, dict },
+            Self::Datum { vals, meta } => Self::Datum { vals: vals.get(..len)?, meta },
+        })
+    }
 }
 
-/// Borrowed columnar vector of up to `VEC_LEN` rows (`SiftVec`).
+/// A column of a slice: every buffer covers exactly its rows, so a loop over them needs no check per row.
 #[derive(Clone, Copy, Debug)]
 pub struct ColVec<'a> {
-    pub data: ColData<'a>,
-    pub valid: Validity<'a>,
-    pub len: u16,
+    data: ColData<'a>,
+    valid: Validity<'a>,
+    len: u16,
 }
 
 impl<'a> ColVec<'a> {
+    /// Takes the first `len` rows of the buffers. Bitmap bits past `len` have no meaning.
+    pub fn new(data: ColData<'a>, valid: Validity<'a>, len: usize) -> Result<Self, SiftError> {
+        let rows = (len <= VEC_LEN).then(|| Some((data.first(len)?, valid.first(len)?))).flatten();
+        let (data, valid) =
+            rows.ok_or_else(|| SiftError::invariant(format!("a {:?} column does not hold {len} rows", data.tag())))?;
+        Ok(Self { data, valid, len: len as u16 })
+    }
+
     #[inline]
-    pub const fn new(data: ColData<'a>, valid: Validity<'a>, len: u16) -> Self {
-        Self { data, valid, len }
+    pub const fn data(&self) -> &ColData<'a> {
+        &self.data
+    }
+
+    #[inline]
+    pub const fn valid(&self) -> Validity<'a> {
+        self.valid
+    }
+
+    #[inline]
+    pub const fn len(&self) -> usize {
+        self.len as usize
+    }
+
+    #[inline]
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
     }
 
     #[inline]
@@ -131,70 +157,30 @@ impl<'a> ColVec<'a> {
         self.data.tag()
     }
 
-    #[inline]
-    pub fn valid_at(&self, row: usize) -> bool {
-        if let ColData::Const(c) = self.data
-            && matches!(
-                c,
-                ConstVal::Null | ConstVal::Num64 { is_nan: true, .. } | ConstVal::Num128 { is_nan: true, .. }
-            )
-        {
-            return false;
-        }
-        self.valid.is_valid(row)
-    }
-
-    #[inline]
-    pub fn nan_at(&self, row: usize) -> bool {
-        if let ColData::Const(ConstVal::Num64 { is_nan: true, .. } | ConstVal::Num128 { is_nan: true, .. }) = self.data
-        {
-            return self.valid.is_valid(row);
-        }
-        self.data.nan_mask().is_nan(row)
-    }
-
-    /// Reads an integer-class cell (`Bool`, `I32`, `I64`, `Num64`, `Const`) as `i64`.
+    /// An integer, boolean or scaled `numeric` value; `None` for NULL and for every other type.
     #[inline]
     pub fn int_at(&self, row: usize) -> Option<i64> {
-        if !self.valid_at(row) {
+        if !self.valid.is_valid(row) {
             return None;
         }
         match self.data {
-            ColData::Bool(v) => v.get(row).map(|&b| i64::from(b != 0)),
-            ColData::I32(v) => v.get(row).map(|&x| i64::from(x)),
-            ColData::I64(v) => v.get(row).copied(),
-            ColData::Num64 { vals, .. } => vals.get(row).copied(),
-            ColData::Const(ConstVal::Bool(b)) => Some(i64::from(b)),
-            ColData::Const(ConstVal::I32(x)) => Some(i64::from(x)),
-            ColData::Const(ConstVal::I64(x)) => Some(x),
-            ColData::Const(ConstVal::Num64 { val, is_nan: false, .. }) => Some(val),
+            ColData::Bool(vals) => vals.get(row).map(|&v| i64::from(v != 0)),
+            ColData::I32(vals) => vals.get(row).map(|&v| i64::from(v)),
+            ColData::I64(vals) | ColData::Num64 { vals, .. } => vals.get(row).copied(),
             _ => None,
         }
     }
 
-    /// Reads a `float8` cell (`F64` or `Const::F64`).
+    /// A text value; `None` for NULL and for every other type.
     #[inline]
-    pub fn f64_at(&self, row: usize) -> Option<f64> {
-        if !self.valid_at(row) {
+    pub fn text_at<'b>(&'b self, row: usize, inline: &'b mut [u8; STRVIEW_INLINE_MAX]) -> Option<&'b [u8]> {
+        if !self.valid.is_valid(row) {
             return None;
         }
-        match self.data {
-            ColData::F64(v) => v.get(row).copied(),
-            ColData::Const(ConstVal::F64(x)) => Some(x),
-            _ => None,
-        }
-    }
-
-    /// Reads a string cell (`Str`, `Dict32`, or `Const::Str`) into a byte slice.
-    #[inline]
-    pub fn str_at<'b>(&'b self, row: usize, inline_buf: &'b mut [u8; STRVIEW_INLINE_MAX]) -> Option<&'b [u8]> {
-        if !self.valid_at(row) {
-            return None;
-        }
-        match self.data {
-            ColData::Str(views) => views.get(row).map(|sv| sv.as_bytes_with(inline_buf)),
-            ColData::Dict32 { codes, dict } => codes.get(row).and_then(|&c| dict.get(c)),
-            ColData::Const(ConstVal::Str(s)) => Some(s),
+        match &self.data {
+            ColData::Str(vals) => vals.get(row).map(|v| v.as_bytes_with(inline)),
+            ColData::Text(rows) => rows.get(row),
+            ColData::Dict32 { codes, dict } => codes.get(row).and_then(|&code| dict.get(code)),
             _ => None,
         }
     }

@@ -169,11 +169,11 @@ impl Iterator for BitMaskIter<'_> {
     }
 }
 
-/// Column validity: avoids nullable raw pointer checks on hot paths.
+/// The rows of a column that are not NULL.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Validity<'a> {
     AllValid,
-    Bitmap(&'a [u64; VEC_WORDS]),
+    Bitmap(&'a [u64]),
 }
 
 impl<'a> Validity<'a> {
@@ -186,10 +186,17 @@ impl<'a> Validity<'a> {
     }
 
     #[inline]
-    pub fn as_slice(&self) -> Option<&'a [u64]> {
+    pub const fn words(&self) -> Option<&'a [u64]> {
         match self {
             Self::AllValid => None,
-            Self::Bitmap(words) => Some(words.as_slice()),
+            Self::Bitmap(words) => Some(words),
+        }
+    }
+
+    pub(crate) fn first(self, len: usize) -> Option<Self> {
+        match self {
+            Self::AllValid => Some(self),
+            Self::Bitmap(words) => words.get(..len.div_ceil(64)).map(Self::Bitmap),
         }
     }
 }
@@ -198,7 +205,7 @@ impl<'a> Validity<'a> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NanMask<'a> {
     None,
-    Bitmap(&'a [u64; VEC_WORDS]),
+    Bitmap(&'a [u64]),
 }
 
 impl<'a> NanMask<'a> {
@@ -207,6 +214,13 @@ impl<'a> NanMask<'a> {
         match self {
             Self::None => false,
             Self::Bitmap(words) => ((words[row >> 6] >> (row & 63)) & 1) != 0,
+        }
+    }
+
+    pub(crate) fn first(self, len: usize) -> Option<Self> {
+        match self {
+            Self::None => Some(self),
+            Self::Bitmap(words) => words.get(..len.div_ceil(64)).map(Self::Bitmap),
         }
     }
 }

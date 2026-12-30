@@ -127,55 +127,35 @@ impl PartialOrd for StrView<'_> {
     }
 }
 
-/// Borrowed granule/part dictionary (`offsets.len() == n_entries + 1`).
+/// The dictionary of one column of one version of a part: equal identities hold equal entries.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct DictId {
+    pub part_generation: u64,
+    pub column: u32,
+}
+
+/// Distinct text values, numbered from 0. Entry `code` is `bytes[offsets[code]..offsets[code + 1]]`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DictView<'a> {
+    pub id: DictId,
     pub offsets: &'a [u32],
     pub bytes: &'a [u8],
-    pub part_gen: u64,
 }
 
 impl<'a> DictView<'a> {
     #[inline]
-    pub fn len(&self) -> usize {
+    pub const fn len(&self) -> usize {
         self.offsets.len().saturating_sub(1)
     }
 
     #[inline]
-    pub fn is_empty(&self) -> bool {
+    pub const fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
     #[inline]
     pub fn get(&self, code: u32) -> Option<&'a [u8]> {
-        let idx = code as usize;
-        let start = *self.offsets.get(idx)? as usize;
-        let end = *self.offsets.get(idx + 1)? as usize;
-        self.bytes.get(start..end)
-    }
-}
-
-/// Self-owning dictionary for `OwnedColData::Dict32`.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct OwnedDict {
-    pub offsets: Box<[u32]>,
-    pub bytes: Box<[u8]>,
-    pub part_gen: u64,
-}
-
-impl OwnedDict {
-    #[inline]
-    pub fn as_view(&self) -> DictView<'_> {
-        DictView { offsets: &self.offsets, bytes: &self.bytes, part_gen: self.part_gen }
-    }
-
-    #[inline]
-    pub fn len(&self) -> usize {
-        self.offsets.len().saturating_sub(1)
-    }
-
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
+        let code = code as usize;
+        self.bytes.get(*self.offsets.get(code)? as usize..*self.offsets.get(code + 1)? as usize)
     }
 }
