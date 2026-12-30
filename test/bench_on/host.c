@@ -41,6 +41,17 @@ MemoryContextAllocHuge(MemoryContext context, Size size)
 	return malloc(size);
 }
 
+Size
+mul_size(Size a, Size b)
+{
+	if (b != 0 && a > SIZE_MAX / b)
+	{
+		fprintf(stderr, "FAIL: allocation size overflow\n");
+		exit(1);
+	}
+	return a * b;
+}
+
 void *
 repalloc(void *p, Size size)
 {
