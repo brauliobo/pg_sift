@@ -73,10 +73,15 @@ pub(crate) fn store_part_att_bloom(
         }
         let s = &*(*p).s;
         let o = &*s.o;
-        let (tv, ver) = if !s.view.is_null() {
+        let view = if !s.view.is_null() {
+            s.view
+        } else {
+            crate::host::sift_col_delta_scan_view(s.delta.cast()).cast()
+        };
+        let (tv, ver) = if !view.is_null() {
             (
-                crate::host::sift_col_delta_view_tail(s.view.cast(), (*p).e.cast()).cast(),
-                (*s.view).manifest_version,
+                crate::host::sift_col_delta_view_tail(view.cast(), (*p).e.cast()).cast(),
+                (*view).manifest_version,
             )
         } else {
             (ptr::null(), 0)

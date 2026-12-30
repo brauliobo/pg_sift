@@ -237,3 +237,6 @@ installcheck-agg/left_join_bool_filter_array_len_phv
 installcheck-agg/unnest/left_join_path_exists_phv
 installcheck-agg/unnest/null_array_reread_and_sparse
 installcheck-agg/scope/union_semi_probe_via_key_and_blks
+# Format 2 derived sift_preagg live-delta & col_delta unlock tests (eda1f5604d, f83827fcd2).
+installcheck-agg/preagg/delta_broad_two_level_and_dist
+installcheck-agg/preagg/unmaintained_delta_unlocks

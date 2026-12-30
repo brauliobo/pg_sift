@@ -73,6 +73,23 @@ unsafe fn sink_leaves_patched(
         if want_bloom == 0 {
             return Ok(false);
         }
+        if !tv.is_null() && (*tv).has_col_delta {
+            let mut d = sift_pg_table::cd::api_io::CSiftColDeltaDiskReader {
+                rel,
+                part_id: (*e).part_id as u32,
+                snap_manifest_ver: ver,
+                head_mask: ptr::null_mut(),
+            };
+            let mut head_mask = u32::MAX;
+            sift_pg_table::cd::io::sift_rs_col_delta_head_mask(
+                (&raw mut d).cast(),
+                tv.cast(),
+                &mut head_mask,
+            )?;
+            if (head_mask & ((want_bloom | (want_bloom >> 32)) as u32)) == 0 {
+                return Ok(false);
+            }
+        }
         let map = crate::f2::storage::col_delta::srv_scan::scan_begin_part_impl(
             s,
             ptr::null_mut(),

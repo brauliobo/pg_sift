@@ -177,6 +177,14 @@ pub unsafe extern "C" fn sift_col_delta_scan_set_view(
     }
     view
 }
+pub unsafe fn sift_col_delta_scan_view(
+    ds: *const SiftColDeltaScanRs,
+) -> *const sift_abi::handles::SiftPlanSnapshot {
+    if ds.is_null() {
+        return ptr::null();
+    }
+    unsafe { (*ds).view.cast() }
+}
 pub unsafe fn sift_col_delta_scan_set_tail(
     ds: *mut SiftColDeltaScanRs,
     e: *const c_void,

@@ -228,6 +228,8 @@ pub use sift_pg_table::cd::scan::sift_col_delta_scan_set_tail;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::cd::scan::sift_col_delta_scan_set_view;
 #[cfg(feature = "host-pg")]
+pub use sift_pg_table::cd::scan::sift_col_delta_scan_view;
+#[cfg(feature = "host-pg")]
 pub use sift_pg_table::f2::api_cache::sift_f2_gcache_get;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::f2::api_cache::sift_tbl_f2_pending_index_head;
