@@ -783,6 +783,12 @@ static void f2_cdxl_mark_dirty(Buffer b0, Buffer b1) {
 		MarkBufferDirty(b1);
 	sift_xlog_pages_written += b1 == InvalidBuffer ? 1 : 2;
 }
+/* What can fail changes a copy, so that a critical section only puts the finished page in place. */
+static Page f2_cdxl_edit(PGAlignedBlock *copy, Buffer b) {
+	memcpy(copy->data, BufferGetPage(b), BLCKSZ);
+	return (Page) copy->data;
+}
+static void f2_cdxl_put(Buffer b, const PGAlignedBlock *copy) { memcpy(BufferGetPage(b), copy->data, BLCKSZ); }
 static void f2_cdxl_redo_finish(Buffer b, XLogRecPtr lsn) {
 	PageSetLSN(BufferGetPage(b), lsn);
 	MarkBufferDirty(b);
@@ -793,9 +799,13 @@ static void f2_cdxl_unlock_if(Buffer b) {
 }
 F2_LEAF(SiftStatus, sift_r3_cdxl_append_try, (Relation rel, Buffer buf, Buffer dbuf, const SiftColDeltaBatch *b, const CSiftXlCdAppend *rec, SiftErrBuf *err)) { SIFT_LEAF_TRY(
 		Page page = BufferGetPage(buf);
+		PGAlignedBlock edited, dedited;
 		SIFT_INVARIANT((sift_col_delta_page_hdr(page)->flags & SIFT_CDPG_SEALED) == 0 && SiftPageGetUsed(page) + b->nbytes <= SIFT_PAGE_PAYLOAD, "a column delta batch the caller fitted does not fit its page");
+		sift_rs_cdxl_apply(f2_cdxl_edit(&edited, buf), dbuf != InvalidBuffer ? f2_cdxl_edit(&dedited, dbuf) : NULL, b);
 		START_CRIT_SECTION();
-		sift_rs_cdxl_apply(page, dbuf != InvalidBuffer ? BufferGetPage(dbuf) : NULL, b);
+		f2_cdxl_put(buf, &edited);
+		if (dbuf != InvalidBuffer)
+			f2_cdxl_put(dbuf, &dedited);
 		f2_cdxl_mark_dirty(buf, dbuf);
 		if (RelationNeedsWAL(rel)) {
 			uint8 info = b->nentries == 1 ? SIFT_XLOG_CD_APPEND_ONE : SIFT_XLOG_CD_APPEND;
@@ -837,8 +847,12 @@ F2_LEAF(SiftStatus, sift_r3_cdxl_cddir_append_try,
 {
 	SIFT_LEAF_TRY(
 		bool is_new = (rec->flags & SIFT_XL_CDDIR_NEW_PAGE) != 0, has_tail = (rec->flags & SIFT_XL_CDDIR_HAS_TAIL) != 0, v2 = (rec->flags & SIFT_XL_CDDIR_V2_COV) != 0;
+		PGAlignedBlock edited, tedited;
+		sift_rs_cddir_apply_both(f2_cdxl_edit(&edited, dbuf), BufferGetBlockNumber(dbuf), has_tail ? f2_cdxl_edit(&tedited, tbuf) : NULL, rec, nh, ents, cov, ncov);
 		START_CRIT_SECTION();
-		sift_rs_cddir_apply_both(BufferGetPage(dbuf), BufferGetBlockNumber(dbuf), has_tail ? BufferGetPage(tbuf) : NULL, rec, nh, ents, cov, ncov);
+		f2_cdxl_put(dbuf, &edited);
+		if (has_tail)
+			f2_cdxl_put(tbuf, &tedited);
 		f2_cdxl_mark_dirty(dbuf, has_tail ? tbuf : InvalidBuffer);
 		if (RelationNeedsWAL(rel)) {
 			XLogBeginInsert();
