@@ -101,3 +101,58 @@ impl GranuleColDigest {
 
 /// 56-byte per-granule state record (`SiftGranuleState`; legacy v1 = first 48 B).
 pub use sift_abi::ffi::CSiftGranuleState as GranuleState;
+
+pub const LEGACY_ENTRY_SIZE: usize = core::mem::offset_of!(GranuleState, col_off);
+const _: () = assert!(LEGACY_ENTRY_SIZE == 48);
+
+pub fn decode_legacy_entry(bytes: &[u8; LEGACY_ENTRY_SIZE]) -> GranuleState {
+    GranuleState {
+        slot: le::u32_at(bytes, 0),
+        flags: le::u32_at(bytes, 4) & !SIFT_GSTATE_EXACT_DIGEST,
+        dv_gen: le::u64_at(bytes, 8),
+        delta_cut: le::u64_at(bytes, 16),
+        hash_lo: le::u64_at(bytes, 24),
+        hash_hi: le::u64_at(bytes, 32),
+        ndead: le::u32_at(bytes, 40),
+        dv_slice: le::u32_at(bytes, 44),
+        col_off: 0,
+        col_count: 0,
+    }
+}
+
+pub fn valid_entries(entries: &[GranuleState], col_count: u32) -> bool {
+    entries.windows(2).all(|pair| pair[0].slot < pair[1].slot)
+        && entries.iter().all(|e| {
+            e.flags & !SIFT_GSTATE_KNOWN == 0
+                && u64::from(e.col_off) + u64::from(e.col_count) <= u64::from(col_count)
+        })
+}
+
+pub const fn cd_att_bit(attnum: i16) -> u64 {
+    1u64 << ((attnum as u32) & 63)
+}
+
+pub fn finish_digest(hash: (u64, u64)) -> (u64, u64) {
+    if hash == (0, 0) { (1, 0) } else { hash }
+}
+
+pub fn project_digest(cols: &[GranuleColDigest], att_bloom: u64) -> Option<(u64, u64)> {
+    cols.iter()
+        .filter(|c| cd_att_bit(c.attnum) & att_bloom != 0)
+        .map(|c| (c.hash_lo, c.hash_hi))
+        .reduce(|(a, b), (x, y)| (a ^ x, b ^ y))
+        .map(finish_digest)
+}
+
+pub fn reserve_digest_slot<E>(
+    len: u32,
+    capacity: &mut u32,
+    grow: impl FnOnce(usize) -> Result<(), E>,
+) -> Result<(), E> {
+    if len == *capacity {
+        let next = if len == 0 { 8 } else { len * 2 };
+        grow(next as usize)?;
+        *capacity = next;
+    }
+    Ok(())
+}

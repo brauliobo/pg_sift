@@ -565,10 +565,7 @@ pub(crate) fn run_store<T>(
 ) -> T {
     run_pg_out(rel, default, f)
 }
-#[inline]
-pub fn cd_att_bit(attno: i16) -> u64 {
-    1u64 << ((attno as u32) & 63)
-}
+pub use sift_f2_part::granule_state::cd_att_bit;
 pub use crate::f2::storage::root::tail::prims::partentry_disk_tail_blk;
 #[inline]
 pub(crate) fn scan_mask_empty(mask: &[u64], n: usize) -> bool {
