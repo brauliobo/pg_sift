@@ -1,0 +1,308 @@
+8	block	sift_rs_posblk_record_vec
+1	const	BLK_MULTI
+1	const	BLK_WIDTH_MASK
+1	const	HOST
+1	const	IO_BUF
+1	const	MCXT_ALLOC_NO_OOM
+1	const	PACKED_W
+1	const	PREFETCH_PAGES
+1	const	RANGE_BYTES
+1	const	RICE_BITS
+1	const	SELF_PROMOTE_SEALED
+1	const	SIFT_BMW128_SIZE
+1	const	SIFT_DICT_BLOCK
+1	const	SIFT_GS_ALL_TF1
+1	const	SIFT_GS_BLKBOUND
+1	const	SIFT_JOB_PROMOTE
+1	const	SIFT_MAX_BOOST
+1	const	SIFT_MAX_PREFIX_INDEX
+1	const	SIFT_MAX_TF
+1	const	SIFT_POST_WINDOW
+1	const	SIFT_POS_EVERY
+1	const	SIFT_SPAN_MIN_DF
+1	const	SIFT_STEP_BUSY
+1	const	SIFT_TABLE_VET_OPS
+1	const	SIFT_TERM_BMW128
+1	const	SIFT_TERM_POS64
+1	const	SIFT_TSCONFIG_BYTES
+1	const	SIFT_WBUF_DELETED
+1	const	SIFT_XI_SUB
+1	const	SPILL_PARTS
+1	const	UNIQUE_PARTITIONS
+1	const	UNKNOWN_QUERY_SEL
+1	const	UPPERREL_ORDERED
+1	const	WBUF_DOC_FLAGS_OFF
+1	const	WBUF_POS_LEN_MASK
+1	const	sift_kernels_avx2_nopdep
+5	fn	add
+5	fn	and2_into
+3	fn	andnot_into
+8	fn	attr_datum_rs
+17	fn	attr_get_val
+8	fn	attr_to_datum_rs
+10	fn	bm25_accum_avx512
+15	fn	bm25_accum_inner_avx512
+20	fn	bm25_accum_scalar_rs
+11	fn	bm25_sel_avx512
+5	fn	bm25_v_step_heap
+4	fn	bm25_v_step_totals
+7	fn	bm25_wbuf_page_skip_cb
+9	fn	bm25a_doctext_fetch_any_try
+3	fn	bm25a_doctext_get_state
+11	fn	bm25a_facet_f2_fetch_tag_try
+9	fn	bm25a_facet_rls_open_try
+21	fn	bm25a_fb_plan_leaf_try
+4	fn	bm25a_fcinfo_set_extra
+9	fn	bm25a_ranges_publish_leaf
+4	fn	bm25a_support_set_sel
+7	fn	bm25a_table_close
+12	fn	bm25a_ts_dict_lexize_try
+12	fn	bm25a_unique_fetch_row_values_try
+7	fn	bm25a_unique_prober_open_try
+14	fn	c_info_to_meta
+7	fn	call_val
+4	fn	compare
+4	fn	compare_candidate
+8	fn	compile_one_regex
+5	fn	count_row
+5	fn	ctype_from_c
+17	fn	decode_toast_stream
+7	fn	dl_row_rs
+3	fn	dsa_free
+5	fn	ensure_room
+12	fn	epq_next_trampoline
+7	fn	eval_index_k1_b
+8	fn	facet_fseg_post_open_rs
+6	fn	facet_fseg_probe_end_rs
+4	fn	facet_sort_note_mem
+2	fn	fmt
+4	fn	fmt
+2	fn	fold
+3	fn	from
+3	fn	from
+14	fn	from
+8	fn	from_ref
+8	fn	from_ref
+11	fn	from_ref
+3	fn	group_width_ok
+2	fn	hit_better
+3	fn	host_phase_visit
+3	fn	is_intlike
+6	fn	keep_scored_tie
+7	fn	kind_name_cstr
+12	fn	lbcur_settle
+5	fn	list_set_nth
+6	fn	list_set_nth_int
+6	fn	match_text_impl
+14	fn	matches
+10	fn	max_merge_scalar_rs
+14	fn	merge_stream_runs
+4	fn	node_match
+7	fn	on_phase
+3	fn	packed_bytes
+4	fn	packed_w_of
+8	fn	par_attach_raw
+9	fn	par_call_emit_try
+8	fn	par_stream_alloc_slot_try
+5	fn	par_stream_consume_chunk
+6	fn	par_stream_mark_eof
+3	fn	par_theta_raise
+2	fn	pg_bulkdelete_stats_add
+8	fn	pg_cache_register_extra
+8	fn	pg_dir_segs
+6	fn	pg_dir_version
+7	fn	pg_lz4_decompress
+11	fn	post_group_read
+6	fn	postw_end_term
+4	fn	progress_write
+7	fn	prune_gt_avx512
+12	fn	prune_gt_scalar_rs
+10	fn	put_uvarint
+7	fn	put_varint
+9	fn	query_array
+6	fn	raise_corrupt_blob
+11	fn	raise_query_array_too_long
+4	fn	rank_cur_reset_ops
+4	fn	rank_cur_rewind_list
+2	fn	rank_note_stream
+6	fn	res_out_to_status
+6	fn	run_open_read_res
+5	fn	seg_bad_format_err
+11	fn	seg_call_attr_fetch
+3	fn	seg_corrupt_msg
+11	fn	seg_live_of
+8	fn	seg_live_rows_rs
+3	fn	seg_note_stream_docs
+14	fn	select_gt_scalar_rs
+7	fn	sift_ambuildphasename
+9	fn	sift_analyze_fold
+16	fn	sift_bm25_assemble_doc
+13	fn	sift_bm25_host_dict_sample_try
+12	fn	sift_bm25_host_dict_skip_try
+11	fn	sift_bm25_host_dict_visit_try
+11	fn	sift_bm25_host_text_read_try
+5	fn	sift_bm25_keys_doc
+4	fn	sift_cur_count
+6	fn	sift_cur_gids
+4	fn	sift_cur_peek_pages
+9	fn	sift_deadkeys_clear
+4	fn	sift_deadkeys_has_bounds
+7	fn	sift_deadkeys_note
+6	fn	sift_doc_open
+17	fn	sift_eval_pages
+3	fn	sift_inv_full
+5	fn	sift_inv_spill_fileset
+8	fn	sift_par_needs_stream
+3	fn	sift_par_next_task
+10	fn	sift_plan_bind_bridge
+12	fn	sift_plan_bind_shared
+9	fn	sift_plan_eval_doc
+7	fn	sift_posbuf_grow
+8	fn	sift_post_group_tf
+7	fn	sift_post_pos_record
+10	fn	sift_post_window_seek
+6	fn	sift_query_parse
+16	fn	sift_rs_bm25a_fb_exec
+10	fn	sift_rs_bm25a_fb_rescan
+15	fn	sift_rs_bm25a_field_query
+15	fn	sift_rs_bm25a_highlight
+8	fn	sift_rs_cur_andnot_seek
+5	fn	sift_rs_cur_init_andnot
+8	fn	sift_rs_cur_or_seek
+9	fn	sift_rs_doc_recheck
+2	fn	sift_rs_fst_builder_buffered
+2	fn	sift_rs_fst_builder_bytes
+2	fn	sift_rs_fst_builder_written
+15	fn	sift_rs_ib_admit
+12	fn	sift_rs_ps_bmw128_ub
+10	fn	sift_rs_query_leaf_match
+14	fn	sift_rs_r3_plan_widen
+8	fn	sift_seg_cursor
+7	fn	sift_seg_cursor_doc
+14	fn	sift_seg_doc_field_dl
+9	fn	sift_seg_open_once
+12	fn	sift_segs_write_range
+4	fn	sift_set_isa
+6	fn	sift_state_open_dir
+6	fn	sift_state_open_shared
+6	fn	sift_state_query
+4	fn	sift_tids
+12	fn	sql_sift_worker_history_dir
+3	fn	still_there
+5	fn	swar_popcount64
+13	fn	term_mask
+10	fn	u32_to_qkind
+8	fn	ub_accum_avx512
+4	fn	ub_accum_neon
+4	fn	wbuf_open_clear
+3	fn	wbuf_open_totals
+5	fn	wbuf_rotate
+9	fn	wbuf_seal_vacuum
+6	fn	wbuf_verify
+11	fn	with_temp_segment
+4	fn	write_str
+12	fn	zero_gcounts
+9	fn	zero_page_match
+10	struct	Bm25aHybridBatch
+9	struct	CDocCursor
+29	struct	CEvalLeaf
+7	struct	CEvalNode
+8	struct	CLeafTerm
+9	struct	CPhraseCheck
+16	struct	CPosCtx
+6	struct	CSegCurs
+7	struct	CSiftAttrTest
+7	struct	CSiftDocChunk
+7	struct	CSiftEstimate
+7	struct	CSiftFieldDlTrailer
+12	struct	CSiftFilter
+6	struct	CSiftFilterSB
+5	struct	CSiftFstHeader
+5	struct	CSiftGroupBounds
+10	struct	CSiftGroupCounts
+8	struct	CSiftLive2BoundsHdr
+5	struct	CSiftPar
+55	struct	CSiftPlan
+22	struct	CSiftQNode
+6	struct	CSiftQuery
+6	struct	CSiftScoreRef
+15	struct	CSiftSegHeaderData
+7	struct	CSiftSegStats
+14	struct	CSiftSegment
+15	struct	CSiftWbufDoc
+7	struct	CUnit
+6	struct	CWbufHit
+8	struct	CWbufTfs
+5	struct	EvalMultiRange
+11	struct	SiftAnalyzerConfig
+8	struct	SiftAttrCodes
+5	struct	SiftBmw128
+12	struct	SiftBuildParLayoutC
+7	struct	SiftEstimateC
+5	struct	SiftLazyHit
+6	struct	SiftLive2BoundEntryC
+9	struct	SiftMergeQueue
+6	struct	SiftPosBuf
+22	struct	SiftQNode
+6	struct	SiftQuery
+8	struct	SiftSpillMeta
+9	struct	SiftTermFreq
+15	struct	SiftTermInfo
+5	struct	SiftTfPos
+7	struct	SiftToken
+6	struct	SiftTokenStream
+13	struct	SiftTopK
+5	struct	WbufFieldHeader
+8	struct	WbufHint
+8	struct	WbufPageHeader
+1	text	% needs % kB, more than % (% kB)
+1	text	GROUPED array entry lies outside its page bitmap
+1	text	GROUPED array group has the wrong size
+1	text	GROUPED bitmap group does not match its page mask
+1	text	GROUPED bitmap group is shorter than its page mask
+1	text	GROUPED group count is out of range
+1	text	GROUPED group extents are out of orde
+1	text	GROUPED header overruns the blo
+1	text	GROUPED offsets do not start at zero and end at the count
+1	text	GROUPED packed group does not match its page mask
+1	text	GROUPED packed group has the wrong size
+1	text	GROUPED payload overruns the blo
+1	text	GROUPED tables overrun the blo
+1	text	Index smaller documents.
+1	text	Index smaller documents.
+1	text	LIST block header is out of bounds
+1	text	LIST block high bits do not count its postings
+1	text	LIST block high bits do not count its postings
+1	text	LIST block overruns the blo
+1	text	LIST header overruns the blo
+1	text	LIST header overruns the blo
+1	text	LIST offset bits out of range
+1	text	LIST tf stream overruns the blo
+1	text	Run VACUUM to reclaim dead documents, raise temp_file_limit
+1	text	Search fewer terms or split the query.
+1	text	Search fewer terms or split the query.
+1	text	The live rows of SB are not those of its pages.
+1	text	The queries have % bytes, the maximum is %.
+1	text	The query has % bytes, the maximum is %.
+1	text	Write the fields with their weights: \"title^3, body\".
+1	text	\"%\" is not a sift index
+1	text	a search ordered by keys and score
+1	text	add a LIMIT, or order by fewer matches
+1	text	egular expression failed: %
+1	text	lob header is invalid
+1	text	lob header is invalid
+1	text	lob header is invalid
+1	text	postings of a group are not in page orde
+1	text	sift index \"%\": built % docs in % (%, % segments, Format %
+1	text	sift query array is too long
+1	text	sift query is too long
+1	text	sift.=== is the equality of a UNIQUE sift key, for INSERT ..
+1	text	sift: a phrase term is not positioned at superblock %
+1	text	sift: document has more than % distinct terms
+1	text	sift: document has more than % distinct terms
+1	text	sift: invalid build run sample length
+1	text	sift: query node kind % has no term matche
+1	text	sift: term blob at % does not match its dictionary entry
+1	text	sift: term blob at % does not match its dictionary entry
+1	text	sift: truncated position record
+1	text	unknown sift stemmer \"%\

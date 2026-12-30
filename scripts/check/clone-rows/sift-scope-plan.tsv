@@ -1,0 +1,161 @@
+1	const	AGG_CMP_NE
+1	const	BOUND_UTC_ONLY
+1	const	BT_EQUAL
+1	const	BT_GREATER
+1	const	BT_GREATER_EQUAL
+1	const	BT_LESS
+1	const	BT_LESS
+1	const	BT_LESS_EQUAL
+1	const	COLS_F4
+1	const	COLS_F8
+1	const	COLS_INT
+1	const	COLT_FLOAT4
+1	const	COLT_FLOAT8
+1	const	COLT_INT2
+1	const	COLT_INT4
+1	const	COLT_INT8
+1	const	FCLAUSE_ARR_FLAG
+1	const	FCLAUSE_DIM_EQ_INT
+1	const	FCLAUSE_DIM_EQ_STR
+1	const	FCLAUSE_DIM_JOIN_FLT
+1	const	FCLAUSE_DIM_KEY_EX
+1	const	FCLAUSE_DIM_NULL
+1	const	FCLAUSE_DIM_TAG_MASK
+1	const	FCLAUSE_DIST_NOTNULL
+1	const	FN_DATE_MI_INTERVAL
+1	const	FN_DATE_PL_INTERVAL
+1	const	FN_DATE_TIMESTAMP
+1	const	FN_DATE_TIMESTAMPTZ
+1	const	FN_FLOAT8_JSONB
+1	const	FN_INT2EQ
+1	const	FN_INT4EQ
+1	const	FN_INT8EQ
+1	const	FN_INT8_JSONB
+1	const	FN_INTEGER_PL_DATE
+1	const	FN_INTERVAL_PL_DATE
+1	const	FN_INTERVAL_PL_TIMESTAMP
+1	const	FN_INTERVAL_PL_TIMESTAMPTZ
+1	const	FN_TIMESTAMPTZ_MI_INTERVAL
+1	const	FN_TIMESTAMPTZ_PL_INTERVAL
+1	const	FN_TIMESTAMP_MI_INTERVAL
+1	const	FN_TIMESTAMP_PL_INTERVAL
+1	const	GRAIN_DAY
+1	const	GRAIN_DAY
+1	const	GRAIN_MONTH
+1	const	GRAIN_QUARTER
+1	const	GRAIN_WEEK
+1	const	GRAIN_YEAR
+1	const	KIND_INT
+1	const	LKEY_DIM_INT
+1	const	LKEY_MAP_KEY
+1	const	LKEY_MEMBER
+1	const	LOOKUP_MAX_KEYS
+1	const	OID_BOOL
+1	const	OID_DATE
+1	const	OID_FLOAT4
+1	const	OID_FLOAT8
+1	const	OID_INT2
+1	const	OID_INT4
+1	const	OID_INT8
+1	const	OID_NUMERIC
+1	const	OID_TEXT
+1	const	OID_TIMESTAMP
+1	const	OID_TIMESTAMPTZ
+1	const	OID_VARCHAR
+1	const	PG_DATEVAL_NOBEGIN
+1	const	PG_DATEVAL_NOEND
+1	const	PG_DT_NOBEGIN
+1	const	PG_DT_NOEND
+1	const	PG_END_TIMESTAMP
+1	const	PG_EPOCH_JDATE
+1	const	PG_MIN_TIMESTAMP
+1	const	SCOPE_COL_KEY
+1	const	SCOPE_COL_MONTH
+1	const	SCOPE_LAYOUT_FLAGS
+1	const	SCOPE_LAYOUT_FLAG_LEN
+1	const	SCOPE_LAYOUT_LC_STR
+1	const	SCOPE_LAYOUT_LC_VAL
+1	const	SCOPE_LAYOUT_LIST_CUBES
+1	const	SCOPE_LAYOUT_MEAS
+1	const	SCOPE_LOOKUP_MAX_KEYS_C
+1	const	SCOPE_MAX_BIN_BANDS
+1	const	SCOPE_MAX_BIN_BANDS_C
+1	const	SCOPE_MAX_LC_COLS_C
+1	const	SCOPE_MAX_LC_FILTERS_C
+1	const	SCOPE_TOPK_MAX
+1	const	SDFLT_ARR_FLAG_HAS
+1	const	SDFLT_EQ_INT
+1	const	SDFLT_EQ_STR
+1	const	SDFLT_IS_NOT_NULL
+1	const	SDFLT_IS_NULL
+1	const	SDFLT_KEY_EXISTS
+1	const	SLDIM_DICT
+1	const	SLDIM_INT
+5	enum	ScopeWeightMode
+4	fn	as_i64_const
+15	fn	build_extra_sel
+12	fn	decrement_weights
+4	fn	ensure_epoch
+7	fn	filter_op_of
+3	fn	from
+7	fn	from_u8
+5	fn	i64_eq_func
+7	fn	i64_fits_type
+2	fn	is_semi_joined
+6	fn	map_val_type_ok
+26	fn	match_cte_cover
+24	fn	match_one_hop
+7	fn	pg_ymd_to_days
+7	fn	rel_sjs_isolated
+13	fn	scope_shape_reason
+3	fn	scope_word_type
+14	fn	sort_dedup_i64
+9	struct	CScopeDimFilter
+6	struct	CScopeListCubeFilter
+7	struct	CSiftScopeLayoutDim
+9	struct	CSiftScopeLayoutListCube
+7	struct	CStarCell
+5	struct	DimAggCheck
+10	struct	ScopeDecl
+9	struct	SiftRsPartLeafPrice
+8	struct	SpecialJoinDesc
+1	text	a condition of the table of keys is volatile, reads a sub-se
+1	text	a join to a UNION ALL of the two paths of the scope counts a
+1	text	a name is expected here
+1	text	a name is expected here
+1	text	a quoted name is not closed or is empty
+1	text	a scan reads one scope relation: another join to a scope rel
+1	text	a sub-select reads the scope relation and is no select of it
+1	text	a window of the facts is read from the ring of their time le
+1	text	an arm of the union binds the scope key twice
+1	text	an arm of the union does not bind the scope key
+1	text	an arm of the union is not a plain select: it has DISTINCT,
+1	text	expected a number from 1 to 1000000 in max_multiplicity(..),
+1	text	has a nondeterministic collation, whose equal values may dif
+1	text	is a char(n) column, whose values are equal when they differ
+1	text	is a citext column, whose values are equal when they differ
+1	text	is a domain: declare the column with its base type, an integ
+1	text	is not an integer, text, varchar or uuid column
+1	text	scope qual in the ON clause of a join that keeps the scanned
+1	text	scope qual under an outer join that can null it
+1	text	the ORDER BY is not a leaf the scope keeps a ring of, newest
+1	text	the arms of the union bind different keys
+1	text	the newest rows are read from the ring of one scope key: a l
+1	text	the newest rows of a key are read from its ring alone: a con
+1	text	the pairs of the scope are the union of two paths: a join to
+1	text	the scope key is not bound by an equality or an IN list of c
+1	text	the scope relation is a table inside a join in the sub-selec
+1	text	the scope relation is not joined by an inner or semi join (I
+1	text	the second ORDER BY column is not an integer or a time that
+1	text	the select of the joined path does not join its groups to th
+1	text	the statement returns a column the scan does not decode as i
+1	text	the sub-select is not a union of two selects
+1	text	the table of keys is a materialized view or a foreign table
+1	text	the table of keys is a sub-select, a function or a CTE
+1	text	the table of keys is joined to another table
+1	text	the table of keys is read through a view
+1	text	the table of keys is sampled, or an inheritance parent whose
+1	text	the table of keys may hold a key more than once, and the joi
+1	text	the union is not the two paths of a scope: one select reads
+1	text	the union projects other columns than the member and the key
+1	text	the view over the scope relation reads its child tables or a

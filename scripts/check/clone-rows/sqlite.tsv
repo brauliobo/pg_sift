@@ -1,0 +1,9 @@
+1	const	BATCH
+1	sql	DROP TABLE IF EXISTS %
+1	sql	DROP TABLE IF EXISTS %
+1	sql	DROP TABLE IF EXISTS %
+1	sql	DROP TABLE IF EXISTS %
+1	sql	SELECT % FROM % WHERE % = ?1
+1	text	sift: more than % segments
+1	text	sift: option % does not accept \"%\
+1	text	sift: segment % is not in the directory

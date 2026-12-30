@@ -1,0 +1,290 @@
+15	block	resolve_container_reset
+1	const	ALLOCSET_SMALL_MINSIZE
+1	const	BT_EQ
+1	const	CIDROID
+1	const	EXTENT_TARGET
+1	const	FG_IDLE_US
+1	const	F_COUNT_ANY
+1	const	F_COUNT_STAR
+1	const	HOR_CBS_DONE
+1	const	INETOID
+1	const	INT4_LESS_OPERATOR
+1	const	IS_NOT_TRUE
+1	const	PAR_EXIT_REG
+1	const	PG_PD_LOWER_OFF
+1	const	POOL_PTR
+1	const	RUN_BIG
+1	const	RUN_MAX
+1	const	RUN_MIN
+1	const	SIFT_CACHE_MAX_KINDS
+1	const	SIFT_COL_MAX_SCALE
+1	const	SIFT_COMB_BATCH_MAX
+1	const	SIFT_COMB_POOL_SLOTS
+1	const	SIFT_CUT_DENSE
+1	const	SIFT_EXTENT_SIZE
+1	const	SIFT_F2_META_STATE_FLAGS_OFFSET
+1	const	SIFT_F2_PACE_UNIT_PAGES
+1	const	SIFT_GSEL_EMPTY
+1	const	SIFT_HYB_BM25_TO_COL
+1	const	SIFT_HYB_COL_TO_BM25
+1	const	SIFT_MAINT_SLOTS
+1	const	SIFT_MC_QUEUES
+1	const	SIFT_MEM_HARD_PCT
+1	const	SIFT_MEM_OK
+1	const	SIFT_MEM_SOFT
+1	const	SIFT_PACE_FULL
+1	const	SIFT_PAR_MODE_RING
+1	const	SIFT_PT_META_SHORT
+1	const	SIFT_SEGHDR_EXTENTS_OFF
+1	const	SIFT_SEGHDR_NEXTENTS_OFF
+1	const	SIFT_TIDB_POINT_MAX
+1	const	SIFT_TID_SHARDS
+1	const	SIFT_UNLEASED_CAP
+1	const	SIFT_VN_MAX_FACTORS
+1	const	VM_MAPSIZE
+1	const	WORKER_REFUSED_PTR
+1	const	WORKER_SLOTS_PTR
+4	fn	alloc_in_cx_or_raise
+7	fn	bt_commute
+5	fn	build_sum_coalesce0
+9	fn	cancel_lead
+6	fn	cat_lookup_func
+6	fn	cat_lookup_oid
+11	fn	cc_query_rs
+3	fn	close
+16	fn	configure
+3	fn	const_info
+4	fn	const_info
+8	fn	core_ereport
+4	fn	core_tranche_new
+4	fn	core_tranche_register
+15	fn	db_dir_slot_view
+9	fn	dbs_hash_find
+12	fn	detach_tracked_entry
+7	fn	dlist_push_tail
+17	fn	dsm_code_id
+5	fn	dsm_host_addin_lock
+5	fn	dsm_host_addin_unlock
+7	fn	dsm_host_raise_invariant
+6	fn	dyn_ctrl_get
+7	fn	expr_evaluate
+3	fn	from
+7	fn	has_lower_claim
+9	fn	hash_search
+4	fn	hor_subxact_cb
+10	fn	host_promote_next_try
+17	fn	hybrid_intersect
+3	fn	ident_char
+4	fn	insert
+3	fn	is_mvcc_snap
+6	fn	job_prepare
+4	fn	join_empty_reads_dims
+3	fn	join_rows_quiet
+3	fn	join_seed_dims
+1	fn	keep_datum_result
+6	fn	leaf_find
+9	fn	load_loc_relaxed
+5	fn	maint_lock_mode
+33	fn	mutate_impl
+3	fn	nulltest_info
+3	fn	on_unpin
+7	fn	par_cv_prep
+4	fn	param_info
+6	fn	prog_res_phase
+3	fn	prog_xact_cb
+4	fn	put
+15	fn	qual_saop_inspect
+6	fn	qual_strip_var
+8	fn	reads_paid_oid
+7	fn	reg_hor_cbs
+6	fn	register
+5	fn	release_grant_cb
+9	fn	rescan_begin_scan
+7	fn	resource
+4	fn	run_want
+26	fn	scope_intersect
+6	fn	sel_andnot_into
+9	fn	set_active_participant_state
+3	fn	set_eval_row
+7	fn	shm_epoch_rel_loc
+8	fn	shm_lease_fill_exit
+13	fn	sift_agg_join_paths
+3	fn	sift_agg_join_subquery_blocking
+3	fn	sift_agg_join_whole_input_block
+5	fn	sift_cat_delete
+5	fn	sift_cat_insert
+5	fn	sift_cat_update
+10	fn	sift_cc_encode_bits
+18	fn	sift_cc_encode_strs
+8	fn	sift_cc_filter_member_a
+5	fn	sift_change_owner
+11	fn	sift_col_numeric_wide_key
+12	fn	sift_col_values_datum
+10	fn	sift_create_index
+8	fn	sift_create_trigger
+18	fn	sift_cseg_gordh_grew
+11	fn	sift_depend
+14	fn	sift_depend_expr
+12	fn	sift_dsm_entry
+6	fn	sift_dsm_join
+5	fn	sift_dsm_test_register
+7	fn	sift_errctx_freeze
+10	fn	sift_errctx_frozen_name
+7	fn	sift_errctx_thaw
+6	fn	sift_esc_coarse_leave
+6	fn	sift_extend_zeroed_to_bas
+4	fn	sift_f2_pace_advance_wal
+7	fn	sift_f2_pace_fg_leave
+6	fn	sift_index_set_state
+4	fn	sift_maint_assign_max_workers
+4	fn	sift_maint_assign_naptime
+7	fn	sift_maint_clean_get
+17	fn	sift_maint_crash_clear_count
+6	fn	sift_maint_crash_count_delete
+6	fn	sift_maint_crash_end
+6	fn	sift_maint_db_connected
+5	fn	sift_maint_db_worker_count
+8	fn	sift_maint_dequeue
+7	fn	sift_maint_end
+5	fn	sift_maint_note_unsettled
+6	fn	sift_maint_rel_held
+7	fn	sift_maint_tail_cursor_set
+5	fn	sift_maint_worker_retire_excess
+7	fn	sift_mem_delete_release
+8	fn	sift_meta_resolve_minor
+6	fn	sift_mops_open
+11	fn	sift_mops_sql_promote
+15	fn	sift_mops_vacuumcleanup
+9	fn	sift_part_lock_acquire
+8	fn	sift_pin_cache_drop_if
+12	fn	sift_progress_build_mem
+10	fn	sift_progress_build_rows
+4	fn	sift_progress_detach
+7	fn	sift_progress_launched
+9	fn	sift_progress_pass
+12	fn	sift_progress_phase_total
+8	fn	sift_progress_requests
+11	fn	sift_qual_host_const_info
+11	fn	sift_qual_host_saop_inspect
+9	fn	sift_qual_host_strip_var
+9	fn	sift_quar_meta_info
+3	fn	sift_r3_host_bms_next
+9	fn	sift_r3_host_verify_call_visit
+6	fn	sift_refuse_partitioned_index
+8	fn	sift_relopt_removed_notice
+5	fn	sift_rs_api_ratio_str
+4	fn	sift_rs_names_before_clear
+20	fn	sift_rs_qset_add
+10	fn	sift_rs_r3_cache_discard_all
+8	fn	sift_rs_r3_cache_free
+7	fn	sift_rs_r3_meta_resolve_minor
+7	fn	sift_rs_r3_part_unlock
+7	fn	sift_rs_r3_part_unlock_pair
+11	fn	sift_rs_r3_srun_cur_peek
+3	fn	sift_rs_r3_worker_get_main
+15	fn	sift_rs_store_caps_intersect
+21	fn	sift_shm_dhash_delete_if
+10	fn	sift_shm_dhash_lookup_copy
+8	fn	sift_shm_exit_after_connect
+7	fn	sift_shm_tid_lease_wake
+3	fn	sift_sql_host_raise_bm25_no_parts
+4	fn	sift_store_host_raise_no_owner
+9	fn	sift_store_immutable_extents
+9	fn	sift_store_table_operand_exact
+6	fn	sift_tbl_pop_new_format
+9	fn	sift_try_index_open_nowait
+8	fn	sift_try_open_index_under
+10	fn	sift_try_open_listed
+12	fn	sift_undepend
+8	fn	sift_vis_filter_mask
+3	fn	slot_disc_val
+8	fn	slot_forget
+8	fn	slot_is_derived_incr
+6	fn	sr_stream_end
+10	fn	step_progress_current
+5	fn	store_loc_relaxed
+5	fn	store_loc_relaxed
+7	fn	strip_relabel
+3	fn	table_const_type
+10	fn	vac_lock_held
+10	fn	with_scan_leader
+6	fn	write_out_res
+3	fn	zero_shm_err
+17	fn	zone_intersect
+1	sql	Drop it with RESET (%) in an ALTER INDEX statement of the in
+6	struct	CApiRel
+8	struct	CBackendReaderView
+8	struct	CBulkDelete
+8	struct	CCensusSampleOut
+5	struct	CCombArena
+7	struct	CCombHdr
+7	struct	CCombOps
+6	struct	CConstInfoOut
+6	struct	CDirectoryHead
+7	struct	CDsaCtrl
+6	struct	CExtra
+10	struct	CFcShmViewOut
+5	struct	CFreeExtent
+6	struct	CLimitTableInfo
+6	struct	CMaintAdmission
+7	struct	CMaintOptions
+14	struct	CMaintRefused
+12	struct	CMaintSwitch
+9	struct	CMaintTally
+11	struct	CManifestEntryDelta
+5	struct	CMemContextCallback
+8	struct	CNoteMaintObs
+9	struct	COrderOps
+10	struct	CParPace
+5	struct	CPartResult
+14	struct	CRefusalNoteView
+6	struct	CRetiredPool
+6	struct	CSaopInspectOut
+11	struct	CSiftAnalyzerConfig
+7	struct	CSiftArgState
+17	struct	CSiftHybridRun
+12	struct	CSiftParWorker
+18	struct	CSiftPhase
+14	struct	CSiftResource
+21	struct	CSiftWriteTarget
+9	struct	CSnapOut
+6	struct	CStatusResult
+8	struct	CStoreMemoEnv
+24	struct	CStoreOps
+10	struct	CStructEpochStats
+5	struct	CTidDynShardView
+9	struct	CTidIdxView
+5	struct	CTidTable
+13	struct	CZoneOps
+5	struct	Coalesce
+5	struct	LeaseLocKey
+8	struct	SiftCDictCacheStats
+5	struct	SiftStreamDictStats
+1	text	A relation holds at most 32 TB with 8 kB blocks: partition t
+1	text	A value is a number from 0 to the default, %.
+1	text	Bad metapage (magic 0x%, % bytes).
+1	text	Block 0 is not a metapage.
+1	text	Install the pg_sift release that wrote the index, or REINDEX
+1	text	Install, on every node that reads the index, the pg_sift rel
+1	text	Make room for dynamic shared memory (dynamic_shared_memory_t
+1	text	Raise sift.max_server_memory_usage or reduce concurrent quer
+1	text	Read of % bytes at offset % is past the end of segment %.
+1	text	Segment % has an invalid extent %+%.
+1	text	Segment % spans % pages.
+1	text	Use \"%\"; the older name keeps working.
+1	text	Use id=value, separated by commas.
+1	text	Use the index of one of its partitions.
+1	text	\"%\" is a partitioned index, which holds no data
+1	text	\"%\" is not a sift index
+1	text	\"%\" is not a sift index
+1	text	eloption \"%\" is deprecated and ignored
+1	text	eloption \"%\" is the older name of \"%\
+1	text	invalid item \"%\" in sift.test_limits
+1	text	invalid value \"%\" for limit \"%\
+1	text	sift index \"%\" cannot grow past % blocks
+1	text	sift maintenance launche
+1	text	sift maintenance launche
+1	text	sift.async_maintenance is off
+1	text	sift: could not rewind a spool file
+1	text	sift: direction B takes chunks of hits
+1	text	sift: invalid stream alignment %

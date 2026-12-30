@@ -1,0 +1,388 @@
+9	block	root_side_uses_root_ctes
+9	block	tree_aggs_may_raise
+11	block	tree_has_grouping_sets
+12	block	window_over_full_join
+1	const	AGG_PLAIN
+1	const	AGG_SORTED
+1	const	AND_EXPR
+1	const	ANY_SUBLINK
+1	const	BAD
+7	const	BAD
+1	const	BT_EQ
+1	const	BT_EQUAL
+1	const	BT_GE
+1	const	BT_GREATER
+1	const	BT_GREATER_EQUAL
+1	const	BT_GT
+1	const	BT_LE
+1	const	BT_LESS
+1	const	BT_LESS_EQUAL
+1	const	BT_LT
+1	const	CAL_USECS_PER_DAY
+1	const	COL_STRAT_LIKE
+1	const	COL_STRAT_LIKE
+1	const	COL_STRAT_NE
+1	const	COL_STRAT_NOT_LIKE
+1	const	COL_STRAT_NOT_LIKE
+1	const	CTE_MAX_COPIES
+1	const	C_F64
+1	const	C_I32
+1	const	C_I64
+1	const	DEFAULT_COLLATION_OID
+1	const	EMPTY
+1	const	EMPTY
+1	const	END_TIMESTAMP
+1	const	EXISTS_SUBLINK
+1	const	EXPR_SUBLINK
+1	const	FD_AGGPLAN_DERIVE_RAISES
+1	const	FD_AGGPLAN_ELEM_REL
+1	const	FD_AGGPLAN_IS_TABLE
+1	const	FD_AGGPLAN_PAIR_DOC
+1	const	FD_AGGPLAN_TAB_ATT
+1	const	FD_AGGPLAN_WHY_AT
+1	const	FD_CTEREAD_BODY_COPIES
+1	const	FD_CTEREAD_RAISES_BELOW
+1	const	FD_CTEWALK_FOLDED_CACHE
+1	const	FD_CTEWALK_PROOF_CX
+1	const	FD_PLAN_PARALLEL_AWARE
+1	const	FD_PLAN_PLAN_ROWS
+1	const	FD_PLAN_PLAN_WIDTH
+1	const	FD_PLAN_TOTAL_COST
+1	const	FD_SIFTAGGCOL_JSONB_CAST
+1	const	FD_SIFTAGGEXT_ELEM_FN
+1	const	FD_SIFTAGGEXT_SERIES_LO
+1	const	FD_SIFTAGGSPEC_GEN_WRITTEN
+1	const	FD_SIFTAGGXDIM_FIRST_ROW
+1	const	FD_SIFTSTORESCHEMA_ATT_FIRST
+1	const	FD_SIFTSTORESCHEMA_ATT_NLEAVES
+1	const	FD_SUBPLAN_PLAN_ID
+1	const	FIRST_LOW_INVALID_HEAP_ATTNO
+1	const	FLOAT4
+1	const	FLOAT8
+1	const	FORWARD_SCAN
+1	const	F_DATE_PART_TEXT_DATE
+1	const	F_DATE_PLI
+1	const	F_DATE_PL_INTERVAL
+1	const	F_DATE_TRUNC_TS
+1	const	F_DATE_TRUNC_TSTZ
+1	const	F_DATE_TRUNC_TSTZ_TZ
+1	const	F_ELEM_CONTAINED_BY_RANGE
+1	const	F_EXTRACT_DATE
+1	const	F_EXTRACT_TEXT_DATE
+1	const	F_FLOAT8MUL
+1	const	F_FLOAT8_FLOAT4
+1	const	F_FLOAT8_INT2
+1	const	F_FLOAT8_INT4
+1	const	F_FLOAT8_INT8
+1	const	F_FLOAT8_JSONB
+1	const	F_INT2_JSONB
+1	const	F_INT4_INT2
+1	const	F_INT4_JSONB
+1	const	F_INT8_INT2
+1	const	F_INT8_INT4
+1	const	F_INT8_JSONB
+1	const	F_JSONB_ARRAY_ELEMENTS
+1	const	F_JSONB_ARRAY_ELEMENTS_TEXT
+1	const	F_JSONB_EACH
+1	const	F_JSONB_EACH_TEXT
+1	const	F_JSONB_EXISTS
+1	const	F_JSONB_EXTRACT_PATH_TEXT
+1	const	F_JSONB_OBJECT_FIELD
+1	const	F_JSONB_OBJECT_FIELD_TEXT
+1	const	F_JSONB_OBJECT_KEYS
+1	const	F_JSONB_PATH_EXISTS
+1	const	F_JSONB_PATH_EXISTS_OPR
+1	const	F_JSONB_TO_RECORDSET
+1	const	F_JSONB_TYPEOF
+1	const	F_NUMERIC_JSONB
+1	const	F_RANGE_CONTAINS_ELEM
+1	const	F_SUM_INT2
+1	const	F_TIMESTAMPTZ_PL_INTERVAL
+1	const	F_TIMEZONE_TEXT_TSTZ
+1	const	IS_FALSE
+1	const	IS_NOT_NULL
+1	const	IS_NOT_UNKNOWN
+1	const	IS_NULL_TEST
+1	const	IS_TRUE
+1	const	LIMIT_OPTION_WITH_TIES
+1	const	MAX_TUPLE_ATTR_NUMBER
+1	const	MCXT_ALLOC_ZERO
+1	const	MIN_TIMESTAMP
+1	const	OID_ARRAY_CONTAINS_OP
+1	const	OID_ARRAY_OVERLAP_OP
+1	const	OID_BOOL
+1	const	OID_DATE
+1	const	OID_DATE
+1	const	OID_DATERANGE
+1	const	OID_DATERANGE
+1	const	OID_FLOAT8
+1	const	OID_INT2
+1	const	OID_INT4
+1	const	OID_INT4
+1	const	OID_INT4RANGE
+1	const	OID_INT8
+1	const	OID_INT8
+1	const	OID_INT8RANGE
+1	const	OID_JSONB
+1	const	OID_NUMERIC
+1	const	OID_RANGE_ELEM_CONTAINED_OP
+1	const	OID_TEXT
+1	const	OID_TIMESTAMP
+1	const	OID_TIMESTAMP
+1	const	OID_TIMESTAMPTZ
+1	const	OID_TSRANGE
+1	const	OID_TSRANGE
+1	const	OID_TSTZRANGE
+1	const	OID_TSTZRANGE
+1	const	OID_VARCHAR
+1	const	OR_EXPR
+1	const	PARAM_SUBLINK
+1	const	PG_BTREE_AM_OID
+1	const	PG_COST_FUZZ
+1	const	PG_CTE_MAT_ALWAYS
+1	const	PG_CTE_MAT_ALWAYS
+1	const	PG_CTE_MAT_DEFAULT
+1	const	PG_CTE_MAT_DEFAULT
+1	const	PG_CTE_MAT_NEVER
+1	const	PG_CTE_MAT_NEVER
+1	const	PG_HEAP_AM_OID
+1	const	PG_JOIN_ANTI
+1	const	PG_JOIN_ANTI
+1	const	PG_JOIN_FULL
+1	const	PG_JOIN_FULL
+1	const	PG_JOIN_INNER
+1	const	PG_JOIN_INNER
+1	const	PG_JOIN_LEFT
+1	const	PG_JOIN_LEFT
+1	const	PG_JOIN_RIGHT
+1	const	PG_JOIN_RIGHT
+1	const	PG_JOIN_SEMI
+1	const	PG_JOIN_SEMI
+1	const	PG_NTEST_IS_NOT_NULL
+1	const	PG_RTE_FUNCTION
+1	const	PG_RTE_JOIN
+1	const	PG_RTE_RELATION
+1	const	PG_RTE_RESULT
+1	const	PG_RTE_SUBQUERY
+1	const	PG_RTE_SUBQUERY
+1	const	PG_RTE_TABLEFUNC
+1	const	PG_RTE_VALUES
+1	const	PG_SET_COMBINE_UNION
+1	const	PL_FIRST_NORMAL_OID
+1	const	PL_SAGG_E_EACH
+1	const	PL_SVD_NUM_EXPR
+1	const	REFUSE_NONE
+1	const	REWRITE_TAG_AGG_PATH
+1	const	REWRITE_TAG_CUSTOM_PATH
+1	const	REWRITE_TAG_GATHER_MERGE_PATH
+1	const	REWRITE_TAG_INCSORT_PATH
+1	const	REWRITE_TAG_PROJ_PATH
+1	const	REWRITE_TAG_SORT_PATH
+1	const	REWRITE_TAG_SUBQUERY_SCAN
+1	const	SAGG_EMPTY_ALL
+1	const	SAGG_EMPTY_FIRST
+1	const	SAGG_E_EACH_TEXT
+1	const	SAGG_E_ELEMS_INT
+1	const	SAGG_E_OBJECT_KEYS
+1	const	SAGG_E_UNNEST
+1	const	SAGG_J_FULL_EQUI
+1	const	SAGG_J_RANGE_RIGHT
+1	const	SAGG_J_RIGHT_ANTI
+1	const	SAGG_J_RIGHT_EQUI
+1	const	SAGG_V_CAST
+1	const	SAGG_V_NONE
+1	const	SAGG_V_NUMERIC
+1	const	SCOPE_LAYOUT_DIMS
+1	const	SCOPE_LAYOUT_LC_STR
+1	const	SCOPE_LAYOUT_LC_VAL
+1	const	SCOPE_LAYOUT_ROLLUPS
+1	const	SELF_ITEM_POINTER_ATTNO
+1	const	SELF_ITEM_PTR_ATTNO
+1	const	SIFT_AGG_CARD_TRUST
+1	const	SIFT_AGG_PGX_INTS
+1	const	SIFT_AGG_UNIQUE_KEYS
+1	const	SIFT_BQ_VX
+1	const	SIFT_DATEBIN_MONTH_DAY_MAX
+1	const	SIFT_DATEBIN_MONTH_DAY_MIN
+1	const	SIFT_ELEM_KIND_JNULL
+1	const	SIFT_HYB_ARRAY_GUESS
+1	const	SIFT_HYB_HOST_TABLE
+1	const	SIFT_HYB_OR
+1	const	SIFT_LIKE_CONTAINS
+1	const	SIFT_LIKE_INFIX_MIN
+1	const	SIFT_LIKE_INFIX_MIN
+1	const	SIFT_MUNIT_DAY
+1	const	SIFT_MUNIT_WEEK
+1	const	SIFT_OPEN_OPS
+1	const	SIFT_OPEN_PART_OPS
+1	const	SIFT_PIVOT_MAX_FILTERS
+1	const	SIFT_SLDIM_DICT
+1	const	SIFT_SLDIM_INT
+1	const	SIFT_SUBSELECT_RUN_OPS
+1	const	SIFT_TWO_CELLS_MAX_AGGS
+1	const	SIFT_TWO_EXT_MAGIC
+1	const	SIFT_UN_FN_EXISTS
+1	const	SIFT_UN_FN_GROUPS
+1	const	SIFT_UN_FN_JOIN
+1	const	STWO_AGG_BIN_COUNT
+1	const	STWO_AGG_DIM_COUNT
+1	const	STWO_AGG_DIST_ATTR
+1	const	STWO_AGG_ELEM_CNT_STAR
+1	const	STWO_AGG_FACT_NONNULL
+1	const	STWO_AGG_GROUPING
+1	const	STWO_KEY_ELEM
+1	const	STWO_KEY_SHIFTED_MONTH
+1	const	TAG_ALT_SUBPLAN
+1	const	TAG_GROUP_PATH
+1	const	TAG_GSETS_PATH
+1	const	TAG_JSON_EXPR
+1	const	TAG_QUERY
+1	const	TAG_SAOP
+1	const	TAG_SETOP
+1	const	TAG_SUBLINK
+1	const	TAG_SUBPLAN
+1	const	TAG_SUBQ_PATH
+1	const	TAG_WINFUNC
+1	const	TB_DATE_MIN
+1	const	UNNEST_TAG_BOOLEXPR
+1	const	UNNEST_TAG_NULLTEST
+5	enum	BoolOpKind
+10	enum	TimeGrain
+21	fn	adjust_cte_refs
+3	fn	as_const
+8	fn	as_str
+3	fn	att
+5	fn	barrier_expr_vars_ok
+15	fn	bq_apply_bool_mask
+9	fn	bq_clause_stage
+11	fn	check_decor_lateral
+14	fn	collect_readers_walk
+7	fn	const_offset
+26	fn	cte_ref_search_query
+2	fn	decor_level_eligible
+10	fn	from_has_full_join
+5	fn	inner_sources
+6	fn	insert
+3	fn	is_cube_summable
+6	fn	is_passthrough_wrapper
+15	fn	lateral_body_unsafe
+2	fn	list_pair
+7	fn	match_jsonb_extract
+11	fn	pg18
+5	fn	plan_arm_from_name
+12	fn	query_has_full_join
+2	fn	quiet_own_raises_eligible
+7	fn	range_type_for_type
+17	fn	reader_col_always_evaluated
+10	fn	record_cand_priced
+7	fn	record_refused
+5	fn	refusal_cat_name
+5	fn	reset
+6	fn	run_cte_union_all
+12	fn	run_from_has_full_join
+17	fn	run_query_mat_barrier
+15	fn	run_rel_unnullable_in_from
+4	fn	run_restore_deferred_fences
+7	fn	run_wrap_deferred_fences
+8	fn	scope_body_shape
+24	fn	scope_cte_refs_sublink
+6	fn	text_qual_op_classify
+3	fn	time_not_finite
+11	fn	walk_fact_jointree
+1	sql	Create a columnar index: CREATE INDEX ON <table> USING sift_
+1	sql	Create or identify a covering Format 2 sift_col index, bind
+6	struct	ApAggregate
+5	struct	ApAttrType
+7	struct	ApClass
+6	struct	ApColumnStats
+9	struct	ApConstant
+5	struct	ApConstraint
+5	struct	ApEvalValue
+6	struct	ApExpressionInfo
+10	struct	ApExpressionLimits
+5	struct	ApHashOperators
+9	struct	ApIndex
+5	struct	ApIntervalBounds
+5	struct	ApJoinSupport
+5	struct	ApJsonSizes
+5	struct	ApPathNext
+10	struct	ApPlanLimits
+9	struct	ApPlannerConstants
+7	struct	ApProcedure
+5	struct	ApRangeBounds
+5	struct	ApRangeDates
+5	struct	ApSortOperators
+5	struct	ApTimestampBounds
+6	struct	ApTransaction
+7	struct	ApTypeLayout
+7	struct	ApVariableRange
+15	struct	AsofShape
+26	struct	CMaintHistoryEntry
+5	struct	CSiftAggPathBound
+9	struct	CSiftGraceStats
+24	struct	CSiftHybridStats
+6	struct	CSiftLookupReads
+7	struct	CSiftTwoKeyPlan
+5	struct	CSiftUnArith
+5	struct	CSiftUnColumn
+9	struct	DateBinShape
+9	struct	JoinShape
+20	struct	PgCostParams
+7	struct	PgCteInfo
+8	struct	PgJoinInfo
+10	struct	PgRteInfo
+9	struct	PgRuntimeCaps
+7	struct	PgVarInfo
+9	struct	ScopeLayoutListCube
+6	struct	SiftWinShapeFunc
+10	struct	StepRunsGroupArgs
+5	struct	StepUnitInfo
+6	struct	WinShapeFunc
+1	text	Add a derived summary matching the query window or grain.
+1	text	Ask the first rows of each group with one window (row_number
+1	text	Commit the writes before reading the stored summary.
+1	text	Enable track_changes on the base index and run sift.maintain
+1	text	Group by columns of the index or expressions of them (date_t
+1	text	Guard the cast with a type test of the same key (jsonb_typeo
+1	text	Include the partial index predicate in the query's WHERE cla
+1	text	Inspect the index definition and use its ordering, grouping,
+1	text	Join the fact table to at most 16 small tables, each on equa
+1	text	Join the scope relation by its declared member column to the
+1	text	Keep SERIALIZABLE to use the regular plan, or use READ COMMI
+1	text	None needed, the normal plan is estimated cheaper (compare s
+1	text	None needed, the normal plan spills for less; raise work_mem
+1	text	ORDER BY columns of the scanned table with a WHERE filter th
+1	text	Rebuild the index or sift_table in the current format (REIND
+1	text	Run sift.maintain on the derived index to populate or refres
+1	text	Run sift.maintain on the derived index to rebuild its stored
+1	text	Start a new transaction to use a newer snapshot.
+1	text	Test a column of the index with a comparison, IN, BETWEEN, L
+1	text	Test the type in the WHERE clause (jsonb_typeof(doc -> 'k')
+1	text	Try a simpler form of the statement (one table, a plain GROU
+1	text	Use aggregates supported by SiftAgg (see docs/AGG.md) withou
+1	text	Write the arms as UNION ALL branches of aggregates over one
+1	text	a GROUP BY key, a grouping set or an output of the statement
+1	text	a cast of a JSON value that can raise would run for a row th
+1	text	a condition of the WHERE or ON clause is not one the scan ca
+1	text	a join to the scope relation of a scope index is not one the
+1	text	an aggregate, or its FILTER, DISTINCT or ORDER BY, is not on
+1	text	no sift_col index or sift_table covers the table
+1	text	no stored cube covers the requested window or grain
+1	text	the ORDER BY with LIMIT is not over the scanned table's colu
+1	text	the arms of the two level aggregate are not UNION ALL branch
+1	text	the base index has no current delete tracking seal
+1	text	the derived index has no usable columnar base
+1	text	the derived index has no usable stored parts for its base
+1	text	the first rows of each group, asked with a window function (
+1	text	the format of the index or sift_table lacks a capability the
+1	text	the groups do not fit the memory of a hash aggregate, and th
+1	text	the normal plan is estimated cheaper than the scan
+1	text	the query does not imply the predicate of the derived or bas
+1	text	the query does not match the stored order, grouping, measure
+1	text	the shape is not one the aggregate pushdown proves, and no m
+1	text	the statement joins more tables than the scan looks up, or j
+1	text	the statement reads both the JSON type and the value of a ke
+1	text	the stored parts belong to an earlier base or index definiti
+1	text	the stored summary cannot cover the scan under SERIALIZABLE
+1	text	the stored summary cannot cover this transaction's staged wr
+1	text	the stored summary is unavailable to this snapshot

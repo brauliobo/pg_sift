@@ -1,0 +1,5 @@
+64	fn	ap_mut_fields
+10	fn	sift_ord_phase_visit
+3	fn	sift_vx_explain
+9	struct	CRankKeyInit
+1	text	incomplete rank sort keys

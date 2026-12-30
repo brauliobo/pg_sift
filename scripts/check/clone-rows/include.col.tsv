@@ -1,0 +1,15 @@
+1	const	SIFT_AUX_SKIP_AGG_CAP
+1	const	SIFT_COL_ARRLEN_LANES
+39	struct	DictLook
+15	struct	SegHead
+19	struct	SiftCTest
+10	struct	SiftCcInfo
+10	struct	SiftCfTest
+15	struct	SiftColDef
+41	struct	SiftColLeafStats
+9	struct	SiftColPred
+21	struct	SiftColPrune
+15	struct	SiftColSchema
+16	struct	SiftKeyMarks
+11	struct	SiftKeyPlan
+8	struct	SiftKeyVal

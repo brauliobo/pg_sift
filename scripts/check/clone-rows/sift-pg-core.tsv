@@ -1,0 +1,262 @@
+8	block	minmax_i64_avx2
+10	block	sbbf_probe_word_neon
+9	block	sift_rs_crash_reap_leftovers
+7	block	sift_rs_maint_needs_worker
+1	const	ARENA_ALIGN
+1	const	BUDGET_MAINT_MEM
+1	const	HASH_S0
+1	const	HASH_S1
+1	const	HASH_S2
+2	const	KLL_CRC32C_TABLE
+1	const	MAINT_HEAT_SLOTS
+1	const	RADIX_BLOCK_FIRST
+1	const	RADIX_LINE
+1	const	RADIX_PARTS
+1	const	SIFT_COL_ARR_NOIMAGE
+1	const	SIFT_ERR_LIMIT
+1	const	SIFT_GROUP_PAGES
+1	const	SIFT_MAINT_DBSTATE
+1	const	SIFT_MAINT_DB_DIR_CAP
+1	const	SIFT_MAINT_REL_BUCKETS
+1	const	SIFT_TIDP_ARRAY
+1	const	SIFT_TIDP_ARRAY_MAX
+1	const	SIFT_TIDP_BITMAP
+1	const	sift_aggkern_avx512_conflict
+1	const	sift_aggkern_neon_vector
+1	const	sift_cc_kernels_avx512
+1	const	sift_col_kernels_avx512
+2	const	sift_sbbf_ops_avx512
+1	const	sift_shred_kernels_avx512
+6	fn	ak_cmp2_f64_sc
+8	fn	ak_cmp2_i64_sc
+11	fn	ak_cmp_f64_avx2
+11	fn	ak_cmp_f64_avx512
+11	fn	ak_cmp_f64_sc
+13	fn	ak_cmp_i32_avx512
+13	fn	ak_cmp_i32_sc
+13	fn	ak_cmp_i64_avx2
+13	fn	ak_cmp_i64_avx512
+13	fn	ak_cmp_i64_sc
+3	fn	ak_hash_i64_avx512
+3	fn	ak_hash_i64_sc
+3	fn	ak_in_set_i64_avx512
+15	fn	ak_key_present_apply_avx512
+12	fn	ak_mask_to_sel16_avx512
+8	fn	ak_mask_to_sel16_sc
+9	fn	ak_minmax_i128_sc
+3	fn	ak_minmax_i64_avx512
+7	fn	ak_mulw_i64_avx512
+6	fn	ak_mulw_i64_sc
+3	fn	ak_sum_f64_fast_avx512
+8	fn	ak_sum_gid_i128_sc
+9	fn	ak_sum_gid_i64_sc
+5	fn	ak_sum_i32_sc
+10	fn	ak_sum_i64_checked_avx512
+10	fn	ak_sum_i64_checked_sc
+3	fn	ak_sum_i64_to_i128_avx512
+4	fn	alp_put_avx512
+10	fn	alp_run_f4_avx512
+15	fn	alp_run_f8_avx512
+8	fn	and_wide_gen
+10	fn	andnot
+5	fn	andnot_sc
+6	fn	andnot_wide_gen
+7	fn	bits_op_avx512
+6	fn	bm25_andnot_avx512
+5	fn	bm25_andnot_neon
+29	fn	bm25_bmw_minmax_avx512
+14	fn	bm25_grp_scan_avx512
+5	fn	bm25_max_off_avx512
+10	fn	bm25_max_off_neon
+4	fn	bm25_or2_avx2
+4	fn	bm25_or2_neon
+18	fn	bm25_popcount_avx2
+14	fn	bm25_postw_stats_avx512
+14	fn	bm25_postw_stats_neon
+17	fn	bm25_vop_avx512
+6	fn	cc_alp_f4_avx2
+6	fn	cc_alp_f4_avx512
+6	fn	cc_alp_f8_avx512
+6	fn	cc_alp_f8_sc
+6	fn	cc_alp_keys_f4_avx2
+6	fn	cc_alp_keys_f4_avx512
+8	fn	cc_alp_keys_f4_sc
+6	fn	cc_alp_keys_f8_avx512
+13	fn	cc_bss_decode_f8_avx2
+11	fn	cc_bss_encode_f8_avx2
+10	fn	cc_bytes_to_bits_avx2
+10	fn	cc_bytes_to_bits_avx512
+10	fn	cc_bytes_to_bits_neon
+10	fn	cc_bytes_to_bits_sc
+12	fn	cc_delta_u32_avx2
+3	fn	cc_for_i64_u16_avx2
+3	fn	cc_for_i64_u16_avx512
+3	fn	cc_for_i64_u32_avx2
+3	fn	cc_for_i64_u32_avx512
+3	fn	cc_for_i64_u32_neon
+3	fn	cc_for_i64_u64_avx2
+3	fn	cc_for_i64_u64_avx512
+3	fn	cc_for_i64_u64_neon
+3	fn	cc_for_i64_u8_avx512
+3	fn	cc_pack32_avx512
+13	fn	cc_prefix32_avx2
+13	fn	cc_prefix64_avx2
+13	fn	cc_prefix64_sc
+3	fn	cc_range_u16_avx2
+3	fn	cc_range_u16_avx512
+3	fn	cc_range_u32_avx2
+3	fn	cc_range_u32_avx512
+7	fn	cc_range_u32_sc
+3	fn	cc_range_u64_avx2
+3	fn	cc_range_u64_avx512
+3	fn	cc_range_u64_sc
+3	fn	cc_range_u8_avx2
+3	fn	cc_range_u8_avx512
+3	fn	cc_range_u8_neon
+3	fn	cc_range_u8_sc
+12	fn	cc_rle_expand32_avx512
+5	fn	cc_scale32_avx512
+5	fn	cc_scale64_avx512
+12	fn	cc_sub_base_u32_avx2
+3	fn	cc_unpack32_avx512
+11	fn	cc_unpack_range32_avx512
+7	fn	cmp_op_of
+12	fn	colk_anc_match32_sc
+11	fn	colk_bits_and_count_avx2
+11	fn	colk_bits_and_count_avx512
+11	fn	colk_bits_and_count_neon
+3	fn	colk_bits_to_flags_avx512
+3	fn	colk_bits_to_flags_neon
+12	fn	colk_bits_to_idx_avx512
+12	fn	colk_bits_to_idx_neon
+11	fn	colk_expand_parents_avx512
+24	fn	colk_gather_stats_avx2
+15	fn	colk_gather_stats_sc
+3	fn	colk_lut_u32_avx512
+9	fn	colk_str_contains_avx512
+4	fn	colk_tail
+14	fn	colk_unpack_avx2
+3	fn	colk_zone_notnull_avx512
+3	fn	colk_zone_range_avx2
+2	fn	db_worker_count_raw
+2	fn	def_arrlen_lane
+6	fn	def_is_image
+9	fn	def_shape
+12	fn	default
+15	fn	default
+10	fn	from
+11	fn	from
+28	fn	grp_andnot_inline
+19	fn	grp_or2_inline
+8	fn	hmax_u8_256
+6	fn	hmin_u16_256
+8	fn	hmin_u16_512
+8	fn	kll_fill_caps
+10	fn	ld_upto8
+18	fn	maint_kind_from_u8
+24	fn	minmax_f64_avx2
+26	fn	minmax_f64_avx512
+8	fn	mode_from_u32
+10	fn	or2
+7	fn	or2_sc
+7	fn	ord_to_i32
+5	fn	osa_mode_finish_run
+2	fn	osa_mode_spill_run
+4	fn	rel_held_raw
+15	fn	sbbf_probe_word_avx2
+6	fn	sift_alloc0
+7	fn	sift_cc_policy_name
+6	fn	sift_cc_policy_validate_list
+23	fn	sift_cf_range_hpack_avx2
+18	fn	sift_cf_set_hpack_avx2
+10	fn	sift_cf_vblock_bitmap_avx512
+22	fn	sift_cf_vblock_bitmap_avx512
+10	fn	sift_cf_vblock_bitmap_neon
+10	fn	sift_cf_vblock_set_avx512
+16	fn	sift_cf_vblock_set_avx512
+10	fn	sift_cf_vblock_set_neon
+7	fn	sift_fmix64
+20	fn	sift_like_find_neon
+19	fn	sift_like_fold_ascii_neon
+18	fn	sift_like_has_high_neon
+9	fn	sift_radix_mark
+11	fn	sift_rs_crash_end
+34	fn	sift_rs_maint_due_soon_idx
+33	fn	sift_rs_maint_idx_insert
+9	fn	sift_rs_maint_worker_retire_throttled
+13	fn	sift_rs_par_next_range
+6	fn	sift_rs_quar_find
+5	fn	sift_rs_quar_needs_mark
+6	fn	sift_rs_segcache_has
+7	fn	sift_sbbf_insert_scalar
+12	fn	sift_sbbf_probe_all_at
+6	fn	sift_tidbridge_probe_tid
+14	fn	spill_add
+6	fn	state_counts_sc
+8	fn	tier_from_u32
+11	fn	topk_sift_up
+18	fn	vblock_load16_avx512
+8	fn	wide_and_count_k
+6	struct	CConnItem
+7	struct	CMaintDbDir
+5	struct	CMaintTailSlot
+13	struct	CMorselQueue
+8	struct	CNameChange
+7	struct	CPaceLoad
+10	struct	CParTopK
+7	struct	CRadixOut
+5	struct	CRadixStream
+7	struct	CScopeRel
+6	struct	CShmArena
+7	struct	CShmErr
+6	struct	CSiftScope
+7	struct	CTailCursor
+6	struct	CWorkerTicket
+13	struct	DsaAttachReq
+10	struct	SiftCPaggCol
+8	struct	SiftCcPolicy
+8	struct	SiftColPred
+6	struct	SiftColRow
+6	struct	SiftColSel
+5	struct	SiftColValUnion
+10	struct	SiftColValue
+14	struct	SiftColVec
+6	struct	SiftColWTest
+5	struct	SiftExtVec
+8	struct	SiftGrp
+7	struct	SiftHll
+7	struct	SiftKllSpecCol
+13	struct	SiftLikeNeedle
+8	struct	SiftShredDec
+5	struct	SiftStrView
+21	struct	SiftUxOp
+1	text	a column is listed once in hll(...)
+1	text	a column is listed once in kll(...)
+1	text	a column list ends with a closing parenthesis
+1	text	a column takes only the parameter k, as name(k=200)
+1	text	a quoted column name is not closed or is empty
+1	text	a sketch is hll(...) or kll(...)
+1	text	a sketch kind is followed by its columns in parentheses
+1	text	empty column name before '='
+1	text	empty column name before '='
+1	text	expected a column name
+1	text	expected hll(...) or kll(...)
+1	text	expected hll(...) or kll(...)
+1	text	expected hll(...) or kll(...)
+1	text	k must be a number, as name(k=200)
+1	text	k must be between 64 and 1024
+1	text	lz4 level must be a number between 1 and 12
+1	text	lz4 level must be a number between 1 and 12
+1	text	more rings than the % of core/ring_test.
+1	text	more than one default compression
+1	text	more than one default compression
+1	text	more than one general-purpose algorithm
+1	text	more than one general-purpose algorithm
+1	text	none cannot be combined with other compression settings
+1	text	none cannot be combined with other compression settings
+1	text	sketches are separated by a semicolon
+1	text	sketches names too many columns
+1	text	sketches names too many kll columns
+1	text	unknown compression: expected auto, none, lz4[:N], zstd[:N]
+1	text	zstd level must be a number between 1 and 22
+1	text	zstd level must be a number between 1 and 22

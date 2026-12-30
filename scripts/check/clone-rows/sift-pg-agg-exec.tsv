@@ -1,0 +1,560 @@
+9	block	arena_room
+8	block	comp_cmp
+10	block	key_cmp
+16	block	par_fill_int_src
+12	block	run_framed_rows_bounded
+14	block	sift_rs_par_pin_fold_accs
+1	const	BIN_PRED_IS_NULL
+1	const	BIN_PRED_NOT_NULL
+1	const	BT_GREATER_STRAT
+1	const	BT_LESS_STRAT
+1	const	CAL_DATE_TS_END
+1	const	CAL_DATE_TS_FIRST
+1	const	CAL_MIN_TS_US
+1	const	COLD_GROUPS
+1	const	DEFAULT_INEQ_SEL
+1	const	DICT_MAX
+1	const	FILTER_SPO_EQ
+1	const	FILTER_SPO_GE
+1	const	FIRST_MIN_CAP
+1	const	FSUM_FLAG_NAN
+1	const	FUSED_TILE
+1	const	INT8_GT_OPERATOR
+1	const	INT8_LT_OPERATOR
+1	const	MAX_COLS
+1	const	OPEN_SCAN_MAX_COLS
+1	const	PAR_SIGN_FLIP
+1	const	POW10
+1	const	RG_MAX_GROUPS
+1	const	SAGG_E_EACH
+1	const	SAGG_MIN_DISTINCT
+1	const	SAGG_V_INT4
+1	const	SDB_OK
+1	const	SHORT_TEXT_MAX
+1	const	SIFT_AGG_FIRST_MAX_COLS
+1	const	SIFT_AGG_FSUM_FLAG_SHIFT
+1	const	SIFT_AGG_FSUM_HI_SHIFT
+1	const	SIFT_AGG_FSUM_POS_ZERO
+1	const	SIFT_AGG_MAX_FILTERS
+1	const	SIFT_AGG_PGX_RELID
+1	const	SIFT_AMEM_COUNT
+1	const	SIFT_CACHE_CLS_COUNT
+1	const	SIFT_CELL_STATE_NAN
+1	const	SIFT_CELL_STATE_NULL
+1	const	SIFT_CELL_STATE_VALUE
+1	const	SIFT_COLW_32
+1	const	SIFT_FUSED_MAX_ARMS
+1	const	SIFT_FUSE_MAX_SPANS
+1	const	SIFT_GPU_AUTO
+1	const	SIFT_HT_NO_EXT
+1	const	SIFT_MOM_OVERFLOW
+1	const	SIFT_PAR_DISTINCT_MM_MAX
+1	const	SIFT_PF_BUDGET_PAGES
+1	const	SIFT_SCAN_TIME_COLS
+1	const	SIFT_SCOPE_PAGE_OPS
+1	const	SIFT_TSLOT_INLINE_MAX
+1	const	SIFT_UN_COLS_MAX
+1	const	SIFT_UN_ELEMS_MAX
+1	const	SIFT_VET_NWHY
+1	const	SIFT_WINX_MAX_OFFSET
+1	const	SIGN_FLIP
+1	const	SPK_NUM
+1	const	SPK_WIDE
+1	const	SPO_EQ
+1	const	SPO_GE
+1	const	SPO_LE
+1	const	SPO_LT
+1	const	SSC_INT
+1	const	STATS_MISSES
+1	const	STWO_PRED_EQ
+1	const	STWO_PRED_GE
+1	const	STWO_PRED_GT
+1	const	STWO_PRED_LE
+1	const	STWO_PRED_LT
+1	const	SVD_NUM_EXPR
+1	const	SWX_MAX
+1	const	SWX_STDDEV_POP
+1	const	SWX_STDDEV_SAMP
+1	const	SWX_VAR_SAMP
+1	const	TAG_CASEEXPR
+1	const	TAG_PHV
+1	const	TAG_WINDOWFUNC
+1	const	TWO_DIM_ANTI
+1	const	TWO_DIM_INNER
+1	const	TWO_DIM_LEFT
+1	const	TWO_DIM_SEMI
+1	const	TWO_DIM_SPINE_LEFT
+1	const	VARHDR_BYTES
+1	const	VEC_ALIGN
+1	const	WIN_PRIV_INTS
+8	fn	agg_class
+8	fn	agg_class_of_oid
+4	fn	agg_gen_combine
+3	fn	agg_gen_datum
+4	fn	agg_gen_fold
+9	fn	agg_gen_hold_entry
+7	fn	agg_gen_keep_result
+3	fn	agg_gen_keep_result_entry
+2	fn	agg_gen_new
+2	fn	agg_gen_sort_each
+6	fn	agg_gen_sort_put_weighted_entry
+4	fn	agg_gen_state_put
+4	fn	agg_gen_state_put_entry
+4	fn	agg_gen_state_stream
+3	fn	agg_is_ext
+4	fn	agg_xvec
+5	fn	aggk_hash1
+8	fn	alloc_column_sources
+2	fn	approx_deserialize
+2	fn	approx_text_bytes
+4	fn	approx_transition_info
+2	fn	approx_vector_info
+3	fn	batch_active
+11	fn	bind_batch_vecs
+3	fn	bit_at
+3	fn	bound_type
+6	fn	bound_value
+12	fn	buckets_reduce
+18	fn	budget_update
+4	fn	cache_touch
+3	fn	cal_bit
+14	fn	cal_cover_dates
+2	fn	call_fusable
+8	fn	call_group_acc_fn
+4	fn	cast_vk_fn
+4	fn	cmp_slot_words
+2	fn	col_is_plain_date
+12	fn	collect_matching_accs
+8	fn	comp_bool
+18	fn	comp_bool_case
+3	fn	const_fields
+3	fn	cstr_to_str
+16	fn	derive_row_step
+7	fn	dist_add_raw
+5	fn	dist_valued
+7	fn	drain_tiered_cb
+12	fn	dt_fused_spill_of
+6	fn	element_value
+4	fn	emit_mask_blend
+4	fn	emit_unit
+24	fn	exec_arith_i64
+3	fn	f32_at
+10	fn	f4_narrow_bits
+12	fn	find_map_group
+6	fn	flush
+7	fn	fmix64
+2	fn	fmt
+3	fn	from
+3	fn	from
+3	fn	from
+11	fn	from
+5	fn	from_raw
+3	fn	fsum_set_top
+17	fn	fused_flush_cb
+8	fn	gate_raise_exists
+10	fn	gate_raise_expression
+14	fn	gen_combine
+11	fn	group_agg_datum
+7	fn	group_dist_fast
+6	fn	group_filter_free
+10	fn	group_ht_any
+13	fn	grp_fill
+8	fn	guarded_abort_cb
+5	fn	hash_bytes
+3	fn	ht_bytes
+6	fn	int_datum
+4	fn	int_datum_fast
+8	fn	int_width_of_oid
+7	fn	invoke_u32_u64
+11	fn	key_slot
+7	fn	kind_from_u8
+8	fn	kind_of
+5	fn	leading_key_clustered
+8	fn	mask_alloc
+3	fn	minmax_mask
+4	fn	new
+20	fn	next_row
+9	fn	op_p2
+7	fn	op_prep
+5	fn	par_barrier_event
+8	fn	par_fill_str_src
+18	fn	par_src_ints
+5	fn	par_str_at
+8	fn	pending_push
+8	fn	pg_realloc
+5	fn	pg_type_len_byval
+11	fn	pipe_filter_residual
+3	fn	plain_col
+6	fn	plan_eval
+8	fn	plan_rte
+8	fn	plan_source_cost
+8	fn	pop_p2
+7	fn	pop_seal
+3	fn	preagg_ops
+3	fn	prevpower2_32
+3	fn	prevpower2_32
+6	fn	put_held_row
+2	fn	put_miss_row
+6	fn	pwt_guard_exit
+9	fn	pwt_type
+6	fn	query_slot
+8	fn	query_slot
+7	fn	radix_relief_cb
+11	fn	radix_reserve
+9	fn	read_part_key
+3	fn	read_sysfs_u32
+3	fn	read_u64_ne
+7	fn	record_text
+6	fn	reverse_cmp
+3	fn	row_active
+6	fn	rows_held
+9	fn	run_replay_from
+17	fn	run_un
+8	fn	scalar
+7	fn	seek_key_kind
+2	fn	sift_agg_gen_compile
+12	fn	sift_agg_gpu_agg
+12	fn	sift_agg_gpu_topn
+8	fn	sift_agg_group_merge_cells
+7	fn	sift_agg_group_update_cells
+9	fn	sift_agg_key_expr_new
+6	fn	sift_agg_par_dist_flush
+10	fn	sift_agg_pipe_new
+7	fn	sift_agg_spec_part_is_table
+9	fn	sift_agg_spec_path_avgs
+2	fn	sift_agg_vec_of_gen
+12	fn	sift_agg_vet_mask
+5	fn	sift_aggk_hash1
+6	fn	sift_bytes_put
+15	fn	sift_dist_cache_seen
+15	fn	sift_distinct_type_ok
+8	fn	sift_du64g_create_ex
+11	fn	sift_fused_spill_free
+8	fn	sift_gather_width
+3	fn	sift_ht_bytes
+4	fn	sift_ht_ext
+8	fn	sift_ht_upsert
+14	fn	sift_ht_upsert_wide_lazy
+10	fn	sift_r3_first_sorts_before_held
+2	fn	sift_r3_gpu_pid_gone
+10	fn	sift_r3_gtopk_call_value_cmp
+7	fn	sift_r3_rows_text_datum
+10	fn	sift_r3_rw_init_slot
+3	fn	sift_r3_sp_tlht_flush
+7	fn	sift_radix_leave
+13	fn	sift_radix_local_upsert
+2	fn	sift_rs_dictseen_bytes
+8	fn	sift_rs_dictseen_drain
+8	fn	sift_rs_dictseen_part
+7	fn	sift_rs_distinct_drop_mem
+7	fn	sift_rs_gj_bits_get
+3	fn	sift_rs_hash_combine64
+22	fn	sift_rs_par_summary_to_explain
+3	fn	sift_rs_par_win_slot_n
+6	fn	sift_rs_ps_next
+5	fn	sift_rs_pwt_topn_end
+7	fn	sift_rs_rls_memo_evict
+7	fn	sift_rs_sip_load_totals
+7	fn	sift_rs_sweep_info
+12	fn	sift_rs_two_gen_fits_generic
+6	fn	sift_rs_un_input_of_joins
+10	fn	sift_rs_un_key_leaf
+9	fn	sift_rs_un_present_leaf
+16	fn	sift_rs_win_validate_rolling_frame
+5	fn	sift_sip_insert_hash
+6	fn	sift_spill_create
+7	fn	sift_tlht_bytes
+4	fn	sift_un_emit_row_numbers
+5	fn	sift_un_fn_late
+10	fn	sift_win_carry_free
+11	fn	sift_window_create
+10	fn	sift_winx_free
+2	fn	sketch_reference
+7	fn	slot_is_text
+6	fn	slot_new
+5	fn	spill_flush
+6	fn	spill_row
+5	fn	stage_ptr
+10	fn	star_pay_bits
+4	fn	star_pay_null
+4	fn	stats_prepare
+2	fn	stats_put_row
+5	fn	stats_read_limit
+2	fn	stream_add_path
+5	fn	stream_aggregate_fields
+2	fn	stream_average_datum
+2	fn	stream_begin_run
+5	fn	stream_bin_fields
+2	fn	stream_explain
+16	fn	stream_fallback
+5	fn	stream_open_source
+2	fn	stream_put_row
+6	fn	tier3_emit_cb
+9	fn	tree_has_any_tag
+2	fn	ts_plain
+4	fn	tslot_bytes
+6	fn	two_hash_next
+8	fn	type_rank
+9	fn	unwrap_subquery_path
+5	fn	valid_mut
+5	fn	valid_raw
+8	fn	vec_cell_size
+8	fn	vk_finish_from_c
+11	fn	wants_candidate
+11	fn	winx_emit_cb
+6	fn	word_at
+10	fn	write_cstr
+10	fn	zero
+9	struct	CAggDictSlot
+5	struct	CAggDistBatch
+14	struct	CAggDistState
+9	struct	CAggFusedGroup
+16	struct	CAggGen
+10	struct	CAggGenArg
+6	struct	CAggGenCol
+28	struct	CAggSet
+16	struct	CGpuPlanView
+9	struct	CGpuTopkItem
+6	struct	CGpuVkTopk
+5	struct	CIStr
+5	struct	CMemoryContextCallback
+8	struct	CParLoad
+15	struct	CParLocal
+8	struct	CParQual
+22	struct	CParShape
+6	struct	CParSizes
+6	struct	CParSrc
+16	struct	CParWinItem
+5	struct	CPgInterval
+6	struct	CRegroupOrdKey
+8	struct	CSiftAggBatch
+7	struct	CSiftAggBudget
+9	struct	CSiftAggDerived
+10	struct	CSiftAggExec
+18	struct	CSiftAggFirstKeys
+6	struct	CSiftAggGpu
+11	struct	CSiftAggInCol
+12	struct	CSiftAggInSet
+16	struct	CSiftAggInput
+6	struct	CSiftAggLeaves
+5	struct	CSiftAggLinear
+43	struct	CSiftAggParSummary
+54	struct	CSiftAggParWorkerStats
+6	struct	CSiftAggPgItem
+51	struct	CSiftAggPipe
+5	struct	CSiftAggRangeSet
+7	struct	CSiftAggRecHdr
+5	struct	CSiftAggRecSink
+9	struct	CSiftAggRelSource
+7	struct	CSiftAggScanArm
+6	struct	CSiftAggSplitQuals
+15	struct	CSiftAggStreamSpec
+6	struct	CSiftAggTopNDevice
+19	struct	CSiftAggWindowSpec
+6	struct	CSiftArena
+6	struct	CSiftBytes
+6	struct	CSiftCoalesceArg
+6	struct	CSiftCoalescePlan
+6	struct	CSiftDistCache
+7	struct	CSiftErr
+5	struct	CSiftFusedIter
+14	struct	CSiftGpuEmit
+24	struct	CSiftGpuRun
+14	struct	CSiftGpuShm
+19	struct	CSiftGpuSlot
+7	struct	CSiftGpuUnit
+5	struct	CSiftGpuUnits
+33	struct	CSiftGpuWireJob
+6	struct	CSiftHugeBytes
+17	struct	CSiftHybridScan
+10	struct	CSiftInSet
+7	struct	CSiftKeyPred
+5	struct	CSiftKeySpec
+14	struct	CSiftKeyTab
+7	struct	CSiftKeyVal
+6	struct	CSiftLockSet
+18	struct	CSiftMemTracker
+6	struct	CSiftPackSpec
+11	struct	CSiftParDistinctBatch
+18	struct	CSiftParGroupSpec
+7	struct	CSiftParPartialRing
+5	struct	CSiftParThreadArenas
+16	struct	CSiftParWinItem
+6	struct	CSiftParWinSpec
+8	struct	CSiftParWordShape
+7	struct	CSiftPartCursor
+7	struct	CSiftPreaggOps
+13	struct	CSiftPred
+8	struct	CSiftRadixOut
+5	struct	CSiftRadixStream
+6	struct	CSiftRecMerge
+11	struct	CSiftScopeWeights
+12	struct	CSiftSipFilter
+13	struct	CSiftSipProbeState
+5	struct	CSiftSpillSet
+44	struct	CSiftStarDim
+18	struct	CSiftStarShape
+13	struct	CSiftStoreSchema
+8	struct	CSiftStreamBatch
+6	struct	CSiftStreamGroup
+6	struct	CSiftStreamRow
+11	struct	CSiftStreamVal
+6	struct	CSiftTabKey
+5	struct	CSiftTextArena
+8	struct	CSiftTopNWinRow
+5	struct	CSiftTsKey
+10	struct	CSiftTsShapeFull
+13	struct	CSiftTwoCoverage
+9	struct	CSiftTwoGranCov
+13	struct	CSiftTwoLevelHT
+17	struct	CSiftTwoSharedArm
+31	struct	CSiftUnEmit
+20	struct	CSiftUnSlot
+11	struct	CSiftUnitZone
+15	struct	CSiftValCache
+8	struct	CSiftValSlot
+6	struct	CSiftVexprOut
+19	struct	CSiftVkCaps
+30	struct	CSiftVkJob
+24	struct	CSiftVkResult
+6	struct	CSiftVxOut
+10	struct	CSiftWideBatch
+9	struct	CSiftWinBatch
+8	struct	CSiftWinFrame
+8	struct	CSiftWinPsKey
+13	struct	CSiftWinPsSpec
+6	struct	CSiftWinTopK
+5	struct	CSiftWinVarInt
+13	struct	CSiftWindowSpec
+16	struct	CSiftZoneOps
+5	struct	CStreamAggSpec
+5	struct	CStreamBinSpec
+7	struct	CStreamValSpec
+7	struct	CTwoArm
+6	struct	CTwoArmRunDecision
+12	struct	CTwoDim
+24	struct	CTwoPlan
+6	struct	CVexprFail
+6	struct	DistCacheEntry
+5	struct	FusedBucket
+5	struct	FusedSpillWrap
+8	struct	HashRow
+6	struct	PaddedDictView
+6	struct	RowCand
+17	struct	S1Io
+16	struct	ScopeKey
+6	struct	SiftAggAcc
+11	struct	SiftAggInColC
+16	struct	SiftAggInputC
+12	struct	SiftGranuleSelC
+6	struct	SiftHugeBytes
+6	struct	SiftTextSlot
+13	struct	SiftVkChunk
+6	struct	SiftVkGranule
+30	struct	SiftVkJob
+9	struct	SipEmitReq
+5	struct	VkPhysicalDeviceVulkan12FeaturesRaw
+5	struct	VkSemaphoreCreateInfo
+11	struct	ZoneOff
+1	text	% needs % kB, more than one allocation holds (% kB)
+1	text	Check the free space of the temporary tablespace.
+1	text	Group by or count a shorter value.
+1	text	Group by or count a shorter value.
+1	text	Rows Reread From Heap
+1	text	Rows Reread From Heap
+1	text	Run the statement with sift.enable_agg = off.
+1	text	Run the statement with sift.enable_agg = off.
+1	text	Top-N SIMD Pruned Rows
+1	text	Use shorter or fewer key and value columns.
+1	text	Use shorter or fewer key and value columns.
+1	text	Use shorter or fewer key and value columns.
+1	text	Use shorter or fewer key and value columns.
+1	text	a bin that raises is the scan's
+1	text	a blob of a chunk has more rows than a chunk holds
+1	text	a blob of a chunk has more rows than a chunk holds
+1	text	a blob of a chunk is shorter than its heade
+1	text	a blob of a chunk is shorter than its heade
+1	text	a byte delta node of a chunk is shorter than its rows
+1	text	a byte delta node of a chunk is shorter than its rows
+1	text	a byte plane node of a chunk is shorter than its rows
+1	text	a byte plane node of a chunk is shorter than its rows
+1	text	a chunk has a byte node of fewer than two values
+1	text	a chunk has a byte node of fewer than two values
+1	text	a chunk has a node the device does not know
+1	text	a chunk has a node the device does not know
+1	text	a chunk has a wrapper that is neither LZ4 nor zstd
+1	text	a chunk has a wrapper that is neither LZ4 nor zstd
+1	text	a chunk is wrapped in zstd and this build has no zstd
+1	text	a chunk is wrapped in zstd and this build has no zstd
+1	text	a group table keeps its count(DISTINCT) sets in an inline st
+1	text	a key that is the word of the NULL key
+1	text	a node of a chunk has a child of more rows than a chunk hold
+1	text	a node of a chunk has a child of more rows than a chunk hold
+1	text	a node of a chunk is longer than its parent says
+1	text	a node of a chunk is longer than its parent says
+1	text	a node of a chunk is shorter than its head
+1	text	a node of a chunk is shorter than its head
+1	text	a numeric NaN cannot be computed by the vectorized expressio
+1	text	a row of a window that spills
+1	text	a timestamp with no field to extract
+1	text	a value the leaf holds out of line in a qual
+1	text	a winner of the Top-N scan of index % has no row
+1	text	a wrapper of a chunk is longer than its parent says
+1	text	a wrapper of a chunk is longer than its parent says
+1	text	a wrapper of a chunk unwraps to a length out of range
+1	text	a wrapper of a chunk unwraps to a length out of range
+1	text	a zstd wrapper of a chunk does not unwrap
+1	text	a zstd wrapper of a chunk does not unwrap
+1	text	an aggregate has more groups than one group table holds
+1	text	an expression of its joins is not parallel safe
+1	text	arm % is not a sub-select the outer statement reads alone
+1	text	arm % is not a sub-select the outer statement reads alone
+1	text	date out of range for timestamp
+1	text	date out of range for timestamp
+1	text	date out of range for timestamp
+1	text	invalid gpu worker paramete
+1	text	invalid gpu worker paramete
+1	text	invalid gpu worker paramete
+1	text	it reads too few granules to share with workers
+1	text	negative substring length not allowed
+1	text	ohort arm used fallback
+1	text	parallel aggregation: the arena of a thread has no room for
+1	text	parallel aggregation: the arena of a thread has no room for
+1	text	parallel aggregation: the arena of a thread has no room for
+1	text	parallel aggregation: the arena of a thread has no room for
+1	text	parallel aggregation: the arena of a thread has no room for
+1	text	parallel aggregation: the arena of a thread has no room for
+1	text	parallel distinct: an arena is too small for the tables
+1	text	parallel distinct: an arena is too small for the tables
+1	text	parallel distinct: an arena is too small for the tables
+1	text	sift agg: % granules replayed by the scan (% refused, % rows
+1	text	sift.parallel_scan is off
+1	text	sift.stats(local => true) returns the counters of this sessi
+1	text	smallint out of range
+1	text	the GPU worker is gone
+1	text	the aggregate scan of relation % reads more columns than a b
+1	text	the aggregate scan of relation % reads more columns than a b
+1	text	the arena of the thread has no room for a granule
+1	text	the device result exceeds the host memory budget
+1	text	the job exceeds the wire transfer limit
+1	text	the nodes of a chunk are nested too deep
+1	text	the nodes of a chunk are nested too deep
+1	text	the rows of a window have no tag
+1	text	the top-N candidates exceed the host memory budget
+1	text	the top-N candidates exceed the host memory budget
+1	text	timestamp out of range
+1	text	timestamp out of range
+1	text	timestamp out of range
+1	text	timestamp out of range
+1	text	value out of range: overflow
+1	text	value out of range: overflow
+1	text	value out of range: overflow
+1	text	value out of range: overflow
+1	text	value out of range: overflow
+1	text	value out of range: overflow
+1	text	value out of range: overflow
+1	text	value out of range: underflow
+1	text	value out of range: underflow
+1	text	value out of range: underflow
+1	text	window: the average of integers does not fit
+1	text	yte buffer size overflow

@@ -1,0 +1,10 @@
+1	const	DIM_KIND_SPINE_LEFT
+1	const	SAGG_SRC_DIM
+1	const	SAGG_SRC_ELEM
+1	const	SIFT_HT_MAX_LOAD_DEN
+1	const	SIFT_HT_MAX_LOAD_NUM
+1	const	SIFT_HT_MIN_SLOTS
+1	const	SIFT_TWO_CELLS_MAX_AGGS
+3	fn	two_ext_preserves_any_dim
+7	fn	two_guard_blocks_dim
+6	struct	TwoGenKeyMeta

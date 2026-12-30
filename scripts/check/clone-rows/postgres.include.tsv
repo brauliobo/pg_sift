@@ -1,0 +1,154 @@
+1	const	SAGG_C_NONE
+1	const	SIFT_COLTAG_WIDE_BLOB
+1	const	SIFT_COLTAG_WIDE_BLOB
+1	const	SIFT_F1_MAX_TEXT_TESTS
+1	const	SIFT_MAINT_ERR_DETAIL_LEN
+1	const	SIFT_PJDIR_V2_VERSION
+1	const	SIFT_PREAGG_V2_VERSION
+1	const	SIFT_VK_GRANULE_ROWS
+8	enum	SiftPacerTier
+1	sql	ALTER INDEX % SET (key_order = 'off'), then REINDEX INDEX %
+1	sql	ALTER INDEX % SET (track_changes = 'off'), then REINDEX INDE
+1	sql	ALTER INDEX % SET (track_changes = 'off'), then SET (track_c
+1	sql	SET sift.col_build_source = heap reads the heap, as releases
+1	sql	SET sift.col_build_source = heap reads the heap, as releases
+1	sql	SET sift.col_build_source = heap reads the heap, as releases
+1	sql	SET sift.col_build_source = heap reads the heap, as releases
+23	struct	CteWalk
+9	struct	Hear
+14	struct	LazyShared
+13	struct	LazySpec
+39	struct	PartBind
+24	struct	PartPreds
+4	struct	ScanUnit
+55	struct	ScopeChunkReader
+10	struct	ScopeKeyLayout
+9	struct	ScopeStreamSeg
+33	struct	SiftAggExplainStats
+26	struct	SiftAggParRun
+21	struct	SiftAggParShape
+45	struct	SiftAggPreagg
+55	struct	SiftAggScanStats
+18	struct	SiftAggScopeRoute
+10	struct	SiftAggSweepLead
+20	struct	SiftAggTopNSpec
+8	struct	SiftAggTotalsHdr
+20	struct	SiftBuildSharedCodecs
+11	struct	SiftCell
+13	struct	SiftCfiltPred
+8	struct	SiftColDeltaPrune
+21	struct	SiftColIn
+9	struct	SiftCompactCut
+22	struct	SiftCurlReq
+6	struct	SiftDeltaStats
+20	struct	SiftDerivedListHdr
+11	struct	SiftDerivedOutput
+8	struct	SiftDictEnc
+13	struct	SiftDictPredCache
+12	struct	SiftDirChain
+16	struct	SiftDvDeltaKey
+9	struct	SiftDvGran
+43	struct	SiftEmit
+14	struct	SiftF2MemberRead
+57	struct	SiftF2PartPin
+40	struct	SiftF2PullPrune
+21	struct	SiftF2Rel
+35	struct	SiftF2ScopeCfg
+9	struct	SiftF2ScopeExcl
+26	struct	SiftF2ScopeLayout
+35	struct	SiftF2ScopeRowSet
+41	struct	SiftF2Stage
+18	struct	SiftF2StageSlice
+49	struct	SiftF2Store
+18	struct	SiftF2StoreOpts
+26	struct	SiftGranVecCursor
+7	struct	SiftGranuleColDigest
+18	struct	SiftGranuleIn
+14	struct	SiftHrefIo
+6	struct	SiftHrefVis
+7	struct	SiftHugeBytes
+15	struct	SiftHybClassItem
+16	struct	SiftLiveCubeKey
+14	struct	SiftMaintReq
+24	struct	SiftMaintRow
+10	struct	SiftManifestWalk
+8	struct	SiftMemberPostBlock
+38	struct	SiftP1ColSummary
+17	struct	SiftP1ScopeCol
+13	struct	SiftP1WorkerSummary
+12	struct	SiftParDistinctSpec
+10	struct	SiftParPlan
+27	struct	SiftPart
+6	struct	SiftPartBuf
+27	struct	SiftPartSpec
+45	struct	SiftPlanSnapshot
+14	struct	SiftPreaggCovReq
+19	struct	SiftPreaggCubeDesc
+9	struct	SiftPreaggGroupHdr
+13	struct	SiftPreaggPathSpec
+9	struct	SiftPreaggPaths
+11	struct	SiftPreaggPlan
+32	struct	SiftPreaggStored
+7	struct	SiftRadixPart
+8	struct	SiftRehomeStats
+7	struct	SiftScanWork
+14	struct	SiftScopeCubeAcc
+15	struct	SiftScopeExecStats
+13	struct	SiftScopeGranHead
+16	struct	SiftScopeImpactPlan
+26	struct	SiftScopeLayout
+10	struct	SiftScopeLayoutListCube
+12	struct	SiftScopeLeafAgg
+13	struct	SiftScopeLeg
+7	struct	SiftScopeMergeSrc
+10	struct	SiftScopeNeedMask
+11	struct	SiftScopeOptions
+25	struct	SiftScopePck2Cursor
+10	struct	SiftScopeQueryNeeds
+6	struct	SiftScopeReadMask
+10	struct	SiftSecInput
+27	struct	SiftSlabCacheKey
+12	struct	SiftStoreQuals
+9	struct	SiftTblCursor
+10	struct	SiftTblVis
+10	struct	SiftTierPolicy
+9	struct	SiftTombKeyWalk
+9	struct	SiftTombWalk
+8	struct	SiftTournSpec
+14	struct	SiftTwoCoverage
+11	struct	SiftVkCaps
+14	struct	SiftVkDevInfo
+19	struct	SiftVkResult
+7	struct	SiftVmDirtySet
+11	struct	SkipStreamCol
+11	struct	TwoJExpr
+58	struct	TwoPartBind
+34	struct	TwoSpineState
+27	struct	UnCol
+111	struct	UnRun
+14	struct	UnStream
+14	struct	UnitCursor
+1	text	% index \"%\" is quarantined; maintenance stopped
+1	text	% index \"%\": maintenance failed: %
+1	text	Did not truncate: the free blocks stay.
+1	text	Did not truncate: the free blocks stay.
+1	text	Inspect SELECT * FROM sift.health(%); or retry with SELECT s
+1	text	It is retried later, after a growing delay.
+1	text	Leave the column out of key_columns, or sort the table by it
+1	text	ORDER BY column LIMIT n and ranges read sorted entries, not
+1	text	Queries and maintenance run without it. Rebuild online: REIN
+1	text	Raise maintenance_work_mem.
+1	text	Reported what the pass chose or did.
+1	text	Run VACUUM to reclaim dead documents, raise temp_file_limit
+1	text	Run sift.check on the primary in a read-write transaction to
+1	text	Skipped the TTL: no part is dropped for it.
+1	text	Use shorter or fewer key and value columns.
+1	text	a batch cannot exceed the pool
+1	text	sift index \"%\" merge exhausted: %/% segments irreducible u
+1	text	sift relation \"%\": % were not checked, as %
+1	text	sift.gpu: %; the scan runs on the CPU
+1	text	sift_col index \"%\" will stay in Format 1
+1	text	sift_col index \"%\": %
+1	text	sift_col index \"%\": the rewrite chooses again from the dat
+1	text	the checksum of a page sits where sift_page_seal puts it
+1	text	the visibility map of \"%\" is left as it was: the parts tak

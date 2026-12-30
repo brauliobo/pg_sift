@@ -1,0 +1,10 @@
+1	const	DATA
+1	const	PAGE_LAYOUT_VERSION
+1	const	RUN_MAX
+1	const	RUN_MIN
+1	const	ZEROS
+5	fn	fmt
+6	fn	fmt
+1	text	Block %: expected page type % generation %, found type % gen
+1	text	Read of % bytes at offset % is past the end of segment %.
+1	text	Read past the % written bytes of block % (segment %).

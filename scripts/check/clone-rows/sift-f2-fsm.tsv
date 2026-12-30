@@ -1,0 +1,68 @@
+1	const	INVALID_BLK
+1	const	INVALID_BLK
+1	const	INVALID_FULL_XID
+1	const	SIFT_FSM_CHAIN_HDR_SIZE
+1	const	SIFT_FSM_META_SLAB
+1	const	SIFT_FSM_NCLASSES
+1	const	SIFT_FSM_PIN_MIN_BLOCKS
+1	const	SIFT_FSM_SLAB_FIRST
+1	const	SIFT_FSM_STRUCT_FENCE_BYTES
+1	const	SIFT_FSM_WINDOW_CLASSES
+1	const	SIFT_TAIL_SHRINK_MIN_BLOCKS
+7	fn	as_str
+8	fn	encode_into
+5	fn	extend_high_water
+8	fn	from_u16
+2	fn	is_root_kept
+16	fn	load
+11	fn	open_fsm_writer
+10	fn	plan_sparse_repack_floor
+16	fn	pop_class
+6	fn	read
+3	fn	read_list_page
+4	fn	read_root
+4	fn	read_root_via
+4	fn	reset
+3	fn	set_with_free
+3	fn	slab_at
+9	fn	slab_mark_free
+6	fn	take_meta_block_tx
+26	fn	trim_slab_suffixes
+12	fn	walk_list_via
+4	fn	window_forget
+7	struct	EmptyDropMutation
+12	struct	FsmStats
+11	struct	QuarantinePeek
+5	struct	RelLocator
+14	struct	RepackEnv
+17	struct	SiftFsmMetaPageData
+5	struct	SiftFsmRootV2
+5	struct	SiftFsmSlab
+8	struct	SiftFsmStructQueue
+10	struct	SiftQueueDirectory
+7	struct	SuffixTrimMutation
+8	struct	TailCoarse
+1	text	A free run disappeared while the allocator held it exclusive
+1	text	An allocator list loops.
+1	text	An allocator list loops.
+1	text	Block % is freed or taken as a metadata page and is in no me
+1	text	Block % is outside its metadata slab.
+1	text	Block % is outside its metadata slab.
+1	text	Free extents overlap at block %.
+1	text	Split the table, or partition it, so that each index is smal
+1	text	The allocator could not enqueue a free run after growing its
+1	text	The allocator could not take a metadata page after growing i
+1	text	The allocator counts free metadata blocks but no slab has on
+1	text	The allocator has no free extent of class %.
+1	text	The allocator root (block 1) is damaged.
+1	text	The allocator root (block 1) is damaged.
+1	text	The allocator root (block 1) is damaged.
+1	text	The allocator root (block 1) is damaged.
+1	text	The chain of metadata slabs loops.
+1	text	The page of metadata slabs at block % is damaged.
+1	text	The page of metadata slabs at block % is damaged.
+1	text	The structural queue disagrees with the allocator root.
+1	text	The structural queue disagrees with the allocator root.
+1	text	The structural queue entry for block % is invalid.
+1	text	nblocks=% epoch=% prev=% max=%
+1	text	visited > % chain pages

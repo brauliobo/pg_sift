@@ -1,0 +1,11 @@
+1	const	QUAR_ENTRIES
+1	const	QUAR_HASH_SLOTS
+1	const	QUAR_LOCAL
+1	const	QUAR_SPILL
+1	const	SIFT_FMT_KNOWN
+1	const	SIFT_META_QUARANTINED
+3	fn	from
+3	fn	from
+16	struct	CQuarEntry
+5	struct	CQuarKey
+5	struct	QuarKey

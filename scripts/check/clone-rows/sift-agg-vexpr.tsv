@@ -1,0 +1,119 @@
+8	block	collect_plan
+9	block	eval_affine_256
+14	block	fsum_deposit
+1	const	DATEBIN_MONTH
+1	const	DATEBIN_QUARTER
+1	const	DATEBIN_WEEK
+1	const	DATEBIN_YEAR
+1	const	FSUM_BITS
+1	const	FSUM_FLAG_SHIFT
+1	const	FSUM_HI_SHIFT
+1	const	FSUM_NAN
+1	const	FSUM_NINF
+1	const	FSUM_PINF
+1	const	FSUM_POS_ZERO
+1	const	F_JSONB_ARRAY_ELEMENTS_TEXT
+1	const	F_JSONB_EACH
+1	const	F_JSONB_EACH_TEXT
+1	const	F_JSONB_OBJECT_FIELD_TEXT
+1	const	F_JSONB_OBJECT_KEYS
+1	const	F_JSONB_TO_RECORDSET
+1	const	GPU_MODE_OFF
+1	const	GPU_MODE_ON
+1	const	JOIN_INNER
+1	const	OID_BOOL
+1	const	OID_DATE
+1	const	OID_FLOAT4
+1	const	OID_FLOAT8
+1	const	OID_INT2
+1	const	OID_INT4
+1	const	OID_INT8
+1	const	OID_JSONB
+1	const	OID_NUMERIC
+1	const	OID_TEXT
+1	const	OID_TIMESTAMP
+1	const	OID_TIMESTAMPTZ
+1	const	OID_VARCHAR
+1	const	PG_FIRST_NORMAL_OID
+1	const	PG_INT2OID
+1	const	PG_INT4OID
+1	const	PG_INT8OID
+1	const	SAGG_SRC_ATTR
+1	const	SIFT_AGG_JVIRT_SPAN
+1	const	SIFT_AGG_SCALE_DATUM
+1	const	SIFT_CMP_GT
+1	const	SIFT_OPEN_OPS
+1	const	SIFT_VEXPR_MAX_REGS
+1	const	SVX_ABS
+1	const	SVX_ADD
+1	const	SVX_CAST
+1	const	SVX_CMP
+1	const	SVX_DATE_TRUNC
+1	const	SVX_DIV
+1	const	SVX_EXTRACT
+1	const	SVX_MOD
+1	const	SVX_MUL
+1	const	SVX_NEG
+1	const	SVX_SUB
+1	const	VEC_LEN
+1	const	VEC_TYPE_F64
+1	const	VEC_TYPE_I64
+1	const	VEXPR_FLAG_CONST_B
+1	const	VEXPR_FLAG_EXPLICIT_TZ
+1	const	VEXPR_FLAG_FLOAT4
+1	const	VEXPR_FLAG_INT2
+8	fn	agg_class_of
+6	fn	argacc_offer
+12	fn	arith_f64
+12	fn	arith_i64
+6	fn	bytes
+9	fn	civil_from_days
+5	fn	clause_in_keys
+7	fn	cmp_i32_res
+7	fn	cmp_op_of
+6	fn	cmp_ord
+6	fn	concat_strict_valid
+5	fn	count_active
+8	fn	datebin_fixed_row
+6	fn	domain_of
+7	fn	explain_parallel_strategy
+11	fn	expr_typeof_checked
+7	fn	extract_time_unit
+6	fn	fast_mod64
+13	fn	format_multi_identity_prefix
+6	fn	fsum_raise
+4	fn	int
+16	fn	is_bounded_float_arith_oid
+3	fn	is_float_widen_cast
+2	fn	keyed_of
+4	fn	lookup_extract_field
+23	fn	memo_find_dim
+4	fn	murmurhash64
+2	fn	needs_rollup_advice
+13	fn	query_has_jsonb_srf
+10	fn	record_index_advice
+3	fn	remove_glob
+3	fn	row_wanted
+4	fn	shape_meta
+24	fn	srf_arg_checked_for
+5	fn	text
+7	fn	var_rte
+8	struct	BoundSlot
+6	struct	DeviceTopk
+7	struct	ScopeKey
+5	struct	StreamAggSpec
+5	struct	StreamBinSpec
+7	struct	StreamValSpec
+1	text	Write Buffer Slabs Read
+1	text	answered after subtracting exceptions
+1	text	answered from stored aggregates
+1	text	answered from stored groups
+1	text	deferred decoding early exits
+1	text	deleted rows subtracted
+1	text	dict materialized elements
+1	text	element test elements
+1	text	inserted rows scanned
+1	text	partial records merged
+1	text	pruned by bloom filte
+1	text	pruned by scope route
+1	text	unrelated updates ignored

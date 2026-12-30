@@ -1,0 +1,38 @@
+1	const	ALLOCSET_SMALL_INITSIZE
+1	const	ALLOCSET_SMALL_MINSIZE
+1	const	C_COLLATION_OID
+1	const	DEBUG1
+1	const	MAXIMUM_ALIGNOF
+1	const	MCXT_ALLOC_HUGE
+1	const	MCXT_ALLOC_NO_OOM
+1	const	MCXT_ALLOC_ZERO
+1	const	MaxHeapTuplesPerPage
+1	const	REG_ADVANCED
+1	const	REG_EXACT
+1	const	REG_NOMATCH
+1	const	REG_NOSUB
+1	const	REG_OKAY
+1	const	REG_PREFIX
+1	const	REG_UBACKREF
+7	struct	StringInfoData
+1	text	Header block % holds % bytes.
+1	text	Liveness byte % lies past % LIVE pages.
+1	text	Liveness byte % lies past % LIVE pages.
+1	text	Liveness byte % lies past % LIVE pages.
+1	text	Liveness byte % lies past the written bytes of block %.
+1	text	Liveness byte % lies past the written bytes of block %.
+1	text	Liveness bytes %..% lie past the written bytes of block %.
+1	text	Liveness header counts % dead of % rows.
+1	text	Run sift.merge() on the index to rewrite the segment without
+1	text	Slot % of a table of %.
+1	text	Use PostgreSQL host for compressed column chunks.
+1	text	Use PostgreSQL host for compressed column chunks.
+1	text	Use PostgreSQL host for compressed column chunks.
+1	text	ould not seek temporary spill file
+1	text	out of memory allocating % bytes
+1	text	sift: no shared file sets in this host
+1	text	sift: no shared file sets in this host
+1	text	sift: no shared file sets in this host
+1	text	sift: the documents of one block group span more than % LIVE
+1	text	sift_host_buf_read_slices: slice out of bounds
+1	text	unknown sift stemmer \"%\

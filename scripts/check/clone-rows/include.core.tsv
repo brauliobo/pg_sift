@@ -1,0 +1,167 @@
+1	const	SIFT_OFFMASK_WORDS
+1	const	SIFT_RS_ERR_DETAIL_CAP
+1	sql	CREATE INDEX or ALTER INDEX rejected
+1	sql	CREATE INDEX rejected
+1	sql	CREATE TABLE or ALTER TABLE rejected
+21	struct	SiftOptions
+6	struct	SiftRsCpu
+9	struct	SiftXlog
+1	text	ERROR 54000 at build or merge
+1	text	ERROR 54000 at build or merge
+1	text	ERROR 54000 naming maintenance_work_mem
+1	text	ERROR 54000 naming work_mem
+1	text	ERROR at CREATE INDEX
+1	text	ERROR at CREATE INDEX
+1	text	ERROR at CREATE INDEX
+1	text	Process fewer rows or narrower values at once.
+1	text	REINDEX INDEX % rebuilds it from the table.
+1	text	mul(if_positive(initial_runs, add(1, ceil_log(initial_runs,
+1	text	normal plan: the query is ranked by max-score over the super
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	one visit per owner invocation
+1	text	ontinue the operation and mark reporting incomplete
+1	text	ontinue the operation and mark reporting incomplete
+1	text	ontinue the operation and mark reporting incomplete
+1	text	ontinue the operation and mark reporting incomplete
+1	text	ontinue the operation and mark reporting incomplete
+1	text	option rejected at CREATE or ALTER INDEX
+1	text	option rejected at CREATE or ALTER INDEX
+1	text	option rejected at CREATE or ALTER INDEX
+1	text	option rejected at CREATE or ALTER INDEX
+1	text	option rejected at CREATE or ALTER INDEX
+1	text	option rejected at CREATE or ALTER INDEX
+1	text	option rejected at CREATE or ALTER INDEX
+1	text	pairs move to buckets or spill
+1	text	serialization failure
+1	text	the chunk keeps the keys and addresses of its entries (the r
+1	text	the expression is not compiled: normal plan
+1	text	the expression is not compiled: normal plan
+1	text	the expression is not compiled: normal plan
+1	text	the scan reads the units, and the planner prices no walk of
+1	text	the scan runs without parallel workers
+1	text	the scan runs without parallel workers
+1	text	the scan runs without parallel workers
+1	text	the unit has no histogram for the dimension (it is scanned)
+1	text	the unit stores its strings inline
+1	text	the value is OVERFLOW (read from the heap)
+1	text	the writer starts another granule

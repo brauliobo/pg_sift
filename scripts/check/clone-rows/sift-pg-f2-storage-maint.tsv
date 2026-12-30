@@ -1,0 +1,146 @@
+10	block	preagg_repack_legacy
+12	block	rewrite_part
+1	const	COLK_SCALAR
+1	const	COLS_INT
+1	const	COLS_STR
+1	const	COLT_BOOL
+1	const	COL_CMP_GT
+1	const	COL_CMP_LT
+1	const	F2T_COLS_F8
+1	const	F2T_KP_ARRAY16
+1	const	FC_SHARDS
+1	const	PG_MAX_BLOCK_NUMBER
+1	const	POLICY_NO_LOCK
+1	const	SIFT_COMPACT_AUTOVACUUM
+1	const	SIFT_F24_REMOTE_OBJECT_V2
+1	const	SIFT_F2_VACUUM_FULL
+1	const	SIFT_F2_VACUUM_MERGE_ALL
+1	const	SIFT_PARTENTRY_HAS_HOT_PART
+1	const	SIFT_PARTENTRY_HOT_ACTIVE
+1	const	TMP_SERIAL
+1	const	TRUNCATE_PHASE
+1	const	VEC_WORDS
+4	fn	apply_to
+2	fn	c_dir_str
+3	fn	call
+7	fn	chain_after_compact
+7	fn	cur_from_c
+4	fn	datum_bytea
+7	fn	datum_record
+7	fn	delta_work_remains
+5	fn	elem_size
+14	fn	entry_to_info
+12	fn	file_put_tramp
+2	fn	find_blocked_sec
+13	fn	fold_high_cd
+5	fn	lock_compact
+7	fn	pack_tails
+8	fn	part_read_tids_rs
+4	fn	partition_dead_due
+4	fn	pend_del_ready
+14	fn	pread_exact
+23	fn	remote_load_v2
+3	fn	request_tier
+2	fn	run_rel_subxact
+7	fn	run_subxact
+10	fn	s3_get_batch_c
+12	fn	s3_get_c
+10	fn	s3_head_c
+10	fn	s3_list_c
+12	fn	s3_multipart_c
+12	fn	s3_put_c
+7	fn	sift_fc_dir_next_seg_id
+13	fn	sift_fc_shm_remove_seg
+9	fn	sift_r3_be_del_try
+11	fn	sift_r3_be_get_batch_try
+11	fn	sift_r3_be_head_try
+11	fn	sift_r3_be_list_try
+10	fn	sift_r3_file_head
+10	fn	sift_r3_pf_read_try
+12	fn	sift_rs_curl_multi_cancel
+17	fn	sift_rs_fc_shm_unpin_locked
+7	fn	sift_rs_s3_del
+9	fn	sift_rs_tier_cache_forget
+9	fn	sift_tier_cache_has_range
+12	fn	sift_tier_cache_prime
+13	fn	sift_tier_cache_read_batch_staged
+9	fn	sift_tier_cache_slot_gen
+10	fn	sift_tier_mark_exists
+8	fn	sift_tier_pf_read
+4	fn	sift_tier_quota_recalibrate
+8	fn	sift_tier_remote_open
+10	fn	sift_tier_remote_read
+13	fn	sift_tier_sweep_key
+4	fn	single_dead_l0
+4	fn	slab_flush_at
+11	fn	slot_to_state
+7	fn	sql_blocked_sec_stats
+4	fn	sql_clear_meta_flags
+5	fn	sql_f2_alloc
+11	fn	sql_f2_alloc_stream
+5	fn	sql_f2_check
+5	fn	sql_f2_reclaim
+8	fn	sql_f2_split
+4	fn	sql_f2_sweep
+3	fn	sql_l0_hot_holders
+8	fn	sql_part_versions
+9	fn	sql_plan_cache
+5	fn	tid_hash_mix
+2	fn	track_seal_step
+2	fn	try_lock
+28	fn	verify_run_ranges
+5	struct	BufTierSrc
+24	struct	CCurlReq
+17	struct	CF2ScanStats
+5	struct	CF2tSourcePage
+6	struct	CFcLoc
+5	struct	CPackExtVec
+9	struct	CPlanCacheStats
+19	struct	CPreaggCubeDescV2
+10	struct	CRouteStats
+7	struct	CScopeRef
+15	struct	CSiftTierCache
+5	struct	CTierAsyncDone
+11	struct	CTierCacheStats
+7	struct	CTierIdxLeafCache
+5	struct	CTierListing
+6	struct	CTierRangeGet
+5	struct	CTierSrc
+1	text	% is not an object name
+1	text	% is not an object name
+1	text	% is not an object name
+1	text	% is not an object name
+1	text	% is not an object name
+1	text	% is not an object name
+1	text	% is not an object name
+1	text	% is not an object name
+1	text	AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY (or their _FILE
+1	text	Once no part is in object storage, sift.clear_tier_policy an
+1	text	a code past the dictionary
+1	text	ange % of object % has the wrong checksum
+1	text	ange % of object % has the wrong checksum
+1	text	annot sweep the object store
+1	text	derived preagg index has no SEC_PREAGG part
+1	text	initialization of the multipart upload
+1	text	interval out of range
+1	text	interval out of range
+1	text	locking the cache directory %: %
+1	text	match the captured part list
+1	text	no memory for the async transfe
+1	text	no part of generation %
+1	text	object % ends before byte %
+1	text	olumn % has no dictionary of two strings
+1	text	ompletion of the multipart upload
+1	text	partition % is not in the manifest
+1	text	sift: \"%\" has the tier policy of the database it was copie
+1	text	sift: \"%\" is in a logical publication: its TTL does not ru
+1	text	sift: the TTL column \"%\" of \"%\" is not a time column of
+1	text	sift_col index \"%\" is not in format major 2
+1	text	the file named by % cannot be read
+1	text	the first part has no SEC_PREAGG section
+1	text	the location is missing or too long
+1	text	the location is missing or too long
+1	text	the response is longer than expected
+1	text	the transfer failed: %
+1	text	the transfer was interrupted
+1	text	ytes % to % of the stream of object % are in no range with a

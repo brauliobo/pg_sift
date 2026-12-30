@@ -1,0 +1,39 @@
+1	const	F2R_LEGACY
+1	const	F2R_NO_ROOT
+1	const	IO_STREAM_ON
+1	const	IO_STREAM_ON
+6	fn	f2r_test_sql
+2	fn	sift_chunk_row_valid
+3	fn	sift_derived_btree_xmin_pending
+6	fn	sift_f2c_par_write_wide
+13	fn	sift_f2s3_tail_visit
+92	fn	sift_f2s_phase_visit
+70	fn	sift_f2st_phase_visit
+3	fn	sift_f2v_drop_dsm_wide_fail
+3	fn	sift_f2v_par_env
+3	fn	sift_maint_partition_worker
+5	fn	sift_pdl_bool_expr
+7	fn	sift_pdl_null_test
+7	fn	sift_pdl_operator
+7	fn	sift_pdl_var
+5	fn	sift_set_ttl
+1	sql	CREATE INDEX ON t (x) WHERE (%\n)
+12	struct	CF2StatusFill
+4	struct	HpStreamState
+10	struct	PColDefInfo
+14	struct	PRelBuildCtx
+4	struct	ScopeReloptions
+13	struct	SiftTierPgOp
+8	struct	WideBlkKey
+1	text	Index a heap table, or copy the rows into one with CREATE TA
+1	text	Key % already exists.
+1	text	List dimension lookup
+1	text	Raise maintenance_work_mem.
+1	text	Run the statement with sift.enable_agg = off.
+1	text	The heap tuple (%,%) is visible to the snapshot and is not i
+1	text	duplicate key value violates unique constraint \"%\
+1	text	eturn type must be a row type
+1	text	hange its track_changes triggers
+1	text	heap-only tuple (%,%) has no root in table \"%\
+1	text	ould not create unique index \"%\
+1	text	scope journal validation

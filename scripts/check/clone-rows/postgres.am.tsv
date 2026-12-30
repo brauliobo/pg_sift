@@ -1,0 +1,68 @@
+1	const	ARENA_NAME
+4	fn	bm25_make_bytea
+3	fn	f1_next_tramp
+6	fn	f1_open_tramp
+4	fn	f1_tbl_bm_price
+3	fn	f2_reg_mcxt_cb
+4	fn	move_trigger_dep
+4	fn	oids_from_list
+3	fn	open_zone_cb
+3	fn	sift_cm_fold_prefix
+8	fn	sift_cm_gpw_phase_visit
+5	fn	sift_cm_names_update_text_oid_text
+3	fn	sift_cm_names_update_text_text
+2	fn	sift_cm_payload
+3	fn	sift_cm_peek_format
+3	fn	sift_cm_types_numeric_is_special_or_scale
+3	fn	sift_cm_types_numeric_key_slow
+3	fn	sift_cm_types_numeric_wide_key
+12	fn	sift_ks_visit
+3	fn	sift_pg_f1_datum_get_text_pp
+5	fn	sift_pg_f1_dead_cache_create
+7	fn	sift_pg_f1_delete_wait
+6	fn	sift_pg_f1_maint_relation_get_index_list
+4	fn	sift_pg_f1_merge_pick
+4	fn	sift_pg_f1_merge_pick_dead
+4	fn	sift_pg_f1_pg_class_aclcheck
+3	fn	sift_pg_f1_scope_limit_error
+2	fn	sift_pg_f1_worker_env
+2	fn	sift_pg_f1_wt_publish
+6	fn	sift_r3_f1_limit_get
+5	fn	sift_srcfold_range
+3	fn	sift_table_reset_option
+10	fn	sift_tbl_slot_init
+4	fn	sift_wbuf_stage_init
+4	fn	t_upd
+8	struct	AttributeInfo
+3	struct	CListLookupItem
+7	struct	CR3ArrElem
+10	struct	CScanKeyView
+8	struct	CSiftXlCdAppend
+3	struct	CmIndexFlags
+8	struct	Flip7DictKey
+6	struct	KeycolsRelInfoC
+10	struct	OrphanDbSlot
+8	struct	PieceArg
+8	struct	R3HeapDead
+12	struct	RelationInfo
+5	struct	ScopeColumn
+6	struct	ScopeSrcC
+8	struct	SiftF2PgIo
+8	struct	SiftF2PgIo
+6	struct	SiftScopeFillHead
+6	struct	SpecView
+8	struct	TrackTriggerEventC
+1	text	Run the statement with sift.enable_agg = off.
+1	text	Run the statement with sift.enable_agg = off.
+1	text	a byte of the special space changed
+1	text	eturn type must be a row type
+1	text	ould not identify an equality operator for type %
+1	text	scope journal validation
+1	text	sift index \"%\" segment % is corrupted
+1	text	sift index \"%\" segment % is corrupted
+1	text	sift index \"%\": a change of block % was refused
+1	text	sift test: the merge stops before the segments replace the o
+1	text	sift test: the merge stops before the segments replace the o
+1	text	sift: the update of a name failed
+1	text	sift: the update of a name failed
+1	text	sift_col index \"%\" has a scope, which sift.col_format_mino

@@ -1,0 +1,66 @@
+1	const	F8_EXACT_INT
+1	const	JB_CMASK
+1	const	JB_FARRAY
+1	const	JB_FOBJECT
+1	const	JB_FSCALAR
+1	const	JENTRY_HAS_OFF
+1	const	JENTRY_ISBOOL_FALSE
+1	const	JENTRY_ISBOOL_TRUE
+1	const	JENTRY_ISCONTAINER
+1	const	JENTRY_ISNULL
+1	const	JENTRY_ISNUMERIC
+1	const	JENTRY_ISSTRING
+1	const	JENTRY_OFFLENMASK
+1	const	JENTRY_TYPEMASK
+1	const	MAX_COLS
+1	const	MAX_KEY_BYTES
+1	const	MAX_SPEC_BYTES
+1	const	SIFT_DYN_BLOB_THRESHOLD
+1	const	SIFT_DYN_SUBCOL_DEFAULT
+1	const	SIFT_SHRED_ABSENT
+1	const	SIFT_SHRED_BOOL
+1	const	SIFT_SHRED_FLOAT4
+1	const	SIFT_SHRED_FLOAT8
+1	const	SIFT_SHRED_INT2
+1	const	SIFT_SHRED_INT4
+1	const	SIFT_SHRED_INT8
+1	const	SIFT_SHRED_MAX_KEY_BYTES
+1	const	SIFT_SHRED_MAX_STEPS
+1	const	SIFT_SHRED_MAX_STEPS
+1	const	SIFT_SHRED_NULL
+1	const	SUGGEST_MAX_SPEC_BYTES
+7	enum	LikeShape
+5	enum	LikeVerdict
+3	fn	bare_char
+8	fn	canonical_name
+3	fn	f8_exact_int
+9	fn	from_u8
+9	fn	get_value
+5	fn	has_high_byte
+4	fn	i16
+4	fn	i32
+4	fn	i64
+3	fn	is_bare_char
+5	fn	load_le_u32
+12	fn	next
+8	fn	noun
+4	fn	object_val_at
+3	fn	put_raw_json
+5	fn	read_le
+7	fn	recheck_input_fn_oid
+4	fn	tag
+8	fn	write_le
+7	struct	ColDef
+12	struct	DynStats
+18	struct	DynZone
+1	text	Shorten the path to at most 16 steps.
+1	text	a path has at most % steps
+1	text	expected a type after the path (bool, int2, int4, int8, floa
+1	text	jsonb absolute offset overflow
+1	text	numeric scale exceeds PostgreSQL limit
+1	text	path \"%\" is declared twice
+1	text	path \"%\" is used as % and as %
+1	text	sift shred paths: % at position %
+1	text	sift shred paths: % at position %
+1	text	sift: a kept jsonb value of % bytes is not one
+1	text	sift: a kept jsonb value of % bytes is not one

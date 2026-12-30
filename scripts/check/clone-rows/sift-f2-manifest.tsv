@@ -1,0 +1,138 @@
+14	block	format_scope_dir_page
+12	block	walk_linked_chain
+1	const	DUE_L0_COMPACT
+1	const	FLAG_TIME_COLD
+1	const	FLAG_TIME_HOT
+1	const	INVALID_BLK
+1	const	INVALID_BLK
+1	const	INVALID_BLK
+1	const	INVALID_BLK
+1	const	INVALID_BLK
+1	const	OWNER_LEAVES
+1	const	OWNER_RUN
+1	const	SEC_DERIVED_LIST
+1	const	SEC_LOOKUP_DEPS
+1	const	SEC_LOOKUP_RAW_CUBE
+1	const	SEC_LOOKUP_ROUTE
+1	const	SEC_PREAGG
+1	const	SEC_PREAGG_CELL_COUNTS
+1	const	SIFT_CDDIR_MAX_ENTRIES
+1	const	SIFT_CDDIR_VER_V2
+1	const	SIFT_CDENT_FLAG_TAG_BYTE
+1	const	SIFT_COL_DELTA_ANCHOR_VER
+1	const	SIFT_COL_DELTA_MAX_PAYLOAD
+1	const	SIFT_COL_DELTA_MAX_REC_BYTES
+1	const	SIFT_COL_MAINT_ERR_LEN
+1	const	SIFT_COMPACT_FLOOR_BYTES
+1	const	SIFT_FIRST_SLAB_BLKNO
+1	const	SIFT_FIRST_SLAB_BLOCKS
+1	const	SIFT_FSM_PAGE_HDR_SIZE
+1	const	SIFT_KJ_PAGE_HDR_SIZE
+1	const	SIFT_KJ_SLOTS
+1	const	SIFT_KJ_VERSION_V2
+1	const	SIFT_MANIFEST_TIME_COLS
+1	const	SIFT_META_INLINE_MAX_PARTS
+1	const	SIFT_PACKED_MAX_SLOTS
+1	const	SIFT_PACKED_MIN_BATCH
+1	const	SIFT_PACKED_PAGE_HDR_SIZE
+1	const	SIFT_PACK_COUNT_BASE
+1	const	SIFT_PARTDIR_HDR_SIZE
+1	const	SIFT_PARTDIR_MAX_LEVEL
+1	const	SIFT_PARTENTRY_PACK_MASK
+1	const	SIFT_PARTENTRY_PACK_SHIFT
+1	const	SIFT_PARTLIST_DELTA_HDR_SIZE
+1	const	SIFT_PARTLIST_DELTA_MAX_DEPTH
+1	const	SIFT_PART_DESC_EXACT_MASK
+1	const	SIFT_PART_PACK_SLOT_SHIFT
+1	const	SIFT_PD_TID_SUCC
+1	const	SIFT_SCOPE_ORD_MAX
+1	const	SIFT_SOURCE_PAGE_PARTS
+1	const	SIFT_UX_LINE
+1	const	WIRE_SIZE
+6	enum	ColDeltaValue
+5	fn	anchor_sane
+27	fn	collect_range_rec
+11	fn	decode_dir_interior
+6	fn	decode_int_keys
+7	fn	decode_leaf_entries
+7	fn	destroy_snapshot_entry
+16	fn	find_key_at_with
+26	fn	format_partlist_checkpoint_page
+3	fn	int_search
+4	fn	is_sane
+3	fn	mark_live
+9	fn	new_v2
+11	fn	page_payload_crc_buf
+9	fn	retire
+8	fn	summarize_interior_keys
+3	fn	unlink_for_refresh
+16	fn	validate_partdir_page_buf
+3	fn	vm_page_clear_block
+8	struct	CRsEmptyVictim
+5	struct	CRsHostMovePlan
+7	struct	CRsSuffixVictim
+9	struct	CSiftFsmPageHdr
+21	struct	CSiftOwnerStats
+10	struct	CSiftRouteStats
+8	struct	CSiftTailCoarse
+7	struct	CSiftTidHashHdr
+5	struct	CSiftTidHashSlotV2
+6	struct	CSiftTidHashSlotV3
+7	struct	SiftBlockReq
+10	struct	SiftColDeltaAnchor
+9	struct	SiftColDeltaDirEntry
+13	struct	SiftColDeltaDirHdr
+12	struct	SiftColDeltaEntryHdr
+15	struct	SiftColDeltaPageData
+12	struct	SiftKeyJrnlHeader
+8	struct	SiftL0Bounds
+7	struct	SiftManifestScopeRef
+13	struct	SiftMetaInlineHeader
+34	struct	SiftPartDesc
+7	struct	SiftPartDirKey
+8	struct	SiftPartDirPageData
+8	struct	SiftPartListDeltaHdr
+16	struct	SiftPartTailPageData
+20	struct	SiftPartitionEntry
+14	struct	SiftTierPartRef
+5	struct	TierDirRead
+1	text	Block %: a partition directory page of level % holds % entri
+1	text	Block %: the packing candidate count for partition directory
+1	text	Block %: the packing candidate count for partition directory
+1	text	Block %: the packing candidate count of the partition direct
+1	text	Block %: the part list of partition % has mismatched header.
+1	text	Block %: the part list of partition % has mismatched header.
+1	text	Block 0 is not a metapage.
+1	text	Block 0 is not a metapage.
+1	text	Block 0 is not a metapage.
+1	text	Install the pg_sift release that wrote the index.
+1	text	Invalid packed page at block %.
+1	text	REINDEX the index to rebuild it in Format 2.3+.
+1	text	REINDEX the index to rebuild it in Format 2.3.
+1	text	Route wide updates to L0 slabs.
+1	text	The chain of metadata slabs loops.
+1	text	The delta manifest of partition % drops unknown part %.
+1	text	The delta manifest of partition % updates unknown part %.
+1	text	The edit that drops the last part of a partition clears its
+1	text	The packed ownership root is invalid.
+1	text	The structural queue disagrees with the allocator root.
+1	text	a packed descriptor must replace an existing generation
+1	text	a page is not what its reference says
+1	text	a page is not what its reference says
+1	text	a page is not what its reference says
+1	text	a page of the directory of the partitions names more entries
+1	text	a page of the directory of the partitions names more entries
+1	text	a page reference lies past the end of the file
+1	text	a part list page is not the partition's
+1	text	a partition tail page has an unexpected payload length
+1	text	a partition tail page has an unexpected payload length
+1	text	a partition tail page has an unexpected payload length
+1	text	a partition tail page is damaged
+1	text	a partition tail page is damaged
+1	text	a partition tail page is damaged
+1	text	legacy 224-byte part descriptors are retired
+1	text	legacy 224-byte part descriptors are retired
+1	text	missing packed ownership merge input run
+1	text	partition % has no part of generation %
+1	text	partition % would keep a column delta chain and have no part
+1	text	the column delta anchor of partition % is not valid

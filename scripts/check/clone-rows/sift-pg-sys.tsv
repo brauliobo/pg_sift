@@ -1,0 +1,4 @@
+3	fn	read_ptr
+6	fn	write_pointer
+7	struct	ApLayout
+1	text	getter!(pg_%, %, %, %);\n

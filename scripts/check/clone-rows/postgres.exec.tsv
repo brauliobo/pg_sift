@@ -1,0 +1,39 @@
+3	fn	group_set_needs_check
+4	fn	sift_agg_col_same
+2	fn	sift_agg_folds_overflow
+6	fn	sift_agg_spec_rows_dim_fetch
+5	fn	sift_agg_spec_rows_fetch
+5	fn	sift_agg_vet_fetch_tid
+12	fn	sift_f2_card_view_alloc
+4	fn	sift_f2s3_loc_visit_build
+3	fn	sift_fuse_flags
+4	fn	sift_pg_f1_invalidate
+4	fn	sift_pg_f1_price_scan
+2	fn	sift_pg_f1_publish_segments
+4	fn	sift_pg_f1_sample_scan
+5	fn	sift_pg_f1_wait_phase
+3	fn	sift_plan_array
+4	fn	sift_preagg_record_covers_offer
+3	fn	sift_rec_table_init
+10	fn	sift_seg_set_xstamp
+7	fn	sift_spill_get
+3	fn	sift_sql_pg_miss
+2	fn	sift_sql_pg_row
+3	fn	sift_sql_pg_text
+6	fn	sift_tslot_offer
+2	fn	sift_vector_numeric
+5	struct	CGpuAccSlot
+8	struct	CInspRelInfo
+6	struct	CStoreAttrPackInfo
+8	struct	CTwoDisjointCell
+12	struct	CohortPrepReq
+5	struct	F2sVarFind
+8	struct	FuseCtx
+6	struct	IleMutCtx
+4	struct	LocateUsage
+8	struct	RankPgState
+9	struct	SiftCdScanInfo
+1	text	Sift Streaming Aggregate
+1	text	Sift Two-Level Aggregate
+1	text	ache lookup failed for aggregate %
+1	text	the stream of groups of relation % is not compiled

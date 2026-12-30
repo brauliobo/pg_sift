@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Audit and ratchet-gate duplicate ABI/FFI definitions and wave prefixes in the src/ of sift-ffi and the sift-pg-* crates.
+"""Audit and ratchet-gate duplicate ABI/FFI definitions and wave prefixes in the src/ of sift-ffi and the sift-pg-* crates, and near copies (clones.py) in all Rust and C.
 
 Modes:
   rust-dedup.py                Print summary counts of duplicates, wave dirs, and Rust-only no_mangle fns.
   rust-dedup.py --strict       Fail (exit 1) and list every place if any duplicate struct/const/extern or wave-prefixed dir exists.
   rust-dedup.py --diff <ref>   Integration gate: fail (exit 1) if HEAD introduces ANY new duplicate
                                struct/const/extern/helper or wave-prefixed directory compared to <ref>.
+                               Fail and name both places too if the tree has more copied lines than scripts/check/clone-rows lists.
+  rust-dedup.py --update       Lower the rows of clone-rows to the tree. The total never rises.
+  rust-dedup.py --selftest
 """
 
 import argparse
@@ -14,9 +17,11 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import clones
 from pg_leaves import rust_leaves
 from rust_abi_tramp import leaf_imports
 
@@ -125,6 +130,155 @@ def load_git_ref(ref):
     return items
 
 
+ROWS, NOISE, SLACK = "scripts/check/clone-rows", 20, 200
+UNIT = re.compile(r"^rust/crates/([^/]+)/|^([^/]+(?:/[^/]+(?=/))?)/")
+Copy = collections.namedtuple("Copy", "lines at original")
+
+
+def copies(root):
+    """(unit, kind, name) -> its copies: all places of each clone group but the largest one"""
+    found = collections.defaultdict(list)
+    for kind, (first, *rest) in clones.find(root=root):
+        for score, lines, path, line, name in rest:
+            unit = UNIT.match(path)
+            key = (unit[1] or unit[2].replace("/", "."), kind, " ".join(name.split()))
+            found[key].append(Copy(round(score * lines), f"{path}:{line}", f"{first[2]}:{first[3]} {first[4]}"))
+    return found
+
+
+def read_rows(root):
+    rows = collections.defaultdict(list)
+    for path in sorted((root / ROWS).glob("*.tsv")):
+        for row in path.read_text(encoding="utf-8").splitlines():
+            lines, kind, name = row.split("\t")
+            rows[path.stem, kind, name].append(int(lines))
+    return rows
+
+
+def unit_lines(places, lines=int):
+    units = collections.Counter()
+    for (unit, *_), values in places.items():
+        units[unit] += sum(map(lines, values))
+    return units
+
+
+def write_rows(root, found):
+    folder, units = root / ROWS, collections.defaultdict(list)
+    folder.mkdir(exist_ok=True)
+    for (unit, kind, name), places in sorted(found.items()):
+        units[unit] += [f"{copy.lines}\t{kind}\t{name}\n" for copy in sorted(places)]
+    for path in folder.glob("*.tsv"):
+        if path.stem not in units:
+            path.unlink()
+    for unit, rows in units.items():
+        (folder / f"{unit}.tsv").write_text("".join(rows), encoding="utf-8")
+
+
+def clone_faults(found, rows):
+    now, was = unit_lines(found, lambda copy: copy.lines), unit_lines(rows)
+    if now.total() > was.total() + NOISE:
+        new = [(copy, key) for key, places in found.items() for copy in sorted(places, reverse=True)[:max(0, len(places) - len(rows.get(key, ())))]]
+        yield (f"{now.total():,} copied lines, the limit is {was.total():,}. Keep one version of each new copy, make it serve both callers, and delete the other:")
+        yield from (f"  {kind} {name} ({copy.lines} lines) {copy.at} is a copy of {copy.original}" for copy, (_, kind, name) in sorted(new, reverse=True)[:40])
+        return
+    for unit in sorted(was):
+        if was[unit] - now[unit] > SLACK:
+            yield f"{unit}: {was[unit] - now[unit]:,} fewer copied lines: record them in this commit with scripts/check/rust-dedup.py --update"
+
+
+def check_clones(root, update):
+    found, rows = copies(root), read_rows(root)
+    if update and (not rows or unit_lines(found, lambda copy: copy.lines).total() <= unit_lines(rows).total()):
+        write_rows(root, found)
+        rows = read_rows(root)
+    faults = list(clone_faults(found, rows))
+    print(f"rust-dedup: {unit_lines(found, lambda copy: copy.lines).total():,} copied lines in {sum(map(len, found.values())):,} places")
+    print("\n".join(faults), file=sys.stderr if faults else sys.stdout, end="\n" if faults else "")
+    return int(bool(faults))
+
+
+SAMPLE = """pub fn {name}(rows: &[Row], limit: u32) -> Result<u64, Error> {{
+    let mut total = 0;
+    for row in rows {{
+        if row.kind == KIND_DEAD || row.weight > limit {{
+            continue;
+        }}
+        total += row.weight * scale_of(row.unit);
+        note_row(row.id, total);
+    }}
+    if total == 0 {{
+        return Err(empty_input(limit));
+    }}
+    store_total(limit, total)?;
+    Ok(total)
+}}
+"""
+C_SHAPED = """pub unsafe extern "C" fn total_c(rows: *const Row, n: usize, limit: u32, out: *mut u64) -> i32 {
+    unsafe {
+        if rows.is_null() {
+            return 0;
+        }
+        let mut sum: u64 = 0;
+        let mut i = 0usize;
+        while i < n {
+            let r = &*rows.add(i);
+            i += 1;
+            if (*r).kind == KIND_DEAD || (*r).weight > limit {
+                continue;
+            }
+            sum = sum.wrapping_add((*r).weight as u64 * scale_of((*r).unit));
+            note_row((*r).id, sum);
+        }
+        if sum == 0 {
+            return empty_input(limit);
+        }
+        store_total(limit, sum);
+        *out = sum;
+        1
+    }
+}
+"""
+OTHER = """pub fn open_file(path: &Path) -> Option<File> {
+    let name = path.name()?;
+    match lookup(name) {
+        Entry::Known(id) => Some(File { id, pos: 0 }),
+        Entry::Missing if path.is_new() => create(name).map(|id| File { id, pos: HEADER }),
+        _ => None,
+    }
+}
+"""
+
+
+def selftest():
+    with tempfile.TemporaryDirectory() as folder:
+        root = pathlib.Path(folder)
+        subprocess.run(["git", "init", "-q", root], check=True)
+        def put(crate, text):
+            path = root / f"rust/crates/{crate}/src/lib.rs"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        (root / ROWS).mkdir(parents=True)
+        put("a", SAMPLE.format(name="total") + OTHER)
+        assert not copies(root), "different functions are copies"
+        write_rows(root, copies(root))
+        for crate, text, name in (("b", C_SHAPED, "total_c"), ("c", re.sub(r"\b(rows?|total|limit)\b", r"my_\1", SAMPLE.format(name="sum_of")), "sum_of")):
+            put(crate, text)
+            found = copies(root)
+            assert found, f"{name} is not found"
+            put(crate, text + text.replace(name, name + "_again"))
+            faults = "\n".join(clone_faults(copies(root), read_rows(root)))
+            assert f"rust/crates/{crate}/src/lib.rs:" in faults and "is a copy of rust/crates/" in faults, faults
+            put(crate, "")
+        put("d", SAMPLE.format(name="copied"))
+        write_rows(root, copies(root))
+        assert not list(clone_faults(copies(root), read_rows(root))), "a listed copy fails"
+        put("d", "")
+        assert not copies(root) and read_rows(root)
+        write_rows(root, copies(root))
+        assert not read_rows(root), "the row of a deleted copy stays"
+    print("rust-dedup: selftest ok")
+
+
 def dup_count(places):
     return sum(len(v) - 1 for v in places.values())
 
@@ -133,7 +287,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--strict", action="store_true", help="Fail if any duplicate or wave dir remains")
     ap.add_argument("--diff", metavar="REF", help="Fail if worktree adds any duplicate/wave dir vs REF")
+    ap.add_argument("--update", action="store_true", help="Lower the rows of the copied lines to the tree")
+    ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args()
+    if args.selftest:
+        return selftest()
+    if args.update:
+        return check_clones(ROOT, True)
 
     s_cur, c_cur, e_cur, w_cur = scan_files(load_worktree())
     print(
@@ -172,6 +332,7 @@ def main():
         return 0
 
     if args.strict:
+        failed = check_clones(ROOT, False)
         total = dup_count(s_cur) + dup_count(c_cur) + dup_count(e_cur) + len(w_cur)
         if total > 0:
             print("rust-dedup: STRICT FAIL: keep one definition of each name and import it in the other places", file=sys.stderr)
@@ -182,6 +343,7 @@ def main():
             for d in w_cur:
                 print(f"  wave-prefixed dir: {d}", file=sys.stderr)
             return 1
+        return failed
     return 0
 
 

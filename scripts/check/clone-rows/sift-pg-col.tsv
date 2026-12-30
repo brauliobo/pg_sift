@@ -1,0 +1,211 @@
+10	block	sift_r3_opt_check_syntax_try
+1	const	COL_FORMAT2_MAJOR
+1	const	HOST
+1	const	LOCK_ACCESS_EXCLUSIVE
+1	const	LOCK_SHARE_UPDATE_EXCLUSIVE
+1	const	NOTES_MAX
+1	const	NOTICE_ELEVEL
+1	const	SIFT_CGORD_SUB
+1	const	SIFT_CGORD_SUBS
+1	const	SIFT_CHUNK_REF_SIZE
+1	const	SIFT_COL_DICT_MAX_ENTRY
+1	const	SIFT_CONN_MAX_CONNECTIONS
+1	const	SIFT_DSM_NAME_LEN
+1	const	SIFT_IXSCAN_ATTS
+1	const	SIFT_KEYSTORE_MERGE_LOCK_BLKNO
+1	const	SIFT_KLL_COLUMNS_PER_PART
+1	const	SIFT_PAGG_MAX_MEAS
+1	const	SIFT_SCOPE_JOURNALS
+1	const	SIFT_STR_MEMO_MAX
+8	fn	add_int_hashed
+8	fn	alloc_in
+6	fn	begin_batch
+8	fn	blob_enc
+4	fn	btree_unique
+10	fn	check_dup_hop_err
+17	fn	check_same_type
+4	fn	copy_why
+3	fn	default
+12	fn	default
+22	fn	default
+11	fn	enc_ok
+3	fn	entry_len
+14	fn	from
+6	fn	from_ref
+2	fn	hist_fences
+4	fn	leaf_overflow
+6	fn	leaf_type
+8	fn	list_set
+12	fn	minmax_f64_scalar
+10	fn	new
+8	fn	notice_err
+6	fn	pairs_multiset_index
+5	fn	palloc_array
+8	fn	pay_ht_insert
+3	fn	pg_hash_combine
+3	fn	pg_hash_combine64
+5	fn	push_unique
+11	fn	reserve_elems
+6	fn	scope_spec_count
+11	fn	scope_users_vec
+4	fn	set_meets_i64
+8	fn	shred_leaf_slot
+10	fn	shred_scalar_target
+5	fn	sift_col_key_preds
+5	fn	sift_col_or_consts
+9	fn	sift_col_shred_create_for
+9	fn	sift_col_swap_origin_evidence
+8	fn	sift_conn_parents
+9	fn	sift_conn_route_serving
+3	fn	sift_f2_kll_type_ok
+12	fn	sift_f2_prefetch_cols
+10	fn	sift_f2_prefetch_spans
+8	fn	sift_granule_open_part
+9	fn	sift_granule_visit_wide
+9	fn	sift_jrnl_inserted_rows
+8	fn	sift_jrnl_take
+9	fn	sift_jrnl_unchanged
+9	fn	sift_jrnl_vouches
+8	fn	sift_lazy_granule_load
+12	fn	sift_lazy_granule_load_framed
+9	fn	sift_part_dict_load
+7	fn	sift_part_granule_dir
+10	fn	sift_part_read_granule_cols
+8	fn	sift_part_read_tids
+9	fn	sift_part_read_tstride
+9	fn	sift_part_read_vers
+4	fn	sift_r3_conn_major_of_try
+6	fn	sift_r3_rel_create_cache_memo_try
+5	fn	sift_r3_shred_call_pay_fn
+12	fn	sift_rs_col_hear_find
+16	fn	sift_rs_scope_changed
+2	fn	sift_rs_sj_groups_oldest
+6	fn	sift_scope_hop_journal
+6	fn	sift_scope_take
+6	fn	sift_scope_vouch
+6	fn	sift_srcfold_heap_quals
+9	fn	sift_srcfold_scankey_quals
+2	fn	step_err
+14	fn	width_of
+8	fn	zero
+1	sql	CREATE INDEX CONCURRENTLY a new index like this one, then DR
+1	sql	Create or drop the scope indexes of its table instead.
+6	struct	CArena
+8	struct	CArenaErr
+6	struct	CArenaScope
+7	struct	CArrayLayout
+9	struct	CChainRootsPrefix
+10	struct	CChunkOpts
+6	struct	CDictInfo
+14	struct	CFsstChunk
+13	struct	CGranuleDesc
+6	struct	CHearPlan
+11	struct	CHearTrig
+9	struct	CLazyGranule
+5	struct	CPartBuf
+9	struct	CPartCodecs
+10	struct	CPartDict
+6	struct	CPartDicts
+16	struct	CR3ColDef
+6	struct	CR3JsonbVal
+15	struct	CReloptDesc
+10	struct	CSiftColIndexMeta
+14	struct	CSiftColIndexStats
+5	struct	CSiftConnParent
+6	struct	CSiftConnSpec
+5	struct	CSiftConnSpecs
+8	struct	CSiftDvRec
+9	struct	CSiftDynConfig
+12	struct	CSiftDynStats
+18	struct	CSiftDynZone
+5	struct	CSiftGpuDictView
+6	struct	CSiftGpuIn
+21	struct	CSiftGpuPlan
+25	struct	CSiftGpuQueryFull
+5	struct	CSiftGpuZoneCmp
+14	struct	CSiftIxScan
+13	struct	CSiftLikeNeedle
+5	struct	CSiftPartReadPage
+7	struct	CSiftPfPlan
+6	struct	CSiftShredCol
+17	struct	CSiftShredDoc
+9	struct	CSiftShredFrame
+10	struct	CSiftShredGroup
+9	struct	CSiftShredGroupDef
+5	struct	CSiftShredLimits
+9	struct	CSiftShredPay
+9	struct	CSiftShredSpec
+11	struct	CSiftSwapOrigin
+15	struct	CSiftVec
+13	struct	CSiftVkChunk
+6	struct	CSiftVkGranule
+6	struct	CStrMemo
+8	struct	CStrMemoEnt
+6	struct	CVariantExcEntry
+8	struct	CVariantExcStream
+6	struct	CZone
+12	struct	CmFoldBatch
+7	struct	CmFoldColumns
+7	struct	CmOptionFields
+8	struct	CmTriggerInfo
+8	struct	KsRelation
+7	struct	OwnedScopeRel
+7	struct	PairBtreeCand
+5	struct	SiftBoundC
+8	struct	SiftCPaggDimC
+7	struct	SiftCPaggRollupC
+18	struct	SiftCTestC
+15	struct	SiftCValsC
+11	struct	SiftCZoneC
+16	struct	SiftCardEst
+16	struct	SiftCardPred
+11	struct	SiftCardQuery
+19	struct	SiftColBatchC
+23	struct	SiftColCardStats
+20	struct	SiftColInC
+8	struct	SiftColPredC
+20	struct	SiftColPruneC
+14	struct	SiftColSchema
+6	struct	SiftColSelC
+10	struct	SiftColValueC
+14	struct	SiftColVecC
+8	struct	SiftConnKeysC
+6	struct	SiftConnSpecC
+6	struct	SiftConnSpecsC
+7	struct	SiftDictEncC
+12	struct	SiftLeafClust
+8	struct	SiftNameChange
+15	struct	SiftPreaggDecl
+7	struct	SiftRsScopeRelView
+9	struct	SiftSecInputC
+9	struct	SiftTombC
+6	struct	StringInfoDataC
+1	text	%: the argument % must not be NULL
+1	text	A pair may be several rows: a read with the meaning of IN or
+1	text	A statement of a role the policies apply to reads its join t
+1	text	A statement on this partition reads the scope units of its i
+1	text	AND pg_catalog.isfinite(%)
+1	text	AND pg_catalog.isfinite(%)
+1	text	Name each column once.
+1	text	Name the column of the index that holds the member key.
+1	text	Run the statement again.
+1	text	The writers of \"%\" wait only until this transaction ends;
+1	text	The writers of \"%\" wait until the build of this index ends
+1	text	They do not hold the leaves the index names now, so it stays
+1	text	To build it without blocking the writers, name it, place it
+1	text	To name it, place it or keep it, make it first: %.
+1	text	\"%\" is a scope key store, managed by sift
+1	text	allocation size overflow
+1	text	allocation size overflow
+1	text	allocation size overflow
+1	text	invalid sketches option \"%\": %
+1	text	not fired by the event trigger manage
+1	text	olumn \"%\" does not exist
+1	text	scope \"%\": \"%\" has row-level security enabled
+1	text	scope \"%\": \"%\" is not a column of this index
+1	text	scope \"%\": cols(..) names \"%\" twice
+1	text	scope \"%\": making the journal index \"%\" of \"%\" (%, %)
+1	text	scope \"%\": making the journal index \"%\" of \"%\" (%, %)
+1	text	scope \"%\": the % of \"%\" (%, %) are the distinct rows of
+1	text	scope: \"%\" is a partition: a statement over the partitione
+1	text	sift_col index \"%\": its segments cannot follow the rename

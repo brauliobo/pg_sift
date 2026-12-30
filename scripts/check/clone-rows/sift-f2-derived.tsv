@@ -1,0 +1,85 @@
+17	block	write_v2_v3_dir_io
+1	const	BRANCH_CAP
+1	const	CERT_BRANCH_CAP
+1	const	HAS_DV_LINK_MODE
+1	const	HAS_LOOKUP_CERT_MODE
+1	const	INVALID_FULL_XID
+1	const	KEYED_BRANCH_CAP
+1	const	KEYED_LINK_MODE
+1	const	PAG_AGG_CAP
+1	const	PAG_EXPLICIT_SLACK
+1	const	PDL_AM_PREAGG
+1	const	PDL_AM_PROJ
+1	const	PDL_AM_SCOPE
+1	const	PDL_BASE_COMPRESSED
+1	const	PDL_BASE_L0_PUBLISHED
+1	const	PDL_BASE_REBUILT
+1	const	PDL_CONN_OK
+1	const	PDL_DERIVED_ASYNC
+1	const	PDL_DERIVED_BUILDING
+1	const	PDL_DERIVED_GRANULE_LINKS
+1	const	PDL_DERIVED_PART_1TO1
+1	const	PDL_DTRIG_BASE_L0
+1	const	PDL_F_TEXTEQ
+1	const	PDL_HEAP_TABLE_AM_OID
+1	const	PDL_INT2OID
+1	const	PDL_INT4OID
+1	const	PDL_INT8OID
+1	const	PDL_JID_OK
+1	const	PDL_MSTEP_BUSY
+1	const	PDL_MSTEP_DONE
+1	const	PDL_PROJ_PART_ID
+1	const	PDL_RELKIND_PART_INDEX
+1	const	PDL_SK_SEARCHARRAY
+1	const	REBUILD_NEW_PART
+1	const	RESUME_LINK_MODE
+1	const	SIFT_DERIVED_BATCH_CD
+1	const	SIFT_DERIVED_PART_ID
+1	const	SIFT_MANIFEST_TIME_COLS
+1	const	SIFT_PROJ_MAX_COLS
+1	const	SIFT_PT_DERIVED_LINK
+1	const	WIRE_SIZE
+8	enum	PartDisp
+5	fn	clear
+8	fn	decode
+3	fn	deps_spec_valid
+4	fn	dv_unchanged
+11	fn	pack_raw_records_scratch
+7	struct	DerivedRecord
+6	struct	IdleTailPartMeta
+9	struct	LookupDepsHdr
+15	struct	LookupDepsSlot
+34	struct	PartDesc
+8	struct	ProjColumn
+7	struct	ProjLink
+5	struct	ProjPartServe
+9	struct	ProjServeIn
+9	struct	ProjVisIn
+12	struct	ScheduleVisitState
+5	struct	V4DirWriteOut
+1	text	An invalid record is in the derived directory.
+1	text	An invalid record is in the derived directory.
+1	text	Derived index is behind changes to its pairs relation
+1	text	Format 2.3 derived directory root
+1	text	Format 2.5 EpochTree branch entry
+1	text	Format 2.5 EpochTree page
+1	text	Format 2.5 EpochTree page
+1	text	Format 2.5 EpochTree page
+1	text	Format 2.5 derived directory page
+1	text	Format 2.5 derived directory root
+1	text	Format 2.5 derived root extension
+1	text	derived directory checksum or magi
+1	text	derived directory checksum or magi
+1	text	derived directory generation
+1	text	derived directory page
+1	text	derived directory page
+1	text	derived directory page
+1	text	derived directory root
+1	text	derived directory root
+1	text	derived validation page
+1	text	derived validation page
+1	text	derived validation page
+1	text	derived validation page
+1	text	derived validation watermark
+1	text	old V4 directory root
+1	text	truncated sorted granule directory stream

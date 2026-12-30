@@ -1,0 +1,248 @@
+9	block	check_blob
+1	const	BLOB_POSTING_BYTES
+1	const	DICT_ENTRY_BYTES
+1	const	HEX
+1	const	MAX_RANGES
+1	const	MODE_COUNT
+1	const	MODE_RANKED
+1	const	OR_HEAP_MIN
+1	const	PACKED_TYPE
+1	const	PG_JOIN_ANTI
+1	const	PG_JOIN_FULL
+1	const	PG_JOIN_SEMI
+1	const	PHASE_MERGE
+1	const	PHASE_SCAN
+1	const	PHASE_SPILL
+1	const	PHASE_WRITE
+1	const	RICE_BITS
+1	const	SIFT_ANALYZER_KEYWORD
+1	const	SIFT_ATTR_MAXCOLS
+1	const	SIFT_ATTR_TABLE
+1	const	SIFT_AT_EQ
+1	const	SIFT_AT_GE
+1	const	SIFT_AT_GT
+1	const	SIFT_AT_IN
+1	const	SIFT_AT_LE
+1	const	SIFT_AT_LT
+1	const	SIFT_AT_NE
+1	const	SIFT_AT_NOT_IN
+1	const	SIFT_AV_VALUE
+1	const	SIFT_BMW128_SIZE
+1	const	SIFT_DEFAULT_B
+1	const	SIFT_DEFAULT_K1
+1	const	SIFT_DF_CLASSES
+1	const	SIFT_DF_CLASSES
+1	const	SIFT_FIELDS_BYTES
+1	const	SIFT_FIELD_BASE
+1	const	SIFT_FST_MAGIC
+1	const	SIFT_FST_VERSION
+1	const	SIFT_F_POFF64
+1	const	SIFT_F_TF
+1	const	SIFT_GROUPED
+1	const	SIFT_GROUPED_MIN_DF
+1	const	SIFT_INLINE_MAX
+1	const	SIFT_INLINE_MAX
+1	const	SIFT_KERN_PAD
+1	const	SIFT_KERN_PAD
+1	const	SIFT_KERN_PAD_USIZE
+1	const	SIFT_LIST_BLOCK
+1	const	SIFT_LIST_OB_MAX
+1	const	SIFT_LIVE2_BOUNDS_MAX
+1	const	SIFT_MAX_BM25_FIELDS
+1	const	SIFT_MAX_BOOST
+1	const	SIFT_MAX_DEPTH
+1	const	SIFT_MAX_FIELDS
+1	const	SIFT_MAX_PHRASE
+1	const	SIFT_MAX_REGEX_BYTES
+1	const	SIFT_MAX_TERM_BYTES
+1	const	SIFT_MAX_TERM_BYTES
+1	const	SIFT_MAX_TF
+1	const	SIFT_MAX_W
+1	const	SIFT_MAX_W
+1	const	SIFT_MERGE_MAX_SEGMENTS
+1	const	SIFT_META_FAILURES_MASK
+1	const	SIFT_MODE_RANKED
+1	const	SIFT_OR_HEAP_MIN
+1	const	SIFT_POSTW_BYTES
+1	const	SIFT_POS_EVERY
+1	const	SIFT_SB_SHIFT
+1	const	SIFT_SEC_DOCMAP
+1	const	SIFT_SEGFMT_F21
+1	const	SIFT_SEGFMT_POSBLK
+1	const	SIFT_SEGFMT_RANKBITS
+1	const	SIFT_SEG_DIRTY
+1	const	SIFT_SEMI_MAX_SET
+1	const	SIFT_STEM_NONE
+1	const	SIFT_TERM_FMT11
+1	const	SIFT_TERM_INLINE
+1	const	SIFT_TERM_POS
+1	const	SIFT_UNIQUE_TERM_BYTES
+1	const	SIFT_WBUFPAGE_SPANS
+1	const	SIFT_WBUFPAGE_SPANS
+1	const	SIFT_WBUFPAGE_WIDE
+1	const	SIFT_WBUF_FORMAT_FIELDS
+1	const	SIFT_WBUF_WIDE_WORDS
+13	fn	anchored
+3	fn	attr_is_int_type
+4	fn	block_len
+3	fn	bm_has
+7	fn	bound_u8
+7	fn	build_phase_name
+5	fn	default
+3	fn	from_le_bytes
+6	fn	ld_upto8
+12	fn	list_tf_seek
+4	fn	load_tail
+8	fn	make_byte_bm
+10	fn	om_scan
+12	fn	parse_alt
+27	fn	plan_spool_end
+3	fn	push_varint
+3	fn	put_u24
+8	fn	record_dict_stat
+5	fn	sift_rs_seg_read_plan_docs
+10	fn	sift_up
+8	fn	slice_ensure_room
+3	fn	slice_put_byte
+8	fn	step_3
+7	fn	step_4
+3	fn	to_le_bytes
+7	fn	try_sort
+8	fn	wbuf_accum_recs_fields
+5	fn	wbuf_bloom_has
+19	fn	wbuf_open_totals_with
+7	struct	Bm25Params
+5	struct	Bm25aColDesc
+6	struct	Bm25aDirMeta
+6	struct	Bm25aScanKey
+9	struct	CDfClassStats
+5	struct	CGroupBounds
+7	struct	CGroupScore
+6	struct	CListRestart
+6	struct	CLive2BoundEntry
+25	struct	CPartStats
+6	struct	CSegReadPlan
+5	struct	CSiftDocSBRef
+6	struct	CSiftFieldDlRef
+10	struct	CSiftLive2HeaderData
+5	struct	CSiftParHit
+13	struct	CSiftPlanStats
+6	struct	CTfCkpt
+5	struct	CTfPos
+5	struct	CWinDirEnt
+5	struct	FacetQSb
+6	struct	Live2BoundEntry
+7	struct	ParSlot
+6	struct	Query
+7	struct	SiftBm25
+5	struct	SiftBmw128
+7	struct	SiftEncOpts
+6	struct	WbufSummaryData
+1	text	A record of % bytes at byte % overruns the % used bytes of a
+1	text	A write buffer record has a truncated position count.
+1	text	A write buffer record has a truncated position stream.
+1	text	A write buffer record position header overruns page.
+1	text	Block at % has length %.
+1	text	GROUPED array entries are not strictly increasing
+1	text	GROUPED array entries are not strictly increasing
+1	text	GROUPED array entry lies outside its page bitmap
+1	text	GROUPED array entry lies outside its page bitmap
+1	text	GROUPED array group has the wrong size
+1	text	GROUPED array group has the wrong size
+1	text	GROUPED bitmap group does not hold its posting count
+1	text	GROUPED bitmap group does not hold its posting count
+1	text	GROUPED bitmap group does not match its page mask
+1	text	GROUPED bitmap group does not match its page mask
+1	text	GROUPED bitmap group has an empty page
+1	text	GROUPED bitmap group has an empty page
+1	text	GROUPED bitmap group is shorter than its page mask
+1	text	GROUPED bitmap group is shorter than its page mask
+1	text	GROUPED group count is out of range
+1	text	GROUPED group count is out of range
+1	text	GROUPED group extents are out of orde
+1	text	GROUPED group extents are out of orde
+1	text	GROUPED group width is invalid
+1	text	GROUPED group width is invalid
+1	text	GROUPED groups are out of orde
+1	text	GROUPED groups are out of orde
+1	text	GROUPED header overruns the blo
+1	text	GROUPED header overruns the blo
+1	text	GROUPED offsets do not start at zero and end at the count
+1	text	GROUPED offsets do not start at zero and end at the count
+1	text	GROUPED packed group does not end a page with its last posti
+1	text	GROUPED packed group does not end a page with its last posti
+1	text	GROUPED packed group does not match its page mask
+1	text	GROUPED packed group does not match its page mask
+1	text	GROUPED packed group has the wrong size
+1	text	GROUPED packed group has the wrong size
+1	text	GROUPED packed group has the wrong size
+1	text	GROUPED packed offsets are outside their page bitmap or not
+1	text	GROUPED packed offsets are outside their page bitmap or not
+1	text	GROUPED payload overruns the blo
+1	text	GROUPED payload overruns the blo
+1	text	GROUPED payload overruns the blo
+1	text	GROUPED tables overrun the blo
+1	text	GROUPED tables overrun the blo
+1	text	Index smaller documents.
+1	text	LIST blob header is invalid
+1	text	LIST block header is out of bounds
+1	text	LIST block header is out of bounds
+1	text	LIST block header overruns the blo
+1	text	LIST block header overruns the blo
+1	text	LIST block header overruns the blo
+1	text	LIST block header overruns the blo
+1	text	LIST block header overruns the blo
+1	text	LIST block high bits do not count its postings
+1	text	LIST block high bits do not count its postings
+1	text	LIST block high bits do not count its postings
+1	text	LIST block overruns the blo
+1	text	LIST block overruns the blo
+1	text	LIST block overruns the blo
+1	text	LIST block postings are not strictly increasing
+1	text	LIST block postings are not strictly increasing
+1	text	LIST block range is out of bounds
+1	text	LIST block range is out of bounds
+1	text	LIST count exceeds u32
+1	text	LIST header overruns the blo
+1	text	LIST header overruns the blo
+1	text	LIST header overruns the blo
+1	text	LIST header overruns the blo
+1	text	LIST header overruns the blo
+1	text	LIST header overruns the blo
+1	text	LIST offset bits out of range
+1	text	LIST offset bits out of range
+1	text	LIST tf stream overruns the blo
+1	text	LIST tf stream overruns the blo
+1	text	Search fewer terms or split the query.
+1	text	Truncated dictionary entry.
+1	text	Truncated dictionary entry.
+1	text	Use a smaller boost value.
+1	text	Use a smaller boost value.
+1	text	Use a smaller boost value.
+1	text	an entry is outside the pages or the offset width
+1	text	an entry is outside the pages or the offset width
+1	text	entries are not ascending
+1	text	entries are not ascending
+1	text	lob header is invalid
+1	text	lob header is invalid
+1	text	lob header is invalid
+1	text	nesting deeper than %
+1	text	offset width out of range
+1	text	offset width out of range
+1	text	oost must be a non-negative numbe
+1	text	shorter than its entries
+1	text	shorter than its entries
+1	text	shorter than its heade
+1	text	shorter than its heade
+1	text	shorter than its page mask
+1	text	shorter than its page mask
+1	text	shorter than the offsets of its pages
+1	text	shorter than the offsets of its pages
+1	text	sift dictionary is corrupted
+1	text	sift query: % at position %
+1	text	sift query: % at position %
+1	text	sift query: % at position %
+1	text	sift: codec size mismatch
+1	text	sift: dictionary terms must be non-empty, at most % bytes an
+1	text	sift: invalid build run sample length
+1	text	sift: the postings of a term must all have positions or none

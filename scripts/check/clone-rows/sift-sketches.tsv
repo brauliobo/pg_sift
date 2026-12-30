@@ -1,0 +1,39 @@
+8	block	merge_sorted
+1	const	CRC32C_POLY
+2	const	CRC32C_TABLE
+1	const	HLL_HDR_LEN
+1	const	HLL_P
+1	const	KLL_COLUMNS_PER_PART
+1	const	KLL_K_DEFAULT
+1	const	KLL_MAX_LEVELS
+1	const	KLL_MIN_LEVEL_CAP
+1	const	KLL_SEC_VERSION
+1	const	KLL_WIRE_HDR_LEN
+1	const	LINEAR_CUTOVER
+1	const	SBBF_BLOCK_BYTES
+1	const	SBBF_BPK
+1	const	SBBF_BPK_LEAN
+5	fn	add_hash
+5	fn	insert_hash
+4	fn	last_word_mask
+13	fn	merge_sorted
+6	fn	mix64
+7	fn	ndv_add_inline
+7	fn	splitmix64_next
+5	struct	KllSecInput
+1	text	SEC_KLL shorter than 16-byte heade
+1	text	a column is listed once in hll(...)
+1	text	a column is listed once in kll(...)
+1	text	a column list ends with a closing parenthesis
+1	text	a column takes only the parameter k, as name(k=200)
+1	text	a column takes only the parameter k, as name(k=200)
+1	text	a quoted column name is not closed or is empty
+1	text	a sketch is hll(...) or kll(...)
+1	text	a sketch kind is followed by its columns in parentheses
+1	text	expected a column name
+1	text	expected hll(...) or kll(...)
+1	text	k must be a number, as name(k=200)
+1	text	k must be between 64 and 1024
+1	text	sketches are separated by a semicolon
+1	text	sketches names too many columns
+1	text	sketches names too many kll columns
