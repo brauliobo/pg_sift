@@ -127,12 +127,9 @@ impl PartialOrd for StrView<'_> {
     }
 }
 
-/// The dictionary of one column of one version of a part: equal identities hold equal entries.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub struct DictId {
-    pub part_generation: u64,
-    pub column: u32,
-}
+/// A number the source picks: two dictionaries with the same number hold the same entries for the whole scan.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct DictId(pub u64);
 
 /// Distinct text values, numbered from 0. Entry `code` is `bytes[offsets[code]..offsets[code + 1]]`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

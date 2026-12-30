@@ -30,7 +30,7 @@ pub use adapt::{
     AFILT_WARMUP, AFILT_WINDOW, CostClass, cost_class_ns,
 };
 pub use argext::ord_u64_of_f64;
-pub use batch::{Batch, Columns, ElementBatch, SliceOrigin};
+pub use batch::{Batch, Columns, ElementBatch, ElementSpans, SliceOrigin};
 pub use col_buf::{ColBuf, ColCells};
 pub use float_ord::{NanFoldTable, NanOp, f8_add, f8_cmp, f8_is_signaling, f8_quiet, f8_total_cmp};
 pub use fsum::{FloatSumMode, RawAcc32};

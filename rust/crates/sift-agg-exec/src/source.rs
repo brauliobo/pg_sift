@@ -1,8 +1,8 @@
 //! Where the rows of an aggregation come from.
 
-use sift_vec::{Batch, ElementBatch};
+use sift_vec::{Batch, ElementBatch, ElementSpans};
 
-/// A scan that yields slices of rows. Dropping it closes it.
+/// A scan that yields slices of rows the snapshot sees. Dropping it closes it.
 pub trait BatchSource {
     type Error;
 
@@ -23,21 +23,23 @@ pub trait BatchSource {
     /// may then be wrong.
     fn bounds(&self, column: usize) -> Option<(i64, i64)>;
 
-    /// Leaves out the rest of the current partition.
+    /// Leaves out the rest of the current partition, for a source that can; others still yield its rows.
     fn skip_partition(&mut self);
 
     /// The error PostgreSQL raises for casting this value of the row.
     fn cast_error(&mut self, column: usize, row_id: u64) -> Self::Error;
 }
 
-/// Reads the elements of an array column for the slices of a parent source.
-pub trait ElementSource {
-    type Error;
+/// A source that also yields the elements of its array columns, which live no longer than the slice.
+///
+/// Rows whose elements the storage cannot represent are read from the heap by the source, not by the caller.
+pub trait ElementSource: BatchSource {
+    /// The elements each row of the current slice has in an array column.
+    fn spans(&self, array: usize) -> ElementSpans<'_>;
 
-    /// Starts on a parent slice; elements are read only for the rows it selects.
-    fn open(&mut self, parent: &Batch<'_>) -> Result<(), Self::Error>;
+    /// Moves an array column to the batch that starts at the element `first` of its spans.
+    fn load_elements(&mut self, array: usize, first: u32) -> Result<(), Self::Error>;
 
-    fn advance(&mut self) -> Result<bool, Self::Error>;
-
-    fn batch(&self) -> ElementBatch<'_>;
+    /// The batch of the last [`load_elements`](Self::load_elements) for this array column.
+    fn elements(&self, array: usize) -> ElementBatch<'_>;
 }

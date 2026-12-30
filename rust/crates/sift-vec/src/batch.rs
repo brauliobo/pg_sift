@@ -1,9 +1,11 @@
 //! What a scan hands to the executor for one slice of rows.
 
+use core::ops::Range;
+
 use sift_host::SiftError;
 
 use crate::selection::Selection;
-use crate::vec::ColVec;
+use crate::vec::{ColVec, Validity};
 
 /// The columns of the current slice, numbered as the reads of the aggregate spec.
 ///
@@ -44,10 +46,28 @@ impl core::fmt::Debug for Batch<'_> {
     }
 }
 
-/// Array elements of the selected rows of a parent slice.
+/// The elements of one array column for each row of a parent slice.
+#[derive(Clone, Copy, Debug)]
+pub struct ElementSpans<'a> {
+    /// Row `r` has the elements from `ends[r - 1]`, or 0, up to `ends[r]`. A row that is not selected may have some
+    /// too; the caller skips them.
+    pub ends: &'a [u32],
+    /// The rows that hold an array, so that an empty array differs from NULL and from another kind of value.
+    pub arrays: Validity<'a>,
+}
+
+impl ElementSpans<'_> {
+    #[inline]
+    pub fn of(&self, row: usize) -> Option<Range<u32>> {
+        let start = if row == 0 { 0 } else { *self.ends.get(row - 1)? };
+        Some(start..*self.ends.get(row)?)
+    }
+}
+
+/// A run of elements in the order of [`ElementSpans`]; a long array continues in the next batch.
 #[derive(Clone, Copy, Debug)]
 pub struct ElementBatch<'a> {
     pub elements: Batch<'a>,
-    /// The row of the parent slice each element belongs to, ascending.
-    pub parents: &'a [u16],
+    /// The position in [`ElementSpans`] of the first element.
+    pub first: u32,
 }

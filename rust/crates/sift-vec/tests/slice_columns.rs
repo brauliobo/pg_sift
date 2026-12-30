@@ -29,8 +29,7 @@ fn a_buffer_shorter_than_the_slice_is_refused() {
 
 #[test]
 fn every_text_form_reads_the_same() {
-    let dict =
-        DictView { id: DictId { part_generation: 1, column: 2 }, offsets: &[0, 1, 21], bytes: b"ba value past inline" };
+    let dict = DictView { id: DictId(1), offsets: &[0, 1, 21], bytes: b"ba value past inline" };
     let long = &b"a value past inline"[..];
     let dict = DictView { offsets: &[0, 1, 20], ..dict };
     let views = [long, b"b", b""].map(StrView::from_bytes);
