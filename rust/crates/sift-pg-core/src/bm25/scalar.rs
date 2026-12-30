@@ -19,13 +19,11 @@ unsafe extern "C" fn and2_sc(
     unsafe {
         grp_and2_inline(&*a, &*b, m, o, buf, |d, x, y, w| {
             let mut acc = 0u64;
-            let mut q = 0u32;
-            while q < w {
+            for q in (0..w).step_by(8) {
                 let v = crate::bm25::simd::ld8(x.add(q as usize))
                     & crate::bm25::simd::ld8(y.add(q as usize));
                 crate::bm25::simd::st8(d.add(q as usize), v);
                 acc |= v;
-                q += 8;
             }
             acc != 0
         });

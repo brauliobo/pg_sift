@@ -255,7 +255,7 @@ pub(crate) unsafe fn sql_active_idxs() -> Result<(*mut u8, u64), SiftError> {
             }
         }
         if !reindex.is_empty() {
-            let ld = pg::sift_crt_pg_lock_status()? as usize as *mut u8;
+            let ld = pg::sift_crt_pg_lock_status()?;
             for idx in 0..pg::sift_crt_pg_lock_count(ld.cast()) {
                 let mut pid = 0;
                 let oid = pg::sift_crt_pg_lock_entry(ld.cast(), idx, &mut pid);
@@ -296,16 +296,11 @@ pub(crate) unsafe fn sql_status_guarded(
             } else {
                 ed.message.cast_const()
             };
-            let _ = sift_pg_base::pg::pg_try(|eb| {
-                crate::csys::sql_status::sift_rs_status_row_unreadable(
-                    row.cast(),
-                    &*cand.cast::<CStatusCandidate>(),
-                    msg,
-                    eb,
-                )
-                .err()
-                .unwrap_or(sift_abi::SiftStatus::Ok)
-            });
+            let _ = crate::csys::sql_status::sift_rs_status_row_unreadable(
+                row.cast(),
+                &*cand.cast::<CStatusCandidate>(),
+                msg,
+            );
             FreeErrorData(sa_p3.cast());
             Ok(1)
         } else {
@@ -329,7 +324,7 @@ pub(crate) unsafe fn sql_status_emit(
             if row.derived_lag.is_null() {
                 nulls[N] = true;
             } else {
-                v[N] = pg::sift_crt_pg_cstring_text(row.derived_lag.cast_mut().cast())?;
+                v[N] = pg::sift_crt_pg_cstring_text(row.derived_lag)?;
             }
             pg::sift_crt_pg_put_values(
                 a_p0.cast(),

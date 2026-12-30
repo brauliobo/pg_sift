@@ -122,11 +122,10 @@ pub unsafe extern "C" fn sift_like_has_high_avx2(p: *const u8, len: usize) -> bo
             }
             i += 32;
         }
-        while i < len {
-            if (*p.add(i) & 0x80) != 0 {
+        for idx in i..len {
+            if (*p.add(idx) & 0x80) != 0 {
                 return true;
             }
-            i += 1;
         }
     }
     false
@@ -166,11 +165,10 @@ pub unsafe extern "C" fn sift_like_fold_ascii_avx2(
             i += 32;
         }
         let mut hi = _mm256_movemask_epi8(any_hi) != 0;
-        while i < len {
-            let b = *src.add(i);
+        for idx in i..len {
+            let b = *src.add(idx);
             hi |= (b & 0x80) != 0;
-            *dst.add(i) = if b.is_ascii_uppercase() { b | 0x20 } else { b };
-            i += 1;
+            *dst.add(idx) = if b.is_ascii_uppercase() { b | 0x20 } else { b };
         }
         hi
     }
@@ -251,11 +249,10 @@ pub unsafe extern "C" fn sift_like_has_high_neon(p: *const u8, len: usize) -> bo
             }
             i += 16;
         }
-        while i < len {
-            if (*p.add(i) & 0x80) != 0 {
+        for idx in i..len {
+            if (*p.add(idx) & 0x80) != 0 {
                 return true;
             }
-            i += 1;
         }
     }
     false
@@ -292,11 +289,10 @@ pub unsafe extern "C" fn sift_like_fold_ascii_neon(
             i += 16;
         }
         let mut hi = (vmaxvq_u8(any_hi) & 0x80) != 0;
-        while i < len {
-            let b = *src.add(i);
+        for idx in i..len {
+            let b = *src.add(idx);
             hi |= (b & 0x80) != 0;
-            *dst.add(i) = if b.is_ascii_uppercase() { b | 0x20 } else { b };
-            i += 1;
+            *dst.add(idx) = if b.is_ascii_uppercase() { b | 0x20 } else { b };
         }
         hi
     }

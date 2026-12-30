@@ -189,10 +189,9 @@ fn sr_pinned(
     blk: u32,
     err: &mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
-    let mut i = 0usize;
-    while i < SIFT_SR_PINS && sr.pin[i] != 0 && sr.pin_blk[i] != blk {
-        i += 1;
-    }
+    let mut i = (0..SIFT_SR_PINS)
+        .find(|&i| sr.pin[i] == 0 || sr.pin_blk[i] == blk)
+        .unwrap_or(SIFT_SR_PINS);
     let buf = if i < SIFT_SR_PINS && sr.pin[i] != 0 {
         sr.pin[i]
     } else {
@@ -228,7 +227,7 @@ fn sr_bytes(
     }
     let ptr = unsafe {
         op_io::sr_lock_check(core::ptr::from_mut(sr).cast(), in_off as u64, len as u64)
-            .map_err(|e| sift_pg_base::guard::write_error(err, &e))? as usize as *const u8
+            .map_err(|e| sift_pg_base::guard::write_error(err, &e))?
     };
     Ok(ptr)
 }
@@ -443,7 +442,7 @@ pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(
             if blks.len() >= max_blks {
                 blks.sort_unstable();
                 blks.dedup();
-                st_try!(unsafe {
+                let st = unsafe {
                     write_res(
                         err,
                         op_io::sr_multi_wave(
@@ -452,7 +451,10 @@ pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(
                             blks.len() as i64,
                         ),
                     )
-                });
+                };
+                if !st.is_ok() {
+                    return st;
+                }
                 blks.clear();
             }
         }
@@ -461,7 +463,7 @@ pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(
         blks.sort_unstable();
         blks.dedup();
         let sr0 = unsafe { (*ranges).sr };
-        st_try!(unsafe {
+        let st = unsafe {
             write_res(
                 err,
                 op_io::sr_multi_wave(
@@ -470,7 +472,10 @@ pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(
                     blks.len() as i64,
                 ),
             )
-        });
+        };
+        if !st.is_ok() {
+            return st;
+        }
     }
     let reads1 = unsafe { pg_syms::pgBufferUsage.shared_blks_read as u64 };
     unsafe { *out_reads = reads1.wrapping_sub(reads0) };

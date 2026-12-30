@@ -5,7 +5,7 @@ pub(crate) use crate::crt::host::store::{
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 pub const SIFT_STORE_OPS_MAX: usize = 8;
 pub(crate) type OwnsRelFn = unsafe extern "C" fn(u32, bool) -> bool;
 /// Exact C-ABI mirror of `SiftOrderOps` in `src/core/store/ops.h`.
@@ -161,10 +161,7 @@ impl OpsRegistry {
 sift_pg_base::pg_backend_local! {
     static STORE_OPS: RefCell<OpsRegistry> = const { RefCell::new(OpsRegistry::new()) };
 }
-pub(crate) unsafe fn sift_rs_store_ops_register(
-    ops: *const CStoreOps,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_rs_store_ops_register(ops: *const CStoreOps) -> Result<(), SiftError> {
     unsafe {
         let valid = if ops.is_null() {
             false
@@ -185,10 +182,9 @@ pub(crate) unsafe fn sift_rs_store_ops_register(
                 && order_ok
         };
         if !valid {
-            return sift_store_host_raise_invariant(
+            return Err(sift_store_host_raise_invariant(
                 c"sift: incomplete SiftStoreOps registration".as_ptr(),
-                err,
-            );
+            ));
         }
         let overflow = STORE_OPS.with(|cell| {
             let mut reg = cell.borrow_mut();
@@ -209,12 +205,11 @@ pub(crate) unsafe fn sift_rs_store_ops_register(
             false
         });
         if overflow {
-            return sift_store_host_raise_invariant(
+            return Err(sift_store_host_raise_invariant(
                 c"sift: too many SiftStoreOps providers".as_ptr(),
-                err,
-            );
+            ));
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe extern "C" fn sift_store_ops_unregister(ops: *const CStoreOps) {
@@ -263,8 +258,7 @@ pub extern "C" fn sift_store_ops_at(i: c_int) -> *const CStoreOps {
 pub(crate) unsafe fn sift_rs_store_ops_for_oid(
     relid: u32,
     is_table: bool,
-    err: &mut SiftErrBuf,
-) -> Result<*const CStoreOps, SiftStatus> {
+) -> Result<*const CStoreOps, SiftError> {
     unsafe {
         if relid == 0 {
             return Ok(ptr::null());
@@ -281,7 +275,7 @@ pub(crate) unsafe fn sift_rs_store_ops_for_oid(
             let Some(owns_fn) = (*p).owns_rel else {
                 continue;
             };
-            if sift_store_host_call_owns_rel(owns_fn, relid, is_table, err)? {
+            if sift_store_host_call_owns_rel(owns_fn, relid, is_table)? {
                 return Ok(p);
             }
         }
@@ -291,12 +285,11 @@ pub(crate) unsafe fn sift_rs_store_ops_for_oid(
 pub(crate) unsafe fn sift_rs_store_ops_require(
     relid: u32,
     is_table: bool,
-    err: &mut SiftErrBuf,
-) -> Result<*const CStoreOps, SiftStatus> {
+) -> Result<*const CStoreOps, SiftError> {
     unsafe {
-        let ops = sift_rs_store_ops_for_oid(relid, is_table, err)?;
+        let ops = sift_rs_store_ops_for_oid(relid, is_table)?;
         if ops.is_null() {
-            return Err(sift_store_host_raise_no_owner(relid, err));
+            return Err(sift_store_host_raise_no_owner(relid));
         }
         Ok(ops)
     }
@@ -305,12 +298,8 @@ pub(crate) unsafe fn sift_rs_store_ops_require(
 fn both_ptr<T>(a: *const T, b: *const T) -> *const T {
     if !b.is_null() { a } else { ptr::null() }
 }
-unsafe fn alloc_copy<T: Copy>(
-    cx: *mut sift_abi::HostMemCtx,
-    val: T,
-    err: &mut SiftErrBuf,
-) -> Result<*mut T, SiftStatus> {
-    let raw = unsafe { sift_store_host_mcxt_alloc(cx.cast(), core::mem::size_of::<T>(), err)? };
+unsafe fn alloc_copy<T: Copy>(cx: *mut sift_abi::HostMemCtx, val: T) -> Result<*mut T, SiftError> {
+    let raw = unsafe { sift_store_host_mcxt_alloc(cx.cast(), core::mem::size_of::<T>())? };
     let typed = raw as *mut T;
     unsafe { ptr::write(typed, val) };
     Ok(typed)
@@ -319,8 +308,7 @@ unsafe fn order_intersect(
     a: *const COrderOps,
     b: *const COrderOps,
     cx: *mut sift_abi::HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> Result<*const COrderOps, SiftStatus> {
+) -> Result<*const COrderOps, SiftError> {
     if a == b || a.is_null() || b.is_null() {
         return Ok(if a == b { a } else { ptr::null() });
     }
@@ -333,14 +321,13 @@ unsafe fn order_intersect(
         0
     };
     o.topn_open = both_ptr(ar.topn_open, br.topn_open);
-    unsafe { alloc_copy(cx, o, err) }.map(|p| p as *const COrderOps)
+    unsafe { alloc_copy(cx, o) }.map(|p| p as *const COrderOps)
 }
 unsafe fn zone_intersect(
     a: *const CZoneOps,
     b: *const CZoneOps,
     cx: *mut sift_abi::HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> Result<*const CZoneOps, SiftStatus> {
+) -> Result<*const CZoneOps, SiftError> {
     if a == b || a.is_null() || b.is_null() {
         return Ok(if a == b { a } else { ptr::null() });
     }
@@ -360,14 +347,13 @@ unsafe fn zone_intersect(
     o.scan_table = both_ptr(ar.scan_table, br.scan_table);
     o.scan_run = both_ptr(ar.scan_run, br.scan_run);
     o.scan_arms = both_ptr(ar.scan_arms, br.scan_arms);
-    unsafe { alloc_copy(cx, o, err) }.map(|p| p as *const CZoneOps)
+    unsafe { alloc_copy(cx, o) }.map(|p| p as *const CZoneOps)
 }
 unsafe fn jsonb_intersect(
     a: *const CJsonbOps,
     b: *const CJsonbOps,
     cx: *mut sift_abi::HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> Result<*const CJsonbOps, SiftStatus> {
+) -> Result<*const CJsonbOps, SiftError> {
     if a == b || a.is_null() || b.is_null() {
         return Ok(if a == b { a } else { ptr::null() });
     }
@@ -400,14 +386,13 @@ unsafe fn jsonb_intersect(
     o.two_lookup_distinct_ok = both_ptr(ar.two_lookup_distinct_ok, br.two_lookup_distinct_ok);
     o.two_gran_set_new = both_ptr(ar.two_gran_set_new, br.two_gran_set_new);
     o.unnest_par = both_ptr(ar.unnest_par, br.unnest_par);
-    unsafe { alloc_copy(cx, o, err) }.map(|p| p as *const CJsonbOps)
+    unsafe { alloc_copy(cx, o) }.map(|p| p as *const CJsonbOps)
 }
 unsafe fn scope_intersect(
     a: *const CScopeOps,
     b: *const CScopeOps,
     cx: *mut sift_abi::HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> Result<*const CScopeOps, SiftStatus> {
+) -> Result<*const CScopeOps, SiftError> {
     if a == b || a.is_null() || b.is_null() {
         return Ok(if a == b { a } else { ptr::null() });
     }
@@ -433,14 +418,13 @@ unsafe fn scope_intersect(
     o.router_counts = both_ptr(ar.router_counts, br.router_counts);
     o.router_equal = both_ptr(ar.router_equal, br.router_equal);
     o.router_intersect = both_ptr(ar.router_intersect, br.router_intersect);
-    unsafe { alloc_copy(cx, o, err) }.map(|p| p as *const CScopeOps)
+    unsafe { alloc_copy(cx, o) }.map(|p| p as *const CScopeOps)
 }
 unsafe fn hybrid_intersect(
     a: *const CHybridOps,
     b: *const CHybridOps,
     cx: *mut sift_abi::HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> Result<*const CHybridOps, SiftStatus> {
+) -> Result<*const CHybridOps, SiftError> {
     if a == b || a.is_null() || b.is_null() {
         return Ok(if a == b { a } else { ptr::null() });
     }
@@ -457,42 +441,29 @@ unsafe fn hybrid_intersect(
     o.can_hybrid = br.can_hybrid.and(ar.can_hybrid);
     o.open_hybrid = br.open_hybrid.and(ar.open_hybrid);
     o.batch_scores = br.batch_scores.and(ar.batch_scores);
-    unsafe { alloc_copy(cx, o, err) }.map(|p| p as *const CHybridOps)
+    unsafe { alloc_copy(cx, o) }.map(|p| p as *const CHybridOps)
 }
 pub(crate) unsafe fn sift_rs_store_caps_intersect(
     a: *const CStoreOps,
     b: *const CStoreOps,
     cx: *mut sift_abi::HostMemCtx,
-    out_ops: *mut *const CStoreOps,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*const CStoreOps, SiftError> {
     unsafe {
         if a == b || a.is_null() || b.is_null() {
-            *out_ops = if a == b { a } else { ptr::null() };
-            return SiftStatus::Ok;
+            return Ok(if a == b { a } else { ptr::null() });
         }
         let (ar, br) = (&*a, &*b);
         let mut o = *ar;
-        let res = (|| -> Result<*const CStoreOps, SiftStatus> {
-            o.order = order_intersect(ar.order, br.order, cx, err)?;
-            o.zone = zone_intersect(ar.zone, br.zone, cx, err)?;
-            o.jsonb = jsonb_intersect(ar.jsonb, br.jsonb, cx, err)?;
-            o.preagg = both_ptr(ar.preagg, br.preagg);
-            o.scope = scope_intersect(ar.scope, br.scope, cx, err)?;
-            o.hybrid = hybrid_intersect(ar.hybrid, br.hybrid, cx, err)?;
-            o.gpu = both_ptr(ar.gpu, br.gpu);
-            o.dict = both_ptr(ar.dict, br.dict);
-            o.par = both_ptr(ar.par, br.par);
-            o.conn = both_ptr(ar.conn, br.conn);
-            let p = alloc_copy(cx, o, err)?;
-            Ok(p as *const CStoreOps)
-        })();
-        match res {
-            Ok(p) => {
-                *out_ops = p;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
+        o.order = order_intersect(ar.order, br.order, cx)?;
+        o.zone = zone_intersect(ar.zone, br.zone, cx)?;
+        o.jsonb = jsonb_intersect(ar.jsonb, br.jsonb, cx)?;
+        o.preagg = both_ptr(ar.preagg, br.preagg);
+        o.scope = scope_intersect(ar.scope, br.scope, cx)?;
+        o.hybrid = hybrid_intersect(ar.hybrid, br.hybrid, cx)?;
+        o.gpu = both_ptr(ar.gpu, br.gpu);
+        o.dict = both_ptr(ar.dict, br.dict);
+        o.par = both_ptr(ar.par, br.par);
+        o.conn = both_ptr(ar.conn, br.conn);
+        Ok(alloc_copy(cx, o)? as *const CStoreOps)
     }
 }

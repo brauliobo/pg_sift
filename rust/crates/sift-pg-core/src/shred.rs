@@ -421,9 +421,10 @@ pub unsafe extern "C" fn sift_like_dict(
                 break;
             }
             let pos = start + (at as usize);
-            while e < count && (offs[e + 1] as usize) <= pos {
-                e += 1;
-            }
+            e += offs[e + 1..=count]
+                .iter()
+                .take_while(|&&o| (o as usize) <= pos)
+                .count();
             if e >= count {
                 break;
             }

@@ -1,4 +1,4 @@
-use super::{CRelFileLocator, INVALID_OID, cstr_or_empty, set_err, sift_r3_host_rel_name};
+use super::{INVALID_OID, cstr_or_empty, sift_r3_host_rel_name};
 pub(crate) use crate::abi::consts::SIFT_FORMAT2_MAJOR;
 use crate::abi::consts::SIFT_MAGIC;
 pub use crate::abi::consts::{SIFT_FMT_BAD, SIFT_FMT_EMPTY, SIFT_FMT_KNOWN, SIFT_FMT_OTHER};
@@ -12,10 +12,10 @@ pub(crate) use crate::crt::host::io_meta::{
     sift_r3_host_meta_new_format_journal, sift_r3_host_meta_peek_block0,
     sift_r3_host_meta_rel_info, sift_r3_host_meta_test_create_f1, sift_r3_host_tbl_is_table,
 };
-use crate::f1::scan::check_status;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_void};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 const SIFT_PT_META_SHORT: u16 = 1;
 const SIFT_F2_META_STATE_FLAGS_OFFSET: usize = 36;
 use crate::abi::consts::SIFT_F2_META_PREFIX_QUARANTINED;
@@ -101,9 +101,7 @@ pub fn sift_meta_inspect_compatible(peek: CMetaPeek, am: i32) -> bool {
         || peek.major == SIFT_FORMAT2_MAJOR
 }
 pub extern "C" fn sift_meta_inspect_ops(peek: CMetaPeek, table: bool) -> *const c_void {
-    let (mut f2, mut f1_tbl, mut f1_dir) =
-        (core::ptr::null(), core::ptr::null(), core::ptr::null());
-    unsafe { sift_r3_host_meta_inspect_ops_ptrs(&mut f2, &mut f1_tbl, &mut f1_dir) };
+    let (f2, f1_tbl, f1_dir) = unsafe { sift_r3_host_meta_inspect_ops_ptrs() };
     if peek.major == SIFT_FORMAT2_MAJOR {
         f2.cast()
     } else if peek.major == SIFT_FORMAT_MAJOR {
@@ -161,56 +159,37 @@ pub extern "C" fn sift_new_relation_format_minor() -> u16 {
     sift_r3_host_meta_format_version().min(sift_r3_host_meta_format_write_ceiling()) as u16
 }
 pub unsafe extern "C" fn sift_meta_memo_inval(rel: *mut HostRel) {
-    let (mut oid, mut loc, mut rk, mut pers, mut hs): (u32, CRelFileLocator, c_char, c_char, bool) =
-        (0, CRelFileLocator::default(), 0, 0, false);
-    unsafe { sift_r3_host_meta_rel_info(rel, &mut oid, &mut loc, &mut rk, &mut pers, &mut hs) };
+    let info = unsafe { sift_r3_host_meta_rel_info(rel) };
     META_STATE.with(|cell| {
         let mut s = cell.borrow_mut();
         for m in &mut s.memo {
-            if m.relid == oid && m.file == loc.rel_number {
+            if m.relid == info.oid && m.file == info.loc.rel_number {
                 m.relid = INVALID_OID;
             }
         }
     });
 }
-fn resolve_version(rel: *mut HostRel, err: *mut SiftErrBuf) -> Result<(u16, u16), SiftStatus> {
+pub(crate) fn resolve_version(rel: *mut HostRel) -> Result<(u16, u16), SiftError> {
     unsafe {
-        let (mut oid, mut loc, mut rk, mut pers, mut has_storage): (
-            u32,
-            CRelFileLocator,
-            c_char,
-            c_char,
-            bool,
-        ) = (0, CRelFileLocator::default(), 0, 0, false);
-        sift_r3_host_meta_rel_info(
-            rel,
-            &mut oid,
-            &mut loc,
-            &mut rk,
-            &mut pers,
-            &mut has_storage,
-        );
+        let info = sift_r3_host_meta_rel_info(rel);
         let hit = META_STATE.with(|cell| {
-            let s = cell.borrow();
-            for m in &s.memo {
-                if m.relid == oid && m.file == loc.rel_number {
-                    return Some((m.major, m.minor));
-                }
-            }
-            None
+            cell.borrow().memo.iter().find_map(|m| {
+                (m.relid == info.oid && m.file == info.loc.rel_number).then_some((m.major, m.minor))
+            })
         });
         if let Some(pair) = hit {
             return Ok(pair);
         }
-        let mut peek = CMetaPeek::default();
-        check_status(sift_r3_host_meta_peek_block0(rel, &mut peek, &mut *err))?;
+        let peek = sift_r3_host_meta_peek_block0(rel)?;
         match peek.status {
             SIFT_FMT_EMPTY => {
-                let major = if rk != b'i' as c_char && has_storage && pers != b't' as c_char {
-                    SIFT_FORMAT_MAJOR
-                } else {
-                    sift_new_relation_format_major()
-                };
+                let major =
+                    if info.rk != b'i' as c_char && info.has_storage && info.pers != b't' as c_char
+                    {
+                        SIFT_FORMAT_MAJOR
+                    } else {
+                        sift_new_relation_format_major()
+                    };
                 let minor = if major == SIFT_FORMAT2_MAJOR {
                     sift_new_relation_format_minor()
                 } else {
@@ -223,8 +202,8 @@ fn resolve_version(rel: *mut HostRel, err: *mut SiftErrBuf) -> Result<(u16, u16)
                 META_STATE.with(|cell| {
                     let mut s = cell.borrow_mut();
                     s.memo[slot] = MajorMemo {
-                        relid: oid,
-                        file: loc.rel_number,
+                        relid: info.oid,
+                        file: info.loc.rel_number,
                         major: peek.major,
                         minor: peek.minor,
                     };
@@ -240,12 +219,9 @@ fn resolve_version(rel: *mut HostRel, err: *mut SiftErrBuf) -> Result<(u16, u16)
                     "sift index \"{rname}\" has format major {}, which this build (pg_sift {ver}) does not read",
                     peek.major
                 );
-                Err(set_err(
-                    err,
-                    SiftStatus::ErrUnsupported,
-                    &msg,
-                    None,
-                    Some("Install the pg_sift release that wrote the index, or REINDEX it."),
+                Err(SiftError::unsupported(
+                    msg,
+                    "Install the pg_sift release that wrote the index, or REINDEX it.",
                 ))
             }
             _ => {
@@ -257,7 +233,7 @@ fn resolve_version(rel: *mut HostRel, err: *mut SiftErrBuf) -> Result<(u16, u16)
                 } else {
                     "Block 0 is not a metapage.".to_owned()
                 };
-                Err(set_err(err, SiftStatus::ErrCorruptIndex, &msg, None, None))
+                Err(SiftError::corrupt_index(msg))
             }
         }
     }
@@ -267,86 +243,58 @@ pub unsafe fn sift_rs_r3_meta_resolve_major(
     out_major: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match resolve_version(rel, err) {
-        Ok((maj, _)) => {
-            unsafe { *out_major = maj };
-            SiftStatus::Ok
-        }
-        Err(st) => st,
-    }
+    unsafe { crate::crt::host::write_out_res(out_major, err, resolve_version(rel).map(|(m, _)| m)) }
 }
 pub unsafe fn sift_rs_r3_meta_resolve_minor(
     rel: *mut HostRel,
     out_minor: *mut u16,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match resolve_version(rel, err) {
-        Ok((_, min)) => {
-            unsafe { *out_minor = min };
-            SiftStatus::Ok
-        }
-        Err(st) => st,
-    }
+    unsafe { crate::crt::host::write_out_res(out_minor, err, resolve_version(rel).map(|(_, m)| m)) }
 }
-fn is_f2_storage(rel: *mut HostRel, err: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
-    let (mut oid, mut loc, mut rk, mut pers, mut hs): (u32, CRelFileLocator, c_char, c_char, bool) =
-        (0, CRelFileLocator::default(), 0, 0, false);
-    unsafe { sift_r3_host_meta_rel_info(rel, &mut oid, &mut loc, &mut rk, &mut pers, &mut hs) };
-    if rk == b'i' as c_char {
-        let mut peek = CMetaPeek::default();
-        check_status(unsafe { sift_r3_host_meta_peek_block0(rel, &mut peek, err) })?;
-        return Ok(peek.major == SIFT_FORMAT2_MAJOR);
+fn is_f2_storage(rel: *mut HostRel) -> Result<bool, SiftError> {
+    let info = unsafe { sift_r3_host_meta_rel_info(rel) };
+    if info.rk == b'i' as c_char {
+        return Ok(unsafe { sift_r3_host_meta_peek_block0(rel)? }.major == SIFT_FORMAT2_MAJOR);
     }
-    if rk == b'r' as c_char && unsafe { sift_r3_host_tbl_is_table(rel) } {
-        let (maj, _) = resolve_version(rel, err)?;
-        return Ok(maj == SIFT_FORMAT2_MAJOR);
+    if info.rk == b'r' as c_char && unsafe { sift_r3_host_tbl_is_table(rel) } {
+        return Ok(resolve_version(rel)?.0 == SIFT_FORMAT2_MAJOR);
     }
     Ok(false)
 }
 pub(crate) unsafe fn sift_rs_r3_maint_storage_failed(
     rel: *mut HostRel,
     ed: *const c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    match is_f2_storage(rel, err) {
-        Ok(true) => unsafe { sift_r3_host_col_meta_note_failure(rel, ed.cast(), err) },
-        Ok(false) => SiftStatus::Ok,
-        Err(st) => st,
+) -> Result<(), SiftError> {
+    if is_f2_storage(rel)? {
+        unsafe { sift_r3_host_col_meta_note_failure(rel, ed.cast())? };
     }
+    Ok(())
 }
 pub(crate) unsafe fn sift_rs_r3_maint_storage_step(
     rel: *mut HostRel,
     claim: *const c_void,
     is_track_seal: bool,
-    out_step: *mut i32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<i32, SiftError> {
     unsafe {
-        let is_f2 = match is_f2_storage(rel, err) {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        let is_f2 = is_f2_storage(rel)?;
         if is_track_seal && !is_f2 {
             if sift_r3_host_col_is_index(rel) {
-                let mut peek = CMetaPeek::default();
-                if let Err(st) = sift_r3_host_meta_peek_block0(rel, &mut peek, err).into_result() {
-                    return st;
-                }
+                let peek = sift_r3_host_meta_peek_block0(rel)?;
                 if peek.major == SIFT_FORMAT_MAJOR {
-                    return sift_r3_host_col_f1_track_step(rel, out_step, err);
+                    return sift_r3_host_col_f1_track_step(rel);
                 }
             }
-            *out_step = 0;
-            return SiftStatus::Ok;
+            return Ok(0);
         }
         if !is_f2 {
             let rname = cstr_or_empty(sift_r3_host_rel_name(rel));
             let msg = format!(
                 "\"{rname}\" is not an index of format major 2 or a sift_table of format major 2"
             );
-            return set_err(err, SiftStatus::ErrInvalidParam, &msg, None, None);
+            return Err(SiftError::invalid(msg));
         }
-        sift_r3_host_f2_maint_step(rel, claim.cast(), out_step, err)
+        sift_r3_host_f2_maint_step(rel, claim.cast())
     }
 }
 pub(crate) unsafe fn sift_rs_r3_quar_meta_info(
@@ -354,18 +302,12 @@ pub(crate) unsafe fn sift_rs_r3_quar_meta_info(
     sqlerrcode: *mut i32,
     reason: *mut c_char,
     reason_len: usize,
-    out_ok: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     unsafe {
-        let mut peek = CMetaPeek::default();
-        st_try!(sift_r3_host_meta_peek_block0(index, &mut peek, err));
+        let peek = sift_r3_host_meta_peek_block0(index)?;
         if peek.major == SIFT_FORMAT2_MAJOR && (peek.flags & SIFT_META_QUARANTINED) != 0 {
-            return sift_r3_host_f2_quarantine_info(
-                index, sqlerrcode, reason, reason_len, out_ok, err,
-            );
+            return sift_r3_host_f2_quarantine_info(index, sqlerrcode, reason, reason_len);
         }
-        *out_ok = false;
-        SiftStatus::Ok
+        Ok(false)
     }
 }

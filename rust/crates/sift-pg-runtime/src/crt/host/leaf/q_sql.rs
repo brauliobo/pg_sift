@@ -34,20 +34,17 @@ pub(crate) unsafe fn sql_rel_am(p0: *const u8) -> u64 {
         u64::from(raw[3])
     }
 }
-pub(crate) unsafe fn sql_rel_close_share(p0: *const u8) -> u64 {
+pub(crate) unsafe fn sql_rel_close_share(p0: *mut u8) -> u64 {
     unsafe {
-        relation_close(p0.cast_mut().cast(), ACCESS_SHARE_LOCK);
+        relation_close(p0.cast(), ACCESS_SHARE_LOCK);
         0
     }
 }
-pub(crate) unsafe fn sql_now_and_wal(p0: *const u8, p1: *const u8) -> u64 {
+pub(crate) unsafe fn sql_now_and_wal(p0: *mut u8, p1: *mut u8) -> u64 {
     unsafe {
-        p0.cast_mut()
-            .cast::<i64>()
+        p0.cast::<i64>()
             .write_unaligned(crate::crt::host::sift_r3_host_now_us());
-        p1.cast_mut()
-            .cast::<u64>()
-            .write_unaligned(pgWalUsage.wal_bytes);
+        p1.cast::<u64>().write_unaligned(pgWalUsage.wal_bytes);
         0
     }
 }
@@ -89,9 +86,9 @@ pub(crate) unsafe fn sql_note_maint_obs(p0: *const u8) -> u64 {
         0
     }
 }
-pub(crate) unsafe fn sql_api_close(p0: *const u8, i0: i64) -> u64 {
+pub(crate) unsafe fn sql_api_close(p0: *mut u8, i0: i64) -> u64 {
     unsafe {
-        let r = &mut *p0.cast_mut().cast::<sql_api::CApiRel>();
+        let r = &mut *p0.cast::<sql_api::CApiRel>();
         if !r.rel.is_null() {
             relation_close(r.rel, i0 as i32);
             r.rel = ptr::null_mut();
@@ -114,11 +111,11 @@ pub(crate) fn store_cat_am(i0: i64) -> u64 {
 pub(crate) fn store_relid_relam(i0: i64) -> u64 {
     u64::from(relid_relam(i0 as u32))
 }
-pub(crate) unsafe fn qual_col_info(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
+pub(crate) unsafe fn qual_col_info(p0: *const u8, p1: *mut u8, i0: i64) -> u64 {
     unsafe {
-        let col = pg::sift_crt_pg_schema_column(p0.cast(), i0 as i16) as usize
-            as *const sift_abi::ffi::CSiftColDef;
-        let out = &mut *p1.cast_mut().cast::<store_qual::CTableColInfo>();
+        let col = pg::sift_crt_pg_schema_column(p0.cast(), i0 as i16)
+            .cast::<sift_abi::ffi::CSiftColDef>();
+        let out = &mut *p1.cast::<store_qual::CTableColInfo>();
         sift_pg_base::zero::zero_slice(out, 1);
         if !col.is_null() {
             let d = &*col;
@@ -134,7 +131,7 @@ pub(crate) unsafe fn qual_col_info(p0: *const u8, p1: *const u8, i0: i64) -> u64
         0
     }
 }
-pub(crate) unsafe fn qual_const_info(p0: *const PgNode, p1: *const u8) -> u64 {
+pub(crate) unsafe fn qual_const_info(p0: *const PgNode, p1: *mut u8) -> u64 {
     unsafe {
         let mut raw = [0u64; 4];
         pg::sift_crt_pg_const_fields(p0, raw.as_mut_ptr().cast());
@@ -145,7 +142,7 @@ pub(crate) unsafe fn qual_const_info(p0: *const PgNode, p1: *const u8) -> u64 {
             is_const: bool,
             is_null: bool,
         }
-        let out = &mut *p1.cast_mut().cast::<CConstOut>();
+        let out = &mut *p1.cast::<CConstOut>();
         out.is_const = raw[0] != 0;
         out.is_null = raw[1] != 0;
         out.typid = raw[2] as u32;
@@ -159,11 +156,11 @@ pub(crate) fn qual_f4_nan(i0: i64) -> u64 {
 pub(crate) fn qual_f8_nan(i0: i64) -> u64 {
     u64::from(f64::from_bits(i0 as u64).is_nan())
 }
-pub(crate) unsafe fn qual_strip_var(p0: *const PgNode, p1: *const u8) -> u64 {
+pub(crate) unsafe fn qual_strip_var(p0: *const PgNode, p1: *mut u8) -> u64 {
     unsafe {
         let mut raw = [0u64; 4];
         pg::sift_crt_pg_var_fields(p0, raw.as_mut_ptr().cast());
-        let out = &mut *p1.cast_mut().cast::<pg_types::CStripVarOut>();
+        let out = &mut *p1.cast::<pg_types::CStripVarOut>();
         out.is_var = raw[0] != 0;
         out.levelsup = raw[1] as u32;
         out.attno = raw[2] as u16 as i16;
@@ -177,7 +174,7 @@ pub(crate) fn qual_op_strat(i0: i64) -> u64 {
         i64::from(get_op_opfamily_strategy(opno, opf)) as u64
     }
 }
-pub(crate) unsafe fn qual_saop_inspect(p0: *const PgNode, p1: *const u8) -> u64 {
+pub(crate) unsafe fn qual_saop_inspect(p0: *const PgNode, p1: *mut u8) -> u64 {
     unsafe {
         let mut raw = [0u64; 4];
         pg::sift_crt_pg_array_fields(p0, raw.as_mut_ptr().cast());
@@ -188,15 +185,15 @@ pub(crate) unsafe fn qual_saop_inspect(p0: *const PgNode, p1: *const u8) -> u64 
             opno: u32,
             use_or: bool,
         }
-        let out = &mut *p1.cast_mut().cast::<CSaopOut>();
-        out.l = (raw[0] as usize as *mut u8).cast();
-        out.r = (raw[1] as usize as *mut u8).cast();
+        let out = &mut *p1.cast::<CSaopOut>();
+        out.l = ptr::with_exposed_provenance_mut(raw[0] as usize);
+        out.r = ptr::with_exposed_provenance_mut(raw[1] as usize);
         out.opno = (raw[2] & 0xFFFF_FFFF) as u32;
         out.use_or = (raw[2] >> 32) != 0;
         0
     }
 }
-pub(crate) unsafe fn store_memo_env(p0: *const u8) -> u64 {
+pub(crate) unsafe fn store_memo_env(p0: *mut u8) -> u64 {
     unsafe {
         #[repr(C)]
         struct CMemoEnv {
@@ -207,7 +204,7 @@ pub(crate) unsafe fn store_memo_env(p0: *const u8) -> u64 {
             in_tx: bool,
             quar: bool,
         }
-        let out = &mut *p0.cast_mut().cast::<CMemoEnv>();
+        let out = &mut *p0.cast::<CMemoEnv>();
         let mut qgen = 0u64;
         let quar = pg::sift_crt_pg_quarantine((&raw mut qgen).cast()) != 0;
         out.inval = SharedInvalidMessageCounter;
@@ -272,7 +269,7 @@ pub(crate) fn par_should_cancel() -> u64 {
         )
     }
 }
-pub(crate) unsafe fn par_sigmask_push(p0: *const u8, i0: i64) -> u64 {
+pub(crate) unsafe fn par_sigmask_push(p0: *mut u8, i0: i64) -> u64 {
     unsafe {
         if (i0 as usize) < 128 {
             return 0;
@@ -289,7 +286,7 @@ pub(crate) unsafe fn par_sigmask_push(p0: *const u8, i0: i64) -> u64 {
         for sig in fault_sigs {
             let _ = sigdelset(full.as_mut_ptr().cast(), sig);
         }
-        u64::from(pthread_sigmask(SIG_BLOCK, full.as_ptr().cast(), p0.cast_mut().cast()) == 0)
+        u64::from(pthread_sigmask(SIG_BLOCK, full.as_ptr().cast(), p0.cast()) == 0)
     }
 }
 pub(crate) unsafe fn par_sigmask_pop(p0: *const u8) -> u64 {
@@ -298,15 +295,11 @@ pub(crate) unsafe fn par_sigmask_pop(p0: *const u8) -> u64 {
         0
     }
 }
-pub(crate) unsafe fn par_arena_init(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
+pub(crate) unsafe fn par_arena_init(p0: *mut u8, p1: *mut u8, sz: &[usize; 3]) {
     unsafe {
         use types::CArena;
-        let arenas = p0.cast_mut().cast::<CArena>();
-        let slab = p1.cast_mut().cast::<u8>();
-        let sz = sift_pg_base::guard::opt_slice(i0 as usize as *const usize, 3);
-        if sz.len() < 3 {
-            return 0;
-        }
+        let arenas = p0.cast::<CArena>();
+        let slab = p1;
         *arenas = CArena {
             base: slab,
             cap: sz[0],
@@ -325,16 +318,11 @@ pub(crate) unsafe fn par_arena_init(p0: *const u8, p1: *const u8, i0: i64) -> u6
             used: 0,
             high_water: 0,
         };
-        0
     }
 }
-pub(crate) unsafe fn page_init(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
+pub(crate) unsafe fn page_init(p0: *mut u8, p1: *const u8, i0: i64) -> u64 {
     unsafe {
-        sift_page_init_data(
-            p0.cast_mut().cast(),
-            i0 as u16,
-            p1.cast::<u64>().read_unaligned(),
-        );
+        sift_page_init_data(p0.cast(), i0 as u16, p1.cast::<u64>().read_unaligned());
         0
     }
 }

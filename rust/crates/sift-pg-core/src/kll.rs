@@ -145,9 +145,9 @@ fn kll_compact_level(s: &mut SiftKll, h: usize) {
         }
         let up_lo = s.lvl[h + 1] as usize;
         let up_sz = (s.lvl[h + 2] - s.lvl[h + 1]) as usize;
-        let mut w = up_lo - count;
+        let w0 = up_lo - count;
         let (mut p, mut u) = (0usize, 0usize);
-        while p < count || u < up_sz {
+        for w in w0..(w0 + count + up_sz) {
             let take_pick = u == up_sz || (p < count && *picks.add(p) <= *it.add(up_lo + u));
             *it.add(w) = if take_pick {
                 let v = *picks.add(p);
@@ -158,7 +158,6 @@ fn kll_compact_level(s: &mut SiftKll, h: usize) {
                 u += 1;
                 v
             };
-            w += 1;
         }
         let l0_start = s.lvl[0] as usize;
         let lower = lo - l0_start;
@@ -360,8 +359,8 @@ pub unsafe extern "C" fn sift_kll_merge(dst: *mut SiftKll, src: *const SiftKll) 
                 } else {
                     ptr::null()
                 };
-                let (mut i, mut j, mut w) = (0usize, 0usize, 0usize);
-                while i < da || j < sa {
+                let (mut i, mut j) = (0usize, 0usize);
+                for w in 0..(da + sa) {
                     let take_a = j == sa || (i < da && *a.add(i) <= *b.add(j));
                     *out_base.add(w) = if take_a {
                         let v = *a.add(i);
@@ -372,7 +371,6 @@ pub unsafe extern "C" fn sift_kll_merge(dst: *mut SiftKll, src: *const SiftKll) 
                         j += 1;
                         v
                     };
-                    w += 1;
                 }
             }
             lvl[h + 1] = lvl[h] + (da + sa) as u32;

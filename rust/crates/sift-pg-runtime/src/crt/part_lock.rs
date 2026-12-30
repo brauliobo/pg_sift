@@ -5,10 +5,9 @@ pub(crate) use crate::crt::host::runtime::{
     sift_r3_host_part_append_slots, sift_r3_host_part_lock_acquire,
     sift_r3_host_part_lock_mode_held, sift_r3_host_part_lock_release, sift_r3_host_part_stripes,
 };
-use crate::f1::scan::check_status;
-use core::ffi::c_void;
 use core::sync::atomic::{AtomicU64, Ordering, fence};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 const STRIPE_SIZE: usize = 128;
 #[repr(C, align(128))]
 #[derive(Debug)]
@@ -41,74 +40,59 @@ pub(crate) unsafe fn sift_rs_r3_part_lock_conditional(
     locator: *const CRelFileLocator,
     part_id: u32,
     mode: i32,
-    out_ok: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     unsafe {
-        let mut base = core::ptr::null_mut();
-        st_try!(sift_r3_host_part_stripes(&mut base, err));
-        {
-            let idx = sift_part_lock_stripe(locator, part_id) as usize;
-            let lock = base.byte_add(idx * STRIPE_SIZE);
-            *out_ok = sift_r3_host_lwlock_cond_acquire(lock, mode);
-        }
-        SiftStatus::Ok
+        let base = sift_r3_host_part_stripes()?;
+        let idx = sift_part_lock_stripe(locator, part_id) as usize;
+        Ok(sift_r3_host_lwlock_cond_acquire(
+            base.byte_add(idx * STRIPE_SIZE),
+            mode,
+        ))
     }
 }
 pub(crate) unsafe fn sift_rs_r3_part_unlock(
     locator: *const CRelFileLocator,
     part_id: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        let mut base = core::ptr::null_mut();
-        st_try!(sift_r3_host_part_stripes(&mut base, err));
-        {
-            let idx = sift_part_lock_stripe(locator, part_id) as usize;
-            let lock = base.byte_add(idx * STRIPE_SIZE);
-            sift_r3_host_lwlock_release(lock);
-        }
-        SiftStatus::Ok
+        let base = sift_r3_host_part_stripes()?;
+        let idx = sift_part_lock_stripe(locator, part_id) as usize;
+        sift_r3_host_lwlock_release(base.byte_add(idx * STRIPE_SIZE));
+        Ok(())
     }
 }
 unsafe fn resolve_stripe_pair(
     locator: *const CRelFileLocator,
     part_a: u32,
     part_b: u32,
-    err: &mut SiftErrBuf,
-) -> Result<(*mut c_void, usize, usize), SiftStatus> {
+) -> Result<(*mut u8, usize, usize), SiftError> {
     unsafe {
-        let mut base = core::ptr::null_mut();
-        check_status(sift_r3_host_part_stripes(&mut base, err))?;
+        let base = sift_r3_host_part_stripes()?;
         let (sa, sb) = (
             sift_part_lock_stripe(locator, part_a) as usize,
             sift_part_lock_stripe(locator, part_b) as usize,
         );
-        Ok((base.cast(), sa.min(sb), sa.max(sb)))
+        Ok((base, sa.min(sb), sa.max(sb)))
     }
 }
 #[inline]
-unsafe fn stripe_ptr(base: *mut u8, idx: usize) -> *mut c_void {
-    unsafe { base.byte_add(idx * STRIPE_SIZE).cast() }
+unsafe fn stripe_ptr(base: *mut u8, idx: usize) -> *mut u8 {
+    unsafe { base.byte_add(idx * STRIPE_SIZE) }
 }
 pub(crate) unsafe fn sift_rs_r3_part_lock_pair(
     locator: *const CRelFileLocator,
     part_a: u32,
     part_b: u32,
     lw_exclusive: i32,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
-        let (base, lo, hi) = resolve_stripe_pair(locator, part_a, part_b, err)?;
-        sift_r3_host_lwlock_acquire(stripe_ptr(base.cast(), lo).cast(), lw_exclusive, err)
-            .into_result()?;
+        let (base, lo, hi) = resolve_stripe_pair(locator, part_a, part_b)?;
+        sift_r3_host_lwlock_acquire(stripe_ptr(base, lo), lw_exclusive)?;
         if lo != hi
-            && let Err(st2) =
-                sift_r3_host_lwlock_acquire(stripe_ptr(base.cast(), hi).cast(), lw_exclusive, err)
-                    .into_result()
+            && let Err(e) = sift_r3_host_lwlock_acquire(stripe_ptr(base, hi), lw_exclusive)
         {
-            sift_r3_host_lwlock_release(stripe_ptr(base.cast(), lo).cast());
-            return Err(st2);
+            sift_r3_host_lwlock_release(stripe_ptr(base, lo));
+            return Err(e);
         }
     }
     Ok(())
@@ -117,13 +101,12 @@ pub(crate) unsafe fn sift_rs_r3_part_unlock_pair(
     locator: *const CRelFileLocator,
     part_a: u32,
     part_b: u32,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
-        let (base, lo, hi) = resolve_stripe_pair(locator, part_a, part_b, err)?;
-        sift_r3_host_lwlock_release(stripe_ptr(base.cast(), lo).cast());
+        let (base, lo, hi) = resolve_stripe_pair(locator, part_a, part_b)?;
+        sift_r3_host_lwlock_release(stripe_ptr(base, lo));
         if lo != hi {
-            sift_r3_host_lwlock_release(stripe_ptr(base.cast(), hi).cast());
+            sift_r3_host_lwlock_release(stripe_ptr(base, hi));
         }
     }
     Ok(())
@@ -159,39 +142,27 @@ pub(crate) unsafe fn sift_rs_r3_part_append_counter(
     locator: *const CRelFileLocator,
     part_id: u32,
     cd: bool,
-    out_ptr: *mut *mut AtomicU64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut AtomicU64, SiftError> {
     unsafe {
-        let mut slots = core::ptr::null_mut();
-        st_try!(sift_r3_host_part_append_slots(&mut slots, err));
-        {
-            let idx = (part_shard_hash(&*locator, u64::from(part_id), 0) as usize)
-                % SIFT_PART_APPEND_SLOTS;
-            let slot = slots.add(idx);
-            *out_ptr = if cd {
-                &raw mut (*slot).cd_appends
-            } else {
-                &raw mut (*slot).appends
-            };
-        }
-        SiftStatus::Ok
+        let slots = sift_r3_host_part_append_slots()?;
+        let idx =
+            (part_shard_hash(&*locator, u64::from(part_id), 0) as usize) % SIFT_PART_APPEND_SLOTS;
+        let slot = slots.add(idx);
+        Ok(if cd {
+            &raw mut (*slot).cd_appends
+        } else {
+            &raw mut (*slot).appends
+        })
     }
 }
 pub(crate) unsafe fn sift_rs_r3_part_appends_read(
     locator: *const CRelFileLocator,
     part_id: u32,
     cd: bool,
-    out_val: *mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<u64, SiftError> {
     unsafe {
-        let mut ctr = core::ptr::null_mut();
-        st_try!(sift_rs_r3_part_append_counter(
-            locator, part_id, cd, &mut ctr, err
-        ));
+        let ctr = sift_rs_r3_part_append_counter(locator, part_id, cd)?;
         fence(Ordering::SeqCst);
-        *out_val = (*ctr).load(Ordering::Relaxed);
-        SiftStatus::Ok
+        Ok((*ctr).load(Ordering::Relaxed))
     }
 }

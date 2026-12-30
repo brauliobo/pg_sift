@@ -467,10 +467,10 @@ pub unsafe extern "C" fn sift_cseg_bisect_slots(
         if !existing.is_null() {
             return existing.cast();
         }
-        let mut slots = 256u32;
-        while slots < BISECT_SLOTS_MAX && slots < n / 4 {
-            slots *= 2;
-        }
+        let slots = (n / 4)
+            .checked_next_power_of_two()
+            .unwrap_or(BISECT_SLOTS_MAX)
+            .clamp(256, BISECT_SLOTS_MAX);
         let mut k = DictKey::default();
         let mut seg_mcxt = ptr::null_mut();
         sift_flip7_dc_seg_key(seg, col, SLOTS_UNIT, &mut k, &mut seg_mcxt);

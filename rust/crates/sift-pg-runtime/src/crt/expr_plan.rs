@@ -7,6 +7,10 @@ use sift_col_am::expr_plan::{
 use sift_host::SiftError;
 use sift_pg_agg_plan::plan::s1::ast;
 use sift_pg_core::sys::crt::host_cb as native_ast;
+#[inline]
+fn nptr<T>(n: u64) -> *mut T {
+    core::ptr::with_exposed_provenance_mut(n as usize)
+}
 struct PgExprPlanHost;
 impl ExprPlanHost for PgExprPlanHost {
     fn node_tag(&self, n: u64) -> Result<u64, SiftError> {
@@ -38,11 +42,7 @@ impl ExprPlanHost for PgExprPlanHost {
             return Ok(sift_host::StackVec::new());
         }
         let mut out = sift_host::StackVec::new();
-        if sift_pg_agg_plan::plan::host::client::try_expr_children_fast(
-            n as usize as *mut sift_abi::PgNode,
-            false,
-            &mut out,
-        ) {
+        if sift_pg_agg_plan::plan::host::client::try_expr_children_fast(nptr(n), false, &mut out) {
             return Ok(out);
         }
         with_pg_children(n, 0, 0, false, |items| {
@@ -105,41 +105,38 @@ impl ExprPlanHost for PgExprPlanHost {
     }
     fn relabel_info(&self, rl: u64) -> Result<(u64, u32), SiftError> {
         Ok((
-            ast::relabel_argument(rl as usize as *mut _)?,
-            ast::relabel_type(rl as usize as *mut _)? as u32,
+            ast::relabel_argument(nptr(rl))?,
+            ast::relabel_type(nptr(rl))? as u32,
         ))
     }
     fn is_zero_interval(&self, c: u64) -> Result<bool, SiftError> {
-        Ok(ast::interval_constant(c as usize as *mut _)? != 0)
+        Ok(ast::interval_constant(nptr(c))? != 0)
     }
     fn volatile_or_srf(&self, n: u64) -> Result<bool, SiftError> {
-        Ok(ast::volatile(n as usize as *mut _)? != 0)
+        Ok(ast::volatile(nptr(n))? != 0)
     }
     fn initplan_ok(&self, root: u64, p: u64) -> Result<bool, SiftError> {
-        Ok(ast::plan_init_is_simple(root as usize as *mut _, p as usize as *mut _)? != 0)
+        Ok(ast::plan_init_is_simple(nptr(root), nptr(p))? != 0)
     }
     fn lut_subplan_ok(&self, root: u64, sp: u64) -> Result<bool, SiftError> {
-        Ok(ast::subplan_init_is_simple(root as usize as *mut _, sp as usize as *mut _)? != 0)
+        Ok(ast::subplan_init_is_simple(nptr(root), nptr(sp))? != 0)
     }
     fn subplan_param_ids(&self, sp: u64) -> Result<Vec<i32>, SiftError> {
-        let n = ast::subplan_param_count(sp as usize as *mut _)? as usize;
+        let n = ast::subplan_param_count(nptr(sp))? as usize;
         let mut out = Vec::with_capacity(n);
         for i in 0..n {
-            out.push(ast::subplan_param(sp as usize as *mut _, i as i64)? as i32);
+            out.push(ast::subplan_param(nptr(sp), i as i64)? as i32);
         }
         Ok(out)
     }
     fn subplan_cache_ok(&self, ps: u64, sp: u64) -> Result<bool, SiftError> {
-        Ok(ast::init_expression_state(ps as usize as *mut _, sp as usize as *mut _)? != 0)
+        Ok(ast::init_expression_state(nptr(ps), nptr(sp))? != 0)
     }
     fn coal_const_val(&self, c: u64, detoast_text: bool) -> Result<u64, SiftError> {
-        Ok(ast::constant_text(
-            c as usize as *mut _,
-            u64::from(detoast_text),
-        )?)
+        ast::constant_text(nptr(c), u64::from(detoast_text))
     }
     fn is_parallel_safe(&self, root: u64, n: u64) -> Result<bool, SiftError> {
-        Ok(ast::is_parallel_safe(root as usize as *mut _, n as usize as *mut _)? != 0)
+        Ok(ast::is_parallel_safe(nptr(root), nptr(n))? != 0)
     }
 }
 pub fn expr_executable(expr: u64) -> Result<bool, SiftError> {

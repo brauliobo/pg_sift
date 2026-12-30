@@ -373,7 +373,7 @@ pub unsafe fn sift_col_numeric_key_exact(scale: c_int, value: usize, key: *mut i
             return true;
         }
         let mut e = 4 * (weight - (nd as i32 - 1)) + scale;
-        while e < 0 && d.is_multiple_of(10) {
+        while e.is_negative() && d.is_multiple_of(10) {
             d /= 10;
             e += 1;
         }

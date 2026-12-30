@@ -14,9 +14,8 @@ use sift_pg_agg_plan::plan::host::join as join_host;
 use sift_pg_agg_plan::plan::join::pg::u64_p;
 use sift_pg_agg_plan::plan::join::pg::{
     CSiftAggGuardDim, ExprCbHeader, OID_BOOL, OID_DATERANGE, OID_INT4, OID_INT4RANGE,
-    OID_INT8RANGE, OID_TSRANGE, OID_TSTZRANGE, list_append, list_len, list_make_ptrs, list_nth,
-    p_u64, pc_u64, pg_copy_object, pg_cost_gucs, pg_expr_type, pg_node_tag, pg_strip_relabel,
-    pg_var_info,
+    OID_INT8RANGE, OID_TSRANGE, OID_TSTZRANGE, list_append, list_len, list_make_ptrs, p_u64,
+    pc_u64, pg_copy_object, pg_cost_gucs, pg_expr_type, pg_node_tag, pg_strip_relabel, pg_var_info,
 };
 use sift_pg_base::guard;
 #[repr(C)]
@@ -61,8 +60,12 @@ pub fn cb_mutate_subst_vars(ctx: *mut sift_abi::PgNode, n: u64) -> Result<u64, S
                     }
                     attno = pg_var_info(p_u64(ti[0]))?.1;
                 }
-                if val.is_null() && attno >= 1 && (attno as usize) <= list_len(cx.row.cast())? {
-                    val = list_nth(cx.row.cast(), (attno - 1) as usize)?.cast();
+                if val.is_null() && attno >= 1 {
+                    val = sift_pg_base::sys::pg_list_nth_ptr::<c_void>(
+                        cx.row.cast(),
+                        (attno - 1) as usize,
+                    )
+                    .unwrap_or(ptr::null_mut());
                 }
             }
             if val.is_null() {
@@ -213,9 +216,7 @@ pub(crate) fn handle_dg_ext(
                             let ctes = join_host::structs::query_tree(
                                 join_host::structs::planner(cr.cast())?[0],
                             )?[0];
-                            let n = list_len(ctes.cast())?;
-                            for i in 0..n {
-                                let cte = list_nth(ctes.cast(), i)?.cast::<c_void>();
+                            for cte in super::super::list_iter::<c_void>(ctes.cast()) {
                                 let ci = join_host::structs::cte(cte.cast(), p_u64(rte1.3))?;
                                 if ci[1] != 0 && pg_node_tag(p_u64(ci[0]))? == 33 {
                                     out[0] = 2;
@@ -249,21 +250,18 @@ pub(crate) fn handle_dg_ext(
                                 || q0[3] == 0
                                 || !q3[2].is_null()
                                 || list_len(q3[1].cast())? != 1
-                                || pg_node_tag(list_nth(q3[1].cast(), 0)?.cast())? != 34,
+                                || pg_node_tag(super::super::list_first(q3[1].cast()))? != 34,
                         )
                     };
                     if values_query_header_ok(c, bad) {
                         let q0 = join_host::structs::query_flags(a)?;
                         let q3 = join_host::structs::query_tree(a)?;
                         let rti =
-                            join_host::rangetblref_rtindex(list_nth(q3[1].cast(), 0)?.cast())?;
+                            join_host::rangetblref_rtindex(super::super::list_first(q3[1].cast()))?;
                         let vr0 = join_host::complex::tail::rte_by_index(p_u64(q0[1]), rti)?;
                         let vr1 = join_host::complex::tail::rte_subquery(p_u64(q0[1]), rti)?;
-                        let ntl = list_len(p_u64::<sift_abi::PgList>(q0[2]))?;
                         let mut tlexprs = 0u64;
-                        for i in 0..ntl {
-                            let te =
-                                list_nth(p_u64::<sift_abi::PgList>(q0[2]), i)?.cast::<c_void>();
+                        for te in super::super::list_iter::<c_void>(p_u64(q0[2])) {
                             tlexprs =
                                 list_append(tlexprs, join_host::structs::target(te.cast())?[0])?;
                         }
@@ -277,7 +275,7 @@ pub(crate) fn handle_dg_ext(
                 } else if b == 1 {
                     let q0 = join_host::structs::query_flags(a)?;
                     let mut n = if list_len(p_u64::<sift_abi::PgList>(q0[2]))? == 1 {
-                        let te = list_nth(p_u64::<sift_abi::PgList>(q0[2]), 0)?.cast::<c_void>();
+                        let te = super::super::list_first::<c_void>(p_u64(q0[2]));
                         let ti = join_host::structs::target(te.cast())?;
                         if ti[2] == 0 {
                             pg_strip_relabel(ti[0])?
@@ -309,7 +307,7 @@ pub(crate) fn handle_dg_ext(
                             && list_len(p_u64::<sift_abi::PgList>(rte1.2))? == 1
                         {
                             out[0] = join_host::ext::cte_func_series_nonempty(
-                                list_nth(p_u64::<sift_abi::PgList>(rte1.2), 0)?.cast(),
+                                super::super::list_first(p_u64(rte1.2)),
                             )?;
                         }
                     }

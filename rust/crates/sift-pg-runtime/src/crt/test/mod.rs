@@ -346,7 +346,11 @@ pub unsafe extern "C" fn sift_rs_core_test_bool_cb(
             (i0 & 0xFFFF_FFFF) as u32,
             p1,
         ),
-        1 => test::f1_store::ahead_next_cb(p0.cast(), p1.cast(), u0 as usize as *mut u64),
+        1 => test::f1_store::ahead_next_cb(
+            p0.cast(),
+            p1.cast(),
+            core::ptr::with_exposed_provenance_mut(u0 as usize),
+        ),
         _ => false,
     }
 }

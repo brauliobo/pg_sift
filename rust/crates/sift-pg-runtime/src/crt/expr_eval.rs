@@ -136,13 +136,8 @@ impl ExprEvalHost for CExprHost<'_> {
             } else {
                 (self.x.result_cx).cast::<c_void>()
             };
-            let (res, isnull) = eval_one_row_pub(
-                self.x,
-                self.inputs.as_ptr(),
-                r,
-                (rcx) as usize as u64,
-                to_cache,
-            )?;
+            let (res, isnull) =
+                eval_one_row_pub(self.x, self.inputs.as_ptr(), r, rcx.addr() as u64, to_cache)?;
             let sz = if to_cache && !self.x.eval_byval && !isnull {
                 executor::datum_size(res, 0, i64::from(self.x.eval_typlen as u16 as u64 as i16))?
                     as usize

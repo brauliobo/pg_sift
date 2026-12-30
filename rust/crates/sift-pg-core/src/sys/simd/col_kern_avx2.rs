@@ -137,9 +137,8 @@ unsafe fn bits_op_avx2(
             _mm256_storeu_si256(dst.add(i).cast(), vop(a, b));
             i += 4;
         }
-        while i < n {
-            *dst.add(i) = sop(*dst.add(i), *src.add(i));
-            i += 1;
+        for idx in i..n {
+            *dst.add(idx) = sop(*dst.add(idx), *src.add(idx));
         }
     }
 }
@@ -457,12 +456,11 @@ unsafe extern "C" fn colk_gather_stats_avx2(
                 s = s.wrapping_add(ts[j]);
             }
         }
-        while i < n {
-            let v = *a.add(*idx.add(i as usize) as usize);
+        for k in i..n {
+            let v = *a.add(*idx.add(k as usize) as usize);
             s = s.wrapping_add(v as u64);
             lo = lo.min(v);
             hi = hi.max(v);
-            i += 1;
         }
         *sum = s as i64;
         *mn = lo;

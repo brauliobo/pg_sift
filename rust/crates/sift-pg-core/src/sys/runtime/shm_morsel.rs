@@ -238,7 +238,10 @@ unsafe fn morsel_lane_claim(
         let lane = &(*q).lanes[lane_idx];
         let end = lane.end;
         let mut cur = lane.cursor.load(Ordering::Acquire);
-        while cur < end {
+        loop {
+            if cur >= end {
+                break;
+            }
             let part = morsel_part_of(q, cur);
             let part_end = morsel_part_start(q, part + 1);
             let run = morsel_run(end - cur, sharers).min(part_end - cur);

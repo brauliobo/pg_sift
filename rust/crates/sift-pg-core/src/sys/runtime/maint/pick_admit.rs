@@ -227,7 +227,7 @@ pub unsafe fn sift_rs_maint_needs_worker(
         };
         if d >= 0 {
             let mut cur = (*view.db_dir.add(d as usize)).head;
-            while runnable <= workers && cur >= 0 {
+            while cur >= 0 && runnable <= workers {
                 if is_candidate(cur as usize) {
                     runnable += 1;
                 }

@@ -86,7 +86,7 @@ fn record_phase_visit(which: usize) {
             let mut out = [usize::MAX; CRT_PHASE_NAMES.len()];
             {
                 let n = pg::sift_crt_pg_resource_count() as usize;
-                let res = pg::sift_crt_pg_resources() as usize as *const cache_prog::CSiftResource;
+                let res = pg::sift_crt_pg_resources().cast::<cache_prog::CSiftResource>();
                 if !res.is_null() {
                     for i in 0..n {
                         let id_p = (*res.add(i)).id;
@@ -119,7 +119,7 @@ pub(crate) unsafe fn mcxt_parent(
         if i0 != 0 {
             TopMemoryContext
         } else {
-            pg::sift_crt_pg_parent(p0) as usize as *mut sift_abi::HostMemCtx
+            pg::sift_crt_pg_parent(p0)
         }
     }
 }
@@ -145,7 +145,7 @@ pub(crate) fn prog_test_off() -> u64 {
 }
 pub(crate) fn prog_phase_op(i0: i64) -> *mut u8 {
     unsafe {
-        let phases = pg::sift_crt_pg_phases() as usize as *const cache_prog::CSiftPhase;
+        let phases = pg::sift_crt_pg_phases().cast::<cache_prog::CSiftPhase>();
         let n = pg::sift_crt_pg_phase_count() as i64;
         if i0 >= 0 && i0 < n && !phases.is_null() {
             ((*phases.add(i0 as usize))
@@ -176,7 +176,7 @@ pub(crate) fn prog_am_op(i0: i64) -> *mut u8 {
 }
 pub(crate) fn prog_res_phase(i0: i64) -> u64 {
     unsafe {
-        let res = pg::sift_crt_pg_resources() as usize as *const cache_prog::CSiftResource;
+        let res = pg::sift_crt_pg_resources().cast::<cache_prog::CSiftResource>();
         let n = pg::sift_crt_pg_resource_count() as i64;
         if i0 >= 0 && i0 < n && !res.is_null() {
             i64::from((*res.add(i0 as usize)).phase) as u64
@@ -195,8 +195,8 @@ pub(crate) fn prog_table_try() -> *mut u8 {
         .cast()
     }
 }
-pub(crate) unsafe fn prog_table_find(p0: *const u8) -> *mut u8 {
-    unsafe { sift_dsm_find(c"sift_progress_3".as_ptr(), p0.cast_mut().cast()).cast() }
+pub(crate) unsafe fn prog_table_find(p0: *mut u8) -> *mut u8 {
+    unsafe { sift_dsm_find(c"sift_progress_3".as_ptr(), p0.cast()).cast() }
 }
 pub(crate) fn prog_reg_hooks() -> u64 {
     unsafe {
@@ -209,11 +209,11 @@ pub(crate) fn prog_reg_hooks() -> u64 {
         0
     }
 }
-pub(crate) unsafe fn prog_rel_start(p0: *const u8, p1: *const u8) -> u64 {
+pub(crate) unsafe fn prog_rel_start(p0: *const u8, p1: *mut u8) -> u64 {
     unsafe {
         let mut raw = [0u32; 20];
         pg::sift_crt_pg_relation_info(p0.cast(), raw.as_mut_ptr().cast());
-        let out = &mut *p1.cast_mut().cast::<progress::CRelStartInfo>();
+        let out = &mut *p1.cast::<progress::CRelStartInfo>();
         out.db = MyDatabaseId;
         out.role = GetUserId();
         out.session = GetSessionUserId();
@@ -232,22 +232,16 @@ pub(crate) unsafe fn prog_rel_start(p0: *const u8, p1: *const u8) -> u64 {
         0
     }
 }
-pub(crate) unsafe fn prog_rel_name_am(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
+pub(crate) unsafe fn prog_rel_name_am(p0: *const u8, p1: *mut u8, am_out: *mut u32) {
     unsafe {
         let mut raw = [0u32; 20];
         pg::sift_crt_pg_relation_info(p0.cast(), raw.as_mut_ptr().cast());
         if !p1.is_null() {
-            sift_pg_base::guard::copy_opt(
-                raw.as_ptr().cast::<u8>().add(16),
-                p1.cast_mut().cast(),
-                64,
-            );
+            sift_pg_base::guard::copy_opt(raw.as_ptr().cast::<u8>().add(16), p1, 64);
         }
-        let am_out = i0 as usize as *mut u32;
         if !am_out.is_null() {
             *am_out = raw[3];
         }
-        0
     }
 }
 pub(crate) fn phase_visit(_i0: i64) -> u64 {
@@ -273,7 +267,7 @@ pub(crate) fn may_read_stats() -> u64 {
         ))
     }
 }
-pub(crate) unsafe fn verify_snap_info(p0: *const u8, p1: *const u8) -> u64 {
+pub(crate) unsafe fn verify_snap_info(p0: *const u8, p1: *mut u8) -> u64 {
     unsafe {
         let mut o = [0u64; 5];
         pg::sift_crt_pg_dir_info(p0.cast(), o.as_mut_ptr().cast());
@@ -287,11 +281,11 @@ pub(crate) unsafe fn verify_snap_info(p0: *const u8, p1: *const u8) -> u64 {
             hwm: u32,
             next_gen: u64,
         }
-        let out = &mut *p1.cast_mut().cast::<CSnapOut>();
-        out.segs = (o[0] as usize as *const u8).cast();
+        let out = &mut *p1.cast::<CSnapOut>();
+        out.segs = ptr::with_exposed_provenance(o[0] as usize);
         out.nsegs = (o[1] & 0xFFFF_FFFF) as i32;
         out.nchain = (o[1] >> 32) as i32;
-        out.chain = o[2] as usize as *const u32;
+        out.chain = ptr::with_exposed_provenance(o[2] as usize);
         out.version = (o[3] & 0xFFFF_FFFF) as u32;
         out.hwm = (o[3] >> 32) as u32;
         out.next_gen = o[4];
@@ -310,10 +304,10 @@ pub(crate) unsafe fn resowner_release(p0: *const u8) -> u64 {
         0
     }
 }
-pub(crate) unsafe fn buffile_close_quiet(p0: *const u8) -> u64 {
+pub(crate) unsafe fn buffile_close_quiet(p0: *mut u8) -> u64 {
     unsafe {
         if !p0.is_null() {
-            BufFileClose(p0.cast_mut().cast());
+            BufFileClose(p0.cast());
         }
         0
     }
@@ -328,11 +322,11 @@ pub(crate) fn meta_test_f1() -> u64 {
         0
     }
 }
-pub(crate) unsafe fn meta_rel_info(p0: *const u8, p1: *const u8) -> u64 {
+pub(crate) unsafe fn meta_rel_info(p0: *const u8, p1: *mut u8) -> u64 {
     unsafe {
         let mut o = [0u32; 5];
         pg::sift_crt_pg_locator(p0.cast(), o.as_mut_ptr().cast());
-        let out = &mut *p1.cast_mut().cast::<CMetaRelInfoOut>();
+        let out = &mut *p1.cast::<CMetaRelInfoOut>();
         out.oid = o[0];
         out.loc = CRelFileLocator {
             spc_oid: o[1],
@@ -345,22 +339,17 @@ pub(crate) unsafe fn meta_rel_info(p0: *const u8, p1: *const u8) -> u64 {
         0
     }
 }
-pub(crate) unsafe fn meta_ops_ptrs(p0: *const u8) -> u64 {
+pub(crate) unsafe fn meta_ops_ptrs(p0: *mut u8) -> u64 {
     unsafe {
-        let ptrs = sift_pg_base::guard::opt_slice_mut(p0.cast_mut().cast::<*const u8>(), 3);
+        let ptrs = sift_pg_base::guard::opt_slice_mut(p0.cast::<*const u8>(), 3);
         ptrs[0] = (&raw const sift_f2_inspect_ops).cast();
         ptrs[1] = (&raw const sift_f1_table_inspect_ops).cast();
         ptrs[2] = (&raw const sift_directory_inspect_ops).cast();
         0
     }
 }
-pub(crate) unsafe fn plan_cache_peek(p0: *const u8, p1: *const u8) -> u64 {
-    unsafe {
-        u64::from(plan::sift_col_meta_plan_cache_peek(
-            p0.cast(),
-            p1.cast_mut().cast(),
-        ))
-    }
+pub(crate) unsafe fn plan_cache_peek(p0: *const u8, p1: *mut u8) -> u64 {
+    unsafe { u64::from(plan::sift_col_meta_plan_cache_peek(p0.cast(), p1.cast())) }
 }
 pub(crate) unsafe fn wt_is_bulk(p0: *const sift_abi::HostWriteTarget) -> u64 {
     unsafe {

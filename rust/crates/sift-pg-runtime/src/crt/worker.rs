@@ -18,7 +18,7 @@ use crate::shm::maint::db::sift_maint_effective_max;
 use core::cell::RefCell;
 use core::ffi::c_char;
 use core::sync::atomic::Ordering;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_agg_plan_cold::plan::maint::orch_ext::sift_maint_async_enabled;
 pub const SIFT_WK_N: usize = 10;
 pub const SIFT_JOB_ORPHANS: i32 = 7;
@@ -311,9 +311,7 @@ pub(crate) unsafe fn sift_rs_r3_worker_register(
     kind: i32,
     subject: *const c_char,
     main_arg: usize,
-    out_ok: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     unsafe {
         let desc = &WORKER_KINDS[kind as usize];
         let Some((slot, claim)) = slot_claim(desc.tier) else {
@@ -323,30 +321,27 @@ pub(crate) unsafe fn sift_rs_r3_worker_register(
                 sift_r3_host_now_us(),
             );
             emit_refused(desc.job, subject);
-            *out_ok = false;
-            return SiftStatus::Ok;
+            return Ok(false);
         };
-        let mut ok = false;
-        let st = sift_r3_host_worker_register_bgw(
+        let ok = match sift_r3_host_worker_register_bgw(
             kind,
             JOB_NAMES[desc.job as usize].as_ptr().cast::<c_char>(),
             subject,
             main_arg,
             slot,
             claim,
-            &mut ok,
-            err,
-        );
-        if st != SiftStatus::Ok {
-            slot_give_back(slot, claim);
-            return st;
-        }
+        ) {
+            Ok(ok) => ok,
+            Err(e) => {
+                slot_give_back(slot, claim);
+                return Err(e);
+            }
+        };
         if !ok {
             slot_give_back(slot, claim);
             emit_refused(desc.job, subject);
         }
-        *out_ok = ok;
-        SiftStatus::Ok
+        Ok(ok)
     }
 }
 #[cfg(feature = "testing")]
@@ -373,18 +368,17 @@ pub extern "C" fn sift_worker_test_hold(n: i32) -> i32 {
     release_held_slots();
     let target = (n.max(0) as usize).min(SIFT_MAINT_MAX_WORKERS);
     let mut count = 0usize;
-    while count < target {
-        if let Some((slot, claim)) = slot_claim(SIFT_TIER_P0) {
-            WORKER.with(|c| {
-                let mut st = c.borrow_mut();
-                let idx = st.nheld;
-                st.held[idx] = (slot, claim);
-                st.nheld = idx + 1;
-            });
-            count += 1;
-        } else {
+    for _ in 0..target {
+        let Some((slot, claim)) = slot_claim(SIFT_TIER_P0) else {
             break;
-        }
+        };
+        WORKER.with(|c| {
+            let mut st = c.borrow_mut();
+            let idx = st.nheld;
+            st.held[idx] = (slot, claim);
+            st.nheld = idx + 1;
+        });
+        count += 1;
     }
     count as i32
 }

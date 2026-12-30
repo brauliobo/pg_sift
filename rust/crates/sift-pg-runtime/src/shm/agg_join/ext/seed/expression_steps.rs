@@ -28,10 +28,11 @@ pub fn cb_walk_subplan_may_vary(ctx: *mut u8, n: u64) -> Result<bool, SiftError>
             return Ok(true);
         }
         let subroots = join_host::complex::tail::planned_subplans(w.root.cast())?.0;
-        if plan_id > list_len(subroots.cast())? {
+        let Some(sub) =
+            (unsafe { sift_pg_base::sys::pg_list_nth_ptr::<c_void>(subroots.cast(), plan_id - 1) })
+        else {
             return Ok(true);
-        }
-        let sub = list_nth(subroots.cast(), plan_id - 1)?.cast::<c_void>();
+        };
         if sub.is_null() {
             return Ok(true);
         }
@@ -92,10 +93,14 @@ pub fn cb_mutate_strip_covered(ctx: *mut sift_abi::PgNode, n: u64) -> Result<u64
     join_host::mutate(n, ctx.cast(), 0, &[]).map(|out| out[0])
 }
 pub(super) fn values_cell_const(row: *mut u8, att: i32) -> Result<*mut u8, SiftError> {
-    if att < 1 || (att as usize) > list_len(row.cast())? {
+    if att < 1 {
         return Ok(ptr::null_mut());
     }
-    let mut cell = list_nth(row.cast(), (att - 1) as usize)?.cast::<c_void>();
+    let Some(mut cell) =
+        (unsafe { sift_pg_base::sys::pg_list_nth_ptr::<c_void>(row.cast(), (att - 1) as usize) })
+    else {
+        return Ok(ptr::null_mut());
+    };
     while pg_node_tag(cell.cast())? == 6 {
         cell = p_u64(join_host::relabeltype_arg(cell.cast())?);
     }

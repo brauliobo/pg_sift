@@ -164,7 +164,9 @@ pub unsafe fn host_dir_snap_info_try(
         let st = sift_pg_base::pg::pg_try_eb(err, || {
             d = Some(pg::dir_read_raw(index));
         });
-        sift_pg_base::try_status!(st);
+        if !st.is_ok() {
+            return st;
+        }
         let Some(d) = d else {
             return SiftStatus::ErrInvariant;
         };

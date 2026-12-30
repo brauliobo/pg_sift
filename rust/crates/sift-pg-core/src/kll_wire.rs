@@ -9,10 +9,16 @@ use sift_sketches::kll::{
 const KLL_CRC32C_TABLE: [u32; 256] = {
     let mut table = [0u32; 256];
     let mut i = 0usize;
-    while i < 256 {
+    loop {
+        if i == 256 {
+            break;
+        }
         let mut c = i as u32;
         let mut b = 0;
-        while b < 8 {
+        loop {
+            if b == 8 {
+                break;
+            }
             c = (c >> 1) ^ (0x82F6_3B78u32 & 0u32.wrapping_sub(c & 1));
             b += 1;
         }
@@ -314,19 +320,17 @@ pub unsafe extern "C" fn sift_kll_spec_col_is(
             };
             return spec.matches_name(target_str);
         }
-        let (mut i, mut j) = (0usize, 0usize);
-        while i < raw_bytes.len() && j < target_bytes.len() {
-            if raw_bytes[i] != target_bytes[j] {
+        let mut i = 0usize;
+        for &tb in target_bytes {
+            let Some(&rb) = raw_bytes.get(i) else {
+                return false;
+            };
+            if rb != tb {
                 return false;
             }
-            i += if col.quoted && raw_bytes[i] == b'"' {
-                2
-            } else {
-                1
-            };
-            j += 1;
+            i += if col.quoted && rb == b'"' { 2 } else { 1 };
         }
-        i == raw_bytes.len() && j == target_bytes.len()
+        i == raw_bytes.len()
     }
 }
 fn kll_spec_err_cstr(msg: &str) -> *const c_char {

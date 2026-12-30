@@ -199,7 +199,7 @@ pub unsafe extern "C" fn sift_fsst_encode(
         let tbl = &*t;
         let bytes = sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize);
         let (mut i, mut o) = (0usize, 0usize);
-        while i < bytes.len() {
+        while i != bytes.len() {
             i += put_code(tbl, bytes, i, out, &mut o);
         }
         o as u32
@@ -221,7 +221,10 @@ pub unsafe extern "C" fn sift_fsst_encode_safe_prefix(
         let bytes = sift_pg_base::guard::opt_slice(prefix.cast::<u8>(), plen as usize);
         let n = bytes.len();
         let (mut i, mut o) = (0usize, 0usize);
-        while i < n && i + usize::from(tbl.maxlen[usize::from(bytes[i])]) <= n {
+        while let Some(&b) = bytes.get(i) {
+            if i + usize::from(tbl.maxlen[usize::from(b)]) > n {
+                break;
+            }
             i += put_code(tbl, bytes, i, out, &mut o);
         }
         sift_pg_base::guard::write_opt(raw_len, i as u32);
@@ -292,7 +295,7 @@ pub unsafe extern "C" fn sift_fsst_read_table(t: *mut SiftFsst, p: *const u8, av
 unsafe fn decode_run(t: &SiftFsst, mut inp: *const u8, end: *const u8, outp: &mut *mut u8) -> bool {
     let mut out = *outp;
     unsafe {
-        while inp < end {
+        while inp != end {
             let code = usize::from(*inp);
             if inp.add(1) < end && code != usize::from(FSST_ESCAPE) && *inp.add(1) != FSST_ESCAPE {
                 let next = usize::from(*inp.add(1));
@@ -334,7 +337,7 @@ unsafe fn decode_checked(
 ) -> bool {
     let mut o = *outp;
     unsafe {
-        while inp < end {
+        while inp != end {
             let code = usize::from(*inp);
             let l = usize::from(t.len[code]);
             let esc = code == usize::from(FSST_ESCAPE);

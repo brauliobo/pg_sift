@@ -710,7 +710,7 @@ fn run_par_group(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
     let mut done = 0i32;
     let mut bad = 0u64;
     let mut seen_groups = 0u64;
-    while done < loops {
+    for _ in 0..loops {
         st.tally.fill(TallySlot::default());
         unsafe {
             pg_leaf!(TestParallel; n2: rows, n1: 1, n0: 8, p0: ptr::from_mut(&mut st), i0: i64::from(workers), b0: groups > SIFT_PAR_GROUP_LOW).call_checked(err)?

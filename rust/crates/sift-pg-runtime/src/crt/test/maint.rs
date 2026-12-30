@@ -388,7 +388,12 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             if kind == SIFT_MK_N as i32 && job != "any" {
                 return Err(ct_err(&format!("unknown maintenance job \"{job}\""), err));
             }
-            let mut w = sift_pg_base::req!(CSiftMaintTestWatch; db, rel, kind);
+            let mut w = CSiftMaintTestWatch {
+                db,
+                rel,
+                kind,
+                ..Default::default()
+            };
             unsafe {
                 pg_leaf!(TestMaintenance; n1: 8, n0: 8, b0: reset, p1: ptr::from_mut(&mut w))
                     .call_checked(err)?

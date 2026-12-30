@@ -4,13 +4,12 @@ use crate::bm25::simd::{
 };
 use core::ffi::c_int;
 #[inline(always)]
-pub(crate) unsafe fn max_off_tail(t: *const u64, mut i: u32, n: u32, mut m: u32) -> u32 {
-    while i < n {
-        let o = (unsafe { *t.add(i as usize) } & 0xFFFF) as u32;
+pub(crate) unsafe fn max_off_tail(t: *const u64, i: u32, n: u32, mut m: u32) -> u32 {
+    for idx in i..n {
+        let o = (unsafe { *t.add(idx as usize) } & 0xFFFF) as u32;
         if o > m {
             m = o;
         }
-        i += 1;
     }
     m
 }
@@ -24,8 +23,8 @@ pub(crate) unsafe fn grp_scan_tail(
     out: GrpScanOut,
 ) {
     unsafe {
-        while j < n {
-            let v = *t.add(j as usize);
+        for idx in j..n {
+            let v = *t.add(idx as usize);
             if ((v >> (16 + SIFT_GROUP_SHIFT)) as u32) != gid {
                 break;
             }
@@ -38,7 +37,7 @@ pub(crate) unsafe fn grp_scan_tail(
             if o > mo {
                 mo = o;
             }
-            j += 1;
+            j = idx + 1;
         }
         *out.cnt = j;
         *out.npages = np;
@@ -75,20 +74,19 @@ unsafe fn ef_flush_lows(lo_buf: &[u64; SIFT_LIST_BLOCK], cnt: u32, l: u32, lows:
 #[inline(always)]
 pub(crate) fn ef_pack_tail(
     args: &EfPackInput,
-    mut k: u32,
+    k: u32,
     lo_buf: &mut [u64; SIFT_LIST_BLOCK],
     hi_buf: &mut [u64; SIFT_LIST_BLOCK],
 ) {
     unsafe {
         let mask = (1u64 << args.l) - 1;
-        while k < args.cnt {
-            let tk = *args.t.add(k as usize);
+        for idx in k..args.cnt {
+            let tk = *args.t.add(idx as usize);
             let blk = (tk >> 16) as u32;
             let off = (tk & 0xFFFF) as u32;
             let v = ((u64::from(blk) << args.ob) | u64::from(off - 1)).wrapping_sub(args.x0);
-            lo_buf[k as usize] = v & mask;
-            hi_buf[k as usize] = (v >> args.l) + u64::from(k);
-            k += 1;
+            lo_buf[idx as usize] = v & mask;
+            hi_buf[idx as usize] = (v >> args.l) + u64::from(idx);
         }
         if args.l != 0 {
             ef_flush_lows(lo_buf, args.cnt, args.l, args.lows);
@@ -101,23 +99,22 @@ pub(crate) fn ef_pack_tail(
 #[inline(always)]
 pub(crate) unsafe fn om_scan_tail(
     om: *const u64,
-    mut k: u32,
+    k: u32,
     nwords: u32,
     (mut c, mut hi): (u32, u32),
     count: *mut u32,
     maxbit: *mut u32,
 ) {
     unsafe {
-        while k < nwords {
-            let w = *om.add(k as usize);
+        for idx in k..nwords {
+            let w = *om.add(idx as usize);
             if w != 0 {
-                let top = (k & 7) * 64 + nbits64(w);
+                let top = (idx & 7) * 64 + nbits64(w);
                 c += w.count_ones();
                 if top > hi {
                     hi = top;
                 }
             }
-            k += 1;
         }
         *count = c;
         *maxbit = hi;

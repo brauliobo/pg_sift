@@ -77,14 +77,11 @@ pub(crate) unsafe extern "C" fn sift_crt_status_candidate(
 ) -> SiftStatus {
     unsafe {
         *emit = false;
-        match crate::csys::sql_status::sift_rs_status_one(&*candidate.cast(), row.cast(), &mut *err)
-        {
-            Ok(should_emit) => {
-                *emit = should_emit;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
+        super::write_out_res(
+            emit,
+            err,
+            crate::csys::sql_status::sift_rs_status_one(&*candidate.cast(), row.cast()),
+        )
     }
 }
 #[inline]
@@ -177,11 +174,7 @@ sql_entry!(sift_test_plan_work_entry, |_fc, d, _n, err| unsafe {
         w.lateral_copies,
         w.plan_passes
     );
-    super::write_out_res(
-        d,
-        err,
-        pg::sift_crt_pg_cstring_text(s.as_ptr().cast_mut().cast()),
-    )
+    super::write_out_res(d, err, pg::sift_crt_pg_cstring_text(s.as_ptr().cast()))
 });
 sql_entry!(sift_may_inspect_sql_entry, |fc, d, _n, err| unsafe {
     let (isnull, relid) = fc_opt_relid(fc.cast());
@@ -264,65 +257,59 @@ sql_entry!(sift_tokenize_entry, |fc, _d, _n, err| unsafe {
     super::write_res(err, sql_inspect::sift_crt_tokenize(fc.cast()))
 });
 sql_entry!(sift_index_format_entry, |fc, d, _n, err| unsafe {
-    sql::sift_crt_index_format(fc.cast(), fc_relid(fc.cast()), &mut *err)
-        .map(|v| *d = v)
-        .err()
-        .unwrap_or(SiftStatus::Ok)
+    super::write_out_res(
+        d,
+        err,
+        sql::sift_crt_index_format(fc.cast(), fc_relid(fc.cast())),
+    )
 });
 sql_entry!(sift_parts_entry, |fc, _d, _n, err| unsafe {
-    sql::sift_crt_parts(fc.cast(), fc_relid(fc.cast()), &mut *err)
-        .err()
-        .unwrap_or(SiftStatus::Ok)
+    super::write_res(err, sql::sift_crt_parts(fc.cast(), fc_relid(fc.cast())))
 });
 sql_entry!(sift_space_entry, |fc, _d, _n, err| unsafe {
-    sql::sift_crt_space(fc.cast(), fc_relid(fc.cast()), &mut *err)
-        .err()
-        .unwrap_or(SiftStatus::Ok)
+    super::write_res(err, sql::sift_crt_space(fc.cast(), fc_relid(fc.cast())))
 });
 sql_entry!(sift_maintain_entry, |fc, _d, _n, err| unsafe {
-    sql::sift_crt_maintain(fc.cast(), fc_relid(fc.cast()), &mut *err)
-        .err()
-        .unwrap_or(SiftStatus::Ok)
+    super::write_res(err, sql::sift_crt_maintain(fc.cast(), fc_relid(fc.cast())))
 });
 sql_entry!(sift_status_entry, |fc, _d, _n, err| unsafe {
     let (isnull, relid) = fc_opt_relid(fc.cast());
-    sql::sift_crt_status(fc.cast(), !isnull, relid, false, &mut *err)
-        .err()
-        .unwrap_or(SiftStatus::Ok)
+    super::write_res(err, sql::sift_crt_status(fc.cast(), !isnull, relid, false))
 });
 sql_entry!(sift_status_health_entry, |fc, _d, _n, err| unsafe {
     let (isnull, relid) = fc_opt_relid(fc.cast());
-    sql::sift_crt_status(fc.cast(), !isnull, relid, true, &mut *err)
-        .err()
-        .unwrap_or(SiftStatus::Ok)
+    super::write_res(err, sql::sift_crt_status(fc.cast(), !isnull, relid, true))
 });
 sql_entry!(sift_derived_lag_entry, |fc, d, n, err| unsafe {
     *d = 0;
     *n = true;
-    crate::csys::sql_status::sift_rs_derived_lag(fc_relid(fc.cast()), &mut *err)
-        .map(|opt| {
+    super::write_res(
+        err,
+        crate::csys::sql_status::sift_rs_derived_lag(fc_relid(fc.cast())).map(|opt| {
             if let Some(v) = opt {
                 *d = v;
                 *n = false;
             }
-        })
-        .err()
-        .unwrap_or(SiftStatus::Ok)
+        }),
+    )
 });
 sql_entry!(
     sift_table_options_unapplied_entry,
     |fc, d, _n, err| unsafe {
-        crate::csys::sql_status::sift_rs_table_options_unapplied(fc_relid(fc.cast()), &mut *err)
-            .map(|ok| *d = usize::from(ok))
-            .err()
-            .unwrap_or(SiftStatus::Ok)
+        super::write_out_res(
+            d,
+            err,
+            crate::csys::sql_status::sift_rs_table_options_unapplied(fc_relid(fc.cast()))
+                .map(usize::from),
+        )
     }
 );
 sql_entry!(sift_l0_backlog_due_entry, |fc, d, _n, err| unsafe {
-    crate::csys::sql_status::sift_rs_l0_backlog_due(fc_relid(fc.cast()), &mut *err)
-        .map(|ok| *d = usize::from(ok))
-        .err()
-        .unwrap_or(SiftStatus::Ok)
+    super::write_out_res(
+        d,
+        err,
+        crate::csys::sql_status::sift_rs_l0_backlog_due(fc_relid(fc.cast())).map(usize::from),
+    )
 });
 #[cfg(feature = "testing")]
 sql_entry!(sift_test_f2_epoch_leave_entry, |fc, _d, _n, err| unsafe {
@@ -487,8 +474,8 @@ pub(crate) unsafe extern "C" fn limits_assign_cb(
     extra: *mut sift_abi::handles::GucExtra,
 ) {
     unsafe {
-        let defs = pg::sift_crt_pg_defaults() as usize as *const i64;
-        let eff = pg::sift_crt_pg_effective() as usize as *mut i64;
+        let defs = pg::sift_crt_pg_defaults();
+        let eff = pg::sift_crt_pg_effective();
         let count = pg::sift_crt_pg_limit_count() as usize;
         misc::sift_crt_limits_assign(extra.cast(), defs, eff, count);
     }

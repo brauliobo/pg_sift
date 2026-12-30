@@ -241,9 +241,8 @@ pub(crate) unsafe fn popcount_words_inline(p: *const u8, n: usize) -> u64 {
             c += u64::from(ld8(p.add(i)).count_ones());
             i += 8;
         }
-        while i < n {
-            c += u64::from((*p.add(i)).count_ones());
-            i += 1;
+        for idx in i..n {
+            c += u64::from((*p.add(idx)).count_ones());
         }
         c
     }
@@ -251,23 +250,20 @@ pub(crate) unsafe fn popcount_words_inline(p: *const u8, n: usize) -> u64 {
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 #[inline(always)]
 pub(crate) unsafe fn and_wide_gen(d: *mut u8, a: *const u8, b: *const u8, w: u32) -> bool {
-    let (mut acc, mut q) = (0u64, 0u32);
-    while q < w {
+    let mut acc = 0u64;
+    for q in (0..w).step_by(8) {
         unsafe {
             let x = ld8(a.add(q as usize)) & ld8(b.add(q as usize));
             st8(d.add(q as usize), x);
             acc |= x;
         }
-        q += 8;
     }
     acc != 0
 }
 #[inline(always)]
 pub(crate) unsafe fn or_wide_gen(d: *mut u8, a: *const u8, wa: u32, b: *const u8, wb: u32, w: u32) {
-    let mut q = 0u32;
-    while q < w {
+    for q in (0..w).step_by(8) {
         unsafe { st8(d.add(q as usize), ldq(a, wa, q) | ldq(b, wb, q)) };
-        q += 8;
     }
 }
 #[inline(always)]
@@ -278,23 +274,21 @@ pub(crate) unsafe fn andnot_wide_gen(
     wb: u32,
     w: u32,
 ) -> bool {
-    let (mut acc, mut q) = (0u64, 0u32);
-    while q < w {
+    let mut acc = 0u64;
+    for q in (0..w).step_by(8) {
         unsafe {
             let x = ld8(a.add(q as usize)) & !ldq(b, wb, q);
             st8(d.add(q as usize), x);
             acc |= x;
         }
-        q += 8;
     }
     acc != 0
 }
 #[inline(always)]
 pub(crate) unsafe fn cnt_wide_gen(a: *const u8, b: *const u8, w: u32) -> u64 {
-    let (mut c, mut q) = (0u64, 0u32);
-    while q < w {
+    let mut c = 0u64;
+    for q in (0..w).step_by(8) {
         c += u64::from((unsafe { ld8(a.add(q as usize)) & ld8(b.add(q as usize)) }).count_ones());
-        q += 8;
     }
     c
 }
@@ -519,8 +513,8 @@ where
 }
 #[inline(always)]
 unsafe fn emit_tids_inline(x: *const u8, w: u32, blk: u64, out: *mut u64) -> u32 {
-    let (mut n, mut q) = (0u32, 0u32);
-    while q < w {
+    let mut n = 0u32;
+    for q in (0..w).step_by(8) {
         unsafe {
             let mut v = if w < 8 {
                 ldn(x, w)
@@ -533,7 +527,6 @@ unsafe fn emit_tids_inline(x: *const u8, w: u32, blk: u64, out: *mut u64) -> u32
                 v &= v - 1;
             }
         }
-        q += 8;
     }
     n
 }
@@ -606,8 +599,8 @@ pub(crate) unsafe fn grp_ranks_inline(gs: &SiftGrp, gu: &SiftGrp, rank: *mut u32
                         );
                     }
                     done = is;
-                    let (mut before, mut q) = (0u32, 0u32);
-                    while q < ws {
+                    let mut before = 0u32;
+                    for q in (0..ws).step_by(8) {
                         let vs = if ws < 8 {
                             ldn(xs, ws)
                         } else {
@@ -627,7 +620,6 @@ pub(crate) unsafe fn grp_ranks_inline(gs: &SiftGrp, gu: &SiftGrp, rank: *mut u32
                             v &= v - 1;
                         }
                         before += vs.count_ones();
-                        q += 8;
                     }
                 }
                 ks += 1;

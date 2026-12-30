@@ -61,8 +61,8 @@ pub(crate) struct CSiftResource {
 }
 super::host_fns! { unsafe
     pub(crate) fn sift_r3_host_mcxt_parent(cx: *mut HostMemCtx) -> *mut HostMemCtx => q::mcxt_parent(cx, 0);
-    pub(crate) fn sift_r3_host_mcxt_firstchild(cx: *mut HostMemCtx) -> *mut HostMemCtx => pg::sift_crt_pg_first_child(cx) as usize as *mut HostMemCtx;
-    pub(crate) fn sift_r3_host_mcxt_nextchild(cx: *mut HostMemCtx) -> *mut HostMemCtx => pg::sift_crt_pg_next_child(cx) as usize as *mut HostMemCtx;
+    pub(crate) fn sift_r3_host_mcxt_firstchild(cx: *mut HostMemCtx) -> *mut HostMemCtx => pg::sift_crt_pg_first_child(cx);
+    pub(crate) fn sift_r3_host_mcxt_nextchild(cx: *mut HostMemCtx) -> *mut HostMemCtx => pg::sift_crt_pg_next_child(cx);
     pub(crate) fn sift_r3_host_mcxt_set_parent(cx: *mut HostMemCtx, parent: *mut HostMemCtx) => { super::pg_syms::MemoryContextSetParent(cx, parent); };
     pub fn sift_r3_host_mcxt_delete(cx: *mut HostMemCtx) => { super::pg_syms::MemoryContextDelete(cx); };
     pub(crate) fn sift_r3_host_mcxt_register_cb(cx: *mut HostMemCtx, cb: *mut CMemContextCallback) => { super::pg_syms::MemoryContextRegisterResetCallback(cx, cb.cast()); };
@@ -73,7 +73,7 @@ super::host_fns! { unsafe
     pub(crate) fn sift_r3_host_spin_unlock(lock: *mut SlockT) => { sift_shm_host_spin_unlock(lock.cast()); };
     pub(crate) fn sift_r3_host_prog_read_io(out_io13: *mut u64, out_xlog: *mut u64) => { pg::sift_crt_pg_read_usage(out_io13.cast(), out_xlog.cast()); };
     pub(crate) fn sift_r3_host_prog_rel_start_info(rel: *mut HostRel, out: *mut CRelStartInfo) => { q::prog_rel_start(rel.cast(), out.cast()); };
-    pub(crate) fn sift_r3_host_prog_rel_name_am(index: *mut HostRel, out_name: *mut c_char, out_am: *mut u32) => { q::prog_rel_name_am(index.cast(), out_name.cast(), out_am as usize as i64); };
+    pub(crate) fn sift_r3_host_prog_rel_name_am(index: *mut HostRel, out_name: *mut c_char, out_am: *mut u32) => { q::prog_rel_name_am(index.cast(), out_name.cast(), out_am); };
     pub(crate) fn sift_r3_host_prog_emit_notice(msg: *const c_char) => { pg_global::result(|| pg::sift_crt_pg_notice(msg.cast_mut().cast())); };
 }
 super::host_fns! {
@@ -106,7 +106,7 @@ pub(crate) unsafe fn sift_r3_host_cache_create_slab(
             err,
             (|| {
                 let (cx, hdr) = op::mcxt_create_slab(slot_size as u64)?;
-                *out_cx = cx as usize as *mut HostMemCtx;
+                *out_cx = cx;
                 *out_hdr = hdr as usize;
                 Ok(())
             })(),
@@ -250,7 +250,7 @@ pub unsafe extern "C" fn sift_cache_discard_all() {
 pub(crate) use crate::crt::host::leaf::op_par::init_cache as sift_cache_budget_define_gucs;
 super::host_fns! { unsafe
     pub(crate) fn sift_r3_host_cache_slab_alloc(track_cx: *mut HostMemCtx, slot_size: usize, out_ptr: &mut *mut u8, err: *mut SiftErrBuf) -> SiftStatus => super::write_out_res(out_ptr, err, pg::sift_crt_pg_alloc_zero(track_cx, slot_size as u64));
-    pub(crate) fn sift_r3_host_cache_create_root(out_cx: &mut *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus => super::write_out_res(out_cx, err, pg::sift_crt_pg_create_cache_root().map(|v| v as usize as *mut HostMemCtx));
+    pub(crate) fn sift_r3_host_cache_create_root(out_cx: &mut *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus => super::write_out_res(out_cx, err, pg::sift_crt_pg_create_cache_root());
     pub(crate) fn sift_r3_host_cache_call_oldest(kind: *const CCacheKind, out_tick: &mut u64, err: *mut SiftErrBuf) -> SiftStatus => super::write_out_res(out_tick, err, pg::sift_crt_pg_cache_oldest(kind.cast_mut().cast()));
     pub(crate) fn sift_r3_host_cache_call_evict_one(kind: *const CCacheKind, out_did: &mut bool, err: *mut SiftErrBuf) -> SiftStatus => super::write_out_res(out_did, err, pg::sift_crt_pg_evict_one(kind.cast_mut().cast()).map(|v| v != 0));
     pub(crate) fn sift_r3_host_cache_call_evict_all(kind: *const CCacheKind, err: &mut SiftErrBuf) -> SiftStatus => super::write_res(err, pg::sift_crt_pg_evict_all(kind.cast_mut().cast()));

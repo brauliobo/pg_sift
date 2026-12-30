@@ -711,10 +711,13 @@ pub unsafe fn sift_lease_page_fill(blks: *const u32, n: i32) -> i32 {
             let mut w = (*sv.pool_word).load(Ordering::Relaxed);
             let mut fresh = 0u32;
             let mut free = !pool_mask(w);
-            while kept < n && free != 0 {
+            for k in 0..n {
+                if free == 0 {
+                    break;
+                }
                 let i = free.trailing_zeros() as usize;
-                (*sv.pool_page.add(i)).store(*blks.add(kept as usize), Ordering::Relaxed);
-                kept += 1;
+                (*sv.pool_page.add(i)).store(*blks.add(k as usize), Ordering::Relaxed);
+                kept = k + 1;
                 fresh |= 1u32 << i;
                 free &= free - 1;
             }
@@ -750,8 +753,11 @@ pub unsafe fn sift_lease_page_drain(loc: *const RelFileLocator, blks: *mut u32) 
         let cl = sift_shm_host_lease_claim_lock(t, claim_shard(loc));
         let mut n = 0usize;
         sift_shm_host_lwlock_acq(cl.cast(), true);
-        while n < SIFT_LEASE_PAGES && sift_lease_page_take(loc, blks.add(n), 1) {
-            n += 1;
+        for k in 0..SIFT_LEASE_PAGES {
+            if !sift_lease_page_take(loc, blks.add(k), 1) {
+                break;
+            }
+            n = k + 1;
         }
         sift_shm_host_lwlock_rel(cl.cast());
         n as i32

@@ -1,11 +1,8 @@
 //! PostgreSQL runtime, maintenance, shared memory and SIMD dispatch.
-#[cfg(feature = "host-pg")]
-#[macro_use]
-extern crate sift_pg_core;
 use sift_abi::SiftRsCpu;
-use sift_pg_base::{abi, c, guard};
 #[cfg(feature = "host-pg")]
-use sift_pg_base::{pg, try_status};
+use sift_pg_base::pg;
+use sift_pg_base::{abi, c, guard};
 use sift_pg_bm25 as bm25;
 #[cfg(feature = "host-pg")]
 use sift_pg_col as col;

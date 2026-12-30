@@ -204,15 +204,13 @@ pub(crate) unsafe fn unpack_range32_rows(
             sift_pg_base::guard::opt_slice_mut(out, rows as usize).fill(fill);
             return;
         }
-        let mut row = 0u32;
-        while row < rows {
-            let r_blk = (rows - row).min(32);
+        for row0 in (0..rows).step_by(32) {
+            let r_blk = (rows - row0).min(32);
             for r in 0..r_blk {
                 let bp = r * w;
                 let s = bp & 31;
                 let a = src.add(((bp >> 5) as usize) * 32);
-                *out.add(row as usize) = eval_row(a, s, s + w > 32);
-                row += 1;
+                *out.add((row0 + r) as usize) = eval_row(a, s, s + w > 32);
             }
             src = src.add(pack_stride(r_blk, w));
         }
@@ -356,9 +354,8 @@ pub unsafe extern "C" fn cc_unpack_range32_sc(
         if nw > 0 {
             sift_pg_base::guard::opt_slice_mut(bits, nw).fill(0);
         }
-        let mut row = 0u32;
-        while row < rows {
-            let r_blk = (rows - row).min(32);
+        for row0 in (0..rows).step_by(32) {
+            let r_blk = (rows - row0).min(32);
             for r in 0..r_blk {
                 let bp = r * w;
                 let (s, mut m) = (bp & 31, 0u32);
@@ -376,8 +373,8 @@ pub unsafe extern "C" fn cc_unpack_range32_sc(
                         m |= 1u32 << l;
                     }
                 }
+                let row = row0 + r;
                 *bits.add((row / 2) as usize) |= u64::from(m) << ((row & 1) * 32);
-                row += 1;
             }
             src = src.add(pack_stride(r_blk, w));
         }

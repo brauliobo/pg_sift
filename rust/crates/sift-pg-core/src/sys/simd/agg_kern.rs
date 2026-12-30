@@ -292,8 +292,8 @@ pub(crate) fn sv_eq(a: &SiftStrView, b: &SiftStrView) -> bool {
     if a.len <= 12 {
         return a.u == b.u;
     }
-    let pa = (a.u as usize as *const u8).wrapping_add(4);
-    let pb = (b.u as usize as *const u8).wrapping_add(4);
+    let pa = core::ptr::with_exposed_provenance::<u8>(a.u as usize).wrapping_add(4);
+    let pb = core::ptr::with_exposed_provenance::<u8>(b.u as usize).wrapping_add(4);
     let rem = (a.len - 4) as usize;
     unsafe { sift_pg_base::guard::opt_slice(pa, rem) == sift_pg_base::guard::opt_slice(pb, rem) }
 }
@@ -349,7 +349,7 @@ pub fn agg_hash_core(w0: u64, mut r: &[u8], total: u32) -> u64 {
 #[inline(always)]
 pub(crate) fn sv_hash(h: u64, v: &SiftStrView, mix: bool) -> u64 {
     if v.len > 12 {
-        let p = v.u as usize as *const u8;
+        let p = core::ptr::with_exposed_provenance::<u8>(v.u as usize);
         let bytes = unsafe { sift_pg_base::guard::opt_slice(p, v.len as usize) };
         return hash_step(h, agg_hash_bytes(bytes), mix);
     }
@@ -431,13 +431,13 @@ pub(crate) unsafe fn mask_tail_finish(
     a: *const u64,
     b: *const u64,
     c: *const u64,
-    mut w: usize,
+    w: usize,
     n: u16,
     andn: bool,
     mut pc: u64,
 ) -> u16 {
     let nw = ak_nw(n);
-    while w < nw {
+    for w in w..nw {
         unsafe {
             let av = *a.add(w);
             let bv = *b.add(w);
@@ -451,7 +451,6 @@ pub(crate) unsafe fn mask_tail_finish(
             *dst.add(w) = v;
             pc += u64::from(popcount_u64(v));
         }
-        w += 1;
     }
     pc as u16
 }
@@ -591,12 +590,11 @@ pub(crate) unsafe fn mask_and_gran_with(
     b: *const u64,
     n: u16,
 ) -> u16 {
-    let (mut pc, mut from) = (0u32, 0u32);
-    while from < u32::from(n) {
+    let mut pc = 0u32;
+    for from in (0..u32::from(n)).step_by(SIFT_VEC_LEN) {
         let len = (u32::from(n) - from).min(SIFT_VEC_LEN as u32) as u16;
         let off = (from / 64) as usize;
         pc += u32::from(unsafe { mask_and_fn(dst.add(off), a.add(off), b.add(off), len) });
-        from += SIFT_VEC_LEN as u32;
     }
     pc as u16
 }

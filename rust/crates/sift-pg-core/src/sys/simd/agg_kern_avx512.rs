@@ -253,11 +253,10 @@ unsafe extern "C" fn ak_lin_i64_avx512(
             _mm512_storeu_si512(dst.add(i).cast(), _mm512_add_epi64(va, vb));
             i += 8;
         }
-        while i < len {
-            let av = (*a.add(i) as u64).wrapping_mul(i64::from(ka) as u64);
-            let bv = (*b.add(i) as u64).wrapping_mul(i64::from(kb) as u64);
-            *dst.add(i) = av.wrapping_add(bv) as i64;
-            i += 1;
+        for idx in i..len {
+            let av = (*a.add(idx) as u64).wrapping_mul(i64::from(ka) as u64);
+            let bv = (*b.add(idx) as u64).wrapping_mul(i64::from(kb) as u64);
+            *dst.add(idx) = av.wrapping_add(bv) as i64;
         }
     }
 }
@@ -274,9 +273,8 @@ unsafe extern "C" fn ak_mulw_i64_avx512(dst: *mut i64, a: *const i64, b: *const 
             _mm512_storeu_si512(dst.add(i).cast(), _mm512_mullo_epi64(va, vb));
             i += 8;
         }
-        while i < len {
-            *dst.add(i) = (*a.add(i) as u64).wrapping_mul(*b.add(i) as u64) as i64;
-            i += 1;
+        for idx in i..len {
+            *dst.add(idx) = (*a.add(idx) as u64).wrapping_mul(*b.add(idx) as u64) as i64;
         }
     }
 }

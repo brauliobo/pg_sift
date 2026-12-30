@@ -248,7 +248,7 @@ pub unsafe extern "C" fn sift_hybrid_begin(
 ) -> *mut CSiftHybridRun {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            let cx = pg::sift_crt_pg_create_allocset(parent, c"sift hybrid".as_ptr().cast_mut())?;
+            let cx = pg::sift_crt_pg_create_allocset(parent, c"sift hybrid".as_ptr())?;
             let r_raw =
                 pg::sift_crt_pg_alloc_zero(cx, core::mem::size_of::<CSiftHybridRun>() as u64)?;
             if dir != SIFT_HYB_COL_TO_BM25 && dir != SIFT_HYB_BM25_TO_COL {

@@ -74,18 +74,18 @@ pub(crate) unsafe fn wrk_reg_bgw(
         )
     }
 }
-pub(crate) fn wrk_subject_db() -> Result<u64, SiftError> {
+pub(crate) fn wrk_subject_db() -> Result<*mut core::ffi::c_char, SiftError> {
     unsafe {
         let db =
             crate::crt::host::pg_syms::get_database_name(crate::crt::host::pg_syms::MyDatabaseId);
         if db.is_null() {
-            Ok(pg::sift_crt_pg_strdup(c"db".as_ptr().cast_mut())?.addr() as u64)
+            pg::sift_crt_pg_strdup(c"db".as_ptr())
         } else {
-            Ok(db as usize as u64)
+            Ok(db)
         }
     }
 }
-pub(crate) fn par_enter(a_u0: u64) -> Result<u64, SiftError> {
+pub(crate) fn par_enter(a_u0: u64) -> Result<*mut HostParallelLeader, SiftError> {
     unsafe {
         let rl = &mut *pg::sift_crt_pg_alloc_zero(
             ptr::null_mut(),
@@ -93,10 +93,9 @@ pub(crate) fn par_enter(a_u0: u64) -> Result<u64, SiftError> {
         )?
         .cast::<CR3ParLeader>();
         rl.pushed_active = pg::sift_crt_pg_push_snapshot()?;
-        rl.pub_ldr.snapshot =
-            pg::sift_crt_pg_worker_snapshot(u64::from(a_u0 != 0))? as usize as *mut _;
+        rl.pub_ldr.snapshot = pg::sift_crt_pg_worker_snapshot(u64::from(a_u0 != 0))?.cast();
         let _ = pg::sift_crt_pg_enter_parallel()?;
-        Ok((&raw mut rl.pub_ldr) as usize as u64)
+        Ok((&raw mut rl.pub_ldr).cast())
     }
 }
 
@@ -118,7 +117,8 @@ pub(crate) unsafe fn par_setup(
             i64::from(nworkers),
             &mut wal_bytes,
             &mut buffer_bytes,
-        )? as usize as *mut _;
+        )?
+        .cast();
         let (wal_bytes, buffer_bytes) = (wal_bytes as usize, buffer_bytes as usize);
         let snap_sz = if snapshot.is_null() {
             0
@@ -154,7 +154,7 @@ pub(crate) unsafe fn par_setup(
             return Ok(false);
         }
         let alloc_ins = |key: u64, bytes: usize| -> Result<*mut u8, SiftError> {
-            Ok(pg::sift_crt_pg_toc_insert(ldr.pcxt.cast(), key, bytes as u64)? as usize as *mut u8)
+            pg::sift_crt_pg_toc_insert(ldr.pcxt.cast(), key, bytes as u64)
         };
         if prog.slot >= 0 {
             *alloc_ins(
@@ -269,7 +269,7 @@ pub(crate) unsafe fn par_wrk_begin(a_p0: *mut u8, a_p1: *mut u8) -> Result<(), S
         sift_pg_base::zero::zero_slice(w, 1);
         w.toc = toc.cast();
         let lk = |key: u64, noerr: bool| -> Result<*mut u8, SiftError> {
-            Ok(pg::sift_crt_pg_toc_lookup(toc.cast(), key, u64::from(noerr))? as usize as *mut u8)
+            pg::sift_crt_pg_toc_lookup(toc.cast(), key, u64::from(noerr))
         };
         let snap_raw = lk(SIFT_PAR_KEY_SNAPSHOT, true)?;
         w.shared = lk(SIFT_PAR_KEY_SHARED, false)?.cast();
@@ -318,9 +318,9 @@ pub(crate) unsafe fn par_wrk_begin(a_p0: *mut u8, a_p1: *mut u8) -> Result<(), S
         }
         w.restored = !snap_raw.is_null();
         w.snapshot = if !snap_raw.is_null() {
-            pg::sift_crt_pg_register_snapshot(snap_raw.cast())? as usize as *mut _
+            pg::sift_crt_pg_register_snapshot(snap_raw.cast())?.cast()
         } else {
-            pg::sift_crt_pg_worker_snapshot(0)? as usize as *mut _
+            pg::sift_crt_pg_worker_snapshot(0)?.cast()
         };
         pg::sift_crt_pg_instr_start()?;
         crate::crt::host::pg_syms::sift_f2_pace_attach_parallel(c.pace.as_ptr().cast());
@@ -343,7 +343,7 @@ pub(crate) unsafe fn par_wrk_end(a_p0: *mut u8) {
         progress_ops::sift_progress_detach();
         if !w.toc.is_null() {
             let toc_lk = |key: u64| -> *mut u8 {
-                pg::sift_crt_pg_toc_lookup(w.toc.cast(), key, 1).unwrap_or(0) as usize as *mut u8
+                pg::sift_crt_pg_toc_lookup(w.toc.cast(), key, 1).unwrap_or(ptr::null_mut())
             };
             let (bu, wu) = (
                 toc_lk(SIFT_PAR_KEY_BUFFERUSAGE),
@@ -440,17 +440,17 @@ pub(crate) fn init_census() {
             None,
         );
         crate::crt::host::pg_syms::sift_r3_census_prev_run = ExecutorRun_hook;
-        ExecutorRun_hook = (pg::sift_crt_pg_census_run() as usize as *mut u8).cast();
+        ExecutorRun_hook = pg::sift_crt_pg_census_run().cast();
         crate::crt::host::pg_syms::sift_r3_census_prev_util = ProcessUtility_hook;
-        ProcessUtility_hook = (pg::sift_crt_pg_census_util() as usize as *mut u8).cast();
+        ProcessUtility_hook = pg::sift_crt_pg_census_util().cast();
         on_proc_exit(crate::crt::host::cb_sql::census_exit_cb, 0);
     }
 }
 pub(crate) fn init_limits() {
     #[cfg(feature = "testing")]
     unsafe {
-        let defs = pg::sift_crt_pg_defaults() as usize as *const i64;
-        let eff = pg::sift_crt_pg_effective() as usize as *mut i64;
+        let defs = pg::sift_crt_pg_defaults();
+        let eff = pg::sift_crt_pg_effective();
         let count = pg::sift_crt_pg_limit_count() as usize;
         if !defs.is_null() && !eff.is_null() {
             sift_pg_base::guard::copy_opt(defs, eff, count);

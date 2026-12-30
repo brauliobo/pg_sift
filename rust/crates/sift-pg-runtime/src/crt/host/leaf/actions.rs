@@ -40,7 +40,7 @@ pub(crate) unsafe fn inspect_open_target(
     a_u0: u64,
     a_u1: u64,
     a_i0: i64,
-) -> Result<u64, SiftError> {
+) -> Result<*mut sift_abi::HostRel, SiftError> {
     unsafe {
         let (relid, any_of, lock) = (a_u0 as u32, a_u1 as u32, a_i0 as i32);
         let verified = pg::sift_crt_pg_must_exist(u64::from(relid))?;
@@ -50,7 +50,7 @@ pub(crate) unsafe fn inspect_open_target(
             relation_close(rel.cast(), lock);
             return Err(e);
         }
-        Ok(rel as usize as u64)
+        Ok(rel)
     }
 }
 pub(crate) unsafe fn inspect_try_open(
@@ -167,9 +167,9 @@ pub(crate) unsafe fn argext_datum_copy(a_p0: *mut u8) -> Result<u64, SiftError> 
         pg::sift_crt_pg_copy_datum(s.val as u64, u64::from(m.val_byval), i64::from(m.val_len))
     }
 }
-pub(crate) unsafe fn argext_serial(a_p0: *mut u8) -> Result<u64, SiftError> {
+pub(crate) unsafe fn argext_serial(a_p0: *mut u8) -> Result<*mut u8, SiftError> {
     unsafe {
-        let s_ptr = pg::sift_crt_pg_arg(a_p0.cast_const().cast(), 0) as usize as *const CArgState;
+        let s_ptr: *const CArgState = pg::sift_crt_pg_arg_ptr(a_p0.cast_const().cast(), 0);
         let (s, m) = (&*s_ptr, &*(*s_ptr).m);
         let e1 = pg::sift_crt_pg_estimate_datum(
             s.cmp as u64,
@@ -191,14 +191,14 @@ pub(crate) unsafe fn argext_serial(a_p0: *mut u8) -> Result<u64, SiftError> {
             0,
             u64::from(m.cmp_byval),
             i64::from(m.cmp_len),
-        )? as usize as *mut u8;
+        )?;
         let end_p = pg::sift_crt_pg_serialize_datum(
             p.cast(),
             s.val as u64,
             u64::from(s.val_null),
             u64::from(m.val_byval),
             i64::from(m.val_len),
-        )? as usize as *mut u8;
+        )?;
         let body_len = (end_p as usize) - (body as usize);
         body.cast::<u32>().write_unaligned(m.cmp_type);
         body.add(4).cast::<u32>().write_unaligned(m.val_type);
@@ -211,25 +211,26 @@ pub(crate) unsafe fn argext_serial(a_p0: *mut u8) -> Result<u64, SiftError> {
         out_buf
             .cast::<u32>()
             .write_unaligned(((4 + body_len) as u32) << 2);
-        Ok(out_buf as usize as u64)
+        Ok(out_buf)
     }
 }
-pub(crate) unsafe fn argext_deserial(a_p0: *mut u8) -> Result<u64, SiftError> {
+pub(crate) unsafe fn argext_deserial(a_p0: *mut u8) -> Result<*mut u8, SiftError> {
     unsafe {
         let fc = a_p0;
-        let body = pg::sift_crt_pg_arg_bytea(fc.cast())? as usize as *const u8;
+        let body = pg::sift_crt_pg_arg_bytea(fc.cast())?;
         let (cmp_type, val_type, coll) = (
             body.cast::<u32>().read_unaligned(),
             body.add(4).cast::<u32>().read_unaligned(),
             body.add(8).cast::<u32>().read_unaligned(),
         );
-        let agg_cx = pg::sift_crt_pg_arg_init(fc.cast())? as usize as *mut sift_abi::HostMemCtx;
+        let agg_cx = pg::sift_crt_pg_arg_init(fc.cast())?;
         let meta = pg::sift_crt_pg_arg_meta(
             fc.cast(),
             u64::from(cmp_type),
             u64::from(val_type),
             u64::from(coll),
-        )? as usize as *mut CArgMeta;
+        )?
+        .cast::<CArgMeta>();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(agg_cx.cast());
         let s = &mut *pg::sift_crt_pg_alloc_zero(agg_cx, mem::size_of::<CArgState>() as u64)?
             .cast::<CArgState>();
@@ -242,7 +243,7 @@ pub(crate) unsafe fn argext_deserial(a_p0: *mut u8) -> Result<u64, SiftError> {
         s.val =
             pg::sift_crt_pg_restore_datum(p.cast(), (&raw mut p).cast(), &mut null_flag)? as usize;
         s.val_null = null_flag != 0;
-        Ok(ptr::from_mut(s) as usize as u64)
+        Ok(ptr::from_mut(s).cast())
     }
 }
 pub(crate) unsafe fn analyzer_lookup_idx(a_p0: *mut u8, a_u0: u64) -> Result<(), SiftError> {
@@ -348,7 +349,7 @@ pub(crate) unsafe fn tokenize_exec(a_p0: *mut u8) -> Result<(), SiftError> {
                 let start_chr = chr;
                 chr += externs::pg_mbstrlen_with_len(buf.data.add(start), (end - start) as i32);
                 byte = end;
-                let td = pg::sift_crt_pg_text_len(t.str.cast_mut().cast(), u64::from(t.len))?;
+                let td = pg::sift_crt_pg_text_len(t.str.cast(), u64::from(t.len))?;
                 let vals = [td, t.pos as usize, start_chr as usize, chr as usize];
                 crate::crt::host::crt_put_srf_row(rsi.cast(), &vals, &[false; 4])?;
             }
@@ -367,7 +368,7 @@ pub(crate) unsafe fn filter_build(
 ) -> Result<(), SiftError> {
     unsafe {
         let (f, tbm, maxbytes) = (a_p0, a_p1, a_u0);
-        let it = pg::sift_crt_pg_tbm_begin(tbm.cast())? as usize as *mut u8;
+        let it = pg::sift_crt_pg_tbm_begin(tbm.cast())?;
         let (mut blk, mut lossy, mut offs, mut noffs) = (0u32, false, [0u16; 291], 0i32);
         loop {
             let res = pg::sift_crt_pg_tbm_next(

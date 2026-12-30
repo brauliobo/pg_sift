@@ -6,7 +6,7 @@ use crate::crt::explain_json::{
 use crate::crt::host::cache_prog::CSiftPhase;
 use crate::crt::host::leaf::{op, q_rt};
 use crate::crt::host::prog_sql::{explain_resource_inner, resource_identity_inner};
-use crate::crt::host::{ERRCODE_OBJECT_NOT_IN_PREREQ, sift_par_host_pfree};
+use crate::crt::host::sift_par_host_pfree;
 use crate::crt::host::{pg, pg_syms};
 use crate::crt::memcensus_limits::{
     CCtxSum, sift_rs_r3_census_stmt_abort, sift_rs_r3_census_stmt_begin, sift_rs_r3_census_stmt_end,
@@ -20,7 +20,7 @@ use crate::crt::small::{
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostCallInfo, HostRel, PgExplainState, SiftErrBuf, SiftStatus};
+use sift_abi::{HostCallInfo, HostRel, PgExplainState};
 use sift_host::SiftError;
 use sift_pg_base::guard;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
@@ -29,13 +29,13 @@ super::host_fns! { unsafe
     pub(crate) fn sift_r3_host_explain_append(buf: *mut CStringInfoData, s: *const c_char, len: usize) => { super::pg_syms::appendBinaryStringInfo(buf.cast(), s, len as c_int); };
     pub(crate) fn sift_r3_host_explain_is_text(es: *mut PgExplainState) -> bool => pg::sift_crt_pg_explain_text_format(es) != 0;
     pub(crate) fn sift_r3_host_explain_is_verbose(es: *mut PgExplainState) -> bool => pg::sift_crt_pg_verbose(es.cast()) != 0;
-    pub(crate) fn sift_r3_host_explain_prop_int(es: *mut PgExplainState, prop: *const c_char, unit: *const c_char, v: i64) => { pg_global::result(|| pg::sift_crt_pg_explain_int(es, prop.cast_mut().cast(), unit.cast_mut().cast(), v)); };
-    pub(crate) fn sift_r3_host_explain_prop_float(es: *mut PgExplainState, prop: *const c_char, unit: *const c_char, v: f64, nd: c_int) => { pg_global::result(|| pg::sift_crt_pg_explain_float(es, prop.cast_mut().cast(), unit.cast_mut().cast(), v.to_bits(), i64::from(nd))); };
+    pub(crate) fn sift_r3_host_explain_prop_int(es: *mut PgExplainState, prop: *const c_char, unit: *const c_char, v: i64) => { pg_global::result(|| pg::sift_crt_pg_explain_int(es, prop, unit, v)); };
+    pub(crate) fn sift_r3_host_explain_prop_float(es: *mut PgExplainState, prop: *const c_char, unit: *const c_char, v: f64, nd: c_int) => { pg_global::result(|| pg::sift_crt_pg_explain_float(es, prop, unit, v.to_bits(), i64::from(nd))); };
     pub(crate) fn sift_r3_host_explain_prop_text(es: *mut PgExplainState, label: *const c_char, text: *const c_char) => { crate::crt::host::crt_pg_void3_explain_prop_text(es, label, text); };
     pub(crate) fn sift_r3_host_wait_event_new(name: *const c_char) -> u32 => super::pg_syms::WaitEventExtensionNew(name);
-    pub(crate) fn sift_r3_host_wait_latch(wait_event: u32, ms: i64, err: &mut SiftErrBuf) -> SiftStatus => super::write_res(err, pg::sift_crt_pg_wait_latch(u64::from(wait_event), ms));
-    pub(crate) fn sift_r3_host_coll_ascii_lower_probe(collid: u32, out_ok: &mut bool, err: &mut SiftErrBuf) -> SiftStatus => super::write_out_res(out_ok, err, pg::sift_crt_pg_lower_ascii(u64::from(collid)).map(|v| v != 0));
-    pub(crate) fn sift_r3_host_get_default_btree_opclass(type_oid: u32, out_opclass: &mut u32, err: &mut SiftErrBuf) -> SiftStatus => super::write_out_res(out_opclass, err, pg::sift_crt_pg_default_class(u64::from(type_oid)));
+    pub(crate) fn sift_r3_host_wait_latch(wait_event: u32, ms: i64) -> Result<(), SiftError> => pg::sift_crt_pg_wait_latch(u64::from(wait_event), ms);
+    pub(crate) fn sift_r3_host_coll_ascii_lower_probe(collid: u32) -> Result<bool, SiftError> => pg::sift_crt_pg_lower_ascii(u64::from(collid)).map(|v| v != 0);
+    pub(crate) fn sift_r3_host_get_default_btree_opclass(type_oid: u32) -> Result<u32, SiftError> => pg::sift_crt_pg_default_class(u64::from(type_oid));
     pub(crate) fn sift_r3_host_census_log(line: *const c_char) => { pg::sift_crt_pg_log_server(line.cast()); };
 }
 super::host_fns! {
@@ -215,11 +215,7 @@ pub(crate) unsafe fn sift_crt_explain_print_refusals(
                         note.reason,
                         &mut line,
                     );
-                    pg::sift_crt_pg_explain_text(
-                        es,
-                        c"Sift Refusal".as_ptr().cast_mut().cast(),
-                        line.as_ptr().cast_mut().cast(),
-                    )?;
+                    pg::sift_crt_pg_explain_text(es, c"Sift Refusal".as_ptr(), line.as_ptr())?;
                 }
             } else {
                 let grp_name = c"Sift Refusals".as_ptr().cast_mut().cast();
@@ -232,11 +228,7 @@ pub(crate) unsafe fn sift_crt_explain_print_refusals(
                         1,
                     )?;
                     let txt = |k: &CStr, v: *const c_char| {
-                        pg::sift_crt_pg_explain_text(
-                            es,
-                            k.as_ptr().cast_mut().cast(),
-                            v.cast_mut().cast(),
-                        )
+                        pg::sift_crt_pg_explain_text(es, k.as_ptr(), v)
                     };
                     txt(c"Arm", note.arm)?;
                     txt(c"Slug", note.slug)?;
@@ -245,8 +237,8 @@ pub(crate) unsafe fn sift_crt_explain_print_refusals(
                     if note.candidate_oid != 0 {
                         pg::sift_crt_pg_explain_uint(
                             es,
-                            c"Candidate OID".as_ptr().cast_mut().cast(),
-                            ptr::null_mut(),
+                            c"Candidate OID".as_ptr(),
+                            ptr::null(),
                             u64::from(note.candidate_oid),
                         )?;
                         if !note.candidate_name.is_null() {
@@ -258,20 +250,14 @@ pub(crate) unsafe fn sift_crt_explain_print_refusals(
                         if note.cube_ordinal >= 0 {
                             pg::sift_crt_pg_explain_int(
                                 es,
-                                c"Cube".as_ptr().cast_mut().cast(),
-                                ptr::null_mut(),
+                                c"Cube".as_ptr(),
+                                ptr::null(),
                                 i64::from(note.cube_ordinal),
                             )?;
                         }
                         let flt = |k: &CStr, u: Option<&CStr>, val: f64, nd: i64| {
-                            let up = u.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut().cast());
-                            pg::sift_crt_pg_explain_float(
-                                es,
-                                k.as_ptr().cast_mut().cast(),
-                                up,
-                                val.to_bits(),
-                                nd,
-                            )
+                            let up = u.map_or(ptr::null(), CStr::as_ptr);
+                            pg::sift_crt_pg_explain_float(es, k.as_ptr(), up, val.to_bits(), nd)
                         };
                         if note.coverage >= 0.0 {
                             flt(c"Coverage", Some(c"%"), note.coverage * 100.0, 1)?;
@@ -313,26 +299,29 @@ pub(crate) unsafe fn sift_crt_explain_print_refusals(
 }
 pub(crate) use crate::crt::host::leaf::op_par::init_explain as sift_explain_init;
 pub unsafe extern "C" fn sift_wait(w: u32, ms: i64) {
-    unsafe { pg_global::call(|eb| sift_rs_r3_wait(w, ms, eb)) };
+    unsafe { pg_global::result(|| sift_rs_r3_wait(w, ms)) };
 }
 pub unsafe extern "C" fn sift_collation_ascii_lower(collid: u32) -> bool {
     unsafe {
-        pg_global::call_out(false, |out, eb| {
-            sift_rs_r3_collation_ascii_lower(collid, out, eb)
+        pg_global::result_out(false, |out| {
+            *out = sift_rs_r3_collation_ascii_lower(collid)?;
+            Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_default_btree_opclass(type_oid: u32) -> u32 {
     unsafe {
-        pg_global::call_out(0u32, |out, eb| {
-            sift_rs_r3_default_btree_opclass(type_oid, out, eb)
+        pg_global::result_out(0u32, |out| {
+            *out = sift_rs_r3_default_btree_opclass(type_oid)?;
+            Ok(())
         })
     }
 }
 pub unsafe extern "C" fn sift_default_btree_opfamily(type_oid: u32) -> u32 {
     unsafe {
-        pg_global::call_out(0u32, |out, eb| {
-            sift_rs_r3_default_btree_opfamily(type_oid, out, eb)
+        pg_global::result_out(0u32, |out| {
+            *out = sift_rs_r3_default_btree_opfamily(type_oid)?;
+            Ok(())
         })
     }
 }
@@ -407,18 +396,8 @@ pub(crate) fn sift_crt_in_follow_refresh() -> bool {
 }
 unsafe fn build_check_raise(other: *const c_char, max_len: usize) {
     unsafe {
-        let lib = pg_syms::sift_library_build()
-            .cast_mut()
-            .cast::<c_void>()
-            .cast::<c_char>();
-        pg_global::call(|eb| {
-            let st = sift_rs_r3_build_guard_check(lib, other, max_len, eb);
-            if st != SiftStatus::Ok {
-                (*eb).status = SiftStatus::ErrHostPropagate as u32;
-                (*eb).arg0 = ERRCODE_OBJECT_NOT_IN_PREREQ as u32;
-                return SiftStatus::ErrHostPropagate;
-            }
-            st
+        pg_global::result(|| {
+            sift_rs_r3_build_guard_check(pg_syms::sift_library_build(), other, max_len)
         });
     }
 }
@@ -501,8 +480,8 @@ pub(crate) unsafe fn sift_crt_test_limits(fcinfo: *mut HostCallInfo) -> Result<(
             sift_pg_base::guard::opt_slice(info.eff, info.count),
         );
         for i in 0..info.count {
-            let d0 = pg::sift_crt_pg_cstring_text(rows[i].id.cast_mut().cast())?;
-            let d1 = pg::sift_crt_pg_cstring_text(rows[i].macro_name.cast_mut().cast())?;
+            let d0 = pg::sift_crt_pg_cstring_text(rows[i].id)?;
+            let d1 = pg::sift_crt_pg_cstring_text(rows[i].macro_name)?;
             let vals = [
                 d0,
                 d1,

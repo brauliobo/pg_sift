@@ -238,9 +238,8 @@ pub(crate) unsafe fn expand_parents_vec<V: Copy, const STEP: usize>(
         for p in 0..np {
             let v = splat(p);
             let e = *end.add(p as usize);
-            while i < e {
-                store(parent.add(i as usize), v);
-                i += STEP as u32;
+            for pos in (i..e).step_by(STEP) {
+                store(parent.add(pos as usize), v);
             }
             i = e;
         }
@@ -292,9 +291,10 @@ pub(crate) unsafe fn str_contains_vec<const W: usize>(
                 pos += W;
             }
         }
-        while s < n as usize && offsets[s + 1] as usize <= pos {
-            s += 1;
-        }
+        s += offsets[s + 1..=n as usize]
+            .iter()
+            .take_while(|&&o| o as usize <= pos)
+            .count();
         search.finish(out, s);
     }
 }

@@ -47,8 +47,7 @@ pub(crate) unsafe fn sift_crt_test_progress_frames(
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut inputs = [0u64; 128];
-        let rel = pg::sift_crt_pg_progress_open(u64::from(relid), inputs.as_mut_ptr().cast())?
-            as usize as *mut sift_abi::HostRel;
+        let rel = pg::sift_crt_pg_progress_open(u64::from(relid), inputs.as_mut_ptr().cast())?;
         let res = (|| -> Result<bool, SiftError> {
             let phase_id = super::pg::sift_crt_pg_agg_phase() as i32;
             let res_id = super::pg::sift_crt_pg_agg_resource() as i32;

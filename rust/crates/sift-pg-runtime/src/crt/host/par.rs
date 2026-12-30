@@ -136,11 +136,7 @@ pub unsafe extern "C" fn sift_par_arenas_create(
             for t in 0..(nthreads as usize) {
                 let slab = pg::sift_crt_pg_alloc_aligned(cx.cast(), total_slab as u64, 64, 1)?;
                 let sizes = [sz0, sz1, sz2];
-                q_sql::par_arena_init(
-                    (&raw mut ar.w[t]).cast(),
-                    slab,
-                    sizes.as_ptr() as usize as i64,
-                );
+                q_sql::par_arena_init((&raw mut ar.w[t]).cast(), slab, &sizes);
             }
             *out = ar_raw.cast();
             Ok(())

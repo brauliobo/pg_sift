@@ -95,12 +95,9 @@ pub fn copy_cbytes(dst: &mut [u8], src: &[u8]) -> u32 {
     if dst.is_empty() {
         return 0;
     }
-    let mut end = 0usize;
     let limit = src.len().min(dst.len() - 1);
-    while end < limit && src[end] != 0 {
-        dst[end] = src[end];
-        end += 1;
-    }
+    let end = src[..limit].iter().position(|&b| b == 0).unwrap_or(limit);
+    dst[..end].copy_from_slice(&src[..end]);
     dst[end] = 0;
     end as u32
 }

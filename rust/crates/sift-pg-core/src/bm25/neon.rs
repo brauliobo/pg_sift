@@ -133,9 +133,8 @@ unsafe extern "C" fn bm25_tids_below_neon(t: *const u64, n: u32, lim: u64) -> u3
             j += 2;
         }
         let mut c = vaddvq_u64(acc) as u32;
-        while j < n {
+        for j in j..n {
             c += u32::from(*t.add(j as usize) < lim);
-            j += 1;
         }
         c
     }

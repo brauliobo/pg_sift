@@ -76,7 +76,7 @@ pub(super) fn io_byte_name(i: usize) -> Option<&'static CStr> {
 #[inline]
 pub(crate) fn phases_slice() -> &'static [CSiftPhase] {
     unsafe {
-        let ptr = (pg::sift_crt_pg_phases() as usize as *mut u8).cast::<CSiftPhase>();
+        let ptr = pg::sift_crt_pg_phases().cast::<CSiftPhase>();
         let len = sift_r3_host_prog_phase_count() as usize;
         sift_pg_base::guard::opt_slice(ptr, len)
     }
@@ -84,7 +84,7 @@ pub(crate) fn phases_slice() -> &'static [CSiftPhase] {
 #[inline]
 pub(crate) fn resources_slice() -> &'static [CSiftResource] {
     unsafe {
-        let ptr = (pg::sift_crt_pg_resources() as usize as *mut u8).cast::<CSiftResource>();
+        let ptr = pg::sift_crt_pg_resources().cast::<CSiftResource>();
         let len = sift_r3_host_prog_resource_count() as usize;
         sift_pg_base::guard::opt_slice(ptr, len)
     }
@@ -92,13 +92,13 @@ pub(crate) fn resources_slice() -> &'static [CSiftResource] {
 #[inline]
 fn res_labels_slice() -> &'static [CResLabels] {
     unsafe {
-        let ptr = (pg::sift_crt_pg_labels() as usize as *mut u8).cast::<CResLabels>();
+        let ptr = pg::sift_crt_pg_labels().cast::<CResLabels>();
         let len = sift_r3_host_prog_resource_count() as usize;
         sift_pg_base::guard::opt_slice(ptr, len)
     }
 }
 pub(super) unsafe fn datum_cstr(s: *const c_char) -> Result<usize, SiftError> {
-    unsafe { pg::sift_crt_pg_cstring_text(s.cast_mut().cast()) }
+    unsafe { pg::sift_crt_pg_cstring_text(s) }
 }
 pub(super) unsafe fn datum_num(v: u64) -> Result<usize, SiftError> {
     Ok(unsafe { pg::sift_crt_pg_numeric_uint(v)? } as usize)
@@ -116,21 +116,15 @@ impl ExplainEmitter {
     }
     #[inline]
     pub(super) unsafe fn text(&self, k: &CStr, v: *const c_char) -> Result<(), SiftError> {
-        unsafe {
-            pg::sift_crt_pg_explain_text(self.es, k.as_ptr().cast_mut().cast(), v.cast_mut().cast())
-        }
+        unsafe { pg::sift_crt_pg_explain_text(self.es, k.as_ptr(), v) }
     }
     #[inline]
     pub(super) fn int(&self, k: &CStr, v: i64) -> Result<(), SiftError> {
-        unsafe {
-            pg::sift_crt_pg_explain_int(self.es, k.as_ptr().cast_mut().cast(), ptr::null_mut(), v)
-        }
+        unsafe { pg::sift_crt_pg_explain_int(self.es, k.as_ptr(), ptr::null(), v) }
     }
     #[inline]
     pub(super) fn uint(&self, k: &CStr, v: u64) -> Result<(), SiftError> {
-        unsafe {
-            pg::sift_crt_pg_explain_uint(self.es, k.as_ptr().cast_mut().cast(), ptr::null_mut(), v)
-        }
+        unsafe { pg::sift_crt_pg_explain_uint(self.es, k.as_ptr(), ptr::null(), v) }
     }
     #[inline]
     pub(super) fn opt_uint(&self, k: &CStr, v: Option<u64>) -> Result<(), SiftError> {
@@ -178,7 +172,7 @@ impl ExplainEmitter {
             let res = &resources_slice()[id as usize];
             let ph = &phases_slice()[res.phase as usize];
             let ver = pg::sift_crt_pg_bounds_version() as i64;
-            let dig = (pg::sift_crt_pg_bounds_digest() as usize as *mut u8).cast::<c_char>();
+            let dig = pg::sift_crt_pg_bounds_digest();
             self.int(c"Schema Version", ver)?;
             self.text(c"Schema Digest", dig)?;
             self.text(c"Operation ID", ph.operation)?;
@@ -200,7 +194,7 @@ pub(crate) unsafe fn resource_identity_inner(
     let res = &resources_slice()[id as usize];
     let ph = &phases_slice()[res.phase as usize];
     let ver = unsafe { pg::sift_crt_pg_bounds_version() as usize };
-    let dig = unsafe { (pg::sift_crt_pg_bounds_digest() as usize as *mut u8).cast::<c_char>() };
+    let dig = unsafe { pg::sift_crt_pg_bounds_digest() };
     unsafe {
         *schema = ver;
         *schema.add(1) = datum_cstr(dig)?;
@@ -339,7 +333,7 @@ impl Fields {
         unsafe {
             self.nulls = [true; 50];
             let ver = pg::sift_crt_pg_bounds_version() as usize;
-            let dig = (pg::sift_crt_pg_bounds_digest() as usize as *mut u8).cast::<c_char>();
+            let dig = pg::sift_crt_pg_bounds_digest();
             self.put(0, ver);
             self.lbl(1, dig)?;
             if epoch != 0 {

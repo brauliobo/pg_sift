@@ -63,9 +63,9 @@ unsafe fn walk_sift_ctxs(
 ) -> usize {
     let mut total = 0usize;
     unsafe {
-        let mut cx = pg::sift_crt_pg_first_child(parent) as usize as *mut sift_abi::HostMemCtx;
+        let mut cx = pg::sift_crt_pg_first_child(parent);
         while !cx.is_null() {
-            let name_p = pg::sift_crt_pg_context_name(cx) as usize as *const c_char;
+            let name_p = pg::sift_crt_pg_context_name(cx);
             let name_b = if name_p.is_null() {
                 &b""[..]
             } else {
@@ -99,7 +99,7 @@ unsafe fn walk_sift_ctxs(
             } else {
                 total += walk_sift_ctxs(cx, sums, max_sums, nsums);
             }
-            cx = pg::sift_crt_pg_next_child(cx) as usize as *mut sift_abi::HostMemCtx;
+            cx = pg::sift_crt_pg_next_child(cx);
         }
     }
     total
@@ -135,7 +135,7 @@ pub(crate) fn op_memo_valid(i0: i64) -> u64 {
         pg::sift_crt_pg_memo_valid((&raw const g).cast())
     }
 }
-pub(crate) unsafe fn census_sample(p0: *const u8, i0: i64) -> u64 {
+pub(crate) unsafe fn census_sample(p0: *mut u8, i0: i64) -> u64 {
     unsafe {
         #[repr(C)]
         struct CSample {
@@ -146,7 +146,7 @@ pub(crate) unsafe fn census_sample(p0: *const u8, i0: i64) -> u64 {
             pid: i32,
             db: *const c_char,
         }
-        let out = &mut *p0.cast_mut().cast::<CSample>();
+        let out = &mut *p0.cast::<CSample>();
         let mut ru =
             <crate::crt::host::pg_syms::CRusage as sift_pg_base::zero::FromZeros>::new_zeroed();
         out.hwm = if getrusage(0, &mut ru) == 0 {
@@ -157,14 +157,14 @@ pub(crate) unsafe fn census_sample(p0: *const u8, i0: i64) -> u64 {
         let mut portals = 0usize;
         let top_cx = TopMemoryContext;
         if !top_cx.is_null() {
-            let mut cx = pg::sift_crt_pg_first_child(top_cx) as usize as *mut sift_abi::HostMemCtx;
+            let mut cx = pg::sift_crt_pg_first_child(top_cx);
             while !cx.is_null() {
-                let np = pg::sift_crt_pg_context_name(cx) as usize as *const c_char;
+                let np = pg::sift_crt_pg_context_name(cx);
                 if !np.is_null() && CStr::from_ptr(np).to_bytes() == b"TopPortalContext" {
                     portals = MemoryContextMemAllocated(cx, true);
                     break;
                 }
-                cx = pg::sift_crt_pg_next_child(cx) as usize as *mut sift_abi::HostMemCtx;
+                cx = pg::sift_crt_pg_next_child(cx);
             }
             out.top = MemoryContextMemAllocated(top_cx, true);
         } else {
@@ -183,22 +183,17 @@ pub(crate) unsafe fn census_sample(p0: *const u8, i0: i64) -> u64 {
         0
     }
 }
-pub(crate) unsafe fn census_ctxs(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
+pub(crate) unsafe fn census_ctxs(p0: *mut u8, p1: *mut u8, i0: i64) -> u64 {
     unsafe {
         let top_cx = TopMemoryContext;
         if top_cx.is_null() {
             0
         } else {
-            walk_sift_ctxs(
-                top_cx,
-                p0.cast_mut().cast(),
-                i0 as c_int,
-                p1.cast_mut().cast(),
-            ) as u64
+            walk_sift_ctxs(top_cx, p0.cast(), i0 as c_int, p1.cast()) as u64
         }
     }
 }
-pub(crate) unsafe fn limit_info(_p0: *const u8) -> u64 {
+pub(crate) unsafe fn limit_info(_p0: *mut u8) -> u64 {
     #[cfg(feature = "testing")]
     unsafe {
         #[repr(C)]
@@ -208,10 +203,10 @@ pub(crate) unsafe fn limit_info(_p0: *const u8) -> u64 {
             eff: *const i64,
             count: usize,
         }
-        let out = &mut *_p0.cast_mut().cast::<CLimInfo>();
-        out.rows = (pg::sift_crt_pg_limit_rows() as usize as *const u8).cast();
-        out.defs = pg::sift_crt_pg_defaults() as usize as *const i64;
-        out.eff = pg::sift_crt_pg_effective() as usize as *const i64;
+        let out = &mut *_p0.cast::<CLimInfo>();
+        out.rows = pg::sift_crt_pg_limit_rows().cast();
+        out.defs = pg::sift_crt_pg_defaults();
+        out.eff = pg::sift_crt_pg_effective().cast_const();
         out.count = pg::sift_crt_pg_limit_count() as usize;
     }
     0
@@ -220,14 +215,14 @@ pub(crate) fn xact_touch() -> u64 {
     sift_xact_touch();
     0
 }
-pub(crate) unsafe fn xid_mvcc_stat(p0: *const u8, i0: i64) -> u64 {
+pub(crate) unsafe fn xid_mvcc_stat(p0: *mut u8, i0: i64) -> u64 {
     unsafe {
         let xid = (i0 & 0xFFFF_FFFF) as u32;
         let has_own = ((i0 >> 32) & 1) != 0;
         if has_own && TransactionIdIsCurrentTransactionId(xid) {
             return 4; // SIFT_XSTAT_SELF
         }
-        if XidInMVCCSnapshot(xid, p0.cast_mut().cast()) {
+        if XidInMVCCSnapshot(xid, p0.cast()) {
             return 2; // SIFT_XSTAT_NOT_SEEN
         }
         if TransactionIdDidCommit(xid) { 1 } else { 3 }
@@ -245,8 +240,8 @@ pub(crate) fn xid_foreign_stat(i0: i64) -> u64 {
         }
     }
 }
-pub(crate) unsafe fn lwlock_cond(p0: *const u8, i0: i64) -> u64 {
-    unsafe { u64::from(LWLockConditionalAcquire(p0.cast_mut().cast(), i0 as c_int)) }
+pub(crate) unsafe fn lwlock_cond(p0: *mut u8, i0: i64) -> u64 {
+    unsafe { u64::from(LWLockConditionalAcquire(p0.cast(), i0 as c_int)) }
 }
 pub(crate) unsafe fn part_lock_rel(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
     unsafe {
@@ -270,10 +265,10 @@ pub(crate) unsafe fn prng_range(p0: *const u8, p1: *const u8) -> u64 {
         pg_prng_uint64_range((&raw mut pg_global_prng_state).cast(), lo, hi)
     }
 }
-pub(crate) unsafe fn meta_reads_get(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
+pub(crate) unsafe fn meta_reads_get(p0: *const u8, p1: *mut u8, i0: i64) -> u64 {
     unsafe {
         let src = p0.cast::<u8>().add(624 + (i0 as usize) * 16);
-        sift_pg_base::guard::copy_opt(src, p1.cast_mut().cast::<u8>(), 16);
+        sift_pg_base::guard::copy_opt(src, p1, 16);
         0
     }
 }
@@ -295,10 +290,10 @@ pub(crate) unsafe fn vac_lock_held(p0: *const CLockRelId) -> u64 {
         ))
     }
 }
-pub(crate) unsafe fn vac_unlock_share(p0: *const u8) -> u64 {
+pub(crate) unsafe fn vac_unlock_share(p0: *mut u8) -> u64 {
     unsafe {
         UnlockPage(
-            p0.cast_mut().cast(),
+            p0.cast(),
             SIFT_F2_VACUUM_READ_LOCK_BLKNO,
             crate::crt::host::pg_syms::SHARE_LOCK,
         );
@@ -330,19 +325,11 @@ pub(crate) unsafe fn vac_unlock_lr(p0: *const CLockRelId) -> u64 {
         0
     }
 }
-pub(crate) unsafe fn vac_cond_excl(p0: *const u8) -> u64 {
+pub(crate) unsafe fn vac_cond_excl(p0: *mut u8) -> u64 {
     unsafe {
-        let ok = ConditionalLockPage(
-            p0.cast_mut().cast(),
-            SIFT_F2_VACUUM_READ_LOCK_BLKNO,
-            EXCLUSIVE_LOCK,
-        );
+        let ok = ConditionalLockPage(p0.cast(), SIFT_F2_VACUUM_READ_LOCK_BLKNO, EXCLUSIVE_LOCK);
         if ok {
-            UnlockPage(
-                p0.cast_mut().cast(),
-                SIFT_F2_VACUUM_READ_LOCK_BLKNO,
-                EXCLUSIVE_LOCK,
-            );
+            UnlockPage(p0.cast(), SIFT_F2_VACUUM_READ_LOCK_BLKNO, EXCLUSIVE_LOCK);
         }
         u64::from(ok)
     }
@@ -399,9 +386,9 @@ pub(crate) fn have_mallinfo2() -> u64 {
         0
     }
 }
-pub(crate) unsafe fn errctx_set(p0: *const u8) -> u64 {
+pub(crate) unsafe fn errctx_set(p0: *mut u8) -> u64 {
     unsafe {
-        error_context_stack = p0.cast_mut().cast();
+        error_context_stack = p0.cast();
         0
     }
 }
@@ -439,9 +426,9 @@ pub(crate) unsafe fn sift_r3_host_errctx_lookup_name(
         true
     }
 }
-pub(crate) unsafe fn unlock_rel_ext(p0: *const u8) -> u64 {
+pub(crate) unsafe fn unlock_rel_ext(p0: *mut u8) -> u64 {
     unsafe {
-        UnlockRelationForExtension(p0.cast_mut().cast(), EXCLUSIVE_LOCK);
+        UnlockRelationForExtension(p0.cast(), EXCLUSIVE_LOCK);
         0
     }
 }
@@ -555,9 +542,9 @@ pub(crate) fn par_cv_cancel() -> u64 {
         0
     }
 }
-pub(crate) unsafe fn par_bar_init(p0: *const u8) -> u64 {
+pub(crate) unsafe fn par_bar_init(p0: *mut u8) -> u64 {
     unsafe {
-        BarrierInit(p0.cast_mut().cast(), 0);
+        BarrierInit(p0.cast(), 0);
         let mut ptrs = [ptr::null_mut::<u8>(); 2];
         pg::sift_crt_pg_barrier(p0.cast(), ptrs.as_mut_ptr().cast());
         ptrs[0].cast::<u32>().write_unaligned(0);
@@ -601,11 +588,11 @@ pub(crate) fn reg_syscache_cb(i0: i64) -> u64 {
         0
     }
 }
-pub(crate) unsafe fn rel_is_plain_slow(p0: *const u8, i0: i64) -> u64 {
+pub(crate) unsafe fn rel_is_plain_slow(p0: *mut u8, i0: i64) -> u64 {
     unsafe {
         let mut o = [0u64; 5];
         if pg::sift_crt_pg_rel_info(i0 as u32, o.as_mut_ptr()) == 0 {
-            *p0.cast_mut().cast::<bool>() = false;
+            *p0.cast::<bool>() = false;
             return 0;
         }
         let rk = o[0] as u8;
@@ -639,7 +626,7 @@ pub(crate) unsafe fn rel_is_plain_slow(p0: *const u8, i0: i64) -> u64 {
             }
         }
         crate::crt::host::pg_syms::RelationClose(rel.cast());
-        *p0.cast_mut().cast::<bool>() = true;
+        *p0.cast::<bool>() = true;
         u64::from(plain)
     }
 }
@@ -673,13 +660,13 @@ pub(crate) unsafe fn ops_in_pend_del(p0: *const CRelFileLocator) -> u64 {
         u64::from(found)
     }
 }
-pub(crate) unsafe fn maint_ctx_push(p0: *const u8, i0: i64) -> u64 {
+pub(crate) unsafe fn maint_ctx_push(p0: *mut u8, i0: i64) -> u64 {
     unsafe {
-        let ec = p0.cast_mut().cast::<*mut u8>();
+        let ec = p0.cast::<*mut u8>();
         *ec = error_context_stack.cast();
         *ec.add(1) = (maint_errctx_cb as *mut u8).cast();
         *ec.add(2) = core::ptr::with_exposed_provenance_mut(i0 as usize);
-        error_context_stack = p0.cast_mut().cast();
+        error_context_stack = p0.cast();
         0
     }
 }
@@ -698,20 +685,12 @@ pub(crate) fn test_disk_check(_i0: i64) -> u64 {
         0
     }
 }
-pub(crate) fn rel_kind_and_name(i0: i64) -> u64 {
-    unsafe {
-        let relid = (i0 & 0xFFFF_FFFF) as u32;
-        let mode = i0 >> 32;
-        if mode == 0 {
-            get_rel_relkind(relid) as u8 as u64
-        } else {
-            (get_rel_name(relid).cast::<c_void>()) as usize as u64
-        }
-    }
+pub(crate) fn rel_name(relid: u32) -> *mut c_char {
+    unsafe { get_rel_name(relid) }
 }
 pub(crate) fn heap_of_rel(relid: u32) -> u32 {
     unsafe {
-        match rel_kind_and_name(i64::from(relid)) as u8 {
+        match get_rel_relkind(relid) as u8 {
             b'i' | b'I' => IndexGetRelation(relid, true),
             _ => relid,
         }

@@ -202,7 +202,7 @@ pub(crate) unsafe fn mc_submit(
         );
     }
 }
-pub(crate) fn part_stripes() -> Result<u64, SiftError> {
+pub(crate) fn part_stripes() -> Result<*mut u8, SiftError> {
     unsafe {
         partition_memory(
             &PART_STRIPES_SHM,
@@ -213,7 +213,7 @@ pub(crate) fn part_stripes() -> Result<u64, SiftError> {
         )
     }
 }
-pub(crate) fn part_appends() -> Result<u64, SiftError> {
+pub(crate) fn part_appends() -> Result<*mut u8, SiftError> {
     unsafe {
         partition_memory(
             &PART_APPENDS_SHM,
@@ -293,7 +293,7 @@ pub(crate) unsafe fn check_one_exec(
             max_problems,
             crate::crt::host::pg_syms::CurrentMemoryContext,
         );
-        let scratch = pg::sift_crt_pg_create_allocset(ck.cx, c"sift check".as_ptr().cast_mut())?;
+        let scratch = pg::sift_crt_pg_create_allocset(ck.cx, c"sift check".as_ptr())?;
         let res = {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch.cast());
             sift_pg_base::pg::pg_try(|eb| {
@@ -315,14 +315,16 @@ unsafe fn partition_memory(
     count: usize,
     init: crate::crt::host::pg_syms::SiftDsmInitFn,
     register: bool,
-) -> Result<u64, SiftError> {
+) -> Result<*mut u8, SiftError> {
     let mut aligned = cache.with(Cell::get);
     if aligned.is_null() {
         let mut raw = ptr::null_mut();
         sift_pg_base::pg::pg_try(|eb| unsafe {
             sift_rs_dsm_try(name, count * 128 + 128, init, true, 0, &mut raw, eb)
         })?;
-        aligned = (((raw as usize) + 127) & !127) as *mut u8;
+        aligned = raw
+            .wrapping_byte_add(raw.cast::<u8>().align_offset(128))
+            .cast();
         cache.with(|c| c.set(aligned));
         if register {
             unsafe {
@@ -330,7 +332,7 @@ unsafe fn partition_memory(
             }
         }
     }
-    Ok(aligned as usize as u64)
+    Ok(aligned)
 }
 
 sift_pg_base::from_zeros!(CSiftXlStructReuse);

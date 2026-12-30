@@ -191,7 +191,7 @@ pub(crate) unsafe fn host_watch_wakes(
 ) {
     let args = [
         self_pid as i64 as u64,
-        (wakes.cast_mut().cast::<c_void>()) as usize as u64,
+        wakes.addr() as u64,
         nwake as i64 as u64,
     ];
     let _ = unsafe { maintenance_reads::maint_worker_by_pid(m.cast(), args.as_ptr().cast()) };
@@ -247,10 +247,10 @@ pub unsafe extern "C" fn sift_maint_run(
             let mut c: CMaintClaim = FromZeros::new_zeroed();
             let mut next_check = 0i64;
             let h = &*host;
-            while n < max_steps
-                && !*yielded
-                && sift_rs_maint_claim_next(m, host, db, true, true, &mut c)
-            {
+            for _ in 0..max_steps {
+                if *yielded || !sift_rs_maint_claim_next(m, host, db, true, true, &mut c) {
+                    break;
+                }
                 // SAFETY: `step` is a valid `SiftMaintStepFn` callback invoked inside `PG_TRY`.
                 let res = sift_pg_base::pg::pg_try_call(|| step(&raw const c, arg))?;
                 let _ = sift_maint_complete(m, host, &c, res);

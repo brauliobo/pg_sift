@@ -46,7 +46,7 @@ unsafe fn explain_reading(
             em.text(c"Bound Source", phase.source)?;
         } else {
             let ver = pg::sift_crt_pg_bounds_version() as i64;
-            let dig = (pg::sift_crt_pg_bounds_digest() as usize as *mut u8).cast::<c_char>();
+            let dig = pg::sift_crt_pg_bounds_digest();
             em.int(c"Schema Version", ver)?;
             em.text(c"Schema Digest", dig)?;
             em.text(c"Operation ID", phase.operation)?;
@@ -517,10 +517,8 @@ pub(crate) unsafe fn sift_crt_resource_usage(
     unsafe {
         sift_r3_host_phase_visit(PhaseVisit::ProgressSqlResourceUsage as i32);
         let rsi = pg::sift_crt_pg_init_srf(fcinfo.cast())?;
-        let scratch = pg::sift_crt_pg_create_allocset(
-            ptr::null_mut(),
-            c"sift resource row".as_ptr().cast_mut().cast(),
-        )?;
+        let scratch =
+            pg::sift_crt_pg_create_allocset(ptr::null_mut(), c"sift resource row".as_ptr())?;
         let mut out = ReportCtx {
             rsi,
             es: ptr::null_mut(),

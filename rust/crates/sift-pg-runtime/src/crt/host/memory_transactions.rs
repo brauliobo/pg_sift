@@ -77,7 +77,7 @@ pub unsafe extern "C" fn sift_mem_generation_create(
 ) -> *mut HostMemCtx {
     unsafe {
         super::create_context(parent, name, |p, n| {
-            pg::sift_crt_pg_create_generation(p, n).map(|v| v as usize as *mut HostMemCtx)
+            pg::sift_crt_pg_create_generation(p, n.cast_mut())
         })
     }
 }
@@ -134,7 +134,7 @@ pub(crate) fn sift_r3_host_errctx_can_lookup() -> bool {
 }
 pub(crate) use crate::crt::host::leaf::q_rt::sift_r3_host_errctx_lookup_name;
 pub unsafe fn sift_r3_host_pstrdup_in_cur(s: *const c_char, err: *mut SiftErrBuf) -> *mut c_char {
-    match unsafe { pg::sift_crt_pg_strdup(s.cast_mut().cast()) } {
+    match unsafe { pg::sift_crt_pg_strdup(s) } {
         Ok(p) => p,
         Err(e) => {
             unsafe { sift_pg_base::guard::write_error(err, &e) };
@@ -153,7 +153,7 @@ pub unsafe extern "C" fn sift_errctx_name(relid: u32) -> *mut c_char {
 pub unsafe extern "C" fn sift_index_ident(index: *mut HostRel) -> *const c_char {
     unsafe {
         pg_result_out(index, ptr::null(), |out| {
-            *out = pg::sift_crt_pg_quote_ident(index.cast())? as usize as *const c_char;
+            *out = pg::sift_crt_pg_quote_ident(index.cast())?.cast_const();
             Ok(())
         })
     }
@@ -235,7 +235,10 @@ pub unsafe extern "C" fn sift_subxact_rethrow(e: *mut PgErrorData) {
     unsafe {
         pg_global::call(|eb| {
             if crate::crt::host::leaf::q_rt::subxact_must_rethrow(ptr::null()) != 0 {
-                st_try!(sift_r3_host_check_interrupts(eb));
+                let st = sift_r3_host_check_interrupts(eb);
+                if !st.is_ok() {
+                    return st;
+                }
             }
             sift_r3_host_check_rethrow_edata(e, eb)
         });
@@ -265,7 +268,10 @@ pub(crate) unsafe fn sift_crt_check_one(
     max_problems: c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    st_try!(unsafe { sift_rs_r3_check_validate_max(max_problems, &mut *err) });
+    let st = unsafe { sift_rs_r3_check_validate_max(max_problems, &mut *err) };
+    if !st.is_ok() {
+        return st;
+    }
     unsafe {
         super::write_res(
             err,

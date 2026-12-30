@@ -322,7 +322,7 @@ pub(crate) fn relid_relam(relid: u32) -> u32 {
             return 0;
         }
         let am = o[2] as u32;
-        let rel = o[4] as usize as *mut u8;
+        let rel = ptr::with_exposed_provenance_mut::<u8>(o[4] as usize);
         crate::crt::host::pg_syms::RelationClose(rel.cast());
         am
     }
@@ -392,9 +392,9 @@ pub(crate) fn shm_epoch_attach() -> u64 {
     });
     u64::from(!tbl.is_null())
 }
-pub(crate) unsafe fn shm_epoch_info(p0: *const u8) -> u64 {
+pub(crate) unsafe fn shm_epoch_info(p0: *mut u8) -> u64 {
     unsafe {
-        let out = &mut *p0.cast_mut().cast::<crate::crt::host::shm::CEpochInfo>();
+        let out = &mut *p0.cast::<crate::crt::host::shm::CEpochInfo>();
         let tbl = EPOCHS_TBL.with(ShmSlot::get);
         let max_be = pg::sift_crt_pg_max_backends() as i32;
         out.tbl = tbl.cast();
@@ -409,18 +409,17 @@ pub(crate) unsafe fn shm_epoch_info(p0: *const u8) -> u64 {
         } else {
             &raw const (*tbl.cast::<CStructEpochs>()).clock
         };
-        out.stats = pg::sift_crt_pg_epoch_stats() as usize as *mut _;
+        out.stats = pg::sift_crt_pg_epoch_stats().cast();
         0
     }
 }
-pub(crate) unsafe fn shm_epoch_view(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
+pub(crate) unsafe fn shm_epoch_view(p0: *mut u8, p1: *mut u8, i0: i64) -> u64 {
     unsafe {
-        let readers = p0.cast::<u8>().add(mem::size_of::<CStructEpochs>());
+        let readers = p0.add(mem::size_of::<CStructEpochs>());
         let r = &mut *readers
             .add((i0 as usize) * mem::size_of::<CBackendReaders>())
-            .cast_mut()
             .cast::<CBackendReaders>();
-        let out = &mut *p1.cast_mut().cast::<CBackendReaderView>();
+        let out = &mut *p1.cast::<CBackendReaderView>();
         out.lock = (&raw mut r.lock).cast();
         out.count = &raw mut r.count;
         out.used = &raw mut r.used;
@@ -434,23 +433,23 @@ pub(crate) fn shm_epoch_xact_touch() -> u64 {
     sift_xact_touch();
     0
 }
-pub(crate) unsafe fn shm_epoch_rel_loc(p0: *const u8, p1: *const u8) -> u64 {
+pub(crate) unsafe fn shm_epoch_rel_loc(p0: *const u8, p1: *mut u8) -> u64 {
     unsafe {
         let mut o = [0u32; 5];
         pg::sift_crt_pg_locator(p0.cast(), o.as_mut_ptr().cast());
-        let out = &mut *p1.cast_mut().cast::<CRelFileLocator>();
+        let out = &mut *p1.cast::<CRelFileLocator>();
         out.spc_oid = o[1];
         out.db_oid = o[2];
         out.rel_number = o[3];
         0
     }
 }
-pub(crate) unsafe fn shm_dhash_ctrl_v(p0: *const u8, p1: *const u8) -> u64 {
+pub(crate) unsafe fn shm_dhash_ctrl_v(p0: *const u8, p1: *mut u8) -> u64 {
     unsafe {
         let mut o = [ptr::null_mut::<c_void>(); 6];
         pg::sift_crt_pg_dhash_fields(p0.cast(), o.as_mut_ptr().cast());
-        let kv = (o[0]) as usize as u64;
-        let out = &mut *p1.cast_mut().cast::<CDHashCtrlView>();
+        let kv = o[0].addr() as u64;
+        let out = &mut *p1.cast::<CDHashCtrlView>();
         out.key_size = (kv & 0xFFFF_FFFF) as u32;
         out.val_size = (kv >> 32) as u32;
         out.dsa_lock = o[1];
@@ -461,14 +460,11 @@ pub(crate) unsafe fn shm_dhash_ctrl_v(p0: *const u8, p1: *const u8) -> u64 {
         0
     }
 }
-pub(crate) unsafe fn shm_dhash_sh_v(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
+pub(crate) unsafe fn shm_dhash_sh_v(p0: *mut u8, p1: *mut u8, i0: i64) -> u64 {
     unsafe {
         let l = shm_layouts();
-        let sh = p0
-            .cast_mut()
-            .cast::<u8>()
-            .add(l.dhash_shard_off + (i0 as usize) * l.dhash_shard_sz);
-        let out = &mut *p1.cast_mut().cast::<CDHashShardView>();
+        let sh = p0.add(l.dhash_shard_off + (i0 as usize) * l.dhash_shard_sz);
+        let out = &mut *p1.cast::<CDHashShardView>();
         out.lock = sh.cast();
         out.buckets_dp = sh.add(l.lwlock_sz).cast();
         out.nbuckets = sh.add(l.lwlock_sz + 8).cast();
@@ -488,7 +484,7 @@ pub(crate) unsafe fn shm_dhash_ctrl_init(p0: *const u8, p1: *const u8, i0: i64) 
         0
     }
 }
-pub(crate) unsafe fn shm_dhash_attach(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
+pub(crate) unsafe fn shm_dhash_attach(p0: *mut u8, p1: *const u8, i0: i64) -> u64 {
     unsafe {
         let pair = sift_pg_base::guard::opt_slice(p1.cast::<*mut u8>(), 2);
         if pair.len() < 2 {
@@ -500,7 +496,7 @@ pub(crate) unsafe fn shm_dhash_attach(p0: *const u8, p1: *const u8, i0: i64) -> 
         } else {
             pair[1].cast()
         };
-        let loc = &mut *p0.cast_mut().cast::<crate::shm::dhash::CDHashLocal>();
+        let loc = &mut *p0.cast::<crate::shm::dhash::CDHashLocal>();
         if !loc.area.is_null() {
             return 1;
         }
@@ -521,8 +517,7 @@ pub(crate) unsafe fn shm_dhash_attach(p0: *const u8, p1: *const u8, i0: i64) -> 
             leave: dhash_exit_cb,
             arg: loc_ptr,
         };
-        let a = pg::sift_crt_pg_attach_dsa((&raw const req).cast(), ctrl.cast_const().cast())
-            as usize as *mut u8;
+        let a = pg::sift_crt_pg_attach_dsa((&raw const req).cast(), ctrl.cast_const().cast());
         if a.is_null() {
             return 0;
         }
@@ -530,11 +525,11 @@ pub(crate) unsafe fn shm_dhash_attach(p0: *const u8, p1: *const u8, i0: i64) -> 
         1
     }
 }
-pub(crate) unsafe fn shm_comb_qview(p0: *const u8, p1: *const u8) -> u64 {
+pub(crate) unsafe fn shm_comb_qview(p0: *const u8, p1: *mut u8) -> u64 {
     unsafe {
         let mut o = [ptr::null_mut::<c_void>(); 6];
         pg::sift_crt_pg_queue_fields(p0.cast(), o.as_mut_ptr().cast());
-        let out = &mut *p1.cast_mut().cast::<combiner::CCombQueueView>();
+        let out = &mut *p1.cast::<combiner::CCombQueueView>();
         out.lock = o[0];
         out.wait_head = o[1].cast();
         out.contend_streak = o[2].cast();
@@ -543,9 +538,9 @@ pub(crate) unsafe fn shm_comb_qview(p0: *const u8, p1: *const u8) -> u64 {
         0
     }
 }
-pub(crate) unsafe fn shm_comb_qinit(p0: *const u8, i0: i64) -> u64 {
+pub(crate) unsafe fn shm_comb_qinit(p0: *mut u8, i0: i64) -> u64 {
     unsafe {
-        sift_pg_base::zero::zero_slice(p0.cast_mut().cast::<u8>(), 128);
+        sift_pg_base::zero::zero_slice(p0, 128);
         let mut o = [ptr::null_mut::<c_void>(); 6];
         pg::sift_crt_pg_queue_fields(p0.cast(), o.as_mut_ptr().cast());
         LWLockInitialize(o[0].cast(), i0 as c_int);
@@ -615,11 +610,11 @@ pub(crate) fn shm_comb_reg_exit() -> u64 {
         0
     }
 }
-pub(crate) unsafe fn shm_ret_view(p0: *const u8, p1: *const u8) -> u64 {
+pub(crate) unsafe fn shm_ret_view(p0: *mut u8, p1: *mut u8) -> u64 {
     unsafe {
         let l = shm_layouts();
-        let base = p0.cast_mut().cast::<u8>();
-        let out = &mut *p1.cast_mut().cast::<CRetiredPoolsView>();
+        let base = p0;
+        let out = &mut *p1.cast::<CRetiredPoolsView>();
         out.count = base.add(l.retired_count_off).cast();
         out.overflow_count = base.add(l.retired_ovf_count_off).cast();
         out.overflow_ctrl = base.add(l.retired_ovf_off).cast();
@@ -627,14 +622,11 @@ pub(crate) unsafe fn shm_ret_view(p0: *const u8, p1: *const u8) -> u64 {
         0
     }
 }
-pub(crate) unsafe fn shm_ret_shard(p0: *const u8, p1: *const u8, i0: i64) -> u64 {
+pub(crate) unsafe fn shm_ret_shard(p0: *mut u8, p1: *mut u8, i0: i64) -> u64 {
     unsafe {
         let l = shm_layouts();
-        let sh = p0
-            .cast_mut()
-            .cast::<u8>()
-            .add((i0 as usize) * l.retired_shard_sz);
-        let ptrs = sift_pg_base::guard::opt_slice_mut(p1.cast_mut().cast::<*mut u8>(), 2);
+        let sh = p0.add((i0 as usize) * l.retired_shard_sz);
+        let ptrs = sift_pg_base::guard::opt_slice_mut(p1.cast::<*mut u8>(), 2);
         if ptrs.len() < 2 {
             return 0;
         }
@@ -693,24 +685,22 @@ pub(crate) fn shm_lease_reg() -> *mut u8 {
 pub(crate) unsafe fn shm_lease_nslots(p0: *const u8) -> u64 {
     unsafe { u64::from(p0.cast::<u8>().add(4).cast::<u32>().read_unaligned()) }
 }
-pub(crate) unsafe fn shm_lease_slot_at(p0: *const u8, i0: i64) -> *mut u8 {
+pub(crate) unsafe fn shm_lease_slot_at(p0: *mut u8, i0: i64) -> *mut u8 {
     unsafe {
         let l = shm_layouts();
         let idx = i0 as usize;
-        let base = p0.cast_mut().cast::<u8>();
-        let sp = if idx < SIFT_LEASE_SLOTS {
-            base.add(l.lease_slot_off + idx * l.lease_slot_sz)
+        if idx < SIFT_LEASE_SLOTS {
+            p0.add(l.lease_slot_off + idx * l.lease_slot_sz)
         } else {
-            base.add(l.lease_extra_off + (idx - SIFT_LEASE_SLOTS) * l.lease_slot_sz)
-        };
-        sp.cast()
+            p0.add(l.lease_extra_off + (idx - SIFT_LEASE_SLOTS) * l.lease_slot_sz)
+        }
     }
 }
-pub(crate) unsafe fn shm_lease_slot_v(p0: *const u8, p1: *const u8) -> u64 {
+pub(crate) unsafe fn shm_lease_slot_v(p0: *const u8, p1: *mut u8) -> u64 {
     unsafe {
         let mut v = [ptr::null_mut::<c_void>(); 13];
         pg::sift_crt_pg_lease_fields(p0.cast(), v.as_mut_ptr().cast());
-        let out = &mut *p1.cast_mut().cast::<CLeaseSlotView>();
+        let out = &mut *p1.cast::<CLeaseSlotView>();
         out.raw = v[0].cast();
         out.seq = v[1].cast();
         out.locator = v[2].cast();
@@ -759,13 +749,13 @@ pub(crate) fn shm_lease_fill_exit() -> u64 {
 pub(crate) fn shm_lease_ret_pause() -> u64 {
     0
 }
-pub(crate) unsafe fn shm_tid_tbl_v(p0: *const u8) -> u64 {
+pub(crate) unsafe fn shm_tid_tbl_v(p0: *mut u8) -> u64 {
     unsafe {
         let t = queries::shm_tid_reg().cast::<CTidTable>();
         if t.is_null() {
             return 0;
         }
-        let out = &mut *p0.cast_mut().cast::<CTidTableView>();
+        let out = &mut *p0.cast::<CTidTableView>();
         out.vm_changes = (&raw mut (*t).vm_changes).cast();
         out.vm_changes_stride = mem::size_of::<CVmChanges>();
         out.unleased = (&raw mut (*t).unleased).cast();
@@ -773,7 +763,7 @@ pub(crate) unsafe fn shm_tid_tbl_v(p0: *const u8) -> u64 {
         1
     }
 }
-pub(crate) unsafe fn shm_tid_idx_v(p0: *const u8) -> u64 {
+pub(crate) unsafe fn shm_tid_idx_v(p0: *mut u8) -> u64 {
     unsafe {
         let lt = queries::shm_lease_reg().cast::<u8>();
         if lt.is_null() {
@@ -781,7 +771,7 @@ pub(crate) unsafe fn shm_tid_idx_v(p0: *const u8) -> u64 {
         }
         let l = shm_layouts();
         let tidx = lt.add(l.lease_tid_idx_off);
-        let out = &mut *p0.cast_mut().cast::<CTidIdxView>();
+        let out = &mut *p0.cast::<CTidIdxView>();
         out.overflow = tidx.cast();
         out.home_shard = tidx.add(128 * 4).cast();
         out.unleased_lock = tidx.add(l.tid_idx_unleased_lock_off).cast();
@@ -821,33 +811,32 @@ pub(crate) fn shm_tid_dyn_area(i0: i64) -> *mut u8 {
             leave: dyn_exit_cb,
             arg: 0,
         };
-        let a =
-            pg::sift_crt_pg_attach_dsa((&raw const req).cast(), ptr::null()) as usize as *mut u8;
+        let a = pg::sift_crt_pg_attach_dsa((&raw const req).cast(), ptr::null());
         DYN_AREA.with(|cell| cell.set(local));
         DYN_CX.with(|cell| cell.set(cx));
         DYN_EXIT_REG.with(|cell| cell.set(reg));
         a
     }
 }
-pub(crate) unsafe fn shm_tid_dyn_sh_v(p0: *const u8, i0: i64) -> u64 {
+pub(crate) unsafe fn shm_tid_dyn_sh_v(p0: *mut u8, i0: i64) -> u64 {
     unsafe {
         let c = dyn_ctrl_get();
         if c.is_null() {
             return 0;
         }
         let sh = &mut (*c).shard[i0 as usize];
-        let out = &mut *p0.cast_mut().cast::<CTidDynShardView>();
+        let out = &mut *p0.cast::<CTidDynShardView>();
         out.grow_lock = (&raw mut sh.grow_lock).cast();
         out.nchunks = &raw mut sh.nchunks;
         out.chunk_dp = sh.chunk_dp.as_mut_ptr();
         1
     }
 }
-pub(crate) unsafe fn shm_tid_dyn_note(p0: *const u8) -> u64 {
+pub(crate) unsafe fn shm_tid_dyn_note(p0: *mut u8) -> u64 {
     unsafe {
         sift_dsm_note_mapped_bytes(
             c"sift_shm_tid_dyn_1".as_ptr(),
-            dsa_get_total_size(p0.cast_mut().cast()) as u64,
+            dsa_get_total_size(p0.cast()) as u64,
         );
         0
     }

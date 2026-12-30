@@ -1,5 +1,4 @@
 use crate::bm25::status::status_ok;
-use crate::try_status;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -181,7 +180,10 @@ fn dir_reap_locked(
                     if let Some(n) = dir.collect_idle_warm_build(tb, &mut indices)
                         && n > 0
                     {
-                        try_status!(sift_dsm_host_reap_warm(d, indices.as_ptr(), n, err));
+                        let st = sift_dsm_host_reap_warm(d, indices.as_ptr(), n, err);
+                        if !st.is_ok() {
+                            return st;
+                        }
                     }
                 }
                 continue;
@@ -491,24 +493,24 @@ pub unsafe fn sift_rs_dsm_attach(
     out_ptr: &'_ mut *mut c_void,
     err: &'_ mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
+    (|| unsafe {
         *out_ptr = ptr::null_mut();
         if !sift_dsm_host_in_tx_non_parallel() {
-            try_status!(dsm_try_impl(name, size, init, false, 0, out_ptr, err));
+            dsm_try_impl(name, size, init, false, 0, out_ptr, err).into_result()?;
             if (*out_ptr).is_null() {
                 *failed = true;
                 sift_dsm_host_log_shortage(name, what, guc, sift_dsm_why(), sift_rs_dsm_why_hint());
             }
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if sift_dsm_host_col_writing() {
             sift_dsm_host_deferred_note(name);
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut sub_failed = false;
         let mut msg_buf = [0u8; 256];
         let mut hint_buf = [0u8; 256];
-        try_status!(sift_dsm_host_run_attach_subxact(
+        sift_dsm_host_run_attach_subxact(
             name,
             size,
             init,
@@ -521,8 +523,9 @@ pub unsafe fn sift_rs_dsm_attach(
             msg_buf.len(),
             hint_buf.as_mut_ptr() as *mut c_char,
             hint_buf.len(),
-            err
-        ));
+            err,
+        )
+        .into_result()?;
         if sub_failed {
             let hint_ptr = if hint_buf[0] != 0 {
                 hint_buf.as_ptr() as *const c_char
@@ -539,8 +542,10 @@ pub unsafe fn sift_rs_dsm_attach(
             );
             *out_ptr = ptr::null_mut();
         }
-        SiftStatus::Ok
-    }
+        Ok(())
+    })()
+    .err()
+    .unwrap_or(SiftStatus::Ok)
 }
 
 pub unsafe fn sift_rs_dsm_entry(

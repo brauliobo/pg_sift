@@ -106,14 +106,12 @@ where
         let mask = if ch == 64 { u64::MAX } else { (1u64 << ch) - 1 };
         let mut pages = [0u64; 4];
         for j in 0..4usize {
-            let mut h = 0u32;
-            while h < 64 {
+            for h in (0..64u32).step_by(ch as usize) {
                 let ma = (a_pages[j] >> h) & mask;
                 let mb = (b_pages[j] >> h) & mask;
                 f(j, h, ma, mb, pa, pb, &mut pages);
                 pa = pa.add((ma.count_ones() as usize) * w);
                 pb = pb.add((mb.count_ones() as usize) * w);
-                h += ch;
             }
         }
         (gid, pages)
@@ -260,8 +258,7 @@ macro_rules! narrow_avx512_kernels {
                     let mut acc = _mm512_setzero_si512();
                     let (g_pages, mut p) = ((*g).pages, (*g).off);
                     for (j, &mj) in sift_pg_base::guard::opt_slice(m, 4usize).iter().enumerate() {
-                        let mut h = 0u32;
-                        while h < 64 {
+                        for h in (0..64u32).step_by($ch as usize) {
                             let mg = <$mt as LaneMask>::from_lanes(g_pages[j] >> h);
                             let mk = mg & <$mt as LaneMask>::from_lanes((mj >> h));
                             if mk != 0 {
@@ -269,7 +266,6 @@ macro_rules! narrow_avx512_kernels {
                                 acc = _mm512_add_epi64(acc, _mm512_popcnt_epi64(masked));
                             }
                             p = p.add((u64::from(mg).count_ones() as usize) * W);
-                            h += $ch;
                         }
                     }
                     hsum_u64x8(acc)

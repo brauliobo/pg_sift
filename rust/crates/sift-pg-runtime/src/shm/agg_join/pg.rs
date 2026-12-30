@@ -7,7 +7,7 @@ use sift_pg_agg_plan::plan::abi::join::CSiftAggJoinShape;
 use sift_pg_agg_plan::plan::host::join as join_host;
 use sift_pg_agg_plan::plan::join::pg::u64_p;
 use sift_pg_agg_plan::plan::join::pg::{
-    bms_from_u32s, bms_num_members, list_len, list_make_ptrs, list_nth, p_u64, pc_u64,
+    bms_from_u32s, bms_num_members, list_make_ptrs, p_u64, pc_u64,
 };
 use sift_pg_agg_plan::plan::join::push;
 use sift_planner::join::order_plan::join_side_whole;
@@ -328,9 +328,11 @@ pub(crate) fn handle_shared_ext(
             let ec = join_host::structs::equivalence(a.cast())?;
             if b.is_null() {
                 let mut n = 0u64;
-                let nmem = list_len(p_u64::<sift_abi::PgList>(ec[1]))?;
-                for i in 0..nmem {
-                    let em = list_nth(p_u64::<sift_abi::PgList>(ec[1]), i)?.cast::<c_void>();
+                for em in unsafe {
+                    sift_pg_base::pg::ast::list_iter_ptr::<c_void>(
+                        p_u64::<sift_abi::PgList>(ec[1]).cast(),
+                    )
+                } {
                     if join_host::structs::member(em.cast())?[1] == 0 {
                         n += 1;
                     }

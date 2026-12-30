@@ -8,6 +8,17 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_col_api::agg_join::host::JoinHost;
 use sift_host::SiftError;
 use sift_pg_agg_plan::plan::join::pg::{p_u64, pc_u64, u64_p};
+#[inline]
+pub(crate) unsafe fn list_first<T>(list: *const core::ffi::c_void) -> *mut T {
+    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<T>(list.cast()).next() }
+        .unwrap_or(core::ptr::null_mut())
+}
+#[inline]
+pub(crate) unsafe fn list_iter<T>(
+    list: *const core::ffi::c_void,
+) -> sift_pg_base::pg::ast::PgListPtrIter<T> {
+    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<T>(list.cast()) }
+}
 pub unsafe fn invoke_ext(
     cb: PgExtCb,
     ctx: *mut u8,

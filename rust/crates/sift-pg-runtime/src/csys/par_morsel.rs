@@ -248,34 +248,30 @@ impl ParRun {
             drop(guard);
         }
     }
+    fn ring_range(&self) -> Option<(u32, u32, u32)> {
+        let g = self.ring.as_ref()?;
+        Some((
+            g.released.load(Ordering::Relaxed),
+            g.published.load(Ordering::Relaxed),
+            g.slots,
+        ))
+    }
     fn ring_reclaim(&self) -> bool {
-        let (mut rel, pub_n, slots) = {
+        let Some((rel, pub_n, slots)) = self.ring_range() else {
+            return true;
+        };
+        for r in rel..pub_n {
             let Some(ref g) = self.ring else {
                 return true;
             };
-            (
-                g.released.load(Ordering::Relaxed),
-                g.published.load(Ordering::Relaxed),
-                g.slots,
-            )
-        };
-        while rel < pub_n {
-            let st = {
-                let Some(ref g) = self.ring else {
-                    return true;
-                };
-                g.state[(rel % slots) as usize].load(Ordering::Acquire)
-            };
+            let st = g.state[(r % slots) as usize].load(Ordering::Acquire);
             if st == RING_RUN || st == RING_FAILED {
                 break;
             }
-            if !self.ring_settle_item(rel, st == RING_REPLAY) {
+            if !self.ring_settle_item(r, st == RING_REPLAY) {
                 return false;
             }
-            rel += 1;
-            if let Some(ref g) = self.ring {
-                g.released.store(rel, Ordering::Release);
-            }
+            g.released.store(r + 1, Ordering::Release);
         }
         true
     }
@@ -411,27 +407,18 @@ impl ParRun {
         if self.ops.release_emits && (!self.completed || latch_set) {
             return;
         }
-        let (mut rel, pub_n, slots) = {
+        let Some((mut rel, pub_n, slots)) = self.ring_range() else {
+            return;
+        };
+        for r in rel..pub_n {
             let Some(ref g) = self.ring else {
                 return;
             };
-            (
-                g.released.load(Ordering::Relaxed),
-                g.published.load(Ordering::Relaxed),
-                g.slots,
-            )
-        };
-        while rel < pub_n {
-            let st = {
-                let Some(ref g) = self.ring else {
-                    return;
-                };
-                g.state[(rel % slots) as usize].load(Ordering::Relaxed)
-            };
-            if !self.ring_settle_item(rel, replay && st != RING_DONE) {
+            let st = g.state[(r % slots) as usize].load(Ordering::Relaxed);
+            if !self.ring_settle_item(r, replay && st != RING_DONE) {
                 return;
             }
-            rel += 1;
+            rel = r + 1;
         }
         if let Some(ref g) = self.ring {
             g.released.store(rel, Ordering::Relaxed);

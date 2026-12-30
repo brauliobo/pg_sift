@@ -124,13 +124,13 @@ pub unsafe extern "C" fn sift_err_fill(
     if !msg.is_null() {
         let cap = err.msg.len() - 1;
         let mut n = 0usize;
-        while n < cap {
-            let b = unsafe { *msg.cast::<u8>().add(n) };
+        for idx in 0..cap {
+            let b = unsafe { *msg.cast::<u8>().add(idx) };
             if b == 0 {
                 break;
             }
-            err.msg[n] = b;
-            n += 1;
+            err.msg[idx] = b;
+            n = idx + 1;
         }
         err.msg[n] = 0;
     }
@@ -351,41 +351,29 @@ pub unsafe extern "C" fn sift_par_topk_merge(
                 fill += 1;
             }
         }
-        let mut width = 1usize;
-        while width < total {
-            let mut lo = 0usize;
-            while lo < total {
+        for shift in 0..usize::BITS {
+            let width = 1usize << shift;
+            if width >= total {
+                break;
+            }
+            for lo in (0..total).step_by(2 * width) {
                 let mid = (lo + width).min(total);
                 let hi = (lo + 2 * width).min(total);
-                let mut i = lo;
-                let mut j = mid;
-                let mut o = lo;
-                while i < mid && j < hi {
-                    let vj = *v.add(j);
-                    let vi = *v.add(i);
-                    if better(vj, vi, ctx) {
-                        *tmp.add(o) = vj;
+                let (mut i, mut j) = (lo, mid);
+                for o in lo..hi {
+                    let take_j = j < hi && (i >= mid || better(*v.add(j), *v.add(i), ctx));
+                    *tmp.add(o) = if take_j {
+                        let vj = *v.add(j);
                         j += 1;
+                        vj
                     } else {
-                        *tmp.add(o) = vi;
+                        let vi = *v.add(i);
                         i += 1;
-                    }
-                    o += 1;
+                        vi
+                    };
                 }
-                while i < mid {
-                    *tmp.add(o) = *v.add(i);
-                    i += 1;
-                    o += 1;
-                }
-                while j < hi {
-                    *tmp.add(o) = *v.add(j);
-                    j += 1;
-                    o += 1;
-                }
-                lo += 2 * width;
             }
             sift_pg_base::guard::copy_opt(tmp, v, total);
-            width = width.saturating_mul(2);
         }
         *sorted = v;
         *n_out = total.min(first.k as usize) as u32;

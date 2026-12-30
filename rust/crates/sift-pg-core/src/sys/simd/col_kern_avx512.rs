@@ -66,8 +66,8 @@ unsafe fn lut_wide_avx512<T>(
         let v1 = _mm512_set1_epi32(1);
         let v0 = _mm512_setzero_si512();
         for i in (0..n).step_by(64) {
-            let (mut m, mut j) = (0u64, 0u32);
-            while j < 64 && i + j < n {
+            let mut m = 0u64;
+            for j in (0..64u32.min(n - i)).step_by(16) {
                 let k = lanes_mask(n, i + j, 16) as __mmask16;
                 let x = load16(k, p.add((i + j) as usize));
                 let w = _mm512_mask_i32gather_epi32::<4>(
@@ -78,7 +78,6 @@ unsafe fn lut_wide_avx512<T>(
                 );
                 let hit = _mm512_mask_test_epi32_mask(k, w, _mm512_rolv_epi32(v1, x));
                 m |= u64::from(hit) << j;
-                j += 16;
             }
             *bits.add((i / 64) as usize) = m;
         }
@@ -239,9 +238,12 @@ unsafe extern "C" fn colk_zone_set_avx512(
         let pr = _mm512_broadcast_i64x4(_mm256_loadu_si256(probe.cast()));
         let nw = n.div_ceil(64);
         for w in 0..nw {
-            let (mut m, mut g) = (0u64, 0u32);
-            while g < 4 && w * 64 + g * 16 < n {
+            let mut m = 0u64;
+            for g in 0..4u32 {
                 let u = w * 64 + g * 16;
+                if u >= n {
+                    break;
+                }
                 let full = u + 16 <= n;
                 let mut r = 0u64;
                 for b in 0..8u32 {
@@ -259,7 +261,6 @@ unsafe extern "C" fn colk_zone_set_avx512(
                 r |= r >> 1;
                 r |= r >> 2;
                 m |= _pext_u64(r, 0x1111_1111_1111_1111) << (16 * g);
-                g += 1;
             }
             *keep.add(w as usize) &= m | !colk_tail(n, w);
         }

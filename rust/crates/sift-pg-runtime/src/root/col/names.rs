@@ -70,22 +70,21 @@ fn ident_char(b: u8) -> bool {
 }
 fn ident_end(sql: &[u8], mut p: usize) -> usize {
     if sql.get(p) == Some(&b'"') {
-        p += 1;
-        while p < sql.len() {
-            if sql[p] == b'"' {
-                if p + 1 < sql.len() && sql[p + 1] == b'"' {
-                    p += 2;
+        let mut iter = sql[p + 1..].iter().enumerate().peekable();
+        while let Some((off, &b)) = iter.next() {
+            if b == b'"' {
+                if iter.peek().is_some_and(|&(_, &nb)| nb == b'"') {
+                    iter.next();
                     continue;
                 }
-                return p + 1;
+                return p + 1 + off + 1;
             }
-            p += 1;
         }
-        return p;
+        return sql.len();
     }
-    while p < sql.len() && ident_char(sql[p]) {
-        p += 1;
-    }
+    p += sql
+        .get(p..)
+        .map_or(0, |s| s.iter().take_while(|&&b| ident_char(b)).count());
     p
 }
 pub unsafe fn sift_rs_names_splice_expr(
@@ -120,7 +119,7 @@ pub unsafe fn sift_rs_names_splice_expr(
             }
             let mut last = loc;
             let mut end = ident_end(sql_bytes, last);
-            while end < sql_bytes.len() && sql_bytes[end] == b'.' {
+            while sql_bytes.get(end) == Some(&b'.') {
                 last = end + 1;
                 end = ident_end(sql_bytes, last);
             }

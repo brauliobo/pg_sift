@@ -17,8 +17,8 @@ use sift_pg_agg_plan::plan::host::join as join_host;
 use sift_pg_agg_plan::plan::join::pg::u64_p;
 use sift_pg_agg_plan::plan::join::pg::{
     ExprCbHeader, SVD_ARITH, SVD_NUM_EXPR, bms_from_u32s, bms_is_member, list_append, list_concat,
-    list_copy, list_len, list_member_ptr, list_nth, p_u64, pc_u64, pg_cfi, pg_copy_object,
-    pg_cost_gucs, pg_expr_type_mod_coll, pg_node_tag, pg_pull_var_clause, pg_var_info,
+    list_copy, list_len, list_member_ptr, p_u64, pc_u64, pg_cfi, pg_copy_object, pg_cost_gucs,
+    pg_expr_type_mod_coll, pg_node_tag, pg_pull_var_clause, pg_var_info,
 };
 use sift_planner::join::empty_reads::{
     ClassifyProbeKeyFirstJoinArgs, EmptyPathStep, classify_probe_key_first_join, decode_empty_step,
@@ -170,9 +170,7 @@ pub(crate) fn handle_er_ext(
                 let jri = p_u64::<u8>(join_host::structs::tail::join_path(a.cast())?[1]);
                 let jp_parent = p_u64::<u8>(join_host::complex::tail::path_info(a.cast())?[2]);
                 let jp_relids = join_host::structs::relation(jp_parent.cast())?[1];
-                let nri = list_len(jri.cast())?;
-                for i in 0..nri {
-                    let ri = list_nth(jri.cast(), i)?.cast::<c_void>();
+                for ri in unsafe { super::super::list_iter::<c_void>(jri.cast()) } {
                     let pd =
                         ((join_host::structs::restriction(ri.cast(), jp_relids)?[1] >> 5) & 1) != 0;
                     if !pd && !list_member_ptr(p_u64::<sift_abi::PgList>(cl), ri.cast())? {
@@ -271,7 +269,7 @@ pub(crate) fn handle_er_ext(
                 let cn = if cl != 0 {
                     p_u64::<u8>(
                         join_host::structs::restriction(
-                            list_nth(p_u64::<sift_abi::PgList>(cl), 0)?.cast(),
+                            unsafe { super::super::list_first(p_u64(cl)) },
                             0,
                         )?[0],
                     )
@@ -308,10 +306,9 @@ pub(crate) fn handle_er_ext(
                 let pexprs = p_u64::<u8>(join_host::structs::tail::memo_path(b.cast())?[0]);
                 out[0] = u64::from(
                     !pexprs.is_null()
-                        && join_host::ext::planned_expr_may_raise(
-                            a.cast(),
-                            list_nth(pexprs.cast(), 0)?.cast(),
-                        )? != 0,
+                        && join_host::ext::planned_expr_may_raise(a.cast(), unsafe {
+                            super::super::list_first(pexprs.cast())
+                        })? != 0,
                 );
             } else if c == 2 {
                 let ic_ri = join_host::complex::tail::index_path_clauses(b.cast())?.2;
@@ -340,7 +337,10 @@ pub(crate) fn handle_er_ext(
                             != 0);
                 if list_len(jri.cast())? == 1 && in_scan {
                     let cl = p_u64::<u8>(
-                        join_host::structs::restriction(list_nth(jri.cast(), 0)?.cast(), 0)?[0],
+                        join_host::structs::restriction(
+                            unsafe { super::super::list_first(jri.cast()) },
+                            0,
+                        )?[0],
                     );
                     out[0] = u64::from(
                         pg_node_tag(cl.cast())? == 4
@@ -394,7 +394,7 @@ pub(crate) fn handle_er_ext(
                 let rcx_args = p_u64::<u8>(join_host::structs::case_expr(b.cast())?[0]);
                 let w0_res = p_u64::<u8>(
                     join_host::structs::case_when(
-                        list_nth(rcx_args.cast(), 0)?.cast(),
+                        unsafe { super::super::list_first(rcx_args.cast()) },
                         ptr::null_mut(),
                     )?[1],
                 );
@@ -560,10 +560,7 @@ pub(crate) fn handle_seed_ext(
                     let sh_td = (&*pc_u64::<CSiftAggJoinShape>(b)).test_dims;
                     let mut hit_td = false;
                     if !sh_td.is_null() {
-                        let ntd = list_len(p_u64::<sift_abi::PgList>(p2[0]))?;
-                        for i in 0..ntd {
-                            let td_ptr =
-                                list_nth(p_u64::<sift_abi::PgList>(p2[0]), i)?.cast::<c_void>();
+                        for td_ptr in super::super::list_iter::<c_void>(p_u64(p2[0])) {
                             let td = &*td_ptr.cast::<CSiftAggExistsTestDim>();
                             if d >= td.dim && d < td.dim + td.ndims && !td.elem_rel.is_null() {
                                 let td_eid = (join_host::structs::relation(td.elem_rel.cast())?[0]

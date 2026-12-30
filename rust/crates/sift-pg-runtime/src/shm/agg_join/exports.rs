@@ -14,8 +14,8 @@ use sift_pg_agg_exec::compat::execution_kernels::agg_abi;
 use sift_pg_agg_plan::plan::abi::join::CSiftAggJoinShape;
 use sift_pg_agg_plan::plan::host::join as join_host;
 use sift_pg_agg_plan::plan::join::pg::{
-    OID_DATE, OID_TIMESTAMP, SIFT_AGG_ARM_SINGLE, list_append, list_len, list_make_ptrs, list_nth,
-    p_u64, pc_u64, pg_call, pg_call_ret, pg_cost_gucs, pg_var_info, u64_p, u64_pm,
+    OID_DATE, OID_TIMESTAMP, SIFT_AGG_ARM_SINGLE, list_append, list_len, list_make_ptrs, p_u64,
+    pc_u64, pg_call, pg_call_ret, pg_cost_gucs, pg_var_info, u64_p, u64_pm,
 };
 #[derive(Copy, Clone, Default)]
 struct TouchMemo {
@@ -336,10 +336,8 @@ pub(crate) fn join_probe_empty_reads(
 pub(crate) fn join_first_quals(root: *mut u8, fact: *mut u8) -> Result<u64, SiftError> {
     let bri = p_u64::<u8>(join_host::structs::relation(fact.cast())?[2]);
     let ord = p_u64::<u8>(join_host::ext::quals_in_order(root.cast(), bri.cast())?);
-    let n = list_len(ord.cast())?;
     let mut quals = 0u64;
-    for i in 0..n {
-        let ri = list_nth(ord.cast(), i)?.cast::<c_void>();
+    for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>(ord.cast()) } {
         quals = list_append(quals, join_host::structs::restriction(ri.cast(), 0)?[0])?;
     }
     join_host::fix_ops(p_u64(quals))?;
@@ -618,9 +616,12 @@ pub unsafe extern "C" fn sift_agg_join_path_info(
         if (info[0] & 4) == 0 || list_len(p_u64::<sift_abi::PgList>(info[2]))? < 7 || info[1] == 0 {
             return Ok(false);
         }
-        let jt = join_host::integer_value(list_nth(p_u64::<sift_abi::PgList>(info[2]), 5)?.cast())?
-            as i64 as c_int;
-        let rl = list_nth(p_u64::<sift_abi::PgList>(info[2]), 6)?.cast::<c_void>();
+        let list = p_u64::<sift_abi::PgList>(info[2]);
+        let jt_node = unsafe { sift_pg_base::sys::pg_list_nth_ptr::<c_void>(list.cast(), 5) }
+            .unwrap_or(ptr::null_mut());
+        let jt = join_host::integer_value(jt_node.cast())? as i64 as c_int;
+        let rl = unsafe { sift_pg_base::sys::pg_list_nth_ptr::<c_void>(list.cast(), 6) }
+            .unwrap_or(ptr::null_mut());
         unsafe {
             *jointype = jt;
             *restrictlist = rl;

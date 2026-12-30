@@ -228,7 +228,10 @@ pub(crate) unsafe fn sift_rs_r3_reads_flush(
             };
             if let Some(f) = fn_opt {
                 let mut is_met = false;
-                st_try!(sift_r3_host_call_met(f, index, &mut is_met, err));
+                let st = sift_r3_host_call_met(f, index, &mut is_met, err);
+                if !st.is_ok() {
+                    return st;
+                }
                 if is_met {
                     met[kind] = true;
                 }

@@ -503,7 +503,7 @@ pub(super) unsafe fn dsm_try(
 ) -> Result<*mut u8, SiftError> {
     let mut out = size as u64;
     unsafe { host_result!(sift_pg_maint_dsm_try(name, &mut out, which))? };
-    Ok(out as usize as *mut u8)
+    Ok(core::ptr::with_exposed_provenance_mut(out as usize))
 }
 #[inline]
 pub(super) fn index_get_relation(mode: i64, oid: u32) -> Result<(bool, u32), SiftError> {

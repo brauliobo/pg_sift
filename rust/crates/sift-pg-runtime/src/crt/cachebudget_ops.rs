@@ -240,7 +240,10 @@ pub(crate) unsafe fn sift_rs_r3_cache_retire_context(
         }
         let mut retired = CACHE.with(|c| c.borrow().retired_root);
         if retired.is_null() {
-            st_try!(sift_r3_host_cache_create_retired(&mut retired, err));
+            let st = sift_r3_host_cache_create_retired(&mut retired, err);
+            if !st.is_ok() {
+                return st;
+            }
             CACHE.with(|c| c.borrow_mut().retired_root = retired);
         }
         sift_rs_r3_cache_adopt_in(cx, retired, err)

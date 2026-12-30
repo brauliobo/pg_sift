@@ -245,7 +245,10 @@ fn mark_wbuf(m: &mut BlockMap, s: &CSegEntry) -> Result<(), SiftStatus> {
         sift_r3_host_verify_read_wbuf_lanes(m.index, s, heads.as_mut_ptr(), m.err)?;
         for &head in &heads {
             let mut blk = head;
-            while blk <= MAX_BLOCK_NUMBER {
+            loop {
+                if blk > MAX_BLOCK_NUMBER {
+                    break;
+                }
                 if blk >= m.hwm {
                     m.hwm = sift_r3_host_verify_hwm(m.index, m.err)?;
                 }

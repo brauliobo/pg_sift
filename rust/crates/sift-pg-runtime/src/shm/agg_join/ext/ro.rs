@@ -14,8 +14,8 @@ use sift_pg_agg_plan::plan::host::join as join_host;
 use sift_pg_agg_plan::plan::join::pg::u64_p;
 use sift_pg_agg_plan::plan::join::pg::{
     ExprCbHeader, OID_JSONB, SIFT_AGG_ARM_SINGLE, SIFT_AGG_PGX_RELID, SVD_ARITH, SVD_NUM_EXPR,
-    SVD_PG_EXPR, bms_singleton, list_len, list_nth, p_u64, pc_u64, pg_copy_object, pg_cost_gucs,
-    pg_node_tag, pg_var_info,
+    SVD_PG_EXPR, bms_singleton, p_u64, pc_u64, pg_copy_object, pg_cost_gucs, pg_node_tag,
+    pg_var_info,
 };
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
@@ -26,11 +26,10 @@ struct PgExprFactMap {
     it: *const CSiftAggPgItem,
 }
 fn pk_ec_in(pks: u64, ec: *mut u8) -> Result<bool, SiftError> {
-    let n = list_len(p_u64::<sift_abi::PgList>(pks))?;
-    for i in 0..n {
-        if join_host::pathkey_pk_eclass(list_nth(p_u64::<sift_abi::PgList>(pks), i)?.cast())?
-            == ec.cast()
-        {
+    for pk in unsafe {
+        sift_pg_base::pg::ast::list_iter_ptr::<c_void>(p_u64::<sift_abi::PgList>(pks).cast())
+    } {
+        if join_host::pathkey_pk_eclass(pk.cast())? == ec.cast() {
             return Ok(true);
         }
     }
@@ -77,7 +76,7 @@ pub fn cb_mutate_pgexpr_fact_var(ctx: *mut PgNode, node: u64) -> Result<u64, Sif
                             attno as u64,
                             attno as u64,
                         )
-                        .map(|out| (out[0]) as usize as u64);
+                        .map(|out| out[0].addr() as u64);
                     }
                 }
             }
@@ -136,9 +135,10 @@ fn pre_derive_raises(p: *mut u8, sh: *mut u8, quals: *mut u8) -> Result<bool, Si
                         sh: sh.cast(),
                         it: &raw const it,
                     };
-                    expr = (cb_mutate_pgexpr_fact_var((&raw mut map).cast(), u64_p(expr))? as usize
-                        as *mut u8)
-                        .cast();
+                    expr = p_u64(cb_mutate_pgexpr_fact_var(
+                        (&raw mut map).cast(),
+                        u64_p(expr),
+                    )?);
                 }
                 if virtual_expr_may_raise_after(p0[0], expr.cast(), quals)? {
                     return Ok(true);
@@ -228,8 +228,9 @@ pub(crate) fn handle_ro_ext(
                 let qpk = join_host::structs::planner_params(a.cast())?[0];
                 if c == 0 {
                     let spk = p_u64::<u8>(join_host::structs::tail::path_keys(p_u64(b))?[3]);
-                    let ec = if !spk.is_null() {
-                        join_host::pathkey_pk_eclass(list_nth(spk.cast(), 0)?.cast())?
+                    let ec = if let Some(pk) = super::super::list_iter::<c_void>(spk.cast()).next()
+                    {
+                        join_host::pathkey_pk_eclass(pk.cast())?
                     } else {
                         ptr::null_mut::<c_void>().cast()
                     };
@@ -357,9 +358,7 @@ pub(crate) fn handle_ro_ext(
                 let erelid = join_host::structs::relation(sh.elem.cast())?[0] >> 32;
                 let frelid = join_host::structs::relation(sh.fact.cast())?[0] >> 32;
                 let fns = p_u64::<u8>(join_host::complex::tail::rte_children(a.cast(), erelid)?.2);
-                let nf = list_len(fns.cast())?;
-                for i in 0..nf {
-                    let rtf = list_nth(fns.cast(), i)?.cast::<c_void>();
+                for rtf in super::super::list_iter::<c_void>(fns.cast()) {
                     let expr = join_host::rangetblfunction_funcexpr(rtf.cast())?;
                     let is_fe = pg_node_tag(expr)? == 5;
                     let (kind, arg0) = if is_fe {
@@ -394,17 +393,14 @@ pub(crate) fn handle_ro_ext(
                     let fact = sh.fact;
                     let fbri = p_u64::<u8>(join_host::structs::relation(fact.cast())?[2]);
                     let pe = !sh.sub_qual.is_null()
-                        && sift_pg_agg_plan::plan::join::pg::bms_num_members(
+                        && sift_pg_agg_plan::plan::join::pg::bms_num_members(p_u64(
                             join_host::structs::restriction_relids(
                                 sh.sub_qual.cast_mut().cast(),
                                 0,
-                            )?[0] as usize
-                                as *mut sift_abi::PgBitmapset,
-                        )? > 0;
+                            )?[0],
+                        ))? > 0;
                     let (mut nontest, mut tests, mut guarded) = (false, false, false);
-                    let nri = list_len(fbri.cast())?;
-                    for i in 0..nri {
-                        let ri = list_nth(fbri.cast(), i)?.cast::<c_void>();
+                    for ri in super::super::list_iter::<c_void>(fbri.cast()) {
                         let r0 = join_host::structs::restriction(ri.cast(), 0)?;
                         guarded |=
                             join_host::ext::guarded_qual(p_u64(p0[0]), fact.cast(), ri.cast())?
@@ -493,10 +489,8 @@ pub(crate) fn handle_ro_ext(
                     }
                 } else if c == 102 {
                     let fbri = p_u64::<u8>(join_host::structs::relation(p_u64(b))?[2]);
-                    let nri = list_len(fbri.cast())?;
                     let mut g = false;
-                    for i in 0..nri {
-                        let ri = list_nth(fbri.cast(), i)?.cast::<c_void>();
+                    for ri in super::super::list_iter::<c_void>(fbri.cast()) {
                         let cl = join_host::structs::restriction(ri.cast(), 0)?[0];
                         g |= join_host::ext::guarded_qual(a.cast(), p_u64(b), ri.cast())? != cl;
                     }

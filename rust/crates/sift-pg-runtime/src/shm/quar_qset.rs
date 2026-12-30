@@ -19,14 +19,16 @@ fn qset_view() -> CQSetView {
 }
 unsafe fn dsa_grow(v: &CQSetView, a: *mut c_void, need: u32) -> bool {
     unsafe {
-        let mut new_cap = if *v.cap != 0 {
+        let new_cap = if *v.cap != 0 {
             *v.cap
         } else {
             (QSET_INLINE * 2) as u32
         };
-        while new_cap < need {
-            new_cap *= 2;
-        }
+        let new_cap = if new_cap < need {
+            need.next_power_of_two()
+        } else {
+            new_cap
+        };
         let new_hcap = new_cap * 2;
         let new_rel_dp = sift_shm_host_dsa_alloc_nooom(
             a.cast(),

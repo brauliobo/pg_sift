@@ -357,10 +357,7 @@ fn page_add(br: &mut SiftTidBridge, sb_idx: u32, page: usize, rec: u32, off: u16
                 br.array_pool.add(payload_off),
                 SIFT_TIDP_ARRAY_MAX,
             );
-            let mut i = 0usize;
-            while i < n && a[i] < off {
-                i += 1;
-            }
+            let i = a[..n].partition_point(|&v| v < off);
             if i < n && a[i] == off {
                 return;
             }

@@ -17,8 +17,8 @@ use sift_pg_agg_plan::plan::join::batch_agg;
 use sift_pg_agg_plan::plan::join::pg::u64_p;
 use sift_pg_agg_plan::plan::join::pg::{
     CSiftAggExistsSplit, ExprCbHeader, INDEX_VAR, OID_BOOL, SIFT_AGG_XFLAG_VATT, bms_equal,
-    list_append, list_len, list_make_ints, list_make_ptrs, list_nth, p_u64, pc_u64, pg_copy_object,
-    pg_cost_gucs, pg_equal, pg_expr_type_mod_coll, pg_node_tag, pg_pull_varnos, pg_var_info,
+    list_append, list_make_ints, list_make_ptrs, p_u64, pc_u64, pg_copy_object, pg_cost_gucs,
+    pg_equal, pg_expr_type_mod_coll, pg_node_tag, pg_pull_varnos, pg_var_info,
 };
 use sift_planner::join::pair_period::{
     pair_flag_attno_valid, pair_need_block, pair_resid_slot_plan,
@@ -243,15 +243,10 @@ pub(crate) fn handle_pairs_ext(
                 let mut ems = 0u64;
                 if phl != 0 {
                     let ecs = p_u64::<u8>(join_host::structs::planner_relids(a.cast())?[3]);
-                    let nec = list_len(ecs.cast())?;
-                    for i in 0..nec {
-                        let ec = list_nth(ecs.cast(), i)?.cast::<c_void>();
+                    for ec in super::super::list_iter::<c_void>(ecs.cast()) {
                         let eci = join_host::structs::equivalence(ec.cast())?;
                         if eci[3] != 0 {
-                            let nm = list_len(p_u64::<sift_abi::PgList>(eci[1]))?;
-                            for j in 0..nm {
-                                let em = list_nth(p_u64::<sift_abi::PgList>(eci[1]), j)?
-                                    .cast::<c_void>();
+                            for em in super::super::list_iter::<c_void>(p_u64(eci[1])) {
                                 ems = list_append(ems, join_host::structs::member(em.cast())?[0])?;
                             }
                         }
@@ -281,10 +276,8 @@ pub(crate) fn handle_pairs_ext(
                     let sx = &*b.cast::<CSiftAggExistsSplit>();
                     let cx = join_host::complex::build_expr_copy(sx.cx.cast_mut().cast(), 0)?;
                     let args = p_u64::<u8>(join_host::structs::case_expr(cx)?[0]);
-                    let nargs = list_len(args.cast())?;
                     let mut ok = true;
-                    for i in 0..nargs {
-                        let w = list_nth(args.cast(), i)?.cast::<c_void>();
+                    for w in super::super::list_iter::<c_void>(args.cast()) {
                         let wres = p_u64::<u8>(
                             join_host::structs::case_when(w.cast(), ptr::null_mut())?[1],
                         );
@@ -438,12 +431,10 @@ pub(crate) fn handle_pairs_ext(
                     e = join_host::adjust_appendrel(a.cast(), e.cast(), b.cast(), top)?.cast();
                 }
                 let mut key = false;
-                let nix = list_len(ixlist.cast())?;
-                for i in 0..nix {
+                for ix in super::super::list_iter::<c_void>(ixlist.cast()) {
                     if key {
                         break;
                     }
-                    let ix = list_nth(ixlist.cast(), i)?.cast::<c_void>();
                     let nkeys = join_host::structs::tail::index(ix.cast())?[2] & 0xffff;
                     for k in 0..nkeys {
                         if join_host::index_operand(ix.cast(), e.cast(), k)? != 0 {
@@ -708,8 +699,7 @@ pub(crate) fn handle_jp_ext(
         }
         268 => {
             let or_par = p_u64::<u8>(join_host::structs::relation_paths(p_u64(a))?[1]);
-            if !or_par.is_null() {
-                let pop = list_nth(or_par.cast(), 0)?.cast::<c_void>();
+            if let Some(pop) = unsafe { super::super::list_iter::<c_void>(or_par.cast()).next() } {
                 let ip: *mut u8 = p_u64(in_u64[1]);
                 let ip_ps = ((join_host::complex::tail::path_info(ip.cast())?[0] >> 11) & 1) != 0;
                 let pip = if ip_ps {

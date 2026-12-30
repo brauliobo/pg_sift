@@ -107,7 +107,7 @@ pub unsafe extern "C" fn sift_wt_abort(wt: *mut HostWriteTarget) {
 pub unsafe extern "C" fn sift_wt_begin(index: *mut HostRel, mode: c_int) -> *mut HostWriteTarget {
     unsafe {
         pg_result_out(index, ptr::null_mut(), |out| {
-            *out = op_io::wt_begin(index.cast(), i64::from(mode))? as usize as *mut HostWriteTarget;
+            *out = op_io::wt_begin(index.cast(), i64::from(mode))?;
             Ok(())
         })
     }
@@ -197,13 +197,19 @@ pub(crate) unsafe fn wt_write_page_try(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut blk = 0u32;
-    st_try!(unsafe { sift_rs_r3_wt_reserve(wt, 1, &mut blk, err) });
-    st_try!(unsafe {
+    let st = unsafe { sift_rs_r3_wt_reserve(wt, 1, &mut blk, err) };
+    if !st.is_ok() {
+        return st;
+    }
+    let st = unsafe {
         super::write_res(
             err,
             crate::crt::host::leaf::op_io::wt_put_page(wt, page.cast(), u64::from(blk)),
         )
-    });
+    };
+    if !st.is_ok() {
+        return st;
+    }
     *out_blk = blk;
     SiftStatus::Ok
 }
@@ -272,7 +278,7 @@ pub unsafe extern "C" fn sift_sw_begin(
             sw.ext.cap = 16;
             sw.ext.max = q::test_max_extents() as i32;
             if !sift_r3_host_wt_is_bulk(wt) {
-                sw.local = pg::sift_crt_pg_alloc_local()? as usize as *mut _;
+                sw.local = pg::sift_crt_pg_alloc_local()?.cast();
             }
             *out = sw_ptr;
             Ok(())

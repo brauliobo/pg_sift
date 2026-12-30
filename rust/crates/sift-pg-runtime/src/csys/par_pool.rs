@@ -305,11 +305,11 @@ fn worker_main(slot_idx: usize) {
 }
 fn pool_create_locked(guard: &mut PoolInner, helpers: i32) -> i32 {
     unsafe {
-        let mut n = 0usize;
         let target = (helpers.max(0) as usize).min(SIFT_PAR_MAX_THREADS - 1);
-        while n < target && guard.workers[n].spawned && !guard.workers[n].retiring {
-            n += 1;
-        }
+        let mut n = guard.workers[..target]
+            .iter()
+            .take_while(|w| w.spawned && !w.retiring)
+            .count();
         if n == target || guard.workers[n].retiring {
             return n as i32;
         }
@@ -318,30 +318,29 @@ fn pool_create_locked(guard: &mut PoolInner, helpers: i32) -> i32 {
         let mut saved_mask = [0u8; 256];
         let masked = sift_par_host_sigmask_push(saved_mask.as_mut_ptr(), saved_mask.len());
         if masked {
-            while n < target {
-                if guard.workers[n].retiring {
+            for idx in n..target {
+                if guard.workers[idx].retiring {
                     break;
                 }
-                if guard.workers[n].spawned {
-                    n += 1;
+                if guard.workers[idx].spawned {
+                    n = idx + 1;
                     continue;
                 }
                 if !live_thread_reserve() {
                     break;
                 }
-                guard.workers[n].counted_live = true;
-                let idx = n;
+                guard.workers[idx].counted_live = true;
                 let res = std::thread::Builder::new()
                     .stack_size(POOL_STACK_BYTES)
                     .spawn(move || worker_main(idx));
                 if res.is_err() {
-                    guard.workers[n].counted_live = false;
+                    guard.workers[idx].counted_live = false;
                     live_thread_release();
                     break;
                 }
-                guard.workers[n].spawned = true;
+                guard.workers[idx].spawned = true;
                 guard.live += 1;
-                n += 1;
+                n = idx + 1;
             }
             sift_par_host_sigmask_pop(saved_mask.as_ptr());
         }

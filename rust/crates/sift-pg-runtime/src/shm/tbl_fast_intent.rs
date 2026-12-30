@@ -358,14 +358,11 @@ pub unsafe fn sift_esc_dir_reap(s: *mut CSiftRowLockShmLayout, si: u32) {
         sift_shm_host_lwlock_acq(v.esc_lock[siu].cast(), true);
         let count = v.esc_n[siu];
         let entries = v.esc_entries[siu];
-        let mut i = 0usize;
-        while i < (*count as usize) {
+        for i in (0..(*count as usize)).rev() {
             let xid = (*entries.add(i)).top_xid;
             if dead.contains(&xid) {
                 *count -= 1;
                 *entries.add(i) = *entries.add(*count as usize);
-            } else {
-                i += 1;
             }
         }
         sift_shm_host_lwlock_rel(v.esc_lock[siu].cast());
@@ -386,8 +383,7 @@ pub unsafe fn sift_esc_dir_drop(
             sift_shm_host_lwlock_acq(v.esc_lock[si].cast(), true);
             let count = v.esc_n[si];
             let entries = v.esc_entries[si];
-            let mut i = 0usize;
-            while i < (*count as usize) {
+            for i in (0..(*count as usize)).rev() {
                 let e = &*entries.add(i);
                 let hit = match target {
                     Some(l) => e.locator == l,
@@ -396,8 +392,6 @@ pub unsafe fn sift_esc_dir_drop(
                 if hit {
                     *count -= 1;
                     *entries.add(i) = *entries.add(*count as usize);
-                } else {
-                    i += 1;
                 }
             }
             sift_shm_host_lwlock_rel(v.esc_lock[si].cast());

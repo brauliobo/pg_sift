@@ -78,7 +78,7 @@ pub(crate) unsafe fn scan_pg_class(
 ) -> Result<(), SiftError> {
     unsafe {
         let pg_class = crate::crt::host::open_table(RELATION_RELATION_ID, ACCESS_SHARE_LOCK)?;
-        let scan = pg::sift_crt_pg_scan_begin(pg_class.cast())? as usize as *mut u8;
+        let scan = pg::sift_crt_pg_scan_begin(pg_class.cast())?;
         let mut row_buf = [0u8; 144];
         let res = (|| -> Result<(), SiftError> {
             loop {
@@ -105,7 +105,9 @@ pub(crate) unsafe fn palloc(a_u0: u64) -> Result<*mut u8, SiftError> {
 pub(crate) unsafe fn palloc0(a_u0: u64) -> Result<*mut u8, SiftError> {
     unsafe { pg::sift_crt_pg_alloc_zero(ptr::null_mut(), a_u0) }
 }
-pub(crate) unsafe fn mcxt_create_slab(a_u0: u64) -> Result<(u64, u64), SiftError> {
+pub(crate) unsafe fn mcxt_create_slab(
+    a_u0: u64,
+) -> Result<(*mut sift_abi::HostMemCtx, u64), SiftError> {
     let mut u1 = 0u64;
     let ret = unsafe { pg::sift_crt_pg_create_slab(a_u0, &mut u1)? };
     Ok((ret, u1))
@@ -240,7 +242,10 @@ pub(crate) unsafe fn meta_peek_blk0(
         let (rel, out_peek) = (a_p0, a_p1);
         let nblks = pg::sift_crt_pg_nblocks(rel.cast())?;
         if nblks == 0 {
-            *out_peek = sift_pg_base::req!(crate::crt::meta_peek::CMetaPeek; status: crate::crt::meta_peek::SIFT_FMT_EMPTY);
+            *out_peek = crate::crt::meta_peek::CMetaPeek {
+                status: crate::crt::meta_peek::SIFT_FMT_EMPTY,
+                ..Default::default()
+            };
             return Ok(());
         }
         let held =

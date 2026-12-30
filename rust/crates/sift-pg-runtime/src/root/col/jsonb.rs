@@ -36,18 +36,17 @@ use crate::col::shred::host::{
 fn leading_key(path: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     if path.first() == Some(&b'"') {
-        let mut i = 1usize;
-        while i < path.len() {
-            if path[i] == b'"' {
-                if i + 1 < path.len() && path[i + 1] == b'"' {
+        let mut iter = path[1..].iter().peekable();
+        while let Some(&b) = iter.next() {
+            if b == b'"' {
+                if iter.peek() == Some(&&b'"') {
                     out.push(b'"');
-                    i += 2;
+                    iter.next();
                     continue;
                 }
                 break;
             }
-            out.push(path[i]);
-            i += 1;
+            out.push(b);
         }
     } else {
         for &b in path {
@@ -533,8 +532,7 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                             continue;
                         }
                         gv.v.i = n as i64;
-                        let mut child_idx = l + 1;
-                        while child_idx < (at.n as usize) {
+                        for child_idx in (l + 1)..(at.n as usize) {
                             let cl = &*at.leaf.add(child_idx);
                             if cl.def.parent != (l as i16) {
                                 break;
@@ -584,7 +582,6 @@ pub unsafe fn sift_rs_col_shred_row_rc(
                                 }
                             }
                             *row_ref.elem.add(base_slot + child_idx) = e_ptr;
-                            child_idx += 1;
                         }
                     }
                     LeafKind::Present => {

@@ -168,15 +168,14 @@ pub(crate) fn sleep_ms_rs(mut ms: i32, err: *mut SiftErrBuf) -> CtResult<()> {
     }
     Ok(())
 }
-pub(super) fn fill_pattern(seed: u64, mut k: u64, dst: &mut [u8]) {
-    let mut pos = 0usize;
-    while pos < dst.len() {
+pub(super) fn fill_pattern(seed: u64, mut k: u64, mut dst: &mut [u8]) {
+    while !dst.is_empty() {
         let w = sift_mix64(seed.wrapping_mul(0x100_0000_01B3).wrapping_add(k >> 3));
         let wb = w.to_ne_bytes();
         let sh = (k & 7) as usize;
-        let n = (8 - sh).min(dst.len() - pos);
-        dst[pos..pos + n].copy_from_slice(&wb[sh..sh + n]);
-        pos += n;
+        let n = (8 - sh).min(dst.len());
+        dst[..n].copy_from_slice(&wb[sh..sh + n]);
+        dst = &mut dst[n..];
         k += n as u64;
     }
 }
@@ -223,8 +222,11 @@ pub(crate) fn write_test_segment_rs(
     let mut buf = vec![0u8; (piece as usize).max(MAX_RANDOM_PIECE)];
     let mut rng = seed;
     let mut k = 0u64;
-    while k < payload {
-        let len = next_piece(&mut rng, piece, payload - k);
+    loop {
+        let Some(left) = payload.checked_sub(k).filter(|&r| r > 0) else {
+            break;
+        };
+        let len = next_piece(&mut rng, piece, left);
         if align != 0 {
             let mut ta = unsafe { pg_leaf!(TestRelation; n0: 5, p0: sw).call_checked(err)? };
             let want = aligned_pos(ta.u0, align);
@@ -414,17 +416,20 @@ pub(crate) fn read_segment_rs(
             let mut rng = seg.seed;
             let mut pos = 0u64;
             let mut k = 0u64;
-            while k < seg.payload {
-                let len = next_piece(&mut rng, seg.piece, seg.payload - k) as usize;
+            loop {
+                let Some(left) = seg.payload.checked_sub(k).filter(|&r| r > 0) else {
+                    break;
+                };
+                let len = next_piece(&mut rng, seg.piece, left) as usize;
                 if seg.align != 0 {
                     let to = aligned_pos(pos, seg.align);
-                    while pos < to {
-                        let gp = sr_get(pos, 1, scr, err)?;
+                    for p in pos..to {
+                        let gp = sr_get(p, 1, scr, err)?;
                         if unsafe { *gp } != 0 {
-                            return Err(mismatch_err(index, seg, pos, err));
+                            return Err(mismatch_err(index, seg, p, err));
                         }
-                        pos += 1;
                     }
+                    pos = to;
                 }
                 let got = sr_get(pos, len, scr, err)?;
                 if seg.align != 0
@@ -539,12 +544,10 @@ pub(crate) fn read_segment_rs(
             };
             sr_prefetch(err)?;
             let mut sum = 0u64;
-            let mut off = 0u64;
-            while off < seg.size {
+            for off in (0..seg.size).step_by(chunk) {
                 let len = chunk.min((seg.size - off) as usize);
                 let p = sr_get(off, len, scr_ptr, err)?;
                 sum = sum.wrapping_add(unsafe { u64::from(*p) + u64::from(*p.add(len - 1)) });
-                off += chunk as u64;
             }
             Ok(if sum == 0x1_2345_6789 { 0 } else { seg.size })
         }

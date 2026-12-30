@@ -63,7 +63,10 @@ impl HorizonState {
             return None;
         }
         let idx = free_slot?;
-        self.holds[idx] = sift_pg_base::req!(VacuumReadHold; lock_rel: lr);
+        self.holds[idx] = VacuumReadHold {
+            lock_rel: lr,
+            ..Default::default()
+        };
         Some(idx)
     }
 }
@@ -127,7 +130,7 @@ pub unsafe fn sift_rs_r3_horizon_vac_acquire(
     pin_existing: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
+    let res: Result<(), SiftStatus> = (|| unsafe {
         let lr = sift_r3_host_rel_lock_id(index);
         if !sift_r3_host_vac_lock_held(lr) {
             HORIZON.with(|cell| {
@@ -137,7 +140,7 @@ pub unsafe fn sift_rs_r3_horizon_vac_acquire(
                 }
             });
         }
-        st_try!(sift_r3_host_vac_lock_share(index, &mut *err));
+        sift_r3_host_vac_lock_share(index, &mut *err).into_result()?;
         sift_r3_host_xact_touch();
         if HORIZON
             .with(|cell| !core::mem::replace(&mut cell.borrow_mut().callbacks_registered, true))
@@ -153,11 +156,11 @@ pub unsafe fn sift_rs_r3_horizon_vac_acquire(
             Some((idx, want))
         });
         let Some((idx, want_fence)) = need_fence else {
-            return SiftStatus::Ok;
+            return Ok(());
         };
         let mut fence = 0u64;
         if want_fence {
-            st_try!(sift_r3_host_horizon_compute(index, &mut fence, &mut *err));
+            sift_r3_host_horizon_compute(index, &mut fence, &mut *err).into_result()?;
         }
         let subxid = sift_r3_host_current_subxid();
         HORIZON.with(|cell| {
@@ -182,8 +185,9 @@ pub unsafe fn sift_rs_r3_horizon_vac_acquire(
                 h.nframes += 1;
             }
         });
-        SiftStatus::Ok
-    }
+        Ok(())
+    })();
+    res.err().unwrap_or(SiftStatus::Ok)
 }
 fn vacuum_read_release(lr: CLockRelId, prefer_pin: bool) {
     HORIZON.with(|cell| {
@@ -238,7 +242,10 @@ pub unsafe extern "C" fn sift_rs_r3_horizon_read_guard(
     unsafe {
         let guarded = sift_r3_host_proc_needs_read_guard();
         if guarded {
-            st_try!(sift_rs_r3_horizon_vac_acquire(index, true, err));
+            let st = sift_rs_r3_horizon_vac_acquire(index, true, err);
+            if !st.is_ok() {
+                return st;
+            }
         }
         *out_guarded = guarded;
         SiftStatus::Ok

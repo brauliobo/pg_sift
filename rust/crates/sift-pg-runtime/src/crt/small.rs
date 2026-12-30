@@ -5,10 +5,11 @@ pub(crate) use crate::crt::host::misc::{
     sift_r3_host_opclass_memo_slot, sift_r3_host_opclass_memo_valid, sift_r3_host_wait_event_new,
     sift_r3_host_wait_latch,
 };
-use crate::crt::{INVALID_OID, cstr_or_empty, set_err};
+use crate::crt::host::{ERRCODE_OBJECT_NOT_IN_PREREQ, pg_err};
+use crate::crt::{INVALID_OID, cstr_or_empty};
 use core::cell::{Cell, RefCell};
 use core::ffi::c_char;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 /* ---- waits.c ---- */
 const SIFT_WAIT_COUNT: usize = 7;
 const WAIT_NAMES: [&[u8]; SIFT_WAIT_COUNT] = [
@@ -36,96 +37,60 @@ pub extern "C" fn sift_wait_event(w: u32) -> u32 {
     WAIT_IDS.with(|c| c.borrow_mut()[idx] = id);
     id
 }
-pub(crate) unsafe fn sift_rs_r3_wait(w: u32, ms: i64, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_rs_r3_wait(w: u32, ms: i64) -> Result<(), SiftError> {
     let ev = sift_wait_event(w);
-    unsafe { sift_r3_host_wait_latch(ev, ms, err) }
+    unsafe { sift_r3_host_wait_latch(ev, ms) }
 }
 /* ---- collation.c ---- */
-pub(crate) unsafe fn sift_rs_r3_collation_ascii_lower(
-    collid: u32,
-    out_ok: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_rs_r3_collation_ascii_lower(collid: u32) -> Result<bool, SiftError> {
     unsafe {
         if collid == INVALID_OID {
-            *out_ok = false;
-            return SiftStatus::Ok;
+            return Ok(false);
         }
         if sift_r3_host_coll_ctype_is_c(collid) {
-            *out_ok = true;
-            return SiftStatus::Ok;
+            return Ok(true);
         }
         let (cached_id, cached_ok) = COLL_CACHE.with(Cell::get);
         if collid == cached_id {
-            *out_ok = cached_ok;
-            return SiftStatus::Ok;
+            return Ok(cached_ok);
         }
         if !sift_r3_host_coll_is_utf8_det(collid) {
             COLL_CACHE.with(|c| c.set((collid, false)));
-            *out_ok = false;
-            return SiftStatus::Ok;
+            return Ok(false);
         }
-        let mut ok = false;
-        st_try!(sift_r3_host_coll_ascii_lower_probe(collid, &mut ok, err));
+        let ok = sift_r3_host_coll_ascii_lower_probe(collid)?;
         COLL_CACHE.with(|c| c.set((collid, ok)));
-        *out_ok = ok;
-        SiftStatus::Ok
+        Ok(ok)
     }
 }
 /* ---- opclass.c ---- */
-pub(crate) unsafe fn sift_rs_r3_default_btree_opclass(
-    type_oid: u32,
-    out_opclass: *mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_rs_r3_default_btree_opclass(type_oid: u32) -> Result<u32, SiftError> {
     unsafe {
         let gen_id = sift_r3_host_opclass_memo_begin();
         let hit = OPCLASS_MEMO.with(|c| {
-            let m = c.borrow();
-            for &(t, g, oc) in m.iter() {
-                if t == type_oid && g == gen_id {
-                    return Some(oc);
-                }
-            }
-            None
+            c.borrow()
+                .iter()
+                .find_map(|&(t, g, oc)| (t == type_oid && g == gen_id).then_some(oc))
         });
         if let Some(oc) = hit {
-            *out_opclass = oc;
-            return SiftStatus::Ok;
+            return Ok(oc);
         }
-        let mut opclass = INVALID_OID;
-        st_try!(sift_r3_host_get_default_btree_opclass(
-            type_oid,
-            &mut opclass,
-            err
-        ));
+        let opclass = sift_r3_host_get_default_btree_opclass(type_oid)?;
         if sift_r3_host_opclass_memo_valid(gen_id) {
             let slot = sift_r3_host_opclass_memo_slot() & 7;
             OPCLASS_MEMO.with(|c| c.borrow_mut()[slot] = (type_oid, gen_id, opclass));
         }
-        *out_opclass = opclass;
-        SiftStatus::Ok
+        Ok(opclass)
     }
 }
-pub(crate) unsafe fn sift_rs_r3_default_btree_opfamily(
-    type_oid: u32,
-    out_opfamily: *mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_rs_r3_default_btree_opfamily(type_oid: u32) -> Result<u32, SiftError> {
     unsafe {
-        let mut opclass = INVALID_OID;
-        st_try!(sift_rs_r3_default_btree_opclass(
-            type_oid,
-            &mut opclass,
-            err
-        ));
-        let fam = if opclass != INVALID_OID {
+        let opclass = sift_rs_r3_default_btree_opclass(type_oid)?;
+        Ok(if opclass != INVALID_OID {
             sift_r3_host_get_opclass_family(opclass)
         } else {
             INVALID_OID
-        };
-        *out_opfamily = fam;
-        SiftStatus::Ok
+        })
     }
 }
 /* ---- follow.c flag ---- */
@@ -144,8 +109,7 @@ pub(crate) unsafe fn sift_rs_r3_build_guard_check(
     lib_build: *const c_char,
     other_build: *const c_char,
     max_len: usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
         let lib = cstr_or_empty(lib_build);
         let other_raw = cstr_or_empty(other_build);
@@ -155,18 +119,17 @@ pub(crate) unsafe fn sift_rs_r3_build_guard_check(
             other_raw
         };
         if lib == other {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let shown = if other.is_empty() { "(unknown)" } else { other };
         let msg = format!(
             "pg_sift build {lib} of this worker differs from build {shown} of the process that started it"
         );
-        set_err(
-            err,
-            SiftStatus::ErrInvalidParam,
+        Err(pg_err(
+            ERRCODE_OBJECT_NOT_IN_PREREQ as u32,
             &msg,
             Some("The file of the pg_sift library was replaced while the server was running."),
             Some("Restart PostgreSQL after installing or upgrading pg_sift."),
-        )
+        ))
     }
 }

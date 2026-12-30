@@ -463,8 +463,8 @@ unsafe fn sbbf_probe_groups(
     nhashes: u32,
     all: bool,
 ) -> bool {
-    let (mut from, total) = (0usize, nhashes as usize);
-    while from < total {
+    let total = nhashes as usize;
+    for from in (0..total).step_by(64) {
         let len = (total - from).min(64);
         let full = if len == 64 {
             u64::MAX
@@ -475,7 +475,6 @@ unsafe fn sbbf_probe_groups(
         if if all { hit != full } else { hit != 0 } {
             return !all;
         }
-        from += 64;
     }
     all
 }

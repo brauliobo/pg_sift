@@ -82,12 +82,9 @@ pub unsafe extern "C" fn sift_require_acl(relid: u32, any_of: u32) {
 pub unsafe extern "C" fn sift_open_target(relid: u32, lock: c_int, any_of: u32) -> *mut c_void {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = (actions::inspect_open_target(
-                u64::from(relid),
-                u64::from(any_of),
-                i64::from(lock),
-            )? as usize as *mut u8)
-                .cast();
+            *out =
+                actions::inspect_open_target(u64::from(relid), u64::from(any_of), i64::from(lock))?
+                    .cast();
             Ok(())
         })
     }
@@ -142,13 +139,7 @@ pub unsafe extern "C" fn sift_may_inspect_rel(rel: u32) -> bool {
 }
 pub(crate) unsafe fn rel_priv_denied_err(relid: u32, heap: u32, maintain_only: bool) -> SiftError {
     unsafe {
-        let rel_name = |oid: u32| {
-            cstr_or_empty(
-                (crate::crt::host::leaf::q_rt::rel_kind_and_name(i64::from(oid) | (1i64 << 32))
-                    as usize as *mut u8)
-                    .cast(),
-            )
-        };
+        let rel_name = |oid: u32| cstr_or_empty(crate::crt::host::leaf::q_rt::rel_name(oid));
         let (rname, hname) = (rel_name(relid), rel_name(heap));
         let kind = if heap == relid { "table" } else { "index" };
         let msg = format!("permission denied for {kind} \"{rname}\"");
@@ -336,12 +327,12 @@ pub(crate) unsafe fn sift_crt_argext_trans(
     dir: c_int,
 ) -> Result<Option<usize>, SiftError> {
     unsafe {
-        let cx = pg::sift_crt_pg_arg_init(fcinfo.cast())? as usize as *mut HostMemCtx;
+        let cx = pg::sift_crt_pg_arg_init(fcinfo.cast())?;
         let s_null = pg::sift_crt_pg_arg_null(fcinfo.cast(), 0) != 0;
         let mut s: *mut CSiftArgState = if s_null {
             ptr::null_mut()
         } else {
-            pg::sift_crt_pg_arg(fcinfo.cast(), 0) as usize as *mut CSiftArgState
+            pg::sift_crt_pg_arg_ptr(fcinfo.cast(), 0)
         };
         if pg::sift_crt_pg_arg_null(fcinfo.cast(), 2) != 0 {
             return Ok((!s.is_null()).then_some(s as usize));
@@ -356,7 +347,7 @@ pub(crate) unsafe fn sift_crt_argext_trans(
                 u64::from(cmp_type),
                 u64::from(val_type),
                 u64::from(coll),
-            )? as usize as *mut u8;
+            )?;
             s = argext_alloc_state(cx, meta)?;
         } else if (&*s).has && !argext_is_better(s, cmp_arg, dir)? {
             return Ok(Some(s as usize));
@@ -376,16 +367,16 @@ pub(crate) unsafe fn sift_crt_argext_combine(
     dir: c_int,
 ) -> Result<Option<usize>, SiftError> {
     unsafe {
-        let cx = pg::sift_crt_pg_arg_init(fcinfo.cast())? as usize as *mut HostMemCtx;
+        let cx = pg::sift_crt_pg_arg_init(fcinfo.cast())?;
         let mut a: *mut CSiftArgState = if pg::sift_crt_pg_arg_null(fcinfo.cast(), 0) != 0 {
             ptr::null_mut()
         } else {
-            pg::sift_crt_pg_arg(fcinfo.cast(), 0) as usize as *mut CSiftArgState
+            pg::sift_crt_pg_arg_ptr(fcinfo.cast(), 0)
         };
         let b: *mut CSiftArgState = if pg::sift_crt_pg_arg_null(fcinfo.cast(), 1) != 0 {
             ptr::null_mut()
         } else {
-            pg::sift_crt_pg_arg(fcinfo.cast(), 1) as usize as *mut CSiftArgState
+            pg::sift_crt_pg_arg_ptr(fcinfo.cast(), 1)
         };
         let Some(b_ref) = b.as_ref().filter(|b| b.has) else {
             return Ok((!a.is_null()).then_some(a as usize));
@@ -426,12 +417,12 @@ unsafe fn argext_is_better(
     Ok(sift_rs_argext_is_better(dir, cmp_res))
 }
 pub(crate) unsafe fn sift_crt_argext_serial(fcinfo: *mut HostCallInfo) -> Result<usize, SiftError> {
-    Ok(unsafe { actions::argext_serial(fcinfo.cast())? as usize })
+    Ok(unsafe { actions::argext_serial(fcinfo.cast())? }.addr())
 }
 pub(crate) unsafe fn sift_crt_argext_deserial(
     fcinfo: *mut HostCallInfo,
 ) -> Result<usize, SiftError> {
-    Ok(unsafe { actions::argext_deserial(fcinfo.cast())? as usize })
+    Ok(unsafe { actions::argext_deserial(fcinfo.cast())? }.addr())
 }
 pub(crate) unsafe fn sift_crt_argext_final(
     fcinfo: *mut HostCallInfo,
@@ -440,7 +431,7 @@ pub(crate) unsafe fn sift_crt_argext_final(
         let s: *mut CSiftArgState = if pg::sift_crt_pg_arg_null(fcinfo.cast(), 0) != 0 {
             ptr::null_mut()
         } else {
-            pg::sift_crt_pg_arg(fcinfo.cast(), 0) as usize as *mut CSiftArgState
+            pg::sift_crt_pg_arg_ptr(fcinfo.cast(), 0)
         };
         let Some(s_ref) = s.as_ref().filter(|s| s.has && !s.val_null) else {
             return Ok(None);

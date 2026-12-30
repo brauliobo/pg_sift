@@ -220,12 +220,12 @@ pub unsafe fn sift_rs_seg_read_plan_admit(
                 edges: [0; 2 * MAX_MERGE_FANIN],
             };
             let mut k = 0usize;
-            while k < nu {
-                sift_rs_seg_read_plan_add(&mut plan, los[k], his[k], seg_input_bytes);
+            for idx in 0..nu {
+                sift_rs_seg_read_plan_add(&mut plan, los[idx], his[idx], seg_input_bytes);
                 if !sift_rs_seg_read_plan_fits(&plan, budget, seg_term_bytes, seg_sb_bytes) {
                     break;
                 }
-                k += 1;
+                k = idx + 1;
             }
             if k >= nu.min(2) {
                 *out_workers = w;

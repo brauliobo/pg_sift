@@ -105,11 +105,11 @@ pub(crate) unsafe fn palloc_copy_bytes(src: *const u8, bytes: usize) -> Result<*
 unsafe fn create_context(
     parent: *mut HostMemCtx,
     name: *const c_char,
-    create: impl FnOnce(*mut HostMemCtx, *mut c_char) -> Result<*mut HostMemCtx, SiftError>,
+    create: impl FnOnce(*mut HostMemCtx, *const c_char) -> Result<*mut HostMemCtx, SiftError>,
 ) -> *mut HostMemCtx {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = create(parent, name.cast_mut().cast())?;
+            *out = create(parent, name)?;
             Ok(())
         })
     }
@@ -148,9 +148,7 @@ pub(crate) unsafe fn crt_pg_void3_explain_prop_text(
     p2: *const c_char,
 ) {
     unsafe {
-        pg_global::result(|| {
-            pg::sift_crt_pg_explain_text(p0, p1.cast_mut().cast(), p2.cast_mut().cast())
-        });
+        pg_global::result(|| pg::sift_crt_pg_explain_text(p0, p1, p2));
     }
 }
 #[unsafe(no_mangle)]

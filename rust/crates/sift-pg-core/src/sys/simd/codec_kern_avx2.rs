@@ -291,10 +291,8 @@ unsafe extern "C" fn cc_rle_expand32_avx2(
         for r in 0..(nruns as usize) {
             let v = _mm256_set1_epi32(*vals.add(r) as i32);
             let len = *lens.add(r) as usize;
-            let mut k = 0usize;
-            while k < len {
+            for k in (0..len).step_by(8) {
                 _mm256_storeu_si256(dst.add(k).cast(), v);
-                k += 8;
             }
             dst = dst.add(len);
         }
@@ -435,9 +433,8 @@ pub(crate) unsafe extern "C" fn cc_for_sel_u64_avx2(
             _mm256_storeu_si256(dst.add(i).cast(), _mm256_add_epi64(g, vb));
             i += 4;
         }
-        while i < len {
-            *dst.add(i) = (base as u64).wrapping_add(*p.add(*idx.add(i) as usize)) as i64;
-            i += 1;
+        for idx_i in i..len {
+            *dst.add(idx_i) = (base as u64).wrapping_add(*p.add(*idx.add(idx_i) as usize)) as i64;
         }
     }
 }
@@ -457,9 +454,8 @@ pub(crate) unsafe extern "C" fn cc_gather_u32_avx2(
             _mm256_storeu_si256(dst.add(i).cast(), g);
             i += 8;
         }
-        while i < len {
-            *dst.add(i) = *a.add(*idx.add(i) as usize);
-            i += 1;
+        for idx_i in i..len {
+            *dst.add(idx_i) = *a.add(*idx.add(idx_i) as usize);
         }
     }
 }

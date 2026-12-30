@@ -110,7 +110,7 @@ unsafe extern "C" fn dict_bytes_cb(_ctx: *mut c_void) -> usize {
     }
 }
 pub(super) unsafe extern "C" fn dict_cached_built_cb(_d: *mut c_void, arg: *mut c_void) {
-    let ent_id = (arg) as usize as u64;
+    let ent_id = arg.addr() as u64;
     let (cx, stale, old_size) = {
         let Ok(st) = state().lock() else {
             return;

@@ -133,13 +133,12 @@ mod x86 {
                 c3 += _popcnt32(_mm256_movemask_epi8(_mm256_cmpeq_epi8(v, s3))) as u32;
                 i += 32;
             }
-            while i < n {
-                let b = *state.add(i as usize);
+            for idx in i..n {
+                let b = *state.add(idx as usize);
                 c0 += u32::from(b == 0);
                 c1 += u32::from(b == 1);
                 c2 += u32::from(b == 2);
                 c3 += u32::from(b == 3);
-                i += 1;
             }
             sift_pg_base::guard::opt_slice_mut(counts, 4).copy_from_slice(&[c0, c1, c2, c3]);
         }
@@ -221,14 +220,13 @@ mod x86 {
                 lo = lo.min(tmn[k]);
                 hi = hi.max(tmx[k]);
             }
-            while i < n {
-                if *state.add(i as usize) == SIFT_SHRED_VALUE {
-                    let v = *val.add(i as usize);
+            for idx in i..n {
+                if *state.add(idx as usize) == SIFT_SHRED_VALUE {
+                    let v = *val.add(idx as usize);
                     lo = lo.min(v);
                     hi = hi.max(v);
                     found = true;
                 }
-                i += 1;
             }
             if found {
                 *min = lo;
@@ -276,9 +274,9 @@ mod x86 {
                     hi = tmx[k];
                 }
             }
-            while i < n {
-                if *state.add(i as usize) == SIFT_SHRED_VALUE {
-                    let v = *val.add(i as usize);
+            for idx in i..n {
+                if *state.add(idx as usize) == SIFT_SHRED_VALUE {
+                    let v = *val.add(idx as usize);
                     if v < lo {
                         lo = v;
                     }
@@ -287,7 +285,6 @@ mod x86 {
                     }
                     found = true;
                 }
-                i += 1;
             }
             if found {
                 *min = lo;
@@ -301,8 +298,7 @@ mod x86 {
     unsafe extern "C" fn state_counts_avx512(state: *const u8, n: u32, counts: *mut u32) {
         unsafe {
             let mut c = [0u32; 4];
-            let mut i = 0u32;
-            while i < n {
+            for i in (0..n).step_by(64) {
                 let valid = lowbits(n - i);
                 let v = _mm512_maskz_loadu_epi8(valid, state.add(i as usize).cast());
                 c[0] +=
@@ -314,7 +310,6 @@ mod x86 {
                     as u32;
                 c[3] += _popcnt64(_mm512_mask_cmpeq_epi8_mask(valid, v, _mm512_set1_epi8(3)) as i64)
                     as u32;
-                i += 64;
             }
             if !counts.is_null() {
                 sift_pg_base::guard::write_slice(counts, &c);
@@ -332,13 +327,11 @@ mod x86 {
         unsafe {
             let s2 = _mm512_set1_epi8(SIFT_SHRED_VALUE as i8);
             let s3 = _mm512_set1_epi8(SIFT_SHRED_OVERFLOW as i8);
-            let mut i = 0u32;
-            while i < n {
+            for i in (0..n).step_by(64) {
                 let valid = lowbits(n - i);
                 let v = _mm512_maskz_loadu_epi8(valid, state.add(i as usize).cast());
                 *nulls.add((i / 64) as usize) = valid & !_mm512_cmpeq_epi8_mask(v, s2);
                 *ovf.add((i / 64) as usize) = _mm512_mask_cmpeq_epi8_mask(valid, v, s3);
-                i += 64;
             }
         }
     }
@@ -450,22 +443,21 @@ mod neon {
                 let (mut a0, mut a1, mut a2, mut a3) =
                     (vdupq_n_u8(0), vdupq_n_u8(0), vdupq_n_u8(0), vdupq_n_u8(0));
                 let end = (i + 255 * 16).min(n & !15u32);
-                while i < end {
-                    let v = vld1q_u8(state.add(i as usize));
+                for pos in (i..end).step_by(16) {
+                    let v = vld1q_u8(state.add(pos as usize));
                     a0 = vsubq_u8(a0, vceqq_u8(v, vdupq_n_u8(0)));
                     a1 = vsubq_u8(a1, vceqq_u8(v, vdupq_n_u8(1)));
                     a2 = vsubq_u8(a2, vceqq_u8(v, vdupq_n_u8(2)));
                     a3 = vsubq_u8(a3, vceqq_u8(v, vdupq_n_u8(3)));
-                    i += 16;
                 }
+                i = end;
                 c[0] += u32::from(vaddlvq_u8(a0));
                 c[1] += u32::from(vaddlvq_u8(a1));
                 c[2] += u32::from(vaddlvq_u8(a2));
                 c[3] += u32::from(vaddlvq_u8(a3));
             }
-            while i < n {
-                c[usize::from(*state.add(i as usize) & 3)] += 1;
-                i += 1;
+            for idx in i..n {
+                c[usize::from(*state.add(idx as usize) & 3)] += 1;
             }
             if !counts.is_null() {
                 sift_pg_base::guard::write_slice(counts, &c);

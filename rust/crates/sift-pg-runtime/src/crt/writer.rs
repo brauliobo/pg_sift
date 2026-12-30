@@ -46,13 +46,13 @@ pub(crate) unsafe fn sift_rs_r3_extents_subtract(
         for ext in &va {
             let mut s = u64::from(ext.start);
             let e = s + u64::from(ext.nblocks);
-            while j < vb.len() && u64::from(vb[j].start) + u64::from(vb[j].nblocks) <= s {
-                j += 1;
-            }
-            let mut k = j;
-            while k < vb.len() && u64::from(vb[k].start) < e {
-                let bs = u64::from(vb[k].start);
-                let be = bs + u64::from(vb[k].nblocks);
+            j += vb[j..]
+                .iter()
+                .take_while(|b| u64::from(b.start) + u64::from(b.nblocks) <= s)
+                .count();
+            for b in vb[j..].iter().take_while(|b| u64::from(b.start) < e) {
+                let bs = u64::from(b.start);
+                let be = bs + u64::from(b.nblocks);
                 if bs > s {
                     result.push(CExtent {
                         start: s as u32,
@@ -60,7 +60,6 @@ pub(crate) unsafe fn sift_rs_r3_extents_subtract(
                     });
                 }
                 s = s.max(be);
-                k += 1;
             }
             if s < e {
                 result.push(CExtent {
@@ -211,59 +210,56 @@ fn run_want(sw: &CStreamWriter, min: u32) -> u32 {
     };
     min.max(sw.grow.min(rem))
 }
-fn sw_log_local(sw: &mut CStreamWriter, err: &mut SiftErrBuf) -> SiftStatus {
+fn sw_log_local(sw: &mut CStreamWriter) -> Result<(), sift_host::SiftError> {
     let n = sw.nlocal;
     if n <= 0 {
-        return SiftStatus::Ok;
+        return Ok(());
     }
-    st_try!(unsafe {
-        write_res(
-            err,
-            op_io::wt_log_batch(
-                sw.wt.cast(),
-                sw.local_blk.as_ptr().cast_mut().cast(),
-                sw.local.cast(),
-                i64::from(n),
-            ),
-        )
-    });
+    unsafe {
+        op_io::wt_log_batch(
+            sw.wt.cast(),
+            sw.local_blk.as_ptr().cast_mut().cast(),
+            sw.local.cast(),
+            i64::from(n),
+        )?;
+    }
     sw.nlocal = 0;
-    SiftStatus::Ok
+    Ok(())
 }
-fn sw_flush(sw: &mut CStreamWriter, err: &mut SiftErrBuf) -> SiftStatus {
+fn sw_flush(sw: &mut CStreamWriter, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     unsafe {
         if sw.page.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         crate::crt::host::pg_syms::sift_page_set_used(sw.page.cast(), sw.used as u16);
         if sift_r3_host_wt_is_bulk(sw.wt.cast()) {
-            st_try!(write_res(
+            write_res(
                 err,
-                op_io::wt_put_bulk(sw.wt.cast(), sw.page.cast(), u64::from(sw.blk))
-            ));
+                op_io::wt_put_bulk(sw.wt.cast(), sw.page.cast(), u64::from(sw.blk)),
+            )
+            .into_result()?;
         } else {
             if sw.nlocal as usize >= SW_BATCH_PAGES {
-                st_try!(sw_log_local(sw, err));
+                write_res(err, sw_log_local(sw)).into_result()?;
             }
             let idx = sw.nlocal as usize;
             sw.local_blk[idx] = sw.blk;
             sw.nlocal += 1;
             if sw.nlocal as usize == SW_BATCH_PAGES {
-                st_try!(sw_log_local(sw, err));
+                write_res(err, sw_log_local(sw)).into_result()?;
             }
         }
         sw.page = core::ptr::null_mut();
-        sift_r3_host_check_interrupts(err)
+        sift_r3_host_check_interrupts(err).into_result()
     }
 }
-fn sw_start_page(sw: &mut CStreamWriter, err: &mut SiftErrBuf) -> SiftStatus {
+fn sw_start_page(sw: &mut CStreamWriter, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
     unsafe {
         if sw.run_next == sw.run_end {
             let min = run_min(sw);
             let want = run_want(sw, min);
             let mut got = 0u32;
-            let start =
-                sift_pg_base::try_status!(value, wt_take(sw.wt.cast(), want, min, &mut got, err));
+            let start = wt_take(sw.wt.cast(), want, min, &mut got, err)?;
             sw.run_next = start;
             sw.run_end = start + got;
             sw.blocks += u64::from(got);
@@ -271,19 +267,18 @@ fn sw_start_page(sw: &mut CStreamWriter, err: &mut SiftErrBuf) -> SiftStatus {
         }
         sw.blk = sw.run_next;
         sw.run_next += 1;
-        st_try!(write_res(
+        write_res(
             err,
-            pg::sift_crt_pg_extent_add((&raw mut sw.ext).cast(), u64::from(sw.blk))
-        ));
+            pg::sift_crt_pg_extent_add((&raw mut sw.ext).cast(), u64::from(sw.blk)),
+        )
+        .into_result()?;
         let local_slot = if sw.local.is_null() {
             core::ptr::null_mut()
         } else {
             sw.local.add((sw.nlocal as usize) * 8192)
         };
-        let page = match op_io::wt_get_page(sw.wt.cast(), local_slot.cast()) {
-            Ok(p) => p as usize as *mut u8,
-            Err(e) => return sift_pg_base::guard::write_error(err, &e),
-        };
+        let page = op_io::wt_get_page(sw.wt.cast(), local_slot.cast())
+            .map_err(|e| sift_pg_base::guard::write_error(err, &e))?;
         sw.page = page;
         crate::crt::host::pg_syms::sift_page_init_data(
             sw.page.cast(),
@@ -291,7 +286,7 @@ fn sw_start_page(sw: &mut CStreamWriter, err: &mut SiftErrBuf) -> SiftStatus {
             sw.gen_id,
         );
         sw.used = 0;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_r3_sw_write(
@@ -300,38 +295,36 @@ pub unsafe fn sift_rs_r3_sw_write(
     mut len: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
+    (|| unsafe {
         let sw = &mut *sw_ptr;
         if let Some(emit_fn) = sw.emit {
-            let st = write_res(
+            write_res(
                 err,
                 pg::sift_crt_pg_write_bytes(
                     (emit_fn as *mut u8).cast(),
                     sw.emit_arg.cast(),
-                    data.cast_mut().cast(),
+                    data,
                     len as u64,
                 ),
-            );
-            if st == SiftStatus::Ok {
-                sw.pos += len as u64;
-            }
-            return st;
+            )
+            .into_result()?;
+            sw.pos += len as u64;
+            return Ok(());
         }
         if !sw.spool.is_null() {
-            let st = write_res(
+            write_res(
                 err,
-                pg::sift_crt_pg_spool_write(sw.spool.cast(), data.cast_mut().cast(), len as u64),
-            );
-            if st == SiftStatus::Ok {
-                sw.pos += len as u64;
-            }
-            return st;
+                pg::sift_crt_pg_spool_write(sw.spool.cast(), data, len as u64),
+            )
+            .into_result()?;
+            sw.pos += len as u64;
+            return Ok(());
         }
         let mut p = data.cast::<u8>();
         while len > 0 {
             if sw.page.is_null() || sw.used == SIFT_PAGE_PAYLOAD {
-                st_try!(sw_flush(sw, &mut *err));
-                st_try!(sw_start_page(sw, &mut *err));
+                sw_flush(sw, &mut *err)?;
+                sw_start_page(sw, &mut *err)?;
             }
             let n = len.min(SIFT_PAGE_PAYLOAD - sw.used);
             let dst = sw.page.cast::<u8>().add(24 + sw.used);
@@ -341,8 +334,10 @@ pub unsafe fn sift_rs_r3_sw_write(
             sw.pos += n as u64;
             len -= n;
         }
-        SiftStatus::Ok
-    }
+        Ok(())
+    })()
+    .err()
+    .unwrap_or(SiftStatus::Ok)
 }
 pub unsafe fn sift_rs_r3_sw_finish(
     sw_ptr: *mut CStreamWriter,
@@ -350,22 +345,25 @@ pub unsafe fn sift_rs_r3_sw_finish(
     out_ext: *mut *mut CExtent,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
+    (|| unsafe {
         let sw = &mut *sw_ptr;
-        st_try!(sw_flush(sw, &mut *err));
+        sw_flush(sw, &mut *err)?;
         if sw.nlocal > 0 {
-            st_try!(sw_log_local(sw, &mut *err));
+            write_res(err, sw_log_local(sw)).into_result()?;
         }
         let rem = sw.run_end - sw.run_next;
         if rem > 0 {
-            st_try!(write_res(
+            write_res(
                 err,
-                op_io::wt_spare_push(sw.wt.cast(), u64::from(sw.run_next), u64::from(rem))
-            ));
+                op_io::wt_spare_push(sw.wt.cast(), u64::from(sw.run_next), u64::from(rem)),
+            )
+            .into_result()?;
         }
         sw.run_next = sw.run_end;
         *out_nextents = sw.ext.n;
         *out_ext = sw.ext.ext;
-        SiftStatus::Ok
-    }
+        Ok(())
+    })()
+    .err()
+    .unwrap_or(SiftStatus::Ok)
 }

@@ -12,7 +12,7 @@ use sift_pg_agg_plan::plan::abi::join::{
 use sift_pg_agg_plan::plan::host::join as join_host;
 use sift_pg_agg_plan::plan::join::pg::u64_p;
 use sift_pg_agg_plan::plan::join::pg::{
-    OID_DATE, OID_TEXT, list_append, list_free, list_len, list_make_ptrs, list_nth, p_u64, pc_u64,
+    OID_DATE, OID_TEXT, list_append, list_free, list_len, list_make_ptrs, p_u64, pc_u64,
     pg_copy_object, pg_equal, pg_expr_type, pg_node_tag,
 };
 use sift_planner::join::order_plan::{
@@ -34,9 +34,7 @@ pub(crate) fn handle_rels_ext(op: u32, a: *mut u8, b: u64, c: i32) -> Result<[u6
                 let mut owner = rtekind == 0 && join_host::ext::rel_owned(rte_oid)? != 0;
                 let mut sifted = false;
                 let r3 = join_host::structs::relation_subquery(p_u64(b))?;
-                let nix = list_len(p_u64::<sift_abi::PgList>(r3[2]))?;
-                for i in 0..nix {
-                    let ix = list_nth(p_u64::<sift_abi::PgList>(r3[2]), i)?.cast::<c_void>();
+                for ix in unsafe { super::super::list_iter::<c_void>(p_u64(r3[2])) } {
                     let source = join_host::ext::index_owned(ix.cast())? != 0;
                     let relam = join_host::structs::tail::index(ix.cast())?[1] as u32;
                     owner |= source;
@@ -76,7 +74,7 @@ pub(crate) fn handle_rels_ext(op: u32, a: *mut u8, b: u64, c: i32) -> Result<[u6
                 let rows_bits = join_host::structs::tail::path_costs(a.cast())?[0];
                 let mut rows = 0.0f64;
                 if (cp[0] & 1) != 0 {
-                    let priv0 = list_nth(p_u64::<sift_abi::PgList>(cp[2]), 0)?.cast::<c_void>();
+                    let priv0 = unsafe { super::super::list_first::<c_void>(p_u64(cp[2])) };
                     let spec = join_host::ext::spec_unpack(priv0.cast(), ptr::null_mut())?;
                     rows = if join_host::ext::has_numeric_paths(spec)? != 0 {
                         0.0
@@ -100,10 +98,8 @@ pub(crate) fn handle_rels_ext(op: u32, a: *mut u8, b: u64, c: i32) -> Result<[u6
                         ];
                     }
                     2 => {
-                        out[0] = list_len(
-                            join_host::structs::tail::path_keys(a.cast())?[1] as usize
-                                as *mut sift_abi::PgList,
-                        )? as u64
+                        out[0] = list_len(p_u64(join_host::structs::tail::path_keys(a.cast())?[1]))?
+                            as u64
                     }
                     _ => out[0] = join_host::structs::tail::path_costs(a.cast())?[0],
                 }
@@ -329,9 +325,7 @@ fn setop_is_union_all(n: u64) -> Result<bool, SiftError> {
 }
 fn nonjunk_tle_nth(tlist: *mut u8, nth: i32) -> Result<*mut u8, SiftError> {
     let mut k = 0i32;
-    let n = list_len(tlist.cast())?;
-    for i in 0..n {
-        let tle = list_nth(tlist.cast(), i)?.cast::<c_void>();
+    for tle in unsafe { super::super::list_iter::<c_void>(tlist.cast()) } {
         if join_host::structs::target(tle.cast())?[2] == 0 {
             k += 1;
             if k == nth {
@@ -345,7 +339,10 @@ fn pk_lead_matches_expr(pathkeys: *mut u8, expr: *mut u8) -> Result<bool, SiftEr
     if pathkeys.is_null() || expr.is_null() {
         return Ok(false);
     }
-    let pk = list_nth(pathkeys.cast(), 0)?.cast::<c_void>();
+    let pk = unsafe { super::super::list_first::<c_void>(pathkeys.cast()) };
+    if pk.is_null() {
+        return Ok(false);
+    }
     let ec = join_host::pathkey_pk_eclass(pk.cast())?;
     if ec.is_null() {
         return Ok(true);
@@ -354,9 +351,7 @@ fn pk_lead_matches_expr(pathkeys: *mut u8, expr: *mut u8) -> Result<bool, SiftEr
     if (eci[0] & 1) != 0 {
         return Ok(true);
     }
-    let nm = list_len(p_u64::<sift_abi::PgList>(eci[1]))?;
-    for i in 0..nm {
-        let em = list_nth(p_u64::<sift_abi::PgList>(eci[1]), i)?.cast::<c_void>();
+    for em in unsafe { super::super::list_iter::<c_void>(p_u64(eci[1])) } {
         if pg_equal(
             p_u64(join_host::structs::member(em.cast())?[0]),
             expr.cast(),
@@ -411,12 +406,10 @@ fn td_upper_useful_paths(root: u64, upper: u64) -> Result<u64, SiftError> {
                 if pr0[1] != 0 {
                     return Ok(gp);
                 }
-                let sgc = list_nth(p_u64::<sift_abi::PgList>(pq1[0]), 0)?.cast::<c_void>();
+                let sgc = unsafe { super::super::list_first::<c_void>(p_u64(pq1[0])) };
                 let sgc_ref = join_host::structs::sort_group(sgc.cast(), pq0[2])?[3];
                 let mut k = 0i32;
-                let ntl = list_len(p_u64::<sift_abi::PgList>(pq0[2]))?;
-                for i in 0..ntl {
-                    let tle = list_nth(p_u64::<sift_abi::PgList>(pq0[2]), i)?.cast::<c_void>();
+                for tle in unsafe { super::super::list_iter::<c_void>(p_u64(pq0[2])) } {
                     let ti = join_host::structs::target(tle.cast())?;
                     if ti[2] == 0 {
                         k += 1;
@@ -441,14 +434,16 @@ fn td_upper_useful_paths(root: u64, upper: u64) -> Result<u64, SiftError> {
             || ((pq0[0] >> 8) & 1) != 0
             || pq0[3] == 0
             || list_len(pq3[1].cast())? != 1
-            || pg_node_tag(list_nth(pq3[1].cast(), 0)?.cast())? != 34
+            || pg_node_tag(unsafe { super::super::list_first(pq3[1].cast()) })? != 34
         {
             return Ok(gp);
         }
         if pq1[0] != 0 {
-            let sgc = list_nth(p_u64::<sift_abi::PgList>(pq1[0]), 0)?.cast::<c_void>();
+            let sgc = unsafe { super::super::list_first::<c_void>(p_u64(pq1[0])) };
             let tle = join_host::structs::sort_group(sgc.cast(), pq0[2])?[1];
-            let rti = join_host::rangetblref_rtindex(list_nth(pq3[1].cast(), 0)?.cast())? as u32;
+            let rti =
+                join_host::rangetblref_rtindex(unsafe { super::super::list_first(pq3[1].cast()) })?
+                    as u32;
             if tle.is_null() {
                 return Ok(gp);
             }
@@ -466,10 +461,9 @@ fn td_upper_useful_paths(root: u64, upper: u64) -> Result<u64, SiftError> {
         }
         break;
     }
-    let ngp = list_len(p_u64::<sift_abi::PgList>(gp))?;
+    let gp_list = p_u64::<c_void>(gp);
     let mut cheapest = ptr::null_mut::<c_void>();
-    for i in 0..ngp {
-        let p = list_nth(p_u64::<sift_abi::PgList>(gp), i)?.cast::<c_void>();
+    for p in unsafe { super::super::list_iter::<c_void>(gp_list) } {
         if cheapest.is_null()
             || (join_host::compare_paths(p.cast(), cheapest.cast(), 0, &[])?[0] as i64) < 0
         {
@@ -488,8 +482,7 @@ fn td_upper_useful_paths(root: u64, upper: u64) -> Result<u64, SiftError> {
         ctle_expr = p_u64(join_host::structs::target(ctle.cast())?[0]);
     }
     let mut kept = 0u64;
-    for i in 0..ngp {
-        let p = list_nth(p_u64::<sift_abi::PgList>(gp), i)?.cast::<c_void>();
+    for p in unsafe { super::super::list_iter::<c_void>(gp_list) } {
         let pk = p_u64::<u8>(join_host::structs::tail::path_keys(p.cast())?[3]);
         if (join_host::compare_paths(p.cast(), cheapest.cast(), 0, &[])?[0] as i64) <= 0
             || (want_col > 0 && pk_lead_matches_expr(pk, ctle_expr.cast())?)
