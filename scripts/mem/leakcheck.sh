@@ -76,7 +76,7 @@ leak_conf() {
 leak_sanitizer_env() {
 	mkdir -p "$1"
 	export LD_PRELOAD=$(gcc -print-file-name=libasan.so):$(gcc -print-file-name=libubsan.so)
-	export ASAN_OPTIONS=detect_leaks=1:exitcode=0:abort_on_error=1:log_path=$1/asan
+	export ASAN_OPTIONS=detect_leaks=1:exitcode=0:abort_on_error=1:handle_abort=1:log_path=$1/asan
 	export LSAN_OPTIONS=suppressions=$LEAK_DIR/lsan.supp:print_suppressions=0
 	export UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:log_path=$1/ubsan
 }

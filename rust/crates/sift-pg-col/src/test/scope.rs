@@ -144,9 +144,11 @@ fn in_scope_eval_rs(fcinfo: *mut sift_abi::HostCallInfo, keys: &[i64]) -> Result
         };
         let state = InScopeRs { index: indexoid, xmin, xmax, curcid, keys, members, n };
         if extra.is_null() {
-            let b = Box::into_raw(Box::new(state));
-            unsafe { sift_cpg_set_fn_extra(fcinfo, b.cast()) };
-            b
+            unsafe {
+                let (b, _) = sift_pg_base::pg::mcxt::pg_own_box(fn_mcxt.cast(), state)?;
+                sift_cpg_set_fn_extra(fcinfo, b.cast());
+                b
+            }
         } else {
             let old = unsafe { extra.replace(state) };
             unsafe { sift_cpg_pfree(old.members.cast()) };
